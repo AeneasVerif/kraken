@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -58,13 +59,6 @@ private theorem rp_bv32_add1_lt {j : BitVec 32} {w : Nat} (hw : w ≤ cecMaxArtW
   have hw128 : w ≤ 128 := hw
   rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
 
-private theorem rp_sub_succ_lt {j n : Nat} (h : j < n) : n - (j + 1) < n - j := by omega
-private theorem rp_lt_prev {k j : Nat} (h1 : k < j + 1) (h2 : k ≠ j) : k < j := by omega
-private theorem rp_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
-
-private theorem rp_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 /-- WP soundness proof for `cec_art_read_pairs` against `cecArtReadPairsSpec`. -/
 public theorem cec_art_read_pairs_wp (Γ : Env)
     (hHint : Γ.Has "cec_hint_u32" cecHintU32Spec) :
@@ -77,11 +71,11 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
     · tactic =>
         refine hQ false 0#32 s pairs m rfl hstr rfl (fun h => by cases h) ?_
         rw [cecCtxMem_eq_At]
-        exact rp_sep_of_eq hm (by ac_rfl)
+        fperm hm
     · tactic =>
         refine hQ false 0#32 s pairs m rfl hstr rfl (fun h => by cases h) ?_
         rw [cecCtxMem_eq_At]
-        exact rp_sep_of_eq hm (by ac_rfl)
+        fperm hm
     · tactic =>
         have ⟨hw1, hwMax, hn2w, hpFit, hcnt⟩ :=
           rp_w_bounds ‹¬ w = 0#32› ‹¬ (128#32 : BitVec 32).toNat < w.toNat› hpLen
@@ -102,7 +96,7 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
               tactic =>
                 refine ⟨s, pairs, Nat.zero_le _, rfl, hstr, rfl,
                   fun _ hk => absurd hk (Nat.not_lt_zero _), ?_⟩
-                exact rp_sep_of_eq hm (by ac_rfl))
+                fperm hm)
           (fun J (j, _ok, _lit, ()) ml ⟨sL, pairsL, hjLe, hsEq, hstrL, hpLenL, hdone, hml⟩ ih => by
             sym =>
               fsteps
@@ -116,7 +110,7 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
                   refine ⟨sL, hintsBs, array (t := i32) pairsPtr pairsL ⋆ R,
                     hstrL.1, hstrL.2.2, ?_, ?_⟩
                   · rw [cecCtxMem_eq_At, hptrEq]
-                    exact rp_sep_of_eq hml (by ac_rfl)
+                    fperm hml
                   · by_cases hrem : sL.hints_pos.toNat ≤ sL.hints_end.toNat ∧
                         4 ≤ sL.hints_end.toNat - sL.hints_pos.toNat
                     · simp only [hrem]
@@ -138,10 +132,10 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
                             refine hQ false 0#32 s1 pairsL m1 hs1Eq hstr1 hpLenL
                               (fun h => by cases h) ?_
                             rw [cecCtxMem_eq_At]
-                            exact rp_sep_of_eq hm1 (by ac_rfl)
+                            fperm hm1
                         · tactic =>
                             rw [rp_bv32_add1_lt hwMax hjLt]
-                            exact rp_sub_succ_lt hjLt
+                            exact cec_sub_succ_lt hjLt
                         · tactic =>
                             have hjP : j.toNat < pairsL.length :=
                               hpLenL.symm ▸ hpLen.symm ▸ hjLt
@@ -159,7 +153,7 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
                               by_cases hkj : k = j.toNat
                               · subst hkj
                                 exact ⟨lit, List.getElem?_set_self hjP, hlitBd⟩
-                              · obtain ⟨l', hpl', hbd'⟩ := hdone k (rp_lt_prev hk hkj)
+                              · obtain ⟨l', hpl', hbd'⟩ := hdone k (cec_lt_of_lt_succ_ne hk hkj)
                                 exact ⟨l', by rw [List.getElem?_set_ne (Ne.symm hkj)]; exact hpl',
                                   hbd'⟩
                             · clear hlitDef
@@ -172,13 +166,13 @@ public theorem cec_art_read_pairs_wp (Γ : Env)
                           refine hQ false 0#32 sL pairsL ml hsEq hstrL hpLenL
                             (fun h => by cases h) ?_
                           rw [cecCtxMem_eq_At]
-                          exact rp_sep_of_eq hml (by ac_rfl)
+                          fperm hml
               · tactic =>
                   have hjEq : j.toNat = 2 * w.toNat :=
-                    rp_eq_of_le_not_lt hjLe (hn2w ▸ ‹¬ j.toNat < (2#32 * w).toNat›)
+                    cec_eq_of_le_not_lt hjLe (hn2w ▸ ‹¬ j.toNat < (2#32 * w).toNat›)
                   refine hQ true (2#32 * w) sL pairsL ml hsEq hstrL hpLenL
                     (fun _ => ⟨hw1, hwMax, hcnt, fun k hk => hdone k (hjEq.symm ▸ hk)⟩) ?_
                   rw [cecCtxMem_eq_At]
-                  exact rp_sep_of_eq hml (by ac_rfl))
+                  fperm hml)
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

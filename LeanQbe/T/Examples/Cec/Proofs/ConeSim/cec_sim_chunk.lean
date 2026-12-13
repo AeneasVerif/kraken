@@ -25,6 +25,7 @@ Proves `cec_sim_chunk_wp` against `cecSimChunkSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -78,11 +79,6 @@ private theorem evalSimNode_gate_step {ng : Aig} {n2l l2n : List (BitVec 32)}
   have h1' : v1.toNat < nCut + i + 1 := by omega
   simp only [h0', h1', ↓reduceDIte]
 
-private theorem bv32_add1_lt_ck {x n : BitVec 32} (h : x.toNat < n.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
 private theorem bv32_add_1_nCut_i {nCut i nCone newLen : BitVec 32}
     (hi : i.toNat < nCone.toNat) (hbd : 1 + nCut.toNat + nCone.toNat ≤ newLen.toNat) :
     (1 + nCut + i).toNat = 1 + nCut.toNat + i.toNat := by
@@ -98,10 +94,8 @@ private theorem bv32_add_1_j {j nCut nCone newLen : BitVec 32}
   have _ := hbd
   rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
 
-private theorem ck_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
 private theorem ck_lt_prev {v a i : Nat} (h1 : v < a + (i + 1)) (h2 : v ≠ a + i) : v < a + i := by
   omega
-private theorem ck_lt_prev_u {u j : Nat} (h1 : u < j + 1) (h2 : u ≠ j) : u < j := by omega
 private theorem ck_zero_ne_add1 (j : Nat) : 0 ≠ 1 + j := by omega
 private theorem ck_add1_ne_add1 {u j : Nat} (h : u ≠ j) : 1 + u ≠ 1 + j := by omega
 private theorem ck_pos_add3 (a b : Nat) : 0 < 1 + a + b := by omega
@@ -109,7 +103,6 @@ private theorem ck_add1_lt_add3 {j a b : Nat} (hj : j < a) : 1 + j < 1 + a + b :
 private theorem ck_add3_lt_add3 {a i b : Nat} (hi : i < b) : 1 + a + i < 1 + a + b := by omega
 private theorem ck_lt_of_lt_add3 {v a i b : Nat} (hv : v < 1 + a + i) (hi : i < b) :
     v < 1 + a + b := by omega
-private theorem ck_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
 private theorem ck_lt_zero_false {u : Nat} (h : u < BitVec.toNat (0 : BitVec 32)) : False := by
   rw [show (0 : BitVec 32).toNat = 0 from rfl] at h; exact Nat.not_lt_zero u h
 private theorem ck_add_zero_lt {v a : Nat} (h : v < a + BitVec.toNat (0 : BitVec 32)) : v < a := by
@@ -135,9 +128,6 @@ private theorem ck_encodeGate64_hi (l0 l1 : UInt32) :
       l1.toBitVec := by
   rw [show (BitVec.signExtend 64 32#32).toNat = 32 from rfl]
   exact congrArg (UInt32.toBitVec ∘ Prod.snd) (decodeGate64_encodeGate64 l0 l1)
-
-private theorem ck_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private def simChunkGateRest (cxPtr : BitVec 64) (s : CecCtxState) (nCut nCone : BitVec 32)
     (tailBs : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -180,7 +170,7 @@ private theorem wp_sim_mask64 {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hc : (lit &&& 1#32) = 0#32 := ‹_›
           simp [hc]
 
-c0_subexpr! simChunkGatesExpr from cec_sim_chunk_body at
+private c0_subexpr! simChunkGatesExpr from cec_sim_chunk_body at
   [ letSkip 1, loadSkip 1, letSkip 1, loadSkip 1
   , letSkip 1, loadSkip 1, letSkip 1, loadSkip 1
   , letSkip 3, storeSkip 1
@@ -246,7 +236,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · tactic =>
           rw [Std.ExtHashMap.sep_emp]
           refine ⟨vals0, hvals0Len, fun v hv => hbase v (ck_add_zero_lt hv), ?_⟩
-          unfold simChunkGateRest; exact ck_sep_of_eq hm0 (by ac_rfl)
+          unfold simChunkGateRest; fperm hm0
     · tactic =>
         rename_i st ml hiLe hmem ih
         rcases st with ⟨i, ⟨⟩⟩
@@ -327,10 +317,10 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hdstLtNat : 1 + nCut.toNat + i.toNat < valsL.length :=
                     hvalsLen.symm ▸ ck_add3_lt_add3 hiLt
                   have hdstLt : (1 + nCut + i).toNat < valsL.length := hdstIdx.symm ▸ hdstLtNat
-                  have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_ck hiLt
+                  have hi1 : (i + 1).toNat = i.toNat + 1 := cec_bv32_add1_lt hiLt
                   sym =>
                     fsteps
-                    · tactic => rw [hi1]; exact ck_sub_succ_lt hiLt
+                    · tactic => rw [hi1]; exact cec_sub_succ_lt hiLt
                     · tactic => rw [hi1]; exact Nat.succ_le_of_lt hiLt
                     · tactic =>
                         let l0Bv := BitVec.setWidth 32
@@ -397,7 +387,7 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         · rw [← hdstIdx]; framecalc
           · tactic =>
               have hiEq : i.toNat = nCone.toNat :=
-                ck_eq_of_le_not_lt hiLe ‹¬ i.toNat < nCone.toNat›
+                cec_eq_of_le_not_lt hiLe ‹¬ i.toNat < nCone.toNat›
               rw [hiEq] at hvalsOk
               rcases hvl with ⟨vl, hvlEq, hvlNe⟩
               rcases hvr with ⟨vr, hvrEq, hvrNe⟩
@@ -433,10 +423,10 @@ private theorem wp_sim_chunk_gates {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
                         array (t := i32) s.node_to_local n2l ⋆
                         array (t := i32) s.cone_buf cone ⋆ R)) ml := by
-                    unfold simChunkGateRest at hml; exact ck_sep_of_eq hml (by ac_rfl)
+                    unfold simChunkGateRest at hml; fperm hml
                   obtain ⟨dimBs', hdimLen', hmJoined⟩ :=
                     dimBs_join_sim hvalsLen htailLen hdimNeed hm_arr
-                  refine hQ _ dimBs' _ hdimLen' (ck_sep_of_eq hmJoined (by ac_rfl)) ?_
+                  refine hQ _ dimBs' _ hdimLen' (sep_cast hmJoined (by sep_perm)) ?_
                   intro hok b hb
                   have hbeq :
                       ((valsL[(n2l[(lhs >>> 1).toNat]'hlhsN2l).toNat]'(hlhsIdx)) ^^^ _) =
@@ -484,7 +474,7 @@ public theorem cec_sim_chunk_wp (Γ : Env)
   have hmDim : (bytesMem s.dimacs_buf dimBs ⋆
       (cecCtxMem cxPtr s ⋆ array64 s.new_aig newW ⋆
         array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.cone_buf cone ⋆ R)) m := by
-    exact ck_sep_of_eq hm (by ac_rfl)
+    fperm hm
   obtain ⟨vals, tailBs, hvalsLen, htailLen, hmSplit⟩ :=
     dimBs_split_sim hdimNeed hdimFit hmDim
   rw [cecCtxMem_eq_At] at hmSplit
@@ -531,10 +521,10 @@ public theorem cec_sim_chunk_wp (Γ : Env)
               have h1jLtNat : 1 + j.toNat < valsL.length :=
                 hvalsL.symm ▸ ck_add1_lt_add3 hjLt
               have h1jLt : (1 + j).toNat < valsL.length := h1j.symm ▸ h1jLtNat
-              have hj1 : (j + 1).toNat = j.toNat + 1 := bv32_add1_lt_ck hjLt
+              have hj1 : (j + 1).toNat = j.toNat + 1 := cec_bv32_add1_lt hjLt
               sym =>
                 fsteps
-                · tactic => rw [hj1]; exact ck_sub_succ_lt hjLt
+                · tactic => rw [hj1]; exact cec_sub_succ_lt hjLt
                 · tactic => rw [hj1]; exact Nat.succ_le_of_lt hjLt
                 · tactic =>
                     rw [Std.ExtHashMap.sep_emp]
@@ -548,11 +538,11 @@ public theorem cec_sim_chunk_wp (Γ : Env)
                           evalSimNode_input hjLt]
                         exact hw b hb
                       · rw [List.getElem?_set_ne (ck_add1_ne_add1 huj).symm]
-                        exact hcuts u (ck_lt_prev_u (hj1 ▸ hu) huj) b hb
+                        exact hcuts u (cec_lt_of_lt_succ_ne (hj1 ▸ hu) huj) b hb
                     · rw [← h1j]; framecalc
           · tactic =>
               have hjEq : j.toNat = nCut.toNat :=
-                ck_eq_of_le_not_lt hjLe ‹¬ j.toNat < nCut.toNat›
+                cec_eq_of_le_not_lt hjLe ‹¬ j.toNat < nCut.toNat›
               rw [hjEq] at hcuts
               have hbase : ∀ v, v < 1 + nCut.toNat → ∀ b, b < 64 →
                   (valsL[v]?.getD 0#64).getLsbD b =
@@ -569,7 +559,7 @@ public theorem cec_sim_chunk_wp (Γ : Env)
                   array64 s.dimacs_buf valsL ⋆
                   bytesMem (s.dimacs_buf + BitVec.ofNat 64 (8 * (1 + nCut.toNat + nCone.toNat)))
                     tailBs ⋆ R) ml := by
-                unfold simChunkCutRest at hml; exact ck_sep_of_eq hml (by ac_rfl)
+                unfold simChunkCutRest at hml; fperm hml
               exact wp_sim_chunk_gates cxPtr lhs rhs nCut nCone chunk s newW n2l l2n cone
                 valsL tailBs dimBs ng R ml hcut hnvBound hdimFit hlhsLt hrhsLt haig hconeInv
                 hvl hvr hvalsL htailLen hdimNeed hbase hml' hQ

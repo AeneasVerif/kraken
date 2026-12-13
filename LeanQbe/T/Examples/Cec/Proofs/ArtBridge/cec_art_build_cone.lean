@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
 
@@ -37,9 +38,6 @@ open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.Driver
 
-private theorem abc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem abc_ctx_at (p : BitVec 64) (s : CecCtxState) :
     cecCtxMem p s = Eq ((toCecCtx s).toBytes.At p) := cecCtxMem_eq_At p s
 
@@ -52,13 +50,6 @@ private theorem abc_aig_fit {aigLen nv nCone newLen cap : Nat}
 
 private theorem abc_sum_le_of_sub {nv nCone newLen : Nat}
     (h1 : nv ≤ newLen) (h2 : nCone ≤ newLen - nv) : nv + nCone ≤ newLen := by omega
-
-private theorem abc_sub_succ_lt {z n : Nat} (h : z < n) : n - (z + 1) < n - z := by omega
-
-private theorem abc_lt_of_lt_le {a b c : Nat} (h1 : a < b) (h2 : b ≤ c) : a < c := by omega
-
-private theorem abc_lt_of_lt_lt_le {a b c d : Nat} (h1 : a < b) (h2 : b < c) (h3 : c ≤ d) :
-    a < d := by omega
 
 private theorem abc_nv_lt_aig {nvL nv i nCone aigLen : Nat}
     (h1 : nvL = nv + i) (h2 : i < nCone) (h3 : aigLen = nv + nCone) : nvL < aigLen := by omega
@@ -84,11 +75,6 @@ private theorem abc_cut_end_eq {nvL nv i nCut nCone aigLen : Nat}
 private def HideBox (P : Prop) : Prop := P
 private theorem hideBox {P : Prop} (h : P) : HideBox P := h
 private theorem unhideBox {P : Prop} (h : HideBox P) : P := h
-
-private theorem bv32_add1_toNat {x lim : BitVec 32} (h : x.toNat < lim.toNat) :
-    (x + 1).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) lim.isLt)
 
 private theorem bv32_sub_toNat {a b : BitVec 32} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat := BitVec.toNat_sub_of_le h
@@ -126,14 +112,14 @@ public theorem cec_art_build_cone_wp (Γ : Env)
       array64 s.new_aig newW ⋆ array (t := i32) s.cone_buf cone ⋆ array64 aigPtr aigE ⋆ R,
       hpmE, ?_, ?_⟩
     · rw [abc_ctx_at]
-      exact abc_sep_of_eq hmE (by ac_rfl)
+      fperm hmE
     · intro n2l' m' hclr' hm'
       sym =>
         fsteps
         tactic =>
           refine hQ false 0#32 n2l' l2nE aigE m' hpmE.2.1 haigLenE (fun h => by cases h)
             (fun _ => hclr') ?_
-          exact abc_sep_of_eq hm' (by ac_rfl)
+          fperm hm'
   rw [abc_ctx_at] at hm
   unfold Func.wp cec_art_build_cone_body
   have hBox0 := hideBox (And.intro hcm (And.intro hconeBuf (And.intro haig
@@ -166,10 +152,10 @@ public theorem cec_art_build_cone_wp (Γ : Env)
               fsteps
               · tactic =>
                   have hzLt : z.toNat < nv.toNat := ‹z.toNat < nv.toNat›
-                  rw [bv32_add1_toNat hzLt]; exact abc_sub_succ_lt hzLt
+                  rw [cec_bv32_add1_lt hzLt]; exact cec_sub_succ_lt hzLt
               · tactic =>
                   have hzLt : z.toNat < nv.toNat := ‹z.toNat < nv.toNat›
-                  have hz1 : (z + 1).toNat = z.toNat + 1 := bv32_add1_toNat hzLt
+                  have hz1 : (z + 1).toNat = z.toNat + 1 := cec_bv32_add1_lt hzLt
                   refine ⟨aigZ.set z.toNat 0#64, by rw [hz1]; exact Nat.succ_le_of_lt hzLt,
                     by simp [haigZLen], ?_⟩
                   subst_vars
@@ -225,7 +211,7 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                   Option.some.inj
                                     (by rw [← List.getElem?_eq_getElem hiCone, hconeI])
                                 have hndN2l : (cone[i.toNat]'hiCone).toNat < n2lL.length := by
-                                  rw [hndGet, hn2lLLen]; exact abc_lt_of_lt_le hndLt hnewLe
+                                  rw [hndGet, hn2lLLen]; exact Nat.lt_of_lt_of_le hndLt hnewLe
                                 have hndBox := hideBox (And.intro hconeI (And.intro hndPi hndLt))
                                 clear hconeI hndPi hndLt
                                 sym =>
@@ -242,7 +228,7 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                               4294967295#32›
                                         have hndN2l' : nd.toNat < n2lL.length :=
                                           hn2lLLen.symm ▸
-                                            abc_lt_of_lt_le (unhideBox hndBox).2.2 hnewLe
+                                            Nat.lt_of_lt_of_le (unhideBox hndBox).2.2 hnewLe
                                         rw [List.getElem?_eq_getElem hndN2l']
                                         have h2 : n2lL[nd.toNat]'hndN2l' = 4294967295#32 := by
                                           simpa only [hndGet] using h1
@@ -250,7 +236,7 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                       have hndNewW :
                                           (cone[i.toNat]'hiCone).toNat < newW.length := by
                                         rw [hndGet, hnewWLen]
-                                        exact abc_lt_of_lt_le (unhideBox hndBox).2.2 hnewLe
+                                        exact Nat.lt_of_lt_of_le (unhideBox hndBox).2.2 hnewLe
                                       have hngA : ng.A = s.n_pi.toNat :=
                                         (unhideBox hBox0).2.2.1.2.1.symm
                                       obtain ⟨gate, hgateNode, hnewWAt, _, _, _, hg1Lt, hg2Lt⟩ :=
@@ -279,13 +265,13 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                               4294967295#64).setWidth 32) >>> 1#32).toNat) <
                                             n2lL.length := by
                                         rw [hl0Eq, bv32_lsr1_toNat, hn2lLLen]
-                                        exact abc_lt_of_lt_lt_le hg1Lt (unhideBox hndBox).2.2 hnewLe
+                                        exact cec_lt_of_lt_lt_le hg1Lt (unhideBox hndBox).2.2 hnewLe
                                       have hg2N2l :
                                           ((((newW[(cone[i.toNat]'hiCone).toNat]'hndNewW >>>
                                               32#64).setWidth 32) >>> 1#32).toNat) <
                                             n2lL.length := by
                                         rw [hl1Eq, bv32_lsr1_toNat, hn2lLLen]
-                                        exact abc_lt_of_lt_lt_le hg2Lt (unhideBox hndBox).2.2 hnewLe
+                                        exact cec_lt_of_lt_lt_le hg2Lt (unhideBox hndBox).2.2 hnewLe
                                       have hgateBox := hideBox (And.intro hndNone
                                         (And.intro hgateNode
                                           (And.intro hg1Lt (And.intro hg2Lt
@@ -301,26 +287,26 @@ public theorem cec_art_build_cone_wp (Γ : Env)
                                             exact (unhideBox hBox0).2.2.2.1 nvL n2lL l2nL aigL ml2
                                               (unhideBox hInvBox).1 haigLLen hml2
                                         · tactic =>
-                                            rw [bv32_add1_toNat hiLt]; exact abc_sub_succ_lt hiLt
+                                            rw [cec_bv32_add1_lt hiLt]; exact cec_sub_succ_lt hiLt
                                         · tactic =>
                                                 have hnvAig : nvL.toNat < aigL.length :=
                                                   abc_nv_lt_aig hnvLEq hiLt (haigLLen.trans haigLen)
                                                 have hi1 : (i + 1).toNat = i.toNat + 1 :=
-                                                  bv32_add1_toNat hiLt
+                                                  cec_bv32_add1_lt hiLt
                                                 have hnvLtLen : nvL.toNat < s.new_len.toNat :=
                                                   abc_nv_lt_len hnvLEq hiLt hsumLe
                                                 have hnv1 : (nvL + 1).toNat = nvL.toNat + 1 :=
-                                                  bv32_add1_toNat hnvLtLen
+                                                  cec_bv32_add1_lt hnvLtLen
                                                 have hg1N2l' :
                                                     (gate.1 >>> 1).toNat < n2lL.length := by
                                                   rw [hn2lLLen, u32_ofBitVec_lsr1_toNat]
-                                                  exact abc_lt_of_lt_lt_le
+                                                  exact cec_lt_of_lt_lt_le
                                                     (unhideBox hgateBox).2.2.1
                                                     (unhideBox hndBox).2.2 hnewLe
                                                 have hg2N2l' :
                                                     (gate.2 >>> 1).toNat < n2lL.length := by
                                                   rw [hn2lLLen, u32_ofBitVec_lsr1_toNat]
-                                                  exact abc_lt_of_lt_lt_le
+                                                  exact cec_lt_of_lt_lt_le
                                                     (unhideBox hgateBox).2.2.2.1
                                                     (unhideBox hndBox).2.2 hnewLe
                                                 let wCur :=

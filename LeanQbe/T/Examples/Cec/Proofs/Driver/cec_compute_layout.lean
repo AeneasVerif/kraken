@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -445,9 +446,6 @@ private theorem cec_layout_finish (s : CecCtxState) (htCap : BitVec 32) (k : Nat
     rfl heqSubW hsubWNat hsubWLt htailLen hmCtx
   exact hQ b hhtLo hhtHi ⟨k, hhtNat⟩ hhtGeNeed hlay harena
 
-private theorem cl_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem cl_align_props {x y : Nat} (h1 : 64 ≤ x) (h2 : x ≤ 268435456) (h3 : x < y) :
     64 ≤ (x / 8) * 8 ∧ (x / 8) * 8 ≤ 268435456 ∧ (x / 8) * 8 < y ∧ ((x / 8) * 8) % 8 = 0 := by
   omega
@@ -640,7 +638,7 @@ private theorem cec_layout_j1_wp (Γ : Env) (s : CecCtxState) (htCap : BitVec 32
                     (by change ((layoutMid s htCap).lits_buf + 16#64).toNat = _
                         rw [← hpDimDef]; exact hdimEq) ?_
                   rw [← cec_layout_fin_collapse s htCap wDim, ← hpDimDef]
-                  exact cl_sep_of_eq ‹_› (by ac_rfl)
+                  fperm
           · intro J3 hJ3
             sym =>
               fsteps_nogrp
@@ -725,7 +723,7 @@ public theorem cec_compute_layout_wp (Γ : Env) :
                 simp only [toCecCtx_set_ht_cap, ← cecCtxMem_eq_At] at *
                 refine hQ false { s with ht_cap := st.htCap }
                   ⟨[], [], [], [], [], [], [], [], [], [], []⟩ _ ⟨rfl, ?_⟩
-                exact cl_sep_of_eq ‹_› (by ac_rfl)
+                fperm
             · ftactic =>
                 refine wp_join_state_pure (ts := [i64])
                   (proj := fun wd : BitVec 64 => (wd, ()))

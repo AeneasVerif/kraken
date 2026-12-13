@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -34,9 +35,6 @@ open LeanQbe.T.Examples.Cec.Spec.ArtBridge
 open LeanQbe.T.Examples.Cec.Src.ArtBridge
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
-private theorem ac_fit4_lt {n : Nat} (h : n < 2 ^ 32) : 4 * n ≤ 2 ^ 64 := by omega
-private theorem ac_fit4_2w {p w : Nat} (h1 : p = 2 * w) (h2 : w ≤ 128) : 4 * p ≤ 2 ^ 64 := by omega
-private theorem ac_fit4_w {t w : Nat} (h1 : t = w) (h2 : w ≤ 128) : 4 * t ≤ 2 ^ 64 := by omega
 private theorem ac_wj_toNat {w j : BitVec 32} (hw : w.toNat ≤ 128) (hj : j.toNat < w.toNat) :
     (w + j).toNat = w.toNat + j.toNat ∧ (j + 1).toNat = j.toNat + 1 ∧
       w.toNat - (j.toNat + 1) < w.toNat - j.toNat := by
@@ -47,9 +45,6 @@ private theorem ac_wj_toNat {w j : BitVec 32} (hw : w.toNat ≤ 128) (hj : j.toN
   exact ⟨h1, h2, by omega⟩
 private theorem ac_lt_pairs {w j pLen : Nat} (hj : j < w) (hp : pLen = 2 * w) : w + j < pLen := by
   omega
-private theorem ac_lt_sub {t cur ol len : Nat} (h1 : t < cur) (h2 : cur ≤ ol) (h3 : len = ol) :
-    t < len := by omega
-
 /-- WP soundness proof for `cec_art_commit` against `cecArtCommitSpec`. -/
 public theorem cec_art_commit_wp (Γ : Env) :
     ∀ xs m Q X, cecArtCommitSpec xs m Q X → Func.wp Γ cec_art_commit_body xs m Q X := by
@@ -58,9 +53,9 @@ public theorem cec_art_commit_wp (Γ : Env) :
       hm, hQ⟩
   have hwMax : w.toNat ≤ 128 := hwLe
   have htLen : tgts.length = w.toNat := htgts.1
-  have hsubFit : 4 * sub.length ≤ 2 ^ 64 := hsubInv.1.symm ▸ ac_fit4_lt s.orig_len.isLt
-  have hpFit : 4 * pairs.length ≤ 2 ^ 64 := ac_fit4_2w hpLen hwMax
-  have htFit : 4 * tgts.length ≤ 2 ^ 64 := ac_fit4_w htLen hwMax
+  have hsubFit : 4 * sub.length ≤ 2 ^ 64 := hsubInv.1.symm ▸ cec_fit4_of_lt32 s.orig_len.isLt
+  have hpFit : 4 * pairs.length ≤ 2 ^ 64 := cec_fit4_2w hpLen hwMax
+  have htFit : 4 * tgts.length ≤ 2 ^ 64 := cec_fit4_le128 htLen hwMax
   rw [cecCtxMem_eq_At] at hm
   unfold Func.wp cec_art_commit_body
   sym =>
@@ -99,7 +94,7 @@ public theorem cec_art_commit_wp (Γ : Env) :
                 have hrGet : pairs[(w + j).toNat]'hjP = r :=
                   Option.some.inj (by rw [← List.getElem?_eq_getElem hjP, hwjNat, hpr])
                 have htSub : (tgts[j.toNat]'hjT).toNat < sub'.length :=
-                  htGet.symm ▸ ac_lt_sub htCur hsubInv'.2.2.1 hsubInv'.1
+                  htGet.symm ▸ cec_lt_of_lt_le_eq htCur hsubInv'.2.2.1 hsubInv'.1
                 sym =>
                   fsteps
                   · tactic => exact hj1.symm ▸ hdec

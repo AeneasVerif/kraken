@@ -27,6 +27,7 @@ Proves `cec_fold_miter_xor_wp` (`Γ`-parametric `Func.wp` soundness for `cec_fol
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -80,13 +81,6 @@ private theorem substLit_ofBitVec_eq (sub : List (BitVec 32)) (w : BitVec 32) (l
   rw [hget]
   rfl
 
-private theorem fmx_bv32_add1_lt {j n : BitVec 32} (h : j.toNat < n.toNat) :
-    (j + 1).toNat = j.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem fmx_sub_succ_lt {j n : Nat} (h : j < n) : n - (j + 1) < n - j := by omega
-private theorem fmx_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
 private theorem fmx_zero_lt_newLen {newLen A sz : Nat} (h : newLen = A + 1 + sz) :
     ((0 : BitVec 32) >>> 1).toNat < newLen := by
   rw [show ((0 : BitVec 32) >>> 1).toNat = 0 from rfl]; omega
@@ -123,9 +117,6 @@ private theorem fmx_lit_ng_eval {sub : List (BitVec 32)} {w : BitVec 32} {o : UI
     change ((w ^^^ (o.toBitVec &&& 1#32)) >>> 1).toNat < s.new_len.toNat
     rw [bv32_xor_and1_ushr1, fmx_bv32_lsr1_eq]; exact hwBd) ρ
 
-private theorem fmx_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 /-! ## `cec_fold_miter_xor_wp` -/
 
 /-- WP soundness proof for `cec_fold_miter_xor` against `cecFoldMiterXorSpec`. -/
@@ -142,7 +133,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
   have hm_at : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.ht ht ⋆ array (t := i32) s.subst sub ⋆
       array64 s.out_pairs outW ⋆ R) m := by
-    rw [cecCtxMem_eq_At] at hm; exact fmx_sep_of_eq hm (by ac_rfl)
+    rw [cecCtxMem_eq_At] at hm; fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -218,7 +209,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                   refine ⟨sub, wl,
                     Eq ((toCecCtx s_j).toBytes.At cxPtr) ⋆ array64 s.new_aig newW_j ⋆
                       array (t := i32) s.ht ht_j ⋆ array64 s.out_pairs outW ⋆ R,
-                    hol_sub, hwl, fmx_sep_of_eq hml (by ac_rfl), ?_⟩
+                    hol_sub, hwl, sep_cast hml (by sep_perm), ?_⟩
                   sym =>
                     fsteps
                     tactic =>
@@ -227,7 +218,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                       refine ⟨sub, wr,
                         Eq ((toCecCtx s_j).toBytes.At cxPtr) ⋆ array64 s.new_aig newW_j ⋆
                           array (t := i32) s.ht ht_j ⋆ array64 s.out_pairs outW ⋆ R,
-                        hor_sub, hwr, fmx_sep_of_eq hml (by ac_rfl), ?_⟩
+                        hor_sub, hwr, sep_cast hml (by sep_perm), ?_⟩
                       have hnl_bd := fmx_lit_bd_ext (x := ol) hwl_bd hext_j
                         haig0.2.2.1 haig_j.2.2.1
                       have hnr_bd := fmx_lit_bd_ext (x := or_) hwr_bd hext_j
@@ -236,7 +227,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                           (array (t := i32) s.subst sub ⋆ array64 s.out_pairs outW ⋆ R)) ml := by
                         unfold strashStateMem
                         rw [cecCtxMem_eq_At, hs_j_new, hs_j_ht]
-                        exact fmx_sep_of_eq hml (by ac_rfl)
+                        fperm hml
                       refine LeanQbe.T.wp_call_of_spec _ _ (hAigXor _ _ _ _ ?_)
                       dsimp only [vals, Arg.val]
                       refine ⟨s_j, newW_j, ht_j, ng_j, _, ⟨haig_j, hht_j⟩, hnl_bd, hnr_bd,
@@ -257,7 +248,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                                 rw [← hpres_x.1, hs_j_new]
                               have hht_x : s_x.ht = s.ht := by rw [← hpres_x.1, hs_j_ht]
                               rw [hna_x, hht_x] at hm_x
-                              exact fmx_sep_of_eq hm_x (by ac_rfl)
+                              fperm hm_x
                             exact hQ cecNone32 s_x newW_x ht_x ng_x m_x hstr_x.1 hstr_x.2
                               (ngExtends_trans hext_j hext_x) hsx_eq hm_ret
                               (fun h => absurd rfl h)
@@ -287,21 +278,21 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                                     have hht_o : s_o.ht = s.ht := by
                                       rw [← hpres_o.1, ← hpres_x.1, hs_j_ht]
                                     rw [hna_o, hht_o] at hm_o
-                                    exact fmx_sep_of_eq hm_o (by ac_rfl)
+                                    fperm hm_o
                                   exact hQ cecNone32 s_o newW_o ht_o ng_o m_o hstr_o.1 hstr_o.2
                                     (ngExtends_trans hext_j (ngExtends_trans hext_x hext_o))
                                     hso_eq hm_ret (fun h => absurd rfl h)
                               · tactic =>
-                                  rw [fmx_bv32_add1_lt hj_lt]
-                                  exact fmx_sub_succ_lt hj_lt
+                                  rw [cec_bv32_add1_lt hj_lt]
+                                  exact cec_sub_succ_lt hj_lt
                               · tactic =>
-                                  rw [fmx_bv32_add1_lt hj_lt]
+                                  rw [cec_bv32_add1_lt hj_lt]
                                   exact Nat.succ_le_of_lt hj_lt
                               · tactic =>
                                   have ho_ne : acc' ≠ cecNone32 := ‹acc' ≠ cecNone32›
                                   obtain ⟨ho_bd, ho_ev⟩ := ho_post ho_ne
                                   have hj1_nat : (j + 1).toNat = j.toNat + 1 :=
-                                    fmx_bv32_add1_lt hj_lt
+                                    cec_bv32_add1_lt hj_lt
                                   have hso_eq : s_o = { s with new_len := s_o.new_len } := by
                                     rw [← hpres_o.1, ← hpres_x.1, hs_j]
                                   have hm_next : (Eq ((toCecCtx s_o).toBytes.At cxPtr) ⋆
@@ -314,7 +305,7 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                                     have hht_o : s_o.ht = s.ht := by
                                       rw [← hpres_o.1, ← hpres_x.1, hs_j_ht]
                                     rw [cecCtxMem_eq_At, hna_o, hht_o] at hm_o
-                                    exact fmx_sep_of_eq hm_o (by ac_rfl)
+                                    fperm hm_o
                                   rw [Std.ExtHashMap.sep_emp]
                                   refine ⟨s_o, newW_o, ht_o, ng_o, hstr_o,
                                     ngExtends_trans hext_j (ngExtends_trans hext_x hext_o),
@@ -331,14 +322,14 @@ public theorem cec_fold_miter_xor_wp (Γ : Env)
                                     fmx_lit_ng_eval hwr hwr_bd hext_j haig0.2.2.1 ρ]
           · tactic =>
               have hj_eq : j.toNat = s.n_out.toNat :=
-                fmx_eq_of_le_not_lt hj_le (hs_j_nout ▸ ‹¬ j.toNat < s_j.n_out.toNat›)
+                cec_eq_of_le_not_lt hj_le (hs_j_nout ▸ ‹¬ j.toNat < s_j.n_out.toNat›)
               have htake_all : outs.take j.toNat = outs := by
                 rw [hj_eq, ← hout_inv.2.2.1]; simp
               have hm_ret : (cecCtxMem cxPtr s_j ⋆ array64 s.new_aig newW_j ⋆
                   array (t := i32) s.ht ht_j ⋆ array (t := i32) s.subst sub ⋆
                   array64 s.out_pairs outW ⋆ R) ml := by
                 rw [cecCtxMem_eq_At]
-                exact fmx_sep_of_eq hml (by ac_rfl)
+                fperm hml
               refine hQ acc s_j newW_j ht_j ng_j ml haig_j hht_j hext_j hs_j hm_ret ?_
               intro _
               refine ⟨hacc_bd, fun ρ => ?_⟩

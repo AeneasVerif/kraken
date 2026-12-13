@@ -25,6 +25,7 @@ Proves `wc_init_wp`, `wc_parse_hdr_wp`, and `wc_layout_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
@@ -206,9 +207,9 @@ public theorem wc_init_wp (Γ : Env) :
         bv64_no_wrap_of_not_lt ‹_›
       have hWkNw : d.work_ptr.toNat + d.work_cap.toNat < 2 ^ 64 :=
         bv64_no_wrap_of_not_lt ‹_›
-      have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap
+      have hmReg := bytesMem_split_prefix_region_frame (wPtr := d.work_ptr) (m := m) hWorkLen hCap
         (Nat.le_of_lt d.work_cap.isLt)
-        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (wc_sep_of_eq hm (by ac_rfl))
+        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (sep_cast hm (by sep_perm))
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -231,7 +232,7 @@ public theorem wc_init_wp (Γ : Env) :
                   0#64).set_wit_ptr d.wit_ptr).set_wit_len d.wit_len).set_wit_pos
                     0#64).set_work_ptr d.work_ptr).set_work_cap d.work_cap := rfl
             rw [hEq]
-            exact wc_sep_of_eq ‹_› (by ac_rfl)
+            fperm
 
 /-! ## 3. `wc_parse_hdr_wp` -/
 
@@ -428,10 +429,10 @@ private theorem wc_parse_hdr_branch {cx : BitVec 64} {s : WcCtxState} {aigBs : L
           WcHdrMatch s' hdr ∧ s'.aig_pos.toNat = p1) →
       (ok = false → s' = s) →
       (Eq ((toWcCtx s').At cx) ⋆ bytesMem s.aig_ptr aigBs ⋆ R) m' → Q (ok, ()) m')
+    (hNb : nbad = if bV = 0#32 then oV else bV)
     (hm : (Eq (((((((((((((toWcCtx s).set_M mV).set_I iV).set_L lV).set_O oV).set_A
       aV).set_B bV).set_C cV).set_J jV).set_F fV).set_n_bad nbad).set_aig_pos pEndF).At cx) ⋆
-      bytesMem s.aig_ptr aigBs ⋆ R) mEnd)
-    (hNb : nbad = if bV = 0#32 then oV else bV) :
+      bytesMem s.aig_ptr aigBs ⋆ R) mEnd) :
     Q (true, ()) mEnd :=
   wc_parse_hdr_finish hQ hPfx hTailB hbEq hcEq hjEq hfEq hPEq hMS.1 hMS.2 hNb hm
 
@@ -465,10 +466,10 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                   · fcall hTail; rename_i okF pEndF fV mF hFT _; fsteps_nogrp
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (wc_sep_of_eq ‹_› (by ac_rfl))
+                                          (by fperm)
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (wc_sep_of_eq ‹_› (by ac_rfl))
+                                          (by fperm)
                                     · fsteps
                                       · ftactic =>
                                           obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
@@ -479,9 +480,11 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                           exact wc_parse_hdr_branch
                                             ((fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩)
                                             hPfx hTailB hbEq hcEq hjEq hfEq hPEq
-                                            hQ (wc_sep_of_eq ‹_› (by ac_rfl))
+                                            hQ
                                             (by
-                                              simp only [show bV = 0#32 from ‹bV = 0›, ↓reduceIte])
+                                              simp only [show bV = 0#32 from ‹bV = 0›, ↓reduceIte]
+                                              rfl)
+                                            (by fperm)
                                       · ftactic =>
                                           obtain ⟨hPfx, _, hTailB, hbEq, hcEq, hjEq, hfEq, hPEq⟩ :=
                                             wc_parse_hdr_pfx_and_tail hTake h0T h1T h2T h3T h4T h5T
@@ -491,21 +494,23 @@ public theorem wc_parse_hdr_wp (Γ : Env)
                                           exact wc_parse_hdr_branch
                                             ((fd19_aig_hdr_check_iff mV iV lV aV).mp ⟨‹_›, ‹_›⟩)
                                             hPfx hTailB hbEq hcEq hjEq hfEq hPEq
-                                            hQ (wc_sep_of_eq ‹_› (by ac_rfl))
+                                            hQ
                                             (by
-                                              simp only [show bV ≠ 0#32 from ‹¬bV = 0›, ↓reduceIte])
+                                              simp only [show bV ≠ 0#32 from ‹¬bV = 0›, ↓reduceIte]
+                                              rfl)
+                                            (by fperm)
                                     · ftactic =>
                                         exact hQ false s mF (fun h => by cases h) (fun _ => rfl)
-                                          (wc_sep_of_eq ‹_› (by ac_rfl))
+                                          (by fperm)
                                   · ftactic =>
                                       exact hQ false s mJ (fun h => by cases h) (fun _ => rfl)
-                                        (wc_sep_of_eq ‹_› (by ac_rfl))
+                                        (by fperm)
                                 · ftactic =>
                                     exact hQ false s mC (fun h => by cases h) (fun _ => rfl)
-                                      (wc_sep_of_eq ‹_› (by ac_rfl))
+                                      (by fperm)
                               · ftactic =>
                                   exact hQ false s mB (fun h => by cases h) (fun _ => rfl)
-                                    (wc_sep_of_eq ‹_› (by ac_rfl))
+                                    (by fperm)
                             · ftactic => exact hFailM
                           · ftactic => exact hFailM
                         · ftactic => exact hFailM
@@ -657,7 +662,7 @@ public theorem wc_layout_wp (Γ : Env) :
           ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
         refine wc_layout_ok_of_mem hPres hPtrs ?_
         rw [wcCtxMem_eq_At, wc_layout_ctx_eq s]
-        exact wc_sep_of_eq ‹_› (by ac_rfl)
+        fperm
     · ftactic => intro h; cases h
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

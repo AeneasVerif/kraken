@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Cec.Model.Strash
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.AigStrash
@@ -86,9 +87,6 @@ private theorem ss_cur_add1_bounds {cur stop cur0 origLen : Nat} {c : BitVec 32}
     rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, hcEq,
       Nat.mod_eq_of_lt (by omega)]
   exact ⟨hAdd, by omega, by omega, by omega, by omega⟩
-
-private theorem ss_eq_of_le_not_lt {a b : BitVec 32} (h1 : a.toNat ≤ b.toNat)
-    (h2 : ¬ a.toNat < b.toNat) : a = b := BitVec.eq_of_toNat_eq (by omega)
 
 public theorem cec_strash_step_wp (Γ : Env)
     (hSubst : Γ.Has "cec_subst_lit" cecSubstLitSpec)
@@ -241,7 +239,7 @@ public theorem cec_strash_step_wp (Γ : Env)
                     · dsimp only [s2]; rw [hCur1, hCurAdd]; exact hDec1
         · ftactic =>
             have hCurEq : sL.cur = stopNode :=
-              ss_eq_of_le_not_lt hCurHi ‹¬ sL.cur.toNat < stopNode.toNat›
+              cec_bv32_eq_of_le_not_lt hCurHi ‹¬ sL.cur.toNat < stopNode.toNat›
             have hMem' : (strashStepMem cx sL origW newWL subL htL ⋆ R) mL := by
               have h1 : sL.orig_aig = s.orig_aig := by rw [← hEqL]
               have h2 : sL.new_aig = s.new_aig := by rw [← hEqL]

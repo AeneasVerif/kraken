@@ -88,7 +88,7 @@ public theorem bv64_pack_gate_eq_encodeGate64 (l0 l1 : BitVec 32) :
   unfold encodeGate64
   rfl
 
-public theorem bv64_word_repack_decode (w : BitVec 64) :
+private theorem bv64_word_repack_decode (w : BitVec 64) :
     let g := decodeGate64 w
     w = BitVec.ofNat 64 g.1.toNat ||| (BitVec.ofNat 64 g.2.toNat <<< 32) := by
   dsimp only [decodeGate64]
@@ -128,7 +128,7 @@ public theorem n2lFun_of_some {n2l : List (BitVec 32)} {nd : Nat} {v : BitVec 32
   rw [h]
   simp [hne]
 
-public theorem l2nFun_of_some {l2n : List (BitVec 32)} {k : Nat} {nd : BitVec 32}
+private theorem l2nFun_of_some {l2n : List (BitVec 32)} {k : Nat} {nd : BitVec 32}
     (h : l2n[k]? = some nd) :
     l2nFun l2n k = nd.toNat := by
   unfold l2nFun
@@ -451,7 +451,7 @@ private theorem cut_aux_prefix_evalNode {ng : Aig} {nCut nCone nAux : Nat}
         rw [ih _ hlt0 hk0, ih _ hlt1 hk1]
 
 /-- The extended cut+cone+aux `aig2` and `olit` arrays satisfy ARiSCA's `AigArraysRep`. -/
-public theorem cut_aux_aig_arraysRep {nCut nCone nAux : Nat}
+private theorem cut_aux_aig_arraysRep {nCut nCone nAux : Nat}
     {olit : List (BitVec 32)} {aig2 : List (BitVec 64)}
     (haL : aig2.length = 1 + nCut + nCone + nAux) :
     AigArraysRep
@@ -568,7 +568,7 @@ public theorem cut_aux_miter_sound {s : CecCtxState} {ng : Aig}
   exact hbit
 
 /-- The cut-cone `aig` and `olit` arrays satisfy ARiSCA's `AigArraysRep` invariant. -/
-public theorem cut_aig_arraysRep {s : CecCtxState} {ng : Aig} {nCut nCone nv : Nat}
+private theorem cut_aig_arraysRep {s : CecCtxState} {ng : Aig} {nCut nCone nv : Nat}
     {n2l l2n olit : List (BitVec 32)} {aig : List (BitVec 64)}
     (hcone : CutConeInv s ng nCut nCone nv n2l l2n aig) :
     AigArraysRep
@@ -600,7 +600,7 @@ public theorem cut_miter_sound {s : CecCtxState} {ng : Aig} {nCut nCone nv w : N
 /-! ## 3. Wasm Framing, `ArAigDesc` / `dimacs_buf` Split-Join, & `CecExecInv` Preservation -/
 
 /-- Exact equivalence bridging `cecWasmMem ⋆ R` with `∃ memLen, WasmMemInv true ... R`. -/
-public theorem cecWasmMem_sep_iff (vmCtx memBase memCap : BitVec 64)
+private theorem cecWasmMem_sep_iff (vmCtx memBase memCap : BitVec 64)
     (R : Mem 64 → Prop) (m : Mem 64) :
     (cecWasmMem vmCtx memBase memCap ⋆ R) m ↔
       ∃ memLen : BitVec 64, WasmMemInv true vmCtx memBase memLen memCap R m := by
@@ -619,7 +619,7 @@ public theorem cecWasmMem_sep_iff (vmCtx memBase memCap : BitVec 64)
     rcases sep_iff.mp hcomb with ⟨ml, mr, hun, hdisj, hml, hmr⟩
     exact sep_iff.mpr ⟨ml, mr, hun, hdisj, ⟨memLen, hle, hml⟩, hmr⟩
 
-public theorem bytesMem_to_arAigDescMem {p : BitVec 64} {bs : List UInt8}
+private theorem bytesMem_to_arAigDescMem {p : BitVec 64} {bs : List UInt8}
     (hlen : bs.length = 32) {m : Mem 64} (hm : bytesMem p bs m) :
     ∃ (aigPtr olitPtr : BitVec 64) (M I A O : BitVec 32),
       arAigDescMem p aigPtr olitPtr M I A O m := by
@@ -649,7 +649,7 @@ public theorem bytesMem_to_arAigDescMem {p : BitVec 64} {bs : List UInt8}
   have hcomb := sep_iff.mpr ⟨ml, mr, hun, hdisj, h1, h2⟩
   framecalc using hcomb
 
-public theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O : BitVec 32}
+private theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O : BitVec 32}
     {m : Mem 64} (hm : arAigDescMem p aigPtr olitPtr M I A O m) :
     ∃ bs : List UInt8, bs.length = 32 ∧ bytesMem p bs m := by
   have hb4 : BitVec.ofNat 64 i32.bytes = 4#64 := by decide
@@ -667,9 +667,6 @@ public theorem arAigDescMem_to_bytesMem {p aigPtr olitPtr : BitVec 64} {M I A O 
   refine ⟨bs1 ++ bs2, by simp [hlen1, hlen2], ?_⟩
   rw [bytesMem_append, hlen1]
   exact sep_iff.mpr ⟨ml, mr, hun, hdisj, hbs1, hbs2⟩
-
-private theorem sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) : Q m :=
-  heq ▸ h
 
 private theorem dimBs_split_arith {wPairs wOlit t nAig dimLen : Nat}
     (htw : 4 * wPairs ≤ t)
@@ -690,7 +687,7 @@ private theorem dimBs_split_arith {wPairs wOlit t nAig dimLen : Nat}
 
 /-- Carve `bytesMem descPtr dimBs` into the 7 cut-cone scratch slices (generalized over
 `pairs`, `olit`, `tgts`, and `aig` counts). -/
-public theorem dimBs_split_art_gen {descPtr : BitVec 64} {dimBs : List UInt8}
+private theorem dimBs_split_art_gen {descPtr : BitVec 64} {dimBs : List UInt8}
     {wPairs wOlit nAig : Nat} {R : Mem 64 → Prop} {m : Mem 64}
     (hneed : 32 + 8 * wPairs + 8 * wOlit + ((wPairs + 1) / 2) * 8 + 8 * nAig ≤ dimBs.length)
     (hdimFit : dimBs.length ≤ 2 ^ 64)
@@ -817,44 +814,9 @@ public theorem dimBs_split_art_gen {descPtr : BitVec 64} {dimBs : List UInt8}
       sep_iff.mpr ⟨m5, mr5, hu5, hd5, h5', hmr5⟩⟩⟩⟩⟩⟩
   exact hcore tgtsBytes htw hneed
 
-/-- Carve `bytesMem descPtr dimBs` into the 7 cut-cone scratch slices used by
-`cec_check_equiv_art_cut`. -/
-public theorem dimBs_split_art {descPtr : BitVec 64} {dimBs : List UInt8}
-    {w nCut nCone : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hneed : 32 + 16 * w + ((w + 1) / 2) * 8 + 8 * (1 + nCut + nCone) ≤ dimBs.length)
-    (hdimFit : dimBs.length ≤ 2 ^ 64)
-    (hm : (bytesMem descPtr dimBs ⋆ R) m) :
-    let tgtsBytes := ((w + 1) / 2) * 8
-    let need := 32 + 16 * w + tgtsBytes + 8 * (1 + nCut + nCone)
-    let pairsPtr := descPtr + 32#64
-    let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * w)
-    let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * w)
-    let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
-    ∃ (aigP0 olitP0 : BitVec 64) (M0 I0 A0 O0 : BitVec 32)
-      (pairs0 olit0 tgts0 : List (BitVec 32)) (tgtsPad : List UInt8)
-      (aig0 : List (BitVec 64)) (dimTail : List UInt8),
-      pairs0.length = 2 * w ∧
-      olit0.length = 2 * w ∧
-      tgts0.length = w ∧
-      tgtsPad.length = tgtsBytes - 4 * w ∧
-      aig0.length = 1 + nCut + nCone ∧
-      dimTail.length = dimBs.length - need ∧
-      (arAigDescMem descPtr aigP0 olitP0 M0 I0 A0 O0 ⋆
-        array (t := i32) pairsPtr pairs0 ⋆
-        array (t := i32) olitPtr olit0 ⋆
-        array (t := i32) tgtsPtr tgts0 ⋆
-        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-        array64 aigPtr aig0 ⋆
-        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
-  have h816 : 32 + 8 * w + 8 * w = 32 + 16 * w := by omega
-  have hsp := dimBs_split_art_gen (descPtr := descPtr) (dimBs := dimBs)
-    (wPairs := w) (wOlit := w) (nAig := 1 + nCut + nCone) (R := R) (m := m)
-    (by omega) hdimFit hm
-  simpa only [h816] using hsp
-
 /-- Recombine the 7 cut-cone scratch slices back into a single `bytesMem descPtr dimBs'` slice
 (generalized over `pairs`, `olit`, `tgts`, and `aig` counts). -/
-public theorem dimBs_join_art_gen {descPtr aigP olitP : BitVec 64} {M I A O : BitVec 32}
+private theorem dimBs_join_art_gen {descPtr aigP olitP : BitVec 64} {M I A O : BitVec 32}
     {pairs olit tgts : List (BitVec 32)} {tgtsPad dimTail : List UInt8}
     {aig : List (BitVec 64)} {wPairs wOlit nAig dimCap : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -977,55 +939,6 @@ public theorem dimBs_join_art_gen {descPtr aigP olitP : BitVec 64} {M I A O : Bi
     omega
   exact hcore tgtsBytes htw hpadL htailL hneed hm
 
-/-- Recombine the 7 cut-cone scratch slices back into a single `bytesMem descPtr dimBs'` slice. -/
-public theorem dimBs_join_art {descPtr aigP olitP : BitVec 64} {M I A O : BitVec 32}
-    {pairs olit tgts : List (BitVec 32)} {tgtsPad dimTail : List UInt8}
-    {aig : List (BitVec 64)} {w nCut nCone dimCap : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hpL : pairs.length = 2 * w) (hoL : olit.length = 2 * w) (htL : tgts.length = w)
-    (hpadL : tgtsPad.length = ((w + 1) / 2) * 8 - 4 * w)
-    (haL : aig.length = 1 + nCut + nCone)
-    (htailL : dimTail.length = dimCap - (32 + 16 * w + ((w + 1) / 2) * 8 + 8 * (1 + nCut + nCone)))
-    (hneed : 32 + 16 * w + ((w + 1) / 2) * 8 + 8 * (1 + nCut + nCone) ≤ dimCap)
-    (hm :
-      let tgtsBytes := ((w + 1) / 2) * 8
-      let need := 32 + 16 * w + tgtsBytes + 8 * (1 + nCut + nCone)
-      let pairsPtr := descPtr + 32#64
-      let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * w)
-      let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * w)
-      let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
-      (arAigDescMem descPtr aigP olitP M I A O ⋆
-        array (t := i32) pairsPtr pairs ⋆
-        array (t := i32) olitPtr olit ⋆
-        array (t := i32) tgtsPtr tgts ⋆
-        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-        array64 aigPtr aig ⋆
-        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m) :
-    ∃ dimBs' : List UInt8, dimBs'.length = dimCap ∧ (bytesMem descPtr dimBs' ⋆ R) m := by
-  have h816 : 32 + 8 * w + 8 * w = 32 + 16 * w := by omega
-  have htailL' : dimTail.length =
-      dimCap - (32 + 8 * w + 8 * w + (w + 1) / 2 * 8 + 8 * (1 + nCut + nCone)) := by
-    simpa only [h816] using htailL
-  have hm' :
-      let tgtsBytes := ((w + 1) / 2) * 8
-      let need := 32 + 8 * w + 8 * w + tgtsBytes + 8 * (1 + nCut + nCone)
-      let pairsPtr := descPtr + 32#64
-      let olitPtr := pairsPtr + BitVec.ofNat 64 (8 * w)
-      let tgtsPtr := olitPtr + BitVec.ofNat 64 (8 * w)
-      let aigPtr := tgtsPtr + BitVec.ofNat 64 tgtsBytes
-      (arAigDescMem descPtr aigP olitP M I A O ⋆
-        array (t := i32) pairsPtr pairs ⋆
-        array (t := i32) olitPtr olit ⋆
-        array (t := i32) tgtsPtr tgts ⋆
-        bytesMem (tgtsPtr + BitVec.ofNat 64 (4 * w)) tgtsPad ⋆
-        array64 aigPtr aig ⋆
-        bytesMem (descPtr + BitVec.ofNat 64 need) dimTail ⋆ R) m := by
-    simpa only [h816] using hm
-  exact dimBs_join_art_gen (descPtr := descPtr) (aigP := aigP) (olitP := olitP)
-    (M := M) (I := I) (A := A) (O := O) (pairs := pairs) (olit := olit) (tgts := tgts)
-    (tgtsPad := tgtsPad) (dimTail := dimTail) (aig := aig)
-    (wPairs := w) (wOlit := w) (nAig := 1 + nCut + nCone) (dimCap := dimCap) (R := R) (m := m)
-    hpL hoL htL hpadL haL htailL' (by omega) hm'
-
 /-- Setting `vm_ctx` and `wasm_fuel` preserves `CecExecInv` unchanged. -/
 public theorem cecExecInv_set_vm_fuel {s : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {orig ng : Aig} {outs : List (UInt32 × UInt32)}
@@ -1035,7 +948,7 @@ public theorem cecExecInv_set_vm_fuel {s : CecCtxState} {b : CecBufs}
 
 /-- `CecExecInv` preservation after `cec_check_equiv_art_cut` updates `hints_pos`, `sub`, `n2l`,
 `l2n`, `cone`, and `dimBs`. -/
-public theorem cecExecInv_after_art_cut {s s' : CecCtxState} {b : CecBufs}
+private theorem cecExecInv_after_art_cut {s s' : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {orig ng : Aig} {outs : List (UInt32 × UInt32)}
     {sub' n2l' l2n' cone' : List (BitVec 32)} {dimBs' : List UInt8}
     (hex : CecExecInv s b probBs hintsBs orig ng outs)
@@ -1194,7 +1107,7 @@ public theorem wp_hint_u32_art_gen {Γ : Env}
     hhints.1, hhints.2.2, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_initTables, ← hcx] at hm
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
         4 ≤ s.hints_end.toNat - s.hints_pos.toNat
     · simp only [hrem]
@@ -1207,7 +1120,7 @@ public theorem wp_hint_u32_art_gen {Γ : Env}
         unfold cecFullMem
         rw [cecArenaMem_eq_initTables, show s'.work_base = cxPtr from hcx.symm]
         dsimp only [s']
-        exact sep_of_eq hm' (by ac_rfl)
+        fperm hm'
       exact hOk _ s' m' rfl hex' hmFull'
     · simp only [hrem, ↓reduceIte]; exact hFail hm
 
@@ -1244,7 +1157,7 @@ public theorem cecFullMem_split_art_gen {s sCur : CecCtxState} {b : CecBufs} {d 
           bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆
           cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R)) m := by
     unfold cecFullMem cecArenaMem at hm; rw [hsCur] at hm ⊢; dsimp only at hm ⊢
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   obtain ⟨aigP0, olitP0, M0, I0, A0, O0, pairs0, olit0, tgts0, tgtsPad,
     aig0, dimTail, hp0L, ho0L, ht0L, hpadL, ha0L, htailL, hmSplit⟩ :=
     dimBs_split_art_gen (wPairs := wPairs) (wOlit := wOlit) (nAig := nAig)
@@ -1254,7 +1167,7 @@ public theorem cecFullMem_split_art_gen {s sCur : CecCtxState} {b : CecBufs} {d 
   refine ⟨aigP0, olitP0, M0, I0, A0, O0, pairs0, olit0, tgts0, tgtsPad, aig0, dimTail,
     hp0L, ho0L, ht0L, hpadL, ha0L, htailL, ?_⟩
   unfold artGenWorkMem artGenConstMem; dsimp only at hmSplit ⊢
-  exact sep_of_eq hmSplit (by ac_rfl)
+  fperm hmSplit
 
 public theorem art_gen_exit_clean
     {s s' : CecCtxState} {b : CecBufs} {d : CecHybDescState}
@@ -1306,12 +1219,12 @@ public theorem art_gen_exit_clean
         (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
       bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆
       cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R)
-    (by dsimp only; exact sep_of_eq hm' (by ac_rfl))
+    (by dsimp only; fperm hm')
   have hex' := cecExecInv_after_art_cut hex hs' hSub hOk hN2l hl2nL hconeL hdimL hStr hne
   refine hQ ok s' { b with sub := sub', n2l := n2l', l2n := l2n', cone := cone', dimBs := dimBs' }
     m' hex' hs' ?_
   unfold cecFullMem cecArenaMem; rw [hs'] at hmJoin ⊢; dsimp only at hmJoin ⊢
-  exact sep_of_eq hmJoin (by ac_rfl)
+  fperm hmJoin
 
 public theorem wp_art_gen_read_pairs_step {Γ : Env}
     (hReadPairs : Γ.Has "cec_art_read_pairs" cecArtReadPairsSpec)
@@ -1359,7 +1272,7 @@ public theorem wp_art_gen_read_pairs_step {Γ : Env}
     hstr, hp0L, ?_, ?_⟩
   · unfold artGenWorkMem at hm
     rw [hcx, hpArg, show sCur.hints_ptr = s.hints_ptr by rw [hsCur]]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okP cnt sNext pairs1 mNext hsNext hstrN hp1L hokP hmN
     have hsNext0 : sNext = { s with hints_pos := sNext.hints_pos } := by rw [hsNext, hsCur]
     refine hCont okP cnt sNext pairs1 mNext hsNext0 hstrN (by rw [hp1L, hp0L]) ?_ ?_
@@ -1369,7 +1282,7 @@ public theorem wp_art_gen_read_pairs_step {Γ : Env}
       exact ⟨l, hpl, by rw [show sCur.new_len = s.new_len by rw [hsCur]] at hlt; exact hlt⟩
     · unfold artGenWorkMem
       rw [hcx, hpArg, show sCur.hints_ptr = s.hints_ptr by rw [hsCur]] at hmN
-      exact sep_of_eq hmN (by ac_rfl)
+      fperm hmN
 
 public theorem wp_art_gen_map_cut_step {Γ : Env}
     (hMapCut : Γ.Has "cec_art_map_cut" cecArtMapCutSpec)
@@ -1421,7 +1334,7 @@ public theorem wp_art_gen_map_cut_step {Γ : Env}
     rw [hcx, show sCur.node_to_local = s.node_to_local by rw [hsCur],
       show sCur.local_to_node = s.local_to_node by rw [hsCur],
       show sCur.hints_ptr = s.hints_ptr by rw [hsCur]]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okM nv1 sNext n2l1 l2n1 mNext hsNext hstrN hl2n1L hokM hfailM hmN
     have hsNext0 : sNext = { s with hints_pos := sNext.hints_pos } := by rw [hsNext, hsCur]
     rw [hnc] at hl2n1L
@@ -1432,7 +1345,7 @@ public theorem wp_art_gen_map_cut_step {Γ : Env}
     rw [hcx, show sCur.node_to_local = s.node_to_local by rw [hsCur],
       show sCur.local_to_node = s.local_to_node by rw [hsCur],
       show sCur.hints_ptr = s.hints_ptr by rw [hsCur]] at hmN
-    exact sep_of_eq hmN (by ac_rfl)
+    fperm hmN
 
 public theorem wp_art_gen_read_cone_step {Γ : Env}
     (hReadCone : Γ.Has "cec_read_cone" cecReadConeSpec)
@@ -1479,7 +1392,7 @@ public theorem wp_art_gen_read_cone_step {Γ : Env}
   · unfold artGenWorkMem at hm
     rw [hcx, show sCur.cone_buf = s.cone_buf by rw [hsCur],
       show sCur.hints_ptr = s.hints_ptr by rw [hsCur]]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okR sNext cone1 mNext hmN hcone1L hokR hfailR
     have hcases : sNext = { s with hints_pos := sNext.hints_pos } ∧
         StreamReadable sNext.hints_ptr sNext.hints_pos sNext.hints_end hintsBs := by
@@ -1501,7 +1414,7 @@ public theorem wp_art_gen_read_cone_step {Γ : Env}
     · unfold artGenWorkMem
       rw [hcx, show sCur.cone_buf = s.cone_buf by rw [hsCur],
         show sCur.hints_ptr = s.hints_ptr by rw [hsCur]] at hmN
-      exact sep_of_eq hmN (by ac_rfl)
+      fperm hmN
 
 public theorem wp_art_gen_clear_local_step {Γ : Env}
     (hClear : Γ.Has "cec_clear_local" cecClearLocalSpec)
@@ -1545,14 +1458,14 @@ public theorem wp_art_gen_clear_local_step {Γ : Env}
   · unfold artGenWorkMem at hm
     rw [hcx, show s'.node_to_local = s.node_to_local by rw [hs'],
       show s'.local_to_node = s.local_to_node by rw [hs']]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro n2l' m' hclr hm'
     rw [show s'.new_cap = s.new_cap by rw [hs']] at hclr
     refine hCont n2l' m' hclr ?_
     unfold artGenWorkMem
     rw [hcx, show s'.node_to_local = s.node_to_local by rw [hs'],
       show s'.local_to_node = s.local_to_node by rw [hs']] at hm'
-    exact sep_of_eq hm' (by ac_rfl)
+    fperm hm'
 
 public theorem wp_art_gen_build_cone_step {Γ : Env}
     (hBuildCone : Γ.Has "cec_art_build_cone" cecArtBuildConeSpec)
@@ -1621,7 +1534,7 @@ public theorem wp_art_gen_build_cone_step {Γ : Env}
       show sCur.local_to_node = s.local_to_node by rw [hsCur],
       show sCur.cone_buf = s.cone_buf by rw [hsCur]]
     rw [← haigArg, hsp] at hm
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okB nv2 n2l2 l2n2 aigPre' mNext hl2n2L haigPre'L hokB hfailB hmN
     rw [hnc] at hl2n2L
     let aig1 := aigPre' ++ aigSuf
@@ -1642,7 +1555,7 @@ public theorem wp_art_gen_build_cone_step {Γ : Env}
       show sCur.local_to_node = s.local_to_node by rw [hsCur],
       show sCur.cone_buf = s.cone_buf by rw [hsCur]] at hmN
     rw [← haigArg, ← hjoin]
-    exact sep_of_eq hmN (by ac_rfl)
+    fperm hmN
 
 public theorem wp_art_gen_read_targets_step {Γ : Env}
     (hReadTgts : Γ.Has "cec_art_read_targets" cecArtReadTargetsSpec)
@@ -1692,7 +1605,7 @@ public theorem wp_art_gen_read_targets_step {Γ : Env}
   · unfold artGenWorkMem at hm
     rw [hcx, show sCur.subst = s.subst by rw [hsCur],
       show sCur.hints_ptr = s.hints_ptr by rw [hsCur], hpArg, htArg]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro okT sNext tgts1 mNext hsNext hstrN ht1L hokT hmN
     have hsNext0 : sNext = { s with hints_pos := sNext.hints_pos } := by rw [hsNext, hsCur]
     refine hCont okT sNext tgts1 mNext hsNext0 hstrN ht1L
@@ -1700,42 +1613,7 @@ public theorem wp_art_gen_read_targets_step {Γ : Env}
     unfold artGenWorkMem
     rw [hcx, show sCur.subst = s.subst by rw [hsCur],
       show sCur.hints_ptr = s.hints_ptr by rw [hsCur], hpArg, htArg] at hmN
-    exact sep_of_eq hmN (by ac_rfl)
-
-public theorem artGenWorkMem_unfold_desc
-    {cxPtr dimBuf : BitVec 64} {s sCur : CecCtxState} {b : CecBufs} {d : CecHybDescState}
-    {probBs hintsBs : List UInt8} {hdPtr memBase memCap aigP0 olitP0 : BitVec 64}
-    {M0 I0 A0 O0 : BitVec 32} {sub n2l l2n cone pairs olit tgts : List (BitVec 32)}
-    {aig : List (BitVec 64)} {tgtsPad dimTail : List UInt8}
-    {wPairs wOlit nAig : Nat} {R : Mem 64 → Prop} {m : Mem 64}
-    (hcx : cxPtr = s.work_base) (hdim : dimBuf = s.dimacs_buf)
-    (hm : artGenWorkMem s sCur b d probBs hintsBs hdPtr memBase memCap aigP0 olitP0 M0 I0 A0 O0
-      sub n2l l2n cone pairs olit tgts aig tgtsPad dimTail wPairs wOlit nAig R m) :
-    (Eq ((toCecCtx sCur).toBytes.At cxPtr) ⋆
-      cell64 dimBuf aigP0 ⋆ cell64 (dimBuf + 8#64) olitP0 ⋆
-      cell (t := i32) (dimBuf + 16#64) M0 ⋆ cell (t := i32) (dimBuf + 20#64) I0 ⋆
-      cell (t := i32) (dimBuf + 24#64) A0 ⋆ cell (t := i32) (dimBuf + 28#64) O0 ⋆
-      cell64 hdPtr d.work_ptr ⋆ cell64 (hdPtr + 8#64) d.work_cap ⋆
-      cell64 (hdPtr + 16#64) d.ar_work_ptr ⋆ cell64 (hdPtr + 24#64) d.ar_work_cap ⋆
-      cell64 (hdPtr + 32#64) d.wasm_fuel ⋆ cell64 (hdPtr + 40#64) d.reserved ⋆
-      region d.ar_work_ptr d.ar_work_cap.toNat ⋆
-      cecWasmMem s.vm_ctx memBase memCap ⋆
-      array64 s.new_aig b.newW ⋆ array (t := i32) s.subst sub ⋆
-      array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
-      array (t := i32) s.cone_buf cone ⋆
-      array (t := i32) (s.dimacs_buf + 32#64) pairs ⋆
-      array (t := i32) (s.dimacs_buf + 32#64 + BitVec.ofNat 64 (8 * wPairs)) olit ⋆
-      array (t := i32)
-        (s.dimacs_buf + 32#64 + BitVec.ofNat 64 (8 * wPairs) + BitVec.ofNat 64 (8 * wOlit)) tgts ⋆
-      array64
-        (s.dimacs_buf + 32#64 + BitVec.ofNat 64 (8 * wPairs) + BitVec.ofNat 64 (8 * wOlit) +
-          BitVec.ofNat 64 (((wPairs + 1) / 2) * 8)) aig ⋆
-      bytesMem s.hints_ptr hintsBs ⋆
-      artGenConstMem s b probBs tgtsPad dimTail wPairs wOlit nAig R) m := by
-  subst hdim
-  unfold artGenWorkMem arAigDescMem cecHybExtraMem cecHybDescMem at hm
-  rw [← hcx, cecCtxMem_eq_At] at hm
-  exact sep_of_eq hm (by ac_rfl)
+    fperm hmN
 
 public theorem wp_art_gen_arisca_step {Γ : Env}
     (hArisca : Γ.Has "arisca_full_solve_and_check_aig" ariscaFullSolveAndCheckAigSpec)
@@ -1810,7 +1688,7 @@ public theorem wp_art_gen_arisca_step {Γ : Env}
     rw [haigVal, holitVal] at hm
     unfold artGenWorkMem cecHybExtraMem at hm
     dsimp only [RafterAr, aigPtr, olitPtr]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   obtain ⟨memLen, hWasmPre⟩ := (cecWasmMem_sep_iff _ _ _ _ _).mp hmWasm
   apply wp_call_of_spec; apply hArisca; dsimp only [vals]
   rw [hmodeArg]; dsimp only [Arg.val]
@@ -1823,7 +1701,7 @@ public theorem wp_art_gen_arisca_step {Γ : Env}
   refine hCont ret mNext (fun h => (hret h).2) ?_
   unfold artGenWorkMem cecHybExtraMem
   dsimp only [RafterAr, aigPtr, olitPtr] at hmBack
-  exact sep_of_eq hmBack (by ac_rfl)
+  fperm hmBack
 
 public theorem wp_art_gen_commit_step {Γ : Env}
     (hCommit : Γ.Has "cec_art_commit" cecArtCommitSpec)
@@ -1880,14 +1758,14 @@ public theorem wp_art_gen_commit_step {Γ : Env}
     ?_, ?_⟩
   · unfold artGenWorkMem at hm
     rw [hcx, show sCur.subst = s.subst by rw [hsCur], hpArg, htArg]
-    exact sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro sub1 mNext hsub1 hsok1 hmN
     refine hCont sub1 mNext hsub1 hsok1 ?_
     unfold artGenWorkMem
     rw [hcx, show sCur.subst = s.subst by rw [hsCur], hpArg, htArg] at hmN
-    exact sep_of_eq hmN (by ac_rfl)
+    fperm hmN
 
-public theorem bv64_tgts_bytes_eq (w : BitVec 32) (hw : w.toNat ≤ 128) :
+private theorem bv64_tgts_bytes_eq (w : BitVec 32) (hw : w.toNat ≤ 128) :
     ((w.setWidth 64 + (1 : BitVec 64)) >>> (1 : BitVec 64)) * (8 : BitVec 64) =
       BitVec.ofNat 64 (((w.toNat + 1) / 2) * 8) := by
   apply BitVec.eq_of_toNat_eq
@@ -1899,7 +1777,7 @@ public theorem bv64_tgts_bytes_eq (w : BitVec 32) (hw : w.toNat ≤ 128) :
     Nat.mod_eq_of_lt (by omega : w.toNat + 1 < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega : (w.toNat + 1) / 2 * 8 < 2 ^ 64)]
 
-public theorem bv64_8_mul_w_eq (w : BitVec 32) (hw : w.toNat ≤ 128) :
+private theorem bv64_8_mul_w_eq (w : BitVec 32) (hw : w.toNat ≤ 128) :
     (8 : BitVec 64) * w.setWidth 64 = BitVec.ofNat 64 (8 * w.toNat) := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_mul, BitVec.toNat_setWidth, BitVec.toNat_ofNat]

@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Header
 

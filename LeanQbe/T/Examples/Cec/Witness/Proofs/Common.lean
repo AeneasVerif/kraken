@@ -137,13 +137,6 @@ public theorem region_to_wcCtxMem_frame {cx : BitVec 64} {R : Mem 64 → Prop} {
   refine ⟨ofWcCtx r, ?_⟩
   rwa [wcCtxMem_eq_At, toWcCtx_ofWcCtx]
 
-public theorem wcCtxMem_to_bytesMem_frame {cx : BitVec 64} {s : WcCtxState} {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (wcCtxMem cx s ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = wcCtxBytesNat ∧ (bytesMem cx bs ⋆ R) m := by
-  refine ⟨(toWcCtx s).toBytes, toWcCtx_toBytes_len s, ?_⟩
-  rw [wcCtxMem_eq_At] at hm
-  exact sep_mono (fun _ h => bytes_to_bytesMem (by simp [wcCtxBytesNat]) h) hm
-
 /-! ## 3. `wcArenaMem` Split & Collapse Helpers -/
 
 private theorem wc_le_align8 (k : Nat) : k ≤ align8Nat k := by
@@ -170,7 +163,7 @@ private theorem wc_align8_u32 (x : BitVec 32) : align8Nat x.toNat ≤ 2 ^ 64 :=
 private theorem wc_align8_m1 (x : BitVec 32) : align8Nat (x.toNat + 1) ≤ 2 ^ 64 :=
   wc_align8_le_u64 (Nat.le_trans (Nat.add_le_add_right (Nat.le_of_lt x.isLt) 1) (by decide))
 
-public theorem wc_arr32_pad_to_region {p : BitVec 64} {ws : List (BitVec 32)} {k : Nat}
+private theorem wc_arr32_pad_to_region {p : BitVec 64} {ws : List (BitVec 32)} {k : Nat}
     (hl : ws.length = k) (hf : align8Nat (4 * k) ≤ 2 ^ 64) {m : Mem 64}
     (hm : (array (t := i32) p ws ⋆
       region (p + BitVec.ofNat 64 (4 * k)) (align8Nat (4 * k) - 4 * k)) m) :
@@ -180,7 +173,7 @@ public theorem wc_arr32_pad_to_region {p : BitVec 64} {ws : List (BitVec 32)} {k
     rfl (Nat.add_sub_of_le hle) hf]
   exact sep_mono (fun _ => array_i32_to_region_len hl (Nat.le_trans hle hf)) hm
 
-public theorem wc_bytes_pad_to_region {p : BitVec 64} {bs : List UInt8} {k : Nat}
+private theorem wc_bytes_pad_to_region {p : BitVec 64} {bs : List UInt8} {k : Nat}
     (hl : bs.length = k) (hf : align8Nat k ≤ 2 ^ 64) {m : Mem 64}
     (hm : (bytesMem p bs ⋆ region (p + BitVec.ofNat 64 k) (align8Nat k - k)) m) :
     region p (align8Nat k) m := by
@@ -194,12 +187,6 @@ private theorem wc_sep_pad {P Q R S S' : Mem 64 → Prop}
     (m : Mem 64) (hm : (P ⋆ (Q ⋆ S)) m) : (R ⋆ S') m := by
   rw [← sep_assoc] at hm
   exact sep_mono2 h hS m hm
-
-private theorem wcArenaPre_pack (P0 P1 P2 P3 P4 P5 P6 P7 Q1 Q2 Q3 Q4 Q6 Q7 R : Mem 64 → Prop) :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ (Q1 ⋆ Q2 ⋆ Q3 ⋆ Q4 ⋆ Q6 ⋆ Q7) ⋆ R) =
-    (P0 ⋆ (P1 ⋆ (Q1 ⋆ (P2 ⋆ (Q2 ⋆ (P3 ⋆ (Q3 ⋆ (P4 ⋆ (Q4 ⋆
-      (P5 ⋆ (P6 ⋆ (Q6 ⋆ (P7 ⋆ (Q7 ⋆ R)))))))))))))) := by
-  ac_rfl
 
 private theorem wcArenaPre_to_region_core {s : WcCtxState}
     {lnxt : List (BitVec 32)} {lrst : List UInt8}
@@ -291,7 +278,7 @@ public theorem wcArenaPre_to_region {s : WcCtxState}
     (region s.work_ptr (wcNeedBytes s) ⋆ R) m := by
   unfold wcArenaPads at hm0
   exact wcArenaPre_to_region_core hPtrs hLn hLr hBd hCn hAn hVl hSt
-    ((wcArenaPre_pack _ _ _ _ _ _ _ _ _ _ _ _ _ _ _) ▸ hm0)
+    (sep_cast hm0 (by sep_perm))
 
 private theorem wc_region_to_arr32_pad_tail {p : BitVec 64} {k : Nat}
     (hk : align8Nat (4 * k) ≤ 2 ^ 64) {S : Mem 64 → Prop} {m : Mem 64}
@@ -318,6 +305,9 @@ private theorem wc_region_to_bytes_pad_tail {p : BitVec 64} {k : Nat}
   rcases sep_iff.mp hm with ⟨mB, mPS, hun, hd, hRegB, hPS⟩
   obtain ⟨bs, hbs, hB⟩ := region_to_bytesMem (Nat.le_trans hle hk) hRegB
   exact ⟨bs, hbs, sep_iff.mpr ⟨mB, mPS, hun, hd, hB, hPS⟩⟩
+
+public theorem sep_cast {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
+    Q m := heq ▸ h
 
 public theorem wc_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
     Q m := heq ▸ h
@@ -615,15 +605,10 @@ public theorem parseCh0_bv_some_wc {bs : List UInt8} (c : UInt8) {ok : Bool} {p'
     parseCh bs 0 c = some p'.toNat := by
   simpa [hc] using h hok
 
-public theorem wcU32List_getElem_eq (a : Array UInt32) (i : Nat)
+private theorem wcU32List_getElem_eq (a : Array UInt32) (i : Nat)
     (hi : i < a.size) (hi' : i < (wcU32List a).length) :
     (wcU32List a)[i]'hi' = (a[i]'hi).toBitVec := by
   simp only [wcU32List, List.getElem_map, Array.getElem_toList]
-
-public theorem u32_mk_getElem_wcU32List (a : Array UInt32) (i : Nat)
-    (hi : i < a.size) (hi' : i < (wcU32List a).length) :
-    UInt32.ofBitVec ((wcU32List a)[i]'hi') = a[i]'hi := by
-  rw [wcU32List_getElem_eq a i hi hi']
 
 public theorem u32_mk_ands_even (ands : Array (UInt32 × UInt32)) {i j : Nat} (hij : i = 2 * j)
     (hj : j < ands.size) (hi : i < (wcAndsFlat ands).length) :
@@ -732,7 +717,7 @@ public theorem wcPairsFlat_join {a : BitVec 64} {xs ys : List (UInt32 × UInt32)
   subst hb; rw [wcPairsFlat_append]
   exact array_i32_join (by rw [wcPairsFlat_length, ← Nat.mul_assoc])
 
-public theorem bytesOf_i32_eq_u32sLE (ws : List (BitVec 32)) :
+private theorem bytesOf_i32_eq_u32sLE (ws : List (BitVec 32)) :
     bytesOf (t := i32) ws = u32sLE (ws.map BitVec.toNat) := by
   unfold bytesOf u32sLE; rw [List.flatMap_map]
   congr 1; funext x

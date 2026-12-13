@@ -102,21 +102,6 @@ public theorem lt_newLen_of_mkAndPost {s : CecCtxState} {newW : List (BitVec 64)
     simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
   omega
 
-public theorem xor1_ne_cecNone32_of_lt_newLen {s : CecCtxState} {newW : List (BitVec 64)}
-    {ht : List (BitVec 32)} {ng : Bitblast.Ref.Aig} {out : BitVec 32}
-    (hInv : StrashInv s newW ht ng) (hLt : (out >>> 1).toNat < s.new_len.toNat) :
-    (out ^^^ (1 : BitVec 32)) ≠ cecNone32 := by
-  have hCap := hInv.1.2.2.2.1
-  have hCapB := hInv.1.2.2.2.2.1
-  have hMax : cecMaxNodesNat + 4 * cecMaxOutNat < 2 ^ 30 := by decide
-  have hSh : ((out ^^^ (1 : BitVec 32)) >>> 1).toNat < 2 ^ 30 := by
-    rw [xor1_ushiftRight1]
-    omega
-  intro hEq
-  rw [hEq] at hSh
-  have hNone : (cecNone32 >>> 1).toNat = 2 ^ 31 - 1 := by decide
-  omega
-
 public theorem decodeLo_encodeGate64 (a b : UInt32) :
     BitVec.setWidth 32 (encodeGate64 a b &&& 4294967295#64) = a.toBitVec := by
   apply BitVec.eq_of_getLsbD_eq

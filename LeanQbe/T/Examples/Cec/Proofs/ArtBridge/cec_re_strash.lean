@@ -29,6 +29,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -49,21 +50,9 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Proofs.AigStrash
 open LeanQbe.T.Examples.Cec.Proofs.Driver
 
-private theorem rs_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
-private theorem rs_bv32_add1_lt {i n : BitVec 32} (h : i.toNat < n.toNat) :
-    (i + 1).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem rs_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
-
 private theorem rs_div2_lt_sub {d g cur origLen subLen : Nat}
     (h1 : d < g) (h2 : g < cur) (h3 : cur ≤ origLen) (h4 : subLen = origLen) :
     d < subLen := by omega
-
-private theorem rs_fit4 {n : Nat} (h : n < 2 ^ 32) : 4 * n ≤ 2 ^ 64 := by omega
 
 private theorem rs_fit8 {n : Nat} (h : n < cecMaxNodesNat) : 8 * n ≤ 2 ^ 64 := by
   unfold cecMaxNodesNat at h; omega
@@ -80,9 +69,6 @@ private theorem rs_u32_lsr1_lt {x : UInt32} {g cur : Nat} (h1 : x.toNat / 2 < g)
   rw [UInt32.toNat_shiftRight, show (1 : UInt32).toNat = 1 from rfl,
     show 1 % 32 = 1 from rfl, Nat.shiftRight_eq_div_pow, Nat.pow_one]
   omega
-
-private theorem rs_lt_of_not_le {a b : BitVec 32} (h : ¬ b.toNat ≤ a.toNat) :
-    a.toNat < b.toNat := Nat.lt_of_not_le h
 
 private def rsNonSub (s : CecCtxState) (b : CecBufs) (probBs hintsBs : List UInt8)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -134,7 +120,7 @@ private theorem wp_hint_u32_re_strash {Γ : Env}
     hhints.1, hhints.2.2, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_initTables, ← hcx] at hm
-    exact rs_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
         4 ≤ s.hints_end.toNat - s.hints_pos.toNat
     · simp only [hrem]
@@ -147,7 +133,7 @@ private theorem wp_hint_u32_re_strash {Γ : Env}
         have hctx : cecCtxMem s'.work_base s' = cecCtxMem cxPtr s' := by rw [← hcx]
         unfold cecFullMem
         rw [cecArenaMem_eq_initTables, hctx]
-        exact rs_sep_of_eq hm' (by dsimp only [s']; ac_rfl)
+        exact sep_cast hm' (by dsimp only [s']; sep_perm)
       exact hOk _ s' m' rfl hex' hmFull'
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
@@ -307,8 +293,8 @@ public theorem cec_re_strash_wp (Γ : Env)
                                       have hOrig := hex2.1.2.1
                                       have hSubInv := hex2.1.2.2.2.2.1
                                       have hOk2 := hex2.2.1
-                                      have hgPi : s2.n_pi.toNat < g.toNat := rs_lt_of_not_le ‹_›
-                                      have hgCur : g.toNat < s2.cur.toNat := rs_lt_of_not_le ‹_›
+                                      have hgPi : s2.n_pi.toNat < g.toNat := Nat.lt_of_not_le ‹_›
+                                      have hgCur : g.toNat < s2.cur.toNat := Nat.lt_of_not_le ‹_›
                                       have hOrigLen : bL.origW.length = s2.orig_len.toNat :=
                                         hOrig.2.2.2.2.1
                                       have hSubLen : bL.sub.length = s2.orig_len.toNat :=
@@ -358,7 +344,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                           some bL.sub[(gate.snd.toBitVec >>> 1).toNat] :=
                                         List.getElem?_eq_getElem hIdx2
                                       have hsubFit : 4 * bL.sub.length ≤ 2 ^ 64 :=
-                                        hSubLen.symm ▸ rs_fit4 s2.orig_len.isLt
+                                        hSubLen.symm ▸ cec_fit4_of_lt32 s2.orig_len.isLt
                                       have horigFit : 8 * bL.origW.length ≤ 2 ^ 64 :=
                                         hOrigLen.symm ▸ rs_fit8 hOrig.2.2.2.1
                                       sym =>
@@ -398,7 +384,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                     bytesMem s2.hints_ptr hintsBs ⋆ R,
                                                   ⟨hex2.1.2.2.1, hex2.1.2.2.2.1⟩, ?_, ?_⟩
                                                 · rw [strashStateMem, cecCtxMem_eq_At]
-                                                  exact rs_sep_of_eq hm2At (by ac_rfl)
+                                                  fperm hm2At
                                                 · intro out3 s3 newW3 ht3 ng3 m3 hStr3 hPres3 hExt3
                                                     hm3 hPost3
                                                   have hs3L : s3 = { s1 with
@@ -436,7 +422,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                           { s2 with new_len := s3.new_len } := by
                                                       rw [hcx2]
                                                     rw [hctx2] at hm3
-                                                    exact rs_sep_of_eq hm3 (by ac_rfl)
+                                                    fperm hm3
                                                   have hm3At : (Eq ((toCecCtx s3).At cxPtr) ⋆
                                                       array (t := i32) s3.subst bL.sub ⋆
                                                       rsNonSub s3
@@ -446,7 +432,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                     unfold cecFullMem cecArenaMem at htmp
                                                     rw [← hcx3, cecCtxMem_eq_At] at htmp
                                                     unfold rsNonSub
-                                                    exact rs_sep_of_eq htmp (by ac_rfl)
+                                                    fperm htmp
                                                   sym =>
                                                     fsteps
                                                     · tactic =>
@@ -454,8 +440,8 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                           { bL with newW := newW3, ht := ht3 }
                                                           ng3 m3 hex3 hPres3_0 hm3Full
                                                     · tactic =>
-                                                        rw [rs_bv32_add1_lt hiLt]
-                                                        exact rs_sub_succ_lt hiLt
+                                                        rw [cec_bv32_add1_lt hiLt]
+                                                        exact cec_sub_succ_lt hiLt
                                                     · tactic =>
                                                         have hNe : out3 ≠ cecNone32 := by
                                                           simpa [cecNone32] using hc
@@ -520,7 +506,7 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                         have hex4 := cecExecInv_set_sub hex3
                                                           hSub3 hOk3
                                                         have hi1 : (i + 1).toNat =
-                                                            i.toNat + 1 := rs_bv32_add1_lt hiLt
+                                                            i.toNat + 1 := cec_bv32_add1_lt hiLt
                                                         refine ⟨s3, { bL with
                                                             newW := newW3, ht := ht3,
                                                             sub := bL.sub.set g.toNat out3 },
@@ -528,14 +514,14 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                           hs3L, hex4, ?_⟩
                                                         unfold cecFullMem cecArenaMem
                                                         rw [← hcx3, cecCtxMem_eq_At]
-                                                        refine rs_sep_of_eq (by
+                                                        refine sep_cast (by
                                                           show (Eq ((toCecCtx s3).At cxPtr) ⋆
                                                             array (t := i32) s3.subst
                                                               (bL.sub.set g.toNat out3) ⋆
                                                             rsNonSub s3
                                                               { bL with newW := newW3, ht := ht3 }
                                                               probBs hintsBs R) _
-                                                          framecalc) (by unfold rsNonSub; ac_rfl))
+                                                          framecalc) (by unfold rsNonSub; sep_perm))
                         · tactic =>
                             exact hQ true sL bL ngL ml hexL
                               (by rw [hsL]; exact hPres1) hmL))

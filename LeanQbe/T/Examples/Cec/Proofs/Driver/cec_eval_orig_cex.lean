@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -164,15 +165,6 @@ private structure EvalGateSt (orig : Aig) (ρ : Nat → Bool) (origLen len : Nat
   hlen : l2n.length = len
   hall : ∀ u, u < i.toNat → l2n[u]? = some (bitBv (orig.evalNode ρ u))
 
-private theorem bv32_add1_lt_eo {x n : BitVec 32} (h : x.toNat < n.toNat) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem bv32_add1_le_eo {x n : BitVec 32} (h1 : x.toNat ≤ n.toNat)
-    (h2 : n.toNat + 1 < 2 ^ 32) : (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv32_sub1_ge1_eo {x : BitVec 32} (h : 1 ≤ x.toNat) :
     (x - 1#32).toNat = x.toNat - 1 := by bv_omega
 
@@ -185,9 +177,6 @@ private theorem eo_origLen_bounds {a sz origLen l2nLen : Nat}
     (hOrigLen : origLen = a + 1 + sz) (hl2nLe : origLen ≤ l2nLen) :
     a + 1 ≤ origLen ∧ 0 < l2nLen := by omega
 
-private theorem eo_pi_init_le (a : Nat) : (1#32 : BitVec 32).toNat ≤ a + 1 := by
-  rw [show (1#32 : BitVec 32).toNat = 1 from rfl]; omega
-
 private theorem eo_eq_zero_of_lt1 {u : Nat} (h : u < (1#32 : BitVec 32).toNat) : u = 0 := by
   rw [show (1#32 : BitVec 32).toNat = 1 from rfl] at h; omega
 
@@ -195,17 +184,12 @@ private theorem eo_pi_step_bounds {i a origLen l2nLen : Nat}
     (hige : 1 ≤ i) (hle : i ≤ a) (hnpiLt : a + 1 ≤ origLen) (hl2nLe : origLen ≤ l2nLen) :
     i < l2nLen ∧ 1 ≤ i + 1 ∧ i + 1 ≤ a + 1 ∧ a + 1 - (i + 1) < a + 1 - i := by omega
 
-private theorem eo_lt_prev {u i : Nat} (h1 : u < i + 1) (h2 : u ≠ i) : u < i := by omega
-
 private theorem eo_rd32_bounds {widx nWords piLen : Nat}
     (hltw : widx < nWords) (hpiLen : 4 * nWords ≤ piLen) :
     4 * widx ≤ piLen ∧ 4 ≤ piLen - 4 * widx := by omega
 
 private theorem eo_and31_mod32_lt (x : BitVec 32) : (x &&& 31#32).toNat < 32 := by
   rw [u32_and31_toNat]; exact Nat.mod_lt _ (by decide)
-
-private theorem eo_pi_exit_eq {i a : Nat} (hle : i ≤ a + 1) (hnot : ¬ i ≤ a) : i = a + 1 := by
-  omega
 
 private theorem eo_gate_step_bounds {i a sz origLen origWLen l2nLen : Nat}
     (hige : a + 1 ≤ i) (hlt : i < origLen) (hOrigLen : origLen = a + 1 + sz)
@@ -221,11 +205,6 @@ private theorem eo_div2_lt_l2n_out {p origLen l2nLen : Nat}
 
 private theorem eo_out_step_bounds {j nOut : Nat} (h : j < nOut) :
     j + 1 ≤ nOut ∧ nOut - (j + 1) < nOut - j := by omega
-
-private theorem eo_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
-
-private theorem eo_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private def evalCexR1 (s : CecCtxState) (origW outW : List (BitVec 64))
     (bitsPtr : BitVec 64) (piBytes : List UInt8) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -256,7 +235,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
   rw [cecCtxMem_eq_At] at hm
   have hmR1 : (Eq ((toCecCtx s).At cxPtr) ⋆ array (t := i32) s.local_to_node l2n ⋆
       evalCexR1 s origW outW bitsPtr piBytes R) m := by
-    unfold evalCexR1; exact eo_sep_of_eq hm (by ac_rfl)
+    unfold evalCexR1; fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -273,13 +252,13 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
             fsteps
             ftactic =>
               refine hJ ⟨1#32, l2n.set 0 0#32, by decide,
-                eo_pi_init_le orig.A, by simp, fun u hu => ?_⟩
+                cec_one32_le_succ orig.A, by simp, fun u hu => ?_⟩
                 _ trivial ?_
               · have hu0 : u = 0 := eo_eq_zero_of_lt1 hu
                 subst hu0
                 rw [List.getElem?_set_self hl2nPos, Aig.evalNode_zero]; rfl
               · dsimp only; rename_i pk pk_h _ hm; rw [pk_h] at hm
-                exact eo_sep_of_eq hm (by ac_rfl)
+                fperm hm
         · rintro J st ml _ hm1 ih
           dsimp only
           rw [Blocks.get_here]
@@ -289,7 +268,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
             · ftactic =>
                 have hilt : st.i.toNat ≤ s.n_pi.toNat := ‹st.i.toNat ≤ s.n_pi.toNat›
                 have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 :=
-                  bv32_add1_le_eo hilt hnpiAdd1Lt
+                  cec_bv32_add1_le hilt hnpiAdd1Lt
                 have hkEq : (st.i - 1#32).toNat = st.i.toNat - 1 :=
                   bv32_sub1_ge1_eo st.hi_ge
                 have hwidxEq : ((st.i - 1#32) >>> 5#32).toNat = (st.i.toNat - 1) / 32 := by
@@ -319,9 +298,9 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                           rw [List.getElem?_set_self hib', hbit,
                             Aig.evalNode_atom orig ρ st.hi_ge hileA]
                         · rw [List.getElem?_set_ne (Ne.symm hue)]
-                          exact st.hall u (eo_lt_prev hu hue)
+                          exact st.hall u (cec_lt_of_lt_succ_ne hu hue)
                       · dsimp only; rename_i pk pk_h _ hm; rw [pk_h] at hm
-                        exact eo_sep_of_eq hm (by ac_rfl)
+                        fperm hm
                 · intro Jbit hJbit
                   sym =>
                     fsteps_nogrp
@@ -340,7 +319,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                             array64 s.out_pairs outW ⋆ R)) ml := by
                           unfold evalCexR1 at hm1
                           rw [bytesMem_split bitsPtr piBytes hoff0] at hm1
-                          exact eo_sep_of_eq hm1 (by ac_rfl)
+                          fperm hm1
                         have hpa := bv64_add_u32_mul4 bitsPtr ((st.i - 1#32) >>> 5#32)
                         apply wp_call_of_spec
                         refine hRd32 _ _ _ _
@@ -362,7 +341,7 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                 evalCexR1 s origW outW bitsPtr piBytes R) ml := by
                               unfold evalCexR1
                               rw [bytesMem_split bitsPtr piBytes hoff0]
-                              exact eo_sep_of_eq hmSplit (by ac_rfl)
+                              fperm hmSplit
                             have hkBv : BitVec.ofNat 32 (st.i.toNat - 1) = st.i - 1#32 :=
                               bv32_ofNat_sub1_eq st.hi_ge
                             rw [hkBv] at hbit
@@ -393,11 +372,11 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                         exact ⟨hbit, hm1⟩
             · ftactic =>
                 have hiEq : st.i.toNat = orig.A + 1 :=
-                  eo_pi_exit_eq st.hi_le (hnPi ▸ ‹¬ st.i.toNat ≤ s.n_pi.toNat›)
+                  cec_eq_succ_of_le_not_le st.hi_le (hnPi ▸ ‹¬ st.i.toNat ≤ s.n_pi.toNat›)
                 have hm1G : (Eq ((toCecCtx s).At cxPtr) ⋆
                     array (t := i32) s.local_to_node st.l2n ⋆ array64 s.orig_aig origW ⋆
                     evalCexGateR s outW bitsPtr piBytes R) ml := by
-                  unfold evalCexR1 at hm1; unfold evalCexGateR; exact eo_sep_of_eq hm1 (by ac_rfl)
+                  unfold evalCexR1 at hm1; unfold evalCexGateR; fperm hm1
                 clear hm1
                 refine wp_while_record (ts := [i32])
                   (proj := fun st2 : EvalGateSt orig ρ s.orig_len.toNat l2n.length =>
@@ -422,7 +401,8 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                     · ftactic =>
                         have hlt : st2.i.toNat < s.orig_len.toNat :=
                           ‹st2.i.toNat < s.orig_len.toNat›
-                        have hi1 : (st2.i + 1#32).toNat = st2.i.toNat + 1 := bv32_add1_lt_eo hlt
+                        have hi1 : (st2.i + 1#32).toNat = st2.i.toNat + 1 :=
+                          cec_bv32_add1_lit_lt hlt
                         have hige2 := st2.hi_ge
                         obtain ⟨g, hgNodes, hOrigW, hg1, hg2⟩ :=
                           hOrigGates st2.i.toNat hige2 hlt
@@ -474,16 +454,16 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                               by_cases hue : u = st2.i.toNat
                               · subst hue; exact List.getElem?_set_self hibL
                               · rw [List.getElem?_set_ne (Ne.symm hue)]
-                                exact st2.hall u (eo_lt_prev hu hue)
+                                exact st2.hall u (cec_lt_of_lt_succ_ne hu hue)
                             · framecalc
                     · ftactic =>
                         have hiEq2 : st2.i.toNat = s.orig_len.toNat :=
-                          eo_eq_of_le_not_lt st2.hi_le ‹¬ st2.i.toNat < s.orig_len.toNat›
+                          cec_eq_of_le_not_lt st2.hi_le ‹¬ st2.i.toNat < s.orig_len.toNat›
                         have hm2O : (Eq ((toCecCtx s).At cxPtr) ⋆
                             array (t := i32) s.local_to_node st2.l2n ⋆ array64 s.out_pairs outW ⋆
                             evalCexOutR s origW bitsPtr piBytes R) ml2 := by
                           unfold evalCexGateR at hm2; unfold evalCexOutR
-                          exact eo_sep_of_eq hm2 (by ac_rfl)
+                          fperm hm2
                         clear hm2
                         refine wp_while_state_pure (ts := [i32])
                           (proj := fun j : BitVec 32 => (j, ()))
@@ -544,14 +524,15 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                   rw [← Option.some_inj, ← List.getElem?_eq_getElem hlt1,
                                     u32_nat_lsr1_toNat]
                                   exact st2.hall _ hp2i
-                                have hj1 : (j + 1#32).toNat = j.toNat + 1 := bv32_add1_lt_eo hlt
+                                have hj1 : (j + 1#32).toNat = j.toNat + 1 :=
+                                  cec_bv32_add1_lit_lt hlt
                                 have ⟨hjle', hjdec'⟩ := eo_out_step_bounds hlt
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       refine hQ true st2.l2n _ st2.hlen ?_ ?_
                                       · unfold evalCexOutR at hm2O; rw [← cecCtxMem_eq_At] at hm2O
-                                        exact eo_sep_of_eq hm2O (by ac_rfl)
+                                        fperm hm2O
                                       · intro _
                                         have hpMem : p ∈ outs := by
                                           have hje : j.toNat < outs.length := hOutsLen.symm ▸ hlt
@@ -573,6 +554,6 @@ public theorem cec_eval_orig_cex_wp (Γ : Env)
                                   ftactic =>
                                     refine hQ false st2.l2n _ st2.hlen ?_ (fun h => by cases h)
                                     unfold evalCexOutR at hm2O; rw [← cecCtxMem_eq_At] at hm2O
-                                    exact eo_sep_of_eq hm2O (by ac_rfl)
+                                    fperm hm2O
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

@@ -24,6 +24,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -52,16 +53,13 @@ private def rchRest (s : CecCtxState) (b : CecBufs) (probBs hintsBs : List UInt8
       (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat ⋆
     bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆ E ⋆ R
 
-private theorem rch_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem rch_split_ctx {cxPtr : BitVec 64} {s : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {E R : Mem 64 → Prop} {m : Mem 64}
     (hcx : cxPtr = s.work_base) (hm : (cecFullMem s b probBs hintsBs ⋆ E ⋆ R) m) :
     (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ rchRest s b probBs hintsBs E R) m := by
   unfold cecFullMem cecArenaMem at hm
   rw [← hcx, cecCtxMem_eq_At] at hm
-  unfold rchRest; exact rch_sep_of_eq hm (by ac_rfl)
+  unfold rchRest; fperm hm
 
 private theorem rch_op_step {opI nOps : BitVec 32} (h : opI.toNat < nOps.toNat) :
     (opI + 1).toNat = opI.toNat + 1 ∧ (opI + 1).toNat ≤ nOps.toNat ∧
@@ -88,12 +86,12 @@ public theorem cec_run_ctx_hybrid_wp (Γ : Env)
         simp only [vals, Arg.val]
         refine ⟨s, b, probBs, hintsBs, orig, ng, outs,
           cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R,
-          hcx, hex, hle, rch_sep_of_eq hm (by ac_rfl), ?_⟩
+          hcx, hex, hle, sep_cast hm (by sep_perm), ?_⟩
         intro res workBs' m1 hwl hdom hacc hsat hm1
         sym =>
           fsteps
           ftactic =>
-            exact hQ res workBs' m1 hwl hdom hacc hsat (rch_sep_of_eq hm1 (by ac_rfl))
+            exact hQ res workBs' m1 hwl hdom hacc hsat (sep_cast hm1 (by sep_perm))
     · ftactic =>
         have hnePtr : s.hints_ptr ≠ s.hints_end := by assumption
         have hnEmp : ¬ hintsBs.isEmpty := by

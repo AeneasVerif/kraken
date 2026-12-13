@@ -49,7 +49,7 @@ private theorem bv64_mask8_lsb (i : Fin 64) :
     (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD i.1 = decide (3 ≤ i.1) := by
   revert i; decide
 
-public theorem bv64_align8_eq_shl_shr (x : BitVec 64) :
+private theorem bv64_align8_eq_shl_shr (x : BitVec 64) :
     x &&& 0xFFFFFFFFFFFFFFF8#64 = (x >>> 3) <<< 3 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, hi,
@@ -69,7 +69,7 @@ private theorem bv32_mask2_lsb (i : Fin 32) :
     (0xFFFFFFFE#32 : BitVec 32).getLsbD i.1 = decide (1 ≤ i.1) := by
   revert i; decide
 
-public theorem bv32_align2_eq_shl_shr (x : BitVec 32) :
+private theorem bv32_align2_eq_shl_shr (x : BitVec 32) :
     x &&& 0xFFFFFFFE#32 = (x >>> 1) <<< 1 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight, hi,
@@ -150,43 +150,6 @@ public theorem substInv_of_newLen_le {s s' : CecCtxState} {sub : List (BitVec 32
   obtain ⟨v, hv, hlt⟩ := hbd i hi
   exact ⟨v, hv, by omega⟩
 
-public theorem cecLayoutInv_of_eq {s s' : CecCtxState} {b b' : CecBufs}
-    (hlay : CecLayoutInv s b)
-    (hwb : s'.work_base = s.work_base) (hwe : s'.work_end = s.work_end)
-    (hol : s'.orig_len = s.orig_len) (hnc : s'.new_cap = s.new_cap)
-    (hhc : s'.ht_cap = s.ht_cap) (hdc : s'.dimacs_cap = s.dimacs_cap)
-    (hno : s'.n_out = s.n_out)
-    (hoa : s'.orig_aig = s.orig_aig) (hna : s'.new_aig = s.new_aig)
-    (hsub : s'.subst = s.subst) (hht : s'.ht = s.ht) (hout : s'.out_pairs = s.out_pairs)
-    (hn2l : s'.node_to_local = s.node_to_local) (hl2n : s'.local_to_node = s.local_to_node)
-    (hcb : s'.cone_buf = s.cone_buf) (hlb : s'.lits_buf = s.lits_buf)
-    (hdb : s'.dimacs_buf = s.dimacs_buf) (hsw : s'.sub_work = s.sub_work)
-    (hlo : b'.origW.length = s'.orig_len.toNat)
-    (hln : b'.newW.length = s'.new_cap.toNat)
-    (hls : b'.sub.length = s'.orig_len.toNat)
-    (hlsp : b'.subPad.length = 4 * (s'.orig_len.toNat % 2))
-    (hlh : b'.ht.length = s'.ht_cap.toNat)
-    (hlout : b'.outW.length = s'.n_out.toNat)
-    (hln2l : b'.n2l.length = s'.new_cap.toNat)
-    (hll2n : b'.l2n.length = s'.new_cap.toNat)
-    (hlc : b'.cone.length = s'.new_cap.toNat)
-    (hll : b'.lits.length = 4)
-    (hld : b'.dimBs.length = s'.dimacs_cap.toNat) :
-    CecLayoutInv s' b' := by
-  rcases hlay with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
-    h19, h20, _⟩
-  refine ⟨by rw [hwb]; exact h1, by rw [hnc]; exact h2, by rw [hhc]; exact h3,
-    by rw [hdc]; exact h4, hlsp, by rw [hoa, hwb]; exact h6,
-    by rw [hna, hoa, hol]; exact h7, by rw [hsub, hna, hnc]; exact h8,
-    by rw [hht, hsub, hol, hlsp, hol, ← h5]; exact h9,
-    by rw [hout, hht, hhc]; exact h10, by rw [hn2l, hout, hno]; exact h11,
-    by rw [hl2n, hn2l, hnc]; exact h12, by rw [hcb, hl2n, hnc]; exact h13,
-    by rw [hlb, hcb, hnc]; exact h14, by rw [hdb, hlb]; exact h15,
-    by rw [hsw, hdb, hdc]; exact h16,
-    by rw [hsw, hwb, hol, hnc, hlsp, hhc, hno, hdc, hol, ← h5]; exact h17,
-    by rw [hsw, hwe]; exact h18, by rw [hdc]; exact h19, by rw [hdc]; exact h20,
-    hlo, hln, hls, hlh, hlout, hln2l, hll2n, hlc, hll, hld⟩
-
 private theorem bv64_add_toNat_le {p q : BitVec 64} {k : Nat}
     (h : q = p + BitVec.ofNat 64 k) : q.toNat ≤ p.toNat + k := by
   subst h
@@ -235,7 +198,7 @@ public theorem cecArenaMem_to_foldMiterXor (s : CecCtxState) (b : CecBufs) :
           cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
             (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat)) := by
   unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_to_initKitten (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -251,7 +214,7 @@ public theorem cecArenaMem_to_initKitten (s : CecCtxState) (b : CecBufs) :
           array (t := i32) s.cone_buf b.cone ⋆
           array (t := i32) s.lits_buf b.lits)) := by
   unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 public theorem cecArenaMem_to_checkCexPi (s : CecCtxState) (b : CecBufs) :
     cecArenaMem s b =
@@ -265,7 +228,7 @@ public theorem cecArenaMem_to_checkCexPi (s : CecCtxState) (b : CecBufs) :
           cecSubWorkMem s.sub_work (s.work_end.toNat - s.sub_work.toNat)
             (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat)) := by
   unfold cecArenaMem
-  ac_rfl
+  sep_perm
 
 public theorem cecExecInv_after_hintsPos {s s' : CecCtxState} {b : CecBufs}
     {probBs hintsBs : List UInt8} {orig ng : Aig} {outs : List (UInt32 × UInt32)}
@@ -318,7 +281,7 @@ private theorem array_getD_eq_getElem?_getD {α : Type} (a : Array α) (n : Nat)
   by_cases h : n < a.size <;> simp [Array.getD, h]
 
 /-- Two AIGs with the same atom count agree on every node index `n ≤ g₁.A`. -/
-public theorem evalNode_eq_of_le_A {g₁ g₂ : Aig} (hA : g₁.A = g₂.A) (ρ : Nat → Bool)
+private theorem evalNode_eq_of_le_A {g₁ g₂ : Aig} (hA : g₁.A = g₂.A) (ρ : Nat → Bool)
     {n : Nat} (hn : n ≤ g₁.A) : g₁.evalNode ρ n = g₂.evalNode ρ n := by
   unfold Aig.evalNode Aig.evalNodes
   rw [array_getD_eq_getElem?_getD, array_getD_eq_getElem?_getD]
@@ -397,7 +360,7 @@ public theorem substOk_init {s : CecCtxState} {origW : List (BitVec 64)}
 /-! ## 3. `CEC2` Header Decoding & Post-Kitten Model Preservation -/
 
 /-- Little-endian 32-bit read congruence between `rd32LE` and `rd32At`. -/
-public theorem rd32LE_eq_rd32At (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
+private theorem rd32LE_eq_rd32At (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
     rd32LE bs off = some (rd32At bs off, off + 4) := by
   have h0 : bs[off]?.getD 0 = bs[off] := by
     simp [List.getElem?_eq_getElem (by omega : off < bs.length)]

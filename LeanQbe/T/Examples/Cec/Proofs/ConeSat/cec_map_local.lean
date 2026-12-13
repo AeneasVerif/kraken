@@ -21,6 +21,7 @@ Proves `cec_map_local_wp` (`Γ`-parametric `Func.wp` soundness for `cec_map_loca
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -248,8 +249,6 @@ private theorem conePartialMap_insert {newLen newCap nv : Nat}
     have hmem := hall k (by omega)
     rwa [List.getElem?_set_ne (by omega)] at hmem
 
-private theorem ml_fit4 {n : Nat} (h : n < 2 ^ 32) : 4 * n ≤ 2 ^ 64 := by omega
-private theorem ml_lt_len {a b c d : Nat} (h1 : a < b) (h2 : b ≤ c) (h3 : d = c) : a < d := by omega
 private theorem ml_bv32_add1_lt {nv nl nc : Nat} {x : BitVec 32} (hx : x.toNat = nv)
     (h1 : nv < nl) (h2 : nl ≤ nc) (h3 : nc < 2 ^ 32) :
     (x + 1#32).toNat = nv + 1 ∧ nv < nv + 1 := by
@@ -270,9 +269,9 @@ public theorem cec_map_local_wp (Γ : Env) :
   have hpm_copy := hpm
   rcases hpm with ⟨hn2l_len, hl2n_len, hnv_le, hcap_le, hfwd, hinj, hnone⟩
   have hcap_lt : s.new_cap.toNat < 2 ^ 32 := s.new_cap.isLt
-  have hnd_lt_cap : (lit >>> 1).toNat < n2l.length := ml_lt_len hlit_lt hcap_le hn2l_len
-  have hn2l_fit : 4 * n2l.length ≤ 2 ^ 64 := hn2l_len.symm ▸ ml_fit4 hcap_lt
-  have hl2n_fit : 4 * l2n.length ≤ 2 ^ 64 := hl2n_len.symm ▸ ml_fit4 hcap_lt
+  have hnd_lt_cap : (lit >>> 1).toNat < n2l.length := cec_lt_of_lt_le_eq hlit_lt hcap_le hn2l_len
+  have hn2l_fit : 4 * n2l.length ≤ 2 ^ 64 := hn2l_len.symm ▸ cec_fit4_of_lt32 hcap_lt
+  have hl2n_fit : 4 * l2n.length ≤ 2 ^ 64 := hl2n_len.symm ▸ cec_fit4_of_lt32 hcap_lt
   rw [cecCtxMem_eq_At] at hm
   unfold Func.wp cec_map_local_body
   sym =>
@@ -286,7 +285,7 @@ public theorem cec_map_local_wp (Γ : Env) :
             simpa [hidx, cecNone32] using hc
           rw [hval]
         have hnv_lt := conePartialMap_none_nv_lt hpm_copy hcap_lt hlit_lt hn2l_eq
-        have hnv_l2n : nv.toNat < l2n.length := ml_lt_len hnv_lt hcap_le hl2n_len
+        have hnv_l2n : nv.toNat < l2n.length := cec_lt_of_lt_le_eq hnv_lt hcap_le hl2n_len
         sym =>
           fsteps
           tactic =>

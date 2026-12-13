@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.BytesUnaligned
 public import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -47,19 +48,6 @@ public theorem rd32At_drop (bs : List UInt8) (off i : Nat) :
     rd32At (bs.drop off) i = rd32At bs (off + i) := by
   simp [rd32At, Nat.add_assoc]
 
-public theorem rd32At_append_left (xs ys : List UInt8) {off : Nat}
-    (hoff : off + 4 ≤ xs.length) :
-    rd32At (xs ++ ys) off = rd32At xs off := by
-  have hget : ∀ k, k < 4 → (xs ++ ys).getD (off + k) 0 = xs.getD (off + k) 0 := by
-    intro k hk
-    simp [List.getD_eq_getElem?_getD, List.getElem?_append_left (by omega : off + k < xs.length)]
-  have h0 := hget 0 (by decide)
-  have h1 := hget 1 (by decide)
-  have h2 := hget 2 (by decide)
-  have h3 := hget 3 (by decide)
-  simp only [Nat.add_zero] at h0
-  simp only [rd32At, h0, h1, h2, h3]
-
 public theorem rd32At_take (bs : List UInt8) {off k : Nat} (hk : off + 4 ≤ k) :
     rd32At (bs.take k) off = rd32At bs off := by
   have hget : ∀ j, j < 4 → (bs.take k).getD (off + j) 0 = bs.getD (off + j) 0 := by
@@ -87,47 +75,14 @@ public theorem u32LE_toBitVec_eq (b0 b1 b2 b3 : UInt8) :
   simp only [hu]
   rfl
 
-private theorem take4_drop_eq (bs : List UInt8) {off : Nat} (h : off + 4 ≤ bs.length) :
-    (bs.drop off).take 4 = [bs[off], bs[off + 1], bs[off + 2], bs[off + 3]] := by
-  have h0 : off < bs.length := by omega
-  have h1 : off + 1 < bs.length := by omega
-  have h2 : off + 2 < bs.length := by omega
-  have h3 : off + 3 < bs.length := by omega
-  have hlen4 : 4 ≤ (bs.drop off).length := by simp; omega
-  rcases hd0 : bs.drop off with _ | ⟨x0, tl0⟩
-  · simp [hd0] at hlen4
-  rcases hd1 : tl0 with _ | ⟨x1, tl1⟩
-  · simp [hd0, hd1] at hlen4
-  rcases hd2 : tl1 with _ | ⟨x2, tl2⟩
-  · simp [hd0, hd1, hd2] at hlen4
-  rcases hd3 : tl2 with _ | ⟨x3, tl3⟩
-  · simp [hd0, hd1, hd2, hd3] at hlen4
-  have hx0 : x0 = bs[off] := by
-    have := congrArg (·[0]?) hd0
-    simpa [List.getElem?_drop, h0] using this.symm
-  have hx1 : x1 = bs[off + 1] := by
-    have := congrArg (·[1]?) hd0
-    simpa [hd1, List.getElem?_drop, h1] using this.symm
-  have hx2 : x2 = bs[off + 2] := by
-    have := congrArg (·[2]?) hd0
-    simpa [hd1, hd2, List.getElem?_drop, h2] using this.symm
-  have hx3 : x3 = bs[off + 3] := by
-    have := congrArg (·[3]?) hd0
-    simpa [hd1, hd2, hd3, List.getElem?_drop, h3] using this.symm
-  simp [hx0, hx1, hx2, hx3]
-
 public theorem rd32At_toBitVec_eq_ofInt_ofBytes (bs : List UInt8) {off : Nat}
     (h : off + 4 ≤ bs.length) :
     (rd32At bs off).toBitVec = BitVec.ofInt 32 (Int.ofBytes ((bs.drop off).take 4)) := by
-  have h0 : off < bs.length := by omega
-  have h1 : off + 1 < bs.length := by omega
-  have h2 : off + 2 < bs.length := by omega
-  have h3 : off + 3 < bs.length := by omega
-  have hget : ∀ k, (hk : k < bs.length) → bs.getD k 0 = bs[k] := by
-    intro k hk; simp [List.getD_eq_getElem?_getD, hk]
-  rw [take4_drop_eq bs h, bv32_ofInt_ofBytes]
-  simp only [rd32At, hget off h0, hget (off + 1) h1, hget (off + 2) h2, hget (off + 3) h3]
-  exact u32LE_toBitVec_eq _ _ _ _
+  rw [BytesWord.ofInt32_ofBytes_take4 bs off h]
+  have hu (x : UInt8) : BytesWord.u8Bv 32 x = BitVec.ofNat 32 x.toNat := by
+    apply BitVec.eq_of_toNat_eq; have := x.toNat_lt; simp [BytesWord.u8Bv, BitVec.toNat_setWidth]
+  dsimp only [rd32At, BytesWord.readU32LE, BytesWord.packU32LE]
+  rw [u32LE_toBitVec_eq, hu, hu, hu, hu]
 
 /-! ## `bytesMem` ↔ `bytes` ↔ `Eq (bs.At a)` ↔ `region` (via `FrameCalc.Std.RegionBytes`) -/
 
@@ -138,10 +93,6 @@ public theorem bytesMem_nil (a : BitVec 64) : bytesMem a [] = emp :=
 public theorem bytesMem_cons (a : BitVec 64) (b : UInt8) (bs : List UInt8) :
     bytesMem a (b :: bs) = (cell (t := i8) a b.toBitVec ⋆ bytesMem (a + 1#64) bs) :=
   RegionBytes.byteArr_cons a b bs
-
-public theorem bytesMem_len0 {a : BitVec 64} {bs : List UInt8} (h : bs.length = 0) :
-    bytesMem a bs = emp :=
-  RegionBytes.byteArr_len0 h
 
 public theorem bytesMem_append (a : BitVec 64) (xs ys : List UInt8) :
     bytesMem a (xs ++ ys) = (bytesMem a xs ⋆ bytesMem (a + BitVec.ofNat 64 xs.length) ys) :=
@@ -172,11 +123,6 @@ public theorem bytes_to_bytesMem_frame {a : BitVec 64} {bs : List UInt8} {R : Me
     (hfit : bs.length ≤ 2 ^ 64) {m : Mem 64} (hm : (bytes a bs ⋆ R) m) :
     (bytesMem a bs ⋆ R) m :=
   RegionBytes.bytes_to_byteArr_frame hfit hm
-
-public theorem bytesMem_to_region {a : BitVec 64} {bs : List UInt8}
-    (hfit : bs.length ≤ 2 ^ 64) {m : Mem 64} (hm : bytesMem a bs m) :
-    region a bs.length m :=
-  RegionBytes.byteArr_to_region hfit hm
 
 public theorem bytesMem_to_region_len {a : BitVec 64} {bs : List UInt8} {n : Nat}
     (hlen : bs.length = n) (hn : n ≤ 2 ^ 64) {m : Mem 64} (hm : bytesMem a bs m) :
@@ -235,29 +181,6 @@ public theorem region_split_eq {a : BitVec 64} {n1 n2 n : Nat}
     region a n = (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2) :=
   RegionBytes.region_split_eq hsum hfit
 
-public theorem stream_hints_split {base pos endPtr : BitVec 64} {bs : List UInt8}
-    (hs : StreamReadable base pos endPtr bs) :
-    bytesMem base bs =
-      (bytesMem base (bs.take (pos.toNat - base.toNat)) ⋆
-        bytesMem pos (bs.drop (pos.toNat - base.toNat))) := by
-  rcases hs with ⟨h1, h2, h3⟩
-  have hoff : pos.toNat - base.toNat ≤ bs.length := by omega
-  have hp : pos = base + BitVec.ofNat 64 (pos.toNat - base.toNat) :=
-    (ptr_add_sub_cancel_toNat h1).symm
-  have hs' := bytesMem_split base bs hoff
-  rw [← hp] at hs'
-  exact hs'
-
-public theorem stream_hints_join {base pos endPtr : BitVec 64} {bs rem : List UInt8}
-    (hs : StreamReadable base pos endPtr bs) :
-    (bytesMem base (bs.take (pos.toNat - base.toNat)) ⋆ bytesMem pos rem) =
-      bytesMem base (bs.take (pos.toNat - base.toNat) ++ rem) := by
-  rcases hs with ⟨h1, h2, h3⟩
-  have hoff : pos.toNat - base.toNat ≤ bs.length := by omega
-  have hlen : (bs.take (pos.toNat - base.toNat)).length = pos.toNat - base.toNat := by
-    simp [List.length_take, Nat.min_eq_left hoff]
-  exact bytesMem_join (by rw [hlen]; exact (ptr_add_sub_cancel_toNat h1).symm)
-
 public theorem streamReadable_advance {base pos endPtr : BitVec 64} {bs : List UInt8} {k : Nat}
     (hs : StreamReadable base pos endPtr bs) (hk : k ≤ endPtr.toNat - pos.toNat) :
     StreamReadable base (pos + BitVec.ofNat 64 k) endPtr bs := by
@@ -267,14 +190,6 @@ public theorem streamReadable_advance {base pos endPtr : BitVec 64} {bs : List U
     simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
     rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   exact ⟨by omega, by omega, h3⟩
-
-public theorem streamReadable_empty_of_eq {base pos endPtr : BitVec 64} {bs : List UInt8}
-    (hs : StreamReadable base pos endPtr bs) (heq : pos = endPtr) :
-    bs.drop (pos.toNat - base.toNat) = [] := by
-  rcases hs with ⟨h1, h2, h3⟩
-  subst heq
-  apply List.drop_eq_nil_of_le
-  omega
 
 /-! ## `array64` / `array (t := i32)` ↔ `bytesMem` / `bytes` / `region` -/
 
@@ -325,11 +240,6 @@ public theorem array64_to_bytesMem_frame {a : BitVec 64} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (array64 a xs ⋆ R) m) :
     ∃ bs : List UInt8, bs.length = 8 * xs.length ∧ (bytesMem a bs ⋆ R) m :=
   RegionBytes.array64_to_byteArr_frame hm
-
-public theorem array_i32_to_bytesMem_frame {a : BitVec 64} {xs : List (BitVec 32)}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (array (t := i32) a xs ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = 4 * xs.length ∧ (bytesMem a bs ⋆ R) m :=
-  RegionBytes.array_i32_to_byteArr_frame hm
 
 public theorem array64_to_region_len {a : BitVec 64} {xs : List (BitVec 64)} {n : Nat}
     (hlen : xs.length = n) (hfit : 8 * n ≤ 2 ^ 64) {m : Mem 64} (hm : array64 a xs m) :
@@ -412,16 +322,58 @@ public theorem bytesMem_glue_region_frame {wPtr cx : BitVec 64} {sz wCap : Nat}
     ∃ workBs' : List UInt8, workBs'.length = wCap ∧ (bytesMem wPtr workBs' ⋆ R) m :=
   RegionBytes.byteArr_glue_region_frame hLo hHi hNw hPreLen hm
 
-public theorem bytesMem_glue_mid_post_frame {wPtr cx : BitVec 64} {sz wCap : Nat}
-    {workPre workPost : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
-    (hLo : wPtr.toNat ≤ cx.toNat)
-    (hHi : cx.toNat + sz ≤ wPtr.toNat + wCap)
-    (hNw : wPtr.toNat + wCap < 2 ^ 64)
-    (hPreLen : workPre.length = cx.toNat - wPtr.toNat)
-    (hPostLen : workPost.length = wPtr.toNat + wCap - (cx.toNat + sz))
-    (hm : (bytesMem wPtr workPre ⋆ region cx sz ⋆
-      bytesMem (cx + BitVec.ofNat 64 sz) workPost ⋆ R) m) :
-    ∃ workBs' : List UInt8, workBs'.length = wCap ∧ (bytesMem wPtr workBs' ⋆ R) m :=
-  RegionBytes.byteArr_glue_mid_post_frame hLo hHi hNw hPreLen hPostLen hm
+
+/-! ## Shared Loop, Index, & `BitVec 32` Arithmetic Helpers -/
+
+public theorem cec_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i :=
+  Nat.sub_succ_lt_self n i h
+
+public theorem cec_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b :=
+  Nat.le_antisymm h1 (Nat.not_lt.mp h2)
+
+public theorem cec_lt_of_lt_succ_ne {a b : Nat} (h1 : a < b + 1) (h2 : a ≠ b) : a < b :=
+  Nat.lt_of_le_of_ne (Nat.lt_succ_iff.mp h1) h2
+
+public theorem cec_lt_of_lt_le_eq {a b c d : Nat} (h1 : a < b) (h2 : b ≤ c) (h3 : d = c) :
+    a < d := h3 ▸ Nat.lt_of_lt_of_le h1 h2
+
+public theorem cec_lt_of_lt_lt_le {a b c d : Nat} (h1 : a < b) (h2 : b < c) (h3 : c ≤ d) :
+    a < d := Nat.lt_of_lt_of_le (Nat.lt_trans h1 h2) h3
+
+public theorem cec_eq_succ_of_le_not_le {a b : Nat} (h1 : a ≤ b + 1) (h2 : ¬ a ≤ b) :
+    a = b + 1 := by omega
+
+public theorem cec_fit4_of_lt32 {n : Nat} (h : n < 2 ^ 32) : 4 * n ≤ 2 ^ 64 := by omega
+
+public theorem cec_fit4_2w {p w : Nat} (h1 : p = 2 * w) (h2 : w ≤ 128) : 4 * p ≤ 2 ^ 64 := by
+  omega
+
+public theorem cec_fit4_le128 {t w : Nat} (h1 : t = w) (h2 : w ≤ 128) : 4 * t ≤ 2 ^ 64 := by
+  omega
+
+public theorem cec_one32_le_succ (n : Nat) : (1#32 : BitVec 32).toNat ≤ n + 1 :=
+  Nat.succ_le_succ (Nat.zero_le n)
+
+public theorem cec_bv32_add1_lt {x lim : BitVec 32} (h : x.toNat < lim.toNat) :
+    (x + 1).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) lim.isLt)
+
+public theorem cec_bv32_add1_lit_lt {x lim : BitVec 32} (h : x.toNat < lim.toNat) :
+    (x + 1#32).toNat = x.toNat + 1 :=
+  cec_bv32_add1_lt h
+
+public theorem cec_bv32_add1_le {x lim : BitVec 32} (h1 : x.toNat ≤ lim.toNat)
+    (h2 : lim.toNat + 1 < 2 ^ 32) : (x + 1#32).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt (by omega)
+
+public theorem cec_bv32_eq_of_le_not_lt {a b : BitVec 32} (h1 : a.toNat ≤ b.toNat)
+    (h2 : ¬ a.toNat < b.toNat) : a = b :=
+  BitVec.eq_of_toNat_eq (cec_eq_of_le_not_lt h1 h2)
+
+public theorem cec_bv32_two_mul_le128 {w : BitVec 32} (hw : w.toNat ≤ 128) :
+    (2#32 * w).toNat = 2 * w.toNat := by
+  rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
 
 end LeanQbe.T.Examples.Cec.Proofs.Common

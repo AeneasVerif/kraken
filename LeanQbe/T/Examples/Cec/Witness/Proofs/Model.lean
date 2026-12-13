@@ -44,7 +44,7 @@ public theorem witnessHits_badReachable {g : Aiger19} {w : Witness19} {t : Nat}
 
 /-! ## 2. Witness Parser Lemmas -/
 
-public theorem parseWitBitsAux_props {bs : List UInt8} :
+private theorem parseWitBitsAux_props {bs : List UInt8} :
     ∀ rem pos (acc bits : Array (Option Bool)) (pEnd : Nat),
       parseWitBitsAux bs rem pos acc = some (bits, pEnd) →
       bits.size = acc.size + rem ∧ pEnd = pos + rem ∧
@@ -124,39 +124,6 @@ public theorem parseWitnessFramesAux_step {bs : List UInt8} {I pos pos1 : Nat}
   conv => lhs; unfold parseWitnessFramesAux
   simp [hlt, hnb, hline, hgt]
 
-public theorem parseWitnessFramesAux_prefix {bs : List UInt8} {I : Nat} :
-    ∀ d pos (acc frames : Array (Array (Option Bool))),
-      d = bs.length - pos →
-      parseWitnessFramesAux bs I pos acc = some frames →
-      acc.size ≤ frames.size ∧ ∀ u < acc.size, frames[u]? = acc[u]? := by
-  intro d
-  induction d using Nat.strongRecOn with
-  | ind d ih =>
-    intro pos acc frames hd h
-    unfold parseWitnessFramesAux at h
-    split at h
-    · rename_i hlt
-      split at h
-      · split at h
-        · cases h
-        · simp only [Option.some.injEq] at h
-          subst h
-          exact ⟨Nat.le_refl _, fun _ _ => rfl⟩
-      · cases hl : parseWitBitsLine bs I pos with
-        | none => simp [hl] at h
-        | some p =>
-          rcases p with ⟨bits, pos1⟩
-          simp only [hl] at h
-          split at h
-          · rename_i hgt
-            obtain ⟨hle, hpfx⟩ := ih (bs.length - pos1) (by omega) pos1 (acc.push bits) frames rfl h
-            refine ⟨by simp at hle; omega, fun u hu => ?_⟩
-            rw [hpfx u (by simp; omega)]
-            rw [Array.getElem?_eq_getElem (by simp; omega), Array.getElem?_eq_getElem hu,
-              Array.getElem_push_lt hu]
-          · cases h
-    · cases h
-
 public theorem parseWitness19_of_stages {bs : List UInt8} {I L : Nat}
     {p1 p2 p3 p4 p5 p6 : Nat} {prop32 : UInt32}
     {init : Array (Option Bool)} {frames : Array (Array (Option Bool))}
@@ -186,11 +153,11 @@ public theorem parseWitness19_of_stages {bs : List UInt8} {I L : Nat}
 @[simp] public theorem wcBoolByte_eq_one_iff (b : Bool) : wcBoolByte b = 1 ↔ b = true := by
   cases b <;> decide
 
-public theorem wcBoolByte_xor (b neg : Bool) :
+private theorem wcBoolByte_xor (b neg : Bool) :
     wcBoolByte b ^^^ wcBoolByte neg = wcBoolByte (b ^^ neg) := by
   cases b <;> cases neg <;> decide
 
-public theorem wcBoolByte_and (a b : Bool) :
+private theorem wcBoolByte_and (a b : Bool) :
     wcBoolByte a &&& wcBoolByte b = wcBoolByte (a && b) := by
   cases a <;> cases b <;> decide
 
@@ -272,7 +239,7 @@ public theorem wcAndsFlat_get_odd {ands : Array (UInt32 × UInt32)} {j : Nat}
     (wcEvalVals g inp st).length = g.M + 1 := by
   simp [wcEvalVals]
 
-public theorem wcEvalVals_get (g : AigerSeq) (inp : Bits g.I) (st : Bits g.L)
+private theorem wcEvalVals_get (g : AigerSeq) (inp : Bits g.I) (st : Bits g.L)
     {k : Nat} (hk : k < g.M + 1) :
     (wcEvalVals g inp st)[k]'(by rw [wcEvalVals_length]; exact hk) =
       wcBoolByte (g.toAig.evalNode (AigerSeq.aigEnv inp st) k) := by
@@ -307,7 +274,7 @@ public theorem wcEvalVals_latch (g : AigerSeq) (inp : Bits g.I) (st : Bits g.L)
   simp only [h1, ↓reduceDIte, h2, and_self]
   exact congrArg wcBoolByte (congrArg st (Fin.ext (by simp)))
 
-public theorem u32_and1_byte (l : UInt32) :
+private theorem u32_and1_byte (l : UInt32) :
     UInt8.ofBitVec ((l.toBitVec &&& 1#32).setWidth 8) = wcBoolByte ((l &&& 1) != 0) := by
   have hmod : (l.toNat % 2 = 0) ∨ (l.toNat % 2 = 1) := by omega
   have hand : (l &&& 1).toNat = l.toNat % 2 := by

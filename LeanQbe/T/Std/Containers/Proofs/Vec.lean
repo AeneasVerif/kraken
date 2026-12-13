@@ -39,6 +39,7 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Vec
 
@@ -54,50 +55,6 @@ open LeanQbe.T.Std.Containers.Src.Vec
 open LeanQbe.T.Std.Containers.Spec.Vec
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
   (bv64_mul8_ofNat_eq array64_split_idx array64_set_idx)
-
-private theorem vec_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem vec_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rwa [← sep_assoc] at h
-
-private theorem vec_rot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m := by
-  rw [sep_assoc, vec_swap12 A B] at h; exact h
-
-private theorem vec_unrot2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rw [vec_swap12 B A, ← sep_assoc] at h; exact h
-
-private theorem vec_hdr_split {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m) : (Hdr ⋆ (Body ⋆ Inv ⋆ R)) m := by
-  have h0 : (Inv ⋆ (Hdr ⋆ (Body ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [vec_swap12 Inv Hdr, vec_swap12 Inv Body] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem vec_hdr_unsplit {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Hdr ⋆ (Body ⋆ Inv ⋆ R)) m) : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m := by
-  have h0 : (Hdr ⋆ (Body ⋆ (Inv ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [vec_swap12 Body Inv, vec_swap12 Hdr Inv] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem vec_hdr_to_lp {Hdr Body Inv R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Hdr ⋆ (Body ⋆ Inv ⋆ R)) m) : ((Hdr ⋆ Body ⋆ Inv) ⋆ R) m := by
-  simpa only [sep_assoc] using h
-
-private theorem vec_hdr_split2 {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m) : (Hdr ⋆ (Inv ⋆ Body ⋆ R)) m := by
-  have h0 : (Inv ⋆ (Hdr ⋆ (Body ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [vec_swap12 Inv Hdr] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem vec_hdr_unsplit2 {Inv Hdr Body R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Hdr ⋆ (Inv ⋆ Body ⋆ R)) m) : (Inv ⋆ (Hdr ⋆ Body) ⋆ R) m := by
-  have h0 : (Hdr ⋆ (Inv ⋆ (Body ⋆ R))) m := by simpa only [sep_assoc] using h
-  rw [vec_swap12 Hdr Inv] at h0
-  simpa only [sep_assoc] using h0
 
 /-! ## 1. Pure Growth & Spatial Array/Slack Helpers -/
 
@@ -236,11 +193,11 @@ private theorem vec_carve_slot {buf : BitVec 64} {cap bufCap : Nat} {xs : List (
   have h8 : 8 ≤ 2 ^ 64 := by decide
   have hm1 : (region (buf + BitVec.ofNat 64 (8 * xs.length)) 8 ⋆
       (region (buf + BitVec.ofNat 64 (8 * (xs.length + 1))) (bufCap - 8 * (xs.length + 1)) ⋆
-        R)) m := sep_cast hm (by ac_rfl)
+        R)) m := sep_cast hm (by sep_perm)
   obtain ⟨bs, hlen, hm_ba⟩ := region_to_byteArr_frame h8 hm1
   have hbs8 : bs.length ≤ 2 ^ 64 := by omega
   rw [byteArr_eq_bytes _ bs hbs8] at hm_ba
-  exact ⟨bs, hlen, sep_cast hm_ba (by ac_rfl)⟩
+  exact ⟨bs, hlen, sep_cast hm_ba (by sep_perm)⟩
 
 private theorem vec_pop_repack {buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (v : BitVec 64) (hne : xs ≠ [])
@@ -264,14 +221,14 @@ private theorem vec_pop_repack {buf : BitVec 64} {cap bufCap : Nat} {xs : List (
             ({ data := buf, len := BitVec.ofNat 64 (xs.length - 1),
                cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
           array64 buf xs.dropLast ⋆ R))) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by sep_perm)
   have hm_reg : ((region (buf + BitVec.ofNat 64 (8 * (xs.length - 1))) 8 ⋆
       region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length)) ⋆
       (bytes v
           ({ data := buf, len := BitVec.ofNat 64 (xs.length - 1),
              cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
         array64 buf xs.dropLast ⋆ R)) m :=
-    sep_cast (sep_mono (cell64_to_region _ (xs.getLast hne)) hm1) (by ac_rfl)
+    sep_cast (sep_mono (cell64_to_region _ (xs.getLast hne)) hm1) (by sep_perm)
   have hmerge :
       (region (buf + BitVec.ofNat 64 (8 * (xs.length - 1))) 8 ⋆
        region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length)) =
@@ -285,7 +242,7 @@ private theorem vec_pop_repack {buf : BitVec 64} {cap bufCap : Nat} {xs : List (
   rw [hmerge] at hm_reg
   unfold Vec.At
   rw [ite_eq_right hb, List.length_dropLast]
-  exact sep_cast hm_reg (by ac_rfl)
+  fperm hm_reg
 
 private theorem Vec.At_to_hdr_region {v buf : BitVec 64} {cap bufCap : Nat}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -299,10 +256,10 @@ private theorem Vec.At_to_hdr_region {v buf : BitVec 64} {cap bufCap : Nat}
   have hm1 : (bytes buf bs ⋆
       (bytes v ({ data := buf, len := BitVec.ofNat 64 xs.length,
                   cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆ R)) m :=
-    sep_cast hm_bytes (by ac_rfl)
+    sep_cast hm_bytes (by sep_perm)
   have h1 := sep_mono (fun _ h => bytes_to_region h) hm1
   rw [hlen] at h1
-  exact sep_cast h1 (by ac_rfl)
+  fperm h1
 
 private theorem vec_memWf_len_facts {buf : BitVec 64} {cap bufCap : Nat} {xs : List (BitVec 64)}
     (hwf : Vec.MemWf buf cap bufCap xs) :
@@ -330,9 +287,8 @@ private theorem vec_idx_split {v buf idx : BitVec 64} {cap bufCap : Nat} {xs : L
   have hmul_eq : idx * 8#64 = BitVec.ofNat 64 (8 * idx.toNat) := bv64_mul8_eq (by omega)
   unfold Vec.At at hm
   rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt, ← hmul_eq] at hm
-  exact ⟨hb, hmul_eq, sep_cast hm (by ac_rfl)⟩
+  exact ⟨hb, hmul_eq, sep_cast hm (by sep_perm)⟩
 
-public section
 
 /-! ## 2. Function WP Proofs -/
 
@@ -345,7 +301,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
   have h24 : region v vecHdrBytes = region v 24 := rfl
   have hm_reg2 : (region v 24 ⋆ (AllocHeapInv h poolBase poolCap live ⋆ R)) m := by
     rw [← h24]
-    exact vec_rot2 hm_reg
+    fperm hm_reg
   obtain ⟨v0, hm_v⟩ := C0Vec.of_region_frame hm_reg2
   clear hm_reg hm_reg2 h24
   unfold Func.wp c0_vec_init_body
@@ -361,7 +317,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
                rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl⟩⟩, fun hz => absurd rfl hz⟩
            · rw [ite_eq_left rfl]; exact ⟨rfl, rfl, rfl⟩
            · unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
-             exact vec_unrot2 ‹_›)
+             fperm)
   · by_cases hmax : vecMaxCap < initCap.toNat
     · have hmv := vecMaxCap_toNat
       sym =>
@@ -372,7 +328,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
           | (simp only [hmv] at *; exact False.elim (by omega))
           | (refine Or.inl ⟨rfl, Or.inl hmax, ?_⟩
              unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
-             exact vec_unrot2 ‹_›)
+             fperm)
     · have hcap_pos : 0 < initCap.toNat := by
         have : initCap.toNat ≠ 0 :=
           fun hz => h0 (BitVec.eq_of_toNat_eq (by simpa only [BitVec.toNat_zero] using hz))
@@ -390,7 +346,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
           | (apply wp_call_of_spec; apply hMalloc; dsimp only [vals, Arg.val]
              refine ⟨poolBase, poolCap, live,
                bytes v ({ data := 0#64, len := 0#64, cap := 0#64 } : C0Vec).toBytes ⋆ R,
-               vec_rot2 (vec_assoc_l ‹_›), ?_⟩
+               (by fperm), ?_⟩
              intro buf ml hmal
              have hmul_toNat : (initCap * 8).toNat = initCap.toNat * 8 := by
                have h8eq : initCap * (8 : BitVec 64) = BitVec.ofNat 64 (8 * initCap.toNat) := hmul8
@@ -405,7 +361,7 @@ theorem c0_vec_init_wp (Γ : Env) (hMalloc : Γ.Has "c0_malloc" c0MallocSpec) :
                    | (rw [hmul_toNat] at hoom
                       refine Or.inl ⟨rfl, Or.inr ⟨hcap_pos, hcap_le, hoom⟩, ?_⟩
                       unfold Vec.At; simp only [↓reduceIte, List.length_nil, sep_emp]
-                      exact vec_assoc_l hm_oom)
+                      fperm hm_oom)
              · rw [hmul_toNat] at h8le
                have hwf' :
                    Vec.Wf buf initCap.toNat bufCap [] (AllocMap.insert live buf bufCap) := by
@@ -454,16 +410,16 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
         refine ⟨poolBase, poolCap, live,
           bytes v ({ data := 0#64, len := 0#64, cap := 0#64 } : C0Vec).toBytes ⋆ R, ?_⟩
         simp only [↓reduceIte]
-        refine ⟨sep_cast hm (by ac_rfl), fun m' hm' => ?_⟩
+        refine ⟨sep_cast hm (by sep_perm), fun m' hm' => ?_⟩
         sym =>
           fsteps
           ftactic =>
             refine ⟨fun _ _ => rfl, ?_⟩
             simp only [↓reduceIte]
             unfold Vec.At; simp only [↓reduceIte, sep_emp, List.length_nil]
-            exact sep_cast ‹_› (by ac_rfl)
+            fperm
   · have hm_at : (Vec.At v buf cap bufCap xs ⋆
-        (AllocHeapInv h poolBase poolCap live ⋆ R)) m := sep_cast hm (by ac_rfl)
+        (AllocHeapInv h poolBase poolCap live ⋆ R)) m := sep_cast hm (by sep_perm)
     have hm_reg := Vec.At_to_hdr_region hwf.1 hb hm_at
     have hlive_buf : live buf = some bufCap := hwf.2 hb
     sym =>
@@ -474,14 +430,14 @@ theorem c0_vec_free_wp (Γ : Env) (hFree : Γ.Has "c0_free" c0FreeSpec) :
           bytes v ({ data := buf, len := BitVec.ofNat 64 xs.length,
                      cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆ R, ?_⟩
         rw [ite_eq_right hb]
-        refine ⟨bufCap, hlive_buf, sep_cast hm_reg (by ac_rfl), fun m' hm' => ?_⟩
+        refine ⟨bufCap, hlive_buf, sep_cast hm_reg (by sep_perm), fun m' hm' => ?_⟩
         sym =>
           fsteps
           ftactic =>
             rw [ite_eq_right hb]
             refine ⟨fun q hq => AllocMap.erase_ne _ hq, ?_⟩
             unfold Vec.At; simp only [↓reduceIte, sep_emp, List.length_nil]
-            exact sep_cast ‹_› (by ac_rfl)
+            fperm
 
 /-- Shared success epilogue after `c0_realloc(h, buf, newCap * 8)` in `c0_vec_reserve`. -/
 private theorem c0_vec_reserve_ok {buf newBuf : BitVec 64}
@@ -529,7 +485,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
           region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length)) ⋆
         AllocHeapInv h poolBase poolCap live ⋆ R)) m := by
     unfold Vec.At at hm
-    exact vec_hdr_split hm
+    fperm hm
   clear hm
   by_cases hfit : needCap.toNat ≤ cap
   · sym =>
@@ -540,7 +496,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
         | (refine Or.inr ⟨rfl, by omega, buf, cap, bufCap, live, hfit, Nat.le_refl _,
              Nat.le_max_left _ _, hwf, by rw [ite_eq_left hfit]; exact ⟨rfl, rfl, rfl, rfl⟩,
              fun _ _ _ => rfl, ?_⟩
-           unfold Vec.At; exact vec_hdr_unsplit ‹_›)
+           unfold Vec.At; fperm)
   · have hlt : cap < needCap.toNat := Nat.lt_of_not_le hfit
     by_cases hmax : vecMaxCap < needCap.toNat
     · have hmv := vecMaxCap_toNat
@@ -551,7 +507,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
           | exact False.elim (by rw [hcap_bv] at *; omega)
           | (simp only [hmv] at *; exact False.elim (by omega))
           | (refine Or.inl ⟨rfl, Or.inl hmax, ?_⟩
-             unfold Vec.At; exact vec_hdr_unsplit ‹_›)
+             unfold Vec.At; fperm)
     · have hneed_le : needCap.toNat ≤ vecMaxCap := Nat.le_of_not_lt hmax
       have hmv := vecMaxCap_toNat
       have hhalf := vecHalfCap_toNat
@@ -629,7 +585,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                            refine ⟨poolBase, poolCap, live, bytes v
                              ({ data := 0#64, len := BitVec.ofNat 64 0,
                                 cap := BitVec.ofNat 64 0 } : C0Vec).toBytes ⋆ R,
-                             sep_cast hm_after (by ac_rfl), ?_⟩
+                             sep_cast hm_after (by sep_perm), ?_⟩
                            intro p2 ml2 hmal
                            rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
                                ⟨newBufCap, hp2nz, hp2a16, h8new, _, _, h16new, hp2bb, hnone, hm_new⟩
@@ -643,7 +599,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                       hloop_max, hnew_2x_max, hoom⟩, ?_⟩
                                     unfold Vec.At; rw [ite_eq_left hb0]
                                     simp only [hb0, List.length_nil, sep_emp]
-                                    exact sep_cast hm_oom (by ac_rfl))
+                                    fperm hm_oom)
                            · rw [hmul_toNat, Nat.mul_comm] at h8new
                              have ⟨hwf', hfresh⟩ :=
                                c0_vec_reserve_ok (live := live) hmem hnew_lt hloop_max hloop_need
@@ -679,7 +635,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                        have hm_at : (Vec.At v buf cap bufCap xs ⋆
                            (AllocHeapInv h poolBase poolCap live ⋆ R)) ml := by
                          unfold Vec.At; rw [ite_eq_right hb0]
-                         exact sep_cast hm_after (by ac_rfl)
+                         fperm hm_after
                        obtain ⟨bs, hbs_len, hbs_take, hm_bytes⟩ := Vec.At_to_bytes hmem hb0 hm_at
                        clear hm_after hm_at
                        have hlive_buf : live buf = some bufCap := hwf.2 hb0
@@ -699,7 +655,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                            refine ⟨poolBase, poolCap, live, bytes v
                              ({ data := buf, len := BitVec.ofNat 64 xs.length,
                                 cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆ R,
-                             bufCap, bs, hlive_buf, hbs_len, sep_cast hm_bytes (by ac_rfl), ?_⟩
+                             bufCap, bs, hlive_buf, hbs_len, sep_cast hm_bytes (by sep_perm), ?_⟩
                            rw [ite_eq_right hmul_nz]
                            intro p2 ml2 hmal
                            rcases hmal with ⟨rfl, hoom, hm_oom⟩ |
@@ -718,9 +674,9 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                            cap := BitVec.ofNat 64 cap } : C0Vec).toBytes ⋆
                                         bytes buf bs ⋆
                                         (AllocHeapInv h poolBase poolCap live ⋆ R)) _ :=
-                                      sep_cast hm_oom (by ac_rfl)
+                                      sep_cast hm_oom (by sep_perm)
                                     exact sep_cast (Vec.bytes_to_At hb0 hbs_len (by omega)
-                                      (by omega) hbs_take hm_pre) (by ac_rfl))
+                                      (by omega) hbs_take hm_pre) (by sep_perm))
                            · rw [hmul_toNat] at h8new hbs'_take
                              have ⟨hwf', hfresh⟩ :=
                                c0_vec_reserve_ok (live := live) hmem hnew_lt hloop_max hloop_need
@@ -743,14 +699,22 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                                       fun q hq1 hq2 => vecReallocLive_ne hq1 hq2, ?_⟩
                                     · rw [ite_eq_right hfit]
                                       exact ⟨hp2nz, hfresh, rfl⟩
-                                    · refine sep_cast (Vec.bytes_to_At hp2nz hbs'_len (by omega)
-                                        (by omega) hbs'_xs (R := AllocHeapInv h poolBase poolCap
-                                          (vecReallocLive live buf p2 newBufCap) ⋆ R) ?_)
-                                        (by ac_rfl)
-                                      unfold vecReallocLive
-                                      rw [ite_eq_right hb0]
-                                      dsimp only at *
-                                      framecalc)
+                                    · apply (fun {mx}
+                                          (hm_in : (bytes v
+                                            ({ data := p2, len := BitVec.ofNat 64 xs.length,
+                                               cap := BitVec.ofNat 64 newCap } : C0Vec).toBytes ⋆
+                                            bytes p2 bs' ⋆
+                                            (AllocHeapInv h poolBase poolCap
+                                              (vecReallocLive live buf p2 newBufCap) ⋆ R)) mx) =>
+                                          (by
+                                            have hm_at := Vec.bytes_to_At hp2nz hbs'_len (by omega)
+                                              (by omega) hbs'_xs hm_in
+                                            fperm hm_at :
+                                            (AllocHeapInv h poolBase poolCap
+                                              (vecReallocLive live buf p2 newBufCap) ⋆
+                                              Vec.At v p2 newCap newBufCap xs ⋆ R) mx))
+                                      unfold vecReallocLive; rw [ite_eq_right hb0]
+                                      dsimp only at *; framecalc)
                    · intro B L cur ml hB hL ⟨hcur_pos, hcur_le, hcur_loop⟩ hm_lp
                      have hcur_264 : cur < 2 ^ 64 := by omega
                      have hcur_toNat : (BitVec.ofNat 64 cur).toNat = cur := by
@@ -805,7 +769,7 @@ theorem c0_vec_reserve_wp (Γ : Env) (hRealloc : Γ.Has "c0_realloc" c0ReallocSp
                        all_goals ftactic =>
                          first
                          | exact ⟨hnc0_pos, hloop_ge0, rfl⟩
-                         | exact vec_hdr_to_lp hm_hdr
+                         | fperm hm_hdr
              · intro J1 hJ1
                by_cases hcz : cap = 0
                · sym => fsteps; all_goals ftactic => first | exact False.elim (by omega) |
@@ -834,7 +798,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
          else array64 buf xs ⋆
            region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length)) ⋆
         R)) m := by
-    unfold Vec.At at hm; exact vec_hdr_split2 hm
+    unfold Vec.At at hm; fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -873,7 +837,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
             (AllocHeapInv h poolBase poolCap live' ⋆
               bytes v ({ data := buf', len := BitVec.ofNat 64 xs.length,
                          cap := BitVec.ofNat 64 cap' } : C0Vec).toBytes ⋆
-              array64 buf' xs ⋆ R)) ml := sep_cast hm_ok (by ac_rfl)
+              array64 buf' xs ⋆ R)) ml := sep_cast hm_ok (by sep_perm)
         obtain ⟨bs', hbs'_len, hm_carve'⟩ := vec_carve_slot hwf'.1 hb' hlt' hm_reg
         clear hm_ok hm_reg
         sym =>
@@ -904,7 +868,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                  dsimp only
                  refine ⟨hfull, hwf, fun _ _ _ => rfl, ?_⟩
                  unfold Vec.At
-                 exact vec_hdr_unsplit2 hm_hdr)
+                 fperm hm_hdr)
         · have hge : cap ≤ xs.length := Nat.le_of_not_lt hfull
           by_cases hmax : vecMaxCap ≤ xs.length
           · have hmv := vecMaxCap_toNat
@@ -915,7 +879,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                 | exact False.elim (by omega)
                 | (simp only [hmv] at *; exact False.elim (by omega))
                 | (refine Or.inl ⟨rfl, Or.inl hmax, ?_⟩
-                   unfold Vec.At; exact vec_hdr_unsplit2 hm_hdr)
+                   unfold Vec.At; fperm hm_hdr)
           · have hlt_max : xs.length < vecMaxCap := Nat.lt_of_not_le hmax
             have hneed_264 : xs.length + 1 < 2 ^ 64 := by unfold vecMaxCap at hlt_max; omega
             have hneed_bv : (BitVec.ofNat 64 xs.length + 1).toNat = xs.length + 1 := by
@@ -929,7 +893,7 @@ theorem c0_vec_push_wp (Γ : Env) (hReserve : Γ.Has "c0_vec_reserve" c0VecReser
                 | (simp only [hmv] at *; exact False.elim (by omega))
                 | (apply wp_call_of_spec; apply hReserve; dsimp only [vals, Arg.val]
                    refine ⟨poolBase, poolCap, live, buf, cap, bufCap, xs, R, hwf,
-                     by unfold Vec.At; exact vec_hdr_unsplit2 hm_hdr, ?_⟩
+                     by unfold Vec.At; fperm hm_hdr, ?_⟩
                    intro ok ml hres
                    rcases hres with ⟨rfl, hoom_disj, hm_fail⟩ |
                        ⟨rfl, _, buf', cap', bufCap', live', hcap'_ge, _, _,
@@ -975,7 +939,7 @@ theorem c0_vec_pop_wp (Γ : Env) :
         | (rw [List.dropLast_nil, List.getLast?_nil]
            dsimp only
            refine ⟨rfl, rfl, ?_⟩
-           unfold Vec.At; exact sep_cast hm (by ac_rfl))
+           unfold Vec.At; fperm hm)
   · have hb : buf ≠ 0#64 := fun hb0 => by
       have := hwf.2.2; rw [ite_eq_left hb0] at this; exact hne this.2.2
     have hmem' := hwf
@@ -1001,7 +965,7 @@ theorem c0_vec_pop_wp (Γ : Env) :
         cell64 (buf + BitVec.ofNat 64 (8 * (xs.length - 1))) (xs.getLast hne) ⋆
         array64 buf xs.dropLast ⋆
         region (buf + BitVec.ofNat 64 (8 * xs.length)) (bufCap - 8 * xs.length) ⋆ R) m :=
-      sep_cast hm (by ac_rfl)
+      sep_cast hm (by sep_perm)
     clear hm
     sym =>
       fsteps
@@ -1075,10 +1039,10 @@ theorem c0_vec_set_wp (Γ : Env) :
         | (dsimp only at hQ
            rw [hdec, ite_eq_right hlt] at hQ
            refine hQ _ ⟨hwf, ?_⟩
-           unfold Vec.At; exact sep_cast hm (by ac_rfl))
+           unfold Vec.At; fperm hm)
 
 /-- Canonical segment certificate for `c0_vec_fns` (`7` functions). -/
-theorem c0VecSegCert : SegCert allocSpecs c0_vec_fns specs := by
+public theorem c0VecSegCert : SegCert allocSpecs c0_vec_fns specs := by
   intro Γ hAlloc hVec
   have hSlab := (Env.Sat.append_iff.mp hAlloc).2
   have hMalloc := has_c0_malloc hSlab
@@ -1094,7 +1058,5 @@ theorem c0VecSegCert : SegCert allocSpecs c0_vec_fns specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_vec_pop_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_vec_get_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, c0_vec_set_wp Γ⟩
-
-end
 
 end LeanQbe.T.Std.Containers.Proofs.Vec

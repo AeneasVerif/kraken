@@ -28,6 +28,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -45,9 +46,6 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSim
 open LeanQbe.T.Examples.Cec.Spec.Driver
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Bitblast.Ref
-
-private theorem eh_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
 
 private theorem wp_hint_u32_exec {Γ : Env}
     (hHint : ∀ xs m Q X, cecHintU32Spec xs m Q X →
@@ -88,7 +86,7 @@ private theorem wp_hint_u32_exec {Γ : Env}
     hhints.1, hhints.2.2, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_initTables, ← hcx] at hm
-    exact eh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
         4 ≤ s.hints_end.toNat - s.hints_pos.toNat
     · simp only [hrem]
@@ -108,7 +106,7 @@ private theorem wp_hint_u32_exec {Γ : Env}
         have hw' : s'.work_base = cxPtr := hcx.symm
         rw [hw']
         dsimp only [s']
-        exact eh_sep_of_eq hm' (by ac_rfl)
+        fperm hm'
       exact hOk _ s' m' rfl hex' hmFull'
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
@@ -241,7 +239,7 @@ private theorem wp_exec_strash {Γ : Env}
             horig, ⟨hnew, hht⟩, hsub, hsok, ?_, ?_⟩
           · unfold cecFullMem at hm
             rw [cecArenaMem_eq_strashStepMem, ← hcx] at hm
-            exact eh_sep_of_eq hm (by ac_rfl)
+            fperm hm
           · intro ok2 s' newW' sub' ht' ng' m' hStr' hSub' hs' hOk' hExt hm' _
             let b' : CecBufs := { b with newW := newW', sub := sub', ht := ht' }
             have hex' := cecExecInv_after_strash
@@ -275,7 +273,7 @@ private theorem wp_exec_strash {Γ : Env}
                 show s'.kissat_hdr = s.kissat_hdr by rw [← hs'],
                 show s'.prob_ptr = s.prob_ptr by rw [← hs'],
                 show s'.hints_ptr = s.hints_ptr by rw [← hs']]
-              exact eh_sep_of_eq hm' (by ac_rfl)
+              fperm hm'
             by_cases hok2' : ok2
             · subst hok2'
               sym =>
@@ -333,7 +331,7 @@ private theorem wp_exec_equiv {Γ : Env}
     hcx, hnew, hsub, hsok, hn2l, hBufs, hhints, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_coneSatMem] at hm
-    exact eh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro ok s' sub' n2l' l2n' cone' lits' dimBs' m' hs' hSub' hOk' hN2l' hBufs' hStr' hm' _
     let b' : CecBufs :=
       { b with sub := sub', n2l := n2l', l2n := l2n',
@@ -358,7 +356,7 @@ private theorem wp_exec_equiv {Γ : Env}
         show s'.out_pairs = s.out_pairs by rw [hs'],
         show s'.prob_ptr = s.prob_ptr by rw [hs'],
         show s'.hints_ptr = s.hints_ptr by rw [hs']]
-      exact eh_sep_of_eq hm' (by ac_rfl)
+      fperm hm'
     sym =>
       fsteps
       ftactic => exact hQ ok s' b' ng m' hex' hinv' hmFull'
@@ -405,7 +403,7 @@ private theorem wp_exec_equiv_sim {Γ : Env}
     hcx, hnew, hsub, hsok, hn2l, hBufs, hhints, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_eq_coneSatMem] at hm
-    exact eh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro ok s' sub' n2l' l2n' cone' dimBs' m' hs' hSub' hOk' hN2l' hBufs' hStr' hm' _
     let b' : CecBufs :=
       { b with sub := sub', n2l := n2l', l2n := l2n', cone := cone', dimBs := dimBs' }
@@ -432,7 +430,7 @@ private theorem wp_exec_equiv_sim {Γ : Env}
         show s'.out_pairs = s.out_pairs by rw [hs'],
         show s'.prob_ptr = s.prob_ptr by rw [hs'],
         show s'.hints_ptr = s.hints_ptr by rw [hs']]
-      exact eh_sep_of_eq hm' (by ac_rfl)
+      fperm hm'
     sym =>
       fsteps
       ftactic => exact hQ ok s' b' ng m' hex' hinv' hmFull'
@@ -471,7 +469,7 @@ private theorem wp_exec_output {Γ : Env}
   refine ⟨s, b, orig, ng, outs, hintsBs, bytesMem s.prob_ptr probBs ⋆ R,
     hcx, hmod, hsok, hhints, ?_, ?_⟩
   · unfold cecFullMem at hm
-    exact eh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro ok s' b' ng' m' hmod' hsok' hstr' hs' hm' hTrue hFalse
     have houtS' : s'.out_ok ≠ 0#32 → MiterEquiv ⟨orig, outs⟩ := by
       by_cases hok : ok
@@ -501,7 +499,7 @@ private theorem wp_exec_output {Γ : Env}
       unfold cecFullMem
       rw [show s'.prob_ptr = s.prob_ptr by rw [hs'],
         show s'.hints_ptr = s.hints_ptr by rw [hs']]
-      exact eh_sep_of_eq hm' (by ac_rfl)
+      fperm hm'
     sym =>
       fsteps
       ftactic => exact hQ ok s' b' ng' m' hex' hinv' hmFull'
@@ -552,7 +550,7 @@ private theorem wp_exec_cex {Γ : Env}
     horig, hout, hl2nLen, hhints, ?_, ?_⟩
   · unfold cecFullMem at hm
     rw [cecArenaMem_to_checkCexPi, ← hcx] at hm
-    exact eh_sep_of_eq hm (by ac_rfl)
+    fperm hm
   · intro ok s' l2n' m' hl2n' hs' hstr' hm' hTrue hFalse
     let b' : CecBufs := { b with l2n := l2n' }
     have heq : s' = { s with hints_pos := s'.hints_pos, cex_found := s'.cex_found } := hs'.symm
@@ -580,7 +578,7 @@ private theorem wp_exec_cex {Γ : Env}
       rw [heq] at hm' ⊢
       dsimp only at hm' ⊢
       rw [hcx] at hm'
-      exact eh_sep_of_eq hm' (by ac_rfl)
+      fperm hm'
     sym =>
       fsteps
       ftactic => exact hQ ok s' b' ng m' hex' hinv' hmFull'

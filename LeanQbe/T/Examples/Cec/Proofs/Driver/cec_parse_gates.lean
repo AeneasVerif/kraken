@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -60,13 +61,6 @@ private def GateParseInv (s0 : CecCtxState) (probBs : List UInt8) (d : GateParse
     parseGates probBs s0.n_pi.toNat s0.n_gates.toNat
       (s.pos_ptr.toNat - s0.prob_ptr.toNat) (g.toNat - (s0.n_pi.toNat + 1)) nodes
 
-private theorem bv32_add1_lt_pg {x n : BitVec 32} (h : x.toNat < n.toNat) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem pg_sub_succ_lt {g n : Nat} (h : g < n) : n - (g + 1) < n - g := by omega
-private theorem pg_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
 private theorem pg_sub_eq_of_sum {a b c : Nat} (h : a + b = c) : c - a = b := by omega
 private theorem pg_add4_add4_pos (p0 : BitVec 64) {k : Nat} :
     (p0 + BitVec.ofNat 64 (8 * k) + 4#64) + 4#64 = p0 + BitVec.ofNat 64 (8 * (k + 1)) := by
@@ -93,7 +87,7 @@ private theorem gateParseInv_push {s0 s : CecCtxState} {probBs : List UInt8}
        origW.set g.toNat (BitVec.setWidth 64 l0 ||| (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
        nodes.push (UInt32.ofBitVec l0, UInt32.ofBitVec l1)) := by
   rcases hinv with ⟨hsEq, hstr, hgGe, _, hpos, horigLen, hnodesSz, hwf, hgate, hpref⟩
-  have hg1 : (g + 1#32).toNat = g.toNat + 1 := bv32_add1_lt_pg hng
+  have hg1 : (g + 1#32).toNat = g.toNat + 1 := cec_bv32_add1_lit_lt hng
   have hl0Div : l0.toNat / 2 < g.toNat := by rwa [← bv32_lsr1_toNat]
   have hl1Div : l1.toNat / 2 < g.toNat := by rwa [← bv32_lsr1_toNat]
   obtain ⟨hsEq', hstr', hp8Sub, hr1, hr2⟩ :=
@@ -260,14 +254,14 @@ public theorem cec_parse_gates_wp (Γ : Env)
                                       (BitVec.setWidth 64 l1 <<< (32 : BitVec 64))),
                                     nodes.push (UInt32.ofBitVec l0, UInt32.ofBitVec l1)),
                                     true, l0, l1⟩ _
-                                    (by dsimp only; rw [bv32_add1_lt_pg hglt]
-                                        exact pg_sub_succ_lt hglt) hinv' ?_
+                                    (by dsimp only; rw [cec_bv32_add1_lit_lt hglt]
+                                        exact cec_sub_succ_lt hglt) hinv' ?_
                                   dsimp only; framecalc
             · ftactic =>
                 rcases hinv with
                   ⟨hsEq, hstr, _, hgLe, hpos, horigLen, hnodesSz, hwf, hgate, hpref⟩
                 have hdone : g.toNat = s0.orig_len.toNat :=
-                  pg_eq_of_le_not_lt hgLe (hol ▸ ‹¬ g.toNat < s.orig_len.toNat›)
+                  cec_eq_of_le_not_lt hgLe (hol ▸ ‹¬ g.toNat < s.orig_len.toNat›)
                 have hsubNg : s0.orig_len.toNat - (s0.n_pi.toNat + 1) = s0.n_gates.toNat :=
                   pg_sub_eq_of_sum horigSum
                 have hgNodes : nodes.size = s0.n_gates.toNat := by

@@ -28,6 +28,7 @@ Proves `cec_cone_dimacs_bytes_wp` (`Γ`-parametric `Func.wp` soundness for
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -63,13 +64,6 @@ private theorem cdb_lit_bytes_ofNat {n : Nat} (hn : n < 2 ^ 32) :
       BitVec.ofNat 64 (litBytesNat n) := by
   rw [lit_bytes_bv_u32, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
-private theorem bv32_add1_lt_cdb {i n : BitVec 32} (h : i.toNat < n.toNat) :
-    (i + 1).toNat = i.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt h) n.isLt)
-
-private theorem cdb_sub_succ_lt {i n : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
-private theorem cdb_eq_of_le_not_lt {a b : Nat} (h1 : a ≤ b) (h2 : ¬ a < b) : a = b := by omega
 private theorem cdb_nv_half {nv newCap : Nat} (h1 : nv ≤ newCap)
     (h2 : newCap ≤ cecMaxNodesNat + 4 * cecMaxOutNat) : nv < 0x80000000 := by
   have : cecMaxNodesNat + 4 * cecMaxOutNat < 0x80000000 := by decide
@@ -81,8 +75,6 @@ private theorem cdb_3nc_lt {nCone newLen newCap : Nat} (h1 : nCone ≤ newLen) (
   omega
 private theorem cdb_nc_lt {nCone rhs : Nat} (h : 3 * nCone + 2 < 2 ^ 32) :
     3 * nCone + (if rhs ≤ 1 then 1 else 2) < 2 ^ 32 := by split <;> omega
-private theorem cdb_vo_lt_2p31 {v nv : Nat} (h1 : v < nv) (h2 : nv < 0x80000000) :
-    v < 2 ^ 31 := by omega
 private theorem cdb_vo_mul2_lt {v nv : Nat} (h1 : v < nv) (h2 : nv < 0x80000000) :
     v * 2 < 2 ^ 32 := by omega
 private theorem cdb_step_add_assoc (h acc a b c d e f g : Nat) :
@@ -206,7 +198,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                     have hhi_eq : BitVec.setWidth 32
                         (newW[nd.toNat]'hnd_w >>> 32) = l1.toBitVec := by
                       rw [hwg_get]; exact encodeGate64_hi_u32 l0 l1
-                    have hvo31 : vo.toNat < 2 ^ 31 := cdb_vo_lt_2p31 hvo hnv_half
+                    have hvo31 : vo.toNat < 2 ^ 31 := Nat.lt_trans hvo hnv_half
                     have hvo2 : vo.toNat * 2 < 2 ^ 32 := cdb_vo_mul2_lt hvo hnv_half
                     have ho_bv : n2l[nd.toNat]'hnd_n <<< 1 =
                         BitVec.ofNat 32 (vo.toNat * 2) := by
@@ -234,7 +226,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                         (newW[(cone[i.toNat]'hi_cone).toNat]'hnd_w' >>> 32) >>>
                         1).toNat < n2l.length := by
                       simp only [hci_get, hhi_eq, bv32_ushr1_div2]; exact hb_n
-                    have hi1 : (i + 1).toNat = i.toNat + 1 := bv32_add1_lt_cdb hi_lt
+                    have hi1 : (i + 1).toNat = i.toNat + 1 := cec_bv32_add1_lt hi_lt
                     sym =>
                       fsteps
                       fcall! hLitBytes
@@ -251,7 +243,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                       fsteps
                       fcall! hLitBytes
                       fsteps
-                      · tactic => rw [hi1]; exact cdb_sub_succ_lt hi_lt
+                      · tactic => rw [hi1]; exact cec_sub_succ_lt hi_lt
                       · tactic =>
                           refine ⟨hi1.symm ▸ Nat.succ_le_of_lt hi_lt, ?_⟩
                           rw [hi1, range_foldl_append_step, htot]
@@ -292,7 +284,7 @@ public theorem cec_cone_dimacs_bytes_wp (Γ : Env)
                       · tactic => rw [Std.ExtHashMap.sep_emp]
                 · tactic =>
                     have hi_eq : i.toNat = nCone.toNat :=
-                      cdb_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
+                      cec_eq_of_le_not_lt hi_le ‹¬ i.toNat < nCone.toNat›
                     rw [hi_eq] at htot
                     have htl_n : lhs.toNat / 2 < n2l.length := by
                       obtain ⟨vt, hn2l_t, _⟩ := hmap_lhs hlhs_ge2

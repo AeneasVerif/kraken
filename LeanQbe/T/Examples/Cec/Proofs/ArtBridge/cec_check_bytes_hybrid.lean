@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -56,9 +57,6 @@ private def cbhPostRest (s : CecCtxState) (b : CecBufs) (d : CecHybDescState)
     bytesMem s.prob_ptr probBs ⋆ bytesMem s.hints_ptr hintsBs ⋆
     region d.ar_work_ptr d.ar_work_cap.toNat ⋆ cecWasmMem vmCtx memBase memCap ⋆ R
 
-private theorem cbh_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
 private theorem cbh_unpack_pre {probPtr hintsPtr vmCtx hdPtr memBase memCap : BitVec 64}
     {d : CecHybDescState} {probBs hintsBs workBs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -69,7 +67,7 @@ private theorem cbh_unpack_pre {probPtr hintsPtr vmCtx hdPtr memBase memCap : Bi
       cell64 (hdPtr + 16#64) d.ar_work_ptr ⋆ cell64 (hdPtr + 24#64) d.ar_work_cap ⋆
       cell64 (hdPtr + 32#64) d.wasm_fuel ⋆ cell64 (hdPtr + 40#64) d.reserved ⋆
       cbhPreRest probPtr hintsPtr d probBs hintsBs workBs vmCtx memBase memCap R) m := by
-  unfold cecHybDescMem at hm; unfold cbhPreRest; exact cbh_sep_of_eq hm (by ac_rfl)
+  unfold cecHybDescMem at hm; unfold cbhPreRest; fperm hm
 
 private theorem cbh_unpack_post {ctxAddr vmCtx hdPtr memBase memCap : BitVec 64}
     {s : CecCtxState} {b : CecBufs} {d : CecHybDescState}
@@ -87,7 +85,7 @@ private theorem cbh_unpack_post {ctxAddr vmCtx hdPtr memBase memCap : BitVec 64}
     rw [cecCtxMem_eq_At, hwb, ← hctx]
   unfold cecFullMem cecArenaMem cecHybDescMem at hm
   rw [h1] at hm
-  unfold cbhPostRest; exact cbh_sep_of_eq hm (by ac_rfl)
+  unfold cbhPostRest; fperm hm
 
 private theorem cbh_pack_post {ctxAddr vmCtx hdPtr memBase memCap : BitVec 64}
     {s : CecCtxState} {b : CecBufs} {d : CecHybDescState}
@@ -107,7 +105,7 @@ private theorem cbh_pack_post {ctxAddr vmCtx hdPtr memBase memCap : BitVec 64}
   unfold cbhPostRest at hm
   dsimp only
   rw [h1]
-  exact cbh_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 private theorem cbh_work_sub_eq {wb we wp wc : BitVec 64} {n : Nat}
     (h1 : wb = wp) (h2 : we.toNat = wp.toNat + wc.toNat) (h3 : n = we.toNat - wb.toNat) :
@@ -138,7 +136,7 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
         refine ⟨workBs, probBs, hintsBs,
           cecHybDescMem hdPtr d ⋆ region d.ar_work_ptr d.ar_work_cap.toNat ⋆
             cecWasmMem vmCtx memBase memCap ⋆ R,
-          hworkLen, hprobLen, hhintsLen, cbh_sep_of_eq hm (by ac_rfl), ?_⟩
+          hworkLen, hprobLen, hhintsLen, sep_cast hm (by sep_perm), ?_⟩
         intro ctxAddr m1 hSucc hFail
         sym =>
           fsteps_nogrp
@@ -147,7 +145,7 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
               refine hQ cecReject64 workBs' m1 hwl' (Or.inr (Or.inr rfl))
                 (fun h => by simp [cecReject64, cecAccept64] at h)
                 (fun h => by simp [cecReject64, cecSat64] at h)
-                (cbh_sep_of_eq hm1' (by ac_rfl))
+                (sep_cast hm1' (by sep_perm))
           · ftactic =>
               obtain ⟨s, b, orig, ng, outs, hctx, hwb, hwe, hpp, hhp, _, _, hex, hm1'⟩ :=
                 hSucc (by assumption)
@@ -181,8 +179,8 @@ public theorem cec_check_bytes_hybrid_wp (Γ : Env)
                           subst hnil
                           rw [← hwb, ← hpp]
                           simp only [bytesMem_nil, Std.ExtHashMap.sep_emp] at hm2' ⊢
-                          exact cbh_sep_of_eq hm2' (by ac_rfl)
+                          fperm hm2'
                         · rw [← hwb, ← hpp, ← hhp hemp]
-                          exact cbh_sep_of_eq hm2' (by ac_rfl)
+                          fperm hm2'
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge
