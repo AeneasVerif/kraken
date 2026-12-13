@@ -916,10 +916,13 @@ private theorem appvItemsMatch_cons_nonList {dag : DagView} {σ : Subst} {p : Pa
 
 /-! ### 4.3 Core Pattern & Instruction-Stream Soundness Induction -/
 
-local macro "stepPatAt" h:ident : tactic =>
-  `(tactic| (dsimp only [compilePat, List.cons_append, List.nil_append] at $h:ident
-             rw [execInstrs_nonEnd (by intro hc; cases hc) _ _] at $h:ident
-             dsimp only [execStep] at $h:ident))
+private theorem execInstrs_head_nonEnd {dag : DagView} {env : VmEnv} {ins : Instr}
+    (hne : ins ≠ .end_) (mid tail : List Instr) (st : VmState) :
+    execInstrs dag env ((ins :: mid) ++ tail) st =
+      match execStep dag env ins (mid ++ tail) st with
+      | some st' => execInstrs dag env (mid ++ tail) st'
+      | none => none :=
+  execInstrs_nonEnd hne (mid ++ tail) st
 
 mutual
   private theorem execInstrs_compilePat_sound {dag : DagView} {env : VmEnv} :
@@ -934,7 +937,9 @@ mutual
           execInstrs dag env tail { regs := midRegs, stack := stkAfter } = some finalRegs
     | .var r, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       have hr : r < maxTermRegs := by dsimp only [Pat.wfIn] at hwf; exact of_decide_eq_true hwf
-      stepPatAt hexec; simp only [hpop, hr, ↓reduceIte] at hexec
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop, hr, ↓reduceIte] at hexec
       peel1 hexec => midRegs hb
       obtain ⟨_, hget, hsub⟩ := bindTerm_props hb; exact ⟨midRegs, hsub, hget, hexec⟩
     | .wild w, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
@@ -944,7 +949,9 @@ mutual
       have hlo : wildSlotBias ≤ wildSlotBias + w := by omega
       have hhi : wildSlotBias + w < wildSlotBias + maxWildSlots := by omega
       have hsubIdx : wildSlotBias + w - wildSlotBias = w := by omega
-      stepPatAt hexec
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec
       simp only [hpop, hnot, ↓reduceIte, hlo, hhi, decide_true, Bool.and_self, hsubIdx] at hexec
       cases hb : st.regs.bindWild w cur with
       | none => rw [hb] at hexec; cases hexec
@@ -953,22 +960,30 @@ mutual
         obtain ⟨_, hget, hsub⟩ := bindWild_props hb; exact ⟨midRegs, hsub, hget, hexec⟩
     | .list _, _, _, _, _, _, hwf, _, _ => by cases hwf
     | .const c, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
-      simp only [Bool.and_eq_true, beq_iff_eq] at hc
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop] at hexec
+      peel1 hexec => _ hc; simp only [Bool.and_eq_true, beq_iff_eq] at hc
       exact ⟨st.regs, st.regs.sub_refl, ⟨hc.1.1, hc.1.2, hc.2⟩, hexec⟩
     | .num r, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
-      peel1 hexec => midRegs hb; obtain ⟨_, hget, hsub⟩ := bindTerm_props hb
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop] at hexec
+      peel1 hexec => _ hc; peel1 hexec => midRegs hb; obtain ⟨_, hget, hsub⟩ := bindTerm_props hb
       simp only [Bool.and_eq_true, beq_iff_eq, Option.isSome_iff_exists] at hc
       exact ⟨midRegs, hsub, ⟨hc.1.1.2, hc.1.2, hc.2, hget⟩, hexec⟩
     | .numx e, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
-      peel1 hexec => v he; peel1 hexec => _ hv
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop] at hexec
+      peel1 hexec => _ hc; peel1 hexec => v he; peel1 hexec => _ hv
       simp only [Bool.and_eq_true, beq_iff_eq] at hc hv
       exact ⟨st.regs, st.regs.sub_refl, ⟨v, he, hc.1.2, hc.2, hv⟩, hexec⟩
     | .bvlit rv rw, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
-      peel1 hexec => z hconst; peel1 hexec => _ hz
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop] at hexec
+      peel1 hexec => _ hc; peel1 hexec => z hconst; peel1 hexec => _ hz
       peel1 hexec => regs1 hb1; peel1 hexec => regs2 hb2
       obtain ⟨_, hterm1, hsub1⟩ := bindTerm_props hb1
       obtain ⟨_, _, hnum2, hsub2⟩ := bindNum_props hb2
@@ -976,8 +991,10 @@ mutual
       exact ⟨regs2, Subst.sub_trans hsub1 hsub2, ⟨dag.nodeBitWidth cur, z,
         hc.1.1.2, hc.1.2, hz.1, hz.2, rfl, hc.2, hconst, hsub2.1 rv cur hterm1, hnum2⟩, hexec⟩
     | .bvx k e1 e2, tail, st, cur, stkAfter, finalRegs, _, hpop, hexec => by
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
-      peel1 hexec => ⟨w, z⟩ he; peel1 hexec => _ hwz
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) [] tail] at hexec
+      dsimp only [execStep, List.nil_append] at hexec; simp only [hpop] at hexec
+      peel1 hexec => _ hc; peel1 hexec => ⟨w, z⟩ he; peel1 hexec => _ hwz
       simp only [Bool.and_eq_true, beq_iff_eq] at hc hwz
       exact ⟨st.regs, st.regs.sub_refl, ⟨w, z, he, hwz.1, hc.2, hwz.2⟩, hexec⟩
     | .withGuard g body, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
@@ -999,7 +1016,9 @@ mutual
       exact ⟨midRegs, Subst.sub_trans hsub1 hsub2, ⟨guardEval_mono hsub2 hgeval1, hbody⟩, hcont⟩
     | .app op args, tail, st, cur, stkAfter, finalRegs, hwf, hpop, hexec => by
       dsimp only [Pat.wfIn] at hwf; simp only [Bool.and_eq_true] at hwf
-      stepPatAt hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) _ tail] at hexec
+      dsimp only [execStep] at hexec; simp only [hpop] at hexec; peel1 hexec => _ hc
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq] at hc
       cases args with
       | nil =>
@@ -1020,7 +1039,9 @@ mutual
       dsimp only [Pat.wfIn] at hwf
       simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf
       have hm : items.length < 128 := hwf.1
-      stepPatAt hexec; simp only [hpop, hm, ↓reduceIte] at hexec
+      dsimp only [compilePat] at hexec
+      rw [execInstrs_head_nonEnd (by intro hc; cases hc) _ tail] at hexec
+      dsimp only [execStep] at hexec; simp only [hpop, hm, ↓reduceIte] at hexec
       rw [appvTotalScan_compilePatList env.hints items tail 0] at hexec
       peel1 hexec => total htot; simp only [Nat.zero_add] at hexec
       peel1 hexec => children hextr

@@ -225,7 +225,7 @@ public theorem lcnf_ffi_nat_bytes_len_wp (Γ : Env)
           have hsum : 8 * (BitVec.ofNat 64 objs[idx].limbs.length - 1) +
                 BitVec.ofNat 64 (sentinelByteIdx objs[idx].limbs.getLast!) =
                 BitVec.ofNat 64 bs.length := by
-            rw [← hlenEq]; bv_omega
+            rw [← hlenEq]; wnf_omega
           sym =>
             fsteps
             ftactic =>

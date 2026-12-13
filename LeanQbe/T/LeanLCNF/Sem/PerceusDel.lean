@@ -26,13 +26,11 @@ section DelStep
 
 private theorem not_isScalar_of_clean_noRc {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false) :
     (!v.ty.isScalar) = true := by
-  cases hs : v.ty.isScalar
-  · rfl
-  · exact absurd (hcv.1.2 hs) (by simp [hno])
+  simp [not_isScalar_of_check hcv hno]
 
 /-- `NonPersistReach` starting from `r ≠ bv` cannot pass through an exclusive root `bv`
     with `nonPersistRefs objs bv = 0`, so it lifts directly to `objs.eraseIdx idx`. -/
-public theorem nonPersistReach_eraseIdx_of_ne {objs : List LcnfObj}
+private theorem nonPersistReach_eraseIdx_of_ne {objs : List LcnfObj}
     {idx : Nat} (hidx : idx < objs.length)
     (hchild_ne : ∀ q ∈ objs, q.Wf → q.addr ≠ objs[idx].addr →
       ∀ f ∈ q.childFields, f &&& 1#64 = 0#64 → f ≠ objs[idx].addr)
@@ -407,7 +405,7 @@ private theorem del_heap_entryPres {rf rf0 : RcFrame} {σ σ0 : HState}
 
 /-- Dropping an exclusive object at `idx` (`o.rc = 1#32`) and moving its heap children into
     `ghostH'` preserves all Perceus frame invariants. -/
-public theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
+private theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
     (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
@@ -488,9 +486,7 @@ public theorem del_heap_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
       rw [hw0_eq] at hw0_no hw0_pers
       simp [RcVar.isLive, hw0_no ▸ hno, hw0_pers ▸ hpers, huown0, hubor, hurk] at hulive
     · have hw0_id : w0.id = u.id := (RcCtx.get?_mem hw0).2
-      have huns_w : (!decide (w0.ty.isScalar = true)) = true := by
-        rw [hw0_ty]; cases hs : u.ty.isScalar <;> simp_all
-      exact hlive_ne w0 (RcCtx.get?_mem hw0).1 (hw0_id ▸ huid) hw0_live huns_w bvu
+      exact hlive_ne w0 (RcCtx.get?_mem hw0).1 (hw0_id ▸ huid) hw0_live (hw0_ty ▸ huns) bvu
         (hw0_id ▸ hw0_ty ▸ henvu)
   have hreach_erase : ∀ r a, r ≠ bv → NonPersistReach σ.objs r a →
       NonPersistReach objs' r a ∧ a ≠ bv := fun r a hrne hreach => by
@@ -555,99 +551,58 @@ public theorem del_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
     have hnodup := hinv.2.1
     have hnodup_objs := hinv.1.2
     have hwf_all := hinv.1.1.2.1
-    cases hget : rf.ctx.get? x with
-    | none => dsimp only [RcCtx.checkExcl] at hchk; rw [hget] at hchk; cases hchk
-    | some v =>
-      have hfacts : v.noRc = false ∧ v.persistent = false ∧ v.resetTok = false ∧
-          v.owned = 1 ∧ v.excl = true := by
-        dsimp only [RcCtx.checkExcl] at hchk; rw [hget] at hchk; dsimp only at hchk
-        cases hno : v.noRc <;> cases hps : v.persistent <;> cases hrt : v.resetTok <;>
-          cases ho1 : (v.owned != 1) <;> cases hex : v.excl <;>
-          simp only [hno, hps, hrt, ho1, hex, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-            pure, Except.pure] at hchk <;> try cases hchk
-        exact ⟨rfl, rfl, rfl, by simpa [bne] using ho1, rfl⟩
-      obtain ⟨hnof, hpersf, hrtf, hown1, hex⟩ := hfacts
-      obtain ⟨hvm, hxid⟩ := RcCtx.get?_mem hget
-      have hlive : v.isLive = true := by simp [RcVar.isLive, hown1]
-      have hnonsc : ¬v.ty.isScalar = true :=
-        fun hs => by have := (hclean v hvm).1.2 hs; simp [hnof] at this
-      obtain ⟨_, wu, _, hwu, _, hnon⟩ := hinv.2.2.2.1 v hvm hlive
-      obtain ⟨bv, hwbv, _, _, hex_v, _⟩ := hnon hnonsc
-      have henvh : rf.envH x = some (v.ty, Word.i64 bv) := by rw [← hxid, hwu, hwbv]
-      have hgbv : rf.envH.getBV64? x = some bv := by
-        have htbv : (Word.i64 bv).toBV64? = some bv := rfl
-        simp [HValEnv.getBV64?, HValEnv.evalArgOwn, henvh, htbv]
-      rw [hgbv]; dsimp only
-      by_cases hev : bv &&& 1#64 = 0#64
-      · simp only [hev, ne_eq, not_true_eq_false, ite_false]
-        obtain ⟨_, _, _, ho_ex⟩ := hex_v hex
-        obtain ⟨o, ho, hoa, horc1⟩ := ho_ex hev
-        obtain ⟨idx, hidx, hget_idx⟩ := obj_mem_idx ho
-        refine ⟨idx, hidx, hget_idx ▸ hoa, fun st' hmeta hrem hwb => ?_⟩
-        obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres'⟩ :=
-          del_heap_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres
-            hget hcons hnof hpersf hrtf hown1 hex henvh hev hidx (hget_idx ▸ hoa)
-            (hget_idx ▸ horc1) hmeta
-        let objs' := σ.objs.eraseIdx idx
-        let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := σ.scrLimbs }
-        have hres' : ResStateInv σ' rem wr rcr := by
-          refine ⟨hrem ▸ hres.1, ?_, ?_⟩
-          · have hlen : objs'.length ≤ σ.objs.length := by simp [objs', List.length_eraseIdx, hidx]
-            have hwc : st'.workCap = σ.st.workCap := by simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]
-            have := hres.2.1; simp only [σ']; omega
-          · have hmax_le : Nat.max 1 (maxObjRc (σ.objs.eraseIdx idx)) ≤
-                Nat.max 1 (maxObjRc σ.objs) :=
-              Nat.max_le.mpr ⟨Nat.le_max_left _ _,
-                Nat.le_trans (maxObjRc_eraseIdx_le σ.objs idx) (Nat.le_max_right _ _)⟩
-            have := hres.2.2; simp only [σ', objs']; omega
-        have hdeq : ∀ q' ∈ σ'.objs, ∀ q ∈ σ.objs, q'.addr = q.addr → ObjDataEq q q' :=
-          fun q' hq' q hq hqa =>
-            (obj_eq_of_addr_nodup hnodup_objs hq (mem_of_mem_eraseIdx_nodup hnodup_objs hidx hq').1
-              hqa.symm) ▸ objDataEq_refl q (hwf_all q hq)
-        let ghostH' := (σ.objs[idx].childFields.filter (· &&& 1#64 == 0#64)) ++ rf.ghostH
-        let rf' : RcFrame := { rf with ctx := ctx1, ghostH := ghostH' }
-        exact hk (rf' := rf') (σ' := σ')
-          hwf hpr hinv' hclean' hpo' hnorc' hpcb' hsth' hhih' hepres' hres' hdeq
-          ⟨rfl, rfl, rfl, hcons⟩
-      · simp only [hev, ne_eq, not_false_eq_true, ite_true]
-        obtain ⟨_, _, hinv1, hclean1, hpo1, _⟩ :=
-          rcInv_consumeVar_step hinv hclean hpo hcons (consumeVar_excl_sh_sub hget (by omega))
-        exact hk (rf' := { rf with ctx := ctx1 }) (σ' := σ) hwf hpr hinv1 hclean1 hpo1
-          (noRcCorrect_consumeVar hnodup hnorc hcons)
-          (parentChildBacked_consumeVar hnodup hclean hcons hpcb)
-          (sharedTargetsHeap_consumeVar hnodup hsth hcons) hhih
-          (entryPres_consumeVar hnodup hclean hcons hepres) hres
-          (fun _ hq' q hq hqa =>
-            (obj_eq_of_addr_nodup hnodup_objs hq' hq hqa) ▸ objDataEq_refl q (hwf_all q hq))
-          ⟨rfl, rfl, rfl, hcons⟩
-
-/-- Stepwise simulation for `LcCode.del`: advances `HWp` given `perceusCodeWf`, `checkExcl`,
-    `PRWp`, and the Perceus frame/resource invariants. -/
-public theorem del_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
-    {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv}
-    {Q : PResPost} {Xp : PResXPost} {Qh : HPost} {Xh : HXPost}
-    {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr : Nat}
-    {x : Nat} {k : LcCode}
-    (hwf : perceusCodeWf env retTy jps rf.ctx sm (LcCode.del x k) = true)
-    (hchk : rf.ctx.checkExcl x "del" = Except.ok ())
-    (hpr : PRWp m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp (LcCode.del x k))
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hres : ResStateInv σ rem wr rcr)
-    (hk : ∀ {rf' : RcFrame} {σ' : HState},
-      perceusCodeWf env retTy jps rf'.ctx (sm.filter (fun p => p.1 != x)) k = true →
-      PRWp m env retTy Δr jps rf'.ctx Jp ρP rem wr rcr Q Xp k →
-      RcInv rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx → NoRcCorrect rf'.ctx →
-      ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs →
-      EntryPres rf0 σ0 rf' σ' → ResStateInv σ' rem wr rcr →
-      (∀ q' ∈ σ'.objs, ∀ q ∈ σ.objs, q'.addr = q.addr → ObjDataEq q q') →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
-    HWp Δh rt retTy J rf.envH Qh Xh (LcCode.del x k) σ :=
-  del_step_ctx hwf hchk hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hres
-    fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 _ => hk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12
+    obtain ⟨v, hget, hnof, hpersf, hrtf, hown1, hex, hlive⟩ := checkExcl_facts hchk
+    obtain ⟨hvm, hxid⟩ := RcCtx.get?_mem hget
+    have hnonsc : ¬v.ty.isScalar = true := not_isScalar_of_check (hclean v hvm) hnof
+    obtain ⟨_, wu, _, hwu, _, hnon⟩ := hinv.2.2.2.1 v hvm hlive
+    obtain ⟨bv, hwbv, _, _, hex_v, _⟩ := hnon hnonsc
+    have henvh : rf.envH x = some (v.ty, Word.i64 bv) := by rw [← hxid, hwu, hwbv]
+    have hgbv : rf.envH.getBV64? x = some bv := by
+      have htbv : (Word.i64 bv).toBV64? = some bv := rfl
+      simp [HValEnv.getBV64?, HValEnv.evalArgOwn, henvh, htbv]
+    rw [hgbv]; dsimp only
+    by_cases hev : bv &&& 1#64 = 0#64
+    · simp only [hev, ne_eq, not_true_eq_false, ite_false]
+      obtain ⟨_, _, _, ho_ex⟩ := hex_v hex
+      obtain ⟨o, ho, hoa, horc1⟩ := ho_ex hev
+      obtain ⟨idx, hidx, hget_idx⟩ := obj_mem_idx ho
+      refine ⟨idx, hidx, hget_idx ▸ hoa, fun st' hmeta hrem _hwb => ?_⟩
+      obtain ⟨hinv', hclean', hpo', hnorc', hpcb', hsth', hhih', hepres'⟩ :=
+        del_heap_rcInv hinv hclean hpo hnorc hpcb hsth hhih hepres
+          hget hcons hnof hpersf hrtf hown1 hex henvh hev hidx (hget_idx ▸ hoa)
+          (hget_idx ▸ horc1) hmeta
+      let objs' := σ.objs.eraseIdx idx
+      let σ' : HState := { st := st', objs := objs', scr := σ.scr, scrLimbs := σ.scrLimbs }
+      have hres' : ResStateInv σ' rem wr rcr := by
+        refine ⟨hrem ▸ hres.1, ?_, ?_⟩
+        · have hlen : objs'.length ≤ σ.objs.length := by simp [objs', List.length_eraseIdx, hidx]
+          have hwc : st'.workCap = σ.st.workCap := by simp [RtC0State.workCap, hmeta.2.2.2.2.2.1]
+          have := hres.2.1; simp only [σ']; omega
+        · have hmax_le : Nat.max 1 (maxObjRc (σ.objs.eraseIdx idx)) ≤
+              Nat.max 1 (maxObjRc σ.objs) :=
+            Nat.max_le.mpr ⟨Nat.le_max_left _ _,
+              Nat.le_trans (maxObjRc_eraseIdx_le σ.objs idx) (Nat.le_max_right _ _)⟩
+          have := hres.2.2; simp only [σ', objs']; omega
+      have hdeq : ∀ q' ∈ σ'.objs, ∀ q ∈ σ.objs, q'.addr = q.addr → ObjDataEq q q' :=
+        fun q' hq' q hq hqa =>
+          (obj_eq_of_addr_nodup hnodup_objs hq (mem_of_mem_eraseIdx_nodup hnodup_objs hidx hq').1
+            hqa.symm) ▸ objDataEq_refl q (hwf_all q hq)
+      let ghostH' := (σ.objs[idx].childFields.filter (· &&& 1#64 == 0#64)) ++ rf.ghostH
+      let rf' : RcFrame := { rf with ctx := ctx1, ghostH := ghostH' }
+      exact hk (rf' := rf') (σ' := σ')
+        hwf hpr hinv' hclean' hpo' hnorc' hpcb' hsth' hhih' hepres' hres' hdeq
+        ⟨rfl, rfl, rfl, hcons⟩
+    · simp only [hev, ne_eq, not_false_eq_true, ite_true]
+      obtain ⟨_, _, hinv1, hclean1, hpo1, _⟩ :=
+        rcInv_consumeVar_step hinv hclean hpo hcons (consumeVar_excl_sh_sub hget (by omega))
+      exact hk (rf' := { rf with ctx := ctx1 }) (σ' := σ) hwf hpr hinv1 hclean1 hpo1
+        (noRcCorrect_consumeVar hnodup hnorc hcons)
+        (parentChildBacked_consumeVar hnodup hclean hcons hpcb)
+        (sharedTargetsHeap_consumeVar hnodup hsth hcons) hhih
+        (entryPres_consumeVar hnodup hclean hcons hepres) hres
+        (fun _ hq' q hq hqa =>
+          (obj_eq_of_addr_nodup hnodup_objs hq' hq hqa) ▸ objDataEq_refl q (hwf_all q hq))
+        ⟨rfl, rfl, rfl, hcons⟩
 
 end DelStep
 

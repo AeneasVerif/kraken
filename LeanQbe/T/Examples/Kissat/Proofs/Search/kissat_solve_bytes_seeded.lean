@@ -53,22 +53,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Search
 open LeanQbe.T.Examples.Kissat.Spec.Lib
 open LeanQbe.T.Examples.Kissat.Src.Search
 
-private theorem bv64_ugt_sub_allOnes_false (a b : BitVec 64)
-    (hfit : a.toNat + b.toNat < 2 ^ 64) :
-    (~~~0#64 - a).ult b = false := by
-  have hle : a ≤ ~~~0#64 := by
-    rw [BitVec.le_def]
-    have hlt := a.isLt
-    have h1 : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
-  have hsub : (~~~0#64 - a).toNat = 2 ^ 64 - 1 - a.toNat := by
-    rw [BitVec.toNat_sub_of_le hle]
-    have h1 : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
-  change decide ((~~~0#64 - a) < b) = false
-  rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
-  omega
-
 /-- Frame-parameterized dual SAT+UNSAT WP soundness proof for `kissat_solve_bytes_seeded`. -/
 public theorem kissat_solve_bytes_seeded_dual_wp_framed (Γ : Env)
     (Ok : BitVec 64 → FullHdr → (Mem 64 → Prop) → Prop) (hOk : CompactOkFrame Ok)

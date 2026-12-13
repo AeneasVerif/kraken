@@ -1448,9 +1448,8 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
       (r0 := .wordTree (spF + 692#32) 2 11 (WordTree4.ofFn 2 s692Init))
       (r1 := .byte pkPtr 32 pk) ⟨hV692.1, hV692.2, by decide, WordTree4.wf_ofFn 2 _⟩ hVPk ?_
     rw [← wordRegionV2_eq_wordTree (spF + 692#32) 2 11 s692Init (by decide)]
-    change st.mach.data.dmem =⋆ pCal0 ⋆ p88i ⋆ p128i ⋆ p248i ⋆ p692i ⋆ pPk ⋆ fr at hMem
-    change st.mach.data.dmem =⋆ p692i ⋆ pPk ⋆ fr1
-    exact sep_ac (by dsimp only [fr1]; sep_perm) hMem
+    dsimp -failIfUnchanged only [spF, fr1, pCal0, p88i, p128i, p248i, p692i, pPk] at hMem ⊢
+    fperm hMem
   let get1 (cs : CryptoSymStateV2) :=
     match cs with
     | ⟨pc, rg, ⟨q0, q1, q2, q3, q4, q5⟩⟩ =>
@@ -1640,9 +1639,9 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
         ⟨hV88_20.1, hV88_20.2, by decide, WordTree4.wf_ofFn 3 _⟩ ?_
       rw [← wordRegionV2_eq_wordTree (spF + 88#32) 3 20 w88_20 (by decide), ← hG88]
       have hSep := (cryptoMemV2_mk1_unmatch hM2).2
-      change s2.mach.data.dmem =⋆ pPk ⋆ (p692' ⋆ fr1) at hSep
-      change s2.mach.data.dmem =⋆ (p88i ⋆ p128i) ⋆ fr3b
-      exact sep_ac (by dsimp only [fr3b, fr1]; sep_perm) hSep
+      dsimp -failIfUnchanged only [m1, fr3b, fr2, fr1, pCal0, p88i, p128i, p248i, p692', pPk, spF]
+        at hSep ⊢
+      fperm hSep
     let cEnd : CurveCal12 :=
       ⟨fb 1, (v 31 <<< 25).ushiftRight 7, outPtr, (v 14 <<< 10) ||| (v 13 <<< 2),
        (v 8 <<< 13) ||| (v 7 <<< 5), v 31, (v 17 <<< 8) ||| v 16, v 25 <<< 21,

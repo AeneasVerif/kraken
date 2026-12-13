@@ -54,18 +54,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 private theorem bv32_and_c0_mask : ∀ j : Fin 32, j.1 < 30 → (0xC0000000#32)[j.1] = false := by
   decide
 
-private theorem bv32_and_c0_of_lt {x : BitVec 32} (h : x.toNat < 2 ^ 30) :
-    (x &&& 0xC0000000#32) = 0#32 := by
-  ext i hi
-  simp only [BitVec.getElem_and, BitVec.getElem_zero]
-  by_cases h30 : i < 30
-  · simp [bv32_and_c0_mask ⟨i, hi⟩ h30]
-  · have hx : x[i] = false := by
-      rw [BitVec.getElem_eq_testBit_toNat, Nat.testBit, Nat.shiftRight_eq_div_pow,
-        Nat.div_eq_of_lt (Nat.lt_of_lt_of_le h (Nat.pow_le_pow_right (by omega) (by omega)))]
-      rfl
-    simp [hx]
-
 private theorem oneLit_large_off3_bds {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut1 csz_val idx_n : Nat} {h_c : FullHdr} {vs_c : ArrVals} {cref : BitVec 32}
     (hlen : OneLitLengthsOk h_c vs_c) (hw : LearnCutCoreInvW F0 F_cur cut1 h_c vs_c)
@@ -540,7 +528,7 @@ private theorem oneLit_large_swap_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Li
   obtain ⟨_, hpos_lt, _⟩ := (oneLit_large_off3_bds hpi.len hpi.hw hpi.cref_mem hpi.ng hpi.sz
     (show pos_n < csz_val by omega) hcr32 hcsz_bd).2
   have hcr_30 : (cref &&& 0xC0000000#32) = 0#32 :=
-    bv32_and_c0_of_lt (by have := hpi.len.arena_len_le; omega)
+    Lib.KissatBvKit.bv32_and_c0_of_lt (by have := hpi.len.arena_len_le; omega)
   sym =>
     fsteps_nogrp
     · ftactic =>

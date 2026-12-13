@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Shared Pure Helpers for AND/XOR Pattern Matching (`Proofs.Congruence.MatchHelpers`)
@@ -674,22 +675,11 @@ public theorem mh_xorMatch_dedup_skip_inv {mclr3 mclr2 : List (BitVec 32)}
   rw [hdk, List.map_append, List.map_append, List.map_cons, List.map_cons,
     mh_xorEvalList_dedup_step]
 
-private theorem mh_xorMatch_lit_xor_flip_lt {r f : BitVec 32} {n : Nat}
+public theorem mh_xorMatch_lit_xor_flip_lt {r f : BitVec 32} {n : Nat}
     (hr : r.toNat < 2 * n) (hf : f = 0#32 ∨ f = 1#32) : (r ^^^ f).toNat < 2 * n := by
   rcases hf with rfl | rfl
   · simpa using hr
-  · have h1 : (r ^^^ 1#32) >>> 1 = r >>> 1 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_xor]
-      have hb : (1#32 : BitVec 32).getLsbD (1 + i) = false := by
-        simp [BitVec.getLsbD_ofNat, Nat.testBit, Nat.shiftRight_add]
-      rw [hb, Bool.xor_false]
-    have ha : ((r ^^^ 1#32) >>> 1).toNat = (r ^^^ 1#32).toNat / 2 := by
-      rw [BitVec.toNat_ushiftRight]; simp [Nat.shiftRight_eq_div_pow]
-    have hb : (r >>> 1).toNat = r.toNat / 2 := by
-      rw [BitVec.toNat_ushiftRight]; simp [Nat.shiftRight_eq_div_pow]
-    have h2 : (r ^^^ 1#32).toNat / 2 = r.toNat / 2 := by rw [← ha, h1, hb]
-    omega
+  · exact Common.bv32_xor1_lt hr
 
 private theorem mh_xorMatch_evalLitVal_xor_flip (α : Nat → Bool) {r f : BitVec 32}
     (hf : f = 0#32 ∨ f = 1#32) :

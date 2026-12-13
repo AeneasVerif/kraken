@@ -847,22 +847,6 @@ private theorem s_perm5 {A B C D E F : Mem 64 → Prop} {m : Mem 64}
     (E ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ F))))) m := by
   framecalc
 
-private theorem s_bv64_add1_eq_lt {w : BitVec 64} {n : Nat}
-    (h1 : w.toNat + 1 < n) (hn : n < 2 ^ 61) :
-    (w + 1#64).toNat = w.toNat + 1 ∧ (w + 1#64).toNat < n := by
-  have heq : (w + 1#64).toNat = w.toNat + 1 :=
-    bv64_add1_toNat (Nat.lt_trans h1 (Nat.lt_trans hn (by decide)))
-  exact ⟨heq, heq.symm ▸ h1⟩
-
-private theorem s_bv64_u32_add_eq {a b : BitVec 32} :
-    (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-  have ha : a.toNat < 2 ^ 64 := Nat.lt_trans a.isLt (by decide)
-  have hb : b.toNat < 2 ^ 64 := Nat.lt_trans b.isLt (by decide)
-  have hab : a.toNat + b.toNat < 2 ^ 64 :=
-    Nat.lt_trans (Nat.add_lt_add a.isLt b.isLt) (by decide)
-  simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hab]
-
 private theorem s_bv64_add3_eq {j : BitVec 64} {idx dcap : Nat}
     (hj : j.toNat = 3 * idx) (hlt : idx < dcap) (hcap : dcap < 2 ^ 31) :
     j + 3 = BitVec.ofNat 64 (3 * (idx + 1)) := by
@@ -1099,7 +1083,7 @@ private theorem sEndSt1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {ml : Mem 6
     wp Γ Q X (sEndSt1 wstkPtr ow cr wlen kSt2) ml := by
   have hwl1_ws : wlen.toNat + 1 < wstk.length := hwl2_ws
   have hwl0_ws : wlen.toNat < wstk.length := Nat.lt_trans (Nat.lt_succ_self _) hwl1_ws
-  obtain ⟨hwl1_eq, hwl1_bd⟩ := s_bv64_add1_eq_lt hwl1_ws hws_lt61
+  obtain ⟨hwl1_eq, hwl1_bd⟩ := Lib.KissatBvKit.bv64_add1_eq_lt hwl1_ws hws_lt61
   have _ := hwl0_ws; have _ := hwl1_eq; have _ := hwl1_bd
   unfold sEndSt1
   sym =>
@@ -1138,11 +1122,11 @@ private theorem sSentinelLds_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {ml : 
     (hFail : kFail () ml) :
     wp Γ Q X (sSentinelLds wstkPtr (BitVec.setWidth 64 off_bv)
       (BitVec.setWidth 64 sz_bv) (kFail, ()) kStore) ml := by
-  have hsum := s_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum := Lib.KissatBvKit.bv32_set64_sum_toNat_uncond (a := off_bv) (b := sz_bv)
   have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
     hsum.symm ▸ h0_bd
   obtain ⟨hsum1, hsum1_bd⟩ :=
-    s_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+    Lib.KissatBvKit.bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
       (hsum.symm ▸ h1_bd) hws_lt61
   have _ := hsum; have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
   unfold sSentinelLds
@@ -1170,11 +1154,11 @@ private theorem sSentinelSt1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {ml : 
       wp Γ Q X kSt2 m') :
     wp Γ Q X (sSentinelSt1 wstkPtr ow cr (BitVec.setWidth 64 off_bv)
       (BitVec.setWidth 64 sz_bv) kSt2) ml := by
-  have hsum := s_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum := Lib.KissatBvKit.bv32_set64_sum_toNat_uncond (a := off_bv) (b := sz_bv)
   have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
     hsum.symm ▸ h0_bd
   obtain ⟨hsum1, hsum1_bd⟩ :=
-    s_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+    Lib.KissatBvKit.bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
       (hsum.symm ▸ h1_bd) hws_lt61
   have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
   unfold sSentinelSt1

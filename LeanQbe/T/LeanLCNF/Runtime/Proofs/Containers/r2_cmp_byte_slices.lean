@@ -148,13 +148,13 @@ public theorem r2_cmp_byte_slices_wp (Γ : Env) :
               have hlt : bsB.length < bsA.length := by omega
               have heq : lb = BitVec.ofNat 64 minLen := by
                 have := Nat.min_eq_right (Nat.le_of_lt hlt)
-                bv_omega
+                wnf_omega
               exact ⟨heq, rfl⟩
           · tactic =>
               have hge : bsA.length ≤ bsB.length := by omega
               have heq : la = BitVec.ofNat 64 minLen := by
                 have := Nat.min_eq_left hge
-                bv_omega
+                wnf_omega
               exact ⟨heq, rfl⟩
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

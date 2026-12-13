@@ -221,7 +221,7 @@ private theorem oset_handlesRcSound {rt : BitVec 64} {rf : RcFrame} {σ : HState
             have h := (hyid ▸ hwy).symm.trans (hwb0 ▸ hwu); cases h; rfl
           by_cases hno_y : vy.noRc = true
           · exfalso; rw [hqn, heq0] at hq_ev; exact absurd hq_ev (hno_r hno_y)
-          have hnoy_f : vy.noRc = false := by cases h : vy.noRc <;> simp_all
+          have hnoy_f : vy.noRc = false := Bool.eq_false_iff.mpr hno_y
           by_cases hpers_y : vy.persistent = true
           · right
             obtain ⟨q0, hq0, hqa0, hqrc0⟩ := hpers_r hpers_y (heq0 ▸ hqn ▸ hq_ev)
@@ -235,7 +235,7 @@ private theorem oset_handlesRcSound {rt : BitVec 64} {rf : RcFrame} {σ : HState
                 (hqa0.trans (heq0.symm.trans hqn.symm))
               rw [← heq]; exact hqrc0
           · left
-            have hpersy_f : vy.persistent = false := by cases h : vy.persistent <;> simp_all
+            have hpersy_f : vy.persistent = false := Bool.eq_false_iff.mpr hpers_y
             have hown_pos : vy.owned ≠ 0 := by
               intro h0
               unfold RcCtx.consumeArg RcCtx.consumeVar at hcons
@@ -472,7 +472,7 @@ private theorem oset_hvars_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     have hw0_id : w0.id = u.id := (RcCtx.get?_mem hw0).2
     have hne_fn : ∀ {bvu : BitVec 64}, ¬u.ty.isScalar = true → wu = Word.i64 bvu → bvu ≠ addr :=
       fun hns hwu => hlive_ne w0 (RcCtx.get?_mem hw0).1 (fun h => hux (hw0_id ▸ h.trans hxid))
-        (hw0_lb hulive).1 (by rw [hw0_ty]; cases h : u.ty.isScalar <;> simp_all)
+        (hw0_lb hulive).1 (by rw [hw0_ty]; simp [hns])
         _ (hw0_id ▸ hw0_ty ▸ hwu ▸ hh)
     have hrep_u : ValRep u.ty pu wu σ'.objs := by
       refine valRep_mono_pred (P := fun a => a ≠ addr) hpres_p hchild_ne hrep ?_
@@ -618,8 +618,8 @@ private theorem oset_hsp_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
               rcases hny_p2 with h' | h'
               · cases h'
               · exact h' (congrArg LcArg.var h)
-            have hnoy_f : vy.noRc = false := by cases h : vy.noRc <;> simp_all
-            have hpersy_f : vy.persistent = false := by cases h : vy.persistent <;> simp_all
+            have hnoy_f : vy.noRc = false := Bool.eq_false_iff.mpr hnoy
+            have hpersy_f : vy.persistent = false := Bool.eq_false_iff.mpr hpersy
             have hown_pos : vy.owned ≠ 0 := by
               intro h0
               unfold RcCtx.consumeArg RcCtx.consumeVar at hcons
@@ -871,8 +871,7 @@ private theorem oset_hpcb_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   obtain ⟨w0, hw0, hw0_ty, hw0_lb⟩ := hback1 u hu
   have hw0_id : w0.id = u.id := (RcCtx.get?_mem hw0).2
   have hns_u := not_isScalar_of_check (hclean1 u hu) huno
-  have hnsb : !w0.ty.isScalar = true := by
-    rw [hw0_ty]; cases h : u.ty.isScalar <;> simp_all
+  have hnsb : !w0.ty.isScalar = true := by rw [hw0_ty]; simp [hns_u]
   have hne_u : bvu ≠ addr := hlive_ne w0 (RcCtx.get?_mem hw0).1
     (fun h => hux (hw0_id ▸ h)) (hw0_lb hulive).1 hnsb bvu (hw0_id ▸ hw0_ty ▸ henvu)
   rcases hpcb1 u hu hulive huno hupers hubor q hpar bvu henvu hevu with hext | hch
@@ -914,8 +913,7 @@ private theorem oset_hpcb_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
         have hq_o' : o_q.addr = o'.addr := hq_bv.trans (hbvp_eq.trans haddr.symm)
         exact ⟨wp, o', hwp, hq_o' ▸ hqaddr, (list_mem_set_iff hidx).mpr (Or.inl rfl),
           o_mid', hom'm, hq_o' ▸ hom'a.symm ▸ hreach', hcf'⟩
-      · have hnsb_pv : !pw0.ty.isScalar = true := by
-          rw [hpw_ty]; cases h : pv.ty.isScalar <;> simp_all
+      · have hnsb_pv : !pw0.ty.isScalar = true := by rw [hpw_ty]; simp [hns_pv]
         have hne_q : o_q.addr ≠ addr := by
           rw [hq_bv]
           exact hlive_ne pw0 (RcCtx.get?_mem hpw0).1 (fun h => hpvx (hpw_id ▸ h))
@@ -1306,9 +1304,8 @@ public theorem oset_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
                     · simp [RcVar.isLive, h1]
                     · by_cases h2 : vy.persistent = true
                       · simp [RcVar.isLive, h2]
-                      · have h1f : vy.noRc = false := by cases h : vy.noRc <;> simp_all
-                        have h2f : vy.persistent = false := by
-                          cases h : vy.persistent <;> simp_all
+                      · have h1f : vy.noRc = false := Bool.eq_false_iff.mpr h1
+                        have h2f : vy.persistent = false := Bool.eq_false_iff.mpr h2
                         have hpos : ¬ vy.owned < 1 := by
                           intro hlt
                           unfold RcCtx.consumeArg RcCtx.consumeVar at hcons
@@ -1374,37 +1371,6 @@ public theorem oset_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
               exact ⟨idx, hidx, haddr, hotle, hi_o, hstep_k⟩
             · simp [hi_p] at hset
           | _ => simp [PVal.setObj] at hset
-
-/-- Stepwise simulation for `LcCode.oset`: advances `HWp`, `RcInv`, `ShadowOk`, and `ghostH`. -/
-public theorem oset_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
-    {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv}
-    {Q : PResPost} {Xp : PResXPost} {Qh : HPost} {Xh : HXPost}
-    {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr : Nat}
-    {x i : Nat} {y : LcArg} {k : LcCode}
-    (hwf : perceusCodeWf env retTy jps rf.ctx sm (LcCode.oset x i y k) = true)
-    (hchk : rf.ctx.checkExcl x "oset" = .ok ())
-    (hpr : PRWp m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp (LcCode.oset x i y k))
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hhih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx)
-    (hexcl : ExclCtorHeap rf) (hsm : ShadowSmWf sm) (hshd : ShadowOk sm rf.ctx ρP rf.envP)
-    (hres : ResStateInv σ rem wr rcr)
-    (hk : ∀ {rf' : RcFrame} {σ' : HState} {ρP' : PValEnv},
-      perceusCodeWf env retTy jps rf'.ctx sm k = true →
-      PRWp m env retTy Δr jps rf'.ctx Jp ρP' rem wr rcr Q Xp k →
-      RcInv rt rf' σ' → CleanVars rf'.ctx → ParentsOwned rf'.ctx → NoRcCorrect rf'.ctx →
-      ParentChildBacked rf' σ'.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ'.objs → EntryPres rf0 σ0 rf' σ' →
-      SharedBoolVars rf'.ctx → ExclCtorHeap rf' → ShadowSmWf sm →
-      ShadowOk sm rf'.ctx ρP' rf'.envP → ResStateInv σ' rem wr rcr →
-      rf'.envH = rf.envH ∧ (∀ z ≠ x, ρP' z = ρP z ∧ rf'.envP z = rf.envP z) →
-      HWp Δh rt retTy J rf'.envH Qh Xh k σ') :
-    HWp Δh rt retTy J rf.envH Qh Xh (LcCode.oset x i y k) σ :=
-  oset_step_ctx hwf hchk hpr hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hexcl hsm hshd hres
-    fun h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 he =>
-      hk h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 ⟨he.1, he.2.1⟩
 
 end OsetStep
 

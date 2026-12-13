@@ -30,6 +30,11 @@ register_option framecalc.jnzGrindPrune : Bool := {
   descr := "framecalc: use in-session zero-split Grind E-graph refutation to prune dead .jnz arms"
 }
 
+register_option framecalc.autoFocusWs : Bool := {
+  defValue := true
+  descr := "framecalc: focus Ws.At slots on demand during fsteps and auto-unfocus at boundaries"
+}
+
 end FC.C0Stepper
 
 end
@@ -76,20 +81,12 @@ private def stepLoadVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (a k : Exp
   let (hyp, steps) ← FC.frameTaskGoalWithHyp g.mvarId! using?
   let (ys, R) ← FC.withCtx do return (← instantiateMVars ys, ← instantiateMVars R)
   FC.Store.keepOpening { bs := ys, R, hmem := g, hlen, steps, hyp := some hyp }
-  let gUse ← if (FC.framecalc.compactSteps.get (← getOptions)) &&
-      R.consumeMData.getAppFn.isConstOf ``Std.ExtHashMap.sep then do
-    let predTy ← FC.withCtx do mkArrow (← inferType m) (mkSort .zero)
-    let rLet ← FC.addLet (← MonadQuotation.addMacroScope `R_fc) predTy R (implDetail := true)
-    FC.withCtx do
-      let sepE ← mkAppM ``Std.ExtHashMap.sep #[mkApp2 (mkConst ``LeanQbe.T.array64) addr ys, rLet]
-      mkExpectedTypeHint g (mkApp sepE m)
-  else pure g
   let (hl, v) ← FC.withCtx do
     let dLit := mkNatLit d
     let hw ← FC.Head.vecF64BoundProof d
     let hlen' ← mkExpectedTypeHint hlen
       (← mkEq (← mkAppM ``List.length #[ys]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
-    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[gUse, hlen', hw]
+    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[g, hlen', hw]
     pure (hl, FC.Head.evalVecF64OfList d ys)
   let cont ← FC.newCont (← FC.withCtx do
     return mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k v).headBeta m)
@@ -218,7 +215,7 @@ private def stepOneGoal (g : Meta.Grind.Goal) (unrollGroup : Bool) :
   let b : Elab.Tactic.Grind.SavedState ← saveState
   try
     Elab.Tactic.Grind.setGoals [g]
-    runFstepImpl none
+    runFstepImpl none (normExit := false)
     return .stepped (← Elab.Tactic.Grind.getGoals)
   catch e =>
     if e.isInterrupt || e.isRuntime then throw e
@@ -236,22 +233,89 @@ public def runFstepVecImpl (u : Option Term) : GrindTacticM Unit := do
   | some (.stuck report) => throwError report
   | none => runFstepImpl u
 
+private def stepMemLoadStoreInfo? (m : MVarId) : Sym.SymM (Option (Expr × Expr × Bool)) :=
+  m.withContext do
+    if let some (args, e) ← wpHead? m then
+      if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+        let ea := e.getAppArgs
+        return some (args[5]!, ← argVal ea[4]!, false)
+      if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+        let ea := e.getAppArgs
+        return some (args[5]!, ← argVal ea[5]!, true)
+    else if (← getEnv).contains `FC.Head.head_wpRo_roAddr then
+      if let some (ra, e) ← wpRoHead? m then
+        if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+          return some (ra[6]!, ← argVal (e.getArg! 4), false)
+        if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+          return some (ra[6]!, ← argVal (e.getArg! 5), true)
+      else if let some (ra, e) ← wpRoIndHead? m then
+        if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+          return some (ra[7]!, ← argVal (e.getArg! 4), false)
+        if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+          return some (ra[7]!, ← argVal (e.getArg! 5), true)
+    return none
+
+private def isWsUnfocusBoundary (m : MVarId) (unrollGroup : Bool) : MetaM Bool := m.withContext do
+  let checkHead (e : Expr) : Bool :=
+    e.isAppOf ``LeanQbe.T.Expr.jump || e.isAppOf ``LeanQbe.T.Expr.ret ||
+    e.isAppOf ``LeanQbe.T.Expr.call || e.isAppOf ``LeanQbe.T.Expr.callTable ||
+    e.isAppOf ``LeanQbe.T.Expr.callInd || e.isAppOf ``LeanQbe.T.Expr.exit ||
+    e.isAppOf ``LeanQbe.T.Expr.hlt || (!unrollGroup && e.isAppOf ``LeanQbe.T.Expr.group)
+  if let some (_, e) ← wpHead? m then
+    return checkHead e
+  if (← getEnv).contains `FC.Head.head_wpRo_roAddr then
+    if let some (_, e) ← wpRoHead? m then return checkHead e
+    if let some (_, e) ← wpRoIndHead? m then return checkHead e
+  return true
+
+private def unfocusGoalWs (g : Meta.Grind.Goal) (openedWs : Array FC.StepWsFocusToken)
+    (doFoldPk : Bool) (entryFVars : Std.HashSet FVarId) :
+    GrindTacticM (Option Meta.Grind.Goal) := do
+  let g1 ← if doFoldPk then
+      match ← foldPkChains g entryFVars with
+      | some g' => pure g'
+      | none => return none
+    else pure g
+  if openedWs.isEmpty then return some g1
+  let parent := (← g1.mvarId.getDecl).lctx
+  let mUnf ← (← FC.postStepWsUnfocusHookRef.get) g1.mvarId openedWs
+  if mUnf == g1.mvarId then return some g1
+  return some (← childGoal g1 parent mUnf)
+
 public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit := do
   let mut fuel := 10000
-  let mut todo ← Elab.Tactic.Grind.getGoals
+  let initGoals ← Elab.Tactic.Grind.getGoals
+  let mut hoistedQ? : Option (FVarId × Expr) := none
+  let initGoals ← match initGoals with
+    | [g0] =>
+      let (g0', hq?) ← hoistWpPostForFsteps? g0
+      hoistedQ? := hq?
+      pure [g0']
+    | gs => pure gs
+  let mut todo : List (Meta.Grind.Goal × Array FC.StepWsFocusToken) :=
+    initGoals.map (·, #[])
   let mut done : List Meta.Grind.Goal := []
   let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
+  let doAutoFocusWs := framecalc.autoFocusWs.get (← getOptions)
   let entryFVars ← if doFoldPk then
-    todo.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
+    initGoals.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
       let d ← g.mvarId.getDecl
       return d.lctx.foldl (init := acc) fun s ld => s.insert ld.fvarId
   else
     pure {}
   while !todo.isEmpty && fuel > 0 do
     fuel := fuel - 1
-    let g := todo.head!
+    let (g0, openedWs0) := todo.head!
     todo := todo.tail!
-    if ← g.mvarId.isAssigned then continue
+    if ← g0.mvarId.isAssigned then continue
+    -- At joins, calls, returns, groups (when nogrp), or non-wp boundaries, fold any
+    -- on-demand focused `Ws.Rest` slices cleanly back into `Ws.At` before stepping/exiting.
+    let (g, openedWs) ←
+      if !openedWs0.isEmpty && (← isWsUnfocusBoundary g0.mvarId unrollGroup) then
+        match ← unfocusGoalWs g0 openedWs0 doFoldPk entryFVars with
+        | some gUnf => pure (gUnf, #[])
+        | none => continue
+      else pure (g0, openedWs0)
     let kind ← g.mvarId.withContext do
       match ← wpHead? g.mvarId with
       | some (_, e) => addMessageContext m!"{e.getAppFn}"
@@ -262,8 +326,23 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
       | .ok (.stuck _) => m!"{kind}: stuck"
       | .error _ => m!"{kind}: failed"
     let h0 ← IO.getNumHeartbeats
-    let r ← withTraceNode `fstep (fun r => return mark r) do
-      let r ← stepOneGoal g unrollGroup
+    let (r, nextOpenedWs) ← withTraceNode `fstep (fun r => return mark (r.map (·.1))) do
+      let mut resPair? : Option (VecStepResult × Array FC.StepWsFocusToken) := none
+      if doAutoFocusWs then
+        if let some (memE, addr, isStore) ←
+            Elab.Tactic.Grind.liftGrindM (stepMemLoadStoreInfo? g.mvarId) then
+          let bPre : Elab.Tactic.Grind.SavedState ← saveState
+          let parent := (← g.mvarId.getDecl).lctx
+          if let some (mFoc, openedWs') ←
+              (← FC.preStepWsFocusHookRef.get) g memE addr isStore openedWs then
+            let gFoc ← childGoal g parent mFoc
+            let rFoc ← stepOneGoal gFoc unrollGroup
+            match rFoc with
+            | .stepped gs => resPair? := some (.stepped gs, openedWs')
+            | _ => restoreState bPre
+      let (r, outOpened) ← match resPair? with
+        | some p => pure p
+        | none => pure (← stepOneGoal g unrollGroup, openedWs)
       let used := ((← IO.getNumHeartbeats) - h0) / 1000
       if budget > 0 && used > budget then
         throwError "fsteps: a step on{indentD kind}\nused {used}k heartbeats, over \
@@ -274,17 +353,29 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
       | .stuck report =>
         trace[fstep] "{report}"
       | .notSteppable => pure ()
-      return r
+      return (r, outOpened)
     match r with
-    | .stepped gs => todo := gs ++ todo
+    | .stepped gs => todo := (gs.map (·, nextOpenedWs)) ++ todo
     | .notSteppable =>
-      if doFoldPk then
-        if let some g' ← foldPkChains g entryFVars then
-          done := done ++ [g']
-      else
-        done := done ++ [g]
-    | .stuck _ => done := done ++ [g]
-  Elab.Tactic.Grind.setGoals (done ++ todo)
+      let m' ← Tactic.run g.mvarId (do setGoals [← FC.Head.normStoppedGoal (← getMainGoal)])
+      let g := match m' with | [m1] => { g with mvarId := m1 } | _ => g
+      let g ← match hoistedQ? with
+        | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
+        | none => pure g
+      if let some g' ← unfocusGoalWs g nextOpenedWs doFoldPk entryFVars then
+        done := done ++ [g']
+    | .stuck _ =>
+      let m' ← Tactic.run g.mvarId (do setGoals [← FC.Head.normStoppedGoal (← getMainGoal)])
+      let g := match m' with | [m1] => { g with mvarId := m1 } | _ => g
+      let g ← match hoistedQ? with
+        | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
+        | none => pure g
+      if let some g' ← unfocusGoalWs g nextOpenedWs false entryFVars then
+        done := done ++ [g']
+  let mut todoGoals := todo.map (·.1)
+  if let some (qFv, Q) := hoistedQ? then
+    todoGoals ← todoGoals.mapM (unhoistWpPostAtExit · qFv Q)
+  Elab.Tactic.Grind.setGoals (done ++ todoGoals)
 
 /-! ## In-`Grind` `Expr.jnz` Stepping + `FastPropBv` / Zero-Split `Grind` Dead-Branch Pruning -/
 

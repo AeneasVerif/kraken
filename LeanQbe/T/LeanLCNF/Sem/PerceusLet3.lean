@@ -70,8 +70,8 @@ theorem bv_setWidth_ofNat_2n1_ushift1 {w n : Nat} (_hw : w ≤ 64) (hn : n < 2 ^
     Nat.testBit_mod_two_pow, hi, Nat.mod_eq_of_lt (by omega : n < 2 ^ 64)]
 
 theorem ty_width_of_not_scalar {ty : LcTy} (h : ty.isScalar = false) :
-    ty.width = 64 := by
-  cases ty <;> simp_all [LcTy.isScalar, LcTy.width]
+    ty.width = 64 :=
+  lcTy_width_eq_64_of_not_isScalar h
 
 theorem ty_width_le_32_of_not_64 {ty : LcTy}
     (hsc : ty.isScalar = true) (h64 : ty ≠ .uint64) (huz : ty ≠ .usize) (hfl : ty ≠ .float) :
@@ -97,7 +97,7 @@ theorem find?_filter_ne {α : Type} (l : List (Nat × α)) {x y : Nat} (hne : y 
       simp only [List.filter_cons, htb, ↓reduceIte, List.find?_cons]
       cases (hd.1 == y) <;> simp [ih]
 
-theorem bv_and_one_eq_zero_of_wf {o : LcnfObj} (hwf : o.Wf) :
+private theorem bv_and_one_eq_zero_of_wf {o : LcnfObj} (hwf : o.Wf) :
     o.addr &&& 1#64 = 0#64 :=
   bv64_and1_eq_zero_of_mod8 hwf.2.1
 
@@ -107,11 +107,12 @@ theorem word_toWidth_eq_self {ty : LcTy} {pv : PVal} {w : Word} {objs : List Lcn
   split at hvr
   · rcases hvr with ⟨bv, _, rfl⟩ | ⟨c, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
       simp [Word.toWidth, BitVec.setWidth_eq]
-  · rcases hvr with ⟨bv, rfl, _⟩
-    have hns : ty.isScalar = false := by cases hsc : ty.isScalar <;> simp_all
-    cases ty <;> simp [LcTy.isScalar] at hns <;> simp [Word.toWidth, Word.i64, LcTy.width]
+  · rename_i hsc
+    rcases hvr with ⟨bv, rfl, _⟩
+    rw [lcTy_width_eq_64_of_not_isScalar (Bool.eq_false_iff.mpr hsc)]
+    simp [Word.toWidth, Word.i64]
 
-theorem evalArgOwn_var_eq {envH : HValEnv} {x : Nat} {ty : LcTy} {w : Word}
+private theorem evalArgOwn_var_eq {envH : HValEnv} {x : Nat} {ty : LcTy} {w : Word}
     (h : envH x = some (ty, w)) :
     envH.evalArgOwn (.var x) = some w := by
   simp [HValEnv.evalArgOwn, h]
@@ -124,100 +125,22 @@ theorem getBV64_of_envH {envH : HValEnv} {x : Nat} {ty : LcTy} {bv : BitVec 64}
 theorem obj_addr_inj_nodup {objs : List LcnfObj}
     (hnd : (objs.map LcnfObj.addr).Nodup)
     {o1 o2 : LcnfObj} (h1 : o1 ∈ objs) (h2 : o2 ∈ objs) (ha : o1.addr = o2.addr) :
-    o1 = o2 := by
-  induction objs with
-  | nil => cases h1
-  | cons hd tl ih =>
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp h1 with rfl | h1t <;> rcases List.mem_cons.mp h2 with rfl | h2t
-    · rfl
-    · exfalso; exact hnd.1 (ha ▸ List.mem_map.mpr ⟨o2, h2t, rfl⟩)
-    · exfalso; exact hnd.1 (ha.symm ▸ List.mem_map.mpr ⟨o1, h1t, rfl⟩)
-    · exact ih hnd.2 h1t h2t
-
-private theorem put_go_get? {v : RcVar} {vs : List RcVar} (hnd : (vs.map RcVar.id).Nodup)
-    (x : Nat) :
-    (RcCtx.put.go v vs).find? (·.id == x) =
-      if x = v.id then some v else vs.find? (·.id == x) := by
-  induction vs with
-  | nil =>
-    have hdef : RcCtx.put.go v [] = [v] := rfl
-    rw [hdef]
-    by_cases heq : x = v.id
-    · subst heq; simp
-    · have hne : (v.id == x) = false := by simp [Ne.symm heq]
-      simp [heq, hne]
-  | cons u rest ih =>
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    have hdef : RcCtx.put.go v (u :: rest) =
-        if (u.id == v.id) = true then v :: rest else u :: RcCtx.put.go v rest := rfl
-    rw [hdef]
-    by_cases huv : u.id = v.id
-    · have hb : (u.id == v.id) = true := by simp [huv]
-      simp only [hb, ↓reduceIte, List.find?_cons]
-      by_cases hxv : x = v.id
-      · subst hxv; simp
-      · have hne1 : (v.id == x) = false := by simp [Ne.symm hxv]
-        have hne2 : (u.id == x) = false := by rw [huv]; exact hne1
-        simp [hxv, hne1, hne2]
-    · have hbf : (u.id == v.id) = false := by simp [huv]
-      simp only [hbf, Bool.false_eq_true, ↓reduceIte, List.find?_cons]
-      by_cases hxu : u.id = x
-      · have hbt : (u.id == x) = true := by simp [hxu]
-        have hne : x ≠ v.id := hxu ▸ huv
-        simp [hbt, hne]
-      · have hbuf : (u.id == x) = false := by simp [hxu]
-        simp only [hbuf]
-        exact ih hnd.2
+    o1 = o2 :=
+  obj_eq_of_addr_nodup hnd h1 h2 ha
 
 theorem get?_put_self (ctx : RcCtx) (hnd : (ctx.vars.map RcVar.id).Nodup) (v : RcVar) :
     (ctx.put v).get? v.id = some v := by
-  simp [RcCtx.get?, RcCtx.put, put_go_get? hnd]
+  simp [RcCtx.put_get? hnd]
 
 theorem get?_put_ne (ctx : RcCtx) (hnd : (ctx.vars.map RcVar.id).Nodup) {v : RcVar} {x : Nat}
     (hne : x ≠ v.id) :
     (ctx.put v).get? x = ctx.get? x := by
-  simp [RcCtx.get?, RcCtx.put, put_go_get? hnd, hne]
-
-theorem mem_put_vars {ctx : RcCtx} {v u : RcVar} (hu : u ∈ (ctx.put v).vars) :
-    u = v ∨ u ∈ ctx.vars := by
-  change u ∈ RcCtx.put.go v ctx.vars at hu
-  generalize hvs : ctx.vars = vs at hu ⊢
-  clear hvs
-  induction vs with
-  | nil =>
-    have hdef : RcCtx.put.go v [] = [v] := rfl
-    rw [hdef, List.mem_singleton] at hu
-    exact Or.inl hu
-  | cons w rest ih =>
-    have hdef : RcCtx.put.go v (w :: rest) =
-        if (w.id == v.id) = true then v :: rest else w :: RcCtx.put.go v rest := rfl
-    rw [hdef] at hu
-    split at hu
-    · rcases List.mem_cons.mp hu with rfl | hr
-      · exact Or.inl rfl
-      · exact Or.inr (.tail _ hr)
-    · rcases List.mem_cons.mp hu with rfl | hr
-      · exact Or.inr (.head _)
-      · rcases ih hr with rfl | hw
-        · exact Or.inl rfl
-        · exact Or.inr (.tail _ hw)
+  simp [RcCtx.put_get? hnd, beq_false_of_ne hne]
 
 theorem get?_of_mem_nodup {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     {u : RcVar} (hu : u ∈ ctx.vars) :
-    ctx.get? u.id = some u := by
-  unfold RcCtx.get?
-  generalize hvs : ctx.vars = vs at hnd hu ⊢
-  clear hvs
-  induction vs with
-  | nil => cases hu
-  | cons w rest ih =>
-    simp only [List.map_cons, List.nodup_cons] at hnd
-    rcases List.mem_cons.mp hu with rfl | hr
-    · simp
-    · have hne : w.id ≠ u.id := fun heq => hnd.1 (heq ▸ List.mem_map.mpr ⟨u, hr, rfl⟩)
-      have hbf : (w.id == u.id) = false := by simp [hne]
-      simp [hbf, ih hnd.2 hr]
+    ctx.get? u.id = some u :=
+  rcCtx_get?_of_mem hnd hu
 
 theorem get?_bindOwned_ne (ctx : RcCtx) (hnd : (ctx.vars.map RcVar.id).Nodup)
     {x z : Nat} (hne : z ≠ x) (ty : LcTy)
@@ -231,26 +154,9 @@ theorem get?_bindBorrowed_ne (ctx : RcCtx) (hnd : (ctx.vars.map RcVar.id).Nodup)
     (ctx.bindBorrowed x ty p? pers).get? z = ctx.get? z :=
   get?_put_ne ctx hnd hne
 
-theorem readNatLE_eq_pval (bs : List UInt8) (off k : Nat) :
-    PVal.readNatLE bs off k = readNatLE bs off k := by
-  induction k generalizing off with
-  | zero => rfl
-  | succ k ih => rw [PVal.readNatLE.eq_2, readNatLE.eq_2, ih (off + 1)]
-
 theorem shadowSmWf_filter_ne {sm : List (Nat × Nat × List Bool)} {x : Nat}
-    (hwf : ShadowSmWf sm) : ShadowSmWf (sm.filter (·.1 != x)) := by
-  unfold ShadowSmWf at hwf ⊢
-  induction sm with
-  | nil => simp
-  | cons hd tl ih =>
-    simp only [List.map_cons, List.nodup_cons] at hwf
-    simp only [List.filter_cons]
-    split
-    · refine List.nodup_cons.mpr ⟨fun hmem => ?_, ih hwf.2⟩
-      rw [List.mem_map] at hmem
-      rcases hmem with ⟨e, he, hid⟩
-      exact hwf.1 (hid ▸ List.mem_map.mpr ⟨e, (List.mem_filter.mp he).1, rfl⟩)
-    · exact ih hwf.2
+    (hwf : ShadowSmWf sm) : ShadowSmWf (sm.filter (·.1 != x)) :=
+  shadowSmWf_filter hwf x
 
 theorem shadowOk_isVarInit {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
     {ρP envP : PValEnv} {y : Nat} {vy : RcVar}
@@ -268,23 +174,12 @@ theorem shadowOk_evalArgs_init {sm : List (Nat × Nat × List Bool)} {ctx : RcCt
       | .erased => True
       | .var z => ∃ v, ctx.get? z = some v ∧ v.isLive = true) :
     ρP.evalArgs as = envP.evalArgs as := by
-  induction as with
-  | nil => rfl
-  | cons a rest ih =>
-    have ha_init := hinit a (.head _)
-    have ha_live := hlive a (.head _)
-    have harg : ρP.evalArg a = envP.evalArg a := by
-      cases a with
-      | erased => rfl
-      | var z =>
-        rcases ha_live with ⟨v, hv, hvl⟩
-        exact shadowOk_isVarInit hsh hv hvl ha_init
-    have hrest := ih (fun b hb => hinit b (.tail _ hb)) (fun b hb => hlive b (.tail _ hb))
-    show (match ρP.evalArg a, ρP.evalArgs rest with
-      | some v, some vs => some (v :: vs) | _, _ => none) =
-      (match envP.evalArg a, envP.evalArgs rest with
-      | some v, some vs => some (v :: vs) | _, _ => none)
-    rw [harg, hrest]
+  refine evalArgs_of_shadowOk hsh (List.all_eq_true.mpr hinit) fun a ha => ?_
+  cases a with
+  | erased => exact Or.inl rfl
+  | var z =>
+    obtain ⟨v, hg, hl⟩ := hlive (.var z) ha
+    exact Or.inr ⟨z, v, rfl, hg, hl⟩
 
 theorem shadowOk_getObj?_eq {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
     {ρP envP : PValEnv} {y : Nat} {vy : RcVar} {i : Nat}
@@ -414,7 +309,7 @@ theorem jpsScopeIn_applyArgs {jps : List RcJpInfo} {ctx ctx1 : RcCtx}
   have hinfo := h.2 info hi
   exact ⟨hinfo.1, hinfo.2.1, fun id hid => hprops.2.2.1 id (hinfo.2.2 id hid)⟩
 
-theorem sharedBoolVars_put_fresh {ctx : RcCtx}
+private theorem sharedBoolVars_put_fresh {ctx : RcCtx}
     (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbv : SharedBoolVars ctx) {v : RcVar}
     (hfr : ∀ p ∈ ctx.sharedPreds, p.1 ≠ v.id) :
     SharedBoolVars (ctx.put v) := by
@@ -617,14 +512,15 @@ theorem nonPersistReach_lift_stepRel {ext : List (BitVec 64)} {σ σ' : HState}
     subst hqe
     exact ⟨ov', hov', heqv, hvne0⟩
 
-theorem nonPersistReach_root_rc_ne_zero {objs : List LcnfObj} {r a : BitVec 64}
+private theorem nonPersistReach_root_rc_ne_zero {objs : List LcnfObj} {r a : BitVec 64}
     (hreach : NonPersistReach objs r a) :
     ∃ o ∈ objs, o.addr = r ∧ o.rc ≠ 0#32 := by
   induction hreach with
   | refl h => exact h
   | step _ _ _ _ ih => exact ih
 
-theorem backed_lift_of_sub_stepRel {sub ext : List (BitVec 64)} {σ σ' : HState} {a : BitVec 64}
+private theorem backed_lift_of_sub_stepRel {sub ext : List (BitVec 64)} {σ σ' : HState}
+    {a : BitVec 64}
     (hsub : ∀ r ∈ sub, r ∈ ext) (hstep : HeapStepRel ext σ σ')
     (hwf : ∀ o ∈ σ.objs, o.Wf) (hnd : (σ.objs.map LcnfObj.addr).Nodup)
     (hbk : Backed σ.objs sub a) :
@@ -646,11 +542,11 @@ theorem varHandles_mem_of_owned {envH : HValEnv} {v : RcVar} {bv : BitVec 64}
   simp only [hnr, hpr, hrk, hno0, Bool.false_or, ↓reduceIte, hw, hbv, hev, beq_self_eq_true]
   exact List.mem_replicate.mpr ⟨by omega, rfl⟩
 
-theorem mem_localHandles_of_varHandles {ctx : RcCtx} {envH : HValEnv} {v : RcVar} {bv : BitVec 64}
+private theorem mem_localHandles_of_varHandles {ctx : RcCtx} {envH : HValEnv}
+    {v : RcVar} {bv : BitVec 64}
     (hm : v ∈ ctx.vars) (hvh : bv ∈ varHandles envH v) :
-    bv ∈ localHandles ctx envH := by
-  unfold localHandles
-  exact List.mem_flatten.mpr ⟨varHandles envH v, List.mem_map.mpr ⟨v, hm, rfl⟩, hvh⟩
+    bv ∈ localHandles ctx envH :=
+  List.mem_flatten.mpr ⟨varHandles envH v, List.mem_map.mpr ⟨v, hm, rfl⟩, hvh⟩
 
 theorem parentChildBacked_after_call {rt : BitVec 64} {rf : RcFrame} {σ σ' : HState}
     {x : Nat} {ty : LcTy} {as : List LcArg} {borrows : List Bool} {ctx1 : RcCtx}
@@ -946,8 +842,7 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
   simp only [beq_iff_eq, decide_eq_true_eq] at hwf_rest
   rcases hwf_rest with ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨hncst, hmt⟩, hnost⟩, hnoex⟩, happw⟩, hshpreds⟩, hsc_eq⟩,
     hw_eq⟩, hnr_eq⟩, hobj_imp⟩, htag_imp⟩
-  have hncst_b : (isConst && as.isEmpty) = false := by
-    cases h : isConst && as.isEmpty <;> simp_all
+  have hncst_b : (isConst && as.isEmpty) = false := (Bool.not_eq_true' _).mp hncst
   cases happ : rf.ctx.applyArgs as borrows with
   | error e => simp [happ] at happw
   | ok ctx1 =>
@@ -993,8 +888,8 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
       rcases hfok with ⟨hpvs_len, hws_len, hrc_c, hcl_c, hpo_c, hhih_c, hrc1, hcl1, hpo1⟩
       let calleeExtH := localHandles ctx1 rf.envH ++ rf.extH
       let calleeRf := entryRcFrame d pvs ws calleeExtH rf.ghostH
-      have hprim_f : isPrimName d.name = false := by
-        cases h : isPrimName d.name <;> simp_all
+      have hprim_f : isPrimName d.name = false :=
+        (Bool.not_eq_true' _).mp (hmwf d hd).1
       have hbody : ∀ (σ_call : HState),
           RcInv rt calleeRf σ_call →
           HandlesInHeap (calleeRf.extH ++ calleeRf.ghostH) σ_call.objs →
@@ -1028,7 +923,8 @@ theorem fap_decl_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
               | _, _ => true = true := by
             intro p hp
             have hm := List.all_eq_true.mp hshpreds p hp
-            cases hb : rf.ctx.get? p.1 <;> cases ht : rf.ctx.get? p.2 <;> simp_all
+            cases hb : rf.ctx.get? p.1 <;> cases ht : rf.ctx.get? p.2 <;>
+              first | rfl | simpa [hb, ht] using hm
           have hex_u : ∀ u ∈ ctx1.vars, u.excl = true → ∀ a ∈ as, match a with
               | .erased => True
               | .var z => match rf.ctx.get? z with

@@ -51,23 +51,16 @@ private theorem zext32_add2_toNat (w : BitVec 32) :
   change (w.toNat + 2) % 2 ^ 64 = w.toNat + 2
   exact Nat.mod_eq_of_lt (by omega)
 
-private theorem getElem_congr_idx {α : Type} {xs : List α} {i j : Nat}
-    (h : i = j) (hi : i < xs.length) (hj : j < xs.length) :
-    xs[i]'hi = xs[j]'hj := by subst h; rfl
-
 private theorem fullHdr_set_self (h : FullHdr) :
-    (((h.set_oom h.oom).set_wlen h.wlen).set_wusable h.wusable) = h := by
-  cases h; rfl
+    (((h.set_oom h.oom).set_wlen h.wlen).set_wusable h.wusable) = h := rfl
 
 private theorem fullHdr_set_oom_self (h : FullHdr) (wl wu : BitVec 64) :
     (((h.set_oom h.oom).set_wlen wl).set_wusable wu) =
-      ((h.set_wlen wl).set_wusable wu) := by
-  cases h; rfl
+      ((h.set_wlen wl).set_wusable wu) := rfl
 
 private theorem fullHdr_set_oom_comm (h : FullHdr) (oom wl wu : BitVec 64) :
     (((h.set_oom oom).set_wlen wl).set_wusable wu) =
-      (((h.set_wlen wl).set_wusable wu).set_oom oom) := by
-  cases h; rfl
+      (((h.set_wlen wl).set_wusable wu).set_oom oom) := rfl
 
 private theorem connectSubsumer_sz_mask {sz : BitVec 32} (hlt : sz.toNat < 2 ^ 31) :
     ((sz &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
@@ -91,39 +84,24 @@ private theorem connectSubsumer_ok_update {h : FullHdr}
   ⟨hok.max_vars_lt, hok.arena_cap_lt, hok.wcap_lt, hok.cur_vars_le, hok.arena_len_le,
    hwl', hok.fl_len, hok.ar_len, hwv', hws', hso', hocc', hok.dense_nz⟩
 
-private theorem fcs_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by framecalc
-
 private theorem fcs_perm3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by framecalc
+    (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by fperm hm
 
 private theorem fcs_perm_entry {Hd Fl Ar Wv Ws So Oc Fr R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R) m) :
-    (Hd ⋆ (Ar ⋆ (Fl ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R))) m := by framecalc
+    (Hd ⋆ (Ar ⋆ (Fl ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R))) m := by fperm hm
 
 private theorem fcs_perm_scan {Hd Fl Ar Wv Ws So Oc Fr R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R) m) :
-    (Ar ⋆ (Fl ⋆ (Oc ⋆ (Hd ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ R)))) m := by framecalc
-
-private theorem fcs_perm_push {Hd Fl Ar Wv Ws So Oc Fr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R) m) :
-    (Hd ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ (Fl ⋆ Ar ⋆ Oc ⋆ R)) m := by framecalc
+    (Ar ⋆ (Fl ⋆ (Oc ⋆ (Hd ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ R)))) m := by fperm hm
 
 private theorem fcs_perm_occ_in {Hd Wv Ws So Fr Fl Ar Oc R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Hd ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ (Fl ⋆ Ar ⋆ Oc ⋆ R)) m) :
-    (Oc ⋆ (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ R)) m := by framecalc
-
-private theorem fcs_perm_occ_out {Oc Hd Fl Ar Wv Ws So Fr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Oc ⋆ (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ R)) m) :
-    (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R) m := by framecalc
+    (Oc ⋆ (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ R)) m := by fperm hm
 
 private theorem fcs_perm_oom_in {Hd Wv Ws So Fr Fl Ar Oc R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Hd ⋆ Wv ⋆ Ws ⋆ So ⋆ Fr ⋆ (Fl ⋆ Ar ⋆ Oc ⋆ R)) m) :
-    (Hd ⋆ (Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R)) m := by framecalc
-
-private theorem fcs_perm_oom_out {Hd Fl Ar Wv Ws So Oc Fr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Hd ⋆ (Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R)) m) :
-    (Hd ⋆ Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R) m := by framecalc
+    (Hd ⋆ (Fl ⋆ Ar ⋆ Wv ⋆ Ws ⋆ So ⋆ Oc ⋆ Fr ⋆ R)) m := by fperm hm
 
 /-! ## Subexpression Slices -/
 
@@ -209,7 +187,7 @@ private theorem fcsLoadArFl_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     · ftactic =>
         have hget :
             ar[cref.toNat + iv.toNat + 3]'hli_idx' = ar[cref.toNat + 3 + iv.toNat]'hli_idx :=
-          getElem_congr_idx hcomm hli_idx' hli_idx
+          Lib.KissatBvKit.list_idx_congr hli_idx' hli_idx hcomm
         have hv_fl' :
             ((ar[cref.toNat + iv.toNat + 3]'hli_idx') >>> (1 : Nat)).toNat < fl.length := by
           rw [hget]; exact hv_fl
@@ -217,7 +195,7 @@ private theorem fcsLoadArFl_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
             (BitVec.setWidth 64 ((ar[cref.toNat + iv.toNat + 3]'hli_idx') >>> (1 : Nat))).toNat <
             fl.length := by
           rw [Common.bv32_setWidth64_toNat]; exact hv_fl'
-        have hm_fl := fcs_perm2 hm
+        have hm_fl : (array (t := i32) pFl fl ⋆ (array (t := i32) pAr ar ⋆ R_af)) m := by fperm hm
         clear hm
         have hdv : (ar[cref.toNat + iv.toNat + 3]'hli_idx').toNat / 2 < fl.length := by
           simpa only [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one] using hv_fl'
@@ -461,7 +439,7 @@ private theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                 fun h1 => absurd h1 (by decide),
                 fun _ => ⟨hsz_m.symm ▸ fwd_bv32_ne_sent_of_lt hsz_lt31,
                   fwd_bv32_ne_sent_of_lt hcr_lt31⟩,
-                fcs_perm_push hm,
+                by fperm hm,
                 fun ok wlen' wusable' wvec' wstk' wsort' m' hpost hm' => ?_⟩
               obtain ⟨hwl', hwv', hws', hso', hlay', hoth, htrue, hfalse⟩ := hpost
               have hw' : DenseWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat
@@ -482,14 +460,19 @@ private theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
                         (connectSubsumer_ok_update hok hwl' hwv' hws' hso'
                           (hocc1_eq.trans hocc_len)) hw'
                       rw [fullHdr_set_oom_self h wlen' wusable'] at hq
-                      exact hq (fcs_perm_occ_out hmFin))
+                      exact hq (by fperm hmFin))
               · exact fcsSetOom_wp (fcs_perm_oom_in hm') fun mFin hmFin =>
                   hJ2 mFin (by
                     have hhdr := fullHdr_set_oom_comm h 1#64 wlen' wusable'
                     have hFeq : F hp ((h.set_wlen wlen').set_wusable wusable') =
                         F hp (((h.set_oom 1#64).set_wlen wlen').set_wusable wusable') :=
                       hF hp _ _ (by rw [hhdr]; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩)
-                    have hm_out := fcs_perm_oom_out hmFin
+                    have hm_out :
+                        (Eq ((((h.set_wlen wlen').set_wusable wusable').set_oom 1#64).At hp) ⋆
+                        array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
+                        array (t := i32) h.watch_vec wvec' ⋆ array (t := i32) h.watch_stk wstk' ⋆
+                        array (t := i32) h.wsort wsort' ⋆ array (t := i32) h.work_stk2 occ ⋆
+                        F hp ((h.set_wlen wlen').set_wusable wusable') ⋆ R) mFin := by fperm hmFin
                     rw [← hhdr, hFeq] at hm_out
                     exact hQ 1#64 wlen' wusable' wvec' wstk' wsort' occ mFin
                       (connectSubsumer_ok_update hok hwl' hwv' hws' hso' hocc_len)

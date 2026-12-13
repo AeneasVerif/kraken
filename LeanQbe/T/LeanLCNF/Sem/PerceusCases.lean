@@ -25,49 +25,9 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 section HandleAndReachHelpers
 
-private theorem invalidateChildren_varHandles_eq (envH : HValEnv) (v : RcVar) (x : Nat) :
-    varHandles envH
-      (if (v.parent? == some x) = true then { v with borrowed := false, parent? := none } else v) =
-      varHandles envH v := by
-  by_cases hpx : (v.parent? == some x) = true <;> simp [hpx, varHandles]
-
 private theorem invalidateChildren_localHandles_eq (ctx : RcCtx) (envH : HValEnv) (x : Nat) :
-    localHandles (ctx.invalidateChildren x) envH = localHandles ctx envH := by
-  simp only [localHandles, RcCtx.invalidateChildren, List.map_map]
-  congr 1
-  apply List.map_congr_left
-  intro v _
-  exact invalidateChildren_varHandles_eq envH v x
-
-private theorem invalidateChildren_localHandlesExcept_eq (ctx : RcCtx) (envH : HValEnv)
-    (x s : Nat) :
-    localHandlesExcept (ctx.invalidateChildren x) envH s = localHandlesExcept ctx envH s := by
-  let fn : RcVar → RcVar := fun v =>
-    if (v.parent? == some x) = true then { v with borrowed := false, parent? := none } else v
-  have hflt : List.filter (fun v => v.id != s) (ctx.vars.map fn) =
-      (List.filter (fun v => v.id != s) ctx.vars).map fn := by
-    rw [List.filter_map]
-    congr 1
-    apply List.filter_congr
-    intro v _
-    dsimp only [fn, Function.comp_apply]
-    by_cases hpx : (v.parent? == some x) = true <;> simp [hpx]
-  simp only [localHandlesExcept, RcCtx.invalidateChildren]
-  change (List.map (varHandles envH) (List.filter (fun v => v.id != s) (ctx.vars.map fn))).flatten =
-    (List.map (varHandles envH) (List.filter (fun v => v.id != s) ctx.vars)).flatten
-  rw [hflt, List.map_map]
-  congr 1
-  apply List.map_congr_left
-  intro v _
-  exact invalidateChildren_varHandles_eq envH v x
-
-private theorem noRcCorrect_invalidateChildren {ctx : RcCtx} (hn : NoRcCorrect ctx) (x : Nat) :
-    NoRcCorrect (ctx.invalidateChildren x) := by
-  intro u hu hno
-  obtain ⟨w, hw, _, hty, hnow, _⟩ := invalidateChildren_live_back x hu
-  rw [hty]
-  rw [hnow] at hno
-  exact hn w hw hno
+    localHandles (ctx.invalidateChildren x) envH = localHandles ctx envH :=
+  localHandles_invalidateChildren envH x
 
 private theorem backed_of_perm {objs : List LcnfObj} {h1 h2 : List (BitVec 64)}
     (hp : h1.Perm h2) {a : BitVec 64} (hb : Backed objs h1 a) : Backed objs h2 a := by
@@ -193,7 +153,7 @@ private theorem bv64_setWidth_self (bv : BitVec 64) : BitVec.setWidth 64 bv = bv
   bv_omega
 
 /-- From `VarInv`, `ShadowOk`, and `casesResSafe`, extract `HState.casesTag rf.envH x tag`. -/
-public theorem casesTag_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem casesTag_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv}
     (hshd : ShadowOk sm rf.ctx ρP rf.envP)
     {x tag : Nat} {vx : RcVar} (hgx : rf.ctx.get? x = some vx) (hlx : vx.isLive = true)
@@ -692,10 +652,11 @@ private theorem markExcl_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HSta
       let vt' : RcVar := { vt with excl := true }
       have htm := (RcCtx.get?_mem hgt).1
       have htid := (RcCtx.get?_mem hgt).2
-      have hvt_no : vt.noRc = false := by cases h : vt.noRc <;> simp_all
-      have hvt_pers : vt.persistent = false := by cases h : vt.persistent <;> simp_all
-      have hvt_own : vt.owned = 1 := by
-        simp only [Bool.and_eq_true, beq_iff_eq] at hcond; exact hcond.2
+      have ⟨hc12, hvt_own_b⟩ := Bool.and_eq_true _ _ |>.mp hcond
+      have ⟨h1, h2⟩ := Bool.and_eq_true _ _ |>.mp hc12
+      have hvt_no : vt.noRc = false := (Bool.not_eq_true' _).mp h1
+      have hvt_pers : vt.persistent = false := (Bool.not_eq_true' _).mp h2
+      have hvt_own : vt.owned = 1 := beq_iff_eq.mp hvt_own_b
       obtain ⟨vb, hgb, hvb_no⟩ := hsbp (scru, tgt) hp_mem
       have hgb' : rf.ctx.get? scru = some vb := hgb
       have hlb : vb.isLive = true := by unfold RcVar.isLive; simp [hvb_no]
@@ -1099,36 +1060,6 @@ public theorem cases_branch_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} 
         hbody ⟨LcPat.dflt, hm⟩ rf.ctx ⟨LcPat.dflt, hm, rfl⟩ hbwf hbp
           (hrfe ▸ hinv) hclean hpo hnorc (hrfe ▸ hpcb) (hrfe ▸ hsth)
           hih (hrfe ▸ hepres) hsbv hsbp (hrfe ▸ hexcl) hsw (hrfe ▸ hshd) hrs
-
-/-- Stepwise simulation for `LcCode.cases`. -/
-public theorem cases_step {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr : PResEnv}
-    {Δh : HEnv} {rt : BitVec 64} {J : HJEnv} {Jp : PResJEnv} {Q : PResPost} {Xp : PResXPost}
-    {Qh : HPost} {Xh : HXPost} {jps : List RcJpInfo} {rf rf0 : RcFrame} {σ σ0 : HState}
-    {sm : List (Nat × Nat × List Bool)} {ρP : PValEnv} {rem wr rcr x : Nat}
-    {alts : List (LcPat × LcCode)}
-    (hwf : perceusCodeWf env retTy jps rf.ctx sm (LcCode.cases x alts) = true)
-    (hchk : rf.ctx.checkLive x = .ok ())
-    (hpr : PRWp m env retTy Δr jps rf.ctx Jp ρP rem wr rcr Q Xp (LcCode.cases x alts))
-    (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
-    (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
-    (hsth : SharedTargetsHeap rf) (hih : HandlesInHeap (rf.extH ++ rf.ghostH) σ.objs)
-    (hepres : EntryPres rf0 σ0 rf σ) (hsbv : SharedBoolVars rf.ctx)
-    (hsbp : SharedBoolPreds rf.ctx) (hexcl : ExclCtorHeap rf) (hsw : ShadowSmWf sm)
-    (hshd : ShadowOk sm rf.ctx ρP rf.envP) (hrs : ResStateInv σ rem wr rcr)
-    (hbody : ∀ {b : LcCode}, (∃ pat, (pat, b) ∈ alts) →
-      ∀ (ctx' : RcCtx), let rf' : RcFrame := { rf with ctx := ctx' }
-      perceusCodeWf env retTy jps ctx' sm b = true →
-      PRWp m env retTy Δr jps ctx' Jp ρP rem wr rcr Q Xp b →
-      RcInv rt rf' σ → CleanVars ctx' → ParentsOwned ctx' → NoRcCorrect ctx' →
-      ParentChildBacked rf' σ.objs → SharedTargetsHeap rf' →
-      HandlesInHeap (rf'.extH ++ rf'.ghostH) σ.objs → EntryPres rf0 σ0 rf' σ →
-      SharedBoolVars ctx' → SharedBoolPreds ctx' → ExclCtorHeap rf' →
-      ShadowSmWf sm → ShadowOk sm ctx' ρP rf'.envP → ResStateInv σ rem wr rcr →
-      HWp Δh rt retTy J rf.envH Qh Xh b σ) :
-    HWp Δh rt retTy J rf.envH Qh Xh (LcCode.cases x alts) σ :=
-  cases_branch_step hwf hchk hpr hinv hclean hpo hnorc hpcb hsth hih hepres hsbv hsbp hexcl
-    hsw hshd hrs fun hm ctx' _ h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 =>
-      hbody hm ctx' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
 
 end CasesStep
 

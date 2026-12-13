@@ -1603,6 +1603,8 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.Native.NativeLratBytesCommon
+public import LeanQbe.T.Examples.Native.NativeRealizationCommon
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
@@ -1748,6 +1750,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesFetchWb
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesRel
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreRefinesStream
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.CoreSliceBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.DeviceTrapRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemRefines
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.CoreRefines.MemWaitHelpers
@@ -1774,9 +1777,11 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.GpioPulseProg
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgramSummary
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopBdmaProj
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreEventBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreGpioBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreProgramBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemLoadLift
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiLeaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiProj
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopIrqTrace

@@ -1392,8 +1392,9 @@ private theorem execBioDatapathOp_congr_regs (cid : CoreId) (shared : BioSharedS
 
 /-- **Layer-A = Layer-B Bridge Theorem (`stepCore_eq_clean_of_wellFormed`):**
 For any non-trapped core with `pendingWb = none` executing an instruction that satisfies
-Tier-2 `bioWellFormedInstr`, silicon-faithful `stepCore` (Layer A) equals errata-free
-`stepCoreCleanOp` (Layer B) over `d.instr.op` and `d.size`. -/
+Tier-2 `bioWellFormedInstr`, Layer-A `stepCore` (which models `BioMachine` Tier-1 RTL errata;
+see `ERRATA.md` E1–E16 for out-of-tier caveats) equals errata-free `stepCoreCleanOp` (Layer B)
+over `d.instr.op` and `d.size`. -/
 theorem stepCore_eq_clean_of_wellFormed
     (cid : CoreId) (core : BioCoreState) (shared : BioSharedState) (env : BioCoreEnv)
     {d : DecodedBioInstr}

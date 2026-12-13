@@ -66,61 +66,51 @@ private theorem bv32_ge3_of_ne {x : BitVec 32}
   have hx1 : x.toNat ≠ 1 := fun h => h1 (BitVec.eq_of_toNat_eq h)
   have hx2 : x.toNat ≠ 2 := fun h => h2 (BitVec.eq_of_toNat_eq h)
   omega
-private theorem list_getElem_congr {α : Type} (xs : List α) {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (h : i = j) :
-    xs[i]'hi = xs[j]'hj := by
-  subst h; rfl
-private theorem ap_sep_4_assoc {H A Fp R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ (A ⋆ (Fp ⋆ R))) m) : (H ⋆ A ⋆ Fp ⋆ R) m := by framecalc
 private theorem ap_sep_4_unassoc {H A Fp R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ A ⋆ Fp ⋆ R) m) : (H ⋆ (A ⋆ (Fp ⋆ R))) m := by framecalc
+    (h : (H ⋆ A ⋆ Fp ⋆ R) m) : (H ⋆ (A ⋆ (Fp ⋆ R))) m := by fperm h
 private theorem ap_sep_2_swap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := by framecalc
+    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := by fperm h
 private theorem ap_sep_2_unswap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := by framecalc
+    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := by fperm h
 private theorem ap_sep_2_assoc {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (A ⋆ (B ⋆ R)) m := by framecalc
+    (h : (A ⋆ B ⋆ R) m) : (A ⋆ (B ⋆ R)) m := by fperm h
 private theorem ap_sep_2_unassoc {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := by framecalc
+    (h : (A ⋆ (B ⋆ R)) m) : (A ⋆ B ⋆ R) m := by fperm h
 private theorem ap_sep_focus_ar {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ Fp ⋆ R) m) :
-    (A ⋆ (H ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by framecalc
+    (A ⋆ (H ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by fperm h
 private theorem ap_sep_focus_hdr_rsn
     {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ Fp ⋆ R) m) :
-    (H ⋆ Rsn ⋆ (A ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by framecalc
+    (H ⋆ Rsn ⋆ (A ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by fperm h
 private theorem ap_sep_unfocus_hdr_rsn
     {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ Rsn ⋆ (A ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m) :
-    (H ⋆ ((A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ (Fp ⋆ R))) m := by framecalc
+    (H ⋆ ((A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ (Fp ⋆ R))) m := by fperm h
 private theorem ap_sep_focus_ar_rsn {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ Fp ⋆ R) m) :
-    (A ⋆ Rsn ⋆ (H ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by framecalc
+    (A ⋆ Rsn ⋆ (H ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by fperm h
 private theorem ap_sep_unfocus_ar_rsn
     {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ Rsn ⋆ (H ⋆ V ⋆ L ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m) :
-    (H ⋆ (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ Fp ⋆ R) m := by framecalc
+    (H ⋆ (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso) ⋆ Fp ⋆ R) m := by fperm h
 private theorem ap_sep_focus_inner5 {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R) m) :
-    (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ (H ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by framecalc
+    (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ (H ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m := by fperm h
 private theorem ap_sep_unfocus_inner5
     {H A V L Rsn W1 Wv Ws Ll Wso Fp R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ (H ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R)) m) :
-    (H ⋆ A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R) m := by framecalc
-private theorem ap_sep_inner5_to_2 {A V L Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ Rsn ⋆ (V ⋆ L ⋆ W1 ⋆ R)) m := by framecalc
-private theorem ap_sep_inner2_to_5 {A V L Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ Rsn ⋆ (V ⋆ L ⋆ W1 ⋆ R)) m) : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m := by framecalc
+    (H ⋆ A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ Wv ⋆ Ws ⋆ Ll ⋆ Wso ⋆ Fp ⋆ R) m := by fperm h
 private theorem ap_sep_inner5_to_3 {A V L Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ V ⋆ L ⋆ (Rsn ⋆ W1 ⋆ R)) m := by framecalc
+    (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ V ⋆ L ⋆ (Rsn ⋆ W1 ⋆ R)) m := by fperm h
 private theorem ap_sep_inner5_to_chk {A V L Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ Rsn ⋆ W1 ⋆ (V ⋆ L ⋆ R)) m := by framecalc
+    (h : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ Rsn ⋆ W1 ⋆ (V ⋆ L ⋆ R)) m := by fperm h
 private theorem ap_sep_chk_to_inner5 {A V L Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ Rsn ⋆ W1 ⋆ (V ⋆ L ⋆ R)) m) : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m := by framecalc
+    (h : (A ⋆ Rsn ⋆ W1 ⋆ (V ⋆ L ⋆ R)) m) : (A ⋆ V ⋆ L ⋆ Rsn ⋆ W1 ⋆ R) m := by fperm h
 private theorem ap_sep_3_to_2 {A Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ Rsn ⋆ (W1 ⋆ R)) m := by framecalc
+    (h : (A ⋆ Rsn ⋆ W1 ⋆ R) m) : (A ⋆ Rsn ⋆ (W1 ⋆ R)) m := by fperm h
 private theorem ap_sep_2_to_3 {A Rsn W1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ Rsn ⋆ (W1 ⋆ R)) m) : (A ⋆ Rsn ⋆ W1 ⋆ R) m := by framecalc
+    (h : (A ⋆ Rsn ⋆ (W1 ⋆ R)) m) : (A ⋆ Rsn ⋆ W1 ⋆ R) m := by fperm h
 
 /-- Header state tracked inside the outer compaction loop (`wlen`, `wusable`, `num_binary`,
 `oom`). -/
@@ -191,7 +181,7 @@ private theorem arena_frame_upd_arr {F : BitVec 64 → FullHdr → Mem 64 → Pr
   have hm' : (Eq (h2.At hp) ⋆ (ArrSet h2 compactArenaArrs vs ⋆ (F hp h2 ⋆ R))) m :=
     sep_mono_r (fun _ => sep_mono_r (fun _ =>
       sep_mono (fun y hy => hF hp h1 h2 y hrel hy))) hm
-  exact ap_sep_4_assoc hm'
+  fperm hm'
 private theorem rsns_ne_ff_msb0 {r : BitVec 32} {src : Nat} (hrs : r.toNat = src)
     (hsrc31 : src < 2 ^ 31) : r ≠ 0xFFFFFFFF#32 ∧ (r &&& 0x80000000#32) = 0#32 := by
   subst hrs; constructor <;> c0_bv_bit_grind
@@ -1865,7 +1855,7 @@ private theorem arena_inner_step_loads_raw_wp {Γ : Env} {Q : Post [i64]} {X : X
   have hsi_can_eq : src.toNat + i.toNat + 3 = src.toNat + 3 + i.toNat := by omega
   have hsi_can_lt : src.toNat + i.toNat + 3 < arI.length := by omega
   have hlit_can : arI[src.toNat + i.toNat + 3]'hsi_can_lt = arI[src.toNat + 3 + i.toNat]'hsi_lt :=
-    list_getElem_congr arI _ hsi_lt hsi_can_eq
+    Lib.KissatBvKit.list_idx_congr _ hsi_lt hsi_can_eq
   have hlit_nl_c : (arI[src.toNat + i.toNat + 3]'hsi_can_lt).toNat < nlits.toNat := by
     rw [hlit_can]; exact hlit_nl
   have hlit_vals_c : (arI[src.toNat + i.toNat + 3]'hsi_can_lt).toNat < vals.length := by
@@ -1874,10 +1864,10 @@ private theorem arena_inner_step_loads_raw_wp {Γ : Env} {Q : Post [i64]} {X : X
     rw [hlit_can]; exact hlit_lvl
   have hval_c : vals[(arI[src.toNat + i.toNat + 3]'hsi_can_lt).toNat]'hlit_vals_c =
       vals[(arI[src.toNat + 3 + i.toNat]'hsi_lt).toNat]'hlit_vals :=
-    list_getElem_congr vals _ hlit_vals (congrArg BitVec.toNat hlit_can)
+    Lib.KissatBvKit.list_idx_congr _ hlit_vals (congrArg BitVec.toNat hlit_can)
   have hlvl_c : lvl[(arI[src.toNat + i.toNat + 3]'hsi_can_lt).toNat / 2]'hlit_lvl_c =
       lvl[(arI[src.toNat + 3 + i.toNat]'hsi_lt).toNat / 2]'hlit_lvl :=
-    list_getElem_congr lvl _ hlit_lvl (by rw [hlit_can])
+    Lib.KissatBvKit.list_idx_congr _ hlit_lvl (by rw [hlit_can])
   unfold arenaInnerStepSub; sym =>
     fsteps_nogrp
     fjoin (fun (_b, nsz', fv', oo', ii', ()) mJ =>

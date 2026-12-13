@@ -212,41 +212,36 @@ def StepOk (R : StepRulePred) (p : Prob) (c : Cert) (allNodes : Array ValidNodeI
   ∃ opc premTerms,
     StepOp.ofUInt16? step.header.opc = some opc ∧
     resolvePrems? st step.prems.toList = some premTerms ∧
-    match opc with
-    | .assume =>
-      st.scopes = [] ∧ step.prems.size = 0 ∧
-      (∃ slot : UInt32, step.args.toList = [slot] ∧
-        ∃ hSlot : slot.toNat < p.asserts.size, p.asserts[slot.toNat] = step.header.concl) ∧
-      st' = { stepIdx := st.stepIdx + 1
-              facts   := st.facts.push (some step.header.concl)
-              scopes  := st.scopes }
-    | .lemma =>
-      step.prems.size = 0 ∧
-      (∃ slot : UInt32, step.args.toList = [slot] ∧
-        ∃ hSlot : slot.toNat < p.lemmas.size, p.lemmas[slot.toNat] = step.header.concl) ∧
-      st' = { stepIdx := st.stepIdx + 1
-              facts   := st.facts.push (some step.header.concl)
-              scopes  := st.scopes }
-    | .push =>
-      step.prems.size = 0 ∧ step.args.size = 0 ∧
-      st.scopes.length + 1 ≤ c.header.maxDepth.toNat ∧
-      st' = { stepIdx := st.stepIdx + 1
-              facts   := st.facts.push (some step.header.concl)
-              scopes  := ⟨st.stepIdx, step.header.concl⟩ :: st.scopes }
-    | .pop =>
-      ∃ sc rest bodyTid,
+    let pushNext : ReplayState :=
+      { stepIdx := st.stepIdx + 1, facts := st.facts.push (some step.header.concl),
+        scopes := st.scopes }
+    opc.casesCtrl
+      (st.scopes = [] ∧ step.prems.size = 0 ∧
+        (∃ slot : UInt32, step.args.toList = [slot] ∧
+          ∃ hSlot : slot.toNat < p.asserts.size, p.asserts[slot.toNat] = step.header.concl) ∧
+        st' = pushNext)
+      (step.prems.size = 0 ∧
+        (∃ slot : UInt32, step.args.toList = [slot] ∧
+          ∃ hSlot : slot.toNat < p.lemmas.size, p.lemmas[slot.toNat] = step.header.concl) ∧
+        st' = pushNext)
+      (step.prems.size = 0 ∧ step.args.size = 0 ∧
+        st.scopes.length + 1 ≤ c.header.maxDepth.toNat ∧
+        st' = { stepIdx := st.stepIdx + 1
+                facts   := st.facts.push (some step.header.concl)
+                scopes  := ⟨st.stepIdx, step.header.concl⟩ :: st.scopes })
+      (∃ sc rest bodyTid,
         st.scopes = sc :: rest ∧
         step.prems.size = 1 ∧ step.args.size = 0 ∧
         premTerms = [bodyTid] ∧
         isImpliesNodeB p c step.header.concl sc.hypTid bodyTid = true ∧
         st'.stepIdx = st.stepIdx + 1 ∧
         st'.scopes = rest ∧
-        PopFactsUpdated st.facts st'.facts sc.startStep st.stepIdx step.header.concl
-    | _ =>
-      R p c step premTerms ∧
-      st' = { stepIdx := st.stepIdx + 1
-              facts   := st.facts.push (some step.header.concl)
-              scopes  := st.scopes }
+        PopFactsUpdated st.facts st'.facts sc.startStep st.stepIdx step.header.concl)
+      (R p c step premTerms ∧ st' = pushNext)
+
+end
+
+public section
 
 /-- Multi-step L3 replay derivation across a list of `StepRec`s. -/
 inductive StepsOk (R : StepRulePred) (p : Prob) (c : Cert) (allNodes : Array ValidNodeInfo) :
@@ -259,7 +254,7 @@ inductive StepsOk (R : StepRulePred) (p : Prob) (c : Cert) (allNodes : Array Val
 
 /-- Ruling 2 L3 `ProofOk`: valid Pass-1 DAG tables plus valid step replay ending at scope depth
 `0` with the final step concluding `boolFalse`. -/
-def ProofOk (R : StepRulePred) (p : Prob) (c : Cert) : Prop :=
+@[expose] def ProofOk (R : StepRulePred) (p : Prob) (c : Cert) : Prop :=
   ∃ allSorts allSyms allNodes stFin lastTid,
     DagTablesWf p c allSorts allSyms allNodes ∧
     StepsOk R p c allNodes ReplayState.init c.steps.toList stFin ∧
@@ -275,9 +270,6 @@ abbrev stripCertSteps (c : Cert) : Cert :=
     header := { c.header with nSteps := 0, stepWords := 0 }
     steps := #[] }
 
-end
-
-public section
 deriving instance DecidableEq, Repr, BEq, Inhabited for ReplayScope, ReplayState
 
 /-- All open scope hypotheses opened at or before fact index `j` hold in `M`. -/
@@ -345,8 +337,7 @@ private theorem resolveBinderVars?_stripCertSteps (p : Prob) (c : Cert) :
 private theorem evalDagPureOp?_stripCertSteps (p : Prob) (c : Cert) (M : Model (dagSig p c))
     (op : NodeOp) (declSort : SmtSort) (children : List Nat) (vals : List (DynVal M.R M.U M.D)) :
     evalDagPureOp? (DagView.mk p (stripCertSteps c)) M op declSort children vals =
-    evalDagPureOp? (DagView.mk p c) M op declSort children vals := by
-  cases op <;> unfold evalDagPureOp? <;> rfl
+    evalDagPureOp? (DagView.mk p c) M op declSort children vals := rfl
 
 /-- `evalDagNode` is invariant under `stripCertSteps` (which only clears `c.steps`). -/
 public theorem evalDagNode_stripCertSteps (p : Prob) (c : Cert) (M : Model (dagSig p c)) :
@@ -364,64 +355,48 @@ public theorem evalDagNode_stripCertSteps (p : Prob) (c : Cert) (M : Model (dagS
       (fun (y : Nat) (_ : y < i) (env' : VarEnv M.R M.U M.D) =>
         (DagView.mk p c).evalDagNode M y env') := by
       funext y hy env'; exact ih y hy env'
-    unfold evalDagStep
-    rw [hfn]
+    unfold evalDagStep; rw [hfn]
     have hstep : ∀ f,
         evalDagStep? (DagView.mk p (stripCertSteps c)) M i f env =
         evalDagStep? (DagView.mk p c) M i f env := by
-      intro f
-      unfold evalDagStep?
-      cases hnr : (DagView.mk p c).nodeRec? i with
-      | none =>
-        have hnr' : (DagView.mk p (stripCertSteps c)).nodeRec? i = none := hnr
-        rw [hnr']; rfl
+      intro f; unfold evalDagStep?
+      have hnrEq : (DagView.mk p (stripCertSteps c)).nodeRec? i = (DagView.mk p c).nodeRec? i := rfl
+      have hnsEq : (DagView.mk p (stripCertSteps c)).nodeSort i = (DagView.mk p c).nodeSort i := rfl
+      have hplEq : (DagView.mk p (stripCertSteps c)).poolForNode i =
+          (DagView.mk p c).poolForNode i := rfl
+      have hltEq : (DagView.mk p (stripCertSteps c)).litsForNode i =
+          (DagView.mk p c).litsForNode i := rfl
+      rw [hnrEq]
+      cases (DagView.mk p c).nodeRec? i with
+      | none => rfl
       | some r =>
-        have hnr' : (DagView.mk p (stripCertSteps c)).nodeRec? i = some r := hnr
-        rw [hnr']; dsimp only [bind, Option.bind]
-        cases hop : NodeOp.ofUInt16? r.op with
+        dsimp only [bind, Option.bind]
+        cases NodeOp.ofUInt16? r.op with
         | none => rfl
         | some op =>
           dsimp only [bind, Option.bind]
           cases r.ar with
-          | symRef | symApp | literal => rfl
-          | inline0 => exact evalDagPureOp?_stripCertSteps p c M op _ [] []
-          | inline1 =>
-            dsimp only
-            split
-            · exact evalDagPureOp?_stripCertSteps p c M op _ _ _
-            · rfl
-          | inline2 =>
-            dsimp only
-            split
-            · split
-              · exact evalDagPureOp?_stripCertSteps p c M op _ _ _
-              · rfl
-            · rfl
+          | symRef | symApp | literal | inline0 | inline1 | inline2 => rfl
           | pooled =>
-            dsimp only [bind, Option.bind]
-            have hpool : (DagView.mk p (stripCertSteps c)).poolForNode i =
-                (DagView.mk p c).poolForNode i := rfl
-            rw [hpool]
+            dsimp only [bind, Option.bind]; rw [hplEq]
             cases extractBoundedPoolChildren? ((DagView.mk p c).poolForNode i) i
                 r.a0.toNat r.a1.toNat with
             | none => rfl
             | some bChildren =>
               dsimp only [bind, Option.bind]
-              split
-              · cases splitBoundedInitLast? bChildren with
-                | none => rfl
-                | some pair =>
-                  dsimp only [bind, Option.bind]
-                  rw [resolveBinderVars?_stripCertSteps]
-              · split
-                · cases splitBoundedInitLast? bChildren with
-                  | none => rfl
-                  | some pair =>
-                    dsimp only [bind, Option.bind]
-                    rw [resolveBinderVars?_stripCertSteps]
-                · exact evalDagPureOp?_stripCertSteps p c M op _ _ _
-    rw [hstep]
-    rfl
+              by_cases hfa : op == .forallOp
+              · rw [ite_eq_left hfa, ite_eq_left hfa]
+                cases splitBoundedInitLast? bChildren <;>
+                  dsimp only [bind, Option.bind] <;>
+                  (try rw [resolveBinderVars?_stripCertSteps]) <;> rfl
+              · rw [ite_eq_right hfa, ite_eq_right hfa]
+                by_cases hex : op == .existsOp
+                · rw [ite_eq_left hex, ite_eq_left hex]
+                  cases splitBoundedInitLast? bChildren <;>
+                    dsimp only [bind, Option.bind] <;>
+                    (try rw [resolveBinderVars?_stripCertSteps]) <;> rfl
+                · rw [ite_eq_right hex, ite_eq_right hex]; rfl
+    rw [hstep]; rfl
 
 public theorem dagTablesWf_allNodes_size {p : Prob} {c : Cert} {allSorts allSyms allNodes}
     (hdag : DagTablesWf p c allSorts allSyms allNodes) :
@@ -499,9 +474,8 @@ public theorem dagHolds_false_elim {p : Prob} {c : Cert} {M : Model (dagSig p c)
     rw [(DagView.mk p c).evalDagNode_eq M tid.toNat VarEnv.empty]
     unfold evalDagStep evalDagStep?
     rw [hr]; dsimp only [bind, Option.bind]
-    rw [hop, NodeOp.ofUInt16?_toUInt16, har]; dsimp only
-    unfold evalDagPureOp? evalPureOpWith? evalTheoryOp?
-    dsimp only [Option.getD, dynHolds]
+    rw [hop, NodeOp.ofUInt16?_toUInt16, har]
+    dsimp only [evalDagPureOp?, evalPureOpWith?, evalTheoryOp?, Option.getD, dynHolds]
     exact False.elim
 
 public theorem dagHolds_implies_of {p : Prob} {c : Cert} {allSorts allSyms allNodes}
@@ -578,8 +552,9 @@ private theorem resolvePrems?_holds {p : Prob} {c : Cert} {M : Model (dagSig p c
     intro _ hm; cases hm
   | cons pf rest ih =>
     dsimp only [resolvePrems?] at hRes
-    split at hRes
-    · cases hf : st.facts[pf.toNat]? with
+    by_cases hlt : pf.toNat < st.stepIdx
+    · rw [ite_eq_left hlt] at hRes
+      cases hf : st.facts[pf.toNat]? with
       | none => rw [hf] at hRes; cases hRes
       | some o =>
         rw [hf] at hRes
@@ -593,7 +568,7 @@ private theorem resolvePrems?_holds {p : Prob} {c : Cert} {M : Model (dagSig p c
             intro t ht; rcases List.mem_cons.mp ht with rfl | hmem
             · exact (hInv.2.2 pf.toNat t hf).2 (activeScopeHyps_of_all hall pf.toNat)
             · exact ih hRest t hmem
-    · cases hRes
+    · rw [ite_eq_right hlt] at hRes; cases hRes
 
 private theorem replayInv_push_same {p : Prob} {c : Cert} {M : Model (dagSig p c)}
     {st : ReplayState} {concl : TermId}
@@ -630,17 +605,14 @@ public theorem stepOk_preserves_inv_under {MP : ModelPred} {R : StepRulePred}
   have hNodesSz : allNodes.size = dagTotalNodes p c := dagTablesWf_allNodes_size hdag
   rcases hStep with ⟨_, _, ⟨hConclLt, _⟩, opc, premTerms, _, hRes, hBody⟩
   have hConclTot : step.header.concl.toNat < dagTotalNodes p c := by omega
-  cases opc with
-  | assume =>
-    rcases hBody with ⟨_, _, ⟨slot, _, hSlotLt, hSlotEq⟩, rfl⟩
+  rcases StepOp.casesCtrl_elim opc with rfl | rfl | rfl | rfl | hOther
+  · rcases hBody with ⟨_, _, ⟨slot, _, hSlotLt, hSlotEq⟩, rfl⟩
     exact replayInv_push_same hInv hConclTot fun _ =>
       by rw [← hSlotEq]; exact dagHolds_of_probHolds hpwf hPfx hAsserts hSlotLt
-  | lemma =>
-    rcases hBody with ⟨_, ⟨slot, _, hSlotLt, hSlotEq⟩, rfl⟩
+  · rcases hBody with ⟨_, ⟨slot, _, hSlotLt, hSlotEq⟩, rfl⟩
     exact replayInv_push_same hInv hConclTot fun _ =>
       by rw [← hSlotEq]; exact dagHolds_of_probHolds hpwf hPfx hLemmas hSlotLt
-  | push =>
-    rcases hBody with ⟨_, _, _, rfl⟩
+  · rcases hBody with ⟨_, _, _, rfl⟩
     rcases hInv with ⟨hSz, hScWf, hFacts⟩
     refine ⟨by simp [hSz], ⟨Nat.lt_succ_self st.stepIdx, hScWf⟩, fun j tid hfj => ?_⟩
     by_cases hlt : j < st.stepIdx
@@ -656,8 +628,7 @@ public theorem stepOk_preserves_inv_under {MP : ModelPred} {R : StepRulePred}
       subst hfj
       exact ⟨hConclTot, fun hAct =>
         hAct ⟨st.stepIdx, step.header.concl⟩ (List.mem_cons_self ..) (Nat.le_refl _)⟩
-  | pop =>
-    rcases hInv with ⟨hSz, hScWf, hFacts⟩
+  · rcases hInv with ⟨hSz, hScWf, hFacts⟩
     rcases hBody with ⟨sc, rest, bodyTid, hScEq, _, _, hPremEq, hImp, hIdx', hSc', hPopUpd⟩
     rcases hPopUpd with ⟨hSz', hNewAt, hKeepLt, hCleared⟩
     rw [hScEq] at hScWf hFacts; rcases hScWf with ⟨hStartLt, hRestWf⟩
@@ -684,7 +655,7 @@ public theorem stepOk_preserves_inv_under {MP : ModelPred} {R : StepRulePred}
             by rw [hScEq]; exact hFacts⟩ (by rw [hScEq]; exact hAllCur) hRes)
             bodyTid (by simp [hPremEq])
         · rw [Array.getElem?_eq_none (by omega)] at hfj; cases hfj
-  | _ =>
+  · dsimp only at hBody; rw [hOther] at hBody
     rcases hBody with ⟨hR, rfl⟩
     exact replayInv_push_same hInv hConclTot fun hAct =>
       hSound p c step premTerms ⟨allSorts, allSyms, allNodes, hdag⟩ hR M hMP

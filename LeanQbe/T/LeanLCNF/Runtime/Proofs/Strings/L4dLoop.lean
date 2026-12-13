@@ -342,8 +342,8 @@ private theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
         fperm hsBs0Mem
       rcases hpop with ⟨sBs0, hsBs0Len, hmPop⟩
       refine nat_to_str_boxed_fill_wp Γ hpos hsum (by omega) hsBs0Len hmPop fun m2 hm2 => ?_
-      have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by bv_omega
-      have hdlenBv : BitVec.ofNat 64 dlen.toNat = dlen := by bv_omega
+      have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by wnf_omega
+      have hdlenBv : BitVec.ofNat 64 dlen.toNat = dlen := by wnf_omega
       have hdecLen : (natDigitsRev valBv.toNat).reverse.length = dlen.toNat := by
         rw [List.length_reverse, hsum]
       have hmemStr : (rtC0Inv rt st1 ⋆
@@ -461,7 +461,7 @@ public theorem nat_to_str_boxed_wp (Γ : Env)
     rw [hdec0] at hgoal
     exact hgoal hcanon hstrMem
   · have hvNe : (n >>> 1) ≠ 0#64 := by simpa using hnz
-    have hvPos : 0 < (n >>> 1).toNat := by bv_omega
+    have hvPos : 0 < (n >>> 1).toNat := by wnf_omega
     have hdeq : natToDecimalBytes (n >>> 1).toNat = (natDigitsRev (n >>> 1).toNat).reverse := by
       unfold natToDecimalBytes; rw [ite_eq_right (by omega)]
     have hfree' :

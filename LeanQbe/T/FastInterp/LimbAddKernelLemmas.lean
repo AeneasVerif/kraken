@@ -10,6 +10,7 @@ public import LeanQbe.T.FastInterp.FuseLiveLemmas
 public import LeanQbe.T.FastInterp.AVMFrameLemmas
 
 import LeanQbe.T.FastInterp.FrameLemmas
+import LeanQbe.T.FastInterp.KernelProofBase
 import LeanQbe.T.FastInterp.KernelMatchKit
 import LeanQbe.T.Native.InterpArenaBytes
 import LeanQbe.T.OpsLemmas
@@ -671,45 +672,24 @@ private theorem step_limb_read {P : Prog} {fn : FnInfo} {slice : Array Instr}
   let addrV := limbAddAddr (AVM.frameGet s.frame sBase) (AVM.frameGet s.frame sIdx)
   let f1 := AVM.frameSet s.frame t1 offV
   let s1 : AVM.State := { s with pc := fn.entry.toNat + (st + 1), frame := f1 }
-  have hs1 : AVM.step P s = .next s1 := by
-    unfold AVM.step; rw [hpc, hcode st (by omega), h0]
-    dsimp only [Instr.sem, AVM.dstep]
-    simp [u64_and_allOnes_eq, offV, f1, s1, hpc, Nat.add_assoc]
+  have hs1 : AVM.step P s = .next s1 :=
+    avm_step_un hcode (by omega) h0 rfl hpc (u64_and_allOnes_eq _)
   let f2 := AVM.frameSet f1 t1' addrV
-  let s2 : AVM.State := { s1 with pc := fn.entry.toNat + (st + 2), frame := f2 }
+  let s2 : AVM.State := { s with pc := fn.entry.toNat + (st + 2), frame := f2 }
   have haddVal : (AVM.frameGet f1 a + AVM.frameGet f1 b) &&& 0xffffffffffffffff = addrV := by
     rcases matchBaseAdd?_spec hm with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
     · rw [frameGet_frameSet_self _ (by rw [hlen]; exact ht1Lt),
         frameGet_set_ne _ ht1NeBase.symm, (addM_base_off _ _).2]; rfl
     · rw [frameGet_frameSet_self _ (by rw [hlen]; exact ht1Lt),
         frameGet_set_ne _ ht1NeBase.symm, (addM_base_off _ _).1]; rfl
-  have hs2 : AVM.step P s1 = .next s2 := by
-    unfold AVM.step; dsimp only [s1]; rw [hcode (st + 1) (by omega), h1]
-    dsimp only [Instr.sem, AVM.dstep]
-    rw [haddVal, show fn.entry.toNat + (st + 1) + 1 = fn.entry.toNat + (st + 2) by omega]
+  have hs2 : AVM.step P s1 = .next s2 := avm_step_bin hcode (by omega) h1 rfl rfl haddVal
   have haddrGet : AVM.frameGet f2 t1' = addrV :=
     frameGet_frameSet_self _ (by simp [f1, AVM.frameSet, hlen, ht1'Lt])
   cases hld : AVM.memLoad s.mem 8 false addrV 0xffffffffffffffff with
   | none =>
-    refine ⟨2, fun r => ?_⟩
-    rw [show 2 + 1 + r = 1 + (1 + (1 + r)) by omega,
-      Nat.add_comm 1 (1 + (1 + r))]
-    dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + r)]; dsimp only [AVM.run]; rw [hs2]
-    rw [Nat.add_comm 1 r]; dsimp only [AVM.run]
-    have htrap : AVM.step P s2 = .trap := by
-      unfold AVM.step; dsimp only [s2, s1]; rw [hcode (st + 2) hbd, h2]
-      dsimp only [Instr.sem, AVM.dstep]; rw [haddrGet, hld]
-    rw [htrap]
+    exact ⟨2, avm_run_trap_2 hs1 hs2 (avm_step_ld (s := s2) hcode hbd h2 rfl rfl haddrGet hld)⟩
   | some v =>
-    intro r
-    have hs3 : AVM.step P s2 = .next
-        { s with pc := fn.entry.toNat + (st + 3), frame := AVM.frameSet f2 va v } := by
-      unfold AVM.step; dsimp only [s2, s1]; rw [hcode (st + 2) hbd, h2]
-      dsimp only [Instr.sem, AVM.dstep]
-      rw [haddrGet, hld, show fn.entry.toNat + (st + 2) + 1 = fn.entry.toNat + (st + 3) by omega]
-    rw [show 3 + r = 1 + (1 + (1 + r)) by omega, Nat.add_comm 1 (1 + (1 + r))]
-    dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + r)]; dsimp only [AVM.run]; rw [hs2]
-    rw [Nat.add_comm 1 r]; dsimp only [AVM.run]; rw [hs3]
+    exact avm_run_3 hs1 hs2 (avm_step_ld (s := s2) hcode hbd h2 rfl rfl haddrGet hld)
 
 private theorem step_cond_read {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {st : Nat} {t1 t1' va sIdx sBase sLen : Slot} {a b : Slot}
@@ -742,9 +722,8 @@ private theorem step_cond_read {P : Prog} {fn : FnInfo} {slice : Array Instr}
   by_cases hlt : AVM.frameGet s.frame sIdx < AVM.frameGet s.frame sLen
   · simp only [hlt, ↓reduceIte]
     let s3 : AVM.State := { s with pc := fn.entry.toNat + (st + 3) }
-    have hs0 : AVM.step P s = .next s3 := by
-      unfold AVM.step; rw [hpc, hcode st (by omega), h0]
-      dsimp only [Instr.sem, AVM.dstep]; simp [hlt, hpc3, s3]
+    have hs0 : AVM.step P s = .next s3 :=
+      avm_step_brc hcode (by omega) h0 rfl hpc (by simp [hlt, hpc3])
     have hread := step_limb_read (st := st + 3) hcode (by omega) h3 h4 h5 hm hlen ht1Lt ht1'Lt
       hvaLt ht1NeBase rfl (s := s3)
     dsimp only [s3] at hread
@@ -752,11 +731,9 @@ private theorem step_cond_read {P : Prog} {fn : FnInfo} {slice : Array Instr}
         (limbAddAddr (AVM.frameGet s.frame sBase) (AVM.frameGet s.frame sIdx))
         0xffffffffffffffff with
     | none =>
-      simp only [hld] at hread
-      obtain ⟨kt, hkt⟩ := hread
-      refine ⟨1 + kt, fun r => ?_⟩
-      rw [show 1 + kt + 1 + r = 1 + (kt + 1 + r) by omega, Nat.add_comm 1 (kt + 1 + r)]
-      dsimp only [AVM.run]; rw [hs0]; exact hkt r
+      simp only [hld] at hread; obtain ⟨kt, hkt⟩ := hread
+      exact ⟨1 + kt, fun r => by
+        rw [show 1 + kt + 1 + r = 1 + (kt + 1 + r) by omega, avm_run_1 hs0]; exact hkt r⟩
     | some v =>
       simp only [hld] at hread
       let f1 := AVM.frameSet s.frame t1 (AVM.frameGet s.frame sIdx <<< 3)
@@ -768,30 +745,20 @@ private theorem step_cond_read {P : Prog} {fn : FnInfo} {slice : Array Instr}
         fun u h1u h2u h3u => by
           simp only [f3, f2, f1]
           rw [frameSet_getD_ne _ _ _ h3u, frameSet_getD_ne _ _ _ h2u, frameSet_getD_ne _ _ _ h1u]⟩
-      rw [show 4 + r = 1 + (3 + r) by omega, Nat.add_comm 1 (3 + r)]
-      dsimp only [AVM.run]; rw [hs0]
+      rw [show 4 + r = 1 + (3 + r) by omega, avm_run_1 hs0]
       simpa [s3, show st + 3 + 3 = st + 6 by omega] using hread r
   · simp only [hlt, ↓reduceIte]
     let s1 : AVM.State := { s with pc := fn.entry.toNat + (st + 1) }
-    have hs0 : AVM.step P s = .next s1 := by
-      unfold AVM.step; rw [hpc, hcode st (by omega), h0]
-      dsimp only [Instr.sem, AVM.dstep]; simp [hlt, s1, hpc, Nat.add_assoc]
+    have hs0 : AVM.step P s = .next s1 :=
+      avm_step_brc hcode (by omega) h0 rfl hpc (by simp [hlt])
     let f2 := AVM.frameSet s.frame va 0
     let s2 : AVM.State := { s with pc := fn.entry.toNat + (st + 2), frame := f2 }
-    have hs1 : AVM.step P s1 = .next s2 := by
-      unfold AVM.step; dsimp only [s1]; rw [hcode (st + 1) (by omega), h1]
-      dsimp only [Instr.sem, AVM.dstep]
-      simp [f2, s2, show fn.entry.toNat + (st + 1) + 1 = fn.entry.toNat + (st + 2) by omega]
+    have hs1 : AVM.step P s1 = .next s2 := avm_step_const (s := s1) hcode (by omega) h1 rfl rfl
     let s3 : AVM.State := { s with pc := fn.entry.toNat + (st + 6), frame := f2 }
-    have hs2 : AVM.step P s2 = .next s3 := by
-      unfold AVM.step; dsimp only [s2]; rw [hcode (st + 2) (by omega), h2]
-      dsimp only [Instr.sem, AVM.dstep]; simp [hpc6, s3]
-    refine ⟨3, f2, by omega, fun r => ?_, by simp [f2, AVM.frameSet, hlen],
+    have hs2 : AVM.step P s2 = .next s3 := avm_step_jmp (s := s2) hcode (by omega) h2 rfl hpc6
+    exact ⟨3, f2, by omega, avm_run_3 hs0 hs1 hs2, by simp [f2, AVM.frameSet, hlen],
       frameGet_frameSet_self _ (by rw [hlen]; exact hvaLt),
       fun u _ _ h3u => frameSet_getD_ne s.frame va 0 h3u⟩
-    rw [show 3 + r = 1 + (1 + (1 + r)) by omega, Nat.add_comm 1 (1 + (1 + r))]
-    dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 (1 + r)]; dsimp only [AVM.run]; rw [hs1]
-    rw [Nat.add_comm 1 r]; dsimp only [AVM.run]; rw [hs2]
 
 private theorem step_addc_store_inc {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {st : Nat} {sSum sCarry argA argB t3 t3' sIdx sLim sObase : Slot} {a14 b14 : Slot}
@@ -844,10 +811,7 @@ private theorem step_addc_store_inc {P : Prog} {fn : FnInfo} {slice : Array Inst
   let coutV := (limbAddStep va bv (AVM.frameGet s.frame sCarry)).2
   let f1 := AVM.frameSet (AVM.frameSet s.frame sSum sumV) sCarry coutV
   let s1 : AVM.State := { s with pc := fn.entry.toNat + (st + 1), frame := f1 }
-  have hs0 : AVM.step P s = .next s1 := by
-    unfold AVM.step; rw [hpc, hcode st (by omega), h0]
-    dsimp only [Instr.sem, AVM.dstep]; rw [hev]
-    simp [sumV, coutV, f1, s1, hpc, Nat.add_assoc]
+  have hs0 : AVM.step P s = .next s1 := avm_step_tern2 hcode (by omega) h0 rfl hpc hev
   have hf1Idx : AVM.frameGet f1 sIdx = AVM.frameGet s.frame sIdx := by
     rw [frameGet_set_ne _ hCarryNeIdx.symm, frameGet_set_ne _ hSumNeIdx.symm]
   have hf1O : AVM.frameGet f1 sObase = AVM.frameGet s.frame sObase := by
@@ -855,49 +819,31 @@ private theorem step_addc_store_inc {P : Prog} {fn : FnInfo} {slice : Array Inst
   have hf1Sum : AVM.frameGet f1 sSum = sumV := by
     rw [frameGet_set_ne _ hSumNeCarry, frameGet_frameSet_self _ (by rw [hlen]; exact hSumLt)]
   let f2 := AVM.frameSet f1 t3 (AVM.frameGet s.frame sIdx <<< 3)
-  let s2 : AVM.State := { s1 with pc := fn.entry.toNat + (st + 2), frame := f2 }
-  have hs1 : AVM.step P s1 = .next s2 := by
-    unfold AVM.step; dsimp only [s1]; rw [hcode (st + 1) (by omega), h1]
-    dsimp only [Instr.sem, AVM.dstep]
-    rw [hf1Idx, u64_and_allOnes_eq,
-      show fn.entry.toNat + (st + 1) + 1 = fn.entry.toNat + (st + 2) by omega]
-    rfl
+  let s2 : AVM.State := { s with pc := fn.entry.toNat + (st + 2), frame := f2 }
+  have hs1 : AVM.step P s1 = .next s2 := avm_step_un (s := s1) hcode (by omega) h1 rfl rfl
+    (by dsimp only [s1]; rw [hf1Idx, u64_and_allOnes_eq]; rfl)
   let addrV := limbAddAddr (AVM.frameGet s.frame sObase) (AVM.frameGet s.frame sIdx)
   let f3 := AVM.frameSet f2 t3' addrV
-  let s3 : AVM.State := { s2 with pc := fn.entry.toNat + (st + 3), frame := f3 }
+  let s3 : AVM.State := { s with pc := fn.entry.toNat + (st + 3), frame := f3 }
   have haddVal : (AVM.frameGet f2 a14 + AVM.frameGet f2 b14) &&& 0xffffffffffffffff = addrV := by
     rcases matchBaseAdd?_spec hm with ⟨rfl, rfl, _⟩ | ⟨rfl, rfl, _⟩
     · rw [frameGet_frameSet_self _ (by simp [f1, AVM.frameSet, hlen, ht3Lt]),
         frameGet_set_ne _ ht3NeO.symm, hf1O, (addM_base_off _ _).2]; rfl
     · rw [frameGet_frameSet_self _ (by simp [f1, AVM.frameSet, hlen, ht3Lt]),
         frameGet_set_ne _ ht3NeO.symm, hf1O, (addM_base_off _ _).1]; rfl
-  have hs2 : AVM.step P s2 = .next s3 := by
-    unfold AVM.step; dsimp only [s2, s1]; rw [hcode (st + 2) (by omega), h2]
-    dsimp only [Instr.sem, AVM.dstep]
-    rw [haddVal, show fn.entry.toNat + (st + 2) + 1 = fn.entry.toNat + (st + 3) by omega]
+  have hs2 : AVM.step P s2 = .next s3 := avm_step_bin (s := s2) hcode (by omega) h2 rfl rfl haddVal
   have hf3Addr : AVM.frameGet f3 t3' = addrV :=
     frameGet_frameSet_self _ (by simp [f2, f1, AVM.frameSet, hlen, ht3'Lt])
   have hf3Sum : AVM.frameGet f3 sSum = sumV := by
     rw [frameGet_set_ne _ ht3'NeSum.symm, frameGet_set_ne _ ht3NeSum.symm, hf1Sum]
   cases hms : AVM.memStore s.mem 8 addrV sumV with
   | none =>
-    refine ⟨3, fun r => ?_⟩
-    rw [show 3 + 1 + r = 1 + (1 + (1 + (1 + r))) by omega,
-      Nat.add_comm 1 (1 + (1 + (1 + r)))]
-    dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 (1 + (1 + r))]
-    dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + r)]
-    dsimp only [AVM.run]; rw [hs2, Nat.add_comm 1 r]; dsimp only [AVM.run]
-    have htrap : AVM.step P s3 = .trap := by
-      unfold AVM.step; dsimp only [s3, s2, s1]; rw [hcode (st + 3) (by omega), h3]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hf3Sum, hf3Addr, hms]
-    rw [htrap]
+    exact ⟨3, avm_run_trap_3 hs0 hs1 hs2
+      (avm_step_st (s := s3) hcode (by omega) h3 rfl rfl hf3Sum hf3Addr hms)⟩
   | some m1 =>
     let s4 : AVM.State := { s with pc := fn.entry.toNat + (st + 4), frame := f3, mem := m1 }
-    have hs3 : AVM.step P s3 = .next s4 := by
-      unfold AVM.step; dsimp only [s3, s2, s1]; rw [hcode (st + 3) (by omega), h3]
-      dsimp only [Instr.sem, AVM.dstep]
-      rw [hf3Sum, hf3Addr, hms,
-        show fn.entry.toNat + (st + 3) + 1 = fn.entry.toNat + (st + 4) by omega]
+    have hs3 : AVM.step P s3 = .next s4 :=
+      avm_step_st (s := s3) hcode (by omega) h3 rfl rfl hf3Sum hf3Addr hms
     have hf3Idx : AVM.frameGet f3 sIdx = AVM.frameGet s.frame sIdx := by
       rw [frameGet_set_ne _ ht3'NeIdx.symm, frameGet_set_ne _ ht3NeIdx.symm, hf1Idx]
     have hf3Lim : AVM.frameGet f3 sLim = AVM.frameGet s.frame sLim := by
@@ -909,22 +855,11 @@ private theorem step_addc_store_inc {P : Prog} {fn : FnInfo} {slice : Array Inst
         pc := if AVM.frameGet s.frame sIdx + 1 < AVM.frameGet s.frame sLim
               then backPc.toNat else fn.entry.toNat + (st + 5)
         frame := f4, mem := m1 }
-    have hs4 : AVM.step P s4 = .next s5 := by
-      unfold AVM.step; dsimp only [s4]; rw [hcode (st + 4) hbd, h4]
-      dsimp only [Instr.sem, AVM.dstep]
-      rw [hf3Idx, frameGet_set_ne _ hIdxNeLim.symm, hf3Lim]
-      by_cases hlt : AVM.frameGet s.frame sIdx + 1 < AVM.frameGet s.frame sLim
-      · simp [hlt, f4, s5]
-      · simp [hlt, f4, s5, show fn.entry.toNat + (st + 4) + 1 = fn.entry.toNat + (st + 5) by omega]
-    refine ⟨f4, fun r => ?_, by simp [f4, f3, f2, f1, AVM.frameSet, hlen],
+    have hs4 : AVM.step P s4 = .next s5 :=
+      avm_step_incjlt (s := s4) hcode hbd h4 rfl (congrArg (· + 1) hf3Idx)
+        (by dsimp only [s4]; rw [frameGet_set_ne _ hIdxNeLim.symm, hf3Lim]) rfl
+    refine ⟨f4, avm_run_5 hs0 hs1 hs2 hs3 hs4, by simp [f4, f3, f2, f1, AVM.frameSet, hlen],
       frameGet_frameSet_self _ (by simp [f3, f2, f1, AVM.frameSet, hlen, hIdxLt]), ?_, ?_⟩
-    · rw [show 5 + r = 1 + (1 + (1 + (1 + (1 + r)))) by omega,
-        Nat.add_comm 1 (1 + (1 + (1 + (1 + r))))]
-      dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 (1 + (1 + (1 + r)))]
-      dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + (1 + r))]
-      dsimp only [AVM.run]; rw [hs2, Nat.add_comm 1 (1 + r)]
-      dsimp only [AVM.run]; rw [hs3, Nat.add_comm 1 r]
-      dsimp only [AVM.run]; rw [hs4]
     · rw [frameGet_set_ne _ hCarryNeIdx, frameGet_set_ne _ ht3'NeCarry.symm,
         frameGet_set_ne _ ht3NeCarry.symm,
         frameGet_frameSet_self _ (by simp [AVM.frameSet, hlen, hCarryLt])]
@@ -1720,35 +1655,23 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
   have hadrB := u64_ld8x_addr_eq bBaseV idxV m hno
   have hadrO := u64_ld8x_addr_eq oBaseV idxV m hno
   rcases hldA : AVM.memLoad s.mem 8 false (limbAddAddr aBaseV idxM) 0xffffffffffffffff with _ | av
-  · refine ⟨0, fun r => ?_⟩
-    rw [show 0 + 1 + r = 1 + r by omega, Nat.add_comm 1 r]; dsimp only [AVM.run]
-    have htrap : AVM.step P s = .trap := by
-      unfold AVM.step; rw [hpc, hcode off (by omega), h0]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hInvA, hInvI, hadrA, hldA]
-    rw [htrap]
+  · exact ⟨0, avm_run_trap_0
+      (avm_step_ldx hcode (by omega) h0 rfl hpc (by rw [hInvA, hInvI, hadrA]) hldA)⟩
   let f1 := AVM.frameSet s.frame va av
   let s1 : AVM.State := { s with pc := fn.entry.toNat + (off + 1), frame := f1 }
-  have hs0 : AVM.step P s = .next s1 := by
-    unfold AVM.step; rw [hpc, hcode off (by omega), h0]; dsimp only [Instr.sem, AVM.dstep]
-    rw [hInvA, hInvI, hadrA, hldA]; simp [f1, s1, hpc, Nat.add_assoc]
+  have hs0 : AVM.step P s = .next s1 :=
+    avm_step_ldx hcode (by omega) h0 rfl hpc (by rw [hInvA, hInvI, hadrA]) hldA
   have hf1B : AVM.frameGet f1 desc.sBbase = bBaseV := by
     rw [frameGet_set_ne _ hvaB]; exact hInvB
   have hf1I : AVM.frameGet f1 desc.sIdx = idxV := by
     rw [frameGet_set_ne _ hvaI]; exact hInvI
   rcases hldB : AVM.memLoad s.mem 8 false (limbAddAddr bBaseV idxM) 0xffffffffffffffff with _ | bv
-  · refine ⟨1, fun r => ?_⟩
-    rw [show 1 + 1 + r = 1 + (1 + r) by omega, Nat.add_comm 1 (1 + r)]
-    dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 r]; dsimp only [AVM.run]
-    have htrap : AVM.step P s1 = .trap := by
-      unfold AVM.step; dsimp only [s1]; rw [hcode (off + 1) (by omega), h1]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hf1B, hf1I, hadrB, hldB]
-    rw [htrap]
+  · exact ⟨1, avm_run_trap_1 hs0 (avm_step_ldx (s := s1) hcode (by omega) h1 rfl rfl
+      (by dsimp only [s1]; rw [hf1B, hf1I, hadrB]) hldB)⟩
   let f2 := AVM.frameSet f1 vb bv
   let s2 : AVM.State := { s with pc := fn.entry.toNat + (off + 2), frame := f2 }
-  have hs1 : AVM.step P s1 = .next s2 := by
-    unfold AVM.step; dsimp only [s1]; rw [hcode (off + 1) (by omega), h1]
-    dsimp only [Instr.sem, AVM.dstep]; rw [hf1B, hf1I, hadrB, hldB,
-      show fn.entry.toNat + (off + 1) + 1 = fn.entry.toNat + (off + 2) by omega]
+  have hs1 : AVM.step P s1 = .next s2 := avm_step_ldx (s := s1) hcode (by omega) h1 rfl rfl
+    (by dsimp only [s1]; rw [hf1B, hf1I, hadrB]) hldB
   have hf2Va : AVM.frameGet f2 va = av := by
     rw [frameGet_set_ne _ hvbVa.symm, frameGet_frameSet_self _ (by rw [hlen]; exact hvaLt)]
   have hf2Vb : AVM.frameGet f2 vb = bv :=
@@ -1763,11 +1686,7 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
   let sumV := (limbAddStep av bv c).1; let coutV := (limbAddStep av bv c).2
   let f3 := AVM.frameSet (AVM.frameSet f2 sSum sumV) cOut coutV
   let s3 : AVM.State := { s with pc := fn.entry.toNat + (off + 3), frame := f3 }
-  have hs2 : AVM.step P s2 = .next s3 := by
-    unfold AVM.step; dsimp only [s2]; rw [hcode (off + 2) (by omega), h2]
-    dsimp only [Instr.sem, AVM.dstep]; rw [hev]
-    simp [sumV, coutV, f3, s3,
-      show fn.entry.toNat + (off + 2) + 1 = fn.entry.toNat + (off + 3) by omega]
+  have hs2 : AVM.step P s2 = .next s3 := avm_step_tern2 (s := s2) hcode (by omega) h2 rfl rfl hev
   have hpresF3 : ∀ u, u ≠ va.toNat → u ≠ vb.toNat → u ≠ sSum.toNat → u ≠ cOut.toNat →
       f3.getD u 0 = s.frame.getD u 0 := fun u h1u h2u h3u h4u => by
     simp only [f3, f2, f1]; rw [frameSet_getD_ne _ _ _ h4u, frameSet_getD_ne _ _ _ h3u,
@@ -1790,36 +1709,22 @@ private theorem step_u4_one_limb {P : Prog} {fn : FnInfo} {slice : Array Instr}
   | none =>
     have hms' : AVM.memStore s.mem 8 (limbAddAddr oBaseV idxM) sumV = none := hms
     dsimp only [oBaseV, idxM, idxV, sumV] at hms; simp only [hms]
-    refine ⟨3, fun r => ?_⟩
-    rw [show 3 + 1 + r = 1 + (1 + (1 + (1 + r))) by omega, Nat.add_comm 1 (1 + (1 + (1 + r)))]
-    dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 (1 + (1 + r))]
-    dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + r)]
-    dsimp only [AVM.run]; rw [hs2, Nat.add_comm 1 r]; dsimp only [AVM.run]
-    have htrap : AVM.step P s3 = .trap := by
-      unfold AVM.step; dsimp only [s3]; rw [hcode (off + 3) hbd, h3]
-      dsimp only [Instr.sem, AVM.dstep]; rw [hf3Sum, hf3Inv.2.2.2.2, hf3Inv.1, hadrO, hms']
-    rw [htrap]
+    exact ⟨3, avm_run_trap_3 hs0 hs1 hs2 (avm_step_stx (s := s3) hcode hbd h3 rfl rfl hf3Sum
+      (by dsimp only [s3]; rw [hf3Inv.2.2.2.2, hf3Inv.1, hadrO]) hms')⟩
   | some m' =>
     have hms' : AVM.memStore s.mem 8 (limbAddAddr oBaseV idxM) sumV = some m' := hms
     dsimp only [oBaseV, idxM, idxV, sumV] at hms; simp only [hms]
     let s4 : AVM.State := { s with pc := fn.entry.toNat + (off + 4), frame := f3, mem := m' }
-    have hs3 : AVM.step P s3 = .next s4 := by
-      unfold AVM.step; dsimp only [s3]; rw [hcode (off + 3) hbd, h3]
-      dsimp only [Instr.sem, AVM.dstep]
-      rw [hf3Sum, hf3Inv.2.2.2.2, hf3Inv.1, hadrO, hms',
-        show fn.entry.toNat + (off + 3) + 1 = fn.entry.toNat + (off + 4) by omega]
-    refine ⟨f3, fun r => ?_, by simp [f3, f2, f1, AVM.frameSet, hlen],
+    have hs3 : AVM.step P s3 = .next s4 := avm_step_stx (s := s3) hcode hbd h3 rfl rfl hf3Sum
+      (by dsimp only [s3]; rw [hf3Inv.2.2.2.2, hf3Inv.1, hadrO]) hms'
+    refine ⟨f3, avm_run_4 hs0 hs1 hs2 hs3, by simp [f3, f2, f1, AVM.frameSet, hlen],
       frameGet_frameSet_self _ (by simp [f2, f1, AVM.frameSet, hlen, hcOutLt]),
       hf3Inv, fun v _ hvC hvLive => ?_⟩
-    · rw [show 4 + r = 1 + (1 + (1 + (1 + r))) by omega, Nat.add_comm 1 (1 + (1 + (1 + r)))]
-      dsimp only [AVM.run]; rw [hs0, Nat.add_comm 1 (1 + (1 + r))]
-      dsimp only [AVM.run]; rw [hs1, Nat.add_comm 1 (1 + r)]
-      dsimp only [AVM.run]; rw [hs2, Nat.add_comm 1 r]; dsimp only [AVM.run]; rw [hs3]
-    · have neOf : ∀ t : Slot, t = desc.sCarry ∨ exitLive.getD t.toNat false = false →
-          v ≠ t.toNat := fun t ht heq => by
-        rcases ht with rfl | hd; · exact hvC heq
-        · rw [heq, hd] at hvLive; cases hvLive
-      exact hpresF3 v (neOf va hvaD) (neOf vb hvbD) (neOf sSum hSumD) (neOf cOut hcOutD)
+    have neOf : ∀ t : Slot, t = desc.sCarry ∨ exitLive.getD t.toNat false = false →
+        v ≠ t.toNat := fun t ht heq => by
+      rcases ht with rfl | hd; · exact hvC heq
+      · rw [heq, hd] at hvLive; cases hvLive
+    exact hpresF3 v (neOf va hvaD) (neOf vb hvbD) (neOf sSum hSumD) (neOf cOut hcOutD)
 
 private theorem u4_loop_mem64_step4 {desc : LimbAddDesc} {f : List UInt64} {lim i c : UInt64}
     {m : Mem 64} {n : Nat} (h4 : i.toNat + 4 ≤ lim.toNat) :
@@ -2048,11 +1953,8 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
   let sD : AVM.State := { s with pc := fn.entry.toNat + (st + 16), frame := f4, mem := m4 }
   let f5 := AVM.frameSet f4 sIdx (AVM.frameGet s.frame sIdx + 4)
   let sE : AVM.State := { s with pc := fn.entry.toNat + (st + 17), frame := f5, mem := m4 }
-  have hsD : AVM.step P sD = .next sE := by
-    unfold AVM.step; dsimp only [sD]; rw [hcode (st + 16) (by omega), h16]
-    dsimp only [Instr.sem, AVM.dstep]
-    rw [hinv4I, u64_and_allOnes_eq,
-      show fn.entry.toNat + (st + 16) + 1 = fn.entry.toNat + (st + 17) by omega]
+  have hsD : AVM.step P sD = .next sE := avm_step_binI (s := sD) hcode (by omega) h16 rfl rfl
+    (by dsimp only [sD]; rw [hdIdx] at hinv4I; rw [hinv4I, u64_and_allOnes_eq])
   let sF : AVM.State :=
     { s with
       pc := fn.entry.toNat +
@@ -2062,21 +1964,17 @@ private theorem checkLimbAddUnroll4At_contract {P : Prog} {fn : FnInfo} {slice :
     frameGet_frameSet_self _ (by rw [hlen4]; exact hIdxLt)
   have hf5Lim : AVM.frameGet f5 sLim = AVM.frameGet s.frame sLim := by
     rw [frameGet_set_ne _ hILim]; exact hinv4L
-  have hsE : AVM.step P sE = .next sF := by
-    unfold AVM.step; dsimp only [sE]; rw [hcode (st + 17) (by omega), h17]
-    dsimp only [Instr.sem, AVM.dstep]; rw [hf5Idx, hf5Lim]
-    by_cases hlt4 : AVM.frameGet s.frame sIdx + 4 < AVM.frameGet s.frame sLim
-    · simp [hlt4, sF, hbackPc]
-    · simp [hlt4, sF, show fn.entry.toNat + (st + 17) + 1 = fn.entry.toNat + (st + 18) by omega]
+  have hsE : AVM.step P sE = .next sF :=
+    avm_step_brc (s := sE) hcode (by omega) h17 rfl rfl (by
+      dsimp only [sE]; rw [hf5Idx, hf5Lim]
+      by_cases hlt4 : AVM.frameGet s.frame sIdx + 4 < AVM.frameGet s.frame sLim <;>
+        simp [hlt4, hbackPc])
   have hrunAll : ∀ r, AVM.run P (18 + r) s = AVM.run P r sF := fun r => by
-    rw [show 18 + r = 4 + (4 + (4 + (4 + (1 + (1 + r))))) by omega, hrun1]
-    have hrTail : AVM.run P (1 + (1 + r)) sD = AVM.run P r sF := by
-      rw [Nat.add_comm 1 (1 + r)]; dsimp only [AVM.run]
-      rw [hsD, Nat.add_comm 1 r]; dsimp only [AVM.run]; rw [hsE]
+    rw [show 18 + r = 4 + (4 + (4 + (4 + (2 + r)))) by omega, hrun1]
     simpa [sA, sB, sC, sD, show st + 4 + 4 = st + 8 by omega,
       show st + 8 + 4 = st + 12 by omega, show st + 12 + 4 = st + 16 by omega] using
-      (hrun2 (4 + (4 + (1 + (1 + r))))).trans
-        ((hrun3 (4 + (1 + (1 + r)))).trans ((hrun4 (1 + (1 + r))).trans hrTail))
+      (hrun2 (4 + (4 + (2 + r)))).trans
+        ((hrun3 (4 + (2 + r))).trans ((hrun4 (2 + r)).trans (avm_run_2 hsD hsE r)))
   refine ⟨sF, hrunAll, rfl, rfl, rfl, rfl,
     by simp [sF, f5, AVM.frameSet, hlen4], hf5Idx,
     by dsimp only [sF]; rw [frameGet_set_ne _ hIC.symm]; exact hc4, hf5Lim,

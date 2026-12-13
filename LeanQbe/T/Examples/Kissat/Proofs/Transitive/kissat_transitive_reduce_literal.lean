@@ -318,7 +318,7 @@ private theorem litMem_eq_addTicks (hp : BitVec 64) (h : FullHdr) (ext : List (B
           array (t := i32) h.trail vs.trail ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
           array (t := i32) h.watch_stk vs.watch_stk ⋆
           ArrSet h transLitRestArrs vs ⋆ R_ctx ⋆ R)) := by
-  unfold LitMem; ac_rfl
+  unfold LitMem; sep_perm
 
 private abbrev trLitDelPhaseExpr (V : Ty → Type) (L : List Ty → Type)
     (L_brk L_lp : L [.bool, i64, i64])

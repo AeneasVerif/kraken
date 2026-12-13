@@ -424,73 +424,6 @@ public theorem fullEnv_has_init_arenas :
       List.mem_cons_self))))))))
     kissatInitArenasSpec_xfree
 
-/-! ## 3. Word-Level `FullHdr` Equality & `AllDataArrsInRData` Transfer -/
-
-private theorem wordsToBytes_inj :
-    ∀ {ws₁ ws₂ : List (BitVec 64)},
-      ws₁.length = ws₂.length → wordsToBytes ws₁ = wordsToBytes ws₂ → ws₁ = ws₂
-  | [], [], _, _ => rfl
-  | w₁ :: ws₁, w₂ :: ws₂, hlen, hwb => by
-    simp only [wordsToBytes, List.flatMap_cons] at hwb
-    have ⟨hbs, htl⟩ := List.append_inj hwb (by simp [Int.toBytes_length])
-    have hw : w₁ = w₂ := by
-      have load_at : ∀ v : BitVec 64,
-          loadVal ((Int.toBytes 8 v.toInt).At 0#64) (.bits 64) 0#64 =
-            some (BitVec.ofInt 64 v.toInt) :=
-        fun v => loadVal_toBytes_bits (n := 64) (a := 0#64) (x := v.toInt) (by decide)
-          (R := emp) (m := (Int.toBytes 8 v.toInt).At 0#64) (by rw [sep_emp]; rfl)
-      have l1 := load_at w₁
-      have l2 := load_at w₂
-      rw [hbs, l2, Option.some.injEq] at l1
-      have hbv : ∀ x : BitVec 64, BitVec.ofInt 64 x.toInt = x := fun x => by grind
-      simpa [hbv] using l1.symm
-    have hrest := wordsToBytes_inj (Nat.succ.inj hlen) htl
-    rw [hw, hrest]
-
-private theorem fullHdrWords_eq_of_bytes_eq {h₁ h₂ : FullHdr}
-    (hb : h₁.toBytes = h₂.toBytes) : fullHdrWords h₁ = fullHdrWords h₂ := by
-  have hw :=
-    (fullHdrToBytes_eq_wordsToBytes h₁).symm.trans (hb.trans (fullHdrToBytes_eq_wordsToBytes h₂))
-  exact wordsToBytes_inj (by rw [fullHdrWords_length, fullHdrWords_length]) hw
-
-private theorem allDataArrsInRData_congr_words {ρ₁ : Placement} {h₁ h₂ : FullHdr}
-    (hw : fullHdrWords h₁ = fullHdrWords h₂)
-    (ha : AllDataArrsInRData ρ₁ h₁) : AllDataArrsInRData ρ₁ h₂ := by
-  have ⟨hw012, hw3⟩ := List.append_inj hw (by rfl)
-  have ⟨hw01, hw2⟩ := List.append_inj hw012 (by rfl)
-  have ⟨hw0, hw1⟩ := List.append_inj hw01 (by rfl)
-  simp only [fullHdrWords0, List.cons.injEq, and_true] at hw0
-  simp only [fullHdrWords1, List.cons.injEq, and_true] at hw1
-  simp only [fullHdrWords2, List.cons.injEq, and_true] at hw2
-  simp only [fullHdrWords3, List.cons.injEq, and_true] at hw3
-  rcases hw0 with ⟨_, _, _, _, e_ac, e_wc, _, _, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17,
-    _, _, _, _, _, _, _, h25, h26, h27, h28, h29, h30, _, _, e_md, _, _⟩
-  rcases hw1 with ⟨_, _, _, _, _, _, _, _, _, j9, j10, j11, j12, j13, j14, j15, j16, j17, j18,
-    e_rc, e_dc, _⟩
-  rcases hw2 with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    e_mx, _, _, _, k28, k29, k30, k31, k32, k33, k34, k35⟩
-  rcases hw3 with ⟨l0, l1, l2, l3, l4, e_ec, _, l7, e_sc, l9, _⟩
-  have e_ptr : ∀ a : ArrayFieldTag, a.ptr h₁ = a.ptr h₂ := fun a => by
-    cases a <;> dsimp only [ArrayFieldTag.ptr] <;> assumption
-  have e_len : ∀ a : ArrayFieldTag, expectedArrLen h₁ a = expectedArrLen h₂ a := fun a => by
-    cases a <;> dsimp only [expectedArrLen] <;>
-      first | rw [e_mx] | rw [e_md] | rw [e_ac] | rw [e_wc] | rw [e_dc] | rw [e_rc] |
-        rw [e_ec] | rw [e_sc] | rfl
-  intro a
-  dsimp only [DataArrInRData]
-  rw [← e_ptr a, ← e_len a]
-  exact ha a
-
-private theorem allDataArrsInRData_of_hdr_sep {ρ₁ : Placement} {hp : BitVec 64} {m : Mem 64}
-    {h₁ h₂ : FullHdr} {R₁ R₂ : Mem 64 → Prop}
-    (hm₁ : (Eq (h₁.At hp) ⋆ R₁) m) (hm₂ : (Eq (h₂.At hp) ⋆ R₂) m)
-    (ha : AllDataArrsInRData ρ₁ h₁) : AllDataArrsInRData ρ₁ h₂ := by
-  have hl1 := loadBytes_sep_At (FullHdr.toBytes_length h₁ ▸ (by decide : 1152 ≤ 2 ^ 64)) hm₁
-  have hl2 := loadBytes_sep_At (FullHdr.toBytes_length h₂ ▸ (by decide : 1152 ≤ 2 ^ 64)) hm₂
-  rw [FullHdr.toBytes_length] at hl1 hl2
-  rw [hl2, Option.some.injEq] at hl1
-  exact allDataArrsInRData_congr_words (fullHdrWords_eq_of_bytes_eq hl1.symm) ha
-
 /-! ## 4. Leaf-Phase `.Le` Bridges (`detEnv` ↔ `fullEnv` / `Framed`) -/
 
 private theorem detParseDimacsBodySpec_le (ρ₁ : Placement) :
@@ -595,13 +528,13 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
       (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
         (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))))) m := by
-    dsimp only [Spec.Search.SearchPrepMem] at hm_raw; exact sep_cast hm_raw (by ac_rfl)
+    dsimp only [Spec.Search.SearchPrepMem] at hm_raw; fperm hm_raw
   have hm0 := Proofs.Full.arrSet_carve_mem hsub det_searchPrepArrs_nodup hpnd hp h vs hm00
   have hm_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
         (swpSchedRegion h ⋆
           (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))))) m := by
-    dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm0 (by ac_rfl)
+    dsimp only [Spec.Parse.ParseM6Mem]; fperm hm0
   have hpb : Spec.Parse.ParseHdrBounds h :=
     { dense := hsb.dense, mv_lt := hsb.mv_lt, mv_le_max := by have := hsb.bva_sum; omega
       nc_lt := hsb.nc_lt, delayed_cap_lt := hsb.delayed_cap_lt, extend_cap_lt := hsb.extend_cap_lt
@@ -630,13 +563,13 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
         (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
           (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R)))))) m' := by
-    dsimp only [Spec.Parse.ParseM6Mem] at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [Spec.Parse.ParseM6Mem] at hm'; fperm hm'
   have hm2 := Proofs.Full.arrSet_merge_mem hsub det_searchPrepArrs_nodup hpnd hp (h := h) (h' := h')
     hpst.cfg hm1
   rw [← swpSchedRegion_cfgEq hpst.cfg] at hm2
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Spec.Search.SearchPrepMem hp h' ext' vs'' ⋆
       (ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m' := by
-    dsimp only [Spec.Search.SearchPrepMem]; exact sep_cast hm2 (by ac_rfl)
+    dsimp only [Spec.Search.SearchPrepMem]; fperm hm2
   have hAll' : AllDataArrsInRData ρ₁ h' := hAll.congr_cfgEq hpst.cfg
   have hSwp' : SwpSchedInRData ρ₁ h' := hSwp.congr_cfgEq hpst.cfg
   have har' : ArrSet h (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex =
@@ -649,17 +582,17 @@ private theorem detParseDimacsBody_search_le (ρ₁ : Placement) (Pad : Mem 64 �
   have hsb' := det_searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense hpst.bounds.tmp_len_le
     (by rw [hpst.min_clr_len, hmv]; exact hsb.min_clr_len_le)
   have hm'_l : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'' ⋆
-      ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆ R) m' :=
-    sep_cast hm_out (by ac_rfl)
+      ArrSet h' (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ Pad) ⋆ R) m' := by
+    fperm hm_out
   have hm'_ex : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h' ext' vs'' ⋆
       extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
         preprocessArrs Pad hp h') ⋆ R) m' :=
     sep_mono (fun _ hx => sep_mono_r (fun _ hy => ⟨⟨hAll', hSwp'⟩, vs_ex, hl_ex', hy⟩)
-      (sep_cast hx (by ac_rfl))) hm'_l
+      (by fperm hx)) hm'_l
   refine hQ r h' ext' vs'' m' hpst.m6 hpst.cfg hsb'
     (Proofs.Full.arrLensOk_patch hpst.cfg hpst.lens hlen)
     hpst.ret_cases hpst.fuel hpst.oom_ok hpst.probing hpst.r20_unsat (fun hr1 => ?_)
-    hpst.unit_trace (sep_cast hm'_ex (by ac_rfl))
+    hpst.unit_trace (by fperm hm'_ex)
   obtain ⟨cnf, hc_ok, hsp_p, hcl0'⟩ := hpst.r1_inv hr1
   obtain ⟨F_cur', hw'⟩ := hsp_p
   have hmem : ∀ a ∈ Spec.Parse.parseArrs, vs''.get a = vs'.get a := fun a ha => by
@@ -711,13 +644,13 @@ private theorem detPreprocess_search_le (ρ₁ : Placement) (Pad : Mem 64 → Pr
   refine ⟨F0, h, ext, vs,
     extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
       preprocessArrs Pad hp h ⋆ R,
-    hAll, hSwp, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
+    hAll, hSwp, hm6, hb, hl, hsp, hcl, by fperm hm',
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm'' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 ?_
   have hm''_l : ((SearchPrepMem hp h' ext' vs' ⋆
       extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        preprocessArrs Pad hp h) ⋆ R) m' :=
-    sep_cast hm'' (by ac_rfl)
+        preprocessArrs Pad hp h) ⋆ R) m' := by
+    fperm hm''
   refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
     extraArrFrame_ok
       (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
@@ -743,13 +676,13 @@ private theorem detSearch_search_le (ρ₁ : Placement) (Pad : Mem 64 → Prop) 
   refine ⟨F0, h, ext, vs,
     extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
       searchArrs Pad hp h ⋆ R,
-    hAll, hSwp, hm6, hb, hl, hsp, hcl, sep_cast hm' (by ac_rfl),
+    hAll, hSwp, hm6, hb, hl, hsp, hcl, by fperm hm',
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm'' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 ?_
   have hm''_l : ((SearchMem hp h' ext' vs' ⋆
       extraArrFrame (fun _ h _ => AllDataArrsInRData ρ₁ h ∧ SwpSchedInRData ρ₁ h)
-        searchArrs Pad hp h) ⋆ R) m' :=
-    sep_cast hm'' (by ac_rfl)
+        searchArrs Pad hp h) ⋆ R) m' := by
+    fperm hm''
   refine sep_mono (fun _ hx => sep_mono_r (fun _ hy =>
     extraArrFrame_ok
       (fun _ h1 h2 _ hc h1ok => ⟨h1ok.1.congr_compat hc, h1ok.2.congr_compat hc⟩)
@@ -791,32 +724,6 @@ private theorem kissat_init_state_det_wp (ρ₁ : Placement) :
       Func.wp (detEnv ρ₁) Src.Internal.kissat_init_state_body a m Q X :=
   kissat_init_state_wp_gen (detEnv ρ₁) (detInitStateImplSpec ρ₁) (detEnv_has_init_state_impl ρ₁)
 
-private theorem sep_ws_det_merge {A B1 B2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B2 ⋆ (B1 ⋆ R)) m) : (A ⋆ (B1 ⋆ B2) ⋆ R) m := sep_ac h
-
-private theorem sep_ws_det_for_hdr {A H E C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ H ⋆ E ⋆ C ⋆ R) m) : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m := sep_ac h
-
-private theorem sep_ws_det_from_hdr {H E A C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ E ⋆ (A ⋆ C ⋆ R)) m) : (A ⋆ E ⋆ H ⋆ C ⋆ R) m := sep_ac h
-
-private theorem sep_ws_det_mono4 {A B C P P' R : Mem 64 → Prop}
-    (h : ∀ m, P m → P' m) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C ⋆ (P ⋆ R)) m) : (A ⋆ B ⋆ C ⋆ (P' ⋆ R)) m := by
-  have hm1 : (P ⋆ (A ⋆ B ⋆ C ⋆ R)) m := sep_ac hm
-  exact sep_ac (sep_mono h hm1)
-
-private theorem sep_ws_det_ext_pull {A B C R : Mem 64 → Prop}
-    {P : List (BitVec 64) → Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C ⋆ ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ P ext m) ⋆ R)) m) :
-    ∃ ext : List (BitVec 64), ext.length = 288 ∧ (A ⋆ B ⋆ P ext ⋆ C ⋆ R) m := by
-  have hm1 : ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ P ext m) ⋆
-      (A ⋆ B ⋆ C ⋆ R)) m := sep_ac hm
-  rw [sep_ex_l] at hm1
-  obtain ⟨ext, hm2⟩ := hm1
-  rw [sep_pure_l] at hm2
-  exact ⟨ext, hm2.1, sep_ac hm2.2⟩
-
 private theorem init_ws_det_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers_init" tiersInitSpec)
     {work_base cnf_ptr : BitVec 64} {cnfBytes : List UInt8} {avail j : Nat}
     {rest : List UInt8} {fuel : BitVec 64} {hd : FullHdr} {R : Mem 64 → Prop}
@@ -845,32 +752,29 @@ private theorem init_ws_det_tiers_full {Γ : Env} (hTiers : Γ.Has "kissat_tiers
         .auto)
       m' := by
   let hp := work_base + 2304#64
-  have hm_ext : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆
-      initStateArrsMem hd (avail - 2304) a ⋆
-      ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆ R)) m' :=
-    sep_ws_det_mono4 (fun _ hr => region_to_array64 288 (by decide) hr) hm'
-  obtain ⟨ext, hext_len, hm'_ext⟩ := sep_ws_det_ext_pull hm_ext
+  have hm1 : ((fun m => ∃ ext : List (BitVec 64), ext.length = 288 ∧ array64 work_base ext m) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m' :=
+    sep_mono (fun _ hr => region_to_array64 288 (by decide) hr) (by fperm hm')
+  obtain ⟨ext, hm2⟩ := sep_ex_l.mp hm1
+  obtain ⟨hext_len, hm3⟩ := sep_pure_l.mp hm2
   have heq_base : hp - 2304#64 = work_base := BitVec.add_sub_cancel work_base 2304#64
-  have hm'_wm : (bytes cnf_ptr cnfBytes ⋆ Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-      initStateArrsMem hd (avail - 2304) a ⋆ R) m' := by
-    rw [heq_base]; exact hm'_ext
+  have hm'_wm : (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
+      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m' := by
+    rw [heq_base]; fperm hm3
   c0_hcall hTiers
   let rf := (bytes hp ((FullHdr.toBytes hd).take 560) ⋆
     bytes (hp + 568#64) ((FullHdr.toBytes hd).drop 568) ⋆
     (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R))
-  have hwm : (wmMem false hp hd.switched ext ⋆ rf) m' := by
-    have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp ext
-      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m'
-    exact heq.mp (sep_ws_det_for_hdr hm'_wm)
+  have hwm : (wmMem false hp hd.switched ext ⋆ rf) m' :=
+    (congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp ext _) m').mp hm'_wm
   refine ⟨hd.switched, ext, rf, hext_len, hwm, ?_⟩
   intro m'' hm''
   have hm''_hdr : (bytes cnf_ptr cnfBytes ⋆ array64 work_base (m6InitExt hd.switched) ⋆
       Eq (hd.At hp) ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R) m'' := by
-    have heq := congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp (m6InitExt hd.switched)
-      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m''
-    have hm2 := heq.mpr hm''
+    have hm2 := (congrFun (Proofs.Tiers.hdr_ext_to_wmMem_false hd hp (m6InitExt hd.switched)
+      (bytes cnf_ptr cnfBytes ⋆ initStateArrsMem hd (avail - 2304) a ⋆ R)) m'').mpr hm''
     rw [heq_base] at hm2
-    exact sep_ws_det_from_hdr hm2
+    fperm hm2
   have hext'_len : (m6InitExt hd.switched).length = 288 := by
     rw [Proofs.Tiers.m6InitExt_len]; rfl
   c0_hfast_nogrp
@@ -898,7 +802,7 @@ private theorem kissat_init_workspace_det_wp (ρ₁ : Placement) :
     c0_hfast_nogrp
     · exact Bool.noConfusion hc
     · have hm_merged : (bytes cnf_ptr cnfBytes ⋆ region work_base avail.toNat ⋆ R) m' := by
-        rw [hreg]; exact sep_ws_det_merge hm'
+        rw [hreg]; fperm hm'
       exact hFail m' hm_merged (Or.inr fun mv nc rest hp_ => by
         have hlt := hNoHdr mv nc rest hp_
         rw [hrem_to] at hlt
@@ -908,18 +812,6 @@ private theorem kissat_init_workspace_det_wp (ρ₁ : Placement) :
     c0_hfast_nogrp
     · exact init_ws_det_tiers_full hTiers hav3456 dynArr hsOk hm' hOk
     · exact Bool.noConfusion hc
-
-private theorem bv64_ugt_sub_allOnes_false_det (a b : BitVec 64)
-    (hfit : a.toNat + b.toNat < 2 ^ 64) : (~~~0#64 - a).ult b = false := by
-  have hle : a ≤ ~~~0#64 := by
-    rw [BitVec.le_def]; have := a.isLt; have : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
-  have hsub : (~~~0#64 - a).toNat = 2 ^ 64 - 1 - a.toNat := by
-    rw [BitVec.toNat_sub_of_le hle]; have : (~~~0#64 : BitVec 64).toNat = 2 ^ 64 - 1 := by decide
-    omega
-  change decide ((~~~0#64 - a) < b) = false
-  rw [decide_eq_false_iff_not, BitVec.lt_def, hsub]
-  omega
 
 private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
     ∀ xs m Q X, detSolveBytesSeededSpec ρ₁ xs m Q X →
@@ -970,11 +862,11 @@ private theorem kissat_solve_bytes_seeded_det_wp (ρ₁ : Placement) :
   · intro hw0; c0_hstraight; exact hret0 (fun ⟨_, _, _, _, hw, _⟩ => hw hw0)
   intro _; c0_hstraight
   refine wp_jnz_false ?_ ?_
-  · exact bv64_ugt_sub_allOnes_false_det cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
+  · exact Proofs.Search.bv64_ugt_sub_allOnes_false cnf_ptr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hfit_cnf)
   c0_hstraight
   refine wp_jnz_false ?_ ?_
-  · exact bv64_ugt_sub_allOnes_false_det work_ptr (BitVec.ofNat 64 wlen)
+  · exact Proofs.Search.bv64_ugt_sub_allOnes_false work_ptr (BitVec.ofNat 64 wlen)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hfit_w)
   c0_hstraight
   refine wp_jnz_iff (wlen < alignPad work_ptr + 3456) ?_ ?_ ?_

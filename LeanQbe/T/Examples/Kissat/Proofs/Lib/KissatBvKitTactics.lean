@@ -8,13 +8,7 @@ import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public meta import Lean.Elab.Tactic
-import LeanQbe.T.Logic.BitVec
-import LeanQbe.T.Logic.FrameCalc.WnfTactics
-import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public meta import Lean.Elab.Tactic.Grind.Basic
-import LeanQbe.T.Logic.BitVec
-import LeanQbe.T.Logic.FrameCalc.WnfTactics
-import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 public meta import Lean.Elab.Tactic.Omega
 public meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 public meta import LeanQbe.T.Logic.FrameCalc.WnfTacticsCore

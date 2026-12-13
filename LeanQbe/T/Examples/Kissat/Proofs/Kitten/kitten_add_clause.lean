@@ -795,7 +795,7 @@ private theorem k2_add_finish {P : (Nat → Bool) → Prop} {hp cap pScr pGu lit
     have hm1 : ((array (t := i32) pScr (scr.take L.k6Base) ⋆ kittenMem E (E.cap.kPtr pScr) ks') ⋆
         (array (t := i64) (hp + 32#64) hdrTail ⋆
           (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆ R)))) m' :=
-      sep_cast hm' (by rw [hEcap]; dsimp only [Rfr]; ac_rfl)
+      sep_cast hm' (by rw [hEcap]; dsimp only [Rfr]; fperm)
     rw [kitten_append_eq_array_scratch hE (by rw [hEcap]; exact htk_len) hsh'] at hm1
     fperm hm1
   have hgu_len33 : 33 < gu.length := by rw [hpre.gu_len]; decide
@@ -1056,7 +1056,7 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
               dsimp only
               have hm3_xs : (array (t := i32) lits_ptr xs ⋆
                   (kittenMem E kPtr { stM with ticks := tk' } ⋆ Rother)) m3 :=
-                sep_cast hm3 (by dsimp only [Rfr]; ac_rfl)
+                sep_cast hm3 (by dsimp only [Rfr]; fperm)
               clear hm3
               sym =>
                 fsteps_nogrp
@@ -1078,7 +1078,7 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hWatch
                   refine ⟨E, { stM with ticks := tk' }, Rfr, hE, { hstM_sh with }, hmv, hmc,
                     hnc_lt, hxl0, hxl1, hwt0, hwt1,
-                    sep_cast hm3_xs (by dsimp only [Rfr]; ac_rfl),
+                    sep_cast hm3_xs (by dsimp only [Rfr]; fperm),
                     fun m4 hm4 => ?_⟩
                   dsimp only
                   have hpost := k2_add_clause_ge2_post (L := E.cap) (P := P) (tk' := tk')
@@ -1672,7 +1672,7 @@ private theorem k2_add_dispatch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             let Rother := array (t := i32) pScr (scr.take L.k6Base) ⋆
               (array (t := i64) (hp + 32#64) hdrTail ⋆ (array (t := i32) pGu gu' ⋆ R))
             have hmK' : (kittenMem E kPtr ks ⋆ (array (t := i32) lits_ptr xs ⋆ Rother)) m1 :=
-              sep_cast hmK0 (by dsimp only [Rfr, Rother]; ac_rfl)
+              sep_cast hmK0 (by dsimp only [Rfr, Rother]; fperm)
             have hmAdd : K2AddMem E kPtr ks (array (t := i32) lits_ptr xs ⋆ Rother) m1 :=
               Eq.mp (congrFun (kittenMem_eq_add_fr E kPtr ks _) m1) hmK'
             have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hsh.hdrTail_len
@@ -1706,7 +1706,7 @@ private theorem k2_add_dispatch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     fsteps_nogrp
                     ftactic =>
                       exact hfinish true { ks with incons := 1#32, ticks := tk' }
-                        (sep_cast hm2 (by dsimp only [Rfr, Rother]; ac_rfl))
+                        (sep_cast hm2 (by dsimp only [Rfr, Rother]; fperm))
                         (kittenAddTicks_preserves_inv
                           (kittenSetIncons_preserves_inv hinvL hunsat) tk')
                         hmv_ks hsync hlvl0 rfl rfl rfl
@@ -1825,7 +1825,7 @@ private theorem k2_add_post_gu {Γ : Env} {Q : Post [.bool]} {X : XPost}
       { hsh1 with } rfl ⟨rfl, rfl, hlvl0, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl⟩ hsz1 h0_xs hgu'_33
       hhwm0' hhwm_rel' hinv1 hsync1 hbnd1
-      (sep_cast hm2 (by dsimp only [Rfr, Rother]; ac_rfl)) hfinish
+      (sep_cast hm2 (by dsimp only [Rfr, Rother]; fperm)) hfinish
   · rw [← hkPtr_def] at hmK' hfinish ⊢
     clear hm1
     sym =>

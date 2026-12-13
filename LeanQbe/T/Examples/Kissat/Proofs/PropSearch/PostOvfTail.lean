@@ -57,16 +57,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 2. Flush Separation & Composition Helpers -/
 
-private theorem t_perm_uncarve {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (H ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R)))))) m) :
-    (H ⋆ (((A ⋆ (B ⋆ (C ⋆ D))) ⋆ E) ⋆ R)) m := by
-  framecalc
-
-private theorem t_perm_carve {H A B C D E R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (H ⋆ (((A ⋆ (B ⋆ (C ⋆ D))) ⋆ E) ⋆ R)) m) :
-    (H ⋆ (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ R)))))) m := by
-  framecalc
-
 private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
     {vs : ArrVals} {wvec' wstk' wsort' : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -102,7 +92,7 @@ private theorem flushMem_to_propSearch {hp : BitVec 64} {h0 hMem h : FullHdr}
     ArrSet.congr_hdr hc_h (as := propSearchArrs.filter (· ∉ delayedFlushArrs))
   rw [propSearchArrs_carve_delayedFlush h vs', ← hdel_eq, hdel_arr, ← hrem_hdr, hrem_vals,
     sep_assoc]
-  exact t_perm_uncarve hm
+  fperm hm
 
 private theorem propSearch_to_flushMemCfg {hp : BitVec 64} {hMem h0 : FullHdr}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -118,7 +108,8 @@ private theorem propSearch_to_flushMemCfg {hp : BitVec 64} {hMem h0 : FullHdr}
       ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
     rfl
   rw [propSearchArrs_carve_delayedFlush h0 vs, hdel_eq, sep_assoc] at hm
-  exact t_perm_carve hm
+  dsimp only [FlushMemCfg]
+  fperm hm
 
 private theorem flushTail_slow_call {hp di : BitVec 64} {F_cur : List (List Nat)}
     {hMem h0 hL : FullHdr} {vs0 : ArrVals} {idx dlen skip_lit : Nat}
@@ -227,23 +218,13 @@ private abbrev TailFastMem (ctx : PropStaticCtx) (wstkPtr : BitVec 64) (hMem h0 
 
 fc_unfold TailFastMem
 
-private theorem t_perm_flush_to_fast {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m) :
-    (B ⋆ (C ⋆ (E ⋆ (A ⋆ (D ⋆ F))))) m := by
-  framecalc
-
-private theorem t_perm_fast_to_flush {A B C D E F : Mem 64 → Prop} {m : Mem 64}
-    (hm : (B ⋆ (C ⋆ (E ⋆ (A ⋆ (D ⋆ F))))) m) :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ F))))) m := by
-  framecalc
-
 private theorem t_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by
-  framecalc
+  fperm hm
 
 private theorem t_perm3 {A B C D : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by
-  framecalc
+  fperm hm
 
 private theorem tailFastMem_of_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
     {hMem h0 : FullHdr} {wvec wstk wsort del : List (BitVec 32)} {Rrem : Mem 64 → Prop}
@@ -253,7 +234,8 @@ private theorem tailFastMem_of_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
     TailFastMem ctx wstkPtr hMem h0 wvec wstk wsort del Rrem m := by
   dsimp only [FlushMemCfg] at hm
   rw [← hctx_wv, ← hwstk, ← hctx_del] at hm
-  exact t_perm_flush_to_fast hm
+  dsimp only [TailFastMem, TailHdrBox]
+  fperm hm
 
 private theorem tailFastMem_to_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
     {hMem h0 : FullHdr} {wvec wstk wsort del : List (BitVec 32)} {Rrem : Mem 64 → Prop}
@@ -263,23 +245,8 @@ private theorem tailFastMem_to_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
     FlushMemCfg ctx.hp hMem h0 wvec wstk wsort del Rrem m := by
   dsimp only [TailFastMem, TailHdrBox] at hm
   rw [hctx_wv, hwstk, hctx_del] at hm
-  exact t_perm_fast_to_flush hm
-
-private theorem t_bv64_add1_eq_lt {w : BitVec 64} {n : Nat}
-    (h1 : w.toNat + 1 < n) (hn : n < 2 ^ 61) :
-    (w + 1#64).toNat = w.toNat + 1 ∧ (w + 1#64).toNat < n := by
-  have heq : (w + 1#64).toNat = w.toNat + 1 :=
-    bv64_add1_toNat (Nat.lt_trans h1 (Nat.lt_trans hn (by decide)))
-  exact ⟨heq, heq.symm ▸ h1⟩
-
-private theorem t_bv64_u32_add_eq {a b : BitVec 32} :
-    (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-  have ha : a.toNat < 2 ^ 64 := Nat.lt_trans a.isLt (by decide)
-  have hb : b.toNat < 2 ^ 64 := Nat.lt_trans b.isLt (by decide)
-  have hab : a.toNat + b.toNat < 2 ^ 64 :=
-    Nat.lt_trans (Nat.add_lt_add a.isLt b.isLt) (by decide)
-  simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
-    Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hab]
+  dsimp only [FlushMemCfg]
+  fperm hm
 
 private c0_subexpr_slice! tHead from flushDelayedTailExpr at []
   cut [kPos at [to_jnz, jnzT], kZero at [to_jnz, jnzF]]
@@ -421,7 +388,7 @@ private theorem tEndSt1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
     wp Γ Q X (tEndSt1 wstkPtr wl ow cr kSt2) ml := by
   have hwl1_ws : wl.toNat + 1 < wstk.length := hwl2_ws
   have hwl0_ws : wl.toNat < wstk.length := Nat.lt_trans (Nat.lt_succ_self _) hwl1_ws
-  obtain ⟨hwl1_eq, hwl1_bd⟩ := t_bv64_add1_eq_lt hwl1_ws hws_lt61
+  obtain ⟨hwl1_eq, hwl1_bd⟩ := Lib.KissatBvKit.bv64_add1_eq_lt hwl1_ws hws_lt61
   have _ := hwl0_ws; have _ := hwl1_eq; have _ := hwl1_bd
   unfold tEndSt1
   sym =>
@@ -460,11 +427,11 @@ private theorem tSentinelLds_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Me
     (hFail : kJ8 () ml) :
     wp Γ Q X (tSentinelLds wstkPtr (BitVec.setWidth 64 off_bv)
       (BitVec.setWidth 64 sz_bv) kJ8 kStore) ml := by
-  have hsum := t_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum := Lib.KissatBvKit.bv32_set64_sum_toNat_uncond (a := off_bv) (b := sz_bv)
   have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
     hsum.symm ▸ h0_bd
   obtain ⟨hsum1, hsum1_bd⟩ :=
-    t_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+    Lib.KissatBvKit.bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
       (hsum.symm ▸ h1_bd) hws_lt61
   have _ := hsum; have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
   unfold tSentinelLds
@@ -492,11 +459,11 @@ private theorem tSentinelSt1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Me
       wp Γ Q X kSt2 m') :
     wp Γ Q X (tSentinelSt1 wstkPtr ow cr (BitVec.setWidth 64 off_bv)
       (BitVec.setWidth 64 sz_bv) kSt2) ml := by
-  have hsum := t_bv64_u32_add_eq (a := off_bv) (b := sz_bv)
+  have hsum := Lib.KissatBvKit.bv32_set64_sum_toNat_uncond (a := off_bv) (b := sz_bv)
   have hsum0_bd : (BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv).toNat < wstk.length :=
     hsum.symm ▸ h0_bd
   obtain ⟨hsum1, hsum1_bd⟩ :=
-    t_bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
+    Lib.KissatBvKit.bv64_add1_eq_lt (w := BitVec.setWidth 64 off_bv + BitVec.setWidth 64 sz_bv)
       (hsum.symm ▸ h1_bd) hws_lt61
   have _ := hsum0_bd; have _ := hsum1; have _ := hsum1_bd
   unfold tSentinelSt1

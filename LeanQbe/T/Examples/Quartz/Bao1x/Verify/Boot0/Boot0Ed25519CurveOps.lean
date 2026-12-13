@@ -946,7 +946,7 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
         show (fun i => stkW (3 + (10 + i))) = fun i => stkW (13 + i) from
           funext fun i => by congr 1; omega,
         show (fun i => stkW (3 + (10 + (10 + i)))) = fun i => stkW (23 + i) from
-          funext fun i => by congr 1; omega]; ac_rfl
+          funext fun i => by congr 1; omega]; sep_perm
   have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 28 →
       WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
     wordNoWrap_offset (off := o) (m := m) hVStk hm ho
@@ -995,10 +995,8 @@ theorem bao1xBoot0_ed_as_projective_niels_correct (env : MmioEnv 32)
         cb.memcpyStack (fun i => calW (calWords - cb.memcpyStack + i))).asSep ⋆
       rS 3 stk3 ⋆ rI 10 yW ⋆
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM1) := by
-    have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM1] at hM ⊢
-    have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 3 stk3 ⋆ rI 10 yW ⋆ frM1 := by
-      dsimp only [frM1]; fperm hM
-    dsimp only [rC] at hM'; rw [hSpEqM1, sep_rot3] at hM'; exact hM'
+    have hM := hAt1'.2.2.2.2.2; dsimp -failIfUnchanged only [fr0, frM1, rC] at hM ⊢
+    rw [hSpEqM1] at hM; fperm hM
   obtain ⟨_, st2, tW1, s0W1, hB1, hL1, hPc2, hSp2, hC2', hM2', hs0Eq1⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM1)
       _ (spF + BitVec.ofNat 32 (4 * 3)) (pIn + BitVec.ofNat 32 (4 * 10)) _ stk3 yW 0x6001_11a6#32
@@ -1247,10 +1245,8 @@ theorem bao1xBoot0_proj_double_correct (env : MmioEnv 32)
       (CryptoRegionV2.word (spCal + BitVec.ofNat 32 (4 * (calWords - 68))) 68
         (fun i => calW (calWords - 68 + i))).asSep ⋆ rTmp (fun i => stkW (62 + i)) ⋆ rI 0 xW ⋆
       ((CryptoRegionV2.word spCal (calWords - 68) calW).asSep ⋆ frS0) := by
-    have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frS0] at hM ⊢
-    have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rTmp (fun i => stkW (62 + i)) ⋆ rI 0 xW ⋆ frS0 := by
-      dsimp only [frS0]; fperm hM
-    dsimp only [rC] at hM'; rw [hSpEqS0, sep_rot3] at hM'; exact hM'
+    have hM := hAt1'.2.2.2.2.2; dsimp -failIfUnchanged only [fr0, frS0, rC] at hM ⊢
+    rw [hSpEqS0] at hM; fperm hM
   obtain ⟨st2, tW0, tmpW0, hB1, hL1, hPc2, hSp2, hC2', hM2', hXLo, hXHi, hXB63, hXMod⟩ :=
     bao1xBoot0_fe2625_square_internal_correct env st1
       ((CryptoRegionV2.word spCal (calWords - 68) calW).asSep ⋆ frS0) _

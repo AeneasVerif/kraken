@@ -30,7 +30,7 @@ public theorem staticAgree_refl (avoidIds : List Nat) (ctx : RcCtx) :
     StaticAgree avoidIds ctx ctx :=
   ⟨fun _ _ h => ⟨h, rfl⟩, fun _ hp _ => ⟨hp, rfl⟩⟩
 
-@[expose] public def CtxLiveTyBack (c1 c2 : RcCtx) : Prop :=
+private def CtxLiveTyBack (c1 c2 : RcCtx) : Prop :=
   (c1.vars.map RcVar.id).Nodup →
     (c2.vars.map RcVar.id).Nodup ∧
     (∀ z, (c2.get? z).map (·.ty) = (c1.get? z).map (·.ty) ∧
@@ -91,7 +91,7 @@ public theorem invalidateChildren_live_ty_back (ctx : RcCtx)
   · simp only [RcCtx.invalidateChildren, List.mem_filter] at hp; exact hp.1
 
 /-- Type and backward-liveness preservation through `RcCtx.put`. -/
-public theorem put_same_ty_live {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
+private theorem put_same_ty_live {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     {x : Nat} {v : RcVar} (v' : RcVar) (hg : ctx.get? x = some v) (hid : v'.id = v.id)
     (hty : v'.ty = v.ty) (hl : v'.isLive = true → v.isLive = true) (z : Nat) :
     ((ctx.put v').get? z).map (·.ty) = (ctx.get? z).map (·.ty) ∧
@@ -108,58 +108,28 @@ public theorem put_same_ty_live {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nod
   · simp [hz]
 
 /-- Type and backward-liveness preservation through `RcCtx.consumeVar`. -/
-public theorem consumeVar_live_ty_back {ctx ctx' : RcCtx} {x n : Nat}
+private theorem consumeVar_live_ty_back {ctx ctx' : RcCtx} {x n : Nat}
     (hcons : ctx.consumeVar x n = Except.ok ctx') : CtxLiveTyBack ctx ctx' := by
   intro hnd
-  unfold RcCtx.consumeVar at hcons
-  cases hg : ctx.get? x with
-  | none => rw [hg] at hcons; cases hcons
-  | some v =>
-    rw [hg] at hcons
-    by_cases hnp : (v.noRc || v.persistent) = true
-    · simp [hnp, pure, Except.pure] at hcons; cases hcons
-      exact ⟨hnd, fun _ => ⟨rfl, id⟩, fun _ hp => hp⟩
-    · simp only [hnp, Bool.false_eq_true, ↓reduceIte] at hcons
-      by_cases hn0 : (n == 0) = true
-      · simp [hn0, pure, Except.pure] at hcons; cases hcons
-        exact ⟨hnd, fun _ => ⟨rfl, id⟩, fun _ hp => hp⟩
-      · simp only [hn0, Bool.false_eq_true, ↓reduceIte] at hcons
-        by_cases hlt : v.owned < n
-        · simp [hlt] at hcons
-        · simp only [hlt, ↓reduceIte, pure, Except.pure] at hcons
-          let v' : RcVar := {
-            id := v.id, ty := v.ty, noRc := v.noRc, persistent := v.persistent,
-            owned := v.owned - n, borrowed := v.borrowed, parent? := v.parent?,
-            excl := if (v.owned - n == 0) = true then false else v.excl,
-            resetTok := if (v.owned - n == 0) = true then false else v.resetTok }
-          have hlback : v'.isLive = true → v.isLive = true := fun hl => by
-            dsimp only [v'] at hl
-            by_cases hno : v.noRc = true
-            · simp [RcVar.isLive, hno]
-            · by_cases hp : v.persistent = true
-              · simp [RcVar.isLive, hp]
-              · by_cases hb : v.borrowed = true
-                · simp [RcVar.isLive, hb]
-                · by_cases hrt : v.resetTok = true
-                  · simp [RcVar.isLive, hrt]
-                  · have hgt : 0 < v.owned := by
-                      by_cases hze : (v.owned - n == 0) = true
-                      · have hez := beq_iff_eq.mp hze
-                        simp [RcVar.isLive, hno, hp, hb, hze] at hl
-                        omega
-                      · have hne : v.owned - n ≠ 0 := fun h => hze (by simp [h])
-                        omega
-                    simp [RcVar.isLive, hgt]
-          have hndP := RcCtx.put_nodup hnd v'
-          have hput : CtxLiveTyBack ctx (ctx.put v') := fun _ =>
-            ⟨hndP, fun z => put_same_ty_live hnd v' hg rfl rfl hlback z, fun _ hp => hp⟩
-          split at hcons <;> cases hcons
-          · obtain ⟨_, hty1, _⟩ := hput hnd
-            have hinv := invalidateChildren_live_ty_back (ctx.put v') hndP x
-            refine ⟨(hinv 0).1, fun z => ?_, fun p hp => (hput hnd).2.2 p ((hinv 0).2.2.2 p hp)⟩
-            obtain ⟨_, hti, hli, _⟩ := hinv z
-            exact ⟨hti.trans (hty1 z).1, fun h => (hty1 z).2 (hli h)⟩
-          · exact hput hnd
+  rcases consumeVar_eq_ok_cases hcons with
+    ⟨v, hg, ⟨_, rfl⟩ | ⟨_, _, _, hn_pos, hle, hinv_cases⟩⟩
+  · exact ⟨hnd, fun _ => ⟨rfl, id⟩, fun _ hp => hp⟩
+  · let v' : RcVar :=
+      { v with owned := v.owned - n
+               excl := if v.owned - n == 0 then false else v.excl
+               resetTok := if v.owned - n == 0 then false else v.resetTok }
+    have hlback : v'.isLive = true → v.isLive = true :=
+      fun _ => by simp [RcVar.isLive, show 0 < v.owned by omega]
+    have hndP := RcCtx.put_nodup hnd v'
+    have hput : CtxLiveTyBack ctx (ctx.put v') := fun _ =>
+      ⟨hndP, fun z => put_same_ty_live hnd v' hg rfl rfl hlback z, fun _ hp => hp⟩
+    rcases hinv_cases with ⟨_, rfl⟩ | ⟨_, rfl⟩
+    · obtain ⟨_, hty1, _⟩ := hput hnd
+      have hinv := invalidateChildren_live_ty_back (ctx.put v') hndP x
+      refine ⟨(hinv 0).1, fun z => ?_, fun p hp => (hput hnd).2.2 p ((hinv 0).2.2.2 p hp)⟩
+      obtain ⟨_, hti, hli, _⟩ := hinv z
+      exact ⟨hti.trans (hty1 z).1, fun h => (hty1 z).2 (hli h)⟩
+    · exact hput hnd
 
 private theorem applyArgs_live_ty_back {ctx ctx' : RcCtx} {as : List LcArg} {bs : List Bool}
     (ha : ctx.applyArgs as bs = Except.ok ctx') : CtxLiveTyBack ctx ctx' :=

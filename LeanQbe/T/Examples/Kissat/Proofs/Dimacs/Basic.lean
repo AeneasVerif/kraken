@@ -60,11 +60,6 @@ public theorem i8_sext32_slt_zero (b : UInt8) :
     (b.toBitVec.signExtend 32).slt 0#32 = i8ByteNeg b := by
   grind [i8ByteNeg, BitVec.slt]
 
-private theorem bv64_add_ofNat_toNat {base : BitVec 64} {n : Nat}
-    (h : base.toNat + n < 2 ^ 64) :
-    (base + BitVec.ofNat 64 n).toNat = base.toNat + n := by
-  grind
-
 private theorem cursor_ult_eq {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
     (base + BitVec.ofNat 64 i).ult (base + BitVec.ofNat 64 n) = decide (i < n) := by

@@ -120,6 +120,174 @@ theorem wp_store_float_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (f
     wp Γ Q X (.store v a cont) m :=
   ⟨hok, (storeMem_float_eq hf) ▸ hk⟩
 
+/-! ### Compact `bytes`-native load/store rules (zero `of_decide_eq_true`, single framing proof) -/
+
+theorem ty_bytes_le_u64_1 : (1 : Nat) ≤ 2 ^ 64 := by decide
+theorem ty_bytes_le_u64_2 : (2 : Nat) ≤ 2 ^ 64 := by decide
+theorem ty_bytes_le_u64_4 : (4 : Nat) ≤ 2 ^ 64 := by decide
+theorem ty_bytes_le_u64_8 : (8 : Nat) ≤ 2 ^ 64 := by decide
+
+theorem loadVal_bits_of_bytes {n : Nat} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a bs ⋆ R) m) (hl : bs.length = (Ty.bits n).bytes)
+    (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some (BitVec.ofInt n (Int.ofBytes bs)) :=
+  loadVal_bits_of_sep h hl hw
+
+theorem loadVal_toBytes_bv_of_bytes {n : Nat} {m : Mem 64} {a : BitVec 64} {x : BitVec n}
+    {R : Mem 64 → Prop} (h : (bytes a (Int.toBytes (Ty.bits n).bytes x.toInt) ⋆ R) m)
+    (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some x :=
+  loadVal_toBytes_bv_of_sep h hw
+
+theorem loadVal_toBytes_bv_of_bytes_eq {n : Nat} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec n} {R : Mem 64 → Prop} (h : (bytes a bs ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.bits n).bytes x.toInt) (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some x :=
+  loadVal_toBytes_bv_of_sep_eq h heq hw
+
+theorem loadVal_toBytes_nat_bv_of_bytes {n : Nat} {m : Mem 64} {a : BitVec 64} {x : BitVec n}
+    {R : Mem 64 → Prop} (h : (bytes a (Int.toBytes (Ty.bits n).bytes (x.toNat : Int)) ⋆ R) m)
+    (hw : (Ty.bits n).bytes ≤ 2 ^ 64) :
+    loadVal m (.bits n) a = some x := by
+  rw [loadVal_bits_of_bytes h (Int.toBytes_length _ _) hw]
+  have hfit : n ≤ 8 * (Ty.bits n).bytes := by simp only [Ty.bytes, Ty.size]; omega
+  have hlt : x.toNat < 2 ^ (8 * (Ty.bits n).bytes) :=
+    Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) hfit)
+  have hmod : (x.toNat : Int) % (2 : Int) ^ (8 * (Ty.bits n).bytes) = (x.toNat : Int) := by
+    have hltI : (x.toNat : Int) < (2 : Int) ^ (8 * (Ty.bits n).bytes) := by exact_mod_cast hlt
+    exact Int.emod_eq_of_lt (Int.natCast_nonneg _) hltI
+  rw [ofBytes_toBytes, Int.take, hmod, BitVec.ofInt_natCast, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
+theorem loadVal_singleton_u8_of_bytes {m : Mem 64} {a : BitVec 64} {b : UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a [b] ⋆ R) m) :
+    loadVal m i8 a = some b.toBitVec := by
+  rw [loadVal_bits_of_bytes (n := 8) h rfl ty_bytes_le_u64_1]
+  simp [Int.ofBytes]
+
+theorem loadVal_bytes_getD_u8 {m : Mem 64} {a : BitVec 64} {bs : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} (h : (bytes a ((bs.drop off).take 1) ⋆ R) m)
+    (hl : ((bs.drop off).take 1).length = 1) :
+    loadVal m i8 a = some (bs.getD off 0).toBitVec := by
+  rw [loadVal_bits_of_bytes (n := 8) h hl ty_bytes_le_u64_1]
+  have hoff : off < bs.length := by
+    simp only [List.length_take, List.length_drop] at hl; omega
+  have hdt : (bs.drop off).take 1 = [bs[off]] := by
+    rw [List.drop_eq_getElem_cons hoff, List.take_succ_cons, List.take_zero]
+  rw [hdt]
+  simp [Int.ofBytes, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hoff]
+
+theorem loadVal_bytes_getD_u8_zero {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a (bs.take 1) ⋆ R) m)
+    (hl : (bs.take 1).length = 1) :
+    loadVal m i8 a = some (bs.getD 0 0).toBitVec :=
+  loadVal_bytes_getD_u8 (off := 0) (by simpa using h) (by simpa using hl)
+
+theorem loadVal_float_of_bytes {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a bs ⋆ R) m) (hl : bs.length = (Ty.float f).bytes)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some (BitVec.ofInt f.width (Int.ofBytes bs)) :=
+  loadVal_float_of_sep h hl hw
+
+theorem loadVal_toBytes_float_of_bytes {f : Fmt} {m : Mem 64} {a : BitVec 64} {x : BitVec f.width}
+    {R : Mem 64 → Prop} (h : (bytes a (Int.toBytes (Ty.float f).bytes x.toInt) ⋆ R) m)
+    (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x :=
+  loadVal_toBytes_float_of_sep h hw
+
+theorem loadVal_toBytes_float_of_bytes_eq {f : Fmt} {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {x : BitVec f.width} {R : Mem 64 → Prop} (h : (bytes a bs ⋆ R) m)
+    (heq : bs = Int.toBytes (Ty.float f).bytes x.toInt) (hw : (Ty.float f).bytes ≤ 2 ^ 64) :
+    loadVal m (.float f) a = some x :=
+  loadVal_toBytes_float_of_sep_eq h heq hw
+
+theorem wp_store_bits_sep_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (n k : Nat)
+    (v : Arg Val (.bits n)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hn : n = 8 * k) (hw : k ≤ 2 ^ 64)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = k)
+    (hk : (bytes a.val (Int.toBytes k v.val.toInt) ⋆ R) (Mem.storeInt m a.val k v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m := by
+  subst hn
+  have hkB : (Ty.bits (8 * k)).bytes = k := by simp only [Ty.bytes, Ty.size]; omega
+  have hok : storeOk m (.bits (8 * k)) a.val :=
+    storeOk_of_sep hmem (hkB.symm ▸ hlen) (hkB.symm ▸ hw)
+  have hst : (bytes a.val (Int.toBytes k v.val.toInt) ⋆ R)
+      (Mem.storeInt m a.val k v.val.toInt) :=
+    Mem.storeInt_sep a.val k bs R m ⟨hmem, hlen⟩ v.val.toInt
+  exact wp_store_bits_of Γ Q X (8 * k) k v a cont m rfl hok (hk hst)
+
+theorem wp_store_float_sep_of {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost) (f : Fmt) (k : Nat)
+    (v : Arg Val (.float f)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hf : f.width = 8 * k) (hw : k ≤ 2 ^ 64)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = k)
+    (hk : (bytes a.val (Int.toBytes k v.val.toInt) ⋆ R) (Mem.storeInt m a.val k v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val k v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m := by
+  have hkB : (Ty.float f).bytes = k := by
+    cases f <;> simp only [Fmt.width, Ty.bytes, Ty.size] at hf ⊢ <;> omega
+  have hok : storeOk m (.float f) a.val :=
+    storeOk_of_sep hmem (hkB.symm ▸ hlen) (hkB.symm ▸ hw)
+  have hst : (bytes a.val (Int.toBytes k v.val.toInt) ⋆ R)
+      (Mem.storeInt m a.val k v.val.toInt) :=
+    Mem.storeInt_sep a.val k bs R m ⟨hmem, hlen⟩ v.val.toInt
+  exact wp_store_float_of Γ Q X f k v a cont m hf hok (hk hst)
+
+theorem wp_store_i8_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val i8) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 1)
+    (hk : (bytes a.val (Int.toBytes 1 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 1 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 1 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_bits_sep_of Γ Q X 8 1 v a cont m bs R rfl ty_bytes_le_u64_1 hmem hlen hk
+
+theorem wp_store_i16_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val i16) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 2)
+    (hk : (bytes a.val (Int.toBytes 2 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 2 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 2 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_bits_sep_of Γ Q X 16 2 v a cont m bs R rfl ty_bytes_le_u64_2 hmem hlen hk
+
+theorem wp_store_i32_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val i32) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 4)
+    (hk : (bytes a.val (Int.toBytes 4 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 4 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 4 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_bits_sep_of Γ Q X 32 4 v a cont m bs R rfl ty_bytes_le_u64_4 hmem hlen hk
+
+theorem wp_store_i64_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val i64) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 8)
+    (hk : (bytes a.val (Int.toBytes 8 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 8 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 8 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_bits_sep_of Γ Q X 64 8 v a cont m bs R rfl ty_bytes_le_u64_8 hmem hlen hk
+
+theorem wp_store_f32_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val (.float .s)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 4)
+    (hk : (bytes a.val (Int.toBytes 4 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 4 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 4 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_float_sep_of Γ Q X .s 4 v a cont m bs R rfl ty_bytes_le_u64_4 hmem hlen hk
+
+theorem wp_store_f64_sep {rs : List Ty} (Γ : Env) (Q : Post rs) (X : XPost)
+    (v : Arg Val (.float .d)) (a : Arg Val i64) (cont : Expr Val Cont rs) (m : Mem 64)
+    (bs : List UInt8) (R : Mem 64 → Prop)
+    (hmem : (bytes a.val bs ⋆ R) m) (hlen : bs.length = 8)
+    (hk : (bytes a.val (Int.toBytes 8 v.val.toInt) ⋆ R) (Mem.storeInt m a.val 8 v.val.toInt) →
+      wp Γ Q X cont (Mem.storeInt m a.val 8 v.val.toInt)) :
+    wp Γ Q X (.store v a cont) m :=
+  wp_store_float_sep_of Γ Q X .d 8 v a cont m bs R rfl ty_bytes_le_u64_8 hmem hlen hk
+
 theorem normIdx_toNat_shiftLeft_nat {w : Nat} (x : BitVec w) (n : Nat) :
     (x <<< n).toNat = (2 ^ n * x.toNat) % 2 ^ w := by
   rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]

@@ -829,7 +829,7 @@ public theorem divmodAfterEqS0_wp {Γ : Env} {Q : Post []} {X : XPost}
               · tactic => exact rfl
               · tactic => exact rfl
         · tactic =>
-            have hlt : d1.toNat < 0xffffffff00000000 := by bv_omega
+            have hlt : d1.toNat < 0xffffffff00000000 := by wnf_omega
             intro h0
             have h0' := congrArg BitVec.toNat h0
             rw [BitVec.toNat_add, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h0'
@@ -853,7 +853,7 @@ public theorem divmodAfterEqS0_wp {Γ : Env} {Q : Post []} {X : XPost}
           sym =>
             fsteps_nogrp
             · tactic =>
-                have hnb1 : nb.toNat = 1 := by bv_omega
+                have hnb1 : nb.toNat = 1 := by wnf_omega
                 have hshl := clz64_shl_eq_mul hbLastElem
                 have hsMod : s.toNat % 64 = s.toNat := Nat.mod_eq_of_lt hsLt64
                 dsimp only [topB, s] at hsMod hshl ⊢
@@ -862,7 +862,7 @@ public theorem divmodAfterEqS0_wp {Γ : Env} {Q : Post []} {X : XPost}
                 · rw [hshl]; exact hclz.2.1
                 · simp only [hnb1, or_true, ↓reduceIte, Nat.add_zero]; exact hshl
             · tactic =>
-                have hnbGe2 : 2 ≤ nb.toNat := by bv_omega
+                have hnbGe2 : 2 ≤ nb.toNat := by wnf_omega
                 have hsPos : 0 < s.toNat := by
                   rcases Nat.eq_zero_or_pos s.toNat with h0 | hp
                   · exact False.elim (hsNe (BitVec.eq_of_toNat_eq h0))

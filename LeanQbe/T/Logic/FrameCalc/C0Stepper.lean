@@ -8,6 +8,7 @@ public import LeanQbe.T.Logic.FrameCalc.HeadCore
 public meta import LeanQbe.T.Logic.FrameCalc.HeadCore
 public import LeanQbe.T.Logic.FrameCalc.Std.Loop
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperTactics
+public meta import LeanQbe.T.Logic.FrameCalc.C0StepperFcallTactics
 public meta import LeanQbe.T.Logic.FrameCalc.C0StepperCore
 
 /-!

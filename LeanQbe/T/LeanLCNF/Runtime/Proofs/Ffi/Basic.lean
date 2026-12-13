@@ -122,7 +122,7 @@ public theorem ffi_nat_sz_bv (len : BitVec 64) (hmax : len.toNat ≤ ffiNatMaxBy
     unfold natSLimbCount ffiNatMaxBytes at *; omega
   change (16#64 : BitVec 64) + 8#64 * BitVec.ofNat 64 (natSLimbCount len.toNat) =
     BitVec.ofNat 64 (16 + 8 * natSLimbCount len.toNat)
-  bv_omega
+  wnf_omega
 
 private theorem ffi_nat_sz_rhs_eq (len : BitVec 64)
     (hmax : len.toNat ≤ ffiNatMaxBytes) (hgt : 7 < len.toNat) :

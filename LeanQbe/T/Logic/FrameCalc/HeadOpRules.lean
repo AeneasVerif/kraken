@@ -56,6 +56,10 @@ theorem head_wp_op1_rbit {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : 
     (ha : a.val = va) (h : W (k (va.reverse, ()))) : W (.let_ (op1 (.rbit n) a) k) :=
   head_wp_rbit ha h
 
+theorem head_wp_op1_bswap {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
+    (ha : a.val = va) (h : W (k (bswapBits va, ()))) : W (.let_ (op1 (.bswap (.bits n)) a) k) :=
+  head_wp_bswap ha h
+
 theorem head_wp_op1_zext {n w : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits w)}
     (ha : a.val = va) (hle : n ≤ w) (h : W (k (va.setWidth w, ()))) :
     W (.let_ (op1 (.zext n w) a) k) := head_wp_zext ha hle h
@@ -153,10 +157,32 @@ theorem head_wp_op2_rotl {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     (h : W (k (va.rotateLeft (vb.toNat % n), ()))) : W (.let_ (op2 (.rotl (.bits n)) a b) k) :=
   head_wp_rotl ha hb h
 
+theorem head_wp_op2_rotl_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c)
+    (h : W (k (va.rotateLeft c, ()))) : W (.let_ (op2 (.rotl (.bits n)) a b) k) :=
+  head_wp_rotl_imm ha hc h
+
 theorem head_wp_op2_rotr {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb)
     (h : W (k (va.rotateRight (vb.toNat % n), ()))) : W (.let_ (op2 (.rotr (.bits n)) a b) k) :=
   head_wp_rotr ha hb h
+
+theorem head_wp_op2_rotr_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c)
+    (h : W (k (va.rotateRight c, ()))) : W (.let_ (op2 (.rotr (.bits n)) a b) k) :=
+  head_wp_rotr_imm ha hc h
+
+theorem head_wp_op3_fshl {n : Nat} {a b c : Arg Val (.bits n)} {va vb vc : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : W (k (((va ++ vb) <<< (vc.toNat % n)).extractLsb' n n, ()))) :
+    W (.let_ (op3 (.fshl n) a b c) k) :=
+  head_wp_fshl ha hb hc h
+
+theorem head_wp_op3_fshr {n : Nat} {a b c : Arg Val (.bits n)} {va vb vc : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : W (k (((va ++ vb) >>> (vc.toNat % n)).extractLsb' 0 n, ()))) :
+    W (.let_ (op3 (.fshr n) a b c) k) :=
+  head_wp_fshr ha hb hc h
 
 theorem head_wp_op2_cmp_bits {o : CmpOp} {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n}
     {k : K1 rs .bool} (ha : a.val = va) (hb : b.val = vb) (h : W (k (o.evalBits va vb, ()))) :

@@ -15,28 +15,31 @@ and M3 instruction-class shards (`AluRefines`, `BranchJumpRefines`, `BranchStrea
 `MulRefines`, `MemWaitHelpers`, `MemRefines`, `DeviceTrapRefines`) into end-to-end single-core
 refinement theorems for the fabricated 1,202-FF `qPicoRv32` Quartz sequential model:
 
-1. `qPicoRv32_refines_stepCore` & `qPicoRv32_refines_stepCore_stream`: single-instruction
-   multi-cycle simulation of `BioIsa.Step.stepCore` across all 12 RV32IMC + Zmmul instruction
-   classes, BIO device registers (`x16..x31`), read/writeback stalls (`PendingWb` and pure-read
-   stalls), traps (`out.trap = 1#1`), and illegal instructions — generalized to arbitrary per-cycle
-   varying `envs : Nat → BioCoreEnv` (advancing `clkCount`, 1-cycle `quantum` pulses) and arbitrary
-   finite `mem_ready = false` bus wait states (`BusLive readys`) across fetch, prefetch, load,
-   store, multiply, and branch phases.
+1. `qPicoRv32_refines_stepCore`, `qPicoRv32_refines_stepCore_stream`, &
+   `qPicoRv32_refines_stepCore_stream_explicit`: single-instruction stuttering multi-cycle
+   simulation of `BioIsa.Step.stepCore` across all 12 RV32IMC + Zmmul instruction classes,
+   BIO device registers (`x16..x31`), read/writeback stalls (`PendingWb` and pure-read stalls),
+   traps (`out.trap = 1#1`), and illegal instructions — generalized to arbitrary per-cycle
+   varying `envs : Nat → BioCoreEnv` (advancing `clkCount`, 1-cycle `quantum` pulses), arbitrary
+   finite `mem_ready = false` bus wait states (`BusLive readys`, dropped when trapped or parked
+   at `CoreAtWbCommit`), and exact per-step timing/sampling contracts (`StreamStepContract`).
 2. `qPicoRv32_wait_stutter_many` & `qPicoRv32_refines_stepCore_with_waits`: arbitrary `mem_ready =
    0` bus wait-state stuttering on instruction fetches.
-3. `qPicoRv32_refines_bioCoreSteps`, `qPicoRv32_refines_bioCoreSteps_constEnv`, &
-   `qPicoRv32_refines_bioCoreSteps_stream`: full multi-step inductive trace refinement over both
-   fixed-`env` lists and silicon-realizable per-cycle `(envs, readys)` streams with monotone
-   chronological sample windows (`StreamSampleAligned`).
+3. `qPicoRv32_refines_bioCoreSteps`, `qPicoRv32_refines_bioCoreSteps_constEnv`,
+   `qPicoRv32_refines_bioCoreSteps_stream`, & `qPicoRv32_refines_bioCoreSteps_stream_explicit`:
+   full multi-step inductive trace refinement over both fixed-`env` lists and silicon-realizable
+   per-cycle `(envs, readys)` streams with explicit 1-cycle post-block sampling
+   (`StreamSampleAlignedExplicit`, enabling 1-cycle `quantum` pulse liveness proofs).
 4. `qPicoRv32_reset_establishes_rel`, `qPicoRv32_reset_establishes_rel_any_mr`,
-   `qPicoRv32_reset_and_run_refines`, `qPicoRv32_reset_and_run_stream_refines`, &
-   `qPicoRv32_trap_reset_recovery`: reset establishment and post-trap recovery directly from
-   fabricated `qPicoRv32.stepFn` (`resetn = 0#1`), plus `coreBoundaryRel_frame_imem` for W3
-   interleaving.
+   `qPicoRv32_reset_and_run_refines`, `qPicoRv32_reset_and_run_stream_refines`,
+   `qPicoRv32_reset_and_run_stream_refines_explicit`, & `qPicoRv32_trap_reset_recovery`:
+   reset establishment and post-trap recovery directly from fabricated `qPicoRv32.stepFn`
+   (`resetn = 0#1`), plus `coreBoundaryRel_frame_imem`.
 5. `qPicoRv32_refines_stepCore_nonvacuous` & `qPicoRv32_refines_stream_silicon_nonvacuous`:
    concrete non-vacuity witnesses on fabricated `qPicoRv32`, including alternating `REGISTER_RAM`
-   wait states, incrementing `clkCount`, 1-cycle `quantum` pulses, `EBREAK` trapping (`trap = 1`),
-   and post-trap reset recovery.
+   wait states, incrementing `clkCount`, 1-cycle `quantum` pulses (proved to release `ADDI x20`
+   and reach `pc = 8#32`, `trapped = true`, `out.trap = 1#1` with sampled `x1`), and post-trap
+   reset recovery.
 -/
 
 set_option autoImplicit false
@@ -416,7 +419,7 @@ prefetch (when `tgtPc` is decoded during `M0`/`M2`, or when an unaligned `tgtPc[
           NoQuantaRdWord (0#16 ++ (bioReadWord32 cid shared nextPc).extractLsb' 16 16))
 
 /-- Dispatch a decoded non-`JAL` instruction in `CleanBoundary.readyLdRs1` over arbitrary
-`(envs, readys)` with `BusLive readys`. -/
+`(envs, readys)` with `BusLive readys`, returning full `StreamStepContract`. -/
 private theorem readyLdRs1_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat) (hlive : BusLive readys)
@@ -445,10 +448,10 @@ private theorem readyLdRs1_refines_stepCore_stream (cid : CoreId) (q : PicoRv32S
     (hphw : PhwInvNext cid shared (core.pc &&& ~~~1#32) q.core.mem)
     (hpreS : StepPrecondStream cid core shared (envs t0)) :
     ∃ k tRd tWb, ∃ q',
-      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
       let stepEnv : BioCoreEnv :=
         { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-      let (core', shared', _) := stepCore cid core shared stepEnv
+      let (core', shared', status) := stepCore cid core shared stepEnv
+      StreamStepContract q q' core status t0 k tRd tWb ∧
       runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   rcases hpreS with ⟨hpre, hbrGuard⟩
@@ -459,15 +462,15 @@ private theorem readyLdRs1_refines_stepCore_stream (cid : CoreId) (q : PicoRv32S
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) with
   | none =>
     rw [hdec] at hpre
-    exact illegal_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hs2
-      hpcpi hmst hmval hpr hri hmrd hmwr hdt hdec hpre
+    exact illegal_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm
+      hcs hs2 hpcpi hmst hmval hpr hri hmrd hmwr hdt hdec hpre
   | some d =>
     rw [hdec] at hpre hbrGuard
     rcases hpre with ⟨href, hnqrNext, hnosmAll⟩
     cases hcrb : checkReadBlock core shared (envs t0) d with
     | some reason =>
-      exact readBlock_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs
-        hs2 hnoj
+      exact readBlock_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb
+        hrm hcs hs2 hnoj
         (.readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri
           hmrd hmwr hsec hlmv hdt hphw)
         hdec href hcrb
@@ -486,80 +489,78 @@ private theorem readyLdRs1_refines_stepCore_stream (cid : CoreId) (q : PicoRv32S
         exact absurd hcon (by decide)
       | jalr rd rs1 imm64 hop hrdDec hrs1 himm htrap0 _ hjalr1 hlui0 hld0 himmC hsh0 hbr0
           hadd hsub =>
-        exact jalr_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst
-          hbr hpc hrd hcm hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+        exact jalr_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm
+          hcs hst hbr hpc hrd hcm hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
           hnqrNext hcrb hop hrdDec hrs1 himm htrap0 hjalr1 hlui0 hld0 himmC hsh0 hbr0 hadd hsub
       | branch k rs1 rs2 imm64 hop hrs1 hrs2 himm htrap0 _ hjalr0 hlui0 hld0 himm0 hsh0 hst0
           hbr1 hfl =>
-        exact branch_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb hrm
-          hcs hst hsa hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw
-          hdec href hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr1
-          hfl (hbrGuard k rs1 rs2 imm64 hop)
+        exact branch_refines_stepCore_stream_explicit cid q core shared envs readys t0 hlive htrap
+          hpwb hrm hcs hst hsa hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt
+          hphw hdec href hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst0
+          hbr1 hfl (hbrGuard k rs1 rs2 imm64 hop)
       | load k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 _ hjalr0 hlui0 hld1 hfl =>
-        exact load_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb hrm
-          hcs hst hsa hbr hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec
-          href hnqrNext hcrb hop hrdDec hrs1 himm htrap0 hjalr0 hlui0 hld1 hfl
+        exact load_refines_stepCore_stream_explicit cid q core shared envs readys t0 hlive htrap
+          hpwb hrm hcs hst hsa hbr hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw
+          hdec href hnqrNext hcrb hop hrdDec hrs1 himm htrap0 hjalr0 hlui0 hld1 hfl
       | store k rs1 rs2 imm64 hop hrs1 hrs2 himm htrap0 _ hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl =>
         have hnosm := hnosmAll k rs1 rs2 imm64 hop
         cases k with
         | sb =>
-          exact store_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb hrm
-            hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
-            hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
+          exact store_refines_stepCore_stream_explicit cid q core shared envs readys t0 hlive htrap
+            hpwb hrm hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec
+            href hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
         | sh =>
-          exact store_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb hrm
-            hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
-            hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
+          exact store_refines_stepCore_stream_explicit cid q core shared envs readys t0 hlive htrap
+            hpwb hrm hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec
+            href hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
         | sw =>
-          exact store_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb hrm
-            hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
-            hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
+          exact store_refines_stepCore_stream_explicit cid q core shared envs readys t0 hlive htrap
+            hpwb hrm hcs hst hbr hnpc hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec
+            href hnqrNext hcrb hop hrs1 hrs2 himm htrap0 hjalr0 hlui0 hld0 himm0 hsh0 hst1 hfl hnosm
       | mul k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap1 hecall0 _ hjalr0 hmul =>
-        exact mul_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst
-          hsa hbr hnpc hrd hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
-          hnqrNext hcrb hop hrdDec hrs1 hrs2 htrap1 hecall0 hjalr0 hmul
+        exact mul_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm
+          hcs hst hsa hbr hnpc hrd hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw
+          hdec href hnqrNext hcrb hop hrdDec hrs1 hrs2 htrap1 hecall0 hjalr0 hmul
       | lui rd imm64 hop hrdDec himm htrap0 hlui hjal0 hjalr0 hcls1 hbr0 hadd hsub =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.lui rd imm64 hop hrdDec himm htrap0 hlui hjal0 hjalr0 hcls1 hbr0 hadd hsub)
-          (notOther_of_lui hop)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.lui rd imm64 hop hrdDec himm htrap0 hlui hjal0 hjalr0 hcls1 hbr0 hadd
+            hsub) (notOther_of_lui hop)
       | auipc rd imm64 hop hrdDec himm htrap0 hlui0 hauipc hjal0 hjalr0 hcls1 hbr0 hadd hsub =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.auipc rd imm64 hop hrdDec himm htrap0 hlui0 hauipc hjal0 hjalr0 hcls1 hbr0 hadd
-            hsub)
-          (notOther_of_auipc hop)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.auipc rd imm64 hop hrdDec himm htrap0 hlui0 hauipc hjal0 hjalr0 hcls1 hbr0
+            hadd hsub) (notOther_of_auipc hop)
       | aluImm k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 hjal0 hjalr0 hlui0 hld0 himmC hsh0 hbr0
           hfl =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.aluImm k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 hjal0 hjalr0 hlui0 hld0 himmC
-            hsh0 hbr0 hfl)
-          (notOther_of_aluImm hop)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.aluImm k rd rs1 imm64 hop hrdDec hrs1 himm htrap0 hjal0 hjalr0 hlui0 hld0
+            himmC hsh0 hbr0 hfl) (notOther_of_aluImm hop)
       | shiftImm k rd rs1 sh hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0 himm0 hshC hbr0
           hfl =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.shiftImm k rd rs1 sh hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0 himm0
-            hshC hbr0 hfl)
-          (notOther_of_shiftImm hop)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.shiftImm k rd rs1 sh hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0
+            himm0 hshC hbr0 hfl) (notOther_of_shiftImm hop)
       | aluReg k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0 himm0 hsh0 hst0
           hbr0 hfl =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.aluReg k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0 himm0
-            hsh0 hst0 hbr0 hfl)
-          (notOther_of_aluReg hop)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.aluReg k rd rs1 rs2 hop hrdDec hrs1 hrs2 htrap0 hjal0 hjalr0 hlui0 hld0
+            himm0 hsh0 hst0 hbr0 hfl) (notOther_of_aluReg hop)
       | fence p s hop htrap0 hfence hjal0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0 =>
-        exact alu_spec_refines_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hst hbr
-          hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href hnqrNext
-          hcrb (.fence p s hop htrap0 hfence hjal0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0)
+        exact alu_spec_refines_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+          hst hbr hpc hnpc hrd hnoj hs2 hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+          hnqrNext hcrb (.fence p s hop htrap0 hfence hjal0 hjalr0 hlui0 hld0 himm0 hsh0 hst0 hbr0)
           (notOther_of_fence hop)
 
-/-- Dispatch any non-`fetchWait` `CleanBoundary` over arbitrary `(envs, readys)`. -/
+/-- Dispatch any non-`fetchWait` `CleanBoundary` over arbitrary `(envs, readys)` with full
+`StreamStepContract` (no `BusLive` needed when `CoreAtWbCommit q`). -/
 private theorem readyClean_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState)
-    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat) (hlive : BusLive readys)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    (hlive : ¬CoreAtWbCommit q → BusLive readys)
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hcb : CleanBoundary cid q core shared)
     (hnotWait : q.core.exec.cpu_state = cpuStateLdRs1 ∨
@@ -567,10 +568,10 @@ private theorem readyClean_refines_stepCore_stream (cid : CoreId) (q : PicoRv32S
         (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)))
     (hpreS : StepPrecondStream cid core shared (envs t0)) :
     ∃ k tRd tWb, ∃ q',
-      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
       let stepEnv : BioCoreEnv :=
         { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-      let (core', shared', _) := stepCore cid core shared stepEnv
+      let (core', shared', status) := stepCore cid core shared stepEnv
+      StreamStepContract q q' core status t0 k tRd tWb ∧
       runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   cases hcb with
@@ -582,29 +583,113 @@ private theorem readyClean_refines_stepCore_stream (cid : CoreId) (q : PicoRv32S
     · rw [hbr] at h2; exact absurd h2 (by decide)
   | readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr
       hsec hlmv hdt hphw =>
-    exact readyLdRs1_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb
-      hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec hlmv
-      hdt hphw hpreS
+    have hnl : ¬CoreAtWbCommit q := fun ⟨hc, _⟩ => by rw [hcs] at hc; exact absurd hc (by decide)
+    exact readyLdRs1_refines_stepCore_stream cid q core shared envs readys t0 (hlive hnl) htrap
+      hpwb hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec
+      hlmv hdt hphw hpreS
   | readyJal hrm hcs hbr hnqr hdec hop hwb =>
     have hpre := hpreS.1
     dsimp only [StepPrecond] at hpre
     rw [htrap, hpwb] at hpre
     simp only [Bool.false_eq_true, ↓reduceIte, hdec] at hpre
-    exact jal_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs hbr hnqr
-      hdec hop hwb hpre.1
+    exact jal_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs
+      hbr hnqr hdec hop hwb hpre.1
   | stalledPureWb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb =>
     have hpre := hpreS.1
     dsimp only [StepPrecond] at hpre
     rw [htrap, hpwb] at hpre
     simp only [Bool.false_eq_true, ↓reduceIte, hdec] at hpre
-    exact stalledPureWb_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm
-      hcs hnqr hdec href hpure hrdEq hdp hnpc hwb hpre.2.1
+    exact stalledPureWb_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap
+      hpwb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb hpre.2.1
+
+/-- **Explicit Master Stream Single-Instruction Core Refinement
+(`qPicoRv32_refines_stepCore_stream_explicit`, closing R2 M2 & R3 M5):**
+Strengthens `qPicoRv32_refines_stepCore_stream` with:
+1. Weakened bus liveness: `BusLive readys` is required ONLY when `core.trapped = false ∧
+   ¬CoreAtWbCommit q` (trapped cores and writeback-parked cores need ZERO `BusLive` assumption!).
+2. Exact sampling & post-block boundary contract (`StreamStepContract`):
+   - `core.trapped = true ∨ CoreAtWbCommit q → k = 1 ∧ tRd = t0 ∧ tWb = t0`;
+   - `q.core.exec.cpu_state = cpuStateLdRs1 → tRd = t0`;
+   - every writeback block lands in `CoreAtWbCommit q'` with `tWb = t0 + k - 1`, so consecutive
+     blocked steps sample `(envs t)` on EVERY cycle `t, t+1, ...` (proving 1-cycle `quantum`
+     pulse liveness directly from the headline statement!). -/
+theorem qPicoRv32_refines_stepCore_stream_explicit (cid : CoreId) (q : PicoRv32State)
+    (core : BioCoreState) (shared : BioSharedState) (envs : Nat → BioCoreEnv)
+    (readys : Nat → Bool) (t0 : Nat)
+    (hlive : (core.trapped = false ∧ ¬CoreAtWbCommit q) → BusLive readys)
+    (hrel : CoreBoundaryRel cid q core shared)
+    (hpreS : ∀ t, StepPrecondStream cid core shared (envs t)) :
+    ∃ k tRd tWb, ∃ q',
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', status) := stepCore cid core shared stepEnv
+      StreamStepContract q q' core status t0 k tRd tWb ∧
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  cases hrel with
+  | trapped htrap hregs hgm hem htrapOut hcs hnqr hmws hri hmdw =>
+    exact trapped_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hregs hgm
+      hem htrapOut hcs hnqr hmws hri hmdw
+  | pendingWb htrap hpwb hrm hcs hnqr hwb =>
+    have hpre := (hpreS t0).1
+    dsimp only [StepPrecond] at hpre
+    rw [htrap, hpwb] at hpre
+    exact pendingWb_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb
+      hrm hcs hnqr hwb hpre
+  | clean htrap hpwb hcb =>
+    cases hcb with
+    | fetchWait hrm hcs hst hbr hnpc hfmi hnqr =>
+      have hnotWb : ¬CoreAtWbCommit q := fun ⟨_, h⟩ => by
+        rcases h with hs | hb
+        · rw [hst] at hs; exact absurd hs (by decide)
+        · rw [hbr] at hb; exact absurd hb (by decide)
+      have hbl : BusLive readys := hlive ⟨htrap, hnotWb⟩
+      have hnqrPc := noQuantaRdAt_of_stepPrecond cid core shared (envs t0) htrap hpwb (hpreS t0).1
+      obtain ⟨k1, q1, hk1, hrun1, hcb1, hst1⟩ :=
+        fetchWait_to_ready_stream cid q core shared envs readys t0 hbl hrm hcs hst hbr hnpc
+          hfmi hnqr hnqrPc
+      have hnotW : q1.core.exec.cpu_state = cpuStateLdRs1 ∨
+          (q1.core.exec.cpu_state = cpuStateFetch ∧
+            (q1.core.exec.latched_store = 1#1 ∨ q1.core.exec.latched_branch = 1#1)) := by
+        rcases hst1 with h1 | ⟨h1, h2⟩
+        · exact Or.inl h1
+        · exact Or.inr ⟨h1, Or.inr h2⟩
+      obtain ⟨k2, tRd, tWb, q2, ⟨hk2, hlo2, hmid2, hhi2, _, _, hbp2, hblk2⟩, hrun2, hrel2⟩ :=
+        readyClean_refines_stepCore_stream cid q1 core shared envs readys (t0 + k1) (fun _ => hbl)
+          htrap hpwb hcb1 hnotW (hpreS (t0 + k1))
+      refine ⟨k1 + k2, tRd, tWb, q2, ?_, ?_, hrel2⟩
+      · refine ⟨by omega, by omega, hmid2, by omega, ?_, ?_, hbp2, ?_⟩
+        · rintro (ht | hwb)
+          · rw [htrap] at ht; cases ht
+          · exact absurd hwb hnotWb
+        · intro hc; rw [hcs] at hc; exact absurd hc (by decide)
+        · intro hblk; have h := hblk2 hblk; omega
+      · rw [runPicoCoreStream_add, hrun1]; exact hrun2
+    | readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr
+        hsec hlmv hdt hphw =>
+      have hnotWb : ¬CoreAtWbCommit q := fun ⟨hc, _⟩ => by
+        rw [hcs] at hc; exact absurd hc (by decide)
+      exact readyLdRs1_refines_stepCore_stream cid q core shared envs readys t0
+        (hlive ⟨htrap, hnotWb⟩) htrap hpwb hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi
+        hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw (hpreS t0)
+    | readyJal hrm hcs hbr hnqr hdec hop hwb =>
+      exact readyClean_refines_stepCore_stream cid q core shared envs readys t0
+        (fun h => hlive ⟨htrap, h⟩) htrap hpwb (.readyJal hrm hcs hbr hnqr hdec hop hwb)
+        (Or.inr ⟨hcs, Or.inr hbr⟩) (hpreS t0)
+    | stalledPureWb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb =>
+      have hnotW : q.core.exec.cpu_state = cpuStateLdRs1 ∨
+          (q.core.exec.cpu_state = cpuStateFetch ∧
+            (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)) := by
+        cases hwb with
+        | normal hst _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
+        | jal _ hbr _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inr hbr⟩
+        | jalr hst _ _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
+      exact readyClean_refines_stepCore_stream cid q core shared envs readys t0
+        (fun h => hlive ⟨htrap, h⟩) htrap hpwb
+        (.stalledPureWb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb) hnotW (hpreS t0)
 
 /-- **Master Stream Single-Instruction Core Refinement (`qPicoRv32_refines_stepCore_stream`):**
-Generalizes `qPicoRv32_refines_stepCore` to arbitrary per-cycle varying `envs : Nat → BioCoreEnv`
-(allowing `clkCount` to advance every `aclk` cycle and `quantum` to be a 1-cycle pulse) and
-arbitrary finite `mem_ready = false` bus wait states (`BusLive readys`) across ALL fetch, prefetch,
-load, store, multiply, and branch bus phases. -/
+Backwards-compatible projection of `qPicoRv32_refines_stepCore_stream_explicit`. -/
 theorem qPicoRv32_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
     (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
     (hlive : BusLive readys)
@@ -617,52 +702,10 @@ theorem qPicoRv32_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (co
       let (core', shared', _) := stepCore cid core shared stepEnv
       runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
-  cases hrel with
-  | trapped htrap hregs hgm hem htrapOut hcs hnqr hmws hri hmdw =>
-    exact trapped_refines_stepCore_stream cid q core shared envs readys t0 htrap hregs hgm hem
-      htrapOut hcs hnqr hmws hri hmdw
-  | pendingWb htrap hpwb hrm hcs hnqr hwb =>
-    have hpre := (hpreS t0).1
-    dsimp only [StepPrecond] at hpre
-    rw [htrap, hpwb] at hpre
-    exact pendingWb_refines_stepCore_stream cid q core shared envs readys t0 htrap hpwb hrm hcs
-      hnqr hwb hpre
-  | clean htrap hpwb hcb =>
-    cases hcb with
-    | fetchWait hrm hcs hst hbr hnpc hfmi hnqr =>
-      have hnqrPc := noQuantaRdAt_of_stepPrecond cid core shared (envs t0) htrap hpwb (hpreS t0).1
-      obtain ⟨k1, q1, hk1, hrun1, hcb1, hst1⟩ :=
-        fetchWait_to_ready_stream cid q core shared envs readys t0 hlive hrm hcs hst hbr hnpc
-          hfmi hnqr hnqrPc
-      have hnotW : q1.core.exec.cpu_state = cpuStateLdRs1 ∨
-          (q1.core.exec.cpu_state = cpuStateFetch ∧
-            (q1.core.exec.latched_store = 1#1 ∨ q1.core.exec.latched_branch = 1#1)) := by
-        rcases hst1 with h1 | ⟨h1, h2⟩
-        · exact Or.inl h1
-        · exact Or.inr ⟨h1, Or.inr h2⟩
-      obtain ⟨k2, tRd, tWb, q2, hk2, htLo, htMid, htHi, hrun2, hrel2⟩ :=
-        readyClean_refines_stepCore_stream cid q1 core shared envs readys (t0 + k1) hlive htrap
-          hpwb hcb1 hnotW (hpreS (t0 + k1))
-      refine ⟨k1 + k2, tRd, tWb, q2, by omega, by omega, htMid, by omega, ?_, hrel2⟩
-      rw [runPicoCoreStream_add, hrun1]; exact hrun2
-    | readyLdRs1 hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr
-        hsec hlmv hdt hphw =>
-      exact readyLdRs1_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb
-        hrm hcs hst hsa hbr hpc hnpc hrd hcm hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec hlmv
-        hdt hphw (hpreS t0)
-    | readyJal hrm hcs hbr hnqr hdec hop hwb =>
-      exact readyClean_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb
-        (.readyJal hrm hcs hbr hnqr hdec hop hwb) (Or.inr ⟨hcs, Or.inr hbr⟩) (hpreS t0)
-    | stalledPureWb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb =>
-      have hnotW : q.core.exec.cpu_state = cpuStateLdRs1 ∨
-          (q.core.exec.cpu_state = cpuStateFetch ∧
-            (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)) := by
-        cases hwb with
-        | normal hst _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
-        | jal _ hbr _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inr hbr⟩
-        | jalr hst _ _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr ⟨hcs, Or.inl hst⟩
-      exact readyClean_refines_stepCore_stream cid q core shared envs readys t0 hlive htrap hpwb
-        (.stalledPureWb hrm hcs hnqr hdec href hpure hrdEq hdp hnpc hwb) hnotW (hpreS t0)
+  obtain ⟨k, tRd, tWb, q', hc, hrun, hrel'⟩ :=
+    qPicoRv32_refines_stepCore_stream_explicit cid q core shared envs readys t0 (fun _ => hlive)
+      hrel hpreS
+  exact ⟨k, tRd, tWb, q', hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, hrun, hrel'⟩
 
 /-! ## 3. Arbitrary Bus Wait-State Stuttering (`mem_ready = false`) -/
 
@@ -1018,11 +1061,107 @@ window `t_i ≤ tRd_i ≤ tWb_i < t_{i+1}`. -/
       e = { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } ∧
       StreamSampleAligned envs (t0 + k1) (K - k1) rest
 
+/-- Strengthened chronological alignment preserving per-step writeback-stall liveness (R3 M5):
+after any writeback block (`.blocked .quantum`, `.blocked (.fifoFull _)`, `.blockedWriteback _`),
+the next architectural step executes in exact `k = 1` cycle with `tRd = tWb = t0`, sampling
+`(envs t0).quantum` on EVERY consecutive cycle until a 1-cycle `quantum` pulse arrives. -/
+@[expose] def StreamSampleAlignedExplicit (cid : CoreId) (envs : Nat → BioCoreEnv) :
+    Bool → BioCoreState → BioSharedState → Nat → Nat → List BioCoreEnv → Prop
+  | _, _, _, _, K, [] => K = 0
+  | wbReady, core, shared, t0, K, e :: rest =>
+    ∃ k1 tRd tWb,
+      k1 ≥ 1 ∧ k1 ≤ K ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k1 ∧
+      e = { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum } ∧
+      (wbReady = true → k1 = 1 ∧ tRd = t0 ∧ tWb = t0) ∧
+      ∀ c1 sh1 st1, stepCore cid core shared e = (c1, sh1, st1) →
+        let wbReady1 : Bool :=
+          match st1 with
+          | .blocked .quantum | .blocked (.fifoFull _) | .blockedWriteback _ => true
+          | _ => false
+        ((∃ r, st1 = .blocked r ∨ st1 = .blockedWriteback r) → tWb = t0 + k1 - 1) ∧
+        StreamSampleAlignedExplicit cid envs wbReady1 c1 sh1 (t0 + k1) (K - k1) rest
+
+theorem streamSampleAligned_of_explicit {cid envs wbReady core shared t0 K stepEnvs}
+    (h : StreamSampleAlignedExplicit cid envs wbReady core shared t0 K stepEnvs) :
+    StreamSampleAligned envs t0 K stepEnvs := by
+  induction stepEnvs generalizing wbReady core shared t0 K with
+  | nil => exact h
+  | cons e rest ih =>
+    rcases h with ⟨k1, tRd, tWb, hk1, hle, h1, h2, h3, he, _, hrest⟩
+    rcases hst : stepCore cid core shared e with ⟨c1, sh1, st1⟩
+    exact ⟨k1, tRd, tWb, hk1, hle, h1, h2, h3, he, ih (hrest c1 sh1 st1 hst).2⟩
+
+/-- **Explicit Multi-Instruction Stream Refinement
+(`qPicoRv32_refines_bioCoreSteps_stream_explicit`, closing R3 M5):**
+Strengthens `qPicoRv32_refines_bioCoreSteps_stream` with `StreamSampleAlignedExplicit`, exposing
+exact 1-cycle post-writeback-block sampling so clients can prove liveness under 1-cycle `quantum`
+pulses directly from the headline theorem. -/
+theorem qPicoRv32_refines_bioCoreSteps_stream_explicit (cid : CoreId) (q : PicoRv32State)
+    (core : BioCoreState) (shared : BioSharedState)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat) (wbReady : Bool)
+    (hlive : BusLive readys)
+    (hrel : CoreBoundaryRel cid q core shared)
+    (hwbR : wbReady = true → CoreAtWbCommit q)
+    (Inv : BioCoreState → BioSharedState → Prop)
+    (hInv0 : Inv core shared)
+    (hInvPre : ∀ c sh t, Inv c sh → StepPrecondStream cid c sh (envs t))
+    (hInvNext : ∀ c sh tRd tWb, Inv c sh →
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (c', sh', _) := stepCore cid c sh stepEnv
+      Inv c' sh') :
+    ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State),
+      K ≥ n ∧
+      stepEnvs.length = n ∧
+      StreamSampleAlignedExplicit cid envs wbReady core shared t0 K stepEnvs ∧
+      let (core', shared') := bioCoreSteps cid core shared stepEnvs
+      runPicoCoreStream cid q shared envs readys t0 K = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  induction n generalizing q core shared t0 wbReady with
+  | zero =>
+    exact ⟨0, [], q, Nat.le_refl 0, rfl, rfl, rfl, hrel⟩
+  | succ m ih =>
+    obtain ⟨k1, tRd, tWb, q1, ⟨hk1, hlo1, hmid1, hhi1, h1c1, _, hbp1, hblk1⟩, hrun1, hrel1⟩ :=
+      qPicoRv32_refines_stepCore_stream_explicit cid q core shared envs readys t0 (fun _ => hlive)
+        hrel (fun t => hInvPre core shared t hInv0)
+    let e1 : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+    let core1 := (stepCore cid core shared e1).1
+    let sh1 := (stepCore cid core shared e1).2.1
+    let st1 := (stepCore cid core shared e1).2.2
+    let wbReady1 : Bool :=
+      match st1 with
+      | .blocked .quantum | .blocked (.fifoFull _) | .blockedWriteback _ => true
+      | _ => false
+    have hwbR1 : wbReady1 = true → CoreAtWbCommit q1 := by
+      have hbp : BlockBoundaryPost (stepCore cid core shared e1).2.2 q1 := hbp1
+      dsimp only [wbReady1, st1]
+      cases hst : (stepCore cid core shared e1).2.2 with
+      | blocked r =>
+        cases r with
+        | quantum => intro _; rw [hst] at hbp; exact hbp
+        | fifoFull _ => intro _; rw [hst] at hbp; exact hbp
+        | fifoEmpty _ | event | disabled | trapped => intro h; cases h
+      | blockedWriteback _ => intro _; rw [hst] at hbp; exact hbp
+      | stepped | trapped => intro h; cases h
+    have hInv1 : Inv core1 sh1 := hInvNext core shared tRd tWb hInv0
+    obtain ⟨K2, restEnvs, q2, hK2, hlen2, halign2, hrun2, hrel2⟩ :=
+      ih q1 core1 sh1 (t0 + k1) wbReady1 hrel1 hwbR1 hInv1
+    refine ⟨k1 + K2, e1 :: restEnvs, q2, by omega, by simp [hlen2], ?_, ?_, hrel2⟩
+    · refine ⟨k1, tRd, tWb, hk1, by omega, hlo1, hmid1, hhi1, rfl,
+        fun h => h1c1 (Or.inr (hwbR h)), fun c1' sh1' st1' hst => ?_⟩
+      have hblk1' : (∃ r, st1 = .blocked r ∨ st1 = .blockedWriteback r) → tWb = t0 + k1 - 1 :=
+        hblk1
+      have hEq : core1 = c1' ∧ sh1 = sh1' ∧ st1 = st1' := by
+        dsimp only [core1, sh1, st1]; rw [hst]; exact ⟨rfl, rfl, rfl⟩
+      rcases hEq with ⟨rfl, rfl, rfl⟩
+      refine ⟨hblk1', ?_⟩
+      rw [Nat.add_sub_cancel_left]; exact halign2
+    · dsimp only [bioCoreSteps]
+      rw [runPicoCoreStream_add, hrun1]
+      exact hrun2
+
 /-- **Full Multi-Instruction Stream Refinement Theorem (`qPicoRv32_refines_bioCoreSteps_stream`):**
-Inductively simulates `n` architectural `stepCore` steps on fabricated `qPicoRv32` under arbitrary
-per-cycle varying `envs : Nat → BioCoreEnv` and any `BusLive readys` wait-state stream, producing
-`K ≥ n` hardware cycles and `n` chronologically aligned architectural `stepEnvs` matching
-`bioCoreSteps`. -/
+Backwards-compatible projection of `qPicoRv32_refines_bioCoreSteps_stream_explicit`. -/
 theorem qPicoRv32_refines_bioCoreSteps_stream (cid : CoreId) (q : PicoRv32State)
     (core : BioCoreState) (shared : BioSharedState)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
@@ -1043,25 +1182,10 @@ theorem qPicoRv32_refines_bioCoreSteps_stream (cid : CoreId) (q : PicoRv32State)
       let (core', shared') := bioCoreSteps cid core shared stepEnvs
       runPicoCoreStream cid q shared envs readys t0 K = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
-  induction n generalizing q core shared t0 with
-  | zero =>
-    exact ⟨0, [], q, Nat.le_refl 0, rfl, rfl, rfl, hrel⟩
-  | succ m ih =>
-    obtain ⟨k1, tRd, tWb, q1, hk1, htLo, htMid, htHi, hrun1, hrel1⟩ :=
-      qPicoRv32_refines_stepCore_stream cid q core shared envs readys t0 hlive hrel
-        (fun t => hInvPre core shared t hInv0)
-    let e1 : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-    let core1 := (stepCore cid core shared e1).1
-    let sh1 := (stepCore cid core shared e1).2.1
-    have hInv1 : Inv core1 sh1 := hInvNext core shared tRd tWb hInv0
-    obtain ⟨K2, restEnvs, q2, hK2, hlen2, halign2, hrun2, hrel2⟩ :=
-      ih q1 core1 sh1 (t0 + k1) hrel1 hInv1
-    refine ⟨k1 + K2, e1 :: restEnvs, q2, by omega, by simp [hlen2], ?_, ?_, hrel2⟩
-    · refine ⟨k1, tRd, tWb, hk1, by omega, htLo, htMid, htHi, rfl, ?_⟩
-      simpa [Nat.add_sub_cancel_left] using halign2
-    · dsimp only [bioCoreSteps]
-      rw [runPicoCoreStream_add, hrun1]
-      exact hrun2
+  obtain ⟨K, stepEnvs, q', hK, hlen, halign, hrun, hrel'⟩ :=
+    qPicoRv32_refines_bioCoreSteps_stream_explicit cid q core shared envs readys t0 n false hlive
+      hrel (fun h => nomatch h) Inv hInv0 hInvPre hInvNext
+  exact ⟨K, stepEnvs, q', hK, hlen, streamSampleAligned_of_explicit halign, hrun, hrel'⟩
 
 /-! ## 5. Hardware Reset Establishment & End-to-End From-Reset Theorem -/
 
@@ -1182,11 +1306,47 @@ theorem qPicoRv32_reset_and_run_refines (cid : CoreId) (q0 : PicoRv32State) (cor
   rw [hstepPost]
   exact hrun
 
+/-- **Explicit End-to-End From-Reset Stream Refinement
+(`qPicoRv32_reset_and_run_stream_refines_explicit`, closing R3 M5):**
+Composes `qPicoRv32_reset_establishes_rel_any_mr` with
+`qPicoRv32_refines_bioCoreSteps_stream_explicit`, exporting `StreamSampleAlignedExplicit`. -/
+theorem qPicoRv32_reset_and_run_stream_refines_explicit (cid : CoreId) (q0 : PicoRv32State)
+    (core0 : BioCoreState) (shared : BioSharedState) (rstInp : PicoRv32In)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
+    (hlive : BusLive readys)
+    (hregs0 : absBioRegs q0.cpuregs.regs = core0.regs)
+    (hnqr0Dec : FetchNoQuantaRd q0.core.dec)
+    (hrst : rstInp.resetn = 0#1)
+    (hnqrPc0 : NoQuantaRdAt cid shared 0#32)
+    (Inv : BioCoreState → BioSharedState → Prop)
+    (hInv0 : Inv (BioCoreState.reset core0) shared)
+    (hInvPre : ∀ c sh t, Inv c sh → StepPrecondStream cid c sh (envs t))
+    (hInvNext : ∀ c sh tRd tWb, Inv c sh →
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (c', sh', _) := stepCore cid c sh stepEnv
+      Inv c' sh') :
+    let qRst := PicoRv32State.ofQ (qPicoRv32.stepFn q0.toQ rstInp.toQ).1
+    ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State),
+      K ≥ n ∧
+      stepEnvs.length = n ∧
+      StreamSampleAlignedExplicit cid envs false (BioCoreState.reset core0) shared (t0 + 1) K
+        stepEnvs ∧
+      let (core', shared') := bioCoreSteps cid (BioCoreState.reset core0) shared stepEnvs
+      runPicoCoreStream cid qRst shared envs readys t0 (1 + K) = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  obtain ⟨qPost, hstepPost, hrelPost⟩ :=
+    qPicoRv32_reset_establishes_rel_any_mr cid q0 core0 shared (envs t0) (readys t0) rstInp
+      hregs0 hnqr0Dec hrst hnqrPc0
+  obtain ⟨K, stepEnvs, q', hK, hlen, halign, hrun, hrel'⟩ :=
+    qPicoRv32_refines_bioCoreSteps_stream_explicit cid qPost (BioCoreState.reset core0) shared envs
+      readys (t0 + 1) n false hlive hrelPost (fun h => nomatch h) Inv hInv0 hInvPre hInvNext
+  refine ⟨K, stepEnvs, q', hK, hlen, halign, ?_, hrel'⟩
+  rw [runPicoCoreStream_add, runPicoCoreStream_one, hstepPost]
+  exact hrun
+
 /-- **End-to-End From-Reset Stream Refinement (`qPicoRv32_reset_and_run_stream_refines`):**
-Composes `qPicoRv32_reset_establishes_rel_any_mr` with `qPicoRv32_refines_bioCoreSteps_stream`:
-after one `resetn = 0#1` cycle on fabricated `qPicoRv32.stepFn`, running `1 + K` cycles under
-arbitrary per-cycle `envs` and any `BusLive readys` stream (including `REGISTER_RAM` / BDMA wait
-states from cycle `t0`) simulates `n` chronologically aligned architectural `stepCore` steps! -/
+Backwards-compatible projection of `qPicoRv32_reset_and_run_stream_refines_explicit`. -/
 theorem qPicoRv32_reset_and_run_stream_refines (cid : CoreId) (q0 : PicoRv32State)
     (core0 : BioCoreState) (shared : BioSharedState) (rstInp : PicoRv32In)
     (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 n : Nat)
@@ -1211,15 +1371,10 @@ theorem qPicoRv32_reset_and_run_stream_refines (cid : CoreId) (q0 : PicoRv32Stat
       let (core', shared') := bioCoreSteps cid (BioCoreState.reset core0) shared stepEnvs
       runPicoCoreStream cid qRst shared envs readys t0 (1 + K) = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
-  obtain ⟨qPost, hstepPost, hrelPost⟩ :=
-    qPicoRv32_reset_establishes_rel_any_mr cid q0 core0 shared (envs t0) (readys t0) rstInp
-      hregs0 hnqr0Dec hrst hnqrPc0
   obtain ⟨K, stepEnvs, q', hK, hlen, halign, hrun, hrel'⟩ :=
-    qPicoRv32_refines_bioCoreSteps_stream cid qPost (BioCoreState.reset core0) shared envs readys
-      (t0 + 1) n hlive hrelPost Inv hInv0 hInvPre hInvNext
-  refine ⟨K, stepEnvs, q', hK, hlen, halign, ?_, hrel'⟩
-  rw [runPicoCoreStream_add, runPicoCoreStream_one, hstepPost]
-  exact hrun
+    qPicoRv32_reset_and_run_stream_refines_explicit cid q0 core0 shared rstInp envs readys t0 n
+      hlive hregs0 hnqr0Dec hrst hnqrPc0 Inv hInv0 hInvPre hInvNext
+  exact ⟨K, stepEnvs, q', hK, hlen, streamSampleAligned_of_explicit halign, hrun, hrel'⟩
 
 /-- **Post-Trap Host Reset Recovery Theorem (`qPicoRv32_trap_reset_recovery`):**
 Any trapped `CoreBoundaryRel` state guarantees `q.core.exec.trap = 1#1` (host-observable on
@@ -1413,13 +1568,18 @@ theorem qPicoRv32_refines_stepCore_nonvacuous :
   { ({} : BioSharedState) with imems := ({} : BioSharedState).imems.set witnessCore0 im0 }
 
 /-- **Silicon Stream & Trap-Recovery Non-Vacuity Witness
-(`qPicoRv32_refines_stream_silicon_nonvacuous`):**
+(`qPicoRv32_refines_stream_silicon_nonvacuous`, closing R1 m5 & R3 M5):**
 Constructively witnesses on fabricated `qPicoRv32` (`1,202` FF) under alternating `REGISTER_RAM`
 wait states (`witnessSiliconReadys`), incrementing `clkCount`, and 1-cycle `quantum` pulses
 (`witnessSiliconEnvs`):
-1. `qPicoRv32_reset_and_run_stream_refines` executes `n = 6` chronologically aligned architectural
-   steps on `witnessSiliconShared` (`ADDI x1, x31, 0; ADDI x20, x1, 0; EBREAK`), sampling a live
-   `clkCount` into `x1`.
+1. `qPicoRv32_reset_and_run_stream_refines_explicit` executes `n = 6` chronologically aligned
+   architectural steps on `witnessSiliconShared` (`ADDI x1, x31, 0; ADDI x20, x1, 0; EBREAK`),
+   **constructively proving** that:
+   - `ADDI x1, x31, 0` samples a live `clkCount` (`∃ tRd0 ≥ 1, core'.regs.X1 = 0#2 ++ BitVec.ofNat
+     30 (100 + tRd0)`),
+   - the 1-cycle `quantum` pulse releases `ADDI x20, x1, 0` within at most 3 blocked cycles, and
+   - `EBREAK` reaches `core'.pc = 8#32`, `core'.trapped = true`, and host-visible
+     `q'.core.exec.trap = 1#1`!
 2. Executing `EBREAK` from reset on `witnessTrapShared` under the same silicon stream reaches a
    trapped state with `qTrap.core.exec.trap = 1#1` and recovers cleanly via
    `qPicoRv32_trap_reset_recovery`. -/
@@ -1430,6 +1590,8 @@ theorem qPicoRv32_refines_stream_silicon_nonvacuous :
       K ≥ 6 ∧ stepEnvs.length = 6 ∧
       StreamSampleAligned witnessSiliconEnvs 1 K stepEnvs ∧
       let (core', shared') := bioCoreSteps witnessCore0 coreRst witnessSiliconShared stepEnvs
+      (∃ tRd0 ≥ 1, core'.regs.X1 = 0#2 ++ BitVec.ofNat 30 (100 + tRd0)) ∧
+      core'.pc = 8#32 ∧ core'.trapped = true ∧ q'.core.exec.trap = 1#1 ∧
       runPicoCoreStream witnessCore0 qRst witnessSiliconShared witnessSiliconEnvs
         witnessSiliconReadys 0 (1 + K) = (q', shared') ∧
       CoreBoundaryRel witnessCore0 q' core' shared') ∧
@@ -1565,10 +1727,207 @@ theorem qPicoRv32_refines_stream_silicon_nonvacuous :
         exact ⟨rfl, Or.inr ⟨htr, hpwb, Or.inr (Or.inr rfl)⟩⟩
     · dsimp only [stepCore]; rw [htr, hpwb, hpc]; simp only [Bool.false_eq_true, ↓reduceIte]
       rw [hdec8]; exact ⟨rfl, Or.inl rfl⟩
-  have hpart1 := qPicoRv32_reset_and_run_stream_refines witnessCore0 witnessQ0 preCore
-    witnessSiliconShared witnessRstInp witnessSiliconEnvs witnessSiliconReadys 0 6 hlive hregs0
-    hnqr0Dec hrst ⟨by decide, by decide⟩ Inv1 ⟨rfl, Or.inr ⟨rfl, rfl, Or.inl rfl⟩⟩
-    hInv1Pre hInv1Next
+  obtain ⟨K1, stepEnvs1, q1', hK1, hlen1, halign1, hrun1, hrel1⟩ :=
+    qPicoRv32_reset_and_run_stream_refines_explicit witnessCore0 witnessQ0 preCore
+      witnessSiliconShared witnessRstInp witnessSiliconEnvs witnessSiliconReadys 0 6 hlive hregs0
+      hnqr0Dec hrst ⟨by decide, by decide⟩ Inv1 ⟨rfl, Or.inr ⟨rfl, rfl, Or.inl rfl⟩⟩
+      hInv1Pre hInv1Next
+  -- Constructively evaluate all 6 steps using `StreamSampleAlignedExplicit` (1-cycle quantum pulse)
+  have hstep0_eval : ∀ (e : BioCoreEnv),
+      stepCore witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared e =
+        ({ BioCoreState.reset ({} : BioCoreState) with
+            regs := { (BioCoreState.reset ({} : BioCoreState)).regs with X1 := 0#2 ++ e.clkCount },
+            pc := 4#32 }, witnessSiliconShared, .stepped) := fun e => by
+    let d0 : DecodedBioInstr :=
+      { instr := { op := .ADDI .x1 .x31 (.int64 (Int64.ofInt 0)) }
+      , size := 4, raddr1 := .x31, raddr2 := .x0, ren1 := true, ren2 := false
+      , rd := some .x1 }
+    have hcrb :
+        checkReadBlock (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared e d0 = none :=
+      by dsimp only [d0]; rfl
+    dsimp only [stepCore]; simp only [BioCoreState.reset, Bool.false_eq_true, ↓reduceIte]
+    rw [hdec0]; dsimp only
+    dsimp only [BioCoreState.reset, d0] at hcrb
+    rw [hcrb]
+    dsimp only
+    have hdp := datapath_aluImm witnessCore0 witnessSiliconShared
+      (buildKrakenEvalRegs witnessCore0 (BioCoreState.reset ({} : BioCoreState))
+        witnessSiliconShared e d0)
+      (0#32 &&& ~~~1#32) 4 (dec := picoDecodeAll 0x000f_8093#32) (k := .addi) (rd := .x1)
+      (rs1 := .x31) (imm64 := Int64.ofInt 0) rfl (by decide)
+      (by dsimp only [PicoAluImmFlags]; decide)
+    simp only [PicoAluImmKind.toOp, show (Reg.x1 == Reg.x0) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, Option.map_some] at hdp
+    dsimp only [execBioDatapath, bioFifoRdMask]; rw [popMaskedFifos_zero]
+    dsimp only [BioCoreState.reset, d0] at hdp
+    rw [hdp]
+    have hget31 :
+        (buildKrakenEvalRegs witnessCore0 (BioCoreState.reset ({} : BioCoreState))
+          witnessSiliconShared e d0).get .x31 = 0#2 ++ e.clkCount := by
+      dsimp only [buildKrakenEvalRegs, readBioReg, d0]
+      simp only [show ¬(Reg.x0.toNat ≥ 16) by decide, show Reg.x31.toNat ≥ 16 by decide, ↓reduceIte]
+      rw [RegFile.get_set_same _ (by decide)]; rfl
+    dsimp only [BioCoreState.reset, d0] at hget31
+    rw [hget31]; dsimp only [checkWriteBlock, applyDeviceWrite, BioRegs.set]
+    rw [show (picoDecodeAll 0x000f_8093#32).decoded_imm = 0#32 from rfl]
+    have halu0 : ∀ v : BitVec 32,
+        (picoAluEval (picoDecodeAll 0x000f_8093#32) v 0#32).alu_out = v := fun v => by
+      dsimp only [picoAluEval]
+      rw [show (picoDecodeAll 0x000f_8093#32).cls.is_lui_auipc_jal_jalr_addi_add_sub = 1#1 from rfl,
+          show (picoDecodeAll 0x000f_8093#32).aluReg.instr_sub = 0#1 from rfl]
+      simp [BitVec.add_zero]
+    rw [halu0]; rfl
+  have hstep4_eval : ∀ (c : BioCoreState) (e : BioCoreEnv),
+      c.trapped = false → c.pendingWb = none → c.pc = 4#32 →
+      stepCore witnessCore0 c witnessSiliconShared e =
+        if e.quantum then ({ c with pc := 8#32 }, witnessSiliconShared, .stepped)
+        else (c, witnessSiliconShared, .blocked .quantum) := fun c e htr hpwb hpc => by
+    dsimp only [stepCore]; rw [htr, hpwb, hpc]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hdec4]; dsimp only
+    have hcrb : checkReadBlock c witnessSiliconShared e
+        { instr := { op := .ADDI .x20 .x1 (.int64 (Int64.ofInt 0)) }
+        , size := 4, raddr1 := .x1, raddr2 := .x0, ren1 := true, ren2 := false
+        , rd := some .x20 } = none := rfl
+    rw [hcrb]; dsimp only
+    have hdp := datapath_aluImm witnessCore0 witnessSiliconShared
+      (buildKrakenEvalRegs witnessCore0 c witnessSiliconShared e
+        { instr := { op := .ADDI .x20 .x1 (.int64 (Int64.ofInt 0)) }
+        , size := 4, raddr1 := .x1, raddr2 := .x0, ren1 := true, ren2 := false
+        , rd := some .x20 })
+      (4#32 &&& ~~~1#32) 4 (dec := picoDecodeAll 0x0000_8a13#32) (k := .addi) (rd := .x20)
+      (rs1 := .x1) (imm64 := Int64.ofInt 0) rfl (by decide)
+      (by dsimp only [PicoAluImmFlags]; decide)
+    simp only [PicoAluImmKind.toOp, show (Reg.x20 == Reg.x0) = false from rfl,
+      Bool.false_eq_true, ↓reduceIte, Option.map_some] at hdp
+    dsimp only [execBioDatapath, bioFifoRdMask]; rw [popMaskedFifos_zero, hdp]
+    dsimp only [checkWriteBlock]
+    cases e.quantum
+    · simp only [Bool.false_eq_true, ↓reduceIte]
+      have hpure4 : hasSideEffectOrVolatileRead
+          { instr := { op := .ADDI .x20 .x1 (.int64 (Int64.ofInt 0)) }
+          , size := 4, raddr1 := .x1, raddr2 := .x0, ren1 := true, ren2 := false
+          , rd := some .x20 } = false := rfl
+      rw [hpure4]; rfl
+    · simp only [↓reduceIte, applyDeviceWrite]
+      cases c; simp only at htr hpwb; simp [htr, hpwb]
+  have hstep8_eval : ∀ (c : BioCoreState) (e : BioCoreEnv),
+      c.trapped = false → c.pendingWb = none → c.pc = 8#32 →
+      stepCore witnessCore0 c witnessSiliconShared e =
+        ({ c with trapped := true }, witnessSiliconShared, .trapped) := fun c e htr hpwb hpc => by
+    dsimp only [stepCore]; rw [htr, hpwb, hpc]; simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hdec8]
+  have htrapped_stays : ∀ (c : BioCoreState) (es : List BioCoreEnv),
+      c.trapped = true →
+      bioCoreSteps witnessCore0 c witnessSiliconShared es = (c, witnessSiliconShared) := by
+    intro c es htr
+    induction es with
+    | nil => rfl
+    | cons e rest ih =>
+      dsimp only [bioCoreSteps, stepCore]; rw [htr]; simp only [↓reduceIte]; exact ih
+  have hpc8_traps : ∀ (c : BioCoreState) (e : BioCoreEnv) (es : List BioCoreEnv),
+      c.trapped = false → c.pendingWb = none → c.pc = 8#32 →
+      bioCoreSteps witnessCore0 c witnessSiliconShared (e :: es) =
+        ({ c with trapped := true }, witnessSiliconShared) := fun c e es htr hpwb hpc => by
+    dsimp only [bioCoreSteps]; rw [hstep8_eval c e htr hpwb hpc]; exact htrapped_stays _ es rfl
+  have hpart1_props :
+      let (core', _) :=
+        bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared
+          stepEnvs1
+      (∃ tRd0 ≥ 1, core'.regs.X1 = 0#2 ++ BitVec.ofNat 30 (100 + tRd0)) ∧
+      core'.pc = 8#32 ∧ core'.trapped = true ∧ q1'.core.exec.trap = 1#1 := by
+    have hresetEq : BioCoreState.reset preCore = BioCoreState.reset ({} : BioCoreState) := rfl
+    rw [hresetEq] at halign1 hrel1
+    rcases stepEnvs1 with _ | ⟨e0, _ | ⟨e1, _ | ⟨e2, _ | ⟨e3, _ | ⟨e4, _ | ⟨e5, _ | _⟩⟩⟩⟩⟩⟩ <;>
+      first | (simp at hlen1) | skip
+    rcases halign1 with ⟨k0, tRd0, tWb0, hk0, _, ht0Lo, _, _, he0, _, hstep0⟩
+    have hal1 := (hstep0 _ _ _ (hstep0_eval e0)).2
+    rw [he0] at hal1; dsimp only at hal1
+    let c1 : BioCoreState :=
+      { BioCoreState.reset ({} : BioCoreState) with
+          regs := { (BioCoreState.reset ({} : BioCoreState)).regs with
+                    X1 := 0#2 ++ (witnessSiliconEnvs tRd0).clkCount }, pc := 4#32 }
+    have hfinal :
+        (bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared
+          [e0, e1, e2, e3, e4, e5]).1 = { c1 with pc := 8#32, trapped := true } := by
+      dsimp only [bioCoreSteps]; rw [hstep0_eval e0, he0]; dsimp only
+      change (bioCoreSteps witnessCore0 c1 witnessSiliconShared [e1, e2, e3, e4, e5]).1 = _
+      have hs1 := hstep4_eval c1 e1 rfl rfl rfl
+      cases hq1' : e1.quantum
+      · rw [hq1'] at hs1; simp only [Bool.false_eq_true, ↓reduceIte] at hs1
+        rcases hal1 with ⟨k1, tRd1, tWb1, hk1, _, _, _, ht1Hi, he1, _, hstep1⟩
+        obtain ⟨hblk1, hal2⟩ := hstep1 _ _ _ hs1
+        have hq1 : (witnessSiliconEnvs tWb1).quantum = false := by rw [he1] at hq1'; exact hq1'
+        have htWb1Eq : tWb1 = (1 + k0) + k1 - 1 := hblk1 ⟨.quantum, Or.inl rfl⟩
+        unfold bioCoreSteps; rw [hs1]; dsimp only
+        have hs2 := hstep4_eval c1 e2 rfl rfl rfl
+        cases hq2' : e2.quantum
+        · rw [hq2'] at hs2; simp only [Bool.false_eq_true, ↓reduceIte] at hs2
+          rcases hal2 with ⟨k2, tRd2, tWb2, _, _, _, _, _, he2, h1_2, hstep2⟩
+          obtain ⟨rfl, rfl, rfl⟩ := h1_2 rfl
+          have hal3 := (hstep2 _ _ _ hs2).2
+          have hq2 : (witnessSiliconEnvs (1 + k0 + k1)).quantum = false := by
+            rw [he2] at hq2'; exact hq2'
+          unfold bioCoreSteps; rw [hs2]; dsimp only
+          have hs3 := hstep4_eval c1 e3 rfl rfl rfl
+          cases hq3' : e3.quantum
+          · rw [hq3'] at hs3; simp only [Bool.false_eq_true, ↓reduceIte] at hs3
+            rcases hal3 with ⟨k3, tRd3, tWb3, _, _, _, _, _, he3, h1_3, hstep3⟩
+            obtain ⟨rfl, rfl, rfl⟩ := h1_3 rfl
+            have hal4 := (hstep3 _ _ _ hs3).2
+            have hq3 : (witnessSiliconEnvs (1 + k0 + k1 + 1)).quantum = false := by
+              rw [he3] at hq3'; exact hq3'
+            unfold bioCoreSteps; rw [hs3]; dsimp only
+            have hs4 := hstep4_eval c1 e4 rfl rfl rfl
+            rcases hal4 with ⟨k4, tRd4, tWb4, _, _, _, _, _, he4, h1_4, _⟩
+            obtain ⟨rfl, rfl, rfl⟩ := h1_4 rfl
+            have hq4 : e4.quantum = true := by
+              rw [he4]; dsimp only [witnessSiliconEnvs] at hq1 hq2 hq3 ⊢
+              simp only [beq_eq_false_iff_ne, ne_eq] at hq1 hq2 hq3
+              simp only [beq_iff_eq]; omega
+            rw [hq4] at hs4; simp only [↓reduceIte] at hs4
+            unfold bioCoreSteps; rw [hs4]; dsimp only
+            exact congrArg Prod.fst (hpc8_traps _ e5 [] rfl rfl rfl)
+          · rw [hq3'] at hs3; simp only [↓reduceIte] at hs3
+            unfold bioCoreSteps; rw [hs3]; dsimp only
+            exact congrArg Prod.fst (hpc8_traps _ e4 [e5] rfl rfl rfl)
+        · rw [hq2'] at hs2; simp only [↓reduceIte] at hs2
+          unfold bioCoreSteps; rw [hs2]; dsimp only
+          exact congrArg Prod.fst (hpc8_traps _ e3 [e4, e5] rfl rfl rfl)
+      · rw [hq1'] at hs1; simp only [↓reduceIte] at hs1
+        unfold bioCoreSteps; rw [hs1]; dsimp only
+        exact congrArg Prod.fst (hpc8_traps _ e2 [e3, e4, e5] rfl rfl rfl)
+    have htr1 : (bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState))
+        witnessSiliconShared [e0, e1, e2, e3, e4, e5]).1.trapped = true := by
+      rw [hfinal]
+    have htrapOut1 : q1'.core.exec.trap = 1#1 := by
+      cases hrel1 with
+      | trapped _ _ _ _ hto _ _ _ _ _ => exact hto
+      | pendingWb htr _ _ _ _ _ => rw [htr1] at htr; cases htr
+      | clean htr _ _ => rw [htr1] at htr; cases htr
+    change (∃ tRd0 ≥ 1,
+        (bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared
+          [e0, e1, e2, e3, e4, e5]).1.regs.X1 = 0#2 ++ BitVec.ofNat 30 (100 + tRd0)) ∧
+      (bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared
+        [e0, e1, e2, e3, e4, e5]).1.pc = 8#32 ∧
+      (bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState)) witnessSiliconShared
+        [e0, e1, e2, e3, e4, e5]).1.trapped = true ∧ q1'.core.exec.trap = 1#1
+    rw [hfinal]
+    exact ⟨⟨tRd0, ht0Lo, rfl⟩, rfl, rfl, htrapOut1⟩
+  have hpart1 :
+      ∃ (K : Nat) (stepEnvs : List BioCoreEnv) (q' : PicoRv32State),
+        K ≥ 6 ∧ stepEnvs.length = 6 ∧
+        StreamSampleAligned witnessSiliconEnvs 1 K stepEnvs ∧
+        let (core', shared') :=
+          bioCoreSteps witnessCore0 (BioCoreState.reset ({} : BioCoreState))
+            witnessSiliconShared stepEnvs
+        (∃ tRd0 ≥ 1, core'.regs.X1 = 0#2 ++ BitVec.ofNat 30 (100 + tRd0)) ∧
+        core'.pc = 8#32 ∧ core'.trapped = true ∧ q'.core.exec.trap = 1#1 ∧
+        runPicoCoreStream witnessCore0
+          (PicoRv32State.ofQ (qPicoRv32.stepFn witnessQ0.toQ witnessRstInp.toQ).1)
+          witnessSiliconShared witnessSiliconEnvs witnessSiliconReadys 0 (1 + K) = (q', shared') ∧
+        CoreBoundaryRel witnessCore0 q' core' shared' :=
+    ⟨K1, stepEnvs1, q1', hK1, hlen1, streamSampleAligned_of_explicit halign1,
+      hpart1_props.1, hpart1_props.2.1, hpart1_props.2.2.1, hpart1_props.2.2.2, hrun1, hrel1⟩
   -- Part 2: `EBREAK` trapping (`trap = 1#1`) + `qPicoRv32_trap_reset_recovery`
   have hdecT0 : bioDecode (bioFetchHalf witnessCore0 witnessTrapShared (0#32 &&& ~~~1#32))
       (bioFetchWord32 witnessCore0 witnessTrapShared (0#32 &&& ~~~1#32)) = none := by decide

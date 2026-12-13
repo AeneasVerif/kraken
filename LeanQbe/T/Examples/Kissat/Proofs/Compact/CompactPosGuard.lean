@@ -1135,7 +1135,7 @@ private theorem compact_pos_guard_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPos
       let dv := (fdL[L]?.getD 0#32).toNat / 2
       dv < h1.cur_vars.toNat ∧ (ws1L[dv]?.getD 0xFFFFFFFF#32).toNat < ncv.toNat
   have hsep1 : ∀ H F W R : Mem 64 → Prop, (H ⋆ F ⋆ W ⋆ R) = (F ⋆ W ⋆ (H ⋆ R)) :=
-    fun _ _ _ _ => by ac_rfl
+    fun _ _ _ _ => by sep_perm
   unfold compactPosGuardLoop1Sub
   sym =>
     fwhile

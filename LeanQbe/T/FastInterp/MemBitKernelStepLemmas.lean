@@ -87,9 +87,6 @@ private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b 
 private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
     (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
 
-private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
-    P := by cases h
-
 /-! ## 1. Register, Arithmetic & Bitwise Step Lemmas -/
 
 private abbrev BitRegStepOut (P : Prog) (ns : Nat) (sIdx : Slot)

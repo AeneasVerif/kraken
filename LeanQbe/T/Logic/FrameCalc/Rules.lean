@@ -356,13 +356,12 @@ def pushStep (st : Step) : GrindContextM Unit :=
   modify fun s => { s with cur? := s.cur?.map fun c => { c with steps := c.steps.push st } }
 
 /-- Replace source atom `i` by `rhs` using `eq : src[i] = rhs`, recording a repack step
-via `ruleFold`. -/
+via `positionalEqReplay` (in-place `atomsCongr` when `k == 1`, `positionalReplay` otherwise). -/
 def rewriteSrcEqn (declName : Name) (i : Nat) (rhs eq : Expr) (describe : MessageData)
     (expr? : Option Expr := none) : GrindContextM Nat := do
   let sc ← getSC
   let (p, k) ← rewriteSrcAt i eq rhs
-  let fold := ruleFold sc declName true expr?
-  pushStep { describe, replay := some (positionalReplay sc p k fold) }
+  pushStep { describe, replay := some (positionalEqReplay sc p k declName expr?) }
   return k
 
 /-! ## Pass 0: `norm` rewrites on atoms -/
@@ -633,7 +632,14 @@ partial def pass2 (ms : Array (Option (Nat × AtomMatch))) :
       let s := c.src[i]!
       let some sh := headName? s | return ← collectSrcs scored (sIdx + 1) t th bkts notes
       let mayOwnRef ← IO.mkRef (none : Option Bool)
-      let pes := (frameProcExt.getEntries env sh).reverse
+      let pes0 := (frameProcExt.getEntries env sh).reverse
+      let pes ← if !pes0.isEmpty then pure pes0 else
+        withCtxMeta do
+          let sW ← whnfR s
+          match headName? sW with
+          | some sh' =>
+            pure (if sh' == sh then [] else (frameProcExt.getEntries env sh').reverse)
+          | none => pure []
       let (bkts, notes) ← collectProcs i aff s t mayOwnRef pes bkts notes
       let (bkts, added) := collectRules i aff s sh th 0 0 bkts
       addCandStats added
@@ -764,7 +770,15 @@ partial def pass3 (ms : Array (Option (Nat × AtomMatch))) :
       if ms[j]!.isSome then return ← loopTargets (j + 1) notes
       let t ← instExpr c.tgt[j]!
       let some th := headName? t | return ← loopTargets (j + 1) notes
-      if ← tryTProcs j t (targetProcExt.getEntries env th).reverse then
+      let tps0 := (targetProcExt.getEntries env th).reverse
+      let tps ← if !tps0.isEmpty then pure tps0 else
+        withCtxMeta do
+          let tW ← whnfR t
+          match headName? tW with
+          | some th' =>
+            pure (if th' == th then [] else (targetProcExt.getEntries env th').reverse)
+          | none => pure []
+      if ← tryTProcs j t tps then
         return (true, notes)
       let (ok, notes) ← tryBwdRules j t th 0 notes
       if ok then return (true, notes)

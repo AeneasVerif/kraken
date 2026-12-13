@@ -258,7 +258,7 @@ private theorem decompress_phase1 {env : MmioEnv 32} {st0 s : MmioState 32}
     hUEq, hUT, hVEq, hVBnd⟩
   change s6.mach.data.dmem =⋆ pV ⋆ pOne ⋆ frAdd at hM6
   change s6.mach.data.dmem =⋆ pCal4 ⋆ p88' ⋆ p128' ⋆ pY ⋆ pY2 ⋆ pU ⋆ pV ⋆ pOne ⋆ pD ⋆ fr
-  exact sep_ac (by dsimp only [frAdd]; sep_perm) hM6
+  dsimp -failIfUnchanged only [frAdd] at hM6 ⊢; fperm hM6
 
 
 /-! ## 4. Phase 2 (`0x6001_140c..0x6001_14e0`): `v3, v7, uv3, uv7, cand, check = v * cand^2` -/
@@ -1262,7 +1262,7 @@ private theorem decompress_phases0_to_2 (env : MmioEnv 32)
             pTag0 ⋆ pExt0 ⋆ pPk ⋆ pOne ⋆ pD ⋆ pI ⋆ frame at hMem
           rw [h1, h2, h3] at hMem
           change st.mach.data.dmem =⋆ pCal0 ⋆ p88 ⋆ p128 ⋆ p248 ⋆ p692 ⋆ pPk ⋆ frRest0
-          exact sep_ac (by dsimp only [frRest0, bTail0]; sep_perm) hMem)
+          dsimp -failIfUnchanged only [frRest0, bTail0] at hMem ⊢; fperm hMem)
   let p692' := (CryptoRegionV2.word (spF + 692#32) 11 (saved11Of ra cInit)).asSep
   let pY := (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep
   let bOut := pI ⋆ (p692' ⋆ pPk ⋆ pTag0 ⋆ pExt0 ⋆ frame)
@@ -1773,7 +1773,7 @@ public theorem bao1xBoot0_decompress_correct (env : MmioEnv 32)
     change st'.mach.data.dmem =⋆ (pC3 ⋆ (pP2 ⋆ pR2_8 ⋆ pY48 ⋆ pR2_88 ⋆ pY128 ⋆ p168 ⋆ p208 ⋆ pY ⋆
       pY2 ⋆ p328_3 ⋆ p368_3 ⋆ pU3 ⋆ pV ⋆ p452_2 ⋆ p492_2 ⋆ pR2_532 ⋆ pChk ⋆ p612_3 ⋆ p652_3 ⋆
       p692')) ⋆ pTagF ⋆ pExt0 ⋆ pPk ⋆ pOne ⋆ pD ⋆ pI ⋆ frame
-    rw [hFrmEq]; exact sep_ac (by dsimp only [frEpi, bRoOut]; sep_perm) hMemF
+    rw [hFrmEq]; dsimp -failIfUnchanged only [frEpi, bRoOut] at hMemF ⊢; fperm hMemF
   · -- VALID PATH (`res.1 = true`, `tag = 1#32`)
     have hBrF : (sP3.mach.data.regs.get .s1 == sP3.mach.data.regs.get .x0) = false := by
       rw [hS1Br, hX0Br, hBV]; rfl
@@ -1847,7 +1847,7 @@ public theorem bao1xBoot0_decompress_correct (env : MmioEnv 32)
     change st'.mach.data.dmem =⋆ (pC49 ⋆ (pP2 ⋆ pX8 ⋆ pY48 ⋆ pX88 ⋆ pY128 ⋆ pZ168 ⋆ pT208 ⋆ pY ⋆
       pY2 ⋆ p328_3 ⋆ p368_3 ⋆ pU3 ⋆ pV ⋆ p452_2 ⋆ p492_2 ⋆ pR2_532 ⋆ pChk ⋆ p612_3 ⋆ p652_3 ⋆
       p692')) ⋆ pTagF ⋆ pExtOut ⋆ pPk ⋆ pOne ⋆ pD ⋆ pI ⋆ frame
-    rw [hFrmEq]; exact sep_ac (by dsimp only [frEpi, bRoOut]; sep_perm) hMemF
+    rw [hFrmEq]; dsimp -failIfUnchanged only [frEpi, bRoOut] at hMemF ⊢; fperm hMemF
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_decompress_correct'

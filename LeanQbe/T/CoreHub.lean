@@ -319,6 +319,7 @@ public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.AC
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 public import LeanQbe.T.Logic.FrameCalc.C0StepperCore
+public import LeanQbe.T.Logic.FrameCalc.C0StepperFcallTactics
 public import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 public import LeanQbe.T.Logic.FrameCalc.C0StepperRoTactics
 public import LeanQbe.T.Logic.FrameCalc.C0StepperTactics

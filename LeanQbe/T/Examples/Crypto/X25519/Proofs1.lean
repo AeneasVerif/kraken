@@ -197,13 +197,13 @@ theorem limbsVal8_split (r0 r1 r2 r3 r4 r5 r6 r7 : BitVec 64) :
 private theorem pow256_eq_two_p25519_add_38 : (2 : Nat) ^ 256 = 2 * p25519 + 38 := by decide
 private theorem pow256_lt_three_p25519 : (2 : Nat) ^ 256 < 3 * p25519 := by decide
 
-theorem mod_p25519_fold256 (L H : Nat) :
+private theorem mod_p25519_fold256 (L H : Nat) :
     (L + 2 ^ 256 * H) % p25519 = (L + 38 * H) % p25519 := by
   rw [pow256_eq_two_p25519_add_38, Nat.add_mul,
     show L + (2 * p25519 * H + 38 * H) = (L + 38 * H) + p25519 * (2 * H) by ac_rfl,
     Nat.add_mul_mod_self_left]
 
-theorem condSubPK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem condSubPK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
     (hk : ∀ r0 r1 r2 r3 : BitVec 64,
@@ -243,7 +243,7 @@ private theorem condSub_lt2p_eq_mod {X : Nat} (hX : X < 2 * p25519) :
     conv => rhs; rw [show X = (X - p25519) + p25519 by omega, Nat.add_mod_right]
     exact (Nat.mod_eq_of_lt (by omega)).symm
 
-theorem canon256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem canon256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (x0 x1 x2 x3 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
     (hk : ∀ z0 z1 z2 z3 : BitVec 64,
@@ -261,10 +261,8 @@ theorem canon256K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : 
     rw [hy]; split
     · rfl
     · rename_i hge
-      conv =>
-        rhs
-        rw [show limbsVal [x0, x1, x2, x3] = (limbsVal [x0, x1, x2, x3] - p25519) + p25519
-          by omega, Nat.add_mod_right]
+      conv => rhs; rw [show limbsVal [x0, x1, x2, x3] =
+        (limbsVal [x0, x1, x2, x3] - p25519) + p25519 by omega, Nat.add_mod_right]
   have ⟨hz_mod, hz_lt⟩ := condSub_lt2p_eq_mod hy_lt
   rw [← hz] at hz_mod hz_lt
   exact hk z0 z1 z2 z3 (hz_mod.trans hy_mod) hz_lt
@@ -460,7 +458,7 @@ private theorem sqr_diag_combine {B a0 a1 a2 a3 d1 d2 d3 d4 d5 d6 d7
     _ = (a0 + B * (a1 + B * (a2 + B * a3))) * (a0 + B * (a1 + B * (a2 + B * a3))) := by
         rw [hdiag, hoff]; simp only [Nat.two_mul, Nat.mul_add, Nat.add_mul, ← Nat.mul_assoc]; ac_rfl
 
-theorem sqr4x4RegK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem sqr4x4RegK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a0 a1 a2 a3 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 →
          BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs)
@@ -482,8 +480,7 @@ theorem sqr4x4RegK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
   have hoff0 := sqr_off0_eq (B := B) a0.isLt a1.isLt a2.isLt a3.isLt hm1 hm2 hm3 ha01 ha02
     (by simpa [hz0] using ha03)
   have hoff1 := sqr_off1_eq (B := B) a1.isLt a2.isLt a3.isLt t3.isLt t4.isLt hm12 hm13 hcx0 hox0
-    hcx1
-    (by simpa [hz0] using hox1) (by simpa [hz0] using hcx2)
+    hcx1 (by simpa [hz0] using hox1) (by simpa [hz0] using hcx2)
   have hoff2 := sqr_off2_eq (B := B) a2.isLt a3.isLt u5.isLt hm23 hc23 (by simpa [hz0] using hc24)
   have hdbl := sqr_dbl_eq (B := B) (by decide) (by cases dc6 <;> decide) hd1 hd2 hd3 hd4 hd5 hd6
     (by simpa [hz0] using hd7)
@@ -502,7 +499,7 @@ theorem sqr4x4RegK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m :
   refine hk r0 r1 r2 r3 r4 r5 r6 r7
     (drop_high_carry (by simpa [limbsVal4_eq, limbsVal] using halg) hsq_lt)
 
-theorem callReduce512K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem callReduce512K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (hRed : ∀ args m Q X, feReduce5Spec args m Q X →
       Γ "fe_reduce5" [i64, i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X)
     (r0 r1 r2 r3 r4 r5 r6 r7 : BitVec 64)

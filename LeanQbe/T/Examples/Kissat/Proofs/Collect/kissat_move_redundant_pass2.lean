@@ -12,6 +12,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_move_redundant_pass2`
@@ -42,68 +44,18 @@ private def Pass2CopyFrame (h : FullHdr) (hp : BitVec 64) (rsnsL : List (BitVec 
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) h.reason rsnsL ⋆ Pass2HdrFrame h hp R
 
-private theorem pass2_box_hdr {h : FullHdr} {hp bufPtr : BitVec 64}
-    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
-      array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) m) :
-    (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
-      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m := by
-  unfold Pass2HdrFrame; framecalc using hm
-
-private theorem pass2_unbox_hdr {h : FullHdr} {hp bufPtr : BitVec 64}
-    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
-      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m) :
-    (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
-      array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) m := by
-  unfold Pass2HdrFrame at hm; framecalc using hm
-
-private theorem pass2_box_copy {h : FullHdr} {hp bufPtr : BitVec 64}
-    {arL rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) h.arena arL ⋆ array (t := i32) h.reason rsnsL ⋆
-      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m) :
-    (array (t := i32) h.arena arL ⋆ array (t := i32) bufPtr buf ⋆
-      Pass2CopyFrame h hp rsnsL R) m := by
-  unfold Pass2CopyFrame; framecalc using hm
-
-private theorem pass2_unbox_copy {h : FullHdr} {hp bufPtr : BitVec 64}
-    {arK rsnsL buf : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i32) h.arena arK ⋆ array (t := i32) bufPtr buf ⋆
-      Pass2CopyFrame h hp rsnsL R) m) :
-    (array (t := i32) h.arena arK ⋆ array (t := i32) h.reason rsnsL ⋆
-      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) m := by
-  unfold Pass2CopyFrame at hm; framecalc using hm
-
 private c0_subexpr_slice! pass2CopyLoopSlice from kissat_move_redundant_pass2_body at
   [to_group, body 0, to_jnz, jnzT, to_group]
   cut [K at [body 0, to_jnz, jnzF]]
-
-private theorem pass2_ofNat64 {n : Nat} (h : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem pass2_m4_ofNat {n : Nat} (h : n < 2 ^ 29) :
-    (BitVec.ofNat 64 n * 4#64).toNat / 4 = n := by
-  have hn : (BitVec.ofNat 64 n).toNat = n := pass2_ofNat64 (Nat.lt_trans h (by decide))
-  rw [bv64_mul4_div4 (by
-    rw [hn]
-    exact Nat.lt_trans (Nat.mul_lt_mul_of_pos_left h (by decide)) (by decide)), hn]
-
-private theorem pass2_add_ofNat {a b : Nat} :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) :=
-  (BitVec.ofNat_add (n := 64) a b).symm
-
-private theorem pass2_add_m4 {a b : Nat} (h : a + b < 2 ^ 29) :
-    ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
-  rw [pass2_add_ofNat, pass2_m4_ofNat h]
 
 private theorem pass2_bv_add_ofNat {x : BitVec 64} {b : Nat} (h : x.toNat + b < 2 ^ 29) :
     x + BitVec.ofNat 64 b = BitVec.ofNat 64 (x.toNat + b) := by
   apply BitVec.eq_of_toNat_eq
   have hb : (BitVec.ofNat 64 b).toNat = b :=
-    pass2_ofNat64 (Nat.lt_of_le_of_lt (Nat.le_add_left b x.toNat) (Nat.lt_trans h (by decide)))
+    Common.bv64_ofNat_toNat
+      (Nat.lt_of_le_of_lt (Nat.le_add_left b x.toNat) (Nat.lt_trans h (by decide)))
   rw [bv64_add_toNat (by rw [hb]; exact Nat.lt_trans h (by decide)), hb,
-    pass2_ofNat64 (Nat.lt_trans h (by decide))]
+    Common.bv64_ofNat_toNat (Nat.lt_trans h (by decide))]
 
 private theorem pass2_step_lemma {h : FullHdr} {arIn buf rsnsIn arL rsnsL rsns' arC :
     List (BitVec 32)} {mid rlen dst rpos : Nat} {hdr sz : BitVec 32}
@@ -457,9 +409,9 @@ private theorem pass2_copy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
       fun _ hj => absurd hj (Nat.not_lt_zero _), hmC⟩
   · intro Jc k mK ⟨arK, hk_le, harK_len, hK_pre, hK_cp, hmK⟩ ihC
     rw [Blocks.get_here]; dsimp only
-    have hk64 : (BitVec.ofNat 64 k).toNat = k := pass2_ofNat64 (by pruned_omega)
+    have hk64 : (BitVec.ofNat 64 k).toNat = k := Common.bv64_ofNat_toNat (by pruned_omega)
     have hcl64 : (BitVec.ofNat 64 (3 + sz.toNat)).toNat = 3 + sz.toNat :=
-      pass2_ofNat64 (by pruned_omega)
+      Common.bv64_ofNat_toNat (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic => bv_arith
@@ -479,8 +431,9 @@ private theorem pass2_copy_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             · subst hjk
               rw [List.getElem?_set_self har_idx, List.getElem?_eq_getElem hbuf_idx]
             · rw [List.getElem?_set_ne (by pruned_omega)]; exact hK_cp j (by pruned_omega)
-          · have h1 := pass2_add_m4 (a := od) (b := k) (by pruned_omega)
-            have h2 := pass2_add_m4 (a := rpos) (b := k) (by pruned_omega)
+          · have h1 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := od) (b := k) (by pruned_omega)
+            have h2 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := rpos) (b := k)
+              (by pruned_omega)
             have hset_eq : arK.set (((BitVec.ofNat 64 od + BitVec.ofNat 64 k) * 4#64).toNat / 4)
                 (buf[((BitVec.ofNat 64 rpos + BitVec.ofNat 64 k) * 4#64).toNat / 4]'(by
                   rw [h2]; exact hbuf_idx)) = arK' := by
@@ -510,14 +463,15 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
       · intro J hJ
         refine hJ 0 m ⟨arIn, rsnsIn, Nat.zero_le _, har_len, rfl, ?_, fun _ _ => rfl, .empty,
           fun r hr => absurd (refInChain_bounds hr) (by omega), fun v _ => ⟨fun _ => rfl,
-          fun _ hrp => absurd hrp (Nat.not_lt_zero _)⟩, pass2_box_hdr hm⟩
+          fun _ hrp => absurd hrp (Nat.not_lt_zero _)⟩, by unfold Pass2HdrFrame; fperm hm⟩
         by_cases hr0 : 0 = rlen.toNat
         · exact Or.inl hr0
         · exact Or.inr (moveRangeChain_head_of_lt hmv_buf (by omega))
       · intro J rpos mL ⟨arL, rsnsL, hrpos_le, harL_len, hrsnsL_len, hr_chain, hpre_ar,
             hmvL, hblkL, hrsnL, hmL⟩ ih
         dsimp only
-        have hrp64 : (BitVec.ofNat 64 rpos).toNat = rpos := pass2_ofNat64 (by pruned_omega)
+        have hrp64 : (BitVec.ofNat 64 rpos).toNat = rpos :=
+          Common.bv64_ofNat_toNat (by pruned_omega)
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -550,9 +504,11 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                 bv64_add3_zext_toNat sz
               have hclen_64 : 3#64 + BitVec.setWidth 64 sz = BitVec.ofNat 64 (3 + sz.toNat) := by
                 apply BitVec.eq_of_toNat_eq
-                rw [hcl_sz, pass2_ofNat64 (by have := sz.isLt; pruned_omega)]
-              have hrp2_m4 := pass2_add_m4 (a := rpos) (b := 2) (by pruned_omega)
-              have hrp0_m4 := pass2_m4_ofNat (n := rpos) (by pruned_omega)
+                rw [hcl_sz, Common.bv64_ofNat_toNat (by have := sz.isLt; pruned_omega)]
+              have hrp2_m4 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := rpos) (b := 2)
+                (by pruned_omega)
+              have hrp0_m4 := Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 (n := rpos)
+                (by pruned_omega)
               have hb2 : buf[((BitVec.ofNat 64 rpos + 2#64) * 4#64).toNat / 4]'(by
                   rw [hrp2_m4]; exact hrpos_2_lt) = sz := by
                 dsimp only [sz]; congr 1
@@ -563,19 +519,25 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                 fsteps_nogrp
                 ftactic =>
                   rw [hb2, hb0]
-                  fsplit_wp (pass2_copy_loop_wp harL_len hdst_lt29 (by pruned_omega)
-                    (by pruned_omega) hbuf_lt29 hclen_64 hod_64 (pass2_box_copy hmL))
+                  fsplit_wp (pass2_copy_loop_wp (R_c := Pass2CopyFrame h hp rsnsL R)
+                    harL_len hdst_lt29 (by pruned_omega)
+                    (by pruned_omega) hbuf_lt29 hclen_64 hod_64
+                    (by unfold Pass2CopyFrame; fperm hmL))
                   intro arK mK harK_len hK_pre hK_cp hmK
-                  have hmK_u := pass2_unbox_copy hmK; clear hmK
+                  have hmK_u : (array (t := i32) h.arena arK ⋆ array (t := i32) h.reason rsnsL ⋆
+                      array (t := i32) bufPtr buf ⋆ Pass2HdrFrame h hp R) mK := by
+                    unfold Pass2CopyFrame at hmK; fperm hmK
+                  clear hmK
                   have hid_next : (BitVec.ofNat 64 rpos).toNat +
                       (3 + BitVec.setWidth 64 sz).toNat = rpos + (3 + sz.toNat) := by
                     rw [hrp64, show (3 : BitVec 64) = 3#64 from rfl, hcl_sz]
                   have hod0_m4 : ((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4 =
                       mid.toNat + rpos := by
-                    rw [hod_64]; exact pass2_m4_ofNat (by pruned_omega)
+                    rw [hod_64]; exact Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 (by pruned_omega)
                   have hod1_m4 : ((mid + BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4 =
                       mid.toNat + rpos + 1 := by
-                    rw [hod_64]; exact pass2_add_m4 (a := od) (b := 1) (by pruned_omega)
+                    rw [hod_64]; exact Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := od) (b := 1)
+                      (by pruned_omega)
                   have har'_eq :
                       (arK.set (((mid + BitVec.ofNat 64 rpos) * 4#64).toNat / 4)
                         (hdr &&& ~~~2097152#32)).set
@@ -584,7 +546,8 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                         (mid.toNat + rpos + 1) 2#32 := by
                     rw [hod0_m4, hod1_m4]
                   have hrpos1_lt : rpos + 1 < buf.length := by pruned_omega
-                  have hrp1_m4 := pass2_add_m4 (a := rpos) (b := 1) (by pruned_omega)
+                  have hrp1_m4 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := rpos) (b := 1)
+                    (by pruned_omega)
                   have hrs'_eq :
                       rsnsL.set (buf[((BitVec.ofNat 64 rpos + 1#64) * 4#64).toNat / 4]'(by
                           rw [hrp1_m4]; exact hrpos1_lt)).toNat
@@ -595,7 +558,7 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
                     congr 1
                     · congr 2
                     · rw [hod_64]; apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_setWidth, pass2_ofNat64 (by pruned_omega),
+                      rw [BitVec.toNat_setWidth, Common.bv64_ofNat_toNat (by pruned_omega),
                         BitVec.toNat_ofNat]
                   have hrp1_mod : (rpos + 1) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = rpos + 1 := by
                     pruned_omega
@@ -642,7 +605,10 @@ public theorem kissat_move_redundant_pass2_wp (Γ : Env) :
               subst hrpos_eq
               have hpost := pass2_exit_post hmid_rlen harL_len hrsnsL_len hpre_ar hmv_buf hmvL
                 hblkL hrsnL
-              have hmL_u := pass2_unbox_hdr hmL; clear hmL
+              have hmL_u : (Eq (h.At hp) ⋆ array (t := i32) h.arena arL ⋆
+                  array (t := i32) h.reason rsnsL ⋆ array (t := i32) bufPtr buf ⋆ R) mL := by
+                unfold Pass2HdrFrame at hmL; fperm hmL
+              clear hmL
               sym =>
                 fsteps
                 · ftactic =>

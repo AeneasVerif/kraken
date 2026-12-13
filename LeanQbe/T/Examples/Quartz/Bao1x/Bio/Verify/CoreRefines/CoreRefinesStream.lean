@@ -771,17 +771,92 @@ theorem fetchWait_to_ready_stream (cid : CoreId) (q : PicoRv32State) (core : Bio
       dsimp only
       rw [runPicoCoreStream_one, hstep1.1]
 
-/-! ## 5. Unified Stream Writeback Dispatch (`writeback_dispatch_stream`) -/
+/-! ## 5. Unified Stream Writeback Dispatch & Explicit Timing Contract -/
 
-/-- Unified stream writeback dispatch from any `FetchWbState` reached at cycle `tWb = t0 + kPre`
-after the read/execute/memory phases (sampling `clkCount` at `tRd` with `t0 ≤ tRd ≤ tWb` and
-`quantum` at `tWb`, under arbitrary `readys : Nat → Bool`). -/
-theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : BioCoreState)
-    (shared sh1 : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool)
-    (t0 tRd : Nat)
+/-- `q` is parked at a writeback/JAL commit boundary (`cpu_state = cpuStateFetch` with
+`latched_store = 1 ∨ latched_branch = 1`), i.e., `pendingWb`, `stalledPureWb`, or `readyJal`. -/
+@[expose] def CoreAtWbCommit (q : PicoRv32State) : Prop :=
+  q.core.exec.cpu_state = cpuStateFetch ∧
+  (q.core.exec.latched_store = 1#1 ∨ q.core.exec.latched_branch = 1#1)
+
+/-- Exact post-step hardware boundary after any blocked architectural step:
+- writeback blocks (`.blocked .quantum`, `.blocked (.fifoFull _)`, `.blockedWriteback _`) land
+  at `CoreAtWbCommit q'` (next step takes exact `k = 1, tRd = t0, tWb = t0`);
+- read blocks (`.blocked (.fifoEmpty _)`, `.blocked .eventWait`) land at
+  `q'.core.exec.cpu_state = cpuStateLdRs1` (next step reads at `tRd = t0`). -/
+@[expose, reducible] def BlockBoundaryPost (status : StepStatus) (q' : PicoRv32State) : Prop :=
+  match status with
+  | .blocked .quantum | .blocked (.fifoFull _) | .blockedWriteback _ => CoreAtWbCommit q'
+  | .blocked (.fifoEmpty _) | .blocked .event => q'.core.exec.cpu_state = cpuStateLdRs1
+  | _ => True
+
+/-- Explicit per-step timing, sampling, and post-block boundary contract (closing R2 M2 & R3 M5). -/
+@[expose, reducible] def StreamStepContract (q q' : PicoRv32State) (core : BioCoreState)
+    (status : StepStatus) (t0 k tRd tWb : Nat) : Prop :=
+  k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+  ((core.trapped = true ∨ CoreAtWbCommit q) → k = 1 ∧ tRd = t0 ∧ tWb = t0) ∧
+  (q.core.exec.cpu_state = cpuStateLdRs1 → tRd = t0) ∧
+  BlockBoundaryPost status q' ∧
+  ((∃ r, status = .blocked r ∨ status = .blockedWriteback r) → tWb = t0 + k - 1)
+
+theorem streamStepContract_of_ldRs1 {q q' : PicoRv32State} {core : BioCoreState}
+    {status : StepStatus} {t0 k tWb : Nat}
+    (htrap : core.trapped = false) (hcs : q.core.exec.cpu_state = cpuStateLdRs1)
+    (hk : k ≥ 1) (hlo : t0 ≤ tWb) (hhi : tWb < t0 + k)
+    (hbp : BlockBoundaryPost status q')
+    (hblk : (∃ r, status = .blocked r ∨ status = .blockedWriteback r) → tWb = t0 + k - 1) :
+    StreamStepContract q q' core status t0 k t0 tWb :=
+  ⟨hk, Nat.le_refl _, hlo, hhi,
+   fun h => by
+     rcases h with h | ⟨hc, _⟩
+     · rw [htrap] at h; cases h
+     · rw [hcs] at hc; exact absurd hc (by decide),
+   fun _ => rfl, hbp, hblk⟩
+
+theorem streamStepContract_of_one {q q' : PicoRv32State} {core : BioCoreState}
+    {status : StepStatus} {t0 : Nat} (hbp : BlockBoundaryPost status q') :
+    StreamStepContract q q' core status t0 1 t0 t0 :=
+  ⟨by decide, Nat.le_refl _, Nat.le_refl _, by omega, fun _ => ⟨rfl, rfl, rfl⟩,
+   fun _ => rfl, hbp, fun _ => by omega⟩
+
+theorem fetchWbState_coreAtWbCommit {cid shared q rd wdata nextPc}
+    (hcs : q.core.exec.cpu_state = cpuStateFetch)
+    (hwb : FetchWbState cid shared q rd wdata nextPc) :
+    CoreAtWbCommit q := by
+  refine ⟨hcs, ?_⟩
+  cases hwb with
+  | normal hst _ _ _ _ _ _ => exact Or.inl hst
+  | jal _ hbr _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inr hbr
+  | jalr hst _ _ _ _ _ _ _ _ _ _ _ _ _ _ => exact Or.inl hst
+
+theorem blockBoundaryPost_of_checkWriteBlock {sh env rd reason q'}
+    (hblk : checkWriteBlock sh env rd = some reason)
+    (hwb : CoreAtWbCommit q') :
+    BlockBoundaryPost (.blocked reason) q' := by
+  cases rd <;> simp [checkWriteBlock] at hblk
+  all_goals (rcases hblk with ⟨_, rfl⟩; exact hwb)
+
+theorem blockBoundaryPost_of_checkReadBlock {core sh env d reason q'}
+    (hnq : bioQuantaRd d = false)
+    (hblk : checkReadBlock core sh env d = some reason)
+    (hcs : q'.core.exec.cpu_state = cpuStateLdRs1) :
+    BlockBoundaryPost (.blocked reason) q' := by
+  dsimp only [checkReadBlock] at hblk
+  rw [hnq] at hblk; simp only [Bool.false_and, Bool.false_eq_true, ↓reduceIte] at hblk
+  cases hf : firstEmptyFifo sh (bioFifoRdMask d) with
+  | some fid => rw [hf] at hblk; cases hblk; exact hcs
+  | none =>
+    rw [hf] at hblk; dsimp only at hblk
+    split at hblk <;> cases hblk; exact hcs
+
+/-- Strengthened stream writeback dispatch exposing `k = kPre + 1` (`tWb = t0 + k - 1`) and
+`BlockBoundaryPost status q'` (proving writeback stalls land in `CoreAtWbCommit q'`). -/
+theorem writeback_dispatch_stream_explicit (cid : CoreId) (q q2 : PicoRv32State)
+    (core : BioCoreState) (shared sh1 : BioSharedState) (envs : Nat → BioCoreEnv)
+    (readys : Nat → Bool) (t0 tRd : Nat)
     {d : DecodedBioInstr} {rd : Reg} {wdata nextPc : BitVec 32} {wbVal? : Option (BitVec 32)}
     {kPre : Nat}
-    (hkPre : kPre ≥ 1) (htRdLo : t0 ≤ tRd) (htRdHi : tRd < t0 + kPre)
+    (_hkPre : kPre ≥ 1) (htRdLo : t0 ≤ tRd) (htRdHi : tRd < t0 + kPre)
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hdec : bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
       (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
@@ -805,9 +880,10 @@ theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : 
           (core.pc &&& ~~~1#32) d = some (nextPc, some wdata, sh')) :
     let tWb := t0 + kPre
     let stepEnv : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-    let (core', shared', _) := stepCore cid core shared stepEnv
+    let (core', shared', status) := stepCore cid core shared stepEnv
     ∃ (k : Nat) (q' : PicoRv32State),
-      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      k = kPre + 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      BlockBoundaryPost status q' ∧
       runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let tWb := t0 + kPre
@@ -837,7 +913,7 @@ theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : 
     have hcommit := fetchWb_commit_any_mr cid q2 core sh1 (envs tWb) (readys tWb) .x0 wdata nextPc
       hrm2 hcs2 hnqr2 hwb2 hnqrNextSh1 rfl
     obtain ⟨q3, hstep3, hcb3⟩ := hcommit
-    refine ⟨kPre + 1, q3, by omega, htRdLo, by omega, by omega, ?_, .clean rfl rfl ?_⟩
+    refine ⟨kPre + 1, q3, rfl, htRdLo, by omega, by omega, trivial, ?_, .clean rfl rfl ?_⟩
     · rw [runPicoCoreStream_add, hrun]; dsimp only; rw [runPicoCoreStream_one]; exact hstep3
     · have hcb3' : CleanBoundary cid q3
           { core with pc := nextPc, pendingWb := none } sh1 := hcb3
@@ -858,7 +934,8 @@ theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : 
         cases rd <;> simpa [applyDeviceWrite] using htrap
       have hpwb3 : (applyDeviceWrite core sh1 rd wdata).1.pendingWb = none := by
         cases rd <;> simpa [applyDeviceWrite] using hpwb
-      refine ⟨kPre + 1, q3, by omega, htRdLo, by omega, by omega, ?_, .clean htr3 hpwb3 ?_⟩
+      dsimp only
+      refine ⟨kPre + 1, q3, rfl, htRdLo, by omega, by omega, trivial, ?_, .clean htr3 hpwb3 ?_⟩
       · rw [runPicoCoreStream_add, hrun]; dsimp only; rw [runPicoCoreStream_one]; exact hstep3
       · have heqC : ({ (applyDeviceWrite core sh1 rd wdata).1 with
             pc := nextPc, pendingWb := none } : BioCoreState) =
@@ -876,19 +953,63 @@ theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : 
         hcs2 hnqr2 hwb2 hblkWb
       have hrunFrz : runPicoCoreStream cid q shared envs readys t0 (kPre + 1) = (q2, sh1) := by
         rw [runPicoCoreStream_add, hrun]; dsimp only; rw [runPicoCoreStream_one]; exact hfrz
+      have hwbC : CoreAtWbCommit q2 := fetchWbState_coreAtWbCommit hcs2 hwb2
       cases hpure : hasSideEffectOrVolatileRead d with
       | true =>
         simp only [↓reduceIte]
-        exact ⟨kPre + 1, q2, by omega, htRdLo, by omega, by omega, hrunFrz,
+        exact ⟨kPre + 1, q2, rfl, htRdLo, by omega, by omega, hwbC, hrunFrz,
           .pendingWb rfl rfl hrm2 hcs2 hnqr2 hwb2⟩
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         have hshEq : sh1 = shared := by
           rw [hsh1, bioFifoRdMask_zero_of_pure hpure, popMaskedFifos_zero]
         subst hshEq
-        exact ⟨kPre + 1, q2, by omega, htRdLo, by omega, by omega, hrunFrz,
+        exact ⟨kPre + 1, q2, rfl, htRdLo, by omega, by omega,
+          blockBoundaryPost_of_checkWriteBlock hblk hwbC, hrunFrz,
           .clean htrap hpwb (.stalledPureWb hrm2 hcs2 hnqr2 hdec href hpure hrdS
             (hpureDp hrdS hpure) hnpcGuard hwb2)⟩
+
+/-- Unified stream writeback dispatch (backwards-compatible projection of
+`writeback_dispatch_stream_explicit`). -/
+theorem writeback_dispatch_stream (cid : CoreId) (q q2 : PicoRv32State) (core : BioCoreState)
+    (shared sh1 : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool)
+    (t0 tRd : Nat)
+    {d : DecodedBioInstr} {rd : Reg} {wdata nextPc : BitVec 32} {wbVal? : Option (BitVec 32)}
+    {kPre : Nat}
+    (_hkPre : kPre ≥ 1) (htRdLo : t0 ≤ tRd) (htRdHi : tRd < t0 + kPre)
+    (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
+    (hdec : bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
+      (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
+    (href : bioRefinableInstr d = true)
+    (hcrb : checkReadBlock core shared (envs tRd) d = none)
+    (hsh1 : sh1 = popMaskedFifos shared (bioFifoRdMask d))
+    (hrun : runPicoCoreStream cid q shared envs readys t0 kPre = (q2, sh1))
+    (hrm2 : RegsAndMulInv q2 core)
+    (hcs2 : q2.core.exec.cpu_state = cpuStateFetch)
+    (hnqr2 : FetchNoQuantaRd q2.core.dec)
+    (hwb2 : FetchWbState cid sh1 q2 rd wdata nextPc)
+    (hdpNow : execBioDatapath cid sh1 (buildKrakenEvalRegs cid core shared (envs tRd) d)
+      (core.pc &&& ~~~1#32) d = some (nextPc, wbVal?, sh1))
+    (hrdMatch : (d.rd = none ∧ rd = .x0) ∨ (d.rd = some rd ∧ wbVal? = some wdata))
+    (hnpcGuard : q2.core.exec.latched_branch = 0#1 →
+      nextPc = (core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size)
+    (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
+    (hpureDp : d.rd = some rd → hasSideEffectOrVolatileRead d = false →
+      ∀ (sh' : BioSharedState) (env' : BioCoreEnv),
+        execBioDatapath cid sh' (buildKrakenEvalRegs cid core sh' env' d)
+          (core.pc &&& ~~~1#32) d = some (nextPc, some wdata, sh')) :
+    let tWb := t0 + kPre
+    let stepEnv : BioCoreEnv := { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+    let (core', shared', _) := stepCore cid core shared stepEnv
+    ∃ (k : Nat) (q' : PicoRv32State),
+      k ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k ∧
+      runPicoCoreStream cid q shared envs readys t0 k = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  obtain ⟨k, q', hk, h1, h2, h3, _, hrun', hrel'⟩ :=
+    writeback_dispatch_stream_explicit cid q q2 core shared sh1 envs readys t0 tRd _hkPre htRdLo
+      htRdHi htrap hpwb hdec href hcrb hsh1 hrun hrm2 hcs2 hnqr2 hwb2 hdpNow hrdMatch hnpcGuard
+      hnqrNext hpureDp
+  exact ⟨k, q', by omega, h1, h2, h3, hrun', hrel'⟩
 
 /-! ## 6. ALU `cpuStateExec → cpuStateFetch` for Arbitrary `memReady` & `env` -/
 

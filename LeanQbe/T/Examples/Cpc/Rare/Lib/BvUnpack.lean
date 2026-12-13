@@ -389,10 +389,9 @@ theorem den_bv_nary2 {op : NodeOp} (hop : isBvVariadicOp op = true) {p1 p2 : Pat
       simp only [List.map_cons, List.map_nil, List.cons.injEq] at hd
       rcases hd with ⟨rfl, rfl, _⟩
       refine ⟨w, x0, y, hp1, hp2, ?_⟩
-      cases op <;> first
-        | (cases hop; done)
-        | (dsimp only [bvVariadicFold, bvNary2Sem] at hv ⊢
-           rw [foldLeft1_cons_cons, foldLeft1_singleton] at hv; exact hv)
+      rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> (
+        dsimp only [bvVariadicFold, bvNary2Sem] at hv ⊢
+        rw [foldLeft1_cons_cons, foldLeft1_singleton] at hv; exact hv)
 
 theorem den_bv_cmp {op : NodeOp} (hop : isBvCmpOp op = true) {p1 p2 : Pat}
     {v : DynVal tm.R tm.U tm.D} (h : PatDenotes tm si (papp op [p1, p2]) v) :
@@ -450,77 +449,52 @@ theorem den_bvextract {pHi pLo pX : Pat} {v : DynVal tm.R tm.U tm.D}
   rcases hd with ⟨rfl, rfl, rfl, _⟩
   exact ⟨hi, lo, w, x, hp1, hp2, hp3, hv⟩
 
-theorem den_bvZeroExtend {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
-    (h : PatDenotes tm si (pBvZeroExt pK pX) v) :
+private theorem den_bv_indexed1 {op : NodeOp}
+    (hop : op = .bvZeroExtend ∨ op = .bvSignExtend ∨ op = .bvRepeat ∨
+      op = .bvRotateLeft ∨ op = .bvRotateRight)
+    {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (papp op [pK, pX]) v) :
     ∃ (k w : Nat) (x : BitVec w),
       PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
-      v = ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩ := by
+      v = ⟨.bv (bvIndexed1Width op k w), bvIndexed1Sem op k x⟩ := by
   rcases h with ⟨sop, dvs, hdec, _, hlist, hev⟩
   rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hdec; subst hdec
   rcases hlist with ⟨d1, r1, rfl, hp1, d2, r2, rfl, hp2, hr2⟩
   have hr : r2 = [] := hr2; subst hr
-  rcases (evalPatPureOp?_bv_indexed1_iff (.inl rfl)).mp hev with ⟨k, w, x, hd, hv⟩
+  rcases (evalPatPureOp?_bv_indexed1_iff hop).mp hev with ⟨k, w, x, hd, hv⟩
   simp only [List.cons.injEq] at hd
   rcases hd with ⟨rfl, rfl, _⟩
   exact ⟨k, w, x, hp1, hp2, hv⟩
+
+theorem den_bvZeroExtend {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
+    (h : PatDenotes tm si (pBvZeroExt pK pX) v) :
+    ∃ (k w : Nat) (x : BitVec w),
+      PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
+      v = ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩ := den_bv_indexed1 (.inl rfl) h
 
 theorem den_bvSignExtend {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
     (h : PatDenotes tm si (pBvSignExt pK pX) v) :
     ∃ (k w : Nat) (x : BitVec w),
       PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
-      v = ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩ := by
-  rcases h with ⟨sop, dvs, hdec, _, hlist, hev⟩
-  rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hdec; subst hdec
-  rcases hlist with ⟨d1, r1, rfl, hp1, d2, r2, rfl, hp2, hr2⟩
-  have hr : r2 = [] := hr2; subst hr
-  rcases (evalPatPureOp?_bv_indexed1_iff (.inr (.inl rfl))).mp hev with ⟨k, w, x, hd, hv⟩
-  simp only [List.cons.injEq] at hd
-  rcases hd with ⟨rfl, rfl, _⟩
-  exact ⟨k, w, x, hp1, hp2, hv⟩
+      v = ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩ := den_bv_indexed1 (.inr (.inl rfl)) h
 
 theorem den_bvRepeat {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
     (h : PatDenotes tm si (pBvRepeat pK pX) v) :
     ∃ (k w : Nat) (x : BitVec w),
       PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
-      v = ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩ := by
-  rcases h with ⟨sop, dvs, hdec, _, hlist, hev⟩
-  rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hdec; subst hdec
-  rcases hlist with ⟨d1, r1, rfl, hp1, d2, r2, rfl, hp2, hr2⟩
-  have hr : r2 = [] := hr2; subst hr
-  rcases (evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inl rfl)))).mp hev with ⟨k, w, x, hd, hv⟩
-  simp only [List.cons.injEq] at hd
-  rcases hd with ⟨rfl, rfl, _⟩
-  exact ⟨k, w, x, hp1, hp2, hv⟩
+      v = ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩ := den_bv_indexed1 (.inr (.inr (.inl rfl))) h
 
 theorem den_bvRotateLeft {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
     (h : PatDenotes tm si (pBvRotL pK pX) v) :
     ∃ (k w : Nat) (x : BitVec w),
       PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
-      v = ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩ := by
-  rcases h with ⟨sop, dvs, hdec, _, hlist, hev⟩
-  rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hdec; subst hdec
-  rcases hlist with ⟨d1, r1, rfl, hp1, d2, r2, rfl, hp2, hr2⟩
-  have hr : r2 = [] := hr2; subst hr
-  rcases (evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inr (.inl rfl))))).mp hev with
-    ⟨k, w, x, hd, hv⟩
-  simp only [List.cons.injEq] at hd
-  rcases hd with ⟨rfl, rfl, _⟩
-  exact ⟨k, w, x, hp1, hp2, hv⟩
+      v = ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩ := den_bv_indexed1 (.inr (.inr (.inr (.inl rfl)))) h
 
 theorem den_bvRotateRight {pK pX : Pat} {v : DynVal tm.R tm.U tm.D}
     (h : PatDenotes tm si (pBvRotR pK pX) v) :
     ∃ (k w : Nat) (x : BitVec w),
       PatDenotes tm si pK ⟨.int, Int.ofNat k⟩ ∧ PatDenotes tm si pX ⟨.bv w, x⟩ ∧
-      v = ⟨.bv w, Ops.Bv.bvrotateRight k x⟩ := by
-  rcases h with ⟨sop, dvs, hdec, _, hlist, hev⟩
-  rw [NodeOp.ofUInt16?_toUInt16, Option.some.injEq] at hdec; subst hdec
-  rcases hlist with ⟨d1, r1, rfl, hp1, d2, r2, rfl, hp2, hr2⟩
-  have hr : r2 = [] := hr2; subst hr
-  rcases (evalPatPureOp?_bv_indexed1_iff (.inr (.inr (.inr (.inr rfl))))).mp hev with
-    ⟨k, w, x, hd, hv⟩
-  simp only [List.cons.injEq] at hd
-  rcases hd with ⟨rfl, rfl, _⟩
-  exact ⟨k, w, x, hp1, hp2, hv⟩
+      v = ⟨.bv w, Ops.Bv.bvrotateRight k x⟩ := den_bv_indexed1 (.inr (.inr (.inr (.inr rfl)))) h
 
 theorem den_intToBv {pW pN : Pat} {v : DynVal tm.R tm.U tm.D}
     (h : PatDenotes tm si (pIntToBv pW pN) v) :
@@ -618,15 +592,13 @@ theorem den_appv_bv_any {op : NodeOp} (hop : isBvVariadicOp op = true) {se : Boo
   rcases hse with rfl | ⟨w, hw⟩
   · rcases v with ⟨σv, valV⟩
     rcases hsem with ⟨rfl, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
-    · cases op <;> try (cases hop; done)
-      all_goals
-        (rcases hnil with ⟨w, hwPos, hv⟩
-         cases (Sigma.mk.inj hv).1
-         refine ⟨w, [], [], hitems, rfl, fun _ => hwPos, ?_⟩
-         rw [hv]; dsimp only [bvVariadicFold]; rw [foldLeft1_nil])
+    · rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> (
+        rcases hnil with ⟨w, hwPos, hv⟩; cases (Sigma.mk.inj hv).1
+        refine ⟨w, [], [], hitems, rfl, fun _ => hwPos, ?_⟩
+        rw [hv]; dsimp only [bvVariadicFold]; rw [foldLeft1_nil])
     · cases hf
     · have hvar : isVariadicOp op = true := by
-        cases op <;> first | exact rfl | cases hop
+        rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;> rfl
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_bv_nary_iff hop] at hev
       rcases hev with ⟨w, x0, xs, hmap, hv⟩
@@ -677,24 +649,22 @@ theorem bvFold_append {w : Nat} {op : NodeOp} (hop : isBvVariadicOp op = true)
     (xs ys : List (BitVec w)) :
     bvVariadicFold op (xs ++ ys) =
       bvNary2Sem op (bvVariadicFold op xs) (bvVariadicFold op ys) := by
-  cases op <;> first
-    | (cases hop; done)
-    | exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
-    | exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
-    | exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
-    | exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
-    | exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
+  rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl
+  · exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
+  · exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
+  · exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
+  · exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
+  · exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
 
 theorem bvFold_cons {w : Nat} {op : NodeOp} (hop : isBvVariadicOp op = true)
     (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold op (a :: xs) = bvNary2Sem op a (bvVariadicFold op xs) := by
-  cases op <;> first
-    | (cases hop; done)
-    | exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
-    | exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
-    | exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
-    | exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
-    | exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
+  rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl
+  · exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
+  · exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
+  · exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
 
 end Destructors
 

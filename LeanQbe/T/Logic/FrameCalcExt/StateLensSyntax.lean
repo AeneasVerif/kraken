@@ -60,11 +60,14 @@ macro_rules
   | `(tactic| ws_congr) => `(tactic| slice_congr)
   | `(grind| ws_congr) => `(grind| slice_congr)
 syntax (name := c0StateLensCmd)
-  "c0_state_lens! " ident (ppSpace c0LensBinder)* (&" where")? " [" c0LensField,+ "]" : command
+  "c0_state_lens! " ident (ppSpace &"on" ppSpace term:max)? (ppSpace c0LensBinder)* (&" where")?
+  " [" c0LensField,+ "]" : command
 syntax (name := c0StateLensPrivCmd) "private "
-  "c0_state_lens! " ident (ppSpace c0LensBinder)* (&" where")? " [" c0LensField,+ "]" : command
+  "c0_state_lens! " ident (ppSpace &"on" ppSpace term:max)? (ppSpace c0LensBinder)* (&" where")?
+  " [" c0LensField,+ "]" : command
 syntax (name := c0StateLensPubCmd) "public "
-  "c0_state_lens! " ident (ppSpace c0LensBinder)* (&" where")? " [" c0LensField,+ "]" : command
+  "c0_state_lens! " ident (ppSpace &"on" ppSpace term:max)? (ppSpace c0LensBinder)* (&" where")?
+  " [" c0LensField,+ "]" : command
 
 end
 
@@ -122,12 +125,12 @@ initialize FC.registerFcallPureCloser closeStateLensPureGoalImpl
 
 @[command_elab c0StateLensCmd, command_elab c0StateLensPrivCmd, command_elab c0StateLensPubCmd]
 public def elabC0StateLens : CommandElab := fun stx => match stx with
-  | `(c0StateLensCmd| c0_state_lens! $id:ident $bs* $[where]? [$fs,*]) =>
-    elabC0StateLensImpl id bs fs.getElems none
-  | `(c0StateLensPrivCmd| private c0_state_lens! $id:ident $bs* $[where]? [$fs,*]) =>
-    elabC0StateLensImpl id bs fs.getElems (some false)
-  | `(c0StateLensPubCmd| public c0_state_lens! $id:ident $bs* $[where]? [$fs,*]) =>
-    elabC0StateLensImpl id bs fs.getElems (some true)
+  | `(c0StateLensCmd| c0_state_lens! $id:ident $[on $stTy?]? $bs* $[where]? [$fs,*]) =>
+    elabC0StateLensImpl id stTy? bs fs.getElems none
+  | `(c0StateLensPrivCmd| private c0_state_lens! $id:ident $[on $stTy?]? $bs* $[where]? [$fs,*]) =>
+    elabC0StateLensImpl id stTy? bs fs.getElems (some false)
+  | `(c0StateLensPubCmd| public c0_state_lens! $id:ident $[on $stTy?]? $bs* $[where]? [$fs,*]) =>
+    elabC0StateLensImpl id stTy? bs fs.getElems (some true)
   | _ => throwUnsupportedSyntax
 
 end

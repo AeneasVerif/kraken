@@ -109,10 +109,10 @@ public theorem lcnf_array_push_wp (Γ : Env)
           apply mkArrObj_mem_of_parts
           have hbvAdd : BitVec.ofNat 64 arrObj.fields.length + 1#64 =
               BitVec.ofNat 64 newFields.length := by
-            rw [hlenNew]; bv_omega
+            rw [hlenNew]; exact (BitVec.ofNat_add _ 1).symm
           have hregAddr : r + BitVec.ofNat 64 (24 + 8 * newFields.length) =
               r + BitVec.ofNat 64 (24 + 8 * arrObj.fields.length) + 8#64 := by
-            rw [hlenNew]; bv_omega
+            rw [hlenNew, Nat.mul_add, ← Nat.add_assoc, BitVec.ofNat_add, BitVec.add_assoc]
           have hregSz : 8 * (newCap - newFields.length) =
               8 * (newCap - arrObj.fields.length) - 8 := by rw [hlenNew]; omega
           have hs1 : array64 (r + 24#64 + BitVec.ofNat 64 (8 * arrObj.fields.length)) [v] =

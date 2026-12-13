@@ -118,25 +118,6 @@ public theorem shadow_isTaggedPVal {sm : List (Nat × Nat × List Bool)} {ctx : 
   · simp only [hi, ite_true] at hs
     exact ⟨pv, hs.symm.trans hρ, htag⟩
 
-private theorem tobject_of_ne_even_dec {rt : BitVec 64} {rf : RcFrame} {σ : HState}
-    (hinv : RcInv rt rf σ) {x : Nat} {v : RcVar} (hget : rf.ctx.get? x = some v)
-    (hlive : v.isLive = true) (hneeds : v.ty.needsRc = true) {bv : BitVec 64}
-    (henvh : rf.envH x = some (v.ty, .i64 bv)) (hodd : bv &&& 1#64 ≠ 0#64) :
-    v.ty = .tobject := by
-  have ⟨hvm, hxid⟩ := RcCtx.get?_mem hget
-  have hnonsc : ¬v.ty.isScalar = true := by
-    cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
-  have ⟨_, wu, _, hwu, hrep, _⟩ := hinv.2.2.2.1 v hvm hlive
-  rw [← hxid, hwu] at henvh; cases henvh
-  simp only [ValRep, hnonsc] at hrep
-  obtain ⟨bvp, hwp, _, hobj_even, _⟩ := hrep
-  cases hwp
-  cases hty : v.ty with
-  | object => exact absurd (hobj_even hty) hodd
-  | tobject => rfl
-  | tagged | erased | void | uint8 | uint16 | uint32 | uint64 | usize | float =>
-    rw [hty] at hneeds; cases hneeds
-
 private theorem consumeVar_vars_eq_of_vars_eq {ctxA ctxB ctxA' : RcCtx} {x n : Nat}
     (hvars : ctxA.vars = ctxB.vars) (hcons : ctxA.consumeVar x n = .ok ctxA') :
     ∃ ctxB', ctxB.consumeVar x n = .ok ctxB' ∧ ctxB'.vars = ctxA'.vars := by
@@ -235,8 +216,9 @@ private theorem HDecN_skip {bv : BitVec 64} {ty : LcTy} {chk : Bool} {K : HState
       refine ⟨by simp [HDec1Pre, hnr'], fun σ' hrel => ?_⟩
       simp only [HDec1Rel, hnr', ite_true] at hrel; rw [hrel]; exact ih
     · refine ⟨by simp [HDec1Pre, hodd], fun σ' hrel => ?_⟩
-      simp only [HDec1Rel, LcTy.needsRc, Bool.not_true, Bool.false_eq_true, ite_false] at hrel
-      split at hrel <;> simp_all
+      simp only [HDec1Rel, LcTy.needsRc, Bool.not_true, Bool.false_eq_true, ite_false,
+        hodd, ne_eq, not_false_eq_true, ite_true] at hrel
+      exact hrel ▸ ih
     · by_cases hnr : ty.needsRc = true
       · refine ⟨?_, fun σ' hrel => ?_⟩
         · simp only [HDec1Pre, hnr, Bool.not_true, Bool.false_eq_true, ite_false, hev, ne_eq,
@@ -979,8 +961,7 @@ private theorem dec_aux_invs {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HStat
           ((RcCtx.get?_mem hw0).2 ▸ hty ▸ hw))
       (fun a hiso heq => hiso.1 v (RcCtx.get?_mem hget).1
         (by simp [RcVar.isLive]; omega)
-        (by have := (hclean v (RcCtx.get?_mem hget).1).1.2
-            cases h : v.ty.isScalar <;> simp_all)
+        (by simp [not_isScalar_of_check (hclean v (RcCtx.get?_mem hget).1) hno])
         (.i64 bv) ((RcCtx.get?_mem hget).2 ▸ henvh) (by subst heq; rfl))
   have hsbp1 := sharedBoolPreds_consumeVar hnodup hsbp hcons
   have hsbv1 := sharedBoolPreds_vars hsbp1
@@ -1280,8 +1261,13 @@ private theorem dec_cold_keep_fh_fn {rt : BitVec 64} {rf : RcFrame} {σ σ_mid �
         have hu_nl :
             u.noRc = false ∧ u.persistent = false ∧ u.resetTok = false ∧ u.owned ≠ 0 := by
           unfold varHandles at hu_pos
-          cases hb1 : u.noRc <;> cases hb2 : u.persistent <;> cases hb3 : u.resetTok <;>
-            cases hb4 : (u.owned == 0) <;> simp_all
+          split at hu_pos
+          · simp at hu_pos
+          · rename_i hcond
+            have ⟨h123, h4⟩ := Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hcond)
+            have ⟨h12, h3⟩ := Bool.or_eq_false_iff.mp h123
+            have ⟨h1, h2⟩ := Bool.or_eq_false_iff.mp h12
+            exact ⟨h1, h2, h3, fun hz => by simp [hz] at h4⟩
         have hu_live : u.isLive = true := by
           simp [RcVar.isLive, hu_nl.1, Nat.pos_of_ne_zero hu_nl.2.2.2]
         obtain ⟨_, wu, _, hhu, hrep, hnon⟩ := hvars1 u hu hu_live
@@ -2000,8 +1986,7 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
           · simp [h2, pure, Except.pure] at hcons; exact hcons.symm
         refine ⟨hce, ?_⟩
         by_cases hnr : v.ty.needsRc = true
-        · have hnonsc : ¬v.ty.isScalar = true := by
-            cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+        · have hnonsc : ¬v.ty.isScalar = true := by simp [lcTy_isScalar_false_of_needsRc hnr]
           obtain ⟨_, _, _, hhu, _, hnon⟩ := hinv.2.2.2.1 v (RcCtx.get?_mem hget).1 hlive
           obtain ⟨bv0, hw0, hno_r, hpers_r, _⟩ := hnon hnonsc
           have heq_bv : bv = bv0 := by
@@ -2009,14 +1994,14 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
           rcases hs with h1 | h2
           · right; left
             have hodd : bv &&& 1#64 ≠ 0#64 := heq_bv ▸ hno_r h1
-            have htb := tobject_of_ne_even_dec hinv hget hlive hnr henvh_x hodd
+            have htb := tobject_of_ne_even hinv hget hlive hnr henvh_x hodd
             exact ⟨hodd, hchk (by rw [htb]; rfl), htb⟩
           · by_cases hev : bv &&& 1#64 = 0#64
             · right; right
               obtain ⟨oz, hoz, hoza, hozr⟩ := hpers_r h2 (heq_bv ▸ hev)
               exact ⟨hev, oz, hoz, hoza.trans heq_bv.symm, hozr⟩
             · right; left
-              have htb := tobject_of_ne_even_dec hinv hget hlive hnr henvh_x hev
+              have htb := tobject_of_ne_even hinv hget hlive hnr henvh_x hev
               exact ⟨hev, hchk (by rw [htb]; rfl), htb⟩
         · exact Or.inl hnr
       by_cases hn0 : n = 0
@@ -2036,8 +2021,8 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
         exact HDecN_skip hnodup_objs hinv.1.1.2.1 hcond n
           (hk hwf_rest hpr_k hinv hclean hpo hnorc hpcb hsth hhih hepres hsbv hsbp
             hexcl hsm hshd hres ⟨rfl, rfl, rfl, hcons⟩)
-      have hno : v.noRc = false := by cases h : v.noRc <;> simp_all
-      have hpers : v.persistent = false := by cases h : v.persistent <;> simp_all
+      have hno : v.noRc = false := Bool.eq_false_iff.mpr fun h => hskip_v (Or.inl h)
+      have hpers : v.persistent = false := Bool.eq_false_iff.mpr fun h => hskip_v (Or.inr h)
       by_cases hnr : v.ty.needsRc = true
       · have hsame_heap : (bv &&& 1#64 = 0#64 → ∃ o ∈ σ.objs, o.addr = bv ∧ o.rc = 0#32) →
             HDecN bv v.ty chk n
@@ -2060,14 +2045,13 @@ public theorem dec_step_ctx {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr 
               (bv &&& 1#64 = 0#64 ∧ ∃ o ∈ σ.objs, o.addr = bv ∧ o.rc = 0#32) := by
             by_cases hev : bv &&& 1#64 = 0#64
             · exact Or.inr ⟨hev, hzero hev⟩
-            · have htb := tobject_of_ne_even_dec hinv hget hlive hnr henvh_x hev
+            · have htb := tobject_of_ne_even hinv hget hlive hnr henvh_x hev
               exact Or.inl ⟨hev, hchk (by rw [htb]; rfl), htb⟩
           refine HDecN_skip hnodup_objs hinv.1.1.2.1 (Or.inr hcond) n ?_
           exact hk hwf_rest hpr_k hinv1 hclean1 hpo1 hnorc1 hpcb1 hsth1 hhih hepres1
             hsbv1 hsbp1 hexcl1 hsm hshd1 hres ⟨rfl, rfl, rfl, hcons⟩
         by_cases hev : bv &&& 1#64 = 0#64
-        · have hnonsc : ¬v.ty.isScalar = true := by
-            cases hty : v.ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+        · have hnonsc : ¬v.ty.isScalar = true := by simp [lcTy_isScalar_false_of_needsRc hnr]
           obtain ⟨_, wu, hE, hhu, hrep, hnon⟩ := hinv.2.2.2.1 v (RcCtx.get?_mem hget).1 hlive
           obtain ⟨bv0, hw0, _, _, _⟩ := hnon hnonsc
           have heq_bv : bv = bv0 := by

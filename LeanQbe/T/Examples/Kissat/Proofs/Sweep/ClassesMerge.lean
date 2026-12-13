@@ -579,7 +579,7 @@ private theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost
                 ArrVals.get_set_ne vs (a := .repr) (b := a) (fun he => ha.2.1 he) rp2]
           have hm1' : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs1 ⋆ R) m3 := by
             rw [sweepClasses_carve_reprFlags h vs1, hrest]
-            exact sep_cast hm3 (by dsimp only [vs1, vs_r]; ac_rfl)
+            exact sep_cast hm3 (by dsimp only [vs1, vs_r]; fperm)
           have hu1 : ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs1 part_n' neq :=
             { hu with
               dense := sweepDenseInvW_set_flags (vs := vs_r)
@@ -754,7 +754,7 @@ private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   ArrSet h (sweepClassesArrs.filter (· ∉ [.sim_sig])) vs1 ⋆ R) m1 := by
                 rw [sweepClasses_carve_sig h vs1, ← array64_eq_array, array64_eq_array,
                   swp_array_i64_eq_i32_unpack h.sim_sig vs1.sim_sig hsig_fit] at hm1'
-                exact sep_cast hm1' (by dsimp only [p0]; ac_rfl)
+                exact sep_cast hm1' (by dsimp only [p0]; fperm)
               clear hm1'
               sym =>
                 fsteps_nogrp

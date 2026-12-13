@@ -229,9 +229,6 @@ private theorem varInv_bindParams_keep {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 
               exact Or.inr ⟨bp, hin_fh, hreach⟩
         · exact Or.inr ⟨r, hframe_ext r hr_e, hreach⟩
 
-private theorem lcTy_beq_eq {a b : LcTy} (h : (a == b) = true) : a = b := by
-  cases a <;> cases b <;> first | rfl | exact absurd h (by decide)
-
 private theorem varInv_bindParams_param {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     {as : List LcArg} {ctx1 : RcCtx} {ps : List LcParam}
     {pvs : List PVal} {ws : List Word}
@@ -301,9 +298,9 @@ private theorem varInv_bindParams_param {rt : BitVec 64} {rf : RcFrame} {σ : HS
         have hsc' : vz.ty.isScalar = p.ty.isScalar := beq_iff_eq.mp hsc
         have hw' : vz.ty.width = p.ty.width := beq_iff_eq.mp hw
         have hobj' : p.ty = LcTy.object → vz.ty = LcTy.object := fun h =>
-          lcTy_beq_eq ((of_decide_eq_true hobj) (by rw [h]; decide))
+          lcTy_beq_eq.mp ((of_decide_eq_true hobj) (by rw [h]; decide))
         have htag' : p.ty = LcTy.tagged → vz.ty = LcTy.tagged := fun h =>
-          lcTy_beq_eq ((of_decide_eq_true htag) (by rw [h]; decide))
+          lcTy_beq_eq.mp ((of_decide_eq_true htag) (by rw [h]; decide))
         rw [hvty]
         exact valRep_cast hvr hsc' hw' hobj' htag'
   · cases a with
@@ -340,7 +337,7 @@ private theorem varInv_bindParams_param {rt : BitVec 64} {rf : RcFrame} {σ : HS
             · by_cases hvno' : vz.noRc = true
               · exact hvno'
               · exfalso
-                have htz : vz.ty = LcTy.tagged := lcTy_beq_eq htag
+                have htz : vz.ty = LcTy.tagged := lcTy_beq_eq.mp htag
                 have hnr_z := hnorc vz hmemz.1 (Bool.eq_false_iff.mpr hvno')
                 simp [htz, LcTy.needsRc] at hnr_z
             · exact hno'

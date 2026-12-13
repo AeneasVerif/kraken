@@ -36,17 +36,6 @@ private theorem modCloTab_lookup_arity {m : LcModule} {f : String} {fid arity : 
       rcases hfm with ⟨rfl, rfl, rfl⟩
       simp [modArityOf, hfd]
     · cases hfm
-private theorem hApplyResSpec_arity_eq {m : LcModule} {ct : CloTab} {Δr : PResEnv}
-    {n n' : Nat} {allWs : List Word} {σ : HState} {Q : HPost} {X : HXPost}
-    (hlen : allWs.length = n + 1) (h : hApplyResSpec m ct Δr n' allWs σ Q X) :
-    hApplyResSpec m ct Δr n allWs σ Q X := by
-  have h0 := h
-  rcases h0 with ⟨_, _, _, _, bvs, _, _, _, _, _, _, _, _, _, hlb, hws, _⟩
-  have hnn : n' = n := by
-    have hl := congrArg List.length hws
-    simp only [List.length_map, List.length_cons, hlb, hlen] at hl
-    omega
-  exact hnn ▸ h
 private theorem combinedPRes_le {Δp₁ Δp₂ : PEnv} {Δr₁ Δr₂ : PResEnv}
     (hp : PEnv.le Δp₁ Δp₂) (hr : PResEnv.le Δr₁ Δr₂) :
     PResEnv.le (combinedPRes Δp₁ Δr₁) (combinedPRes Δp₂ Δr₂) := by

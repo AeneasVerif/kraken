@@ -135,7 +135,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
           sep_cast hm1S (by sep_perm)
         have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
-          dsimp only [len]; bv_omega
+          dsimp only [len]; wnf_omega
         obtain ⟨_hstOk, _hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
         have hmul8 : 8#64 * BitVec.ofNat 64 (len - 1) = BitVec.ofNat 64 (8 * (len - 1)) := by
           rw [bv64_8mul_eq_ofNat, BitVec.toNat_ofNat,
@@ -168,7 +168,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               have hm2Heap : (rtC0Inv rt st1 ⋆ lcnfHeap mid2 ⋆ R) m2 := by
                 have hregAddr : r + BitVec.ofNat 64 (24 + 8 * len) =
                     r + 24#64 + BitVec.ofNat 64 (8 * (len - 1)) + 8#64 := by
-                  bv_omega
+                  wnf_omega
                 have hregTail : r + BitVec.ofNat 64 (24 + 8 * arrObj.fields.dropLast.length) =
                     r + 24#64 + BitVec.ofNat 64 (8 * (len - 1)) := by
                   rw [hdlLen, ptr_add_24_mul8]
