@@ -526,8 +526,10 @@ mutual
       ((roExprStructKeys ctx st fnSums e).any fun sk =>
         let k := roAppendFieldSuffix ctx st.varTys sk flds
         let kCap := roAppendFieldSuffix ctx st.varTys sk (roCapFlds flds)
-        ctx.roSyms.contains k || st.roVars.contains k ||
-        ctx.roSyms.contains kCap || st.roVars.contains kCap) ||
+        let hit (c : String) :=
+          ctx.roSyms.contains c ||
+          if flds.length ≥ 4 then roKeySubfieldIsRo st c else st.roVars.contains c
+        hit k || hit kCap) ||
       match e with
       | .cast _ sub => roExprFieldIsRo ctx roRet fnSums st sub flds
       | .ternary _ t el =>
@@ -1989,13 +1991,24 @@ def checkRoWritesInUnit (layout : LayoutEnv) (allFns : List FnDef)
               let s0 : Std.HashSet RoParamPath := {}
               st.paramAccessPaths.insert pnm (s0.insert { paramIdx := idx, segs := [[]] })
           }
-        for _ in [:16] do
+        let mut converged := false
+        let mut iter := 0
+        let mut maxInner := max 64 (fd.params.length + st.varTys.size * 4 + 16)
+        while iter < maxInner do
           let prevM := roStateMeasure st
           let prevMut := st.mutFlags
           let prevRet := st.retRo
           st ← roWalkStmts ctx st fnSums roRet fd.body
+          if iter == 0 then
+            maxInner := max 64 (fd.params.length + st.varTys.size * 4 + 16)
           if roStateMeasure st == prevM && st.mutFlags == prevMut && st.retRo == prevRet then
+            converged := true
             break
+          iter := iter + 1
+        if !converged then
+          throw <|
+            s!"rodata write-check intra-function fixpoint did not converge in '{fd.name}' " ++
+            s!"within {maxInner} iterations"
         for (tgt, aIdx) in st.newReached.toList do
           if !roParamReached.contains (tgt, aIdx) then
             roParamReached := roParamReached.insert (tgt, aIdx)
