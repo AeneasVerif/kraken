@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.LimbGrind
+import LeanQbe.T.Logic.Rep.FrameCalcTactics
+meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 
 /-!
 # WP Soundness Proofs for `LeanNat` Arithmetic & Limb Interop (`LeanNat/Proofs/ArithProofs.lean`)
@@ -48,6 +50,7 @@ open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Std.BigNum.LeanNat
 open LeanQbe.T.Std.BigNum.LeanNat.Src
 open LeanQbe.T.FC.Ext
+open LeanQbe.T.Rep
 open scoped LeanQbe.T.FC LeanQbe.T.C0Grind LeanQbe.T.LimbGrind
 
 /-! ## 1. Shared `LeanNat.Denotes` & Limb Helpers -/
@@ -244,135 +247,21 @@ private theorem ln_scratch_split5_exists (a : BitVec 64) (xs : List (BitVec 64))
    by simp only [List.length_drop]; omega,
    ln_array64_split5 a xs na nb na nb (by omega)⟩
 
-private theorem sep_swap12_ar (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem ar_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64} (h : ((A ⋆ B) ⋆ C) m) :
-    (A ⋆ (B ⋆ C)) m := by rwa [sep_assoc] at h
-
-private theorem ar_assoc_l {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ (B ⋆ C)) m) :
-    ((A ⋆ B) ⋆ C) m := by rwa [← sep_assoc] at h
-
-private theorem ar_box0L {C0 C1 C2 C3 C4 Limbs Scr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ Scr) ⋆ R) m) :
-    (C0 ⋆ Limbs ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Scr ⋆ R)) m := by
-  have h0 : (C0 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Limbs ⋆ (Scr ⋆ R))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C4 Limbs, sep_swap12_ar C3 Limbs, sep_swap12_ar C2 Limbs,
-    sep_swap12_ar C1 Limbs] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_box34 {C0 C1 C2 C3 C4 Limbs Scr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ Scr) ⋆ R) m) :
-    (C3 ⋆ C4 ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ Limbs ⋆ Scr ⋆ R)) m := by
-  have h0 : (C0 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Limbs ⋆ (Scr ⋆ R))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C2 C3, sep_swap12_ar C1 C3, sep_swap12_ar C0 C3,
-    sep_swap12_ar C2 C4, sep_swap12_ar C1 C4, sep_swap12_ar C0 C4] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_mod_unpack1 {C0 C1 C2 C3 C4 Limbs S1 S2 S3 S4 S5 R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5)) ⋆ R) m) :
-    (C0 ⋆ Limbs ⋆ S1 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ R)) m := by
-  have h0 : (C0 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Limbs ⋆ (S1 ⋆ (S2 ⋆ (S3 ⋆ (S4 ⋆ (S5 ⋆ R))))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C4 Limbs, sep_swap12_ar C3 Limbs, sep_swap12_ar C2 Limbs,
-    sep_swap12_ar C1 Limbs, sep_swap12_ar C4 S1, sep_swap12_ar C3 S1,
-    sep_swap12_ar C2 S1, sep_swap12_ar C1 S1] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_mod_unpack2 {C0 Limbs S1 C1 C2 C3 C4 S2 S3 S4 S5 R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ S1 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ R)) m) :
-    (C0 ⋆ Limbs ⋆ S2 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ S1 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ R)) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (S1 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (S2 ⋆ (S3 ⋆ (S4 ⋆ (S5 ⋆ R))))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C4 S2, sep_swap12_ar C3 S2, sep_swap12_ar C2 S2, sep_swap12_ar C1 S2,
-    sep_swap12_ar S1 S2, sep_swap12_ar S1 C1, sep_swap12_ar S1 C2, sep_swap12_ar S1 C3,
-    sep_swap12_ar S1 C4] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_mod_to_div4 {C0 Limbs S2 C1 C2 C3 C4 S1 S3 S4 S5 R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ S2 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ S1 ⋆ S3 ⋆ S4 ⋆ S5 ⋆ R)) m) :
-    (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ ((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ S5 ⋆ R)) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (S2 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (S1 ⋆ (S3 ⋆ (S4 ⋆ (S5 ⋆ R))))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C4 S1, sep_swap12_ar C3 S1, sep_swap12_ar C2 S1, sep_swap12_ar C1 S1,
-    sep_swap12_ar S2 S1, sep_swap12_ar Limbs S1, sep_swap12_ar C0 S1,
-    sep_swap12_ar Limbs S2, sep_swap12_ar C0 S2,
-    sep_swap12_ar C4 S3, sep_swap12_ar C3 S3, sep_swap12_ar C2 S3, sep_swap12_ar C1 S3,
-    sep_swap12_ar Limbs S3, sep_swap12_ar C0 S3,
-    sep_swap12_ar C4 S4, sep_swap12_ar C3 S4, sep_swap12_ar C2 S4, sep_swap12_ar C1 S4,
-    sep_swap12_ar Limbs S4, sep_swap12_ar C0 S4,
-    sep_swap12_ar Limbs C1, sep_swap12_ar Limbs C2, sep_swap12_ar Limbs C3,
-    sep_swap12_ar Limbs C4] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_mod_to_pack4 {S1 S2 S3 S4 PL S5 R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ (PL ⋆ S5 ⋆ R)) m) :
-    (PL ⋆ S4 ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S5 ⋆ R)) m := by
-  have h0 : (S1 ⋆ (S2 ⋆ (S3 ⋆ (S4 ⋆ (PL ⋆ (S5 ⋆ R)))))) m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar S4 PL, sep_swap12_ar S3 PL, sep_swap12_ar S2 PL, sep_swap12_ar S1 PL,
-    sep_swap12_ar S3 S4, sep_swap12_ar S2 S4, sep_swap12_ar S1 S4] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_mod_from_pack4 {PL S4 S1 S2 S3 S5 R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (PL ⋆ S4 ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S5 ⋆ R)) m) :
-    ((PL ⋆ (S1 ⋆ S2 ⋆ S3 ⋆ S4 ⋆ S5)) ⋆ R) m := by
-  have h0 : (PL ⋆ (S4 ⋆ (S1 ⋆ (S2 ⋆ (S3 ⋆ (S5 ⋆ R)))))) m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar S4 S1, sep_swap12_ar S4 S2, sep_swap12_ar S4 S3] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_from_le_in {PL Scr Src R : Mem 64 → Prop} {m : Mem 64}
-    (hm : ((PL ⋆ Scr) ⋆ Src ⋆ R) m) :
-    (PL ⋆ Src ⋆ (Scr ⋆ R)) m := by
-  have h0 : (PL ⋆ (Scr ⋆ (Src ⋆ R))) m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar Scr Src] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_from_le_out {PL Src Scr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (PL ⋆ Src ⋆ (Scr ⋆ R)) m) :
-    ((PL ⋆ Scr) ⋆ Src ⋆ R) m := by
-  have h0 : (PL ⋆ (Src ⋆ (Scr ⋆ R))) m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar Src Scr] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_to_le_in {C0 C1 C2 C3 C4 Limbs Scr Dst R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ Scr) ⋆ Dst ⋆ R) m) :
-    (C0 ⋆ Limbs ⋆ Dst ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Scr ⋆ R)) m := by
-  have h0 : (C0 ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Limbs ⋆ (Scr ⋆ (Dst ⋆ R)))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar C4 Limbs, sep_swap12_ar C3 Limbs, sep_swap12_ar C2 Limbs,
-    sep_swap12_ar C1 Limbs, sep_swap12_ar Scr Dst, sep_swap12_ar C4 Dst,
-    sep_swap12_ar C3 Dst, sep_swap12_ar C2 Dst, sep_swap12_ar C1 Dst] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem ar_to_le_out {C0 Limbs Dst C1 C2 C3 C4 Scr R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C0 ⋆ Limbs ⋆ Dst ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Scr ⋆ R)) m) :
-    (((C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ Limbs) ⋆ Scr) ⋆ Dst ⋆ R) m := by
-  have h0 : (C0 ⋆ (Limbs ⋆ (Dst ⋆ (C1 ⋆ (C2 ⋆ (C3 ⋆ (C4 ⋆ (Scr ⋆ R)))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_ar Dst C1, sep_swap12_ar Dst C2, sep_swap12_ar Dst C3, sep_swap12_ar Dst C4,
-    sep_swap12_ar Dst Scr, sep_swap12_ar Limbs C1, sep_swap12_ar Limbs C2,
-    sep_swap12_ar Limbs C3, sep_swap12_ar Limbs C4] at h0
-  simpa only [sep_assoc] using h0
-
 /-! ## 2. `ln_from_u64_wp`, `ln_to_u64_sat_wp`, `ln_beq_wp`, `ln_ble_wp` -/
 
 theorem ln_from_u64_wp (Γ : Env) (hMag1 : Γ.Has "bi_from_mag1" biFromMag1Spec) :
     ∀ xs m Q X, lnFromU64Spec xs m Q X → Func.wp Γ ln_from_u64.body xs m Q X := by
   rintro ⟨pool, x, ⟨⟩⟩ m Q X ⟨st, R, hwf, hfree, hm, hQ⟩
   dsimp only [Func.wp, ln_from_u64, ln_from_u64_body]
-  unfold BiPool.At at hm
   refine wp_call_spec hMag1 ?_
   dsimp only [vals, Arg.val]
   refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl, hfree,
-    ar_assoc_r hm, ?_⟩
+    by sep_perm_rep hm, ?_⟩
   dsimp only
   intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
   dsimp only [wp]
   refine hQ res st' m' hwf' hExt hlen' hne' hden' ?_
-  unfold BiPool.At; rw [hExt.2.1, hscr']; exact ar_assoc_l hm'
+  unfold BiPool.At; rw [hExt.2.1, hscr']; sep_perm_rep hm'
 
 theorem ln_to_u64_sat_wp (Γ : Env) :
     ∀ xs m Q X, lnToU64SatSpec xs m Q X → Func.wp Γ ln_to_u64_sat.body xs m Q X := by
@@ -412,9 +301,7 @@ theorem ln_to_u64_sat_wp (Γ : Env) :
              cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
              cell64 (pool + 24#64) st.scratchPtr ⋆
              cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
-             array64 st.scratchPtr st.scratch ⋆ R)) m := by
-          unfold BiPool.At BiPool.LimbsAt at hm
-          exact ar_box0L hm
+             array64 st.scratchPtr st.scratch ⋆ R)) m := by sep_perm_rep hm
         clear hm
         generalize hRu64 : (cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
           cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -701,8 +588,7 @@ private theorem ln_mod_general_wp {Γ : Env}
       (cell64 pool st.limbsPtr ⋆ cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
        cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
        array64 st.limbsPtr st.limbs ⋆ array64 st.scratchPtr st.scratch ⋆ R)) m := by
-    unfold BiPool.At BiPool.LimbsAt at hm
-    exact ar_box34 hm
+    sep_perm_rep hm
   generalize hRmd0 : (cell64 pool st.limbsPtr ⋆
     cell64 (pool + 8#64) (BitVec.ofNat 64 st.len) ⋆
     cell64 (pool + 16#64) (BitVec.ofNat 64 st.limbs.length) ⋆
@@ -744,7 +630,7 @@ private theorem ln_mod_general_wp {Γ : Env}
           array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na))) s4 ⋆
           array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na + nb))) s5 ⋆ R,
           hwf, hda, by rw [← lnLimbs_eq_biLimbs, ← hnaDef, hs1L]; exact Nat.le_refl _,
-          by rw [hsp] at hm; exact ar_mod_unpack1 hm, ?_⟩
+          by rw [hsp] at hm; sep_perm_rep hm, ?_⟩
         intro s1' m1 hs1'L hs1'Val _ hm1
         clear hm hsp
         dsimp only
@@ -761,7 +647,7 @@ private theorem ln_mod_general_wp {Γ : Env}
           array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na))) s4 ⋆
           array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na + nb))) s5 ⋆ R,
           hwf, hdb, by rw [← lnLimbs_eq_biLimbs, ← hnbDef, hs2L]; exact Nat.le_refl _,
-          ar_mod_unpack2 hm1, ?_⟩
+          by sep_perm_rep hm1, ?_⟩
         intro s2' m2 hs2'L hs2'Val hs2'Top hm2
         clear hm1
         dsimp only
@@ -782,7 +668,7 @@ private theorem ln_mod_general_wp {Γ : Env}
           hnaToNat.symm ▸ hbnd0.1, hnbToNat.symm ▸ hbnd0.2.1,
           hnaToNat.symm ▸ hbnd0.2.2.1, hnbToNat.symm ▸ hbnd0.2.2.2.1,
           by rw [hnbToNat]; exact hs2'Top hnbPos,
-          by unfold BiPool.LimbsAt; exact ar_mod_to_div4 hm2, ?_⟩
+          by sep_perm_rep hm2, ?_⟩
         intro s3' s4' m3 hs3'L hs4'L _ hs4'Val hm3
         clear hm2 hbnd0
         rw [hnaToNat, hnbToNat] at hs4'Val
@@ -807,7 +693,7 @@ private theorem ln_mod_general_wp {Γ : Env}
           by simp only [show (0 : BitVec 64) = 0#64 from rfl, ↓reduceIte, hnbToNat, hs4'Val,
                ← lnLimbs_eq_biLimbs]
              exact hbnd1.2.2.2.2.2.1,
-          ar_mod_to_pack4 hm3, ?_⟩
+          by sep_perm_rep hm3, ?_⟩
         intro res st' m' hwf' hExt hlen' _ hne' hden' hm'
         clear hm3 hbnd1
         dsimp only [wp]
@@ -831,7 +717,13 @@ private theorem ln_mod_general_wp {Γ : Env}
           hlenOut hne' hdenOut ?_
         have hjoin := ln_array64_join5 st.scratchPtr s1' s2' s3' s4' s5 na nb na nb
           (hs1'L.trans hs1L) (hs2'L.trans hs2L) (hs3'L.trans hs3L) (hs4'L.trans hs4L)
-        have h1 := ar_mod_from_pack4 hm'
+        have h1 : ((BiPool.LimbsAt pool st' ⋆
+            (array64 st.scratchPtr s1' ⋆
+             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * na)) s2' ⋆
+             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb))) s3' ⋆
+             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na))) s4' ⋆
+             array64 (st.scratchPtr + BitVec.ofNat 64 (8 * (na + nb + na + nb))) s5)) ⋆ R) m' := by
+          sep_perm_rep hm'
         rw [hjoin, ← hscr'Def, ← hExt.2.1] at h1
         have heq : BiPool.LimbsAt pool { st' with scratch := scr' } =
             BiPool.LimbsAt pool st' := by
@@ -885,7 +777,7 @@ theorem ln_mod_wp (Γ : Env)
         dsimp only [vals, Arg.val]
         refine ⟨st, array64 st.scratchPtr st.scratch ⋆ R, hwf, Or.inl rfl,
           by unfold PoolState.freeLimbs at hfree ⊢; omega,
-          ar_assoc_r hm, ?_⟩
+          by sep_perm_rep hm, ?_⟩
         dsimp only
         intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
         dsimp only [wp]
@@ -893,7 +785,7 @@ theorem ln_mod_wp (Γ : Env)
           rw [BitVec.toNat_umod, haShN, hbShN]
         simp only [hremEq] at hden'
         refine hQ res st' m' hwf' hExt (by omega) hne' hden' ?_
-        unfold BiPool.At; rw [hExt.2.1, hscr']; exact ar_assoc_l hm'
+        unfold BiPool.At; rw [hExt.2.1, hscr']; sep_perm_rep hm'
     · ftactic =>
         have haNe0 : aVal ≠ 0 := fun h => by
           have := (lnDenotes_eq_one_iff hda).mpr h; contradiction
@@ -1263,14 +1155,14 @@ theorem ln_from_le_limbs_wp (Γ : Env) (hPack : Γ.Has "bi_pack_limbs" biPackLim
              exact hlim,
           by simp only [show (0 : BitVec 64) = 0#64 from rfl, ↓reduceIte, ← lnLimbs_eq_biLimbs]
              exact hfree,
-          ar_from_le_in hm, ?_⟩
+          by sep_perm_rep hm, ?_⟩
         intro res st' m' hwf' hExt hlen' hscr' hne' hden' hm'
         dsimp only [wp]
         simp only [show (0 : BitVec 64) = 0#64 from rfl, ↓reduceIte,
           ← lnLimbs_eq_biLimbs] at hlen' hden'
         refine hQ res st' m' hwf' hExt hlen' hne' hden' ?_
         unfold BiPool.At; rw [hExt.2.1, hscr']
-        exact ar_from_le_out hm'
+        sep_perm_rep hm'
 
 theorem ln_to_le_limbs_wp (Γ : Env)
     (hLen : Γ.Has "bi_limb_len" biLimbLenSpec)
@@ -1285,7 +1177,7 @@ theorem ln_to_le_limbs_wp (Γ : Env)
   rw [← hnDef] at hOk hTooSmall
   dsimp only [Func.wp, ln_to_le_limbs, ln_to_le_limbs_body]
   refine wp_call_spec hLen ?_; dsimp only [vals, Arg.val]
-  refine ⟨st, (aVal : Int), array64 dst dstXs ⋆ R, hwf, hda, ar_assoc_r hm, ?_⟩
+  refine ⟨st, (aVal : Int), array64 dst dstXs ⋆ R, hwf, hda, by sep_perm_rep hm, ?_⟩
   dsimp only
   rw [← lnLimbs_eq_biLimbs aVal, ← hnDef]
   sym =>
@@ -1324,13 +1216,12 @@ theorem ln_to_le_limbs_wp (Γ : Env)
           cell64 (pool + 32#64) (BitVec.ofNat 64 st.scratch.length) ⋆
           array64 st.scratchPtr st.scratch ⋆ R,
           hwf, hda, by rw [← lnLimbs_eq_biLimbs, ← hnDef]; omega,
-          ar_to_le_in hm, ?_⟩
+          by sep_perm_rep hm, ?_⟩
         intro dstXs' m' hlen' hval' htop' hm'
         dsimp only [wp]
         simp only [← lnLimbs_eq_biLimbs, ← hnDef, Int.natAbs_natCast] at hval' htop'
         refine hOk hle dstXs' m' hlen' hval' htop' ?_
-        unfold BiPool.At BiPool.LimbsAt
-        exact ar_to_le_out hm'
+        sep_perm_rep hm'
 
 end
 
