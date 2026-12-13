@@ -463,11 +463,11 @@ private theorem div21_delta_bounds {B u1 u0 d1 v T U : Nat}
     have h2 : ((B + v) * d1) * u1 ≤ (B * B) * u1 := Nat.mul_le_mul_right _ (by omega)
     have h3 : u0 * d1 ≤ u0 * B := Nat.mul_le_mul_left _ (by omega)
     have h4 : B * U = (B * B) * u1 + u0 * B := by
-      rw [hU, Nat.mul_add]; ac_rfl
+      rw [hU, Nat.mul_add, Nat.mul_left_comm B u1 B, Nat.mul_comm u1 (B * B), Nat.mul_comm B u0]
     omega
   have hDelta_ub : B * U + d1 * (B - d1) ≤ T * d1 + (B * B - B) := by
     have hBU : B * U = B * B * u1 + B * u0 := by
-      rw [hU, Nat.mul_add]; ac_rfl
+      rw [hU, Nat.mul_add, Nat.mul_left_comm B u1 B, Nat.mul_comm u1 (B * B)]
     have hTd : T * d1 = ((B + v) * d1) * u1 + d1 * u0 := by
       rw [hT, Nat.add_mul, Nat.mul_right_comm, Nat.mul_comm u0 d1]
     have h1 : (B * B - (B + v) * d1) * u1 ≤ d1 * (d1 - 1) :=
@@ -1518,7 +1518,8 @@ public theorem nb1_norm_top_eq (aXs : List (BitVec 64)) (na s : Nat)
     rw [hpow2]; exact Nat.mul_lt_mul_of_pos_right hloLt (Nat.two_pow_pos s)
   rw [hsplit, Nat.add_mul, hpow, ← Nat.div_div_eq_div_mul,
     show 2 ^ (64 * (na - 1)) * (aXs[na - 1]'(by omega)).toNat * 2 ^ s =
-      (aXs[na - 1]'(by omega)).toNat * 2 ^ (64 * (na - 1) + s) by rw [hpow2]; ac_rfl,
+      (aXs[na - 1]'(by omega)).toNat * 2 ^ (64 * (na - 1) + s) by
+      rw [hpow2, Nat.mul_comm (2 ^ (64 * (na - 1))), Nat.mul_assoc],
     Nat.add_mul_div_right _ _ (Nat.two_pow_pos _),
     Nat.div_eq_of_lt hloMulLt,
     Nat.zero_add, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]

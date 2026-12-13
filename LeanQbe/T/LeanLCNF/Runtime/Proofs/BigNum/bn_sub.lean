@@ -44,8 +44,7 @@ open scoped LeanQbe.T.FC
 public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnSubSpec xs m Q X → Func.wp Γ bn_sub_body xs m Q X := by
   intro ⟨a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hna, hnb, hnout, hba, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := by
-    rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
   have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
   have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_sub_body
@@ -67,7 +66,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         have hnminLeNa : nmin ≤ na.toNat := Nat.min_le_left _ _
         refine wp_join_tup _ _ (fun p1 m1 => p1.1 = BitVec.ofNat 64 nmin ∧ m1 = m) ?_ ?_
         · rintro ⟨mnBv, ⟨⟩⟩ m1 ⟨hmnEq, hm1⟩
-          dsimp only at hmnEq; subst hmnEq; rw [hm1] at *
+          dsimp only at hmnEq; subst hmnEq; subst m1
           step_pure [wp_let_subb_p2]
           let mn4Bv := BitVec.ofNat 64 nmin &&& 0xfffffffffffffffc#64
           let mn4 := mn4Bv.toNat
@@ -171,16 +170,15 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                     hiToNatT ▸ (by assumption : (BitVec.ofNat 64 i).toNat < na.toNat)
                   refine wp_join_tup _ _ (fun p m1 => p.1 = vbRef ∧ m1 = mT) ?_ ?_
                   · rintro ⟨vb, ⟨⟩⟩ m1 ⟨hvb, hm1⟩
-                    dsimp only at hvb hm1; rw [hvb, hm1] at *
+                    dsimp only at hvb; subst hvb; subst m1
                     sym =>
                       fsteps
                       tactic =>
                         let va0 := aXs[i]'(Nat.lt_of_lt_of_le hlt hna)
                         rename_i mPost pk hpk_eq _ hmPost
                         subst hpk_eq
-                        rw [← sep_assoc (array64 a aXs)] at hmPost
                         refine hRecT _ (outXsT.set i (va0 - vbRef - BitVec.ofNat 64 brL.toNat))
-                          mPost hlt ⟨by simp [hlenOutT], ?_, hmPost⟩
+                          mPost hlt ⟨by simp [hlenOutT], ?_, by fperm hmPost⟩
                         rw [limbsVal_take_set_succ outXsT _
                             (Nat.lt_of_lt_of_le hlt (hlenOutT.symm ▸ hnout)),
                           limbsVal_take_min_succ bXs hnb,

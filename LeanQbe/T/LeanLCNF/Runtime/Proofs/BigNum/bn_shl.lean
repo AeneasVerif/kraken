@@ -42,15 +42,16 @@ private theorem shl_inv_step {outP aP ws i bs w carry carryNext ld : Nat}
   have hp1 : 2 ^ (64 * (ws + (i + 1))) = 2 ^ (64 * (ws + i)) * 2 ^ 64 := by
     rw [show 64 * (ws + (i + 1)) = 64 * (ws + i) + 64 by omega, Nat.pow_add]
   have hp2 : 2 ^ (64 * (ws + i)) * 2 ^ bs = 2 ^ (64 * i) * 2 ^ (64 * ws + bs) := by
-    rw [Nat.mul_add, Nat.pow_add, Nat.pow_add]; ac_rfl
+    rw [← Nat.pow_add, ← Nat.pow_add]; exact congrArg (2 ^ ·) (by omega)
   simp only [Nat.shiftLeft_eq] at hInv ⊢
   calc (outP + 2 ^ (64 * (ws + i)) * w) + 2 ^ (64 * (ws + (i + 1))) * carryNext
     _ = outP + 2 ^ (64 * (ws + i)) * (w + 2 ^ 64 * carryNext) := by
         rw [hp1, Nat.mul_assoc, Nat.add_assoc, ← Nat.mul_add]
     _ = (outP + 2 ^ (64 * (ws + i)) * carry) + (2 ^ (64 * (ws + i)) * 2 ^ bs) * ld := by
-        rw [hStep, Nat.mul_add]; ac_rfl
+        rw [hStep, Nat.mul_add, Nat.mul_comm ld (2 ^ bs), ← Nat.mul_assoc]; omega
     _ = (aP + 2 ^ (64 * i) * ld) * 2 ^ (64 * ws + bs) := by
-        rw [hInv, hp2, Nat.add_mul]; ac_rfl
+        rw [hInv, hp2, Nat.add_mul, Nat.mul_assoc (2 ^ (64 * i)) ld,
+          Nat.mul_comm ld (2 ^ (64 * ws + bs)), ← Nat.mul_assoc]
 
 /-- WP soundness proof for `bn_shl` against `bnShlSpec`. -/
 public theorem bn_shl_wp (Γ : Env) (hZero : Γ.Has "bn_zero" bnZeroSpec)

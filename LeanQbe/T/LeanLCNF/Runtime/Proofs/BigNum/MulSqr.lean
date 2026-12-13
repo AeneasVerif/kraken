@@ -262,69 +262,41 @@ private theorem bv64_2si1_mul8 (si : Nat) :
   rw [show (2#64 : BitVec 64) = BitVec.ofNat 64 2 from rfl, bv64_ofNat_mul_eq,
     show (1#64 : BitVec 64) = BitVec.ofNat 64 1 from rfl, bv64_ofNat_add_eq, bv64_mul8_ofNat_eq]
 
-private theorem sqr_row0_step1 {outP aP m0 carry s cy aj : Nat} {k : Nat}
+private theorem sqr_row0_step {step outP aP m0 carry s cy aj k : Nat}
     (hInv : outP + 2 ^ (64 * (k + 1)) * carry = 2 ^ 64 * (m0 * aP))
-    (hStep : s + 2 ^ 64 * cy = aj * m0 + carry) :
-    (outP + 2 ^ (64 * (k + 1)) * s) + 2 ^ (64 * (k + 2)) * cy =
+    (hStep : s + 2 ^ (64 * step) * cy = aj * m0 + carry) :
+    (outP + 2 ^ (64 * (k + 1)) * s) + 2 ^ (64 * (k + 1 + step)) * cy =
       2 ^ 64 * (m0 * (aP + 2 ^ (64 * k) * aj)) := by
   have hp1 : 2 ^ (64 * (k + 1)) = 2 ^ 64 * 2 ^ (64 * k) := by
     rw [show 64 * (k + 1) = 64 + 64 * k by omega, Nat.pow_add]
-  have hp2 : 2 ^ (64 * (k + 2)) = 2 ^ (64 * (k + 1)) * 2 ^ 64 := by
-    rw [show 64 * (k + 2) = 64 * (k + 1) + 64 by omega, Nat.pow_add]
+  have hp2 : 2 ^ (64 * (k + 1 + step)) = 2 ^ (64 * (k + 1)) * 2 ^ (64 * step) := by
+    rw [Nat.mul_add 64 (k + 1) step, Nat.pow_add]
+  have hP := congrArg ((2 ^ 64 * 2 ^ (64 * k)) * ·) hStep
   rw [hp2]; rw [hp1] at hInv ⊢
-  generalize (2 : Nat) ^ (64 * k) = Pk at hInv ⊢
-  grind
+  rw [Nat.mul_comm aj m0] at hP
+  simp only [Nat.mul_add, Nat.mul_left_comm m0 (2 ^ (64 * k)) aj] at hInv hP ⊢
+  simp only [← Nat.mul_assoc] at hInv hP ⊢
+  omega
 
-private theorem sqr_row0_step4 {outP aP m0 carry s4 cy a4 : Nat} {k : Nat}
-    (hInv : outP + 2 ^ (64 * (k + 1)) * carry = 2 ^ 64 * (m0 * aP))
-    (hStep : s4 + 2 ^ 256 * cy = a4 * m0 + carry) :
-    (outP + 2 ^ (64 * (k + 1)) * s4) + 2 ^ (64 * (k + 5)) * cy =
-      2 ^ 64 * (m0 * (aP + 2 ^ (64 * k) * a4)) := by
-  have hp1 : 2 ^ (64 * (k + 1)) = 2 ^ 64 * 2 ^ (64 * k) := by
-    rw [show 64 * (k + 1) = 64 + 64 * k by omega, Nat.pow_add]
-  have hp2 : 2 ^ (64 * (k + 5)) = 2 ^ (64 * (k + 1)) * 2 ^ 256 := by
-    rw [show 64 * (k + 5) = 64 * (k + 1) + 256 by omega, Nat.pow_add]
-  rw [hp2]; rw [hp1] at hInv ⊢
-  generalize (2 : Nat) ^ (64 * k) = Pk at hInv ⊢
-  grind
-
-private theorem sqr_addmul_step1 {outPre outNew offPrev carry cy ai cur o0 aj aPre : Nat}
-    {si k : Nat}
+private theorem sqr_addmul_step {step outPre outNew offPrev carry cy ai cur o aj aPre si k : Nat}
     (hSwap : outNew + 2 ^ (64 * (2 * si + 1 + k)) * cur =
-      outPre + 2 ^ (64 * (2 * si + 1 + k)) * o0)
-    (hStep : o0 + 2 ^ 64 * cy = cur + aj * ai + carry)
+      outPre + 2 ^ (64 * (2 * si + 1 + k)) * o)
+    (hStep : o + 2 ^ (64 * step) * cy = cur + aj * ai + carry)
     (hInv : outPre + 2 ^ (64 * (2 * si + 1 + k)) * carry =
       offPrev + 2 ^ (64 * (2 * si + 1)) * (ai * aPre)) :
-    outNew + 2 ^ (64 * (2 * si + 1 + (k + 1))) * cy =
+    outNew + 2 ^ (64 * (2 * si + 1 + (k + step))) * cy =
       offPrev + 2 ^ (64 * (2 * si + 1)) * (ai * (aPre + 2 ^ (64 * k) * aj)) := by
-  have hp1 : 2 ^ (64 * (2 * si + 1 + (k + 1))) = 2 ^ (64 * (2 * si + 1 + k)) * 2 ^ 64 := by
-    rw [show 64 * (2 * si + 1 + (k + 1)) = 64 * (2 * si + 1 + k) + 64 by omega, Nat.pow_add]
+  have hp1 : 2 ^ (64 * (2 * si + 1 + (k + step))) =
+      2 ^ (64 * (2 * si + 1 + k)) * 2 ^ (64 * step) := by
+    rw [← Nat.add_assoc (2 * si + 1) k step, Nat.mul_add 64 _ step, Nat.pow_add]
   have hp2 : 2 ^ (64 * (2 * si + 1 + k)) = 2 ^ (64 * (2 * si + 1)) * 2 ^ (64 * k) := by
     rw [Nat.mul_add, Nat.pow_add]
-  rw [hp1]
-  rw [hp2] at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * (2 * si + 1)) = Ps at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * k) = Pk at hSwap hInv ⊢
-  grind
-
-private theorem sqr_addmul_step4 {outPre outNew offPrev carry cy ai cur4 o4 a4 aPre : Nat}
-    {si k : Nat}
-    (hSwap : outNew + 2 ^ (64 * (2 * si + 1 + k)) * cur4 =
-      outPre + 2 ^ (64 * (2 * si + 1 + k)) * o4)
-    (hStep : o4 + 2 ^ 256 * cy = cur4 + a4 * ai + carry)
-    (hInv : outPre + 2 ^ (64 * (2 * si + 1 + k)) * carry =
-      offPrev + 2 ^ (64 * (2 * si + 1)) * (ai * aPre)) :
-    outNew + 2 ^ (64 * (2 * si + 1 + (k + 4))) * cy =
-      offPrev + 2 ^ (64 * (2 * si + 1)) * (ai * (aPre + 2 ^ (64 * k) * a4)) := by
-  have hp1 : 2 ^ (64 * (2 * si + 1 + (k + 4))) = 2 ^ (64 * (2 * si + 1 + k)) * 2 ^ 256 := by
-    rw [show 64 * (2 * si + 1 + (k + 4)) = 64 * (2 * si + 1 + k) + 256 by omega, Nat.pow_add]
-  have hp2 : 2 ^ (64 * (2 * si + 1 + k)) = 2 ^ (64 * (2 * si + 1)) * 2 ^ (64 * k) := by
-    rw [Nat.mul_add, Nat.pow_add]
-  rw [hp1]
-  rw [hp2] at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * (2 * si + 1)) = Ps at hSwap hInv ⊢
-  generalize (2 : Nat) ^ (64 * k) = Pk at hSwap hInv ⊢
-  grind
+  have hP := congrArg ((2 ^ (64 * (2 * si + 1)) * 2 ^ (64 * k)) * ·) hStep
+  rw [hp1]; rw [hp2] at hSwap hInv ⊢
+  rw [Nat.mul_comm aj ai] at hP
+  simp only [Nat.mul_add, Nat.mul_left_comm ai (2 ^ (64 * k)) aj] at hSwap hInv hP ⊢
+  simp only [← Nat.mul_assoc] at hSwap hInv hP ⊢
+  omega
 
 private theorem sqr_fused_inv_step {outP offP diagP ai s0 s1 w0 w1 : Nat}
     {cy0 cy2 sh0 sh2 si : Nat}
@@ -339,9 +311,17 @@ private theorem sqr_fused_inv_step {outP offP diagP ai s0 s1 w0 w1 : Nat}
     rw [Nat.mul_add, Nat.pow_add]
   have hp2 : 2 ^ (64 * (2 * (si + 1))) = 2 ^ (64 * (2 * si)) * 2 ^ 128 := by
     rw [show 64 * (2 * (si + 1)) = 64 * (2 * si) + 128 by omega, Nat.pow_add]
+  have hP := congrArg (2 ^ (64 * (2 * si)) * ·) hStep
   rw [hp1, hp2]
-  generalize (2 : Nat) ^ (64 * (2 * si)) = P at hInv ⊢
-  grind
+  rw [Nat.mul_comm (cy0 + sh0) (2 ^ (64 * (2 * si)))] at hInv
+  rw [Nat.mul_comm (cy2 + sh2) (2 ^ (64 * (2 * si)) * 2 ^ 128), Nat.mul_add 2, Nat.mul_add 2]
+  rw [Nat.mul_comm (cy2 + sh2) (2 ^ 128),
+    Nat.mul_add (2 ^ (64 * (2 * si))), Nat.mul_add (2 ^ (64 * (2 * si))),
+    Nat.mul_add (2 ^ (64 * (2 * si))), Nat.mul_add (2 ^ (64 * (2 * si))),
+    Nat.mul_left_comm (2 ^ (64 * (2 * si))) 2,
+    Nat.mul_add (2 ^ (64 * (2 * si))), Nat.mul_add 2] at hP
+  simp only [← Nat.mul_assoc] at hInv hP ⊢
+  omega
 
 private theorem drop_eq_getElem2 {xs ys : List (BitVec 64)} {k : Nat}
     (hlen : xs.length = ys.length) (hk : k + 1 < xs.length) (hdrop : xs.drop k = ys.drop k) :
@@ -719,7 +699,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
         exact sub_add4_lt_sub hk4Le4
       · rw [limbsVal_drop_take_add4 (xs := aXs) (n := na.toNat) (off := si + 1) (k := kNat)
           (add4_drop_lt hrLen4Le hk4Le4) hna]
-        exact sqr_addmul_step4
+        exact sqr_addmul_step (step := 4)
           (limbsVal_set4_window outXs'' o0 o1 o2 o3 (i := 2 * si + 1 + kNat)
             (M := si + na.toNat) (add4_o_le_m hrLen4Le hk4Le4)
             (si_na_le_out hlen'' hltSi hnout))
@@ -772,7 +752,7 @@ private theorem mulSqrOffDiag_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec
           ⟨by simp [hlenT'], ?_, hm1⟩
         rw [limbsVal_drop_take_succ (xs := aXs) (n := na.toNat) (off := si + 1) (k := k)
           (tail_drop_lt hltKt) hna]
-        exact sqr_addmul_step1
+        exact sqr_addmul_step (step := 1)
           (limbsVal_take_set_of_lt outXsT o0 (p := 2 * si + 1 + k) (M := si + na.toNat)
             (tail_o_le_m rfl hltKt) (si_na_le_out hlenT' hltSi hnout))
           (addmul1_step1_nat hmul (by simpa [Arg.val] using ht0)
@@ -975,7 +955,7 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
           (by simpa [Arg.val] using ha2) (by simpa [Arg.val] using ha3)
           (by simpa [Arg.val, show (0#64 : BitVec 64).toNat = 0 from rfl] using hcy)
         simp only [show 1 + kNat = kNat + 1 by omega]
-        exact sqr_row0_step4 hInv0 hstep
+        exact sqr_row0_step (step := 4) hInv0 hstep
     · have hkEq4 : kNat = len0_4 := by omega
       subst hkEq4
       have hult0F : (BitVec.ofNat 64 len0_4).ult len0_4Bv = false := by
@@ -1020,7 +1000,7 @@ public theorem mulSqr_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
         rw [Nat.add_assoc k 1 1] at hset1 ⊢
         rw [hset1, ha1]
         simp only [show 1 + k = k + 1 by omega]
-        exact sqr_row0_step1 hInvT (mul1_step1_nat hmul (by simpa [Arg.val] using hadd)
+        exact sqr_row0_step (step := 1) hInvT (mul1_step1_nat hmul (by simpa [Arg.val] using hadd)
           (by simpa [Arg.val, show (0#64 : BitVec 64).toNat = 0 from rfl] using hcy))
       · have hkEqLen0 : k = len0 := by omega
         subst hkEqLen0

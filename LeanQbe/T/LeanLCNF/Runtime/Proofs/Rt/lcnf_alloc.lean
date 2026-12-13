@@ -108,20 +108,23 @@ private theorem largeSegSplit_step {hd prev lcur nxt : BitVec 64} {b : Nat}
     rcases hpfx with ⟨_, heq, hmem⟩
     subst heq
     change ((largeSeg hd hd [] ⋆ largeFreeNode b hd nxt) ⋆ largeSeg nxt 0#64 rest) m
-    refine sep_mono (fun _ hx => ?_) hmem
-    change ((fun m => hd = hd ∧ emp m) ⋆ largeFreeNode b hd nxt) _
-    rw [sep_pure_l, emp_sep]
-    exact ⟨rfl, hx⟩
+    have h0 : (emp ⋆ (largeFreeNode b hd nxt ⋆ largeSeg nxt 0#64 rest)) m := by rwa [emp_sep]
+    have h1 : (largeSeg hd hd [] ⋆ (largeFreeNode b hd nxt ⋆ largeSeg nxt 0#64 rest)) m := by
+      sep_frame h0; exact fun _ he => ⟨rfl, he⟩
+    fperm h1
   | cons hdRev tlRev =>
     rw [hr] at hpfx
     rcases hdRev with ⟨prv, prvB⟩
     rcases hpfx with ⟨_, hnz, halp, hlop, hhip, hmodp, hmem⟩
     have hp : pfx = tlRev.reverse ++ [(prv, prvB)] := by
       rw [← List.reverse_reverse pfx, hr]; simp
-    rw [← sep_assoc] at hmem
-    refine sep_mono (fun _ hx => sep_mono (fun _ hy => ?_) hx) hmem
-    rw [hp]
-    exact largeSeg_split_snoc hnz halp hlop hhip hmodp tlRev.reverse hy
+    have h0 : (largeSeg hd lcur pfx ⋆
+        (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest)) m := by
+      sep_frame hmem
+      intro _ hy
+      rw [hp]
+      exact largeSeg_split_snoc hnz halp hlop hhip hmodp tlRev.reverse hy
+    fperm h0
 
 private theorem largeSegSplit_sfx_nil_of_zero {hd prev : BitVec 64}
     {pfx sfx : List (BitVec 64 × Nat)} {m : Mem 64}
@@ -134,15 +137,14 @@ private theorem largeSegSplit_sfx_nil_of_zero {hd prev : BitVec 64}
     cases hr : pfx.reverse with
     | nil =>
       rw [hr] at hs
-      rcases hs with ⟨_, _, hseg⟩
-      rcases hseg with ⟨_, hnz, _⟩
-      exact absurd hnext.symm hnz
-    | cons _ _ =>
+      exact absurd hnext.symm hs.2.2.2.1
+    | cons hdRev revMid =>
       rw [hr] at hs
+      rcases hdRev with ⟨prv, prvB⟩
       rcases hs with ⟨_, _, _, _, _, _, hmem⟩
-      rw [sep_comm] at hmem
-      exact False.elim (sep_pure_l.mp (sep_mono (P' := fun _ => False ∧ True)
-        (fun _ hseg => ⟨absurd hnext.symm hseg.2.1, trivial⟩) hmem)).1
+      have h0 : (largeSeg 0#64 0#64 (x :: rest) ⋆
+          (largeSeg hd prv revMid.reverse ⋆ largeFreeNode prvB prv 0#64)) m := by fperm hmem
+      exact sep_extract_pure (fun _ hseg => absurd hnext.symm hseg.2.1) h0
 
 private theorem largeSegSplit_unlink_mid {hd prv _lcur nxt : BitVec 64}
     {prvB : Nat} {revMid rest : List (BitVec 64 × Nat)} {m : Mem 64}
@@ -154,7 +156,8 @@ private theorem largeSegSplit_unlink_mid {hd prv _lcur nxt : BitVec 64}
   rw [show revMid.reverse ++ (prv, prvB) :: rest =
     (revMid.reverse ++ [(prv, prvB)]) ++ rest by simp]
   refine largeSeg_append (mid := nxt) _ rest ?_
-  exact sep_mono (fun _ hx => largeSeg_split_snoc hnz hal hlo hhi hmod revMid.reverse hx) hm
+  sep_frame hm
+  exact fun _ => largeSeg_split_snoc hnz hal hlo hhi hmod revMid.reverse
 
 private def RtC0State.withBump (st : RtC0State) (bytes : Nat) (hmax : bytes < rtMaxObjBytes)
     (hrem : bytes ≤ st.rem) (hmod : bytes % 8 = 0) : RtC0State :=
@@ -281,8 +284,14 @@ private theorem alloc_small_pop_finish {rt p : BitVec 64} {st : RtC0State} {byte
       dsimp only [allocSmallPopFrame] at hmEnd'
       unfold smallFreeNode rtCore; dsimp only [st', fl', hdr']
       fperm hmEnd'
-    have h1 := sep_mono (P' := region p (8 * (bytes / 8)))
-      (fun _ hx => smallFreeNode_to_region (by omega) (by omega) hx) h0
+    have h1 : (region p (8 * (bytes / 8)) ⋆
+        ((smallFreeList (8 * (bytes / 8)) (listHeadPtr rest) rest ⋆
+          smallPoolsExcl (bytes / 8) st.freeList st.smallPools rtNumClasses) ⋆
+          (rtCore rt st' fl' hdr' ⋆
+            largeFreeList st.hdr.s_large_free st.largeNodes ⋆
+            region st.hdr.s_cur st.rem ⋆ R))) mEnd := by
+      sep_frame h0
+      exact fun _ => smallFreeNode_to_region (by omega) (by omega)
     rw [congrArg (region p) hbyEq] at h1
     fperm h1
   have hre := smallPoolsAt_pop_head (pools' := pools')
@@ -333,24 +342,28 @@ private theorem alloc_large_mid_split {rt prev prv lcur : BitVec 64} {st : RtC0S
       prvB < rtMaxObjBytes ∧ prvB % 8 = 0 ∧ lcur ≠ 0#64 ∧ lcur.toNat % 8 = 0 ∧ 512 ≤ b ∧
       b < rtMaxObjBytes ∧ b % 8 = 0) ∧
       ((largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv lcur) ⋆
-        (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest)) m) ⋆ Rest_lg) ml :=
-    sep_mono (fun m0 hsp => by
-      rcases hsp with ⟨_, hs⟩; rw [hr] at hs
-      rcases hs with ⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod, hseg2⟩
-      have hsub : ((fun m => (lcur ≠ 0#64 ∧ lcur.toNat % 8 = 0 ∧ 512 ≤ b ∧
-          b < rtMaxObjBytes ∧ b % 8 = 0) ∧
-          (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) m) ⋆
-          (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆
-            largeFreeNode prvB prv lcur)) m0 := by
-        rw [sep_comm] at hseg2
-        exact sep_mono (fun _ hns => by
-          rcases hns with ⟨_, hcurNz, hcurAl, hb512, hbMax, hbMod, hns'⟩
-          exact ⟨⟨hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hns'⟩) hseg2
-      obtain ⟨⟨hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hseg3⟩ := sep_pure_l.mp hsub
-      change ((largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) ⋆
-        (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv lcur)) m0 at hseg3
-      exact ⟨⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod,
-        hcurNz, hcurAl, hb512, hbMax, hbMod⟩, by fperm hseg3⟩) hmem
+        (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest)) m) ⋆ Rest_lg) ml := by
+    sep_frame hmem
+    intro m0 hsp
+    rcases hsp with ⟨_, hs⟩; rw [hr] at hs
+    rcases hs with ⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod, hseg2⟩
+    have hseg2' : (largeSeg lcur 0#64 ((lcur, b) :: rest) ⋆
+        (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv lcur)) m0 := by
+      fperm hseg2
+    have hsub : ((fun m => (lcur ≠ 0#64 ∧ lcur.toNat % 8 = 0 ∧ 512 ≤ b ∧
+        b < rtMaxObjBytes ∧ b % 8 = 0) ∧
+        (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) m) ⋆
+        (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆
+          largeFreeNode prvB prv lcur)) m0 := by
+      sep_frame hseg2'
+      intro _ hns
+      rcases hns with ⟨_, hcurNz, hcurAl, hb512, hbMax, hbMod, hns'⟩
+      exact ⟨⟨hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hns'⟩
+    obtain ⟨⟨hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hseg3⟩ := sep_pure_l.mp hsub
+    change ((largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) ⋆
+      (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv lcur)) m0 at hseg3
+    exact ⟨⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod,
+      hcurNz, hcurAl, hb512, hbMax, hbMod⟩, by fperm hseg3⟩
   obtain ⟨⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod,
       hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hsplit0⟩ := sep_pure_l.mp hstep
   change (((largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv lcur) ⋆
@@ -361,29 +374,14 @@ private theorem alloc_large_mid_split {rt prev prv lcur : BitVec 64} {st : RtC0S
     have hs1 := hsplit0
     unfold largeFreeNode at hs1
     dsimp only [Rest_lg] at hs1; unfold rtCore at hs1
-    have heq : (largeSeg st.hdr.s_large_free prv tlRev.reverse ⋆
-        (region prv 8 ⋆ cell64 (prv + 8#64) lcur ⋆
-          cell64 (prv + 16#64) (BitVec.ofNat 64 prvB) ⋆
-          region (prv + 24#64) (prvB - 24)) ⋆
-        (region lcur 8 ⋆ cell64 (lcur + 8#64) nxt ⋆
-          cell64 (lcur + 16#64) (BitVec.ofNat 64 b) ⋆
-          region (lcur + 24#64) (b - 24) ⋆ largeSeg nxt 0#64 rest) ⋆
-        (array64 rt st.extraArgs ⋆
-          array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
-          array64 (rt + 33024#64) st.freeList ⋆ LcnfC0Rt.At rt st.hdr ⋆
-          array64 st.hdr.s_work st.workBuf ⋆
-          smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
-          region st.hdr.s_cur st.rem ⋆ R)) =
-        (cell64 (lcur + 8#64) nxt ⋆ cell64 (lcur + 16#64) (BitVec.ofNat 64 b) ⋆
-          cell64 (prv + 8#64) lcur ⋆ LcnfC0Rt.At rt st.hdr ⋆
-          allocLargeMidFrame rt prv lcur nxt st prvB b tlRev rest R) := by
-      dsimp only [allocLargeMidFrame]; sep_perm
-    exact heq ▸ hs1
+    dsimp only [allocLargeMidFrame]
+    fperm hs1
   have hmBack0 : (largeSegSplit st.hdr.s_large_free lcur nxt
       (pfx ++ [(lcur, b)]) rest ⋆ Rest_lg) ml := by
-    refine sep_mono (fun _ hx => ?_) hsplit0
+    sep_frame hsplit0
+    intro _ hx
     exact largeSegSplit_step (prev := prv) hcurNz hcurAl hb512 hbMax hbMod rfl
-      (hr ▸ ⟨rfl, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod, hx⟩)
+      (hr ▸ ⟨rfl, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod, by fperm hx⟩)
   exact ⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod,
     hcurNz, hcurAl, hb512, hbMax, hbMod, hnodeMem, hmBack0⟩
 
@@ -416,20 +414,35 @@ private theorem alloc_large_mid_finish {rt prv lcur nxt : BitVec 64} {st : RtC0S
     dsimp only [allocLargeMidFrame] at hmEnd'
     unfold largeFreeNode rtCore; dsimp only [st']
     framecalc using hmEnd'
-  have hmid : ((largeSeg st'.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv nxt) ⋆
-      largeSeg nxt 0#64 rest ⋆ region lcur bytes ⋆
-      (rtCore rt st' st'.freeList st'.hdr ⋆
-        smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
-        region st'.hdr.s_cur st'.rem ⋆ R)) mEnd := by
-    sep_frame h0
-    exact fun _ => largeFreeNode_to_region (by omega) (by omega)
-  have hlg : ((largeFreeList st'.hdr.s_large_free st'.largeNodes ⋆ region lcur bytes) ⋆
-      (rtCore rt st' st'.freeList st'.hdr ⋆
-        smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
-        region st'.hdr.s_cur st'.rem ⋆ R)) mEnd :=
-    sep_mono (fun _ hx => sep_mono
-      (fun _ hy => largeSegSplit_unlink_mid (_lcur := lcur)
-        hprvNz hprvAl hprvLo hprvMax hprvMod hy) hx) hmid
+  have hmid : (((largeSeg st'.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv nxt) ⋆
+      largeSeg nxt 0#64 rest) ⋆
+      (region lcur bytes ⋆
+        (rtCore rt st' st'.freeList st'.hdr ⋆
+          smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
+          region st'.hdr.s_cur st'.rem ⋆ R))) mEnd := by
+    have h0' : (largeFreeNode bytes lcur nxt ⋆
+        (((largeSeg st'.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv nxt) ⋆
+          largeSeg nxt 0#64 rest) ⋆
+          (rtCore rt st' st'.freeList st'.hdr ⋆
+            smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
+            region st'.hdr.s_cur st'.rem ⋆ R))) mEnd := by fperm h0
+    have h1' : (region lcur bytes ⋆
+        (((largeSeg st'.hdr.s_large_free prv tlRev.reverse ⋆ largeFreeNode prvB prv nxt) ⋆
+          largeSeg nxt 0#64 rest) ⋆
+          (rtCore rt st' st'.freeList st'.hdr ⋆
+            smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
+            region st'.hdr.s_cur st'.rem ⋆ R))) mEnd := by
+      sep_frame h0'
+      exact fun _ => largeFreeNode_to_region (by omega) (by omega)
+    fperm h1'
+  have hlg : (largeFreeList st'.hdr.s_large_free st'.largeNodes ⋆
+      (region lcur bytes ⋆
+        (rtCore rt st' st'.freeList st'.hdr ⋆
+          smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
+          region st'.hdr.s_cur st'.rem ⋆ R))) mEnd := by
+    sep_frame hmid
+    exact fun _ hx =>
+      largeSegSplit_unlink_mid (_lcur := lcur) hprvNz hprvAl hprvLo hprvMax hprvMod (by fperm hx)
   unfold rtC0Inv; dsimp only [rtCore] at hlg
   fperm hlg
 
@@ -449,7 +462,8 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
   have hbyMod : bytes % 8 = 0 := by unfold bytes align8; omega
   have hbyLt64 : bytes < 2 ^ 64 := by dsimp [bytes]; unfold rtMaxObjBytes at hmax; omega
   have hby16 : ¬ bytesBV.toNat < 16 := by
-    unfold bytesBV bytes rtMinObjBytes rtMaxObjBytes at *
+    dsimp only [bytesBV, bytes]
+    unfold rtMinObjBytes at hmin; unfold rtMaxObjBytes at hmax
     have : align8 sz.toNat < 2 ^ 64 := by unfold align8; omega
     wnf_omega
   have hbyMax : bytes < rtMaxObjBytes := hmax
@@ -487,8 +501,14 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                  simp only [toRtHdrRec_set_s_st_allocs, toRtHdrRec_set_s_st_bytes,
                    toRtHdrRec_set_s_st_live, toRtHdrRec_set_s_st_peak_live,
                    BitVec.add_comm st'.hdr.s_st_bytes bytesBV] at hmEnd
-                 rw [sep_assoc]; apply rtC0Inv_withHdr_rec (st := st')
-                 rw [sep_assoc]; exact hmEnd
+                 have hmR : (rtC0Inv rt { st' with hdr := { st'.hdr with
+                     s_st_allocs := st'.hdr.s_st_allocs + 1#64
+                     s_st_bytes := bytesBV + st'.hdr.s_st_bytes
+                     s_st_live := st'.hdr.s_st_live + 1#64
+                     s_st_peak_live := st'.hdr.s_st_live + 1#64 } } ⋆
+                     (region p bytes ⋆ R)) mEnd :=
+                   rtC0Inv_withHdr_rec (st := st') (hm := by dsimp only; fperm hmEnd)
+                 fperm hmR
                ftactic =>
                  rename_i mEnd hmEnd
                  refine hQ p { st' with hdr := { st'.hdr with
@@ -500,8 +520,13 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                  simp only [toRtHdrRec_set_s_st_allocs, toRtHdrRec_set_s_st_bytes,
                    toRtHdrRec_set_s_st_live,
                    BitVec.add_comm st'.hdr.s_st_bytes bytesBV] at hmEnd
-                 rw [sep_assoc]; apply rtC0Inv_withHdr_rec (st := st')
-                 rw [sep_assoc]; exact hmEnd
+                 have hmR : (rtC0Inv rt { st' with hdr := { st'.hdr with
+                     s_st_allocs := st'.hdr.s_st_allocs + 1#64
+                     s_st_bytes := bytesBV + st'.hdr.s_st_bytes
+                     s_st_live := st'.hdr.s_st_live + 1#64 } } ⋆
+                     (region p bytes ⋆ R)) mEnd :=
+                   rtC0Inv_withHdr_rec (st := st') (hm := by dsimp only; fperm hmEnd)
+                 fperm hmR
            · intro Jret hJret
              by_cases hsmall : bytes / 8 < 64
              · have hcls2 : 2 ≤ bytes / 8 := by dsimp [bytes]; unfold rtMinObjBytes at hmin; omega
@@ -659,18 +684,17 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                         refine wp_loop_group LInv ?_ (fun L hL =>
                           hL st.largeNodes.length (0#64, st.hdr.s_large_free, ()) m
                             ⟨[], st.largeNodes, rfl, rfl, (fun _ h => nomatch h),
-                              sep_mono (fun _ hx => largeSegSplit_init hx) hmLoop⟩)
+                              by sep_frame hmLoop; exact fun _ => largeSegSplit_init⟩)
                         intro L n ⟨prev, lcur, ⟨⟩⟩ ml hL ⟨pfx, sfx, hlen, hnodes, hnePfx, hmem⟩
                         by_cases hlc0 : lcur = 0#64
                         · subst hlc0
                           have hsfx : sfx = [] :=
-                            (sep_pure_l.mp (sep_mono (P' := fun _ => sfx = [] ∧ True)
-                              (fun _ hsp => ⟨largeSegSplit_sfx_nil_of_zero hsp, trivial⟩) hmem)).1
+                            sep_extract_pure (fun _ => largeSegSplit_sfx_nil_of_zero) hmem
                           subst hsfx; rw [List.append_nil] at hnodes
                           have hallNe : ∀ x ∈ st.largeNodes, x.2 ≠ bytes := by
                             rw [hnodes]; exact hnePfx
-                          have hraw : (largeFreeList st.hdr.s_large_free pfx ⋆ Rest_lg) ml :=
-                            sep_mono (fun _ hsp => largeSegSplit_nil hsp) hmem
+                          have hraw : (largeFreeList st.hdr.s_large_free pfx ⋆ Rest_lg) ml := by
+                            sep_frame hmem; exact fun _ => largeSegSplit_nil
                           rw [← hnodes] at hraw
                           have hm' : (rtCore rt st st.freeList st.hdr ⋆
                               smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
@@ -682,9 +706,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                             ftactic =>
                               exact ⟨st, by simp only [↓reduceIte]; exact ⟨trivial, hallNe, hm'⟩⟩
                         · have hnext : lcur = largeSegNext 0#64 sfx :=
-                            (sep_pure_l.mp (sep_mono (P' := fun _ => lcur = largeSegNext 0#64 sfx ∧
-                                True)
-                              (fun _ hsp => ⟨hsp.1, trivial⟩) hmem)).1
+                            sep_extract_pure (fun _ hsp => hsp.1) hmem
                           cases sfx with
                           | nil =>
                             simp [largeSegNext] at hnext; exact absurd hnext hlc0
@@ -698,18 +720,18 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                                   lcur ≠ 0#64 ∧ lcur.toNat % 8 = 0 ∧ 512 ≤ b ∧
                                   b < rtMaxObjBytes ∧ b % 8 = 0) ∧
                                   (largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) m) ⋆
-                                  Rest_lg) ml :=
-                                sep_mono (fun _ hsp => by
-                                  rcases hsp with ⟨_, hs⟩; rw [hr] at hs
-                                  rcases hs with ⟨hprev0, hhdEq, _, hcurNz, hcurAl, hb512, hbMax,
-                                    hbMod, hns⟩
-                                  exact ⟨⟨hprev0, hhdEq, hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hns⟩)
-                                  hmem
+                                  Rest_lg) ml := by
+                                sep_frame hmem
+                                intro _ hsp
+                                rcases hsp with ⟨_, hs⟩; rw [hr] at hs
+                                rcases hs with ⟨hprev0, hhdEq, _, hcurNz, hcurAl, hb512, hbMax,
+                                  hbMod, hns⟩
+                                exact ⟨⟨hprev0, hhdEq, hcurNz, hcurAl, hb512, hbMax, hbMod⟩, hns⟩
                               obtain ⟨⟨hprev0, hhdEq, hcurNz, hcurAl, hb512, hbMax, hbMod⟩, htmp⟩ :=
                                 sep_pure_l.mp hstep
                               change ((largeFreeNode b lcur nxt ⋆ largeSeg nxt 0#64 rest) ⋆
                                 Rest_lg) ml at htmp
-                              rw [hprev0] at *
+                              subst hprev0
                               let R_hd : Mem 64 → Prop :=
                                 region lcur 8 ⋆ region (lcur + 24#64) (b - 24) ⋆
                                 largeSeg nxt 0#64 rest ⋆
@@ -761,9 +783,14 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                                         unfold largeFreeNode rtCore; dsimp only [st']
                                         rw [largeFreeList_eq]
                                         fperm hmEnd'
-                                      have h1 := sep_mono (P' := region lcur bytes)
-                                        (fun _ hx => largeFreeNode_to_region (by omega)
-                                          (by omega) hx) h0
+                                      have h1 : (region lcur bytes ⋆
+                                          (rtCore rt st' st'.freeList st'.hdr ⋆
+                                            smallPoolsAt st'.freeList st'.smallPools rtNumClasses ⋆
+                                            largeFreeList st'.hdr.s_large_free st'.largeNodes ⋆
+                                            region st'.hdr.s_cur st.rem ⋆ R)) mEnd := by
+                                        sep_frame h0
+                                        exact fun _ =>
+                                          largeFreeNode_to_region (by omega) (by omega)
                                       unfold rtC0Inv
                                       rw [show st'.rem = st.rem from rfl]
                                       fperm [rtCore] h1
@@ -776,10 +803,10 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                                       dsimp only [R_hd] at hnodeMem
                                       unfold largeFreeNode; dsimp only [Rest_lg]; unfold rtCore
                                       fperm hnodeMem
-                                    exact sep_mono (P' := largeSegSplit lcur lcur nxt
-                                        ([] ++ [(lcur, b)]) rest)
-                                      (fun _ hx => largeSegSplit_step hcurNz hcurAl hb512 hbMax
-                                        hbMod rfl ⟨rfl, rfl, hx⟩) hnode0
+                                    sep_frame hnode0
+                                    exact fun _ hx =>
+                                      largeSegSplit_step hcurNz hcurAl hb512 hbMax hbMod rfl
+                                        ⟨rfl, rfl, hx⟩
                                   conv at hmBack => arg 1; arg 1; rw [← hhdEq]
                                   refine hL rest.length (lcur, nxt, ()) ml
                                     (by simp only [List.length_cons] at hlen; omega)
@@ -792,7 +819,7 @@ public theorem lcnf_alloc_rem_wp (Γ : Env) :
                               obtain ⟨hprev, hprvNz, hprvAl, hprvLo, hprvMax, hprvMod,
                                   hcurNz, hcurAl, _, hbMax, _, hnodeMem, hmBack0⟩ :=
                                 alloc_large_mid_split hr hmem
-                              rw [hprev] at *
+                              subst hprev
                               clear hmem
                               sym =>
                                 fsteps_nogrp

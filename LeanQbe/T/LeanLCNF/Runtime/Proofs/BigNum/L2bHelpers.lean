@@ -286,7 +286,7 @@ public theorem limbsVal_take_set_of_lt (xs : List (BitVec 64)) {p M : Nat} (v : 
     · subst hEq
       have hlen : p < xs.length := by omega
       rw [limbsVal_take_set_succ xs v hlen, limbsVal_take_succ hlen]
-      ac_rfl
+      omega
     · have hpM : p < M := by omega
       have hMle : M ≤ xs.length := by omega
       have hMlt : M < xs.length := by omega
@@ -301,16 +301,30 @@ public theorem addc_limbs_step {outP aP bP : Nat} {va vb s : BitVec 64} {carry c
     (haddc : co.toNat * 2 ^ 64 + s.toNat = va.toNat + vb.toNat + Bool.toNat carry) :
     (outP + 2 ^ (64 * i) * s.toNat) + (if co then 1 else 0) * 2 ^ (64 * (i + 1)) =
       (aP + 2 ^ (64 * i) * va.toNat) + (bP + 2 ^ (64 * i) * vb.toNat) := by
-  cases carry <;> cases co <;>
-    simp only [Bool.toNat, Bool.false_eq_true, ↓reduceIte, Nat.mul_add, Nat.pow_add] at * <;> grind
+  have hc1 : (if carry then 1 else 0) = carry.toNat := by cases carry <;> rfl
+  have hc2 : (if co then 1 else 0) = co.toNat := by cases co <;> rfl
+  have hP := congrArg (2 ^ (64 * i) * ·) haddc
+  rw [hc1, Nat.mul_comm carry.toNat] at hInv
+  rw [hc2, Nat.mul_add 64 i 1, Nat.pow_add, Nat.mul_one,
+    Nat.mul_comm co.toNat, Nat.mul_assoc (2 ^ (64 * i)) (2 ^ 64) co.toNat,
+    Nat.mul_comm (2 ^ 64) co.toNat]
+  simp only [Nat.mul_add] at hP
+  omega
 
 public theorem subb_limbs_step {outP bP aP : Nat} {va vb d : BitVec 64} {borrow bo : Bool} {i : Nat}
     (hInv : outP + bP = aP + (if borrow then 1 else 0) * 2 ^ (64 * i))
     (hsubb : d.toNat + vb.toNat + Bool.toNat borrow = va.toNat + bo.toNat * 2 ^ 64) :
     (outP + 2 ^ (64 * i) * d.toNat) + (bP + 2 ^ (64 * i) * vb.toNat) =
       (aP + 2 ^ (64 * i) * va.toNat) + (if bo then 1 else 0) * 2 ^ (64 * (i + 1)) := by
-  cases borrow <;> cases bo <;>
-    simp only [Bool.toNat, Bool.false_eq_true, ↓reduceIte, Nat.mul_add, Nat.pow_add] at * <;> grind
+  have hc1 : (if borrow then 1 else 0) = borrow.toNat := by cases borrow <;> rfl
+  have hc2 : (if bo then 1 else 0) = bo.toNat := by cases bo <;> rfl
+  have hP := congrArg (2 ^ (64 * i) * ·) hsubb
+  rw [hc1, Nat.mul_comm borrow.toNat] at hInv
+  rw [hc2, Nat.mul_add 64 i 1, Nat.pow_add, Nat.mul_one,
+    Nat.mul_comm bo.toNat, Nat.mul_assoc (2 ^ (64 * i)) (2 ^ 64) bo.toNat,
+    Nat.mul_comm (2 ^ 64) bo.toNat]
+  simp only [Nat.mul_add] at hP
+  omega
 
 private theorem div_eq_decide_of_lt_two_mul {B n : Nat} (hB : 0 < B) (hn : n < B + B) :
     n / B = (decide (B ≤ n)).toNat := by
@@ -460,7 +474,7 @@ public theorem shl_step_nat (ld b carry : BitVec 64) (hbLt : b.toNat < 64)
         2 ^ 64 * (ld.toNat / 2 ^ (64 - b.toNat))
       = 2 ^ b.toNat * (ld.toNat % 2 ^ (64 - b.toNat) +
           2 ^ (64 - b.toNat) * (ld.toNat / 2 ^ (64 - b.toNat))) + carry.toNat := by
-        rw [hpow64, Nat.mul_add]; ac_rfl
+        rw [hpow64, Nat.mul_add, ← Nat.mul_assoc]; omega
     _ = 2 ^ b.toNat * ld.toNat + carry.toNat := by
         rw [Nat.mod_add_div]
     _ = ld.toNat * 2 ^ b.toNat + carry.toNat := by

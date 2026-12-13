@@ -57,9 +57,9 @@ private theorem divModWs_at_iff (a b q r : BitVec 64)
     (aXs bXs qXs rXs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64) :
     (array64 a aXs ⋆ array64 b bXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R) m ↔
       (DivModWs.At a b q r (DivModWs.ofFields aXs bXs qXs rXs) ⋆ R) m := by
-  simp only [DivModWs.At, Ws.At, DivModWs.lens, SetLens.toStateLens, DivModWs.Tag.all,
-    List.map, Ws.sepL_cons, Ws.sepL_nil, sep_emp, DivModWs.pred, DivModWs.get,
-    DivModWs.ofFields, sep_assoc]
+  dsimp only [DivModWs.At, Ws.At, DivModWs.lens, SetLens.toStateLens, DivModWs.Tag.all,
+    List.map, Ws.sepL_cons, Ws.sepL_nil, DivModWs.pred, DivModWs.get, DivModWs.ofFields]
+  constructor <;> (intro h; fperm h)
 
 private theorem divModWs_to_raw {a b q r : BitVec 64}
     {aXs bXs qXs rXs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -74,9 +74,10 @@ private theorem submulWinWs_at_iff (qj r : BitVec 64)
     (qWin rWin : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64) :
     (array64 qj qWin ⋆ array64 r rWin ⋆ R) m ↔
       (SubmulWinWs.At qj r (SubmulWinWs.ofFields qWin rWin) ⋆ R) m := by
-  simp only [SubmulWinWs.At, Ws.At, SubmulWinWs.lens, SetLens.toStateLens,
-    SubmulWinWs.Tag.all, List.map, Ws.sepL_cons, Ws.sepL_nil, sep_emp,
-    SubmulWinWs.pred, SubmulWinWs.get, SubmulWinWs.ofFields, sep_assoc]
+  dsimp only [SubmulWinWs.At, Ws.At, SubmulWinWs.lens, SetLens.toStateLens,
+    SubmulWinWs.Tag.all, List.map, Ws.sepL_cons, Ws.sepL_nil,
+    SubmulWinWs.pred, SubmulWinWs.get, SubmulWinWs.ofFields]
+  constructor <;> (intro h; fperm h)
 
 local macro "dm_let" : tactic =>
   `(tactic| (
@@ -146,11 +147,14 @@ private theorem submulWinWs_set_qWin_direct
   simp only [SubmulWinWs.set, SubmulWinWs.ofFields, SubmulWinWs.mk.injEq]
   funext j; cases j <;> rfl
 
+private theorem dm_focus_reassoc (A B C : Mem 64 → Prop) : ((A ⋆ B) ⋆ C) = (A ⋆ (B ⋆ C)) :=
+  funext fun _ => propext ⟨fun h => by fperm h, fun h => by fperm h⟩
+
 local macro "focus_dm " t:term:max " at " h:ident : tactic =>
   `(tactic| (
     focus_slice $t at $h
     simp (config := { zeta := false, zetaDelta := false }) only [
-      sep_assoc, divModWs_fn_a, divModWs_fn_b, divModWs_fn_q, divModWs_fn_r,
+      dm_focus_reassoc, divModWs_fn_a, divModWs_fn_b, divModWs_fn_q, divModWs_fn_r,
       submulWinWs_fn_qWin, submulWinWs_fn_rWin] at $h:ident))
 
 local macro "unfocus_dm " "at " h:ident : tactic =>
@@ -377,8 +381,8 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
           (∀ i (hi : i < kNat), qCur[1 + i]'(by dsimp only [qcntNat] at hkLe; omega) =
             qXs[nb.toNat + i]'(by dsimp only [qcntNat] at hkLe; omega)) ∧
           (∀ i (hi1 : kNat ≤ i) (hi2 : i < qcntNat),
-            qCur[nb.toNat + i]'(by dsimp only [qcntNat] at *; omega) =
-            qXs[nb.toNat + i]'(by dsimp only [qcntNat] at *; omega)) ∧
+            qCur[nb.toNat + i]'(by dsimp only [qcntNat] at hi2; omega) =
+            qXs[nb.toNat + i]'(by dsimp only [qcntNat] at hi2; omega)) ∧
           (array64 q qCur ⋆
             (Ws.Rest (DivModWs.lens a b q r).toStateLens
               (DivModWs.ofFields aXs bXs qXs rFin) [.q] ⋆ R)) mK)
@@ -420,7 +424,7 @@ private theorem divmodNb2Tail_wp {Γ : Env} {Q : Post []} {X : XPost}
       subst hkEqCnt
       dm_let
       refine wp_st64 (i := 0) hmK (by dsimp only [Arg.val]; simp)
-        (by dsimp only [qcntNat] at *; omega) fun m0 hm0 => ?_
+        (by omega) fun m0 hm0 => ?_
       dsimp only [Arg.val] at hm0
       let qSet0 := qCur.set 0 q_lo
       have hqSet0Val :

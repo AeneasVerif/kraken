@@ -817,15 +817,6 @@ public theorem divmodAfterEqS0_wp {Γ : Env} {Q : Post []} {X : XPost}
               fsteps
               · tactic => exact rfl
               · tactic => exact rfl
-        · tactic =>
-            have hlt : d1.toNat < 0xffffffff00000000 := by wnf_omega
-            intro h0
-            have h0' := congrArg BitVec.toNat h0
-            rw [BitVec.toNat_add, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h0'
-            change (d1.toNat / 2 ^ 32 + 1) % 2 ^ 64 = 0 at h0'
-            have hdiv : d1.toNat / 2 ^ 32 < 0xffffffff := by omega
-            rw [Nat.mod_eq_of_lt (by omega)] at h0'
-            omega
         · tactic => exact rfl
   · intro Jd hJd
     sym =>

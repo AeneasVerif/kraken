@@ -12,26 +12,17 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch_cap
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_alloc
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_dec_nat
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_require_scratch
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.ScratchLoad
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LcnfDispatch
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_trim
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_copy
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_zero
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_from_limbs
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_int_from_limbs
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_int_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_load_nat
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_load_int
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_cmp_fixed
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_cmp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_add_one
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_sub_one
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_mul
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_bitwise
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shl
@@ -39,13 +30,9 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shr
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_divmod
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_pow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_nat_gcd
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_arith
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_bits
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_slow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_conv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_addsub_cmp
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_muldiv
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_int_op
 
 /-!
 # Segment Certificate Hub for `BigNum` (`Runtime.Proofs.BigNum`)

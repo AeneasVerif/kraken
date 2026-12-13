@@ -88,7 +88,8 @@ public theorem array64_split3 (a : BitVec 64) (xs : List (BitVec 64)) (k1 k2 : N
   rw [array64_split2 (a + BitVec.ofNat 64 (8 * k1)) (xs.drop k1) k2 hk2,
     ptr_add_nat_bn, List.drop_drop]
   have heq : 8 * k1 + 8 * k2 = 8 * (k1 + k2) := by omega
-  rw [heq, ← sep_assoc]
+  rw [heq]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 /-- Reassemble a 3-slice `array64` partition when slices were replaced with equal-length ones. -/
 public theorem array64_join3 (a : BitVec 64) (s1 s2 s3 : List (BitVec 64)) (k1 k2 : Nat)
@@ -97,7 +98,7 @@ public theorem array64_join3 (a : BitVec 64) (s1 s2 s3 : List (BitVec 64)) (k1 k
       array64 (a + BitVec.ofNat 64 (8 * k1)) s2 ⋆
       array64 (a + BitVec.ofNat 64 (8 * (k1 + k2))) s3) =
       array64 a (s1 ++ s2 ++ s3) := by
-  rw [array64_append, array64_append, List.length_append, h1, h2, sep_assoc]
+  rw [array64_append, array64_append, List.length_append, h1, h2]
 
 /-- Prefix replacement lemma for `bn_copy` loop steps. -/
 public theorem replacePrefix_set {src dst : List (BitVec 64)} {i : Nat}
@@ -302,8 +303,11 @@ public theorem region_to_mpz_parts {p : BitVec 64} {n : Nat} {R : Mem 64 → Pro
   have ⟨w0, w1, hm1⟩ : ∃ w0 w1 : BitVec 64,
       (region (p + 16#64) (8 * n) ⋆ (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ R)) m := by
     framecalc
-  obtain ⟨limbs, hm2⟩ := sep_ex_l.mp <|
-    sep_mono (fun _ => bn_region_to_array64 n (by omega)) hm1
+  have hm20 : ((fun m0 => ∃ limbs, limbs.length = n ∧ array64 (p + 16#64) limbs m0) ⋆
+      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ R)) m := by
+    sep_frame hm1
+    exact fun _ => bn_region_to_array64 n (by omega)
+  obtain ⟨limbs, hm2⟩ := sep_ex_l.mp hm20
   obtain ⟨hlen, hm3⟩ := sep_pure_l.mp hm2
   exact ⟨w0, w1, limbs, hlen, by fperm hm3⟩
 

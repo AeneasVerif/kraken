@@ -85,8 +85,7 @@ private theorem bn_add_exit {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
 public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnAddSpec xs m Q X → Func.wp Γ bn_add_body xs m Q X := by
   intro ⟨a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hna, hnb, hnout, hnmaxLt, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := by
-    rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
   have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
   have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_add_body
@@ -102,7 +101,7 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   refine wp_join_tup _ _
     (fun p1 m1 => p1.1 = BitVec.ofNat 64 nmin ∧ p1.2.1 = BitVec.ofNat 64 nmax ∧ m1 = m) ?_ ?_
   · rintro ⟨mnBv, mBv, ⟨⟩⟩ m1 ⟨hmnEq, hmEq, hm1⟩
-    dsimp only at hmnEq hmEq; subst hmnEq; subst hmEq; rw [hm1] at *
+    dsimp only at hmnEq hmEq; subst hmnEq; subst hmEq; subst m1
     step_pure [wp_let_addc_p2]
     let mn4Bv := BitVec.ofNat 64 nmin &&& 0xfffffffffffffffc#64
     let mn4 := mn4Bv.toNat
@@ -204,18 +203,17 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                 (hlenOutT.symm ▸ hnmaxOut)
             refine wp_join_tup _ _ (fun p m1 => p.1 = vaRef ∧ m1 = mT) ?_ ?_
             · rintro ⟨va, ⟨⟩⟩ m1 ⟨hva, hm1⟩
-              dsimp only at hva hm1; rw [hva, hm1] at *
+              dsimp only at hva; subst hva; subst m1
               refine wp_join_tup _ _ (fun p m2 => p.1 = vbRef ∧ m2 = mT) ?_ ?_
               · rintro ⟨vb, ⟨⟩⟩ m2 ⟨hvb, hm2⟩
-                dsimp only at hvb hm2; rw [hvb, hm2] at *
+                dsimp only at hvb; subst hvb; subst m2
                 sym =>
                   fsteps
                   tactic =>
                     rename_i mPost pk hpk_eq _ hmPost
                     subst hpk_eq
-                    rw [← sep_assoc (array64 a aXs)] at hmPost
                     refine hRecT _ (outXsT.set i (vaRef + vbRef + BitVec.ofNat 64 cL.toNat)) mPost
-                      hlt ⟨by simp [hlenOutT], ?_, hmPost⟩
+                      hlt ⟨by simp [hlenOutT], ?_, by fperm hmPost⟩
                     rw [limbsVal_take_set_succ outXsT _
                         (Nat.lt_of_lt_of_le (Nat.lt_succ_of_lt hlt) (hlenOutT.symm ▸ hnmaxOut)),
                       limbsVal_take_min_succ aXs hna, limbsVal_take_min_succ bXs hnb]
@@ -253,17 +251,15 @@ public theorem bn_add_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               · tactic =>
                   rename_i mPost pk hpk_eq _ hmPost
                   subst hpk_eq
-                  rw [← sep_assoc (array64 a aXs)] at hmPost
                   have hct : cL = true := by assumption
                   exact bn_add_exit hTrim 1#64 hnmaxLt hnmaxOut hlenOutT hSumInvT
-                    (by simp [hct]) hmPost hQ
+                    (by simp [hct]) (by fperm hmPost) hQ
               · tactic =>
                   rename_i mPost pk hpk_eq _ hmPost
                   subst hpk_eq
-                  rw [← sep_assoc (array64 a aXs)] at hmPost
                   have hcf : cL = false := by assumption
                   exact bn_add_exit hTrim 0#64 hnmaxLt hnmaxOut hlenOutT hSumInvT
-                    (by simp [hcf]) hmPost hQ
+                    (by simp [hcf]) (by fperm hmPost) hQ
   · intro J hJ
     sym =>
       fsteps

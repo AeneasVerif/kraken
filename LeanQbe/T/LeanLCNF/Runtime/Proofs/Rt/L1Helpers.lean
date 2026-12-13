@@ -11,8 +11,10 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
+import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import Kraken.Separation
@@ -61,6 +63,25 @@ public theorem rtC0Inv_withHdr_rec {rt : BitVec 64} {st st' : RtC0State} {R : Me
 
 public theorem largeFreeList_eq (hd : BitVec 64) (ns : List (BitVec 64 × Nat)) :
     largeFreeList hd ns = largeSeg hd 0#64 ns := rfl
+
+/-- Opaque Prop wrapper preventing `fsteps` from over-simplifying large loop invariants. -/
+public structure Hide (P : Prop) : Prop where
+  val : P
+
+public theorem sep_extract_pure {φ : Prop} {P Q : Mem 64 → Prop} {m : Mem 64}
+    (hφ : ∀ m0, P m0 → φ) (hm : (P ⋆ Q) m) : φ := by
+  have h' : ((fun _ => φ ∧ True) ⋆ Q) m := by
+    sep_frame hm
+    exact fun m0 hp => ⟨hφ m0 hp, trivial⟩
+  exact (sep_pure_l.mp h').1
+
+public theorem sep_extract_ex {α : Type} {P : Mem 64 → Prop} {P' : α → Mem 64 → Prop}
+    {Q : Mem 64 → Prop} {m : Mem 64} (hf : ∀ m0, P m0 → ∃ x, P' x m0)
+    (hm : (P ⋆ Q) m) : ∃ x, (P' x ⋆ Q) m := by
+  have h' : ((fun m0 => ∃ x, P' x m0) ⋆ Q) m := by
+    sep_frame hm
+    exact hf
+  exact sep_ex_l.mp h'
 
 public theorem sep_mid_exists_pure {α : Type} {φ1 φ2 : α → Prop} {A : Mem 64 → Prop}
     {P : α → Mem 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
@@ -111,12 +132,13 @@ public theorem smallPoolsAt_zero_empty {fl : List (BitVec 64)} {pools : Nat → 
     (_hflLen : fl.length = rtNumClasses) (h2 : 2 ≤ cls) (hlt : cls < rtNumClasses)
     (hz : fl[cls]'(by omega) = 0#64)
     (h : (smallPoolsAt fl pools rtNumClasses ⋆ Q) m) : pools cls = [] := by
-  rw [smallPoolsAt_split rtNumClasses fl pools hlt, sep_assoc] at h
+  rw [smallPoolsAt_split rtNumClasses fl pools hlt] at h
   have hget : fl.getD cls 0#64 = 0#64 := by
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : cls < fl.length), hz]
   rw [hget] at h
-  exact (sep_pure_l.mp (sep_mono (P' := fun _ => pools cls = [] ∧ True)
-    (fun _ hs => ⟨smallPoolSlot_nil_of_zero h2 hs, trivial⟩) h)).1
+  have h0 : (smallPoolSlot cls 0#64 (pools cls) ⋆
+      (smallPoolsExcl cls fl pools rtNumClasses ⋆ Q)) m := by fperm h
+  exact sep_extract_pure (fun _ => smallPoolSlot_nil_of_zero h2) h0
 
 public theorem smallPoolsAt_pop {fl : List (BitVec 64)} {pools : Nat → List (BitVec 64)}
     {cls : Nat} {Q : Mem 64 → Prop} {m : Mem 64}
@@ -127,21 +149,16 @@ public theorem smallPoolsAt_pop {fl : List (BitVec 64)} {pools : Nat → List (B
         region ((fl[cls]'(by omega)) + 16#64) (8 * cls - 16)) ⋆
         smallFreeList (8 * cls) (listHeadPtr rest) rest ⋆
         smallPoolsExcl cls fl pools rtNumClasses ⋆ Q) m := by
-  rw [smallPoolsAt_split rtNumClasses fl pools hlt, sep_assoc] at h
+  rw [smallPoolsAt_split rtNumClasses fl pools hlt] at h
   have hget : fl.getD cls 0#64 = fl[cls]'(by omega) := by
     simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega : cls < fl.length)]
   rw [hget] at h
-  obtain ⟨rest, h1⟩ := sep_ex_l.mp (sep_mono (fun _ hslot => smallPoolSlot_pop h2 hne hslot) h)
+  have h0 : (smallPoolSlot cls (fl[cls]'(by omega)) (pools cls) ⋆
+      (smallPoolsExcl cls fl pools rtNumClasses ⋆ Q)) m := by fperm h
+  obtain ⟨rest, h1⟩ := sep_extract_ex (fun _ => smallPoolSlot_pop h2 hne) h0
   obtain ⟨hp, h2'⟩ := sep_pure_l.mp h1
   obtain ⟨halign, h3⟩ := sep_pure_l.mp h2'
-  refine ⟨rest, hp, halign, ?_⟩
-  change (((region (fl[cls]'(by omega)) 8 ⋆
-      cell64 ((fl[cls]'(by omega)) + 8#64) (listHeadPtr rest) ⋆
-      region ((fl[cls]'(by omega)) + 16#64) (8 * cls - 16)) ⋆
-      smallFreeList (8 * cls) (listHeadPtr rest) rest) ⋆
-      (smallPoolsExcl cls fl pools rtNumClasses ⋆ Q)) m at h3
-  repeat rw [← sep_assoc] at h3
-  exact h3
+  exact ⟨rest, hp, halign, by fperm h3⟩
 
 public theorem smallPoolsAt_pop_head {fl fl' : List (BitVec 64)}
     {pools pools' : Nat → List (BitVec 64)} {cls : Nat} {nxt : BitVec 64}
@@ -179,13 +196,12 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
         (smallPoolsExcl cls fl pools rtNumClasses ⋆
           ((region o 8 ⋆ cell64 (o + 8#64) oldHd) ⋆ region (o + 16#64) (8 * cls - 16)) ⋆ Q)) m := by
       fperm h
-    exact (sep_pure_l.mp (sep_mono (P' := fun _ => oldHd = listHeadPtr (pools cls) ∧ True)
-      (fun _ hslot => ⟨smallPoolSlot_hd_eq h2 hslot, trivial⟩) h')).1
+    exact sep_extract_pure (fun _ => smallPoolSlot_hd_eq h2) h'
   rw [hhd] at h
-  have h1 : (((((region o 8 ⋆ cell64 (o + 8#64) (listHeadPtr (pools cls))) ⋆
+  have h1 : ((((region o 8 ⋆ cell64 (o + 8#64) (listHeadPtr (pools cls))) ⋆
       region (o + 16#64) (8 * cls - 16)) ⋆
       smallFreeList (8 * cls) (listHeadPtr (pools cls)) (pools cls)) ⋆
-      smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m := by
+      (smallPoolsExcl cls fl pools rtNumClasses ⋆ Q)) m := by
     have hslotEq : smallPoolSlot cls (listHeadPtr (pools cls)) (pools cls) =
         smallFreeList (8 * cls) (listHeadPtr (pools cls)) (pools cls) := by
       simp [smallPoolSlot, h2]
@@ -196,11 +212,14 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
       fperm h
     rw [hslotEq] at h'
     fperm h'
-  have hslot' : ((smallPoolSlot cls o (o :: pools cls) ⋆
-      smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m := by
-    refine sep_mono (fun _ hx => sep_mono (fun _ hy => ?_) hx) h1
+  have hslot0 : (smallPoolSlot cls o (o :: pools cls) ⋆
+      (smallPoolsExcl cls fl pools rtNumClasses ⋆ Q)) m := by
+    sep_frame h1
+    intro _ hy
     simp only [smallPoolSlot, h2, ↓reduceIte]
-    exact ⟨rfl, hnz, halign, hy⟩
+    exact ⟨rfl, hnz, halign, by unfold smallFreeNode; fperm hy⟩
+  have hslot' : ((smallPoolSlot cls o (o :: pools cls) ⋆
+      smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m := by fperm hslot0
   rw [← hpcls, ← hgetNew, ← smallPoolsExcl_update fl fl' pools pools' hfl hp] at hslot'
   rwa [← smallPoolsAt_split rtNumClasses fl' pools' hlt] at hslot'
 
@@ -231,22 +250,10 @@ private theorem sext_48 : BitVec.signExtend 64 48#32 = 48#64 := rfl
 private theorem sext_16 : BitVec.signExtend 64 16#32 = 16#64 := rfl
 
 public theorem hm_heap_left {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
-    (B ⋆ (A ⋆ C)) m := by
-  rw [sep_comm A B, sep_assoc] at h
-  exact h
+    (B ⋆ (A ⋆ C)) m := by fperm h
 
 public theorem hm_heap_unleft {A B C : Mem 64 → Prop} {m : Mem 64} (h : (B ⋆ (A ⋆ C)) m) :
-    (A ⋆ B ⋆ C) m := by
-  rw [← sep_assoc, sep_comm B A] at h
-  exact h
-
-private theorem bv64_ugt_zero_iff (n : Nat) (hn : n < 2 ^ 64) :
-    BitVec.ult 0#64 (BitVec.ofNat 64 n) = true ↔ 0 < n := by
-  simp [BitVec.ult, Nat.mod_eq_of_lt hn]
-
-public theorem bv64_ult_iff (a b : Nat) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
-    BitVec.ult (BitVec.ofNat 64 a) (BitVec.ofNat 64 b) = true ↔ a < b := by
-  simp [BitVec.ult, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
+    (A ⋆ B ⋆ C) m := by fperm h
 
 public theorem bv64_sub1_mul8 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
     (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by wnf_omega
@@ -370,6 +377,8 @@ public theorem tag_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
     rw [sext_56]; exact hdr_tag hwf
   rw [hTagVal]
   rw [lcnfHeap_focus objs hidx] at hm
+  have hCloVal : closureTag = 245 := rfl
+  have hArrVal : arrayTag = 246 := rfl
   by_cases hClo : objs[idx].tag = closureTag
   · have hwfClo := hwf.2.2.2.2.2.2.2.2.2
     simp only [hClo, ↓reduceIte] at hwfClo
@@ -383,7 +392,7 @@ public theorem tag_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
       fsteps
       all_goals ftactic =>
         first
-          | (exfalso; simp only [closureTag] at *; c0_grind)
+          | (exfalso; rw [hCloVal] at hClo; c0_grind)
           | (simpa [hnf, objFieldsOff, hClo] using hJs)
   · by_cases hArr : objs[idx].tag = arrayTag
     · rw [hArr]
@@ -391,7 +400,7 @@ public theorem tag_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
         fsteps
         all_goals ftactic =>
           first
-            | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+            | (exfalso; rw [hCloVal] at hClo; rw [hArrVal] at hArr; c0_grind)
             | (simpa [LcnfObj.childFields, objFieldsOff, hArr] using hJs)
     · by_cases hCtor : objs[idx].tag ≤ 244
       · have hwfC := hwf.2.2.2.2.2.2.2.2.2
@@ -409,13 +418,13 @@ public theorem tag_dispatch_wp {Γ : Env} {Q : Post []} {X : XPost}
           fsteps
           all_goals ftactic =>
             first
-              | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+              | (exfalso; rw [hCloVal] at hClo; rw [hArrVal] at hArr; c0_grind)
               | (simpa [hoth, objFieldsOff, hClo, hArr] using hJs)
       · sym =>
           fsteps
           all_goals ftactic =>
             first
-              | (exfalso; simp only [closureTag, arrayTag] at *; c0_grind)
+              | (exfalso; rw [hCloVal] at hClo; rw [hArrVal] at hArr; c0_grind)
               | (simpa [LcnfObj.childFields, objFieldsOff, hCtor, hClo, hArr] using hJs)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt

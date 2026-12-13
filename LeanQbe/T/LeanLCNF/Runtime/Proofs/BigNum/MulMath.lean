@@ -146,8 +146,11 @@ public theorem limbsVal_take_add4 (xs : List (BitVec 64)) {i : Nat} (hi : i + 4 
   have h2 := limbsVal_take_succ (xs := xs) (i := i + 1) (by omega)
   have h3 := limbsVal_take_succ (xs := xs) (i := i + 2) (by omega)
   have h4 := limbsVal_take_succ (xs := xs) (i := i + 3) (by omega)
-  rw [show i + 4 = (i + 3) + 1 by omega, h4, h3, h2, h1, limbsVal4_toNat]
-  simp only [Nat.mul_add, Nat.pow_add]; grind
+  rw [show i + 4 = (i + 3) + 1 by omega, h4, h3, h2, h1, limbsVal4_toNat,
+    show 64 * (i + 1) = 64 * i + 64 by omega,
+    show 64 * (i + 2) = 64 * i + 64 + 64 by omega,
+    show 64 * (i + 3) = 64 * i + 64 + 64 + 64 by omega]
+  simp only [Nat.mul_add, Nat.pow_add, ← Nat.mul_assoc]; omega
 
 public theorem limbsVal_set4_take (xs : List (BitVec 64)) {i : Nat} (v0 v1 v2 v3 : BitVec 64)
     (hi : i + 4 ≤ xs.length) :
@@ -156,8 +159,11 @@ public theorem limbsVal_set4_take (xs : List (BitVec 64)) {i : Nat} (v0 v1 v2 v3
   rw [show i + 4 = (i + 3) + 1 by omega, limbsVal_take_set_succ _ v3 (by simp; omega),
     show i + 3 = (i + 2) + 1 by omega, limbsVal_take_set_succ _ v2 (by simp; omega),
     show i + 2 = (i + 1) + 1 by omega, limbsVal_take_set_succ _ v1 (by simp; omega),
-    limbsVal_take_set_succ _ v0 (by omega), limbsVal4_toNat]
-  simp only [Nat.mul_add, Nat.pow_add]; grind
+    limbsVal_take_set_succ _ v0 (by omega), limbsVal4_toNat,
+    show 64 * (i + 1) = 64 * i + 64 by omega,
+    show 64 * (i + 2) = 64 * i + 64 + 64 by omega,
+    show 64 * (i + 3) = 64 * i + 64 + 64 + 64 by omega]
+  simp only [Nat.mul_add, Nat.pow_add, ← Nat.mul_assoc]; omega
 
 public theorem limbsVal_set4_window (xs : List (BitVec 64)) {i M : Nat} (v0 v1 v2 v3 : BitVec 64)
     (hi : i + 4 ≤ M) (hM : M ≤ xs.length) :
@@ -177,8 +183,14 @@ public theorem limbsVal_set4_window (xs : List (BitVec 64)) {i M : Nat} (v0 v1 v
   simp only [List.getElem_set_ne (by omega : i ≠ i + 1),
     List.getElem_set_ne (by omega : i ≠ i + 2), List.getElem_set_ne (by omega : i + 1 ≠ i + 2),
     List.getElem_set_ne (by omega : i ≠ i + 3), List.getElem_set_ne (by omega : i + 1 ≠ i + 3),
-    List.getElem_set_ne (by omega : i + 2 ≠ i + 3), Nat.mul_add, Nat.pow_add] at h2 h3 h4
-  rw [limbsVal4_toNat, limbsVal4_toNat]; grind
+    List.getElem_set_ne (by omega : i + 2 ≠ i + 3),
+    show 64 * (i + 1) = 64 * i + 64 by omega,
+    show 64 * (i + 2) = 64 * i + 64 + 64 by omega,
+    show 64 * (i + 3) = 64 * i + 64 + 64 + 64 by omega,
+    Nat.pow_add] at h2 h3 h4
+  rw [limbsVal4_toNat, limbsVal4_toNat]
+  simp only [Nat.mul_add, ← Nat.mul_assoc] at h2 h3 h4 ⊢
+  omega
 
 /-! ## 3. 4-Limb Carry / Borrow Step Lemmas (`bn_add` / `bn_sub`) -/
 
@@ -195,8 +207,14 @@ public theorem addc_limbs_step4 {outP aP bP : Nat}
         (bP + 2 ^ (64 * i) * limbsVal [b0, b1, b2, b3]) := by
   have hs3 := addc_limbs_step (i := i + 3)
     (addc_limbs_step (i := i + 2) (addc_limbs_step (i := i + 1) (addc_limbs_step hInv h0) h1) h2) h3
-  rw [show i + 3 + 1 = i + 4 by omega] at hs3
-  simp only [limbsVal4_toNat, Nat.mul_add, Nat.pow_add] at hs3 ⊢; grind
+  rw [show i + 3 + 1 = i + 4 by omega,
+    show 64 * (i + 1) = 64 * i + 64 by omega,
+    show 64 * (i + 2) = 64 * i + 64 + 64 by omega,
+    show 64 * (i + 3) = 64 * i + 64 + 64 + 64 by omega] at hs3
+  rw [show 64 * (i + 4) = 64 * i + 64 + 64 + 64 + 64 by omega] at hs3 ⊢
+  simp only [limbsVal4_toNat, Nat.mul_add, Nat.pow_add, ← Nat.mul_assoc,
+    Nat.mul_comm (if c4 = true then 1 else 0)] at hs3 ⊢
+  omega
 
 public theorem subb_limbs_step4 {outP bP aP : Nat}
     {a0 a1 a2 a3 b0 b1 b2 b3 d0 d1 d2 d3 : BitVec 64} {w0 w1 w2 w3 w4 : Bool} {i : Nat}
@@ -211,8 +229,14 @@ public theorem subb_limbs_step4 {outP bP aP : Nat}
         (if w4 then 1 else 0) * 2 ^ (64 * (i + 4)) := by
   have hs3 := subb_limbs_step (i := i + 3)
     (subb_limbs_step (i := i + 2) (subb_limbs_step (i := i + 1) (subb_limbs_step hInv h0) h1) h2) h3
-  rw [show i + 3 + 1 = i + 4 by omega] at hs3
-  simp only [limbsVal4_toNat, Nat.mul_add, Nat.pow_add] at hs3 ⊢; grind
+  rw [show i + 3 + 1 = i + 4 by omega,
+    show 64 * (i + 1) = 64 * i + 64 by omega,
+    show 64 * (i + 2) = 64 * i + 64 + 64 by omega,
+    show 64 * (i + 3) = 64 * i + 64 + 64 + 64 by omega] at hs3
+  rw [show 64 * (i + 4) = 64 * i + 64 + 64 + 64 + 64 by omega] at hs3 ⊢
+  simp only [limbsVal4_toNat, Nat.mul_add, Nat.pow_add, ← Nat.mul_assoc,
+    Nat.mul_comm (if w4 = true then 1 else 0)] at hs3 ⊢
+  omega
 
 /-! ## 4. 4×4 Multiply Row & Combine Identities (`mul4x4`) -/
 
@@ -240,19 +264,34 @@ public theorem mul4x4_rowAcc_nat
     (a3 := 0) (b0 := h0) (b1 := h1) (b2 := h2) (b3 := h3) hox0 hox1 hox2
     (by simpa [Nat.zero_add, Nat.add_zero] using hox3)
   have hcx := add4_base (B := B) (a0 := u1 + cx0.toNat) (a1 := u2) (a2 := u3) (a3 := u4)
-    (b0 := l1) (b1 := l2) (b2 := l3) (b3 := 0) (by rw [hcx1]; ac_rfl) hcx2 hcx3
+    (b0 := l1) (b1 := l2) (b2 := l3) (b3 := 0) (by rw [hcx1]; omega) hcx2 hcx3
     (by simpa [Nat.add_zero] using hcx4)
   have halg : (ox3.toNat + cx4.toNat) * (B * (B * (B * (B * B)))) +
       (o0.toNat + B * (o1.toNat + B * (o2.toNat + B * (o3.toNat + B * o4.toNat)))) =
       (a0.toNat + B * (a1.toNat + B * (a2.toNat + B * a3.toNat))) * bj.toNat +
       (acc0.toNat + B * (acc1.toNat + B * (acc2.toNat + B * acc3.toNat))) := by
-    dsimp only [B]; grind
+    have hoxB := congrArg (B * ·) hox
+    have hcxB := congrArg (B * ·) hcx
+    have hm1B := congrArg (B * ·) hm1
+    have hm2B := congrArg ((B * B) * ·) hm2
+    have hm3B := congrArg ((B * B * B) * ·) hm3
+    rw [Nat.mul_comm (ox3.toNat + cx4.toNat), Nat.mul_add]
+    rw [Nat.mul_comm ox3.toNat] at hoxB
+    rw [Nat.mul_comm cx4.toNat] at hcxB
+    rw [Nat.mul_comm cx0.toNat] at hcx0
+    rw [Nat.mul_comm h0] at hm0
+    rw [Nat.mul_comm h1] at hm1B
+    rw [Nat.mul_comm h2] at hm2B
+    rw [Nat.mul_comm h3] at hm3B
+    dsimp only [B] at hoxB hcxB hm1B hm2B hm3B ⊢
+    simp only [Nat.mul_add, Nat.add_mul, ← Nat.mul_assoc] at hoxB hcxB hm1B hm2B hm3B ⊢
+    omega
   have hlt1 := Nat.add_lt_add_of_le_of_lt
     (Nat.mul_le_mul_right bj.toNat (Nat.le_of_lt (limbsVal4_lt_256 a0 a1 a2 a3)))
     (limbsVal4_lt_256 acc0 acc1 acc2 acc3)
   have hlt2 : 2 ^ 256 * bj.toNat + 2 ^ 256 ≤ B * (B * (B * (B * B))) := by
     rw [← Nat.mul_succ, ← pow64_mul4_eq,
-      show B * (B * (B * (B * B))) = B * (B * (B * B)) * B by ac_rfl]
+      show B * (B * (B * (B * B))) = B * (B * (B * B)) * B from Nat.mul_comm B _]
     exact Nat.mul_le_mul_left _ bj.isLt
   rw [limbsVal5_toNat, limbsVal4_toNat, limbsVal4_toNat]
   exact drop_high_carry halg (by simpa only [limbsVal4_toNat] using Nat.lt_of_lt_of_le hlt1 hlt2)
@@ -287,9 +326,16 @@ public theorem mul4x4_combine_nat
       limbsVal [a0, a1, a2, a3] * b3.toNat + limbsVal [v3, v4, v5, v6]) :
     limbsVal [r0, r1, r2, r3, r4, r5, r6, r7] =
       limbsVal [a0, a1, a2, a3] * limbsVal [b0, b1, b2, b3] := by
-  simp only [limbsVal] at hr0 hr1 hr2 hr3 ⊢
   generalize limbsVal [a0, a1, a2, a3] = A at hr0 hr1 hr2 hr3 ⊢
-  grind
+  let B : Nat := 2 ^ 64
+  have hr1B := congrArg (B * ·) hr1
+  have hr2B := congrArg ((B * B) * ·) hr2
+  have hr3B := congrArg ((B * B * B) * ·) hr3
+  dsimp only [B] at hr1B hr2B hr3B
+  simp only [limbsVal, Nat.mul_zero, Nat.add_zero] at hr0 hr1B hr2B hr3B ⊢
+  simp only [Nat.mul_add, Nat.mul_left_comm A (2 ^ 64)] at hr0 hr1B hr2B hr3B ⊢
+  simp only [← Nat.mul_assoc] at hr0 hr1B hr2B hr3B ⊢
+  omega
 
 /-! ## 5. `mul_1` and Dual-Carry `addmul_1` Algebraic Step Lemmas (1× and 4×) -/
 
@@ -299,7 +345,13 @@ public theorem mul1_step1_nat {b m carry s cy : BitVec 64} {lo hi : Nat} {c d : 
     (hc : d.toNat * 2 ^ 64 + cy.toNat = hi + 0 + c.toNat) :
     s.toNat + 2 ^ 64 * cy.toNat = b.toNat * m.toNat + carry.toNat := by
   have halg : d.toNat * (2 ^ 64 * 2 ^ 64) + (s.toNat + 2 ^ 64 * cy.toNat) =
-      b.toNat * m.toNat + carry.toNat := by grind
+      b.toNat * m.toNat + carry.toNat := by
+    have hc' := congrArg (2 ^ 64 * ·) hc
+    rw [Nat.mul_comm d.toNat] at hc' ⊢
+    rw [Nat.mul_comm c.toNat] at ha
+    rw [Nat.mul_comm hi] at hm
+    simp only [Nat.mul_add, ← Nat.mul_assoc] at hc' ⊢
+    omega
   have hlt : b.toNat * m.toNat + carry.toNat < 2 ^ 64 * 2 ^ 64 := by
     have h := mac_bound b m carry 0#64; simpa using h
   exact drop_high_carry halg hlt
@@ -324,12 +376,12 @@ public theorem mul1_step4_nat
     (u1 := h0) (u2 := h1) (u3 := h2) (u4 := h3)
     (cx0 := c0) (cx1 := c1) (cx2 := c2) (cx3 := c3) (cx4 := d)
     (ox0 := false) (ox1 := false) (ox2 := false) (ox3 := false)
-    hm0 hm1 hm2 hm3 (by rw [ha0]; ac_rfl) (by simp)
-    (by rw [ha1]; ac_rfl) (by simp) (by rw [ha2]; ac_rfl) (by simp) (by rw [ha3]; ac_rfl)
+    hm0 hm1 hm2 hm3 (by rw [ha0]; omega) (by simp)
+    (by rw [ha1]; omega) (by simp) (by rw [ha2]; omega) (by simp) (by rw [ha3]; omega)
     (by simp) hcy
   have h5 : limbsVal [s0, s1, s2, s3, cy] = limbsVal [s0, s1, s2, s3] + 2 ^ 256 * cy.toNat := by
     rw [limbsVal5_toNat, limbsVal4_toNat, ← pow64_mul4_eq]
-    simp only [Nat.mul_add, Nat.mul_assoc]; ac_rfl
+    simp only [Nat.mul_add, ← Nat.mul_assoc]; omega
   rw [h5] at h
   simpa [limbsVal4_toNat] using h
 
@@ -342,7 +394,17 @@ public theorem addmul1_step1_nat
     (hc2 : d2.toNat * 2 ^ 64 + c2.toNat = c1 + 0 + cx.toNat) :
     o0.toNat + 2 ^ 64 * c2.toNat = cur.toNat + b.toNat * m.toNat + carry.toNat := by
   have halg : (d1.toNat + d2.toNat) * (2 ^ 64 * 2 ^ 64) + (o0.toNat + 2 ^ 64 * c2.toNat) =
-      cur.toNat + b.toNat * m.toNat + carry.toNat := by grind
+      cur.toNat + b.toNat * m.toNat + carry.toNat := by
+    have hc1' := congrArg (2 ^ 64 * ·) hc1
+    have hc2' := congrArg (2 ^ 64 * ·) hc2
+    rw [Nat.mul_comm (d1.toNat + d2.toNat), Nat.mul_add]
+    rw [Nat.mul_comm d1.toNat] at hc1'
+    rw [Nat.mul_comm d2.toNat] at hc2'
+    rw [Nat.mul_comm ox.toNat] at ht
+    rw [Nat.mul_comm cx.toNat] at ho
+    rw [Nat.mul_comm hi] at hm
+    simp only [Nat.mul_add, ← Nat.mul_assoc] at hc1' hc2' ⊢
+    omega
   have hlt : cur.toNat + b.toNat * m.toNat + carry.toNat < 2 ^ 64 * 2 ^ 64 := by
     have h := mac_bound b m cur carry; omega
   exact drop_high_carry halg hlt
@@ -370,15 +432,30 @@ public theorem addmul1_step4_nat
   let B : Nat := 2 ^ 64
   have hox := add4_base (B := B) (a0 := l1 + ox0.toNat) (a1 := l2) (a2 := l3) (a3 := 0)
     (b0 := h0) (b1 := h1) (b2 := h2) (b3 := h3)
-    (by rw [ht1]; ac_rfl) ht2 ht3 (by simpa [Nat.zero_add, Nat.add_zero] using hc1)
+    (by rw [ht1]; omega) ht2 ht3 (by simpa [Nat.zero_add, Nat.add_zero] using hc1)
   have hcx := add4_base (B := B) (a0 := cur0.toNat) (a1 := cur1.toNat) (a2 := cur2.toNat)
     (a3 := cur3.toNat) (b0 := t0) (b1 := t1) (b2 := t2) (b3 := t3) ho0 ho1 ho2 ho3
   have halg : (d1.toNat + d2.toNat) * (B * (B * (B * (B * B)))) +
       (limbsVal [o0, o1, o2, o3] + B * (B * (B * B)) * c2.toNat) =
       limbsVal [cur0, cur1, cur2, cur3] + limbsVal [b0, b1, b2, b3] * m.toNat + carry.toNat := by
     rw [limbsVal4_toNat, limbsVal4_toNat, limbsVal4_toNat]
-    dsimp only [B] at hox hcx ⊢
-    grind
+    have hoxB := congrArg (B * ·) hox
+    have hc2B := congrArg ((B * (B * (B * B))) * ·) hc2
+    have hm1B := congrArg (B * ·) hm1
+    have hm2B := congrArg ((B * B) * ·) hm2
+    have hm3B := congrArg ((B * B * B) * ·) hm3
+    rw [Nat.mul_comm (d1.toNat + d2.toNat), Nat.mul_add]
+    rw [Nat.mul_comm d1.toNat] at hoxB
+    rw [Nat.mul_comm d2.toNat] at hc2B
+    rw [Nat.mul_comm cx3.toNat] at hcx
+    rw [Nat.mul_comm ox0.toNat] at ht0
+    rw [Nat.mul_comm h0] at hm0
+    rw [Nat.mul_comm h1] at hm1B
+    rw [Nat.mul_comm h2] at hm2B
+    rw [Nat.mul_comm h3] at hm3B
+    dsimp only [B] at hoxB hcx hc2B hm1B hm2B hm3B ⊢
+    simp only [Nat.mul_add, Nat.add_mul, ← Nat.mul_assoc] at hoxB hcx hc2B hm1B hm2B hm3B ⊢
+    omega
   have hB4 : B * (B * (B * B)) = 2 ^ 256 := pow64_mul4_eq
   have hlt : limbsVal [cur0, cur1, cur2, cur3] + limbsVal [b0, b1, b2, b3] * m.toNat +
       carry.toNat < B * (B * (B * (B * B))) := by
@@ -432,7 +509,18 @@ private theorem sqrOffDiagSum_succ_n (xs : List (BitVec 64)) (n i : Nat)
     generalize 2 ^ (64 * (n - (i + 1))) = P2 at hpow1 ⊢
     generalize 2 ^ (64 * n) = Pn at hpow1 ⊢
     generalize 2 ^ (64 * i) = Pi at hpow1 ⊢
-    grind
+    generalize (xs[i]'(by omega)).toNat = xi
+    generalize (xs[n]'(by omega)).toNat = xn
+    have hkey : P1 * (xi * (P2 * xn)) = Pn * (xn * (Pi * xi)) := by
+      calc P1 * (xi * (P2 * xn)) = (P1 * P2) * (xi * xn) := by
+              rw [← Nat.mul_assoc xi P2 xn, Nat.mul_comm xi P2, Nat.mul_assoc P2 xi xn,
+                ← Nat.mul_assoc P1 P2]
+        _ = (Pn * Pi) * (xn * xi) := by rw [hpow1, Nat.mul_comm xi xn]
+        _ = Pn * (xn * (Pi * xi)) := by
+              rw [Nat.mul_assoc Pn Pi, ← Nat.mul_assoc Pi xn xi, Nat.mul_comm Pi xn,
+                Nat.mul_assoc xn Pi xi]
+    simp only [Nat.mul_add]
+    omega
 
 public theorem sqrOffDiagSum_self_eq_pred (xs : List (BitVec 64)) {n : Nat} (hn : 1 ≤ n) :
     sqrOffDiagSum xs n n = sqrOffDiagSum xs n (n - 1) := by
@@ -459,7 +547,14 @@ public theorem sqr_decomp_nat (xs : List (BitVec 64)) (n : Nat) (hn : n ≤ xs.l
     generalize limbsVal (xs.take n) = A at hprev ⊢
     generalize (xs[n]'(by omega)).toNat = an
     generalize (2 : Nat) ^ (64 * n) = P
-    grind
+    rw [Nat.mul_add (A + P * an), Nat.add_mul A (P * an) A, Nat.add_mul A (P * an) (P * an),
+      Nat.mul_comm A (P * an), Nat.mul_add 2]
+    have h1 : 2 * (P * (an * A)) = P * an * A + P * an * A := by
+      rw [Nat.two_mul]; simp only [← Nat.mul_assoc]
+    have h2 : P * an * (P * an) = P * P * (an * an) := by
+      rw [← Nat.mul_assoc (P * an) P an, Nat.mul_assoc P an P, Nat.mul_comm an P,
+        ← Nat.mul_assoc P P an, Nat.mul_assoc (P * P) an an]
+    rw [h1, h2]; omega
 
 /-- Fused 2-limb shift-by-1 + diagonal add step for `bn_sqr_basecase`. -/
 public theorem sqr_fused_step_nat
@@ -483,6 +578,15 @@ public theorem sqr_fused_step_nat
   have hadd := add128_combine_ci ha0 ha1
   refine ⟨?_, by omega⟩
   have h2_128 : (2 : Nat) ^ 128 = 2 ^ 64 * 2 ^ 64 := by rw [← Nat.pow_add]
-  grind
+  have hsh0' := hsh0.1
+  have hsh1' := congrArg (2 ^ 64 * ·) hsh1.1
+  rw [h2_128, hm, Nat.mul_comm cy2.toNat, Nat.mul_comm s1.toNat,
+    Nat.mul_comm (w1 <<< 1#64 ||| w0 >>> 63#64).toNat] at hadd
+  rw [h2_128, Nat.mul_comm (cy2.toNat + _)]
+  rw [Nat.mul_comm w0.toNat 2] at hsh0'
+  rw [Nat.mul_comm w1.toNat 2] at hsh1'
+  simp only [Nat.mul_add, ← Nat.mul_assoc,
+    Nat.mul_left_comm (2 ^ 64) 2 w1.toNat] at hadd hsh0' hsh1' ⊢
+  omega
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
