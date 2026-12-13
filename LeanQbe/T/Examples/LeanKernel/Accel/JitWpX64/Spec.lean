@@ -259,9 +259,11 @@ theorem WpCallStackRel.mono_hi {m : FlatMod0} {baseAddr : Int64} {fw fw' : List 
       hfn hpc hop hdst hfrpc hrl hmax hdl hregs _ ih =>
     refine .cons hfn hpc hop hdst hfrpc hrl hmax hdl ?_ ?_
     · intro r hr
-      rw [heq _ (by dsimp only [jitWpFrameWords, jitFrameWords, maxRegs] at hmax ⊢; omega)]
+      rw [heq _ (by
+        dsimp only [jitWpFrameWords, JitCommon.jitFrameWords, maxRegs] at hmax ⊢; omega)]
       exact hregs r hr
-    · exact ih (fun i hi => heq i (by dsimp only [jitWpFrameWords, jitFrameWords] at hi ⊢; omega))
+    · exact ih (fun i hi => heq i (by
+        dsimp only [jitWpFrameWords, JitCommon.jitFrameWords] at hi ⊢; omega))
 
 end
 

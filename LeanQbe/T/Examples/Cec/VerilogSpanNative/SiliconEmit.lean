@@ -15,19 +15,24 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Given raw structural Verilog source bytes `nlBytes` (e.g., multi-megabyte post-layout gate-level
 netlists), an elaborated `nlTicks : ElabNetlist`, and its lowered `ELAG` v1 witness
-`(elagWire, elagBA)`, emits the canonical `VSP1` v1 witness `ByteArray` accepted by
-`verilogSpanCheckProc` (`LeanQbe.T.Amd64.Examples.NativeVerilogSpan.verilogSpanReal`) in `O(N)`
-linear time:
-- Pass 1 (`spans`): full contiguous byte-span scan via `scanVerilogSpansBA`.
-- Pass 2 (`insts`, `ports`): acyclic module/cell instance hierarchy anchored into Verilog spans +
-  port-binding literal equalities from `ELAG` `COPY` ops.
-- Pass 3 (`cells`): complete `1`-to-`1` coverage of every `ELAG` primitive op (`ASSIGN_COPY`,
-  `COMB_OP`, `ICG`), flop (`DFF_FLOP`), and primary/cut-blackbox boundary (`BLACKBOX_CUT` PI/PO).
+`(elagWire, elagBA)`, emits a `VSP1` v1 witness `ByteArray` accepted by `verilogSpanCheckProc`
+(`LeanQbe.T.Amd64.Examples.NativeVerilogSpan.verilogSpanReal`) in `O(N)` linear time:
+- Pass 1 (`spans`): contiguous byte-span scan via `scanVerilogSpansBA`.
+- Pass 2 (`insts`, `ports`): acyclic module/cell span offset table from `spans`, plus port-binding
+  literal equalities extracted from `ELAG` `COPY` ops.
+- Pass 3 (`cells`): `ELAG` op (`ASSIGN_COPY`, `COMB_OP`, `ICG`), flop (`DFF_FLOP`), and PI/PO
+  (`BLACKBOX_CUT`) records paired with synthetic `instIdx` indices (`k % nInsts`, `u % nInsts`,
+  and `0` for PIs/POs) because `ElabAigWire` does not carry per-op Verilog source-span provenance.
 - Pass 4 (`clkHops`, `deadFlags`): backward clock/reset cone hops (`BUF`, `INV`, `ICG_GATE`) and
   backward-reachability dead-net isolation flags (`deadFlags[id] ∈ {0, 1}`).
 
-All definitions are strictly `<= std3`, chip-agnostic, and completely untrusted — every emitted
-payload is verified by the proved native x86-64 checker `verilogSpanCheckProc`.
+**TCB note:** All definitions here are `<= std3` and chip-agnostic, and emitted payloads are
+checked by `verilogSpanCheckProc` against `ByteSpanNetlistSat`. However, `ByteSpanNetlistSat`
+verifies only contiguous byte-span coverage of `nlBytes` and `ELAG` structural/dead-net
+consistency — it does **not** parse Verilog syntax or check that `ELAG` ops/flops match the
+Verilog cell at `insts[instIdx]`. The Lean netlist elaborator (`Parser`, `Hier`, `ClockTrace`,
+`Elab`, composite sequential wrappers, `tieUndrivenModOutputs`, `emitElabAigWitness`) remains in
+the TCB for `nlBytes → elagWire`.
 -/
 
 set_option autoImplicit false
@@ -184,19 +189,30 @@ def computeDeadFlags (w : ElabAigWire) : Array Nat := Id.run do
 
 /-- Extract Pass 2b port-binding literal equalities, Pass 3 cell/flop/boundary records, and
 Pass 4a clock/reset trace hops from `(nlTicks, w)` in one linear pass (`O(nOp + nFlop + nPi +
-nPo)`). -/
+nPo)`).
+
+Fails closed when `nInsts == 0` (since every `VspPortBind`, `VspCellRec`, and non-ICG `VspClkHop`
+requires `instIdx < nInsts`). For `nInsts > 0`, `ELAG` ops and flops do not carry Verilog
+source-span provenance (and `w.nOp` typically exceeds `nInsts` because multi-input cells decompose
+into multiple 2-input `ELAG` ops), so `instIdx` is populated with explicit synthetic modulo/root
+indices (`k % nInsts` for ops, `u % nInsts` for flops, `0` for PIs/POs); see `ByteSpanNetlistSat`
+for the resulting TCB boundary. -/
 def buildElagBridgeTables (nlTicks : ElabNetlist) (w : ElabAigWire) (nInsts : Nat) :
-    Array VspPortBind × Array VspCellRec × Array VspClkHop := Id.run do
+    Except String (Array VspPortBind × Array VspCellRec × Array VspClkHop) := do
+  if nInsts == 0 then
+    .error "buildElagBridgeTables: nInsts == 0 (cannot assign valid VSP1 instIdx < nInsts)"
   let numNets := w.numNets
   let inClk := computeClockCone nlTicks w
   let mut ports : Array VspPortBind := #[]
   let mut cells : Array VspCellRec := Array.mkEmpty (w.nOp + w.nFlop + w.nPi + w.nPo)
   let mut clkHops : Array VspClkHop := #[]
-  let inst0 := if nInsts > 0 then 0 else 0
+  -- Explicit synthetic root instance index (`0 < nInsts`) for boundary PI/PO records.
+  let rootInstIdx : Nat := 0
   for k in [0:w.nOp] do
     let op := w.ops.getD k default
     if op.outId < numNets then
-      let instIdx := if nInsts > 0 then k % nInsts else inst0
+      -- Synthetic round-robin instance index (`< nInsts`): `ELAG` ops lack source-span provenance.
+      let instIdx := k % nInsts
       if op.tag == 1 && op.aId < numNets && op.bId ≤ 1 then
         cells := cells.push
           { instIdx := instIdx, cellKind := 0, elagIdx := k
@@ -231,7 +247,8 @@ def buildElagBridgeTables (nlTicks : ElabNetlist) (w : ElabAigWire) (nInsts : Na
       | .net cid => if cid < numNets then cid else qId
       | .const _ => qId
     if qId < numNets && nId < numNets && clkNet < numNets then
-      let instIdx := if nInsts > 0 then u % nInsts else inst0
+      -- Synthetic round-robin instance index (`< nInsts`): `ELAG` flops lack span provenance.
+      let instIdx := u % nInsts
       cells := cells.push
         { instIdx := instIdx, cellKind := 2, elagIdx := u
         , aNet := nId, bNet := clkNet, outNet := qId }
@@ -239,15 +256,21 @@ def buildElagBridgeTables (nlTicks : ElabNetlist) (w : ElabAigWire) (nInsts : Na
     let piId := w.piIds.getD i 0
     if piId < numNets then
       cells := cells.push
-        { instIdx := inst0, cellKind := 4, elagIdx := 0
+        { instIdx := rootInstIdx, cellKind := 4, elagIdx := 0
         , aNet := i, bNet := 0, outNet := piId }
   for p in [0:w.nPo] do
     let poId := w.poIds.getD p 0
     if poId < numNets then
       cells := cells.push
-        { instIdx := inst0, cellKind := 4, elagIdx := 1
+        { instIdx := rootInstIdx, cellKind := 4, elagIdx := 1
         , aNet := p, bNet := 0, outNet := poId }
-  return (ports, cells, clkHops)
+  .ok (ports, cells, clkHops)
+
+/-- `buildElagBridgeTables` fails closed when `nInsts = 0` (`<= std3`). -/
+theorem buildElagBridgeTables_zero_insts_err (nlTicks : ElabNetlist) (w : ElabAigWire) :
+    (buildElagBridgeTables nlTicks w 0).isOk = false := by
+  unfold buildElagBridgeTables
+  rfl
 
 /-- Chip-agnostic `O(N)` `VSP1` v1 silicon witness emitter returning `(VerilogSpanWire, ByteArray)`
 ready for `verilogSpanCheckProc` (`NativeVerilogSpan.verilogSpanReal`). -/
@@ -258,7 +281,9 @@ def emitElabVerilogSpanWitness
   verifyElagHeaderBA elagWire elagBA
   let spans ← scanVerilogSpansBA nlBytes
   let insts ← buildInstsFromSpans nlBytes spans
-  let (ports, cells, clkHops) := buildElagBridgeTables nlTicks elagWire insts.size
+  if insts.isEmpty then
+    .error "emitElabVerilogSpanWitness: zero Verilog instances built from nlBytes"
+  let (ports, cells, clkHops) ← buildElagBridgeTables nlTicks elagWire insts.size
   let deadFlags := computeDeadFlags elagWire
   let v : VerilogSpanWire :=
     { nSpans      := spans.size
@@ -298,6 +323,7 @@ end
 #assert_std3 computeClockCone
 #assert_std3 computeDeadFlags
 #assert_std3 buildElagBridgeTables
+#assert_std3 buildElagBridgeTables_zero_insts_err
 #assert_std3 emitElabVerilogSpanWitness
 #assert_std3 emitElabVerilogSpanWitnessBA
 

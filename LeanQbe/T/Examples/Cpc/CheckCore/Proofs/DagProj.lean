@@ -24,6 +24,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.DecodeProj
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingTables
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.TypingBridge
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.ExtBridge
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import Init.Omega
@@ -48,7 +49,9 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs
 
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC.BytesU32
 open LeanQbe.T.Examples.Cpc.SmtLib2
 open LeanQbe.T.Examples.Cpc.Wire
@@ -110,69 +113,22 @@ public theorem auxRd32_eq_u32AtBytes (bs : List UInt8) (w : Nat) :
 
 /-! ## 2. Inverse Section Projections (`SYM`, `POOL`, `LIT`, `DT`, `AUX`) -/
 
-private theorem encodeChunksSpec_len_loc {α : Type} (k : Nat) (enc : α → List UInt8) :
-    ∀ (xs : List α), (∀ x ∈ xs, (enc x).length = k) →
-      (encodeChunksSpec enc xs).length = xs.length * k
-  | [], _ => by simp [encodeChunksSpec]
-  | x :: xs, h => by
-    simp only [encodeChunksSpec, List.length_append, h x (List.mem_cons_self ..),
-      encodeChunksSpec_len_loc k enc xs (fun y hy => h y (List.mem_cons_of_mem _ hy)),
-      List.length_cons, Nat.add_mul, Nat.one_mul, Nat.add_comm]
-
-private theorem encodeAlignedChunks_len_loc {α : Type} (k : Nat) (enc : α → List UInt8)
-    (xs : List α) (h : ∀ x ∈ xs, (enc x).length = k) :
-    (encodeAlignedChunks k enc xs).length = Wire.align8 (xs.length * k) := by
-  unfold encodeAlignedChunks zeroPadBytes pad8Count
-  rw [List.length_append, encodeChunks_eq_spec, encodeChunksSpec_len_loc k enc xs h,
-    List.length_replicate]
-  have := le_align8_self (xs.length * k)
-  omega
-
-private theorem encodeChunksSpec_slice_loc {α : Type} (k : Nat) (enc : α → List UInt8) :
-    ∀ (xs : List α) (rest : List UInt8) (i : Nat) (hi : i < xs.length),
-      (∀ x ∈ xs, (enc x).length = k) →
-      (((encodeChunksSpec enc xs ++ rest).drop (i * k)).take k) = enc (xs[i]'hi)
-  | [], _, _, hi, _ => absurd hi (Nat.not_lt_zero _)
-  | x :: xs, rest, 0, _, h => by
-    simp only [encodeChunksSpec, Nat.zero_mul, List.drop_zero, List.append_assoc,
-      List.getElem_cons_zero]
-    exact List.take_left' (h x (List.mem_cons_self ..))
-  | x :: xs, rest, i + 1, hi, h => by
-    simp only [encodeChunksSpec, List.append_assoc, List.getElem_cons_succ]
-    have hxLen : (enc x).length = k := h x (List.mem_cons_self ..)
-    have hmul : (i + 1) * k = k + i * k := by rw [Nat.add_mul, Nat.one_mul, Nat.add_comm]
-    rw [hmul, ← List.drop_drop, List.drop_left' hxLen]
-    exact encodeChunksSpec_slice_loc k enc xs rest i (Nat.lt_of_succ_lt_succ hi)
-      (fun y hy => h y (List.mem_cons_of_mem _ hy))
-
-private theorem encodeAlignedChunks_slice_loc {α : Type} (k : Nat) (enc : α → List UInt8)
-    (xs : List α) (rest : List UInt8) {i : Nat} (hi : i < xs.length)
-    (h : ∀ x ∈ xs, (enc x).length = k) :
-    (((encodeAlignedChunks k enc xs ++ rest).drop (i * k)).take k) = enc (xs[i]'hi) := by
-  unfold encodeAlignedChunks
-  rw [List.append_assoc, encodeChunks_eq_spec]
-  exact encodeChunksSpec_slice_loc k enc xs _ i hi h
-
-
-private theorem u32ToBytesLE_len_loc (x : UInt32) : (u32ToBytesLE x).length = 4 := rfl
-private theorem u64ToBytesLE_len_loc (x : UInt64) : (u64ToBytesLE x).length = 8 := rfl
-
 private theorem probHdr_words_len (h : ProbHeader) :
     (encodeChunks u32ToBytesLE h.toWords.toList).length = 64 := by
   have heq : h.toWords.toList.length = 16 := by cases h; rfl
   rw [encodeChunks_eq_spec,
-    encodeChunksSpec_len_loc 4 u32ToBytesLE _ (fun x _ => u32ToBytesLE_len_loc x),
+    encodeChunksSpec_length 4 u32ToBytesLE _ (fun _ _ => rfl),
     heq]
 
 private theorem certHdr_words_len (h : CertHeader) :
     (encodeChunks u32ToBytesLE h.toWords.toList).length = 64 := by
   have heq : h.toWords.toList.length = 16 := by cases h; rfl
   rw [encodeChunks_eq_spec,
-    encodeChunksSpec_len_loc 4 u32ToBytesLE _ (fun x _ => u32ToBytesLE_len_loc x),
+    encodeChunksSpec_length 4 u32ToBytesLE _ (fun _ _ => rfl),
     heq]
 
 /-- Full section-drop equations for `PROB` from `splitIn0 in0 = some (p, rom)`. -/
-public theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List UInt8}
+private theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List UInt8}
     (hd : splitIn0 in0 = some (p, rom)) :
     let lay := p.header.layout
     p.WellFramed ∧
@@ -208,31 +164,31 @@ public theorem prob_all_section_drops {in0 : List UInt8} {p : Prob} {rom : List 
     probHdr_words_len p.header
   have hsLen : (encodeAlignedChunks recordBytes SortRec.toBytesLE p.sorts.toList).length =
       Wire.align8 (p.header.nSorts.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => SortRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => SortRec.toBytesLE_length r),
       Array.length_toList, hsorts]
   have hyLen : (encodeAlignedChunks recordBytes SymRec.toBytesLE p.syms.toList).length =
       Wire.align8 (p.header.nSyms.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => SymRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => SymRec.toBytesLE_length r),
       Array.length_toList, hsyms]
   have hnLen : (encodeAlignedChunks recordBytes NodeRec.toBytesLE p.nodes.toList).length =
       Wire.align8 (p.header.nNodes.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
       Array.length_toList, hnodes]
   have hpLen : (encodeAlignedChunks 4 u32ToBytesLE p.pool.toList).length =
       Wire.align8 (p.header.nPool.toNat * 4) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 4 u32ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hpool]
   have hlLen : (encodeAlignedChunks 8 u64ToBytesLE p.lits.toList).length =
       Wire.align8 (p.header.nLit.toNat * 8) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u64ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 8 u64ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hlits]
   have haLen : (encodeAlignedChunks 4 u32ToBytesLE p.asserts.toList).length =
       Wire.align8 (p.header.nAsserts.toNat * 4) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 4 u32ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hasserts]
   have hlmLen : (encodeAlignedChunks 4 u32ToBytesLE p.lemmas.toList).length =
       Wire.align8 (p.header.nLemmas.toNat * 4) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 4 u32ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hlemmas]
   have hsymOff : p.header.layout.symOff = 64 + Wire.align8 (p.header.nSorts.toNat * recordBytes) :=
     align8_add_of_mod8 (by decide) _
@@ -333,27 +289,27 @@ public theorem cert_all_section_drops {cert : List UInt8} {c : Cert}
     certHdr_words_len c.header
   have hsLen : (encodeAlignedChunks recordBytes SortRec.toBytesLE c.sortsX.toList).length =
       Wire.align8 (c.header.nSortsX.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => SortRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => SortRec.toBytesLE_length r),
       Array.length_toList, hsortsC]
   have hyLen : (encodeAlignedChunks recordBytes SymRec.toBytesLE c.symsX.toList).length =
       Wire.align8 (c.header.nSymsX.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => SymRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => SymRec.toBytesLE_length r),
       Array.length_toList, hsymsC]
   have hnLen : (encodeAlignedChunks recordBytes NodeRec.toBytesLE c.nodesX.toList).length =
       Wire.align8 (c.header.nNodesX.toNat * recordBytes) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
       Array.length_toList, hnodesC]
   have hpLen : (encodeAlignedChunks 4 u32ToBytesLE c.poolX.toList).length =
       Wire.align8 (c.header.nPoolX.toNat * 4) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 4 u32ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hpoolC]
   have hlLen : (encodeAlignedChunks 8 u64ToBytesLE c.litsX.toList).length =
       Wire.align8 (c.header.nLitX.toNat * 8) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u64ToBytesLE_len_loc x),
+    rw [encodeAlignedChunks_length 8 u64ToBytesLE _ (fun _ _ => rfl),
       Array.length_toList, hlitsC]
   have hstLen : (encodeAlignedChunks 4 u32ToBytesLE (encodeSteps c.steps.toList)).length =
       Wire.align8 (c.header.stepWords.toNat * 4) := by
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x), hstepWs]
+    rw [encodeAlignedChunks_length 4 u32ToBytesLE _ (fun _ _ => rfl), hstepWs]
   have hsymOff : c.header.layout.symXOff =
       64 + Wire.align8 (c.header.nSortsX.toNat * recordBytes) :=
     align8_add_of_mod8 (by decide) _
@@ -443,7 +399,7 @@ public theorem rawSymRec_toWire?_of_decode {in0 cert : List UInt8}
       rw [← List.drop_drop, hpSymDrop]
       have hltL : sid < p.syms.toList.length := by simpa using hlt
       rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_slice_loc 16 SymRec.toBytesLE p.syms.toList _ hltL
+        encodeAlignedChunks_item_slice 16 SymRec.toBytesLE p.syms.toList _ hltL
           (fun r _ => SymRec.toBytesLE_length r), Array.getElem_toList]
     have hbnd : p.header.layout.symOff + sid * 16 + 16 ≤ in0.length := by
       have h16 : p.syms[sid].toBytesLE.length = 16 := SymRec.toBytesLE_length _
@@ -469,7 +425,7 @@ public theorem rawSymRec_toWire?_of_decode {in0 cert : List UInt8}
       rw [← List.drop_drop, hcSymDrop]
       have hltL : idx < c.symsX.toList.length := by simpa using hltX
       rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_slice_loc 16 SymRec.toBytesLE c.symsX.toList _ hltL
+        encodeAlignedChunks_item_slice 16 SymRec.toBytesLE c.symsX.toList _ hltL
           (fun r _ => SymRec.toBytesLE_length r), Array.getElem_toList]
     have hbnd : c.header.layout.symXOff + idx * 16 + 16 ≤ cert.length := by
       have h16 : c.symsX[idx].toBytesLE.length = 16 := SymRec.toBytesLE_length _
@@ -493,8 +449,8 @@ public theorem prob_pool_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List
       u32ToBytesLE p.pool[i] := by
     rw [← List.drop_drop, hdrop]
     have hiL : i < p.pool.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_slice_loc 4 u32ToBytesLE p.pool.toList _ hiL
-      (fun x _ => u32ToBytesLE_len_loc x), Array.getElem_toList]
+    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE p.pool.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
   have hbnd : p.header.layout.poolOff + 4 * (i + 1) ≤ in0.length := by
     have h4 : (u32ToBytesLE p.pool[i]).length = 4 := rfl
     rw [← hslice, List.length_take] at h4
@@ -518,8 +474,8 @@ public theorem cert_poolX_eq_u32AtBytes {cert : List UInt8} {c : Cert}
       u32ToBytesLE c.poolX[i] := by
     rw [← List.drop_drop, hdrop]
     have hiL : i < c.poolX.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_slice_loc 4 u32ToBytesLE c.poolX.toList _ hiL
-      (fun x _ => u32ToBytesLE_len_loc x), Array.getElem_toList]
+    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE c.poolX.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
   have hbnd : c.header.layout.poolXOff + 4 * (i + 1) ≤ cert.length := by
     have h4 : (u32ToBytesLE c.poolX[i]).length = 4 := rfl
     rw [← hslice, List.length_take] at h4
@@ -540,8 +496,8 @@ public theorem prob_lit_eq_u64AtByteOff {in0 : List UInt8} {p : Prob} {rom : Lis
       u64ToBytesLE p.lits[i] := by
     rw [← List.drop_drop, hdrop]
     have hiL : i < p.lits.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_slice_loc 8 u64ToBytesLE p.lits.toList _ hiL
-      (fun x _ => u64ToBytesLE_len_loc x), Array.getElem_toList]
+    rw [encodeAlignedChunks_item_slice 8 u64ToBytesLE p.lits.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
   have hbnd : p.header.layout.litOff + 8 * (i + 1) ≤ in0.length := by
     have h8 : (u64ToBytesLE p.lits[i]).length = 8 := rfl
     rw [← hslice, List.length_take] at h8
@@ -562,8 +518,8 @@ public theorem cert_litX_eq_u64AtByteOff {cert : List UInt8} {c : Cert}
       u64ToBytesLE c.litsX[i] := by
     rw [← List.drop_drop, hdrop]
     have hiL : i < c.litsX.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_slice_loc 8 u64ToBytesLE c.litsX.toList _ hiL
-      (fun x _ => u64ToBytesLE_len_loc x), Array.getElem_toList]
+    rw [encodeAlignedChunks_item_slice 8 u64ToBytesLE c.litsX.toList _ hiL
+      (fun _ _ => rfl), Array.getElem_toList]
   have hbnd : c.header.layout.litXOff + 8 * (i + 1) ≤ cert.length := by
     have h8 : (u64ToBytesLE c.litsX[i]).length = 8 := rfl
     rw [← hslice, List.length_take] at h8
@@ -589,14 +545,14 @@ public theorem prob_dt_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List U
   have hpLen : p.toBytes.length = p.header.layout.totalBytes := by
     unfold Prob.toBytes
     simp only [List.length_append, probHdr_words_len]
-    rw [encodeAlignedChunks_len_loc _ _ _ (fun r _ => SortRec.toBytesLE_length r),
-        encodeAlignedChunks_len_loc _ _ _ (fun r _ => SymRec.toBytesLE_length r),
-        encodeAlignedChunks_len_loc _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
-        encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
-        encodeAlignedChunks_len_loc _ _ _ (fun x _ => u64ToBytesLE_len_loc x),
-        encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
-        encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x),
-        encodeAlignedChunks_len_loc _ _ _ (fun x _ => u32ToBytesLE_len_loc x)]
+    rw [encodeAlignedChunks_length _ _ _ (fun r _ => SortRec.toBytesLE_length r),
+        encodeAlignedChunks_length _ _ _ (fun r _ => SymRec.toBytesLE_length r),
+        encodeAlignedChunks_length _ _ _ (fun r _ => NodeRec.toBytesLE_length r),
+        encodeAlignedChunks_length 4 u32ToBytesLE p.pool.toList (fun _ _ => rfl),
+        encodeAlignedChunks_length 8 u64ToBytesLE p.lits.toList (fun _ _ => rfl),
+        encodeAlignedChunks_length 4 u32ToBytesLE p.asserts.toList (fun _ _ => rfl),
+        encodeAlignedChunks_length 4 u32ToBytesLE p.lemmas.toList (fun _ _ => rfl),
+        encodeAlignedChunks_length 4 u32ToBytesLE p.dt.toList (fun _ _ => rfl)]
     simp only [Array.length_toList, hsP, hsyP, hnP, hpoP, hliP, haP, hlmP, hdtSz]
     have h1 : p.header.layout.symOff = 64 + Wire.align8 (p.header.nSorts.toNat * recordBytes) :=
       align8_add_of_mod8 (by decide) _
@@ -642,8 +598,8 @@ public theorem prob_dt_eq_u32AtBytes {in0 : List UInt8} {p : Prob} {rom : List U
       u32ToBytesLE p.dt[i] := by
     rw [← List.drop_drop, hdrop]
     have hiL : i < p.dt.toList.length := by simpa using hi
-    rw [encodeAlignedChunks_slice_loc 4 u32ToBytesLE p.dt.toList rom hiL
-      (fun x _ => u32ToBytesLE_len_loc x), Array.getElem_toList]
+    rw [encodeAlignedChunks_item_slice 4 u32ToBytesLE p.dt.toList rom hiL
+      (fun _ _ => rfl), Array.getElem_toList]
   have hu := u32OfBytesLE?_drop_word (bs := in0)
     (w := p.header.layout.dtOff / 4 + i) (by omega)
   have hidx : 4 * (p.header.layout.dtOff / 4 + i) = p.header.layout.dtOff + i * 4 := by omega
@@ -723,14 +679,12 @@ private theorem pack64_tag_lo (k : Nat) (a : BitVec 32) (hk : k < 16) :
 private theorem pack64_bv3 (w : Nat) (hw : w < 2 ^ 32) :
     (((3#64 <<< 32) ||| BitVec.ofNat 64 w) >>> 32) = 3#64 ∧
     (BitVec.setWidth 32 ((3#64 <<< 32) ||| BitVec.ofNat 64 w)).toNat = w := by
-  have hwEq : BitVec.setWidth 64 (BitVec.ofNat 32 w) = BitVec.ofNat 64 w := by
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt hw, Nat.mod_eq_of_lt (Nat.lt_trans hw (by decide))]
+  have hwEq : BitVec.setWidth 64 (BitVec.ofNat 32 w) = BitVec.ofNat 64 w :=
+    BitVec.eq_of_toNat_eq (by
+      rw [bv_toNat_setWidth_of_le _ (by decide), bv_toNat_ofNat_lt hw,
+          bv_toNat_ofNat_lt (Nat.lt_trans hw (by decide))])
   rcases pack64_tag_lo 3 (BitVec.ofNat 32 w) (by decide) with ⟨h1, h2, _⟩
-  rw [hwEq] at h1 h2
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw] at h2
-  exact ⟨h1, h2⟩
+  rw [hwEq] at h1 h2; rw [bv_toNat_ofNat_lt hw] at h2; exact ⟨h1, h2⟩
 
 private theorem sortPackMatches_nonBv {s : SmtSort} {sp : BitVec 64} {k : Nat} {a : BitVec 32}
     (hk3 : BitVec.ofNat 64 k ≠ 3#64)
@@ -751,7 +705,7 @@ private theorem sortPackMatches_nonBv {s : SmtSort} {sp : BitVec 64} {k : Nat} {
   · simpa only [hlo] using h5
   · simpa only [hlo] using h9
 
-public theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
+private theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
     {in0 cert : List UInt8} {nProbSorts sid : Nat}
     {acc : Array SmtSort} {r : SortRec} {s : SmtSort}
     (hw : (rawSortRec in0 cert nProbSorts sid).toWire? = some r)
@@ -924,25 +878,6 @@ public theorem sortPackMatches_of_resolveSortRecMode? {mode : WfMode}
         ⟨fun h => False.elim ((hneTag _ (by rw [htag]; decide)) h), fun h => by cases h⟩
         ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
         ⟨fun h => by rw [htag] at h; exact absurd h (by decide), fun ⟨_, _, h, _⟩ => by cases h⟩
-
-public theorem sortPackMatches_sort_inj {s₁ s₂ : SmtSort} {sp : BitVec 64}
-    (hm₁ : SortPackMatches s₁ sp) (hm₂ : SortPackMatches s₂ sp)
-    (htag : sp = 0#64 ∨ sp = 0x0000000100000000#64 ∨ sp = 0x0000000200000000#64 ∨
-      (sp >>> 32) = 3#64 ∨ (sp >>> 32) = 5#64 ∨ (sp >>> 32) = 9#64) :
-    s₁ = s₂ := by
-  rcases htag with h0 | h1 | h2 | h3 | h5 | h9
-  · exact (hm₁.1.mp h0).trans (hm₂.1.mp h0).symm
-  · exact (hm₁.2.1.mp h1).trans (hm₂.2.1.mp h1).symm
-  · exact (hm₁.2.2.1.mp h2).trans (hm₂.2.2.1.mp h2).symm
-  · rcases hm₁.2.2.2.2.1.mp h3 with ⟨w₁, _, _, hs₁, hw₁⟩
-    rcases hm₂.2.2.2.2.1.mp h3 with ⟨w₂, _, _, hs₂, hw₂⟩
-    rw [hs₁, hs₂, ← hw₁, ← hw₂]
-  · rcases hm₁.2.2.2.2.2.1.mp h5 with ⟨u₁, _, hs₁, hu₁⟩
-    rcases hm₂.2.2.2.2.2.1.mp h5 with ⟨u₂, _, hs₂, hu₂⟩
-    rw [hs₁, hs₂, ← hu₁, ← hu₂]
-  · rcases hm₁.2.2.2.2.2.2.mp h9 with ⟨d₁, _, hs₁, hd₁⟩
-    rcases hm₂.2.2.2.2.2.2.mp h9 with ⟨d₂, _, hs₂, hd₂⟩
-    rw [hs₁, hs₂, ← hd₁, ← hd₂]
 
 private theorem arrayPrefix_push {α : Type} (acc : Array α) (x : α) :
     ArrayPrefix acc (acc.push x) :=
@@ -1201,7 +1136,7 @@ public theorem validateNodeTableMode?_inv (mode : WfMode)
         exact ⟨pref, info', by omega, hppfx,
           by simpa [Nat.add_assoc, Nat.add_comm 1 k'] using hget', hres'⟩
 
-public theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
+private theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
     {p : Prob} {rom : List UInt8} {c : Cert}
     (hp : splitIn0 in0 = some (p, rom))
     (hc : decodeCert cert = some c)
@@ -1230,7 +1165,7 @@ public theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
       rw [show 16 * sid = sid * 16 by omega, ← List.drop_drop, hpDrop]
       have hltL : sid < p.sorts.toList.length := by simpa using hlt
       rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_slice_loc 16 SortRec.toBytesLE p.sorts.toList _ hltL
+        encodeAlignedChunks_item_slice 16 SortRec.toBytesLE p.sorts.toList _ hltL
           (fun r _ => SortRec.toBytesLE_length r), Array.getElem_toList]
     have hbnd : 64 + 16 * sid + 16 ≤ in0.length := by
       have h16 : p.sorts[sid].toBytesLE.length = 16 := SortRec.toBytesLE_length _
@@ -1256,7 +1191,7 @@ public theorem rawSortRec_toWire?_of_decode {in0 cert : List UInt8}
       rw [show 16 * idx = idx * 16 by omega, ← List.drop_drop, hcDrop]
       have hltL : idx < c.sortsX.toList.length := by simpa using hltX
       rw [show recordBytes = 16 from rfl, List.append_assoc,
-        encodeAlignedChunks_slice_loc 16 SortRec.toBytesLE c.sortsX.toList _ hltL
+        encodeAlignedChunks_item_slice 16 SortRec.toBytesLE c.sortsX.toList _ hltL
           (fun r _ => SortRec.toBytesLE_length r), Array.getElem_toList]
     have hbnd : 64 + 16 * idx + 16 ≤ cert.length := by
       have h16 : c.sortsX[idx].toBytesLE.length = 16 := SortRec.toBytesLE_length _
@@ -1599,7 +1534,7 @@ private theorem vnrm_dtUpdater {pool : Array UInt32} {lits : Array UInt64} {sort
     rcases Wire.ite_some_elim hv with ⟨_, rfl⟩
     exact ⟨hc.1, by omega, ⟨by omega, by omega, h0, hselLt, hS, hV⟩, rfl⟩
 
-public theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
+private theorem vnrm_fallback {pool : Array UInt32} {lits : Array UInt64} {sorts : Array SmtSort}
     {syms : Array (SymKind × FunSig)} {symRecs : Array SymRec} {pref : Array ValidNodeInfo}
     {r : NodeRec} {info : ValidNodeInfo} (hlt : r.sortId.toNat < sorts.size) {op : NodeOp}
     (hop : NodeOp.ofUInt16? r.op = some op)
@@ -2304,27 +2239,5 @@ public theorem nodeRec_bounds_of_rawDagCtx {wfMode : WfMode} {in0Ptr certPtr : B
       dsimp only [DagView.nSyms]; omega
     have hvB := validateNodeRecMode?_bounds hsyLe hvn
     rwa [hpsz, ← hpoolEq, ← hlitsEq] at hvB
-
-/-- Construct `RawDagCtx .qfBasic` directly from Phase-1 `RawCertTablesValid`. -/
-public theorem rawDagCtx_qfBasic_of_rawCertTablesValid {in0Ptr certPtr : BitVec 64}
-    {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
-    {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
-    {allNodes : Array ValidNodeInfo}
-    (hdag : RawDagFramed true in0Ptr in0 certPtr cert)
-    (hv : RawCertTablesValid in0 cert)
-    (hsp : splitIn0 in0 = some (p, rom))
-    (hdc : decodeCert cert = some c)
-    (hvt : ({ prob := p, cert := c } : DagView).validateTables? =
-      some (allSorts, allSyms, allNodes)) :
-    RawDagCtx .qfBasic in0Ptr certPtr in0 cert p rom c allSorts allSyms allNodes ∧
-    ({ prob := p, cert := c } : DagView).QuantifierFree ∧
-    p.header.nDt = 0 := by
-  rcases certTablesValid_bridge hv with
-    ⟨p', rom', c', _, _, _, hsp', hdc', _, _, hsb', hqf', _, _⟩
-  rw [hsp] at hsp'; cases Option.some.inj hsp'
-  rw [hdc] at hdc'; cases Option.some.inj hdc'
-  have hpHdr := (probHeader_of_splitIn0 hsp).1
-  have hndt0 : p.header.nDt = 0 := by rw [hpHdr]; exact hv.1.2.2.2.2.2.2
-  exact ⟨⟨hdag, hsp, hdc, hvt, hsb', fun h => by cases h⟩, hqf', hndt0⟩
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs

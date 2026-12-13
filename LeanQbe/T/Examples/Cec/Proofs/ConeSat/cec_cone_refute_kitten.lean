@@ -78,18 +78,6 @@ private c0_subexpr! refuteKittenTargetExpr from cec_cone_refute_kitten_body at
   , group, body 0, letSkip 1, jnzF ]
 
 
-private theorem nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
-  apply Nat.eq_of_testBit_eq; intro k
-  rw [Nat.testBit_xor]
-  cases k with
-  | zero =>
-    simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 by decide,
-      show (2 * v) % 2 = 0 by omega, show (2 * v + 1) % 2 = 1 by omega]
-    decide
-  | succ k =>
-    simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
-      Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
-
 private theorem nat_two_mul_add_one_xor_one (v : Nat) : (2 * v + 1) ^^^ 1 = 2 * v := by
   apply Nat.eq_of_testBit_eq; intro k
   rw [Nat.testBit_xor]
@@ -108,7 +96,7 @@ private theorem nat_two_mul_add_mod2_lt {v m nv : Nat} (hv : v < nv) :
 private theorem lit_xor1_lt_2nv {v m nv : Nat} (hv : v < nv) :
     (2 * v + m % 2) ^^^ 1 < 2 * nv := by
   rcases Nat.mod_two_eq_zero_or_one m with hm | hm
-  · rw [hm, Nat.add_zero, nat_two_mul_xor_one]; omega
+  · rw [hm, Nat.add_zero, cec_nat_two_mul_xor_one]; omega
   · rw [hm, nat_two_mul_add_one_xor_one]; omega
 
 private theorem lit_xor_mod2_lt_2nv {v m r nv : Nat} (hr : r ≤ 1) (hv : v < nv) :

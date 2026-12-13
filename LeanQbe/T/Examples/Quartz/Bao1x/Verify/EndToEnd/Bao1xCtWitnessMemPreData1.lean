@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xConcreteWitnessData
+public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xCtWitnessMemPreData0
 
 /-!
 # Packed Shared-Prefix Trace Data (`63..125` + state `126`) for `ctMemEqual32(1)`
@@ -1605,69 +1606,94 @@ def ctMemPreOut_125 : BitVec 1118 :=
     , (256, 0x624000000189000000062400000018908100000000102020400000000408081)
     , (0, 0x1020204000000004080060003204018000c810060003204018000c81) ]
 
-def ctMemPreTap_63 : BitVec 79 := 0x090600000bc960003002#79
-def ctMemPreTap_64 : BitVec 79 := 0x090600000c0b60003002#79
-def ctMemPreTap_65 : BitVec 79 := 0x090600000c4f60003000#79
-def ctMemPreTap_66 : BitVec 79 := 0x090600000c8700000000#79
-def ctMemPreTap_67 : BitVec 79 := 0x090600000c8500000000#79
-def ctMemPreTap_68 : BitVec 79 := 0x010600000c8160001fc8#79
-def ctMemPreTap_69 : BitVec 79 := 0x090600000c4160001fc8#79
-def ctMemPreTap_70 : BitVec 79 := 0x090600000c4960001fc8#79
-def ctMemPreTap_71 : BitVec 79 := 0x090600000c8360001fc8#79
-def ctMemPreTap_72 : BitVec 79 := 0x090600000c8560003000#79
-def ctMemPreTap_73 : BitVec 79 := 0x090600000c8960001fc8#79
-def ctMemPreTap_74 : BitVec 79 := 0x0a0600000ccb60001fc8#79
-def ctMemPreTap_75 : BitVec 79 := 0x0a0600000d0700000000#79
-def ctMemPreTap_76 : BitVec 79 := 0x0a0600000d0500000000#79
-def ctMemPreTap_77 : BitVec 79 := 0x020600000d0160003000#79
-def ctMemPreTap_78 : BitVec 79 := 0x090600000cc160003000#79
-def ctMemPreTap_79 : BitVec 79 := 0x0a0600000cc900000000#79
-def ctMemPreTap_80 : BitVec 79 := 0x0a0600000d0360003001#79
-def ctMemPreTap_81 : BitVec 79 := 0x0a0600000d0560003000#79
-def ctMemPreTap_82 : BitVec 79 := 0x0a0600000d0960003000#79
-def ctMemPreTap_83 : BitVec 79 := 0x0b0600000d4b60003000#79
-def ctMemPreTap_84 : BitVec 79 := 0x0b0600000d8700000078#79
-def ctMemPreTap_85 : BitVec 79 := 0x0b0600000d8500000056#79
-def ctMemPreTap_86 : BitVec 79 := 0x0b0600000d8900000008#79
-def ctMemPreTap_87 : BitVec 79 := 0x0b0600000dc300000008#79
-def ctMemPreTap_88 : BitVec 79 := 0x0a0600000dcd00005600#79
-def ctMemPreTap_89 : BitVec 79 := 0x0b0600000e0b0000007e#79
-def ctMemPreTap_90 : BitVec 79 := 0x0b0600000e4700005678#79
-def ctMemPreTap_91 : BitVec 79 := 0x0b0600000e4500000034#79
-def ctMemPreTap_92 : BitVec 79 := 0x0b0600000e4900005610#79
-def ctMemPreTap_93 : BitVec 79 := 0x0b0600000e8300005610#79
-def ctMemPreTap_94 : BitVec 79 := 0x0a0600000e8d00340000#79
-def ctMemPreTap_95 : BitVec 79 := 0x0b0600000ecb0000567c#79
-def ctMemPreTap_96 : BitVec 79 := 0x0b0600000f0700345678#79
-def ctMemPreTap_97 : BitVec 79 := 0x0b0600000f0500000012#79
-def ctMemPreTap_98 : BitVec 79 := 0x0b0600000f0900340018#79
-def ctMemPreTap_99 : BitVec 79 := 0x0b0600000f4300340018#79
-def ctMemPreTap_100 : BitVec 79 := 0x090600000f4d12000000#79
-def ctMemPreTap_101 : BitVec 79 := 0x090600000f8b0034567a#79
-def ctMemPreTap_102 : BitVec 79 := 0x090600000fcf12345678#79
-def ctMemPreTap_103 : BitVec 79 := 0x0a060000100f00000000#79
-def ctMemPreTap_104 : BitVec 79 := 0x0a060000104760003020#79
-def ctMemPreTap_105 : BitVec 79 := 0x0a060000104500000000#79
-def ctMemPreTap_106 : BitVec 79 := 0x0906000010491268acf0#79
-def ctMemPreTap_107 : BitVec 79 := 0x09060000108b60348698#79
-def ctMemPreTap_108 : BitVec 79 := 0x0906000010cf60003020#79
-def ctMemPreTap_109 : BitVec 79 := 0x09060000110700000000#79
-def ctMemPreTap_110 : BitVec 79 := 0x09060000110500000000#79
-def ctMemPreTap_111 : BitVec 79 := 0x01060000110160001fd4#79
-def ctMemPreTap_112 : BitVec 79 := 0x0906000010c160001fd4#79
-def ctMemPreTap_113 : BitVec 79 := 0x0906000010c960001fd4#79
-def ctMemPreTap_114 : BitVec 79 := 0x09060000110360001fd4#79
-def ctMemPreTap_115 : BitVec 79 := 0x09060000110560003020#79
-def ctMemPreTap_116 : BitVec 79 := 0x09060000110960001fd4#79
-def ctMemPreTap_117 : BitVec 79 := 0x0a060000114b60001fd4#79
-def ctMemPreTap_118 : BitVec 79 := 0x0a060000118700000000#79
-def ctMemPreTap_119 : BitVec 79 := 0x0a060000118500000000#79
-def ctMemPreTap_120 : BitVec 79 := 0x02060000118160003020#79
-def ctMemPreTap_121 : BitVec 79 := 0x09060000114160003020#79
-def ctMemPreTap_122 : BitVec 79 := 0x0a060000114900000000#79
-def ctMemPreTap_123 : BitVec 79 := 0x0a060000118360003021#79
-def ctMemPreTap_124 : BitVec 79 := 0x0a060000118560003020#79
-def ctMemPreTap_125 : BitVec 79 := 0x0a060000118960003020#79
+def ctMemPreCpuPacked : Nat → BitVec 4213
+  | 0 => ctMemPreCpuSt_0 | 1 => ctMemPreCpuSt_1 | 2 => ctMemPreCpuSt_2
+  | 3 => ctMemPreCpuSt_3 | 4 => ctMemPreCpuSt_4 | 5 => ctMemPreCpuSt_5
+  | 6 => ctMemPreCpuSt_6 | 7 => ctMemPreCpuSt_7 | 8 => ctMemPreCpuSt_8
+  | 9 => ctMemPreCpuSt_9 | 10 => ctMemPreCpuSt_10 | 11 => ctMemPreCpuSt_11
+  | 12 => ctMemPreCpuSt_12 | 13 => ctMemPreCpuSt_13 | 14 => ctMemPreCpuSt_14
+  | 15 => ctMemPreCpuSt_15 | 16 => ctMemPreCpuSt_16 | 17 => ctMemPreCpuSt_17
+  | 18 => ctMemPreCpuSt_18 | 19 => ctMemPreCpuSt_19 | 20 => ctMemPreCpuSt_20
+  | 21 => ctMemPreCpuSt_21 | 22 => ctMemPreCpuSt_22 | 23 => ctMemPreCpuSt_23
+  | 24 => ctMemPreCpuSt_24 | 25 => ctMemPreCpuSt_25 | 26 => ctMemPreCpuSt_26
+  | 27 => ctMemPreCpuSt_27 | 28 => ctMemPreCpuSt_28 | 29 => ctMemPreCpuSt_29
+  | 30 => ctMemPreCpuSt_30 | 31 => ctMemPreCpuSt_31 | 32 => ctMemPreCpuSt_32
+  | 33 => ctMemPreCpuSt_33 | 34 => ctMemPreCpuSt_34 | 35 => ctMemPreCpuSt_35
+  | 36 => ctMemPreCpuSt_36 | 37 => ctMemPreCpuSt_37 | 38 => ctMemPreCpuSt_38
+  | 39 => ctMemPreCpuSt_39 | 40 => ctMemPreCpuSt_40 | 41 => ctMemPreCpuSt_41
+  | 42 => ctMemPreCpuSt_42 | 43 => ctMemPreCpuSt_43 | 44 => ctMemPreCpuSt_44
+  | 45 => ctMemPreCpuSt_45 | 46 => ctMemPreCpuSt_46 | 47 => ctMemPreCpuSt_47
+  | 48 => ctMemPreCpuSt_48 | 49 => ctMemPreCpuSt_49 | 50 => ctMemPreCpuSt_50
+  | 51 => ctMemPreCpuSt_51 | 52 => ctMemPreCpuSt_52 | 53 => ctMemPreCpuSt_53
+  | 54 => ctMemPreCpuSt_54 | 55 => ctMemPreCpuSt_55 | 56 => ctMemPreCpuSt_56
+  | 57 => ctMemPreCpuSt_57 | 58 => ctMemPreCpuSt_58 | 59 => ctMemPreCpuSt_59
+  | 60 => ctMemPreCpuSt_60 | 61 => ctMemPreCpuSt_61 | 62 => ctMemPreCpuSt_62
+  | 63 => ctMemPreCpuSt_63 | 64 => ctMemPreCpuSt_64 | 65 => ctMemPreCpuSt_65
+  | 66 => ctMemPreCpuSt_66 | 67 => ctMemPreCpuSt_67 | 68 => ctMemPreCpuSt_68
+  | 69 => ctMemPreCpuSt_69 | 70 => ctMemPreCpuSt_70 | 71 => ctMemPreCpuSt_71
+  | 72 => ctMemPreCpuSt_72 | 73 => ctMemPreCpuSt_73 | 74 => ctMemPreCpuSt_74
+  | 75 => ctMemPreCpuSt_75 | 76 => ctMemPreCpuSt_76 | 77 => ctMemPreCpuSt_77
+  | 78 => ctMemPreCpuSt_78 | 79 => ctMemPreCpuSt_79 | 80 => ctMemPreCpuSt_80
+  | 81 => ctMemPreCpuSt_81 | 82 => ctMemPreCpuSt_82 | 83 => ctMemPreCpuSt_83
+  | 84 => ctMemPreCpuSt_84 | 85 => ctMemPreCpuSt_85 | 86 => ctMemPreCpuSt_86
+  | 87 => ctMemPreCpuSt_87 | 88 => ctMemPreCpuSt_88 | 89 => ctMemPreCpuSt_89
+  | 90 => ctMemPreCpuSt_90 | 91 => ctMemPreCpuSt_91 | 92 => ctMemPreCpuSt_92
+  | 93 => ctMemPreCpuSt_93 | 94 => ctMemPreCpuSt_94 | 95 => ctMemPreCpuSt_95
+  | 96 => ctMemPreCpuSt_96 | 97 => ctMemPreCpuSt_97 | 98 => ctMemPreCpuSt_98
+  | 99 => ctMemPreCpuSt_99 | 100 => ctMemPreCpuSt_100 | 101 => ctMemPreCpuSt_101
+  | 102 => ctMemPreCpuSt_102 | 103 => ctMemPreCpuSt_103 | 104 => ctMemPreCpuSt_104
+  | 105 => ctMemPreCpuSt_105 | 106 => ctMemPreCpuSt_106 | 107 => ctMemPreCpuSt_107
+  | 108 => ctMemPreCpuSt_108 | 109 => ctMemPreCpuSt_109 | 110 => ctMemPreCpuSt_110
+  | 111 => ctMemPreCpuSt_111 | 112 => ctMemPreCpuSt_112 | 113 => ctMemPreCpuSt_113
+  | 114 => ctMemPreCpuSt_114 | 115 => ctMemPreCpuSt_115 | 116 => ctMemPreCpuSt_116
+  | 117 => ctMemPreCpuSt_117 | 118 => ctMemPreCpuSt_118 | 119 => ctMemPreCpuSt_119
+  | 120 => ctMemPreCpuSt_120 | 121 => ctMemPreCpuSt_121 | 122 => ctMemPreCpuSt_122
+  | 123 => ctMemPreCpuSt_123 | 124 => ctMemPreCpuSt_124 | 125 => ctMemPreCpuSt_125
+  | _ => ctMemPreCpuSt_126
+
+def ctMemPreOutPacked : Nat → BitVec 1118
+  | 0 => ctMemPreOut_0 | 1 => ctMemPreOut_1 | 2 => ctMemPreOut_2
+  | 3 => ctMemPreOut_3 | 4 => ctMemPreOut_4 | 5 => ctMemPreOut_5
+  | 6 => ctMemPreOut_6 | 7 => ctMemPreOut_7 | 8 => ctMemPreOut_8
+  | 9 => ctMemPreOut_9 | 10 => ctMemPreOut_10 | 11 => ctMemPreOut_11
+  | 12 => ctMemPreOut_12 | 13 => ctMemPreOut_13 | 14 => ctMemPreOut_14
+  | 15 => ctMemPreOut_15 | 16 => ctMemPreOut_16 | 17 => ctMemPreOut_17
+  | 18 => ctMemPreOut_18 | 19 => ctMemPreOut_19 | 20 => ctMemPreOut_20
+  | 21 => ctMemPreOut_21 | 22 => ctMemPreOut_22 | 23 => ctMemPreOut_23
+  | 24 => ctMemPreOut_24 | 25 => ctMemPreOut_25 | 26 => ctMemPreOut_26
+  | 27 => ctMemPreOut_27 | 28 => ctMemPreOut_28 | 29 => ctMemPreOut_29
+  | 30 => ctMemPreOut_30 | 31 => ctMemPreOut_31 | 32 => ctMemPreOut_32
+  | 33 => ctMemPreOut_33 | 34 => ctMemPreOut_34 | 35 => ctMemPreOut_35
+  | 36 => ctMemPreOut_36 | 37 => ctMemPreOut_37 | 38 => ctMemPreOut_38
+  | 39 => ctMemPreOut_39 | 40 => ctMemPreOut_40 | 41 => ctMemPreOut_41
+  | 42 => ctMemPreOut_42 | 43 => ctMemPreOut_43 | 44 => ctMemPreOut_44
+  | 45 => ctMemPreOut_45 | 46 => ctMemPreOut_46 | 47 => ctMemPreOut_47
+  | 48 => ctMemPreOut_48 | 49 => ctMemPreOut_49 | 50 => ctMemPreOut_50
+  | 51 => ctMemPreOut_51 | 52 => ctMemPreOut_52 | 53 => ctMemPreOut_53
+  | 54 => ctMemPreOut_54 | 55 => ctMemPreOut_55 | 56 => ctMemPreOut_56
+  | 57 => ctMemPreOut_57 | 58 => ctMemPreOut_58 | 59 => ctMemPreOut_59
+  | 60 => ctMemPreOut_60 | 61 => ctMemPreOut_61 | 62 => ctMemPreOut_62
+  | 63 => ctMemPreOut_63 | 64 => ctMemPreOut_64 | 65 => ctMemPreOut_65
+  | 66 => ctMemPreOut_66 | 67 => ctMemPreOut_67 | 68 => ctMemPreOut_68
+  | 69 => ctMemPreOut_69 | 70 => ctMemPreOut_70 | 71 => ctMemPreOut_71
+  | 72 => ctMemPreOut_72 | 73 => ctMemPreOut_73 | 74 => ctMemPreOut_74
+  | 75 => ctMemPreOut_75 | 76 => ctMemPreOut_76 | 77 => ctMemPreOut_77
+  | 78 => ctMemPreOut_78 | 79 => ctMemPreOut_79 | 80 => ctMemPreOut_80
+  | 81 => ctMemPreOut_81 | 82 => ctMemPreOut_82 | 83 => ctMemPreOut_83
+  | 84 => ctMemPreOut_84 | 85 => ctMemPreOut_85 | 86 => ctMemPreOut_86
+  | 87 => ctMemPreOut_87 | 88 => ctMemPreOut_88 | 89 => ctMemPreOut_89
+  | 90 => ctMemPreOut_90 | 91 => ctMemPreOut_91 | 92 => ctMemPreOut_92
+  | 93 => ctMemPreOut_93 | 94 => ctMemPreOut_94 | 95 => ctMemPreOut_95
+  | 96 => ctMemPreOut_96 | 97 => ctMemPreOut_97 | 98 => ctMemPreOut_98
+  | 99 => ctMemPreOut_99 | 100 => ctMemPreOut_100 | 101 => ctMemPreOut_101
+  | 102 => ctMemPreOut_102 | 103 => ctMemPreOut_103 | 104 => ctMemPreOut_104
+  | 105 => ctMemPreOut_105 | 106 => ctMemPreOut_106 | 107 => ctMemPreOut_107
+  | 108 => ctMemPreOut_108 | 109 => ctMemPreOut_109 | 110 => ctMemPreOut_110
+  | 111 => ctMemPreOut_111 | 112 => ctMemPreOut_112 | 113 => ctMemPreOut_113
+  | 114 => ctMemPreOut_114 | 115 => ctMemPreOut_115 | 116 => ctMemPreOut_116
+  | 117 => ctMemPreOut_117 | 118 => ctMemPreOut_118 | 119 => ctMemPreOut_119
+  | 120 => ctMemPreOut_120 | 121 => ctMemPreOut_121 | 122 => ctMemPreOut_122
+  | 123 => ctMemPreOut_123 | 124 => ctMemPreOut_124 | _ => ctMemPreOut_125
 
 end
 

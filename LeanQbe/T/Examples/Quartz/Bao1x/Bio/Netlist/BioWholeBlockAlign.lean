@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Backend.TraceEquiv
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 
 /-!
@@ -108,81 +109,15 @@ theorem rmapOfPackedPerm_wf {n I0 L0 L1 : Nat} {fwd inv : PackedPerm16k}
     , pi_bd := fun _ hc => (by cases hc)
     , pi_sorted := by simp [rmapOfPackedPerm] }
 
-/-- Enumerate all valid Synopsys DC multi-bit index decompositions of trailing numeric tokens
-`nums` into `n` lanes, supporting descending ranges (`a > b`, e.g. `3_0_`), ascending ranges
-(`a < b`, e.g. `0_3_`, `24_27_`), and singletons (preferring descending ranges first). -/
-@[expose] def decompBitsBothAll : Nat → List Nat → Nat → List (List Nat)
-  | 0, _, _ => []
-  | _ + 1, [], n => if n == 0 then [[]] else []
-  | fuel + 1, a :: rest, n =>
-    let descRanged : List (List Nat) :=
-      match rest with
-      | b :: rest2 =>
-        let cnt := a - b + 1
-        if a > b && cnt ≤ n then
-          (decompBitsBothAll fuel rest2 (n - cnt)).map fun tl =>
-            ((List.range cnt).map (a - ·)) ++ tl
-        else []
-      | [] => []
-    let ascRanged : List (List Nat) :=
-      match rest with
-      | b :: rest2 =>
-        let cnt := b - a + 1
-        if a < b && cnt ≤ n then
-          (decompBitsBothAll fuel rest2 (n - cnt)).map fun tl =>
-            ((List.range cnt).map (a + ·)) ++ tl
-        else []
-      | [] => []
-    let single : List (List Nat) :=
-      if n ≥ 1 then (decompBitsBothAll fuel rest (n - 1)).map (a :: ·) else []
-    (descRanged ++ ascRanged ++ single).eraseDups
+/-- Alias for shared ascending/descending multi-bit range decomposition
+`BioAlignBatch2.decompBitsAll`. -/
+abbrev decompBitsBothAll := BioAlignBatch2.decompBitsAll
 
-/-- Disambiguated BIO register-key extractor extending `SiliconAlign.reportRegKeys`:
-resolves ambiguous descending/ascending multi-bit bank names by eliminating candidates colliding
-with already-claimed `(base, bit)` pairs across sibling instances. -/
-def disambiguateBioRegKeys (report : ClockTraceReport) : Array String := Id.run do
-  let unwrapped := report.flops.toArray.map fun tf => unwrapHarnessFlopInst tf.instName
-  let laneCount : Std.HashMap String Nat := unwrapped.foldl (fun acc (orig, ln) =>
-    acc.insert orig (max (acc.getD orig 0) (ln + 1))) {}
-  let mut uniqOrigs : Array String := #[]
-  let mut seenOrig : Std.HashSet String := {}
-  for (orig, _) in unwrapped do
-    if !seenOrig.contains orig then
-      seenOrig := seenOrig.insert orig
-      uniqOrigs := uniqOrigs.push orig
-  let mut candsByOrig : Std.HashMap String (String × List (List Nat)) := {}
-  let mut resolved : Std.HashMap String (List Nat) := {}
-  let mut claimed : Std.HashSet (String × Nat) := {}
-  for orig in uniqOrigs do
-    let nL := laneCount.getD orig 1
-    let (base, nums) := trailingNums orig
-    let cands :=
-      if nums.isEmpty then (if nL == 1 then [[]] else [])
-      else decompBitsBothAll (nums.length + 2) nums nL
-    candsByOrig := candsByOrig.insert orig (base, cands)
-    if cands.length == 1 then
-      let bits := cands.head!
-      resolved := resolved.insert orig bits
-      for b in bits do claimed := claimed.insert (base, b)
-  for _ in [0:8] do
-    let mut changed := false
-    for orig in uniqOrigs do
-      if resolved.contains orig then continue
-      let (base, cands) := candsByOrig.getD orig ("", [])
-      let valid := cands.filter fun bits => bits.all fun b => !claimed.contains (base, b)
-      if valid.length == 1 then
-        let bits := valid.head!
-        resolved := resolved.insert orig bits
-        for b in bits do claimed := claimed.insert (base, b)
-        changed := true
-    if !changed then break
-  return unwrapped.map fun (orig, ln) =>
-    let nL := laneCount.getD orig 1
-    let (base, _) := trailingNums orig
-    match resolved.get? orig with
-    | some [] => orig
-    | some bits => s!"{base}[{bits.getD ln 0}]"
-    | none => regKey orig ln nL
+/-- Disambiguated BIO register-key extractor delegating to shared
+`BioAlignBatch2.disambiguateRegKeys` (`splitTriple = false`, preserving `#`-suffixed merged bank
+keys expected by `mapAxilDemuxFlop`). -/
+def disambiguateBioRegKeys (report : ClockTraceReport) : Array String :=
+  BioAlignBatch2.disambiguateRegKeys report false
 
 private def dotP (s : String) : List String := s.splitOn "."
 

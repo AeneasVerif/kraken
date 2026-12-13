@@ -46,6 +46,7 @@ Proves:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs.Full
 
@@ -220,14 +221,6 @@ private theorem ii_has_at {Γ : Env} (hSat : Γ.Sat aigIndInvSpecs)
     Γ.Has n S :=
   hSat.has (List.mem_of_getElem? hi) hX
 
-private theorem tableImpl_append_trailing_ii {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ =>
-    ⟨h, tableImpl_append_trailing_ii (Nat.succ.inj hl) t⟩
-
 private theorem aigIndInv_ownImpl :
     TableImpl aigIndInvEnv aigIndInvModule.fns aigIndInvOwnSpecs := by
   have hSat : aigIndInvEnv.Sat aigIndInvSpecs := Env.Sat.ofTable_self aigIndInvSpecs_nodup
@@ -275,9 +268,11 @@ private theorem aigIndInv_ownImpl :
     , trivial ⟩
 
 /-- All `27` C0 functions of `aigIndInvModule` implement `aigIndInvSpecs`. -/
-public theorem aigIndInv_tableImpl : TableImpl aigIndInvEnv aigIndInvModule.fns aigIndInvSpecs :=
-  tableImpl_append_trailing_ii (show aigIndInvModule.fns.length = aigIndInvOwnSpecs.length from rfl)
-    aigIndInv_ownImpl
+public theorem aigIndInv_tableImpl : TableImpl aigIndInvEnv aigIndInvModule.fns aigIndInvSpecs := by
+  simpa only [aigIndInvSpecs, List.append_nil] using
+    TableImpl.append (f₂ := []) (r₂ := [⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
+      cecCheckBytesSpec, true⟩]) aigIndInv_ownImpl
+      (show aigIndInvModule.fns.length = aigIndInvOwnSpecs.length from rfl) trivial
 
 private theorem aigIndInvModule_fns_nodup : (aigIndInvModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic aigIndInvModule_checkAcyclic

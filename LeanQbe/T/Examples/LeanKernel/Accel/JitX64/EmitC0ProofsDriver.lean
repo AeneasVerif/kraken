@@ -7,10 +7,8 @@ module
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Program
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsBase
-public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsRun
-public import LeanQbe.T.Examples.LeanKernel.Accel.Proofs
-import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Spec
-import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.ProofsDecode
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Proofs
+import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0StepRules
@@ -25,14 +23,13 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
-# Pass-1, Pass-2, Entrypoint WP Proofs & `ModuleOk` (`JitX64.EmitC0ProofsDriver`)
+# Pass-1, Pass-2, Top-Level `jit_x64_emit_lqb0` WP Proofs & `ModuleOk` (`JitX64.EmitC0ProofsDriver`)
 
 Architecture-free (`0` ISA imports, `framecalc.check true`, `<= std3`):
-1. `wp_call_*` combinators & array framing helpers for `jit_x64_pass1`, `jit_x64_pass2`,
-   `jit_x64_emit_lqb0`.
-2. Pure `sfiWrap` / `Pass1WorkOk` / `specLowerModBytes` correspondence and size-bound lemmas.
-3. FrameCalc WP proofs for `jit_x64_pass1`, `jit_x64_pass2`, `jit_x64_emit_lqb0`,
-   and `emitC0Mod_ok : ModuleOk emitC0Env emitC0_module`.
+1. Pure `WsHolds`, `ModFits`, `JitModOk`, `Pass1WorkOk`, and `specLowerModBytes` lemmas.
+2. FrameCalc WP proofs for strictly linear `jit_x64_pass1`, `jit_x64_pass2`, and unified 6-arg
+   Stage T2 `jit_x64_emit_lqb0` (composed directly with `SfiWrapC0.sfi_materialize_mod`).
+3. Closed 31-function module soundness `emitC0Mod_ok : ModuleOk emitC0Env emitC0_module`.
 -/
 
 set_option autoImplicit false
@@ -43,295 +40,268 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.CoreVM
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
 open scoped LeanQbe.T.FC
 
 public section
 
-/-! ## 1. `wp_call_*` Combinators & Separation Helpers -/
+/-! ## 1. Pure `WsHolds`, `ModFits`, `JitModOk`, & Layout Lemmas -/
 
-private theorem validHeaderMod_eq_coreVM' (progBs : List UInt8) (m : FlatMod0) :
-    ValidHeaderMod progBs m ↔ CoreVM.ValidModBytes progBs m := Iff.rfl
-
-private theorem fnWordOffAux_eq_coreVM' (fns : List FlatFn0) (acc i : Nat) :
-    fnWordOffAux fns acc i = CoreVM.fnWordOffAux fns acc i := by
-  induction fns generalizing acc i with
-  | nil => cases i <;> rfl
-  | cons fn rest ih =>
-    cases i with
-    | zero => rfl
-    | succ k => exact ih (acc + 1 + fn.code.length) k
-
-private theorem fnWordOff_eq_coreVM' (fns : List FlatFn0) (i : Nat) :
-    fnWordOff fns i = CoreVM.fnWordOff fns i :=
-  fnWordOffAux_eq_coreVM' fns 2 i
-
-private theorem bytesToNats_eq_coreVM' (bs : List UInt8) :
-    CoreVM.bytesToNats bs = bytesToNats bs := rfl
-
-theorem bv64_and_u32_toNat' (w : BitVec 64) :
-    (w &&& 0xFFFFFFFF).toNat = w.toNat % u32Mod := by
-  have h : (w &&& 0xFFFFFFFF).toNat = w.toNat % 2 ^ 32 := by
-    rw [BitVec.toNat_and, show (0xFFFFFFFF : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-  simpa [u32Mod] using h
-
-theorem bv64_lshr32_toNat' (w : BitVec 64) :
-    (w >>> 32).toNat = (Nat.shiftRight w.toNat 32) % u32Mod := by
-  rw [BitVec.toNat_ushiftRight,
-    show Nat.shiftRight w.toNat 32 = w.toNat >>> 32 from rfl, Nat.shiftRight_eq_div_pow]
-  have hlt : w.toNat / 2 ^ 32 < u32Mod := by unfold u32Mod; omega
-  exact (Nat.mod_eq_of_lt hlt).symm
-
-theorem bv64_and_u8_toNat' (w : BitVec 64) : (w &&& 0xFF).toNat = w.toNat % 256 := by
-  rw [BitVec.toNat_and, show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
+private theorem bv64_and_u8_toNat (w : BitVec 64) : (w &&& 0xFF#64).toNat = w.toNat % 256 := by
+  rw [BitVec.toNat_and, show (0xFF#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
     Nat.and_two_pow_sub_one_eq_mod]
 
-theorem bv64_shr8_u8_toNat' (w : BitVec 64) :
-    (w >>> 8 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 8) % 256 := by
-  rw [BitVec.toNat_and, BitVec.toNat_ushiftRight,
-    show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; rfl
+private theorem bv64_shr_u8_toNat (w : BitVec 64) (k : Nat) :
+    ((w >>> k) &&& 0xFF#64).toNat = (w.toNat / 2 ^ k) % 256 := by
+  rw [bv64_and_u8_toNat, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
-theorem bv64_shr16_u8_toNat' (w : BitVec 64) :
-    (w >>> 16 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 16) % 256 := by
-  rw [BitVec.toNat_and, BitVec.toNat_ushiftRight,
-    show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; rfl
-
-theorem bv64_shr24_u8_toNat' (w : BitVec 64) :
-    (w >>> 24 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 24) % 256 := by
-  rw [BitVec.toNat_and, BitVec.toNat_ushiftRight,
-    show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl, Nat.and_two_pow_sub_one_eq_mod]; rfl
-
-theorem bv64_lshr3_toNat' (w : BitVec 64) : (w >>> 3).toNat = w.toNat / 8 := by
+private theorem bv64_shr32_toNat (w : BitVec 64) : (w >>> (32 : Nat)).toNat = w.toNat / 2 ^ 32 := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
-theorem wp_call_jit_emit_entry_stub {Γ : Env}
-    (hES : Γ.Has "jit_emit_entry_stub" jitEmitEntryStubSpec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aOut aMax : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (outBs : List UInt8) (R : Mem 64 → Prop)
-    (hlen : outBs.length < 2 ^ 64) (hfit : jitEntryStubBytesSpec ≤ outBs.length)
-    (hm : (Eq (outBs.At aOut.val) ⋆ R) m)
-    (hk : ∀ m',
-      (Eq ((spliceBytes outBs 0 (specEntryStubBytes aMax.val.toNat)).At aOut.val) ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 jitEntryStubBytesSpec, ())) m') :
-    wp Γ Q X (.call (as := [i64, i64]) "jit_emit_entry_stub" (aOut, aMax, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hES _ m _ X ⟨outBs, R, hlen, hfit, hm, hk⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
+private theorem bv64_mul8_addr {base idx : BitVec 64} {n : Nat}
+    (hi : idx.toNat = n) (_hbd : 8 * n < 2 ^ 64) :
+    base + idx * 8#64 = base + BitVec.ofNat 64 (8 * n) := by
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat, hi]
+  omega
 
-theorem wp_call_jit_emit_fn_prologue {Γ : Env}
-    (hFP : Γ.Has "jit_emit_fn_prologue" jitEmitFnPrologueSpec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aOut aPos aNa aNr : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (outBs : List UInt8) (R : Mem 64 → Prop)
-    (hlen : outBs.length < 2 ^ 64)
-    (hfit : aPos.val.toNat +
-      (specFnPrologueBytes aNa.val.toNat aNr.val.toNat).length ≤ outBs.length)
-    (hm : (Eq (outBs.At aOut.val) ⋆ R) m)
-    (hk : ∀ m', (Eq ((spliceBytes outBs aPos.val.toNat
-        (specFnPrologueBytes aNa.val.toNat aNr.val.toNat)).At aOut.val) ⋆ R) m' →
-      wp Γ Q X (k (aPos.val + BitVec.ofNat 64
-        (specFnPrologueBytes aNa.val.toNat aNr.val.toNat).length, ())) m') :
-    wp Γ Q X (.call (as := [i64, i64, i64, i64])
-      "jit_emit_fn_prologue" (aOut, aPos, aNa, aNr, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hFP _ m _ X ⟨outBs, R, hlen, hfit, hm, hk⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem wp_call_jit_emit_instr {Γ : Env}
-    (hEI : Γ.Has "jit_emit_instr" jitEmitInstrSpec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aOut aPos aW aJ aC : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (outBs : List UInt8) (R : Mem 64 → Prop)
-    (hlen : outBs.length < 2 ^ 64)
-    (hfit : aPos.val.toNat + (specInstrBytes aPos.val.toNat (decodeInstr0 aW.val.toNat)
-      aJ.val.toNat aC.val.toNat).length ≤ outBs.length)
-    (hm : (Eq (outBs.At aOut.val) ⋆ R) m)
-    (hk : ∀ m', (Eq ((spliceBytes outBs aPos.val.toNat
-        (specInstrBytes aPos.val.toNat (decodeInstr0 aW.val.toNat)
-          aJ.val.toNat aC.val.toNat)).At aOut.val) ⋆ R) m' →
-      wp Γ Q X (k (aPos.val + BitVec.ofNat 64
-        (specInstrBytes aPos.val.toNat (decodeInstr0 aW.val.toNat)
-          aJ.val.toNat aC.val.toNat).length, ())) m') :
-    wp Γ Q X (.call (as := [i64, i64, i64, i64, i64])
-      "jit_emit_instr" (aOut, aPos, aW, aJ, aC, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hEI _ m _ X ⟨outBs, R, hlen, hfit, hm, hk⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem wp_call_jit_validate_header_mod {Γ : Env}
-    (hVH : Γ.Has "jit_validate_header_mod" jitValidateHeaderModSpec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aMod aLen : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (progBs : List UInt8) (R : Mem 64 → Prop)
-    (hlen : progBs.length = aLen.val.toNat)
-    (hm : (Eq (progBs.At aMod.val) ⋆ R) m)
-    (hOk : ∀ p, ValidHeaderMod progBs p → wp Γ Q X (k (1#64, ())) m)
-    (hBad : (∀ p, ¬ ValidHeaderMod progBs p) → wp Γ Q X (k (0#64, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) "jit_validate_header_mod" (aMod, aLen, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hVH _ m _ X ⟨progBs, R, hlen, hm, hOk, hBad⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem wp_call_jit_is_module_ok {Γ : Env}
-    (hMO : Γ.Has "jit_is_module_ok" jitIsModuleOkSpec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aMod aNf : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (progBs : List UInt8) (p : FlatMod0) (R : Mem 64 → Prop)
-    (hv : ValidHeaderMod progBs p) (hnf : aNf.val = BitVec.ofNat 64 p.fns.length)
-    (hm : (Eq (progBs.At aMod.val) ⋆ R) m)
-    (hk : wp Γ Q X (k (if moduleOkBool p = true then 1#64 else 0#64, ())) m) :
-    wp Γ Q X (.call (as := [i64, i64]) "jit_is_module_ok" (aMod, aNf, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hMO _ m _ X ⟨progBs, p, R, hv, hnf, hm, hk⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem wp_call_jit_x64_pass1 {Γ : Env}
-    (hP1 : Γ.Has "jit_x64_pass1" jitX64Pass1Spec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aMod aTw aNf aWm aWk : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (progBs : List UInt8) (p : FlatMod0) (workWs : List (BitVec 64)) (R : Mem 64 → Prop)
-    (hv : ValidHeaderMod progBs p) (htw : aTw.val = BitVec.ofNat 64 (progBs.length / 8))
-    (hnf : aNf.val = BitVec.ofNat 64 p.fns.length)
-    (hwm : aWm.val = if moduleOkBool p = true then 0#64 else 1#64)
-    (hwLen : 1 + 2 * (progBs.length / 8) ≤ workWs.length)
-    (hwBound : 8 * workWs.length < 2 ^ 64)
-    (hm : (Eq (progBs.At aMod.val) ⋆ array64 aWk.val workWs ⋆ R) m)
-    (hk : ∀ workWs' m', workWs'.length = workWs.length →
-      Pass1WorkOk p (progBs.length / 8) workWs' →
-      (Eq (progBs.At aMod.val) ⋆ array64 aWk.val workWs' ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 (totalBytesSpec (sfiWrap p)), ())) m') :
-    wp Γ Q X (.call (as := [i64, i64, i64, i64, i64])
-      "jit_x64_pass1" (aMod, aTw, aNf, aWm, aWk, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hP1 _ m _ X ⟨progBs, p, workWs, R, hv, htw, hnf, hwm, hwLen, hwBound, hm, hk⟩,
-    fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem wp_call_jit_x64_pass2 {Γ : Env}
-    (hP2 : Γ.Has "jit_x64_pass2" jitX64Pass2Spec)
-    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {aMod aTw aWm aOut aWk : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
-    (progBs : List UInt8) (p : FlatMod0) (outBs : List UInt8)
-    (workWs : List (BitVec 64)) (R : Mem 64 → Prop)
-    (hv : ValidHeaderMod progBs p) (htw : aTw.val = BitVec.ofNat 64 (progBs.length / 8))
-    (hwm : aWm.val = if moduleOkBool p = true then 0#64 else 1#64)
-    (hp1 : Pass1WorkOk p (progBs.length / 8) workWs)
-    (htot : totalBytesSpec (sfiWrap p) < jitMaxBytesSpec)
-    (houtLen : outBs.length < 2 ^ 64)
-    (hfit : (specLowerModBytes (sfiWrap p)).length ≤ outBs.length)
-    (hwBound : 8 * workWs.length < 2 ^ 64)
-    (hm : (Eq (progBs.At aMod.val) ⋆ Eq (outBs.At aOut.val) ⋆ array64 aWk.val workWs ⋆ R) m)
-    (hk : ∀ m', (Eq (progBs.At aMod.val) ⋆
-        Eq ((spliceBytes outBs 0 (specLowerModBytes (sfiWrap p))).At aOut.val) ⋆
-        array64 aWk.val workWs ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 (specLowerModBytes (sfiWrap p)).length, ())) m') :
-    wp Γ Q X (.call (as := [i64, i64, i64, i64, i64])
-      "jit_x64_pass2" (aMod, aTw, aWm, aOut, aWk, ()) k) m :=
-  ⟨fun r m' => wp Γ Q X (k r) m', X,
-    hP2 _ m _ X ⟨progBs, p, outBs, workWs, R,
-      hv, htw, hwm, hp1, htot, houtLen, hfit, hwBound, hm, hk⟩,
-    fun _ _ h => h, fun _ _ _ _ h => h⟩
-
-theorem sep_focus_1_of_2 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ Q ⋆ R) m) : (P ⋆ (Q ⋆ R)) m := by
-  rw [sep_assoc] at h; exact h
-
-theorem sep_unfocus_1_of_2 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (Q ⋆ R)) m) : (P ⋆ Q ⋆ R) m := by
-  rw [← sep_assoc] at h; exact h
-
-theorem sep_swap2 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ Q ⋆ R) m) : (Q ⋆ (P ⋆ R)) m := by
-  rw [sep_comm P Q, sep_assoc] at h; exact h
-
-theorem sep_unswap2 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (Q ⋆ (P ⋆ R)) m) : (P ⋆ Q ⋆ R) m := by
-  rw [← sep_assoc, sep_comm Q P] at h; exact h
-
-theorem sep_focus_1_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ ((B ⋆ C) ⋆ D)) m := by
-  rw [sep_assoc A B C, sep_assoc] at h; exact h
-
-theorem sep_unfocus_1_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ ((B ⋆ C) ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := by
-  rw [← sep_assoc, ← sep_assoc A B C] at h; exact h
-
-theorem sep_focus_2_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (B ⋆ ((A ⋆ C) ⋆ D)) m := by
-  rw [sep_comm A B, sep_assoc B A C, sep_assoc] at h; exact h
-
-theorem sep_unfocus_2_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ ((A ⋆ C) ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := by
-  rw [← sep_assoc, ← sep_assoc B A C, sep_comm B A] at h; exact h
-
-theorem sep_focus_3_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ ((A ⋆ B) ⋆ D)) m :=
-  sep_swap2 h
-
-theorem sep_unfocus_3_of_3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ ((A ⋆ B) ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m :=
-  sep_unswap2 h
-
-theorem wp_store_array64_mid2 {Γ : Env} {P R : Mem 64 → Prop} {base : BitVec 64}
-    {xs : List (BitVec 64)} {i : Nat} {v a : Arg Val i64} {m : Mem 64}
-    {rs : List Ty} {Q : Post rs} {X : XPost} {k : Expr Val Cont rs}
-    (heq : a.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
-    (hm : (P ⋆ array64 base xs ⋆ R) m)
-    (hk : ∀ m', (P ⋆ array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m :=
-  wp_store_array64 heq hi (sep_swap2 hm) fun m' hm' => hk m' (sep_unswap2 hm')
-
-theorem wp_load_array64_mid3 {Γ : Env} {A B D : Mem 64 → Prop} {base : BitVec 64}
-    {xs : List (BitVec 64)} {i : Nat} {a : Arg Val i64} {m : Mem 64}
-    {rs : List Ty} {Q : Post rs} {X : XPost} {k : BitVec 64 → Expr Val Cont rs}
-    (heq : a.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
-    (hm : (A ⋆ B ⋆ array64 base xs ⋆ D) m) (hk : wp Γ Q X (k xs[i]) m) :
-    wp Γ Q X (.load i64 a k) m :=
-  wp_load_array64 heq hi (sep_focus_3_of_3 hm) hk
-
-theorem wp_store_array64_mid3 {Γ : Env} {A B D : Mem 64 → Prop} {base : BitVec 64}
-    {xs : List (BitVec 64)} {i : Nat} {v a : Arg Val i64} {m : Mem 64}
-    {rs : List Ty} {Q : Post rs} {X : XPost} {k : Expr Val Cont rs}
-    (heq : a.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
-    (hm : (A ⋆ B ⋆ array64 base xs ⋆ D) m)
-    (hk : ∀ m', (A ⋆ B ⋆ array64 base (xs.set i v.val) ⋆ D) m' → wp Γ Q X k m') :
-    wp Γ Q X (.store v a k) m :=
-  wp_store_array64 heq hi (sep_focus_3_of_3 hm) fun m' hm' => hk m' (sep_unfocus_3_of_3 hm')
-
-private theorem readWord64_progBs' (bs : List UInt8) (idx : Nat) (h : 8 * idx + 8 ≤ bs.length) :
-    readWord64 (encodeBytesU8 bs) idx = loadLE (bytesToNats bs) (8 * idx) 8 :=
-  CoreVM.readWord64_encodeBytesU8 bs idx h
-
-/-! ## 2. Pure `sfiWrap` / `Pass1` / `Pass2` Correspondence & Size Bounds -/
-
-private theorem fnWordOffAux_ge_add (fns : List FlatFn0) (acc i : Nat) (hi : i ≤ fns.length) :
-    acc + i ≤ fnWordOffAux fns acc i := by
+private theorem fnWordOffAux_acc' (fns : List FlatFn0) (acc i : Nat) :
+    fnWordOffAux fns acc i = acc + fnWordOffAux fns 0 i := by
   induction fns generalizing acc i with
-  | nil =>
-    have hi0 : i = 0 := by simp at hi; omega
-    subst hi0; simp [fnWordOffAux]
-  | cons fn rest ih =>
+  | nil => cases i <;> simp [fnWordOffAux]
+  | cons f rest ih =>
     cases i with
     | zero => simp [fnWordOffAux]
     | succ k =>
-      have hk : k ≤ rest.length := by simp at hi; omega
-      have h := ih (acc + 1 + fn.code.length) k hk
-      simpa [fnWordOffAux] using
-        (by omega : acc + (k + 1) ≤ fnWordOffAux rest (acc + 1 + fn.code.length) k)
+      simp only [fnWordOffAux]
+      rw [ih, ih (0 + 1 + f.code.length)]
+      omega
 
-private theorem fnWordOff_lt_totalW {progBs : List UInt8} {p : FlatMod0}
-    (hv : ValidHeaderMod progBs p) {fi : Nat} (hfi : fi < p.fns.length) :
-    fi + 2 < progBs.length / 8 := by
-  have hv' := (validHeaderMod_eq_coreVM' progBs p).mp hv
-  obtain ⟨fn, hfn⟩ := CoreVM.getFn?_exists_of_lt hfi
-  have hfp := CoreVM.validModBytes_fn_props hv' hfn
-  rw [← fnWordOff_eq_coreVM'] at hfp
-  have hoff : fi + 2 ≤ fnWordOff p.fns fi := by
-    have h := fnWordOffAux_ge_add p.fns 2 fi (Nat.le_of_lt hfi)
-    dsimp only [fnWordOff]; omega
+private theorem encodeFnsWords_drop' (fns : List FlatFn0) (i : Nat) (fn : FlatFn0)
+    (hfn : getFn? fns i = some fn) :
+    ∃ rest, (encodeFnsWords fns).drop (fnWordOffAux fns 0 i) = encodeFn0Words fn ++ rest := by
+  induction fns generalizing i with
+  | nil => cases hfn
+  | cons f fs ih =>
+    cases i with
+    | zero =>
+      simp only [getFn?, Option.some.injEq] at hfn
+      subst hfn
+      exact ⟨encodeFnsWords fs, by simp [fnWordOffAux, encodeFnsWords]⟩
+    | succ k =>
+      simp only [getFn?] at hfn
+      obtain ⟨r, hr⟩ := ih k hfn
+      refine ⟨r, ?_⟩
+      simp only [fnWordOffAux, encodeFnsWords]
+      rw [fnWordOffAux_acc', show 0 + 1 + f.code.length + fnWordOffAux fs 0 k =
+        (encodeFn0Words f).length + fnWordOffAux fs 0 k by simp [encodeFn0Words]; omega,
+        List.drop_append, List.drop_eq_nil_of_le (by omega), List.nil_append,
+        Nat.add_sub_cancel_left, hr]
+
+private theorem ws_fn_word {ws : List (BitVec 64)} {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hws : WsHolds ws M) (hfn : getFn? M.fns fi = some fn) {j : Nat}
+    (hj : j < (encodeFn0Words fn).length) :
+    fnWordOff M.fns fi + j < ws.length ∧
+    fnWordOff M.fns fi + j < (encodeMod0Words M).length ∧
+    ws[fnWordOff M.fns fi + j]?.getD 0#64 = BitVec.ofNat 64 ((encodeFn0Words fn)[j]'hj) := by
+  obtain ⟨r, hr⟩ := encodeFnsWords_drop' M.fns fi fn hfn
+  have hE : (encodeMod0Words M).drop (fnWordOff M.fns fi) = encodeFn0Words fn ++ r := by
+    simp only [encodeMod0Words, fnWordOff]
+    rw [fnWordOffAux_acc', show 2 + fnWordOffAux M.fns 0 fi = fnWordOffAux M.fns 0 fi + 1 + 1 by
+      omega]
+    simpa using hr
+  have hget : (encodeMod0Words M)[fnWordOff M.fns fi + j]? =
+      some ((encodeFn0Words fn)[j]'hj) := by
+    rw [← List.getElem?_drop, hE, List.getElem?_append_left hj, List.getElem?_eq_getElem hj]
+  have hlt : fnWordOff M.fns fi + j < (encodeMod0Words M).length :=
+    (List.getElem?_eq_some_iff.mp hget).1
+  obtain ⟨t, ht⟩ := hws
+  have hlt' : fnWordOff M.fns fi + j < ws.length := by rw [← ht]; simp; omega
+  refine ⟨hlt', hlt, ?_⟩
+  rw [← ht, List.getElem?_append_left (by simpa using hlt), List.getElem?_map, hget]
+  rfl
+
+private theorem ws_hdr_01 {ws : List (BitVec 64)} {M : FlatMod0} (hW : WsHolds ws M)
+    (hF : ModFits M) :
+    (ws[0]?.getD 0#64) >>> (32 : Nat) = BitVec.ofNat 64 M.fns.length ∧
+    (ws[1]?.getD 0#64) &&& (4294967295 : BitVec 64) = BitVec.ofNat 64 M.outLen ∧
+    (ws[1]?.getD 0#64) >>> (32 : Nat) = BitVec.ofNat 64 M.maxDepth ∧
+    2 ≤ ws.length := by
+  obtain ⟨t, ht⟩ := hW
+  obtain ⟨hout, hmd, hnf, _, _⟩ := hF
+  rw [← ht]
+  simp only [encodeMod0Words, List.map_cons, List.cons_append, List.getElem?_cons_zero,
+    List.getElem?_cons_succ, Option.getD_some, List.length_cons]
+  refine ⟨?_, ?_, ?_, by omega⟩
+  · apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+    dsimp only [u32Mod, lqb0Magic] at *; omega
+  · apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_and, BitVec.toNat_ofNat]
+    have hmask : (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 := by decide
+    rw [hmask, Nat.and_two_pow_sub_one_eq_mod]
+    dsimp only [u32Mod] at *; omega
+  · apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+    dsimp only [u32Mod] at *; omega
+
+private theorem ws_hdr_word {ws : List (BitVec 64)} {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hws : WsHolds ws M) (hfits : ModFits M) (hfn : getFn? M.fns fi = some fn) :
+    fnWordOff M.fns fi < ws.length ∧
+    fnWordOff M.fns fi + 1 + fn.code.length ≤ (encodeMod0Words M).length ∧
+    let h := ws[fnWordOff M.fns fi]?.getD 0#64
+    (h &&& 255).toNat = fn.numArgs ∧
+    ((h >>> (8 : Nat)) &&& 255).toNat = fn.numRegs ∧
+    (h >>> (32 : Nat)).toNat = fn.code.length := by
+  have hj0 : 0 < (encodeFn0Words fn).length := by simp [encodeFn0Words]
+  obtain ⟨h1, _, h3⟩ := ws_fn_word hws hfn hj0
+  have hjEnd : fn.code.length < (encodeFn0Words fn).length := by simp [encodeFn0Words]
+  have hend := (ws_fn_word hws hfn hjEnd).2.1
+  have hf := hfits.2.2.2.2 fn (getFn?_mem hfn)
+  have hlenE := hfits.2.2.2.1
+  refine ⟨by simpa using h1, by omega, ?_⟩
+  simp only [Nat.add_zero] at h3
+  rw [h3]
+  have hto : (BitVec.ofNat 64 ((encodeFn0Words fn)[0]'hj0)).toNat =
+      fn.numArgs + 256 * fn.numRegs + 4294967296 * fn.code.length := by
+    simp only [encodeFn0Words, List.getElem_cons_zero, BitVec.toNat_ofNat]
+    dsimp only [u32Mod] at hlenE ⊢; omega
+  refine ⟨?_, ?_, ?_⟩
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_and_u8_toNat, hto]; omega
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_shr_u8_toNat, hto]; omega
+  · rw [bv64_shr32_toNat, hto]; omega
+
+private theorem ws_instr_word {ws : List (BitVec 64)} {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hws : WsHolds ws M) (hfits : ModFits M) (hfn : getFn? M.fns fi = some fn) {pc : Nat}
+    (hpc : pc < fn.code.length) :
+    fnWordOff M.fns fi + 1 + pc < ws.length ∧
+    fnWordOff M.fns fi + 1 + pc < (encodeMod0Words M).length ∧
+    let ins := fn.code[pc]'hpc
+    let w := ws[fnWordOff M.fns fi + 1 + pc]?.getD 0#64
+    (w &&& 255).toNat = ins.op ∧
+    ((w >>> (8 : Nat)) &&& 255).toNat = ins.dst ∧
+    ((w >>> (16 : Nat)) &&& 255).toNat = ins.src1 ∧
+    ((w >>> (24 : Nat)) &&& 255).toNat = ins.src2 ∧
+    (w >>> (32 : Nat)).toNat = ins.imm ∧
+    decodeInstr0 w.toNat = ins := by
+  have hj : pc + 1 < (encodeFn0Words fn).length := by simp [encodeFn0Words]; omega
+  obtain ⟨h1, h2, h3⟩ := ws_fn_word hws hfn hj
+  have hfit := (hfits.2.2.2.2 fn (getFn?_mem hfn)).2.2 _ (List.getElem_mem hpc)
+  have hidx : fnWordOff M.fns fi + 1 + pc = fnWordOff M.fns fi + (pc + 1) := by omega
+  refine ⟨hidx ▸ h1, hidx ▸ h2, ?_⟩
+  rw [hidx, h3]
+  simp only [encodeFn0Words, List.getElem_cons_succ, List.getElem_map]
+  rcases hfit with ⟨h0, hd, hs1, hs2, him⟩
+  have hv : (BitVec.ofNat 64 (encodeInstr0 (fn.code[pc]'hpc))).toNat =
+      (fn.code[pc]'hpc).op + 256 * (fn.code[pc]'hpc).dst + 65536 * (fn.code[pc]'hpc).src1 +
+        16777216 * (fn.code[pc]'hpc).src2 + 4294967296 * (fn.code[pc]'hpc).imm := by
+    simp only [encodeInstr0, BitVec.toNat_ofNat]
+    dsimp only [u32Mod] at him ⊢; omega
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_and_u8_toNat, hv]; omega
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_shr_u8_toNat, hv]; omega
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_shr_u8_toNat, hv]; omega
+  · rw [show (255 : BitVec 64) = 0xFF#64 from rfl, bv64_shr_u8_toNat, hv]; omega
+  · rw [bv64_shr32_toNat, hv]; omega
+  · rw [decodeInstr0_eq, hv]
+    cases hins : fn.code[pc]'hpc with
+    | mk op dst src1 src2 imm =>
+      simp only [hins] at h0 hd hs1 hs2 him ⊢
+      dsimp only [u32Mod] at him
+      simp only [Instr0.mk.injEq]; omega
+
+private theorem wsHolds_of_eq_prefix {ws1 ws2 : List (BitVec 64)} {M : FlatMod0}
+    (hW : WsHolds ws1 M) (hlen : ws2.length = ws1.length)
+    (heq : ∀ i, i < (encodeMod0Words M).length → ws2[i]? = ws1[i]?) :
+    WsHolds ws2 M := by
+  obtain ⟨t, ht⟩ := hW
+  refine ⟨ws2.drop (encodeMod0Words M).length, ?_⟩
+  have hprefLen : ((encodeMod0Words M).map (BitVec.ofNat 64)).length = (encodeMod0Words M).length :=
+    List.length_map _
+  have hle : (encodeMod0Words M).length ≤ ws2.length := by rw [hlen, ← ht]; simp
+  apply List.ext_getElem (by simp; omega)
+  intro i hi1 hi2
+  by_cases hlt : i < (encodeMod0Words M).length
+  · rw [List.getElem_append_left (by omega)]
+    have h1 : ws2[i]? = some (ws2[i]'hi2) := List.getElem?_eq_getElem hi2
+    have h2 : ws1[i]? = some (((encodeMod0Words M).map (BitVec.ofNat 64))[i]'(by omega)) := by
+      rw [← ht, List.getElem?_append_left (by omega), List.getElem?_eq_getElem (by omega)]
+    have h3 := (heq i hlt).symm.trans h1
+    rw [h2] at h3; exact Option.some.inj h3
+  · rw [List.getElem_append_right (by omega), List.getElem_drop]
+    congr 1; rw [hprefLen]; omega
+
+private theorem wsHolds_set_ge {ws : List (BitVec 64)} {M : FlatMod0} {idx : Nat} {v : BitVec 64}
+    (hW : WsHolds ws M) (hge : (encodeMod0Words M).length ≤ idx) :
+    WsHolds (ws.set idx v) M :=
+  wsHolds_of_eq_prefix hW (List.length_set) (fun i hi => List.getElem?_set_ne (by omega))
+
+private theorem fnWordOff_lt_of_lt {fns : List FlatFn0} {fi' fi : Nat} {fn' : FlatFn0} {pc' : Nat}
+    (hlt : fi' < fi) (hfn' : getFn? fns fi' = some fn') (hpc' : pc' < fn'.code.length) :
+    fnWordOff fns fi' + 1 + pc' < fnWordOff fns fi := by
+  have h1 : fnWordOff fns fi' + 1 + fn'.code.length = fnWordOff fns (fi' + 1) :=
+    (fnWordOff_succ fns fi' fn' hfn').symm
+  have hmono : ∀ (xs : List FlatFn0) (acc a b : Nat),
+      a ≤ b → fnWordOffAux xs acc a ≤ fnWordOffAux xs acc b := by
+    intro xs
+    induction xs with
+    | nil => intro acc a b _; simp [fnWordOffAux]
+    | cons f rest ih =>
+      intro acc a b hab
+      cases a with
+      | zero =>
+        cases b with
+        | zero => exact Nat.le_refl _
+        | succ k =>
+          simp only [fnWordOffAux]
+          have := ih (acc + 1 + f.code.length) 0 k (Nat.zero_le _)
+          cases rest <;> simp only [fnWordOffAux] at this ⊢ <;> omega
+      | succ a' =>
+        cases b with
+        | zero => omega
+        | succ b' => exact ih _ a' b' (by omega)
+  have h2 : fnWordOff fns (fi' + 1) ≤ fnWordOff fns fi := hmono fns 2 (fi' + 1) fi hlt
   omega
 
-theorem fnsLen_le_totalW {progBs : List UInt8} {p : FlatMod0}
-    (hv : ValidHeaderMod progBs p) : p.fns.length ≤ progBs.length / 8 := by
-  have hv' := (validHeaderMod_eq_coreVM' progBs p).mp hv
-  have hvp := CoreVM.validModBytes_props hv'
-  have hpos : 0 < p.fns.length := hvp.2.2.2.2.2.2.2.1
-  have hlt := fnWordOff_lt_totalW hv (by omega : p.fns.length - 1 < p.fns.length)
+private theorem instrBytesSpec_le_108 (ins : Instr0) : instrBytesSpec ins ≤ 108 := by
+  have h1 := slotDispBytesSpec_le_4 ins.dst
+  have h2 := slotDispBytesSpec_le_4 ins.src1
+  have h3 := slotDispBytesSpec_le_4 ins.src2
+  unfold instrBytesSpec instrBodyBytesSpec jitFuelPrefixBytesSpec
+  cases opKind ins.op
+  all_goals dsimp only [binOpBytesSpec]
+  all_goals repeat (split <;> try omega)
+  all_goals omega
+
+private theorem codeBytesSpec_le_mul (code : List Instr0) :
+    codeBytesSpec code ≤ 108 * code.length := by
+  induction code with
+  | nil => simp [codeBytesSpec]
+  | cons x rest ih =>
+    have := instrBytesSpec_le_108 x
+    simp only [codeBytesSpec, List.length_cons]; omega
+
+private theorem fnsBytesSpec_le_words (fns : List FlatFn0) :
+    fnsBytesSpec fns ≤ 108 * (encodeFnsWords fns).length := by
+  induction fns with
+  | nil => simp [fnsBytesSpec]
+  | cons fn rest ih =>
+    have hc := codeBytesSpec_le_mul fn.code
+    have hp := slotDispBytesSpec_le_4 fn.numArgs
+    simp only [fnsBytesSpec, fnBytesSpec, fnPrologueBytesSpec, encodeFnsWords, encodeFn0Words,
+      List.length_append, List.length_cons, List.length_map]
+    omega
+
+private theorem totalBytesSpec_lt_pow64 {M : FlatMod0} (hF : ModFits M) :
+    totalBytesSpec M < 2 ^ 64 := by
+  have h1 := fnsBytesSpec_le_words M.fns
+  have h2 := hF.2.2.2.1
+  simp only [encodeMod0Words, List.length_cons] at h2
+  simp only [totalBytesSpec, jitEntryStubBytesSpec]
+  dsimp only [u32Mod] at h2
   omega
 
 private theorem fnStartOffAuxSpec_add (acc d : Nat) (fns : List FlatFn0) (i : Nat) :
@@ -350,15 +320,19 @@ private theorem fnStartOffAuxSpec_succ (acc : Nat) (fns : List FlatFn0) (fi : Na
     (hfn : getFn? fns fi = some fn) :
     fnStartOffAuxSpec acc fns (fi + 1) = fnStartOffAuxSpec acc fns fi + fnBytesSpec fn := by
   induction fns generalizing acc fi with
-  | nil => simp [getFn?] at hfn
+  | nil => cases hfn
   | cons f rest ih =>
     cases fi with
     | zero =>
-      simp [getFn?] at hfn; subst hfn
-      simp only [fnStartOffAuxSpec, fnStartOffAuxSpec_add]; cases rest <;> simp [fnStartOffAuxSpec]
-    | succ k =>
-      simp only [getFn?] at hfn
-      exact ih (acc + fnBytesSpec f) k hfn
+      simp only [getFn?, Option.some.injEq] at hfn; subst hfn
+      simp only [fnStartOffAuxSpec, fnStartOffAuxSpec_add]
+      cases rest <;> simp [fnStartOffAuxSpec]
+    | succ k => exact ih (acc + fnBytesSpec f) k hfn
+
+private theorem fnStartOffSpec_succ {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hfn : getFn? M.fns fi = some fn) :
+    fnStartOffSpec M (fi + 1) = fnStartOffSpec M fi + fnBytesSpec fn :=
+  fnStartOffAuxSpec_succ jitEntryStubBytesSpec M.fns fi fn hfn
 
 private theorem fnStartOffAuxSpec_len (acc : Nat) (fns : List FlatFn0) :
     fnStartOffAuxSpec acc fns fns.length = acc + fnsBytesSpec fns := by
@@ -368,11 +342,11 @@ private theorem fnStartOffAuxSpec_len (acc : Nat) (fns : List FlatFn0) :
     simp only [List.length_cons, fnStartOffAuxSpec, fnsBytesSpec]
     rw [ih (acc + fnBytesSpec fn)]; omega
 
-theorem fnStartOffSpec_len (m : FlatMod0) :
-    fnStartOffSpec m m.fns.length = totalBytesSpec m :=
-  fnStartOffAuxSpec_len jitEntryStubBytesSpec m.fns
+theorem fnStartOffSpec_len (M : FlatMod0) :
+    fnStartOffSpec M M.fns.length = totalBytesSpec M :=
+  fnStartOffAuxSpec_len jitEntryStubBytesSpec M.fns
 
-theorem fnStartOffAuxSpec_le_total (acc : Nat) (fns : List FlatFn0) (i : Nat) :
+private theorem fnStartOffAuxSpec_le_total (acc : Nat) (fns : List FlatFn0) (i : Nat) :
     fnStartOffAuxSpec acc fns i ≤ acc + fnsBytesSpec fns := by
   induction fns generalizing acc i with
   | nil => simp [fnStartOffAuxSpec, fnsBytesSpec]
@@ -381,7 +355,11 @@ theorem fnStartOffAuxSpec_le_total (acc : Nat) (fns : List FlatFn0) (i : Nat) :
     | zero => simp [fnStartOffAuxSpec, fnsBytesSpec]
     | succ k =>
       simp only [fnStartOffAuxSpec, fnsBytesSpec]
-      have h := ih (acc + fnBytesSpec fn) k; omega
+      have := ih (acc + fnBytesSpec fn) k; omega
+
+private theorem fnStartOffSpec_le_total (M : FlatMod0) (fi : Nat) :
+    fnStartOffSpec M fi ≤ totalBytesSpec M :=
+  fnStartOffAuxSpec_le_total jitEntryStubBytesSpec M.fns fi
 
 private theorem pcOffsetAuxSpec_add (acc d : Nat) (code : List Instr0) (pc : Nat) :
     pcOffsetAuxSpec (acc + d) code pc = pcOffsetAuxSpec acc code pc + d := by
@@ -399,15 +377,14 @@ private theorem pcOffsetAuxSpec_succ (acc : Nat) (code : List Instr0) (pc : Nat)
     (h : getInstr? code pc = some ins) :
     pcOffsetAuxSpec acc code (pc + 1) = pcOffsetAuxSpec acc code pc + instrBytesSpec ins := by
   induction code generalizing acc pc with
-  | nil => simp [getInstr?] at h
+  | nil => cases h
   | cons i0 rest ih =>
     cases pc with
     | zero =>
-      simp [getInstr?] at h; subst h
-      simp only [pcOffsetAuxSpec, pcOffsetAuxSpec_add]; cases rest <;> simp [pcOffsetAuxSpec]
-    | succ k =>
-      simp only [getInstr?] at h
-      exact ih (acc + instrBytesSpec i0) k h
+      simp only [getInstr?, Option.some.injEq] at h; subst h
+      simp only [pcOffsetAuxSpec, pcOffsetAuxSpec_add]
+      cases rest <;> simp [pcOffsetAuxSpec]
+    | succ k => exact ih (acc + instrBytesSpec i0) k h
 
 private theorem pcOffsetAuxSpec_len (acc : Nat) (code : List Instr0) :
     pcOffsetAuxSpec acc code code.length = acc + codeBytesSpec code := by
@@ -426,1134 +403,1194 @@ private theorem pcOffsetAuxSpec_le_total (acc : Nat) (code : List Instr0) (pc : 
     | zero => simp [pcOffsetAuxSpec, codeBytesSpec]
     | succ k =>
       simp only [pcOffsetAuxSpec, codeBytesSpec]
-      have h := ih (acc + instrBytesSpec ins) k; omega
+      have := ih (acc + instrBytesSpec ins) k; omega
 
-private theorem instrBytesSpec_mk (op dst src1 src2 imm1 imm2 : Nat) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := imm1 } =
-      instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := imm2 } := rfl
+private theorem instrStartOffSpec_zero {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hfn : getFn? M.fns fi = some fn) :
+    instrStartOffSpec M fi 0 = fnStartOffSpec M fi + fnPrologueBytesSpec fn := by
+  simp only [instrStartOffSpec, hfn]
+  cases fn.code <;> rfl
 
-private theorem instrBytesSpec_decode_trunc (w : BitVec 64) :
-    instrBytesSpec
-      { op := (w &&& 0xFF).toNat, dst := (w >>> 8 &&& 0xFF).toNat,
-        src1 := (w >>> 16 &&& 0xFF).toNat, src2 := (w >>> 24 &&& 0xFF).toNat, imm := 0 } =
-    instrBytesSpec (decodeInstr0 w.toNat) := by
-  have hOp : (w &&& 0xFF).toNat = w.toNat % 256 := bv64_and_u8_toNat' w
-  have hDst : (w >>> 8 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 8) % 256 := bv64_shr8_u8_toNat' w
-  have hS1 : (w >>> 16 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 16) % 256 := bv64_shr16_u8_toNat' w
-  have hS2 : (w >>> 24 &&& 0xFF).toNat = (Nat.shiftRight w.toNat 24) % 256 := bv64_shr24_u8_toNat' w
-  dsimp only [decodeInstr0]
-  rw [hOp, hDst, hS1, hS2]
-  exact instrBytesSpec_mk _ _ _ _ 0 _
-
-theorem instrBytesSpec_le_90 (ins : Instr0) : instrBytesSpec ins ≤ 90 := by
-  have hsd := slotDispBytesSpec_le_4 ins.dst
-  have hss1 := slotDispBytesSpec_le_4 ins.src1
-  have hss2 := slotDispBytesSpec_le_4 ins.src2
-  dsimp only [instrBytesSpec]
-  cases opKind ins.op
-  all_goals dsimp only [instrBytesSpec, binOpBytesSpec]
-  all_goals repeat (split <;> try omega)
-  all_goals omega
-
-private theorem codeBytesSpec_append (xs ys : List Instr0) :
-    codeBytesSpec (xs ++ ys) = codeBytesSpec xs + codeBytesSpec ys := by
-  induction xs with
-  | nil => simp [codeBytesSpec]
-  | cons x rest ih => simp [codeBytesSpec, ih, Nat.add_assoc]
-
-private theorem codeBytesSpec_le_mul (code : List Instr0) :
-    codeBytesSpec code ≤ 90 * code.length := by
-  induction code with
-  | nil => simp [codeBytesSpec]
-  | cons x rest ih =>
-    have hx := instrBytesSpec_le_90 x
-    simp [codeBytesSpec]; omega
-
-def emitChunkSeq (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat) :
-    List Instr0 → List Instr0
-  | [] => []
-  | ins :: rest => emitInstr fns fn pm ins ++ emitChunkSeq fns fn pm rest
-
-theorem wrapCodeAux_eq_emitChunkSeq (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (code : List Instr0) :
-    wrapCodeAux fns fn pm code = emitChunkSeq fns fn pm code ++ [mkTrap] := by
-  induction code with
-  | nil => rfl
-  | cons ins rest ih => simp [wrapCodeAux, emitChunkSeq, ih, List.append_assoc]
-
-theorem emitChunkSeq_append (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (xs ys : List Instr0) :
-    emitChunkSeq fns fn pm (xs ++ ys) =
-      emitChunkSeq fns fn pm xs ++ emitChunkSeq fns fn pm ys := by
-  induction xs with
-  | nil => rfl
-  | cons x rest ih => simp [emitChunkSeq, ih, List.append_assoc]
-
-theorem nat_ble_false'' {a b : Nat} (h : b < a) : Nat.ble a b = false :=
-  Bool.eq_false_iff.mpr fun h1 => absurd (Nat.ble_eq.mp h1) (by omega)
-
-private theorem isGuardedOp_iff_cases (op : Nat) :
-    isGuardedOp op = true ↔ (17 ≤ op ∧ op ≤ 22) ∨ op = 25 := by
-  unfold isGuardedOp opKind
-  by_cases h2 : op ≤ 2
-  · simp only [Nat.ble_eq.mpr h2, ↓reduceIte]
-    rcases (by omega : op = 0 ∨ op = 1 ∨ op = 2) with rfl | rfl | rfl <;> simp
-  · have h2f : Nat.ble op 2 = false := nat_ble_false'' (by omega)
-    by_cases h16 : op ≤ 16
-    · simp [h2f, Nat.ble_eq.mpr h16]; omega
-    · have h16f : Nat.ble op 16 = false := nat_ble_false'' (by omega)
-      by_cases h19 : op ≤ 19
-      · simp [h2f, h16f, Nat.ble_eq.mpr h19]; omega
-      · have h19f : Nat.ble op 19 = false := nat_ble_false'' (by omega)
-        by_cases h22 : op ≤ 22
-        · simp [h2f, h16f, h19f, Nat.ble_eq.mpr h22]; omega
-        · have h22f : Nat.ble op 22 = false := nat_ble_false'' (by omega)
-          simp only [h2f, h16f, h19f, h22f, Bool.false_eq_true, ↓reduceIte]
-          by_cases h25 : op = 25
-          · subst h25; simp
-          · rcases (by omega : op = 23 ∨ op = 24 ∨ 26 ≤ op) with h | h | h
-            · simp [h]
-            · simp [h]
-            · obtain ⟨k, hk⟩ : ∃ k, op - 23 = k + 3 := ⟨op - 26, by omega⟩
-              simp only [hk]; rcases k with _ | _ | _ | _ | _ <;> simp <;> omega
-
-theorem opKind_cases_mem_call (op : Nat) :
-    (opKind op = .load ↔ (op = 17 ∨ op = 18 ∨ op = 19)) ∧
-    (opKind op = .store ↔ (op = 20 ∨ op = 21 ∨ op = 22)) ∧
-    (opKind op = .call ↔ op = 25) := by
-  unfold opKind
-  by_cases h2 : op ≤ 2
-  · simp only [Nat.ble_eq.mpr h2, ↓reduceIte]
-    rcases (by omega : op = 0 ∨ op = 1 ∨ op = 2) with rfl | rfl | rfl <;> simp
-  · have h2f : Nat.ble op 2 = false := nat_ble_false'' (by omega)
-    by_cases h16 : op ≤ 16
-    · simp [h2f, Nat.ble_eq.mpr h16]; omega
-    · have h16f : Nat.ble op 16 = false := nat_ble_false'' (by omega)
-      by_cases h19 : op ≤ 19
-      · simp [h2f, h16f, Nat.ble_eq.mpr h19]; omega
-      · have h19f : Nat.ble op 19 = false := nat_ble_false'' (by omega)
-        by_cases h22 : op ≤ 22
-        · simp [h2f, h16f, h19f, Nat.ble_eq.mpr h22]; omega
-        · have h22f : Nat.ble op 22 = false := nat_ble_false'' (by omega)
-          simp only [h2f, h16f, h19f, h22f, Bool.false_eq_true, ↓reduceIte]
-          by_cases h25 : op = 25
-          · subst h25; simp
-          · rcases (by omega : op = 23 ∨ op = 24 ∨ 26 ≤ op) with h | h | h
-            · simp [h]
-            · simp [h]
-            · obtain ⟨k, hk⟩ : ∃ k, op - 23 = k + 3 := ⟨op - 26, by omega⟩
-              simp only [hk]; rcases k with _ | _ | _ | _ | _ <;> simp <;> omega
-
-private theorem emitInstr_length (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (ins : Instr0) : (emitInstr fns fn pm ins).length = emitLen fns fn ins := by
-  dsimp only [emitInstr, emitLen]
-  by_cases hv : instrValidRaw fns fn ins = true
-  · simp only [hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte, Bool.true_and]
-    obtain ⟨hl, hs, hc⟩ := opKind_cases_mem_call ins.op
-    by_cases hg : isGuardedOp ins.op = true
-    · simp only [hg, ↓reduceIte]
-      rcases (isGuardedOp_iff_cases ins.op).mp hg with ⟨h1, h2⟩ | h25
-      · rcases (by omega : ins.op = 17 ∨ ins.op = 18 ∨ ins.op = 19 ∨
-            ins.op = 20 ∨ ins.op = 21 ∨ ins.op = 22) with h | h | h | h | h | h
-        · rw [hl.mpr (Or.inl h)]; rfl
-        · rw [hl.mpr (Or.inr (Or.inl h))]; rfl
-        · rw [hl.mpr (Or.inr (Or.inr h))]; rfl
-        · rw [hs.mpr (Or.inl h)]; rfl
-        · rw [hs.mpr (Or.inr (Or.inl h))]; rfl
-        · rw [hs.mpr (Or.inr (Or.inr h))]; rfl
-      · rw [hc.mpr h25]; rfl
-    · have hgf : isGuardedOp ins.op = false := Bool.eq_false_iff.mpr hg
-      simp only [hgf, Bool.false_eq_true, ↓reduceIte]
-      have hnot : ¬ ((17 ≤ ins.op ∧ ins.op ≤ 22) ∨ ins.op = 25) := fun h =>
-        hg ((isGuardedOp_iff_cases ins.op).mpr h)
-      cases hok : opKind ins.op
-      all_goals try rfl
-      · exfalso; have := hl.mp hok; omega
-      · exfalso; have := hs.mp hok; omega
-      · exfalso; have := hc.mp hok; omega
-  · have hvf : instrValidRaw fns fn ins = false := Bool.eq_false_iff.mpr hv
-    simp [hvf]
-
-private theorem emitChunkSeq_take_len (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (acc : Nat) (code : List Instr0) (pc : Nat) (hpc : pc ≤ code.length) :
-    nthNat (buildPcMapAux fns fn acc code) pc =
-      acc + (emitChunkSeq fns fn pm (code.take pc)).length := by
-  induction code generalizing acc pc with
-  | nil =>
-    have hp0 : pc = 0 := by simp at hpc; omega
-    subst hp0; rfl
-  | cons ins rest ih =>
-    cases pc with
-    | zero => rfl
-    | succ k =>
-      have hk : k ≤ rest.length := by simp at hpc; omega
-      simp only [buildPcMapAux, nthNat, List.take_succ_cons, emitChunkSeq, List.length_append]
-      rw [ih (acc + emitLen fns fn ins) k hk, emitInstr_length]
-      omega
-
-theorem pcOffsetAuxSpec_append_left (acc : Nat) (xs ys : List Instr0) :
-    pcOffsetAuxSpec acc (xs ++ ys) xs.length = acc + codeBytesSpec xs := by
-  induction xs generalizing acc with
-  | nil => cases ys <;> simp [pcOffsetAuxSpec, codeBytesSpec]
-  | cons x rest ih =>
-    simp only [List.cons_append, List.length_cons, pcOffsetAuxSpec, codeBytesSpec]
-    rw [ih (acc + instrBytesSpec x)]; omega
-
-theorem pcOffsetAuxSpec_take (acc : Nat) (code : List Instr0) (pc : Nat) (hpc : pc ≤ code.length) :
-    pcOffsetAuxSpec acc code pc = acc + codeBytesSpec (code.take pc) := by
-  have h := pcOffsetAuxSpec_append_left acc (code.take pc) (code.drop pc)
-  rwa [List.take_append_drop, List.length_take_of_le hpc] at h
-
-theorem pcOffsetAuxSpec_emitChunkSeq_take (fns : List FlatFn0) (fn : FlatFn0)
-    (pm : List Nat) (start : Nat) (code : List Instr0) (pc : Nat) (hpc : pc ≤ code.length) :
-    pcOffsetAuxSpec start (wrapCodeAux fns fn pm code)
-        (nthNat (buildPcMapAux fns fn 0 code) pc) =
-      start + codeBytesSpec (emitChunkSeq fns fn pm (code.take pc)) := by
-  rw [emitChunkSeq_take_len fns fn pm 0 code pc hpc, Nat.zero_add]
-  have hsplit : wrapCodeAux fns fn pm code =
-      emitChunkSeq fns fn pm (code.take pc) ++
-        (emitChunkSeq fns fn pm (code.drop pc) ++ [mkTrap]) := by
-    rw [wrapCodeAux_eq_emitChunkSeq, ← List.append_assoc, ← emitChunkSeq_append,
-      List.take_append_drop]
-  rw [hsplit, pcOffsetAuxSpec_append_left]
-
-private theorem codeBytesSpec_emitInstr_le (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (ins : Instr0) : codeBytesSpec (emitInstr fns fn pm ins) ≤ 125 := by
-  have hokTrap : opKind mkTrap.op = .trap := rfl
-  have hokCM (r w : Nat) : opKind (mkSfiCheckMem r w).op = .checkMem := rfl
-  have hokCD : opKind mkSfiCheckDepth.op = .checkDepth := rfl
-  dsimp only [emitInstr]
-  by_cases hv : instrValidRaw fns fn ins = true
-  · simp only [hv, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    have h1 := instrBytesSpec_le_90 ins
-    have h2 : instrBytesSpec (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) ≤ 33 := by
-      have hsrc : (mkSfiCheckMem ins.src1 (memOpWidth ins.op)).src1 = ins.src1 := rfl
-      have hsd := slotDispBytesSpec_le_4 ins.src1
-      dsimp only [instrBytesSpec]; rw [hokCM, hsrc]; dsimp only; omega
-    have h3 : instrBytesSpec mkSfiCheckDepth = 10 := by
-      dsimp only [instrBytesSpec]; rw [hokCD]
-    have h4 : instrBytesSpec { ins with imm := nthNat pm ins.imm } ≤ 90 :=
-      instrBytesSpec_le_90 _
-    cases hok : opKind ins.op <;> simp only [codeBytesSpec, Nat.add_zero] <;> omega
-  · have hvf : instrValidRaw fns fn ins = false := Bool.eq_false_iff.mpr hv
-    simp only [hvf, Bool.not_false, ↓reduceIte, codeBytesSpec, Nat.add_zero]
-    have htrap : instrBytesSpec mkTrap = 5 := rfl
-    rw [htrap]; omega
-
-private theorem codeBytesSpec_emitChunkSeq_le (fns : List FlatFn0) (fn : FlatFn0) (pm : List Nat)
-    (code : List Instr0) : codeBytesSpec (emitChunkSeq fns fn pm code) ≤ 125 * code.length := by
-  induction code with
-  | nil => simp [emitChunkSeq, codeBytesSpec]
-  | cons x rest ih =>
-    simp only [emitChunkSeq, codeBytesSpec_append, List.length_cons]
-    have h1 := codeBytesSpec_emitInstr_le fns fn pm x
-    omega
-
-private theorem fnBytesSpec_wrapFn_le (fns : List FlatFn0) (fn : FlatFn0) :
-    fnBytesSpec (wrapFn fns fn) ≤ 125 * (1 + fn.code.length) := by
-  have hokTrap : opKind mkTrap.op = .trap := rfl
-  have hp : fnPrologueBytesSpec (wrapFn fns fn) ≤ 42 := by
-    dsimp only [wrapFn, fnPrologueBytesSpec]
-    have := slotDispBytesSpec_le_4 fn.numArgs; omega
-  have hc : codeBytesSpec (wrapFn fns fn).code ≤ 125 * fn.code.length + 5 := by
-    dsimp only [wrapFn]
-    rw [wrapCodeAux_eq_emitChunkSeq, codeBytesSpec_append]
-    have h1 := codeBytesSpec_emitChunkSeq_le fns fn (pcMap fns fn) fn.code
-    have h2 : codeBytesSpec [mkTrap] = 5 := by
-      simp only [codeBytesSpec, Nat.add_zero, instrBytesSpec, hokTrap]
-    omega
-  dsimp only [fnBytesSpec]; omega
-
-private theorem fnBytesSpec_raw_le (fn : FlatFn0) :
-    fnBytesSpec fn ≤ 125 * (1 + fn.code.length) := by
-  have hp : fnPrologueBytesSpec fn ≤ 42 := by
-    dsimp only [fnPrologueBytesSpec]
-    have := slotDispBytesSpec_le_4 fn.numArgs; omega
-  have hc := codeBytesSpec_le_mul fn.code
-  dsimp only [fnBytesSpec]; omega
-
-private theorem fnsBytesSpec_wrap_le_totalW {progBs : List UInt8} {p : FlatMod0}
-    (hv : ValidHeaderMod progBs p) :
-    totalBytesSpec (sfiWrap p) ≤ 159 + 125 * (progBs.length / 8) := by
-  have hhdr : headerOk p = true := hv.2.2
-  obtain ⟨hulen, hdec, _⟩ := hv
-  obtain ⟨_, _, _, _, _, _, hfnsDec⟩ := CoreVM.decodeMod0_encodeBytesU8_unpack hulen hdec
-  have hsum : ∀ (prog wi tw rf : Nat) (fns : List FlatFn0) (endIdx : Nat),
-      decodeFns prog wi tw rf = some (fns, endIdx) →
-      fnsBytesSpec fns ≤ 125 * (endIdx - wi) ∧
-      fnsBytesSpec (fns.map (wrapFn p.fns)) ≤ 125 * (endIdx - wi) ∧
-      wi ≤ endIdx := by
-    intro prog wi tw rf fns endIdx h
-    induction rf generalizing wi fns endIdx with
-    | zero =>
-      simp only [decodeFns, Option.some.injEq, Prod.mk.injEq] at h
-      rcases h with ⟨rfl, rfl⟩; simp [fnsBytesSpec]
-    | succ k ih =>
-      unfold decodeFns at h
-      split at h
-      · dsimp only at h
-        split at h
-        · split at h
-          · rename_i rest endIdx' hrec
-            simp only [Option.some.injEq, Prod.mk.injEq] at h
-            rcases h with ⟨rfl, rfl⟩
-            obtain ⟨ih1, ih2, ihLe⟩ := ih _ _ _ hrec
-            have hle := CoreVM.decodeFns_wordIdx_le_endIdx hrec
-            let hdr := readWord64 prog wi
-            let cl := Nat.shiftRight hdr 32 % u32Mod
-            have hclLen : (decodeInstrs prog (wi + 1) cl).length = cl :=
-              CoreVM.decodeInstrs_length _ _ _
-            have hf1 := fnBytesSpec_raw_le
-              { numArgs := hdr % 256, numRegs := Nat.shiftRight hdr 8 % 256
-                code := decodeInstrs prog (wi + 1) cl }
-            have hf2 := fnBytesSpec_wrapFn_le p.fns
-              { numArgs := hdr % 256, numRegs := Nat.shiftRight hdr 8 % 256
-                code := decodeInstrs prog (wi + 1) cl }
-            simp only [List.map_cons, fnsBytesSpec] at ih1 ih2 ⊢
-            rw [hclLen] at hf1 hf2
-            have hstep : 125 * (1 + cl) + 125 * (endIdx' - (wi + 1 + cl)) ≤
-                125 * (endIdx' - wi) := by
-              rw [← Nat.mul_add]; exact Nat.mul_le_mul_left 125 (by dsimp only [cl, hdr]; omega)
-            dsimp only [cl, hdr] at hstep ih1 ih2 hf1 hf2
-            refine ⟨by omega, by omega, by omega⟩
-          · cases h
-        · cases h
-      · cases h
-  obtain ⟨hRaw, hWrap, _⟩ := hsum _ 2 (progBs.length / 8) _ p.fns (progBs.length / 8) hfnsDec
-  have hsub : 125 * (progBs.length / 8 - 2) ≤ 125 * (progBs.length / 8) :=
-    Nat.mul_le_mul_left 125 (Nat.sub_le _ 2)
-  dsimp only [sfiWrap, totalBytesSpec, jitEntryStubBytesSpec]
-  by_cases hm : moduleOkBool p = true
-  · simp only [hm, ↓reduceIte]; omega
-  · simp only [hm, Bool.false_eq_true, ↓reduceIte, hhdr, wrapMod0]; omega
-
-theorem totalBytesSpec_sfiWrap_lt_2_40 {progBs : List UInt8} {p : FlatMod0}
-    (hv : ValidHeaderMod progBs p) :
-    totalBytesSpec (sfiWrap p) < 2 ^ 40 := by
-  have h1 := fnsBytesSpec_wrap_le_totalW hv
-  have h2 : progBs.length < maxArenaLen := hv.1
-  dsimp only [maxArenaLen] at h2
-  omega
-
-private theorem getFn?_map_wrapFn (allFns xs : List FlatFn0) (fi : Nat) :
-    getFn? (xs.map (wrapFn allFns)) fi = (getFn? xs fi).map (wrapFn allFns) := by
-  induction xs generalizing fi with
-  | nil => cases fi <;> rfl
-  | cons fn rest ih =>
-    cases fi with
-    | zero => rfl
-    | succ k => exact ih k
-
-theorem getFn?_sfiWrap {p : FlatMod0} (hhdr : headerOk p = true) (fi : Nat) :
-    getFn? (sfiWrap p).fns fi =
-      (getFn? p.fns fi).map (fun fn => if moduleOkBool p = true then fn else wrapFn p.fns fn) := by
-  dsimp only [sfiWrap]
-  by_cases hm : moduleOkBool p = true
-  · simp [hm]
-  · simp only [hm, Bool.false_eq_true, ↓reduceIte, hhdr, wrapMod0, getFn?_map_wrapFn]
-
-theorem sfiWrap_fns_length {p : FlatMod0} (hhdr : headerOk p = true) :
-    (sfiWrap p).fns.length = p.fns.length := by
-  dsimp only [sfiWrap]
-  by_cases hm : moduleOkBool p = true
-  · simp [hm]
-  · simp [hm, hhdr, wrapMod0]
-
-private theorem drop_eq_getElem_cons' {α : Type} {xs : List α} {i : Nat} {x : α}
-    (h : xs[i]? = some x) : xs.drop i = x :: xs.drop (i + 1) := by
-  induction xs generalizing i with
-  | nil => simp at h
-  | cons y rest ih =>
-    cases i with
-    | zero => simp at h; subst h; simp
-    | succ k => simp only [List.getElem?_cons_succ] at h; simpa [List.drop_succ_cons] using ih h
-
-theorem getFn?_eq_getElem? (fns : List FlatFn0) (i : Nat) :
-    getFn? fns i = fns[i]? := by
-  induction fns generalizing i with
-  | nil => cases i <;> rfl
-  | cons fn rest ih =>
-    cases i with
-    | zero => rfl
-    | succ k => exact ih k
-
-theorem getInstr?_eq_getElem? (code : List Instr0) (i : Nat) :
-    getInstr? code i = code[i]? := by
-  induction code generalizing i with
-  | nil => cases i <;> rfl
-  | cons x rest ih =>
-    cases i with
-    | zero => rfl
-    | succ k => exact ih k
-
-private theorem wrapChunk_bytes_eq {fns : List FlatFn0} {fn : FlatFn0} {pm : List Nat}
-    {w : BitVec 64} (hValid : instrValidRaw fns fn (decodeInstr0 w.toNat) = true) :
-    let op := (w &&& 0xFF).toNat
-    let dst := (w >>> 8 &&& 0xFF).toNat
-    let src1 := (w >>> 16 &&& 0xFF).toNat
-    let src2 := (w >>> 24 &&& 0xFF).toNat
-    codeBytesSpec (emitInstr fns fn pm (decodeInstr0 w.toNat)) =
-      if 17 ≤ op ∧ op ≤ 22 then
-        instrBytesSpec { op := 27, dst := 0, src1 := src1, src2 := 0, imm := 0 } +
-          instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 }
-      else if op = 25 then
-        10 + instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 }
-      else
-        instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } := by
-  let ins := decodeInstr0 w.toNat
-  have hOp : (w &&& 0xFF).toNat = ins.op := bv64_and_u8_toNat' w
-  have hS1 : (w >>> 16 &&& 0xFF).toNat = ins.src1 := bv64_shr16_u8_toNat' w
-  have hDec : instrBytesSpec
-      ({ op := (w &&& 0xFF).toNat, dst := (w >>> 8 &&& 0xFF).toNat,
-         src1 := (w >>> 16 &&& 0xFF).toNat, src2 := (w >>> 24 &&& 0xFF).toNat,
-         imm := 0 } : Instr0) =
-      instrBytesSpec ins := instrBytesSpec_decode_trunc w
-  have hm1 : instrBytesSpec (mkSfiCheckMem ins.src1 (memOpWidth ins.op)) =
-      instrBytesSpec { op := 27, dst := 0, src1 := ins.src1, src2 := 0, imm := 0 } := rfl
-  have hd : instrBytesSpec mkSfiCheckDepth = 10 := rfl
-  dsimp only
-  rw [hDec, hOp, hS1]
-  dsimp only [emitInstr]
-  simp only [hValid, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-  by_cases hMem : 17 ≤ ins.op ∧ ins.op ≤ 22
-  · simp only [hMem]
-    have hok : opKind ins.op = .load ∨ opKind ins.op = .store := by
-      obtain ⟨hl, hs, _⟩ := opKind_cases_mem_call ins.op
-      rcases (by omega : ins.op = 17 ∨ ins.op = 18 ∨ ins.op = 19 ∨
-          ins.op = 20 ∨ ins.op = 21 ∨ ins.op = 22) with h | h | h | h | h | h
-      · left; exact hl.mpr (Or.inl h)
-      · left; exact hl.mpr (Or.inr (Or.inl h))
-      · left; exact hl.mpr (Or.inr (Or.inr h))
-      · right; exact hs.mpr (Or.inl h)
-      · right; exact hs.mpr (Or.inr (Or.inl h))
-      · right; exact hs.mpr (Or.inr (Or.inr h))
-    rcases hok with hl | hs
-    · rw [hl]; simp only [codeBytesSpec, Nat.add_zero]; rfl
-    · rw [hs]; simp only [codeBytesSpec, Nat.add_zero]; rfl
-  · simp only [hMem, ↓reduceIte]
-    by_cases h25 : ins.op = 25
-    · simp only [h25, ↓reduceIte]
-      have hok : opKind ins.op = .call := (opKind_cases_mem_call ins.op).2.2.mpr h25
-      rw [hok]; dsimp only [codeBytesSpec]; rw [hd, Nat.add_zero]
-    · simp only [h25, ↓reduceIte]
-      obtain ⟨hl, hs, hc⟩ := opKind_cases_mem_call ins.op
-      have hnotLoad : opKind ins.op ≠ .load := fun h => hMem (by have := hl.mp h; omega)
-      have hnotStore : opKind ins.op ≠ .store := fun h => hMem (by have := hs.mp h; omega)
-      have hnotCall : opKind ins.op ≠ .call := fun h => h25 (hc.mp h)
-      cases hok : opKind ins.op with
-      | load => exact absurd hok hnotLoad
-      | store => exact absurd hok hnotStore
-      | call => exact absurd hok hnotCall
-      | jmp => dsimp only [codeBytesSpec]; rw [instrBytesSpec_mk, Nat.add_zero]
-      | jnz => dsimp only [codeBytesSpec]; rw [instrBytesSpec_mk, Nat.add_zero]
-      | _ => dsimp only [codeBytesSpec]; rw [Nat.add_zero]
-
-private theorem wrapChunk_bytes_invalid {fns : List FlatFn0} {fn : FlatFn0} {pm : List Nat}
-    {ins : Instr0} (hBad : instrValidRaw fns fn ins = false) :
-    codeBytesSpec (emitInstr fns fn pm ins) = 5 := by
-  have htrap : codeBytesSpec [mkTrap] = 5 := rfl
-  simp only [emitInstr, hBad, Bool.not_false, ↓reduceIte, htrap]
-
-private theorem fnWordOffAux_ge_acc (fns : List FlatFn0) (acc i : Nat) :
-    acc ≤ fnWordOffAux fns acc i := by
-  induction fns generalizing acc i with
-  | nil => cases i <;> simp [fnWordOffAux]
-  | cons fn rest ih =>
-    cases i with
-    | zero => simp [fnWordOffAux]
-    | succ k =>
-      simp only [fnWordOffAux]
-      exact Nat.le_trans (by omega) (ih (acc + 1 + fn.code.length) k)
-
-private theorem fnWordOffAux_add_lt {fns : List FlatFn0} {acc i j : Nat} {fni : FlatFn0}
-    (hij : i < j) (hfn : getFn? fns i = some fni) :
-    fnWordOffAux fns acc i + 1 + fni.code.length ≤ fnWordOffAux fns acc j := by
-  induction fns generalizing acc i j with
-  | nil => simp [getFn?] at hfn
-  | cons fn rest ih =>
-    cases i with
-    | zero =>
-      simp only [getFn?, Option.some.injEq] at hfn; subst hfn
-      cases j with
-      | zero => omega
-      | succ j' =>
-        simp only [fnWordOffAux]
-        exact fnWordOffAux_ge_acc rest (acc + 1 + fn.code.length) j'
-    | succ k =>
-      cases j with
-      | zero => omega
-      | succ j' =>
-        simp only [getFn?] at hfn
-        simp only [fnWordOffAux]
-        exact ih (by omega) hfn
-
-private theorem fnWordOff_add_lt {fns : List FlatFn0} {i j : Nat} {fni : FlatFn0}
-    (hij : i < j) (hfn : getFn? fns i = some fni) :
-    fnWordOff fns i + 1 + fni.code.length ≤ fnWordOff fns j :=
-  fnWordOffAux_add_lt hij hfn
-
-private theorem pcOffsetAuxSpec_zero (start : Nat) (code : List Instr0) :
-    pcOffsetAuxSpec start code 0 = start := by
-  cases code <;> rfl
-
-theorem instrStartOffSpec_step_raw {p : FlatMod0}
-    (hm : moduleOkBool p = true) {fi pc : Nat} {fn : FlatFn0} {ins : Instr0}
-    (hfn : getFn? p.fns fi = some fn) (hins : getInstr? fn.code pc = some ins) :
-    instrStartOffSpec (sfiWrap p) fi (pc + 1) =
-      instrStartOffSpec (sfiWrap p) fi pc + instrBytesSpec ins := by
-  have hwrap : sfiWrap p = p := by simp [sfiWrap, hm]
-  rw [hwrap]
-  dsimp only [instrStartOffSpec]
-  rw [hfn]; dsimp only
+private theorem instrStartOffSpec_succ {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    {pc : Nat} {ins : Instr0} (hfn : getFn? M.fns fi = some fn)
+    (hins : getInstr? fn.code pc = some ins) :
+    instrStartOffSpec M fi (pc + 1) = instrStartOffSpec M fi pc + instrBytesSpec ins := by
+  simp only [instrStartOffSpec, hfn]
   exact pcOffsetAuxSpec_succ _ fn.code pc ins hins
 
-theorem instrStartOffSpec_end_raw {p : FlatMod0}
-    (hm : moduleOkBool p = true) {fi : Nat} {fn : FlatFn0} (hfn : getFn? p.fns fi = some fn) :
-    instrStartOffSpec (sfiWrap p) fi fn.code.length = fnStartOffSpec (sfiWrap p) (fi + 1) := by
-  have hwrap : sfiWrap p = p := by simp [sfiWrap, hm]
-  rw [hwrap]
-  dsimp only [instrStartOffSpec, fnStartOffSpec]
-  rw [hfn]; dsimp only
-  rw [pcOffsetAuxSpec_len, fnStartOffAuxSpec_succ _ _ _ _ hfn]
-  simp only [fnBytesSpec]; omega
+private theorem instrStartOffSpec_end {M : FlatMod0} {fi : Nat} {fn : FlatFn0}
+    (hfn : getFn? M.fns fi = some fn) :
+    instrStartOffSpec M fi fn.code.length = fnStartOffSpec M (fi + 1) := by
+  simp only [instrStartOffSpec, hfn, pcOffsetAuxSpec_len, fnStartOffSpec_succ hfn, fnBytesSpec]
+  omega
 
-theorem instrStartOffSpec_step_wrap {p : FlatMod0} (hhdr : headerOk p = true)
-    (hm : moduleOkBool p = false) {fi pc : Nat} {fn : FlatFn0} {ins : Instr0}
-    (hfn : getFn? p.fns fi = some fn) (hins : getInstr? fn.code pc = some ins)
-    (hpc : pc < fn.code.length) :
-    instrStartOffSpec (sfiWrap p) fi (nthNat (pcMap p.fns fn) (pc + 1)) =
-      instrStartOffSpec (sfiWrap p) fi (nthNat (pcMap p.fns fn) pc) +
-        codeBytesSpec (emitInstr p.fns fn (pcMap p.fns fn) ins) := by
-  have hfnW : getFn? (sfiWrap p).fns fi = some (wrapFn p.fns fn) := by
-    rw [getFn?_sfiWrap hhdr, hfn]; simp [hm]
-  have hTake : fn.code.take (pc + 1) = fn.code.take pc ++ [ins] := by
-    have hel : fn.code[pc]? = some ins := (getInstr?_eq_getElem? fn.code pc).symm.trans hins
-    rw [List.take_succ_eq_append_getElem hpc, (List.getElem?_eq_some_iff.mp hel).2]
-  have hA := pcOffsetAuxSpec_emitChunkSeq_take p.fns fn (buildPcMapAux p.fns fn 0 fn.code)
-    (fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec (wrapFn p.fns fn)) fn.code (pc + 1) hpc
-  have hB := pcOffsetAuxSpec_emitChunkSeq_take p.fns fn (buildPcMapAux p.fns fn 0 fn.code)
-    (fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec (wrapFn p.fns fn)) fn.code pc
-    (Nat.le_of_lt hpc)
-  dsimp only [instrStartOffSpec, pcMap]
-  rw [hfnW]; dsimp only
-  change pcOffsetAuxSpec (fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec (wrapFn p.fns fn))
-      (wrapCodeAux p.fns fn (buildPcMapAux p.fns fn 0 fn.code) fn.code)
-      (nthNat (buildPcMapAux p.fns fn 0 fn.code) (pc + 1)) =
-    pcOffsetAuxSpec (fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec (wrapFn p.fns fn))
-      (wrapCodeAux p.fns fn (buildPcMapAux p.fns fn 0 fn.code) fn.code)
-      (nthNat (buildPcMapAux p.fns fn 0 fn.code) pc) +
-    codeBytesSpec (emitInstr p.fns fn (buildPcMapAux p.fns fn 0 fn.code) ins)
-  rw [hA, hB, hTake, emitChunkSeq_append, codeBytesSpec_append]
-  have hsingle : codeBytesSpec (emitChunkSeq p.fns fn (buildPcMapAux p.fns fn 0 fn.code) [ins]) =
-      codeBytesSpec (emitInstr p.fns fn (buildPcMapAux p.fns fn 0 fn.code) ins) := by
-    simp [emitChunkSeq]
-  rw [hsingle]; omega
-
-theorem instrStartOffSpec_end_wrap {p : FlatMod0} (hhdr : headerOk p = true)
-    (hm : moduleOkBool p = false) {fi : Nat} {fn : FlatFn0} (hfn : getFn? p.fns fi = some fn) :
-    instrStartOffSpec (sfiWrap p) fi (nthNat (pcMap p.fns fn) fn.code.length) + 5 =
-      fnStartOffSpec (sfiWrap p) (fi + 1) := by
-  have hfnW : getFn? (sfiWrap p).fns fi = some (wrapFn p.fns fn) := by
-    rw [getFn?_sfiWrap hhdr, hfn]; simp [hm]
-  dsimp only [instrStartOffSpec, pcMap, fnStartOffSpec]
-  rw [hfnW]; dsimp only
-  rw [fnStartOffAuxSpec_succ _ _ _ _ hfnW]
-  dsimp only [wrapFn, fnPrologueBytesSpec, fnBytesSpec]
-  rw [pcOffsetAuxSpec_emitChunkSeq_take _ _ _ _ _ fn.code.length (Nat.le_refl _),
-    List.take_length, wrapCodeAux_eq_emitChunkSeq, codeBytesSpec_append]
-  have htrap : codeBytesSpec [mkTrap] = 5 := rfl
-  rw [htrap]; omega
-
-theorem instrStartOffSpec_wrap_zero {p : FlatMod0} (hhdr : headerOk p = true)
-    (hm : moduleOkBool p = false) {fi : Nat} {fn : FlatFn0} (hfn : getFn? p.fns fi = some fn) :
-    instrStartOffSpec (sfiWrap p) fi (nthNat (pcMap p.fns fn) 0) =
-      fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec fn := by
-  have hfnW : getFn? (sfiWrap p).fns fi = some (wrapFn p.fns fn) := by
-    rw [getFn?_sfiWrap hhdr, hfn]; simp [hm]
-  dsimp only [instrStartOffSpec, pcMap]
-  rw [hfnW]; dsimp only
-  have h0 : nthNat (buildPcMapAux p.fns fn 0 fn.code) 0 = 0 := by
-    cases fn.code <;> rfl
-  rw [h0, pcOffsetAuxSpec_zero]; rfl
-
-theorem instrStartOffSpec_raw_zero {p : FlatMod0}
-    (hm : moduleOkBool p = true) {fi : Nat} {fn : FlatFn0} (hfn : getFn? p.fns fi = some fn) :
-    instrStartOffSpec (sfiWrap p) fi 0 =
-      fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec fn := by
-  have hwrap : sfiWrap p = p := by simp [sfiWrap, hm]
-  rw [hwrap]
-  dsimp only [instrStartOffSpec]
-  rw [hfn]; dsimp only
-  rw [pcOffsetAuxSpec_zero]
-
-theorem instrStartOffSpec_le_total (m : FlatMod0) (fi pc : Nat) :
-    instrStartOffSpec m fi pc ≤ totalBytesSpec m := by
-  dsimp only [instrStartOffSpec, fnStartOffSpec, totalBytesSpec]
-  cases hfn : getFn? m.fns fi with
-  | none => exact fnStartOffAuxSpec_le_total jitEntryStubBytesSpec m.fns fi
+private theorem instrStartOffSpec_le_total (M : FlatMod0) (fi pc : Nat) :
+    instrStartOffSpec M fi pc ≤ totalBytesSpec M := by
+  unfold instrStartOffSpec
+  cases hfn : getFn? M.fns fi with
+  | none => exact fnStartOffSpec_le_total M fi
   | some fn =>
-    have h1 := pcOffsetAuxSpec_le_total
-      (fnStartOffAuxSpec jitEntryStubBytesSpec m.fns fi + fnPrologueBytesSpec fn) fn.code pc
-    have h2 : fnStartOffAuxSpec jitEntryStubBytesSpec m.fns fi + fnBytesSpec fn ≤
-        jitEntryStubBytesSpec + fnsBytesSpec m.fns := by
-      rw [← fnStartOffAuxSpec_succ _ _ _ _ hfn]
-      exact fnStartOffAuxSpec_le_total jitEntryStubBytesSpec m.fns (fi + 1)
-    dsimp only [fnStartOffSpec, fnBytesSpec] at h2 ⊢
+    dsimp only
+    have h1 := pcOffsetAuxSpec_le_total (fnStartOffSpec M fi + fnPrologueBytesSpec fn) fn.code pc
+    have h2 : fnStartOffSpec M fi + fnBytesSpec fn = fnStartOffSpec M (fi + 1) :=
+      (fnStartOffSpec_succ hfn).symm
+    have h3 := fnStartOffSpec_le_total M (fi + 1)
+    dsimp only [fnBytesSpec] at h2; omega
+
+private theorem moduleOk_instrValidRaw {M : FlatMod0} (hOk : ModuleOk M)
+    {fi : Nat} {fn : FlatFn0} (hfn : getFn? M.fns fi = some fn)
+    {pc : Nat} {ins : Instr0} (hins : getInstr? fn.code pc = some ins) :
+    instrValidRaw M.fns fn ins = true := by
+  have hm : moduleOkBool M = true := hOk
+  unfold moduleOkBool at hm
+  have hfok := (Bool.and_eq_true _ _).mp hm |>.2
+  have hfnMem : fn ∈ M.fns := getFn?_mem hfn
+  have hfnOk : fnOkBool M.fns fn = true := by
+    have hgo : ∀ xs, fnsOkBool M.fns xs = true → ∀ f ∈ xs, fnOkBool M.fns f = true := by
+      intro xs hc f hf
+      induction xs with
+      | nil => cases hf
+      | cons y ys ih =>
+        simp only [fnsOkBool, Bool.and_eq_true] at hc
+        rcases List.mem_cons.mp hf with rfl | hf'
+        · exact hc.1
+        · exact ih hc.2 hf'
+    exact hgo M.fns hfok fn hfnMem
+  unfold fnOkBool at hfnOk
+  have hcodeOk := (Bool.and_eq_true _ _).mp hfnOk |>.2
+  have hinsMem : ins ∈ fn.code := by
+    have hgo : ∀ code k, getInstr? code k = some ins → ins ∈ code := by
+      intro code
+      induction code with
+      | nil => intro k hk; cases hk
+      | cons c cs ih =>
+        intro k hk
+        cases k with
+        | zero => simp only [getInstr?, Option.some.injEq] at hk; subst hk; simp
+        | succ k' => exact List.mem_cons_of_mem _ (ih k' hk)
+    exact hgo fn.code pc hins
+  have hgo2 : ∀ code k, codeOkAux M.fns fn k code = true →
+      ∀ i ∈ code, instrValidRaw M.fns fn i = true := by
+    intro code k hc i hi
+    induction code generalizing k with
+    | nil => cases hi
+    | cons c cs ih =>
+      simp only [codeOkAux, Bool.and_eq_true] at hc
+      rcases List.mem_cons.mp hi with rfl | hi'
+      · exact hc.1.1.1
+      · exact ih (k + 1) hc.2 hi'
+  exact hgo2 fn.code 0 hcodeOk ins hinsMem
+
+private theorem getInstr?_of_lt {code : List Instr0} {k : Nat} (hk : k < code.length) :
+    getInstr? code k = some (code[k]'hk) := by
+  induction code generalizing k with
+  | nil => simp at hk
+  | cons c cs ih =>
+    cases k with
+    | zero => rfl
+    | succ k' => exact ih (by simpa using hk)
+
+private theorem jmp_imm_lt_of_moduleOk {M : FlatMod0} (hOk : ModuleOk M)
+    {fi : Nat} {fn : FlatFn0} (hfn : getFn? M.fns fi = some fn)
+    {pc : Nat} {ins : Instr0} (hins : getInstr? fn.code pc = some ins)
+    (hop : ins.op = 23 ∨ ins.op = 24) :
+    ins.imm < fn.code.length := by
+  have hv := moduleOk_instrValidRaw hOk hfn hins
+  rw [instrValidRaw_char] at hv
+  rcases hop with h23 | h24
+  · rw [h23] at hv; simp at hv; exact hv
+  · rw [h24] at hv; simp at hv; exact hv.2
+
+private theorem call_imm_lt_of_moduleOk {M : FlatMod0} (hOk : ModuleOk M)
+    {fi : Nat} {fn : FlatFn0} (hfn : getFn? M.fns fi = some fn)
+    {pc : Nat} {ins : Instr0} (hins : getInstr? fn.code pc = some ins)
+    (hop : ins.op = 25) :
+    ins.imm < M.fns.length := by
+  have hv := moduleOk_instrValidRaw hOk hfn hins
+  rw [instrValidRaw_char, hop] at hv
+  simp only [show ¬ (25 ≤ 1) by decide, show ¬ (25 = 2) by decide, show ¬ (25 ≤ 16) by decide,
+    show ¬ (25 ≤ 19) by decide, show ¬ (25 ≤ 22) by decide, show ¬ (25 = 23) by decide,
+    show ¬ (25 = 24) by decide, ↓reduceIte] at hv
+  split at hv
+  · cases hgf : getFn? M.fns ins.imm with
+    | none => rw [hgf] at hv; cases hv
+    | some _ => exact getFn?_lt_length hgf
+  · cases hv
+
+private theorem opKind_jmp_jnz_call (op : Nat) :
+    (opKind op = .jmp → op = 23) ∧
+    (opKind op = .jnz → op = 24) ∧
+    (opKind op = .call → op = 25) := by
+  by_cases hlt : op < 30
+  · iterate 30
+      rcases op with _ | op
+      · simp [opKind]
     omega
+  · have hbad : opKind op = .bad := opKind_lt30 op (by omega)
+    rw [hbad]; exact ⟨fun h => (by cases h), fun h => (by cases h), fun h => (by cases h)⟩
 
-/-! ## 3. WP Proof: `jit_x64_pass1` -/
+private theorem specInstrBytes_irrel (cur : Nat) (ins : Instr0) (j1 j2 c1 c2 : Nat)
+    (hj : ins.op = 23 ∨ ins.op = 24 → j1 = j2) (hc : ins.op = 25 → c1 = c2) :
+    specInstrBytes cur ins j1 c1 = specInstrBytes cur ins j2 c2 := by
+  unfold specInstrBytes
+  congr 1
+  unfold specInstrBodyBytes
+  obtain ⟨h23, h24, h25⟩ := opKind_jmp_jnz_call ins.op
+  generalize hk : opKind ins.op = k
+  cases k with
+  | jmp => rw [hj (Or.inl (h23 hk))]
+  | jnz => rw [hj (Or.inr (h24 hk))]
+  | call => rw [hc (h25 hk)]
+  | _ => rfl
 
-theorem bv64_mul8_addr {base idx : BitVec 64} {n : Nat}
-    (hn : idx.toNat = n) (hbd : 8 * n < 2 ^ 64) :
-    base + idx * 8#64 = base + BitVec.ofNat 64 (8 * n) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, hn, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    BitVec.toNat_ofNat, Nat.mul_comm, Nat.mod_eq_of_lt hbd]
+private theorem drop_getFn?_cons {fns : List FlatFn0} {fi : Nat} {fn : FlatFn0}
+    (hfn : getFn? fns fi = some fn) :
+    fns.drop fi = fn :: fns.drop (fi + 1) := by
+  induction fns generalizing fi with
+  | nil => cases hfn
+  | cons f rest ih =>
+    cases fi with
+    | zero => simp only [getFn?, Option.some.injEq] at hfn; subst hfn; rfl
+    | succ k => exact ih hfn
 
-theorem bv64_mul8_toNat {idx : BitVec 64} {n : Nat}
-    (hn : idx.toNat = n) (hbd : 8 * n < 2 ^ 64) :
-    (idx * 8#64).toNat = 8 * n := by
-  rw [BitVec.toNat_mul, hn, show (8#64 : BitVec 64).toNat = 8 from rfl,
-    Nat.mul_comm, Nat.mod_eq_of_lt hbd]
+private theorem drop_getInstr?_cons {code : List Instr0} {pc : Nat} {ins : Instr0}
+    (hins : getInstr? code pc = some ins) :
+    code.drop pc = ins :: code.drop (pc + 1) := by
+  induction code generalizing pc with
+  | nil => cases hins
+  | cons c rest ih =>
+    cases pc with
+    | zero => simp only [getInstr?, Option.some.injEq] at hins; subst hins; rfl
+    | succ k => exact ih hins
 
-theorem fnStartOffSpec_add_prologue_le_total {p : FlatMod0} (hhdr : headerOk p = true)
-    {fi : Nat} {fn : FlatFn0} (hfn : getFn? p.fns fi = some fn) :
-    fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec fn ≤ totalBytesSpec (sfiWrap p) := by
-  have hfnW : ∃ fnW, getFn? (sfiWrap p).fns fi = some fnW ∧
-      fnPrologueBytesSpec fnW = fnPrologueBytesSpec fn := by
-    have h := getFn?_sfiWrap hhdr fi
-    rw [hfn] at h
-    by_cases hmod : moduleOkBool p = true
-    · exact ⟨fn, by simpa [hmod] using h, rfl⟩
-    · exact ⟨wrapFn p.fns fn, by simpa [hmod] using h, rfl⟩
-  rcases hfnW with ⟨fnW, hfnW, hproEq⟩
-  have h1 : fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec fn ≤
-      fnStartOffSpec (sfiWrap p) (fi + 1) := by
-    rw [fnStartOffSpec, fnStartOffSpec, fnStartOffAuxSpec_succ _ _ _ _ hfnW, ← hproEq]
-    dsimp only [fnBytesSpec]; omega
-  exact Nat.le_trans h1
-    (fnStartOffAuxSpec_le_total jitEntryStubBytesSpec (sfiWrap p).fns (fi + 1))
+private theorem metaOfWords_set4 (ws : List (BitVec 64)) (hlen : 4 ≤ ws.length)
+    (a0 a1 a2 a3 : BitVec 64) :
+    metaOfWords ((((ws.set 0 a0).set 1 a1).set 2 a2).set 3 a3) =
+      ⟨a0.toNat, a1.toNat, a2.toNat, a3.toNat != 0⟩ := by
+  match ws, hlen with
+  | _ :: _ :: _ :: _ :: _, _ => rfl
 
-private theorem instrBytesSpec_mk_lt_64 (op dst src1 src2 : Nat) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (instrBytesSpec_le_90 _) (by decide)
+private theorem emitMod_valid_caps {progBs : List UInt8} (hlen : progBs.length < maxArenaLen)
+    (hwh : wireHeaderOk progBs = true) :
+    let M := emitMod progBs
+    (encodeMod0Words M).length ≤ 2 * (progBs.length / 8) ∧
+    M.fns.length ≤ progBs.length / 8 := by
+  obtain ⟨m0, hv⟩ := (wireHeaderOk_iff_validModBytes hlen).mp hwh
+  have hw := valid_words_length hv
+  have hwrap := encodeFnsWords_wrap_le m0.fns m0.fns
+  have hflen : m0.fns.length ≤ (encodeFnsWords m0.fns).length := by
+    have hgo : ∀ xs : List FlatFn0, xs.length ≤ (encodeFnsWords xs).length := by
+      intro xs; induction xs with
+      | nil => simp [encodeFnsWords]
+      | cons f rs ih =>
+        simp only [encodeFnsWords, encodeFn0Words, List.length_append, List.length_cons,
+          List.length_map]; omega
+    exact hgo m0.fns
+  dsimp only
+  rw [emitMod_of_valid hv]
+  simp only [encodeMod0Words, List.length_cons] at hw
+  split
+  · simp only [encodeMod0Words, List.length_cons]; omega
+  · simp only [encodeMod0Words, wrapMod0, List.length_cons, List.length_map]; omega
 
-private theorem pass1_wrap_add2_toNat {cur : BitVec 64} {a b target bound : Nat}
-    (ha64 : a < 2 ^ 64) (hb64 : b < 2 ^ 64)
-    (hstep : cur.toNat + (a + b) = target) (hle : target ≤ bound) (hbd : bound < 2 ^ 40) :
-    (cur + BitVec.ofNat 64 a + BitVec.ofNat 64 b).toNat = target := by
-  have h1 : (cur + BitVec.ofNat 64 a).toNat = cur.toNat + a := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt ha64]
-    exact Nat.mod_eq_of_lt (by omega)
-  rw [BitVec.toNat_add, h1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb64, Nat.add_assoc, hstep]
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem pass1_curStart_toNat {p : FlatMod0} (hhdr : headerOk p = true)
-    (htotLt : totalBytesSpec (sfiWrap p) < 2 ^ 40) {fi : Nat} {fn : FlatFn0}
-    (hfn : getFn? p.fns fi = some fn) {cur : BitVec 64}
-    (hcurEq : cur.toNat = fnStartOffSpec (sfiWrap p) fi) :
-    (cur + 38 + BitVec.ofNat 64 (slotDispBytesSpec fn.numArgs)).toNat =
-      fnStartOffSpec (sfiWrap p) fi + fnPrologueBytesSpec fn := by
-  have hfnS := fnStartOffSpec_add_prologue_le_total hhdr hfn
-  have hdisp4 := slotDispBytesSpec_le_4 fn.numArgs
-  dsimp only [fnPrologueBytesSpec] at hfnS ⊢
-  have hc1 : (cur + (38 : BitVec 64)).toNat = cur.toNat + 38 := by
-    rw [BitVec.toNat_add, show (38 : BitVec 64).toNat = 38 from rfl, hcurEq]
-    exact Nat.mod_eq_of_lt (by omega)
-  have hsdBv : (BitVec.ofNat 64 (slotDispBytesSpec fn.numArgs)).toNat =
-      slotDispBytesSpec fn.numArgs := by
-    rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by omega)
-  rw [BitVec.toNat_add, hc1, hsdBv, hcurEq]
-  rw [show fnStartOffSpec (sfiWrap p) fi + 38 + slotDispBytesSpec fn.numArgs =
-      fnStartOffSpec (sfiWrap p) fi + (38 + slotDispBytesSpec fn.numArgs) by omega]
-  exact Nat.mod_eq_of_lt (by omega)
-
-private theorem pass1_outer_fns_pres {p : FlatMod0} (htotLt : totalBytesSpec (sfiWrap p) < 2 ^ 40)
-    {workWs1 workWs2 workWs3 workWsIn : List (BitVec 64)}
-    {totalW wordIdx cur : BitVec 64} {fi : Nat}
-    (hws2 : workWs2 = workWs1.set (1 + totalW.toNat + fi) cur)
-    (hws3 : workWs3 = workWs2.set (1 + wordIdx.toNat) cur)
-    (hPresHi : ∀ idx, 1 + totalW.toNat ≤ idx → workWsIn[idx]? = workWs3[idx]?)
-    (hwiLtTotal : wordIdx.toNat < totalW.toNat)
-    (hidx1Lt : 1 + totalW.toNat + fi < workWs1.length)
-    (hcurEq : cur.toNat = fnStartOffSpec (sfiWrap p) fi)
-    (hFns1 : ∀ fi', fi' < fi →
-      workWs1[1 + totalW.toNat + fi']?.getD 0#64 =
-        BitVec.ofNat 64 (fnStartOffSpec (sfiWrap p) fi')) :
-    ∀ fi', fi' < fi + 1 →
-      workWsIn[1 + totalW.toNat + fi']?.getD 0#64 =
-        BitVec.ofNat 64 (fnStartOffSpec (sfiWrap p) fi') := by
-  intro fi' hfi'
-  rw [hPresHi _ (by omega), hws3, hws2]
-  by_cases heq : fi' = fi
-  · subst heq
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_self hidx1Lt, Option.getD_some]
-    apply BitVec.eq_of_toNat_eq; rw [hcurEq, BitVec.toNat_ofNat]
-    have hlt : fnStartOffSpec (sfiWrap p) fi' < 2 ^ 64 :=
-      Nat.lt_of_le_of_lt (fnStartOffAuxSpec_le_total jitEntryStubBytesSpec (sfiWrap p).fns _)
-        (by dsimp only [totalBytesSpec] at htotLt; omega)
-    exact (Nat.mod_eq_of_lt hlt).symm
-  · rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact hFns1 fi' (by omega)
-
-private theorem pass1_outer_code_pres {progBs : List UInt8} {p : FlatMod0}
-    (hv' : CoreVM.ValidModBytes progBs p)
-    {workWs1 workWs2 workWs3 workWsIn : List (BitVec 64)}
-    {totalW wordIdx cur : BitVec 64} {fi : Nat} {fn : FlatFn0}
-    (hws2 : workWs2 = workWs1.set (1 + totalW.toNat + fi) cur)
-    (hws3 : workWs3 = workWs2.set (1 + wordIdx.toNat) cur)
-    (hPresLo : ∀ idx, idx < 1 + fnWordOff p.fns fi + 1 → workWsIn[idx]? = workWs3[idx]?)
-    (hwiEq : wordIdx.toNat = fnWordOff p.fns fi)
-    (hfn : getFn? p.fns fi = some fn)
-    (hoffLe : fnWordOff p.fns fi + 1 + fn.code.length ≤ progBs.length / 8)
-    (htwNat : totalW.toNat = progBs.length / 8)
-    (hCodeIn : ∀ pc', pc' < fn.code.length → ∀ ins', getInstr? fn.code pc' = some ins' →
-      workWsIn[1 + fnWordOff p.fns fi + 1 + pc']?.getD 0#64 =
-        BitVec.ofNat 64 (instrStartOffSpec (sfiWrap p) fi
-          (if moduleOkBool p = true then pc' else nthNat (pcMap p.fns fn) pc')))
-    (hCode1 : ∀ fi' fn' pc' ins', fi' < fi → getFn? p.fns fi' = some fn' →
-      getInstr? fn'.code pc' = some ins' →
-      workWs1[1 + fnWordOff p.fns fi' + 1 + pc']?.getD 0#64 =
-        BitVec.ofNat 64 (instrStartOffSpec (sfiWrap p) fi'
-          (if moduleOkBool p = true then pc' else nthNat (pcMap p.fns fn') pc'))) :
-    ∀ fi' fn' pc' ins', fi' < fi + 1 → getFn? p.fns fi' = some fn' →
-      getInstr? fn'.code pc' = some ins' →
-      workWsIn[1 + fnWordOff p.fns fi' + 1 + pc']?.getD 0#64 =
-        BitVec.ofNat 64 (instrStartOffSpec (sfiWrap p) fi'
-          (if moduleOkBool p = true then pc' else nthNat (pcMap p.fns fn') pc')) := by
-  intro fi' fn' pc' ins' hfi' hfn' hins'
-  by_cases heq : fi' = fi
-  · subst heq
-    rw [hfn] at hfn'; simp only [Option.some.injEq] at hfn'; subst hfn'
-    have hpc'Lt : pc' < fn.code.length :=
-      (CoreVM.validModBytes_fn_props hv' hfn).2.2.2.2.2.2 pc' ins' hins' |>.1
-    exact hCodeIn pc' hpc'Lt ins' hins'
-  · have hltW := fnWordOff_add_lt (by omega : fi' < fi) hfn'
-    have hpc'Lt : pc' < fn'.code.length :=
-      (CoreVM.validModBytes_fn_props hv' hfn').2.2.2.2.2.2 pc' ins' hins' |>.1
-    rw [hPresLo _ (by omega), hws3, hws2]
-    rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
-    exact hCode1 fi' fn' pc' ins' (by omega) hfn' hins'
+/-! ## 2. FrameCalc WP Proof for `jit_x64_pass1` (Strictly Linear `O(m_words)`) -/
 
 theorem jit_x64_pass1_wp (Γ : Env)
-    (hLoad : Γ.Has "jit_load_le64" jitLoadLe64Spec)
     (hDisp : Γ.Has "jit_slot_disp_bytes" jitSlotDispBytesSpec)
-    (hIB : Γ.Has "jit_instr_bytes" jitInstrBytesSpec)
-    (hIV : Γ.Has "jit_instr_valid_raw" jitInstrValidRawSpec) :
-    ∀ xs m Q X, jitX64Pass1Spec xs m Q X →
-      Func.wp Γ jit_x64_pass1_body xs m Q X := by
-  rintro ⟨modPtr, totalW, numFns, wrapMode, workPtr, ⟨⟩⟩ m Q X
-    ⟨progBs, p, workWs, R, hv, htw, hnf, hwm, hwLen, hwBound, hm, hQ⟩
+    (hIB : Γ.Has "jit_instr_bytes" jitInstrBytesSpec) :
+    ∀ xs m Q X, jitX64Pass1Spec xs m Q X → Func.wp Γ jit_x64_pass1_body xs m Q X := by
+  rintro ⟨workPtr, mCap, numFns, ⟨⟩⟩ m Q X
+    ⟨M, workWs, R, hW0, hM, hmCapGe, hnfEq, hwLen, hw64, hm, hPost⟩
+  have hFits := hM.2
+  have htot64 := totalBytesSpec_lt_pow64 hFits
+  have hnfLt : M.fns.length < 2 ^ 64 := by
+    have := hFits.2.2.1; dsimp only [u32Mod] at this; omega
+  have hnfNat : numFns.toNat = M.fns.length := by
+    rw [hnfEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnfLt]
   unfold Func.wp jit_x64_pass1_body
-  have hhdr : headerOk p = true := hv.2.2
-  have hv' := (validHeaderMod_eq_coreVM' progBs p).mp hv
-  have hvp := CoreVM.validModBytes_props hv'
-  have hlenLt : progBs.length < maxArenaLen := hvp.1
-  have hfit : progBs.length ≤ 2 ^ 64 := by dsimp only [maxArenaLen] at hlenLt; omega
-  have htotLt : totalBytesSpec (sfiWrap p) < 2 ^ 40 := totalBytesSpec_sfiWrap_lt_2_40 hv
-  have hnf32 : p.fns.length < u32Mod := hvp.2.2.2.2.2.2.2.2.1
-  have hnfNat : numFns.toNat = p.fns.length := by
-    rw [hnf, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by dsimp only [u32Mod] at hnf32; omega)
-  have htwLt : progBs.length / 8 < 2 ^ 64 := by dsimp only [maxArenaLen] at hlenLt; omega
-  have htwNat : totalW.toNat = progBs.length / 8 := by
-    rw [htw, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt htwLt
-  let wrapPcOf (fn : FlatFn0) (pc : Nat) : Nat :=
-    if moduleOkBool p = true then pc else nthNat (pcMap p.fns fn) pc
-  let InvOut : Tup Val [i64, i64, i64] → Mem 64 → Prop := fun (cur, wordIdx, fi, ()) m' =>
-    ∃ workWs',
-      workWs'.length = workWs.length ∧
-      fi.toNat ≤ p.fns.length ∧
-      wordIdx.toNat = fnWordOff p.fns fi.toNat ∧
-      cur.toNat = fnStartOffSpec (sfiWrap p) fi.toNat ∧
+  let InvOut : Tup Val [i64, i64, i64] → Mem 64 → Prop := fun (cur, wi, fi, ()) m1 =>
+    ∃ ws1,
+      ws1.length = workWs.length ∧
+      WsHolds ws1 M ∧
+      fi.toNat ≤ M.fns.length ∧
+      wi.toNat = fnWordOff M.fns fi.toNat ∧
+      cur.toNat = fnStartOffSpec M fi.toNat ∧
       (∀ fi', fi' < fi.toNat →
-        workWs'[1 + totalW.toNat + fi']?.getD 0#64 =
-          BitVec.ofNat 64 (fnStartOffSpec (sfiWrap p) fi')) ∧
+        ws1[2 * mCap.toNat + fi']?.getD 0#64 = BitVec.ofNat 64 (fnStartOffSpec M fi')) ∧
       (∀ fi' fn' pc' ins', fi' < fi.toNat →
-        getFn? p.fns fi' = some fn' →
-        getInstr? fn'.code pc' = some ins' →
-        workWs'[1 + fnWordOff p.fns fi' + 1 + pc']?.getD 0#64 =
-          BitVec.ofNat 64 (instrStartOffSpec (sfiWrap p) fi' (wrapPcOf fn' pc'))) ∧
-      (Eq (progBs.At modPtr) ⋆ array64 workPtr workWs' ⋆ R) m'
-  refine wp_loop_inv InvOut (fun (_, _, fi, ()) _ => p.fns.length - fi.toNat)
-    (fun J hJ => ?_) (fun J (cur, wordIdx, fi, ()) m' hInv ih => ?_)
-  · c0_hfast_nogrp_nobound
-    apply hJ
-    refine ⟨workWs, rfl, Nat.zero_le _, ?_, ?_, fun fi' h => absurd h (Nat.not_lt_zero _),
-      fun fi' _ _ _ h => absurd h (Nat.not_lt_zero _), hm⟩
-    · rw [show (2 : BitVec 64).toNat = 2 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
-        fnWordOff_eq_coreVM', CoreVM.fnWordOff_zero]
-    · rw [show (159 : BitVec 64).toNat = 159 from rfl,
+        getFn? M.fns fi' = some fn' → getInstr? fn'.code pc' = some ins' →
+        ws1[mCap.toNat + fnWordOff M.fns fi' + 1 + pc']?.getD 0#64 =
+          BitVec.ofNat 64 (instrStartOffSpec M fi' pc')) ∧
+      (array64 workPtr ws1 ⋆ R) m1
+  c0_hfast_nogrp_nobound
+  refine wp_loop_inv InvOut (fun (_, _, fi, ()) _ => M.fns.length - fi.toNat)
+    (fun J hJ => ?_) (fun J (cur, wi, fi, ()) m1 hInv ih => ?_)
+  · apply hJ
+    refine ⟨workWs, rfl, hW0, Nat.zero_le _, ?_, ?_,
+      fun _ h => absurd h (Nat.not_lt_zero _), fun _ _ _ _ h => absurd h (Nat.not_lt_zero _), hm⟩
+    · dsimp only [Arg.val]
+      rw [show (2 : BitVec 64).toNat = 2 from rfl, show (0 : BitVec 64).toNat = 0 from rfl,
+        fnWordOff_zero]
+    · dsimp only [Arg.val]
+      rw [show (227 : BitVec 64).toNat = 227 from rfl,
         show (0 : BitVec 64).toNat = 0 from rfl]
-      dsimp only [fnStartOffSpec]
-      cases (sfiWrap p).fns <;> rfl
-  · rcases hInv with ⟨workWs1, hLen1, hfiLe, hwiEq, hcurEq, hFns1, hCode1, hm1⟩
+      unfold fnStartOffSpec; cases M.fns <;> rfl
+  · rcases hInv with ⟨ws1, hLen1, hW1, hfiLe, hwiEq, hcurEq, hFns1, hCode1, hm1⟩
     rw [Blocks.get_here]
     c0_hfast_nogrp_nobound
-    · have hfiLt : fi.toNat < p.fns.length := by
-        have hc : fi.toNat < numFns.toNat := by
-          clear InvOut ih hFns1 hCode1 hcurEq hwiEq; assumption
+    · have hfiLt : fi.toNat < M.fns.length := by
+        have hc : fi.toNat < numFns.toNat := by clear InvOut ih hFns1 hCode1; assumption
         omega
-      obtain ⟨fn, hfn⟩ := CoreVM.getFn?_exists_of_lt hfiLt
-      have hfnProps := CoreVM.validModBytes_fn_props hv' hfn
-      obtain ⟨hnaNr, hnrMax, hoffLe, hna, hnr, hcl, hcode⟩ := hfnProps
-      rw [← fnWordOff_eq_coreVM'] at hoffLe hna hnr hcl hcode
-      rw [bytesToNats_eq_coreVM'] at hna hnr hcl hcode
-      have hnr256 : fn.numRegs < 256 := by dsimp only [maxRegs] at hnrMax; omega
-      have hna256 : fn.numArgs < 256 := by omega
-      have hna64 : fn.numArgs < 2 ^ 64 := by omega
-      have hnr64 : fn.numRegs < 2 ^ 64 := by omega
-      have hcl64 : fn.code.length < 2 ^ 64 := by omega
-      have htwFnLt := fnWordOff_lt_totalW hv hfiLt
-      have hidx1Lt : 1 + totalW.toNat + fi.toNat < workWs1.length := by omega
-      have hidx1To : (1#64 + totalW + fi).toNat = 1 + totalW.toNat + fi.toNat := by
-        rw [BitVec.toNat_add, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      obtain ⟨fn, hfn⟩ := getFn?_exists_of_lt hfiLt
+      have hidxFTo : (2#64 * mCap + fi).toNat = 2 * mCap.toNat + fi.toNat := by
+        rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#64 : BitVec 64).toNat = 2 from rfl,
           Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-      refine wp_store_array64_mid2 (bv64_mul8_addr hidx1To (by omega)) hidx1Lt hm1 fun m2 hm2 => ?_
-      let workWs2 := workWs1.set (1 + totalW.toNat + fi.toNat) cur
-      have hLen2 : workWs2.length = workWs.length := by simp [workWs2, hLen1]
-      have hidx2Lt : 1 + wordIdx.toNat < workWs2.length := by omega
-      have hidx2To : (1#64 + wordIdx).toNat = 1 + wordIdx.toNat := by
-        rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
+      have hidxFLt : 2 * mCap.toNat + fi.toNat < ws1.length := by omega
+      refine wp_store_vm (2 * mCap.toNat + fi.toNat)
+        (bv64_mul8_addr hidxFTo (by omega)) hidxFLt hm1 fun m2 hm2 => ?_
+      let ws2 := ws1.set (2 * mCap.toNat + fi.toNat) cur
+      have hLen2 : ws2.length = workWs.length := by simp [ws2, hLen1]
+      have hW2 : WsHolds ws2 M := wsHolds_set_ge hW1 (by omega)
+      obtain ⟨hwiLt, hendLe, hna, _, hcl⟩ := ws_hdr_word hW2 hFits hfn
+      c0_hfast_nogrp_nobound
+      refine wp_load_vm (fnWordOff M.fns fi.toNat) (bv64_mul8_addr hwiEq (by omega)) hwiLt hm2
+        fun hdrBv hhdr => ?_
+      subst hhdr
+      c0_hfast_nogrp_nobound
+      refine wp_call_jit_slot_disp hDisp ?_
+      dsimp only [Arg.val]
+      rw [hna]
+      let curStart := cur + 38 + BitVec.ofNat 64 (slotDispBytesSpec fn.numArgs)
+      have hCurStart : curStart.toNat = instrStartOffSpec M fi.toNat 0 := by
+        have hd4 := slotDispBytesSpec_le_4 fn.numArgs
+        have hle := instrStartOffSpec_le_total M fi.toNat 0
+        rw [instrStartOffSpec_zero hfn] at hle ⊢
+        dsimp only [curStart, fnPrologueBytesSpec] at *
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
+          show (38 : BitVec 64).toNat = 38 from rfl, hcurEq]
+        omega
+      let codeStart := wi + 1#64
+      have hcsEq : codeStart.toNat = fnWordOff M.fns fi.toNat + 1 := by
+        dsimp only [codeStart]
+        rw [BitVec.toNat_add, hwiEq, show (1#64 : BitVec 64).toNat = 1 from rfl,
           Nat.mod_eq_of_lt (by omega)]
-      refine wp_store_array64_mid2 (bv64_mul8_addr hidx2To (by omega)) hidx2Lt hm2 fun m3 hm3 => ?_
-      let workWs3 := workWs2.set (1 + wordIdx.toNat) cur
-      have hLen3 : workWs3.length = workWs.length := by simp [workWs3, hLen2]
-      have hbd8 : 8 * fnWordOff p.fns fi.toNat + 8 ≤ progBs.length := by omega
-      refine wp_call_jit_load_le64 hLoad progBs (array64 workPtr workWs3 ⋆ R) modPtr
-        (8 * fnWordOff p.fns fi.toNat) rfl (bv64_mul8_toNat hwiEq (by omega)) hfit hbd8
-        (sep_focus_1_of_2 hm3) fun hdrBv hhdrDef => by
+      let InvIn : Tup Val [i64, i64] → Mem 64 → Prop := fun (curIn, pc, ()) mIn =>
+        ∃ wsIn,
+          wsIn.length = workWs.length ∧
+          pc.toNat ≤ fn.code.length ∧
+          curIn.toNat = instrStartOffSpec M fi.toNat pc.toNat ∧
+          (∀ idx, idx < mCap.toNat + fnWordOff M.fns fi.toNat + 1 → wsIn[idx]? = ws2[idx]?) ∧
+          (∀ idx, 2 * mCap.toNat ≤ idx → wsIn[idx]? = ws2[idx]?) ∧
+          (∀ pc' ins', pc' < pc.toNat → getInstr? fn.code pc' = some ins' →
+            wsIn[mCap.toNat + fnWordOff M.fns fi.toNat + 1 + pc']?.getD 0#64 =
+              BitVec.ofNat 64 (instrStartOffSpec M fi.toNat pc')) ∧
+          (array64 workPtr wsIn ⋆ R) mIn
+      c0_hfast_nogrp_nobound
+      refine wp_loop_inv InvIn (fun (_, pc, ()) _ => fn.code.length - pc.toNat)
+        (fun J2 hJ2 => ?_) (fun J2 (curIn, pc, ()) mIn hInvIn ihIn => ?_)
+      · apply hJ2
+        refine ⟨ws2, hLen2, Nat.zero_le _, ?_, fun _ _ => rfl, fun _ _ => rfl,
+          fun _ _ h => absurd h (Nat.not_lt_zero _), hm2⟩
+        change curStart.toNat = instrStartOffSpec M fi.toNat (0#64 : BitVec 64).toNat
+        simpa using hCurStart
+      · rcases hInvIn with ⟨wsIn, hLenIn, hpcLe, hcurInEq, hPresLo, hPresHi, hCodeIn, hmIn⟩
+        rw [Blocks.get_here]
         c0_hfast_nogrp_nobound
-        have hnaBv : (hdrBv &&& 0xFF) = BitVec.ofNat 64 fn.numArgs := by
-          apply BitVec.eq_of_toNat_eq
-          rw [bv64_and_u8_toNat', hhdrDef, hna, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hna64]
-        have hnrBv : (hdrBv >>> 8 &&& 0xFF) = BitVec.ofNat 64 fn.numRegs := by
-          apply BitVec.eq_of_toNat_eq
-          rw [bv64_shr8_u8_toNat', hhdrDef, hnr, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnr64]
-        have hclVal : (hdrBv >>> 32).toNat = fn.code.length := by
-          rw [bv64_lshr32_toNat', hhdrDef]; exact hcl
-        refine wp_call_jit_slot_disp hDisp ?_
-        simp only [Arg.val, show (hdrBv &&& 0xFF).toNat = fn.numArgs by
-          rw [bv64_and_u8_toNat', hhdrDef]; exact hna]
-        let curStart := cur + 38 + BitVec.ofNat 64 (slotDispBytesSpec fn.numArgs)
-        have hCurStart : curStart.toNat =
-            fnStartOffSpec (sfiWrap p) fi.toNat + fnPrologueBytesSpec fn :=
-          pass1_curStart_toNat hhdr htotLt hfn hcurEq
-        let codeStart := wordIdx + 1#64
-        have hcsEq : codeStart.toNat = fnWordOff p.fns fi.toNat + 1 := by
-          dsimp only [codeStart]
-          rw [BitVec.toNat_add, hwiEq, show (1#64 : BitVec 64).toNat = 1 from rfl]
-          exact Nat.mod_eq_of_lt (by omega)
-        let InvIn : Tup Val [i64, i64] → Mem 64 → Prop := fun (curIn, pc, ()) mIn =>
-          ∃ workWsIn,
-            workWsIn.length = workWs.length ∧
-            pc.toNat ≤ fn.code.length ∧
-            curIn.toNat = instrStartOffSpec (sfiWrap p) fi.toNat (wrapPcOf fn pc.toNat) ∧
-            (∀ idx, idx < 1 + fnWordOff p.fns fi.toNat + 1 →
-              workWsIn[idx]? = workWs3[idx]?) ∧
-            (∀ idx, 1 + totalW.toNat ≤ idx →
-              workWsIn[idx]? = workWs3[idx]?) ∧
-            (∀ pc', pc' < pc.toNat → ∀ ins', getInstr? fn.code pc' = some ins' →
-              workWsIn[1 + fnWordOff p.fns fi.toNat + 1 + pc']?.getD 0#64 =
-                BitVec.ofNat 64 (instrStartOffSpec (sfiWrap p) fi.toNat (wrapPcOf fn pc'))) ∧
-            (Eq (progBs.At modPtr) ⋆ array64 workPtr workWsIn ⋆ R) mIn
-        sym => fsteps; ftactic =>
-        refine wp_loop_inv InvIn (fun (_, pc, ()) _ => fn.code.length - pc.toNat)
-          (fun J2 hJ2 => ?_) (fun J2 (curIn, pc, ()) mIn hInvIn ihIn => ?_)
-        · apply hJ2
-          dsimp only [InvIn]
-          refine ⟨workWs3, hLen3, Nat.zero_le _, ?_, fun _ _ => rfl, fun _ _ => rfl,
-            fun _ h => absurd h (Nat.not_lt_zero _), hm3⟩
-          change curStart.toNat =
-            instrStartOffSpec (sfiWrap p) fi.toNat (wrapPcOf fn (0 : BitVec 64).toNat)
-          rw [show (0 : BitVec 64).toNat = 0 from rfl, hCurStart]
-          dsimp only [wrapPcOf]
-          by_cases hmod : moduleOkBool p = true
-          · simp only [hmod, ↓reduceIte, instrStartOffSpec_raw_zero hmod hfn]
-          · have hmodF : moduleOkBool p = false := Bool.eq_false_iff.mpr hmod
-            simp only [hmodF, Bool.false_eq_true, ↓reduceIte,
-              instrStartOffSpec_wrap_zero hhdr hmodF hfn]
-        · rcases hInvIn with
-            ⟨workWsIn, hLenIn, hpcLe, hcurInEq, hPresLo, hPresHi, hCodeIn, hmIn⟩
-          rw [Blocks.get_here]
+        · have hpcLt : pc.toNat < fn.code.length := by
+            have hc : pc.toNat < (ws2[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32).toNat := by
+              clear InvOut InvIn ih ihIn hFns1 hCode1 hPresLo hPresHi hCodeIn; assumption
+            omega
+          have hWIn : WsHolds wsIn M :=
+            wsHolds_of_eq_prefix hW2 (by omega) (fun i hi => hPresLo i (by omega))
+          let wiIn := codeStart + pc
+          have hwiInTo : wiIn.toNat = fnWordOff M.fns fi.toNat + 1 + pc.toNat := by
+            dsimp only [wiIn]
+            rw [BitVec.toNat_add, hcsEq, Nat.mod_eq_of_lt (by omega)]
+          have hmWiTo : (mCap + wiIn).toNat =
+              mCap.toNat + fnWordOff M.fns fi.toNat + 1 + pc.toNat := by
+            rw [BitVec.toNat_add, hwiInTo, Nat.mod_eq_of_lt (by omega)]; omega
+          have hmWiLt : mCap.toNat + fnWordOff M.fns fi.toNat + 1 + pc.toNat < wsIn.length := by
+            omega
+          refine wp_store_vm (mCap.toNat + fnWordOff M.fns fi.toNat + 1 + pc.toNat)
+            (bv64_mul8_addr hmWiTo (by omega)) hmWiLt hmIn fun mIn2 hmIn2 => ?_
+          let wsIn2 := wsIn.set (mCap.toNat + fnWordOff M.fns fi.toNat + 1 + pc.toNat) curIn
+          have hWIn2 : WsHolds wsIn2 M := wsHolds_set_ge hWIn (by omega)
+          obtain ⟨hwiInLt, _, hop, hdst, hs1, hs2, _, _⟩ := ws_instr_word hWIn2 hFits hfn hpcLt
           c0_hfast_nogrp_nobound
-          · have hpcLt : pc.toNat < fn.code.length := by
-              have hc : pc.toNat < (hdrBv >>> 32).toNat := by
-                clear InvOut InvIn ih ihIn hFns1 hCode1 hPresLo hPresHi hCodeIn hcurInEq; assumption
-              omega
-            obtain ⟨ins, hins⟩ := CoreVM.getInstr?_exists_of_lt hpcLt
-            have hwiLt : 1 + fnWordOff p.fns fi.toNat + 1 + pc.toNat < workWsIn.length := by omega
-            have hwiTo1 : (codeStart + pc).toNat = fnWordOff p.fns fi.toNat + 1 + pc.toNat := by
-              rw [BitVec.toNat_add, hcsEq, Nat.mod_eq_of_lt (by omega)]
-            have hwiTo2 : (1#64 + (codeStart + pc)).toNat =
-                1 + fnWordOff p.fns fi.toNat + 1 + pc.toNat := by
-              rw [BitVec.toNat_add, hwiTo1, show (1#64 : BitVec 64).toNat = 1 from rfl,
-                Nat.mod_eq_of_lt (by omega)]; omega
-            refine wp_store_array64_mid2 (bv64_mul8_addr hwiTo2 (by omega)) hwiLt hmIn
-              fun mIn2 hmIn2 => ?_
-            dsimp only [Arg.val] at hmIn2
-            let workWsNext := workWsIn.set (1 + fnWordOff p.fns fi.toNat + 1 + pc.toNat) curIn
-            have hbdW : 8 * (fnWordOff p.fns fi.toNat + 1 + pc.toNat) + 8 ≤ progBs.length := by
-              omega
-            refine wp_call_jit_load_le64 hLoad progBs (array64 workPtr workWsNext ⋆ R) modPtr
-              (8 * (fnWordOff p.fns fi.toNat + 1 + pc.toNat)) rfl
-              (bv64_mul8_toNat hwiTo1 (by omega))
-              hfit hbdW (sep_focus_1_of_2 hmIn2) fun wBv hwDef => ?_
-            c0_hfast_nogrp_nobound
-            have hwDec : decodeInstr0 wBv.toNat = ins := by
-              rw [hwDef]; exact (hcode pc.toNat ins hins).2
-            have hpcNext : (pc + 1).toNat = pc.toNat + 1 := by
-              rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]
-              exact Nat.mod_eq_of_lt (by omega)
-            have hstepInv : ∀ curNext mNext,
-                curNext.toNat = instrStartOffSpec (sfiWrap p) fi.toNat
-                  (wrapPcOf fn (pc.toNat + 1)) →
-                (Eq (progBs.At modPtr) ⋆ array64 workPtr workWsNext ⋆ R) mNext →
-                InvIn (curNext, pc + 1, ()) mNext := by
-              intro curNext mNext hcn hmNext
-              refine ⟨workWsNext, by simp [workWsNext, hLenIn], by rw [hpcNext]; omega,
-                by rw [hpcNext]; exact hcn, ?_, ?_, ?_, hmNext⟩
-              · intro idx hidx
-                rw [List.getElem?_set_ne (by omega), hPresLo idx hidx]
-              · intro idx hidx
-                rw [List.getElem?_set_ne (by omega), hPresHi idx hidx]
-              · intro pc' hpc' ins' hins'
+          refine wp_load_vm (fnWordOff M.fns fi.toNat + 1 + pc.toNat)
+            (bv64_mul8_addr hwiInTo (by omega)) hwiInLt hmIn2 fun wBv hwBv => ?_
+          subst hwBv
+          c0_hfast_nogrp_nobound
+          refine wp_call_jit_instr_bytes hIB ?_
+          dsimp only [Arg.val]
+          rw [hop, hdst, hs1, hs2]
+          c0_hfast_nogrp_nobound
+          have hpcNext : (pc + 1).toNat = pc.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hinsGet : getInstr? fn.code pc.toNat = some (fn.code[pc.toNat]'hpcLt) :=
+            getInstr?_of_lt hpcLt
+          have hstep := instrStartOffSpec_succ hfn hinsGet
+          have hleNext := instrStartOffSpec_le_total M fi.toNat (pc.toNat + 1)
+          have hcurNext : (curIn + BitVec.ofNat 64 (instrBytesSpec
+              { op := (fn.code[pc.toNat]'hpcLt).op, dst := (fn.code[pc.toNat]'hpcLt).dst,
+                src1 := (fn.code[pc.toNat]'hpcLt).src1, src2 := (fn.code[pc.toNat]'hpcLt).src2,
+                imm := 0 })).toNat = instrStartOffSpec M fi.toNat (pc.toNat + 1) := by
+            have hmk : instrBytesSpec
+                { op := (fn.code[pc.toNat]'hpcLt).op, dst := (fn.code[pc.toNat]'hpcLt).dst,
+                  src1 := (fn.code[pc.toNat]'hpcLt).src1, src2 := (fn.code[pc.toNat]'hpcLt).src2,
+                  imm := 0 } = instrBytesSpec (fn.code[pc.toNat]'hpcLt) := rfl
+            have h108 := instrBytesSpec_le_108 (fn.code[pc.toNat]'hpcLt)
+            simp only [hmk, BitVec.toNat_add, BitVec.toNat_ofNat, hcurInEq]
+            rw [Nat.mod_eq_of_lt (by omega : instrBytesSpec (fn.code[pc.toNat]'hpcLt) < 2 ^ 64),
+              ← hstep, Nat.mod_eq_of_lt (by omega)]
+          refine ihIn _ mIn2 (by dsimp only; rw [hpcNext]; omega)
+            ⟨wsIn2, by simp [wsIn2, hLenIn], by rw [hpcNext]; omega,
+              by rw [hpcNext]; exact hcurNext,
+              fun idx hidx => by
+                dsimp only [wsIn2]
+                rw [List.getElem?_set_ne (by omega)]; exact hPresLo idx hidx,
+              fun idx hidx => by
+                dsimp only [wsIn2]
+                rw [List.getElem?_set_ne (by omega)]; exact hPresHi idx hidx,
+              fun pc' ins' hpc' hins' => by
                 rw [hpcNext] at hpc'
                 by_cases heq : pc' = pc.toNat
                 · subst heq
-                  rw [List.getElem?_set_self hwiLt]
+                  dsimp only [wsIn2]
+                  rw [List.getElem?_set_self (by omega)]
                   simp only [Option.getD_some]
-                  apply BitVec.eq_of_toNat_eq
-                  rw [hcurInEq, BitVec.toNat_ofNat]
-                  have hlt : instrStartOffSpec (sfiWrap p) fi.toNat
-                      (wrapPcOf fn pc.toNat) < 2 ^ 64 :=
-                    Nat.lt_of_le_of_lt (instrStartOffSpec_le_total _ _ _) (by omega)
-                  exact (Nat.mod_eq_of_lt hlt).symm
+                  exact BitVec.eq_of_toNat_eq
+                    (by rw [hcurInEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+                      (Nat.lt_of_le_of_lt (instrStartOffSpec_le_total M fi.toNat pc.toNat) htot64)])
+                · dsimp only [wsIn2]
+                  rw [List.getElem?_set_ne (by omega)]
+                  exact hCodeIn pc' ins' (by omega) hins',
+              hmIn2⟩
+        · have hpcEnd : pc.toNat = fn.code.length := by
+            have hc : ¬ pc.toNat < (ws2[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32).toNat := by
+              clear InvOut InvIn ih ihIn hFns1 hCode1 hPresLo hPresHi hCodeIn; assumption
+            omega
+          c0_hfast_nogrp_nobound
+          have hfiNext : (fi + 1).toNat = fi.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hwiNext : (codeStart + (ws2[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32)).toNat =
+              fnWordOff M.fns (fi.toNat + 1) := by
+            rw [BitVec.toNat_add, hcsEq, hcl, Nat.mod_eq_of_lt (by omega)]
+            exact (fnWordOff_succ M.fns fi.toNat fn hfn).symm
+          have hWIn : WsHolds wsIn M :=
+            wsHolds_of_eq_prefix hW2 (by omega) (fun i hi => hPresLo i (by omega))
+          refine ih _ mIn (by dsimp only; rw [hfiNext]; omega)
+            ⟨wsIn, hLenIn, hWIn, by rw [hfiNext]; omega,
+              by rw [hfiNext]; exact hwiNext,
+              by rw [hfiNext, hcurInEq, hpcEnd, instrStartOffSpec_end hfn],
+              fun fi' hfi' => by
+                rw [hfiNext] at hfi'
+                rw [hPresHi _ (by omega)]
+                dsimp only [ws2]
+                by_cases heq : fi' = fi.toNat
+                · subst heq
+                  rw [List.getElem?_set_self (by omega)]
+                  simp only [Option.getD_some]
+                  exact BitVec.eq_of_toNat_eq
+                    (by rw [hcurEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
+                      (Nat.lt_of_le_of_lt (fnStartOffSpec_le_total M fi.toNat) htot64)])
                 · rw [List.getElem?_set_ne (by omega)]
-                  exact hCodeIn pc' (by omega) ins' hins'
-            let PNextCur : Tup Val [i64] → Mem 64 → Prop := fun (curNext, ()) mNext =>
-              curNext.toNat = instrStartOffSpec (sfiWrap p) fi.toNat
-                (wrapPcOf fn (pc.toNat + 1)) ∧
-              (Eq (progBs.At modPtr) ⋆ array64 workPtr workWsNext ⋆ R) mNext
-            refine wp_join_group PNextCur (fun Jg (curNext, ()) mNext hJg => ?_) (fun Jg hJg => ?_)
-            · rcases hJg with ⟨hcn, hmNext⟩; rw [Blocks.get_here]
-              c0_hfast_nogrp_nobound
-              exact ihIn _ _ (by dsimp only; rw [hpcNext]; omega)
-                (hstepInv curNext mNext hcn hmNext)
-            · by_cases hmod : moduleOkBool p = true
-              · have hwm0 : wrapMode = 0#64 := by simp [hwm, hmod]
-                c0_hfast_nogrp_nobound
-                · refine wp_call_jit_instr_bytes hIB ?_
-                  c0_hfast_nogrp_nobound
-                  apply hJg
-                  refine ⟨?_, hmIn2⟩
-                  · have hstepR := instrStartOffSpec_step_raw hmod hfn hins
-                    have hleTot : instrStartOffSpec (sfiWrap p) fi.toNat (pc.toNat + 1) ≤
-                        totalBytesSpec (sfiWrap p) := instrStartOffSpec_le_total _ _ _
-                    have hdecT := instrBytesSpec_decode_trunc wBv
-                    rw [hwDec] at hdecT
-                    dsimp only [wrapPcOf]
-                    simp only [hmod, ↓reduceIte, Arg.val]
-                    have hcurRaw : instrStartOffSpec (sfiWrap p) fi.toNat
-                        (wrapPcOf fn pc.toNat) = curIn.toNat := hcurInEq.symm
-                    dsimp only [wrapPcOf] at hcurRaw
-                    simp only [hmod, ↓reduceIte] at hcurRaw
-                    have hib90 := instrBytesSpec_le_90 ins
-                    have hib64 : instrBytesSpec ins < 2 ^ 64 := by omega
-                    rw [BitVec.toNat_add, hdecT, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt hib64, ← hcurRaw, ← hstepR]
-                    exact Nat.mod_eq_of_lt (by omega)
-                · exact absurd (by assumption : wrapMode ≠ 0#64) (by simp [hwm0])
-              · have hmodF : moduleOkBool p = false := Bool.eq_false_iff.mpr hmod
-                have hwm1 : wrapMode = 1#64 := by simp [hwm, hmodF]
-                c0_hfast_nogrp_nobound
-                · exact absurd (by assumption : wrapMode = 0#64) (by simp [hwm1])
-                · refine wp_join_group PNextCur
-                    (fun Js1 (cn, ()) m1 h1 => by
-                      rw [Blocks.get_here]; c0_hfast_nogrp_nobound; exact hJg _ _ h1)
-                    fun Js1 hJs1 => ?_
-                  refine wp_call_jit_instr_valid_raw hIV progBs p fn
-                    (array64 workPtr workWsNext ⋆ R) hv hnr64 hcl64 ?_ ?_ ?_ ?_ ?_
-                  · exact hnf
-                  · simpa only [Arg.val] using hnrBv
-                  · apply BitVec.eq_of_toNat_eq
-                    unfold Arg.val; dsimp only
-                    rw [hclVal, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hcl64]
-                  · exact sep_focus_1_of_2 hmIn2
-                  have hstepW := instrStartOffSpec_step_wrap hhdr hmodF hfn hins hpcLt
-                  have hcurW : instrStartOffSpec (sfiWrap p) fi.toNat
-                      (nthNat (pcMap p.fns fn) pc.toNat) = curIn.toNat := by
-                    have h := hcurInEq.symm
-                    simp only [wrapPcOf, hmodF, Bool.false_eq_true, ↓reduceIte] at h
-                    exact h
-                  have hleTot : instrStartOffSpec (sfiWrap p) fi.toNat
-                      (nthNat (pcMap p.fns fn) (pc.toNat + 1)) ≤ totalBytesSpec (sfiWrap p) :=
-                    instrStartOffSpec_le_total _ _ _
-                  by_cases hvalid : instrValidRaw p.fns fn ins = true
-                  · have hvalidW : instrValidRaw p.fns fn (decodeInstr0 wBv.toNat) = true := by
-                      rw [hwDec]; exact hvalid
-                    unfold Arg.val; dsimp only
-                    simp only [hvalidW, ↓reduceIte]
-                    have hchunk := wrapChunk_bytes_eq (fns := p.fns) (fn := fn)
-                      (pm := pcMap p.fns fn) hvalidW
-                    rw [hwDec] at hchunk
-                    c0_hfast_nogrp_nobound
-                    · exact absurd (by assumption : (1 : BitVec 64) = 0) (by decide)
-                    · refine wp_join_group PNextCur
-                        (fun Js2 (cn, ()) m2 h2 => by
-                          rw [Blocks.get_here]; c0_hfast_nogrp_nobound; exact hJs1 _ _ h2)
-                        fun Js2 hJs2 => ?_
-                      let PNotMem : Tup Val [] → Mem 64 → Prop := fun _ m3 =>
-                        ¬ (17 ≤ (wBv &&& 0xFF).toNat ∧ (wBv &&& 0xFF).toNat ≤ 22) ∧ m3 = mIn2
-                      refine wp_join_group PNotMem (fun Js3 _ m3 h3 => ?_) (fun Js3 hJs3 => ?_)
-                      · rcases h3 with ⟨hNotMem, hmEq3⟩; subst hmEq3; rw [Blocks.get_here]
-                        have hNotMemF : (17 ≤ (wBv &&& 0xFF).toNat ∧
-                            (wBv &&& 0xFF).toNat ≤ 22) = False := eq_false hNotMem
-                        refine wp_join_group PNextCur
-                          (fun Js4 (cn, ()) m4 h4 => by
-                            rw [Blocks.get_here]; c0_hfast_nogrp_nobound; exact hJs2 _ _ h4)
-                          fun Js4 hJs4 => ?_
-                        by_cases h25 : (wBv &&& 0xFF).toNat = 25
-                        · have h25Bv : (wBv &&& 0xFF) = (25 : BitVec 64) := by bv_omega
-                          simp only [h25, show (17 ≤ 25 ∧ 25 ≤ 22) = False by decide,
-                            ↓reduceIte] at hchunk
-                          c0_hfast_nogrp_nobound
-                          · refine wp_call_jit_instr_bytes hIB ?_
-                            c0_hfast_nogrp_nobound
-                            apply hJs4; refine ⟨?_, hmIn2⟩
-                            simp only [wrapPcOf, hmodF, Bool.false_eq_true,
-                              ↓reduceIte, Arg.val, h25]
-                            exact pass1_wrap_add2_toNat (a := 10) (by decide)
-                              (instrBytesSpec_mk_lt_64 _ _ _ _)
-                              (by rw [← hchunk, ← hcurW, ← hstepW]) hleTot htotLt
-                          · exact absurd h25Bv (by assumption)
-                        · have hne25Bv : (wBv &&& 0xFF) ≠ (25 : BitVec 64) := fun h =>
-                            h25 (by bv_omega)
-                          simp only [hNotMemF, ↓reduceIte, h25] at hchunk
-                          c0_hfast_nogrp_nobound
-                          · exact absurd (by assumption : (wBv &&& 0xFF) = (25 : BitVec 64))
-                              hne25Bv
-                          · refine wp_call_jit_instr_bytes hIB ?_
-                            c0_hfast_nogrp_nobound
-                            apply hJs4; refine ⟨?_, hmIn2⟩
-                            simp only [wrapPcOf, hmodF, Bool.false_eq_true, ↓reduceIte, Arg.val]
-                            have hib2_64 := instrBytesSpec_mk_lt_64
-                              (wBv &&& 0xFF).toNat (wBv >>> 8 &&& 0xFF).toNat
-                              (wBv >>> 16 &&& 0xFF).toNat (wBv >>> 24 &&& 0xFF).toNat
-                            rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hib2_64]
-                            rw [← hchunk, ← hcurW, ← hstepW]
-                            exact Nat.mod_eq_of_lt (by omega)
-                      · c0_hfast_nogrp_nobound
-                        · have hMem : 17 ≤ (wBv &&& 0xFF).toNat ∧
-                              (wBv &&& 0xFF).toNat ≤ 22 := by
-                            clear ih ihIn hchunk hstepW hcurW hFns1 hCode1
-                              hPresLo hPresHi hCodeIn
-                            have hle17 : (17 : BitVec 64) ≤ wBv &&& 0xFF := by assumption
-                            have hle22 : wBv &&& 0xFF ≤ (22 : BitVec 64) := by assumption
-                            bv_omega
-                          have hMemT : (17 ≤ (wBv &&& 0xFF).toNat ∧
-                              (wBv &&& 0xFF).toNat ≤ 22) = True := eq_true hMem
-                          simp only [hMemT, ↓reduceIte] at hchunk
-                          refine wp_call_jit_instr_bytes hIB ?_
-                          c0_hfast_nogrp_nobound
-                          refine wp_call_jit_instr_bytes hIB ?_
-                          c0_hfast_nogrp_nobound
-                          apply hJs2; refine ⟨?_, hmIn2⟩
-                          simp only [wrapPcOf, hmodF, Bool.false_eq_true, ↓reduceIte, Arg.val]
-                          exact pass1_wrap_add2_toNat (instrBytesSpec_mk_lt_64 _ _ _ _)
-                            (instrBytesSpec_mk_lt_64 _ _ _ _)
-                            (by
-                              have h0a : (0 : BitVec 64).toNat = 0 := rfl
-                              have h27 : (27 : BitVec 64).toNat = 27 := rfl
-                              rw [h0a, h27, ← hchunk, ← hcurW, ← hstepW]) hleTot htotLt
-                        · have hneg : ¬ wBv &&& 0xFF ≤ (22 : BitVec 64) := by assumption
-                          exact hJs3 () _ ⟨fun ⟨_, h2⟩ =>
-                            absurd (by bv_omega : wBv &&& 0xFF ≤ (22 : BitVec 64)) hneg, rfl⟩
-                        · have hneg : ¬ (17 : BitVec 64) ≤ wBv &&& 0xFF := by assumption
-                          exact hJs3 () _ ⟨fun ⟨h1, _⟩ =>
-                            absurd (by bv_omega : (17 : BitVec 64) ≤ wBv &&& 0xFF) hneg, rfl⟩
-                  · have hvalidF : instrValidRaw p.fns fn ins = false :=
-                      Bool.eq_false_iff.mpr hvalid
-                    have hvalidW : instrValidRaw p.fns fn (decodeInstr0 wBv.toNat) = false := by
-                      rw [hwDec]; exact hvalidF
-                    unfold Arg.val; dsimp only
-                    simp only [hvalidW, Bool.false_eq_true, ↓reduceIte]
-                    have hchunk := wrapChunk_bytes_invalid (fns := p.fns) (fn := fn)
-                      (pm := pcMap p.fns fn) hvalidF
-                    c0_hfast_nogrp_nobound
-                    · apply hJs1; refine ⟨?_, hmIn2⟩
-                      simp only [wrapPcOf, hmodF, Bool.false_eq_true, ↓reduceIte]
-                      rw [BitVec.toNat_add, show (5 : BitVec 64).toNat = 5 from rfl,
-                        ← hchunk, ← hcurW, ← hstepW]
-                      exact Nat.mod_eq_of_lt (by omega)
-                    · exact absurd (by assumption : (0 : BitVec 64) ≠ 0) (by decide)
-          · have hpcEnd : pc.toNat = fn.code.length := by
-              have hc : ¬ pc.toNat < (hdrBv >>> 32).toNat := by
-                clear InvOut InvIn ih ihIn hFns1 hCode1 hPresLo hPresHi hCodeIn hcurInEq; assumption
-              omega
-            let PAfterTrap : Tup Val [i64] → Mem 64 → Prop := fun (curFnEnd, ()) mAfter =>
-              curFnEnd.toNat = fnStartOffSpec (sfiWrap p) (fi.toNat + 1) ∧
-              (Eq (progBs.At modPtr) ⋆ array64 workPtr workWsIn ⋆ R) mAfter
-            refine wp_join_group PAfterTrap (fun Jt (curFnEnd, ()) mAfter hJt => ?_)
-              (fun Jt hJt => ?_)
-            · rcases hJt with ⟨hce, hmAfter⟩; rw [Blocks.get_here]
-              c0_hfast_nogrp_nobound
-              have hwiNext : (codeStart + (hdrBv >>> 32)).toNat =
-                  fnWordOff p.fns (fi.toNat + 1) := by
-                rw [BitVec.toNat_add, hcsEq, hclVal, Nat.mod_eq_of_lt (by omega)]
-                simp only [fnWordOff_eq_coreVM']
-                exact (CoreVM.fnWordOff_succ p.fns fi.toNat fn hfn).symm
-              have hfiNext : (fi + 1).toNat = fi.toNat + 1 := by
-                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl]
-                exact Nat.mod_eq_of_lt (by omega)
-              refine ih (curFnEnd, codeStart + (hdrBv >>> 32), fi + 1, ()) mAfter
-                (by dsimp only; rw [hfiNext]; omega)
-                ⟨workWsIn, hLenIn, by rw [hfiNext]; omega,
-                 by dsimp only [codeStart] at hwiNext ⊢; rw [hwiNext, hfiNext],
-                 by rw [hfiNext]; exact hce,
-                 by simpa only [hfiNext] using
-                   pass1_outer_fns_pres htotLt rfl rfl hPresHi (by omega) hidx1Lt hcurEq hFns1,
-                 by simpa only [hfiNext] using
-                   pass1_outer_code_pres hv' rfl rfl hPresLo hwiEq hfn hoffLe htwNat
-                     (fun pc' hpc' ins' hins' => hCodeIn pc' (hpcEnd ▸ hpc') ins' hins')
-                     hCode1,
-                 hmAfter⟩
-            · by_cases hmod : moduleOkBool p = true
-              · have hwm0 : wrapMode = 0#64 := by simp [hwm, hmod]
-                c0_hfast_nogrp_nobound
-                · exact absurd (by assumption : wrapMode ≠ 0#64) (by simp [hwm0])
-                · apply hJt; refine ⟨?_, hmIn⟩
-                  rw [hcurInEq, hpcEnd]
-                  dsimp only [wrapPcOf]; simp only [hmod, ↓reduceIte]
-                  exact instrStartOffSpec_end_raw hmod hfn
-              · have hmodF : moduleOkBool p = false := Bool.eq_false_iff.mpr hmod
-                have hwm1 : wrapMode = 1#64 := by simp [hwm, hmodF]
-                c0_hfast_nogrp_nobound
-                · apply hJt; refine ⟨?_, hmIn⟩
-                  have hStep := instrStartOffSpec_end_wrap hhdr hmodF hfn
-                  have hleTot : fnStartOffSpec (sfiWrap p) (fi.toNat + 1) ≤
-                      totalBytesSpec (sfiWrap p) :=
-                    fnStartOffAuxSpec_le_total jitEntryStubBytesSpec (sfiWrap p).fns _
-                  rw [BitVec.toNat_add, show (5 : BitVec 64).toNat = 5 from rfl, hcurInEq, hpcEnd]
-                  simp only [wrapPcOf, hmodF, Bool.false_eq_true, ↓reduceIte]
-                  rw [hStep]
-                  exact Nat.mod_eq_of_lt (by omega)
-                · exact absurd (by assumption : wrapMode = 0#64) (by simp [hwm1])
-    · have hfiEnd : fi.toNat = p.fns.length := by
-        have hc : ¬ fi.toNat < numFns.toNat := by
-          clear InvOut ih hFns1 hCode1 hcurEq hwiEq; assumption
+                  exact hFns1 fi' (by omega),
+              fun fi' fn' pc' ins' hfi' hfn' hins' => by
+                rw [hfiNext] at hfi'
+                by_cases heq : fi' = fi.toNat
+                · subst heq
+                  have hfnEq : fn' = fn := Option.some.inj (hfn'.symm.trans hfn)
+                  subst hfnEq
+                  have hpc'Lt : pc' < fn'.code.length := by
+                    have hgo : ∀ code k, getInstr? code k = some ins' → k < code.length := by
+                      intro code; induction code with
+                      | nil => intro k hk; cases hk
+                      | cons _ _ ihk =>
+                        intro k hk; cases k with
+                        | zero => simp
+                        | succ k' => simp; exact ihk k' hk
+                    exact hgo fn'.code pc' hins'
+                  exact hCodeIn pc' ins' (by omega) hins'
+                · have hpc'Lt : pc' < fn'.code.length := by
+                    have hgo : ∀ code k, getInstr? code k = some ins' → k < code.length := by
+                      intro code; induction code with
+                      | nil => intro k hk; cases hk
+                      | cons _ _ ihk =>
+                        intro k hk; cases k with
+                        | zero => simp
+                        | succ k' => simp; exact ihk k' hk
+                    exact hgo fn'.code pc' hins'
+                  have hltW := fnWordOff_lt_of_lt (by omega : fi' < fi.toNat) hfn' hpc'Lt
+                  rw [hPresLo _ (by omega)]
+                  dsimp only [ws2]
+                  have hbdW : fnWordOff M.fns fi' + 1 + pc' < (encodeMod0Words M).length :=
+                    (ws_instr_word hW1 hFits hfn' hpc'Lt).2.1
+                  rw [List.getElem?_set_ne (by omega)]
+                  exact hCode1 fi' fn' pc' ins' (by omega) hfn' hins',
+              hmIn⟩
+    · have hfiEnd : fi.toNat = M.fns.length := by
+        have hc : ¬ fi.toNat < numFns.toNat := by clear InvOut ih hFns1 hCode1; assumption
         omega
+      have hcurTot : cur = BitVec.ofNat 64 (totalBytesSpec M) :=
+        BitVec.eq_of_toNat_eq (by
+          rw [hcurEq, hfiEnd, fnStartOffSpec_len, BitVec.toNat_ofNat, Nat.mod_eq_of_lt htot64])
+      rw [hcurTot]
+      refine hPost ws1 m1 hLen1 ⟨hW1, hmCapGe, by omega,
+        fun fi' hfi' => hFns1 fi' (by omega),
+        fun fi' fn' pc' ins' hfn' hins' => hCode1 fi' fn' pc' ins'
+          (by rw [hfiEnd]; exact getFn?_lt_length hfn') hfn' hins'⟩ hm1
+
+/-! ## 3. FrameCalc WP Proof for `jit_x64_pass2` (Strictly Linear `O(m_words)`) -/
+
+theorem jit_x64_pass2_wp (Γ : Env)
+    (hES : Γ.Has "jit_emit_entry_stub" jitEmitEntryStubSpec)
+    (hFP : Γ.Has "jit_emit_fn_prologue" jitEmitFnPrologueSpec)
+    (hEI : Γ.Has "jit_emit_instr" jitEmitInstrSpec) :
+    ∀ xs m Q X, jitX64Pass2Spec xs m Q X → Func.wp Γ jit_x64_pass2_body xs m Q X := by
+  rintro ⟨workPtr, mCap, outPtr, ⟨⟩⟩ m Q X
+    ⟨M, outBs, workWs, R, hM, hP1, htotMax, hout64, hfitOut, hw64, hm, hPost⟩
+  rcases hP1 with ⟨hW, hmCapGe, h2mCap, hFnTab, hInTab⟩
+  have hFits := hM.2
+  have htotLen : (specLowerModBytes M).length = totalBytesSpec M := specLowerModBytes_length M
+  have htot64 : totalBytesSpec M < 2 ^ 64 := by dsimp only [jitMaxBytesSpec] at htotMax; omega
+  obtain ⟨h0Hi, h1Lo, h1Hi, hws2⟩ := ws_hdr_01 hW hFits
+  have hnfLt : M.fns.length < 2 ^ 64 := by
+    have := hFits.2.2.1; dsimp only [u32Mod] at this; omega
+  have hout32 : M.outLen < 2 ^ 64 := by
+    have := hFits.1; dsimp only [u32Mod] at this; omega
+  have hmd32 : M.maxDepth < 2 ^ 64 := by
+    have := hFits.2.1; dsimp only [u32Mod] at this; omega
+  unfold Func.wp jit_x64_pass2_body
+  c0_hfast_nogrp_nobound
+  refine wp_load_vm_sep2 0 (by simp) (by omega) hm fun w0 hw0 => ?_
+  subst hw0
+  c0_hfast_nogrp_nobound
+  refine wp_load_vm_sep2 1 (by simp <;> decide) (by omega) hm fun w1 hw1 => ?_
+  subst hw1
+  c0_hfast_nogrp_nobound
+  rw [h0Hi, h1Lo, h1Hi]
+  have h227Le : jitEntryStubBytesSpec ≤ outBs.length := by
+    have : jitEntryStubBytesSpec ≤ totalBytesSpec M := by unfold totalBytesSpec; omega
+    omega
+  refine ⟨_, X, hES _ m _ X ⟨outBs, array64 workPtr workWs ⋆ R, hout64, h227Le,
+    by dsimp only [Arg.val]; framecalc using hm, fun m0 hm0 => ?_⟩,
+    fun _ _ h => h, fun _ _ _ _ h => h⟩
+  dsimp only [Arg.val] at hm0 ⊢
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hout32,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmd32] at hm0
+  let InvOut : Tup Val [i64, i64, i64] → Mem 64 → Prop := fun (pos, wi, fi, ()) m1 =>
+    ∃ bs : List UInt8,
+      fi.toNat ≤ M.fns.length ∧
+      wi.toNat = fnWordOff M.fns fi.toNat ∧
+      pos.toNat = fnStartOffSpec M fi.toNat ∧
+      bs.length = pos.toNat ∧
+      specLowerModBytes M = bs ++ specLowerFnsBytes M fi.toNat pos.toNat (M.fns.drop fi.toNat) ∧
+      (Eq ((spliceBytes outBs 0 bs).At outPtr) ⋆ array64 workPtr workWs ⋆ R) m1
+  c0_hfast_nogrp_nobound
+  refine wp_loop_inv InvOut (fun (_, _, fi, ()) _ => M.fns.length - fi.toNat)
+    (fun J hJ => ?_) (fun J (pos, wi, fi, ()) m1 hInv ih => ?_)
+  · apply hJ
+    have h227Nat : (BitVec.ofNat 64 jitEntryStubBytesSpec).toNat = 227 := by decide
+    refine ⟨specEntryStubBytes M.outLen M.maxDepth, Nat.zero_le _,
+      by dsimp only [Arg.val]
+         rw [show (2 : BitVec 64).toNat = 2 from rfl,
+          show (0 : BitVec 64).toNat = 0 from rfl, fnWordOff_zero],
+      by dsimp only [Arg.val]
+         rw [h227Nat, show (0 : BitVec 64).toNat = 0 from rfl]
+         unfold fnStartOffSpec; cases M.fns <;> rfl,
+      by dsimp only [Arg.val]
+         rw [specEntryStubBytes_length, h227Nat],
+      by dsimp only [Arg.val]
+         rw [show (0 : BitVec 64).toNat = 0 from rfl, h227Nat, List.drop_zero]; rfl,
+      by framecalc using hm0⟩
+  · rcases hInv with ⟨bs, hfiLe, hwiEq, hposEq, hbsLen, hsplit, hm1⟩
+    rw [Blocks.get_here]
+    c0_hfast_nogrp_nobound
+    · have hfiLt : fi.toNat < M.fns.length := by
+        have hc : fi.toNat < (BitVec.ofNat 64 M.fns.length).toNat := by
+          clear InvOut ih hsplit; assumption
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnfLt] at hc; exact hc
+      obtain ⟨fn, hfn⟩ := getFn?_exists_of_lt hfiLt
+      obtain ⟨hwiLt, hendLe, hna, hnr, hcl⟩ := ws_hdr_word hW hFits hfn
+      refine wp_load_vm_sep2 (fnWordOff M.fns fi.toNat) (bv64_mul8_addr hwiEq (by omega)) hwiLt hm1
+        fun hdrBv hhdr => ?_
+      subst hhdr
       c0_hfast_nogrp_nobound
-      have hcurTarget : cur = BitVec.ofNat 64 (totalBytesSpec (sfiWrap p)) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [hcurEq, hfiEnd, ← sfiWrap_fns_length hhdr, fnStartOffSpec_len, BitVec.toNat_ofNat]
-        exact (Nat.mod_eq_of_lt (by omega)).symm
-      rw [hcurTarget]
-      apply hQ workWs1 m' hLen1
-      · refine ⟨by omega, ?_, ?_⟩
-        · intro fi' hfi'
-          have := hFns1 fi' (by omega)
-          rw [htwNat] at this; exact this
-        · intro fi' fn' pc' ins' hfn' hins'
-          have hfi'Lt : fi' < p.fns.length := CoreVM.getFn?_lt_length hfn'
-          exact hCode1 fi' fn' pc' ins' (hfiEnd ▸ hfi'Lt) hfn' hins'
-      · exact hm1
+      have hdropFn : M.fns.drop fi.toNat = fn :: M.fns.drop (fi.toNat + 1) :=
+        drop_getFn?_cons hfn
+      rw [hdropFn] at hsplit
+      simp only [specLowerFnsBytes, specLowerFnBytes, ← List.append_assoc] at hsplit
+      have hproLen : (specFnPrologueBytes fn.numArgs fn.numRegs).length = fnPrologueBytesSpec fn :=
+        specFnPrologueBytes_length fn.numArgs fn.numRegs
+      have hsp1Len : (spliceBytes outBs 0 bs).length = outBs.length :=
+        spliceBytes_length (by
+          rw [Nat.zero_add, hbsLen, hposEq]
+          have := fnStartOffSpec_le_total M fi.toNat
+          omega)
+      have hproFit : pos.toNat + (specFnPrologueBytes fn.numArgs fn.numRegs).length ≤
+          (spliceBytes outBs 0 bs).length := by
+        rw [hsp1Len, hposEq, hproLen]
+        have := instrStartOffSpec_le_total M fi.toNat 0
+        rw [instrStartOffSpec_zero hfn] at this; omega
+      refine ⟨_, X, hFP _ m1 _ X ⟨spliceBytes outBs 0 bs, array64 workPtr workWs ⋆ R,
+        by omega, by dsimp only [Arg.val]; rw [hna, hnr]; exact hproFit,
+        by dsimp only [Arg.val]; framecalc using hm1, fun m2 hm2 => ?_⟩,
+        fun _ _ h => h, fun _ _ _ _ h => h⟩
+      dsimp only [Arg.val] at hm2 ⊢
+      rw [hna, hnr] at hm2 ⊢
+      let bs1 := bs ++ specFnPrologueBytes fn.numArgs fn.numRegs
+      have hsp2 : spliceBytes (spliceBytes outBs 0 bs) pos.toNat
+          (specFnPrologueBytes fn.numArgs fn.numRegs) = spliceBytes outBs 0 bs1 := by
+        rw [← hbsLen, show bs.length = 0 + bs.length from (Nat.zero_add _).symm]
+        exact spliceBytes_spliceBytes (by rw [Nat.zero_add, hbsLen, ← hsp1Len]; exact hproFit)
+      rw [hsp2] at hm2
+      let posStart := pos + BitVec.ofNat 64 (specFnPrologueBytes fn.numArgs fn.numRegs).length
+      have hposStart : posStart.toNat = instrStartOffSpec M fi.toNat 0 := by
+        have hd4 := slotDispBytesSpec_le_4 fn.numArgs
+        have hle := instrStartOffSpec_le_total M fi.toNat 0
+        rw [instrStartOffSpec_zero hfn] at hle ⊢
+        dsimp only [posStart, fnPrologueBytesSpec] at *
+        simp only [BitVec.toNat_add, BitVec.toNat_ofNat, hposEq, hproLen]
+        omega
+      let codeStart := wi + 1
+      have hcsEq : codeStart.toNat = fnWordOff M.fns fi.toNat + 1 := by
+        dsimp only [codeStart]
+        rw [BitVec.toNat_add, hwiEq, show (1 : BitVec 64).toNat = 1 from rfl,
+          Nat.mod_eq_of_lt (by omega)]
+      let InvIn : Tup Val [i64, i64] → Mem 64 → Prop := fun (posIn, pc, ()) mIn =>
+        ∃ bsIn : List UInt8,
+          pc.toNat ≤ fn.code.length ∧
+          posIn.toNat = instrStartOffSpec M fi.toNat pc.toNat ∧
+          bsIn.length = posIn.toNat ∧
+          specLowerModBytes M =
+            bsIn ++ specLowerCodeBytes M fi.toNat posIn.toNat (fn.code.drop pc.toNat) ++
+              specLowerFnsBytes M (fi.toNat + 1) (fnStartOffSpec M (fi.toNat + 1))
+                (M.fns.drop (fi.toNat + 1)) ∧
+          (Eq ((spliceBytes outBs 0 bsIn).At outPtr) ⋆ array64 workPtr workWs ⋆ R) mIn
+      c0_hfast_nogrp_nobound
+      refine wp_loop_inv InvIn (fun (_, pc, ()) _ => fn.code.length - pc.toNat)
+        (fun J2 hJ2 => ?_) (fun J2 (posIn, pc, ()) mIn hInvIn ihIn => ?_)
+      · apply hJ2
+        refine ⟨bs1, Nat.zero_le _,
+          by change posStart.toNat = instrStartOffSpec M fi.toNat (0 : BitVec 64).toNat
+             simpa using hposStart,
+          by change bs1.length = posStart.toNat
+             rw [hposStart, instrStartOffSpec_zero hfn]
+             simp only [bs1, List.length_append, hbsLen, hposEq, hproLen],
+          by change specLowerModBytes M = bs1 ++ specLowerCodeBytes M fi.toNat posStart.toNat
+               (fn.code.drop (0 : BitVec 64).toNat) ++ _
+             rw [show (0 : BitVec 64).toNat = 0 from rfl, List.drop_zero, hposStart,
+               instrStartOffSpec_zero hfn, fnStartOffSpec_succ hfn, ← hposEq]
+             exact hsplit,
+          by framecalc using hm2⟩
+      · rcases hInvIn with ⟨bsIn, hpcLe, hposInEq, hbsInLen, hsplitIn, hmIn⟩
+        rw [Blocks.get_here]
+        c0_hfast_nogrp_nobound
+        · have hpcLt : pc.toNat < fn.code.length := by
+            have hc : pc.toNat < (workWs[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32).toNat := by
+              clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+            omega
+          let wiIn := codeStart + pc
+          have hwiInTo : wiIn.toNat = fnWordOff M.fns fi.toNat + 1 + pc.toNat := by
+            dsimp only [wiIn]; rw [BitVec.toNat_add, hcsEq, Nat.mod_eq_of_lt (by omega)]
+          obtain ⟨hwiInLt, _, hop, _, _, _, himm, hdecW⟩ := ws_instr_word hW hFits hfn hpcLt
+          refine wp_load_vm_sep2 (fnWordOff M.fns fi.toNat + 1 + pc.toNat)
+            (bv64_mul8_addr hwiInTo (by omega)) hwiInLt hmIn fun wBv hwBv => ?_
+          subst hwBv
+          let ins := fn.code[pc.toNat]'hpcLt
+          have hinsGet : getInstr? fn.code pc.toNat = some ins := getInstr?_of_lt hpcLt
+          c0_hfast_nogrp_nobound
+          let PJump : Tup Val [i64] → Mem 64 → Prop := fun (jtgt, ()) m' =>
+            (ins.op = 23 ∨ ins.op = 24 → jtgt.toNat = instrStartOffSpec M fi.toNat ins.imm) ∧
+            m' = mIn
+          refine wp_join_group PJump (fun Jj (jtgt, ()) mj hJj => ?_) (fun Jj hJj => ?_)
+          · rcases hJj with ⟨hjtgt, hmj⟩
+            subst mj
+            rw [Blocks.get_here]
+            c0_hfast_nogrp_nobound
+            let PCall : Tup Val [i64] → Mem 64 → Prop := fun (ctgt, ()) m' =>
+              (ins.op = 25 → ctgt.toNat = fnStartOffSpec M ins.imm) ∧ m' = mIn
+            refine wp_join_group PCall (fun Jc (ctgt, ()) mc hJc => ?_) (fun Jc hJc => ?_)
+            · rcases hJc with ⟨hctgt, hmc⟩
+              subst mc
+              rw [Blocks.get_here]
+              c0_hfast_nogrp_nobound
+              have hinsEq : specInstrBytes posIn.toNat ins jtgt.toNat ctgt.toNat =
+                  specInstrBytes posIn.toNat ins (instrStartOffSpec M fi.toNat ins.imm)
+                    (fnStartOffSpec M ins.imm) :=
+                specInstrBytes_irrel posIn.toNat ins _ _ _ _ hjtgt hctgt
+              have hdropIns : fn.code.drop pc.toNat = ins :: fn.code.drop (pc.toNat + 1) :=
+                drop_getInstr?_cons hinsGet
+              rw [hdropIns] at hsplitIn
+              simp only [specLowerCodeBytes, ← List.append_assoc] at hsplitIn
+              have hinsLen : (specInstrBytes posIn.toNat ins jtgt.toNat ctgt.toNat).length =
+                  instrBytesSpec ins := by
+                rw [hinsEq, specInstrBytes_length]
+              have hspInLen : (spliceBytes outBs 0 bsIn).length = outBs.length :=
+                spliceBytes_length (by
+                  rw [Nat.zero_add, hbsInLen, hposInEq]
+                  have := instrStartOffSpec_le_total M fi.toNat pc.toNat
+                  omega)
+              have hstep := instrStartOffSpec_succ hfn hinsGet
+              have hleNext := instrStartOffSpec_le_total M fi.toNat (pc.toNat + 1)
+              have hinsFit : posIn.toNat +
+                  (specInstrBytes posIn.toNat (decodeInstr0
+                    (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64).toNat)
+                    jtgt.toNat ctgt.toNat).length ≤ (spliceBytes outBs 0 bsIn).length := by
+                rw [hdecW, hinsLen, hspInLen, hposInEq]; omega
+              refine ⟨_, X, hEI _ mIn _ X ⟨spliceBytes outBs 0 bsIn, array64 workPtr workWs ⋆ R,
+                by omega, by dsimp only [Arg.val]; exact hinsFit,
+                by dsimp only [Arg.val]; framecalc using hmIn, fun mIn2 hmIn2 => ?_⟩,
+                fun _ _ h => h, fun _ _ _ _ h => h⟩
+              dsimp only [Arg.val] at hmIn2 ⊢
+              rw [hdecW, hinsEq] at hmIn2 ⊢
+              let bsIn2 := bsIn ++ specInstrBytes posIn.toNat ins
+                (instrStartOffSpec M fi.toNat ins.imm) (fnStartOffSpec M ins.imm)
+              have hspIn2 : spliceBytes (spliceBytes outBs 0 bsIn) posIn.toNat
+                  (specInstrBytes posIn.toNat ins (instrStartOffSpec M fi.toNat ins.imm)
+                    (fnStartOffSpec M ins.imm)) = spliceBytes outBs 0 bsIn2 := by
+                have h := spliceBytes_spliceBytes (outBs := outBs) (pos := 0) (bs1 := bsIn)
+                  (bs2 := specInstrBytes posIn.toNat ins (instrStartOffSpec M fi.toNat ins.imm)
+                    (fnStartOffSpec M ins.imm))
+                  (by rw [Nat.zero_add, hbsInLen, specInstrBytes_length, hposInEq, ← hstep]; omega)
+                simpa only [Nat.zero_add, hbsInLen] using h
+              rw [hspIn2] at hmIn2
+              c0_hfast_nogrp_nobound
+              have hpcNext : (pc + 1).toNat = pc.toNat + 1 := by
+                rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+                  Nat.mod_eq_of_lt (by omega)]
+              have hposNext : (posIn + BitVec.ofNat 64 (specInstrBytes posIn.toNat ins
+                  (instrStartOffSpec M fi.toNat ins.imm) (fnStartOffSpec M ins.imm)).length).toNat =
+                  instrStartOffSpec M fi.toNat (pc.toNat + 1) := by
+                have h108 := instrBytesSpec_le_108 ins
+                simp only [specInstrBytes_length, BitVec.toNat_add, BitVec.toNat_ofNat, hposInEq]
+                rw [Nat.mod_eq_of_lt (by omega : instrBytesSpec ins < 2 ^ 64),
+                  ← hstep, Nat.mod_eq_of_lt (by omega)]
+              refine ihIn _ mIn2 (by dsimp only; rw [hpcNext]; omega)
+                ⟨bsIn2, by rw [hpcNext]; omega, by rw [hpcNext]; exact hposNext,
+                  by rw [hposNext, hstep]; simp only [bsIn2, List.length_append, hbsInLen,
+                    hposInEq, specInstrBytes_length],
+                  by rw [hpcNext, hposNext, hstep, ← hposInEq]; exact hsplitIn,
+                  by framecalc using hmIn2⟩
+            · -- `if (op == 25)`
+              c0_hfast_nogrp_nobound
+              · have h25 : ins.op = 25 := by
+                  have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                      255) = 25 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                  have := congrArg BitVec.toNat hc
+                  rw [hop] at this; exact this
+                have himmLt : ins.imm < M.fns.length := call_imm_lt_of_moduleOk hM.1 hfn hinsGet h25
+                have hidxCTo : (2 * mCap +
+                    (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 >>> 32)).toNat =
+                    2 * mCap.toNat + ins.imm := by
+                  dsimp only [ins] at himmLt ⊢
+                  change (2#64 * mCap + _).toNat = _
+                  simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, himm]
+                  omega
+                refine wp_load_vm_sep2 (2 * mCap.toNat + ins.imm)
+                  (bv64_mul8_addr hidxCTo (by dsimp only [ins] at himmLt ⊢; omega))
+                  (by dsimp only [ins] at himmLt ⊢; omega) hmIn fun cv hcv => ?_
+                subst hcv
+                c0_hfast_nogrp_nobound
+                apply hJc
+                refine ⟨fun _ => ?_, rfl⟩
+                rw [hFnTab ins.imm himmLt, BitVec.toNat_ofNat,
+                  Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (fnStartOffSpec_le_total M ins.imm) htot64)]
+              · apply hJc
+                refine ⟨fun h25 => ?_, rfl⟩
+                exfalso
+                have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                    255) ≠ 25 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                exact hc (BitVec.eq_of_toNat_eq (by rw [hop, h25]; rfl))
+          · -- `if (op == 23 || op == 24)` (inner short-circuit join `Jt`)
+            refine wp_join_group (fun _ m' => (ins.op = 23 ∨ ins.op = 24) ∧ m' = mIn)
+              (fun Jt _ mt ⟨hop2324, hmt⟩ => ?_) (fun Jt hJt => ?_)
+            · subst mt
+              rw [Blocks.get_here]
+              c0_hfast_nogrp_nobound
+              have himmLt : ins.imm < fn.code.length :=
+                jmp_imm_lt_of_moduleOk hM.1 hfn hinsGet hop2324
+              have hidxJTo : (mCap + codeStart +
+                  (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 >>> 32)).toNat =
+                  mCap.toNat + fnWordOff M.fns fi.toNat + 1 + ins.imm := by
+                dsimp only [ins] at himmLt ⊢
+                simp only [BitVec.toNat_add, hcsEq, himm]
+                omega
+              refine wp_load_vm_sep2 (mCap.toNat + fnWordOff M.fns fi.toNat + 1 + ins.imm)
+                (bv64_mul8_addr hidxJTo (by dsimp only [ins] at himmLt ⊢; omega))
+                (by dsimp only [ins] at himmLt ⊢; omega) hmIn fun jv hjv => ?_
+              subst hjv
+              c0_hfast_nogrp_nobound
+              apply hJj
+              refine ⟨fun _ => ?_, rfl⟩
+              rw [hInTab fi.toNat fn ins.imm _ hfn (getInstr?_of_lt himmLt), BitVec.toNat_ofNat,
+                Nat.mod_eq_of_lt
+                  (Nat.lt_of_le_of_lt (instrStartOffSpec_le_total M fi.toNat ins.imm) htot64)]
+            · c0_hfast_nogrp_nobound
+              · have h23 : ins.op = 23 := by
+                  have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                      255) = 23 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                  have := congrArg BitVec.toNat hc; rw [hop] at this; exact this
+                exact hJt () mIn ⟨Or.inl h23, rfl⟩
+              · have h24 : ins.op = 24 := by
+                  have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                      255) = 24 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                  have := congrArg BitVec.toNat hc; rw [hop] at this; exact this
+                exact hJt () mIn ⟨Or.inr h24, rfl⟩
+              · apply hJj
+                refine ⟨fun h2324 => ?_, rfl⟩
+                exfalso
+                rcases h2324 with h23 | h24
+                · have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                      255) ≠ 23 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                  exact hc (BitVec.eq_of_toNat_eq (by rw [hop, h23]; rfl))
+                · have hc : (workWs[fnWordOff M.fns fi.toNat + 1 + pc.toNat]?.getD 0#64 &&&
+                      255) ≠ 24 := by clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+                  exact hc (BitVec.eq_of_toNat_eq (by rw [hop, h24]; rfl))
+        · have hpcEnd : pc.toNat = fn.code.length := by
+            have hc : ¬ pc.toNat < (workWs[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32).toNat := by
+              clear InvOut InvIn ih ihIn hsplit hsplitIn; assumption
+            omega
+          c0_hfast_nogrp_nobound
+          have hfiNext : (fi + 1).toNat = fi.toNat + 1 := by
+            rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl,
+              Nat.mod_eq_of_lt (by omega)]
+          have hwiNext : (codeStart + (workWs[fnWordOff M.fns fi.toNat]?.getD 0#64 >>> 32)).toNat =
+              fnWordOff M.fns (fi.toNat + 1) := by
+            rw [BitVec.toNat_add, hcsEq, hcl, Nat.mod_eq_of_lt (by omega)]
+            exact (fnWordOff_succ M.fns fi.toNat fn hfn).symm
+          have hposEnd : posIn.toNat = fnStartOffSpec M (fi.toNat + 1) := by
+            rw [hposInEq, hpcEnd, instrStartOffSpec_end hfn]
+          rw [hpcEnd, List.drop_length, specLowerCodeBytes, List.append_nil] at hsplitIn
+          refine ih _ mIn (by dsimp only; rw [hfiNext]; omega)
+            ⟨bsIn, by rw [hfiNext]; omega, by rw [hfiNext]; exact hwiNext,
+              by rw [hfiNext]; exact hposEnd, hbsInLen,
+              by rw [hfiNext, hposEnd]; exact hsplitIn, hmIn⟩
+    · have hfiEnd : fi.toNat = M.fns.length := by
+        have hc : ¬ fi.toNat < (BitVec.ofNat 64 M.fns.length).toNat := by
+          clear InvOut ih hsplit; assumption
+        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnfLt] at hc; omega
+      rw [hfiEnd, List.drop_length, specLowerFnsBytes, List.append_nil] at hsplit
+      have hposEnd : pos = BitVec.ofNat 64 (specLowerModBytes M).length :=
+        BitVec.eq_of_toNat_eq (by
+          rw [htotLen, hposEq, hfiEnd, fnStartOffSpec_len, BitVec.toNat_ofNat,
+            Nat.mod_eq_of_lt htot64])
+      rw [← hsplit] at hm1
+      rw [hposEnd]
+      exact hPost m1 hm1
+
+/-! ## 4. Top-Level Stage T2 6-Arg `jit_x64_emit_lqb0` WP Proof -/
+
+theorem jit_x64_emit_lqb0_wp (Γ : Env)
+    (hMat : Γ.Has "sfi_materialize_mod" sfiMaterializeModSpec)
+    (hP1 : Γ.Has "jit_x64_pass1" jitX64Pass1Spec)
+    (hP2 : Γ.Has "jit_x64_pass2" jitX64Pass2Spec) :
+    ∀ xs m Q X, jitX64EmitLqb0Spec xs m Q X → Func.wp Γ jit_x64_emit_lqb0_body xs m Q X := by
+  rintro ⟨modPtr, modLen, outPtr, outCap, workPtr, workCapBytes, ⟨⟩⟩ m Q X
+    ⟨progBs, outBs, ws, R, hmodL, hlenLt, houtL, hout64, hws4, hcapB, hws64, hm, hPost⟩
+  have hww : (workCapBytes >>> (3 : Nat)).toNat = ws.length := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hcapB]; omega
+  have htw : (modLen >>> (3 : Nat)).toNat = progBs.length / 8 := by
+    rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, ← hmodL]
+  have htwLt : progBs.length / 8 < 2 ^ 25 := by dsimp only [maxArenaLen] at hlenLt; omega
+  unfold Func.wp jit_x64_emit_lqb0_body
+  c0_hfast_nogrp_nobound
+  refine ⟨_, X, hMat _ m _ X ⟨progBs, ws, Eq (outBs.At outPtr) ⋆ R, hmodL.symm, hlenLt, hww,
+    by omega, by dsimp only [Arg.val]; framecalc using hm, ?_, ?_⟩,
+    fun _ _ h => h, fun _ _ _ _ h => h⟩
+  · -- Branch `st == 0` (`WORK_TOO_SMALL`)
+    intro m0 hsmall hm0
+    have hnotReq : ¬ jitX64EmitWsWords progBs.length ≤ ws.length := by
+      unfold jitX64EmitWsWords
+      rcases hsmall with ⟨_, h4⟩ | ⟨_, h3⟩ <;> omega
+    c0_hfast_nogrp_nobound
+    · refine wp_join_group
+        (fun _ m' => ∃ ws', ws'.length = ws.length ∧ metaOfWords ws' = ⟨0, 0, 0, false⟩ ∧
+          (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ array64 workPtr ws' ⋆ R) m')
+        (fun J _ m' ⟨ws0, hlen0, hmeta0, hm0'⟩ => by
+          rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+          refine hPost 3#64 outBs ws0 m' rfl hlen0 ?_ hm0'
+          unfold SpecEmitWorkRel; rw [ite_eq_right hnotReq]; exact Or.inl ⟨rfl, hmeta0⟩)
+        (fun J hJ => ?_)
+      c0_hfast_nogrp_nobound
+      · have hm0' : (array64 workPtr ws ⋆
+            (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ R)) m0 := by
+          dsimp only [Arg.val] at hm0; framecalc using hm0
+        refine wp_store_vm 0 (by simp) (by omega) hm0' fun m1 hm1 => ?_
+        c0_hfast_nogrp_nobound
+        refine wp_store_vm 1 (by simp <;> decide) (by simp; omega) hm1 fun m2 hm2 => ?_
+        c0_hfast_nogrp_nobound
+        refine wp_store_vm 2 (by simp <;> decide) (by simp; omega) hm2 fun m3 hm3 => ?_
+        c0_hfast_nogrp_nobound
+        refine wp_store_vm 3 (by simp <;> decide) (by simp; omega) hm3 fun m4 hm4 => ?_
+        c0_hfast_nogrp_nobound
+        let wsZ := (((ws.set 0 0#64).set 1 0#64).set 2 0#64).set 3 0#64
+        refine hJ () m4 ⟨wsZ, by simp [wsZ], ?_,
+          by dsimp only [Arg.val] at hm4; framecalc using hm4⟩
+        dsimp only [wsZ]; rw [metaOfWords_set4 ws hws4]; rfl
+      · exfalso; change ¬ 4 ≤ (workCapBytes >>> (3 : Nat)).toNat at hc; omega
+    · exact absurd rfl hc
+  · -- Branch `st ∈ {1, 2}` (materialized `M := emitMod progBs`)
+    intro ws' m1 hws'Len hW hm1
+    let M := emitMod progBs
+    have hM : JitModOk M := emitMod_jitModOk hlenLt
+    obtain ⟨h0Hi, h1Lo, h1Hi, _⟩ := ws_hdr_01 hW hM.2
+    have htot64 := totalBytesSpec_lt_pow64 hM.2
+    have hnfLt : M.fns.length < 2 ^ 64 := by
+      have := hM.2.2.2.1; dsimp only [u32Mod] at this; omega
+    have hout32 : M.outLen < 2 ^ 64 := by
+      have := hM.2.1; dsimp only [u32Mod] at this; omega
+    have hmd32 : M.maxDepth < 2 ^ 64 := by
+      have := hM.2.2.1; dsimp only [u32Mod] at this; omega
+    refine ⟨fun hwh _ => ?_, fun hwh _ => ?_⟩
+    all_goals
+      c0_hfast_nogrp_nobound
+      all_goals try (exfalso; revert hc; decide)
+      -- Join `(mCap, req)` after `if (st == 2)`
+      refine wp_join_group
+        (fun (mCap, req, ()) m' =>
+          (encodeMod0Words M).length ≤ mCap.toNat ∧
+          2 * mCap.toNat + M.fns.length ≤ req.toNat ∧
+          req.toNat ≤ jitX64EmitWsWords progBs.length ∧
+          m' = m1)
+        (fun J1 (mCap, req, ()) m' ⟨hmCapGe, h2mLe, hreqLe, hm'Eq⟩ => ?_)
+        (fun J1 hJ1 => ?_)
+      · subst m'
+        rw [Blocks.get_here]
+        c0_hfast_nogrp_nobound
+        · -- `work_words < req` (`WORK_TOO_SMALL`)
+          have hnotReq : ¬ jitX64EmitWsWords progBs.length ≤ ws.length := by
+            change (workCapBytes >>> (3 : Nat)).toNat < req.toNat at hc; omega
+          refine wp_join_group
+            (fun _ m'' => ∃ ws0, ws0.length = ws.length ∧ metaOfWords ws0 = ⟨0, 0, 0, false⟩ ∧
+              (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ array64 workPtr ws0 ⋆ R) m'')
+            (fun J2 _ m'' ⟨ws0, hlen0, hmeta0, hm0'⟩ => by
+              rw [Blocks.get_here]; c0_hfast_nogrp_nobound
+              refine hPost 3#64 outBs ws0 m'' rfl hlen0 ?_ hm0'
+              unfold SpecEmitWorkRel; rw [ite_eq_right hnotReq]; exact Or.inl ⟨rfl, hmeta0⟩)
+            (fun J2 hJ2 => ?_)
+          c0_hfast_nogrp_nobound
+          · have hm1' : (array64 workPtr ws' ⋆
+                (Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ R)) m1 := by
+              dsimp only [Arg.val] at hm1; framecalc using hm1
+            refine wp_store_vm (base := workPtr) (xs := ws') 0 (by simp) (by omega) hm1'
+              fun m2 hm2 => ?_
+            c0_hfast_nogrp_nobound
+            refine wp_store_vm 1 (by simp <;> decide) (by simp; omega) hm2 fun m3 hm3 => ?_
+            c0_hfast_nogrp_nobound
+            refine wp_store_vm 2 (by simp <;> decide) (by simp; omega) hm3 fun m4 hm4 => ?_
+            c0_hfast_nogrp_nobound
+            refine wp_store_vm 3 (by simp <;> decide) (by simp; omega) hm4 fun m5 hm5 => ?_
+            c0_hfast_nogrp_nobound
+            let wsZ := (((ws'.set 0 0#64).set 1 0#64).set 2 0#64).set 3 0#64
+            refine hJ2 () m5 ⟨wsZ, by simp [wsZ, hws'Len], ?_,
+              by dsimp only [Arg.val] at hm5; framecalc using hm5⟩
+            dsimp only [wsZ]; rw [metaOfWords_set4 ws' (by omega)]; rfl
+          · exfalso; change ¬ 4 ≤ (workCapBytes >>> (3 : Nat)).toNat at hc; omega
+        · -- `req ≤ work_words`: run Pass 1 + size/cap checks + Pass 2 + write 4 metadata words
+          have hreqOk : req.toNat ≤ ws.length := by
+            change ¬ (workCapBytes >>> (3 : Nat)).toNat < req.toNat at hc; omega
+          refine wp_load_vm (base := workPtr) (xs := ws') 0 (by simp) (by omega)
+            (by dsimp only [Arg.val] at hm1; framecalc using hm1) fun v0 hv0 => ?_
+          subst hv0
+          c0_hfast_nogrp_nobound
+          refine wp_load_vm (base := workPtr) (xs := ws') 1 (by simp <;> decide) (by omega)
+            (by dsimp only [Arg.val] at hm1; framecalc using hm1) fun v1 hv1 => ?_
+          subst hv1
+          c0_hfast_nogrp_nobound
+          refine wp_join_group
+            (fun (valid, ()) m' => (valid.toNat != 0) = wireHeaderOk progBs ∧ m' = m1)
+            (fun Jv (valid, ()) m' ⟨hvalEq, hm'Eq2⟩ => ?_)
+            (fun Jv hJv => ?_)
+          · subst m'
+            rw [Blocks.get_here]
+            c0_hfast_nogrp_nobound
+            rw [h0Hi]
+            refine ⟨_, X, hP1 (workPtr, mCap, BitVec.ofNat 64 M.fns.length, ()) m1 _ X
+              ⟨M, ws', Eq (progBs.At modPtr) ⋆ Eq (outBs.At outPtr) ⋆ R,
+                hW, hM, hmCapGe, rfl, by omega, by omega,
+                by dsimp only [Arg.val] at hm1 ⊢; framecalc using hm1,
+                fun ws2 m2 hws2Len hP1Ok hm2 => ?_⟩,
+              fun _ _ h => h, fun _ _ _ _ h => h⟩
+            c0_hfast_nogrp_nobound
+            let PFin : Tup Val [i64, i64] → Mem 64 → Prop := fun (tb, rc, ()) m3 =>
+              ∃ outBs', outBs'.length = outBs.length ∧
+                tb = BitVec.ofNat 64 (totalBytesSpec M) ∧
+                SpecEmitMetaRel progBs outCap.toNat rc.toNat
+                  ⟨tb.toNat, M.outLen, M.maxDepth, wireHeaderOk progBs⟩ outBs' ∧
+                (Eq (progBs.At modPtr) ⋆ Eq (outBs'.At outPtr) ⋆ array64 workPtr ws2 ⋆ R) m3
+            refine wp_join_group PFin
+              (fun Jf (tb, rc, ()) m3 ⟨outBs', hout'Len, htbEq, hMetaRel, hm3⟩ => ?_)
+              (fun Jf hJf => ?_)
+            · rw [Blocks.get_here]
+              c0_hfast_nogrp_nobound
+              have hm3' : (array64 workPtr ws2 ⋆
+                  (Eq (progBs.At modPtr) ⋆ Eq (outBs'.At outPtr) ⋆ R)) m3 := by
+                framecalc using hm3
+              refine wp_store_vm 0 (by simp) (by omega) hm3' fun m4 hm4 => ?_
+              c0_hfast_nogrp_nobound
+              refine wp_store_vm 1 (by simp <;> decide) (by simp; omega) hm4 fun m5 hm5 => ?_
+              c0_hfast_nogrp_nobound
+              refine wp_store_vm 2 (by simp <;> decide) (by simp; omega) hm5 fun m6 hm6 => ?_
+              c0_hfast_nogrp_nobound
+              refine wp_store_vm 3 (by simp <;> decide) (by simp; omega) hm6 fun m7 hm7 => ?_
+              c0_hfast_nogrp_nobound
+              let wsOut :=
+                (((ws2.set 0 tb).set 1 ((ws'[1]?.getD 0#64) &&& (4294967295 : BitVec 64))).set
+                  2 ((ws'[1]?.getD 0#64) >>> (32 : Nat))).set 3 valid
+              have hmeta : metaOfWords wsOut =
+                  ⟨tb.toNat, M.outLen, M.maxDepth, wireHeaderOk progBs⟩ := by
+                dsimp only [wsOut]
+                rw [metaOfWords_set4 ws2 (by omega), h1Lo, h1Hi, hvalEq]
+                congr 1
+                · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hout32]
+                · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hmd32]
+              refine hPost rc outBs' wsOut m7 hout'Len (by simp [wsOut, hws2Len, hws'Len]) ?_
+                (by dsimp only [Arg.val] at hm7; framecalc using hm7)
+              rw [hmeta]
+              unfold SpecEmitWorkRel
+              split
+              · exact hMetaRel
+              · exact Or.inr hMetaRel
+            · -- Size / out_cap dispatch + Pass 2
+              have htbNat : (BitVec.ofNat 64 (totalBytesSpec M)).toNat = totalBytesSpec M := by
+                rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htot64]
+              c0_hfast_nogrp_nobound
+              · -- `total_bytes >= 2^30` (`CODE_TOO_LARGE`)
+                have hge : jitMaxBytesSpec ≤ totalBytesSpec M := by
+                  change 1073741824 ≤ (BitVec.ofNat 64 (totalBytesSpec M)).toNat at hc
+                  dsimp only [jitMaxBytesSpec]; omega
+                refine hJf _ m2 ⟨outBs, rfl, rfl, ?_, by framecalc using hm2⟩
+                unfold SpecEmitMetaRel
+                refine ⟨rfl, rfl, rfl, htbNat, ?_⟩
+                rw [ite_eq_right (by change ¬ totalBytesSpec M < jitMaxBytesSpec; omega)]; rfl
+              · -- `total_bytes < 2^30`: inner `if (out_cap < total_bytes)` join
+                have hlt : totalBytesSpec M < jitMaxBytesSpec := by
+                  change ¬ 1073741824 ≤ (BitVec.ofNat 64 (totalBytesSpec M)).toNat at hc
+                  dsimp only [jitMaxBytesSpec]; omega
+                refine wp_join_group PFin
+                  (fun Jf2 p m3 h3 => by rw [Blocks.get_here]; exact hJf p m3 h3)
+                  (fun Jf2 hJf2 => ?_)
+                c0_hfast_nogrp_nobound
+                · -- `out_cap < total_bytes` (`OUT_TOO_SMALL`)
+                  have hcapLt : outCap.toNat < totalBytesSpec M := by
+                    change outCap.toNat < (BitVec.ofNat 64 (totalBytesSpec M)).toNat at hc; omega
+                  refine hJf2 _ m2 ⟨outBs, rfl, rfl, ?_, by framecalc using hm2⟩
+                  unfold SpecEmitMetaRel
+                  refine ⟨rfl, rfl, rfl, htbNat, ?_⟩
+                  rw [ite_eq_left (by change totalBytesSpec M < jitMaxBytesSpec; exact hlt),
+                    ite_eq_right (by change ¬ totalBytesSpec M ≤ outCap.toNat; omega)]
+                  rfl
+                · -- `total_bytes ≤ out_cap`: call `jit_x64_pass2`
+                  have hcapGe : totalBytesSpec M ≤ outCap.toNat := by
+                    change ¬ outCap.toNat < (BitVec.ofNat 64 (totalBytesSpec M)).toNat at hc; omega
+                  have hspLen : (specLowerModBytes M).length = totalBytesSpec M :=
+                    specLowerModBytes_length M
+                  refine ⟨_, X, hP2 _ m2 _ X ⟨M, outBs, ws2, Eq (progBs.At modPtr) ⋆ R,
+                    hM, hP1Ok, hlt, hout64, by rw [hspLen, houtL]; exact hcapGe, by omega,
+                    by dsimp only [Arg.val] at hm2 ⊢; framecalc using hm2, fun m3 hm3 => ?_⟩,
+                    fun _ _ h => h, fun _ _ _ _ h => h⟩
+                  c0_hfast_nogrp_nobound
+                  let outBs' := spliceBytes outBs 0 (specLowerModBytes M)
+                  have hout'Len : outBs'.length = outBs.length :=
+                    spliceBytes_length (by rw [Nat.zero_add, hspLen, houtL]; exact hcapGe)
+                  refine hJf2 _ m3 ⟨outBs', hout'Len, by rw [hspLen], ?_,
+                    by dsimp only [Arg.val] at hm3; framecalc using hm3⟩
+                  unfold SpecEmitMetaRel
+                  refine ⟨rfl, rfl, rfl, by rw [hspLen, htbNat], ?_⟩
+                  rw [ite_eq_left (by change totalBytesSpec M < jitMaxBytesSpec; exact hlt),
+                    ite_eq_left (by change totalBytesSpec M ≤ outCap.toNat; exact hcapGe)]
+                  exact ⟨rfl, spliceBytes_take_zero (by rw [hspLen, houtL]; exact hcapGe)⟩
+          · -- `if (st == 2) { valid = 1; }`
+            c0_hfast_nogrp_nobound
+            all_goals first
+              | (exfalso; revert hc; decide)
+              | (apply hJv; dsimp only [Arg.val]; exact ⟨by simp [hwh], rfl⟩)
+      · -- `if (st == 2) { m_cap = 2 * total_words; req = 5 * total_words; }`
+        c0_hfast_nogrp_nobound
+        all_goals try (exfalso; revert hc; decide)
+        first
+        | (have hwhF : wireHeaderOk progBs = false := hwh
+           have hMTrap : M = trapMod0 := emitMod_of_not_valid hlenLt fun m0 hv => by
+             have := (wireHeaderOk_iff_validModBytes hlenLt).mpr ⟨m0, hv⟩
+             rw [hwhF] at this; cases this
+           have h4 : (encodeMod0Words M).length = 4 := by rw [hMTrap]; decide
+           have h1 : M.fns.length = 1 := by rw [hMTrap]; decide
+           apply hJ1; dsimp only [Arg.val]
+           refine ⟨by simp [h4], by simp [h1], ?_, rfl⟩
+           unfold jitX64EmitWsWords
+           rw [show (9 : BitVec 64).toNat = 9 from rfl]
+           exact Nat.le_max_left _ _)
+        | (have hwhT : wireHeaderOk progBs = true := hwh
+           obtain ⟨h2tw, hnfTw⟩ := emitMod_valid_caps hlenLt hwhT
+           have h2eq : (2 * (modLen >>> (3 : Nat))).toNat = 2 * (progBs.length / 8) := by
+             rw [BitVec.toNat_mul, show (2 : BitVec 64).toNat = 2 from rfl, htw,
+               Nat.mod_eq_of_lt (by omega)]
+           have h5eq : (5 * (modLen >>> (3 : Nat))).toNat = 5 * (progBs.length / 8) := by
+             rw [BitVec.toNat_mul, show (5 : BitVec 64).toNat = 5 from rfl, htw,
+               Nat.mod_eq_of_lt (by omega)]
+           apply hJ1; dsimp only [Arg.val]
+           refine ⟨by rw [h2eq]; exact h2tw,
+             by rw [h2eq, h5eq]; dsimp only [M] at *; omega, ?_, rfl⟩
+           unfold jitX64EmitWsWords; rw [h5eq]; exact Nat.le_max_right _ _)
+
+/-! ## 5. Closed 31-Function Composed Module Soundness (`emitC0Mod_ok`) -/
+
+theorem emitC0Specs_nodup : (emitC0Specs.map SpecEntry.name).Nodup := by decide
+
+private theorem emitC0Env_has_of_mem {e : SpecEntry} (he : e ∈ emitC0Specs) :
+    emitC0Env.Has e.name e.eff :=
+  fun _ _ _ _ h => Env.ofTable_of_mem he emitC0Specs_nodup h
+
+theorem emitC0Env_has_load_le : emitC0Env.Has "lqb0_load_le" lqb0LoadLeSpec :=
+  emitC0Env_has_of_mem (e := ⟨"lqb0_load_le", _, _, lqb0LoadLeSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_store_le : emitC0Env.Has "lqb0_store_le" lqb0StoreLeSpec :=
+  emitC0Env_has_of_mem (e := ⟨"lqb0_store_le", _, _, lqb0StoreLeSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_mem_width : emitC0Env.Has "lqb0_mem_width" lqb0MemWidthSpec :=
+  emitC0Env_has_of_mem (e := ⟨"lqb0_mem_width", _, _, lqb0MemWidthSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_validate_mod : emitC0Env.Has "lqb0_validate_mod" lqb0ValidateModSpec :=
+  emitC0Env_has_of_mem (e := ⟨"lqb0_validate_mod", _, _, lqb0ValidateModSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_build_fn_offs : emitC0Env.Has "sfi_build_fn_offs" sfiBuildFnOffsSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_build_fn_offs", _, _, sfiBuildFnOffsSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_instr_valid : emitC0Env.Has "sfi_instr_valid" sfiInstrValidSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_instr_valid", _, _, sfiInstrValidSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_guard_ok : emitC0Env.Has "sfi_guard_ok" sfiGuardOkSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_guard_ok", _, _, sfiGuardOkSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_jump_ok : emitC0Env.Has "sfi_jump_ok" sfiJumpOkSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_jump_ok", _, _, sfiJumpOkSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_module_ok : emitC0Env.Has "sfi_module_ok" sfiModuleOkSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_module_ok", _, _, sfiModuleOkSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_emit_len : emitC0Env.Has "sfi_emit_len" sfiEmitLenSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_emit_len", _, _, sfiEmitLenSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_build_pc_map : emitC0Env.Has "sfi_build_pc_map" sfiBuildPcMapSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_build_pc_map", _, _, sfiBuildPcMapSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_copy_mod : emitC0Env.Has "sfi_copy_mod" sfiCopyModSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_copy_mod", _, _, sfiCopyModSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_wrap_fn : emitC0Env.Has "sfi_wrap_fn" sfiWrapFnSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_wrap_fn", _, _, sfiWrapFnSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_wrap_mod : emitC0Env.Has "sfi_wrap_mod" sfiWrapModSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_wrap_mod", _, _, sfiWrapModSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_materialize_mod : emitC0Env.Has "sfi_materialize_mod" sfiMaterializeModSpec :=
+  emitC0Env_has_of_mem (e := ⟨"sfi_materialize_mod", _, _, sfiMaterializeModSpec, true⟩)
+    (by simp [emitC0Specs, sfiWrapC0Specs])
+theorem emitC0Env_has_emit_le : emitC0Env.Has "jit_emit_le" jitEmitLeSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_le", _, _, jitEmitLeSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_slot_disp : emitC0Env.Has "jit_slot_disp_bytes" jitSlotDispBytesSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_slot_disp_bytes", _, _, jitSlotDispBytesSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_r15_op : emitC0Env.Has "jit_emit_r15_op" jitEmitR15OpSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_r15_op", _, _, jitEmitR15OpSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_rel32 : emitC0Env.Has "jit_emit_rel32" jitEmitRel32Spec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_rel32", _, _, jitEmitRel32Spec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_entry_stub : emitC0Env.Has "jit_emit_entry_stub" jitEmitEntryStubSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_entry_stub", _, _, jitEmitEntryStubSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_fn_prologue : emitC0Env.Has "jit_emit_fn_prologue" jitEmitFnPrologueSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_fn_prologue", _, _, jitEmitFnPrologueSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_fuel_prefix : emitC0Env.Has "jit_emit_fuel_prefix" jitEmitFuelPrefixSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_fuel_prefix", _, _, jitEmitFuelPrefixSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_binop_bytes : emitC0Env.Has "jit_binop_bytes" jitBinopBytesSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_binop_bytes", _, _, jitBinopBytesSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_instr_bytes : emitC0Env.Has "jit_instr_bytes" jitInstrBytesSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_instr_bytes", _, _, jitInstrBytesSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_emit_binop : emitC0Env.Has "jit_emit_binop" jitEmitBinopSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_binop", _, _, jitEmitBinopSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_emit_call : emitC0Env.Has "jit_emit_call" jitEmitCallSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_call", _, _, jitEmitCallSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_op_body : emitC0Env.Has "jit_emit_op_body" jitEmitInstrBodySpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_op_body", _, _, jitEmitInstrBodySpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_emit_instr : emitC0Env.Has "jit_emit_instr" jitEmitInstrSpec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_emit_instr", _, _, jitEmitInstrSpec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_pass1 : emitC0Env.Has "jit_x64_pass1" jitX64Pass1Spec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_x64_pass1", _, _, jitX64Pass1Spec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+theorem emitC0Env_has_pass2 : emitC0Env.Has "jit_x64_pass2" jitX64Pass2Spec :=
+  emitC0Env_has_of_mem (e := ⟨"jit_x64_pass2", _, _, jitX64Pass2Spec, true⟩)
+    (by simp [emitC0Specs, jitX64BackendSpecs])
+
+theorem emitC0Mod_acyclic : emitC0_module.checkAcyclic = true := by t_kernel_rfl
+
+public theorem emitC0Mod_ok : LeanQbe.T.ModuleOk emitC0Env emitC0_module :=
+  Env.ofTable_moduleOk emitC0Mod_acyclic
+    ⟨ SfiWrapC0.lqb0_load_le_wf, SfiWrapC0.lqb0_store_le_wf, SfiWrapC0.lqb0_mem_width_wf,
+      SfiWrapC0.lqb0_validate_mod_wf, sfi_build_fn_offs_wf, sfi_instr_valid_wf, sfi_guard_ok_wf,
+      sfi_jump_ok_wf, sfi_module_ok_wf, sfi_emit_len_wf, sfi_build_pc_map_wf, sfi_copy_mod_wf,
+      sfi_wrap_fn_wf, sfi_wrap_mod_wf, sfi_materialize_mod_wf,
+      jit_emit_le_wf, jit_slot_disp_bytes_wf, jit_emit_r15_op_wf, jit_emit_rel32_wf,
+      jit_emit_entry_stub_wf, jit_emit_fn_prologue_wf, jit_emit_fuel_prefix_wf,
+      jit_binop_bytes_wf, jit_instr_bytes_wf, jit_emit_binop_wf, jit_emit_call_wf,
+      jit_emit_op_body_wf, jit_emit_instr_wf, jit_x64_pass1_wf, jit_x64_pass2_wf,
+      jit_x64_emit_lqb0_wf, trivial ⟩
+    ⟨ .of (CoreVM.lqb0_load_le_wp _),
+      .of (CoreVM.lqb0_store_le_wp _),
+      .of (CoreVM.lqb0_mem_width_wp _),
+      .of (CoreVM.lqb0_validate_mod_wp _ emitC0Env_has_load_le),
+      .of (sfi_build_fn_offs_wp _ emitC0Env_has_load_le),
+      .of (sfi_instr_valid_wp _ emitC0Env_has_load_le),
+      .of (sfi_guard_ok_wp _ emitC0Env_has_load_le emitC0Env_has_mem_width),
+      .of (sfi_jump_ok_wp _ emitC0Env_has_load_le),
+      .of (sfi_module_ok_wp _ emitC0Env_has_load_le emitC0Env_has_instr_valid
+        emitC0Env_has_guard_ok emitC0Env_has_jump_ok),
+      .of (sfi_emit_len_wp _ emitC0Env_has_instr_valid),
+      .of (sfi_build_pc_map_wp _ emitC0Env_has_load_le emitC0Env_has_emit_len),
+      .of (sfi_copy_mod_wp _ emitC0Env_has_load_le),
+      .of (sfi_wrap_fn_wp _ emitC0Env_has_load_le emitC0Env_has_mem_width
+        emitC0Env_has_instr_valid),
+      .of (sfi_wrap_mod_wp _ emitC0Env_has_load_le emitC0Env_has_build_pc_map
+        emitC0Env_has_wrap_fn),
+      .of (sfi_materialize_mod_wp _ emitC0Env_has_load_le emitC0Env_has_validate_mod
+        emitC0Env_has_build_fn_offs emitC0Env_has_module_ok emitC0Env_has_copy_mod
+        emitC0Env_has_wrap_mod),
+      .of (jit_emit_le_wp _ emitC0Env_has_store_le),
+      .of (jit_slot_disp_bytes_wp _),
+      .of (jit_emit_r15_op_wp _ emitC0Env_has_emit_le),
+      .of (jit_emit_rel32_wp _ emitC0Env_has_emit_le),
+      .of (jit_emit_entry_stub_wp _ emitC0Env_has_emit_le),
+      .of (jit_emit_fn_prologue_wp _ emitC0Env_has_emit_le emitC0Env_has_r15_op),
+      .of (jit_emit_fuel_prefix_wp _ emitC0Env_has_emit_le emitC0Env_has_rel32),
+      .of (jit_binop_bytes_wp _ emitC0Env_has_slot_disp),
+      .of (jit_instr_bytes_wp _ emitC0Env_has_slot_disp emitC0Env_has_binop_bytes),
+      .of (jit_emit_binop_wp _ emitC0Env_has_emit_le emitC0Env_has_slot_disp emitC0Env_has_r15_op),
+      .of (jit_emit_call_wp _ emitC0Env_has_emit_le emitC0Env_has_slot_disp emitC0Env_has_r15_op
+        emitC0Env_has_rel32),
+      .of (jit_emit_op_body_wp _ emitC0Env_has_emit_le emitC0Env_has_slot_disp emitC0Env_has_r15_op
+        emitC0Env_has_rel32 emitC0Env_has_emit_binop emitC0Env_has_emit_call),
+      .of (jit_emit_instr_wp _ emitC0Env_has_fuel_prefix emitC0Env_has_op_body),
+      .of (jit_x64_pass1_wp _ emitC0Env_has_slot_disp emitC0Env_has_instr_bytes),
+      .of (jit_x64_pass2_wp _ emitC0Env_has_entry_stub emitC0Env_has_fn_prologue
+        emitC0Env_has_emit_instr),
+      .of (jit_x64_emit_lqb0_wp _ emitC0Env_has_materialize_mod emitC0Env_has_pass1
+        emitC0Env_has_pass2),
+      trivial ⟩
+
+end
+
+end LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0

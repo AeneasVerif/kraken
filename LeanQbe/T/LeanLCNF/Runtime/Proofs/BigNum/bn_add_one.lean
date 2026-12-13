@@ -60,7 +60,9 @@ private theorem bn_add_one_exit {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)
     rw [limbsVal_take_set_succ outXs' _ (by omega), ← hSumInv, hvEnd,
       Nat.mul_comm (2 ^ (64 * na.toNat))]
   dsimp only
-  rw [show na + 1 = BitVec.ofNat 64 (na.toNat + 1) from by bv_omega]
+  rw [show na + 1 = BitVec.ofNat 64 (na.toNat + 1) from by
+    conv => lhs; rw [← bv64_ofNat_toNat na]
+    exact (BitVec.ofNat_add na.toNat 1).symm]
   exact bn_trim_tail_wp hTrim hna1Lt (by simp [hlenOut']; omega) hmPost hSumFinal
     fun hLenLe hTakeEq =>
       hQ (outXs'.set na.toNat vEnd) mPost (by simpa using hlenOut')
@@ -91,7 +93,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   sym =>
     fsteps
     · tactic =>
-        have hlt : i < na.toNat := by bv_omega
+        have hlt : i < na.toNat := hiToNat ▸ ‹_›
         have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
           rw [FC.Index64.bv64_mul8_div8 (by omega), hiToNat]
         let va := aXs[i]'(Nat.lt_of_lt_of_le hlt hna)
@@ -106,7 +108,8 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         have hstep := addc_limbs_step hSumInv (bv64_addc_eq va 0#64 carry)
         rwa [show (0#64 : BitVec 64).toNat = 0 from rfl, Nat.mul_zero, Nat.add_zero] at hstep
     · tactic =>
-        have hiEq : i = na.toNat := by bv_omega
+        have hiEq : i = na.toNat := by
+          have : ¬ (BitVec.ofNat 64 i).toNat < na.toNat := ‹_›; omega
         subst hiEq
         have hna8 : (na * 8#64).toNat / 8 = na.toNat := FC.Index64.bv64_mul8_div8 (by omega)
         rename_i mPost pk hpk_eq hpkLen hmPost
@@ -115,7 +118,8 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
         exact bn_add_one_exit hTrim 1#64 hna1Lt hnout hlenOut' hSumInv
           (by simp [hct]) hmPost hQ
     · tactic =>
-        have hiEq : i = na.toNat := by bv_omega
+        have hiEq : i = na.toNat := by
+          have : ¬ (BitVec.ofNat 64 i).toNat < na.toNat := ‹_›; omega
         subst hiEq
         have hna8 : (na * 8#64).toNat / 8 = na.toNat := FC.Index64.bv64_mul8_div8 (by omega)
         rename_i mPost pk hpk_eq hpkLen hmPost

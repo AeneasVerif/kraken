@@ -126,16 +126,16 @@ private theorem lia_mem_pack {in0Ptr certPtr workPtr lpPtr lcPtr : BitVec 64}
   · have hmWb0 : (bytes scrBase wb ⋆
         (bytes lpPtr (sliceBytes cert (auxOff + lpOff) lpLen) ⋆
          bytes lcPtr (sliceBytes cert (auxOff + lcOff) lcLen) ⋆ Rsub)) m1 :=
-      sep_cast hmWb (by ac_rfl)
+      (by fperm hmWb)
     have hreg := sep_mono (fun _ h => hwbL ▸ bytes_to_region h) hmWb0
-    exact sep_cast hreg (by ac_rfl)
+    fperm hreg
   · have hregF : (region scrBase swLen ⋆
         (bytes lpPtr (sliceBytes cert (auxOff + lpOff) lpLen) ⋆
          bytes lcPtr (sliceBytes cert (auxOff + lcOff) lcLen) ⋆ Rsub)) mF :=
-      sep_cast hmF (by ac_rfl)
+      (by fperm hmF)
     obtain ⟨wb', hwb'L, hmBa⟩ := region_to_byteArr_frame (by omega) hregF
     have hmWb' := byteArr_to_bytes_frame (by omega) hmBa
-    exact hUnf wb' mF hwb'L (sep_cast hmWb' (by ac_rfl))
+    exact hUnf wb' mF hwb'L (by fperm hmWb')
 
 private theorem parseTermsW_len (ws : List (BitVec 64)) :
     ∀ (off n : Nat), (Cutsat.parseTermsW ws off n).length = n
@@ -1145,7 +1145,7 @@ local macro "step_cs_justify_hyps" pwords:ident "," nVarsBv:ident "," nHypsBv:id
       have hposLt : posW.toNat < ($pwords).length := by omega
       have hmCertL : (bytes $certPtr $cert ⋆
           (bytes $in0Ptr $in0 ⋆ CpcWork.At $workPtr $wl $remScr $ws ⋆ $F)) ml :=
-        sep_cast hmL (by dsimp [$InvMem:ident]; ac_rfl)
+        sep_cast hmL (by dsimp [$InvMem:ident]; sep_perm)
       have hp8 : (posW <<< (OfNat.ofNat 3 : Nat)).toNat = 8 * posW.toNat := by
         change (posW <<< (3 : Nat)).toNat = _
         rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
@@ -1780,9 +1780,9 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     change (sh.opc_flags >>> 16).toNat % 2 ^ 16 = (sh.opc_flags >>> 16).toNat
     have := sh.opc_flags.isLt; rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at *
     exact Nat.mod_eq_of_lt (by omega)
-  let ch := certHdrAt cert; obtain ⟨_, hmSt0⟩ := cpcWork_state_sep_crp hm
+  let ch := certHdrAt cert; obtain ⟨_, hmSt0⟩ := cpcWork_focus_state hm
   have hmCert0 : (bytes certPtr cert ⋆
-      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl remScr ws ⋆ F)) m := by fperm hm
   have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert0
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert0
   have hstCert : ws.state.cert_ptr = certPtr := by rw [hstEq]; rfl
@@ -2064,7 +2064,7 @@ public theorem cpc_check_sub_lia_cutsat_wp (Γ : Env)
     bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hrLia1B; exact hrLia1B)
   obtain ⟨wsP, nVars0, hyps, hwsPBo, hparseP, hunsat⟩ := hrLiaOk hrLia1
   have hwsPEq : wsP = pwords := by
-    apply bytesOf64_inj_crp
+    apply bytesOf64_inj
     rw [bytesOf_i64_eq_bytes64_cs, bytesOf_i64_eq_bytes64_cs, hwsPBo]; exact hpwordsBo.symm
   rw [hwsPEq] at hparseP
   -- Unpack `Cutsat.parseProbW pwords = some (nVars0, hyps)`
@@ -2146,13 +2146,13 @@ public theorem cpc_check_sundance_core_bytes_wp (Γ : Env) (R : BitVec 64 → Ra
     ⟨in0, cert, F, hin0Len, hcertLen, hm, hQ⟩
   unfold Func.wp Entry.cpc_check_sundance_core_bytes_body
   have hmVal : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (region workPtr workLen.toNat ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   (try c0_hstraight)
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hValCert
   refine ⟨in0, cert, region workPtr workLen.toNat ⋆ F, hin0Len, hcertLen, hmVal,
     fun rC m1 hrC01 hm1 hrC1 => ?_⟩
   have hm1' : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ region workPtr workLen.toNat ⋆ F) m1 :=
-    sep_cast hm1 (by ac_rfl)
+    (by fperm hm1)
   c0_hstraight
   refine wp_jnz_split'
     (fun _ => by

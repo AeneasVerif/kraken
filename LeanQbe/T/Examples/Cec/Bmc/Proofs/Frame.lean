@@ -26,6 +26,7 @@ the callee contracts `bmcEmitAndsSpec`, `bmcEmitGuardSpec` and `bmcAdvanceSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -43,11 +44,6 @@ open LeanQbe.T.Examples.Cec.Bmc.Src.Bmc
 
 /-! ## 1. Pure Helpers -/
 
-private theorem lmapAt_size {g : Aiger19} (hwf : g.base.Wf) (k : Nat) :
-    ∀ t, (Bmc.lmapAt g k t).size = g.base.L
-  | 0 => by simp [Bmc.lmapAt, Bmc.lmap0, Bmc.lmap0Of, hwf.latchReset_sz]
-  | t + 1 => by simp [Bmc.lmapAt, Bmc.lmapNext, hwf.latchNext_sz]
-
 private theorem list_eq_two {α : Type _} : ∀ {xs : List α}, xs.length = 2 →
     ∃ x0 x1, xs = [x0, x1]
   | [x0, x1], _ => ⟨x0, x1, rfl⟩
@@ -61,26 +57,12 @@ private theorem bv32_add_toNat_lt {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
 private theorem bv32_outLit_eq {npi blk t : BitVec 32}
-    (htb : t.toNat * blk.toNat + blk.toNat + npi.toNat + 1 < 2 ^ 26)
+    (_htb : t.toNat * blk.toNat + blk.toNat + npi.toNat + 1 < 2 ^ 26)
     (htbn : (t * blk).toNat = t.toNat * blk.toNat) :
     (UInt32.ofNat (2 * (npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat - 1))).toBitVec =
       2#32 * (npi + 1#32 + t * blk + blk - 1#32) := by
-  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-  have h2 : (2#32 : BitVec 32).toNat = 2 := rfl
-  have ha : (npi + 1#32).toNat = npi.toNat + 1 :=
-    bv32_add_toNat_lt (a := npi) (b := 1#32) (by rw [h1]; omega)
-  have hb : (npi + 1#32 + t * blk).toNat = npi.toNat + 1 + t.toNat * blk.toNat :=
-    (bv32_add_toNat_lt (a := npi + 1#32) (b := t * blk) (by rw [ha, htbn]; omega)).trans
-      (by rw [ha, htbn])
-  have hc : (npi + 1#32 + t * blk + blk).toNat = npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat :=
-    (bv32_add_toNat_lt (a := npi + 1#32 + t * blk) (b := blk) (by rw [hb]; omega)).trans
-      (by rw [hb])
-  have hd : (npi + 1#32 + t * blk + blk - 1#32).toNat =
-      npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat - 1 := by
-    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hc, h1]; omega)), hc, h1]
-  apply BitVec.eq_of_toNat_eq
-  rw [UInt32.toNat_toBitVec, UInt32.toNat_ofNat', BitVec.toNat_mul, h2, hd,
-    Nat.mod_eq_of_lt (by omega)]
+  change BitVec.ofNat 32 (2 * (npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat - 1)) = _
+  bv_omega
 
 private theorem bmc_frame_arith_bounds {I L A C M k t npi blk : Nat}
     (hMmax : M ≤ 67108862) (hMdef : M = I + L + A) (htk : t ≤ k) (hkO : k + 1 ≤ 1048576)
@@ -193,7 +175,7 @@ private theorem bmc_frame_post {Q : Tup Val [i32] → Mem 64 → Prop}
     rfl
   rw [hLn, hOutL, bmcCtxMem_eq_At]
   simp only [bmcModelMem, wcModelMem]
-  exact wc_sep_of_eq hm (by ac_rfl)
+  fperm hm
 
 /-- FrameCalc V2 WP soundness for `bmc_frame`. -/
 public theorem bmc_frame_wp (Γ : Env)
@@ -210,7 +192,7 @@ public theorem bmc_frame_wp (Γ : Env)
   obtain ⟨⟨hiB, hkO⟩, hNodes⟩ := hOk
   have hBW := hWf.base_wf
   have hLmSz : (Bmc.lmapAt gm k t.toNat).size = s.L.toNat := by
-    rw [lmapAt_size hBW, hL]
+    rw [bmc_lmapAt_size hBW, hL]
   have hAndsSz : gm.base.ands.size = s.A.toNat := by rw [hBW.ands_sz, hA]
   have hLnxtSz : gm.base.latchNext.size = s.L.toNat := by rw [hBW.latchNext_sz, hL]
   have hMmax' : s.M.toNat ≤ 67108862 := hMmax
@@ -310,7 +292,7 @@ public theorem bmc_frame_wp (Γ : Env)
       simp only [Nat.reduceDiv, List.set_cons_zero, List.set_cons_succ] at hm
       exact bmc_frame_post (cx := cx) (bx := bx) (lnPtr := lnPtr) (lmPtr := lmPtr) (R := R)
         hA hC hI hL hNpi' hBlk' hProp hAndsSz hBlk'.symm hTB hTBN hBaseN hPibN hTakeLen hGA hDp
-        hg (by simp only [Array.getD, hPB, ↓reduceDIte] at hm ⊢; exact wc_sep_of_eq hm (by ac_rfl))
+        hg (by simp only [Array.getD, hPB, ↓reduceDIte] at hm ⊢; fperm hm)
         hQ
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

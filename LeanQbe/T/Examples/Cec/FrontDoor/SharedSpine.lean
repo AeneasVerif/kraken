@@ -236,22 +236,15 @@ public theorem fdHeaderCert (Γ : Env) (hRd32 : Γ.Has "fd_rd32" fdRd32Spec) :
   , trivial ⟩
 
 /-- Extend `TableImpl Γ fs r₁` with trailing extern spec rows `r₂`. -/
-public theorem tableImpl_append_trailing {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ => ⟨h, tableImpl_append_trailing (Nat.succ.inj hl) t⟩
+public theorem tableImpl_append_trailing {Γ : Env} {fs : List Fn} {r₁ r₂ : List SpecEntry}
+    (hl : fs.length = r₁.length) (h₁ : TableImpl Γ fs r₁) : TableImpl Γ fs (r₁ ++ r₂) :=
+  List.append_nil fs ▸ TableImpl.append h₁ hl trivial
 
 /-- Concatenate two length-matched `TableImpl` witnesses. -/
-public theorem tableImpl_append_len {Γ : Env} :
-    ∀ {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry},
-      f₁.length = r₁.length →
-      TableImpl Γ f₁ r₁ → TableImpl Γ f₂ r₂ → TableImpl Γ (f₁ ++ f₂) (r₁ ++ r₂)
-  | [], _, [], _, _, _, h₂ => h₂
-  | _ :: _, _, _ :: _, _, hl, ⟨h, t⟩, h₂ => ⟨h, tableImpl_append_len (Nat.succ.inj hl) t h₂⟩
-  | [], _, _ :: _, _, hl, _, _ => nomatch hl
-  | _ :: _, _, [], _, hl, _, _ => nomatch hl
+public theorem tableImpl_append_len {Γ : Env} {f₁ f₂ : List Fn} {r₁ r₂ : List SpecEntry}
+    (hl : f₁.length = r₁.length) (h₁ : TableImpl Γ f₁ r₁) (h₂ : TableImpl Γ f₂ r₂) :
+    TableImpl Γ (f₁ ++ f₂) (r₁ ++ r₂) :=
+  TableImpl.append h₁ hl h₂
 
 /-- Assemble `ModuleOk (Env.ofTable tbl) M` from `checkAcyclic`, `Fn.Wf`, and `TableImpl`. -/
 public theorem fdModuleOk_of_tableImpl {M : Module} {tbl : List SpecEntry}
@@ -556,10 +549,7 @@ public theorem FdNvCase.slab_rel (c : FdNvCase) : c.slab.Rel c.mem := by
     have := c.slabBytes_len
     exact List.getElem?_eq_none (by omega)
 
-private theorem bv64_add_ofNat_assoc (a : BitVec 64) (m n : Nat) :
-    a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, BitVec.ofNat_add]
-
+/-- Exact memory decomposition of `c.mem` into `fdPairMem` plus the zero-padded `padBs` frame. -/
 public theorem FdNvCase.mem_sep (c : FdNvCase) :
     (fdPairMem fdNvDescPtr c.hintsPtr c.desc c.aig0Bs c.aig1Bs c.rmapBs c.hintsBs fdNvWorkBs ⋆
       bytesMem c.padPtr c.padBs) c.mem := by
@@ -578,22 +568,22 @@ public theorem FdNvCase.mem_sep (c : FdNvCase) :
     Mem.At_append_sep c.preBs c.padBs fdNvDescPtr (by rw [hPadLen]; omega),
     show fdNvDescPtr + BitVec.ofNat 64 c.preBs.length = c.padPtr by
       rw [hPreEq]; simp only [FdNvCase.padPtr, FdNvCase.hintsPtr, FdNvCase.rmapPtr,
-        FdNvCase.aig1Ptr, ← bv64_add_ofNat_assoc]; rfl,
+        FdNvCase.aig1Ptr, ← ptr_add_ofNat_assoc]; rfl,
     FdNvCase.preBs,
     Mem.At_append_sep _ c.hintsBs fdNvDescPtr (by simp only [List.length_append, hdLen]; omega),
     show fdNvDescPtr + BitVec.ofNat 64 (c.descBs ++ c.aig0Bs ++ c.aig1Bs ++ c.rmapBs).length =
         c.hintsPtr by
       simp only [FdNvCase.hintsPtr, FdNvCase.rmapPtr, FdNvCase.aig1Ptr, List.length_append,
-        hdLen, ← bv64_add_ofNat_assoc]; rfl,
+        hdLen, ← ptr_add_ofNat_assoc]; rfl,
     Mem.At_append_sep _ c.rmapBs fdNvDescPtr (by simp only [List.length_append, hdLen]; omega),
     show fdNvDescPtr + BitVec.ofNat 64 (c.descBs ++ c.aig0Bs ++ c.aig1Bs).length =
         c.desc.rmap_ptr by
       simp only [FdNvCase.desc, FdNvCase.rmapPtr, FdNvCase.aig1Ptr, List.length_append,
-        hdLen, ← bv64_add_ofNat_assoc]; rfl,
+        hdLen, ← ptr_add_ofNat_assoc]; rfl,
     Mem.At_append_sep _ c.aig1Bs fdNvDescPtr (by simp only [List.length_append, hdLen]; omega),
     show fdNvDescPtr + BitVec.ofNat 64 (c.descBs ++ c.aig0Bs).length = c.desc.aig1_ptr by
       simp only [FdNvCase.desc, FdNvCase.aig1Ptr, List.length_append, hdLen,
-        ← bv64_add_ofNat_assoc]; rfl,
+        ← ptr_add_ofNat_assoc]; rfl,
     Mem.At_append_sep c.descBs c.aig0Bs fdNvDescPtr (by rw [hdLen]; omega),
     show fdNvDescPtr + BitVec.ofNat 64 c.descBs.length = c.desc.aig0_ptr by rw [hdLen]; rfl,
     ← bytesMem_eq_At _ c.aig0Bs (by omega), ← bytesMem_eq_At _ c.aig1Bs (by omega),

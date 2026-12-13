@@ -48,9 +48,6 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 private theorem sm_ctx_at (p : BitVec 64) (s : CecCtxState) :
     cecCtxMem p s = Eq ((toCecCtx s).toBytes.At p) := cecCtxMem_eq_At p s
 
-private theorem bv32_ofNat_toNat_self_sc (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
-  simp [BitVec.ofNat_toNat]
-
 private theorem encodeGate64_lo_eq (l0 l1 : UInt32) :
     BitVec.setWidth 32 (encodeGate64 l0 l1 &&& 4294967295#64) = l0.toBitVec := by
   have hmask : ∀ k < 32, (4294967295#64 : BitVec 64).getLsbD k = true :=
@@ -424,7 +421,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                                 rcases hv1 with ⟨v1, hv1Eq, hv1Ne'⟩
                                 have hstep := simCutOk_step haig hnvEq hnvLt hpmL hsimL hconeI
                                   hndPi hndLen hndNone hngGate hv0Eq hv0Ne' hv1Eq hv1Ne'
-                                have hnvOf := bv32_ofNat_toNat_self_sc nvL
+                                have hnvOf : BitVec.ofNat 32 nvL.toNat = nvL := by simp
                                 rw [Std.ExtHashMap.sep_emp]
                                 exact ⟨n2lL.set nd.toNat nvL, l2nL.set nvL.toNat nd,
                                   by rw [hnv1]; simpa only [hnvOf] using hstep.1,
@@ -583,7 +580,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                               have hndNone : n2lL[nd.toNat]? = some cecNone32 := by
                                 have heq : n2lL[nd.toNat]'hndN2l = 4294967295#32 := ‹_›
                                 rw [List.getElem?_eq_getElem hndN2l, heq]; rfl
-                              have hnvOf := bv32_ofNat_toNat_self_sc nv
+                              have hnvOf : BitVec.ofNat 32 nv.toNat = nv := by simp
                               have hcmNext :
                                   SimCutMapInv s.new_len.toNat s.new_cap.toNat
                                     (k + 1).toNat (nv + 1).toNat

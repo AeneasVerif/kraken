@@ -27,6 +27,7 @@ Proves `ii_copy_ands_wp`, `ii_emit_cur_clause_wp`, `ii_emit_cur_inv_wp`, `ii_emi
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 
@@ -195,19 +196,6 @@ public theorem ii_copy_ands_wp (Γ : Env) :
 private theorem ii_pair_of_len2 {α : Type} {xs : List α} (h : xs.length = 2) :
     ∃ a b : α, xs = [a, b] := by
   match xs, h with | [a, b], _ => exact ⟨a, b, rfl⟩
-
-private theorem ii_sep_of_eq {P Q : Mem 64 → Prop} {m : Mem 64} (h : P m) (heq : P = Q) :
-    Q m := heq ▸ h
-
-private theorem ii_cur_inv_pre_eq (A B C D E F G R : Mem 64 → Prop) :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ R))))))) =
-    (A ⋆ (C ⋆ (E ⋆ (B ⋆ (D ⋆ (F ⋆ (G ⋆ R))))))) := by
-  ac_rfl
-
-private theorem ii_nxt_inv_pre_eq (A B C D E F T : Mem 64 → Prop) :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ T)))))) =
-    (A ⋆ (C ⋆ (D ⋆ (F ⋆ (B ⋆ (E ⋆ T)))))) := by
-  ac_rfl
 
 private theorem ii_nxt_clause_acc_step {nd j acc : BitVec 32} {guard : UInt32}
     (_hAcc : acc = (IndInv.nxtClauseEnd nd.toNat guard j.toNat).toBitVec)
@@ -429,8 +417,7 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 hInvLen, hInvFit, by rw [UInt32.toNat_toBitVec, hP4]; exact hClParse,
                 hILFit, by simp only [UInt32.toNat_toBitVec]; rw [← hClLen]; omega,
                 by simp only [List.length_take, UInt32.toNat_toBitVec, ← hClLen]; omega,
-                by rw [wcCtxMem_eq_At]; simp only [sep_assoc] at hm ⊢
-                   exact ii_sep_of_eq hm (ii_cur_inv_pre_eq _ _ _ _ _ _ _ _), ?_⟩
+                by rw [wcCtxMem_eq_At]; fperm hm, ?_⟩
               intro m1 hm1
               rw [wcCtxMem_eq_At, hSlice2] at hm1
               obtain ⟨hRAdd, hNd1, hNdNext, hPNext, hInvNext, h8Len⟩ :=
@@ -477,9 +464,7 @@ public theorem ii_emit_cur_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                      by rw [hCurEq, hNdNext, hInvNext]
                         simp [IndInv.curInvAux, newDone, List.append_assoc],
                      by simp [hRemLen, IndInv.totalLitsList]; omega,
-                     by rw [← hJoinDone, ← hRemAddr]
-                        simp only [sep_assoc] at hmPost ⊢
-                        exact ii_sep_of_eq hmPost (ii_cur_inv_pre_eq _ _ _ _ _ _ _ _).symm⟩,
+                     by rw [← hJoinDone, ← hRemAddr]; fperm hmPost⟩,
                     by rw [hRAdd]; omega⟩
       · ftactic =>
           have hREq : r.toNat = ix.n_clauses.toNat := by omega
@@ -796,8 +781,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                 hInvLen, hInvFit, hLnxt, by rw [UInt32.toNat_toBitVec, hP4]; exact hClParse,
                 by simp only [UInt32.toNat_toBitVec]; rw [← hClLen]; omega,
                 by simp only [List.length_take, UInt32.toNat_toBitVec, ← hClLen]; omega,
-                by rw [wcCtxMem_eq_At]; simp only [sep_assoc] at hm ⊢
-                   exact ii_sep_of_eq hm (ii_nxt_inv_pre_eq _ _ _ _ _ _ _), ?_⟩
+                by rw [wcCtxMem_eq_At]; fperm hm, ?_⟩
               intro m1 hm1
               rw [wcCtxMem_eq_At, hTakeO] at hm1
               have hOutBase := ii_out_base_step ix.out0 hrLt (by omega)
@@ -847,9 +831,7 @@ public theorem ii_emit_nxt_inv_wp (Γ : Env) (hRd : Γ.Has "ii_rd32" iiRd32Spec)
                         simp [IndInv.nxtInvAux, newDoneGs, newDoneOuts, List.append_assoc],
                      by simp [hRemLen, IndInv.totalLitsList]; omega,
                      by simp [hRemOutLen]; omega,
-                     by rw [← hJoinGs, ← hJoinOuts, ← hRemGAddr, ← hRemOAddr]
-                        simp only [sep_assoc] at hmPost ⊢
-                        exact ii_sep_of_eq hmPost (ii_nxt_inv_pre_eq _ _ _ _ _ _ _).symm⟩,
+                     by rw [← hJoinGs, ← hJoinOuts, ← hRemGAddr, ← hRemOAddr]; fperm hmPost⟩,
                     by rw [hRAdd]; omega⟩
       · ftactic =>
           have hREq : r.toNat = ix.n_clauses.toNat := by omega

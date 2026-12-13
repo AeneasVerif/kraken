@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -318,8 +319,8 @@ private theorem append_inplace_wp (Γ : Env)
   obtain ⟨bs1, hbs1Len, hmPop⟩ := region_pop_bytes h1rem hfit1 hmReg1
   rcases bs1 with _ | ⟨bNul, _ | _⟩ <;> simp at hbs1Len
   have hptrNew : s1Obj.addr + 32#64 + BitVec.ofNat 64 newSz =
-      s1Obj.addr + 32#64 + BitVec.ofNat 64 p1.length + BitVec.ofNat 64 p2.length := by
-    bv_omega
+      s1Obj.addr + 32#64 + BitVec.ofNat 64 p1.length + BitVec.ofNat 64 p2.length :=
+    (ptr_add_nat_r2b (s1Obj.addr + 32#64) p1.length p2.length).symm
   have hmNul : (bytes (s1Obj.addr + 32#64 + BitVec.ofNat 64 newSz) [bNul] ⋆
       (region (s1Obj.addr + 32#64 + BitVec.ofNat 64 newSz + 1#64)
           (strAllocBytes s1Obj.cap - (32 + p1.length) - p2.length - 1) ⋆
@@ -347,7 +348,7 @@ private theorem append_inplace_wp (Γ : Env)
           (by unfold strMaxCap at hnewLt; omega)
         have haddLen : BitVec.ofNat 64 s1Obj.strLen + BitVec.ofNat 64 s2Obj.strLen =
             BitVec.ofNat 64 newLen := by
-          have := hlen1Lt; have := hlen2Lt; dsimp only [newLen]; bv_omega
+          dsimp only [newLen]; rw [← BitVec.ofNat_add]; apply BitVec.eq_of_toNat_eq; simp
         have hremEnd : strAllocBytes s1Obj.cap - (32 + p1.length) - p2.length - 1 =
             strAllocBytes s1Obj.cap - (32 + newSz + 1) := by dsimp only [newSz]; omega
         rw [h0eq, bv_ofNat_add1_mod64 newSz hnew64, Nat.mod_eq_of_lt hnew164,
@@ -474,7 +475,7 @@ private theorem append_slow_wp (Γ : Env)
             have hlen2 := str_len_lt_64 s2Obj hc2
             have haddLen : BitVec.ofNat 64 s1Obj.strLen + BitVec.ofNat 64 s2Obj.strLen =
                 BitVec.ofNat 64 newLen := by
-              have := hlen1; have := hlen2; dsimp only [newLen]; bv_omega
+              dsimp only [newLen]; rw [← BitVec.ofNat_add]; apply BitVec.eq_of_toNat_eq; simp
             have hnewLt' : newSz + 1 < 2 ^ 64 := by
               dsimp only [newSz, p1, p2] at hnewLt ⊢; unfold strMaxCap at hnewLt; omega
             rw [bv_ofNat_add1_mod64 newSz hnew64, Nat.mod_eq_of_lt hnewLt', haddLen] at hm3
@@ -543,8 +544,6 @@ public theorem lcnf_string_append_wp (Γ : Env)
   have h16bv : (16 : BitVec 64) = 16#64 := rfl
   have h24bv : (24 : BitVec 64) = 24#64 := rfl
   have h32bv : (32 : BitVec 64) = 32#64 := rfl
-  have hmaxBv : (268435415 : BitVec 64) = 268435415#64 := rfl
-  have hmaskBv : (4294967295 : BitVec 64) = 4294967295#64 := rfl
   have hsz2Sub1 : BitVec.ofNat 64 ((strPayload s2Obj).length + 1) - 1#64 =
       BitVec.ofNat 64 (strPayload s2Obj).length := by
     rw [← h1bv]; exact str_sz_sub1_eq s2Obj hc2
@@ -573,7 +572,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
     · rw [ite_eq_right hp2Zero] at hPost
       have hnz : BitVec.ofNat 64 (strPayload s2Obj).length ≠ 0#64 := by
         dsimp only [p2] at hp2Zero hp2Lt
-        unfold strMaxCap at hp2Lt; bv_omega
+        unfold strMaxCap at hp2Lt; wnf_omega
       obtain ⟨k1, hk1, hobj1⟩ := List.getElem_of_mem hs1Mem
       have hmS1 : (lcnfObjMem s1Obj ⋆ (lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m := by
         have hf := lcnfHeap_focus objs hk1
@@ -773,16 +772,16 @@ public theorem lcnf_string_append_wp (Γ : Env)
                                    refine ⟨by first | exact trivial | exact rfl, ?_⟩
                                    dsimp only [newCap]
                                    first
-                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by bv_omega
-                                      have hgtCap : 268435415 < s1Obj.cap * 2 := by bv_omega
+                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by wnf_omega
+                                      have hgtCap : 268435415 < s1Obj.cap * 2 := by wnf_omega
                                       rw [hrc1, strGrowCap_case_dbl_cap hd hgtCap]; rfl)
-                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by bv_omega
-                                      have hnc : ¬ 268435415 < s1Obj.cap * 2 := by bv_omega
+                                   | (have hd : newSz + 1 < s1Obj.cap * 2 := by wnf_omega
+                                      have hnc : ¬ 268435415 < s1Obj.cap * 2 := by wnf_omega
                                       rw [hrc1, strGrowCap_case_dbl hd (Nat.not_lt.mp hnc)]
-                                      rw [show (2 : BitVec 64) = 2#64 from rfl]; bv_omega)
-                                   | (have hnd : ¬ newSz + 1 < s1Obj.cap * 2 := by bv_omega
+                                      rw [show (2 : BitVec 64) = 2#64 from rfl]; wnf_omega)
+                                   | (have hnd : ¬ newSz + 1 < s1Obj.cap * 2 := by wnf_omega
                                       rw [hrc1, strGrowCap_case_new (Nat.not_lt.mp hnd) hnew1LeMax]
-                                      bv_omega)))
+                                      wnf_omega)))
                         · have hmaskNe : (s1Obj.header &&& 4294967295#64) ≠ 1#64 :=
                             fun h1 => hrc1 (obj_rc_of_mask_eq1 hwf1 h1)
                           dsimp only [Arg.val_var, Arg.val_imm, lift2]
@@ -793,7 +792,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                               refine ⟨by first | exact trivial | exact rfl, ?_⟩
                               dsimp only [newCap, strGrowCap]
                               rw [ite_eq_right hrc1]
-                              bv_omega
+                              wnf_omega
                     · intro J hJ
                       clear hm hnd hwfObjs hloadSz1 hloadCap1 hloadLen1 hloadHdr1 hloadSz2
                         hloadLen2 hpostK hav hrc1Ok

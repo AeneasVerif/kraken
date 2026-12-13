@@ -63,7 +63,7 @@ private theorem certHeaderToCpc_toWire (h : CertHeader) :
     (certHeaderToCpc h).toWire = h := by
   cases h; rfl
 
-private theorem encodeChunksSpec_length {α : Type} (k : Nat) (enc : α → List UInt8) :
+public theorem encodeChunksSpec_length {α : Type} (k : Nat) (enc : α → List UInt8) :
     ∀ (xs : List α), (∀ x ∈ xs, (enc x).length = k) →
       (encodeChunksSpec enc xs).length = xs.length * k
   | [], _ => by simp [encodeChunksSpec]
@@ -73,7 +73,7 @@ private theorem encodeChunksSpec_length {α : Type} (k : Nat) (enc : α → List
       encodeChunksSpec_length k enc xs (fun y hy => h y (List.mem_cons_of_mem _ hy)),
       List.length_cons, Nat.add_mul, Nat.one_mul, Nat.add_comm]
 
-private theorem encodeAlignedChunks_length {α : Type} (k : Nat) (enc : α → List UInt8)
+public theorem encodeAlignedChunks_length {α : Type} (k : Nat) (enc : α → List UInt8)
     (xs : List α) (h : ∀ x ∈ xs, (enc x).length = k) :
     (encodeAlignedChunks k enc xs).length = Wire.align8 (xs.length * k) := by
   unfold encodeAlignedChunks zeroPadBytes pad8Count
@@ -99,7 +99,7 @@ private theorem encodeChunksSpec_item_slice {α : Type} (k : Nat) (enc : α → 
     exact encodeChunksSpec_item_slice k enc xs rest i (Nat.lt_of_succ_lt_succ hi)
       (fun y hy => h y (List.mem_cons_of_mem _ hy))
 
-private theorem encodeAlignedChunks_item_slice {α : Type} (k : Nat) (enc : α → List UInt8)
+public theorem encodeAlignedChunks_item_slice {α : Type} (k : Nat) (enc : α → List UInt8)
     (xs : List α) (rest : List UInt8) {i : Nat} (hi : i < xs.length)
     (h : ∀ x ∈ xs, (enc x).length = k) :
     (((encodeAlignedChunks k enc xs ++ rest).drop (i * k)).take k) = enc (xs[i]'hi) := by

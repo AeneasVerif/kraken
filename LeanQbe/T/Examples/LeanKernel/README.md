@@ -65,12 +65,21 @@ This directory contains two related components targeting Lean `4.37.0-nightly-20
     (`Eq m_ro` preserved unchanged), `WP` proofs, tamper-rejection theorems over
     `SpecEnv.roVerifyEnvPinnedPure`, concrete `Mem 64` non-vacuity witness
     (`nv_lk_hook_eval_ro_sat`), and `#assert_std3` guards.
-- **Verified JIT backends (`Accel/JitA64/`, `17` files; `Accel/JitX64/`, `9` files):**
+- **Verified JIT backends (`Accel/JitCommon/`, `4` files; `Accel/SfiWrapC0/`, `4` files;
+  `Accel/JitA64/`, `16` files; `Accel/JitX64/`, `17` files):**
+  - `JitCommon/` provides the arch-parametric fuel-metered 6-register JIT ABI (`jitAbiFuel`,
+    purely structural `jitFuelDomTotal`, total 3-way `JitExecRel3`), `JitEmitMeta` Stage T2
+    contract (`JitEmitMetaRelOf`), and `JitBackend` unconditional reflection
+    (`emitC0_meta_returns_ok_reflect`).
+  - `SfiWrapC0/` provides the shared strictly-linear `O(total_words)` `15`-function C0 `LQBA`
+    validator and `sfiWrap` materializer (`sfi_materialize_mod`) reused by both JIT emitters.
   - `JitA64/` contains the verified `LQBA -> AArch64` lowering (`Lower.lean`, `Proofs*.lean`,
-    `Cert.lean`) and the verified C0 machine-code byte emitter (`EmitC0*.lean`, `EmitC0Cert.lean`).
+    `Cert.lean`) and the `30`-function C0 byte emitter (`jita64_emit`, unified 6-arg Stage T2 ABI).
   - `JitX64/` contains the verified `LQBA -> x86-64` lowering (`Lower.lean`, `Proofs*.lean`,
-    `Cert.lean`). Its C0 byte emitter (`JitX64/EmitC0*`) is being finalized on a separate branch
-    (`feat/lk-m2d-jitx64-emitc0`).
+    `Cert.lean`), the `31`-function C0 byte emitter (`jit_x64_emit_lqb0`, unified 6-arg Stage T2
+    ABI with `work_cap_bytes` and 32B `JitEmitMeta` readback in `work_ptr[0..3]`), and its closed
+    SysV x86-64 `qbe_realize` certificate (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`,
+    `EmitC0Cert.lean`).
 
 ### Tooling & Test Suites
 - **`test/lean_kernel/build_swapped_toolchain.sh`:** builds an isolated copy of the active Lean
@@ -82,7 +91,8 @@ This directory contains two related components targeting Lean `4.37.0-nightly-20
   writing `test/lean_kernel/STAGE_T0_T1_REPORT.md`.
 - **`LeanQbeTest/T/Lk*.lean`:** Lean-side unit, dual-arch, ABI oracle, differential, and
   `#assert_std3` suites (`Lk2a*`, `Lk2b*`, `Lk2c*`, `LkS0AccelTest`, `LkS1HookTest`,
-  `LkM1CoreVm*`, `LkM2JitA64Test`, `LkM2JitX64Test`, `LkM2cJitA64EmitC0Arm64*`).
+  `LkM1CoreVm*`, `LkM2JitA64Test`, `LkM2JitX64Test`, `LkM2cJitA64EmitC0Arm64*`,
+  `LkM2dJitX64EmitC0X64Test`).
 
 ---
 
@@ -226,10 +236,13 @@ libraries:
    - **Stage T1 (implemented today in `build_swapped_toolchain.sh`):** invokes `lk_hook_eval_ro`
      -> verified `CoreVM.lqb0_exec` (growing `work_buf` on `LK_HOOK_ERR_BUF_OVERFLOW` up to
      `maxArenaLen + 1 MiB`), and builds `Res.ok (Prod.mk rc out)` via O(N) GMP `__gmpz_import`.
-   - **Stage T2 (planned Proven-JIT drop-in):** replaces `CoreVM.lqb0_exec` with verified
-     `jit_x64_emit_lqb0` / `jit_a64_emit_lqb0` + a ~25–30 line `W^X` trampoline (`mmap(RW)` ->
-     emit -> `mprotect(RX)` [+ `__builtin___clear_cache` on AArch64] -> 6-arg C ABI call on
-     reusable `WorkBuf`, cached by program bytes).
+   - **Stage T2 (verified unified emitters ready for `W^X` drop-in):** replaces `CoreVM.lqb0_exec`
+     with the verified unified 6-arg Stage T2 C0 emitters (`jit_x64_emit_lqb0` on x86-64,
+     `jita64_emit` on AArch64, both returning `rc ∈ {0, 1, 2, 3}` and 32B `JitEmitMeta`
+     `[totalBytes, effOutLen, effMaxDepth, validHeader]` in `work_ptr[0..3]`) + a ~25–30 line
+     `W^X` trampoline (`mmap(RW)` -> emit -> `mprotect(RX)` [+ `__builtin___clear_cache` on
+     AArch64] -> fuel-metered 6-arg C ABI call with dirty-arena tail zeroing, cached by program
+     bytes).
 
 Until the optional hook is wired directly into `LK-3c` (or proposed upstream), Stage T1 uses
 `ld.lld --wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb` with a non-trivial 8-byte C++
@@ -252,17 +265,19 @@ AArch64 AAPCS64 `x8` `sret` conventions, with zero libstdc++ runtime symbol depe
   forged legacy magic on swapped `leanchecker`, 32-byte multi-limb parity, and 70 KiB `work_buf`
   growth) and `9/9` positive replay/shadow checks (including structural `lk_ro_expr_eq` +
   `is_def_eq` shadow parity on `LkS1HookTest`). See `test/lean_kernel/STAGE_T0_T1_REPORT.md`.
-- **Verified JIT backends:** `JitA64` lowering + `JitA64/EmitC0` C0 byte emitter +
-  `JitX64` lowering are on `main` (`<= std3`).
+- **Verified JIT backends:** both `JitA64` (`Lower` + `30`-fn `EmitC0` + AAPCS64 realization) and
+  `JitX64` (`Lower` + `31`-fn `EmitC0` + SysV x86-64 `qbe_realize` realization) are verified on the
+  unified Stage T2 `SfiWrapC0` + `JitEmitMeta` + fuel-metered 6-arg ABI (`<= std3`, `0` cross-ISA
+  imports, unconditional two-stage `emitC0_meta_returns_ok_reflect`, closed hypothesis-free E2E
+  witnesses).
 
 ### Open Gaps & Explicit TCB Notes
 - **Kernel port completion (`LK-3a..3c`):** `TypeChecker` (`infer_type`, `is_def_eq`, full
   `whnf`), `Env/UpstreamEnv.lean` (adapting `Env/` from its internal C0 `RbMap` to real Lean
   `ConstMap`), `Inductive`, `Quotient`, and full `libleancpp.a` object swap-in are not yet
   implemented.
-- **Stage T2 JIT wiring:** `JitX64/EmitC0` (`feat/lk-m2d-jitx64-emitc0`) is still in progress,
-  and the `W^X` JIT runner has not yet been wired into `build_swapped_toolchain.sh` /
-  `leanchecker`.
+- **Stage T2 host wiring:** the `W^X` JIT runner has not yet been wired into
+  `build_swapped_toolchain.sh` / `leanchecker`.
 - **Stage T1 compilation TCB:** `build_swapped_toolchain.sh` currently emits `lk_hook.c` /
   `lk_hook.h` via untrusted `PrintC` and compiles them with the host C compiler (`cc -O2`),
   rather than linking verified LeanQbe-emitted native objects. The C++ host shim

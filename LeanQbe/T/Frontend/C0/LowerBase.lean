@@ -155,7 +155,9 @@ structure RoFnSummary : Type where
   mutFields : List (Nat × List String) := []
   derefMutFields : List (Nat × List String) := []
   retRo : Bool := false
+  retRoFields : List (List String) := []
   retParamFields : List (Nat × List String) := []
+  retFieldParamFields : List (List String × Nat × List String) := []
   outRoFields : List (Nat × List String) := []
   outParamFields : List (Nat × List String × Nat × List String) := []
   deriving Repr, Inhabited
@@ -189,6 +191,7 @@ structure LowerState : Type where
   paramDeclToIdx : Std.HashMap Nat Nat := {}
   mutatedParamIdxs : Std.HashSet Nat := {}
   returnsRo : Bool := false
+  returnsRoWords : List Bool := []
   memPtrInfo : Std.HashMap Nat (RoMemBase × Option Nat) := {}
   roWholeMem : Std.HashSet RoMemBase := {}
   roMemRanges : Std.HashMap RoMemBase (List (Nat × Nat)) := {}
@@ -223,6 +226,7 @@ structure LowerCtx : Type where
   retTy : C0Type := .void
   fnMutatedParams : Std.HashMap String (List Bool) := {}
   roRetFns : Std.HashSet String := {}
+  roRetWords : Std.HashMap String (List Bool) := {}
   addrTaken : Std.HashSet String := {}
   roSummary : RoUnitSummary := {}
 
@@ -1101,14 +1105,34 @@ def roGroupCallArgs (env : LayoutEnv) (paramTys : List C0Type) (argVals : List (
       | _ => throw "internal error: missing scalar argument group"
   pure out
 
+private def markRetFieldRo (env : LayoutEnv) (retTy : C0Type)
+    (binders : List LVar) (flds : List String) : LowerM Unit := do
+  if binders.length == 2 then
+    if ← MonadExcept.ofExcept (isTwoRegStruct16B env retTy) then
+      match resolveValFieldRange? env retTy flds with
+      | some (off, sz) =>
+        if off < 8 then markLArgRo (.var binders[0]!.id binders[0]!.ty)
+        if off + sz > 8 then markLArgRo (.var binders[1]!.id binders[1]!.ty)
+      | none =>
+        for b in binders do markLArgRo (.var b.id b.ty)
+      return ()
+  for b in binders do
+    markLArgRo (.var b.id b.ty)
+
 def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
-    (paramGroups : List (C0Type × List (C0Type × LArg))) (binders : List LVar) :
-    LowerM Unit := do
+    (paramGroups : List (C0Type × List (C0Type × LArg))) (binders : List LVar)
+    (retTy : C0Type := .void) : LowerM Unit := do
   let st0 ← get
   if tgts.any ctx.roRetFns.contains then
     for b in binders do
       markLArgRo (.var b.id b.ty)
   for tgt in tgts do
+    if let some wFlags := ctx.roRetWords.get? tgt then
+      if wFlags.length == binders.length then
+        for (b, isRo) in binders.zip wFlags do
+          if isRo then markLArgRo (.var b.id b.ty)
+      else if wFlags.any id then
+        for b in binders do markLArgRo (.var b.id b.ty)
     let sum := ctx.roSummary.fnSummaries.getD tgt {}
     for (i, flds) in sum.derefMutFields do
       if let some (pty, [(_, a)]) := paramGroups[i]? then
@@ -1126,10 +1150,23 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
     for (dstIdx, dstFlds, srcIdx, srcFlds) in sum.outParamFields do
       if let (some (dstPty, [(_, dstA)]), some (srcPty, srcWs)) :=
           (paramGroups[dstIdx]?, paramGroups[srcIdx]?) then
-        if isParamArgFieldRo ctx.layout st0 srcPty srcWs srcFlds then
+        if srcFlds.isEmpty && srcWs.length == 2 then
+          let baseOff? :=
+            if dstFlds.isEmpty then some 0
+            else (resolvePtrFieldRange? ctx.layout dstPty dstFlds).map Prod.fst
+          match baseOff? with
+          | some baseOff =>
+            if isRoLArg st0 srcWs[0]!.2 then markMemRangeRoAt dstA baseOff 8
+            if isRoLArg st0 srcWs[1]!.2 then markMemRangeRoAt dstA (baseOff + 8) 8
+          | none =>
+            if isRoLArg st0 srcWs[0]!.2 || isRoLArg st0 srcWs[1]!.2 then
+              markMemRangeRo dstA 8 (whole := true)
+        else if isParamArgFieldRo ctx.layout st0 srcPty srcWs srcFlds then
           match resolvePtrFieldRange? ctx.layout dstPty dstFlds with
           | some (off, sz) => markMemRangeRoAt dstA off sz
           | none => markMemRangeRo dstA 8 (whole := true)
+    for retFlds in sum.retRoFields do
+      markRetFieldRo ctx.layout retTy binders retFlds
     for (i, flds) in sum.retParamFields do
       if let some (pty, ws) := paramGroups[i]? then
         if flds.isEmpty && ws.length == 2 && binders.length == 2 then
@@ -1138,6 +1175,13 @@ def roPostCallPropagate (ctx : LowerCtx) (tgts : List String)
         else if isParamArgFieldRo ctx.layout st0 pty ws flds then
           for b in binders do
             markLArgRo (.var b.id b.ty)
+    for (retFlds, i, srcFlds) in sum.retFieldParamFields do
+      if let some (pty, ws) := paramGroups[i]? then
+        if retFlds.isEmpty && srcFlds.isEmpty && ws.length == 2 && binders.length == 2 then
+          propagateRo ws[0]!.2 (.var binders[0]!.id binders[0]!.ty)
+          propagateRo ws[1]!.2 (.var binders[1]!.id binders[1]!.ty)
+        else if isParamArgFieldRo ctx.layout st0 pty ws srcFlds then
+          markRetFieldRo ctx.layout retTy binders retFlds
 
 /-! ## Exit-Call Promotion -/
 

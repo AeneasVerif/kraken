@@ -6,6 +6,9 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Wf
 public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.Examples.BignumProg
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Generic `n`-Limb Memory Combinators and Aliasing Specs (`FiatCrypto.Kit.LimbMem`)
@@ -17,10 +20,12 @@ aliasing wrappers (`disjoint`, `out = a`).
 -/
 
 set_option autoImplicit false
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.FiatCrypto.Kit
 
 open LeanQbe.T LeanQbe.T.SemExt Std.ExtHashMap LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Generic `n`-Limb Load & Store Combinators -/
 
@@ -81,49 +86,62 @@ open LeanQbe.T LeanQbe.T.SemExt Std.ExtHashMap LeanQbe.T.ProofUtil LeanQbe.T.Exa
 
 /-! ## 2. `loadNK_spec` and `storeNK_spec` -/
 
-public theorem bv64_add_8mul_succ (p : BitVec 64) (off : Nat) :
+private theorem bv64_add_8mul_succ (p : BitVec 64) (off : Nat) :
     p + BitVec.ofNat 64 (8 * off) + 8 = p + BitVec.ofNat 64 (8 * (off + 1)) := by
   apply BitVec.eq_of_toNat_eq
   simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
   grind
 
-private theorem loadNKFrom_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {p : BitVec 64} :
-    ∀ (off n : Nat) (xs : List (BitVec 64)) {R : Mem 64 → Prop}
+private theorem loadNKFrom_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {p : BitVec 64} :
+    ∀ (off n : Nat) (xs : List (BitVec 64))
       {k : List (BitVec 64) → Expr Val Cont rs},
-      xs.length = n →
-      (array64 (p + BitVec.ofNat 64 (8 * off)) xs ⋆ R) m →
+      (hlen : xs.length = n) →
+      (∀ (i : Nat) (hi : i < n),
+        loadVal m i64 (p + BitVec.ofNat 64 (8 * (off + i))) = some (xs[i]'(hlen ▸ hi))) →
       wp Γ Q X (k xs) m →
       wp Γ Q X (loadNKFrom p off n k) m
-  | _, 0, [], _, _, _, _, hk => hk
-  | _, 0, _ :: _, _, _, hlen, _, _ => by simp at hlen
-  | _, _ + 1, [], _, _, hlen, _, _ => by simp at hlen
-  | off, n + 1, x :: rest, R, k, hlen, hm, hk => by
-    have hlen' : rest.length = n := by simp at hlen; omega
-    rw [array64_cons, sep_assoc] at hm
-    have hload : loadVal m i64 (p + BitVec.ofNat 64 (8 * off)) = some x := loadVal_cell64 hm
-    have hmRest : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) rest ⋆
-        (cell64 (p + BitVec.ofNat 64 (8 * off)) x ⋆ R)) m := by
-      rw [← bv64_add_8mul_succ]; exact sep_ac hm
+  | _, 0, [], _, _, _, hk => hk
+  | _, 0, _ :: _, _, hl, _, _ => by simp at hl
+  | _, _ + 1, [], _, hl, _, _ => by simp at hl
+  | off, n + 1, x :: rest, k, hl, hload, hk => by
+    have h0 := hload 0 (Nat.zero_lt_succ n)
+    simp only [Nat.add_zero, List.getElem_cons_zero] at h0
+    have hrest : ∀ (i : Nat) (hi : i < n),
+        loadVal m i64 (p + BitVec.ofNat 64 (8 * (off + 1 + i))) =
+          some (rest[i]'(by simp at hl; omega)) := fun i hi => by
+      have h := hload (i + 1) (Nat.succ_lt_succ hi)
+      rwa [show off + (i + 1) = off + 1 + i by omega] at h
     unfold loadNKFrom
     by_cases hoff : off = 0
     · subst hoff
       simp only [beq_self_eq_true, ↓reduceIte]
-      have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
-      rw [h0] at hload
-      exact ⟨x, hload, loadNKFrom_spec 1 n rest hlen' hmRest hk⟩
+      rw [show p + BitVec.ofNat 64 (8 * 0) = p by simp] at h0
+      exact ⟨x, h0, loadNKFrom_of_loadVal 1 n rest (by simp at hl; omega) hrest hk⟩
     · simp only [beq_iff_eq, hoff, ↓reduceIte]
-      t_wp_unfold
-      exact ⟨x, hload, loadNKFrom_spec (off + 1) n rest hlen' hmRest hk⟩
+      sym =>
+        fsteps
+        tactic =>
+          exact ⟨x, h0, loadNKFrom_of_loadVal (off + 1) n rest (by simp at hl; omega) hrest hk⟩
+
+/-- Generic `n`-limb load rule from pointwise `loadVal` equations (aliasing-friendly). -/
+public theorem loadNK_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {p : BitVec 64} {n : Nat} {xs : List (BitVec 64)}
+    {k : List (BitVec 64) → Expr Val Cont rs}
+    (hlen : xs.length = n)
+    (hload : ∀ (i : Nat) (hi : i < n),
+      loadVal m i64 (p + BitVec.ofNat 64 (8 * i)) = some (xs[i]'(hlen ▸ hi)))
+    (hk : wp Γ Q X (k xs) m) :
+    wp Γ Q X (loadNK n p k) m :=
+  loadNKFrom_of_loadVal 0 n xs hlen (fun i hi => by simpa using hload i hi) hk
 
 /-- Generic `n`-limb load rule over `array64 p xs`. -/
 public theorem loadNK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {n : Nat} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {k : List (BitVec 64) → Expr Val Cont rs}
     (hlen : xs.length = n) (hm : (array64 p xs ⋆ R) m) (hk : wp Γ Q X (k xs) m) :
-    wp Γ Q X (loadNK n p k) m := by
-  have h0 : p + BitVec.ofNat 64 (8 * 0) = p := by simp
-  exact loadNKFrom_spec 0 n xs hlen (h0.symm ▸ hm) hk
+    wp Γ Q X (loadNK n p k) m :=
+  loadNK_of_loadVal hlen (fun i hi => loadVal_array64 (i := i) (hlen ▸ hi) hm) hk
 
 private theorem storeArgsFromK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {p : BitVec 64} :
@@ -144,12 +162,12 @@ private theorem storeArgsFromK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
     have hm1Rest : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) orest ⋆
         (cell64 (p + BitVec.ofNat 64 (8 * off)) a.val ⋆ R))
         (storeMem m i64 (p + BitVec.ofNat 64 (8 * off)) a.val) := by
-      rw [← bv64_add_8mul_succ]; exact sep_ac hm1
+      rw [← bv64_add_8mul_succ]; fperm hm1
     have hcont : wp Γ Q X (storeArgsFromK p (off + 1) arest k)
         (storeMem m i64 (p + BitVec.ofNat 64 (8 * off)) a.val) := by
       refine storeArgsFromK_spec (off + 1) orest arest hlen' hm1Rest fun m' hm' => hk m' ?_
       rw [List.map_cons, array64_cons, sep_assoc, bv64_add_8mul_succ]
-      exact sep_ac hm'
+      fperm hm'
     unfold storeArgsFromK
     by_cases hoff : off = 0
     · subst hoff
@@ -158,8 +176,9 @@ private theorem storeArgsFromK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
       rw [h0] at hstOk hcont
       exact ⟨hstOk, hcont⟩
     · simp only [beq_iff_eq, hoff, ↓reduceIte]
-      t_wp_unfold
-      exact ⟨hstOk, hcont⟩
+      sym =>
+        fstep
+        tactic => exact ⟨hstOk, hcont⟩
 
 /-- Generic `n`-limb `Arg`-list store rule over `array64 p old`. -/
 public theorem storeArgsK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -309,26 +328,26 @@ public theorem binAllLayouts_prove {Γ : Env} {f : Func [i64, i64, i64] []} {n :
     refine hcore out pa pb as bs out0 (array64 pa as ⋆ array64 pb bs ⋆ R) m Q X
       has hbs hout0 hpre
       (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ array64 pb bs ⋆ R)
-        (has ▸ hi) (sep_ac hm))
+        (has ▸ hi) (by fperm hm))
       (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ array64 pa as ⋆ R)
-        (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (sep_ac hm'))
+        (hbs ▸ hi) (by fperm hm))
+      (by fperm hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (by fperm hm'))
   · rintro ⟨out, pa, pb, ⟨⟩⟩ m Q X ⟨rfl, as, bs, R, has, hbs, hpre, hm, hQ⟩
     refine hcore out out pb as bs as (array64 pb bs ⋆ R) m Q X
       has hbs has hpre
       (fun i hi => loadVal_array64 (i := i) (R := array64 pb bs ⋆ R)
-        (has ▸ hi) (sep_ac hm))
+        (has ▸ hi) (by fperm hm))
       (fun i hi => loadVal_array64 (i := i) (R := array64 out as ⋆ R)
-        (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (sep_ac hm'))
+        (hbs ▸ hi) (by fperm hm))
+      (by fperm hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (by fperm hm'))
   · rintro ⟨out, pa, pb, ⟨⟩⟩ m Q X ⟨rfl, as, bs, R, has, hbs, hpre, hm, hQ⟩
     refine hcore out pa out as bs bs (array64 pa as ⋆ R) m Q X
       has hbs hbs hpre
       (fun i hi => loadVal_array64 (i := i) (R := array64 out bs ⋆ R)
-        (has ▸ hi) (sep_ac hm))
+        (has ▸ hi) (by fperm hm))
       (fun i hi => loadVal_array64 (i := i) (R := array64 pa as ⋆ R)
-        (hbs ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (sep_ac hm'))
+        (hbs ▸ hi) (by fperm hm))
+      (by fperm hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (by fperm hm'))
   · rintro ⟨out, pa, pb, ⟨⟩⟩ m Q X ⟨hout, hpb, as, R, has, hpre, hm, hQ⟩
     subst hout; subst hpb
     refine hcore pb pb pb as as as R m Q X
@@ -356,8 +375,8 @@ public theorem unaryAllLayouts_prove {Γ : Env} {f : Func [i64, i64] []} {n : Na
   · rintro ⟨out, pa, ⟨⟩⟩ m Q X ⟨as, out0, R, has, hout0, hpre, hm, hQ⟩
     refine hcore out pa as out0 (array64 pa as ⋆ R) m Q X
       has hout0 hpre
-      (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ R) (has ▸ hi) (sep_ac hm))
-      (sep_ac hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (sep_ac hm'))
+      (fun i hi => loadVal_array64 (i := i) (R := array64 out out0 ⋆ R) (has ▸ hi) (by fperm hm))
+      (by fperm hm) (fun rs m' hrs hpost hm' => hQ rs m' hrs hpost (by fperm hm'))
   · rintro ⟨out, pa, ⟨⟩⟩ m Q X ⟨rfl, as, R, has, hpre, hm, hQ⟩
     refine hcore out out as as R m Q X
       has has hpre
@@ -387,7 +406,7 @@ private theorem argListRel_mono {V₁ V₂ : Ty → Type} {G G' : Ctx V₁ V₂}
   | nil => exact .nil
   | cons ha _ ih => exact .cons (argRel_mono hsub ha) ih
 
-public theorem storeArgsFromK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
+private theorem storeArgsFromK_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {rs : List Ty}
     {D : Ctx L₁ L₂} {p₁ : V₁ i64} {p₂ : V₂ i64} :
     ∀ (off : Nat) {G : Ctx V₁ V₂} (as₁ : List (Arg V₁ i64)) (as₂ : List (Arg V₂ i64))
       {k₁ : Expr V₁ L₁ rs} {k₂ : Expr V₂ L₂ rs},
@@ -456,6 +475,24 @@ public theorem limbsArg_lt_pow (xs : List (Arg Val i64)) :
   rw [limbsArg_eq_limbsVal]
   simpa [List.length_map] using limbsVal_lt_pow (xs.map Arg.val)
 
+public theorem bv_or_eq_zero_iff {w : Nat} (x y : BitVec w) :
+    (x ||| y) = 0#w ↔ x = 0#w ∧ y = 0#w := by
+  refine ⟨fun h => ⟨?_, ?_⟩, fun ⟨hx, hy⟩ => by simp [hx, hy]⟩ <;>
+    (apply BitVec.eq_of_getLsbD_eq; intro i _
+     have hb := congrArg (fun v : BitVec w => v.getLsbD i) h
+     simp only [BitVec.getLsbD_or, BitVec.getLsbD_zero, Bool.or_eq_false_iff] at hb
+     simp [hb])
+
+public theorem or4_eq_zero_iff (a0 a1 a2 a3 : BitVec 64) :
+    ((a0 ||| a1) ||| (a2 ||| a3)) = 0#64 ↔ limbsVal [a0, a1, a2, a3] = 0 := by
+  dsimp only [limbsVal]
+  rw [bv_or_eq_zero_iff, bv_or_eq_zero_iff, bv_or_eq_zero_iff]
+  refine ⟨fun ⟨⟨h0, h1⟩, ⟨h2, h3⟩⟩ => by simp [h0, h1, h2, h3], fun h => ?_⟩
+  exact ⟨⟨BitVec.eq_of_toNat_eq (by change a0.toNat = 0; omega),
+          BitVec.eq_of_toNat_eq (by change a1.toNat = 0; omega)⟩,
+         ⟨BitVec.eq_of_toNat_eq (by change a2.toNat = 0; omega),
+          BitVec.eq_of_toNat_eq (by change a3.toNat = 0; omega)⟩⟩
+
 public theorem load4K_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {xs : List (BitVec 64)}
     {k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs}
@@ -465,12 +502,12 @@ public theorem load4K_of_loadVal {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (hk : ∀ x0 x1 x2 x3, xs = [x0, x1, x2, x3] → wp Γ Q X (k x0 x1 x2 x3) m) :
     wp Γ Q X (load4K p k) m := by
   obtain ⟨x0, x1, x2, x3, rfl⟩ := list4_bv_eq hlen
-  unfold load4K; t_wp_unfold
-  exact ⟨x0, by simpa using hload 0 (by decide),
-    x1, by simpa using hload 1 (by decide),
-    x2, by simpa using hload 2 (by decide),
-    x3, by simpa using hload 3 (by decide),
-    hk x0 x1 x2 x3 rfl⟩
+  have h0 : loadVal m i64 p = some x0 := by simpa using hload 0 (by decide)
+  have h1 : loadVal m i64 (p + 8#64) = some x1 := by simpa using hload 1 (by decide)
+  have h2 : loadVal m i64 (p + 16#64) = some x2 := by simpa using hload 2 (by decide)
+  have h3 : loadVal m i64 (p + 24#64) = some x3 := by simpa using hload 3 (by decide)
+  unfold load4K
+  exact ⟨x0, h0, x1, h1, x2, h2, x3, h3, hk x0 x1 x2 x3 rfl⟩
 
 @[expose] public def loadNLeak (p : BitVec 64) : Nat → Nat → LeakTrace
   | _, 0 => []
@@ -525,7 +562,7 @@ public theorem loadNKFrom_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     have hload : loadVal m i64 (p + BitVec.ofNat 64 (8 * off)) = some x := loadVal_cell64 hm
     have hmRest : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) rest ⋆
         (cell64 (p + BitVec.ofNat 64 (8 * off)) x ⋆ R)) m := by
-      rw [← bv64_add_8mul_succ]; exact sep_ac hm
+      rw [← bv64_add_8mul_succ]; fperm hm
     unfold loadNKFrom
     by_cases hoff : off = 0
     · subst hoff
@@ -562,7 +599,7 @@ public theorem storeArgsFromK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     have hm1 : (array64 (p + BitVec.ofNat 64 (8 * (off + 1))) oldRest ⋆
         (cell64 (p + BitVec.ofNat 64 (8 * off)) a.val ⋆ R))
         (storeMem m i64 (p + BitVec.ofNat 64 (8 * off)) a.val) := by
-      rw [← bv64_add_8mul_succ]; exact sep_ac hst.2
+      rw [← bv64_add_8mul_succ]; fperm hst.2
     unfold storeArgsFromK
     by_cases hoff : off = 0
     · subst hoff
@@ -660,55 +697,55 @@ public theorem kitBin5Layouts_ct {leak : BitVec 64 × BitVec 64 × BitVec 64 →
   rcases hspec with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩ |
     ⟨rfl, rfl, R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
   · obtain ⟨out0, hout, hm1⟩ :=
-      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ kitFe4Any pb ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ kitFe4Any pb ⋆ R)) m)
     obtain ⟨as, has, hm2⟩ :=
-      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ kitFe4Any pb ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ kitFe4Any pb ⋆ R)) m)
     obtain ⟨bs, hbs, hm3⟩ :=
-      kitFe4Any_elim (sep_ac hm2 : (kitFe4Any pb ⋆ (array64 out out0 ⋆ array64 pa as ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm2 : (kitFe4Any pb ⋆ (array64 out out0 ⋆ array64 pa as ⋆ R)) m)
     refine hcore out pa pb as bs out0
       (array64 pb bs ⋆ array64 out out0 ⋆ R)
       (array64 out out0 ⋆ array64 pa as ⋆ R)
       (array64 pa as ⋆ array64 pb bs ⋆ R)
-      has hbs hout (sep_ac hm3) hm3 (sep_ac hm3) fun rs m' hrs hm' => hk m' ?_
+      has hbs hout (by fperm hm3) hm3 (by fperm hm3) fun rs m' hrs hm' => hk m' ?_
     have h1 := kitFe4Any_intro hrs hm'
     have h2 := kitFe4Any_intro has
-      (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ array64 pb bs ⋆ R)) m')
+      (by fperm h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ array64 pb bs ⋆ R)) m')
     have h3 := kitFe4Any_intro hbs
-      (sep_ac h2 : (array64 pb bs ⋆ (kitFe4Any out ⋆ kitFe4Any pa ⋆ R)) m')
-    exact sep_ac h3
+      (by fperm h2 : (array64 pb bs ⋆ (kitFe4Any out ⋆ kitFe4Any pa ⋆ R)) m')
+    fperm h3
   · obtain ⟨as, has, hm1⟩ :=
-      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pb ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm : (kitFe4Any out ⋆ (kitFe4Any pb ⋆ R)) m)
     obtain ⟨bs, hbs, hm2⟩ :=
-      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pb ⋆ (array64 out as ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm1 : (kitFe4Any pb ⋆ (array64 out as ⋆ R)) m)
     refine hcore out out pb as bs as
       (array64 pb bs ⋆ R) (array64 out as ⋆ R) (array64 pb bs ⋆ R)
-      has hbs has (sep_ac hm2) hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+      has hbs has (by fperm hm2) hm2 (by fperm hm2) fun rs m' hrs hm' => hk m' ?_
     have h1 := kitFe4Any_intro hrs hm'
-    have h2 := kitFe4Any_intro hbs (sep_ac h1 : (array64 pb bs ⋆ (kitFe4Any out ⋆ R)) m')
-    exact sep_ac h2
+    have h2 := kitFe4Any_intro hbs (by fperm h1 : (array64 pb bs ⋆ (kitFe4Any out ⋆ R)) m')
+    fperm h2
   · obtain ⟨as, has, hm1⟩ :=
-      kitFe4Any_elim (sep_ac hm : (kitFe4Any pa ⋆ (kitFe4Any out ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm : (kitFe4Any pa ⋆ (kitFe4Any out ⋆ R)) m)
     obtain ⟨bs, hbs, hm2⟩ :=
-      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any out ⋆ (array64 pa as ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm1 : (kitFe4Any out ⋆ (array64 pa as ⋆ R)) m)
     refine hcore out pa out as bs bs
       (array64 out bs ⋆ R) (array64 pa as ⋆ R) (array64 pa as ⋆ R)
-      has hbs hbs (sep_ac hm2) hm2 hm2 fun rs m' hrs hm' => hk m' ?_
+      has hbs hbs (by fperm hm2) hm2 hm2 fun rs m' hrs hm' => hk m' ?_
     have h1 := kitFe4Any_intro hrs hm'
-    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
-    exact sep_ac h2
+    have h2 := kitFe4Any_intro has (by fperm h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    fperm h2
   · obtain ⟨as, has, hm1⟩ := kitFe4Any_elim hm
     exact hcore pb pb pb as as as R R R has has has hm1 hm1 hm1
       fun rs m' hrs hm' => hk m' (kitFe4Any_intro hrs hm')
   · obtain ⟨out0, hout, hm1⟩ :=
-      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
     obtain ⟨as, has, hm2⟩ :=
-      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
     refine hcore out pa pa as as out0
       (array64 out out0 ⋆ R) (array64 out out0 ⋆ R) (array64 pa as ⋆ R)
-      has has hout hm2 hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+      has has hout hm2 hm2 (by fperm hm2) fun rs m' hrs hm' => hk m' ?_
     have h1 := kitFe4Any_intro hrs hm'
-    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
-    exact sep_ac h2
+    have h2 := kitFe4Any_intro has (by fperm h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    fperm h2
 
 public theorem kitUn2Layouts_ct {leak : BitVec 64 × BitVec 64 → LeakTrace}
     {G : BitVec 64 → BitVec 64 → Prop}
@@ -724,14 +761,14 @@ public theorem kitUn2Layouts_ct {leak : BitVec 64 × BitVec 64 → LeakTrace}
     G out pa := by
   rcases hspec with ⟨R, hm, hk⟩ | ⟨rfl, R, hm, hk⟩
   · obtain ⟨out0, hout, hm1⟩ :=
-      kitFe4Any_elim (sep_ac hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm : (kitFe4Any out ⋆ (kitFe4Any pa ⋆ R)) m)
     obtain ⟨as, has, hm2⟩ :=
-      kitFe4Any_elim (sep_ac hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
+      kitFe4Any_elim (by fperm hm1 : (kitFe4Any pa ⋆ (array64 out out0 ⋆ R)) m)
     refine hcore out pa as out0 (array64 out out0 ⋆ R) (array64 pa as ⋆ R)
-      has hout hm2 (sep_ac hm2) fun rs m' hrs hm' => hk m' ?_
+      has hout hm2 (by fperm hm2) fun rs m' hrs hm' => hk m' ?_
     have h1 := kitFe4Any_intro hrs hm'
-    have h2 := kitFe4Any_intro has (sep_ac h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
-    exact sep_ac h2
+    have h2 := kitFe4Any_intro has (by fperm h1 : (array64 pa as ⋆ (kitFe4Any out ⋆ R)) m')
+    fperm h2
   · obtain ⟨as, has, hm1⟩ := kitFe4Any_elim hm
     exact hcore out out as as R R has has hm1 hm1
       fun rs m' hrs hm' => hk m' (kitFe4Any_intro hrs hm')

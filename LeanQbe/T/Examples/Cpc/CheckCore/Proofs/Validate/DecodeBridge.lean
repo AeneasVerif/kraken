@@ -217,7 +217,7 @@ private theorem decodeChunks_drop {α : Type} (k : Nat) (dec : List UInt8 → Op
     (fun j hj => by simpa using hdec j hj)
   simpa using h
 
-public theorem decodeAlignedChunks_drop_mod8 {α : Type} {k : Nat} (hk8 : k % 8 = 0)
+private theorem decodeAlignedChunks_drop_mod8 {α : Type} {k : Nat} (hk8 : k % 8 = 0)
     (dec : List UInt8 → Option α) (getAt : Nat → α) (bs : List UInt8)
     {off : Nat} (hoff8 : off % 8 = 0) (n : Nat)
     (hbnd : off + n * k ≤ bs.length)
@@ -233,7 +233,7 @@ public theorem decodeAlignedChunks_drop_mod8 {α : Type} {k : Nat} (hk8 : k % 8 
     pad8Count_eq_zero_of_mod8 hnk8, hal]
   rfl
 
-public theorem decodeAlignedChunks_u32_drop (bs : List UInt8) {off : Nat} (hoff8 : off % 8 = 0)
+private theorem decodeAlignedChunks_u32_drop (bs : List UInt8) {off : Nat} (hoff8 : off % 8 = 0)
     (n : Nat) (hbnd : Wire.align8 (off + n * 4) ≤ bs.length)
     (hpad : n % 2 = 1 → u32AtBytes bs (off / 4 + n) = 0) :
     decodeAlignedChunks 4 u32OfBytesLE? n (bs.drop off) =

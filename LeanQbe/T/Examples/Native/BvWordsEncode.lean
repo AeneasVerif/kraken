@@ -19,174 +19,124 @@ Strictly `Init`-only (`0` `Std.*` imports, `#assert_std3`-clean).
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Native.BvWordsEncode
 
-open LeanQbe.T.Native
-open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Native LeanQbe.T.Examples.Bitblast.Ref
 
 /-- Balanced divide-and-conquer little-endian encoding of a 32-bit word stream (`Init`-only,
 `O(m log m)` shifts and adds, zero bignum division). -/
-@[expose] def bvWordsBodyEncode : List Nat → Nat → Nat
+@[expose] public def bvWordsBodyEncode : List Nat → Nat → Nat
   | [], _ => 0
   | [w], _ => w
   | ws, fuel + 1 =>
     let mid := ws.length / 2
-    let lo := ws.take mid
-    let hi := ws.drop mid
-    bvWordsBodyEncode lo fuel + (bvWordsBodyEncode hi fuel <<< (32 * mid))
-  | ws, 0 =>
-    ws.foldr (fun w acc => w + (acc <<< 32)) 0
+    bvWordsBodyEncode (ws.take mid) fuel + (bvWordsBodyEncode (ws.drop mid) fuel <<< (32 * mid))
+  | ws, 0 => ws.foldr (fun w acc => w + (acc <<< 32)) 0
 
 /-- Sentineled `BVP1` word-stream literal (`bvWordsBodyEncode ws ws.length + 2 ^ (32 * ws.length)`,
 `Init`-only, `#assert_std3`-clean). -/
-@[expose] def bvWordsEncodeSplit (ws : List Nat) : Nat :=
+@[expose] public def bvWordsEncodeSplit (ws : List Nat) : Nat :=
   bvWordsBodyEncode ws ws.length + (1 <<< (32 * ws.length))
 
 /-- Every word in `ws` is strictly below `2^32`. -/
-def AllU32 (ws : List Nat) : Prop :=
+public def AllU32 (ws : List Nat) : Prop :=
   ∀ w ∈ ws, w < BVProgInit.u32Bound
 
 private theorem allU32_of_isU32_and {w : Nat} {ws : List Nat}
-    (hw : BVProgInit.isU32 w = true) (hws : AllU32 ws) : AllU32 (w :: ws) := by
-  intro x hx
-  rcases List.mem_cons.mp hx with rfl | hx
-  · exact Nat.blt_eq.mp hw
-  · exact hws x hx
+    (hw : BVProgInit.isU32 w = true) (hws : AllU32 ws) : AllU32 (w :: ws) := fun x hx =>
+  match List.mem_cons.mp hx with | .inl rfl => Nat.blt_eq.mp hw | .inr hx => hws x hx
 
-private theorem parseVars_allU32 {n idx : Nat}
-    {vars vars' : BVProgInit.BinTree BVProgInit.VarEntry} {ws rest : List Nat}
-    (h : BVProgInit.parseVars n idx vars ws = some (vars', rest))
-    (hrest : AllU32 rest) : AllU32 ws := by
-  induction n generalizing idx vars ws with
-  | zero =>
-    simp only [BVProgInit.parseVars, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨_, rfl⟩
-    exact hrest
-  | succ n ih =>
-    rcases ws with _ | ⟨bvIdx, _ | ⟨width, rest0⟩⟩
-    · simp [BVProgInit.parseVars] at h
-    · simp [BVProgInit.parseVars] at h
-    · unfold BVProgInit.parseVars at h
-      split at h
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        exact allU32_of_isU32_and hok.1 (allU32_of_isU32_and hok.2 (ih h))
-      · simp at h
+private theorem parseVars_allU32 : ∀ {n idx : Nat}
+    {vars vars' : BVProgInit.BinTree BVProgInit.VarEntry} {ws rest : List Nat},
+    BVProgInit.parseVars n idx vars ws = some (vars', rest) → AllU32 rest → AllU32 ws
+  | 0, _, _, _, _, _, h, hrest => by cases h; exact hrest
+  | n + 1, idx, vars, _, bvIdx :: width :: rest0, _, h, hrest => by
+    dsimp only [BVProgInit.parseVars] at h
+    cases hok : (BVProgInit.isU32 bvIdx && BVProgInit.isU32 width)
+    · rw [hok] at h; exact nomatch h
+    · rw [hok] at h; rw [Bool.and_eq_true] at hok
+      exact allU32_of_isU32_and hok.1 (allU32_of_isU32_and hok.2 (parseVars_allU32 h hrest))
 
-private theorem parseCwords_allU32 {n idx : Nat} {cw cw' : BVProgInit.BinTree Nat}
-    {ws rest : List Nat} (h : BVProgInit.parseCwords n idx cw ws = some (cw', rest))
-    (hrest : AllU32 rest) : AllU32 ws := by
-  induction n generalizing idx cw ws with
-  | zero =>
-    simp only [BVProgInit.parseCwords, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨_, rfl⟩
-    exact hrest
-  | succ n ih =>
-    rcases ws with _ | ⟨w, rest0⟩
-    · simp [BVProgInit.parseCwords] at h
-    · unfold BVProgInit.parseCwords at h
-      split at h
-      · rename_i hok
-        exact allU32_of_isU32_and hok (ih h)
-      · simp at h
+private theorem parseCwords_allU32 : ∀ {n idx : Nat} {cw cw' : BVProgInit.BinTree Nat}
+    {ws rest : List Nat},
+    BVProgInit.parseCwords n idx cw ws = some (cw', rest) → AllU32 rest → AllU32 ws
+  | 0, _, _, _, _, _, h, hrest => by cases h; exact hrest
+  | n + 1, idx, cw, _, w :: rest0, _, h, hrest => by
+    dsimp only [BVProgInit.parseCwords] at h
+    cases hok : BVProgInit.isU32 w
+    · rw [hok] at h; exact nomatch h
+    · rw [hok] at h; exact allU32_of_isU32_and hok (parseCwords_allU32 h hrest)
 
 private theorem parseNodes_allU32 {vars : BVProgInit.BinTree BVProgInit.VarEntry}
-    {cwords : BVProgInit.BinTree Nat} {n idx : Nat}
-    {nodes nodes' : BVProgInit.BinTree BVProgInit.ProgNode} {ws : List Nat}
-    (h : BVProgInit.parseNodes vars cwords n idx nodes ws = some (nodes', [])) : AllU32 ws := by
-  induction n generalizing idx nodes ws with
-  | zero =>
-    simp only [BVProgInit.parseNodes, Option.some.injEq, Prod.mk.injEq] at h
-    rcases h with ⟨_, rfl⟩
-    intro x hx; cases hx
-  | succ n ih =>
-    rcases ws with _ | ⟨op, _ | ⟨w, _ | ⟨a, _ | ⟨b, _ | ⟨c, rest0⟩⟩⟩⟩⟩
-    · simp [BVProgInit.parseNodes] at h
-    · simp [BVProgInit.parseNodes] at h
-    · simp [BVProgInit.parseNodes] at h
-    · simp [BVProgInit.parseNodes] at h
-    · simp [BVProgInit.parseNodes] at h
-    · unfold BVProgInit.parseNodes at h
-      split at h
-      · rename_i hok
-        simp only [Bool.and_eq_true] at hok
-        split at h
-        · exact allU32_of_isU32_and hok.1.1.1.1 (allU32_of_isU32_and hok.1.1.1.2
-            (allU32_of_isU32_and hok.1.1.2 (allU32_of_isU32_and hok.1.2
-              (allU32_of_isU32_and hok.2 (ih h)))))
-        · simp at h
-      · simp at h
+    {cwords : BVProgInit.BinTree Nat} : ∀ {n idx : Nat}
+    {nodes nodes' : BVProgInit.BinTree BVProgInit.ProgNode} {ws : List Nat},
+    BVProgInit.parseNodes vars cwords n idx nodes ws = some (nodes', []) → AllU32 ws
+  | 0, _, _, _, _, h => by cases h; intro _ hx; cases hx
+  | n + 1, idx, nodes, _, op :: w :: a :: b :: c :: rest0, h => by
+    dsimp only [BVProgInit.parseNodes] at h
+    cases hok : (BVProgInit.isU32 op && BVProgInit.isU32 w && BVProgInit.isU32 a &&
+        BVProgInit.isU32 b && BVProgInit.isU32 c)
+    · rw [hok] at h; exact nomatch h
+    · rw [hok] at h; dsimp only at h
+      cases hdec : BVProgInit.decodeNode vars cwords nodes op w a b c
+      · rw [hdec] at h; exact nomatch h
+      · rw [hdec] at h; simp only [Bool.and_eq_true] at hok
+        exact allU32_of_isU32_and hok.1.1.1.1 (allU32_of_isU32_and hok.1.1.1.2
+          (allU32_of_isU32_and hok.1.1.2 (allU32_of_isU32_and hok.1.2
+            (allU32_of_isU32_and hok.2 (parseNodes_allU32 h)))))
 
 /-- Every word accepted by `BVProgInit.parseWords` is `< 2^32`. -/
-theorem parseWords_allU32 {ws : List Nat} {e : BVProgInit.BVLogicalExpr}
-    (h : BVProgInit.parseWords ws = some e) : AllU32 ws := by
-  rcases ws with _ | ⟨magic, _ | ⟨ver, _ | ⟨nVars, _ | ⟨nNodes, _ | ⟨nCwords,
-      _ | ⟨root, _ | ⟨r0, _ | ⟨r1, rest⟩⟩⟩⟩⟩⟩⟩⟩
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · simp [BVProgInit.parseWords] at h
-  · rw [BVProgInit.parseWords] at h
-    split at h
-    · rename_i hhdr
-      simp only [Bool.and_eq_true] at hhdr
+public theorem parseWords_allU32 : ∀ {ws : List Nat} {e : BVProgInit.BVLogicalExpr},
+    BVProgInit.parseWords ws = some e → AllU32 ws
+  | magic :: ver :: nVars :: nNodes :: nCwords :: root :: r0 :: r1 :: rest, _, h => by
+    dsimp only [BVProgInit.parseWords] at h
+    cases hhdr : (BVProgInit.isU32 magic && BVProgInit.isU32 ver && BVProgInit.isU32 nVars &&
+        BVProgInit.isU32 nNodes && BVProgInit.isU32 nCwords && BVProgInit.isU32 root &&
+        BVProgInit.isU32 r0 && BVProgInit.isU32 r1 && Nat.beq magic BVProgInit.bvpMagic &&
+        Nat.beq ver BVProgInit.bvpVersion && Nat.blt 0 nNodes && Nat.blt root nNodes)
+    · rw [hhdr] at h; exact nomatch h
+    · rw [hhdr] at h; dsimp only at h; simp only [Bool.and_eq_true] at hhdr
       rcases hvars : BVProgInit.parseVars nVars 0 .empty rest with _ | ⟨vars, rest1⟩
-      · rw [hvars] at h; simp at h
+      · rw [hvars] at h; exact nomatch h
       · rw [hvars] at h; dsimp only at h
         rcases hcws : BVProgInit.parseCwords nCwords 0 .empty rest1 with _ | ⟨cwords, rest2⟩
-        · rw [hcws] at h; simp at h
+        · rw [hcws] at h; exact nomatch h
         · rw [hcws] at h; dsimp only at h
           rcases hnds : BVProgInit.parseNodes vars cwords nNodes 0 .empty rest2 with
-            _ | ⟨nodes, rest3⟩
-          · rw [hnds] at h; simp at h
-          · rw [hnds] at h
-            rcases rest3 with _ | ⟨_, _⟩
-            · have hall2 := parseNodes_allU32 hnds
-              have hall1 := parseCwords_allU32 hcws hall2
-              have hall0 := parseVars_allU32 hvars hall1
-              exact allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.1.1
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.1.2
-                (allU32_of_isU32_and hhdr.1.1.1.1.2 hall0)))))))
-            · simp at h
-    · simp at h
+            _ | ⟨nodes, _ | ⟨_, _⟩⟩
+          · rw [hnds] at h; exact nomatch h
+          · have hall0 := parseVars_allU32 hvars (parseCwords_allU32 hcws (parseNodes_allU32 hnds))
+            exact allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.1.1
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.1.2
+              (allU32_of_isU32_and hhdr.1.1.1.1.2 hall0)))))))
+          · rw [hnds] at h; exact nomatch h
 
-theorem wordsToBytesLE_length (ws : List Nat) :
+public theorem wordsToBytesLE_length (ws : List Nat) :
     (BVProgInit.wordsToBytesLE ws).length = 4 * ws.length := by
   induction ws with
   | nil => rfl
-  | cons _ _ ih => simp only [BVProgInit.wordsToBytesLE, List.length_cons, ih]; omega
+  | cons _ _ ih => dsimp only [BVProgInit.wordsToBytesLE, List.length]; rw [ih]; omega
 
 private theorem wordsToBytesLE_append (xs ys : List Nat) :
     BVProgInit.wordsToBytesLE (xs ++ ys) =
       BVProgInit.wordsToBytesLE xs ++ BVProgInit.wordsToBytesLE ys := by
   induction xs with
   | nil => rfl
-  | cons _ _ ih => simp only [List.cons_append, BVProgInit.wordsToBytesLE, ih]
+  | cons _ _ ih => dsimp only [List.cons_append, BVProgInit.wordsToBytesLE]; rw [ih]
 
-private theorem littleEndian_wordsToBytesLE_singleton {w : Nat}
-    (hw : w < BVProgInit.u32Bound) :
+private theorem littleEndian_wordsToBytesLE_singleton {w : Nat} (hw : w < BVProgInit.u32Bound) :
     littleEndian (BVProgInit.wordsToBytesLE [w]) = w := by
-  unfold BVProgInit.wordsToBytesLE BVProgInit.u32Bound at *
-  simp only [littleEndian, Nat.toUInt8, UInt8.toNat_ofNat',
-    Nat.mod_mod_of_dvd _ (by decide : 256 ∣ 256)]
-  have hz : littleEndian (BVProgInit.wordsToBytesLE []) = 0 := rfl
-  rw [hz]
-  have hb0 : w % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb1 : (w / 256) % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb2 : (w / 65536) % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb3 : (w / 16777216) % 256 < 256 := Nat.mod_lt _ (by decide)
-  omega
+  dsimp only [BVProgInit.u32Bound] at hw
+  dsimp only [BVProgInit.wordsToBytesLE, littleEndian, Nat.toUInt8]
+  simp only [UInt8.toNat_ofNat', Nat.mod_mod_of_dvd _ (by decide : 256 ∣ 256)]
+  have := Nat.mod_lt w (by decide : 0 < 256); have := Nat.mod_lt (w / 256) (by decide : 0 < 256)
+  have := Nat.mod_lt (w / 65536) (by decide : 0 < 256)
+  have := Nat.mod_lt (w / 16777216) (by decide : 0 < 256); omega
 
 private theorem foldr_wordsToBytesLE (ws : List Nat) (h : AllU32 ws) :
     ws.foldr (fun w acc => w + (acc <<< 32)) 0 =
@@ -196,101 +146,81 @@ private theorem foldr_wordsToBytesLE (ws : List Nat) (h : AllU32 ws) :
   | cons w rest ih =>
     have hw : w < BVProgInit.u32Bound := h w List.mem_cons_self
     have hrest : AllU32 rest := fun x hx => h x (List.mem_cons_of_mem _ hx)
-    have hcons : BVProgInit.wordsToBytesLE (w :: rest) =
-        BVProgInit.wordsToBytesLE [w] ++ BVProgInit.wordsToBytesLE rest := by
-      simpa using wordsToBytesLE_append [w] rest
-    rw [List.foldr_cons, ih hrest, hcons, littleEndian_append,
-      littleEndian_wordsToBytesLE_singleton hw, wordsToBytesLE_length]
-    simp [Nat.shiftLeft_eq, Nat.mul_comm]
+    rw [List.foldr_cons, ih hrest, show w :: rest = [w] ++ rest from rfl,
+      wordsToBytesLE_append [w] rest, littleEndian_append, littleEndian_wordsToBytesLE_singleton hw,
+      wordsToBytesLE_length, Nat.shiftLeft_eq]
+    dsimp only [List.length]; rw [show 8 * (4 * 1) = 32 from rfl, Nat.mul_comm]
 
 /-- `bvWordsBodyEncode` matches `littleEndian (BVProgInit.wordsToBytesLE ws)` for any fuel
 (`#assert_std3`-clean). -/
-theorem bvWordsBodyEncode_eq (ws : List Nat) (fuel : Nat)
+public theorem bvWordsBodyEncode_eq (ws : List Nat) (fuel : Nat)
     (h : ∀ w ∈ ws, w < BVProgInit.u32Bound) :
     bvWordsBodyEncode ws fuel = littleEndian (BVProgInit.wordsToBytesLE ws) := by
   induction fuel generalizing ws with
   | zero =>
-    cases ws with
-    | nil => rfl
-    | cons w rest =>
-      cases rest with
-      | nil => exact (littleEndian_wordsToBytesLE_singleton (h w List.mem_cons_self)).symm
-      | cons w2 rest2 => exact foldr_wordsToBytesLE (w :: w2 :: rest2) h
+    rcases ws with _ | ⟨w, _ | ⟨w2, rest2⟩⟩
+    · rfl
+    · exact (littleEndian_wordsToBytesLE_singleton (h w List.mem_cons_self)).symm
+    · exact foldr_wordsToBytesLE (w :: w2 :: rest2) h
   | succ fuel ih =>
-    cases ws with
-    | nil => rfl
-    | cons w rest =>
-      cases rest with
-      | nil => exact (littleEndian_wordsToBytesLE_singleton (h w List.mem_cons_self)).symm
-      | cons w2 rest2 =>
-        let ws' := w :: w2 :: rest2
-        let mid := ws'.length / 2
-        let lo := ws'.take mid
-        let hi := ws'.drop mid
-        have hlo : ∀ x ∈ lo, x < BVProgInit.u32Bound :=
-          fun x hx => h x (List.mem_of_mem_take hx)
-        have hhi : ∀ x ∈ hi, x < BVProgInit.u32Bound :=
-          fun x hx => h x (List.mem_of_mem_drop hx)
-        have hloLen : lo.length = mid := List.length_take_of_le (Nat.div_le_self _ _)
-        have hcat : ws' = lo ++ hi := (List.take_append_drop mid ws').symm
-        change bvWordsBodyEncode lo fuel + (bvWordsBodyEncode hi fuel <<< (32 * mid)) =
-          littleEndian (BVProgInit.wordsToBytesLE ws')
-        rw [ih lo hlo, ih hi hhi]
-        conv => rhs; rw [hcat, wordsToBytesLE_append, littleEndian_append, wordsToBytesLE_length,
-          hloLen]
-        simp [Nat.shiftLeft_eq, Nat.mul_comm, Nat.mul_assoc]
+    rcases ws with _ | ⟨w, _ | ⟨w2, rest2⟩⟩
+    · rfl
+    · exact (littleEndian_wordsToBytesLE_singleton (h w List.mem_cons_self)).symm
+    · let ws' := w :: w2 :: rest2; let mid := ws'.length / 2
+      let lo := ws'.take mid; let hi := ws'.drop mid
+      have hloLen : lo.length = mid := List.length_take_of_le (Nat.div_le_self _ _)
+      change bvWordsBodyEncode lo fuel + (bvWordsBodyEncode hi fuel <<< (32 * mid)) =
+        littleEndian (BVProgInit.wordsToBytesLE ws')
+      rw [ih lo (fun x hx => h x (List.mem_of_mem_take hx)),
+        ih hi (fun x hx => h x (List.mem_of_mem_drop hx))]
+      conv => rhs; rw [← List.take_append_drop mid ws', wordsToBytesLE_append, littleEndian_append,
+        wordsToBytesLE_length, hloLen]
+      rw [Nat.shiftLeft_eq, show 8 * (4 * mid) = 32 * mid by omega, Nat.mul_comm]
 
 /-- `bvWordsEncodeSplit` equals `encodeBytes (BVProgInit.wordsToBytesLE ws)`
 (`#assert_std3`-clean). -/
-theorem bvWordsEncodeSplit_eq (ws : List Nat)
+public theorem bvWordsEncodeSplit_eq (ws : List Nat)
     (h : ∀ w ∈ ws, w < BVProgInit.u32Bound) :
     bvWordsEncodeSplit ws = encodeBytes (BVProgInit.wordsToBytesLE ws) := by
-  unfold bvWordsEncodeSplit encodeBytes
+  dsimp only [bvWordsEncodeSplit, encodeBytes]
   rw [bvWordsBodyEncode_eq ws ws.length h, wordsToBytesLE_length, Nat.shiftLeft_eq,
-    show 8 * (4 * ws.length) = 32 * ws.length by omega]
-  simp
+    show 8 * (4 * ws.length) = 32 * ws.length by omega, Nat.one_mul]
 
 private theorem u32OfBytesLE_word {w : Nat} (hw : w < BVProgInit.u32Bound) :
     BVProgInit.u32OfBytesLE (w % 256).toUInt8 ((w / 256) % 256).toUInt8
       ((w / 65536) % 256).toUInt8 ((w / 16777216) % 256).toUInt8 = w := by
-  unfold BVProgInit.u32OfBytesLE BVProgInit.u32Bound at *
-  simp only [Nat.toUInt8, UInt8.toNat_ofNat', Nat.mod_mod_of_dvd _ (by decide : 256 ∣ 256)]
-  have hb0 : w % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb1 : (w / 256) % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb2 : (w / 65536) % 256 < 256 := Nat.mod_lt _ (by decide)
-  have hb3 : (w / 16777216) % 256 < 256 := Nat.mod_lt _ (by decide)
-  omega
+  dsimp only [BVProgInit.u32Bound] at hw; dsimp only [BVProgInit.u32OfBytesLE, Nat.toUInt8]
+  simp only [UInt8.toNat_ofNat', Nat.mod_mod_of_dvd _ (by decide : 256 ∣ 256)]
+  have := Nat.mod_lt w (by decide : 0 < 256); have := Nat.mod_lt (w / 256) (by decide : 0 < 256)
+  have := Nat.mod_lt (w / 65536) (by decide : 0 < 256)
+  have := Nat.mod_lt (w / 16777216) (by decide : 0 < 256); omega
 
 private theorem bytesToWordsLE_wordsToBytesLE {ws : List Nat} (h : AllU32 ws) :
     BVProgInit.bytesToWordsLE (BVProgInit.wordsToBytesLE ws) = some ws := by
   induction ws with
   | nil => rfl
   | cons w ws ih =>
-    have hw : w < BVProgInit.u32Bound := h w (by simp)
-    have hws : AllU32 ws := fun x hx => h x (by simp [hx])
-    simp only [BVProgInit.wordsToBytesLE, BVProgInit.bytesToWordsLE, ih hws, u32OfBytesLE_word hw]
+    dsimp only [BVProgInit.wordsToBytesLE, BVProgInit.bytesToWordsLE]
+    rw [ih fun x hx => h x (List.mem_cons_of_mem _ hx), u32OfBytesLE_word (h w List.mem_cons_self)]
 
 /-- `BVProgInit.parse` round-trips serialized `wordsToBytesLE ws` whenever `parseWords ws = some e`.
 -/
-theorem parseInit_wordsToBytesLE {ws : List Nat} {e : BVProgInit.BVLogicalExpr}
+public theorem parseInit_wordsToBytesLE {ws : List Nat} {e : BVProgInit.BVLogicalExpr}
     (h : BVProgInit.parseWords ws = some e) :
     BVProgInit.parse (BVProgInit.wordsToBytesLE ws) = some e := by
-  unfold BVProgInit.parse
-  rw [bytesToWordsLE_wordsToBytesLE (parseWords_allU32 h)]
-  exact h
+  dsimp only [BVProgInit.parse]; rw [bytesToWordsLE_wordsToBytesLE (parseWords_allU32 h)]; exact h
 
 /-- Decodes `sizedInputs #[⟨4 * ws.length, n⟩][0]` back to `BVProgInit.wordsToBytesLE ws`
 when `bvWordsEncodeSplit ws = n` and every word is `< 2^32` (`#assert_std3`-clean). -/
-theorem sizedInputs_wordsToBytesLE (ws : List Nat) (n : Nat)
+public theorem sizedInputs_wordsToBytesLE (ws : List Nat) (n : Nat)
     (hall : AllU32 ws) (hnat : bvWordsEncodeSplit ws = n)
     (hpos : 0 < (sizedInputs #[⟨4 * ws.length, n⟩]).size) :
     (sizedInputs #[⟨4 * ws.length, n⟩])[0]'hpos = BVProgInit.wordsToBytesLE ws := by
   have henc : encodeBytes (BVProgInit.wordsToBytesLE ws) = n :=
     (bvWordsEncodeSplit_eq ws hall).symm.trans hnat
-  have hsz :
-      (⟨4 * ws.length, n⟩ : SizedBytes) = SizedBytes.ofList (BVProgInit.wordsToBytesLE ws) := by
-    simp only [SizedBytes.ofList, wordsToBytesLE_length, henc]
-  simp only [sizedInputs, Array.getElem_map]
+  have hsz : (⟨4 * ws.length, n⟩ : SizedBytes) = SizedBytes.ofList (BVProgInit.wordsToBytesLE ws) :=
+    by dsimp only [SizedBytes.ofList]; rw [wordsToBytesLE_length, henc]
+  dsimp only [sizedInputs] at hpos ⊢; rw [Array.getElem_map]
   change (⟨4 * ws.length, n⟩ : SizedBytes).toList = BVProgInit.wordsToBytesLE ws
   rw [hsz, SizedBytes.toList_ofList]
 

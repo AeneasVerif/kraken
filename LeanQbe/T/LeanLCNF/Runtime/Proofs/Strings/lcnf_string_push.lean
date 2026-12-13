@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -184,8 +185,8 @@ private theorem push_inplace_wp (Γ : Env)
   obtain ⟨bs1, hbs1Len, hmPop⟩ := region_pop_bytes h1rem hfit1 hmReg1
   rcases bs1 with _ | ⟨bNul, _ | _⟩ <;> simp at hbs1Len
   have hptrNew : sObj.addr + 32#64 + BitVec.ofNat 64 newSz =
-      sObj.addr + 32#64 + BitVec.ofNat 64 bs0.length + BitVec.ofNat 64 clen := by
-    bv_omega
+      sObj.addr + 32#64 + BitVec.ofNat 64 bs0.length + BitVec.ofNat 64 clen :=
+    (ptr_add_nat_r2b (sObj.addr + 32#64) bs0.length clen).symm
   have hmNul : (bytes (sObj.addr + 32#64 + BitVec.ofNat 64 newSz) [bNul] ⋆
       (region (sObj.addr + 32#64 + BitVec.ofNat 64 newSz + 1#64)
           (strAllocBytes sObj.cap - (32 + bs0.length) - clen - 1) ⋆
@@ -508,7 +509,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
             refine ⟨fun _ => ?_, fun hF => False.elim (by
               dsimp only [bs0, clen, cp] at hge hclenLe
               simp only [BitVec.ule, decide_eq_false_iff_not] at hF
-              bv_omega)⟩
+              wnf_omega)⟩
             rw [wp_exit]
             dsimp only [vals, Arg.val_var, Arg.val_imm]
             exact hPost
@@ -527,7 +528,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
             refine ⟨fun hT => False.elim (by
               dsimp only [bs0, clen, cp] at hnotGe hclenLe
               simp only [BitVec.ule, decide_eq_true_eq] at hT
-              bv_omega), fun _ => ?_⟩
+              wnf_omega), fun _ => ?_⟩
             l4b_lets
             dsimp only [clen, cp] at hnewSzEq
             have hnewSzEq' : BitVec.ofNat 64 (strPayload sObj).length +
@@ -611,18 +612,18 @@ public theorem lcnf_string_push_wp (Γ : Env)
                              refine ⟨by first | exact trivial | exact rfl, ?_⟩
                              dsimp only [newCap]
                              first
-                             | (have hd : newSz + 1 < sObj.cap * 2 := by bv_omega
-                                have hgtCap : 268435415 < sObj.cap * 2 := by bv_omega
+                             | (have hd : newSz + 1 < sObj.cap * 2 := by wnf_omega
+                                have hgtCap : 268435415 < sObj.cap * 2 := by wnf_omega
                                 rw [hrc1, strGrowCap_case_dbl_cap hd hgtCap]
                                 rfl)
-                             | (have hd : newSz + 1 < sObj.cap * 2 := by bv_omega
-                                have hnc : ¬ 268435415 < sObj.cap * 2 := by bv_omega
+                             | (have hd : newSz + 1 < sObj.cap * 2 := by wnf_omega
+                                have hnc : ¬ 268435415 < sObj.cap * 2 := by wnf_omega
                                 rw [hrc1, strGrowCap_case_dbl hd (Nat.not_lt.mp hnc)]
                                 rw [show (2 : BitVec 64) = 2#64 from rfl]
-                                bv_omega)
-                             | (have hnd : ¬ newSz + 1 < sObj.cap * 2 := by bv_omega
+                                wnf_omega)
+                             | (have hnd : ¬ newSz + 1 < sObj.cap * 2 := by wnf_omega
                                 rw [hrc1, strGrowCap_case_new (Nat.not_lt.mp hnd) hnew1LeMax]
-                                bv_omega)))
+                                wnf_omega)))
                   · have hmaskNe : (sObj.header &&& 4294967295#64) ≠ 1#64 :=
                       fun h1 => hrc1 (obj_rc_of_mask_eq1 hwf h1)
                     dsimp only [Arg.val_var, Arg.val_imm, lift2]
@@ -633,7 +634,7 @@ public theorem lcnf_string_push_wp (Γ : Env)
                         refine ⟨by first | exact trivial | exact rfl, ?_⟩
                         dsimp only [newCap, strGrowCap]
                         rw [ite_eq_right hrc1]
-                        bv_omega
+                        wnf_omega
               · intro J hJ
                 clear hm hmS hpostK hav hrc1Cap hneg
                 by_cases hrc1 : sObj.rc = 1#32

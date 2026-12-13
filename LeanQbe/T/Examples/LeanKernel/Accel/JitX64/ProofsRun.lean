@@ -11,17 +11,17 @@ import LeanQbe.T.Logic.MemLemmas
 # Full-Run Refinement, Entry/Epilogue Simulation, & `byteSem` `CodeImage.Spec` (`JitX64.ProofsRun`)
 
 Composes:
-1. `sim_runStepsUnchecked`: multi-step `byteStep1` induction over `SfiWrap.runStepsUnchecked`.
-2. `sim_ok_epilogue` (`115..132`) and `sim_trap_epilogue` (`133..158`): status store (`0` or `1`),
-   native stack unwind on trap, SysV callee-saved restore (`R15..RBX`), hardware `RET` to `ra`, and
-   `ReturnPost` assembly (`ArenaReadsOuts` + `JitExecRel`).
-3. `sim_entry_prologue` (`0..37`), `sim_copy_input` (`38..70`), and `sim_init_abi_and_call`
-   (`71..114` + `sim_fnPrologue`): SysV AMD64 `X64ConformingCall` prologue, input byte copy into
-   contiguous `[in | out | scr]` arena, 6-register ABI initialization in frame 0, hardware
-   `CALL fn0`, and `fn0` prologue.
-4. Top-level closed `Amd64.Native.byteSem` specification `jitCompileMod_spec_fuel` plus
-   corollaries `jitCompileMod_returns_sound`, `jitCompileMod_exists_returns`, and
-   `jitCompileMod_returns_ok_eq_evalFuelFree`.
+1. `sim_runStepsUnchecked`: total 3-way multi-step `byteStep1` induction over
+   `SfiWrap.runStepsUnchecked` (`.ok` -> `JitAtOk`, `.stuck` -> `JitAtTrap`, `.outOfFuel` ->
+   `JitAtOof`, zero `≠ .outOfFuel` loophole).
+2. `sim_ok_epilogue` (`157..174`), `sim_trap_epilogue` (`175..200`), and `sim_oof_epilogue`
+   (`201..226`): status store (`0`/`1`/`2`), native stack unwind on trap/OOF, SysV callee-saved
+   restore (`R15..RBX`), hardware `RET` to `ra`, and `ReturnPost` assembly (`ArenaReadsOuts` +
+   `JitExecRel3`).
+3. `sim_entry_pushes` (`0..9`), `sim_entry_pin` (`10..41`, storing runtime `fuel` from `R9` into
+   `[R14+8]`), `sim_copy_input` (`42..74`), `sim_zero_tail` (`75..110`, dirty-arena tail zeroing),
+   and `sim_init_abi_and_call` (`111..156` + `sim_fnPrologue`).
+4. Top-level closed `Amd64.Native.byteSem` specification `jitCompileMod_spec_fuel`.
 -/
 
 set_option autoImplicit false
@@ -57,89 +57,126 @@ private theorem atByteOff_of_find : ∀ (xs : List JitInstr) (cur target : Nat) 
 private def entryPre0 : List JitInstr :=
   [ iPush .rbx, iPush .rbp, iPush .r12, iPush .r13, iPush .r14, iPush .r15
   , iMovReg64 .rbx .rdx, iMovReg64 .rbp .rcx, iMovReg64 .r14 .r8
+  , iStore64 .r14 .r9 8
   , iLeaOff64 .r15 .r14 jitFrameHdrBytes ]
 
-private def entryCopy29 : List JitInstr :=
+private def entryCopy33 : List JitInstr :=
   [ iMovReg64 .r13 .rsp, iMovReg64 .rdx .rbx, iMovReg64 .rcx .rsi
-  , iCmpImm0 .rcx, iJccRel .z jitAbiInitOff, iLoad8Z .rax .rdi 0, iStore8 .rdx .rax 0
-  , iAddImm64 .rdi 1, iAddImm64 .rdx 1, iSubImm64 .rcx 1, iJmpRel 66 jitCopyLoopOff ]
+  , iCmpImm0 .rcx, iJccRel .z jitZeroSetupOff, iLoad8Z .rax .rdi 0, iStore8 .rdx .rax 0
+  , iAddImm64 .rdi 1, iAddImm64 .rdx 1, iSubImm64 .rcx 1, iJmpRel 70 jitCopyLoopOff
+  , iMovReg64 .rcx .rbp, iSubReg64 .rcx .rsi, iMovImm32 .rax 0
+  , iCmpImm0 .rcx, iJccRel .z jitAbiInitOff
+  , iStore8 .rdx .rax 0, iAddImm64 .rdx 1, iSubImm64 .rcx 1, iJmpRel 106 jitZeroLoopOff
+  , iStoreImm64 .r15 0 0, iStore64 .r15 .rsi 8, iStore64 .r15 .rsi 16 ]
 
-private def entryAbi71 : List JitInstr :=
-  [ iStoreImm64 .r15 0 0, iStore64 .r15 .rsi 8, iStore64 .r15 .rsi 16, iStore64 .r15 .r9 24
-  , iMovReg64 .rax .rsi, iAddReg64 .rax .r9, iStore64 .r15 .rax 32
+private def entryAbi131 : List JitInstr :=
+  [ iStore64 .r15 .rax 24, iAddReg64 .rax .rsi, iStore64 .r15 .rax 32
   , iMovReg64 .rdx .rbp, iSubReg64 .rdx .rax, iStore64 .r15 .rdx 40
-  , iCallRel 110 jitEntryStubBytes ]
+  , iCallRel 152 jitEntryStubBytes ]
 
-private def entryOk115 : List JitInstr :=
+private def entryOk157 : List JitInstr :=
   [ iStoreImm64 .r14 0 0
   , iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet ]
 
-private def entryTrap133 : List JitInstr :=
+private def entryTrap175 : List JitInstr :=
   [ iStoreImm64 .r14 0 1, iMovImm32 .rax 0, iMovReg64 .rsp .r13
+  , iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet ]
+
+private def entryOof201 : List JitInstr :=
+  [ iStoreImm64 .r14 0 2, iMovImm32 .rax 0, iMovReg64 .rsp .r13
   , iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet ]
 
 private theorem lowerEntryStub_split (m : FlatMod0) :
     lowerEntryStub m =
       entryPre0 ++ [iMovImm32 .r12 (m.maxDepth % u32Mod)] ++
-        entryCopy29 ++ entryAbi71 ++ entryOk115 ++ entryTrap133 := rfl
+        entryCopy33 ++ [iMovImm32 .rax (m.outLen % u32Mod)] ++
+        entryAbi131 ++ entryOk157 ++ entryTrap175 ++ entryOof201 := rfl
 
-private theorem listBytes_entryPre0 : listBytes entryPre0 = 23 := rfl
-private theorem listBytes_entryCopy29 : listBytes entryCopy29 = 42 := rfl
-private theorem listBytes_entryAbi71 : listBytes entryAbi71 = 44 := rfl
-private theorem listBytes_entryOk115 : listBytes entryOk115 = 18 := rfl
+private theorem listBytes_entryPre0 : listBytes entryPre0 = 27 := rfl
+private theorem listBytes_entryCopy33 : listBytes entryCopy33 = 93 := rfl
+private theorem listBytes_entryAbi131 : listBytes entryAbi131 = 26 := rfl
+private theorem listBytes_entryOk157 : listBytes entryOk157 = 18 := rfl
+private theorem listBytes_entryTrap175 : listBytes entryTrap175 = 26 := rfl
 
 private theorem atEntryPre0 (m : FlatMod0) {off : Nat} {ji : JitInstr}
     (h : findAtByteOff entryPre0 0 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   exact atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
-    (atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_of_find _ _ _ _ h)))))
+    (atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
+      (atByteOff_append_left _ _ (atByteOff_of_find _ _ _ _ h)))))))
 
-private theorem atEntry23 (m : FlatMod0) :
-    AtByteOff (lowerMod m) 0 23 (iMovImm32 .r12 (m.maxDepth % u32Mod)) := by
+private theorem atEntry27 (m : FlatMod0) :
+    AtByteOff (lowerMod m) 0 27 (iMovImm32 .r12 (m.maxDepth % u32Mod)) := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   refine atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
-    (atByteOff_append_left _ _ (atByteOff_append_right _ _ ?_))))
+    (atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
+      (atByteOff_append_right _ _ ?_))))))
   rw [Nat.zero_add, listBytes_entryPre0]
   exact atByteOff_head
 
-private theorem atEntryCopy29 (m : FlatMod0) {off : Nat} {ji : JitInstr}
-    (h : findAtByteOff entryCopy29 29 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
+private theorem atEntryCopy33 (m : FlatMod0) {off : Nat} {ji : JitInstr}
+    (h : findAtByteOff entryCopy33 33 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   refine atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
-    (atByteOff_append_right _ _ ?_)))
+    (atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_right _ _ ?_)))))
   rw [Nat.zero_add, listBytes_append, listBytes_entryPre0, listBytes, listBytes,
     jitInstrBytes_iMovImm32_r12]
   exact atByteOff_of_find _ _ _ _ h
 
-private theorem atEntryAbi71 (m : FlatMod0) {off : Nat} {ji : JitInstr}
-    (h : findAtByteOff entryAbi71 71 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
+private theorem atEntry126 (m : FlatMod0) :
+    AtByteOff (lowerMod m) 0 126 (iMovImm32 .rax (m.outLen % u32Mod)) := by
+  refine lowerMod_at_entryStub m ?_
+  rw [lowerEntryStub_split]
+  refine atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
+    (atByteOff_append_left _ _ (atByteOff_append_right _ _ ?_))))
+  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_entryPre0, listBytes, listBytes,
+    jitInstrBytes_iMovImm32_r12, listBytes_entryCopy33]
+  exact atByteOff_head
+
+private theorem atEntryAbi131 (m : FlatMod0) {off : Nat} {ji : JitInstr}
+    (h : findAtByteOff entryAbi131 131 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
+  refine lowerMod_at_entryStub m ?_
+  rw [lowerEntryStub_split]
+  refine atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_left _ _
+    (atByteOff_append_right _ _ ?_)))
+  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_append, listBytes_entryPre0,
+    listBytes, listBytes, listBytes, listBytes, jitInstrBytes_iMovImm32_r12,
+    listBytes_entryCopy33, jitInstrBytes_iMovImm32_rax]
+  exact atByteOff_of_find _ _ _ _ h
+
+private theorem atEntryOk157 (m : FlatMod0) {off : Nat} {ji : JitInstr}
+    (h : findAtByteOff entryOk157 157 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   refine atByteOff_append_left _ _ (atByteOff_append_left _ _ (atByteOff_append_right _ _ ?_))
-  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_entryPre0, listBytes, listBytes,
-    jitInstrBytes_iMovImm32_r12, listBytes_entryCopy29]
+  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_append, listBytes_append,
+    listBytes_entryPre0, listBytes, listBytes, listBytes, listBytes, jitInstrBytes_iMovImm32_r12,
+    listBytes_entryCopy33, jitInstrBytes_iMovImm32_rax, listBytes_entryAbi131]
   exact atByteOff_of_find _ _ _ _ h
 
-private theorem atEntryOk115 (m : FlatMod0) {off : Nat} {ji : JitInstr}
-    (h : findAtByteOff entryOk115 115 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
+private theorem atEntryTrap175 (m : FlatMod0) {off : Nat} {ji : JitInstr}
+    (h : findAtByteOff entryTrap175 175 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   refine atByteOff_append_left _ _ (atByteOff_append_right _ _ ?_)
-  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_append, listBytes_entryPre0,
-    listBytes, listBytes, jitInstrBytes_iMovImm32_r12, listBytes_entryCopy29, listBytes_entryAbi71]
+  rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_append, listBytes_append,
+    listBytes_append, listBytes_entryPre0, listBytes, listBytes, listBytes, listBytes,
+    jitInstrBytes_iMovImm32_r12, listBytes_entryCopy33, jitInstrBytes_iMovImm32_rax,
+    listBytes_entryAbi131, listBytes_entryOk157]
   exact atByteOff_of_find _ _ _ _ h
 
-private theorem atEntryTrap133 (m : FlatMod0) {off : Nat} {ji : JitInstr}
-    (h : findAtByteOff entryTrap133 133 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
+private theorem atEntryOof201 (m : FlatMod0) {off : Nat} {ji : JitInstr}
+    (h : findAtByteOff entryOof201 201 off = some ji) : AtByteOff (lowerMod m) 0 off ji := by
   refine lowerMod_at_entryStub m ?_
   rw [lowerEntryStub_split]
   refine atByteOff_append_right _ _ ?_
   rw [Nat.zero_add, listBytes_append, listBytes_append, listBytes_append, listBytes_append,
-    listBytes_entryPre0, listBytes, listBytes, jitInstrBytes_iMovImm32_r12,
-    listBytes_entryCopy29, listBytes_entryAbi71, listBytes_entryOk115]
+    listBytes_append, listBytes_append, listBytes_entryPre0, listBytes, listBytes, listBytes,
+    listBytes, jitInstrBytes_iMovImm32_r12, listBytes_entryCopy33, jitInstrBytes_iMovImm32_rax,
+    listBytes_entryAbi131, listBytes_entryOk157, listBytes_entryTrap175]
   exact atByteOff_of_find _ _ _ _ h
 
 private theorem ev_trans {ctx : JitCtx} {P Q : MachineState → Prop} {ms : MachineState}
@@ -184,26 +221,27 @@ private theorem runStepsUnchecked_ok_rc_lt {m : FlatMod0} :
           · split at hs <;> cases hs
           · split at hs <;> cases hs
 
-/-- Multi-step simulation of `runStepsUnchecked` from any `JitStateInv` state to either
-`JitAtOk` (for `.ok (rc, mem')`) or `JitAtTrap` (for `.stuck`). -/
+/-- Total 3-way multi-step simulation of `runStepsUnchecked` from any `JitStateInv ctx st fuel ms`
+to `JitAtOk` (`.ok`), `JitAtTrap` (`.stuck`), or `JitAtOof` (`.outOfFuel`) — with ZERO
+`≠ .outOfFuel` premise! -/
 theorem sim_runStepsUnchecked {ctx : JitCtx} (hctx : JitCtxOk ctx) :
     ∀ (fuel : Nat) (st : ExecState) (ms : MachineState),
-      JitStateInv ctx st ms →
-      runStepsUnchecked ctx.m fuel st ≠ .outOfFuel →
+      JitStateInv ctx st fuel ms →
       Eventually (byteStep1 ctx.img ctx.baseAddr)
         (fun ms' =>
           match runStepsUnchecked ctx.m fuel st with
           | .ok (rc, mem') => JitAtOk ctx rc mem' ms'
           | .stuck => JitAtTrap ctx ms'
-          | .outOfFuel => False) ms
-  | 0, _, _, _, hnof => absurd rfl hnof
-  | fuel + 1, st, ms, hinv, hnof => by
-    have hstep := sim_stepUnchecked hctx hinv
-    simp only [runStepsUnchecked] at hnof ⊢
+          | .outOfFuel => JitAtOof ctx ms') ms
+  | 0, st, ms, hinv => sim_fuel_zero hctx hinv
+  | fuel + 1, st, ms, hinv => by
+    refine ev_trans (sim_fuel_succ hctx hinv) fun ms0 hbody => ?_
+    have hstep := sim_stepUnchecked hctx hbody
+    simp only [runStepsUnchecked]
     cases hs : stepUnchecked ctx.m st with
     | cont st' =>
-      rw [hs] at hstep hnof; dsimp only at hstep hnof ⊢
-      exact ev_trans hstep (fun ms1 hinv1 => sim_runStepsUnchecked hctx fuel st' ms1 hinv1 hnof)
+      rw [hs] at hstep; dsimp only at hstep ⊢
+      exact ev_trans hstep (fun ms1 hinv1 => sim_runStepsUnchecked hctx fuel st' ms1 hinv1)
     | halt rc mem' =>
       rw [hs] at hstep; dsimp only at hstep ⊢
       exact hstep
@@ -564,8 +602,8 @@ private theorem sim_restore_and_ret {ctx : JitCtx} (hctx : JitCtxOk ctx) {baseOf
   rw [hretGpr]
   exact hq
 
-/-- Simulate the `L_ok` epilogue (`115..132`): writes `status = 0`, restores `R15..RBX`, and
-executes `RET` to `ctx.ra`, establishing `ReturnPost` with `JitExecRel`. -/
+/-- Simulate the `L_ok` epilogue (`157..174`): writes `status = 0`, restores `R15..RBX`, and
+executes `RET` to `ctx.ra`, establishing `ReturnPost` with `JitExecRel3`. -/
 theorem sim_ok_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx) {rc : Nat} {mem : List Nat}
     {scr0 scr1 : List UInt8} {R0 : Mem 64 → Prop} {inRest : List (BitVec 64 × List UInt8)}
     {scrLen fuel : Nat} {ms : MachineState}
@@ -583,27 +621,27 @@ theorem sim_ok_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx) {rc : Nat} {mem : L
   have hfw0Lt : 0 < fw.length := by
     rw [hfwLen]; unfold jitFrameBufWords; dsimp only [jitFrameHdrWords, jitFrameWords]; omega
   obtain ⟨⟨z0, hz0⟩, hmem1⟩ := jitMemInv_store_frame (idx := 0) 0#64 hmem hfw0Lt
-  have hat0 : AtByteOff (lowerMod ctx.m) 0 115 (iStoreImm64 .r14 0 0) :=
-    atEntryOk115 ctx.m rfl
+  have hat0 : AtByteOff (lowerMod ctx.m) 0 157 (iStoreImm64 .r14 0 0) :=
+    atEntryOk157 ctx.m rfl
   have jb0 : jitInstrBytes (iStoreImm64 .r14 0 0) = 7 := rfl
   have haddr0 : ms.data.regs.get64 .r14 + BitVec.ofNat 64 0 =
       ctx.frameBase + BitVec.ofNat 64 (8 * 0) := by rw [hok.r14]
   have hstep0 := step_storeImm64 hctx hat0 hok.pc_eq (by rw [haddr0]; exact hz0)
   rw [jb0] at hstep0
   refine ev_step1_bind hstep0 fun ms1 hms1 => ?_
-  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 122 := by rw [hms1]
+  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 164 := by rw [hms1]
   have hrax1 : ms1.data.regs.get64 .rax = BitVec.ofNat 64 rc := by rw [hms1]; exact hok.rax_eq
   have hrsp1 : ms1.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by rw [hms1]; exact hok.rsp
   have hmem1' : JitMemInv ctx mem (fw.set 0 0#64) (ctx.m.maxDepth + 1) [] ms1.data.dmem := by
     rw [hms1]; dsimp only; rw [haddr0]; exact hmem1
   clear hms1
-  refine sim_restore_and_ret hctx (baseOff := 122) (rcBv := BitVec.ofNat 64 rc) (statusBv := 0#64)
-    (atEntryOk115 ctx.m rfl) (atEntryOk115 ctx.m rfl) (atEntryOk115 ctx.m rfl)
-    (atEntryOk115 ctx.m rfl) (atEntryOk115 ctx.m rfl) (atEntryOk115 ctx.m rfl)
-    (atEntryOk115 ctx.m rfl) hR hpc1 hrax1 hrsp1 hok.mem_len
+  refine sim_restore_and_ret hctx (baseOff := 164) (rcBv := BitVec.ofNat 64 rc) (statusBv := 0#64)
+    (atEntryOk157 ctx.m rfl) (atEntryOk157 ctx.m rfl) (atEntryOk157 ctx.m rfl)
+    (atEntryOk157 ctx.m rfl) (atEntryOk157 ctx.m rfl) (atEntryOk157 ctx.m rfl)
+    (atEntryOk157 ctx.m rfl) hR hpc1 hrax1 hrsp1 hok.mem_len
     (List.getElem?_set_self hfw0Lt) hmem1' ?_
-  unfold JitExecRel
+  unfold JitExecRel JitCommon.JitExecRel3
   refine ⟨rfl, ?_, ?_, ?_⟩
   · change (memToBytes mem).length = _
     rw [memToBytes_length, hok.mem_len, harenaEq]
@@ -618,9 +656,89 @@ theorem sim_ok_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx) {rc : Nat} {mem : L
     · change encodeBytesU8 (((memToBytes mem).drop ctx.inBs.length).take ctx.m.outLen) = _
       exact encodeBytesU8_memToBytes_slice mem ctx.inBs.length ctx.m.outLen
 
-/-- Simulate the `L_trap` epilogue (`133..158`): collapses any live hardware `CALL` stack, writes
-`status = 1`, sets `RAX = 0`, restores `RSP := R13` and `R15..RBX`, and executes `RET` to `ctx.ra`,
-establishing `ReturnPost` with `JitExecRel` for `.stuck`. -/
+/-- Shared 26-byte non-ok epilogue helper for `L_trap` (`175..200`, `status = 1`) and
+`L_oof` (`201..226`, `status = 2`). -/
+private theorem sim_status_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx) {epOff stNum : Nat}
+    {scr0 scr1 : List UInt8} {R0 : Mem 64 → Prop} {inRest : List (BitVec 64 × List UInt8)}
+    {scrLen fuel : Nat} {ms : MachineState} {mem : List Nat} {fw : List (BitVec 64)}
+    {remDepth : Nat} {raStack : List (BitVec 64)}
+    (hat0 : AtByteOff (lowerMod ctx.m) 0 epOff (iStoreImm64 .r14 0 stNum))
+    (hat1 : AtByteOff (lowerMod ctx.m) 0 (epOff + 7) (iMovImm32 .rax 0))
+    (hat2 : AtByteOff (lowerMod ctx.m) 0 (epOff + 12) (iMovReg64 .rsp .r13))
+    (hat3 : AtByteOff (lowerMod ctx.m) 0 (epOff + 15) (iPop .r15))
+    (hat4 : AtByteOff (lowerMod ctx.m) 0 (epOff + 17) (iPop .r14))
+    (hat5 : AtByteOff (lowerMod ctx.m) 0 (epOff + 19) (iPop .r13))
+    (hat6 : AtByteOff (lowerMod ctx.m) 0 (epOff + 21) (iPop .r12))
+    (hat7 : AtByteOff (lowerMod ctx.m) 0 (epOff + 23) (iPop .rbp))
+    (hat8 : AtByteOff (lowerMod ctx.m) 0 (epOff + 24) (iPop .rbx))
+    (hat9 : AtByteOff (lowerMod ctx.m) 0 (epOff + 25) iRet)
+    (hjb0 : jitInstrBytes (iStoreImm64 .r14 0 stNum) = 7)
+    (hR : ctx.frameR = (arenaMem inRest ⋆ R0))
+    (hpc : ms.pc = ctx.baseAddr + Int64.ofNat epOff)
+    (hr13 : ms.data.regs.get64 .r13 =
+      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes)
+    (hr14 : ms.data.regs.get64 .r14 = ctx.frameBase)
+    (hmemLen : mem.length = ctx.arenaLen)
+    (hfwLen : fw.length = jitFrameBufWords ctx.m.maxDepth)
+    (hraSum : raStack.length + remDepth = ctx.m.maxDepth + 1)
+    (hmem0 : JitMemInv ctx mem fw remDepth raStack ms.data.dmem)
+    (hpost : JitExecRel ctx.m ctx.inBs scrLen fuel
+      ⟨0#64, #[memToBytes mem, Int.toBytes 8 (BitVec.ofNat 64 stNum).toInt]⟩) :
+    Eventually (byteStep1 ctx.img ctx.baseAddr)
+      (ReturnPost x64Machine ctx.sEntry ctx.ra (jitStackBound ctx.m.maxDepth) R0
+        [(ctx.arenaBase, scr0), (ctx.frameBase, scr1)] #[(0, ctx.arenaLen), (1, 8)]
+        (JitExecRel ctx.m ctx.inBs scrLen fuel)) ms := by
+  have hmem := jitMemInv_collapse_raStack_trap hctx hraSum hmem0
+  have hfw0Lt : 0 < fw.length := by
+    rw [hfwLen]; unfold jitFrameBufWords; dsimp only [jitFrameHdrWords, jitFrameWords]; omega
+  obtain ⟨⟨z0, hz0⟩, hmemSt⟩ :=
+    jitMemInv_store_frame (idx := 0) (BitVec.ofNat 64 stNum) hmem hfw0Lt
+  have jb1 : jitInstrBytes (iMovImm32 .rax 0) = 5 := rfl
+  have jb2 : jitInstrBytes (iMovReg64 .rsp .r13) = 3 := rfl
+  have haddr0 : ms.data.regs.get64 .r14 + BitVec.ofNat 64 0 =
+      ctx.frameBase + BitVec.ofNat 64 (8 * 0) := by rw [hr14]
+  have hstep0 := step_storeImm64 hctx hat0 hpc (by rw [haddr0]; exact hz0)
+  rw [hjb0] at hstep0
+  refine ev_step1_bind hstep0 fun ms1 hms1 => ?_
+  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (epOff + 7) := by rw [hms1]
+  have hr13_1 : ms1.data.regs.get64 .r13 =
+      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
+    rw [hms1]; exact hr13
+  have hmem1 : JitMemInv ctx mem (fw.set 0 (BitVec.ofNat 64 stNum))
+      (ctx.m.maxDepth + 1) [] ms1.data.dmem := by
+    rw [hms1]; dsimp only; rw [haddr0]; exact hmemSt
+  clear hms1
+  have hstep1 := step_movImm32 hctx hat1 hpc1
+  rw [jb1] at hstep1
+  refine ev_step1_bind hstep1 fun ms2 hms2 => ?_
+  have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat (epOff + 12) := by rw [hms2]
+  have hrax2 : ms2.data.regs.get64 .rax = 0#64 := by
+    rw [hms2]; dsimp only; rw [reg64_get_set_eq]; rfl
+  have hr13_2 : ms2.data.regs.get64 .r13 =
+      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
+    rw [hms2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr13_1]
+  have hmem2 : JitMemInv ctx mem (fw.set 0 (BitVec.ofNat 64 stNum))
+      (ctx.m.maxDepth + 1) [] ms2.data.dmem := by
+    rw [hms2]; exact hmem1
+  clear hms2
+  have hstep2 := step_movReg64 hctx hat2 hpc2
+  rw [jb2] at hstep2
+  refine ev_step1_bind hstep2 fun ms3 hms3 => ?_
+  have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat (epOff + 15) := by rw [hms3]
+  have hrax3 : ms3.data.regs.get64 .rax = 0#64 := by
+    rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrax2]
+  have hrsp3 : ms3.data.regs.get64 .rsp =
+      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
+    rw [hms3]; dsimp only; rw [reg64_get_set_eq, hr13_2]
+  have hmem3 : JitMemInv ctx mem (fw.set 0 (BitVec.ofNat 64 stNum))
+      (ctx.m.maxDepth + 1) [] ms3.data.dmem := by
+    rw [hms3]; exact hmem2
+  clear hms3
+  exact sim_restore_and_ret hctx (baseOff := epOff + 15) (rcBv := 0#64)
+    (statusBv := BitVec.ofNat 64 stNum) hat3 hat4 hat5 hat6 hat7 hat8 hat9
+    hR hpc3 hrax3 hrsp3 hmemLen (List.getElem?_set_self hfw0Lt) hmem3 hpost
+
+/-- Simulate the `L_trap` epilogue (`175..200`, `status = 1`, `RAX = 0`, `.stuck`). -/
 theorem sim_trap_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx)
     {scr0 scr1 : List UInt8} {R0 : Mem 64 → Prop} {inRest : List (BitVec 64 × List UInt8)}
     {scrLen fuel : Nat} {ms : MachineState}
@@ -633,75 +751,45 @@ theorem sim_trap_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx)
         [(ctx.arenaBase, scr0), (ctx.frameBase, scr1)] #[(0, ctx.arenaLen), (1, 8)]
         (JitExecRel ctx.m ctx.inBs scrLen fuel)) ms := by
   obtain ⟨mem, fw, remDepth, raStack, hmemLen, hfwLen, hraSum, hmem0⟩ := htrap.mem_ex
-  have hmem := jitMemInv_collapse_raStack_trap hctx hraSum hmem0
-  have hfw0Lt : 0 < fw.length := by
-    rw [hfwLen]; unfold jitFrameBufWords; dsimp only [jitFrameHdrWords, jitFrameWords]; omega
-  obtain ⟨⟨z0, hz0⟩, hmemSt⟩ := jitMemInv_store_frame (idx := 0) 1#64 hmem hfw0Lt
-  have hat0 : AtByteOff (lowerMod ctx.m) 0 133 (iStoreImm64 .r14 0 1) :=
-    atEntryTrap133 ctx.m rfl
-  have hat1 : AtByteOff (lowerMod ctx.m) 0 140 (iMovImm32 .rax 0) :=
-    atEntryTrap133 ctx.m rfl
-  have hat2 : AtByteOff (lowerMod ctx.m) 0 145 (iMovReg64 .rsp .r13) :=
-    atEntryTrap133 ctx.m rfl
-  have jb0 : jitInstrBytes (iStoreImm64 .r14 0 1) = 7 := rfl
-  have jb1 : jitInstrBytes (iMovImm32 .rax 0) = 5 := rfl
-  have jb2 : jitInstrBytes (iMovReg64 .rsp .r13) = 3 := rfl
-  -- Step 133: MOV qword ptr [r14 + 0], 1
-  have haddr0 : ms.data.regs.get64 .r14 + BitVec.ofNat 64 0 =
-      ctx.frameBase + BitVec.ofNat 64 (8 * 0) := by rw [htrap.r14]
-  have hstep0 := step_storeImm64 hctx hat0 htrap.pc_eq (by rw [haddr0]; exact hz0)
-  rw [jb0] at hstep0
-  refine ev_step1_bind hstep0 fun ms1 hms1 => ?_
-  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 140 := by rw [hms1]
-  have hr13_1 : ms1.data.regs.get64 .r13 =
-      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
-    rw [hms1]; exact htrap.r13
-  have hmem1 : JitMemInv ctx mem (fw.set 0 1#64) (ctx.m.maxDepth + 1) [] ms1.data.dmem := by
-    rw [hms1]; dsimp only; rw [haddr0]; exact hmemSt
-  clear hms1
-  -- Step 140: MOV eax, 0
-  have hstep1 := step_movImm32 hctx hat1 hpc1
-  rw [jb1] at hstep1
-  refine ev_step1_bind hstep1 fun ms2 hms2 => ?_
-  have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 145 := by rw [hms2]
-  have hrax2 : ms2.data.regs.get64 .rax = 0#64 := by
-    rw [hms2]; dsimp only; rw [reg64_get_set_eq]; rfl
-  have hr13_2 : ms2.data.regs.get64 .r13 =
-      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
-    rw [hms2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr13_1]
-  have hmem2 : JitMemInv ctx mem (fw.set 0 1#64) (ctx.m.maxDepth + 1) [] ms2.data.dmem := by
-    rw [hms2]; exact hmem1
-  clear hms2
-  -- Step 145: MOV rsp, r13
-  have hstep2 := step_movReg64 hctx hat2 hpc2
-  rw [jb2] at hstep2
-  refine ev_step1_bind hstep2 fun ms3 hms3 => ?_
-  have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 148 := by rw [hms3]
-  have hrax3 : ms3.data.regs.get64 .rax = 0#64 := by
-    rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrax2]
-  have hrsp3 : ms3.data.regs.get64 .rsp =
-      ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
-    rw [hms3]; dsimp only; rw [reg64_get_set_eq, hr13_2]
-  have hmem3 : JitMemInv ctx mem (fw.set 0 1#64) (ctx.m.maxDepth + 1) [] ms3.data.dmem := by
-    rw [hms3]; exact hmem2
-  clear hms3
-  refine sim_restore_and_ret hctx (baseOff := 148) (rcBv := 0#64) (statusBv := 1#64)
-    (atEntryTrap133 ctx.m rfl) (atEntryTrap133 ctx.m rfl) (atEntryTrap133 ctx.m rfl)
-    (atEntryTrap133 ctx.m rfl) (atEntryTrap133 ctx.m rfl) (atEntryTrap133 ctx.m rfl)
-    (atEntryTrap133 ctx.m rfl) hR hpc3 hrax3 hrsp3 hmemLen
-    (List.getElem?_set_self hfw0Lt) hmem3 ?_
-  unfold JitExecRel
-  refine ⟨rfl, ?_, ?_, ?_⟩
-  · change (memToBytes mem).length = _
-    rw [memToBytes_length, hmemLen, harenaEq]
-  · change (Int.toBytes 8 (1#64 : BitVec 64).toInt).length = 8
-    exact Int.toBytes_length 8 _
-  · rw [hrun]
-    refine ⟨?_, rfl⟩
-    change decodeU64LE (Int.toBytes 8 (1#64 : BitVec 64).toInt) = 1
-    rw [decodeU64LE_toBytes8]; rfl
+  refine sim_status_epilogue hctx (epOff := 175) (stNum := 1)
+    (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl)
+    (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl)
+    (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl) (atEntryTrap175 ctx.m rfl)
+    (atEntryTrap175 ctx.m rfl) rfl hR htrap.pc_eq htrap.r13 htrap.r14 hmemLen hfwLen hraSum
+    hmem0 ?_
+  unfold JitExecRel JitCommon.JitExecRel3
+  refine ⟨rfl, by change (memToBytes mem).length = _; rw [memToBytes_length, hmemLen, harenaEq],
+    Int.toBytes_length 8 _, ?_⟩
+  rw [hrun]
+  exact ⟨by change decodeU64LE (Int.toBytes 8 (1#64 : BitVec 64).toInt) = 1
+            rw [decodeU64LE_toBytes8]; rfl, rfl⟩
 
-/-! ## 3. Entry Prologue (`0..37`), Input Copy (`38..70`), & ABI Init (`71..114` + `fn0`) -/
+/-- Simulate the `L_oof` epilogue (`201..226`, `status = 2`, `RAX = 0`, `.outOfFuel`). -/
+theorem sim_oof_epilogue {ctx : JitCtx} (hctx : JitCtxOk ctx)
+    {scr0 scr1 : List UInt8} {R0 : Mem 64 → Prop} {inRest : List (BitVec 64 × List UInt8)}
+    {scrLen fuel : Nat} {ms : MachineState}
+    (hR : ctx.frameR = (arenaMem inRest ⋆ R0))
+    (harenaEq : ctx.arenaLen = ctx.inBs.length + ctx.m.outLen + scrLen)
+    (hrun : runSafeMod0 ctx.m (encodeBytesU8 ctx.inBs) scrLen fuel = .outOfFuel)
+    (hoof : JitAtOof ctx ms) :
+    Eventually (byteStep1 ctx.img ctx.baseAddr)
+      (ReturnPost x64Machine ctx.sEntry ctx.ra (jitStackBound ctx.m.maxDepth) R0
+        [(ctx.arenaBase, scr0), (ctx.frameBase, scr1)] #[(0, ctx.arenaLen), (1, 8)]
+        (JitExecRel ctx.m ctx.inBs scrLen fuel)) ms := by
+  obtain ⟨mem, fw, remDepth, raStack, hmemLen, hfwLen, hraSum, hmem0⟩ := hoof.mem_ex
+  refine sim_status_epilogue hctx (epOff := 201) (stNum := 2)
+    (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl)
+    (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl)
+    (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl) (atEntryOof201 ctx.m rfl)
+    (atEntryOof201 ctx.m rfl) rfl hR hoof.pc_eq hoof.r13 hoof.r14 hmemLen hfwLen hraSum hmem0 ?_
+  unfold JitExecRel JitCommon.JitExecRel3
+  refine ⟨rfl, by change (memToBytes mem).length = _; rw [memToBytes_length, hmemLen, harenaEq],
+    Int.toBytes_length 8 _, ?_⟩
+  rw [hrun]
+  exact ⟨by change decodeU64LE (Int.toBytes 8 (2#64 : BitVec 64).toInt) = 2
+            rw [decodeU64LE_toBytes8]; rfl, rfl⟩
+
+/-! ## 3. Entry Prologue (`0..41`), Input Copy (`42..74`), Tail Zero (`75..110`), & ABI -/
 
 private def JitCopyMemInv (ctx : JitCtx) (buf : List UInt8) (fw : List (BitVec 64))
     (dmem : Mem 64) : Prop :=
@@ -716,7 +804,6 @@ private def JitCopyMemInv (ctx : JitCtx) (buf : List UInt8) (fw : List (BitVec 6
 
 private structure EntryPinned (ctx : JitCtx) (regs : Reg64s) : Prop where
   rsi : regs.get64 .rsi = BitVec.ofNat 64 ctx.inBs.length
-  r9 : regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen
   rbx : regs.get64 .rbx = ctx.arenaBase
   rbp : regs.get64 .rbp = BitVec.ofNat 64 ctx.arenaLen
   r12 : regs.get64 .r12 = BitVec.ofNat 64 ctx.m.maxDepth
@@ -730,7 +817,7 @@ private theorem EntryPinned.set_copy {ctx : JitCtx} {regs : Reg64s} {r : Reg64} 
     EntryPinned ctx (regs.set64 r v) := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hr
   rcases hr with rfl | rfl | rfl | rfl <;>
-    exact ⟨h.rsi, h.r9, h.rbx, h.rbp, h.r12, h.r13, h.r14, h.r15, h.rsp⟩
+    exact ⟨h.rsi, h.rbx, h.rbp, h.r12, h.r13, h.r14, h.r15, h.rsp⟩
 
 private theorem list_set6_rev_eq {α : Type _} (ws : List α) (hlen : ws.length = 6)
     (a0 a1 a2 a3 a4 a5 : α) :
@@ -757,8 +844,8 @@ private theorem initState_of_jitDom {m : FlatMod0} (hm : ModuleOk m) {inBs : Lis
     exact (Bool.and_eq_true _ _ |>.mp hm).1
   have hinLt28 : inBs.length < 2 ^ 28 := by dsimp only [maxBufLen] at hin; omega
   have hsz : sizedBytesLen? (encodeBytesU8 inBs) = some inBs.length := by
-    simpa [encodeBytesU8] using sizedBytesLen?_encodeBytesNat (bs := inBs.map UInt8.toNat)
-      (by simpa using hinLt28)
+    simpa [encodeBytesU8, NatBytes.bytesToNats] using sizedBytesLen?_encodeBytesNat
+      (bs := inBs.map UInt8.toNat) (by simpa using hinLt28)
   have hble : (Nat.ble inBs.length maxBufLen &&
       Nat.ble (inBs.length + m.outLen + scrLen) maxArenaLen) = true := by
     simp only [Bool.and_eq_true, Nat.ble_eq]; exact ⟨hin, harena⟩
@@ -783,12 +870,12 @@ private theorem initState_of_jitDom {m : FlatMod0} (hm : ModuleOk m) {inBs : Lis
   exact ⟨fn0, rest, st0, hfs, hinit, rfl, rfl, rfl, rfl, rfl, hmemBytes, hmemLen⟩
 
 private theorem sim_entry_pushes {ctx : JitCtx} (hctx : JitCtxOk ctx)
-    {sw0 : List (BitVec 64)} {fw0 : List (BitVec 64)}
+    {sw0 : List (BitVec 64)} {fw0 : List (BitVec 64)} {buf0 : List UInt8}
     (hswLen : sw0.length = 6)
     (hmem0 :
       let sp0 := ctx.sEntry.regs.get64 .rsp
       (Eq (ctx.inBs.At ctx.inPtr) ⋆
-        Eq ((List.replicate ctx.arenaLen (0 : UInt8)).At ctx.arenaBase) ⋆
+        Eq (buf0.At ctx.arenaBase) ⋆
         array64 ctx.frameBase fw0 ⋆
         region (sp0 - BitVec.ofNat 64 (jitStackBound ctx.m.maxDepth)) (8 * (ctx.m.maxDepth + 1)) ⋆
         array64 (sp0 - BitVec.ofNat 64 jitSavedRegsBytes) sw0 ⋆
@@ -799,12 +886,12 @@ private theorem sim_entry_pushes {ctx : JitCtx} (hctx : JitCtxOk ctx)
         ms'.pc = ctx.baseAddr + Int64.ofNat 10 ∧
         ms'.data.regs = ctx.sEntry.regs.set64 .rsp
           (ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes) ∧
-        JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 ms'.data.dmem)
+        JitCopyMemInv ctx buf0 fw0 ms'.data.dmem)
       ⟨ctx.sEntry, ctx.baseAddr + Int64.ofNat 0⟩ := by
   let sp0 := ctx.sEntry.regs.get64 .rsp
   let spLow := sp0 - BitVec.ofNat 64 jitSavedRegsBytes
   let P_rest : Mem 64 → Prop :=
-    Eq (ctx.inBs.At ctx.inPtr) ⋆ Eq ((List.replicate ctx.arenaLen (0 : UInt8)).At ctx.arenaBase) ⋆
+    Eq (ctx.inBs.At ctx.inPtr) ⋆ Eq (buf0.At ctx.arenaBase) ⋆
     array64 ctx.frameBase fw0 ⋆
     region (sp0 - BitVec.ofNat 64 (jitStackBound ctx.m.maxDepth)) (8 * (ctx.m.maxDepth + 1)) ⋆
     cell64 sp0 ctx.ra.toBitVec ⋆ ctx.frameR
@@ -919,7 +1006,8 @@ private theorem sim_entry_pushes {ctx : JitCtx} (hctx : JitCtxOk ctx)
   unfold JitCopyMemInv; dsimp only [P_rest, spLow, sp0] at hst0 ⊢; sep_ac hst0
 
 private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (BitVec 64)}
-    {ms : MachineState}
+    {buf0 : List UInt8} {fuel : Nat} {ms : MachineState}
+    (hfwLen : fw0.length = jitFrameBufWords ctx.m.maxDepth)
     (hpc : ms.pc = ctx.baseAddr + Int64.ofNat 10)
     (hregs : ms.data.regs = ctx.sEntry.regs.set64 .rsp
       (ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes))
@@ -928,8 +1016,8 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
     (hrdx : ctx.sEntry.regs.get64 .rdx = ctx.arenaBase)
     (hrcx : ctx.sEntry.regs.get64 .rcx = BitVec.ofNat 64 ctx.arenaLen)
     (hr8 : ctx.sEntry.regs.get64 .r8 = ctx.frameBase)
-    (hr9 : ctx.sEntry.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen)
-    (hmem : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 ms.data.dmem) :
+    (hr9 : ctx.sEntry.regs.get64 .r9 = BitVec.ofNat 64 fuel)
+    (hmem : JitCopyMemInv ctx buf0 fw0 ms.data.dmem) :
     Eventually (byteStep1 ctx.img ctx.baseAddr)
       (fun ms' =>
         ms'.pc = ctx.baseAddr + Int64.ofNat jitCopyLoopOff ∧
@@ -937,7 +1025,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
         ms'.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 0 ∧
         ms'.data.regs.get64 .rcx = BitVec.ofNat 64 ctx.inBs.length ∧
         EntryPinned ctx ms'.data.regs ∧
-        JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 ms'.data.dmem) ms := by
+        JitCopyMemInv ctx buf0 (fw0.set 1 (BitVec.ofNat 64 fuel)) ms'.data.dmem) ms := by
   have hmd := (jitModuleOk_header hctx.mod_ok).2.1
   dsimp only [maxAllowedDepth] at hmd
   -- 10: MOV rbx, rdx (3 B -> 13)
@@ -957,7 +1045,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
   have hr8_1 : m1.data.regs.get64 .r8 = ctx.frameBase := by
     rw [hm1]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs,
       reg64_get_set_ne _ (by decide), hr8]
-  have hr9_1 : m1.data.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen := by
+  have hr9_1 : m1.data.regs.get64 .r9 = BitVec.ofNat 64 fuel := by
     rw [hm1]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs,
       reg64_get_set_ne _ (by decide), hr9]
   have hrbx1 : m1.data.regs.get64 .rbx = ctx.arenaBase := by
@@ -965,8 +1053,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
   have hrsp1 : m1.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
     rw [hm1]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs, reg64_get_set_eq]
-  have hmem1 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m1.data.dmem := by
-    rw [hm1]; exact hmem
+  have hmem1 : JitCopyMemInv ctx buf0 fw0 m1.data.dmem := by rw [hm1]; exact hmem
   clear hm1
   -- 13: MOV rbp, rcx (3 B -> 16)
   have hs1 := step_movReg64 hctx (atEntryPre0 ctx.m rfl) hpc1
@@ -979,7 +1066,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
     rw [hm2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsi1]
   have hr8_2 : m2.data.regs.get64 .r8 = ctx.frameBase := by
     rw [hm2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr8_1]
-  have hr9_2 : m2.data.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen := by
+  have hr9_2 : m2.data.regs.get64 .r9 = BitVec.ofNat 64 fuel := by
     rw [hm2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr9_1]
   have hrbx2 : m2.data.regs.get64 .rbx = ctx.arenaBase := by
     rw [hm2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrbx1]
@@ -988,8 +1075,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
   have hrsp2 : m2.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
     rw [hm2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsp1]
-  have hmem2 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m2.data.dmem := by
-    rw [hm2]; exact hmem1
+  have hmem2 : JitCopyMemInv ctx buf0 fw0 m2.data.dmem := by rw [hm2]; exact hmem1
   clear hm2
   -- 16: MOV r14, r8 (3 B -> 19)
   have hs2 := step_movReg64 hctx (atEntryPre0 ctx.m rfl) hpc2
@@ -1000,7 +1086,7 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
     rw [hm3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi2]
   have hrsi3 : m3.data.regs.get64 .rsi = BitVec.ofNat 64 ctx.inBs.length := by
     rw [hm3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsi2]
-  have hr9_3 : m3.data.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen := by
+  have hr9_3 : m3.data.regs.get64 .r9 = BitVec.ofNat 64 fuel := by
     rw [hm3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr9_2]
   have hrbx3 : m3.data.regs.get64 .rbx = ctx.arenaBase := by
     rw [hm3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrbx2]
@@ -1011,45 +1097,63 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
   have hrsp3 : m3.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
     rw [hm3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsp2]
-  have hmem3 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m3.data.dmem := by
-    rw [hm3]; exact hmem2
+  have hmem3 : JitCopyMemInv ctx buf0 fw0 m3.data.dmem := by rw [hm3]; exact hmem2
   clear hm3
-  -- 19: LEA r15, [r14 + 16] (4 B -> 23)
-  have hs3 := step_leaOff64 hctx (atEntryPre0 ctx.m rfl) hpc3
+  -- 19: MOV [r14 + 8], r9 (4 B -> 23): store initial runtime fuel in `fw[1]`
+  have hfw1Lt : 1 < fw0.length := by
+    rw [hfwLen]; unfold jitFrameBufWords; dsimp only [jitFrameHdrWords, jitFrameWords]; omega
+  let sp0 := ctx.sEntry.regs.get64 .rsp
+  have hfwSep : (array64 ctx.frameBase fw0 ⋆
+      (Eq (ctx.inBs.At ctx.inPtr) ⋆ Eq (buf0.At ctx.arenaBase) ⋆
+        region (sp0 - BitVec.ofNat 64 (jitStackBound ctx.m.maxDepth)) (8 * (ctx.m.maxDepth + 1)) ⋆
+        array64 (sp0 - BitVec.ofNat 64 jitSavedRegsBytes) (savedStackWords ctx.sEntry) ⋆
+        cell64 sp0 ctx.ra.toBitVec ⋆ ctx.frameR)) m3.data.dmem := by
+    unfold JitCopyMemInv at hmem3; sep_ac hmem3
+  obtain ⟨⟨zFuel, hzFuel⟩, hstFuel⟩ :=
+    mem_storeInt_array64 (BitVec.ofNat 64 fuel) (i := 1) hfw1Lt hfwSep
+  have haddrFuel : m3.data.regs.get64 .r14 + BitVec.ofNat 64 8 =
+      ctx.frameBase + BitVec.ofNat 64 (8 * 1) := by rw [hr14_3]
+  have hs2b := step_store64 hctx (atEntryPre0 ctx.m rfl) hpc3 (by rw [haddrFuel]; exact hzFuel)
+  rw [show jitInstrBytes (iStore64 .r14 .r9 8) = 4 from rfl] at hs2b
+  refine ev_step1_bind hs2b fun m3b hm3b => ?_
+  have hpc3b : m3b.pc = ctx.baseAddr + Int64.ofNat 23 := by rw [hm3b]
+  have hregs3b : m3b.data.regs = m3.data.regs := by rw [hm3b]
+  let fwFuel := fw0.set 1 (BitVec.ofNat 64 fuel)
+  have hmem3b : JitCopyMemInv ctx buf0 fwFuel m3b.data.dmem := by
+    rw [hm3b]; dsimp only [fwFuel]; rw [haddrFuel, hr9_3]
+    unfold JitCopyMemInv; dsimp only [sp0] at hstFuel; sep_ac hstFuel
+  clear hm3b
+  -- 23: LEA r15, [r14 + 16] (4 B -> 27)
+  have hs3 := step_leaOff64 hctx (atEntryPre0 ctx.m rfl) hpc3b
   rw [show jitInstrBytes (iLeaOff64 .r15 .r14 jitFrameHdrBytes) = 4 from rfl] at hs3
   refine ev_step1_bind hs3 fun m4 hm4 => ?_
-  have hpc4 : m4.pc = ctx.baseAddr + Int64.ofNat 23 := by rw [hm4]
+  have hpc4 : m4.pc = ctx.baseAddr + Int64.ofNat 27 := by rw [hm4]
   have hrdi4 : m4.data.regs.get64 .rdi = ctx.inPtr := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hrdi3]
   have hrsi4 : m4.data.regs.get64 .rsi = BitVec.ofNat 64 ctx.inBs.length := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsi3]
-  have hr9_4 : m4.data.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr9_3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hrsi3]
   have hrbx4 : m4.data.regs.get64 .rbx = ctx.arenaBase := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrbx3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hrbx3]
   have hrbp4 : m4.data.regs.get64 .rbp = BitVec.ofNat 64 ctx.arenaLen := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrbp3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hrbp3]
   have hr14_4 : m4.data.regs.get64 .r14 = ctx.frameBase := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr14_3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hr14_3]
   have hr15_4 : m4.data.regs.get64 .r15 = ctx.frameBase + BitVec.ofNat 64 jitFrameHdrBytes := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_eq, hr14_3]
+    rw [hm4]; dsimp only; rw [reg64_get_set_eq, hregs3b, hr14_3]
   have hrsp4 : m4.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
-    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsp3]
-  have hmem4 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m4.data.dmem := by
-    rw [hm4]; exact hmem3
+    rw [hm4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs3b, hrsp3]
+  have hmem4 : JitCopyMemInv ctx buf0 fwFuel m4.data.dmem := by rw [hm4]; exact hmem3b
   clear hm4
-  -- 23: MOV r12d, ctx.m.maxDepth % u32Mod (6 B -> 29)
-  have hs4 := step_movImm32 hctx (atEntry23 ctx.m) hpc4
+  -- 27: MOV r12d, ctx.m.maxDepth % u32Mod (6 B -> 33)
+  have hs4 := step_movImm32 hctx (atEntry27 ctx.m) hpc4
   rw [jitInstrBytes_iMovImm32_r12] at hs4
   refine ev_step1_bind hs4 fun m5 hm5 => ?_
-  have hpc5 : m5.pc = ctx.baseAddr + Int64.ofNat 29 := by rw [hm5]
+  have hpc5 : m5.pc = ctx.baseAddr + Int64.ofNat 33 := by rw [hm5]
   have hrdi5 : m5.data.regs.get64 .rdi = ctx.inPtr := by
     rw [hm5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi4]
   have hrsi5 : m5.data.regs.get64 .rsi = BitVec.ofNat 64 ctx.inBs.length := by
     rw [hm5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsi4]
-  have hr9_5 : m5.data.regs.get64 .r9 = BitVec.ofNat 64 ctx.m.outLen := by
-    rw [hm5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hr9_4]
   have hrbx5 : m5.data.regs.get64 .rbx = ctx.arenaBase := by
     rw [hm5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrbx4]
   have hrbp5 : m5.data.regs.get64 .rbp = BitVec.ofNat 64 ctx.arenaLen := by
@@ -1064,20 +1168,18 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
   have hrsp5 : m5.data.regs.get64 .rsp =
       ctx.sEntry.regs.get64 .rsp - BitVec.ofNat 64 jitSavedRegsBytes := by
     rw [hm5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrsp4]
-  have hmem5 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m5.data.dmem := by
-    rw [hm5]; exact hmem4
+  have hmem5 : JitCopyMemInv ctx buf0 fwFuel m5.data.dmem := by rw [hm5]; exact hmem4
   clear hm5
-  -- 29: MOV r13, rsp (3 B -> 32)
-  have hs5 := step_movReg64 hctx (atEntryCopy29 ctx.m rfl) hpc5
+  -- 33: MOV r13, rsp (3 B -> 36)
+  have hs5 := step_movReg64 hctx (atEntryCopy33 ctx.m rfl) hpc5
   rw [show jitInstrBytes (iMovReg64 .r13 .rsp) = 3 from rfl] at hs5
   refine ev_step1_bind hs5 fun m6 hm6 => ?_
-  have hpc6 : m6.pc = ctx.baseAddr + Int64.ofNat 32 := by rw [hm6]
+  have hpc6 : m6.pc = ctx.baseAddr + Int64.ofNat 36 := by rw [hm6]
   have hrdi6 : m6.data.regs.get64 .rdi = ctx.inPtr := by
     rw [hm6]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi5]
   have hpin6 : EntryPinned ctx m6.data.regs := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (rw [hm6]; dsimp only)
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> (rw [hm6]; dsimp only)
     · rw [reg64_get_set_ne _ (by decide), hrsi5]
-    · rw [reg64_get_set_ne _ (by decide), hr9_5]
     · rw [reg64_get_set_ne _ (by decide), hrbx5]
     · rw [reg64_get_set_ne _ (by decide), hrbp5]
     · rw [reg64_get_set_ne _ (by decide), hr12_5]
@@ -1085,25 +1187,23 @@ private theorem sim_entry_pin {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw0 : List (
     · rw [reg64_get_set_ne _ (by decide), hr14_5]
     · rw [reg64_get_set_ne _ (by decide), hr15_5]
     · rw [reg64_get_set_ne _ (by decide), hrsp5]
-  have hmem6 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m6.data.dmem := by
-    rw [hm6]; exact hmem5
+  have hmem6 : JitCopyMemInv ctx buf0 fwFuel m6.data.dmem := by rw [hm6]; exact hmem5
   clear hm6
-  -- 32: MOV rdx, rbx (3 B -> 35)
-  have hs6 := step_movReg64 hctx (atEntryCopy29 ctx.m rfl) hpc6
+  -- 36: MOV rdx, rbx (3 B -> 39)
+  have hs6 := step_movReg64 hctx (atEntryCopy33 ctx.m rfl) hpc6
   rw [show jitInstrBytes (iMovReg64 .rdx .rbx) = 3 from rfl] at hs6
   refine ev_step1_bind hs6 fun m7 hm7 => ?_
-  have hpc7 : m7.pc = ctx.baseAddr + Int64.ofNat 35 := by rw [hm7]
+  have hpc7 : m7.pc = ctx.baseAddr + Int64.ofNat 39 := by rw [hm7]
   have hrdi7 : m7.data.regs.get64 .rdi = ctx.inPtr := by
     rw [hm7]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi6]
   have hrdx7 : m7.data.regs.get64 .rdx = ctx.arenaBase := by
     rw [hm7]; dsimp only; rw [reg64_get_set_eq, hpin6.rbx]
   have hpin7 : EntryPinned ctx m7.data.regs := by
     rw [hm7]; dsimp only; exact hpin6.set_copy (by simp)
-  have hmem7 : JitCopyMemInv ctx (List.replicate ctx.arenaLen 0) fw0 m7.data.dmem := by
-    rw [hm7]; exact hmem6
+  have hmem7 : JitCopyMemInv ctx buf0 fwFuel m7.data.dmem := by rw [hm7]; exact hmem6
   clear hm7
-  -- 35: MOV rcx, rsi (3 B -> 38 = jitCopyLoopOff)
-  have hs7 := step_movReg64 hctx (atEntryCopy29 ctx.m rfl) hpc7
+  -- 39: MOV rcx, rsi (3 B -> 42 = jitCopyLoopOff)
+  have hs7 := step_movReg64 hctx (atEntryCopy33 ctx.m rfl) hpc7
   rw [show jitInstrBytes (iMovReg64 .rcx .rsi) = 3 from rfl] at hs7
   refine ev_step1_bind hs7 fun m8 hm8 => .done _ ?_
   refine ⟨by rw [hm8], ?_, ?_, ?_, ?_, by rw [hm8]; exact hmem7⟩
@@ -1118,7 +1218,6 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       idx + rem = ctx.inBs.length →
       buf.length = ctx.arenaLen →
       (∀ j < idx, buf[j]? = ctx.inBs[j]?) →
-      (∀ j, idx ≤ j → j < ctx.arenaLen → buf[j]? = some 0) →
       ms.pc = ctx.baseAddr + Int64.ofNat jitCopyLoopOff →
       ms.data.regs.get64 .rdi = ctx.inPtr + BitVec.ofNat 64 idx →
       ms.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 idx →
@@ -1127,71 +1226,65 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       JitCopyMemInv ctx buf fw ms.data.dmem →
       Eventually (byteStep1 ctx.img ctx.baseAddr)
         (fun ms' =>
-          ms'.pc = ctx.baseAddr + Int64.ofNat jitAbiInitOff ∧
-          EntryPinned ctx ms'.data.regs ∧
-          JitCopyMemInv ctx (ctx.inBs ++ List.replicate (ctx.m.outLen + scrLen) 0) fw
-            ms'.data.dmem) ms := by
-  have hat38 : AtByteOff (lowerMod ctx.m) 0 38 (iCmpImm0 .rcx) := atEntryCopy29 ctx.m rfl
-  have hat42 : AtByteOff (lowerMod ctx.m) 0 42 (iJccRel .z jitAbiInitOff) := atEntryCopy29 ctx.m rfl
-  have hat48 : AtByteOff (lowerMod ctx.m) 0 48 (iLoad8Z .rax .rdi 0) := atEntryCopy29 ctx.m rfl
-  have hat52 : AtByteOff (lowerMod ctx.m) 0 52 (iStore8 .rdx .rax 0) := atEntryCopy29 ctx.m rfl
-  have hat54 : AtByteOff (lowerMod ctx.m) 0 54 (iAddImm64 .rdi 1) := atEntryCopy29 ctx.m rfl
-  have hat58 : AtByteOff (lowerMod ctx.m) 0 58 (iAddImm64 .rdx 1) := atEntryCopy29 ctx.m rfl
-  have hat62 : AtByteOff (lowerMod ctx.m) 0 62 (iSubImm64 .rcx 1) := atEntryCopy29 ctx.m rfl
-  have hat66 : AtByteOff (lowerMod ctx.m) 0 66 (iJmpRel 66 jitCopyLoopOff) :=
-    atEntryCopy29 ctx.m rfl
+          ∃ buf' : List UInt8,
+            buf'.length = ctx.arenaLen ∧
+            (∀ j < ctx.inBs.length, buf'[j]? = ctx.inBs[j]?) ∧
+            ms'.pc = ctx.baseAddr + Int64.ofNat jitZeroSetupOff ∧
+            ms'.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 ctx.inBs.length ∧
+            EntryPinned ctx ms'.data.regs ∧
+            JitCopyMemInv ctx buf' fw ms'.data.dmem) ms := by
+  have hat42 : AtByteOff (lowerMod ctx.m) 0 42 (iCmpImm0 .rcx) := atEntryCopy33 ctx.m rfl
+  have hat46 : AtByteOff (lowerMod ctx.m) 0 46 (iJccRel .z jitZeroSetupOff) :=
+    atEntryCopy33 ctx.m rfl
+  have hat52 : AtByteOff (lowerMod ctx.m) 0 52 (iLoad8Z .rax .rdi 0) := atEntryCopy33 ctx.m rfl
+  have hat56 : AtByteOff (lowerMod ctx.m) 0 56 (iStore8 .rdx .rax 0) := atEntryCopy33 ctx.m rfl
+  have hat58 : AtByteOff (lowerMod ctx.m) 0 58 (iAddImm64 .rdi 1) := atEntryCopy33 ctx.m rfl
+  have hat62 : AtByteOff (lowerMod ctx.m) 0 62 (iAddImm64 .rdx 1) := atEntryCopy33 ctx.m rfl
+  have hat66 : AtByteOff (lowerMod ctx.m) 0 66 (iSubImm64 .rcx 1) := atEntryCopy33 ctx.m rfl
+  have hat70 : AtByteOff (lowerMod ctx.m) 0 70 (iJmpRel 70 jitCopyLoopOff) :=
+    atEntryCopy33 ctx.m rfl
   intro rem
   induction rem with
   | zero =>
-    intro idx buf ms hsum hbufLen hpre hzero hpc _ _ hrcx hpin hmem
-    have hs38 := step_cmpImm0 hctx hat38 hpc
-    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs38
-    refine ev_step1 hs38 ?_
-    have hs42 := step_jccRel hctx hat42
+    intro idx buf ms hsum hbufLen hpre hpc _ hrdx hrcx hpin hmem
+    have hidxEq : idx = ctx.inBs.length := by omega
+    subst hidxEq
+    have hs42 := step_cmpImm0 hctx hat42 hpc
+    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs42
+    refine ev_step1 hs42 ?_
+    have hs46 := step_jccRel hctx hat46
       (ms := { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
-               pc := ctx.baseAddr + Int64.ofNat 42 }) rfl
+               pc := ctx.baseAddr + Int64.ofNat 46 }) rfl
     have hzf : CondCode.z.interp (x64SubFlags (ms.data.regs.get64 .rcx) 0#64) = true := by
       simp only [CondCode.interp, x64SubFlags_zf_iff, hrcx]; decide
-    rw [hzf] at hs42; simp only [↓reduceIte] at hs42
-    have hbufEq : buf = ctx.inBs ++ List.replicate (ctx.m.outLen + scrLen) 0 := by
-      apply List.ext_getElem
-      · simp [hbufLen, harenaEq]; omega
-      · intro j hj1 hj2
-        by_cases hlt : j < ctx.inBs.length
-        · have hp := hpre j (by omega)
-          rw [List.getElem?_eq_getElem hj1, List.getElem?_eq_getElem hlt] at hp
-          rw [Option.some.inj hp, List.getElem_append_left hlt]
-        · have hz' := hzero j (by omega) (by omega)
-          rw [List.getElem?_eq_getElem hj1] at hz'
-          rw [Option.some.inj hz', List.getElem_append_right (by omega), List.getElem_replicate]
-    rw [hbufEq] at hmem
-    exact ev_step1 hs42 (.done _ ⟨rfl, hpin, hmem⟩)
+    rw [hzf] at hs46; simp only [↓reduceIte] at hs46
+    exact ev_step1 hs46 (.done _ ⟨buf, hbufLen, hpre, rfl, hrdx, hpin, hmem⟩)
   | succ rem' ih =>
-    intro idx buf ms hsum hbufLen hpre hzero hpc hrdi hrdx hrcx hpin hmem
+    intro idx buf ms hsum hbufLen hpre hpc hrdi hrdx hrcx hpin hmem
     have hinLt : idx < ctx.inBs.length := by omega
     have hbufIdxLt : idx < buf.length := by omega
     have hremLt : rem' + 1 < 2 ^ 64 := by
       have hi := hctx.in_le; dsimp only [maxBufLen] at hi; omega
-    -- 38: CMP rcx, 0 (4 B -> 42)
-    have hs38 := step_cmpImm0 hctx hat38 hpc
-    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs38
-    refine ev_step1 hs38 ?_
-    -- 42: JZ 71 (not taken, 6 B -> 48)
-    have hs42 := step_jccRel hctx hat42
+    -- 42: CMP rcx, 0 (4 B -> 46)
+    have hs42 := step_cmpImm0 hctx hat42 hpc
+    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs42
+    refine ev_step1 hs42 ?_
+    -- 46: JZ 75 (not taken, 6 B -> 52)
+    have hs46 := step_jccRel hctx hat46
       (ms := { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
-               pc := ctx.baseAddr + Int64.ofNat 42 }) rfl
+               pc := ctx.baseAddr + Int64.ofNat 46 }) rfl
     have hzf : CondCode.z.interp (x64SubFlags (ms.data.regs.get64 .rcx) 0#64) = false := by
       simp only [CondCode.interp, x64SubFlags_zf_iff, hrcx]
       apply decide_eq_false
       intro h; have hn := congrArg BitVec.toNat h
       simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hremLt] at hn; omega
-    rw [hzf, jitInstrBytes_iJccRel] at hs42
-    simp only [Bool.false_eq_true, ↓reduceIte] at hs42
-    refine ev_step1 hs42 ?_
+    rw [hzf, jitInstrBytes_iJccRel] at hs46
+    simp only [Bool.false_eq_true, ↓reduceIte] at hs46
+    refine ev_step1 hs46 ?_
     let ms0 : MachineState :=
       { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
-        pc := ctx.baseAddr + Int64.ofNat 48 }
-    -- 48: MOVZX rax, byte ptr [rdi + 0] (4 B -> 52)
+        pc := ctx.baseAddr + Int64.ofNat 52 }
+    -- 52: MOVZX rax, byte ptr [rdi + 0] (4 B -> 56)
     let b := ctx.inBs[idx]'hinLt
     have hsliceIn : (ctx.inBs.drop idx).take 1 = [b] := by
       rw [List.drop_eq_getElem_cons hinLt]; rfl
@@ -1211,10 +1304,10 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       rwa [hsliceIn] at hl
     have hrdi0 : ms0.data.regs.get64 .rdi + BitVec.ofNat 64 0 = ctx.inPtr + BitVec.ofNat 64 idx :=
       by dsimp only [ms0]; rw [hrdi, BitVec.add_zero]
-    have hs48 := step_load8Z hctx hat48 (ms := ms0) rfl (by rw [hrdi0]; exact hldIn)
-    rw [show jitInstrBytes (iLoad8Z .rax .rdi 0) = 4 from rfl] at hs48
-    refine ev_step1_bind hs48 fun ms1 hms1 => ?_
-    have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 52 := by rw [hms1]
+    have hs52 := step_load8Z hctx hat52 (ms := ms0) rfl (by rw [hrdi0]; exact hldIn)
+    rw [show jitInstrBytes (iLoad8Z .rax .rdi 0) = 4 from rfl] at hs52
+    refine ev_step1_bind hs52 fun ms1 hms1 => ?_
+    have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 56 := by rw [hms1]
     have hrax1 : ms1.data.regs.get64 .rax = b.toBitVec.zeroExtend 64 := by
       rw [hms1]; dsimp only [ms0]; rw [reg64_get_set_eq]
       apply congrArg (BitVec.zeroExtend 64)
@@ -1232,7 +1325,7 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       rw [hms1]; dsimp only [ms0]; exact hpin.set_copy (by simp)
     have hmem1 : JitCopyMemInv ctx buf fw ms1.data.dmem := by rw [hms1]; exact hmem
     clear hms1
-    -- 52: MOV byte ptr [rdx + 0], al (2 B -> 54)
+    -- 56: MOV byte ptr [rdx + 0], al (2 B -> 58)
     have hbufSz : buf.length ≤ 2 ^ 64 := by
       have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
     have hbufSep : (Eq (buf.At ctx.arenaBase) ⋆
@@ -1253,20 +1346,20 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
     rw [memToBytes_set_u8 buf idx b hbufIdxLt] at hstBuf
     have hrdx0 : ms1.data.regs.get64 .rdx + BitVec.ofNat 64 0 =
         ctx.arenaBase + BitVec.ofNat 64 idx := by rw [hrdx1, BitVec.add_zero]
-    have hs52 := step_store8 hctx hat52 hpc1 (by rw [hrdx0]; exact hldBuf)
-    rw [show jitInstrBytes (iStore8 .rdx .rax 0) = 2 from rfl] at hs52
-    refine ev_step1_bind hs52 fun ms2 hms2 => ?_
-    have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 54 := by rw [hms2]
+    have hs56 := step_store8 hctx hat56 hpc1 (by rw [hrdx0]; exact hldBuf)
+    rw [show jitInstrBytes (iStore8 .rdx .rax 0) = 2 from rfl] at hs56
+    refine ev_step1_bind hs56 fun ms2 hms2 => ?_
+    have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 58 := by rw [hms2]
     have hregs2 : ms2.data.regs = ms1.data.regs := by rw [hms2]
     have hmem2 : JitCopyMemInv ctx (buf.set idx b) fw ms2.data.dmem := by
       rw [hms2]; dsimp only; rw [hrdx0, hrax1, htake8]
       unfold JitCopyMemInv; dsimp only [sp0] at hstBuf; sep_ac hstBuf
     clear hms2
-    -- 54: ADD rdi, 1 (4 B -> 58)
-    have hs54 := step_addImm64 hctx hat54 hpc2
-    rw [show jitInstrBytes (iAddImm64 .rdi 1) = 4 from rfl] at hs54
-    refine ev_step1_flags_bind hs54 fun ms3 _ hms3 => ?_
-    have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 58 := by rw [hms3]
+    -- 58: ADD rdi, 1 (4 B -> 62)
+    have hs58 := step_addImm64 hctx hat58 hpc2
+    rw [show jitInstrBytes (iAddImm64 .rdi 1) = 4 from rfl] at hs58
+    refine ev_step1_flags_bind hs58 fun ms3 _ hms3 => ?_
+    have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 62 := by rw [hms3]
     have hrdi3 : ms3.data.regs.get64 .rdi = ctx.inPtr + BitVec.ofNat 64 (idx + 1) := by
       rw [hms3]; dsimp only
       rw [reg64_get_set_eq, hregs2, hrdi1, BitVec.add_assoc, ← BitVec.ofNat_add]
@@ -1278,11 +1371,11 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       rw [hms3]; dsimp only; rw [hregs2]; exact hpin1.set_copy (by simp)
     have hmem3 : JitCopyMemInv ctx (buf.set idx b) fw ms3.data.dmem := by rw [hms3]; exact hmem2
     clear hms3
-    -- 58: ADD rdx, 1 (4 B -> 62)
-    have hs58 := step_addImm64 hctx hat58 hpc3
-    rw [show jitInstrBytes (iAddImm64 .rdx 1) = 4 from rfl] at hs58
-    refine ev_step1_flags_bind hs58 fun ms4 _ hms4 => ?_
-    have hpc4 : ms4.pc = ctx.baseAddr + Int64.ofNat 62 := by rw [hms4]
+    -- 62: ADD rdx, 1 (4 B -> 66)
+    have hs62 := step_addImm64 hctx hat62 hpc3
+    rw [show jitInstrBytes (iAddImm64 .rdx 1) = 4 from rfl] at hs62
+    refine ev_step1_flags_bind hs62 fun ms4 _ hms4 => ?_
+    have hpc4 : ms4.pc = ctx.baseAddr + Int64.ofNat 66 := by rw [hms4]
     have hrdi4 : ms4.data.regs.get64 .rdi = ctx.inPtr + BitVec.ofNat 64 (idx + 1) := by
       rw [hms4]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi3]
     have hrdx4 : ms4.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 (idx + 1) := by
@@ -1293,11 +1386,11 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       rw [hms4]; dsimp only; exact hpin3.set_copy (by simp)
     have hmem4 : JitCopyMemInv ctx (buf.set idx b) fw ms4.data.dmem := by rw [hms4]; exact hmem3
     clear hms4
-    -- 62: SUB rcx, 1 (4 B -> 66)
-    have hs62 := step_subImm64 hctx hat62 hpc4
-    rw [show jitInstrBytes (iSubImm64 .rcx 1) = 4 from rfl] at hs62
-    refine ev_step1_flags_bind hs62 fun ms5 _ hms5 => ?_
-    have hpc5 : ms5.pc = ctx.baseAddr + Int64.ofNat 66 := by rw [hms5]
+    -- 66: SUB rcx, 1 (4 B -> 70)
+    have hs66 := step_subImm64 hctx hat66 hpc4
+    rw [show jitInstrBytes (iSubImm64 .rcx 1) = 4 from rfl] at hs66
+    refine ev_step1_flags_bind hs66 fun ms5 _ hms5 => ?_
+    have hpc5 : ms5.pc = ctx.baseAddr + Int64.ofNat 70 := by rw [hms5]
     have hrdi5 : ms5.data.regs.get64 .rdi = ctx.inPtr + BitVec.ofNat 64 (idx + 1) := by
       rw [hms5]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdi4]
     have hrdx5 : ms5.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 (idx + 1) := by
@@ -1309,21 +1402,233 @@ private theorem sim_copy_input {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (
       rw [hms5]; dsimp only; exact hpin4.set_copy (by simp)
     have hmem5 : JitCopyMemInv ctx (buf.set idx b) fw ms5.data.dmem := by rw [hms5]; exact hmem4
     clear hms5
-    -- 66: JMP jitCopyLoopOff
-    refine ev_step1 (step_jmpRel hctx hat66 hpc5) ?_
+    -- 70: JMP jitCopyLoopOff
+    refine ev_step1 (step_jmpRel hctx hat70 hpc5) ?_
     refine ih (idx + 1) (buf.set idx b)
       { data := ms5.data, pc := ctx.baseAddr + Int64.ofNat jitCopyLoopOff }
-      (by omega) (by rw [List.length_set]; exact hbufLen) ?_ ?_ rfl
+      (by omega) (by rw [List.length_set]; exact hbufLen) ?_ rfl
       hrdi5 hrdx5 hrcx5 hpin5 hmem5
-    · intro j hj
-      by_cases hjeq : j = idx
-      · subst hjeq
-        rw [List.getElem?_set_self hbufIdxLt, List.getElem?_eq_getElem hinLt]
-      · rw [List.getElem?_set_ne (by omega)]; exact hpre j (by omega)
-    · intro j hj1 hj2
-      rw [List.getElem?_set_ne (by omega)]; exact hzero j (by omega) hj2
+    intro j hj
+    by_cases hjeq : j = idx
+    · subst hjeq
+      rw [List.getElem?_set_self hbufIdxLt, List.getElem?_eq_getElem hinLt]
+    · rw [List.getElem?_set_ne (by omega)]; exact hpre j (by omega)
 
-private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrLen : Nat}
+/-- Wave 1 P0-6 dirty-arena tail-zeroing loop (`86..110`): zeroes `[inLen .. arenaLen)` independent
+of initial arena contents. -/
+private theorem sim_zero_tail_loop {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (BitVec 64)}
+    {scrLen : Nat} (harenaEq : ctx.arenaLen = ctx.inBs.length + ctx.m.outLen + scrLen) :
+    ∀ (rem idx : Nat) (buf : List UInt8) (ms : MachineState),
+      idx + rem = ctx.arenaLen →
+      ctx.inBs.length ≤ idx →
+      buf.length = ctx.arenaLen →
+      (∀ j < ctx.inBs.length, buf[j]? = ctx.inBs[j]?) →
+      (∀ j, ctx.inBs.length ≤ j → j < idx → buf[j]? = some 0) →
+      ms.pc = ctx.baseAddr + Int64.ofNat jitZeroLoopOff →
+      ms.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 idx →
+      ms.data.regs.get64 .rcx = BitVec.ofNat 64 rem →
+      ms.data.regs.get64 .rax = 0#64 →
+      EntryPinned ctx ms.data.regs →
+      JitCopyMemInv ctx buf fw ms.data.dmem →
+      Eventually (byteStep1 ctx.img ctx.baseAddr)
+        (fun ms' =>
+          ms'.pc = ctx.baseAddr + Int64.ofNat jitAbiInitOff ∧
+          EntryPinned ctx ms'.data.regs ∧
+          JitCopyMemInv ctx (ctx.inBs ++ List.replicate (ctx.m.outLen + scrLen) 0) fw
+            ms'.data.dmem) ms := by
+  have hat86 : AtByteOff (lowerMod ctx.m) 0 86 (iCmpImm0 .rcx) := atEntryCopy33 ctx.m rfl
+  have hat90 : AtByteOff (lowerMod ctx.m) 0 90 (iJccRel .z jitAbiInitOff) :=
+    atEntryCopy33 ctx.m rfl
+  have hat96 : AtByteOff (lowerMod ctx.m) 0 96 (iStore8 .rdx .rax 0) := atEntryCopy33 ctx.m rfl
+  have hat98 : AtByteOff (lowerMod ctx.m) 0 98 (iAddImm64 .rdx 1) := atEntryCopy33 ctx.m rfl
+  have hat102 : AtByteOff (lowerMod ctx.m) 0 102 (iSubImm64 .rcx 1) := atEntryCopy33 ctx.m rfl
+  have hat106 : AtByteOff (lowerMod ctx.m) 0 106 (iJmpRel 106 jitZeroLoopOff) :=
+    atEntryCopy33 ctx.m rfl
+  intro rem
+  induction rem with
+  | zero =>
+    intro idx buf ms hsum hge hbufLen hpre hzero hpc _ hrcx _ hpin hmem
+    have hs86 := step_cmpImm0 hctx hat86 hpc
+    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs86
+    refine ev_step1 hs86 ?_
+    have hs90 := step_jccRel hctx hat90
+      (ms := { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
+               pc := ctx.baseAddr + Int64.ofNat 90 }) rfl
+    have hzf : CondCode.z.interp (x64SubFlags (ms.data.regs.get64 .rcx) 0#64) = true := by
+      simp only [CondCode.interp, x64SubFlags_zf_iff, hrcx]; decide
+    rw [hzf] at hs90; simp only [↓reduceIte] at hs90
+    have hbufEq : buf = ctx.inBs ++ List.replicate (ctx.m.outLen + scrLen) 0 := by
+      apply List.ext_getElem
+      · simp [hbufLen, harenaEq]; omega
+      · intro j hj1 hj2
+        by_cases hlt : j < ctx.inBs.length
+        · have hp := hpre j hlt
+          rw [List.getElem?_eq_getElem hj1, List.getElem?_eq_getElem hlt] at hp
+          rw [Option.some.inj hp, List.getElem_append_left hlt]
+        · have hz' := hzero j (by omega) (by omega)
+          rw [List.getElem?_eq_getElem hj1] at hz'
+          rw [Option.some.inj hz', List.getElem_append_right (by omega), List.getElem_replicate]
+    rw [hbufEq] at hmem
+    exact ev_step1 hs90 (.done _ ⟨rfl, hpin, hmem⟩)
+  | succ rem' ih =>
+    intro idx buf ms hsum hge hbufLen hpre hzero hpc hrdx hrcx hrax hpin hmem
+    have hbufIdxLt : idx < buf.length := by omega
+    have hremLt : rem' + 1 < 2 ^ 64 := by
+      have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
+    -- 86: CMP rcx, 0 (4 B -> 90)
+    have hs86 := step_cmpImm0 hctx hat86 hpc
+    rw [show jitInstrBytes (iCmpImm0 .rcx) = 4 from rfl] at hs86
+    refine ev_step1 hs86 ?_
+    -- 90: JZ 111 (not taken, 6 B -> 96)
+    have hs90 := step_jccRel hctx hat90
+      (ms := { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
+               pc := ctx.baseAddr + Int64.ofNat 90 }) rfl
+    have hzf : CondCode.z.interp (x64SubFlags (ms.data.regs.get64 .rcx) 0#64) = false := by
+      simp only [CondCode.interp, x64SubFlags_zf_iff, hrcx]
+      apply decide_eq_false
+      intro h; have hn := congrArg BitVec.toNat h
+      simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hremLt] at hn; omega
+    rw [hzf, jitInstrBytes_iJccRel] at hs90
+    simp only [Bool.false_eq_true, ↓reduceIte] at hs90
+    refine ev_step1 hs90 ?_
+    let ms0 : MachineState :=
+      { data := { ms.data with status := x64SubFlags (ms.data.regs.get64 .rcx) 0#64 }
+        pc := ctx.baseAddr + Int64.ofNat 96 }
+    -- 96: MOV byte ptr [rdx + 0], al (2 B -> 98)
+    let sp0 := ctx.sEntry.regs.get64 .rsp
+    have hbufSz : buf.length ≤ 2 ^ 64 := by
+      have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
+    have hbufSep : (Eq (buf.At ctx.arenaBase) ⋆
+        (Eq (ctx.inBs.At ctx.inPtr) ⋆ array64 ctx.frameBase fw ⋆
+          region (sp0 - BitVec.ofNat 64 (jitStackBound ctx.m.maxDepth))
+            (8 * (ctx.m.maxDepth + 1)) ⋆
+          array64 (sp0 - BitVec.ofNat 64 jitSavedRegsBytes) (savedStackWords ctx.sEntry) ⋆
+          cell64 sp0 ctx.ra.toBitVec ⋆ ctx.frameR)) ms0.data.dmem := by
+      unfold JitCopyMemInv at hmem; sep_ac hmem
+    obtain ⟨hldBuf, hstBuf⟩ :=
+      mem_storeInt_bytes_slice (addr := idx) (w := 1) (0 : UInt8).toBitVec.toInt hbufSz (by omega)
+        hbufSep
+    rw [memToBytes_set_u8 buf idx (0 : UInt8) hbufIdxLt] at hstBuf
+    have hrdx0 : ms0.data.regs.get64 .rdx + BitVec.ofNat 64 0 =
+        ctx.arenaBase + BitVec.ofNat 64 idx := by dsimp only [ms0]; rw [hrdx, BitVec.add_zero]
+    have hs96 := step_store8 hctx hat96 (ms := ms0) rfl (by rw [hrdx0]; exact hldBuf)
+    rw [show jitInstrBytes (iStore8 .rdx .rax 0) = 2 from rfl] at hs96
+    refine ev_step1_bind hs96 fun ms1 hms1 => ?_
+    have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 98 := by rw [hms1]
+    have hregs1 : ms1.data.regs = ms.data.regs := by rw [hms1]
+    have hmem1 : JitCopyMemInv ctx (buf.set idx 0) fw ms1.data.dmem := by
+      rw [hms1]; dsimp only [ms0]; rw [hrdx0, hrax]
+      have h0t : (0#64 : BitVec 64).take 8 = (0 : UInt8).toBitVec := rfl
+      rw [h0t]; unfold JitCopyMemInv; dsimp only [sp0] at hstBuf; sep_ac hstBuf
+    clear hms1
+    -- 98: ADD rdx, 1 (4 B -> 102)
+    have hs98 := step_addImm64 hctx hat98 hpc1
+    rw [show jitInstrBytes (iAddImm64 .rdx 1) = 4 from rfl] at hs98
+    refine ev_step1_flags_bind hs98 fun ms2 _ hms2 => ?_
+    have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 102 := by rw [hms2]
+    have hrdx2 : ms2.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 (idx + 1) := by
+      rw [hms2]; dsimp only
+      rw [reg64_get_set_eq, hregs1, hrdx, BitVec.add_assoc, ← BitVec.ofNat_add]
+    have hrcx2 : ms2.data.regs.get64 .rcx = BitVec.ofNat 64 (rem' + 1) := by
+      rw [hms2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs1, hrcx]
+    have hrax2 : ms2.data.regs.get64 .rax = 0#64 := by
+      rw [hms2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hregs1, hrax]
+    have hpin2 : EntryPinned ctx ms2.data.regs := by
+      rw [hms2]; dsimp only; rw [hregs1]; exact hpin.set_copy (by simp)
+    have hmem2 : JitCopyMemInv ctx (buf.set idx 0) fw ms2.data.dmem := by rw [hms2]; exact hmem1
+    clear hms2
+    -- 102: SUB rcx, 1 (4 B -> 106)
+    have hs102 := step_subImm64 hctx hat102 hpc2
+    rw [show jitInstrBytes (iSubImm64 .rcx 1) = 4 from rfl] at hs102
+    refine ev_step1_flags_bind hs102 fun ms3 _ hms3 => ?_
+    have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 106 := by rw [hms3]
+    have hrdx3 : ms3.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 (idx + 1) := by
+      rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdx2]
+    have hrcx3 : ms3.data.regs.get64 .rcx = BitVec.ofNat 64 rem' := by
+      rw [hms3]; dsimp only; rw [reg64_get_set_eq, hrcx2, BitVec.ofNat_add]
+      exact BitVec.add_sub_cancel _ _
+    have hrax3 : ms3.data.regs.get64 .rax = 0#64 := by
+      rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrax2]
+    have hpin3 : EntryPinned ctx ms3.data.regs := by
+      rw [hms3]; dsimp only; exact hpin2.set_copy (by simp)
+    have hmem3 : JitCopyMemInv ctx (buf.set idx 0) fw ms3.data.dmem := by rw [hms3]; exact hmem2
+    clear hms3
+    -- 106: JMP jitZeroLoopOff
+    refine ev_step1 (step_jmpRel hctx hat106 hpc3) ?_
+    refine ih (idx + 1) (buf.set idx 0)
+      { data := ms3.data, pc := ctx.baseAddr + Int64.ofNat jitZeroLoopOff }
+      (by omega) (by omega) (by rw [List.length_set]; exact hbufLen) ?_ ?_ rfl
+      hrdx3 hrcx3 hrax3 hpin3 hmem3
+    · intro j hj
+      rw [List.getElem?_set_ne (by omega)]; exact hpre j hj
+    · intro j hj1 hj2
+      by_cases hjeq : j = idx
+      · subst hjeq; rw [List.getElem?_set_self hbufIdxLt]
+      · rw [List.getElem?_set_ne (by omega)]; exact hzero j hj1 (by omega)
+
+/-- Setup (`75..85`) + dirty-arena tail-zeroing loop (`86..110`) -> `jitAbiInitOff = 111`. -/
+private theorem sim_zero_tail {ctx : JitCtx} (hctx : JitCtxOk ctx) {fw : List (BitVec 64)}
+    {scrLen : Nat} {buf : List UInt8} {ms : MachineState}
+    (harenaEq : ctx.arenaLen = ctx.inBs.length + ctx.m.outLen + scrLen)
+    (hbufLen : buf.length = ctx.arenaLen)
+    (hpre : ∀ j < ctx.inBs.length, buf[j]? = ctx.inBs[j]?)
+    (hpc : ms.pc = ctx.baseAddr + Int64.ofNat jitZeroSetupOff)
+    (hrdx : ms.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 ctx.inBs.length)
+    (hpin : EntryPinned ctx ms.data.regs)
+    (hmem : JitCopyMemInv ctx buf fw ms.data.dmem) :
+    Eventually (byteStep1 ctx.img ctx.baseAddr)
+      (fun ms' =>
+        ms'.pc = ctx.baseAddr + Int64.ofNat jitAbiInitOff ∧
+        EntryPinned ctx ms'.data.regs ∧
+        JitCopyMemInv ctx (ctx.inBs ++ List.replicate (ctx.m.outLen + scrLen) 0) fw
+          ms'.data.dmem) ms := by
+  -- 75: MOV rcx, rbp (3 B -> 78)
+  have hs75 := step_movReg64 hctx (atEntryCopy33 ctx.m rfl) hpc
+  rw [show jitInstrBytes (iMovReg64 .rcx .rbp) = 3 from rfl] at hs75
+  refine ev_step1_bind hs75 fun ms1 hms1 => ?_
+  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 78 := by rw [hms1]
+  have hrdx1 : ms1.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 ctx.inBs.length := by
+    rw [hms1]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdx]
+  have hrcx1 : ms1.data.regs.get64 .rcx = BitVec.ofNat 64 ctx.arenaLen := by
+    rw [hms1]; dsimp only; rw [reg64_get_set_eq, hpin.rbp]
+  have hpin1 : EntryPinned ctx ms1.data.regs := by
+    rw [hms1]; dsimp only; exact hpin.set_copy (by simp)
+  have hmem1 : JitCopyMemInv ctx buf fw ms1.data.dmem := by rw [hms1]; exact hmem
+  clear hms1
+  -- 78: SUB rcx, rsi (3 B -> 81)
+  have hs78 := step_subReg64 hctx (atEntryCopy33 ctx.m rfl) hpc1
+  rw [show jitInstrBytes (iSubReg64 .rcx .rsi) = 3 from rfl] at hs78
+  refine ev_step1_bind hs78 fun ms2 hms2 => ?_
+  have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 81 := by rw [hms2]
+  have hrdx2 : ms2.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 ctx.inBs.length := by
+    rw [hms2]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdx1]
+  have hrcx2 : ms2.data.regs.get64 .rcx = BitVec.ofNat 64 (ctx.m.outLen + scrLen) := by
+    rw [hms2]; dsimp only; rw [reg64_get_set_eq, hrcx1, hpin1.rsi, harenaEq, Nat.add_assoc,
+      BitVec.ofNat_add, BitVec.add_comm, BitVec.add_sub_cancel]
+  have hpin2 : EntryPinned ctx ms2.data.regs := by
+    rw [hms2]; dsimp only; exact hpin1.set_copy (by simp)
+  have hmem2 : JitCopyMemInv ctx buf fw ms2.data.dmem := by rw [hms2]; exact hmem1
+  clear hms2
+  -- 81: MOV eax, 0 (5 B -> 86 = jitZeroLoopOff)
+  have hs81 := step_movImm32 hctx (atEntryCopy33 ctx.m rfl) hpc2
+  rw [show jitInstrBytes (iMovImm32 .rax 0) = 5 from rfl] at hs81
+  refine ev_step1_bind hs81 fun ms3 hms3 => ?_
+  have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat jitZeroLoopOff := by rw [hms3]
+  have hrdx3 : ms3.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 ctx.inBs.length := by
+    rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrdx2]
+  have hrcx3 : ms3.data.regs.get64 .rcx = BitVec.ofNat 64 (ctx.m.outLen + scrLen) := by
+    rw [hms3]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrcx2]
+  have hrax3 : ms3.data.regs.get64 .rax = 0#64 := by
+    rw [hms3]; dsimp only; rw [reg64_get_set_eq]; rfl
+  have hpin3 : EntryPinned ctx ms3.data.regs := by
+    rw [hms3]; dsimp only; exact hpin2.set_copy (by simp)
+  have hmem3 : JitCopyMemInv ctx buf fw ms3.data.dmem := by rw [hms3]; exact hmem2
+  clear hms3
+  exact sim_zero_tail_loop hctx harenaEq (ctx.m.outLen + scrLen) ctx.inBs.length buf ms3
+    (by omega) (Nat.le_refl _) hbufLen hpre (fun _ h1 h2 => by omega)
+    hpc3 hrdx3 hrcx3 hrax3 hpin3 hmem3
+
+private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrLen fuel : Nat}
     {st0 : ExecState} {fn0 : FlatFn0} {rest : List FlatFn0} {fw0 : List (BitVec 64)}
     {ms : MachineState}
     (harenaEq : ctx.arenaLen = ctx.inBs.length + ctx.m.outLen + scrLen)
@@ -1335,11 +1640,13 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
       [0, ctx.inBs.length, ctx.inBs.length, ctx.m.outLen, ctx.inBs.length + ctx.m.outLen, scrLen] ++
       List.replicate (fn0.numRegs - abiNumArgs) 0)
     (hmemLen0 : st0.mem.length = ctx.arenaLen)
+    (hfuelLt : fuel < u64Mod)
     (hfwLen : fw0.length = jitFrameBufWords ctx.m.maxDepth)
+    (hfwFuel : fw0[1]? = some (BitVec.ofNat 64 fuel))
     (hpc : ms.pc = ctx.baseAddr + Int64.ofNat jitAbiInitOff)
     (hpin : EntryPinned ctx ms.data.regs)
     (hmem : JitMemInv ctx st0.mem fw0 (ctx.m.maxDepth + 1) [] ms.data.dmem) :
-    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st0) ms := by
+    Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st0 fuel) ms := by
   have hslotLt : ∀ r < 6, 2 + r < fw0.length := by
     intro r hr; rw [hfwLen]; unfold jitFrameBufWords; dsimp only [jitFrameHdrWords, jitFrameWords]
     omega
@@ -1350,90 +1657,95 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
     intro regs r h15; rw [h15]
     simpa [jitFrameHdrWords, jitFrameWords, jitFrameHdrBytes, jitFrameBytes] using
       frameSlot_addr ctx.frameBase 0 r
-  -- 71: MOV qword ptr [r15 + 0], 0 (7 B -> 78)
+  -- 111: MOV qword ptr [r15 + 0], 0 (7 B -> 118)
   obtain ⟨⟨z0, hz0⟩, hst0⟩ := jitMemInv_store_frame (idx := 2) 0#64 hmem (hslotLt 0 (by decide))
-  have hs71 := step_storeImm64 hctx (atEntryAbi71 ctx.m rfl) hpc
+  have hs111 := step_storeImm64 hctx (atEntryCopy33 ctx.m rfl) hpc
     (by rw [hr15Slot _ 0 hpin.r15]; exact hz0)
-  rw [show jitInstrBytes (iStoreImm64 .r15 0 0) = 7 from rfl] at hs71
-  refine ev_step1_bind hs71 fun ms1 hms1 => ?_
-  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 78 := by rw [hms1]
+  rw [show jitInstrBytes (iStoreImm64 .r15 0 0) = 7 from rfl] at hs111
+  refine ev_step1_bind hs111 fun ms1 hms1 => ?_
+  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat 118 := by rw [hms1]
   have hpin1 : EntryPinned ctx ms1.data.regs := by rw [hms1]; exact hpin
   let fw1 := fw0.set 2 0#64
   have hmem1 : JitMemInv ctx st0.mem fw1 (ctx.m.maxDepth + 1) [] ms1.data.dmem := by
     rw [hms1]; dsimp only; rw [hr15Slot _ 0 hpin.r15]; exact hst0
   clear hms1
-  -- 78: MOV [r15 + 8], rsi (4 B -> 82)
+  -- 118: MOV [r15 + 8], rsi (4 B -> 122)
   obtain ⟨⟨z1, hz1⟩, hst1⟩ := jitMemInv_store_frame (idx := 3)
     (BitVec.ofNat 64 ctx.inBs.length) hmem1 (by simp [fw1]; exact hslotLt 1 (by decide))
-  have hs78 := step_store64 hctx (atEntryAbi71 ctx.m rfl) hpc1
+  have hs118 := step_store64 hctx (atEntryCopy33 ctx.m rfl) hpc1
     (by rw [hr15Slot _ 1 hpin1.r15]; exact hz1)
-  rw [show jitInstrBytes (iStore64 .r15 .rsi 8) = 4 from rfl] at hs78
-  refine ev_step1_bind hs78 fun ms2 hms2 => ?_
-  have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 82 := by rw [hms2]
+  rw [show jitInstrBytes (iStore64 .r15 .rsi 8) = 4 from rfl] at hs118
+  refine ev_step1_bind hs118 fun ms2 hms2 => ?_
+  have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat 122 := by rw [hms2]
   have hpin2 : EntryPinned ctx ms2.data.regs := by rw [hms2]; exact hpin1
   let fw2 := fw1.set 3 (BitVec.ofNat 64 ctx.inBs.length)
   have hmem2 : JitMemInv ctx st0.mem fw2 (ctx.m.maxDepth + 1) [] ms2.data.dmem := by
     rw [hms2]; dsimp only; rw [hr15Slot _ 1 hpin1.r15, hpin1.rsi]; exact hst1
   clear hms2
-  -- 82: MOV [r15 + 16], rsi (4 B -> 86)
+  -- 122: MOV [r15 + 16], rsi (4 B -> 126)
   obtain ⟨⟨z2, hz2⟩, hst2⟩ := jitMemInv_store_frame (idx := 4)
     (BitVec.ofNat 64 ctx.inBs.length) hmem2 (by simp [fw2, fw1]; exact hslotLt 2 (by decide))
-  have hs82 := step_store64 hctx (atEntryAbi71 ctx.m rfl) hpc2
+  have hs122 := step_store64 hctx (atEntryCopy33 ctx.m rfl) hpc2
     (by rw [hr15Slot _ 2 hpin2.r15]; exact hz2)
-  rw [show jitInstrBytes (iStore64 .r15 .rsi 16) = 4 from rfl] at hs82
-  refine ev_step1_bind hs82 fun ms3 hms3 => ?_
-  have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 86 := by rw [hms3]
+  rw [show jitInstrBytes (iStore64 .r15 .rsi 16) = 4 from rfl] at hs122
+  refine ev_step1_bind hs122 fun ms3 hms3 => ?_
+  have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat 126 := by rw [hms3]
   have hpin3 : EntryPinned ctx ms3.data.regs := by rw [hms3]; exact hpin2
   let fw3 := fw2.set 4 (BitVec.ofNat 64 ctx.inBs.length)
   have hmem3 : JitMemInv ctx st0.mem fw3 (ctx.m.maxDepth + 1) [] ms3.data.dmem := by
     rw [hms3]; dsimp only; rw [hr15Slot _ 2 hpin2.r15, hpin2.rsi]; exact hst2
   clear hms3
-  -- 86: MOV [r15 + 24], r9 (4 B -> 90)
-  obtain ⟨⟨z3, hz3⟩, hst3⟩ := jitMemInv_store_frame (idx := 5)
-    (BitVec.ofNat 64 ctx.m.outLen) hmem3 (by simp [fw3, fw2, fw1]; exact hslotLt 3 (by decide))
-  have hs86 := step_store64 hctx (atEntryAbi71 ctx.m rfl) hpc3
-    (by rw [hr15Slot _ 3 hpin3.r15]; exact hz3)
-  rw [show jitInstrBytes (iStore64 .r15 .r9 24) = 4 from rfl] at hs86
-  refine ev_step1_bind hs86 fun ms4 hms4 => ?_
-  have hpc4 : ms4.pc = ctx.baseAddr + Int64.ofNat 90 := by rw [hms4]
-  have hpin4 : EntryPinned ctx ms4.data.regs := by rw [hms4]; exact hpin3
-  let fw4 := fw3.set 5 (BitVec.ofNat 64 ctx.m.outLen)
-  have hmem4 : JitMemInv ctx st0.mem fw4 (ctx.m.maxDepth + 1) [] ms4.data.dmem := by
-    rw [hms4]; dsimp only; rw [hr15Slot _ 3 hpin3.r15, hpin3.r9]; exact hst3
+  -- 126: MOV eax, ctx.m.outLen % u32Mod (5 B -> 131)
+  have houtLt : ctx.m.outLen < u32Mod := by
+    have h1 := hctx.in_out_le; have h2 := hctx.arena_le
+    dsimp only [maxArenaLen, u32Mod] at h2 ⊢; omega
+  have hs126 := step_movImm32 hctx (atEntry126 ctx.m) hpc3
+  rw [jitInstrBytes_iMovImm32_rax] at hs126
+  refine ev_step1_bind hs126 fun ms4 hms4 => ?_
+  have hpc4 : ms4.pc = ctx.baseAddr + Int64.ofNat 131 := by rw [hms4]
+  have hrax4 : ms4.data.regs.get64 .rax = BitVec.ofNat 64 ctx.m.outLen := by
+    rw [hms4]; dsimp only; rw [reg64_get_set_eq, Nat.mod_mod, Nat.mod_eq_of_lt houtLt]
+  have hpin4 : EntryPinned ctx ms4.data.regs := by
+    rw [hms4]; dsimp only; exact hpin3.set_copy (by simp)
+  have hmem4 : JitMemInv ctx st0.mem fw3 (ctx.m.maxDepth + 1) [] ms4.data.dmem := by
+    rw [hms4]; exact hmem3
   clear hms4
-  -- 90: MOV rax, rsi (3 B -> 93)
-  have hs90 := step_movReg64 hctx (atEntryAbi71 ctx.m rfl) hpc4
-  rw [show jitInstrBytes (iMovReg64 .rax .rsi) = 3 from rfl] at hs90
-  refine ev_step1_bind hs90 fun ms5 hms5 => ?_
-  have hpc5 : ms5.pc = ctx.baseAddr + Int64.ofNat 93 := by rw [hms5]
-  have hrax5 : ms5.data.regs.get64 .rax = BitVec.ofNat 64 ctx.inBs.length := by
-    rw [hms5]; dsimp only; rw [reg64_get_set_eq, hpin4.rsi]
-  have hpin5 : EntryPinned ctx ms5.data.regs := by
-    rw [hms5]; dsimp only; exact hpin4.set_copy (by simp)
+  -- 131: MOV [r15 + 24], rax (4 B -> 135)
+  obtain ⟨⟨z3, hz3⟩, hst3⟩ := jitMemInv_store_frame (idx := 5)
+    (BitVec.ofNat 64 ctx.m.outLen) hmem4 (by simp [fw3, fw2, fw1]; exact hslotLt 3 (by decide))
+  have hs131 := step_store64 hctx (atEntryAbi131 ctx.m rfl) hpc4
+    (by rw [hr15Slot _ 3 hpin4.r15]; exact hz3)
+  rw [show jitInstrBytes (iStore64 .r15 .rax 24) = 4 from rfl] at hs131
+  refine ev_step1_bind hs131 fun ms5 hms5 => ?_
+  have hpc5 : ms5.pc = ctx.baseAddr + Int64.ofNat 135 := by rw [hms5]
+  have hrax5 : ms5.data.regs.get64 .rax = BitVec.ofNat 64 ctx.m.outLen := by
+    rw [hms5]; exact hrax4
+  have hpin5 : EntryPinned ctx ms5.data.regs := by rw [hms5]; exact hpin4
+  let fw4 := fw3.set 5 (BitVec.ofNat 64 ctx.m.outLen)
   have hmem5 : JitMemInv ctx st0.mem fw4 (ctx.m.maxDepth + 1) [] ms5.data.dmem := by
-    rw [hms5]; exact hmem4
+    rw [hms5]; dsimp only; rw [hr15Slot _ 3 hpin4.r15, hrax4]; exact hst3
   clear hms5
-  -- 93: ADD rax, r9 (3 B -> 96)
-  have hs93 := step_addReg64 hctx (atEntryAbi71 ctx.m rfl) hpc5
-  rw [show jitInstrBytes (iAddReg64 .rax .r9) = 3 from rfl] at hs93
-  refine ev_step1_flags_bind hs93 fun ms6 _ hms6 => ?_
-  have hpc6 : ms6.pc = ctx.baseAddr + Int64.ofNat 96 := by rw [hms6]
+  -- 135: ADD rax, rsi (3 B -> 138)
+  have hs135 := step_addReg64 hctx (atEntryAbi131 ctx.m rfl) hpc5
+  rw [show jitInstrBytes (iAddReg64 .rax .rsi) = 3 from rfl] at hs135
+  refine ev_step1_flags_bind hs135 fun ms6 _ hms6 => ?_
+  have hpc6 : ms6.pc = ctx.baseAddr + Int64.ofNat 138 := by rw [hms6]
   have hrax6 : ms6.data.regs.get64 .rax = BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen) := by
-    rw [hms6]; dsimp only; rw [reg64_get_set_eq, hrax5, hpin5.r9, ← BitVec.ofNat_add]
+    rw [hms6]; dsimp only; rw [reg64_get_set_eq, hrax5, hpin5.rsi, ← BitVec.ofNat_add, Nat.add_comm]
   have hpin6 : EntryPinned ctx ms6.data.regs := by
     rw [hms6]; dsimp only; exact hpin5.set_copy (by simp)
   have hmem6 : JitMemInv ctx st0.mem fw4 (ctx.m.maxDepth + 1) [] ms6.data.dmem := by
     rw [hms6]; exact hmem5
   clear hms6
-  -- 96: MOV [r15 + 32], rax (4 B -> 100)
+  -- 138: MOV [r15 + 32], rax (4 B -> 142)
   obtain ⟨⟨z4, hz4⟩, hst4⟩ := jitMemInv_store_frame (idx := 6)
     (BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen)) hmem6
     (by simp [fw4, fw3, fw2, fw1]; exact hslotLt 4 (by decide))
-  have hs96 := step_store64 hctx (atEntryAbi71 ctx.m rfl) hpc6
+  have hs138 := step_store64 hctx (atEntryAbi131 ctx.m rfl) hpc6
     (by rw [hr15Slot _ 4 hpin6.r15]; exact hz4)
-  rw [show jitInstrBytes (iStore64 .r15 .rax 32) = 4 from rfl] at hs96
-  refine ev_step1_bind hs96 fun ms7 hms7 => ?_
-  have hpc7 : ms7.pc = ctx.baseAddr + Int64.ofNat 100 := by rw [hms7]
+  rw [show jitInstrBytes (iStore64 .r15 .rax 32) = 4 from rfl] at hs138
+  refine ev_step1_bind hs138 fun ms7 hms7 => ?_
+  have hpc7 : ms7.pc = ctx.baseAddr + Int64.ofNat 142 := by rw [hms7]
   have hrax7 : ms7.data.regs.get64 .rax = BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen) := by
     rw [hms7]; exact hrax6
   have hpin7 : EntryPinned ctx ms7.data.regs := by rw [hms7]; exact hpin6
@@ -1441,11 +1753,11 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
   have hmem7 : JitMemInv ctx st0.mem fw5 (ctx.m.maxDepth + 1) [] ms7.data.dmem := by
     rw [hms7]; dsimp only; rw [hr15Slot _ 4 hpin6.r15, hrax6]; exact hst4
   clear hms7
-  -- 100: MOV rdx, rbp (3 B -> 103)
-  have hs100 := step_movReg64 hctx (atEntryAbi71 ctx.m rfl) hpc7
-  rw [show jitInstrBytes (iMovReg64 .rdx .rbp) = 3 from rfl] at hs100
-  refine ev_step1_bind hs100 fun ms8 hms8 => ?_
-  have hpc8 : ms8.pc = ctx.baseAddr + Int64.ofNat 103 := by rw [hms8]
+  -- 142: MOV rdx, rbp (3 B -> 145)
+  have hs142 := step_movReg64 hctx (atEntryAbi131 ctx.m rfl) hpc7
+  rw [show jitInstrBytes (iMovReg64 .rdx .rbp) = 3 from rfl] at hs142
+  refine ev_step1_bind hs142 fun ms8 hms8 => ?_
+  have hpc8 : ms8.pc = ctx.baseAddr + Int64.ofNat 145 := by rw [hms8]
   have hrax8 : ms8.data.regs.get64 .rax = BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen) := by
     rw [hms8]; dsimp only; rw [reg64_get_set_ne _ (by decide), hrax7]
   have hrdx8 : ms8.data.regs.get64 .rdx = BitVec.ofNat 64 ctx.arenaLen := by
@@ -1455,11 +1767,11 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
   have hmem8 : JitMemInv ctx st0.mem fw5 (ctx.m.maxDepth + 1) [] ms8.data.dmem := by
     rw [hms8]; exact hmem7
   clear hms8
-  -- 103: SUB rdx, rax (3 B -> 106)
-  have hs103 := step_subReg64 hctx (atEntryAbi71 ctx.m rfl) hpc8
-  rw [show jitInstrBytes (iSubReg64 .rdx .rax) = 3 from rfl] at hs103
-  refine ev_step1_bind hs103 fun ms9 hms9 => ?_
-  have hpc9 : ms9.pc = ctx.baseAddr + Int64.ofNat 106 := by rw [hms9]
+  -- 145: SUB rdx, rax (3 B -> 148)
+  have hs145 := step_subReg64 hctx (atEntryAbi131 ctx.m rfl) hpc8
+  rw [show jitInstrBytes (iSubReg64 .rdx .rax) = 3 from rfl] at hs145
+  refine ev_step1_bind hs145 fun ms9 hms9 => ?_
+  have hpc9 : ms9.pc = ctx.baseAddr + Int64.ofNat 148 := by rw [hms9]
   have hrdx9 : ms9.data.regs.get64 .rdx = BitVec.ofNat 64 scrLen := by
     rw [hms9]; dsimp only; rw [reg64_get_set_eq, hrdx8, hrax8]
     rw [harenaEq, BitVec.ofNat_add, BitVec.add_comm, BitVec.add_sub_cancel]
@@ -1468,20 +1780,20 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
   have hmem9 : JitMemInv ctx st0.mem fw5 (ctx.m.maxDepth + 1) [] ms9.data.dmem := by
     rw [hms9]; exact hmem8
   clear hms9
-  -- 106: MOV [r15 + 40], rdx (4 B -> 110)
+  -- 148: MOV [r15 + 40], rdx (4 B -> 152)
   obtain ⟨⟨z5, hz5⟩, hst5⟩ := jitMemInv_store_frame (idx := 7) (BitVec.ofNat 64 scrLen) hmem9
     (by simp [fw5, fw4, fw3, fw2, fw1]; exact hslotLt 5 (by decide))
-  have hs106 := step_store64 hctx (atEntryAbi71 ctx.m rfl) hpc9
+  have hs148 := step_store64 hctx (atEntryAbi131 ctx.m rfl) hpc9
     (by rw [hr15Slot _ 5 hpin9.r15]; exact hz5)
-  rw [show jitInstrBytes (iStore64 .r15 .rdx 40) = 4 from rfl] at hs106
-  refine ev_step1_bind hs106 fun ms10 hms10 => ?_
-  have hpc10 : ms10.pc = ctx.baseAddr + Int64.ofNat 110 := by rw [hms10]
+  rw [show jitInstrBytes (iStore64 .r15 .rdx 40) = 4 from rfl] at hs148
+  refine ev_step1_bind hs148 fun ms10 hms10 => ?_
+  have hpc10 : ms10.pc = ctx.baseAddr + Int64.ofNat 152 := by rw [hms10]
   have hpin10 : EntryPinned ctx ms10.data.regs := by rw [hms10]; exact hpin9
   let fw6 := fw5.set 7 (BitVec.ofNat 64 scrLen)
   have hmem10 : JitMemInv ctx st0.mem fw6 (ctx.m.maxDepth + 1) [] ms10.data.dmem := by
     rw [hms10]; dsimp only; rw [hr15Slot _ 5 hpin9.r15, hrdx9]; exact hst5
   clear hms10
-  -- 110: CALL jitEntryStubBytes (pushes jitOkOff = 115, jumps to fnStartOff ctx.m 0)
+  -- 152: CALL jitEntryStubBytes (pushes jitOkOff = 157, jumps to fnStartOff ctx.m 0)
   let raOk := (ctx.baseAddr + Int64.ofNat jitOkOff).toBitVec
   obtain ⟨⟨zPush, hzPush⟩, hmemPushed⟩ := jitMemInv_push_ra hctx raOk (by simp) hmem10
   have hrspSub : ms10.data.regs.get64 .rsp - 8#64 =
@@ -1490,8 +1802,8 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, jitSavedRegsBytes]
     have := (ctx.sEntry.regs.get64 .rsp).isLt; dsimp only [Width.bits]; omega
-  have hs110 := step_callRel hctx (atEntryAbi71 ctx.m rfl) hpc10 (by rw [hrspSub]; exact hzPush)
-  refine ev_step1_bind hs110 fun ms11 hms11 => ?_
+  have hs152 := step_callRel hctx (atEntryAbi131 ctx.m rfl) hpc10 (by rw [hrspSub]; exact hzPush)
+  refine ev_step1_bind hs152 fun ms11 hms11 => ?_
   have hfn0Start : fnStartOff ctx.m 0 = jitEntryStubBytes := by
     unfold fnStartOff; rw [hfs]; rfl
   have hfn0Get : getFn? ctx.m.fns st0.fnIdx = some fn0 := by rw [hfn0Idx, hfs]; rfl
@@ -1506,6 +1818,12 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
       List.take_of_length_le (by rw [h6]; exact Nat.le_refl _)]
   have hfw6Len : fw6.length = jitFrameBufWords ctx.m.maxDepth := by
     simp [fw6, fw5, fw4, fw3, fw2, fw1, hfwLen]
+  have hfw6Fuel : fw6[1]? = some (BitVec.ofNat 64 fuel) := by
+    simp only [fw6, fw5, fw4, fw3, fw2, fw1]
+    rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide),
+      List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
+    exact hfwFuel
   have hargs : ∀ r < fn0.numArgs,
       fw6[jitFrameHdrWords + jitFrameWords * st0.frames.length + r]? =
         some (BitVec.ofNat 64 (nthNat st0.regs r)) := by
@@ -1567,14 +1885,15 @@ private theorem sim_init_abi_and_call {ctx : JitCtx} (hctx : JitCtxOk ctx) {scrL
   have hcs0 : CallStackRel ctx.m ctx.baseAddr fw6 st0.frames st0.frames.length [raOk] := by
     rw [hfr0]; exact .nil
   exact sim_fnPrologue hctx (initState_guardInv hctx.mod_ok hinit) hfn0Get hpc0 hregsTake hmemLen0
-    (by rw [hfr0, hdep0]; simp) hfw6Len hargs hcs0 hpc11 hrbx11 hrbp11 hr12_11 hr13_11 hr14_11
-    hr15_11 hrsp11 hmem11
+    hfuelLt (by rw [hfr0, hdep0]; simp) hfw6Len hfw6Fuel hargs hcs0 hpc11 hrbx11 hrbp11 hr12_11
+    hr13_11 hr14_11 hr15_11 hrsp11 hmem11
 
-/-! ## 4. Top-Level Direct `byteSem` Specification (`jitCompileMod_spec_fuel`) & Corollaries -/
+/-! ## 4. Top-Level Direct `byteSem` Specification (`jitCompileMod_spec_fuel`) -/
 
-private theorem jitAbi_scratchWellFormed (inLen outLen scrLen maxDepth : Nat) :
-    (jitAbi inLen outLen scrLen maxDepth).scratchWellFormed = true := by
-  unfold NativeAbi.scratchWellFormed NativeAbi.outsWellFormed jitAbi NativeAbi.ofArgs
+private theorem jitAbi_scratchWellFormed (inLen outLen scrLen maxDepth fuel : Nat) :
+    (jitAbi inLen outLen scrLen maxDepth fuel).scratchWellFormed = true := by
+  unfold NativeAbi.scratchWellFormed NativeAbi.outsWellFormed jitAbi JitCommon.jitAbiFuel
+    NativeAbi.ofArgs
   simp only [Bool.and_eq_true, decide_eq_true_eq]
   refine ⟨by simp, ?_, ?_⟩
   · simp
@@ -1586,12 +1905,14 @@ private theorem jitAbi_scratchWellFormed (inLen outLen scrLen maxDepth : Nat) :
 /-- **Main Milestone 2b Option J-A Theorem (`<= std3`, zero `ImageCheck`, zero QBE IR):**
 For any `LQB0` module `p : FlatMod0` compiled cleanly via `jitCompileMod p = .ok img`, executing
 the raw emitted x86-64 machine bytes under host-free `Amd64.Native.byteSem` refines
-`Lqb0.InterpSpec.runSafeMod0 (sfiWrap p)` identically on every fuel-terminating input (both normal
-`.ok (rc, outBuf)` returns with `status = 0` and SFI traps `.stuck` with `status = 1`). -/
+`Lqb0.InterpSpec.runSafeMod0 (sfiWrap p)` identically across ALL three outcomes (`.ok` with
+`status = 0`, `.stuck` with `status = 1`, `.outOfFuel` with `status = 2`) on the purely
+structural domain `jitFuelDom` (runtime fuel in `R9`, dirty-arena tail zeroing, zero termination
+assumption!). -/
 theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : CodeImage}
     (hcomp : jitCompileMod p = .ok img) :
     img.Spec byteSem (jitFuelDom p inLen scrLen fuel) jitEntrySym
-      (jitAbi inLen (sfiWrap p).outLen scrLen (sfiWrap p).maxDepth)
+      (jitAbi inLen (sfiWrap p).outLen scrLen (sfiWrap p).maxDepth fuel)
       (jitFuelPost p scrLen fuel) := by
   let m := sfiWrap p
   have hm : ModuleOk m := sfiWrap_total_safe p
@@ -1607,29 +1928,33 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
     unfold jitStackBound
     dsimp only [jitSavedRegsBytes, maxAllowedDepth, maxNativeStack] at hmd ⊢
     omega
-  refine ⟨⟨hcode.1, ⟨0, hcode.2.1, h0lt⟩, jitAbi_scratchWellFormed _ _ _ _⟩, ?_, ?_⟩
+  refine ⟨⟨hcode.1, ⟨0, hcode.2.1, h0lt⟩, jitAbi_scratchWellFormed _ _ _ _ _⟩, ?_, ?_⟩
   · intro ins hdom
-    simp only [jitFuelDom, jitDomBase, Bool.and_eq_true] at hdom
+    simp only [jitFuelDom, JitCommon.jitFuelDomTotal, JitCommon.jitDomBaseFuel,
+      Bool.and_eq_true] at hdom
     exact NativeAbi.wellFormed_of_guardDom hdom.1.1.1.1
   · refine ⟨hsz63, jitStackBound m.maxDepth, hboundLe, by decide, ?_, ?_⟩
     · intro ins hdom
-      simp only [jitFuelDom, jitDomBase, Bool.and_eq_true] at hdom
+      simp only [jitFuelDom, JitCommon.jitFuelDomTotal, JitCommon.jitDomBaseFuel,
+        Bool.and_eq_true] at hdom
       exact conformingCall_of_dom x64Machine hsz63 ⟨0, hcode.2.1, h0lt⟩ (Nat.le_refl _)
         hdom.1.1.1.1
     · intro baseAddr hfit off hoff _ ins hdom inBufs scrBufs s ra R0 hconf
       have hoff0 : off = 0 := Option.some.inj (hoff.symm.trans hcode.2.1)
       subst hoff0
-      simp only [jitFuelDom, jitDomBase, Bool.and_eq_true, decide_eq_true_eq] at hdom
-      obtain ⟨⟨⟨⟨_, hinLenEq⟩, hinLe⟩, harenaLe⟩, hnofMatch⟩ := hdom
+      simp only [jitFuelDom, JitCommon.jitFuelDomTotal, JitCommon.jitDomBaseFuel,
+        Bool.and_eq_true, decide_eq_true_eq] at hdom
+      obtain ⟨⟨⟨⟨_, hinLenEq⟩, hinLe⟩, harenaLe⟩, hfuelLt⟩ := hdom
       have hwfAbi := hconf.abi_wf
       have hinsPos : 1 ≤ ins.size := by
-        simp only [NativeAbi.wellFormed, jitAbi, NativeAbi.ofArgs, List.size_toArray,
-          List.toList_toArray, List.all_cons, Bool.and_eq_true, decide_eq_true_eq] at hwfAbi
+        simp only [NativeAbi.wellFormed, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+          List.size_toArray, List.toList_toArray, List.all_cons, Bool.and_eq_true,
+          decide_eq_true_eq] at hwfAbi
         omega
       rcases hconf.matches_inputs with ⟨hinBufLen, hinBufEq⟩
       rcases hconf.matches_scratch with ⟨hscrBufLen, hscrBufEq⟩
       have hscr2 : scrBufs.length = 2 := by
-        simpa [jitAbi, NativeAbi.ofArgs] using hscrBufLen
+        simpa [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs] using hscrBufLen
       rcases inBufs with _ | ⟨⟨inPtr, inBs⟩, inRest⟩
       · simp at hinBufLen; omega
       · rcases scrBufs with _ | ⟨⟨arenaBase, scr0⟩, _ | ⟨⟨frameBase, scr1⟩, _ | _⟩⟩
@@ -1639,9 +1964,9 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
           have hins0 : ins[0]! = inBs := by rw [hinBsEq, getElem!_pos ins 0 (by omega)]
           have hinLen : inBs.length = inLen := by rwa [hins0] at hinLenEq
           have hscr0Eq : scr0 = List.replicate (inLen + m.outLen + scrLen) 0 :=
-            hscrBufEq 0 (by simp [jitAbi, NativeAbi.ofArgs])
+            hscrBufEq 0 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs])
           have hscr1Eq : scr1 = List.replicate (jitFrameBufBytes m.maxDepth) 0 :=
-            hscrBufEq 1 (by simp [jitAbi, NativeAbi.ofArgs])
+            hscrBufEq 1 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs])
           have hnoWrapArena : arenaBase.toNat + (inLen + m.outLen + scrLen) < 2 ^ 64 := by
             have h := hconf.no_wrap_scr (arenaBase, scr0) (by simp)
             simpa [hscr0Eq] using h
@@ -1672,29 +1997,29 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
               frame_nowrap := hnoWrapFrame }
           have hargs := hconf.args_in
           have ha0 : s.regs.get64 .rdi = inPtr := by
-            have h := hargs 0 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg,
-              List.getD] using h
+            have h := hargs 0 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD] using h
           have ha1 : s.regs.get64 .rsi = BitVec.ofNat 64 inBs.length := by
-            have h := hargs 1 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg,
-              List.getD] using h
+            have h := hargs 1 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD] using h
           have ha2 : s.regs.get64 .rdx = arenaBase := by
-            have h := hargs 2 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg,
-              List.getD] using h
+            have h := hargs 2 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD] using h
           have ha3 : s.regs.get64 .rcx = BitVec.ofNat 64 ctx.arenaLen := by
-            have h := hargs 3 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg, List.getD,
-              hscr0Eq, ctx] using h
+            have h := hargs 3 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD, hscr0Eq, ctx] using h
           have ha4 : s.regs.get64 .r8 = frameBase := by
-            have h := hargs 4 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg,
-              List.getD] using h
-          have ha5 : s.regs.get64 .r9 = BitVec.ofNat 64 m.outLen := by
-            have h := hargs 5 (by simp [jitAbi, NativeAbi.ofArgs]) (by decide)
-            simpa [x64BenchAbi, x64ArgAt, jitAbi, NativeAbi.ofArgs, evalNativeArg, List.getD,
-              UInt64.toBitVec_ofNat', m] using h
+            have h := hargs 4 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD] using h
+          have ha5 : s.regs.get64 .r9 = BitVec.ofNat 64 fuel := by
+            have h := hargs 5 (by simp [jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs]) (by decide)
+            simpa [x64BenchAbi, x64ArgAt, jitAbi, JitCommon.jitAbiFuel, NativeAbi.ofArgs,
+              evalNativeArg, List.getD, UInt64.toBitVec_ofNat'] using h
           -- Unpack initial conforming-call memory into free stack headroom, `sw0`, and `fw0`
           have hmemSep := hconf.mem_sep
           dsimp only [x64Machine, x64BenchAbi, arenaMem] at hmemSep
@@ -1739,14 +2064,24 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
             unfold jitFrameBufWords
             dsimp only [jitFrameHdrWords, jitFrameWords]
             omega
-          have hscr1Arr : Eq (scr1.At frameBase) =
-              array64 frameBase (List.replicate (jitFrameBufWords m.maxDepth) 0#64) := by
+          let fw0 : List (BitVec 64) := List.replicate (jitFrameBufWords ctx.m.maxDepth) 0#64
+          have hfw0Len : fw0.length = jitFrameBufWords ctx.m.maxDepth := List.length_replicate
+          let fwFuel : List (BitVec 64) := fw0.set 1 (BitVec.ofNat 64 fuel)
+          have hfwFuelLen : fwFuel.length = jitFrameBufWords ctx.m.maxDepth := by
+            simp [fwFuel, hfw0Len]
+          have hfwFuel1 : fwFuel[1]? = some (BitVec.ofNat 64 fuel) := by
+            refine List.getElem?_set_self ?_
+            rw [hfw0Len]; unfold jitFrameBufWords
+            dsimp only [jitFrameHdrWords, jitFrameWords]; omega
+          have hscr1Arr : Eq (scr1.At frameBase) = array64 frameBase fw0 := by
             rw [hscr1Eq]; exact replicate_zero_eq_array64 frameBase _ hfwBytesLt
-          rw [hscr0Eq, hscr1Arr] at hmemArr
+          rw [hscr1Arr] at hmemArr
+          have hscr0Len : scr0.length = ctx.arenaLen := by
+            rw [hscr0Eq, List.length_replicate]
           have hmem0 :
               (Eq (ctx.inBs.At ctx.inPtr) ⋆
-                Eq ((List.replicate ctx.arenaLen (0 : UInt8)).At ctx.arenaBase) ⋆
-                array64 ctx.frameBase (List.replicate (jitFrameBufWords ctx.m.maxDepth) 0#64) ⋆
+                Eq (scr0.At ctx.arenaBase) ⋆
+                array64 ctx.frameBase fw0 ⋆
                 region (sp0 - BitVec.ofNat 64 (jitStackBound ctx.m.maxDepth))
                   (8 * (ctx.m.maxDepth + 1)) ⋆
                 array64 (sp0 - BitVec.ofNat 64 jitSavedRegsBytes) sw0 ⋆
@@ -1762,12 +2097,7 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
           have hrunEq : runUnchecked m (encodeBytesU8 inBs) scrLen fuel =
               runSafeMod0 m (encodeBytesU8 inBs) scrLen fuel :=
             sfiWrap_execUnchecked_eq_safe p (encodeBytesU8 inBs) scrLen fuel
-          have hnofSafe : runSafeMod0 m (encodeBytesU8 inBs) scrLen fuel ≠ .outOfFuel := by
-            intro h; rw [hins0] at hnofMatch; rw [h] at hnofMatch; cases hnofMatch
-          have hnofSteps : runStepsUnchecked ctx.m fuel st0 ≠ .outOfFuel := by
-            intro h; apply hnofSafe; rw [← hrunEq]; unfold runUnchecked
-            rw [hinit]; dsimp only; rw [h]
-          -- Phase 1: entry pushes (`0..9`) + register pinning (`10..37`)
+          -- Phase 1: entry pushes (`0..9`) + register pinning (`10..41`, storing `R9 = fuel`)
           have hevPush := sim_entry_pushes hctx hswLen hmem0
           have hevPin : Eventually (byteStep1 ctx.img ctx.baseAddr)
               (fun ms' =>
@@ -1776,54 +2106,52 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
                 ms'.data.regs.get64 .rdx = ctx.arenaBase + BitVec.ofNat 64 0 ∧
                 ms'.data.regs.get64 .rcx = BitVec.ofNat 64 ctx.inBs.length ∧
                 EntryPinned ctx ms'.data.regs ∧
-                JitCopyMemInv ctx (List.replicate ctx.arenaLen 0)
-                  (List.replicate (jitFrameBufWords ctx.m.maxDepth) 0#64) ms'.data.dmem)
+                JitCopyMemInv ctx scr0 fwFuel ms'.data.dmem)
               ⟨ctx.sEntry, ctx.baseAddr + Int64.ofNat 0⟩ := by
             refine ev_trans hevPush fun ms10 ⟨hpc10, hregs10, hcm10⟩ => ?_
-            exact sim_entry_pin hctx hpc10 hregs10 ha0 ha1 ha2 ha3 ha4 ha5 hcm10
-          -- Phase 2: input copy loop (`38..70`)
+            exact sim_entry_pin hctx hfw0Len hpc10 hregs10 ha0 ha1 ha2 ha3 ha4 ha5 hcm10
+          -- Phase 2: input copy loop (`42..74`) + dirty-arena tail-zero loop (`75..110`)
           have hevCopy : Eventually (byteStep1 ctx.img ctx.baseAddr)
               (fun ms' =>
                 ms'.pc = ctx.baseAddr + Int64.ofNat jitAbiInitOff ∧
                 EntryPinned ctx ms'.data.regs ∧
-                JitMemInv ctx st0.mem (List.replicate (jitFrameBufWords ctx.m.maxDepth) 0#64)
-                  (ctx.m.maxDepth + 1) [] ms'.data.dmem)
+                JitMemInv ctx st0.mem fwFuel (ctx.m.maxDepth + 1) [] ms'.data.dmem)
               ⟨ctx.sEntry, ctx.baseAddr + Int64.ofNat 0⟩ := by
-            refine ev_trans hevPin fun ms38 ⟨hpc38, hrdi38, hrdx38, hrcx38, hpin38, hcm38⟩ => ?_
-            have hevLoop := sim_copy_input hctx harenaEq ctx.inBs.length 0
-              (List.replicate ctx.arenaLen 0) ms38 (by omega) (List.length_replicate)
-              (fun j hj => by omega)
-              (fun j _ hj => by rw [List.getElem?_replicate]; simp [hj])
-              hpc38 hrdi38 hrdx38 hrcx38 hpin38 hcm38
-            refine eventually_weaken _ _ _ _ (fun ms71 ⟨hpc71, hpin71, hcm71⟩ => ?_) hevLoop
-            refine ⟨hpc71, hpin71, ?_⟩
+            refine ev_trans hevPin fun ms42 ⟨hpc42, hrdi42, hrdx42, hrcx42, hpin42, hcm42⟩ => ?_
+            have hevLoop := sim_copy_input hctx harenaEq ctx.inBs.length 0 scr0 ms42
+              (by omega) hscr0Len (fun j hj => by omega)
+              hpc42 hrdi42 hrdx42 hrcx42 hpin42 hcm42
+            refine ev_trans hevLoop
+              fun ms75 ⟨buf', hbuf'Len, hpre', hpc75, hrdx75, hpin75, hcm75⟩ => ?_
+            have hevZero := sim_zero_tail hctx harenaEq hbuf'Len hpre' hpc75 hrdx75 hpin75 hcm75
+            refine eventually_weaken _ _ _ _ (fun ms111 ⟨hpc111, hpin111, hcm111⟩ => ?_) hevZero
+            refine ⟨hpc111, hpin111, ?_⟩
             unfold JitMemInv
             dsimp only
             rw [hmemBytes0, array64_nil]
-            unfold JitCopyMemInv at hcm71
-            dsimp only at hcm71
-            sep_ac hcm71
-          -- Phase 3: ABI init (`71..114`) + `fn0` prologue -> `JitStateInv ctx st0`
-          have hevInit : Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st0)
+            unfold JitCopyMemInv at hcm111
+            dsimp only at hcm111
+            sep_ac hcm111
+          -- Phase 3: ABI init (`111..156`) + `fn0` prologue -> `JitStateInv ctx st0 fuel`
+          have hevInit : Eventually (byteStep1 ctx.img ctx.baseAddr) (JitStateInv ctx st0 fuel)
               ⟨ctx.sEntry, ctx.baseAddr + Int64.ofNat 0⟩ := by
-            refine ev_trans hevCopy fun ms71 ⟨hpc71, hpin71, hjm71⟩ => ?_
+            refine ev_trans hevCopy fun ms111 ⟨hpc111, hpin111, hjm111⟩ => ?_
             exact sim_init_abi_and_call hctx harenaEq hfs hinit hfn0Idx hpc0 hfr0 hdep0 hregs0
-              (by rw [hmemLen0, ← harenaEq]) (List.length_replicate) hpc71 hpin71 hjm71
-          -- Phase 4: `runStepsUnchecked` + epilogue (`L_ok` or `L_trap`)
+              (by rw [hmemLen0, ← harenaEq]) hfuelLt hfwFuelLen hfwFuel1 hpc111 hpin111 hjm111
+          -- Phase 4: total 3-way `runStepsUnchecked` + epilogue (`L_ok` / `L_trap` / `L_oof`)
           have hevFinal : Eventually (byteStep1 ctx.img ctx.baseAddr)
               (ReturnPost x64Machine ctx.sEntry ctx.ra (jitStackBound ctx.m.maxDepth) R0
                 [(ctx.arenaBase, scr0), (ctx.frameBase, scr1)] #[(0, ctx.arenaLen), (1, 8)]
                 (jitFuelPost p scrLen fuel ins))
               ⟨ctx.sEntry, ctx.baseAddr + Int64.ofNat 0⟩ := by
             refine ev_trans hevInit fun ms0 hinv0 => ?_
-            have hevRun := sim_runStepsUnchecked hctx fuel st0 ms0 hinv0 hnofSteps
+            have hevRun := sim_runStepsUnchecked hctx fuel st0 ms0 hinv0
             refine ev_trans hevRun fun msEnd hEnd => ?_
             have hpostEq :
                 jitFuelPost p scrLen fuel ins = JitExecRel ctx.m ctx.inBs scrLen fuel := by
-              funext obs; unfold jitFuelPost; rw [hins0]
+              funext obs; unfold jitFuelPost JitCommon.jitFuelPostTotal; rw [hins0]
             rw [hpostEq]
             cases hstRes : runStepsUnchecked ctx.m fuel st0 with
-            | outOfFuel => exact absurd hstRes hnofSteps
             | ok res =>
               rcases res with ⟨rc, mem'⟩
               rw [hstRes] at hEnd
@@ -1838,63 +2166,14 @@ theorem jitCompileMod_spec_fuel (p : FlatMod0) (inLen scrLen fuel : Nat) {img : 
                   runSafeMod0 ctx.m (encodeBytesU8 ctx.inBs) scrLen fuel = .stuck := by
                 rw [← hrunEq]; unfold runUnchecked; rw [hinit]; dsimp only; rw [hstRes]
               exact sim_trap_epilogue hctx rfl harenaEq hsafeStuck hEnd
+            | outOfFuel =>
+              rw [hstRes] at hEnd
+              have hsafeOof :
+                  runSafeMod0 ctx.m (encodeBytesU8 ctx.inBs) scrLen fuel = .outOfFuel := by
+                rw [← hrunEq]; unfold runUnchecked; rw [hinit]; dsimp only; rw [hstRes]
+              exact sim_oof_epilogue hctx rfl harenaEq hsafeOof hEnd
           exact hevFinal
         · simp at hscr2
-
-/-- Operational soundness corollary: every conforming x86-64 `byteSem` run of `jitCompileMod p` on
-an admitted input satisfies `JitExecRel (sfiWrap p) inBs scrLen fuel obs`. -/
-theorem jitCompileMod_returns_sound {p : FlatMod0} {inBs : List UInt8} {scrLen fuel : Nat}
-    {img : CodeImage} {obs : NativeObs}
-    (hcomp : jitCompileMod p = .ok img)
-    (hdom : jitFuelDom p inBs.length scrLen fuel #[inBs] = true)
-    (hret : img.Returns byteSem jitEntrySym
-      (jitAbi inBs.length (sfiWrap p).outLen scrLen (sfiWrap p).maxDepth) #[inBs] obs) :
-    JitExecRel (sfiWrap p) inBs scrLen fuel obs := by
-  have hp := CodeImage.post_of_returns (jitCompileMod_spec_fuel p inBs.length scrLen fuel hcomp)
-    hdom hret
-  simpa [jitFuelPost] using hp
-
-/-- Per-input operational totality corollary: every admitted input has at least one conforming
-x86-64 `byteSem` run satisfying `JitExecRel (sfiWrap p) inBs scrLen fuel obs`. -/
-theorem jitCompileMod_exists_returns {p : FlatMod0} {inBs : List UInt8} {scrLen fuel : Nat}
-    {img : CodeImage}
-    (hcomp : jitCompileMod p = .ok img)
-    (hdom : jitFuelDom p inBs.length scrLen fuel #[inBs] = true) :
-    ∃ obs,
-      img.Returns byteSem jitEntrySym
-        (jitAbi inBs.length (sfiWrap p).outLen scrLen (sfiWrap p).maxDepth) #[inBs] obs ∧
-      JitExecRel (sfiWrap p) inBs scrLen fuel obs := by
-  obtain ⟨obs, hret, hp⟩ :=
-    CodeImage.exists_returns_of_spec (jitCompileMod_spec_fuel p inBs.length scrLen fuel hcomp) hdom
-  exact ⟨obs, hret, by simpa [jitFuelPost] using hp⟩
-
-/-- Direct `evalFuelFree` refinement for x86-64 `byteSem`: whenever `runSafeMod0 p ... fuel = .ok`
-and `jitCompileMod p = .ok img`, every conforming x86-64 `byteSem` run returns `status = 0` and
-`decodeJitOk` equals `some (evalFuelFree prog (encodeBytesU8 inBs) scrLen h)`! -/
-theorem jitCompileMod_returns_ok_eq_evalFuelFree {prog : Nat} {p : FlatMod0} {inBs : List UInt8}
-    {scrLen fuel : Nat} {img : CodeImage} {obs : NativeObs} {res : Nat × Nat}
-    (hdec : decodeMod0 prog = some p)
-    (hcomp : jitCompileMod p = .ok img)
-    (hrun : runSafeMod0 p (encodeBytesU8 inBs) scrLen fuel = .ok res)
-    (hdom : jitFuelDom p inBs.length scrLen (2 * fuel) #[inBs] = true)
-    (hret : img.Returns byteSem jitEntrySym
-      (jitAbi inBs.length (sfiWrap p).outLen scrLen (sfiWrap p).maxDepth) #[inBs] obs)
-    (h : ∃ e, (runSafeLqb0 prog (encodeBytesU8 inBs) scrLen (2 ^ e)).isOk) :
-    decodeJitOk inBs.length (sfiWrap p).outLen obs =
-      some (evalFuelFree prog (encodeBytesU8 inBs) scrLen h) := by
-  have hrel := jitCompileMod_returns_sound hcomp hdom hret
-  have hwrap : runSafeMod0 (sfiWrap p) (encodeBytesU8 inBs) scrLen (2 * fuel) = .ok res :=
-    sfiWrap_preserves_ok p (encodeBytesU8 inBs) scrLen fuel res hrun
-  rcases res with ⟨rc, outBuf⟩
-  obtain ⟨hsz, _, _, hmatch⟩ := hrel
-  rw [hwrap] at hmatch
-  obtain ⟨hst0, hrc, hout⟩ := hmatch
-  have hspec : runSafeLqb0 prog (encodeBytesU8 inBs) scrLen fuel = .ok (rc, outBuf) := by
-    unfold runSafeLqb0; rw [hdec]; exact hrun
-  have heval : (rc, outBuf) = evalFuelFree prog (encodeBytesU8 inBs) scrLen h :=
-    evalFuelFree_eq_soundOutcome h (fun _ hQ => runSafeLqb0_sound hQ hspec)
-  unfold decodeJitOk
-  simp only [hsz, hst0, beq_self_eq_true, Bool.and_self, ↓reduceIte, hrc, hout, heval]
 
 end
 

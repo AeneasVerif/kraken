@@ -69,71 +69,18 @@ open LeanQbe.T.Examples.Arisca.Spec.Module
 public theorem specs_sigs :
     Spec.ArtBridge.specs.map SpecEntry.sig = Src.ArtBridge.cec_art_fns.map Fn.sig := rfl
 
-private theorem dep_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
-    {Γ : Env} (hDeps : Γ.Sat deps)
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ deps) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hDeps hmem hx
-
-private theorem own_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
-    {Γ : Env} (hOwn : Γ.Sat Spec.ArtBridge.specs)
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ Spec.ArtBridge.specs) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hOwn hmem hx
-
 /-- Canonical segment certificate for `Cec.Src.ArtBridge` (`14` functions, `9` externs). -/
 public theorem cert :
     SegCert deps Src.ArtBridge.cec_art_fns Spec.ArtBridge.specs := fun Γ hDeps hOwn => by
-  have hHint := dep_has "cec_hint_u32" cecHintU32Spec hDeps (by simp [deps]) (by xfree)
-  have hSubst := dep_has "cec_subst_lit" cecSubstLitSpec hDeps (by simp [deps]) (by xfree)
-  have hMkAnd := dep_has "cec_mk_and" cecMkAndSpec hDeps (by simp [deps]) (by xfree)
-  have hReadCone := dep_has "cec_read_cone" cecReadConeSpec hDeps (by simp [deps]) (by xfree)
-  have hClear := dep_has "cec_clear_local" cecClearLocalSpec hDeps (by simp [deps]) (by xfree)
-  have hExec := dep_has "cec_exec_hint_op" cecExecHintOpSpec hDeps (by simp [deps]) (by xfree)
-  have hInit := dep_has "cec_init_ctx" cecInitCtxSpec hDeps (by simp [deps]) (by xfree)
-  have hRun := dep_has "cec_run_ctx" cecRunCtxSpec hDeps (by simp [deps]) (by xfree)
-  have hArisca :=
-    dep_has "arisca_full_solve_and_check_aig" ariscaFullSolveAndCheckAigSpec hDeps
-      (by simp [deps]) ariscaFullSolveAndCheckAigSpec_xfree
-  have hReadPairs :=
-    own_has "cec_art_read_pairs" cecArtReadPairsSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hMapCut :=
-    own_has "cec_art_map_cut" cecArtMapCutSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hBuildCone :=
-    own_has "cec_art_build_cone" cecArtBuildConeSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hMapOlit :=
-    own_has "cec_art_map_olit" cecArtMapOlitSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hReadTgts :=
-    own_has "cec_art_read_targets" cecArtReadTargetsSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hCommit :=
-    own_has "cec_art_commit" cecArtCommitSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hArtCut :=
-    own_has "cec_check_equiv_art_cut" cecCheckEquivArtCutSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hReadAux :=
-    own_has "cec_art_read_aux" cecArtReadAuxSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hReadOlits :=
-    own_has "cec_art_read_aux_olits" cecArtReadAuxOlitsSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hArtCutAux :=
-    own_has "cec_check_equiv_art_cut_aux" cecCheckEquivArtCutAuxSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hReStrash :=
-    own_has "cec_re_strash" cecReStrashSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hExecHyb :=
-    own_has "cec_exec_hint_op_hybrid" cecExecHintOpHybridSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
-  have hRunHyb :=
-    own_has "cec_run_ctx_hybrid" cecRunCtxHybridSpec hOwn
-      (by simp [Spec.ArtBridge.specs]) (by xfree)
+  have hHint := hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+  have hReadCone := hDeps.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)
+  have hClear := hDeps.has (List.mem_of_getElem? (i := 4) rfl) (by xfree)
+  have hArisca := hDeps.has (List.mem_of_getElem? (i := 8) rfl) ariscaFullSolveAndCheckAigSpec_xfree
+  have hReadPairs := hOwn.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
+  have hMapCut := hOwn.has (List.mem_of_getElem? (i := 1) rfl) (by xfree)
+  have hBuildCone := hOwn.has (List.mem_of_getElem? (i := 2) rfl) (by xfree)
+  have hReadTgts := hOwn.has (List.mem_of_getElem? (i := 4) rfl) (by xfree)
+  have hCommit := hOwn.has (List.mem_of_getElem? (i := 5) rfl) (by xfree)
   simp only [Src.ArtBridge.cec_art_fns, Spec.ArtBridge.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, cec_art_read_pairs_wp Γ hHint⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_art_map_cut_wp Γ hHint hClear⟩,
@@ -143,16 +90,28 @@ public theorem cert :
     ⟨⟨rfl, rfl, rfl⟩, cec_art_commit_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩,
       cec_check_equiv_art_cut_wp Γ hHint hReadCone hClear hReadPairs hMapCut hBuildCone
-        hMapOlit hReadTgts hCommit hArisca⟩,
+        (hOwn.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)) hReadTgts hCommit hArisca⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_art_read_aux_wp Γ hHint⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_art_read_aux_olits_wp Γ hHint⟩,
     ⟨⟨rfl, rfl, rfl⟩,
       cec_check_equiv_art_cut_aux_wp Γ hHint hReadCone hClear hReadPairs hMapCut hBuildCone
-        hReadAux hReadOlits hReadTgts hCommit hArisca⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_re_strash_wp Γ hHint hSubst hMkAnd⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_hybrid_wp Γ hHint hArtCut hReStrash hArtCutAux hExec⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_run_ctx_hybrid_wp Γ hRun hExecHyb⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_check_bytes_hybrid_wp Γ hInit hRunHyb⟩,
+        (hOwn.has (List.mem_of_getElem? (i := 7) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 8) rfl) (by xfree)) hReadTgts hCommit hArisca⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_re_strash_wp Γ hHint (hDeps.has (List.mem_of_getElem? (i := 1) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 2) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_exec_hint_op_hybrid_wp Γ hHint
+        (hOwn.has (List.mem_of_getElem? (i := 6) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 10) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 9) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 5) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_run_ctx_hybrid_wp Γ (hDeps.has (List.mem_of_getElem? (i := 7) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 11) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_bytes_hybrid_wp Γ (hDeps.has (List.mem_of_getElem? (i := 6) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 12) rfl) (by xfree))⟩,
     trivial⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

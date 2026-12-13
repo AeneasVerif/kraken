@@ -9,7 +9,9 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Examples.Crypto.AesGcm.Proofs
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -41,6 +43,7 @@ namespace LeanQbe.T.Examples.Crypto.AesGcm
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & Exported Symbols -/
 
@@ -55,28 +58,7 @@ open LeanQbe.T.Examples.Crypto.AesBitsliced
   , "aes256_gcm_seal"
   , "aes256_gcm_open" ]
 
-/-! ## 2. Arena Unpacking & Output Read-Back Helpers -/
-
-private theorem maxArena_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := by
-  unfold maxNativeArenaBytes
-  exact Nat.pow_lt_pow_right (by decide : 1 < 2) (by decide : 40 < 64)
-
-private theorem arenaReadsOuts_prefix_at {m' : Mem 64} {p : BitVec 64}
-    {scrInit outBs tailBs : List UInt8} {R : Mem 64 → Prop}
-    (hlen : outBs.length + tailBs.length ≤ 2 ^ 64)
-    (hm' : (Eq ((outBs ++ tailBs).At p) ⋆ R) m') :
-    ArenaReadsOuts m' [(p, scrInit)] #[(0, outBs.length)] #[outBs] := by
-  rw [eq_append_At p outBs tailBs hlen] at hm'
-  have hmOut : (Eq (outBs.At p) ⋆ (Eq (tailBs.At (p + BitVec.ofNat 64 outBs.length)) ⋆ R)) m' :=
-    sep_ac hm'
-  exact ArenaReadsOuts.singleton (by
-    simpa [List.getD] using loadBytes_sep_At (by omega : outBs.length ≤ 2 ^ 64) hmOut)
-
-private theorem list_sum3_le {xs : List (List UInt8)} (h : 3 ≤ xs.length) :
-    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length + (xs[2]'(by omega)).length ≤
-      (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _⟩⟩⟩ <;> simp at h ⊢
-  omega
+/-! ## 2. Arena Output Length Helper -/
 
 private theorem gcmOpen_out_length (is256 : Bool) (keyIv aad ctTag : List UInt8)
     {ctLen : Nat} (hct : ctTag.length = ctLen + 16) :
@@ -174,7 +156,7 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
     simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
     dsimp only [aesGcmSealDom] at hdom
-    have hmaxLt := maxArena_lt_pow64
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum :
         (ins.toList.map List.length).sum + (ptLen + 16 + workBytes) ≤ maxNativeArenaBytes := by
@@ -210,7 +192,7 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
             hscrEq 0 (by simp [aesGcmSealAbi, NativeAbi.ofArgs])
         have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆
             arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
         simp only [aesGcmUnit, nativeArgs, evalNativeArg, aesGcmSealAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         have hwp : Func.wp aesGcmEnv (aesGcmSealBody is256)
@@ -237,12 +219,13 @@ private theorem aesGcmSeal_callSpec_aux (is256 : Bool) (ptLen : Nat) :
                 rw [h1, h2, hb2Len]
             have htotLe : res.length + (List.replicate workBytes (0 : UInt8)).length ≤ 2 ^ 64 := by
               rw [hresL, List.length_replicate]
-              have := list_sum3_le (xs := ins.toList) (by simpa using hins3)
+              have := CtKit.list_sum3_le (xs := ins.toList) (by simpa using hins3)
               omega
             have hmOut' : (Eq ((res ++ List.replicate workBytes 0).At ps) ⋆
-                (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' :=
-              sep_ac hmOut
-            have hro := arenaReadsOuts_prefix_at (scrInit := ws0) htotLe hmOut'
+                (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
+              fperm hmOut
+            have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, res.length)] #[res] :=
+              ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At htotLe hmOut')
             rw [hresL] at hro
             refine ⟨#[res], hro, rfl, rfl, hresL, ?_⟩
             rw [hi0, hi1, hi2]; cases is256 <;> rfl
@@ -271,7 +254,7 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
     simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
     dsimp only [aesGcmOpenDom] at hdom
-    have hmaxLt := maxArena_lt_pow64
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum :
         (ins.toList.map List.length).sum + (ctLen + openWorkBytes) ≤ maxNativeArenaBytes := by
@@ -307,7 +290,7 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
             hscrEq 0 (by simp [aesGcmOpenAbi, NativeAbi.ofArgs])
         have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆
             arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
         simp only [aesGcmUnit, nativeArgs, evalNativeArg, aesGcmOpenAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         have hwp : Func.wp aesGcmEnv (aesGcmOpenBody is256)
@@ -331,12 +314,13 @@ private theorem aesGcmOpen_callSpec_aux (is256 : Bool) (ctLen : Nat) :
             have htotLe :
                 ptOut.length + (List.replicate openWorkBytes (0 : UInt8)).length ≤ 2 ^ 64 := by
               rw [hptOutL, List.length_replicate]
-              have := list_sum3_le (xs := ins.toList) (by simpa using hins3)
+              have := CtKit.list_sum3_le (xs := ins.toList) (by simpa using hins3)
               omega
             have hmOut' : (Eq ((ptOut ++ List.replicate openWorkBytes 0).At ps) ⋆
-                (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' :=
-              sep_ac hmOut
-            have hro := arenaReadsOuts_prefix_at (scrInit := ws0) htotLe hmOut'
+                (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
+              fperm hmOut
+            have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, ptOut.length)] #[ptOut] :=
+              ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At htotLe hmOut')
             rw [hptOutL] at hro
             refine ⟨#[ptOut], hro, ?_⟩
             dsimp only [aesGcmOpenPost]

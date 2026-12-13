@@ -28,6 +28,7 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -156,13 +157,6 @@ public theorem region_to_fdCtxMem_frame {cx : BitVec 64} {R : Mem 64 → Prop} {
   refine ⟨ofFdCtx r, ?_⟩
   rwa [fdCtxMem_eq_At, toFdCtx_ofFdCtx]
 
-public theorem fdCtxMem_to_bytesMem_frame {cx : BitVec 64} {s : FdCtxState} {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (fdCtxMem cx s ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = fdCtxBytesNat ∧ (bytesMem cx bs ⋆ R) m := by
-  refine ⟨(toFdCtx s).toBytes, toFdCtx_toBytes_len s, ?_⟩
-  rw [fdCtxMem_eq_At] at hm
-  exact sep_mono (fun _ h => bytes_to_bytesMem (by simp [fdCtxBytesNat]) h) hm
-
 @[simp] public theorem toFdCtx_set_aig0_ptr (s : FdCtxState) (v : BitVec 64) :
     (toFdCtx s).set_aig0_ptr v = toFdCtx { s with aig0_ptr := v } := rfl
 @[simp] public theorem toFdCtx_set_aig0_len (s : FdCtxState) (v : BitVec 64) :
@@ -230,41 +224,7 @@ public theorem fdCtxMem_to_bytesMem_frame {cx : BitVec 64} {s : FdCtxState} {R :
 @[simp] public theorem toFdCtx_set_n_out_m (s : FdCtxState) (v : BitVec 32) :
     (toFdCtx s).set_n_out_m v = toFdCtx { s with n_out_m := v } := rfl
 
-/-! ## 3. Generic Indexed Load / Store Helpers for `FdCtxState` -/
-
-section FdCtxAccessors
-variable {cx : BitVec 64} {s : FdCtxState} {R : Mem 64 → Prop} {m : Mem 64}
-
-public theorem load_fd_u64 (i : Nat) (hi : i < 17) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (fdCtxMem cx s ⋆ R) m) :
-    loadVal m i64 (cx + off) = some (s.u64s[i]'(by rw [fdCtxState_u64s_len]; exact hi)) := by
-  unfold fdCtxMem at hm; rw [sep_assoc] at hm
-  exact hoff ▸ loadVal_array64 (by rw [fdCtxState_u64s_len]; exact hi) hm
-
-public theorem load_fd_u32 (i : Nat) (hi : i < 16) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (136 + 4 * i)) (hm : (fdCtxMem cx s ⋆ R) m) :
-    loadVal m i32 (cx + off) = some (s.u32s[i]'(by rw [fdCtxState_u32s_len]; exact hi)) := by
-  have hb4 : i32.bytes = 4 := by decide
-  unfold fdCtxMem at hm
-  rw [sep_comm (array64 cx s.u64s), sep_assoc] at hm
-  have hL := loadVal_array (t := i32) (by decide) (by rw [fdCtxState_u32s_len]; exact hi) hm
-  rw [hb4, ptr_add_ofNat_assoc, ← hoff] at hL
-  exact hL
-
-public theorem store_fd_u64 (i : Nat) (hi : i < 17) (off : BitVec 64)
-    (hoff : off = BitVec.ofNat 64 (8 * i)) (hm : (fdCtxMem cx s ⋆ R) m)
-    (v : BitVec 64) (s' : FdCtxState)
-    (hs' : s'.u64s = s.u64s.set i v) (hs32 : s'.u32s = s.u32s) :
-    storeOk m i64 (cx + off) ∧ (fdCtxMem cx s' ⋆ R) (storeMem m i64 (cx + off) v) := by
-  unfold fdCtxMem at hm ⊢; rw [sep_assoc] at hm
-  obtain ⟨hok, hm'⟩ := store_array64 v (by rw [fdCtxState_u64s_len]; exact hi) hm
-  refine ⟨hoff ▸ hok, ?_⟩
-  rw [hs', hs32, sep_assoc]
-  exact hoff ▸ hm'
-
-end FdCtxAccessors
-
-/-! ## 4. `fdArenaMem` Collapse & `bytesMem` Split Helpers -/
+/-! ## 3. `fdArenaMem` Collapse & `bytesMem` Split Helpers -/
 
 private theorem join_region_tail {a : BitVec 64} {xs : List UInt8} {n : Nat}
     (hn : n ≤ 2 ^ 64) {m : Mem 64}
@@ -345,7 +305,7 @@ private theorem take_step {a b x : List UInt8}
 
 /-- Collapse an entire initialized `fdArenaMem` back to a single `bytesMem s.work_ptr workBs'`
 preserving `cec2Bs` as `workBs'.take cec2Bs.length`. -/
-public theorem fdArenaMem_to_bytesMem {s : FdCtxState} {ctxPtr : BitVec 64}
+private theorem fdArenaMem_to_bytesMem {s : FdCtxState} {ctxPtr : BitVec 64}
     {cec2Bs : List UInt8} {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hCecLen : cec2Bs.length = s.cec2_len.toNat)
@@ -478,7 +438,7 @@ public theorem fdArenaMem_to_bytesMem {s : FdCtxState} {ctxPtr : BitVec 64}
     rw [← hOEq]
     exact Nat.add_sub_of_le (hAlignLe _)
   have hScrEndEq : scrEnd = s.work_ptr.toNat + y12.length := by
-    dsimp only [scrEnd]; rw [hy12Eq]; ac_rfl
+    dsimp only [scrEnd]; rw [hy12Eq]; simp only [Nat.add_assoc]
   have hp13 : BitVec.ofNat 64 scrEnd = s.work_ptr + BitVec.ofNat 64 y12.length := by
     rw [hScrEndEq, BitVec.ofNat_add, BitVec.ofNat_toNat, BitVec.setWidth_eq]
   rw [hp13, ← sep_assoc] at hm
@@ -518,18 +478,10 @@ public theorem fdArenaMem_to_bytesMem {s : FdCtxState} {ctxPtr : BitVec 64}
   have t15 := take_step t14 hy15t
   exact ⟨y15, hFinalLen, t15, sep_iff.mpr ⟨mA, mR, hunAR, hdAR, hm, hR⟩⟩
 
-/-! ## 5. Pure Parser & `encodeCecProbOf` Helper Lemmas -/
+/-! ## 4. Pure Parser & `encodeCecProbOf` Helper Lemmas -/
 
-/-- `parseDec bs pos` equals `parseDecAux bs pos 0 0`. -/
-public theorem parseDec_eq_aux (bs : List UInt8) (pos : Nat) :
-    parseDec bs pos = parseDecAux bs pos 0 0 := rfl
-
-/-- Exact match between C0 `fdRd32At` byte assembly and `rd32LE` at offset `0`. -/
-public theorem fdRd32At_toBitVec_eq (bs : List UInt8) (h : 4 ≤ bs.length) :
-    (fdRd32At bs 0).toBitVec = BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) := by
-  have h1 := rd32At_toBitVec_eq_ofInt_ofBytes bs (off := 0) (by omega)
-  simp only [List.drop_zero] at h1
-  simpa [fdRd32At, LeanQbe.T.Examples.Cec.Spec.rd32At] using h1
+public theorem fd_pair_end_le {b j n len : Nat} (hj : j < n) (h : b + 8 * n ≤ len) :
+    b + 8 * j + 8 ≤ len := by omega
 
 
 public theorem parseAigerHdr_props {bs : List UInt8} {hdr : AigerHdr} {pos : Nat}
@@ -717,26 +669,6 @@ public theorem fdInitBase_with_bufs {s : FdCtxState} {ctxPtr : BitVec 64}
     t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
     hCec, hPi, hR1, hL0, hO0, hL1, hO1,
     t.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2⟩
-
-public theorem fdInitBase_with_pos0 {s : FdCtxState} {ctxPtr p : BitVec 64}
-    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
-    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
-    {hdr0 hdr1 : AigerHdr} {rm : RMap}
-    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
-      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
-    FdInitBase { s with pos0 := p } ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
-      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
-  h
-
-public theorem fdInitBase_with_pos1 {s : FdCtxState} {ctxPtr p : BitVec 64}
-    {aig0Bs aig1Bs rmapBs cec2Bs : List UInt8}
-    {piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)}
-    {hdr0 hdr1 : AigerHdr} {rm : RMap}
-    (h : FdInitBase s ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
-      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm) :
-    FdInitBase { s with pos1 := p } ctxPtr aig0Bs aig1Bs rmapBs cec2Bs
-      piVal r1Latch lnxt0 out0 lnxt1 out1 hdr0 hdr1 rm :=
-  h
 
 /-- Collapse `fdArenaMem` back to `bytesMem d.work_ptr workBs'` under `FdInitBase`. -/
 public theorem fd_arena_collapse_base {s : FdCtxState} {ctxPtr : BitVec 64}

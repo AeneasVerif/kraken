@@ -365,56 +365,15 @@ private theorem poly1305_prescale_identity (a b : Fe44) :
       2 ^ 44 * (a.l0 * b.l1 + (a.l1 * b.l0 + a.l2 * (b.l2 * 5))) +
       2 ^ 87 * (a.l0 * b.l2 + (a.l1 * (b.l1 * 2) + a.l2 * b.l0)) +
       p_poly1305 * (2 * (a.l1 * b.l2 + a.l2 * b.l1) + 2 ^ 44 * (a.l2 * b.l2)) := by
-  unfold eval44 p_poly1305
-  have h1 : a.l2 * (b.l2 * 5) = 5 * (a.l2 * b.l2) := by ac_rfl
-  have h2 : a.l2 * (b.l1 * 10) = 10 * (a.l2 * b.l1) := by ac_rfl
-  have h3 : a.l1 * (b.l2 * 10) = 10 * (a.l1 * b.l2) := by ac_rfl
-  have h4 : a.l1 * (b.l1 * 2) = 2 * (a.l1 * b.l1) := by ac_rfl
-  have hexp : (a.l0 + 2 ^ 44 * a.l1 + 2 ^ 87 * a.l2) *
-      (b.l0 + 2 ^ 44 * b.l1 + 2 ^ 87 * b.l2) =
-      a.l0 * b.l0 +
-      2 ^ 44 * (a.l0 * b.l1 + a.l1 * b.l0) +
-      2 ^ 87 * (a.l0 * b.l2 + 2 * (a.l1 * b.l1) + a.l2 * b.l0) +
-      2 ^ 131 * (a.l1 * b.l2 + a.l2 * b.l1) +
-      2 ^ 174 * (a.l2 * b.l2) := by
-    simp only [Nat.add_mul, Nat.mul_add]
-    have e1 : 2 ^ 44 * a.l1 * b.l0 = 2 ^ 44 * (a.l1 * b.l0) := by ac_rfl
-    have e2 : a.l0 * (2 ^ 44 * b.l1) = 2 ^ 44 * (a.l0 * b.l1) := by ac_rfl
-    have e3 : 2 ^ 44 * a.l1 * (2 ^ 44 * b.l1) = 2 ^ 87 * (2 * (a.l1 * b.l1)) := by
-      have hp : (2 : Nat) ^ 44 * 2 ^ 44 = 2 ^ 87 * 2 := rfl
-      calc 2 ^ 44 * a.l1 * (2 ^ 44 * b.l1)
-          = (2 ^ 44 * 2 ^ 44) * (a.l1 * b.l1) := by ac_rfl
-        _ = 2 ^ 87 * (2 * (a.l1 * b.l1)) := by rw [hp, Nat.mul_assoc]
-    have e4 : 2 ^ 87 * a.l2 * b.l0 = 2 ^ 87 * (a.l2 * b.l0) := by ac_rfl
-    have e5 : a.l0 * (2 ^ 87 * b.l2) = 2 ^ 87 * (a.l0 * b.l2) := by ac_rfl
-    have e6 : 2 ^ 44 * a.l1 * (2 ^ 87 * b.l2) = 2 ^ 131 * (a.l1 * b.l2) := by
-      have hp : (2 : Nat) ^ 44 * 2 ^ 87 = 2 ^ 131 := rfl
-      calc 2 ^ 44 * a.l1 * (2 ^ 87 * b.l2)
-          = (2 ^ 44 * 2 ^ 87) * (a.l1 * b.l2) := by ac_rfl
-        _ = 2 ^ 131 * (a.l1 * b.l2) := by rw [hp]
-    have e7 : 2 ^ 87 * a.l2 * (2 ^ 44 * b.l1) = 2 ^ 131 * (a.l2 * b.l1) := by
-      have hp : (2 : Nat) ^ 87 * 2 ^ 44 = 2 ^ 131 := rfl
-      calc 2 ^ 87 * a.l2 * (2 ^ 44 * b.l1)
-          = (2 ^ 87 * 2 ^ 44) * (a.l2 * b.l1) := by ac_rfl
-        _ = 2 ^ 131 * (a.l2 * b.l1) := by rw [hp]
-    have e8 : 2 ^ 87 * a.l2 * (2 ^ 87 * b.l2) = 2 ^ 174 * (a.l2 * b.l2) := by
-      have hp : (2 : Nat) ^ 87 * 2 ^ 87 = 2 ^ 174 := rfl
-      calc 2 ^ 87 * a.l2 * (2 ^ 87 * b.l2)
-          = (2 ^ 87 * 2 ^ 87) * (a.l2 * b.l2) := by ac_rfl
-        _ = 2 ^ 174 * (a.l2 * b.l2) := by rw [hp]
-    rw [e1, e2, e3, e4, e5, e6, e7, e8]
-    omega
-  rw [hexp, h1, h2, h3, h4]
-  generalize a.l0 * b.l0 = p00
-  generalize a.l0 * b.l1 = p01
-  generalize a.l1 * b.l0 = p10
-  generalize a.l0 * b.l2 = p02
-  generalize a.l1 * b.l1 = p11
-  generalize a.l2 * b.l0 = p20
-  generalize a.l1 * b.l2 = p12
-  generalize a.l2 * b.l1 = p21
-  generalize a.l2 * b.l2 = p22
-  omega
+  unfold eval44
+  have h11 : (2 : Nat) ^ 44 * 2 ^ 44 = 2 * 2 ^ 87 := rfl
+  have h12 : (2 : Nat) ^ 44 * 2 ^ 87 = 2 * (p_poly1305 + 5) := by decide
+  have h21 : (2 : Nat) ^ 87 * 2 ^ 44 = 2 * (p_poly1305 + 5) := by decide
+  have h22 : (2 : Nat) ^ 87 * 2 ^ 87 = 2 ^ 44 * (p_poly1305 + 5) := by decide
+  simp only [Nat.add_mul, Nat.mul_add]
+  generalize (2 : Nat) ^ 44 = w1 at h11 h12 h21 h22 ⊢
+  generalize (2 : Nat) ^ 87 = w2 at h11 h12 h21 h22 ⊢
+  grind
 
 /-- **`fe44_mul` modular correctness (`Nat`):** holds unconditionally for all `a b : Fe44`. -/
 theorem fe44_mul_eval_mod (a b : Fe44) :
@@ -478,23 +437,7 @@ theorem fe44_mul_bounds_of_tight (a b : Fe44) (ha : Fe44Tight a) (hb : Fe44Tight
 theorem fe44_sqr_eq_mul (a : Fe44) : fe44_sqr a = fe44_mul a a := by
   unfold fe44_sqr fe44_mul
   dsimp only []
-  have hd0 : a.l0 * a.l0 + a.l1 * ((a.l2 * 5 * 2) * 2) =
-      a.l0 * a.l0 + (a.l1 * (a.l2 * 10) + a.l2 * (a.l1 * 10)) := by
-    have h1 : a.l1 * ((a.l2 * 5 * 2) * 2) = 20 * (a.l1 * a.l2) := by ac_rfl
-    have h2 : a.l1 * (a.l2 * 10) = 10 * (a.l1 * a.l2) := by ac_rfl
-    have h3 : a.l2 * (a.l1 * 10) = 10 * (a.l1 * a.l2) := by ac_rfl
-    omega
-  have hd1 : a.l0 * (a.l1 * 2) + a.l2 * (a.l2 * 5) =
-      a.l0 * a.l1 + (a.l1 * a.l0 + a.l2 * (a.l2 * 5)) := by
-    have h1 : a.l0 * (a.l1 * 2) = 2 * (a.l0 * a.l1) := by ac_rfl
-    have h2 : a.l1 * a.l0 = a.l0 * a.l1 := Nat.mul_comm _ _
-    omega
-  have hd2 : a.l0 * (a.l2 * 2) + a.l1 * (a.l1 * 2) =
-      a.l0 * a.l2 + (a.l1 * (a.l1 * 2) + a.l2 * a.l0) := by
-    have h1 : a.l0 * (a.l2 * 2) = 2 * (a.l0 * a.l2) := by ac_rfl
-    have h2 : a.l2 * a.l0 = a.l0 * a.l2 := Nat.mul_comm _ _
-    omega
-  rw [hd0, hd1, hd2]
+  congr 1 <;> grind
 
 theorem fe44_sqr_eval_mod (a : Fe44) :
     eval44 (fe44_sqr a) % p_poly1305 = (eval44 a * eval44 a) % p_poly1305 := by
