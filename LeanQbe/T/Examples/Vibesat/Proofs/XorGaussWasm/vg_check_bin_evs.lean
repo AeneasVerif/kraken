@@ -4,11 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_bin_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd16
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_popcnt32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -76,54 +72,27 @@ private theorem vg_bin_ev_sound {curVars : Nat} {vals : List (BitVec 8)}
         (rdU32At wmem (gmOff + 4 * b0) ||| (1#32 <<< BitVec.ofNat 32 mask)))
       baseOff gmOff nBase F_cur := by
   have hkLe5 : ∀ b < nBase, baseRecKind wmem baseOff b = 2 ∨ baseRecKind wmem baseOff b = 3 →
-      baseRecK wmem baseOff b ≤ 5 := by
-    intro b hb hkb
-    have h32 : 32 * b + 32 ≤ 32 * nBase := by omega
-    have hwb := hWf b hb
-    have hkeq : baseRecKind wmem0 baseOff b = baseRecKind wmem baseOff b := by
-      simp only [baseRecKind]; exact congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega))).symm
-    have hke : baseRecK wmem baseOff b = baseRecK wmem0 baseOff b := by
-      simp only [baseRecK]; exact congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega)))
-    dsimp only [BaseRecWf] at hwb; rw [hkeq] at hwb
-    rcases hkb with hk2 | hk3
-    · rw [hk2] at hwb; simp only [show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hwb
-      rcases hwb.2.1 with ⟨_, h2⟩ | ⟨h23, _⟩ <;> omega
-    · rw [hk3] at hwb; simp only [show (3 : Nat) ≠ 1 by decide, ↓reduceIte] at hwb
-      rcases hwb.2.1 with ⟨h32', _⟩ | ⟨_, _, h5⟩ <;> omega
+      baseRecK wmem baseOff b ≤ 5 := fun b hb _ => by
+    have : 32 * b + 32 ≤ 32 * nBase := by omega
+    obtain ⟨_, hkE, _, _⟩ :=
+      baseRec_congr (fun _ _ => hpre _ (by omega)) (baseRecWf_k_le5 (hWf b hb))
+    exact hkE ▸ baseRecWf_k_le5 (hWf b hb)
   have h32b : 32 * b0 + 32 ≤ 32 * nBase := by omega
-  have hkeq0 : baseRecKind wmem0 baseOff b0 = 2 := by
-    rw [← hknd2]; simp only [baseRecKind]
-    exact congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega))).symm
+  have hwf0 := baseRecWf_congr (fun _ _ => hpre _ (by omega)) (hWf b0 hb0)
   have hk2 : baseRecK wmem baseOff b0 = 2 := by
-    have hwb := hWf b0 hb0
-    have hke : baseRecK wmem baseOff b0 = baseRecK wmem0 baseOff b0 := by
-      simp only [baseRecK]; exact congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega)))
-    dsimp only [BaseRecWf] at hwb; rw [hkeq0] at hwb
-    simp only [show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hwb
-    rcases hwb.2.1 with ⟨_, h2⟩ | ⟨h23, _⟩ <;> omega
+    dsimp only [BaseRecWf] at hwf0; rw [hknd2] at hwf0
+    simp only [show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hwf0
+    rcases hwf0.2.1 with ⟨_, h2⟩ | ⟨h23, _⟩ <;> omega
   let v0 := rdU32At wmem (baseOff + 32 * b0 + 12)
   let v1 := rdU32At wmem (baseOff + 32 * b0 + 16)
   have hvars : baseRecVars wmem baseOff b0 = [v0.toNat, v1.toNat] := by
     dsimp only [baseRecVars]
     have hk' : (rdU8 wmem (baseOff + 32 * b0 + 1)).toNat = 2 := hk2
     rw [hk']; have hr2 : List.range 2 = [0, 1] := rfl; simp [hr2, v0, v1]
-  have hvarsLt : ∀ v ∈ baseRecVars wmem baseOff b0, v < curVars := by
-    intro v hv
-    have hwb := hWf b0 hb0
-    have hveq : baseRecVars wmem baseOff b0 = baseRecVars wmem0 baseOff b0 := by
-      dsimp only [baseRecVars]
-      have hke : (rdU8 wmem (baseOff + 32 * b0 + 1)).toNat =
-          (rdU8 wmem0 (baseOff + 32 * b0 + 1)).toNat :=
-        congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega)))
-      rw [hke]; apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
-      have hk3 : baseRecK wmem0 baseOff b0 = 2 := by
-        rw [← hk2]; simp only [baseRecK]
-        exact congrArg UInt8.toNat (rdU8_congr (hpre _ (by omega))).symm
-      have htk : t < 2 := by rw [← hk3]; exact ht
-      exact congrArg BitVec.toNat (rdU32At_congr fun k hk => hpre _ (by omega))
-    dsimp only [BaseRecWf] at hwb; rw [hkeq0] at hwb
-    simp only [show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hwb
-    rw [hveq] at hv; exact (hwb.2.2.2 v hv).1
+  have hvarsLt : ∀ v ∈ baseRecVars wmem baseOff b0, v < curVars := fun v hv => by
+    dsimp only [BaseRecWf] at hwf0; rw [hknd2] at hwf0
+    simp only [show (2 : Nat) ≠ 1 by decide, ↓reduceIte] at hwf0
+    exact (hwf0.2.2.2 v hv).1
   have hv0Lt : v0.toNat < 2 ^ 31 := by
     have h0 := hvarsLt v0.toNat (by rw [hvars]; simp); omega
   have hv1Lt : v1.toNat < 2 ^ 31 := by
@@ -357,7 +326,7 @@ private theorem vg_bin_ev_rec_wp {Γ : Env}
                   simpa [recOffN] using h1
                 have hm_prep :
                     (SearchPrepMem hp h ext vs ⋆ (wasmMemBytes memBase wmem ⋆ R)) ml := by
-                  fperm hm'
+                  dsimp only [BinEvPrepMem] at hm'; fperm hm'
                 change ∃ Q' X', _ ∧ _ ∧ _
                 refine ⟨_, _, prep_hasBinary_call hBin hx (a := l0) (b := l1) hm_prep,
                   ?_, fun _ _ _ _ hf => False.elim hf⟩

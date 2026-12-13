@@ -4,10 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.Base
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_clear_marks
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.DerivLoops

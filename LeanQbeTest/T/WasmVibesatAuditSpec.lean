@@ -5,7 +5,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm_fuel
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_commit_vxg1
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.vibesat_solve_bytes

@@ -4,14 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_verify_vxg1
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_expected_mask
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_base_recs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_clause_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_bin_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_deriv_steps
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
@@ -49,9 +42,6 @@ open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 open Kraken.Bedrock2.Test
 
-private theorem bv64_add_off (a : BitVec 64) (k : Nat) (hk : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by wnf_omega
-
 public theorem vibesat_verify_vxg1_wp (Γ : Env)
     (hRd32 : Γ.Has "vg_rd32" vgRd32Spec)
     (hRd8 : Γ.Has "vg_rd8" vgRd8Spec)
@@ -82,6 +72,7 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
   have hmSplit : (region memBase memBytes.toNat ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m := by
     rw [hsplit] at hm; dsimp only [Rtail]; fperm hm
   obtain ⟨wmem0, hw0Len, hm0⟩ := region_sep_elim hmSplit
+  change (bytes memBase wmem0 ⋆ (SearchPrepMem hp h ext vs ⋆ Rtail)) m at hm0
   have hm0' : (SearchPrepMem hp h ext vs ⋆ wasmMemBytes memBase wmem0 ⋆ Rtail) m := by
     dsimp only [wasmMemBytes]; fperm hm0
   have hw0_lt64 : wmem0.length < 2 ^ 64 := by omega
@@ -117,10 +108,12 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
               (memCap.toNat - memBytes.toNat) ⋆
             (bytes memBase wmemB ⋆ SearchPrepMem hp h ext vs ⋆ R)) m' := by fperm hmB
       obtain ⟨wmemT, hwTLen, hmT⟩ := region_sep_elim hmTail
+      change (bytes (memBase + BitVec.ofNat 64 memBytes.toNat) wmemT ⋆
+        (bytes memBase wmemB ⋆ SearchPrepMem hp h ext vs ⋆ R)) m' at hmT
       have hmBT : ((bytes memBase wmemB ⋆
             bytes (memBase + BitVec.ofNat 64 wmemB.length) wmemT) ⋆
           (SearchPrepMem hp h ext vs ⋆ R)) m' := by
-        rw [hwBLen]; dsimp only [bytes] at hmT ⊢; fperm hmT
+        rw [hwBLen]; fperm hmT
       have hlenFull : (wmemB ++ wmemT).length = memCap.toNat := by
         rw [List.length_append, hwBLen, hwTLen]; omega
       have hmFull :
@@ -159,15 +152,15 @@ public theorem vibesat_verify_vxg1_wp (Γ : Env)
                 rwa [int_ofBytes_take2_drop_eq_rdU16At (by omega),
                   rdU16At_ofNat16_setWidth] at hc_raw
               have hr8 : (outOff + 8).toNat = outOff.toNat + 8 :=
-                bv64_add_off outOff 8 (by omega)
+                bv64_add_nat_k outOff 8 (by omega)
               have hr12 : (outOff + 12).toNat = outOff.toNat + 12 :=
-                bv64_add_off outOff 12 (by omega)
+                bv64_add_nat_k outOff 12 (by omega)
               have hr16 : (outOff + 16).toNat = outOff.toNat + 16 :=
-                bv64_add_off outOff 16 (by omega)
+                bv64_add_nat_k outOff 16 (by omega)
               have hr20 : (outOff + 20).toNat = outOff.toNat + 20 :=
-                bv64_add_off outOff 20 (by omega)
+                bv64_add_nat_k outOff 20 (by omega)
               have hr24 : (outOff + 24).toNat = outOff.toNat + 24 :=
-                bv64_add_off outOff 24 (by omega)
+                bv64_add_nat_k outOff 24 (by omega)
               refine prep_vg_rd32 hRd32
                 (by rw [hr8]; exact hout_fit 8 (by decide)) hw0_lt64 hm0' ?_
               sym => fsteps_nogrp; ftactic =>

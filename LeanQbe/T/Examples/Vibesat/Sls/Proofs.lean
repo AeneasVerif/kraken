@@ -12,11 +12,7 @@ public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
 public import LeanQbe.T.Examples.Vibesat.Sls.ProofsExport
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Wasm.ContractFrame
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -385,11 +381,16 @@ public theorem specs_sigs :
 public theorem cert (Γ : Env) (hDeps : Γ.Sat deps) (hSelf : Γ.Sat Spec.specs) :
     TableImpl Γ Src.fns Spec.specs := by
   have hArenaNext := Env.Sat.has hDeps (List.mem_of_getElem? (i := 0) rfl) arenaNextSpec_xfree
-  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl) vgRd8Spec_xfree
-  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl) vgRd32Spec_xfree
-  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl) vgWr8Spec_xfree
-  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl) vgWr16Spec_xfree
-  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl) vgWr32Spec_xfree
+  have hRd8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 1) rfl)
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 4) rfl))
+  have hRd32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 2) rfl)
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 0) rfl))
+  have hWr8 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 3) rfl)
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 5) rfl))
+  have hWr16 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 4) rfl)
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 3) rfl))
+  have hWr32 := Env.Sat.has hDeps (List.mem_of_getElem? (i := 5) rfl)
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 1) rfl))
   have hWasm := Env.Sat.has hDeps (List.mem_of_getElem? (i := 6) rfl) vibesatSlsExternSpec_xfree
   have hExp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 0) rfl) slsExportVsl1Spec_xfree
   have hApp := Env.Sat.has hSelf (List.mem_of_getElem? (i := 1) rfl) slsApplyVso1Spec_xfree

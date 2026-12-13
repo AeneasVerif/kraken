@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.Base
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_clear_marks
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -192,7 +190,8 @@ public theorem searchPrepMem_carve_mark_vals (hp : BitVec 64) (h : FullHdr)
   have hrest : ArrSet h (preprocessArrs.filter (· ∉ [.mark, .values])) (vs.set .mark mrk) =
       ArrSet h (preprocessArrs.filter (· ∉ [.mark, .values])) vs := by arr_congr
   rw [ArrSet.carve [.mark, .values] hsub preprocessArrs_nodup (by decide), hrest]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 public theorem vg_clear_marks_deriv_step {Γ : Env}
     (hClr : Γ.Has "vg_clear_marks" vgClearMarksSpec)
@@ -304,34 +303,11 @@ public theorem derivStepSound_congr {w1 w2 : List UInt8}
     (heq : ∀ i < outEnd, w2[i]? = w1[i]?) :
     DerivStepSound w2 outEnd mv nb st sc F_cur := by
   obtain ⟨hrid, hns, hok, hrhs, hbd, hpw, hlt, hsnd⟩ := hs
-  have hrd8 : ∀ off, off < outEnd → rdU8 w2 off = rdU8 w1 off := fun off hoff => by
-    unfold rdU8; rw [heq _ hoff]
-  have hrd16 : ∀ off, off + 2 ≤ outEnd → rdU16At w2 off = rdU16At w1 off :=
-    fun off hoff => rdU16At_congr fun k hk => heq (off + k) (by omega)
-  have hrd32 : ∀ off, off + 4 ≤ outEnd → rdU32At w2 off = rdU32At w1 off :=
-    fun off hoff => rdU32At_congr fun k hk => heq (off + k) (by omega)
-  have hsc_bd : sc + 12 + 4 * ((rdU16At w1 (sc + 4)).toNat + derivStepOutK w1 sc) ≤ outEnd := hbd
-  have hns_eq : rdU16At w2 (sc + 4) = rdU16At w1 (sc + 4) := hrd16 _ (by omega)
-  have hok_eq : derivStepOutK w2 sc = derivStepOutK w1 sc := by
-    unfold derivStepOutK; rw [hrd8 _ (by omega)]
-  have hrhs_eq : derivStepRhs w2 sc = derivStepRhs w1 sc := by
-    unfold derivStepRhs; rw [hrd8 _ (by omega)]
-  have hovs_eq : derivStepOutVars w2 sc = derivStepOutVars w1 sc := by
-    unfold derivStepOutVars
-    rw [hns_eq, hrd8 _ (by omega)]
-    refine List.map_congr_left fun t ht => ?_
-    rw [List.mem_range] at ht
-    have hok1 : (rdU8 w1 (sc + 6)).toNat = derivStepOutK w1 sc := rfl
-    rw [hrd32 _ (by omega)]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · rw [hrd32 _ (by omega)]; exact hrid
-  · rwa [hns_eq]
-  · rwa [hok_eq]
-  · rwa [hrhs_eq]
-  · rw [hns_eq, hok_eq]; exact hbd
-  · rwa [hovs_eq]
-  · rwa [hovs_eq]
-  · rw [hovs_eq, hrhs_eq]; exact hsnd
+  obtain ⟨hns_eq, hok_eq, hrhs_eq, hovs_eq⟩ := derivStep_congr heq hbd
+  have hrid_eq : rdU32At w2 sc = rdU32At w1 sc := rdU32At_eq_of_lt heq (by omega)
+  exact ⟨hrid_eq ▸ hrid, hns_eq ▸ hns, hok_eq ▸ hok, hrhs_eq ▸ hrhs,
+    by rw [hns_eq, hok_eq]; exact hbd, hovs_eq ▸ hpw, hovs_eq ▸ hlt,
+    by rw [hovs_eq, hrhs_eq]; exact hsnd⟩
 
 public theorem xorRowPoolInv_congr {w1 w2 : List UInt8}
     {baseOff roOff soOff outEnd mv nb lim : Nat} {F_cur : List (List Nat)}
@@ -341,50 +317,24 @@ public theorem xorRowPoolInv_congr {w1 w2 : List UInt8}
     (hso : ∀ st < lim, ∀ k < 4, w2[soOff + 4 * st + k]? = w1[soOff + 4 * st + k]?) :
     XorRowPoolInv w2 baseOff roOff soOff outEnd mv nb lim F_cur := by
   have hltOut : ∀ i < outEnd, w2[i]? = w1[i]? := fun i hi => hro i (by omega)
-  have hrd8 : ∀ off, off < roOff + nb + lim → rdU8 w2 off = rdU8 w1 off :=
-    fun off h => by unfold rdU8; rw [hro _ h]
-  refine ⟨?_, ?_⟩
-  · intro b hb hok2
-    have hok1 : (rdU8 w1 (roOff + b)).toNat = 1 := by rwa [← hrd8 _ (by omega)]
+  refine ⟨fun b hb hok2 => ?_, fun st hst => ?_⟩
+  · have hok1 : (rdU8 w1 (roOff + b)).toNat = 1 := by
+      rwa [← rdU8_eq_of_lt hro (by omega)]
     obtain ⟨hk1, hk5, hrhs1, hlt, hsnd⟩ := hInv.1 b hb hok1
     have hb32 : 32 * (b + 1) ≤ 32 * nb := Nat.mul_le_mul_left 32 hb
-    have hbOff : baseOff + 32 * b + 32 ≤ outEnd := by omega
-    have hk_eq : baseRecK w2 baseOff b = baseRecK w1 baseOff b := by
-      unfold baseRecK; rw [hrd8 _ (by omega)]
-    have hrhs_eq : baseRecRhs w2 baseOff b = baseRecRhs w1 baseOff b := by
-      unfold baseRecRhs; rw [hrd8 _ (by omega)]
-    have hvs_eq : baseRecVars w2 baseOff b = baseRecVars w1 baseOff b := by
-      dsimp only [baseRecVars]
-      have hk_bd : baseOff + 32 * b + 1 < roOff + nb + lim := by have := hb32; omega
-      rw [hrd8 _ hk_bd]
-      refine List.map_congr_left fun t ht => ?_
-      rw [List.mem_range] at ht
-      have hk5' : (rdU8 w1 (baseOff + 32 * b + 1)).toNat ≤ 5 := hk5
-      change (rdU32At w2 (baseOff + 32 * b + 12 + 4 * t)).toNat = _
-      rw [rdU32At_congr fun k hk => hltOut _ (by have := hb32; omega)]
+    obtain ⟨_, hk_eq, hrhs_eq, hvs_eq⟩ :=
+      baseRec_congr (fun _ _ => hltOut _ (by omega)) hk5
     exact ⟨hk_eq ▸ hk1, hk_eq ▸ hk5, hrhs_eq ▸ hrhs1, hvs_eq ▸ hlt,
       by rw [hvs_eq, hrhs_eq]; exact hsnd⟩
-  · intro st hst
-    obtain ⟨hok1, hds1⟩ := hInv.2 st hst
-    have hsc_eq : rdU32At w2 (soOff + 4 * st) = rdU32At w1 (soOff + 4 * st) :=
-      rdU32At_congr (hso st hst)
-    refine ⟨?_, ?_⟩
-    · rw [hrd8 _ (by omega)]; exact hok1
-    · rw [hsc_eq]; exact derivStepSound_congr hds1 hltOut
+  · obtain ⟨hok1, hds1⟩ := hInv.2 st hst
+    exact ⟨by rw [rdU8_eq_of_lt hro (by omega)]; exact hok1,
+      by rw [rdU32At_congr (hso st hst)]; exact derivStepSound_congr hds1 hltOut⟩
 
 private theorem xorMrkSum_fold_shift (mrk : List (BitVec 8)) (α : Nat → Bool)
     (xs : List Nat) (b : Bool) :
     xs.foldl (fun acc v => if mrk[v]?.getD 0#8 = 1#8 then acc != α v else acc) b =
-      (b != xs.foldl (fun acc v => if mrk[v]?.getD 0#8 = 1#8 then acc != α v else acc) false) := by
-  induction xs generalizing b with
-  | nil => simp
-  | cons x xs ih =>
-    simp only [List.foldl_cons]
-    by_cases h1 : mrk[x]?.getD 0#8 = 1#8
-    · simp only [h1, ↓reduceIte, Bool.false_bne]
-      rw [ih (b != α x), ih (α x), Bool.bne_assoc]
-    · simp only [h1, ↓reduceIte]
-      exact ih b
+      (b != xs.foldl (fun acc v => if mrk[v]?.getD 0#8 = 1#8 then acc != α v else acc) false) :=
+  foldl_xor_shift b xs _ fun acc v => by by_cases h : mrk[v]?.getD 0#8 = 1#8 <;> simp [h]
 
 private theorem xorMrkSum_fold_congr {mrk1 mrk2 : List (BitVec 8)} {α : Nat → Bool}
     {xs : List Nat} {b : Bool} (heq : ∀ u ∈ xs, mrk1[u]? = mrk2[u]?) :
