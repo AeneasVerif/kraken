@@ -393,7 +393,7 @@ private theorem ca_conj_wp_nf (Γ : Env)
         refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stI, arI, csI, accE, cgE, _, hStepI.1, hStepI.2.2.1, hwfAcc,
           caElemWf_mono_ctx hcsGI hwfCg, hMulPre, fun rcM stM arM csM accM mM hrcM hStepM => ?_⟩
-        dsimp only; refine ⟨fun h1M hwfAM hscAM hDenAM hSpAM hmM => ?_, fun h0M hmM => ?_⟩
+        dsimp only; refine ⟨fun h1M hwfAM hscAM hDenAM _ hSpAM hmM => ?_, fun h0M hmM => ?_⟩
         · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
           have hStep0M := CaStep.trans hStepI hStepM
           have hcsGM := CaCtxState.Extends.trans hcsGI hStepM.2.2.2.2.1
@@ -421,7 +421,7 @@ private theorem ca_conj_wp_nf (Γ : Env)
             · rcases hDenCg (hE0CS hCS) with hCSome | hCSp
               · left
                 rw [hE0Kind] at hCSome; dsimp only [CaExtKind.denote] at hCSome
-                have hRes := (hDenAM (caFieldCompatible_of_scale_one hscAcc hscCgI)).1 _ _
+                have hRes := hDenAM _ _
                   hAS (caDen_mono_ctx hcsGWf hcsGI hCSome)
                 rw [hRes]; congr 1; apply CComplex.ext <;> simp only [CComplex.cMul] <;> grind
               · exact Or.inr (hSpAM (Or.inr hCSp))
@@ -483,9 +483,7 @@ private theorem ca_conj_wp_nf (Γ : Env)
                  hwfAA, hscAA hscAM1 (caFieldScale_zero hcsMWf), fun hCS => ?_⟩, hmA1⟩
               rcases hDenM hCS with hMS | hMSp
               · left
-                rw [hDenAA
-                  (caFieldCompatible_of_scale_one hscAM1 (caFieldScale_zero hcsMWf)) _ _ hMS rfl
-                    trivial,
+                rw [hDenAA _ _ hMS rfl trivial,
                   caSqrt_evalZPolyC_horner_step zcs (CComplex.cConj z0) j (by omega),
                     show j + 1 = i by omega]
                 congr 1; apply CComplex.ext <;> simp only [CComplex.cAdd] <;> grind
@@ -546,7 +544,7 @@ private theorem ca_conj_wp_nf (Γ : Env)
         refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stI, arD, csI, accE, .rat (den : Rat), _, hStep0D.1, hStep0D.2.2.1,
           hwfAcc, trivial, hDivPre, fun rcV stV arV csV xrV mV hrcV hStepV => ?_⟩
-        dsimp only; refine ⟨fun h1V hwfV hscV hDenV hSpV hmV => ?_, fun h0V hmV => ?_⟩
+        dsimp only; refine ⟨fun h1V hwfV hscV hDenV _ _ hSpV hmV => ?_, fun h0V hmV => ?_⟩
         · subst h1V; wp_unfold
           obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := mV)
             (P := CaFullAt stI acc accE ⋆ CaFullAt stI denC (.rat (den : Rat)) ⋆
@@ -560,8 +558,7 @@ private theorem ca_conj_wp_nf (Γ : Env)
           · rw [List.drop_zero] at hAS
             have hDenRatNe : (den : Rat) ≠ 0 := by
               intro h; have := congrArg Rat.num h; simp at this; omega
-            have hOk := (hDenV (caFieldCompatible_of_scale_one hscAcc (caFieldScale_zero hcsIWf))
-              (caFieldScale_zero hcsIWf)).1 _ (den : Rat) hAS rfl hDenRatNe
+            have hOk := hDenV _ (den : Rat) hAS rfl hDenRatNe
             left; rw [hOk]
             have hzEq : z = evalQPolyC poly z0 := by
               simp only [caDen, CaCtxState.toRef, List.getElem?_map, hGetF, Option.map_some,
@@ -906,7 +903,7 @@ private theorem ca_conj_wp_mpolyQ (Γ : Env)
         refine ⟨L, stD, arD, csD, numE, denE, _, hStep0D.1, hStep0D.2.2.1,
           caElemWf_mono_ctx hStepD.2.2.2.2.1 hwfN, hwfD, hDivPre,
             fun rcV stV arV csV xrV mV hrcV hStepV => ?_⟩
-        dsimp only; refine ⟨fun h1V hwfV hscV hDenV hSpV hmV => ?_, fun h0V hmV => ?_⟩
+        dsimp only; refine ⟨fun h1V hwfV hscV _ hDenV _ hSpV hmV => ?_, fun h0V hmV => ?_⟩
         · subst h1V; wp_unfold
           obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := mV)
             (P :=
@@ -958,7 +955,7 @@ private theorem ca_conj_wp_mpolyQ (Γ : Env)
                 have hf := congrArg Prod.fst h0; have hs := congrArg Prod.snd h0
                 simp only [CComplex.cConj] at hf hs
                 apply CComplex.ext <;> grind
-              rcases (hDenV (caFieldCompatible_of_scale_one hscND hscD) hscD).2.1 _ _
+              rcases hDenV _ _
                   (caDen_mono_ctx hcsNWf hStepD.2.2.2.2.1 hNS) hDS hDConjNe with hOk | hSp
               · left
                 rw [hOk, ← cConj_evalMpolyC, ← cConj_evalMpolyC, ← cConj_caComplexDiv, ← hzDen.2]
@@ -1166,8 +1163,7 @@ theorem ca_re_wp (Γ : Env)
           (fun hSp => hSpR (hSpS (Or.inl hSp))) (by framecalc using hmF)
         rcases hDenCx z hz ⟨hCS, hSc1⟩ with hCxS | hCxSp
         · left
-          have hSS := hDenS (caFieldCompatible_of_scale_one
-            (by rw [caFieldScale_elem_mono hcsWf hStep1.2.2.2.2.1 hwfX]; exact hSc1) (hscCx hSc1))
+          have hSS := hDenS
             z (CComplex.cConj z) (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz) hCxS trivial
           rw [hDenR _ hSS (fun h => by exfalso; revert h; decide)]
           congr 1; exact cComplex_re_eq_half_add_conj z
@@ -1336,7 +1332,7 @@ theorem ca_im_wp (Γ : Env)
           refine ⟨L, st4, ar4, cs4, diffE, twoiE, _, hStep04.1, hStep04.2.2.1,
             caElemWf_mono_ctx hcs24 hwfD, hwfT, hDivPre, fun rc5 st5 ar5 cs5 xr m5 hrc5 hStep5 =>
               ?_⟩
-          dsimp only; refine ⟨fun h15 hwfR hscR hDenR hSpR hm5 => ?_, fun h05 hm5 => ?_⟩
+          dsimp only; refine ⟨fun h15 hwfR hscR _ hDenR _ hSpR hm5 => ?_, fun h05 hm5 => ?_⟩
           · subst h15; wp_unfold
             obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := m5)
               (P := CaFullAt st4 diff diffE ⋆ CaFullAt st4 twoi twoiE ⋆ CaFullAt st1 cx cxE)
@@ -1355,13 +1351,9 @@ theorem ca_im_wp (Γ : Env)
                 (CReal.ofRat_inj (p := 2) (q := 0)).mp (by simpa only [CReal.ofRat_zero] using this)
               grind
             rcases hDenCx z hz ⟨hCS, hSc1⟩ with hCxS | hCxSp
-            · have hDS := hDenD (caFieldCompatible_of_scale_one
-                (by rw [caFieldScale_elem_mono hcsWf hStep1.2.2.2.2.1 hwfX]; exact hSc1)
-                  (hscCx hSc1))
+            · have hDS := hDenD
                 z (CComplex.cConj z) (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz) hCxS trivial
-              rcases
-                (hDenR (caFieldCompatible_of_scale_one (hScDiff hSc1) (hscT hscI)) (hscT hscI)).2.1
-                  _ _
+              rcases hDenR _ _
                   (caDen_mono_ctx hcs2Wf hcs24 hDS) hTwoI hTwoINe with hOk | hSp
               · left; rw [hOk]; congr 1; exact cComplex_im_eq_div_two_i z
               · exact Or.inr hSp
@@ -1447,7 +1439,7 @@ theorem ca_abs2_wp (Γ : Env)
     refine ⟨L, st1, ar2, cs1, x, cxE, _, hStep01.1, hStep01.2.2.1,
       caElemWf_mono_ctx hStep1.2.2.2.2.1 hwfX, hwfCx, hMulPre,
         fun rc2 st2 ar3 cs2 xr m3 hrc2 hStep2 => ?_⟩
-    dsimp only; refine ⟨fun h12 hwfR hscR hDenR hSpR hm3 => ?_, fun h02 hm3 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwfR hscR hDenR _ hSpR hm3 => ?_, fun h02 hm3 => ?_⟩
     · subst h12; wp_unfold
       obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := m3)
         (P := CaFullAt st1 cx cxE) hStep2.2.2.1 (by framecalc using hm3)
@@ -1459,8 +1451,7 @@ theorem ca_abs2_wp (Γ : Env)
         (fun z hz ⟨hCS, hSc1⟩ => ?_) (fun hSp => hSpR (Or.inl hSp)) (by framecalc using hmF)
       rcases hDenCx z hz ⟨hCS, hSc1⟩ with hCxS | hCxSp
       · left
-        have hRes := (hDenR (caFieldCompatible_of_scale_one
-          (by rw [caFieldScale_elem_mono hcsWf hStep1.2.2.2.2.1 hwfX]; exact hSc1) (hscCx hSc1))).1
+        have hRes := hDenR
           z (CComplex.cConj z) (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz) hCxS
         rw [hRes]; congr 1; exact cComplex_abs2_eq_mul_conj z
       · exact Or.inr (hSpR (Or.inr hCxSp))

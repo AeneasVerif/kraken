@@ -7,6 +7,7 @@ module
 
 public import LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 public import LeanQbe.T.Examples.Flint.Spec.FmpzMpolyFull
+public import LeanQbe.T.Examples.Flint.Spec.CaDeps
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMath
@@ -18,8 +19,12 @@ import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMul
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyDiv
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyIdealHelpers
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyIdealBody
+import LeanQbe.T.Examples.Flint.Proofs.RealAlgebra
+import LeanQbe.T.Examples.Flint.Proofs.CaSoundness
 import LeanQbe.T.Std.BigNum.Proofs.BigIntMath
 import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
+import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # FLINT `fmpz_mpoly`: Monic Ideal Reduction WP Proof (`29`)
@@ -56,13 +61,29 @@ public section
 private theorem sep_emp_intro {P : Mem 64 → Prop} {m : Mem 64} (h : P m) : (emp ⋆ P) m := by
   rw [emp_sep]; exact h
 
+private def idealCtxPost (qPtr ctx pool arena : BitVec 64)
+    (st : PoolState) (ar : ArenaState) : Mem 64 → Prop :=
+  if qPtr = 0#64 then MpolyCtxPtrs ctx pool arena st ar else FlintPolyCtxAt ctx st ar
+
+private theorem idealCtxPost_pack {qPtr ctx pool arena : BitVec 64}
+    {st : PoolState} {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
+      BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆ R) m) :
+    (idealCtxPost qPtr ctx pool arena st ar ⋆ R) m := by
+  unfold idealCtxPost
+  by_cases hq : qPtr = 0#64
+  · simp only [hq, ↓reduceIte]
+    exact mpolyCtxPtrs_pack (by framecalc using hm)
+  · simp only [hq, ↓reduceIte]
+    exact flintPolyCtx_pack_mem (ctx := ctx) (pool := pool) (arena := arena) (m := m) hm
+
 private def fmpzMpolyDivremIdealCoreSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ()) m Q _ =>
-    ∃ (st : PoolState) (ar : ArenaState) (F : FmpzMpoly) (Gs : List FmpzMpoly)
-      (nvR alR : Nat) (dQ dR : BitVec 64 → Prop) (R : Mem 64 → Prop),
+    ∃ (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (F : FmpzMpoly)
+      (Gs : List FmpzMpoly) (nvR alR : Nat) (dQ dR : BitVec 64 → Prop) (R : Mem 64 → Prop),
       st.Wf ∧ ar.Wf ∧ F.nvars < 2 ^ 64 ∧ Gs.length = ngens.toNat ∧
-      (∀ g ∈ Gs, g.nvars = F.nvars ∧ mpolyIsMonic g) ∧
-      (FlintPolyCtxAt ctx st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ ⋆
+      (∀ g ∈ Gs, g.nvars = F.nvars) ∧
+      (MpolyCtxPtrs ctx pool arena st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ ⋆
        FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState)
         (dQ' dR' : BitVec 64 → Prop) (m' : Mem 64),
@@ -70,11 +91,13 @@ private def fmpzMpolyDivremIdealCoreSpec : Spec [i64, i64, i64, i64, i64, i64] [
         ar.Conserves ar' (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR' k) →
         (rc = 1#64 → ∀ (Qs : List FmpzMpoly) (Rem : FmpzMpoly) (alR' : Nat),
           mpolyDivremIdealSpec Qs Rem F Gs →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolyArrayAt st' qPtr Qs) dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolyArrayAt st' qPtr Qs) dQ' ⋆
            FmpzMpolyIdealOutRF st' rPtr fPtr F Rem alR' dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
            FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')
 
@@ -95,7 +118,7 @@ private theorem ideal_fail_pre
       FmpzMpolyArrayAt st gensPtr Gs ⋆ R) mF)
     (hQ0 : ∀ (dQ' : BitVec 64 → Prop),
       ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR k) →
-      (FlintPolyCtxAt ctx st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+      (idealCtxPost qPtr ctx pool arena st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
        FmpzMpolyIdealFailRF st rPtr fPtr F dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)
         (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) →
       Q (0#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) :
@@ -108,7 +131,7 @@ private theorem ideal_fail_pre
     simp only [false_or] at hc ⊢; exact hc
   obtain ⟨hstTop, hmRel⟩ := arena_release_frame (arenaPtr := arena) (ar0 := ar)
     (arF := arF') (m := mF) hwfF' hExtF'.1 hExtF'.2.1 hExtF'.2.2.1 hcov (by framecalc using hmF)
-  have hCtx' := flintPolyCtx_pack_mem (ctx := ctx) (pool := pool) (arena := arena)
+  have hCtx' := idealCtxPost_pack (qPtr := qPtr) (ctx := ctx) (pool := pool) (arena := arena)
     (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (by framecalc using hmRel)
   have hQPack := optQSlots_pack
     (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) hqSlots0 hqSlots1
@@ -150,7 +173,7 @@ private theorem ideal_fail_loop
       optFmpzMpolyRest stF rPtr fPtr F ⋆ FmpzMpolyArrayAt stF gensPtr Gs ⋆ R) mF)
     (hQ0 : ∀ (dQ' : BitVec 64 → Prop),
       ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR k) →
-      (FlintPolyCtxAt ctx stF ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+      (idealCtxPost qPtr ctx pool arena stF ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
        FmpzMpolyIdealFailRF stF rPtr fPtr F dR ⋆ FmpzMpolyArrayAt stF gensPtr Gs ⋆ R)
         (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) →
       Q (0#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) :
@@ -178,7 +201,7 @@ private theorem ideal_fail_loop
   obtain ⟨hstTop, hmRel⟩ := arena_release_frame (arenaPtr := arena) (ar0 := ar)
     (arF := arF') (m := mF) hwfArF' hExtArF'.1 hExtArF'.2.1 hExtArF'.2.2.1 hcov
     (by framecalc using hmD)
-  have hCtx' := flintPolyCtx_pack_mem (ctx := ctx) (pool := pool) (arena := arena)
+  have hCtx' := idealCtxPost_pack (qPtr := qPtr) (ctx := ctx) (pool := pool) (arena := arena)
     (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (by framecalc using hmRel)
   have hQPack := optQSlots_pack
     (m := storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) hqSlots0 hqSlots1
@@ -198,6 +221,230 @@ private theorem ideal_fail_loop
     arena_conserves_congr (fun _ => Iff.rfl) (fun k =>
           by rw [hdQEq k]) (ArenaState.Conserves.refl ar _)
   exact ⟨hstTop, hQ0 (arrSlotsDom qSlots) hConsEq (by framecalc using hRF)⟩
+
+private theorem ideal_wb_end_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {ctx pool arena rPtr fPtr gensPtr pPtr remPtr prodPtr qexp qtmp kept' : Val i64}
+    {st stl : PoolState} {ar : ArenaState} {F Rem : FmpzMpoly} {Gs Qs : List FmpzMpoly}
+    {dQ dR dQexp : BitVec 64 → Prop} {R : Mem 64 → Prop} {mWb' : Mem 64}
+    (hwfAr : ar.Wf) (h4nvLt : 4 * F.nvars < 2 ^ 64)
+    (hdQexpIff : ∀ k, dQexp k ↔ if F.nvars = 0 then False else inRange qexp (4 * F.nvars) k)
+    (hqt0 : qtmp = 0#64)
+    (hwfL : stl.Wf) (hExtL : st.Extends stl)
+    (hRemSpec : mpolyDivremIdealSpec Qs Rem F Gs)
+    (hWbEnd : IdealWbState arena ctx pool pPtr remPtr prodPtr qexp 0#64 qtmp rPtr fPtr gensPtr
+      st stl ar F Rem Qs dQ dR R Gs dQexp kept' 0 mWb')
+    (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState)
+        (dQ' dR' : BitVec 64 → Prop) (m' : Mem 64),
+        (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR' k) →
+        (rc = 1#64 → ∀ (Qs' : List FmpzMpoly) (Rem' : FmpzMpoly) (alR' : Nat),
+          mpolyDivremIdealSpec Qs' Rem' F Gs →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆ WithDom (optFmpzMpolyArrayAt st' 0#64 Qs') dQ' ⋆
+           FmpzMpolyIdealOutRF st' rPtr fPtr F Rem' alR' dR' ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (1#64, ()) m') ∧
+        (rc = 0#64 →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆
+           FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')) :
+    wp Γ Q X (idealWbEndExpr arena (BitVec.ofNat 64 ar.top) kept') mWb' := by
+  dsimp only [idealWbEndExpr, idealWbRemExpr, idealMainLoopExpr, idealQtmpGroup, idealAfterVal,
+    idealEThen, idealEElse, idealEGrp0Body, idealEGrp0Entry, idealEGrp1Body, idealEGrp2Body,
+    idealECall64, idealELoad64, idealELet0, fmpz_mpoly_divrem_ideal_monic,
+    fmpz_mpoly_divrem_ideal_monic_body, Blocks.get]
+  refine wp_join0 (fun mEnd => Q (1#64, ()) mEnd)
+    (fun _ _ h => by wp_unfold; exact h) (fun _ hJEnd => ?_)
+  wp_unfold
+  rcases hWbEnd with ⟨arCur, alR', dR', qDone, qTodo, hwfCur, _, hqd0, _, hCase0 | hCase1⟩
+  · rcases hCase0 with ⟨rfl, alPF, alRemF, alProdF, dPF, dRemF, dProdF,
+      qTmpAll, qexpWsF, _, _, hqeLenF, hExtCur, hdREq, hdQSp, hConsCur, hmCur⟩
+    have htodoNil : qTodo = [] := (hqd0 rfl).2
+    rw [htodoNil] at hmCur hdQSp; unfold FmpzMpolyArrSlots at hmCur
+    fbranch hkeptEq hkeptNe
+    · have h1 := withDom_sep_to_memDom (by framecalc using hmCur :
+        (WithDom (FmpzMpolyAtCap stl pPtr (mpolyZero F.nvars) alPF) dPF ⋆ _) mWb')
+      have h2 := withDom_sep_to_memDom (by framecalc using h1 :
+        (WithDom (FmpzMpolyAtCap stl remPtr Rem alRemF) dRemF ⋆ _) mWb')
+      have h3 := withDom_sep_to_memDom (by framecalc using h2 :
+        (WithDom (FmpzMpolySlotCapNv prodPtr F.nvars alProdF) dProdF ⋆ _) mWb')
+      have h4 := optExpArrayAt_to_memDom_ideal hdQexpIff hqeLenF (Nat.le_of_lt h4nvLt)
+        (by framecalc using h3 : (optExpArrayAt qexp F.nvars qexpWsF ⋆ _) mWb')
+      have h5 := sep_mono (P' := MemDom (arrCapDom qTmpAll))
+        (fun _ h => fmpzMpolyArrAtCap_to_memDom h)
+        (by framecalc using h4 : (FmpzMpolyArrAtCap stl qtmp qTmpAll ⋆ _) mWb')
+      have hmA := memDom_merge (by framecalc using h5 : (MemDom dRemF ⋆ MemDom dPF ⋆ _) mWb')
+      have hmB := memDom_merge (by framecalc using hmA :
+        (MemDom dProdF ⋆ MemDom (fun k => dRemF k ∨ dPF k) ⋆ _) mWb')
+      have hmC := memDom_merge (by framecalc using hmB :
+        (MemDom dQexp ⋆ MemDom (fun k => dProdF k ∨ dRemF k ∨ dPF k) ⋆ _) mWb')
+      have hmD := memDom_merge (by framecalc using hmC :
+        (MemDom (arrCapDom qTmpAll) ⋆
+          MemDom (fun k => dQexp k ∨ dProdF k ∨ dRemF k ∨ dPF k) ⋆ _) mWb')
+      have hcov : ∀ k, ((arrCapDom qTmpAll k ∨ dQexp k ∨ dProdF k ∨ dRemF k ∨ dPF k) ∨
+          arCur.retired k) ↔
+          inRange (ar.bufPtr + BitVec.ofNat 64 ar.top) (arCur.top - ar.top) k := by
+        intro k; have hc := hConsCur k
+        dsimp only [ArenaState.clearRetired, ArenaState.Delta] at hc
+        simp only [false_or] at hc ⊢; exact hc
+      obtain ⟨hstTop, hmRel⟩ := arena_release_frame (arenaPtr := arena) (ar0 := ar)
+        (arF := arCur) (m := mWb') hwfCur hExtCur.1 hExtCur.2.1 hExtCur.2.2.1 hcov
+        (by framecalc using hmD)
+      have hCtx' := mpolyCtxPtrs_pack
+        (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
+        (by framecalc using hmRel)
+      have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
+        (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
+        (by framecalc using hCtx' :
+          ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
+            optFmpzMpolyRest stl rPtr fPtr F) ⋆ _)
+            (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
+      have hOutQ := optQArr_pack (Qs := Qs)
+        (m := storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
+        (fun h => (hqd0 h).1) (fun h => absurd rfl h)
+        (by framecalc using hOutRF :
+          (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _)
+            (storeMem mWb' i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)))
+      have hConsOut : ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => arrCapDom qDone k ∨ dR' k) :=
+        arena_conserves_congr (fun _ => Iff.rfl)
+          (fun k => by rw [hdQSp k, hdREq k]; simp [arrSlotsDom])
+          (ArenaState.Conserves.refl ar _)
+      exact ⟨hstTop, hJEnd _ ((hQ 1#64 stl ar (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
+        hwfAr (ArenaState.Extends.refl ar) hConsOut).1 rfl Qs Rem alR' hRemSpec
+        (by framecalc using hOutQ))⟩
+    · exact absurd rfl hkeptNe
+  · rcases hCase1 with ⟨rfl, qTmpTodo, hqtL0, _, hExtCur, hConsCur, hmCur⟩
+    fbranch hkeptEq hkeptNe
+    · exact absurd hkeptEq (by decide)
+    · have htodoNil : qTodo = [] := (hqd0 rfl).2
+      have hqtmpNil : qTmpTodo = [] := hqtL0 hqt0
+      rw [htodoNil, hqtmpNil] at hmCur hConsCur
+      rw [show FmpzMpolyArrSlots (0#64 + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl,
+          show FmpzMpolyArrAtCap stl (qtmp + BitVec.ofNat 64 (40 * 0)) [] = emp from rfl] at hmCur
+      have hCtx' := mpolyCtxPtrs_pack (m := mWb') (by framecalc using hmCur)
+      have hOutRF := sep_mono (P' := FmpzMpolyIdealOutRF stl rPtr fPtr F Rem alR' dR')
+        (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
+        (by framecalc using hCtx' :
+          ((WithDom (FmpzMpolyAtCap stl rPtr Rem alR') dR' ⋆
+            optFmpzMpolyRest stl rPtr fPtr F) ⋆ _) mWb')
+      have hOutQ := optQArr_pack (Qs := Qs) (m := mWb') (fun h => (hqd0 h).1)
+        (fun h => absurd rfl h)
+        (by framecalc using hOutRF : (FmpzMpolyArrAtCap stl 0#64 qDone ⋆ _) mWb')
+      have hConsOut : ar.Conserves arCur (fun k => dQ k ∨ dR k)
+          (fun k => arrCapDom qDone k ∨ dR' k) :=
+        arena_conserves_congr (fun _ => Iff.rfl) (fun k => by
+          simp only [arrSlotsDom, arrCapDom, List.not_mem_nil, false_and,
+            exists_false, or_false]; exact or_comm) hConsCur
+      exact hJEnd _ ((hQ 1#64 stl arCur (arrCapDom qDone) dR' _ (Or.inr rfl) hwfL hExtL
+        hwfCur hExtCur hConsOut).1 rfl Qs Rem alR' hRemSpec (by framecalc using hOutQ))
+
+private theorem ideal_zero_f_q0_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {ctx pool arena rPtr fPtr gensPtr ngens k : Val i64}
+    {st : PoolState} {ar : ArenaState} {F : FmpzMpoly} {Gs : List FmpzMpoly}
+    {nvR alR : Nat} {qSlots : List (Nat × Nat × (BitVec 64 → Prop))}
+    {dQ dR : BitVec 64 → Prop} {R : Mem 64 → Prop} {m : Mem 64}
+    (hwfSt : st.Wf) (hwfAr : ar.Wf) (hnvF : F.nvars < 2 ^ 64)
+    (hGsOk : ∀ g ∈ Gs, g.nvars = F.nvars ∧ mpolyIsMonic g)
+    (hcanF : mpolyIsCanonical F)
+    (hqSlots0 : qSlots = []) (hdQEq : ∀ k, dQ k ↔ arrSlotsDom qSlots k)
+    (hFLenNat : (BitVec.ofNat 64 F.terms.length).toNat = F.terms.length)
+    (hfZero : BitVec.ofNat 64 F.terms.length = 0#64)
+    (hm1 : (FmpzMpolyArrSlots 0#64 qSlots ⋆
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
+       FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)) m)
+    (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState)
+        (dQ' dR' : BitVec 64 → Prop) (m' : Mem 64),
+        (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' → ar'.Wf → ar.Extends ar' →
+        ar.Conserves ar' (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR' k) →
+        (rc = 1#64 → ∀ (Qs : List FmpzMpoly) (Rem : FmpzMpoly) (alR' : Nat),
+          mpolyDivremIdealSpec Qs Rem F Gs →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆ WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆
+           FmpzMpolyIdealOutRF st' rPtr fPtr F Rem alR' dR' ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (1#64, ()) m') ∧
+        (rc = 0#64 →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆
+           FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆
+           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')) :
+    wp Γ Q X (idealZeroFExpr 0#64 rPtr ngens (BitVec.ofNat 64 F.nvars) k) m := by
+  dsimp only [idealZeroFExpr, idealAfterVal, idealEThen, idealEElse, idealEGrp1Body,
+    idealELoad64, idealELet0, fmpz_mpoly_divrem_ideal_monic,
+    fmpz_mpoly_divrem_ideal_monic_body, Blocks.get]
+  have hFterms0 : F.terms = [] := List.eq_nil_of_length_eq_zero (by
+    have h1 := congrArg BitVec.toNat hfZero; rw [hFLenNat] at h1; exact h1)
+  have hFzero : F = mpolyZero F.nvars := by
+    cases hF : F; simp only [hF] at hFterms0; subst hFterms0; rfl
+  have hmRF := sep_mono
+    (P' := WithDom (FmpzMpolySlotCapNv rPtr nvR alR) dR ⋆ optFmpzMpolyRest st rPtr fPtr F)
+    (fun _ h => fmpzMpolyIdealRF_to_slot_rest h)
+    (by framecalc using hm1 : (FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ _) m)
+  obtain ⟨hnvRLt, hldNvR, hSameR, hDiffR⟩ := fmpzMpolySlotCapNv_zero_reset (m := m) (arena := arena)
+    (p := rPtr) (nvOld := nvR) (nvNew := F.nvars) hwfAr hnvF (by framecalc using hmRF)
+  have hnvRNat : (BitVec.ofNat 64 nvR).toNat = nvR := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvRLt]
+  have hFNvNat : (BitVec.ofNat 64 F.nvars).toNat = F.nvars := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnvF]
+  refine wp_join0 (fun mR =>
+      ∃ (arR : ArenaState) (alR' : Nat) (dR' : BitVec 64 → Prop),
+        arR.Wf ∧ ar.Extends arR ∧ ar.Conserves arR dR dR' ∧
+        storeOk mR i64 (rPtr + 16#64) ∧
+        (FlintArenaAt arena arR ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
+         BiPool.At pool st ⋆ WithDom (FmpzMpolyAtCap st rPtr (mpolyZero F.nvars) alR') dR' ⋆
+         optFmpzMpolyRest st rPtr fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆
+         FmpzMpolyArrSlots 0#64 qSlots ⋆ R) (storeMem mR i64 (rPtr + 16#64) 0#64))
+    (fun _ mR ⟨arR, alR', dR', hwfR, hExtR, hConsR, hstRL, hmR⟩ => ?_) (fun Jr hJr => ?_)
+  · wp_unfold; refine ⟨hstRL, ?_⟩
+    fjoin_vars (inv := fun kQ mQ =>
+      (FlintArenaAt arena arR ⋆ cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
+       BiPool.At pool st ⋆ WithDom (FmpzMpolyAtCap st rPtr (mpolyZero F.nvars) alR') dR' ⋆
+       optFmpzMpolyRest st rPtr fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆
+       FmpzMpolyArrAtCap st 0#64 [] ⋆ R) mQ)
+    · intro hmQ; wp_unfold
+      have hCtxQ := mpolyCtxPtrs_pack (m := mQ) (by framecalc using hmQ)
+      have hOutRF :=
+        sep_mono (P' := FmpzMpolyIdealOutRF st rPtr fPtr F (mpolyZero F.nvars) alR' dR')
+        (fun _ h => fmpzMpolyIdealOutRF_of_at_rest h)
+        (by framecalc using hCtxQ :
+          ((WithDom (FmpzMpolyAtCap st rPtr (mpolyZero F.nvars) alR') dR' ⋆
+            optFmpzMpolyRest st rPtr fPtr F) ⋆ _) mQ)
+      have hOutQ := optQArr_pack (Qs := List.replicate Gs.length (mpolyZero F.nvars))
+        (fun _ => rfl) (fun h => absurd rfl h)
+        (by framecalc using hOutRF : (FmpzMpolyArrAtCap st 0#64 [] ⋆ _) mQ)
+      have hSpec0 : mpolyDivremIdealSpec (List.replicate Gs.length (mpolyZero F.nvars))
+          (mpolyZero F.nvars) F Gs := by
+        refine ⟨by simp, rfl, mpolyZero_isCanonical F.nvars,
+          fun q hq => by
+            have h := List.eq_of_mem_replicate hq; subst h
+            exact ⟨rfl, mpolyZero_isCanonical F.nvars⟩,
+          (fun _ ht => by cases ht), ?_⟩
+        rw [mpolyCanon_of_isCanonical hcanF, hFzero]
+        exact (mpolyIdealSum_zeros F.nvars Gs (mpolyZero F.nvars)
+          (mpolyZero_isCanonical F.nvars) rfl
+          (fun g hg => let h := hGsOk g hg; ⟨fun t ht => (h.2.1.1 t ht).2, h.1⟩)).symm
+      have hConsQ : ar.Conserves arR (fun k => dQ k ∨ dR k) (fun k => arrCapDom [] k ∨ dR' k) := by
+        intro x; dsimp only; rw [hdQEq x, hqSlots0]
+        simp only [arrSlotsDom, arrCapDom, List.not_mem_nil, false_and, exists_false, false_or]
+        exact hConsR x
+      exact (hQ 1#64 st arR (arrCapDom []) dR' mQ (Or.inr rfl) hwfSt
+        (PoolState.Extends.refl st) hwfR hExtR hConsQ).1 rfl _ _ alR' hSpec0
+        (by framecalc using hOutQ)
+    · fbranch hqNz hqZ
+      · exact absurd rfl hqNz
+      · rw [hqSlots0] at hmR
+        exact hJ k _ (by
+          unfold FmpzMpolyArrSlots at hmR; unfold FmpzMpolyArrAtCap; framecalc using hmR)
+  · refine ⟨BitVec.ofNat 64 nvR, hldNvR, ?_⟩
+    fbranch hnvNe hnvEq
+    · have hne : nvR ≠ F.nvars := fun h => hnvNe (by rw [h])
+      obtain ⟨hs0, hs1, hs2, arR, dR', hwfR, hExtR, hConsR, hmR⟩ := hDiffR hne
+      have hstR := hmR st
+      refine ⟨hs0, hs1, ?_⟩; wp_unfold
+      exact hJr _ ⟨arR, 0, dR', hwfR, hExtR, hConsR, hs2, by framecalc using hstR⟩
+    · have heq : nvR = F.nvars := by
+        have h := congrArg BitVec.toNat hnvEq; rw [hnvRNat, hFNvNat] at h; exact h
+      obtain ⟨hstL, hmR⟩ := hSameR heq
+      have hstR := hmR st
+      exact hJr m ⟨ar, alR, dR, hwfAr, ArenaState.Extends.refl ar,
+        ArenaState.Conserves.refl ar dR, hstL, by framecalc using hstR⟩
 
 set_option maxHeartbeats 800000 in
 set_option maxRecDepth 2048 in
@@ -246,11 +493,13 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ar.Conserves ar' (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR' k) →
         (rc = 1#64 → ∀ (Qs' : List FmpzMpoly) (Rem' : FmpzMpoly) (alR' : Nat),
           mpolyDivremIdealSpec Qs' Rem' F Gs →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolyArrayAt st' qPtr Qs') dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolyArrayAt st' qPtr Qs') dQ' ⋆
            FmpzMpolyIdealOutRF st' rPtr fPtr F Rem' alR' dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
            FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X (idealWbRemExpr qPtr rPtr ngens (BitVec.ofNat 64 F.nvars) arena kMain
@@ -314,8 +563,14 @@ private theorem ideal_wb_rem_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         st stl ar F Rem Qs dQ dR R Gs dQexp kept' (if qPtr = 0#64 then 0 else Gs.length) mWb')
     · intro hWbEnd
       -- Final `if (kept_arena == 0ULL) { arena->top = saved_top; } return 1ULL;`
-      exact ideal_wb_end_wp hwfAr h4nvLt hdQexpIff (fun h =>
-            (hqt0 h).1) hwfL hExtL hQsLen hRemSpec hWbEnd hQ
+      by_cases hq0 : qPtr = 0#64
+      · subst hq0
+        simp only [idealCtxPost, ↓reduceIte] at hQ hWbEnd
+        exact ideal_wb_end_q0_wp hwfAr h4nvLt hdQexpIff (hqt0 (Or.inl rfl)).1
+          hwfL hExtL hRemSpec hWbEnd hQ
+      · simp only [idealCtxPost, hq0, ↓reduceIte] at hQ
+        exact ideal_wb_end_wp hwfAr h4nvLt hdQexpIff (fun h => (hqt0 h).1)
+          hwfL hExtL hQsLen hRemSpec hWbEnd hQ
     · exact ideal_wb_q_loop_wp (kMain := kMain) hSet hwfAr hGsLen h4nvLt hFNvNat hdQexpIff
         (fun h => (hqt1 h).1) hwfL hExtL hQsLen hcanQs hWb0 hJ
   · -- Evaluate `if (r->nvars == nv && r->alloc >= rem->length) set else steal`
@@ -462,11 +717,13 @@ private theorem ideal_main_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ar.Conserves ar' (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR' k) →
         (rc = 1#64 → ∀ (Qs : List FmpzMpoly) (Rem : FmpzMpoly) (alR' : Nat),
           mpolyDivremIdealSpec Qs Rem F Gs →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolyArrayAt st' qPtr Qs) dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolyArrayAt st' qPtr Qs) dQ' ⋆
            FmpzMpolyIdealOutRF st' rPtr fPtr F Rem alR' dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 →
-          (FlintPolyCtxAt ctx st' ar' ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+          (idealCtxPost qPtr ctx pool arena st' ar' ⋆
+           WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
            FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆
            FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' → Q (0#64, ()) m')) :
     wp Γ Q X (idealMainLoopExpr ctx qPtr rPtr gensPtr ngens (BitVec.ofNat 64 F.nvars) arena kQt
@@ -884,7 +1141,7 @@ private theorem ideal_fail_set_p
       optFmpzMpolyRest st rPtr fPtr F ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m6)
     (hQ0 : ∀ (dQ' : BitVec 64 → Prop),
       ar.Conserves ar (fun k => dQ k ∨ dR k) (fun k => dQ' k ∨ dR k) →
-      (FlintPolyCtxAt ctx st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
+      (idealCtxPost qPtr ctx pool arena st ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ' ⋆
        FmpzMpolyIdealFailRF st rPtr fPtr F dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)
         (storeMem m6 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) →
       Q (0#64, ()) (storeMem m6 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) :
@@ -919,7 +1176,7 @@ private theorem ideal_fail_set_p
     exact hc
   obtain ⟨hstTop, hmRel⟩ := arena_release_frame (arenaPtr := arena) (ar0 := ar)
     (arF := ar6) (m := m6) hwf6 hExt06.1 hExt06.2.1 hExt06.2.2.1 hcov (by framecalc using hmD)
-  have hCtx' := flintPolyCtx_pack_mem (ctx := ctx) (pool := pool) (arena := arena)
+  have hCtx' := idealCtxPost_pack (qPtr := qPtr) (ctx := ctx) (pool := pool) (arena := arena)
     (m := storeMem m6 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) (by framecalc using hmRel)
   have hQPack := optQSlots_pack (m := storeMem m6 i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))
     hqSlots0 hqSlots1
@@ -952,16 +1209,13 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
     ∀ xs m Q X, fmpzMpolyDivremIdealCoreSpec xs m Q X →
       Func.wp Γ fmpz_mpoly_divrem_ideal_monic.body xs m Q X := by
   rintro ⟨ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ⟨⟩⟩ m Q X
-    ⟨st, ar, F, Gs, nvR, alR, dQ, dR, R, hwfSt, hwfAr, hnvF, hGsLen, hGsOk, hm, hQ⟩
-  have hUnpCtx : ∃ pool arena,
-      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆ FlintArenaAt arena ar ⋆
-       WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ ⋆
-       FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m := by
-    rcases sep_iff.mp (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m) with ⟨m1, m2, hu,
-      hd, ⟨pool, arena, hctx⟩, hr⟩
-    have h12 := sep_iff.mpr ⟨m1, m2, hu, hd, hctx, hr⟩
-    exact ⟨pool, arena, by framecalc using h12⟩
-  obtain ⟨pool, arena, hm0⟩ := hUnpCtx
+    ⟨pool, arena, st, ar, F, Gs, nvR, alR, dQ, dR, R, hwfSt, hwfAr, hnvF, hGsLen, hGsNv, hm, hQ⟩
+  have hm0 : (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st ⋆
+      FlintArenaAt arena ar ⋆ WithDom (optFmpzMpolySlotsAt qPtr Gs.length) dQ ⋆
+      FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R) m := by
+    have h := mpolyCtxPtrs_unpack
+      (by framecalc using hm : (MpolyCtxPtrs ctx pool arena st ar ⋆ _) m)
+    framecalc using h
   have hGsBound : 40 * Gs.length < 2 ^ 64 :=
     fmpzMpolyArrayAt_len_bound (by framecalc using hm0 : (FmpzMpolyArrayAt st gensPtr Gs ⋆ _) m)
   obtain ⟨qSlots, hqSlots0, hqSlots1, hdQEq, hm1⟩ := optQSlots_unpack
@@ -975,74 +1229,99 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
   have hldPool : loadVal m i64 ctx = some pool := loadVal_cell64 (by framecalc using hm1)
   have hldAr : loadVal m i64 (ctx + 8#64) = some arena := loadVal_cell64 (by framecalc using hm1)
   have hExpCopyDisj : Γ.Has "mpoly_exp_copy" mpolyExpCopyDisjSpec := hExpCopy.of_le Spec.le_or_left
+  have hFailNow0 : Q (0#64, ()) m := by
+    have hCtx := idealCtxPost_pack (qPtr := qPtr) (ctx := ctx) (pool := pool) (arena := arena)
+      (m := m) (by framecalc using hm0)
+    have hRF := sep_mono (P' := FmpzMpolyIdealFailRF st rPtr fPtr F dR)
+      (fun _ h => fmpzMpolyIdealFailRF_of_slot_rest (by
+        have h1 := fmpzMpolyIdealRF_to_slot_rest h
+        exact sep_mono (P' := WithDom (FmpzMpolySlot rPtr) dR)
+          (fun _ hw => ⟨fmpzMpolySlotCap_to_slot (fmpzMpolySlotCapNv_to_slotCap hw.1), hw.2⟩) h1))
+      (by framecalc using hCtx : (FmpzMpolyIdealRF st rPtr fPtr F nvR alR dR ⋆ _) m)
+    exact (hQ 0#64 st ar dQ dR m (Or.inl rfl) hwfSt (PoolState.Extends.refl st) hwfAr
+      (ArenaState.Extends.refl ar) (ArenaState.Conserves.refl ar _)).2 rfl (by framecalc using hRF)
   dsimp only [Func.wp, fmpz_mpoly_divrem_ideal_monic, fmpz_mpoly_divrem_ideal_monic_body]
   wp_unfold
   refine ⟨BitVec.ofNat 64 F.nvars, hldNvF, pool, hldPool, arena, hldAr, ?_⟩
-  -- Loop 1: validate gens[0..ngens) are monic with nvars = F.nvars
+  -- Loop 1: validate gens[0..ngens) are monic with nvars = F.nvars (return 0 cleanly if not)
   fwhile_vars (μ := fun k => Gs.length - k.toNat)
-    (inv := fun k ml => ml = m ∧ k.toNat ≤ Gs.length)
-  · rintro ⟨hmlEq, hkLe⟩
+    (inv := fun k ml => ml = m ∧ k.toNat ≤ Gs.length ∧
+      ∀ j (hj : j < k.toNat) (hjG : j < Gs.length), mpolyIsMonic (Gs[j]'hjG))
+  · rintro ⟨hmlEq, hkLe, hMonPrev⟩
     rcases hmlEq.symm with rfl
     fbranch hkLt hkGe
     · have hkLtN : k.toNat < Gs.length := by omega
-      have hgkOk := hGsOk (Gs[k.toNat]'hkLtN) (List.getElem_mem hkLtN)
+      have hgkNv : (Gs[k.toNat]'hkLtN).nvars = F.nvars := hGsNv _ (List.getElem_mem hkLtN)
       obtain ⟨Rg, hAtG, _⟩ := fmpzMpolyArrayAt_focus_k hkLtN
         (by framecalc using hm1 : (FmpzMpolyArrayAt st gensPtr Gs ⋆ _) m)
-      obtain ⟨_, _, hCapG⟩ := fmpzMpolyAt_to_cap_withDom (by rw [hgkOk.1]; exact hnvF) hAtG
+      have hgkCan : mpolyIsCanonical (Gs[k.toNat]'hkLtN) := by
+        rcases sep_iff.mp hAtG with ⟨_, _, _, _, ⟨_, _, _, _, _, hcan, _⟩, _⟩; exact hcan
+      obtain ⟨_, _, hCapG⟩ := fmpzMpolyAt_to_cap_withDom (by rw [hgkNv]; exact hnvF) hAtG
       obtain ⟨cG, _, hsG, cTailG, _, _, _, _, hlenG, halG, hltG, _, _, hdenG, _, hflG⟩ :=
         fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2) hCapG)
       have hldNvG : loadVal m i64 (gensPtr + k * 40#64 + 32#64) = some (BitVec.ofNat 64 F.nvars) :=
         by
-        rw [hgkOk.1] at hflG; exact loadVal_cell64 (by framecalc using hflG)
+        rw [hgkNv] at hflG; exact loadVal_cell64 (by framecalc using hflG)
       have hldLenG : loadVal m i64 (gensPtr + k * 40#64 + 16#64) =
           some (BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length) :=
         loadVal_cell64 (by framecalc using hflG)
-      have hGne : (Gs[k.toNat]'hkLtN).terms ≠ [] := by
-        have hmon := hgkOk.2.2; cases ht : (Gs[k.toNat]'hkLtN).terms with
-        | nil => rw [ht] at hmon; exact False.elim hmon
-        | cons _ _ => simp
-      rcases hGHead : (Gs[k.toNat]'hkLtN).terms with _ | ⟨g0, gRest⟩
-      · exact absurd hGHead hGne
-      have hg0One : g0.coeff = 1 := by have hmon := hgkOk.2.2; rw [hGHead] at hmon; exact hmon
-      have hGLenNz : BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length ≠ 0#64 := by
-        intro hEq
-        have h1 := congrArg BitVec.toNat hEq
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
-        rw [hGHead] at h1; simp at h1
-      have hldCG : loadVal m i64 (gensPtr + k * 40#64) = some cG :=
-        loadVal_cell64 (by framecalc using hflG)
-      have hldC0 : loadVal m i64 (cG + 0#64 * 8#64) = some (hsG[0]'(by rw [hlenG, hGHead]; simp)) :=
-        by
-        have h := array64_load_idx_mp (m := m) (a := cG) (xs := hsG ++ cTailG) (i := 0#64)
-          (by rw [List.length_append, hlenG, hGHead]; simp; omega) (by framecalc using hflG)
-        simp only [BitVec.toNat_ofNat, Nat.zero_mod,
-          List.getElem_append_left (by rw [hlenG, hGHead]; simp : 0 < hsG.length)] at h; exact h
-      have hdC0 : BigInt.Denotes st (hsG[0]'(by rw [hlenG, hGHead]; simp)) 1 := by
-        have h := BigIntListDenotes.getElem hdenG 0 (by rw [hlenG, hGHead]; simp) (by simp [hGHead])
-        simpa [hGHead, List.getElem_map, hg0One] using h
       refine ⟨BitVec.ofNat 64 F.nvars, hldNvG, ?_⟩
       fbranch hneNv heqNv
       · exact absurd rfl hneNv
       · refine ⟨BitVec.ofNat 64 (Gs[k.toNat]'hkLtN).terms.length, hldLenG, ?_⟩
         fbranch hlenZ hlenNz
-        · exact absurd hlenZ hGLenNz
-        · refine ⟨cG, hldCG, hsG[0]'(by rw [hlenG, hGHead]; simp), hldC0, ?_⟩
+        · exact hFailNow0
+        · have hGne : (Gs[k.toNat]'hkLtN).terms ≠ [] := fun h => hlenNz (by rw [h]; rfl)
+          rcases hGHead : (Gs[k.toNat]'hkLtN).terms with _ | ⟨g0, gRest⟩
+          · exact absurd hGHead hGne
+          have hldCG : loadVal m i64 (gensPtr + k * 40#64) = some cG :=
+            loadVal_cell64 (by framecalc using hflG)
+          have hldC0 : loadVal m i64 (cG + 0#64 * 8#64) =
+              some (hsG[0]'(by rw [hlenG, hGHead]; simp)) := by
+            have h := array64_load_idx_mp (m := m) (a := cG) (xs := hsG ++ cTailG) (i := 0#64)
+              (by rw [List.length_append, hlenG, hGHead]; simp; omega) (by framecalc using hflG)
+            simp only [BitVec.toNat_ofNat, Nat.zero_mod,
+              List.getElem_append_left (by rw [hlenG, hGHead]; simp : 0 < hsG.length)] at h; exact h
+          have hdC0 : BigInt.Denotes st (hsG[0]'(by rw [hlenG, hGHead]; simp)) g0.coeff := by
+            have h := BigIntListDenotes.getElem hdenG 0
+              (by rw [hlenG, hGHead]; simp) (by simp [hGHead])
+            simpa [hGHead, List.getElem_map] using h
+          refine ⟨cG, hldCG, hsG[0]'(by rw [hlenG, hGHead]; simp), hldC0, ?_⟩
           refine wp_call_spec hCmp ?_; dsimp only [vals, Arg.val]
-          refine ⟨st, 1, 1, _, hwfSt, hdC0, BigInt.Denotes.one st, by framecalc using hm1, ?_⟩
-          have hcmp0 : cmpInt64 1 1 = 0#64 := (cmpInt64_eq_zero_iff_kit 1 1).mpr rfl
-          rw [hcmp0]; fbranch hcmpNe hcmpEq
-          · exact absurd rfl hcmpNe
-          · have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
+          refine ⟨st, g0.coeff, 1, _, hwfSt, hdC0, BigInt.Denotes.one st,
+            by framecalc using hm1, ?_⟩
+          fbranch hcmpNe hcmpEq
+          · exact hFailNow0
+          · have hg0One : g0.coeff = 1 := (cmpInt64_eq_zero_iff_kit g0.coeff 1).mp hcmpEq
+            have hgkMon : mpolyIsMonic (Gs[k.toNat]'hkLtN) :=
+              ⟨hgkCan, by rw [hGHead]; exact hg0One⟩
+            have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
               rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                   Nat.mod_eq_of_lt (by omega)]
-            exact hBack (k + 1#64) m (by omega) ⟨rfl, by omega⟩
-    · -- Validation passed; now check `if (f->length == 0ULL)`
+            exact hBack (k + 1#64) m (by omega) ⟨rfl, by omega, fun j hj hjG => by
+              rw [hk1] at hj
+              by_cases hjeq : j = k.toNat
+              · subst hjeq; exact hgkMon
+              · exact hMonPrev j (by omega) hjG⟩
+    · -- Validation passed: all generators are monic with nvars = F.nvars
+      have hkEq : k.toNat = Gs.length := by omega
+      have hGsOk : ∀ g ∈ Gs, g.nvars = F.nvars ∧ mpolyIsMonic g := fun g hg => by
+        obtain ⟨j, hj, rfl⟩ := List.mem_iff_getElem.mp hg
+        exact ⟨hGsNv _ (List.getElem_mem hj), hMonPrev j (hkEq ▸ hj) hj⟩
       refine ⟨BitVec.ofNat 64 F.terms.length, hldLenF, ?_⟩
       fbranch hfZero hfNz
-      · exact ideal_zero_f_wp (ctx := ctx) (pool := pool) (arena := arena) (rPtr := rPtr)
-          (fPtr := fPtr) (gensPtr := gensPtr) (nvR := nvR) (alR := alR) (dR := dR) (R := R)
-          (k := k) (m := m) hwfSt hwfAr hnvF hGsLen hGsOk hcanF hGsBound hqSlots0 hqSlots1
-          hdQEq hFLenNat hFNvNat hfZero (by framecalc using hm1) hQ
+      · by_cases hq0 : qPtr = 0#64
+        · subst hq0
+          simp only [idealCtxPost, ↓reduceIte] at hQ
+          exact ideal_zero_f_q0_wp (ctx := ctx) (pool := pool) (arena := arena) (rPtr := rPtr)
+            (fPtr := fPtr) (gensPtr := gensPtr) (ngens := ngens) (nvR := nvR) (alR := alR)
+            (dR := dR) (R := R) (k := k) (m := m) hwfSt hwfAr hnvF hGsOk hcanF
+            (hqSlots0 rfl) hdQEq hFLenNat hfZero (by framecalc using hm1) hQ
+        · simp only [idealCtxPost, hq0, ↓reduceIte] at hQ
+          exact ideal_zero_f_wp (ctx := ctx) (pool := pool) (arena := arena) (rPtr := rPtr)
+            (fPtr := fPtr) (gensPtr := gensPtr) (nvR := nvR) (alR := alR) (dR := dR) (R := R)
+            (k := k) (m := m) hwfSt hwfAr hnvF hGsLen hGsOk hcanF hGsBound hqSlots0 hqSlots1
+            hdQEq hFLenNat hFNvNat hfZero (by framecalc using hm1) hQ
       · -- Nonzero F path!
         have hFne : F.terms ≠ [] := fun h => hfNz (by rw [h]; rfl)
         have h4nvLt : 4 * F.nvars < 2 ^ 64 := fmpzMpolyIdealRF_nvars_mul4_lt hnvF hFne
@@ -1350,7 +1629,33 @@ private theorem fmpz_mpoly_divrem_ideal_core_wp (Γ : Env)
             exact hJ 0#64 m3 ⟨ar3, [], fun _ => False, hwf3, hExt03,
               fun _ => ⟨rfl, rfl, fun _ => Iff.rfl⟩, fun h => by omega, fun h => by omega,
               arena_conserves_iff (fun _ => by simp) hCons03, by framecalc using hOpt0⟩
-  · wp_unfold; exact hJ 0#64 m ⟨rfl, Nat.zero_le _⟩
+  · wp_unfold; exact hJ 0#64 m ⟨rfl, Nat.zero_le _, fun _ hj _ => absurd hj (Nat.not_lt_zero _)⟩
+
+private theorem idealCtxPost_to_flintPolyCtx {qPtr ctx pool arena : BitVec 64}
+    {st : PoolState} {ar : ArenaState} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (idealCtxPost qPtr ctx pool arena st ar ⋆ R) m) :
+    (FlintPolyCtxAt ctx st ar ⋆ R) m := by
+  unfold idealCtxPost at hm
+  by_cases hq : qPtr = 0#64
+  · simp only [hq, ↓reduceIte] at hm
+    have h0 := mpolyCtxPtrs_unpack hm
+    exact sep_mono (P' := FlintPolyCtxAt ctx st ar) (fun _ h => ⟨pool, arena, h⟩)
+      (by framecalc using h0 : ((cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆
+        BiPool.At pool st ⋆ FlintArenaAt arena ar) ⋆ R) m)
+  · simp only [hq, ↓reduceIte] at hm; exact hm
+
+private theorem fmpzMpolyArrayAt_all_can {st : PoolState} :
+    ∀ {p : BitVec 64} {gs : List FmpzMpoly} {R : Mem 64 → Prop} {m : Mem 64},
+      (FmpzMpolyArrayAt st p gs ⋆ R) m → ∀ g ∈ gs, mpolyIsCanonical g
+  | _, [], _, _, _, _, hg => nomatch hg
+  | p, g :: gs, R, m, hm, g', hg' => by
+    unfold FmpzMpolyArrayAt at hm
+    rcases List.mem_cons.mp hg' with rfl | hmem
+    · rcases sep_iff.mp (by framecalc using hm : (FmpzMpolyAt st p g' ⋆ _) m)
+        with ⟨_, _, _, _, ⟨_, _, _, _, _, hcan, _⟩, _⟩
+      exact hcan
+    · exact fmpzMpolyArrayAt_all_can (by framecalc using hm :
+        (FmpzMpolyArrayAt st (p + 40#64) gs ⋆ _) m) g' hmem
 
 /-- `fmpz_mpoly_divrem_ideal_monic(ctx, q, r, f, gens, ngens) -> {0, 1}`: dual-mode
 (disjoint ∨ in-place `r = f`, `q = NULL`) WP proof. -/
@@ -1369,8 +1674,12 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
       Func.wp Γ fmpz_mpoly_divrem_ideal_monic.body xs m Q X := by
   rintro ⟨ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ⟨⟩⟩ m Q X (hDisj | hInpl)
   · rcases hDisj with ⟨st, ar, F, Gs, dQ, dR, R, hwfSt, hwfAr, hnvF, hGsLen, hGsOk, hm, hQ⟩
+    rcases sep_iff.mp (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
+      with ⟨m1, m2, hu, hd, ⟨pool, arena, hctx⟩, hr⟩
+    have hmPtrs := mpolyCtxPtrs_pack (m := m)
+      (by have h := sep_iff.mpr ⟨m1, m2, hu, hd, hctx, hr⟩; framecalc using h)
     obtain ⟨alR, hm1⟩ := fmpzMpolySlot_withDom_to_cap
-      (by framecalc using hm : (WithDom (FmpzMpolySlot rPtr) dR ⋆ _) m)
+      (by framecalc using hmPtrs : (WithDom (FmpzMpolySlot rPtr) dR ⋆ _) m)
     obtain ⟨nvR, hm2⟩ := fmpzMpolySlotCap_withDom_to_nv hm1
     obtain ⟨alF, dF, hm3⟩ := fmpzMpolyAt_to_cap_withDom hnvF
       (by framecalc using hm2 : (FmpzMpolyAt st fPtr F ⋆ _) m)
@@ -1381,11 +1690,13 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
               FmpzMpolyAt st fPtr F) ⋆ _) m)
     refine fmpz_mpoly_divrem_ideal_core_wp Γ hCmp hAlloc hAllocTemp hSet hExpDiv hExpSub
       hPush hMulTerm hSubCap hExpCopy (ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ()) m Q X
-      ⟨st, ar, F, Gs, nvR, alR, dQ, dR, R, hwfSt, hwfAr, hnvF, hGsLen, hGsOk,
-       by framecalc using hmRF, ?_⟩
+      ⟨pool, arena, st, ar, F, Gs, nvR, alR, dQ, dR, R, hwfSt, hwfAr, hnvF, hGsLen,
+       fun g hg => (hGsOk g hg).1, by framecalc using hmRF, ?_⟩
     intro rc st' ar' dQ' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hCons'
     refine ⟨fun h1 Qs Rem alR' hSpec hm' => ?_, fun h0 hm' => ?_⟩
-    · have hOut :=
+    · have hm'c := idealCtxPost_to_flintPolyCtx
+        (by framecalc using hm' : (idealCtxPost qPtr ctx pool arena st' ar' ⋆ _) m')
+      have hOut :=
         sep_mono (P' :=
               WithDom (FmpzMpolyAt st' rPtr Rem) dR' ⋆ FmpzMpolyAt st' fPtr F) (fun _ h => by
         rcases h with ⟨_, hA⟩ | ⟨hEq, _⟩
@@ -1393,24 +1704,30 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
               WithDom (FmpzMpolyAt st' rPtr Rem) dR') (fun _ hw => ⟨fmpzMpolyAtCap_to_at hw.1,
                 hw.2⟩) hA
         · exact absurd hEq hNeRF)
-        (by framecalc using hm' : (FmpzMpolyIdealOutRF st' rPtr fPtr F Rem alR' dR' ⋆ _) m')
+        (by framecalc using hm'c : (FmpzMpolyIdealOutRF st' rPtr fPtr F Rem alR' dR' ⋆ _) m')
       exact (hQ rc st' ar' dQ' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hCons').1 h1 Qs Rem hSpec
         (by framecalc using hOut)
-    · have hFail :=
+    · have hm'c := idealCtxPost_to_flintPolyCtx
+        (by framecalc using hm' : (idealCtxPost qPtr ctx pool arena st' ar' ⋆ _) m')
+      have hFail :=
         sep_mono (P' := WithDom (FmpzMpolySlot rPtr) dR' ⋆ FmpzMpolyAt st' fPtr F) (fun _ h => by
         rcases h with ⟨_, hA⟩ | ⟨hEq, _⟩
         · exact hA
         · exact absurd hEq hNeRF)
-        (by framecalc using hm' : (FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆ _) m')
+        (by framecalc using hm'c : (FmpzMpolyIdealFailRF st' rPtr fPtr F dR' ⋆ _) m')
       exact (hQ rc st' ar' dQ' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hCons').2 h0
         (by framecalc using hFail)
   · rcases hInpl with ⟨st, ar, F, Gs, dF, R, rfl, rfl, hwfSt, hwfAr, hnvF, hGsLen, hGsOk, hm, hQ⟩
+    rcases sep_iff.mp (by framecalc using hm : (FlintPolyCtxAt ctx st ar ⋆ _) m)
+      with ⟨m1, m2, hu, hd, ⟨pool, arena, hctx⟩, hr⟩
+    have hmPtrs := mpolyCtxPtrs_pack (m := m)
+      (by have h := sep_iff.mpr ⟨m1, m2, hu, hd, hctx, hr⟩; framecalc using h)
     have hmCap : ∃ alF, (WithDom (FmpzMpolyAtCap st rPtr F alF) dF ⋆
-        (FlintPolyCtxAt ctx st ar ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)) m := by
-      rcases sep_iff.mp (by framecalc using hm : (WithDom (FmpzMpolyAt st rPtr F) dF ⋆ _) m)
-        with ⟨m1, m2, hu, hd, ⟨hAt, hdom⟩, hr⟩
+        (MpolyCtxPtrs ctx pool arena st ar ⋆ FmpzMpolyArrayAt st gensPtr Gs ⋆ R)) m := by
+      rcases sep_iff.mp (by framecalc using hmPtrs : (WithDom (FmpzMpolyAt st rPtr F) dF ⋆ _) m)
+        with ⟨m1', m2', hu', hd', ⟨hAt, hdom⟩, hr'⟩
       obtain ⟨alF, hCap⟩ := fmpzMpolyAt_to_atCap hnvF hAt
-      exact ⟨alF, sep_iff.mpr ⟨m1, m2, hu, hd, ⟨hCap, hdom⟩, by framecalc using hr⟩⟩
+      exact ⟨alF, sep_iff.mpr ⟨m1', m2', hu', hd', ⟨hCap, hdom⟩, by framecalc using hr'⟩⟩
     obtain ⟨alF, hm1⟩ := hmCap
     have hmRF : (FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF ⋆ _) m :=
       sep_mono (P' := FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF)
@@ -1420,16 +1737,19 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
         by rw [memDom_empty]; exact he⟩) (sep_emp_intro hmRF)
     refine fmpz_mpoly_divrem_ideal_core_wp Γ hCmp hAlloc hAllocTemp hSet hExpDiv hExpSub
       hPush hMulTerm hSubCap hExpCopy (ctx, 0#64, rPtr, rPtr, gensPtr, ngens, ()) m Q X
-      ⟨st, ar, F, Gs, F.nvars, alF, fun _ => False, dF, R, hwfSt, hwfAr, hnvF, hGsLen, hGsOk,
-       by framecalc using hmQ0, ?_⟩
+      ⟨pool, arena, st, ar, F, Gs, F.nvars, alF, fun _ => False, dF, R, hwfSt, hwfAr, hnvF,
+       hGsLen, fun g hg => (hGsOk g hg).1, by framecalc using hmQ0, ?_⟩
     intro rc st' ar' dQ' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hCons'
     refine ⟨fun h1 Qs Rem alR' hSpec hm' => ?_, fun h0 hm' => ?_⟩
-    · have hdQ0 : ∀ k, dQ' k ↔ False := by
-        rcases sep_iff.mp (by framecalc using hm' : (WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆
+    · have hm'c := idealCtxPost_to_flintPolyCtx
+        (by framecalc using hm' : (idealCtxPost 0#64 ctx pool arena st' ar' ⋆ _) m')
+      have hdQ0 : ∀ k, dQ' k ↔ False := by
+        rcases sep_iff.mp (by
+            framecalc using hm'c : (WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆
               _) m')
-          with ⟨m1, _, _, _, ⟨he, hdom⟩, _⟩
+          with ⟨m1', _, _, _, ⟨he, hdom⟩, _⟩
         unfold optFmpzMpolyArrayAt at he; simp only [↓reduceIte] at he
-        intro k; have hmE : MemDom (fun _ => False) m1 := by rw [memDom_empty]; exact he
+        intro k; have hmE : MemDom (fun _ => False) m1' := by rw [memDom_empty]; exact he
         rw [← hdom k]; exact hmE k
       have hConsF : ar.Conserves ar' dF dR' := fun k => by
         have hc := hCons' k; simp [hdQ0 k] at hc; exact hc
@@ -1437,7 +1757,7 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' := by
         have h0 := sep_mono (P' := emp) (fun _ hw => by
           have h := hw.1; unfold optFmpzMpolyArrayAt at h; simp only [↓reduceIte] at h; exact h)
-          (by framecalc using hm' : (WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆ _) m')
+          (by framecalc using hm'c : (WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆ _) m')
         rw [emp_sep] at h0; framecalc using h0
       have hOut := sep_mono (P' := WithDom (FmpzMpolyAt st' rPtr Rem) dR') (fun _ h => by
         rcases h with ⟨hne, _⟩ | ⟨_, hA⟩; exact absurd rfl hne;
@@ -1445,12 +1765,14 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
         (by framecalc using hmNoQ : (FmpzMpolyIdealOutRF st' rPtr rPtr F Rem alR' dR' ⋆ _) m')
       exact (hQ rc st' ar' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hConsF).1 h1 Qs Rem hSpec
         (by framecalc using hOut)
-    · have hdQ0 : ∀ k, dQ' k ↔ False := by
+    · have hm'c := idealCtxPost_to_flintPolyCtx
+        (by framecalc using hm' : (idealCtxPost 0#64 ctx pool arena st' ar' ⋆ _) m')
+      have hdQ0 : ∀ k, dQ' k ↔ False := by
         rcases sep_iff.mp
-          (by framecalc using hm' : (WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆ _) m')
-          with ⟨m1, _, _, _, ⟨he, hdom⟩, _⟩
+          (by framecalc using hm'c : (WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆ _) m')
+          with ⟨m1', _, _, _, ⟨he, hdom⟩, _⟩
         unfold optFmpzMpolySlotsAt at he; simp only [↓reduceIte] at he
-        intro k; have hmE : MemDom (fun _ => False) m1 := by rw [memDom_empty]; exact he
+        intro k; have hmE : MemDom (fun _ => False) m1' := by rw [memDom_empty]; exact he
         rw [← hdom k]; exact hmE k
       have hConsF : ar.Conserves ar' dF dR' := fun k => by
         have hc := hCons' k; simp [hdQ0 k] at hc; exact hc
@@ -1458,13 +1780,100 @@ theorem fmpz_mpoly_divrem_ideal_monic_wp (Γ : Env)
           FmpzMpolyArrayAt st' gensPtr Gs ⋆ R) m' := by
         have h0 := sep_mono (P' := emp) (fun _ hw => by
           have h := hw.1; unfold optFmpzMpolySlotsAt at h; simp only [↓reduceIte] at h; exact h)
-          (by framecalc using hm' : (WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆ _) m')
+          (by framecalc using hm'c : (WithDom (optFmpzMpolySlotsAt 0#64 Gs.length) dQ' ⋆ _) m')
         rw [emp_sep] at h0; framecalc using h0
       have hFail := sep_mono (P' := WithDom (FmpzMpolySlot rPtr) dR') (fun _ h => by
         rcases h with ⟨hne, _⟩ | ⟨_, hA⟩; exact absurd rfl hne; exact hA)
         (by framecalc using hmNoQ : (FmpzMpolyIdealFailRF st' rPtr rPtr F dR' ⋆ _) m')
       exact (hQ rc st' ar' dR' m' hrc hwf' hExt' hwfAr' hExtAr' hConsF).2 h0
         (by framecalc using hFail)
+
+/-- Calcium-dependency WP proof for `fmpz_mpoly_divrem_ideal_monic` (`CaPolyCtxPtrs`-preserving,
+handling non-monic generators cleanly via `rc = 0`, and proving complex ideal evaluation
+preservation). -/
+theorem fmpz_mpoly_divrem_ideal_ca_wp (Γ : Env)
+    (hCmp : Γ.Has "bi_cmp" biCmpSpec)
+    (hAlloc : Γ.Has "fmpz_mpoly_arena_alloc" fmpzPolyArenaAllocSpec)
+    (hAllocTemp : Γ.Has "fmpz_mpoly_alloc_temp" fmpzMpolyAllocTempSpec)
+    (hSet : Γ.Has "fmpz_mpoly_set" fmpzMpolySetSpec)
+    (hExpDiv : Γ.Has "mpoly_exp_divides" mpolyExpDividesSpec)
+    (hExpSub : Γ.Has "mpoly_exp_sub" mpolyExpSubSpec)
+    (hPush : Γ.Has "fmpz_mpoly_push_term" fmpzMpolyPushTermSpec)
+    (hMulTerm : Γ.Has "fmpz_mpoly_mul_term" fmpzMpolyMulTermSpec)
+    (hSubCap : Γ.Has "fmpz_mpoly_sub" fmpzMpolySubCapSpec)
+    (hExpCopy : Γ.Has "mpoly_exp_copy" mpolyExpCopySpec) :
+    ∀ xs m Q X, CaDeps.fmpzMpolyDivremIdealSpec xs m Q X →
+      Func.wp Γ fmpz_mpoly_divrem_ideal_monic.body xs m Q X := by
+  rintro ⟨ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ⟨⟩⟩ m Q X
+    ⟨pool, arena, st, ar, F, gs, R, rfl, rfl, hwfSt, hwfAr, hnvF, hgsLen, hgsNv, hm, hQ⟩
+  have hgsCan : ∀ g ∈ gs, mpolyIsCanonical g :=
+    fmpzMpolyArrayAt_all_can (by framecalc using hm : (FmpzMpolyArrayAt st gensPtr gs ⋆ _) m)
+  obtain ⟨alF, dF, hm1⟩ := fmpzMpolyAt_to_cap_withDom hnvF
+    (by framecalc using hm : (FmpzMpolyAt st rPtr F ⋆ _) m)
+  have hmRF : (FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF ⋆ _) m :=
+    sep_mono (P' := FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF)
+      (fun _ h => Or.inr ⟨rfl, rfl, h⟩) hm1
+  have hmQ0 := sep_mono (P' := WithDom (optFmpzMpolySlotsAt 0#64 gs.length) (fun _ => False))
+    (fun _ he => ⟨by unfold optFmpzMpolySlotsAt; simp only [↓reduceIte]; exact he,
+      by rw [memDom_empty]; exact he⟩) (sep_emp_intro hmRF)
+  have hmQ0' : (WithDom (optFmpzMpolySlotsAt 0#64 gs.length) (fun _ => False) ⋆
+      FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF ⋆
+      MpolyCtxPtrs ctx pool arena st ar ⋆ FmpzMpolyArrayAt st gensPtr gs ⋆ R) m := by
+    change (WithDom (optFmpzMpolySlotsAt 0#64 gs.length) (fun _ => False) ⋆
+      FmpzMpolyIdealRF st rPtr rPtr F F.nvars alF dF ⋆
+      CaPolyCtxPtrs ctx pool arena st ar ⋆ FmpzMpolyArrayAt st gensPtr gs ⋆ R) m
+    framecalc using hmQ0
+  refine fmpz_mpoly_divrem_ideal_core_wp Γ hCmp hAlloc hAllocTemp hSet hExpDiv hExpSub
+    hPush hMulTerm hSubCap hExpCopy (ctx, 0#64, rPtr, rPtr, gensPtr, ngens, ()) m Q X
+    ⟨pool, arena, st, ar, F, gs, F.nvars, alF, fun _ => False, dF, R, hwfSt, hwfAr, hnvF,
+     hgsLen, hgsNv, by framecalc using hmQ0', ?_⟩
+  intro rc st' ar' dQ' dR' m' hrc hwf' hExt' hwfAr' hExtAr' _
+  simp only [idealCtxPost, ↓reduceIte]
+  refine ⟨fun h1 Qs Rem alR' hSpec hm' => ?_, fun h0 hm' => ?_⟩
+  · have hmNoQ : (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+        FmpzMpolyIdealOutRF st' rPtr rPtr F Rem alR' dR' ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m' := by
+      have h0 := sep_mono (P' := emp) (fun _ hw => by
+        have h := hw.1; unfold optFmpzMpolyArrayAt at h; simp only [↓reduceIte] at h; exact h)
+        (by framecalc using hm' : (WithDom (optFmpzMpolyArrayAt st' 0#64 Qs) dQ' ⋆ _) m')
+      rw [emp_sep] at h0; framecalc using h0
+    have hOut := sep_mono (P' := FmpzMpolyAt st' rPtr Rem) (fun _ h => by
+      rcases h with ⟨hne, _⟩ | ⟨_, hA⟩
+      · exact absurd rfl hne
+      · exact fmpzMpolyAtCap_to_at hA.1)
+      (by framecalc using hmNoQ : (FmpzMpolyIdealOutRF st' rPtr rPtr F Rem alR' dR' ⋆ _) m')
+    have hOutCa : (CaPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzMpolyAt st' rPtr Rem ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m' := by
+      change (MpolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzMpolyAt st' rPtr Rem ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m'
+      framecalc using hOut
+    have hEval : ∀ v : Nat → CComplex, (∀ g ∈ gs, evalMpolyC g v = (0, 0)) →
+        evalMpolyC Rem v = evalMpolyC F v := fun v hvan => by
+      rw [evalMpolyC_eq, evalMpolyC_eq]
+      exact (mpolyDivremIdeal_eval_eq hSpec
+        (fun g hg => ⟨hgsNv g hg, fun t ht => ((hgsCan g hg).1 t ht).2⟩)
+        (fun g hg => by rw [← evalMpolyC_eq]; exact hvan g hg)).symm
+    exact (hQ rc st' ar' Rem m' hrc ⟨hwf', hExt', hwfAr', hExtAr'⟩).1 h1 hSpec.2.1 hEval hOutCa
+  · have hmNoQ : (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+        FmpzMpolyIdealFailRF st' rPtr rPtr F dR' ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m' := by
+      have h0 := sep_mono (P' := emp) (fun _ hw => by
+        have h := hw.1; unfold optFmpzMpolySlotsAt at h; simp only [↓reduceIte] at h; exact h)
+        (by framecalc using hm' : (WithDom (optFmpzMpolySlotsAt 0#64 gs.length) dQ' ⋆ _) m')
+      rw [emp_sep] at h0; framecalc using h0
+    have hFail := sep_mono (P' := FmpzMpolySlot rPtr) (fun _ h => by
+      rcases h with ⟨hne, _⟩ | ⟨_, hA⟩
+      · exact absurd rfl hne
+      · exact hA.1)
+      (by framecalc using hmNoQ : (FmpzMpolyIdealFailRF st' rPtr rPtr F dR' ⋆ _) m')
+    have hFailCa : (CaPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzMpolySlot rPtr ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m' := by
+      change (MpolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzMpolySlot rPtr ⋆
+        FmpzMpolyArrayAt st' gensPtr gs ⋆ R) m'
+      framecalc using hFail
+    exact (hQ rc st' ar' F m' hrc ⟨hwf', hExt', hwfAr', hExtAr'⟩).2 h0 hFailCa
+
+#assert_std3 fmpz_mpoly_divrem_ideal_ca_wp
 
 end
 

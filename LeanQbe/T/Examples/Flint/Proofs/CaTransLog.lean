@@ -749,7 +749,7 @@ private theorem caLogAddPosInt_inner_wp (Γ : Env) (hT : CaTransLaws)
             have : ((1 : Nat) : Rat) < (p : Rat) := Rat.natCast_lt_natCast.mpr (by omega)
             simpa using this
           have h1 := hDenLgM _ hDenLg (fun _ =>
-            ⟨fun h => cLog_ne_zero_of_one_lt hT hpGt1 (congrArg Prod.fst h), hscLg⟩)
+            fun h => cLog_ne_zero_of_one_lt hT hpGt1 (congrArg Prod.fst h))
           rw [caLog_sign_mul_cnt_toInt hSign hcntLt] at h1
           rw [h1]; apply congrArg some; apply CComplex.ext <;>
             dsimp only [CComplex.cMul] <;> grind
@@ -793,11 +793,8 @@ private theorem caLogAddPosInt_inner_wp (Γ : Env) (hT : CaTransLaws)
                 (by rw [caFieldScale_elem_mono hcs0Wf hExtLM hwfAcc0]; exact hScAcc0 hsc0) hscLgM1)
             (fun hsc0 za hza => ?_)
             (by framecalc using hmASl)
-          have hscAccM : caFieldScale csM (caElemFieldIdx accC) = 1 := by
-            rw [caFieldScale_elem_mono hcs0Wf hExtLM hwfAcc0]; exact hScAcc0 hsc0
           have hAccDenM := caDen_mono_ctx hcs0Wf hExtLM (hDenAcc0 hsc0 za hza)
-          have hA :=
-            hDenA (caFieldCompatible_of_scale_one hscAccM hscLgM1) _ _ hAccDenM hDenLgM' trivial
+          have hA := hDenA _ _ hAccDenM hDenLgM' trivial
           rw [hA]; apply congrArg some
           have hlogFact : cLog (CReal.ofRat (curVal : Rat)) =
               cLog (CReal.ofRat (cVal : Rat)) +
@@ -1171,7 +1168,7 @@ theorem ca_log_add_pos_int_wp (Γ : Env) (hT : CaTransLaws)
                 have : ((1 : Int) : Rat) < (cVal : Rat) := Rat.intCast_lt_intCast.mpr hcValGt1
                 simpa using this
               rw [hDenM _ hDenLgG (fun _ =>
-                ⟨fun h => cLog_ne_zero_of_one_lt hT hcGt1 (congrArg Prod.fst h), hscG⟩)]
+                fun h => cLog_ne_zero_of_one_lt hT hcGt1 (congrArg Prod.fst h))]
               apply congrArg some
               apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
             have hPoolOM := PoolState.Extends.trans hStepG.2.1 hStepM.2.1
@@ -1204,10 +1201,8 @@ theorem ca_log_add_pos_int_wp (Γ : Env) (hT : CaTransLaws)
                 fun hsc0 =>
                   hscA (by rw [caFieldScale_elem_mono hcsOWf hExtOM hwfO]; exact hScO hsc0) hscM1,
                 fun hsc0 za hza => ?_, by framecalc using hmA⟩
-              have hscAccM : caFieldScale csM (caElemFieldIdx accO) = 1 := by
-                rw [caFieldScale_elem_mono hcsOWf hExtOM hwfO]; exact hScO hsc0
               have hAccDenM := caDen_mono_ctx hcsOWf hExtOM (hDenAccO hsc0 za hza)
-              rw [hDenA (caFieldCompatible_of_scale_one hscAccM hscM1) _ _ hAccDenM hDenM' trivial]
+              rw [hDenA _ _ hAccDenM hDenM' trivial]
               apply congrArg some; apply CComplex.ext <;> dsimp only [CComplex.cAdd] <;> grind
             · subst h0A; fbranch _hokA hbadA
               · wp_unfold; exact hFail stA arA csA _ mA hStepEA (by framecalc using hmA)

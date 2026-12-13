@@ -1116,7 +1116,7 @@ theorem ca_poly_mul_wp (Γ : Env)
                   refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
                   refine ⟨L, stj, arj, csj, csA[i]'hiLtN, csB[j]'hjLtN, _, hStepJ.1, hStepJ.2.2.1,
                     hwfAj, hwfBj, hMulPre, fun rc st2 ar2 cs2 pe m2 hrc hStep2 => ?_⟩
-                  dsimp only; refine ⟨fun h1 hwfPe hscPe hDenPe _ hm2 => ?_, fun h0 hm2 => ?_⟩
+                  dsimp only; refine ⟨fun h1 hwfPe hscPe hDenPe _ _ hm2 => ?_, fun h0 hm2 => ?_⟩
                   · subst h1; fbranch hbad _hok; · exact absurd hbad (by decide)
                     have hscPe' := hscPe hscAj hscBj
                     have hijLt : i + j < outLen := by omega
@@ -1163,10 +1163,8 @@ theorem ca_poly_mul_wp (Γ : Env)
                             rw [caFieldScale_elem_mono hcsjWf hStep23.2.2.2.2.1 h0.1]; exact h0.2⟩
                       · exact caPolyMul_add_den_step hcsWf hcsjWf hStepJ.2.2.2.2.1 hStep2.2.2.2.2.1
                           hStep23.2.2.2.2.1 hiLtN hjLtN hidx htsjLen hijLt hDA hDB
-                          (hDenPe (caFieldCompatible_of_scale_one hscAj hscBj)).1
-                          (fun vt vp h1 h2 =>
-                            hDenSum (caFieldCompatible_of_scale_one hscTij2 hscPe') vt vp h1 h2
-                              trivial)
+                          hDenPe
+                          (fun vt vp h1 h2 => hDenSum vt vp h1 h2 trivial)
                           (hDenTsj hDA hDB)
                     · subst h0'; fbranch _hok' hbad'
                       · wp_unfold

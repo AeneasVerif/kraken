@@ -78,10 +78,8 @@ extern u64 br_add(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_sub(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_mul(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
 extern u64 br_div(BiPool *pool, BigRat *out, BigRat *a, BigRat *b);
-extern i64 br_cmp(BiPool *pool, BigRat *a, BigRat *b);
 
 /* Poly / Mpoly externs */
-extern u64 fmpz_poly_cyclotomic(FlintPolyCtx *ctx, fmpz_poly_t *res, ulong n);
 extern u64 fmpq_poly_one(FlintArena *arena, fmpq_poly_t *p);
 extern u64 fmpq_poly_neg(FlintPolyCtx *ctx, fmpq_poly_t *res, const fmpq_poly_t *a);
 extern u64 fmpq_poly_add(FlintPolyCtx *ctx, fmpq_poly_t *res,
@@ -113,12 +111,13 @@ extern u64 arb_set_si(BiPool *pool, arb_t *res, slong v);
 extern u64 arb_set_fmpz(arb_t *res, u64 z);
 extern u64 arb_abs(BiPool *pool, arb_t *res, const arb_t *x);
 extern ulong arb_is_zero(const arb_t *x);
+extern ulong arb_is_positive(BiPool *pool, const arb_t *x);
 extern ulong arb_lt(ArbCtx *ctx, const arb_t *x, const arb_t *y);
 extern u64 arb_mul_si(ArbCtx *ctx, arb_t *res, const arb_t *x, slong c, ulong prec);
-extern u64 arb_div_si(ArbCtx *ctx, arb_t *res, const arb_t *x, slong c, ulong prec);
 extern u64 arb_sqrt(ArbCtx *ctx, arb_t *res, const arb_t *x, ulong prec);
 extern u64 arb_const_pi(ArbCtx *ctx, arb_t *res, ulong prec);
-extern u64 arb_sin_cos(ArbCtx *ctx, arb_t *s_out, arb_t *c_out, const arb_t *x, ulong prec);
+extern void qqbar_init(qqbar_t *x);
+extern u64 qqbar_root_of_unity(QqbarCtx *ctx, qqbar_t *res, slong p, ulong q);
 extern u64 arb_sub(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y, ulong prec);
 extern u64 arb_div(ArbCtx *ctx, arb_t *res, const arb_t *x, const arb_t *y, ulong prec);
 extern ulong arb_get_unique_fmpz(ArbCtx *ctx, u64 *z_out, const arb_t *x);
@@ -487,7 +486,7 @@ u64 ca_sqr(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
 /* Helper: rationalize 1 / (c * x_v) when x_v satisfies monic x_v^2 - d = 0 (d nonzero int). */
 u64 ca_inv_quad_monomial_fast(ca_ctx_t *ctx, ca_t *res, const ca_t *x) {
   ca_field_t *f = &ctx->fields[x->field_idx];
-  if (f->kind != CA_FIELD_MPOLY || x->mq.num.length != 1ULL) {
+  if (f->kind != CA_FIELD_MPOLY || f->is_vieta != 0ULL || x->mq.num.length != 1ULL) {
     return 0ULL;
   }
   ulong nv = x->mq.num.nvars;
@@ -1002,7 +1001,8 @@ u64 ca_sqrt_squarefree_int(ca_ctx_t *ctx, ca_t *res, u64 d) {
   qd->poly.length = 3ULL;
   qd->poly.alloc = 3ULL;
   arb_set_fmpz(db, d);
-  if (arb_sqrt(ctx->arb, &qd->enclosure.real, db, 128ULL) == 0ULL) {
+  if (arb_sqrt(ctx->arb, &qd->enclosure.real, db, 128ULL) == 0ULL ||
+      arb_is_positive(pool, &qd->enclosure.real) == 0ULL) {
     return 0ULL;
   }
   arb_zero(&qd->enclosure.imag);
@@ -1451,20 +1451,13 @@ u64 ca_root_of_unity(ca_ctx_t *ctx, ca_t *res, slong p_in, ulong q_in) {
     }
     return ca_div_si(ctx, res, s, 2);
   }
-  /* General cyclotomic root of unity via Phi_q(x) + certified (cos, sin) enclosure. */
+  /* General cyclotomic root of unity via certified qqbar_root_of_unity. */
   qqbar_t *qz = (qqbar_t *)ca_field_arena_alloc(arena, sizeof(qqbar_t));
-  arb_t *th = (arb_t *)ca_field_arena_alloc(arena, sizeof(arb_t));
-  if ((u64)qz == 0ULL || (u64)th == 0ULL) {
+  if ((u64)qz == 0ULL) {
     return 0ULL;
   }
-  qz->poly.coeffs = (u64 *)0ULL;
-  qz->poly.length = 0ULL;
-  qz->poly.alloc = 0ULL;
-  if (fmpz_poly_cyclotomic(ctx->poly, &qz->poly, q) == 0ULL ||
-      arb_const_pi(ctx->arb, th, 128ULL) == 0ULL ||
-      arb_mul_si(ctx->arb, th, th, (slong)(2ULL * p), 128ULL) == 0ULL ||
-      arb_div_si(ctx->arb, th, th, (slong)q, 128ULL) == 0ULL ||
-      arb_sin_cos(ctx->arb, &qz->enclosure.imag, &qz->enclosure.real, th, 128ULL) == 0ULL) {
+  qqbar_init(qz);
+  if (qqbar_root_of_unity(ctx->qctx, qz, (slong)p, q) == 0ULL) {
     return 0ULL;
   }
   return ca_set_qqbar(ctx, res, qz);
@@ -1900,7 +1893,7 @@ u64 ca_check_log_lincomb_zero_cand(ca_ctx_t *ctx, const ca_t *z) {
     return 0ULL;
   }
   ca_field_t *f = &ctx->fields[z->field_idx];
-  if (f->kind != CA_FIELD_MPOLY || z->mq.num.length == 0ULL) {
+  if (f->kind != CA_FIELD_MPOLY || f->is_vieta != 0ULL || z->mq.num.length == 0ULL) {
     return 0ULL;
   }
   FlintArena *arena = ctx->poly->arena;

@@ -135,8 +135,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
     refine ⟨st, CaCtxSubPtrs L ctx st ar ⋆ R, hst, hPre, fun m' hm' => ?_⟩
     wp_unfold
     refine (hQ 1#64 st (.ball (RatBall.point 0), .ball (RatBall.point 0)) m'
-      (Or.inr rfl) (CaPoolStep.refl hst)).1 rfl ?_ (fun _ => caAcbIsReal_point_zero 0)
-      (by framecalc using hm')
+      (Or.inr rfl) (CaPoolStep.refl hst)).1 rfl ?_ (by framecalc using hm')
     intro u _; rw [hPnil]; exact acbVal_int_contains 0
   · have hPne : P ≠ [] := fun h => hPnz (by rw [h]; rfl)
     have hPlenPos : 0 < P.length := List.length_pos_iff.mpr hPne
@@ -290,11 +289,10 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
       (inv := fun iv ml => ∃ (stl : PoolState) (vacc : AcbVal),
         CaPoolStep st stl ∧ iv.toNat < P.length ∧
         (∀ u : CComplex, vz.contains u → vacc.contains (evalZPolyC (P.drop iv.toNat) u)) ∧
-        (caAcbIsReal vz = true → caAcbIsReal vacc = true) ∧
         (AcbAt stl acc vacc ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆
          MemDom ar.retired ⋆ CaSubRest L ctx stl ⋆ AcbSlot res ⋆
          CaEvalZPolyFrame st pPtr zPtr P vz R) ml)
-    · rintro ⟨stl, vacc, hStepL, hivLt, hContL, hRealL, hml⟩
+    · rintro ⟨stl, vacc, hStepL, hivLt, hContL, hml⟩
       wp_unfold
       fbranch hPos hZero
       · have hivPos : 0 < iv.toNat := by
@@ -330,7 +328,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
             ⟨fun h => absurd rfl h, hZB, hB⟩⟩
         refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stl, vacc, vz, _, hStepL.1,
           by simpa using hPreMul, fun rc1 st1 vmul m5 hrc1 hStep1 =>
-            ⟨fun _ hMulCont hMulReal hm5 => ?_, fun _ hm5 => ?_⟩⟩
+            ⟨fun _ hMulCont hm5 => ?_, fun _ hm5 => ?_⟩⟩
         · have hStep01 := CaPoolStep.trans hStepL hStep1
           wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
           have hPR5 := (hSubR0 hStep01.2
@@ -350,12 +348,11 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
               CaPoolStep st stJ ∧
               (∀ u : CComplex, vz.contains u →
                 vJ.contains (evalZPolyC (P.drop (iv - 1#64).toNat) u)) ∧
-              (caAcbIsReal vz = true → caAcbIsReal vJ = true) ∧
               (AcbAt stJ acc vJ ⋆ FlintArenaAt L.arenaPtr (ar.clearRetired.bump 160) ⋆ AcbSlot cb ⋆
                MemDom ar.retired ⋆ CaSubRest L ctx stJ ⋆ AcbSlot res ⋆
                CaEvalZPolyFrame st pPtr zPtr P vz R) mJ)
-            (fun _ _ mJ ⟨stJ, vJ, hSJ, hCJ, hRJ, hmJ⟩ =>
-              hBack (iv - 1#64) mJ (by omega) ⟨stJ, vJ, hSJ, hiv'Lt, hCJ, hRJ, hmJ⟩)
+            (fun _ _ mJ ⟨stJ, vJ, hSJ, hCJ, hmJ⟩ =>
+              hBack (iv - 1#64) mJ (by omega) ⟨stJ, vJ, hSJ, hiv'Lt, hCJ, hmJ⟩)
             (fun J hJ => ?_)
           wp_unfold
           refine ⟨cPtr5, hldC5, hs5[(iv - 1#64).toNat]'(by omega), hldCi, ?_⟩
@@ -417,7 +414,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
               (.ball (RatBall.point ((P[(iv - 1#64).toNat]'hiv'Lt : Int) : Rat)),
                .ball (RatBall.point 0)), _, hStep1.1,
               by simpa using hPreAdd, fun rc2 st2 vadd m8 hrc2 hStep2 =>
-                ⟨fun _ hAddCont hAddReal hm8 => ?_, fun _ hm8 => ?_⟩⟩
+                ⟨fun _ hAddCont hm8 => ?_, fun _ hm8 => ?_⟩⟩
             · have hStep02 := CaPoolStep.trans hStep01 hStep2
               wp_unfold; fbranch hbad2 _h2; · exact absurd hbad2 (by decide)
               have hm8cb := sep_mono (P := AcbAt st1 cb
@@ -425,15 +422,13 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
                    .ball (RatBall.point 0))) (P' := AcbSlot cb)
                 (fun _ h => acbAt_to_acbSlot h)
                 (by framecalc using hm8 : (AcbAt st1 cb _ ⋆ _) m8)
-              refine hJ () m8 ⟨st2, vadd, hStep02, ?_, ?_,
+              refine hJ () m8 ⟨st2, vadd, hStep02, ?_,
                 by unfold CaSubRest; framecalc using hm8cb⟩
-              · intro u hu
-                rw [evalZPolyC_horner_step P (iv - 1#64).toNat hiv'Lt u,
-                    show (iv - 1#64).toNat + 1 = iv.toNat by omega]
-                exact hAddCont _ _ (hMulCont _ _ (hContL u hu) hu trivial)
-                  (acbVal_int_contains _) trivial
-              · intro hzr
-                exact hAddReal (hMulReal (hRealL hzr) hzr) (caAcbIsReal_point_zero _)
+              intro u hu
+              rw [evalZPolyC_horner_step P (iv - 1#64).toNat hiv'Lt u,
+                  show (iv - 1#64).toNat + 1 = iv.toNat by omega]
+              exact hAddCont _ _ (hMulCont _ _ (hContL u hu) hu trivial)
+                (acbVal_int_contains _) trivial
             · wp_unfold; fbranch _h2 hbad2
               · have hm8cb := sep_mono (P := AcbAt st1 cb
                     (.ball (RatBall.point ((P[(iv - 1#64).toNat]'hiv'Lt : Int) : Rat)),
@@ -454,19 +449,18 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
           · have hPiz : P[(iv - 1#64).toNat]'hiv'Lt = 0 := by
               rw [hCz] at hDenI
               exact BigInt.Denotes.eq_unique hDenI (BigInt.Denotes.zero st1)
-            refine hJ () m5 ⟨st1, vmul, hStep01, ?_, ?_,
+            refine hJ () m5 ⟨st1, vmul, hStep01, ?_,
               by unfold CaSubRest; framecalc using hm5⟩
-            · intro u hu
-              rw [evalZPolyC_horner_step P (iv - 1#64).toNat hiv'Lt u, hPiz,
-                  show (iv - 1#64).toNat + 1 = iv.toNat by omega]
-              have hadd0 : CComplex.cAdd (CComplex.cMul (evalZPolyC (P.drop iv.toNat) u) u)
-                  (CReal.ofRat ((0 : Int) : Rat), 0) =
-                  CComplex.cMul (evalZPolyC (P.drop iv.toNat) u) u := by
-                rw [show ((0 : Int) : Rat) = 0 from rfl, CReal.ofRat_zero]
-                exact cAdd_zero_pair _
-              rw [hadd0]
-              exact hMulCont _ _ (hContL u hu) hu trivial
-            · intro hzr; exact hMulReal (hRealL hzr) hzr
+            intro u hu
+            rw [evalZPolyC_horner_step P (iv - 1#64).toNat hiv'Lt u, hPiz,
+                show (iv - 1#64).toNat + 1 = iv.toNat by omega]
+            have hadd0 : CComplex.cAdd (CComplex.cMul (evalZPolyC (P.drop iv.toNat) u) u)
+                (CReal.ofRat ((0 : Int) : Rat), 0) =
+                CComplex.cMul (evalZPolyC (P.drop iv.toNat) u) u := by
+              rw [show ((0 : Int) : Rat) = 0 from rfl, CReal.ofRat_zero]
+              exact cAdd_zero_pair _
+            rw [hadd0]
+            exact hMulCont _ _ (hContL u hu) hu trivial
         · wp_unfold; fbranch _h0 hbad0
           · obtain ⟨hok, hm6⟩ := hRelBoth st1
               (AcbSlot res ⋆ CaEvalZPolyFrame st pPtr zPtr P vz R) m5
@@ -518,7 +512,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
             (storeMem m5 i64 (L.arenaPtr + 8#64) (BitVec.ofNat 64 ar.top)) :=
           sep_mono (P := CaEvalZPolyFrame st pPtr zPtr P vz R) (P' := R)
             (fun _ h => h.2.2) (by framecalc using hm6)
-        refine (hQ 1#64 stl vacc _ (Or.inr rfl) hStepL).1 rfl ?_ hRealL
+        refine (hQ 1#64 stl vacc _ (Or.inr rfl) hStepL).1 rfl ?_
           (by framecalc using hRR)
         intro u hu; simpa [hiv0] using hContL u hu
     · refine hJ (BitVec.ofNat 64 P.length - 1#64) m4
@@ -526,7 +520,7 @@ theorem ca_eval_fmpz_poly_acb_wp (Γ : Env)
               .ball (RatBall.point 0)),
          CaPoolStep.refl hst,
          by rw [hi0BV, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hi0Lt,
-         ?_, fun _ => caAcbIsReal_point_zero _, hm4a⟩
+         ?_, hm4a⟩
       intro u _
       rw [hi0BV, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
       rw [evalZPolyC_drop_last P hPne u]
@@ -771,12 +765,12 @@ private theorem ca_qqbar_refine_ov_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     {vz vzl vm1m2 vpm vdpz vstep vnxt : AcbVal} {mD4 : Mem 64}
     {J : Cont [i64]}
     (hAcbOv : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec)
+    (hAcbIsReal : Γ.Has "acb_is_real" CaDeps.acbIsRealSpec)
     (hAcbSet : Γ.Has "acb_set" CaDeps.acbSetReadsSpec)
     (hStepD4 : CaPoolStep stD st4) (hStep24 : CaPoolStep st2 st4) (hitLt8 : it.toNat < 8)
     (hRootL : ∀ r : CComplex, evalZPolyC P r = (0, 0) → vz.contains r → vzl.contains r)
     (hRealL : caAcbIsReal vz = true → caAcbIsReal vzl = true)
     (hNxtRoot : ∀ r : CComplex, evalZPolyC P r = (0, 0) → vz.contains r → vnxt.contains r)
-    (hNxtReal : caAcbIsReal vz = true → caAcbIsReal vnxt = true)
     (hmD4 : (CaArbCtxPtrs L.arbPtr L.poolPtr L.scrPtr L.scrCap st4 ⋆ AcbAt st4 nxt vnxt ⋆
       (AcbAt st3 step vstep ⋆ AcbAt st2 pm vpm ⋆ AcbAt st2 dpz vdpz ⋆
        AcbAt st2 mid vm1m2 ⋆ AcbAt st2 zPtr vzl ⋆ cell64 ctx L.polyPtr ⋆
@@ -807,8 +801,25 @@ private theorem ca_qqbar_refine_ov_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
           Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
             (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
           Expr.jnz (Arg.var p.fst)
-            (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
-              (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js.fst ())
+            (Expr.group (sig := [[]])
+              (fun _ => Blocks.cons (fun _ => Expr.jump Js.fst ()) Blocks.nil)
+              (fun Js3 =>
+                Expr.call (as := [i64]) (bs := [i64]) "acb_is_real" (Arg.var zPtr, ()) fun p =>
+                Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
+                  (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
+                Expr.jnz (Arg.var p.fst)
+                  (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
+                    (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js3.fst ())
+                  (Expr.group (sig := [[]])
+                    (fun _ => Blocks.cons (fun _ => Expr.jump Js3.fst ()) Blocks.nil)
+                    (fun Js4 =>
+                      Expr.call (as := [i64]) (bs := [i64]) "acb_is_real" (Arg.var nxt, ()) fun p =>
+                      Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
+                        (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
+                      Expr.jnz (Arg.var p.fst)
+                        (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
+                          (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js4.fst ())
+                        (Expr.jump Js4.fst ())))))
             (Expr.jump Js.fst ()))) mD4 := by
   have hIt1 : (it + 1#64).toNat = it.toNat + 1 := by
     rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
@@ -858,7 +869,7 @@ private theorem ca_qqbar_refine_ov_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
          (acbAt_to_acbReads (by framecalc using h2 : (AcbAt st2 zPtr vzl ⋆ _) m2)),
        h2⟩⟩
   refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, vnxt, vzl, _, hStepD4.1, hPreOv,
-    fun rcOv st5 mD5 _ hStep5 _ _ hmD5 => ?_⟩
+    fun rcOv st5 mD5 _ hStep5 _ hmD5 => ?_⟩
   have hStepD5 := CaPoolStep.trans hStepD4 hStep5
   have hStep25 := CaPoolStep.trans hStep24 hStep5
   have hmD5c : (AcbAt st5 zPtr vzl ⋆ AcbAt st5 nxt vnxt ⋆
@@ -887,44 +898,78 @@ private theorem ca_qqbar_refine_ov_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
       (by framecalc using s5 : (AcbAt st2 zPtr vzl ⋆ _) mD5)
     unfold CaSubRest; framecalc using s6
   wp_unfold
+  let InvOv : Tup Val [] → Mem 64 → Prop := fun _ mJ =>
+    ∃ (stJ : PoolState) (vzl' : AcbVal),
+      CaPoolStep stD stJ ∧
+      (∀ r : CComplex, evalZPolyC P r = (0, 0) → vz.contains r → vzl'.contains r) ∧
+      (caAcbIsReal vz = true → caAcbIsReal vzl' = true) ∧
+      (FlintArenaAt L.arenaPtr arD ⋆
+       WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
+       AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆ AcbSlot step ⋆ AcbSlot nxt ⋆
+       MemDom ar.retired ⋆ CaSubRest L ctx stJ ⋆ AcbAt stJ zPtr vzl' ⋆
+       CaRefineFrame st pPtr P R) mJ
   fbranch hOvNe hOvZ
-  · refine wp_call_spec hAcbSet ?_; dsimp only [vals, Arg.val]
-    have hmD5z := sep_mono (P := AcbAt st5 zPtr vzl) (P' := AcbSlot zPtr)
-      (fun _ h => acbAt_to_acbSlot h)
-      (by framecalc using hmD5c : (AcbAt st5 zPtr vzl ⋆ _) mD5)
-    have hZNeNxt : zPtr ≠ nxt := acbSlot_ne_acbAt (by framecalc using hmD5z :
-      (AcbSlot zPtr ⋆ AcbAt st5 nxt vnxt ⋆
-       (AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆ AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
-        WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆ MemDom ar.retired ⋆
-        CaSubRest L ctx st5 ⋆ CaRefineFrame st pPtr P R)) mD5)
-    have hPreSetZ : (AcbSlot zPtr ⋆
-        (fun mR => AcbReads st5 mR nxt vnxt ∧
-          (AcbAt st5 nxt vnxt ⋆ AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆
-           AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
-           WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
-           MemDom ar.retired ⋆ CaSubRest L ctx st5 ⋆
-           CaRefineFrame st pPtr P R) mR)) mD5 := by
-      have hsp : (AcbSlot zPtr ⋆
-          (AcbAt st5 nxt vnxt ⋆ (AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆
-           AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
-           WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
-           MemDom ar.retired ⋆ CaSubRest L ctx st5 ⋆
-           CaRefineFrame st pPtr P R))) mD5 := by framecalc using hmD5z
-      obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hsp
-      exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1,
-        ⟨acbAt_to_acbReads h2, by framecalc using h2⟩⟩
-    refine ⟨st5, vnxt, _, hStep5.1, by simpa [hZNeNxt] using hPreSetZ,
-      fun mD6 hmD6 => ?_⟩
-    have hmD6n := sep_mono (P := AcbAt st5 nxt vnxt) (P' := AcbSlot nxt)
-      (fun _ h => acbAt_to_acbSlot h)
-      (by framecalc using hmD6 : (AcbAt st5 nxt vnxt ⋆ _) mD6)
-    exact hNext () mD6 ⟨st5, vnxt, hStepD5, hNxtRoot, hNxtReal,
-      by framecalc using hmD6n⟩
+  · refine wp_join_group InvOv (fun _ _ mJ h => hNext () mJ h) (fun JNext3 hNext3 => ?_)
+    have hDoSet : ∀ {Jn : Cont []}, (∀ mJ, InvOv () mJ → Jn () mJ) →
+        (caAcbIsReal vz = true → caAcbIsReal vnxt = true) →
+        wp Γ Q X (.call (as := [i64, i64]) (bs := []) "acb_set"
+          (Arg.var zPtr, Arg.var nxt, ()) fun _ => .jump Jn ()) mD5 := by
+      intro Jn hJn hNxtReal
+      refine wp_call_spec hAcbSet ?_; dsimp only [vals, Arg.val]
+      have hmD5z := sep_mono (P := AcbAt st5 zPtr vzl) (P' := AcbSlot zPtr)
+        (fun _ h => acbAt_to_acbSlot h)
+        (by framecalc using hmD5c : (AcbAt st5 zPtr vzl ⋆ _) mD5)
+      have hZNeNxt : zPtr ≠ nxt := acbSlot_ne_acbAt (by framecalc using hmD5z :
+        (AcbSlot zPtr ⋆ AcbAt st5 nxt vnxt ⋆
+         (AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆ AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
+          WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆ MemDom ar.retired ⋆
+          CaSubRest L ctx st5 ⋆ CaRefineFrame st pPtr P R)) mD5)
+      have hPreSetZ : (AcbSlot zPtr ⋆
+          (fun mR => AcbReads st5 mR nxt vnxt ∧
+            (AcbAt st5 nxt vnxt ⋆ AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆
+             AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
+             WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
+             MemDom ar.retired ⋆ CaSubRest L ctx st5 ⋆
+             CaRefineFrame st pPtr P R) mR)) mD5 := by
+        have hsp : (AcbSlot zPtr ⋆
+            (AcbAt st5 nxt vnxt ⋆ (AcbSlot mid ⋆ AcbSlot pm ⋆ AcbSlot dpz ⋆
+             AcbSlot step ⋆ FlintArenaAt L.arenaPtr arD ⋆
+             WithDom (FmpzPolyAt stD dp (zPolyDeriv P)) dDp ⋆
+             MemDom ar.retired ⋆ CaSubRest L ctx st5 ⋆
+             CaRefineFrame st pPtr P R))) mD5 := by framecalc using hmD5z
+        obtain ⟨m1, m2, rfl, hd, h1, h2⟩ := sep_iff.mp hsp
+        exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1,
+          ⟨acbAt_to_acbReads h2, by framecalc using h2⟩⟩
+      refine ⟨st5, vnxt, _, hStep5.1, by simpa [hZNeNxt] using hPreSetZ,
+        fun mD6 hmD6 => ?_⟩
+      have hmD6n := sep_mono (P := AcbAt st5 nxt vnxt) (P' := AcbSlot nxt)
+        (fun _ h => acbAt_to_acbSlot h)
+        (by framecalc using hmD6 : (AcbAt st5 nxt vnxt ⋆ _) mD6)
+      exact hJn mD6 ⟨st5, vnxt, hStepD5, hNxtRoot, hNxtReal,
+        by framecalc using hmD6n⟩
+    refine wp_call_spec hAcbIsReal ?_; dsimp only [vals, Arg.val]
+    refine ⟨st5, vzl, _, hStep5.1, by framecalc using hmD5c, ?_⟩
+    dsimp only; wp_unfold
+    fbranch hZNotReal hZReal
+    · exact hDoSet (hNext3 ()) (fun hzr => by
+        have h1 := hRealL hzr; rw [h1] at hZNotReal; exact absurd hZNotReal (by decide))
+    · refine wp_join_group InvOv (fun _ _ mJ h => hNext3 () mJ h) (fun JNext4 hNext4 => ?_)
+      refine wp_call_spec hAcbIsReal ?_; dsimp only [vals, Arg.val]
+      refine ⟨st5, vnxt, _, hStep5.1, by framecalc using hmD5c, ?_⟩
+      dsimp only; wp_unfold
+      fbranch hNxtRealB hNxtNotReal
+      · refine hDoSet (hNext4 ()) (fun _ => ?_)
+        cases h : caAcbIsReal vnxt with
+        | true => rfl
+        | false => rw [h] at hNxtRealB; exact absurd rfl hNxtRealB
+      · have hmD5n := sep_mono (P := AcbAt st5 nxt vnxt) (P' := AcbSlot nxt)
+          (fun _ h => acbAt_to_acbSlot h)
+          (by framecalc using hmD5c : (AcbAt st5 nxt vnxt ⋆ _) mD5)
+        exact hNext4 () mD5 ⟨st5, vzl, hStepD5, hRootL, hRealL, by framecalc using hmD5n⟩
   · have hmD5n := sep_mono (P := AcbAt st5 nxt vnxt) (P' := AcbSlot nxt)
       (fun _ h => acbAt_to_acbSlot h)
       (by framecalc using hmD5c : (AcbAt st5 nxt vnxt ⋆ _) mD5)
-    exact hNext () mD5 ⟨st5, vzl, hStepD5, hRootL, hRealL,
-      by framecalc using hmD5n⟩
+    exact hNext () mD5 ⟨st5, vzl, hStepD5, hRootL, hRealL, by framecalc using hmD5n⟩
 
 private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {L : CaCtxLayout} {ctx zPtr pPtr dp mid pm dpz step nxt it wpPrec : BitVec 64}
@@ -935,16 +980,14 @@ private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     (hAcbDiv : Γ.Has "acb_div" CaDeps.acbDivSpec)
     (hAcbSub : Γ.Has "acb_sub" CaDeps.acbSubSpec)
     (hAcbOv : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec)
+    (hAcbIsReal : Γ.Has "acb_is_real" CaDeps.acbIsRealSpec)
     (hAcbSet : Γ.Has "acb_set" CaDeps.acbSetReadsSpec)
     (hStepD2 : CaPoolStep stD st2) (hitLt8 : it.toNat < 8)
     (hRootL : ∀ r : CComplex, evalZPolyC P r = (0, 0) → vz.contains r → vzl.contains r)
     (hRealL : caAcbIsReal vz = true → caAcbIsReal vzl = true)
-    (hrz2 : caArbIsExactZero vzl.2 = true → caArbIsExactZero vm2 = true)
     (hM0Z : vzl.contains (m0r, m0i)) (hM0Mid : AcbVal.contains (m0r, m0i) (vm1, vm2))
     (hPmCont : ∀ u : CComplex, AcbVal.contains u (vm1, vm2) → vpm.contains (evalZPolyC P u))
-    (hPmReal : caAcbIsReal (vm1, vm2) = true → caAcbIsReal vpm = true)
     (hDpzCont : ∀ u : CComplex, vzl.contains u → vdpz.contains (evalZPolyC (zPolyDeriv P) u))
-    (hDpzReal : caAcbIsReal vzl = true → caAcbIsReal vdpz = true)
     (hDpzNotZero : ¬ vdpz.contains (0, 0))
     (hmD2Ctx : (CaCtxSubPtrs L ctx st2 arD ⋆ AcbAt st2 dpz vdpz ⋆
       AcbAt st2 pm vpm ⋆ AcbAt st2 mid (vm1, vm2) ⋆ AcbAt st2 zPtr vzl ⋆
@@ -1002,8 +1045,27 @@ private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
                    Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
                      (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
                    Expr.jnz (Arg.var p.fst)
-                     (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
-                       (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js2.fst ())
+                     (Expr.group (sig := [[]])
+                       (fun _ => Blocks.cons (fun _ => Expr.jump Js2.fst ()) Blocks.nil)
+                       (fun Js3 =>
+                         Expr.call (as := [i64]) (bs := [i64]) "acb_is_real"
+                           (Arg.var zPtr, ()) fun p =>
+                         Expr.let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool (by decide),
+                           (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
+                         Expr.jnz (Arg.var p.fst)
+                           (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
+                             (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js3.fst ())
+                           (Expr.group (sig := [[]])
+                             (fun _ => Blocks.cons (fun _ => Expr.jump Js3.fst ()) Blocks.nil)
+                             (fun Js4 =>
+                               Expr.call (as := [i64]) (bs := [i64]) "acb_is_real"
+                                 (Arg.var nxt, ()) fun p =>
+                               Expr.let_ ⟨OpCode.cmp CmpOp.ne i64 Ty.bool (by decide),
+                                 (Arg.var p.fst, Arg.imm 0, ())⟩ fun p =>
+                               Expr.jnz (Arg.var p.fst)
+                                 (Expr.call (as := [i64, i64]) (bs := []) "acb_set"
+                                   (Arg.var zPtr, Arg.var nxt, ()) fun _ => Expr.jump Js4.fst ())
+                                 (Expr.jump Js4.fst ())))))
                      (Expr.jump Js2.fst ())))))) mD2 := by
   refine wp_join_group
     (fun _ mE => ∃ stE : PoolState, CaPoolStep stD stE ∧
@@ -1046,7 +1108,7 @@ private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
        acbAt_to_acbReads (by framecalc using h2 : (AcbAt st2 dpz vdpz ⋆ _) m2), h2⟩⟩
   refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st2, vpm, vdpz, _, hStepD2.1,
     by simpa [hStepNePm] using hPreDiv, fun rc3 st3 vstep mD3 hrc3 hStep3 =>
-      ⟨fun _ hDivCont hDivReal hmD3 => ?_, fun _ hmD3 => ?_⟩⟩
+      ⟨fun _ hDivCont hmD3 => ?_, fun _ hmD3 => ?_⟩⟩
   · have hStepD3 := CaPoolStep.trans hStepD2 hStep3
     wp_unfold; fbranch hbad3 _h3; · exact absurd hbad3 (by decide)
     have hldArb3 : loadVal mD3 i64 (ctx + 8#64) = some L.arbPtr :=
@@ -1085,7 +1147,7 @@ private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
          acbAt_to_acbReads (by framecalc using h2 : (AcbAt st3 step vstep ⋆ _) m2), h2⟩⟩
     refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st3, (vm1, vm2), vstep, _, hStep3.1,
       by simpa [hNxtNeMid] using hPreSub, fun rc4 st4 vnxt mD4 hrc4 hStep4 =>
-        ⟨fun _ hSubCont hSubReal hmD4 => ?_, fun _ hmD4 => ?_⟩⟩
+        ⟨fun _ hSubCont hmD4 => ?_, fun _ hmD4 => ?_⟩⟩
     · have hStepD4 := CaPoolStep.trans hStepD3 hStep4
       have hStep24 := CaPoolStep.trans hStep3 hStep4
       have hNxtRoot : ∀ r : CComplex, evalZPolyC P r = (0, 0) →
@@ -1094,13 +1156,9 @@ private theorem ca_qqbar_refine_divsub_wp {Γ : Env} {Q : Post [i64]} {X : XPost
           (hPmCont (m0r, m0i) hM0Mid) hDpzCont hDpzNotZero
           (fun u v hu hv hne => hDivCont u v hu hv hne)
           (fun u v hu hv => hSubCont u v hu hv trivial)
-      have hNxtReal : caAcbIsReal vz = true → caAcbIsReal vnxt = true := fun hzr0 => by
-        have h1 : caAcbIsReal vzl = true := hRealL hzr0
-        have hmidR : caAcbIsReal (vm1, vm2) = true := hrz2 h1
-        exact hSubReal hmidR (hDivReal (hPmReal hmidR) (hDpzReal h1))
       wp_unfold; fbranch hbad4 _h4; · exact absurd hbad4 (by decide)
-      exact ca_qqbar_refine_ov_wp hAcbOv hAcbSet hStepD4 hStep24 hitLt8
-        hRootL hRealL hNxtRoot hNxtReal hmD4 hBack
+      exact ca_qqbar_refine_ov_wp hAcbOv hAcbIsReal hAcbSet hStepD4 hStep24 hitLt8
+        hRootL hRealL hNxtRoot hmD4 hBack
     · wp_unfold; fbranch _h4 hbad4
       · have s1 := sep_mono (P := AcbAt st3 step vstep) (P' := AcbSlot step)
           (fun _ h => acbAt_to_acbSlot h)
@@ -1261,7 +1319,8 @@ theorem ca_qqbar_refine_acb_wp (Γ : Env)
     (hContZero : Γ.Has "acb_contains_zero" CaDeps.acbContainsZeroSpec)
     (hAcbDiv : Γ.Has "acb_div" CaDeps.acbDivSpec)
     (hAcbSub : Γ.Has "acb_sub" CaDeps.acbSubSpec)
-    (hAcbOv : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec) :
+    (hAcbOv : Γ.Has "acb_overlaps" CaDeps.acbOverlapsReadsSpec)
+    (hAcbIsReal : Γ.Has "acb_is_real" CaDeps.acbIsRealSpec) :
     ∀ xs m Q X, caQqbarRefineAcbFullSpec xs m Q X →
       Func.wp Γ ca_qqbar_refine_acb.body xs m Q X := by
   rintro ⟨ctx, zPtr, pPtr, prec, ⟨⟩⟩ m Q X ⟨L, st, ar, P, vz, R, hst, har, hm0, hQ⟩
@@ -1556,7 +1615,7 @@ theorem ca_qqbar_refine_acb_wp (Γ : Env)
               ⟨hPROf hStep0L.2 (by framecalc using h2),
                acbAt_to_acbReads (by framecalc using h2 : (AcbAt stl mid (vm1, vm2) ⋆ _) m2), h2⟩⟩
           refine ⟨L, stl, arD, P, (vm1, vm2), _, hStepL.1, hPolyD.2.2.1, hPreEv1,
-            fun rc1 st1 vpm mD1 hrc1 hStep1 => ⟨fun _ hPmCont hPmReal hmD1 => ?_, fun _ hmD1 => ?_⟩⟩
+            fun rc1 st1 vpm mD1 hrc1 hStep1 => ⟨fun _ hPmCont hmD1 => ?_, fun _ hmD1 => ?_⟩⟩
           · -- First eval succeeded (rc1 = 1); now call ca_eval_fmpz_poly_acb(ctx, dpz, dp, z, wp)
             have hStepD1 := CaPoolStep.trans hStepL hStep1
             wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
@@ -1587,7 +1646,7 @@ theorem ca_qqbar_refine_acb_wp (Γ : Env)
               exact sep_iff.mpr ⟨m1, m2, rfl, hd, h1, ⟨hDpR, hZR, h2⟩⟩
             refine ⟨L, st1, arD, zPolyDeriv P, vzl, _, hStep1.1, hPolyD.2.2.1, hPreEv2,
               fun rc2 st2 vdpz mD2 hrc2 hStep2 =>
-                ⟨fun _ hDpzCont hDpzReal hmD2 => ?_, fun _ hmD2 => ?_⟩⟩
+                ⟨fun _ hDpzCont hmD2 => ?_, fun _ hmD2 => ?_⟩⟩
             · -- Both evals succeeded! Check acb_contains_zero(ctx->poly->pool, dpz)
               have hStepD2 := CaPoolStep.trans hStepD1 hStep2
               have hStepL2 := CaPoolStep.trans hStep1 hStep2
@@ -1643,8 +1702,8 @@ theorem ca_qqbar_refine_acb_wp (Γ : Env)
                   by unfold CaCtxSubPtrs CaSubRest at *; framecalc using hSl3⟩
               · -- dpz does NOT contain zero!
                 have hDpzNotZero : ¬ vdpz.contains (0, 0) := hNz hCzZero
-                exact ca_qqbar_refine_divsub_wp hAcbDiv hAcbSub hAcbOv hAcbSet hStepD2 hitLt8
-                  hRootL hRealL hrz2 hM0Z hM0Mid hPmCont hPmReal hDpzCont hDpzReal hDpzNotZero
+                exact ca_qqbar_refine_divsub_wp hAcbDiv hAcbSub hAcbOv hAcbIsReal hAcbSet hStepD2
+                  hitLt8 hRootL hRealL hM0Z hM0Mid hPmCont hDpzCont hDpzNotZero
                   hmD2Ctx (fun stE mE hSE hmE => by
                     obtain ⟨hok, hmEnd⟩ := hRelD stE vzl mE hSE.2 hmE
                     wp_unfold; refine ⟨hok, ?_⟩

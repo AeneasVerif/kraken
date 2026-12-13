@@ -237,7 +237,7 @@ theorem ca_sqrt_rat_wp (Γ : Env)
         refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stS, arZ, csS, srE, .rat (q.den : Rat), _, hStep0Z.1, hStep0Z.2.2.1,
           hwfSr, trivial, hDivPre, fun rcD stD arD csD sr1 mD hrcD hStepD => ?_⟩
-        dsimp only; refine ⟨fun h1D hwfSr1 hscSr1 hDenSr1 _ hmD => ?_, fun h0D hmD => ?_⟩
+        dsimp only; refine ⟨fun h1D hwfSr1 hscSr1 hDenSr1 _ _ _ hmD => ?_, fun h0D hmD => ?_⟩
         · subst h1D; fbranch hbadD _hokD; · exact absurd hbadD (by decide)
           have hStep0D := CaStep.trans hStep0Z hStepD
           have hcsDWf : csD.Wf L :=
@@ -246,10 +246,7 @@ theorem ca_sqrt_rat_wp (Γ : Env)
                                                               Rat.natCast_inj.mp h; exact q.den_nz
                                                                 this
           have hSr1Den : caDen csD.toRef sr1 = some (cSqrt (CReal.ofRat q.abs), 0) := by
-            have h1 :=
-              (hDenSr1 (caFieldCompatible_of_scale_one hscSr (caFieldScale_zero hcsSWf))
-                (caFieldScale_zero hcsSWf)).1
-              _ (q.den : Rat) hDenSr rfl hDenRatNe
+            have h1 := hDenSr1 _ (q.den : Rat) hDenSr rfl hDenRatNe
             rw [h1]; congr 1
             have hdPosR : (0 : CReal) < CReal.ofRat (q.den : Rat) :=
               (cReal_ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr q.den_pos)
@@ -382,14 +379,14 @@ theorem ca_sqrt_rat_wp (Γ : Env)
               refine ⟨L, stI, arI, csI, sr1, icE, _, hStep0I.1, hStep0I.2.2.1,
                 caElemWf_mono_ctx hStepI.2.2.2.2.1 hwfSr1, hwfI, hMulPre,
                   fun rcM stM arM csM sr2 mM hrcM hStepM => ?_⟩
-              dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+              dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
               · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                 have hmM1 := sep_mono (P' := CaFullSlot ic) (fun _ h => caFullAt_to_caFullSlot h)
                   (by framecalc using hmM : (CaFullAt stI ic icE ⋆ _) mM)
                 refine hJcp mM
                   ⟨stM, arM, csM, sr2, CaStep.trans hStep0I hStepM, hwfM, hscM hscSrI hscI, ?_, by
                       framecalc using hmM1⟩
-                rw [(hDenM (caFieldCompatible_of_scale_one hscSrI hscI)).1 _ _
+                rw [hDenM _ _
                   (caDen_mono_ctx hcsDWf hStepI.2.2.2.2.1 hSr1Den) hDenI]
                 have hqNegR : CReal.ofRat q < 0 :=
                   by simpa [CReal.ofRat_zero] using (cReal_ofRat_lt_iff q 0).mpr hqNeg
@@ -708,7 +705,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
         framecalc using ht
       refine wp_call_spec hAcbSqrt ?_; dsimp only [vals, Arg.val]
       refine
-        ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vx, _, hStep01.1, hSqPre,
+        ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vx, _, hStep01.1, (fun _ h => by cases h), hSqPre,
           fun rc2 st2 vt m2 hrc2 hPS2 => ?_⟩
       dsimp only; refine ⟨fun h12 hContT hm2 => ?_, fun h02 hm2 => ?_⟩
       · subst h12; fbranch hbad2 _hok2; · exact absurd hbad2 (by decide)
@@ -812,7 +809,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
               (by framecalc using hSpA4)
             refine wp_call_spec hAcbOv ?_; dsimp only [vals, Arg.val]
             refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, vc, vt, _, hPS4.1, hOv1Pre,
-              fun ovPos st5 m5 hrc5 hPS5 hDisjPos _ hm5 => ?_⟩
+              fun ovPos st5 m5 hrc5 hPS5 hDisjPos hm5 => ?_⟩
             dsimp only; wp_unfold
             have hStep05 := CaStep.trans hStep04' (CaStep.of_pool hPS5 har4)
             have hm5Ctx := caCert_mono_ov1 (tb := tb) (cb := cb) (ncb := ncb) (m := m5) hPS5.2
@@ -827,7 +824,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
               (by framecalc using hSpA5)
             refine wp_call_spec hAcbOv ?_; dsimp only [vals, Arg.val]
             refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st5, caAcbNeg vc, vt, _, hPS5.1, hOv2Pre,
-              fun ovNeg st6 m6 hrc6 hPS6 _ _ hm6 => ?_⟩
+              fun ovNeg st6 m6 hrc6 hPS6 _ hm6 => ?_⟩
             dsimp only
             have hStep06 := CaStep.trans hStep05 (CaStep.of_pool hPS6 har4)
             have hm6Ctx := caCert_mono_ov2 (tb := tb) (cb := cb) (ncb := ncb) (m := m6) hPS6.2

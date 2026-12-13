@@ -424,7 +424,7 @@ theorem ca_simplify_logs_is_zero_wp (Γ : Env)
     refine ⟨L, st1, ar3, cs1, CaFullSlot ix ⋆ CaReadPre L st1 cs1 xPtr x R,
       hStep03.1, hStep03.2.2.1, by framecalc using hm3Sl, fun rcI stI arI csI icE mI hrcI hStepI =>
                                      ?_⟩
-    dsimp only; refine ⟨fun h1I hwfIc hscIc hDenIc hmI => ?_, fun h0I hmI => ?_⟩
+    dsimp only; refine ⟨fun h1I hwfIc _hscIc hDenIc hmI => ?_, fun h0I hmI => ?_⟩
     · subst h1I; fbranch hbadI _hokI; · exact absurd hbadI (by decide)
       have hStep0I := CaStep.trans hStep03 hStepI
       have hReadI : (CaCtxFullAt L ctx stI arI csI ⋆ CaFullSlot ix ⋆ CaFullAt stI ic icE ⋆
@@ -447,7 +447,7 @@ theorem ca_simplify_logs_is_zero_wp (Γ : Env)
       refine ⟨L, stI, arI, csI, icE, x, _, hStep0I.1, hStep0I.2.2.1, hwfIc,
         caElemWf_mono_ctx hStep0I.2.2.2.2.1 hwfX, hMulPre,
         fun rcM stM arM csM ixE mM hrcM hStepM => ?_⟩
-      dsimp only; refine ⟨fun h1M hwfIx hscIx hDenIx _ hmM => ?_, fun h0M hmM => ?_⟩
+      dsimp only; refine ⟨fun h1M hwfIx _hscIx hDenIx _ _ hmM => ?_, fun h0M hmM => ?_⟩
       · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
         have hStep0M := CaStep.trans hStep0I hStepM
         have hcsMWf : csM.Wf L := (caCtxFullAt_unpack
@@ -460,14 +460,9 @@ theorem ca_simplify_logs_is_zero_wp (Γ : Env)
             (fun _ ⟨hRd, hR⟩ => ⟨CaReadable.mono hStepM.2.1 hStepM.2.2.2.2.1 hRd, hR⟩)
             (by framecalc using h1 : (CaReadPre L stI csI xPtr x R ⋆ _) mM)
           framecalc using h2
-        have hIxDen : caFieldScale cs (caElemFieldIdx x) = 1 →
-            ∀ z : CComplex, caDen cs.toRef x = some z →
-              caDen csM.toRef ixE = some (CComplex.cMul (0, 1) z) := by
-          intro hscX z hz
-          have hscXI : caFieldScale csI (caElemFieldIdx x) = 1 := by
-            rw [caFieldScale_elem_mono hcsWf hStep0I.2.2.2.2.1 hwfX]; exact hscX
-          exact (hDenIx (caFieldCompatible_of_scale_one hscIc hscXI)).1 (0, 1) z hDenIc
-            (caDen_mono_ctx hcsWf hStep0I.2.2.2.2.1 hz)
+        have hIxDen : ∀ z : CComplex, caDen cs.toRef x = some z →
+            caDen csM.toRef ixE = some (CComplex.cMul (0, 1) z) := fun z hz =>
+          hDenIx (0, 1) z hDenIc (caDen_mono_ctx hcsWf hStep0I.2.2.2.2.1 hz)
         have hIZero : ∀ z : CComplex, CComplex.cMul (0, 1) z = (0, 0) → z = (0, 0) := by
           intro z h
           have h1 := congrArg Prod.fst h; have h2 := congrArg Prod.snd h
@@ -496,11 +491,9 @@ theorem ca_simplify_logs_is_zero_wp (Γ : Env)
           obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨_, hR⟩⟩ := sep_iff.mp hmF
           refine hQ rcC stC arF csC mC hrcC
             (CaStep.trans (CaStep.trans hStep0M hStepC) (CaStep.of_arena hStepC.1 harF hExtF))
-            (fun h1C hLN hscX z hz => ?_) (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
-          have hscXI : caFieldScale csI (caElemFieldIdx x) = 1 := by
-            rw [caFieldScale_elem_mono hcsWf hStep0I.2.2.2.2.1 hwfX]; exact hscX
-          exact hIZero z (hSoundC h1C (hStep0M.2.2.2.2.2.2 hLN) (hscIx hscIc hscXI)
-            (CComplex.cMul (0, 1) z) (hIxDen hscX z hz)))
+            (fun h1C hLN z hz => hIZero z (hSoundC h1C (hStep0M.2.2.2.2.2.2 hLN)
+              (CComplex.cMul (0, 1) z) (hIxDen z hz)))
+            (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩))
           (fun Jfb hJfb => ?_)
         refine ⟨fiIx, hldFiIx, ?_⟩
         fbranch hfi0 hfiNz
@@ -513,8 +506,8 @@ theorem ca_simplify_logs_is_zero_wp (Γ : Env)
             obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨_, hR⟩⟩ := sep_iff.mp hmF
             refine hQ 1#64 stM arF csM mM (Or.inr rfl)
               (CaStep.trans hStep0M (CaStep.of_arena hStep0M.1 harF hExtF))
-              (fun _ _ hscX z hz => ?_) (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
-            have hDenM := hIxDen hscX z hz
+              (fun _ _ z hz => ?_) (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
+            have hDenM := hIxDen z hz
             have hNotSp : spIx = 0#64 := by
               by_cases hsp : spIx = 0#64
               · exact hsp
@@ -572,7 +565,7 @@ theorem ca_check_is_zero_wp (Γ : Env)
     obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨_, hR⟩⟩ := sep_iff.mp hmF
     exact hQ 2#64 st' arF cs' m' (Or.inr (Or.inr rfl))
       (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))
-      (fun _ _ _ => ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
+      (fun _ _ => ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
       (fun _ => ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
       (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
   have hRdX : CaReads st m xPtr x := caReadable_to_caReads_full hm
@@ -596,11 +589,6 @@ theorem ca_check_is_zero_wp (Γ : Env)
         rw [hcsWf.2.2.2.2.1] at hget
         cases hget
       | special tag => exact absurd hx (hNotSpX tag)
-    have hScale1Of : (caFieldScale cs (caElemFieldIdx x) = 1 ∨ caElemFieldIdx x = 0) →
-        caFieldScale cs (caElemFieldIdx x) = 1 := fun h => by
-      rcases h with h1 | h0
-      · exact h1
-      · rw [h0]; exact caFieldScale_zero hcsWf
     refine ⟨L.polyPtr, caCtxFullAt_load_poly hm, L.arenaPtr, caCtxFullAt_load_arena hm, ?_⟩
     refine wp_ca_arena_alloc_opt (al := 144) hAlloc har rfl 144#64 rfl (by decide) hm
       (fun tmp ar1 m1 har1 hExt1 hm1 => ?_)
@@ -639,7 +627,7 @@ theorem ca_check_is_zero_wp (Γ : Env)
       refine ⟨L, st, arC, cs, x, AcbSlot ball ⋆ CaReadPre L st cs xPtr x R, hst, harC,
         caElemWf_to_reduceWf hwfX, by framecalc using hmCRed, fun rcR stR arR tmpE mR hrcR hPSR =>
                                         ?_⟩
-      dsimp only; refine ⟨fun h1R hwfTmp hscTmp hDenTmp _ hmR => ?_, fun h0R hmR => ?_⟩
+      dsimp only; refine ⟨fun h1R hwfTmp _hscTmp hDenTmp _ hmR => ?_, fun h0R hmR => ?_⟩
       · subst h1R; fbranch hbadR _hokR; · exact absurd hbadR (by decide)
         have hStep0R : CaStep st stR ar arR cs cs :=
           CaStep.of_poly ⟨hPSR.1, hPSR.2.1, hPSR.2.2.1,
@@ -683,7 +671,7 @@ theorem ca_check_is_zero_wp (Γ : Env)
                     exact hne this
                 exact hQ rc stR arF cs mR (by rcases hrc with ⟨rfl, _⟩ | ⟨rfl, _⟩ <;> simp)
                   (CaStep.trans hStep0R (CaStep.of_arena hStep0R.1 harF hExtF))
-                  (fun _ z hz => hSound z hz)
+                  hSound
                   (fun h0 => let ⟨z, hz⟩ := hFi0Some h0; hSound z hz)
                   (sep_iff.mpr ⟨mCtx, mO, hu, hd, hCtx, hO⟩))
               (fun Jq hJq => by
@@ -695,24 +683,20 @@ theorem ca_check_is_zero_wp (Γ : Env)
           ·
             have hRetTrue : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState)
                 (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' →
-                (caFieldScale cs (caElemFieldIdx x) = 1 → ∀ z,
-                  caDen cs.toRef x = some z → z = (0, 0)) →
+                (∀ z, caDen cs.toRef x = some z → z = (0, 0)) →
                 (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaReadPre L st' cs' xPtr x R) m' →
                 Q (0#64, ()) m' := fun st' ar' cs' P m' hSt' hZ hm' => by
               obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := m') (P := P) hSt'.2.2.1
                 (by framecalc using hm')
               obtain ⟨mCtx, mO, hu, hd, hCtx, ⟨_, hO⟩⟩ := sep_iff.mp hmF
-              have hS : (caFieldScale cs (caElemFieldIdx x) = 1 ∨ caElemFieldIdx x = 0) →
-                  ∀ z, caDen cs.toRef x = some z → CaIsZeroSound cs'.toRef x .tTrue :=
-                    fun hsc z hz =>
-                ⟨fun _ =>
-                  by
-                    rw [hZ (hScale1Of hsc) z hz] at hz; exact caDen_mono_ctx hcsWf hSt'.2.2.2.2.1
-                                                          hz,
+              have hS : ∀ z, caDen cs.toRef x = some z → CaIsZeroSound cs'.toRef x .tTrue :=
+                fun z hz =>
+                ⟨fun _ => by
+                   rw [hZ z hz] at hz; exact caDen_mono_ctx hcsWf hSt'.2.2.2.2.1 hz,
                  fun h => nomatch h⟩
               exact hQ 0#64 st' arF cs' m' (Or.inl rfl)
                 (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF)) hS
-                (fun h0 => let ⟨z, hz⟩ := hFi0Some h0; hS (Or.inr h0) z hz)
+                (fun h0 => let ⟨z, hz⟩ := hFi0Some h0; hS z hz)
                 (sep_iff.mpr ⟨mCtx, mO, hu, hd, hCtx, hO⟩)
             have hRetFalse : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState)
                 (P : Mem 64 → Prop) (m' : Mem 64), CaStep st st' ar ar' cs cs' →
@@ -728,7 +712,7 @@ theorem ca_check_is_zero_wp (Γ : Env)
                  fun _ => ⟨z, caDen_mono_ctx hcsWf hSt'.2.2.2.2.1 hz, hNz z hz⟩⟩
               exact hQ 1#64 st' arF cs' m' (Or.inr (Or.inl rfl))
                 (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))
-                (fun _ z hz => hS z hz)
+                hS
                 (fun h0 => let ⟨z, hz⟩ := hFi0Some h0; hS z hz)
                 (sep_iff.mpr ⟨mCtx, mO, hu, hd, hCtx, hO⟩)
             -- Join after fast 64-bit Arb check (`if (ca_eval_acb(...) != 0) { if (acb_contains_zero
@@ -767,11 +751,9 @@ theorem ca_check_is_zero_wp (Γ : Env)
               · have hrcEq1 : rcS = 1#64 := by
                   rcases hrcS with rfl | rfl; exact absurd rfl hSimpNz; rfl
                 refine hRetTrue stS arS csS (CaFullAt stS tmp tmpE ⋆ AcbSlot ball) mS hStep0S
-                  (fun hscX z hz => ?_) (by framecalc using hmS')
-                have hscTmpA : caFieldScale csA (caElemFieldIdx tmpE) = 1 := by
-                  rw [caFieldScale_elem_mono hcsWf hStepA.2.2.2.2.1 hwfTmp]; exact hscTmp hscX
-                exact hSoundS hrcEq1 (hStepA.2.2.2.2.2.2 hLN) hscTmpA z
-                  (caDen_mono_ctx hcsWf hStepA.2.2.2.2.1 (hDenTmp z hz))
+                  (fun z hz => hSoundS hrcEq1 (hStepA.2.2.2.2.2.2 hLN) z
+                    (caDen_mono_ctx hcsWf hStepA.2.2.2.2.1 (hDenTmp z hz)))
+                  (by framecalc using hmS')
               · -- Adaptive precision-doubling loop (`prec = 128; while (prec <= ctx->prec_limit)`)
                 refine wp_join_state1 (α := BitVec 64 × PoolState × CaCtxState)
                   (proj := fun s => s.1)
@@ -969,7 +951,7 @@ theorem ca_check_equal_wp (Γ : Env)
     obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨_, _, hR⟩⟩ := sep_iff.mp hmF
     exact hQ 2#64 st' arF cs' m' (Or.inr (Or.inr rfl))
       (CaStep.trans hSt' (CaStep.of_arena hSt'.1 harF hExtF))
-      (fun _ _ _ _ _ _ => ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
+      (fun _ _ _ _ => ⟨fun h => absurd h (by decide), fun h => absurd h (by decide)⟩)
       (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
   have hRdX : CaReads st m xPtr x := by
     obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨hRx, _, hR⟩⟩ := sep_iff.mp hm
@@ -1001,7 +983,7 @@ theorem ca_check_equal_wp (Γ : Env)
         refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
         refine ⟨L, st, ar1, cs, x, y, _, hst, har1, hwfX, hwfY, hSubPre,
           fun rcS stS arS csS diffE mS hrcS hStepS => ?_⟩
-        dsimp only; refine ⟨fun h1S hwfDiff hscDiff hDenDiff _ hmS => ?_, fun h0S hmS => ?_⟩
+        dsimp only; refine ⟨fun h1S hwfDiff _hscDiff hDenDiff _ hmS => ?_, fun h0S hmS => ?_⟩
         · subst h1S; fbranch hbadS _hokS; · exact absurd hbadS (by decide)
           have hStep0S := CaStep.trans (CaStep.of_arena hst har1 hExt1) hStepS
           have hZPre : (CaCtxFullAt L ctx stS arS csS ⋆
@@ -1022,11 +1004,11 @@ theorem ca_check_equal_wp (Γ : Env)
           obtain ⟨mCtx, mR, hu, hd, hCtx, ⟨_, _, hR⟩⟩ := sep_iff.mp hmF
           have hStep0F :=
             CaStep.trans (CaStep.trans hStep0S hStepZ) (CaStep.of_arena hStepZ.1 harF hExtF)
-          refine hQ rcZ stZ arF csZ mZ hrcZ hStep0F (fun hscX hscY zx zy hzx hzy => ?_)
+          refine hQ rcZ stZ arF csZ mZ hrcZ hStep0F (fun zx zy hzx hzy => ?_)
             (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
           have hDiffDen : caDen csS.toRef diffE = some (CComplex.cSub zx zy) :=
-            hDenDiff (caFieldCompatible_of_scale_one hscX hscY) zx zy hzx hzy trivial
-          have hSZ := hSoundZ (Or.inl (hscDiff hscX hscY)) (CComplex.cSub zx zy) hDiffDen
+            hDenDiff zx zy hzx hzy trivial
+          have hSZ := hSoundZ (CComplex.cSub zx zy) hDiffDen
           have hzx' := caDen_mono_ctx hcsWf hStep0F.2.2.2.2.1 hzx
           have hzy' := caDen_mono_ctx hcsWf hStep0F.2.2.2.2.1 hzy
           have hDiffDen' := caDen_mono_ctx (caCtxFullAt_unpack (by framecalc using hmS :

@@ -175,13 +175,29 @@ theorem cSqrt_div_pos {a b : CReal} (ha : 0 ≤ a) (hb : (0 : CReal) < b) :
     grind
   rw [h1, cSqrt_mul_self ha, cSqrt_mul_self hb.1]
 
-theorem caQqbarQSep_of_qqbarQSep {P : FmpzPoly} {z : CComplex} {b : AcbVal}
-    (h : QqbarQSep P z b) : CaQqbarQSep P z b := by
-  obtain ⟨br, bi, rfl, hCont, hSep⟩ := h
-  refine ⟨br, bi, rfl, hCont, fun w hpw hne => ?_⟩
-  rcases hSep w hpw hne with h1 | h2
-  · left; exact h1
-  · right; exact h2
+theorem caQqbarQSep_sqrt_pos {d : Int} {vr : ArbVal} (hd : 1 ≤ d)
+    (hCont : vr.contains (cSqrt (CReal.ofRat (d : Rat))))
+    (hPos : ∀ r : CReal, vr.contains r → (0 : CReal) < r) :
+    CaQqbarQSep [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0)
+      (vr, .ball (RatBall.point 0)) := by
+  have h0s : (0 : Rat) - 0 = 0 := by grind
+  have h0a : (0 : Rat) + 0 = 0 := by grind
+  refine ⟨⟨hCont, by simp only [ArbVal.contains, RatBall.point, CReal.inBall, h0s, h0a,
+      CReal.ofRat_zero]; exact ⟨CReal.le_refl _, CReal.le_refl _⟩⟩, fun w hw hEv => ?_⟩
+  have hw2 : w.2 = 0 := by
+    have := hw.2; simp only [ArbVal.contains, RatBall.point, CReal.inBall, h0s, h0a,
+      CReal.ofRat_zero] at this
+    exact CReal.le_antisymm this.2 this.1
+  have hw1Pos : (0 : CReal) < w.1 := hPos w.1 hw.1
+  have hdNN : (0 : CReal) ≤ CReal.ofRat (d : Rat) :=
+    (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
+  have hsNN : (0 : CReal) ≤ cSqrt (CReal.ofRat (d : Rat)) := cSqrt_nonneg _
+  have hEv1 := congrArg Prod.fst hEv
+  simp only [evalZPolyC, CComplex.cAdd, CComplex.cMul, hw2, Rat.intCast_neg, Rat.intCast_zero,
+    Rat.intCast_one, CReal.ofRat_neg, CReal.ofRat_zero, CReal.ofRat_one] at hEv1
+  have hsq : w.1 * w.1 = cSqrt (CReal.ofRat (d : Rat)) * cSqrt (CReal.ofRat (d : Rat)) := by
+    rw [cSqrt_mul_self hdNN]; grind
+  exact Prod.ext (CReal.eq_of_sq_eq hw1Pos.1 hsNN hsq) hw2
 
 theorem arbAt_to_slot_so {st : PoolState} {p : BitVec 64} {v : ArbVal} {m : Mem 64}
     (h : ArbAt st p v m) : ArbSlot p m := by
@@ -888,6 +904,7 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     (hNeg : Γ.Has "bi_neg" biNegOomSpec)
     (hArbSetZ : Γ.Has "arb_set_fmpz" arbSetFmpzSpec)
     (hArbSqrt : Γ.Has "arb_sqrt" CaDeps.arbSqrtSpec)
+    (hArbPos : Γ.Has "arb_is_positive" CaDeps.arbIsPositiveSpec)
     (hArbZero : Γ.Has "arb_zero" arbZeroSpec)
     (hSetQqbar : Γ.Has "ca_set_qqbar" caSetQqbarFullSpec) :
     ∀ xs m Q X,
@@ -1019,7 +1036,7 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     by
       simp only [show qd + 24 ≠ db from hNeQdDb, ↓reduceIte]; framecalc using hSpA,
                                                                 fun rcS st5 vr m6 hrcS hPS5 => ?_⟩
-  dsimp only; refine ⟨fun h1S hContS hRadS hm6 => ?_, fun h0S hm6 => ?_⟩
+  dsimp only; refine ⟨fun h1S hContS hm6 => ?_, fun h0S hm6 => ?_⟩
   · subst h1S; fbranch hbadS _hokS; · exact absurd hbadS (by decide)
     simp only [show qd + 24 ≠ db from hNeQdDb, ↓reduceIte] at hm6
     have hm6Ctx := hReA st5 _ m6 (by
@@ -1028,6 +1045,15 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
           (by framecalc using hm6 : (Fa st4 ⋆ _) m6)
       framecalc using s1)
     have hStep05 : CaStep st st5 ar ar3 cs cs := CaStep.trans hStep04 (CaStep.of_pool hPS5 har3)
+    -- `arb_is_positive(pool, qd + 24)`
+    wp_unfold
+    obtain ⟨Fp5, hSpP5, _, hReP5⟩ :=
+      caCtxFullAt_split_pool (by framecalc using hm6Ctx : (CaCtxFullAt L ctx st5 ar3 cs ⋆ _) m6)
+    refine wp_call_spec hArbPos ?_; dsimp only [vals, Arg.val]
+    refine ⟨st5, vr, _, hPS5.1, by framecalc using hSpP5, fun rcP hrcP hPos => ?_⟩
+    dsimp only; fbranch hPos0 hPosNz
+    · wp_unfold; exact hFail st5 ar3 cs _ m6 hStep05 (by framecalc using hm6Ctx)
+    have hrcP1 : rcP = 1#64 := by rcases hrcP with rfl | rfl; exact absurd rfl hPosNz; rfl
     -- `arb_zero(qd + 64)`
     wp_unfold
     refine wp_call_spec hArbZero ?_; dsimp only [vals, Arg.val]
@@ -1036,14 +1062,10 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
     -- Build `CaDeps.QqbarQSepAt st5 qd [-d, 0, 1] (cSqrt d, 0)`!
     have hdNN : (0 : CReal) ≤ CReal.ofRat (d : Rat) :=
       (CReal.ofRat_le_iff 0 _).mpr (Rat.intCast_nonneg.mpr (by omega))
-    have hdGe1R : (1 : Rat) ≤ (d : Rat) := by simpa using Rat.intCast_le_intCast.mpr hdGe1
-    obtain ⟨br, hvrEq, hbrRad⟩ := hRadS (RatBall.point (d : Rat)) (by decide) rfl rfl hdGe1R hdNN
-    have hMemBr : CReal.inBall (cSqrt (CReal.ofRat (d : Rat))) br := by
-      have hc := hContS (CReal.ofRat (d : Rat)) (ArbVal.contains_point _) hdNN
-      rw [hvrEq] at hc; exact hc
     have hQSep : CaQqbarQSep [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0)
-      (.ball br, .ball (RatBall.point 0)) :=
-      caQqbarQSep_of_qqbarQSep (qqbarQSep_sqrt_pos hdGe1 hMemBr (by grind))
+      (vr, .ball (RatBall.point 0)) :=
+      caQqbarQSep_sqrt_pos hdGe1
+        (hContS (CReal.ofRat (d : Rat)) (ArbVal.contains_point _) hdNN) (hPos hrcP1)
     have hRoot : evalZPolyC [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0) = (0, 0) := by
       simp only [evalZPolyC]
       have hsq : cSqrt (CReal.ofRat (d : Rat)) * cSqrt (CReal.ofRat (d : Rat)) =
@@ -1076,8 +1098,7 @@ theorem ca_sqrt_squarefree_int_wp (Γ : Env)
         ((FmpzPolyAt st5 qd [-d, 0, 1] ⋆
           (ArbAt st5 (qd + 24#64) vr ⋆ ArbAt st5 (qd + 64#64) (.ball (RatBall.point 0)))) ⋆ _) m7)
       have hQq : CaDeps.QqbarQSepAt st5 qd [-d, 0, 1] (cSqrt (CReal.ofRat (d : Rat)), 0) mQ := by
-        refine ⟨(.ball br, .ball (RatBall.point 0)), by simp, hRoot, hQSep, ?_⟩
-        rw [hvrEq] at hQ1
+        refine ⟨(vr, .ball (RatBall.point 0)), by simp, hRoot, hQSep, ?_⟩
         unfold AcbAt
         simp only [BitVec.add_assoc, show (24#64 : BitVec 64) + 40#64 = 64#64 by decide]
         exact hQ1
@@ -1596,7 +1617,7 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
       refine ⟨L, stS, arS, csS, accE, facE, _, hStep0S.1, hStep0S.2.2.1,
         caElemWf_mono_ctx hcsPS hwfAcc, hwfF, hMulPre,
         fun rcM stM2 arM2 csM2 acc1 mM2 hrcM hStepM2 => ?_⟩
-      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM2 => ?_, fun h0M hmM2 => ?_⟩
+      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM2 => ?_, fun h0M hmM2 => ?_⟩
       · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
         have hmM2' := sep_mono (P' := CaFullSlot fac) (fun _ h => caFullAt_to_caFullSlot h)
           (by framecalc using hmM2 : (CaFullAt stS fac facE ⋆ _) mM2)
@@ -1606,7 +1627,7 @@ private theorem caSqrtPosInt_div_step (Γ : Env)
         refine hJodd mM2 ⟨radZ * (p : Int), stM2, arM2, csM2, acc1, hradMul1, hProdOdd,
           CaStep.trans hStep0S hStepM2, PoolState.Extends.trans hStepS.2.1 hStepM2.2.1,
           hwfM, hscM hscAccS hscF, ?_, by framecalc using hmM2'⟩
-        rw [(hDenM (caFieldCompatible_of_scale_one hscAccS hscF)).1 _ _
+        rw [hDenM _ _
           (caDen_mono_ctx hcsPWf hcsPS hDenAcc) hDenF, caSqrtPosInt_odd_mul_den hradGe1]
       · subst h0M; fbranch _hokM hbadM
         · wp_unfold
@@ -1812,7 +1833,7 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
           refine wp_call_spec hCaMul ?_; dsimp only [vals, Arg.val]
           refine ⟨L, stE, arZ, csE, accE', .rat (sqZ' : Rat), _, hStep0Z.1, hStep0Z.2.2.1,
             hwfAE, trivial, hMulPre, fun rcM stM arM csM xrM mM hrcM hStepM => ?_⟩
-          dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+          dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
           · subst h1M; wp_unfold
             obtain ⟨arF, harF, hExtF, hmF⟩ := caCtxFullAt_retire_any (m := mM)
               (P := CaFullAt stE acc accE' ⋆ CaFullAt stE fac (.rat (sqZ' : Rat)) ⋆
@@ -1821,8 +1842,7 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
               (CaStep.trans (CaStep.trans hStep0Z hStepM) (CaStep.of_arena hStepM.1 harF hExtF))).1
                 rfl
               hwfM (hscM hscAE (caFieldScale_zero hcsEWf)) ?_ (by framecalc using hmF)
-            rw [(hDenM (caFieldCompatible_of_scale_one hscAE (caFieldScale_zero hcsEWf))).1 _ _
-              hDenAE rfl]
+            rw [hDenM _ _ hDenAE rfl]
             congr 1; apply CComplex.ext
             · dsimp only [CComplex.cMul]
               have hsqNN : (0 : CReal) ≤ CReal.ofRat (sqZ' : Rat) :=
@@ -1936,7 +1956,7 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
               ⟨L, stS, arS, csS, accE, facE, _, hStep0S.1, hStep0S.2.2.1,
                 caElemWf_mono_ctx hcsPS hwfAcc, hwfF,
               hMulPre, fun rcM stM arM csM acc1 mM hrcM hStepM => ?_⟩
-            dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+            dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
             · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
               have hmM1 := sep_mono (P' := CaFullSlot fac) (fun _ h => caFullAt_to_caFullSlot h)
                 (by framecalc using hmM : (CaFullAt stS fac facE ⋆ _) mM)
@@ -1949,7 +1969,7 @@ theorem ca_sqrt_pos_int_wp (Γ : Env)
                    (PoolState.Extends.trans hPS1.2 (PoolState.Extends.trans hStepS.2.1 hStepM.2.1))
                      hDenSq,
                  CaStep.trans hStep0S hStepM, hwfM, hscM hscAccS hscF, ?_, by framecalc using hmM1⟩
-              rw [(hDenM (caFieldCompatible_of_scale_one hscAccS hscF)).1 _ _
+              rw [hDenM _ _
                 (caDen_mono_ctx hcsPWf hcsPS hDenAcc) hDenF]
               congr 1; apply CComplex.ext
               · dsimp only [CComplex.cMul]

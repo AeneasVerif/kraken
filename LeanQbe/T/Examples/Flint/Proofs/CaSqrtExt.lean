@@ -887,7 +887,7 @@ private theorem caSqrtDenest_case1 (Γ : Env)
                 refine ⟨L, stI, arI, csI, vE, icE, _, hStep0I.1, hStep0I.2.2.1,
                   caElemWf_mono_ctx hStepI.2.2.2.2.1 hwfV, hwfI, hMulPre,
                   fun rcM stM arM csM viE mM hrcM hStepM => ?_⟩
-                dsimp only; refine ⟨fun h1M hwfVI hscVI' hDenVI _ hmM => ?_, fun h0M hmM => ?_⟩
+                dsimp only; refine ⟨fun h1M hwfVI hscVI' hDenVI _ _ hmM => ?_, fun h0M hmM => ?_⟩
                 · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                   dsimp only [RestI] at hmM
                   have hStep0M := CaStep.trans hStep0I hStepM
@@ -919,7 +919,7 @@ private theorem caSqrtDenest_case1 (Γ : Env)
                       caComplexSqrt_real_nonneg hPNN]
                   have hDenVI' : caDen csM.toRef viE =
                     some (0, cSqrt (CReal.ofRat ((qc - qa) / 2))) := by
-                    rw [(hDenVI (caFieldCompatible_of_scale_one hscVI hscI)).1 _ _
+                    rw [hDenVI _ _
                       (caDen_mono_ctx hcsVWf hStepI.2.2.2.2.1 hDenV) hDenI,
                       caComplexSqrt_real_nonneg hMNN]
                     congr 1; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
@@ -1003,8 +1003,7 @@ private theorem caSqrtDenest_case1 (Γ : Env)
                         (by framecalc using hmS : (CaReadPre L stM csM xPtr x R ⋆ _) mS)
                       refine hJcert mS ⟨stS, arS, csS, resE, _, CaStep.trans hStep0M hStepS, hwfR,
                         hscR hscUM hscVIM, ?_, by framecalc using s1⟩
-                      rw [hDenR
-                        (caFieldCompatible_of_scale_one hscUM hscVIM) _ _ hDenU' hDenVI' trivial]
+                      rw [hDenR _ _ hDenU' hDenVI' trivial]
                       have hg := caSqrt_denest_gauss_sq hqcNN hNorm
                       simp only [hqbLt, ↓reduceIte] at hg
                       rw [← hg]; congr 1
@@ -1032,8 +1031,7 @@ private theorem caSqrtDenest_case1 (Γ : Env)
                         (by framecalc using hmA : (CaReadPre L stM csM xPtr x R ⋆ _) mA)
                       refine hJcert mA ⟨stA, arA, csA, resE, _, CaStep.trans hStep0M hStepA, hwfR,
                         hscR hscUM hscVIM, ?_, by framecalc using s1⟩
-                      rw [hDenR
-                        (caFieldCompatible_of_scale_one hscUM hscVIM) _ _ hDenU' hDenVI' trivial]
+                      rw [hDenR _ _ hDenU' hDenVI' trivial]
                       have hg := caSqrt_denest_gauss_sq hqcNN hNorm
                       simp only [hqbGe, ↓reduceIte] at hg
                       rw [← hg]; congr 1
@@ -1405,7 +1403,7 @@ private theorem caSqrtDenest_case2 (Γ : Env)
                     (by framecalc using hmS : (CaReadPre L stV csV xPtr x R ⋆ _) mS)
                   refine hJcert mS ⟨stS, arS, csS, resE, _, CaStep.trans hStep0V hStepS, hwfR,
                     hscR hscUV hscV, ?_, by framecalc using s1⟩
-                  rw [hDenR (caFieldCompatible_of_scale_one hscUV hscV) _ _ hDenU' hDenV' trivial]
+                  rw [hDenR _ _ hDenU' hDenV' trivial]
                   have hqp := caSqrtDenest_quad_principal hdNNR hqaPos hqcNN hHMNN hNorm
                   simp only [hqbLt, ↓reduceIte] at hqp
                   rw [← hqp]; congr 1; apply CComplex.ext <;> dsimp only [CComplex.cSub] <;> grind
@@ -1432,7 +1430,7 @@ private theorem caSqrtDenest_case2 (Γ : Env)
                     (by framecalc using hmA : (CaReadPre L stV csV xPtr x R ⋆ _) mA)
                   refine hJcert mA ⟨stA, arA, csA, resE, _, CaStep.trans hStep0V hStepA, hwfR,
                     hscR hscUV hscV, ?_, by framecalc using s1⟩
-                  rw [hDenR (caFieldCompatible_of_scale_one hscUV hscV) _ _ hDenU' hDenV' trivial]
+                  rw [hDenR _ _ hDenU' hDenV' trivial]
                   have hqp := caSqrtDenest_quad_principal hdNNR hqaPos hqcNN hHMNN hNorm
                   simp only [hqbGe, ↓reduceIte] at hqp
                   rw [← hqp]; congr 1; apply CComplex.ext <;> dsimp only [CComplex.cAdd] <;> grind

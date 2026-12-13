@@ -307,7 +307,7 @@ private theorem caSqrt_scale_nf_wp (Γ : Env)
     caElemWf_mono_ctx hStep04.2.2.2.2.1 hwfX, trivial, hMul1Pre,
     fun rcM1 stM1 arM1 csM1 rad1 mM1 hrcM1 hStepM1 => ?_⟩
   have hStep0M1 := CaStep.trans hStep05' hStepM1
-  dsimp only; refine ⟨fun h1M1 hwfR1 hscR1 hDenR1 _ hmM1 => ?_, fun h0M1 hmM1 => ?_⟩
+  dsimp only; refine ⟨fun h1M1 hwfR1 hscR1 hDenR1 _ _ hmM1 => ?_, fun h0M1 hmM1 => ?_⟩
   · subst h1M1; fbranch hbadM1 _hokM1; · exact absurd hbadM1 (by decide)
     have hcsM1Wf : csM1.Wf L := (caCtxFullAt_unpack
       (by framecalc using hmM1 : (CaCtxFullAt L ctx stM1 arM1 csM1 ⋆ _) mM1)).1
@@ -339,7 +339,7 @@ private theorem caSqrt_scale_nf_wp (Γ : Env)
     refine ⟨L, stM1, arM1, csM1, rad1, .rat ((xden : Int) : Rat), _, hStep0M1.1, hStep0M1.2.2.1,
       hwfR1, trivial, hMul2Pre, fun rcM2 stM2 arM2 csM2 rad2 mM2 hrcM2 hStepM2 => ?_⟩
     have hStep0M2 := CaStep.trans hStep0M1 hStepM2
-    dsimp only; refine ⟨fun h1M2 hwfR2 hscR2 hDenR2 _ hmM2 => ?_, fun h0M2 hmM2 => ?_⟩
+    dsimp only; refine ⟨fun h1M2 hwfR2 hscR2 hDenR2 _ _ hmM2 => ?_, fun h0M2 hmM2 => ?_⟩
     · subst h1M2; fbranch hbadM2 _hokM2; · exact absurd hbadM2 (by decide)
       wp_unfold
       have hcsM2Wf : csM2.Wf L := (caCtxFullAt_unpack
@@ -369,13 +369,11 @@ private theorem caSqrt_scale_nf_wp (Γ : Env)
         have hpos := Rat.natCast_pos.mpr hxDenPos; rw [Rat.intCast_natCast] at this; grind
       have hDenR1' : caDen csM1.toRef rad1 =
           some (CComplex.cMul zx (CReal.ofRat ((xden : Int) : Rat), 0)) :=
-        (hDenR1 (caFieldCompatible_of_scale_one hscXK (caFieldScale_zero hcsKWf))).1 _ _
-          (caDen_mono_ctx hcsWf hStep04.2.2.2.2.1 hDenX) rfl
+        hDenR1 _ _ (caDen_mono_ctx hcsWf hStep04.2.2.2.2.1 hDenX) rfl
       have hDenR2' : caDen csM2.toRef rad2 =
           some (CComplex.cMul (CComplex.cMul zx (CReal.ofRat ((xden : Int) : Rat), 0))
             (CReal.ofRat ((xden : Int) : Rat), 0)) :=
-        (hDenR2 (caFieldCompatible_of_scale_one (hscR1 hscXK (caFieldScale_zero hcsKWf))
-          (caFieldScale_zero hcsM1Wf))).1 _ _ hDenR1' rfl
+        hDenR2 _ _ hDenR1' rfl
       refine hJrad mM2 ⟨stM2, arM2, csM2, rad2, .rat ((xden : Int) : Rat),
         (CReal.ofRat ((xden : Int) : Rat), 0), _, hStep0M2, hwfR2, trivial,
         hscR2 (hscR1 hscXK (caFieldScale_zero hcsKWf)) (caFieldScale_zero hcsM1Wf),

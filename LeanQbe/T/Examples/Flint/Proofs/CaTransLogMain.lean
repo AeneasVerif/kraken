@@ -72,7 +72,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
     {Q : Post [i64]} {X : XPost} {m0 : Mem 64} {Jnext : Cont []}
     (isAdd : Bool)
     (hStep0 : CaStep st st0 ar ar0 cs cs0)
-    (hwfX0 : CaElemWf cs0 x) (hscX0 : caFieldScale cs0 (caElemFieldIdx x) = 1)
+    (hwfX0 : CaElemWf cs0 x) (_hscX0 : caFieldScale cs0 (caElemFieldIdx x) = 1)
     (hDenX0 : caDen cs0.toRef x = some zx)
     (hwfIc : CaElemWf cs0 icE) (hscIc : caFieldScale cs0 (caElemFieldIdx icE) = 1)
     (hDenIc : caDen cs0.toRef icE = some (0, 1))
@@ -173,7 +173,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       exact hJnext stD arD csD P0 mD hStep0D hStepD.2.2.2.2.1 hStepD.2.1 (by framecalc using hmD2)
     subst h1D; fbranch _hokD hbadD; rotate_left; · exact absurd hbadD (by decide)
     have hDenD' : caDen csD.toRef diffE = some (CComplex.cAdd zx (0, 1)) :=
-      hDenD (caFieldCompatible_of_scale_one hscX0 hscIc) _ _ hDenX0 hDenIc trivial
+      hDenD _ _ hDenX0 hDenIc trivial
     have hmD1 := sep_mono (P' := CaFullAt stD ic icE) (fun _ h => CaFullAt.mono hStepD.2.1 h)
       (by framecalc using hmD : (CaFullAt st0 ic icE ⋆ _) mD)
     have hmD2 := sep_mono (P' := CaUnaryPre L stD csD resPtr xPtr x R)
@@ -259,7 +259,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       refine ⟨L, stP, arP, csP, piE, icE, _, hStep0P.1, hStep0P.2.2.1, hwfP, hwfIcP, hMulPre,
         fun rcM stM arM csM picM mM hrcM hStepM => ?_⟩
       have hStep0M := CaStep.trans hStep0P hStepM
-      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
       rotate_left
       · subst h0M; fbranch _hok hbad
         · wp_unfold; exact hFail stM arM csM _ mM hStep0M (by framecalc using hmM)
@@ -267,8 +267,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
       have hscM' := hscM hscP hscIcP
       have hDenM' : caDen csM.toRef picM = some (0, cPi) := by
-        have h1 := (hDenM (caFieldCompatible_of_scale_one hscP hscIcP)).1 _ _
-          hDenP (caDen_mono_ctx hcs0Wf hExt0P hDenIc)
+        have h1 := hDenM _ _ hDenP (caDen_mono_ctx hcs0Wf hExt0P hDenIc)
         rw [h1]; apply congrArg some; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
       have hNegPre : (CaCtxFullAt L ctx stM arM csM ⋆ CaUnaryPre L stM csM pic pic picM
           (CaFullAt stP ic icE ⋆ CaFullAt stD diff (.rat qD) ⋆ CaFullSlot resPtr ⋆ R ⋆ P0)) mM := by
@@ -327,7 +326,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       exact hJnext stD arD csD P0 mD hStep0D hStepD.2.2.2.2.1 hStepD.2.1 (by framecalc using hmD2)
     subst h1D; fbranch _hokD hbadD; rotate_left; · exact absurd hbadD (by decide)
     have hDenD' : caDen csD.toRef diffE = some (CComplex.cSub zx (0, 1)) :=
-      hDenD (caFieldCompatible_of_scale_one hscX0 hscIc) _ _ hDenX0 hDenIc trivial
+      hDenD _ _ hDenX0 hDenIc trivial
     have hmD1 := sep_mono (P' := CaFullAt stD ic icE) (fun _ h => CaFullAt.mono hStepD.2.1 h)
       (by framecalc using hmD : (CaFullAt st0 ic icE ⋆ _) mD)
     have hmD2 := sep_mono (P' := CaUnaryPre L stD csD resPtr xPtr x R)
@@ -413,7 +412,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       refine ⟨L, stP, arP, csP, piE, icE, _, hStep0P.1, hStep0P.2.2.1, hwfP, hwfIcP, hMulPre,
         fun rcM stM arM csM picM mM hrcM hStepM => ?_⟩
       have hStep0M := CaStep.trans hStep0P hStepM
-      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
       rotate_left
       · subst h0M; fbranch _hok hbad
         · wp_unfold; exact hFail stM arM csM _ mM hStep0M (by framecalc using hmM)
@@ -421,8 +420,7 @@ private theorem caLog_check_pm_i_wp (Γ : Env) (hT : CaTransLaws)
       subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
       have hscM' := hscM hscP hscIcP
       have hDenM' : caDen csM.toRef picM = some (0, cPi) := by
-        have h1 := (hDenM (caFieldCompatible_of_scale_one hscP hscIcP)).1 _ _
-          hDenP (caDen_mono_ctx hcs0Wf hExt0P hDenIc)
+        have h1 := hDenM _ _ hDenP (caDen_mono_ctx hcs0Wf hExt0P hDenIc)
         rw [h1]; apply congrArg some; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
       wp_unfold
       have hDivPre : (CaCtxFullAt L ctx stM arM csM ⋆ CaUnaryPre L stM csM resPtr pic picM

@@ -568,7 +568,7 @@ private theorem caMatDet_elim_rows (Γ : Env)
         hwfMZ _ (List.getElem_mem (l := mEsR) (n := row * n + col) (by omega)),
         hwfMZ _ (List.getElem_mem (l := mEsR) (n := col * n + col) (by omega)),
         hDivPre, fun rcD stD arD csD facE mD hrcD hStepD => ?_⟩
-      dsimp only; refine ⟨fun h1D hwfFac _ _ _ hmD => ?_, fun h0D hmD => ?_⟩
+      dsimp only; refine ⟨fun h1D hwfFac _ _ _ _ _ hmD => ?_, fun h0D hmD => ?_⟩
       · subst h1D; fbranch hbadD _hokD; · exact absurd hbadD (by decide)
         have hStep0D := CaStep.trans hStep0Z hStepD
         have hPLd : csD.precLim.toNat < 2 ^ 63 := by
@@ -666,7 +666,7 @@ private theorem caMatDet_elim_rows (Γ : Env)
             hStepK.1, hStepK.2.2.1, caElemWf_mono_ctx hcsDK hwfFac,
             hwfMK _ (List.getElem_mem (l := mEsK) (n := col * n + kk) (by omega)),
             hMPre, fun rc1 st1 ar1 cs1 pe m1 hrc1 hStep1 => ?_⟩
-          dsimp only; refine ⟨fun h11 hwfPe _ _ _ hm1 => ?_, fun h01 hm1 => ?_⟩
+          dsimp only; refine ⟨fun h11 hwfPe _ _ _ _ hm1 => ?_, fun h01 hm1 => ?_⟩
           · subst h11; fbranch hbad1 _hok1; · exact absurd hbad1 (by decide)
             wp_unfold
             rw [caTail_bv64_mul_add_nat (by omega) hn (by omega),
@@ -1349,7 +1349,7 @@ theorem ca_mat_det_wp (Γ : Env)
                   hStepSw.1, hStepSw.2.2.1, hwfAccP,
                   hwfSw _ (List.getElem_mem (l := mEsSw) (n := col * n + col) (by omega)),
                   hMulPre, fun rcM stM arM csM accM mM hrcM hStepM => ?_⟩
-                dsimp only; refine ⟨fun h1M hwfAccM _ _ _ hmM => ?_, fun h0M hmM => ?_⟩
+                dsimp only; refine ⟨fun h1M hwfAccM _ _ _ _ hmM => ?_, fun h0M hmM => ?_⟩
                 · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                   have hStep0M := CaStep.trans hStepSw hStepM
                   have hPLm : csM.precLim.toNat < 2 ^ 63 := by

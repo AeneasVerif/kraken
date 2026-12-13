@@ -951,7 +951,7 @@ theorem ca_mat_mul_wp (Γ : Env)
             refine ⟨L, stt, art, cst, esA[i * k + t]'(by omega), esB[t * c + j]'(by omega), _,
               hStepT.1, hStepT.2.2.1, hwfAe, hwfBe, hMulPre,
                 fun rcM stM arM csM pe mM hrcM hStepM => ?_⟩
-            dsimp only; refine ⟨fun h1M hwfPe hscPe hDenPe _ hmM => ?_, fun h0M hmM => ?_⟩
+            dsimp only; refine ⟨fun h1M hwfPe hscPe hDenPe _ _ hmM => ?_, fun h0M hmM => ?_⟩
             · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
               have hscPe' := hscPe hscAe hscBe
               have hmM' := caMatMul_mono_mul (Pack := Pack) (m := mM) hStepM.2.1 hPackMono
@@ -981,10 +981,10 @@ theorem ca_mat_mul_wp (Γ : Env)
                    fun hDA hDB => ?_⟩, hmA'⟩
                 obtain ⟨va, hva⟩ := hDA _ (List.getElem_mem (l := esA) (n := i * k + t) (by omega))
                 obtain ⟨vb, hvb⟩ := hDB _ (List.getElem_mem (l := esB) (n := t * c + j) (by omega))
-                have hpe := (hDenPe (caFieldCompatible_of_scale_one hscAe hscBe)).1 _ _
+                have hpe := hDenPe _ _
                   (caDen_mono_ctx hcsWf hStepT.2.2.2.2.1 hva)
                   (caDen_mono_ctx hcsWf hStepT.2.2.2.2.1 hvb)
-                rw [hDenA1 (caFieldCompatible_of_scale_one hscAccM hscPe') _ _
+                rw [hDenA1 _ _
                   (caDen_mono_ctx hcstWf hStepM.2.2.2.2.1 (hDenAcc hDA hDB)) hpe trivial]
                 simp only [dotWant, caCSum, List.getD_eq_getElem?_getD,
                   List.getElem?_eq_getElem (by omega : i * k + t < esA.length),

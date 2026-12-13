@@ -288,7 +288,7 @@ theorem ca_cos_wp (Γ : Env) (hT : CaTransLaws)
     refine ⟨L, st1, ar5, cs1, ix1, x, _, hStep05.1, hStep05.2.2.1, hwf1, hwfX1, hMulPre,
       fun rc2 st2 ar6 cs2 ix2 m6 hrc2 hStep2 => ?_⟩
     have hStep06 := CaStep.trans hStep05 hStep2
-    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 hSp2 hm6 => ?_, fun h02 hm6 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 _ hSp2 hm6 => ?_, fun h02 hm6 => ?_⟩
     · subst h12; fbranch hbad2 _hok2; · exact absurd hbad2 (by decide)
       have hm6Sl :=
         sep_mono (P' := CaFullSlot resPtr ⋆ R) (fun _ h => caTrans_unaryPre_to_caFullSlot h)
@@ -296,7 +296,7 @@ theorem ca_cos_wp (Γ : Env) (hT : CaTransLaws)
       have hsc2_1 := hsc2 hsc1 hscX1
       have hDef2 : (∃ z, caDen cs2.toRef ix2 = some z) ∨ ∃ tag, ix2 = .special tag := by
         rcases hDefOrSp with ⟨zx, hzx⟩ | hSp
-        · exact Or.inl ⟨_, (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
+        · exact Or.inl ⟨_, hDen2 _ _
             hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hzx)⟩
         · exact Or.inr (hSp2 (Or.inr hSp))
       -- 3. `ca_exp(ctx, e, ix)`
@@ -326,7 +326,7 @@ theorem ca_cos_wp (Γ : Env) (hT : CaTransLaws)
         refine ⟨L, st3, ar7, cs3, eE, _, hStep07.1, hStep07.2.2.1, hwfE, hInvPre,
           fun rc4 st4 ar8 cs4 eiE m8 hrc4 hStep4 => ?_⟩
         have hStep08 := CaStep.trans hStep07 hStep4
-        dsimp only; refine ⟨fun h14 hwfEi hscEi _ _ hDenEi hSpEi hm8 => ?_, fun h04 hm8 => ?_⟩
+        dsimp only; refine ⟨fun h14 hwfEi hscEi _ _ hDenEi _ hSpEi hm8 => ?_, fun h04 hm8 => ?_⟩
         · subst h14; fbranch hbad4 _hok4; · exact absurd hbad4 (by decide)
           have hscEi1 := hscEi hscE1
           have hcs3Wf : cs3.Wf L :=
@@ -381,14 +381,13 @@ theorem ca_cos_wp (Γ : Env) (hT : CaTransLaws)
                 (fun hSp => hSpR (hSpSum (Or.inl (hSpE (hSp2 (Or.inr hSp))))))
                 (by framecalc using hmF)
               have hIxEq : caDen cs2.toRef ix2 = some (-z.2, z.1) := by
-                have h := (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
-                  hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
+                have h := hDen2 _ _ hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
                 rwa [show CComplex.cMul (0, 1) z = (-z.2, z.1) by
                   apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind] at h
               rcases hDenE (-z.2, z.1) hIxEq ⟨hStep06.2.2.2.2.2.2 hLN, hsc2_1⟩ with hEEq | hESp
-              · rcases (hDenEi hscE1).1 _ hEEq (hT.caComplexExp_ne_zero _) with hEiEq | hEiSp
+              · rcases hDenEi _ hEEq (hT.caComplexExp_ne_zero _) with hEiEq | hEiSp
                 · left
-                  have hSumEq := hDenSum (caFieldCompatible_of_scale_one hscE4 hscEi1) _ _
+                  have hSumEq := hDenSum _ _
                     (caDen_mono_ctx hcs3Wf hStep4.2.2.2.2.1 hEEq) hEiEq trivial
                   have h2i : (BitVec.signExtend 64 (2 : BitVec 32)).toInt = 2 := by decide
                   have hD := hDenR _ hSumEq (fun h => by rw [h2i] at h; omega)
@@ -519,7 +518,7 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
     refine ⟨L, st1, ar6, cs1, ic1, x, _, hStep06.1, hStep06.2.2.1, hwf1, hwfX1, hMulPre,
       fun rc2 st2 ar7 cs2 ix2 m7 hrc2 hStep2 => ?_⟩
     have hStep07 := CaStep.trans hStep06 hStep2
-    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 hSp2 hm7 => ?_, fun h02 hm7 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 _ hSp2 hm7 => ?_, fun h02 hm7 => ?_⟩
     · subst h12; fbranch hbad2 _hok2; · exact absurd hbad2 (by decide)
       have hm7Sl :=
         sep_mono (P' := CaFullSlot resPtr ⋆ R) (fun _ h => caTrans_unaryPre_to_caFullSlot h)
@@ -527,7 +526,7 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
       have hsc2_1 := hsc2 hsc1 hscX1
       have hDef2 : (∃ z, caDen cs2.toRef ix2 = some z) ∨ ∃ tag, ix2 = .special tag := by
         rcases hDefOrSp with ⟨zx, hzx⟩ | hSp
-        · exact Or.inl ⟨_, (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
+        · exact Or.inl ⟨_, hDen2 _ _
             hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hzx)⟩
         · exact Or.inr (hSp2 (Or.inr hSp))
       -- 3. `ca_exp(ctx, e, ix)`
@@ -560,7 +559,7 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
         refine ⟨L, st3, ar8, cs3, eE, _, hStep08.1, hStep08.2.2.1, hwfE, hInvPre,
           fun rc4 st4 ar9 cs4 eiE m9 hrc4 hStep4 => ?_⟩
         have hStep09 := CaStep.trans hStep08 hStep4
-        dsimp only; refine ⟨fun h14 hwfEi hscEi _ _ hDenEi hSpEi hm9 => ?_, fun h04 hm9 => ?_⟩
+        dsimp only; refine ⟨fun h14 hwfEi hscEi _ _ hDenEi _ hSpEi hm9 => ?_, fun h04 hm9 => ?_⟩
         · subst h14; fbranch hbad4 _hok4; · exact absurd hbad4 (by decide)
           have hscEi1 := hscEi hscE1
           have hcs3Wf : cs3.Wf L :=
@@ -644,7 +643,7 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
               refine ⟨L, st6, ar11, cs6, diffE, ic2, _, hStep011.1, hStep011.2.2.1, hwfDiff6,
                 hwfIc2, hDivPre, fun rc7 st7 ar12 cs7 xr m12 hrc7 hStep7 => ?_⟩
               have hStep012 := CaStep.trans hStep011 hStep7
-              dsimp only; refine ⟨fun h17 hwfR hscR hDenR hSpR hm12 => ?_, fun h07 hm12 => ?_⟩
+              dsimp only; refine ⟨fun h17 hwfR hscR _ hDenR _ hSpR hm12 => ?_, fun h07 hm12 => ?_⟩
               · subst h17; wp_unfold
                 obtain ⟨arF, harF, hExtF, hmF⟩ :=
                   caCtxFullAt_retire_any (m := m12)
@@ -657,13 +656,12 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
                   (fun hSp => hSpR (Or.inl (hSpDiff (Or.inl (hSpE (hSp2 (Or.inr hSp)))))))
                   (by framecalc using hmF)
                 have hIxEq : caDen cs2.toRef ix2 = some (-z.2, z.1) := by
-                  have h := (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
-                    hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
+                  have h := hDen2 _ _ hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
                   rwa [show CComplex.cMul (0, 1) z = (-z.2, z.1) by
                     apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind] at h
                 rcases hDenE (-z.2, z.1) hIxEq ⟨hStep07.2.2.2.2.2.2 hLN, hsc2_1⟩ with hEEq | hESp
-                · rcases (hDenEi hscE1).1 _ hEEq (hT.caComplexExp_ne_zero _) with hEiEq | hEiSp
-                  · have hDiffEq := hDenDiff (caFieldCompatible_of_scale_one hscE4 hscEi1) _ _
+                · rcases hDenEi _ hEEq (hT.caComplexExp_ne_zero _) with hEiEq | hEiSp
+                  · have hDiffEq := hDenDiff _ _
                       (caDen_mono_ctx hcs3Wf hStep4.2.2.2.2.1 hEEq) hEiEq trivial
                     have h2i : (BitVec.signExtend 64 (2 : BitVec 32)).toInt = 2 := by decide
                     have h2iEq : caDen cs6.toRef ic2 = some (0, CReal.ofRat 2) := by
@@ -674,7 +672,7 @@ theorem ca_sin_wp (Γ : Env) (hT : CaTransLaws)
                         apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind] at h
                     have h2iNe : ((0 : CReal), CReal.ofRat 2) ≠ (0, 0) := fun h => by
                       have := (CReal.ofRat_inj (p := 2) (q := 0)).mp (congrArg Prod.snd h); grind
-                    rcases (hDenR (caFieldCompatible_of_scale_one hscDiff6 hscIc2_1) hscIc2_1).2.1
+                    rcases hDenR
                       _ _ (caDen_mono_ctx hcs5Wf hStep6.2.2.2.2.1 hDiffEq) h2iEq h2iNe with hEq |
                         hSp
                     · exact Or.inl (by rw [hEq, hT.caComplexSin_eq_exp])

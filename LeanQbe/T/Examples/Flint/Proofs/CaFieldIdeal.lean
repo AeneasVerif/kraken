@@ -1114,6 +1114,69 @@ private theorem ca_mpolyq_remap_pre_id {L : CaCtxLayout} {ctx out argPtr dstF : 
     sep_iff.mpr ⟨mC, mRest, hu, hd, hC, hRest'⟩
   dsimp only [PRem] at hPack; rw [sep_assoc]; exact hPack
 
+private theorem ca_arg_mpoly_remap_eval_id {cs : CaCtxState} {fi : Nat}
+    {es esS : List Nat} {idS : List FmpzMpoly} {ivS : Bool} {sS : Int} {vpS : FmpzPoly}
+    {Nx Dx outP : FmpzMpoly} (hesIn : ∀ i ∈ es, i < cs.exts.length)
+    (hgetF : cs.fields[fi]? = some (.mpoly esS idS ivS sS vpS))
+    (hSfWf : (CaFieldEntry.mpoly esS idS ivS sS vpS).Wf cs.exts)
+    (hSfSc : (CaFieldEntry.mpoly esS idS ivS sS vpS).scale = 1)
+    (hDxOne : Dx.terms = [⟨1, List.replicate Dx.nvars 0⟩])
+    (hEvR : ∀ extEnv : Nat → CComplex,
+      evalMpolyC outP (fun j => match (CaFieldEntry.mpoly es [] false 1 []).extIdxs[j]? with
+        | some e => extEnv e | none => (0, 0)) =
+      evalMpolyC Nx (fun v => match (CaFieldEntry.mpoly esS idS ivS sS vpS).extIdxs[v]? with
+        | some e => extEnv e | none => (0, 0))) :
+    ∀ z : CComplex, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z →
+      evalMpolyC outP ((CaFieldEntry.mpoly es [] false 1 []).toRef cs.exts).env = z := by
+  intro z hz
+  let sf : CaFieldEntry := .mpoly esS idS ivS sS vpS
+  let extEnv : Nat → CComplex := fun e =>
+    match cs.exts[e]? with | some ent => ent.kind.denote | none => (0, 0)
+  have hEnvD : ((CaFieldEntry.mpoly es [] false 1 []).toRef cs.exts).env =
+      fun j => match (CaFieldEntry.mpoly es [] false 1 []).extIdxs[j]? with
+        | some e => extEnv e | none => (0, 0) := by
+    funext j; unfold CaFieldRef.env CaFieldEntry.toRef CaFieldEntry.extIdxs
+    simp only [Bool.false_eq_true, ↓reduceIte, List.getElem?_map]
+    cases hj : es[j]? with
+    | none => rfl
+    | some e =>
+      have heLt : e < cs.exts.length := hesIn e (List.mem_of_getElem? hj)
+      simp only [Option.map_some, List.getElem?_eq_getElem heLt, extEnv]
+  have hEnvS : (sf.toRef cs.exts).env =
+      fun v => match sf.extIdxs[v]? with | some e => extEnv e | none => (0, 0) := by
+    funext v; unfold CaFieldRef.env; dsimp only [sf, CaFieldEntry.toRef, CaFieldEntry.extIdxs]
+    cases ivS with
+    | false =>
+      simp only [Bool.false_eq_true, ↓reduceIte, List.getElem?_map]
+      cases hv : esS[v]? with
+      | none => rfl
+      | some e =>
+        have heLt : e < cs.exts.length := hSfWf.2.1 e (List.mem_of_getElem? hv)
+        simp only [Option.map_some, List.getElem?_eq_getElem heLt, extEnv]
+    | true =>
+      have hs1 : sS = 1 := by simpa [sf, CaFieldEntry.scale] using hSfSc
+      subst hs1; simp only [↓reduceIte, List.getElem?_map]
+      cases hv : esS[v]? with
+      | none => rfl
+      | some e =>
+        simp only [Option.map_some, CaExtKind.denote, Rat.intCast_one, CReal.ofRat_one, extEnv]
+        exact one_cMul_pair _
+  have hRemEq : evalMpolyC outP ((CaFieldEntry.mpoly es [] false 1 []).toRef cs.exts).env =
+      evalMpolyC Nx (sf.toRef cs.exts).env := by
+    rw [hEnvD, hEnvS]; exact hEvR extEnv
+  rw [hRemEq]; dsimp only [sf]
+  have hDxEv : evalMpolyC Dx (CaFieldEntry.toRef cs.exts (.mpoly esS idS ivS sS vpS)).env =
+      (1, 0) := by
+    have h1 := evalMpolyC_const
+      (CaFieldEntry.toRef cs.exts (.mpoly esS idS ivS sS vpS)).env Dx.nvars 1
+    unfold evalMpolyC at h1 ⊢; rw [hDxOne]; exact h1
+  have h1nz : ((1, 0) : CComplex) ≠ (0, 0) := by
+    intro h; have := congrArg Prod.fst h; dsimp only at this
+    exact cReal_one_ne_zero_id this
+  simp only [caDen, CaCtxState.toRef, List.getElem?_map, hgetF, Option.map_some,
+    hDxEv, h1nz, ↓reduceIte, caComplexDiv_one_id, Option.some.injEq] at hz
+  exact hz
+
 public section
 
 /-! ## 16. `ca_arg_to_integral_mpoly_wp` -/
@@ -1544,19 +1607,7 @@ theorem ca_arg_to_integral_mpoly_wp (Γ : Env)
           (fun _ hx => CaFieldFullAt.mono hStepR.2.1 hx)
           (by framecalc using hmR : (WithDom (CaFieldFullAt st dstF _) dF ⋆ _) mR)
         exact (hQ 1#64 stR arR dOutR outP mR (Or.inr rfl) hStepR hConsR).1 rfl hNvR
-          (fun z hz => by
-            rw [hEvR hSfSc rfl]; dsimp only [sf]
-            have hDxEv : evalMpolyC Dx
-                (CaFieldEntry.toRef cs.exts (.mpoly esS idS ivS sS vpS)).env = (1, 0) := by
-              have h1 := evalMpolyC_const
-                (CaFieldEntry.toRef cs.exts (.mpoly esS idS ivS sS vpS)).env Dx.nvars 1
-              unfold evalMpolyC at h1 ⊢; rw [hDxOne]; exact h1
-            have h1nz : ((1, 0) : CComplex) ≠ (0, 0) := by
-              intro h; have := congrArg Prod.fst h; dsimp only at this
-              exact cReal_one_ne_zero_id this
-            simp only [caDen, CaCtxState.toRef, List.getElem?_map, hgetF, Option.map_some,
-              hDxEv, h1nz, ↓reduceIte, caComplexDiv_one_id, Option.some.injEq] at hz
-            exact hz)
+          (ca_arg_mpoly_remap_eval_id hesIn hgetF hSfWf hSfSc hDxOne hEvR)
           (by framecalc using hDfMono)
       · subst h0r
         have hDfMono := withDom_mono_pred (P' := CaFieldFullAt stR dstF (.mpoly es [] false 1 []))

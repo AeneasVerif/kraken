@@ -803,7 +803,8 @@ theorem vieta_loop4b_wp {Γ : Env} {L : CaCtxLayout}
           have h0 := (hhsBInv jv.toNat hBArith.2.2.2.1).1
           simpa [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hjLt] using h0
         apply vieta_mpoly_add_inplace_step (A := hsB[jv.toNat]'hjLt) (B := tmpP)
-          hStepM.1 hStepM.2.2.1 (by rw [hNvJ, hNvM, hNvJ1]) (by framecalc using hSpH2)
+          hStepM.1 hStepM.2.2.1 (by rw [hNvJ]; omega) (by rw [hNvJ, hNvM, hNvJ1])
+          (by framecalc using hSpH2)
         intro rcA stB2 arB2 hNew mB2 hRcA hStepA
         refine ⟨fun h1A hNvA hEvA hmB2 => ?_, fun h0A hmB2 => ?_⟩
         · have hHRe2 := hReH2 stB2 hNew _ mB2
@@ -1153,7 +1154,8 @@ theorem vieta_loop4c_wp {Γ : Env} {L : CaCtxLayout}
           refine ⟨L.polyPtr, hPolyLdC1, ?_⟩
           refine wp_call_spec hMAdd ?_; dsimp only [vals, Arg.val]; rw [hAddrGk]
           apply vieta_mpoly_add_inplace_step (A := gCur) (B := tmpPC)
-            hStepMC.1 hStepMC.2.2.1 (by rw [hgNv, hNvMC, hNvJC]) (by framecalc using hM2)
+            hStepMC.1 hStepMC.2.2.1 (by rw [hgNv]; omega) (by rw [hgNv, hNvMC, hNvJC])
+            (by framecalc using hM2)
           intro rcAC stC2 arC2 gNew mC2 hRcAC hStepAC
           refine ⟨fun h1AC hNvAC hEvAC hmC2 => ?_, fun h0AC hmC2 => ?_⟩
           · have hA1 := sep_mono (P := FmpzMpolyArrayAt stC1 hArr hsB)

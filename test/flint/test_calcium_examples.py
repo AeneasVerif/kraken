@@ -793,6 +793,43 @@ int main(void) {
         cert_tamper_reject++;
       }
     }
+    /* Cross-Vieta-scale lift, arithmetic, inversion, and equality regression test:
+       H_2 (vieta_scale=12) vs H_3 (vieta_scale=2160), plus NF -> Vieta MPOLY lift. */
+    {
+      extern u64 ca_set_ext_gen(ca_ctx_t *ctx, ca_t *res, ulong ext_idx);
+      extern u64 ca_lift_to_field(ca_ctx_t *ctx, ca_t *res, const ca_t *x, ulong dst_fidx);
+      ca_t e2_buf[4], e3_buf[9], eigs2[2], eigs3[3];
+      ca_mat_t H2 = { e2_buf, 2ULL, 2ULL };
+      ca_mat_t H3 = { e3_buf, 3ULL, 3ULL };
+      ulong c2 = 0ULL, c3 = 0ULL;
+      ASSERT_TRUE(ca_mat_hilbert(ctx, &H2) == 1ULL && ca_mat_hilbert(ctx, &H3) == 1ULL);
+      ASSERT_TRUE(ca_mat_eigenvalues(ctx, eigs2, &c2, &H2) == 1ULL && c2 == 2ULL);
+      ASSERT_TRUE(ca_mat_eigenvalues(ctx, eigs3, &c3, &H3) == 1ULL && c3 == 3ULL);
+      ulong f2 = eigs2[0].field_idx, f3 = eigs3[0].field_idx;
+      ASSERT_TRUE(ctx->fields[f2].is_vieta == 1ULL && ctx->fields[f3].is_vieta == 1ULL);
+      ASSERT_TRUE(bi_cmp(&env.pool, ctx->fields[f2].vieta_scale,
+                         ctx->fields[f3].vieta_scale) != 0);
+      /* MPOLY(scale=12) + MPOLY(scale=2160) -> joined MPOLY(scale=1), then subtract back */
+      ca_t mix, back, inv0, prod, one_c, nf_e, lifted;
+      ca_init(&mix); ca_init(&back); ca_init(&inv0); ca_init(&prod);
+      ca_init(&one_c); ca_init(&nf_e); ca_init(&lifted);
+      ca_one(ctx, &one_c);
+      ASSERT_TRUE(ca_add(ctx, &mix, &eigs2[0], &eigs3[0]) == 1ULL);
+      ASSERT_TRUE(ca_sub(ctx, &back, &mix, &eigs3[0]) == 1ULL);
+      ASSERT_TRUE(ca_check_equal(ctx, &back, &eigs2[0]) == T_TRUE);
+      ASSERT_TRUE(ca_check_equal(ctx, &mix, &eigs2[0]) == T_FALSE);
+      /* Direct NF(scale=1) -> Vieta MPOLY(scale=12) lift */
+      ASSERT_TRUE(ca_set_ext_gen(ctx, &nf_e, ctx->fields[f2].ext_idxs[0]) == 1ULL);
+      ASSERT_TRUE(ctx->fields[nf_e.field_idx].kind == CA_FIELD_NF);
+      ASSERT_TRUE(ca_lift_to_field(ctx, &lifted, &nf_e, f2) == 1ULL);
+      ASSERT_TRUE(lifted.field_idx == f2);
+      ASSERT_TRUE(ca_check_equal(ctx, &lifted, &eigs2[0]) == T_TRUE);
+      ASSERT_TRUE(ca_check_equal(ctx, &lifted, &nf_e) == T_TRUE);
+      /* Inversion & division directly on a Vieta-scaled element */
+      ASSERT_TRUE(ca_inv(ctx, &inv0, &eigs2[0]) == 1ULL);
+      ASSERT_TRUE(ca_mul(ctx, &prod, &eigs2[0], &inv0) == 1ULL);
+      ASSERT_TRUE(ca_check_equal(ctx, &prod, &one_c) == T_TRUE);
+    }
   }
   dt = now_ms() - t0;
   times[6] = dt;

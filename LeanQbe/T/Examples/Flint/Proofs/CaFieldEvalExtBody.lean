@@ -1376,7 +1376,7 @@ theorem ca_eval_mpoly_from_cached_wp (Γ : Env)
                       (by framecalc using hSpArb)
                     refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stP, vterm, vvp, _, hSP.1,
                       by simpa using hPreMul, fun rcM stM vterm' mM _ hStepM =>
-                        ⟨fun _ hMulC _ hmM => ?_, fun _ hmM => ?_⟩⟩
+                        ⟨fun _ hMulC hmM => ?_, fun _ hmM => ?_⟩⟩
                     · wp_unfold; fbranch hbadM _hM; · exact absurd hbadM (by decide)
                       have h3 := ca_eval_mpoly_mul_ok_repack (mM := mM) (FArb := FArb) hStepM.2
                         hMonoArb hReArb (by framecalc using hmM)
@@ -1528,7 +1528,7 @@ theorem ca_eval_mpoly_from_cached_wp (Γ : Env)
                 (by framecalc using hSpArb)
               refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stv, vacc, vterm, _, hStepV.1,
                 by simpa using hPreAdd, fun rcA stA vacc' mA _ hStepA =>
-                  ⟨fun _ hAddC _ hmA => ?_, fun _ hmA => ?_⟩⟩
+                  ⟨fun _ hAddC hmA => ?_, fun _ hmA => ?_⟩⟩
               · wp_unfold; fbranch hbadA _hA; · exact absurd hbadA (by decide)
                 have h2 := ca_eval_mpoly_add_ok_repack (mA := mA) (FArb := FArb) hStepA.2
                   hMonoArb hReArb (by framecalc using hmA)

@@ -186,7 +186,7 @@ theorem ca_atan_wp (Γ : Env)
     refine ⟨L, st1, ar9, cs1, ic1, x, _, hStep09.1, hStep09.2.2.1, hwf1, hwfX1, hMulPre,
       fun rc2 st2 ar10 cs2 ix2 m10 hrc2 hStep2 => ?_⟩
     have hStep010 := CaStep.trans hStep09 hStep2
-    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 hSp2 hm10 => ?_, fun h02 hm10 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwf2 hsc2 hDen2 _ hSp2 hm10 => ?_, fun h02 hm10 => ?_⟩
     · subst h12; fbranch hbad2 _hok2; · exact absurd hbad2 (by decide)
       have hsc2_1 := hsc2 hsc1 hscX1
       have hcs2Wf : cs2.Wf L :=
@@ -270,24 +270,23 @@ theorem ca_atan_wp (Γ : Env)
           refine ⟨L, st4, ar12, cs4, num3, den4, _, hStep012.1, hStep012.2.2.1, hwf3_4, hwf4,
             hDiv1Pre, fun rc5 st5 ar13 cs5 q5 m13 hrc5 hStep5 => ?_⟩
           have hStep013 := CaStep.trans hStep012 hStep5
-          dsimp only; refine ⟨fun h15 hwf5 hsc5 hDen5 hSp5 hm13 => ?_, fun h05 hm13 => ?_⟩
+          dsimp only; refine ⟨fun h15 hwf5 hsc5 _ hDen5 _ hSp5 hm13 => ?_, fun h05 hm13 => ?_⟩
           · subst h15; fbranch hbad5 _hok5; · exact absurd hbad5 (by decide)
             have hsc5_1 := hsc5 hsc3_4 hsc4_1
             have hLogPreCond : (∃ z, caDen cs5.toRef q5 = some z ∧ (cs5.LogNonzero → z ≠ (0, 0))) ∨
                 (∃ tag, q5 = .special tag) ∨ q5 = .rat 0 := by
               rcases hDefOrSp with ⟨z, hz, hSubNe, hAddNe⟩ | hSp
-              · have hIxEq := (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
+              · have hIxEq := hDen2 _ _
                   hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
                 have hNumEq : caDen cs3.toRef num3 =
                   some (CComplex.cAdd (1, 0) (CComplex.cMul (0, 1) z)) :=
-                  hDen3 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs2Wf) hsc2_1)
-                    ((1 : CReal), (0 : CReal)) _ (by simp [caDen, CReal.ofRat_one]) hIxEq trivial
+                  hDen3 ((1 : CReal), (0 : CReal)) _
+                    (by simp [caDen, CReal.ofRat_one]) hIxEq trivial
                 have hDenEq : caDen cs4.toRef den4 =
                   some (CComplex.cSub (1, 0) (CComplex.cMul (0, 1) z)) :=
-                  hDen4 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs3Wf) hsc2_3)
-                    ((1 : CReal), (0 : CReal)) _ (by simp [caDen, CReal.ofRat_one])
-                      (caDen_mono_ctx hcs2Wf hStep3.2.2.2.2.1 hIxEq) trivial
-                rcases (hDen5 (caFieldCompatible_of_scale_one hsc3_4 hsc4_1) hsc4_1).2.1
+                  hDen4 ((1 : CReal), (0 : CReal)) _ (by simp [caDen, CReal.ofRat_one])
+                    (caDen_mono_ctx hcs2Wf hStep3.2.2.2.2.1 hIxEq) trivial
+                rcases hDen5
                   _ _ (caDen_mono_ctx hcs3Wf hStep4.2.2.2.2.1 hNumEq) hDenEq hSubNe with hQEq | hQSp
                 · exact Or.inl ⟨_, hQEq, fun _ => caComplexDiv_ne_zero hAddNe hSubNe⟩
                 · exact Or.inr (Or.inl hQSp)
@@ -369,7 +368,7 @@ theorem ca_atan_wp (Γ : Env)
                 refine ⟨L, st7, ar15, cs7, lg6, ic7, _, hStep015.1, hStep015.2.2.1, hwfLg7, hwf7,
                   hDiv2Pre, fun rc8 st8 ar16 cs8 xr m16 hrc8 hStep8 => ?_⟩
                 have hStep016 := CaStep.trans hStep015 hStep8
-                dsimp only; refine ⟨fun h18 hwfR hscR hDenR hSpR hm16 => ?_, fun h08 hm16 => ?_⟩
+                dsimp only; refine ⟨fun h18 hwfR hscR _ hDenR _ hSpR hm16 => ?_, fun h08 hm16 => ?_⟩
                 · subst h18; wp_unfold
                   obtain ⟨arF, harF, hExtF, hmF⟩ :=
                     caCtxFullAt_retire_any (m := m16)
@@ -384,18 +383,16 @@ theorem ca_atan_wp (Γ : Env)
                     (fun hSp =>
                       hSpR (Or.inl (hSp6 (hSp5 (Or.inl (hSp3 (Or.inr (hSp2 (Or.inr hSp)))))))))
                     (by framecalc using hmF)
-                  have hIxEq := (hDen2 (caFieldCompatible_of_scale_one hsc1 hscX1)).1 _ _
+                  have hIxEq := hDen2 _ _
                     hDen1 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz)
                   have hNumEq : caDen cs3.toRef num3 =
                       some (CComplex.cAdd (1, 0) (CComplex.cMul (0, 1) z)) :=
-                    hDen3 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs2Wf) hsc2_1)
-                      _ _ (by simp [caDen, CReal.ofRat_one]) hIxEq trivial
+                    hDen3 _ _ (by simp [caDen, CReal.ofRat_one]) hIxEq trivial
                   have hDenEq : caDen cs4.toRef den4 =
                       some (CComplex.cSub (1, 0) (CComplex.cMul (0, 1) z)) :=
-                    hDen4 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs3Wf) hsc2_3)
-                      _ _ (by simp [caDen, CReal.ofRat_one])
+                    hDen4 _ _ (by simp [caDen, CReal.ofRat_one])
                       (caDen_mono_ctx hcs2Wf hStep3.2.2.2.2.1 hIxEq) trivial
-                  rcases (hDen5 (caFieldCompatible_of_scale_one hsc3_4 hsc4_1) hsc4_1).2.1
+                  rcases hDen5
                     _ _ (caDen_mono_ctx hcs3Wf hStep4.2.2.2.2.1 hNumEq) hDenEq hSubNe with hQEq |
                       hQSp
                   · have hLgEq := hDen6 _ hQEq ⟨caComplexDiv_ne_zero hAddNe hSubNe, hsc5_1⟩
@@ -408,7 +405,7 @@ theorem ca_atan_wp (Γ : Env)
                         apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind] at h
                     have h2iNe : ((0 : CReal), CReal.ofRat 2) ≠ (0, 0) := fun h => by
                       have := (CReal.ofRat_inj (p := 2) (q := 0)).mp (congrArg Prod.snd h); grind
-                    rcases (hDenR (caFieldCompatible_of_scale_one hscLg7 hsc7_1) hsc7_1).2.1
+                    rcases hDenR
                       _ _ (caDen_mono_ctx hcs6Wf hStep7.2.2.2.2.1 hLgEq) h2iEq h2iNe with hEq | hSp
                     · exact Or.inl (by rw [hEq, ← caComplexAtan_eq_div_two_i])
                     · exact Or.inr hSp
@@ -580,20 +577,18 @@ theorem ca_atanh_wp (Γ : Env)
       refine ⟨L, st2, ar8, cs2, num1, den2, _, hStep08.1, hStep08.2.2.1, hwf1_2, hwf2, hDivPre,
         fun rc3 st3 ar9 cs3 q3 m9 hrc3 hStep3 => ?_⟩
       have hStep09 := CaStep.trans hStep08 hStep3
-      dsimp only; refine ⟨fun h13 hwf3 hsc3 hDen3 hSp3 hm9 => ?_, fun h03 hm9 => ?_⟩
+      dsimp only; refine ⟨fun h13 hwf3 hsc3 _ hDen3 _ hSp3 hm9 => ?_, fun h03 hm9 => ?_⟩
       · subst h13; fbranch hbad3 _hok3; · exact absurd hbad3 (by decide)
         have hsc3_1 := hsc3 hsc1_2 hsc2_1
         have hLogPreCond : (∃ z, caDen cs3.toRef q3 = some z ∧ (cs3.LogNonzero → z ≠ (0, 0))) ∨
             (∃ tag, q3 = .special tag) ∨ q3 = .rat 0 := by
           rcases hDefOrSp with ⟨z, hz, hSubNe, hAddNe⟩ | hSp
           · have hNumEq : caDen cs1.toRef num1 = some (CComplex.cAdd (1, 0) z) :=
-              hDen1 (caFieldCompatible_of_scale_one (caFieldScale_zero hcsWf) hscX)
-                _ _ (by simp [caDen, CReal.ofRat_one]) hz trivial
+              hDen1 _ _ (by simp [caDen, CReal.ofRat_one]) hz trivial
             have hDenEq : caDen cs2.toRef den2 = some (CComplex.cSub (1, 0) z) :=
-              hDen2 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs1Wf) hscX1)
-                _ _ (by simp [caDen, CReal.ofRat_one])
+              hDen2 _ _ (by simp [caDen, CReal.ofRat_one])
                 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz) trivial
-            rcases (hDen3 (caFieldCompatible_of_scale_one hsc1_2 hsc2_1) hsc2_1).2.1
+            rcases hDen3
               _ _ (caDen_mono_ctx hcs1Wf hStep2.2.2.2.2.1 hNumEq) hDenEq hSubNe with hQEq | hQSp
             · exact Or.inl ⟨_, hQEq, fun _ => caComplexDiv_ne_zero hAddNe hSubNe⟩
             · exact Or.inr (Or.inl hQSp)
@@ -641,13 +636,11 @@ theorem ca_atanh_wp (Γ : Env)
               (fun hSp => hSpR (hSp4 (hSp3 (Or.inl (hSp1 (Or.inr hSp))))))
               (by framecalc using hmF)
             have hNumEq : caDen cs1.toRef num1 = some (CComplex.cAdd (1, 0) z) :=
-              hDen1 (caFieldCompatible_of_scale_one (caFieldScale_zero hcsWf) hscX)
-                _ _ (by simp [caDen, CReal.ofRat_one]) hz trivial
+              hDen1 _ _ (by simp [caDen, CReal.ofRat_one]) hz trivial
             have hDenEq : caDen cs2.toRef den2 = some (CComplex.cSub (1, 0) z) :=
-              hDen2 (caFieldCompatible_of_scale_one (caFieldScale_zero hcs1Wf) hscX1)
-                _ _ (by simp [caDen, CReal.ofRat_one])
+              hDen2 _ _ (by simp [caDen, CReal.ofRat_one])
                 (caDen_mono_ctx hcsWf hStep1.2.2.2.2.1 hz) trivial
-            rcases (hDen3 (caFieldCompatible_of_scale_one hsc1_2 hsc2_1) hsc2_1).2.1
+            rcases hDen3
               _ _ (caDen_mono_ctx hcs1Wf hStep2.2.2.2.2.1 hNumEq) hDenEq hSubNe with hQEq | hQSp
             · have hLgEq := hDen4 _ hQEq ⟨caComplexDiv_ne_zero hAddNe hSubNe, hsc3_1⟩
               have h2i : (BitVec.signExtend 64 (2 : BitVec 32)).toInt = 2 := by decide

@@ -68,7 +68,6 @@ extern u64 bi_neg(BiPool *pool, u64 a);
 extern u64 bi_mul(BiPool *pool, u64 a, u64 b);
 extern u64 bi_divmod(BiPool *pool, u64 a, u64 b, u64 *rem_out);
 extern u64 br_normalize(BiPool *pool, BigRat *out, u64 num, u64 den);
-extern i64 br_cmp(BiPool *pool, BigRat *a, BigRat *b);
 
 /* FmpzPoly / FmpqPoly / FmpzMpoly externs */
 extern u64 fmpz_poly_set(FlintArena *arena, fmpz_poly_t *res, const fmpz_poly_t *a);
@@ -115,6 +114,7 @@ extern void acb_set(acb_t *res, const acb_t *z);
 extern u64 acb_set_fmpq(ArbCtx *ctx, acb_t *res, const BigRat *q, ulong prec);
 extern ulong acb_contains_zero(BiPool *pool, const acb_t *z);
 extern ulong acb_overlaps(ArbCtx *ctx, const acb_t *x, const acb_t *y);
+extern ulong acb_is_real(const acb_t *z);
 extern u64 acb_add(ArbCtx *ctx, acb_t *res, const acb_t *x, const acb_t *y, ulong prec);
 extern u64 acb_sub(ArbCtx *ctx, acb_t *res, const acb_t *x, const acb_t *y, ulong prec);
 extern u64 acb_mul(ArbCtx *ctx, acb_t *res, const acb_t *x, const acb_t *y, ulong prec);
@@ -124,6 +124,7 @@ extern u64 acb_pow_ui(ArbCtx *ctx, acb_t *res, const acb_t *z, ulong e, ulong pr
 extern u64 acb_sqrt(ArbCtx *ctx, acb_t *res, const acb_t *z, ulong prec);
 extern u64 acb_exp(ArbCtx *ctx, acb_t *res, const acb_t *z, ulong prec);
 extern u64 acb_log(ArbCtx *ctx, acb_t *res, const acb_t *z, ulong prec);
+extern ulong qqbar_equal(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y);
 
 /* 8-byte aligned bump allocator in ctx->poly->arena. */
 // -- intentional deviation: replaces flint_malloc in zero-malloc verified C0.
@@ -201,7 +202,10 @@ u64 ca_structural_equal(ca_ctx_t *ctx, const ca_t *a, const ca_t *b) {
   BiPool *pool = ctx->poly->pool;
   ulong fkind = ctx->fields[a->field_idx].kind;
   if (fkind == CA_FIELD_QQ) {
-    return (br_cmp(pool, (BigRat *)&a->q, (BigRat *)&b->q) == 0) ? 1ULL : 0ULL;
+    if (bi_cmp(pool, a->q.num, b->q.num) != 0) {
+      return 0ULL;
+    }
+    return (bi_cmp(pool, a->q.den, b->q.den) == 0) ? 1ULL : 0ULL;
   }
   if (fkind == CA_FIELD_NF) {
     return fmpq_poly_equal(pool, &a->nf, &b->nf);
@@ -311,7 +315,7 @@ u64 ca_ctx_ext_find_or_add_qqbar(ca_ctx_t *ctx, ulong *idx_out, const qqbar_t *q
     ca_ext_t *e = &ctx->exts[i];
     if (e->kind == CA_EXT_QQBAR &&
         fmpz_poly_equal(pool, &e->qqbar.poly, &q->poly) != 0ULL &&
-        acb_overlaps(ctx->arb, &e->qqbar.enclosure, &q->enclosure) != 0ULL) {
+        qqbar_equal(ctx->qctx, &e->qqbar, q) != 0ULL) {
       *idx_out = i;
       return 1ULL;
     }
@@ -1016,6 +1020,106 @@ u64 ca_reduce_in_field(ca_ctx_t *ctx, ca_t *x) {
   return 1ULL;
 }
 
+/* Helper: exact BigInt exponentiation base^exp via binary squaring (0 on OOM). */
+u64 ca_bi_pow_u64(BiPool *pool, u64 base, ulong exp) {
+  u64 acc = BI_ONE;
+  u64 cur = base;
+  ulong e = exp;
+  while (e > 0ULL) {
+    if ((e & 1ULL) != 0ULL) {
+      acc = bi_mul(pool, acc, cur);
+      if (acc == 0ULL) {
+        return 0ULL;
+      }
+    }
+    e = e >> 1ULL;
+    if (e > 0ULL) {
+      cur = bi_mul(pool, cur, cur);
+      if (cur == 0ULL) {
+        return 0ULL;
+      }
+    }
+  }
+  return acc;
+}
+
+/* Helper: homogeneously rescale every term c_i * x^{e_i} of p in place by
+   s_src^{|e_i|} * s_dst^{max_deg - |e_i|} (0 on OOM or degree > max_deg). */
+u64 ca_mpoly_homog_scale(BiPool *pool, fmpz_mpoly_t *p, u64 s_src, u64 s_dst, ulong max_deg) {
+  ulong nv = p->nvars;
+  ulong i = 0ULL;
+  while (i < p->length) {
+    ulong d = 0ULL;
+    ulong v = 0ULL;
+    while (v < nv) {
+      d = d + (ulong)p->exps[i * nv + v];
+      v = v + 1ULL;
+    }
+    if (d > max_deg) {
+      return 0ULL;
+    }
+    u64 p1 = ca_bi_pow_u64(pool, s_src, d);
+    if (p1 == 0ULL) {
+      return 0ULL;
+    }
+    u64 p2 = ca_bi_pow_u64(pool, s_dst, max_deg - d);
+    if (p2 == 0ULL) {
+      return 0ULL;
+    }
+    u64 fac = bi_mul(pool, p1, p2);
+    if (fac == 0ULL) {
+      return 0ULL;
+    }
+    u64 nc = bi_mul(pool, p->coeffs[i], fac);
+    if (nc == 0ULL) {
+      return 0ULL;
+    }
+    p->coeffs[i] = nc;
+    i = i + 1ULL;
+  }
+  return 1ULL;
+}
+
+/* Helper: homogeneously rescale rational function q->num / q->den from variable
+   scale s_src to s_dst (no-op when s_src == s_dst). */
+u64 ca_mpoly_q_rescale(BiPool *pool, fmpz_mpoly_q_t *q, u64 s_src, u64 s_dst) {
+  if (bi_cmp(pool, s_src, s_dst) == 0) {
+    return 1ULL;
+  }
+  ulong nv = q->num.nvars;
+  ulong max_deg = 0ULL;
+  ulong i = 0ULL;
+  while (i < q->num.length) {
+    ulong d = 0ULL;
+    ulong v = 0ULL;
+    while (v < nv) {
+      d = d + (ulong)q->num.exps[i * nv + v];
+      v = v + 1ULL;
+    }
+    if (d > max_deg) {
+      max_deg = d;
+    }
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < q->den.length) {
+    ulong d = 0ULL;
+    ulong v = 0ULL;
+    while (v < nv) {
+      d = d + (ulong)q->den.exps[i * nv + v];
+      v = v + 1ULL;
+    }
+    if (d > max_deg) {
+      max_deg = d;
+    }
+    i = i + 1ULL;
+  }
+  if (ca_mpoly_homog_scale(pool, &q->num, s_src, s_dst, max_deg) == 0ULL) {
+    return 0ULL;
+  }
+  return ca_mpoly_homog_scale(pool, &q->den, s_src, s_dst, max_deg);
+}
+
 /* Lift ca_t x into target field dst_fidx (supports QQ->any, NF->MPOLY, MPOLY->MPOLY). */
 u64 ca_lift_to_field(ca_ctx_t *ctx, ca_t *res, const ca_t *x, ulong dst_fidx) {
   if (x->special != CA_SPECIAL_NONE) {
@@ -1105,11 +1209,17 @@ u64 ca_lift_to_field(ca_ctx_t *ctx, ca_t *res, const ca_t *x, ulong dst_fidx) {
       v = v + 1ULL;
     }
     res->mq.den.length = 1ULL;
+    if (ca_mpoly_q_rescale(ctx->poly->pool, &res->mq, BI_ONE, df->vieta_scale) == 0ULL) {
+      return 0ULL;
+    }
     return fmpz_mpoly_q_canonicalise(ctx->poly, &res->mq);
   }
   if (sf->kind == CA_FIELD_MPOLY && df->kind == CA_FIELD_MPOLY) {
     if (ca_mpoly_remap(ctx, &res->mq.num, &x->mq.num, sf, df) == 0ULL ||
         ca_mpoly_remap(ctx, &res->mq.den, &x->mq.den, sf, df) == 0ULL) {
+      return 0ULL;
+    }
+    if (ca_mpoly_q_rescale(ctx->poly->pool, &res->mq, sf->vieta_scale, df->vieta_scale) == 0ULL) {
       return 0ULL;
     }
     return fmpz_mpoly_q_canonicalise(ctx->poly, &res->mq);
@@ -1240,7 +1350,11 @@ u64 ca_qqbar_refine_acb(ca_ctx_t *ctx, acb_t *z, const fmpz_poly_t *p, ulong pre
       return 0ULL;
     }
     if (acb_overlaps(ctx->arb, nxt, z) != 0ULL) {
-      acb_set(z, nxt);
+      if (acb_is_real(z) == 0ULL) {
+        acb_set(z, nxt);
+      } else if (acb_is_real(nxt) != 0ULL) {
+        acb_set(z, nxt);
+      }
     }
     iter = iter + 1ULL;
   }
@@ -1367,7 +1481,7 @@ u64 ca_eval_ca_from_cached(ca_ctx_t *ctx, acb_t *res, const ca_t *x, ulong prec)
 /* Iteratively update cached certified enclosures of ctx->exts[0..ext_idx] to >= prec bits
    (topological order guarantees zero recursion) and return enclosure of ext_idx. */
 u64 ca_field_eval_ext_acb(ca_ctx_t *ctx, acb_t *res, ulong ext_idx, ulong prec) {
-  if (ext_idx >= ctx->ext_len) {
+  if (ext_idx >= ctx->ext_len || prec > 16777216ULL) {
     return 0ULL;
   }
   FlintArena *arena = ctx->poly->arena;

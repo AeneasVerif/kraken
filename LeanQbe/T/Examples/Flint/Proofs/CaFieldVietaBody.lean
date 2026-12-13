@@ -917,7 +917,7 @@ theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
     {st : PoolState} {ar : ArenaState} {cs : CaCtxState} {A B : FmpzMpoly}
     {R : Mem 64 → Prop} {m : Mem 64}
     {Q : (BitVec 64 × Unit) → Mem 64 → Prop} {E : XPost}
-    (hst : st.Wf) (har : ar.Wf) (hNv : A.nvars = B.nvars)
+    (hst : st.Wf) (har : ar.Wf) (hNvLt : A.nvars < 2 ^ 64) (hNv : A.nvars = B.nvars)
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ FmpzMpolyAt st res A ⋆ FmpzMpolyAt st b B ⋆ R) m)
     (hCont : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (resP : FmpzMpoly)
       (m' : Mem 64),
@@ -940,7 +940,7 @@ theorem vieta_mpoly_add_inplace_step {L : CaCtxLayout} {ctx res b : BitVec 64}
       (CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆ FP st ⋆ FmpzMpolyAt st b B ⋆ R)) m := by
     rw [← hEq]; exact sep_iff.mpr ⟨mA, mRest, rfl, hd, ⟨by simp [hA], fun _ => Iff.rfl⟩, hRest⟩
   refine ⟨L.poolPtr, L.arenaPtr, st, ar, A, B, dRes, FP st ⋆ FmpzMpolyAt st b B ⋆ R,
-    hst, har, hNv, ?_, fun rc st' ar' dRes' resP m' hRc hStep _ => ?_⟩
+    hst, har, hNvLt, hNv, ?_, fun rc st' ar' dRes' resP m' hRc hStep _ => ?_⟩
   · obtain ⟨m1, m2, rfl, hd1, h1, h2⟩ := sep_iff.mp (by framecalc using hWD :
       ((CaPolyCtxPtrs L.polyPtr L.poolPtr L.arenaPtr st ar ⋆
         WithDom (if res = res then FmpzMpolyAt st res A else FmpzMpolySlot res) dRes) ⋆

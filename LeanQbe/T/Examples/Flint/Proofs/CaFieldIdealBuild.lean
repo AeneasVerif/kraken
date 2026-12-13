@@ -2256,7 +2256,8 @@ theorem ca_field_build_ideal_algebraic_wp (Γ : Env)
                                     refine ⟨L.poolPtr, L.arenaPtr, stA, arFx,
                                       ⟨es.length, [⟨1, List.ofFn fun j : Fin es.length =>
                                         if j.1 = k.toNat then 2 else 0⟩]⟩, radP, dSlot, _,
-                                      hStepA.1, harFx, by dsimp only; exact hRadNv.symm, hSubPre,
+                                      hStepA.1, harFx, by dsimp only; omega,
+                                      by dsimp only; exact hRadNv.symm, hSubPre,
                                       fun rcS stS arS dSlot' subP mS hrcS hStepS hConsS => ?_⟩
                                     dsimp only; refine ⟨fun h1s hSubNv hSubEv hmS => ?_,
                                       fun h0s hmS => ?_⟩

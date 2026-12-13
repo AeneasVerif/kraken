@@ -52,7 +52,7 @@ open LeanQbe.T.Examples.Flint.Src.CaCert
 def main (args : List String) : IO Unit := do
   let [outPath, mode] := args
     | throw (IO.userError "usage: emit_calcium_x64.lean <out.s> <inline|no-inline>")
-  let fullMod : Module := ⟨flintCalciumModule.fns ++ flintCaCert_fns, [], []⟩
+  let fullMod : Module := ⟨flintCalciumModule.fns ++ flintCaCert_fns, [], [], []⟩
   let fns :=
     if mode == "no-inline" then fullMod.fns
     else (fullMod.optInlinePolicy InlinePolicy.generic).fns

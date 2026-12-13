@@ -621,264 +621,154 @@ private theorem rat_natCast_sub {a b : Nat} (h : b ≤ a) :
   have h1 := congrArg (fun n : Nat => (n : Rat)) (Nat.sub_add_cancel h)
   rw [Rat.natCast_add] at h1; grind
 
-theorem caRoot_qsep (hT : CaTransLaws) {P : FmpzPoly} {p q : Nat} {bc bs : RatBall}
-    (hq : 1 ≤ q) (hqLt : q < 2 ^ 62) (hp : p < q)
-    (hRoots : ∀ w : CComplex, evalZPolyC P w = (0, 0) → ∃ k : Nat, k < q ∧ Nat.gcd k q = 1 ∧
-      w = caComplexExp (0, CReal.ofRat (2 * (k : Rat) / (q : Rat)) * cPi))
-    (hCont : AcbVal.contains
-      (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi))
-      (.ball bc, .ball bs))
-    (hbcR : bc.rad ≤ 1 / 2 ^ 90) (hbsR : bs.rad ≤ 1 / 2 ^ 90) :
-    CaQqbarQSep P (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi))
-      (.ball bc, .ball bs) := by
-  let z := caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi)
-  refine ⟨bc, bs, rfl, hCont, fun w hPw hwNe => ?_⟩
-  obtain ⟨k, hkLt, _, rfl⟩ := hRoots w hPw
-  have hkp : k ≠ p := fun h => hwNe (by subst h; rfl)
-  let diff := if k < p then p - k else k - p
-  have hdiffPos : 1 ≤ diff := by dsimp only [diff]; split <;> omega
-  have hdiffLt : diff < q := by dsimp only [diff]; split <;> omega
-  let d := if 2 * diff ≤ q then diff else q - diff
-  have hdPos : 1 ≤ d := by dsimp only [d]; split <;> omega
-  have h2dLe : 2 * d ≤ q := by dsimp only [d]; split <;> omega
-  have hqPos : (0 : Rat) < (q : Rat) := Rat.natCast_pos.mpr hq
+private theorem caRoot_sin_two_pi_frac_ne_zero (hT : CaTransLaws) {r q : Nat}
+    (hr0 : 0 < r) (hrq : r < q) (h2r : 2 * r ≠ q) :
+    cSin (CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi) ≠ 0 := by
+  have hqPos : (0 : Rat) < (q : Rat) := Rat.natCast_pos.mpr (by omega)
   have hqNe : (q : Rat) ≠ 0 := Rat.ne_of_gt hqPos
-  let θp := CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi
-  let θk := CReal.ofRat (2 * (k : Rat) / (q : Rat)) * cPi
-  let φ := CReal.ofRat ((d : Rat) / (q : Rat)) * cPi
-  -- Show `cCos (θp - θk) = cCos (2 * φ)`
-  have hcos_eq : cCos (θp - θk) = cCos (φ + φ) := by
-    have hdiff_cos : cCos (θp - θk) = cCos (CReal.ofRat (2 * (diff : Rat) / (q : Rat)) * cPi) := by
-      dsimp only [θp, θk, diff]
-      by_cases hkpLt : k < p
-      · simp only [hkpLt, ↓reduceIte]
-        congr 1; rw [← CReal.sub_mul, ← CReal.ofRat_sub]; congr 1
-        have hsub : ((p - k : Nat) : Rat) = (p : Rat) - (k : Rat) :=
-          rat_natCast_sub (Nat.le_of_lt hkpLt)
-        rw [hsub, Rat.div_def, Rat.div_def, Rat.div_def]; grind
-      · simp only [hkpLt, ↓reduceIte]
-        rw [← hT.cCos_neg, show -(CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi -
-          CReal.ofRat (2 * (k : Rat) / (q : Rat)) * cPi) =
-          CReal.ofRat (2 * (k : Rat) / (q : Rat)) * cPi -
-          CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi by grind]
-        congr 1; rw [← CReal.sub_mul, ← CReal.ofRat_sub]; congr 1
-        have hsub : ((k - p : Nat) : Rat) = (k : Rat) - (p : Rat) :=
-          rat_natCast_sub (by omega)
-        rw [hsub, Rat.div_def, Rat.div_def, Rat.div_def]; grind
-    rw [hdiff_cos]
-    have h2φ : φ + φ = CReal.ofRat (2 * (d : Rat) / (q : Rat)) * cPi := by
-      dsimp only [φ]; rw [← CReal.add_mul, ← CReal.ofRat_add]; congr 1
-      rw [Rat.div_def, Rat.div_def]; grind
-    rw [h2φ]; dsimp only [d]
-    by_cases hle : 2 * diff ≤ q
-    · simp only [hle, ↓reduceIte]
-    · simp only [hle, ↓reduceIte]
-      have h2pi := hT.cSin_cCos_two_pi
-      have hsub : CReal.ofRat (2 * ((q - diff : Nat) : Rat) / (q : Rat)) * cPi =
-          CReal.ofRat 2 * cPi + (-(CReal.ofRat (2 * (diff : Rat) / (q : Rat)) * cPi)) := by
-        have hqsub : ((q - diff : Nat) : Rat) = (q : Rat) - (diff : Rat) :=
-          rat_natCast_sub (Nat.le_of_lt hdiffLt)
-        rw [← CReal.neg_mul, ← CReal.add_mul, ← CReal.ofRat_neg, ← CReal.ofRat_add]
-        congr 1; rw [hqsub, Rat.div_def, Rat.div_def]; grind
-      rw [hsub, (hT.cSin_cCos_add _ _).2, hT.cCos_neg, hT.cSin_neg, h2pi.1, h2pi.2]
-      grind
-  -- `|z - w|^2 = 4 * (cSin φ)^2`
-  have hdistSq : (z.1 - (caComplexExp (0, θk)).1) * (z.1 - (caComplexExp (0, θk)).1) +
-      (z.2 - (caComplexExp (0, θk)).2) * (z.2 - (caComplexExp (0, θk)).2) =
-      CReal.ofRat 4 * (cSin φ * cSin φ) := by
-    have hz1 : z.1 = cCos θp := by
-      dsimp only [z, θp, caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
-    have hz2 : z.2 = cSin θp := by
-      dsimp only [z, θp, caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
-    have hw1 : (caComplexExp (0, θk)).1 = cCos θk := by
-      dsimp only [caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
-    have hw2 : (caComplexExp (0, θk)).2 = cSin θk := by
-      dsimp only [caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
-    rw [hz1, hz2, hw1, hw2]
-    have hpyP := hT.cSin_sq_add_cCos_sq θp
-    have hpyK := hT.cSin_sq_add_cCos_sq θk
-    have hsubC := (hT.cSin_cCos_add θp (-θk)).2
-    rw [← CReal.sub_eq_add_neg, hT.cCos_neg, hT.cSin_neg, hcos_eq,
-      (hT.cSin_cCos_add φ φ).2] at hsubC
-    have hpyΦ := hT.cSin_sq_add_cCos_sq φ
-    grind
-  -- Lower bound `cSin φ > 1 / 2^63` via doubling!
-  obtain ⟨n, hn62, hnLo, hnHi⟩ := caRoot_exists_double_band d q hdPos h2dLe hqLt
-  have hφ0 : (0 : CReal) < φ := by
-    refine cReal_mul_pos ((cReal_ofRat_lt_iff 0 _).mpr ?_) hT.cPi_pos
-    rw [Rat.div_def]
-    exact Rat.mul_pos (Rat.natCast_pos.mpr hdPos) (Rat.inv_pos.mpr hqPos)
-  have h2nφ_le : CReal.ofRat ((2 ^ n : Nat) : Rat) * φ ≤ CReal.ofRat (1 / 2) * cPi := by
-    dsimp only [φ]; rw [← CReal.mul_assoc, ← CReal.ofRat_mul]
-    refine CReal.mul_le_mul_of_nonneg_right ((CReal.ofRat_le_iff _ _).mpr ?_) hT.cPi_pos.1
-    have hle : (((2 ^ n * (2 * d) : Nat) : Rat)) ≤ (q : Rat) := Rat.natCast_le_natCast.mpr hnLo
-    rw [Rat.natCast_mul, Rat.natCast_mul] at hle
-    have : ((2 ^ n : Nat) : Rat) * ((d : Rat) / (q : Rat)) * (2 * (q : Rat)) ≤ (1 / 2 : Rat) *
-      (2 * (q : Rat)) := by
-      rw [Rat.div_def]; grind
-    have h2qPos : (0 : Rat) < 2 * (q : Rat) := by grind
-    have := Rat.mul_le_mul_of_nonneg_right this (Rat.le_of_lt (Rat.inv_pos.mpr h2qPos))
-    grind
-  have h2nφ_ge : CReal.ofRat (1 / 4) * cPi ≤ CReal.ofRat ((2 ^ n : Nat) : Rat) * φ := by
-    dsimp only [φ]; rw [← CReal.mul_assoc, ← CReal.ofRat_mul]
-    refine CReal.mul_le_mul_of_nonneg_right ((CReal.ofRat_le_iff _ _).mpr ?_) hT.cPi_pos.1
-    have hnat : q < 4 * 2 ^ n * d := by rw [Nat.pow_succ] at hnHi; grind
-    have h4q : (q : Rat) < 4 * ((2 ^ n : Nat) : Rat) * (d : Rat) := by
-      have h := Rat.natCast_lt_natCast.mpr hnat
-      simp only [Rat.natCast_mul] at h
-      have h4r : ((4 : Nat) : Rat) = 4 := rfl
-      rw [h4r] at h; exact h
-    have h4q' : (1 / 4 : Rat) * (4 * (q : Rat)) = (q : Rat) := by grind
-    have hR' : ((2 ^ n : Nat) : Rat) * ((d : Rat) / (q : Rat)) * (4 * (q : Rat)) =
-        4 * ((2 ^ n : Nat) : Rat) * (d : Rat) := by rw [Rat.div_def]; grind
-    have hle4 : (1 / 4 : Rat) * (4 * (q : Rat)) ≤
-        ((2 ^ n : Nat) : Rat) * ((d : Rat) / (q : Rat)) * (4 * (q : Rat)) := by
-      rw [h4q', hR']; exact Rat.le_of_lt h4q
-    have h4qPos : (0 : Rat) < 4 * (q : Rat) := by grind
-    have := Rat.mul_le_mul_of_nonneg_right hle4 (Rat.le_of_lt (Rat.inv_pos.mpr h4qPos))
-    grind
-  have hdbl := caRoot_sin_doubling hT n φ hφ0 h2nφ_le
-  have hgtHalf := caRoot_sin_ge_half_of_quarter_half hT h2nφ_ge h2nφ_le
-  have hsin_φ_pos : (0 : CReal) < cSin φ := by
-    have hφ_lt_pi : φ < cPi := by
-      have h12 : (1 : Nat) ≤ 2 ^ n := Nat.one_le_two_pow
-      have hφ_le_half : φ ≤ CReal.ofRat (1 / 2) * cPi := by
-        have h1 : (1 : CReal) ≤ CReal.ofRat ((2 ^ n : Nat) : Rat) :=
-          (CReal.ofRat_le_iff 1 _).mpr (Rat.natCast_le_natCast.mpr h12)
-        have h2 := CReal.mul_le_mul_of_nonneg_right h1 hφ0.1
-        rw [CReal.one_mul] at h2; exact CReal.le_trans h2 h2nφ_le
-      have hhalf_lt := caRoot_half_pi_lt_pi hT
-      exact ⟨CReal.le_trans hφ_le_half hhalf_lt.1,
-        fun heq => hhalf_lt.2 (CReal.le_antisymm hhalf_lt.1 (heq ▸ hφ_le_half))⟩
-    exact hT.cSin_pos_of_pos_lt_pi φ hφ0 hφ_lt_pi
-  have h262_ge : CReal.ofRat ((2 ^ n : Nat) : Rat) ≤ CReal.ofRat ((2 ^ 62 : Nat) : Rat) :=
-    (CReal.ofRat_le_iff _ _).mpr
-      (Rat.natCast_le_natCast.mpr (Nat.pow_le_pow_right (by decide) hn62))
-  have hsin_lb : CReal.ofRat (1 / 2) < CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ := by
-    have hm := CReal.mul_le_mul_of_nonneg_right h262_ge hsin_φ_pos.1
-    have hle := CReal.le_trans hdbl hm
-    exact
-      ⟨CReal.le_trans hgtHalf.1 hle, fun heq => hgtHalf.2 (CReal.le_antisymm hgtHalf.1 (heq ▸ hle))⟩
-  -- `r := 4 * max bc.rad bs.rad ≤ 1 / 2^88`
-  let r : Rat := 4 * max bc.rad bs.rad
-  have hpow90 : (2 : Rat) ^ 90 = 4 * (2 : Rat) ^ 88 := by
-    rw [show (90 : Nat) = 88 + 1 + 1 by rfl, Rat.pow_succ, Rat.pow_succ]; grind
-  have hpow88_pos : (0 : Rat) < (2 : Rat) ^ 88 := by
-    have haux : ∀ k : Nat, (0 : Rat) < (2 : Rat) ^ k := fun k => by
-      induction k with
-      | zero => rw [Rat.pow_zero]; decide
-      | succ t iht => rw [Rat.pow_succ]; grind
-    exact haux 88
-  have hrLe : r ≤ 1 / 2 ^ 88 := by
-    dsimp only [r]
-    have hmax : max bc.rad bs.rad ≤ 1 / 2 ^ 90 := by
-      change (if bc.rad ≤ bs.rad then bs.rad else bc.rad) ≤ 1 / 2 ^ 90
-      split <;> grind
-    have h4 : (4 : Rat) * (1 / 2 ^ 90) = 1 / 2 ^ 88 := by
-      rw [hpow90, Rat.div_def, Rat.div_def]; grind
-    grind
-  have hrNn : (0 : Rat) ≤ r := by
-    dsimp only [r]; have h0 : (0 : Rat) ≤ max bc.rad bs.rad := by
-      change (0 : Rat) ≤ (if bc.rad ≤ bs.rad then bs.rad else bc.rad)
-      split
-      · exact bs.rad_nonneg
-      · exact bc.rad_nonneg
-    grind
-  apply Classical.byContradiction; intro hnot
-  have hnot1 : ¬ caDistGt (CReal.ofRat r) z.1 (caComplexExp (0, θk)).1 := fun h => hnot (Or.inl h)
-  have hnot2 : ¬ caDistGt (CReal.ofRat r) z.2 (caComplexExp (0, θk)).2 := fun h => hnot (Or.inr h)
-  have hsq_le : ∀ (a b : CReal), ¬ caDistGt (CReal.ofRat r) a b →
-      (a - b) * (a - b) ≤ CReal.ofRat r * CReal.ofRat r := by
-    intro a b hnd
-    have h1 : a - b ≤ CReal.ofRat r := by
-      rcases CReal.le_total (a - b) (CReal.ofRat r) with h | h
-      · exact h
-      · by_cases heq : CReal.ofRat r = a - b
-        · rw [heq]; exact CReal.le_refl _
-        · exact absurd (Or.inl ⟨h, heq⟩) hnd
-    have h2 : b - a ≤ CReal.ofRat r := by
-      rcases CReal.le_total (b - a) (CReal.ofRat r) with h | h
-      · exact h
-      · by_cases heq : CReal.ofRat r = b - a
-        · rw [heq]; exact CReal.le_refl _
-        · exact absurd (Or.inr ⟨h, heq⟩) hnd
-    have hnn : (0 : CReal) ≤ CReal.ofRat r := (CReal.ofRat_le_iff 0 r).mpr hrNn
-    rcases CReal.le_total 0 (a - b) with hp' | hn'
-    · exact CReal.le_trans (CReal.mul_le_mul_of_nonneg_left h1 hp')
-        (CReal.mul_le_mul_of_nonneg_right h1 hnn)
-    · have hba : 0 ≤ b - a := by grind
-      have hsqeq : (a - b) * (a - b) = (b - a) * (b - a) := by grind
-      rw [hsqeq]
-      exact CReal.le_trans (CReal.mul_le_mul_of_nonneg_left h2 hba)
-        (CReal.mul_le_mul_of_nonneg_right h2 hnn)
-  have hsum_ub : CReal.ofRat 4 * (cSin φ * cSin φ) ≤
-      CReal.ofRat 2 * (CReal.ofRat r * CReal.ofRat r) := by
-    rw [← hdistSq]
-    have h1 := hsq_le _ _ hnot1
-    have h2 := hsq_le _ _ hnot2
-    have h2r : CReal.ofRat r * CReal.ofRat r + CReal.ofRat r * CReal.ofRat r =
-        CReal.ofRat 2 * (CReal.ofRat r * CReal.ofRat r) := by grind
-    rw [← h2r]; grind
-  -- Multiply by `(2^62)^2`: LHS > 4 * (1/2)^2 = 1, RHS ≤ 2 * (2^62 / 2^88)^2 < 1!
-  have h262_nn : (0 : CReal) ≤ CReal.ofRat ((2 ^ 62 : Nat) : Rat) :=
-    (CReal.ofRat_le_iff 0 _).mpr (Rat.natCast_nonneg)
-  have hsq_lb : CReal.ofRat (1 / 4) <
-      (CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ) *
-      (CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ) := by
-    have hhalf_nn : (0 : CReal) ≤ CReal.ofRat (1 / 2) := (CReal.ofRat_le_iff 0 _).mpr (by grind)
-    have hle1 := CReal.le_trans
-      (CReal.mul_le_mul_of_nonneg_left hsin_lb.1 hhalf_nn)
-      (CReal.mul_le_mul_of_nonneg_right hsin_lb.1 (CReal.mul_nonneg h262_nn hsin_φ_pos.1))
-    have h14 : CReal.ofRat (1 / 4) = CReal.ofRat (1 / 2) * CReal.ofRat (1 / 2) := by
-      rw [← CReal.ofRat_mul]; congr 1; grind
-    rw [h14]
-    refine ⟨hle1, fun heq => hsin_lb.2 ?_⟩
-    exact CReal.eq_of_sq_eq hhalf_nn (CReal.mul_nonneg h262_nn hsin_φ_pos.1) heq
-  have h262sq_nn : (0 : CReal) ≤ CReal.ofRat (((2 ^ 62 : Nat) : Rat) * ((2 ^ 62 : Nat) : Rat)) :=
-    (CReal.ofRat_le_iff 0 _).mpr (Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg)
-  have hm_ub := CReal.mul_le_mul_of_nonneg_left hsum_ub h262sq_nn
-  have hL_eq : CReal.ofRat (((2 ^ 62 : Nat) : Rat) * ((2 ^ 62 : Nat) : Rat)) *
-      (CReal.ofRat 4 * (cSin φ * cSin φ)) =
-      CReal.ofRat 4 * ((CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ) *
-        (CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ)) := by
-    rw [CReal.ofRat_mul]; grind
-  have h1_lt : (1 : CReal) < CReal.ofRat 4 * ((CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ) *
-      (CReal.ofRat ((2 ^ 62 : Nat) : Rat) * cSin φ)) := by
-    have h4nn : (0 : CReal) ≤ CReal.ofRat 4 := (CReal.ofRat_le_iff 0 4).mpr (by decide)
-    have hm := CReal.mul_le_mul_of_nonneg_left hsq_lb.1 h4nn
-    have h414 : CReal.ofRat 4 * CReal.ofRat (1 / 4) = 1 := by
-      rw [← CReal.ofRat_mul, show (4 : Rat) * (1 / 4) = 1 by grind, CReal.ofRat_one]
-    rw [h414] at hm
-    refine ⟨hm, fun heq => hsq_lb.2 ?_⟩
-    have : CReal.ofRat 4 * CReal.ofRat (1 / 4) = 1 := h414
-    grind
-  have hR_le : CReal.ofRat (((2 ^ 62 : Nat) : Rat) * ((2 ^ 62 : Nat) : Rat)) *
-      (CReal.ofRat 2 * (CReal.ofRat r * CReal.ofRat r)) ≤ 1 := by
-    rw [← CReal.ofRat_mul, ← CReal.ofRat_mul, ← CReal.ofRat_mul]
-    refine (CReal.ofRat_le_iff _ 1).mpr ?_
-    have hinv88_nn : (0 : Rat) ≤ 1 / 2 ^ 88 := by
-      rw [Rat.div_def]; exact Rat.mul_nonneg (by decide) (Rat.le_of_lt (Rat.inv_pos.mpr hpow88_pos))
-    have hr2 : r * r ≤ (1 / 2 ^ 88) * (1 / 2 ^ 88) :=
-      Rat.le_trans (Rat.mul_le_mul_of_nonneg_left hrLe hrNn)
-        (Rat.mul_le_mul_of_nonneg_right hrLe hinv88_nn)
-    have hconst : (((2 ^ 62 : Nat) : Rat) * ((2 ^ 62 : Nat) : Rat)) *
-        (2 * ((1 / 2 ^ 88 : Rat) * (1 / 2 ^ 88))) ≤ 1 := by
-      have hnat : 2 * (2 ^ 62 * 2 ^ 62) ≤ 2 ^ 88 * 2 ^ 88 := by decide
-      have hrat := Rat.natCast_le_natCast.mpr hnat
-      simp only [Rat.natCast_mul, Rat.natCast_pow] at hrat
-      have hdenPos : (0 : Rat) < ((2 : Rat) ^ 88) * ((2 : Rat) ^ 88) :=
-        Rat.mul_pos hpow88_pos hpow88_pos
-      have hm := Rat.mul_le_mul_of_nonneg_right hrat (Rat.le_of_lt (Rat.inv_pos.mpr hdenPos))
+  by_cases hlt : 2 * r < q
+  · have hpos : (0 : CReal) < CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi := by
+      refine cReal_mul_pos ((cReal_ofRat_lt_iff 0 _).mpr ?_) hT.cPi_pos
       rw [Rat.div_def]
-      simp only [Rat.natCast_pow] at hm ⊢
-      grind
-    have hcNn : (0 : Rat) ≤ ((2 ^ 62 : Nat) : Rat) * ((2 ^ 62 : Nat) : Rat) :=
-      Rat.mul_nonneg Rat.natCast_nonneg Rat.natCast_nonneg
-    have h1 := Rat.mul_le_mul_of_nonneg_left
-      (Rat.mul_le_mul_of_nonneg_left hr2 (by decide : (0 : Rat) ≤ 2)) hcNn
-    exact Rat.le_trans h1 hconst
-  rw [hL_eq] at hm_ub
-  exact h1_lt.2 (CReal.le_antisymm h1_lt.1 (CReal.le_trans hm_ub hR_le))
+      exact Rat.mul_pos (Rat.mul_pos (by decide) (Rat.natCast_pos.mpr hr0)) (Rat.inv_pos.mpr hqPos)
+    have hltPi : CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi < cPi := by
+      have hr1 : 2 * (r : Rat) / (q : Rat) < 1 := by
+        have h1 : 2 * (r : Rat) < (q : Rat) := by
+          have := Rat.natCast_lt_natCast.mpr hlt; rw [Rat.natCast_mul] at this; exact this
+        have hm := Rat.mul_lt_mul_of_pos_right h1 (Rat.inv_pos.mpr hqPos)
+        rw [Rat.div_def]; grind
+      have hsub : (0 : CReal) < CReal.ofRat (1 - 2 * (r : Rat) / (q : Rat)) * cPi :=
+        cReal_mul_pos ((cReal_ofRat_lt_iff 0 _).mpr (by grind)) hT.cPi_pos
+      have heq : CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi +
+          CReal.ofRat (1 - 2 * (r : Rat) / (q : Rat)) * cPi = cPi := by
+        rw [← CReal.add_mul, ← CReal.ofRat_add,
+          show 2 * (r : Rat) / (q : Rat) + (1 - 2 * (r : Rat) / (q : Rat)) = 1 by grind,
+          CReal.ofRat_one, CReal.one_mul]
+      exact ⟨by grind, fun h => hsub.2 (by grind)⟩
+    exact (hT.cSin_pos_of_pos_lt_pi _ hpos hltPi).2.symm
+  · have hgt : q < 2 * r := by omega
+    let s := q - r
+    have hs0 : 0 < s := by omega
+    have h2s : 2 * s < q := by omega
+    have hpos : (0 : CReal) < CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi := by
+      refine cReal_mul_pos ((cReal_ofRat_lt_iff 0 _).mpr ?_) hT.cPi_pos
+      rw [Rat.div_def]
+      exact Rat.mul_pos (Rat.mul_pos (by decide) (Rat.natCast_pos.mpr hs0)) (Rat.inv_pos.mpr hqPos)
+    have hltPi : CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi < cPi := by
+      have hr1 : 2 * (s : Rat) / (q : Rat) < 1 := by
+        have h1 : 2 * (s : Rat) < (q : Rat) := by
+          have := Rat.natCast_lt_natCast.mpr h2s; rw [Rat.natCast_mul] at this; exact this
+        have hm := Rat.mul_lt_mul_of_pos_right h1 (Rat.inv_pos.mpr hqPos)
+        rw [Rat.div_def]; grind
+      have hsub : (0 : CReal) < CReal.ofRat (1 - 2 * (s : Rat) / (q : Rat)) * cPi :=
+        cReal_mul_pos ((cReal_ofRat_lt_iff 0 _).mpr (by grind)) hT.cPi_pos
+      have heq : CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi +
+          CReal.ofRat (1 - 2 * (s : Rat) / (q : Rat)) * cPi = cPi := by
+        rw [← CReal.add_mul, ← CReal.ofRat_add,
+          show 2 * (s : Rat) / (q : Rat) + (1 - 2 * (s : Rat) / (q : Rat)) = 1 by grind,
+          CReal.ofRat_one, CReal.one_mul]
+      exact ⟨by grind, fun h => hsub.2 (by grind)⟩
+    have hsinS : (0 : CReal) < cSin (CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi) :=
+      hT.cSin_pos_of_pos_lt_pi _ hpos hltPi
+    have hEqArg : CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi =
+        CReal.ofRat 2 * cPi + -(CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi) := by
+      have hsRat : (s : Rat) = (q : Rat) - (r : Rat) := rat_natCast_sub (by omega)
+      rw [← CReal.neg_mul, ← CReal.add_mul, ← CReal.ofRat_neg, ← CReal.ofRat_add]
+      congr 1; rw [hsRat, Rat.div_def, Rat.div_def]; grind
+    have h2pi := hT.cSin_cCos_two_pi
+    have hSinEq : cSin (CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi) =
+        -cSin (CReal.ofRat (2 * (s : Rat) / (q : Rat)) * cPi) := by
+      rw [hEqArg, (hT.cSin_cCos_add _ _).1, h2pi.1, h2pi.2, hT.cSin_neg]; grind
+    rw [hSinEq]; intro h0; exact hsinS.2 (by grind)
+
+theorem caRoot_prim_not_canon_quad (hT : CaTransLaws) {P : FmpzPoly} {p q : Nat}
+    (hq5 : 5 ≤ q) (hpLt : p < q) (hgcd : Nat.gcd p q = 1)
+    (hRoot : evalZPolyC P (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi)) =
+      (0, 0)) :
+    (P = [1, 0, 1] → False) ∧ (∀ d : Int, 0 < d → P = [-d, 0, 1] → False) := by
+  let θ := CReal.ofRat (2 * (p : Rat) / (q : Rat)) * cPi
+  let z := caComplexExp (0, θ)
+  have hzRe : z.1 = cCos θ := by dsimp only [z, caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
+  have hzIm : z.2 = cSin θ := by dsimp only [z, caComplexExp]; rw [hT.cExp_zero, CReal.one_mul]
+  have hpPos : 0 < p := by
+    by_cases hp0 : p = 0
+    · subst hp0; simp at hgcd; omega
+    · omega
+  have hdvd_of_gcd : ∀ c : Nat, q ∣ c * p → q ∣ c := fun c hd => by
+    have h1 := Nat.gcd_mul_left c p q
+    rw [hgcd, Nat.mul_one] at h1
+    rw [← h1]; exact Nat.dvd_gcd hd (Nat.dvd_mul_left q c)
+  have h2pNeQ : 2 * p ≠ q := by
+    intro h
+    have hq2 : q ∣ 2 := hdvd_of_gcd 2 ⟨1, by omega⟩
+    have := Nat.le_of_dvd (by decide) hq2; omega
+  have hSinNe : cSin θ ≠ 0 := caRoot_sin_two_pi_frac_ne_zero hT hpPos hpLt h2pNeQ
+  have hCosNe : cCos θ ≠ 0 := by
+    intro hCos0
+    have hSin2 : cSin (θ + θ) = 0 := by
+      rw [(hT.cSin_cCos_add θ θ).1, hCos0]; grind
+    let r := (2 * p) % q
+    have hqPos : (0 : Rat) < (q : Rat) := Rat.natCast_pos.mpr (by omega)
+    have hqNe : (q : Rat) ≠ 0 := Rat.ne_of_gt hqPos
+    have hrLt : r < q := Nat.mod_lt _ (by omega)
+    have hrPos : 0 < r := by
+      by_cases hr0 : r = 0
+      · have hq2 : q ∣ 2 := hdvd_of_gcd 2 (Nat.dvd_of_mod_eq_zero hr0)
+        have := Nat.le_of_dvd (by decide) hq2; omega
+      · omega
+    have h2rNeQ : 2 * r ≠ q := by
+      intro h2r
+      have hdvd : q ∣ 4 * p := by
+        have hmod : q * ((2 * p) / q) + r = 2 * p := Nat.div_add_mod (2 * p) q
+        exact ⟨2 * ((2 * p) / q) + 1, by
+          calc 4 * p = 2 * (2 * p) := by omega
+            _ = 2 * (q * ((2 * p) / q) + r) := congrArg (2 * ·) hmod.symm
+            _ = q * (2 * ((2 * p) / q) + 1) := by
+              rw [Nat.mul_add 2, h2r, Nat.mul_add q, Nat.mul_one, ← Nat.mul_assoc,
+                Nat.mul_comm 2 q, Nat.mul_assoc]⟩
+      have hq4 : q ∣ 4 := hdvd_of_gcd 4 hdvd
+      have := Nat.le_of_dvd (by decide) hq4; omega
+    have hSinR : cSin (CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi) = 0 := by
+      let k := (2 * p) / q
+      have hkEq : 2 * p = q * k + r := (Nat.div_add_mod (2 * p) q).symm
+      have hArg : θ + θ = CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi +
+          CReal.ofRat (k : Rat) * (CReal.ofRat 2 * cPi) := by
+        dsimp only [θ]
+        rw [← CReal.add_mul, ← CReal.mul_assoc, ← CReal.ofRat_add, ← CReal.ofRat_mul,
+          ← CReal.add_mul, ← CReal.ofRat_add]
+        congr 1
+        have hnat : 2 * (p : Rat) = (q : Rat) * (k : Rat) + (r : Rat) := by
+          have h0 := congrArg (fun n : Nat => (n : Rat)) hkEq
+          rw [Rat.natCast_mul, Rat.natCast_add, Rat.natCast_mul] at h0
+          simpa only [show ((2 : Nat) : Rat) = 2 from rfl] using h0
+        rw [Rat.div_def, Rat.div_def]; grind
+      have hExp := caRoot_exp_add_two_pi_int hT (k := (k : Int))
+        (CReal.ofRat (2 * (r : Rat) / (q : Rat)) * cPi)
+      have hIm := congrArg Prod.snd hExp
+      simp only [caComplexExp, hT.cExp_zero, CReal.one_mul, Rat.intCast_natCast] at hIm
+      rw [← hArg, hSin2] at hIm; exact hIm.symm
+    exact caRoot_sin_two_pi_frac_ne_zero hT hrPos hrLt h2rNeQ hSinR
+  have hProdNe : cCos θ * cSin θ ≠ 0 := by
+    intro h0
+    have h1 := congrArg (· * (cCos θ)⁻¹) h0
+    rw [CReal.zero_mul, CReal.mul_comm (cCos θ) (cSin θ), CReal.mul_assoc,
+      CReal.mul_inv_cancel hCosNe, CReal.mul_one] at h1
+    exact hSinNe h1
+  constructor
+  · rintro rfl
+    simp only [evalZPolyC, Rat.intCast_one, Rat.intCast_zero, CReal.ofRat_one, CReal.ofRat_zero]
+      at hRoot
+    have hIm := congrArg Prod.snd hRoot
+    dsimp only [CComplex.cAdd, CComplex.cMul] at hIm
+    rw [hzRe, hzIm] at hIm
+    exact hProdNe (by grind)
+  · rintro d hd rfl
+    simp only [evalZPolyC, Rat.intCast_neg, Rat.intCast_one, Rat.intCast_zero, CReal.ofRat_neg,
+      CReal.ofRat_one, CReal.ofRat_zero] at hRoot
+    have hIm := congrArg Prod.snd hRoot
+    dsimp only [CComplex.cAdd, CComplex.cMul] at hIm
+    rw [hzRe, hzIm] at hIm
+    exact hProdNe (by grind)
 
 theorem caRoot_cyc_not_canon_quad (hT : CaTransLaws) {P : FmpzPoly} {q : Nat}
     (hq5 : 5 ≤ q)
@@ -1082,13 +972,12 @@ theorem caRoot_q36_wp (Γ : Env) (hT : CaTransLaws)
         refine ⟨L, st3, ar4, cs3, sE, icE, _, hStep13.1, hStep13.2.2.1, hwfS3, hwfI, hMulPre,
           fun rc4 st4 ar5 cs4 s4 m4 hrc4 hStep4 => ?_⟩
         have hStep14 := CaStep.trans hStep13 hStep4
-        dsimp only; refine ⟨fun h14 hwf4 hsc4 hDen4 _ hm4 => ?_, fun h04 hm4 => ?_⟩
+        dsimp only; refine ⟨fun h14 hwf4 hsc4 hDen4 _ _ hm4 => ?_, fun h04 hm4 => ?_⟩
         · subst h14; fbranch hbad4 _hok4; · exact absurd hbad4 (by decide)
           have hsc4_1 := hsc4 hscS3 hscI
           have hDen4' : caDen cs4.toRef s4 =
             some (CComplex.cMul (cSqrt (CReal.ofRat 3), 0) (0, 1)) :=
-            (hDen4 (caFieldCompatible_of_scale_one hscS3 hscI)).1 _ _
-              (caDen_mono_ctx hcs2Wf hStep3.2.2.2.2.1 hDenS) hDenI
+            hDen4 _ _ (caDen_mono_ctx hcs2Wf hStep3.2.2.2.2.1 hDenS) hDenI
           have hMsPre : (CaCtxFullAt L ctx st4 ar5 cs4 ⋆
               CaUnaryPre L st4 cs4 s s s4
                 (CaFullAt st3 ic icE ⋆ CaFullAt st1 t (.rat 3) ⋆ CaFullSlot resPtr ⋆ R)) m4 := by
@@ -1106,14 +995,14 @@ theorem caRoot_q36_wp (Γ : Env) (hT : CaTransLaws)
             have hDen5' : caDen cs5.toRef s5 =
                 some (CComplex.cMul (CComplex.cMul (cSqrt (CReal.ofRat 3), 0) (0, 1))
                   (CReal.ofRat (imS.toInt : Rat), 0)) :=
-              hDen5 _ hDen4' (fun _ => ⟨by
+              hDen5 _ hDen4' (fun _ => by
                 intro h0; have := congrArg Prod.snd h0
                 dsimp only [CComplex.cMul] at this
                 have hs3 : cSqrt (CReal.ofRat 3) * cSqrt (CReal.ofRat 3) = CReal.ofRat 3 :=
                   cSqrt_mul_self ((CReal.ofRat_le_iff 0 3).mpr (by decide))
                 have h3p : (0 : CReal) < CReal.ofRat 3 := (cReal_ofRat_lt_iff 0 3).mpr (by decide)
                 have hzero : cSqrt (CReal.ofRat 3) = 0 := by grind
-                rw [hzero, CReal.zero_mul] at hs3; exact h3p.2 hs3, hsc4_1⟩)
+                rw [hzero, CReal.zero_mul] at hs3; exact h3p.2 hs3)
             have hAsPre : (CaCtxFullAt L ctx st5 ar6 cs5 ⋆
                 CaUnaryPre L st5 cs5 s s s5
                   (CaFullAt st3 ic icE ⋆ CaFullAt st1 t (.rat 3) ⋆ CaFullSlot resPtr ⋆ R)) m5 := by
@@ -1134,7 +1023,7 @@ theorem caRoot_q36_wp (Γ : Env) (hT : CaTransLaws)
                     (CComplex.cMul (CComplex.cMul (cSqrt (CReal.ofRat 3), 0) (0, 1))
                       (CReal.ofRat (imS.toInt : Rat), 0))
                     (CReal.ofRat (reS.toInt : Rat), 0)) :=
-                hDen6 _ hDen5' (fun _ => ⟨by
+                hDen6 _ hDen5' (fun _ => by
                   intro h0; have := congrArg Prod.snd h0
                   dsimp only [CComplex.cMul] at this
                   have himNz : CReal.ofRat (imS.toInt : Rat) ≠ 0 := by
@@ -1153,7 +1042,7 @@ theorem caRoot_q36_wp (Γ : Env) (hT : CaTransLaws)
                     cSqrt_mul_self ((CReal.ofRat_le_iff 0 3).mpr (by decide))
                   have h3p : (0 : CReal) < CReal.ofRat 3 := (cReal_ofRat_lt_iff 0 3).mpr (by decide)
                   have hzero : cSqrt (CReal.ofRat 3) = 0 := by grind
-                  rw [hzero, CReal.zero_mul] at hs3; exact h3p.2 hs3, hsc5_1⟩)
+                  rw [hzero, CReal.zero_mul] at hs3; exact h3p.2 hs3)
               have hDsPre : (CaCtxFullAt L ctx st6 ar7 cs6 ⋆
                   CaUnaryPre L st6 cs6 resPtr s s6
                     (CaFullAt st6 s s6 ⋆ CaFullAt st3 ic icE ⋆ CaFullAt st1 t (.rat 3) ⋆ R)) m6 :=
@@ -1275,7 +1164,7 @@ theorem caRoot_q8_wp (Γ : Env) (hT : CaTransLaws)
       have hsc2_1 := hsc2 hsc1
       have hDen2' : caDen cs2.toRef ic2 =
           some (CComplex.cMul (0, 1) (CReal.ofRat (imS.toInt : Rat), 0)) :=
-        hDen2 _ hDen1 (fun _ => ⟨by intro h; have := congrArg Prod.snd h; grind, hsc1⟩)
+        hDen2 _ hDen1 (fun _ => by intro h; have := congrArg Prod.snd h; grind)
       have hAsPre : (CaCtxFullAt L ctx st2 ar3 cs2 ⋆
           CaUnaryPre L st2 cs2 ic ic ic2
             (CaFullSlot resPtr ⋆ CaFullSlot s ⋆ CaFullSlot t ⋆ R)) m2 := by
@@ -1294,14 +1183,13 @@ theorem caRoot_q8_wp (Γ : Env) (hT : CaTransLaws)
         have hDen3' : caDen cs3.toRef ic3 =
             some (CComplex.cAdd (CComplex.cMul (0, 1) (CReal.ofRat (imS.toInt : Rat), 0))
               (CReal.ofRat (reS.toInt : Rat), 0)) :=
-          hDen3 _ hDen2' (fun _ => ⟨by
+          hDen3 _ hDen2' (fun _ => by
             intro h; have := congrArg Prod.snd h; dsimp only [CComplex.cMul] at this
             rw [hIm] at this; split at this
             · exact (by grind : ((1 : Int) : Rat) ≠ 0)
                 ((CReal.ofRat_inj (q := 0)).mp (by grind : CReal.ofRat ((1 : Int) : Rat) = 0))
             · exact (by grind : ((-1 : Int) : Rat) ≠ 0)
-                ((CReal.ofRat_inj (q := 0)).mp (by grind : CReal.ofRat ((-1 : Int) : Rat) = 0)),
-                  hsc2_1⟩)
+                ((CReal.ofRat_inj (q := 0)).mp (by grind : CReal.ofRat ((-1 : Int) : Rat) = 0)))
         refine wp_call_spec hSetSi ?_; dsimp only [vals, Arg.val]
         refine ⟨L, st3, ar4, cs3, _, hStep04.1, hStep04.2.2.1, by framecalc using hm3,
           fun rc4 st4 ar5 m4 hrc4 hP4 => ?_⟩
@@ -1350,7 +1238,7 @@ theorem caRoot_q8_wp (Γ : Env) (hT : CaTransLaws)
             refine ⟨L, st5, ar6, cs5, ic3, sE, _, hStep06.1, hStep06.2.2.1, hwfIc5, hwfS, hDivPre,
               fun rc6 st6 ar7 cs6 xr m6 hrc6 hStep6 => ?_⟩
             have hStep07 := CaStep.trans hStep06 hStep6
-            dsimp only; refine ⟨fun h16 hwfR hscR hDenR _ hm6 => ?_, fun h06 hm6 => ?_⟩
+            dsimp only; refine ⟨fun h16 hwfR hscR _ hDenR _ _ hm6 => ?_, fun h06 hm6 => ?_⟩
             · subst h16; wp_unfold
               refine hSucc st6 ar7 cs6 xr _ m6 hStep07 hwfR (hscR hscIc5 hscS1) ?_
                 (by framecalc using hm6)
@@ -1359,7 +1247,7 @@ theorem caRoot_q8_wp (Γ : Env) (hT : CaTransLaws)
                 have hs2 := cSqrt_mul_self ((CReal.ofRat_le_iff 0 2).mpr (by decide))
                 rw [h0, CReal.zero_mul] at hs2
                 exact ((cReal_ofRat_lt_iff 0 2).mpr (by decide)).2 hs2
-              rcases (hDenR (caFieldCompatible_of_scale_one hscIc5 hscS1) hscS1).2.1 _ _
+              rcases hDenR _ _
                 (caDen_mono_ctx hcs3Wf hStep5.2.2.2.2.1 hDen3') hDenS hs2Ne with hEq | hSp
               · left; rw [hRe, hIm] at hEq
                 exact hEq.trans (congrArg some (caRoot_exact_q8 hT hp hgcd))
@@ -1492,11 +1380,11 @@ theorem caRoot_q12_wp (Γ : Env) (hT : CaTransLaws)
         have hsc3_1 := hsc3 hsc2_1
         have hDen3' : caDen cs3.toRef s3 =
             some (CComplex.cMul (cSqrt (CReal.ofRat 3), 0) (CReal.ofRat (reS.toInt : Rat), 0)) :=
-          hDen3 _ hDen2 (fun _ => ⟨by
+          hDen3 _ hDen2 (fun _ => by
             intro h0; have h1 : cSqrt (CReal.ofRat 3) = 0 := congrArg Prod.fst h0
             have hs3 := cSqrt_mul_self ((CReal.ofRat_le_iff 0 3).mpr (by decide))
             rw [h1, CReal.zero_mul] at hs3
-            exact ((cReal_ofRat_lt_iff 0 3).mpr (by decide)).2 hs3, hsc2_1⟩)
+            exact ((cReal_ofRat_lt_iff 0 3).mpr (by decide)).2 hs3)
         refine wp_call_spec hI ?_; dsimp only [vals, Arg.val]
         refine ⟨L, st3, ar4, cs3, _, hStep13.1, hStep13.2.2.1, by framecalc using hm3,
           fun rc4 st4 ar5 cs4 ic4 m4 hrc4 hStep4 => ?_⟩
@@ -1519,7 +1407,7 @@ theorem caRoot_q12_wp (Γ : Env) (hT : CaTransLaws)
             have hsc5_1 := hsc5 hsc4
             have hDen5' : caDen cs5.toRef ic5 =
                 some (CComplex.cMul (0, 1) (CReal.ofRat (imS.toInt : Rat), 0)) :=
-              hDen5 _ hDen4 (fun _ => ⟨by intro h; have := congrArg Prod.snd h; grind, hsc4⟩)
+              hDen5 _ hDen4 (fun _ => by intro h; have := congrArg Prod.snd h; grind)
             have hcs3Wf : cs3.Wf L :=
               (caCtxFullAt_unpack
                 (by framecalc using hm3 : (CaCtxFullAt L ctx st3 ar4 cs3 ⋆ _) m3)).1
@@ -1553,7 +1441,7 @@ theorem caRoot_q12_wp (Γ : Env) (hT : CaTransLaws)
                   some (CComplex.cAdd
                     (CComplex.cMul (cSqrt (CReal.ofRat 3), 0) (CReal.ofRat (reS.toInt : Rat), 0))
                     (CComplex.cMul (0, 1) (CReal.ofRat (imS.toInt : Rat), 0))) :=
-                hDen6 (caFieldCompatible_of_scale_one hscS5 hsc5_1) _ _
+                hDen6 _ _
                   (caDen_mono_ctx hcs3Wf hcs35 hDen3') hDen5' trivial
               have hDsPre : (CaCtxFullAt L ctx st6 ar7 cs6 ⋆
                   CaUnaryPre L st6 cs6 resPtr s s6
@@ -1593,85 +1481,6 @@ theorem caRoot_q12_wp (Γ : Env) (hT : CaTransLaws)
   · subst h01; fbranch _hok1 hbad1
     · wp_unfold; exact hFail st1 ar2 cs _ m1 hStep1 (by framecalc using hm1)
     · exact absurd rfl hbad1
-
-theorem caRoot_rad_bound {p q : Nat} {r0 r1 r2 : Rat}
-    (hq5 : 5 ≤ q) (hp : p < q) (hgcd : Nat.gcd p q = 1)
-    (hr0 : r0 ≤ 1 / (2 : Rat) ^ 120)
-    (hr1 : r1 ≤ ((2 * p : Nat) : Rat) * r0 + max (1 : Rat) ((2 * p : Nat) : Rat) / (2 : Rat) ^ 116)
-    (hr2 : r2 ≤ r1 / (q : Rat) + 1 / (2 : Rat) ^ 116) :
-    r2 ≤ 1 / (2 : Rat) ^ 100 := by
-  have hpPos : 1 ≤ p := by
-    by_cases hp0 : p = 0
-    · subst hp0; simp at hgcd; omega
-    · omega
-  have h1le2p : (1 : Rat) ≤ ((2 * p : Nat) : Rat) := by
-    change ((1 : Nat) : Rat) ≤ ((2 * p : Nat) : Rat)
-    exact Rat.natCast_le_natCast.mpr (by omega)
-  have hmaxEq : max (1 : Rat) ((2 * p : Nat) : Rat) = ((2 * p : Nat) : Rat) := by
-    change (if (1 : Rat) ≤ ((2 * p : Nat) : Rat) then ((2 * p : Nat) : Rat) else 1) = _
-    simp only [h1le2p, ↓reduceIte]
-  rw [hmaxEq] at hr1
-  have hqPos : (0 : Rat) < (q : Rat) := Rat.natCast_pos.mpr (by omega)
-  have h2pq : ((2 * p : Nat) : Rat) / (q : Rat) ≤ 2 := by
-    have hlt : ((2 * p : Nat) : Rat) ≤ 2 * (q : Rat) := calc
-      ((2 * p : Nat) : Rat) ≤ ((2 * q : Nat) : Rat) := Rat.natCast_le_natCast.mpr (by omega)
-      _ = 2 * (q : Rat) := Rat.natCast_mul 2 q
-    have hm := Rat.mul_le_mul_of_nonneg_right hlt (Rat.le_of_lt (Rat.inv_pos.mpr hqPos))
-    have hqNe : (q : Rat) ≠ 0 := Rat.ne_of_gt hqPos
-    rw [Rat.div_def]; grind
-  have hpowPos : ∀ k : Nat, (0 : Rat) < (2 : Rat) ^ k := fun k => by
-    induction k with
-    | zero => rw [Rat.pow_zero]; decide
-    | succ t iht => rw [Rat.pow_succ]; grind
-  have hpowAdd : ∀ a b : Nat, (2 : Rat) ^ (a + b) = (2 : Rat) ^ a * (2 : Rat) ^ b := by
-    intro a b; induction b with
-    | zero => rw [Nat.add_zero, Rat.pow_zero, Rat.mul_one]
-    | succ t iht => rw [Nat.add_succ, Rat.pow_succ, Rat.pow_succ, iht]; grind
-  have h120_pos : (0 : Rat) < 1 / (2 : Rat) ^ 120 := by
-    rw [Rat.div_def]; exact Rat.mul_pos (by decide) (Rat.inv_pos.mpr (hpowPos 120))
-  have h116_pos : (0 : Rat) < 1 / (2 : Rat) ^ 116 := by
-    rw [Rat.div_def]; exact Rat.mul_pos (by decide) (Rat.inv_pos.mpr (hpowPos 116))
-  have hr1' : r1 ≤ ((2 * p : Nat) : Rat) * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) := by
-    have h1 := Rat.mul_le_mul_of_nonneg_left hr0 (Rat.natCast_nonneg (a := 2 * p))
-    have h2 : ((2 * p : Nat) : Rat) / (2 : Rat) ^ 116 = ((2 * p : Nat) : Rat) *
-      (1 / (2 : Rat) ^ 116) := by
-      rw [Rat.div_def, Rat.div_def]; grind
-    have h3 : ((2 * p : Nat) : Rat) * (1 / (2 : Rat) ^ 120) +
-        ((2 * p : Nat) : Rat) * (1 / (2 : Rat) ^ 116) =
-        ((2 * p : Nat) : Rat) * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) := by grind
-    rw [h2] at hr1
-    exact Rat.le_trans hr1 (by rw [← h3]; exact Rat.add_le_add_right.mpr h1)
-  have hr2' : r1 / (q : Rat) ≤ 2 * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) := by
-    rw [Rat.div_def]
-    have h1 := Rat.mul_le_mul_of_nonneg_right hr1' (Rat.le_of_lt (Rat.inv_pos.mpr hqPos))
-    have h2 : ((2 * p : Nat) : Rat) * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) * (q : Rat)⁻¹ =
-        (((2 * p : Nat) : Rat) / (q : Rat)) * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) := by
-      rw [Rat.div_def]; grind
-    rw [h2] at h1
-    have hnn : (0 : Rat) ≤ 1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116 := by grind
-    exact Rat.le_trans h1 (Rat.mul_le_mul_of_nonneg_right h2pq hnn)
-  have hnum : 2 * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) + 1 / (2 : Rat) ^ 116 ≤
-      1 / (2 : Rat) ^ 100 := by
-    have hp120 : (2 : Rat) ^ 120 = (2 : Rat) ^ 100 * (2 : Rat) ^ 20 := hpowAdd 100 20
-    have hp116 : (2 : Rat) ^ 116 = (2 : Rat) ^ 100 * (2 : Rat) ^ 16 := hpowAdd 100 16
-    have h16 : (2 : Rat) ^ 16 = 65536 := by
-      change ((2 : Nat) : Rat) ^ 16 = 65536; rw [← Rat.natCast_pow]; rfl
-    have h20 : (2 : Rat) ^ 20 = 1048576 := by
-      change ((2 : Nat) : Rat) ^ 20 = 1048576; rw [← Rat.natCast_pow]; rfl
-    have h100p := hpowPos 100
-    have h100i : (0 : Rat) ≤ ((2 : Rat) ^ 100)⁻¹ := Rat.le_of_lt (Rat.inv_pos.mpr h100p)
-    have hc : (2 : Rat) * (1 / 1048576 + 1 / 65536) + 1 / 65536 ≤ 1 := by grind
-    have hm := Rat.mul_le_mul_of_nonneg_left hc h100i
-    have hL : ((2 : Rat) ^ 100)⁻¹ * (2 * (1 / 1048576 + 1 / 65536) + 1 / 65536) =
-        2 * (1 / (2 : Rat) ^ 120 + 1 / (2 : Rat) ^ 116) + 1 / (2 : Rat) ^ 116 := by
-      rw [hp120, hp116, h16, h20, Rat.div_def, Rat.div_def, Rat.div_def, Rat.div_def]
-      have hne := Rat.ne_of_gt h100p; grind
-    have hR : ((2 : Rat) ^ 100)⁻¹ * 1 = 1 / (2 : Rat) ^ 100 := by
-      rw [Rat.mul_one, Rat.div_def, Rat.one_mul]
-    rwa [hL, hR] at hm
-  exact Rat.le_trans hr2 (Rat.le_trans (Rat.add_le_add_right.mpr hr2') hnum)
-
-set_option maxHeartbeats 400000 in
 
 end
 

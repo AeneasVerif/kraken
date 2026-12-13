@@ -164,35 +164,6 @@ private theorem mpolyExpCmp_single_var {nv pos d1 d2 : Nat} (hpos : pos < nv) (h
         congr 1; funext j; simp
       rw [h1, h2]; exact ih (by omega)
 
-private theorem caFieldEntry_env_eq {cs : CaCtxState} {f : CaFieldEntry} {k : Nat}
-    (hSc : f.scale = 1) (hIn : ∀ i ∈ f.extIdxs, i < cs.exts.length)
-    (hk : k < f.extIdxs.length) :
-    (f.toRef cs.exts).env k =
-      (cs.exts[(f.extIdxs[k]'hk)]'(hIn _ (List.getElem_mem hk))).kind.denote := by
-  unfold CaFieldRef.env
-  cases f with
-  | qq => simp [CaFieldEntry.extIdxs] at hk
-  | nf e nfMod =>
-    simp only [CaFieldEntry.extIdxs, List.length_singleton] at hk
-    have hk0 : k = 0 := by omega
-    subst hk0
-    have he : e < cs.exts.length := hIn e (by simp [CaFieldEntry.extIdxs])
-    simp only [CaFieldEntry.toRef, List.getElem?_eq_getElem he, List.getElem?_cons_zero,
-      CaFieldEntry.extIdxs, List.getElem_cons_zero]
-  | mpoly es ideal isVieta s vp =>
-    simp only [CaFieldEntry.extIdxs] at hk ⊢
-    have he : es[k]'hk < cs.exts.length := hIn _ (List.getElem_mem hk)
-    cases isVieta with
-    | false =>
-      simp only [CaFieldEntry.toRef, Bool.false_eq_true, ↓reduceIte, List.getElem?_map,
-        List.getElem?_eq_getElem hk, List.getElem?_eq_getElem he, Option.map_some]
-    | true =>
-      simp only [CaFieldEntry.scale] at hSc; subst hSc
-      simp only [CaFieldEntry.toRef, ↓reduceIte, List.getElem?_map, List.getElem?_eq_getElem hk,
-        List.getElem?_eq_getElem he, Option.map_some, CaExtKind.denote, Rat.intCast_one,
-        CReal.ofRat_one]
-      exact one_cMul_pair (cs.exts[es[k]'hk]'he).kind.denote
-
 private theorem evalMpolyC_remap_terms {srcP : FmpzMpoly} {nvDst : Nat} {map : Nat → Nat}
     {vSrc vDst : Nat → CComplex}
     (hLen : ∀ t ∈ srcP.terms, t.exp.length = srcP.nvars)
@@ -1287,9 +1258,8 @@ private theorem ca_remap_fold_u32 {mapFn : Nat → Nat} {exp : List Nat}
       · rw [List.getD_eq_getElem?_getD, List.getElem?_eq_none (by omega)]; decide
     · exact ca_remap_fold_u32 hU
 
-private theorem ca_remap_map_props {cs : CaCtxState} {sf df : CaFieldEntry} {srcP : FmpzMpoly}
-    {mapFn : Nat → Nat} (hSfIn : ∀ i ∈ sf.extIdxs, i < cs.exts.length)
-    (hDfIn : ∀ i ∈ df.extIdxs, i < cs.exts.length) (hNodup : sf.extIdxs.Nodup)
+private theorem ca_remap_map_props {sf df : CaFieldEntry} {srcP : FmpzMpoly}
+    {mapFn : Nat → Nat} (hNodup : sf.extIdxs.Nodup)
     (hNvSrc : srcP.nvars = sf.extIdxs.length)
     (hCan : mpolyIsCanonical srcP) (hU32 : mpolyExpsU32 srcP.terms)
     (hMap : ∀ (k : Nat) (hk : k < sf.extIdxs.length),
@@ -1300,9 +1270,11 @@ private theorem ca_remap_map_props {cs : CaCtxState} {sf df : CaFieldEntry} {src
           (fun acc v => if mapFn v = idx.1 then t.exp.getD v 0 else acc) 0⟩
     (∀ i j, i < sf.extIdxs.length → j < sf.extIdxs.length → mapFn i = mapFn j → i = j) ∧
     (∀ t ∈ dstTerms, t.exp.length = df.extIdxs.length) ∧ mpolyExpsU32 dstTerms ∧
-    (sf.scale = 1 → df.scale = 1 →
-      evalMpolyC ⟨df.extIdxs.length, dstTerms⟩ (df.toRef cs.exts).env =
-        evalMpolyC srcP (sf.toRef cs.exts).env) ∧
+    (∀ extEnv : Nat → CComplex,
+      evalMpolyC ⟨df.extIdxs.length, dstTerms⟩ (fun j => match df.extIdxs[j]? with
+        | some e => extEnv e | none => (0, 0)) =
+      evalMpolyC srcP (fun v => match sf.extIdxs[v]? with
+        | some e => extEnv e | none => (0, 0))) ∧
     (∀ vSrc : Nat → CComplex, ∃ vDst : Nat → CComplex,
       evalMpolyC ⟨df.extIdxs.length, dstTerms⟩ vDst = evalMpolyC srcP vSrc) := by
   intro dstTerms
@@ -1321,18 +1293,15 @@ private theorem ca_remap_map_props {cs : CaCtxState} {sf df : CaFieldEntry} {src
     obtain ⟨u, hu, rfl⟩ := ht; simp only [List.mem_ofFn] at he
     obtain ⟨idx, rfl⟩ := he
     exact ca_remap_fold_u32 (hU32 u hu)
-  refine ⟨hInj, hLenD, hU32D, fun hSfSc hDfSc => ?_, fun vSrc => ?_⟩
+  refine ⟨hInj, hLenD, hU32D, fun extEnv => ?_, fun vSrc => ?_⟩
   · have hEnv : ∀ k, k < sf.extIdxs.length →
-        (df.toRef cs.exts).env (mapFn k) = (sf.toRef cs.exts).env k := by
+        (match df.extIdxs[mapFn k]? with | some e => extEnv e | none => (0, 0)) =
+        (match sf.extIdxs[k]? with | some e => extEnv e | none => (0, 0)) := by
       intro k hk
-      have hlt := (hMap k hk).1
-      have hget := (hMap k hk).2
-      have hdfEq : df.extIdxs[mapFn k]'hlt = sf.extIdxs[k]'hk :=
-        Option.some.inj ((List.getElem?_eq_getElem hlt).symm.trans hget)
-      rw [caFieldEntry_env_eq hDfSc hDfIn hlt, caFieldEntry_env_eq hSfSc hSfIn hk]
-      simp only [hdfEq]
+      rw [(hMap k hk).2, List.getElem?_eq_getElem hk]
     have hEval := evalMpolyC_remap_terms (srcP := srcP) (nvDst := df.extIdxs.length) (map := mapFn)
-      (vSrc := (sf.toRef cs.exts).env) (vDst := (df.toRef cs.exts).env)
+      (vSrc := fun v => match sf.extIdxs[v]? with | some e => extEnv e | none => (0, 0))
+      (vDst := fun j => match df.extIdxs[j]? with | some e => extEnv e | none => (0, 0))
       (fun t ht => (hCan.1 t ht).2)
       (fun i hi => hEnv i (hNvSrc ▸ hi))
       (fun i j hi hj => hInj i j (hNvSrc ▸ hi) (hNvSrc ▸ hj))
@@ -1883,7 +1852,7 @@ theorem ca_mpoly_remap_wp (Γ : Env)
     exact (hQ 1#64 st ar dDst ⟨nvDst, []⟩ m1 (Or.inr rfl)
       ⟨hst, PoolState.Extends.refl st, har, ArenaState.Extends.refl ar⟩
       (ArenaState.Conserves.refl ar dDst)).1 rfl rfl (fun hne => absurd hSnil hne)
-      (fun _ _ => by simp [evalMpolyC, hSnil])
+      (fun _ => by simp [evalMpolyC, hSnil])
       (by have h := caRemapRead_drop (m := m1) (by framecalc using hAt0); framecalc using h)
   · rw [wp_let]; dsimp only [Op.wp, OpCode.wp, Arg.val, vals, lift2]
     rw [wp_load]; dsimp only [Arg.val]; refine ⟨BitVec.ofNat 64 srcP.terms.length, hldSL1, ?_⟩
@@ -2010,7 +1979,7 @@ theorem ca_mpoly_remap_wp (Γ : Env)
                     ⟨t.coeff, List.ofFn fun idx : Fin nvDst =>
                       (List.range nvSrc).foldl
                         (fun acc r => if mapFn r = idx.1 then t.exp.getD r 0 else acc) 0⟩
-                  have ⟨hInj, hLenD, hU32D, hEvalD, hEvalAny⟩ := ca_remap_map_props hSfIn hDfIn
+                  have ⟨hInj, hLenD, hU32D, hEvalD, hEvalAny⟩ := ca_remap_map_props
                     hSfNodup hSrcNv hCanS hU32S hMapAll
                   fwhile_vars (μ := fun _v0 i => srcP.terms.length - i.toNat)
                     (inv := fun _v0 i mi => i.toNat ≤ srcP.terms.length ∧
@@ -2233,8 +2202,8 @@ theorem ca_mpoly_remap_wp (Γ : Env)
                             have h0 := hPcEv vDst
                             simp only [evalMpolyC, hPcNil, List.foldl_nil] at h0
                             exact hvNe (hvEq.symm.trans h0.symm))
-                          (fun hSfSc hDfSc => by
-                            rw [hPcEv (df.toRef cs.exts).env]; exact hEvalD hSfSc hDfSc)
+                          (fun extEnv => by
+                            rw [hPcEv _]; exact hEvalD extEnv)
                           (ca_remap_sort_finish hStepS.2.1 hMonoP hReP hmFin)
                       · subst h0s
                         exact (hQ 0#64 stS arS dDstS ⟨0, []⟩ mFin (Or.inl rfl)

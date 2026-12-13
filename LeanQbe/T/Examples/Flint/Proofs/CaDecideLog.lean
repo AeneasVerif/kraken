@@ -70,26 +70,13 @@ private theorem caLogCand_alloc3_slots {prod base pw : BitVec 64} {F : Mem 64 �
     (by framecalc using s2 : (region pw 144 ⋆ _) m)
   framecalc using s3
 
-private theorem caLogCand_env_eq {cs : CaCtxState} {fi v : Nat}
-    {es : List Nat} {ideal : List FmpzMpoly} {isVieta : Bool} {sc : Int} {vp : FmpzPoly}
+private theorem caLogCand_env_eq {cs : CaCtxState} {v : Nat}
+    {es : List Nat} {ideal : List FmpzMpoly} {sc : Int} {vp : FmpzPoly}
     {eV0 : CaExtEntry}
-    (hGetF : cs.fields[fi]? = some (.mpoly es ideal isVieta sc vp))
-    (hNotVietaSc : isVieta = false → sc = 1)
-    (hv : v < es.length) (hGetV0 : cs.exts[es[v]'hv]? = some eV0)
-    (hSc1 : caFieldScale cs fi = 1) :
-    ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env v = eV0.kind.denote := by
-  have hScEq1 : sc = 1 := by
-    cases hV : isVieta
-    · exact hNotVietaSc hV
-    · simp [caFieldScale, hGetF, CaFieldEntry.scale, hV] at hSc1; exact hSc1
-  simp only [CaFieldEntry.toRef, CaFieldRef.env, hScEq1]
-  cases isVieta
-  · simp only [Bool.false_eq_true, ↓reduceIte, List.getElem?_map,
-      List.getElem?_eq_getElem hv, Option.map_some, hGetV0]
-  · simp only [↓reduceIte, List.getElem?_map, List.getElem?_eq_getElem hv, Option.map_some, hGetV0,
-      CaExtKind.denote]
-    have h1 : CReal.ofRat ((1 : Int) : Rat) = 1 := CReal.ofRat_one
-    apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> rw [h1] <;> grind
+    (hv : v < es.length) (hGetV0 : cs.exts[es[v]'hv]? = some eV0) :
+    ((CaFieldEntry.mpoly es ideal false sc vp).toRef cs.exts).env v = eV0.kind.denote := by
+  simp only [CaFieldEntry.toRef, CaFieldRef.env, Bool.false_eq_true, ↓reduceIte,
+    List.getElem?_map, List.getElem?_eq_getElem hv, Option.map_some, hGetV0]
 
 private theorem caLogCand_parity_mul {cPiBv mBv : BitVec 64} {c : Int} {pVal : CComplex}
     (hmToInt : mBv.toInt = c) :
@@ -129,15 +116,14 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
     {Jterm : Cont [i64, i64]} {mB : Mem 64}
     (hcsIWf : csI.Wf L) (hStepB : CaStep st stB ar arB cs csB) (hcsIB : csI.Extends csB)
     (hiLtN : i < Nx.terms.length) (hmToInt : mBv.toInt = (Nx.terms[i]'hiLtN).coeff)
-    (hwfP : CaElemWf csI prodE) (hscP : caFieldScale csI (caElemFieldIdx prodE) = 1)
-    (hwfB : CaElemWf csB baseE) (hscB : caFieldScale csB (caElemFieldIdx baseE) = 1)
-    (hTermM : caFieldScale cs fi = 1 →
+    (hwfP : CaElemWf csI prodE) (hwfB : CaElemWf csB baseE)
+    (hTermM :
       evalMonomialCAux ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env 0
         (Nx.terms[i]'hiLtN).exp = eL0.kind.denote)
-    (hDenB : cs.LogNonzero → caFieldScale cs fi = 1 →
+    (hDenB : cs.LogNonzero →
       ∃ aVal, aVal ≠ (0, 0) ∧ caDen csB.toRef baseE = some aVal ∧
         eL0.kind.denote = caComplexLog aVal)
-    (hExpI : cs.LogNonzero → caFieldScale cs fi = 1 →
+    (hExpI : cs.LogNonzero →
       (∃ tag, prodE = .special tag) ∨
       (∃ pVal, caDen csI.toRef prodE = some pVal ∧
         caComplexExp ((Nx.terms.take i).foldl (fun a t => CComplex.cAdd a
@@ -153,8 +139,7 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
       Q (0#64, ()) m')
     (hJterm : ∀ (stM : PoolState) (arM : ArenaState) (csM : CaCtxState) (prod1 : CaElemRef)
       (mM : Mem 64), CaStep st stM ar arM cs csM → CaElemWf csM prod1 →
-      caFieldScale csM (caElemFieldIdx prod1) = 1 →
-      (cs.LogNonzero → caFieldScale cs fi = 1 →
+      (cs.LogNonzero →
         (∃ tag, prod1 = .special tag) ∨
         (∃ pVal, caDen csM.toRef prod1 = some pVal ∧
           caComplexExp ((Nx.terms.take (i + 1)).foldl (fun a t => CComplex.cAdd a
@@ -188,7 +173,7 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
   refine wp_call_spec hPowSi ?_; dsimp only [vals, Arg.val]
   refine ⟨L, stB, arB, csB, baseE, _, hStepB.1, hStepB.2.2.1, hwfB, hPowPre,
     fun rcP stP arP csP pwE mP hrcP hStepP => ?_⟩
-  dsimp only; refine ⟨fun h1P hwfPw hscPw hDenPw hmP => ?_, fun h0P hmP => ?_⟩
+  dsimp only; refine ⟨fun h1P hwfPw _hscPw hDenPw hmP => ?_, fun h0P hmP => ?_⟩
   · subst h1P; fbranch hbadP _hokP; · exact absurd hbadP (by decide)
     have hStep0P := CaStep.trans hStepB hStepP
     have hcsIP := CaCtxState.Extends.trans hcsIB hStepP.2.2.2.2.1
@@ -212,12 +197,10 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
         caFullAt_caReads_to_binPre_self (L := L) (st := stP) (cs := csP) (by framecalc using hO)
           (fun _ hR => caFullAt_to_caReads (R := CaFullSlot base ⋆
             CaReadPre L stP csP zPtr (.mpolyQ fi Nx Dx) R) (by framecalc using hR))⟩
-    have hscProdP : caFieldScale csP (caElemFieldIdx prodE) = 1 := by
-      rw [caFieldScale_elem_mono hcsIWf hcsIP hwfP]; exact hscP
     refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
     refine ⟨L, stP, arP, csP, prodE, pwE, _, hStep0P.1, hStep0P.2.2.1,
       caElemWf_mono_ctx hcsIP hwfP, hwfPw, hMulPre, fun rcM stM arM csM prod1 mM hrcM hStepM => ?_⟩
-    dsimp only; refine ⟨fun h1M hwfM hscM hDenM hSpM hmM => ?_, fun h0M hmM => ?_⟩
+    dsimp only; refine ⟨fun h1M hwfM _hscM hDenM _hPoleM hSpM hmM => ?_, fun h0M hmM => ?_⟩
     · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
       wp_unfold
       have s1 := sep_mono (P' := CaFullSlot pw) (fun _ h => caFullAt_to_caFullSlot h)
@@ -226,15 +209,14 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
         (fun _ ⟨hRd, hR⟩ => ⟨CaReadable.mono hStepM.2.1 hStepM.2.2.2.2.1 hRd, hR⟩)
         (by framecalc using s1 : (CaReadPre L stP csP zPtr (.mpolyQ fi Nx Dx) R ⋆ _) mM)
       refine hJterm stM arM csM prod1 mM (CaStep.trans hStep0P hStepM) hwfM
-        (hscM hscProdP (hscPw hscB)) (fun hLN hSc1 => ?_) (by framecalc using s2)
-      rcases hExpI hLN hSc1 with hSp | ⟨pVal, hpDen, hpExp⟩
+        (fun hLN => ?_) (by framecalc using s2)
+      rcases hExpI hLN with hSp | ⟨pVal, hpDen, hpExp⟩
       · exact Or.inl (hSpM (Or.inl hSp))
-      · obtain ⟨aVal, haNe, haDen, hLogEq⟩ := hDenB hLN hSc1
-        rcases hDenPw hscB aVal haDen (fun _ => haNe) with hPwS | ⟨_, hPwSp⟩
+      · obtain ⟨aVal, haNe, haDen, hLogEq⟩ := hDenB hLN
+        rcases hDenPw aVal haDen (fun _ => haNe) with hPwS | ⟨_, hPwSp⟩
         · right
           refine ⟨CComplex.cMul pVal (caZPow aVal mBv.toInt),
-            (hDenM (caFieldCompatible_of_scale_one hscProdP (hscPw hscB))).1 _ _
-              (caDen_mono_ctx hcsIWf hcsIP hpDen) hPwS, ?_⟩
+            hDenM _ _ (caDen_mono_ctx hcsIWf hcsIP hpDen) hPwS, ?_⟩
           have hSumStep : (Nx.terms.take (i + 1)).foldl (fun a t => CComplex.cAdd a (termVal t))
               (0, 0) = CComplex.cAdd ((Nx.terms.take i).foldl
                 (fun a t => CComplex.cAdd a (termVal t)) (0, 0)) (termVal ti) := by
@@ -246,7 +228,7 @@ private theorem caLogCand_pow_mul_wp (Γ : Env) (hT : CaTransLaws)
           rw [hSumStep, hT.caComplexExp_add, hpExp]
           have hTExp : caComplexExp (termVal ti) = caZPow aVal mBv.toInt := by
             dsimp only [termVal]
-            rw [hTermM hSc1, hLogEq, hT.caComplexExp_mul_int, hT.caComplexExp_log haNe, hmToInt]
+            rw [hTermM, hLogEq, hT.caComplexExp_mul_int, hT.caComplexExp_log haNe, hmToInt]
             rfl
           rw [hTExp]; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
         · exact Or.inl (hSpM (Or.inr ⟨3, hPwSp⟩))
@@ -283,8 +265,8 @@ private theorem caLogCand_load_base_wp (Γ : Env) (hT : CaTransLaws)
       Q (0#64, ()) m')
     (hJbase : ∀ (stB : PoolState) (arB : ArenaState) (csB : CaCtxState) (baseE : CaElemRef)
       (mB : Mem 64), CaStep st stB ar arB cs csB → csI.Extends csB → stI.Extends stB →
-      CaElemWf csB baseE → caFieldScale csB (caElemFieldIdx baseE) = 1 →
-      (cs.LogNonzero → caFieldScale cs fi = 1 →
+      CaElemWf csB baseE →
+      (cs.LogNonzero →
         ∃ aVal, aVal ≠ (0, 0) ∧ caDen csB.toRef baseE = some aVal ∧
           eL0.kind.denote = caComplexLog aVal) →
       (CaCtxFullAt L ctx stB arB csB ⋆ CaFullAt stB prod prodE ⋆ CaFullAt stB base baseE ⋆
@@ -346,7 +328,7 @@ private theorem caLogCand_load_base_wp (Γ : Env) (hT : CaTransLaws)
         (by framecalc using s1 : (CaReadPre L stI csI zPtr (.mpolyQ fi Nx Dx) R ⋆ _) mS)
       refine hJbase stS arS csI (.rat ((BitVec.signExtend 64 2#32).toInt : Rat)) mS
         (CaStep.trans hStepI (CaStep.of_poly hPSS)) (CaCtxState.Extends.refl csI) hPSS.2.1
-        trivial (caFieldScale_zero hcsIWf) (fun _ _ => ?_) (by framecalc using s2)
+        trivial (fun _ => ?_) (by framecalc using s2)
       have h2Pos : (0 : CReal) < CReal.ofRat 2 := (cReal_ofRat_lt_iff 0 2).mpr (by decide)
       refine ⟨(CReal.ofRat 2, 0), fun h => h2Pos.2 (congrArg Prod.fst h).symm, by simp [caDen], ?_⟩
       rw [hKindLog2]; simp only [CaExtKind.denote]; rw [hT.caComplexLog_real_pos h2Pos, hT.cLog_two]
@@ -378,7 +360,7 @@ private theorem caLogCand_load_base_wp (Γ : Env) (hT : CaTransLaws)
         · exact hLg
       obtain ⟨argVal, hKindLogEq⟩ := hKindLog
       have heWfLog := heWfI.2.2; rw [hKindEqL, hKindLogEq] at heWfLog
-      obtain ⟨aidx', argElem, hAI', hGetArg, hwfArg, hscArg, hDenArg, _⟩ := heWfLog
+      obtain ⟨aidx', argElem, hAI', hGetArg, hwfArg, _, hDenArg, _⟩ := heWfLog
       have hAEq : aidx' = aidx := Option.some.inj (hAI'.symm.trans hAI)
       subst aidx'
       have haidxLt : aidx < csI.args.length := (List.getElem?_eq_some_iff.mp hGetArg).1
@@ -399,8 +381,8 @@ private theorem caLogCand_load_base_wp (Γ : Env) (hT : CaTransLaws)
         wp_unfold
         exact hJbase stI arC csI argElem mC
           (CaStep.trans hStepI (CaStep.of_arena hStepI.1 harC hExtC))
-          (CaCtxState.Extends.refl csI) (PoolState.Extends.refl stI) hwfArg hscArg
-          (fun hLN _ => ⟨argVal, hLN eL0 (List.mem_of_getElem? hGetL0) argVal hKindLogEq,
+          (CaCtxState.Extends.refl csI) (PoolState.Extends.refl stI) hwfArg
+          (fun hLN => ⟨argVal, hLN eL0 (List.mem_of_getElem? hGetL0) argVal hKindLogEq,
             hDenArg, by rw [hKindLogEq]; rfl⟩) (by framecalc using hmC)
       · subst h0C; fbranch _hokC hbadC
         · wp_unfold
@@ -428,7 +410,7 @@ private theorem caLogCand_finish_wp (Γ : Env) (hT : CaTransLaws)
     (hnvN : Nx.nvars = es.length) (hnvLt : Nx.nvars < 2 ^ 24)
     (hCanN : mpolyIsCanonical Nx) (hU32N : mpolyExpsU32 Nx.terms)
     (hesLt : ∀ i ∈ es, i < cs.exts.length) (hwfP : CaElemWf csI prodE)
-    (hExpI : cs.LogNonzero → caFieldScale cs fi = 1 →
+    (hExpI : cs.LogNonzero →
       (∃ tag, prodE = .special tag) ∨
       (∃ pVal, caDen csI.toRef prodE = some pVal ∧
         caComplexExp (evalMpolyC Nx
@@ -442,7 +424,7 @@ private theorem caLogCand_finish_wp (Γ : Env) (hT : CaTransLaws)
       Q (0#64, ()) m')
     (hRet1 : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
       (m' : Mem 64), CaStep st st' ar ar' cs cs' →
-      (cs.LogNonzero → caFieldScale cs fi = 1 →
+      (cs.LogNonzero →
         ∀ z : CComplex, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaReadPre L st' cs' zPtr (.mpolyQ fi Nx Dx) R) m' →
       Q (1#64, ()) m') :
@@ -558,11 +540,11 @@ private theorem caLogCand_finish_wp (Γ : Env) (hT : CaTransLaws)
       dsimp only; wp_unfold; fbranch _hDenNe hDenEq
       · exact hRet0 stI arI csI _ mlI hStepI (by framecalc using hmlI)
       have hQDenEq : qP.den = 1 := by have := cmpInt64_eq_zero_iff.mp hDenEq; omega
-      have hExpS1 : cs.LogNonzero → caFieldScale cs fi = 1 →
+      have hExpS1 : cs.LogNonzero →
           caComplexExp (evalMpolyC Nx
             ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env) = (1, 0) :=
-        fun hLN hSc1 => by
-          rcases hExpI hLN hSc1 with ⟨_, hSp⟩ | ⟨pVal, hpDen, hpExp⟩
+        fun hLN => by
+          rcases hExpI hLN with ⟨_, hSp⟩ | ⟨pVal, hpDen, hpExp⟩
           · rw [hProdRat] at hSp; cases hSp
           · rw [hProdRat] at hpDen; simp only [caDen] at hpDen
             have hpEq : pVal = (CReal.ofRat qP, 0) := (Option.some.inj hpDen).symm
@@ -613,7 +595,7 @@ private theorem caLogCand_wp_nonmpoly (Γ : Env)
     (hm : (CaCtxFullAt L ctx st ar cs ⋆ CaReadPre L st cs zPtr x R) m)
     (hQ : ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaStep st st' ar ar' cs cs' →
-      (rc = 1#64 → cs.LogNonzero → caFieldScale cs (caElemFieldIdx x) = 1 →
+      (rc = 1#64 → cs.LogNonzero →
         ∀ z, caDen cs.toRef x = some z → z = (0, 0)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ R) m' → Q (rc, ()) m') :
     Func.wp Γ ca_check_log_lincomb_zero_cand.body (ctx, zPtr, ()) m Q X := by
@@ -724,8 +706,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
         (fun h => absurd h (by decide)) (sep_iff.mpr ⟨mCtx, mR, hu, hd, hCtx, hR⟩)
     have hRet1 : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
       (m' : Mem 64), CaStep st st' ar ar' cs cs' →
-      (cs.LogNonzero → caFieldScale cs (caElemFieldIdx (.mpolyQ fi Nx Dx)) = 1 → ∀ z,
-        caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
+      (cs.LogNonzero → ∀ z, caDen cs.toRef (.mpolyQ fi Nx Dx) = some z → z = (0, 0)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaReadPre L st' cs' zPtr (.mpolyQ fi Nx Dx) R) m' →
       Q (1#64, ()) m' := fun st' ar' cs' P m' hSt' hSound hm' => by
       obtain ⟨arF, harF, hExtF, hmF⟩ :=
@@ -744,7 +725,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
       Option.some.inj ((List.getElem?_eq_getElem hfiLt).symm.trans hGetF)
     have hFldWf := hcsWf.2.2.2.2.2.2.1 _ (List.getElem_mem hfiLt)
     rw [hFEq] at hFldWf
-    rcases hFldWf.2 with ⟨hesLt, hesLenLt, _, hNotVietaSc, _, hesPos⟩
+    rcases hFldWf.2 with ⟨hesLt, hesLenLt, _, _, _, hesPos⟩
     obtain ⟨_, hUnp⟩ :=
       caCtxFullAt_unpack (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
     obtain ⟨_, hFf⟩ :=
@@ -767,6 +748,12 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
     rw [show BitVec.ofNat 64 fi * 96 = BitVec.ofNat 64 (96 * fi) from bv64_mul_96_dc fi]
     refine ⟨2#64, loadVal_cell64 (by framecalc using hFlat), ?_⟩
     fbranch hbad2 _hok2; · exact absurd rfl hbad2
+    refine ⟨if isVieta then 1#64 else 0#64, loadVal_cell64 (by framecalc using hFlat), ?_⟩
+    fbranch _hvietaNz hvieta0
+    · exact hRet0 st ar cs emp m (CaStep.refl cs hst har) (by framecalc using hm)
+    have hNotVieta : isVieta = false := by
+      cases isVieta <;> first | rfl | exact absurd hvieta0 (by decide)
+    subst hNotVieta
     refine ⟨BitVec.ofNat 64 Nx.terms.length, hldLen0, ?_⟩
     fbranch hlen0 hlenNz
     · exact hRet0 st ar cs emp m (CaStep.refl cs hst har) (by framecalc using hm)
@@ -799,7 +786,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hnvNat : (BitVec.ofNat 64 Nx.nvars).toNat = Nx.nvars := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    let env := ((CaFieldEntry.mpoly es ideal isVieta sc vp).toRef cs.exts).env
+    let env := ((CaFieldEntry.mpoly es ideal false sc vp).toRef cs.exts).env
     let termVal : MpolyTerm → CComplex := fun t =>
       CComplex.cMul (CReal.ofRat (t.coeff : Rat), 0) (evalMonomialCAux env 0 t.exp)
     let sumPref : Nat → CComplex := fun k =>
@@ -807,9 +794,8 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
     let InvI : Nat × BitVec 64 × BitVec 64 × PoolState × ArenaState × CaCtxState × CaElemRef →
       Prop :=
       fun ⟨i, hasLog, cPiBv, stI, arI, csI, prodE⟩ =>
-        i ≤ Nx.terms.length ∧ CaStep st stI ar arI cs csI ∧
-        CaElemWf csI prodE ∧ caFieldScale csI (caElemFieldIdx prodE) = 1 ∧
-        (cs.LogNonzero → caFieldScale cs fi = 1 →
+        i ≤ Nx.terms.length ∧ CaStep st stI ar arI cs csI ∧ CaElemWf csI prodE ∧
+        (cs.LogNonzero →
           (∃ tag, prodE = .special tag) ∨
           (∃ pVal, caDen csI.toRef prodE = some pVal ∧
             caComplexExp (sumPref i) =
@@ -826,15 +812,14 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
       (fun Ji hJi => by
         wp_unfold
         refine hJi (0, 0#64, BitVec.signExtend 64 0#32, st, ar4, cs, .rat 1) m4
-          ⟨Nat.zero_le _, hStep04, trivial, caFieldScale_zero hcsWf, fun _ _ =>
-            Or.inr ⟨(1, 0), ?_, ?_⟩⟩
+          ⟨Nat.zero_le _, hStep04, trivial, fun _ => Or.inr ⟨(1, 0), ?_, ?_⟩⟩
           (by dsimp only [MemI]; framecalc using hm4)
         · simp [caDen, CReal.ofRat_one]
         · simp only [sumPref, List.take_zero, List.foldl_nil, hT.caComplexExp_zero,
             show ((BitVec.signExtend 64 0#32 &&& 1#64) ≠ 0#64) ↔ False by decide, ↓reduceIte]
           apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind)
       (fun Ji ⟨i, hasLog, cPiBv, stI, arI, csI, prodE⟩ mlI
-        ⟨hiLe, hStepI, hwfP, hscP, hExpI⟩ hmlI ihI => ?_)
+        ⟨hiLe, hStepI, hwfP, hExpI⟩ hmlI ihI => ?_)
     have hiNat : (BitVec.ofNat 64 i).toNat = i := by
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     have hcsIWf : csI.Wf L :=
@@ -877,10 +862,10 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
         simp only [List.getElem_map] at h0; exact h0
       obtain ⟨_, hmToInt⟩ := bigInt_denotes_inline_sshiftRight hDenCi hciOdd
       let mBv : BitVec 64 := (hsI[i]'(by omega)).sshiftRight 1
-      have hGetFI : csI.fields[fi]? = some (.mpoly es ideal isVieta sc vp) := by
+      have hGetFI : csI.fields[fi]? = some (.mpoly es ideal false sc vp) := by
         rw [hStepI.2.2.2.2.1.2.2.2.2.1 fi hfiLt, hGetF]
       have hfiLtI : fi < csI.fields.length := (List.getElem?_eq_some_iff.mp hGetFI).1
-      have hFEqI : csI.fields[fi]'hfiLtI = .mpoly es ideal isVieta sc vp :=
+      have hFEqI : csI.fields[fi]'hfiLtI = .mpoly es ideal false sc vp :=
         Option.some.inj ((List.getElem?_eq_getElem hfiLtI).symm.trans hGetFI)
       obtain ⟨_, hUI⟩ :=
         caCtxFullAt_unpack (by framecalc using hmlI : (CaCtxFullAt L ctx stI arI csI ⋆ _) mlI)
@@ -896,7 +881,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
         (oth = 0 → ∀ (hlg : logV < Nx.nvars),
           ∃ eL : CaExtEntry, cs.exts[es[logV]'(by omega)]? = some eL ∧
             (eL.kind = .constLog2 ∨ ∃ arg, eL.kind = .logOf arg)) ∧
-        (oth = 0 → caFieldScale cs fi = 1 →
+        (oth = 0 →
           let M := evalMonomialCAux env 0 (ti.exp.take v)
           (logV = Nx.nvars ∧ piC = 0 ∧ iC = 0 → M = (1, 0)) ∧
           (∀ (hlg : logV < Nx.nvars), piC = 0 → iC = 0 →
@@ -917,7 +902,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
             ⟨Nat.zero_le _, Nat.le_refl _, fun h => by
                 omega, Nat.zero_le _, Nat.zero_le _, Nat.zero_le _,
              fun _ h => by omega,
-             fun _ _ => ⟨fun _ => rfl, fun h _ _ => by omega, fun h => by omega,
+             fun _ => ⟨fun _ => rfl, fun h _ _ => by omega, fun h => by omega,
                fun h => by omega, fun h => by omega⟩⟩
             (by rw [sep_emp]))
         (fun Jv ⟨v, logV, piC, iC, oth⟩ mlV
@@ -979,8 +964,7 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
           rw [show BitVec.ofNat 64 (es[v]'(by omega)) * 224 =
             BitVec.ofNat 64 (224 * es[v]'(by omega)) from bv64_mul_224_eq _]
           refine ⟨caExtTag eV0.kind, hldKind, ?_⟩
-          have hEnvV : caFieldScale cs fi = 1 → env v = eV0.kind.denote :=
-            caLogCand_env_eq hGetF hNotVietaSc (by omega) hGetV0
+          have hEnvV : env v = eV0.kind.denote := caLogCand_env_eq (by omega) hGetV0
           have heVWf : eV0.WfAt cs (es[v]'(by omega)) := by
             have h0 := hcsWf.2.2.2.2.2.1 (es[v]'(by omega)) heIdxLt
             rwa [Option.some.inj ((List.getElem?_eq_getElem heIdxLt).symm.trans hGetV0)] at h0
@@ -994,13 +978,13 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
             rwa [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hevLt] at this
           refine hJv1 (logV, piC, iC, oth) mlI
             ⟨rfl, by omega, hlgLe, fun h => by have := hlgLtV h; omega,
-            by dsimp only; omega, by dsimp only; omega, hothLe, hScanLog, fun ho0 hSc1 => ?_⟩
+            by dsimp only; omega, by dsimp only; omega, hothLe, hScanLog, fun ho0 => ?_⟩
           have hSp : evalMonomialCAux env 0 (ti.exp.take (v + 1)) =
             evalMonomialCAux env 0 (ti.exp.take v) := by
             have h := evalMonomialCAux_split_dc env 0 ti.exp v (by omega)
             rw [Nat.zero_add, he0] at h; rw [h]; simp only [caComplexPow]
             apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
-          rw [hSp]; exact hScan ho0 hSc1
+          rw [hSp]; exact hScan ho0
       · -- Inner scan loop finished (`v = Nx.nvars`): classify term `i`!
         have hvEq : v = Nx.nvars := by rw [hvNat, hnvNat] at hvGe; omega
         subst v
@@ -1036,22 +1020,21 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
           fbranch hlgEqN _hlgNe
           · fbranch hpi1 _hpiNe
             · fbranch hi1 _hiNe
-              · have hlgEq : logV = Nx.nvars := by have :=
-                                                     congrArg BitVec.toNat hlgEqN; rwa
-                                                       [hlgNat, hnvNat] at this
+              · have hlgEq : logV = Nx.nvars := by
+                  have := congrArg BitVec.toNat hlgEqN; rwa [hlgNat, hnvNat] at this
                 have hpiEq : piC = 1 := by have := congrArg BitVec.toNat hpi1; rwa [hpiNat] at this
                 have hiCEq : iC = 1 := by have := congrArg BitVec.toNat hi1; rwa [hiCNat] at this
                 refine hJterm (hasLog, cPiBv + mBv, stI, arI, csI, prodE) mlI
-                  ⟨⟨by omega, hStepI, hwfP, hscP, fun hLN hSc1 => ?_⟩, by
-                      dsimp only [MemI]; framecalc using hmlI⟩
-                rcases hExpI hLN hSc1 with hSp | ⟨pVal, hpDen, hpExp⟩
+                  ⟨⟨by omega, hStepI, hwfP, fun hLN => ?_⟩,
+                    by dsimp only [MemI]; framecalc using hmlI⟩
+                rcases hExpI hLN with hSp | ⟨pVal, hpDen, hpExp⟩
                 · exact Or.inl hSp
                 · right; refine ⟨pVal, hpDen, ?_⟩
-                  obtain ⟨eI, heI, hMEq⟩ := (hScan hOthEq0 hSc1).2.2.2.2 ⟨hlgEq, hpiEq, hiCEq⟩
+                  obtain ⟨eI, heI, hMEq⟩ := (hScan hOthEq0).2.2.2.2 ⟨hlgEq, hpiEq, hiCEq⟩
                   rw [hTakeAll] at hMEq
                   rw [hSumStep, hT.caComplexExp_add, hpExp]
-                  have hTermExp : caComplexExp (termVal ti) = if ti.coeff % 2 =
-                    0 then (1, 0) else (-1, 0) := by
+                  have hTermExp : caComplexExp (termVal ti) =
+                      if ti.coeff % 2 = 0 then (1, 0) else (-1, 0) := by
                     dsimp only [termVal]; rw [hMEq]; exact hT.caComplexExp_pm_i_pi_int heI ti.coeff
                   rw [hTermExp, caLogCand_parity_mul hmToInt]
               · exact hRet0 stI arI csI _ mlI hStepI (by framecalc using hmlI)
@@ -1068,12 +1051,8 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
               fbranch _hHi _hHiOk; · exact hRet0 stI arI csI _ mlI hStepI (by framecalc using hmlI)
               have heIdxLt : es[logV]'(by omega) < cs.exts.length :=
                 hesLt _ (List.getElem_mem (by omega))
-              obtain ⟨eL0, eLI, hGetL0, hGetLI, hKindEqL, hArgIdxEqL, _, _⟩ :=
+              obtain ⟨eL0, eLI, hGetL0, hGetLI, hKindEqL, _, _, _⟩ :=
                 hStepI.2.2.2.2.1.2.2.2.1 (es[logV]'(by omega)) heIdxLt
-              have hElLtI : es[logV]'(by omega) < csI.exts.length :=
-                (List.getElem?_eq_some_iff.mp hGetLI).1
-              have hElEqI : csI.exts[es[logV]'(by omega)]'hElLtI = eLI :=
-                Option.some.inj ((List.getElem?_eq_getElem hElLtI).symm.trans hGetLI)
               have hldEl : loadVal mlI i64 (epI + BitVec.ofNat 64 (8 * logV)) =
                 some (BitVec.ofNat 64 (es[logV]'(by omega))) := by
                 have h :=
@@ -1081,11 +1060,6 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
                     (by simp; omega : logV < (es.map (BitVec.ofNat 64)).length)
                   (by framecalc using hFlatFI : (array64 epI (es.map (BitVec.ofNat 64)) ⋆ _) mlI)
                 simpa only [List.getElem_map] using h
-              obtain ⟨_, hExL⟩ := caExtArrayAt_split_elem hElLtI
-                (by framecalc using hUI : (CaExtArrayAt stI L.extsPtr csI.exts ⋆ _) mlI)
-              rw [hElEqI] at hExL
-              obtain ⟨mEL, mOEL, huEL, hdEL, ⟨_, _, hECL⟩, hOEL⟩ := sep_iff.mp hExL
-              have hFlatEL := sep_iff.mpr ⟨mEL, mOEL, huEL, hdEL, hECL, hOEL⟩
               refine ⟨L.extsPtr, caCtxFullAt_load_exts (by framecalc using hmlI),
                 epI, loadVal_cell64 (by framecalc using hFlatFI), ?_⟩
               rw [show BitVec.ofNat 64 logV * 8 =
@@ -1095,24 +1069,24 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
                 BitVec.ofNat 64 (224 * es[logV]'(by omega)) from bv64_mul_224_eq _]
               refine wp_join0 (fun mB => ∃ stB arB csB baseE,
                   CaStep st stB ar arB cs csB ∧ csI.Extends csB ∧ stI.Extends stB ∧
-                  CaElemWf csB baseE ∧ caFieldScale csB (caElemFieldIdx baseE) = 1 ∧
-                  (cs.LogNonzero → caFieldScale cs fi = 1 →
+                  CaElemWf csB baseE ∧
+                  (cs.LogNonzero →
                     ∃ aVal, aVal ≠ (0, 0) ∧ caDen csB.toRef baseE = some aVal ∧
                       eL0.kind.denote = caComplexLog aVal) ∧
                   (CaCtxFullAt L ctx stB arB csB ⋆ CaFullAt stB prod prodE ⋆
                     CaFullAt stB base baseE ⋆
                    CaFullSlot pw ⋆ CaReadPre L stB csB zPtr (.mpolyQ fi Nx Dx) R) mB)
-                (fun _ mB ⟨stB, arB, csB, baseE, hStepB, hcsIB, _, hwfB, hscB, hDenB, hmB⟩ => by
+                (fun _ mB ⟨stB, arB, csB, baseE, hStepB, hcsIB, _, hwfB, hDenB, hmB⟩ => by
                   simp only [Blocks.get]
                   refine caLogCand_pow_mul_wp Γ hT hPowSi hMul hcsIWf hStepB hcsIB hiLtN hmToInt
-                    hwfP hscP hwfB hscB (fun hSc1 => by
-                      obtain ⟨eL', hGetL', _, hMEq⟩ := (hScan hOthEq0 hSc1).2.1 hlgLtN hpiEq0 hiCEq0
+                    hwfP hwfB (by
+                      obtain ⟨eL', hGetL', _, hMEq⟩ := (hScan hOthEq0).2.1 hlgLtN hpiEq0 hiCEq0
                       have heEq : eL' = eL0 := Option.some.inj (hGetL'.symm.trans hGetL0)
                       rwa [hTakeAll, heEq] at hMEq)
                     hDenB hExpI hmB hRet0
-                    (fun stM arM csM prod1 mM hStM hwfM hscM hExpM hmM =>
+                    (fun stM arM csM prod1 mM hStM hwfM hExpM hmM =>
                       hJterm (1#64, cPiBv, stM, arM, csM, prod1) mM
-                        ⟨⟨by omega, hStM, hwfM, hscM, hExpM⟩,
+                        ⟨⟨by omega, hStM, hwfM, hExpM⟩,
                          by dsimp only [MemI]; framecalc using hmM⟩))
                 (fun Jbase hJbase => by
                   obtain ⟨eL', hGetL', hLogK'⟩ := hScanLog hOthEq0 hlgLtN
@@ -1120,8 +1094,8 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
                   rw [heEq] at hLogK'
                   exact caLogCand_load_base_wp Γ hT hSetSi hCopy hcsIWf hStepI hGetL0 hGetLI
                     hKindEqL hLogK' (by framecalc using hmlI) hRet0
-                    (fun stB arB csB baseE mB h1 h2 h3 h4 h5 h6 h7 =>
-                      hJbase mB ⟨stB, arB, csB, baseE, h1, h2, h3, h4, h5, h6, h7⟩))
+                    (fun stB arB csB baseE mB h1 h2 h3 h4 h5 h6 =>
+                      hJbase mB ⟨stB, arB, csB, baseE, h1, h2, h3, h4, h5, h6⟩))
             · exact hJelse mlI rfl
           · exact hJelse mlI rfl
         · exact hJelse mlI rfl
@@ -1129,11 +1103,11 @@ theorem ca_check_log_lincomb_zero_cand_wp (Γ : Env) (hT : CaTransLaws)
       subst i
       have hSumAll : sumPref Nx.terms.length = evalMpolyC Nx env := by
         simp only [sumPref, List.take_length, evalMpolyC]; rfl
-      have hGetFI : csI.fields[fi]? = some (.mpoly es ideal isVieta sc vp) := by
+      have hGetFI : csI.fields[fi]? = some (.mpoly es ideal false sc vp) := by
         rw [hStepI.2.2.2.2.1.2.2.2.2.1 fi hfiLt, hGetF]
       exact caLogCand_finish_wp (mlI := mlI) Γ hT hAlloc hInit hCmp hMpOne hArbOne hEvalAcb
         hArbAbs hArbLt hcsIWf hStepI hGetF hGetFI hnvN hnvLt hCanN hU32N hesLt hwfP
-        (fun hLN hSc1 => by simpa only [hSumAll] using hExpI hLN hSc1)
+        (fun hLN => by simpa only [hSumAll] using hExpI hLN)
         (by framecalc using hmlI) hRet0 hRet1
 
 #assert_std3 ca_check_log_lincomb_zero_cand_wp

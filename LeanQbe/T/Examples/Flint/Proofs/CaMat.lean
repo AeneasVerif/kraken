@@ -1107,7 +1107,7 @@ private theorem caMatSub_unpack_raw {L : CaCtxLayout} {st : PoolState}
 theorem ca_mat_sub_wp (Γ : Env) (hSub : Γ.Has "ca_sub" caSubFullSpec) :
     ∀ xs m Q X, caMatSubFullSpec xs m Q X → Func.wp Γ ca_mat_sub.body xs m Q X := by
   rintro ⟨ctx, resPtr, aPtr, bPtr, ⟨⟩⟩ m Q X
-    ⟨L, st, ar, cs, r, c, esA, esB, R, hst, har, hwfA, hwfB, hCompat, hm, hQ⟩
+    ⟨L, st, ar, cs, r, c, esA, esB, R, hst, har, hwfA, hwfB, _hCompat, hm, hQ⟩
   have hcsWf : cs.Wf L := (caCtxFullAt_unpack
     (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)).1
   obtain ⟨eR, eA, eB, Pack, hr, hc, hlenA, hlenB, hmPack, hLoads, hStep, hFin⟩ :=
@@ -1210,19 +1210,7 @@ theorem ca_mat_sub_wp (Γ : Env) (hSub : Γ.Has "ca_sub" caSubFullSpec) :
           rw [List.getD_eq_getElem?_getD,
             List.getElem?_eq_getElem (by omega : out.length < esB.length),
             Option.getD_some] at hzb
-          have hC0 := hCompat out.length hiLtN
-          rw [List.getD_eq_getElem?_getD,
-            List.getElem?_eq_getElem (by omega : out.length < esA.length),
-            Option.getD_some] at hC0
-          rw [List.getD_eq_getElem?_getD,
-            List.getElem?_eq_getElem (by omega : out.length < esB.length),
-            Option.getD_some] at hC0
-          exact hDenXr (caFieldCompatible_mono_ctx hStepI.2.2.2.2.1
-            (caElemFieldIdx_lt hcsWf
-              (hwfA _ (List.getElem_mem (l := esA) (n := out.length) (by omega))))
-            (caElemFieldIdx_lt hcsWf
-              (hwfB _ (List.getElem_mem (l := esB) (n := out.length) (by omega)))) hC0)
-            za zb (caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hza)
+          exact hDenXr za zb (caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hza)
             (caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hzb) trivial
     · subst h0; fbranch _hok hbad
       · wp_unfold
@@ -1346,7 +1334,7 @@ theorem ca_mat_trace_wp (Γ : Env)
         ⟨by omega, CaStep.trans hStepI hStepA, hwfA1, hscA1 hscAcc hscEi, fun hDE => ?_⟩
         (by dsimp only [MemI]; framecalc using hM)
       obtain ⟨ve, hve⟩ := hDE _ (List.getElem_mem (l := es) (n := i * n + i) (by omega))
-      rw [hDenA1 (caFieldCompatible_of_scale_one hscAcc hscEi) _ _ (hDenAcc hDE)
+      rw [hDenA1 _ _ (hDenAcc hDE)
         (caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hve) trivial]
       simp only [caCSum, List.getD_eq_getElem?_getD,
         List.getElem?_eq_getElem (by omega : i * n + i < es.length), Option.getD_some, hve]

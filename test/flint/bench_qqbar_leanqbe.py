@@ -359,7 +359,7 @@ def main() -> int:
                 "open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Flint.Src.FmpqMat LeanQbe.T.Examples.Flint.Src.QqbarRoots",
                 "def main (args : List String) : IO Unit := do",
                 "  let [outPath] := args | throw (IO.userError \"usage\")",
-                "  let m : Module := ⟨flintQqbarRootsMod.fns ++ flintFmpqMat_fns, [], []⟩",
+                "  let m : Module := ⟨flintQqbarRootsMod.fns ++ flintFmpqMat_fns, [], [], []⟩",
                 "  let fns := (m.optInlinePolicy InlinePolicy.generic).fns",
                 "  let dirs ← match Driver.compileFnsWith {} x64Isa x64LegalTarget fns with",
                 "    | .ok d => pure d",

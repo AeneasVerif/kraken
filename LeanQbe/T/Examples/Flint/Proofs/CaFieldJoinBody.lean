@@ -186,7 +186,6 @@ theorem ca_field_join_wp (Γ : Env)
     refine ⟨hok, ?_⟩
     refine (hQ 1#64 st ar cs f1.toNat _ (Or.inr rfl) (CaStep.refl cs hst har)).1 rfl
       ⟨cs.fields[f1.toNat]'hf1Lt, h1Eq, fun hne hqq => ?_, fun hs _ => ?_,
-       fun _ => ⟨Or.inl rfl, Or.inl rfl⟩,
        fun fa hfa e he => by cases Option.some.inj (hfa.symm.trans h1Eq); exact he,
        fun fb hfb e he => by cases Option.some.inj (hfb.symm.trans h1Eq); exact he⟩
       (by rw [bv64_ofNat_toNat_eq]; framecalc using hm')
@@ -201,7 +200,6 @@ theorem ca_field_join_wp (Γ : Env)
       refine ⟨hok, ?_⟩
       refine (hQ 1#64 st ar cs f2.toNat _ (Or.inr rfl) (CaStep.refl cs hst har)).1 rfl
         ⟨cs.fields[f2.toNat]'hf2Lt, h2Eq, fun _ hqq => ?_, fun _ hs => ?_,
-         fun _ => ⟨Or.inr (Or.inl rfl), Or.inl rfl⟩,
          fun fa hfa e he => by
            have hq : fa = .qq := Option.some.inj (hfa.symm.trans hctxWf.2.2.2.2.1)
            subst hq; simp [CaFieldEntry.extIdxs] at he,
@@ -217,7 +215,6 @@ theorem ca_field_join_wp (Γ : Env)
         refine ⟨hok, ?_⟩
         refine (hQ 1#64 st ar cs f1.toNat _ (Or.inr rfl) (CaStep.refl cs hst har)).1 rfl
           ⟨cs.fields[f1.toNat]'hf1Lt, h1Eq, fun _ hqq => ?_, fun hs _ => ?_,
-           fun _ => ⟨Or.inl rfl, Or.inr (Or.inl rfl)⟩,
            fun fa hfa e he => by cases Option.some.inj (hfa.symm.trans h1Eq); exact he,
            fun fb hfb e he => by
              have hq : fb = .qq := Option.some.inj (hfb.symm.trans hctxWf.2.2.2.2.1)
@@ -530,29 +527,12 @@ theorem ca_field_join_wp (Γ : Env)
                         refine (hQ 1#64 st' ar2 cs' fi m2 (Or.inr rfl)
                           ⟨hStepM.1, hStepM.2.1, hAr2Wf, hAr2Ext, hStepM.2.2.2.2.1,
                            hStepM.2.2.2.2.2.1, hStepM.2.2.2.2.2.2⟩).1 rfl
-                          ⟨f, hfi', fun _ => hFneQq, fun _ _ => hFsc, fun hComp => ?_,
+                          ⟨f, hfi', fun _ => hFneQq, fun _ _ => hFsc,
                            fun fa' hfa' e he =>
                              by cases Option.some.inj (hfa'.symm.trans h1Eq); exact hInFa e he,
                            fun fb' hfb' e he =>
                              by cases Option.some.inj (hfb'.symm.trans h2Eq); exact hInFb e he⟩
-                          (by framecalc using hm2C)
-                        rcases hComp with h | h | h | ⟨hs1, hs2⟩
-                        · exact absurd (BitVec.eq_of_toNat_eq h) hNe12
-                        · exact absurd h hf1Ne0
-                        · exact absurd h hf2Ne0
-                        · have hscFi : caFieldScale cs' fi = 1 := by simp [caFieldScale, hfi', hFsc]
-                          exact
-                            ⟨Or.inr
-                              (Or.inr
-                                (Or.inr
-                                  ⟨by rw [caFieldScale_mono_ctx hStepM.2.2.2.2.1 hf1Lt]; exact hs1,
-                                    hscFi⟩)),
-                                 Or.inr
-                                   (Or.inr
-                                     (Or.inr
-                                       ⟨by rw
-                                         [caFieldScale_mono_ctx hStepM.2.2.2.2.1 hf2Lt]; exact hs2,
-                                           hscFi⟩))⟩)
+                          (by framecalc using hm2C))
                       (fun _ hJRet => by
                         wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
                         exact hJRet () m2 rfl)

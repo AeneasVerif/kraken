@@ -809,7 +809,7 @@ private theorem caExp_term_step_wp (Γ : Env) (hT : CaTransLaws)
       refine ⟨L, stE, arE, csE, accE, efacE, _, hStepE0.1, hStepE0.2.2.1, hwfAccE, hwfE,
         hMulPre, fun rcM stM arM csM accM mM hrcM hStepM => ?_⟩
       have hStepM0 := CaStep.trans hStepE0 hStepM
-      dsimp only; refine ⟨fun h1M hwfM hscM hDenM hSpM hmM => ?_, fun h0M hmM => ?_⟩
+      dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hSpM hmM => ?_, fun h0M hmM => ?_⟩
       · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
         wp_unfold
         have s1 := sep_mono (P' := CaFullSlot term) (fun _ h => caFullAt_to_caFullSlot h)
@@ -826,7 +826,7 @@ private theorem caExp_term_step_wp (Γ : Env) (hT : CaTransLaws)
         rcases hDenAcc hLN with hAccEq | hAccSp
         · rcases hDenE _ hDenT' ⟨hStepR.2.2.2.2.2.2 hLN, hscT1⟩ with hEfacEq | hEfacSp
           · left
-            have hM := (hDenM (caFieldCompatible_of_scale_one hscAccE hscE1)).1 _ _
+            have hM := hDenM _ _
               (caDen_mono_ctx hcsIWf hStepE.2.2.2.2.1 hAccEq) hEfacEq
             rw [hM, ← hT.caComplexExp_add, ← caComplexDiv_add_left_em hd0CNe,
               ← evalMpolyC_take_succ_em es.length Nx.terms env hiLt']

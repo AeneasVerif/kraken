@@ -695,7 +695,7 @@ theorem ca_mat_dft_wp (Γ : Env)
               refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
               refine ⟨L, stk, ark, csk, ps[k - 1]'(by omega), zeE, _, hPSk.1, hPSk.2.2.1,
                 hwfPrev.1, hwfZeK, hMulPre, fun rcM stM arM csM pe mM hrcM hStepM => ?_⟩
-              dsimp only; refine ⟨fun h1M hwfPe hscPe hDenPe _ hmM => ?_, fun h0M hmM => ?_⟩
+              dsimp only; refine ⟨fun h1M hwfPe hscPe hDenPe _ _ hmM => ?_, fun h0M hmM => ?_⟩
               · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                 wp_unfold; rw [bv64_ofNat_add_one (by omega)]
                 have hM1 := sep_mono (P' := CaFullArrayAt stM pows ps)
@@ -728,7 +728,7 @@ theorem ca_mat_dft_wp (Γ : Env)
                   · have heq : idx = k := by simp [hpsLen] at hidx; omega
                     subst idx; rw [List.getElem_append_right (by omega)]
                     simp only [List.getElem_singleton]
-                    have hP := (hDenPe (caFieldCompatible_of_scale_one hwfPrev.2 hscZeK)).1 _ _
+                    have hP := hDenPe _ _
                       (hDenP (k - 1) (by omega)) (caDen_mono_ctx hcsQWf hcsQk hDenZe)
                     rw [hP, show k = (k - 1) + 1 by omega]; rfl
               · subst h0M; fbranch _hokM hbadM

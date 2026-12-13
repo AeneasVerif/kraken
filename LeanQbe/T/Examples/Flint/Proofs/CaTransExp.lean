@@ -195,7 +195,7 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
     {x : CaElemRef} {zx : CComplex} {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {m0 : Mem 64}
     {J1 : Cont []}
     (hst : st.Wf) (har1 : ar1.Wf) (hExt1 : ar.Extends ar1) (hcsWf : cs.Wf L)
-    (hwfX : CaElemWf cs x) (hscX : caFieldScale cs (caElemFieldIdx x) = 1)
+    (hwfX : CaElemWf cs x) (_hscX : caFieldScale cs (caElemFieldIdx x) = 1)
     (hDenX : caDen cs.toRef x = some zx)
     (hm0 : (CaCtxFullAt L ctx st ar1 cs ⋆ CaFullSlot ipi ⋆ CaFullSlot piC ⋆ CaFullSlot ratio ⋆
             CaUnaryPre L st cs resPtr xPtr x R) m0)
@@ -310,7 +310,7 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
   refine ⟨L, st, ar1, cs, _, hst, har1, by framecalc using hm0,
     fun rc1 st1 ar2 cs1 iE m1 hrc1 hStep1 => ?_⟩
   have hStep02 := CaStep.trans hStep01 hStep1
-  dsimp only; refine ⟨fun h11 hwfI hscI hDenI hm1 => ?_, fun h01 hm1 => ?_⟩
+  dsimp only; refine ⟨fun h11 hwfI _ hDenI hm1 => ?_, fun h01 hm1 => ?_⟩
   · subst h11; fbranch _hok1 hbad1; rotate_left; · exact absurd hbad1 (by decide)
     have hm1U := sep_mono (P' := CaUnaryPre L st1 cs1 resPtr xPtr x R)
       (fun _ h => caTrans_unaryPre_mono hStep1.2.1 hStep1.2.2.2.2.1 h)
@@ -319,7 +319,7 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
     refine ⟨L, st1, ar2, cs1, _, hStep02.1, hStep02.2.2.1, by framecalc using hm1U,
       fun rc2 st2 ar3 cs2 piE m2 hrc2 hStep2 => ?_⟩
     have hStep03 := CaStep.trans hStep02 hStep2
-    dsimp only; refine ⟨fun h12 hwfPi hscPi hDenPi hm2 => ?_, fun h02 hm2 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwfPi _ hDenPi hm2 => ?_, fun h02 hm2 => ?_⟩
     · subst h12; fbranch _hok2 hbad2; rotate_left; · exact absurd hbad2 (by decide)
       have hcs1Wf : cs1.Wf L :=
         (caCtxFullAt_unpack (by framecalc using hm1 : (CaCtxFullAt L ctx st1 ar2 cs1 ⋆ _) m1)).1
@@ -340,18 +340,14 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
             (fun _ hR => caFullAt_to_caReads (R := CaFullSlot ratio ⋆
               CaUnaryPre L st2 cs2 resPtr xPtr x R) (by framecalc using hR))⟩
       have hwfI2 := caElemWf_mono_ctx hStep2.2.2.2.2.1 hwfI
-      have hscI2 : caFieldScale cs2 (caElemFieldIdx iE) = 1 := by
-        rw [caFieldScale_elem_mono hcs1Wf hStep2.2.2.2.2.1 hwfI]; exact hscI
       refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
       refine ⟨L, st2, ar3, cs2, iE, piE, _, hStep03.1, hStep03.2.2.1, hwfI2, hwfPi, hMulPre,
         fun rc3 st3 ar4 cs3 ipiE m3 hrc3 hStep3 => ?_⟩
       have hStep04 := CaStep.trans hStep03 hStep3
-      dsimp only; refine ⟨fun h13 hwfIpi hscIpi hDenIpi _ hm3 => ?_, fun h03 hm3 => ?_⟩
+      dsimp only; refine ⟨fun h13 hwfIpi _ hDenIpi _ _ hm3 => ?_, fun h03 hm3 => ?_⟩
       · subst h13; fbranch _hok3 hbad3; rotate_left; · exact absurd hbad3 (by decide)
-        have hscIpi1 := hscIpi hscI2 hscPi
         have hDenIpi' : caDen cs3.toRef ipiE = some (0, cPi) := by
-          have h := (hDenIpi (caFieldCompatible_of_scale_one hscI2 hscPi)).1 _ _
-            (caDen_mono_ctx hcs1Wf hStep2.2.2.2.2.1 hDenI) hDenPi
+          have h := hDenIpi _ _ (caDen_mono_ctx hcs1Wf hStep2.2.2.2.2.1 hDenI) hDenPi
           rwa [show CComplex.cMul (0, 1) (cPi, 0) = (0, cPi) by
             apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind] at h
         have hm3U := sep_mono (P' := CaUnaryPre L st3 cs3 resPtr xPtr x R)
@@ -369,13 +365,11 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
             (fun _ hR => Or.inl (caFullAt_to_caReads (R := CaFullAt st2 piC piE ⋆
               CaUnaryPre L st3 cs3 resPtr xPtr x R) (by framecalc using hR)))
         have hwfX3 := caElemWf_mono_ctx hStep04.2.2.2.2.1 hwfX
-        have hscX3 : caFieldScale cs3 (caElemFieldIdx x) = 1 := by
-          rw [caFieldScale_elem_mono hcsWf hStep04.2.2.2.2.1 hwfX]; exact hscX
         refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨L, st3, ar4, cs3, x, ipiE, _, hStep04.1, hStep04.2.2.1, hwfX3, hwfIpi, hDivPre,
           fun rc4 st4 ar5 cs4 rE m4 hrc4 hStep4 => ?_⟩
         have hStep05 := CaStep.trans hStep04 hStep4
-        dsimp only; refine ⟨fun h14 hwfR hscR hDenR _ hm4 => ?_, fun h04 hm4 => ?_⟩
+        dsimp only; refine ⟨fun h14 hwfR _ _ hDenR _ _ hm4 => ?_, fun h04 hm4 => ?_⟩
         · subst h14; fbranch _hok4 hbad4; rotate_left; · exact absurd hbad4 (by decide)
           have hDrop4 : (CaCtxFullAt L ctx st4 ar5 cs4 ⋆ CaFullSlot ipi ⋆ CaFullSlot piC ⋆
               CaFullSlot ratio ⋆ CaUnaryPre L st4 cs4 resPtr xPtr x R) m4 := by
@@ -482,7 +476,7 @@ private theorem caExpSingle_try_ipi (Γ : Env) (hT : CaTransLaws)
               refine hSucc st5 ar6 cs5 xr _ m5 hStep06 hwfRes hscRes ?_ (by framecalc using hm5)
               have hpiNe : ((0 : CReal), cPi) ≠ (0, 0) := fun h =>
                 hT.cPi_pos.2 (congrArg Prod.snd h).symm
-              rcases (hDenR (caFieldCompatible_of_scale_one hscX3 hscIpi1) hscIpi1).2.1
+              rcases hDenR
                 _ _ (caDen_mono_ctx hcsWf hStep04.2.2.2.2.1 hDenX) hDenIpi' hpiNe with hEqQ |
                   ⟨_, hSp⟩
               · have hDivQ : caComplexDiv zx (0, cPi) = (CReal.ofRat q, 0) :=
@@ -538,7 +532,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mK : Mem 64}
     {Jnext : Cont []}
     (hStepK : CaStep st stK ar arK cs csK) (hcsWf : cs.Wf L) (hcsKWf : csK.Wf L)
-    (hwfX : CaElemWf cs x) (hscX : caFieldScale cs (caElemFieldIdx x) = 1)
+    (hwfX : CaElemWf cs x) (_hscX : caFieldScale cs (caElemFieldIdx x) = 1)
     (hDenX : caDen cs.toRef x = some zx)
     (hkLt : k < csK.exts.length) (hGetEK : csK.exts[k]? = some ek)
     (hKind : ek.kind = .constLog2 ∨
@@ -679,7 +673,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
   refine ⟨L, stK, arK, csK, _, hStepK.1, hStepK.2.2.1, by framecalc using hmK,
     fun rc1 st1 ar1 cs1 genE m1 hrc1 hStep1 hExts1 => ?_⟩
   have hStep01 := CaStep.trans hStepK hStep1
-  dsimp only; refine ⟨fun h11 hwfG hscG hDenG hm1 => ?_, fun h01 hm1 => ?_⟩
+  dsimp only; refine ⟨fun h11 hwfG _ hDenG hm1 => ?_, fun h01 hm1 => ?_⟩
   · subst h11; fbranch _hok1 hbad1; rotate_left; · exact absurd hbad1 (by decide)
     have hDenGen : caDen cs1.toRef genE = some ek.kind.denote :=
       hDenG ek (by rw [hExts1, hkBv]; exact hGetEK)
@@ -697,13 +691,11 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
         (fun _ hR => Or.inl (caFullAt_to_caReads (R := CaFullSlot ipi ⋆
           CaUnaryPre L st1 cs1 resPtr xPtr x R) (by framecalc using hR)))
     have hwfX1 := caElemWf_mono_ctx hStep01.2.2.2.2.1 hwfX
-    have hscX1 : caFieldScale cs1 (caElemFieldIdx x) = 1 := by
-      rw [caFieldScale_elem_mono hcsWf hStep01.2.2.2.2.1 hwfX]; exact hscX
     refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
     refine ⟨L, st1, ar1, cs1, x, genE, _, hStep01.1, hStep01.2.2.1, hwfX1, hwfG, hDivPre,
       fun rc2 st2 ar2 cs2 rE m2 hrc2 hStep2 => ?_⟩
     have hStep02 := CaStep.trans hStep01 hStep2
-    dsimp only; refine ⟨fun h12 hwfR hscR hDenR _ hm2 => ?_, fun h02 hm2 => ?_⟩
+    dsimp only; refine ⟨fun h12 hwfR _ _ hDenR hDenRZ _ hm2 => ?_, fun h02 hm2 => ?_⟩
     · subst h12; fbranch _hok2 hbad2; rotate_left; · exact absurd hbad2 (by decide)
       have hDrop2 : (CaCtxFullAt L ctx st2 ar2 cs2 ⋆ CaFullSlot ipi ⋆ CaFullSlot piC ⋆
           CaFullSlot ratio ⋆ CaUnaryPre L st2 cs2 resPtr xPtr x R) m2 := by
@@ -815,7 +807,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
             (ek.kind.denote = (0, 0) → zx = (0, 0)) := by
           constructor
           · intro hne
-            rcases (hDenR (caFieldCompatible_of_scale_one hscX1 hscG) hscG).2.1
+            rcases hDenR
               _ _ (caDen_mono_ctx hcsWf hStep01.2.2.2.2.1 hDenX) hDenGen hne with hEq | ⟨_, hSp⟩
             · have h1 : caComplexDiv zx ek.kind.denote = (CReal.ofRat q, 0) :=
                 Option.some.inj hEq.symm
@@ -823,7 +815,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
             · cases hSp
           · intro h0
             apply Classical.byContradiction; intro hzxNe
-            have hNone := (hDenR (caFieldCompatible_of_scale_one hscX1 hscG) hscG).2.2
+            have hNone := hDenRZ
               _ (caDen_mono_ctx hcsWf hStep01.2.2.2.2.1 hDenX) hzxNe (h0 ▸ hDenGen)
             simp [caDen] at hNone
         have hDropRes :=
@@ -860,7 +852,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
                 (fun _ => ?_) (by framecalc using hm4)
               have h2Ne : (CReal.ofRat 2, (0 : CReal)) ≠ (0, 0) := fun h => by
                 have := (CReal.ofRat_inj (p := 2) (q := 0)).mp (congrArg Prod.fst h); grind
-              rcases hDenRes (caFieldScale_zero hcs3Wf) (CReal.ofRat 2, 0) rfl
+              rcases hDenRes (CReal.ofRat 2, 0) rfl
                 (fun _ => h2Ne) with hEq | ⟨_, hSp⟩
               · left; rw [hEq]; congr 1
                 have hLog2Eq : caComplexLog (CReal.ofRat 2, 0) = ek.kind.denote := by
@@ -906,7 +898,7 @@ private theorem caExpSingle_try_log (Γ : Env) (hT : CaTransLaws)
               (by framecalc using hm3)
             have hArgNe : arg ≠ (0, 0) :=
               hStepK.2.2.2.2.2.2 hLN ek (List.mem_of_getElem? hGetEK) arg hLogEq
-            rcases hDenRes hscArg2 arg (caDen_mono_ctx hcsKWf hCsK2 hDenArg)
+            rcases hDenRes arg (caDen_mono_ctx hcsKWf hCsK2 hDenArg)
               (fun _ => hArgNe) with hEq | ⟨_, hSp⟩
             · left; rw [hEq]; congr 1
               have hDenEq : ek.kind.denote = caComplexLog arg := by rw [hLogEq]; rfl
@@ -940,12 +932,12 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
     {R : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {mK : Mem 64}
     {Jnext : Cont []}
     (hStepK : CaStep st stK ar arK cs csK) (hcsWf : cs.Wf L) (hcsKWf : csK.Wf L)
-    (hwfX : CaElemWf cs x) (hscX : caFieldScale cs (caElemFieldIdx x) = 1)
+    (hwfX : CaElemWf cs x) (_hscX : caFieldScale cs (caElemFieldIdx x) = 1)
     (hDenX : caDen cs.toRef x = some zx)
     (hkLt : k < csK.exts.length) (hGetEK : csK.exts[k]? = some ek)
     (hKind : ek.kind = .expOf arg) (hAI : ek.argIdx = some aidx)
     (hGetArg : csK.args[aidx]? = some argE)
-    (hwfArg : CaElemWf csK argE) (hscArg : caFieldScale csK (caElemFieldIdx argE) = 1)
+    (hwfArg : CaElemWf csK argE) (_hscArg : caFieldScale csK (caElemFieldIdx argE) = 1)
     (hDenArg : caDen csK.toRef argE = some arg)
     (hmK : (CaCtxFullAt L ctx stK arK csK ⋆ CaFullSlot ipi ⋆ CaFullSlot piC ⋆ CaFullSlot ratio ⋆
             CaUnaryPre L stK csK resPtr xPtr x R) mK)
@@ -1071,13 +1063,11 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
         exact CaReadable.mono_mem (memSub_union_left hdU) (caUnaryPre_to_caReadable hU))
       (fun _ _ => Or.inr (Or.inl ⟨aidx, haidxLt, rfl, hGetArg⟩))
   have hwfXK := caElemWf_mono_ctx hStepK.2.2.2.2.1 hwfX
-  have hscXK : caFieldScale csK (caElemFieldIdx x) = 1 := by
-    rw [caFieldScale_elem_mono hcsWf hStepK.2.2.2.2.1 hwfX]; exact hscX
   refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
   refine ⟨L, stK, arK, csK, x, argE, _, hStepK.1, hStepK.2.2.1, hwfXK, hwfArg, hDivPre,
     fun rc1 st1 ar1 cs1 rE m1 hrc1 hStep1 => ?_⟩
   have hStep01 := CaStep.trans hStepK hStep1
-  dsimp only; refine ⟨fun h11 hwfR hscR hDenR _ hm1 => ?_, fun h01 hm1 => ?_⟩
+  dsimp only; refine ⟨fun h11 hwfR _ _ hDenR hDenRZ _ hm1 => ?_, fun h01 hm1 => ?_⟩
   · subst h11; fbranch _hok1 hbad1; rotate_left; · exact absurd hbad1 (by decide)
     have hDrop1 : (CaCtxFullAt L ctx st1 ar1 cs1 ⋆ CaFullSlot ipi ⋆ CaFullSlot piC ⋆
         CaFullSlot ratio ⋆ CaUnaryPre L st1 cs1 resPtr xPtr x R) m1 := by
@@ -1194,18 +1184,18 @@ private theorem caExpSingle_try_exp (Γ : Env) (hT : CaTransLaws)
         dsimp only; refine ⟨fun h1P hwfRes hscRes hDenRes hm3 => ?_, fun h0P hm3 => ?_⟩
         · subst h1P; wp_unfold
           refine hSucc st3 ar3 cs3 xr _ m3 hStep03 hwfRes (hscRes hscG) ?_ (by framecalc using hm3)
-          rcases hDenRes hscG (caComplexExp arg) hDenGen
+          rcases hDenRes (caComplexExp arg) hDenGen
             (fun _ => hT.caComplexExp_ne_zero arg) with hEq | ⟨_, hSp⟩
           · left; rw [hEq]; congr 1
             refine caExp_of_int_mul_arg hT ⟨fun hne => ?_, fun h0 => ?_⟩
-            · rcases (hDenR (caFieldCompatible_of_scale_one hscXK hscArg) hscArg).2.1
+            · rcases hDenR
                 _ _ (caDen_mono_ctx hcsWf hStepK.2.2.2.2.1 hDenX) hDenArg hne with hD | ⟨_, hSp⟩
               · have h1 : caComplexDiv zx arg = (CReal.ofRat q, 0) :=
                   Option.some.inj hD.symm
                 rw [hmVal, ← hqInt]; exact h1
               · cases hSp
             · apply Classical.byContradiction; intro hzxNe
-              have hNone := (hDenR (caFieldCompatible_of_scale_one hscXK hscArg) hscArg).2.2
+              have hNone := hDenRZ
                 _ (caDen_mono_ctx hcsWf hStepK.2.2.2.2.1 hDenX) hzxNe (h0 ▸ hDenArg)
               simp [caDen] at hNone
           · exact Or.inr ⟨3, hSp⟩

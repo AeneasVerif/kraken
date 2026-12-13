@@ -616,11 +616,11 @@ theorem caLog_rat_wp (Γ : Env) (hT : CaTransLaws)
                   refine ⟨L, stP, arP, csP, icE, piE, _, hStep0P.1, hStep0P.2.2.1, hwfIP, hwfP,
                     hMulPre, fun rcM stM arM csM ipiM mM hrcM hStepM => ?_⟩
                   have hStep0M := CaStep.trans hStep0P hStepM
-                  dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+                  dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
                   · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                     have hscM1 := hscM hscIP hscP
                     have hDenM' : caDen csM.toRef ipiM = some (0, cPi) := by
-                      have h1 := (hDenM (caFieldCompatible_of_scale_one hscIP hscP)).1 _ _
+                      have h1 := hDenM _ _
                         (caDen_mono_ctx hcsIWf hStepP.2.2.2.2.1 hDenI) hDenP
                       rw [h1]; apply congrArg some
                       apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
@@ -663,7 +663,7 @@ theorem caLog_rat_wp (Γ : Env) (hT : CaTransLaws)
                           (CaUnaryPre L st2 cs2 resPtr xPtr (.rat q) R ⋆ _) mA)
                       refine hJcp mA ⟨stA, arA, csA, accA, _, hStep0A, hwfA,
                         hscA hscAccM hscM1, ?_, by framecalc using hmASl⟩
-                      have h1 := hDenA (caFieldCompatible_of_scale_one hscAccM hscM1) _ _
+                      have h1 := hDenA _ _
                         (caDen_mono_ctx hcs2Wf hExt2M hDen2') hDenM' trivial
                       rw [h1, hAbsEq, cLog_rat_neg_eq hT hqNeg]
                       apply congrArg some
@@ -855,7 +855,7 @@ theorem caLog_exp_finish_wp (Γ : Env)
     refine ⟨L, stP, arP, csP, piE, icE, _, hStep0P.1, hStep0P.2.2.1, hwfP, hwfIcP, hMul1Pre,
       fun rcM1 stM1 arM1 csM1 pic1 mM1 hrcM1 hStepM1 => ?_⟩
     have hStep0M1 := CaStep.trans hStep0P hStepM1
-    dsimp only; refine ⟨fun h1M1 hwfM1 hscM1 hDenM1 _ hmM1 => ?_, fun h0M1 hmM1 => ?_⟩
+    dsimp only; refine ⟨fun h1M1 hwfM1 hscM1 hDenM1 _ _ hmM1 => ?_, fun h0M1 hmM1 => ?_⟩
     rotate_left
     · subst h0M1; fbranch _hok hbad
       · wp_unfold; exact hFail stM1 arM1 csM1 _ mM1 hStep0M1 (by framecalc using hmM1)
@@ -863,8 +863,7 @@ theorem caLog_exp_finish_wp (Γ : Env)
     subst h1M1; fbranch hbadM1 _hokM1; · exact absurd hbadM1 (by decide)
     have hscM1' := hscM1 hscP hscIcP
     have hDenM1' : caDen csM1.toRef pic1 = some (0, cPi) := by
-      have h1 := (hDenM1 (caFieldCompatible_of_scale_one hscP hscIcP)).1 _ _
-        hDenP (caDen_mono_ctx hcs3Wf hStepP.2.2.2.2.1 hDenIc)
+      have h1 := hDenM1 _ _ hDenP (caDen_mono_ctx hcs3Wf hStepP.2.2.2.2.1 hDenIc)
       rw [h1]; apply congrArg some; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
     wp_unfold
     have hMul2Pre : (CaCtxFullAt L ctx stM1 arM1 csM1 ⋆
@@ -919,7 +918,7 @@ theorem caLog_exp_finish_wp (Γ : Env)
     refine ⟨L, stM2, arS, csM2, pic2, .rat (kZ : Rat), _, hStep0S.1, harS, hwfM2, trivial,
       hMul3Pre, fun rcM3 stM3 arM3 csM3 pic3 mM3 hrcM3 hStepM3 => ?_⟩
     have hStep0M3 := CaStep.trans hStep0S hStepM3
-    dsimp only; refine ⟨fun h1M3 hwfM3 hscM3 hDenM3 _ hmM3 => ?_, fun h0M3 hmM3 => ?_⟩
+    dsimp only; refine ⟨fun h1M3 hwfM3 hscM3 hDenM3 _ _ hmM3 => ?_, fun h0M3 hmM3 => ?_⟩
     rotate_left
     · subst h0M3; fbranch _hok hbad
       · wp_unfold; exact hFail stM3 arM3 csM3 _ mM3 hStep0M3 (by framecalc using hmM3)
@@ -928,8 +927,7 @@ theorem caLog_exp_finish_wp (Γ : Env)
     have hscM3' := hscM3 hscM2' (caFieldScale_zero hcsM2Wf)
     have hDenM3' : caDen csM3.toRef pic3 =
         some (0, CReal.ofRat (kZ : Rat) * (CReal.ofRat 2 * cPi)) := by
-      have h1 := (hDenM3 (caFieldCompatible_of_scale_one hscM2' (caFieldScale_zero hcsM2Wf))).1
-        _ (CReal.ofRat (kZ : Rat), 0) hDenM2' (by simp [caDen])
+      have h1 := hDenM3 _ (CReal.ofRat (kZ : Rat), 0) hDenM2' (by simp [caDen])
       rw [h1]; apply congrArg some; apply CComplex.ext <;> dsimp only [CComplex.cMul] <;> grind
     have hExt3M3 := CaCtxState.Extends.trans hStepP.2.2.2.2.1
       (CaCtxState.Extends.trans hStepM1.2.2.2.2.1
@@ -956,8 +954,7 @@ theorem caLog_exp_finish_wp (Γ : Env)
     · subst h1A; wp_unfold
       refine hSucc stA arA csA resE _ mA hStep0A hwfA (hscA hscYM3 hscM3') ?_
         (by framecalc using hmA)
-      rw [hDenA (caFieldCompatible_of_scale_one hscYM3 hscM3') _ _
-        (caDen_mono_ctx hcs3Wf hExt3M3 hDenY3) hDenM3' trivial, ← hCertEq]
+      rw [hDenA _ _ (caDen_mono_ctx hcs3Wf hExt3M3 hDenY3) hDenM3' trivial, ← hCertEq]
     · subst h0A; wp_unfold; exact hFail stA arA csA _ mA hStep0A (by framecalc using hmA)
 
 set_option maxHeartbeats 600000 in
@@ -1112,7 +1109,8 @@ theorem caLog_exp_cert_wp (Γ : Env) (hT : CaTransLaws)
       sep_iff.mpr ⟨mCA, mO, hu, hd, hCA, ⟨acbAt_to_acbReads_tl (by framecalc using hO), hO⟩⟩
     framecalc using ht
   refine wp_call_spec hAcbLog ?_; dsimp only [vals, Arg.val]
-  refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vX, _, hStep0E1.1, hLogPre,
+  refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vX, _, hStep0E1.1,
+    fun pb hpb => by cases hpb; decide, hLogPre,
     fun rc2 st2 vL mE2 hrc2 hPS2 => ?_⟩
   have hStep0E2 := CaStep.trans hStep0E1 (CaStep.of_pool hPS2 har6)
   dsimp only; refine ⟨fun h12 hContL hmE2 => ?_, fun h02 hmE2 => ?_⟩
@@ -1201,10 +1199,10 @@ theorem caLog_exp_cert_wp (Γ : Env) (hT : CaTransLaws)
   have hm4Ctx := hReA3 st4 _ mE4 (by framecalc using hm4F)
   refine ⟨L.arbPtr, caCtxFullAt_load_arb (by framecalc using hm4Ctx), ?_⟩
   refine wp_call_spec hArbPi ?_; dsimp only [vals, Arg.val]
-  refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, _, hStep0E4.1, by framecalc using hm4F,
+  refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, _, hStep0E4.1, by decide, by framecalc using hm4F,
     fun rc5 st5 vPi mE5 hrc5 hPS5 => ?_⟩
   have hStep0E5 := CaStep.trans hStep0E4 (CaStep.of_pool hPS5 har6)
-  dsimp only; refine ⟨fun h15 hContPi _ hmE5 => ?_, fun h05 hmE5 => ?_⟩
+  dsimp only; refine ⟨fun h15 hContPi hmE5 => ?_, fun h05 hmE5 => ?_⟩
   rotate_left
   · subst h05; fbranch hbad _hok; · exact absurd rfl hbad
     have hm5F := sep_mono (P' := Fa3 st5) (fun _ h => hMoA3 st4 st5 _ hPS5.2 h)
@@ -1226,7 +1224,7 @@ theorem caLog_exp_cert_wp (Γ : Env) (hT : CaTransLaws)
     by simp only [↓reduceIte]; framecalc using hm5F,
     fun rc6 st6 v2Pi mE6 hrc6 hPS6 => ?_⟩
   have hStep0E6 := CaStep.trans hStep0E5 (CaStep.of_pool hPS6 har6)
-  dsimp only; refine ⟨fun h16 hCont2Pi _ hmE6 => ?_, fun h06 hmE6 => ?_⟩
+  dsimp only; refine ⟨fun h16 hCont2Pi hmE6 => ?_, fun h06 hmE6 => ?_⟩
   rotate_left
   · subst h06; fbranch hbad _hok; · exact absurd rfl hbad
     have hm6F := sep_mono (P' := Fa3 st6) (fun _ h => hMoA3 st5 st6 _ hPS6.2 h)

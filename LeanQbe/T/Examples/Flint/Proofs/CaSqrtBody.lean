@@ -560,7 +560,7 @@ theorem ca_conj_ext_gen_wp (Γ : Env)
             refine wp_call_spec hInv ?_; dsimp only [vals, Arg.val]
             refine ⟨L, st1, ar1, cs1, xr1, R, hStep1.1, hStep1.2.2.1, hwf1, hInvPre,
               fun rcI stI arI csI xrI mI hrcI hStepI => ?_⟩
-            dsimp only; refine ⟨fun h1I hwfI hscI _ _ hDenI _ hmI => ?_, fun h0I hmI => ?_⟩
+            dsimp only; refine ⟨fun h1I hwfI hscI _ _ hDenI _ _ hmI => ?_, fun h0I hmI => ?_⟩
             · subst h1I; wp_unfold
               refine (hQ 1#64 stI arI csI xrI mI (Or.inr rfl) (CaStep.trans hStep1 hStepI)).1 rfl
                 hwfI (hscI hsc1) (fun hCS => ?_) hmI
@@ -569,7 +569,7 @@ theorem ca_conj_ext_gen_wp (Γ : Env)
               · rw [hNotR] at hr; cases hr
               · exact absurd hp hNeI
               · obtain ⟨hzNe, hInvEq⟩ := cConj_unit_circle hunit
-                have hRes := (hDenI hsc1).1 z (by rw [hDen1E, hKind]; rfl) hzNe
+                have hRes := hDenI z (by rw [hDen1E, hKind]; rfl) hzNe
                 rw [hKind]; dsimp only [CaExtKind.denote]
                 rcases hRes with hS | hSp
                 · exact Or.inl (by rw [hS, hInvEq])
@@ -1167,7 +1167,7 @@ theorem ca_eval_mpoly_ca_wp (Γ : Env)
           refine ⟨L, stP, arP, csP, termE, vpE, _, hStep0P.1, hStep0P.2.2.1,
             caElemWf_mono_ctx hStepP.2.2.2.2.1 hwfT, hwfVp, hMulPre,
             fun rcM stM arM csM termM mM hrcM hStepM => ?_⟩
-          dsimp only; refine ⟨fun h1M hwfTM hscTM hDenTM hSpTM hmM => ?_, fun h0M hmM => ?_⟩
+          dsimp only; refine ⟨fun h1M hwfTM hscTM hDenTM _ hSpTM hmM => ?_, fun h0M hmM => ?_⟩
           · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
             have hStepPM := CaStep.trans hStepP hStepM
             have hmM1 : (MemV (v + 1, stM, arM, csM, termM) ⋆ emp) mM := by
@@ -1197,9 +1197,9 @@ theorem ca_eval_mpoly_ca_wp (Γ : Env)
                 at hV0
               rcases hV0 with hVSome | hVSp
               · left
-                have hVpSome := hDenVp hscVv (env v) (caDen_mono_ctx hcsWf hStepV.2.2.2.2.1 hVSome)
+                have hVpSome := hDenVp (env v) (caDen_mono_ctx hcsWf hStepV.2.2.2.2.1 hVSome)
                 rw [hZext] at hVpSome
-                have hRes := (hDenTM (caFieldCompatible_of_scale_one hscTP (hscVp hscVv))).1 _ _
+                have hRes := hDenTM _ _
                   (caDen_mono_ctx hcsVWf hStepP.2.2.2.2.1 hTSome) hVpSome
                 rw [hRes, evalMonomialCAux_split env 0 ti.exp v (by omega), Nat.zero_add]
                 congr 1; apply CComplex.ext <;> simp only [CComplex.cMul] <;> grind
@@ -1259,7 +1259,7 @@ theorem ca_eval_mpoly_ca_wp (Γ : Env)
         rcases hDenAcc env hEnv with hASome | hASp
         · rcases hDenT env hEnv with hTSome | hTSp
           · left; rw [hTakeAll] at hTSome
-            rw [hDenA1 (caFieldCompatible_of_scale_one hscAccV hscT) _ _
+            rw [hDenA1 _ _
               (caDen_mono_ctx hcsIWf hcsIV hASome) hTSome trivial,
               List.take_succ_eq_append_getElem hiLtLen, List.foldl_append, List.foldl_cons,
                 List.foldl_nil]

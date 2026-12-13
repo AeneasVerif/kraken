@@ -898,7 +898,7 @@ theorem ca_poly_evaluate_wp (Γ : Env)
             refine wp_call_spec hMul ?_; dsimp only [vals, Arg.val]
             refine ⟨L, sti, ari, csi, accE, x, _, hStepI.1, hStepI.2.2.1, hwfAcc, hwfX_i, hMulPre,
               fun rc st2 ar2 cs2 acc2 m2 hrc hStep2 => ?_⟩
-            dsimp only; refine ⟨fun h1 hwfAcc2 hscAcc2 hDen2 _ hm2 => ?_, fun h0 hm2 => ?_⟩
+            dsimp only; refine ⟨fun h1 hwfAcc2 hscAcc2 hDen2 _ _ hm2 => ?_, fun h0 hm2 => ?_⟩
             · subst h1
               fbranch hbad _hok; · exact absurd hbad (by decide)
               have hscAcc2' := hscAcc2 hscAcc hscX_i
@@ -962,11 +962,10 @@ theorem ca_poly_evaluate_wp (Γ : Env)
                   ⟨him1, CaStep.trans hStep02 hStep3, hwfAcc3, hscAcc3 hscAcc2' hscCi,
                    fun zx hzx hAll => ?_⟩ hPoly3
                 have hzx_i := caDen_mono_ctx hcsWf hStepI.2.2.2.2.1 hzx
-                have hMulVal := (hDen2 (caFieldCompatible_of_scale_one hscAcc hscX_i)).1
-                  _ _ (hDenAcc zx hzx hAll) hzx_i
+                have hMulVal := hDen2 _ _ (hDenAcc zx hzx hAll) hzx_i
                 obtain ⟨vc, hvc⟩ := hAll _ (List.getElem_mem him1)
                 have hvc2 := caDen_mono_ctx hcsWf hStep02.2.2.2.2.1 hvc
-                rw [hDen3 (caFieldCompatible_of_scale_one hscAcc2' hscCi) _ _ hMulVal hvc2 trivial]
+                rw [hDen3 _ _ hMulVal hvc2 trivial]
                 congr 1
                 have hstep := horner_drop_step
                   (coeffs.map fun c => (caDen cs.toRef c).getD (0, 0)) zx (i := i - 1)

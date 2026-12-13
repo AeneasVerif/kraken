@@ -1201,6 +1201,136 @@ static u64 cgs_find_rational_between(QqbarCtx *ctx, BigRat *out,
   return 0ULL;
 }
 
+/* Exact multiplicity of u_star as a root of H(u, a_star) where H_au has y_biv=u, x_biv=a
+ * (so H_au->c[d] is the polynomial in Z[a] multiplying u^d). */
+static u64 cgs_biv_root_mult_at_alg(QqbarCtx *ctx, const cci_biv_t *H_au,
+                                    const qqbar_t *u_star, const qqbar_t *a_star) {
+  if (H_au->len_y == 0ULL) return 0ULL;
+  u64 deg_u = H_au->len_y - 1ULL;
+  qqbar_t *coeffs = (qqbar_t *)calloc((size_t)(deg_u + 1ULL), sizeof(qqbar_t));
+  if (!coeffs) return 0ULL;
+  for (u64 d = 0; d <= deg_u; d++) {
+    qqbar_init(&coeffs[d]);
+    if (H_au->c[d].length == 0ULL) {
+      if (!qqbar_zero(ctx, &coeffs[d])) { free(coeffs); return 0ULL; }
+    } else {
+      if (!cci_zpoly_eval_qqbar(ctx, &coeffs[d], &H_au->c[d], a_star)) {
+        free(coeffs);
+        return 0ULL;
+      }
+    }
+  }
+  u64 mult = 0ULL;
+  for (u64 ord = 0; ord <= deg_u; ord++) {
+    qqbar_t acc, tmp;
+    qqbar_init(&acc);
+    if (!qqbar_zero(ctx, &acc)) { free(coeffs); return 0ULL; }
+    for (u64 d = deg_u + 1ULL; d > ord; d--) {
+      u64 idx = d - 1ULL;
+      qqbar_init(&tmp);
+      if (!qqbar_mul(ctx, &tmp, &acc, u_star) || !qqbar_add(ctx, &acc, &tmp, &coeffs[idx])) {
+        free(coeffs);
+        return 0ULL;
+      }
+    }
+    if (!qqbar_is_zero(&acc)) break;
+    mult++;
+    for (u64 k = ord + 1ULL; k <= deg_u; k++) {
+      qqbar_t factor, prod;
+      qqbar_init(&factor); qqbar_init(&prod);
+      if (!qqbar_set_si(ctx, &factor, (slong)(k - ord)) ||
+          !qqbar_mul(ctx, &prod, &coeffs[k], &factor)) {
+        free(coeffs);
+        return 0ULL;
+      }
+      qqbar_set(ctx, &coeffs[k], &prod);
+    }
+  }
+  free(coeffs);
+  return mult;
+}
+
+/* Shear f(x, y, a) -> f(u - s*y, y, a) as a cgs_ppoly_t in (u, y; a). */
+static u64 cgs_ppoly_shear_x(FlintPolyCtx *pctx, cgs_ppoly_t *out,
+                             const cgs_ppoly_t *f, slong s) {
+  cgs_ppoly_zero(out, f->nparams);
+  for (u64 i = 0; i < f->length; i++) {
+    const cgs_term_t *t = &f->terms[i];
+    u64 ex = t->ex, ey = t->ey;
+    u64 binom = BI_ONE;
+    u64 spow = BI_ONE;
+    u64 neg_s = bi_from_i64(pctx->pool, -s);
+    if (neg_s == BI_OOM) return 0ULL;
+    for (u64 k = 0; k <= ex; k++) {
+      u64 fac = bi_mul(pctx->pool, binom, spow);
+      if (fac == BI_OOM) return 0ULL;
+      fmpz_mpoly_t sc, fc;
+      cgs_mpoly_init(&sc, f->nparams);
+      cgs_mpoly_init(&fc, f->nparams);
+      u32 zexp[2] = { 0u, 0u };
+      if (!fmpz_mpoly_push_term(pctx->arena, &fc, fac, zexp)) return 0ULL;
+      if (!fmpz_mpoly_sort_combine(pctx, &fc)) return 0ULL;
+      if (!fmpz_mpoly_mul(pctx, &sc, &t->coeff, &fc)) return 0ULL;
+      if (!cgs_ppoly_add_term_mpoly(pctx, out, &sc, ey + k, ex - k)) return 0ULL;
+      if (k < ex) {
+        u64 num_bi = bi_from_i64(pctx->pool, (slong)(ex - k));
+        u64 den_bi = bi_from_i64(pctx->pool, (slong)(k + 1ULL));
+        if (num_bi == BI_OOM || den_bi == BI_OOM) return 0ULL;
+        u64 bnum = bi_mul(pctx->pool, binom, num_bi);
+        if (bnum == BI_OOM) return 0ULL;
+        u64 rem_bi = BI_ZERO;
+        binom = bi_divmod(pctx->pool, bnum, den_bi, &rem_bi);
+        spow = bi_mul(pctx->pool, spow, neg_s);
+        if (binom == BI_OOM || spow == BI_OOM) return 0ULL;
+      }
+    }
+  }
+  return 1ULL;
+}
+
+/* Compute exact sheared projection multiplicity of (x0, y0) at algebraic a_star using shear s. */
+static u64 cgs_sheared_mult_at_alg(QqbarCtx *ctx, const cgs_ppoly_t *f, const cgs_ppoly_t *g,
+                                   const qqbar_t *x0, const qqbar_t *y0,
+                                   const qqbar_t *a_star, const fmpz_poly_t *ma, slong s) {
+  FlintPolyCtx *pctx = ctx->poly;
+  cgs_ppoly_t fsh, gsh;
+  if (!cgs_ppoly_shear_x(pctx, &fsh, f, s) || !cgs_ppoly_shear_x(pctx, &gsh, g, s)) return 0ULL;
+  cgs_ppoly_t gens[2] = { fsh, gsh };
+  cgs_system_t *sh_cgs = (cgs_system_t *)calloc(1, sizeof(cgs_system_t));
+  if (!sh_cgs) return 0ULL;
+  if (!cgs_compute(pctx, sh_cgs, gens, 2ULL)) { free(sh_cgs); return 0ULL; }
+  const cgs_stratum_t *hit = NULL;
+  for (u64 idx = 0; idx < sh_cgs->n_strata; idx++) {
+    const cgs_stratum_t *st = &sh_cgs->strata[idx];
+    int ok = 1;
+    if (st->n_E > 0ULL) {
+      fmpz_poly_t pe, rem;
+      if (!cgs_mpoly_to_zpoly(pctx, &pe, &st->E[0])) continue;
+      cci_zpoly_init(&rem);
+      if (!fmpz_poly_pseudo_rem(pctx, &rem, &pe, ma) || rem.length != 0ULL) ok = 0;
+    }
+    if (ok) {
+      for (u64 k = 0; k < st->n_N; k++) {
+        fmpz_poly_t pn, rem;
+        if (!cgs_mpoly_to_zpoly(pctx, &pn, &st->N[k])) { ok = 0; break; }
+        cci_zpoly_init(&rem);
+        if (!fmpz_poly_pseudo_rem(pctx, &rem, &pn, ma) || rem.length == 0ULL) { ok = 0; break; }
+      }
+    }
+    if (ok) { hit = st; break; }
+  }
+  if (!hit || hit->dim != 0 || hit->n_G == 0ULL) { free(sh_cgs); return 0ULL; }
+  cci_biv_t hu_au;
+  u64 ok_biv = cgs_purex_to_biv_xa(pctx, &hu_au, &hit->G[0]);
+  free(sh_cgs);
+  if (!ok_biv) return 0ULL;
+  qqbar_t qs, sy, u_star;
+  qqbar_init(&qs); qqbar_init(&sy); qqbar_init(&u_star);
+  if (!qqbar_set_si(ctx, &qs, s) || !qqbar_mul(ctx, &sy, &qs, y0) ||
+      !qqbar_add(ctx, &u_star, x0, &sy)) return 0ULL;
+  return cgs_biv_root_mult_at_alg(ctx, &hu_au, &u_star, a_star);
+}
+
 /* Solve f(x, y; a*) = g(x, y; a*) = 0 EXACTLY at an irrational algebraic parameter a*! */
 static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
                                   const cgs_ppoly_t *f, const cgs_ppoly_t *g,
@@ -1377,9 +1507,16 @@ static u64 cgs_solve_at_alg_param(QqbarCtx *ctx, cgs_cad_cell_t *cell,
             qqbar_mul(ctx, &t2, &qfy, &qgx) &&
             qqbar_sub(ctx, &jac, &t1, &t2) &&
             qqbar_is_zero(&jac)) {
-          /* Tangent / singular intersection: bound order by min(xmult, ymult) >= 2 */
-          u64 mx = xmult[i], my = ymult[j];
-          u64 m_ord = (mx < my) ? mx : my;
+          /* Tangent / singular intersection: compute specialized & sheared multiplicities
+           * (eliminating both conjugate-of-a* overcounting and vertical/horizontal collisions). */
+          u64 mx = cgs_biv_root_mult_at_alg(ctx, &hx_ax, &xr[i], a_star);
+          u64 my = cgs_biv_root_mult_at_alg(ctx, &hy_ay, &yr[j], a_star);
+          u64 m_ord = (mx >= 2ULL) ? mx : xmult[i];
+          if (my >= 2ULL && my < m_ord) m_ord = my;
+          for (slong sh = 1; sh <= 2; sh++) {
+            u64 msh = cgs_sheared_mult_at_alg(ctx, f, g, &xr[i], &yr[j], a_star, ma, sh);
+            if (msh >= 2ULL && msh < m_ord) m_ord = msh;
+          }
           mult = (m_ord >= 2ULL) ? m_ord : 2ULL;
         }
       }
@@ -1465,13 +1602,13 @@ u64 cgs_real_bifurcation_cad(QqbarCtx *ctx, cgs_cad_result_t *out,
   cgs_ppoly_t sw_gens[2] = { fs, gs };
   cgs_system_t *sw_cgs = (cgs_system_t *)calloc(1, sizeof(cgs_system_t));
   if (!sw_cgs) return 0ULL;
-  if (cgs_compute(pctx, sw_cgs, sw_gens, 2ULL)) {
-    u64 ok_sw = cgs_project_cgs_into_crit(pctx, &out->crit_poly, sw_cgs);
+  if (!cgs_compute(pctx, sw_cgs, sw_gens, 2ULL)) {
     free(sw_cgs);
-    if (!ok_sw) return 0ULL;
-  } else {
-    free(sw_cgs);
+    return 0ULL;
   }
+  u64 ok_sw = cgs_project_cgs_into_crit(pctx, &out->crit_poly, sw_cgs);
+  free(sw_cgs);
+  if (!ok_sw) return 0ULL;
 
   /* Step 2: Isolate ALL real critical bifurcation values a_1 < ... < a_r with certified boxes */
   QqbarIsoInterval *crit_ivs = (QqbarIsoInterval *)calloc(CCI_MAX_PTS, sizeof(QqbarIsoInterval));
