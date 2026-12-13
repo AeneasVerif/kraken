@@ -6,9 +6,7 @@
 # guarded in LeanQbeTest.T.FastInterp.RB64KernelParityTest.
 LeanQbe.T.FastInterp.Pack64Float64RB64 LeanQbe.T.FastInterp.checkF64uAddCanonRB64_sound
 LeanQbe.T.FastInterp.Pack64Float64RB64 LeanQbe.T.FastInterp.checkF64uMulCanonRB64_sound
-LeanQbe.T.FastInterp.Pack64Float64 LeanQbe.T.FastInterp.checkFloat64Canon_cases
 LeanQbe.T.FastInterp.Pack64Float64 LeanQbe.T.FastInterp.checkFloat64Canon_meta
-LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas LeanQbe.T.FastInterp.checkFloat64CanonLegacy_avm_returns_any
 LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_returns_any
 LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_exact
 LeanQbe.T.FastInterp.Pack64Closure LeanQbe.T.FastInterp.checkCodeSegRelocCallEquiv_sound

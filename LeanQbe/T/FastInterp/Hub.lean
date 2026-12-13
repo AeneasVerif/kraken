@@ -62,7 +62,6 @@ public import LeanQbe.T.FastInterp.Pack64Closure
 public import LeanQbe.T.FastInterp.Pack64Dec
 public import LeanQbe.T.FastInterp.Pack64Float64
 public import LeanQbe.T.FastInterp.Pack64Float64CommonLemmas
-public import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 public import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 public import LeanQbe.T.FastInterp.Pack64Float64RB64
 public import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
