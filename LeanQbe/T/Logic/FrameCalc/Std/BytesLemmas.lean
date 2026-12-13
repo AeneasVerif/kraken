@@ -175,6 +175,14 @@ theorem bytes_slice_replace_rw (a : BitVec 64) (bs ys res : List UInt8) (off len
   rw [← hres]
   exact bytes_slice_replace a bs ys off len hlen hy hfit
 
+theorem storeInt_bytes_sep (a : BitVec 64) (n : Nat) (bs : List UInt8) (R : Mem 64 → Prop)
+    (m : Mem 64) (hmem : (bytes a bs ⋆ R) m) (hlen : bs.length = n) (v : Int) :
+    (bytes a (Int.toBytes n v) ⋆ R) (Mem.storeInt m a n v) :=
+  Mem.storeInt_sep a n bs R m ⟨hmem, hlen⟩ v
+
+theorem sep_bytes_eq_left_bytes {a : BitVec 64} {bs₁ bs₂ : List UInt8} {R : Mem 64 → Prop}
+    {m : Mem 64} (heq : bs₁ = bs₂) (h : (bytes a bs₁ ⋆ R) m) : (bytes a bs₂ ⋆ R) m := by
+  rwa [← heq]
 
 end LeanQbe.T.FC
 

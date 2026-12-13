@@ -38,7 +38,7 @@ structure Framed where
   steps : Array FC.Step       -- the trace, for repack
   hyp   : Option Expr := none -- the winning hypothesis about `m`
 
-/-- Private unknowns `?bs`, `?R` and goals `(Eq (?bs.At a) ⋆ ?R) m`, `?bs.length = n`. -/
+/-- Private unknowns `?bs`, `?R` and goals `(bytes a ?bs ⋆ ?R) m`, `?bs.length = n`. -/
 private def footprint (m a n : Expr) : FC.GrindContextM (Expr × Expr × Expr × Expr) := do
   let (bsTy, RTy) ← FC.withCtx do
     let bsTy := mkApp (mkConst ``List [0]) (mkConst ``UInt8)
@@ -47,9 +47,8 @@ private def footprint (m a n : Expr) : FC.GrindContextM (Expr × Expr × Expr ×
   let bs ← FC.newUnknown bsTy `bs
   let R ← FC.newUnknown RTy `R
   let (gTy, lTy) ← FC.withCtx do
-    let at_ ← mkAppM ``List.At #[bs, a]
-    let eqAtom := mkApp2 (mkConst ``Eq [1]) (← inferType m) at_
-    let sepE ← mkAppM ``Std.ExtHashMap.sep #[eqAtom, R]
+    let bytesAtom := mkApp2 (mkConst ``LeanQbe.T.bytes) a bs
+    let sepE ← mkAppM ``Std.ExtHashMap.sep #[bytesAtom, R]
     pure (mkApp sepE m, ← mkEq (← mkAppM ``List.length #[bs]) n)
   let hlen ← FC.newPure lTy
   let g ← FC.newUnknown gTy `h_mem (kind := .syntheticOpaque)
@@ -107,25 +106,37 @@ def keepOpening (f : Framed) : FC.GrindContextM Unit := do
   if let some h@(.fvar _) := f.hyp then
     FC.retireHyp h
 
+/-- Repack a post-store proof `hst : (bytes a (Int.toBytes n v) ⋆ f.R) post` along `f.steps`. -/
+def repackPostFact (n v post : Expr) (f : Framed) (hst0 : Expr) : FC.GrindContextM Expr := do
+  let mut hst := hst0
+  if let some (_, hres) ← FC.withCtx do
+      let newBs ← mkAppM ``Int.toBytes #[n, v]
+      Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeReplaceSym? f.bs newBs) then
+    hst ← FC.withCtx (mkAppM ``LeanQbe.T.FC.sep_bytes_eq_left_bytes #[hres, hst])
+  let hrep ← FC.repackIn f.steps hst
+  let hrepTy ← FC.withCtx do return (← instantiateMVars (← inferType hrep))
+  if hrepTy.appArg! == post then
+    pure hrep
+  else
+    let hTy := mkApp hrepTy.appFn! post
+    FC.withCtx (mkExpectedTypeHint hrep hTy)
+
 /-- Compute the proof of the repacked post-store fact about `post` for each framed access
-(`Mem.storeInt_sep`, repacked to the hypothesis's shape), without adding anything to the context.
+(`storeInt_bytes_sep`, repacked to the hypothesis's shape), without adding anything to the context.
 `post` must be definitionally equal to `Mem.storeInt m a n v`. -/
 def postFacts (m a n v post : Expr) (framed : Array Framed) : FC.GrindContextM (Array Expr) := do
   framed.mapM fun f => do
-    let mut hst ← FC.withCtx do
-      mkAppM ``Mem.storeInt_sep
-        #[a, n, f.bs, f.R, m, ← mkAppM ``And.intro #[f.hmem, f.hlen], v]
-    if let some (_, hres) ← FC.withCtx do
-        let newBs ← mkAppM ``Int.toBytes #[n, v]
-        Elab.Tactic.Grind.liftGrindM (FC.Bytes.rewriteWholeReplaceSym? f.bs newBs) then
-      hst ← FC.withCtx (mkAppM ``LeanQbe.T.FC.sep_bytes_eq_left #[hres, hst])
-    let hrep ← FC.repackIn f.steps hst
-    let hrepTy ← FC.withCtx do return (← instantiateMVars (← inferType hrep))
-    if hrepTy.appArg! == post then
-      pure hrep
-    else
-      let hTy := mkApp hrepTy.appFn! post
-      FC.withCtx (mkExpectedTypeHint hrep hTy)
+    let hst ← FC.withCtx do
+      mkAppM ``LeanQbe.T.FC.storeInt_bytes_sep #[a, n, f.bs, f.R, m, f.hmem, f.hlen, v]
+    repackPostFact n v post f hst
+
+/-- Repack a pre-built post-store proof `hst` for a single framed access, atomize updated lists,
+and add the resulting heap hypothesis `hm` to the context. -/
+def repackAndAddPost (n v post : Expr) (f : Framed) (hst : Expr) : FC.GrindContextM Unit := do
+  let h ← repackPostFact n v post f hst
+  let h ← FC.atomizeHyp h
+  let hTy ← FC.withCtx do return (← instantiateMVars (← inferType h)).headBeta
+  discard <| FC.addHave `hm hTy h
 
 /-- For each framed access, add the corresponding fact about the post-store heap to the context
 with its updated lists named (`FC.atomizeHyp`, then `addHave`). For sessions that own their

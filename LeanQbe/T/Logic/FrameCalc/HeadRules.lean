@@ -143,11 +143,40 @@ theorem head_wp_rotl {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k :
   subst ha hb
   simpa only [wp_let_rotl_eq, lift2] using h
 
+theorem head_wp_rotl_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c)
+    (h : W (k (va.rotateLeft c, ()))) :
+    W (.let_ (Op.mk (.rotl (.bits n)) (a, b, ())) k) :=
+  head_wp_rotl ha rfl (by simpa only [hc] using h)
+
 theorem head_wp_rotr {n : Nat} {a b : Arg Val (.bits n)} {va vb : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (hb : b.val = vb) (h : W (k (va.rotateRight (vb.toNat % n), ()))) :
     W (.let_ (Op.mk (.rotr (.bits n)) (a, b, ())) k) := by
   subst ha hb
   simpa only [wp_let_rotr_eq, lift2] using h
+
+theorem head_wp_rotr_imm {n : Nat} {a b : Arg Val (.bits n)} {va : BitVec n} {c : Nat}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hc : b.val.toNat % n = c)
+    (h : W (k (va.rotateRight c, ()))) :
+    W (.let_ (Op.mk (.rotr (.bits n)) (a, b, ())) k) :=
+  head_wp_rotr ha rfl (by simpa only [hc] using h)
+
+theorem head_wp_bswap {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
+    (ha : a.val = va) (h : W (k (bswapBits va, ()))) :
+    W (.let_ (Op.mk (.bswap (.bits n)) (a, ())) k) := by
+  subst ha; simpa only [wp_let_bswap_eq, lift1] using h
+
+theorem head_wp_fshl {n : Nat} {a b c : Arg Val (.bits n)} {va vb vc : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : W (k (((va ++ vb) <<< (vc.toNat % n)).extractLsb' n n, ()))) :
+    W (.let_ (Op.mk (.fshl n) (a, b, c, ())) k) := by
+  subst ha hb hc; simpa only [wp_let_fshl_eq] using h
+
+theorem head_wp_fshr {n : Nat} {a b c : Arg Val (.bits n)} {va vb vc : BitVec n}
+    {k : K1 rs (.bits n)} (ha : a.val = va) (hb : b.val = vb) (hc : c.val = vc)
+    (h : W (k (((va ++ vb) >>> (vc.toNat % n)).extractLsb' 0 n, ()))) :
+    W (.let_ (Op.mk (.fshr n) (a, b, c, ())) k) := by
+  subst ha hb hc; simpa only [wp_let_fshr_eq] using h
 
 theorem head_wp_clz {n : Nat} {a : Arg Val (.bits n)} {va : BitVec n} {k : K1 rs (.bits n)}
     (ha : a.val = va) (h : W (k (va.clz, ()))) : W (.let_ (Op.mk (.clz n) (a, ())) k) := by

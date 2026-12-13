@@ -124,6 +124,9 @@ inductive Binder where
   /-- a proof fact `x : P` with proof `v`, introduced as a hypothesis (`have`): its proof is never
   displayed, unfolded or internalised -/
   | haveB (x v : Expr)
+  /-- a hidden local hypothesis `x : P` whose scope is closed by `wrap (fun x => pf)` at exit
+  (used by fused load/store lemmas that pass framing proofs once without duplicating them). -/
+  | wrapB (x : Expr) (wrap : Expr → MetaM Expr)
 
 /-- Matching state for one spatial goal against one hypothesis. -/
 structure Search where
@@ -694,6 +697,25 @@ public def addLet (n : Name) (ty val : Expr) (implDetail : Bool := false) :
             try addFact ty x catch _ => pure ()
         else unless val.hasExprMVar || (← isDataTy ty) || (← isHeapPredTy ty) do
           try addFact (← mkEq x val) (← mkEqRefl x) catch _ => pure ()
+    return x
+
+/-- Add a hidden `.implDetail` local hypothesis `n : ty` closed at session exit by
+`wrap (fun x => body)` (and cleared from residual goals if unused). -/
+public def addImplWrap (n : Name) (ty : Expr) (wrap : Expr → MetaM Expr) :
+    GrindContextM Expr :=
+  withTraceNode `framecalc.ctx (fun _ => return m!"addImplWrap: {n}") do
+    let n ← if n.hasMacroScopes then pure n else MonadQuotation.addMacroScope n
+    let ty ← share ty
+    let id ← mkFreshFVarId
+    let x := mkFVar id
+    let s ← get
+    let mkLc (lc : LocalContext) : LocalContext :=
+      (lc.mkLocalDecl id n ty).setKind id .implDetail
+    let checkedLCtx := match s.checkedLCtx with
+      | .cleanSelf => if !ty.hasMVar then .cleanSelf else .dirty
+      | .clean lc => if !ty.hasMVar then .clean (mkLc lc) else .dirty
+      | .dirty => .dirty
+    pushBinder (mkLc s.lctx) (.wrapB x wrap) checkedLCtx
     return x
 
 /-- Add a proof fact `n : ty` with proof `val` as a hypothesis (`have` in the root proof): the
@@ -2425,23 +2447,28 @@ public def exit (roots : Array (MVarId × Expr)) : GrindContextM (Array MVarId) 
             mkAppM ``Exists.elim #[o.ex, lam]
           | .letB x => mkLetFVars #[x] pf
           | .haveB x v => return mkApp (← mkLambdaFVars #[x] pf) v
+          | .wrapB x wrap => do
+            let lam ← mkLambdaFVars #[x] pf
+            wrap lam
       -- shared (§13): later instantiation and the kernel visit each subterm once
       pf ← share pf
       checkPf "root" pf rTy
       r.assign pf
-    -- Prune unused `.implDetail` helper lets (such as `R_fc` from `compactSteps`) from residual
-    -- continuation goals so user tactics like `clear` never trip over hidden `let` dependencies.
-    let mut implLets : Array FVarId := #[]
+    -- Prune unused `.implDetail` helper binders (`let` / `wrapB`) from residual continuation goals
+    -- so user tactics like `clear` never trip over hidden dependencies.
+    let mut implFVars : Array FVarId := #[]
     for b in s.binders do
-      if let .letB x := b then
+      match b with
+      | .letB x | .wrapB x _ =>
         if let some d := s.lctx.find? x.fvarId! then
           if d.kind == .implDetail then
-            implLets := implLets.push x.fvarId!
-    if implLets.isEmpty then
+            implFVars := implFVars.push x.fvarId!
+      | _ => pure ()
+    if implFVars.isEmpty then
       return residual
     Lean.Elab.Tactic.Grind.liftGrindM <| residual.mapM fun m => do
       let mut cur := m
-      for id in implLets.reverse do
+      for id in implFVars.reverse do
         cur ← cur.tryClear id
       return cur
 

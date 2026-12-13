@@ -76,20 +76,12 @@ private def stepLoadVecF64 (wpArgs : Array Expr) (t : Expr) (d : Nat) (a k : Exp
   let (hyp, steps) ← FC.frameTaskGoalWithHyp g.mvarId! using?
   let (ys, R) ← FC.withCtx do return (← instantiateMVars ys, ← instantiateMVars R)
   FC.Store.keepOpening { bs := ys, R, hmem := g, hlen, steps, hyp := some hyp }
-  let gUse ← if (FC.framecalc.compactSteps.get (← getOptions)) &&
-      R.consumeMData.getAppFn.isConstOf ``Std.ExtHashMap.sep then do
-    let predTy ← FC.withCtx do mkArrow (← inferType m) (mkSort .zero)
-    let rLet ← FC.addLet (← MonadQuotation.addMacroScope `R_fc) predTy R (implDetail := true)
-    FC.withCtx do
-      let sepE ← mkAppM ``Std.ExtHashMap.sep #[mkApp2 (mkConst ``LeanQbe.T.array64) addr ys, rLet]
-      mkExpectedTypeHint g (mkApp sepE m)
-  else pure g
   let (hl, v) ← FC.withCtx do
     let dLit := mkNatLit d
     let hw ← FC.Head.vecF64BoundProof d
     let hlen' ← mkExpectedTypeHint hlen
       (← mkEq (← mkAppM ``List.length #[ys]) (← mkAppM ``HPow.hPow #[mkNatLit 2, dLit]))
-    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[gUse, hlen', hw]
+    let hl ← mkAppM ``FC.Head.loadVal_vecF64_of_array64 #[g, hlen', hw]
     pure (hl, FC.Head.evalVecF64OfList d ys)
   let cont ← FC.newCont (← FC.withCtx do
     return mkApp6 (mkConst ``LeanQbe.T.wp) Γ rs Q X (mkApp k v).headBeta m)
@@ -218,7 +210,7 @@ private def stepOneGoal (g : Meta.Grind.Goal) (unrollGroup : Bool) :
   let b : Elab.Tactic.Grind.SavedState ← saveState
   try
     Elab.Tactic.Grind.setGoals [g]
-    runFstepImpl none
+    runFstepImpl none (normExit := false)
     return .stepped (← Elab.Tactic.Grind.getGoals)
   catch e =>
     if e.isInterrupt || e.isRuntime then throw e
@@ -239,6 +231,11 @@ public def runFstepVecImpl (u : Option Term) : GrindTacticM Unit := do
 public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit := do
   let mut fuel := 10000
   let mut todo ← Elab.Tactic.Grind.getGoals
+  let mut hoistedQ? : Option (FVarId × Expr) := none
+  if let [g0] := todo then
+    let (g0', hq?) ← hoistWpPostForFsteps? g0
+    todo := [g0']
+    hoistedQ? := hq?
   let mut done : List Meta.Grind.Goal := []
   let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
   let entryFVars ← if doFoldPk then
@@ -278,12 +275,25 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
     match r with
     | .stepped gs => todo := gs ++ todo
     | .notSteppable =>
+      let m' ← Tactic.run g.mvarId (do setGoals [← FC.Head.normStoppedGoal (← getMainGoal)])
+      let g := match m' with | [m1] => { g with mvarId := m1 } | _ => g
+      let g ← match hoistedQ? with
+        | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
+        | none => pure g
       if doFoldPk then
         if let some g' ← foldPkChains g entryFVars then
           done := done ++ [g']
       else
         done := done ++ [g]
-    | .stuck _ => done := done ++ [g]
+    | .stuck _ =>
+      let m' ← Tactic.run g.mvarId (do setGoals [← FC.Head.normStoppedGoal (← getMainGoal)])
+      let g := match m' with | [m1] => { g with mvarId := m1 } | _ => g
+      let g ← match hoistedQ? with
+        | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
+        | none => pure g
+      done := done ++ [g]
+  if let some (qFv, Q) := hoistedQ? then
+    todo ← todo.mapM (unhoistWpPostAtExit · qFv Q)
   Elab.Tactic.Grind.setGoals (done ++ todo)
 
 /-! ## In-`Grind` `Expr.jnz` Stepping + `FastPropBv` / Zero-Split `Grind` Dead-Branch Pruning -/
