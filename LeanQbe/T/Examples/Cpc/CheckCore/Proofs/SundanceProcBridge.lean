@@ -84,9 +84,6 @@ private theorem len01_le_sum {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
   · simp at h
   · simp
 
-private theorem toNat_ofNat_len {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 /-- Arch-free `QbeCallSpec` contract for `cpc_check_sundance_core_bytes` on `checkCoreExtUnit`. -/
 theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
     QbeCallSpec checkCoreExtUnit "cpc_check_sundance_core_bytes"
@@ -133,7 +130,7 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
     have hmReg0 : (region p2 workLen ⋆ (bytes p0 b0 ⋆ bytes p1 b1 ⋆ arenaMem inRest)) m :=
       sep_mono (fun _ h => hb2 ▸ bytes_to_region h) hmBytes
     have hwLenEq : (BitVec.ofNat 64 b2.length).toNat = workLen := by
-      rw [hb2, toNat_ofNat_len (by omega)]
+      rw [hb2, cpc_bv64_ofNat_lt (by omega)]
     have hmReg : (bytes p0 b0 ⋆ bytes p1 b1 ⋆
         region p2 (BitVec.ofNat 64 b2.length).toNat ⋆ arenaMem inRest) m := by
       rw [hwLenEq]; exact sep_cast hmReg0 (by ac_rfl)
@@ -150,7 +147,7 @@ theorem checkCoreExtSundance_callSpec (workLen : Nat := 65536) :
         (in0Ptr := p0) (in0Len := BitVec.ofNat 64 b0.length)
         (certPtr := p1) (certLen := BitVec.ofNat 64 b1.length)
         (workPtr := p2) (workLen := BitVec.ofNat 64 b2.length)
-        (toNat_ofNat_len (by omega)) (toNat_ofNat_len (by omega)) hmReg)
+        (cpc_bv64_ofNat_lt (by omega)) (cpc_bv64_ofNat_lt (by omega)) hmReg)
   · simp at hscrLen1
 
 end -- public section

@@ -270,7 +270,8 @@ private theorem holdsNodeExt_eq_iff
     simp only [hr, hopS, har, show (NodeOp.eq == .dtTester) = false from rfl,
       Bool.false_eq_true, ↓reduceIte, hc0, hc1, ↓reduceDIte, hev0, hev1',
       Bind.bind, Option.bind]
-    dsimp only [evalDagPureOp?, evalTheoryOp?, toTheoryModel, Bind.bind, Option.bind]
+    dsimp only [evalDagPureOp?, Cpc.Wire.evalPureOpWith?, evalTheoryOp?, toTheoryModel, Bind.bind,
+      Option.bind]
     simp only [castDynList?, castDynVal?_self, Bind.bind, Option.bind]
     rfl
   refine ⟨hc0, hc1, hsEq, ?_⟩
@@ -1135,7 +1136,7 @@ private theorem evalDagPureOp?_congr_of_ne_none (M : Model d.sigExt)
     rcases csW with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨_, _⟩⟩⟩⟩ <;> try (simp at hlen)
     rcases vals with _ | ⟨_, _ | ⟨_, _ | ⟨⟨_ | _ | _ | w2 | _ | _ | _ | _ | _, x2⟩, _ | ⟨_, _⟩⟩⟩⟩
       <;> try (exfalso; exact hU rfl)
-    dsimp only [evalDagPureOp?, Bind.bind, Option.bind] at hU hW ⊢
+    dsimp only [evalDagPureOp?, Cpc.Wire.evalPureOpWith?, Bind.bind, Option.bind] at hU hW ⊢
     cases hnu0 : d.natLitAt? u0 with
     | none => rw [hnu0] at hU; exact (hU rfl).elim
     | some hiU =>
@@ -1158,7 +1159,7 @@ private theorem evalDagPureOp?_congr_of_ne_none (M : Model d.sigExt)
     rcases csW with _ | ⟨w0, _ | ⟨w1, _ | ⟨_, _⟩⟩⟩ <;> try (simp at hlen)
     rcases vals with _ | ⟨_, _ | ⟨⟨_ | _ | _ | w1 | _ | _ | _ | _ | _, x1⟩, _ | ⟨_, _⟩⟩⟩
       <;> try (exfalso; exact hU rfl)
-    dsimp only [evalDagPureOp?, Bind.bind, Option.bind] at hU hW ⊢
+    dsimp only [evalDagPureOp?, Cpc.Wire.evalPureOpWith?, Bind.bind, Option.bind] at hU hW ⊢
     cases hnu0 : d.natLitAt? u0 with
     | none => rw [hnu0] at hU; exact (hU rfl).elim
     | some kU =>

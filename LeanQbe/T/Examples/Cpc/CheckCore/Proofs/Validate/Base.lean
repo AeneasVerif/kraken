@@ -879,7 +879,7 @@ public theorem cpc_check_zero_bytes_wp (Γ : Env)
                     change (bs.getD k.toNat 0).toNat = 0; omega))
                 have hsucc : (k + (1 : Val i64)).toNat = k.toNat + 1 := by
                   change (k + 1#64).toNat = k.toNat + 1
-                  exact bv64_add1_toNat (by omega)
+                  exact Index64.bv64_add1_toNat (by omega)
                 rw [hbnz]
                 sym =>
                   fsteps

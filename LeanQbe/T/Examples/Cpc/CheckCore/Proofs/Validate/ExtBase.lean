@@ -96,12 +96,6 @@ private theorem bv32_even_of_and1 {v : BitVec 32} (h : (v &&& 1#32) = 0#32) : v.
   have hz := congrArg BitVec.toNat h
   rw [h1] at hz; exact hz
 
-private theorem bv32_idx_shl4_eq (idx : BitVec 32) :
-    BitVec.setWidth 64 idx <<< (4 : Nat) = BitVec.ofNat 64 (16 * idx.toNat) := by
-  rw [← show BitVec.setWidth 64 idx <<< 4#64 = BitVec.setWidth 64 idx <<< (4 : Nat) from
-    BitVec.shiftLeft_eq']
-  exact bv32_sw64_shl4_eq idx
-
 public theorem cpc_gcd64_wp (Γ : Env) :
     ∀ xs m Q X, cpcGcd64Spec xs m Q X → Func.wp Γ cpc_gcd64_body xs m Q X := by
   rintro ⟨a0, b0, ⟨⟩⟩ m Q X hQ
@@ -623,7 +617,7 @@ public theorem cpc_check_one_sort_mode_wp (Γ : Env) :
   sym =>
     fstep; fstep; fstep
     ftactic =>
-      simp only [bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
+      simp only [cpc_bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
       sym =>
         fsteps
         all_goals ftactic => try exact herr0
@@ -826,7 +820,7 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
       have hmYr := bytes_focus_symRec (off := symOff + 16 * i.toNat) (by omega) (by omega) hmBuf
       try c0_hstraight
       refine wp_load_bytes_zero rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq, ptr_add_ofNat_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq, ptr_add_ofNat_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide) yr.slice_self_id ?_
       c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hselfB => ?_)
@@ -836,7 +830,8 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
         rw [heq, BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
       (try c0_hstraight)
       refine wp_load_bytes_off 4 rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq]
+            simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide) yr.slice_kind_arity
           ?_
       (try c0_hstraight)
@@ -849,12 +844,14 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
         · rfl)
       (try c0_hstraight)
       refine wp_load_bytes_off 4 rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq]
+            simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide) yr.slice_kind_arity
           ?_
       (try c0_hstraight)
       refine wp_load_bytes_off 8 rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq]
+            simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide) yr.slice_ret_sort ?_
       c0_hstraight
       refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hretB => ?_)
@@ -862,7 +859,8 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
         dsimp [Arg.val] at hretB; simpa [BitVec.ule] using hretB
       (try c0_hstraight)
       refine wp_load_bytes_off 12 rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq]
+            simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide)
           yr.slice_arg_pool_off ?_
       c0_hstraight
@@ -878,7 +876,8 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
         exact hle
       (try c0_hstraight)
       refine wp_load_bytes_off 12 rfl (by decide) hmYr
-        (by dsimp [Arg.val]; rw [bv32_idx_shl4_eq]; simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
+        (by dsimp [Arg.val]; rw [cpc_bv32_idx_shl4_eq]
+            simp only [ptr_add_ofNat_assoc, Nat.add_assoc])
         (by rw [yr.toBytes_length]; decide) (by rw [yr.toBytes_length]; decide)
           yr.slice_arg_pool_off ?_
       (try c0_hstraight)
@@ -974,7 +973,7 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
           basePtr + BitVec.ofNat 64 symOff := by
         have hsy : symOff = 64 + 16 * ch.n_sorts_x.toNat := by
           simp only [symOff, hc, ↓reduceIte]; exact hcb.2.1
-        simp only [basePtr, hc, ↓reduceIte, hsy, bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
+        simp only [basePtr, hc, ↓reduceIte, hsy, cpc_bv32_idx_shl4_eq, ptr_add_ofNat_assoc]
       have hnsP : ph.n_sorts.toNat = (probHdrAt in0).toWire.nSorts.toNat := rfl
       have hnsC : ch.n_sorts_x.toNat = (certHdrAt cert).toWire.nSortsX.toNat := rfl
       have hnyC : ch.n_syms_x.toNat = (certHdrAt cert).toWire.nSymsX.toNat := rfl
@@ -1021,7 +1020,7 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
           basePtr + BitVec.ofNat 64 symOff := by
         have hsy : symOff = 64 + 16 * ph.n_sorts.toNat := by
           simp only [symOff, hf, Bool.false_eq_true, ↓reduceIte]; exact hpb.2.1
-        simp only [basePtr, hf, Bool.false_eq_true, ↓reduceIte, hsy, bv32_idx_shl4_eq,
+        simp only [basePtr, hf, Bool.false_eq_true, ↓reduceIte, hsy, cpc_bv32_idx_shl4_eq,
           ptr_add_ofNat_assoc]
       have hsbP : sortBndW.toNat = rawSortBound isCert in0 cert := by
         simp only [sortBndW, rawSortBound, hf, Bool.false_eq_true, ↓reduceIte]; rfl

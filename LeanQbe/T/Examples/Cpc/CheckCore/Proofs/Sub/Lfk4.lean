@@ -56,26 +56,6 @@ open scoped LeanQbe.T.FC CpcWpKit
 
 /-! ## 7. `cpc_check_sub_lfk_wp` (`LFK1` & `ORD1`) -/
 
-private theorem eq_of_bne_false {α : Type} [BEq α] [LawfulBEq α] {a b : α}
-    (h : (a != b) = false) : a = b := bne_eq_false_iff_eq.mp h
-private theorem lt_of_bv_ult_true {n : Nat} {a b : BitVec n} (h : a.ult b = true) :
-    a.toNat < b.toNat := by simpa [BitVec.ult] using h
-private theorem le_of_bv_ult_false {n : Nat} {a b : BitVec n} (h : a.ult b = false) :
-    b.toNat ≤ a.toNat := by
-  simp only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] at h; exact h
-private theorem lt_of_bv_ule_false {n : Nat} {a b : BitVec n} (h : b.ule a = false) :
-    a.toNat < b.toNat := by
-  simp only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] at h; exact h
-private theorem gen_bv64_of_ult_false {x c : BitVec 64} (h : c.ult x = false) :
-    ∃ y : BitVec 64, x = y ∧ y.toNat ≤ c.toNat := ⟨x, rfl, le_of_bv_ult_false h⟩
-private theorem gen_bv64_of_ule_false {x c : BitVec 64} (h : c.ule x = false) :
-    ∃ y : BitVec 64, x = y ∧ y.toNat < c.toNat := ⟨x, rfl, lt_of_bv_ule_false h⟩
-private theorem bv64_eq_ofNat_toNat (x : BitVec 64) : x = BitVec.ofNat 64 x.toNat := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt]
-private theorem bv64_sub_le_of_ult_false {a b c : BitVec 64}
-    (hcb : c.toNat ≤ b.toNat) (h : (b - c).ult a = false) : a.toNat ≤ b.toNat - c.toNat := by
-  have h1 := le_of_bv_ult_false h; rwa [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hcb)] at h1
-
 private theorem wp_call_aux_rd32_off {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost}
     {m : Mem 64} (hAux : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     {a0 a1 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -1165,11 +1145,11 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
   try dsimp only [Blocks.get]; c0_hstraight
   refine wp_jnz_split' (fun hhiLtB => ?_) (fun hhiGeB => ?_)
   · have hhiLt : hi.toNat < nHypsBv.toNat := by
-      have h1 := lt_of_bv_ult_true hhiLtB; rwa [haNh] at h1
+      have h1 := cpc_bv_ult_true hhiLtB; rwa [haNh] at h1
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL
     guard_ret0 herr0L hposLtB
     have hposLt : posW.toNat < lpLenBv.toNat / 8 := by
-      have h1 := lt_of_bv_ule_false hposLtB; rwa [haPlenW, hplenWN] at h1
+      have h1 := cpc_bv_ule_false hposLtB; rwa [haPlenW, hplenWN] at h1
     have hmCertL : (bytes pC cert ⋆
         (bytes p0 in0 ⋆ bytes pW ws.state.toBytes ⋆
           array (t := i32) (pW + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
@@ -1188,14 +1168,14 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
     generalize hhhDef : auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat) = hhdrBv
     guard_ret0 herr0L hkindB; guard_ret0 herr0L hnt24B
     guard_ret0 herr0L _hntPlenB; guard_ret0 herr0L hfitPlenB
-    rcases gen_bv64_of_ule_false hnt24B with ⟨ntBv, hntDef, hntLt24⟩
+    rcases cpc_gen_bv64_of_ule_false hnt24B with ⟨ntBv, hntDef, hntLt24⟩
     change ntBv.toNat < 0x1000000 at hntLt24; rw [hntDef] at hfitPlenB ⊢
     have hntEq : ntBv.toNat =
         (auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat)).toNat / 256 := by
       have h1 : ntBv = hhdrBv >>> (8 : Nat) := hntDef.symm
       rw [h1, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hhhDef]
     have hkindLe : (auxRd64 cert (auxOff + lpOffBv.toNat + 8 * posW.toNat)).toNat % 256 ≤ 2 := by
-      have h1 := le_of_bv_ult_false hkindB
+      have h1 := cpc_bv_ult_false hkindB
       rw [BitVec.toNat_and, show (0xFF : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
         Nat.and_two_pow_sub_one_eq_mod, ← hhhDef] at h1; exact h1
     have hposNext : ((posW + 1#64) + (ntBv <<< (1 : Nat))).toNat =
@@ -1203,7 +1183,7 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
       simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
         show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
     have hfitPlen : posW.toNat + 1 + 2 * ntBv.toNat ≤ lpLenBv.toNat / 8 := by
-      have h1 := le_of_bv_ult_false hfitPlenB; rw [haPlenW] at h1
+      have h1 := cpc_bv_ult_false hfitPlenB; rw [haPlenW] at h1
       change ((posW + 1#64) + (ntBv <<< (1 : Nat))).toNat ≤ plenWBv.toNat at h1
       rwa [hposNext, hplenWN] at h1
     have hhypPtrEq : aLp.val + (posW <<< (3 : Nat)) =
@@ -1260,13 +1240,13 @@ private theorem wp_sub_lfk_hyps_and_bytes {Γ : Env} {Q : Post [i64]} {X : XPost
       rcases hget with ⟨rfl, rfl⟩
       exact ⟨hposLt, hntLt24, hntEq, hkindLe, hfitPlen, hyp, hhypDec, hj⟩
   · have hhiEq : hi.toNat = nHypsBv.toNat := by
-      have h1 := le_of_bv_ult_false hhiGeB; rw [haNh] at h1; omega
+      have h1 := cpc_bv_ult_false hhiGeB; rw [haNh] at h1; omega
     have herr0L : Q (0#64, ()) ml := herr0 ml hmL
     guard_ret0 herr0L hposEqB
     have hposEq : posW.toNat = lpLenBv.toNat / 8 := by
-      have h1 := eq_of_bne_false hposEqB; rw [haPlenW] at h1; rw [h1, hplenWN]
+      have h1 := bne_eq_false_iff_eq.mp hposEqB; rw [haPlenW] at h1; rw [h1, hplenWN]
     have hlcPtrEq : aAuxB.val + aLcO.val = pC + BitVec.ofNat 64 (auxOff + lcOffBv.toNat) := by
-      rw [haAuxB, haLcO]; conv => lhs; rw [bv64_eq_ofNat_toNat lcOffBv]
+      rw [haAuxB, haLcO]; conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lcOffBv]
       exact ptr_add_ofNat_assoc pC auxOff lcOffBv.toNat
     srefine wp_sub_lfk_bytes_call hLfk hlpEnd hlcEnd hdisj hcertFit hscrFit hswLeScr
       hlp60 hlc60
@@ -1697,9 +1677,9 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     (by rw [sh.toBytes_length]; decide) (by rw [sh.toBytes_length]; decide) sh.slice_n_arg ?_
   guard_ret0 herr0M _hopcB; guard_ret0 herr0M hflLe1B; guard_ret0 herr0M hna4B
   have hflagsLe1 : s.header.flags.toNat ≤ 1 := by
-    rw [hflagsNat]; exact le_of_bv_ult_false hflLe1B
+    rw [hflagsNat]; exact cpc_bv_ult_false hflLe1B
   have hsArgs4 : s.args.size = 4 := by
-    have h1 : sh.n_arg = 4#32 := eq_of_bne_false hna4B
+    have h1 : sh.n_arg = 4#32 := bne_eq_false_iff_eq.mp hna4B
     rw [hsArgSz, hnArgW, UInt32.toNat_ofBitVec, h1]; rfl
   have hnPremEq : sh.n_prem.toNat = s.header.nPrem.toNat := by rw [hnPremW]; rfl
   refine wp_join_grp_mem
@@ -1766,15 +1746,15 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
   guard_ret0 herr0M _hlpO8; guard_ret0 herr0M hlpOLeB; guard_ret0 herr0M hlpLLeB
   guard_ret0 herr0M hlpL8B; guard_ret0 herr0M hlpGe16B
   have hlpOLe : lpOffBv.toNat ≤ auxBytes := by
-    have h1 := le_of_bv_ult_false hlpOLeB; rwa [hauxBytesBvN] at h1
+    have h1 := cpc_bv_ult_false hlpOLeB; rwa [hauxBytesBvN] at h1
   have hlpLLe : lpLenBv.toNat ≤ auxBytes - lpOffBv.toNat := by
-    have h1 := bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlpOLe) hlpLLeB
+    have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlpOLe) hlpLLeB
     rwa [hauxBytesBvN] at h1
-  have hlpMod8 : lpLenBv.toNat % 8 = 0 := bv64_mod8_zero_of_and7 (eq_of_bne_false hlpL8B)
-  have hlpGe16 : 16 ≤ lpLenBv.toNat := le_of_bv_ult_false hlpGe16B
+  have hlpMod8 : lpLenBv.toNat % 8 = 0 := bv64_mod8_zero_of_and7 (bne_eq_false_iff_eq.mp hlpL8B)
+  have hlpGe16 : 16 ≤ lpLenBv.toNat := cpc_bv_ult_false hlpGe16B
   have hlpPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + lpOffBv =
       certPtr + BitVec.ofNat 64 (auxOff + lpOffBv.toNat) := by
-    conv => lhs; rw [bv64_eq_ofNat_toNat lpOffBv]
+    conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lpOffBv]
     exact ptr_add_ofNat_assoc certPtr auxOff lpOffBv.toNat
   c0_hstraight
   refine wp_load_state_u64 72 hmSt0 (congrArg (_ + ·) rfl) (by decide) ws.state.slice_scratch_off ?_
@@ -1798,11 +1778,11 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     (fun _ hJsw => by
       refine wp_jnz_split' (fun hgtB => ?_) (fun hleB => ?_)
       · c0_hfast_nogrp_nobound; apply hJsw
-        have hgt := lt_of_bv_ult_true hgtB
+        have hgt := cpc_bv_ult_true hgtB
         change 0x40000000 <
           (((workLen - BitVec.ofNat 64 wl.scratchOff) >>> (3 : Nat)) <<< (3 : Nat)).toNat at hgt
         exact ⟨by change 0x40000000 ≤ scrLen; omega, Nat.le_refl _⟩
-      · c0_hfast_nogrp_nobound; exact hJsw _ ⟨hrawSubWlenLe, le_of_bv_ult_false hleB⟩)
+      · c0_hfast_nogrp_nobound; exact hJsw _ ⟨hrawSubWlenLe, cpc_bv_ult_false hleB⟩)
   c0_hstraight
   refine wp_jnz_split' (fun hfl0B => ?_) (fun hflNe0B => ?_)
   · have hflags0 : s.header.flags = 0 := by
@@ -1812,9 +1792,9 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     guard_ret0 herr0M _hlcO8; guard_ret0 herr0M hlcOLeB; guard_ret0 herr0M hlcLLeB
     guard_ret0 herr0M _hlcL8; guard_ret0 herr0M _hlcGe16
     have hlcOLe : lcOffBv.toNat ≤ auxBytes := by
-      have h1 := le_of_bv_ult_false hlcOLeB; rwa [hauxBytesBvN] at h1
+      have h1 := cpc_bv_ult_false hlcOLeB; rwa [hauxBytesBvN] at h1
     have hlcLLe : lcLenBv.toNat ≤ auxBytes - lcOffBv.toNat := by
-      have h1 := bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlcOLe) hlcLLeB
+      have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hlcOLe) hlcLLeB
       rwa [hauxBytesBvN] at h1
     have hlpAddN : (lpOffBv + lpLenBv).toNat = lpOffBv.toNat + lpLenBv.toNat := by
       rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
@@ -1836,7 +1816,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
           simp only [BitVec.ule, decide_eq_true_eq, hlcAddN] at h2; exact h2)
     have hlcPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + lcOffBv =
         certPtr + BitVec.ofNat 64 (auxOff + lcOffBv.toNat) := by
-      conv => lhs; rw [bv64_eq_ofNat_toNat lcOffBv]
+      conv => lhs; rw [cpc_bv64_eq_ofNat_toNat lcOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff lcOffBv.toNat
     srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
@@ -1845,7 +1825,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     generalize hh1Def : auxRd64 cert (auxOff + lpOffBv.toNat + 8) = h1Bv
     guard_ret0 herr0M _hmagicB; guard_ret0 herr0M hnvNzB
     guard_ret0 herr0M hnvMaxB; guard_ret0 herr0M hnhNzB
-    rcases gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
+    rcases cpc_gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
     change nVarsBv.toNat ≤ 0x04000000 at hnvMax; rw [hnvDef] at hnvNzB ⊢
     generalize hnhDef : h1Bv &&& 0xFFFFFFFF#64 = nHypsBv at hnhNzB ⊢
     have hnvPos : 1 ≤ nVarsBv.toNat := by
@@ -1877,9 +1857,9 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       rw [hvmapAlign, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold Wire.align8; omega)]
     guard_ret0 herr0M hvmapOLeB; guard_ret0 herr0M hvmapLLeB
     have hvmapOLe : vmapOffBv.toNat ≤ auxBytes := by
-      have h1 := le_of_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
+      have h1 := cpc_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
     have hvmapLLe : 4 * (1 + nVarsBv.toNat) ≤ auxBytes - vmapOffBv.toNat := by
-      have h1 := bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hvmapOLe) hvmapLLeB
+      have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hvmapOLe) hvmapLLeB
       have hsh : ((nVarsBv + 1#64) <<< (2 : Nat)).toNat = 4 * (1 + nVarsBv.toNat) := by
         simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, Nat.shiftLeft_eq,
           show (1#64 : BitVec 64).toNat = 1 from rfl]; omega
@@ -1887,12 +1867,12 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       exact h1
     have hvmapPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + vmapOffBv =
         certPtr + BitVec.ofNat 64 (auxOff + vmapOffBv.toNat) := by
-      conv => lhs; rw [bv64_eq_ofNat_toNat vmapOffBv]
+      conv => lhs; rw [cpc_bv64_eq_ofNat_toNat vmapOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
     srefine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     generalize auxRd32 cert (auxOff + vmapOffBv.toNat + 0) = asBv
     guard_ret0 herr0M hasLe1B
-    have hasLe1 : asBv.toNat ≤ 1 := le_of_bv_ult_false hasLe1B
+    have hasLe1 : asBv.toNat ≤ 1 := cpc_bv_ult_false hasLe1B
     refine wp_join_grp_mem
       (fun _ => asBv.toNat = 1 → modeAllowReal modeFlags = true)
       (fun _ hasRealOk => ?_)
@@ -1910,7 +1890,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     dsimp only [Arg.val] at hvmapOk
     guard_ret0 herr0M hswMinB
     have hscrGe : 8 * nVarsBv.toNat + 64 ≤ scrLen := by
-      have h1 := le_of_bv_ult_false hswMinB
+      have h1 := cpc_bv_ult_false hswMinB
       have hsh : ((nVarsBv <<< (3 : Nat)) + 64#64).toNat = 8 * nVarsBv.toNat + 64 := by
         simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
           show (64#64 : BitVec 64).toNat = 64 from rfl]; omega
@@ -1937,7 +1917,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       apply UInt16.toNat_inj.mp; change s.header.flags.toNat = 1; omega
     guard_ret0 herr0M hlc0B
     have hlc0 : (s.args[3]'(by omega)) = 0 := by
-      have h1 : lcLenBv.toNat = 0 := congrArg BitVec.toNat (eq_of_bne_false hlc0B)
+      have h1 : lcLenBv.toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hlc0B)
       apply UInt32.toNat_inj.mp; change (s.args[3]'(by omega)).toNat = 0; omega
     srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     srefine wp_call_aux_rd64_off hAux64 hlpPtrEq (offN := 8) rfl hcertFit (by omega) hmCert0 ?_
@@ -1946,14 +1926,14 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
     generalize hneDef : auxRd64 cert (auxOff + lpOffBv.toNat + 8) = nEdgesBv
     guard_ret0 herr0M _hordMagicB; guard_ret0 herr0M hnvNzB
     guard_ret0 herr0M hnvMaxB; guard_ret0 herr0M hneMaxB; guard_ret0 herr0M hlpLenEqB
-    rcases gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
+    rcases cpc_gen_bv64_of_ult_false hnvMaxB with ⟨nVarsBv, hnvDef, hnvMax⟩
     change nVarsBv.toNat ≤ 0x04000000 at hnvMax; rw [hnvDef] at hnvNzB ⊢
-    have hneMax : nEdgesBv.toNat ≤ 0x04000000 := le_of_bv_ult_false hneMaxB
+    have hneMax : nEdgesBv.toNat ≤ 0x04000000 := cpc_bv_ult_false hneMaxB
     have hnvPos : 1 ≤ nVarsBv.toNat := by
       have hne : nVarsBv ≠ 0#64 := of_decide_eq_false hnvNzB
       have : nVarsBv.toNat ≠ 0 := fun hz => hne (BitVec.eq_of_toNat_eq hz); omega
     have hlpLenEq : lpLenBv.toNat = 8 * (2 + 2 * nEdgesBv.toNat) := by
-      have h1 := congrArg BitVec.toNat (eq_of_bne_false hlpLenEqB)
+      have h1 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hlpLenEqB)
       change lpLenBv.toNat = ((2#64 + (nEdgesBv <<< (1 : Nat))) <<< (3 : Nat)).toNat at h1
       rw [BitVec.toNat_shiftLeft, BitVec.toNat_add, BitVec.toNat_shiftLeft,
         Nat.shiftLeft_eq, Nat.shiftLeft_eq, show (2#64 : BitVec 64).toNat = 2 from rfl] at h1
@@ -1970,9 +1950,9 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       at hvmapAlign ⊢
     guard_ret0 herr0M hvmapOLeB; guard_ret0 herr0M hvmapLLeB
     have hvmapOLe : vmapOffBv.toNat ≤ auxBytes := by
-      have h1 := le_of_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
+      have h1 := cpc_bv_ult_false hvmapOLeB; rwa [hauxBytesBvN] at h1
     have hvmapLLe : 4 * (nVarsBv.toNat + 2) ≤ auxBytes - vmapOffBv.toNat := by
-      have h1 := bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hvmapOLe) hvmapLLeB
+      have h1 := cpc_bv64_sub_le_of_ult_false (by rw [hauxBytesBvN]; exact hvmapOLe) hvmapLLeB
       have hsh : ((nVarsBv + 2#64) <<< (2 : Nat)).toNat = 4 * (nVarsBv.toNat + 2) := by
         simp only [BitVec.toNat_shiftLeft, BitVec.toNat_add, Nat.shiftLeft_eq,
           show (2#64 : BitVec 64).toNat = 2 from rfl]; omega
@@ -1980,12 +1960,12 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       exact h1
     have hvmapPtrEq : certPtr + BitVec.ofNat 64 c.header.layout.auxOff + vmapOffBv =
         certPtr + BitVec.ofNat 64 (auxOff + vmapOffBv.toNat) := by
-      conv => lhs; rw [bv64_eq_ofNat_toNat vmapOffBv]
+      conv => lhs; rw [cpc_bv64_eq_ofNat_toNat vmapOffBv]
       exact ptr_add_ofNat_assoc certPtr auxOff vmapOffBv.toNat
     srefine wp_call_aux_rd32_off hAux32 hvmapPtrEq (offN := 0) rfl hcertFit (by omega) hmCert0 ?_
     generalize auxRd32 cert (auxOff + vmapOffBv.toNat + 0) = asBv
     guard_ret0 herr0M hasLe1B
-    have hasLe1 : asBv.toNat ≤ 1 := le_of_bv_ult_false hasLe1B
+    have hasLe1 : asBv.toNat ≤ 1 := cpc_bv_ult_false hasLe1B
     refine wp_join_grp_mem
       (fun _ => asBv.toNat = 1 → modeAllowReal modeFlags = true)
       (fun _ hasRealOk => ?_)
@@ -2013,7 +1993,7 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       dsimp only [Arg.val] at h1; rw [hnv1N, Nat.add_sub_cancel] at h1; exact h1
     guard_ret0 herr0M hswMinB
     have hscrGeOrd : 8 * (nVarsBv.toNat + 1) + 128 ≤ scrLen := by
-      have h1 := le_of_bv_ult_false hswMinB
+      have h1 := cpc_bv_ult_false hswMinB
       have hsh : (((nVarsBv + (1 : Val i64)) <<< (3 : Nat)) + 128#64).toNat =
           8 * (nVarsBv.toNat + 1) + 128 := by
         simp only [BitVec.toNat_add, BitVec.toNat_shiftLeft, hnv1N, Nat.shiftLeft_eq,

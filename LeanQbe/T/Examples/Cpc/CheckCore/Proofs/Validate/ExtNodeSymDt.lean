@@ -195,17 +195,6 @@ private theorem bv32_ofNat_u32_toNat (bs : List UInt8) (w : Nat) :
     (BitVec.ofNat 32 (u32AtBytes bs w)).toNat = u32AtBytes bs w := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (u32AtBytes_lt bs w)]
 
-private theorem bv64_sw32_add_toNat (a b : BitVec 32) :
-    (BitVec.setWidth 64 a + BitVec.setWidth 64 b).toNat = a.toNat + b.toNat := by
-  have ha := a.isLt; have hb := b.isLt
-  rw [bv64_add_toNat (by rw [bv32_setWidth64_toNat, bv32_setWidth64_toNat]; omega),
-    bv32_setWidth64_toNat, bv32_setWidth64_toNat]
-
-private theorem bv64_sw32_add_c_toNat (a : BitVec 32) {c : Nat} (hc : c < 2 ^ 32) :
-    (BitVec.setWidth 64 a + BitVec.ofNat 64 c).toNat = a.toNat + c := by
-  have ha := a.isLt
-  rw [bv64_add_const_toNat (by rw [bv32_setWidth64_toNat]; omega), bv32_setWidth64_toNat]
-
 private theorem sym_pool_buf_focus {isCert : Bool} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {R : Mem 64 → Prop} {m : Mem 64} {symId : Nat}
     (hdag : RawDagFramed isCert in0Ptr in0 certPtr cert)
@@ -419,15 +408,15 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
       have ha1Eq : nr.a1 = 3#32 := eq_of_bne_arg ha1B
       (try c0_hstraight); refine ld_a0 nr hmNode ?_
       have ha0p3 : (BitVec.setWidth 64 nr.a0 + (3 : Val i64)).toNat = nr.a0.toNat + 3 :=
-        bv64_sw32_add_c_toNat nr.a0 (by decide)
+        cpc_bv64_sw_add_c_toNat nr.a0 (by decide)
       c0_hstraight; refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
       have ha03Le : nr.a0.toNat + 3 ≤ (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 := by
         have h1 := bv64_ult_sw32_rhs_false (by dsimp only [Arg.val] at hpbB; exact hpbB)
         rw [ha0p3, hlocNP] at h1; exact h1
       have ha0p1 : (BitVec.setWidth 64 nr.a0 + (1 : Val i64)).toNat = nr.a0.toNat + 1 :=
-        bv64_sw32_add_c_toNat nr.a0 (by decide)
+        cpc_bv64_sw_add_c_toNat nr.a0 (by decide)
       have ha0p2 : (BitVec.setWidth 64 nr.a0 + (2 : Val i64)).toNat = nr.a0.toNat + 2 :=
-        bv64_sw32_add_c_toNat nr.a0 (by decide)
+        cpc_bv64_sw_add_c_toNat nr.a0 (by decide)
       obtain ⟨Rbuf, hmBuf⟩ := hlpB.2.2.2.2.2.2 hhm.elim
       (try c0_hstraight); refine ld_a0 nr hmNode ?_
       (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2]; apply hRd32
@@ -605,7 +594,7 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
           refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun ha1B => ?_)
           have ha1Ge2 : 2 ≤ nr.a1.toNat := bv32_ult_false ha1B
           (try c0_hstraight); refine ld_a0 nr hmNode (ld_a1 nr hmNode ?_)
-          have ha01Add := bv64_sw32_add_toNat nr.a0 nr.a1
+          have ha01Add := cpc_bv64_sw_add_toNat nr.a0 nr.a1
           c0_hstraight; refine wp_jnz_ok (by c0_hfast_nogrp_nobound; exact herr0) (fun hpbB => ?_)
           have ha01Le : nr.a0.toNat + nr.a1.toNat ≤
               (rawLocalPoolLit (isCertW != 0#32) in0 cert).2.2.1 :=
@@ -641,7 +630,7 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
           c0_hstraight; refine wp_jnz_split' (fun hjLtB => ?_) (fun hjGeB => ?_)
           · have hjLt : j.toNat < (nr.a1 - (1 : Val i32)).toNat :=
               bv32_ult_true (by dsimp only [Arg.val] at hjLtB; exact hjLtB)
-            have ha0jAdd := bv64_sw32_add_toNat nr.a0 j
+            have ha0jAdd := cpc_bv64_sw_add_toNat nr.a0 j
             (try c0_hstraight); refine ld_a0 nr hmNode ?_
             (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2];
               apply hRd32
@@ -678,7 +667,7 @@ public theorem cpc_check_node_dt_quant_wp (Γ : Env)
             have ha0nvAdd : (BitVec.setWidth 64 nr.a0 +
               BitVec.setWidth 64 (nr.a1 - (1 : Val i32))).toNat =
                 nr.a0.toNat + (nr.a1.toNat - 1) := by
-              rw [bv64_sw32_add_toNat, hnvNat]
+              rw [cpc_bv64_sw_add_toNat, hnvNat]
             (try c0_hstraight); refine ld_a0 nr hmNode ?_
             (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2];
               apply hRd32
@@ -1018,7 +1007,7 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
                       bv32_ult_true (by dsimp only [Arg.val] at hjLtB; exact hjLtB)
                     have hjLtArg : j.toNat < nr.a1.toNat - 1 := by rwa [← hargMod]
                     (try c0_hstraight); refine ld_yoff yr hmSym ?_
-                    have hsOffJ := bv64_sw32_add_toNat yr.arg_pool_off j
+                    have hsOffJ := cpc_bv64_sw_add_toNat yr.arg_pool_off j
                     (try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val, lift2]
                     apply hRd32
                     refine ⟨if symIsC then certPtr else in0Ptr, (rawSymPoolSlice in0 cert symId).1,
@@ -1066,7 +1055,7 @@ public theorem cpc_check_node_sym_mode_wp (Γ : Env)
                         have ha0p1J :
                             (BitVec.setWidth 64 nr.a0 + (1 : Val i64) +
                               BitVec.setWidth 64 j).toNat = nr.a0.toNat + 1 + j.toNat := by
-                          have ha1 := bv64_sw32_add_c_toNat nr.a0 (c := 1) (by decide)
+                          have ha1 := cpc_bv64_sw_add_c_toNat nr.a0 (c := 1) (by decide)
                           have := nr.a0.isLt; have := j.isLt; dsimp only [isCert] at hlocNP
                           have := locNP.isLt
                           change (BitVec.setWidth 64 nr.a0 + BitVec.ofNat 64 1 +

@@ -94,7 +94,7 @@ private theorem sound_bv_mult_pow2_pos :
     intro hwEq; subst hwEq
     cases map_bv_inj h0; cases map_bv_inj h1
     rw [hcPow, hzp0, bvFold_append (op := .bvmul) rfl, bvFold_cons (op := .bvmul) rfl,
-      bvFold_append (op := .bvmul) rfl]
+      bvFold_append (op := .bvmul) rfl]; dsimp only [bvNary2Sem]
     have hrearr :
         Ops.Bv.bvmul (bvVariadicFold .bvmul a0)
           (Ops.Bv.bvmul (BitVec.ofNat w (2 ^ wp)) (bvVariadicFold .bvmul a1)) =

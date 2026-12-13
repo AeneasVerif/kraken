@@ -68,34 +68,6 @@ private theorem rpnLoopK_eq_acEvalList {α : Type} (ctx : Lean.Grind.AC.Context 
     rw [hhead, AC.w32_add_mul32 _ _ tok.isLt, AC.drop32_add_mul32 _ _ tok.isLt]
     exact rpnLoopK_eq_acEvalList ctx rest extra (AC.rpnStepK ctx tok.toNat stk)
 
-private theorem stackVals_pop_ac {α : Type} (f : BitVec 32 → α) (stk : List (BitVec 32))
-    {sp : Nat} (hsp : sp < stk.length) :
-    ((stk.take (sp + 1)).map f).reverse = f (stk[sp]'hsp) :: ((stk.take sp).map f).reverse := by
-  rw [List.take_add_one, List.getElem?_eq_getElem hsp, Option.toList_some,
-    List.map_append, List.map_singleton, List.reverse_append, List.reverse_singleton,
-    List.singleton_append]
-
-private theorem take_set_self_ac {α : Type} (stk : List α) {sp : Nat} (a : α)
-    (hsp : sp < stk.length) : (stk.set sp a).take (sp + 1) = stk.take sp ++ [a] := by
-  apply List.ext_getElem
-  · simp [List.length_take, List.length_set]; omega
-  · intro i hi1 _
-    simp only [List.length_take, List.length_set] at hi1; rw [List.getElem_take]
-    by_cases hlt : i < sp
-    · rw [List.getElem_set_ne (by omega),
-        List.getElem_append_left (by simp [List.length_take]; omega), List.getElem_take]
-    · have heq : i = sp := by omega
-      subst heq
-      rw [List.getElem_set_self, List.getElem_append_right (by simp [List.length_take]; omega)]
-      simp [List.length_take, Nat.min_eq_left (Nat.le_of_lt hsp)]
-
-private theorem take_set_pair_ac {α : Type} (stk : List α) {sp : Nat} (a b : α)
-    (hsp : sp + 1 < stk.length) :
-    ((stk.set sp a).set (sp + 1) b).take (sp + 2) = stk.take sp ++ [a, b] := by
-  have h1 := take_set_self_ac (stk.set sp a) (sp := sp + 1) b (by rw [List.length_set]; exact hsp)
-  have h2 := take_set_self_ac stk (sp := sp) a (by omega)
-  rw [h1, h2, List.append_assoc]; rfl
-
 private def AcStackSem (d : DagView) (acOp : UInt16) (vmapTids : List UInt32)
     (toks : List (BitVec 32)) (targetTid sp rpos : Nat) (stkWs : List (BitVec 32)) : Prop :=
   ∀ {α : Type} (ctx : Lean.Grind.AC.Context α) (val : Nat → α),
@@ -288,7 +260,7 @@ private theorem acStackSem_step_var {d : DagView} {acOp : UInt16} {nVars : Nat}
   have hE := hsem ctx val hhom hvars
   rw [List.drop_eq_getElem_cons hrpos]
   dsimp only [acEvalList]
-  rw [hrpn, ← stackVals_pop_ac (fun w => val w.toNat) stkWs hsp]
+  rw [hrpn, ← cpc_stackVals_pop (fun w => val w.toNat) stkWs hsp]
   exact hE
 
 private theorem acStackSem_step_bin {d : DagView} {acOp : UInt16} {vmapTids : List UInt32}
@@ -303,13 +275,13 @@ private theorem acStackSem_step_bin {d : DagView} {acOp : UInt16} {vmapTids : Li
   intro α ctx val hhom hvars
   have hE := hsem ctx val hhom hvars
   rw [List.drop_eq_getElem_cons hrpos]; dsimp only [acEvalList]
-  rw [htokEq, take_set_pair_ac stkWs c0.toBitVec c1.toBitVec hsp2, List.map_append]
+  rw [htokEq, cpc_list_take_set_pair stkWs c0.toBitVec c1.toBitVec hsp2, List.map_append]
   simp only [List.map_cons, List.map_nil, List.reverse_append, List.reverse_cons,
     List.reverse_nil, List.nil_append, List.cons_append, UInt32.toNat_toBitVec]
   have hrpn : ∀ (a b : α) (rest : List α),
       AC.rpnStepK ctx 2147483648 (b :: a :: rest) = ctx.op a b :: rest := fun _ _ _ => rfl
   rw [hrpn, ← hhom _ htidLt c0 c1 hsub,
-    ← stackVals_pop_ac (fun w => val w.toNat) stkWs (Nat.lt_of_succ_lt hsp2)]
+    ← cpc_stackVals_pop (fun w => val w.toNat) stkWs (Nat.lt_of_succ_lt hsp2)]
   exact hE
 
 public theorem cpc_ac_match_rpn_wp (Γ : Env)
@@ -407,7 +379,7 @@ public theorem cpc_ac_match_rpn_wp (Γ : Env)
         subst hk0; simp only [List.getElem_set_self]; exact htargetLt
       · intro α ctx val _ _
         rw [show (1#64 : BitVec 64).toNat = 1 from rfl, ← htoksLen, List.drop_length,
-          take_set_self_ac stkWs0 targetTid (by omega)]
+          cpc_list_take_set_self stkWs0 targetTid (by omega)]
         rfl)
     (fun _ ⟨sp, rpos, ⟨⟩⟩ ml ⟨stkWs, hstkLen, hspLe, hrposLe, hstkOk, hsem, hml⟩ ih => ?_)
   dsimp only [Blocks.get_here]

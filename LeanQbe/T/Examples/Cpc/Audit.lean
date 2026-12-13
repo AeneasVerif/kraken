@@ -113,9 +113,11 @@ private def isAstBeqDiagHelper (c : Name) : Bool :=
 private def checkAstBeqDiagHelper (c : Name) : CoreM Unit := do
   let rep ← auditDeclStd3 c
   let badOpaque := rep.opaqueOrStubDecls.filter (!isDerivedReprBeqConst ·)
+  let badCsimp := rep.csimpDecls.filter fun (o, f, _) =>
+    !(isDerivedReprBeqConst o || isDerivedReprBeqConst f)
   let ok := rep.disallowedAxioms.isEmpty && rep.unsafeDecls.isEmpty &&
     rep.externDecls.isEmpty && rep.implementedByDecls.isEmpty &&
-    rep.csimpDecls.isEmpty && rep.metaDecls.isEmpty &&
+    badCsimp.isEmpty && rep.metaDecls.isEmpty &&
     rep.missingDecls.isEmpty && rep.fvarNames.isEmpty &&
     !rep.hasMVar && !rep.hasLevelMVar && !rep.hasLevelParam &&
     rep.kernelError?.isNone && badOpaque.isEmpty

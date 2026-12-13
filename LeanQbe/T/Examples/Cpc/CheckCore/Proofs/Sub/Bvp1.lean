@@ -58,11 +58,6 @@ private theorem wp_ld64 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m :
     by
   refine FC.C0Stepper.wp_load_of Γ Q X i64 a k m (xs[i]'hi) ?_ hk
   rw [ha]; exact loadVal_array (t := i64) (by decide) hi hm
-private theorem getD_set_eq {α : Type} {xs : List α} {i : Nat} {v d : α} (hi : i < xs.length) :
-    (xs.set i v).getD i d = v := by simp [List.getD_eq_getElem?_getD, List.getElem?_set_self hi]
-private theorem getD_set_ne {α : Type} {xs : List α} {i j : Nat} {v d : α} (hne : j ≠ i) : (xs.set i
-    v).getD j d = xs.getD j d := by
-  simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hne)]
 private theorem hiMask_lane (k : Nat) (hk : k < 8) : ((1#64 <<< (8 * k)) &&& monomHiMask) = 0#64 :=
     by
   rcases (by omega : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 ∨ k = 4 ∨ k = 5 ∨ k = 6 ∨ k = 7) with rfl | rfl |
@@ -119,38 +114,41 @@ private theorem ts_wr_snoc (ws : List (BitVec 64)) (cap len : Nat) (c m0 m1 : Bi
     fun n => by simp [termsSlice, List.range_succ]
   rw [hsnoc]; congr 1
   · unfold termsSlice; apply List.map_congr_left; intro k hk; rw [List.mem_range] at hk
-    unfold termAt; rw [Nat.zero_add, getD_set_ne (by omega), getD_set_ne (by omega), getD_set_ne
-      (by omega), getD_set_ne (by omega), getD_set_ne (by omega), getD_set_ne (by omega),
-      getD_set_ne (by omega), getD_set_ne (by omega), getD_set_ne (by omega)]
+    unfold termAt; rw [Nat.zero_add, cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega),
+      cpc_getD_set_ne
+      (by omega), cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega),
+        cpc_getD_set_ne (by omega),
+      cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]
   · congr 1; unfold termAt
-    rw [getD_set_ne (by omega), getD_set_ne (by omega), getD_set_eq (by omega), getD_set_ne
-      (by omega), getD_set_eq (by simp; omega), getD_set_eq (by simp; omega)]
+    rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega), cpc_getD_set_eq (by omega),
+      cpc_getD_set_ne
+      (by omega), cpc_getD_set_eq (by simp; omega), cpc_getD_set_eq (by simp; omega)]
 private theorem bv_parsePolyAt_elim {ws : List (BitVec 64)} {poly : List BvTerm}
     (h : parsePolyAt ws 0 = some (poly, ws.length)) :
     0 < ws.length ∧ let nt := (ws.getD 0 0#64).toNat
     nt ≤ 0x10000000 ∧ ws.length = 1 + 3 * nt ∧ poly.length = nt ∧
     ∀ j < nt, poly[j]? = some ⟨ws.getD (1 + 3 * j) 0#64, ws.getD (2 + 3 * j) 0#64,
       ws.getD (3 + 3 * j) 0#64⟩ := by
-  unfold parsePolyAt at h; split at h
-  · rename_i hpos; dsimp only at h; split at h
-    · rename_i hok; simp only [Option.some.injEq, Prod.mk.injEq] at h; rcases h with ⟨hpoly, hlen⟩
-      have hdtLen : ∀ pos k, (decodeTermsAt ws pos k).length = k := by
-        intro pos k; induction k generalizing pos with
-        | zero => rfl | succ k ih => simp [decodeTermsAt, ih]
-      have hdtGet : ∀ pos k j, j < k → (decodeTermsAt ws pos k)[j]? = some ⟨ws.getD (pos + 3 * j)
-        0#64, ws.getD (pos + 3 * j + 1) 0#64,
-            ws.getD (pos + 3 * j + 2) 0#64⟩ := by intro pos k; induction k generalizing pos with
-        | zero => intro _ hj; omega
-        | succ k ih =>
-          intro j hj; cases j with
-          | zero => simp [decodeTermsAt]
-          | succ j =>
-            simp only [decodeTermsAt, List.getElem?_cons_succ, ih (pos + 3) j (by omega)]
-            congr 2 <;> exact congrArg (ws.getD · 0#64) (by omega)
-      refine ⟨hpos, hok.1, by omega, by rw [← hpoly, hdtLen], fun j hj => ?_⟩
-      rw [← hpoly, hdtGet 1 _ j hj]; congr 2 <;> exact congrArg (ws.getD · 0#64) (by omega)
-    · cases h
-  · cases h
+  unfold parsePolyAt at h
+  rcases cpc_ite_else_none_inv h with ⟨hpos, h⟩; dsimp only at h
+  rcases Wire.ite_some_elim h with ⟨hok, h⟩
+  rcases Prod.mk.inj h with ⟨hpoly, hlen⟩
+  have hdtLen : ∀ pos k, (decodeTermsAt ws pos k).length = k := by
+    intro pos k; induction k generalizing pos with
+    | zero => rfl | succ k ih => simp [decodeTermsAt, ih]
+  have hdtGet : ∀ pos k j, j < k → (decodeTermsAt ws pos k)[j]? =
+      some ⟨ws.getD (pos + 3 * j) 0#64, ws.getD (pos + 3 * j + 1) 0#64,
+        ws.getD (pos + 3 * j + 2) 0#64⟩ := by
+    intro pos k; induction k generalizing pos with
+    | zero => intro _ hj; omega
+    | succ k ih =>
+      intro j hj; cases j with
+      | zero => simp [decodeTermsAt]
+      | succ j =>
+        simp only [decodeTermsAt, List.getElem?_cons_succ, ih (pos + 3) j (by omega)]
+        congr 2 <;> exact congrArg (ws.getD · 0#64) (by omega)
+  refine ⟨hpos, hok.1, by omega, by rw [← hpoly, hdtLen], fun j hj => ?_⟩
+  rw [← hpoly, hdtGet 1 _ j hj]; congr 2 <;> exact congrArg (ws.getD · 0#64) (by omega)
 private theorem litLimbs_le (lits : Array UInt64) :
     ∀ (cnt off : Nat), off + cnt ≤ lits.size → ∃ limbs, extractLitLimbs? lits off cnt = some limbs ∧
       (cnt = 0 → limbs = []) ∧ (0 < cnt → ∀ h : off < lits.size, limbsToNat limbs % 2 ^ 64 =
@@ -167,9 +165,6 @@ private theorem vmT_getD {bs : List UInt8} {nVars v : Nat} (hv : v < nVars) : ((
   unfold auxVmapTids
   rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv, Option.map_some,
     Option.getD_some, Nat.add_zero, UInt32.toNat_ofNat', Nat.mod_eq_of_lt (auxRd32_lt _ _)]
-private theorem inc_nat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 :=
-  bv64_add_toNat (by rw [show (1#64).toNat = 1 from rfl]; exact hx)
 private theorem acc_idx3 {cB aB : BitVec 64} (hc30 : cB.toNat < 2 ^ 30) (haccLt : aB.toNat <
     cB.toNat) : aB * 8#64 = BitVec.ofNat 64 (8 * aB.toNat) ∧ (cB + aB) * 8#64 = BitVec.ofNat 64 (8 *
     (cB.toNat + aB.toNat)) ∧ ((cB <<< (OfNat.ofNat 1 : Nat)) + aB) * 8#64 = BitVec.ofNat 64 (8 * (2
@@ -277,8 +272,8 @@ public theorem cpc_bv_neg_poly_acc_wp (Γ : Env) (hAux64 : Γ.Has "cpc_aux_rd64"
     c0s; refine bvp_wp_st64 soaPtr (2 * cB.toNat + aB.toNat) (by simp [hsoaL]; omega) hm2
       (by dsimp [Arg.val]; rw [hidx2]) fun m3 hm3 => ?_
     c0fg
-    have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 := by exact inc_nat (by omega)
-    have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := by exact inc_nat (by omega)
+    have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 := by exact cpc_bv64_succ_toNat (by omega)
+    have hj1 : (jBv + 1#64).toNat = jBv.toNat + 1 := by exact cpc_bv64_succ_toNat (by omega)
     have htk : poly.take (jBv.toNat + 1) = poly.take jBv.toNat ++ [⟨cW, m0W, m1W⟩] := by
       rw [List.take_add_one (l := poly) (i := jBv.toNat), hpolyGet jBv.toNat hjLt]; rfl
     let soa' := ((aW.set aB.toNat (0#64 - cW)).set
@@ -312,7 +307,7 @@ private theorem pTids_succ (sW : List (BitVec 64)) (n : Nat) : pTids sW (n + 1) 
 private theorem pTids_congr (sW : List (BitVec 64)) (n k : Nat) (v : BitVec 64) (hk : n ≤ k) : pTids
     (sW.set k v) n = pTids sW n := by
   unfold pTids; apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
-  rw [getD_set_ne (by omega)]
+  rw [cpc_getD_set_ne (by omega)]
 private def sPairs (sW : List (BitVec 64)) (sp : Nat) : List (Nat × BitVec 64) := (List.range
   sp).map fun i => ((sW.getD (2 * i) 0#64).toNat, sW.getD (2 * i + 1) 0#64)
 private theorem sPairs_succ (sW : List (BitVec 64)) (n : Nat) : sPairs sW (n + 1) = sPairs sW n ++
@@ -320,7 +315,7 @@ private theorem sPairs_succ (sW : List (BitVec 64)) (n : Nat) : sPairs sW (n + 1
 private theorem sPairs_congr (sW : List (BitVec 64)) (n k : Nat) (v : BitVec 64) (hk : 2 * n ≤ k) :
     sPairs (sW.set k v) n = sPairs sW n := by
   unfold sPairs; apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
-  rw [getD_set_ne (by omega), getD_set_ne (by omega)]
+  rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]
 private theorem bvLit_ev {d : DagView} {w tid : Nat} {val : Nat → BitVec w} {nr : NodeRec} (hHom :
     IsBvHom d w val) (hw : ValidWidth w) (htid : tid < d.nNodes) (hnr : d.nodeRec? tid = some nr)
     (hns : d.nodeSortExt tid = .bv w) (har : nr.ar = .literal) (hop : nr.op = NodeOp.bvLit.toUInt16)
@@ -408,14 +403,15 @@ private theorem mon_push2 {d : DagView} {w sp : Nat} {a0 a1 : UInt32}
       a0.toNat * val a1.toNat) := by
   intro stk'; refine ⟨fun i hi => ?_, fun val => ?_⟩
   · dsimp [stk']; by_cases hi1 : i = sp + 1
-    · subst hi1; rw [getD_set_eq (by simp [hstkL]; omega), bv32_setWidth64_toNat]
+    · subst hi1; rw [cpc_getD_set_eq (by simp [hstkL]; omega), bv32_setWidth64_toNat]
       exact ⟨ha1Lt, h1S⟩
-    · rw [getD_set_ne hi1]; by_cases hi0 : i = sp
-      · subst hi0; rw [getD_set_eq (by omega), bv32_setWidth64_toNat]; exact ⟨ha0Lt, h0S⟩
-      · rw [getD_set_ne hi0]; exact hsOk i (by omega)
+    · rw [cpc_getD_set_ne hi1]; by_cases hi0 : i = sp
+      · subst hi0; rw [cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]; exact ⟨ha0Lt, h0S⟩
+      · rw [cpc_getD_set_ne hi0]; exact hsOk i (by omega)
   · rw [pTids_succ, pTids_succ, evProd_snoc, evProd_snoc]; dsimp [stk']
-    rw [pTids_congr _ sp (sp + 1) _ (by omega), pTids_congr _ sp sp _ (Nat.le_refl _), getD_set_eq
-      (by simp [hstkL]; omega), getD_set_ne (by omega), getD_set_eq (by omega),
+    rw [pTids_congr _ sp (sp + 1) _ (by omega), pTids_congr _ sp sp _ (Nat.le_refl _),
+      cpc_getD_set_eq
+      (by simp [hstkL]; omega), cpc_getD_set_ne (by omega), cpc_getD_set_eq (by omega),
       bv32_setWidth64_toNat, bv32_setWidth64_toNat]
     ac_rfl
 private theorem pop_sp {spB bB : BitVec 64} (hspB : (0#64).ult spB = true) (hbudB : (0#64).ult bB =
@@ -459,13 +455,13 @@ private theorem mon_neg_ok {d : DagView} {w : Nat} (hw : ValidWidth w) {t32 rT :
         evProd val (pTids stk' (sp1 + 1)) = val rT.toNat := by
   intro stk'; refine ⟨fun i hi => ?_, fun val hHom => ?_⟩
   · dsimp [stk']; by_cases hi0 : i = sp1
-    · subst hi0; rw [getD_set_eq (by omega), bv32_setWidth64_toNat]
+    · subst hi0; rw [cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]
       exact ⟨Nat.lt_trans h0N htLt, h0S⟩
-    · rw [getD_set_ne hi0]; exact hsOk i (by omega)
+    · rw [cpc_getD_set_ne hi0]; exact hsOk i (by omega)
   · have hev := ((hHom.2 t32.toNat htLt nr hnr htS).1 har1 hopNeg)
     have h0 := hiS val hHom; dsimp only at h0; rw [hev] at h0
     rw [pTids_succ, evProd_snoc]; dsimp [stk']
-    rw [pTids_congr _ sp1 sp1 _ (Nat.le_refl _), getD_set_eq (by omega), bv32_setWidth64_toNat]
+    rw [pTids_congr _ sp1 sp1 _ (Nat.le_refl _), cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]
     unfold evalTerm at h0 ⊢; dsimp only at h0 ⊢
     rw [truncate_mul (validWidth_le64 hw), truncate_neg_one (validWidth_le64 hw), ← h0]
     simp only [BitVec.mul_neg, BitVec.neg_mul, BitVec.mul_one]; rfl
@@ -516,9 +512,9 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
           (by dsimp only [Rmon0, Rmon]; ac_rfl),
         fun i hi => ?_, fun val _ => ?_⟩
       · obtain rfl : i = 0 := by change i < 1 at hi; omega
-        rw [getD_set_eq (by omega), bv32_setWidth64_toNat]; exact ⟨hrLt, hrS⟩
+        rw [cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]; exact ⟨hrLt, hrS⟩
       · dsimp only; rw [show (1#64 : BitVec 64).toNat = 1 from rfl, pTids, List.range_one,
-          List.map_singleton, getD_set_eq (by omega), bv32_setWidth64_toNat]
+          List.map_singleton, cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]
         unfold evalTerm evProd
         rw [truncate_one (validWidth_pos hw), evalMonom_zero, BitVec.mul_one, List.foldl_cons,
           List.foldl_nil, BitVec.one_mul, BitVec.one_mul])
@@ -583,7 +579,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
     c0_hstep_nobound; c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hAux32
     refine ⟨cP, cert, vmO, _, hvmP, hcF, by rw [hvo]; omega, hmCL, ?_⟩; dsimp only; c0_hstraight
     refine wp_jnz_split' (fun hmatchB => ?_) (fun _ => by
-      c0f; have hv1 : (vC + 1#64).toNat = vC.toNat + 1 := inc_nat (by omega)
+      c0f; have hv1 : (vC + 1#64).toNat = vC.toNat + 1 := cpc_bv64_succ_toNat (by omega)
       rcases hmatSt with ⟨h0, hm0E, hm1E⟩ | ⟨_, hvEq, _⟩
       · exact ihV (m0C, m1C, matC, vC + 1#64, ()) ml (by dsimp only; rw [hv1]; omega)
           ⟨rfl, by omega, hvalC, Or.inl ⟨h0, hm0E, hm1E⟩⟩
@@ -719,7 +715,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
           c0s; refine wp_load_bytes_zero rfl (by decide) hmN rfl rlen rlen raw.slice_a0 ?_
           rw [ha0Eq]; c0s; refine bvp_wp_st64 sP sp1.toNat (by omega) hmStkL
             (by dsimp only [Arg.val]; exact congrArg (sP + ·) hsp1Mul8) fun m1 hm1 => ?_
-          c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := inc_nat (by omega)
+          c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := cpc_bv64_succ_toNat (by omega)
           let stk' := sW.set sp1.toNat (BitVec.setWidth 64 nr.a0.toBitVec)
           obtain ⟨hokN, hevOk⟩ := mon_neg_ok hw hstkL (by omega) htLt hnr htS har1 hopNeg h0N h0S
             (fun i hi => hsOk i (by omega)) hiS
@@ -851,7 +847,7 @@ private theorem sTriples_succ (sW : List (BitVec 64)) (n : Nat) :
 private theorem sTriples_congr (sW : List (BitVec 64)) (n k : Nat) (v : BitVec 64)
     (hk : 2 * n ≤ k) : sTriples (sW.set k v) n = sTriples sW n := by
   unfold sTriples; apply List.map_congr_left; intro i hi; rw [List.mem_range] at hi
-  rw [getD_set_ne (by omega), getD_set_ne (by omega)]
+  rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]
 private def AccEntryOk (d : DagView) (w : Nat) (pk : BitVec 64) : Prop :=
   let t1 := (pk &&& 0xFFFFFFFF#64).toNat
   let t2 := (pk >>> (32 : Nat)).toNat
@@ -931,12 +927,13 @@ private theorem acc_push1 {d : DagView} {w sp : Nat} {t1 t2 : BitVec 32} {sc1 : 
       sc1.truncate w * val t1.toNat * accFac val t2.toNat := by
   intro stk'; refine ⟨fun i hi => ?_, fun val => ?_⟩
   · dsimp [stk']; by_cases hi0 : i = sp
-    · subst hi0; rw [getD_set_ne (by omega), getD_set_eq (by omega)]
+    · subst hi0; rw [cpc_getD_set_ne (by omega), cpc_getD_set_eq (by omega)]
       exact accEntryOk_pack ht1 ht2
-    · rw [getD_set_ne (by omega), getD_set_ne (by omega)]; exact hsOk i (by omega)
+    · rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]; exact hsOk i (by omega)
   · rw [sTriples_succ, evAccSum_snoc]; dsimp [stk']
     rw [sTriples_congr _ sp (2 * sp + 1) _ (by omega), sTriples_congr _ sp (2 * sp) _ (by omega),
-      getD_set_eq (by simp [hstkL]; omega), getD_set_ne (by omega), getD_set_eq (by omega)]
+      cpc_getD_set_eq (by simp [hstkL]; omega), cpc_getD_set_ne (by omega),
+        cpc_getD_set_eq (by omega)]
     rw [show (4294967295 : Nat) = (0xFFFFFFFF#64).toNat from rfl, ← BitVec.toNat_and,
       packTids_lo32, packTids_hi32, BitVec.toNat_setWidth,
       Nat.mod_eq_of_lt (Nat.lt_trans t1.isLt (by decide)),
@@ -958,28 +955,29 @@ private theorem acc_push2 {d : DagView} {w sp : Nat} {l0 r0 l1 r1 : BitVec 32}
   intro stk'; refine ⟨fun i hi => ?_, fun val => ?_⟩
   · dsimp [stk']; by_cases hi1 : i = sp + 1
     · subst hi1; rw [show 2 * (sp + 1) = 2 * sp + 2 by omega,
-        getD_set_ne (by omega), getD_set_eq (by simp [hstkL]; omega)]
+        cpc_getD_set_ne (by omega), cpc_getD_set_eq (by simp [hstkL]; omega)]
       exact accEntryOk_pack hl1 hr1
-    · rw [getD_set_ne (by omega), getD_set_ne (by omega)]; by_cases hi0 : i = sp
-      · subst hi0; rw [getD_set_ne (by omega), getD_set_eq (by omega)]
+    · rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]; by_cases hi0 : i = sp
+      · subst hi0; rw [cpc_getD_set_ne (by omega), cpc_getD_set_eq (by omega)]
         exact accEntryOk_pack hl0 hr0
-      · rw [getD_set_ne (by omega), getD_set_ne (by omega)]; exact hsOk i (by omega)
+      · rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega)]; exact hsOk i (by omega)
   · rw [sTriples_succ, sTriples_succ, evAccSum_snoc, evAccSum_snoc]
     have hpre : sTriples stk' sp = sTriples sW sp := by
       dsimp [stk']; rw [sTriples_congr _ _ _ _ (by omega), sTriples_congr _ _ _ _ (by omega),
         sTriples_congr _ _ _ _ (by omega), sTriples_congr _ _ _ _ (by omega)]
     have hg0 : stk'.getD (2 * sp) 0#64 = packTids l0 r0 := by
-      dsimp [stk']; rw [getD_set_ne (by omega), getD_set_ne (by omega), getD_set_ne (by omega),
-        getD_set_eq (by omega)]
+      dsimp [stk']; rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega),
+        cpc_getD_set_ne (by omega),
+        cpc_getD_set_eq (by omega)]
     have hg1 : stk'.getD (2 * sp + 1) 0#64 = sc0 := by
-      dsimp [stk']; rw [getD_set_ne (by omega), getD_set_ne (by omega), getD_set_eq
+      dsimp [stk']; rw [cpc_getD_set_ne (by omega), cpc_getD_set_ne (by omega), cpc_getD_set_eq
         (by simp [hstkL]; omega)]
     have hg2 : stk'.getD (2 * (sp + 1)) 0#64 = packTids l1 r1 := by
       dsimp [stk']; rw [show 2 * (sp + 1) = 2 * sp + 2 by omega,
-        getD_set_ne (by omega), getD_set_eq (by simp [hstkL]; omega)]
+        cpc_getD_set_ne (by omega), cpc_getD_set_eq (by simp [hstkL]; omega)]
     have hg3 : stk'.getD (2 * (sp + 1) + 1) 0#64 = sc1 := by
       dsimp [stk']; rw [show 2 * (sp + 1) + 1 = 2 * sp + 3 by omega,
-        getD_set_eq (by simp [hstkL]; omega)]
+        cpc_getD_set_eq (by simp [hstkL]; omega)]
     rw [hpre, hg0, hg1, hg2, hg3, packTids_lo32, packTids_hi32, packTids_lo32, packTids_hi32,
       BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans l0.isLt (by decide)),
       BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans r0.isLt (by decide)),
@@ -1040,12 +1038,12 @@ private theorem acc_init {d : DagView} {w : Nat} {rT : BitVec 32} {sign : BitVec
       sign.truncate w * val rT.toNat := by
   intro stkInit; refine ⟨fun i hi => ?_, fun val => ?_⟩
   · obtain rfl : i = 0 := by change i < 1 at hi; omega
-    dsimp only [stkInit]; rw [Nat.mul_zero, getD_set_ne (by decide), getD_set_eq (by omega)]
+    dsimp only [stkInit]; rw [Nat.mul_zero, cpc_getD_set_ne (by decide), cpc_getD_set_eq (by omega)]
     exact accEntryOk_pack ⟨hrLt, hrS⟩ (Or.inl rfl)
   · dsimp only [stkInit]; rw [show (1#64 : BitVec 64).toNat = 1 from rfl, sTriples_succ]
     change evAccSum val ([] ++ _) = _; rw [List.nil_append]; unfold evAccSum
-    rw [List.foldl_cons, List.foldl_nil, BitVec.zero_add, Nat.mul_zero, getD_set_ne (by decide),
-      getD_set_eq (by omega), getD_set_eq (by simp [hstk0L]), packTids_lo32, packTids_hi32,
+    rw [List.foldl_cons, List.foldl_nil, BitVec.zero_add, Nat.mul_zero, cpc_getD_set_ne (by decide),
+      cpc_getD_set_eq (by omega), cpc_getD_set_eq (by simp [hstk0L]), packTids_lo32, packTids_hi32,
       BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans rT.isLt (by decide)),
       BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by decide : (0xFFFFFFFF#32).toNat < 2 ^ 64)]
     change sign.truncate w * val rT.toNat * accFac val noneId.toNat = _
@@ -1359,7 +1357,7 @@ private theorem acc_wp_var_loop {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Me
   refine wp_jnz_split'
     (fun _ => by c0f; exact ihV (1#32, nvB, ()) ml (by dsimp only; omega) ⟨rfl, Nat.le_refl _⟩)
     (fun _ => by
-      c0f; have hv1 : (vC + 1#64).toNat = vC.toNat + 1 := inc_nat (by omega)
+      c0f; have hv1 : (vC + 1#64).toNat = vC.toNat + 1 := cpc_bv64_succ_toNat (by omega)
       exact ihV (isVarC, vC + 1#64, ()) ml (by dsimp only; rw [hv1]; omega) ⟨rfl, by omega⟩)
 
 private def mkLeaf1 (wP vmP nvB cB aB sp0 scBv : Val i64) (t1V : Val i32)
@@ -1900,7 +1898,7 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
             have haLt : aB.toNat < cB.toNat := acc_not_ule haccLtB
             refine acc_wp_leaf1 hMonom hctx hstEq hw hvmP hvmO' ht1Lt ht1S hstkMulFit houtFit
               hc30' haLt hstkL hsoaL hmL hrF (fun cM m0M m1M m2 hm2 hmonEv => ?_)
-            c0f; have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 := inc_nat (by omega)
+            c0f; have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 := cpc_bv64_succ_toNat (by omega)
             refine ih (aB + 1#64, sp1, bB - 1#64, ()) m2 hbud1
               ⟨by omega, by rw [hacc1]; omega, by rw [hacc1]; omega, sW, _, cM, m0M, m1M, tm3, q0,
                 q1, q2, hstkL, by simp [hsoaL], hm2, fun i hi => hsOk i (by omega),
@@ -1930,7 +1928,7 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
               (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh0) fun m1a hm1a => ?_
             c0s; refine bvp_wp_st64 sp0 (2 * sp1.toNat + 1) (by simp [hstkL]; omega) hm1a
               (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh1) fun m1 hm1 => ?_
-            c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := inc_nat (by omega)
+            c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := cpc_bv64_succ_toNat (by omega)
             let pk' := packTids nr1.a0.toBitVec nr1.a1.toBitVec
             let stk' := (sW.set (2 * sp1.toNat) pk').set (2 * sp1.toNat + 1) scBv
             change (array (t := i64) sp0 stk' ⋆ _) m1 at hm1
@@ -1984,7 +1982,8 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
                   refine acc_wp_leaf2 hMonom hctx hstEq hw hvmP hvmO' ht1Lt ht1S ht2Lt ht2S
                     hstkMulFit houtFit hout2Fit hc30' haLt hstkL hsoaL hmL hrF
                     (fun c1 l0 l1 c2 r0 r1 m3 hm3 hm1V hm2V hm1Ev hm2Ev => ?_)
-                  c0f; have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 := inc_nat (by omega)
+                  c0f; have hacc1 : (aB + 1#64).toNat = aB.toNat + 1 :=
+                    cpc_bv64_succ_toNat (by omega)
                   refine ih (aB + 1#64, sp1, bB - 1#64, ()) m3 hbud1
                     ⟨by omega, by rw [hacc1]; omega, by rw [hacc1]; omega, sW, _, c2, r0, r1, tm3,
                       c1, l0, l1, hstkL, by simp [hsoaL], hm3, fun i hi => hsOk i (by omega),
@@ -2017,7 +2016,8 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
                     (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh0) fun m1a hm1a => ?_
                   c0s; refine bvp_wp_st64 sp0 (2 * sp1.toNat + 1) (by simp [hstkL]; omega) hm1a
                     (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh1) fun m1 hm1 => ?_
-                  c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := inc_nat (by omega)
+                  c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 :=
+                    cpc_bv64_succ_toNat (by omega)
                   let scNeg := scBv * 0xFFFFFFFFFFFFFFFF#64
                   let stk' := (sW.set (2 * sp1.toNat) (packTids t1 nr2.a0.toBitVec)).set
                     (2 * sp1.toNat + 1) scNeg
@@ -2136,7 +2136,7 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
           (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh0) fun m1a hm1a => ?_
         c0s; refine bvp_wp_st64 sp0 (2 * sp1.toNat + 1) (by simp [hstkL]; omega) hm1a
           (by dsimp only [Arg.val]; exact congrArg (sp0 + ·) hsh1) fun m1 hm1 => ?_
-        c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := inc_nat (by omega)
+        c0f; have hsp1_1 : (sp1 + 1#64).toNat = sp1.toNat + 1 := cpc_bv64_succ_toNat (by omega)
         let scNeg := scBv * 0xFFFFFFFFFFFFFFFF#64
         let stk' := (sW.set (2 * sp1.toNat) (packTids nr1.a0.toBitVec t2)).set
           (2 * sp1.toNat + 1) scNeg

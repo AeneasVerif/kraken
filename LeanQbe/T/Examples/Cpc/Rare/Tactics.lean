@@ -241,75 +241,6 @@ theorem boolVariadicFold_xor_append (xs ys : List Prop) :
       Ops.Core.smtXor (boolVariadicFold .xor xs) (boolVariadicFold .xor ys) :=
   foldLeft1_append Ops.Core.smtXor False smtXor_assoc smtXor_false_left smtXor_false_right xs ys
 
-theorem boolVariadicFold_cons (sop : NodeOp) (hsop : sop = .and ∨ sop = .or ∨ sop = .xor)
-    (a : Prop) (xs : List Prop) :
-    boolVariadicFold sop (a :: xs) =
-      match sop with
-      | .and => Ops.Core.smtAnd a (boolVariadicFold .and xs)
-      | .or => Ops.Core.smtOr a (boolVariadicFold .or xs)
-      | .xor => Ops.Core.smtXor a (boolVariadicFold .xor xs)
-      | _ => False := by
-  rcases hsop with rfl | rfl | rfl <;> dsimp only [boolVariadicFold]
-  · exact foldLeft1_prepend _ _ smtAnd_assoc smtAnd_true_left smtAnd_true_right xs a
-  · exact foldLeft1_prepend _ _ smtOr_assoc smtOr_false_left smtOr_false_right xs a
-  · exact foldLeft1_prepend _ _ smtXor_assoc smtXor_false_left smtXor_false_right xs a
-
-theorem bvVariadicFold_append {w : Nat} (sop : NodeOp) (hsop : isBvVariadicOp sop = true)
-    (xs ys : List (BitVec w)) :
-    bvVariadicFold sop (xs ++ ys) =
-      match sop with
-      | .bvand => Ops.Bv.bvand (bvVariadicFold .bvand xs) (bvVariadicFold .bvand ys)
-      | .bvor => Ops.Bv.bvor (bvVariadicFold .bvor xs) (bvVariadicFold .bvor ys)
-      | .bvxor => Ops.Bv.bvxor (bvVariadicFold .bvxor xs) (bvVariadicFold .bvxor ys)
-      | .bvadd => Ops.Bv.bvadd (bvVariadicFold .bvadd xs) (bvVariadicFold .bvadd ys)
-      | .bvmul => Ops.Bv.bvmul (bvVariadicFold .bvmul xs) (bvVariadicFold .bvmul ys)
-      | _ => 0#w := by
-  rcases isBvVariadicOp_elim hsop with rfl | rfl | rfl | rfl | rfl
-  · exact foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
-  · exact foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
-  · exact foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
-  · exact foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
-  · exact foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
-
-theorem bvVariadicFold_cons {w : Nat} (sop : NodeOp) (hsop : isBvVariadicOp sop = true)
-    (a : BitVec w) (xs : List (BitVec w)) :
-    bvVariadicFold sop (a :: xs) =
-      match sop with
-      | .bvand => Ops.Bv.bvand a (bvVariadicFold .bvand xs)
-      | .bvor => Ops.Bv.bvor a (bvVariadicFold .bvor xs)
-      | .bvxor => Ops.Bv.bvxor a (bvVariadicFold .bvxor xs)
-      | .bvadd => Ops.Bv.bvadd a (bvVariadicFold .bvadd xs)
-      | .bvmul => Ops.Bv.bvmul a (bvVariadicFold .bvmul xs)
-      | _ => 0#w := by
-  rcases isBvVariadicOp_elim hsop with rfl | rfl | rfl | rfl | rfl
-  · exact foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
-  · exact foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
-  · exact foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
-
-theorem intVariadicFold_append (sop : NodeOp) (hsop : isIntVariadicOp sop = true)
-    (xs ys : List Int) :
-    intVariadicFold sop (xs ++ ys) =
-      match sop with
-      | .intAdd => Ops.Ints.intAdd (intVariadicFold .intAdd xs) (intVariadicFold .intAdd ys)
-      | .intMul => Ops.Ints.intMul (intVariadicFold .intMul xs) (intVariadicFold .intMul ys)
-      | _ => 0 := by
-  rcases isIntVariadicOp_elim hsop with rfl | rfl
-  · exact foldLeft1_append _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs ys
-  · exact foldLeft1_append _ _ intMul_assoc intMul_one_left intMul_one_right xs ys
-
-theorem intVariadicFold_cons (sop : NodeOp) (hsop : isIntVariadicOp sop = true)
-    (a : Int) (xs : List Int) :
-    intVariadicFold sop (a :: xs) =
-      match sop with
-      | .intAdd => Ops.Ints.intAdd a (intVariadicFold .intAdd xs)
-      | .intMul => Ops.Ints.intMul a (intVariadicFold .intMul xs)
-      | _ => 0 := by
-  rcases isIntVariadicOp_elim hsop with rfl | rfl
-  · exact foldLeft1_prepend _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs a
-  · exact foldLeft1_prepend _ _ intMul_assoc intMul_one_left intMul_one_right xs a
-
 theorem bvudiv_self_of_ne_zero {w : Nat} {x : BitVec w} (hx : x ≠ 0#w) :
     Ops.Bv.bvudiv x x = BitVec.ofNat w 1 := by
   cases w with
@@ -788,15 +719,15 @@ theorem boolVariadicFold_xor_nil : boolVariadicFold .xor [] = False := by
 
 theorem boolVariadicFold_and_cons (a : Prop) (xs : List Prop) :
     boolVariadicFold .and (a :: xs) = Ops.Core.smtAnd a (boolVariadicFold .and xs) :=
-  boolVariadicFold_cons .and (.inl rfl) a xs
+  foldLeft1_prepend _ _ smtAnd_assoc smtAnd_true_left smtAnd_true_right xs a
 
 theorem boolVariadicFold_or_cons (a : Prop) (xs : List Prop) :
     boolVariadicFold .or (a :: xs) = Ops.Core.smtOr a (boolVariadicFold .or xs) :=
-  boolVariadicFold_cons .or (.inr (.inl rfl)) a xs
+  foldLeft1_prepend _ _ smtOr_assoc smtOr_false_left smtOr_false_right xs a
 
 theorem boolVariadicFold_xor_cons (a : Prop) (xs : List Prop) :
     boolVariadicFold .xor (a :: xs) = Ops.Core.smtXor a (boolVariadicFold .xor xs) :=
-  boolVariadicFold_cons .xor (.inr (.inr rfl)) a xs
+  foldLeft1_prepend _ _ smtXor_assoc smtXor_false_left smtXor_false_right xs a
 
 theorem bvVariadicFold_bvand_nil {w : Nat} : bvVariadicFold .bvand [] = BitVec.allOnes w := by
   dsimp only [bvVariadicFold]; exact foldLeft1_nil _ _
@@ -811,48 +742,48 @@ theorem bvVariadicFold_bvmul_nil {w : Nat} : bvVariadicFold .bvmul [] = BitVec.o
 
 theorem bvVariadicFold_bvand_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold .bvand (a :: xs) = Ops.Bv.bvand a (bvVariadicFold .bvand xs) :=
-  bvVariadicFold_cons .bvand rfl a xs
+  foldLeft1_prepend _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs a
 
 theorem bvVariadicFold_bvor_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold .bvor (a :: xs) = Ops.Bv.bvor a (bvVariadicFold .bvor xs) :=
-  bvVariadicFold_cons .bvor rfl a xs
+  foldLeft1_prepend _ _ bvor_assoc bvor_zero_left bvor_zero_right xs a
 
 theorem bvVariadicFold_bvxor_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold .bvxor (a :: xs) = Ops.Bv.bvxor a (bvVariadicFold .bvxor xs) :=
-  bvVariadicFold_cons .bvxor rfl a xs
+  foldLeft1_prepend _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs a
 
 theorem bvVariadicFold_bvadd_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold .bvadd (a :: xs) = Ops.Bv.bvadd a (bvVariadicFold .bvadd xs) :=
-  bvVariadicFold_cons .bvadd rfl a xs
+  foldLeft1_prepend _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs a
 
 theorem bvVariadicFold_bvmul_cons {w : Nat} (a : BitVec w) (xs : List (BitVec w)) :
     bvVariadicFold .bvmul (a :: xs) = Ops.Bv.bvmul a (bvVariadicFold .bvmul xs) :=
-  bvVariadicFold_cons .bvmul rfl a xs
+  foldLeft1_prepend _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs a
 
 theorem bvVariadicFold_bvand_append {w : Nat} (xs ys : List (BitVec w)) :
     bvVariadicFold .bvand (xs ++ ys) =
       Ops.Bv.bvand (bvVariadicFold .bvand xs) (bvVariadicFold .bvand ys) :=
-  bvVariadicFold_append .bvand rfl xs ys
+  foldLeft1_append _ _ bvand_assoc bvand_allOnes_left bvand_allOnes_right xs ys
 
 theorem bvVariadicFold_bvor_append {w : Nat} (xs ys : List (BitVec w)) :
     bvVariadicFold .bvor (xs ++ ys) =
       Ops.Bv.bvor (bvVariadicFold .bvor xs) (bvVariadicFold .bvor ys) :=
-  bvVariadicFold_append .bvor rfl xs ys
+  foldLeft1_append _ _ bvor_assoc bvor_zero_left bvor_zero_right xs ys
 
 theorem bvVariadicFold_bvxor_append {w : Nat} (xs ys : List (BitVec w)) :
     bvVariadicFold .bvxor (xs ++ ys) =
       Ops.Bv.bvxor (bvVariadicFold .bvxor xs) (bvVariadicFold .bvxor ys) :=
-  bvVariadicFold_append .bvxor rfl xs ys
+  foldLeft1_append _ _ bvxor_assoc bvxor_zero_left bvxor_zero_right xs ys
 
 theorem bvVariadicFold_bvadd_append {w : Nat} (xs ys : List (BitVec w)) :
     bvVariadicFold .bvadd (xs ++ ys) =
       Ops.Bv.bvadd (bvVariadicFold .bvadd xs) (bvVariadicFold .bvadd ys) :=
-  bvVariadicFold_append .bvadd rfl xs ys
+  foldLeft1_append _ _ bvadd_assoc bvadd_zero_left bvadd_zero_right xs ys
 
 theorem bvVariadicFold_bvmul_append {w : Nat} (xs ys : List (BitVec w)) :
     bvVariadicFold .bvmul (xs ++ ys) =
       Ops.Bv.bvmul (bvVariadicFold .bvmul xs) (bvVariadicFold .bvmul ys) :=
-  bvVariadicFold_append .bvmul rfl xs ys
+  foldLeft1_append _ _ bvmul_assoc bvmul_one_left bvmul_one_right xs ys
 
 theorem intVariadicFold_intAdd_nil : intVariadicFold .intAdd [] = 0 := by
   dsimp only [intVariadicFold]; exact foldLeft1_nil _ _
@@ -861,21 +792,21 @@ theorem intVariadicFold_intMul_nil : intVariadicFold .intMul [] = 1 := by
 
 theorem intVariadicFold_intAdd_cons (a : Int) (xs : List Int) :
     intVariadicFold .intAdd (a :: xs) = Ops.Ints.intAdd a (intVariadicFold .intAdd xs) :=
-  intVariadicFold_cons .intAdd rfl a xs
+  foldLeft1_prepend _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs a
 
 theorem intVariadicFold_intMul_cons (a : Int) (xs : List Int) :
     intVariadicFold .intMul (a :: xs) = Ops.Ints.intMul a (intVariadicFold .intMul xs) :=
-  intVariadicFold_cons .intMul rfl a xs
+  foldLeft1_prepend _ _ intMul_assoc intMul_one_left intMul_one_right xs a
 
 theorem intVariadicFold_intAdd_append (xs ys : List Int) :
     intVariadicFold .intAdd (xs ++ ys) =
       Ops.Ints.intAdd (intVariadicFold .intAdd xs) (intVariadicFold .intAdd ys) :=
-  intVariadicFold_append .intAdd rfl xs ys
+  foldLeft1_append _ _ intAdd_assoc intAdd_zero_left intAdd_zero_right xs ys
 
 theorem intVariadicFold_intMul_append (xs ys : List Int) :
     intVariadicFold .intMul (xs ++ ys) =
       Ops.Ints.intMul (intVariadicFold .intMul xs) (intVariadicFold .intMul ys) :=
-  intVariadicFold_append .intMul rfl xs ys
+  foldLeft1_append _ _ intMul_assoc intMul_one_left intMul_one_right xs ys
 
 theorem patDenotes_var_iff {tm : TheoryModel} {si : SemInst tm} (r : Nat)
     (v : DynVal tm.R tm.U tm.D) :

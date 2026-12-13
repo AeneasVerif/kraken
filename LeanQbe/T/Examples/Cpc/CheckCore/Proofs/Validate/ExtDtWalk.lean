@@ -556,13 +556,9 @@ private theorem bv32_succ_toNat {c lim : BitVec 32} (h : c.toNat < lim.toNat) :
   rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl,
     Nat.mod_eq_of_lt (by omega)]
 
-private theorem bv64_succ_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
 private theorem bv64_succ_toNat_u32 (n : BitVec 32) {x : BitVec 64} (h : x.toNat ≤ n.toNat) :
     (x + 1#64).toNat = x.toNat + 1 :=
-  bv64_succ_toNat (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt h n.isLt)) (by decide))
+  cpc_bv64_succ_toNat (Nat.lt_trans (Nat.succ_lt_succ (Nat.lt_of_le_of_lt h n.isLt)) (by decide))
 
 private theorem bv32_u32AtBytes_eq_word {in0 : List UInt8} {dtWordOff : Nat} {nDt : BitVec 32}
     {i : Nat} {w : UInt32} (hi : i < nDt.toNat)
@@ -937,7 +933,7 @@ public theorem cpc_dt_find_decl_idx_wp (Γ : Env)
           have hposLtMid : pos.toNat < mid := by
             have := (dtCtorsAt_pos_le hctAt).1; omega
           have hdSucc : (dIdx + 1#64).toNat = dIdx.toNat + 1 :=
-            bv64_succ_toNat (by
+            cpc_bv64_succ_toNat (by
               have := dtDeclsAt_pos_le hrestAt
               simp only [List.length_cons] at hdLen; omega)
           c0_hfast_nogrp_nobound

@@ -56,14 +56,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. `decodeRawFacts`, `decodeRawScopes`, `clearPoppedFacts`, & `StateLens` Unfocus -/
 
-private theorem list_getD_set_self {α : Type _} (xs : List α) {i : Nat} (v d : α)
-    (hi : i < xs.length) : (xs.set i v).getD i d = v := by
-  rw [List.getD_eq_getElem?_getD, List.getElem?_set_self hi, Option.getD_some]
-
-private theorem list_getD_set_ne {α : Type _} (xs : List α) {i j : Nat} (v d : α)
-    (hne : i ≠ j) : (xs.set i v).getD j d = xs.getD j d := by
-  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD, List.getElem?_set_ne hne]
-
 private theorem list_getD_of_lt {α : Type _} (xs : List α) {i : Nat} (d : α)
     (hi : i < xs.length) : xs.getD i d = xs[i]'hi := by
   rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem hi, Option.getD_some]
@@ -93,13 +85,13 @@ public theorem decodeRawFacts_push {fw : List (BitVec 32)} {k : Nat} {concl : Bi
   · next hltSz =>
     have hlt : i < k := by simpa [decodeRawFacts] using hltSz
     simp only [decodeRawFacts, Array.getElem_ofFn]
-    rw [list_getD_set_ne fw concl 0xFFFFFFFF#32 (by omega)]
+    rw [cpc_list_getD_set_ne fw concl 0xFFFFFFFF#32 (by omega)]
   · next hnotSz =>
     have hnot : ¬ i < k := fun h => hnotSz (by simpa [decodeRawFacts] using h)
     have heq : i = k := by omega
     subst heq
     simp only [decodeRawFacts, Array.getElem_ofFn]
-    rw [list_getD_set_self fw concl 0xFFFFFFFF#32 hk]
+    rw [cpc_list_getD_set_self fw concl 0xFFFFFFFF#32 hk]
     simp only [hconcl, ↓reduceIte]
 
 private theorem clearPoppedFacts_loop_spec (i : Nat) (cur : Array (Option TermId)) :
@@ -183,8 +175,8 @@ private theorem decodeRawScopes_set_above (sw : List (BitVec 32)) {idx : Nat} (v
   | 0, _ => rfl
   | d + 1, hle => by
     rw [decodeRawScopes_succ, decodeRawScopes_succ,
-      list_getD_set_ne sw v 0#32 (by omega),
-      list_getD_set_ne sw v 0#32 (by omega),
+      cpc_list_getD_set_ne sw v 0#32 (by omega),
+      cpc_list_getD_set_ne sw v 0#32 (by omega),
       decodeRawScopes_set_above sw v d (by omega)]
 
 public theorem decodeRawScopes_push {sw : List (BitVec 32)} {d : Nat}
@@ -193,9 +185,9 @@ public theorem decodeRawScopes_push {sw : List (BitVec 32)} {d : Nat}
       (stepIdx.toNat, UInt32.ofBitVec concl) :: decodeRawScopes sw d := by
   have hlen1 : (sw.set (2 * d) concl).length = sw.length := List.length_set
   rw [decodeRawScopes_succ,
-    list_getD_set_self (sw.set (2 * d) concl) stepIdx 0#32 (by omega),
-    list_getD_set_ne (sw.set (2 * d) concl) stepIdx 0#32 (by omega),
-    list_getD_set_self sw concl 0#32 (by omega),
+    cpc_list_getD_set_self (sw.set (2 * d) concl) stepIdx 0#32 (by omega),
+    cpc_list_getD_set_ne (sw.set (2 * d) concl) stepIdx 0#32 (by omega),
+    cpc_list_getD_set_self sw concl 0#32 (by omega),
     decodeRawScopes_set_above (sw.set (2 * d) concl) stepIdx d (by omega),
     decodeRawScopes_set_above sw concl d (Nat.le_refl _)]
 
@@ -665,9 +657,9 @@ public theorem rawStepLoopInv_of_factOnly
     hnextPosEnc, hwalkNext, ?_⟩
   · intro j hj hne
     by_cases hjs : j = stepIdx
-    · rw [hjs, list_getD_set_self ws.fact shConcl 0xFFFFFFFF#32 hstepLtFact]
+    · rw [hjs, cpc_list_getD_set_self ws.fact shConcl 0xFFFFFFFF#32 hstepLtFact]
       exact hconclLt
-    · rw [list_getD_set_ne ws.fact shConcl 0xFFFFFFFF#32 (Ne.symm hjs)] at hne ⊢
+    · rw [cpc_list_getD_set_ne ws.fact shConcl 0xFFFFFFFF#32 (Ne.symm hjs)] at hne ⊢
       exact hfactBnd j (by omega) hne
   · intro hnextLoop
     apply hloopImp
@@ -742,9 +734,9 @@ public theorem rawStepLoopInv_of_push
   · intro j hj hne
     dsimp only [fact'] at hne ⊢
     by_cases hjs : j = stepIdx.toNat
-    · rw [hjs, list_getD_set_self ws.fact shConcl 0xFFFFFFFF#32 hstepLtFact]
+    · rw [hjs, cpc_list_getD_set_self ws.fact shConcl 0xFFFFFFFF#32 hstepLtFact]
       exact hconclLt
-    · rw [list_getD_set_ne ws.fact shConcl 0xFFFFFFFF#32 (Ne.symm hjs)] at hne ⊢
+    · rw [cpc_list_getD_set_ne ws.fact shConcl 0xFFFFFFFF#32 (Ne.symm hjs)] at hne ⊢
       exact hfactBnd j (by omega) hne
   · intro sc hsc
     dsimp only [scope'] at hsc
@@ -852,12 +844,12 @@ public theorem rawStepLoopInv_of_pop
   · intro j hj hne
     dsimp only [fact'] at hne ⊢
     by_cases hjs : j = stepIdx.toNat
-    · rw [hjs, list_getD_set_self _ shConcl 0xFFFFFFFF#32 (by rw [hcfLen]; exact hstepLtFact)]
+    · rw [hjs, cpc_list_getD_set_self _ shConcl 0xFFFFFFFF#32 (by rw [hcfLen]; exact hstepLtFact)]
       exact hconclLt
     · have hjLtS : j < stepIdx.toNat := by omega
       have hjLtCf : j < (clearFactsRange ws.fact pushIdx.toNat stepIdx.toNat).length := by
         rw [hcfLen]; omega
-      rw [list_getD_set_ne _ shConcl 0xFFFFFFFF#32 (Ne.symm hjs),
+      rw [cpc_list_getD_set_ne _ shConcl 0xFFFFFFFF#32 (Ne.symm hjs),
         list_getD_of_lt _ 0xFFFFFFFF#32 hjLtCf] at hne ⊢
       simp only [clearFactsRange, List.getElem_ofFn, hjLtS, and_true] at hne ⊢
       by_cases hle : pushIdx.toNat ≤ j

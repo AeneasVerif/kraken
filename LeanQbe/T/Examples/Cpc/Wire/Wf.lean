@@ -265,13 +265,16 @@ def toTheoryModel {sig : Sig} (M : Model sig) : TheoryModel :=
 abbrev evalUnaryOp? {R : Type} {U D : Nat → Type} (sA sR : SmtSort)
     (f : Value R U D sA → Value R U D sR) (vals : List (DynVal R U D)) :
     Option (DynVal R U D) :=
-  match castDynList? sA vals with | some [a] => some ⟨sR, f a⟩ | _ => none
+  Option.casesOn (castDynList? sA vals) none fun xs =>
+    List.casesOn xs none fun a tl => List.casesOn tl (some ⟨sR, f a⟩) fun _ _ => none
 
 /-- Evaluate a fixed-sort homogeneous binary theory operator via `castDynList?`. -/
 abbrev evalBinaryOp? {R : Type} {U D : Nat → Type} (sA sR : SmtSort)
     (f : Value R U D sA → Value R U D sA → Value R U D sR) (vals : List (DynVal R U D)) :
     Option (DynVal R U D) :=
-  match castDynList? sA vals with | some [a, b] => some ⟨sR, f a b⟩ | _ => none
+  Option.casesOn (castDynList? sA vals) none fun xs =>
+    List.casesOn xs none fun a t1 =>
+      List.casesOn t1 none fun b t2 => List.casesOn t2 (some ⟨sR, f a b⟩) fun _ _ => none
 
 /-- Evaluate any non-indexed, non-binder first-order theory operator `op` at declared sort
 `declSort` on `vals` (completely independent of `Prob` and `Sig`). -/
@@ -298,199 +301,164 @@ noncomputable def evalTheoryOp? (tm : TheoryModel)
     match vals with
     | ⟨.bv w, _⟩ :: _ => do let xs ← castDynList? (.bv w) vals; some ⟨.bv w, foldLeft1 f (u w) xs⟩
     | _ => none
-  match op with
-  | .boolTrue  => some ⟨.bool, True⟩
-  | .boolFalse => some ⟨.bool, False⟩
-  | .not       => evalUnaryOp? .bool .bool Ops.Core.smtNot vals
-  | .and =>
-    do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtAnd True ps⟩
-  | .or =>
-    do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtOr False ps⟩
-  | .xor =>
-    do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtXor False ps⟩
-  | .implies   => evalBinaryOp? .bool .bool Ops.Core.smtImp vals
-  | .eq =>
-    match vals with
-    | ⟨σ, _⟩ :: _ => do
-      let xs ← castDynList? σ vals
-      match xs with
-      | [a, b] => some ⟨.bool, a = b⟩
-      | _      => some ⟨.bool, Ops.Core.smtEqChain xs⟩
-    | [] => none
-  | .distinct =>
-    match vals with
-    | ⟨σ, _⟩ :: _ => do let xs ← castDynList? σ vals; some ⟨.bool, Ops.Core.smtDistinct xs⟩
-    | [] => none
-  | .ite =>
-    match vals with
-    | [dvC, ⟨σ, t⟩, dvE] => do
-      let c ← castDynVal? .bool dvC; let e ← castDynVal? σ dvE; some ⟨σ, Ops.Core.smtIte c t e⟩
-    | _ => none
-  | .intNegOp     => evalUnaryOp? .int .int Ops.Ints.intNeg vals
-  | .intAbs       => evalUnaryOp? .int .int Ops.Ints.intAbs vals
-  | .intPow2      => evalUnaryOp? .int .int Ops.Ints.intPow2 vals
-  | .intLog2      => evalUnaryOp? .int .int Ops.Ints.intLog2 vals
-  | .intDivByZero => evalUnaryOp? .int .int tm.divZ vals
-  | .modByZero    => evalUnaryOp? .int .int tm.modZ vals
-  | .intIsPow2    => evalUnaryOp? .int .bool Ops.Ints.intIsPow2 vals
-  | .intAdd       => do let ns ← castDynList? .int vals; some ⟨.int, foldLeft1 Ops.Ints.intAdd 0 ns⟩
-  | .intMul       => do let ns ← castDynList? .int vals; some ⟨.int, foldLeft1 Ops.Ints.intMul 1 ns⟩
-  | .intSub       => evalBinaryOp? .int .int Ops.Ints.intSub vals
-  | .intDiv       => evalBinaryOp? .int .int (Ops.Ints.intDiv m0) vals
-  | .intMod       => evalBinaryOp? .int .int (Ops.Ints.intMod m0) vals
-  | .intDivTotal  => evalBinaryOp? .int .int Ops.Ints.intDivTotal vals
-  | .intModTotal  => evalBinaryOp? .int .int Ops.Ints.intModTotal vals
-  | .intLe        => evalBinaryOp? .int .bool Ops.Ints.intLe vals
-  | .intLt        => evalBinaryOp? .int .bool Ops.Ints.intLt vals
-  | .intGe        => evalBinaryOp? .int .bool Ops.Ints.intGe vals
-  | .intGt        => evalBinaryOp? .int .bool Ops.Ints.intGt vals
-  | .toReal       => evalUnaryOp? .int .real (Ops.Reals.toReal (R := tm.R)) vals
-  | .toInt        => evalUnaryOp? .real .int Ops.Reals.toInt vals
-  | .isInt        => evalUnaryOp? .real .bool Ops.Reals.isInt vals
-  | .realNegOp     => evalUnaryOp? .real .real Ops.Reals.realNeg vals
-  | .realAbs       => evalUnaryOp? .real .real Ops.Reals.realAbs vals
-  | .realDivByZero => evalUnaryOp? .real .real tm.divR vals
-  | .realAdd => do
-    let xs ← castDynList? .real vals; some ⟨.real, foldLeft1 Ops.Reals.realAdd 0 xs⟩
-  | .realMul => do
-    let xs ← castDynList? .real vals; some ⟨.real, foldLeft1 Ops.Reals.realMul 1 xs⟩
-  | .realSub      => evalBinaryOp? .real .real Ops.Reals.realSub vals
-  | .realDiv      => evalBinaryOp? .real .real (Ops.Reals.realDiv m0) vals
-  | .realDivTotal => evalBinaryOp? .real .real Ops.Reals.realDivTotal vals
-  | .realLe       => evalBinaryOp? .real .bool Ops.Reals.realLe vals
-  | .realLt       => evalBinaryOp? .real .bool Ops.Reals.realLt vals
-  | .realGe       => evalBinaryOp? .real .bool Ops.Reals.realGe vals
-  | .realGt       => evalBinaryOp? .real .bool Ops.Reals.realGt vals
-  | .bvnot  => match vals with | [⟨.bv w, x⟩] => some ⟨.bv w, Ops.Bv.bvnot x⟩  | _ => none
-  | .bvneg  => match vals with | [⟨.bv w, x⟩] => some ⟨.bv w, Ops.Bv.bvneg x⟩  | _ => none
-  | .bvnego => match vals with | [⟨.bv _, x⟩] => some ⟨.bool, Ops.Bv.bvnego x⟩ | _ => none
-  | .ubvToInt => match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.ubvToInt x⟩ | _ => none
-  | .sbvToInt => match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.sbvToInt x⟩ | _ => none
-  | .bvSize   => match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.bvsize x⟩   | _ => none
-  | .bvand    => naryBv BitVec.allOnes Ops.Bv.bvand
-  | .bvor     => naryBv (fun w => 0#w) Ops.Bv.bvor
-  | .bvxor    => naryBv (fun w => 0#w) Ops.Bv.bvxor
-  | .bvadd    => naryBv (fun w => 0#w) Ops.Bv.bvadd
-  | .bvmul    => naryBv (fun w => BitVec.ofNat w 1) Ops.Bv.bvmul
-  | .bvnand   => binBv Ops.Bv.bvnand
-  | .bvnor    => binBv Ops.Bv.bvnor
-  | .bvxnor   => binBv Ops.Bv.bvxnor
-  | .bvsub    => binBv Ops.Bv.bvsub
-  | .bvudiv   => binBv Ops.Bv.bvudiv
-  | .bvurem   => binBv Ops.Bv.bvurem
-  | .bvsdiv   => binBv Ops.Bv.bvsdiv
-  | .bvsrem   => binBv Ops.Bv.bvsrem
-  | .bvsmod   => binBv Ops.Bv.bvsmod
-  | .bvshl    => binBv Ops.Bv.bvshl
-  | .bvlshr   => binBv Ops.Bv.bvlshr
-  | .bvashr   => binBv Ops.Bv.bvashr
-  | .bvcomp   =>
-    match vals with
-    | [⟨.bv w, x⟩, dv2] => do let y ← castDynVal? (.bv w) dv2; some ⟨.bv 1, Ops.Bv.bvcomp x y⟩
-    | _ => none
-  | .bvconcat => do let ⟨w, x⟩ ← evalBvConcat? vals; some ⟨.bv w, x⟩
-  | .bvult    => cmpBv Ops.Bv.bvult
-  | .bvule    => cmpBv Ops.Bv.bvule
-  | .bvugt    => cmpBv Ops.Bv.bvugt
-  | .bvuge    => cmpBv Ops.Bv.bvuge
-  | .bvslt    => cmpBv Ops.Bv.bvslt
-  | .bvsle    => cmpBv Ops.Bv.bvsle
-  | .bvsgt    => cmpBv Ops.Bv.bvsgt
-  | .bvsge    => cmpBv Ops.Bv.bvsge
-  | .bvuaddo  => cmpBv Ops.Bv.bvuaddo
-  | .bvsaddo  => cmpBv Ops.Bv.bvsaddo
-  | .bvumulo  => cmpBv Ops.Bv.bvumulo
-  | .bvsmulo  => cmpBv Ops.Bv.bvsmulo
-  | .bvusubo  => cmpBv Ops.Bv.bvusubo
-  | .bvssubo  => cmpBv Ops.Bv.bvssubo
-  | .bvsdivo  => cmpBv Ops.Bv.bvsdivo
-  | .arraySelect =>
-    match vals with
-    | [⟨.array idx elem, arr⟩, dvIdx] => do
-      let i ← castDynVal? idx dvIdx; some ⟨elem, Ops.Arrays.select arr i⟩
-    | _ => none
-  | .arrayStore =>
-    match vals with
-    | [⟨.array idx elem, arr⟩, dvIdx, dvElem] => do
-      let i ← castDynVal? idx dvIdx; let e ← castDynVal? elem dvElem
-      some ⟨.array idx elem, Ops.Arrays.store arr i e⟩
-    | _ => none
-  | .arrayConst =>
-    match declSort, vals with
-    | .array idx elem, [dvElem] => do
-      let e ← castDynVal? elem dvElem
-      some ⟨.array idx elem, Ops.Arrays.constArray (α := Value tm.R tm.U tm.D idx) e⟩
-    | _, _ => none
-  | .purify => match vals with | [⟨σ, x⟩] => some ⟨σ, Ops.Core.smtPurify x⟩ | _ => none
-  | .arrayDeqDiff =>
-    match vals with
-    | [⟨.array idx elem, a⟩, dvB] => do
-      let b ← castDynVal? (.array idx elem) dvB
-      some ⟨idx, Ops.Arrays.deqDiff (m0.valNonempty idx) a b⟩
-    | _ => none
-  | .seqEmpty =>
-    match declSort with
-    | .seq elem => some ⟨.seq elem, ([] : List (Value tm.R tm.U tm.D elem))⟩
-    | _ => none
-  | .seqUnit => match vals with | [⟨elem, x⟩] => some ⟨.seq elem, [x]⟩ | _ => none
-  | .seqConcat =>
-    match vals with
-    | ⟨.seq elem, _⟩ :: _ => do
-      let xss ← castDynList? (.seq elem) vals; some ⟨.seq elem, xss.flatten⟩
-    | _ => none
-  | .seqLen => match vals with | [⟨.seq _, xs⟩] => some ⟨.int, (xs.length : Int)⟩ | _ => none
-  | _ => none
+  let unOp (sA sR : SmtSort) (f : Value tm.R tm.U tm.D sA → Value tm.R tm.U tm.D sR) :
+      Option (DynVal tm.R tm.U tm.D) :=
+    Option.casesOn (castDynList? sA vals) none fun xs =>
+      List.casesOn xs none fun a tl => List.casesOn tl (some ⟨sR, f a⟩) fun _ _ => none
+  let binOp (sA sR : SmtSort)
+      (f : Value tm.R tm.U tm.D sA → Value tm.R tm.U tm.D sA → Value tm.R tm.U tm.D sR) :
+      Option (DynVal tm.R tm.U tm.D) :=
+    Option.casesOn (castDynList? sA vals) none fun xs =>
+      List.casesOn xs none fun a t1 =>
+        List.casesOn t1 none fun b t2 => List.casesOn t2 (some ⟨sR, f a b⟩) fun _ _ => none
+  NodeOp.casesOn op
+    none none (some ⟨.bool, True⟩) (some ⟨.bool, False⟩) none none none none
+    (unOp .bool .bool Ops.Core.smtNot)
+    (do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtAnd True ps⟩)
+    (do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtOr False ps⟩)
+    (do let ps ← castDynList? .bool vals; some ⟨.bool, foldLeft1 Ops.Core.smtXor False ps⟩)
+    (binOp .bool .bool Ops.Core.smtImp)
+    (match vals with
+       | ⟨σ, _⟩ :: _ => do
+         let xs ← castDynList? σ vals
+         match xs with
+         | [a, b] => some ⟨.bool, a = b⟩
+         | _      => some ⟨.bool, Ops.Core.smtEqChain xs⟩
+       | [] => none)
+    (match vals with
+       | ⟨σ, _⟩ :: _ => do let xs ← castDynList? σ vals; some ⟨.bool, Ops.Core.smtDistinct xs⟩
+       | [] => none)
+    (match vals with
+       | [dvC, ⟨σ, t⟩, dvE] => do
+         let c ← castDynVal? .bool dvC; let e ← castDynVal? σ dvE; some ⟨σ, Ops.Core.smtIte c t e⟩
+       | _ => none)
+    (unOp .int .int Ops.Ints.intNeg) (unOp .int .int Ops.Ints.intAbs)
+    (do let ns ← castDynList? .int vals; some ⟨.int, foldLeft1 Ops.Ints.intAdd 0 ns⟩)
+    (binOp .int .int Ops.Ints.intSub)
+    (do let ns ← castDynList? .int vals; some ⟨.int, foldLeft1 Ops.Ints.intMul 1 ns⟩)
+    (binOp .int .int (Ops.Ints.intDiv m0))
+    (binOp .int .int (Ops.Ints.intMod m0))
+    (binOp .int .int Ops.Ints.intDivTotal)
+    (binOp .int .int Ops.Ints.intModTotal)
+    (binOp .int .bool Ops.Ints.intLe) (binOp .int .bool Ops.Ints.intLt)
+    (binOp .int .bool Ops.Ints.intGe) (binOp .int .bool Ops.Ints.intGt)
+    (unOp .int .int Ops.Ints.intPow2) (unOp .int .int Ops.Ints.intLog2)
+    (unOp .int .bool Ops.Ints.intIsPow2)
+    (unOp .int .real (Ops.Reals.toReal (R := tm.R)))
+    (unOp .real .int Ops.Reals.toInt) (unOp .real .bool Ops.Reals.isInt)
+    (unOp .real .real Ops.Reals.realNeg)
+    (unOp .real .real Ops.Reals.realAbs)
+    (do
+       let xs ← castDynList? .real vals; some ⟨.real, foldLeft1 Ops.Reals.realAdd 0 xs⟩)
+    (binOp .real .real Ops.Reals.realSub)
+    (do
+       let xs ← castDynList? .real vals; some ⟨.real, foldLeft1 Ops.Reals.realMul 1 xs⟩)
+    (binOp .real .real (Ops.Reals.realDiv m0))
+    (binOp .real .real Ops.Reals.realDivTotal)
+    (binOp .real .bool Ops.Reals.realLe)
+    (binOp .real .bool Ops.Reals.realLt)
+    (binOp .real .bool Ops.Reals.realGe)
+    (binOp .real .bool Ops.Reals.realGt) none
+    (match vals with | [⟨.bv w, x⟩] => some ⟨.bv w, Ops.Bv.bvnot x⟩  | _ => none)
+    (match vals with | [⟨.bv w, x⟩] => some ⟨.bv w, Ops.Bv.bvneg x⟩  | _ => none)
+    (match vals with | [⟨.bv _, x⟩] => some ⟨.bool, Ops.Bv.bvnego x⟩ | _ => none)
+    (naryBv BitVec.allOnes Ops.Bv.bvand) (naryBv (fun w => 0#w) Ops.Bv.bvor)
+    (naryBv (fun w => 0#w) Ops.Bv.bvxor) (binBv Ops.Bv.bvnand) (binBv Ops.Bv.bvnor)
+    (binBv Ops.Bv.bvxnor) (naryBv (fun w => 0#w) Ops.Bv.bvadd) (binBv Ops.Bv.bvsub)
+    (naryBv (fun w => BitVec.ofNat w 1) Ops.Bv.bvmul) (binBv Ops.Bv.bvudiv) (binBv Ops.Bv.bvurem)
+    (binBv Ops.Bv.bvsdiv) (binBv Ops.Bv.bvsrem) (binBv Ops.Bv.bvsmod) (binBv Ops.Bv.bvshl)
+    (binBv Ops.Bv.bvlshr) (binBv Ops.Bv.bvashr)
+    (match vals with
+       | [⟨.bv w, x⟩, dv2] => do let y ← castDynVal? (.bv w) dv2; some ⟨.bv 1, Ops.Bv.bvcomp x y⟩
+       | _ => none)
+    (do let ⟨w, x⟩ ← evalBvConcat? vals; some ⟨.bv w, x⟩) none none none none none none
+    (cmpBv Ops.Bv.bvult) (cmpBv Ops.Bv.bvule) (cmpBv Ops.Bv.bvugt) (cmpBv Ops.Bv.bvuge)
+    (cmpBv Ops.Bv.bvslt) (cmpBv Ops.Bv.bvsle) (cmpBv Ops.Bv.bvsgt) (cmpBv Ops.Bv.bvsge)
+    (cmpBv Ops.Bv.bvuaddo) (cmpBv Ops.Bv.bvsaddo) (cmpBv Ops.Bv.bvumulo) (cmpBv Ops.Bv.bvsmulo)
+    (cmpBv Ops.Bv.bvusubo) (cmpBv Ops.Bv.bvssubo) (cmpBv Ops.Bv.bvsdivo) none
+    (match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.ubvToInt x⟩ | _ => none)
+    (match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.sbvToInt x⟩ | _ => none)
+    (match vals with | [⟨.bv _, x⟩] => some ⟨.int, Ops.Bv.bvsize x⟩   | _ => none)
+    (match vals with
+       | [⟨.array idx elem, arr⟩, dvIdx] => do
+         let i ← castDynVal? idx dvIdx; some ⟨elem, Ops.Arrays.select arr i⟩
+       | _ => none)
+    (match vals with
+       | [⟨.array idx elem, arr⟩, dvIdx, dvElem] => do
+         let i ← castDynVal? idx dvIdx; let e ← castDynVal? elem dvElem
+         some ⟨.array idx elem, Ops.Arrays.store arr i e⟩
+       | _ => none)
+    (match declSort, vals with
+       | .array idx elem, [dvElem] => do
+         let e ← castDynVal? elem dvElem
+         some ⟨.array idx elem, Ops.Arrays.constArray (α := Value tm.R tm.U tm.D idx) e⟩
+       | _, _ => none)
+    (match vals with | [⟨σ, x⟩] => some ⟨σ, Ops.Core.smtPurify x⟩ | _ => none)
+    (unOp .int .int tm.divZ) (unOp .int .int tm.modZ)
+    (unOp .real .real tm.divR)
+    (match vals with
+       | [⟨.array idx elem, a⟩, dvB] => do
+         let b ← castDynVal? (.array idx elem) dvB
+         some ⟨idx, Ops.Arrays.deqDiff (m0.valNonempty idx) a b⟩
+       | _ => none)
+    none none none none none none
+    (match declSort with
+       | .seq elem => some ⟨.seq elem, ([] : List (Value tm.R tm.U tm.D elem))⟩
+       | _ => none)
+    (match vals with | [⟨elem, x⟩] => some ⟨.seq elem, [x]⟩ | _ => none)
+    (match vals with
+       | ⟨.seq elem, _⟩ :: _ => do
+         let xss ← castDynList? (.seq elem) vals; some ⟨.seq elem, xss.flatten⟩
+       | _ => none)
+    (match vals with | [⟨.seq _, xs⟩] => some ⟨.int, (xs.length : Int)⟩ | _ => none) none none
+    none none none none none none none none none none none none none none none none none none none
+    none none none none none none none none none none none none none
 
 /-- Parametric non-binder operator evaluator over a `TheoryModel` and static `natLitAt?` lookup,
 shared identically by `Wire.evalPureOp?` (`PROB`) and `Dag.evalDagPureOp?` (`PROB ‖ CERT`). -/
 noncomputable def evalPureOpWith? (tm : TheoryModel) (natAt? : Nat → Option Nat)
     (op : NodeOp) (declSort : SmtSort) (children : List Nat)
     (vals : List (DynVal tm.R tm.U tm.D)) : Option (DynVal tm.R tm.U tm.D) :=
-  match op with
-  | .bvextract =>
-    match children, vals with
-    | [cHi, cLo, _], [_, _, ⟨.bv _, x⟩] => do
-      let hi ← natAt? cHi
-      let lo ← natAt? cLo
-      some ⟨.bv (hi - lo + 1), Ops.Bv.bvextract hi lo x⟩
-    | _, _ => none
-  | .bvZeroExtend =>
-    match children, vals with
-    | [cK, _], [_, ⟨.bv w, x⟩] => do
-      let k ← natAt? cK
-      some ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩
-    | _, _ => none
-  | .bvSignExtend =>
-    match children, vals with
-    | [cK, _], [_, ⟨.bv w, x⟩] => do
-      let k ← natAt? cK
-      some ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩
-    | _, _ => none
-  | .bvRepeat =>
-    match children, vals with
-    | [cK, _], [_, ⟨.bv w, x⟩] => do
-      let k ← natAt? cK
-      some ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩
-    | _, _ => none
-  | .bvRotateLeft =>
-    match children, vals with
-    | [cK, _], [_, ⟨.bv w, x⟩] => do
-      let k ← natAt? cK
-      some ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩
-    | _, _ => none
-  | .bvRotateRight =>
-    match children, vals with
-    | [cK, _], [_, ⟨.bv w, x⟩] => do
-      let k ← natAt? cK
-      some ⟨.bv w, Ops.Bv.bvrotateRight k x⟩
-    | _, _ => none
-  | .intToBv =>
-    match children, vals with
-    | [cW, _], [_, ⟨.int, n⟩] => do
-      let w ← natAt? cW
-      some ⟨.bv w, Ops.Bv.intToBv w n⟩
-    | _, _ => none
-  | _ => evalTheoryOp? tm op declSort vals
+  let t := evalTheoryOp? tm op declSort vals
+  NodeOp.casesOn op
+    t t t t t t t t t t t t t t t t
+    t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t
+    t t t t t t t t t t t t t t t t t t t t t t
+    (match children, vals with
+     | [cHi, cLo, _], [_, _, ⟨.bv _, x⟩] => do
+       let hi ← natAt? cHi; let lo ← natAt? cLo
+       some ⟨.bv (hi - lo + 1), Ops.Bv.bvextract hi lo x⟩
+     | _, _ => none)
+    (match children, vals with
+     | [cK, _], [_, ⟨.bv w, x⟩] => do
+       let k ← natAt? cK; some ⟨.bv (w + k), Ops.Bv.bvzeroExtend k x⟩
+     | _, _ => none)
+    (match children, vals with
+     | [cK, _], [_, ⟨.bv w, x⟩] => do
+       let k ← natAt? cK; some ⟨.bv (w + k), Ops.Bv.bvsignExtend k x⟩
+     | _, _ => none)
+    (match children, vals with
+     | [cK, _], [_, ⟨.bv w, x⟩] => do
+       let k ← natAt? cK; some ⟨.bv (w * k), Ops.Bv.bvrepeat k x⟩
+     | _, _ => none)
+    (match children, vals with
+     | [cK, _], [_, ⟨.bv w, x⟩] => do
+       let k ← natAt? cK; some ⟨.bv w, Ops.Bv.bvrotateLeft k x⟩
+     | _, _ => none)
+    (match children, vals with
+     | [cK, _], [_, ⟨.bv w, x⟩] => do
+       let k ← natAt? cK; some ⟨.bv w, Ops.Bv.bvrotateRight k x⟩
+     | _, _ => none)
+    t t t t t t t t t t t t t t t
+    (match children, vals with
+     | [cW, _], [_, ⟨.int, n⟩] => do
+       let w ← natAt? cW; some ⟨.bv w, Ops.Bv.intToBv w n⟩
+     | _, _ => none)
+    t t t
+    t t t
+    t t t t t t
+    t t t t t
+    t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t
 
 /-- Evaluate a non-binder operator `op` at declared sort `declSort` given static child ids
 `children` (for numeral indices) and evaluated child `DynVal`s `vals`. -/

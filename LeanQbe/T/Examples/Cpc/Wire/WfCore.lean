@@ -252,113 +252,109 @@ def checkOpTypingB (acc : Array ValidNodeInfo) (op : NodeOp)
     (children : List Nat) (declSort : SmtSort) : Bool :=
   let childSorts := children.map fun c => if h : c < acc.size then acc[c].sort else .bool
   let natAt? (c : Nat) : Option Nat := if h : c < acc.size then acc[c].natLit? else none
-  match op with
-  | .boolTrue | .boolFalse => children.isEmpty && declSort == .bool
-  | .not                   => childSorts == [.bool] && declSort == .bool
-  | .and | .or | .xor      => children.length ≥ 2 && allEqSort .bool childSorts && declSort == .bool
-  | .implies               => childSorts == [.bool, .bool] && declSort == .bool
-  | .eq | .distinct =>
-    match childSorts with
-    | s0 :: s1 :: rs => allEqSort s0 (s1 :: rs) && declSort == .bool
-    | _ => false
-  | .ite =>
-    match childSorts with | [.bool, s1, s2] => s1 == s2 && declSort == s1 | _ => false
-  | .intNegOp | .intAbs | .intPow2 | .intLog2 | .intDivByZero | .modByZero =>
-    childSorts == [.int] && declSort == .int
-  | .intIsPow2 => childSorts == [.int] && declSort == .bool
-  | .intAdd | .intMul => children.length ≥ 2 && allEqSort .int childSorts && declSort == .int
-  | .intSub | .intDiv | .intMod | .intDivTotal | .intModTotal =>
-    childSorts == [.int, .int] && declSort == .int
-  | .intLe | .intLt | .intGe | .intGt => childSorts == [.int, .int] && declSort == .bool
-  | .toReal => childSorts == [.int] && declSort == .real
-  | .toInt  => childSorts == [.real] && declSort == .int
-  | .isInt  => childSorts == [.real] && declSort == .bool
-  | .realNegOp | .realAbs | .realDivByZero => childSorts == [.real] && declSort == .real
-  | .realAdd | .realMul => children.length ≥ 2 && allEqSort .real childSorts && declSort == .real
-  | .realSub | .realDiv | .realDivTotal => childSorts == [.real, .real] && declSort == .real
-  | .realLe | .realLt | .realGe | .realGt => childSorts == [.real, .real] && declSort == .bool
-  | .bvnot | .bvneg => match childSorts with | [.bv w] => declSort == .bv w | _ => false
-  | .bvnego         => match childSorts with | [.bv _] => declSort == .bool | _ => false
-  | .ubvToInt | .sbvToInt | .bvSize =>
-    match childSorts with | [.bv _] => declSort == .int | _ => false
-  | .bvand | .bvor | .bvxor | .bvadd | .bvmul =>
-    match childSorts with
-    | .bv w :: s1 :: rest => allEqSort (.bv w) (s1 :: rest) && declSort == .bv w
-    | _ => false
-  | .bvnand | .bvnor | .bvxnor | .bvsub | .bvudiv | .bvurem | .bvsdiv | .bvsrem | .bvsmod
-  | .bvshl | .bvlshr | .bvashr =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv w1 | _ => false
-  | .bvcomp =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv 1 | _ => false
-  | .bvconcat =>
-    if children.length < 2 then false
-    else match sumBvWidths? childSorts with
-      | some tw => 1 ≤ tw && tw < maxBvWidth && declSort == .bv tw
-      | none => false
-  | .bvextract =>
-    match children, childSorts with
-    | [cHi, cLo, _], [.int, .int, .bv w] =>
-      match natAt? cHi, natAt? cLo with
-      | some hi, some lo => lo ≤ hi && hi < w && declSort == .bv (hi - lo + 1)
-      | _, _ => false
-    | _, _ => false
-  | .bvZeroExtend | .bvSignExtend =>
-    match children, childSorts with
+  let boolConst := children.isEmpty && declSort == .bool
+  let boolNary  := children.length ≥ 2 && allEqSort .bool childSorts && declSort == .bool
+  let eqLike    := match childSorts with
+    | s0 :: s1 :: rs => allEqSort s0 (s1 :: rs) && declSort == .bool | _ => false
+  let intUnary  := childSorts == [.int] && declSort == .int
+  let intNary   := children.length ≥ 2 && allEqSort .int childSorts && declSort == .int
+  let intBin    := childSorts == [.int, .int] && declSort == .int
+  let intCmp    := childSorts == [.int, .int] && declSort == .bool
+  let realUnary := childSorts == [.real] && declSort == .real
+  let realNary  := children.length ≥ 2 && allEqSort .real childSorts && declSort == .real
+  let realBin   := childSorts == [.real, .real] && declSort == .real
+  let realCmp   := childSorts == [.real, .real] && declSort == .bool
+  let bvUnary   := match childSorts with | [.bv w] => declSort == .bv w | _ => false
+  let bvToInt   := match childSorts with | [.bv _] => declSort == .int | _ => false
+  let bvNary    := match childSorts with
+    | .bv w :: s1 :: rest => allEqSort (.bv w) (s1 :: rest) && declSort == .bv w | _ => false
+  let bvBin     := match childSorts with
+    | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv w1 | _ => false
+  let bvExtend  := match children, childSorts with
     | [cK, _], [.int, .bv w] =>
       match natAt? cK with
-      | some k => w + k < maxBvWidth && declSort == .bv (w + k)
-      | none => false
+      | some k => w + k < maxBvWidth && declSort == .bv (w + k) | none => false
     | _, _ => false
-  | .bvRepeat =>
-    match children, childSorts with
-    | [cK, _], [.int, .bv w] =>
-      match natAt? cK with
-      | some k => 1 ≤ k && w * k < maxBvWidth && declSort == .bv (w * k)
-      | none => false
-    | _, _ => false
-  | .bvRotateLeft | .bvRotateRight =>
-    match children, childSorts with
-    | [cK, _], [.int, .bv w] => (natAt? cK).isSome && declSort == .bv w
-    | _, _ => false
-  | .bvult | .bvule | .bvugt | .bvuge | .bvslt | .bvsle | .bvsgt | .bvsge
-  | .bvuaddo | .bvsaddo | .bvumulo | .bvsmulo | .bvusubo | .bvssubo | .bvsdivo =>
-    match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bool | _ => false
-  | .intToBv =>
-    match children, childSorts with
-    | [cW, _], [.int, .int] =>
-      match natAt? cW with
-      | some w => 1 ≤ w && w < maxBvWidth && declSort == .bv w
-      | none => false
-    | _, _ => false
-  | .arraySelect =>
-    match childSorts with | [.array idx elem, sI] => sI == idx && declSort == elem | _ => false
-  | .arrayStore =>
-    match childSorts with
-    | [.array idx elem, sI, sE] => sI == idx && sE == elem && declSort == .array idx elem
-    | _ => false
-  | .arrayConst =>
-    match childSorts, declSort with | [sE], .array _ elem => sE == elem | _, _ => false
-  | .purify => match childSorts with | [s] => declSort == s | _ => false
-  | .arrayDeqDiff =>
-    match childSorts with
-    | [.array i1 e1, .array i2 e2] => i1 == i2 && e1 == e2 && declSort == i1
-    | _ => false
-  | .forallOp | .existsOp =>
-    if children.length < 2 then false
+  let bvRotate  := match children, childSorts with
+    | [cK, _], [.int, .bv w] => (natAt? cK).isSome && declSort == .bv w | _, _ => false
+  let bvCmp     := match childSorts with
+    | [.bv w1, .bv w2] => w1 == w2 && declSort == .bool | _ => false
+  let binder    := if children.length < 2 then false
     else match splitInitLast? children with
       | some (varNodes, bodyNode) =>
         !varNodes.isEmpty && allVarSymNodesB acc varNodes &&
         (if h : bodyNode < acc.size then acc[bodyNode].sort == .bool else false) &&
         declSort == .bool
       | none => false
-  | .seqEmpty => children.isEmpty && declSort.isSeq
-  | .seqUnit  => match childSorts with | [elem] => declSort == .seq elem | _ => false
-  | .seqConcat =>
-    match childSorts with
-    | .seq elem :: s1 :: rest => allEqSort (.seq elem) (s1 :: rest) && declSort == .seq elem
-    | _ => false
-  | .seqLen => match childSorts with | [.seq _] => declSort == .int | _ => false
-  | _ => false
+  NodeOp.casesOn op
+    false false boolConst boolConst false false false false
+    (childSorts == [.bool] && declSort == .bool)
+    boolNary boolNary boolNary
+    (childSorts == [.bool, .bool] && declSort == .bool)
+    eqLike eqLike
+    (match childSorts with | [.bool, s1, s2] => s1 == s2 && declSort == s1 | _ => false)
+    intUnary intUnary intNary intBin intNary intBin intBin intBin intBin
+    intCmp intCmp intCmp intCmp intUnary intUnary
+    (childSorts == [.int] && declSort == .bool)
+    (childSorts == [.int] && declSort == .real)
+    (childSorts == [.real] && declSort == .int)
+    (childSorts == [.real] && declSort == .bool)
+    realUnary realUnary realNary realBin realNary realBin realBin
+    realCmp realCmp realCmp realCmp false
+    bvUnary bvUnary
+    (match childSorts with | [.bv _] => declSort == .bool | _ => false)
+    bvNary bvNary bvNary bvBin bvBin bvBin bvNary bvBin bvNary
+    bvBin bvBin bvBin bvBin bvBin bvBin bvBin bvBin
+    (match childSorts with | [.bv w1, .bv w2] => w1 == w2 && declSort == .bv 1 | _ => false)
+    (if children.length < 2 then false
+     else
+       match sumBvWidths? childSorts with
+       | some tw => 1 ≤ tw && tw < maxBvWidth && declSort == .bv tw
+       | none => false)
+    (match children, childSorts with
+       | [cHi, cLo, _], [.int, .int, .bv w] =>
+         match natAt? cHi, natAt? cLo with
+         | some hi, some lo => lo ≤ hi && hi < w && declSort == .bv (hi - lo + 1)
+         | _, _ => false
+       | _, _ => false)
+    bvExtend bvExtend
+    (match children, childSorts with
+       | [cK, _], [.int, .bv w] =>
+         match natAt? cK with
+         | some k => 1 ≤ k && w * k < maxBvWidth && declSort == .bv (w * k)
+         | none => false
+       | _, _ => false)
+    bvRotate bvRotate
+    bvCmp bvCmp bvCmp bvCmp bvCmp bvCmp bvCmp bvCmp
+    bvCmp bvCmp bvCmp bvCmp bvCmp bvCmp bvCmp
+    (match children, childSorts with
+       | [cW, _], [.int, .int] =>
+         match natAt? cW with
+         | some w => 1 ≤ w && w < maxBvWidth && declSort == .bv w
+         | none => false
+       | _, _ => false)
+    bvToInt bvToInt bvToInt
+    (match childSorts with | [.array idx elem, sI] => sI == idx && declSort == elem | _ => false)
+    (match childSorts with
+       | [.array idx elem, sI, sE] => sI == idx && sE == elem && declSort == .array idx elem
+       | _ => false)
+    (match childSorts, declSort with | [sE], .array _ elem => sE == elem | _, _ => false)
+    (match childSorts with | [s] => declSort == s | _ => false)
+    intUnary intUnary realUnary
+    (match childSorts with
+       | [.array i1 e1, .array i2 e2] => i1 == i2 && e1 == e2 && declSort == i1
+       | _ => false)
+    false
+    binder binder false false false
+    (children.isEmpty && declSort.isSeq)
+    (match childSorts with | [elem] => declSort == .seq elem | _ => false)
+    (match childSorts with
+       | .seq elem :: s1 :: rest => allEqSort (.seq elem) (s1 :: rest) && declSort == .seq elem
+       | _ => false)
+    (match childSorts with | [.seq _] => declSort == .int | _ => false)
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false
 
 /-- Check argument sorts of a `symApp` against `dom : List SmtSort`. -/
 def symAppArgsMatchB (acc : Array ValidNodeInfo) : List Nat → List SmtSort → Bool
@@ -371,14 +367,32 @@ def symAppArgsMatchB (acc : Array ValidNodeInfo) : List Nat → List SmtSort →
   | _, _ => false
 
 /-- True iff `op` is a binder opcode (`forallOp`/`existsOp`/`lambdaOp`), pooled for `k ≥ 2`. -/
-def isBinderNodeOp : NodeOp → Bool
-  | .forallOp | .existsOp | .lambdaOp => true
-  | _ => false
+def isBinderNodeOp (op : NodeOp) : Bool :=
+  NodeOp.casesOn op
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false true true true
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false
 
 /-- True iff `op` is a literal or symbol tag that must NOT appear under `ar ∈ {0..3}`. -/
-def isNonOpNodeTag : NodeOp → Bool
-  | .symRef | .symApp | .intPos | .intNeg | .realLit | .bvLit | .strLit => true
-  | _ => false
+def isNonOpNodeTag (op : NodeOp) : Bool :=
+  NodeOp.casesOn op
+    true true false false true true true true false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false true
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false false false false false false false
+    false false false false false false false false false
 
 /-- Validate one `NodeRec` at global `selfId = acc.size`, enforcing `child < self`, slice bounds,
 canonical literals, and `O(arity)` sort checking (`qfBasic`). -/

@@ -917,17 +917,6 @@ private theorem rawNodeSpack_inj_of_sortInj {in0Ptr certPtr : BitVec 64} {in0 ce
   rw [hnsw, hnsu]; apply hsortInj _ _ hsw hsu
   · unfold rawNodeSpack at hsp; dsimp only at hsp; rwa [← hpHdr, ← hsP] at hsp
   · intro h4; apply harr; unfold rawNodeSpack; dsimp only; rwa [← hpHdr, ← hsP]
-private theorem ite_none_inv {c : Bool} {α : Type} {x : Option α} {y : α}
-    (h : (if c then none else x) = some y) : c = false ∧ x = some y := by
-  cases c <;> cases h; exact ⟨rfl, rfl⟩
-private theorem dite_none_inv {P : Prop} [Decidable P] {α : Type} {f : P → Option α} {y : α}
-    (h : (if hp : P then f hp else none) = some y) : ∃ hp : P, f hp = some y := by
-  by_cases hp : P
-  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [dite_eq_right hp] at h; cases h
-private theorem ite_some_inv {c : Bool} {α : Type} {x y : α}
-    (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
-  cases c <;> cases h; exact ⟨rfl, rfl⟩
 private theorem splitInitLast?_mem_init {α : Type} (xs : List α) :
     ∀ (init : List α) (last : α), splitInitLast? xs = some (init, last) →
       ∀ k, k + 1 < xs.length → ∀ a, xs[k]? = some a → a ∈ init := by
@@ -973,7 +962,7 @@ private theorem varSymId?_isSome_of_validateNodeRecMode? {pool : Array UInt32} {
     (syms[r.a0.toNat]'hsym).1 = .varSym := by
   rcases Option.isSome_iff_exists.mp hvs with ⟨vid, hvid⟩
   dsimp only [validateNodeRecMode?, Bind.bind] at hvn
-  rcases dite_none_inv hvn with ⟨_, hvn⟩
+  rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
   cases hop : NodeOp.ofUInt16? r.op with
   | none => rw [hop, Option.bind_none] at hvn; cases hvn
   | some op =>
@@ -989,24 +978,24 @@ private theorem varSymId?_isSome_of_validateNodeRecMode? {pool : Array UInt32} {
       change (if (op == .dtTester) = true then _ else _) = some info at hvn
       by_cases hdtT : (op == .dtTester) = true
       · rw [ite_eq_left hdtT] at hvn
-        rcases dite_none_inv hvn with ⟨_, hvn⟩
+        rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
         cases hsy : syms[r.a0.toNat]? with
         | none => rw [hsy] at hvn; cases hvn
         | some pr =>
           rcases pr with ⟨sk, _⟩; rw [hsy] at hvn
           cases sk <;> try cases hvn
           cases hsr : pref[r.a1.toNat].sort <;> (rw [hsr] at hvn; try cases hvn)
-          rw [← (ite_some_inv hvn).2] at hvid; cases hvid
+          rw [← (cpc_bool_ite_some_inv hvn).2] at hvid; cases hvid
       · rw [ite_eq_right hdtT] at hvn; exact (hnotSr hvn (by rw [har]; decide)).elim
     | pooled =>
       rw [har] at hvn
       change (if (op == .dtUpdater) = true then _ else _) = some info at hvn
       by_cases hdtU : (op == .dtUpdater) = true
       · rw [ite_eq_left hdtU] at hvn
-        rcases ite_none_inv hvn with ⟨_, hvn⟩
-        rcases dite_none_inv hvn with ⟨_, hvn⟩
-        rcases dite_none_inv hvn with ⟨_, hvn⟩
-        rcases dite_none_inv hvn with ⟨_, hvn⟩
+        rcases cpc_bool_ite_none_inv hvn with ⟨_, hvn⟩
+        rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
+        rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
+        rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
         cases hsy : syms[(pool[r.a0.toNat]'(by omega)).toNat]? with
         | none => rw [hsy] at hvn; cases hvn
         | some pr =>
@@ -1014,31 +1003,31 @@ private theorem varSymId?_isSome_of_validateNodeRecMode? {pool : Array UInt32} {
           cases sk <;> try cases hvn
           cases hsr : pref[(pool[r.a0.toNat + 1]'(by omega)).toNat].sort <;>
             (rw [hsr] at hvn; try cases hvn)
-          rw [← (ite_some_inv hvn).2] at hvid; cases hvid
+          rw [← (cpc_bool_ite_some_inv hvn).2] at hvid; cases hvid
       · rw [ite_eq_right hdtU] at hvn; exact (hnotSr hvn (by rw [har]; decide)).elim
     | symApp =>
       rw [har] at hvn
-      rcases ite_none_inv hvn with ⟨_, hvn⟩
-      rcases dite_none_inv hvn with ⟨_, hvn⟩
-      rcases dite_none_inv hvn with ⟨_, hvn⟩
-      rcases ite_none_inv hvn with ⟨_, hvn⟩
+      rcases cpc_bool_ite_none_inv hvn with ⟨_, hvn⟩
+      rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
+      rcases Wire.dite_none_elim hvn with ⟨_, hvn⟩
+      rcases cpc_bool_ite_none_inv hvn with ⟨_, hvn⟩
       cases hex : extractPoolChildren? pool pref.size (r.a0.toNat + 1) (r.a1.toNat - 1) with
       | none => rw [hex, Option.bind_none] at hvn; cases hvn
       | some _ =>
         rw [hex, Option.bind_some] at hvn
-        rw [← (ite_some_inv hvn).2] at hvid; cases hvid
+        rw [← (cpc_bool_ite_some_inv hvn).2] at hvid; cases hvid
     | symRef =>
       rw [har] at hvn
-      rcases ite_none_inv hvn with ⟨hbad, hvn⟩
+      rcases cpc_bool_ite_none_inv hvn with ⟨hbad, hvn⟩
       rcases Bool.or_eq_false_iff.mp hbad with ⟨hopB, ha1B⟩
       have hopS : op = .symRef := by cases op <;> first | rfl | cases hopB
       have ha1 : r.a1 = 0 := Classical.byContradiction fun hne => by
         rw [bne_iff_ne.mpr hne] at ha1B; cases ha1B
-      rcases dite_none_inv hvn with ⟨hSym, hvn⟩
-      rcases ite_some_inv hvn with ⟨_, hinfo⟩
+      rcases Wire.dite_none_elim hvn with ⟨hSym, hvn⟩
+      rcases cpc_bool_ite_some_inv hvn with ⟨_, hinfo⟩
       rw [← hinfo] at hvid; dsimp only at hvid
       exact ⟨rfl, by rw [← hopEq, hopS], ha1, hSym,
-        (symKind_beq_iff _ _).mp (ite_some_inv hvid).1⟩
+        (symKind_beq_iff _ _).mp (cpc_bool_ite_some_inv hvid).1⟩
 private theorem quant_binders_of_rawDagCtx {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8} {p :
     Prob} {rom : List UInt8} {c : Cert} {allSorts : Array SmtSort} {allSyms : Array (SymKind ×
     FunSig)} {allNodes : Array ValidNodeInfo} {qTid : Nat} {qnr : NodeRec} (hctx : RawDagCtx
@@ -1152,7 +1141,7 @@ private theorem quant_binders_of_rawDagCtx {in0Ptr certPtr : BitVec 64} {in0 cer
   have hv0 := validateNodeRec?_of_mode_nonDt hvnQ
     (Or.inr (Or.inr (Or.inr (Or.inr ⟨hqar, hnotDtU⟩))))
   dsimp only [validateNodeRec?, Bind.bind] at hv0
-  rcases dite_none_inv hv0 with ⟨_, hv0⟩
+  rcases Wire.dite_none_elim hv0 with ⟨_, hv0⟩
   have hopQF : NodeOp.ofUInt16? qnr.op = some .forallOp ∨
       NodeOp.ofUInt16? qnr.op = some .existsOp := by
     rcases hqop with hF | hE
@@ -1160,12 +1149,12 @@ private theorem quant_binders_of_rawDagCtx {in0Ptr certPtr : BitVec 64} {in0 cer
     · right; rw [hE]; rfl
   rcases hopQF with hopQ | hopQ <;> (
     rw [hopQ, Option.bind_some, hqar] at hv0
-    rcases ite_none_inv hv0 with ⟨_, hv0⟩
+    rcases cpc_bool_ite_none_inv hv0 with ⟨_, hv0⟩
     cases hex : extractPoolChildren? (d.poolForNode qTid) pref.size qnr.a0.toNat qnr.a1.toNat with
     | none => rw [hex, Option.bind_none] at hv0; cases hv0
     | some cs =>
       rw [hex, Option.bind_some] at hv0
-      have hchk := (ite_some_inv hv0).1
+      have hchk := (cpc_bool_ite_some_inv hv0).1
       rcases extractPoolChildren?_bounds (d.poolForNode qTid) pref.size qnr.a1.toNat qnr.a0.toNat
         hex with ⟨hcsLen, hcsGet⟩
       dsimp only [checkOpTypingB] at hchk
