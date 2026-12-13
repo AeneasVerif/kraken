@@ -218,13 +218,10 @@ public theorem nvMem_ok :
   rw [List.append_assoc, hsep1, hadr1, hsep2, hadr2] at hself
   have h1 : (bytes nvAigPtr nvAigBytes ⋆ bytes nvArtPtr nvArtBytes ⋆
       region nvWorkPtr nvWorkCap.toNat) nvMem := by
-    have h0 : (Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr) ⋆
-        (Eq (nvAigBytes.At nvAigPtr) ⋆ Eq (nvArtBytes.At nvArtPtr))) nvMem :=
-      by fperm hself
-    have h2 := sep_mono (P := Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr))
-      (P' := region nvWorkPtr nvWorkCap.toNat)
-      (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) h0
-    fperm h2
+    have hreg : ∀ m0, Eq ((List.replicate 0x1000 (0 : UInt8)).At nvWorkPtr) m0 →
+        region nvWorkPtr nvWorkCap.toNat m0 :=
+      fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩
+    sep_frame [bytes] hself using [hreg]
   simpa [Std.ExtHashMap.sep_emp] using h1
 
 /-- Concrete `Mem 64` non-vacuity witness for `arisca_check_bytes_sound` (`<= std3`). -/

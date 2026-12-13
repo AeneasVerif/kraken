@@ -276,15 +276,6 @@ private theorem dyn_pop_alloc {cx : BitVec 64} {s0 s : ArCtxState} {baseTop cap 
 
 private theorem align8_sub_le (n : Nat) : align8 n ≤ n + 7 := by unfold align8; omega
 
-private theorem dyn_slack_le {wlen : Nat} (top0 cap : Nat) (htop : align8 top0 ≤ top0 + 7)
-    (hrem : 401 * cap + 4096 ≤ wlen - top0) :
-    dynEndTop top0 cap ≤ wlen := by
-  have ha4 := align8_sub_le (4 * cap)
-  have havo := align8_sub_le (4 * cap + 4)
-  have havs := align8_sub_le cap
-  dsimp only [dynEndTop]
-  omega
-
 local macro "mk_dyn_cont" w:term "," baseTop:term "," wlen:term "," top:term ","
     nbytes:term "," cx:term "," s:term "," R:term "," Q:term : term =>
   `(∀ (ret newTop : BitVec 64) (m' : Mem 64),

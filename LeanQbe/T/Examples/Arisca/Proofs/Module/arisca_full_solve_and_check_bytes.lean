@@ -122,13 +122,12 @@ private theorem arisca_bytes_collapse_post_solve
           cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R))) m2 := by
     rw [hsp]; framecalc using hm2_2 [→ arAigDescMem_to_region, -FC.region_open]
   have hcol := aigArraysPre_collapse (by omega) hs1top' hs1tle hs1aig hs1ol' hpre
-  exact sep_cast
-    (arisca_bytes_collapse_work (m' := m2) (Rpre := bytes aigPtr aigBytes)
-      (Rextra := arBytesDescMem bytesDescPtr aigPtr aigLen spec ⋆
-        cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
-        cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R)
-      hpad hav hfit hwb (by framecalc using hcol [-FC.region_open]))
-    (by sep_perm)
+  have hcw := arisca_bytes_collapse_work (m' := m2) (Rpre := bytes aigPtr aigBytes)
+    (Rextra := arBytesDescMem bytesDescPtr aigPtr aigLen spec ⋆
+      cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen' ⋆
+      cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆ R)
+    hpad hav hfit hwb (by framecalc using hcol [-FC.region_open])
+  fperm hcw
 
 private c0_subexpr! bytesPostParseExpr from arisca_full_solve_and_check_bytes_body at
   [to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF,
@@ -250,15 +249,17 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
           bytes aigPtr aigBytes ⋆ padR
       have hm1_sp : (region descPtr 32 ⋆ (arCtxMem workBase s1 ⋆ Rbuf)) m1 := by
         rw [hdesc_sp] at hm1; dsimp only [Rbuf, padR, Rvm]; framecalc using hm1 [-FC.region_open]
-      obtain ⟨⟨a0, o0, m0', i0, a1, o1⟩, hm1_desc⟩ := sep_ex_l.mp
-        (sep_mono (P := region descPtr 32)
-          (P' := fun f => ∃ x : BitVec 64 × BitVec 64 × BitVec 32 ×
-              BitVec 32 × BitVec 32 × BitVec 32,
-            arAigDescMem descPtr x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1
-              x.2.2.2.2.2 f)
-          (fun _ hr =>
+      obtain ⟨⟨a0, o0, m0', i0, a1, o1⟩, hm1_desc⟩ := sep_ex_l.mp (by
+        have hd32 : ∀ m0, region descPtr 32 m0 →
+            (fun f => ∃ x : BitVec 64 × BitVec 64 × BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32,
+              arAigDescMem descPtr x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2 f) m0 :=
+          fun _ hr =>
             let ⟨a0, o0, m0', i0, a1, o1, hd⟩ := region32_to_arAigDescMem hr
-            ⟨(a0, o0, m0', i0, a1, o1), hd⟩) hm1_sp)
+            ⟨(a0, o0, m0', i0, a1, o1), hd⟩
+        exact (by sep_frame hm1_sp using [hd32] :
+          ((fun f => ∃ x : BitVec 64 × BitVec 64 × BitVec 32 × BitVec 32 × BitVec 32 × BitVec 32,
+              arAigDescMem descPtr x.1 x.2.1 x.2.2.1 x.2.2.2.1 x.2.2.2.2.1 x.2.2.2.2.2 f) ⋆
+            (arCtxMem workBase s1 ⋆ Rbuf)) m1))
       have hm1_d : (arCtxMem workBase s1 ⋆
           (arAigDescMem descPtr a0 o0 m0' i0 a1 o1 ⋆ Rbuf)) m1 :=
         by fperm hm1_desc
@@ -307,7 +308,7 @@ private theorem arisca_bytes_post_parse_wp {Γ : T.Env} {Q : Post [i64]} {X : XP
               arisca_bytes_collapse_post_solve hd32_le (align8_ge _) rfl
                 hs1top' hs1tle hs1aig hs1ol'
                 hpad hav776 hw_fit hwb hwb_toNat
-                ⟨hm2.1, sep_cast hm2.2 (by simp only [sep_assoc]; rfl)⟩⟩
+                ⟨hm2.1, by fperm hm2.2⟩⟩
 
 /-- Weakest-precondition soundness certificate for `arisca_full_solve_and_check_bytes`. -/
 public theorem arisca_full_solve_and_check_bytes_wp (Γ : T.Env)

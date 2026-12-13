@@ -510,7 +510,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                                 (by rw [hrm_aj_eq, ← haj_eq]; exact (hSl _ haj_lt).1),
                                 (by rw [hrm_h0_eq]; exact (hSl _ hh0_lt).1),
                                 (by rw [hrm_aj_eq, ← haj_eq]; exact (hSl _ haj_lt).2),
-                                by have h' := hmC; dsimp only [Rcmb] at h'; framecalc using h',
+                                by have h' := hmC; dsimp only [Rcmb] at h'; fperm h',
                                 fun cmp hcmp => ?_⟩)
                             sym =>
                               fsteps_nogrp
@@ -542,7 +542,7 @@ public theorem buildR_combine_wp (Γ : T.Env)
                                           hMasks,
                                           by dsimp only [Arg.val]
                                              have h' := hmC; dsimp only [Rcmb] at h'
-                                             framecalc using h',
+                                             fperm h',
                                           fun nl nh hcadd => ?_⟩)
                                       have hjp1 : (j + 1#32).toNat = j.toNat + 1 := by
                                         rw [BitVec.toNat_add,

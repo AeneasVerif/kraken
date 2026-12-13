@@ -290,11 +290,10 @@ public theorem apply_van_zero_prod {nOut : Nat} {σ : Nat → Bool}
      then coeff128 nOut ccl cch else 0#nOut) *
       (if monoValL σ mrSyms then coeff128 nOut rl rh else 0#nOut) = 0#nOut := by
   by_cases h1 : monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) = true
-  · rw [h1] at hvan
-    have h2 : monoValL σ mrSyms = false := by cases h : monoValL σ mrSyms <;> simp_all
-    simp [h2]
-  · have h1f : monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) = false := by
-      cases h : monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) <;> simp_all
+  · rw [h1, Bool.true_and] at hvan
+    simp [hvan]
+  · have h1f : monoValL σ (mSyms.filter (fun z => decide (z ≠ sym))) = false :=
+      Bool.eq_false_iff.mpr h1
     have h1f' : monoValL σ (mSyms.filter (fun z => !decide (z = sym))) = false := by
       simpa only [ne_eq, decide_not] using h1f
     simp [h1f']
@@ -709,10 +708,10 @@ public theorem apply_outer_exit_wp (Γ : T.Env)
         (array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
          array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆
          rest4 ⋆ R)) mA at hmA
-      framecalc using hmA
+      fperm hmA
     rw [← hCtx.htqPack sA poolL qmL qsL qlL qhL
       rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hl1 hl2 hl3 hl4 hl5] at hmA'
-    dsimp only [pool0A, pool1A]; framecalc using hmA'
+    dsimp only [pool0A, pool1A]; fperm hmA'
   have hpt_cap' := hCtx.hpt_cap
   rw [hCtx.hslR, hCtx.hslB] at hpt_cap'
   have hnr_eq : s.cur_nr.toNat = s0.cur_nr.toNat := congrArg BitVec.toNat hs_nr

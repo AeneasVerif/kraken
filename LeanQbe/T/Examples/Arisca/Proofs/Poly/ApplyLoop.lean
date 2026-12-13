@@ -272,7 +272,7 @@ private theorem apply_je_munion_pre
         array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp)) mI := by
     have hsp := array32_split_at (s.pool.getD s.pc.toNat 0#64) poolI hpt_le_pool
     have hm' := hmI; rw [hsp, hpt4_eq] at hm'
-    dsimp only [Rloop4, RnoRp, poolPre, poolTail] at hm' ⊢; framecalc using hm'
+    dsimp only [Rloop4, RnoRp, poolPre, poolTail] at hm' ⊢; fperm hm'
   have hspt_I : s.ptop.toNat ≤ ptI.toNat := le_trans hspt_le hptI_ge
   have hm_pre_sl : MonoSliceOk poolPre mOffBv.toNat poolPre.length := by
     refine monoSliceOk_take ⟨Nat.lt_of_lt_of_le hmSl_eq.1.1 hspt_I, ?_⟩ hpt_le_pool
@@ -311,9 +311,9 @@ private theorem apply_je_munion_pre
         (array (t := i32) s.cur_rp curRp ⋆
           (arCtxMem cx s ⋆ array (t := i32) s.qm qmI ⋆ array64 s.qs qsI ⋆
             array64 s.ql qlI ⋆ array64 s.qh qhI ⋆ RnoRp))) mU := by
-      framecalc using hmU
+      fperm hmU
     rw [hsp] at hmU0; dsimp only [Rloop4, RnoRp, poolI'] at hmU0 ⊢
-    framecalc using hmU0
+    fperm hmU0
   rw [hla_pre] at hout_bd
   exact hPost sig out' mU hout_len' hout_bd hout_sy hout_so hsig_u hpt_le_pool hstep_bd hsym_pre
     hmrSo hmU'
@@ -647,7 +647,7 @@ private theorem apply_je_wp (Γ : T.Env)
                     sym =>
                       fstep; fstep
                       · ftactic =>
-                          have hv : van = true := by cases van <;> simp_all
+                          have hv : van = true := by simpa using hc
                           try apply hJs3
                           exact apply_inner_skip_step hr_lt (fun σ hV => by
                             dsimp only [termEval]; rw [← hrl_eq, ← hrh_eq]
@@ -1095,9 +1095,9 @@ public theorem apply_outer_loop_wp (Γ : T.Env)
         (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
           array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
           array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆ R)) m0 := by
-      framecalc using hm0
+      fperm hm0
     rw [hFoc0] at hm'
-    dsimp only [Rloop4, rest4]; framecalc using hm'
+    dsimp only [Rloop4, rest4]; fperm hm'
   clear hm0
   refine wp_loop_group (fun remB ⟨_rB, qnB, ptB, bB, ⟨⟩⟩ mB =>
       remB = nb.toNat - bB.toNat ∧

@@ -82,12 +82,6 @@ public theorem bv64_and_testBit (a b : BitVec 64) {t : Nat} (ht : t < 64) :
     (BitVec.getElem_eq_testBit_toNat x t ht).symm
   rw [hb (a &&& b), BitVec.getElem_and, ← hb a, ← hb b]
 
-private theorem arCtxLengths_of_mem {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s := by
-  have hm' : (arCtxMem cx s ⋆ R) m := hm; unfold arCtxMem at hm'
-  exact (sep_pure_l (φ := ArCtxLengthsOk s) (P := fun m => (arCtxTree cx s).eval m)
-    (R := R) |>.mp hm').1
-
 private theorem denseMono_iff (σ4 : Nat → Bool) (mask : Nat) :
     denseMono σ4 mask = true ↔ ∀ j < 4, mask.testBit j = true → σ4 j = true := by
   simp only [denseMono, List.all_eq_true, List.mem_range]
@@ -461,9 +455,5 @@ private theorem bv64_sw_mul5_add_eq {x k : BitVec 32} (hx : x.toNat < 16) (hk : 
   rw [bv64_sw_toNat, BitVec.toNat_add, BitVec.toNat_mul, show (5 : BitVec 32).toNat = 5 from rfl,
     Nat.mod_eq_of_lt (by omega : 5 * x.toNat < 2 ^ 32),
     Nat.mod_eq_of_lt (by omega : 5 * x.toNat + k.toNat < 2 ^ 32)]
-
-private theorem bv64_sw_mul5_add_lt {x k : BitVec 32} {len : Nat}
-    (hx : x.toNat < 16) (hk : k.toNat < 5) (hlen : 85 ≤ len) :
-    (BitVec.setWidth 64 (5 * x + k)).toNat < len := by rw [bv64_sw_mul5_add_eq hx hk]; omega
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

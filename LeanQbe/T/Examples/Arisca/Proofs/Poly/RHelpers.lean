@@ -438,8 +438,9 @@ public theorem expandSum_eq (nOut bd : Nat) (σ : Nat → Bool) (flippedArr : Li
           -cs * (bv nOut (monoValL σ acc) * bv nOut (σ (x + 1)) *
             bv nOut (monoValL σ xs)) =
         cs * (bv nOut (monoValL σ acc) * (bv nOut (!(σ (x + 1))) * bv nOut (monoValL σ xs)))
-      rw [← bv_sub_not (σ (x + 1)), show bv nOut true = 1#nOut from rfl]
-      grind
+      cases σ (x + 1) <;>
+        simp [bv, BitVec.mul_zero, BitVec.zero_mul, BitVec.mul_one, BitVec.one_mul,
+          BitVec.neg_mul, BitVec.add_neg_eq_sub]
     · have hfc : flipCount flippedArr (x :: xs) = flipCount flippedArr xs := by
         rw [flipCount_cons, ite_eq_right hf, Nat.zero_add]
       have hterm : ∀ S < 2 ^ flipCount flippedArr xs,
@@ -490,7 +491,7 @@ public theorem rMem_unfold (s : ArCtxState) (rm : List (BitVec 32))
        array (t := i32) s.rpool rpool ⋆
        u32PadTail s.rm rm.length ⋆ u32PadTail s.rm2 rm2.length ⋆
        u32PadTail s.rpool rpool.length) := by
-  simp only [rMem, arrayPad_u32_unfold]; sep_perm
+  simp only [rMem, arrayPad_u32_unfold]; fperm
 
 /-- Packed read-only memory frame during `ar_build_R` Pass 2 (`rm, rl, rh, rpool` live outside). -/
 @[expose] public def buildRPass2Ro (s : ArCtxState) (ruleOff ruleN rsM : List (BitVec 32))
@@ -519,8 +520,7 @@ public theorem buildR_pass2_pack {cx : BitVec 64} {s : ArCtxState}
       buildRPass2Ro s ruleOff ruleN rsM rsL rsH rsPool flippedArr rm.length rpool.length
         rm2 rl2 rh2 R) := by
   rw [rsMem_unfold, rMem_unfold]
-  dsimp only [buildRPass2Ro]
-  sep_perm
+  fperm [buildRPass2Ro]
 
 public theorem bv32_and1_eq_zero_iff (x : BitVec 32) :
     (x &&& 1#32 = 0#32) ↔ x.toNat % 2 = 0 := by
@@ -547,17 +547,6 @@ public theorem bv64_one_and_mlo {nOut : Nat} {mlo mhi : BitVec 64} (hm : MasksOk
   have hpos : 0 < 2 ^ (min nOut 64 - 1) := Nat.pow_pos (by decide)
   generalize 2 ^ (min nOut 64 - 1) = pow at hpos ⊢
   omega
-
-private theorem loadVal_arr8_idx {a base : BitVec 64} {xs : List (BitVec 8)} {i : BitVec 32}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (ha : a = base + BitVec.setWidth 64 i) (hi : i.toNat < xs.length)
-    (hm : (array (t := i8) base xs ⋆ R) m) :
-    loadVal m i8 a = some (xs[i.toNat]) := by
-  have ha' : a = base + BitVec.ofNat 64 (i8.bytes * i.toNat) := by
-    rw [ha]; congr 1; apply BitVec.eq_of_toNat_eq
-    simp [Ty.bytes, Ty.size, BitVec.toNat_setWidth]
-  rw [ha']
-  exact loadVal_array (t := i8) (by decide) hi hm
 
 private theorem arr32_add_idx_addr (base off64 : BitVec 64) (idx : BitVec 32) :
     base + off64 * 4 + BitVec.setWidth 64 idx * 4 =

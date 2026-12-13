@@ -321,7 +321,10 @@ private theorem arisca_check_bytes_wf_abi
       ariscaWfEnv_inlNoExit k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr work_len
       hspec s ra R h0 h1 h2 h3 h4 h5 hsp hmEq)
   rintro st ⟨hpc, hcs, hsp', m', ⟨h20, hm'⟩, hdmem⟩
-  exact ⟨hpc, h20, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem⟩
+  have hpost : ∀ m0, Eq m' m0 →
+      (bytes aig_ptr aigBytes ⋆ bytes art_ptr artBytes ⋆ region work_ptr work_len.toNat) m0 :=
+    fun _ e => e ▸ hm'
+  exact ⟨hpc, h20, hcs, hsp', by sep_frame hdmem using [hpost]⟩
 
 /-- Certificate-opaque unsigned-multiplier corollary (`wordAt artBytes 2 = 0`): acceptance
 (`ret = 20#64`) certifies `AigRep.outs_wf`, non-vacuous dimensions (`g.I % 2 = 0 ∧ 2 ≤ g.I ∧

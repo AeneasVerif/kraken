@@ -321,7 +321,8 @@ public theorem nat_xor1_mod2 (x : Nat) :
   simp only [Nat.testBit, Nat.shiftRight_zero, Nat.and_one_is_mod] at hb
   have hm2 : x % 2 = 0 ∨ x % 2 = 1 := by omega
   have hm2' : (x ^^^ 1) % 2 = 0 ∨ (x ^^^ 1) % 2 = 1 := by omega
-  rcases hm2 with h0 | h1 <;> rcases hm2' with g0 | g1 <;> simp_all
+  rcases hm2 with hm | hm <;> rcases hm2' with g | g <;>
+    simp [hm, g] at hb ⊢
 
 public theorem list_getLast?_some_eq {α : Type} (xs : List α) (d : α) (hx : 0 < xs.length) :
     xs.getLast? = some (xs.getD (xs.length - 1) d) := by

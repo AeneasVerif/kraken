@@ -10,7 +10,6 @@ public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
-import Kraken.Separation
 
 /-!
 # Shared Poly1 Invariants, Pure Helpers & Focus Lemmas (`Arisca.Proofs.Poly.Poly1Helpers`)
@@ -26,7 +25,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Arisca.Proofs.Poly
 
-open Std
+open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
@@ -135,12 +134,6 @@ private theorem polyEvalIdxOf_congr_coeff {nOut : Nat} {σ : Nat → Bool}
     have hcn := hc n (Nat.lt_succ_self n)
     simp only [termEval, ← hxn, hcn.1, hcn.2]
 
-private theorem termEval_zero_coeff (nOut : Nat) (σ : Nat → Bool) (pool mOff : List (BitVec 32))
-    (cl ch : List (BitVec 64)) (idx : Nat)
-    (hl : cl.getD idx 0#64 = 0#64) (hh : ch.getD idx 0#64 = 0#64) :
-    termEval nOut σ pool mOff cl ch idx = 0#nOut := by
-  simp only [termEval, coeff128, hl, hh]; split <;> simp
-
 public theorem nonBxRangeSum_zero (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
     (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo : Nat) :
     nonBxRangeSum nOut σ pool tm tl th bx nb lo 0 = 0#nOut := rfl
@@ -153,27 +146,6 @@ public theorem nonBxRangeSum_succ (nOut : Nat) (σ : Nat → Bool) (pool tm : Li
          else termEval nOut σ pool tm tl th (lo + len)) := by
   simp only [nonBxRangeSum, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
   split <;> simp
-
-private theorem nonBxRangeSum_add (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
-    (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo a b : Nat) :
-    nonBxRangeSum nOut σ pool tm tl th bx nb lo (a + b) =
-      nonBxRangeSum nOut σ pool tm tl th bx nb lo a +
-        nonBxRangeSum nOut σ pool tm tl th bx nb (lo + a) b := by
-  induction b with
-  | zero => simp [nonBxRangeSum_zero]
-  | succ b ih =>
-    rw [← Nat.add_assoc, nonBxRangeSum_succ, nonBxRangeSum_succ, ih, BitVec.add_assoc,
-      show lo + (a + b) = lo + a + b by omega]
-
-private theorem nonBxRangeSum_split_one (nOut : Nat) (σ : Nat → Bool) (pool tm : List (BitVec 32))
-    (tl th : List (BitVec 64)) (bx : List (BitVec 32)) (nb lo len : Nat) :
-    nonBxRangeSum nOut σ pool tm tl th bx nb lo (len + 1) =
-      (if (bx.take nb).any (fun x => x.toNat == lo) then 0#nOut
-       else termEval nOut σ pool tm tl th lo) +
-      nonBxRangeSum nOut σ pool tm tl th bx nb (lo + 1) len := by
-  have h := nonBxRangeSum_add nOut σ pool tm tl th bx nb lo 1 len
-  rw [Nat.add_comm 1 len] at h
-  rw [h, nonBxRangeSum_succ, nonBxRangeSum_zero, BitVec.zero_add, Nat.add_zero]
 
 public theorem strictIncBelow.any_eq {bx : List (BitVec 32)} {nb n bp cur : Nat}
     (hinc : strictIncBelow bx nb n) (hnb : nb ≤ bx.length)
@@ -209,19 +181,6 @@ public theorem strictIncBelow.any_eq {bx : List (BitVec 32)} {nb n bp cur : Nat}
   · rintro ⟨hbp, hpeq⟩
     have hbp' : bp < nb := of_decide_eq_true hbp
     exact ⟨bx.getD bp 0#32, ⟨bp, hbp', (getD_eq_getElem bx 0#32 (by omega)).symm⟩, hpeq⟩
-
-private theorem nonBxRangeSum_eq_polyEval_of_none {nOut : Nat} {σ : Nat → Bool}
-    {pool tm : List (BitVec 32)} {tl th : List (BitVec 64)}
-    {bx : List (BitVec 32)} {nb lo len : Nat}
-    (hnone : ∀ t < len, (bx.take nb).any (fun x => x.toNat == lo + t) = false) :
-    nonBxRangeSum nOut σ pool tm tl th bx nb lo len =
-      polyEvalRange nOut σ pool tm tl th lo len := by
-  induction len with
-  | zero => rfl
-  | succ len ih =>
-    rw [nonBxRangeSum_succ, polyEvalRange_succ, ih (fun t ht => hnone t (Nat.lt_succ_of_lt ht)),
-      hnone len (Nat.lt_succ_self len)]
-    rfl
 
 private theorem list_nodup_filter {α : Type} (p : α → Bool) :
     ∀ {l : List α}, l.Nodup → (l.filter p).Nodup
@@ -297,6 +256,84 @@ public theorem monoTotalWords_le_of_nodup {pool qm ix : List (BitVec 32)} {k qn 
     simp only [List.filter_cons]
     split <;> simp [List.map_cons, List.sum_cons] <;> omega
 
+public theorem u8PadTail_unfold (p : BitVec 64) (xs : List (BitVec 8)) :
+    arrayPad i8 p xs =
+      (array (t := i8) p xs ⋆
+       region (p + BitVec.ofNat 64 xs.length) (align8 xs.length - xs.length)) := by
+  simp only [arrayPad, SlabSeg.ofArrayAlign8, SlabSeg.ofArray, Ty.bytes, Ty.size]
+  rw [show (8 + 7) / 8 = 1 from rfl, Nat.one_mul]
+
+public theorem sep_pingpong {α : Type} (F : Nat → α → Mem 64 → Prop)
+    {c : Nat} (hc : c < 2) (x0 x1 : α) :
+    (F 0 x0 ⋆ F 1 x1) =
+      (F c (if c = 0 then x0 else x1) ⋆ F (1 - c) (if c = 0 then x1 else x0)) := by
+  rcases (by omega : c = 0 ∨ c = 1) with rfl | rfl <;> simp [sep_comm]
+
+public theorem ite_zero_self {α : Type} (c : Nat) (x a b : α) :
+    (if c = 0 then (if c = 0 then x else a) else (if c = 0 then b else x)) = x := by
+  split <;> rfl
+
+public theorem ite_zero_other {α : Type} (c : Nat) (x a b : α) :
+    (if c = 0 then (if c = 0 then a else x) else (if c = 0 then x else b)) =
+      (if c = 0 then a else b) := by
+  split <;> rfl
+
+public theorem tMem_pingpong_pool (s : ArCtxState) {pc : Nat} (hpc : pc < 2)
+    (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
+    (pool0 pool1 : List (BitVec 32)) :
+    tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 =
+      (array (t := i32) (s.pool.getD pc 0#64) (if pc = 0 then pool0 else pool1) ⋆
+       u32PadTail (s.pool.getD pc 0#64) (if pc = 0 then pool0 else pool1).length ⋆
+       arrayPad i32 (s.pool.getD (1 - pc) 0#64) (if pc = 0 then pool1 else pool0) ⋆
+       arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
+       array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
+       arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
+       array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1) := by
+  have hP := sep_pingpong (fun i p => arrayPad i32 (s.pool.getD i 0#64) p) hpc pool0 pool1
+  have h0 : tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 =
+      (arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ arrayPad i32 (s.pool.getD 1 0#64) pool1) ⋆
+      (arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
+       array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
+       arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
+       array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1) := by fperm [tMem]
+  rw [h0, hP, arrayPad_u32_unfold (s.pool.getD pc 0#64)]; fperm
+
+public theorem tMem_pingpong (s : ArCtxState) {pc tc : Nat} (hpc : pc < 2) (htc : tc < 2)
+    (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
+    (pool0 pool1 : List (BitVec 32)) :
+    tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 =
+      (array (t := i32) (s.pool.getD pc 0#64) (if pc = 0 then pool0 else pool1) ⋆
+       array (t := i32) (s.pool.getD (1 - pc) 0#64) (if pc = 0 then pool1 else pool0) ⋆
+       array (t := i32) (s.tm.getD tc 0#64) (if tc = 0 then tm0 else tm1) ⋆
+       array64 (s.ts.getD tc 0#64) (if tc = 0 then ts0 else ts1) ⋆
+       array64 (s.tl.getD tc 0#64) (if tc = 0 then tl0 else tl1) ⋆
+       array64 (s.th.getD tc 0#64) (if tc = 0 then th0 else th1) ⋆
+       array (t := i32) (s.tm.getD (1 - tc) 0#64) (if tc = 0 then tm1 else tm0) ⋆
+       array64 (s.ts.getD (1 - tc) 0#64) (if tc = 0 then ts1 else ts0) ⋆
+       array64 (s.tl.getD (1 - tc) 0#64) (if tc = 0 then tl1 else tl0) ⋆
+       array64 (s.th.getD (1 - tc) 0#64) (if tc = 0 then th1 else th0) ⋆
+       u32PadTail (s.pool.getD pc 0#64) (if pc = 0 then pool0 else pool1).length ⋆
+       u32PadTail (s.pool.getD (1 - pc) 0#64) (if pc = 0 then pool1 else pool0).length ⋆
+       u32PadTail (s.tm.getD tc 0#64) (if tc = 0 then tm0 else tm1).length ⋆
+       u32PadTail (s.tm.getD (1 - tc) 0#64) (if tc = 0 then tm1 else tm0).length) := by
+  let FT (i : Nat) (x : List (BitVec 32) × List (BitVec 64) × List (BitVec 64) ×
+      List (BitVec 64)) : Mem 64 → Prop :=
+    arrayPad i32 (s.tm.getD i 0#64) x.1 ⋆ array64 (s.ts.getD i 0#64) x.2.1 ⋆
+    array64 (s.tl.getD i 0#64) x.2.2.1 ⋆ array64 (s.th.getD i 0#64) x.2.2.2
+  have hT := sep_pingpong FT htc (tm0, ts0, tl0, th0) (tm1, ts1, tl1, th1)
+  have hP := sep_pingpong (fun i p => arrayPad i32 (s.pool.getD i 0#64) p) hpc pool0 pool1
+  have h0 : tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 =
+      (FT 0 (tm0, ts0, tl0, th0) ⋆ FT 1 (tm1, ts1, tl1, th1)) ⋆
+      (arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ arrayPad i32 (s.pool.getD 1 0#64) pool1) := by
+    dsimp only [tMem, FT]; simp only [sep_assoc]
+  have hIf1 : (if tc = 0 then (tm0, ts0, tl0, th0) else (tm1, ts1, tl1, th1)) =
+      (if tc = 0 then tm0 else tm1, if tc = 0 then ts0 else ts1,
+       if tc = 0 then tl0 else tl1, if tc = 0 then th0 else th1) := by split <;> rfl
+  have hIf2 : (if tc = 0 then (tm1, ts1, tl1, th1) else (tm0, ts0, tl0, th0)) =
+      (if tc = 0 then tm1 else tm0, if tc = 0 then ts1 else ts0,
+       if tc = 0 then tl1 else tl0, if tc = 0 then th1 else th0) := by split <;> rfl
+  rw [h0, hT, hP, hIf1, hIf2]; simp only [FT, arrayPad_u32_unfold]; fperm
+
 public theorem tqMem_focus_ix (s : ArCtxState)
     (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
     (pool0 pool1 qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
@@ -321,41 +358,17 @@ public theorem tqMem_focus_ix (s : ArCtxState)
             (if s.pc.toNat = 0 then pool0 else pool1) ⋆
            array (t := i32) s.qm qm ⋆ array64 s.ql ql' ⋆ array64 s.qh qh' ⋆
            array (t := i32) s'.ix ix' ⋆ array (t := i32) s'.ix2 ix2' ⋆ rest)) := by
-  have hpc' : s.pc = 0#32 ∨ s.pc = 1#32 := bv32_lt2_cases hpc
-  have hu := arrayPad_u32_unfold
-  rcases hpc' with h0 | h1
-  · refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      arrayPad i32 (s.pool.getD 1 0#64) pool1 ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail s.qm qm.length ⋆
-      array64 s.qs qs ⋆ u32PadTail s.ix ix.length ⋆ u32PadTail s.ix2 ix2.length ⋆
-      arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
-      arrayPad i8 s.vq_skip vqSkip,
-      by simp only [tMem, qMem, h0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          ↓reduceIte, hu]; sep_perm,
-      fun s' ql' qh' ix' ix2' htm hts htl hth hpool hqm hqs hql hqh hbx hvqo hvq hvqs hix => by
-        rcases hix with ⟨hi1, hi2, hl1, hl2⟩ | ⟨hi1, hi2, hl1, hl2⟩ <;>
-        · simp only [tMem, qMem, h0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-            ↓reduceIte, hu, htm, hts, htl, hth, hpool, hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs,
-            hi1, hi2, hl1, hl2]; sep_perm⟩
-  · refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail s.qm qm.length ⋆
-      array64 s.qs qs ⋆ u32PadTail s.ix ix.length ⋆ u32PadTail s.ix2 ix2.length ⋆
-      arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
-      arrayPad i8 s.vq_skip vqSkip,
-      by simp only [tMem, qMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
-      fun s' ql' qh' ix' ix2' htm hts htl hth hpool hqm hqs hql hqh hbx hvqo hvq hvqs hix => by
-        rcases hix with ⟨hi1, hi2, hl1, hl2⟩ | ⟨hi1, hi2, hl1, hl2⟩ <;>
-        · simp only [tMem, qMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-            show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts, htl, hth, hpool,
-            hqm, hqs, hql, hqh, hbx, hvqo, hvq, hvqs, hi1, hi2, hl1, hl2]; sep_perm⟩
+  refine ⟨_, by
+    rw [tMem_pingpong_pool s hpc]; dsimp only [qMem]
+    rw [arrayPad_u32_unfold s.qm, arrayPad_u32_unfold s.ix, arrayPad_u32_unfold s.ix2]; fperm, ?_⟩
+  intro s' ql' qh' ix' ix2' htm hts htl hth hpool hqm hqs hql hqh hbx hvqo hvq hvqs hix
+  simp only [tMem, htm, hts, htl, hth, hpool]
+  change (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ _) = _
+  rw [tMem_pingpong_pool s hpc]; dsimp only [qMem]
+  rcases hix with ⟨hi1, hi2, hl1, hl2⟩ | ⟨hi1, hi2, hl1, hl2⟩ <;>
+  · rw [hqm, hqs, hql, hqh, hi1, hi2, hbx, hvqo, hvq, hvqs,
+      arrayPad_u32_unfold s.qm, arrayPad_u32_unfold s.ix, arrayPad_u32_unfold s.ix2, hl1, hl2]
+    fperm
 
 private theorem merge_chunk_perm {aArr bArr : List (BitVec 32)} {lo p q o mid hi : Nat}
     (_hlo : lo ≤ p) (_hp : p ≤ mid) (_hmid : mid ≤ q) (_hq : q ≤ hi)
@@ -534,14 +547,6 @@ public theorem ins_e_val {qn i2 : BitVec 32} (hi2_lt : i2.toNat < qn.toNat)
   · have hge : ¬ qn.toNat - i2.toNat < 16 := by
       simpa [BitVec.lt_def, hsub, show (16#32 : BitVec 32).toNat = 16 from rfl] using h
     simp only [h, ↓reduceIte, hadd]; omega
-
-private theorem merge_w_loop_bounds {qn : BitVec 32} {w : BitVec 64}
-    (hw_lo : 16 ≤ w.toNat) (hw_lt : w.toNat < qn.toNat) (hq32 : qn.toNat + 16 < 2 ^ 32) :
-    2 * w.toNat < 2 ^ 64 ∧ (w <<< 1#64).toNat = 2 * w.toNat ∧
-      (w <<< 1#64).toNat ≤ 2 * max 16 qn.toNat := by
-  have hlt : 2 * w.toNat < 2 ^ 64 := by omega
-  have h1 : (w <<< 1#64).toNat = 2 * w.toNat := by wnf_omega
-  exact ⟨hlt, h1, by omega⟩
 
 public theorem merge_slice_bounds {qn : BitVec 32} {lo w : BitVec 64}
     (hlo_lt : lo.toNat < qn.toNat) (hw_bd : w.toNat ≤ 2 * max 16 qn.toNat)

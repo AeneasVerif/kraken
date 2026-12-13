@@ -355,7 +355,9 @@ private theorem dyn_checks_sound (Γ : T.Env) {cx : BitVec 64} {s0 : ArCtxState}
       ChecksEq r32 s0 cap p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15 p16 p17 p18 p19 p20
         p21 p22 p23 p24 p25 p26 p27 p28 p29 p30 p31 tp31 ∧
       (bytes cx r32.toBytes ⋆ R) m :=
-    ⟨_, by unfold ChecksEq; rfl, sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm⟩
+    ⟨_, by unfold ChecksEq; rfl, by
+      sep_frame hm
+      exact fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2⟩
   clear hm
   delta dynChecksExpr
   sym =>

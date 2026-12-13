@@ -287,7 +287,7 @@ public theorem netTablesMem_unpack {s : ArCtxState}
        u32PadTail s.rule_n ruleN.length ⋆ u32PadTail s.partner partnerArr.length ⋆
        arrayPad i8 s.flipped flippedArr ⋆ arrayPad i32 s.in_net inNetArr ⋆
        arrayPad i32 s.out_ref outRefArr) := by
-  simp only [netTablesMem, arrayPad_u32_unfold]; sep_perm
+  simp only [netTablesMem, arrayPad_u32_unfold]; fperm
 
 public theorem gateScratchMem_unpack {s : ArCtxState} {stkN stkP memoN : List (BitVec 32)}
     {memoV dense : List (BitVec 64)} {gsy : List (BitVec 32)} {gcl gch : List (BitVec 64)} :
@@ -295,7 +295,7 @@ public theorem gateScratchMem_unpack {s : ArCtxState} {stkN stkP memoN : List (B
       (arrayPad i32 s.stk_n stkN ⋆ arrayPad i32 s.stk_p stkP ⋆ arrayPad i32 s.memo_n memoN ⋆
        array64 s.memo_v memoV ⋆ array64 s.dense dense ⋆ array (t := i32) s.gsy gsy ⋆
        array64 s.gcl gcl ⋆ array64 s.gch gch ⋆ u32PadTail s.gsy gsy.length) := by
-  simp only [gateScratchMem, arrayPad_u32_unfold]; sep_perm
+  simp only [gateScratchMem, arrayPad_u32_unfold]; fperm
 
 public theorem array64_split_16 {p : BitVec 64} {xs : List (BitVec 64)} (h : 16 ≤ xs.length) :
     array64 p xs = (array64 p (xs.take 16) ⋆ array64 (p + 128#64) (xs.drop 16)) := by
@@ -321,21 +321,10 @@ public theorem dense_split8 (p : BitVec 64) (dense : List (BitVec 64)) (hd : 128
   refine ⟨by simp; omega, by simp; omega, by simp; omega, by simp; omega, by simp; omega,
     by simp; omega, by simp; omega, by simp; omega, ?_⟩
   rw [array64_split_16 (by omega)]
-  rw [array64_split_16 (p := p + 128#64) (xs := dense.drop 16) (by simp; omega), List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64) (xs := dense.drop (16 + 16)) (by simp; omega),
-    List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64) (xs := dense.drop (16 + 16 + 16))
-    (by simp; omega), List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64 + 128#64)
-    (xs := dense.drop (16 + 16 + 16 + 16)) (by simp; omega), List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64 + 128#64 + 128#64)
-    (xs := dense.drop (16 + 16 + 16 + 16 + 16)) (by simp; omega), List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64 + 128#64 + 128#64 + 128#64)
-    (xs := dense.drop (16 + 16 + 16 + 16 + 16 + 16)) (by simp; omega), List.drop_drop]
-  rw [array64_split_16 (p := p + 128#64 + 128#64 + 128#64 + 128#64 + 128#64 + 128#64 + 128#64)
-    (xs := dense.drop (16 + 16 + 16 + 16 + 16 + 16 + 16)) (by simp; omega), List.drop_drop]
+  iterate 7 (rw [array64_split_16 (p := _ + 128#64) (xs := dense.drop _) (by simp; omega),
+    List.drop_drop])
   simp only [Nat.reduceAdd, BitVec.add_assoc, BitVec.reduceAdd]
-  sep_perm
+  fperm
 
 public theorem dense_merge8 (p : BitVec 64) (d0 d1 d2 d3 d4 d5 d6 d7 dRest : List (BitVec 64))
     (h0 : d0.length = 16) (h1 : d1.length = 16) (h2 : d2.length = 16) (h3 : d3.length = 16)
@@ -347,23 +336,9 @@ public theorem dense_merge8 (p : BitVec 64) (d0 d1 d2 d3 d4 d5 d6 d7 dRest : Lis
      array64 (p + 768#64) d6 ⋆ array64 (p + 896#64) d7 ⋆ array64 (p + 1024#64) dRest) =
       array64 p dense' := by
   refine ⟨by simp [h0, h1, h2, h3, h4, h5, h6, h7]; omega, ?_⟩
-  simp only [List.append_assoc]
-  rw [array64_append, h0, show p + BitVec.ofNat 64 (8 * 16) = p + 128#64 from rfl]
-  rw [array64_append, h1, BitVec.add_assoc,
-    show (128#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 256#64 from by decide]
-  rw [array64_append, h2, BitVec.add_assoc,
-    show (256#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 384#64 from by decide]
-  rw [array64_append, h3, BitVec.add_assoc,
-    show (384#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 512#64 from by decide]
-  rw [array64_append, h4, BitVec.add_assoc,
-    show (512#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 640#64 from by decide]
-  rw [array64_append, h5, BitVec.add_assoc,
-    show (640#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 768#64 from by decide]
-  rw [array64_append, h6, BitVec.add_assoc,
-    show (768#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 896#64 from by decide]
-  rw [array64_append, h7, BitVec.add_assoc,
-    show (896#64 : BitVec 64) + BitVec.ofNat 64 (8 * 16) = 1024#64 from by decide]
-  sep_perm
+  simp only [List.append_assoc, array64_append, h0, h1, h2, h3, h4, h5, h6, h7,
+    BitVec.add_assoc, Nat.reduceMul, BitVec.reduceAdd]
+  fperm
 
 public theorem monoTotalWords_drop_le {pool rsM : List (BitVec 32)} {off cnt n : Nat}
     (h : off + cnt ≤ n) :
@@ -455,6 +430,6 @@ public theorem rs_split_at {s : ArCtxState} {rsM : List (BitVec 32)} {rsL rsH : 
   rw [array_append, array64_append, array64_append]
   simp only [List.length_take_of_le hm, List.length_take_of_le hl, List.length_take_of_le hh,
     Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd]
-  sep_perm
+  fperm
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

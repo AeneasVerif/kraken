@@ -176,7 +176,10 @@ private theorem arisca_wslab_entry_eventually_abi
       ariscaNvEnv_inlNoExit k₀ hc hu aigPtr aigLen artPtr artLen workPtr workCap
       hspec s ra R h0 h1 h2 h3 h4 h5 hsp hmem)
   rintro st ⟨hpc, hcs, hsp', m', ⟨hret, hm'⟩, hdmem⟩
-  exact ⟨hpc, hret, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem⟩
+  have hpost : ∀ m0, Eq m' m0 →
+      (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆ region workPtr workLen) m0 :=
+    fun _ e => e ▸ hm'
+  exact ⟨hpc, hret, hcs, hsp', by sep_frame hdmem using [hpost]⟩
 
 private theorem arisca_wslab_run_nv_abi
     (cert : LinkedCert A.T A.L A.lt A.hcl ariscaModule [] [] 0 2048)
@@ -221,9 +224,13 @@ private theorem arisca_wslab_run_nv_abi
     (A.assignArgs_i64 6 (by decide)) hspec ?_ A.maxStack_ge
   rintro st (⟨hpc, ⟨r, ⟨⟩⟩, m', ⟨hret, hm'⟩, hrets, hdmem⟩ | ⟨_, _, _, _, hx, _⟩)
   · rw [← A.retGpr_eq_of_retsIn hrets] at hret
-    exact ⟨hpc, hret,
-      sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex)
-        (sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem)⟩
+    have hpost : ∀ m0, Eq m' m0 → (bytes ariscaNvAigPtr nvAigBytes ⋆
+        bytes ariscaNvArtPtr nvArtBytes ⋆ region ariscaNvWorkPtr ariscaNvWorkCap.toNat) m0 :=
+      fun _ e => e ▸ hm'
+    have hexit : ∀ m0, A.T.Exit A.init.sp0 (cert.bound "arisca_check_bytes") m0 →
+        A.initExitFrame (cert.bound "arisca_check_bytes") m0 :=
+      fun _ hex => A.initExitFrame_of_exit hex
+    exact ⟨hpc, hret, by sep_frame hdmem using [hpost, hexit]⟩
   · exact hx.elim
 
 end AbiSlab

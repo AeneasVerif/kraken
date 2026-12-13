@@ -192,18 +192,22 @@ private theorem wp_ar_next_word_bytes {Γ : LeanQbe.T.Env}
         change (r.pos + 1).toNat = _
         simp only [hr_pos, BitVec.toNat_add, BitVec.toNat_ofNat,
           show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)])
-      have hm1 : (arCtxMem cx { s with pos := s.pos + 1 } ⋆ (bytes r.art artBytes ⋆ R)) m' := by
-        fperm hm'
-      have hm_b := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm1
+      have hm_b : (bytes cx ({ s with pos := s.pos + 1 }).toArCtx.toBytes ⋆
+          (bytes r.art artBytes ⋆ R)) m' := by
+        have hconv : ∀ m0, arCtxMem cx { s with pos := s.pos + 1 } m0 →
+            bytes cx ({ s with pos := s.pos + 1 }).toArCtx.toBytes m0 :=
+          fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2
+        sep_frame hm' using [hconv]
       rw [← toArCtx_set_pos, toArCtx_toArCtxState, hpos1] at hm_b
       exact ⟨hpos_nat ▸ hlt, hpos_nat ▸ hv, hm_b⟩
     · simp only [hlt, ↓reduceIte] at hif; exact absurd hok (by rw [hif.1]; decide)
   · by_cases hlt : s.pos.toNat < s.nw.toNat <;> simp only [hlt, ↓reduceIte] at hif
     · exact absurd hok (by rw [hif.1]; decide)
     · rcases hif with ⟨_, _, rfl⟩
-      have hm1 : (arCtxMem cx s ⋆ (bytes r.art artBytes ⋆ R)) m' := by
-        fperm hm'
-      have hm_b := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm1
+      have hm_b : (bytes cx s.toArCtx.toBytes ⋆ (bytes r.art artBytes ⋆ R)) m' := by
+        have hconv : ∀ m0, arCtxMem cx s m0 → bytes cx s.toArCtx.toBytes m0 :=
+          fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2
+        sep_frame hm' using [hconv]
       rw [toArCtx_toArCtxState] at hm_b; exact ⟨hpos_nat ▸ hlt, hm_b⟩
 
 /-- Direct `bytes cx (rBase.set_pos k).toBytes` step when `k < rBase.nw.toNat` is known. -/
@@ -268,7 +272,13 @@ private theorem ar_aalloc_bytes_step (Γ : LeanQbe.T.Env)
   refine ar_aalloc_seq_step Γ hAlloc (s := s) (baseTop := baseTop) (R := R)
     (hsw ▸ hwpos) (hsw ▸ hswl ▸ hfit) (hst ▸ hbase) (hst ▸ hswl ▸ htop) hm_s ?_
   intro ret newTop m' hb ht hstep hm'
-  have hm_b0 := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm'
+  have hm_b0 : (bytes cx ({ s with top := newTop }).toArCtx.toBytes ⋆
+      (region (s.w + BitVec.ofNat 64 baseTop) (newTop.toNat - baseTop) ⋆
+        (region (s.w + newTop) (s.wlen.toNat - newTop.toNat) ⋆ R))) m' := by
+    have hconv : ∀ m0, arCtxMem cx { s with top := newTop } m0 →
+        bytes cx ({ s with top := newTop }).toArCtx.toBytes m0 :=
+      fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2
+    sep_frame hm' using [hconv]
   rw [← toArCtx_set_top, toArCtx_toArCtxState, hsw, hswl] at hm_b0
   exact hk ret newTop m' hb (hswl ▸ ht) (hsw ▸ hst ▸ hstep) hm_b0
 
@@ -979,7 +989,8 @@ private theorem art_build_true_post (P : ArtPreCtx) (H : ArtHdrSt P)
       netTablesMem sFin bC roC rnC pC fC inC ouC ⋆
       gateScratchMem sFin stkN stkP memoN memoV dense gsy gcl gch ⋆
       region (sFin.w + sFin.top) (sFin.wlen.toNat - sFin.top.toNat) ⋆
-      bytes P.art P.artBytes ⋆ P.R) mC := by fperm hm_fin0
+      bytes P.art P.artBytes ⋆ P.R) mC := by
+    fperm [aigArraysMem, netTablesMem, gateScratchMem] hm_fin0
   obtain ⟨hs2_w, hs2_wl, hs2_art, hs2_nw, hs2_M, hs2_I, hs2_A, hs2_O, hs2_spec, hs2_nin,
       hs2_nout, hs2_nnets, hs2_top, hptop, htn, hqn, hpc, htc, hcnr⟩ :
       s2.w = P.s.w ∧ s2.wlen = P.s.wlen ∧ s2.art = P.art ∧ s2.nw = P.art_len >>> 2 ∧
@@ -1120,7 +1131,7 @@ private theorem art_loops_chain_wp (Γ : LeanQbe.T.Env) (hNW : Γ.Has "ar_next_w
     dsimp only [padTail, aigArraysMem, netTablesMem]
     simp only [fc_arrayPad, Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd, Nat.one_mul,
       P.hrep.olit_len, lb, lro, lrn, lp, lf, lin, lou]
-    sep_perm
+    fperm
   obtain ⟨hr2_art, hr2_spec, hr2_nin, hr2_nout, hr2_nnets, hr2_nw, hr2_M, hr2_w, hr2_wl, hr2_pos,
       hb_p, hro_p, hrn_p, hp_p, hf_p, hin_p, hou_p, hol_p⟩ :
       r2.art = P.art ∧ r2.spec = H.h2 ∧ r2.n_in = H.h3 ∧ r2.n_out = H.h4 ∧ r2.n_nets = H.h5 ∧
@@ -1716,8 +1727,9 @@ private theorem ar_parse_art_header_and_tables_wp_core (Γ : LeanQbe.T.Env)
       haig_ptr, hol_ptr, hrep, hM_le, ⟨hM_eq, hI_eq, hA_eq, hO_eq⟩, ⟨hrn0, hrpt0, hrc0, hrpc0⟩,
       hart_len, hart_fit, hQ⟩
   exact art_entry_wp Γ hNW hAlloc P (by
-    have h1 := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2) hm0
-    dsimp only [P, ArtPreCtx.framePre]; fperm h1)
+    have hconv : ∀ m0, arCtxMem cx s m0 → bytes cx s.toArCtx.toBytes m0 :=
+      fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2
+    dsimp only [P, ArtPreCtx.framePre]; sep_frame hm0 using [hconv])
 
 /-- WP soundness proof for `ar_parse_art_header_and_tables` against
 `arParseArtHeaderAndTablesSpec`. -/

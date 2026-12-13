@@ -65,7 +65,7 @@ private theorem arCtxTree_eval_eq_slab (cx : BitVec 64) (s : ArCtxState) (hl : A
   simp only [arCtxTree, SepTree.eval, SlabChain.eval, arCtxSegs,
     SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofCell, Ty.bytes, Ty.size,
     ptr_add_ofNat, Nat.reduceAdd, Nat.reduceMul, BitVec.ofNat_eq_ofNat, sep_emp]
-  sep_perm
+  fperm
 
 public theorem arCtxMem_to_region {cx : BitVec 64} {s : ArCtxState} {m : Mem 64}
     (hm : arCtxMem cx s m) : region cx 776 m := by
@@ -335,10 +335,6 @@ public theorem arCtxMem_eq_bytes {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLe
   exact propext ⟨fun h => (arCtxTree_eval_eq_bytes cx s hl ▸ h.2),
     fun h => ⟨hl, arCtxTree_eval_eq_bytes cx s hl ▸ h⟩⟩
 
-private theorem arCtxMem_eq_At {cx : BitVec 64} {s : ArCtxState} (hl : ArCtxLengthsOk s) :
-    arCtxMem cx s = Eq (s.toArCtx.At cx) :=
-  arCtxMem_eq_bytes hl
-
 public theorem arCtxMem_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=
   (sep_pure_l.mp hm).1
@@ -350,12 +346,5 @@ public theorem arCtxMem_to_bytes_rule (cx : BitVec 64) (s : ArCtxState) (m : Mem
 public theorem arCtxMem_of_bytes_rule (cx : BitVec 64) (s : ArCtxState) (hl : ArCtxLengthsOk s)
     (m : Mem 64) (hm : bytes cx s.toArCtx.toBytes m) : arCtxMem cx s m :=
   (congrFun (arCtxMem_eq_bytes hl) m).mpr hm
-
-private theorem region_to_arCtxMem {cx : BitVec 64} {m : Mem 64} (hm : region cx 776 m) :
-    ∃ s : ArCtxState, arCtxMem cx s m := by
-  obtain ⟨r, hr⟩ := ArCtx.of_region hm
-  refine ⟨toArCtxState r, ?_⟩
-  rw [arCtxMem_eq_bytes (arCtxLengthsOk_toArCtxState r), toArCtx_toArCtxState]
-  exact hr
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib
