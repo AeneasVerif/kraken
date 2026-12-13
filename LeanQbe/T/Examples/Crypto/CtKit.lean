@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.OpsLemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared DOIT Constant-Time Proof Kit (`LeanQbe.T.Examples.Crypto.CtKit`)
@@ -26,6 +27,7 @@ set_option autoImplicit false
 public section
 namespace LeanQbe.T.Examples.Crypto.CtKit
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Per-Opcode `OpCode.isDoitSafe` Equations (Zero 67-Arm Matcher Synthesis) -/
 
@@ -328,7 +330,7 @@ theorem region_slice (a : BitVec 64) {off slice len : Nat}
         region (a + BitVec.ofNat 64 (off + slice)) (len - off - slice) := by
     rw [region_split (by omega), BitVec.add_assoc, ← BitVec.ofNat_add]
   rw [show off + (len - off) = len by omega] at hs1
-  rw [show slice + (len - off - slice) = len - off by omega] at hs2; rw [hs1, hs2]; ac_rfl
+  rw [show slice + (len - off - slice) = len - off by omega] at hs2; rw [hs1, hs2]; sep_perm
 
 theorem load_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hb : (Ty.bits (8 * b)).bytes ≤ 2 ^ 64)
@@ -336,7 +338,7 @@ theorem load_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
     ∃ v : BitVec (8 * b), loadVal m (.bits (8 * b)) (base + BitVec.ofNat 64 off) = some v := by
   rw [region_slice base hoff hlen] at hm
   have hmC := sep_mono (fun _ hf => region_to_cell_bits (b := b) hf)
-    (sep_ac hm : (region (base + BitVec.ofNat 64 off) b ⋆
+    (by fperm hm : (region (base + BitVec.ofNat 64 off) b ⋆
       (region base off ⋆ region (base + BitVec.ofNat 64 (off + b)) (len - off - b) ⋆ R)) m)
   rw [sep_ex_l] at hmC; obtain ⟨v, hv⟩ := hmC; exact ⟨v, loadVal_cell (t := .bits (8 * b)) hb hv⟩
 theorem store_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
@@ -346,7 +348,7 @@ theorem store_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
       (region base len ⋆ R) (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) := by
   have hsp := region_slice base hoff hlen; have hmS := hm; rw [hsp] at hmS
   have hmC := sep_mono (fun _ hf => region_to_cell_bits (b := b) hf)
-    (sep_ac hmS : (region (base + BitVec.ofNat 64 off) b ⋆
+    (by fperm hmS : (region (base + BitVec.ofNat 64 off) b ⋆
       (region base off ⋆ region (base + BitVec.ofNat 64 (off + b)) (len - off - b) ⋆ R)) m)
   rw [sep_ex_l] at hmC; obtain ⟨_, hv0⟩ := hmC
   obtain ⟨hok, hm1⟩ := store_cell (t := .bits (8 * b)) v hb hv0
@@ -356,7 +358,7 @@ theorem store_region_bits {b : Nat} {base : BitVec 64} {len off : Nat}
     sep_mono (fun _ hf => cell_to_region (b := b) hf) hm1
   have hmM : ((region base off ⋆ region (base + BitVec.ofNat 64 off) b ⋆
       region (base + BitVec.ofNat 64 (off + b)) (len - off - b)) ⋆ R)
-      (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) := sep_ac hmR
+      (storeMem m (.bits (8 * b)) (base + BitVec.ofNat 64 off) v) := by fperm hmR
   rw [← hsp] at hmM; exact ⟨hok, hmM⟩
 theorem wpGen_ct_store_at {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {b : Nat} {base : BitVec 64}
@@ -442,6 +444,42 @@ theorem wp_and_ct_conj_false {Γ_fn : Env} {Γ_ct : WpEnvG LeakTrace}
   Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
     (fun _ _ _ _ _ _ _ _ h => h) hf (fun _ _ _ h => h) (fun _ _ _ _ _ h => h.1)
     (Func.wp_and_ct_conj hf hwp hct)
+
+/-! ## 5. Shared Bit-Swap, Arena Bound, & Prefix Read-Back Helpers -/
+
+protected theorem pow40_lt_pow64 : 2 ^ 40 < 2 ^ 64 := by decide
+
+protected theorem loadBytes_sep_append_At {m' : Mem 64} {p : BitVec 64}
+    {outBs tailBs : List UInt8} {R : Mem 64 → Prop}
+    (hlen : outBs.length + tailBs.length ≤ 2 ^ 64)
+    (hm' : (Eq ((outBs ++ tailBs).At p) ⋆ R) m') :
+    m'.loadBytes p outBs.length = some outBs := by
+  rw [eq_append_At p outBs tailBs hlen] at hm'
+  exact loadBytes_sep_At (by omega : outBs.length ≤ 2 ^ 64)
+    (by fperm hm' : (Eq (outBs.At p) ⋆ (Eq (tailBs.At (p + BitVec.ofNat 64 outBs.length)) ⋆ R)) m')
+
+protected theorem list_sum2_le {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
+    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length ≤ (xs.map List.length).sum := by
+  rcases xs with _ | ⟨_, _ | ⟨_, _⟩⟩ <;> simp at h ⊢
+
+protected theorem list_sum3_le {xs : List (List UInt8)} (h : 3 ≤ xs.length) :
+    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length + (xs[2]'(by omega)).length ≤
+      (xs.map List.length).sum := by
+  rcases xs with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩ <;> simp at h ⊢; omega
+
+protected theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) (n : Nat) :
+    ∀ (j : Nat), j < 8 * n →
+      (bswapBits.go x n).getLsbD j = x.getLsbD (8 * (n - 1 - j / 8) + j % 8) := by
+  induction n with
+  | zero => intro _ hj; exact absurd hj (by omega)
+  | succ n ih =>
+    intro j hj
+    simp only [bswapBits.go, BitVec.getLsbD_cast, BitVec.getLsbD_append]
+    by_cases h8 : j < 8
+    · simp only [h8, ↓reduceIte, BitVec.getLsbD_extractLsb', decide_true, Bool.true_and]
+      congr 1; omega
+    · simp only [h8, ↓reduceIte, ih (j - 8) (by omega)]
+      congr 1; omega
 
 end LeanQbe.T.Examples.Crypto.CtKit
 end

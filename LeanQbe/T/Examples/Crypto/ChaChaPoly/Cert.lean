@@ -9,7 +9,9 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Examples.Crypto.ChaChaPoly.Proofs
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -35,6 +37,7 @@ namespace LeanQbe.T.Examples.Crypto.ChaChaPoly
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & Exported Symbols -/
 
@@ -49,42 +52,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
   , "aead_chacha20_poly1305_seal"
   , "aead_chacha20_poly1305_open" ]
 
-/-! ## 2. Arena Unpacking & Output Read-Back Helpers -/
-
-private theorem maxArena_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := by
-  unfold maxNativeArenaBytes
-  exact Nat.pow_lt_pow_right (by decide : 1 < 2) (by decide : 40 < 64)
-
-private theorem arenaReadsOuts_prefix_at {m' : Mem 64} {p : BitVec 64}
-    {scrInit outBs tailBs : List UInt8} {R : Mem 64 → Prop}
-    (hlen : outBs.length + tailBs.length ≤ 2 ^ 64)
-    (hm' : (Eq ((outBs ++ tailBs).At p) ⋆ R) m') :
-    ArenaReadsOuts m' [(p, scrInit)] #[(0, outBs.length)] #[outBs] := by
-  rw [eq_append_At p outBs tailBs hlen] at hm'
-  have hmOut : (Eq (outBs.At p) ⋆ (Eq (tailBs.At (p + BitVec.ofNat 64 outBs.length)) ⋆ R)) m' :=
-    sep_ac hm'
-  exact ArenaReadsOuts.singleton (by
-    simpa [List.getD] using loadBytes_sep_At (by omega : outBs.length ≤ 2 ^ 64) hmOut)
-
-private theorem arenaReadsOuts_two_scr0 {m' : Mem 64} {p0 p1 : BitVec 64}
-    {s0 s1 outBs : List UInt8} {R : Mem 64 → Prop}
-    (hlen : outBs.length ≤ 2 ^ 64)
-    (hm' : (Eq (outBs.At p0) ⋆ R) m') :
-    ArenaReadsOuts m' [(p0, s0), (p1, s1)] #[(0, outBs.length)] #[outBs] :=
-  ArenaReadsOuts.singleton (by
-    simpa [List.getD] using loadBytes_sep_At hlen hm')
-
-private theorem list_sum2_le {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _⟩⟩ <;> simp at h ⊢
-
-private theorem list_sum3_le {xs : List (List UInt8)} (h : 3 ≤ xs.length) :
-    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length + (xs[2]'(by omega)).length ≤
-      (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _ | ⟨x2, _⟩⟩⟩ <;> simp at h ⊢
-  omega
-
-/-! ## 3. `poly1305_mac` `NativeAbi`, `QbeCallSpec`, and `NativeProc` -/
+/-! ## 2. `poly1305_mac` `NativeAbi`, `QbeCallSpec`, and `NativeProc` -/
 
 @[expose] public def poly1305MacAbi : NativeAbi :=
   NativeAbi.ofArgs #[.scratchPtr 0, .ptr 0, .len 0, .ptr 1, .len 1] #[56] #[(0, 16)]
@@ -107,7 +75,7 @@ public theorem poly1305Mac_callSpec :
       poly1305MacAbi, NativeAbi.ofArgs],
     rfl, fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-  have hmaxLt := maxArena_lt_pow64
+  have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
   have hdom' : poly1305MacAbi.guardDom (fun ins =>
       decide ((ins.toList.map List.length).sum +
         poly1305MacAbi.scratch.toList.sum ≤ maxNativeArenaBytes)) ins = true := hdom
@@ -131,22 +99,23 @@ public theorem poly1305Mac_callSpec :
       have hws0 : ws0 = List.replicate 56 0 := by
         simpa [poly1305MacAbi, NativeAbi.ofArgs] using hscrEq 0 (by decide)
       have htl : 2 ≤ ins.toList.length := by simpa using hins2
-      have hpair := list_sum2_le (xs := ins.toList) htl
+      have hpair := CtKit.list_sum2_le (xs := ins.toList) htl
       have hlen0 : b0.length < 2 ^ 64 := by
         rw [hb0]; change (ins.toList[0]'(by omega)).length < 2 ^ 64; omega
       have hlen1 : b1.length < 2 ^ 64 := by
         rw [hb1]; change (ins.toList[1]'(by omega)).length < 2 ^ 64; omega
       have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, poly1305MacAbi, NativeAbi.ofArgs,
         List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine poly1305Mac_wp _ m _ _
         ⟨ws0, b0, b1, arenaMem inRest, by simp [hws0], hlen0, hlen1, rfl, rfl, hm',
           fun rc tagOut wsTail m' htagL htailL hrc01 hiff hval hmOut => ?_⟩
       have hmOut' : (Eq ((tagOut ++ wsTail).At ps) ⋆
-          (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := sep_ac hmOut
-      have hro := arenaReadsOuts_prefix_at (scrInit := ws0)
-        (le_pow64_of_le64 (by rw [htagL, htailL]; decide)) hmOut'
+          (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by fperm hmOut
+      have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, tagOut.length)] #[tagOut] :=
+        ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At
+          (le_pow64_of_le64 (by rw [htagL, htailL]; decide)) hmOut')
       rw [htagL] at hro
       have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
       have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
@@ -200,7 +169,7 @@ public theorem chacha20Xor_callSpec (msgLen : Nat) :
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    have hmaxLt := maxArena_lt_pow64
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum : (ins.toList.map List.length).sum + (msgLen + 64) ≤ maxNativeArenaBytes := by
       simpa [chacha20XorAbi, NativeAbi.ofArgs] using hex.1
@@ -230,13 +199,13 @@ public theorem chacha20Xor_callSpec (msgLen : Nat) :
           simpa [chacha20XorAbi, NativeAbi.ofArgs] using
             hscrEq 1 (by simp [chacha20XorAbi, NativeAbi.ofArgs])
         have htl : 2 ≤ ins.toList.length := by simpa using hins2
-        have hpair := list_sum2_le (xs := ins.toList) htl
+        have hpair := CtKit.list_sum2_le (xs := ins.toList) htl
         have hlen0 : b0.length < 2 ^ 64 := by
           rw [hb0]; change (ins.toList[0]'(by omega)).length < 2 ^ 64; omega
         have hlen1 : b1.length < 2 ^ 64 := by omega
         have hm' : (Eq (out0.At ps0) ⋆ Eq (ks0.At ps1) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆
             arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
         simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, chacha20XorAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine chacha20Xor_wp _ m _ _
@@ -245,10 +214,10 @@ public theorem chacha20Xor_callSpec (msgLen : Nat) :
             fun rc outBs ksOut m' houtL _ hrc01 hiff hval hmOut => ?_⟩
         have houtMsg : outBs.length = msgLen := houtL.trans hb1Len
         have hmOut' : (Eq (outBs.At ps0) ⋆
-            (Eq (ksOut.At ps1) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' :=
-          sep_ac hmOut
-        have hro := arenaReadsOuts_two_scr0 (p1 := ps1) (s0 := out0) (s1 := ks0)
-          (by omega : outBs.length ≤ 2 ^ 64) hmOut'
+            (Eq (ksOut.At ps1) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
+          fperm hmOut
+        have hro : ArenaReadsOuts m' [(ps0, out0), (ps1, ks0)] #[(0, outBs.length)] #[outBs] :=
+          ArenaReadsOuts.singleton (loadBytes_sep_At (by omega : outBs.length ≤ 2 ^ 64) hmOut')
         rw [houtMsg] at hro
         refine ⟨#[outBs], hro, rfl, houtMsg, hrc01, ?_, ?_⟩
         · rw [hi0]; exact hiff
@@ -296,7 +265,7 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    have hmaxLt := maxArena_lt_pow64
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum : (ins.toList.map List.length).sum + (ptLen + 88) ≤ maxNativeArenaBytes := by
       simpa [aeadSealAbi, NativeAbi.ofArgs] using hex.1
@@ -328,13 +297,13 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
           simpa [aeadSealAbi, NativeAbi.ofArgs] using
             hscrEq 0 (by simp [aeadSealAbi, NativeAbi.ofArgs])
         have htl : 3 ≤ ins.toList.length := by simpa using hins3
-        have htriple := list_sum3_le (xs := ins.toList) htl
+        have htriple := CtKit.list_sum3_le (xs := ins.toList) htl
         have haadLt : b1.length < 2 ^ 64 := by
           rw [hb1]; change (ins.toList[1]'(by omega)).length < 2 ^ 64; omega
         have hpt88Le : b2.length + 88 ≤ 2 ^ 64 := by omega
         have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆
             arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
         simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, aeadSealAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine aeadSeal_wp _ m _ _
@@ -345,10 +314,11 @@ public theorem aeadSeal_callSpec (ptLen : Nat) :
         have houtL : outCtTag.length = ptLen + 16 := by
           dsimp [outCtTag]; rw [aeadSealCombined_length, hb2Len]
         have hmOut' : (Eq ((outCtTag ++ List.replicate 72 0).At ps) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' :=
-          sep_ac hmOut
-        have hro := arenaReadsOuts_prefix_at (scrInit := ws0)
-          (by rw [houtL, List.length_replicate]; omega) hmOut'
+            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
+          fperm hmOut
+        have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, outCtTag.length)] #[outCtTag] :=
+          ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At
+            (by rw [houtL, List.length_replicate]; omega) hmOut')
         rw [houtL] at hro
         refine ⟨#[outCtTag], hro, rfl, rfl, houtL, ?_⟩
         rw [hi0, hi1, hi2]; rfl
@@ -397,7 +367,7 @@ public theorem aeadOpen_callSpec (ctLen : Nat) :
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     simpa [nativeArenaDom, NativeAbi.guardDom, hwf] using hex.1
   · intro ins hdom inBufs scrBufs hin hscr _ _ m hm
-    have hmaxLt := maxArena_lt_pow64
+    have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
     have hex := of_decide_eq_true (NativeAbi.extra_of_guardDom hdom)
     have hsum : (ins.toList.map List.length).sum + (ctLen + 88) ≤ maxNativeArenaBytes := by
       simpa [aeadOpenAbi, NativeAbi.ofArgs] using hex.1
@@ -429,13 +399,13 @@ public theorem aeadOpen_callSpec (ctLen : Nat) :
           simpa [aeadOpenAbi, NativeAbi.ofArgs] using
             hscrEq 0 (by simp [aeadOpenAbi, NativeAbi.ofArgs])
         have htl : 3 ≤ ins.toList.length := by simpa using hins3
-        have htriple := list_sum3_le (xs := ins.toList) htl
+        have htriple := CtKit.list_sum3_le (xs := ins.toList) htl
         have haadLt : b1.length < 2 ^ 64 := by
           rw [hb1]; change (ins.toList[1]'(by omega)).length < 2 ^ 64; omega
         have hct88Le : ctLen + 88 ≤ 2 ^ 64 := by omega
         have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆
             arenaMem inRest) m := by
-          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+          dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
         simp only [chaChaPolyUnit, nativeArgs, evalNativeArg, aeadOpenAbi, NativeAbi.ofArgs,
           List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
         refine aeadOpen_wp _ m _ _
@@ -449,10 +419,11 @@ public theorem aeadOpen_callSpec (ctLen : Nat) :
           have htk : (b2.take ctLen).length = ctLen := List.length_take_of_le (by omega)
           exact h1.trans htk
         have hmOut' : (Eq ((res.2 ++ List.replicate 88 0).At ps) ⋆
-            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' :=
-          sep_ac hmOut
-        have hro := arenaReadsOuts_prefix_at (scrInit := ws0)
-          (by rw [hptOutL, List.length_replicate]; exact hct88Le) hmOut'
+            (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m' := by
+          fperm hmOut
+        have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, res.2.length)] #[res.2] :=
+          ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At
+            (by rw [hptOutL, List.length_replicate]; exact hct88Le) hmOut')
         rw [hptOutL] at hro
         refine ⟨#[res.2], hro, ?_⟩
         dsimp only [aeadOpenPost]

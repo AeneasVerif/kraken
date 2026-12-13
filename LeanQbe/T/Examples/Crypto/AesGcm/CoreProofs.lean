@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.Logic.BytesWord
+import LeanQbe.T.Examples.Crypto.CtKit
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Core Marshaling, Well-Formedness, & Lower Function Proofs (`AesGcm.CoreProofs`)
@@ -88,7 +90,7 @@ theorem storeu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} (v : BitVec 8)
           (by simp [List.length_take_of_le (Nat.le_of_lt hi)]; omega),
         List.length_take_of_le (Nat.le_of_lt hi),
         eq_append_At (base + BitVec.ofNat 64 i) [x] (bs.drop (i + 1)) (by simp; omega), hb]
-    simp only [List.length_singleton]; ac_rfl
+    simp only [List.length_singleton]; sep_perm
   have hsplit : bs = bs.take i ++ ([bs[i]] ++ bs.drop (i + 1)) := by
     rw [List.singleton_append, ← List.drop_eq_getElem_cons hi, List.take_append_drop]
   have hold : (BitVec.ofNat 64 bs[i].toNat).toNat = bs[i].toNat := by
@@ -100,7 +102,7 @@ theorem storeu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} (v : BitVec 8)
       (byte1 (base + BitVec.ofNat 64 i) (BitVec.ofNat 64 bs[i].toNat) ⋆
         ((Eq ((bs.take i).At base) ⋆
           Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
-    rw [hsplit, hwrap bs[i] _ hold] at hm; exact sep_ac hm
+    rw [hsplit, hwrap bs[i] _ hold] at hm; fperm hm
   obtain ⟨hok, hm'⟩ := store_byte1 v hmCell
   have hset : bs.set i (UInt8.ofNat v.toNat) =
       bs.take i ++ ([UInt8.ofNat v.toNat] ++ bs.drop (i + 1)) := by
@@ -108,7 +110,7 @@ theorem storeu8_At {base : BitVec 64} {bs : List UInt8} {i : Nat} (v : BitVec 8)
     rw [List.take_set_of_le (Nat.le_refl i), List.drop_eq_getElem_cons (by simp [hi]),
       List.getElem_set_self, List.drop_set_of_lt (Nat.lt_succ_self i)] at h1; simpa using h1
   refine ⟨hok, ?_⟩
-  rw [hset, hwrap (UInt8.ofNat v.toNat) (v.setWidth 64) hnew]; exact sep_ac hm'
+  rw [hset, hwrap (UInt8.ofNat v.toNat) (v.setWidth 64) hnew]; fperm hm'
 
 private theorem uint8_bv8_xor (a b : UInt8) :
     UInt8.ofNat ((BitVec.ofNat 8 a.toNat ^^^ BitVec.ofNat 8 b.toNat).toNat) = a ^^^ b := by
@@ -166,27 +168,8 @@ private theorem int_toBytes8_bswap64 (n : Nat) (hn : n < 2 ^ 64) :
   simp only [v, BytesWord.byteOf_eq_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
     u64ToBEBytes, Nat.mul_zero, Nat.shiftRight_zero]
 
-private theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) :
-    ∀ (n j : Nat), j < 8 * n →
-      (bswapBits.go x n).getLsbD j = x.getLsbD (8 * (n - 1 - j / 8) + j % 8)
-  | 0, _, hj => absurd hj (by omega)
-  | n + 1, j, hj => by
-    simp only [bswapBits.go, BitVec.getLsbD_cast, BitVec.getLsbD_append]
-    by_cases h8 : j < 8
-    · simp only [h8, ↓reduceIte, BitVec.getLsbD_extractLsb', decide_true, Bool.true_and]
-      congr 1; omega
-    · simp only [h8, ↓reduceIte, bswapBits_go_getLsbD x n (j - 8) (by omega)]
-      congr 1; omega
-
-theorem bswapBits64_eq_bswap64 (x : BitVec 64) : bswapBits x = bswap64 x := by
-  apply BitVec.eq_of_getLsbD_eq; intro j hj
-  rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
-    bswapBits_go_getLsbD x 8 j hj, bswap64, packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
-  have hm : j % 8 < 8 := Nat.mod_lt j (by omega)
-  have hd : j / 8 < 8 := by omega
-  generalize j / 8 = d at hd ⊢
-  rcases d with _ | _ | _ | _ | _ | _ | _ | _ | _ <;> try omega
-  all_goals (simp only; rw [byteOfU64LE_getLsbD _ _ _ hm])
+theorem bswapBits64_eq_bswap64 (x : BitVec 64) : bswapBits x = bswap64 x :=
+  AesBitsliced.bswapBits64_eq_bswap64 x
 
 def bswap32 (w : BitVec 32) : BitVec 32 :=
   packU32LE (byteOfU32LE w 3) (byteOfU32LE w 2) (byteOfU32LE w 1) (byteOfU32LE w 0)
@@ -194,7 +177,7 @@ def bswap32 (w : BitVec 32) : BitVec 32 :=
 theorem bswapBits32_eq_bswap32 (x : BitVec 32) : bswapBits x = bswap32 x := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj
   rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
-    bswapBits_go_getLsbD x 4 j hj, bswap32, packU32LE_getLsbD _ _ _ _ j hj]
+    CtKit.bswapBits_go_getLsbD x 4 j hj, bswap32, packU32LE_getLsbD _ _ _ _ j hj]
   have hm : j % 8 < 8 := Nat.mod_lt j (by omega)
   have hd : j / 8 < 4 := by omega
   generalize j / 8 = d at hd ⊢
@@ -921,7 +904,7 @@ private theorem gcm_dataBs_split3 (data : BitVec 64) {dataBs : List UInt8} {k : 
       eq_append_At (data + BitVec.ofNat 64 (16 * k)) slice (dataBs.drop (16 * (k + 1)))
         (by rw [hsliceL, List.length_drop]; omega),
       hsliceL, GhashBlock.toBytes_ofBytes slice hsliceL, BitVec.add_assoc, bv64_add_ofNat_nat,
-      show 16 * k + 16 = 16 * (k + 1) by omega]; ac_rfl
+      show 16 * k + 16 = 16 * (k + 1) by omega]; sep_perm
 
 theorem gcm_store_zero_aes16 (p : BitVec 64) {xs : List (BitVec 64)} {R : Mem 64 → Prop}
     {m : Mem 64} (hl : xs.length = 2) (hm : (word8Array p xs ⋆ R) m) :
@@ -1236,7 +1219,7 @@ theorem in64_blocks4_eq (in64 : BitVec 64) {iv12 : List UInt8} (hivL : iv12.leng
         Eq ((u32ToBEBytes ctr.toNat).At (in64 + 12))) ⋆
        Eq (AesBlock.zero.toBytes.At (in64 + 16)) ⋆
        Eq (AesBlock.zero.toBytes.At (in64 + 32)) ⋆
-       Eq (AesBlock.zero.toBytes.At (in64 + 48))) := by ac_rfl
+       Eq (AesBlock.zero.toBytes.At (in64 + 48))) := by sep_perm
   rw [hre, hb0, word8Array_eq in64 _ (by simp [blocks4Words_length]), bytesN8_blocks4Words,
     List.append_assoc, List.append_assoc,
     eq_append_At in64 (inc32Block iv12 ctr).toBytes _ (by simp [AesBlock.toBytes_length]),

@@ -35,7 +35,7 @@ public section
 
 /-! ## 1. Reusable Call Helpers & Byte/Array Bridge Lemmas (`<= std3`) -/
 
-theorem call_zigzag_enc {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_zigzag_enc {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {s : Val i64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
     (hFn : Γ.Has "bare_zigzag_enc" zigzagEncSpec)
     (hk : wp Γ Q X (k ((zigzagEncode (Int64.ofUInt64 (UInt64.ofBitVec s))).toBitVec, ())) m) :
@@ -44,7 +44,7 @@ theorem call_zigzag_enc {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (s, ()) m _ _ hk
 
-theorem call_zigzag_dec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_zigzag_dec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {u : Val i64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
     (hFn : Γ.Has "bare_zigzag_dec" zigzagDecSpec)
     (hk : wp Γ Q X (k ((zigzagDecode (UInt64.ofBitVec u)).toUInt64.toBitVec, ())) m) :
@@ -71,7 +71,7 @@ theorem call_read_uint {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (buf, pos, len, outVal, ()) m _ _ ⟨bs, v0, R, hm, hlen, hfit, hcont⟩
 
-theorem call_write_uint {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_write_uint {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {out pos cap val : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {obs : List UInt8} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_write_uint" writeUintSpec)
@@ -93,7 +93,7 @@ theorem call_write_uint {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (out, pos, cap, val, ()) m _ _ ⟨obs, R, hm, hcap, hpos, hfit, hcont⟩
 
-theorem call_utf8_valid {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_utf8_valid {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {buf pos len : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {bs : List UInt8} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_utf8_valid" utf8ValidSpec)
@@ -107,7 +107,7 @@ theorem call_utf8_valid {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (buf, pos, len, ()) m _ _ ⟨bs, R, hm, hbd, hfit, hcont⟩
 
-theorem call_enum_has_tag {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_enum_has_tag {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {rom tagsBoff off cnt tag : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {r : BareRom} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_enum_has_tag" enumHasTagSpec)
@@ -123,7 +123,7 @@ theorem call_enum_has_tag {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (rom, tagsBoff, off, cnt, tag, ()) m _ _ ⟨r, R, hm, hfit, htb, hbd, hcont⟩
 
-theorem call_copy_bytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_copy_bytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {src soff dst doff n : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {sbs dbs : List UInt8} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_copy_bytes" copyBytesSpec)
@@ -141,7 +141,7 @@ theorem call_copy_bytes {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (src, soff, dst, doff, n, ()) m _ _ ⟨sbs, dbs, R, hm, hs, hd, hfs, hfd, hcont⟩
 
-theorem call_write_fixed_le {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_write_fixed_le {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {out pos cap kLen val : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {obs : List UInt8} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_write_fixed_le" writeFixedLeSpec)
@@ -163,12 +163,6 @@ theorem call_write_fixed_le {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   refine ⟨fun res m' => wp Γ Q X (k res) m', X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
   exact hFn (out, pos, cap, kLen, val, ()) m _ _ ⟨obs, R, hm, hcap, hpos, hfit, hk, hcont⟩
 
-private theorem bv64_add_nat_eq (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
-    x + BitVec.ofNat 64 k = BitVec.ofNat 64 (x.toNat + k) :=
-  BitVec.eq_of_toNat_eq (by
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left k x.toNat) h), Nat.mod_eq_of_lt h])
-
 private theorem bv64_add_nat_toNat (x : BitVec 64) (k : Nat) (h : x.toNat + k < 2 ^ 64) :
     (x + BitVec.ofNat 64 k).toNat = x.toNat + k := by
   rw [bv64_add_nat_eq x k h, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
@@ -177,25 +171,9 @@ private theorem bv64_add_bv_eq (a b : BitVec 64) (h : a.toNat + b.toNat < 2 ^ 64
     a + b = BitVec.ofNat 64 (a.toNat + b.toNat) :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h])
 
-private theorem bv64_sub_toNat (a b : BitVec 64) (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
-
 private theorem bv64_sub_toNat_of (a : BitVec 64) {na : Nat} (ha : a.toNat = na)
     (b : BitVec 64) (h : b.toNat ≤ na) : (a - b).toNat = na - b.toNat := by
-  rw [bv64_sub_toNat a b (ha ▸ h), ha]
-
-private theorem nat_lt_of_bv64_ult {a b : BitVec 64} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := of_decide_eq_true h
-
-private theorem nat_le_of_bv64_ult_false {a b : BitVec 64} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := Nat.le_of_not_lt (of_decide_eq_false h)
-
-private theorem nat_le_of_bv64_ule {a b : BitVec 64} (h : BitVec.ule a b = true) :
-    a.toNat ≤ b.toNat := of_decide_eq_true h
-
-private theorem nat_lt_of_bv64_ule_false {a b : BitVec 64} (h : BitVec.ule a b = false) :
-    b.toNat < a.toNat := Nat.lt_of_not_le (of_decide_eq_false h)
+  rw [bv64_sub_toNat (ha ▸ h), ha]
 
 private theorem ptr_mul8_eq (p x : BitVec 64) (h : x.toNat < 2 ^ 60) :
     p + BitVec.ofNat 64 (8 * x.toNat) = p + x * 8 :=
@@ -291,12 +269,6 @@ private theorem u64_ofNat_toBitVec {n : Nat} (hn : n < 2 ^ 64) :
   change (UInt64.ofNat n).toNat = (BitVec.ofNat 64 n).toNat
   rw [UInt64.toNat_ofNat', BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
-private theorem u8_eq_of_toNat {a b : UInt8} (h : a.toNat = b.toNat) : a = b :=
-  UInt8.toNat.inj h
-
-private theorem bv64_ofNat_toNat_eq (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
-
 private theorem ba_append_toList (a b : ByteArray) :
     (a ++ b).data.toList = a.data.toList ++ b.data.toList := by
   apply List.ext_getElem
@@ -315,7 +287,7 @@ private theorem ba_append_toList (a b : ByteArray) :
 private theorem u64_ofNat_of_toNat (x : BitVec 64) :
     (UInt64.ofNat x.toNat).toBitVec = x := by
   rw [u64_ofNat_toBitVec x.isLt]
-  exact bv64_ofNat_toNat_eq x
+  exact bv64_ofNat_toNat x
 
 theorem encodeRom_header_nTypes (r : BareRom) :
     decodeU32At (encodeRom r) 4 = some (UInt32.ofNat r.nodes.size, 8) := by
@@ -343,7 +315,7 @@ theorem bare_emit_tape_wp (Γ : Env) :
   rintro ⟨work, twpos, twlim, k, a, b, ⟨⟩⟩ mem Q X ⟨ws, R, hm, hle, hlim, hlen, hQ⟩
   unfold Func.wp bare_emit_tape_body
   wp_unfold
-  have hsub : (twlim - twpos).toNat = twlim.toNat - twpos.toNat := bv64_sub_toNat twlim twpos hle
+  have hsub : (twlim - twpos).toNat = twlim.toNat - twpos.toNat := bv64_sub_toNat hle
   refine ⟨fun hlt => ?_, fun hge => ?_⟩
   · have hlt' : ¬ (twpos.toNat + 3 ≤ twlim.toNat) := by
       have := nat_lt_of_bv64_ult hlt; rw [hsub] at this; wnf_omega
@@ -639,7 +611,7 @@ private theorem eval_leaf_bool_ok {Q : Post [i64]} {r : BareRom} {wbs : List UIn
       have := nat_lt_of_bv64_ule_false hlt; rw [hwLen] at this; wnf_omega
     simp only [hlt', ↓reduceDIte] at hQ
     refine load_bytes_step wire pos.toNat hlt' h64W hmW
-      (by congr 1; exact (bv64_ofNat_toNat_eq pos).symm) ?_
+      (by congr 1; exact (bv64_ofNat_toNat pos).symm) ?_
     have hbvNat := zext8_toNat (wbs[pos.toNat]'hlt')
     refine ⟨fun hgt1 => ?_, fun hle1 => ?_⟩
     · have hgt1' : 1 < (wbs[pos.toNat]'hlt').toNat := by
@@ -703,7 +675,7 @@ private theorem eval_leaf_void_ok {Q : Post [i64]} {r : BareRom} {wbs : List UIn
   refine ⟨hs0, hs1, hs2, ?_⟩
   have htk4 : (tapeKindVoid : UInt64).toBitVec = 4#64 := rfl
   have ha0 : (0 : UInt64).toBitVec = 0#64 := rfl
-  dsimp only at hQ; rw [htk4, ha0, bv64_ofNat_toNat_eq pos] at hQ
+  dsimp only at hQ; rw [htk4, ha0, bv64_ofNat_toNat pos] at hQ
   exact hQ _ (by framecalc using hm3)
 
 private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -777,7 +749,7 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
   · have hb1' : nd.b.toNat = 1 := by rw [← hbNat, hb1]; rfl
     have hltW : pos.toNat < wbs.length := by wnf_omega
     refine load_bytes_step wire pos.toNat hltW h64W hmW
-      (by congr 1; exact (bv64_ofNat_toNat_eq pos).symm) ?_
+      (by congr 1; exact (bv64_ofNat_toNat pos).symm) ?_
     refine hDone _ ?_
     rw [hb1', zext8_toNat]; exact decodeFixedLEAt_1_eq (by wnf_omega)
   · rintro ⟨Jv2, ⟨⟩⟩ ⟨hJv2, ⟨⟩⟩
@@ -1567,7 +1539,7 @@ private theorem encode_tape_step_byte {obs obs' : List UInt8} {pEnc : ByteArray}
         rw [List.getElem_set_self hlenSet,
           List.getElem_append_right (by wnf_omega : pEnc.data.toList.length ≤ opos.toNat)]
         simp only [hlenP, Nat.sub_self, List.getElem_singleton]
-  have hofToNat : BitVec.ofNat 64 opos.toNat = opos := bv64_ofNat_toNat_eq opos
+  have hofToNat : BitVec.ofNat 64 opos.toNat = opos := bv64_ofNat_toNat opos
   have hcell : (Eq (([obs'[opos.toNat]'hlt'] : List UInt8).At (out + opos)) ⋆
       (bytes out (obs'.take opos.toNat) ⋆
        bytes (out + opos + 1#64) (obs'.drop (opos.toNat + 1)) ⋆ R)) ml := by
