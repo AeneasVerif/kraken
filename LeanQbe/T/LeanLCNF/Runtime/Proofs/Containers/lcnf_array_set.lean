@@ -197,10 +197,10 @@ public theorem lcnf_array_set_wp (Γ : Env)
                               (fun h1 => haddr ▸ haddr1 h1 (Or.inl rfl))
                               rObj mid1 mid2 rfl
                               (fun h1 => by
-                                dsimp only [mid1, arrObj] at *
+                                dsimp only [mid1, arrObj] at h1 ⊢
                                 rw [ite_eq_left_of_eq_true _ _ (eq_true h1)])
                               (fun hne => by
-                                dsimp only [mid1, arrObj] at *
+                                dsimp only [mid1, arrObj] at hne ⊢
                                 rw [ite_eq_right_of_eq_false _ _ (eq_false hne)])
                               rfl (by
                                 dsimp only [old] at hskip; dsimp only [DecObjRel]
@@ -226,10 +226,10 @@ public theorem lcnf_array_set_wp (Γ : Env)
                           arr_r2_dec_in_bounds hkLen rfl hcanon hnotSelf hwfObjs hclosed hrc1OkCast
                             (fun hne => (hrcNe1Ok hne).2) (List.getElem_mem hlt) hcanNew hpr1
                             (fun h1 => by
-                              dsimp only [mid1, arrObj] at *
+                              dsimp only [mid1, arrObj] at h1 ⊢
                               rw [ite_eq_left_of_eq_true _ _ (eq_true h1)])
                             (fun hne => by
-                              dsimp only [mid1, arrObj] at *
+                              dsimp only [mid1, arrObj] at hne ⊢
                               rw [ite_eq_right_of_eq_false _ _ (eq_false hne)])
                             rfl hm2Heap hold0 hold1
                         refine ⟨st1, mid2, R, ⟨obj, hobjMem, hobjAddr, hobjRc1⟩, hwfMid2,
@@ -242,10 +242,10 @@ public theorem lcnf_array_set_wp (Γ : Env)
                               (fun h1 => haddr ▸ haddr1 h1 (Or.inl rfl))
                               rObj mid1 mid2 rfl
                               (fun h1 => by
-                                dsimp only [mid1, arrObj] at *
+                                dsimp only [mid1, arrObj] at h1 ⊢
                                 rw [ite_eq_left_of_eq_true _ _ (eq_true h1)])
                               (fun hne => by
-                                dsimp only [mid1, arrObj] at *
+                                dsimp only [mid1, arrObj] at hne ⊢
                                 rw [ite_eq_right_of_eq_false _ _ (eq_false hne)])
                               rfl hdec hm3
         · rw [dite_eq_right hlt] at hPost

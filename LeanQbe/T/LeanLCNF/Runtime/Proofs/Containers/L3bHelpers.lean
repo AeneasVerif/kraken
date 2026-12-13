@@ -12,21 +12,22 @@ import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.C0Grind
-import LeanQbe.T.Logic.FrameCalc.Tactic
-meta import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
-# Shared Array (`tag 246`) Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
+# Shared `ByteArray` & `Array` Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
 
-Shared layout, allocation, heap-list, child-RC increment, and COW exclusivity helpers
-used across the `8` `Array` WP proofs (`r2_alloc_array`, `r2_ensure_excl_array`,
-`lcnf_array_{mk_empty,get,set,push,pop,swap}`).
+Coalesces the live `L3a` (`ByteArray` / RC / byte load-store) and `L3b` (`Array` layout,
+allocation, heap-list, child-RC increment, and COW exclusivity) helpers used across
+`Runtime.Proofs.Containers.*`.
 
-Zero legacy `LcnfC0*Proof/Spec` imports, zero `public section`.
+Zero legacy `LcnfC0*Proof/Spec` imports, zero `public section`, `framecalc.check = true`.
 -/
 
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF
 
@@ -34,11 +35,20 @@ open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
+
+public theorem BaCanon.arrSize_lt_64 {o : LcnfObj} (hc : BaCanon o) : o.arrSize < 2 ^ 64 := by
+  have h1 := hc.2.2.2.2.2.2.2.1
+  have h2 := hc.2.2.2.2.2.2.2.2
+  unfold baMaxCap at h2; omega
+
+public theorem RtC0State.workCap_eq_of_preservesMeta {st st' : RtC0State}
+    (h : st'.PreservesMeta st) : st'.workCap = st.workCap :=
+  Runtime.Proofs.Lib.workCap_eq_of_preservesMeta h
 
 private theorem ArrCanon.cap_lt_64 {o : LcnfObj} (h : ArrCanon o) : o.cap < 2 ^ 64 := by
-  have := h.2.2.2.2.2.2.2
-  unfold arrMaxCap at this
-  omega
+  have hc := h.2.2.2.2.2.2.2
+  unfold arrMaxCap at hc; omega
 
 public theorem ArrCanon.len_lt_64 {o : LcnfObj} (h : ArrCanon o) :
     o.fields.length < 2 ^ 64 := by
@@ -54,27 +64,65 @@ open Std Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Grind
 open LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-/-! ## 1. `Array` Memory, Layout, and Heap-List Helpers -/
+/-! ## 1. `ByteArray` & RC Load/Store Helpers -/
+
+public theorem r2_c0_load_bytes_bv {a i : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (h : (bytes a bs ⋆ R) m)
+    (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
+    loadVal m i8 (a + i) = some (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) :=
+  r2_load_bytes_bv h hi hlen
+
+public theorem r2_c0_store_bytes_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec 8)
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bytes a bs ⋆ R) m)
+    (hi : i.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64) :
+    storeOk m i8 (a + i) ∧
+      (bytes a (bs.set i.toNat (UInt8.ofNat v.toNat)) ⋆ R) (storeMem m i8 (a + i) v) :=
+  store_bytes_at_bv v hi hlen hm
+
+public theorem obj_rc_mask_toNat (o : LcnfObj) (hwf : o.Wf) :
+    (o.header &&& 4294967295#64).toNat = o.rc.toNat ∧ o.rc.toNat < 2147483648 := by
+  have hrcEq := LcnfObj.header_rc o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1
+  have h0 := hwf.2.2.1
+  have hlt := o.rc.isLt
+  rw [BitVec.toInt_eq_toNat_cond] at h0
+  refine ⟨?_, by split at h0 <;> omega⟩
+  rw [hrcEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide))]
+
+public theorem ba_load_header_mid {o : LcnfObj} {A R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header :=
+  lcnfObjMem_load_header (by fperm hm)
+
+public theorem ba_load_sz {o : LcnfObj} (hc : BaCanon o) {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (lcnfObjMem o ⋆ R) m) :
+    loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) :=
+  loadVal_cell64 (by fperm (lcnfObjMem_sarray_elim hc hm))
+
+public theorem ba_load_sz_mid {o : LcnfObj} (hc : BaCanon o) {A R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ lcnfObjMem o ⋆ R) m) :
+    loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 o.arrSize) :=
+  ba_load_sz hc (R := A ⋆ R) (by fperm hm)
+
+public theorem ba_load_cap_mid {o : LcnfObj} (hc : BaCanon o) {A R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (A ⋆ lcnfObjMem o ⋆ R) m) :
+    loadVal m i64 (o.addr + 16#64) = some (BitVec.ofNat 64 o.cap) :=
+  loadVal_cell64 (by fperm (lcnfObjMem_sarray_elim hc (R := A ⋆ R) (by fperm hm)))
+
+/-! ## 2. `Array` Memory, Layout, and Heap-List Helpers -/
 
 public theorem arr_align8_allocBytes (n : Nat) :
     align8 (arrAllocBytes n) = arrAllocBytes n := by
-  unfold arrAllocBytes align8
-  omega
+  unfold arrAllocBytes align8; omega
 
 public theorem arr_allocBytes_fit {cap : BitVec 64} (h : cap.toNat ≤ arrMaxCap) :
     ((24 : BitVec 64) + 8#64 * cap).toNat = arrAllocBytes cap.toNat ∧
       arrAllocBytes cap.toNat ≤ 268435448 := by
   unfold arrMaxCap at h; unfold arrAllocBytes
   exact ⟨by c0_grind, by omega⟩
-
-private theorem mkArrObj_totalBytes (p : BitVec 64) (rc : BitVec 32) {cap : Nat}
-    (elems : List (BitVec 64)) : (mkArrObj p rc cap elems).totalBytes = arrAllocBytes cap := by
-  unfold LcnfObj.totalBytes mkArrObj arrAllocBytes
-  simp [arrayTag]
 
 public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat}
     {elems : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -88,6 +136,17 @@ public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat
   rw [lcnfObjMem_array_eq htag]
   fperm hm
 
+public theorem mkArrObj_mem_rt_of_parts {rt p : BitVec 64} {st : RtC0State} {rc : BitVec 32}
+    {cap : Nat} {elems : List (BitVec 64)} {K H R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (cell64 p (mkArrObj p rc cap elems).header ⋆
+        cell64 (p + 8#64) (BitVec.ofNat 64 elems.length) ⋆
+        cell64 (p + 16#64) (BitVec.ofNat 64 cap) ⋆
+        array64 (p + 24#64) elems ⋆
+        region (p + BitVec.ofNat 64 (24 + 8 * elems.length)) (8 * (cap - elems.length)) ⋆
+        (rtC0Inv rt st ⋆ K ⋆ H ⋆ R)) m) :
+    (rtC0Inv rt st ⋆ lcnfObjMem (mkArrObj p rc cap elems) ⋆ K ⋆ H ⋆ R) m := by
+  fperm (mkArrObj_mem_of_parts hm)
+
 public theorem ptr_add_24_mul8 (p : BitVec 64) (n : Nat) :
     p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by
   c0_grind
@@ -96,10 +155,7 @@ public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 a v ⋆ region (a + 8#64) n ⋆ R) m) :
     (region a (8 + n) ⋆ R) m := by
-  have hr : (region a 8 ⋆ (region (a + 8#64) n ⋆ R)) m :=
-    sep_mono (fun _ => cell64_to_region) (by fperm hm)
-  have hr' : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := by fperm hr
-  rwa [← @region_split a 8 n hfit] at hr'
+  framecalc
 
 public theorem lcnfHeap_insertIdx {xs : List LcnfObj} {k : Nat} (hk : k ≤ xs.length)
     (x : LcnfObj) :
@@ -112,7 +168,7 @@ public theorem lcnfHeap_insertIdx {xs : List LcnfObj} {k : Nat} (hk : k ≤ xs.l
     | cons y ys =>
       simp only [List.length_cons, Nat.succ_le_succ_iff] at hk
       simp only [List.insertIdx_succ_cons, lcnfHeap, ih hk]
-      sep_perm
+      ext m; constructor <;> (intro h; fperm h)
 
 public theorem mem_of_mem_eraseIdx_arr {α : Type _} {xs : List α} {i : Nat} {a : α}
     (h : a ∈ xs.eraseIdx i) : a ∈ xs := by
@@ -138,7 +194,7 @@ public theorem mem_eraseIdx_of_addr_ne {objs : List LcnfObj} {k : Nat} (hk : k <
         exact ⟨jy - (k + 1), by omega, by congr 1; omega⟩)
   simpa [List.eraseIdx_eq_take_drop_succ] using hmem
 
-/-! ## 2. Child-RC Increment & COW Heap Closure Helpers -/
+/-! ## 3. Child-RC Increment & COW Heap Closure Helpers -/
 
 private theorem arr_wf_rc_bounds {o : LcnfObj} (hwf : o.Wf) (hrc : 0 < o.rc.toInt) :
     1 ≤ o.rc.toNat ∧ o.rc.toNat < 2147483648 := by
@@ -146,7 +202,7 @@ private theorem arr_wf_rc_bounds {o : LcnfObj} (hwf : o.Wf) (hrc : 0 < o.rc.toIn
   rw [BitVec.toInt_eq_toNat_cond] at hrc h1
   split at hrc <;> omega
 
-public theorem withRc_self (o : LcnfObj) : o.withRc o.rc = o := by
+private theorem withRc_self (o : LcnfObj) : o.withRc o.rc = o := by
   cases o; rfl
 
 public theorem incChildrenObjs_nil (childObjs : List LcnfObj)
@@ -181,10 +237,8 @@ private theorem arrObj_wf_decNonExclRc {o : LcnfObj} (hwf : o.Wf) (hne1 : o.rc �
 
 private theorem count_take_le {α : Type _} [BEq α] (a : α) (xs : List α) (i : Nat) :
     List.count a (xs.take i) ≤ List.count a xs := by
-  have hsp : xs.take i ++ xs.drop i = xs := List.take_append_drop i xs
-  have hcnt := congrArg (List.count a) hsp
-  rw [List.count_append] at hcnt
-  omega
+  have hcnt := congrArg (List.count a) (List.take_append_drop i xs)
+  rw [List.count_append] at hcnt; omega
 
 private theorem count_take_succ_eq {α : Type _} [BEq α] [LawfulBEq α] (a : α) (xs : List α)
     {i : Nat} (hi : i < xs.length) :
@@ -230,14 +284,11 @@ public theorem incChildrenObjs_step_skip {fields : List (BitVec 64)}
   intro y hy
   have hyWf := hwf y hy
   have hne : fields[i] ≠ y.addr := by
-    intro heq
-    rw [heq] at hskip
+    intro heq; rw [heq] at hskip
     rcases hskip with h0 | h1
     · exact hyWf.1 h0
     · exact h1 (bv64_and1_zero_of_mod8 hyWf.2.1)
-  have hbeq : (fields[i] == y.addr) = false := beq_false_of_ne hne
-  rw [count_take_succ_eq y.addr fields hi, hbeq]
-  simp
+  rw [count_take_succ_eq y.addr fields hi, beq_false_of_ne hne]; simp
 
 public theorem incChildrenObjs_step_hit {fields : List (BitVec 64)} {childObjs : List LcnfObj}
     (hwf : ∀ y ∈ childObjs, y.Wf)
@@ -251,61 +302,51 @@ public theorem incChildrenObjs_step_hit {fields : List (BitVec 64)} {childObjs :
     cur.set j (cur[j].withRc (incRcVal cur[j].rc)) =
       incChildrenObjs (fields.take (i + 1)) childObjs := by
   intro cur hjCur
-  apply List.ext_getElem
-  · simp [cur, incChildrenObjs]
-  · intro m hm1 hm2
-    have hm : m < childObjs.length := by simpa [cur, incChildrenObjs] using hm1
-    simp only [cur, List.getElem_set, incChildrenObjs, List.getElem_map]
-    split
-    · rename_i hmj
-      subst hmj
-      have hyWf := hwf childObjs[j] (List.getElem_mem hj)
-      by_cases hpos : 0 < childObjs[j].rc.toInt
-      · have hnat := arr_wf_rc_bounds hyWf hpos
-        have hb := hbound childObjs[j] (List.getElem_mem hj) hpos
-        have hcnt1 := count_take_succ_eq childObjs[j].addr fields hi
-        have hbeq : (fields[i] == childObjs[j].addr) = true := beq_iff_eq.mpr haddr.symm
-        rw [hbeq] at hcnt1
-        have hcle := count_take_le childObjs[j].addr fields (i + 1)
-        have hyInt : childObjs[j].rc.toInt = (childObjs[j].rc.toNat : Int) := by
-          rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
-        have hlt231 :
-            childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take (i + 1)) <
-              2147483648 := by omega
-        have hprevLt :
-            childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i) <
-              2147483647 := by simp at hcnt1; omega
-        simp only [hpos, ↓reduceIte, hcnt1]
-        have hbvPos : 0 < (BitVec.ofNat 32
-            (childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i))).toInt := by
-          rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          split <;> omega
-        have hbvLt : (BitVec.ofNat 32
-            (childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i))).toInt <
-            2147483647 := by
-          rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          split <;> omega
-        dsimp only [incRcVal, LcnfObj.withRc]
-        rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hbvPos, hbvLt⟩)]
-        congr 1; wnf_omega
-      · have h0 : childObjs[j].rc.toInt = 0 := by have := hyWf.2.2.1; omega
-        have hrc0 : childObjs[j].rc = 0#32 := by
-          have hlt32 := childObjs[j].rc.isLt
-          rw [BitVec.toInt_eq_toNat_cond] at h0
-          split at h0 <;> wnf_omega
-        simp only [hpos, false_and, ↓reduceIte, incRcVal, withRc_self]
-    · rename_i hne
-      have had : childObjs[m].addr ≠ childObjs[j].addr := by
-        intro heqa
-        have hm' : m < (childObjs.map LcnfObj.addr).length := by simp [hm]
-        have hj' : j < (childObjs.map LcnfObj.addr).length := by simp [hj]
-        have heq := (hnodup.getElem_inj (i := m) (j := j) (hi := hm') (hj := hj')).mp
-          (by rw [List.getElem_map, List.getElem_map]; exact heqa)
-        exact hne heq.symm
-      have hne2 : fields[i] ≠ childObjs[m].addr := by rw [← haddr]; exact had.symm
-      have hbeq : (fields[i] == childObjs[m].addr) = false := beq_false_of_ne hne2
-      rw [count_take_succ_eq childObjs[m].addr fields hi, hbeq]
-      simp
+  apply List.ext_getElem (by simp [cur, incChildrenObjs])
+  intro m hm1 hm2
+  have hm : m < childObjs.length := by simpa [cur, incChildrenObjs] using hm1
+  simp only [cur, List.getElem_set, incChildrenObjs, List.getElem_map]
+  split
+  · rename_i hmj; subst hmj
+    have hyWf := hwf childObjs[j] (List.getElem_mem hj)
+    by_cases hpos : 0 < childObjs[j].rc.toInt
+    · have hnat := arr_wf_rc_bounds hyWf hpos
+      have hb := hbound childObjs[j] (List.getElem_mem hj) hpos
+      have hcnt1 := count_take_succ_eq childObjs[j].addr fields hi
+      rw [beq_iff_eq.mpr haddr.symm] at hcnt1
+      have hcle := count_take_le childObjs[j].addr fields (i + 1)
+      have hyInt : childObjs[j].rc.toInt = (childObjs[j].rc.toNat : Int) := by
+        rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
+      have hprevLt :
+          childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i) < 2147483647 := by
+        simp at hcnt1; omega
+      simp only [hpos, ↓reduceIte, hcnt1]
+      have hbvPos : 0 < (BitVec.ofNat 32
+          (childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i))).toInt := by
+        rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        split <;> omega
+      have hbvLt : (BitVec.ofNat 32
+          (childObjs[j].rc.toNat + List.count childObjs[j].addr (fields.take i))).toInt <
+          2147483647 := by
+        rw [BitVec.toInt_eq_toNat_cond, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+        split <;> omega
+      dsimp only [incRcVal, LcnfObj.withRc]
+      rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hbvPos, hbvLt⟩)]
+      congr 1; wnf_omega
+    · have h0 : childObjs[j].rc.toInt = 0 := by have := hyWf.2.2.1; omega
+      have hrc0 : childObjs[j].rc = 0#32 := by
+        have := childObjs[j].rc.isLt
+        rw [BitVec.toInt_eq_toNat_cond] at h0; split at h0 <;> wnf_omega
+      simp only [hpos, false_and, ↓reduceIte, incRcVal, withRc_self]
+  · rename_i hne
+    have had : childObjs[m].addr ≠ childObjs[j].addr := fun heqa => by
+      have hm' : m < (childObjs.map LcnfObj.addr).length := by simp [hm]
+      have hj' : j < (childObjs.map LcnfObj.addr).length := by simp [hj]
+      exact hne ((hnodup.getElem_inj (i := m) (j := j) (hi := hm') (hj := hj')).mp
+        (by rw [List.getElem_map, List.getElem_map]; exact heqa)).symm
+    rw [count_take_succ_eq childObjs[m].addr fields hi,
+      beq_false_of_ne (by rw [← haddr]; exact had.symm)]
+    simp
 
 private theorem incChildrenObjs_rc_ne_one {fields : List (BitVec 64)} {childObjs : List LcnfObj}
     (hwf : ∀ y ∈ childObjs, y.Wf)
@@ -324,11 +365,10 @@ private theorem incChildrenObjs_rc_ne_one {fields : List (BitVec 64)} {childObjs
       rw [BitVec.toInt_eq_toNat_cond]; split <;> omega
     have hcntPos : 1 ≤ List.count y.addr fields :=
       Nat.succ_le_of_lt (List.count_pos_iff.mpr (hzAddr ▸ hvMem))
-    have hlt231 : y.rc.toNat + List.count y.addr fields < 2147483648 := by omega
     intro h1
     have h1n := congrArg BitVec.toNat h1
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1n
-    have h1r : (1#32 : BitVec 32).toNat = 1 := rfl
+    have : (1#32 : BitVec 32).toNat = 1 := rfl
     omega
   · simp only [hpos, ↓reduceIte]
     intro h1
@@ -341,14 +381,10 @@ public theorem arr_cow_closed_bound {arrObj : LcnfObj} {objs : List LcnfObj} {k 
     ∀ f ∈ arrObj.fields, (f &&& 1#64) = 0#64 → ∃ y ∈ objs.eraseIdx k, y.addr = f := by
   intro f hfMem hf0
   have hcf : f ∈ arrObj.childFields := by
-    simp only [LcnfObj.childFields, hcanon.2.2.2.2.2.1]
-    simp [hfMem]
+    simp [LcnfObj.childFields, hcanon.2.2.2.2.2.1, hfMem]
   obtain ⟨y, hyMem, hyAddr⟩ := hclosed arrObj (hobj ▸ List.getElem_mem hk) f hcf hf0
-  have hne : y.addr ≠ objs[k].addr := by
-    intro heq
-    have had : arrObj.addr = f := by rw [← hobj, ← heq, hyAddr]
-    exact hnotSelf (had ▸ hfMem)
-  exact ⟨y, mem_eraseIdx_of_addr_ne hk hyMem hne, hyAddr⟩
+  refine ⟨y, mem_eraseIdx_of_addr_ne hk hyMem fun heq => ?_, hyAddr⟩
+  exact hnotSelf ((show arrObj.addr = f by rw [← hobj, ← heq, hyAddr]) ▸ hfMem)
 
 public theorem arr_r2_dec_in_bounds {rt : BitVec 64} {arrObj : LcnfObj} {objs : List LcnfObj}
     {k : Nat} {st st1 : RtC0State} {rObj : LcnfObj} {mid1 mid2 : List LcnfObj}
@@ -377,19 +413,15 @@ public theorem arr_r2_dec_in_bounds {rt : BitVec 64} {arrObj : LcnfObj} {objs : 
   have hwfMid1 : ∀ o ∈ mid1, o.Wf := by
     intro o ho
     by_cases hrc1 : arrObj.rc = 1#32
-    · rw [hm1 hrc1] at ho
-      exact hwfObjs o (mem_of_mem_eraseIdx_arr ho)
+    · rw [hm1 hrc1] at ho; exact hwfObjs o (mem_of_mem_eraseIdx_arr ho)
     · rw [hm2 hrc1] at ho
       rcases (List.mem_insertIdx
         (by simp [incChildrenObjs, List.length_eraseIdx, hk]; omega)).mp ho with rfl | hinc
       · exact arrObj_wf_decNonExclRc hwfArr hrc1
-      · have hinc' : o ∈ incChildrenObjs (arrObj.fields.take arrObj.fields.length)
-            (objs.eraseIdx k) := by simpa [List.take_length] using hinc
-        exact incChildrenObjs_wf
+      · exact incChildrenObjs_wf
           (fun y hy => hwfObjs y (mem_of_mem_eraseIdx_arr hy))
-          (hbound hrc1) arrObj.fields.length o hinc'
-  have hwfMid2 : ∀ o ∈ mid2, o.Wf := by
-    intro o ho
+          (hbound hrc1) arrObj.fields.length o (by simpa [List.take_length] using hinc)
+  have hwfMid2 : ∀ o ∈ mid2, o.Wf := fun o ho => by
     rw [hmid2] at ho
     rcases List.mem_cons.mp ho with rfl | hm1'
     · exact hcanR.wf
@@ -398,20 +430,15 @@ public theorem arr_r2_dec_in_bounds {rt : BitVec 64} {arrObj : LcnfObj} {objs : 
   obtain ⟨y, hyInErase, hyAddr⟩ :=
     arr_cow_closed_bound hk hobj hcanon hnotSelf hclosed old holdMem hold1
   by_cases hrc1 : arrObj.rc = 1#32
-  · have hyMid2 : y ∈ mid2 := by
-      rw [hmid2, hm1 hrc1]; exact List.mem_cons_of_mem _ hyInErase
-    refine ⟨y, hyMid2, hyAddr, fun hyRc => ?_⟩
-    have hwc : st1.workCap = st.workCap := by simp [RtC0State.workCap, hpr1.2.2.2.2.2.1]
-    rw [hwc]
-    have hyMid2' : y ∈ rObj :: objs.eraseIdx k := List.mem_cons_of_mem _ hyInErase
-    have hspec := hrc1Ok hrc1 hold0 hold1 y hyMid2' hyAddr hyRc
-    rw [hmid2, hm1 hrc1]
-    exact hspec
+  · refine ⟨y, by rw [hmid2, hm1 hrc1]; exact List.mem_cons_of_mem _ hyInErase, hyAddr,
+      fun hyRc => ?_⟩
+    rw [show st1.workCap = st.workCap by simp [RtC0State.workCap, hpr1.2.2.2.2.2.1],
+      hmid2, hm1 hrc1]
+    exact hrc1Ok hrc1 hold0 hold1 y (List.mem_cons_of_mem _ hyInErase) hyAddr hyRc
   · let z := if 0 < y.rc.toInt
       then y.withRc (BitVec.ofNat 32 (y.rc.toNat + List.count y.addr arrObj.fields)) else y
-    have hzInc : z ∈ incChildrenObjs arrObj.fields (objs.eraseIdx k) := by
-      simp only [incChildrenObjs, List.mem_map]
-      exact ⟨y, hyInErase, rfl⟩
+    have hzInc : z ∈ incChildrenObjs arrObj.fields (objs.eraseIdx k) :=
+      List.mem_map.mpr ⟨y, hyInErase, rfl⟩
     have hzAddr : z.addr = old := by dsimp only [z]; split <;> exact hyAddr
     have hzMid2 : z ∈ mid2 := by
       rw [hmid2, hm2 hrc1]

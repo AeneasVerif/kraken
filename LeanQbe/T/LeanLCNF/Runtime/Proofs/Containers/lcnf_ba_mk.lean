@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
@@ -57,9 +57,9 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
       refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hloadSz ?_
       let n := objs[k].fields.length
       have hnMax : n ≤ baMaxCap := by
-        have := hcanon.2.2.2.2.2.2.1
-        have := hcanon.2.2.2.2.2.2.2
-        unfold baMaxCap arrMaxCap at *; omega
+        have h1 := hcanon.2.2.2.2.2.2.1
+        have h2 := hcanon.2.2.2.2.2.2.2
+        unfold arrMaxCap at h2; unfold baMaxCap; omega
       have hn64 : n < 2 ^ 64 := by unfold baMaxCap at hnMax; omega
       have hnTo : (BitVec.ofNat 64 n).toNat = n := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn64]
@@ -133,7 +133,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                   rw [wp_store]
                   refine ⟨hst.1, ?_⟩
                   have hm2 := hst.2
-                  rw [uint8_ofNat_truncate8] at hm2
+                  rw [uint8_ofNat_truncate8_eq] at hm2
                   sym =>
                     fsteps
                     · tactic =>

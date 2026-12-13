@@ -208,7 +208,9 @@ public theorem lcnf_array_get_wp (Γ : Env)
         fsteps_nogrp
         all_goals tactic =>
           first
-          | (rw [hlenMod] at *; omega)
+          | (exfalso
+             have hge : arrObj.fields.length % 2 ^ 64 ≤ idx.toNat := by assumption
+             rw [hlenMod] at hge; omega)
           | (try refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
                   (arr_load_elem_mid hcanon hlt hmArr) ?_
              try rw [helemEq]
@@ -256,12 +258,12 @@ public theorem lcnf_array_get_wp (Γ : Env)
               fsteps_nogrp
               all_goals tactic =>
                 first
-                | (try rw [show (BitVec.signExtend 64 1#32 : BitVec 64) = 1#64 from rfl] at *
-                   have hshEq : (idx >>> 1#64).toNat = (idx >>> 1).toNat := by
-                     simp [BitVec.toNat_ushiftRight]
-                   try rw [hshEq] at *
-                   try rw [hlenMod] at *
-                   omega)
+                | (exfalso
+                   have hge : arrObj.fields.length % 2 ^ 64 ≤
+                       (idx >>> (BitVec.signExtend 64 1#32)).toNat := by assumption
+                   rw [show (BitVec.signExtend 64 1#32 : BitVec 64) = 1#64 from rfl, hlenMod]
+                     at hge
+                   exact Nat.not_lt_of_ge hge hlt2)
                 | (try refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _
                           (arr_load_elem_mid hcanon hlt2 hmArr) ?_
                    try rw [helemEq]

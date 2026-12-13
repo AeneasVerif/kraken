@@ -98,10 +98,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
                 refine hk r st' childObjs' _ hr0 hr8 hpr1 hrem1
                   (fun h1 => ⟨haddr1 h1 (Or.inl rfl), hfp1 h1 (Or.inl rfl)⟩)
                   hcanNew (fun h1 => (hrc1Br h1).1) (fun hne => (hrcNeBr hne).1) ?_
-                rw [show (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R) =
-                    (lcnfObjMem rObj ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) by
-                    sep_perm]
-                apply mkArrObj_mem_of_parts
+                apply mkArrObj_mem_rt_of_parts
                 subst_vars
                 have hcapMax : arrObj.fields.length ≤ arrMaxCap :=
                   Nat.le_trans hcanon.2.2.2.2.2.2.1 hcanon.2.2.2.2.2.2.2
@@ -127,6 +124,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
                   dsimp only [swapped, vi, vj]
                   rw [hgi, hgj]
                   simp only [h8ui, h8uj]
+                dsimp only [swapped, vi, vj, ui, uj] at hswEq
                 rw [hlenSwap, hswEq,
                   show (mkArrObj r 1#32 arrObj.cap
                       ((arrObj.fields.set ((8#64 * (i >>> 1)).toNat / 8)
@@ -135,7 +133,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
                         arrObj.fields[(8#64 * (i >>> 1)).toNat / 8])).header =
                     ({ addr := r, rc := 1#32, csSz := 0, other := 0, tag := arrayTag,
                        cap := arrObj.cap, fields := arrObj.fields } : LcnfObj).header from rfl]
-                try framecalc
+                fperm [oldKeep] ‹(_ ⋆ _) _›
   · rw [dite_eq_right hi] at hPost
     by_cases hcb : check_bounds ≠ 0#64
     · rw [ite_eq_left_of_eq_true _ _ (eq_true hcb)] at hPost

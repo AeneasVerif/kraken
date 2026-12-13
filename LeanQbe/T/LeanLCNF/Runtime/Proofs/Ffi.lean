@@ -11,21 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiNv
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_get_end
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_carve_scratch
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_restore_scratch
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_ptr
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_mk_ok
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_of_bytes
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_wrap_ok
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_sentinel_byte_idx
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_bytes_len
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_bytes_ptr
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_of_bytes
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_wrap_ok
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_ba_to_nat_s
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_nat_s_to_ba
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.Basic
 import LeanQbe.T.Logic.Rules
 
 /-!
