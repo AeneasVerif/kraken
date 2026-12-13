@@ -1500,11 +1500,11 @@ theorem jitwpx64_emit_wp (Γ : Env)
               (by simp [Arg.val]) (by simp; omega) hm1 fun m2 hm2 => ?_
             c0_hfast_nogrp_nobound
             refine wp_store_array64_mid3 (base := workPtr) (xs := (workWs.set 0 0#64).set 1 0#64)
-              (i := 2) (by simp [Arg.val]; decide) (by simp; omega) hm2 fun m3 hm3 => ?_
+              (i := 2) (by simp [Arg.val]) (by simp; omega) hm2 fun m3 hm3 => ?_
             c0_hfast_nogrp_nobound
             refine wp_store_array64_mid3 (base := workPtr)
               (xs := ((workWs.set 0 0#64).set 1 0#64).set 2 0#64) (i := 3)
-              (by simp [Arg.val]; decide) (by simp; omega) hm3 fun m4 hm4 => ?_
+              (by simp [Arg.val]) (by simp; omega) hm3 fun m4 hm4 => ?_
             c0_hfast_nogrp_nobound
             exact hJz () m4 ⟨_, by simp, by rw [wpMetaOfWords_set4 _ _ _ _ _ hw4]; rfl, hm4⟩
           · exfalso
@@ -1563,10 +1563,10 @@ theorem jitwpx64_emit_wp (Γ : Env)
             (by simp [Arg.val]) (by simp; omega) hm2 fun m3 hm3 => ?_
           c0_hfast_nogrp_nobound
           refine wp_store_array64_mid3 (base := workPtr) (xs := _) (i := 2)
-            (by simp [Arg.val]; decide) (by simp; omega) hm3 fun m4 hm4 => ?_
+            (by simp [Arg.val]) (by simp; omega) hm3 fun m4 hm4 => ?_
           c0_hfast_nogrp_nobound
           refine wp_store_array64_mid3 (base := workPtr) (xs := _) (i := 3)
-            (by simp [Arg.val]; decide) (by simp; omega) hm4 fun m5 hm5 => ?_
+            (by simp [Arg.val]) (by simp; omega) hm4 fun m5 hm5 => ?_
           c0_hfast_nogrp_nobound
           refine hQ rc outBs' _ m5 (by simp [hLen1]) ?_ hm5
           rw [wpMetaOfWords_set4 _ _ _ _ _ (by omega)]
@@ -1636,11 +1636,11 @@ theorem jitwpx64_emit_wp (Γ : Env)
           (by simp [Arg.val]) (by simp; omega) hm1 fun m2 hm2 => ?_
         c0_hfast_nogrp_nobound
         refine wp_store_array64_mid3 (base := workPtr) (xs := (workWs.set 0 0#64).set 1 0#64)
-          (i := 2) (by simp [Arg.val]; decide) (by simp; omega) hm2 fun m3 hm3 => ?_
+          (i := 2) (by simp [Arg.val]) (by simp; omega) hm2 fun m3 hm3 => ?_
         c0_hfast_nogrp_nobound
         refine wp_store_array64_mid3 (base := workPtr)
           (xs := ((workWs.set 0 0#64).set 1 0#64).set 2 0#64) (i := 3)
-          (by simp [Arg.val]; decide) (by simp; omega) hm3 fun m4 hm4 => ?_
+          (by simp [Arg.val]) (by simp; omega) hm3 fun m4 hm4 => ?_
         c0_hfast_nogrp_nobound
         exact hJz () m4 ⟨_, by simp, by rw [wpMetaOfWords_set4 _ _ _ _ _ hw4]; rfl, hm4⟩
       · exfalso

@@ -3,43 +3,63 @@
 This directory contains two related components targeting Lean `4.37.0-nightly-2026-11-08`
 (LP64 Linux on x86-64 and AArch64):
 
-1. **LeanKernel Port (`Runtime/`, `Core/`, `Env/`, `TypeChecker/`):** an Extended C0 / C++0 port
-   of core Lean 4 kernel data structures, reduction routines, and an optional native-acceleration
-   hook for `type_checker::whnf_core`, matching upstream `lean.h` object layouts and verified with
-   `FrameCalc` separation-logic weakest preconditions (`<= std3` axioms, `0` `sorry`).
+1. **LeanKernel Port (`Spec/`, `Runtime/`, `Core/`, `Env/`, `TypeChecker/`):** a 2-layer
+   declarative CIC specification (`Spec/`) plus an Extended C0 / C++0 port of core Lean 4 kernel
+   data structures, `UpstreamEnv` (`ConstMap`) bridge, `LocalCtx` / `NameGen`, reduction routines,
+   and an optional native-acceleration hook for `type_checker::whnf_core`, matching upstream
+   `lean.h` object layouts and verified with `FrameCalc` separation-logic weakest preconditions
+   (`<= std3` axioms, `0` `sorry`).
 2. **Kernel Reduction Acceleration (`Accel/`):** a verified bytecode VM (`CoreVM`), verified
    Mode-S SFI-wrapped JIT backends (`JitA64/`, `JitX64/`), verified Mode-V zero-SFI, zero-fuel
    `Wp`-driven JIT backends (`JitWp/`, `JitWpA64/`, `JitWpX64/`), a read-only Lean kernel hook and
-   `<= std3` proof gate (`Accel/Hook/`), and a swapped-`leanchecker` test harness
+   `<= std3` proof gate (`Accel/Hook/`), verified dual-arch ELF64 native realizations
+   (`lk_wp_hook.o` + `jit_wp_emit.o`), and a swapped-`leanchecker` test harness
    (`test/lean_kernel/`) that accelerates ground `runSafeLqb0` and proof-gated `runSafeLqb0Wp`
    reductions inside `type_checker::whnf_core` while preserving definitional soundness
    (`Kernel_accel ⊆ Kernel_0`).
 
 ---
 
-## 1. Directory Layout (`156` files)
+## 1. Directory Layout (`211` `.lean` files)
 
-### Kernel Port (`Runtime/`, `Core/`, `Env/`, `TypeChecker/`)
-- **`Runtime/` (`14` files):** Lean `4.37.0` LP64 `lean_object` headers and reference counting
-  (`LeanObj.lean`, `ObjectRef.lean`: persistent `m_rc == 0`, ST `> 0`, and sticky/MT `< 0`),
-  GMP/multi-limb `Nat` bridge (`MpzBridge.lean`), growable buffers (`Buffer.lean`), `RbMap`
+### Declarative Specification & Kernel Port (`Spec/`, `Runtime/`, `Core/`, `Env/`, `TypeChecker/`)
+- **`Spec/` (`11` files):** 2-layer declarative CIC specification (`0` `sorry`, `<= std3`, `0`
+  `import Lean`):
+  - **Layer 1A** (`VName.lean`, `VLevel.lean`, `VExpr.lean`, `VDecl.lean`, `VEnv.lean`,
+    `Quot.lean`, `Inductive.lean`, `Typing.lean`): pure declarative CIC environment/typing/def-eq
+    judgments (`VEnv.WF`, `VEnv.WFStd3`, `VInductDecl.WF`, `QuotPrecond`, structural metatheory).
+  - **Layer 1B** (`TrExpr.lean`, `TrEnv.lean`) & **`Cert.lean`**: translation bridge relating
+    kernel `Core`/`Env` ASTs and all 7 `AddLkDecl` transitions (`AddAxiom`, `AddDefn`, `AddThm`,
+    `AddOpaque`, `AddMutual`, `AddQuot`, `AddInduct`) to `VEnv.WF`/`VEnv.WFStd3`, with concrete
+    non-vacuity witnesses (`Eq`, `Quot`, `Nat`, `Bool`, `Prod`, `PUnit`, `False`, `True`, `id`,
+    `TrExprS`/`TrProj`/`TrEnvStd3`).
+- **`Runtime/` (`24` files):** Lean `4.37.0` LP64 `lean_object` headers and 5-band sequential
+  reference counting (`LeanObj.lean`, `ObjectRef.lean`: persistent `m_rc == 0`, ST `> 0`, and
+  sticky/MT `< 0`, two-zone `H_heap ∪ H_persist`), GMP/multi-limb `Nat` bridge (`MpzBridge.lean`),
+  growable buffers (`Buffer.lean`), C++0 containers (`ContainersCpp.lean`), `RbMap`
   (`RbMap.lean`), `HashMap` (`HashMap.lean`), specs (`Spec.lean`), proofs (`Proofs*.lean`), and
-  closed certificate (`Cert.lean`).
-- **`Core/` (`16` files):** `Name.lean`, `Level.lean`, `Expr.lean` (matching Lean `4.37.0`
-  64-bit `Expr.Data` layout), `ExprEq.lean`, `Abstract.lean`, `Instantiate.lean`,
-  `Replace.lean`, specs (`Spec.lean`), proofs (`Proofs*.lean`), and closed certificate
-  (`Cert.lean`).
-- **`Env/` (`7` files):** `Decl.lean` (`ConstantInfo` variants `0..7`), `Environment.lean`
-  (currently backed by an internal C0 `RbMap`), `WhnfCore.lean` (iterative, fuel-bounded
-  βδιζ `whnf_core`, `unfold_definition`, `is_def_eq_core`, 15 `Nat.*` literal reductions, and
-  `String` literal-to-ctor conversion), specs/proofs/certificate (`Spec.lean`, `Proofs*.lean`,
-  `Cert.lean`).
-- **`TypeChecker/` (`5` files):** self-contained C++0 `type_checker::whnf_core` native-acceleration
-  hook (`AccelHook.lean`, `Spec.lean`, `Proofs.lean`, `MutationTest.lean`, `Cert.lean`), with zero
-  edits to `Runtime/`, `Core/`, or `Env/` and zero ISA imports (`<= std3`).
+  closed `174`-function WP certificate (`Cert.lean`).
+- **`Core/` (`22` files):** `Name.lean`, `Level.lean`, `Expr.lean` (matching Lean `4.37.0`
+  64-bit `Expr.Data` layout), `ExprEq.lean`, `ExprMap.lean`, `ForEach.lean`, `Abstract.lean`,
+  `Instantiate.lean`, `Replace.lean`, specs (`Spec.lean`), proofs (`Proofs*.lean`), and closed
+  `164`-function WP certificate (`Cert.lean`).
+- **`Env/` (`16` files):** `Decl.lean` (`ConstantInfo` variants `0..7`), `UpstreamEnv.lean`
+  (read-only `ConstMap` / `PersistentHashMap` / `ImportedTree` / `ConstTrie` traversal +
+  `lk_up_import_obj` DAG ingress copier sharing `m_rc == 0` persistent objects zero-copy),
+  `Environment.lean` (open-addressed linear-probing hash table `LkEnvEntry *entries` over
+  `C0MultiHeap` + `UpstreamEnv.lean` `ConstMap` fallback), `WhnfCore.lean` & `WhnfLit.lean`
+  (iterative, fuel-bounded βδιζ `whnf_core`, `unfold_definition`, `is_def_eq_core`, `Nat.*`
+  literal reductions, and `String` literal-to-ctor conversion), specs/proofs (`Spec.lean`,
+  `Proofs*.lean`, `CertSegs.lean`), and closed `235`-function WP certificate (`Cert.lean`).
+- **`TypeChecker/` (`8` files):** self-contained C++0 `type_checker::whnf_core`
+  native-acceleration hook (`AccelHook.lean`, `Spec.lean`, `Proofs.lean`, `ProofsAccelExt.lean`,
+  `MutationTest.lean`, `Cert.lean` — `138`-fn `lkTcHelpersMod` / `142`-fn `lkTcFullMod` with
+  `LkConstSafeStd3`) plus upstream-faithful `LocalCtx` & `NameGenerator` (`LocalCtx.lean`,
+  `LocalCtxProofs.lean`, `<= std3`, `0` ISA imports).
 
 ### Kernel Acceleration (`Accel/`)
-- **Shared specification & front door (`Accel/*.lean`, `12` files):**
+- **Shared specification & front door (`Accel/*.lean`, `8` files; legacy `FromRB64*` lockstep
+  cross-translator retired, `-4,073` LOC):**
   - `Lqb0.lean`: 64-bit word-aligned `LQB0` / `"LQBA"` (`0x4142514C`) wire format (`30` opcodes,
     `6`-register ABI `(inPtr, inLen, outPtr, outLen, scrPtr, scrLen) -> rc`), `SizedBytes`
     (`encodeBytesNat`), and `FlatMod0` decoder/encoder.
@@ -51,19 +71,18 @@ This directory contains two related components targeting Lean `4.37.0-nightly-20
     and recursion-depth checks so native execution cannot fault or exceed bounds.
   - `Det.lean`: `Lqb0.Wp` weakest-precondition semantics and singleton determinism
     (`soundOutcome_det`, `soundInterp_det`, `evalFuelFree_eq_soundOutcome`), decoupling the
-    reference interpreter from any verified VM or JIT backend.
+    reference interpreter from any verified VM or JIT backend (superseding `FromRB64*`).
   - `WpTrigger.lean`: `CallSafeWithin`, 5-arg `Kernel_0`-reducible `runSafeLqb0Wp`, and 4-arg
     fuel-free `evalWpLqb0`, with `rfl` proof irrelevance (`runSafeLqb0Wp_irrel`,
     `evalWpLqb0_irrel`) and fuel-free `SoundInterp` agreement
     (`runSafeLqb0Wp_eq_ok_of_soundInterp`, `evalWpLqb0_eq_soundInterp`,
     `evalWpLqb0_det_between`).
-  - `FromRB64*.lean`: lowering from LeanQbe's `FastInterp.RB64` IR into `LQB0` with soundness
-    proofs (`compileQbeToLqb0_sound_acyclic`, `compileQbeToLqb0_evalFuelFree_acyclic`).
   - `Proofs.lean`, `Cert.lean`: `S0` soundness proofs and closed certificate.
 - **Verified VM (`Accel/CoreVM/`, `8` files):** closed C0 interpreter (`lqb0_validate_mod`,
   `lqb0_exec`, `lqb0_load_le`) refined against `InterpSpec.runSafeLqb0` (`0` externs, `0`
   syscalls, `0` stackalloc).
-- **Read-only kernel hook & `<= std3` proof gate (`Accel/Hook/`, `21` files):**
+- **Read-only kernel hook, `<= std3` proof gate, & dual-arch realizations (`Accel/Hook/`,
+  `40` files):**
   - `Codec.lean`: `lk_accel_hook.h` matching `lean.h` LP64 layouts and read-only `lean_object*`
     / `Mpz` / `Nat` / `String` / `SizedBytes` primitives (`0` refcount mutations, `m_rc == 0`
     safe), plus `C0MultiHeap` marshalers used by `LK-3c` tests.
@@ -79,6 +98,10 @@ This directory contains two related components targeting Lean `4.37.0-nightly-20
     functions (`lk_ro_fill_wp_base`, `lk_ro_recognize_wp_trigger`, `lk_hook_prepare_wp_ro`),
     forming the closed `71`-function `lkWpHookMod` (`ModuleOk`, `ModuleNoStackAlloc`,
     `LinkedCertScc` lifting, and `Mem 64` non-vacuity witnesses).
+  - `DispatchWpX64{Bounds,SegS0..S5,SegCert,Real}.lean` &
+    `DispatchWpA64{Bounds,SegS0..S5,SegCert,Real}.lean`: sharded host-free SysV x86-64 and
+    AAPCS64 AArch64 `qbe_realize` artifacts (`lkWpHookX64Real`, `lkWpHookA64Real`, both
+    `#assert_std3`-guarded) emitting the verified `lk_wp_hook.o` ELF64 object.
   - `Spec.lean`, `SpecEnv.lean`, `Proofs*.lean`, `Cert.lean`: read-only separation-logic specs
     (`Eq m_ro` preserved unchanged), `WP` proofs, tamper-rejection theorems over
     `SpecEnv.roVerifyEnvPinnedPure`, concrete `Mem 64` non-vacuity witness
@@ -97,36 +120,41 @@ This directory contains two related components targeting Lean `4.37.0-nightly-20
     closed SysV x86-64 `qbe_realize` certificate (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`,
     `EmitC0Cert.lean`).
 - **Mode-V zero-SFI, zero-fuel `Wp`-driven JIT backends (`Accel/JitWp/`, `2` files;
-  `Accel/JitWpA64/`, `14` files; `Accel/JitWpX64/`, `15` files):**
+  `Accel/JitWpA64/`, `16` files; `Accel/JitWpX64/`, `15` files):**
   - `JitWp/` (`Spec.lean`, `Cert.lean`): arch-free `5`-register Mode-V ABI (`jitWpAbi`,
     `jitWpDom_of_modCallSpec`), `JitWpBackend` interface with zero fuel cap on `JitWpBackend.Dom`,
     `JitWpBackend.toSoundInterp`, `JitWpBackend.returns_eq_evalFuelFree`, and two-stage C0
     composition (`JitWpBackend.emitC0_wp_returns_eq_evalFuelFree`).
-  - `JitWpA64/` (`14` files): direct `Lqb0.Wp -> AArch64` lowering (`Lower.lean`, `Proofs*.lean`,
+  - `JitWpA64/` (`16` files): direct `Lqb0.Wp -> AArch64` lowering (`Lower.lean`, `Proofs*.lean`,
     `Cert.lean`) with zero `SfiWrapC0`, zero fuel checks, and zero-byte erasure of
-    `sfiCheckMem`/`sfiCheckDepth`, plus the strictly-linear `O(total_words)` `17`-function C0
-    emitter (`EmitC0*.lean`, `3` reused `CoreVM` wire helpers + `14` backend functions, entry
-    `jitwpa64_emit`) and two-stage theorem `emitC0A64_wp_compiled_returns_eq_evalFuelFree`.
+    `sfiCheckMem`/`sfiCheckDepth`, the strictly-linear `O(total_words)` `17`-function C0 emitter
+    (`EmitC0*.lean`, `3` reused `CoreVM` wire helpers + `14` backend functions, entry
+    `jitwpa64_emit`), closed AAPCS64 AArch64 `Arm64.Native.byteSem` realization
+    (`EmitC0A64SegCert.lean`, `EmitC0A64Real.lean`, `#assert_std3`-guarded
+    `jitWpA64EmitA64Real`), and two-stage theorem `emitC0A64_wp_compiled_returns_eq_evalFuelFree`.
   - `JitWpX64/` (`15` files): direct `Lqb0.Wp -> x86-64` lowering (`Lower.lean`, `Proofs*.lean`,
     `Cert.lean`), strictly-linear `O(total_words)` `17`-function C0 emitter (`EmitC0*.lean`,
     `3` reused `CoreVM` wire helpers + `14` backend functions, entry `jitwpx64_emit`), closed
-    SysV x86-64 `Amd64.Native.byteSem` realization (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`),
-    and two-stage theorem `emitC0X64_wp_compiled_returns_eq_evalFuelFree`.
+    SysV x86-64 `Amd64.Native.byteSem` realization (`EmitC0X64SegCert.lean`, `EmitC0X64Real.lean`,
+    `#assert_std3`-guarded `jitWpX64EmitX64Real`), and two-stage theorem
+    `emitC0X64_wp_compiled_returns_eq_evalFuelFree`.
 
 ### Tooling & Test Suites
 - **`test/lean_kernel/build_swapped_toolchain.sh`:** builds an isolated copy of the active Lean
   sysroot whose `bin/leanchecker` is statically relinked with `ld.lld --wrap=` around
-  `lean::type_checker::whnf_core` (plus stats counters), emitting and linking the combined `85`-fn
-  module (`71`-fn `lkWpHookMod` + `14` deduplicated `jitWp{X64,A64}Emit_module` backend functions)
-  and the build-time `585`-constant pinned-environment DAG.
+  `lean::type_checker::whnf_core` (plus stats counters), emitting and linking the verified
+  LeanQbe ELF64 objects (`lk_wp_hook.o` from `lkWpHook{X64,A64}Real` for the `71`-fn
+  `lkWpHookUnit` + `jit_wp_emit.o` from `jitWp{X64,A64}Emit{X64,A64}Real` for the `17`-fn
+  `jitWp{X64,A64}EmitUnit`) and the build-time `585`-constant pinned-environment DAG.
 - **`test/lean_kernel/run_lk_test_matrix.py`:** runs Stage T0 (`10` hostile/corner checks),
   Stage T1 (`9` CoreVM replay/shadow checks), and Stage T2 (`6` Mode-V hostile/shadow/benchmark
   checks — `25/25` total), writing `test/lean_kernel/STAGE_T0_T1_REPORT.md`.
 - **`LeanQbeTest/T/Lk*.lean`:** Lean-side unit, dual-arch, ABI oracle, differential, and
-  `#assert_std3` suites (`Lk2a*`, `Lk2b*`, `Lk2c*`, `LkS0AccelTest`, `LkS1HookTest`,
-  `LkWpProofGateTest`, `LkM1CoreVm*`, `LkM2JitA64Test`, `LkM2JitX64Test`,
-  `LkM2cJitA64EmitC0Arm64*`, `LkM2dJitX64EmitC0X64Test`, `LkM2eJitWpA64Test`,
-  `LkM2eJitWpX64Test`, `LkM2fJitWpA64EmitC0Arm64*`, `LkM2fJitWpX64EmitC0X64Test`,
+  `#assert_std3` suites (`LkSpecCicTest`, `Lk2a*`, `Lk2b*`, `Lk2c*`, `Lk3aLocalCtxTest`,
+  `Lk3aUpstreamEnvTest`, `LkS0AccelTest`, `LkS1HookTest`, `LkWpProofGateTest`, `LkSfiWrapC0Test`,
+  `LkM1CoreVm*`, `LkM2JitA64Test`, `LkM2JitX64Test`, `LkM2cJitA64EmitC0Arm64*`,
+  `LkM2dJitX64EmitC0X64Test`, `LkM2eJitWpA64Test`, `LkM2eJitWpX64Test`,
+  `LkM2fJitWpA64EmitC0Arm64*`, `LkM2fJitWpX64EmitC0X64Test`,
   `LkTypeCheckerAccel{Common,X64,Arm64}Test`).
 
 ---
@@ -150,12 +178,16 @@ runSafeLqb0Wp (prog inBuf scrLen fuel : Nat)
 ```
 
 - **Why `runSafeLqb0` / `runSafeLqb0Wp` rather than `evalFuelFree` / `evalWpLqb0` are hooked in
-  `whnf_core`:** `evalFuelFree` passes an opaque theorem (`fuelAcc : Acc fuelStepRel 0`) to
-  `Acc.rec`. Lean's upstream kernel (`Kernel_0`) does not unfold `thmInfo`, so
-  `evalFuelFree ... = res` does not reduce definitionally by `rfl`. Both `runSafeLqb0` and
-  `runSafeLqb0Wp` are transparent `def`s that reduce by `rfl` in `Kernel_0`, preserving literal
-  inclusion `Kernel_accel ⊆ Kernel_0`. Proofs needing a fuel-free statement compose propositionally
-  via `evalFuelFree_eq_of_runSafe` or `runSafeLqb0Wp_eq_ok_evalWpLqb0`.
+  `whnf_core`:** `evalFuelFree` passes a `Prop`-typed theorem (`fuelAcc : Acc fuelStepRel 0`) as
+  the major premise to `Acc.rec`. Although upstream Lean 4 `Kernel_0` *does* unfold `thmInfo` in
+  `is_delta` (`src/kernel/declaration.h:447`), `inductive.h:106` skips `whnf(major)` during
+  recursor reduction whenever `is_prop(infer_type(major))`, which blocks `Acc.rec` on `fuelAcc`
+  from reducing to `Acc.intro` (and under Lean's module system, imported `thmInfo` bodies may also
+  be pruned to axiom stubs). Consequently `evalFuelFree ... = res` does not reduce definitionally
+  by `rfl`. Both `runSafeLqb0` and `runSafeLqb0Wp` are transparent `def`s that reduce by `rfl` in
+  `Kernel_0`, preserving literal inclusion `Kernel_accel ⊆ Kernel_0`. Proofs needing a fuel-free
+  statement compose propositionally via `evalFuelFree_eq_of_runSafe` or
+  `runSafeLqb0Wp_eq_ok_evalWpLqb0`.
 - **Determinism bridge (`Accel/Det.lean` & `Accel/WpTrigger.lean`):** `runSafeLqb0` is linked to
   weakest-precondition semantics (`Lqb0.Wp` / `CallSpec`). Any verified runner (`CoreVM`, Mode-S
   `Jit{A64,X64}`, or Mode-V `JitWp{A64,X64}`) satisfying `CallSpec` agrees on the unique result
@@ -271,7 +303,7 @@ To keep `Runtime/`, `Core/`, and `Env/` free of `Accel/` dependencies and OS sys
   `lk_cpp0_mk_nat_lit_expr`, and `lk_cpp0_mk_res_ok_pair_expr` preserve `WhnfCacheInv` and clean
   up deterministically on OOM.
 - **High-fidelity proofs & dual-arch realizations (`Spec.lean`, `Proofs.lean`, `Cert.lean`):**
-  - Closed `135`-function `lkTcHelpersMod` (`ModuleOk`) and `137`-function `lkTcFullMod`
+  - Closed `138`-function `lkTcHelpersMod` (`ModuleOk`) and `142`-function `lkTcFullMod`
     (`wpRoInd` over arbitrary open-world callback environments `Ψ`).
   - Proven directly against `Env/Spec.lean` (`LkWhnfRel`, `LkDefEqRel`, `WhnfCacheInv`,
     `LkTwoZoneInv`), universally quantified over **arbitrary local contexts `lctx`** (including
@@ -342,30 +374,31 @@ return wrapper matching both x86-64 SysV and AArch64 AAPCS64 `sret` conventions)
 
 | Workload | Ops | Upstream | T1 `CoreVM` (wall / `eval_ro`) | T2 Mode-V (wall / JIT) | vs CoreVM |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `1k` (1,000) | 6,008 | 13.042 s | 2.584 s / 12.831 ms | 2.677 s / 0.002 ms | 6415.5× |
-| `50k` (50,000) | 300,008 | >15 s timeout | 2.817 s / 19.860 ms | 2.878 s / 0.097 ms | 204.7× |
-| `10m` (10M) | 60,000,008 | infeasible | 4.932 s / 2390.715 ms | 2.882 s / 19.218 ms | 124.4× |
+| `1k` (1,000) | 6,008 | 13.304 s | 2.469 s / 5.930 ms | 2.540 s / 0.003 ms | 1976.7× |
+| `50k` (50,000) | 300,008 | >15 s timeout | 2.582 s / 9.836 ms | 2.663 s / 0.133 ms | 74.0× |
+| `10m` (10M) | 60,000,008 | infeasible | 3.686 s / 1070.700 ms | 2.806 s / 17.236 ms | 62.1× |
 
-Wall-clock times include full `leanchecker` `.olean` loading (~2.5–3.0 s); `eval_ro` includes a
-fixed ~12 ms `EnvPinned` scan per call, so steady-state compute speedup is best represented by
-`10m` (`60M` ops in `19.22 ms`, `124.4×` faster than `CoreVM`).
+Wall-clock times include full `leanchecker` `.olean` loading (~2.5–3.0 s) running against the
+verified LeanQbe-emitted ELF64 objects (`lk_wp_hook.o` + `jit_wp_emit.o`); `eval_ro` includes a
+fixed `EnvPinned` scan per call, so steady-state compute speedup is best represented by `10m`
+(`60M` ops in `17.24 ms`, `62.1×` faster than `CoreVM`).
 
 ---
 
 ## 6. Explicit TCB Boundaries & Open Gaps
 
-- **Trusted host compilation & glue (outside the Lean proof):**
-  - `build_swapped_toolchain.sh` currently emits `lk_hook.c` / `lk_hook.h` via untrusted `PrintC`
-    and compiles them with the host C compiler (`cc -O2`), rather than linking verified
-    LeanQbe-emitted native objects.
+- **Verified native objects vs trusted host glue:**
+  - `build_swapped_toolchain.sh` now emits and links the verified LeanQbe ELF64 objects
+    `lk_wp_hook.o` (`lkWpHook{X64,A64}Real`, `71` functions) and `jit_wp_emit.o`
+    (`jitWp{X64,A64}Emit{X64,A64}Real`, `17` functions) directly — removing `PrintC` and the
+    host C compiler from the verified hook & JIT emitter compilation path.
   - The C++ host shim (`lk_kernel_shim.cpp`), the build-time pin generator (`lk_trusted_pins.c`),
-    and the ~30-line `W^X` `mmap`/`mprotect` trampoline in `build_swapped_toolchain.sh` are
+    and the ~30-line `W^X` `mmap`/`mprotect` trampoline in `build_swapped_toolchain.sh` remain
     outside the Lean proof.
 - **Upcoming full kernel port items (`LK-3a..3c`):**
-  - `Env/UpstreamEnv.lean` (adapting `Env/` from its internal C0 `RbMap` to real Lean `ConstMap`),
-  - `Inductive` and `Quotient` declaration checkers,
-  - full `TypeChecker` C0 loop WPs (`infer_type`, `is_def_eq`, full `whnf`),
-  - and full `libleancpp.a` object swap-in.
+  - `Inductive` and `Quotient` declaration checkers (`LK-3b`),
+  - full `TypeChecker` C0 loop WPs (`infer_type`, `is_def_eq`, full `whnf`, `LK-3a`),
+  - and full `libleancpp.a` object swap-in (`LK-3c`).
 
 ---
 
