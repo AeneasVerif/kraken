@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_ite
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_release
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared AIG, Slice, & Call-Step Helpers (`Proofs.OpsDivCpop.Basic`)
@@ -31,13 +31,14 @@ open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Bitblast.Spec
 open LeanQbe.T.Examples.Bitblast.Spec.Aig
 open LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpop
 
 open scoped LeanQbe.T.C0Grind
 
 /-! ## Pure AIG Literal, `BitVec`, `List`, & `SliceLitsWf` / `sliceVal` Helpers -/
 
-public theorem lit_toNat_lt_of_shift {v : BitVec 32} {n : Nat} (h : (v >>> 1).toNat < n) :
+private theorem lit_toNat_lt_of_shift {v : BitVec 32} {n : Nat} (h : (v >>> 1).toNat < n) :
     (UInt32.ofBitVec v).toNat < 2 * n := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow] at h
   simp only [UInt32.toNat] at h ⊢
@@ -47,17 +48,12 @@ public theorem aigLit_xor_one_shift (l : BitVec 32) : (l ^^^ 1#32) >>> 1 = l >>>
   c0_bv_bit_grind
 
 public theorem evalLit_zero (g : Aig) (ρ : Nat → Bool) :
-    g.evalLit ρ (UInt32.ofBitVec 0#32) = false :=
-  Aig.evalLit_zero g ρ
-
+    g.evalLit ρ (UInt32.ofBitVec 0#32) = false := evalLit_ofBv_zero g ρ
 public theorem evalLit_one (g : Aig) (ρ : Nat → Bool) :
-    g.evalLit ρ (UInt32.ofBitVec 1#32) = true :=
-  Aig.evalLit_one g ρ
-
+    g.evalLit ρ (UInt32.ofBitVec 1#32) = true := evalLit_ofBv_one g ρ
 public theorem evalLit_xor_one (g : Aig) (ρ : Nat → Bool) (l : BitVec 32) :
-    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) := by
-  rw [show UInt32.ofBitVec (l ^^^ 1#32) = UInt32.ofBitVec l ^^^ 1 from
-    UInt32.toBitVec_inj.mp rfl, Aig.evalLit_xor_one]
+    g.evalLit ρ (UInt32.ofBitVec (l ^^^ 1#32)) = !(g.evalLit ρ (UInt32.ofBitVec l)) :=
+  evalLit_ofBv_xor1 g ρ l
 
 public theorem evalLit_extend_of_inv {hdr : BVHdrState} {g g' : Aig}
     {aw : List (BitVec 64)} {ht : List (BitVec 32)} {v : BitVec 32} {ρ : Nat → Bool}
@@ -137,16 +133,15 @@ public theorem getD_set_ne {α : Type _} (xs : List α) (i j : Nat) (v d : α)
   simp [List.getD_eq_getElem?_getD, List.getElem?_set_ne (Ne.symm hji)]
 
 public theorem getElem_eq_getD {α : Type _} (xs : List α) (d : α) {i : Nat}
-    (hi : i < xs.length) : xs[i]'hi = xs.getD i d := by
-  simp [List.getD_eq_getElem?_getD, hi]
+    (hi : i < xs.length) : xs[i]'hi = xs.getD i d := list_getElem_eq_getD xs d hi
 
 public theorem bv32_ofNat_toNat {j : Nat} (hj : j < 2 ^ 32) :
     (BitVec.ofNat 32 j).toNat = j := by
   wnf_omega
 
 public theorem bv32_ofNat_add1 {j : Nat} (hj : j + 1 < 2 ^ 32) :
-    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) := by
-  apply BitVec.eq_of_toNat_eq; wnf_omega
+    BitVec.ofNat 32 j + (1 : BitVec 32) = BitVec.ofNat 32 (j + 1) :=
+  Lib.bv32_ofNat_add1 hj
 
 public theorem bv32_ofNat_sub1 {j : Nat} (hj1 : 1 ≤ j) (hj : j < 2 ^ 32) :
     BitVec.ofNat 32 j - (1 : BitVec 32) = BitVec.ofNat 32 (j - 1) := by

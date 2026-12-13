@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
-public import LeanQbe.T.Logic.FrameCalc.FcFields
 public import LeanQbe.T.Logic.PeelTactics
 public meta import Lean
 

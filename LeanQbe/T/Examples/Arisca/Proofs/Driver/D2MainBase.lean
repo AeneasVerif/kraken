@@ -6,8 +6,9 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.D2Arena
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Driver
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 import LeanQbe.T.Logic.SlabChain
 
@@ -38,105 +39,7 @@ open LeanQbe.T.Examples.Arisca.Spec.Poly
 open LeanQbe.T.Examples.Arisca.Spec.Driver
 open LeanQbe.T.Examples.Arisca.Proofs.Poly
 
-/-! ## 1. Rule-Store Drop & Split Helpers -/
-
-public theorem d2_monoTotalWords_drop_le {pool rsM : List (BitVec 32)} {off cnt n : Nat}
-    (h : off + cnt ≤ n) :
-    monoTotalWords pool (rsM.drop off) cnt ≤ monoTotalWords pool rsM n := by
-  have h1 : monoTotalWords pool (rsM.drop off) cnt =
-      (List.range cnt).foldl
-        (fun acc r => acc + ((pool.getD (rsM.getD (off + r) 0#32).toNat 0#32).toNat + 1))
-        0 := by
-    induction cnt with
-    | zero => rfl
-    | succ c ih =>
-      rw [monoTotalWords_succ, ih (by omega), List.range_succ, List.foldl_append,
-        List.foldl_cons, List.foldl_nil]
-      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-  have hsplit : ∀ a b, monoTotalWords pool rsM (a + b) = monoTotalWords pool rsM a +
-      (List.range b).foldl
-        (fun acc r => acc + ((pool.getD (rsM.getD (a + r) 0#32).toNat 0#32).toNat + 1))
-        0 := by
-    intro a b
-    induction b with
-    | zero => simp [monoTotalWords]
-    | succ b ih =>
-      rw [← Nat.add_assoc, monoTotalWords_succ, ih, List.range_succ, List.foldl_append,
-        List.foldl_cons, List.foldl_nil]
-      omega
-  have hmono : ∀ a b, a ≤ b → monoTotalWords pool rsM a ≤ monoTotalWords pool rsM b := by
-    intro a b hab
-    rw [show b = a + (b - a) by omega, hsplit]
-    omega
-  calc
-    monoTotalWords pool (rsM.drop off) cnt ≤ monoTotalWords pool rsM (off + cnt) := by
-      rw [h1, hsplit off cnt]; omega
-    _ ≤ monoTotalWords pool rsM n := hmono _ _ h
-
-private theorem d2_polyEvalRange_drop_eq (nOut : Nat) (σ : Nat → Bool)
-    (rsPool rsM : List (BitVec 32)) (rsL rsH : List (BitVec 64)) (off cnt : Nat) :
-    polyEvalRange nOut σ rsPool rsM rsL rsH off cnt =
-      polyEval nOut σ rsPool (rsM.drop off) (rsL.drop off) (rsH.drop off) cnt := by
-  induction cnt with
-  | zero => rw [polyEvalRange_zero, polyEval_zero]
-  | succ c ih =>
-    rw [polyEval, polyEvalRange_succ, polyEvalRange_succ, Nat.zero_add, ← polyEval, ih]
-    congr 1
-    have hm_eq : (rsM.drop off).getD c 0#32 = rsM.getD (off + c) 0#32 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-    have hl_eq : (rsL.drop off).getD c 0#64 = rsL.getD (off + c) 0#64 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-    have hh_eq : (rsH.drop off).getD c 0#64 = rsH.getD (off + c) 0#64 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-    simp only [termEval, hm_eq, hl_eq, hh_eq]
-
-public theorem d2_curRRep_of_rulesRep_drop {nOut : Nat} {σ : Nat → Bool} {s : ArCtxState}
-    {ruleOff ruleN rsM : List (BitVec 32)} {rsL rsH : List (BitVec 64)}
-    {rsPool : List (BitVec 32)} {v : BitVec 32}
-    (hRep : RulesRep nOut σ s ruleOff ruleN rsM rsL rsH rsPool)
-    (hv : v.toNat < s.n_nets.toNat) (hne : ruleN.getD v.toNat 0#32 ≠ cNone32) :
-    let off := (ruleOff.getD v.toNat 0#32).toNat
-    let cnt := (ruleN.getD v.toNat 0#32).toNat
-    CurRRep nOut σ cnt (2 * v.toNat) (rsM.drop off) (rsL.drop off) (rsH.drop off) rsPool := by
-  dsimp only
-  obtain ⟨hbd, hev⟩ := hRep.2.2.2.2.2.2.2.2.2 v.toNat hv hne
-  have hm_len : s.rs_n.toNat ≤ rsM.length := by
-    have := hRep.2.2.1; have := hRep.2.2.2.2.1; omega
-  have hl_len : s.rs_n.toNat ≤ rsL.length := by
-    have := hRep.2.2.1; have := hRep.2.2.2.2.2.1; omega
-  have hh_len : s.rs_n.toNat ≤ rsH.length := by
-    have := hRep.2.2.1; have := hRep.2.2.2.2.2.2.1; omega
-  have hp_len : s.rs_ptop.toNat ≤ rsPool.length := by
-    have := hRep.2.2.2.1; have := hRep.2.2.2.2.2.2.2.1; omega
-  let off := (ruleOff.getD v.toNat 0#32).toNat
-  let cnt := (ruleN.getD v.toNat 0#32).toNat
-  refine ⟨by rw [List.length_drop]; omega, by rw [List.length_drop]; omega,
-    by rw [List.length_drop]; omega, fun i hi => ?_, ?_⟩
-  · have hdrop : (rsM.drop off).getD i 0#32 = rsM.getD (off + i) 0#32 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_drop]
-    rw [hdrop]
-    have hsl := hRep.2.2.2.2.2.2.2.2.1 (off + i) (by omega)
-    exact ⟨Nat.lt_of_lt_of_le hsl.1 hp_len, Nat.le_trans hsl.2 hp_len⟩
-  · rw [hev, d2_polyEvalRange_drop_eq]
-
-public theorem d2_rs_split_at {s : ArCtxState} {rsM : List (BitVec 32)}
-    {rsL rsH : List (BitVec 64)} {off : Nat}
-    (hm : off ≤ rsM.length) (hl : off ≤ rsL.length) (hh : off ≤ rsH.length) :
-    (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH) =
-      (array (t := i32) s.rs_m (rsM.take off) ⋆
-       array (t := i32) (s.rs_m + BitVec.ofNat 64 (4 * off)) (rsM.drop off) ⋆
-       array64 s.rs_l (rsL.take off) ⋆
-       array64 (s.rs_l + BitVec.ofNat 64 (8 * off)) (rsL.drop off) ⋆
-       array64 s.rs_h (rsH.take off) ⋆
-       array64 (s.rs_h + BitVec.ofNat 64 (8 * off)) (rsH.drop off)) := by
-  conv =>
-    lhs
-    rw [← List.take_append_drop off rsM, ← List.take_append_drop off rsL,
-      ← List.take_append_drop off rsH]
-  rw [array_append, array64_append, array64_append]
-  simp only [List.length_take_of_le hm, List.length_take_of_le hl, List.length_take_of_le hh,
-    Ty.bytes, Ty.size, Nat.reduceDiv, Nat.reduceAdd]
-  ac_rfl
+/-! ## 1. Arena Unpack & Repack Helpers -/
 
 /-! ## 2. Arena Unpack & Flip Helpers -/
 
@@ -165,7 +68,7 @@ public theorem arena_unpack_apply {s0 s : ArCtxState} {top0 : Nat}
         rMem s d.rm d.rl d.rh d.rm2 d.rl2 d.rh2 d.rpool ⋆
         region (s.w + s.top) (s.wlen.toNat - s.top.toNat))) := by
   dsimp only [cmArenaMem]
-  rw [d2_netTablesMem_unpack]
+  rw [netTablesMem_unpack]
   conv =>
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.rule_off t.ruleOff,
@@ -192,14 +95,14 @@ public theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
         arrayPad i32 s.vq d.vq ⋆ arrayPad i8 s.vq_skip d.vqSkip ⋆
         region (s.w + s.top) (s.wlen.toNat - s.top.toNat))) := by
   dsimp only [cmArenaMem, qMem]
-  rw [d2_netTablesMem_unpack, arrayPad_u8_unfold s.flipped t.flippedArr,
+  rw [netTablesMem_unpack, arrayPad_u8_unfold s.flipped t.flippedArr,
     arrayPad_u32_unfold s.ix d.ix, arrayPad_u32_unfold s.ix2 d.ix2]
   conv =>
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.partner t.partnerArr]
   ac_rfl
 
-public theorem coeff128_one_and_mask {nOut : Nat} {mlo mhi : BitVec 64}
+private theorem coeff128_one_and_mask {nOut : Nat} {mlo mhi : BitVec 64}
     (hm : MasksOk nOut mlo mhi) : coeff128 nOut (1#64 &&& mlo) 0#64 = 1#nOut := by
   have hmlo : mlo = maskVal64 nOut := hm.2.2.1
   have h1 : 1 ≤ min nOut 64 := by have := hm.1; omega
@@ -568,8 +471,8 @@ public theorem cmArena_apply_rs_repack {cx aig : Val i64} {s0 s1' sR sB : ArCtxS
       bytes s0.art artBytes ⋆ bytes aig aigBytes ⋆ R) mB) :
     (arCtxMem cx sB ⋆ bytes s0.art artBytes ⋆ cmArenaMem sB s0 top0 tL dB ⋆
       bytes aig aigBytes ⋆ R) mB := by
-  rw [arena_unpack_apply, d2_rsMem_unpack, hrsM, hrsL, hrsH, hrsP, hrm, hrl, hrh,
-    hrm2, hrl2, hrh2, hrp, d2_rs_split_at hoff_m hoff_l hoff_h]
+  rw [arena_unpack_apply, rsMem_unpack, hrsM, hrsL, hrsH, hrsP, hrm, hrl, hrh,
+    hrm2, hrl2, hrh2, hrp, rs_split_at hoff_m hoff_l hoff_h]
   dsimp only [aigArraysMem, gateScratchMem, rMem]
   dsimp only [aigArraysMem, gateScratchMem, rMem] at hmB
   rw [show sB.cur_rm = sR.cur_rm by rw [hsB], show sB.cur_rl = sR.cur_rl by rw [hsB],

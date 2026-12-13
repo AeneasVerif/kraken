@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 
 /-!

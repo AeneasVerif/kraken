@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_load_rule
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_do_cone
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.ConePhases
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Cone Reducer Entry Point WP Proof (`Arisca.Proofs.Driver.ar_do_cone`)

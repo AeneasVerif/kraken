@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca_native
 public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_solve_bytes_arisca
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Wasm.BulkSafety
 import LeanQbe.T.Logic.MemLemmas
 
@@ -21,6 +21,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_solve_bytes_arisca_native` ag
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
@@ -32,6 +33,7 @@ open LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
 
 open scoped LeanQbe.T.C0Grind
@@ -45,32 +47,8 @@ private theorem bv_native_ml0_le (wmemCap : BitVec 64) :
     simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
   c0_grind
 
-private theorem bv_native_u64max_sub_bv (p : BitVec 64) :
-    (18446744073709551615 : BitVec 64) - p = BitVec.ofNat 64 (2 ^ 64 - 1 - p.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  have hmax : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
-  have hle : p ≤ (18446744073709551615 : BitVec 64) := by
-    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  rw [BitVec.toNat_sub_of_le hle, hmax, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
-private theorem bv_native_pad_bv (workPtr : BitVec 64) :
-    (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64))) &&& (7 : BitVec 64)) =
-      BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8) := by
-  apply BitVec.eq_of_toNat_eq
-  have hmod : (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64))) &&& (7 : BitVec 64)).toNat =
-      (8 - workPtr.toNat % 8) % 8 := by
-    rw [BitVec.toNat_and, BitVec.toNat_sub, BitVec.toNat_and,
-      show (8 : BitVec 64).toNat = 8 from rfl, show (7 : BitVec 64).toNat = 7 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod _ 3, Nat.and_two_pow_sub_one_eq_mod _ 3]
-    have hlt8 : workPtr.toNat % 8 < 8 := Nat.mod_lt _ (by decide)
-    have h8 : 8 < 2 ^ 64 := by decide
-    have h1 : 2 ^ 64 - workPtr.toNat % 8 + 8 = 2 ^ 64 + (8 - workPtr.toNat % 8) := by
-      generalize (2 ^ 64 : Nat) = M at h8 ⊢; c0_grind
-    rw [h1, Nat.add_mod_left, Nat.mod_eq_of_lt (by c0_grind : 8 - workPtr.toNat % 8 < 2 ^ 64)]
-  rw [hmod, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans (Nat.mod_lt _ (by decide)) (by decide))]
+private abbrev bv_native_u64max_sub_bv := bv64_max_sub_eq
+private abbrev bv_native_pad_bv := bv64_pad8_bv
 
 private theorem bv_native_split_work {P R : Mem 64 → Prop} {workPtr pad : BitVec 64}
     {workCapNat : Nat} {m : Mem 64}

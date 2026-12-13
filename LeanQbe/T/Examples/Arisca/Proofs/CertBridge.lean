@@ -39,11 +39,11 @@ open LeanQbe.T.Examples.Arisca.Proofs.Full
 /-! ## 1. `ariscaEnv` Entry & `InlNoExit` Bridges -/
 
 /-- Every function in `ariscaModule.fns` (`45` fns) ignores exit continuations in `ariscaEnv`. -/
-public theorem ariscaEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaEnv g :=
+private theorem ariscaEnv_inlNoExit : ∀ g ∈ ariscaModule.fns, InlNoExit ariscaEnv g :=
   fun g _ => ariscaEnv_noExit g.name g.as g.rs
 
 /-- Row `44` lookup in `ariscaEnv` for top-level `"arisca_check_bytes"`. -/
-public theorem ariscaEnv_check_bytes :
+private theorem ariscaEnv_check_bytes :
     ∀ xs m Q X, ariscaCheckBytesSpec xs m Q X →
       ariscaEnv "arisca_check_bytes" [i64, i64, i64, i64, i64, i64] [i64] xs m Q X :=
   ariscaEnv_row_at 44
@@ -83,7 +83,7 @@ public theorem ariscaNvPayload_length : ariscaNvPayload.length ≤ 8192 := by
   decide
 
 /-- Separation-logic decomposition of `ariscaNvPayload.At 0x1000#64`. -/
-public theorem ariscaNvPayload_sep :
+private theorem ariscaNvPayload_sep :
     (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes ⋆
       region ariscaNvWorkPtr ariscaNvWorkCap.toNat ⋆ (emp : Mem 64 → Prop))
       (ariscaNvPayload.At 0x1000#64) := by

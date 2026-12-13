@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
 public import LeanQbe.T.Logic.BvBitTactics
 import LeanQbe.T.Examples.CircuitLib.RadixTree
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 /-!
 # Pure `BVP1` Bytecode Lemmas, `RadixTree` & `ValidBVP1 -> BVProg.parse` (`Proofs.Lib.Bvp1`)
@@ -30,7 +31,7 @@ public theorem u32At_lt (bs : List UInt8) (idx : Nat) : u32At bs idx < u32Bound 
   have h3 := (bs.getD (4 * idx + 3) 0).toNat_lt
   omega
 
-public theorem isU32_u32At (bs : List UInt8) (idx : Nat) : isU32 (u32At bs idx) = true := by
+private theorem isU32_u32At (bs : List UInt8) (idx : Nat) : isU32 (u32At bs idx) = true := by
   unfold isU32
   exact Nat.blt_eq.mpr (u32At_lt bs idx)
 
@@ -87,7 +88,7 @@ public theorem countAtoms_pos_of_ne_zero {bs : List UInt8} {n : Nat}
   have ⟨_, hle⟩ := countAtoms_mono_ne_zero (Nat.zero_le n) hn
   simpa [countAtoms] using hle
 
-public theorem atomAssignAux_eq {bs : List UInt8} {assign : BVExpr.Assignment} {n k j : Nat}
+private theorem atomAssignAux_eq {bs : List UInt8} {assign : BVExpr.Assignment} {n k j : Nat}
     (hn : countAtoms bs n ≠ 0) (hk : k < n) (hj : j < u32At bs (8 + 2 * k + 1)) :
     atomAssignAux bs assign n (countAtoms bs k + j) =
       (assign.get (u32At bs (8 + 2 * k))).bv.getLsbD j := by
@@ -193,7 +194,7 @@ public theorem radixTree_get?_insert_ne {α : Type} (t : RadixTree α) {i j : Na
 
 /-! ## 4. `bytesToWordsLE` and `readConstNatAux` Bit Extraction -/
 
-public theorem bytesToWordsLE_of_mod4 (bs : List UInt8) (hmod : bs.length % 4 = 0) :
+private theorem bytesToWordsLE_of_mod4 (bs : List UInt8) (hmod : bs.length % 4 = 0) :
     ∃ ws : List Nat,
       bytesToWordsLE bs = some ws ∧
       ws.length = bs.length / 4 ∧
@@ -401,12 +402,6 @@ private theorem parseCwords_drop (bs : List UInt8) (ws : List Nat) (nv : Nat)
     exact ⟨cwords, by simpa [Nat.add_assoc, Nat.add_comm 1 n] using hp,
       fun j hj => hget j (by omega)⟩
 
-private theorem nat_blt_eq_decide (a b : Nat) : Nat.blt a b = decide (a < b) := by
-  cases h : Nat.blt a b
-  · have hnot : ¬ a < b := fun hlt => by rw [Nat.blt_eq.mpr hlt] at h; cases h
-    simp [hnot]
-  · simp [Nat.blt_eq.mp h]
-
 /-- Unified `validNodeAt -> decodeNode` + child-bounds theorem (one 14-branch pass). -/
 private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     {vars : BinTree VarEntry} {cwords : BinTree Nat} {nodes : BinTree ProgNode}
@@ -490,7 +485,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.var (u32At bs (8 + 2 * a))), fun n' _ => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop0, hvars a (by omega), hvw]
+    rw [hop0]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [hvars a (by omega), hvw, Nat.beq_refl]
   simp only [h0, Bool.false_eq_true, ite_false] at hval
   by_cases h1 : (op == 1) = true
   · -- op = 1 (CONST)
@@ -507,7 +503,7 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.const (BitVec.ofNat w val)), fun n' _ => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop1, hval_eq]
+    rw [hop1]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]; simp only [hval_eq]
   simp only [h1, Bool.false_eq_true, ite_false] at hval
   by_cases h2 : (op == 2) = true
   · -- op = 2 (EXTRACT)
@@ -519,7 +515,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.extract a w eb), fun n' hag => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop2, hag b (by omega), hgb]
+    rw [hop2]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [hag b (by omega), hgb]
   simp only [h2, Bool.false_eq_true, ite_false] at hval
   by_cases hle9 : op ≤ 9
   · -- ops 3..9 (BVBinOp)
@@ -538,9 +535,12 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.bin (hval.2.2.1 ▸ ea) bop (hval.2.2.2 ▸ eb)), fun n' hag => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
+    have hga' := (hag a (by omega)).trans hga
+    have hgb' := (hag b (by omega)).trans hgb
     rcases hop_c with h | h | h | h | h | h | h <;>
-      simp [decodeNode, mkBvBin, bop, nat_blt_eq_decide, h, hag a (by omega), hag b (by omega),
-        hga, hgb, hval.2.2.1, hval.2.2.2]
+      (dsimp only [bop]; rw [h]; dsimp only [decodeNode, mkBvBin, Nat.blt, Nat.ble, Nat.beq]
+       simp only [hga', hgb', hval.2.2.1, hval.2.2.2, Nat.reduceBEq, Bool.false_eq_true,
+         ↓reduceIte, ↓reduceDIte])
   simp only [hle9, ite_false] at hval
   by_cases hle16 : op ≤ 16
   · -- ops 10..16 (BVUnOp)
@@ -557,8 +557,10 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.un uop (hval.2 ▸ ea)), fun n' hag => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
+    have hga' := (hag a (by omega)).trans hga
     rcases hop_c with h | h | h | h | h | h | h <;>
-      simp [decodeNode, mkBvUn, uop, nat_blt_eq_decide, h, hag a (by omega), hga, hval.2]
+      (dsimp only [uop]; rw [h]; dsimp only [decodeNode, mkBvUn, Nat.blt, Nat.ble, Nat.beq]
+       simp only [hga', hval.2, Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte, ↓reduceDIte])
   simp only [hle16, ite_false] at hval
   by_cases h17 : (op == 17) = true
   · -- op = 17 (APPEND)
@@ -574,7 +576,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.append ea eb hw), fun n' hag => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop17, hag a (by omega), hag b (by omega), hga, hgb, hw]
+    rw [hop17]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [(hag a (by omega)).trans hga, (hag b (by omega)).trans hgb, hw, ↓reduceDIte]
   simp only [h17, Bool.false_eq_true, ite_false] at hval
   by_cases h18 : (op == 18) = true
   · -- op = 18 (REPLICATE)
@@ -587,7 +590,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bv w (.replicate b ea hw), fun n' hag => ?_,
       fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop18, hag a (by omega), hga, hw]
+    rw [hop18]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [(hag a (by omega)).trans hga, hw, ↓reduceDIte]
   simp only [h18, Bool.false_eq_true, ite_false] at hval
   by_cases hle21 : op ≤ 21
   · -- ops 19..21 (shifts)
@@ -601,21 +605,24 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     have hop_c : op = 19 ∨ op = 20 ∨ op = 21 := by
       simp only [beq_iff_eq] at h17 h18; omega
     rcases hop_c with h | h | h
-    · refine ⟨.bv w (.shiftLeft (hval.2.2 ▸ ea) eb), fun n' hag => ?_,
+    · refine ⟨.bv w (.shiftLeft (hval.2.2 ▸ ea) eb), fun n' hag' => ?_,
         fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
       show decodeNode vars cwords n' op w a b c = _
-      simp [decodeNode, nat_blt_eq_decide, h, hag a (by omega), hag b (by omega),
-        hga, hgb, hval.2.2]
-    · refine ⟨.bv w (.shiftRight (hval.2.2 ▸ ea) eb), fun n' hag => ?_,
+      rw [h]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+      simp only [(hag' a (by omega)).trans hga, (hag' b (by omega)).trans hgb, hval.2.2,
+        ↓reduceDIte]
+    · refine ⟨.bv w (.shiftRight (hval.2.2 ▸ ea) eb), fun n' hag' => ?_,
         fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
       show decodeNode vars cwords n' op w a b c = _
-      simp [decodeNode, nat_blt_eq_decide, h, hag a (by omega), hag b (by omega),
-        hga, hgb, hval.2.2]
-    · refine ⟨.bv w (.arithShiftRight (hval.2.2 ▸ ea) eb), fun n' hag => ?_,
+      rw [h]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+      simp only [(hag' a (by omega)).trans hga, (hag' b (by omega)).trans hgb, hval.2.2,
+        ↓reduceDIte]
+    · refine ⟨.bv w (.arithShiftRight (hval.2.2 ▸ ea) eb), fun n' hag' => ?_,
         fun _ => ⟨_, rfl⟩, fun hge => by unfold opEq at hge; omega⟩
       show decodeNode vars cwords n' op w a b c = _
-      simp [decodeNode, nat_blt_eq_decide, h, hag a (by omega), hag b (by omega),
-        hga, hgb, hval.2.2]
+      rw [h]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+      simp only [(hag' a (by omega)).trans hga, (hag' b (by omega)).trans hgb, hval.2.2,
+        ↓reduceDIte]
   simp only [hle21, ite_false] at hval
   have hw1 : w = 1 := by
     by_cases h : w = 1
@@ -638,13 +645,13 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     · refine ⟨.bool (.literal (.bin ea .eq (hweq ▸ eb))), fun n' hag => ?_,
         fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
       show decodeNode vars cwords n' op w a b c = _
-      simp [decodeNode, mkPredBin, nat_blt_eq_decide, h, hw1, hag a (by omega), hag b (by omega),
-        hga, hgb, hweq]
+      rw [h, hw1]; dsimp only [decodeNode, mkPredBin, Nat.blt, Nat.ble, Nat.beq]
+      simp only [(hag a (by omega)).trans hga, (hag b (by omega)).trans hgb, hweq, ↓reduceDIte]
     · refine ⟨.bool (.literal (.bin ea .ult (hweq ▸ eb))), fun n' hag => ?_,
         fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
       show decodeNode vars cwords n' op w a b c = _
-      simp [decodeNode, mkPredBin, nat_blt_eq_decide, h, hw1, hag a (by omega), hag b (by omega),
-        hga, hgb, hweq]
+      rw [h, hw1]; dsimp only [decodeNode, mkPredBin, Nat.blt, Nat.ble, Nat.beq]
+      simp only [(hag a (by omega)).trans hga, (hag b (by omega)).trans hgb, hweq, ↓reduceDIte]
   simp only [hle23, ite_false] at hval
   by_cases h24 : (op == 24) = true
   · -- op = 24 (GETLSBD)
@@ -656,7 +663,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bool (.literal (.getLsbD ea b)), fun n' hag => ?_,
       fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop24, hw1, hag a (by omega), hga]
+    rw [hop24, hw1]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [(hag a (by omega)).trans hga]
   simp only [h24, Bool.false_eq_true, ite_false] at hval
   by_cases h25 : (op == 25) = true
   · -- op = 25 (BCONST)
@@ -665,7 +673,9 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bool (.const (Nat.beq a 1)), fun n' _ => ?_,
       fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop25, hw1, hval]
+    rw [hop25, hw1]; dsimp only [decodeNode, Nat.blt, Nat.ble]
+    rw [show Nat.beq 1 1 = true from rfl, Nat.ble_eq.mpr (by omega : a ≤ 1)]
+    rfl
   simp only [h25, Bool.false_eq_true, ite_false] at hval
   by_cases h26 : (op == 26) = true
   · -- op = 26 (BNOT)
@@ -677,7 +687,8 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bool (.not ea), fun n' hag => ?_,
       fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop26, hw1, hag a (by omega), hga]
+    rw [hop26, hw1]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [(hag a (by omega)).trans hga]
   simp only [h26, Bool.false_eq_true, ite_false] at hval
   by_cases hle30 : op ≤ 30
   · -- ops 27..30 (gates)
@@ -695,9 +706,11 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bool (.gate g ea eb), fun n' hag => ?_,
       fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
     show decodeNode vars cwords n' op w a b c = _
+    have hga' := (hag a (by omega)).trans hga
+    have hgb' := (hag b (by omega)).trans hgb
     rcases hop_c with h | h | h | h <;>
-      simp [decodeNode, mkGateNode, g, nat_blt_eq_decide, h, hw1, hag a (by omega),
-        hag b (by omega), hga, hgb]
+      (dsimp only [g]; rw [h, hw1]; dsimp only [decodeNode, mkGateNode, Nat.blt, Nat.ble, Nat.beq]
+       simp only [hga', hgb', Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte])
   · -- op = 31 (ITE)
     simp only [hle30, ite_false] at hval
     have hop31 : op = 31 := by omega
@@ -711,8 +724,9 @@ private theorem decodeNode_of_validNodeAt {bs : List UInt8}
     refine ⟨.bool (.ite ea eb ec), fun n' hag => ?_,
       fun hlt => by unfold opEq at hlt; omega, fun _ => ⟨_, rfl⟩⟩
     show decodeNode vars cwords n' op w a b c = _
-    simp [decodeNode, nat_blt_eq_decide, hop31, hw1, hag a (by omega), hag b (by omega),
-      hag c (by omega), hga, hgb, hgc]
+    rw [hop31, hw1]; dsimp only [decodeNode, Nat.blt, Nat.ble, Nat.beq]
+    simp only [(hag a (by omega)).trans hga, (hag b (by omega)).trans hgb,
+      (hag c (by omega)).trans hgc]
 
 private theorem parseNodes_drop (bs : List UInt8) (ws : List Nat) (nv nc : Nat)
     (vars : BinTree VarEntry) (cwords : BinTree Nat)
@@ -915,11 +929,101 @@ public theorem validNodeAt_children {bs : List UInt8} {nv nc i : Nat}
     (op = opBNot → a < i) ∧
     (opGateAnd ≤ op ∧ op ≤ opGateOr → a < i ∧ b < i) ∧
     (op = opIte → a < i ∧ b < i ∧ c < i) := by
+  intro base op w a b c
   unfold validNodeAt at hv
-  simp only [opVar, opConst, opExtract, opAnd, opUmod, opNot, opCpop, opAppend, opReplicate,
+  dsimp only [opVar, opConst, opExtract, opAnd, opUmod, opNot, opCpop, opAppend, opReplicate,
     opShl, opAshr, opEq, opUlt, opGetLsbD, opBConst, opBNot, opGateAnd, opGateOr, opIte] at hv ⊢
-  repeat (split at hv <;> simp_all only [Bool.false_eq_true, beq_iff_eq, decide_eq_true_eq,
-    Bool.or_eq_true, Bool.and_eq_true, not_lt, not_le])
-  all_goals grind
+  change (if op ≥ 32 then false
+    else if op == 0 then if a ≥ nv then false else u32At bs (8 + 2 * a + 1) == w
+    else if op == 1 then
+      if (w + 31) / 32 > 0 then decide (a ≤ nc ∧ (w + 31) / 32 ≤ nc - a) else true
+    else if op == 2 then if b ≥ i then false else decide (u32At bs (nodesOff nv nc + 5 * b) < 22)
+    else if op ≤ 9 then if a ≥ i || b ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧ u32At bs (nodesOff nv nc + 5 * b) < 22 ∧
+        u32At bs (nodesOff nv nc + 5 * a + 1) = w ∧ u32At bs (nodesOff nv nc + 5 * b + 1) = w)
+    else if op ≤ 16 then if a ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧ u32At bs (nodesOff nv nc + 5 * a + 1) = w)
+    else if op == 17 then if a ≥ i || b ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧ u32At bs (nodesOff nv nc + 5 * b) < 22 ∧
+        u32At bs (nodesOff nv nc + 5 * a + 1) + u32At bs (nodesOff nv nc + 5 * b + 1) = w)
+    else if op == 18 then if a ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧
+        u32At bs (nodesOff nv nc + 5 * a + 1) * b = w)
+    else if op ≤ 21 then if a ≥ i || b ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧ u32At bs (nodesOff nv nc + 5 * b) < 22 ∧
+        u32At bs (nodesOff nv nc + 5 * a + 1) = w)
+    else if w ≠ 1 then false
+    else if op ≤ 23 then if a ≥ i || b ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) < 22 ∧ u32At bs (nodesOff nv nc + 5 * b) < 22 ∧
+        u32At bs (nodesOff nv nc + 5 * a + 1) = u32At bs (nodesOff nv nc + 5 * b + 1))
+    else if op == 24 then if a ≥ i then false else decide (u32At bs (nodesOff nv nc + 5 * a) < 22)
+    else if op == 25 then decide (a < 2)
+    else if op == 26 then if a ≥ i then false else decide (u32At bs (nodesOff nv nc + 5 * a) ≥ 22)
+    else if op ≤ 30 then if a ≥ i || b ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) ≥ 22 ∧ u32At bs (nodesOff nv nc + 5 * b) ≥ 22)
+    else if a ≥ i || b ≥ i || c ≥ i then false else
+      decide (u32At bs (nodesOff nv nc + 5 * a) ≥ 22 ∧ u32At bs (nodesOff nv nc + 5 * b) ≥ 22 ∧
+        u32At bs (nodesOff nv nc + 5 * c) ≥ 22)) = true at hv
+  have hop32 : op < 32 := by
+    if h : op ≥ 32 then simp [h] at hv else omega
+  have hpeel : ∀ {P : Prop} [Decidable P] {t e : Bool}, ¬ P → (if P then t else e) = e :=
+    fun h => ite_eq_right h
+  have hnot2 : ¬ (a ≥ i || b ≥ i) = true → a < i ∧ b < i := fun h => by
+    simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at h; omega
+  refine ⟨hop32, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> intro h
+  · rw [h, ite_eq_right (by decide)] at hv; simp only [↓reduceIte, beq_self_eq_true] at hv
+    if ha : a ≥ nv then simp [ha] at hv else
+      exact ⟨by omega, beq_iff_eq.mp (by simpa [ha] using hv)⟩
+  · intro hp; rw [h] at hv; simpa [hp] using hv
+  · rw [h, ite_eq_right (by decide)] at hv
+    simp only [Nat.reduceBEq, Bool.false_eq_true, ↓reduceIte] at hv
+    if hb : b ≥ i then simp [hb] at hv else omega
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    rw [ite_eq_left h.2] at hv
+    if hab : (a ≥ i || b ≥ i) = true then simp [hab] at hv else exact hnot2 hab
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    rw [ite_eq_left h.2] at hv
+    if ha : a ≥ i then simp [ha] at hv else omega
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    rw [h, ite_eq_left (by decide)] at hv
+    if hab : (a ≥ i || b ≥ i) = true then simp [hab] at hv else exact hnot2 hab
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    rw [h, ite_eq_left (by decide)] at hv
+    if ha : a ≥ i then simp [ha] at hv else omega
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    rw [ite_eq_left h.2] at hv
+    if hab : (a ≥ i || b ≥ i) = true then simp [hab] at hv else exact hnot2 hab
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w = 1 then exact hw else simp [hw] at hv
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw, ite_eq_left h.2] at hv
+      if hab : (a ≥ i || b ≥ i) = true then simp [hab] at hv else exact hnot2 hab
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw, hpeel (by omega), h, ite_eq_left (by decide)] at hv
+      if ha : a ≥ i then simp [ha] at hv else omega
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw, hpeel (by omega), hpeel (by rw [beq_iff_eq]; omega), h,
+        ite_eq_left (by decide), decide_eq_true_eq] at hv
+      exact hv
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw, hpeel (by omega), hpeel (by rw [beq_iff_eq]; omega),
+        hpeel (by rw [beq_iff_eq]; omega), h, ite_eq_left (by decide)] at hv
+      if ha : a ≥ i then simp [ha] at hv else omega
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw] at hv
+      repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+      rw [ite_eq_left h.2] at hv
+      if hab : (a ≥ i || b ≥ i) = true then simp [hab] at hv else exact hnot2 hab
+  · repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+    if hw : w ≠ 1 then simp [hw] at hv else
+      rw [ite_eq_right hw] at hv
+      repeat (rw [hpeel (by first | omega | (rw [beq_iff_eq]; omega))] at hv)
+      if habc : (a ≥ i || b ≥ i || c ≥ i) = true then simp [habc] at hv else
+        simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at habc; omega
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Lib

@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mcmp
 public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cadd
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 

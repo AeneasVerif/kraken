@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.DetReloc.Placement
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
+import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FlatLemmas
@@ -321,79 +322,80 @@ public theorem memRel_mk_3region {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ 
       match q with
       | 0 =>
         obtain ⟨o, ho, heq⟩ := hptrs.wb
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          List.getElem_cons_zero, BVHdrState.u64s, ValRel, PtrBndRel]
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
+          ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_zero]
         refine ⟨hr1, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 1 =>
         obtain ⟨o, ho, heq⟩ := hptrs.we
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 2 =>
         obtain ⟨o, ho, heq⟩ := hptrs.pp
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr0, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 3 =>
         obtain ⟨o, ho, heq⟩ := hptrs.aig
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 4 =>
         obtain ⟨o, ho, heq⟩ := hptrs.ht
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 5 =>
         obtain ⟨o, ho, heq⟩ := hptrs.ab
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 6 =>
         obtain ⟨o, ho, heq⟩ := hptrs.so
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 7 =>
         obtain ⟨o, ho, heq⟩ := hptrs.lp
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
           ValRel, PtrBndRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         refine ⟨hr2, by unfold relocSlack; omega, o, Nat.zero_le _,
           Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
         dsimp only [hdr₂, relocateBVHdr]
         rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 8 =>
         rcases hmc with rfl | rfl
-        · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-            BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero, ValRel]
+        · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel]
+          simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
           dsimp only [hdr₂, relocateBVHdr]
           refine ⟨hr2, ?_⟩
           rcases hptrs.mp with ⟨_, h0⟩ | ⟨o, ho, heq⟩
@@ -404,8 +406,9 @@ public theorem memRel_mk_3region {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ 
             rw [beq_false_of_ne hne]; simp only [Bool.false_eq_true, ite_false]
             refine Or.inr ⟨o, Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
             rw [heq, bv64_add_right_comm, Placement.base_add_delta]
-        · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-            BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero, ValRel, PtrBndRel]
+        · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
+            ValRel, PtrBndRel]
+          simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
           dsimp only [hdr₂, relocateBVHdr]
           rcases hptrs.mp with ⟨hc, _⟩ | ⟨o, ho, heq⟩
           · cases hc
@@ -417,8 +420,8 @@ public theorem memRel_mk_3region {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ 
               Nat.le_trans ho (Nat.le_add_right _ _), heq, ?_⟩
             rw [heq, bv64_add_right_comm, Placement.base_add_delta]
       | 9 =>
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero, ValRel]
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel]
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero]
         dsimp only [hdr₂, relocateBVHdr]
         refine ⟨hr2, ?_⟩
         rcases hptrs.ds with h0 | ⟨o, ho, heq⟩
@@ -506,7 +509,8 @@ public theorem memRel_upgrade_marksPtr {ρ₁ ρ₂ : Placement} (_hvp : ValidPa
       by_cases hq8 : q = 8
       · subst hq8
         have hp8 := hpre (by decide) v₁ v₂ hl₁ hl₂
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel] at hp8 ⊢
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind,
+          ValRel] at hp8 ⊢
         rcases hp8 with ⟨_, ⟨h0, _⟩ | ⟨o, ho, hv1, hv2⟩⟩
         · have hm1' : (array64 (ρ₁.base 1) hdr₁.u64s ⋆
               (array (t := i32) (ρ₁.base 1 + 80#64) hdr₁.u32s ⋆ R₁)) m₁ := by
@@ -633,65 +637,73 @@ public theorem memRel_bvHdr_extract {mc : CellKind} (hmc : mc = .optPtr 2 true �
     rcases (by omega : q = 0 ∨ q = 1 ∨ q = 2 ∨ q = 3 ∨ q = 4 ∨
         q = 5 ∨ q = 6 ∨ q = 7 ∨ q = 8 ∨ q = 9) with
       rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.work_base + δ₁ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₁ : BitVec 64) = ρ₁.delta ρ₂ 1 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.work_end + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.prog_ptr + δ₀ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₀ : BitVec 64) = ρ₁.delta ρ₂ 0 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.aig_ptr + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.ht_ptr + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.atom_base_ptr + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.slice_off_ptr + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel, PtrBndRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        PtrBndRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, _, o, _, _, ho1, ho2⟩
       have hd : hdr₁.lits_ptr + δ₂ = v₂ := by
         rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
           Placement.base_add_delta, ← ho2]
       simpa [hdr₂, relocateBVHdr] using hd.symm
     · rcases hmc with rfl | rfl
-      · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
-          BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+      · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel] at hrel
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
         rcases hrel with ⟨_, ⟨h0, h02⟩ | ⟨o, ho, ho1, ho2⟩⟩
         · simp [hdr₂, relocateBVHdr, h0, h02]
         · have hne : hdr₁.marks_ptr ≠ 0#64 := by
@@ -702,8 +714,9 @@ public theorem memRel_bvHdr_extract {mc : CellKind} (hmc : mc = .optPtr 2 true �
             rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
               Placement.base_add_delta, ← ho2]
           simpa [hdr₂, relocateBVHdr, beq_false_of_ne hne] using h2.symm
-      · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
-          PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+      · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+          PtrBndRel] at hrel
+        simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
         rcases hrel with ⟨_, _, o, _, ho, ho1, ho2⟩
         have hne : hdr₁.marks_ptr ≠ 0#64 := by
           rw [ho1]; exact hvp.valid₁.add_ofNat_ne_zero (r := 2) hr2
@@ -712,8 +725,8 @@ public theorem memRel_bvHdr_extract {mc : CellKind} (hmc : mc = .optPtr 2 true �
           rw [ho1, bv64_add_right_comm, show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl,
             Placement.base_add_delta, ← ho2]
         simpa [hdr₂, relocateBVHdr, beq_false_of_ne hne] using h2.symm
-    · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
-        BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
+    · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel] at hrel
+      simp only [BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at hrel ⊢
       rcases hrel with ⟨_, ⟨h0, h02⟩ | ⟨o, ho, ho1, ho2⟩⟩
       · simp [hdr₂, relocateBVHdr, h0, h02]
       · have hne : hdr₁.dimacs_start ≠ 0#64 := by
@@ -735,67 +748,67 @@ public theorem memRel_bvHdr_extract {mc : CellKind} (hmc : mc = .optPtr 2 true �
     refine {
       wb := by
         have h0 := hslot_rel 0 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_zero] at h0
         rcases h0 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       we := by
         have h1 := hslot_rel 1 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h1
         rcases h1 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       pp := by
         have h2 := hslot_rel 2 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h2
         rcases h2 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       aig := by
         have h3 := hslot_rel 3 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h3
         rcases h3 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       ht := by
         have h4 := hslot_rel 4 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h4
         rcases h4 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       ab := by
         have h5 := hslot_rel 5 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h5
         rcases h5 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       so := by
         have h6 := hslot_rel 6 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h6
         rcases h6 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       lp := by
         have h7 := hslot_rel 7 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h7
         rcases h7 with ⟨_, _, o, _, ho, ho1, _⟩
         exact ⟨o, by simpa using ho, ho1⟩
       mp := by
         have h8 := hslot_rel 8 (by decide)
         rcases hmc with rfl | rfl
-        · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
             BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h8
           rcases h8 with ⟨_, ⟨h0, _⟩ | ⟨o, ho, ho1, _⟩⟩
           · exact Or.inl ⟨rfl, h0⟩
           · exact Or.inr ⟨o, by simpa using ho, ho1⟩
-        · simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        · dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
             PtrBndRel, BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h8
           rcases h8 with ⟨_, _, o, _, ho, ho1, _⟩
           exact Or.inr ⟨o, by simpa using ho, ho1⟩
       ds := by
         have h9 := hslot_rel 9 (by decide)
-        simp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
+        dsimp only [StructDesc.slotKind, bvHdrDesc, bvHdrPtrCells, RKind.ofCellKind, ValRel,
           BVHdrState.u64s, List.getElem_cons_succ, List.getElem_cons_zero] at h9
         rcases h9 with ⟨_, ⟨h0, _⟩ | ⟨o, ho, ho1, _⟩⟩
         · exact Or.inl h0

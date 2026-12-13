@@ -15,7 +15,7 @@ public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Examples.Arisca.Proofs.Module.Basic
 import LeanQbe.T.Logic.MemLemmas
 
@@ -28,6 +28,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_solve_bytes_arisca` against
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.ArtSolver
@@ -117,15 +118,7 @@ private theorem mod_sub_cancel {M a b : Nat} (hle : b ≤ a) (ha : a < M) :
   rw [show M - b + a = M + (a - b) by c0_grind, Nat.add_mod_left,
     Nat.mod_eq_of_lt (by c0_grind)]
 
-private theorem u64max_sub_bv (p : BitVec 64) :
-    (18446744073709551615 : BitVec 64) - p = BitVec.ofNat 64 (2 ^ 64 - 1 - p.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  have hp := p.isLt
-  have hmax : (18446744073709551615 : BitVec 64).toNat = 2 ^ 64 - 1 := rfl
-  have hle : p ≤ (18446744073709551615 : BitVec 64) := by
-    rw [BitVec.le_def, hmax]; generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  have hlt : 2 ^ 64 - 1 - p.toNat < 2 ^ 64 := by generalize (2 ^ 64 : Nat) = M at *; c0_grind
-  rw [BitVec.toNat_sub_of_le hle, hmax, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
+private abbrev u64max_sub_bv := bv64_max_sub_eq
 
 private theorem ba_nodeWord_eq' (nv nc idx : BitVec 32) :
     (((8 : BitVec 64) + (nv.setWidth 64 <<< (OfNat.ofNat 1 : Nat)) + nc.setWidth 64) +
@@ -516,12 +509,7 @@ private theorem ba_getElem_eq_getD (so : List (BitVec 32)) (n : Nat) {i : Nat}
     so[i]'hi = so.getD n 0#32 := by
   subst heq; simp [List.getD_eq_getElem?_getD, hi]
 
-private theorem ba_pad_bv (workPtr : BitVec 64) :
-    (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64))) &&& (7 : BitVec 64)) =
-      BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [bv64_pad8_eq, BitVec.toNat_ofNat]
-  exact (Nat.mod_eq_of_lt (by c0_grind : (8 - workPtr.toNat % 8) % 8 < 2 ^ 64)).symm
+private abbrev ba_pad_bv := bv64_pad8_bv
 
 private theorem ba_pad_facts (workPtr workCap : BitVec 64)
     (hwc_fit : workPtr.toNat + workCap.toNat < 2 ^ 64)

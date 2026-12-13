@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_cadd
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mcmp
 public import LeanQbe.T.Examples.Arisca.Src.Driver
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver0Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_dcanon` (`Arisca.Proofs.Driver.ar_dcanon`)
@@ -561,10 +561,7 @@ private theorem bv32_add1_lt5 {x : BitVec 32} (hx : x.toNat < 5) :
     (x + 1).toNat = x.toNat + 1 :=
   bv32_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hx 1) (by decide : 6 < 2 ^ 32))
 
-private theorem phase_step_rem_lt {rem : Nat} {tot i : BitVec 32}
-    (hrem : rem = tot.toNat - i.toNat) (hi : i.toNat < tot.toNat)
-    (hip1 : (i + 1).toNat = i.toNat + 1) :
-    tot.toNat - (i + 1).toNat < rem := by omega
+private abbrev phase_step_rem_lt := @bv32_rem_step_lt
 
 private theorem phase_copy5_rem_lt {rem : Nat} {k : BitVec 32}
     (hrem : rem = 5 - k.toNat) (hk : k.toNat < 5) (hkp1 : (k + 1).toNat = k.toNat + 1) :

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_msig
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_sigbit
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_msig` (`Arisca.Proofs.Poly.ar_msig`)

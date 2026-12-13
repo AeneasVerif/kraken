@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_msig
 public import LeanQbe.T.Examples.Arisca.Src.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_add_q` (`Arisca.Proofs.Poly.ar_add_q`)
@@ -75,7 +75,7 @@ public theorem monoTotalWords_congr_prefix
       ih (fun i hi => hSl i (by omega)) (fun i hi => hM i (by omega)),
       hM n (Nat.lt_succ_self n), hP _ (hSl n (Nat.lt_succ_self n)).1]
 
-public theorem arCtx_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
+private theorem arCtx_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=
   arCtxMem_lengths hm
 
@@ -317,13 +317,6 @@ private theorem addQ_vanish_ok {s : ArCtxState} {len s0 s1 : BitVec 32} {l h : B
   have hev := polyEval_congr_prefix s.modW σ (fun i hi => (hQmOk i hi).1) hpref2
     (cl1 := ql) (ch1 := qh) (cl2 := ql) (ch2 := qh) (fun _ _ => ⟨rfl, rfl, rfl⟩)
   simp [hvan0, hev]
-
-private theorem arCtx_pool_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
-    BitVec.ofInt 64 (Int.ofBytes (List.take 8 (List.drop (8 * i + 408) r.toBytes))) =
-      r.pool.get i := by
-  rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
-  · rw [ArCtx.slice_pool_0]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
-  · rw [ArCtx.slice_pool_1]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
 
 /-! ## 2. WP Proof: `ar_add_q_wp` -/
 

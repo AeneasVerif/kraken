@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mhas_from
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_compact
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyBase
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 meta import Lean.Elab.Tactic
 
 /-!
@@ -255,7 +255,7 @@ end
 
 /-! ## 2. Pure Helpers for `bx` / `vq` / `need` Bounds -/
 
-public theorem bx_strictInc_snoc {bx : List (BitVec 32)} {nb i : Nat} {i32v : BitVec 32}
+private theorem bx_strictInc_snoc {bx : List (BitVec 32)} {nb i : Nat} {i32v : BitVec 32}
     (hinc : strictIncBelow bx nb i) (hnblt : nb < bx.length) (hi : i32v.toNat = i) :
     strictIncBelow (bx.set nb i32v) (nb + 1) (i + 1) := by
   constructor
@@ -274,7 +274,7 @@ public theorem bx_strictInc_snoc {bx : List (BitVec 32)} {nb i : Nat} {i32v : Bi
       simp only [hpn, hp1, ↓reduceIte]
       exact hinc.2 p (by omega)
 
-public theorem bxSymLenSum_set_nb {pool tm bx : List (BitVec 32)} {nb : Nat} {v : BitVec 32}
+private theorem bxSymLenSum_set_nb {pool tm bx : List (BitVec 32)} {nb : Nat} {v : BitVec 32}
     (hnb : nb < bx.length) :
     bxSymLenSum pool tm (bx.set nb v) nb = bxSymLenSum pool tm bx nb := by
   apply bxSymLenSum_congr
@@ -285,7 +285,7 @@ public theorem bxSymLenSum_set_nb {pool tm bx : List (BitVec 32)} {nb : Nat} {v 
   · intro b hb
     rw [getD_set_eq bx 0#32 v hnb, ite_eq_right (by omega)]
 
-public theorem apply_need_lt_u32_mul {nb nR qcap : Nat}
+private theorem apply_need_lt_u32_mul {nb nR qcap : Nat}
     (hnb_pos : 0 < nb) (_hnb_lt : nb < 2 ^ 30) (hnprod : nb * nR ≤ qcap)
     (hqcap32 : qcap + 16 < 2 ^ 32) :
     nR ≤ qcap ∧ nR < 2 ^ 32 := by

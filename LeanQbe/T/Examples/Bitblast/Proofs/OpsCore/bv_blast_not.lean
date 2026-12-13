@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
 public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_not
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsCoreHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_blast_not` (`Proofs.OpsCore.bv_blast_not`)
@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore

@@ -17,7 +17,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_daxpy
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_dcanon
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_install_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Shared Gate Validator Helpers, AST Extractors & Framing Predicates
@@ -50,11 +50,11 @@ open LeanQbe.T.Examples.Arisca.Src.Driver
 
 /-! ## 1. Pure Truth-Table & Monomial Helpers for `ar_do_gate` -/
 
-public theorem gate_cSig_two_mul (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32))
+private theorem gate_cSig_two_mul (g : Aig) (ρ : Nat → Bool) (bindArr : List (BitVec 32))
     (v : Nat) : cSig g ρ bindArr (2 * v) = g.litVal ρ (bindArr.getD v 0#32).toNat := by
   simp [cSig, Nat.mul_div_right _ (by decide : 0 < 2), Nat.mul_mod_right]
 
-public theorem gate_mask6_and_all_testBit {j t : Nat} {all : BitVec 64}
+private theorem gate_mask6_and_all_testBit {j t : Nat} {all : BitVec 64}
     (hj : j < 6) (ht : t < 64) (hall : all.toNat.testBit t = true) :
     ((BitVec.ofNat 64 (xmask j) &&& all).toNat.testBit t) = t.testBit j := by
   rw [bv64_and_testBit _ _ ht, hall, Bool.and_true]
@@ -296,7 +296,10 @@ public theorem gate_nw_step {Γ : LeanQbe.T.Env}
 
 /-! ## 3. AST Extractors for `ar_do_gate` Phases -/
 
-@[expose, reducible] public def fastIgn : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+noncomputable section
+
+@[expose, reducible] public noncomputable def fastIgn :
+    Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
   | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
@@ -306,12 +309,14 @@ public theorem gate_nw_step {Γ : LeanQbe.T.Env}
   | @Expr.call _ _ _ _ _ [] _ k _ => k ()
   | e => e
 
-@[expose, reducible] public def fastToGrp : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] public noncomputable def fastToGrp :
+    Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.group _ _) => e
   | n + 1, e => fastToGrp n (fastIgn e)
 
-@[expose, reducible] public def fastToJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose, reducible] public noncomputable def fastToJnz :
+    Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.jnz _ _ _) => e
   | n + 1, e => fastToJnz n (fastIgn e)
@@ -467,6 +472,8 @@ public inductive GateStepT where
     .grpB32 true 0#32, .jnzF, .grpB32 false nl, .grp64 all, .grpB32 false 0#32, .jnzF,
     .grpB32 ok 0#32, .jnzF] (gateAfterKind cx kraw)
 
+end
+
 /-! ## 4. Gate State Framing Predicates & Invariant Bundles -/
 
 @[expose] public def GateSame (s s' : ArCtxState) : Prop :=
@@ -483,11 +490,11 @@ public inductive GateStepT where
   (∀ q < nout.toNat, (s.g_tto.getD q 0#64).toNat.testBit t =
     cSig g ρ bindArr (2 * (s.g_outs.getD q 0#32).toNat))
 
-public theorem gate_ctx_ok {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
+private theorem gate_ctx_ok {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=
   (sep_pure_l.mp h).1
 
-public theorem gate_same_mem_eq {s sC : ArCtxState} (hs : GateSame s sC)
+private theorem gate_same_mem_eq {s sC : ArCtxState} (hs : GateSame s sC)
     (artBytes : List UInt8) (aig : List (BitVec 64))
     (olit bindArr ruleOff ruleN partnerArr : List (BitVec 32))
     (flippedArr : List (BitVec 8)) (inNetArr outRefArr stkN stkP memoN : List (BitVec 32))

@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Arisca.Spec.Driver.ar_mask6
 public import LeanQbe.T.Examples.Arisca.Src.Driver
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_mask6` (`Arisca.Proofs.Driver.ar_mask6`)

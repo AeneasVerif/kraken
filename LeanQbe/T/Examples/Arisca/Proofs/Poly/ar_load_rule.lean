@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Arisca.Src.Poly
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Basic
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.Poly1Helpers
 import LeanQbe.T.Examples.Arisca.Proofs.Poly.ar_add_q
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `ar_load_rule` (`Arisca.Proofs.Poly.ar_load_rule`)
@@ -112,14 +112,6 @@ public theorem tMem_focus_cur (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
         simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
           htl, hth, hpool, h1, h5]; ac_rfl⟩
 
-public theorem rsMem_unfold (s : ArCtxState) (rsM : List (BitVec 32))
-    (rsL rsH : List (BitVec 64)) (rsPool : List (BitVec 32)) :
-    rsMem s rsM rsL rsH rsPool =
-      (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
-       array (t := i32) s.rs_pool rsPool ⋆
-       u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; ac_rfl
-
 public theorem polyEvalRange_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}
     {bd lo len : Nat}
@@ -177,7 +169,7 @@ public theorem arCtx_tm_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
   · rw [ArCtx.slice_tm_0]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
   · rw [ArCtx.slice_tm_1]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
 
-public theorem arCtx_ts_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
+private theorem arCtx_ts_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
     BitVec.ofInt 64 (Int.ofBytes (List.take 8 (List.drop (8 * i + 360) r.toBytes))) =
       r.ts.get i := by
   rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
@@ -198,12 +190,10 @@ public theorem arCtx_th_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
   · rw [ArCtx.slice_th_0]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
   · rw [ArCtx.slice_th_1]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
 
-public theorem arCtx_pool_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
+private theorem arCtx_pool_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
     BitVec.ofInt 64 (Int.ofBytes (List.take 8 (List.drop (8 * i + 408) r.toBytes))) =
-      r.pool.get i := by
-  rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
-  · rw [ArCtx.slice_pool_0]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
-  · rw [ArCtx.slice_pool_1]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
+      r.pool.get i :=
+  Lib.arCtx_pool_slice r i hi
 
 /-! ## 2. Pure Step & Done Invariants for `ar_load_rule` -/
 

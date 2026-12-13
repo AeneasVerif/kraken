@@ -7,41 +7,23 @@ module
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Ctx
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Sem
 public import LeanQbe.T.Examples.Arisca.Proofs.Lib.Arith
-public import LeanQbe.T.Logic.C0Grind
-public import LeanQbe.T.Logic.FrameCalc
-public import LeanQbe.T.Logic.FrameCalc.Std.C0
-public import LeanQbe.T.Logic.FrameCalc.C0Stepper
-public import LeanQbe.T.Logic.FrameCalcExt.SubExpr
-public import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-public import LeanQbe.T.Logic.FrameCalcExt.ListSimp
+import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.HeadCore
+import Kraken.Separation
 meta import Lean.Elab.Command
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
-# ARiSCA FrameCalc V2 Proof Prelude (`Arisca.Proofs.Lib.ProofPrelude`)
+# ARiSCA Lightweight Proof Prelude (`Arisca.Proofs.Lib.ProofPrelude`)
 
-Single import for ARiSCA WP proof modules providing:
-1. Re-export of `FrameCalc`, `Std.C0`, `C0Stepper`, `FrameCalcExt.{SubExpr, LoopTactic, ListSimp}`,
-   `FcFields`, `WnfTactics` (`wnf_omega`), `C0Grind` (`c0_grind`, `c0_bv_bit_grind`), and
-   `Arisca.Proofs.Lib.{Ctx, Sem, Arith}`.
-2. Opaque `c0_record_bytes!` (`Spec.ArCtx`) ↔ `ArCtxState` commuting setter & round-trip bridges
-   (`toArCtx_set_*`, `toArCtxState_set_*`, `[scoped grind]`) — never unfolding `ArCtx.At`.
-3. Automatic `[scoped framecalc]` unpack/repack rules for `arCtxMem`, `arrayPad`, `aigArraysMem`,
-   `netTablesMem`, `gateScratchMem`, `rsMem`, `tMem`, `qMem`, and `rMem`, plus targeted
-   embedded-array focus bridges (`arCtxMem_eq_tables`, `arCtxMem_eq_gate`) for symbolic indexing.
-
-Recommended file header for ARiSCA proof modules:
-```lean
-open LeanQbe.T
-open LeanQbe.T.Examples.Arisca.Proofs.Lib
-open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.FC.Ext
-open scoped LeanQbe.T.C0Grind LeanQbe.T.Examples.Arisca.Proofs.Lib
-set_option framecalc.check true
-set_option framecalc.foldPk true
-set_option framecalc.canonAddr true
-```
+Lightweight spec, `ArCtx` record-bytes bridge, `[scoped framecalc]` rule, and shared lemma prelude
+for ARiSCA WP proof modules, keeping its public import closure restricted to
+`Arisca.Proofs.Lib.{Ctx, Sem, Arith}` (free of `FrameCalc`, `C0Stepper`, `FrameCalcExt.*`, and
+`C0Grind`). Heavy tactic imports and `fast_omega`/`c0_omega` live in
+`LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude`.
 -/
 
 set_option autoImplicit false
@@ -128,61 +110,7 @@ def evalArCtxLengths : Tactic := fun _ =>
            List.length_set, List.length_replicate] at *
          repeat constructor <;> first | assumption | omega | decide)))
 
-private def isHeavyForOmega (ty : Lean.Expr) : Bool :=
-  let t := ty.consumeMData
-  (t.isForall && t.bindingBody!.hasLooseBVars) ||
-  Option.isSome (t.find? fun e =>
-    match e with
-    | .const nm _ =>
-      nm == ``Mem || nm == ``arCtxMem || nm == ``ArCtxState ||
-      nm == ``ArCtxLengthsOk || nm == ``array || nm == ``array64 ||
-      nm == ``SigOk || nm == ``LeanQbe.T.wp || nm == ``LeanQbe.T.Func.wp ||
-      nm.getString! == "MasksOk" || nm.getString! == "MergeProdInv" ||
-      nm.getString! == "strictIncBelow"
-    | _ => false)
-
-scoped elab "fast_omega" : tactic => withMainContext do
-  let mut g1 ← getMainGoal
-  let ty ← instantiateMVars (← g1.getType)
-  let lctx ← getLCtx
-  for d in lctx.decls.toList.reverse do
-    if let some d := d then
-      if !d.isImplementationDetail then
-        if (d.isLet && !ty.containsFVar d.fvarId) ||
-            ((← isProp d.type) && isHeavyForOmega d.type) then
-          if let some g2 ← observing? (g1.clear d.fvarId) then
-            g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| omega))
-
-scoped elab "fast_ptr_omega" : tactic => withMainContext do
-  let g ← getMainGoal
-  let ty ← instantiateMVars (← g.getType)
-  let mut g1 := g
-  for d in (← getLCtx) do
-    if !d.isImplementationDetail && !ty.containsFVar d.fvarId then
-      if let some g2 ← observing? (g1.clear d.fvarId) then
-        g1 := g2
-  Lean.Elab.Tactic.replaceMainGoal [g1]
-  evalTactic (← `(tactic| ((try dsimp only); try omega)))
-
-scoped elab "subst_set_eqs" : tactic => do
-  let mut progress := true
-  while progress do
-    progress := ← (← getMainGoal).withContext do
-      for d in (← getLCtx) do
-        if !d.isImplementationDetail then
-          if let some (_, lhs, rhs) := (← instantiateMVars d.type).eq? then
-            if lhs.isFVar && rhs.isAppOf ``List.set then
-              if let some g' ← observing? (Lean.Meta.subst (← getMainGoal) d.fvarId) then
-                replaceMainGoal [g']
-                return true
-      return false
-
 end
-
-scoped macro "c0_omega" : tactic =>
-  `(tactic| c0_grind [FC.C0Stepper.normIdx_toNat_OfNat])
 
 public theorem ar_wp_jnz_true {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {c : Arg Val .bool} {t f : Expr Val Cont rs} {m : Mem 64}
@@ -399,5 +327,205 @@ public theorem arCtxMem_iff_gate {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 �
   refine and_congr_right fun _ => ?_
   dsimp only [arCtxTree, SepTree.eval, arCtxGateMem, arCtxNonGateEval]
   exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+
+public theorem arCtxMem_iff_gate_upd {cx : BitVec 64} (s : ArCtxState) {s' : ArCtxState}
+    {R : Mem 64 → Prop} {m : Mem 64} (hl : ArCtxLengthsOk s')
+    (hm : (array64 cx s.blk0 ⋆ array (t := i32) (cx + 616#64) s.u32Blk ⋆
+      arCtxGateMem cx s' ⋆ arCtxNonGateEval cx s ⋆ R) m)
+    (hblk0 : s'.blk0 = s.blk0 := by rfl)
+    (hu32 : s'.u32Blk = s.u32Blk := by rfl)
+    (hnon : arCtxNonGateEval cx s' = arCtxNonGateEval cx s := by rfl) :
+    (arCtxMem cx s' ⋆ R) m := by
+  rw [← hblk0, ← hu32, ← hnon] at hm
+  exact arCtxMem_iff_gate.mpr ⟨hl, hm⟩
+
+/-! ## 5. Shared `BitVec`, `List`, `ArCtx`, & `wp` Helpers -/
+
+public theorem bv64_pad8_toNat (p : BitVec 64) :
+    (((8 : BitVec 64) - (p &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat =
+      (8 - p.toNat % 8) % 8 := by
+  have h1 : (p &&& (7 : BitVec 64)).toNat = p.toNat % 8 := by
+    rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl]
+    simpa using Nat.and_two_pow_sub_one_eq_mod p.toNat 3
+  have hsub : ((8 : BitVec 64) - (p &&& (7 : BitVec 64))).toNat = 8 - p.toNat % 8 := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by
+      rw [show ((8 : BitVec 64)).toNat = 8 from rfl]; omega)),
+      show ((8 : BitVec 64)).toNat = 8 from rfl, h1]
+  rw [BitVec.toNat_and, show ((7 : BitVec 64)).toNat = 7 from rfl, hsub]
+  simpa using Nat.and_two_pow_sub_one_eq_mod (8 - p.toNat % 8) 3
+
+public theorem bv64_pad8_bv (workPtr : BitVec 64) :
+    (((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))) =
+      BitVec.ofNat 64 ((8 - workPtr.toNat % 8) % 8) := by
+  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
+  apply BitVec.eq_of_toNat_eq
+  rw [bv64_pad8_toNat, BitVec.toNat_ofNat]
+  exact (Nat.mod_eq_of_lt (by omega)).symm
+
+public theorem bv64_sub_max_fit {p cap : BitVec 64} {len : Nat} (hlen : cap.toNat = len)
+    (h : ¬ ((18446744073709551615 : BitVec 64) - p).toNat < cap.toNat) :
+    p.toNat + len < 2 ^ 64 := by
+  have := p.isLt
+  have hmax : ((18446744073709551615 : BitVec 64)).toNat = 2 ^ 64 - 1 := by
+    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by omega)), hmax, hlen] at h
+  omega
+
+public theorem pad_ge_of_not_lt_mod {workPtr workLen : BitVec 64}
+    (h : ¬ workLen.toNat <
+      ((((8 : BitVec 64) - (workPtr &&& (7 : BitVec 64)) &&& (7 : BitVec 64))).toNat +
+        BitVec.toNat (776 : BitVec 64)) % 2 ^ 64) :
+    (8 - workPtr.toNat % 8) % 8 + 776 ≤ workLen.toNat := by
+  have hpad := bv64_pad8_toNat workPtr
+  have hlt : (8 - workPtr.toNat % 8) % 8 < 8 := Nat.mod_lt _ (by decide)
+  have h776 : BitVec.toNat (776 : BitVec 64) = 776 := by
+    rw [BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat]
+  rw [hpad, h776, Nat.mod_eq_of_lt (by omega)] at h
+  omega
+
+public theorem getD_set2_0 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
+    ((l.set 0 a).set 1 b).getD 0 0#64 = a := by
+  rcases l with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at h; rfl
+
+public theorem getD_set2_1 {l : List (BitVec 64)} {a b : BitVec 64} (h : l.length = 2) :
+    ((l.set 0 a).set 1 b).getD 1 0#64 = b := by
+  rcases l with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> simp at h; rfl
+
+public theorem bv32_rem_step_lt {rem : Nat} {tot j : BitVec 32}
+    (hrem : rem = tot.toNat - j.toNat) (hj : j.toNat < tot.toNat)
+    (hjp1 : (j + 1).toNat = j.toNat + 1) :
+    tot.toNat - (j + 1).toNat < rem := by omega
+
+public theorem bv32_add1_lt_toNat {a b : BitVec 32} (h : a.toNat < b.toNat) :
+    (a + 1#32).toNat = a.toNat + 1 := by
+  have := b.isLt
+  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
+
+public theorem align8_add_of_mod8 {a b : Nat} (h : a % 8 = 0) :
+    align8 (a + b) = a + align8 b := by
+  unfold align8; omega
+
+public theorem bytes_to_arCtxMem_of_eq {cx : BitVec 64} {r : ArCtx} {s : ArCtxState}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (bytes cx r.toBytes ⋆ R) m) (hr : r = s.toArCtx) (hl : ArCtxLengthsOk s) :
+    (arCtxMem cx s ⋆ R) m := by
+  rw [hr] at hm
+  exact sep_mono (fun m0 h0 => arCtxMem_of_bytes_rule cx s hl m0 h0) hm
+
+public theorem arCtx_pool_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
+    BitVec.ofInt 64 (Int.ofBytes (List.take 8 (List.drop (8 * i + 408) r.toBytes))) =
+      r.pool.get i := by
+  rcases (by omega : i = 0 ∨ i = 1) with rfl | rfl
+  · rw [ArCtx.slice_pool_0]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
+  · rw [ArCtx.slice_pool_1]; exact BitVec.ofInt_ofBytes_toBytes 64 8 rfl _
+
+private theorem bytesOf_i8_replicate_zero :
+    ∀ n, bytesOf (t := i8) (List.replicate n (0#8 : Val i8)) = List.replicate n (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    simp only [List.replicate_succ, bytesOf, List.flatMap_cons]
+    exact congrArg ((0 : UInt8) :: ·) (bytesOf_i8_replicate_zero n)
+
+private theorem rep_u8_add (a b : Nat) :
+    List.replicate a (0 : UInt8) ++ List.replicate b (0 : UInt8) = List.replicate (a + b) 0 := by
+  induction a with
+  | zero => simp
+  | succ a ih => simp [List.replicate_succ, Nat.succ_add, ih]
+
+private theorem c0Arr64_zero_toBytes :
+    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 8 64)
+      (mkC0Arr n 0#64 (List.replicate n (0#64 : BitVec 64))) = List.replicate (8 * n) (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    unfold FC.c0ArrToBytes
+    rw [mkC0Arr_toList (n + 1) 0#64 _ List.length_replicate]
+    simp only [List.replicate_succ, List.flatMap_cons]
+    have h0 : FC.c0ScalarToBytes 8 64 0#64 = List.replicate 8 (0 : UInt8) := rfl
+    have ih := c0Arr64_zero_toBytes n
+    unfold FC.c0ArrToBytes at ih
+    rw [mkC0Arr_toList n 0#64 _ List.length_replicate] at ih
+    rw [h0, ih, rep_u8_add]; congr 1; omega
+
+private theorem c0Arr32_zero_toBytes :
+    ∀ n, FC.c0ArrToBytes (FC.c0ScalarToBytes 4 32)
+      (mkC0Arr n 0#32 (List.replicate n (0#32 : BitVec 32))) = List.replicate (4 * n) (0 : UInt8)
+  | 0 => rfl
+  | n + 1 => by
+    unfold FC.c0ArrToBytes
+    rw [mkC0Arr_toList (n + 1) 0#32 _ List.length_replicate]
+    simp only [List.replicate_succ, List.flatMap_cons]
+    have h0 : FC.c0ScalarToBytes 4 32 0#32 = List.replicate 4 (0 : UInt8) := rfl
+    have ih := c0Arr32_zero_toBytes n
+    unfold FC.c0ArrToBytes at ih
+    rw [mkC0Arr_toList n 0#32 _ List.length_replicate] at ih
+    rw [h0, ih, rep_u8_add]; congr 1; omega
+
+public theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) ⋆ R) m) :
+    (arCtxMem cx zeroArCtxState ⋆ R) m := by
+  refine sep_mono (fun m0 hm0 => ?_) hm
+  have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
+    (by rw [List.length_replicate]; decide) hm0
+  have hbytes : bytesOf (t := i8) (List.replicate 776 (0#8 : Val i8)) =
+      zeroArCtxState.toArCtx.toBytes := by
+    rw [bytesOf_i8_replicate_zero]
+    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := rfl
+    have h4 : Int.toBytes 4 (0#32 : BitVec 32).toInt = List.replicate 4 (0 : UInt8) := rfl
+    simp only [ArCtx.toBytes, ArCtxState.toArCtx, zeroArCtxState,
+      h8, h4, c0Arr64_zero_toBytes, c0Arr32_zero_toBytes, rep_u8_add]
+  rw [hbytes] at hm_eq
+  exact arCtxMem_of_bytes_rule cx zeroArCtxState (by ar_ctx_lengths) m0 hm_eq.symm
+
+public theorem region776_to_array_u8 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (region a 776 ⋆ R) m) :
+    ∃ xs : List (BitVec 8), xs.length = 776 ∧ (array (t := i8) a xs ⋆ R) m := by
+  have hm0 : (region (a + BitVec.ofNat 64 0) 776 ⋆ R) m := by
+    simpa only [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero] using hm
+  obtain ⟨xs, hlen, hm1⟩ := region_pop_alloc_u8 776 (by decide) (by decide) hm0
+  simp only [align8, Nat.zero_add, Nat.sub_self,
+    show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, region_zero, emp_sep, sep_emp] at hm1
+  exact ⟨xs, hlen, hm1⟩
+
+public theorem wp_replace_mem {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
+    (hP : P m) (hk : ∀ m1, P m1 → wp Γ Q X e m1) : wp Γ Q X e m :=
+  hk m hP
+
+public theorem wp_assert_mem {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
+    (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m :=
+  hk hP
+
+public theorem ar_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
+    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
+    (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
+    wp Γ Q X (.call f args k) m :=
+  ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ he => he⟩
+
+public theorem wp_ugt64_ret {Γ : LeanQbe.T.Env} {Q : Post [i64]}
+    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
+    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
+    (hf : ¬ vb.toNat < va.toNat → wp Γ Q X f m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ugt i64 .bool rfl) (a, b, ()))
+      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
+  apply FC.Head.head_wp_cmp_bits ha hb
+  by_cases h : vb.toNat < va.toNat
+  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
+  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
+
+public theorem wp_ult64_ret {Γ : LeanQbe.T.Env} {Q : Post [i64]}
+    {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}
+    (ha : a.val = va) (hb : b.val = vb) (hFail : Q (0#64, ⟨⟩) m)
+    (hf : ¬ va.toNat < vb.toNat → wp Γ Q X f m) :
+    wp Γ Q X (.let_ (Op.mk (.cmp .ult i64 .bool rfl) (a, b, ()))
+      fun p => .jnz (Arg.var p.1) (.ret (Arg.imm 0, ())) f) m := by
+  apply FC.Head.head_wp_cmp_bits ha hb
+  by_cases h : va.toNat < vb.toNat
+  · refine FC.Head.head_wp_jnz rfl (fun _ => FC.Head.head_wp_ret rfl hFail) (fun hfl => ?_)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at hfl
+  · refine FC.Head.head_wp_jnz rfl (fun htr => ?_) (fun _ => hf h)
+    exfalso; simp [Arg.val, CmpOp.evalBits, BitVec.ult, h] at htr
 
 end LeanQbe.T.Examples.Arisca.Proofs.Lib

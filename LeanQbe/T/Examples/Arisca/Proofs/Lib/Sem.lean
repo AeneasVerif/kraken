@@ -442,7 +442,7 @@ public theorem polyEvalIdxOf_add (nOut : Nat) (σ : Nat → Bool) (pool mOff : L
 
 /-! ## 6. Region Array & Heap Collapse Helpers -/
 
-public theorem region_to_array_u8 {a : BitVec 64} (n : Nat) (hn : n ≤ 2 ^ 64) {f : Mem 64}
+private theorem region_to_array_u8 {a : BitVec 64} (n : Nat) (hn : n ≤ 2 ^ 64) {f : Mem 64}
     (hf : region a n f) : ∃ xs : List (BitVec 8), xs.length = n ∧ array (t := i8) a xs f :=
   region_to_array_bits (b := 1) a n (by omega) (by simpa using hf)
 

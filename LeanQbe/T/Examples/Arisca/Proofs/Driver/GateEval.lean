@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.GateBase
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Gate Row & Polynomial Evaluation WP Phases (`Arisca.Proofs.Driver.GateEval`)
@@ -33,7 +33,7 @@ open LeanQbe.T.Examples.Arisca.Proofs.Poly
 open LeanQbe.T.Examples.Arisca.Src
 open LeanQbe.T.Examples.Arisca.Src.Driver
 
-private def gateEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32, i32]) :
+private noncomputable def gateEvalTup (p : Tup Val [i64, i64, i32, i32, i32, i32, i32]) :
     Expr Val Cont [.bool] :=
   gateEvalExpr p.1 p.2.1 p.2.2.1 p.2.2.2.1 p.2.2.2.2.1 p.2.2.2.2.2.1 p.2.2.2.2.2.2.1
 

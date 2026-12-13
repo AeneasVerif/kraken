@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace_bytes
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 
@@ -28,6 +28,7 @@ including `bvInitFitsCond` sufficiency, `ht_slots` budget loop, region partition
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
@@ -62,24 +63,6 @@ c0_subexpr! initAfterLcapSub from bv_init_workspace_body at
    letSkip 4, jnzF, letSkip 7, body 0]
 
 /-! ## 1. Pure BitVec / Alignment / Workspace Partition Helpers -/
-
-private theorem drv_read_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    (hRead : Γ.Has "bv_read_u32" bvReadU32Spec) {p : BitVec 64} {progBytes : List UInt8}
-    {idxNat : Nat} {args : Tup (Arg Val) [i64, i64]} {k : Tup Val [i32] → Expr Val Cont rs}
-    (hfit : p.toNat + progBytes.length < 2 ^ 64)
-    (hidx : (vals args).2.1.toNat = idxNat ∧ 4 * ((vals args).2.1.toNat + 1) ≤ progBytes.length)
-    (hm : m =*> bytes p progBytes)
-    (hk : wp Γ Q X (k (BitVec.ofNat 32 (u32At progBytes idxNat), ())) m)
-    (hp : (vals args).1 = p := by rfl) :
-    wp Γ Q X (.call "bv_read_u32" args k) m := by
-  subst hp; obtain ⟨R', hm'⟩ := hm; rw [← hidx.1] at hk
-  exact wp_call_of_spec args k (hRead _ _ _ _ ⟨progBytes, R', hfit, hidx.2, hm', hk⟩)
-
-private theorem bv64_sub_of_le_bv {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    a - b = BitVec.ofNat 64 (a.toNat - b.toNat) := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr h), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le ..) a.isLt)]
 
 private theorem bv64_ofNat_sub1_bv {n : Nat} (hpos : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - (1 : BitVec 64) = BitVec.ofNat 64 (n - 1) := by
@@ -481,10 +464,7 @@ private theorem init_with_heap {P Q : Mem 64 → Prop} {m' : Mem 64}
     (hP : P m') (hk : P m' → Q m') : Q m' :=
   hk hP
 
-private theorem init_with_wp_heap {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {P : Mem 64 → Prop} {m' : Mem 64}
-    (hP : P m') (hk : P m' → wp Γ Q X e m') : wp Γ Q X e m' :=
-  hk hP
+private abbrev init_with_wp_heap := @wp_with_mem_pred
 
 private theorem init_ab_prog_ro {A P B1 B2 B3 B4 B5 B6 B7 B8 B9 : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (P ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9)) m) : m =*> P :=

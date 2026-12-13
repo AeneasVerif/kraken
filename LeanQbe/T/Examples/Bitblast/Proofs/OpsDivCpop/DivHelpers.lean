@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_sub_with_borr
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsDivCpop.bv_blast_ite_into
 public import LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop.Basic
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsDivCpopHelpers
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # Pure Loop Invariant & Postcondition Helpers for `bv_blast_udiv_umod`
@@ -36,7 +36,7 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## Pure Arithmetic Helpers -/
 
-public theorem step_mul_12_add {base step w k : Nat}
+private theorem step_mul_12_add {base step w k : Nat}
     (h : k ≤ base + step * (12 * w) + 9 * w + 3 * w) :
     k ≤ base + (step + 1) * (12 * w) := by
   have hs : (step + 1) * (12 * w) = step * (12 * w) + 12 * w := Nat.succ_mul step (12 * w)
@@ -59,7 +59,7 @@ public theorem udiv_wn_idx_toNat (n_off w : BitVec 32) {step : Nat}
       n_off.toNat + (w.toNat - 1 - step) := by
   wnf_omega
 
-public theorem udiv_off_add_sub1_toNat (off : BitVec 32) {k : Nat}
+private theorem udiv_off_add_sub1_toNat (off : BitVec 32) {k : Nat}
     (hk1 : 1 ≤ k) (hfit : off.toNat + k < 2 ^ 32) :
     (off + BitVec.ofNat 32 k - (1 : BitVec 32)).toNat = off.toNat + (k - 1) := by
   wnf_omega

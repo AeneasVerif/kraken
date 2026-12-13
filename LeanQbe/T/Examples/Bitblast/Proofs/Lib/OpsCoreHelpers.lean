@@ -28,7 +28,7 @@ open Std.Tactic.BVDecide
 
 /-! ## Invariant Preservation Lemmas -/
 
-public theorem aigInv_zero_lt_aigLen {hdr : BVHdrState} {g : Ref.Aig}
+private theorem aigInv_zero_lt_aigLen {hdr : BVHdrState} {g : Ref.Aig}
     {aigWords : List (BitVec 64)} {htSlots : List (BitVec 32)}
     (hinv : AigInv hdr g aigWords htSlots) :
     0 < hdr.aig_len.toNat := by
@@ -115,7 +115,7 @@ public theorem evalLit_extend_of_lt {g g' : Ref.Aig} {hdr : BVHdrState}
 
 /-! ## Pure `BitVec` & `BVExpr` / `BVPred` Correspondence Lemmas -/
 
-public theorem sliceDenotes_extract_bits {g : Ref.Aig} {ρ : Nat → Bool}
+private theorem sliceDenotes_extract_bits {g : Ref.Aig} {ρ : Nat → Bool}
     {xs ys : List (BitVec 32)} {aOff aw start len out : Nat} {v : BitVec aw}
     (hle_x : aOff + aw ≤ xs.length) (hle_y : out + len ≤ ys.length)
     (hden : SliceDenotes g ρ (litsSlice xs aOff aw) v)
@@ -213,7 +213,7 @@ public theorem bool_atLeastTwo_eq_adder (a b c : Bool) :
     ((a ^^ b) && c || (a && b)) = a.atLeastTwo b c := by
   cases a <;> cases b <;> cases c <;> rfl
 
-public theorem bitvec_eq_iff_getLsbD {w : Nat} (x y : BitVec w) :
+private theorem bitvec_eq_iff_getLsbD {w : Nat} (x y : BitVec w) :
     decide (∀ j < w, x.getLsbD j = y.getLsbD j) = (x == y) := by
   by_cases h : x = y
   · subst h; simp

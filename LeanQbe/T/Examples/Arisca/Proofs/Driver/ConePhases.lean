@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Arisca.Spec.Header.ar_next_word
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_apply
 public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_store_rule
 public import LeanQbe.T.Examples.Arisca.Proofs.Driver.Driver1Helpers
-import LeanQbe.T.Examples.Arisca.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
 
 /-!
 # Cone Reducer Shared Invariants, Call Steps & Loop WP (`Arisca.Proofs.Driver.ConePhases`)
@@ -254,7 +254,7 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
   simp only [ConeArrs.tMemOf, ConeArrs.qMemOf] at hmA ⊢
   framecalc using hmA
 
-@[expose] public def coneStepIgnore : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public noncomputable def coneStepIgnore : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
   | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
@@ -263,7 +263,8 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
   | .jnz _ _ f => f
   | e => e
 
-@[expose] public def coneFindLoop : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public noncomputable def coneFindLoop :
+    Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, @Expr.call _ _ _ _ _ [.bool] _ k _ =>
     match k (true, ()) with
@@ -271,7 +272,8 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
     | _ => .ret (Arg.imm false, ())
   | n + 1, e => coneFindLoop n (coneStepIgnore e)
 
-@[expose] public def coneLoopExpr (cx : Val i64) (root k : Val i32) : Expr Val Cont [.bool] :=
+@[expose] public noncomputable def coneLoopExpr (cx : Val i64) (root k : Val i32) :
+    Expr Val Cont [.bool] :=
   match ar_do_cone_body Val Cont (cx, ()) with
   | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 _ =>
     match k1 (true, root, ()) with
@@ -282,12 +284,12 @@ private theorem cone_rs_merge {s sA : ArCtxState} {cx : Val i64} {artBytes : Lis
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-private def coneFindJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+private noncomputable def coneFindJnz : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, e@(.jnz _ _ _) => e
   | n + 1, e => coneFindJnz n (coneStepIgnore e)
 
-private def coneAfterNwExpr (cx : Val i64) (root k i v : Val i32) (okL : Val .bool)
+private noncomputable def coneAfterNwExpr (cx : Val i64) (root k i v : Val i32) (okL : Val .bool)
     (J : Cont [.bool, i32]) : Expr Val Cont [.bool] :=
   match coneLoopExpr cx root k with
   | .group (sig := [[.bool, .bits 32]]) bL _ =>

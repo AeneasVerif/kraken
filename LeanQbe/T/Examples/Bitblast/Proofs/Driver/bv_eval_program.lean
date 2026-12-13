@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_node
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
-import LeanQbe.T.Examples.Bitblast.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude
 
 /-!
 # WP Soundness Proof for `bv_eval_program` (`Proofs.Driver.bv_eval_program`)
@@ -19,6 +19,7 @@ Proves `Γ`-parametric `Func.wp` soundness for `bv_eval_program` against `bvEval
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver
