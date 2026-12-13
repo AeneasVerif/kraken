@@ -137,11 +137,11 @@ public theorem preservesMeta_trans {st1 st2 st3 : RtC0State}
 
 @[scoped grind hom] public theorem bv64_mul8_toNat' (x : BitVec 64) :
     (x * 8#64).toNat = (8 * x.toNat) % 2 ^ 64 := by
-  bv_omega
+  rw [BitVec.toNat_mul, Nat.mul_comm]; rfl
 
 @[scoped grind hom] public theorem bv64_8mul_toNat' (x : BitVec 64) :
-    (8#64 * x).toNat = (8 * x.toNat) % 2 ^ 64 := by
-  bv_omega
+    (8#64 * x).toNat = (8 * x.toNat) % 2 ^ 64 :=
+  BitVec.toNat_mul 8#64 x
 
 @[scoped grind hom] public theorem bv64_shl3_toNat' (x : BitVec 64) :
     (x <<< 3#64).toNat = (8 * x.toNat) % 2 ^ 64 := by
@@ -152,12 +152,12 @@ public theorem preservesMeta_trans {st1 st2 st3 : RtC0State}
   simp [BitVec.toNat_setWidth]
 
 @[scoped grind hom] public theorem bv8_toNat_setWidth64_toNat (x : BitVec 8) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  bv_omega
+    (BitVec.setWidth 64 x).toNat = x.toNat :=
+  BitVec.toNat_setWidth_of_le (by decide)
 
 @[scoped grind hom] public theorem bv64_truncate8_toNat (x : BitVec 64) :
-    (BitVec.truncate 8 x).toNat = x.toNat % 256 := by
-  bv_omega
+    (BitVec.truncate 8 x).toNat = x.toNat % 256 :=
+  BitVec.toNat_setWidth 8 x
 
 @[scoped grind =] public theorem bv8_zext_mask_nat
     (b : UInt8) (mask : Nat) (hmask : mask < 2 ^ 64) :
@@ -178,8 +178,7 @@ public theorem bv8_zext_mask_iff (b : UInt8) (m v : BitVec 64) :
 
 @[scoped grind =] public theorem bv8_zext_setWidth64 (b : UInt8) :
     BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) = BitVec.ofNat 64 b.toNat := by
-  have hb : b.toNat < 256 := b.toBitVec.isLt
-  bv_omega
+  wnf_omega
 
 /- Tagged-pointer & boxed-scalar rules (`(idxV &&& 1#64) = 0#64`, `((x <<< 1) ||| 1#64)`): -/
 

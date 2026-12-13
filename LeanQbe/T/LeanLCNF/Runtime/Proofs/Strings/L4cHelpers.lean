@@ -61,7 +61,8 @@ public theorem bv64_toNat_ofNat_lt {n : Nat} (hn : n < 2 ^ 64) :
     (BitVec.ofNat 64 n).toNat = n := by
   simp [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn]
 
-public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 := by bv_omega
+public theorem bv64_add16_assoc (a : BitVec 64) : (a + 8#64) + 8#64 = a + 16#64 := by
+  rw [BitVec.add_assoc]; rfl
 
 public theorem bv_box_u8_eq (b : UInt8) :
     ((BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) <<< (BitVec.signExtend 64 1#32)) ||| 1#64) =
@@ -328,7 +329,7 @@ public theorem store_array64_snoc_step {arr : BitVec 64} {len : Nat}
     framecalc [-FC.cell64_eq_bytes, -FC.region_open]
   have hptr : ((arr + 24#64) + BitVec.ofNat 64 (8 * filled.length)) + 8#64 =
       (arr + 24#64) + BitVec.ofNat 64 (8 * (filled ++ [v]).length) := by
-    simp [List.length_append]; bv_omega
+    simp [List.length_append, Nat.mul_add, BitVec.ofNat_add, BitVec.add_assoc]
   have hrem : 8 * (len - filled.length) - 8 = 8 * (len - (filled ++ [v]).length) := by
     simp; omega
   rw [hptr, hrem] at h1
@@ -558,8 +559,8 @@ public theorem lcnfObjHeader_add_nat (o : LcnfObj) (hwf : o.Wf) (d : Nat)
       rw [(bv32_toNat_of_nonneg o1.rc hnonneg).2]
       exact Int.ofNat_lt.mpr ho1RcLt
     have hadd1 := lcnfObjHeader_add1 o1 ho1Wf ho1IntLt
-    have hsucc64 : BitVec.ofNat 64 (d + 1) = BitVec.ofNat 64 d + 1#64 := by bv_omega
-    have hsucc32 : BitVec.ofNat 32 (d + 1) = BitVec.ofNat 32 d + 1#32 := by bv_omega
+    have hsucc64 : BitVec.ofNat 64 (d + 1) = BitVec.ofNat 64 d + 1#64 := BitVec.ofNat_add d 1
+    have hsucc32 : BitVec.ofNat 32 (d + 1) = BitVec.ofNat 32 d + 1#32 := BitVec.ofNat_add d 1
     have hdrEq : o.header + BitVec.ofNat 64 (d + 1) =
         (o.withRc (o.rc + BitVec.ofNat 32 (d + 1))).header := by
       rw [hsucc64, ← BitVec.add_assoc, hd]

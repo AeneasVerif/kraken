@@ -169,7 +169,7 @@ private theorem mpzLimbsSucc_eq_aux (xs : List (BitVec 64)) :
     · have hadd : (0xffffffffffffffff#64 : BitVec 64) + 1#64 = 0#64 := rfl
       simp only [hx, beq_self_eq_true, Bool.true_and, ↓reduceIte, hadd, List.cons_append]
       exact ⟨congrArg (0#64 :: ·) ih.1, ih.2⟩
-    · have hadd : x + 1#64 ≠ 0#64 := by bv_omega
+    · have hadd : x + 1#64 ≠ 0#64 := by wnf_omega
       have h0 : ∀ ys : List (BitVec 64), mpzLimbsSuccAux 0#64 ys = (ys, 0#64) := by
         intro ys; induction ys with
         | nil => rfl
@@ -1148,7 +1148,7 @@ private theorem posOp3_count_loop_wp {Γ : Env}
       rw [hcnt0, Nat.add_zero] at hcntEq
       have hcntLt : utf8CountFrom (bs.take e) b < 2 ^ 64 := hcntEq ▸ nlen.isLt
       have hnlenBv : nlen = BitVec.ofNat 64 (utf8CountFrom (bs.take e) b) := by
-        rw [← hcntEq]; bv_omega
+        rw [← hcntEq]; wnf_omega
       subst hnlenBv
       rw [hposE]
       exact hk hcntLt
@@ -1771,7 +1771,7 @@ private theorem lcnf_string_pos_op5_wp {Γ : Env}
         rwa [strPosOpVal_op5, ite_eq_right ha1, ite_eq_right hng, dite_eq_right hnl] at hsp
       · simp only [decide_eq_false_iff_not] at hc
         have hne : (idxV >>> 1).toNat ≠ bs.length := by
-          intro he; apply hc; rw [← hszTo] at he; bv_omega
+          intro he; apply hc; rw [← hszTo] at he; wnf_omega
         have hlt : (idxV >>> 1).toNat < bs.length :=
           Nat.lt_of_le_of_ne (Nat.not_lt.mp hng) hne
         r2b_lets

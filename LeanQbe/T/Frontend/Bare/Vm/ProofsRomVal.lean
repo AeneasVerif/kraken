@@ -30,8 +30,6 @@ namespace LeanQbe.T.Frontend.Bare.Vm
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.Bare
 open scoped LeanQbe.T.FC
 
-public section
-
 /-! ## 1. Pure Per-Opcode `romNodeWfB`, Address, & Call Helpers -/
 
 private theorem u16_eq_of_toNat {a b : UInt16} (h : a.toNat = b.toNat) : a = b :=
@@ -49,37 +47,25 @@ private theorem u8_ne_of_bv64_ne {b : UInt8} {k : Nat} (hk : k < 256)
   fun he => h ((bv64_eq_iff_u8_toNat hk).mpr he)
 
 private theorem u16_eq_of_bv64_eq {x : UInt16} {k : Nat} (hk : k < 2 ^ 64)
-    (h : BitVec.ofNat 64 x.toNat = BitVec.ofNat 64 k) : x.toNat = k := by
-  have hx : x.toNat < 2 ^ 64 := Nat.lt_trans x.toNat_lt (by decide)
-  have hn := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hk] at hn
-  exact hn
+    (h : BitVec.ofNat 64 x.toNat = BitVec.ofNat 64 k) : x.toNat = k := by wnf_omega
 
 private theorem u16_ne_of_bv64_ne {x : UInt16} {k : Nat}
     (h : BitVec.ofNat 64 x.toNat ≠ BitVec.ofNat 64 k) : x.toNat ≠ k :=
   fun he => h (by rw [he])
 
 private theorem u32_eq_of_bv64_eq {x : UInt32} {k : Nat} (hk : k < 2 ^ 64)
-    (h : BitVec.ofNat 64 x.toNat = BitVec.ofNat 64 k) : x.toNat = k := by
-  have hx : x.toNat < 2 ^ 64 := Nat.lt_trans x.toNat_lt (by decide)
-  have hn := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx, Nat.mod_eq_of_lt hk] at hn
-  exact hn
+    (h : BitVec.ofNat 64 x.toNat = BitVec.ofNat 64 k) : x.toNat = k := by wnf_omega
 
 private theorem u32_ne_of_bv64_ne {x : UInt32} {k : Nat}
     (h : BitVec.ofNat 64 x.toNat ≠ BitVec.ofNat 64 k) : x.toNat ≠ k :=
   fun he => h (by rw [he])
 
 private theorem u64_eq_of_bv64_eq {x : UInt64} {k : Nat} (hk : k < 2 ^ 64)
-    (h : x.toBitVec = BitVec.ofNat 64 k) : x.toNat = k := by
-  have hn := congrArg BitVec.toNat h
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk] at hn
-  exact hn
+    (h : x.toBitVec = BitVec.ofNat 64 k) : x.toNat = k := by wnf_omega
 
 private theorem u64_ne_of_bv64_ne {x : UInt64} {k : Nat} (hk : k < 2 ^ 64)
     (h : x.toBitVec ≠ BitVec.ofNat 64 k) : x.toNat ≠ k :=
-  fun he => h (BitVec.eq_of_toNat_eq (by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]; exact he))
+  fun he => h (by wnf_omega)
 
 private theorem u8_beq_zero (x : UInt8) : (x == 0) = decide (x.toNat = 0) := by
   apply Bool.eq_iff_iff.mpr; simp only [beq_iff_eq, decide_eq_true_eq]
@@ -99,43 +85,21 @@ private theorem u64_beq_zero (x : UInt64) : (x == 0) = decide (x.toNat = 0) := b
 
 private theorem addr_node_opc (rom : BitVec 64) {idx : Nat} (h : idx < 2 ^ 32) :
     rom + (24 + (BitVec.ofNat 64 idx <<< (4 : Nat))) = rom + BitVec.ofNat 64 (24 + 16 * idx) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have hi : (BitVec.ofNat 64 idx).toNat = idx := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsh : (BitVec.ofNat 64 idx <<< (4 : Nat)).toNat = 16 * idx := by
-    rw [BitVec.toNat_shiftLeft, hi, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 by decide,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, hsh, show (24 : BitVec 64).toNat = 24 by decide,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  congr 1; wnf_omega
 
 private theorem addr_depths_ofNat (depths : BitVec 64) {idx : Nat} (h : idx < 2 ^ 32) :
     depths + BitVec.ofNat 64 idx * 8 = depths + BitVec.ofNat 64 (8 * idx) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have hi : (BitVec.ofNat 64 idx).toNat = idx := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hi, show (8 : BitVec 64).toNat = 8 by decide, BitVec.toNat_ofNat,
-    Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  congr 1; wnf_omega
 
 private theorem addr_field_u32 {fb : BitVec 64} {base idx : Nat}
     (hfb : fb.toNat = base) (hfit : base + 4 * idx < 2 ^ 60) (hi : idx < 2 ^ 32) :
     (fb + (BitVec.ofNat 64 idx <<< (2 : Nat))).toNat = base + 4 * idx := by
-  have h1 : (BitVec.ofNat 64 idx).toNat = idx := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsh : (BitVec.ofNat 64 idx <<< (2 : Nat)).toNat = 4 * idx := by
-    rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 by decide,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, hfb, hsh, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 private theorem addr_field_u32_succ {fb : BitVec 64} {base idx : Nat}
     (hfb : fb.toNat = base) (hfit : base + 4 * (idx + 1) < 2 ^ 60) (hi : idx < 2 ^ 32) :
     (fb + ((BitVec.ofNat 64 idx + 1) <<< (2 : Nat))).toNat = base + 4 * (idx + 1) := by
-  have h1 : (BitVec.ofNat 64 idx + 1).toNat = idx + 1 := by
-    rw [BitVec.toNat_add, BitVec.toNat_ofNat, show (1 : BitVec 64).toNat = 1 by decide,
-      Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  have hsh : ((BitVec.ofNat 64 idx + 1) <<< (2 : Nat)).toNat = 4 * (idx + 1) := by
-    rw [BitVec.toNat_shiftLeft, h1, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 by decide,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, hfb, hsh, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 private theorem romNodeWfB_leaf5 {r : BareRom} {tid : Nat} {nd : RomNode}
     (hopc : nd.opc.toNat = 0 ∨ nd.opc.toNat = 1 ∨ nd.opc.toNat = 3 ∨
@@ -885,7 +849,7 @@ private theorem bad_opc_romNodeWfB_false {r : BareRom} {tid : Nat} {nd : RomNode
 
 /-! ## 2. `bare_rom_validate_node_wp` (`<= 420` lines) -/
 
-theorem bare_rom_validate_node_wp (Γ : Env)
+public theorem bare_rom_validate_node_wp (Γ : Env)
     (hRD16 : Γ.Has "bare_rd_u16" rdU16Spec)
     (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
     (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
@@ -1321,7 +1285,7 @@ private theorem allRomNodesDepthLeB_le {nodes : Array RomNode} {tags : Array UIn
     · subst hkm; exact h.1
     · exact ih h.2 k (by omega)
 
-theorem bare_rom_validate_wp (Γ : Env)
+public theorem bare_rom_validate_wp (Γ : Env)
     (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
     (hNode : Γ.Has "bare_rom_validate_node" romValidateNodeSpec) :
     ∀ xs m Q X, romValidateSpec xs m Q X → Func.wp Γ bare_rom_validate_body xs m Q X := by
@@ -1335,15 +1299,13 @@ theorem bare_rom_validate_wp (Γ : Env)
   unfold Func.wp bare_rom_validate_body
   wp_unfold
   refine ⟨fun hlt24 => ?_, fun hge24 => ?_⟩
-  · have hlt : romBs.length < 24 := by
-      simp only [BitVec.ult, hlen] at hlt24; have := of_decide_eq_true hlt24; bv_omega
+  · have hlt : romBs.length < 24 := by wnf_omega
     exact hRet0 (fun r hd _ => by
       obtain ⟨_, heq⟩ := encodeRom_of_decodeRom hd
       have hsz := congrArg ByteArray.size heq
       rw [encodeRom_size] at hsz; unfold romByteSize at hsz
       change _ = romBs.length at hsz; omega)
-  · have hge : 24 ≤ romBs.length := by
-      simp only [BitVec.ult, hlen] at hge24; have := of_decide_eq_false hge24; bv_omega
+  · have hge : 24 ≤ romBs.length := by wnf_omega
     obtain ⟨mg, h0⟩ := decodeU32At_exists (bs := romBs) (off := 0) (by omega)
     obtain ⟨nT, h4⟩ := decodeU32At_exists (bs := romBs) (off := 4) (by omega)
     obtain ⟨mD, h8⟩ := decodeU32At_exists (bs := romBs) (off := 8) (by omega)
@@ -1355,8 +1317,7 @@ theorem bare_rom_validate_wp (Γ : Env)
                 nFields := nF, nTags := nG, romBytes := rB }, 24) := by
       unfold decodeRomHeaderAt; simp only [h0, h4, h8, h12, h16, h20]
     refine call_rd_u32 hRD32 hmR (n := 0) rfl (by omega) hfit h0 ?_; wp_unfold
-    have hmgBv : (BitVec.ofNat 64 mg.toNat).toNat = mg.toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans mg.toNat_lt (by decide))]
+    have hmgBv : (BitVec.ofNat 64 mg.toNat).toNat = mg.toNat := by wnf_omega
     refine ⟨fun hmgNe => hRet0 (fun r hd _ => by
         unfold decodeRom at hd; rw [hHdrD] at hd
         have hne : mg ≠ bareRomMagic := fun h => hmgNe (BitVec.eq_of_toNat_eq (by
@@ -1369,14 +1330,10 @@ theorem bare_rom_validate_wp (Γ : Env)
     refine call_rd_u32 hRD32 hmR (n := 12) rfl (by omega) hfit h12 ?_; wp_unfold
     refine call_rd_u32 hRD32 hmR (n := 16) rfl (by omega) hfit h16 ?_; wp_unfold
     refine call_rd_u32 hRD32 hmR (n := 20) rfl (by omega) hfit h20 ?_; wp_unfold
-    have hnTBv : (BitVec.ofNat 64 nT.toNat).toNat = nT.toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nT.toNat_lt (by decide))]
-    have hnFBv : (BitVec.ofNat 64 nF.toNat).toNat = nF.toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nF.toNat_lt (by decide))]
-    have hnGBv : (BitVec.ofNat 64 nG.toNat).toNat = nG.toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nG.toNat_lt (by decide))]
-    have hrBBv : (BitVec.ofNat 64 rB.toNat).toNat = rB.toNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans rB.toNat_lt (by decide))]
+    have hnTBv : (BitVec.ofNat 64 nT.toNat).toNat = nT.toNat := by wnf_omega
+    have hnFBv : (BitVec.ofNat 64 nF.toNat).toNat = nF.toNat := by wnf_omega
+    have hnGBv : (BitVec.ofNat 64 nG.toNat).toNat = nG.toNat := by wnf_omega
+    have hrBBv : (BitVec.ofNat 64 rB.toNat).toNat = rB.toNat := by wnf_omega
     have hNtOfDec : ∀ r : BareRom, decodeRom (toBA romBs) = some r →
         r.nodes.size = nT.toNat := fun r hd => by
       obtain ⟨hwf, heq⟩ := encodeRom_of_decodeRom hd
@@ -1402,38 +1359,24 @@ theorem bare_rom_validate_wp (Γ : Env)
         unfold BareRom.Wf romWfB at hwf
         simp only [Bool.and_eq_true, decide_eq_true_eq] at hwf; omega),
       fun hnTNe => ⟨fun hnTGt => hRet0 (fun r hd hle => by
-        simp only [BitVec.ult, hnTBv] at hnTGt
-        have hgt := of_decide_eq_true hnTGt; have hnsz := hNtOfDec r hd; omega),
+        have hgt := nat_lt_of_bv64_ult hnTGt; have hnsz := hNtOfDec r hd; omega),
       fun hnTLe => ?_⟩⟩
     have hnTPos : 1 ≤ nT.toNat := by
       have : nT.toNat ≠ 0 := fun h => hnTNe (BitVec.eq_of_toNat_eq (by rw [hnTBv, h]; rfl)); omega
     have hnTCap : nT.toNat ≤ depthCap.toNat := by
-      simp only [BitVec.ult, hnTBv] at hnTLe; have := of_decide_eq_false hnTLe; omega
+      have := nat_le_of_bv64_ult_false hnTLe; omega
     have htBoffEq : (24 + (BitVec.ofNat 64 nT.toNat <<< (4 : Nat))).toNat = 24 + 16 * nT.toNat := by
-      have hsh : (BitVec.ofNat 64 nT.toNat <<< (4 : Nat)).toNat = 16 * nT.toNat := by
-        rw [BitVec.toNat_shiftLeft, hnTBv, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 by decide,
-          Nat.mul_comm, Nat.mod_eq_of_lt (by have := nT.toNat_lt; omega)]
-      rw [BitVec.toNat_add, hsh, show (24 : BitVec 64).toNat = 24 by decide,
-        Nat.mod_eq_of_lt (by have := nT.toNat_lt; omega)]
+      wnf_omega
     have hfBoffEq : ((24 + (BitVec.ofNat 64 nT.toNat <<< (4 : Nat))) +
         BitVec.ofNat 64 (8 * (BitVec.ofNat 64 nG.toNat).toNat)).toNat =
-        24 + 16 * nT.toNat + 8 * nG.toNat := by
-      rw [BitVec.toNat_add, htBoffEq, BitVec.toNat_ofNat, hnGBv,
-        Nat.mod_eq_of_lt (by have := nG.toNat_lt; omega),
-        Nat.mod_eq_of_lt (by have := nT.toNat_lt; have := nG.toNat_lt; omega)]
+        24 + 16 * nT.toNat + 8 * nG.toNat := by wnf_omega
     have hexpEq : (((24 + (BitVec.ofNat 64 nT.toNat <<< (4 : Nat))) +
         BitVec.ofNat 64 (8 * (BitVec.ofNat 64 nG.toNat).toNat)) +
         (BitVec.ofNat 64 nF.toNat <<< (2 : Nat))).toNat =
-        24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat := by
-      have hsh : (BitVec.ofNat 64 nF.toNat <<< (2 : Nat)).toNat = 4 * nF.toNat := by
-        rw [BitVec.toNat_shiftLeft, hnFBv, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 by decide,
-          Nat.mul_comm, Nat.mod_eq_of_lt (by have := nF.toNat_lt; omega)]
-      rw [BitVec.toNat_add, hfBoffEq, hsh,
-        Nat.mod_eq_of_lt (by have := nT.toNat_lt; have := nG.toNat_lt; have := nF.toNat_lt; omega)]
+        24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat := by wnf_omega
     refine ⟨fun hexpGe => hRet0 (fun r hd _ => by
-        simp only [BitVec.ule, hexpEq] at hexpGe
         have hge32 : 2 ^ 32 ≤ 24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat := by
-          have := of_decide_eq_true hexpGe; bv_omega
+          have := nat_le_of_bv64_ule hexpGe; rw [hexpEq] at this; exact this
         unfold decodeRom at hd; rw [hHdrD] at hd
         have hne : rB.toNat ≠ 24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat := by
           have := rB.toNat_lt; omega
@@ -1451,7 +1394,7 @@ theorem bare_rom_validate_wp (Γ : Env)
         simp [bne_iff_ne.mpr hne] at hd),
       fun hrlEq => ?_⟩⟩⟩
     have hexp32 : 24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat < 2 ^ 32 := by
-      simp only [BitVec.ule, hexpEq] at hexpLt; have := of_decide_eq_false hexpLt; bv_omega
+      have := nat_lt_of_bv64_ule_false hexpLt; rwa [hexpEq] at this
     have hrbNat : 24 + 16 * nT.toNat + 8 * nG.toNat + 4 * nF.toNat = rB.toNat := by
       have := congrArg BitVec.toNat hrbEq; rw [hrBBv, hexpEq] at this; exact this.symm
     have hlenNat : romBs.length = rB.toNat := by
@@ -1487,7 +1430,7 @@ theorem bare_rom_validate_wp (Γ : Env)
       wp_unfold
       refine ⟨fun hlt' => ?_, fun hge' => ?_⟩
       · have htidLt : tid.toNat < r.nodes.size := by
-          simp only [BitVec.ult, hnTBv] at hlt'; rw [hrN]; exact of_decide_eq_true hlt'
+          have := nat_lt_of_bv64_ult hlt'; rw [hnTBv] at this; rwa [hrN]
         refine call_rom_validate_node hNode (by rw [← hrBs]; exact hml) hrSz32
           (by rw [hrN]; exact nT.toNat_lt) (by rw [hrT]; exact nG.toNat_lt)
           (by rw [hrF]; exact nF.toNat_lt) (by rw [hrN]; exact htBoffEq)
@@ -1517,7 +1460,7 @@ theorem bare_rom_validate_wp (Γ : Env)
           intro ds'' m'' hds''Len hds''Eq hm''
           wp_unfold
           refine ⟨fun h => absurd h (by decide), fun _ => ?_⟩
-          have ht1 : (tid + 1).toNat = tid.toNat + 1 := by bv_omega
+          have ht1 : (tid + 1).toNat = tid.toNat + 1 := bv64_add1_toNat (by omega)
           simp only [Bool.and_eq_true, decide_eq_true_eq] at hok
           refine ih _ m'' (by dsimp only; rw [ht1]; omega)
             ⟨ds'', by rw [hds''Len, hds'Len], by rw [ht1]; omega, ?_, ?_, ?_,
@@ -1529,12 +1472,10 @@ theorem bare_rom_validate_wp (Γ : Env)
             simp [hdepTid, hdepPre]
           · intro k hk; rw [ht1] at hk; exact hds''Eq k (by omega)
       · have htidEq : tid.toNat = r.nodes.size := by
-          simp only [BitVec.ult, hnTBv] at hge'; have := of_decide_eq_false hge'; omega
+          have := nat_le_of_bv64_ult_false hge'; omega
         have hwfTrue : romWfB r = true := by rw [hRomWfEq, ← htidEq, hwfPre, hdepPre]; rfl
         have hsome : decodeRom (toBA romBs) = some r := by rw [hDecEq, hwfTrue]; rfl
         exact hQ 1#64 ds' ml hds'Len hml (Or.inr rfl)
           (fun _ => ⟨r, hsome, by omega⟩) (fun _ _ _ => rfl)
-
-end
 
 end LeanQbe.T.Frontend.Bare.Vm

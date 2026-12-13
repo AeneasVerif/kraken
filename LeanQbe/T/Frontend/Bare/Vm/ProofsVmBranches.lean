@@ -181,34 +181,23 @@ theorem tmp4_split3 {p : BitVec 64} {ws : List (BitVec 64)} (h : ws.length = 4) 
 
 theorem bv64_mul8_shl2 {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
     ((x <<< (2 : Nat)) * 8) = BitVec.ofNat 64 (8 * (4 * x.toNat)) := by
-  apply BitVec.eq_of_toNat_eq
-  have hsh : (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl,
-      Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hsh, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 theorem bv64_shl2_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
     (x <<< (2 : Nat)).toNat = 4 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl,
-    Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 theorem bv64_shl1_mul8 {x : BitVec 64} (hx : x.toNat < 2 ^ 30) :
     ((x <<< (1 : Nat)) * 8) = BitVec.ofNat 64 (8 * (2 * x.toNat)) := by
-  apply BitVec.eq_of_toNat_eq
-  have hsh : (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_mul, hsh, show (8 : BitVec 64).toNat = 8 from rfl, BitVec.toNat_ofNat,
-    Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
+  wnf_omega
 
 theorem bv64_mul8_double_vm (x : BitVec 64) :
     (x + x) * 8 = BitVec.ofNat 64 (8 * (2 * x.toNat)) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  wnf_omega
 
 theorem bv64_mul8_double_add1_vm (x : BitVec 64) :
     (x + x + 1) * 8 = BitVec.ofNat 64 (8 * (2 * x.toNat + 1)) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  wnf_omega
 
 theorem romWf_union_arms_bd {r : BareRom} {tid : Nat} {nd : RomNode}
     (hwf : r.Wf) (htid : tid < r.nodes.size) (hnd : r.nodes[tid]'htid = nd)
@@ -226,9 +215,31 @@ theorem romWf_union_arms_bd {r : BareRom} {tid : Nat} {nd : RomNode}
     Bool.or_false, Bool.false_eq_true, ↓reduceIte, Bool.and_eq_true] at hn
   exact (unionArmsSliceB_props hn.2).2.1
 
+theorem stk_store0 {stk : BitVec 64} {wsStk : List (BitVec 64)} {top : BitVec 64}
+    {idx : Nat} {v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (htop : top.toNat = idx) (hi : idx < wsStk.length) (hbd : idx < 2 ^ 60)
+    (hm : (array64 stk wsStk ⋆ R) m) :
+    storeOk m i64 (stk + top * 8) ∧
+    (array64 stk (wsStk.set idx v) ⋆ R) (storeMem m i64 (stk + top * 8) v) := by
+  obtain ⟨hs, hm'⟩ := store_array64 v (i := idx) hi hm
+  have ha : stk + BitVec.ofNat 64 (8 * idx) = stk + top * 8 := by congr 1; wnf_omega
+  rw [ha] at hs hm'; exact ⟨hs, hm'⟩
+
+theorem stk_store_at {stk : BitVec 64} {wsStk : List (BitVec 64)} {top : BitVec 64}
+    {idx k : Nat} {v : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (htop : top.toNat = idx) (hi : idx + k < wsStk.length) (hbd : idx + k < 2 ^ 60)
+    (hm : (array64 stk wsStk ⋆ R) m) :
+    storeOk m i64 (stk + (top + BitVec.ofNat 64 k) * 8) ∧
+    (array64 stk (wsStk.set (idx + k) v) ⋆ R)
+      (storeMem m i64 (stk + (top + BitVec.ofNat 64 k) * 8) v) := by
+  obtain ⟨hs, hm'⟩ := store_array64 v (i := idx + k) hi hm
+  have ha : stk + BitVec.ofNat 64 (8 * (idx + k)) =
+      stk + (top + BitVec.ofNat 64 k) * 8 := by congr 1; wnf_omega
+  rw [ha] at hs hm'; exact ⟨hs, hm'⟩
+
 theorem array64_store4_at {base : BitVec 64} {xs : List (BitVec 64)} {top : Val i64}
     {v0 v1 v2 v3 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hbd : top.toNat + 3 < xs.length) (_htop : top.toNat < 2 ^ 32)
+    (hbd : top.toNat + 3 < xs.length) (htop : top.toNat < 2 ^ 32)
     (hm : (array64 base xs ⋆ R) m) :
     let m1 := storeMem m i64 (base + top * 8) v0
     let m2 := storeMem m1 i64 (base + (top + 1) * 8) v1
@@ -242,22 +253,13 @@ theorem array64_store4_at {base : BitVec 64} {xs : List (BitVec 64)} {top : Val 
     storeOk m3 i64 (base + (top + 3) * 8) ∧
     xs'.length = xs.length ∧
     (array64 base xs' ⋆ R) m4 := by
-  have ha0 : base + BitVec.ofNat 64 (8 * top.toNat) = base + top * 8 := by
-    congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-  have ha1 : base + BitVec.ofNat 64 (8 * (top.toNat + 1)) = base + (top + 1) * 8 := by
-    congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-  have ha2 : base + BitVec.ofNat 64 (8 * (top.toNat + 2)) = base + (top + 2) * 8 := by
-    congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-  have ha3 : base + BitVec.ofNat 64 (8 * (top.toNat + 3)) = base + (top + 3) * 8 := by
-    congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-  obtain ⟨h0, hm1⟩ := store_array64 v0 (i := top.toNat) (by omega) hm
-  rw [ha0] at h0 hm1
-  obtain ⟨h1, hm2⟩ := store_array64 v1 (i := top.toNat + 1) (by simp; omega) hm1
-  rw [ha1] at h1 hm2
-  obtain ⟨h2, hm3⟩ := store_array64 v2 (i := top.toNat + 2) (by simp; omega) hm2
-  rw [ha2] at h2 hm3
-  obtain ⟨h3, hm4⟩ := store_array64 v3 (i := top.toNat + 3) (by simp; omega) hm3
-  rw [ha3] at h3 hm4
+  obtain ⟨h0, hm1⟩ := stk_store0 (top := top) (v := v0) rfl (by omega) (by omega) hm
+  obtain ⟨h1, hm2⟩ :=
+    stk_store_at (top := top) (k := 1) (v := v1) rfl (by simp; omega) (by omega) hm1
+  obtain ⟨h2, hm3⟩ :=
+    stk_store_at (top := top) (k := 2) (v := v2) rfl (by simp; omega) (by omega) hm2
+  obtain ⟨h3, hm4⟩ :=
+    stk_store_at (top := top) (k := 3) (v := v3) rfl (by simp; omega) (by omega) hm3
   exact ⟨h0, h1, h2, h3, by simp [List.length_set], hm4⟩
 
 /-- Helper invoking `vm_emit_tape_step` directly from `VmConstOk` + `VmHeap`. -/
@@ -364,7 +366,7 @@ theorem vm_branch_ftag1_list {c : VmConst} {Q : Post [i64]}
         some (pos.toNat, ks, rest, none) := rfl
     obtain ⟨hst', hlt, hf', hrun'⟩ := vm_step_advance hc.1 hfitW hst (by omega)
       (List.cons_ne_nil _ _) hrun hstep
-    have hsp1 : (sp - 1).toNat = rest.length := by bv_omega
+    have hsp1 : (sp - 1).toNat = rest.length := by wnf_omega
     exact ih _ (by unfold VmConst.B; omega) _ m ⟨wsTape, wsTmp4, wsStk, wsKdescs, wsStmp, rest,
       ks, emitted, fuel - 1, hh, hst', hsp1, hktop, stkEnc_pop hstk, hks, rfl, hf', hrun', hEmit⟩
   · have hrPos : 0 < rem := by
@@ -385,13 +387,9 @@ theorem vm_branch_ftag1_list {c : VmConst} {Q : Post [i64]}
         (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆
           array64 c.work wsTape ⋆ array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆
           array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by framecalc using hm
-    have hfbSub : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by
-      apply BitVec.eq_of_toNat_eq; bv_omega
-    obtain ⟨hs0, hm1⟩ := store_array64 (BitVec.ofNat 64 (k + 1) - 1)
-      (i := 4 * rest.length + 2) (by omega) hmStk
-    have ha0 : c.stk + BitVec.ofNat 64 (8 * (4 * rest.length + 2)) = c.stk + (top + 2) * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha0] at hs0 hm1
+    have hfbSub : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by wnf_omega
+    obtain ⟨hs0, hm1⟩ := stk_store_at (idx := 4 * rest.length) (k := 2)
+      (v := BitVec.ofNat 64 (k + 1) - 1) htop (by omega) (by omega) hmStk
     have hntNat : (sp <<< (2 : Nat)).toNat = 4 * (rest.length + 1) := by
       rw [bv64_shl2_toNat (by omega), hsp]
     obtain ⟨hn0, hn1, hn2, hn3, hlenStk', hm5⟩ := array64_store4_at
@@ -405,7 +403,7 @@ theorem vm_branch_ftag1_list {c : VmConst} {Q : Post [i64]}
     have hstk2 := stkEnc_set4 hstk1 (f := .val etid) (by simp [List.length_set, h3]; omega)
     simp only [List.length_cons, frameWords] at hstk2
     rw [← hntNat] at hstk2
-    have hsp1 : (sp + 1).toNat = rest.length + 2 := by bv_omega
+    have hsp1 : (sp + 1).toNat = rest.length + 2 := by wnf_omega
     exact ih _ (by unfold VmConst.B; omega) _ _ ⟨wsTape, wsTmp4, _, wsKdescs, wsStmp,
       .val etid :: .list etid k :: rest, ks, emitted, fuel - 1,
       ⟨h1, h2, by rw [hlenStk', List.length_set, h3], h4, h5, by framecalc using hm5⟩,
@@ -476,7 +474,7 @@ theorem vm_branch_ftag2_struct {Γ : Env} {Q : Post [i64]} {X : XPost}
         some (pos.toNat, ks, rest, none) := rfl
     obtain ⟨hst', hlt, hf', hrun'⟩ := vm_step_advance hc.1 hfitW hst (by omega)
       (List.cons_ne_nil _ _) hrun hstep
-    have hsp1 : (sp - 1).toNat = rest.length := by bv_omega
+    have hsp1 : (sp - 1).toNat = rest.length := by wnf_omega
     exact ih _ (by unfold VmConst.B; omega) _ m ⟨wsTape, wsTmp4, wsStk, wsKdescs, wsStmp, rest,
       ks, emitted, fuel - 1, hh, hst', hsp1, hktop, stkEnc_pop hstk, hks, rfl, hf', hrun', hEmit⟩
   · have hrPos : 0 < rem := by
@@ -498,10 +496,7 @@ theorem vm_branch_ftag2_struct {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hfitRL : (encodeRom c.r).data.toList.length < 2 ^ 60 := hc.2.1
     have hoffEq : (c.fieldsBoff + (BitVec.ofNat 64 foff <<< (2 : Nat))).toNat =
         24 + 16 * c.r.nodes.size + 8 * c.r.tags.size + 4 * foff := by
-      have hsh : (BitVec.ofNat 64 foff <<< (2 : Nat)).toNat = 4 * foff := by
-        rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 2 = 4 from rfl, hfaNat,
-          Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-      rw [BitVec.toNat_add, hc.2.2.2.2.2.2.2.1, hsh, Nat.mod_eq_of_lt (by omega)]
+      have := hc.2.2.2.2.2.2.2.1; wnf_omega
     refine call_rd_u32 hRD32 (R := bytes c.wire c.wbs ⋆ array64 c.work wsTape ⋆
         array64 c.tmp4 wsTmp4 ⋆ array64 c.stk wsStk ⋆ array64 c.kdescs wsKdescs ⋆
         array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)
@@ -512,20 +507,13 @@ theorem vm_branch_ftag2_struct {Γ : Env} {Q : Post [i64]} {X : XPost}
         (bytes c.rom (encodeRom c.r).data.toList ⋆ bytes c.wire c.wbs ⋆
           array64 c.work wsTape ⋆ array64 c.tmp4 wsTmp4 ⋆ array64 c.kdescs wsKdescs ⋆
           array64 c.stmp wsStmp ⋆ array64 c.tail c.wsTail ⋆ c.R)) m := by framecalc using hm
-    have hfaAdd : BitVec.ofNat 64 foff + 1 = BitVec.ofNat 64 (foff + 1) := by
-      apply BitVec.eq_of_toNat_eq; bv_omega
-    have hfbSub : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by
-      apply BitVec.eq_of_toNat_eq; bv_omega
-    obtain ⟨hs1, hm1⟩ := store_array64 (BitVec.ofNat 64 foff + 1)
-      (i := 4 * rest.length + 1) (by omega) hmStk
-    have ha1 : c.stk + BitVec.ofNat 64 (8 * (4 * rest.length + 1)) = c.stk + (top + 1) * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha1] at hs1 hm1
-    obtain ⟨hs2, hm2⟩ := store_array64 (BitVec.ofNat 64 (k + 1) - 1)
-      (i := 4 * rest.length + 2) (by simp; omega) hm1
-    have ha2 : c.stk + BitVec.ofNat 64 (8 * (4 * rest.length + 2)) = c.stk + (top + 2) * 8 := by
-      congr 1; apply BitVec.eq_of_toNat_eq; bv_omega
-    rw [ha2] at hs2 hm2
+    have hfaAdd : BitVec.ofNat 64 foff + 1 = BitVec.ofNat 64 (foff + 1) :=
+      (BitVec.ofNat_add foff 1).symm
+    have hfbSub : BitVec.ofNat 64 (k + 1) - 1 = BitVec.ofNat 64 k := by wnf_omega
+    obtain ⟨hs1, hm1⟩ := stk_store_at (idx := 4 * rest.length) (k := 1)
+      (v := BitVec.ofNat 64 foff + 1) htop (by omega) (by omega) hmStk
+    obtain ⟨hs2, hm2⟩ := stk_store_at (idx := 4 * rest.length) (k := 2)
+      (v := BitVec.ofNat 64 (k + 1) - 1) htop (by simp; omega) (by omega) hm1
     have hntNat : (sp <<< (2 : Nat)).toNat = 4 * (rest.length + 1) := by
       rw [bv64_shl2_toNat (by omega), hsp]
     obtain ⟨hn0, hn1, hn2, hn3, hlenStk', hm6⟩ := array64_store4_at
@@ -542,7 +530,7 @@ theorem vm_branch_ftag2_struct {Γ : Env} {Q : Post [i64]} {X : XPost}
       (by simp [List.length_set, h3]; omega)
     simp only [List.length_cons, frameWords] at hstk2
     rw [← hntNat] at hstk2
-    have hsp1 : (sp + 1).toNat = rest.length + 2 := by bv_omega
+    have hsp1 : (sp + 1).toNat = rest.length + 2 := by wnf_omega
     exact ih _ (by unfold VmConst.B; omega) _ _ ⟨wsTape, wsTmp4, _, wsKdescs, wsStmp,
       .val (c.r.fields[foff]'hfidx).toNat :: .struct_ stid (foff + 1) k :: rest, ks, emitted,
       fuel - 1, ⟨h1, h2, by rw [hlenStk', List.length_set, List.length_set, h3], h4, h5,
@@ -686,7 +674,7 @@ theorem vm_branch_ftag3_map_done {Γ : Env} {Q : Post [i64]} {X : XPost}
             List.getElem_append_left (by simp; omega), List.getElem_append_left (by simp; omega),
             List.getElem_take, List.getElem_take]
         simp
-    have hsp1 : (sp - 1).toNat = rest.length := by bv_omega
+    have hsp1 : (sp - 1).toNat = rest.length := by wnf_omega
     exact ih _ (by unfold VmConst.B; omega) _ m1 ⟨wsTape, wsTmp4, wsStk,
       wsKdescs.take (2 * kbase) ++ ds', ts' ++ wsStmp.drop (2 * cap), rest, ks.take kbase,
       emitted, fuel - 1, hmRejoin, hst', hsp1,

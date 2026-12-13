@@ -249,13 +249,14 @@ public theorem bv64_ult_iff (a b : Nat) (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
   simp [BitVec.ult, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb]
 
 public theorem bv64_sub1_mul8 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
-    (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by bv_omega
+    (BitVec.ofNat 64 n - 1#64) * 8#64 = BitVec.ofNat 64 (8 * (n - 1)) := by wnf_omega
 
 public theorem bv64_ofNat_add1 (n : Nat) :
-    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) := by bv_omega
+    BitVec.ofNat 64 n + 1#64 = BitVec.ofNat 64 (n + 1) :=
+  (BitVec.ofNat_add n 1).symm
 
 public theorem bv64_ofNat_sub1 {n : Nat} (hn : 0 < n) (hlt : n < 2 ^ 64) :
-    BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by bv_omega
+    BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by wnf_omega
 
 public theorem nodup_take_last {α : Type _} {xs : List α} (hne : xs ≠ []) :
     xs.take (xs.length - 1) ++
@@ -288,7 +289,7 @@ public theorem rc32_toNat_eq_one_iff (rc : BitVec 32) : rc.toNat = 1 ↔ rc = 1#
 
 private theorem rc32_bv64_iff (rc : BitVec 32) (k : Nat) (hk : k < 2 ^ 32) :
     BitVec.ofNat 64 rc.toNat = BitVec.ofNat 64 k ↔ rc = BitVec.ofNat 32 k := by
-  constructor <;> intro h <;> have := rc.isLt <;> bv_omega
+  constructor <;> intro h <;> wnf_omega
 
 public theorem bv64_ofNat_eq_zero_iff {rc : BitVec 32} :
     BitVec.ofNat 64 rc.toNat = 0#64 ↔ rc = 0#32 := rc32_bv64_iff rc 0 (by decide)

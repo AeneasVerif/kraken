@@ -102,21 +102,12 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
     sym =>
       fsteps
       · tactic => {
-      have hpos : (0#64).toNat < (BitVec.ofNat 64 k).toNat := by bv_omega
       have hkLt64 : k < 2 ^ 64 := Nat.lt_of_le_of_lt hkLe hnLt64
       have hkVal : (BitVec.ofNat 64 k).toNat = k := bv64_toNat_ofNat_lt hkLt64
       have hkPos : 0 < k := by
-        have hlt : 0 < (BitVec.ofNat 64 k).toNat := hpos
-        rw [hkVal] at hlt
-        exact hlt
+        have hpos : (0 : BitVec 64).toNat < (BitVec.ofNat 64 k).toNat := ‹_›; omega
       let k' := k - 1
-      have hk'Val : BitVec.ofNat 64 k - 1#64 = BitVec.ofNat 64 k' := by
-        apply BitVec.eq_of_toNat_eq
-        rw [BitVec.toNat_sub, bv64_toNat_ofNat_lt hkLt64,
-          show (1#64).toNat = 1 from rfl, bv64_toNat_ofNat_lt (by omega)]
-        have hwrap : 2 ^ 64 - 1 + k = 2 ^ 64 + (k - 1) := by omega
-        rw [hwrap, Nat.add_mod, Nat.mod_self, Nat.zero_add, Nat.mod_mod,
-          Nat.mod_eq_of_lt (by omega)]
+      have hk'Val : BitVec.ofNat 64 k - 1#64 = BitVec.ofNat 64 k' := by dsimp only [k']; wnf_omega
       obtain ⟨rcA, hmemA, hrcA⟩ := incElemsList_exists_withRc
         (arrObj.fields.drop k).reverse harrMem harrCan.2.2.1
       obtain ⟨iA, hiA, heqA, hfocusA⟩ := lcnfHeap_focus_obj hmemA
@@ -227,12 +218,10 @@ public theorem lcnf_array_to_list_wp (Γ : Env)
       simp only [lcnfHeap]
       framecalc [-FC.cell64_eq_bytes, -FC.region_open] } }⟩ } } } }
       · tactic => {
-      have hnotPos : ¬ ((0#64).toNat < (BitVec.ofNat 64 k).toNat) := by bv_omega
       have hkVal : (BitVec.ofNat 64 k).toNat = k := bv64_toNat_ofNat_lt (by omega)
       have hk0 : k = 0 := by
-        have hnot : ¬ (0 < (BitVec.ofNat 64 k).toNat) := hnotPos
-        rw [hkVal] at hnot
-        omega
+        have hnot : ¬ ((0 : BitVec 64).toNat < (BitVec.ofNat 64 k).toNat) := ‹_›
+        change ¬ (0 < _) at hnot; omega
       subst hk0
       simp only [List.drop_zero] at hresMem hwf1
       have hmDecPre : (rtC0Inv rt st1 ⋆ lcnfHeap (incElemsList arrObj.fields.reverse objs) ⋆
