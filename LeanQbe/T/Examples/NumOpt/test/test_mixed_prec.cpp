@@ -24,6 +24,7 @@
 #include <vector>
 
 #include "bwen_mixed_prec.h"
+#include "bwen_solver_f32.h"
 
 namespace {
 
@@ -546,6 +547,84 @@ bool read_file_bytes(const std::string &path, std::vector<u8> *out) {
   return (bool)ifs.read(reinterpret_cast<char *>(out->data()), sz);
 }
 
+void test_c0_bwen_solver_f32() {
+  const u64 n = 37ULL;
+  const u64 p = 80ULL;
+  const u64 n_pad = (n + 3ULL) & ~3ULL;
+  Rng rng(7771ULL);
+  std::vector<f64> X(n * p), y(n), lp(p, 0.25), ln(p, 0.25), rho(p, 0.01);
+  std::vector<f64> lo(p, iv_ninf()), hi(p, iv_pinf());
+  for (u64 j = 0; j < p; ++j) {
+    for (u64 i = 0; i < n; ++i) { X[j * n + i] = rng.normal() / std::sqrt((f64)n); }
+  }
+  for (u64 i = 0; i < n; ++i) {
+    y[i] = 1.5 * X[3ULL * n + i] - 0.9 * X[17ULL * n + i] + 0.05 * rng.normal();
+  }
+  OwnedProb op;
+  op.n = n; op.p = p; op.n_groups = 0ULL;
+  op.X = X; op.y = y; op.lam_pos = lp; op.lam_neg = ln; op.rho = rho;
+  op.lo = lo; op.hi = hi;
+  std::vector<u8> bwn1 = op.pack_bwn1();
+
+  u64 total = bwen_f32_prob_bytes_size(n, p, 0ULL, 0ULL);
+  EXPECT_TRUE(total > 0ULL && total < bwn1.size(), "BWF1 smaller than BWN1");
+  std::vector<u8> bwf1(total, 0u);
+  bf32_wr_u64(bwf1.data(), 0ULL, BWEN_F32_MAGIC);
+  bf32_wr_u64(bwf1.data(), 8ULL, BWEN_F32_VER);
+  bf32_wr_u64(bwf1.data(), 16ULL, n);
+  bf32_wr_u64(bwf1.data(), 24ULL, p);
+  bf32_wr_u64(bwf1.data(), 32ULL, 0ULL);
+  bf32_wr_u64(bwf1.data(), 40ULL, n_pad);
+  bf32_wr_u64(bwf1.data(), 48ULL, 0ULL);
+  bf32_wr_u64(bwf1.data(), 56ULL, total);
+  f32 *X32 = reinterpret_cast<f32 *>(bwf1.data() + 64ULL);
+  for (u64 j = 0; j < p; ++j) {
+    for (u64 i = 0; i < n; ++i) { X32[j * n_pad + i] = static_cast<f32>(X[j * n + i]); }
+    for (u64 i = n; i < n_pad; ++i) { X32[j * n_pad + i] = 0.0f; }
+  }
+  u64 off64 = 64ULL + n * p * 8ULL;
+  u64 off32 = 64ULL + bf32_align8(n_pad * p * 4ULL);
+  std::memcpy(bwf1.data() + off32, bwn1.data() + off64, (n + 5ULL * p) * 8ULL);
+
+  u64 sw = bwen_f32_solver_work_bytes(n, p, 0ULL);
+  std::vector<u64> w1((sw + 7ULL) / 8ULL, 0ULL), w2((sw + 7ULL) / 8ULL, 0ULL);
+  u64 aux[3] = {0ULL, 5000ULL, 0ULL};
+  f64 tol = 1e-10;
+  std::memcpy(&aux[0], &tol, 8);
+  u64 rc1 = bwen_f32_solve_bytes(bwf1.data(), bwf1.size(),
+                                 reinterpret_cast<const u8 *>(aux), 24ULL,
+                                 reinterpret_cast<u8 *>(w1.data()), sw);
+  EXPECT_TRUE(rc1 == 1ULL, "bwen_f32_solve_bytes rc == 1");
+  std::vector<u64> warm(3ULL + p, 0ULL);
+  warm[0] = aux[0]; warm[1] = 5000ULL; warm[2] = 0ULL;
+  std::memcpy(&warm[3], reinterpret_cast<const u8 *>(w1.data()) + 64ULL, p * 8ULL);
+  u64 rc2 = bwen_f32_polish_f64_bytes(bwn1.data(), bwn1.size(),
+                                      reinterpret_cast<const u8 *>(warm.data()),
+                                      warm.size() * 8ULL,
+                                      reinterpret_cast<u8 *>(w2.data()), sw);
+  EXPECT_TRUE(rc2 == 1ULL, "bwen_f32_polish_f64_bytes rc == 1");
+  f64 ind_gap = 0.0;
+  u64 ind_err = 0ULL;
+  const f64 *b2 = reinterpret_cast<const f64 *>(reinterpret_cast<const u8 *>(w2.data()) + 64ULL);
+  const f64 *t2 = b2 + p;
+  bool ind_ok = independent_check_bytes(bwn1, b2, t2, n, p, tol, &ind_gap, &ind_err);
+  EXPECT_TRUE(ind_ok && ind_gap <= tol, "Stage-2 independent check certifies f32->f64 <= 1e-10");
+
+  std::vector<u8> bad = bwf1;
+  bad[0] ^= 0xFFu;
+  EXPECT_TRUE(bwen_f32_solve_bytes(bad.data(), bad.size(),
+                                   reinterpret_cast<const u8 *>(aux), 24ULL,
+                                   reinterpret_cast<u8 *>(w1.data()), sw) == 0ULL,
+              "hostile BWF1 bad magic rejected");
+  EXPECT_TRUE(bwen_f32_solve_bytes(bwf1.data(), bwf1.size() - 8ULL,
+                                   reinterpret_cast<const u8 *>(aux), 24ULL,
+                                   reinterpret_cast<u8 *>(w1.data()), sw) == 0ULL,
+              "hostile truncated BWF1 rejected");
+  std::printf("[PASS] %-28s | bwn1=%zu B -> bwf1=%zu B (%.2fx) | ind_gap=%.2e\n",
+              "c0_bwen_solver_f32", bwn1.size(), bwf1.size(),
+              (f64)bwn1.size() / (f64)bwf1.size(), ind_gap);
+}
+
 void bench_real_dataset(const std::string &dir, const char *name, int reps) {
   std::string path = dir + "/" + name + ".bwn1";
   std::vector<u8> pbuf;
@@ -693,6 +772,7 @@ int main(int argc, char **argv) {
   test_tier2_group_sgl();
   test_tier2_elitist_argmax_pruning();
   test_rf1_mixed_prec_regressions();
+  test_c0_bwen_solver_f32();
 
   std::printf("\n=== Real .bwn1 Dataset Benchmark (tol=1e-10, reps=%d) ===\n",
               reps);

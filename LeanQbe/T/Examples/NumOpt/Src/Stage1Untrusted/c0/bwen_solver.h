@@ -2,25 +2,9 @@
 #define LEANQBE_NUMOPT_BWEN_SOLVER_H
 
 /*
- * bwen_solver.h - Drop-in dual-compiled C0++/C++17 multi-tier solver for unified
- * Tier 1 (BWEN) and Tier 2 (ELITIST_L12, GROUP_SGL_L2) convex optimization.
- *
- * Architecture:
- *   - Fast Tier: Single-pass RN-even outer gap/screening/KKT + Celer dual
- *     extrapolation (K <= 5 residuals, fused 2-vector dot) + compact working-set
- *     convergence (gap_ws <= 0.3 * global_gap) + compact working-set-only primal
- *     Anderson (m <= 5, dim |W|) + smart lazy active-set Gram updates (O(|W|)) +
- *     lazy group spectral norms + guarded c0_f64_fma for LeanQbe C0.
- *   - Safeguarded Monotone Tier: Standalone duplicate-free covering sweep
- *     `bwen_monotone_ccd_cycle` (and `bwen_monotone_block_cycle` for Tier 2).
- *     Every outer epoch enforces monotone primal descent: if the fast tier fails
- *     to strictly decrease P (or when anderson_m == 0), reverts to beta_prev and
- *     runs an exact monotone cycle, matching `BwenConvergence`.
- *   - Certified Exit: Independent a posteriori certification via `bwen_checker.h`
- *     (`bwen_check_cert` + `bwen_cert_screen`).
- *
- * Strictly obeys LeanQbe C0/C0++ rules: <= 6 args per fn, 0 recursion, 0 malloc,
- * 0 &local, 0 local arrays, 0 comma-separated decls, braced if/while, <= 100 cols.
+ * bwen_solver.h - Dual-compiled C0++/C++17 multi-tier solver for Tier 1 (BWEN)
+ * and Tier 2 (ELITIST_L12, GROUP_SGL_L2) convex optimization + certified exit.
+ * Strict C0: <= 6 args, 0 recursion/malloc/&local/local arrays, <= 100 cols.
  */
 
 #include "bwen_checker.h"
@@ -1889,10 +1873,37 @@ BWEN_FN bool bwen_validate_prob_struct(const BwenProb *prob) {
   return true;
 }
 
-/*
- * Core safeguarded multi-tier solver + independent a posteriori checker.
- * norms_ready != 0u skips problem validation & norm precomputation (used by path solver).
- */
+/* 4-wide AVX2 v4f64 finite validation of X (zero cross-domain vmovq / branch) */
+BWEN_FN bool bwen_validate_prob_avx2(const BwenProb *prob) {
+  if (!bwen_validate_prob_struct(prob)) { return false; }
+  u64 np = prob->n * prob->p;
+  const f64 *x = prob->X;
+  u64 i = 0ULL;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
+  v4f64 vz = c0_v4f64_zero();
+  v4f64 a0 = c0_v4f64_zero();
+  v4f64 a1 = c0_v4f64_zero();
+  u64 np8 = np & ~7ULL;
+  while (i < np8) {
+    a0 = c0_v4f64_fma(vz, c0_v4f64_loadu(x + i), a0);
+    a1 = c0_v4f64_fma(vz, c0_v4f64_loadu(x + i + 4ULL), a1);
+    i = i + 8ULL;
+  }
+  u64 np4 = np & ~3ULL;
+  while (i < np4) {
+    a0 = c0_v4f64_fma(vz, c0_v4f64_loadu(x + i), a0);
+    i = i + 4ULL;
+  }
+  if (!iv_is_finite(c0_v4f64_hsum(c0_v4f64_add(a0, a1)))) { return false; }
+#endif
+  while (i < np) {
+    if (!iv_is_finite(x[i])) { return false; }
+    i = i + 1ULL;
+  }
+  return true;
+}
+
+/* Core safeguarded multi-tier solver + independent a posteriori checker. */
 BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
                                 const BwenSolveCfg *cfg,
                                 BwenSolveState *st,
@@ -1908,7 +1919,7 @@ BWEN_FN bool bwen_solve_core_ex(const BwenProb *prob,
   bool ok_prob = true;
   if (norms_ready == 0u) {
     ok_prob = proposal_only ? bwen_validate_prob_struct(prob)
-                            : bwen_validate_prob(prob);
+                            : bwen_validate_prob_avx2(prob);
   } else {
     u64 jv = 0ULL;
     while (jv < prob->p) {
@@ -2972,7 +2983,7 @@ BWEN_FN u64 bwen_solve_path_bytes(const u8 *prob_buf, u64 plen,
     return 0ULL;
   }
   bool prop_only = ((fm & BWEN_FLAG_PROPOSAL_ONLY) != 0ULL);
-  if (prop_only ? !bwen_validate_prob_struct(prob) : !bwen_validate_prob(prob)) {
+  if (prop_only ? !bwen_validate_prob_struct(prob) : !bwen_validate_prob_avx2(prob)) {
     return 0ULL;
   }
   if (!bwen_solve_init_state(prob, swork, swlen, anderson_m, st)) {

@@ -1814,6 +1814,45 @@ static void test_rf1_stage1_b1_regressions() {
   }
 }
 
+static void test_s3a_validate_avx2_and_gram4x4() {
+  /* 1. AVX2 v4f64 finite validator rejects NaN/+Inf/-Inf at every lane & tail */
+  TestProb tp;
+  tp.init_basic(5, 7, 9401ULL); /* np = 35: 4 full 8-wide chunks + 3 scalar tail */
+  BwenProb pr = {5ULL, 7ULL, 0ULL, tp.X.data(), tp.y.data(),
+                 tp.lam_pos.data(), tp.lam_neg.data(), tp.rho.data(),
+                 tp.lo.data(), tp.hi.data(), NULL, NULL, NULL};
+  EXPECT(bwen_validate_prob_avx2(&pr), "valid 5x7 passes AVX2 validator");
+  const u64 bad_pos[] = {0ULL, 1ULL, 2ULL, 3ULL, 4ULL, 5ULL, 6ULL, 7ULL, 15ULL, 32ULL, 34ULL};
+  const f64 bad_vals[] = {iv_qnan(), iv_pinf(), iv_ninf()};
+  for (u64 pos : bad_pos) {
+    for (f64 bv : bad_vals) {
+      f64 orig = tp.X[pos];
+      tp.X[pos] = bv;
+      EXPECT(!bwen_validate_prob_avx2(&pr), "non-finite X rejected by AVX2 validator");
+      tp.X[pos] = orig;
+    }
+  }
+  /* 2. 4x4 blocked active-face Gram build on 16-feature correlated SGL */
+  TestProb sgl;
+  sgl.init_basic(40, 24, 9402ULL);
+  sgl.n_groups = 6;
+  sgl.group_ptr = {0u, 4u, 8u, 12u, 16u, 20u, 24u};
+  sgl.group_kind.assign(6, BWEN_KIND_GROUP_SGL);
+  sgl.group_w.assign(6, 0.25);
+  sgl.lam_pos.assign(24, 0.05);
+  sgl.lam_neg.assign(24, 0.05);
+  std::vector<u8> pb = sgl.pack_bytes();
+  std::vector<u8> aux(24ULL, 0u);
+  bwen_wr_f64(aux.data(), 0ULL, 1e-10);
+  bwen_wr_u64(aux.data(), 8ULL, 5000ULL);
+  bwen_wr_u64(aux.data(), 16ULL, 5ULL);
+  std::vector<u8> sw(bwen_solver_work_bytes(40, 24, 6ULL, 5u), 0u);
+  u64 ok = bwen_solve_and_check_bytes(pb.data(), pb.size(), aux.data(), aux.size(),
+                                      sw.data(), sw.size());
+  EXPECT(ok == 1ULL && bwen_rd_f64(sw.data(), 24ULL) <= 1e-10,
+         "S3-A 4x4 blocked active-face Gram SGL certifies to 1e-10");
+}
+
 }  // namespace
 
 int main() {
@@ -1846,6 +1885,7 @@ int main() {
   RUN_TEST(test_r95_p2_22_path_gw_and_neg_sc_recovery);
   RUN_TEST(test_r100_p1_7_pzc_alpha_th_bounds);
   RUN_TEST(test_rf1_stage1_b1_regressions);
+  RUN_TEST(test_s3a_validate_avx2_and_gram4x4);
 
   std::printf("\nSummary: %d passed, %d failed\n", g_pass, g_fail);
   return (g_fail == 0) ? 0 : 1;
