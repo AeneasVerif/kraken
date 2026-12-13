@@ -24,6 +24,7 @@ and `fd_pvarint_wp` (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -40,25 +41,9 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.Header
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem setWidth32_u8 (b : UInt8) :
-    BitVec.setWidth 32 b.toBitVec = BitVec.ofNat 32 b.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
-  rfl
-
 private theorem bv64_sub_toNat {n pos : BitVec 64} (hle : pos.toNat ≤ n.toNat) :
     (n - pos).toNat = n.toNat - pos.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)
-
-private theorem bv64_add1_toNat {p : BitVec 64} (h : p.toNat + 1 < 2 ^ 64) :
-    (p + 1#64).toNat = p.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
 
 private theorem bv64_sh7_mod64 (i : BitVec 32) :
     (BitVec.setWidth 64 (7#32 * i)).toNat % 64 =
@@ -115,34 +100,8 @@ public theorem fd_rd32_wp (Γ : Env) :
   sym =>
     fsteps
     ftactic =>
-      have hTake : List.take 4 (b0 :: b1 :: b2 :: b3 :: rest) = [b0, b1, b2, b3] := rfl
-      rw [hTake] at *
-      have h0 : BitVec.ofInt 8 (Int.ofBytes (List.take 1 [b0, b1, b2, b3])) = b0.toBitVec :=
-        ofInt_ofBytes_singleton b0
-      have h1 : BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 1 [b0, b1, b2, b3]))) =
-        b1.toBitVec := ofInt_ofBytes_singleton b1
-      have h2 : BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 2 [b0, b1, b2, b3]))) =
-        b2.toBitVec := ofInt_ofBytes_singleton b2
-      have h3 : BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 3 [b0, b1, b2, b3]))) =
-        b3.toBitVec := ofInt_ofBytes_singleton b3
-      have hRd : (fdRd32At (b0 :: b1 :: b2 :: b3 :: rest) 0).toBitVec =
-          BitVec.ofNat 32 b0.toNat |||
-            (BitVec.ofNat 32 b1.toNat <<< (8#32)) |||
-              (BitVec.ofNat 32 b2.toNat <<< (16#32)) |||
-                (BitVec.ofNat 32 b3.toNat <<< (24#32)) := by
-        simpa [fdRd32At, List.getD] using u32LE_toBitVec_eq b0 b1 b2 b3
-      change Q (BitVec.setWidth 32 (BitVec.ofInt 8 (Int.ofBytes (List.take 1 [b0, b1, b2, b3]))) |||
-        BitVec.setWidth 32
-            (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 1 [b0, b1, b2, b3])))) <<<
-          (8#32) |||
-        BitVec.setWidth 32
-            (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 2 [b0, b1, b2, b3])))) <<<
-          (16#32) |||
-        BitVec.setWidth 32
-            (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 3 [b0, b1, b2, b3])))) <<<
-          (24#32), ()) m
-      rw [h0, h1, h2, h3, setWidth32_u8, setWidth32_u8, setWidth32_u8, setWidth32_u8, ← hRd]
-      exact hQ
+      rw [show List.take 4 (b0 :: b1 :: b2 :: b3 :: rest) = [b0, b1, b2, b3] from rfl] at *
+      exact cec_rd32_pack4_eq b0 b1 b2 b3 rest ▸ hQ
 
 /-- WP soundness proof for `fd_wr32` against `fdWr32Spec`. -/
 public theorem fd_wr32_wp (Γ : Env) :
@@ -299,7 +258,7 @@ public theorem fd_pch_wp (Γ : Env) :
         intro _
         have hlt : pos.toNat < n.toNat := by omega
         have hp1 : (pos + 1#64).toNat = pos.toNat + 1 :=
-          bv64_add1_toNat (Nat.lt_of_le_of_lt hlt n.isLt)
+          cec_bv64_add1_toNat (Nat.lt_of_le_of_lt hlt n.isLt)
         have htake : (bs.take n.toNat).length = n.toNat := by
           simp [List.length_take, Nat.min_eq_left hn]
         have heq : (bs.take n.toNat)[pos.toNat]'(by rw [htake]; exact hlt) = UInt8.ofBitVec c := by
@@ -516,8 +475,8 @@ public theorem fd_pnum_wp (Γ : Env) :
                     simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD] at h
                     exact u8_sle_hi 57 (by decide) _ h
                   have hnd_ov : 10 < st.nd.toNat + 1 := by
-                    have hnd1 := bv32_add1_toNat (x := st.nd) (by omega)
-                    have h := ‹(10#32 : BitVec 32).toNat < (st.nd + 1#32).toNat›
+                    have hnd1 := bv32_add1_toNat (v := st.nd) (by omega)
+                    have h := ‹(10#32 : BitVec 32).toNat < (st.nd + 1).toNat›
                     rwa [hnd1, show (10#32 : BitVec 32).toNat = 10 from rfl] at h
                   have hget : (bs.take n.toNat).getD st.p.toNat 0 =
                       (bs.take n.toNat)[st.p.toNat]'(by rw [htake]; exact hlt_pn) := by
@@ -582,7 +541,7 @@ public theorem fd_pnum_wp (Γ : Env) :
                       simpa [BitVec.toNat_add, BitVec.toNat_mul] using hc
                     exact Nat.le_of_not_lt hc'
                   have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 :=
-                    bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
+                    cec_bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
                   have hnd'_eq : (st.nd + 1#32).toNat = st.nd.toNat + 1 :=
                     bv32_add1_toNat (by omega)
                   have hget : (bs.take n.toNat).getD st.p.toNat 0 =
@@ -889,7 +848,7 @@ public theorem fd_pvarint_wp (Γ : Env) :
                     dsimp only [x', c8]; rw [hsh_eq]; exact hc
                   omega
                 have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 :=
-                  bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
+                  cec_bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
                 have hv32 : (x'.setWidth 32).toNat = x'.toNat := by
                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
                 have hu32 : UInt32.ofBitVec (x'.setWidth 32) = UInt32.ofNat x'.toNat := by
@@ -944,7 +903,7 @@ public theorem fd_pvarint_wp (Γ : Env) :
                     show (0x80#32 : BitVec 32).toNat = 128 from rfl] at hc8_ne
                   exact beq_false_of_ne hc8_ne
                 have hp'_eq : (st.p + 1#64).toNat = st.p.toNat + 1 :=
-                  bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
+                  cec_bv64_add1_toNat (Nat.lt_of_le_of_lt hlt_pn n.isLt)
                 have hi'_eq : (st.i + 1#32).toNat = st.i.toNat + 1 :=
                   bv32_add1_toNat (by omega)
                 simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]

@@ -134,10 +134,6 @@ private theorem eh_cone_done_bounds {i nCone nPi newLen newCap : Nat}
     (hnpi1 : nPi + 1 ≤ newLen) (hnlLe : newLen ≤ newCap) :
     i = nCone ∧ nPi + 1 + nCone ≤ newLen ∧ nCone ≤ newCap := by omega
 
-private theorem eh_bv32_add1_lt {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
 private theorem eh_bv32_val_eq {nPi i : BitVec 32} (h1 : (nPi + 1#32).toNat = nPi.toNat + 1)
     (h2 : nPi.toNat + 1 + i.toNat < 2 ^ 32) :
     nPi + 1#32 + i = BitVec.ofNat 32 (nPi.toNat + 1 + i.toNat) := by
@@ -389,7 +385,7 @@ private theorem cec_empty_cone_step (Γ : Env)
                 have hlt : st.i.toNat < nCone.toNat := ‹st.i.toNat < nCone.toNat›
                 have ⟨hi1Lt, hib0, hvalLt, hle', hdec'⟩ :=
                   eh_cone_step_bounds hlt hnConeEq hnlLeCap s2.new_len.isLt
-                have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 := eh_bv32_add1_lt hi1Lt
+                have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 := bv32_add1_toNat hi1Lt
                 have hslen := st.hlen
                 have hib : st.i.toNat < st.cone.length := hslen.symm ▸ hib0
                 have hval : s2.n_pi + 1#32 + st.i =

@@ -26,6 +26,7 @@ Proves `bmc_remap_wp`, `bmc_lmap0_wp`, `bmc_emit_ands_wp`, `bmc_emit_guard_wp`, 
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -41,9 +42,6 @@ open LeanQbe.T.Examples.Cec.Bmc.Spec
 open LeanQbe.T.Examples.Cec.Bmc.Src.Bmc
 
 /-! ## 1. Pure `Bmc.remap` Branch Lemmas -/
-
-private theorem bv32_ofNat_toNat_self (x : BitVec 32) : BitVec.ofNat 32 x.toNat = x := by
-  simp [BitVec.ofNat_toNat]
 
 private theorem bv32_ofNat_sub_eq {a b : Nat} (h : b ≤ a) :
     BitVec.ofNat 32 (a - b) = BitVec.ofNat 32 a - BitVec.ofNat 32 b := by
@@ -78,14 +76,14 @@ private theorem lmap0_undef_bv {nPi sL j : BitVec 32} (hLN : sL.toNat ≤ nPi.to
       2#32 * (nPi + 1#32 - sL + j) := by
   change BitVec.ofNat 32 (2 * (nPi.toNat + 1 - sL.toNat + j.toNat)) = _
   rw [BitVec.ofNat_mul, BitVec.ofNat_add,
-    bv32_ofNat_sub_eq (Nat.le_trans hLN (Nat.le_add_right _ 1)),
-    BitVec.ofNat_add, bv32_ofNat_toNat_self, bv32_ofNat_toNat_self, bv32_ofNat_toNat_self]
+    bv32_ofNat_sub_eq (Nat.le_trans hLN (Nat.le_add_right _ 1)), BitVec.ofNat_add]
+  simp
 
 private theorem guardEnd_succ_bv (base sA j : BitVec 32) :
     (UInt32.ofNat (2 * (base.toNat + sA.toNat + j.toNat))).toBitVec = 2#32 * (base + sA + j) := by
   change BitVec.ofNat 32 (2 * (base.toNat + sA.toNat + j.toNat)) = _
-  rw [BitVec.ofNat_mul, BitVec.ofNat_add, BitVec.ofNat_add, bv32_ofNat_toNat_self,
-    bv32_ofNat_toNat_self, bv32_ofNat_toNat_self]
+  rw [BitVec.ofNat_mul, BitVec.ofNat_add, BitVec.ofNat_add]
+  simp
 
 private theorem bmcGuardAddr_eq {s : WcCtxState} {b : BmcCtxState} {base : BitVec 32}
     (hBase : b.n_pi.toNat + 1 ≤ base.toNat)
@@ -95,9 +93,8 @@ private theorem bmcGuardAddr_eq {s : WcCtxState} {b : BmcCtxState} {base : BitVe
   congr 1
   have hInner : base - b.n_pi - 1 + s.A =
       BitVec.ofNat 32 (base.toNat - b.n_pi.toNat - 1 + s.A.toNat) := by
-    rw [BitVec.ofNat_add, bv32_ofNat_sub_eq (by omega), bv32_ofNat_sub_eq (by omega),
-      bv32_ofNat_toNat_self, bv32_ofNat_toNat_self, bv32_ofNat_toNat_self]
-    rfl
+    rw [BitVec.ofNat_add, bv32_ofNat_sub_eq (by omega), bv32_ofNat_sub_eq (by omega)]
+    simp
   rw [hInner]
   have hZext : BitVec.setWidth 64 (BitVec.ofNat 32 (base.toNat - b.n_pi.toNat - 1 + s.A.toNat)) =
       BitVec.ofNat 64 (base.toNat - b.n_pi.toNat - 1 + s.A.toNat) := by
@@ -130,8 +127,8 @@ private theorem remap_eq_pi {I L : Nat} {lm : Array UInt32} {base : Nat} {pib l 
   simp only [u32_shr1_toNat_bv, h0, h1, ↓reduceIte, UInt32.toBitVec_xor, u32_and1_bv]
   congr 1
   change BitVec.ofNat 32 (2 * (pib.toNat + l.toNat / 2 - 1)) = _
-  rw [BitVec.ofNat_mul, bv32_ofNat_sub_eq (by omega), BitVec.ofNat_add,
-    bv32_ofNat_toNat_self, bv32_ofNat_shr1]
+  rw [BitVec.ofNat_mul, bv32_ofNat_sub_eq (by omega), BitVec.ofNat_add, bv32_ofNat_shr1]
+  simp
 
 private theorem remap_eq_lm {I L : Nat} {lm : Array UInt32} {pib base : Nat} {l : BitVec 32}
     (h0 : ¬ l.toNat / 2 = 0) (h1 : ¬ l.toNat / 2 ≤ I) (h2 : l.toNat / 2 ≤ I + L) :
@@ -151,8 +148,8 @@ private theorem remap_eq_base {L : Nat} {lm : Array UInt32} {pib : Nat}
   congr 1
   change BitVec.ofNat 32 (2 * (base.toNat + l.toNat / 2 - sI.toNat - L - 1)) = _
   rw [← hL, BitVec.ofNat_mul, bv32_ofNat_sub_eq (by omega), bv32_ofNat_sub_eq (by omega),
-    bv32_ofNat_sub_eq (by omega), BitVec.ofNat_add, bv32_ofNat_toNat_self, bv32_ofNat_shr1,
-    bv32_ofNat_toNat_self, bv32_ofNat_toNat_self]
+    bv32_ofNat_sub_eq (by omega), BitVec.ofNat_add, bv32_ofNat_shr1]
+  simp
 
 private theorem wcU32List_getD_eq (a : Array UInt32) (i : Nat)
     (h : i < (wcU32List a).length) : (wcU32List a)[i] = (a.getD i 0).toBitVec := by
@@ -348,7 +345,7 @@ public theorem bmc_advance_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRemapSp
               rw [u32_mk_getD_wcU32List] at hpkEq
               refine ⟨pk,
                 ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt, by simp [hpkEq, hLnLen], ?_,
-                  wc_sep_of_eq hmk (by ac_rfl)⟩,
+                  sep_cast hmk (by sep_perm)⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self s.L.toNat j.toNat hJLt⟩
               rw [hJAdd, hpkEq]
               exact pref_set_step hjLn hPref
@@ -404,7 +401,7 @@ public theorem bmc_lmap0_wp (Γ : Env) :
                     (lrst.getD j.toNat .undef)).toBitVec = 0#32 := by
                   rw [lrst_getD_eq lrst hjLr, hr]; rfl
                 refine ⟨pk, ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt,
-                  by simp [hpkEq, hLmLen], ?_, wc_sep_of_eq hmk (by ac_rfl)⟩,
+                  by simp [hpkEq, hLmLen], ?_, sep_cast hmk (by sep_perm)⟩,
                   by rw [hJAdd]; exact Nat.sub_succ_lt_self s.L.toNat j.toNat hJLt⟩
                 rw [hJAdd, hpkEq, ← hv]
                 exact pref_set_step hjLm hPref
@@ -415,7 +412,7 @@ public theorem bmc_lmap0_wp (Γ : Env) :
                     (lrst.getD j.toNat .undef)).toBitVec = 1#32 := by
                   rw [lrst_getD_eq lrst hjLr, hr]; rfl
                 refine ⟨pk, ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt,
-                  by simp [hpkEq, hLmLen], ?_, wc_sep_of_eq hmk (by ac_rfl)⟩,
+                  by simp [hpkEq, hLmLen], ?_, sep_cast hmk (by sep_perm)⟩,
                   by rw [hJAdd]; exact Nat.sub_succ_lt_self s.L.toNat j.toNat hJLt⟩
                 rw [hJAdd, hpkEq, ← hv]
                 exact pref_set_step hjLm hPref
@@ -427,7 +424,7 @@ public theorem bmc_lmap0_wp (Γ : Env) :
                   rw [lrst_getD_eq lrst hjLr, hr]
                   exact lmap0_undef_bv hLN
                 refine ⟨pk, ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt,
-                  by simp [hpkEq, hLmLen], ?_, wc_sep_of_eq hmk (by ac_rfl)⟩,
+                  by simp [hpkEq, hLmLen], ?_, sep_cast hmk (by sep_perm)⟩,
                   by rw [hJAdd]; exact Nat.sub_succ_lt_self s.L.toNat j.toNat hJLt⟩
                 rw [hJAdd, hpkEq, ← hv]
                 exact pref_set_step hjLm hPref
@@ -491,7 +488,7 @@ public theorem bmc_emit_ands_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRemap
               rw [bmc_ands_even ands h2j hjA, h2j] at hpk1
               rw [bmc_ands_odd ands h2j1 hjA, h2j1] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt,
-                by simp [hpk, hpk1, hDstLen], ?_, wc_sep_of_eq hmk (by ac_rfl)⟩,
+                by simp [hpk, hpk1, hDstLen], ?_, sep_cast hmk (by sep_perm)⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self s.A.toNat j.toNat hJLt⟩
               rw [hJAdd, hpk, hpk1]
               exact pair_pref_step (hDstLen ▸ nat_2j1_lt_2n hJLt) hPref rfl rfl
@@ -560,7 +557,7 @@ public theorem bmc_emit_guard_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRema
               rw [hX, h2j, div4_8x_4y] at hpk1
               rw [hX, h2j1, div4_8x_4y, u32_mk_getD_wcU32List] at hpk
               refine ⟨pk, ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hJLt, ?_,
-                by simp [hpk, hpk1, hDstLen], ?_, wc_sep_of_eq hmk (by ac_rfl)⟩,
+                by simp [hpk, hpk1, hDstLen], ?_, sep_cast hmk (by sep_perm)⟩,
                 by rw [hJAdd]; exact Nat.sub_succ_lt_self s.C.toNat j.toNat hJLt⟩
               · rw [hJAdd]
                 simp only [Bmc.guardEnd, Nat.add_one_ne_zero, ↓reduceIte]
@@ -603,6 +600,6 @@ public theorem bmc_emit_guard_wp (Γ : Env) (hRemap : Γ.Has "bmc_remap" bmcRema
                   simp [guardGates_length, hCons]
               simp only [Array.getD, hProp, ↓reduceDIte] at hEq ⊢
               rw [← hEq, bmcCtxMem_eq_At]
-              exact wc_sep_of_eq hmk (by ac_rfl)
+              fperm hmk
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

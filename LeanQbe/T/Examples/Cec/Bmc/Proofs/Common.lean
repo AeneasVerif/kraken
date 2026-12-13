@@ -26,6 +26,7 @@ Provides:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -34,6 +35,7 @@ open LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Examples.Cec.Spec (bytesMem)
+open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.Bmc.Spec
 
@@ -124,11 +126,9 @@ public theorem region_to_bmcCtxMem_frame {bx : BitVec 64} {R : Mem 64 → Prop} 
   refine ⟨ofBmcCtx r, ?_⟩
   rwa [bmcCtxMem_eq_At, toBmcCtx_ofBmcCtx]
 
-public theorem bmcCtxMem_to_bytesMem_frame {bx : BitVec 64} {b : BmcCtxState}
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (bmcCtxMem bx b ⋆ R) m) :
-    ∃ bs : List UInt8, bs.length = bmcCtxBytesNat ∧ (bytesMem bx bs ⋆ R) m := by
-  refine ⟨(toBmcCtx b).toBytes, toBmcCtx_toBytes_len b, ?_⟩
-  rw [bmcCtxMem_eq_At] at hm
-  exact sep_mono (fun _ h => bytes_to_bytesMem (by simp [bmcCtxBytesNat]) h) hm
+public theorem bmc_lmapAt_size {g : Aiger19} (hwf : g.base.Wf) (k : Nat) :
+    ∀ t, (Bmc.lmapAt g k t).size = g.base.L
+  | 0 => by simp [Bmc.lmapAt, Bmc.lmap0, Bmc.lmap0Of, hwf.latchReset_sz]
+  | t + 1 => by simp [Bmc.lmapAt, Bmc.lmapNext, hwf.latchNext_sz]
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

@@ -49,8 +49,6 @@ open LeanQbe.T.Examples.Cec.Spec.ConeSat
 open LeanQbe.T.Examples.Cec.Src.ConeSat
 open LeanQbe.T.Examples.Cec.Proofs.Common
 
-private theorem bv64_add_sub_cancel (a b : BitVec 64) : (a + b) - a = b := by bv_omega
-
 private theorem fit_shift_len {b p e r : Nat} (h : b + p + (e + r) < 2 ^ 64) :
     b + (p + e) + r < 2 ^ 64 := by omega
 
@@ -637,7 +635,7 @@ private theorem wp_write_dimacs_finish
   have hfit_full : fullBs.length ≤ 2 ^ 64 :=
     hneed_len ▸ Nat.le_trans hcap_dim (Nat.le_trans (Nat.le_of_lt s.dimacs_cap.isLt) (by decide))
   have hret_sub : (s.dimacs_buf + BitVec.ofNat 64 need) - s.dimacs_buf =
-      BitVec.ofNat 64 need := bv64_add_sub_cancel s.dimacs_buf (BitVec.ofNat 64 need)
+      BitVec.ofNat 64 need := by bv_omega
   have hmfin' : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ bytes s.dimacs_buf fullBs ⋆

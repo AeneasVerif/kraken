@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 public import LeanQbe.T.Examples.Cec.FrontDoor.Spec.Inv
 public import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.Common
+import LeanQbe.T.Examples.Cec.FrontDoor.Proofs.StepMiterCommon
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std
@@ -24,6 +25,7 @@ proves `fd_init_ctx_wp_of`, and instantiates `fd_init_ctx_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -39,14 +41,6 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
-
-local instance : @Std.Associative (Mem 64 → Prop) Std.ExtHashMap.sep :=
-  ⟨Std.ExtHashMap.sep_assoc⟩
-local instance : @Std.Commutative (Mem 64 → Prop) Std.ExtHashMap.sep :=
-  ⟨Std.ExtHashMap.sep_comm⟩
-
-private theorem sep_perm {P Q : Mem 64 → Prop} (hEq : P = Q) {m : Mem 64} (hm : P m) : Q m :=
-  hEq ▸ hm
 
 private theorem option_bind_eq_some {α β : Type} {o : Option α} {f : α → Option β} {y : β}
     (h : (o >>= f) = some y) : ∃ x, o = some x ∧ f x = some y := by
@@ -103,25 +97,6 @@ private theorem fd_rejoin_work_ctx {wPtr wCap ctxPtr : BitVec 64}
   exact bytesMem_glue_region_frame (wPtr := wPtr) (cx := ctxPtr) (sz := fdCtxBytesNat)
     (wCap := wCap.toNat) (workPre := workPre) (m := m) hWle hCtxLe hNoWrap hPreLen
     (by framecalc using hmReg)
-
-private theorem fd_countFreeBefore_le (entries : Array RMapEntry) (k : Nat) :
-    countFreeBefore entries k ≤ min k entries.size := by
-  unfold countFreeBefore
-  have hStep : ∀ (l : List RMapEntry) (a : Nat),
-      l.foldl (fun acc e => match e with | .free => acc + 1 | _ => acc) a ≤ a + l.length := by
-    intro l
-    induction l with
-    | nil => intro a; simp
-    | cons y ys ihy =>
-      intro a
-      simp only [List.foldl_cons, List.length_cons]
-      cases y with
-      | free => have := ihy (a + 1); simp only []; omega
-      | constVal _ => have := ihy a; simp only []; omega
-      | goldBit _ _ => have := ihy a; simp only []; omega
-  have h1 := hStep (entries.toList.take k) 0
-  simp only [Nat.zero_add, List.length_take, Array.length_toList] at h1
-  exact h1
 
 private theorem fd_init_fail_tail {P : Mem 64 → Prop} {wPtr wCap cx : BitVec 64}
     {workPre : List UInt8} {s : FdCtxState}
@@ -692,7 +667,7 @@ private theorem fd_init_after_scan
     exact hAfter descPtr cxPtr d aig0Bs aig1Bs rmapBs cec2Bs
       piVal r1Latch lnxt0 out0 lnxt1 out1 raw0 raw1 rm s5 R Q X m5
       hQFailOrig hQOk hCxNz hBase hP0Eq hP1Eq hwp' hwc' ha0p ha1p hrmp'
-      (sep_perm (by ac_rfl) hm5)
+      (sep_cast hm5 (by sep_perm))
   · intro hNo
     dsimp only [Arg.val] at hNo
     have hF : okL = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNo; cases hNo
