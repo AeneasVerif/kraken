@@ -77,12 +77,12 @@ inductive VEnv.AddDecl : VEnv → VDecl → VEnv → Prop where
       VEnv.AddDecl env (.induct d) (d.addInduct env)
 
 /-- Verbatim Lean `4.37.0` (`Init/Core.lean:1605`) type of `propext`:
-`∀ {a b : Prop}, Iff a b → Eq.{0} Prop a b` (`uvars = 0`). -/
+`∀ {a b : Prop}, Iff a b → Eq.{1} Prop a b` (`uvars = 0`). -/
 @[expose] def vPropextType : VExpr :=
   .forallE (.sort .zero)
     (.forallE (.sort .zero)
       (.forallE (VExpr.apps (.const vNameIff []) [.bvar 1, .bvar 0])
-        (VExpr.apps (.const vNameEq [.zero]) [.sort .zero, .bvar 2, .bvar 1])))
+        (VExpr.apps (.const vNameEq [.succ .zero]) [.sort .zero, .bvar 2, .bvar 1])))
 
 /-- Verbatim Lean `4.37.0` (`Init/Prelude.lean:543`) type of `Quot.sound`:
 `∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Eq.{u} (Quot.{u} α r) (Quot.mk.{u} α r a)

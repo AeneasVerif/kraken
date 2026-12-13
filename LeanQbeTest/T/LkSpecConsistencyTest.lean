@@ -117,12 +117,24 @@ private theorem test_prelude_quotSound_model_exists :
     rw [hQeq, hQuotLe.1 _ _ (VEnv.quotInitialized_addQuot envEq).1]; rfl
   exact ⟨M, hM, hhooks.2.2.2.2 hF, hhooks.2.2.2.1 hQ⟩
 
+/-- Full-`std3` prelude witness (`Iff` + `Nonempty` + ALL THREE `std3` axioms `propext`,
+`Quot.sound`, `Classical.choice` simultaneously): genuinely well-formed (`VEnv.WFStd3`) and
+logically consistent (both bounded `Sort 0 .. Sort 8` and unbounded under `OmegaInaccessible`)! -/
+private theorem test_prelude_fullStd3 (H : OmegaInaccessible) :
+    envPreludeFullStd3.WFStd3 ∧
+    (¬ ∃ t, HasTypeB (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 0 (fun _ => 0) [] t
+      (.const vNameFalse [])) ∧
+    (¬ ∃ t, envPreludeFullStd3.HasType 0 [] t (.const vNameFalse [])) :=
+  ⟨nv_prelude_fullStd3_wfStd3, nv_prelude_fullStd3_consistent_bounded,
+   nv_prelude_fullStd3_consistent_unbounded H⟩
+
 #assert_std3 test_boundedHierarchy8_nondegenerate
 #assert_std3 test_prelude_consistent_bounded
 #assert_std3 test_trExpr_prelude_consistent_bounded
 #assert_std3 test_prelude_consistent_unbounded
 #assert_std3 test_nonvacuous_inhabited_vs_false
 #assert_std3 test_prelude_quotSound_model_exists
+#assert_std3 test_prelude_fullStd3
 #assert_std3 boundedHierarchy8
 #assert_std3 venv_wfStd3_consistent_bounded
 #assert_std3 venv_wfStd3_consistent_bounded6
@@ -133,5 +145,8 @@ private theorem test_prelude_quotSound_model_exists :
 #assert_std3 nv_prelude_consistent_unbounded
 #assert_std3 nv_prelude_quotSound_consistent_bounded
 #assert_std3 nv_prelude_quotSound_consistent_unbounded
+#assert_std3 nv_prelude_fullStd3_wfStd3
+#assert_std3 nv_prelude_fullStd3_consistent_bounded
+#assert_std3 nv_prelude_fullStd3_consistent_unbounded
 
 end LeanQbeTest.T.LkSpecConsistencyTest

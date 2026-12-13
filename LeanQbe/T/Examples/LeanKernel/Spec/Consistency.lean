@@ -1114,6 +1114,475 @@ theorem nv_prelude_quotSound_consistent_unbounded (H : OmegaInaccessible) :
   rintro ⟨t, ht⟩
   exact wfStd3B_consistent H hB envPreludeQuotSound_has_false ⟨t, isDefEq_to_isDefEqB_unbounded ht⟩
 
+/-! ## 4. Full-`std3` Concrete Prelude Witness (`Iff` + `Nonempty` + `propext` + `Quot.sound` +
+`Classical.choice`) -/
+
+/-- Extends `Cert.envPreludeQuotSound` with canonical `Iff`. -/
+@[expose] def envPreludeIff : VEnv :=
+  canonIffDecl.addInduct envPreludeQuotSound
+
+/-- Extends `envPreludeIff` with canonical `Nonempty`. -/
+@[expose] def envPreludeNonempty : VEnv :=
+  canonNonemptyDecl.addInduct envPreludeIff
+
+/-- Extends `envPreludeNonempty` with `propext` (`∀ {a b : Prop}, Iff a b → Eq.{1} Prop a b`). -/
+@[expose] def envPreludePropext : VEnv :=
+  envPreludeNonempty.addConstRaw vNamePropext ⟨0, vPropextType⟩
+
+/-- Full-`std3` concrete prelude environment extending `Cert.envPrelude` with `Iff`, `Nonempty`,
+AND ALL THREE `std3` axioms (`propext`, `Quot.sound`, `Classical.choice`) simultaneously! -/
+@[expose] def envPreludeFullStd3 : VEnv :=
+  envPreludePropext.addConstRaw vNameClassicalChoice ⟨1, vClassicalChoiceType⟩
+
+private theorem envPreludeQuotSound_const_none_of_root {k : VName} {rk : String}
+    (hk : vNameRoot k = some rk.toUTF8.toList)
+    (h1 : rk ≠ "Eq") (h2 : rk ≠ "Quot") (h3 : rk ≠ "Nat") (h4 : rk ≠ "Bool")
+    (h5 : rk ≠ "Prod") (h6 : rk ≠ "PUnit") (h7 : rk ≠ "False") (h8 : rk ≠ "True")
+    (h9 : rk ≠ "id") (h10 : rk ≠ "id_rfl") :
+    envPreludeQuotSound.constants k = none := by
+  have hneOf : ∀ (nm : VName) (s : String), vNameRoot nm = some s.toUTF8.toList → rk ≠ s → k ≠ nm :=
+    fun nm s hnm hne heq => by
+      subst heq; rw [hk] at hnm; injection hnm with h
+      exact hne (String.toUTF8_toList_inj h)
+  have hEqR : ∀ nm ∈ declDeclaredNames (.induct vEqDecl), vNameRoot nm = some "Eq".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vEqDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc =>
+        by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+  have hNatR : ∀ nm ∈ declDeclaredNames (.induct vNatDecl),
+      vNameRoot nm = some "Nat".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vNatDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl <;> rfl⟩
+  have hBoolR : ∀ nm ∈ declDeclaredNames (.induct vBoolDecl),
+      vNameRoot nm = some "Bool".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vBoolDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc => by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at hc
+        rcases hc with rfl | rfl <;> rfl⟩
+  have hProdR : ∀ nm ∈ declDeclaredNames (.induct vProdDecl),
+      vNameRoot nm = some "Prod".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vProdDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc =>
+        by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+  have hPUnitR : ∀ nm ∈ declDeclaredNames (.induct vPUnitDecl),
+      vNameRoot nm = some "PUnit".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vPUnitDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc =>
+        by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+  have hFalseR : ∀ nm ∈ declDeclaredNames (.induct vFalseDecl),
+      vNameRoot nm = some "False".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vFalseDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc => by cases hc⟩
+  have hTrueR : ∀ nm ∈ declDeclaredNames (.induct vTrueDecl),
+      vNameRoot nm = some "True".toUTF8.toList :=
+    ind_decl_roots fun it hit => by
+      simp only [vTrueDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      exact ⟨rfl, fun c hc =>
+        by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+  have hEqNone : envEq.constants k = none := addInduct_const_none_of_root rfl hk hEqR h1
+  have hqNone : envQuot.constants k = none := by
+    simp [envQuot, VEnv.addQuot, VEnv.addDefEqList, VEnv.addConstRaw,
+      hneOf vNameQuotInd "Quot" rfl h2, hneOf vNameQuotLift "Quot" rfl h2,
+      hneOf vNameQuotMk "Quot" rfl h2, hneOf vNameQuot "Quot" rfl h2, hEqNone]
+  have htrue : envTrue.constants k = none :=
+    addInduct_const_none_of_root
+      (addInduct_const_none_of_root
+        (addInduct_const_none_of_root
+          (addInduct_const_none_of_root
+            (addInduct_const_none_of_root
+              (addInduct_const_none_of_root hqNone hk hNatR h3)
+              hk hBoolR h4)
+            hk hProdR h5)
+          hk hPUnitR h6)
+        hk hFalseR h7)
+      hk hTrueR h8
+  simp [envPreludeQuotSound, envPrelude, envId, VEnv.addDefEq, VEnv.addConstRaw,
+    hneOf vNameQuotSound "Quot" rfl h2, hneOf vNameIdRfl "id_rfl" rfl h10,
+    hneOf vNameId "id" rfl h9, htrue]
+
+private theorem canonIffDecl_roots :
+    ∀ nm ∈ declDeclaredNames (.induct canonIffDecl), vNameRoot nm = some "Iff".toUTF8.toList :=
+  ind_decl_roots fun it hit => by
+    simp only [canonIffDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    exact ⟨rfl, fun c hc =>
+      by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+
+private theorem canonNonemptyDecl_roots :
+    ∀ nm ∈ declDeclaredNames (.induct canonNonemptyDecl),
+      vNameRoot nm = some "Nonempty".toUTF8.toList :=
+  ind_decl_roots fun it hit => by
+    simp only [canonNonemptyDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    exact ⟨rfl, fun c hc =>
+      by simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc; rfl⟩
+
+/-- `canonIffDecl` is well-formed over `Cert.envPreludeQuotSound`. -/
+theorem canonIffDecl_wf : canonIffDecl.WF envPreludeQuotSound := by
+  refine
+    { nonempty := by decide
+    , level_wf := trivial
+    , names_nodup := ?_
+    , names_fresh := ?_
+    , params_wf := .cons (VEnv.HasType.sort (l := .zero) trivial)
+        (.cons (VEnv.HasType.sort (l := .zero) trivial) .nil)
+    , indices_wf := fun it hit => by
+        simp only [canonIffDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+        subst hit; exact .nil
+    , ctors_wf := ?_
+    , largeElim_iff := ⟨fun _ => Or.inr (fun i _ => Or.inl (fun _ => by
+        cases i with
+        | zero => rfl
+        | succ j =>
+          cases j with
+          | zero => rfl
+          | succ _ => rfl)), fun _ => rfl⟩
+    , isK_iff := ⟨(fun h => by cases h), (fun h => by
+        have h2 := h.2; simp [canonIffDecl] at h2)⟩
+    , synth_closed := VInductDecl.synthClosed_of_bool (by decide) }
+  · simp only [VInductDecl.allDeclaredNames, canonIffDecl, List.map_cons, List.map_nil,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append, List.nil_append,
+      List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true,
+      List.nodup_nil, and_true]
+    exact ⟨⟨VName.mkStr1_ne_mkStr2 "Iff" "Iff" "intro",
+      VName.mkStr1_ne_mkStr2 "Iff" "Iff" "rec"⟩,
+      VName.mkStr2_ne_of_snd_ne (by decide)⟩
+  · intro nm hnm
+    exact envPreludeQuotSound_const_none_of_root (canonIffDecl_roots nm hnm)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+  · intro it hit c hc
+    simp only [canonIffDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+    have hf0 : (canonIffDecl.addIndTypes envPreludeQuotSound).HasType 0 [.sort .zero, .sort .zero]
+        (.forallE (.bvar 1) (.bvar 1)) (.sort .zero) :=
+      .defeq (.sortDF (l1 := .imax .zero .zero) (l2 := .zero) ⟨trivial, trivial⟩ trivial
+          (fun _ => rfl))
+        (.forallEDF (VEnv.HasType.bvar (.succ .zero)) (VEnv.HasType.bvar (.succ .zero)))
+    have hf1 : (canonIffDecl.addIndTypes envPreludeQuotSound).HasType 0
+        [.forallE (.bvar 1) (.bvar 1), .sort .zero, .sort .zero]
+        (.forallE (.bvar 1) (.bvar 3)) (.sort .zero) :=
+      .defeq (.sortDF (l1 := .imax .zero .zero) (l2 := .zero) ⟨trivial, trivial⟩ trivial
+          (fun _ => rfl))
+        (.forallEDF (VEnv.HasType.bvar (.succ .zero))
+          (VEnv.HasType.bvar (.succ (.succ (.succ .zero)))))
+    exact ⟨.cons trivial (Or.inr fun _ => rfl) hf0 (Or.inl rfl)
+      (.cons trivial (Or.inr fun _ => rfl) hf1 (Or.inl rfl) .nil),
+      (fun _ h => nomatch h), .nil⟩
+
+/-- `canonNonemptyDecl` is well-formed over `envPreludeIff`. -/
+theorem canonNonemptyDecl_wf : canonNonemptyDecl.WF envPreludeIff := by
+  refine
+    { nonempty := by decide
+    , level_wf := trivial
+    , names_nodup := ?_
+    , names_fresh := ?_
+    , params_wf := .cons (VEnv.HasType.sort (l := .param 0) Nat.zero_lt_one) .nil
+    , indices_wf := fun it hit => by
+        simp only [canonNonemptyDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+        subst hit; exact .nil
+    , ctors_wf := ?_
+    , largeElim_iff := ⟨(fun h => by cases h), (fun h => by
+        rcases h with hnz | hall
+        · exact False.elim (Nat.lt_irrefl 0 (hnz (fun _ => 0)))
+        · rcases hall 0 (by decide) with hz | hmem
+          · have h1 := hz (fun _ => 1)
+            simp [VLevel.eval] at h1
+          · cases hmem)⟩
+    , isK_iff := ⟨(fun h => by cases h), (fun h => by
+        have h2 := h.2; simp [canonNonemptyDecl] at h2)⟩
+    , synth_closed := VInductDecl.synthClosed_of_bool (by decide) }
+  · simp only [VInductDecl.allDeclaredNames, canonNonemptyDecl, List.map_cons, List.map_nil,
+      List.flatMap_cons, List.flatMap_nil, List.append_nil, List.cons_append, List.nil_append,
+      List.nodup_cons, List.mem_cons, List.not_mem_nil, or_false, not_or, not_false_eq_true,
+      List.nodup_nil, and_true]
+    exact ⟨⟨VName.mkStr1_ne_mkStr2 "Nonempty" "Nonempty" "intro",
+      VName.mkStr1_ne_mkStr2 "Nonempty" "Nonempty" "rec"⟩,
+      VName.mkStr2_ne_of_snd_ne (by decide)⟩
+  · intro nm hnm
+    have h0 := envPreludeQuotSound_const_none_of_root (canonNonemptyDecl_roots nm hnm)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+      (by decide) (by decide) (by decide) (by decide) (by decide)
+    exact addInduct_const_none_of_root h0 (canonNonemptyDecl_roots nm hnm)
+      canonIffDecl_roots (by decide)
+  · intro it hit c hc
+    simp only [canonNonemptyDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+    exact ⟨.cons Nat.zero_lt_one (Or.inr fun _ => rfl) (VEnv.HasType.bvar .zero) (Or.inl rfl) .nil,
+      (fun _ h => nomatch h), .nil⟩
+
+private theorem envPreludeFullStd3_prereqs :
+    envPreludeNonempty.constants vNamePropext = none ∧
+    envPreludeNonempty.constants vNameEq = some ⟨1, vEqType⟩ ∧
+    envPreludeNonempty.constants vNameIff = some ⟨0, .forallE (.sort .zero) (.forallE (.sort .zero)
+      (.sort .zero))⟩ ∧
+    envPreludePropext.constants vNameClassicalChoice = none ∧
+    envPreludePropext.constants vNameNonempty = some ⟨1, .forallE (.sort (.param 0))
+      (.sort .zero)⟩ := by
+  have hQLe : envEq.LE envPreludeQuotSound :=
+    VEnv.le_trans (VEnv.le_addQuot nv_quot_precond)
+      (VEnv.le_trans (VInductDecl.le_addInduct vNatDecl_wf)
+        (VEnv.le_trans (VInductDecl.le_addInduct vBoolDecl_wf)
+          (VEnv.le_trans (VInductDecl.le_addInduct vProdDecl_wf)
+            (VEnv.le_trans (VInductDecl.le_addInduct vPUnitDecl_wf)
+              (VEnv.le_trans (VInductDecl.le_addInduct vFalseDecl_wf)
+                (VEnv.le_trans (VInductDecl.le_addInduct vTrueDecl_wf)
+                  (VEnv.le_trans nv_id_addDecl.le
+                    (VEnv.le_trans nv_id_rfl_addDecl.le
+                      (VEnv.le_addConstRaw envPrelude_quotSound_prereqs.1)))))))))
+  have hIffLe : envPreludeQuotSound.LE envPreludeIff := VInductDecl.le_addInduct canonIffDecl_wf
+  have hNeLe : envPreludeIff.LE envPreludeNonempty := VInductDecl.le_addInduct canonNonemptyDecl_wf
+  have hPropFr : envPreludeNonempty.constants vNamePropext = none :=
+    addInduct_const_none_of_root
+      (addInduct_const_none_of_root
+        (envPreludeQuotSound_const_none_of_root (k := vNamePropext) (rk := "propext") rfl
+          (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide) (by decide) (by decide))
+        rfl canonIffDecl_roots (by decide))
+      rfl canonNonemptyDecl_roots (by decide)
+  have hChFr0 : envPreludeNonempty.constants vNameClassicalChoice = none :=
+    addInduct_const_none_of_root
+      (addInduct_const_none_of_root
+        (envPreludeQuotSound_const_none_of_root (k := vNameClassicalChoice) (rk := "Classical") rfl
+          (by decide) (by decide) (by decide) (by decide) (by decide)
+          (by decide) (by decide) (by decide) (by decide) (by decide))
+        rfl canonIffDecl_roots (by decide))
+      rfl canonNonemptyDecl_roots (by decide)
+  have hChFr : envPreludePropext.constants vNameClassicalChoice = none := by
+    have hne : vNameClassicalChoice ≠ vNamePropext :=
+      VName.mkStr2_ne_mkStr1 "Classical" "choice" "propext"
+    simp [envPreludePropext, VEnv.addConstRaw, hne, hChFr0]
+  have hIffC : envPreludeIff.constants vNameIff =
+      some ⟨0, .forallE (.sort .zero) (.forallE (.sort .zero) (.sort .zero))⟩ := by
+    have h0 := (addInduct_const_lookup canonIffDecl_wf).1 0 (by simp [canonIffDecl])
+    simpa [envPreludeIff, canonIffDecl, VInductDecl.indTypeExpr, VExpr.foralls] using h0
+  have hNeC : envPreludeNonempty.constants vNameNonempty =
+      some ⟨1, .forallE (.sort (.param 0)) (.sort .zero)⟩ := by
+    have h0 := (addInduct_const_lookup canonNonemptyDecl_wf).1 0 (by simp [canonNonemptyDecl])
+    simpa [envPreludeNonempty, canonNonemptyDecl, VInductDecl.indTypeExpr, VExpr.foralls] using h0
+  exact ⟨hPropFr, (VEnv.le_trans hQLe (VEnv.le_trans hIffLe hNeLe)).1 _ _ nv_quot_precond.1,
+    hNeLe.1 _ _ hIffC, hChFr, (VEnv.le_addConstRaw hPropFr).1 _ _ hNeC⟩
+
+/-- Genuine `VEnv.WFStd3` proof for `envPreludeFullStd3`, simultaneously inhabiting ALL THREE
+`std3` axioms (`propext` at true Lean 4 `Eq.{1} Prop a b`, `Quot.sound`, and `Classical.choice`)! -/
+theorem nv_prelude_fullStd3_wfStd3 : envPreludeFullStd3.WFStd3 := by
+  obtain ⟨hPropFr, hEqC, hIffC, hChFr, hNeC⟩ := envPreludeFullStd3_prereqs
+  have hIffWf : envPreludeIff.WFStd3 :=
+    .decl (d := .induct canonIffDecl) nv_quot_sound_wfStd3 trivial (.induct canonIffDecl_wf)
+  have hNeWf : envPreludeNonempty.WFStd3 :=
+    .decl (d := .induct canonNonemptyDecl) hIffWf trivial (.induct canonNonemptyDecl_wf)
+  -- Typecheck `vPropextType : Prop` (`∀ a b : Prop, Iff a b → Eq.{1} Prop a b`)!
+  have hPropTy : envPreludeNonempty.HasType 0 [] vPropextType (.sort .zero) := by
+    let Γ2 : List VExpr := [.sort .zero, .sort .zero]
+    let Γ3 : List VExpr := [VExpr.apps (.const vNameIff []) [.bvar 1, .bvar 0],
+      .sort .zero, .sort .zero]
+    have hIffTy : envPreludeNonempty.HasType 0 Γ2 (VExpr.apps (.const vNameIff [])
+        [.bvar 1, .bvar 0]) (.sort .zero) := by
+      have h0 : envPreludeNonempty.HasType 0 Γ2 (.const vNameIff [])
+          (.forallE (.sort .zero) (.forallE (.sort .zero) (.sort .zero))) :=
+        VEnv.HasType.const hIffC rfl (fun _ h => nomatch h)
+      exact .appDF (.appDF h0 (VEnv.HasType.bvar (.succ .zero))) (VEnv.HasType.bvar .zero)
+    have hEqTy : envPreludeNonempty.HasType 0 Γ3
+        (VExpr.apps (.const vNameEq [.succ .zero]) [.sort .zero, .bvar 2, .bvar 1])
+        (.sort .zero) := by
+      have h0 : envPreludeNonempty.HasType 0 Γ3 (.const vNameEq [.succ .zero])
+          (vEqType.instL [.succ .zero]) :=
+        VEnv.HasType.const hEqC rfl (fun l hl => by
+          simp only [List.mem_singleton] at hl; subst hl; trivial)
+      have h1 : envPreludeNonempty.HasType 0 Γ3
+          (.app (.const vNameEq [.succ .zero]) (.sort .zero))
+          (.forallE (.sort .zero) (.forallE (.sort .zero) (.sort .zero))) :=
+        .appDF h0 (VEnv.HasType.sort (l := .zero) trivial)
+      exact .appDF (.appDF h1 (VEnv.HasType.bvar (.succ (.succ .zero))))
+        (VEnv.HasType.bvar (.succ .zero))
+    have hAll := VEnv.IsDefEq.forallEDF (VEnv.HasType.sort (l := .zero) trivial)
+      (.forallEDF (VEnv.HasType.sort (l := .zero) trivial) (.forallEDF hIffTy hEqTy))
+    exact .defeq (.sortDF (l1 := .imax (.succ .zero) (.imax (.succ .zero) (.imax .zero .zero)))
+      (l2 := .zero) ⟨trivial, ⟨trivial, ⟨trivial, trivial⟩⟩⟩ trivial (fun _ => rfl)) hAll
+  have hPropWf : envPreludePropext.WFStd3 :=
+    .decl (d := .ax vNamePropext 0 vPropextType) hNeWf (Or.inl ⟨rfl, rfl, rfl⟩)
+      (.ax hPropFr hPropTy vPropextType_wf)
+  -- Typecheck `vClassicalChoiceType` (`∀ α : Sort u, Nonempty.{u} α → α`)!
+  have hChTy : envPreludePropext.HasType 1 [] vClassicalChoiceType
+      (.sort (.imax (.succ (.param 0)) (.imax .zero (.param 0)))) := by
+    let Γ1 : List VExpr := [.sort (.param 0)]
+    have hNeApp : envPreludePropext.HasType 1 Γ1
+        (.app (.const vNameNonempty [.param 0]) (.bvar 0)) (.sort .zero) := by
+      have h0 : envPreludePropext.HasType 1 Γ1 (.const vNameNonempty [.param 0])
+          (.forallE (.sort (.param 0)) (.sort .zero)) :=
+        VEnv.HasType.const hNeC rfl (fun l hl => by
+          simp only [List.mem_singleton] at hl; subst hl; exact Nat.zero_lt_one)
+      exact .appDF h0 (VEnv.HasType.bvar .zero)
+    exact .forallEDF (VEnv.HasType.sort (l := .param 0) Nat.zero_lt_one)
+      (.forallEDF hNeApp (VEnv.HasType.bvar (.succ .zero)))
+  exact .decl (d := .ax vNameClassicalChoice 1 vClassicalChoiceType) hPropWf
+    (Or.inr (Or.inr ⟨rfl, rfl, rfl⟩)) (.ax hChFr hChTy vClassicalChoiceType_wf)
+
+/-- Concrete bounded budget for `envPreludeFullStd3` (`Sort 0 .. Sort 8`, polymorphic decls
+accepted at all `u ≤ 6`). -/
+@[expose] def budPreludeIff8 : VBudget :=
+  addInductBudget (InBound := fun k => k ≤ 8) budPreludeQuotSound8 canonIffDecl (fun _ => True)
+
+@[expose] def budPreludeNonempty8 : VBudget :=
+  addInductBudget (InBound := fun k => k ≤ 8) budPreludeIff8 canonNonemptyDecl okLe6
+
+@[expose] def budPreludePropext8 : VBudget :=
+  { okConst := fun c us => if c = vNamePropext then True else budPreludeNonempty8.okConst c us
+  , okDefEq := budPreludeNonempty8.okDefEq }
+
+@[expose] def budPreludeFullStd3_8 : VBudget :=
+  { okConst := fun c us =>
+      if c = vNameClassicalChoice then okLe6 us else budPreludePropext8.okConst c us
+  , okDefEq := budPreludePropext8.okDefEq }
+
+private theorem respectsStdHooks_canonIff : RespectsStdHooks (.induct canonIffDecl) := by
+  have hne : ∀ s, s ≠ "Iff" → ∀ nm ∈ declDeclaredNames (.induct canonIffDecl),
+      vNameRoot nm = some s.toUTF8.toList → False := fun s hs nm hnm h1 => by
+    rw [canonIffDecl_roots nm hnm] at h1; injection h1 with heq
+    exact hs (String.toUTF8_toList_inj heq).symm
+  exact ⟨fun hm => False.elim (hne "Eq" (by decide) _ hm rfl),
+    fun _ => rfl,
+    fun hm => False.elim (hne "Nonempty" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "False" (by decide) _ hm rfl)⟩
+
+private theorem respectsStdHooks_canonNonempty : RespectsStdHooks (.induct canonNonemptyDecl) := by
+  have hne : ∀ s, s ≠ "Nonempty" → ∀ nm ∈ declDeclaredNames (.induct canonNonemptyDecl),
+      vNameRoot nm = some s.toUTF8.toList → False := fun s hs nm hnm h1 => by
+    rw [canonNonemptyDecl_roots nm hnm] at h1; injection h1 with heq
+    exact hs (String.toUTF8_toList_inj heq).symm
+  exact ⟨fun hm => False.elim (hne "Eq" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "Iff" (by decide) _ hm rfl),
+    fun _ => rfl,
+    fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "Quot" (by decide) _ hm rfl),
+    fun hm => False.elim (hne "False" (by decide) _ hm rfl)⟩
+
+/-- `False` remains declared with type `Prop` in `envPreludeFullStd3`. -/
+theorem envPreludeFullStd3_has_false :
+    envPreludeFullStd3.constants stdFalseName = some ⟨0, .sort .zero⟩ := by
+  obtain ⟨hPropFr, _, _, hChFr, _⟩ := envPreludeFullStd3_prereqs
+  have hle : envPreludeQuotSound.LE envPreludeFullStd3 :=
+    VEnv.le_trans (VInductDecl.le_addInduct canonIffDecl_wf)
+      (VEnv.le_trans (VInductDecl.le_addInduct canonNonemptyDecl_wf)
+        (VEnv.le_trans (VEnv.le_addConstRaw hPropFr) (VEnv.le_addConstRaw hChFr)))
+  exact hle.1 _ _ envPreludeQuotSound_has_false
+
+/-- Concrete proof that `envPreludeFullStd3` satisfies bounded
+`WFStd3B (fun k => k ≤ 8) budPreludeFullStd3_8`! -/
+theorem nv_prelude_fullStd3_wfStd3B8 :
+    WFStd3B (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 := by
+  obtain ⟨hPropFr, hEqC, hIffC, hChFr, hNeC⟩ := envPreludeFullStd3_prereqs
+  have hIffWFB : InductWFB (fun k => k ≤ 8) budPreludeQuotSound8 envPreludeQuotSound
+      canonIffDecl (fun _ => True) := by
+    refine ⟨canonIffDecl_wf, fun us hlen _ => ?_⟩
+    have hnil : us = [] := List.eq_nil_of_length_eq_zero hlen; subst hnil
+    refine ⟨by simp [canonIffDecl, VLevel.eval],
+      .cons (by simp [VLevel.eval]) (.sortDF trivial trivial (fun _ => rfl) (by simp [VLevel.eval]))
+        (.cons (by simp [VLevel.eval])
+          (.sortDF trivial trivial (fun _ => rfl) (by simp [VLevel.eval])) .nil),
+      fun it hit => by
+        simp only [canonIffDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+        subst hit; exact .nil,
+      fun it hit c hc => ?_⟩
+    simp only [canonIffDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+    have hf0 : HasTypeB (fun k => k ≤ 8)
+        (addIndTypesBudget budPreludeQuotSound8 canonIffDecl (fun _ => True))
+        (canonIffDecl.addIndTypes envPreludeQuotSound) 0 (fun _ => 0) [.sort .zero, .sort .zero]
+        (.forallE (.bvar 1) (.bvar 1)) (.sort .zero) :=
+      .defeq (by simp [VLevel.eval])
+        (.sortDF (l1 := .imax .zero .zero) (l2 := .zero) ⟨trivial, trivial⟩ trivial (fun _ => rfl)
+          (by simp [VLevel.eval]))
+        (.forallEDF (by simp [VLevel.eval]) (by simp [VLevel.eval])
+          (.bvar (.succ .zero)) (.bvar (.succ .zero)))
+    have hf1 : HasTypeB (fun k => k ≤ 8)
+        (addIndTypesBudget budPreludeQuotSound8 canonIffDecl (fun _ => True))
+        (canonIffDecl.addIndTypes envPreludeQuotSound) 0 (fun _ => 0)
+        [.forallE (.bvar 1) (.bvar 1), .sort .zero, .sort .zero]
+        (.forallE (.bvar 1) (.bvar 3)) (.sort .zero) :=
+      .defeq (by simp [VLevel.eval])
+        (.sortDF (l1 := .imax .zero .zero) (l2 := .zero) ⟨trivial, trivial⟩ trivial (fun _ => rfl)
+          (by simp [VLevel.eval]))
+        (.forallEDF (by simp [VLevel.eval]) (by simp [VLevel.eval])
+          (.bvar (.succ .zero)) (.bvar (.succ (.succ (.succ .zero)))))
+    exact ⟨.cons trivial (Or.inr fun _ => rfl) (by simp [VLevel.eval]) hf0 (Or.inl rfl)
+      (.cons trivial (Or.inr fun _ => rfl) (by simp [VLevel.eval]) hf1 (Or.inl rfl) .nil), .nil⟩
+  have hNeWFB : InductWFB (fun k => k ≤ 8) budPreludeIff8 envPreludeIff
+      canonNonemptyDecl okLe6 := by
+    refine ⟨canonNonemptyDecl_wf, fun us hlen hok => ?_⟩
+    match us, hlen with
+    | [u], _ =>
+      have hu : u ≤ 6 := hok u List.mem_cons_self
+      refine ⟨by simp [canonNonemptyDecl, VLevel.eval],
+        .cons (by simp [VLevel.eval]; omega)
+          (.sortDF Nat.zero_lt_one Nat.zero_lt_one (fun _ => rfl) (by simp [VLevel.eval]; omega))
+          .nil,
+        fun it hit => by
+          simp only [canonNonemptyDecl, List.mem_cons, List.not_mem_nil, or_false] at hit
+          subst hit; exact .nil,
+        fun it hit c hc => ?_⟩
+      simp only [canonNonemptyDecl, List.mem_cons, List.not_mem_nil, or_false] at hit; subst hit
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at hc; subst hc
+      exact ⟨.cons Nat.zero_lt_one (Or.inr fun _ => rfl) (by simp [VLevel.eval]; omega)
+        (.bvar .zero) (Or.inl rfl) .nil, .nil⟩
+  have hIffB : WFStd3B (fun k => k ≤ 8) budPreludeIff8 envPreludeIff :=
+    .decl nv_prelude_quotSound_wfStd3B8 (.induct hIffWFB respectsStdHooks_canonIff)
+  have hNeB : WFStd3B (fun k => k ≤ 8) budPreludeNonempty8 envPreludeNonempty :=
+    .decl hIffB (.induct hNeWFB respectsStdHooks_canonNonempty)
+  have hPropB : WFStd3B (fun k => k ≤ 8) budPreludePropext8 envPreludePropext :=
+    .decl hNeB (.axPropext hPropFr (by rw [hEqC]; simp) (by rw [hIffC]; simp)
+      (fun _ _ hne hok => by simp [budPreludePropext8, hne] at hok; exact hok)
+      (fun _ _ hok => hok))
+  exact .decl hPropB (.axClassicalChoice hChFr (by rw [hNeC]; simp)
+    (fun _ _ hne hok => by simp [budPreludeFullStd3_8, hne] at hok; exact hok)
+    (fun _ _ hok => hok)
+    (fun u hok => by simp [budPreludeFullStd3_8, okLe6] at hok; omega))
+
+/-- **Unconditional `<= std3` Full-`std3` Prelude Consistency (`Sort 0 .. Sort 8`, `0`
+hypotheses)**: even with `Iff`, `Nonempty`, AND ALL THREE `std3` axioms (`propext` at
+`Eq.{1} Prop`, `Quot.sound`, and `Classical.choice`) simultaneously present, no closed
+bounded-universe derivation can inhabit `False`! -/
+theorem nv_prelude_fullStd3_consistent_bounded :
+    ¬ ∃ t, HasTypeB (fun k => k ≤ 8) budPreludeFullStd3_8 envPreludeFullStd3 0 (fun _ => 0) [] t
+      (.const vNameFalse []) :=
+  venv_wfStd3_consistent_bounded nv_prelude_fullStd3_wfStd3B8 envPreludeFullStd3_has_false
+
+/-- **Unbounded Full-`std3` Prelude Consistency (`<= std3`, parametric over `OmegaInaccessible`)**:
+with `Iff`, `Nonempty`, AND ALL THREE `std3` axioms (`propext`, `Quot.sound`, `Classical.choice`),
+no closed term can inhabit `False` in `envPreludeFullStd3`! -/
+theorem nv_prelude_fullStd3_consistent_unbounded (H : OmegaInaccessible) :
+    ¬ ∃ t, envPreludeFullStd3.HasType 0 [] t (.const vNameFalse []) := by
+  let ⟨hfrQ, hEqQ, hQQ, hMkQ⟩ := envPrelude_quotSound_prereqs
+  obtain ⟨hPropFr, hEqC, hIffC, hChFr, hNeC⟩ := envPreludeFullStd3_prereqs
+  have hQTop : WFStd3B (fun _ => True) VBudget.top envPreludeQuotSound :=
+    .decl (wfStd3StdHooks_to_wfStd3B_top nv_prelude_wfStd3StdHooks).2
+      (.axQuotSound hfrQ hEqQ hQQ hMkQ (fun _ _ _ _ => trivial) (fun _ _ _ => trivial)
+        (fun _ _ => trivial))
+  have hIffTop : WFStd3B (fun _ => True) VBudget.top envPreludeIff := by
+    rw [← addInductBudget_top canonIffDecl]
+    exact .decl hQTop (.induct (vInductDecl_wf_to_wfb_top canonIffDecl_wf)
+      respectsStdHooks_canonIff)
+  have hNeTop : WFStd3B (fun _ => True) VBudget.top envPreludeNonempty := by
+    rw [← addInductBudget_top canonNonemptyDecl]
+    exact .decl hIffTop (.induct (vInductDecl_wf_to_wfb_top canonNonemptyDecl_wf)
+      respectsStdHooks_canonNonempty)
+  have hPropTop : WFStd3B (fun _ => True) VBudget.top envPreludePropext :=
+    .decl hNeTop (.axPropext hPropFr (by rw [hEqC]; simp) (by rw [hIffC]; simp)
+      (fun _ _ _ _ => trivial) (fun _ _ _ => trivial))
+  have hFullTop : WFStd3B (fun _ => True) VBudget.top envPreludeFullStd3 :=
+    .decl hPropTop (.axClassicalChoice hChFr (by rw [hNeC]; simp)
+      (fun _ _ _ _ => trivial) (fun _ _ _ => trivial) (fun _ _ => trivial))
+  rintro ⟨t, ht⟩
+  exact wfStd3B_consistent H hFullTop envPreludeFullStd3_has_false
+    ⟨t, isDefEq_to_isDefEqB_unbounded ht⟩
+
 #assert_std3 boundedHierarchy8
 #assert_std3 venv_wfStd3_consistent_bounded
 #assert_std3 venv_wfStd3_consistent_bounded6
@@ -1124,6 +1593,9 @@ theorem nv_prelude_quotSound_consistent_unbounded (H : OmegaInaccessible) :
 #assert_std3 nv_prelude_consistent_unbounded
 #assert_std3 nv_prelude_quotSound_consistent_bounded
 #assert_std3 nv_prelude_quotSound_consistent_unbounded
+#assert_std3 nv_prelude_fullStd3_wfStd3
+#assert_std3 nv_prelude_fullStd3_consistent_bounded
+#assert_std3 nv_prelude_fullStd3_consistent_unbounded
 
 end
 

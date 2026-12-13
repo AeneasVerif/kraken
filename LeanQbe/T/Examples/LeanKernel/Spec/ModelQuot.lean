@@ -15,8 +15,8 @@ Completes non-inductive extension preservation for `EnvModel` (`0` `sorry`, `<= 
 - Extension preservation for `thm` and `opaq`,
 - Extension preservation for `VEnv.addQuot` (`Quot`, `Quot.mk`, `Quot.lift`, `Quot.ind`,
   `vQuotLiftDefEq`, `vQuotIndDefEq`) + `HasCanonicalQuot`,
-- Soundness of `propext`: both the Lean 4 `Eq.{1} Prop a b` signature (by Lean's `propext`) and
-  semantic untypability of `VDecl.vPropextType` (`Eq.{0} Prop a b`) under canonical `Eq`.
+- Soundness of `propext` (`VDecl.vPropextType`: `∀ {a b : Prop}, Iff a b → Eq.{1} Prop a b`),
+  directly justified by Lean's `propext`.
 -/
 
 set_option autoImplicit false
@@ -245,53 +245,12 @@ theorem uSetoid_zero_not_mem_propSet {InBound : Nat → Prop} (H : SemHierarchy 
     rw [hT, SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_singleton] at h1 h2
     exact H.propFalse_ne_propTrue (h1.trans h2.symm)
 
-/-- Under canonical `Eq` (whose `u = 0` domain is `car (USetoid 0) = propSet`, returning `H.empty`
-outside `propSet`) and canonical `Iff`, `VDecl.vPropextType` (which uses `Eq.{0} Prop a b` instead
-of `Eq.{1} Prop a b`) is semantically untypable (`¬ HasTypeB ... vPropextType (.sort u)`), so any
-`AddDecl.ax vNamePropext 0 vPropextType` step is vacuously sound! -/
-theorem vPropextType_untypable_of_canonical_eq {InBound : Nat → Prop} {H : SemHierarchy InBound}
-    {bud : VBudget} {env : VEnv} {M : ConstInterp H}
-    (hcl : env.Closed) (hM : EnvModel H bud env M)
-    (hIff : HasCanonicalIff H M)
-    (hEq0Out : H.rawApp (M.val vNameEq [0]) (H.USetoid 0 H.inBound_zero) = H.empty)
-    {u : VLevel} (hu : InBound (u.eval (fun _ => 0)))
-    (hty : HasTypeB InBound bud env 0 (fun _ => 0) [] vPropextType (.sort u)) : False := by
-  have hsd := hty.sound hcl hM .nil
-  have hmem : H.mem (evalExpr H M (fun _ => 0) [] vPropextType)
-      (H.car (H.USetoid (u.eval (fun _ => 0)) hu)) := by
-    have h1 := hsd.2.2
-    rw [evalExpr_sort_inBound H M _ _ u hu, H.sEq_USetoid] at h1
-    exact h1.1
-  have hS : H.IsSetoid (evalExpr H M (fun _ => 0) [] vPropextType) :=
-    H.isSetoid_of_mem_USetoid hmem
-  simp only [vPropextType, VExpr.apps, List.foldl_cons, List.foldl_nil, evalExpr, VLevel.eval,
-    List.getD_cons_zero, List.getD_cons_succ, List.map_cons, List.map_nil,
-    evalSort_inBound H H.inBound_zero] at hS
-  have hR1 := (H.isSetoid_sPi_iff.mp hS).2.1 H.propFalse
-    (H.mem_USetoid_zero.mpr (H.mem_propSet.mpr (Or.inl rfl)))
-  have hR2 := (H.isSetoid_sPi_iff.mp hR1).2.1 H.propFalse
-    (H.mem_USetoid_zero.mpr (H.mem_propSet.mpr (Or.inl rfl)))
-  have hIffTrue : H.rawApp (H.rawApp (M.val vNameIff []) H.propFalse) H.propFalse = H.propTrue := by
-    rw [hIff H.propFalse H.propFalse (H.mem_propSet.mpr (Or.inl rfl))
-      (H.mem_propSet.mpr (Or.inl rfl))]
-    exact dite_eq_left Iff.rfl
-  have hR3 := (H.isSetoid_sPi_iff.mp hR2).2.1 H.empty (by
-    rw [hIffTrue, SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_singleton])
-  rw [hEq0Out, H.rawApp_empty, H.rawApp_empty] at hR3
-  exact hR3.ne_empty rfl
-
-/-- True Lean 4 `propext` type with `Eq.{1} Prop a b` (`uvars = 0`), directly justified by
-Lean's `propext` (`H.propFalse_ne_propTrue`, `H.mem_propSet`)! -/
-@[expose] def vPropextType1 : VExpr :=
-  .forallE (.sort .zero)
-    (.forallE (.sort .zero)
-      (.forallE (VExpr.apps (.const vNameIff []) [.bvar 1, .bvar 0])
-        (VExpr.apps (.const vNameEq [.succ .zero]) [.sort .zero, .bvar 2, .bvar 1])))
-
-theorem evalExpr_vPropextType1_eq_propTrue {InBound : Nat → Prop} {H : SemHierarchy InBound}
+/-- Semantic soundness of `VDecl.vPropextType` (`∀ {a b : Prop}, Iff a b → Eq.{1} Prop a b`):
+directly inhabited (`= H.propTrue`) under canonical `Eq` and `Iff` via Lean's `propext`! -/
+theorem evalExpr_vPropextType_eq_propTrue {InBound : Nat → Prop} {H : SemHierarchy InBound}
     {M : ConstInterp H} (hCanEq : HasCanonicalEq H M) (hCanIff : HasCanonicalIff H M) :
-    evalExpr H M (fun _ => 0) [] vPropextType1 = H.propTrue := by
-  simp only [vPropextType1, VExpr.apps, List.foldl_cons, List.foldl_nil, evalExpr, VLevel.eval,
+    evalExpr H M (fun _ => 0) [] vPropextType = H.propTrue := by
+  simp only [vPropextType, VExpr.apps, List.foldl_cons, List.foldl_nil, evalExpr, VLevel.eval,
     List.getD_cons_zero, List.getD_cons_succ, List.map_cons, List.map_nil,
     evalSort_inBound H H.inBound_zero]
   apply sPi_eq_propTrue_of_all (H.isSetoid_USetoid 0 H.inBound_zero)

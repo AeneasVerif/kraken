@@ -81,22 +81,14 @@ theorem WFStd3StdHooks.closed {env : VEnv} (h : WFStd3StdHooks env) : env.Closed
 
 /-- Universe-bounded single-step `<= std3` environment extension `AddDeclB`. -/
 inductive AddDeclB (InBound : Nat → Prop) : VBudget → VEnv → VDecl → VBudget → VEnv → Prop where
-  | axPropext {bud bud' : VBudget} {env : VEnv} {u : VLevel} :
-      env.constants vNamePropext = none →
-      InBound (u.eval fun _ => 0) →
-      HasTypeB InBound bud env 0 (fun _ => 0) [] vPropextType (.sort u) →
-      (∀ c us, c ≠ vNamePropext → bud'.okConst c us → bud.okConst c us) →
-      (∀ df us, bud'.okDefEq df us → bud.okDefEq df us) →
-      AddDeclB InBound bud env (.ax vNamePropext 0 vPropextType)
-        bud' (env.addConstRaw vNamePropext ⟨0, vPropextType⟩)
-  | axPropext1 {bud bud' : VBudget} {env : VEnv} :
+  | axPropext {bud bud' : VBudget} {env : VEnv} :
       env.constants vNamePropext = none →
       env.constants vNameEq ≠ none →
       env.constants vNameIff ≠ none →
       (∀ c us, c ≠ vNamePropext → bud'.okConst c us → bud.okConst c us) →
       (∀ df us, bud'.okDefEq df us → bud.okDefEq df us) →
-      AddDeclB InBound bud env (.ax vNamePropext 0 vPropextType1)
-        bud' (env.addConstRaw vNamePropext ⟨0, vPropextType1⟩)
+      AddDeclB InBound bud env (.ax vNamePropext 0 vPropextType)
+        bud' (env.addConstRaw vNamePropext ⟨0, vPropextType⟩)
   | axQuotSound {bud bud' : VBudget} {env : VEnv} :
       env.constants vNameQuotSound = none →
       env.constants vNameEq ≠ none →
@@ -241,8 +233,12 @@ theorem wfStd3StdHooks_to_wfStd3B_top {env : VEnv} (hwf : WFStd3StdHooks env) :
       refine ⟨huses', ?_⟩
       simp only [VDecl.IsStd3Safe] at hsafe
       rcases hsafe with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩
-      · exact .decl hB (.axPropext hfresh trivial (isDefEq_to_isDefEqB_top hty) (fun _ _ _ _ =>
-          trivial) (fun _ _ _ => trivial))
+      · have hEqC : env.constants vNameEq ≠ none := by
+          intro h0; simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hu
+        have hIffC : env.constants vNameIff ≠ none := by
+          intro h0; simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hu
+        exact .decl hB (.axPropext hfresh hEqC hIffC (fun _ _ _ _ => trivial)
+          (fun _ _ _ => trivial))
       · have hEqC : env.constants vNameEq ≠ none := by
           intro h0; simp [vQuotSoundType, vQuotRelTy, VExpr.apps, VExpr.hasConst, h0] at hu
         have hQC : env.constants vNameQuot ≠ none := by
@@ -472,22 +468,8 @@ theorem wfStd3B_model_exists {InBound : Nat → Prop} (H : SemHierarchy InBound)
   | @decl bud bud' env env' d _ hadd ih =>
     obtain ⟨hcl, huses, M, hM, hsub, hhooks⟩ := ih
     cases hadd with
-    | axPropext hfresh hBu hty hbudC hbudD =>
-      -- `vPropextType` (`Eq.{0} Prop a b`) is semantically untypable under canonical `Eq` + `Iff`!
-      have hu := (isDefEq_usesOnlyDeclared huses (fun _ h =>
-        False.elim (List.not_mem_nil h)) hty.toIsDefEq).1
-      have hEqS : (env.constants vNameEq).isSome = true := by
-        cases h0 : env.constants vNameEq with
-        | none => simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hu
-        | some _ => rfl
-      have hIffS : (env.constants vNameIff).isSome = true := by
-        cases h0 : env.constants vNameIff with
-        | none => simp [vPropextType, VExpr.apps, VExpr.hasConst, h0] at hu
-        | some _ => rfl
-      exact False.elim (vPropextType_untypable_of_canonical_eq hcl hM (hhooks.2.1 hIffS)
-        (hhooks.1 hEqS).2 hBu hty)
-    | axPropext1 hfresh hEqC hIffC hbudC hbudD =>
-      have htyWf : vPropextType1.WF 0 0 := VExpr.wf_of_wfBool (by decide)
+    | axPropext hfresh hEqC hIffC hbudC hbudD =>
+      have htyWf : vPropextType.WF 0 0 := vPropextType_wf
       have hEqS : (env.constants vNameEq).isSome = true := by
         cases h0 : env.constants vNameEq with
         | none => exact False.elim (hEqC h0)
@@ -496,8 +478,8 @@ theorem wfStd3B_model_exists {InBound : Nat → Prop} (H : SemHierarchy InBound)
         cases h0 : env.constants vNameIff with
         | none => exact False.elim (hIffC h0)
         | some _ => rfl
-      have htyUses : vPropextType1.hasConst (fun n => (env.constants n).isNone) = false := by
-        simp only [vPropextType1, VExpr.apps, VExpr.hasConst, List.foldl_cons, List.foldl_nil,
+      have htyUses : vPropextType.hasConst (fun n => (env.constants n).isNone) = false := by
+        simp only [vPropextType, VExpr.apps, VExpr.hasConst, List.foldl_cons, List.foldl_nil,
           Bool.or_false, Bool.false_or]
         cases h1 : env.constants vNameIff with
         | none => exact False.elim (hIffC h1)
@@ -505,12 +487,12 @@ theorem wfStd3B_model_exists {InBound : Nat → Prop} (H : SemHierarchy InBound)
           cases h2 : env.constants vNameEq with
           | none => exact False.elim (hEqC h2)
           | some _ => rfl
-      have hM' : EnvModel H bud' (env.addConstRaw vNamePropext ⟨0, vPropextType1⟩)
+      have hM' : EnvModel H bud' (env.addConstRaw vNamePropext ⟨0, vPropextType⟩)
           (M.update vNamePropext fun _ => H.empty) :=
         envModel_addConstRaw_fresh huses hM hfresh hbudC hbudD htyUses fun us hlen _ => by
           have hnil : us = [] := List.eq_nil_of_length_eq_zero hlen
           subst hnil
-          have heq := evalExpr_vPropextType1_eq_propTrue (hhooks.1 hEqS).1 (hhooks.2.1 hIffS)
+          have heq := evalExpr_vPropextType_eq_propTrue (hhooks.1 hEqS).1 (hhooks.2.1 hIffS)
           have hfn : (fun i => ([] : List Nat).getD i 0) = (fun _ => 0) := by funext i; rfl
           dsimp only; rw [hfn, heq]
           exact ⟨H.isSetoid_propTrue, by
