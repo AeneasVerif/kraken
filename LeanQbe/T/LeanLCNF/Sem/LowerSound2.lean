@@ -4,6 +4,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound1b
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Tier-H Primitive Lowering Infrastructure & `tagBin` (`LowerSound2`)
@@ -511,7 +512,7 @@ public theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
     array64 σ.scr σ.scrLimbs ⋆ R
   have hm' : (rtC0Inv rt σ.st ⋆ lcnfHeap σ.objs ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold] at hm
-    exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+    dsimp only [scrFrame]; fperm hm
   let P : Post [i64] := fun (s, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 s) σ'
   have hspec : lcnfNatToStrSpec (rt, va, ()) mem P XT := by
@@ -524,8 +525,8 @@ public theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         (natToDecimalBytes val) (natToDecimalBytes val).length
       let σ' : HState := { σ with st := st', objs := sObj :: σ.objs }
       have hmPost : (σ'.mem rt ⋆ R) m' := by
-        rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-        exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+        rw [hstate_mem_unfold]; dsimp only [σ', scrFrame] at hmObj ⊢; rw [lcnfHeap.eq_2]
+        fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hkSc s st' hs0 hs8 hpm hrem hcan'⟩
     · rw [ite_eq_right hsc] at hbody ⊢
@@ -538,8 +539,8 @@ public theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
         let sObj := mkStrObj s 1#32 2 [UInt8.ofNat 48] 1
         let σ' : HState := { σ with st := st', objs := sObj :: objs' }
         have hmPost : (σ'.mem rt ⋆ R) m' := by
-          rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+          rw [hstate_mem_unfold]; dsimp only [σ', scrFrame] at hmObj ⊢; rw [lcnfHeap.eq_2]
+          fperm hmObj
         exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
           hk0 s st' objs' hs0 hs8 hpm hrem hcan' hdec⟩
       · rw [ite_eq_right hcn0] at hcn ⊢
@@ -553,8 +554,8 @@ public theorem natReprFast_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs 
             (natToDecimalBytes val) (natToDecimalBytes val).length
           let σ' : HState := { σ with st := st', objs := sObj :: objs' }
           have hmPost : (σ'.mem rt ⋆ R) m' := by
-            rw [hstate_mem_unfold]; dsimp only [σ']; rw [lcnfHeap.eq_2]
-            exact sep_cast hmObj (by dsimp only [scrFrame]; ac_rfl)
+            rw [hstate_mem_unfold]; dsimp only [σ', scrFrame] at hmObj ⊢; rw [lcnfHeap.eq_2]
+            fperm hmObj
           exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
             hkBig s st' objs' hs0 hs8 hpm hrem hcan' hdec⟩
   have hsig : ("lcnf_nat_to_str", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide

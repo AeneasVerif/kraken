@@ -6,6 +6,7 @@ public import LeanQbe.T.MainCertScc
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -42,10 +43,9 @@ open Runtime.Spec Runtime.Spec.Strings
 
 private theorem boxNat_and_one {n : Nat} (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64 : BitVec 64).toNat = 1 := by decide
-  have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, boxNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
 private theorem boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
@@ -68,7 +68,7 @@ private theorem boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
   [1#8, 0#8, 0#8, 0#8, 24#8, 0#8, 2#8, 1#8]
 
 /-- Raw byte image of `consHdrBytes`, matching `LcnfObj.header` for a `List.cons` cell. -/
-theorem consHdrBytes_matches_lcnfObj (p head tail : BitVec 64) :
+private theorem consHdrBytes_matches_lcnfObj (p head tail : BitVec 64) :
     bytesOf (t := i8) consHdrBytes =
       Int.toBytes 8 (LcnfObj.header
         { addr := p, rc := 1#32, csSz := 24, other := 2, tag := 1,
@@ -94,28 +94,22 @@ private theorem consNodeAt_load_tag {p head tail : BitVec 64} {R : Mem 64 → Pr
     loadVal m i8 (p + 7#64) = some 1#8 := by
   unfold consNodeAt at hm
   have hm' : (array (t := i8) p consHdrBytes ⋆
-      (cell64 (p + 8#64) head ⋆ cell64 (p + 16#64) tail ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  have hld := loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
-  exact hld
+      (cell64 (p + 8#64) head ⋆ cell64 (p + 16#64) tail ⋆ R)) m := by fperm hm
+  exact loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
 
 private theorem consNodeAt_load_head {p head tail : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (consNodeAt p head tail ⋆ R) m) :
     loadVal m i64 (p + 8#64) = some head := by
   unfold consNodeAt at hm
-  have hm' : (cell64 (p + 8#64) head ⋆
-      (array (t := i8) p consHdrBytes ⋆ cell64 (p + 16#64) tail ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact loadVal_cell64 hm'
+  exact loadVal_cell64 (m := m) (R := array (t := i8) p consHdrBytes ⋆ cell64 (p + 16#64) tail ⋆ R)
+    (by fperm hm)
 
 private theorem consNodeAt_load_tail {p head tail : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (consNodeAt p head tail ⋆ R) m) :
     loadVal m i64 (p + 16#64) = some tail := by
   unfold consNodeAt at hm
-  have hm' : (cell64 (p + 16#64) tail ⋆
-      (array (t := i8) p consHdrBytes ⋆ cell64 (p + 8#64) head ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
-  exact loadVal_cell64 hm'
+  exact loadVal_cell64 (m := m) (R := array (t := i8) p consHdrBytes ⋆ cell64 (p + 8#64) head ⋆ R)
+    (by fperm hm)
 
 /-! ## 2. Budget-Indexed Specification & `BudgetEnv.lfp_wf_mkSccOp` Proof -/
 
@@ -235,10 +229,7 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
   | cons x rest =>
     obtain ⟨hp0, hm1⟩ := sep_pure_l.mp hm
     obtain ⟨nxt, hmNode⟩ := sep_ex_l.mp hm1
-    have hNodeR : (consNodeAt p (boxNat x) nxt ⋆ (listNatAt nxt rest ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
-    have hRestR : (listNatAt nxt rest ⋆ (consNodeAt p (boxNat x) nxt ⋆ R)) m :=
-      sep_cast hmNode (by ac_rfl)
+    have hNodeR : (consNodeAt p (boxNat x) nxt ⋆ (listNatAt nxt rest ⋆ R)) m := by fperm hmNode
     have hldTag : loadVal m i8 (p + 7#64) = some 1#8 := consNodeAt_load_tag hNodeR
     have hldHd : loadVal m i64 (p + 8#64) = some (boxNat x) := consNodeAt_load_head hNodeR
     have hldTl : loadVal m i64 (p + 16#64) = some nxt := consNodeAt_load_tail hNodeR
@@ -265,7 +256,8 @@ private theorem listSum_step_wp {Γcall : Env} {d : Nat}
       let Pcall : Post [i64] := fun r m'' => r = (boxNat (RecDemo.listSum rest), ()) ∧ m'' = m
       have hCall : Γcall recDemoListSumName [i64, i64] [i64] (rt, nxt, ()) m Pcall X :=
         hrec rest.length hrestLt (rt, nxt, ()) m Pcall X
-          ⟨rest, consNodeAt p (boxNat x) nxt ⋆ R, Nat.le_refl _, hsumRest, hRestR, ⟨rfl, rfl⟩⟩
+          ⟨rest, consNodeAt p (boxNat x) nxt ⋆ R, Nat.le_refl _, hsumRest,
+            by fperm hmNode, ⟨rfl, rfl⟩⟩
       refine ⟨Pcall, X, hCall, ?_, fun _ _ _ _ hx => hx⟩
       rintro ⟨rVal, ⟨⟩⟩ m'' ⟨hrEq, hm''⟩
       subst m''
@@ -347,7 +339,7 @@ theorem listSum_budgetSemScc (extSigs : List SigEntry) (Γext : Env)
 
 /-! ## 3. Target-Generic `LinkedCertScc` Semantic & Machine Bridges -/
 
-theorem semChunks_append {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
+private theorem semChunks_append {T : Target} {lt : LegalTarget} {exits : List Sym} {nX : Nat}
     (cs₁ cs₂ : List (Chunk T lt exits nX)) (extSigs : List SigEntry) (Γ₀ : Env) :
     semChunks extSigs Γ₀ (cs₁ ++ cs₂) =
       semChunks (sccChunksSigAcc extSigs cs₁) (semChunks extSigs Γ₀ cs₁) cs₂ := by
@@ -486,7 +478,7 @@ private theorem consNodeBytes_ok (p head tail : BitVec 64) :
     rwa [← ha]
   have hAll := sep_append_bytes (by decide : (bytesOf (t := i8) consHdrBytes).length = 8)
     (by rw [bytes64_length]; simp : (bytes64 [head, tail]).length = 16) (by decide) hHdr hFlds'
-  exact sep_cast hAll (by unfold consNodeAt; ac_rfl)
+  unfold consNodeAt; fperm hAll
 
 /-- Concrete proof that `recList3Bytes.At 0x1000#64` realizes `[10, 20, 30] : List Nat`. -/
 theorem recList3_listNatAt :

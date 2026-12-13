@@ -3,6 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound2c
 import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Argument, Memory-Read, and Primitive Return-Width Helpers (`LowerSound3a`)
@@ -483,7 +484,7 @@ public theorem mem_load_lcnfObj_field {rt addr : BitVec 64} {σ : HState} {mem_f
         bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ mem_f)) mem := by
     rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx] at hm
     dsimp only [bigNumRtInv]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   subst haddr
   exact lcnfObjMem_load_field htag hi hm'
 
@@ -500,7 +501,7 @@ public theorem mem_load_lcnfObj_scalar {rt addr : BitVec 64} {σ : HState} {mem_
         bigNumRtInv rt σ.st σ.scr σ.scrLimbs ⋆ mem_f)) mem := by
     rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx] at hm
     dsimp only [bigNumRtInv]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   subst haddr
   exact lcnfObjMem_load_scalar hwf htag hoff hm'
 

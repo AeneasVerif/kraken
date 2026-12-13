@@ -727,17 +727,6 @@ private theorem mem_mapM_ok_mut {α β : Type} {f : α → Except String β} :
           · obtain ⟨a, haMem, haOk⟩ := ihR b hb'
             exact ⟨a, List.mem_cons_of_mem _ haMem, haOk⟩
 
-private theorem eq_of_map_eq_nodup_mut {α β : Type} (f : α → β) :
-    ∀ {xs : List α}, (xs.map f).Nodup → ∀ {x y : α}, x ∈ xs → y ∈ xs → f x = f y → x = y
-  | [], _, _, _, hx, _, _ => by cases hx
-  | a :: rest, hn, x, y, hx, hy, heq => by
-    simp only [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.mp hx with rfl | hx' <;> rcases List.mem_cons.mp hy with rfl | hy'
-    · rfl
-    · exact absurd (heq ▸ List.mem_map_of_mem hy') hn.1
-    · exact absurd (heq.symm ▸ List.mem_map_of_mem hx') hn.1
-    · exact eq_of_map_eq_nodup_mut f hn.2 hx' hy' heq
-
 private theorem find_name_eq_some_nodup_mut :
     ∀ {xs : List LcDecl}, (xs.map (·.name)).Nodup → ∀ {d : LcDecl},
       d ∈ xs → xs.find? (·.name == d.name) = some d
@@ -795,7 +784,7 @@ private theorem progFn_wp_from_decl_mut {m : LcModule}
       _ = mangleLc d.name := hnm.symm
   simp only [LcModule.inFirstOrderMutFragment, Bool.and_eq_true, List.all_eq_true] at hfrag
   have hdEq : d0 = d :=
-    eq_of_map_eq_nodup_mut (fun x => mangleLc x.name)
+    eq_of_map_eq_of_mem_nodup (fun x => mangleLc x.name)
       (nodup_of_symsNodup hfrag.1.2) hd0Mem hdMem heqName
   subst hdEq
   exact ⟨d0, tf, hd0Mem, htfMem, htfEq, hd0Low, hfrag.2 d0 hd0Mem,
@@ -1449,26 +1438,6 @@ private theorem lcnfObj_wf_set_scalar {o : LcnfObj} (hwf : o.Wf)
   unfold LcnfObj.Wf LcnfObj.totalBytes at hwf ⊢
   simpa [hlen] using hwf
 
-private theorem lcnfObj_wf_set_tag {o : LcnfObj} (hwf : o.Wf) (htag : o.tag ≤ 244)
-    {cidx : Nat} (hcidx : cidx ≤ 244) :
-    ({ o with tag := cidx } : LcnfObj).Wf := by
-  have ho1 : o.tag ≠ closureTag := by unfold closureTag; omega
-  have ho2 : o.tag ≠ arrayTag := by unfold arrayTag; omega
-  have ho3 : o.tag ≠ sarrayTag := by unfold sarrayTag; omega
-  have ho4 : o.tag ≠ stringTag := by unfold stringTag; omega
-  have ho5 : o.tag ≠ mpzTag := by unfold mpzTag; omega
-  have hc1 : cidx ≠ closureTag := by unfold closureTag; omega
-  have hc2 : cidx ≠ arrayTag := by unfold arrayTag; omega
-  have hc3 : cidx ≠ sarrayTag := by unfold sarrayTag; omega
-  have hc4 : cidx ≠ stringTag := by unfold stringTag; omega
-  have hc5 : cidx ≠ mpzTag := by unfold mpzTag; omega
-  unfold LcnfObj.Wf LcnfObj.totalBytes at hwf ⊢
-  simp only [ho1, ho2, ho3, ho4, ho5, hc1, hc2, hc3, hc4, hc5, ↓reduceIte] at hwf ⊢
-  exact ⟨hwf.1, hwf.2.1, hwf.2.2.1, hwf.2.2.2.1, hwf.2.2.2.2.1, by omega,
-    hwf.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.1,
-    hcidx, hwf.2.2.2.2.2.2.2.2.2.2.1, hwf.2.2.2.2.2.2.2.2.2.2.2.1,
-    hwf.2.2.2.2.2.2.2.2.2.2.2.2⟩
-
 private theorem objs_wf_set {objs : List LcnfObj} (hwf : ∀ o ∈ objs, o.Wf)
     (idx : Nat) {o' : LcnfObj} (ho' : o'.Wf) :
     ∀ o ∈ objs.set idx o', o.Wf := by
@@ -2101,7 +2070,7 @@ public theorem hOfP_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·.na
   let ⟨rt, h⟩ := h; let ⟨d', h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
   let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
   let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup h.1 hd h.2.1
+  have hdEq : d' = d := eq_of_map_eq_of_mem_nodup (·.name) hnodup h.1 hd h.2.1
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     h.1, rfl, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
@@ -2120,7 +2089,7 @@ public theorem hOfPIdx_retTyped {m : LcModule} (hnd : symsNodup (m.decls.map (·
   let ⟨rt, h⟩ := h; let ⟨d', h⟩ := h; let ⟨Δr, h⟩ := h; let ⟨pvs, h⟩ := h
   let ⟨extH, h⟩ := h; let ⟨ghostH, h⟩ := h; let ⟨rem₀, h⟩ := h; let ⟨wr₀, h⟩ := h
   let ⟨rcr₀, h⟩ := h; let ⟨Qp, h⟩ := h; let ⟨Xp, h⟩ := h; let ⟨Pr, h⟩ := h; let ⟨Er, h⟩ := h
-  have hdEq : d' = d := eq_of_map_eq_nodup_mut (·.name) hnodup h.1 hd h.2.1
+  have hdEq : d' = d := eq_of_map_eq_of_mem_nodup (·.name) hnodup h.1 hd h.2.1
   subst hdEq
   exact ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     h.1, rfl, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,

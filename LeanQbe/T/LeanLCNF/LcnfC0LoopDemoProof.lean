@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof4
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof`)
@@ -86,8 +87,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
           (cell64 (rt + 33672#64) scr ⋆
             cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs'.length) ⋆
             array64 scr scrLimbs' ⋆ R)) m1 := by
-      unfold bigNumRtInv at hm1
-      exact sep_cast hm1 (by ac_rfl)
+      unfold bigNumRtInv at hm1; fperm hm1
     rcases hcases with hlt63 | htwo
     · rcases hsm1 hlt63 with ⟨rfl, _⟩
       have hresEq : res = boxNat resVal := by
@@ -135,7 +135,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
       split
       · refine ⟨Or.inr hstrRem, fun s st2 m2 hs0 hs8 hpr2 hrem2 hcan2 hm2 => ?_⟩
         exact hk s st2 [] scrLimbs' m2 hs0 hs8 (hpr1b.trans hpr2) (Nat.le_trans hrem2 hrem1)
-          hcan2 (sep_cast hm2 (by ac_rfl))
+          hcan2 (by fperm hm2)
       · contradiction
     · have hge63 : 2 ^ 63 ≤ resVal := by
         have hnz : resVal ≠ 0 := by
@@ -163,7 +163,7 @@ theorem factStr_wp (xs : Tup Val [i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : 
           hobjsWf1, (fun _ => ⟨hwc' ▸ hwk1, hcl1, hrc1⟩), hexRem1, hm1_sep,
           fun s st2 objs2 m2 hs0 hs8 hpr2 hrem2 hcan2 hdec2 hm2 => ?_⟩)))))
       exact hk s st2 objs2 scrLimbs' m2 hs0 hs8 (hpr1b.trans hpr2) (Nat.le_trans hrem2 hrem1)
-        hcan2 (sep_cast hm2 (by ac_rfl))
+        hcan2 (by fperm hm2)
 
 theorem factLoopLinkedMod_wp (fn : Fn) (hfn : fn ∈ factLoopLinkedMod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
@@ -285,8 +285,7 @@ private theorem lcnfC0Rt_At_of_bytes64 (p : BitVec 64) (h : LcnfC0Rt) :
   have ha := array64_bytes (p + 33536#64) (nvBnHdrWords h) (by dsimp [nvBnHdrWords]; decide)
   dsimp only [nvBnHdrWords] at ha
   simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at ha
-  unfold LcnfC0Rt.At
-  exact sep_cast ha (by ac_rfl)
+  unfold LcnfC0Rt.At; fperm ha
 
 private theorem smallPools_empty_emp (k : Nat) (hk : k ≤ rtNumClasses) :
     smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) k = emp := by
@@ -379,7 +378,7 @@ theorem loopRtMem_ok :
       exact h6
     simp only [array64, sep_emp,
       show (loopRtBase + 33672#64) + 8 = loopRtBase + 33680#64 from rfl] at hs
-    exact sep_cast hs (by ac_rfl)
+    fperm hs
   have h4 :
       (LcnfC0Rt.At loopRtBase loopRtState.hdr ⋆
         (cell64 (loopRtBase + 33672#64) loopScr ⋆
@@ -446,7 +445,7 @@ theorem loopRtMem_ok :
     cell64 (loopRtBase + 33672#64) loopScr ⋆
     cell64 (loopRtBase + 33680#64) (BitVec.ofNat 64 loopScrLimbs.length) ⋆
     array64 loopScr loopScrLimbs) loopRtMem
-  exact sep_cast h1 (by simp only [sep_emp]; ac_rfl)
+  fperm h1
 
 theorem fact25_str_spec (Q : Post [i64]) (X : XPost)
     (hk : ∀ (s : BitVec 64) (st' : RtC0State) (objs' : List LcnfObj)

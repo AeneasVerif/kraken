@@ -5,6 +5,7 @@ public import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 public import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Rules
 
 /-!
@@ -31,7 +32,7 @@ private theorem ofR2 {Γ nm as rs xs m Q X} {sp : Spec as rs} (hs : rtR2Env.Has 
 
 /-! ## 1. Pure Functional Identities & BitVec / Heap Helpers -/
 
-theorem arrayPushSetGet_eq (a b c : Nat) : ArrayDemo.arrayPushSetGet a b c = c + b := by
+private theorem arrayPushSetGet_eq (a b c : Nat) : ArrayDemo.arrayPushSetGet a b c = c + b := by
   simp [ArrayDemo.arrayPushSetGet]
 
 theorem baPushSetGet_eq (cap : Nat) (a b c : UInt8) :
@@ -43,17 +44,16 @@ theorem baPushSetGet_eq (cap : Nat) (a b c : UInt8) :
 
 private theorem arr_boxNat_and_one {n : Nat} (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64 : BitVec 64).toNat = 1 := by decide
-  have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, boxNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
 private theorem arr_boxNat_shr1 {n : Nat} (hn : n < 2 ^ 63) :
     (boxNat n >>> 1).toNat = n := by
   unfold boxNat
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
-    Nat.shiftRight_eq_div_pow, show (2 ^ 1 : Nat) = 2 by decide]
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64), Nat.shiftRight_eq_div_pow]
   omega
 
 private theorem arr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
@@ -69,14 +69,6 @@ private theorem arr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 6
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
     rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
   exact ⟨hbit, hult, hsumEq⟩
-
-private theorem arr_and1_zero_of_mod8 {p : BitVec 64} (hp8 : p.toNat % 8 = 0) :
-    (p &&& 1#64) = 0#64 := by
-  have h1 : (1#64 : BitVec 64).toNat = 1 := by decide
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod]
-  simp only [BitVec.toNat_ofNat, Nat.zero_mod]
-  omega
 
 private theorem uint8_ofNat_setWidth64 (v : BitVec 8) :
     UInt8.ofNat (v.setWidth 64).toNat = ⟨v⟩ := by
@@ -109,10 +101,9 @@ private theorem lcnfObjMem_arr_load_rc1 {p : BitVec 64} {cap : Nat} {elems : Lis
         array64 (p + 24#64) elems ⋆
         region (p + BitVec.ofNat 64 (24 + 8 * elems.length))
           (8 * (cap - elems.length))) ⋆ R)) m := by
-    unfold lcnfObjMem at hm
-    have htag : (mkArrObj p 1#32 cap elems).tag = arrayTag := rfl
-    simp only [htag, ↓reduceIte] at hm
-    exact sep_cast hm (by ac_rfl)
+    dsimp only [lcnfObjMem, mkArrObj, arrayTag, closureTag] at hm
+    simp only [show (246 : Nat) ≠ 245 by decide, ↓reduceIte] at hm
+    fperm hm
   have hld := loadVal_bits_of_cell64 (n := 32) (Or.inr (Or.inr (Or.inl rfl))) hmem
   rw [mkArrObj_header] at hld
   simpa [arrHeaderWord] using hld
@@ -127,10 +118,9 @@ private theorem lcnfObjMem_ba_load_rc1 {p : BitVec 64} {cap : Nat} {data : List 
         bytes (p + 24#64) data ⋆
         region (p + BitVec.ofNat 64 (24 + data.length))
           ((mkBaObj p 1#32 cap data).totalBytes - (24 + data.length))) ⋆ R)) m := by
-    unfold lcnfObjMem at hm
-    have htag : (mkBaObj p 1#32 cap data).tag = sarrayTag := rfl
-    simp only [htag, ↓reduceIte] at hm
-    exact sep_cast hm (by ac_rfl)
+    dsimp only [lcnfObjMem, mkBaObj, sarrayTag, closureTag, arrayTag] at hm
+    simp only [show (248 : Nat) ≠ 245 by decide, show (248 : Nat) ≠ 246 by decide, ↓reduceIte] at hm
+    fperm hm
   have hld := loadVal_bits_of_cell64 (n := 32) (Or.inr (Or.inr (Or.inl rfl))) hmem
   rw [mkBaObj_header] at hld
   simpa [baHeaderWord] using hld
@@ -214,7 +204,7 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
     c0_hstraight
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-    have hp0 : (obj.addr &&& 1#64) = 0#64 := arr_and1_zero_of_mod8 hp8
+    have hp0 : (obj.addr &&& 1#64) = 0#64 := bv64_and1_zero_of_mod8 hp8
     have hclosed : lcnfHeapClosed [obj] := by
       intro o ho f hf hf0
       rw [List.mem_singleton] at ho; subst ho
@@ -245,7 +235,7 @@ private theorem wp_arrDecObjExpr_free_singleton {Γ : Env} {rs : List Ty} {Q : P
       have hnil := arr_decColdRel_singleton_nil hrel
       subst hnil
       simp only [lcnfHeap, sep_emp] at hm'
-      exact ⟨st', hpr, hrem, sep_cast hm' (by ac_rfl)⟩
+      exact ⟨st', hpr, hrem, by fperm hm'⟩
     refine arr_wp_call PostDec (hcallRt m PostDec hDec) ?_
     rintro ⟨⟩ m' hpost
     rw [wp_jump]
@@ -354,7 +344,7 @@ copy, preserves `oldKeep` (the untouched original with decremented RC when share
 @[expose] def arrayDemoLinkedEnv : Env :=
   linkRtC0Env arrayDemoEnv
 
-theorem arrayDemoSpecEntries_nodup : (arrayDemoSpecEntries.map SpecEntry.name).Nodup := by
+private theorem arrayDemoSpecEntries_nodup : (arrayDemoSpecEntries.map SpecEntry.name).Nodup := by
   decide
 
 theorem arrayDemoEnv_arrayPushSetGet {xs : Tup Val [i64, i64, i64, i64]} {m : Mem 64}
@@ -407,7 +397,7 @@ theorem arrayDemoEnv_baCowSetGet_noex {xs : Tup Val [i64, i64, i8]} {m : Mem 64}
 
 /-! ## 4. Per-Function `Func.wp` Soundness Proofs (Composing R2 + R0 Specs) -/
 
-theorem arrayDemo_arrayPushSetGet_wp :
+private theorem arrayDemo_arrayPushSetGet_wp :
     ∀ xs m Q X, arrayPushSetGetSpec xs m Q X →
       Func.wp arrayDemoLinkedEnv arrayDemoTfs.tf_0.toFn.body xs m Q X := by
   rintro ⟨rt, a, b, c, ⟨⟩⟩ m Q X ⟨aVal, bVal, cVal, st, R, ha, hb, hc, haLt, hcbLt, hwc, halloc,
@@ -454,7 +444,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   refine arr_wp_call P1 (ofR2 (has_lcnf_array_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkArrObj p 1#32 4 [], [], R, rfl, hcan0, (fun _ h => nomatch h),
-      by simp only [lcnfHeap]; exact sep_cast hm1 (by ac_rfl),
+      by simp only [lcnfHeap]; fperm hm1,
       fun h => absurd rfl h, ?_⟩
     rw [ite_eq_right (by dsimp [mkArrObj]; decide)]
     have hcap0 : arrEnsureCap 0 4 1#64 = 4 := by decide
@@ -464,7 +454,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
     have hchNil : ch2 = [] := hch1 rfl; subst hchNil
     simp only [mkArrObj, List.length_nil, List.nil_append, ↓reduceIte, lcnfHeap,
       hcap0] at hcan1 hm2
-    exact ⟨rfl, hcan1, sep_cast hm2 (by ac_rfl)⟩
+    exact ⟨rfl, hcan1, by fperm hm2⟩
   rintro ⟨r1, ⟨⟩⟩ m2 ⟨hr1, hcan1, hm2⟩; subst r1
   -- Step 3: `lcnf_array_push(rt, p, boxNat bVal)` (in-place, `1 < 4`)
   let arr2 := mkArrObj p 1#32 4 [boxNat aVal, boxNat bVal]
@@ -473,7 +463,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   refine arr_wp_call P2 (ofR2 (has_lcnf_array_push rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var]
     refine ⟨st1, mkArrObj p 1#32 4 [boxNat aVal], [], R, rfl, hcan1, (fun _ h => nomatch h),
-      by simp only [lcnfHeap]; exact sep_cast hm2 (by ac_rfl),
+      by simp only [lcnfHeap]; fperm hm2,
       fun h => absurd rfl h, ?_⟩
     rw [ite_eq_right (by dsimp [mkArrObj]; decide)]
     have hcap1 : arrEnsureCap 1 4 1#64 = 4 := by decide
@@ -483,12 +473,12 @@ theorem arrayDemo_arrayPushSetGet_wp :
     have hchNil : ch3 = [] := hch2 rfl; subst hchNil
     simp only [mkArrObj, List.length_cons, List.length_nil, List.cons_append, List.nil_append,
       ↓reduceIte, lcnfHeap, hcap1] at hcan2 hm3
-    exact ⟨rfl, hcan2, sep_cast hm3 (by ac_rfl)⟩
+    exact ⟨rfl, hcan2, by fperm hm3⟩
   rintro ⟨r2, ⟨⟩⟩ m3 ⟨hr2, hcan2, hm3⟩; subst r2
   -- Step 4: `lcnf_array_set(rt, p, 1#64, boxNat cVal, 0#64)` (in-place overwrite slot 0)
   let arr3 := mkArrObj p 1#32 4 [boxNat cVal, boxNat bVal]
   have hcan3 : ArrCanon arr3 := mkArrObj_canon hp0 hp8 (by decide) (by simp) (by decide)
-  have hp0bit : (p &&& 1#64) = 0#64 := arr_and1_zero_of_mod8 hp8
+  have hp0bit : (p &&& 1#64) = 0#64 := bv64_and1_zero_of_mod8 hp8
   let P3 : Post [i64] := fun (r, ()) m4 =>
     r = p ∧ ∃ st4 : RtC0State, st4.PreservesMeta st1 ∧ st4.rem ≤ st1.rem ∧
       (rtC0Inv rt st4 ⋆ lcnfObjMem arr3 ⋆ R) m4
@@ -550,7 +540,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
     simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
     refine ⟨arr3, [arr3], rtC0Inv rt st4 ⋆ R, List.mem_cons_self, rfl, hcan3,
       fun o ho => by rw [List.mem_singleton] at ho; subst ho; exact hcan3.wf,
-      by simp only [lcnfHeap, sep_emp]; exact sep_cast hm0 (by ac_rfl), ?_⟩
+      by simp only [lcnfHeap, sep_emp]; fperm hm0, ?_⟩
     dsimp only; rw [ite_eq_right (fun h => absurd h.1 (by decide))]
     have hret : (if (0#64 &&& 2#64) ≠ 0#64 then
         if h : idx.toNat < arr3.fields.length then arr3.fields[idx.toNat] else 1#64
@@ -563,7 +553,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
     rw [hret] at hm' ⊢
     rw [ite_eq_left (Or.inr (Or.inr (by rw [hv1]; decide)))] at hm'
     simp only [lcnfHeap, sep_emp] at hm'
-    exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
+    exact ⟨rfl, by fperm hm'⟩
   refine hGetScalar (idx := 1#64) (idxNat := 0) (by decide) (by decide)
     (by dsimp [arr3, mkArrObj]; decide) rfl hc1 hm4 ?_
   intro m5 hm5
@@ -575,7 +565,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   have hwc4 : 1 ≤ st4.workCap := by
     rwa [RtC0State.workCap_eq_of_preservesMeta hpr14]
   have hldRc : loadVal m6 i32 arr3.addr = some 1#32 :=
-    lcnfObjMem_arr_load_rc1 (R := rtC0Inv rt st4 ⋆ R) (sep_cast hm6 (by ac_rfl))
+    lcnfObjMem_arr_load_rc1 (show (lcnfObjMem arr3 ⋆ (rtC0Inv rt st4 ⋆ R)) m6 by fperm hm6)
   refine wp_arrDecObjExpr_free_singleton (obj := arr3)
     (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hp8 rfl hcan3.wf
@@ -593,7 +583,7 @@ theorem arrayDemo_arrayPushSetGet_wp :
   rw [wp_ret, ← arrayPushSetGet_eq aVal bVal cVal]
   exact hk st5 m7 (hpr14.trans hpr5) (by omega) hm7
 
-theorem arrayDemo_baPushSetGet_wp :
+private theorem arrayDemo_baPushSetGet_wp :
     ∀ xs m Q X, baPushSetGetSpec xs m Q X →
       Func.wp arrayDemoLinkedEnv arrayDemoTfs.tf_1.toFn.body xs m Q X := by
   rintro ⟨rt, cap, a, b, c, ⟨⟩⟩ m Q X ⟨capVal, st, R, hcap, hcap2, hcapMax, hwc, halloc, hm, hk⟩
@@ -654,7 +644,7 @@ theorem arrayDemo_baPushSetGet_wp :
     obtain ⟨rfl, rfl⟩ := hfp rfl (by dsimp [mkBaObj]; omega)
     simp only [mkBaObj, List.length_nil, List.nil_append, ↓reduceIte, hcap0,
       uint8_ofNat_setWidth64] at hcan1 hm2
-    exact ⟨rfl, hcan1, sep_cast hm2 (by ac_rfl)⟩
+    exact ⟨rfl, hcan1, by fperm hm2⟩
   rintro ⟨r1, ⟨⟩⟩ m2 ⟨hr1, hcan1, hm2⟩; subst r1; c0_hstraight
   -- Step 3: `lcnf_ba_push(rt, p, zext b)` (in-place, `1 < capVal`)
   let P2 : Post [i64] := fun (r, ()) m3 =>
@@ -672,7 +662,7 @@ theorem arrayDemo_baPushSetGet_wp :
     obtain ⟨rfl, rfl⟩ := hfp rfl (by dsimp [mkBaObj]; omega)
     simp only [mkBaObj, List.length_cons, List.length_nil, List.cons_append, List.nil_append,
       ↓reduceIte, hcap1, uint8_ofNat_setWidth64] at hcan2 hm3
-    exact ⟨rfl, hcan2, sep_cast hm3 (by ac_rfl)⟩
+    exact ⟨rfl, hcan2, by fperm hm3⟩
   rintro ⟨r2, ⟨⟩⟩ m3 ⟨hr2, hcan2, hm3⟩; subst r2; c0_hstraight
   -- Step 4: `lcnf_ba_set(rt, p, 1#64, zext c, 0#64)` (in-place overwrite byte 0)
   let ba3 := mkBaObj p 1#32 capVal [⟨c⟩, ⟨b⟩]
@@ -689,26 +679,26 @@ theorem arrayDemo_baPushSetGet_wp :
     refine ⟨fun h => absurd rfl h, fun r st4 m4 _ _ _ _ hfp hcan3 hm4 => ?_⟩
     obtain ⟨rfl, rfl⟩ := hfp rfl
     simp only [mkBaObj, List.set_cons_zero, ↓reduceIte, uint8_ofNat_setWidth64] at hcan3 hm4
-    exact ⟨rfl, hcan3, sep_cast hm4 (by ac_rfl)⟩
+    exact ⟨rfl, hcan3, by fperm hm4⟩
   rintro ⟨r3, ⟨⟩⟩ m4 ⟨hr3, hcan3, hm4⟩; subst r3
   -- Step 5: `lcnf_ba_get(rt, p, 1#64, 0#64)` → `c`
   let P4 : Post [i64] := fun (v, ()) m5 => v = BitVec.ofNat 64 (⟨c⟩ : UInt8).toNat ∧ m5 = m4
   refine arr_wp_call P4 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
-    refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
+    refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, by fperm hm4, ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g0, ⟨⟩⟩ m5 ⟨rfl, hm5⟩; subst m5; c0_hstraight
   -- Step 6: `lcnf_ba_get(rt, p, 3#64, 0#64)` → `b`
   let P5 : Post [i64] := fun (v, ()) m6 => v = BitVec.ofNat 64 (⟨b⟩ : UInt8).toNat ∧ m6 = m4
   refine arr_wp_call P5 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
-    refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, sep_cast hm4 (by ac_rfl), ?_⟩
+    refine ⟨ba3, rtC0Inv rt st1 ⋆ R, rfl, hcan3, by fperm hm4, ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g1, ⟨⟩⟩ m6 ⟨rfl, hm6⟩; subst m6; c0_hstraight
   -- Step 7: `dec_ref(ba3)` → `lcnf_dec_ref_cold(rt, p)` frees `ba3`
   have hwc1 : 1 ≤ st1.workCap := by rwa [RtC0State.workCap_eq_of_preservesMeta hpr1]
   have hldRc : loadVal m4 i32 ba3.addr = some 1#32 :=
-    lcnfObjMem_ba_load_rc1 (R := rtC0Inv rt st1 ⋆ R) (sep_cast hm4 (by ac_rfl))
+    lcnfObjMem_ba_load_rc1 (show (lcnfObjMem ba3 ⋆ (rtC0Inv rt st1 ⋆ R)) m4 by fperm hm4)
   refine wp_arrDecObjExpr_free_singleton (obj := ba3)
     (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hp8 rfl hcan3.wf
@@ -722,7 +712,7 @@ theorem arrayDemo_baPushSetGet_wp :
   change Q (c + b, ()) m7; rw [← hsum]
   exact hk st2 m7 (hpr1.trans hpr2) (by omega) hm7
 
-theorem arrayDemo_baCowSetGet_wp :
+private theorem arrayDemo_baCowSetGet_wp :
     ∀ xs m Q X, baCowSetGetSpec xs m Q X →
       Func.wp arrayDemoLinkedEnv arrayDemoTfs.tf_2.toFn.body xs m Q X := by
   rintro ⟨rt, ba, v, ⟨⟩⟩ m Q X
@@ -769,31 +759,32 @@ theorem arrayDemo_baCowSetGet_wp :
   let P2 : Post [i64] := fun (w, ()) m2 => w = BitVec.ofNat 64 (⟨v⟩ : UInt8).toNat ∧ m2 = m1
   refine arr_wp_call P2 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
-    refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
+    refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, by fperm hm1, ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g0, ⟨⟩⟩ m2 ⟨rfl, hm2⟩; subst m2; c0_hstraight
   -- Step 3: `lcnf_ba_get(rt, r, 3#64, 0#64)` → `b1`
   let P3 : Post [i64] := fun (w, ()) m3 => w = BitVec.ofNat 64 b1.toNat ∧ m3 = m1
   refine arr_wp_call P3 (ofR2 (has_lcnf_ba_get rtR2Env_sat) ?_) ?_
   · simp only [vals_nil, vals_cons, Arg.val_var, Arg.val_imm]
-    refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, sep_cast hm1 (by ac_rfl), ?_⟩
+    refine ⟨rObj, rtC0Inv rt st1 ⋆ oldKeep ⋆ R, rfl, hrCan, by fperm hm1, ?_⟩
     exact ⟨by unfold baGetVal; rfl, rfl⟩
   rintro ⟨g1, ⟨⟩⟩ m3 ⟨rfl, hm3⟩; subst m3; c0_hstraight
   -- Step 4: `dec_ref(rObj)` frees `rObj` while keeping `oldKeep ⋆ R` intact
   have hwc1 : 1 ≤ st1.workCap := by rwa [RtC0State.workCap_eq_of_preservesMeta hpr1]
   have hldRc : loadVal m1 i32 rObj.addr = some 1#32 :=
-    lcnfObjMem_ba_load_rc1 (R := rtC0Inv rt st1 ⋆ oldKeep ⋆ R) (sep_cast hm1 (by ac_rfl))
-  refine wp_arrDecObjExpr_free_singleton (obj := rObj) (R := oldKeep ⋆ R)
+    lcnfObjMem_ba_load_rc1 (show (lcnfObjMem rObj ⋆ (rtC0Inv rt st1 ⋆ oldKeep ⋆ R)) m1 by fperm hm1)
+  refine wp_arrDecObjExpr_free_singleton (m := m1) (obj := rObj) (R := oldKeep ⋆ R)
     (fun _ _ h => linkRtC0Env_of_rt (by decide) (Full.rtC0CoreEnv_lcnf_dec_ref_cold h))
     hr8 rfl hrCan.wf
     (fun f hf => by
       simp [rObj, mkBaObj, LcnfObj.childFields, sarrayTag, closureTag, arrayTag] at hf)
-    hwc1 hldRc (sep_cast hm1 (by ac_rfl)) ?_
+    hwc1 hldRc
+    (show (rtC0Inv rt st1 ⋆ lcnfObjMem rObj ⋆ (oldKeep ⋆ R)) m1 by fperm hm1) ?_
   intro st2 m4 hpr2 hrem2 hm4
   c0_hstraight
   rw [setWidth8_ofNat64 ⟨v⟩, setWidth8_ofNat64 b1]
   dsimp only [oldKeep] at hm4
-  exact hk st2 m4 (hpr1.trans hpr2) (by omega) (sep_cast hm4 (by ac_rfl))
+  exact hk st2 m4 (hpr1.trans hpr2) (by omega) (by fperm hm4)
 
 /-! ## 5. Whole-Module Soundness & Compositional `ModuleOk` -/
 
@@ -881,7 +872,7 @@ private theorem array64_rtHdr_to_At (rt : BitVec 64) (h : LcnfC0Rt) {m : Mem 64}
   unfold arrayRtHdrWords at hm
   simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at hm
   unfold LcnfC0Rt.At
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 /-- Proof that `arrayRtBytes` has length `33,992` and satisfies `rtC0Inv` at `0x1000#64`. -/
 theorem arrayRtBytes_ok :
@@ -929,7 +920,7 @@ private theorem sharedBaBytes_ok :
     have h8 : sharedBaAddr + 8 = sharedBaAddr + 8#64 := by bv_omega
     have h16 : sharedBaAddr + 8 + 8 = sharedBaAddr + 16#64 := by bv_omega
     rw [h16, h8] at hHdrArr
-    exact sep_cast hHdrArr (by ac_rfl)
+    fperm hHdrArr
   have hLenHdr : (bytes64 [sharedBaObj.header, 2#64, 4#64]).length = 24 := by
     rw [bytes64_length]; decide
   have hHdrPay := arr_sep_join (Q := bytes (sharedBaAddr + 24#64) [10, 20])
@@ -940,12 +931,14 @@ private theorem sharedBaBytes_ok :
   refine ⟨hAll.1, ?_⟩
   unfold lcnfObjMem
   have ht : sharedBaObj.tag = sarrayTag := rfl
-  simp only [ht, ↓reduceIte]
+  simp only [ht, sarrayTag, closureTag, arrayTag,
+    show (248 : Nat) ≠ 245 by decide, show (248 : Nat) ≠ 246 by decide, ↓reduceIte]
   have htb : sharedBaObj.totalBytes - (24 + sharedBaObj.scalarData.length) = 6 := by decide
   have h26 : sharedBaObj.addr + BitVec.ofNat 64 (24 + sharedBaObj.scalarData.length) =
       sharedBaAddr + 26#64 := by decide
   rw [htb, h26]
-  exact sep_cast hAll.2 (by ac_rfl)
+  dsimp only [sharedBaObj, mkBaObj]
+  fperm hAll.2
 
 /-- Proof that `arrayCowBytes` has length `34,024` and satisfies `rtC0Inv ⋆ lcnfObjMem sharedBaObj`
 at `0x1000#64`. -/

@@ -3,7 +3,7 @@ module
 public import LeanQbe.T.LeanLCNF.Basic
 public import LeanQbe.T.LeanLCNF.Lower1Fast
 public import LeanQbe.T.LeanLCNF.LcnfC0Ffi
-public import LeanQbe.T.Bootstrap0.Splice0
+public import LeanQbe.T.LeanLCNF.Splice
 
 /-!
 # Zero-Axiom `C0Extern` FFI Specification, Lowering Bridge & Borrow Validation (`C0Extern`)

@@ -7,6 +7,7 @@ import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Tier-H Extended `Array.*`, `objTagNat`, and Unified `externPrim_sound` (`LowerSound2g`)
@@ -241,7 +242,7 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
   let scrFrame : Mem 64 → Prop := rtC0Inv rt σ.st ⋆ rtScrFrame rt σ R
   have hm' : (lcnfHeap σ.objs ⋆ scrFrame) mem := by
     rw [hstate_mem_unfold] at hm
-    exact sep_cast hm (by dsimp only [scrFrame, rtScrFrame]; ac_rfl)
+    dsimp only [scrFrame, rtScrFrame]; fperm hm
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hunb : (BitVec.ofNat 64 mode &&& 2#64) ≠ 0#64 := by
@@ -266,8 +267,8 @@ private theorem arrayGetUnboxed_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env}
           else σ.objs.map fun o => if o.addr = ret then o.withRc (incRcVal o.rc) else o
         let σ' : HState := { σ with objs := objs' }
         have hmPost : (σ'.mem rt ⋆ R) m' := by
-          rw [hstate_mem_unfold]; dsimp only [σ', objs', ret]
-          exact sep_cast hmObj (by dsimp only [scrFrame, rtScrFrame]; ac_rfl)
+          rw [hstate_mem_unfold]; dsimp only [σ', objs', ret, scrFrame, rtScrFrame] at hmObj ⊢
+          fperm hmObj
         exact ⟨σ', hinv, hmPost, hK⟩
       · have hb3 : (BitVec.ofNat 64 3 &&& 1#64) ≠ 0#64 := by decide
         refine ⟨fun h => absurd hb3 h.1, fun m' hbmem _ => ?_⟩
@@ -313,7 +314,7 @@ private theorem arrayUset_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
       (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ rtScrFrame rt σ R) m' →
       ({ σ with st := st', objs := objs' }.mem rt ⋆ R) m' := by
     intro st' objs' m' hmObj
-    rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [rtScrFrame]; ac_rfl)
+    rw [hstate_mem_unfold]; dsimp only [rtScrFrame] at hmObj; fperm hmObj
   let P : Post [i64] := fun (r, ()) m' =>
     ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m' ∧ K (Word.i64 r) σ'
   have hspec : lcnfArraySetSpec (rt, arr, idx, v, 1#64, ()) mem P (fun _ _ _ _ => False) := by
@@ -392,7 +393,7 @@ private theorem arrayPop_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : 
     refine ⟨σ.st, σ.objs, idxObj, hidx, rtScrFrame rt σ R, ha, hc, hnotIn, hwf, hcl, hm', h1, h2,
       fun r st' objs' m' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec hmObj => ?_⟩
     have hmPost : ({ σ with st := st', objs := objs' }.mem rt ⋆ R) m' := by
-      rw [hstate_mem_unfold]; exact sep_cast hmObj (by dsimp only [rtScrFrame]; ac_rfl)
+      rw [hstate_mem_unfold]; dsimp only [rtScrFrame] at hmObj; fperm hmObj
     exact ⟨_, hinv_of_preservesMeta hinv hpm, hmPost,
       hpost r st' objs' hr0 hr8 hpm hrem hIn rObj mid1 mid2 hro hm1 hm2 hm2eq hdec⟩
   have hsig : ("lcnf_array_pop", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide
@@ -475,9 +476,9 @@ private theorem arraySwap_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs :
         rw [hstate_mem_unfold]; dsimp only [σ', objs']
         by_cases hrc1 : arrObj.rc = 1#32
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢; rw [lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [rtScrFrame, rObj]; ac_rfl)
+          dsimp only [rtScrFrame, rObj] at hmObj ⊢; fperm hmObj
         · simp only [hrc1, ↓reduceIte] at hmObj ⊢; rw [lcnfHeap.eq_2, lcnfHeap.eq_2]
-          exact sep_cast hmObj (by dsimp only [rtScrFrame, rObj, arrObj]; ac_rfl)
+          dsimp only [rtScrFrame, rObj, arrObj] at hmObj ⊢; fperm hmObj
       exact ⟨σ', hinv_of_preservesMeta hinv hpm, hmPost,
         hpost r st' childObjs' hr0 hr8 hpm hrem hIn hcan hC1 hCn⟩
     · rw [dite_eq_right hbounds] at hbody ⊢
@@ -906,12 +907,12 @@ private theorem lcnfOob_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
       rcases hmemObj with ⟨o, ho, haddr, hwf⟩
       obtain ⟨idx, hidx, hget_idx⟩ := List.getElem_of_mem ho
       have hm_sep : (lcnfHeap σ.objs ⋆ (rtC0Inv rt σ.st ⋆ scrFrame)) mem := by
-        rw [hstate_mem_unfold] at hm; exact sep_cast hm (by dsimp only [scrFrame]; ac_rfl)
+        rw [hstate_mem_unfold] at hm; dsimp only [scrFrame]; fperm hm
       have hnd : (σ.objs.map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs hm_sep
       have hm_focus :
           (lcnfObjMem o ⋆ (rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame)) mem := by
         rw [lcnfHeap_eraseIdx σ.objs hidx, hget_idx] at hm_sep
-        exact sep_cast hm_sep (by ac_rfl)
+        fperm hm_sep
       refine ⟨o, rtC0Inv rt σ.st ⋆ lcnfHeap (σ.objs.eraseIdx idx) ⋆ scrFrame,
         haddr, hwf, hm_focus, fun m' hm' => ?_⟩
       let objs' := σ.objs.map fun q => if q.addr = dv then q.withRc (incRcVal q.rc) else q
@@ -926,7 +927,7 @@ private theorem lcnfOob_rtCall1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : L
         rw [hstate_mem_unfold]; dsimp only [σ']
         rw [← hset_eq, lcnfHeap_eraseIdx _ hidxSet, List.getElem_set_self,
           Runtime.Proofs.Containers.eraseIdx_set_eq_self]
-        exact sep_cast hm' (by dsimp only [scrFrame]; ac_rfl)
+        dsimp only [scrFrame] at hm'; fperm hm'
       refine ⟨σ', hinv, hmPost, ?_⟩
       simpa [hc, objs', σ'] using hwp.2
   have hsig : ("lcnf_oob", [i64, i64], [i64]) ∈ rtCoreCallSigs := by decide

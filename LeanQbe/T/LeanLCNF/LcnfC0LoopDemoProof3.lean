@@ -1,6 +1,7 @@
 module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0LoopDemoProof2
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Dual-Arch WP Proof for `FactLoop` (`LcnfC0LoopDemoProof3`)
@@ -243,7 +244,7 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
     have hm_r :
         (bytes (rev + 24#64) revBs ⋆
           (array64 (tmp + 16#64) [d0_2, d1_2] ⋆
-            twoLimbTail rt rev tmp st3 objs' 0#64 R)) m := sep_cast hm (by ac_rfl)
+            twoLimbTail rt rev tmp st3 objs' 0#64 R)) m := by fperm hm
     have hst := r2_c0_store_bytes_bv (a := rev + 24#64) (i := dlen)
       (BitVec.truncate 8 (48#64 + BitVec.ofNat 64 d0_1)) hm_r
       (by rw [hrevL]; exact hdlenLt) (by rw [hrevL]; decide)
@@ -253,7 +254,7 @@ private theorem twoLimb_divJoin_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 → 
         UInt8.ofNat (48 + d0_1) := by
       rw [htrunc, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     rw [hset_eq] at hst
-    exact hJt (dlen + 1#64, curCn) _ ⟨rfl, rfl, sep_cast hst.2 (by ac_rfl)⟩
+    exact hJt (dlen + 1#64, curCn) _ ⟨rfl, rfl, by fperm hst.2⟩
 private def divStepExpr2 (tmp rev lim dlen curCn : BitVec 64)
     (after : Tup Val [i64, i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64, i64]])
@@ -512,17 +513,17 @@ private theorem twoLimb_outerDiv_wp {Q : Post [i64]} {X : XPost} {R : Mem 64 →
       have hdl_pos : 1 ≤ dlen.toNat := by omega
       have hdl_lt40 : dlen.toNat < 40 := by omega
       unfold twoLimbTail at hmk
-      have hst_len := store_cell64 dlen (a := rev + 8#64)
+      have hst_len := store_cell64 (m := mk) (v0 := 0#64) dlen (a := rev + 8#64)
         (R := rtC0Inv rt st3 ⋆ cell64 rev baHeaderWord ⋆ cell64 (rev + 16#64) 40#64 ⋆
           bytes (rev + 24#64) revBs ⋆ array64 (tmp + 16#64) [0#64, 0#64] ⋆ lcnfHeap objs' ⋆
           cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)
-        (sep_cast hmk (by ac_rfl))
+        (by fperm hmk)
       refine ⟨hst_len.1, ?_⟩
       have hmk_rf :
           (array64 (tmp + 16#64) [0#64, 0#64] ⋆
             (bytes (rev + 24#64) revBs ⋆ twoLimbTail rt rev tmp st3 objs' dlen R))
             (storeMem mk i64 (rev + 8#64) dlen) := by
-        unfold twoLimbTail; exact sep_cast hst_len.2 (by ac_rfl)
+        unfold twoLimbTail; fperm hst_len.2
       exact twoLimb_revFree_wp htmp0 htmp8 hrev0 hrev8 hrevL hdl_pos hdl_lt40 hst3Rem hdec_eq
         hmk_rf hk
 theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
@@ -589,15 +590,14 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
           lcnfHeap (List.take idxObj objs) ⋆
           lcnfHeap (List.drop (idxObj + 1) objs) ⋆
           rtC0Inv rt st ⋆ R)) m := by
-    rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm
-    exact sep_cast hm (by ac_rfl)
+    rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm; fperm hm
   have hldMeta : loadVal m i64 (n + 8#64) = some nObj.mpzMeta := by
     have hm_meta :
         (cell64 (n + 8#64) nObj.mpzMeta ⋆
           (array64 (n + 16#64) [w0, w1] ⋆ cell64 n nObj.header ⋆
             lcnfHeap (List.take idxObj objs) ⋆
             lcnfHeap (List.drop (idxObj + 1) objs) ⋆
-            rtC0Inv rt st ⋆ R)) m := sep_cast hm_unfold (by ac_rfl)
+            rtC0Inv rt st ⋆ R)) m := by fperm hm_unfold
     exact loadVal_cell64 hm_meta
   refine ⟨nObj.mpzMeta, by simpa using hldMeta, ?_⟩
   rw [show (BitVec.signExtend 64 (32 : BitVec 32)).toNat % 64 = 32 from by decide, hmetaShift]
@@ -616,14 +616,14 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
       (2#64 : BitVec 64).toNat ≤ 33554429)]
     refine ⟨st, lcnfHeap objs ⋆ R,
       Or.inr (by rw [show (2#64 : BitVec 64).toNat = 2 from rfl]; omega),
-      sep_cast hm (by ac_rfl), ?_⟩
+      by fperm hm, ?_⟩
     intro tmp st1 m2 htmp0 htmp8 hpr1 hrem1 hrem1Lo hm2
     rw [show (2#64 : BitVec 64).toNat = 2 from rfl] at hm2 hrem1Lo
     have hm2_reg :
         (region (tmp + 16#64) (8 * 2) ⋆
           (rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
             cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
-            lcnfHeap objs ⋆ R)) m2 := sep_cast hm2 (by ac_rfl)
+            lcnfHeap objs ⋆ R)) m2 := by fperm hm2
     obtain ⟨zXs, hzLen, hm2_arr⟩ := region_to_array64_sep (by decide) hm2_reg
     obtain ⟨z0, z1, hzEq⟩ := list_two_elim hzLen
     rw [hzEq] at hm2_arr
@@ -635,8 +635,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
             lcnfHeap (List.drop (idxObj + 1) objs) ⋆
             rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
             cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) m2 := by
-      rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm2_arr
-      exact sep_cast hm2_arr (by ac_rfl)
+      rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq] at hm2_arr; fperm hm2_arr
     refine wp_loop_inv (Γ := loopRtEnv)
       (fun (i, ()) mk =>
         ∃ zs : List (BitVec 64),
@@ -663,7 +662,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
                 lcnfHeap (List.take idxObj objs) ⋆
                 lcnfHeap (List.drop (idxObj + 1) objs) ⋆
                 rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := sep_cast hmk (by ac_rfl)
+                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := by fperm hmk
         have hld0 : loadVal mk i64 (n + 16#64 + 8#64 * 0#64) = some w0 := by
           rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 0)) (by decide)]
           exact loadVal_array64 (i := 0) (by simp) hmk_n
@@ -681,7 +680,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
                 lcnfHeap (List.take idxObj objs) ⋆
                 lcnfHeap (List.drop (idxObj + 1) objs) ⋆
                 rtC0Inv rt st1 ⋆ cell64 tmp mpzHeaderWord ⋆
-                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := sep_cast hmk (by ac_rfl)
+                cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ R)) mk := by fperm hmk
         have hld1 : loadVal mk i64 (n + 16#64 + 8#64 * 1#64) = some w1 := by
           rw [bv_add2_eq (c1 := 16#64) (c2 := BitVec.ofNat 64 (8 * 1)) (by decide)]
           exact loadVal_array64 (i := 1) (by simp) hmk_n
@@ -697,7 +696,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
               (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆
                 array64 (tmp + 16#64) [w0, w1] ⋆ R)) mk := by
           rw [hfocus, loop_mpzObjMem_eq hmpzTagB, hnAddr, hwEq]
-          exact sep_cast hmk (by ac_rfl)
+          fperm hmk
         apply wp_call_step
         dsimp only [vals, Arg.val]
         apply rtC0CoreEnv_le_loopRtEnv
@@ -742,7 +741,7 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
           (lcnfHeap objs' ⋆ cell64 tmp mpzHeaderWord ⋆
             cell64 (tmp + 8#64) (2#64 ||| (2#64 <<< 32)) ⋆ array64 (tmp + 16#64) [w0, w1] ⋆ R),
           Or.inr (by rw [hs40_eq]; exact Nat.le_trans (Nat.le_add_right _ _) hst2_rem),
-          sep_cast hm3 (by ac_rfl), ?_⟩
+          by fperm hm3, ?_⟩
         intro rev st3 m4 hrev0 hrev8 hpr3 hrem3 hrem3Lo hm4
         rw [hs40_eq] at hrem3Lo hm4
         have hst3_rem : strAllocBytes 41 ≤ st3.rem := by omega
@@ -754,14 +753,14 @@ theorem lcnf_nat_to_str_two_limb_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
                 array64 (tmp + 16#64) [w0, w1] ⋆ R)) m4 := by
           have h40m : sarrayAllocBytes 40 - 24 = 40 := rfl
           rw [h40m, show (20 * 2#64 : BitVec 64) = 40#64 from rfl] at hm4
-          exact sep_cast hm4 (by ac_rfl)
+          fperm hm4
         obtain ⟨bs0, hbs0Len, hm4_bs⟩ :=
           region_pop_bytes (k := 40) (Nat.le_refl _) (by decide) hm4_reg
         rw [Nat.sub_self, region_zero, sep_emp] at hm4_bs
         have hm4_tail :
             (array64 (tmp + 16#64) [w0, w1] ⋆
               (bytes (rev + 24#64) bs0 ⋆ twoLimbTail rt rev tmp st3 objs' 0#64 R)) m4 := by
-          unfold twoLimbTail; exact sep_cast hm4_bs (by ac_rfl)
+          unfold twoLimbTail; fperm hm4_bs
         exact twoLimb_outerDiv_wp htmp0 htmp8 hrev0 hrev8 hw1Ne hbs0Len hst3_rem hm4_tail
           fun s st' m' hs0 hs8 hpr' hrem' hcan hm' => by
             rw [← hvalEq] at hcan hm'

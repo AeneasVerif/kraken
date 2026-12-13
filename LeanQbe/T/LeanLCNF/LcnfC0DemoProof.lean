@@ -6,6 +6,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
@@ -48,13 +49,12 @@ open Runtime.Proofs.Strings (rtR2bEnv rtR2bEnv_sat)
 
 private theorem rt_boxNat_and_one (n : Nat) (hn : n < 2 ^ 63) :
     (boxNat n &&& 1#64) = 1#64 := by
-  have h1 : (1#64).toNat = 1 := rfl
-  have hmod : (2 * n + 1) % 2 ^ 64 = 2 * n + 1 := Nat.mod_eq_of_lt (by omega)
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and, h1, Nat.and_one_is_mod, boxNat, BitVec.toNat_ofNat, hmod]
+  rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.and_one_is_mod, boxNat,
+    BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
-theorem addNatFastOk_boxNat {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
+private theorem addNatFastOk_boxNat {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63) :
     addNatFastOk (boxNat aVal) (boxNat bVal) = true ∧
       (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
@@ -101,8 +101,7 @@ private theorem rt_str_load_rc {o : LcnfObj} {objs : List LcnfObj} {R : Mem 64 �
   rw [hf, hbd] at hm
   have hm' : (word8 o.addr o.header ⋆ (body ⋆ lcnfHeap (objs.take i) ⋆
       lcnfHeap (objs.drop (i + 1)) ⋆ R)) m := by
-    rw [← cell64_eq_word8]
-    exact sep_cast hm (by ac_rfl)
+    rw [← cell64_eq_word8]; fperm hm
   have hld := load_int4_of_word8 hm'
   rwa [rt_lcnfObj_header_setWidth32 o hwf] at hld
 
@@ -268,7 +267,7 @@ private theorem rt_mkStrObj_rc_eq {rObj : LcnfObj} {objs' : List LcnfObj}
 @[expose] def demoNatStrLinkedEnv : Env :=
   linkRtC0Env demoNatStrEnv
 
-theorem demoNatStrSpecEntries_nodup :
+private theorem demoNatStrSpecEntries_nodup :
     (demoNatStrSpecEntries.map SpecEntry.name).Nodup := by
   decide
 
@@ -323,7 +322,7 @@ theorem demoNatStrEnv_fmtSumTagged_noex {xs : Tup Val [i64, i64, i64, i64]} {m :
 
 /-! ## 3. Per-Function `Func.wp` Soundness Proofs -/
 
-theorem demo_addNat_wp :
+private theorem demo_addNat_wp :
     ∀ xs m Q X, addNatSpec xs m Q X →
       Func.wp demoNatStrLinkedEnv demoNatStrTfs.tf_0.toFn.body xs m Q X := by
   rintro ⟨rt, a, b, ⟨⟩⟩ m Q X hspec
@@ -381,7 +380,7 @@ theorem demo_addNat_wp :
       rw [wp_jump]
       exact hJ res m' hq
 
-theorem demo_addToStr_wp :
+private theorem demo_addToStr_wp :
     ∀ xs m Q X, addToStrSpec xs m Q X →
       Func.wp demoNatStrLinkedEnv demoNatStrTfs.tf_1.toFn.body xs m Q X := by
   rintro ⟨rt, a, b, ⟨⟩⟩ m Q X ⟨aVal, bVal, ha, hb, hlt, st, objs, R, hwf, hm, halloc, hk⟩
@@ -418,7 +417,7 @@ theorem demo_addToStr_wp :
     rw [wp_ret]
     exact hq
 
-theorem demo_fmtSumTagged_wp :
+private theorem demo_fmtSumTagged_wp :
     ∀ xs m Q X, fmtSumTaggedSpec xs m Q X →
       Func.wp demoNatStrLinkedEnv demoNatStrTfs.tf_2.toFn.body xs m Q X := by
   rintro ⟨rt, tag, a, b, ⟨⟩⟩ m Q X
@@ -461,8 +460,7 @@ theorem demo_fmtSumTagged_wp :
   let newLen := (tagObj.strLen + dec.length) % 2 ^ 64
   let rObj := mkStrObj tag 1#32 tagObj.cap newPay newLen
   have hm1Heap : (lcnfHeap (s2Obj :: objs) ⋆ (rtC0Inv rt st1 ⋆ R)) m1 := by
-    simp only [lcnfHeap]
-    exact sep_cast hm1 (by ac_rfl)
+    simp only [lcnfHeap]; fperm hm1
   have hnd1 : ((s2Obj :: objs).map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs hm1Heap
   have hs2NotIn : s2 ∉ objs.map LcnfObj.addr := by
     simpa [s2Obj, mkStrObj] using (List.nodup_cons.mp hnd1).1
@@ -494,7 +492,7 @@ theorem demo_fmtSumTagged_wp :
     refine linkRtC0Env_of_r2b (by decide) (has_lcnf_string_append rtR2bEnv_sat _ _ _ _ ?_)
     refine ⟨st1, tagObj, s2Obj, s2Obj :: objs, R, List.mem_cons_of_mem _ htagMem, htagAddr,
       htagCan, List.mem_cons_self, rfl, hs2Can, ?_,
-      sep_cast hm1Heap (by ac_rfl), ?_⟩
+      by fperm hm1Heap, ?_⟩
     · intro o ho
       rcases List.mem_cons.mp ho with rfl | ho'
       · exact hs2Can.wf
@@ -528,9 +526,7 @@ theorem demo_fmtSumTagged_wp :
   rintro ⟨r, ⟨⟩⟩ m2 ⟨hrTag, hm2⟩
   subst r
   let objs2 := s2Obj :: objs.map (fun o => if o.addr = tag then rObj else o)
-  have hm2' : (lcnfHeap objs2 ⋆ (rtC0Inv rt st1 ⋆ R)) m2 := by
-    dsimp only at hm2
-    exact sep_cast hm2 (by ac_rfl)
+  have hm2' : (lcnfHeap objs2 ⋆ (rtC0Inv rt st1 ⋆ R)) m2 := by dsimp only at hm2; fperm hm2
   have hnd2 : (objs2.map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs hm2'
   have hloadRc : loadVal m2 i32 s2 = some 1#32 := by
     have hld := rt_str_load_rc hs2Can.wf List.mem_cons_self hm2'
@@ -676,14 +672,11 @@ theorem demo_fmtSumTagged_wp :
 
 /-! ## 4. Whole-Module Soundness & Compositional `ModuleOk` -/
 
-theorem demoNatStrLinkedMod_checkAcyclic :
-    demoNatStrLinkedMod.checkAcyclic = true := by
-  decide
+theorem demoNatStrLinkedMod_checkAcyclic : demoNatStrLinkedMod.checkAcyclic = true := by decide
 
 theorem demoNatStrProgMod_fns_eq :
     (lcnfProgMod demoNatStrTfs).fns =
-      [demoNatStrTfs.tf_0.toFn, demoNatStrTfs.tf_1.toFn, demoNatStrTfs.tf_2.toFn] :=
-  rfl
+      [demoNatStrTfs.tf_0.toFn, demoNatStrTfs.tf_1.toFn, demoNatStrTfs.tf_2.toFn] := rfl
 
 theorem demoNatStrProgMod_wp :
     ∀ fn ∈ (lcnfProgMod demoNatStrTfs).fns,
@@ -769,13 +762,17 @@ private theorem demoTagBytes_ok :
   refine ⟨by decide, ?_⟩
   unfold lcnfObjMem
   have heq4 : demoTagObj.tag = stringTag := rfl
-  simp only [heq4, ↓reduceIte]
+  simp only [heq4, stringTag, closureTag, arrayTag, sarrayTag,
+    show (249 : Nat) ≠ 245 by decide, show (249 : Nat) ≠ 246 by decide,
+    show (249 : Nat) ≠ 248 by decide, ↓reduceIte]
   have htb : demoTagObj.totalBytes - (32 + demoTagObj.scalarData.length) = 11 := by decide
   have h37 : demoTagObj.addr + BitVec.ofNat 64 (32 + demoTagObj.scalarData.length) =
       demoTagAddr + 37#64 := by decide
   rw [htb, h37]
-  simp only [array64, BitVec.add_assoc, sep_emp] at hAll
-  exact sep_cast hAll (by simp only [demoTagObj, mkStrObj]; ac_rfl)
+  simp only [array64, BitVec.add_assoc, sep_emp,
+    show (demoTagAddr + 8 : BitVec 64) = demoTagAddr + 8#64 from rfl] at hAll
+  dsimp only [demoTagObj, mkStrObj] at hAll ⊢
+  fperm hAll
 
 theorem demoTagMem_ok :
     (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap demoTagObjs) demoTagMem := by

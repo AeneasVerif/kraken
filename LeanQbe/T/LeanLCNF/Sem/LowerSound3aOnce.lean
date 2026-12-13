@@ -5,6 +5,7 @@ public import LeanQbe.T.LeanLCNF.Sem.LowerSound1c
 public import LeanQbe.T.LeanLCNF.Sem.LowerSound3a
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.LeanLCNF.Sem.NoSplitTactic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Global Once-Cell & Persistent Object Preservation (`LowerSound3aOnce`)
@@ -36,8 +37,8 @@ public theorem hstate_mem_nodup_addr {rt : BitVec 64} {σ : HState} {R : Mem 64 
   rw [hstate_mem_unfold] at hm
   have hm' : (lcnfHeap σ.objs ⋆ (rtC0Inv rt σ.st ⋆ cell64 (rt + 33672#64) σ.scr ⋆
       cell64 (rt + 33680#64) (BitVec.ofNat 64 σ.scrLimbs.length) ⋆
-      array64 σ.scr σ.scrLimbs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+      array64 σ.scr σ.scrLimbs ⋆ R)) m := by
+    fperm hm
   exact lcnfHeap_nodup_addrs hm'
 
 private theorem incRcVal_zero : incRcVal 0#32 = 0#32 := by decide

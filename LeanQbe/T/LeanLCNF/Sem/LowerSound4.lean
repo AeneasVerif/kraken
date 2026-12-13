@@ -57,7 +57,7 @@ private theorem mem_mapM_ok {α β : Type} {f : α → Except String β} :
           · obtain ⟨a, haMem, haOk⟩ := ihR b hb'
             exact ⟨a, List.mem_cons_of_mem _ haMem, haOk⟩
 
-private theorem eq_of_map_eq_of_mem_nodup {α β : Type} (f : α → β) :
+public theorem eq_of_map_eq_of_mem_nodup {α β : Type} (f : α → β) :
     ∀ {xs : List α}, (xs.map f).Nodup → ∀ {x y : α}, x ∈ xs → y ∈ xs → f x = f y → x = y
   | [], hn, _, _, hx, _, _ => by cases hx
   | a :: rest, hn, x, y, hx, hy, heq => by

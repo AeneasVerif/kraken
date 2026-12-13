@@ -558,8 +558,6 @@ end
 
 /-! ## 4. Tier-P Semantic Preservation Theorems (`PWp`, `PModuleOk`, `PModuleOkIdx`) -/
 
-public section
-
 private theorem applyIncVar_pwp_iff (ar : PArity) (Δ : PEnv) (J : PJEnv) (ρ : PValEnv)
     (Q : PPost) (X : PXPost) (ctx : RcCtx) (x n : Nat) (k : LcCode) :
     PWp ar Δ J ρ Q X ((applyIncVar ctx x n).2 k) ↔ PWp ar Δ J ρ Q X k := by
@@ -1113,7 +1111,8 @@ private theorem stripModuleRC_pmoduleOk_iff (Δp : PEnv) (m : LcModule) :
     stripCodeRC_pwp_iff (modArityOf m) Δp (m.decls[i]'h2).body J ρ Q X⟩
 
 /-- `inferBorrowModule` preserves Tier-P `PModuleOk` identically. -/
-theorem inferBorrowModule_pmoduleOk_iff (Δp : PEnv) (m : LcModule) (enableInfer : Bool := true) :
+public theorem inferBorrowModule_pmoduleOk_iff (Δp : PEnv) (m : LcModule)
+    (enableInfer : Bool := true) :
     PModuleOk Δp (inferBorrowModule m enableInfer) ↔ PModuleOk Δp m := by
   let normDecl (d : LcDecl) : LcDecl := { d with body := normJpBorrowsCode d.body }
   let mNorm : LcModule := { m with decls := m.decls.map normDecl }
@@ -1134,7 +1133,8 @@ theorem inferBorrowModule_pmoduleOk_iff (Δp : PEnv) (m : LcModule) (enableInfer
       ((inferBorrowRound_pmoduleOk_iff Δp _).trans hmNorm)
 
 /-- `synthesizeModuleRC` preserves Tier-P `PModuleOk` identically. -/
-theorem synthesizeModuleRC_pmoduleOk_iff (Δp : PEnv) (m : LcModule) (inferBorrows : Bool := true) :
+public theorem synthesizeModuleRC_pmoduleOk_iff (Δp : PEnv) (m : LcModule)
+    (inferBorrows : Bool := true) :
     PModuleOk Δp (synthesizeModuleRC m inferBorrows) ↔ PModuleOk Δp m := by
   unfold synthesizeModuleRC
   let m1 := inferBorrowModule (stripModuleRC m) inferBorrows
@@ -1190,7 +1190,7 @@ private theorem pmoduleOkIdx_iff_of_pmoduleOk_all {Δp : Nat → PEnv} {m₁ m�
     exact (hwpIff _ _ _ _).mpr hp2
 
 /-- `synthesizeModuleRC` preserves measure-indexed Tier-P `PModuleOkIdx` identically. -/
-theorem synthesizeModuleRC_pmoduleOkIdx_iff (Δp : Nat → PEnv) (m : LcModule)
+public theorem synthesizeModuleRC_pmoduleOkIdx_iff (Δp : Nat → PEnv) (m : LcModule)
     (inferBorrows : Bool := true) :
     PModuleOkIdx Δp (synthesizeModuleRC m inferBorrows) ↔ PModuleOkIdx Δp m := by
   have hm0 : PModuleOkIdx Δp (stripModuleRC m) ↔ PModuleOkIdx Δp m := by
@@ -1247,7 +1247,5 @@ theorem synthesizeModuleRC_pmoduleOkIdx_iff (Δp : Nat → PEnv) (m : LcModule)
       ((insertCodeRC_pwp_iff (modArityOf m1) Δc env _ _ [] _ J ρ Q X).trans
         (stripCodeRC_pwp_iff (modArityOf m1) Δc _ J ρ Q X))
   exact hm2.trans (hm1.trans hm0)
-
-end
 
 end LeanQbe.T.LeanLCNF.Perceus

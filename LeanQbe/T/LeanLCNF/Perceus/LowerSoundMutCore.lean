@@ -327,52 +327,6 @@ end
 
 /-! ## 2. Memory Footprint Store & Reclamation Lemmas for FBIP Operations -/
 
-private theorem tag_ne_special_mut {t : Nat} (ht : t ≤ 244) :
-    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
-  unfold closureTag arrayTag sarrayTag stringTag mpzTag
-  omega
-
-private theorem lcnfObjMem_ctor_eq (o : LcnfObj) (htag : o.tag ≤ 244) :
-    lcnfObjMem o =
-      (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-        bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-        region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-          (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_mut htag
-  simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte]
-
-private theorem array64_split_at :
-    ∀ (fs : List (BitVec 64)) (base : BitVec 64) {i : Nat} (hi : i < fs.length),
-      array64 base fs =
-        (array64 base (fs.take i) ⋆
-          cell64 (base + BitVec.ofNat 64 (8 * i)) (fs[i]'hi) ⋆
-          array64 (base + BitVec.ofNat 64 (8 * (i + 1))) (fs.drop (i + 1)))
-  | [], _, _, hi => by simp at hi
-  | f :: fs, base, 0, _ => by
-    ext m
-    have h0 : base + BitVec.ofNat 64 (8 * 0) = base := by simp
-    have h1 : base + BitVec.ofNat 64 (8 * (0 + 1)) = base + 8 := by rfl
-    simp only [List.take_zero, List.getElem_cons_zero, List.drop_succ_cons, List.drop_zero,
-      array64, h0, h1]
-    constructor <;> intro hm <;> exact sep_cast hm (by ac_rfl)
-  | f :: fs, base, i + 1, hi => by
-    have hi' : i < fs.length := Nat.lt_of_succ_lt_succ hi
-    have ih := array64_split_at fs (base + 8) hi'
-    have h1 : base + 8 + BitVec.ofNat 64 (8 * i) = base + BitVec.ofNat 64 (8 * (i + 1)) := by
-      change base + 8#64 + BitVec.ofNat 64 (8 * i) = base + BitVec.ofNat 64 (8 * (i + 1))
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      congr 2; omega
-    have h2 : base + 8 + BitVec.ofNat 64 (8 * (i + 1)) =
-        base + BitVec.ofNat 64 (8 * (i + 1 + 1)) := by
-      change base + 8#64 + BitVec.ofNat 64 (8 * (i + 1)) = base + BitVec.ofNat 64 (8 * (i + 1 + 1))
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-      congr 2; omega
-    rw [h1, h2] at ih
-    simp only [List.take_succ_cons, List.getElem_cons_succ, List.drop_succ_cons, array64]
-    rw [ih]
-    ext m
-    constructor <;> intro hm <;> exact sep_cast hm (by ac_rfl)
-
 /-- Store a 64-bit pointer/tagged word into object field `i` (`8 + 8 * i`), updating `lcnfObjMem`
 from `o` to `{ o with fields := o.fields.set i yv }` (requires zero `o.Wf` assumptions). -/
 public theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
@@ -380,116 +334,8 @@ public theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
     (htag : o.tag ≤ 244) (hi : i < o.fields.length) (hm : (lcnfObjMem o ⋆ F) m) :
     let addr := o.addr + BitVec.ofNat 64 (8 + 8 * i)
     storeOk m i64 addr ∧
-      (lcnfObjMem { o with fields := o.fields.set i yv } ⋆ F) (storeMem m i64 addr yv) := by
-  intro addr
-  have haddrEq : o.addr + 8#64 + BitVec.ofNat 64 (8 * i) = addr := by
-    dsimp only [addr]
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [lcnfObjMem_ctor_eq o htag, array64_split_at o.fields (o.addr + 8#64) hi, haddrEq] at hm
-  let rest : Mem 64 → Prop :=
-    cell64 o.addr o.header ⋆
-    array64 (o.addr + 8#64) (o.fields.take i) ⋆
-    array64 (o.addr + 8#64 + BitVec.ofNat 64 (8 * (i + 1))) (o.fields.drop (i + 1)) ⋆
-    bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-      (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmFoc : (cell64 addr (o.fields[i]'hi) ⋆ rest) m :=
-    sep_cast hm (by dsimp only [rest]; ac_rfl)
-  obtain ⟨hok, hmSt⟩ := store_cell64 yv hmFoc
-  refine ⟨hok, ?_⟩
-  let o' : LcnfObj := { o with fields := o.fields.set i yv }
-  have htag' : o'.tag ≤ 244 := htag
-  have hlen' : o'.fields.length = o.fields.length := List.length_set
-  have hi' : i < o'.fields.length := hlen' ▸ hi
-  have hhdr' : o'.header = o.header := rfl
-  have htake' : o'.fields.take i = o.fields.take i := by
-    apply List.ext_getElem
-    · simp [o', List.length_take]
-    · intro j hj1 hj2
-      have hjlt : j < i := by simp [List.length_take] at hj2; omega
-      rw [List.getElem_take, List.getElem_take]
-      dsimp only [o']
-      exact List.getElem_set_ne (by omega : i ≠ j) _
-  have hdrop' : o'.fields.drop (i + 1) = o.fields.drop (i + 1) := by
-    apply List.ext_getElem
-    · simp [o']
-    · intro j hj1 hj2
-      rw [List.getElem_drop, List.getElem_drop]
-      dsimp only [o']
-      exact List.getElem_set_ne (by omega : i ≠ i + 1 + j) _
-  have hget' : o'.fields[i]'hi' = yv := by
-    dsimp only [o']; exact List.getElem_set_self _
-  rw [lcnfObjMem_ctor_eq o' htag', array64_split_at o'.fields (o'.addr + 8#64) hi']
-  have haddr' : o'.addr = o.addr := rfl
-  rw [haddr', haddrEq, hhdr', hlen', htake', hdrop', hget']
-  exact sep_cast hmSt (by dsimp only [rest, o']; ac_rfl)
-
-private theorem bytes_split_three (base : BitVec 64) (bs : List UInt8) (off k : Nat)
-    (hoff : off + k ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes base bs =
-      (bytes base (bs.take off) ⋆
-        bytes (base + BitVec.ofNat 64 off) ((bs.drop off).take k) ⋆
-        bytes (base + BitVec.ofNat 64 (off + k)) (bs.drop (off + k))) := by
-  have h1 : bs = bs.take off ++ bs.drop off := (List.take_append_drop off bs).symm
-  have h2 : bs.drop off = (bs.drop off).take k ++ (bs.drop off).drop k :=
-    (List.take_append_drop k (bs.drop off)).symm
-  have hdrop2 : (bs.drop off).drop k = bs.drop (off + k) := by rw [List.drop_drop, Nat.add_comm]
-  rw [hdrop2] at h2
-  have hlen1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hlen2 : ((bs.drop off).take k).length = k := by
-    rw [List.length_take, List.length_drop]; omega
-  have hfit1 : (bs.take off).length + (bs.drop off).length ≤ 2 ^ 64 := by
-    rw [hlen1, List.length_drop]; omega
-  have hfit2 : ((bs.drop off).take k).length + (bs.drop (off + k)).length ≤ 2 ^ 64 := by
-    rw [hlen2, List.length_drop]; omega
-  have ha1 : bytes base bs =
-      (bytes base (bs.take off) ⋆ bytes (base + BitVec.ofNat 64 off) (bs.drop off)) := by
-    conv => lhs; rw [bytes.eq_1, h1]
-    have hap := Mem.At_append_sep (bs.take off) (bs.drop off) base hfit1
-    simpa [bytes.eq_1, hlen1] using hap
-  have ha2 : bytes (base + BitVec.ofNat 64 off) (bs.drop off) =
-      (bytes (base + BitVec.ofNat 64 off) ((bs.drop off).take k) ⋆
-        bytes (base + BitVec.ofNat 64 (off + k)) (bs.drop (off + k))) := by
-    conv => lhs; rw [bytes.eq_1, h2]
-    have hap := Mem.At_append_sep ((bs.drop off).take k) (bs.drop (off + k))
-      (base + BitVec.ofNat 64 off) hfit2
-    rw [hlen2] at hap
-    have had : base + BitVec.ofNat 64 off + BitVec.ofNat 64 k =
-        base + BitVec.ofNat 64 (off + k) := by
-      rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-    rw [had] at hap
-    simpa only [bytes.eq_1] using hap
-  rw [ha1, ha2]
-  ext m0; constructor <;> intro hm0 <;> exact sep_cast hm0 (by ac_rfl)
-
-private theorem bytes_reassemble_patch (base : BitVec 64) (bs patch : List UInt8) (off k : Nat)
-    (hk : patch.length = k) (hoff : off + k ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes base (writeBytesAt bs off patch) =
-      (bytes base (bs.take off) ⋆
-        bytes (base + BitVec.ofNat 64 off) patch ⋆
-        bytes (base + BitVec.ofNat 64 (off + k)) (bs.drop (off + k))) := by
-  unfold writeBytesAt
-  rw [hk]
-  have hlen1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hfitA : (bs.take off ++ patch).length + (bs.drop (off + k)).length ≤ 2 ^ 64 := by
-    simp [hlen1, hk, List.length_drop]; omega
-  have hfitB : (bs.take off).length + patch.length ≤ 2 ^ 64 := by
-    simp [hlen1, hk]; omega
-  have haA : bytes base (bs.take off ++ patch ++ bs.drop (off + k)) =
-      (bytes base (bs.take off ++ patch) ⋆
-        bytes (base + BitVec.ofNat 64 (off + k)) (bs.drop (off + k))) := by
-    rw [bytes.eq_1]
-    have hap := Mem.At_append_sep (bs.take off ++ patch) (bs.drop (off + k)) base hfitA
-    have hsum : (bs.take off ++ patch).length = off + k := by simp [hlen1, hk]
-    rw [hsum] at hap
-    simpa only [bytes.eq_1] using hap
-  have haB : bytes base (bs.take off ++ patch) =
-      (bytes base (bs.take off) ⋆ bytes (base + BitVec.ofNat 64 off) patch) := by
-    rw [bytes.eq_1]
-    have hap := Mem.At_append_sep (bs.take off) patch base hfitB
-    rw [hlen1] at hap
-    simpa only [bytes.eq_1] using hap
-  rw [haA, haB]
+      (lcnfObjMem { o with fields := o.fields.set i yv } ⋆ F) (storeMem m i64 addr yv) :=
+  Sem.lcnfObjMem_store_field yv htag hi hm
 
 /-- Store an `8/16/32/64`-bit scalar `yv : BitVec w` at byte offset `bOff` inside `o.scalarData`,
 updating `lcnfObjMem` to `{ o with scalarData := writeBytesAt o.scalarData bOff ... }`. -/
@@ -503,178 +349,8 @@ public theorem lcnfObjMem_store_scalar {o : LcnfObj} {bOff w : Nat} (yv : BitVec
     let addr := o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff)
     let scal' := writeBytesAt o.scalarData bOff (writeNatLE yv.toNat nb)
     storeOk m (.bits w) addr ∧
-      (lcnfObjMem { o with scalarData := scal' } ⋆ F) (storeMem m (.bits w) addr yv) := by
-  intro nb addr scal'
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_mut htag
-  have hspec := hwf.2.2.2.2.2.2.2.2.2
-  simp only [h1, h2, h3, h4, h5, ↓reduceIte] at hspec
-  have hlen64 : o.scalarData.length ≤ 2 ^ 64 := by have := hwf.2.2.2.1; omega
-  have hwMul : w = 8 * nb := by
-    dsimp only [nb]; rcases hw with rfl | rfl | rfl | rfl <;> rfl
-  let sbase := o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)
-  have haddrEq : sbase + BitVec.ofNat 64 bOff = addr := by
-    dsimp only [sbase, addr]
-    rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-  rw [lcnfObjMem_ctor_eq o htag, bytes_split_three sbase o.scalarData bOff nb hoff hlen64,
-    haddrEq] at hm
-  -- Convert `(o.scalarData.drop bOff).take nb` into `Int.toBytes nb _`.
-  let midSlice := (o.scalarData.drop bOff).take nb
-  have hmidLen : midSlice.length = nb := by
-    dsimp only [midSlice]; rw [List.length_take, List.length_drop]; omega
-  have hmidToBytes : midSlice = Int.toBytes nb (Int.ofBytes midSlice) := by
-    rw [← hmidLen, Int.toBytes_ofBytes_all]
-  let rest : Mem 64 → Prop :=
-    cell64 o.addr o.header ⋆
-    array64 (o.addr + 8#64) o.fields ⋆
-    bytes sbase (o.scalarData.take bOff) ⋆
-    bytes (sbase + BitVec.ofNat 64 (bOff + nb)) (o.scalarData.drop (bOff + nb)) ⋆
-    region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-      (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmFoc : (Eq ((Int.toBytes nb (Int.ofBytes midSlice)).At addr) ⋆ rest) m := by
-    have h0 : (bytes addr midSlice ⋆ rest) m :=
-      sep_cast hm (by dsimp only [rest, midSlice]; ac_rfl)
-    rwa [bytes.eq_1, hmidToBytes] at h0
-  obtain ⟨hok, hmSt⟩ := store_toBytes_bits (n := w) yv hwMul (by dsimp [nb]; omega) hmFoc
-  refine ⟨hok, ?_⟩
-  have hpatchEq : Eq ((Int.toBytes nb (yv.toNat : Int)).At addr) =
-      bytes (sbase + BitVec.ofNat 64 bOff) (writeNatLE yv.toNat nb) := by
-    rw [bytes.eq_1, writeNatLE_eq_toBytes, haddrEq]
-  rw [hpatchEq] at hmSt
-  have hpatchLen : (writeNatLE yv.toNat nb).length = nb := by
-    rw [writeNatLE_eq_toBytes, Int.toBytes_length]
-  have hscalLen : scal'.length = o.scalarData.length := by
-    dsimp only [scal', writeBytesAt]
-    simp only [List.length_append, List.length_take, List.length_drop, hpatchLen]
-    omega
-  let o' : LcnfObj := { o with scalarData := scal' }
-  rw [lcnfObjMem_ctor_eq o' htag]
-  have hreasm := bytes_reassemble_patch sbase o.scalarData (writeNatLE yv.toNat nb)
-    bOff nb hpatchLen hoff hlen64
-  have ho'Addr : o'.addr = o.addr := rfl
-  have ho'Hdr : o'.header = o.header := rfl
-  have ho'Fs : o'.fields = o.fields := rfl
-  have ho'Cs : o'.csSz = o.csSz := rfl
-  have ho'Sc : o'.scalarData = scal' := rfl
-  rw [ho'Addr, ho'Hdr, ho'Fs, ho'Cs, ho'Sc, hscalLen]
-  change (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
-    bytes sbase scal' ⋆
-    region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-      (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F)
-    (storeMem m (.bits w) addr yv)
-  rw [hreasm]
-  exact sep_cast hmSt (by dsimp only [rest]; ac_rfl)
-
-private theorem toBytes8_setTag_eq (o : LcnfObj) (cidx : Nat)
-    (hwf : o.Wf) (hcidx : cidx ≤ 244) :
-    Int.toBytes 8 (({ o with tag := cidx } : LcnfObj).header.toNat : Int) =
-      (Int.toBytes 8 (o.header.toNat : Int)).take 7 ++ [UInt8.ofNat cidx] := by
-  have hcs : o.csSz < 65536 := hwf.2.2.2.1
-  have hoth : o.other < 256 := hwf.2.2.2.2.1
-  have htagLt : o.tag < 256 := hwf.2.2.2.2.2.1
-  have hcidxLt : cidx < 256 := by omega
-  let low : BitVec 64 :=
-    BitVec.ofNat 64 o.rc.toNat |||
-    (BitVec.ofNat 64 o.csSz <<< 32) |||
-    (BitVec.ofNat 64 o.other <<< 48)
-  have hlowMask : (low &&& 0x00ffffffffffffff#64) = low := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi64
-    rw [BitVec.getLsbD_and, BitVec.getLsbD_ofNat,
-      show (0x00ffffffffffffff : Nat) = 2 ^ 56 - 1 by decide, Nat.testBit_two_pow_sub_one]
-    by_cases h56 : i < 56
-    · simp [hi64, h56]
-    · have hbit : low.getLsbD i = false := by
-        dsimp only [low]
-        simp only [BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat,
-          hi64, decide_true, Bool.true_and, Bool.or_eq_false_iff, Bool.and_eq_false_iff]
-        refine ⟨⟨?_, ?_⟩, ?_⟩
-        · exact Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le o.rc.isLt (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-        · right; right
-          exact Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le (show o.csSz < 2 ^ 16 from hcs)
-              (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-        · right; right
-          exact Nat.testBit_lt_two_pow
-            (Nat.lt_of_lt_of_le (show o.other < 2 ^ 8 from hoth)
-              (Nat.pow_le_pow_right (by decide : 0 < 2) (by omega)))
-      simp only [hi64, h56, decide_true, decide_false, Bool.and_false]
-      exact hbit.symm
-  have hlowLt : low.toNat < 2 ^ 56 := by
-    have hm := congrArg BitVec.toNat hlowMask
-    rw [BitVec.toNat_and, show (0x00ffffffffffffff#64).toNat = 2 ^ 56 - 1 by decide,
-      Nat.and_two_pow_sub_one_eq_mod] at hm
-    rw [← hm]
-    exact Nat.mod_lt _ (by decide)
-  have hhdrVal : ∀ t : Nat, t < 256 →
-      (low ||| (BitVec.ofNat 64 t <<< 56)).toNat = low.toNat + t * 2 ^ 56 := by
-    intro t ht
-    have hshNat : (BitVec.ofNat 64 t <<< 56).toNat = t * 2 ^ 56 := by
-      rw [BitVec.toNat_shiftLeft, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : t < 2 ^ 64),
-        Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega : t * 2 ^ 56 < 2 ^ 64)]
-    have hand0 : (low &&& (BitVec.ofNat 64 t <<< 56)) = 0#64 := by
-      apply BitVec.eq_of_getLsbD_eq
-      intro i hi
-      simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero, Bool.and_eq_false_iff]
-      by_cases h56 : i < 56
-      · right
-        simp [BitVec.getLsbD_shiftLeft, show ¬(56 ≤ i) by omega]
-      · left
-        rw [BitVec.getLsbD]
-        exact Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le hlowLt (Nat.pow_le_pow_right (by decide) (by omega)))
-    have haddEq : low + (BitVec.ofNat 64 t <<< 56) = low ||| (BitVec.ofNat 64 t <<< 56) :=
-      BitVec.add_eq_or_of_and_eq_zero low (BitVec.ofNat 64 t <<< 56) hand0
-    rw [← haddEq, BitVec.toNat_add, hshNat,
-      Nat.mod_eq_of_lt (by omega : low.toNat + t * 2 ^ 56 < 2 ^ 64)]
-  have hoHdr : o.header.toNat = low.toNat + o.tag * 2 ^ 56 := hhdrVal o.tag htagLt
-  have hnHdr : ({ o with tag := cidx } : LcnfObj).header.toNat = low.toNat + cidx * 2 ^ 56 :=
-    hhdrVal cidx hcidxLt
-  have hdecomp : ∀ (t : Nat), t < 256 →
-      Int.toBytes 8 ((low.toNat + t * 2 ^ 56 : Nat) : Int) =
-        Int.toBytes 7 (low.toNat : Int) ++ [UInt8.ofNat t] := by
-    intro t ht
-    have hstep : ∀ (k : Nat) (x : Nat),
-        x < 2 ^ (8 * k) →
-        Int.toBytes (k + 1) ((x + t * 2 ^ (8 * k) : Nat) : Int) =
-          Int.toBytes k (x : Int) ++ [UInt8.ofNat t] := by
-      intro k
-      induction k with
-      | zero =>
-        intro x hx
-        have hx0 : x = 0 := by simp at hx; omega
-        subst hx0
-        rw [Nat.mul_zero, Nat.pow_zero, Nat.mul_one, Nat.zero_add]
-        rw [← writeNatLE_eq_toBytes, writeNatLE.eq_2, writeNatLE.eq_1, Int.toBytes.eq_1,
-          List.nil_append, Nat.zero_add, Nat.mod_eq_of_lt ht]
-      | succ k' ih =>
-        intro x hx
-        conv => lhs; rw [Int.toBytes.eq_2]
-        conv => rhs; arg 1; rw [Int.toBytes.eq_2]
-        simp only [List.cons_append, List.cons.injEq]
-        have hpow : 2 ^ (8 * (k' + 1)) = 256 * 2 ^ (8 * k') := by
-          rw [show 8 * (k' + 1) = 8 + 8 * k' by omega, Nat.pow_add]
-        have hmod : (x + t * 2 ^ (8 * (k' + 1))) % 256 = x % 256 := by
-          rw [hpow, ← Nat.mul_assoc, Nat.mul_comm t 256, Nat.mul_assoc]
-          exact Nat.add_mul_mod_self_left x 256 (t * 2 ^ (8 * k'))
-        have hdiv : (x + t * 2 ^ (8 * (k' + 1))) / 256 = x / 256 + t * 2 ^ (8 * k') := by
-          rw [hpow, ← Nat.mul_assoc, Nat.mul_comm t 256, Nat.mul_assoc]
-          exact Nat.add_mul_div_left x (t * 2 ^ (8 * k')) (by decide : 0 < 256)
-        constructor
-        · simp only [Int.take, show (2 ^ 8 : Int) = 256 by decide]
-          have hm1 : ((x + t * 2 ^ (8 * (k' + 1)) : Nat) : Int) % 256 =
-              (((x + t * 2 ^ (8 * (k' + 1))) % 256 : Nat) : Int) := by omega
-          have hm2 : (x : Int) % 256 = ((x % 256 : Nat) : Int) := by omega
-          rw [hm1, hm2, hmod]
-        · have hd1 : ((x + t * 2 ^ (8 * (k' + 1)) : Nat) : Int) / 256 =
-              (((x + t * 2 ^ (8 * (k' + 1))) / 256 : Nat) : Int) := by omega
-          have hd2 : (x : Int) / 256 = ((x / 256 : Nat) : Int) := by omega
-          rw [hd1, hd2, hdiv]
-          exact ih (x / 256) (by rw [hpow] at hx; omega)
-    exact hstep 7 low.toNat hlowLt
-  rw [hoHdr, hnHdr, hdecomp o.tag htagLt, hdecomp cidx hcidxLt]
-  have hlen7 : (Int.toBytes 7 (low.toNat : Int)).length = 7 := Int.toBytes_length 7 _
-  rw [List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+      (lcnfObjMem { o with scalarData := scal' } ⋆ F) (storeMem m (.bits w) addr yv) :=
+  Sem.lcnfObjMem_store_scalar yv hwf htag hw hoff hm
 
 /-- Store an 8-bit tag byte `cidx ≤ 244` at `o.addr + 7#64`, updating `lcnfObjMem` from `o` to
 `{ o with tag := cidx }`. -/
@@ -684,57 +360,8 @@ public theorem lcnfObjMem_store_i8_tag {o : LcnfObj} {cidx : Nat}
     (hm : (lcnfObjMem o ⋆ F) m) :
     let addr := o.addr + 7#64
     storeOk m i8 addr ∧
-      (lcnfObjMem { o with tag := cidx } ⋆ F) (storeMem m i8 addr (BitVec.ofNat 8 cidx)) := by
-  intro addr
-  rw [lcnfObjMem_ctor_eq o htag] at hm
-  let bs0 := Int.toBytes 8 (o.header.toNat : Int)
-  have hbs0Len : bs0.length = 8 := Int.toBytes_length 8 _
-  have hcell0 : cell64 o.addr o.header = bytes o.addr bs0 := by
-    rw [bytes.eq_1, cell64_eq_word8]; rfl
-  rw [hcell0, bytes_split_three o.addr bs0 7 1 (by omega) (by omega)] at hm
-  let midSlice := (bs0.drop 7).take 1
-  have hmidLen : midSlice.length = 1 := by
-    dsimp only [midSlice]; rw [List.length_take, List.length_drop]; omega
-  have hmidTo : midSlice = Int.toBytes 1 (Int.ofBytes midSlice) := by
-    rw [← hmidLen, Int.toBytes_ofBytes_all]
-  let rest : Mem 64 → Prop :=
-    bytes o.addr (bs0.take 7) ⋆
-    bytes (o.addr + 8#64) (bs0.drop 8) ⋆
-    array64 (o.addr + 8#64) o.fields ⋆
-    bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
-    region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
-      (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length)) ⋆ F
-  have hmFoc : (Eq ((Int.toBytes 1 (Int.ofBytes midSlice)).At addr) ⋆ rest) m := by
-    have h0 : (bytes addr midSlice ⋆ rest) m :=
-      sep_cast hm (by dsimp only [rest, midSlice, addr]; ac_rfl)
-    rwa [bytes.eq_1, hmidTo] at h0
-  obtain ⟨hok, hmSt⟩ := store_toBytes_bits (n := 8) (BitVec.ofNat 8 cidx) rfl (by decide) hmFoc
-  refine ⟨hok, ?_⟩
-  let o' : LcnfObj := { o with tag := cidx }
-  rw [lcnfObjMem_ctor_eq o' hcidx]
-  have hbvNat : (BitVec.ofNat 8 cidx).toNat = cidx :=
-    Nat.mod_eq_of_lt (by omega : cidx < 256)
-  have hto1 : Int.toBytes 1 ((BitVec.ofNat 8 cidx).toNat : Int) = [UInt8.ofNat cidx] := by
-    rw [hbvNat, ← writeNatLE_eq_toBytes, writeNatLE.eq_2, writeNatLE.eq_1]
-    simp [Nat.mod_eq_of_lt (by omega : cidx < 256)]
-  change (Eq ((Int.toBytes 1 ((BitVec.ofNat 8 cidx).toNat : Int)).At addr) ⋆ rest)
-    (storeMem m (Ty.bits 8) addr (BitVec.ofNat 8 cidx)) at hmSt
-  rw [hto1, ← bytes.eq_1] at hmSt
-  have hdrop8 : bs0.drop 8 = [] := List.drop_eq_nil_of_le (by omega)
-  have hcell' : cell64 o'.addr o'.header =
-      (bytes o.addr (bs0.take 7) ⋆ bytes addr [UInt8.ofNat cidx] ⋆
-        bytes (o.addr + 8#64) (bs0.drop 8)) := by
-    have hc1 : cell64 o'.addr o'.header =
-        bytes o.addr (Int.toBytes 8 (o'.header.toNat : Int)) := by
-      rw [bytes.eq_1, cell64_eq_word8]; rfl
-    have hwEq : writeBytesAt bs0 7 [UInt8.ofNat cidx] =
-        bs0.take 7 ++ [UInt8.ofNat cidx] := by
-      simp [writeBytesAt, hdrop8]
-    rw [hc1, toBytes8_setTag_eq o cidx hwf hcidx, ← hwEq]
-    exact bytes_reassemble_patch o.addr bs0 [UInt8.ofNat cidx] 7 1 rfl (by omega) (by omega)
-  rw [hcell']
-  dsimp only [rest] at hmSt
-  exact sep_cast hmSt (by dsimp only [o']; ac_rfl)
+      (lcnfObjMem { o with tag := cidx } ⋆ F) (storeMem m i8 addr (BitVec.ofNat 8 cidx)) :=
+  Sem.lcnfObjMem_store_i8_tag hwf htag hcidx hm
 
 /-! ## 3. Monotonicity & Stepwise Simulation for FBIP Operations -/
 
@@ -1048,7 +675,7 @@ private theorem heap_replace_at_idx {rt : BitVec 64} {σ : HState} {R : Mem 64 �
   rw [HState.mem.eq_1]
   dsimp only
   rw [lcnfHeap_set σ.objs hidx o']
-  exact sep_cast hmSt (by ac_rfl)
+  fperm hmSt
 
 private theorem lowerOset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
     {c : LCtx} {x i : Nat} {y : LcArg} {k : LcCode} {env : LEnv}
@@ -1096,7 +723,7 @@ private theorem lowerOset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
           (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
       have hmObj : (lcnfObjMem o ⋆ frame) mem := by
         rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-        exact sep_cast hm (by dsimp only [frame, o]; ac_rfl)
+        dsimp only [frame, o]; fperm hm
       obtain ⟨hok, hmSt⟩ := lcnfObjMem_store_field yv htag hi hmObj
       rw [← haddr] at hEvX
       refine storeAt_wp hstRun hEvY hyaId hEvX hxaId hok ?_
@@ -1150,7 +777,7 @@ private theorem lowerUset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
           (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
       have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frame) mem := by
         rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-        exact sep_cast hm (by dsimp only [frame]; ac_rfl)
+        dsimp only [frame]; fperm hm
       obtain ⟨hok, hmSt⟩ :=
         lcnfObjMem_store_scalar (bOff := 8 * (i - (σ.objs[idx]'hidx).fields.length))
           (w := 64) yv hwf htag (Or.inr (Or.inr (Or.inr rfl))) hoff hmObj
@@ -1252,7 +879,7 @@ private theorem lowerSset_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Prop}
           (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
       have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frame) mem := by
         rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-        exact sep_cast hm (by dsimp only [frame]; ac_rfl)
+        dsimp only [frame]; fperm hm
       obtain ⟨hok, hmSt⟩ :=
         lcnfObjMem_store_scalar
           (bOff := 8 * (mOff - (σ.objs[idx]'hidx).fields.length) + off) (w := ty.width)
@@ -1304,7 +931,7 @@ private theorem lowerSetTag_step {Γ : Env} {rt : BitVec 64} {R : Mem 64 → Pro
         (lcnfHeap (σ.objs.take idx) ⋆ lcnfHeap (σ.objs.drop (idx + 1))) ⋆ R
     have hmObj : (lcnfObjMem (σ.objs[idx]'hidx) ⋆ frame) mem := by
       rw [HState.mem.eq_1, lcnfHeap_focus σ.objs hidx] at hm
-      exact sep_cast hm (by dsimp only [frame]; ac_rfl)
+      dsimp only [frame]; fperm hm
     obtain ⟨hok, hmSt⟩ := lcnfObjMem_store_i8_tag hwf htag hcidx hmObj
     rw [← haddr] at hEvX
     have himm : LArg.eval ρL i8 (imm 8 cidx) = some (BitVec.ofNat 8 cidx) :=
@@ -1355,7 +982,7 @@ private theorem lowerDel_step {m : LcModule} {Δ : HEnv} {Γ : Env}
         array64 σ.scr σ.scrLimbs ⋆ lcnfHeap σ.objs ⋆ R
       have hmRt : (rtC0Inv rt σ.st ⋆ frameSc) mem := by
         rw [hstate_mem_unfold] at hm
-        exact sep_cast hm (by dsimp only [frameSc]; ac_rfl)
+        dsimp only [frameSc]; fperm hm
       let P : Post [] := fun () m' => m' = mem
       let E : XPost := fun _ _ _ _ => False
       have hspec : lcnfFreeObjSpec (rt, addr, ()) mem P E := by
@@ -1381,12 +1008,12 @@ private theorem lowerDel_step {m : LcModule} {Δ : HEnv} {Γ : Env}
           mem := by
         rw [hstate_mem_unfold, lcnfHeap_focus σ.objs hidx,
           ← lcnfHeap_eraseIdx σ.objs (i := idx)] at hm
-        have hm1 : (lcnfObjMem o ⋆ (rtC0Inv rt σ.st ⋆ restFrame)) mem :=
-          sep_cast hm (by dsimp only [restFrame, o]; ac_rfl)
+        have hm1 : (lcnfObjMem o ⋆ (rtC0Inv rt σ.st ⋆ restFrame)) mem := by
+          dsimp only [restFrame, o]; fperm hm
         have hm2' : (freeObjLayout addr o.totalBytes o.header ⋆ (rtC0Inv rt σ.st ⋆ restFrame))
             mem :=
           sep_mono (fun _ hm1Obj => haddr ▸ lcnfObjMem_to_freeObjLayout hwf hm1Obj) hm1
-        exact sep_cast hm2' (by ac_rfl)
+        fperm hm2'
       let P : Post [] := fun () m' =>
         ∃ st', st'.PreservesMeta σ.st ∧ st'.rem = σ.st.rem ∧ st'.workBuf = σ.st.workBuf ∧
           (rtC0Inv rt st' ⋆ restFrame) m'
@@ -1407,7 +1034,8 @@ private theorem lowerDel_step {m : LcModule} {Δ : HEnv} {Γ : Env}
       let σ' : HState := { σ with st := st', objs := σ.objs.eraseIdx idx }
       have hmOut : (σ'.mem rt ⋆ R) m' := by
         rw [hstate_mem_unfold]
-        exact sep_cast hm' (by dsimp only [restFrame, σ']; ac_rfl)
+        dsimp only [restFrame, σ'] at hm' ⊢
+        fperm hm'
       exact hk ek ρL n σ' m' (Nat.le_refl n) hek (fun _ _ _ => rfl)
         (hinv_of_preservesMeta hinv hpm) hmOut (hwpK st' hpm hrem hwb)
 
