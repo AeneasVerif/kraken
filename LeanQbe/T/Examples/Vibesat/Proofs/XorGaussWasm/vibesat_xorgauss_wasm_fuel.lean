@@ -30,6 +30,7 @@ set_option framecalc.foldPk true`, zero `Proof.*` imports, zero hub imports).
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -75,15 +76,20 @@ public theorem vibesat_xorgauss_wasm_fuel_wp (Γ : Env)
     hk 1#64 h ext vs memLen' m' hm6 rfl hb hl hle (.inr (.inl rfl)) hcl
       (Nat.le_refl _) (fun hc => absurd hc (by decide)) (fun _ => ⟨hsp, hcl⟩)
       (fun hc => absurd hc (by decide)) ⟨hcap, hFr⟩
+  have hRet0 : Q (1#64, ()) m := ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
+  unfold SearchPrepMem at hFrame
   sym =>
     fsteps_nogrp
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
-    · ftactic => exact ret1 memLen m (Nat.le_refl _) hLenLeCap hFrame
+    · ftactic => exact hRet0
+    · ftactic => exact hRet0
+    · ftactic => exact hRet0
+    · ftactic => exact hRet0
+    · ftactic => exact hRet0
+    · ftactic => exact hRet0
     · ftactic =>
+        change (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
+          cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
+          (SearchPrepMem hp h ext vs ⋆ R)) m at hFrame
         have hMemLo : 524288 ≤ memLen.toNat := by wnf_omega
         refine wp_join_state (ts := [i64]) (fun mb : BitVec 64 => (mb, ()))
           (fun mb mJ => m = mJ ∧ 524288 ≤ mb.toNat ∧

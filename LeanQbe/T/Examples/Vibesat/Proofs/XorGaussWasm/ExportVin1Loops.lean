@@ -20,7 +20,10 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.canonAddr true
+set_option framecalc.normIdx true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -42,22 +45,37 @@ open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 
 /-! ## 1. Carved `SearchPrepMem` & `WasmMem` Framing Helpers -/
 
-public abbrev ExportCarvedMem (hp : BitVec 64) (h : FullHdr)
+public def ExportRestMem (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
-  Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-    array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
-    array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
+  array64 (hp - 2304#64) ext ⋆
     ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆ swpSchedRegion h
 
+public def ExportHdrRestMem (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
+  Eq (h.toBytes.At hp) ⋆ ExportRestMem hp h ext vs
+
+@[expose] public def ExportCarvedMem (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) : Mem 64 → Prop :=
+  array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
+    array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
+    ExportHdrRestMem hp h ext vs
+
 fc_unfold ExportCarvedMem
+
+public theorem exportCarvedMem_hdr_eq (hp : BitVec 64) (h : FullHdr)
+    (ext : List (BitVec 64)) (vs : ArrVals) :
+    ExportCarvedMem hp h ext vs =
+      (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
+        array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
+        array (t := i32) h.watch_stk vs.watch_stk ⋆ ExportRestMem hp h ext vs) := by
+  unfold ExportCarvedMem ExportHdrRestMem; sep_perm
 
 public theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
     SearchPrepMem hp h ext vs = ExportCarvedMem hp h ext vs := by
-  unfold SearchPrepMem
+  unfold SearchPrepMem ExportCarvedMem ExportHdrRestMem ExportRestMem
   rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
-  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
-  dsimp only [ExportCarvedMem]; sep_perm
+  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm
 
 @[expose] public def ExportMemInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (memBase memCap : BitVec 64) (R : Mem 64 → Prop)
@@ -141,11 +159,9 @@ public theorem export_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
   refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m' _ X ⟨h, vs.arena,
     array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-      array (t := i32) h.watch_stk vs.watch_stk ⋆ array64 (hp - 2304#64) ext ⋆
-      ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
-      swpSchedRegion h ⋆ bytes memBase w ⋆ R,
+      array (t := i32) h.watch_stk vs.watch_stk ⋆ ExportRestMem hp h ext vs ⋆ bytes memBase w ⋆ R,
     haOk, by
-      have hm2 := hm.2; dsimp only [ExportCarvedMem] at hm2; fperm hm2, hk⟩)
+      have hm2 := hm.2; unfold ExportCarvedMem ExportHdrRestMem at hm2; fperm hm2, hk⟩)
 
 /-! ## 2. Pure Arithmetic & Arena Helpers -/
 
@@ -212,107 +228,5 @@ public theorem bv64_add_c_le {x : BitVec 64} {c : Nat} (hc : x.toNat + c < 2 ^ 6
     (x + BitVec.ofNat 64 c).toNat = x.toNat + c :=
   bv64_add_c x (BitVec.ofNat 64 c) c
     (Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hc)) hc
-
-public theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x := by
-  rw [BitVec.ofNat_toNat]; exact BitVec.setWidth_eq x
-
-public theorem bv64_mul4_addr (a idx : BitVec 64) :
-    a + idx * 4#64 = a + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
-  rw [show (4 : Nat) % 2 ^ 64 = 4 from rfl, Nat.mul_comm]
-
-public theorem bv64_mul2_mul4_addr (a l0 : BitVec 64) (hl : 2 * l0.toNat + 1 < 2 ^ 61) :
-    a + l0 * 2#64 * 4#64 = a + BitVec.ofNat 64 (4 * (2 * l0.toNat)) := by
-  have hl2 : (l0 * 2#64).toNat = 2 * l0.toNat :=
-    bv64_mul2_nat l0 (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_succ _) hl) (by decide))
-  rw [bv64_mul4_addr, hl2]
-
-public theorem bv64_mul2_add1_mul4_addr (a l0 : BitVec 64) (hl : 2 * l0.toNat + 1 < 2 ^ 61) :
-    a + (l0 * 2#64 + 1#64) * 4#64 = a + BitVec.ofNat 64 (4 * (2 * l0.toNat + 1)) := by
-  have hl2 : (l0 * 2#64).toNat = 2 * l0.toNat :=
-    bv64_mul2_nat l0 (Nat.lt_trans (Nat.lt_of_le_of_lt (Nat.le_succ _) hl) (by decide))
-  have hl21 : (l0 * 2#64 + 1#64).toNat = 2 * l0.toNat + 1 := by
-    rw [bv64_add_c_le (by rw [hl2]; exact Nat.lt_trans hl (by decide)), hl2]
-  rw [bv64_mul4_addr, hl21]
-
-public theorem export_load_values_step {hp memBase memCap p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : BitVec 8 → Prop} (i : Nat)
-    (hi : i < vs.values.length) (hm : ExportMemInv hp h ext vs memBase memCap R w m)
-    (heq : p = h.values + BitVec.ofNat 64 i) (hk : Q vs.values[i]) :
-    ∃ x, loadVal m i8 p = some x ∧ Q x := by
-  have hm1 : (array (t := i8) h.values vs.values ⋆
-      (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
-        array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-        array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
-        swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    have h2 := hm.2; dsimp only [ExportCarvedMem] at h2; fperm h2
-  exact load_array_step (t := i8) h.values i (by decide) hi hm1
-    (by rw [heq, show i8.bytes * i = i from Nat.one_mul i]) hk
-
-public theorem export_load_watch_vec_step {hp memBase memCap p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : BitVec 32 → Prop} (i : Nat)
-    (hi : i < vs.watch_vec.length) (hm : ExportMemInv hp h ext vs memBase memCap R w m)
-    (heq : p = h.watch_vec + BitVec.ofNat 64 (4 * i)) (hk : Q vs.watch_vec[i]) :
-    ∃ x, loadVal m i32 p = some x ∧ Q x := by
-  have hm1 : (array (t := i32) h.watch_vec vs.watch_vec ⋆
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-        array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-        array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
-        swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    have h2 := hm.2; dsimp only [ExportCarvedMem] at h2; fperm h2
-  exact load_array_step (t := i32) h.watch_vec i (by decide) hi hm1
-    (by rw [heq]; rfl) hk
-
-public theorem export_load_watch_stk_step {hp memBase memCap p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : BitVec 32 → Prop} (i : Nat)
-    (hi : i < vs.watch_stk.length) (hm : ExportMemInv hp h ext vs memBase memCap R w m)
-    (heq : p = h.watch_stk + BitVec.ofNat 64 (4 * i)) (hk : Q vs.watch_stk[i]) :
-    ∃ x, loadVal m i32 p = some x ∧ Q x := by
-  have hm1 : (array (t := i32) h.watch_stk vs.watch_stk ⋆
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-        array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
-        array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
-        swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    have h2 := hm.2; dsimp only [ExportCarvedMem] at h2; fperm h2
-  exact load_array_step (t := i32) h.watch_stk i (by decide) hi hm1
-    (by rw [heq]; rfl) hk
-
-public theorem export_load_arena_step {hp memBase memCap p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : BitVec 32 → Prop} (i : Nat)
-    (hi : i < vs.arena.length) (hm : ExportMemInv hp h ext vs memBase memCap R w m)
-    (heq : p = h.arena + BitVec.ofNat 64 (4 * i)) (hk : Q vs.arena[i]) :
-    ∃ x, loadVal m i32 p = some x ∧ Q x := by
-  have hm1 : (array (t := i32) h.arena vs.arena ⋆
-      (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆
-        array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
-        array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.filter (· ∉ hasTernaryArrs)) vs ⋆
-        swpSchedRegion h ⋆ bytes memBase w ⋆ R)) m := by
-    have h2 := hm.2; dsimp only [ExportCarvedMem] at h2; fperm h2
-  exact load_array_step (t := i32) h.arena i (by decide) hi hm1
-    (by rw [heq]; rfl) hk
-
-public theorem export_store_wmem_u8 {hp memBase memCap p : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {w : List UInt8}
-    {m : Mem 64} {Q : Mem 64 → Prop} (off : BitVec 64) (v : BitVec 8)
-    (hoff : off.toNat < w.length) (hm : ExportMemInv hp h ext vs memBase memCap R w m)
-    (heq : p = memBase + off)
-    (hk : ∀ w' m', ExportMemInv hp h ext vs memBase memCap R w' m' → Q m') :
-    storeOk m i8 p ∧ Q (storeMem m i8 p v) := by
-  have hm1 : (bytes memBase w ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m := by fperm hm.2
-  obtain ⟨hok, hm'⟩ := store_bytes_u8_bv (off := off) v (by omega)
-    (by rw [hm.1]; exact Nat.le_of_lt memCap.isLt) hm1
-  rw [list_splice1_eq_set _ _ _ hoff] at hm'
-  rw [heq]
-  exact ⟨hok, hk (w.set off.toNat (UInt8.ofBitVec v)) _
-    ⟨by rw [List.length_set]; exact hm.1, by fperm hm'⟩⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

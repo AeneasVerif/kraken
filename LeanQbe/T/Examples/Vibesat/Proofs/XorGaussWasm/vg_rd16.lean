@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -32,34 +33,17 @@ open LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public theorem vg_rd16_wp (Γ : Env) :
     ∀ a m Q X, vgRd16Spec a m Q X → Func.wp Γ Part1.vg_rd16_body a m Q X := by
   rintro ⟨memBase, off, ⟨⟩⟩ m Q X ⟨wmem, R, hoff, hlen, hm, hQ⟩
-  unfold wasmMemBytes at hm
   unfold Func.wp Part1.vg_rd16_body
   sym =>
     fsteps
     tactic =>
       refine Eq.mpr ?_ hQ
       congr 2
-      have h2 : (wmem.drop off.toNat).take 2 =
-          [wmem[off.toNat]'(by omega), wmem[off.toNat + 1]'(by omega)] := by
-        rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-          List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-      dsimp only [rdU16At, rdU8]
-      rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)]
-      simp only [Option.getD_some]
-      apply BitVec.eq_of_toNat_eq
       change (BitVec.setWidth 32
-        (BitVec.ofInt 16 (Int.ofBytes (List.take 2 (List.drop off.toNat wmem))))).toNat = _
-      rw [h2]
-      have h0 := (wmem[off.toNat]'(by omega)).toNat_lt
-      have h1 := (wmem[off.toNat + 1]'(by omega)).toNat_lt
-      have hof : Int.ofBytes [wmem[off.toNat]'(by omega), wmem[off.toNat + 1]'(by omega)] =
-          ((wmem[off.toNat]'(by omega)).toNat + 256 * (wmem[off.toNat + 1]'(by omega)).toNat :
-            Nat) := by
-        simp [Int.ofBytes]; omega
-      rw [hof, BitVec.toNat_setWidth, BitVec.toNat_ofInt, BitVec.toNat_ofNat]
-      have hlt32 : (wmem[off.toNat]'(by omega)).toNat +
-          256 * (wmem[off.toNat + 1]'(by omega)).toNat < 2 ^ 32 := by omega
-      simp [Nat.mod_eq_of_lt hlt32]
-      omega
+        (BitVec.ofInt 16 (Int.ofBytes (List.take 2 (List.drop off.toNat wmem))))) = _
+      rw [int_ofBytes_take2_drop_eq_rdU16At hoff]
+      have hlt := rdU16At_lt16 wmem off.toNat
+      apply BitVec.eq_of_toNat_eq
+      simp [Nat.mod_eq_of_lt hlt, Nat.mod_eq_of_lt (Nat.lt_trans hlt (by decide : 2 ^ 16 < 2 ^ 32))]
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm

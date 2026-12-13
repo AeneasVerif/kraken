@@ -16,7 +16,6 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_ternary
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
-import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 
@@ -25,16 +24,17 @@ import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 
 Provides:
 1. Pure GF(2) soundness bridges (`entailsClause_filter_vals_false`, `xorVarsSound_of_gotMask`,
-   `xorVarsSound_of_mrkToggle`, `xorVarsSound_of_mrkClear`, `litToLiteral_xor_one`).
+   `xorVarsSound_of_mrkToggle`, `litToLiteral_xor_one`).
 2. Unaligned `u8`/`u16`/`u32` load, store, and splice lemmas over `wasmMemBytes` (`bytes`).
-3. `XgHdrInv` projections (`ArenaOk`, `WatchHdrBounds`, `WatchArenaBounds`, `WatchLevel0ValsSound`),
-   `SearchPrepMem` mark updates, and read-only framed adapters for `kissat_arena_next`,
-   `kissat_has_binary`, and `kissat_has_ternary` (`0` `Proof.*`, `0` `public section`).
+3. `XgHdrInv` projections (`WatchHdrBounds`, `WatchArenaBounds`, `WatchLevel0ValsSound`),
+   `SearchPrepMem` mark carving, and read-only framed adapters for `kissat_has_binary` and
+   `kissat_has_ternary` (`0` `Proof.*`, `0` `public section`).
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.foldPk true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
 
@@ -57,11 +57,11 @@ open Kraken.Bedrock2.Test
 
 /-! ## 1. Pure GF(2) Soundness Bridges -/
 
-fc_unfold SearchPrepMem
+fc_unfold wasmMemBytes
 
-public theorem two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by wnf_omega
+private theorem two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by wnf_omega
 
-public theorem two_mul_add_one_xor_one (v : Nat) : (2 * v + 1) ^^^ 1 = 2 * v := by wnf_omega
+private theorem two_mul_add_one_xor_one (v : Nat) : (2 * v + 1) ^^^ 1 = 2 * v := by wnf_omega
 
 private theorem litToLiteral_xor_one {l : Nat} :
     litToLiteral (l ^^^ 1) = (litVar l, !(litToLiteral l).2) := by
@@ -315,115 +315,7 @@ public theorem xorVarsSound_of_mrkToggle {F_cur : List (List Nat)} {mv : Nat}
   rw [hsum α, hinv α hα, hsnd α hα]
   rcases ha01 with rfl | rfl <;> rcases hs01 with rfl | rfl <;> rfl
 
-/-- Clearing all distinct output variables `ovs` from `mrk` until `mrk'` is identically `0` on
-`0 ..< mv` proves `XorVarsSound (cnfOfClauses F_cur) ovs (rhs == 1#8)`. -/
-private theorem xorVarsSound_of_mrkClear {F_cur : List (List Nat)} {mv : Nat}
-    {ovs : List Nat} {rhs : BitVec 8}
-    (hnd : ovs.Nodup) (hlt : ∀ v ∈ ovs, v < mv)
-    (mrk : List (BitVec 8)) (hlen : mv ≤ mrk.length)
-    (hdom : ∀ v < mv, mrk[v]?.getD 0#8 = 0#8 ∨ mrk[v]?.getD 0#8 = 1#8)
-    (hinv : ∀ α, (cnfOfClauses F_cur).Sat α → xorMrkSum mrk α mv = (rhs == 1#8)) :
-    ∀ (mrk' : List (BitVec 8)),
-      (∀ v < mv, mrk'[v]?.getD 0#8 = 0#8) →
-      (∀ v < mv, v ∉ ovs → mrk'[v]? = mrk[v]?) →
-      (∀ v ∈ ovs, mrk[v]?.getD 0#8 = 1#8) →
-      XorVarsSound (cnfOfClauses F_cur) ovs (rhs == 1#8) := by
-  have hclear : ∀ (xs : List Nat) (m0 : List (BitVec 8)),
-      xs.Nodup → (∀ v ∈ xs, v < mv) → mv ≤ m0.length →
-      (∀ v < mv, m0[v]?.getD 0#8 = 0#8 ∨ m0[v]?.getD 0#8 = 1#8) →
-      (∀ v ∈ xs, m0[v]?.getD 0#8 = 1#8) →
-      (∀ v < mv, m0[v]?.getD 0#8 = 1#8 → v ∈ xs) →
-      ∀ α, xorMrkSum m0 α mv = xorEvalVars α xs := by
-    intro xs
-    induction xs with
-    | nil =>
-      intro m0 _ _ _ hdm _ hz α
-      rw [xorEvalVars_nil]
-      refine xorMrkSum_zero α fun v hv => ?_
-      rcases hdm v hv with h0 | h1
-      · exact h0
-      · exact False.elim (List.not_mem_nil (hz v hv h1))
-    | cons v vs ih =>
-      intro m0 hnd' hlt' hlen' hdom' hall hz' α
-      rw [List.nodup_cons] at hnd'
-      have hv_lt : v < mv := hlt' v List.mem_cons_self
-      have hvl : v < m0.length := by omega
-      have hm0v : m0[v] = 1#8 := by
-        simpa [List.getElem?_eq_getElem hvl] using hall v List.mem_cons_self
-      let m1 := m0.set v 0#8
-      have hm1_toggle : xorMrkSum m1 α mv = (xorMrkSum m0 α mv != α v) := by
-        have hdv : m0[v] = 0#8 ∨ m0[v] = 1#8 := Or.inr hm0v
-        have := xorMrkSum_toggle α (by omega : mv ≤ m0.length) hv_lt hdv
-        simpa [m1, hm0v] using this
-      have hm1_dom : ∀ u < mv, m1[u]?.getD 0#8 = 0#8 ∨ m1[u]?.getD 0#8 = 1#8 := by
-        intro u hu
-        by_cases huv : u = v
-        · subst huv; simp [m1, hvl]
-        · rw [show m1[u]? = m0[u]? from List.getElem?_set_ne (Ne.symm huv)]; exact hdom' u hu
-      have hm1_all : ∀ u ∈ vs, m1[u]?.getD 0#8 = 1#8 := by
-        intro u hu
-        have hne : u ≠ v := fun h => hnd'.1 (h ▸ hu)
-        rw [show m1[u]? = m0[u]? from List.getElem?_set_ne (Ne.symm hne)]
-        exact hall u (List.mem_cons_of_mem _ hu)
-      have hm1_z : ∀ u < mv, m1[u]?.getD 0#8 = 1#8 → u ∈ vs := by
-        intro u hu h1
-        by_cases huv : u = v
-        · subst huv; simp [m1, hvl] at h1
-        · rw [show m1[u]? = m0[u]? from List.getElem?_set_ne (Ne.symm huv)] at h1
-          rcases List.mem_cons.mp (hz' u hu h1) with rfl | hmem
-          · exact False.elim (huv rfl)
-          · exact hmem
-      have hih := ih m1 hnd'.2 (fun u hu => hlt' u (List.mem_cons_of_mem _ hu))
-        (by simpa [m1] using hlen') hm1_dom hm1_all hm1_z α
-      rw [xorEvalVars_cons, ← hih, hm1_toggle]
-      cases xorMrkSum m0 α mv <;> cases α v <;> rfl
-  intro mrk' hmrk0 hpres hall' α hα
-  have hz' : ∀ v < mv, mrk[v]?.getD 0#8 = 1#8 → v ∈ ovs := by
-    intro v hv h1
-    by_cases hmem : v ∈ ovs
-    · exact hmem
-    · have hp := hpres v hv hmem
-      have hz0 := hmrk0 v hv
-      rw [hp, h1] at hz0
-      cases hz0
-  rw [← hinv α hα]
-  exact (hclear ovs mrk hnd hlt hlen hdom hall' hz' α).symm
-
 /-! ## 2. Unaligned Byte-Memory Rules (`wasmMemBytes`) -/
-
-private theorem bytes_split3_gen {base : BitVec 64} {bs : List UInt8} {off len : Nat}
-    (hoff : off + len ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes base bs =
-      (Eq (((bs.drop off).take len).At (base + BitVec.ofNat 64 off)) ⋆
-        (Eq ((bs.take off).At base) ⋆
-          Eq ((bs.drop (off + len)).At (base + BitVec.ofNat 64 (off + len))))) := by
-  have hsplit : bs = bs.take off ++ ((bs.drop off).take len ++ bs.drop (off + len)) := by
-    rw [← List.drop_drop, List.take_append_drop, List.take_append_drop]
-  have hl1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hl2 : ((bs.drop off).take len).length = len :=
-    List.length_take_of_le (by simp only [List.length_drop]; omega)
-  have hl3 : (bs.drop (off + len)).length = bs.length - (off + len) := List.length_drop
-  change Eq (bs.At base) = _
-  conv => lhs; rw [hsplit]
-  rw [eq_append_At base (bs.take off) _ (by simp only [List.length_append, hl1, hl2, hl3]; omega),
-    hl1, eq_append_At (base + BitVec.ofNat 64 off) _ _ (by simp only [hl2, hl3]; omega),
-    hl2, BitVec.add_assoc, ← BitVec.ofNat_add]
-  sep_perm
-
-private theorem bytes_replace3_gen {base : BitVec 64} {bs ys : List UInt8} {off len : Nat}
-    (hoff : off + len ≤ bs.length) (hy : ys.length = len) (hlen : bs.length ≤ 2 ^ 64) :
-    bytes base (bs.take off ++ ys ++ bs.drop (off + len)) =
-      (Eq (ys.At (base + BitVec.ofNat 64 off)) ⋆
-        (Eq ((bs.take off).At base) ⋆
-          Eq ((bs.drop (off + len)).At (base + BitVec.ofNat 64 (off + len))))) := by
-  have hl1 : (bs.take off).length = off := List.length_take_of_le (by omega)
-  have hl3 : (bs.drop (off + len)).length = bs.length - (off + len) := List.length_drop
-  change Eq ((bs.take off ++ ys ++ bs.drop (off + len)).At base) = _
-  rw [List.append_assoc,
-    eq_append_At base (bs.take off) _ (by simp only [List.length_append, hl1, hy, hl3]; omega),
-    hl1, eq_append_At (base + BitVec.ofNat 64 off) _ _ (by simp only [hy, hl3]; omega),
-    hy, BitVec.add_assoc, ← BitVec.ofNat_add]
-  sep_perm
 
 private theorem ofBytes_one_uint8 (b : UInt8) :
     BitVec.ofInt 8 (Int.ofBytes [b]) = BitVec.ofNat 8 b.toNat := by
@@ -431,104 +323,7 @@ private theorem ofBytes_one_uint8 (b : UInt8) :
   rw [hb]; apply BitVec.eq_of_toNat_eq
   have := b.toNat_lt; simp
 
-private theorem toBytes_one_bv8 (v : BitVec 8) :
-    Int.toBytes 1 (v.toNat : Int) = [UInt8.ofBitVec v] := by
-  simp only [Int.toBytes, Int.take]
-  congr 1
-  apply UInt8.toBitVec_inj.mp
-  apply BitVec.eq_of_toNat_eq
-  have hv : v.toNat < 256 := v.isLt
-  simp [Nat.toUInt8]; omega
-
-private theorem toBytes_one_uint8 (b : UInt8) :
-    Int.toBytes 1 (b.toNat : Int) = [b] := by
-  have hb : [b] = [UInt8.ofBitVec b.toBitVec] := rfl
-  rw [hb, ← toBytes_one_bv8 b.toBitVec]
-  simp
-
-private theorem loadVal_bytes_u8_bv {base off : BitVec 64} {bs : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hoff : off.toNat + 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes base bs ⋆ R) m) :
-    loadVal m i8 (base + off) = some (BitVec.ofNat 8 (bs[off.toNat]'(by omega)).toNat) := by
-  have h1 : (bs.drop off.toNat).take 1 = [bs[off.toNat]'(by omega)] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hm' : (Eq ([bs[off.toNat]'(by omega)].At (base + BitVec.ofNat 64 off.toNat)) ⋆
-      ((Eq ((bs.take off.toNat).At base) ⋆
-        Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) m := by
-    rw [bytes_split3_gen (len := 1) hoff hlen, h1] at hm
-    framecalc
-  have hld := Mem.loadInt_sep _ (base + BitVec.ofNat 64 off.toNat) 1 _ m hm'
-    (by simp) (by decide)
-  rw [BitVec.ofNat_toNat] at hld
-  change m.loadInt (base + off) i8.bytes = some (Int.ofBytes [bs[off.toNat]'(by omega)]) at hld
-  simp only [loadVal, hld, Option.bind_some, i8, ofBits, ofBytes_one_uint8]
-
-public theorem store_bytes_u8_bv {base off : BitVec 64} {bs : List UInt8}
-    (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64}
-    (hoff : off.toNat + 1 ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (bytes base bs ⋆ R) m) :
-    storeOk m i8 (base + off) ∧
-      (bytes base (bs.take off.toNat ++ [UInt8.ofBitVec v] ++ bs.drop (off.toNat + 1)) ⋆ R)
-        (storeMem m i8 (base + off) v) := by
-  have h1 : (bs.drop off.toNat).take 1 = [bs[off.toNat]'(by omega)] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hm' : (Eq ((Int.toBytes 1 ((bs[off.toNat]'(by omega)).toNat : Int)).At
-        (base + BitVec.ofNat 64 off.toNat)) ⋆
-      ((Eq ((bs.take off.toNat).At base) ⋆
-        Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) m := by
-    rw [bytes_split3_gen (len := 1) hoff hlen, h1] at hm
-    rw [toBytes_one_uint8]
-    framecalc
-  obtain ⟨hok, hst⟩ := store_toBytes_bits (n := 8) v rfl (by decide) hm'
-  have hto : Int.toBytes (Ty.bits 8).bytes (v.toNat : Int) = [UInt8.ofBitVec v] :=
-    toBytes_one_bv8 v
-  rw [hto] at hst
-  have hrep : (Eq ([UInt8.ofBitVec v].At (base + BitVec.ofNat 64 off.toNat)) ⋆
-      ((Eq ((bs.take off.toNat).At base) ⋆
-        Eq ((bs.drop (off.toNat + 1)).At (base + BitVec.ofNat 64 (off.toNat + 1)))) ⋆ R)) =
-      (bytes base (bs.take off.toNat ++ [UInt8.ofBitVec v] ++ bs.drop (off.toNat + 1)) ⋆ R) := by
-    rw [bytes_replace3_gen (len := 1) hoff (by simp) hlen]
-    sep_perm
-  refine ⟨by simpa [BitVec.ofNat_toNat] using hok, ?_⟩
-  rw [← hrep]
-  simpa [BitVec.ofNat_toNat] using hst
-
-private theorem u16_or_shl_eq (b0 b1 : Nat) (h0 : b0 < 256) (h1 : b1 < 256) :
-    (BitVec.ofNat 16 b0 ||| (BitVec.ofNat 16 b1 <<< 8)).setWidth 32 =
-      BitVec.ofNat 32 (b0 + 256 * b1) := by
-  wnf_omega
-
-private theorem u32_or_shl_eq (b0 b1 b2 b3 : Nat) (h0 : b0 < 256) (h1 : b1 < 256)
-    (h2 : b2 < 256) (h3 : b3 < 256) :
-    (BitVec.ofNat 32 b0 ||| (BitVec.ofNat 32 b1 <<< 8) |||
-      (BitVec.ofNat 32 b2 <<< 16) ||| (BitVec.ofNat 32 b3 <<< 24)) =
-      BitVec.ofNat 32 (b0 + 256 * b1 + 65536 * b2 + 16777216 * b3) := by
-  wnf_omega
-
-private theorem rdU16At_eq_or {wmem : List UInt8} {off : Nat} (hoff : off + 2 ≤ wmem.length) :
-    (BitVec.ofNat 16 (wmem[off]'(by omega)).toNat |||
-      (BitVec.ofNat 16 (wmem[off + 1]'(by omega)).toNat <<< 8)).setWidth 32 =
-    rdU16At wmem off := by
-  unfold rdU16At rdU8
-  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    Option.getD_some, Option.getD_some]
-  exact u16_or_shl_eq _ _ (wmem[off]'(by omega)).toNat_lt (wmem[off + 1]'(by omega)).toNat_lt
-
-private theorem rdU32At_eq_or {wmem : List UInt8} {off : Nat} (hoff : off + 4 ≤ wmem.length) :
-    (BitVec.ofNat 32 (wmem[off]'(by omega)).toNat |||
-      (BitVec.ofNat 32 (wmem[off + 1]'(by omega)).toNat <<< 8) |||
-      (BitVec.ofNat 32 (wmem[off + 2]'(by omega)).toNat <<< 16) |||
-      (BitVec.ofNat 32 (wmem[off + 3]'(by omega)).toNat <<< 24)) = rdU32At wmem off := by
-  unfold rdU32At rdU8
-  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    Option.getD_some, Option.getD_some, Option.getD_some, Option.getD_some]
-  exact u32_or_shl_eq _ _ _ _ (wmem[off]'(by omega)).toNat_lt
-    (wmem[off + 1]'(by omega)).toNat_lt (wmem[off + 2]'(by omega)).toNat_lt
-    (wmem[off + 3]'(by omega)).toNat_lt
-
-public theorem list_splice_length {bs ys : List UInt8} {off : Nat}
+private theorem list_splice_length {bs ys : List UInt8} {off : Nat}
     (hoff : off + ys.length ≤ bs.length) :
     (bs.take off ++ ys ++ bs.drop (off + ys.length)).length = bs.length := by
   simp only [List.length_append, List.length_take_of_le (by omega : off ≤ bs.length),
@@ -554,7 +349,7 @@ public theorem list_splice_getElem?_outside {bs ys : List UInt8} {off i : Nat}
       List.getElem?_append_right (by omega), List.getElem?_drop]
     congr 1; omega
 
-public theorem list_splice1_eq_set {α : Type _} (xs : List α) (i : Nat) (v : α)
+private theorem list_splice1_eq_set {α : Type _} (xs : List α) (i : Nat) (v : α)
     (hi : i < xs.length) :
     xs.take i ++ [v] ++ xs.drop (i + 1) = xs.set i v := by
   have hl : (xs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
@@ -595,11 +390,6 @@ public theorem rdU8_eq_of_lt {w1 w2 : List UInt8} {bound off : Nat}
     rdU8 w1 off = rdU8 w2 off :=
   rdU8_congr (h off hoff)
 
-private theorem rdU16At_eq_of_lt {w1 w2 : List UInt8} {bound off : Nat}
-    (h : ∀ i < bound, w1[i]? = w2[i]?) (hoff : off + 2 ≤ bound) :
-    rdU16At w1 off = rdU16At w2 off :=
-  rdU16At_congr fun _ _ => h _ (by omega)
-
 public theorem rdU32At_eq_of_lt {w1 w2 : List UInt8} {bound off : Nat}
     (h : ∀ i < bound, w1[i]? = w2[i]?) (hoff : off + 4 ≤ bound) :
     rdU32At w1 off = rdU32At w2 off :=
@@ -616,30 +406,6 @@ public theorem rdU32At_eq_of_lt {w1 w2 : List UInt8} {bound off : Nat}
 @[scoped grind =] public theorem rdU32At_append_left {w1 w2 : List UInt8} {off : Nat}
     (h : off + 4 ≤ w1.length) : rdU32At (w1 ++ w2) off = rdU32At w1 off :=
   rdU32At_congr fun _ _ => List.getElem?_append_left (by omega)
-
-@[scoped grind =] private theorem rdU8_set_ne {w : List UInt8} {i off : Nat} {u : UInt8}
-    (hne : i ≠ off) : rdU8 (w.set i u) off = rdU8 w off :=
-  rdU8_congr (List.getElem?_set_ne hne)
-
-@[scoped grind =] private theorem rdU16At_set_ne {w : List UInt8} {i off : Nat} {u : UInt8}
-    (h : i < off ∨ off + 2 ≤ i) : rdU16At (w.set i u) off = rdU16At w off :=
-  rdU16At_congr fun _ _ => List.getElem?_set_ne (by omega)
-
-@[scoped grind =] private theorem rdU32At_set_ne {w : List UInt8} {i off : Nat} {u : UInt8}
-    (h : i < off ∨ off + 4 ≤ i) : rdU32At (w.set i u) off = rdU32At w off :=
-  rdU32At_congr fun _ _ => List.getElem?_set_ne (by omega)
-
-public theorem store_wmem_u8_set {base off : BitVec 64} {bs : List UInt8}
-    (v : BitVec 8) {R : Mem 64 → Prop} {m : Mem 64}
-    (hoff : off.toNat < bs.length) (hlen : bs.length ≤ 2 ^ 64)
-    (hm : (wasmMemBytes base bs ⋆ R) m) :
-    storeOk m i8 (base + off) ∧
-      (wasmMemBytes base (bs.set off.toNat (UInt8.ofBitVec v)) ⋆ R)
-        (storeMem m i8 (base + off) v) := by
-  obtain ⟨hok, hm'⟩ := store_bytes_u8_bv (base := base) (off := off) (bs := bs) (R := R) v
-    (by omega) hlen hm
-  rw [list_splice1_eq_set bs off.toNat (UInt8.ofBitVec v) hoff] at hm'
-  exact ⟨hok, hm'⟩
 
 @[expose] public def wrU32Bytes (wmem : List UInt8) (off : Nat) (v : BitVec 32) : List UInt8 :=
   List.take off wmem ++
@@ -720,7 +486,44 @@ private theorem u8_ofInt_ediv_eq_ofBitVec (v : BitVec 32) {s : Nat} (hs : s ≤ 
   exact Int.ofNat.inj
     ((Int.toNat_of_nonneg (Int.emod_nonneg _ (by decide : (256 : Int) ≠ 0))).trans hgoal)
 
-public theorem toBytes4_bv32 (v : BitVec 32) :
+private theorem toBytes1_bv8 (v : BitVec 8) :
+    Int.toBytes 1 v.toInt = [UInt8.ofBitVec v] := by
+  revert v; decide
+
+public theorem take_toBytes1_drop_eq_set {w : List UInt8} {off : Nat} (hoff : off < w.length)
+    (v : BitVec 8) :
+    List.take off w ++ Int.toBytes 1 v.toInt ++ List.drop (off + 1) w =
+      w.set off (UInt8.ofBitVec v) := by
+  rw [toBytes1_bv8, list_splice1_eq_set w off _ hoff]
+
+public theorem int_ofBytes_take1_drop_eq_rdU8 {w : List UInt8} {off : Nat}
+    (hoff : off + 1 ≤ w.length) :
+    BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop off w))) =
+      BitVec.ofNat 8 (rdU8 w off).toNat := by
+  rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero, ofBytes_one_uint8]
+  simp [rdU8, List.getElem?_eq_getElem (by omega : off < w.length)]
+
+public theorem int_ofBytes_take2_drop_eq_rdU16At {w : List UInt8} {off : Nat}
+    (hoff : off + 2 ≤ w.length) :
+    BitVec.ofInt 16 (Int.ofBytes (List.take 2 (List.drop off w))) =
+      BitVec.ofNat 16 (rdU16At w off).toNat := by
+  rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
+    List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
+  have h0 := (w[off]'(by omega)).toNat_lt; have h1 := (w[off + 1]'(by omega)).toNat_lt
+  have hof : Int.ofBytes [w[off]'(by omega), w[off + 1]'(by omega)] =
+      ((w[off]'(by omega)).toNat + 256 * (w[off + 1]'(by omega)).toNat : Nat) := by
+    simp [Int.ofBytes]; omega
+  rw [hof]; apply BitVec.eq_of_toNat_eq
+  unfold rdU16At rdU8
+  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
+    Option.getD_some, Option.getD_some, BitVec.toNat_ofInt, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+  have hsum16 : (w[off]'(by omega)).toNat + 256 * (w[off + 1]'(by omega)).toNat < 2 ^ 16 := by
+    omega
+  simp [Nat.mod_eq_of_lt hsum16,
+    Nat.mod_eq_of_lt (Nat.lt_trans hsum16 (by decide : 2 ^ 16 < 2 ^ 32))]
+  omega
+
+private theorem toBytes4_bv32 (v : BitVec 32) :
     Int.toBytes 4 v.toInt =
       [UInt8.ofBitVec (BitVec.setWidth 8 v),
        UInt8.ofBitVec (BitVec.setWidth 8 (v >>> 8)),
@@ -917,127 +720,12 @@ public theorem bytes_to_region {base : BitVec 64} {wmem : List UInt8} {n : Nat}
     ⟨wmem, hlen, hx.symm⟩
   exact sep_mono hmem hm
 
-/-- Direct `loadVal` helper for `u8` at `memBase + BitVec.ofNat 64 off` inside `wasmMemBytes`. -/
-public theorem load_wmem_u8_at {memBase addr : BitVec 64} {wmem : List UInt8} {off : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hoff : off + 1 ≤ wmem.length) (hwlen : wmem.length < 2 ^ 64)
-    (haddr : addr = memBase + BitVec.ofNat 64 off)
-    (hm : (wasmMemBytes memBase wmem ⋆ R) m) :
-    loadVal m i8 addr = some (BitVec.ofNat 8 (rdU8 wmem off).toNat) := by
-  subst haddr
-  have hoff_bv : (BitVec.ofNat 64 off).toNat = off := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have h1 := loadVal_bytes_u8_bv (off := BitVec.ofNat 64 off)
-    (by rw [hoff_bv]; exact hoff) (by omega) hm
-  have hw : wmem[(BitVec.ofNat 64 off).toNat]'(by rw [hoff_bv]; omega) =
-      wmem[off]'(by omega) := by congr 1
-  rw [hw] at h1
-  simpa [rdU8, List.getElem?_eq_getElem (by omega : off < wmem.length)] using h1
-
-/-- Direct `loadVal` helper for `u16` at `memBase + BitVec.ofNat 64 off` inside `wasmMemBytes`. -/
-public theorem load_wmem_u16_at {memBase addr : BitVec 64} {wmem : List UInt8} {off : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hoff : off + 2 ≤ wmem.length) (hwlen : wmem.length < 2 ^ 64)
-    (haddr : addr = memBase + BitVec.ofNat 64 off)
-    (hm : (wasmMemBytes memBase wmem ⋆ R) m) :
-    loadVal m i16 addr = some (BitVec.ofNat 16 (rdU16At wmem off).toNat) := by
-  subst haddr
-  have h2 : (wmem.drop off).take 2 =
-      [wmem[off]'(by omega), wmem[off + 1]'(by omega)] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hm' : (Eq ([wmem[off]'(by omega), wmem[off + 1]'(by omega)].At
-        (memBase + BitVec.ofNat 64 off)) ⋆
-      ((Eq ((wmem.take off).At memBase) ⋆
-        Eq ((wmem.drop (off + 2)).At (memBase + BitVec.ofNat 64 (off + 2)))) ⋆ R)) m := by
-    unfold wasmMemBytes at hm
-    rw [bytes_split3_gen (len := 2) hoff (by omega), h2] at hm
-    framecalc
-  have hld := Mem.loadInt_sep _ (memBase + BitVec.ofNat 64 off) 2 _ m hm' (by simp) (by decide)
-  change m.loadInt (memBase + BitVec.ofNat 64 off) i16.bytes =
-    some (Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega)]) at hld
-  simp only [loadVal, hld, Option.bind_some, i16, ofBits]
-  congr 1
-  apply BitVec.eq_of_toNat_eq
-  have hof : Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega)] =
-      ((wmem[off]'(by omega)).toNat + 256 * (wmem[off + 1]'(by omega)).toNat : Nat) := by
-    simp [Int.ofBytes]; omega
-  rw [hof, BitVec.toNat_ofInt, BitVec.toNat_ofNat]
-  unfold rdU16At rdU8
-  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    Option.getD_some, Option.getD_some, BitVec.toNat_ofNat]
-  have h0 := (wmem[off]'(by omega)).toNat_lt
-  have h1 := (wmem[off + 1]'(by omega)).toNat_lt
-  simp [Nat.mod_eq_of_lt (by omega :
-    (wmem[off]'(by omega)).toNat + 256 * (wmem[off + 1]'(by omega)).toNat < 2 ^ 16),
-    Nat.mod_eq_of_lt (by omega :
-    (wmem[off]'(by omega)).toNat + 256 * (wmem[off + 1]'(by omega)).toNat < 2 ^ 32)]
-  omega
-
-/-- Direct `loadVal` helper for `u32` at `memBase + BitVec.ofNat 64 off` inside `wasmMemBytes`. -/
-public theorem load_wmem_u32_at {memBase addr : BitVec 64} {wmem : List UInt8} {off : Nat}
-    {R : Mem 64 → Prop} {m : Mem 64} (hoff : off + 4 ≤ wmem.length) (hwlen : wmem.length < 2 ^ 64)
-    (haddr : addr = memBase + BitVec.ofNat 64 off)
-    (hm : (wasmMemBytes memBase wmem ⋆ R) m) :
-    loadVal m i32 addr = some (rdU32At wmem off) := by
-  subst haddr
-  have h4 : (wmem.drop off).take 4 =
-      [wmem[off]'(by omega), wmem[off + 1]'(by omega),
-       wmem[off + 2]'(by omega), wmem[off + 3]'(by omega)] := by
-    rw [List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons,
-      List.drop_eq_getElem_cons (by omega), List.take_succ_cons, List.take_zero]
-  have hm' : (Eq ([wmem[off]'(by omega), wmem[off + 1]'(by omega),
-        wmem[off + 2]'(by omega), wmem[off + 3]'(by omega)].At
-        (memBase + BitVec.ofNat 64 off)) ⋆
-      ((Eq ((wmem.take off).At memBase) ⋆
-        Eq ((wmem.drop (off + 4)).At (memBase + BitVec.ofNat 64 (off + 4)))) ⋆ R)) m := by
-    unfold wasmMemBytes at hm
-    rw [bytes_split3_gen (len := 4) hoff (by omega), h4] at hm
-    framecalc
-  have hld := Mem.loadInt_sep _ (memBase + BitVec.ofNat 64 off) 4 _ m hm' (by simp) (by decide)
-  change m.loadInt (memBase + BitVec.ofNat 64 off) i32.bytes =
-    some (Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega),
-      wmem[off + 2]'(by omega), wmem[off + 3]'(by omega)]) at hld
-  simp only [loadVal, hld, Option.bind_some, i32, ofBits]
-  congr 1
-  apply BitVec.eq_of_toNat_eq
-  have hof : Int.ofBytes [wmem[off]'(by omega), wmem[off + 1]'(by omega),
-      wmem[off + 2]'(by omega), wmem[off + 3]'(by omega)] =
-      ((wmem[off]'(by omega)).toNat + 256 * (wmem[off + 1]'(by omega)).toNat +
-       65536 * (wmem[off + 2]'(by omega)).toNat +
-       16777216 * (wmem[off + 3]'(by omega)).toNat : Nat) := by
-    simp [Int.ofBytes]; omega
-  rw [hof, BitVec.toNat_ofInt]
-  unfold rdU32At rdU8
-  rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega),
-    Option.getD_some, Option.getD_some, Option.getD_some, Option.getD_some, BitVec.toNat_ofNat]
-  have h0 := (wmem[off]'(by omega)).toNat_lt
-  have h1 := (wmem[off + 1]'(by omega)).toNat_lt
-  have h2 := (wmem[off + 2]'(by omega)).toNat_lt
-  have h3 := (wmem[off + 3]'(by omega)).toNat_lt
-  simp [Nat.mod_eq_of_lt (by omega :
-    (wmem[off]'(by omega)).toNat + 256 * (wmem[off + 1]'(by omega)).toNat +
-    65536 * (wmem[off + 2]'(by omega)).toNat +
-    16777216 * (wmem[off + 3]'(by omega)).toNat < 2 ^ 32)]
-  omega
-
 /-! ## 3. `XgHdrInv` Projections & `SearchPrepMem` Framing Adapters -/
 
 public theorem XgHdrInv.toSparse {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
     (hx : XgHdrInv F0 F_cur hp h ext vs) : SearchSparseInv F0 h vs :=
   ⟨F_cur, hx.inv⟩
-
-public theorem XgHdrInv.arenaOk {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
-    {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
-    (hx : XgHdrInv F0 F_cur hp h ext vs) : ArenaOk h vs.arena where
-  len_le := hx.bounds.dense.arena_len_le
-  cap := hx.lens .arena (by decide)
-  cap_lt := by
-    have hlt := hx.bounds.dense.arena_cap_lt
-    unfold dimacsBound at hlt
-    omega
 
 public theorem XgHdrInv.watchHdrBounds {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -1070,21 +758,7 @@ public theorem XgHdrInv.watchLevel0ValsSound {F0 : CNF Nat} {F_cur : List (List 
 public theorem preprocessArrs_has_watchBase : watchBaseArrs ⊆ preprocessArrs := by decide
 public theorem preprocessArrs_has_hasTernary : hasTernaryArrs ⊆ preprocessArrs := by decide
 public theorem preprocessArrs_has_mark : ArrayFieldTag.mark ∈ preprocessArrs := by decide
-private theorem preprocessArrs_has_arena : ArrayFieldTag.arena ∈ preprocessArrs := by decide
 public theorem preprocessArrs_has_values : ArrayFieldTag.values ∈ preprocessArrs := by decide
-
-/-- Reframe `SearchPrepMem` to carve out `h.arena` for `kissat_arena_next`. -/
-private theorem searchPrepMem_carve_arena (hp : BitVec 64) (h : FullHdr)
-    (ext : List (BitVec 64)) (vs : ArrVals) :
-    SearchPrepMem hp h ext vs =
-      (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
-        (array64 (hp - 2304#64) ext ⋆
-          ArrSet h (preprocessArrs.erase .arena) vs ⋆ swpSchedRegion h)) := by
-  unfold SearchPrepMem
-  rw [ArrSet.extract (a := .arena) preprocessArrs_has_arena,
-    show arrAtom h .arena vs = array (t := i32) h.arena vs.arena from rfl]
-  funext m; apply propext
-  exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 /-- Reframe `SearchPrepMem` to carve out `h.mark` for `vg_clear_marks` / mark toggling. -/
 public theorem searchPrepMem_carve_mark (hp : BitVec 64) (h : FullHdr)
@@ -1098,60 +772,6 @@ public theorem searchPrepMem_carve_mark (hp : BitVec 64) (h : FullHdr)
     show arrAtom h .mark vs = array (t := i8) h.mark vs.mark from rfl]
   funext m; apply propext
   exact ⟨fun hm => by framecalc, fun hm => by framecalc⟩
-
-/-- Restore `SearchPrepMem` after updating only `vs.mark` to `mrk'`. -/
-public theorem searchPrepMem_set_mark {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {mrk' : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (array (t := i8) h.mark mrk' ⋆
-      (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
-        ArrSet h (preprocessArrs.erase .mark) vs ⋆ swpSchedRegion h ⋆ R)) m) :
-    (SearchPrepMem hp h ext (vs.set .mark mrk') ⋆ R) m := by
-  have hrest : ArrSet h (preprocessArrs.erase .mark) vs =
-      ArrSet h (preprocessArrs.erase .mark) (vs.set .mark mrk') := by arr_congr
-  rw [searchPrepMem_carve_mark, show (vs.set .mark mrk').mark = mrk' from rfl, ← hrest]
-  framecalc
-
-/-- Read-only `kissat_arena_next` invocation under `SearchPrepMem hp h ext vs ⋆ R`. -/
-private theorem prep_arenaNext_call {Γ : Env}
-    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
-    {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals} (hx : XgHdrInv F0 F_cur hp h ext vs)
-    {cref : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (SearchPrepMem hp h ext vs ⋆ R) m) :
-    Γ "kissat_arena_next" [i64, i32] [i32] (hp, cref, ()) m
-      (fun r m' => r = (BitVec.ofNat 32 (arenaNextOff vs.arena h.arena_len.toNat cref.toNat), ()) ∧
-        m' = m)
-      (fun _ _ _ _ => False) := by
-  refine hNext (hp, cref, ()) m _ _ ⟨h, vs.arena,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆
-      swpSchedRegion h ⋆ R),
-    XgHdrInv.arenaOk hx, ?_, ⟨rfl, rfl⟩⟩
-  rw [searchPrepMem_carve_arena] at hm
-  framecalc
-
-/-- Read-only `kissat_arena_next` invocation under `SearchSparseInv` (without `F_cur`). -/
-private theorem prep_arenaNext_call_sparse {Γ : Env}
-    (hNext : Γ.Has "kissat_arena_next" arenaNextSpec)
-    {F0 : CNF Nat} {hp : BitVec 64} {h : FullHdr}
-    {ext : List (BitVec 64)} {vs : ArrVals}
-    (hb : SearchHdrBounds h) (hl : ArrLensOk h preprocessArrs vs)
-    (_hsp : SearchSparseInv F0 h vs)
-    {cref : BitVec 32} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (SearchPrepMem hp h ext vs ⋆ R) m) :
-    Γ "kissat_arena_next" [i64, i32] [i32] (hp, cref, ()) m
-      (fun r m' => r = (BitVec.ofNat 32 (arenaNextOff vs.arena h.arena_len.toNat cref.toNat), ()) ∧
-        m' = m)
-      (fun _ _ _ _ => False) := by
-  have haOk : ArenaOk h vs.arena :=
-    { len_le := hb.dense.arena_len_le
-      cap := hl .arena (by decide)
-      cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
-  refine hNext (hp, cref, ()) m _ _ ⟨h, vs.arena,
-    (array64 (hp - 2304#64) ext ⋆ ArrSet h (preprocessArrs.erase .arena) vs ⋆
-      swpSchedRegion h ⋆ R),
-    haOk, ?_, ⟨rfl, rfl⟩⟩
-  rw [searchPrepMem_carve_arena] at hm
-  framecalc
 
 /-- Read-only `kissat_has_binary` invocation under `SearchPrepMem hp h ext vs ⋆ R`. -/
 public theorem prep_hasBinary_call {Γ : Env}
@@ -1241,12 +861,6 @@ public theorem bv64_mul2_nat (a : BitVec 64) (h : 2 * a.toNat < 2 ^ 64) :
 public theorem bv64_mul4_nat (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
     (a * 4).toNat = a.toNat * 4 := by wnf_omega
 
-public theorem bv64_mul4_div4 (a : BitVec 64) (h : a.toNat < 2 ^ 61) :
-    (a * 4).toNat / 4 = a.toNat := by wnf_omega
-
-public theorem bv64_mul4_lit (a : Nat) :
-    BitVec.ofNat 64 a * 4#64 = BitVec.ofNat 64 (4 * a) := by wnf_omega
-
 public theorem bv64_rec_eq (baseOff b : BitVec 64)
     (h : baseOff.toNat + 32 * b.toNat < 2 ^ 64) :
     (baseOff + b * 32).toNat = baseOff.toNat + 32 * b.toNat := by wnf_omega
@@ -1283,59 +897,26 @@ public theorem xorVarsSound_of_mrkZero {F_cur : List (List Nat)} {mv : Nat}
   have h1 := hxor α hα
   cases h2 : xorEvalVars α ovs <;> simpa [hz, h2] using h1
 
-public theorem lt_of_ult_true {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ult, decide_eq_true_eq] using h
+/-- Opaque proposition wrapper preventing `Grind.Sym` from substituting cut continuations. -/
+public structure OpaqueEq {α : Type} (a b : α) : Prop where
+  eq : a = b
 
-public theorem le_of_ult_false {w : Nat} {a b : BitVec w} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := by
-  simpa only [BitVec.ult, decide_eq_false_iff_not, Nat.not_lt] using h
+public theorem wp_slice_opaque {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {α : Type} {f : α → Expr Val Cont rs} {e : Expr Val Cont rs} {k0 : α}
+    (heq : e = f k0) (h : ∀ k : α, OpaqueEq k k0 → wp Γ Q X (f k) m) : wp Γ Q X e m :=
+  heq ▸ h k0 ⟨rfl⟩
 
-public theorem le_of_ule_true {w : Nat} {a b : BitVec w} (h : BitVec.ule a b = true) :
-    a.toNat ≤ b.toNat := by
-  simpa only [BitVec.ule, decide_eq_true_eq] using h
+public theorem wp_slice_opaque2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {α β : Type} {f : α → β → Expr Val Cont rs} {e : Expr Val Cont rs}
+    {k1 : α} {k2 : β} (heq : e = f k1 k2)
+    (h : ∀ a b, OpaqueEq a k1 → OpaqueEq b k2 → wp Γ Q X (f a b) m) : wp Γ Q X e m :=
+  heq ▸ h k1 k2 ⟨rfl⟩ ⟨rfl⟩
 
-public theorem lt_of_ule_false {w : Nat} {a b : BitVec w} (h : BitVec.ule b a = false) :
-    a.toNat < b.toNat := by
-  simpa only [BitVec.ule, decide_eq_false_iff_not, Nat.not_le] using h
-
-private theorem hdr_load_of_wp {m : Mem 64} {addr expected : BitVec 64}
-    (hwp : wp (rs := [i64]) (fun _ _ _ _ _ _ _ => False) (fun (v, ()) _ => v = expected)
-      (fun _ _ _ _ => False) (.load i64 (.imm addr) (fun v => .ret (.var v, ()))) m) :
-    loadVal m i64 addr = some expected := by
-  rw [wp_load, Arg.val_imm] at hwp
-  rcases hwp with ⟨v, hv, hret⟩
-  rw [wp_ret] at hret; dsimp only [vals, Arg.val] at hret
-  exact hret ▸ hv
-
-public theorem hdr_load_alen (h : FullHdr) (hp : BitVec 64) :
-    loadVal (h.At hp) i64 (hp + 48#64) = some h.arena_len :=
-  hdr_load_of_wp <| by
-    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-    sym => fsteps; ftactic => rfl
-
-public theorem hdr_load_vals (h : FullHdr) (hp : BitVec 64) :
-    loadVal (h.At hp) i64 (hp + 64#64) = some h.values :=
-  hdr_load_of_wp <| by
-    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-    sym => fsteps; ftactic => rfl
-
-public theorem hdr_load_mark (h : FullHdr) (hp : BitVec 64) :
-    loadVal (h.At hp) i64 (hp + 72#64) = some h.mark :=
-  hdr_load_of_wp <| by
-    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-    sym => fsteps; ftactic => rfl
-
-public theorem hdr_load_arena (h : FullHdr) (hp : BitVec 64) :
-    loadVal (h.At hp) i64 (hp + 112#64) = some h.arena :=
-  hdr_load_of_wp <| by
-    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-    sym => fsteps; ftactic => rfl
-
-public theorem hdr_load_cv (h : FullHdr) (hp : BitVec 64) :
-    loadVal (h.At hp) i64 (hp + 776#64) = some h.cur_vars :=
-  hdr_load_of_wp <| by
-    have : (Eq (h.At hp) ⋆ emp) (h.At hp) := by rw [sep_emp]
-    sym => fsteps; ftactic => rfl
+public theorem wp_slice_opaque3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {α β γ : Type} {f : α → β → γ → Expr Val Cont rs} {e : Expr Val Cont rs}
+    {k1 : α} {k2 : β} {k3 : γ} (heq : e = f k1 k2 k3)
+    (h : ∀ a b c, OpaqueEq a k1 → OpaqueEq b k2 → OpaqueEq c k3 → wp Γ Q X (f a b c) m) :
+    wp Γ Q X e m :=
+  heq ▸ h k1 k2 k3 ⟨rfl⟩ ⟨rfl⟩ ⟨rfl⟩
 
 end LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm
