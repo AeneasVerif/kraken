@@ -659,6 +659,22 @@ private partial def requireLValEnclosingLive (ctx : MoveCheckCtx) (env : MoveEnv
           (some ctx.sym) ctx.enclosingClass? ctx.thisIsConst then
         requireAccessKeyLive ctx env k (checkSubobjs := false)
 
+/-- Update pointer/span alias tracking for compound `+=`/`-=` or `++`/`--` on local `nm`,
+routing reference locals (`T * &`) through `updateRefPointeeAliasMap` so pointees stay sound. -/
+private def updatePtrOrSpanArithAliasMap (ctx : MoveCheckCtx) (am : MoveAliasMap)
+    (nm : String) (op : BinOp) (rhs : CppExpr) : MoveAliasMap :=
+  if isPtrOrSpanLocal ctx.localTys nm then
+    match ctx.localTys.get? nm with
+    | some lty =>
+      let rhsExpr := CppExpr.binary op (.var nm) rhs
+      if lty.isAnyRef then
+        updateRefPointeeAliasMap ctx.localTys ctx.addrTakenLocals am lty nm rhsExpr
+      else
+        updateAliasMapForExprInit ctx.sym ctx.localTys am lty nm rhsExpr
+          ctx.enclosingClass? ctx.thisIsConst
+    | none => am
+  else am
+
 mutual
   private partial def checkAccessBaseSubexprs (ctx : MoveCheckCtx) (env : MoveEnv) (e : CppExpr) :
       Except String (MoveEnv × MoveAliasMap) := do
@@ -1329,11 +1345,7 @@ mutual
         (.var nm) true rhs ctx.aliasMap
       let (env1, am1) ← checkMoveExpr ctx env false rhs
       let am' :=
-        if (op == .add || op == .sub) && isPtrOrSpanLocal ctx.localTys nm then
-          match ctx.localTys.get? nm with
-          | some lty =>
-            updateAliasMapForExprInit ctx.sym ctx.localTys am1 lty nm (.binary op (.var nm) rhs)
-          | none => am1
+        if op == .add || op == .sub then updatePtrOrSpanArithAliasMap ctx am1 nm op rhs
         else am1
       pure ({ ctx with aliasMap := am' }, env1, true)
     | .assign lv op? rhs =>
@@ -1367,14 +1379,8 @@ mutual
       let (env1, am1) ← checkMoveLValRead ctx env lv
       let am' := match lv with
         | .var nm =>
-          if isPtrOrSpanLocal ctx.localTys nm then
-            match ctx.localTys.get? nm with
-            | some lty =>
-              let op := if isInc then BinOp.add else BinOp.sub
-              updateAliasMapForExprInit ctx.sym ctx.localTys am1 lty nm
-                (.binary op (.var nm) (.intLit 1 .ll true))
-            | none => am1
-          else am1
+          let op := if isInc then BinOp.add else BinOp.sub
+          updatePtrOrSpanArithAliasMap ctx am1 nm op (.intLit 1 .ll true)
         | _ =>
           updateIndirectAliasMapForAssign ctx.sym ctx.enclosingClass? ctx.thisIsConst
             ctx.localTys ctx.addrTakenLocals am1 lv none
