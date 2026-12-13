@@ -15,7 +15,6 @@ Proves `crp_int_mul_slices_wp` (`<= std3`, `0` sorry).
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

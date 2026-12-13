@@ -23,7 +23,6 @@ Proves `frat_u64_gcd_wp`, `frat_i64_add_wp`, `frat_i64_mul_wp`, and `frat_i64_po
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 

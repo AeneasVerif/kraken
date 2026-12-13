@@ -24,7 +24,6 @@ canonical `framecalc.check true`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -35,7 +34,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
 open LeanQbe.T.Examples.Kissat.Src.Kitten
-
 
 /-! ## 1. Main DFS Loop WP Proof -/
 

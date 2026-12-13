@@ -20,7 +20,6 @@ modular per-frame / per-opcode step lemmas used by `bare_vm_exec_wp` in `ProofsE
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 

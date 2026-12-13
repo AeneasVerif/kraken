@@ -25,7 +25,6 @@ bottom-up merge-sort, zero-cancellation, and SWAR multiply-accumulate functions 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.BvPoly
 

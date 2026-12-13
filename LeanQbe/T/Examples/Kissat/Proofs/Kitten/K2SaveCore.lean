@@ -25,7 +25,6 @@ split from `kitten_save_core_to_top.lean` under canonical `framecalc.check true`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -744,7 +743,6 @@ public theorem ksc_ant_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           ftactic => exact hExit sp ar m_i hdi (by omega) hm_i
 
 /-! ## 3. Main DFS Loop (`ksc_dfs_loop_wp`) & `kitten_save_core_to_top_wp` -/
-
 
 public theorem ksc_dfs_inv_emit_core {E : KittenSub} {ks : KittenState}
     {top_end core_cnt sp_m2 wr dc : BitVec 32} {clSz ar : List (BitVec 32)}

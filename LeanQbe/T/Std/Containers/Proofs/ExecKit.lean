@@ -35,8 +35,6 @@ harnesses shared across `Proofs/{BitSetBase,BitSet,RingBuf,BinaryHeap}`:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Std.Containers.Proofs.ExecKit
 
@@ -49,7 +47,6 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
 local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.u64ToLeBytes)
-
 
 /-! ## 1. `BitVec 64` Word-Offset Arithmetic, List Indexing, & Module Helpers -/
 

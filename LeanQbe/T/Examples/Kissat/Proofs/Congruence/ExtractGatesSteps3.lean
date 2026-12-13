@@ -36,7 +36,6 @@ Small-footprint FrameCalc proofs (`0` `FullMem`, `0` `Proof.*`) for Pass 3:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 

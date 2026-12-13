@@ -21,7 +21,6 @@ import Kraken.Mem
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -1312,10 +1311,11 @@ public theorem memRel_bvCoi_transfer {mc : CellKind} (hmc : mc = .optPtr 2 true 
   have hm1_r3 : (region (marksPtr₁ + BitVec.ofNat 64 marks.length)
         ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)) ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ bytes (ρ₁.base 2) preBs ⋆
-        array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by fperm hm1_r2
+        array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by
+    dsimp only [bytes] at hm1_r2 ⊢; fperm hm1_r2
   obtain ⟨tailBs, htail_len, hm1_r4⟩ := region_sep_elim hm1_r3
   have htr := memRel_bvCoiBytes_transfer (hdr₁ := hdr₁) hmc hvp hsz1 hm hp_len hpre_len haig_ge
-    hmptr htail_len haig_end (by fperm hm1_r4)
+    hmptr htail_len haig_end (by dsimp only [bytes] at hm1_r4 ⊢; fperm hm1_r4)
   dsimp only at htr
   let oA := aigPtr₁.toNat - (ρ₁.base 2).toNat
   have hoA_le : oA ≤ ρ₁.size 2 := by dsimp only [oA]; omega

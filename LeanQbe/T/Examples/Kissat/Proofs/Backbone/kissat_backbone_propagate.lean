@@ -612,7 +612,6 @@ private theorem bb_prop_after_step
     · fsteps_nogrp
 
 section
-set_option framecalc.foldPk true
 
 private theorem bb_prop_bin_push_grp
     {Γ : Env} {Q : Post [.bool]} {X : XPost} {F_cur : List (List Nat)} {h : FullHdr}

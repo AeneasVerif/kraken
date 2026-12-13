@@ -43,7 +43,6 @@ for shared BvPoly/DAG helpers and `cpc_bv_check_poly_match_wp`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 

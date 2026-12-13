@@ -33,7 +33,6 @@ and segment cert `c0ArenaSegCert : SegCert Spec.Slab.allocSpecs c0_arena_fns Spe
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Arena
 
@@ -96,7 +95,6 @@ private theorem arenaClampCap_mid {req : BitVec 64} (h1 : ¬ req.toNat < 64)
   dsimp only
   have hmax : (0xFFFFFFFFFFFFFFC0#64 : BitVec 64).toNat = 0xFFFFFFFFFFFFFFC0 := by decide
   rw [ite_eq_right (by rw [BitVec.lt_def, hmax]; exact h2)]
-
 
 /-- WP soundness proof for `c0_arena_init`. -/
 theorem c0_arena_init_wp (Γ : Env) :

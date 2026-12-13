@@ -28,7 +28,6 @@ set_option linter.unusedVariables true
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
@@ -330,7 +329,7 @@ private theorem fb_phase2_large_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                       have hu1_toNat : (u1 + 1#32).toNat = u1.toNat + 1 :=
                         fb_add1_toNat hu_lt_v24 (by omega)
                       let tv := tmk[lit_k.toNat / 2]'htm_lk
-                      have htv_le : tv.toNat ≤ nv.toNat := by dsimp only [tv]; omega
+                      have htv_le : tv.toNat ≤ nv.toNat := by dsimp only [tv, lit_k]; grind
                       exact ⟨pk, fb_large_push_meta hcv_le hmax_lt htm_lk hnv_cv htreg hlit_lt
                         hlit_get htz_ne htv_le hu_lt_v24 hv24 (by rw [hu1_toNat]; omega)
                         hlen_pk hpk hs, by framecalc⟩

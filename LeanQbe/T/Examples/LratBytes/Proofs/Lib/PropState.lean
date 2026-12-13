@@ -22,7 +22,6 @@ shared across `lb_rup_check`, `lb_rat_check`, and `lb_rat_exhaustive`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.LratBytes
 

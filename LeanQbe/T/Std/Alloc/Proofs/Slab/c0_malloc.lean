@@ -21,7 +21,6 @@ Verifies `c0_malloc_body` against `c0MallocSpec` (`Γ`-parametric in `c0_size_to
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 

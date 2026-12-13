@@ -19,7 +19,6 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
 
@@ -1523,6 +1522,7 @@ private theorem commit_post_flt_large_wp (Γ : Env) (F : ElimExtraFrame) (hF : E
       ftactic =>
         rename_i mS0 arS0 harS0 hpk_len hmS0
         unfocus_slice at hmS0
+        dsimp only [SetLens.set, arrSetLens, id] at hmS0
         rw [wsAt_eq_arrSet hA bveCommitArrs bveCommitArrs_nodup] at hmS0
         have harS0_len : arS0.length = h0.arena_cap.toNat := hpk_len.trans harA_len
         have harA_0 : arA[hL.arena_len.toNat] = arenaHdrWord 0#32 false := by

@@ -33,7 +33,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
@@ -673,7 +672,6 @@ public theorem facSetQStamp_arrLensOk {h h' : FullHdr} {vs : ArrVals}
     ArrLensOk h' factorAllArrs (vs.set .q_stamp qs) :=
   arrLensOk_set (arrLensOk_congr_hdr hcfg hlen) .q_stamp qs
     (hqs.trans (expectedArrLen_congr_hdr hcfg .q_stamp).symm)
-
 
 public theorem fac_conn_post {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {hp : BitVec 64}

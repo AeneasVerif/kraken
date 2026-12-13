@@ -35,7 +35,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
@@ -1211,7 +1210,6 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hcur_ge2 : 2 ≤ cur_qn.toNat := by assumption
             have hstep_lt : step.toNat < sc.toNat := by assumption
             clear hm'_cl
-            rw [hlmp, hscp, hscc]
             have h_sb_lt' : sc.toNat + step.toNat - 1 < vs_e.scratch_buf.length := by
               rw [← h_sb_idx]; exact h_sb_lt
             have hidx_nat : sc.toNat + step.toNat - 1 = sc.toNat + (step.toNat - 1) := by
@@ -1221,8 +1219,9 @@ private theorem tryLitStepLoop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hrow_d : vs_e.scratch_buf[sc.toNat + step.toNat - 1]'h_sb_lt' =
                 vs_e.scratch_buf[sc.toNat + (step.toNat - 1)]?.getD 0#32 := by
               simp only [hidx_nat, List.getElem?_eq_getElem h_sb_lt2, Option.getD]
+            rw [hrow_d, hlmp, hscp, hscc]
             exact tryLitStepBody_wp hScan hPick hFilter h_is_ant0 hsc_def hsc_pos hsc_le hf0
-              hinit hstep_lt hcur_ge2 hcur_qn hrow_d hcnt_e hInv
+              hinit hstep_lt hcur_ge2 hcur_qn rfl hcnt_e hInv
               (fun b s cq bk br h_x vs_x m_x hx =>
                 hJs (b, s, cq, bk, br, h_x, vs_x) m_x hx)
               (fun b s cq bk br h_x vs_x m_x hmeas hcq hcnt_x hx =>

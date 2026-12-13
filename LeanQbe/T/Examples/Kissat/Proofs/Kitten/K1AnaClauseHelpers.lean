@@ -21,7 +21,6 @@ Contains `K1AnaMem`, `k1_ana_mark`, `k1_ana_mark_vlvl0`, and pure invariant lemm
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
@@ -934,6 +933,5 @@ public theorem k1_anaPrefix_nant_le {E : KittenSub} {skip : BitVec 32} {ks0 : Ki
   | 0 => hle
   | n + 1 => k1_anaLit_nant_le hac (k1_anaPrefix_shapes hsh n)
       (k1_anaPrefix_nant_le hac hsh hle n)
-
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

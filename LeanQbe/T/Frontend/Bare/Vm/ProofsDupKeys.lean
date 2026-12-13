@@ -25,7 +25,6 @@ wire-slice comparator, bottom-up merge-sort, and duplicate-key checker functions
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 

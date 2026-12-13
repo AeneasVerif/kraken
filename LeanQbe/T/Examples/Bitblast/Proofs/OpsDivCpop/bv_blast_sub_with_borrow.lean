@@ -24,7 +24,6 @@ Proves `bv_blast_sub_with_borrow_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsDivCpop

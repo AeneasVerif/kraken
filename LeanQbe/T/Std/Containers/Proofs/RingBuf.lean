@@ -33,7 +33,6 @@ Also exports shared byte/array/ops/`Spec6At` layout helpers reused by `Proofs.Bi
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.RingBuf
 
@@ -49,7 +48,6 @@ local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.
 open LeanQbe.T.Std.Containers.Spec.RingBuf
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
-
 
 /-! ## 2. `RingBuf.At` Frame Helpers & Primitives (`c0_ring_init` .. `c0_ring_pop_back`) -/
 

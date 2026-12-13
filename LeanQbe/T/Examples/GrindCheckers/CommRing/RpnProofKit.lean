@@ -26,7 +26,6 @@ Consolidates duplicated pure state-transition lemmas and WP proofs across
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

@@ -33,7 +33,6 @@ reusing verified `bnBitwiseSpec`, `bnShlSpec`, and `bnShrSpec`.
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.BigNum.LeanNat.Proofs
 

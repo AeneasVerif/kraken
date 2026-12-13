@@ -18,7 +18,6 @@ and the double-reversal segment of `kissat_shrink_and_minimize_impl`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 

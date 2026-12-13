@@ -31,7 +31,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
@@ -248,10 +247,6 @@ private theorem ded_p1_wp (Γ : Env)
               have hlvl0 : (vs.level[implied.toNat / 2]?.getD 0#32).toNat = 0 := by
                 rw [List.getElem?_eq_getElem himp_lvl, Option.getD_some]; simp at hle0; omega
               exact ⟨vs.mark, vs.work_stk1, hq0, Or.inl hlvl0, by simpa only [sep_assoc] using hm⟩
-          · ftactic =>
-              have hge : ¬(implied >>> (1 : BitVec 32)).toNat % 2 ^ 64 < h.cur_vars.toNat := by
-                assumption
-              rw [hv_div'] at hge; omega
     · ftactic =>
         have himp_eq : implied = 0xFFFFFFFF#32 := by assumption
         have hcf := hconfl himp_eq

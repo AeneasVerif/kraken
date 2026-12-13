@@ -38,7 +38,6 @@ and segment certificate `c0VecSegCert : SegCert Spec.Slab.allocSpecs c0_vec_fns 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.Vec
 
@@ -262,7 +261,6 @@ private theorem vec_idx_split {v buf idx : BitVec 64} {cap bufCap : Nat} {xs : L
   unfold Vec.At at hm
   rw [ite_eq_right hb, array64_split_idx buf xs idx.toNat hlt, ← hmul_eq] at hm
   exact ⟨hb, hmul_eq, by fperm hm⟩
-
 
 /-! ## 2. Function WP Proofs -/
 

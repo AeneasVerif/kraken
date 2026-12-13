@@ -20,7 +20,6 @@ Defines shared index-arithmetic helpers, uniform BV unary/binary rewriter specs 
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 

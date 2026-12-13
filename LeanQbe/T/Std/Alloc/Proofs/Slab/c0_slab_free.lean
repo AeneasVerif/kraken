@@ -28,7 +28,6 @@ Verifies `c0_slab_free_body` against `c0SlabFreeSpec` (`Γ`-parametric, `frameca
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Slab
 

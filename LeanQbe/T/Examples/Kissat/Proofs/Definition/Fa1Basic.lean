@@ -22,7 +22,6 @@ across the DFa1 FrameCalc proofs (`0` `Proof.*` imports, `0` `Src.*` imports, `0
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
 

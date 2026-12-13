@@ -22,7 +22,6 @@ Exports all `5` predicate/boolean contracts (`rwOptEqSpec`, `rwOptUltLsbSpec`, `
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.Rewrite
 

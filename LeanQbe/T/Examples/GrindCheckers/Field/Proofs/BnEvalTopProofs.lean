@@ -29,7 +29,6 @@ loop theorem `frat_bn_eval_expr_wp`, and proves the arbitrary-precision Mode-0 f
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Field.Proofs
 

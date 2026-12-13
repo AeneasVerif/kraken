@@ -23,7 +23,6 @@ ROM validation functions of `barevm_module` directly against `Bare.Rom.decodeRom
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 

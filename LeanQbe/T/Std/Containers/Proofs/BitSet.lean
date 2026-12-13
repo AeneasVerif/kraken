@@ -32,7 +32,6 @@ Kernel-checked (`set_option framecalc.check true`, `<= std3`) weakest-preconditi
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Containers.Proofs.BitSet
 
@@ -48,7 +47,6 @@ local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.
 open LeanQbe.T.Std.Containers.Spec.BitSet
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit
-
 
 /-! ## 1. `exec` Loop Prefix Invariants & Word-Tail Frame Helpers -/
 

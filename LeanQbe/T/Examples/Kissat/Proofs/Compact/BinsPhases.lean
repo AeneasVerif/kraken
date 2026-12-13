@@ -19,7 +19,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
@@ -175,7 +174,6 @@ private def BinsPLoopBox (hp : BitVec 64) (h : FullHdr) (wuL : BitVec 64)
   Expr.jump Js.fst (Arg.var p_23.fst, Arg.var p.fst, Arg.var p_23.snd.snd.fst, ())))
   (binsPostPExpr Val Cont h l off64 end64 p_23.fst p_23.snd.snd.fst wvecP wstkP J1)) Blocks.nil)
   fun Js => Expr.jump Js.fst (Arg.var kept, Arg.var off64, Arg.var off64, ())
-
 
 /-! ## 1. Arithmetic, BitVec & Separation-Logic Micro-Helpers -/
 
@@ -967,6 +965,5 @@ public theorem kissat_compact_binaries_ploop {Γ : Env} {Q : Post []} {X : XPost
             hmx hwc hwl_le hwvL hlayL hl_lt hoff64 hend64 hbd_l hq_ge
             (hp_eq ▸ _hqp) hkp_bd hwsP houtP hpreP hpreL hwatL
             (bins_sep7_from_pbox hmP) hLoop1
-
 
 end LeanQbe.T.Examples.Kissat.Proofs.Compact

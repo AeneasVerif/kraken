@@ -22,7 +22,6 @@ kernels (`mul4x4`, `addMod25519`, `subMod25519`) packaged as `curve25519Unit` an
 `{mul4x4,addMod25519,subMod25519}Proc`. -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Native.Curve25519Limbs
 

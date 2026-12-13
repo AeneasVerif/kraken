@@ -30,7 +30,6 @@ Migrated `Γ`-parametric proof of `bn_nat_pow` against `bnNatPowSpec`.
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 

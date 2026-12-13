@@ -39,7 +39,6 @@ FrameCalc `<= std3` (`set_option framecalc.check true`, `0` sorry, `0` warnings,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 
@@ -1951,7 +1950,6 @@ public theorem cpc_check_sub_lfk_wp (Γ : Env)
       (by dsimp only [Arg.val]; exact hvmapPtrEq) rfl rfl rfl
       (by dsimp only [Arg.val]; exact hnvsLo)
       (by dsimp only [Arg.val]; exact hnvsHi) hm hQ
-
 
 #assert_std3 cpc_check_sub_lfk_wp
 

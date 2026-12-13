@@ -42,7 +42,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
@@ -784,6 +783,5 @@ public theorem innerLargeStepExpr_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
           (fun tk2 other repl ri vs' m' hox => hk_ovf tk2 other repl cref ri vs' m' hox)
 
 /-! ## 4. `innerLoopExpr_wp` -/
-
 
 end LeanQbe.T.Examples.Kissat.Proofs.PropSearch

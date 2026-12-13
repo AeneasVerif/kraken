@@ -16,7 +16,6 @@ Defines `intMulRowSpec15` (incorporating `crp_int_mul`'s scratch slot `15` allow
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

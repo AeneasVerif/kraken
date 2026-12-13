@@ -14,7 +14,6 @@ Proves `eval_step_op01_wp` (`op ∈ {0, 1}`) (`<= std3`, `0` sorry).
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.CommRing
 

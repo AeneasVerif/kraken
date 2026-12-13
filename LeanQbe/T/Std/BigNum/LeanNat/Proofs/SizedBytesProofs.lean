@@ -36,7 +36,6 @@ corollaries (`≤ 128 MiB`).
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.BigNum.LeanNat.Proofs
 

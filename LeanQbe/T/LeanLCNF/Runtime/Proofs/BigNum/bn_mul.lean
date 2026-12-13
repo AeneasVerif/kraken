@@ -35,7 +35,6 @@ Dispatches `bn_mul_body` across all Phase 2 fast paths:
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 

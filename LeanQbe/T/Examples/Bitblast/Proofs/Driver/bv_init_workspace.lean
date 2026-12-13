@@ -28,7 +28,6 @@ including `bvInitFitsCond` sufficiency, `ht_slots` budget loop, region partition
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Driver

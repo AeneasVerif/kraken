@@ -1549,7 +1549,9 @@ public def unhoistWpPostAtExit (g : Meta.Grind.Goal) (qFv : FVarId) (Q : Expr) :
     return cur
   return { g with mvarId := mNew }
 
-private def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
+/-- Fold post-store `pk` chains at `fsteps` / `Ws` unfocus boundaries and rebuild the Grind goal
+when local hypothesis declarations change. -/
+public def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
     GrindTacticM (Option Meta.Grind.Goal) := do
   let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
     FC.foldPkOnGoal g.mvarId .wildcard (egoal? := some g) (entryFVars? := some entryFVars)

@@ -17,7 +17,6 @@ Proves `Func.wp` (`<= std3`) for the 9 core C0 functions:
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.AC
 

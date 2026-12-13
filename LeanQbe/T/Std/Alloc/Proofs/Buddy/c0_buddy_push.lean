@@ -21,7 +21,6 @@ Verifies `c0_buddy_push_body` against `c0BuddyPushSpec` (`Γ`-parametric, `frame
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Std.Alloc.Proofs.Buddy
 

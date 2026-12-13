@@ -34,7 +34,6 @@ Combines `bv_init_workspace_carve_reloc`, `bv_eval_program_reloc`, `bv_coi_mark_
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Bitblast.DetReloc
 
@@ -233,7 +232,7 @@ private theorem bvHdr_region_to_workBytes {workPtr : BitVec 64} {avail : Nat}
     fperm hm
   obtain ⟨dataBs, hlen, hm_d⟩ := region_sep_elim hm_r
   have hm_d' : (bvHdrMem workPtr hdr ⋆ (bytes (workPtr + 128#64) dataBs ⋆ (P ⋆ R))) m := by
-    fperm hm_d
+    dsimp only [bytes] at hm_d ⊢; fperm hm_d
   have hm_hb : (bytes workPtr (bvHdrBytes hdr) ⋆
       bytes (workPtr + BitVec.ofNat 64 (bvHdrBytes hdr).length) dataBs ⋆ (P ⋆ R)) m := by
     rw [bvHdrBytes_length, show BitVec.ofNat 64 128 = 128#64 from rfl]

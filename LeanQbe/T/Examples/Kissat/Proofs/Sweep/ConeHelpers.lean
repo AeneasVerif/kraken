@@ -34,7 +34,6 @@ V2 small-footprint `ArrSet h sweepConeArrs vs` WP helpers for `kissat_sweep_add_
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep

@@ -16,7 +16,6 @@ and `orderModule_ok : ModuleOk orderEnv ordC0_module` (`<= std3`, zero `sorry`).
 -/
 
 set_option autoImplicit false
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Linarith
 

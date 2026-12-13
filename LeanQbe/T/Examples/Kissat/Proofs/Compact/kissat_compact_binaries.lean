@@ -64,7 +64,6 @@ private structure BPL1St (two_ocv : Nat) where
   l : BitVec 64
   hl : l.toNat ≤ two_ocv
 
-set_option framecalc.foldPk true in
 private theorem bins_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp old_cv : BitVec 64} {h : FullHdr} {R_p : Mem 64 → Prop} {m : Mem 64}
     {cont : Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Val i64 → Expr Val Cont []}
@@ -78,7 +77,6 @@ private theorem bins_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
     fsteps_nogrp
     ftactic => exact hcont
 
-set_option framecalc.foldPk true in
 private theorem bins_nb_store_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp kept wuL : BitVec 64} {h : FullHdr} {R_nb : Mem 64 → Prop} {mL : Mem 64}
     {cont : Expr Val Cont []}

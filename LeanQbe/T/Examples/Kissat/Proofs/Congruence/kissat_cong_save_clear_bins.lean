@@ -21,7 +21,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
@@ -35,7 +34,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 open LeanQbe.T.Examples.Kissat.Src.Congruence
-
 
 private theorem scb_modeWatchesInv_cleared {F_cur : List (List Nat)} {h : FullHdr}
     {ar wv' wstk : List (BitVec 32)} {wlen' nb_bin' oom' : BitVec 64}

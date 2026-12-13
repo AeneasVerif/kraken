@@ -38,7 +38,6 @@ Verifies: `cpc_lrat_is_ws_wp`, `cpc_lrat_skip_ws_comments_wp`, `cpc_lrat_parse_n
 -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub
 open Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64 LeanQbe.T.FC.BytesU32 LeanQbe.T.FC.Ext LeanQbe.T.Examples.Cpc.SmtLib2
@@ -1753,7 +1752,6 @@ private theorem lrat_reassemble_mark_scratch
     region_merge_of_sum (a := scr) (n := remScr) rfl (by omega) (by omega)] at hmR
   exact hmR
 
-
 public theorem rawResolvePrems?_getElem {stepIdx : Nat} {factWs : List (BitVec 32)} {prems : List
     FactId} {premTerms : List TermId} (hres : rawResolvePrems? stepIdx (decodeRawFacts factWs
     stepIdx) prems = some premTerms) (hstepLe : stepIdx ≤ factWs.length) : ∀ (pIdx : Nat) (hp :
@@ -2349,7 +2347,6 @@ public theorem lrat_mark_lt {swBv : BitVec 64} {mv totN : Nat}
       (OfNat.ofNat 3 : Nat)) = false) : 8 * totN < (swBv.toNat - 128) - 8 * ((mv + 2) / 2) := by
   rw [BitVec.ule, decide_eq_false_iff_not, hsubNat (by rw [hv2tNat]; exact hv2tLe), hmarkNat] at h2
   exact Nat.lt_of_not_le h2
-
 
 #assert_std3 lrat_wp_load_array_u64
 #assert_std3 lrat_wp_store_array_u32_loc

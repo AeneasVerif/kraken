@@ -99,7 +99,6 @@ theorem fold_pk_slice_chain (xs p0 p1 p2 : List UInt8)
   fold_pk
   rfl
 
-set_option framecalc.foldPk true in
 fc_budget 95000 in
 set_option fstep.stepBudget 4000 in
 theorem arp_safe_foldPk_compat (Γ : Env) (X : XPost) (eth len : BitVec 64)

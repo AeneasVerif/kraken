@@ -16,7 +16,6 @@ meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 /-! # Arch-Free Verified Collatz Native Procedure (`LeanQbe.T.Examples.Native.Collatz`) -/
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 namespace LeanQbe.T.Examples.Native.Collatz
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native
 open scoped LeanQbe.T.FC

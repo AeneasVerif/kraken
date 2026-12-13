@@ -17,7 +17,6 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
-set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
 open Std.Sat LeanQbe.T LeanQbe.T.FC LeanQbe.T.Examples.Kissat.Ref LeanQbe.T.Examples.Kissat.Spec
 open scoped LeanQbe.T.FC

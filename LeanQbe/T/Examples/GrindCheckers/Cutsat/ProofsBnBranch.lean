@@ -30,8 +30,6 @@ for Mode 1 (`LcnfC0BigNum`) branch-and-bound split and refutation/pop rules:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
-set_option framecalc.compactSteps true
 set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
@@ -89,7 +87,6 @@ private c0_subexpr_slice! unZeroLoopSlice from lia_unsat_bn_body at [to_loop]
 private c0_subexpr! unAfterZeroSub from lia_unsat_bn_body at [to_loop, body 0, to_jnz, jnzF]
 private c0_subexpr! unContraSub from unAfterZeroSub at [to_group, entry]
 private c0_subexpr! unPopLoadSub from unAfterZeroSub at [to_group, body 0, to_jnz, jnzF, to_load]
-
 
 private theorem mul_2add_ss_toNat (v ssBv : BitVec 64) (ss : Nat)
     (hv : v.toNat ≤ 4096) (hss : ss ≤ 66) (hssBv : ssBv.toNat = ss) :
@@ -493,7 +490,6 @@ private abbrev sbnNegCopyGroupExpr (srcPtr dstPtr d0 : BitVec 64)
       Expr.jnz (Arg.var lz.fst) (Expr.jump Jt.fst (Arg.imm 0, ()))
       (ldIdx (Arg.var srcPtr) (Arg.imm 0) fun ld0 => op2 (OpCode.xor i64) (Arg.var ld0)
         (Arg.imm 1) fun xr => Expr.jump Jt.fst (Arg.var xr.fst, ()))
-
 
 private theorem sbn_neg_copy_group_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hCopy : Γ.Has "bn_copy" bnCopySpec)

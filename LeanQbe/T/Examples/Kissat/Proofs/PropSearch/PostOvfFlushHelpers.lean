@@ -38,7 +38,6 @@ set_option autoImplicit false
 set_option framecalc.check true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
@@ -1025,7 +1024,6 @@ public theorem arrSet_pack_wvec_r {hMem h : FullHdr} {ctx : PropStaticCtx} {vs :
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp]
   rw [← hwv]
   framecalc
-
 
 private theorem bv64_add_neg_self (x : BitVec 64) : x + -x = 0#64 := by
   rw [← BitVec.sub_eq_add_neg, BitVec.sub_self]

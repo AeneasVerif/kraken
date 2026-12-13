@@ -29,7 +29,6 @@ for all `6` signed-magnitude BigNum helper functions in `ProgramBn`:
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.GrindCheckers.Cutsat
 
