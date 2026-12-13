@@ -10,6 +10,7 @@ public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.Examples.Kissat.KissatAbiCommon
 import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 
 /-!
@@ -106,26 +107,19 @@ public theorem wrap5Fuel_orRun_moduleOk {M : Module} {Γ_inner : Env}
   have hpo_n : (po bs1.length bs2.length).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
     rw [hpo, hn]; exact hfit
   have hm_reg := fiInitMem_to_regions (bs1 := bs1) (bs2 := bs2) (n := n) (by omega)
+  dsimp only [fiInitBytes] at hm_reg
   have hsp : entrySpec (canonArgs bs1.length bs2.length n)
       ((bs1 ++ bs2 ++ List.replicate n 0).At 0#64) Q (fun _ _ _ _ => False) := by
     refine ⟨bs1, bytes (fiPtr2 bs1.length) bs2, rfl, rfl, by omega, hpo_n, ?_, ?_, ?_⟩
-    · rw [hn, hpo_eq]; exact sep_cast hm_reg (by ac_rfl)
+    · rw [hn, hpo_eq]; fperm hm_reg
     · intro hbad; rw [hpo, hn] at hbad; unfold fiInnerWorkPad at hpad; omega
     · intro _ _; rw [hpo, hn, hpo_eq]; exact hInner
   exact hOk.ofModule.wp_mem hMem
     ⟨List.mem_append_left _ (List.mem_map_of_mem hMem), linkEntryEnv_entry hsp⟩
 
-private theorem lookupFn_of_mem_cast {M : Module} {fn : Fn}
-    (hnd : M.namesNodup) (hfn : fn ∈ M.fns)
-    {nm : Sym} {as rs : List Ty}
-    (hnm : fn.name = nm) (has : fn.as = as) (hrs : fn.rs = rs) :
-    lookupFn M nm as rs = some (has ▸ hrs ▸ fn.body) := by
-  subst hnm; subst has; subst hrs
-  exact lookupFn_of_mem hnd hfn
-
 /-- Frame any inner 5-argument solver `detOutcome` termination across the outer `FiHdr` + `bs2` +
 alignment-gap frame at canonical base-0 into `(Γ_in.orRun M_in)`. -/
-public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} {Γ_in : Env}
+public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} [ModuleNoStackAlloc M_in] {Γ_in : Env}
     {callee : Sym} {fnIn : Fn}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
     (hfnIn : fnIn ∈ M_in.fns)
@@ -178,7 +172,8 @@ public theorem wrap5Fuel_inner_orRun_framed {M_in : Module} {Γ_in : Env}
 /-- Generic IR-level wrapper framing theorem: `detOutcome` of `linkEntry M entry ext` at base-0
 matches inner `detOutcome M_in fnIn` at `(16, fiInnerWorkPtr len1 len2, cap)` while preserving
 `F_outer` untouched. -/
-public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
+public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module}
+    [ModuleNoStackAlloc M_in] [ModuleNoStackAlloc M] {Γ_in : Env}
     {entryNm callee : Sym} {fnIn : Fn}
     {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
@@ -232,6 +227,8 @@ public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
   have hwp := hwp_of bs1 bs2 n (fun r m' => r = (hrsIn ▸ inner.1 : Tup Val [i64]) ∧ m' = m_full')
     h16 hpad (by omega) hInner
   have hMem : entry ∈ (linkEntry M entry ext).fns := entry_mem_linkEntry M entry ext
+  haveI : ModuleNoStackAlloc (linkEntry M entry ext) :=
+    linkEntry_noStackAlloc entry ext (by dsimp only [entry]; rw [hreify]; rfl)
   obtain ⟨_, r_fi, m_fi', hrun_fi, hr_eq, hm_eq⟩ :=
     interpFn_terminates_of_wp hOk (by simpa [linkEntry_externs] using hExt) hMem hwp
   have hdet := detOutcome_eq_of_interpFn hrun_fi
@@ -245,7 +242,8 @@ public theorem wrap5Fuel_detOutcome_eq_inner {M_in M : Module} {Γ_in : Env}
 composes `wrap5Fuel_orRun_moduleOk`, `wrap5Fuel_inner_orRun_framed`, `runFastInterpWith_wp_unique`,
 and `MemRefines` extraction to relate `runFastInterpWith V` directly to the inner post-workspace
 `wOut` (`wOut.length = cap`, `(bytes 16 payload ⋆ bytes w wOut) inner.2`). -/
-public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Module} {Γ_in : Env}
+public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Module}
+    [ModuleNoStackAlloc M_in] {Γ_in : Env}
     {entryNm callee : Sym} {fnIn : Fn}
     {f : Func [i64, i64, i64, i64, i64, i64] [i64]}
     (hMin : ModuleOk Γ_in M_in) (hextIn : M_in.externs = [])
@@ -353,26 +351,24 @@ public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Mod
     simpa only [hl1, hl2, hcap_eq, hw_eq, hpad_eq] using hF'
   have hm_all : ((bytes fiInnerInPtr payload ⋆ bytes w wOut) ⋆
       (bytes 0#64 (bs1.data.toList.take 16) ⋆ bytes (fiPtr2 bs1.size) bs2.data.toList ⋆
-        bytes (fiPtrOut bs1.size bs2.size) (List.replicate pad 0))) m_full' :=
-    sep_mono (fun x hx => by rw [← hx]; exact hm_cw) hF'_sz
+        bytes (fiPtrOut bs1.size bs2.size) (List.replicate pad 0))) m_full' := by
+    sep_frame hF'_sz
+    rintro _ rfl; exact hm_cw
   have hpo : (fiPtrOut bs1.size bs2.size).toNat = bs1.size + bs2.size := by
-    unfold fiPtrOut; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    unfold fiPtrOut; exact bv64_toNat_ofNat_lt (by omega)
   have hw_add : w = fiPtrOut bs1.size bs2.size + BitVec.ofNat 64 pad := by
     have hpo_fit : (fiPtrOut bs1.size bs2.size).toNat + (BitVec.ofNat 64 n).toNat < 2 ^ 64 := by
-      rw [hpo, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+      rw [hpo, bv64_toNat_ofNat_lt (by omega)]; omega
     have hle := (fiAlign64Bv_sub_le_iff hpo_fit).mpr (by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), hpo]; exact hpad)
+      rw [bv64_toNat_ofNat_lt (by omega), hpo]; exact hpad)
     have heq := fiAlign64Bv_eq_add_pad_of_le hpo_fit hle
     simpa [w, pad, fiInnerWorkPtr, fiInnerWorkPad, hpo] using heq
   have hpad_cap : pad + cap = n := by dsimp only [pad, cap, fiInnerWorkCap]; omega
   have hm_out_bytes : (bytes (fiPtrOut bs1.size bs2.size) (List.replicate pad 0 ++ wOut) ⋆
       (bytes 0#64 (bs1.data.toList.take 16) ⋆ bytes (fiPtr2 bs1.size) bs2.data.toList ⋆
         bytes fiInnerInPtr payload)) m_full' := by
-    have hm_flat : (bytes (fiPtrOut bs1.size bs2.size) (List.replicate pad 0) ⋆ bytes w wOut ⋆
-        (bytes 0#64 (bs1.data.toList.take 16) ⋆ bytes (fiPtr2 bs1.size) bs2.data.toList ⋆
-          bytes fiInnerInPtr payload)) m_full' := sep_cast hm_all (by ac_rfl)
-    exact bytes_join_sep (by rw [List.length_replicate, hw_len]; omega)
-      (by rw [List.length_replicate, ← hw_add]; exact hm_flat)
+    refine bytes_join_sep (by rw [List.length_replicate, hw_len]; omega) ?_
+    rw [List.length_replicate, ← hw_add]; fperm hm_all
   have hw_toNat : w.toNat = wNat := by
     unfold w wNat fiInnerWorkPtr fiInnerWorkPtrNat
     rw [fiAlign64Bv_toNat _ (by rw [hpo]; omega), hpo]
@@ -384,7 +380,7 @@ public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Mod
   have hm_w_sep : (bytes w wOut ⋆
       (bytes 0#64 (bs1.data.toList.take 16) ⋆ bytes (fiPtr2 bs1.size) bs2.data.toList ⋆
         bytes (fiPtrOut bs1.size bs2.size) (List.replicate pad 0) ⋆
-        bytes fiInnerInPtr payload)) m_full' := sep_cast hm_all (by ac_rfl)
+        bytes fiInnerInPtr payload)) m_full' := by fperm hm_all
   have hex_w : (mem'.extract wNat (wNat + cap)).data.toList = wOut := by
     have h0 := memRefines_extract_of_bytes href (by omega)
       (by rw [hw_toNat, hw_len, hsz]; omega) hm_w_sep
@@ -412,7 +408,7 @@ public theorem wrap5Fuel_runFastInterpWith_inner_bytes {α : Type} {M_in M : Mod
 /-- Generic `Target`-level zero-workspace determinism lift from `Target.FnSpec` + `detOutcome` to
 `Eventually (T.mach.step hh)` with extracted post-workspace bytes `wOut`. -/
 public theorem det_zero_work_eventually_of_fnSpec {T : Target} [PostPairOk T]
-    {M_nat : Module} {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
+    {M_nat : Module} [ModuleNoStackAlloc M_nat] {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
     (hM : ModuleOk Γ_nat M_nat) (hext : M_nat.externs = [])
     (hfn : fnNat ∈ M_nat.fns)
     (hnm : fnNat.name = callee)
@@ -474,31 +470,23 @@ public theorem det_zero_work_eventually_of_fnSpec {T : Target} [PostPairOk T]
     args0 m0 _ hQ_nat s ra R hargs hra hsp hmem
   refine eventually_weaken _ _ _ _ (fun st hst => ?_) hev
   rcases hst with ⟨hpc, ⟨hpost_nat, hm_post⟩, hrets, hrest, hmem'⟩
-  have hrev : (region workPtr cap ⋆ bytes inPtr pbs) res0.2 := by
-    change (bytes inPtr pbs ⋆ region workPtr cap) res0.2 at hm_post
-    rw [sep_comm]; exact hm_post
-  obtain ⟨wOut, hw_len, hm_w⟩ := region_sep_elim hrev
-  have hm_cw : (bytes inPtr pbs ⋆ bytes workPtr wOut) res0.2 := by
-    change (bytes workPtr wOut ⋆ bytes inPtr pbs) res0.2 at hm_w
-    rw [sep_comm]; exact hm_w
+  obtain ⟨wOut, hw_len, hm_w⟩ := region_sep_elim
+    (by fperm hm_post : (region workPtr cap ⋆ bytes inPtr pbs) res0.2)
+  have hm_cw : (bytes inPtr pbs ⋆ bytes workPtr wOut) res0.2 := by fperm [bytes] hm_w
   have hload : (Mem.loadBytes res0.2 workPtr cap).getD [] = wOut := by
-    have hl := loadBytes_sep_At (bs := wOut) (by omega) (by rw [sep_comm]; exact hm_cw)
+    have hl := loadBytes_sep_At (a := workPtr) (bs := wOut) (R := bytes inPtr pbs) (by omega)
+      (by fperm [bytes] hm_cw)
     rw [← hw_len, hl]; rfl
   refine hGoal st wOut hpc hrets hrest hpost_nat hw_len hm_cw hload ?_
-  rw [sep_assoc, sep_iff] at hmem'
-  rcases hmem' with ⟨_, b, hu, hdj_b, rfl, hb⟩
-  have hm_out : ((bytes inPtr pbs ⋆ bytes workPtr wOut) ⋆
-      (T.Exit (T.mach.getGpr s T.frame.sp) bnd ⋆ R))
-      (T.mach.mem (T.mach.data st)) :=
-    sep_iff.mpr ⟨_, b, hu, hdj_b, hm_cw, hb⟩
-  simpa only [sep_assoc] using hm_out
+  sep_frame hmem'
+  rintro _ rfl; fperm hm_cw
 
 /-- Generic `ArchKissatAbi` native-equivalence lift for any 5-argument zero-workspace solver call:
 converts `A.args5Ok`, `A.stackPre`, and `A.entryFrame` into `det_zero_work_eventually_of_fnSpec`
 and delivers `A.calleeSpOk`, `A.retGpr`, `A.exitFrame`, and extracted `wOut` to `hGoal`. -/
 public theorem wrap5Fuel_native_eventually_of_fnSpec
     (A : ArchKissatAbi) [PostPairOk A.T]
-    {M_nat : Module} {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
+    {M_nat : Module} [ModuleNoStackAlloc M_nat] {Γ_nat Γ_spec : Env} {callee : Sym} {fnNat : Fn}
     (hM : ModuleOk Γ_nat M_nat) (hext : M_nat.externs = [])
     (hfn : fnNat ∈ M_nat.fns)
     (hnm : fnNat.name = callee)
@@ -543,20 +531,13 @@ public theorem wrap5Fuel_native_eventually_of_fnSpec
   have ⟨hra, hspE⟩ := A.raReg_spEntry_of_stackPre hsp
   have hmem_e : (A.T.mach.mem s =⋆
       Eq ((pbs.At inPtr).union ((List.replicate cap 0).At workPtr)) ⋆
-      A.T.Entry (A.T.mach.getGpr s A.T.frame.sp) ra bnd ⋆ R) :=
-    sep_mono_mid (fun _ he => A.entry_of_entryFrame he) hmem
+      A.T.Entry (A.T.mach.getGpr s A.T.frame.sp) ra bnd ⋆ R) := by
+    sep_frame hmem; exact fun _ he => A.entry_of_entryFrame he
   refine det_zero_work_eventually_of_fnSpec hM hext hfn hnm has hrs hh hfnSpec hsub_env hw_fit
     hQ_nat s ra R (A.argsIn_of_args5 hargs) hra hspE hmem_e
     fun st wOut hpc hrets hrest hpost hw_len hm_cw hload hmem' => ?_
   have hret_gpr : A.retGpr (A.T.mach.data st) = _ := A.retGpr_eq_of_retsIn hrets
   refine hGoal st wOut hpc (A.calleeSpOk_of_restored hrest) hret_gpr hpost hw_len hm_cw hload ?_
-  rw [sep_assoc, sep_iff] at hmem'
-  rcases hmem' with ⟨_, b, hu, hdj_b, hm_cw', hb⟩
-  have hb' : (A.exitFrame s bnd ⋆ R) b :=
-    sep_mono (fun _ hex => A.exitFrame_of_exit hex) hb
-  have hm_out : ((bytes inPtr pbs ⋆ bytes workPtr wOut) ⋆ (A.exitFrame s bnd ⋆ R))
-      (A.T.mach.mem (A.T.mach.data st)) :=
-    sep_iff.mpr ⟨_, b, hu, hdj_b, hm_cw', hb'⟩
-  simpa only [sep_assoc] using hm_out
+  sep_frame hmem'; exact fun _ hex => A.exitFrame_of_exit hex
 
 end LeanQbe.T.Examples.FastInterp

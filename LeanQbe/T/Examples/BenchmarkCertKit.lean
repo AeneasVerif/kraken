@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.LitmusProgsLemmas
 public import LeanQbe.T.Examples.LinkRec
 public import LeanQbe.T.Examples.LratBytesLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.FlatLemmas
 import Kraken.Mem
 import Kraken.Separation
@@ -35,7 +36,7 @@ section ChaChaKit
 
 open LeanQbe.T.Examples.ChaCha
 
-theorem rfc8439_expected_bytes_eq_bytesOf :
+private theorem rfc8439_expected_bytes_eq_bytesOf :
     bytesOf (t := v4i32) (rfcChaCha20Core rfc8439_test_init).toRows =
       rfc8439_expected_bytes := by
   decide
@@ -45,7 +46,7 @@ theorem rfc8439_expected_bytes_eq_bytesOf :
 @[expose] def chachaInitBytes : List UInt8 :=
   bytesOf (t := v4i32) (chachaOut0 ++ rfc8439_test_init.toRows)
 
-theorem chachaInitBytes_length : chachaInitBytes.length ≤ 8192 := by
+private theorem chachaInitBytes_length : chachaInitBytes.length ≤ 8192 := by
   simp [chachaInitBytes, bytesOf_length, chachaOut0, State.toRows, Ty.bytes, Ty.size]
 
 private theorem chachaInitBytes_sep :
@@ -65,12 +66,10 @@ private theorem chacha_loadBytes_of_exit {dmem : Mem 64} {ExitPred : Mem 64 → 
         array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows) ⋆
       ExitPred ⋆ emp) :
     dmem.loadBytes 0x1000#64 64 = some rfc8439_expected_bytes := by
-  have hdmem_ac : (array (t := v4i32) 0x1000#64 (rfcChaCha20Core rfc8439_test_init).toRows ⋆
-      (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆ ExitPred ⋆ emp)) dmem :=
-    sep_ac hdmem
   have hflat : (Eq (rfc8439_expected_bytes.At 0x1000#64) ⋆
       (array (t := v4i32) 0x1040#64 rfc8439_test_init.toRows ⋆ ExitPred ⋆ emp)) dmem := by
-    refine sep_mono (fun _ h => ?_) hdmem_ac
+    sep_frame hdmem
+    intro _ h
     rw [← rfc8439_expected_bytes_eq_bytesOf]
     exact (array_eq_bytesOf 0x1000#64 _ (by simp [State.toRows, Ty.bytes, Ty.size]) h).symm
   exact loadBytes_sep_At (by decide) hflat
@@ -97,15 +96,14 @@ theorem chacha20_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget
       exact chacha20Block_correct chacha20Env)
     k₀ hc hu hf rfl rfl (fun _ _ _ _ _ h => h)
 
-theorem chacha20_spec_ok {out inp : BitVec 64} {init : State} {old : List Row}
+private theorem chacha20_spec_ok {out inp : BitVec 64} {init : State} {old : List Row}
     (hold : old.length = 4) {m : Mem 64}
     (hm : (array (t := v4i32) out old ⋆ array (t := v4i32) inp init.toRows) m) :
     chacha20BlockSpec (out, inp, ()) m
       (fun _ m' => (array (t := v4i32) out (rfcChaCha20Core init).toRows ⋆
         array (t := v4i32) inp init.toRows) m')
       (fun _ _ _ _ => False) :=
-  ⟨init, old, emp, hold, by rw [sep_emp]; exact sep_ac hm,
-    fun _ hm' => by rw [sep_emp] at hm'; exact sep_ac hm'⟩
+  ⟨init, old, emp, hold, by fperm hm, fun _ hm' => by dsimp only; fperm hm'⟩
 
 theorem rfc8439_vector_target_nonvacuous {T : Target} (I : TargetInit T 2048 8192)
     {lt : LegalTarget} {hints : List T.toIsa.Hints}
@@ -163,13 +161,13 @@ theorem nvMulBytes_length : nvMulBytes.length ≤ 8192 := by
 theorem nvAddBytes_length : nvAddBytes.length ≤ 8192 := by
   simp [nvAddBytes, bytes64_length, nv4Out0, nvAddA, nvAddB]
 
-theorem p25519_gt_100 : 100 < p25519 := by
+private theorem p25519_gt_100 : 100 < p25519 := by
   unfold p25519
   have h1 : 2 ^ 64 ≤ (2 : Nat) ^ 255 := Nat.pow_le_pow_right (by decide) (by decide)
   have h2 : 119 < 2 ^ 64 := by decide
   omega
 
-theorem nvAddA_val : limbsVal nvAddA = p25519 - 1 := by
+private theorem nvAddA_val : limbsVal nvAddA = p25519 - 1 := by
   have hp := limbsVal_p25519
   have h0 : (p0 - 1#64).toNat + 1 = p0.toNat := by decide
   have hsum : limbsVal nvAddA + 1 = p25519 := by
@@ -178,10 +176,10 @@ theorem nvAddA_val : limbsVal nvAddA = p25519 - 1 := by
     omega
   omega
 
-theorem nvAddB_val : limbsVal nvAddB = 20 := by
+private theorem nvAddB_val : limbsVal nvAddB = 20 := by
   simp [nvAddB, limbsVal]
 
-theorem nvAdd_mod : (limbsVal nvAddA + limbsVal nvAddB) % p25519 = 19 := by
+private theorem nvAdd_mod : (limbsVal nvAddA + limbsVal nvAddB) % p25519 = 19 := by
   rw [nvAddA_val, nvAddB_val]
   have hgt := p25519_gt_100
   rw [show p25519 - 1 + 20 = 19 + p25519 by omega, Nat.add_mod_right, Nat.mod_eq_of_lt (by omega)]
@@ -193,10 +191,10 @@ theorem nvAdd_mod : (limbsVal nvAddA + limbsVal nvAddB) % p25519 = 19 := by
 theorem nvSubBytes_length : nvSubBytes.length ≤ 8192 := by
   simp [nvSubBytes, bytes64_length, nv4Out0, nvSubA, nvSubB]
 
-theorem nvSubA_val : limbsVal nvSubA = 5 := by simp [nvSubA, limbsVal]
-theorem nvSubB_val : limbsVal nvSubB = 25 := by simp [nvSubB, limbsVal]
+private theorem nvSubA_val : limbsVal nvSubA = 5 := by simp [nvSubA, limbsVal]
+private theorem nvSubB_val : limbsVal nvSubB = 25 := by simp [nvSubB, limbsVal]
 
-theorem nvSub_val :
+private theorem nvSub_val :
     (if limbsVal nvSubB ≤ limbsVal nvSubA then limbsVal nvSubA - limbsVal nvSubB
      else limbsVal nvSubA + p25519 - limbsVal nvSubB) = p25519 - 20 := by
   rw [nvSubA_val, nvSubB_val]; have := p25519_gt_100; simp; omega
@@ -218,8 +216,8 @@ theorem mul4x4_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)}
         limbsVal rs = limbsVal as * limbsVal bs ∧
         (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m')
       (fun _ _ _ _ => False) :=
-  ⟨as, bs, out0, emp, has, hbs, hout, by rw [sep_emp]; exact sep_ac hm,
-    fun rs m' hrs hmul hm' => ⟨rs, hrs, hmul, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
+  ⟨as, bs, out0, emp, has, hbs, hout, by fperm hm,
+    fun rs m' hrs hmul hm' => ⟨rs, hrs, hmul, by fperm hm'⟩⟩
 
 theorem addMod25519_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)}
     (has : as.length = 4) (hbs : bs.length = 4) (hout : out0.length = 4)
@@ -230,9 +228,8 @@ theorem addMod25519_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 6
         limbsVal rs = (limbsVal as + limbsVal bs) % p25519 ∧ limbsVal rs < p25519 ∧
         (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m')
       (fun _ _ _ _ => False) :=
-  ⟨as, bs, out0, emp, has, hbs, hout, ha_lt, hb_lt, by rw [sep_emp]; exact sep_ac hm,
-    fun rs m' hrs hmod hlt hm' =>
-      ⟨rs, hrs, hmod, hlt, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
+  ⟨as, bs, out0, emp, has, hbs, hout, ha_lt, hb_lt, by fperm hm,
+    fun rs m' hrs hmod hlt hm' => ⟨rs, hrs, hmod, hlt, by fperm hm'⟩⟩
 
 theorem subMod25519_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 64)}
     (has : as.length = 4) (hbs : bs.length = 4) (hout : out0.length = 4)
@@ -245,9 +242,8 @@ theorem subMod25519_spec_ok {out pa pb : BitVec 64} {as bs out0 : List (BitVec 6
         limbsVal rs < p25519 ∧
         (array64 out rs ⋆ array64 pa as ⋆ array64 pb bs) m')
       (fun _ _ _ _ => False) :=
-  ⟨as, bs, out0, emp, has, hbs, hout, ha_lt, hb_lt, by rw [sep_emp]; exact sep_ac hm,
-    fun rs m' hrs hsub hlt hm' =>
-      ⟨rs, hrs, hsub, hlt, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
+  ⟨as, bs, out0, emp, has, hbs, hout, ha_lt, hb_lt, by fperm hm,
+    fun rs m' hrs hsub hlt hm' => ⟨rs, hrs, hsub, hlt, by fperm hm'⟩⟩
 
 theorem bignum_single_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {f : Fn}
     {hints : List T.toIsa.Hints}
@@ -284,9 +280,8 @@ theorem nvAdd_spec_ok :
   have hAlt : limbsVal nvAddA < p25519 := by rw [nvAddA_val]; have := p25519_gt_100; omega
   have hBlt : limbsVal nvAddB < p25519 := by rw [nvAddB_val]; have := p25519_gt_100; omega
   exact ⟨nvAddA, nvAddB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt,
-    by rw [sep_emp]; exact sep_ac (nv4_split_at nvAddA nvAddB rfl rfl),
-    fun rs m' hrs hmod _ hm' =>
-      ⟨rs, hrs, hmod.trans nvAdd_mod, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
+    by dsimp only [nvAddBytes]; fperm (nv4_split_at nvAddA nvAddB rfl rfl),
+    fun rs m' hrs hmod _ hm' => ⟨rs, hrs, hmod.trans nvAdd_mod, by fperm hm'⟩⟩
 
 theorem nvSub_spec_ok :
     subMod25519Spec (0x1000#64, 0x1020#64, 0x1040#64, ()) (nvSubBytes.At 0x1000#64)
@@ -296,9 +291,8 @@ theorem nvSub_spec_ok :
   have hAlt : limbsVal nvSubA < p25519 := by rw [nvSubA_val]; have := p25519_gt_100; omega
   have hBlt : limbsVal nvSubB < p25519 := by rw [nvSubB_val]; have := p25519_gt_100; omega
   exact ⟨nvSubA, nvSubB, nv4Out0, emp, rfl, rfl, rfl, hAlt, hBlt,
-    by rw [sep_emp]; exact sep_ac (nv4_split_at nvSubA nvSubB rfl rfl),
-    fun rs m' hrs hsub _ hm' =>
-      ⟨rs, hrs, hsub.trans nvSub_val, by rw [sep_emp] at hm'; exact sep_ac hm'⟩⟩
+    by dsimp only [nvSubBytes]; fperm (nv4_split_at nvSubA nvSubB rfl rfl),
+    fun rs m' hrs hsub _ hm' => ⟨rs, hrs, hsub.trans nvSub_val, by fperm hm'⟩⟩
 
 end BignumKit
 
@@ -310,7 +304,7 @@ open LeanQbe.T.Examples.UnionFind
 
 @[expose] def ufInitBytes : List UInt8 := bytes64 (init 4)
 
-theorem ufInitBytes_length : ufInitBytes.length ≤ 8192 := by
+private theorem ufInitBytes_length : ufInitBytes.length ≤ 8192 := by
   simp [ufInitBytes, bytes64_length, init]
 
 theorem uf_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
@@ -331,17 +325,17 @@ theorem uf_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
   exact abi_module_noExit_fnspec ufModule rfl M hh ufEnv hi64 ufModule_checkAcyclic ufFns_wf
     hsupp ufEnv_sound k₀ hc hu hf has_i64 hrs_i64 hnoex
 
-theorem find_spec_ok {p x : BitVec 64} {n : Nat} {rep : BitVec 64 → BitVec 64}
+private theorem find_spec_ok {p x : BitVec 64} {n : Nat} {rep : BitVec 64 → BitVec 64}
     (hx : x.toNat < n) {m : Mem 64} (hm : uf p n rep m) :
     findSpec (p, x, ()) m (fun r m' => r = (rep x, ()) ∧ uf p n rep m')
       (fun _ _ _ _ => False) :=
-  ⟨n, rep, emp, by rw [sep_emp]; exact hm, hx, fun _ hm' => ⟨rfl, by rwa [sep_emp] at hm'⟩⟩
+  ⟨n, rep, emp, by fperm hm, hx, fun _ hm' => ⟨rfl, by fperm hm'⟩⟩
 
-theorem union_spec_ok {p x y : BitVec 64} {n : Nat} {rep : BitVec 64 → BitVec 64}
+private theorem union_spec_ok {p x y : BitVec 64} {n : Nat} {rep : BitVec 64 → BitVec 64}
     (hx : x.toNat < n) (hy : y.toNat < n) {m : Mem 64} (hm : uf p n rep m) :
     unionSpec (p, x, y, ()) m (fun _ m' => uf p n (merge rep x y) m')
       (fun _ _ _ _ => False) :=
-  ⟨n, rep, emp, by rw [sep_emp]; exact hm, hx, hy, fun _ hm' => by rwa [sep_emp] at hm'⟩
+  ⟨n, rep, emp, by fperm hm, hx, hy, fun _ hm' => by fperm hm'⟩
 
 end UnionFindKit
 
@@ -351,7 +345,7 @@ section LitmusKit
 
 open LeanQbe.T.Examples.Litmus
 
-theorem litmus_allFns_wf : ∀ fn ∈ allFns, fn.Wf := by
+private theorem litmus_allFns_wf : ∀ fn ∈ allFns, fn.Wf := by
   intro fn hfn
   simp only [allFns, List.mem_cons, List.not_mem_nil, or_false] at hfn
   rcases hfn with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
@@ -368,8 +362,8 @@ theorem litmus_allFns_wf : ∀ fn ∈ allFns, fn.Wf := by
   · exact spill10_wf
   · exact sumcall_wf
 
-theorem litmus_noExit_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget} {mod : Module}
-    {hints : List T.toIsa.Hints}
+private theorem litmus_noExit_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
+    {mod : Module} {hints : List T.toIsa.Hints}
     (M : Compiled T lt [] [] 0 mod.fns hints 2048) (hh : T.mach.Host)
     (hsupp : ∀ fn ∈ allFns, (fn.earlyOpt).body.supportsSource lt = true)
     (hacyc : mod.checkAcyclic = true) (hsub : ∀ fn ∈ mod.fns, fn ∈ allFns)
@@ -459,9 +453,9 @@ theorem twice_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
 theorem tracer_spec_ok (a b p v0 : BitVec 64) {m : Mem 64} (hm : cell64 p v0 m) :
     tracerContract (a, b, p, ()) m
       (fun r m' => r = (a + b, ()) ∧ cell64 p (a + b) m') (fun _ _ _ _ => False) :=
-  ⟨v0, emp, by rw [sep_emp]; exact hm, fun _ hm' => ⟨rfl, by rwa [sep_emp] at hm'⟩⟩
+  ⟨v0, emp, by fperm hm, fun _ hm' => ⟨rfl, by fperm hm'⟩⟩
 
-theorem twice_spec_ok (a b : BitVec 64) :
+private theorem twice_spec_ok (a b : BitVec 64) :
     twiceContract (a, b, ()) ∅
       (fun r m' => Truthy a ∧ Truthy b ∧ r = (a + b, ()) ∧ m' = ∅)
       (fun sym cs xs m' => ∃ h : cs = [i64], sym = "fail" ∧ m' = ∅ ∧
@@ -531,7 +525,7 @@ theorem recSum_module_fnspec_gen {T : Target} [PostPairOk T] {lt : LegalTarget}
   | inl s => rw [ho] at hout; exact hout
   | inr rem => rw [ho] at hout; exact legal_xpost_i64 (lt := lt) hi64 hout
 
-theorem recSum_spec_ok {k : Nat} (n f : BitVec 64) (hf : f.toNat ≤ k) :
+private theorem recSum_spec_ok {k : Nat} (n f : BitVec 64) (hf : f.toNat ≤ k) :
     recSumSpec k (n, f, ()) ∅
       (fun r _ => ∃ sum, recSumOutcome n f.toNat = .inl sum ∧ r = (sum, ()))
       (fun g cs xs _ => ∃ h : cs = [i64], ∃ rem, recSumOutcome n f.toNat = .inr rem ∧
@@ -1088,13 +1082,13 @@ theorem lrat_check_bytes_of_fnspec_abi (A : BenchAbi) (hh : A.T.mach.Host) {b : 
         (Eq (cnfBytes.At cnf_ptr) ⋆ Eq (prfBytes.At prf_ptr) ⋆ region work_ptr work_len) m')
       (fun _ _ _ _ => False) :=
     ⟨cnf_ptr, prf_ptr, work_ptr, cnfBytes, prfBytes, work_len, emp,
-      rfl, hcnf, hprf, hwork, by rwa [sep_emp],
-      fun r m' hr01 hunsat hm' => ⟨r, rfl, hr01, hunsat, by rwa [sep_emp] at hm'⟩⟩
+      rfl, hcnf, hprf, hwork, by fperm hm,
+      fun r m' hr01 hunsat hm' => ⟨r, rfl, hr01, hunsat, by fperm hm'⟩⟩
   refine eventually_weaken _ _ _ _ ?_
     (abi_of_returns A hh hfnspec hspec s ra R (A.argsIn_6 ha0 ha1 ha2 ha3 ha4 ha5) hsp hmEq)
   rintro st ⟨hpc, hcs, hsp', _, m', ⟨r, rfl, hr01, hunsat, hm'⟩, hrets, hm''⟩
   rw [← A.retGpr_eq_of_retsIn hrets] at hr01 hunsat
-  exact ⟨hpc, hr01, hunsat, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hm''⟩
+  exact ⟨hpc, hr01, hunsat, hcs, hsp', by sep_frame hm''; rintro _ rfl; fperm hm'⟩
 
 theorem lrat_check_bytes_correct_abi (A : BenchAbi) [PostPairOk A.T] (hh : A.T.mach.Host)
     {hints : List A.T.toIsa.Hints}
@@ -1203,7 +1197,7 @@ theorem lrat_check_bytes_accepts_abi (A : BenchAbi) [PostPairOk A.T]
     ⟨nvCnfPtr, nvPrfPtr nvDimacsBytes, nvWorkPtr nvDimacsBytes nvLratAcceptBytes, emp,
       rfl, by simp [nvCnfPtr], by simp [nvPrfPtr, nvCnfPtr],
       by simp [nvWorkPtr, nvPrfPtr, nvCnfPtr],
-      by rw [sep_emp]; exact lratBytesPayload_sep _ _ (by simp) (by simp),
+      by fperm (lratBytesPayload_sep nvDimacsBytes nvLratAcceptBytes (by simp) (by simp)),
       fun _ hu _ => ⟨rfl, hu⟩⟩
     fun _ _ h => h
 
@@ -1229,7 +1223,7 @@ theorem lrat_check_bytes_rejects_abi (A : BenchAbi) [PostPairOk A.T]
     ⟨nvCnfPtr, nvPrfPtr nvDimacsBytes, nvWorkPtr nvDimacsBytes nvLratRejectBytes, emp,
       rfl, by simp [nvCnfPtr], by simp [nvPrfPtr, nvCnfPtr],
       by simp [nvWorkPtr, nvPrfPtr, nvCnfPtr],
-      by rw [sep_emp]; exact lratBytesPayload_sep _ _ (by simp) (by simp),
+      by fperm (lratBytesPayload_sep nvDimacsBytes nvLratRejectBytes (by simp) (by simp)),
       fun _ _ => rfl⟩
     fun _ _ h => h
 

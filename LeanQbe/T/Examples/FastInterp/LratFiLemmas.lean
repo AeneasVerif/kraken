@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.FastInterp.KitLemmas
 public import LeanQbe.T.Det.Frame
 public import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # LratBytes FastInterp Base-0 Proofs (`FastInterp.LratFiLemmas`)
@@ -66,17 +67,13 @@ private theorem lratCheckBytesExactSpec_base0 (cnf prf : List UInt8) (n : Nat)
   have hc_fit : (0#64 : BitVec 64).toNat + cnf.length < 2 ^ 64 := by
     rw [BitVec.toNat_zero, Nat.zero_add]; exact h1
   have hp_fit : (fiPtr2 cnf.length).toNat + prf.length < 2 ^ 64 := by
-    unfold fiPtr2; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1]; exact h12
+    unfold fiPtr2; rw [bv64_toNat_ofNat_lt h1]; exact h12
   have hw_fit : (fiPtrOut cnf.length prf.length).toNat + n < 2 ^ 64 := by
-    unfold fiPtrOut; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h12]; exact hfit
-  have hbytes : (bytes 0#64 cnf ⋆ bytes (fiPtr2 cnf.length) prf ⋆
-      region (fiPtrOut cnf.length prf.length) n) =
-      (Eq (cnf.At 0#64) ⋆ Eq (prf.At (fiPtr2 cnf.length)) ⋆
-        region (fiPtrOut cnf.length prf.length) n) := by unfold bytes; ac_rfl
-  refine ⟨0#64, fiPtr2 cnf.length, fiPtrOut cnf.length prf.length, cnf, prf, n, emp,
-    rfl, hc_fit, hp_fit, hw_fit, ?_, fun r m' hr hm' => ?_⟩
-  · rw [Std.ExtHashMap.sep_emp, ← hbytes]; exact fiInitMem_to_regions (Nat.le_of_lt hfit)
-  · rw [Std.ExtHashMap.sep_emp, ← hbytes] at hm'; exact ⟨hr, hm'⟩
+    unfold fiPtrOut; rw [bv64_toNat_ofNat_lt h12]; exact hfit
+  exact ⟨0#64, fiPtr2 cnf.length, fiPtrOut cnf.length prf.length, cnf, prf, n, emp,
+    rfl, hc_fit, hp_fit, hw_fit,
+    by fperm [bytes] (fiInitMem_to_regions (Nat.le_of_lt hfit)),
+    fun r m' hr hm' => ⟨hr, by fperm [bytes] hm'⟩⟩
 
 /-- Canonical `FI6`-ready base-0 `Func.wp` directly wrapping `lratCheckBytesExactSpec`:
 pins the exact return code `r.1 = if runLratCheckBytes cnf prf n then 1#64 else 0#64` and
