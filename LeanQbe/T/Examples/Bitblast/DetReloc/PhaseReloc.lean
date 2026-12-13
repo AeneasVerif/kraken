@@ -15,6 +15,8 @@ import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Separation
 import Kraken.Mem
 
@@ -173,7 +175,7 @@ public theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
         show (toBits i64 w0 : BitVec 64) = w0 from rfl, BitVec.setWidth_eq]
     rw [h1, htb]
   have hm_cell : (cell64 a w0 ⋆ (bytes (a + 8#64) (bs.drop 8) ⋆ R)) m := by
-    rw [hsp] at hm; rw [← hcell0]; exact sep_cast hm (by ac_rfl)
+    rw [hsp] at hm; rw [← hcell0]; fperm hm
   obtain ⟨hok, hm'⟩ := store_cell64 v hm_cell
   refine ⟨hok, ?_⟩
   have he2 := Mem.At_append_sep (Int.toBytes 8 v.toInt) (bs.drop 8) a
@@ -190,7 +192,7 @@ public theorem store_bytes_u64_head {a v : BitVec 64} {bs : List UInt8}
     rw [h1]
   rw [hc_at] at hm'
   have hm_j : ((bytes a (Int.toBytes 8 v.toInt) ⋆ bytes (a + 8#64) (bs.drop 8)) ⋆ R)
-      (storeMem m i64 a v) := sep_cast hm' (by ac_rfl)
+      (storeMem m i64 a v) := by fperm hm'
   change ((Eq ((Int.toBytes 8 v.toInt).At a) ⋆ Eq ((bs.drop 8).At (a + 8#64))) ⋆ R)
     (storeMem m i64 a v) at hm_j
   rw [← he2] at hm_j
@@ -210,18 +212,17 @@ public theorem bytes_append_join {a : BitVec 64} {xs ys : List UInt8}
     (hm : (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys ⋆ R) m) :
     (bytes a (xs ++ ys) ⋆ R) m := by
   have he := Mem.At_append_sep xs ys a hfit
-  have hm' : ((bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+  have hm' : ((bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) ⋆ R) m := by fperm hm
   change ((Eq (xs.At a) ⋆ Eq (ys.At (a + BitVec.ofNat 64 xs.length))) ⋆ R) m at hm'
   rw [← he] at hm'
   exact hm'
 
 public theorem mem_sep_assoc_3 {A B C : Mem 64 → Prop} {m a b c : Mem 64}
     (hu : m = a.union (b.union c)) (h0 : a.inter (b.union c) = ∅) (h12 : b.inter c = ∅)
-    (ha : A a) (hb : B b) (hc : C c) : (A ⋆ B ⋆ C) m :=
-  let h : (A ⋆ (B ⋆ C)) m :=
+    (ha : A a) (hb : B b) (hc : C c) : (A ⋆ B ⋆ C) m := by
+  have h : (A ⋆ (B ⋆ C)) m :=
     sep_iff.mpr ⟨a, b.union c, hu.symm, h0, ha, sep_iff.mpr ⟨b, c, rfl, h12, hb, hc⟩⟩
-  sep_cast h (by ac_rfl)
+  fperm h
 
 public theorem eq_sep_eq_unique {a b m m' : Mem 64}
     (h1 : (Eq a ⋆ Eq b) m) (h2 : (Eq a ⋆ Eq b) m') : m' = m := by
@@ -291,7 +292,7 @@ public theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceC
       (array (t := i32) cfg.lits_ptr lp ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap))))))))) m := by
-    unfold bvBlastMemAt at hm; exact sep_cast hm (by ac_rfl)
+    unfold bvBlastMemAt at hm; fperm hm
   have r1 : ∀ f, (array (t := i32) cfg.lits_ptr lp ⋆
       region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
         (cfg.lits_bytes - 4 * cfg.lits_cap)) f →
@@ -384,7 +385,7 @@ public theorem bvBlastMemAt_to_region_bytes {hp : BitVec 64} {cfg : BVWorkspaceC
       exact hf
     rwa [sep_comm] at hb
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h5
-  exact ⟨dataBs, hlen, by framecalc using hm_b⟩
+  exact ⟨dataBs, hlen, by fperm hm_b⟩
 
 private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : BitVec 64}
     {dataAvail : Nat} {hdr : BVHdrState} {aigUsed : List (BitVec 64)} {marks : List UInt8}
@@ -409,7 +410,7 @@ private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : Bi
         (bytes marksPtr marks ⋆
          region (marksPtr + BitVec.ofNat 64 marks.length)
            (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length)))))) m := by
-    unfold bvCoiMemDataAt at hm; exact sep_cast hm (by ac_rfl)
+    unfold bvCoiMemDataAt at hm; fperm hm
   have r1 : ∀ f, (bytes marksPtr marks ⋆
       region (marksPtr + BitVec.ofNat 64 marks.length)
         (dataBase.toNat + dataAvail - (marksPtr.toNat + marks.length))) f →
@@ -437,9 +438,9 @@ private theorem bvCoiMemDataAt_to_region_bytes {hp dataBase aigPtr marksPtr : Bi
   have h1 := sep_mono_r (fun _ h => sep_mono_r (fun _ h => sep_mono_r r1 h) h) hm1
   have h2 := sep_mono_r (fun _ h => sep_mono_r r2 h) h1
   have h3 := sep_mono_r r3 h2
-  have h4 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := sep_cast h3 (by ac_rfl)
+  have h4 : (region dataBase dataAvail ⋆ bvHdrMem hp hdr) m := by fperm h3
   obtain ⟨dataBs, hlen, hm_b⟩ := region_sep_elim h4
-  exact ⟨dataBs, hlen, by framecalc using hm_b⟩
+  exact ⟨dataBs, hlen, by fperm hm_b⟩
 
 public theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
     (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)
@@ -517,7 +518,7 @@ public theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
     (array (t := i32) c.lits_ptr lp ⋆
     region (c.lits_ptr + BitVec.ofNat 64 (4 * c.lits_cap)) (c.lits_bytes - 4 * c.lits_cap)))))))
   have hm1_d : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ D cfg₁) m₁ := by
-    unfold bvBlastMemAt at hm1; dsimp only [D]; exact sep_cast hm1 (by ac_rfl)
+    unfold bvBlastMemAt at hm1; dsimp only [D]; fperm hm1
   have htr : (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆ D cfg₂) m₂ := by
     have hbytes32 : i32.bytes = 4 := rfl
     have hfit1_0 := hvp.valid₁.fits 0 (by rw [hN]; omega)
@@ -604,7 +605,7 @@ public theorem memRel_bvBlastMemAt_transfer {mc : CellKind}
       (fun _ _ h hb => by
         simpa [Placement.base_add_delta] using h.bytes_shift (by omega) hb)
       hD_sh hm1_d
-  unfold bvBlastMemAt; dsimp only [D] at htr; exact sep_cast htr (by ac_rfl)
+  unfold bvBlastMemAt; dsimp only [D] at htr; fperm htr
 
 /-! ## 2. `bv_init_workspace` Carve Relocation (`bv_init_workspace_carve_reloc`) -/
 

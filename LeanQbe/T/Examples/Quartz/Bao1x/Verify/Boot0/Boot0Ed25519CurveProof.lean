@@ -245,10 +245,8 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
         so.base.memcpyStack (fun i => calW (calWords - so.base.memcpyStack + i))).asSep ⋆
       rS 91 stk91 ⋆ rI 10 yW ⋆
       ((CryptoRegionV2.word spCal (calWords - so.base.memcpyStack) calW).asSep ⋆ frM0) := by
-    have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
-    have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 91 stk91 ⋆ rI 10 yW ⋆ frM0 := by
-      dsimp only [frM0]; fperm hM
-    dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
+    have hM := hAt1'.2.2.2.2.2; dsimp -failIfUnchanged only [fr0, frM0, rC] at hM ⊢
+    rw [hSpEqM0] at hM; fperm hM
   obtain ⟨_, st2, tW0, py0, hB1, hL1, hPc2, hSp2, hC2', hM2', hpyEq⟩ :=
     so.base.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - so.base.memcpyStack) calW).asSep ⋆
       frM0)
@@ -287,11 +285,9 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
         (fun i => stkW (41 + (30 + i))) ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) px0 py0 pz0 ⋆ (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆
         rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)) (by
-    rw [hProjUnf 81 91 101 _ _ _ rfl rfl]
-    have hC40 : rC0 = ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) (fun i => stkW (41 + i))
-        (fun i => stkW (41 + (10 + i))) (fun i => stkW (41 + (20 + i)))
-        (fun i => stkW (41 + (30 + i))) := word40_eq_extPointRegion _ _
-    rw [← hC40]; dsimp only [rFix]; dsimp only [rS, rI]; ac_rfl)
+    rw [hProjUnf 81 91 101 _ _ _ rfl rfl,
+      ← word40_eq_extPointRegion (spF + BitVec.ofNat 32 (4 * 41)) (fun i => stkW (41 + i))]
+    dsimp only [rFix, rC0, rC, rS, rI]; sep_perm)
   obtain ⟨st5, cW4, c1x, c1y, c1z, c1t, hAt5, hc1x, hc1y, hc1z, hb1x, hb1y, hb1z, hb1t⟩ :=
     stepDouble so.base (rQ0 ⋆ rD0 ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
       4 0x6001_1b32#32 (spF + 164#32) (spF + 324#32) c1
@@ -328,10 +324,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ (rQ0 ⋆
         ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆ rS 151 stk151 ⋆
         rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)) (by
-    have hD40 : rD0 = ExtPointRegion (spF + BitVec.ofNat 32 (4 * 111)) (fun i => stkW (111 + i))
-        (fun i => stkW (111 + (10 + i))) (fun i => stkW (111 + (20 + i)))
-        (fun i => stkW (111 + (30 + i))) := word40_eq_extPointRegion _ _
-    rw [← hD40]; ac_rfl)
+    dsimp only [rD0]; rw [word40_eq_extPointRegion]; sep_perm)
   obtain ⟨st9, cW8, c3x, c3y, c3z, c3t, hAt9, hc3x, hc3y, hc3z, hb3x, hb3y, hb3z, hb3t⟩ :=
     stepDouble so.base (rQ0 ⋆ ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)
@@ -347,10 +340,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
         (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
         ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 151 stk151 ⋆
         rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix)) (by
-    have hQ40 : rQ0 = ExtPointRegion (spF + BitVec.ofNat 32 (4 * 1)) (fun i => stkW (1 + i))
-        (fun i => stkW (1 + (10 + i))) (fun i => stkW (1 + (20 + i)))
-        (fun i => stkW (1 + (30 + i))) := word40_eq_extPointRegion _ _
-    rw [← hQ40]; ac_rfl)
+    dsimp only [rQ0]; rw [word40_eq_extPointRegion]; sep_perm)
   obtain ⟨st10, cW9, qx, qy, qz, qt, hAt10, hqx, hqy, hqz, _, hbqX, hbqY, hbqZ, _⟩ :=
     stepAsExt so (ExtPointRegion (spF + BitVec.ofNat 32 (4 * 41)) c2x c2y c2z c2t ⋆
       ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆ rS 151 stk151 ⋆ rS 161 stk161 ⋆
@@ -373,7 +363,7 @@ private theorem is_small_order_phase1 (env : MmioEnv 32)
       (hp4z.trans (hc2z.trans (by rw [hD2])))
   refine ⟨⟨st10, cW9, svW, qx, qy, qz, qt, c2x, c2y, c2z, c2t, p4x, p4y, p4z, c3x, c3y, c3z, c3t⟩,
     ⟨hAt10.reframe
-      (by dsimp only [spF, rFix, rPad, rS, rSv, rOne, stk151, stk161]; rw [hExtI]; ac_rfl),
+      (by dsimp only [spF, rFix, rPad, rS, rSv, rOne, stk151, stk161]; rw [hExtI]; sep_perm),
      hsv0, hsv1, hsv2, hsv3, hsv4,
      hqx.trans (hc3x.trans (by rw [hD3])), hqy.trans (hc3y.trans (by rw [hD3])),
      hqz.trans (hc3z.trans (by rw [hD3])), hbqX, hbqY, hbqZ⟩⟩
@@ -515,7 +505,7 @@ theorem bao1xBoot0_ed_is_small_order_correct (env : MmioEnv 32)
        ProjPointRegion (spF + BitVec.ofNat 32 (4 * 81)) p4x p4y p4z ⋆
        ExtPointRegion (spF + BitVec.ofNat 32 (4 * 111)) c3x c3y c3z c3t ⋆
        rS 151 stk151 ⋆ rS 161 stk161 ⋆ rSv ⋆ rOne ⋆ rFix) := hAt10.reframe (by
-    dsimp only [spF, rC, rS, rSv, rOne, rFix, rPad, stk151, stk161]; ac_rfl)
+    dsimp only [spF, rC, rS, rSv, rOne, rFix, rPad, stk151, stk161]; sep_perm)
   have hVSl : ∀ o m (_w : Nat → BitVec 32), 0 < m → o + m ≤ 176 →
       WordNoWrap (spF + BitVec.ofNat 32 (4 * o)) m := fun o m _ hm ho =>
     wordNoWrap_offset (off := o) (m := m) hVStk hm ho
@@ -889,10 +879,8 @@ theorem bao1xBoot0_ed_add_niels_correct (env : MmioEnv 32)
         cb.memcpyStack (fun i => calW (calWords - cb.memcpyStack + i))).asSep ⋆
       rS 40 stk40 ⋆ rP 10 pyW ⋆
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0) := by
-    have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
-    have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 40 stk40 ⋆ rP 10 pyW ⋆ frM0 := by
-      dsimp only [frM0]; fperm hM
-    dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
+    have hM := hAt1'.2.2.2.2.2; dsimp -failIfUnchanged only [fr0, frM0, rC] at hM ⊢
+    rw [hSpEqM0] at hM; fperm hM
   obtain ⟨_, st2, tW0, s4Init, hBm0, hLm0, hPc2, hSp2, hC2', hM2', hs4Eq⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0)
       _ (spF + BitVec.ofNat 32 (4 * 40)) (pP + BitVec.ofNat 32 (4 * 10)) _ stk40 pyW 0x6001_0c5a#32
@@ -1241,10 +1229,8 @@ theorem bao1xBoot0_ed_sub_niels_correct (env : MmioEnv 32)
         cb.memcpyStack (fun i => calW (calWords - cb.memcpyStack + i))).asSep ⋆
       rS 40 stk40 ⋆ rP 10 pyW ⋆
       ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0) := by
-    have hM := hAt1'.2.2.2.2.2; dsimp only [fr0, frM0] at hM ⊢
-    have hM' : st1.mach.data.dmem =⋆ rC calW ⋆ rS 40 stk40 ⋆ rP 10 pyW ⋆ frM0 := by
-      dsimp only [frM0]; fperm hM
-    dsimp only [rC] at hM'; rw [hSpEqM0, sep_rot3] at hM'; exact hM'
+    have hM := hAt1'.2.2.2.2.2; dsimp -failIfUnchanged only [fr0, frM0, rC] at hM ⊢
+    rw [hSpEqM0] at hM; fperm hM
   obtain ⟨_, st2, tW0, s4Init, hBm0, hLm0, hPc2, hSp2, hC2', hM2', hs4Eq⟩ :=
     cb.memcpy40 st1 ((CryptoRegionV2.word spCal (calWords - cb.memcpyStack) calW).asSep ⋆ frM0)
       _ (spF + BitVec.ofNat 32 (4 * 40)) (pP + BitVec.ofNat 32 (4 * 10)) _ stk40 pyW 0x6001_1724#32

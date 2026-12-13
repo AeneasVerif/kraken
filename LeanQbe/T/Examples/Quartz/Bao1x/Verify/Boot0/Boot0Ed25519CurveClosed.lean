@@ -174,7 +174,7 @@ private noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) :
         ((CryptoRegionV2.word spBase 1 stackW).asSep ⋆ frame) pDst 0#32 ra 10 dstInit
         hPc hA0 hA1 hA2 hRa hRaAl (by decide) hVD.1 hVD.2 (by fperm hMem)
     exact ⟨k, st', stackW, fun _ => 0#32, hB, hL, hPc', hSp'.trans hSp, hCal,
-      sep_ac (by sep_perm) hM', fun _ _ => rfl⟩
+      by fperm hM', fun _ _ => rfl⟩
   completedAsProj := fun st frame spBase pOut pIn stackW o0 o1 o2 xW yW zW tW ra
       hPc hSp hA0 hA1 hRa hRaAl hVSp hVO hVI hBX hBY hBZ hBT hMem => by
     have hOX : WordNoWrap pOut 10 := ⟨hVO.1, by have := hVO.2; omega⟩
@@ -194,9 +194,9 @@ private noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) :
       bao1xBoot0_completedPoint_as_projective_bnd27 env st frame spBase pOut pIn ra stackW
         o0 o1 o2 xW yW zW tW hPc hSp hA0 hA1 hRa hRaAl hVSp.toValid
         hOX.toValid hOY.toValid hOZ.toValid hIX.toValid hIY.toValid hIZ.toValid hIT.toValid
-        hBX hBY hBZ hBT (sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hMem)
+        hBX hBY hBZ hBT (by unfold ProjPointRegion ExtPointRegion at hMem; fperm hMem)
     exact ⟨k, st', stackW', pxW, pyW, pzW, hB, hL, hPc', hSp', hCal,
-      sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hM', hx, hy, hz,
+      by unfold ProjPointRegion ExtPointRegion; fperm hM', hx, hy, hz,
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz⟩
   completedAsExt := fun st frame spBase pOut pIn stackW o0 o1 o2 o3 xW yW zW tW ra
@@ -221,9 +221,9 @@ private noncomputable def smallOrderContracts_concrete (env : MmioEnv 32) :
         o0 o1 o2 o3 xW yW zW tW hPc hSp hA0 hA1 hRa hRaAl hVSp.toValid
         hOX.toValid hOY.toValid hOZ.toValid hOT.toValid
         hIX.toValid hIY.toValid hIZ.toValid hIT.toValid
-        hBX hBY hBZ hBT (sep_ac (by unfold ExtPointRegion; sep_perm) hMem)
+        hBX hBY hBZ hBT (by unfold ExtPointRegion at hMem; fperm hMem)
     exact ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp', hCal,
-      sep_ac (by unfold ExtPointRegion; sep_perm) hM', hx, hy, hz, ht,
+      by unfold ExtPointRegion; fperm hM', hx, hy, hz, ht,
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
   feCtEq := fun st frame spBase pA pB stackW aW bW ra

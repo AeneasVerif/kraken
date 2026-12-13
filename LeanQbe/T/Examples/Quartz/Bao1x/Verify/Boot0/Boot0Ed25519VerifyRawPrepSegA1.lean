@@ -381,7 +381,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
           s0 := 0#32 + rf0.X13, s1 := HW_COMBOHASH_BASE, s2 := 0#32 + rf0.X10,
           s4 := 0#32 + rf0.X14, s5 := 0#32 + rf0.X12, s6 := 0#32 + rf0.X15,
           s7 := (spF + 4140#32) + (-1724#32), s8 := 0#32 + rf0.X11 } }
-      hPc hAgPro hSvV (sep_rw (by dsimp only [frPro]; sep_perm) hMem) hSvSr hLay rfl
+      hPc hAgPro hSvV (by dsimp -failIfUnchanged only [frPro] at hMem ⊢; fperm hMem) hSvSr hLay rfl
   have hSp1' : s1.mach.data.regs.get .sp = spF := by rw [hSp1, BitVec.add_assoc]; simp
   have hCal1' : rfCalleeRegs s1.mach.data.regs =
       { rfCalleeRegs rf0 with
@@ -463,7 +463,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
           rw [show s2.mach.data.regs.get .sp = spF from hSp1', BitVec.add_assoc]; rfl)
       hA1_3 hA2_3 hRa3 (by decide) (inSramSpan_sub_vr hSpSr (off := 2448) (len := 129) (by decide))
       (by rw [hD3]; dsimp only [s2, mkNextState]; dsimp only [frPro] at hM1; rw [hSp2416] at hM1
-          exact sep_rw (by dsimp only [frMs]; sep_perm) hM1)
+          dsimp -failIfUnchanged only [frMs] at hM1 ⊢; fperm hM1)
   have hSp4' : s4.mach.data.regs.get .sp = spF := hSp4.trans (hSp3.trans hSp1')
   have hCal4 : rfCalleeRegs s4.mach.data.regs = rfCalleeRegs s3.mach.data.regs :=
     calleeRegs_of_forall hCal4f
@@ -500,7 +500,9 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
       { rfAluSnap rf4 with
         a0 := 0x4002_0600#32, a1 := 16#32,
         cal := { rfCalleeRegs rf4 with s7 := (spF + 2416#32) + 0#32 } }
-      hP4 hAg4 hHdrV (sep_rw (by dsimp only [frMs, frHdr]; sep_perm) hM4) hHdrSr hLy4 rfl
+      hP4 hAg4 hHdrV (by
+        dsimp -failIfUnchanged only [frMs, frHdr] at hM4 ⊢
+        fperm hM4) hHdrSr hLy4 rfl
   rw [wordRegionV2_congr (spF + 2416#32) 8 hdrW1 (vrSha512HdrW 0 pad7) hHdrEq] at hM5
   have hSp5' : s5.mach.data.regs.get .sp = spF := hSp5.trans hSp4'
   have hCal5' : rfCalleeRegs s5.mach.data.regs = rfCalleeRegs s3.mach.data.regs := by
@@ -532,7 +534,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
     refine ⟨_, s7, cal4W, hB16.trans hB7, hL7.trans hL16, hP7, hSp7.trans hSp6,
       by rw [hCal7, hCal6, hCal3']; rfl, hLy7, ?_⟩
     rw [hD7, hD6]; dsimp only [frHdr] at hM5; rw [hSp129] at hM5
-    exact sep_rw (by dsimp only [bufDom]; sep_perm) hM5
+    dsimp -failIfUnchanged only [bufDom] at hM5 ⊢; fperm hM5
   · have hBr : (s5.mach.data.regs.get .s0 == s5.mach.data.regs.get .x0) = false := by
       rw [calS0' (hCal5'.trans hCal3')]; rfl
     simp only [hBr, Bool.false_eq_true, ↓reduceIte] at hP6
@@ -562,7 +564,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
         (inSramSpan_sub_vr hSpSr (off := 2448) (len := 32) (by decide)) (by decide)
         (by rw [hD7, hD6]; dsimp only [frHdr] at hM5
             rw [hSp129, hSpBuf0, rodata_ed25519ph_dom_eq_byte] at hM5
-            exact sep_rw (by dsimp only [frDomMc]; sep_perm) hM5)
+            dsimp -failIfUnchanged only [frDomMc] at hM5 ⊢; fperm hM5)
     let rf8 := s8.mach.data.regs
     have hCal8 : rfCalleeRegs rf8 = rfCalleeRegs s3.mach.data.regs :=
       (calleeRegs_of_forall hCal8f).trans (hCal7.trans hCal6)
@@ -589,7 +591,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
           a0 := 1#32,
           cal := { rfCalleeRegs rf8 with s1 := 34#32, s7 := (spF + 2480#32) + (-64#32) } }
         hP8 hAg8 (Nat.le_of_lt (inSramSpan_noWrap hSr96))
-        (sep_rw (by dsimp only [frDomMc, frD2]; sep_perm) hM8) hSr96 hLy8 rfl
+        (by dsimp -failIfUnchanged only [frDomMc, frD2] at hM8 ⊢; fperm hM8) hSr96 hLy8 rfl
     have hGlueDom : (CryptoRegionV2.byte (spF + 2448#32) 32 roDomB).asSep ⋆
         (CryptoRegionV2.byte (spF + 2480#32) 96 b96).asSep =
         (CryptoRegionV2.byte (spF + 2448#32) 128 bufDom).asSep := by
@@ -619,8 +621,7 @@ private theorem vr_seg_a1_part1 (env : MmioEnv 32) {st : MmioState 32} {frame : 
           (CryptoRegionV2.byte (spF + 2576#32) 1 (fun _ => 0)).asSep ⋆
           (CryptoRegionV2.byte (spF + 2577#32) 7 tail7).asSep ⋆
           (CryptoRegionV2.word (spF + 4140#32) 13 svW).asSep ⋆
-          (CryptoRegionV2.rodata RODATA_ED25519PH_DOM_OFF 32).asSep ⋆ frame :=
-        sep_rw (by sep_perm) hM9
+          (CryptoRegionV2.rodata RODATA_ED25519PH_DOM_OFF 32).asSep ⋆ frame := by fperm hM9
       rw [hGlueDom] at hM9'; exact hM9'
 
 /-! ## 4. Segment A1 Full (`0x6001_2cfe..0x6001_2e06`): `R`/`pk` Buffer & State/VK/Sig Copies -/
@@ -786,7 +787,7 @@ private theorem vr_seg_a1_part2 (env : MmioEnv 32) {st : MmioState 32} {frame : 
           exact inSramSpan_sub_vr hSpSr (by omega))
       hSigNW
       (by rw [hDR0]; dsimp only at hMem; rw [hSpBufD] at hMem
-          exact sep_rw (by dsimp only [frR]; sep_perm) hMem)
+          dsimp -failIfUnchanged only [frR] at hMem ⊢; fperm hMem)
   let rfR := sR.mach.data.regs
   have hCalR : rfCalleeRegs rfR =
       { rfCalleeRegs rfD with s0 := (spF + 2448#32) + BitVec.ofNat 32 domLen } := by
@@ -815,7 +816,7 @@ private theorem vr_seg_a1_part2 (env : MmioEnv 32) {st : MmioState 32} {frame : 
       (by rw [BitVec.add_assoc, show (2448#32 : BitVec 32) = BitVec.ofNat 32 2448 from rfl,
               ← BitVec.ofNat_add]
           exact inSramSpan_sub_vr hSpSr (by omega))
-      hVkNW (by rw [hDP0]; exact sep_rw (by dsimp only [frR, frPk]; sep_perm) hMR)
+      hVkNW (by rw [hDP0]; dsimp -failIfUnchanged only [frR, frPk] at hMR ⊢; fperm hMR)
   have hBuf0Glue :
       (CryptoRegionV2.byte (spF + 2448#32) domLen bufDom).asSep ⋆
       (CryptoRegionV2.byte ((spF + 2448#32) + BitVec.ofNat 32 domLen) 32 sigB).asSep ⋆
@@ -905,8 +906,8 @@ private theorem vr_seg_a1_part2 (env : MmioEnv 32) {st : MmioState 32} {frame : 
        (CryptoRegionV2.byte ((spF + 2448#32) + BitVec.ofNat 32 pos0) (128 - pos0)
          (fun i => bufDom (pos0 + i))).asSep) ⋆
       (CryptoRegionV2.byte vkPtr 32 pkB).asSep ⋆
-      (CryptoRegionV2.byte sigPtr 32 sigB).asSep ⋆ frame :=
-    sep_rw (by dsimp only [frPk]; sep_perm) hMP
+      (CryptoRegionV2.byte sigPtr 32 sigB).asSep ⋆ frame := by
+    dsimp -failIfUnchanged only [frPk] at hMP ⊢; fperm hMP
   rw [hBuf0Glue] at hMP2; exact hMP2
 
 /-- **Segment A1 (`0x6001_2cfe..0x6001_2e06`, 85 insns + `memset` + `memcpy`s):**
@@ -1089,7 +1090,7 @@ theorem vr_seg_a1_init (env : MmioEnv 32) {st : MmioState 32} {frame : Mem 32 �
       (CryptoRegionV2.byte (spF + 2416#32) 168 (vrSha512Bytes 0 pad7 buf0 pos0 tail7)).asSep ⋆
       frMc1 := by
     rw [← vrSha512StateSep_eq_byte168, ← hSha2416, ← wordRegionV2_eq_byteRegionV2 (spF + 8#32) 42]
-    exact sep_rw (by dsimp only [frSt1, frMc1]; sep_perm) hMC0
+    dsimp -failIfUnchanged only [frSt1, frMc1] at hMC0 ⊢; fperm hMC0
   obtain ⟨kC1, sC1, calC1, hBC1, hLC1, hPC1, hSpC1, hCalC1f, hLyC1, hMC1⟩ :=
     bao1xBoot0_memcpy_any env sC0 frMc1 (spF + (-16#32)) (spF + 8#32) (spF + 2416#32)
       0x60012de6#32 168 calP (wordBytes s8W) (vrSha512Bytes 0 pad7 buf0 pos0 tail7) hLyC0 hPC0
@@ -1127,7 +1128,7 @@ theorem vr_seg_a1_init (env : MmioEnv 32) {st : MmioState 32} {frame : Mem 32 �
       (inSramSpan_sub_vr hSpSr (off := 176) (len := 192) (by decide)) hVkNW
       (by rw [hDV0]; dsimp only [frMc1] at hMC1
           rw [wordRegionV2_eq_byteRegionV2 (spF + 176#32) 48 s176W] at hMC1
-          exact sep_rw (by dsimp only [frMcVk]; sep_perm) hMC1)
+          dsimp -failIfUnchanged only [frMcVk] at hMC1 ⊢; fperm hMC1)
   let rfV := sV.mach.data.regs
   have hCalV : rfCalleeRegs rfV = rfCalleeRegs rfP :=
     (calleeRegs_of_forall hCalVf).trans (hCalV0.trans hCalC1)
@@ -1152,7 +1153,7 @@ theorem vr_seg_a1_init (env : MmioEnv 32) {st : MmioState 32} {frame : Mem 32 �
       (inSramSpan_sub_vr hSpSr (off := 368) (len := 64) (by decide)) hSigNW
       (by rw [hDG0]; dsimp only [frMcVk] at hMV
           rw [wordRegionV2_eq_byteRegionV2 (spF + 368#32) 16 s368W] at hMV
-          exact sep_rw (by dsimp only [frMcSig]; sep_perm) hMV)
+          dsimp -failIfUnchanged only [frMcSig] at hMV ⊢; fperm hMV)
   have hCalG : rfCalleeRegs sG.mach.data.regs = rfCalleeRegs rfP :=
     (calleeRegs_of_forall hCalGf).trans (hCalG0.trans hCalV)
   have hSp368 : (CryptoRegionV2.byte (spF + 368#32) 64 sigB).asSep =

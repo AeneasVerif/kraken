@@ -280,7 +280,7 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
           a0 := HW_COMBOHASH_BASE, a1 := 0#32 + rf8.X20,
           a3 := hdr2Raw 5, a4 := hdr2Raw 3, a5 := hdr2Raw 2, a6 := 0#32,
           ra := 0x60012ec6#32, sp := (spF + 8#32) + (-8#32) }
-        hP8 hAg8 hV8 (sep_rw (by dsimp only [frC2]; sep_perm) hM8) hSr8 hLy8 rfl
+        hP8 hAg8 hV8 (by dsimp -failIfUnchanged only [frC2] at hM8 ⊢; fperm hM8) hSr8 hLy8 rfl
     rw [wordRegionV2_congr (spF + 8#32) 8 hdr2Raw (vrSha512HdrW blocks pad7) hHdr2Eq] at hM9
     let midL : List UInt8 := (challenge.drop 128).take (128 * remBlocks)
     have hMidLen : midL.length = 128 * remBlocks := by
@@ -330,7 +330,7 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
         (hRemAl (by dsimp only [remBlocks, rem0] at hRbPos; omega))
         (by rw [bv32_add_ofNat_toNat_vr (by omega)]; omega) hMidLen
         (by dsimp only [frC2] at hM9; rw [hSpMsg2] at hM9
-            exact sep_rw (by dsimp only [frCC2]; sep_perm) hM9)
+            dsimp -failIfUnchanged only [frCC2] at hM9 ⊢; fperm hM9)
     have hCal10 : rfCalleeRegs s10.mach.data.regs = rfCalleeRegs rf8 :=
       (calleeRegs_of_forall hCal10f).trans hCal9
     refine ⟨_, s10, cal10W, pfx2, hB9.trans hB10, by rw [hL10, hL9],
@@ -349,8 +349,7 @@ private theorem vr_seg_a2_rem_blocks (env : MmioEnv 32) (cc : Sha512CompressBloc
          Eq (midL.At (msgPtr + BitVec.ofNat 32 space)) ⋆
          (CryptoRegionV2.byte
            ((msgPtr + BitVec.ofNat 32 space) + BitVec.ofNat 32 (128 * remBlocks)) rem
-           (fun i => msg.getD (space + 128 * remBlocks + i) 0)).asSep) ⋆ frame :=
-      sep_rw (by sep_perm) hM10
+           (fun i => msg.getD (space + 128 * remBlocks + i) 0)).asSep) ⋆ frame := by fperm hM10
     rw [← hSpMsg2] at hM10'; exact hM10'
 
 private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlocksContract env)
@@ -472,7 +471,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
       (by omega)
       (by rw [hD3, hD2c]; dsimp only at hMem
           rw [cal16_split_vr spF cal16W, hSpBuf0, hSpMsg1] at hMem
-          exact sep_rw (by dsimp only [frMc1]; sep_perm) hMem)
+          dsimp -failIfUnchanged only [frMc1] at hMem ⊢; fperm hMem)
   let blk0L : List UInt8 := challenge.take 128
   have hBlk0Len : blk0L.length = 128 := by simp [blk0L, hChLen]; omega
   have hBlk0Glue : (CryptoRegionV2.byte (spF + 40#32) pos0 buf0).asSep ⋆
@@ -549,10 +548,9 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
                (CryptoRegionV2.byte (msgPtr + BitVec.ofNat 32 space) rem0
                  (fun i => msg.getD (space + i) 0)).asSep) ⋆
               (CryptoRegionV2.byte (spF + 168#32) 1 (fun _ => UInt8.ofNat pos0)).asSep ⋆
-              (CryptoRegionV2.byte (spF + 169#32) 7 tail7).asSep ⋆ frame :=
-            sep_rw (by sep_perm) hM4
+              (CryptoRegionV2.byte (spF + 169#32) 7 tail7).asSep ⋆ frame := by fperm hM4
           rw [hC5W, hBlk0Glue, ← hSpMsg1] at hM4'
-          exact sep_rw (by dsimp only [frC1]; sep_perm) hM4')
+          dsimp -failIfUnchanged only [frC1] at hM4' ⊢; fperm hM4')
       hSr8 hLy4 rfl
   let rf5a := s5a.mach.data.regs
   let hdr1Raw : Nat → BitVec 32 := fun i =>
@@ -599,7 +597,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
       hA2_5 hRa5 (by decide) (by decide) hCalAl hCalSr
       (bv32_al_off_vr hSpSr hSpAl (by decide) (by decide))
       (by rw [bv32_add_ofNat_toNat_vr (k := 40) (by omega)]; omega) hBlk0Len
-      (sep_rw (by dsimp only [frC1, frCC1]; sep_perm) hM5)
+      (by dsimp -failIfUnchanged only [frC1, frCC1] at hM5 ⊢; fperm hM5)
   -- `tr_a_updGe2` + `BEQ a2, x0, +56`
   let rf6 := s6.mach.data.regs
   have hCal6 : rfCalleeRegs rf6 = rfCalleeRegs rf4 := (calleeRegs_of_forall hCal6f).trans hCal5
@@ -664,7 +662,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
       (get_eq_of_rf hR8 ((calS7' hCal7).trans ((calS7' hCal6).trans ((calS7' hCal4).trans
         (get_eq_of_rf hR2c hS7)))))
       hSpAl hSpSr hCalAl hCalSr
-      (by rw [hD8, hD7]; exact sep_rw (by dsimp only [frCC1]; sep_perm) hM6)
+      (by rw [hD8, hD7]; dsimp -failIfUnchanged only [frCC1] at hM6 ⊢; fperm hM6)
   -- Tail copy (`tr_a_updTail` + `memcpy(spF + 40, s1, rem)`) → `0x6001_2ed4`
   let rfM := sM.mach.data.regs
   obtain ⟨sT0, hBT0, hLT0, hPT0, hDT0, hLyT0, hA0T, hA1T, hA2T, _, _, _, _, _, _, hRaT, hSpT,
@@ -715,7 +713,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
             bv32_add_ofNat_toNat_vr (by omega)
           rw [bv32_add_ofNat_toNat_vr (by rw [h1]; omega), h1]; omega)
       (by rw [hDT0]; rw [cal16_split_vr spF calM, hSpBlk0, hSpMsgTail] at hMM
-          exact sep_rw (by dsimp only [frMcT]; sep_perm) hMM)
+          dsimp -failIfUnchanged only [frMcT] at hMM ⊢; fperm hMM)
   let bufF : Nat → UInt8 := fun i =>
     if i < rem then msg.getD (space + 128 * remBlocks + i) 0 else blk0L.getD i 0
   have hGlueF : (CryptoRegionV2.byte (spF + 40#32) rem
@@ -768,8 +766,7 @@ private theorem vr_seg_a2_ge_branch (env : MmioEnv 32) (cc : Sha512CompressBlock
          (fun i => msg.getD i 0)).asSep ⋆
        (CryptoRegionV2.byte
          ((msgPtr + BitVec.ofNat 32 space) + BitVec.ofNat 32 (128 * remBlocks)) rem
-         (fun i => msg.getD (space + 128 * remBlocks + i) 0)).asSep) ⋆ frame :=
-    sep_rw (by sep_perm) hMT
+         (fun i => msg.getD (space + 128 * remBlocks + i) 0)).asSep) ⋆ frame := by fperm hMT
   rw [hCJ, hGlueF, ← hSpMsgTail] at hMT2; exact hMT2
 
 /-! ## 3. Segment A2 Full (`0x6001_2e06..0x6001_2eee`): Streaming `Sha512::update(msg)` -/
@@ -875,7 +872,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
           s5 := (spF + 168#32) + (-128#32) } }
       hPc hAg0 (Nat.le_of_lt (inSramSpan_noWrap hSr168))
       (by dsimp only at hMem; rw [hSha8Unf] at hMem
-          exact sep_rw (by dsimp only [frU0]; sep_perm) hMem)
+          dsimp -failIfUnchanged only [frU0] at hMem ⊢; fperm hMem)
       hSr168 hLay rfl
   have hPosSpace : pos0 + space = 128 := by cases prehashed <;> decide
   have hPos0Zext : (UInt8.ofNat pos0).toBitVec.zeroExtend 32 = BitVec.ofNat 32 pos0 := by
@@ -975,7 +972,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
               exact inSramSpan_sub_vr hSpSr (by omega))
           hMsgNW
           (by rw [hD3, hD2]; dsimp only [frU0] at hM1; rw [cal16_split_vr spF cal16W, hSpB] at hM1
-              exact sep_rw (by dsimp only [frMc]; sep_perm) hM1)
+              dsimp -failIfUnchanged only [frMc] at hM1 ⊢; fperm hM1)
       let rf4 := s4.mach.data.regs
       have hCal4 : rfCalleeRegs rf4 = rfCalleeRegs rf2 := (calleeRegs_of_forall hCal4f).trans hCal3
       obtain ⟨s5, hB5, hL5, hP5, hD5, hLy5, _, _, _, _, _, _, _, _, _, _, hSp5, hCal5⟩ :=
@@ -1045,8 +1042,8 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
           (CryptoRegionV2.byte (spF + 168#32) 1 (fun _ => UInt8.ofNat pos0)).asSep ⋆
           (CryptoRegionV2.byte (spF + 169#32) 7 tail7).asSep ⋆
           vrSha512StateSep (spF + 2416#32) 0 pad7 buf0 pos0 tail7 ⋆
-          (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame :=
-        sep_rw (by sep_perm) hM4
+          (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame := by
+        fperm hM4
       rw [hCJ, hGlueB] at hM4'; exact hM4'
     · simp only [hUltSp, decide_eq_false hLt, Bool.not_false, ↓reduceIte] at hP2
       let frGe := vrSha512StateSep (spF + 2416#32) 0 pad7 buf0 pos0 tail7 ⋆ frame
@@ -1057,9 +1054,9 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
           (get_eq_of_rf hR2 hS0_1) (get_eq_of_rf hR2 hS2_1) (get_eq_of_rf hR2 hS3_1)
           (get_eq_of_rf hR2 hS4_1) (get_eq_of_rf hR2 hS5_1) (get_eq_of_rf hR2 hS6_1)
           (get_eq_of_rf hR2 hS7_1) hSpAl hSpSr hCalAl hCalSr
-          (by rw [hD2]; exact sep_rw (by dsimp only [frU0, frGe]; ac_rfl) hM1)
+          (by rw [hD2]; exact (congrFun (by dsimp only [frU0, frGe]; ac_rfl) _).mp hM1)
       exact ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, by rw [hLJ, hL2, hL1], hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ,
-        hS0J, hS2J, hS3J, hS7J, hLyJ, hBufJ, sep_rw (by dsimp only [frGe]; ac_rfl) hMJ⟩
+        hS0J, hS2J, hS3J, hS7J, hLyJ, hBufJ, (congrFun (by dsimp only [frGe]; ac_rfl) _).mp hMJ⟩
   -- Join point `0x6001_2ed4`: `SB s0, 168(sp)` + `memcpy(spF + 2416, spF + 8, 168)`
   obtain ⟨kJ, sJ, calJ, bufJ, pfxJ, hBJ, hLJ, hOrdJ, hRdsJ, hNoOJ, hPJ, hSpJ, hS0J, hS2J, hS3J,
     hS7J, hLyJ, hBufJ, hMJ⟩ := hAtJoin
@@ -1093,7 +1090,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
         a0 := (spF + 168#32) + 2248#32, a1 := (spF + 168#32) + (-160#32),
         a2 := 168#32, ra := 0x60012eee#32, sp := (spF + 168#32) + (-168#32) }
       hPJ hAgJ (Nat.le_of_lt (inSramSpan_noWrap hSr168))
-      (sep_rw (by dsimp only [frSv]; sep_perm) hMJ) hSr168 hLyJ rfl
+      (by dsimp -failIfUnchanged only [frSv] at hMJ ⊢; fperm hMJ) hSr168 hLyJ rfl
   rw [byteRegionV2_congr (spF + 168#32) 1 posFB (fun _ => UInt8.ofNat posF) hPosFEq] at hMK
   let frMcS := (CryptoRegionV2.word (spF + (-64#32)) 12 calJ).asSep ⋆
     (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame
@@ -1104,7 +1101,7 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
       frMcS := by
     rw [← vrSha512StateSep_eq_byte168, ← vrSha512StateSep_eq_byte168, hSha8Unf]
     dsimp only [frSv] at hMK; rw [cal16_split_vr spF calJ] at hMK
-    exact sep_rw (by dsimp only [frMcS]; sep_perm) hMK
+    dsimp -failIfUnchanged only [frMcS] at hMK ⊢; fperm hMK
   obtain ⟨kL, sL, cal4', hBL, hLL, hPL, hSpL, hCalLf, hLyL, hML⟩ :=
     bao1xBoot0_memcpy_any env sK frMcS (spF + (-16#32)) (spF + 2416#32) (spF + 8#32)
       0x60012eee#32 168 (fun i => calJ (12 + i))
@@ -1133,8 +1130,8 @@ theorem vr_seg_a2_update (env : MmioEnv 32) (cc : Sha512CompressBlocksContract e
        (CryptoRegionV2.word (spF + (-16#32)) 4 cal4').asSep) ⋆
       vrSha512StateSep (spF + 8#32) blocks pad7 bufJ posF tail7 ⋆
       vrSha512StateSep (spF + 2416#32) blocks pad7 bufJ posF tail7 ⋆
-      (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame :=
-    sep_rw (by dsimp only [frMcS]; sep_perm) hML
+      (CryptoRegionV2.byte msgPtr msg.length (fun i => msg.getD i 0)).asSep ⋆ frame := by
+    dsimp -failIfUnchanged only [frMcS] at hML ⊢; fperm hML
   rw [hCE] at hML2; exact hML2
 
 end -- public section

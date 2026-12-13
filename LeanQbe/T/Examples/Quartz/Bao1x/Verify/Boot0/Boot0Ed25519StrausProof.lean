@@ -1461,10 +1461,10 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
           o0 o1 o2 o3 xW yW zW tW mulOk_26_26 mulOk_27_3x26 mulOk_3x26_26 mulOk_26_27
           hPc hSp hA0 hA1 hRa hRaAl hVSp hOX.toValid hOY.toValid hOZ.toValid hOT.toValid
           hIX.toValid hIY.toValid hIZ.toValid hIT.toValid hBX hBY hBZ hBT
-          (sep_ac (by unfold ExtPointRegion; sep_perm) hMem)
+          (by unfold ExtPointRegion at hMem; fperm hMem)
       exact ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp',
         curveCalleeRegs_of_rvCalleeSaved' hCal,
-        sep_ac (by unfold ExtPointRegion; sep_perm) hM', hx, hy, hz, ht,
+        by unfold ExtPointRegion; fperm hM', hx, hy, hz, ht,
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
     · obtain ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp', hCal, hM', hx, hy, hz, ht,
@@ -1473,10 +1473,10 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
           o0 o1 o2 o3 xW yW zW tW mulOk_26_3x26 mulOk_27_26 mulOk_26_3x26 mulOk_26_27
           hPc hSp hA0 hA1 hRa hRaAl hVSp hOX.toValid hOY.toValid hOZ.toValid hOT.toValid
           hIX.toValid hIY.toValid hIZ.toValid hIT.toValid hBX hBY hBZ hBT
-          (sep_ac (by unfold ExtPointRegion; sep_perm) hMem)
+          (by unfold ExtPointRegion at hMem; fperm hMem)
       exact ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp',
         curveCalleeRegs_of_rvCalleeSaved' hCal,
-        sep_ac (by unfold ExtPointRegion; sep_perm) hM', hx, hy, hz, ht,
+        by unfold ExtPointRegion; fperm hM', hx, hy, hz, ht,
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
   completedAsProj := fun st frame spBase pOut pIn stackW o0 o1 o2 xW yW zW tW ra
@@ -1500,10 +1500,10 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
           o0 o1 o2 xW yW zW tW mulOk_26_26 mulOk_27_3x26 mulOk_3x26_26
           hPc hSp hA0 hA1 hRa hRaAl hVSp hOX.toValid hOY.toValid hOZ.toValid
           hIX.toValid hIY.toValid hIZ.toValid hIT.toValid hBX hBY hBZ hBT
-          (sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hMem)
+          (by unfold ProjPointRegion ExtPointRegion at hMem; fperm hMem)
       exact ⟨k, st', stackW', pxW, pyW, pzW, hB, hL, hPc', hSp',
         curveCalleeRegs_of_rvCalleeSaved' hCal,
-        sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hM', hx, hy, hz,
+        by unfold ProjPointRegion ExtPointRegion; fperm hM', hx, hy, hz,
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz⟩
     · obtain ⟨k, st', stackW', pxW, pyW, pzW, hB, hL, hPc', hSp', hCal, hM', hx, hy, hz,
@@ -1512,10 +1512,10 @@ noncomputable def strausLoopContracts_concrete (env : MmioEnv 32) : StrausLoopCo
           o0 o1 o2 xW yW zW tW mulOk_26_3x26 mulOk_27_26 mulOk_26_3x26
           hPc hSp hA0 hA1 hRa hRaAl hVSp hOX.toValid hOY.toValid hOZ.toValid
           hIX.toValid hIY.toValid hIZ.toValid hIT.toValid hBX hBY hBZ hBT
-          (sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hMem)
+          (by unfold ProjPointRegion ExtPointRegion at hMem; fperm hMem)
       exact ⟨k, st', stackW', pxW, pyW, pzW, hB, hL, hPc', hSp',
         curveCalleeRegs_of_rvCalleeSaved' hCal,
-        sep_ac (by unfold ProjPointRegion ExtPointRegion; sep_perm) hM', hx, hy, hz,
+        by unfold ProjPointRegion ExtPointRegion; fperm hM', hx, hy, hz,
         fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
         fe2625TightBound_to_bnd26 htz⟩
 

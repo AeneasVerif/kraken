@@ -19,6 +19,8 @@ meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.LimbGrind
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Examples.FiatCrypto.Kit.SatLimbMath
 
 /-!
@@ -388,16 +390,16 @@ theorem rfc8032_tv2_pk_ok : edDerivePubkeySpec rfc8032_tv2_h32 = rfc8032_tv2_pk 
 theorem rfc8032_tv3_pk_ok : edDerivePubkeySpec rfc8032_tv3_h32 = rfc8032_tv3_pk := by
   t_kernel_rfl
 
-theorem ed25519_B1_ok : edScalarmultBaseSpec (natToLEBytes 32 1) = ed25519_enc_B1 := by
+private theorem ed25519_B1_ok : edScalarmultBaseSpec (natToLEBytes 32 1) = ed25519_enc_B1 := by
   t_kernel_rfl
 
-theorem ed25519_B2_ok : edScalarmultBaseSpec (natToLEBytes 32 2) = ed25519_enc_B2 := by
+private theorem ed25519_B2_ok : edScalarmultBaseSpec (natToLEBytes 32 2) = ed25519_enc_B2 := by
   t_kernel_rfl
 
-theorem ed25519_BL_ok : edScalarmultBaseSpec (natToLEBytes 32 edL) = ed25519_enc_BL := by
+private theorem ed25519_BL_ok : edScalarmultBaseSpec (natToLEBytes 32 edL) = ed25519_enc_BL := by
   t_kernel_rfl
 
-theorem ed25519_decode_B_ok : edPointDecode ed25519_enc_B1 = some edPointBase := by
+private theorem ed25519_decode_B_ok : edPointDecode ed25519_enc_B1 = some edPointBase := by
   t_kernel_rfl
 
 theorem ed25519_decode_invalid_y_ok :
@@ -410,11 +412,11 @@ theorem ed25519_decode_invalid_neg0_ok :
 
 /-! ## 3. Algebraic Bridges (`X25519`, `Bignum`, Bytes, `BitVec`, & Limb Constants) -/
 
-theorem bignum_p25519_eq : Bignum.p25519 = p25519 := rfl
+private theorem bignum_p25519_eq : Bignum.p25519 = p25519 := rfl
 
-theorem feAdd_eq_x25519 (a b : Nat) : X25519.feAdd a b = feAdd a b := rfl
-theorem feMul_eq_x25519 (a b : Nat) : X25519.feMul a b = feMul a b := rfl
-theorem feSqr_eq_x25519 (a : Nat) : X25519.feSqr a = feSqr a := rfl
+private theorem feAdd_eq_x25519 (a b : Nat) : X25519.feAdd a b = feAdd a b := rfl
+private theorem feMul_eq_x25519 (a b : Nat) : X25519.feMul a b = feMul a b := rfl
+private theorem feSqr_eq_x25519 (a : Nat) : X25519.feSqr a = feSqr a := rfl
 
 theorem feSub_eq_x25519 {a b : Nat} (ha : a < p25519) (hb : b < p25519) :
     X25519.feSub a b = feSub a b := by
@@ -430,7 +432,7 @@ private theorem ed_feSqrN_step (n a : Nat) : feSqrN (n + 1) a = feSqrN n (feSqr 
   | zero => simp [feSqrN, feSqr]
   | succ k ih => rw [feSqrN, ih, ← feSqrN]
 
-theorem feSqrN_succ_eq_x25519 (n a : Nat) :
+private theorem feSqrN_succ_eq_x25519 (n a : Nat) :
     X25519.feSqrN a (n + 1) = feSqrN (n + 1) a := by
   induction n generalizing a with
   | zero =>
@@ -511,10 +513,10 @@ theorem edL_limbs : limbsVal [edL0, edL1, edL2, edL3] = edL := by decide
 theorem edMu_limbs : limbsVal [edMu0, edMu1, edMu2, edMu3] = edMu504 := by decide
 theorem edR_limbs : limbsVal [edR0, edR1, edR2, edR3] = edR384 := by decide
 
-theorem edD_lt : edD < p25519 := by decide
-theorem ed2D_lt : ed2D < p25519 := by decide
-theorem edSqrtM1_lt : edSqrtM1 < p25519 := by decide
-theorem edL_lt_pow256 : edL < 2 ^ 256 := by decide
+private theorem edD_lt : edD < p25519 := by decide
+private theorem ed2D_lt : ed2D < p25519 := by decide
+private theorem edSqrtM1_lt : edSqrtM1 < p25519 := by decide
+private theorem edL_lt_pow256 : edL < 2 ^ 256 := by decide
 theorem edPointNeutral_bounds : pointBounds edPointNeutral :=
   ⟨by decide, by decide, by decide, by decide⟩
 theorem edPointBase_bounds : pointBounds edPointBase :=
@@ -542,9 +544,7 @@ theorem leBytesToNat_bytes64 (xs : List (BitVec 64)) :
     leBytesToNat (bytes64 xs) = limbsVal xs := by
   rw [leBytesToNat_eq_littleEndian, Native.Curve25519Limbs.littleEndian_bytes64]
 
-public section
 export LeanQbe.T.Examples.Crypto.Curve25519 (bytes_to_words64 array64_eq_bytes_pred)
-end
 
 theorem eq_At_to_array64 {p : BitVec 64} {bs : List UInt8} (k : Nat)
     (hk : 8 * k ≤ 2 ^ 64) (hlen : bs.length = 8 * k) :
@@ -553,7 +553,7 @@ theorem eq_At_to_array64 {p : BitVec 64} {bs : List UInt8} (k : Nat)
   simpa only [leBytesToNat_eq_littleEndian] using
     Curve25519.eq_At_to_array64_littleEndian (p := p) k hk hlen
 
-theorem eq_At_to_array64_4 {p : BitVec 64} {bs : List UInt8} (h : bs.length = 32) :
+private theorem eq_At_to_array64_4 {p : BitVec 64} {bs : List UInt8} (h : bs.length = 32) :
     ∃ xs : List (BitVec 64),
       xs.length = 4 ∧ limbsVal xs = leBytesToNat bs ∧ Eq (bs.At p) = array64 p xs :=
   eq_At_to_array64 4 (by decide) h
@@ -591,7 +591,7 @@ private theorem extPointBytes_eq_bytes64
   rw [hcat, bytes64_append, bytes64_append, bytes64_append, hx, hy, hz, ht]
   simp [extPointBytes, List.append_assoc]
 
-theorem natToLEBytes_32_eq_bytes64 {c : Nat} (hc : c < p25519) :
+private theorem natToLEBytes_32_eq_bytes64 {c : Nat} (hc : c < p25519) :
     ∃ xs : List (BitVec 64),
       xs.length = 4 ∧ limbsVal xs = c ∧ bytes64 xs = natToLEBytes 32 c := by
   obtain ⟨xs, hlen, hbx⟩ := bytes_to_words64 4 (natToLEBytes 32 c) (natToLEBytes_length 32 c)
@@ -718,13 +718,6 @@ theorem array64_split_16 (p : BitVec 64) (xs : List (BitVec 64)) (hlen : xs.leng
   rw [← hcat] at heq
   exact ⟨a, b, c, d, ha, hb, hc, hd, hcat, heq.symm⟩
 
-private theorem sep_4chunks_swap0 {p : BitVec 64} {a b c d : List (BitVec 64)}
-    {R : Mem 64 → Prop} :
-    (array64 p a ⋆ array64 (p + 32#64) b ⋆ array64 (p + 64#64) c ⋆ array64 (p + 96#64) d ⋆ R) =
-      (array64 p a ⋆ (array64 (p + 32#64) b ⋆ array64 (p + 64#64) c ⋆
-        array64 (p + 96#64) d ⋆ R)) := by
-  simp only [sep_assoc]
-
 theorem const4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (c0 c1 c2 c3 : BitVec 64)
     (k : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Expr Val Cont rs) :
@@ -734,7 +727,7 @@ theorem const4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Me
 theorem sep_ac {P Q : Mem 64 → Prop} (h : P = Q) {m : Mem 64} : P m → Q m :=
   fun hm => h ▸ hm
 
-theorem readPointMem_elim {m : Mem 64} {p : BitVec 64} {P : ExtPoint}
+private theorem readPointMem_elim {m : Mem 64} {p : BitVec 64} {P : ExtPoint}
     (hb : pointBounds P) (hr : readPointMem p P m) :
     ∃ x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 t0 t1 t2 t3 Rf,
       ptLimbsOk x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 t0 t1 t2 t3 P ∧
@@ -769,16 +762,17 @@ private theorem load96K_of_read {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   intro hk
   obtain ⟨x0, x1, x2, x3, y0, y1, y2, y3, z0, z1, z2, z3, t0, t1, t2, t3, Rf,
     ⟨hx, hxlt, hy, hylt, hz, hzlt, _, _⟩, hm⟩ := readPointMem_elim hb hr
-  refine load4K_spec x0 x1 x2 x3 (R := array64 (p + 32#64) _ ⋆ array64 (p + 64#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf) (sep_ac (by ac_rfl) hm) ?_
+  refine load4K_spec x0 x1 x2 x3
+    (R := array64 (p + 32#64) [y0, y1, y2, y3] ⋆ array64 (p + 64#64) [z0, z1, z2, z3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   t_wp_unfold
-  refine load4K_spec y0 y1 y2 y3 (R := array64 p _ ⋆ array64 (p + 64#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf)
-    (sep_ac (by simp only [show (32#64 : BitVec 64) = 32 from rfl]; ac_rfl) hm) ?_
+  refine load4K_spec y0 y1 y2 y3
+    (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 64#64) [z0, z1, z2, z3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   t_wp_unfold
-  refine load4K_spec z0 z1 z2 z3 (R := array64 p _ ⋆ array64 (p + 32#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf)
-    (sep_ac (by simp only [show (64#64 : BitVec 64) = 64 from rfl]; ac_rfl) hm) ?_
+  refine load4K_spec z0 z1 z2 z3
+    (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   exact hk x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 hx hxlt hy hylt hz hzlt
 
 theorem load128K_of_read {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -795,24 +789,24 @@ theorem load128K_of_read {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m 
   obtain ⟨x0, x1, x2, x3, y0, y1, y2, y3, z0, z1, z2, z3, t0, t1, t2, t3, Rf, hpt, hm⟩ :=
     readPointMem_elim hb hr
   unfold load128K
-  refine load4K_spec x0 x1 x2 x3 (R := array64 (p + 32#64) _ ⋆ array64 (p + 64#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf) (sep_ac (by ac_rfl) hm) ?_
+  refine load4K_spec x0 x1 x2 x3
+    (R := array64 (p + 32#64) [y0, y1, y2, y3] ⋆ array64 (p + 64#64) [z0, z1, z2, z3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   t_wp_unfold
-  refine load4K_spec y0 y1 y2 y3 (R := array64 p _ ⋆ array64 (p + 64#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf)
-    (sep_ac (by simp only [show (32#64 : BitVec 64) = 32 from rfl]; ac_rfl) hm) ?_
+  refine load4K_spec y0 y1 y2 y3
+    (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 64#64) [z0, z1, z2, z3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   t_wp_unfold
-  refine load4K_spec z0 z1 z2 z3 (R := array64 p _ ⋆ array64 (p + 32#64) _ ⋆
-    array64 (p + 96#64) _ ⋆ Rf)
-    (sep_ac (by simp only [show (64#64 : BitVec 64) = 64 from rfl]; ac_rfl) hm) ?_
+  refine load4K_spec z0 z1 z2 z3
+    (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
+      array64 (p + 96#64) [t0, t1, t2, t3] ⋆ Rf) (by fperm hm) ?_
   t_wp_unfold
-  refine load4K_spec t0 t1 t2 t3 (R := array64 p _ ⋆ array64 (p + 32#64) _ ⋆
-    array64 (p + 64#64) _ ⋆ Rf)
-    (sep_ac (by simp only [show (96#64 : BitVec 64) = 96 from rfl]; ac_rfl) hm) ?_
+  refine load4K_spec t0 t1 t2 t3
+    (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
+      array64 (p + 64#64) [z0, z1, z2, z3] ⋆ Rf) (by fperm hm) ?_
   exact hk _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ hpt
 
-theorem store128K_of_chunks {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64}
+theorem store128K_of_chunks {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {p : BitVec 64} {a b c d : List (BitVec 64)} {R : Mem 64 → Prop}
     (ha : a.length = 4) (hb : b.length = 4) (hc : c.length = 4) (hd : d.length = 4)
     (hm : (array64 p a ⋆ array64 (p + 32#64) b ⋆ array64 (p + 64#64) c ⋆
@@ -824,25 +818,16 @@ theorem store128K_of_chunks {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (store128K p x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3 t0 t1 t2 t3 k) m := by
   unfold store128K
   refine store4K_spec ha (R := array64 (p + 32#64) b ⋆ array64 (p + 64#64) c ⋆
-    array64 (p + 96#64) d ⋆ R) (by simpa [sep_assoc] using hm) fun m1 hm1 => ?_
+    array64 (p + 96#64) d ⋆ R) (by fperm hm) fun m1 hm1 => ?_
   t_wp_unfold
   refine store4K_spec hb (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 64#64) c ⋆
-    array64 (p + 96#64) d ⋆ R)
-    (sep_ac (by
-      simp only [show (32#64 : BitVec 64) = 32 from rfl]
-      ac_rfl) hm1) fun m2 hm2 => ?_
+    array64 (p + 96#64) d ⋆ R) (by fperm hm1) fun m2 hm2 => ?_
   t_wp_unfold
   refine store4K_spec hc (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
-    array64 (p + 96#64) d ⋆ R)
-    (sep_ac (by
-      simp only [show (32#64 : BitVec 64) = 32 from rfl, show (64#64 : BitVec 64) = 64 from rfl]
-      ac_rfl) hm2) fun m3 hm3 => ?_
+    array64 (p + 96#64) d ⋆ R) (by fperm hm2) fun m3 hm3 => ?_
   t_wp_unfold
   refine store4K_spec hd (R := array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
-    array64 (p + 64#64) [z0, z1, z2, z3] ⋆ R)
-    (sep_ac (by
-      simp only [show (64#64 : BitVec 64) = 64 from rfl, show (96#64 : BitVec 64) = 96 from rfl]
-      ac_rfl) hm3) fun m4 hm4 => ?_
+    array64 (p + 64#64) [z0, z1, z2, z3] ⋆ R) (by fperm hm3) fun m4 hm4 => ?_
   apply hk m4
   have heq2 : (array64 p [x0, x1, x2, x3] ⋆ array64 (p + 32#64) [y0, y1, y2, y3] ⋆
       array64 (p + 64#64) [z0, z1, z2, z3] ⋆ array64 (p + 96#64) [t0, t1, t2, t3]) =
@@ -850,15 +835,12 @@ theorem store128K_of_chunks {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     array64_join_16 p [x0, x1, x2, x3] [y0, y1, y2, y3] [z0, z1, z2, z3]
       [t0, t1, t2, t3] rfl rfl rfl
   have hm4' :
-      (array64 p [x0, x1, x2, x3, y0, y1, y2, y3, z0, z1, z2, z3, t0, t1, t2, t3] ⋆ R) m4 :=
-    sep_ac (by
-      rw [← heq2]
-      simp only [show (96#64 : BitVec 64) = 96 from rfl]
-      ac_rfl) hm4
+      (array64 p [x0, x1, x2, x3, y0, y1, y2, y3, z0, z1, z2, z3, t0, t1, t2, t3] ⋆ R) m4 := by
+    rw [← heq2]; fperm hm4
   exact sep_mono (fun m' h => ⟨x0, x1, x2, x3, y0, y1, y2, y3, z0, z1, z2, z3,
     t0, t1, t2, t3, hpt, h⟩) hm4'
 
-theorem bv_eq4_iff (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 64) :
+private theorem bv_eq4_iff (a0 a1 a2 a3 b0 b1 b2 b3 : BitVec 64) :
     (((a0 ^^^ b0) ||| (a1 ^^^ b1)) ||| ((a2 ^^^ b2) ||| (a3 ^^^ b3)) == 0#64) = true ↔
       (a0 = b0 ∧ a1 = b1 ∧ a2 = b2 ∧ a3 = b3) := by
   rw [beq_iff_eq, BitVec.or_eq_zero_iff, BitVec.or_eq_zero_iff, BitVec.or_eq_zero_iff,
@@ -955,7 +937,7 @@ abbrev FeSqrHyp (Γ : Env) : Prop :=
   ∀ args m Q X, X25519.feSqrSpec args m Q X →
     Γ "fe_sqr" [i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X
 
-abbrev FeSqrNHyp (Γ : Env) : Prop :=
+private abbrev FeSqrNHyp (Γ : Env) : Prop :=
   ∀ args m Q X, X25519.feSqrNSpec args m Q X →
     Γ "fe_sqr_n" [i64, i64, i64, i64, i64] [i64, i64, i64, i64] args m Q X
 
@@ -1245,7 +1227,7 @@ theorem ed25519PointAdd_correct (Γ : Env)
   refine load128K_of_read hb2 hp2 _ fun x2_0 x2_1 x2_2 x2_3 y2_0 y2_1 y2_2 y2_3
       z2_0 z2_1 z2_2 z2_3 t2_0 t2_1 t2_2 t2_3 hpt2 => ?_
   have htmp : tmpMem4 out (array64 (out + 32#64) b ⋆ array64 (out + 64#64) c ⋆
-      array64 (out + 96#64) d ⋆ R) m := ⟨a, ha, sep_ac (by ac_rfl) houtM⟩
+      array64 (out + 96#64) d ⋆ R) m := ⟨a, ha, by fperm houtM⟩
   refine edPointAddK_wp hMul hAdd hSub htmp
     x1_0 x1_1 x1_2 x1_3 y1_0 y1_1 y1_2 y1_3 z1_0 z1_1 z1_2 z1_3 t1_0 t1_1 t1_2 t1_3
     x2_0 x2_1 x2_2 x2_3 y2_0 y2_1 y2_2 y2_3 z2_0 z2_1 z2_2 z2_3 t2_0 t2_1 t2_2 t2_3
@@ -1253,7 +1235,7 @@ theorem ed25519PointAdd_correct (Γ : Env)
       hptR hm' => ?_
   rcases hm' with ⟨tmp1, hlen1, hm1⟩
   refine store128K_of_chunks (p := out) (m := m') (R := R) hlen1 hb hc hd
-    (sep_ac (by ac_rfl) hm1) hptR _ fun mf hmf => ?_
+    (by fperm hm1) hptR _ fun mf hmf => ?_
   exact wp_ret _ ▸ hQ mf hmf
 
 theorem feNeg_eq_feSub_zero {a : Nat} :
@@ -1332,13 +1314,13 @@ theorem ed25519PointDouble_correct (Γ : Env)
   refine load96K_of_read hbP hpM _ fun x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3
       hx hxlt hy hylt hz hzlt => ?_
   have htmp : tmpMem4 out (array64 (out + 32#64) b ⋆ array64 (out + 64#64) c ⋆
-      array64 (out + 96#64) d ⋆ R) m := ⟨a, ha, sep_ac (by ac_rfl) houtM⟩
+      array64 (out + 96#64) d ⋆ R) m := ⟨a, ha, by fperm houtM⟩
   refine edPointDoubleK_wp hSqr hMul hAdd hSub htmp x0 x1 x2 x3 y0 y1 y2 y3 z0 z1 z2 z3
     hx hxlt hy hylt hz hzlt _ fun rx0 rx1 rx2 rx3 ry0 ry1 ry2 ry3 rz0 rz1 rz2 rz3
       rt0 rt1 rt2 rt3 m' hptR hm' => ?_
   rcases hm' with ⟨tmp1, hlen1, hm1⟩
   refine store128K_of_chunks (p := out) (m := m') (R := R) hlen1 hb hc hd
-    (sep_ac (by ac_rfl) hm1) hptR _ fun mf hmf => ?_
+    (by fperm hm1) hptR _ fun mf hmf => ?_
   exact wp_ret _ ▸ hQ mf hmf
 
 theorem bv_and_one_toNat (x : BitVec 64) : (x &&& 1#64).toNat = x.toNat % 2 := by
