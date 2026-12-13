@@ -333,10 +333,8 @@ public theorem lia_branch_fast_wp (Γ : Env) :
                   have hu' : u < L.nVars := hu
                   unfold FastLayout.coeff GrindScalarCoeff.i64 decodeFastFrame decodeFastFact
                   dsimp only
-                  rw [List.getD_eq_getElem?_getD, List.getD_eq_getElem?_getD,
-                    List.getElem?_map, List.getElem?_map, List.getElem?_range hu',
-                    Option.map_some, Option.map_some, Option.getD_some, Option.getD_some,
-                    hB2neg u hu']
+                  fsimp [coeffRangeSimp, hu']
+                  rw [← List.getD_eq_getElem?_getD, ← List.getD_eq_getElem?_getD, hB2neg u hu']
                   exact bv64_neg_toInt _ (hJNe u hu'))
                 hInv
 
@@ -554,9 +552,8 @@ public theorem lia_unsat_fast_wp (Γ : Env) :
                     (L.coeff.decodeFact fs idBv.toNat).coeffs.getD u 0 = 0 := fun u hu => by
                   have hu' : u < L.nVars := hu
                   unfold FastLayout.coeff GrindScalarCoeff.i64 decodeFastFact; dsimp only
-                  rw [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hu',
-                    Option.map_some, Option.getD_some, hVZero u (hvEq ▸ hu')]
-                  rfl
+                  fsimp [coeffRangeSimp, hu']
+                  rw [← List.getD_eq_getElem?_getD, hVZero u (hvEq ▸ hu')]; rfl
                 have hFK : (L.coeff.decodeFact fs idBv.toNat).kind = kind.toNat := by
                   unfold FastLayout.coeff GrindScalarCoeff.i64 decodeFastFact; dsimp only
                   rw [getD0_eq_getElem fs _ (by omega)]

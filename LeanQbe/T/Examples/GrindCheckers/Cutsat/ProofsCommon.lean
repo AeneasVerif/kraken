@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.GrindCheckers.Cutsat.RuleSemantics
 public import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Shared Arithmetic, Memory-Slicing & Decoder Lemmas (`GrindCheckers.Cutsat.ProofsCommon`)
@@ -35,6 +36,19 @@ export Common (bv64_signed_mag bv64_add_no_ovf_toInt bv64_neg_toInt
   toNat_ofNat_lt64 bv64_mul8_div8 nat_mul8_div8 bv64_add_toNat bv64_add1_toNat
   bv64_add_mul8_div8 bv64_add3_mul8_div8 addr_mul8 addr_mul8_add
   getD_set_self getD0_set_self getD_set_ne getD_eq_getElem getElem_eq_getD take_drop_len)
+
+scoped fc_simp_set! coeffRangeSimp := [
+  List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range,
+  Option.map_some, Option.getD_some
+]
+
+scoped fc_simp_set! rflagFalseSimp := [
+  ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte
+]
+
+scoped fc_simp_set! rflagTrueSimp := [
+  ne_eq, not_false_eq_true, decide_true, ↓reduceIte
+]
 
 /-- `array64 p ws` equals `bytes p (bytes64 ws)`. -/
 public theorem array64_eq_bytes_lia (p : BitVec 64) (ws : List (BitVec 64))
@@ -73,12 +87,6 @@ public theorem arg_val_imm {t : Ty} (c : Val t) : Arg.val (.imm c) = c := rfl
 public theorem bv64_eq1 {r : BitVec 64} (h01 : r = 0#64 ∨ r = 1#64) (hne : r ≠ 0#64) :
     r = 1#64 := h01.resolve_left hne
 
-public theorem bv64_ult_true {a b : BitVec 64} (h : BitVec.ult a b = true) :
-    a.toNat < b.toNat := of_decide_eq_true h
-
-public theorem bv64_ult_false {a b : BitVec 64} (h : BitVec.ult a b = false) :
-    b.toNat ≤ a.toNat := Nat.le_of_not_lt (of_decide_eq_false h)
-
 public theorem bv64_add_k_toNat (a : BitVec 64) (k : Nat) (h : a.toNat + k < 2 ^ 64) :
     (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
   rw [BitVec.toNat_add, toNat_ofNat_lt64 (by omega), Nat.mod_eq_of_lt h]
@@ -103,14 +111,6 @@ public theorem bv_mul8_div8 {x : BitVec 64} {n : Nat} (hx : x.toNat = n) (hlt : 
 public theorem bv64_mul_toNat (a b : BitVec 64) (h : a.toNat * b.toNat < 2 ^ 64) :
     (a * b).toNat = a.toNat * b.toNat := by
   rw [BitVec.toNat_mul, Nat.mod_eq_of_lt h]
-
-public theorem bv64_step_le {x n : BitVec 64} (hlt : x.toNat < n.toNat) (hn : n.toNat < 2 ^ 60) :
-    (x + 1#64).toNat ≤ n.toNat := by
-  change (x + 1).toNat ≤ n.toNat; rw [bv64_add1_toNat x (by omega)]; exact hlt
-
-public theorem bv64_step_sub_lt {x n : BitVec 64} (hlt : x.toNat < n.toNat)
-    (hn : n.toNat < 2 ^ 60) : n.toNat - (x + 1#64).toNat < n.toNat - x.toNat := by
-  change n.toNat - (x + 1).toNat < n.toNat - x.toNat; rw [bv64_add1_toNat x (by omega)]; omega
 
 public theorem mul_step_le {a b k : Nat} (h : a < b) : a * k + k ≤ b * k :=
   Nat.succ_mul a k ▸ Nat.mul_le_mul_right k h
@@ -262,13 +262,13 @@ public theorem fast_slot_mul_props (nfBv stBv : BitVec 64)
   have hdiv := bv_mul8_div8 hmul (by omega)
   exact ⟨hmul, by omega, hdiv.1, hdiv.2.2.1, hdiv.2.2.2⟩
 
-public abbrev opAdd (a b : Arg Val i64) : Op Val [i64] :=
+public noncomputable abbrev opAdd (a b : Arg Val i64) : Op Val [i64] :=
   { sig := [i64, i64], code := OpCode.add i64, args := (a, b, ()) }
-public abbrev opMul (a b : Arg Val i64) : Op Val [i64] :=
+public noncomputable abbrev opMul (a b : Arg Val i64) : Op Val [i64] :=
   { sig := [i64, i64], code := OpCode.mul i64, args := (a, b, ()) }
-public abbrev opCmp (c : CmpOp) (a b : Arg Val i64) : Op Val [Ty.bool] :=
+public noncomputable abbrev opCmp (c : CmpOp) (a b : Arg Val i64) : Op Val [Ty.bool] :=
   { sig := [i64, i64], code := OpCode.cmp c i64 Ty.bool rfl, args := (a, b, ()) }
-public abbrev eDivRet0 : Expr Val Cont [i64] := Expr.ret (.imm (t := i64) 0, ())
+public noncomputable abbrev eDivRet0 : Expr Val Cont [i64] := Expr.ret (.imm (t := i64) 0, ())
 
 public theorem wp_ult_jnz {Γ : Env} {Q : Post [i64]} {X : XPost} {a b : BitVec 64}
     {t e : Expr Val Cont [i64]} {m : Mem 64}
@@ -316,10 +316,10 @@ public structure FastLayout where
   hspLe : sp ≤ maxDepth
   hstrEq : stride = nVars + 3
 
-@[expose] public def FastLayout.coeff (L : FastLayout) : GrindScalarCoeff :=
+@[expose] public noncomputable def FastLayout.coeff (L : FastLayout) : GrindScalarCoeff :=
   .i64 L.nVars L.maxFacts L.maxDepth L.stride
 
-public theorem FastLayout.stride_le (L : FastLayout) : L.stride ≤ 65539 := by
+private theorem FastLayout.stride_le (L : FastLayout) : L.stride ≤ 65539 := by
   have := L.hnvLe; have := L.hstrEq; omega
 
 public theorem FastLayout.maxFacts_stride_lt (L : FastLayout) :
@@ -405,22 +405,10 @@ public theorem decodeFastFrame_set_ge (bs : List (BitVec 64))
   have huN : u < nVars := List.mem_range.mp hu
   exact congrArg BitVec.toInt (Nat.add_assoc (j * (stride + 1)) 4 u ▸ hget (4 + u) (by omega))
 
-/-! ## 4. Shared `BitVec`, `List`, Slice & Separation-Logic Reassociation Helpers -/
+/-! ## 4. Shared `BitVec` Helpers -/
 
 public theorem bv01_of_toNat {x : BitVec 64} (h : x.toNat = 0 ∨ x.toNat = 1) :
     x = 0#64 ∨ x = 1#64 :=
   h.imp BitVec.eq_of_toNat_eq BitVec.eq_of_toNat_eq
-
-public theorem sep_rot2 {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ A ⋆ R) m := by
-  rwa [sep_comm A B] at h
-
-public theorem sep_assoc_l3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (A ⋆ B ⋆ C) m := by
-  rwa [← sep_assoc] at h
-
-public theorem sep_assoc_r3 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
-  rwa [sep_assoc] at h
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat

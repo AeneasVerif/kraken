@@ -29,8 +29,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-/-! ## 1. Pure Semantic, Separation & Splice Helpers -/
-
 /-! ## 1. Pure Slot, Splice & Decoder Helpers -/
 
 private theorem bnFact_set_kind_preserves_other (fs : List (BitVec 64))
@@ -123,30 +121,6 @@ private theorem decodeBnFact_coeffs_splice (fs ys : List (BitVec 64))
     · simp only [decodeBnFact, List.getElem_map, List.getElem_range,
         List.getElem_set_ne (Ne.symm heq)]
       exact (hsp.2.2 (2 + k) (by omega) (hwf (2 + k) (by omega))).2
-
-private theorem bn_dslot_addr (facts baseBv : BitVec 64) (base : Nat)
-    (hbase : baseBv.toNat = base) :
-    facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) =
-      facts + BitVec.ofNat 64 (8 * (base + 1)) := by
-  rw [BitVec.add_assoc]
-  have hb : baseBv = BitVec.ofNat 64 base :=
-    BitVec.eq_of_toNat_eq (by
-      rw [hbase, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hbase ▸ baseBv.isLt)])
-  have h1 : (1 : BitVec 64) = BitVec.ofNat 64 1 := rfl
-  have h8 : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-  rw [hb, h1, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
-
-private theorem bn_slot_addr (facts baseBv idxBv : BitVec 64) (base idx : Nat)
-    (hbase : baseBv.toNat = base) (hidx : idxBv.toNat = idx) :
-    facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
-        idxBv * (8 : BitVec 64) =
-      facts + BitVec.ofNat 64 (8 * (base + 1 + idx)) := by
-  rw [bn_dslot_addr facts baseBv base hbase, BitVec.add_assoc]
-  have hi : idxBv = BitVec.ofNat 64 idx :=
-    BitVec.eq_of_toNat_eq (by
-      rw [hidx, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hidx ▸ idxBv.isLt)])
-  have h8 : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
-  rw [hi, h8]; simp only [← BitVec.ofNat_add, ← BitVec.ofNat_mul]; congr 2; omega
 
 /-! ## 2. Factored `d_slot` / `c_slot` Init & Inner Loops -/
 
@@ -281,7 +255,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
           let cPtr := facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
             ssBv * (8 : BitVec 64)
           have hcAddr : cPtr = facts + BitVec.ofNat 64 (8 * offC) :=
-            bn_slot_addr facts baseBv ssBv (i.toNat * fstr) ss hbaseEq hssBv
+            ptr_off_add3_eq facts baseBv 1#64 ssBv (i.toNat * fstr) 1 ss hbaseEq rfl hssBv
           let RC := array64 facts (fsD.take offC) ⋆
             array64 (facts + BitVec.ofNat 64 (8 * (offC + ss))) (fsD.drop (offC + ss)) ⋆ R
           have hmDSplit : (array64 cPtr cSlice ⋆ RC) mD := by
@@ -558,8 +532,8 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
     let vsPtr := facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
       ((2 : BitVec 64) + v) * ssBv * (8 : BitVec 64)
     have hvsAddr : vsPtr = facts + BitVec.ofNat 64 (8 * offV) :=
-      bn_slot_addr facts baseBv ((2#64 + v) * ssBv) (i.toNat * fstr) ((2 + v.toNat) * ss)
-        hbaseEq hidxBv
+      ptr_off_add3_eq facts baseBv 1#64 ((2#64 + v) * ssBv) (i.toNat * fstr) 1 ((2 + v.toNat) * ss)
+        hbaseEq rfl hidxBv
     have hmSplit : (array64 (facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
           ((2 : BitVec 64) + v) * ssBv * (8 : BitVec 64)) vSlice ⋆
         (array64 facts (fsV.take offV) ⋆
@@ -635,7 +609,7 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
       exact (hVu u (by omega)).2
     exact hExit fsV mV hfsVLen hmV hVPres hVk hwfI hVdDec hVcDec hdot0
 
-private abbrev eBnCopyTmp2Tail
+private noncomputable abbrev eBnCopyTmp2Tail
     (vsP tmp2 : BitVec 64) (k : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
     (Arg.imm 1, Arg.imm 8, ()) } fun p24 =>
@@ -700,7 +674,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
             array64 (tmp2 + (2 : BitVec 64) * (8 : BitVec 64)) (t2'.drop 2) ⋆
             (array64 vsP [h0, h1] ⋆ array64 tmp2 (t2'.take 2) ⋆ R)) m4 := by
           have ha : (array64 vsP (h0 :: h1 :: vSlice.drop 2) ⋆ array64 tmp2 t2' ⋆ R) m4 := by
-            rw [← hv2Eq]; exact sep_assoc_l3 hm4
+            rw [← hv2Eq]; fperm hm4
           rw [← sbnSlot_join2 vsP h0 h1 (vSlice.drop 2),
             sbnSlot_split2 tmp2 t2' (by omega)] at ha
           rw [h16]; clear hm4; fperm ha
@@ -734,7 +708,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
           clear hm5 hm5'; exact hre1
         exact hk vNew m5 hvNewLen hvNewWf hvNewDec hm5Re
 
-private abbrev eBnLoadTermStep
+private noncomputable abbrev eBnLoadTermStep
     (prob facts tmp0 tmp1 tmp2 baseBv nvBv mlBv ssBv offT t : BitVec 64)
     (Jt : Cont [i64, i64]) : Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.mul i64, args :=
@@ -886,8 +860,8 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
               let vsPtr := facts + baseBv * (8 : BitVec 64) + (1 : BitVec 64) * (8 : BitVec 64) +
                 ((2 : BitVec 64) + vr) * ssBv * (8 : BitVec 64)
               have hvsAddr : vsPtr = facts + BitVec.ofNat 64 (8 * offV) :=
-                bn_slot_addr facts baseBv ((2#64 + vr) * ssBv) (i.toNat * fstr)
-                  ((2 + vr.toNat) * ss) hbaseEq hidxBv
+                ptr_off_add3_eq facts baseBv 1#64 ((2#64 + vr) * ssBv) (i.toNat * fstr) 1
+                  ((2 + vr.toNat) * ss) hbaseEq rfl hidxBv
               let FRest := array64 prob ps ⋆ array64 facts (fsT.take offV) ⋆
                 array64 (facts + BitVec.ofNat 64 (8 * (offV + ss))) (fsT.drop (offV + ss)) ⋆ R
               have hm1Split : (array64 vsPtr vSlice ⋆ array64 tmp1 t1' ⋆
@@ -1374,7 +1348,8 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                           show i.toNat * fstr < fsCur.length by omega]
                       refine lia_load_prob_bn_init_dc hFrom
                         (congrArg BitVec.toNat hms6) hmlPos hmlLe hssEq hfstrEq hbaseEq
-                        (bn_dslot_addr facts (i * ms[56 / 8]'(by omega)) (i.toNat * fstr) hbaseEq)
+                        (ptr_off_add2_eq facts (i * ms[56 / 8]'(by omega)) 1#64
+                          (i.toNat * fstr) 1 hbaseEq rfl)
                         hbaseBnd hfs1Len hm1' hfs1Pres hfs1k
                         (fun fs' m' hlen' hm' =>
                           hFail fs' t0Cur t1Cur t2Cur m' (by omega) ht0C ht1C ht2C

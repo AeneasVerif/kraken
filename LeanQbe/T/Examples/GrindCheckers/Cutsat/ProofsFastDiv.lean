@@ -56,7 +56,7 @@ private theorem bv64_sdiv_exact_toInt (a d : BitVec 64)
   rw [haInt, hresInt]
   exact signedInt_exact_div neg hrem
 
-private abbrev eNegIfNe0 (flag x : BitVec 64)
+private noncomputable abbrev eNegIfNe0 (flag x : BitVec 64)
     (body : Tup Val [i64] → Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]]) (fun _ => Blocks.cons body Blocks.nil) fun J =>
     Expr.let_ (opCmp .ne (.var flag) (.imm 0)) fun pNn =>
@@ -157,7 +157,8 @@ private theorem lia_ceildiv_fast_coeff_step {Γ : Env} {Q : Post [i64]} {X : XPo
                     rw [getD0_eq_getElem _ _ (by omega)]
                     exact bv64_sdiv_exact_toInt a d haNe hremNat
 
-private abbrev eCeilDivFastConstTail (mPtr facts nfBv dbaseBv skind sdiv sc d offNext : BitVec 64) :
+private noncomputable abbrev eCeilDivFastConstTail
+    (mPtr facts nfBv dbaseBv skind sdiv sc d offNext : BitVec 64) :
     Expr Val Cont [i64] :=
   Expr.let_ { sig := [i64, i64], code := OpCode.lshr i64, args := (.var sc, .imm 63, ()) }
     fun pCneg =>
@@ -337,8 +338,7 @@ private theorem ceildiv_fast_sound_post {fsV fs0 fs' : List (BitVec 64)}
     (fun v hv => by
       have hv' : v < nVars := hv
       unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
-      simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-        Option.map_some, Option.getD_some]
+      fsimp [coeffRangeSimp, hv']
       exact hc' v hv') ?_
   unfold GrindScalarCoeff.i64; dsimp only; rw [hsrcKind, hsrcConst, hsrcDiv]; exact hbody
 

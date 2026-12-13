@@ -10,9 +10,6 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
-meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
-meta import LeanQbe.T.Logic.FrameCalc.Std.C0
-meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 
 /-!
 # Mode 1 WP Proof: `lia_dvdtight_bn` (`GrindCheckers.Cutsat.ProofsBnDvdTight`)
@@ -38,7 +35,7 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Expression Abbreviations & Load Helper -/
 
-private abbrev opXor (a b : Arg Val i64) : Op Val [i64] :=
+private noncomputable abbrev opXor (a b : Arg Val i64) : Op Val [i64] :=
   { sig := [i64, i64], code := OpCode.xor i64, args := (a, b, ()) }
 
 private theorem wp_eMul_tup {Γ : Env} {Q : Post [i64]} {X : XPost} {a b : BitVec 64}
@@ -72,7 +69,7 @@ private theorem wp_load_var_idx {Γ : Env} {Q : Post [i64]} {X : XPost}
       Expr.load i64 (.var p2.fst) k) m :=
   wp_load_array64_at hidx hlt h40 hm hK
 
-private abbrev eOcTail (c2P ocP gP remP tmp0 tmp1 gnBv maxLimbsBv : BitVec 64)
+private noncomputable abbrev eOcTail (c2P ocP gP remP tmp0 tmp1 gnBv maxLimbsBv : BitVec 64)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[]]) (fun _ => Blocks.cons (fun _ => exitExpr) Blocks.nil) fun Jif =>
   eIdx remP 1#64 fun r1A => Expr.load i64 (.var r1A) fun r1 =>
@@ -95,7 +92,7 @@ private abbrev eOcTail (c2P ocP gP remP tmp0 tmp1 gnBv maxLimbsBv : BitVec 64)
        (.var c2P, .var remP, .var ocP, .var tmp0, .var maxLimbsBv, ()) fun okA =>
      eJnz0 okA.fst (Expr.jump Jif.fst ()))
 
-private abbrev eCopyLoop (facts nVarsBv ssBv bleBv dstBv : BitVec 64)
+private noncomputable abbrev eCopyLoop (facts nVarsBv ssBv bleBv dstBv : BitVec 64)
     (exitExpr : Expr Val Cont [i64]) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]]) (fun Jv => Blocks.cons (fun pv =>
     Expr.let_ (opCmp .ult (.var pv.fst) (.var nVarsBv)) fun pLt => Expr.jnz (.var pLt.fst)
@@ -110,7 +107,7 @@ private abbrev eCopyLoop (facts nVarsBv ssBv bleBv dstBv : BitVec 64)
        Expr.let_ (opAdd (.var pv.fst) (.imm 1)) fun pv1 => Expr.jump Jv.fst (.var pv1.fst, ()))))
       exitExpr) Blocks.nil) fun Jv => Expr.jump Jv.fst (.imm 0, ())
 
-private abbrev ePostV (mPtr facts acc tmp0 tmp1 oneP tP gP remP
+private noncomputable abbrev ePostV (mPtr facts acc tmp0 tmp1 oneP tP gP remP
     nVarsBv nfBv maxLimbsBv ssBv fstrBv capBv bdvdBv bleBv gnBv : BitVec 64) :
     Expr Val Cont [i64] :=
   eStoreAt acc (.imm 0) (.imm 0) <|
@@ -128,7 +125,7 @@ private abbrev ePostV (mPtr facts acc tmp0 tmp1 oneP tP gP remP
          Expr.let_ (opAdd (.var nfBv) (.imm 1)) fun nf1 =>
          Expr.store (t := i64) (.var nf1.fst) (.var m1) (Expr.ret (.imm (t := i64) 1, ())))))
 
-private abbrev eVLoop (mPtr facts acc tmp0 tmp1 oneP tP gP remP
+private noncomputable abbrev eVLoop (mPtr facts acc tmp0 tmp1 oneP tP gP remP
     nVarsBv nfBv maxLimbsBv ssBv fstrBv capBv bdvdBv bleBv gnBv : BitVec 64) :
     Expr Val Cont [i64] :=
   eStoreAt oneP (.imm 0) (.imm 0) <|
@@ -148,7 +145,7 @@ private abbrev eVLoop (mPtr facts acc tmp0 tmp1 oneP tP gP remP
         nVarsBv nfBv maxLimbsBv ssBv fstrBv capBv bdvdBv bleBv gnBv))
     Blocks.nil) fun Jv => Expr.jump Jv.fst (.imm 0, ())
 
-private abbrev eAfterKind (mPtr facts acc tmp0 tmp1 oneP tP gP remP
+private noncomputable abbrev eAfterKind (mPtr facts acc tmp0 tmp1 oneP tP gP remP
     nVarsBv nfBv maxLimbsBv ssBv fstrBv capBv bdvdBv bleBv gnBv : BitVec 64) :
     Expr Val Cont [i64] :=
   eSlotD facts bdvdBv fun dSlot =>
@@ -550,7 +547,7 @@ private theorem lia_dvdtight_bn_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPost
         (by wnf_omega) hms3Pres
       rw [hnfBv] at ms4Eq; rw [← ms4Eq] at hms4L' hSame hSp hNf hOff4
       have ⟨hPresDec, hPresWf⟩ := bnFact_pres_of_lt_dst c fs fsV hfsVL (by wnf_omega) hLtV hfWfAll
-      refine hOk ms4 fsV mF hms4L' hfsVL (by clear hmC; exact sep_assoc_l3 hmF)
+      refine hOk ms4 fsV mF hms4L' hfsVL (by clear hmC; fperm hmF)
         hSame hSp hNf hOff4 hPresDec
         (fun i hi => by
           by_cases hlt : i < c.nFacts; · exact hPresWf i hlt
@@ -564,14 +561,12 @@ private theorem lia_dvdtight_bn_copy_loop {Γ : Env} {Q : Post [i64]} {X : XPost
           (fun u hu => by
             have hu' : u < c.nVars := hu
             unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-            simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hu',
-              Option.map_some, Option.getD_some]
+            fsimp [coeffRangeSimp, hu']
             exact (hDoneV u (Nat.lt_of_lt_of_le hu' hvGe')).2)
           (fun u hu => by
             have hu' : u < c.nVars := hu
             unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
-            simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hu',
-              Option.map_some, Option.getD_some]
+            fsimp [coeffRangeSimp, hu']
             exact hDvdV u hu')
           (by unfold GrindScalarCoeff.bigNum decodeBnFact; dsimp only
               rw [hOcDecV, hfs4OcDec, hrValEq]))

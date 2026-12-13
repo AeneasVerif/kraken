@@ -182,25 +182,24 @@ private theorem lia_dvdcomb_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XP
         (by
           unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
           by_cases hrf : rflag = 0#64
-          · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+          · fsimp [rflagFalseSimp, hrf]
             simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).2 hrf
-          · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+          · fsimp [rflagTrueSimp, hrf]
             simpa only [Nat.add_zero] using (hFvals 0 (Nat.zero_lt_succ _)).1 hrf)
         (fun v hv => by
           have hv' : v < nVars := hv
           unfold GrindScalarCoeff.i64 decodeFastFact; dsimp only
-          simp only [List.getD_eq_getElem?_getD, List.getElem?_map, List.getElem?_range hv',
-            Option.map_some, Option.getD_some]
+          fsimp [coeffRangeSimp, hv']
           by_cases hrf : rflag = 0#64
-          · simp only [hrf, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ↓reduceIte]
+          · fsimp [rflagFalseSimp, hrf]
             simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
               using (hFvals (v + 1) (Nat.succ_lt_succ hv')).2 hrf
-          · simp only [hrf, ne_eq, not_false_eq_true, decide_true, ↓reduceIte]
+          · fsimp [rflagTrueSimp, hrf]
             simpa [show nFacts * stride + 2 + (v + 1) = nFacts * stride + 3 + v by omega]
               using (hFvals (v + 1) (Nat.succ_lt_succ hv')).1 hrf)
         (hInv ctx hAll)
 
-private abbrev eFastCheckDvd
+private noncomputable abbrev eFastCheckDvd
     (w wShr fd q dNew : BitVec 64) (Jchk : Cont []) : Expr Val Cont [i64] :=
   Expr.group (sig := [[i64]])
     (fun _ =>
