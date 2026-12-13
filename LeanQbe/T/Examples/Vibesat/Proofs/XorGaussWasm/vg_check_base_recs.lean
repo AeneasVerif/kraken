@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_base_recs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
@@ -65,7 +63,8 @@ private theorem baseRecsCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs = BaseRecsCarvedMem hp h ext vs := by
   unfold SearchPrepMem BaseRecsCarvedMem BaseRecsHdrRestMem
   rw [ArrSet.extract (a := .values) preprocessArrs_has_values]
-  simp only [arrset_simp]; sep_perm
+  simp only [arrset_simp]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 private theorem baseRecsMemInv_restore {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {memBase : BitVec 64} {R : Mem 64 → Prop} {w : List UInt8} {m : Mem 64}
@@ -85,40 +84,23 @@ private theorem base_recs_unit_sound {F0 F_cur hp h ext vs}
     XorVarsSound (cnfOfClauses F_cur) [v0] (rhs == 1#8) := by
   have hWi := hx.inv.witness
   have hcl0 : h.cur_level.toNat = 0 := by rw [hx.level0]; rfl
-  rcases (by omega : rhs.toNat = 0 ∨ rhs.toNat = 1) with hr0 | hr1
-  · have hl : 2 * v0 + 1 < 2 * h.cur_vars.toNat := by omega
-    have hval1 : vs.values[2 * v0 + 1]?.getD 0#8 = 1#8 := by
-      rcases hWi.vals_domain _ hl with h0 | h1 | h255
-      · simp [hr0] at hne; exact absurd h0 hne
-      · exact h1
-      · simp [hr0] at hslt; rw [h255] at hslt; simp at hslt
-    have hlvl0 : (vs.level[(2 * v0 + 1) / 2]?.getD 0#32).toNat = 0 := by
-      have := hWi.vals_lvl_le _ hl hval1; omega
-    have hent := hWi.vals_level0_sound _ hl hval1 hlvl0
-    have hrb : (rhs == 1#8) = false :=
-      beq_eq_false_iff_ne.mpr fun heq => by subst heq; cases hr0
-    rw [hrb]
-    intro α hα
-    have hc := (CNF.entails_clause_def.mp hent) α hα
-    rw [← clauseEvalVal_iff] at hc
-    simp [clauseEvalVal, evalLitVal, litVar, litSign] at hc ⊢
-    simpa [show (2 * v0 + 1) / 2 = v0 by omega] using hc
-  · have hl : 2 * v0 < 2 * h.cur_vars.toNat := by omega
-    have hval1 : vs.values[2 * v0]?.getD 0#8 = 1#8 := by
-      rcases hWi.vals_domain _ hl with h0 | h1 | h255
-      · simp [hr1] at hne; exact absurd h0 hne
-      · exact h1
-      · simp [hr1] at hslt; rw [h255] at hslt; simp at hslt
-    have hlvl0 : (vs.level[(2 * v0) / 2]?.getD 0#32).toNat = 0 := by
-      have := hWi.vals_lvl_le _ hl hval1; omega
-    have hent := hWi.vals_level0_sound _ hl hval1 hlvl0
-    have hrb : rhs = 1#8 := BitVec.eq_of_toNat_eq (by simpa using hr1)
-    rw [hrb]; simp only [beq_self_eq_true]
-    intro α hα
-    have hc := (CNF.entails_clause_def.mp hent) α hα
-    rw [← clauseEvalVal_iff] at hc
-    simp [clauseEvalVal, evalLitVal, litVar, litSign] at hc ⊢
-    exact hc
+  let l := 2 * v0 + (rhs.toNat ^^^ 1)
+  have hbit : rhs.toNat ^^^ 1 ≤ 1 := by wnf_omega
+  have hl : l < 2 * h.cur_vars.toNat := by dsimp only [l]; omega
+  have hval1 : vs.values[l]?.getD 0#8 = 1#8 := by
+    rcases hWi.vals_domain l hl with h0 | h1 | h255
+    · exact absurd h0 hne
+    · exact h1
+    · rw [h255] at hslt; simp at hslt
+  have hlvl0 : (vs.level[l / 2]?.getD 0#32).toNat = 0 := by
+    have := hWi.vals_lvl_le l hl hval1; omega
+  have hent := hWi.vals_level0_sound l hl hval1 hlvl0
+  intro α hα
+  have hc := (CNF.entails_clause_def.mp hent) α hα
+  rw [← clauseEvalVal_iff] at hc
+  rcases (by wnf_omega : rhs = 0#8 ∨ rhs = 1#8) with rfl | rfl <;>
+    simpa [l, clauseEvalVal, evalLitVal, litVar, litSign,
+      show (2 * v0 + 1) / 2 = v0 by omega] using hc
 
 private theorem base_rec_wf_congr {w1 w2 : List UInt8} {baseOff bound curVars b : Nat}
     {vals : List (BitVec 8)}
@@ -128,36 +110,10 @@ private theorem base_rec_wf_congr {w1 w2 : List UInt8} {baseOff bound curVars b 
       baseRecKind w1 baseOff b = baseRecKind w2 baseOff b ∧
       baseRecK w1 baseOff b = baseRecK w2 baseOff b ∧
       baseRecRhs w1 baseOff b = baseRecRhs w2 baseOff b ∧
-      baseRecVars w1 baseOff b = baseRecVars w2 baseOff b := by
-  have hknd : baseRecKind w1 baseOff b = baseRecKind w2 baseOff b := by
-    simp [baseRecKind, rdU8_eq_of_lt h (by omega : baseOff + 32 * b < bound)]
-  have hk : baseRecK w1 baseOff b = baseRecK w2 baseOff b := by
-    simp [baseRecK, rdU8_eq_of_lt h (by omega : baseOff + 32 * b + 1 < bound)]
-  have hrhs : baseRecRhs w1 baseOff b = baseRecRhs w2 baseOff b := by
-    simp [baseRecRhs, rdU8_eq_of_lt h (by omega : baseOff + 32 * b + 2 < bound)]
-  have hk5 : baseRecK w2 baseOff b ≤ 5 := by
-    rcases hwf with ⟨_, hw⟩
-    split at hw
-    · omega
-    · rcases hw.1 with ⟨_, h2⟩ | ⟨_, _, h5⟩ <;> omega
-  have hvars : baseRecVars w1 baseOff b = baseRecVars w2 baseOff b := by
-    simp only [baseRecVars, show (rdU8 w1 (baseOff + 32 * b + 1)).toNat = baseRecK w1 baseOff b
-      from rfl, hk]
-    apply List.map_congr_left
-    intro t ht
-    rw [List.mem_range] at ht
-    have hkt : baseRecK w2 baseOff b ≤ 5 := hk5
-    rw [rdU32At_eq_of_lt h (by omega)]
-  have hwf1 : BaseRecWf w1 baseOff curVars vals b := by
-    unfold BaseRecWf at hwf ⊢
-    dsimp only at hwf ⊢
-    rw [hknd, hk, hrhs, hvars]
-    by_cases hk1 : baseRecKind w2 baseOff b = 1
-    · rw [ite_eq_left hk1] at hwf ⊢
-      simpa [rdU32At_eq_of_lt h (by omega : baseOff + 32 * b + 12 + 4 ≤ bound)] using hwf
-    · rw [ite_eq_right hk1] at hwf ⊢
-      exact hwf
-  exact ⟨hwf1, hknd, hk, hrhs, hvars⟩
+      baseRecVars w1 baseOff b = baseRecVars w2 baseOff b :=
+  have hRec : ∀ j < 32, w1[baseOff + 32 * b + j]? = w2[baseOff + 32 * b + j]? :=
+    fun _ _ => h _ (by omega)
+  ⟨baseRecWf_congr hRec hwf, baseRec_congr hRec (baseRecWf_k_le5 hwf)⟩
 
 private theorem base_recs_set_checked {wmem : List UInt8} {baseOff rowOkOff nBase b : Nat}
     {F_cur : List (List Nat)} {curVars : Nat} {vals : List (BitVec 8)} {v : BitVec 8}

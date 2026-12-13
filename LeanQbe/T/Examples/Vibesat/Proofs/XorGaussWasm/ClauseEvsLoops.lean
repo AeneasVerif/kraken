@@ -5,11 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_clause_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd16
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_popcnt32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -73,7 +69,8 @@ public theorem cevCarvedMem_hdr_eq (hp : BitVec 64) (h : FullHdr)
     CevCarvedMem hp h ext vs =
       (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.arena vs.arena ⋆ CevRestMem hp h ext vs) := by
-  unfold CevCarvedMem CevHdrRestMem; sep_perm
+  unfold CevCarvedMem CevHdrRestMem
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 private theorem preprocessArrs_has_cevArrs :
     ∀ a ∈ hasClauseEvsArrs, a ∈ preprocessArrs := by decide
@@ -83,8 +80,8 @@ public theorem cevCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     SearchPrepMem hp h ext vs = CevCarvedMem hp h ext vs := by
   unfold SearchPrepMem CevCarvedMem CevHdrRestMem CevRestMem
   rw [ArrSet.carve hasClauseEvsArrs preprocessArrs_has_cevArrs preprocessArrs_nodup (by decide)]
-  simp only [hasClauseEvsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  sep_perm
+  simp only [hasClauseEvsArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 @[expose] public def CevMemInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (memBase : BitVec 64) (R : Mem 64 → Prop)
@@ -111,13 +108,9 @@ public theorem cev_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       (k (BitVec.ofNat 32 (arenaNextOff vs.arena h.arena_len.toNat cref.toNat), ())) m') :
     wp Γ Q X (.call (as := [i64, i32]) "kissat_arena_next"
       (Arg.var hp, Arg.var cref, ()) k) m' := by
-  have haOk : ArenaOk h vs.arena :=
-    { len_le := hb.dense.arena_len_le
-      cap := hl .arena (by decide)
-      cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
   refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m' _ X ⟨h, vs.arena,
     array (t := i8) h.values vs.values ⋆ CevRestMem hp h ext vs ⋆ bytes memBase w ⋆ R,
-    haOk, by unfold CevMemInv CevCarvedMem CevHdrRestMem at hm; fperm hm, hk⟩)
+    arenaOk_of_bounds hb hl, by unfold CevMemInv CevCarvedMem CevHdrRestMem at hm; fperm hm, hk⟩)
 
 /-! ## 2. Pure Byte-List & Arena Helpers -/
 
@@ -134,18 +127,8 @@ public theorem baseRec_frame_eq {wmem wmem_c : List UInt8} {baseOff gmOff b0 : N
     baseRecKind wmem_c baseOff b0 = baseRecKind wmem baseOff b0 ∧
     baseRecK wmem_c baseOff b0 = baseRecK wmem baseOff b0 ∧
     baseRecRhs wmem_c baseOff b0 = baseRecRhs wmem baseOff b0 ∧
-    baseRecVars wmem_c baseOff b0 = baseRecVars wmem baseOff b0 := by
-  have hknd : baseRecKind wmem_c baseOff b0 = baseRecKind wmem baseOff b0 := by
-    dsimp only [baseRecKind]; rw [rdU8_eq_of_lt hEqLt (by omega)]
-  have hkk : baseRecK wmem_c baseOff b0 = baseRecK wmem baseOff b0 := by
-    dsimp only [baseRecK]; rw [rdU8_eq_of_lt hEqLt (by omega)]
-  have hrhs : baseRecRhs wmem_c baseOff b0 = baseRecRhs wmem baseOff b0 := by
-    dsimp only [baseRecRhs]; rw [rdU8_eq_of_lt hEqLt (by omega)]
-  have hvars : baseRecVars wmem_c baseOff b0 = baseRecVars wmem baseOff b0 := by
-    dsimp only [baseRecVars]; dsimp only [baseRecK] at hkk hk5; rw [hkk]
-    apply List.map_congr_left; intro t ht; rw [List.mem_range] at ht
-    rw [rdU32At_eq_of_lt hEqLt (by omega)]
-  exact ⟨hknd, hkk, hrhs, hvars⟩
+    baseRecVars wmem_c baseOff b0 = baseRecVars wmem baseOff b0 :=
+  baseRec_congr (fun _ _ => hEqLt _ (by omega)) hk5
 
 private theorem mem_xorMaskClause_of_eq {wmem : List UInt8} {baseOff b : Nat}
     {t32 lit mask : BitVec 32} (hkLe : baseRecK wmem baseOff b ≤ 5)

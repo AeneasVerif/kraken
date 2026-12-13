@@ -301,14 +301,10 @@ Examples/Kissat/Spec/Watch: Base=3
 Examples/LratBytes/Spec: Prog=19
 Examples/LratBytes/Spec/Prog: lb_check_prf lb_parse_dimacs_body lb_parse_dimacs_header
   lb_rat_check lb_rat_exhaustive lb_read_add_lits lb_rup_check lrat_check_bytes
-Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=39
+Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=3
 Examples/Vibesat/Spec/Cardinality: Base=2 vibesat_card_refute vibesat_card_uf_find
 Examples/Vibesat/Spec/Lib: Wasm
 Examples/Vibesat/Spec/Search: Base vibesat_preprocess_m6 vibesat_solve_bytes_wasm
-Examples/Vibesat/Spec/XorGaussWasm: vg_check_base_recs vg_check_bin_evs vg_check_clause_evs
-  vg_check_deriv_steps vg_clear_marks vg_expected_mask vg_popcnt32 vg_rd16 vg_rd32 vg_rd8 vg_wr16
-  vg_wr32 vg_wr8 vibesat_commit_vxg1 vibesat_export_vin1 vibesat_verify_vxg1 vibesat_xorgauss_wasm
-  vibesat_xorgauss_wasm_fuel
 LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
 LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2
 """

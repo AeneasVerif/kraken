@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_export_vin1
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
@@ -68,14 +66,16 @@ public theorem exportCarvedMem_hdr_eq (hp : BitVec 64) (h : FullHdr)
       (Eq (h.toBytes.At hp) ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.arena vs.arena ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆ ExportRestMem hp h ext vs) := by
-  unfold ExportCarvedMem ExportHdrRestMem; sep_perm
+  unfold ExportCarvedMem ExportHdrRestMem
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
-public theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
+private theorem exportCarvedMem_eq (hp : BitVec 64) (h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) :
     SearchPrepMem hp h ext vs = ExportCarvedMem hp h ext vs := by
   unfold SearchPrepMem ExportCarvedMem ExportHdrRestMem ExportRestMem
   rw [ArrSet.carve hasTernaryArrs preprocessArrs_has_hasTernary preprocessArrs_nodup (by decide)]
-  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp]; sep_perm
+  simp only [hasTernaryArrs, ArrSet.cons, ArrSet.nil, arrset_simp]
+  funext m; exact propext ⟨fun hm => by fperm hm, fun hm => by fperm hm⟩
 
 @[expose] public def ExportMemInv (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
     (vs : ArrVals) (memBase memCap : BitVec 64) (R : Mem 64 → Prop)
@@ -90,6 +90,7 @@ public theorem exportMemInv_of_region {hp : BitVec 64} {h : FullHdr}
   rw [exportCarvedMem_eq] at hm
   obtain ⟨bs, hbs, hm2⟩ := region_sep_elim
     (by fperm hm : (region memBase memCap.toNat ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m)
+  change (bytes memBase bs ⋆ (ExportCarvedMem hp h ext vs ⋆ R)) m at hm2
   exact ⟨bs, hbs, by fperm hm2⟩
 
 public theorem exportMemInv_to_region {hp : BitVec 64} {h : FullHdr}
@@ -153,14 +154,10 @@ public theorem export_arena_next {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
       (k (BitVec.ofNat 32 (arenaNextOff vs.arena h.arena_len.toNat cref.toNat), ())) m') :
     wp Γ Q X (.call (as := [i64, i32]) "kissat_arena_next"
       (Arg.var hp, Arg.var cref, ()) k) m' := by
-  have haOk : ArenaOk h vs.arena :=
-    { len_le := hb.dense.arena_len_le
-      cap := hl .arena (by decide)
-      cap_lt := by have hlt := hb.dense.arena_cap_lt; unfold dimacsBound at hlt; omega }
   refine wp_call_of_spec _ _ (hNext (hp, cref, ()) m' _ X ⟨h, vs.arena,
     array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ ExportRestMem hp h ext vs ⋆ bytes memBase w ⋆ R,
-    haOk, by
+    arenaOk_of_bounds hb hl, by
       have hm2 := hm.2; unfold ExportCarvedMem ExportHdrRestMem at hm2; fperm hm2, hk⟩)
 
 /-! ## 2. Pure Arithmetic & Arena Helpers -/

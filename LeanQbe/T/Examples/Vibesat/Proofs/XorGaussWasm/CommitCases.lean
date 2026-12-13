@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.Base
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_popcnt32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.CommitDeps
@@ -214,7 +213,7 @@ public theorem vg_commit_case_unit_wp {Γ : Env}
         fsteps_nogrp
         · ftactic => exact hJ h' vs' m' hcfg' hcv' hfl' hx' hm''
         · ftactic =>
-            have hOkF : ok = false := by cases ok <;> simp_all
+            have hOkF : ok = false := by cases ok <;> first | rfl | contradiction
             have hF0U := (hFalse hOkF).1
             have hinc := xgHdrInv_set_inconsistent_bounds hx'
             exact hk20 (h'.set_inconsistent 1#64) ext vs' _ (FullHdr.CfgEq.trans hcfg' hinc.1)

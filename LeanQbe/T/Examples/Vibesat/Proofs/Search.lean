@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Vibesat.Spec.Search
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vibesat_xorgauss_wasm
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Spec.Cardinality.vibesat_card_refute
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_fixed_bytes
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
@@ -187,7 +187,8 @@ public theorem cert : SegCert deps Vibesat.Src.Search.fns Spec.Search.specs := b
   have hInit := SpecTable.has_at hKR 18 rfl (by unfold initWorkspaceSpec; xfree)
   have hParseBody := SpecTable.has_at hKR 19 rfl (by unfold parseDimacsBodySpec; xfree)
   have hFixed := SpecTable.has_at hTail 0 rfl kissatFixedBytesSpec_xfree
-  have hXg := SpecTable.has_at hTail 1 rfl vibesatXorgaussWasmSpec_xfree
+  have hXg := SpecTable.has_at hTail 1 rfl
+    (Spec.XorGaussWasm.specs_xfree _ (List.mem_of_getElem? (i := 17) rfl))
   have hCard := SpecTable.has_at hTail 2 rfl vibesatCardRefuteSpec_xfree
   have hPrep := has_vibesat_preprocess_m6 hOwn
   have hSimp := has_vibesat_simplify_m6 hOwn

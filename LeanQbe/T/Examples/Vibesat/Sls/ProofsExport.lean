@@ -9,9 +9,7 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Examples.Vibesat.Sls.Src
 public import LeanQbe.T.Examples.Vibesat.Sls.Spec
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr16
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_wr32
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -117,7 +115,7 @@ private theorem sls_exp_epilogue_wp {Γ : Env}
     {hp memBase memBytes mv valsOff clsOff pos4 ncls4 pos5 nbins5 : BitVec 64}
     {h : FullHdr} {vs : ArrVals} {w5 : List UInt8} {R : Mem 64 → Prop} {m5 : Mem 64}
     {Q : Post [.bool, i32, i32]} {X : XPost}
-    (hmb_lt : memBytes.toNat < 2 ^ 32)
+    (_hmb_lt : memBytes.toNat < 2 ^ 32)
     (h16k : 16416 ≤ memBytes.toNat)
     (hw5 : w5.length = memBytes.toNat)
     (hm5 : SlsExpMem hp h vs memBase w5 R m5)

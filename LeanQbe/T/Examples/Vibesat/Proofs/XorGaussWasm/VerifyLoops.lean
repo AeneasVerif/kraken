@@ -4,14 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.Base
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd32
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_rd8
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_expected_mask
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_base_recs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_clause_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_bin_evs
-public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm.vg_check_deriv_steps
+public import LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.Basic
 public import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.DerivLoops
@@ -76,46 +69,15 @@ private theorem baseRecsChecked_congr {w1 w2 : List UInt8}
     (h : BaseRecsChecked w1 baseOff roOff nb F_cur curVars vals)
     (hRec : ∀ i < baseOff + 32 * nb, w2[i]? = w1[i]?)
     (hRo : ∀ b < nb, w2[roOff + b]? = w1[roOff + b]?) :
-    BaseRecsChecked w2 baseOff roOff nb F_cur curVars vals := by
-  intro b hb
+    BaseRecsChecked w2 baseOff roOff nb F_cur curVars vals := fun b hb => by
   rcases h b hb with ⟨hwf, hk1, hkne⟩
-  have heqKind : baseRecKind w2 baseOff b = baseRecKind w1 baseOff b := by
-    dsimp only [baseRecKind]; rw [rdU8_congr (hRec _ (by omega))]
-  have heqK : baseRecK w2 baseOff b = baseRecK w1 baseOff b := by
-    dsimp only [baseRecK]; rw [rdU8_congr (hRec _ (by omega))]
-  have heqRhs : baseRecRhs w2 baseOff b = baseRecRhs w1 baseOff b := by
-    dsimp only [baseRecRhs]; rw [rdU8_congr (hRec _ (by omega))]
+  have hRecB : ∀ j < 32, w2[baseOff + 32 * b + j]? = w1[baseOff + 32 * b + j]? :=
+    fun _ _ => hRec _ (by omega)
+  obtain ⟨heqKind, _, heqRhs, heqVars⟩ := baseRec_congr hRecB (baseRecWf_k_le5 hwf)
   have heqRo : rdU8 w2 (roOff + b) = rdU8 w1 (roOff + b) := rdU8_congr (hRo b hb)
-  have heqV0 : rdU32At w2 (baseOff + 32 * b + 12) = rdU32At w1 (baseOff + 32 * b + 12) :=
-    rdU32At_congr fun k hk => hRec _ (by omega)
-  have heqVars : baseRecVars w2 baseOff b = baseRecVars w1 baseOff b := by
-    dsimp only [baseRecVars]
-    have hk1' : (rdU8 w2 (baseOff + 32 * b + 1)).toNat =
-        (rdU8 w1 (baseOff + 32 * b + 1)).toNat := heqK
-    rw [hk1']
-    refine List.map_congr_left fun t ht => ?_
-    simp only [List.mem_range] at ht
-    rcases hwf with ⟨_, hrest⟩
-    by_cases hknd1 : baseRecKind w1 baseOff b = 1
-    · simp only [hknd1, ↓reduceIte] at hrest
-      have hk_one : (rdU8 w1 (baseOff + 32 * b + 1)).toNat = 1 := hrest.1
-      rw [hk_one] at ht
-      exact congrArg BitVec.toNat (rdU32At_congr fun j hj => hRec _ (by omega))
-    · simp only [hknd1, ↓reduceIte] at hrest
-      have hk_le5 : (rdU8 w1 (baseOff + 32 * b + 1)).toNat ≤ 5 := by
-        rcases hrest.1 with ⟨hk2, hk5⟩ | ⟨_, hk2, hk5⟩ <;>
-          dsimp only [baseRecK] at hk2 hk5 <;> omega
-      exact congrArg BitVec.toNat (rdU32At_congr fun j hj => hRec _ (by omega))
-  refine ⟨?_, ?_, ?_⟩
-  · dsimp only [BaseRecWf] at hwf ⊢
-    rw [heqKind, heqK, heqRhs, heqVars]
-    rcases hwf with ⟨hrhs, hrest⟩
-    refine ⟨hrhs, ?_⟩
-    by_cases hknd1 : baseRecKind w1 baseOff b = 1
-    · simp only [hknd1, ↓reduceIte] at hrest ⊢; rw [heqV0]; exact hrest
-    · simp only [hknd1, ↓reduceIte] at hrest ⊢; exact hrest
-  · intro hknd1; rw [heqKind] at hknd1; rw [heqRo, heqVars, heqRhs]; exact hk1 hknd1
-  · intro hkne1; rw [heqKind] at hkne1; rw [heqRo]; exact hkne hkne1
+  refine ⟨baseRecWf_congr hRecB hwf, fun h1 => ?_, fun hne => ?_⟩
+  · rw [heqKind] at h1; rw [heqRo, heqVars, heqRhs]; exact hk1 h1
+  · rw [heqKind] at hne; rw [heqRo]; exact hkne hne
 
 private def BaseRowOk (wmem : List UInt8) (baseOff roOff curVars : Nat)
     (F_cur : List (List Nat)) (b : Nat) : Prop :=
@@ -132,25 +94,11 @@ private theorem baseRowOk_congr {w1 w2 : List UInt8}
     (h : BaseRowOk w1 baseOff roOff curVars F_cur b)
     (hRec : ∀ i < baseOff + 32 * b + 32, w2[i]? = w1[i]?)
     (hRo : w2[roOff + b]? = w1[roOff + b]?) :
-    BaseRowOk w2 baseOff roOff curVars F_cur b := by
-  intro h1
+    BaseRowOk w2 baseOff roOff curVars F_cur b := fun h1 => by
   rw [rdU8_congr hRo] at h1
   rcases h h1 with ⟨hk1, hk5, hrhs, hvs, hsnd⟩
-  have heqK : baseRecK w2 baseOff b = baseRecK w1 baseOff b := by
-    dsimp only [baseRecK]; rw [rdU8_congr (hRec _ (by omega))]
-  have heqRhs : baseRecRhs w2 baseOff b = baseRecRhs w1 baseOff b := by
-    dsimp only [baseRecRhs]; rw [rdU8_congr (hRec _ (by omega))]
-  have heqVars : baseRecVars w2 baseOff b = baseRecVars w1 baseOff b := by
-    dsimp only [baseRecVars]
-    have hk_eq : (rdU8 w2 (baseOff + 32 * b + 1)).toNat =
-        (rdU8 w1 (baseOff + 32 * b + 1)).toNat := heqK
-    rw [hk_eq]
-    have hk_le5 : (rdU8 w1 (baseOff + 32 * b + 1)).toNat ≤ 5 := hk5
-    refine List.map_congr_left fun t ht => ?_
-    simp only [List.mem_range] at ht
-    exact congrArg BitVec.toNat (rdU32At_congr fun j hj => hRec _ (by omega))
-  rw [heqK, heqRhs, heqVars]
-  exact ⟨hk1, hk5, hrhs, hvs, hsnd⟩
+  obtain ⟨_, heqK, heqRhs, heqVars⟩ := baseRec_congr (fun _ _ => hRec _ (by omega)) hk5
+  rw [heqK, heqRhs, heqVars]; exact ⟨hk1, hk5, hrhs, hvs, hsnd⟩
 
 public theorem bytes_append_elim {a : BitVec 64} {bs1 bs2 : List UInt8} {m : Mem 64}
     (hle : bs1.length + bs2.length ≤ 2 ^ 64)
@@ -173,25 +121,9 @@ public theorem commitStepTableOk_append {w1 w2 : List UInt8}
   have hsc_lt : (rdU32At (w1 ++ w2) (off + 4 * s)).toNat =
       (rdU32At w1 (off + 4 * s)).toNat :=
     congrArg BitVec.toNat (rdU32At_append_left (by omega))
-  dsimp only
-  rw [hsc_lt]
-  have hnSrcs_eq : (rdU16At (w1 ++ w2) ((rdU32At w1 (off + 4 * s)).toNat + 4)).toNat =
-      (rdU16At w1 ((rdU32At w1 (off + 4 * s)).toNat + 4)).toNat :=
-    congrArg BitVec.toNat (rdU16At_append_left (by omega))
-  have houtK_eq : derivStepOutK (w1 ++ w2) (rdU32At w1 (off + 4 * s)).toNat =
-      derivStepOutK w1 (rdU32At w1 (off + 4 * s)).toNat := by
-    dsimp only [derivStepOutK]; rw [rdU8_append_left (by omega)]
-  have hrhs_eq : derivStepRhs (w1 ++ w2) (rdU32At w1 (off + 4 * s)).toNat =
-      derivStepRhs w1 (rdU32At w1 (off + 4 * s)).toNat := by
-    dsimp only [derivStepRhs]; rw [rdU8_append_left (by omega)]
-  have hovs_eq : derivStepOutVars (w1 ++ w2) (rdU32At w1 (off + 4 * s)).toNat =
-      derivStepOutVars w1 (rdU32At w1 (off + 4 * s)).toNat := by
-    dsimp only [derivStepOutVars]
-    rw [hnSrcs_eq, rdU8_append_left (by omega)]
-    refine List.map_congr_left fun j hj => ?_
-    simp only [List.mem_range] at hj
-    dsimp only [derivStepOutK] at hscEnd
-    exact congrArg BitVec.toNat (rdU32At_append_left (by omega))
+  dsimp only; rw [hsc_lt]
+  obtain ⟨hnSrcs_eq, houtK_eq, hrhs_eq, hovs_eq⟩ :=
+    derivStep_congr (fun _ hi => List.getElem?_append_left hi) hscEnd
   rw [hnSrcs_eq, houtK_eq, hrhs_eq, hovs_eq]
   exact ⟨houtK, hrhs, Nat.le_trans hscEnd hmem, hpair, hlt, hsnd⟩
 

@@ -15,5 +15,8 @@
   },
   "legacy_globs": [],
   "legacy_import_re": "(?:^|\\.)Vibesat\\.Proof(?:\\.|$)",
-  "legacy_label": "Vibesat.Proof.*"
+  "legacy_label": "Vibesat.Proof.*",
+  "exempt_spec_top": [
+    "XorGaussWasm"
+  ]
 }

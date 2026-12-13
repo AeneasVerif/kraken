@@ -12,15 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
 public import LeanQbe.T.Logic.CanonicalEnv
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_rd32
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_wr32
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_rd16
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_wr16
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_rd8
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_wr8
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_popcnt32
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_expected_mask
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_clear_marks
+import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.MemAccess
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_export_vin1
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_check_base_recs
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_check_clause_evs
@@ -29,7 +21,6 @@ import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vg_check_deriv_steps
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_verify_vxg1
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_commit_vxg1
 import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm_fuel
-import LeanQbe.T.Examples.Vibesat.Proofs.XorGaussWasm.vibesat_xorgauss_wasm
 
 /-!
 # Canonical Upward-Only Certificate Hub for `XorGaussWasm` (`Vibesat.Proofs.XorGaussWasm`)
@@ -128,15 +119,20 @@ private theorem has_hasTernary {Γ : Env} (h : Γ.Sat deps) :
       Kissat.Spec.Watch.hasTernarySpec, true⟩)
     (by simp [Kissat.Spec.Watch.specs]) (by unfold Kissat.Spec.Watch.hasTernarySpec; xfree)
 
+private theorem own_has {Γ : Env} (hOwn : Γ.Sat Spec.XorGaussWasm.specs) (i : Nat)
+    {e : SpecEntry} (he : Spec.XorGaussWasm.specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he)
+    (Spec.XorGaussWasm.specs_xfree e (List.mem_of_getElem? he))
+
 /-- Convenience entry for `Claims.Core.VibesatGf2`: `vibesat_verify_vxg1` WP from `deps` +
 `Spec.XorGaussWasm.specs`. -/
 public theorem verify_vxg1_wp_of_deps (Γ : Env) (_hDeps : Γ.Sat deps)
     (hOwn : Γ.Sat Spec.XorGaussWasm.specs) (a : Tup Val [i64, i64, i64, i64, i32]) (m : Mem 64)
     (Q : Post [i32, i64, i32]) (X : XPost) (hPre : vibesatVerifyVxg1Spec a m Q X) :
     Func.wp Γ XorGaussWasm.Part2.vibesat_verify_vxg1_body a m Q X :=
-  vibesat_verify_vxg1_wp Γ (has_vg_rd32 hOwn) (has_vg_rd8 hOwn) (has_vg_expected_mask hOwn)
-    (has_vg_check_base_recs hOwn) (has_vg_check_clause_evs hOwn) (has_vg_check_bin_evs hOwn)
-    (has_vg_check_deriv_steps hOwn) a m Q X hPre
+  vibesat_verify_vxg1_wp Γ (own_has hOwn 0 rfl) (own_has hOwn 4 rfl) (own_has hOwn 7 rfl)
+    (own_has hOwn 10 rfl) (own_has hOwn 11 rfl) (own_has hOwn 12 rfl)
+    (own_has hOwn 13 rfl) a m Q X hPre
 
 /-- Top-level segmented soundness certificate for `Vibesat.Src.XorGaussWasm` (`18` functions). -/
 public theorem cert : SegCert deps XorGaussWasm.fns Spec.XorGaussWasm.specs := by
@@ -149,23 +145,23 @@ public theorem cert : SegCert deps XorGaussWasm.fns Spec.XorGaussWasm.specs := b
   have hProp := has_searchPropagate hDeps
   have hBin := has_hasBinary hDeps
   have hTern := has_hasTernary hDeps
-  have hRd32 := has_vg_rd32 hOwn
-  have hWr32 := has_vg_wr32 hOwn
-  have hRd16 := has_vg_rd16 hOwn
-  have hWr16 := has_vg_wr16 hOwn
-  have hRd8 := has_vg_rd8 hOwn
-  have hWr8 := has_vg_wr8 hOwn
-  have hPop := has_vg_popcnt32 hOwn
-  have hExp := has_vg_expected_mask hOwn
-  have hClr := has_vg_clear_marks hOwn
-  have hVin := has_vibesat_export_vin1 hOwn
-  have hBase := has_vg_check_base_recs hOwn
-  have hCev := has_vg_check_clause_evs hOwn
-  have hBev := has_vg_check_bin_evs hOwn
-  have hDeriv := has_vg_check_deriv_steps hOwn
-  have hVer := has_vibesat_verify_vxg1 hOwn
-  have hCom := has_vibesat_commit_vxg1 hOwn
-  have hFuel := has_vibesat_xorgauss_wasm_fuel hOwn
+  have hRd32 := own_has hOwn 0 rfl
+  have hWr32 := own_has hOwn 1 rfl
+  have hRd16 := own_has hOwn 2 rfl
+  have hWr16 := own_has hOwn 3 rfl
+  have hRd8 := own_has hOwn 4 rfl
+  have hWr8 := own_has hOwn 5 rfl
+  have hPop := own_has hOwn 6 rfl
+  have hExp := own_has hOwn 7 rfl
+  have hClr := own_has hOwn 8 rfl
+  have hVin := own_has hOwn 9 rfl
+  have hBase := own_has hOwn 10 rfl
+  have hCev := own_has hOwn 11 rfl
+  have hBev := own_has hOwn 12 rfl
+  have hDeriv := own_has hOwn 13 rfl
+  have hVer := own_has hOwn 14 rfl
+  have hCom := own_has hOwn 15 rfl
+  have hFuel := own_has hOwn 16 rfl
   simp only [XorGaussWasm.fns, XorGaussWasm.Part1.fns, XorGaussWasm.Part2.fns,
     Spec.XorGaussWasm.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
