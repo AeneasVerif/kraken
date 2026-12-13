@@ -723,6 +723,476 @@ theorem nv_lk_ro_mpz_rejects_negative_size :
   exact .inr (.inr (.inl ⟨hdr, 1#32, 0xFFFFFFFF#32, 0x3000#64, emp, by decide, by decide, hm0,
     by decide, .inl (by decide), ⟨rfl, rfl⟩⟩))
 
+/-! ### Concrete `Mem 64` Non-Vacuity Witness (`RoEnv`, `RoHookConfig`, `lkHookEvalRo_sound`) -/
+
+private def nvRoBase : BitVec 64 := 0x10000#64
+private def nvWord (i : Nat) : BitVec 64 := nvRoBase + BitVec.ofNat 64 (i * 8)
+private def nvU64B (v : BitVec 64) : List UInt8 := Int.toBytes 8 v.toInt
+
+private def nvNm : RoNameVal := .str .anon [0x72] 0x42#64
+private def nvTy : RoExprVal := .sort 0#64 .zero
+private def nvCv : RoConstVal := ⟨nvNm, [], nvTy⟩
+private def nvCi : RoConstInfoVal := .defnInfo nvCv nvTy .opaque_ 1#8 []
+private def nvPin : RoPinSpec := ⟨nvNm, nvCi, 1#32⟩
+private def nvEnvModel : RoEnvModel :=
+  { localMap := fun _ => none
+    importedLookup := fun n => if n == nvNm then .found nvCi else .missing }
+private def nvTrigExpr : RoExprVal :=
+  .app 0#64 (.app 0#64 (.app 0#64 (.app 0#64 (.const 0#64 nvNm [])
+    (.lit 0#64 (.natVal 1))) (.lit 0#64 (.natVal 1)))
+    (.lit 0#64 (.natVal 0))) (.lit 0#64 (.natVal 1))
+
+private def nvRoWords : List (BitVec 64) :=
+  [ -- [0..4] RoString "r" (len 1)
+    packLkHdr 0#32 0#16 0#8 249#8, 1#64, 1#64, 1#64, 0x72#64,
+    -- [5..8] RoName nvNm
+    packLkHdr 0#32 24#16 2#8 1#8, 1#64, nvWord 0, 0x42#64,
+    -- [9..11] RoExpr nvTy (.sort 0 .zero)
+    packLkHdr 0#32 24#16 1#8 3#8, 1#64, 0#64,
+    -- [12..15] RoConstValRep nvCv
+    packLkHdr 0#32 32#16 3#8 0#8, nvWord 5, 1#64, nvWord 9,
+    -- [16..21] DefinitionVal + [22..23] ConstantInfo (.defnInfo)
+    packLkHdr 0#32 48#16 4#8 0#8, nvWord 12, nvWord 9, 1#64, 1#64, 1#64,
+    packLkHdr 0#32 16#16 1#8 1#8, nvWord 16,
+    -- [24..26] ConstTrie.leaf (nm, ci)
+    packLkHdr 0#32 24#16 2#8 0#8, nvWord 5, nvWord 22,
+    -- [27..30] Array [leaf]
+    packLkHdr 0#32 0#16 0#8 246#8, 1#64, 1#64, nvWord 24,
+    -- [31..33] ConstTrie.inner (.anon, [leaf])
+    packLkHdr 0#32 24#16 2#8 1#8, 1#64, nvWord 27,
+    -- [34..36] ImportedTree.mod (.anon, inner)
+    packLkHdr 0#32 24#16 2#8 0#8, 1#64, nvWord 31,
+    -- [37..39] ImportedConsts (cache? = none, tree = mod)
+    packLkHdr 0#32 24#16 2#8 0#8, 1#64, nvWord 34,
+    -- [40..42] ConstMap (map1 = iconsts, map2 = empty scalar 1)
+    packLkHdr 0#32 24#16 2#8 0#8, nvWord 37, 1#64,
+    -- [43..44] Kernel.Environment (constants = cmap)
+    packLkHdr 0#32 16#16 1#8 0#8, nvWord 40,
+    -- [45..48] LkPinEntry [nvPin] (32 B)
+    nvWord 5, nvWord 22, 1#64, 0#64,
+    -- [49..51] LkHookConfig (rsl = nm, pins = [nvPin], num_pins = 1)
+    nvWord 5, nvWord 45, 1#64,
+    -- [52..55] Literal.natVal 1 (scalar 3), Literal.natVal 0 (scalar 1)
+    packLkHdr 0#32 16#16 1#8 0#8, 3#64,
+    packLkHdr 0#32 16#16 1#8 0#8, 1#64,
+    -- [56..61] Expr.lit 0 (.natVal 1), Expr.lit 0 (.natVal 0)
+    packLkHdr 0#32 24#16 1#8 9#8, nvWord 52, 0#64,
+    packLkHdr 0#32 24#16 1#8 9#8, nvWord 54, 0#64,
+    -- [62..65] Expr.const 0 nm []
+    packLkHdr 0#32 32#16 2#8 4#8, nvWord 5, 1#64, 0#64,
+    -- [66..81] 4-arg Expr.app spine
+    packLkHdr 0#32 32#16 2#8 5#8, nvWord 62, nvWord 56, 0#64,
+    packLkHdr 0#32 32#16 2#8 5#8, nvWord 66, nvWord 56, 0#64,
+    packLkHdr 0#32 32#16 2#8 5#8, nvWord 70, nvWord 59, 0#64,
+    packLkHdr 0#32 32#16 2#8 5#8, nvWord 74, nvWord 56, 0#64 ]
+
+private def nvRoBytes : List UInt8 := nvRoWords.flatMap nvU64B
+private def nvRoMem : Mem 64 := nvRoBytes.At nvRoBase
+
+private theorem nv_flatMap_len : ∀ ws : List (BitVec 64), (ws.flatMap nvU64B).length = ws.length * 8
+  | [] => rfl
+  | w :: ws => by
+    simp only [List.flatMap_cons, List.length_append, List.length_cons, nv_flatMap_len ws]
+    have hl : (nvU64B w).length = 8 := Int.toBytes_length 8 _
+    omega
+
+private theorem nvRo_w {i : Nat} {v : BitVec 64} (hi : nvRoWords[i]? = some v) :
+    RoCell64 nvRoMem (nvWord i) v := by
+  have hilt : i < nvRoWords.length := (List.getElem?_eq_some_iff.mp hi).1
+  have hv : nvRoWords[i] = v := (List.getElem?_eq_some_iff.mp hi).2
+  have hsp : nvRoWords = nvRoWords.take i ++ (v :: nvRoWords.drop (i + 1)) := by
+    have h1 := List.take_append_drop i nvRoWords
+    have h2 : nvRoWords.drop i = v :: nvRoWords.drop (i + 1) := by
+      rw [List.drop_eq_getElem_cons hilt, hv]
+    rw [h2] at h1; exact h1.symm
+  have hlenW : nvRoWords.length = 82 := rfl
+  have htakeL : (nvRoWords.take i).length = i := List.length_take_of_le (by omega)
+  have hflat : nvRoBytes =
+      (nvRoWords.take i).flatMap nvU64B ++
+        (nvU64B v ++ (nvRoWords.drop (i + 1)).flatMap nvU64B) := by
+    calc nvRoBytes = nvRoWords.flatMap nvU64B := rfl
+      _ = (nvRoWords.take i ++ (v :: nvRoWords.drop (i + 1))).flatMap nvU64B := by rw [← hsp]
+      _ = (nvRoWords.take i).flatMap nvU64B ++
+            (nvU64B v ++ (nvRoWords.drop (i + 1)).flatMap nvU64B) := by
+          simp only [List.flatMap_append, List.flatMap_cons]
+  have h0 : Eq (((nvRoWords.take i).flatMap nvU64B ++
+      (nvU64B v ++ (nvRoWords.drop (i + 1)).flatMap nvU64B)).At nvRoBase) nvRoMem := by
+    change _ = nvRoBytes.At nvRoBase; rw [← hflat]
+  have htot : ((nvRoWords.take i).flatMap nvU64B).length +
+      (nvU64B v ++ (nvRoWords.drop (i + 1)).flatMap nvU64B).length ≤ 2 ^ 64 := by
+    rw [← List.length_append, ← hflat, nvRoBytes, nv_flatMap_len, hlenW]; decide
+  rw [eq_append_At nvRoBase _ _ htot, nv_flatMap_len, htakeL] at h0
+  have htot2 : (nvU64B v).length + ((nvRoWords.drop (i + 1)).flatMap nvU64B).length ≤ 2 ^ 64 := by
+    have hlv : (nvU64B v).length = 8 := Int.toBytes_length 8 v.toInt
+    rw [hlv, nv_flatMap_len, List.length_drop, hlenW]; omega
+  rw [eq_append_At (nvRoBase + BitVec.ofNat 64 (i * 8)) (nvU64B v) _ htot2] at h0
+  refine ⟨Eq (((nvRoWords.take i).flatMap nvU64B).At nvRoBase) ⋆
+    Eq (((nvRoWords.drop (i + 1)).flatMap nvU64B).At
+      (nvRoBase + BitVec.ofNat 64 (i * 8) + BitVec.ofNat 64 (nvU64B v).length)), ?_⟩
+  change (Eq ((nvU64B v).At (nvRoBase + BitVec.ofNat 64 (i * 8))) ⋆ _) nvRoMem
+  sep_ac h0
+
+private theorem nvRo_wa (i : Nat) {p v : BitVec 64} (hi : nvRoWords[i]? = some v)
+    (hp : p = nvWord i) : RoCell64 nvRoMem p v := hp ▸ nvRo_w hi
+
+private theorem nvRo_w32a (i : Nat) {p v : BitVec 64} (hi : nvRoWords[i]? = some v)
+    (hp : p = nvWord i) (v32 : BitVec 32) (hsuf : List UInt8)
+    (hsp : nvU64B v = Int.toBytes 4 v32.toInt ++ hsuf) :
+    RoCell32 nvRoMem p v32 := by
+  subst hp
+  obtain ⟨R, hR⟩ := nvRo_w hi
+  have h0 : (Eq ((Int.toBytes 4 v32.toInt ++ hsuf).At (nvWord i)) ⋆ R) nvRoMem := by
+    change (Eq ((nvU64B v).At (nvWord i)) ⋆ R) nvRoMem at hR
+    rwa [← hsp]
+  rw [eq_append_At (nvWord i) (Int.toBytes 4 v32.toInt) hsuf
+    (by rw [← List.length_append, ← hsp, nvU64B, Int.toBytes_length]; decide)] at h0
+  refine ⟨Eq (hsuf.At (nvWord i + BitVec.ofNat 64 (Int.toBytes 4 v32.toInt).length)) ⋆ R, ?_⟩
+  sep_ac h0
+
+private theorem nvRo_w8a (i : Nat) {p v : BitVec 64} (hi : nvRoWords[i]? = some v)
+    (hp : p = nvWord i) (v8 : BitVec 8) (hsuf : List UInt8)
+    (hsp : nvU64B v = Int.toBytes 1 v8.toInt ++ hsuf) :
+    RoCell8 nvRoMem p v8 := by
+  subst hp
+  obtain ⟨R, hR⟩ := nvRo_w hi
+  have h0 : (Eq ((Int.toBytes 1 v8.toInt ++ hsuf).At (nvWord i)) ⋆ R) nvRoMem := by
+    change (Eq ((nvU64B v).At (nvWord i)) ⋆ R) nvRoMem at hR
+    rwa [← hsp]
+  rw [eq_append_At (nvWord i) (Int.toBytes 1 v8.toInt) hsuf
+    (by rw [← List.length_append, ← hsp, nvU64B, Int.toBytes_length]; decide)] at h0
+  refine ⟨Eq (hsuf.At (nvWord i + BitVec.ofNat 64 (Int.toBytes 1 v8.toInt).length)) ⋆ R, ?_⟩
+  sep_ac h0
+
+private theorem nvRo_b1a (i : Nat) {p v : BitVec 64} (hi : nvRoWords[i]? = some v)
+    (hp : p = nvWord i) (b : UInt8) (hsuf : List UInt8) (hsp : nvU64B v = [b] ++ hsuf) :
+    RoBytes nvRoMem p [b] := by
+  subst hp
+  obtain ⟨R, hR⟩ := nvRo_w hi
+  have h0 : (Eq (([b] ++ hsuf).At (nvWord i)) ⋆ R) nvRoMem := by
+    change (Eq ((nvU64B v).At (nvWord i)) ⋆ R) nvRoMem at hR
+    rwa [← hsp]
+  rw [eq_append_At (nvWord i) [b] hsuf
+    (by rw [← List.length_append, ← hsp, nvU64B, Int.toBytes_length]; decide)] at h0
+  refine ⟨Eq (hsuf.At (nvWord i + BitVec.ofNat 64 ([b] : List UInt8).length)) ⋆ R, ?_⟩
+  sep_ac h0
+
+private theorem nvRo_nm : RoName nvRoMem (nvWord 5) nvNm := by
+  have hstr : RoString nvRoMem (nvWord 0) [0x72] :=
+    ⟨packLkHdr 0#32 0#16 0#8 249#8, by decide, by decide, by decide, by decide,
+      nvRo_w (i := 0) rfl,
+      nvRo_wa 1 rfl (by decide),
+      nvRo_b1a 4 rfl (by decide) 0x72 (List.replicate 7 0) rfl⟩
+  exact ⟨packLkHdr 0#32 24#16 2#8 1#8, 1#64, nvWord 0, by decide, by decide, by decide,
+    nvRo_w (i := 5) rfl, nvRo_wa 6 rfl (by decide), nvRo_wa 7 rfl (by decide),
+    nvRo_wa 8 rfl (by decide), rfl, hstr⟩
+
+private theorem nvRo_ty : RoExpr nvRoMem (nvWord 9) nvTy :=
+  ⟨1#64, ⟨packLkHdr 0#32 24#16 1#8 3#8, by decide, by decide, by decide, by decide,
+    nvRo_w (i := 9) rfl, nvRo_wa 11 rfl (by decide)⟩,
+    nvRo_wa 10 rfl (by decide), rfl⟩
+
+private theorem nvRo_ci : RoConstInfo nvRoMem (nvWord 22) nvCi := by
+  have hcv : RoConstValRep nvRoMem (nvWord 12) nvCv :=
+    ⟨nvWord 5, 1#64, nvWord 9, by decide, by decide,
+      nvRo_wa 13 rfl (by decide), nvRo_wa 14 rfl (by decide), nvRo_wa 15 rfl (by decide),
+      nvRo_nm, rfl, nvRo_ty⟩
+  exact ⟨packLkHdr 0#32 16#16 1#8 1#8, nvWord 16, nvWord 12, nvWord 9, 1#64, 1#64,
+    by decide, by decide, by decide, by decide, by decide,
+    nvRo_w (i := 22) rfl, nvRo_wa 23 rfl (by decide),
+    nvRo_wa 17 rfl (by decide), nvRo_wa 18 rfl (by decide),
+    nvRo_wa 19 rfl (by decide), nvRo_wa 20 rfl (by decide),
+    nvRo_w8a 21 rfl (by decide) 1#8 (List.replicate 7 0) rfl,
+    hcv, nvRo_ty, rfl, rfl⟩
+
+private theorem nvRo_env : Spec.RoEnv nvRoMem (nvWord 43) nvEnvModel := by
+  have hmp : RoPHashMap nvRoMem 1#64 nvEnvModel.localMap :=
+    .inl ⟨.inr rfl, fun _ => rfl⟩
+  have harr : RoArray nvRoMem (nvWord 27) [nvWord 24] := by
+    refine ⟨packLkHdr 0#32 0#16 0#8 246#8, by decide, by decide, by decide, by decide,
+      nvRo_w (i := 27) rfl, nvRo_wa 28 rfl (by decide), ?_⟩
+    obtain ⟨R, hR⟩ := nvRo_wa 30 (p := nvWord 27 + 24#64) rfl (by decide)
+    exact ⟨R, by simpa [array64, sep_emp] using hR⟩
+  have hct : RoCTrie nvRoMem 64 (nvWord 31) .anon
+      (fun n => if n == nvNm then some nvCi else none) := by
+    refine ⟨packLkHdr 0#32 24#16 2#8 1#8, by decide, by decide, nvRo_w (i := 31) rfl,
+      .inr (.inl ⟨by decide, nvWord 27, [nvWord 24],
+        nvRo_wa 33 rfl (by decide), harr, ?_⟩)⟩
+    intro ch hch
+    rcases List.mem_singleton.mp hch with rfl
+    refine ⟨nvWord 5, nvNm, rfl,
+      ⟨packLkHdr 0#32 24#16 2#8 0#8, by decide, by decide, nvRo_w (i := 24) rfl,
+        nvRo_wa 25 rfl (by decide), nvRo_nm⟩,
+      ⟨packLkHdr 0#32 24#16 2#8 0#8, by decide, by decide, nvRo_w (i := 24) rfl,
+        .inl ⟨by decide, nvWord 22, nvCi,
+          nvRo_wa 26 rfl (by decide), nvRo_ci, by simp⟩⟩⟩
+  have hit : RoITree nvRoMem 64 (nvWord 34) .anon nvEnvModel.importedLookup :=
+    ⟨packLkHdr 0#32 24#16 2#8 0#8, by decide, by decide, nvRo_w (i := 34) rfl,
+      .inl ⟨by decide, nvWord 31, fun n => if n == nvNm then some nvCi else none,
+        nvRo_wa 36 rfl (by decide), hct,
+        fun n c h => by
+          by_cases he : n == nvNm
+          · simp only [he, ↓reduceIte, Option.some.injEq] at h; subst h
+            simp only [nvEnvModel, he, ↓reduceIte]
+          · simp [he] at h⟩⟩
+  exact ⟨nvWord 40, 1#64, nvWord 37, nvWord 34,
+    by decide, by decide, by decide, by decide, by decide, by decide, by decide, by decide,
+    nvRo_wa 44 rfl (by decide), nvRo_wa 41 rfl (by decide),
+    nvRo_wa 42 rfl (by decide), nvRo_wa 39 rfl (by decide), hmp, hit⟩
+
+private theorem nvRo_cfg : RoHookConfig nvRoMem (nvWord 49) (some nvNm) [nvPin] := by
+  refine ⟨nvWord 5, nvWord 45, by decide,
+    nvRo_w (i := 49) rfl, nvRo_wa 50 rfl (by decide), nvRo_wa 51 rfl (by decide),
+    ⟨by decide, nvRo_nm, by decide⟩, fun _ => by decide, by decide, ?_⟩
+  intro i hi
+  have hi0 : i = 0 := by simp at hi; omega
+  subst hi0
+  exact ⟨nvWord 5, nvWord 22,
+    nvRo_wa 45 rfl (by decide), nvRo_wa 46 rfl (by decide),
+    nvRo_w32a 47 rfl (by decide) 1#32 (List.replicate 4 0) rfl,
+    nvRo_nm, (by change nvNm.depth ≤ 64; decide), nvRo_ci⟩
+
+private theorem nvRo_trig : RoExpr nvRoMem (nvWord 78) nvTrigExpr := by
+  have hl1 : RoExpr nvRoMem (nvWord 56) (.lit 0#64 (.natVal 1)) :=
+    ⟨nvWord 52, ⟨packLkHdr 0#32 24#16 1#8 9#8, by decide, by decide, by decide, by decide,
+      nvRo_w (i := 56) rfl, nvRo_wa 58 rfl (by decide)⟩,
+      nvRo_wa 57 rfl (by decide),
+      ⟨packLkHdr 0#32 16#16 1#8 0#8, 3#64, by decide, by decide, by decide,
+        nvRo_w (i := 52) rfl, nvRo_wa 53 rfl (by decide), .inl ⟨by decide, by decide⟩⟩⟩
+  have hl0 : RoExpr nvRoMem (nvWord 59) (.lit 0#64 (.natVal 0)) :=
+    ⟨nvWord 54, ⟨packLkHdr 0#32 24#16 1#8 9#8, by decide, by decide, by decide, by decide,
+      nvRo_w (i := 59) rfl, nvRo_wa 61 rfl (by decide)⟩,
+      nvRo_wa 60 rfl (by decide),
+      ⟨packLkHdr 0#32 16#16 1#8 0#8, 1#64, by decide, by decide, by decide,
+        nvRo_w (i := 54) rfl, nvRo_wa 55 rfl (by decide), .inl ⟨by decide, by decide⟩⟩⟩
+  have hhd : RoExpr nvRoMem (nvWord 62) (.const 0#64 nvNm []) :=
+    ⟨nvWord 5, 1#64, ⟨packLkHdr 0#32 32#16 2#8 4#8, by decide, by decide, by decide, by decide,
+      nvRo_w (i := 62) rfl, nvRo_wa 65 rfl (by decide)⟩,
+      nvRo_wa 63 rfl (by decide), nvRo_wa 64 rfl (by decide), nvRo_nm, rfl⟩
+  have ha1 : RoExpr nvRoMem (nvWord 66)
+      (.app 0#64 (.const 0#64 nvNm []) (.lit 0#64 (.natVal 1))) :=
+    ⟨nvWord 62, nvWord 56, ⟨packLkHdr 0#32 32#16 2#8 5#8, by decide, by decide, by decide,
+      by decide, nvRo_w (i := 66) rfl, nvRo_wa 69 rfl (by decide)⟩,
+      nvRo_wa 67 rfl (by decide), nvRo_wa 68 rfl (by decide), hhd, hl1⟩
+  have ha2 : RoExpr nvRoMem (nvWord 70)
+      (.app 0#64 (.app 0#64 (.const 0#64 nvNm []) (.lit 0#64 (.natVal 1)))
+        (.lit 0#64 (.natVal 1))) :=
+    ⟨nvWord 66, nvWord 56, ⟨packLkHdr 0#32 32#16 2#8 5#8, by decide, by decide, by decide,
+      by decide, nvRo_w (i := 70) rfl, nvRo_wa 73 rfl (by decide)⟩,
+      nvRo_wa 71 rfl (by decide), nvRo_wa 72 rfl (by decide), ha1, hl1⟩
+  have ha3 : RoExpr nvRoMem (nvWord 74)
+      (.app 0#64 (.app 0#64 (.app 0#64 (.const 0#64 nvNm []) (.lit 0#64 (.natVal 1)))
+        (.lit 0#64 (.natVal 1))) (.lit 0#64 (.natVal 0))) :=
+    ⟨nvWord 70, nvWord 59, ⟨packLkHdr 0#32 32#16 2#8 5#8, by decide, by decide, by decide,
+      by decide, nvRo_w (i := 74) rfl, nvRo_wa 77 rfl (by decide)⟩,
+      nvRo_wa 75 rfl (by decide), nvRo_wa 76 rfl (by decide), ha2, hl0⟩
+  exact ⟨nvWord 74, nvWord 56, ⟨packLkHdr 0#32 32#16 2#8 5#8, by decide, by decide, by decide,
+    by decide, nvRo_w (i := 78) rfl, nvRo_wa 81 rfl (by decide)⟩,
+    nvRo_wa 79 rfl (by decide), nvRo_wa 80 rfl (by decide), ha3, hl1⟩
+
+private theorem nv_words_array64 (p : BitVec 64) :
+    ∀ (ws : List (BitVec 64)), ws.length * 8 < 2 ^ 64 →
+      array64 p ws ((ws.flatMap nvU64B).At p)
+  | [], _ => by simp only [List.flatMap_nil, array64, emp_iff]; exact list_At_nil_eq_empty p
+  | w :: rest, hk => by
+    have hl : (nvU64B w).length = 8 := Int.toBytes_length 8 _
+    have hrl : (rest.flatMap nvU64B).length = rest.length * 8 := nv_flatMap_len rest
+    have hm : Eq ((nvU64B w ++ rest.flatMap nvU64B).At p)
+        (((w :: rest).flatMap nvU64B).At p) := rfl
+    rw [eq_append_At p (nvU64B w) _ (by simp only [hl, hrl]; simp at hk; omega), hl] at hm
+    have ih := nv_words_array64 (p + 8#64) rest (by simp at hk; omega)
+    exact sep_mono_r (fun _ h => h ▸ ih) hm
+
+private theorem nv_zero_cell64_to_two32 (p : BitVec 64) :
+    cell64 p 0#64 = (cell (t := i32) p 0#32 ⋆ cell (t := i32) (p + 4#64) 0#32) := by
+  have hsp : Int.toBytes 8 (0#64 : BitVec 64).toInt =
+      Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (0#32 : BitVec 32).toInt := rfl
+  ext m
+  have hAt := eq_append_At p (Int.toBytes 4 (0#32 : BitVec 32).toInt)
+    (Int.toBytes 4 (0#32 : BitVec 32).toInt) (by decide)
+  change (Eq ((Int.toBytes 8 (0#64 : BitVec 64).toInt).At p)) m ↔ _
+  rw [hsp, hAt]; rfl
+
+private theorem nv_array64_split (p : BitVec 64) :
+    ∀ (a b : List (BitVec 64)),
+      array64 p (a ++ b) = (array64 p a ⋆ array64 (p + BitVec.ofNat 64 (a.length * 8)) b)
+  | [], b => by ext m; simp [array64, emp_sep]
+  | w :: a, b => by
+    ext m
+    simp only [List.cons_append, List.length_cons, array64]
+    have h8 : (8 : BitVec 64) = 8#64 := rfl
+    rw [h8, nv_array64_split (p + 8#64) a b,
+      show p + 8#64 + BitVec.ofNat 64 (a.length * 8) =
+        p + BitVec.ofNat 64 ((a.length + 1) * 8) by
+        rw [BitVec.add_assoc]; congr 1; apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_add, BitVec.toNat_ofNat]; omega,
+      ← sep_assoc]
+
+private def nvMutBase : BitVec 64 := nvRoBase + 656#64
+private def nvWlPtr : BitVec 64 := nvMutBase
+private def nvPairsPtr : BitVec 64 := nvMutBase + 24#64
+private def nvScPtr : BitVec 64 := nvMutBase + 40#64
+private def nvProgBuf : BitVec 64 := nvMutBase + 184#64
+private def nvInBuf : BitVec 64 := nvMutBase + 192#64
+private def nvWorkBuf : BitVec 64 := nvMutBase + 200#64
+private def nvOutPtr : BitVec 64 := nvMutBase + 208#64
+
+private def nvWlWords : List (BitVec 64) := [nvPairsPtr, 1#64, 100#64]
+private def nvPairWords : List (BitVec 64) := [0#64, 0#64]
+private def nvScWords : List (BitVec 64) :=
+  [ nvProgBuf, 8#64, 0#64, nvInBuf, 8#64, 0#64, nvWorkBuf, 8#64,
+    0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64, 0#64 ]
+private def nvBufWords : List (BitVec 64) := [0#64, 0#64, 0#64]
+private def nvOutWords : List (BitVec 64) := [0#64, 0#64, 0#64, 0#64]
+private def nvMutWords : List (BitVec 64) :=
+  nvWlWords ++ nvPairWords ++ nvScWords ++ nvBufWords ++ nvOutWords
+
+/-- Concrete `Mem 64` non-vacuity witness for `RoEnv`, `RoHookConfig` (non-empty `pins = [nvPin]`),
+4-arg ground `RoExpr`, `roVerifyEnvPinnedPure = true`, `roRecognizeTriggerPure = some _`, and
+end-to-end `lkHookEvalRo_sound` (`<= std3`): instantiates every hypothesis of `lkHookEvalRoSpec`
+on an explicit read-only snapshot `nvRoMem` disjoint from caller scratch buffers. -/
+theorem nv_lk_hook_eval_ro_sat :
+    ∃ (m_ro m0 : Mem 64) (em : RoEnvModel) (ex : RoExprVal) (rslNm : RoNameVal)
+      (pins : List RoPinSpec) (envPtr exprPtr cfgPtr wlPtr scPtr outPtr : BitVec 64),
+      pins ≠ [] ∧
+      Spec.RoEnv m_ro envPtr em ∧
+      RoExpr m_ro exprPtr ex ∧
+      RoHookConfig m_ro cfgPtr (some rslNm) pins ∧
+      roVerifyEnvPinnedPure em pins = true ∧
+      (roRecognizeTriggerPure ex (some rslNm)).isSome = true ∧
+      Func.wp lkHookFullEnv lk_hook_eval_ro.body
+        (envPtr, exprPtr, cfgPtr, wlPtr, scPtr, outPtr, ()) m0
+        (fun (ret, ()) m' => (ret = 1#32 ∨ ret = 0#32) ∧ ∃ R, (Eq m_ro ⋆ R) m')
+        (fun _ _ _ _ => False) := by
+  let mutBytes : List UInt8 := nvMutWords.flatMap nvU64B
+  let m0 : Mem 64 := (nvRoBytes ++ mutBytes).At nvRoBase
+  refine ⟨nvRoMem, m0, nvEnvModel, nvTrigExpr, nvNm, [nvPin],
+    nvWord 43, nvWord 78, nvWord 49, nvWlPtr, nvScPtr, nvOutPtr,
+    by decide, nvRo_env, nvRo_trig, nvRo_cfg, by decide, by decide, ?_⟩
+  have hsplit0 : (Eq nvRoMem ⋆ Eq (mutBytes.At nvMutBase)) m0 := by
+    have h0 : Eq ((nvRoBytes ++ mutBytes).At nvRoBase) m0 := rfl
+    have hlen : nvRoBytes.length = 656 := by rw [nvRoBytes, nv_flatMap_len]; rfl
+    have hmlen : mutBytes.length = 240 := by rw [nv_flatMap_len]; rfl
+    rw [eq_append_At nvRoBase nvRoBytes mutBytes (by omega), hlen] at h0
+    exact h0
+  have hmutArr : array64 nvMutBase nvMutWords (mutBytes.At nvMutBase) :=
+    nv_words_array64 nvMutBase nvMutWords (by decide)
+  have hsp1 : array64 nvMutBase nvMutWords =
+      (array64 nvWlPtr nvWlWords ⋆ array64 nvPairsPtr nvPairWords ⋆
+        array64 nvScPtr nvScWords ⋆ array64 nvProgBuf nvBufWords ⋆
+        array64 nvOutPtr nvOutWords) := by
+    unfold nvMutWords
+    rw [nv_array64_split, nv_array64_split, nv_array64_split, nv_array64_split]
+    have e1 : nvMutBase + BitVec.ofNat 64 (nvWlWords.length * 8) = nvPairsPtr := by decide
+    have e2 : nvMutBase + BitVec.ofNat 64 ((nvWlWords ++ nvPairWords).length * 8) = nvScPtr := by
+      decide
+    have e3 : nvMutBase +
+        BitVec.ofNat 64 (((nvWlWords ++ nvPairWords) ++ nvScWords).length * 8) = nvProgBuf := by
+      decide
+    have e4 : nvMutBase +
+        BitVec.ofNat 64 ((((nvWlWords ++ nvPairWords) ++ nvScWords) ++ nvBufWords).length * 8) =
+          nvOutPtr := by decide
+    rw [e1, e2, e3, e4]
+    rfl
+  have hwlEq : (array64 nvWlPtr nvWlWords ⋆ array64 nvPairsPtr nvPairWords) =
+      worklistMem nvWlPtr nvPairsPtr 1#64 100#64 nvPairWords := by
+    unfold nvWlWords worklistMem
+    simp only [array64, sep_emp]
+    have h8 : (8 : BitVec 64) = 8#64 := rfl
+    have a1 : nvWlPtr + 8#64 + 8#64 = nvWlPtr + 16#64 := by decide
+    rw [h8, a1]
+    ext m; constructor <;> intro h <;> sep_ac h
+  have hscEq : array64 nvScPtr nvScWords =
+      lqb0ScratchHdrMem nvScPtr nvProgBuf 8#64 0#64 nvInBuf 8#64 0#64 nvWorkBuf 8#64
+        0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 0#64 0#64 := by
+    unfold nvScWords lqb0ScratchHdrMem triggerMem
+    simp only [array64, sep_emp]
+    have h8 : (8 : BitVec 64) = 8#64 := rfl
+    rw [h8, ← nv_zero_cell64_to_two32 (nvScPtr + 96#64)]
+    have e : nvScPtr + 8#64 + 8#64 = nvScPtr + 16#64 ∧
+        nvScPtr + 16#64 + 8#64 = nvScPtr + 24#64 ∧
+        nvScPtr + 24#64 + 8#64 = nvScPtr + 32#64 ∧
+        nvScPtr + 32#64 + 8#64 = nvScPtr + 40#64 ∧
+        nvScPtr + 40#64 + 8#64 = nvScPtr + 48#64 ∧
+        nvScPtr + 48#64 + 8#64 = nvScPtr + 56#64 ∧
+        nvScPtr + 56#64 + 8#64 = nvScPtr + 64#64 ∧
+        nvScPtr + 64#64 + 8#64 = nvScPtr + 72#64 ∧
+        nvScPtr + 72#64 + 8#64 = nvScPtr + 80#64 ∧
+        nvScPtr + 80#64 + 8#64 = nvScPtr + 88#64 ∧
+        nvScPtr + 88#64 + 8#64 = nvScPtr + 96#64 ∧
+        nvScPtr + 96#64 + 8#64 = nvScPtr + 96#64 + 8#64 ∧
+        nvScPtr + 96#64 + 8#64 + 8#64 = nvScPtr + 96#64 + 16#64 ∧
+        nvScPtr + 96#64 + 16#64 + 8#64 = nvScPtr + 96#64 + 24#64 ∧
+        nvScPtr + 96#64 + 24#64 + 8#64 = nvScPtr + 96#64 + 32#64 ∧
+        nvScPtr + 96#64 + 32#64 + 8#64 = nvScPtr + 96#64 + 40#64 := by decide
+    rcases e with ⟨e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, _, e14, e15, e16, e17⟩
+    rw [e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e14, e15, e16, e17]
+    ext m; constructor <;> intro h <;> sep_ac h
+  have hbufEq : array64 nvProgBuf nvBufWords =
+      (Eq ((List.replicate 8 (0 : UInt8)).At nvProgBuf) ⋆
+        Eq ((List.replicate 8 (0 : UInt8)).At nvInBuf) ⋆
+        Eq ((List.replicate 8 (0 : UInt8)).At nvWorkBuf)) := by
+    unfold nvBufWords
+    simp only [array64, sep_emp]
+    have h8 : (8 : BitVec 64) = 8#64 := rfl
+    have b1 : nvProgBuf + 8#64 = nvInBuf := by decide
+    have b2 : nvInBuf + 8#64 = nvWorkBuf := by decide
+    have z8 : ∀ q : BitVec 64, cell64 q 0#64 = Eq ((List.replicate 8 (0 : UInt8)).At q) :=
+      fun _ => rfl
+    rw [h8, b1, b2, z8 nvProgBuf, z8 nvInBuf, z8 nvWorkBuf]
+    ext m; constructor <;> intro h <;> sep_ac h
+  have houtEq : array64 nvOutPtr nvOutWords = hookOutMem nvOutPtr 0#32 0#32 0#64 0#64 0#64 := by
+    unfold nvOutWords hookOutMem
+    simp only [array64, sep_emp]
+    rw [← nv_zero_cell64_to_two32 nvOutPtr]
+    have h8 : (8 : BitVec 64) = 8#64 := rfl
+    have o2 : nvOutPtr + 8#64 + 8#64 = nvOutPtr + 16#64 := by decide
+    have o3 : nvOutPtr + 16#64 + 8#64 = nvOutPtr + 24#64 := by decide
+    rw [h8, o2, o3]
+    ext m; constructor <;> intro h <;> sep_ac h
+  rw [hsp1] at hmutArr
+  rw [hwlEq, hscEq, hbufEq, houtEq] at hmutArr
+  have hmut : (worklistMem nvWlPtr nvPairsPtr 1#64 100#64 nvPairWords ⋆
+      lqb0ScratchHdrMem nvScPtr nvProgBuf 8#64 0#64 nvInBuf 8#64 0#64 nvWorkBuf 8#64
+        0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvProgBuf) ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvInBuf) ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvWorkBuf) ⋆
+      hookOutMem nvOutPtr 0#32 0#32 0#64 0#64 0#64 ⋆ emp) (mutBytes.At nvMutBase) := by
+    simp only [sep_emp]
+    sep_ac hmutArr
+  have hfull0 : (Eq nvRoMem ⋆
+      (worklistMem nvWlPtr nvPairsPtr 1#64 100#64 nvPairWords ⋆
+        lqb0ScratchHdrMem nvScPtr nvProgBuf 8#64 0#64 nvInBuf 8#64 0#64 nvWorkBuf 8#64
+          0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+        Eq ((List.replicate 8 (0 : UInt8)).At nvProgBuf) ⋆
+        Eq ((List.replicate 8 (0 : UInt8)).At nvInBuf) ⋆
+        Eq ((List.replicate 8 (0 : UInt8)).At nvWorkBuf) ⋆
+        hookOutMem nvOutPtr 0#32 0#32 0#64 0#64 0#64 ⋆ emp)) m0 :=
+    sep_mono_r (fun _ h => h ▸ hmut) hsplit0
+  have hfull : (Eq nvRoMem ⋆
+      worklistMem nvWlPtr nvPairsPtr 1#64 100#64 nvPairWords ⋆
+      lqb0ScratchHdrMem nvScPtr nvProgBuf 8#64 0#64 nvInBuf 8#64 0#64 nvWorkBuf 8#64
+        0#64 0#64 0#64 0#64 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvProgBuf) ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvInBuf) ⋆
+      Eq ((List.replicate 8 (0 : UInt8)).At nvWorkBuf) ⋆
+      hookOutMem nvOutPtr 0#32 0#32 0#64 0#64 0#64 ⋆ emp) m0 := by
+    sep_ac hfull0
+  apply lkHookEvalRo_sound
+  exact ⟨nvRoMem, nvEnvModel, nvTrigExpr, some nvNm, [nvPin],
+    nvPairsPtr, 1#64, 100#64, nvPairWords,
+    nvProgBuf, 8#64, 0#64, nvInBuf, 8#64, 0#64, nvWorkBuf, 8#64,
+    0#64, 0#64, 0#64, 0#64, 0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64,
+    List.replicate 8 0, List.replicate 8 0, List.replicate 8 0,
+    0#32, 0#32, 0#64, 0#64, 0#64, emp,
+    nvRo_env, nvRo_trig, nvRo_cfg,
+    by decide, by decide, by decide, by decide, by decide, by decide,
+    rfl, by decide, by decide, by decide, by decide, by decide,
+    hfull,
+    fun ret _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ h01 _ _ _ hm' => by
+      repeat rw [sep_assoc] at hm'
+      exact ⟨h01, _, hm'⟩⟩
+
 end
 
 /-! ## 4. `#assert_std3` Axiom Hygiene Guards -/
@@ -733,15 +1203,20 @@ end
 #assert_std3 Dispatch.lkHookDispatchMod_checkAcyclic
 #assert_std3 Dispatch.lkHookFullMod_checkAcyclic
 #assert_std3 Proofs.exprDataIsGround_iff
-#assert_std3 Proofs.checkPinEntryPure_fuelAcc_thm_ok
-#assert_std3 Proofs.checkPinEntryPure_fuelAcc_stub_ok
-#assert_std3 Proofs.checkPinEntryPure_fuelAcc_rejects_unsafe
-#assert_std3 Proofs.checkPinEntryPure_fuelAcc_rejects_type_tamper
-#assert_std3 Proofs.checkPinEntryPure_defn_rejects_axiom_shadow
-#assert_std3 Proofs.checkPinEntryPure_defn_rejects_value_tamper
-#assert_std3 Proofs.checkPinEntryPure_defn_rejects_unsafe_or_partial
-#assert_std3 Proofs.verifyEnvPinnedPure_rejects_unforced_thunk
-#assert_std3 Proofs.verifyEnvPinnedPure_rejects_local_tamper
+#assert_std3 Proofs.roCheckPinEntryPure_fuelAcc_thm_ok
+#assert_std3 Proofs.roCheckPinEntryPure_fuelAcc_stub_ok
+#assert_std3 Proofs.roCheckPinEntryPure_fuelAcc_rejects_unsafe
+#assert_std3 Proofs.roCheckPinEntryPure_fuelAcc_rejects_type_tamper
+#assert_std3 Proofs.roCheckPinEntryPure_defn_rejects_axiom_shadow
+#assert_std3 Proofs.roCheckPinEntryPure_defn_rejects_value_tamper
+#assert_std3 Proofs.roCheckPinEntryPure_defn_rejects_hints_tamper
+#assert_std3 Proofs.roCheckPinEntryPure_defn_rejects_unsafe_or_partial
+#assert_std3 Proofs.roCheckPinEntryPure_induct_rejects_unsafe
+#assert_std3 Proofs.roCheckPinEntryPure_ctor_rejects_unsafe
+#assert_std3 Proofs.roCheckPinEntryPure_rec_rejects_unsafe
+#assert_std3 Proofs.roVerifyEnvPinnedPure_rejects_unforced_thunk
+#assert_std3 Proofs.roVerifyEnvPinnedPure_rejects_local_tamper
+#assert_std3 Proofs.roVerifyEnvPinnedPure_rejects_missing
 #assert_std3 lkHookDispatchMod_checkAcyclicTrie
 #assert_std3 coreVmSegCert
 #assert_std3 lkHookCodecSegCert
@@ -768,5 +1243,6 @@ end
 #assert_std3 lkHook_linkedCertScc_eval_ro_sound
 #assert_std3 nv_lk_ro_persistent_expr_ground
 #assert_std3 nv_lk_ro_mpz_rejects_negative_size
+#assert_std3 nv_lk_hook_eval_ro_sat
 
 end LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert

@@ -815,15 +815,18 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
       (pBs' iBs' wBs' : List UInt8) (oErr' : BitVec 32) (m' : Mem 64),
       ws'.length = ws.length → pBs'.length = progBs.length →
       iBs'.length = inBs.length → wBs'.length = workBs.length →
+      oErr' ≠ 0#32 →
       (Eq m_ro ⋆ worklistMem wlPtr pairsPtr capPairs maxSteps ws' ⋆
         lqb0ScratchHdrMem scPtr progBuf progCap pL' inBuf inCap iL' workBuf workCap
           cS' cF' cW' oO' tK' tP tPr' tIn' tSc' tFu' tPf' ⋆
         Eq (pBs'.At progBuf) ⋆ Eq (iBs'.At inBuf) ⋆ Eq (wBs'.At workBuf) ⋆
         hookOutMem outPtr 0#32 oErr' 0#64 0#64 0#64 ⋆ R) m' → Q (0#32, ()) m' :=
     fun ws' pL' iL' cS' cF' cW' oO' tK' tPr' tIn' tSc' tFu' tPf' pBs' iBs' wBs' oErr' m'
-        hwL hpL hiL hwBL hm' =>
+        hwL hpL hiL hwBL hoErrNe hm' =>
       hQ 0#32 ws' pL' iL' cS' cF' cW' oO' tK' tPr' tIn' tSc' tFu' tPf'
-        pBs' iBs' wBs' 0#32 oErr' 0#64 0#64 m' hwL hpL hiL hwBL (fun h => by cases h) hm'
+        pBs' iBs' wBs' 0#32 oErr' 0#64 0#64 m' hwL hpL hiL hwBL
+        (Or.inr rfl) ⟨fun h => (by cases h), fun h => (by cases h)⟩
+        (fun _ => ⟨rfl, hoErrNe⟩) (fun h => by cases h) hm'
   unfold hookOutMem at hm
   sym =>
     fsteps_nogrp
@@ -857,7 +860,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
           tactic =>
             rename_i m7 hm7
             exact hFail ws1 progLen inLen cfgScr cfgFuel cfgWork outOff tK' tPr' tIn' tSc' tFu' tPf'
-              progBs inBs workBs prep m7 hws1L rfl rfl rfl
+              progBs inBs workBs prep m7 hws1L rfl rfl rfl hprepNe
               (by rw [sc_hdr_split]; unfold hookOutMem; dsimp only [sc96, i32] at hm7 ⊢
                   sep_ac hm7)
       · obtain ⟨hEnvOk, tr, hTrigPure, htK', hPrNat, hInNat, hScNat, hFuNat⟩ := hprep hprep0
@@ -1044,7 +1047,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                                       (BitVec.ofNat 64 cIn.length) tSc' tFu' workCap 0#64
                                       tK' tPr' tIn' tSc' tFu' tPf'
                                       (cProg ++ tProg) (cIn ++ tIn) workBs' 6#32 m14
-                                      hws1L hProgCatL hInCatL hworkBs'L
+                                      hws1L hProgCatL hInCatL hworkBs'L (by decide)
                                       (by unfold hookOutMem; dsimp only [i32] at hm14 ⊢
                                           sep_ac hm14)
                               · refine wp_cmp_ne_jnz (fun _ => ?_) (fun hst0 => ?_)
@@ -1057,7 +1060,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                                         (BitVec.ofNat 64 cIn.length) tSc' tFu' workCap 0#64
                                         tK' tPr' tIn' tSc' tFu' tPf'
                                         (cProg ++ tProg) (cIn ++ tIn) workBs' 7#32 m14
-                                        hws1L hProgCatL hInCatL hworkBs'L
+                                        hws1L hProgCatL hInCatL hworkBs'L (by decide)
                                         (by unfold hookOutMem; dsimp only [i32] at hm14 ⊢
                                             sep_ac hm14)
                                 · dsimp only at hst0; rw [hst0] at hrel
@@ -1156,7 +1159,8 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                                                 1#32 0#32 (BitVec.ofNat 64 rc)
                                                 (BitVec.ofNat 64 m0'.outLen) m18
                                                 hws1L hProgCatL hInCatL hworkBs'L
-                                                (fun _ => ?_)
+                                                (Or.inl rfl) ⟨fun _ => rfl, fun _ => rfl⟩
+                                                (fun h => by cases h) (fun _ => ?_)
                                                 (by unfold lqb0ScratchHdrMem hookOutMem
                                                     dsimp only [i32] at hm18 ⊢
                                                     sep_ac hm18)
@@ -1175,7 +1179,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                                 (BitVec.ofNat 64 cIn.length) cfgScr cfgFuel cfgWork outOff
                                 tK' tPr' tIn' tSc' tFu' tPf'
                                 (cProg ++ tProg) (cIn ++ tIn) workBs 5#32 m9
-                                hws1L hProgCatL hInCatL rfl
+                                hws1L hProgCatL hInCatL rfl (by decide)
                                 (by unfold lqb0ScratchHdrMem triggerMem hookOutMem
                                     rw [h96_8, h96_16, h96_24, h96_32]
                                     dsimp only [i32] at hm9 ⊢; sep_ac hm9)
@@ -1189,7 +1193,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                         exact hFail ws1 (BitVec.ofNat 64 cProg.length) v'
                           cfgScr cfgFuel cfgWork outOff tK' tPr' tIn' tSc' tFu' tPf'
                           (cProg ++ tProg) inBs workBs 6#32 m9
-                          hws1L hProgCatL rfl rfl
+                          hws1L hProgCatL rfl rfl (by decide)
                           (by unfold lqb0ScratchHdrMem triggerMem hookOutMem
                               rw [h96_8, h96_16, h96_24, h96_32]
                               dsimp only [i32] at hm9 ⊢; sep_ac hm9)
@@ -1202,7 +1206,7 @@ theorem lk_hook_eval_ro_wp (Γ : Env)
                   rename_i m8 hm8
                   exact hFail ws1 v' inLen cfgScr cfgFuel cfgWork outOff
                     tK' tPr' tIn' tSc' tFu' tPf' progBs inBs workBs 5#32 m8
-                    hws1L rfl rfl rfl
+                    hws1L rfl rfl rfl (by decide)
                     (by unfold lqb0ScratchHdrMem triggerMem hookOutMem
                         rw [h96_8, h96_16, h96_24, h96_32]
                         dsimp only [i32] at hm8 ⊢; sep_ac hm8)

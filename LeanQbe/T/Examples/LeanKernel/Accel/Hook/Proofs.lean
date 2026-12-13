@@ -32,8 +32,8 @@ Proves (`0` `sorry`, `<= std3`, `XPost := False`):
 1. **`NON_GROUND_MASK` Cache-Invariance Equivalence (`exprDataIsGround_iff`)**:
    `(d &&& 0xFFFFFF0000000000#64) == 0#64` iff all 4 non-ground flags (`hasFVar`, `hasExprMVar`,
    `hasLevelMVar`, `hasLevelParam`) are `false` AND `looseBVarRange == 0`.
-2. **`EnvPinned` Accept & Tamper-Rejection Theorems**
-   (`checkPinEntryPure_*`, `verifyEnvPinnedPure_*`).
+2. **`EnvPinned` Accept & Tamper-Rejection Theorems over Live `SpecEnv.roVerifyEnvPinnedPure`**
+   (`roCheckPinEntryPure_*`, `roVerifyEnvPinnedPure_*` — directly coupled to C0 `WP` proofs).
 3. **End-to-end `WP` & Codec Foundations**: `NON_GROUND_MASK` equivalence
    + `EnvPinned` accept/tamper theorems + `FrameCalc`/`WP` memory safety
    & strictly read-only non-mutation proofs (`Eq m_ro`)
@@ -155,93 +155,123 @@ theorem exprDataIsGround_iff (d : BitVec 64) :
       · rw [h44 i h hi]; simp [h40le]
     · simp [h40le]
 
-/-! ## 2. `EnvPinned` Accept & Tamper-Rejection Theorems -/
+/-! ## 2. Live `SpecEnv` `EnvPinned` Accept & Tamper-Rejection Theorems -/
 
-theorem checkPinEntryPure_fuelAcc_thm_ok (cv : HookConstVal) (h1 h2 : Nat)
-    (a1 a2 : List String) :
-    checkPinEntryPure (.thmInfo cv h1 a1) (.thmInfo cv h2 a2) .thmOrStub = true := by
-  simp [checkPinEntryPure]
+theorem roCheckPinEntryPure_fuelAcc_thm_ok (cv : RoConstVal) :
+    roCheckPinEntryPure (.thmInfo cv) (.thmInfo cv) 0#32 = true := by
+  simp [roCheckPinEntryPure]
 
-theorem checkPinEntryPure_fuelAcc_stub_ok (cv : HookConstVal) (h : Nat) (a : List String) :
-    checkPinEntryPure (.axStubInfo cv false) (.thmInfo cv h a) .thmOrStub = true := by
-  simp [checkPinEntryPure]
+theorem roCheckPinEntryPure_fuelAcc_stub_ok (cv : RoConstVal) :
+    roCheckPinEntryPure (.axInfo cv 0#8) (.thmInfo cv) 0#32 = true := by
+  simp [roCheckPinEntryPure]
 
-theorem checkPinEntryPure_fuelAcc_rejects_unsafe (cv : HookConstVal) (exp : HookConstInfo) :
-    checkPinEntryPure (.axStubInfo cv true) exp .thmOrStub = false := by
+theorem roCheckPinEntryPure_fuelAcc_rejects_unsafe (cv : RoConstVal) (u : BitVec 8)
+    (hu : u ≠ 0#8) (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.axInfo cv u) exp 0#32 = false := by
+  unfold roCheckPinEntryPure
+  cases exp <;> simp only [beq_self_eq_true, ↓reduceIte]
+  all_goals (split <;> first | rfl | simp_all)
+
+theorem roCheckPinEntryPure_fuelAcc_rejects_type_tamper (gcv ecv : RoConstVal)
+    (hne : gcv ≠ ecv) :
+    roCheckPinEntryPure (.thmInfo gcv) (.thmInfo ecv) 0#32 = false ∧
+    roCheckPinEntryPure (.axInfo gcv 0#8) (.thmInfo ecv) 0#32 = false := by
+  simp [roCheckPinEntryPure, hne]
+
+theorem roCheckPinEntryPure_defn_rejects_axiom_shadow (cv : RoConstVal) (u : BitVec 8)
+    (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.axInfo cv u) exp 1#32 = false := by
   cases exp <;> rfl
 
-theorem checkPinEntryPure_fuelAcc_rejects_type_tamper (gcv ecv : HookConstVal)
-    (hne : gcv ≠ ecv) (h1 h2 : Nat) (a1 a2 : List String) :
-    checkPinEntryPure (.thmInfo gcv h1 a1) (.thmInfo ecv h2 a2) .thmOrStub = false ∧
-    checkPinEntryPure (.axStubInfo gcv false) (.thmInfo ecv h2 a2) .thmOrStub = false := by
-  simp [checkPinEntryPure, hne]
+theorem roCheckPinEntryPure_defn_rejects_value_tamper (cv : RoConstVal) (gv ev : RoExprVal)
+    (hne : gv ≠ ev) (h : RoHintsVal) (all : List RoNameVal) :
+    roCheckPinEntryPure (.defnInfo cv gv h 1#8 all) (.defnInfo cv ev h 1#8 all) 1#32 = false := by
+  simp [roCheckPinEntryPure, hne]
 
-theorem checkPinEntryPure_defn_rejects_axiom_shadow (cv : HookConstVal) (u : Bool)
-    (exp : HookConstInfo) :
-    checkPinEntryPure (.axStubInfo cv u) exp .defn = false := by
-  cases exp <;> rfl
+theorem roCheckPinEntryPure_defn_rejects_hints_tamper (cv : RoConstVal) (v : RoExprVal)
+    (gh eh : RoHintsVal) (hne : gh ≠ eh) (all : List RoNameVal) :
+    roCheckPinEntryPure (.defnInfo cv v gh 1#8 all) (.defnInfo cv v eh 1#8 all) 1#32 = false := by
+  simp [roCheckPinEntryPure, hne]
 
-theorem checkPinEntryPure_defn_rejects_value_tamper (cv : HookConstVal) (gv ev : Nat)
-    (hne : gv ≠ ev) (all : List String) :
-    checkPinEntryPure (.defnInfo cv gv .safe all) (.defnInfo cv ev .safe all) .defn = false := by
-  simp [checkPinEntryPure, hne]
+theorem roCheckPinEntryPure_defn_rejects_unsafe_or_partial (cv : RoConstVal) (v : RoExprVal)
+    (h : RoHintsVal) (all : List RoNameVal) (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.defnInfo cv v h 0#8 all) exp 1#32 = false ∧
+    roCheckPinEntryPure (.defnInfo cv v h 2#8 all) exp 1#32 = false := by
+  cases exp <;> simp [roCheckPinEntryPure]
 
-theorem checkPinEntryPure_defn_rejects_unsafe_or_partial (cv : HookConstVal) (v : Nat)
-    (all : List String) (exp : HookConstInfo) :
-    checkPinEntryPure (.defnInfo cv v .unsafe_ all) exp .defn = false ∧
-    checkPinEntryPure (.defnInfo cv v .partial_ all) exp .defn = false := by
-  cases exp <;> simp [checkPinEntryPure]
+theorem roCheckPinEntryPure_induct_rejects_unsafe (cv : RoConstVal) (p i n : Nat)
+    (all ct : List RoNameVal) (r rf u : BitVec 8) (hu : u ≠ 0#8) (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.inductInfo cv p i n all ct r u rf) exp 2#32 = false := by
+  unfold roCheckPinEntryPure
+  cases exp <;> simp only [show (2#32 == 0#32) = false by decide,
+    show (2#32 == 1#32) = false by decide, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+  all_goals (split <;> first | rfl | simp_all)
 
-theorem checkPinEntryPure_induct_rejects_unsafe (cv : HookConstVal) (p i n : Nat)
-    (all ct : List String) (r rf : Bool) (exp : HookConstInfo) :
-    checkPinEntryPure (.inductInfo cv p i n all ct r true rf) exp .induct = false := by
-  cases exp <;> rfl
+theorem roCheckPinEntryPure_ctor_rejects_unsafe (cv : RoConstVal) (ind : RoNameVal)
+    (cidx p f : Nat) (u : BitVec 8) (hu : u ≠ 0#8) (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.ctorInfo cv ind cidx p f u) exp 3#32 = false := by
+  unfold roCheckPinEntryPure
+  cases exp <;> simp only [show (3#32 == 0#32) = false by decide,
+    show (3#32 == 1#32) = false by decide, show (3#32 == 2#32) = false by decide,
+    beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+  all_goals (split <;> first | rfl | simp_all)
 
-theorem checkPinEntryPure_ctor_rejects_unsafe (cv : HookConstVal) (ind : String)
-    (cidx p f : Nat) (exp : HookConstInfo) :
-    checkPinEntryPure (.ctorInfo cv ind cidx p f true) exp .ctor = false := by
-  cases exp <;> rfl
+theorem roCheckPinEntryPure_rec_rejects_unsafe (cv : RoConstVal) (all : List RoNameVal)
+    (p i mo mi : Nat) (rs : List RoRecRuleVal) (k u : BitVec 8) (hu : u ≠ 0#8)
+    (exp : RoConstInfoVal) :
+    roCheckPinEntryPure (.recInfo cv all p i mo mi rs k u) exp 4#32 = false := by
+  unfold roCheckPinEntryPure
+  cases exp <;> simp only [show (4#32 == 0#32) = false by decide,
+    show (4#32 == 1#32) = false by decide, show (4#32 == 2#32) = false by decide,
+    show (4#32 == 3#32) = false by decide, beq_self_eq_true, Bool.false_eq_true, ↓reduceIte]
+  all_goals (split <;> first | rfl | simp_all)
 
-theorem checkPinEntryPure_rec_rejects_unsafe (cv : HookConstVal) (all : List String)
-    (p i mo mi : Nat) (rs : List HookRecRule) (k : Bool) (exp : HookConstInfo) :
-    checkPinEntryPure (.recInfo cv all p i mo mi rs k true) exp .rec_ = false := by
-  cases exp <;> rfl
+theorem roEnvFindPure_local_override (env : RoEnvModel) (name : RoNameVal)
+    (ci : RoConstInfoVal) (hloc : env.localMap name = some ci) :
+    roEnvFindPure env name = some ci := by
+  simp [roEnvFindPure, hloc]
 
-theorem hookEnvFindPure_local_override (env : HookEnvModel) (name : String)
-    (ci : HookConstInfo) (hloc : env.localMap name = some ci) :
-    hookEnvFindPure env name = some ci := by
-  simp [hookEnvFindPure, hloc]
-
-theorem hookEnvFindPure_unforced_thunk_fail_closed (env : HookEnvModel) (name : String)
+theorem roEnvFindPure_unforced_thunk_fail_closed (env : RoEnvModel) (name : RoNameVal)
     (hloc : env.localMap name = none) (himp : env.importedLookup name = .unforcedThunk) :
-    hookEnvFindPure env name = none := by
-  simp [hookEnvFindPure, hloc, himp]
+    roEnvFindPure env name = none := by
+  simp [roEnvFindPure, hloc, himp]
 
-theorem verifyEnvPinnedPure_rejects_unforced_thunk (env : HookEnvModel)
-    (table : List HookPinSpec) (entry : HookPinSpec) (hmem : entry ∈ table)
+theorem roVerifyEnvPinnedPure_rejects_unforced_thunk (env : RoEnvModel)
+    (table : List RoPinSpec) (entry : RoPinSpec) (hmem : entry ∈ table)
     (hloc : env.localMap entry.name = none)
     (himp : env.importedLookup entry.name = .unforcedThunk) :
-    verifyEnvPinnedPure env table = false := by
+    roVerifyEnvPinnedPure env table = false := by
   apply Bool.eq_false_iff.mpr
   intro hall
-  unfold verifyEnvPinnedPure at hall
+  unfold roVerifyEnvPinnedPure at hall
   have h := List.all_eq_true.mp hall entry hmem
-  rw [hookEnvFindPure_unforced_thunk_fail_closed env entry.name hloc himp] at h
+  rw [roEnvFindPure_unforced_thunk_fail_closed env entry.name hloc himp] at h
   cases h
 
-theorem verifyEnvPinnedPure_rejects_local_tamper (env : HookEnvModel)
-    (table : List HookPinSpec) (entry : HookPinSpec) (badCi : HookConstInfo)
+theorem roVerifyEnvPinnedPure_rejects_local_tamper (env : RoEnvModel)
+    (table : List RoPinSpec) (entry : RoPinSpec) (badCi : RoConstInfoVal)
     (hmem : entry ∈ table) (hloc : env.localMap entry.name = some badCi)
-    (hbad : checkPinEntryPure badCi entry.expected entry.kind = false) :
-    verifyEnvPinnedPure env table = false := by
+    (hbad : roCheckPinEntryPure badCi entry.expected entry.kind = false) :
+    roVerifyEnvPinnedPure env table = false := by
   apply Bool.eq_false_iff.mpr
   intro hall
-  unfold verifyEnvPinnedPure at hall
+  unfold roVerifyEnvPinnedPure at hall
   have h := List.all_eq_true.mp hall entry hmem
-  rw [hookEnvFindPure_local_override env entry.name badCi hloc] at h
+  rw [roEnvFindPure_local_override env entry.name badCi hloc] at h
   dsimp only at h
   rw [hbad] at h
   cases h
+
+theorem roVerifyEnvPinnedPure_rejects_missing (env : RoEnvModel)
+    (table : List RoPinSpec) (entry : RoPinSpec) (hmem : entry ∈ table)
+    (hloc : env.localMap entry.name = none)
+    (himp : env.importedLookup entry.name = .missing) :
+    roVerifyEnvPinnedPure env table = false := by
+  apply Bool.eq_false_iff.mpr
+  intro hall
+  unfold roVerifyEnvPinnedPure at hall
+  have h := List.all_eq_true.mp hall entry hmem
+  simp [roEnvFindPure, hloc, himp] at h
 
 /-! ## 3. `FrameCalc` / `WP` Read-Only Non-Mutation & Safety Proofs (`XPost := False`) -/
 

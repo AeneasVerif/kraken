@@ -549,7 +549,7 @@ def RoPHashMapAux (m_ro : Mem 64) :
           entry ≠ 0#64 ∧ (entry &&& 1#64) = 0#64 ∧ hdrTag ehdr = 0#32 ∧
           RoCell64 m_ro entry ehdr ∧ RoCell64 m_ro (entry + 8#64) kPtr ∧
           RoCell64 m_ro (entry + 16#64) vPtr ∧
-          RoName m_ro kPtr knm ∧ knm.depth ≤ 64 ∧ RoConstInfo m_ro vPtr ci ∧
+          RoName m_ro kPtr knm ∧ RoConstInfo m_ro vPtr ci ∧
           ∀ nm, ((nm.hash >>> (BitVec.ofNat 64 (5 * depth))) &&& 31#64).toNat = j →
             mp nm = if nm == knm then some ci else none) ∨
         (∃ (ehdr child : BitVec 64),
@@ -569,7 +569,7 @@ def RoPHashMapAux (m_ro : Mem 64) :
       (∀ (i : Nat) (kPtr vPtr : BitVec 64) (knm : RoNameVal) (ci : RoConstInfoVal),
         ks[i]? = some kPtr → vs[i]? = some vPtr →
         knms[i]? = some knm → cis[i]? = some ci →
-        RoName m_ro kPtr knm ∧ knm.depth ≤ 64 ∧ RoConstInfo m_ro vPtr ci) ∧
+        RoName m_ro kPtr knm ∧ RoConstInfo m_ro vPtr ci) ∧
       ∀ nm,
         mp nm = (knms.zip cis).findSome? fun p => if p.1 == nm then some p.2 else none)
 
@@ -677,7 +677,11 @@ def RoITree (m_ro : Mem 64) :
                     RoTrieElemKey m_ro true ch kPtr knm ∧
                     RoITree m_ro rem ch knm imp)))
 
-/-- Read-only `Kernel.Environment` representation inside `m_ro`. -/
+/-- Read-only `Kernel.Environment` representation inside `m_ro` (`map₂ <|> map₁.tree`).
+Host-boundary note: the C++ shim (`lk_kernel_shim.cpp`) forces lazy `ImportedTree` thunks with
+release-acquire synchronization (`lean_thunk_get` + acquire fence) and verifies
+`ImportedConsts.cache?` (`LookupCache`) parity via `lean_environment_find` before invoking
+`lk_hook_eval_ro`. -/
 def RoEnv (m_ro : Mem 64) (env : BitVec 64) (em : RoEnvModel) : Prop :=
   ∃ (cmap localRoot iconsts tree : BitVec 64),
     env ≠ 0#64 ∧ (env &&& 1#64) = 0#64 ∧
@@ -1101,6 +1105,9 @@ def lkHookEvalRoSpec : Spec [i64, i64, i64, i64, i64, i64] [i32] :=
         progBs'.length = progBs.length →
         inBs'.length = inBs.length →
         workBs'.length = workBs.length →
+        (ret = 1#32 ∨ ret = 0#32) →
+        (ret = 1#32 ↔ oOk' = 1#32) →
+        (ret = 0#32 → oOk' = 0#32 ∧ oErr' ≠ 0#32) →
         (ret = 1#32 →
           oOk' = 1#32 ∧ oErr' = 0#32 ∧
           roVerifyEnvPinnedPure em pins = true ∧
