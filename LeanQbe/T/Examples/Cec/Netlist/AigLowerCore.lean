@@ -517,7 +517,7 @@ end
 
 /-! ## 5. Core Semantics & AIG Lowering Proofs -/
 
-private theorem combNetExpr_eval_congr (e : CombNetExpr) (env1 env2 : NetId → Bool)
+public theorem combNetExpr_eval_congr (e : CombNetExpr) (env1 env2 : NetId → Bool)
     (h : ∀ id ∈ e.deps, env1 id = env2 id) : e.eval env1 = e.eval env2 := by
   induction e with
   | const _ => rfl
@@ -1362,7 +1362,7 @@ theorem initEnv_flop_qId {nl : ElabNetlist} (hsrc : checkSourcesWf nl = true)
     simp only [Bool.and_eq_true, Bool.not_eq_true'] at hd'
     have hcont : (nl.flops.toList.map (·.qId)).contains d.outId = true :=
       List.contains_iff_mem.mpr (beq_iff_eq.mp heq ▸ hqMem)
-    simp_all
+    rw [hd'.2] at hcont; cases hcont
   rw [evalDrivers_preserves (initEnv nl inp st) nl.drivers nl.flops[j].qId hNotDrv]
   dsimp only [initEnv]
   have hNoPi : (List.finRange nl.piIds.size).find?
@@ -1371,7 +1371,7 @@ theorem initEnv_flop_qId {nl : ElabNetlist} (hsrc : checkSourcesWf nl = true)
     have hnd := List.all_eq_true.mp hdisj nl.piIds[i] (Array.getElem_mem_toList i.isLt)
     have hcont : (nl.flops.toList.map (·.qId)).contains nl.piIds[i] = true :=
       List.contains_iff_mem.mpr ((beq_iff_eq.mp heq).symm ▸ hqMem)
-    simp_all
+    rw [hcont] at hnd; cases hnd
   rw [hNoPi]
   cases hFind : (List.finRange nl.flops.size).find?
       (fun j' => nl.flops[j'].qId == nl.flops[j].qId) with

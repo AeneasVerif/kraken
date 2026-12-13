@@ -58,7 +58,7 @@ def ofBool : Bool → Tri
 
 theorem ofBool_injective : Function.Injective ofBool := by
   intro a b h
-  cases a <;> cases b <;> simp_all
+  cases a <;> cases b <;> cases h <;> rfl
 
 @[simp] theorem ofBool_inj {a b : Bool} : ofBool a = ofBool b ↔ a = b :=
   ofBool_injective.eq_iff
@@ -213,23 +213,42 @@ theorem triMuxAig_refines_triMux (sel t f : Tri) :
 @[scoped grind .] theorem triAnd_mono {a₁ a₂ b₁ b₂ : Tri} (ha : TriRefines a₁ a₂)
     (hb : TriRefines b₁ b₂) :
     TriRefines (triAnd a₁ b₁) (triAnd a₂ b₂) := by
-  cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;> simp_all [TriRefines, triAnd]
+  rcases ha with rfl | rfl <;> rcases hb with rfl | rfl
+  · exact Or.inl rfl
+  · cases b₁ <;> cases a₂ <;> simp only [TriRefines, triAnd, or_true, true_or]
+  · cases a₁ <;> cases b₂ <;> simp only [TriRefines, triAnd, or_true, true_or]
+  · exact Or.inr rfl
 
 @[scoped grind .] theorem triOr_mono {a₁ a₂ b₁ b₂ : Tri} (ha : TriRefines a₁ a₂)
     (hb : TriRefines b₁ b₂) :
     TriRefines (triOr a₁ b₁) (triOr a₂ b₂) := by
-  cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;> simp_all [TriRefines, triOr]
+  rw [triOr_eq_not_and_not, triOr_eq_not_and_not]
+  exact triNot_mono (triAnd_mono (triNot_mono ha) (triNot_mono hb))
 
 @[scoped grind .] theorem triXor_mono {a₁ a₂ b₁ b₂ : Tri} (ha : TriRefines a₁ a₂)
     (hb : TriRefines b₁ b₂) :
     TriRefines (triXor a₁ b₁) (triXor a₂ b₂) := by
-  cases a₁ <;> cases a₂ <;> cases b₁ <;> cases b₂ <;> simp_all [TriRefines, triXor, triNot]
+  rw [triXor_eq_aig, triXor_eq_aig]
+  exact triAnd_mono (triNot_mono (triAnd_mono ha hb))
+    (triNot_mono (triAnd_mono (triNot_mono ha) (triNot_mono hb)))
 
 @[scoped grind .] theorem triMux_mono {s₁ s₂ t₁ t₂ f₁ f₂ : Tri}
     (hs : TriRefines s₁ s₂) (ht : TriRefines t₁ t₂) (hf : TriRefines f₁ f₂) :
     TriRefines (triMux s₁ t₁ f₁) (triMux s₂ t₂ f₂) := by
-  cases s₁ <;> cases s₂ <;> cases t₁ <;> cases t₂ <;> cases f₁ <;> cases f₂ <;>
-    simp_all [TriRefines, triMux]
+  rcases hs with rfl | rfl
+  · rcases ht with rfl | rfl <;> rcases hf with rfl | rfl
+    · exact Or.inl rfl
+    · cases s₂ <;> cases f₁ <;> first | exact Or.inl rfl | exact Or.inr rfl
+    · cases s₂ <;> cases t₁ <;> first | exact Or.inl rfl | exact Or.inr rfl
+    · cases s₂ <;> cases t₁ <;> cases f₁ <;> first | exact Or.inl rfl | exact Or.inr rfl
+  · cases s₁
+    · exact hf
+    · exact ht
+    · rcases ht with rfl | rfl <;> rcases hf with rfl | rfl
+      · exact Or.inl rfl
+      · cases f₁ <;> exact Or.inl rfl
+      · cases t₁ <;> exact Or.inl rfl
+      · exact Or.inr rfl
 
 @[scoped grind .] theorem triMuxAig_mono {s₁ s₂ t₁ t₂ f₁ f₂ : Tri}
     (hs : TriRefines s₁ s₂) (ht : TriRefines t₁ t₂) (hf : TriRefines f₁ f₂) :

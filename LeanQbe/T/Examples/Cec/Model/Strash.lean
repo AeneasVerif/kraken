@@ -247,7 +247,10 @@ theorem substUpdateList_ok {orig newAig : Aig} {cur : Nat}
     (hnodup : targets.Nodup) :
     SubstOk orig newAig (substUpdateList subst targets rhs) cur := by
   induction targets generalizing subst rhs with
-  | nil => cases rhs <;> simp_all [substUpdateList]
+  | nil =>
+    cases rhs with
+    | nil => simpa [substUpdateList] using hok
+    | cons _ _ => simp at hlen
   | cons t ts ih =>
     cases rhs with
     | nil => simp at hlen

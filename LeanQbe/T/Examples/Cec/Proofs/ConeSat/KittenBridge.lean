@@ -134,7 +134,7 @@ public theorem cecKittenMem_split_work {subWork : BitVec 64} {subAvail : Nat}
     fperm hm_core
   obtain ⟨gu, scr, hgu, hscr, hm_split⟩ := region_split_kittenWorkMem hk hreg_pre
   exact ⟨h, ext, gu, scr, hmin, hhp, hbound, hext, hk, hgu, hscr,
-    sep_cast hm_split (by sep_perm)⟩
+    by fperm hm_split⟩
 
 public theorem cecKittenMem_collapse_work {subWork hp : BitVec 64} {subAvail maxV : Nat}
     {h : FullHdr} {ext : List (BitVec 64)} {gu scr : List (BitVec 32)}

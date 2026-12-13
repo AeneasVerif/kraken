@@ -22,7 +22,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -119,7 +118,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
         unfold vals Arg.val; dsimp only
         refine ⟨s, hintsBs, array64 s.orig_aig origW ⋆ array64 s.out_pairs outW ⋆
           array (t := i32) s.local_to_node l2n ⋆ R,
-          hstr0.1, hstr0.2.2, sep_cast hm (by sep_perm), ?_⟩
+          hstr0.1, hstr0.2.2, by fperm hm, ?_⟩
         by_cases hrem : s.hints_pos.toNat ≤ s.hints_end.toNat ∧
             4 ≤ s.hints_end.toNat - s.hints_pos.toNat
         · simp only [hrem]
@@ -177,7 +176,7 @@ public theorem cec_check_cex_pi_wp (Γ : Env)
                       bytesMem s1.hints_ptr hintsBs ⋆ R) m3 := by
                     dsimp only [Rrem, piBs, off, len, bitsPtr, s1] at hm3 ⊢
                     rw [hslice]
-                    exact sep_cast hm3 (by dsimp only [piBs, off, len, bitsPtr, s1]; sep_perm)
+                    dsimp only [piBs, off, len, bitsPtr, s1] at hm3 ⊢; fperm hm3
                   clear hm3
                   rw [cecCtxMem_eq_At] at hm3'
                   sym =>

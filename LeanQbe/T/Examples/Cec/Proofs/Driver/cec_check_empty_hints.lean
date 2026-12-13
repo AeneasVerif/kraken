@@ -25,7 +25,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -58,10 +57,8 @@ private theorem emptyHints_miterEquiv {orig ng1 ng2 : Aig} {sub1 : Array UInt32}
   rw [heval ρ, Aig.evalLit_zero] at h0
   rw [List.any_eq_false] at h0
   have hnone := h0 p hpMem
-  have hxor : ng1.evalLit ρ (substLit sub1 p.1) = ng1.evalLit ρ (substLit sub1 p.2) := by
-    cases h1 : ng1.evalLit ρ (substLit sub1 p.1) <;>
-      cases h2 : ng1.evalLit ρ (substLit sub1 p.2) <;>
-      simp_all
+  have hxor : ng1.evalLit ρ (substLit sub1 p.1) = ng1.evalLit ρ (substLit sub1 p.2) :=
+    bne_eq_false_iff_eq.mp (Bool.eq_false_iff.mpr hnone)
   have hbd := hout p hpMem
   rw [substLit_eval hok p.1 hbd.1 hc2 ρ, substLit_eval hok p.2 hbd.2 hc2 ρ] at hxor
   exact hxor

@@ -23,7 +23,6 @@ Proves `fd_emit_latch_pairs_wp` (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 

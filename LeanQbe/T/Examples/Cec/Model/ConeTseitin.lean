@@ -223,7 +223,7 @@ theorem coneValid_props {g : Aig} {cone : List Nat} (h : coneValid g cone = true
   have hp := coneValidAux_props (g.A + 1 + g.nodes.size) g.A cone h
   exact ⟨hp.1, hp.2.1, by omega⟩
 
-private theorem nodup_lt_length_le :
+theorem nodup_lt_length_le :
     ∀ (N : Nat) (xs : List Nat), xs.Nodup → (∀ x ∈ xs, x < N) → xs.length ≤ N
   | 0, [], _, _ => Nat.zero_le 0
   | 0, x :: _, _, hlt => by have := hlt x (by simp); omega
@@ -540,7 +540,8 @@ private theorem sat_cnfClause_of_any {α : Nat → Bool} {cl : List Nat}
   obtain ⟨l, hl, hev⟩ := List.any_eq_true.mp h
   refine (clause_sat_cnfClause_iff_local α cl).mpr ⟨l, hl, ?_⟩
   unfold evalLitVal at hev
-  cases hα : α (litVar l) <;> cases hs : litSign l <;> simp_all
+  cases hα : α (litVar l) <;> cases hs : litSign l <;>
+    simp [hα, hs] at hev ⊢
 
 theorem coneLocalClauses_sat {g : Aig} (hwf : g.Wf) (ρ : Nat → Bool) {st : LocalMapState}
     (cone : List Nat)
@@ -609,10 +610,18 @@ private theorem equivLocalCnf0_sat_of_ne {g : Aig} (hwf : g.Wf) {st : LocalMapSt
     rcases hcl with rfl | rfl <;> refine sat_cnfClause_of_any ?_
     · simp only [List.any_cons, List.any_nil, Bool.or_false, localLit_eval ρ ht,
         localLit_eval ρ href]
-      cases htv : g.evalLit ρ t <;> cases hrv : g.evalLit ρ ref <;> simp_all
+      cases htv : g.evalLit ρ t <;> cases hrv : g.evalLit ρ ref
+      · exact absurd (htv.trans hrv.symm) hne
+      · rfl
+      · rfl
+      · rfl
     · simp only [List.any_cons, List.any_nil, Bool.or_false, localLit_xor1_eval ρ ht,
         localLit_xor1_eval ρ href]
-      cases htv : g.evalLit ρ t <;> cases hrv : g.evalLit ρ ref <;> simp_all
+      cases htv : g.evalLit ρ t <;> cases hrv : g.evalLit ρ ref
+      · rfl
+      · rfl
+      · rfl
+      · exact absurd (htv.trans hrv.symm) hne
 
 /-- 0-based Kitten UNSAT soundness for the single `t ≠ r` local CNF `(t ∨ r) ∧ (¬t ∨ ¬r)`. -/
 theorem equivLocalCnf0_unsat_sound {g : Aig} (hwf : g.Wf) {st : LocalMapState}

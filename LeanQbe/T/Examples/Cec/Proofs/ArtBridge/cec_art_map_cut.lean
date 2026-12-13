@@ -23,7 +23,6 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -151,9 +150,9 @@ public theorem cec_art_map_cut_wp (Γ : Env)
                       sym =>
                         fsteps
                         · tactic =>
-                            exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                            exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
                         · tactic =>
-                            exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                            exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
                         · tactic =>
                             have hndPos : 0 < nd.toNat := mc_pos_of_ne0 ‹¬ nd = 0#32›
                             have hndLt : nd.toNat < s.new_len.toNat := by
@@ -169,7 +168,7 @@ public theorem cec_art_map_cut_wp (Γ : Env)
                             sym =>
                               fsteps
                               · tactic =>
-                                  exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                                  exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
                               · tactic =>
                                   rw [cec_bv32_add1_lt hkLt]
                                   exact cec_sub_succ_lt hkLt
@@ -197,7 +196,7 @@ public theorem cec_art_map_cut_wp (Γ : Env)
                     · simp only [hrem, ↓reduceIte]
                       sym =>
                         fsteps
-                        tactic => exact hclearExit sL ml hsEq hstrL (sep_cast hml (by sep_perm))
+                        tactic => exact hclearExit sL ml hsEq hstrL (by fperm hml)
               · tactic =>
                   have hkEq : k.toNat = nCut.toNat :=
                     cec_eq_of_le_not_lt hkLe ‹¬ k.toNat < nCut.toNat›

@@ -25,7 +25,6 @@ Proves `wc_wit_head_wp`, `wc_parse_bits_wp`, `wc_init_state_wp`, `wc_eval_frame_
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
@@ -221,7 +220,7 @@ public theorem bytesMem_join3_val {p : BitVec 64} {a b c : List UInt8} {I : Nat}
       bytesMem (p + 1#64 + BitVec.ofNat 64 I) c ⋆ R) m) :
     (bytesMem p (a ++ b ++ c) ⋆ R) m := by
   have hm1 : (bytesMem p a ⋆ (bytesMem (p + 1#64) b ⋆
-      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := sep_cast hm (by sep_perm)
+      bytesMem (p + 1#64 + BitVec.ofNat 64 I) c) ⋆ R) m := by fperm hm
   rw [← hB, ← bytesMem_append] at hm1
   have hm2 : ((bytesMem p a ⋆ bytesMem (p + BitVec.ofNat 64 a.length) (b ++ c)) ⋆ R) m := by
     rw [hA, show BitVec.ofNat 64 1 = 1#64 from rfl]; fperm hm1
@@ -399,7 +398,7 @@ public theorem wc_wit_head_wp (Γ : Env)
   have hLenLe : s.wit_len.toNat ≤ witBs.length := Nat.le_of_eq hLen
   simp only [wcCtxMem_eq_At] at hm hQ
   let R' : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ R
-  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := sep_cast hm (by dsimp only [R']; sep_perm)
+  have hmB : (bytesMem s.wit_ptr witBs ⋆ R') m := by dsimp only [R'] at hm ⊢; fperm hm
   have hFailM : Q (false, ()) m := hQ false s m (fun h => by cases h) (fun _ => rfl) hm
   sym =>
     fsteps_nogrp
@@ -580,7 +579,7 @@ public theorem wc_parse_bits_wp (Γ : Env)
       · ftactic =>
           let RP : Mem 64 → Prop := Eq ((toWcCtx s).At cx) ⋆ bytesMem dstPtr curDst ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RP, hLenLe, hNw, sep_cast hm (by dsimp only [RP]; sep_perm),
+          refine ⟨witBs, RP, hLenLe, hNw, by dsimp only [RP] at hm ⊢; fperm hm,
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
@@ -855,7 +854,7 @@ public theorem wc_init_state_wp (Γ : Env)
             Eq ((toWcCtx s).At cx) ⋆ bytesMem s.lrst (wcRstBytes g.base.latchReset) ⋆
               bytesMem s.state curSt ⋆ R
           apply wp_call_of_spec; apply hPch; dsimp only [vals, Arg.val]
-          refine ⟨witBs, RI, hLenLe, hNw, sep_cast hm (by dsimp only [RI]; sep_perm),
+          refine ⟨witBs, RI, hLenLe, hNw, by dsimp only [RI] at hm ⊢; fperm hm,
             fun okNl pEnd hNlT hNlF => ?_⟩
           cases okNl
         · fsteps_nogrp
@@ -1240,7 +1239,7 @@ private theorem wc_drain_join_val {s sNext : WcCtxState} {cx : BitVec 64}
   have hmJoin := bytesMem_join3_val (p := s.val) (c := curVal.drop (1 + s.I.toNat))
     (I := s.I.toNat) (R := wcCtxMem cx sNext ⋆ bytesMem s.wit_ptr witBs ⋆ R)
     (by rw [List.length_take, hVLen]; exact Nat.min_eq_left (Nat.succ_le_succ (Nat.zero_le _)))
-    hDst1 (sep_cast hm (by sep_perm))
+    hDst1 (by fperm hm)
   fperm hmJoin
 
 /-- FrameCalc V2 WP soundness for `wc_drain_frames`. -/
@@ -1292,7 +1291,7 @@ public theorem wc_drain_frames_wp (Γ : Env)
                           u8_eq_of_zext_wc (by decide) (by simpa +zetaDelta [hByteW] using hc)
                         rw [← wcCtxMem_eq_At, ← bytesMem_eq_bytes s.wit_ptr witBs hWitFit] at hm
                         refine hQ true { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                          (fun _ acc hPos => ?_) (sep_cast hm (by sep_perm))
+                          (fun _ acc hPos => ?_) (by fperm hm)
                         obtain ⟨acc', hEq, hLe, hPfx⟩ := hStep acc hPos
                         refine ⟨acc', ?_, hLe, hPfx⟩
                         rw [hEq]
@@ -1306,7 +1305,7 @@ public theorem wc_drain_frames_wp (Γ : Env)
                         have h1ILe : 1 + s.I.toNat ≤ curVal.length := by
                           rw [hVLen, Nat.add_comm]; exact Nat.add_le_add_right hIM 1
                         have hmSplit := bytesMem_split3_val (I := s.I.toNat) h1ILe
-                          (sep_cast hm (by sep_perm) :
+                          (by fperm hm :
                             (bytesMem s.val curVal ⋆
                               (wcCtxMem cx { s with wit_pos := pCur } ⋆
                                 bytesMem s.wit_ptr witBs ⋆ R)) mL)
@@ -1341,6 +1340,6 @@ public theorem wc_drain_frames_wp (Γ : Env)
               · ftactic =>
                   rw [← wcCtxMem_eq_At] at hm
                   exact hQ false { s with wit_pos := pCur } curVal _ hVLen ⟨pCur, rfl⟩
-                    (fun h => by cases h) (sep_cast hm (by sep_perm))
+                    (fun h => by cases h) (by fperm hm)
 
 end LeanQbe.T.Examples.Cec.Witness.Proofs

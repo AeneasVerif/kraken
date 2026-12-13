@@ -29,7 +29,6 @@ Proves `bmc_build_wp`: FrameCalc V2 WP soundness for `bmc_build` against `bmcBui
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -46,44 +45,7 @@ open LeanQbe.T.Examples.Cec.Witness.Proofs
 open LeanQbe.T.Examples.Cec.Bmc.Spec
 open LeanQbe.T.Examples.Cec.Bmc.Src.Bmc
 
-/-! ## 1. Witness-Arena Unpack & Collapse -/
-
-private theorem bmc_arena_unpack {s : WcCtxState}
-    {lnxt : List (BitVec 32)} {lrst : List UInt8}
-    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (wcArenaMem s lnxt lrst bad cons ands val st ⋆ R) m) :
-    (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      bmcPads s ⋆ region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
-  unfold wcArenaMem at hm
-  unfold bmcPads wcArenaPads bmcTail wcArenaTail
-  dsimp only at hm ⊢
-  fperm hm
-
-private theorem bmc_arena_collapse {s : WcCtxState}
-    {lnxt : List (BitVec 32)} {lrst : List UInt8}
-    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hPtrs : WcArenaPtrs s)
-    (hLn : lnxt.length = s.L.toNat) (hLr : lrst.length = s.L.toNat)
-    (hBd : bad.length = s.n_bad.toNat) (hCn : cons.length = s.C.toNat)
-    (hAn : ands.length = 2 * s.A.toNat) (hVl : val.length = s.M.toNat + 1)
-    (hSt : st.length = s.L.toNat)
-    (hm : (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      bmcPads s ⋆ region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m) :
-    ∃ workBs' : List UInt8,
-      workBs'.length = s.work_cap.toNat ∧ (bytesMem s.work_ptr workBs' ⋆ R) m := by
-  refine wcArenaMem_to_bytesMem hPtrs hLn hLr hBd hCn hAn hVl hSt ?_
-  unfold wcArenaMem
-  unfold bmcPads wcArenaPads bmcTail wcArenaTail at hm
-  dsimp only at hm ⊢
-  fperm hm
-
-/-! ## 2. Pure Unroller Facts -/
+/-! ## 1. Pure Unroller Facts -/
 
 private theorem bmc_frameGates_length {g : Aiger19} (hwf : g.Wf) (i k t : Nat) :
     (Bmc.frameGates g i k t).length = Bmc.blk g := by
@@ -255,21 +217,6 @@ private theorem bmc_pl_toNat_eq {k blk : BitVec 32}
       Nat.mod_eq_of_lt (by omega)]
   rw [BitVec.toNat_add, h20, h8k, Nat.mod_eq_of_lt (by omega)]
 
-private theorem wcHdrMatch_of_pres {s1 s2 : WcCtxState} {hdr : AigerHdr19}
-    (hp : WcLayoutPreserves s2 s1) (hm : WcHdrMatch s1 hdr) : WcHdrMatch s2 hdr := by
-  have h8 := hp.2.2.2.2.2.2.2.2
-  exact ⟨(congrArg BitVec.toNat h8.1).trans hm.1,
-    (congrArg BitVec.toNat h8.2.1).trans hm.2.1,
-    (congrArg BitVec.toNat h8.2.2.1).trans hm.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.1).trans hm.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.1).trans hm.2.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.2.1).trans hm.2.2.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.2.2.1).trans hm.2.2.2.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.2.2.2.1).trans hm.2.2.2.2.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.2.2.2.2.1).trans hm.2.2.2.2.2.2.2.2.1,
-    (congrArg BitVec.toNat h8.2.2.2.2.2.2.2.2.2).trans hm.2.2.2.2.2.2.2.2.2.1,
-    hm.2.2.2.2.2.2.2.2.2.2.1, hm.2.2.2.2.2.2.2.2.2.2.2⟩
-
 /-- WP of the unrolling loop: all `k + 1` frames get written, then `(true, cec2, len)`. -/
 private theorem bmc_loop_wp (Γ : Env) (hFrame : Γ.Has "bmc_frame" bmcFrameSpec)
     {cx bx : BitVec 64} {s : WcCtxState} {b : BmcCtxState} {g : Aiger19} {i k : Nat}
@@ -361,7 +308,7 @@ private theorem bmc_loop_wp (Γ : Env) (hFrame : Γ.Has "bmc_frame" bmcFrameSpec
             hwf, hWM, ⟨hNPi, hBlkG, hProp, hK, hOk⟩, hTk, hG, hLnJ,
             by rw [List.length_take, Nat.min_eq_left hGRle],
             by rw [List.length_take, Nat.min_eq_left hORle],
-            sep_cast hm (by sep_perm), ?_⟩
+            by fperm hm, ?_⟩
           intro mF hmF
           have hJ := bmc_iter_mem hwf hmF
           clear hmF
@@ -415,7 +362,7 @@ private theorem bmc_loop_wp (Γ : Env) (hFrame : Γ.Has "bmc_frame" bmcFrameSpec
               rw [← bmcCtxMem_eq_At, ← hRexit] at hmE
               refine hQ lm ln (wcU32List (Bmc.lmapAt g k (k + 1))) lnJ _ mL
                 (by rw [wcU32List_length, bmc_lmapAt_size hwf.base_wf, hWM.2.1]) hLnJ hLL ?_
-                (sep_cast hmE (by sep_perm))
+                (by fperm hmE)
               rw [← hK, ← hBlkG]
               exact bmc_pl_toNat_eq (by rw [hK]; exact hOut)
                 (by
@@ -480,13 +427,13 @@ private theorem bmc_build_finish {descPtr : BitVec 64} {d : BmcDescState}
     obtain ⟨X, Y, hX, hY, hEq⟩ := hPair
     simp only [sep_assoc] at hmF
     rw [← sep_assoc (array (t := i32) lmF xs), hEq] at hmF
-    exact ⟨X, Y, hX, hY, sep_cast hmF (by sep_perm)⟩
+    exact ⟨X, Y, hX, hY, by fperm hmF⟩
   obtain ⟨X, Y, hX, hY, hmC⟩ := hC
   obtain ⟨pre, post, hpp, hplL, hSum, hm'⟩ := bmc_final_collapse hwf hp hWM hCM hPtrs hTail
     hFit' hX hY hVal hSt hpl hmC
   rw [hWp] at hpp hm'
   rw [hWc] at hSum
-  exact ⟨g, p, pre, post, hParse, hp, hplL, hpp, hSum, hFit, sep_cast hm' (by sep_perm)⟩
+  exact ⟨g, p, pre, post, hParse, hp, hplL, hpp, hSum, hFit, by fperm hm'⟩
 
 /-! ## 5. `bmc_build_wp` -/
 public theorem bmc_build_wp (Γ : Env)
@@ -512,7 +459,7 @@ public theorem bmc_build_wp (Γ : Env)
     fsteps_nogrp
     · ftactic =>
         obtain ⟨workBs', hLen, hm0'⟩ := hInit0 ‹ctxAddr = 0#64›
-        exact hFinishRej m0 ⟨workBs', hLen, sep_cast hm0' (by sep_perm)⟩
+        exact hFinishRej m0 ⟨workBs', hLen, by fperm hm0'⟩
     · tactic =>
         obtain ⟨hCtxEq, _, _, _, hCap, hAigFit, hWorkFit,
           s0, hs0Ap, hs0Al, _, _, _, _, hs0Work, hs0Cap, hm0⟩ :=
@@ -594,10 +541,7 @@ public theorem bmc_build_wp (Γ : Env)
                             exact hMatch3.2.2.2.2.2.2.2.2.2.2.2
                           have hWFit3 : s3.work_ptr.toNat + s3.work_cap.toNat < 2 ^ 64 := by
                             rw [hs3W, hs3Cap]; exact hWorkFit
-                          have hm3u := bmc_arena_unpack
-                            (sep_cast hm (by sep_perm) :
-                              (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                (bytesMem d.aig_ptr aigBs ⋆ RPre)) m3)
+                          have hm3u := wcArenaMem_unpack (by sep_frame hm)
                           rw [hLn1Eq, hLr1Eq, hBd1Eq, hCn1Eq, hAn1Eq, hs3W] at hm3u
                           let RArena : Mem 64 → Prop :=
                             array (t := i32) s3.lnxt (wcU32List g.base.latchNext) ⋆
@@ -619,22 +563,11 @@ public theorem bmc_build_wp (Γ : Env)
                                 have hm4 := hSF ‹bxAddr = 0#64›
                                 dsimp only [RArena] at hm4
                                 rw [← hs3W] at hm4
-                                obtain ⟨workBs', hWLen', hmW'⟩ := bmc_arena_collapse hPtrs3
-                                  hLn3 hLr3 hBd3 hCn3 hAn3 hVl3 hSt3
-                                  (sep_cast hm4 (by sep_perm) :
-                                    (wcCtxMem s3.work_ptr s3 ⋆
-                                      array (t := i32) s3.lnxt (wcU32List g.base.latchNext) ⋆
-                                      bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
-                                      array (t := i32) s3.bad (wcU32List g.badLits) ⋆
-                                      array (t := i32) s3.cons (wcU32List g.cons) ⋆
-                                      array (t := i32) s3.ands (wcAndsFlat g.base.ands) ⋆
-                                      bytesMem s3.val vl0 ⋆ bytesMem s3.state st0 ⋆
-                                      bmcPads s3 ⋆
-                                      region (bmcTail s3) (s3.work_cap.toNat - wcNeedBytes s3) ⋆
-                                      (bmcDescMem descPtr d ⋆ bytesMem d.aig_ptr aigBs ⋆ R)) m4)
+                                obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_collapse hPtrs3
+                                  hLn3 hLr3 hBd3 hCn3 hAn3 hVl3 hSt3 (by sep_frame hm4)
                                 rw [hs3Cap] at hWLen'
                                 rw [hs3W] at hmW'
-                                exact hFinishRej m4 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                                exact hFinishRej m4 ⟨workBs', hWLen', by fperm hmW'⟩
                             · tactic =>
                                 obtain ⟨hBxEq, b, lm0J, lm1J, gJ, oJ, hbProp, hbK, hPropLt, hKOut,
                                   hNPi, hBlk, hNodes, hTail, hLm0L, hLm1L, hGJL, hOJL, hm4⟩ :=
@@ -741,46 +674,34 @@ public theorem bmc_build_wp (Γ : Env)
                                             hTail hs3W hs3Cap hWorkFit hxs hys hLL hVl3 hSt3
                                             hpl hmF)
                       · ftactic =>
-                          obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem
+                          obtain ⟨workBs', hWLen', hmW'⟩ := wcArenaMem_to_bytesMem (s := s3)
                             (by rw [hs3Eq]; exact hPtrs2)
                             (by rw [hs3Eq]; exact hLn1) (by rw [hs3Eq]; exact hLr1)
                             (by rw [hs3Eq]; exact hBd1) (by rw [hs3Eq]; exact hCn1)
                             (by rw [hs3Eq]; exact hAn1)
                             (by rw [hs3Eq, hs2M]; exact hVl0)
                             (by rw [hs3Eq, hs2L]; exact hSt0)
-                            (sep_cast hm (by sep_perm) :
-                              (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
-                                (bytesMem d.aig_ptr aigBs ⋆ RPre)) m3)
+                            (by sep_frame hm)
                           rw [hs3Eq, hs2Cap] at hWLen'
                           rw [hs3Eq, hs2Work] at hmW'
                           dsimp only [RPre] at hmW'
-                          exact hFinishRej m3 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                          exact hFinishRej m3 ⟨workBs', hWLen', by fperm hmW'⟩
                 · ftactic =>
                     have hmF := hLF ‹okL = false›
                     obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                      (by rw [hs1W.2]; exact hCap)
-                      (sep_cast hmF (by sep_perm) :
-                        (wcCtxMem s1.work_ptr s1 ⋆
-                          region (s1.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                            (s1.work_cap.toNat - wcCtxBytesNat) ⋆
-                          (bytesMem d.aig_ptr aigBs ⋆ RPre)) m2)
+                      (by rw [hs1W.2]; exact hCap) (by sep_frame hmF)
                     rw [hs1W.2] at hWLen'
                     rw [hs1W.1] at hmW'
                     dsimp only [RPre] at hmW'
-                    exact hFinishRej m2 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+                    exact hFinishRej m2 ⟨workBs', hWLen', by fperm hmW'⟩
           · ftactic =>
               have hs1Eq := hHF ‹okH = false›
               rw [hs1Eq, ← hs0Work, ← hs0Cap] at hm
               obtain ⟨workBs', hWLen', hmW'⟩ := wcCtx_region_to_bytesMem
-                (by rw [hs0Cap]; exact hCap)
-                (sep_cast hm (by sep_perm) :
-                  (wcCtxMem s0.work_ptr s0 ⋆
-                    region (s0.work_ptr + BitVec.ofNat 64 wcCtxBytesNat)
-                      (s0.work_cap.toNat - wcCtxBytesNat) ⋆
-                    (bytesMem d.aig_ptr aigBs ⋆ RPre)) m1)
+                (by rw [hs0Cap]; exact hCap) (by sep_frame hm)
               rw [hs0Cap] at hWLen'
               rw [hs0Work] at hmW'
               dsimp only [RPre] at hmW'
-              exact hFinishRej m1 ⟨workBs', hWLen', sep_cast hmW' (by sep_perm)⟩
+              exact hFinishRej m1 ⟨workBs', hWLen', by fperm hmW'⟩
 
 end LeanQbe.T.Examples.Cec.Bmc.Proofs

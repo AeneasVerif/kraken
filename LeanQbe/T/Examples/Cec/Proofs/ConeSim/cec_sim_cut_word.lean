@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Cec.Src.ConeSim
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `cec_sim_cut_word` (`Cec.Proofs.ConeSim.cec_sim_cut_word`)
@@ -18,7 +19,6 @@ Proves `cec_sim_cut_word_wp` against `cecSimCutWordSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -90,29 +90,29 @@ public theorem cec_sim_cut_word_wp (Γ : Env) :
     · tactic =>
         intro b hb
         change (0xAAAAAAAAAAAAAAAA#64 : BitVec 64).getLsbD b = _
-        rw [word0_lsb ⟨b, hb⟩, show j.toNat = 0 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word0_lsb ⟨b, hb⟩, show j.toNat = 0 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
         intro b hb
         change (0xCCCCCCCCCCCCCCCC#64 : BitVec 64).getLsbD b = _
-        rw [word1_lsb ⟨b, hb⟩, show j.toNat = 1 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word1_lsb ⟨b, hb⟩, show j.toNat = 1 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
         intro b hb
         change (0xF0F0F0F0F0F0F0F0#64 : BitVec 64).getLsbD b = _
-        rw [word2_lsb ⟨b, hb⟩, show j.toNat = 2 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word2_lsb ⟨b, hb⟩, show j.toNat = 2 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
         intro b hb
         change (0xFF00FF00FF00FF00#64 : BitVec 64).getLsbD b = _
-        rw [word3_lsb ⟨b, hb⟩, show j.toNat = 3 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word3_lsb ⟨b, hb⟩, show j.toNat = 3 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
         intro b hb
         change (0xFFFF0000FFFF0000#64 : BitVec 64).getLsbD b = _
-        rw [word4_lsb ⟨b, hb⟩, show j.toNat = 4 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word4_lsb ⟨b, hb⟩, show j.toNat = 4 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
         intro b hb
         change (0xFFFFFFFF00000000#64 : BitVec 64).getLsbD b = _
-        rw [word5_lsb ⟨b, hb⟩, show j.toNat = 5 by bv_omega, shift_lt6_add_64_mod2 (by omega)]
+        rw [word5_lsb ⟨b, hb⟩, show j.toNat = 5 by wnf_omega, shift_lt6_add_64_mod2 (by omega)]
     · tactic =>
-        have hj6 : 6 ≤ j.toNat := by bv_omega
+        have hj6 : 6 ≤ j.toNat := by wnf_omega
         have hmod : (2 ^ 32 - BitVec.toNat (6#32 : BitVec 32) + j.toNat) % 2 ^ 32 % 32 =
             j.toNat - 6 := by
           rw [show (6#32 : BitVec 32).toNat = 6 from rfl]; omega
@@ -136,7 +136,7 @@ public theorem cec_sim_cut_word_wp (Γ : Env) :
         rw [hff, shift_add_64_mod2 hj6 hb, hbit]
         rfl
     · tactic =>
-        have hj6 : 6 ≤ j.toNat := by bv_omega
+        have hj6 : 6 ≤ j.toNat := by wnf_omega
         have hmod : (2 ^ 32 - BitVec.toNat (6#32 : BitVec 32) + j.toNat) % 2 ^ 32 % 32 =
             j.toNat - 6 := by
           rw [show (6#32 : BitVec 32).toNat = 6 from rfl]; omega

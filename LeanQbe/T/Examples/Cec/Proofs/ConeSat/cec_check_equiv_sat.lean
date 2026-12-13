@@ -28,7 +28,6 @@ Proves `cec_check_equiv_sat_wp` (`Γ`-parametric `Func.wp` soundness for `cec_ch
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -484,7 +483,7 @@ public theorem cec_check_equiv_sat_wp (Γ : Env)
                         Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
                           satOuterRest s (s.kitten_ok != 0#32) s.kissat_hdr s.kitten_max_v.toNat
                             newW n2l l2n cone lits dimBs hintsBs R,
-                        href_sub, hw, sep_cast hm_at (by sep_perm), ?_⟩
+                        href_sub, hw, by fperm hm_at, ?_⟩
                       have hrw_nat :
                           ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=
                         bv32_xor_and1_ushr1_lt hw_bd

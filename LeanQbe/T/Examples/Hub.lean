@@ -612,6 +612,7 @@ public import LeanQbe.T.Examples.Cec.IndInv.WasmPdr.WasmBytes
 public import LeanQbe.T.Examples.Cec.KissatLink
 public import LeanQbe.T.Examples.Cec.KissatLinkMod
 public import LeanQbe.T.Examples.Cec.KissatLinkSpec
+public import LeanQbe.T.Examples.Cec.KissatSigs
 public import LeanQbe.T.Examples.Cec.KittenPlanBridge
 public import LeanQbe.T.Examples.Cec.LinkedPlanBridge
 public import LeanQbe.T.Examples.Cec.Model.Checker
@@ -2269,6 +2270,7 @@ public import LeanQbe.T.Examples.WasmShowcase.GuestBytes
 public import LeanQbe.T.Examples.WasmShowcase.GuestIsoAst
 public import LeanQbe.T.Examples.WasmShowcase.HostWrapper
 public import LeanQbe.T.Examples.WasmShowcase.Proofs
+public import LeanQbe.T.Examples.WasmShowcase.WasmHostKit
 public import LeanQbe.T.FastInterp.BenchMain
 
 set_option autoImplicit false

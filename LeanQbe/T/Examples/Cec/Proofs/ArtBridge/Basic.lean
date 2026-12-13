@@ -1812,4 +1812,36 @@ public theorem bv64_gen_aig_ptr_eq {b1 b2 : BitVec 64} (hb : b1 = b2)
         BitVec.ofNat 64 (((wPairs.toNat + 1) / 2) * 8) := by
   rw [bv64_gen_tgts_ptr_eq hb hwP hwO hEq, bv64_tgts_bytes_eq wPairs hwP]
 
+public theorem art_cut_work_unpack
+    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
+      Mem 64 → Prop} {m : Mem 64}
+    (h : (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
+      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m) :
+    (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
+      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
+        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m := by
+  fperm h
+
+public theorem art_cut_work_repack
+    {Ctx A1 A2 A3 A4 A5 D0 D1 D2 D3 D4 D5 B1 B2 B3 B4 B5 H0 H1 H2 H3 H4 H5 H6 H7 C :
+      Mem 64 → Prop} {m : Mem 64}
+    (h : (Ctx ⋆ D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5 ⋆ H2 ⋆ H3 ⋆
+      ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ C) ⋆
+        H0 ⋆ H1 ⋆ H4 ⋆ H5 ⋆ H6 ⋆ H7)) m) :
+    (Ctx ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ (D0 ⋆ D1 ⋆ D2 ⋆ D3 ⋆ D4 ⋆ D5) ⋆
+      B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ ((H0 ⋆ H1 ⋆ H2 ⋆ H3 ⋆ H4 ⋆ H5) ⋆ H6 ⋆ H7) ⋆ C) m := by
+  fperm h
+
+public theorem wp_art_cmp_ne20_jnz {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    {ret : BitVec 64} {k : Expr Val Cont [.bool]} {m : Mem 64}
+    (hNe : ret ≠ 20#64 → Q (false, ()) m)
+    (hEq : ret = 20#64 → wp Γ Q X k m) :
+    wp Γ Q X
+      (Expr.let_
+        { sig := [i64, i64], code := OpCode.cmp CmpOp.ne i64 .bool rfl,
+          args := (Arg.var ret, Arg.imm 20#64, ()) }
+        fun p => Expr.jnz (Arg.var p.1) (Expr.ret (Arg.imm false, ())) k) m := by
+  change ((ret != 20#64) = true → Q (false, ()) m) ∧ ((ret != 20#64) = false → wp Γ Q X k m)
+  exact ⟨fun h => hNe (by simpa using h), fun h => hEq (by simpa using h)⟩
+
 end LeanQbe.T.Examples.Cec.Proofs.ArtBridge

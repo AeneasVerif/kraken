@@ -446,7 +446,9 @@ theorem checkConeEquivSat_sound {satUnsat : SatOracle} (hsat : SatOracleSound sa
                 rw [beq_iff_eq.mp hr1, Aig.evalLit_one]
                 have ht1 := hsnd ρ
                 rw [Aig.evalLit_xor_one] at ht1
-                cases htv : g.evalLit ρ t <;> simp_all
+                cases htv : g.evalLit ρ t
+                · rw [htv] at ht1; cases ht1
+                · rfl
               · cases h
             · simp only [hr1, Bool.false_eq_true, ↓reduceIte] at h
               split at h

@@ -26,7 +26,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
 
@@ -100,7 +99,7 @@ public theorem wp_next_u32_prob {Γ : Env}
     rw [hoff]
     rw [hadd4] at hm'
     dsimp only [s] at hm'
-    exact hOk m' hk4 (sep_cast hm' (by sep_perm))
+    exact hOk m' hk4 (by fperm hm')
   · simp only [hrem, ↓reduceIte]
     exact hFail hm
 
@@ -573,7 +572,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
   apply hLay
   simp only [vals, Arg.val]
   refine ⟨s6, tailBs, bytesMem s.prob_ptr probBs ⋆ R, hcx6, hwb8_6, htail6, hk6,
-    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, sep_cast hm (by sep_perm), ?_⟩
+    ⟨horigSum, horigMax⟩, hncAlign, hncBd, houtBd, by fperm hm, ?_⟩
   intro okLay s7 b7 m7 hLayOut
   by_cases hokL : okLay
   · subst hokL
@@ -653,7 +652,7 @@ public theorem wp_parse_problem_after_hdr {Γ : Env}
         let bDummy : CecBufs := ⟨[], [], [], [], [], [], [], [], [], [], []⟩
         exact hQ false s7 bDummy m7 (fun h => by cases h)
           (fun _ => ⟨h7base, h7end, h7pp, h7pe, h7hp, h7he, rawW, hrl,
-            sep_cast hrm (by sep_perm)⟩)
+            by fperm hrm⟩)
 
 public theorem wp_parse_hdr_store4 {Γ : Env}
     {cxPtr : BitVec 64} {s5 s5d : CecCtxState} {tailBs probBs : List UInt8}

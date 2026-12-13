@@ -29,7 +29,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -133,7 +132,7 @@ private theorem wp_hint_u32_re_strash {Γ : Env}
         have hctx : cecCtxMem s'.work_base s' = cecCtxMem cxPtr s' := by rw [← hcx]
         unfold cecFullMem
         rw [cecArenaMem_eq_initTables, hctx]
-        exact sep_cast hm' (by dsimp only [s']; sep_perm)
+        dsimp only [s']; fperm hm'
       exact hOk _ s' m' rfl hex' hmFull'
     · simp only [hrem, ↓reduceIte]
       exact hFail hm
@@ -514,14 +513,17 @@ public theorem cec_re_strash_wp (Γ : Env)
                                                           hs3L, hex4, ?_⟩
                                                         unfold cecFullMem cecArenaMem
                                                         rw [← hcx3, cecCtxMem_eq_At]
-                                                        refine sep_cast (by
-                                                          show (Eq ((toCecCtx s3).At cxPtr) ⋆
+                                                        apply (fun {P Q : Mem 64 → Prop}
+                                                            {m : Mem 64} (heq : P = Q)
+                                                            (h : P m) => Eq.mp (congrFun heq m) h)
+                                                          (P := Eq ((toCecCtx s3).At cxPtr) ⋆
                                                             array (t := i32) s3.subst
                                                               (bL.sub.set g.toNat out3) ⋆
                                                             rsNonSub s3
                                                               { bL with newW := newW3, ht := ht3 }
-                                                              probBs hintsBs R) _
-                                                          framecalc) (by unfold rsNonSub; sep_perm))
+                                                              probBs hintsBs R)
+                                                        · unfold rsNonSub; sep_perm
+                                                        · framecalc)
                         · tactic =>
                             exact hQ true sL bL ngL ml hexL
                               (by rw [hsL]; exact hPres1) hmL))

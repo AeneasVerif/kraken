@@ -24,7 +24,6 @@ Proves `fd_emit_po_pairs_wp` and latch-pair / `CEC2` encoding lemmas consumed by
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 

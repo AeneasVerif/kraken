@@ -25,7 +25,6 @@ Proves `wc_init_wp`, `wc_parse_hdr_wp`, and `wc_layout_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Witness.Proofs
 
@@ -209,7 +208,7 @@ public theorem wc_init_wp (Γ : Env) :
         bv64_no_wrap_of_not_lt ‹_›
       have hmReg := bytesMem_split_prefix_region_frame (wPtr := d.work_ptr) (m := m) hWorkLen hCap
         (Nat.le_of_lt d.work_cap.isLt)
-        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (sep_cast hm (by sep_perm))
+        (R := Eq ((toWitDesc d).At descPtr) ⋆ R) (by fperm hm)
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg

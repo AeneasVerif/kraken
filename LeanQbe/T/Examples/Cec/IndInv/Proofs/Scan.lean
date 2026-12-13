@@ -30,7 +30,6 @@ Proves `ii_scan_clause_wp`, `ii_scan_inv_wp`, and `ii_setup_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.IndInv.Proofs
 

@@ -27,7 +27,6 @@ Proves `cec_check_equiv_sim_wp` against `cecCheckEquivSimSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -487,8 +486,8 @@ private theorem wp_sim_chunks_tail {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             hlhsEq hrwLt heq_ng
                         have hm_ret : (coneSatMem s1 newW n2l' l2n1 cone1 lits dimBsL ⋆
                             array (t := i32) s.subst (sub.set target.toNat rwLit) ⋆
-                            bytesMem s.hints_ptr hintsBs ⋆ R) m_f :=
-                          sep_cast hm_f (by sep_perm)
+                            bytesMem s.hints_ptr hintsBs ⋆ R) m_f := by
+                          fperm hm_f
                         exact hQ true s1 (sub.set target.toNat rwLit) n2l' l2n1 cone1 dimBsL m_f
                           hs1Eq hs1_subInv' hs1_sok' (by rwa [← hs1_nc]) hbufsL hstr1 hm_ret
                           (fun _ => ⟨htGt, htLt, hcut, hflg, hsim.2.2.2.2.1⟩)))
@@ -547,7 +546,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
         refine wp_load_array (t := i32) (base := s.subst) (xs := sub) (i := target.toNat)
           (R := Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
             simOtherMem s newW n2l l2n cone lits dimBs hintsBs R)
-          (by decide) ?_ htSub (sep_cast hm_at (by sep_perm)) ?_
+          (by decide) ?_ htSub (by fperm hm_at) ?_
         · dsimp only [Arg.val]
           rw [show (4 : BitVec 64) = BitVec.ofNat 64 4 from rfl, c0_u32_mul_ofNat]
           rfl
@@ -710,7 +709,7 @@ public theorem cec_check_equiv_sim_wp (Γ : Env)
                     refine ⟨sub, w,
                       Eq ((toCecCtx s).toBytes.At s.work_base) ⋆
                         simOtherMem s newW n2l l2n cone lits dimBs hintsBs R,
-                      hrefSub, hw, sep_cast hm_at (by sep_perm), ?_⟩
+                      hrefSub, hw, by fperm hm_at, ?_⟩
                     have hrwNat : ((w ^^^ (refLit &&& 1#32)) >>> 1).toNat < s.new_len.toNat :=
                       bv32_xor_and1_ushr1_lt_sim hwBd
                     have hfl1 : flags = 1#32 := ‹flags = 1#32›

@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Loop
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `cec_init_tables` (`Proofs.Driver.cec_init_tables`)
@@ -21,7 +22,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -112,7 +112,7 @@ private theorem fillNone_step {cap : Nat} (st : FillNoneSt cap)
     (st.i + 1#32).toNat ≤ cap ∧ (st.xs.set st.i.toNat cecNone32).length = cap ∧
       ∀ j, j < (st.i + 1#32).toNat →
         (st.xs.set st.i.toNat cecNone32)[j]? = some cecNone32 := by
-  have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 := by bv_omega
+  have hi1 : (st.i + 1#32).toNat = st.i.toNat + 1 := by wnf_omega
   refine ⟨by omega, by simp [st.hlen], fun j hj => ?_⟩
   rw [hi1] at hj
   by_cases hje : j = st.i.toNat
@@ -280,7 +280,7 @@ public theorem cec_init_tables_wp (Γ : Env) :
                                     array (t := i32) s.node_to_local n2l ⋆
                                     initTabR4 s newW st2.sub st3.xs R) ml3 := by
                                   unfold initTabR3 at hm3; unfold initTabR4
-                                  exact sep_cast hm3 (by dsimp only [i32]; sep_perm)
+                                  dsimp only [i32] at hm3 ⊢; fperm hm3
                                 clear hm3
                                 have hn2lFit : n2l.length ≤ 2 ^ 61 := hn2lLen.symm ▸ hncFit
                                 refine wp_while_record (ts := [i32])

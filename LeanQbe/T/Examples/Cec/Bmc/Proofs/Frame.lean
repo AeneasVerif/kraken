@@ -26,7 +26,6 @@ the callee contracts `bmcEmitAndsSpec`, `bmcEmitGuardSpec` and `bmcAdvanceSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
 
@@ -62,7 +61,7 @@ private theorem bv32_outLit_eq {npi blk t : BitVec 32}
     (UInt32.ofNat (2 * (npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat - 1))).toBitVec =
       2#32 * (npi + 1#32 + t * blk + blk - 1#32) := by
   change BitVec.ofNat 32 (2 * (npi.toNat + 1 + t.toNat * blk.toNat + blk.toNat - 1)) = _
-  bv_omega
+  wnf_omega
 
 private theorem bmc_frame_arith_bounds {I L A C M k t npi blk : Nat}
     (hMmax : M ≤ 67108862) (hMdef : M = I + L + A) (htk : t ≤ k) (hkO : k + 1 ≤ 1048576)

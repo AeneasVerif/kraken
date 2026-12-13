@@ -983,7 +983,10 @@ theorem kIndBase_cex_implies_witness {gold impl : SeqCircuit}
   change _ ≠ _ at hDiff
   rw [hq1, hq2] at hDiff
   have hAndNe : ∀ {b c d : Bool}, (b && c) ≠ (b && d) → b = true := by
-    intro b c d h; cases b <;> simp_all
+    intro b c d h
+    cases b with
+    | false => exact absurd rfl h
+    | true => rfl
   have hGdTrue := hAndNe hDiff
   simp only [hGdTrue, Bool.true_and] at hDiff
   rcases hEvGd.mp hGdTrue with ⟨hIG, hII, hIR, hAss⟩

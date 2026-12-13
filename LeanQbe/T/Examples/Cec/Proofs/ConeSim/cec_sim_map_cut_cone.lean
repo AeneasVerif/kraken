@@ -27,7 +27,6 @@ Proves `cec_sim_map_cut_cone_wp` against `cecSimMapCutConeSpec`.
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSim
 
@@ -310,7 +309,7 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                       rw [hnewWGate, Option.getD_some, decodeGate64_encodeGate64]
                     sym =>
                       fsteps
-                      · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
+                      · tactic => exact hclearCone _ (by fperm hml)
                       · tactic =>
                           have hndNone : n2lL[nd.toNat]? = some cecNone32 := by
                             have hndConeIdx : (cone2[i.toNat]'hconeLt).toNat < n2lL.length := by
@@ -373,8 +372,8 @@ private theorem wp_sim_cone_loop {Γ : Env} {Q : Post [.bool, i32]} {X : XPost}
                           have hnv1 : (nvL + 1).toNat = nvL.toNat + 1 := cec_bv32_add1_lt hnvLt
                           sym =>
                             fsteps
-                            · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
-                            · tactic => exact hclearCone _ (sep_cast hml (by sep_perm))
+                            · tactic => exact hclearCone _ (by fperm hml)
+                            · tactic => exact hclearCone _ (by fperm hml)
                             · tactic =>
                                 rw [hi1]; exact Nat.sub_succ_lt_self nCone.toNat i.toNat hiLt
                             · tactic =>
@@ -554,8 +553,8 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                     hptrEq] at hm1
                   sym =>
                     fsteps
-                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
-                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
+                    · tactic => exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
                     · tactic =>
                         have hndPos : 0 < nd.toNat :=
                           Nat.pos_of_ne_zero fun h => ‹¬ nd = 0› (BitVec.eq_of_toNat_eq h)
@@ -573,7 +572,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                         sym =>
                           fsteps
                           · tactic =>
-                              exact hclearExit s1 m1 hs1Eq hstr1 (sep_cast hm1 (by sep_perm))
+                              exact hclearExit s1 m1 hs1Eq hstr1 (by fperm hm1)
                           · tactic => rw [hk1]; exact Nat.sub_succ_lt_self nCut.toNat k.toNat hkLt
                           · tactic => rw [hk1]; exact Nat.succ_le_of_lt hkLt
                           · tactic =>
@@ -594,7 +593,7 @@ public theorem cec_sim_map_cut_cone_wp (Γ : Env)
                 · simp only [hrem, ↓reduceIte]
                   sym =>
                     fsteps
-                    tactic => exact hclearExit sL ml hsEq hstrL (sep_cast hml (by sep_perm))
+                    tactic => exact hclearExit sL ml hsEq hstrL (by fperm hml)
           · tactic =>
               have hkEq : k.toNat = nCut.toNat :=
                 Nat.le_antisymm hkLe (Nat.le_of_not_lt ‹¬ k.toNat < nCut.toNat›)

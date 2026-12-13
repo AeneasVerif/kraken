@@ -24,7 +24,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ArtBridge
@@ -86,12 +85,12 @@ public theorem cec_run_ctx_hybrid_wp (Γ : Env)
         simp only [vals, Arg.val]
         refine ⟨s, b, probBs, hintsBs, orig, ng, outs,
           cecHybExtraMem hdPtr d s.vm_ctx memBase memCap ⋆ R,
-          hcx, hex, hle, sep_cast hm (by sep_perm), ?_⟩
+          hcx, hex, hle, by fperm hm, ?_⟩
         intro res workBs' m1 hwl hdom hacc hsat hm1
         sym =>
           fsteps
           ftactic =>
-            exact hQ res workBs' m1 hwl hdom hacc hsat (sep_cast hm1 (by sep_perm))
+            exact hQ res workBs' m1 hwl hdom hacc hsat (by fperm hm1)
     · ftactic =>
         have hnePtr : s.hints_ptr ≠ s.hints_end := by assumption
         have hnEmp : ¬ hintsBs.isEmpty := by

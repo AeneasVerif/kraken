@@ -25,7 +25,6 @@ proves `fd_init_ctx_wp_of`, and instantiates `fd_init_ctx_wp`
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -41,12 +40,6 @@ open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
-
-private theorem option_bind_eq_some {α β : Type} {o : Option α} {f : α → Option β} {y : β}
-    (h : (o >>= f) = some y) : ∃ x, o = some x ∧ f x = some y := by
-  cases o with
-  | none => cases h
-  | some x => exact ⟨x, rfl, h⟩
 
 public theorem parseAigerHdr_bounds {bs : List UInt8} {hdr : AigerHdr} {pos : Nat}
     (h : parseAigerHdr bs = some (hdr, pos)) : hdr.O < 2 ^ 32 ∧ pos ≤ bs.length := by
@@ -667,7 +660,7 @@ private theorem fd_init_after_scan
     exact hAfter descPtr cxPtr d aig0Bs aig1Bs rmapBs cec2Bs
       piVal r1Latch lnxt0 out0 lnxt1 out1 raw0 raw1 rm s5 R Q X m5
       hQFailOrig hQOk hCxNz hBase hP0Eq hP1Eq hwp' hwc' ha0p ha1p hrmp'
-      (sep_cast hm5 (by sep_perm))
+      (by fperm hm5)
   · intro hNo
     dsimp only [Arg.val] at hNo
     have hF : okL = false := Bool.eq_false_iff.mpr fun hT => by rw [hT] at hNo; cases hNo

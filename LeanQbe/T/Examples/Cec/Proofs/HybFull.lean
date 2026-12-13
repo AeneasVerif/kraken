@@ -25,7 +25,6 @@ extern rows, `0` waivers, `0` `Kissat.Proof.*` imports, `0` `public section`) an
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.HybFull
 

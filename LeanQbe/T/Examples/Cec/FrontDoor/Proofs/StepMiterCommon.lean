@@ -34,23 +34,6 @@ open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Proofs.Common
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem align8_bv64_mask (x : BitVec 64) :
-    (x &&& 0xFFFFFFFFFFFFFFF8#64) = (x >>> 3) <<< 3 := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro i hi
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-  have hmask : ∀ k < 64, (0xFFFFFFFFFFFFFFF8#64 : BitVec 64).getLsbD k = decide (3 ≤ k) := by
-    decide
-  rw [hmask i hi]
-  by_cases h3 : i < 3
-  · have hd : decide (3 ≤ i) = false := decide_eq_false (by omega)
-    simp [hd, h3]
-  · have hge : 3 ≤ i := by omega
-    have hd : decide (3 ≤ i) = true := decide_eq_true hge
-    have hlt : ¬ i < 3 := by omega
-    have hi3 : 3 + (i - 3) = i := by omega
-    simp [hd, hlt, hi, hi3]
-
 public theorem align8_bv64 (k : Nat) (hk : k + 7 < 2 ^ 64) :
     (BitVec.ofNat 64 k + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64 = BitVec.ofNat 64 (align8Nat k) := by
   rw [align8_bv64_mask]
@@ -93,7 +76,9 @@ public theorem fdRd32At_take4 (bs : List UInt8) :
 public theorem fd_rd32LE_pos {bs : List UInt8} {pos pos' : Nat} {v : UInt32}
     (h : rd32LE bs pos = some (v, pos')) : pos' = pos + 4 := by
   simp only [rd32LE] at h
-  split at h <;> simp_all
+  split at h
+  · exact (Prod.mk.inj (Option.some.inj h)).2.symm
+  · cases h
 
 private theorem rd32List4_pos {bs : List UInt8} {k pos pos1 : Nat} {acc res : Array UInt32}
     (h : rd32List bs k pos acc = some (res, pos1)) :
@@ -211,7 +196,10 @@ public theorem parseRMap_destruct_some {bs : List UInt8} {I0 L0 L1 : Nat} {rm : 
     parseRMapEntriesAux bs L0 L1 16 #[] = some (rm.entries, 16 + 4 * L1) ∧
     parseRMapPiConstsAux bs I0 rm.piConsts.length (16 + 4 * L1) none [] =
       some (rm.piConsts, bs.length) := by
-  have he : bs.isEmpty = false := by cases bs <;> simp_all
+  have he : bs.isEmpty = false := by
+    cases bs with
+    | nil => exact absurd rfl hne
+    | cons _ _ => rfl
   unfold parseRMap at h
   simp only [he, Bool.false_eq_true, ↓reduceIte] at h
   cases hHdr : rd32List bs 4 0 #[] with
@@ -320,8 +308,7 @@ private theorem parseRMapEntriesAux_at_idx {bs : List UInt8} {L0 k pos posEnd : 
     | none => simp [hrd] at h
     | some p =>
       rcases p with ⟨w, pos'⟩
-      have hp' : pos' = pos + 4 := by
-        simp only [rd32LE] at hrd; split at hrd <;> simp_all
+      have hp' : pos' = pos + 4 := fd_rd32LE_pos hrd
       simp only [hrd] at h
       by_cases hwF : w = rmapFree
       · simp only [beq_iff_eq.mpr hwF, ↓reduceIte] at h
@@ -776,7 +763,7 @@ public theorem fd_emit_latch_gold_lhs {s : FdCtxState} {lnxt0 : List (BitVec 32)
   simp only [hE, Option.some.injEq] at hPair
   rw [← hPair, hl0Eq, hI0, hL0, UInt32.ofBitVec_toBitVec]
   cases hBit : ((w &&& 1) != 0)
-  · have hEq0 : w &&& 1 = 0 := by cases h : (w &&& 1 == 0) <;> simp_all
+  · have hEq0 : w &&& 1 = 0 := by simpa [bne_eq_false_iff_eq] using hBit
     have hz : (w.toBitVec &&& 1#32) = 0#32 := congrArg UInt32.toBitVec hEq0
     simp [hz]
   · have ho : (w.toBitVec &&& 1#32) = 1#32 := by

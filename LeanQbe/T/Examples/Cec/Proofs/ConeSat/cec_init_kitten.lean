@@ -28,7 +28,6 @@ Proves `cec_init_kitten_wp` (`Γ`-parametric `Func.wp` soundness for `cec_init_k
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
@@ -260,16 +259,16 @@ private theorem wp_init_kitten_postWs (Γ : Env)
         (array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
           region ((s.sub_work + 2304#64) + 1152#64)
             ((s.work_end - s.sub_work).toNat - 3456) ⋆
-          P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) x :=
-      sep_cast hx_hdr' (by sep_perm)
+          P ⋆ bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10) ⋆ R)) x := by
+      fperm hx_hdr'
     have hx_a := bytes_to_bytesMem_frame (by decide : kInitCnf10.length ≤ 2 ^ 64) hx_b
     rw [hsub_toNat] at hx_a
     have hx_c : ((bytesMem s.dimacs_buf kInitCnf10 ⋆
         bytesMem (s.dimacs_buf + 10#64) (dimBs.drop 10)) ⋆
         ((array64 s.sub_work hdrExt ⋆ Eq (h.At (s.sub_work + 2304#64)) ⋆
             region ((s.sub_work + 2304#64) + 1152#64)
-              ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆ P ⋆ R)) x :=
-      sep_cast hx_a (by sep_perm)
+              ((s.work_end.toNat - s.sub_work.toNat) - 3456)) ⋆ P ⋆ R)) x := by
+      fperm hx_a
     have hj := bytesMem_join (a := s.dimacs_buf) (p := s.dimacs_buf + 10#64)
       (xs := kInitCnf10) (ys := dimBs.drop 10) rfl
     rw [hj] at hx_c
@@ -289,11 +288,11 @@ private theorem wp_init_kitten_postWs (Γ : Env)
             rename_i m_ret hm_ret
             have hm_sw := hm_unslice
               (P := Eq ((((toCecCtx s).set_kitten_ok 0#32).set_kitten_max_v 0#32).toBytes.At cxPtr))
-              (x := m_ret) (sep_cast hm_ret (by sep_perm))
+              (x := m_ret) (by fperm hm_ret)
             have hm_raw := initWorkspace_to_cecSubWorkRaw (ik_min_3456 hmin_le)
               hsub_fit rfl hext hm_sw
             exact finish_init_kitten_fail Q cxPtr s (kInitCnf10 ++ dimBs.drop 10) R m_ret
-              hdim1 (sep_cast hm_raw (by sep_perm)) hQ
+              hdim1 (by fperm hm_raw) hQ
         · tactic =>
             rename_i m_ret hm_ret
             have hmv_pos : 0 < kittenMaxVars h.scratch_cap.toNat := by
@@ -313,7 +312,7 @@ private theorem wp_init_kitten_postWs (Γ : Env)
                 (BitVec.setWidth 32
                   (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)))).set_kitten_ok
                 1#32).toBytes.At cxPtr))
-              (x := m_ret) (sep_cast hm_ret (by sep_perm))
+              (x := m_ret) (by fperm hm_ret)
             let mv32 : BitVec 32 := BitVec.ofNat 32 (kittenMaxVars h.scratch_cap.toNat)
             have hmv32_toNat : mv32.toNat = kittenMaxVars h.scratch_cap.toNat :=
               ik_mv32_toNat hmv_bd.2.2

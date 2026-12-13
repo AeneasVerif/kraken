@@ -53,22 +53,6 @@ open LeanQbe.T.Examples.Cec.IndInv.Src.IndInv
 
 /-! ## 1. Witness-Arena Unpack, Collapse & `CEC2` Encoding Collapse -/
 
-private abbrev iiPads (s : WcCtxState) : Mem 64 → Prop := wcArenaPads s
-
-private theorem ii_arena_unpack {s : WcCtxState}
-    {lnxt : List (BitVec 32)} {lrst : List UInt8}
-    {bad cons ands : List (BitVec 32)} {val st : List UInt8}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (wcArenaMem s lnxt lrst bad cons ands val st ⋆ R) m) :
-    (wcCtxMem s.work_ptr s ⋆ array (t := i32) s.lnxt lnxt ⋆ bytesMem s.lrst lrst ⋆
-      array (t := i32) s.bad bad ⋆ array (t := i32) s.cons cons ⋆
-      array (t := i32) s.ands ands ⋆ bytesMem s.val val ⋆ bytesMem s.state st ⋆
-      wcArenaPads s ⋆ region (iiTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆ R) m := by
-  unfold wcArenaMem at hm
-  unfold iiTail wcArenaTail wcArenaPads
-  dsimp only at hm ⊢
-  framecalc using hm
-
 private theorem ii_encode_eq {g : Aiger19} {ci : IndInv} {p : CecProb} (hwf : g.Wf)
     (hp : indInvProb g ci = some p) :
     encodeCecProbOf p =
@@ -254,7 +238,9 @@ private theorem parseIndInv_clauses_aux {bs : List UInt8} {L : Nat} {ci : IndInv
     (h : parseIndInv bs L = some ci) :
     parseInvClausesAux bs L ci.clauses.length 16 [] = some (ci.clauses, bs.length) := by
   have hrd {p p' : Nat} {v : UInt32} (hr : rd32LE bs p = some (v, p')) : p' = p + 4 := by
-    unfold rd32LE at hr; split at hr <;> simp_all
+    unfold rd32LE at hr; split at hr
+    · exact (Prod.mk.inj (Option.some.inj hr)).2.symm
+    · cases hr
   unfold parseIndInv at h
   rcases h4 : rd32List bs 4 0 #[] with _ | ⟨hdr, pos0⟩
   · simp [h4] at h
@@ -267,7 +253,8 @@ private theorem parseIndInv_clauses_aux {bs : List UInt8} {L : Nat} {ci : IndInv
     rcases hr2 : rd32LE bs 8 with _ | ⟨_, p3⟩ <;> simp [hr2] at h4
     rcases hrd hr2 with rfl; unfold rd32List at h4
     rcases hr3 : rd32LE bs 12 with _ | ⟨_, p4⟩ <;> simp [hr3] at h4
-    rcases hrd hr3 with rfl; unfold rd32List at h4; simp_all
+    rcases hrd hr3 with rfl; unfold rd32List at h4
+    exact (Prod.mk.inj (Option.some.inj h4)).2.symm
   subst hp0
   split at h
   · rcases hc : parseInvClausesAux bs L (hdr.getD 3 0).toNat 16 [] with _ | ⟨cls, posEnd⟩
@@ -752,7 +739,7 @@ public theorem ii_build_wp (Γ : Env)
                         rcases hMatch2 with ⟨mM, mI, mL, _, mA, _, _, _, _, _, _, mSum⟩; omega
                       have hWFit3 : s3.work_ptr.toNat + s3.work_cap.toNat < 2 ^ 64 := by
                         rw [hs3W, hs3C, hCtxEq]; wnf_omega
-                      have hm3u := ii_arena_unpack
+                      have hm3u := wcArenaMem_unpack
                         (by framecalc using hm3 :
                           (wcArenaMem s3 ln1 lr1 bd1 cn1 an1 vl0 st0 ⋆
                             (bytesMem aigPtr aigBs ⋆ RPre)) m3)
@@ -768,7 +755,8 @@ public theorem ii_build_wp (Γ : Env)
                           bytesMem s3.lrst (wcRstBytes g.base.latchReset) ⋆
                           region (iiTail s3) (s3.work_cap.toNat - wcNeedBytes s3) ⋆
                           RArena) m3 := by
-                        rw [hs3Wp]; dsimp only [RArena, RPre] at hm3u ⊢; framecalc using hm3u
+                        rw [hs3Wp]; dsimp only [RArena, RPre, iiTail] at hm3u ⊢
+                        framecalc using hm3u
                       clear hm3u hm3
                       sym =>
                         fsteps_nogrp

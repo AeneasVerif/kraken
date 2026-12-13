@@ -34,7 +34,6 @@ Proves `cec_write_cone_dimacs_wp` (`Γ`-parametric `Func.wp` soundness for `cec_
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
@@ -635,12 +634,12 @@ private theorem wp_write_dimacs_finish
   have hfit_full : fullBs.length ≤ 2 ^ 64 :=
     hneed_len ▸ Nat.le_trans hcap_dim (Nat.le_trans (Nat.le_of_lt s.dimacs_cap.isLt) (by decide))
   have hret_sub : (s.dimacs_buf + BitVec.ofNat 64 need) - s.dimacs_buf =
-      BitVec.ofNat 64 need := by bv_omega
+      BitVec.ofNat 64 need := by wnf_omega
   have hmfin' : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ bytes s.dimacs_buf fullBs ⋆
       (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R)) mfin :=
-    region_zero_elim (a := pfin) (sep_cast hmfin (by sep_perm))
+    region_zero_elim (a := pfin) (by fperm hmfin)
   have hmfin_bm : (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
       array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
       array (t := i32) s.cone_buf cone ⋆ bytesMem s.dimacs_buf fullBs ⋆
@@ -649,8 +648,8 @@ private theorem wp_write_dimacs_finish
         (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
           array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
           array (t := i32) s.cone_buf cone ⋆
-          (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R))) mfin :=
-      sep_cast hmfin' (by sep_perm)
+          (bytesMem (s.dimacs_buf + BitVec.ofNat 64 need) (dimBs.drop need) ⋆ R))) mfin := by
+      fperm hmfin'
     have hm2 : (bytesMem s.dimacs_buf fullBs ⋆
         (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array64 s.new_aig newW ⋆
           array (t := i32) s.node_to_local n2l ⋆ array (t := i32) s.local_to_node l2n ⋆
@@ -756,7 +755,7 @@ private theorem wp_write_target_ret (Γ : Env)
           prefBs tLit ht_lt
           (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.node_to_local n2l ⋆
             dimTargetRest s newW l2n cone dimBs need R)
-          ml te rfl hp_eq hpf hft (sep_cast hmlT (by sep_perm)) _
+          ml te rfl hp_eq hpf hft (by fperm hmlT) _
           fun m2 hm2 => ?_
         rw [← hneed_tail, ← htail] at hm2
         sym =>
@@ -806,7 +805,7 @@ private theorem wp_write_target_ret (Γ : Env)
           (Eq ((toCecCtx s).toBytes.At cxPtr) ⋆ array (t := i32) s.node_to_local n2l ⋆
             dimTargetRest s newW l2n cone dimBs need R) ml
           e1 e2 e3 e4 rfl rfl rfl rfl hp_eq hpf hft
-          (sep_cast hmlT (by sep_perm)) _ fun m6 hm6 => ?_
+          (by fperm hmlT) _ fun m6 hm6 => ?_
         rw [← hneed_tail, ← htail] at hm6
         sym =>
           fsteps
@@ -994,7 +993,7 @@ private theorem wp_write_gate_loop (Γ : Env)
                   dimGateLoopRest cxPtr s l2n dimBs need R) ml stepBs rfl hp_eq
                 (by rw [hpref_next, List.length_append]
                     exact dim_pref_fit_step hpref_add_le hcap_dim hdim_fit)
-                (sep_cast hml (by sep_perm)) _ fun m_step hm_step => ?_
+                (by fperm hml) _ fun m_step hm_step => ?_
               sym =>
                 fsteps
                 · tactic => rw [hi1]; exact Nat.sub_succ_lt_self nCone.toNat i.toNat hi_lt
@@ -1013,7 +1012,7 @@ private theorem wp_write_gate_loop (Γ : Env)
           unfold dimGateLoopRest at hml
           exact wp_write_target_ret Γ hWriteLit hWriteEnd hneed_len hcap_dim
             hdim_fit hdim_len hfull_eq_gate hparse_full hmap_lhs hmap_rhs
-            hlhs_ge2 hp_eq hpref_le (sep_cast hml (by sep_perm)) hQ
+            hlhs_ge2 hp_eq hpref_le (by fperm hml) hQ
 
 /-- WP soundness proof for `cec_write_cone_dimacs` against `cecWriteConeDimacsSpec`. -/
 public theorem cec_write_cone_dimacs_wp (Γ : Env)

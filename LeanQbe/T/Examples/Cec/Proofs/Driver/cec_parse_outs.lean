@@ -23,7 +23,6 @@ import LeanQbe.T.Logic.Arith
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.Driver
@@ -163,7 +162,7 @@ public theorem wp_cec_next_u32_step {Γ : Env}
     have hstr1 : StreamReadable s1.prob_ptr s1.pos_ptr s1.prob_end probBs :=
       ⟨by change s.prob_ptr.toNat ≤ s1.pos_ptr.toNat; rw [hp4]; have := hstr.1; omega,
        by change s1.pos_ptr.toNat ≤ s.prob_end.toNat; rw [hp4]; omega, hstr.2.2⟩
-    exact hOk s1 m1 rfl hsEq1 hrem.2 hstr1 (sep_cast hm1 (by sep_perm))
+    exact hOk s1 m1 rfl hsEq1 hrem.2 hstr1 (by fperm hm1)
   · simp only [hrem, ↓reduceIte]
     exact hFail (by rw [cecCtxMem_eq_At]; fperm hm)
 

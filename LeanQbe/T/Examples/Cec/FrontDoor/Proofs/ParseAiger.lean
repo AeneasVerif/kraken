@@ -25,7 +25,6 @@ Proves `fd_parse_aig_hdr_wp`, `fd_remap_gold_lit_wp`, `fd_remap_impl_lit_wp`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -46,13 +45,6 @@ private theorem u32_ofBV_toNat (x : BitVec 32) : (UInt32.ofBitVec x).toNat = x.t
 
 private theorem bv32_lsr1_toNat (l : BitVec 32) : (l >>> 1#32).toNat = l.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv32_two_mul_add1_toNat {a b : BitVec 32} (h : a.toNat + 1 + b.toNat < 2 ^ 31) :
-    (2 * (a + 1 + b)).toNat = 2 * (a.toNat + 1 + b.toNat) := by
-  have hv : (2 : BitVec 32) * (a + 1 + b) = BitVec.ofNat 32 (2 * (a.toNat + 1 + b.toNat)) := by
-    change 2#32 * (a + 1#32 + b) = _
-    simp [BitVec.ofNat_mul, BitVec.ofNat_add]
-  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem bv_xor_u32 (a : UInt32) (l : BitVec 32) :
     (a ^^^ (UInt32.ofBitVec l &&& 1)).toBitVec = a.toBitVec ^^^ (l &&& 1) := by
@@ -90,18 +82,6 @@ private theorem u32_ofNat_bv_eq (x : BitVec 32) (n : Nat) (_hn : n < 2 ^ 32) (h 
   apply BitVec.eq_of_toNat_eq
   simpa [UInt32.toNat_ofNat', Nat.mod_eq_of_lt _hn] using h
 
-private theorem bv64_setWidth32_toNat (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat :=
-  (BitVec.toNat_setWidth 64 x).trans (Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide)))
-
-private theorem bv64_sum3_u32_toNat (I L A : BitVec 32) :
-    (BitVec.setWidth 64 I + BitVec.setWidth 64 L + BitVec.setWidth 64 A).toNat =
-      I.toNat + L.toNat + A.toNat := by
-  have hI := I.isLt; have hL := L.isLt; have hA := A.isLt
-  rw [BitVec.toNat_add, BitVec.toNat_add, bv64_setWidth32_toNat,
-    bv64_setWidth32_toNat, bv64_setWidth32_toNat,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-
 private theorem aig_hdr_check_iff (M I L A : BitVec 32) :
     (¬ 0x03FFFFFE#32 < M ∧
       BitVec.setWidth 64 M =
@@ -120,10 +100,6 @@ private theorem aig_hdr_check_iff (M I L A : BitVec 32) :
     apply BitVec.eq_of_toNat_eq
     rw [bv64_setWidth32_toNat, bv64_sum3_u32_toNat]
     exact heq
-
-private theorem bind_some {α β : Type} {x : α} {o : Option α}
-    (h : o = some x) (f : α → Option β) : (o >>= f) = f x := by
-  rw [h]; rfl
 
 private theorem parseAigerHdr_of_steps {bs : List UInt8}
     {p0 p1 p2 p3 pM p4 pI p5 pL p6 pO p7 pA p8 : Nat}
@@ -155,14 +131,6 @@ private theorem parseAigerHdr_of_steps {bs : List UInt8}
       (decide (vM.toNat ≤ aigerMaxM) && vM.toNat == vI.toNat + vL.toNat + vA.toNat) = true := by
     rw [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq]; exact ⟨hLe, hSum⟩
   rw [hCond]; rfl
-
-private theorem toFdCtx_set_hdr0 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p8 : BitVec 64) :
-    ((((((toFdCtx s).set_M0 vM).set_I0 vI).set_L0 vL).set_O0 vO).set_A0 vA).set_pos0 p8 =
-      toFdCtx { s with M0 := vM, I0 := vI, L0 := vL, O0 := vO, A0 := vA, pos0 := p8 } := rfl
-
-private theorem toFdCtx_set_hdr1 (s : FdCtxState) (vM vI vL vO vA : BitVec 32) (p8 : BitVec 64) :
-    ((((((toFdCtx s).set_M1 vM).set_I1 vI).set_L1 vL).set_O1 vO).set_A1 vA).set_pos1 p8 =
-      toFdCtx { s with M1 := vM, I1 := vI, L1 := vL, O1 := vO, A1 := vA, pos1 := p8 } := rfl
 
 private theorem wp_hdr_pch (Γ : Env) (hPch : Γ.Has "fd_pch" fdPchSpec)
     {ret : List Ty} {Q : Post ret} {X : XPost} {b n : BitVec 64} {pArg : Arg Val i64}
@@ -748,8 +716,6 @@ private theorem u8_eq_of_zext_nat {b : UInt8} {k : Nat} (hk : k < 256)
     Nat.mod_eq_of_lt (by omega : b.toNat < 2 ^ 32),
     Nat.mod_eq_of_lt (by omega : k < 2 ^ 32)] at h32
   simpa [UInt8.toNat_ofNat', Nat.mod_eq_of_lt hk] using h32
-
-private theorem fd_maxlit_lt32 {x : Nat} (h : x ≤ 0x03FFFFFE) : 2 * x + 1 < 2 ^ 32 := by omega
 
 private theorem fd_latch_sum_lt {M I L A idx : Nat}
     (hMax : M ≤ 0x03FFFFFE) (hEq : M = I + L + A) (hIdx : idx < L) :

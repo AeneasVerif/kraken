@@ -93,13 +93,12 @@ theorem exists_parseElabToMiterMap_of_check {elabBs origBs mapBs : List UInt8}
   have hLen24 : ¬ mapBs.length < 24 := by
     simp only [Bool.or_eq_true, decide_eq_true_eq, not_or] at hLenOk
     exact hLenOk.2
-  have hMagVer : (rdWord mapBs 0 != emapMagic || rdWord mapBs 1 != emapVersion) = false := by
-    cases h : (rdWord mapBs 0 != emapMagic || rdWord mapBs 1 != emapVersion) <;> simp_all
+  have hMagVer : (rdWord mapBs 0 != emapMagic || rdWord mapBs 1 != emapVersion) = false :=
+    Bool.eq_false_iff.mpr hMapMag
   have hTotEq : (mapBs.length != 4 * emapTotalWords (rdWord mapBs 2) (rdWord mapBs 3)
       (rdWord mapBs 4) (rdWord mapBs 5)) = false := by
     simp only [Bool.or_eq_true, not_or] at hMapLen
-    cases h : (mapBs.length != 4 * emapTotalWords (rdWord mapBs 2) (rdWord mapBs 3)
-      (rdWord mapBs 4) (rdWord mapBs 5)) <;> simp_all
+    exact Bool.eq_false_iff.mpr hMapLen.1.1.1.1
   let nPi := rdWord mapBs 2; let nFlop := rdWord mapBs 3
   let nConnPo := rdWord mapBs 4; let nAnd := rdWord mapBs 5
   let em : ElabToMiterMap :=

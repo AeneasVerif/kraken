@@ -73,7 +73,7 @@ end Defs
 
 public section
 
-private theorem nat_two_mul_or_mod2 (v m : Nat) :
+theorem nat_two_mul_or_mod2 (v m : Nat) :
     (2 * v) ||| (m % 2) = 2 * v + m % 2 := by
   apply Nat.eq_of_testBit_eq
   intro i
