@@ -91,9 +91,6 @@ public theorem float64Add_rb64_kernelTemplateExact :
   obtain ⟨hent, hrb⟩ := hpair
   obtain ⟨hfn', hany⟩ :=
     checkFloat64CanonRB64_avm_returns_any hwf hrb (s.frame.getD 0 0) (s.frame.getD 1 0) s.mem []
-  have hcanon : checkFloat64Canon P fnIdx .add = true := by
-    simp only [checkFloat64Canon, checkF64uAddCanon, Bool.or_eq_true]
-    exact Or.inr hrb
   obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonRB64_sound hrb
   obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ := checkF64uAddCanonWithRB64_slot hwith (k := 0) (by decide)
   have hto0 : (fnMap[0]'hm0).toNat = fnIdx := by
@@ -157,7 +154,7 @@ public theorem float64Mul_rb64_kernelTemplateExact :
   | .add => 5
   | .mul => 11
 
-/-- Unified (legacy FI + RB64) top-level AVM soundness for `Float64Op` at any entry PC passing
+/-- Unified RB64 top-level AVM soundness for `Float64Op` at any entry PC passing
 `checkFloat64AtPc` (`<= std3`). -/
 public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
     KernelTemplateExactTop (checkFloat64AtPc op) 1 (float64NumSlots op) (float64AvmSpec op) := by
@@ -179,37 +176,21 @@ public theorem float64_unified_kernelTemplateExact (op : Float64Op) :
     obtain ⟨hfn', hany⟩ :=
       checkFloat64Canon_avm_returns_any hwf hcan (s.frame.getD 0 0) (s.frame.getD 1 0) s.mem []
     have hns : (P.fns[fnIdx]'hfn').numSlots.toNat = float64NumSlots op := by
-      rcases checkFloat64Canon_cases hcan with hLeg | hRB
-      · cases op with
-        | add =>
-          obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonLegacy_sound hLeg
-          obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
-            checkF64uAddCanonWith_slot hwith (k := 0) (by decide)
-          have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
-            simp only [toNat0 fnMap hm0 h65 h0]
-          rw [← hEq, hNs0]; decide
-        | mul =>
-          obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uMulCanonLegacy_sound hLeg
-          obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
-            checkF64uMulCanonWith_slot hwith (k := 0) (by decide)
-          have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
-            simp only [toNat0 fnMap hm0 h65 h0]
-          rw [← hEq, hNs0]; decide
-      · cases op with
-        | add =>
-          obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonRB64_sound hRB
-          obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
-            checkF64uAddCanonWithRB64_slot hwith (k := 0) (by decide)
-          have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
-            simp only [toNat0 fnMap hm0 h65 h0]
-          rw [← hEq, hNs0]; decide
-        | mul =>
-          obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uMulCanonRB64_sound hRB
-          obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
-            checkF64uMulCanonWithRB64_slot hwith (k := 0) (by decide)
-          have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
-            simp only [toNat0 fnMap hm0 h65 h0]
-          rw [← hEq, hNs0]; decide
+      cases op with
+      | add =>
+        obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uAddCanonRB64_sound hcan
+        obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
+          checkF64uAddCanonWithRB64_slot hwith (k := 0) (by decide)
+        have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
+          simp only [toNat0 fnMap hm0 h65 h0]
+        rw [← hEq, hNs0]; decide
+      | mul =>
+        obtain ⟨_, fnMap, h65, _, h0, hwith, _, _⟩ := checkF64uMulCanonRB64_sound hcan
+        obtain ⟨hm0, hf0, _, _, hNs0, _, _⟩ :=
+          checkF64uMulCanonWithRB64_slot hwith (k := 0) (by decide)
+        have hEq : P.fns[(fnMap[0]'hm0).toNat]'hf0 = P.fns[fnIdx]'hfn' := by
+          simp only [toNat0 fnMap hm0 h65 h0]
+        rw [← hEq, hNs0]; decide
     exact ⟨hfn', hany s.frame (hlen.trans hns.symm) rfl rfl⟩
   obtain ⟨hfn', k, _, hkRun⟩ := hret
   unfold float64AvmSpec at hspec

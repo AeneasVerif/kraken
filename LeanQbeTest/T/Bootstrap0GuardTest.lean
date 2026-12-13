@@ -192,6 +192,7 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
   let strictRoots :=
     [ "LeanQbe/T/Examples/LeanKernel"
     , "LeanQbe/T/FastInterp"
+    , "LeanQbe/T/LeanLCNF"
     , "LeanQbe/T/Native"
     , "LeanQbe/Claims" ]
   let mut cache : Std.HashMap String (List String) := {}
@@ -220,7 +221,7 @@ private partial def checkTransitiveQuarantine : MetaM Unit := do
         throwError "{fp}: forbidden direct Bootstrap0 import(s): {badDirect}"
       strictSeeds := strictSeeds.push mod
 
-  -- 4. Full BFS transitive closure check across all 4 strict roots + `LeanLCNF.Splice`.
+  -- 4. Full BFS transitive closure check across all 5 strict roots.
   let mut visitedStrict : Std.HashSet String := {}
   let mut queueStrict : List String := strictSeeds.toList
   while !queueStrict.isEmpty do

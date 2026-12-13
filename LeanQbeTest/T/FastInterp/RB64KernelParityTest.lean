@@ -12,7 +12,6 @@ import LeanQbe.T.FastInterp.Pack64
 import LeanQbe.T.FastInterp.Pack64Closure
 import LeanQbe.T.FastInterp.Pack64Float64
 import LeanQbe.T.FastInterp.Pack64Float64RB64
-import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
 import LeanQbe.T.FastInterp.Pack64Float64Lemmas
 import LeanQbe.T.FastInterp.AddMulKernel
@@ -66,7 +65,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0BigNum
 Validates exact kernel-template parity for the production RB64 pipeline
 (`QbeToRB64.compileModulePar ≫ RB64.compileVMPar`) against post-FI-ROAD-6b `Pack64.checkPacked`
 (`verifySuperDead`):
-1. Compile-time `<= std3` axiom audits across `Pack64Float64RB64`, `Pack64Float64LegacyLemmas`,
+1. Compile-time `<= std3` axiom audits across `Pack64Float64RB64`,
    `Pack64Float64RB64Lemmas`, `Pack64Float64Lemmas`, `Pack64NatGcd*`, and `RB64.KernelParityLemmas`.
 2. `Float64` (`subop = 8`) RB64 exact-template hits, tamper rejection, and bit-exact `AVM.run`
    parity across IEEE-754 edge cases (`f64u_add` & `f64u_mul`).
@@ -96,9 +95,7 @@ open LeanQbe.T.LeanLCNF
 
 #assert_std3 LeanQbe.T.FastInterp.checkF64uAddCanonRB64_sound
 #assert_std3 LeanQbe.T.FastInterp.checkF64uMulCanonRB64_sound
-#assert_std3 LeanQbe.T.FastInterp.checkFloat64Canon_cases
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64Canon_meta
-#assert_std3 LeanQbe.T.FastInterp.checkFloat64CanonLegacy_avm_returns_any
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_returns_any
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64CanonRB64_avm_exact
 #assert_std3 LeanQbe.T.FastInterp.checkFloat64Canon_avm_exact

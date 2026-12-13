@@ -5,7 +5,7 @@ import LeanQbe.T.LeanLCNF.Sem.Tactic
 public import LeanQbe.T.LeanLCNF.LcnfC0Full
 import LeanQbe.T.LeanLCNF.LcnfC0Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
-import LeanQbe.T.Bootstrap0.Splice0
+import LeanQbe.T.LeanLCNF.Splice
 public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Amd64.TargLemmas
 import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds
@@ -23,7 +23,7 @@ meta import LeanQbe.T.LeanLCNF.LcnfC0Full
 meta import LeanQbe.T.LeanLCNF.LcnfC0LinkKit
 meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 meta import LeanQbe.T.FlatInterp
-meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.LeanLCNF.Splice
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.Amd64.LcnfC0FullCertX64Bounds

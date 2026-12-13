@@ -8,10 +8,10 @@ import LeanQbe.T.LeanLCNF.LcnfC0ArrayDemo
 import LeanQbe.T.LeanLCNF.LcnfC0RecDemo
 import LeanQbe.T.LeanLCNF.LcnfC0TreeDemo
 import LeanQbe.T.LeanLCNF.LcnfC0MutRecDemo
-import LeanQbe.T.Bootstrap0.Splice0
+import LeanQbe.T.LeanLCNF.Splice
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.LeanLCNF.Lower1
-meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.LeanLCNF.Splice
 
 /-!
 # Shard L1 Verification: Total Kernel-Reducible Lowering, `_lower` Theorems, and `LExprSem`

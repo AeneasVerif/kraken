@@ -5,7 +5,7 @@ import LeanQbeTest.T.Common.AxiomAudit
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.BasicElab
 meta import LeanQbe.T.LeanLCNF.Lower1
-meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.LeanLCNF.Splice
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!

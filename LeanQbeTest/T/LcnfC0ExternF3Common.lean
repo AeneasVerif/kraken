@@ -6,7 +6,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.LeanLCNF.C0Extern
 meta import LeanQbe.T.LeanLCNF.C0ExternElab
-meta import LeanQbe.T.Bootstrap0.Splice0
+meta import LeanQbe.T.LeanLCNF.Splice
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!

@@ -378,7 +378,7 @@ public theorem checkFloat64CanonRB64_avm_exact {P : Prog} {fnIdx : Nat} {op : Fl
   obtain ⟨hfn, hany⟩ := checkFloat64CanonRB64_avm_returns_any hwf hchk a b m []
   have hge2 : 2 ≤ (P.fns[fnIdx]'hfn).numSlots.toNat := by
     have hcanon : checkFloat64Canon P fnIdx op = true := by
-      cases op <;> exact (Bool.or_eq_true _ _).mpr (Or.inr hchk)
+      cases op <;> exact hchk
     obtain ⟨_, _, _, _, _, hge, _, _, _⟩ := checkFloat64Canon_meta hcanon
     exact hge
   have hret := hany (AVM.initFrame (P.fns[fnIdx]'hfn).numSlots.toNat [a, b])

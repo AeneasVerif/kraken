@@ -295,12 +295,6 @@ public theorem u32_add_ofNat (e : UInt32) (n : Nat) (h : e.toNat + n < 2 ^ 32) :
 
 /-! ## 2. Shared Exact Symbolic Verification of `f64u_msb64` -/
 
-public theorem f64uMsb64Canon_size : f64uMsb64Canon.size = 30 := rfl
-public theorem f64uRoundPackCanon_size (msbSlot : UInt32) :
-    (f64uRoundPackCanon msbSlot).size = 66 := rfl
-public theorem f64uAddSlowCanon_size : f64uAddSlowCanon.size = 44 := rfl
-public theorem f64uAddCanon0_size : f64uAddCanon0.size = 56 := rfl
-public theorem f64uMulCanon0_size : f64uMulCanon0.size = 115 := rfl
 public theorem f64uMsb64CanonRB64_size : f64uMsb64CanonRB64.size = 30 := rfl
 public theorem f64uRoundPackCanonRB64_size (msbSlot : UInt32) :
     (f64uRoundPackCanonRB64 msbSlot).size = 65 := rfl
@@ -429,10 +423,9 @@ syntax "f64_lt_size" : tactic
 macro_rules
   | `(tactic| f64_lt_size) =>
     `(tactic| (
-      try simp only [f64uMsb64Canon_size, f64uRoundPackCanon_size, f64uAddSlowCanon_size,
-        f64uAddCanon0_size, f64uMulCanon0_size, f64uMsb64CanonRB64_size,
-        f64uRoundPackCanonRB64_size, f64uAddSlowCanonRB64_size, f64uAddCanon0RB64_size,
-        f64uMulCanon0RB64_size, f64uRoundPackHeadCanon_size, f64uAddSlowHeadCanon_size,
+      try simp only [f64uMsb64CanonRB64_size, f64uRoundPackCanonRB64_size,
+        f64uAddSlowCanonRB64_size, f64uAddCanon0RB64_size, f64uMulCanon0RB64_size,
+        f64uRoundPackHeadCanon_size, f64uAddSlowHeadCanon_size,
         f64uAddHeadCanon_size, f64uMulHeadCanon_size]
       decide))
 
@@ -904,44 +897,6 @@ public theorem f64uRoundPack_tail_common {P : Prog} {e : UInt32} {fnMap : Array 
     f64_br_ge hseg 26 hbd [bne_of_beq_false he1f]
     exact h40 _ _ _ _
 
-private theorem f64uRoundPack0_shift1 :
-    ∀ k : Fin 39,
-      (f64uRoundPackCanon 0)[27 + k.val]'(by rw [f64uRoundPackCanon_size]; omega) =
-        relocInstr 1 ((f64uRoundPackCanonRB64 0)[26 + k.val]'(by
-          rw [f64uRoundPackCanonRB64_size]; omega)) := by
-  decide
-
-public theorem f64uRoundPack_tail_legacy {P : Prog} {e : UInt32} {fnMap : Array UInt32}
-    {msbSlot : UInt32}
-    (hbd : e.toNat + 66 < 2 ^ 32)
-    (hseg : ∀ i (hi : i < (f64uRoundPackCanon msbSlot).size),
-      P.code[e.toNat + i]? = some (relocCallInstr e fnMap ((f64uRoundPackCanon msbSlot)[i]'hi)))
-    (exp sig v2 v3 v4 v5 : UInt64) (m : Mem 64) (stk : List AVM.SavedFrame) :
-    AvmReturns P ⟨e.toNat + 27, [exp, sig, v2, v3, v4, v5], 1, m, stk⟩
-      (f64uRoundPackTailVal exp sig) m := by
-  have he1 : (e + 1).toNat = e.toNat + 1 := u32_add_ofNat e 1 (by omega)
-  have hseg' : ∀ i (hi : i < (f64uRoundPackCanonRB64 0).size), 26 ≤ i →
-      P.code[(e + 1).toNat + i]? =
-        some (relocCallInstr (e + 1) fnMap ((f64uRoundPackCanonRB64 0)[i]'hi)) := by
-    intro i hi hge
-    have hi0 := hi; rw [f64uRoundPackCanonRB64_size] at hi0
-    have hiL : i + 1 < (f64uRoundPackCanon msbSlot).size := by
-      rw [f64uRoundPackCanon_size]; omega
-    have hiL0 : i + 1 < (f64uRoundPackCanon 0).size := by
-      rw [f64uRoundPackCanon_size]; omega
-    have hdrop : (f64uRoundPackCanon msbSlot)[i + 1]'hiL = (f64uRoundPackCanon 0)[i + 1]'hiL0 :=
-      array_getElem_of_drop_eq (a := f64uRoundPackCanon msbSlot) (b := f64uRoundPackCanon 0)
-        (k := 27) rfl rfl (i + 1) (by omega) hiL0
-    have hsh := f64uRoundPack0_shift1 ⟨i - 26, by omega⟩
-    have hidx1 : 27 + (i - 26) = i + 1 := by omega
-    have hidx2 : 26 + (i - 26) = i := by omega
-    simp only [hidx1, hidx2] at hsh
-    rw [he1, show e.toNat + 1 + i = e.toNat + (i + 1) by omega, hseg (i + 1) hiL, hdrop, hsh,
-      relocCallInstr_relocInstr]
-  simpa only [he1, Nat.add_assoc] using
-    f64uRoundPack_tail_common (e := e + 1) (fnMap := fnMap) (by rw [he1]; omega) hseg'
-      exp sig v2 v3 v4 v5 m stk
-
 public theorem f64uRoundPack_tail_rb64 {P : Prog} {e : UInt32} {fnMap : Array UInt32}
     {msbSlot : UInt32}
     (hbd : e.toNat + 65 < 2 ^ 32)
@@ -1056,13 +1011,6 @@ public theorem avm_call2_6_ret_ge {P : Prog} {e eCallee : UInt32} {fnMap : Array
     simpa only [Nat.add_assoc] using
       avm_ret_at_ge (v := res) hseg (i + 1) hi1 (Nat.le_succ_of_le hlb) hret rfl
 
-private theorem f64uAddSlow_shift1 :
-    ∀ k : Fin 15,
-      f64uAddSlowCanon[29 + k.val]'(by rw [f64uAddSlowCanon_size]; omega) =
-        relocInstr 1 (f64uAddSlowCanonRB64[28 + k.val]'(by
-          rw [f64uAddSlowCanonRB64_size]; omega)) := by
-  decide
-
 public theorem f64uAddSlow_tail_common {P : Prog} {e eRp : UInt32} {fnMap : Array UInt32}
     {rpInfo : FnInfo} {m : Mem 64}
     (hbd : e.toNat + 43 < 2 ^ 32)
@@ -1103,39 +1051,6 @@ public theorem f64uAddSlow_tail_common {P : Prog} {e eRp : UInt32} {fnMap : Arra
       hrpFn hrpMeta ?_
     simp only [u16_1, List.getD_cons_zero, List.getD_cons_succ, Nat.reduceAdd]
     exact hrpExact dea (ma + sb) _
-
-public theorem f64uAddSlow_tail_legacy {P : Prog} {e eRp : UInt32} {fnMap : Array UInt32}
-    {rpInfo : FnInfo} {m : Mem 64}
-    (hbd : e.toNat + 44 < 2 ^ 32)
-    (hseg : ∀ i (hi : i < f64uAddSlowCanon.size),
-      P.code[e.toNat + i]? = some (relocCallInstr e fnMap (f64uAddSlowCanon[i]'hi)))
-    (hrpFn : P.fns[(fnMap.getD 2 2).toNat]? = some rpInfo)
-    (hrpMeta : rpInfo.entry = eRp ∧ rpInfo.arity = 2 ∧ rpInfo.retCount = 1 ∧ rpInfo.numSlots = 6)
-    (hrpExact : ∀ exp sig : UInt64, ∀ stk' : List AVM.SavedFrame,
-      AvmReturns P ⟨eRp.toNat, [exp, sig, 0, 0, 0, 0], 1, m, stk'⟩ (f64uRoundPack exp sig) m)
-    (ea dea ma sb a2 a3 a6 a7 : UInt64) (stk : List AVM.SavedFrame) :
-    AvmReturns P ⟨e.toNat + 29,
-      [sb, dea, a2, a3, if (ea == 0) = true then 1 else 0, ma, a6, a7], 1, m, stk⟩
-      (let sum := ma + sb
-       if ea == 0 then
-         if 36028797018963968 ≤ sum then f64uRoundPack 1 sum else sum >>> 3
-       else f64uRoundPack dea sum) m := by
-  have he1 : (e + 1).toNat = e.toNat + 1 := u32_add_ofNat e 1 (by omega)
-  have hseg' : ∀ i (hi : i < f64uAddSlowCanonRB64.size), 28 ≤ i →
-      P.code[(e + 1).toNat + i]? =
-        some (relocCallInstr (e + 1) fnMap (f64uAddSlowCanonRB64[i]'hi)) := by
-    intro i hi hge
-    have hi0 := hi; rw [f64uAddSlowCanonRB64_size] at hi0
-    have hiL : i + 1 < f64uAddSlowCanon.size := by rw [f64uAddSlowCanon_size]; omega
-    have hsh := f64uAddSlow_shift1 ⟨i - 28, by omega⟩
-    have hidx1 : 29 + (i - 28) = i + 1 := by omega
-    have hidx2 : 28 + (i - 28) = i := by omega
-    simp only [hidx1, hidx2] at hsh
-    rw [he1, show e.toNat + 1 + i = e.toNat + (i + 1) by omega, hseg (i + 1) hiL, hsh,
-      relocCallInstr_relocInstr]
-  simpa only [he1, Nat.add_assoc] using
-    f64uAddSlow_tail_common (e := e + 1) (by rw [he1]; omega) hseg' hrpFn hrpMeta hrpExact
-      ea dea ma sb a2 a3 a6 a7 stk
 
 public theorem f64uAddSlow_head_common {P : Prog} {e : UInt32} {fnMap : Array UInt32}
     {t0 t1 t7 t20 t21 : UInt32}

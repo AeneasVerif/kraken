@@ -15,7 +15,6 @@ public import LeanQbe.T.FastInterp.Pack64KernelBridge
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.FastInterp.MemLemmas
-import LeanQbe.T.FastInterp.Pack64Float64LegacyLemmas
 import LeanQbe.T.FastInterp.Pack64Float64RB64Lemmas
 
 /-!
@@ -33,7 +32,7 @@ namespace LeanQbe.T.FastInterp
 
 open LeanQbe.T LeanQbe.T.Native
 
-/-! ## 1–4. Unified Legacy + RB64 Relocation-Invariant `AVM.run` Exactness -/
+/-! ## 1–4. RB64 Relocation-Invariant `AVM.run` Exactness -/
 
 public theorem checkFloat64Canon_avm_returns_any {P : Prog} {fnIdx : Nat} {op : Float64Op}
     (hwf : Prog.wf P = true) (hchk : checkFloat64Canon P fnIdx op = true)
@@ -42,10 +41,8 @@ public theorem checkFloat64Canon_avm_returns_any {P : Prog} {fnIdx : Nat} {op : 
       ∀ (f0 : List UInt64),
         f0.length = (P.fns[fnIdx]'hfn).numSlots.toNat →
         f0.getD 0 0 = a → f0.getD 1 0 = b →
-        AvmReturns P ⟨(P.fns[fnIdx]'hfn).entry.toNat, f0, 1, m, stk⟩ (op.eval a b) m := by
-  rcases checkFloat64Canon_cases hchk with hLeg | hRB
-  · exact checkFloat64CanonLegacy_avm_returns_any hwf hLeg a b m stk
-  · exact checkFloat64CanonRB64_avm_returns_any hwf hRB a b m stk
+        AvmReturns P ⟨(P.fns[fnIdx]'hfn).entry.toNat, f0, 1, m, stk⟩ (op.eval a b) m :=
+  checkFloat64CanonRB64_avm_returns_any hwf hchk a b m stk
 
 private theorem checkFloat64Canon_avm_returns {P : Prog} {fnIdx : Nat} {op : Float64Op}
     (hwf : Prog.wf P = true) (hchk : checkFloat64Canon P fnIdx op = true)
