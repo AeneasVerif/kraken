@@ -78,8 +78,11 @@ private theorem envStep_rd_cases (e : Bao1xBusEnvState) (out : CrossbarRdOut.qty
       e'.extMem = e.extMem) ∧
     (e.rValid = 1#1 → e.rRem = 0#8 → qvec3Get qget(out.mRready) ⟨2, by decide⟩ = 1#1 →
       qget(_m2.valid) = 0#1 → e'.rValid = 0#1 ∧ e'.extMem = e.extMem) := by
-  refine ⟨fun h1 h2 => ?_, fun h1 h2 => ?_, fun h1 h2 => ?_, fun h1 h2 h3 h4 => ?_⟩ <;>
-    simp_all [rdBusCmd, Bao1xBusEnvState.step, quartz_simp]
+  dsimp only [rdBusCmd, Bao1xBusEnvState.step]
+  generalize qget((qvec3Get qget(out.mAr.ports) ⟨2, by decide⟩) .valid) = mv
+  generalize qvec3Get qget(out.mRready) ⟨2, by decide⟩ = rr
+  refine ⟨fun h1 h2 => by simp [h1, h2], fun h1 h2 => by simp [h1, h2],
+          fun h1 h2 => by simp [h1, h2], fun h1 h2 h3 h4 => by simp [h1, h2, h3, h4]⟩
 
 private theorem envStep_wr_cases (e : Bao1xBusEnvState) (out : CrossbarWrOut.qtype.interp) :
     let _aw := qvec3Get qget(out.mAw.ports) ⟨2, by decide⟩
@@ -100,9 +103,15 @@ private theorem envStep_wr_cases (e : Bao1xBusEnvState) (out : CrossbarWrOut.qty
     (e.awPending = false → e.bValid = 1#1 → qget(_aw.valid) = 0#1 → qget(_w.valid) = 0#1 →
       qvec3Get qget(out.mWb.bready) ⟨2, by decide⟩ = 1#1 →
       e'.awPending = false ∧ e'.bValid = 0#1 ∧ e'.extMem = e.extMem) := by
-  refine ⟨fun h1 h2 h3 h4 => ?_, fun h1 h2 h3 h4 => ?_, fun h1 h2 h3 => ?_,
-          fun h1 h2 h3 h4 h5 => ?_, fun h1 h2 h3 h4 h5 => ?_⟩ <;>
-    simp_all [wrBusCmd, Bao1xBusEnvState.step, quartz_simp]
+  dsimp only [wrBusCmd, Bao1xBusEnvState.step]
+  generalize qget((qvec3Get qget(out.mAw.ports) ⟨2, by decide⟩) .valid) = awv
+  generalize qget((qvec3Get qget(out.mWb.w) ⟨2, by decide⟩) .valid) = wv
+  generalize qvec3Get qget(out.mWb.bready) ⟨2, by decide⟩ = br
+  refine ⟨fun h1 h2 h3 h4 => by simp [h1, h2, h3, h4],
+          fun h1 h2 h3 h4 => by simp [h1, h2, h3, h4],
+          fun h1 h2 h3 => by simp [h1, h2, h3],
+          fun h1 h2 h3 h4 h5 => by simp [h1, h2, h3, h4, h5],
+          fun h1 h2 h3 h4 h5 => by simp [h1, h2, h3, h4, h5]⟩
 
 private theorem mkAddrSt_projs (st sa ma : BitVec 1) (ms : AxiAperture.qtype.interp)
     (dec rc : BitVec 1) (tc : BitVec 5) (t0id : BitVec 1) (t0m : AxiAperture.qtype.interp)

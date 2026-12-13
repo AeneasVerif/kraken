@@ -38,10 +38,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 
 /-! ## 1. BitVec, Byte-Extraction & Unmasked SRAM Helpers -/
 
-private theorem bv_append_toNat {m n : Nat} (x : BitVec m) (y : BitVec n) :
-    (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
-  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
-
 private theorem bv_readWord32_byte_eq (mem : PhysMem) (addr : BitVec 32) (j : Fin 4) :
     (mem.readWord32 addr).extractLsb' (8 * j.val) 8 = mem (addr + BitVec.ofNat 32 j.val) := by
   rcases j with ⟨jv, hj⟩; match jv, hj with
@@ -75,7 +71,8 @@ private theorem bv_lineAddr_add_beat (lineAddr : BitVec 27) (b : Fin 4) :
     BitVec.cast (by decide : 27 + 5 = 32) (lineAddr ++ 0#5) + BitVec.ofNat 32 (8 * b.val) =
       BitVec.cast (by decide : 27 + 2 + 3 = 32) ((lineAddr ++ BitVec.ofNat 2 b.val) ++ 0#3) := by
   apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_cast, bv_append_toNat, BitVec.toNat_ofNat]
+  simp only [BitVec.toNat_add, BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat,
+    BitVec.toNat_ofNat]
   have hl := lineAddr.isLt; have hb := b.isLt; omega
 private theorem bv_lineAddr_split (lineAddr : BitVec 27) (beat : BitVec 2) :
     BitVec.cast (by decide : 20 + 7 + 2 + 3 = 32)
@@ -93,8 +90,9 @@ private theorem bv_wordAlign32_from_bank64 (ppn : BitVec 20) (pageOff : BitVec 1
     wordAlign32 decAddr + BitVec.ofNat 32 j.val =
       addr64 + BitVec.ofNat 32 ((if wh = 1#1 then 4 else 0) + j.val) := by
   dsimp only; apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, wordAlign32_toNat, BitVec.toNat_cast, bv_append_toNat,
-    BitVec.extractLsb'_toNat, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
+  simp only [BitVec.toNat_add, wordAlign32_toNat, BitVec.toNat_cast,
+    Rv32DatapathRef.bv_append_toNat, BitVec.extractLsb'_toNat, BitVec.toNat_ofNat,
+    Nat.shiftRight_eq_div_pow]
   have hpp := ppn.isLt; have hpo := pageOff.isLt; have hj := j.isLt
   have hwh : pageOff.extractLsb' 2 1 = 1#1 ↔ (pageOff.toNat / 4) % 2 = 1 :=
     ⟨fun h => by simpa [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
@@ -527,11 +525,6 @@ private theorem stepCpuAclk_icacheView (st : CpuAclkState.interp) (inp : CpuAclk
       congrArg qvec4Get hSramBanks, congrArg qvec4Get hSramTags⟩ }⟩
 
 /-! ## 4. `ICacheBusInv`, `ICacheNoTagError` & 1-Step Preservation Across `CoreBusStep` -/
-
-private theorem bv32_reconstruct_halves (x : BitVec 32) :
-    BitVec.cast (by decide : 16 + 16 = 32) (x.extractLsb' 16 16 ++ x.extractLsb' 0 16) = x := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi
-  simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']; grind
 
 /-- Decode-stage predicted-branch flush condition: while Decode is stalled on a predicted taken
 branch/JAL, `pcReg` has jumped ahead of `s1InValid`, and `s1` is flushed before entering `s2`. -/

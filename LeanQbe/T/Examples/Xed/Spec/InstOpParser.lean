@@ -285,17 +285,18 @@ open LeanQbe.T.Examples.Xed.Spec.PatTokParser
   (fc.nothing = true → fc.flags = []) ∧
   (∀ p ∈ fc.flags, FlagTokenWf p.1)
 
-public theorem parseOpRw_pretty (rwMode : OpRw) : parseOpRw? (prettyOpRw rwMode) = some rwMode := by
+private theorem parseOpRw_pretty (rwMode : OpRw) :
+    parseOpRw? (prettyOpRw rwMode) = some rwMode := by
   cases rwMode <;> rfl
 
-public theorem parseOpVis_pretty (v : OpVis) (s : String) (h : prettyOpVis? v = some s) :
+private theorem parseOpVis_pretty (v : OpVis) (s : String) (h : prettyOpVis? v = some s) :
     parseOpVis? s = some v := by
   cases v with
   | default => cases h
   | expl | impl | supp | econd =>
     dsimp only [prettyOpVis?] at h; injection h with hs; subst hs; rfl
 
-public theorem parseMultiReg_pretty (m : MultiRegKind) :
+private theorem parseMultiReg_pretty (m : MultiRegKind) :
     parseMultiReg? (prettyMultiReg m) = some m := by
   cases m with
   | source n =>
@@ -317,7 +318,7 @@ public theorem parseMultiReg_pretty (m : MultiRegKind) :
     rw [stripPrefixStr_eq]; dsimp only
     rw [parseNat_prettyNat]; rfl
 
-public theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
+private theorem parseOpLhs_pretty (lhs : String) (rhs : OpRhs)
     (hl : OpIdentWf lhs) (hr : OpRhsWf rhs) :
     parseOpLhs (prettyOpLhs lhs rhs) = .ok (lhs, rhs) := by
   have hl_ne : lhs.isEmpty = false := String.isEmpty_eq_false_iff.mpr hl.1.1.1.1
@@ -495,7 +496,7 @@ public theorem parseOpSpec_pretty (op : OpSpec) (hop : OpSpecWf op) :
     obtain ⟨hv, ho, hx, ht, hm⟩ := hrwNone hrw
     dsimp only [prettyOpParts]; rw [hrw]; dsimp only
     rw [parseOpLhs_pretty op.lhs op.rhs hl hr]; dsimp only [bind, Except.bind]
-    cases op; simp_all
+    cases op; dsimp only at hrw hv ho hx ht hm; subst hrw hv ho hx ht hm; rfl
   | some rwMode =>
     dsimp only [prettyOpParts]; rw [hrw]; dsimp only [List.cons_append, List.nil_append]
     rw [parseOpLhs_pretty op.lhs op.rhs hl hr]; simp only [bind, Except.bind]
@@ -544,11 +545,11 @@ public theorem parseOpSpec_pretty (op : OpSpec) (hop : OpSpecWf op) :
 -- 4. `FLAGS:` Round-Trip Proofs (`<= std3`)
 -- ============================================================================
 
-public theorem parseFlagActionKind_pretty (a : FlagActionKind) :
+private theorem parseFlagActionKind_pretty (a : FlagActionKind) :
     parseFlagActionKind? (prettyFlagActionKind a) = some a := by
   cases a <;> rfl
 
-public theorem parseFlagPair_pretty (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
+private theorem parseFlagPair_pretty (p : String × FlagActionKind) (hp : FlagTokenWf p.1) :
     parseFlagPair (prettyFlagPair p) = .ok p := by
   unfold prettyFlagPair parseFlagPair
   rw [splitFirstStr_of_head_not_mem (c := '-') (by decide) hp.2.2.2.2]
@@ -643,7 +644,7 @@ public theorem prettyFlagClause_trim (fc : FlagClause) (hfc : FlagClauseWf fc) :
     trimAscii (prettyFlagClause fc) = prettyFlagClause fc :=
   (prettyFlagClause_canonicalLine fc hfc).2.2.2.2.1
 
-public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) :
+private theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) :
     parseFlagClause (prettyFlagClause fc) = .ok fc := by
   unfold parseFlagClause; dsimp only
   rw [prettyFlagClause_trim fc hfc]
@@ -685,7 +686,7 @@ public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) 
       have hf0 := hnoth hb
       have ht : tokSplit "nothing" = ["nothing"] := by decide
       simp only [body, hb, ↓reduceIte, ht, beq_self_eq_true]
-      cases fc; simp_all
+      cases fc; dsimp only at hco hb hf0; subst hco hb hf0; rfl
     | false =>
       have htoks : tokSplit body = fc.flags.map prettyFlagPair := by
         simp only [body, hb, Bool.false_eq_true, ↓reduceIte]
@@ -708,7 +709,7 @@ public theorem parseFlagClause_pretty (fc : FlagClause) (hfc : FlagClauseWf fc) 
       rw [list_mapM_ok_id parseFlagPair prettyFlagPair fc.flags
         (fun p hp => parseFlagPair_pretty p (hfls p hp))]
       dsimp only [bind, Except.bind]
-      cases fc; simp_all
+      cases fc; dsimp only at hco hb; subst hco hb; rfl
   cases hco : fc.cond with
   | none => exact hstep none hco
   | some c => exact hstep (some c) hco

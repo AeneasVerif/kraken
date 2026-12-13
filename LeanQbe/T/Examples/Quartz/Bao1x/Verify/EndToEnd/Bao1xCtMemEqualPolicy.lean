@@ -65,10 +65,6 @@ section GuardPolicy
 
 open Kraken.RISCV
 
-private theorem addrInRange_weaken_ct {baseAddr pc : BitVec 32} {n m : Nat}
-    (h : AddrInRange baseAddr n pc) (hle : n ≤ m) : AddrInRange baseAddr m pc :=
-  ⟨h.1, Nat.lt_of_lt_of_le h.2 (Nat.add_le_add_left hle _)⟩
-
 private theorem ctMemEqual32_decUnusedReg
     {baseAddr sp0 ra : BitVec 32}
     {s : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState} {g : PipeGhost}
@@ -293,19 +289,8 @@ private theorem ctMemEqual32_preserve_spRa
     have hSp96Mod4 : (sp0 - 96#32).toNat % 4 = 0 := by
       rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 96 ≤ sp0.toNat; exact hSpBound))]
       change (sp0.toNat - 96) % 4 = 0; omega
-    have hSp16Eq : (sp0 - 96#32) + 80#32 = sp0 - 16#32 := by bv_omega
-    have hRegWrEq : ∀ (regs : Fin 32 → BitVec 32) (r : Fin 32) (v : BitVec 32),
-        r ≠ ⟨0, by decide⟩ → regFileWrite regs r v r = v := by
-      intro regs r v hne; unfold regFileWrite
-      split
-      · rfl
-      · rename_i hc; exact absurd ⟨rfl, fun h0 => hne (Fin.ext h0)⟩ hc
-    have hRegWrNe : ∀ (regs : Fin 32 → BitVec 32) (r r' : Fin 32) (v : BitVec 32),
-        r ≠ r' → regFileWrite regs r v r' = regs r' := by
-      intro regs r r' v hne; unfold regFileWrite
-      split
-      · rename_i hc; exact absurd hc.1 hne.symm
-      · rfl
+    have hSp16Eq : (sp0 - 96#32) + 80#32 = sp0 - 16#32 := by
+      rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
     by_cases h0 : iw = 0
     · have hW0 : w.pc = baseAddr := by simpa [iw, h0] using hPcW
       obtain ⟨hSpOld, hRaOld⟩ := hExt.2.2.2.2.1 (Or.inl (hAbs0.trans hW0))
@@ -319,9 +304,10 @@ private theorem ctMemEqual32_preserve_spRa
         exact (btfn_ctMemEqual_closed (i := 0) (by decide) hM2P).1 (by decide)
       have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 - 96#32 := by
         rw [hR]; unfold StageGhostEntry.applyRegs
-        rw [hRd2, hRegWrEq _ _ _ (by decide), hWbV, hSpOld]
+        rw [hRd2, regFileWrite_eq _ _ _ (by decide), hWbV, hSpOld]
       have hRaNew : g'.archReg0 ⟨1, by decide⟩ = ra := by
-        rw [hR]; unfold StageGhostEntry.applyRegs; rw [hRd2, hRegWrNe _ _ _ _ (by decide), hRaOld]
+        rw [hR]; unfold StageGhostEntry.applyRegs
+        rw [hRd2, regFileWrite_ne _ _ _ _ (by decide), hRaOld]
       rw [hP, hNpc4]
       refine ⟨fun h => by
           exfalso; rcases h with h1 | h2
@@ -340,7 +326,8 @@ private theorem ctMemEqual32_preserve_spRa
           rw [h1', show (w.pc.toNat - baseAddr.toNat) / 4 = 1 from h1]
           exact (btfn_ctMemEqual_closed (i := 1) (by decide) hM2P).1 (by decide)
         have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 - 96#32 := by
-          rw [hR]; unfold StageGhostEntry.applyRegs; rw [hRd0, hRegWrNe _ _ _ _ (by decide), hSpOld]
+          rw [hR]; unfold StageGhostEntry.applyRegs
+          rw [hRd0, regFileWrite_ne _ _ _ _ (by decide), hSpOld]
         have hMemNew : g'.archMem0.readWord32 (sp0 - 16#32) = ra := by
           rw [hM, ← hSp16Eq, ← hSpOld, hMem80, hRaOld]
         rw [hP, hNpc8]
@@ -371,10 +358,10 @@ private theorem ctMemEqual32_preserve_spRa
             exact (btfn_ctMemEqual_closed (i := 38) (by decide) hM2P).1 (by decide)
           have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 - 96#32 := by
             rw [hR]; unfold StageGhostEntry.applyRegs
-            rw [hRd1, hRegWrNe _ _ _ _ (by decide), hSpOld]
+            rw [hRd1, regFileWrite_ne _ _ _ _ (by decide), hSpOld]
           have hRaNew : g'.archReg0 ⟨1, by decide⟩ = ra := by
             rw [hR]; unfold StageGhostEntry.applyRegs
-            rw [hRd1, hRegWrEq _ _ _ (by decide), hWbRa, hSpOld, hSp16Eq, hMemOld]
+            rw [hRd1, regFileWrite_eq _ _ _ (by decide), hWbRa, hSpOld, hSp16Eq, hMemOld]
           rw [hP, hNpc156]
           refine ⟨fun h => by
               exfalso; rcases h with ha | hb
@@ -395,10 +382,11 @@ private theorem ctMemEqual32_preserve_spRa
               exact (btfn_ctMemEqual_closed (i := 39) (by decide) hM2P).1 (by decide)
             have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 := by
               rw [hR]; unfold StageGhostEntry.applyRegs
-              rw [hRd2, hRegWrEq _ _ _ (by decide), hWbV, hSpOld]; bv_omega
+              rw [hRd2, regFileWrite_eq _ _ _ (by decide), hWbV, hSpOld]
+              exact BitVec.sub_add_cancel sp0 96#32
             have hRaNew : g'.archReg0 ⟨1, by decide⟩ = ra := by
               rw [hR]; unfold StageGhostEntry.applyRegs
-              rw [hRd2, hRegWrNe _ _ _ _ (by decide), hRaOld]
+              rw [hRd2, regFileWrite_ne _ _ _ _ (by decide), hRaOld]
             rw [hP, hNpc160]
             refine ⟨fun _ => ⟨hSpNew, hRaNew⟩, fun h => by
                 exfalso; rcases h with ha | hb
@@ -428,7 +416,7 @@ private theorem ctMemEqual32_preserve_spRa
                 (by rw [hSpOld]; exact hSp96Mod4) hEx
               have hSpNew : g'.archReg0 ⟨2, by decide⟩ = sp0 - 96#32 := by
                 rw [hR]; unfold StageGhostEntry.applyRegs
-                rw [hRegWrNe _ _ _ _ hRdNe2, hSpOld]
+                rw [regFileWrite_ne _ _ _ _ hRdNe2, hSpOld]
               have hMemNew : g'.archMem0.readWord32 (sp0 - 16#32) = ra := by
                 rw [hM, ← hSp16Eq, ← hSpOld, hMem80, hSpOld, hSp16Eq, hMemOld]
               have hNpcNe : w.nextPc ≠ baseAddr ∧ w.nextPc ≠ baseAddr + 4#32 ∧
@@ -512,7 +500,7 @@ def ctMemEqual32GuardPolicy (baseAddr ra sp0 : BitVec 32)
       intro hS2 hHv
       have hInPad : AddrInRange baseAddr ctMemEqualPadded.size
           (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc := by
-        rw [ctMemEqualPadded_size]; exact addrInRange_weaken_ct (hDecIn408 hS2) (by decide)
+        rw [ctMemEqualPadded_size]; exact addrInRange_weaken (hDecIn408 hS2) (by decide)
       have hW := decodeWord_eq_codeMem_of_fetchLockstep hFull hLock hM2P hBase4
         (by rw [ctMemEqualPadded_size]) hS2 hHv hInPad
       have hB := imgAllBareMModeBool_word_ok hFull.pipe.codeMemHasImg hM2P hBase4
@@ -522,7 +510,8 @@ def ctMemEqual32GuardPolicy (baseAddr ra sp0 : BitVec 32)
     have hSp20M2 : InM2Addr (sp0 + 20#32) := by
       have h116 : (sp0 - BitVec.ofNat 32 ctMemEqual32StackBound) + BitVec.ofNat 32 116 =
           sp0 + 20#32 := by
-        change (sp0 - 96#32) + 116#32 = sp0 + 20#32; bv_omega
+        change (sp0 - 96#32) + 116#32 = sp0 + 20#32
+        rw [BitVec.sub_eq_add_neg, BitVec.add_assoc]; rfl
       rw [← h116]; exact hStackM2.offset_inM2 (by decide)
     exact
       { decInImg := fun h1 h2 => ⟨(hDecWord h1 h2).1, (hDecWord h1 h2).2.1, (hDecWord h1 h2).2.2.1⟩
@@ -714,7 +703,7 @@ def ctMemEqual32GuardPolicy (baseAddr ra sp0 : BitVec 32)
           (fun h1 h2 => (hDecWord h1 h2).2.1)
         fullWord := fullWord_of_fullCoreInv_static hFull hM2P hBase4 ctMemEqual32_padded_fullWord
           (fun w hWG _ => by
-            rw [ctMemEqualPadded_size]; exact addrInRange_weaken_ct (hExt.1 w hWG) (by decide))
+            rw [ctMemEqualPadded_size]; exact addrInRange_weaken (hExt.1 w hWG) (by decide))
         btfnAligned := fun h1 h2 => (hDecWord h1 h2).2.2.2 }
   preserve_extra s s' env env' inp g g' ks hFull hFull' hLock _ hSpec _ hExt hRel _ hev
       hStep hNoRst hDbgIdle hGuard hNe hNe' hCm hSt := by

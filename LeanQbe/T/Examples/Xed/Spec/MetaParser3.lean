@@ -45,7 +45,7 @@ private theorem tokSplit_space_join (ts : List String) (hs : ∀ t ∈ ts, SafeT
 -- ============================================================================
 
 /-- Parse a `feat.leaf.subleaf.reg(.bit | [bit] | [hi:lo]=val)` token. -/
-public def parseCpuidRec (tok : String) : Except String CpuidRec := do
+private def parseCpuidRec (tok : String) : Except String CpuidRec := do
   match splitOnChar '.' tok with
   | [feat, leaf, subleaf, reg, bitStr] =>
     match parseNat? bitStr with
@@ -73,7 +73,7 @@ public def parseCpuidRec (tok : String) : Except String CpuidRec := do
   | _ => .error s!"invalid cpuid record segment count: {tok}"
 
 /-- Pretty-print a `CpuidRec`. -/
-public def prettyCpuidRec (r : CpuidRec) : String :=
+private def prettyCpuidRec (r : CpuidRec) : String :=
   let base := r.feat ++ "." ++ r.leaf ++ "." ++ r.subleaf ++ "." ++ r.reg
   match r.bits with
   | .dotBit b => base ++ "." ++ prettyNat b
@@ -81,14 +81,14 @@ public def prettyCpuidRec (r : CpuidRec) : String :=
   | .rangeEq hi lo v => base ++ "[" ++ prettyNat hi ++ ":" ++ prettyNat lo ++ "]=" ++ prettyNat v
 
 /-- Parse optional `, AVX10` / `, FBIT` flag in `all-cpuid.txt` LHS. -/
-public def parseCpuidFlag (s : String) : Except String CpuidFlag :=
+private def parseCpuidFlag (s : String) : Except String CpuidFlag :=
   match s with
   | "FBIT" => .ok .fbit
   | "AVX10" => .ok .avx10
   | _ => .error s!"invalid cpuid flag '{s}'"
 
 /-- Parse one preprocessed line from `all-cpuid.txt`. -/
-public def parseCpuidLine (line : String) : Except String CpuidEntry := do
+private def parseCpuidLine (line : String) : Except String CpuidEntry := do
   match splitFirstStr ":" line with
   | none => .error s!"missing ':' in cpuid line: {line}"
   | some (lhsRaw, rhsRaw) =>
@@ -109,13 +109,13 @@ public def parseCpuidLine (line : String) : Except String CpuidEntry := do
         .ok ⟨isaSet, flag, recs⟩
 
 /-- Pretty-print LHS of a `CpuidEntry`. -/
-public def prettyCpuidLhs (isaSet : String) : Option CpuidFlag → String
+private def prettyCpuidLhs (isaSet : String) : Option CpuidFlag → String
   | none => isaSet
   | some .fbit => isaSet ++ ", FBIT"
   | some .avx10 => isaSet ++ ", AVX10"
 
 /-- Pretty-print one `CpuidEntry`. -/
-public def prettyCpuidEntry (e : CpuidEntry) : String :=
+private def prettyCpuidEntry (e : CpuidEntry) : String :=
   let lhs := prettyCpuidLhs e.isaSet e.flag
   if e.recs.isEmpty then lhs ++ ": n/a"
   else lhs ++ ": " ++ joinWith " " (e.recs.map prettyCpuidRec)
@@ -337,20 +337,20 @@ public theorem parseCpuidEntries_pretty (es : List CpuidEntry)
 -- 3. Opcode Map Description Parser (`all-map-descriptions.txt`)
 -- ============================================================================
 
-public def parseMapSpace : String → Except String MapSpace
+private def parseMapSpace : String → Except String MapSpace
   | "legacy" => .ok .legacy
   | "vex" => .ok .vex
   | "evex" => .ok .evex
   | "xop" => .ok .xop
   | s => .error s!"invalid map space: {s}"
 
-public def prettyMapSpace : MapSpace → String
+private def prettyMapSpace : MapSpace → String
   | .legacy => "legacy"
   | .vex => "vex"
   | .evex => "evex"
   | .xop => "xop"
 
-public def parseMapNo (s : String) : Except String MapNo :=
+private def parseMapNo (s : String) : Except String MapNo :=
   if s == "AMD3DNOW" then .ok .amd3dnow
   else if startsWithStr s "0x" || startsWithStr s "0X" then
     match parseHexNat? s with
@@ -361,44 +361,44 @@ public def parseMapNo (s : String) : Except String MapNo :=
     | some n => .ok (.num n false)
     | none => .error s!"invalid mapNo: {s}"
 
-public def prettyMapNo : MapNo → String
+private def prettyMapNo : MapNo → String
   | .amd3dnow => "AMD3DNOW"
   | .num n true => prettyHexNat n
   | .num n false => prettyNat n
 
-public def parseMapModrmHint : String → Except String MapModrmHint
+private def parseMapModrmHint : String → Except String MapModrmHint
   | "var" => .ok .var
   | "yes" => .ok .yes
   | "no" => .ok .no
   | s => .error s!"invalid modrm hint: {s}"
 
-public def prettyMapModrmHint : MapModrmHint → String
+private def prettyMapModrmHint : MapModrmHint → String
   | .var => "var"
   | .yes => "yes"
   | .no => "no"
 
-public def parseMapDispHint : String → Except String MapDispHint
+private def parseMapDispHint : String → Except String MapDispHint
   | "var" => .ok .var
   | "no" => .ok .no
   | s => .error s!"invalid disp hint: {s}"
 
-public def prettyMapDispHint : MapDispHint → String
+private def prettyMapDispHint : MapDispHint → String
   | .var => "var"
   | .no => "no"
 
-public def parseMapImmHint (s : String) : Except String MapImmHint :=
+private def parseMapImmHint (s : String) : Except String MapImmHint :=
   if s == "var" then .ok .var
   else
     match parseNat? s with
     | some n => .ok (.const n)
     | none => .error s!"invalid imm hint: {s}"
 
-public def prettyMapImmHint : MapImmHint → String
+private def prettyMapImmHint : MapImmHint → String
   | .var => "var"
   | .const n => prettyNat n
 
 /-- Parse one preprocessed line from `all-map-descriptions.txt`. -/
-public def parseMapDescLine (line : String) : Except String MapDesc := do
+private def parseMapDescLine (line : String) : Except String MapDesc := do
   match ← shlexSplit line with
   | [nm, spS, escS, moS, mnS, mdS, dpS, imS, posS, pat] => do
     let sp ← parseMapSpace spS
@@ -416,7 +416,7 @@ public def parseMapDescLine (line : String) : Except String MapDesc := do
   | toks => .error s!"expected 10 fields in map description, got {toks.length}: {line}"
 
 /-- Pretty-print one `MapDesc`. -/
-public def prettyMapDesc (m : MapDesc) : String :=
+private def prettyMapDesc (m : MapDesc) : String :=
   joinWith " "
     [ m.name
     , prettyMapSpace m.space

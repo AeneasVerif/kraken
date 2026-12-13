@@ -308,22 +308,22 @@ where
 -- 4. Constructive ILD Framing Soundness Theorems (`<= std3`)
 -- ============================================================================
 
-public theorem ntUsesModrm_iff (nt : NtDef) :
+private theorem ntUsesModrm_iff (nt : NtDef) :
     ntUsesModrm nt = true ↔ ∃ r ∈ nt.rules, ∃ t ∈ ruleLhs r, patTokUsesModrm t = true := by
   simp only [ntUsesModrm, ruleUsesModrm, List.any_eq_true]
 
-public theorem mapToIldRule_modrm_eq (m : MapDesc) :
+private theorem mapToIldRule_modrm_eq (m : MapDesc) :
     (m.modrm = .no → (mapToIldRule m).hasModrm = .no) ∧
     (m.modrm = .yes → (mapToIldRule m).hasModrm = .yes) ∧
     (m.modrm = .var → (mapToIldRule m).hasModrm = .var) := by
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩ <;> (dsimp only [mapToIldRule]; rw [h])
 
-public theorem mapToIldRule_disp_eq (m : MapDesc) :
+private theorem mapToIldRule_disp_eq (m : MapDesc) :
     (m.disp = .no → (mapToIldRule m).dispRule = .none) ∧
     (m.disp = .var → (mapToIldRule m).dispRule = .var) := by
   refine ⟨fun h => ?_, fun h => ?_⟩ <;> (dsimp only [mapToIldRule]; rw [h])
 
-public theorem mapToIldRule_imm_zero (m : MapDesc) (h : m.imm = .const 0) :
+private theorem mapToIldRule_imm_zero (m : MapDesc) (h : m.imm = .const 0) :
     (mapToIldRule m).immRule = .none := by
   dsimp only [mapToIldRule]; rw [h]; rfl
 

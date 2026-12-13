@@ -102,7 +102,7 @@ private theorem digitChar_is_digit (d : Nat) :
     change 48 ≤ (digitChar d).toNat ∧ (digitChar d).toNat ≤ 57; omega
   · unfold digitChar; simp [hd]
 
-public theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
+private theorem parseDigit_digitChar {d : Nat} (hd : d < 10) :
     parseDigit? (digitChar d) = some d := by
   unfold parseDigit?; rw [digitChar_is_digit d]; simp only [↓reduceIte]
   have hto := digitChar_toNat hd; congr 1; change (digitChar d).toNat - 48 = d; omega
@@ -132,7 +132,7 @@ private theorem natToDecCharsPos_chars (n : Nat) :
     ∀ c ∈ natToDecCharsPos n, ∃ d, c = digitChar d :=
   Lex.natToRadixCharsPos_chars 10 (by decide) digitChar n
 
-public theorem prettyNat_chars (n : Nat) :
+private theorem prettyNat_chars (n : Nat) :
     ∀ c ∈ (prettyNat n).toList, ∃ d, c = digitChar d := by
   unfold prettyNat natToDecChars
   rw [String.toList_ofList]
@@ -147,7 +147,7 @@ public theorem prettyNat_not_mem (n : Nat) (c : Char)
   rw [digitChar_is_digit d] at h
   contradiction
 
-public theorem prettyNat_no_minus (n : Nat) : '-' ∉ (prettyNat n).toList :=
+private theorem prettyNat_no_minus (n : Nat) : '-' ∉ (prettyNat n).toList :=
   prettyNat_not_mem n '-'
 
 public theorem prettyNat_safe (n : Nat) : SafePlainTok (prettyNat n) := by
@@ -263,7 +263,7 @@ private theorem stateToks_safe {m : StateMacro} (hm : StateMacroWf m) :
     ∀ t ∈ m.name :: m.tokens, SafeTok t :=
   List.forall_mem_cons.mpr ⟨hm.1, hm.2.2⟩
 
-public theorem parseStateLine_pretty (m : StateMacro) (hm : StateMacroWf m) :
+private theorem parseStateLine_pretty (m : StateMacro) (hm : StateMacroWf m) :
     parseStateLine (prettyStateLine m) = .ok m := by
   unfold parseStateLine prettyStateLine
   rw [tokSplit_join_safe (stateToks_safe hm)]
@@ -368,7 +368,7 @@ private theorem parseFieldScope_pretty (s : FieldScope) :
 private theorem parseFieldIo_pretty (io : FieldIo) :
     parseFieldIo (prettyFieldIo io) = .ok io := by cases io <;> rfl
 
-public theorem parseFieldLine_pretty (f : FieldDecl) (hf : FieldDeclWf f) :
+private theorem parseFieldLine_pretty (f : FieldDecl) (hf : FieldDeclWf f) :
     parseFieldLine (prettyFieldLine f) = .ok f := by
   unfold parseFieldLine prettyFieldLine; rw [tokSplit_join_safe (fieldToks_safe hf)]; dsimp only
   rw [show ("SCALAR" != "SCALAR") = false by decide]; simp only [Bool.false_eq_true, ↓reduceIte]
@@ -525,7 +525,7 @@ private theorem prettyRegToks_safe (r : RegDecl) (hr : RegDeclWf r) :
         | none => simp [hn, hc, hw, henc, (prettyNat_safe rid).1, hk k hk']
         | some p => simp [hn, hc, hw, henc, (prettyNat_safe rid).1, hk k hk', hp p hp']
 
-public theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
+private theorem parseRegLine_pretty (r : RegDecl) (hr : RegDeclWf r) :
     parseRegLine (prettyRegLine r) = .ok r := by
   have ⟨_, hts⟩ := prettyRegToks_safe r hr
   rcases hr with ⟨_, _, he1, he2, _, _, hse, hre, hkr, hpk⟩
@@ -630,7 +630,7 @@ private theorem widthToks_safe {w : WidthDecl} (hw : WidthDeclWf w) :
     rcases p with ⟨w32, w64⟩
     simp [hw.1, hw.2, prettyWidthAtom_safe]
 
-public theorem parseWidthLine_pretty (w : WidthDecl) (hw : WidthDeclWf w) :
+private theorem parseWidthLine_pretty (w : WidthDecl) (hw : WidthDeclWf w) :
     parseWidthLine (prettyWidthLine w) = .ok w := by
   unfold parseWidthLine prettyWidthLine
   rw [tokSplit_join_safe (widthToks_safe hw).2]
@@ -684,7 +684,7 @@ private theorem extraWidthKind_safe (k : ExtraWidthKind) :
     SafeTok (prettyExtraWidthKind k) := by
   cases k <;> exact safeTok_of_isSafeTok (by decide)
 
-public theorem parseExtraWidthLine_pretty (e : ExtraWidthDecl) (he : ExtraWidthDeclWf e) :
+private theorem parseExtraWidthLine_pretty (e : ExtraWidthDecl) (he : ExtraWidthDeclWf e) :
     parseExtraWidthLine (prettyExtraWidthLine e) = .ok e := by
   unfold parseExtraWidthLine prettyExtraWidthLine
   rw [tokSplit_join_safe (safeToks3 (extraWidthKind_safe e.kind) he.1 he.2)]
@@ -723,7 +723,7 @@ public theorem parseExtraWidths_pretty (es : List ExtraWidthDecl)
 @[expose] public def ElemTypeWf (e : ElemType) : Prop :=
   SafeTok e.name ∧ SafeTok e.baseType
 
-public theorem parseElemTypeLine_pretty (e : ElemType) (he : ElemTypeWf e) :
+private theorem parseElemTypeLine_pretty (e : ElemType) (he : ElemTypeWf e) :
     parseElemTypeLine (prettyElemTypeLine e) = .ok e := by
   unfold parseElemTypeLine prettyElemTypeLine
   rw [tokSplit_join_safe (safeToks3 he.1 he.2 (prettyNat_safe e.bits).1)]
@@ -759,7 +759,7 @@ public theorem parseElemTypes_pretty (es : List ElemType) (hes : ∀ e ∈ es, E
 @[expose] public def PtrNameWf (p : PtrName) : Prop :=
   SafeTok p.intelName ∧ SafeTok p.attSuffix
 
-public theorem parsePtrNameLine_pretty (p : PtrName) (hp : PtrNameWf p) :
+private theorem parsePtrNameLine_pretty (p : PtrName) (hp : PtrNameWf p) :
     parsePtrNameLine (prettyPtrNameLine p) = .ok p := by
   unfold parsePtrNameLine prettyPtrNameLine
   rw [tokSplit_join_safe (safeToks3 (prettyNat_safe p.bytes).1 hp.1 hp.2)]

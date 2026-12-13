@@ -39,7 +39,7 @@ open LeanQbe.T.Examples.Xed.Spec.ActionParser
 -- ============================================================================
 
 /-- Parse a single rule line (`|` for decode/enc-dec, `->` for encode). -/
-@[expose] public def parseRule (isEnc : Bool) (line : String) : Except String Rule := do
+private def parseRule (isEnc : Bool) (line : String) : Except String Rule := do
   let sep := if isEnc then "->" else "|"
   match splitFirstStr sep line with
   | none => .error s!"missing '{sep}' in pattern rule: {line}"
@@ -49,7 +49,7 @@ open LeanQbe.T.Examples.Xed.Spec.ActionParser
     if isEnc then .ok (.enc lhs rhs) else .ok (.dec lhs rhs)
 
 /-- Pretty-print a rule canonically (`trimAscii s = s`, no trailing spaces). -/
-@[expose] public def prettyRule : Rule → String
+private def prettyRule : Rule → String
   | .dec lhs rhs =>
     let l := joinWith " " (lhs.map prettyPatTok)
     let r := joinWith " " (rhs.map prettyAction)
@@ -60,7 +60,7 @@ open LeanQbe.T.Examples.Xed.Spec.ActionParser
     (if lhs.isEmpty then "" else l ++ " ") ++ "->" ++ (if rhs.isEmpty then "" else " " ++ r)
 
 /-- Parse a `[RetType] Name()::` header line. -/
-@[expose] public def parsePatHeader (line : String) :
+private def parsePatHeader (line : String) :
     Except String (Option String × String) :=
   match stripSuffixStr "()::" line with
   | none => .error s!"invalid nonterminal header: {line}"
@@ -74,17 +74,17 @@ open LeanQbe.T.Examples.Xed.Spec.ActionParser
     | _ => .error s!"unexpected tokens in NT header: {line}"
 
 /-- Pretty-print an `NtDef` header line. -/
-@[expose] public def prettyPatHeader (nt : NtDef) : String :=
+private def prettyPatHeader (nt : NtDef) : String :=
   match nt.retType with
   | none => nt.name ++ "()::"
   | some rt => rt ++ " " ++ nt.name ++ "()::"
 
 /-- Check whether a preprocessed line starts an NT (`...()::`) or `SEQUENCE` block. -/
-@[expose] public def isPatBlockStart (line : String) : Bool :=
+private def isPatBlockStart (line : String) : Bool :=
   endsWithStr line "()::" || startsWithStr line "SEQUENCE "
 
 /-- Collect contiguous body lines before the next NT or `SEQUENCE` block header. -/
-@[expose] public def collectPatBody : List String → List String × List String
+private def collectPatBody : List String → List String × List String
   | [] => ([], [])
   | l :: ls =>
     if isPatBlockStart l then ([], l :: ls)
@@ -93,13 +93,13 @@ open LeanQbe.T.Examples.Xed.Spec.ActionParser
       (l :: body, rest)
 
 /-- Parse a single `SEQUENCE` item body line (one token per line). -/
-@[expose] public def parseSeqItem (line : String) : Except String String :=
+private def parseSeqItem (line : String) : Except String String :=
   match tokSplit line with
   | [tok] => .ok tok
   | _ => .error s!"expected single token in SEQUENCE body, got: {line}"
 
 /-- Parse preprocessed pattern lines into `List PatItem`. -/
-@[expose] public def parsePatLines (isEnc : Bool) : List String → Except String (List PatItem)
+private def parsePatLines (isEnc : Bool) : List String → Except String (List PatItem)
   | [] => .ok []
   | hdr :: ls =>
     if endsWithStr hdr "()::" then do
@@ -138,32 +138,32 @@ decreasing_by
     omega
 
 /-- Parse a pattern/spine/encoder-pattern text file into `List PatItem`. -/
-@[expose] public def parsePatItems (isEnc : Bool) (s : String) : Except String (List PatItem) :=
+public def parsePatItems (isEnc : Bool) (s : String) : Except String (List PatItem) :=
   parsePatLines isEnc (preprocessString false s)
 
 /-- Parse a pattern/spine/encoder-pattern raw UTF-8 byte buffer into `List PatItem`. -/
-@[expose] public def parsePatItemsBytes (isEnc : Bool) (raw : ByteArray) :
+public def parsePatItemsBytes (isEnc : Bool) (raw : ByteArray) :
     Except String (List PatItem) := do
   parsePatLines isEnc (← preprocessBytes false raw)
 
 /-- Pretty-print a `PatItem` block as lines. -/
-@[expose] public def prettyPatItemLines : PatItem → List String
+private def prettyPatItemLines : PatItem → List String
   | .nt d => prettyPatHeader d :: d.rules.map prettyRule
   | .seq d => ("SEQUENCE " ++ d.name) :: d.items
 
 /-- Pretty-print `List PatItem` canonically with one line per header/rule/item. -/
-@[expose] public def prettyPatItems (items : List PatItem) : String :=
+public def prettyPatItems (items : List PatItem) : String :=
   joinWith "\n" (items.flatMap prettyPatItemLines)
 
 /-- Extract `NtDef` items in order without merging duplicates. -/
-@[expose] public def extractNtDefs (items : List PatItem) : List NtDef :=
+public def extractNtDefs (items : List PatItem) : List NtDef :=
   items.filterMap fun | .nt d => some d | .seq _ => none
 
 /-- Extract `SeqDef` items in order without merging duplicates. -/
-@[expose] public def extractSeqDefs (items : List PatItem) : List SeqDef :=
+public def extractSeqDefs (items : List PatItem) : List SeqDef :=
   items.filterMap fun | .seq d => some d | .nt _ => none
 
-@[expose] public def insertMergeNt (acc : List NtDef) (d : NtDef) : List NtDef :=
+private def insertMergeNt (acc : List NtDef) (d : NtDef) : List NtDef :=
   match acc with
   | [] => [d]
   | x :: xs =>
@@ -174,26 +174,26 @@ decreasing_by
     else x :: insertMergeNt xs d
 
 /-- Merge repeated `NT()::` blocks in upstream XED pattern files by concatenating rules. -/
-@[expose] public def mergeNts (nts : List NtDef) : List NtDef :=
+public def mergeNts (nts : List NtDef) : List NtDef :=
   nts.foldl insertMergeNt []
 
-@[expose] public def insertMergeSeq (acc : List SeqDef) (d : SeqDef) : List SeqDef :=
+private def insertMergeSeq (acc : List SeqDef) (d : SeqDef) : List SeqDef :=
   match acc with
   | [] => [d]
   | x :: xs =>
     if x.name == d.name then d :: xs else x :: insertMergeSeq xs d
 
 /-- Merge repeated `SEQUENCE` blocks by last-wins overwrite (matching XED `enc` generator). -/
-@[expose] public def mergeSeqs (seqs : List SeqDef) : List SeqDef :=
+public def mergeSeqs (seqs : List SeqDef) : List SeqDef :=
   seqs.foldl insertMergeSeq []
 
 /-- Parse and merge nonterminals from a decode/enc-dec pattern file (`Array NtDef`). -/
-@[expose] public def parseDecNtsBytes (raw : ByteArray) : Except String (Array NtDef) := do
+public def parseDecNtsBytes (raw : ByteArray) : Except String (Array NtDef) := do
   let items ← parsePatItemsBytes false raw
   .ok (mergeNts (extractNtDefs items)).toArray
 
 /-- Parse and merge nonterminals + `SEQUENCE`s from `all-enc-patterns.txt`. -/
-@[expose] public def parseEncPatternsBytes (raw : ByteArray) :
+public def parseEncPatternsBytes (raw : ByteArray) :
     Except String (Array NtDef × Array SeqDef) := do
   let items ← parsePatItemsBytes true raw
   .ok ((mergeNts (extractNtDefs items)).toArray, (mergeSeqs (extractSeqDefs items)).toArray)

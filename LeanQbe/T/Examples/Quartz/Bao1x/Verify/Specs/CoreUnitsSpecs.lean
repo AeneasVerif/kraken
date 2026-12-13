@@ -734,12 +734,15 @@ private theorem bv32_bytes_extract_right (b3 b2 b1 b0 : BitVec 8) :
     w.extractLsb' 8 8 = b1 ∧
     w.extractLsb' 16 8 = b2 ∧
     w.extractLsb' 24 8 = b3 := by
-  refine ⟨?_, ?_, ?_, ?_⟩
-  all_goals
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
-    split <;> simp_all <;> try omega
-    all_goals (split <;> simp_all <;> try omega)
+  refine ⟨?_, ?_, ?_, ?_⟩ <;>
+  (apply BitVec.eq_of_getLsbD_eq; intro i hi;
+   simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append, hi, decide_true, Bool.true_and])
+  · simp [hi, show i < 8 + 8 by omega, show i < 8 + (8 + 8) by omega]
+  · simp [show ¬(8 + i < 8) by omega, show 8 + i < 8 + 8 by omega,
+      show 8 + i < 8 + (8 + 8) by omega, show 8 + i - 8 = i by omega]
+  · simp [show ¬(16 + i < 8 + 8) by omega, show 16 + i < 8 + (8 + 8) by omega,
+      show 16 + i - (8 + 8) = i by omega]
+  · simp [show ¬(24 + i < 8 + (8 + 8)) by omega, show 24 + i - (8 + (8 + 8)) = i by omega]
 
 private theorem bv32_bytes_extract_left (b3 b2 b1 b0 : BitVec 8) :
     let w : BitVec 32 := b3 ++ b2 ++ b1 ++ b0

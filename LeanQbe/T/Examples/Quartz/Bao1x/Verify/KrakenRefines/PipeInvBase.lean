@@ -72,11 +72,6 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreB
 
 /-! ## 0. Local BitVec & Extraction Helpers -/
 
-private theorem bv_getLsbD_ge {w : Nat} (x : BitVec w) (i : Nat) (h : w ≤ i) :
-    x.getLsbD i = false := by
-  simp only [BitVec.getLsbD]
-  exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) h))
-
 theorem bv32_extract01_of_extract02 (x : BitVec 32) (h : x.extractLsb' 0 2 = 0#2) :
     x.extractLsb' 0 1 = 0#1 ∧ x.extractLsb' 1 1 = 0#1 := by
   constructor <;> apply BitVec.eq_of_getLsbD_eq <;> intro i hi <;>
@@ -102,7 +97,7 @@ private theorem bv32_lo2_of_extract02 (x : BitVec 32) (h : x.extractLsb' 0 2 = 0
   · simp only [BitVec.getLsbD_extractLsb', BitVec.getLsbD_cast, BitVec.getLsbD_append]
     simpa [BitVec.getLsbD_eq_getElem] using h1
 
-private theorem bv32_reconstruct_halves (x : BitVec 32) :
+theorem bv32_reconstruct_halves (x : BitVec 32) :
     BitVec.cast (by decide : 16 + 16 = 32) (x.extractLsb' 16 16 ++ x.extractLsb' 0 16) = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
@@ -820,7 +815,7 @@ private theorem bv32_zext_byte_eq_lsu (b : BitVec 8) :
   simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_append, BitVec.getLsbD_signExtend,
     hi, decide_true, Bool.true_and, BitVec.msb_eq_getLsbD_last]
   by_cases h8 : i < 8; · grind
-  have := bv_getLsbD_ge b i (by omega); grind
+  have := Rv32DatapathRef.bv_getLsbD_of_ge b (k := i) (by omega); grind
 
 private theorem bv32_sext_half_eq_lsu (b1 b0 : BitVec 8) :
     BitVec.signExtend 32 (b1 ++ b0) =
@@ -835,7 +830,7 @@ private theorem bv32_zext_half_eq_lsu (b1 b0 : BitVec 8) :
   simp only [BitVec.getLsbD_setWidth, BitVec.getLsbD_append, BitVec.getLsbD_signExtend,
     hi, decide_true, Bool.true_and, BitVec.msb_eq_getLsbD_last]
   by_cases h16 : i < 16; · grind
-  have := bv_getLsbD_ge b1 (i - 8) (by omega); grind
+  have := Rv32DatapathRef.bv_getLsbD_of_ge b1 (k := i - 8) (by omega); grind
 
 private theorem bv32_hi16_cast_eq (b0 b1 : BitVec 8) (hi16 : BitVec 16) :
     BitVec.cast (by decide : 16 + 16 = 32)

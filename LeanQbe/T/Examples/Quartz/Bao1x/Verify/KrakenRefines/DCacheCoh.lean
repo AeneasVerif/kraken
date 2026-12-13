@@ -80,33 +80,13 @@ private theorem dcBeatAddr_zero (pa : BitVec 32) : dcBeatAddr pa 0 = dcLineBase 
     · simp [h2, h5, show i - 2 < 3 by omega]
     · simp [h2, h5, show ¬(i - 2 < 3) by omega, show i - 2 - 3 = i - 5 by omega]
 
-private theorem nat_shiftLeft_or_eq_add (x : Nat) : ∀ (m y : Nat), y < 2 ^ m →
-    (x * 2 ^ m ||| y) = x * 2 ^ m + y
-  | 0, y, hy => by have hy0 : y = 0 := (by omega); subst hy0; simp [Nat.or_zero]
-  | m + 1, y, hy => by
-    have hpow : 2 ^ (m + 1) = 2 * 2 ^ m := by rw [Nat.pow_succ]; omega
-    have ih := nat_shiftLeft_or_eq_add x m (y / 2) (by omega)
-    apply Nat.eq_of_testBit_eq; intro i; cases i with
-    | zero =>
-      rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero, Nat.pow_succ,
-        ← Nat.mul_assoc]
-      simp [show (x * 2 ^ m * 2) % 2 = 0 by omega, show (x * 2 ^ m * 2 + y) % 2 = y % 2 by omega]
-    | succ i =>
-      rw [Nat.testBit_or, Nat.testBit_succ, Nat.testBit_succ, Nat.testBit_succ, Nat.pow_succ,
-        ← Nat.mul_assoc, Nat.mul_div_cancel _ (by decide : 0 < 2),
-        show (x * 2 ^ m * 2 + y) / 2 = x * 2 ^ m + y / 2 by omega, ← ih, Nat.testBit_or]
-
-private theorem bv_append_toNat_eq {n m : Nat} (a : BitVec n) (b : BitVec m) :
-    (a ++ b).toNat = a.toNat * 2 ^ m + b.toNat := by
-  rw [BitVec.toNat_append, Nat.shiftLeft_eq]; exact nat_shiftLeft_or_eq_add a.toNat m b.toNat b.isLt
-
 private theorem dcBeatAddr_toNat (pa : BitVec 32) {k : Nat} (hk : k < 8) :
     (dcBeatAddr pa k).toNat = 32 * (pa.toNat / 32) + 4 * k := by
   have hpa := pa.isLt
-  simp only [dcBeatAddr, BitVec.toNat_cast, bv_append_toNat_eq, BitVec.extractLsb'_toNat,
-    BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, show (2 : Nat) ^ 5 = 32 by decide,
-    show (2 : Nat) ^ 3 = 8 by decide, show (2 : Nat) ^ 2 = 4 by decide,
-    show (0 : Nat) % 4 = 0 by decide, Nat.mod_eq_of_lt hk,
+  simp only [dcBeatAddr, BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat,
+    BitVec.extractLsb'_toNat, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow,
+    show (2 : Nat) ^ 5 = 32 by decide, show (2 : Nat) ^ 3 = 8 by decide,
+    show (2 : Nat) ^ 2 = 4 by decide, show (0 : Nat) % 4 = 0 by decide, Nat.mod_eq_of_lt hk,
     Nat.mod_eq_of_lt (show pa.toNat / 32 < 2 ^ 27 by omega)]; omega
 
 private theorem dcBeatAddr_add4 (pa : BitVec 32) {k : Nat} (hk : k < 7) :
@@ -146,7 +126,7 @@ theorem tag_set_word_eq_wordAlign32 (pa : BitVec 32) :
 
 private theorem tag_set_word_toNat_mod4 (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     (BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)).toNat % 4 = 0 := by
-  simp only [BitVec.toNat_cast, bv_append_toNat_eq, BitVec.toNat_ofNat]; omega
+  simp only [BitVec.toNat_cast, Rv32DatapathRef.bv_append_toNat, BitVec.toNat_ofNat]; omega
 
 private theorem tag_set_word_parts (tag : BitVec 20) (set : BitVec 7) (w : BitVec 3) :
     let a : BitVec 32 := BitVec.cast (by decide : 20 + 7 + 3 + 2 = 32) (((tag ++ set) ++ w) ++ 0#2)
@@ -498,7 +478,9 @@ private theorem wayHits4_extract_iff (tags : QVec (BitVec 22) 4) (physTag : BitV
         tagWordValid t = 1#1 ∧ tagWordAddr t = physTag := fun t => by
     rw [bv1_and_eq_one_iff]
     exact ⟨fun ⟨h1, h2⟩ => ⟨h1, beq_iff_eq.mp (by
-        cases h : (t.extractLsb' 2 20 == physTag) <;> simp_all)⟩,
+        cases h : (t.extractLsb' 2 20 == physTag)
+        · exact absurd (h ▸ h2) (by decide)
+        · rfl)⟩,
       fun ⟨h1, h2⟩ => ⟨h1, by simp [h2]⟩⟩
   rcases tags with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, tl⟩⟩⟩⟩; cases tl
   rcases w with ⟨wi, hwi⟩

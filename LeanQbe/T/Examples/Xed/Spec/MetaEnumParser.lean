@@ -35,7 +35,7 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
         List (String × (String → MetaDir))).lookup k).map (· v)
   | _ => none
 
-@[expose] public def prettyMetaDir : MetaDir → String
+private def prettyMetaDir : MetaDir → String
   | .cplusplus => "cplusplus"
   | .namespace_ v => "namespace " ++ v
   | .hfn v => "hfn " ++ v
@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
 @[expose] public def isMetaDirKey (s : String) : Bool :=
   s == "cplusplus" || (parseMetaDir? [s, ""]).isSome
 
-@[expose] public def parseMetaEnumLine (l : String) :
+private def parseMetaEnumLine (l : String) :
     Except String (Sum MetaDir EnumVal) := do
   let parseDoc (dbl : Bool) (tag lhs rhs : String) : Except String (Sum MetaDir EnumVal) :=
     match tokSplit lhs with
@@ -77,13 +77,13 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
           else .ok (.inr { name := nm, value := some v, doc := none, doubleLt := false })
         | _ => .error s!"invalid metaenum line: {l}"
 
-@[expose] public def prettyEnumVal (e : EnumVal) : String :=
+private def prettyEnumVal (e : EnumVal) : String :=
   let base := match e.value with | none => e.name | some v => e.name ++ " " ++ v
   match e.doc with
   | none => base
   | some d => if e.doubleLt then base ++ " ///<< " ++ d else base ++ " ///< " ++ d
 
-@[expose] public def parseMetaEnumLines :
+private def parseMetaEnumLines :
     List String → Except String MetaEnum
   | [] => .ok { dirs := [], entries := [] }
   | l :: ls => do
@@ -93,14 +93,14 @@ open LeanQbe.T.Examples.Xed.Spec.MetaParser1
     | .inl d => .ok { dirs := d :: rest.dirs, entries := rest.entries }
     | .inr e => .ok { dirs := rest.dirs, entries := e :: rest.entries }
 
-@[expose] public def parseMetaEnum (s : String) : Except String MetaEnum :=
+public def parseMetaEnum (s : String) : Except String MetaEnum :=
   parseMetaEnumLines (preprocessString true s)
 
-@[expose] public def parseMetaEnumBytes (raw : ByteArray) : Except String MetaEnum := do
+public def parseMetaEnumBytes (raw : ByteArray) : Except String MetaEnum := do
   let ls ← preprocessBytes true raw
   parseMetaEnumLines ls
 
-@[expose] public def prettyMetaEnum (m : MetaEnum) : String :=
+public def prettyMetaEnum (m : MetaEnum) : String :=
   joinWith "\n" (m.dirs.map prettyMetaDir ++ m.entries.map prettyEnumVal)
 
 @[expose] public def MetaDirWf : MetaDir → Prop
@@ -238,7 +238,7 @@ private theorem parseMetaDir_not_key {nm : String} (hk : isMetaDirKey nm = false
     | nil => dsimp only; rw [hk.2]; rfl
     | cons _ _ => rfl
 
-public theorem parseMetaEnumLine_dir (d : MetaDir) (hd : MetaDirWf d) :
+private theorem parseMetaEnumLine_dir (d : MetaDir) (hd : MetaDirWf d) :
     parseMetaEnumLine (prettyMetaDir d) = .ok (.inl d) ∧ CanonicalLine (prettyMetaDir d) := by
   have step_kv (kw v : String) (hkw : isSafeTok kw = true) (hns : '/' ∉ kw.toList)
       (hv : SafeTok v ∧ splitFirstStr "///<" v = none ∧ splitFirstStr "///<<" v = none)
@@ -273,7 +273,7 @@ public theorem parseMetaEnumLine_dir (d : MetaDir) (hd : MetaDirWf d) :
   | protoPrefix v => exact step_kv "proto_prefix" v (by decide) (by decide) hd rfl rfl
   | extraHeader v => exact step_kv "extra_header" v (by decide) (by decide) hd rfl rfl
 
-public theorem parseMetaEnumLine_val (e : EnumVal) (he : EnumValWf e) :
+private theorem parseMetaEnumLine_val (e : EnumVal) (he : EnumValWf e) :
     parseMetaEnumLine (prettyEnumVal e) = .ok (.inr e) ∧ CanonicalLine (prettyEnumVal e) := by
   obtain ⟨hn, hnk, hn1, hn2, hv, hd, hnone⟩ := he
   rcases e with ⟨nm, val, doc, dbl⟩

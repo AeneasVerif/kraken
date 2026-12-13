@@ -462,7 +462,7 @@ public theorem prettyBitVals_safe {bs : List BitVal} (hbs : ∀ b ∈ bs, BitVal
     not_mem_of_all_bool hall, not_mem_of_all_bool hall, not_mem_of_all_bool hall,
     not_mem_of_all_bool hall, not_mem_of_all_bool hall, not_mem_of_all_bool hall⟩
 
-public theorem parseBitVals_pretty {bs : List BitVal} (hne : bs ≠ [])
+private theorem parseBitVals_pretty {bs : List BitVal} (hne : bs ≠ [])
     (hbs : ∀ b ∈ bs, BitValWf b) :
     parseBitVals? (prettyBitVals bs) = some bs ∧
     parseBracketBits? (prettyBitVals bs) = some bs := by
@@ -601,7 +601,7 @@ public theorem patStrOk_to_safeTok {s : String} (hs : PatStrOk s) :
     fun hm => (hs.2 '|' hm).2.2.2.2.2.2.2.1 rfl,
     fun hm => (hs.2 '>' hm).2.2.2.2.2.2.2.2 rfl⟩
 
-public theorem patStrOk_nat (n : Nat) : PatStrOk (prettyNat n) :=
+private theorem patStrOk_nat (n : Nat) : PatStrOk (prettyNat n) :=
   let hs := prettyNat_safe n
   ⟨hs.1.1.1, fun c hc =>
     ⟨hs.1.1.2 c hc, fun e => hs.1.2.1 (e ▸ hc), fun e => hs.1.2.2 (e ▸ hc),
@@ -611,7 +611,7 @@ public theorem patStrOk_nat (n : Nat) : PatStrOk (prettyNat n) :=
       fun e => prettyNat_not_mem n '|' (by decide) (e ▸ hc),
       fun e => prettyNat_not_mem n '>' (by decide) (e ▸ hc)⟩⟩
 
-public theorem patStrOk_bitVals {bs : List BitVal} (_hne : bs ≠ [])
+private theorem patStrOk_bitVals {bs : List BitVal} (_hne : bs ≠ [])
     (hbs : ∀ b ∈ bs, BitValWf b) : PatStrOk (prettyBitVals bs) :=
   patStrOk_of_ident (prettyBitVals_safe hbs)
 
@@ -655,7 +655,7 @@ public theorem patStrOk_guardVal (gv : GuardVal) (hgv : GuardValWf gv) :
   | ident _ => exact patStrOk_of_ident hgv.1
   | ntCall nm arg => exact patStrOk_ntCall nm arg hgv.1 hgv.2
 
-public theorem stripSuffixStr_none_of_last_ne {s suf : String} (hsuf : suf ≠ "")
+private theorem stripSuffixStr_none_of_last_ne {s suf : String} (hsuf : suf ≠ "")
     (h : s.toList.getLast? ≠ suf.toList.getLast?) : stripSuffixStr suf s = none := by
   unfold stripSuffixStr endsWithStr
   have hfalse : (s.toList.reverse.take suf.toList.length == suf.toList.reverse) = false := by
@@ -779,15 +779,15 @@ public theorem patStrOk_patTok (t : PatTok) (ht : PatTokWf t) :
   | .ntCall nm arg, ht => exact patStrOk_to_safeTok (patStrOk_ntCall nm arg ht.1 ht.2)
   | .macro _, ht => exact patStrOk_to_safeTok (patStrOk_of_ident ht.1)
 
-public theorem splitFirstStr_none_char (c : Char) (s : String) (h : c ∉ s.toList) :
+private theorem splitFirstStr_none_char (c : Char) (s : String) (h : c ∉ s.toList) :
     splitFirstStr (String.ofList [c]) s = none :=
   splitFirstStr_none_of_char_not_mem (by simp) h
 
-public theorem patTok_no_bang_of_not_in {s : String} (h : '!' ∉ s.toList) :
+private theorem patTok_no_bang_of_not_in {s : String} (h : '!' ∉ s.toList) :
     splitFirstStr "!=" s = none :=
   splitFirstStr_none_of_char_not_mem (c := '!') (by decide) h
 
-public theorem patTok_not_kw_of_char {s : String} {c : Char} (hc : c ∈ s.toList)
+private theorem patTok_not_kw_of_char {s : String} {c : Char} (hc : c ∈ s.toList)
     (h1 : c ∉ ("otherwise" : String).toList) (h2 : c ∉ ("XED_RESET" : String).toList)
     (h3 : c ∉ ("ENCDELETE" : String).toList) :
     (s == "otherwise") = false ∧ (s == "XED_RESET") = false ∧ (s == "ENCDELETE") = false :=

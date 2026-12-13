@@ -380,13 +380,16 @@ private theorem foldInstForm_pretty (acc : InstBlockAcc) (f : InstForm) (hf : In
     rw [hts_o, list_mapM_ok_id parseOpSpec prettyOpSpec f.operands
       (fun x hx => parseOpSpec_pretty x (hops x hx))]; rfl
   cases hi : f.iform with
-  | none => dsimp only [foldInstBlockLines]; cases f; simp_all
+  | none =>
+    dsimp only [foldInstBlockLines]
+    cases f; dsimp only at hi; subst hi; rfl
   | some s =>
     have hs := hifm s hi
     refine foldStep (acc' := { flushCurForm acc with curForm := some f }) ?_ rfl
     unfold stepInstBlockLine; rw [kvSplit_key_sp_val "IFORM" "IFORM : " s hs.1.2.2.2.2.1]
     change (if s.isEmpty then _ else _) = _
-    rw [String.isEmpty_eq_false_iff.mpr hs.1.1]; cases f; simp_all
+    rw [String.isEmpty_eq_false_iff.mpr hs.1.1]
+    cases f; dsimp only at hi; subst hi; rfl
 
 private theorem foldInstForms_pretty_cons (f : InstForm) (rest : List InstForm)
     (hfs : ∀ x ∈ (f :: rest), InstFormWf x) :
@@ -537,7 +540,7 @@ private theorem foldInstHeader_pretty (b : InstBlock) (hb : InstBlockWf b) :
     (fun blk v => { blk with disasmAtt := v }) <;> try exact hdisA
   cases b; rfl
 
-public theorem parseInstBlockLines_pretty (b : InstBlock) (hb : InstBlockWf b) :
+private theorem parseInstBlockLines_pretty (b : InstBlock) (hb : InstBlockWf b) :
     parseInstBlockLines b.sectionNt (prettyInstBlockBody b) = .ok b := by
   unfold parseInstBlockLines prettyInstBlockBody
   rw [foldInstBlockLines_append, foldInstHeader_pretty b hb]; dsimp only [Except.bind]
@@ -551,7 +554,7 @@ public theorem parseInstBlockLines_pretty (b : InstBlock) (hb : InstBlockWf b) :
       List.reverse_cons, List.reverse_reverse,
       List.dropLast_concat_getLast (by simp : f :: fs ≠ []),
       Bool.not_true, Bool.false_eq_true, ↓reduceIte, List.isEmpty_cons]
-    cases b; simp_all
+    cases b; dsimp only at hf; subst hf; rfl
 
 private theorem collectBraceBody_append (body rest : List String)
     (hno : ∀ l ∈ body, l ≠ "}") :
@@ -567,7 +570,8 @@ private theorem collectBraceBody_append (body rest : List String)
 private theorem canonicalLine_flagsSpec (cs : List FlagClause)
     (hne : cs ≠ []) (hcs : ∀ c ∈ cs, FlagClauseWf c) :
     CanonicalLine (prettyFlagsSpec cs) := by
-  refine joinWith_canonicalLine (sep := ", ") (by cases cs <;> simp_all) fun s hs => ?_
+  refine joinWith_canonicalLine (sep := ", ")
+    (fun h => hne (List.map_eq_nil_iff.mp h)) fun s hs => ?_
   obtain ⟨fc, hfc, rfl⟩ := List.mem_map.mp hs
   have hnc := prettyFlagClause_no_comma fc (hcs fc hfc)
   have hne_fc : prettyFlagClause fc ≠ "" := by

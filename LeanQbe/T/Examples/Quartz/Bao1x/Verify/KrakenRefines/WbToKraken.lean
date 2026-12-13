@@ -268,7 +268,7 @@ private theorem memAgrees32_padWord32 {mem0 : PhysMem} {m : Mem 32}
       (wa + 2#32))
     (wa + 3#32)
 
-private theorem bv8_append4_assoc (b3 b2 b1 b0 : BitVec 8) :
+public theorem bv8_append4_assoc (b3 b2 b1 b0 : BitVec 8) :
     b3 ++ (b2 ++ (b1 ++ b0)) = b3 ++ b2 ++ b1 ++ b0 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [BitVec.getLsbD_append]
@@ -514,7 +514,7 @@ private theorem pc_getLsbD0_of_mod4 {pc : BitVec 32} (hAl : pc.toNat % 4 = 0) :
   have : pc.toNat % 2 = 0 := by omega
   simp [this]
 
-private theorem pc_mod4_of_extract02 {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
+public theorem pc_mod4_of_extract02 {pc : BitVec 32} (h : pc.extractLsb' 0 2 = 0#2) :
     pc.toNat % 4 = 0 := by
   have hn := congrArg BitVec.toNat h
   simpa [BitVec.extractLsb'_toNat] using hn

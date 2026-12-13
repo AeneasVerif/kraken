@@ -432,7 +432,7 @@ private theorem matchPatToks_lowerXedPatTok_of_core (bytes : ByteArray) :
 `XedCore.matchFormAt` (`AsmV2.matchFormAt`) produces a matching decoding under
 `Db.Semantics.matchFormAt (lowerXedForm formId f)` with identical byte length `len`
 and matching `FieldEnv` across all non-`MOD3` fields. -/
-public theorem matchFormAt_lowerXedForm_of_core (formId : Nat)
+private theorem matchFormAt_lowerXedForm_of_core (formId : Nat)
     {f : LeanQbe.T.XedCore.XedForm} {sp : XedSpace} {mp off₀ len : Nat}
     {env₁ env₁' env₂ : FieldEnv} {bytes : ByteArray}
     (hsup : xedFormBridgeSupported f = true)
@@ -548,7 +548,7 @@ private theorem decodeEvex_mode_easz (env : FieldEnv) (p0 p1 p2 : UInt8)
   exact hm
 
 /-- Every 64-bit `evalSpinePrefix .long64` state satisfies `MODE = 2` and `EASZ != 1`. -/
-public theorem evalSpinePrefix_long64_mode_easz {bytes : ByteArray}
+private theorem evalSpinePrefix_long64_mode_easz {bytes : ByteArray}
     {sp : XedSpace} {mp off₀ : Nat} {env₁ : FieldEnv}
     (h : evalSpinePrefix .long64 bytes = some (sp, mp, env₁, off₀)) :
     env₁.get "MODE" = 2 ∧ env₁.get "EASZ" ≠ 1 := by
@@ -636,7 +636,7 @@ public theorem evalSpinePrefix_long64_mode_easz {bytes : ByteArray}
 /-- Constructive end-to-end decoder bridge (`<= std3`): any `XedCore.XedForm` (`AsmV2`) match at a
 64-bit `evalSpinePrefix .long64` state produces a valid `XedDb.Decodes db .long64 bytes inst`
 witness on any `db` containing `lowerXedForm formId f`. -/
-public theorem xedDbDecodes_of_coreMatchFormAt {db : LoweredXedDb} {formId : Nat}
+private theorem xedDbDecodes_of_coreMatchFormAt {db : LoweredXedDb} {formId : Nat}
     {f : LeanQbe.T.XedCore.XedForm} {sp : XedSpace} {mp off₀ len : Nat}
     {env₁ env₁' env₂ : FieldEnv} {bytes : ByteArray}
     (hmem : lowerXedForm formId f ∈ db.decForms.toList)

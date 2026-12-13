@@ -394,15 +394,6 @@ structure ChipM2FabricCoupled
     applyPendingDbusWrites (cpuDbusAxi qget(_stK.vexCore.cpuAclk)) (coreEnv k).extMem =
     applyPendingDbusWrites (cpuDbusAxi qget(_stK.vexCore.cpuAclk)) (envTrace k).extMem
 
-private theorem bv1_or_one_l (x : BitVec 1) : (1#1 ||| x) = 1#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-
-private theorem bv1_and_zero_l (x : BitVec 1) : (0#1 &&& x) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-
-private theorem bv1_and_zero_r (x : BitVec 1) : (x &&& 0#1) = 0#1 := by
-  rcases bv1_cases x with rfl | rfl <;> decide
-
 private theorem qeexpr_letE_step {tx t : QType} {nm : String}
     {a : QExpr QType.interp QType.interpFn tx}
     {body : tx.interp → QEExpr QType.interp QType.interpFn t} :
@@ -490,7 +481,7 @@ private theorem dbusAxiNext_idle_indep_ready
         change (b _).interp = _
         rw [stepFork2_idle rst eFA eFD eAR eDR hFA hFD]
       dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
-      simp only [bv1_and_zero_l]
+      simp only [BitVec.zero_and]
       rw [hBind _ _ _ _ rfl rfl]
       dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.upd,
         QType.structGetAt, QType.structUpdAt, QType.default, QType.defaultStruct,
@@ -498,7 +489,8 @@ private theorem dbusAxiNext_idle_indep_ready
         QExpr.btrue, QExpr.bfalse]
       rw [stepM2sPipe_congr_args, stepS2mPipe_congr_args]
       dsimp only [QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QType.structGetAt]
-      simp only [quartz_simp, bv1_and_zero_l, bv1_and_zero_r, bv1_or_one_l,
+      simp only [quartz_simp, BitVec.zero_and, BitVec.and_zero,
+        show ∀ x : BitVec 1, (1#1 ||| x) = 1#1 by decide,
         show ((0#1 : BitVec 1) = 1#1) ↔ False by decide, ↓reduceIte]
       rfl
   exact (hStep awR1 wR1 arR1).trans (hStep awR2 wR2 arR2).symm
@@ -820,7 +812,7 @@ theorem baochip1x_idle_fabric_step_coupled
       QPath.get, QPath.upd, QType.structGetAt, QType.structUpdAt,
       QType.default, QType.defaultStruct, QExpr.btrue, QExpr.bfalse]
     exact ⟨by simp only [quartz_simp],
-           by simp only [quartz_simp]; exact bv1_and_zero_l _,
+           by simp only [quartz_simp]; exact BitVec.zero_and,
            by simp only [quartz_simp]⟩
   have hEffRst : qget(effIn.func.rst) = 0#1 := hClean.2.2.1
   have hCbRst : qget(cbIn.rst) = 0#1 := hEffRst

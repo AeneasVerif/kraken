@@ -310,10 +310,7 @@ public theorem mul_3stage_eq_kraken_rv32m (a b : BitVec 32) :
 /-! ## 2. Instruction Decode Agreement
 (`bao1x_decode_legal_of_kraken`, `bao1x_decode_ctrl_of_kraken`) -/
 
-public theorem ite_eq_some_iff {α : Type} {c : Bool} {a b : Option α} {x : α}
-    (h : (if c = true then a else b) = some x) :
-    (c = true ∧ a = some x) ∨ (c = false ∧ b = some x) := by
-  cases c <;> simp_all
+public abbrev ite_eq_some_iff := @Rv32DecodeRef.ite_eq_some_or
 
 /-- **Decode Legality Agreement (`bao1x_decode_legal_of_kraken`):**
 Every 32-bit word accepted by `Kraken.RISCV.decode32 .RV32` is accepted by Bao1x's live
@@ -513,13 +510,18 @@ public theorem bao1x_rvcDecomp_of_kraken (c : BitVec 16) (w : BitVec 32)
         unfold Rv32DecodeRef.rvcLegal at hRef
         rcases bv2_cases (c.extractLsb' 0 2) with hq | hq | hq | hq <;>
           simp only [hq] at hleg hRef
-        · rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
-            simp_all
-        · rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
-            simp_all
-        · rcases bv3_cases (c.extractLsb' 13 3) with hf | hf | hf | hf | hf | hf | hf | hf <;>
-            simp_all
-        · simp_all
+        · exact Bool.noConfusion (hRef.symm.trans hleg)
+        · by_cases hf : c.extractLsb' 13 3 = 3#3
+          · simp only [hf, show (1#2 == 0#2) = false by decide, beq_self_eq_true, ↓reduceIte,
+              Bool.false_eq_true] at hleg hRef
+            simp only [hleg, Bool.true_and, bne_eq_false_iff_eq] at hRef
+            exact ⟨hq, hf, hRef⟩
+          · have hfb : (c.extractLsb' 13 3 == 3#3) = false := beq_eq_false_iff_ne.mpr hf
+            simp only [show (1#2 == 0#2) = false by decide, beq_self_eq_true, hfb,
+              Bool.false_eq_true, ↓reduceIte] at hleg hRef
+            exact Bool.noConfusion (hRef.symm.trans hleg)
+        · exact Bool.noConfusion (hRef.symm.trans hleg)
+        · exact Bool.noConfusion hleg
       have hEq : DecodeSpecs.rvcDecompEval c = Rv32DecodeRef.rv32ExpandSpec c := by
         unfold DecodeSpecs.rvcDecompEval rvcDecompBody Rv32DecodeRef.rv32ExpandSpec
         dsimp only [QEExpr.interp, QExpr.interp, QUnop.interp, QBinop.interp,

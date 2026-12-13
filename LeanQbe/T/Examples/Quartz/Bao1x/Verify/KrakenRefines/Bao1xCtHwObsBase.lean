@@ -1192,7 +1192,7 @@ public section
 preserves `DCacheCtrlPubEq`, produces identical `dcacheTags` SRAM commands, preserves `stageA`
 agreement when `ex` is a memory op (or held), and preserves `stageBMmu`/`DCacheStageBPubEq`
 whenever `wb'` is a memory op or `loaderValid' = 1#1`. -/
-theorem dcacheNext_pubEq
+private theorem dcacheNext_pubEq
     {dc₁ dc₂ : DataCache.DataCacheState.interp}
     (hCtrl : DCacheCtrlPubEq (DataCache.DataCacheStateRec.ofQ dc₁).ctrl
                              (DataCache.DataCacheStateRec.ofQ dc₂).ctrl)
@@ -1859,7 +1859,7 @@ public section
 
 /-- `StageRegs.qStageRegsStep` preserves `StageRegsPubEq` under matching arbitration,
 public instruction/PC/control inputs, and conditional branch/memory-address agreement. -/
-theorem stageRegsNext_pubEq
+private theorem stageRegsNext_pubEq
     {st₁ st₂ : StageRegs.PipeStagesState.interp}
     (hPub : StageRegsPubEq st₁ st₂)
     (rst : BitVec 1) (arb : StageRegs.StageArbCtrl.interp)

@@ -1023,7 +1023,7 @@ public theorem list_mapM_ok_id {α β : Type} (parse : β → Except String α) 
     natToRadixCharsPos base hbase digitCh (n / base) ++ [digitCh (n % base)]
 termination_by n
 
-public theorem parseRadixAux_append (base : Nat) (parseDigit : Char → Option Nat)
+private theorem parseRadixAux_append (base : Nat) (parseDigit : Char → Option Nat)
     (acc : Nat) (xs ys : List Char) :
     parseRadixAux base parseDigit acc (xs ++ ys) =
       match parseRadixAux base parseDigit acc xs with

@@ -982,18 +982,6 @@ private theorem immB_lsb0 (instHi : BitVec 25) :
     BitVec.getLsbD_cast, BitVec.getLsbD_append]
   rfl
 
-private theorem bv32_add_even (a b : BitVec 32) (ha : a.getLsbD 0 = false)
-    (hb : b.getLsbD 0 = false) : (a + b).getLsbD 0 = false := by
-  have ha2 : a.toNat % 2 = 0 := by
-    have := ha; simp [BitVec.getLsbD, Nat.testBit_zero] at this; omega
-  have hb2 : b.toNat % 2 = 0 := by
-    have := hb; simp [BitVec.getLsbD, Nat.testBit_zero] at this; omega
-  simp only [BitVec.getLsbD, Nat.testBit_zero, BitVec.toNat_add]
-  have hMod : (a.toNat + b.toNat) % 2 ^ 32 % 2 = 0 := by
-    have : 2 ∣ 2 ^ 32 := by decide
-    rw [Nat.mod_mod_of_dvd _ this]; omega
-  simp [hMod]
-
 public section
 
 /-- **BTFN Branch Prediction Exactness (`branchUnit_pred_spec`):**

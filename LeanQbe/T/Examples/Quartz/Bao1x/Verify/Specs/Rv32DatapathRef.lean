@@ -75,10 +75,27 @@ private theorem extractLsb'_one_ne0 {w : Nat} (k : Nat) (x : BitVec w) :
     (x.extractLsb' k 1 != 0#1) = x.getLsbD k := by
   rw [extractLsb'_one_eq]; cases x.getLsbD k <;> decide
 
-private theorem bv_getLsbD_of_ge {w : Nat} (x : BitVec w) {k : Nat} (hk : w ≤ k) :
+theorem bv_getLsbD_of_ge {w : Nat} (x : BitVec w) {k : Nat} (hk : w ≤ k) :
     x.getLsbD k = false := by
   change x.toNat.testBit k = false
   exact Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le x.isLt (Nat.pow_le_pow_right (by decide) hk))
+
+theorem bv_append_toNat {m n : Nat} (x : BitVec m) (y : BitVec n) :
+    (x ++ y).toNat = x.toNat * 2 ^ n + y.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt y.isLt, Nat.shiftLeft_eq]
+
+theorem bv32_add_even (a b : BitVec 32) (ha : a.getLsbD 0 = false)
+    (hb : b.getLsbD 0 = false) : (a + b).getLsbD 0 = false := by
+  have ha0 : a.toNat % 2 = 0 := by
+    have : a.toNat.testBit 0 = false := ha
+    rw [Nat.testBit_zero] at this; simp at this; omega
+  have hb0 : b.toNat % 2 = 0 := by
+    have : b.toNat.testBit 0 = false := hb
+    rw [Nat.testBit_zero] at this; simp at this; omega
+  change (a + b).toNat.testBit 0 = false
+  rw [Nat.testBit_zero, BitVec.toNat_add]
+  have : ((a.toNat + b.toNat) % 2 ^ 32) % 2 = 0 := by omega
+  simp [this]
 
 private theorem bv_toInt_cast {m n : Nat} (h : m = n) (x : BitVec m) :
     (x.cast h).toInt = x.toInt := by

@@ -159,7 +159,7 @@ private theorem peekLegacyMap_append_eq {bs tail : ByteArray} {off : Nat}
 
 /-- Prefix-freeness of `evalSpinePrefix`: appending arbitrary trailing bytes never alters
 the parsed prefix/encoding-space state (`<= std3`). -/
-public theorem evalSpinePrefix_append_of_some {mode : XedMode} {bs tail : ByteArray}
+private theorem evalSpinePrefix_append_of_some {mode : XedMode} {bs tail : ByteArray}
     {sp : XedSpace} {mp off₀ : Nat} {env₁ : FieldEnv}
     (h : evalSpinePrefix mode bs = some (sp, mp, env₁, off₀)) :
     evalSpinePrefix mode (bs ++ tail) = some (sp, mp, env₁, off₀) := by
@@ -593,7 +593,7 @@ private theorem matchPatToks_append_eq {bs tail : ByteArray}
     | reset => rfl
     | encDelete => rfl
 
-public theorem matchFormAt_append_of_some {form : LoweredForm} {sp : XedSpace} {mp off₀ len : Nat}
+private theorem matchFormAt_append_of_some {form : LoweredForm} {sp : XedSpace} {mp off₀ len : Nat}
     {env₁ env₂ : FieldEnv} {bs tail : ByteArray}
     (h : matchFormAt form sp mp env₁ bs off₀ = some (env₂, len)) :
     matchFormAt form sp mp env₁ (bs ++ tail) off₀ = some (env₂, len) := by
@@ -903,7 +903,7 @@ public theorem decodeOne?_complete {db : LoweredXedDb} (hWf : XedDb.Wf db)
 -- ============================================================================
 
 /-- Metadata soundness from `XedDb.Wf` (`staticOk`) for every decoded instruction. -/
-public theorem decodes_wf_meta {db : LoweredXedDb} (hWf : XedDb.Wf db)
+private theorem decodes_wf_meta {db : LoweredXedDb} (hWf : XedDb.Wf db)
     {mode : XedMode} {bytes : ByteArray} {inst : XedDecodedInst}
     (h : XedDb.Decodes db mode bytes inst) :
     inst.formId > 0 ∧ inst.iclass ≠ "" ∧ inst.iform ≠ "" := by
@@ -953,7 +953,13 @@ private theorem evalGuard_num_iff {env : FieldEnv} {fld : String} {op : GuardOp}
     match op with | .eq => env.get fld = v | .neq => env.get fld ≠ v := by
   unfold evalGuard at heval
   simp only [hskip, Bool.false_eq_true, ↓reduceIte] at heval
-  cases gv <;> cases op <;> (dsimp only [guardValNum?] at hnum; simp_all)
+  cases gv with
+  | num n _ | invalid =>
+    injection hnum with hnv; subst hnv
+    cases op
+    · exact beq_iff_eq.mp heval
+    · exact bne_iff_ne.mp heval
+  | any | ident _ | ntCall _ _ => cases hnum
 
 private theorem evalModrmTail_preserves (bytes : ByteArray) (off : Nat) (env : FieldEnv)
     {env' : FieldEnv} {off' : Nat} {k : String}
@@ -1683,8 +1689,8 @@ private theorem stepSigTok_ntCall_sound {acc : SigAcc} {bytes : ByteArray}
         unfold SigAcc.Sat; dsimp only
         simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
         exact ⟨trivial, trivial, hsaved, hbits, hnot, heq, hneq, hdirty1, hcaps1⟩
-    · have hcondF : (isModrmNt nm && !acc.stoppedBits) = false := by
-        cases h1 : isModrmNt nm <;> cases h2 : (!acc.stoppedBits) <;> simp_all
+    · have hcondF : (isModrmNt nm && !acc.stoppedBits) = false :=
+        Bool.eq_false_iff.mpr fun h => hcond (Bool.and_eq_true_iff.mp h)
       simp only [hcondF, Bool.false_eq_true, ↓reduceIte]
       unfold SigAcc.Sat; dsimp only
       simp only [Bool.not_true, Bool.false_eq_true, ↓reduceIte]
