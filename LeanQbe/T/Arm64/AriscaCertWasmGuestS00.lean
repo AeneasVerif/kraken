@@ -27,7 +27,7 @@ open scoped LeanQbe.T
 
 seg_cert! cert armTarget armLayout armLegalTarget armLabelClean
   GuestFlatS00.fns
-  (hints := WasmGuestS00.hints) (ext := WasmGuestS00.ext)
+  (hints := WasmGuestS00.hintsS00) (ext := WasmGuestS00.extS00)
   (chunkSize := 4) (maxDirs := 600) (maxBound := 30720) (pruneExt := true)
   (staged := true)
   (exclude := ["__init_data", "wasm_fn_290"])
