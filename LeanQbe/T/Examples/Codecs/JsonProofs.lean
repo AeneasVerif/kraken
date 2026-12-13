@@ -913,129 +913,72 @@ private theorem jsonCore_openContainer_wp {Γ : Env}
                       Arg.var p_12.fst, Arg.var p_15.fst, Arg.var p_14.fst, ())))))) m := by
   have hlen := hctx.hlen; have hltMax := hctx.hltMax; have hsFit := hctx.hsFit
   have hrk6 := hinv.2.2.2.2.2.2.2.1
-  cases isObj
-  · simp only [Bool.false_eq_true, ↓reduceIte] at hbOpen ⊢
-    sym =>
-      fcall hSkipWs
-      · tactic =>
-        rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-            have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
-            exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hbOpen
-              (Or.inr ⟨by decide, rfl⟩) hn2) hrunEq hwbLen hmCur hctx.hFail
-          · tactic =>
-            obtain ⟨hp2Lt, hp2B, hp2S, _⟩ := jsonLtLen_of_not_le hlen hltMax hpLt hc
-            have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
-            have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
-            sym =>
-              fsteps_nogrp; tactic =>
-                refine wp_join_group (JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
-                  (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))) ?_ ?_
-                · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
-                  sym => fsteps; tactic => exact h
-                · intro _ hJ
+  let cClose : UInt8 := if isObj then 0x7d else 0x5d
+  let frm : UInt8 := if isObj then 1 else 0
+  let kind : Nat := if isObj then jsonKindObj else jsonKindArr
+  let nextMode : Nat := if isObj then jsonModeObjKey else jsonModeVal
+  sym =>
+    fcall hSkipWs
+    · tactic =>
+      rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+      sym =>
+        fsteps_nogrp
+        · tactic =>
+          have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
+          exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hbOpen
+            (by cases isObj <;> decide) hn2) hrunEq hwbLen hmCur hctx.hFail
+        · tactic =>
+          obtain ⟨hp2Lt, hp2B, hp2S, _⟩ := jsonLtLen_of_not_le hlen hltMax hpLt hc
+          have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
+          have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
+          sym =>
+            fsteps_nogrp; tactic =>
+              refine wp_join_group (JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
+                (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))) ?_ ?_
+              · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
+                sym => fsteps; tactic => exact h
+              · intro _ hJ
+                cases isObj <;>
+                ( simp only [Bool.false_eq_true, ↓reduceIte] at hbOpen ⊢
                   sym =>
                     fsteps_nogrp
                     · tactic =>
-                      have hb93 := jsonU8_eq_of_bv (k := 0x5d) hb2Eq hc
-                      have hnext := jsonCore_openEmpty_next hinv hstkMem hwbLen hrunEq hm0 hpB
-                        hbOpen hp2B hb93 (Or.inr ⟨by decide, rfl, rfl, rfl⟩) hmCur
-                      sym =>
-                        fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp; tactic =>
-                          rw [bv64_nextRk_eq hrk6 (by decide),
-                            bv64_add1 (n := st.stk.length) (by omega),
-                            bv64_add1 (n := st.valCount) (by omega),
-                            bv64_add1 (n := jsonSkipWsAt (src.take srcLen.toNat)
-                              (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1)) (by omega),
-                            bv64_max_eq (by omega) (by omega)]
-                          simpa [jsonMode_vals] using hnext
+                        have hbc := jsonU8_eq_of_bv (k := cClose) hb2Eq hc
+                        have hnext := jsonCore_openEmpty_next (kind := kind)
+                          hinv hstkMem hwbLen hrunEq hm0 hpB hbOpen hp2B hbc (by decide) hmCur
+                        sym =>
+                          fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp; tactic =>
+                            rw [bv64_nextRk_eq hrk6 (by decide),
+                              bv64_add1 (n := st.stk.length) (by omega),
+                              bv64_add1 (n := st.valCount) (by omega),
+                              bv64_add1 (n := jsonSkipWsAt (src.take srcLen.toNat)
+                                (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1)) (by omega),
+                              bv64_max_eq (by omega) (by omega)]
+                            simpa [kind, jsonMode_vals] using hnext
                     · tactic =>
-                      have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq (by assumption)
-                      exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hbOpen hp2B hne93
-                        (Or.inr ⟨by decide, rfl, rfl⟩) (jsonCap_ge_of_le (by omega) hc)
-                        hmCur hctx.hFail
+                        have hnec := jsonU8_ne_of_bv (k := cClose) hb2Eq (by assumption)
+                        exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hbOpen hp2B hnec
+                          (by decide) (jsonCap_ge_of_le (by omega) hc) hmCur hctx.hFail
                     · tactic =>
-                      have hne93 := jsonU8_ne_of_bv (k := 0x5d) hb2Eq (by assumption)
-                      obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
-                        jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
-                      sym =>
-                        fsteps_nogrp; fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp
-                        tactic =>
-                          rename_i m' wb' hwb' _ hm'
-                          rw [show Int.toBytes 1 (0#8).toInt = [0] from by decide] at hwb'
-                          have hnext := jsonCore_openPush_next (m := m') hinv hstkMem hwbLen
-                            hrunEq hm0 hpB hbOpen hp2B hne93
-                            (Or.inr ⟨by decide, rfl, rfl, rfl, rfl, rfl⟩) hltCap hltWb hwb'
-                            (by framecalc using hm')
-                          rw [bv64_nextRk_eq hrk6 (by decide),
-                            bv64_add1 (n := st.stk.length) (by omega),
-                            bv64_add1 (n := st.valCount) (by omega),
-                            bv64_max_eq (by omega) (by omega)]
-                          simpa [jsonMode_vals] using hnext
-      all_goals tactic => first | exact hlen | exact hsFit |
-        (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hpLt)
-  · simp only [↓reduceIte] at hbOpen ⊢
-    sym =>
-      fcall hSkipWs
-      · tactic =>
-        rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-        sym =>
-          fsteps_nogrp
-          · tactic =>
-            have hn2 := jsonGeLen_of_le hlen hltMax hpLt hc
-            exact jsonCore_fail (jsonStep_mode0_open_eof hm0 hpB hbOpen
-              (Or.inl rfl) hn2) hrunEq hwbLen hmCur hctx.hFail
-          · tactic =>
-            obtain ⟨hp2Lt, hp2B, hp2S, _⟩ := jsonLtLen_of_not_le hlen hltMax hpLt hc
-            have hb2Eq := u8_load_eq_of rfl hlen hp2Lt
-            have hp2S_ld := jsonCore_ld1_le _ hp2lt64 hp2S
-            sym =>
-              fsteps_nogrp; tactic =>
-                refine wp_join_group (JsonCoreNext workCap srcLen srcPtr workPtr src wb R' st.pos
-                  (jsonScanStatsSpec workCap.toNat (src.take srcLen.toNat))) ?_ ?_
-                · rintro _ ⟨p', mo', s', v', d', r', ⟨⟩⟩ m' h
-                  sym => fsteps; tactic => exact h
-                · intro _ hJ
-                  sym =>
-                    fsteps_nogrp
-                    · tactic =>
-                      have hb125 := jsonU8_eq_of_bv (k := 0x7d) hb2Eq hc
-                      have hnext := jsonCore_openEmpty_next hinv hstkMem hwbLen hrunEq hm0 hpB
-                        hbOpen hp2B hb125 (Or.inl ⟨rfl, rfl, rfl⟩) hmCur
-                      sym =>
-                        fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp; tactic =>
-                          rw [bv64_nextRk_eq hrk6 (by decide),
-                            bv64_add1 (n := st.stk.length) (by omega),
-                            bv64_add1 (n := st.valCount) (by omega),
-                            bv64_add1 (n := jsonSkipWsAt (src.take srcLen.toNat)
-                              (jsonSkipWsAt (src.take srcLen.toNat) st.pos + 1)) (by omega),
-                            bv64_max_eq (by omega) (by omega)]
-                          simpa [jsonMode_vals] using hnext
-                    · tactic =>
-                      have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq (by assumption)
-                      exact jsonCore_openCapFail hrunEq hwbLen hm0 hpB hbOpen hp2B hne125
-                        (Or.inl ⟨rfl, rfl⟩) (jsonCap_ge_of_le (by omega) hc) hmCur hctx.hFail
-                    · tactic =>
-                      have hne125 := jsonU8_ne_of_bv (k := 0x7d) hb2Eq (by assumption)
-                      obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
-                        jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
-                      sym =>
-                        fsteps_nogrp; fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp
-                        tactic =>
-                          rename_i m' wb' hwb' _ hm'
-                          rw [show Int.toBytes 1 (1#8).toInt = [1] from by decide] at hwb'
-                          have hnext := jsonCore_openPush_next (m := m') hinv hstkMem hwbLen
-                            hrunEq hm0 hpB hbOpen hp2B hne125 (Or.inl ⟨rfl, rfl, rfl, rfl, rfl⟩)
-                            hltCap hltWb hwb' (by framecalc using hm')
-                          rw [bv64_nextRk_eq hrk6 (by decide),
-                            bv64_add1 (n := st.stk.length) (by omega),
-                            bv64_add1 (n := st.valCount) (by omega),
-                            bv64_max_eq (by omega) (by omega)]
-                          simpa [jsonMode_vals] using hnext
-      all_goals tactic => first | exact hlen | exact hsFit |
-        (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hpLt)
+                        have hnec := jsonU8_ne_of_bv (k := cClose) hb2Eq (by assumption)
+                        obtain ⟨hltCap, hltWb, hwbFit', hwb_ld⟩ :=
+                          jsonCore_openPush_prep hcap hwbFit hwbLen hspLt64 hc
+                        sym =>
+                          fsteps_nogrp; fcall hNextRk; fsteps_nogrp; fcall hMax; fsteps_nogrp
+                          tactic =>
+                            rename_i m' wb' hwb' _ hm'
+                            rw [show Int.toBytes 1 _ = [frm] from by decide] at hwb'
+                            have hnext := jsonCore_openPush_next (m := m')
+                              (nextMode := nextMode) (kind := kind)
+                              hinv hstkMem hwbLen hrunEq hm0 hpB hbOpen hp2B hnec (by decide)
+                              hltCap hltWb hwb' (by fperm hm')
+                            rw [bv64_nextRk_eq hrk6 (by decide),
+                              bv64_add1 (n := st.stk.length) (by omega),
+                              bv64_add1 (n := st.valCount) (by omega),
+                              bv64_max_eq (by omega) (by omega)]
+                            simpa [kind, nextMode, jsonMode_vals] using hnext )
+    all_goals tactic => first | exact hlen | exact hsFit |
+      (rw [hp1Bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hpLt)
 
 private theorem jsonCore_mode0_atom_wp {Γ : Env}
     (hAtom : Γ.Has "json_scan_atom" jsonScanAtomSpec)
@@ -1364,56 +1307,36 @@ private theorem jsonScanCore_wp (Γ : Env)
                               hwbLen hrunEq hm1 hstkEq hpB hpLt64 hspLt64 hmCur
                             have hbad1 (cClose : UInt8) hfrm hne1 hne2 := jsonCore_mode1_bad_fin
                               hctx hm1 hstkEq hpB cClose hfrm hne1 hne2 hwbLen hrunEq hmCur
-                            refine wp_join_group (JsonCoreNext3 workCap srcLen srcPtr workPtr src
-                              wb R' st) ?_ ?_
-                            · rintro _ ⟨p', mo', s', ⟨⟩⟩ m' h; sym => fsteps; tactic => exact h
-                            · intro _ hJ
-                              sym =>
-                                fsteps_nogrp
-                                · tactic =>
-                                  have hfrm0 := hfc.1 hc
-                                  refine wp_join_group (JsonCoreNext3 workCap srcLen srcPtr
-                                    workPtr src wb R' st) ?_ ?_
-                                  · rintro _ ⟨p', mo', s', ⟨⟩⟩ m' h
-                                    sym => fsteps; tactic => exact h
-                                  · intro _ hJ
-                                    sym =>
-                                      fsteps_nogrp
-                                      · tactic =>
-                                        exact hstep1 0x5d true false ⟨fun _ =>
-                                          ⟨Or.inl ⟨rfl, hfrm0, rfl⟩, jsonU8_eq_of_bv (k := 0x5d)
-                                            hbEq hc⟩, fun h => by cases h⟩
-                                      · tactic =>
-                                        exact hstep1 0x5d false false ⟨(fun h => by cases h),
-                                          fun _ => ⟨Or.inl ⟨rfl, hfrm0, rfl⟩,
-                                            jsonU8_ne_of_bv (k := 0x5d) hbEq (by assumption),
-                                            jsonU8_eq_of_bv (k := 0x2c) hbEq hc⟩⟩
-                                      · tactic =>
-                                        exact hbad1 0x5d (Or.inl ⟨hfrm0, rfl⟩)
-                                          (jsonU8_ne_of_bv (k := 0x5d) hbEq (by assumption))
-                                          (jsonU8_ne_of_bv (k := 0x2c) hbEq hc)
-                                · tactic =>
-                                  have hfrm1 := hfc.2 hc
-                                  refine wp_join_group (JsonCoreNext3 workCap srcLen srcPtr
-                                    workPtr src wb R' st) ?_ ?_
-                                  · rintro _ ⟨p', mo', s', ⟨⟩⟩ m' h
-                                    sym => fsteps; tactic => exact h
-                                  · intro _ hJ
-                                    sym =>
-                                      fsteps_nogrp
-                                      · tactic =>
-                                        exact hstep1 0x7d true true ⟨fun _ =>
-                                          ⟨Or.inr ⟨rfl, hfrm1, rfl⟩, jsonU8_eq_of_bv (k := 0x7d)
-                                            hbEq hc⟩, fun h => by cases h⟩
-                                      · tactic =>
-                                        exact hstep1 0x7d false true ⟨(fun h => by cases h),
-                                          fun _ => ⟨Or.inr ⟨rfl, hfrm1, rfl⟩,
-                                            jsonU8_ne_of_bv (k := 0x7d) hbEq (by assumption),
-                                            jsonU8_eq_of_bv (k := 0x2c) hbEq hc⟩⟩
-                                      · tactic =>
-                                        exact hbad1 0x7d (Or.inr ⟨hfrm1, rfl⟩)
-                                          (jsonU8_ne_of_bv (k := 0x7d) hbEq (by assumption))
-                                          (jsonU8_ne_of_bv (k := 0x2c) hbEq hc)
+                            sym =>
+                              fsteps
+                              · tactic =>
+                                exact hstep1 0x5d true false ⟨fun _ =>
+                                  ⟨Or.inl ⟨rfl, hfc.1 (by assumption), rfl⟩,
+                                    jsonU8_eq_of_bv (k := 0x5d) hbEq hc⟩,
+                                  fun h => by cases h⟩
+                              · tactic =>
+                                exact hstep1 0x5d false false ⟨(fun h => by cases h),
+                                  fun _ => ⟨Or.inl ⟨rfl, hfc.1 (by assumption), rfl⟩,
+                                    jsonU8_ne_of_bv (k := 0x5d) hbEq (by assumption),
+                                    jsonU8_eq_of_bv (k := 0x2c) hbEq hc⟩⟩
+                              · tactic =>
+                                exact hbad1 0x5d (Or.inl ⟨hfc.1 (by assumption), rfl⟩)
+                                  (jsonU8_ne_of_bv (k := 0x5d) hbEq (by assumption))
+                                  (jsonU8_ne_of_bv (k := 0x2c) hbEq hc)
+                              · tactic =>
+                                exact hstep1 0x7d true true ⟨fun _ =>
+                                  ⟨Or.inr ⟨rfl, hfc.2 (by assumption), rfl⟩,
+                                    jsonU8_eq_of_bv (k := 0x7d) hbEq hc⟩,
+                                  fun h => by cases h⟩
+                              · tactic =>
+                                exact hstep1 0x7d false true ⟨(fun h => by cases h),
+                                  fun _ => ⟨Or.inr ⟨rfl, hfc.2 (by assumption), rfl⟩,
+                                    jsonU8_ne_of_bv (k := 0x7d) hbEq (by assumption),
+                                    jsonU8_eq_of_bv (k := 0x2c) hbEq hc⟩⟩
+                              · tactic =>
+                                exact hbad1 0x7d (Or.inr ⟨hfc.2 (by assumption), rfl⟩)
+                                  (jsonU8_ne_of_bv (k := 0x7d) hbEq (by assumption))
+                                  (jsonU8_ne_of_bv (k := 0x2c) hbEq hc)
                           · tactic =>
                             have hm2 := stMode_eq_2 hmodes (by assumption) (by assumption)
                             exact jsonCore_mode2_wp hSkipWs hStr hctx hinv hstkMem hwbLen hrunEq
@@ -1429,11 +1352,8 @@ private theorem jsonValidateBytes_wp (Γ : Env) (hCore : Γ.Has "json_scan_core"
   unfold Func.wp json_validate_bytes_body
   sym =>
     fsteps_nogrp; tactic =>
-      dsimp only [wp]
-      refine ⟨Q, X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
-      apply hCore
-      exact ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit,
-        Or.inl ⟨by decide, hm, hQ⟩⟩
+      exact ⟨Q, X, hCore _ _ _ _ ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit,
+        Or.inl ⟨rfl, hm, hQ⟩⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
 
 private theorem jsonScanStats_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jsonScanCoreSpec) :
     ∀ xs m Q X, jsonScanStatsSpec_fn xs m Q X → Func.wp Γ json_scan_stats_body xs m Q X := by
@@ -1442,11 +1362,8 @@ private theorem jsonScanStats_wp (Γ : Env) (hCore : Γ.Has "json_scan_core" jso
   unfold Func.wp json_scan_stats_body
   sym =>
     fsteps_nogrp; tactic =>
-      dsimp only [wp]
-      refine ⟨Q, X, ?_, fun _ _ h => h, fun _ _ _ _ h => h⟩
-      apply hCore
-      exact ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit,
-        Or.inr ⟨by decide, outBs, h24, hof, hm, hQ⟩⟩
+      exact ⟨Q, X, hCore _ _ _ _ ⟨src, wb, R, hlen, hltMax, hsFit, hcap, hwbFit,
+        Or.inr ⟨by decide, outBs, h24, hof, hm, hQ⟩⟩, fun _ _ h => h, fun _ _ _ _ h => h⟩
 
 end
 
@@ -1488,131 +1405,73 @@ def jsonEnv : Env := Env.ofTable jsonTable
 
 end
 
-public section
-
-private theorem jsonUtf8Step_wf : Func.Wf json_utf8_step_body := by t_wf_reify
-private theorem jsonIsWs_wf : Func.Wf json_is_ws_body := by t_wf_reify
-private theorem jsonIsDigit_wf : Func.Wf json_is_digit_body := by t_wf_reify
-private theorem jsonIsHex_wf : Func.Wf json_is_hex_body := by t_wf_reify
-private theorem jsonIsSimpleEsc_wf : Func.Wf json_is_simple_esc_body := by t_wf_reify
-private theorem jsonIsExpCh_wf : Func.Wf json_is_exp_ch_body := by t_wf_reify
-private theorem jsonSkipWs_wf : Func.Wf json_skip_ws_body := by t_wf_reify
-private theorem jsonSkipDigits_wf : Func.Wf json_skip_digits_body := by t_wf_reify
-private theorem jsonScanFrac_wf : Func.Wf json_scan_frac_body := by t_wf_reify
-private theorem jsonExpDigitPos_wf : Func.Wf json_exp_digit_pos_body := by t_wf_reify
-private theorem jsonScanExp_wf : Func.Wf json_scan_exp_body := by t_wf_reify
-private theorem jsonScanNumTail_wf : Func.Wf json_scan_num_tail_body := by t_wf_reify
-private theorem jsonNumIntStart_wf : Func.Wf json_num_int_start_body := by t_wf_reify
-private theorem jsonLeadZeroBad_wf : Func.Wf json_lead_zero_bad_body := by t_wf_reify
-private theorem jsonScanNumber_wf : Func.Wf json_scan_number_body := by t_wf_reify
-private theorem jsonScanEscape_wf : Func.Wf json_scan_escape_body := by t_wf_reify
-private theorem jsonScanString_wf : Func.Wf json_scan_string_body := by t_wf_reify
-private theorem jsonMatchTrue_wf : Func.Wf json_match_true_body := by t_wf_reify
-private theorem jsonMatchFalse_wf : Func.Wf json_match_false_body := by t_wf_reify
-private theorem jsonMatchNull_wf : Func.Wf json_match_null_body := by t_wf_reify
-private theorem jsonScanAtom_wf : Func.Wf json_scan_atom_body := by t_wf_reify
-private theorem jsonAtomKind_wf : Func.Wf json_atom_kind_body := by t_wf_reify
-private theorem jsonNextRk_wf : Func.Wf json_next_rk_body := by t_wf_reify
-private theorem jsonMaxU64_wf : Func.Wf json_max_u64_body := by t_wf_reify
-private theorem jsonScanCore_wf : Func.Wf json_scan_core_body := by t_wf_reify
-private theorem jsonValidateBytes_wf : Func.Wf json_validate_bytes_body := by t_wf_reify
-private theorem jsonScanStats_wf : Func.Wf json_scan_stats_body := by t_wf_reify
+section
 
 private theorem jsonModule_acyclic : jsonModule.checkAcyclic = true := by decide
 
 private theorem jsonTable_names :
     jsonTable.map SpecEntry.name = jsonModule.fns.map Fn.name := by decide
 
-private theorem jsonFns_wf : AllFns Fn.Wf jsonModule.fns :=
-  ⟨jsonUtf8Step_wf, jsonIsWs_wf, jsonIsDigit_wf, jsonIsHex_wf, jsonIsSimpleEsc_wf, jsonIsExpCh_wf,
-   jsonSkipWs_wf, jsonSkipDigits_wf, jsonScanFrac_wf, jsonExpDigitPos_wf,
-   jsonScanExp_wf, jsonScanNumTail_wf, jsonNumIntStart_wf, jsonLeadZeroBad_wf, jsonScanNumber_wf,
-   jsonScanEscape_wf, jsonScanString_wf, jsonMatchTrue_wf, jsonMatchFalse_wf, jsonMatchNull_wf,
-   jsonScanAtom_wf, jsonAtomKind_wf, jsonNextRk_wf, jsonMaxU64_wf, jsonScanCore_wf,
-   jsonValidateBytes_wf, jsonScanStats_wf, trivial⟩
+private theorem jsonFns_wf : AllFns Fn.Wf jsonModule.fns := by
+  dsimp only [jsonModule, json_fns, AllFns]
+  repeat (apply And.intro; · t_wf_reify)
+  exact trivial
 
-private theorem jsonSat_row {Γ : Env} (hΓ : Γ.Sat jsonTable) (fn : Fn) (S : Spec fn.as fn.rs)
-    (hm : SpecEntry.ofFn fn S true ∈ jsonTable) (hx : Spec.XFree S) : Γ.Has fn.name S :=
+private theorem jsonSat_row {Γ : Env} (hΓ : Γ.Sat jsonTable) (fn : Fn) {S : Spec fn.as fn.rs}
+    (hm : SpecEntry.ofFn fn S true ∈ jsonTable := by
+      dsimp only [jsonTable]; repeat first | exact List.Mem.head _ | apply List.Mem.tail)
+    (hx : Spec.XFree S := by xfree) : Γ.Has fn.name S :=
   hΓ.has (e := SpecEntry.ofFn fn S true) hm hx
 
 private theorem jsonTable_impl (Γ : Env) (hΓ : Γ.Sat jsonTable) :
     TableImpl Γ jsonModule.fns jsonTable :=
-  ⟨SpecEntry.Impl.of (jsonUtf8Step_wp Γ),
-   SpecEntry.Impl.of (jsonIsWs_wp Γ),
-   SpecEntry.Impl.of (jsonIsDigit_wp Γ),
-   SpecEntry.Impl.of (jsonIsHex_wp Γ),
-   SpecEntry.Impl.of (jsonIsSimpleEsc_wp Γ),
-   SpecEntry.Impl.of (jsonIsExpCh_wp Γ),
-   SpecEntry.Impl.of (jsonSkipWs_wp Γ
-     (jsonSat_row hΓ json_is_ws jsonIsWsSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonSkipDigits_wp Γ
-     (jsonSat_row hΓ json_is_digit jsonIsDigitSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanFrac_wp Γ
-     (jsonSat_row hΓ json_is_digit jsonIsDigitSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_skip_digits jsonSkipDigitsSpec (by simp [jsonTable]) (by xfree))),
+  let r := @jsonSat_row Γ hΓ
+  ⟨SpecEntry.Impl.of (jsonUtf8Step_wp Γ), SpecEntry.Impl.of (jsonIsWs_wp Γ),
+   SpecEntry.Impl.of (jsonIsDigit_wp Γ), SpecEntry.Impl.of (jsonIsHex_wp Γ),
+   SpecEntry.Impl.of (jsonIsSimpleEsc_wp Γ), SpecEntry.Impl.of (jsonIsExpCh_wp Γ),
+   SpecEntry.Impl.of (jsonSkipWs_wp Γ (r json_is_ws)),
+   SpecEntry.Impl.of (jsonSkipDigits_wp Γ (r json_is_digit)),
+   SpecEntry.Impl.of (jsonScanFrac_wp Γ (r json_is_digit) (r json_skip_digits)),
    SpecEntry.Impl.of (jsonExpDigitPos_wp Γ),
-   SpecEntry.Impl.of (jsonScanExp_wp Γ
-     (jsonSat_row hΓ json_is_exp_ch jsonIsExpChSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_exp_digit_pos jsonExpDigitPosSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_is_digit jsonIsDigitSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_skip_digits jsonSkipDigitsSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanNumTail_wp Γ
-     (jsonSat_row hΓ json_scan_frac jsonScanFracSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_exp jsonScanExpSpec (by simp [jsonTable]) (by xfree))),
+   SpecEntry.Impl.of (jsonScanExp_wp Γ (r json_is_exp_ch) (r json_exp_digit_pos)
+     (r json_is_digit) (r json_skip_digits)),
+   SpecEntry.Impl.of (jsonScanNumTail_wp Γ (r json_scan_frac) (r json_scan_exp)),
    SpecEntry.Impl.of (jsonNumIntStart_wp Γ),
-   SpecEntry.Impl.of (jsonLeadZeroBad_wp Γ
-     (jsonSat_row hΓ json_is_digit jsonIsDigitSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanNumber_wp Γ
-     (jsonSat_row hΓ json_num_int_start jsonNumIntStartSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_lead_zero_bad jsonLeadZeroBadSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_num_tail jsonScanNumTailSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_skip_digits jsonSkipDigitsSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanEscape_wp Γ
-     (jsonSat_row hΓ json_is_simple_esc jsonIsSimpleEscSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_is_hex jsonIsHexSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanString_wp Γ
-     (jsonSat_row hΓ json_utf8_step jsonUtf8StepSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_escape jsonScanEscapeSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonMatchTrue_wp Γ),
-   SpecEntry.Impl.of (jsonMatchFalse_wp Γ),
+   SpecEntry.Impl.of (jsonLeadZeroBad_wp Γ (r json_is_digit)),
+   SpecEntry.Impl.of (jsonScanNumber_wp Γ (r json_num_int_start) (r json_lead_zero_bad)
+     (r json_scan_num_tail) (r json_skip_digits)),
+   SpecEntry.Impl.of (jsonScanEscape_wp Γ (r json_is_simple_esc) (r json_is_hex)),
+   SpecEntry.Impl.of (jsonScanString_wp Γ (r json_utf8_step) (r json_scan_escape)),
+   SpecEntry.Impl.of (jsonMatchTrue_wp Γ), SpecEntry.Impl.of (jsonMatchFalse_wp Γ),
    SpecEntry.Impl.of (jsonMatchNull_wp Γ),
-   SpecEntry.Impl.of (jsonScanAtom_wp Γ
-     (jsonSat_row hΓ json_scan_string jsonScanStringSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_match_true jsonMatchTrueSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_match_false jsonMatchFalseSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_match_null jsonMatchNullSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_number jsonScanNumberSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_is_digit jsonIsDigitSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonAtomKind_wp Γ),
-   SpecEntry.Impl.of (jsonNextRk_wp Γ),
+   SpecEntry.Impl.of (jsonScanAtom_wp Γ (r json_scan_string) (r json_match_true)
+     (r json_match_false) (r json_match_null) (r json_scan_number) (r json_is_digit)),
+   SpecEntry.Impl.of (jsonAtomKind_wp Γ), SpecEntry.Impl.of (jsonNextRk_wp Γ),
    SpecEntry.Impl.of (jsonMaxU64_wp Γ),
-   SpecEntry.Impl.of (jsonScanCore_wp Γ
-     (jsonSat_row hΓ json_skip_ws jsonSkipWsSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_atom jsonScanAtomSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_atom_kind jsonAtomKindSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_next_rk jsonNextRkSpec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_max_u64 jsonMaxU64Spec (by simp [jsonTable]) (by xfree))
-     (jsonSat_row hΓ json_scan_string jsonScanStringSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonValidateBytes_wp Γ
-     (jsonSat_row hΓ json_scan_core jsonScanCoreSpec (by simp [jsonTable]) (by xfree))),
-   SpecEntry.Impl.of (jsonScanStats_wp Γ
-     (jsonSat_row hΓ json_scan_core jsonScanCoreSpec (by simp [jsonTable]) (by xfree))),
+   SpecEntry.Impl.of (jsonScanCore_wp Γ (r json_skip_ws) (r json_scan_atom)
+     (r json_atom_kind) (r json_next_rk) (r json_max_u64) (r json_scan_string)),
+   SpecEntry.Impl.of (jsonValidateBytes_wp Γ (r json_scan_core)),
+   SpecEntry.Impl.of (jsonScanStats_wp Γ (r json_scan_core)),
    trivial⟩
+
+private theorem jsonEnv_sat : jsonEnv.Sat jsonTable :=
+  Env.Sat.ofTable_self (nodup_of_checkAcyclic jsonModule_acyclic jsonTable_names)
+
+end
+
+public section
 
 /-- Closed `ModuleOk` for all 27 functions in `jsonModule` under `jsonEnv` (`<= std3`). -/
 theorem jsonModule_ok : ModuleOk jsonEnv jsonModule :=
   ModuleOk.ofCanonical jsonModule_acyclic jsonFns_wf jsonTable_names jsonTable_impl
 
-private theorem jsonEnv_sat : jsonEnv.Sat jsonTable :=
-  Env.Sat.ofTable_self (nodup_of_checkAcyclic jsonModule_acyclic jsonTable_names)
-
 theorem jsonEnv_has_validate :
     Env.Has jsonEnv "json_validate_bytes" jsonValidateBytesSpec :=
-  jsonSat_row jsonEnv_sat json_validate_bytes jsonValidateBytesSpec (by simp [jsonTable]) (by xfree)
+  jsonSat_row jsonEnv_sat json_validate_bytes
 
 theorem jsonEnv_has_scanStats :
     Env.Has jsonEnv "json_scan_stats" jsonScanStatsSpec_fn :=
-  jsonSat_row jsonEnv_sat json_scan_stats jsonScanStatsSpec_fn (by simp [jsonTable]) (by xfree)
+  jsonSat_row jsonEnv_sat json_scan_stats
 
 end
 

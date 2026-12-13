@@ -66,7 +66,7 @@ def cborEnv : Env := Env.ofTable cborTable
 
 end
 
-public section
+section
 
 private theorem cborModule_acyclic : cborModule.checkAcyclic = true := by decide
 
@@ -114,12 +114,16 @@ private theorem cborTable_impl (Γ : Env) (hΓ : Γ.Sat cborTable) :
      (r cbor_utf8_range) (r cbor_push_frame)),
    trivial⟩
 
+private theorem cborEnv_sat : cborEnv.Sat cborTable :=
+  Env.Sat.ofTable_self (nodup_of_checkAcyclic cborModule_acyclic cborTable_names)
+
+end
+
+public section
+
 /-- Closed `ModuleOk` for all 26 functions in `cborModule` under `cborEnv` (`≤ std3`). -/
 theorem cborModule_ok : ModuleOk cborEnv cborModule :=
   ModuleOk.ofCanonical cborModule_acyclic cborFns_wf cborTable_names cborTable_impl
-
-private theorem cborEnv_sat : cborEnv.Sat cborTable :=
-  Env.Sat.ofTable_self (nodup_of_checkAcyclic cborModule_acyclic cborTable_names)
 
 theorem cborEnv_has_encodeBytes : Env.Has cborEnv "cbor_encode_bytes" cborEncodeBytesSpec :=
   cbor_sat_row cborEnv_sat cbor_encode_bytes

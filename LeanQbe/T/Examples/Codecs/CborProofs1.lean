@@ -42,6 +42,7 @@ namespace LeanQbe.T.Examples.Codecs
 open Std Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC
 open LeanQbe.T.FC.RegionBytes
+open LeanQbe.T.FC.Index64 (bv64_add1_toNat)
 
 @[expose] public section
 
@@ -223,140 +224,289 @@ public section
 
 theorem cborHeadLen_wp (Γ : Env) :
     ∀ xs m Q X, cborHeadLenSpec xs m Q X → Func.wp Γ cbor_head_len_body xs m Q X := by
-  rintro ⟨val, ⟨⟩⟩ mem Q X hQ; dsimp only [cborHeadLenSpec] at hQ; unfold Func.wp cbor_head_len_body
+  rintro ⟨val, ⟨⟩⟩ mem Q X hQ; simp only [cborHeadLenSpec, cborHeadLen] at hQ
+  unfold Func.wp cbor_head_len_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic =>
-      simp only [cborHeadLen] at hQ
-      first
-      | (have h1 := (by grind : val.toNat < 24); simpa [h1] using hQ)
-      | (have h1 := (by grind : ¬ val.toNat < 24)
-         first
-         | (have h2 := (by grind : val.toNat < 0x100); simpa [h1, h2] using hQ)
-         | (have h2 := (by grind : ¬ val.toNat < 0x100)
-            first
-            | (have h3 := (by grind : val.toNat < 0x10000); simpa [h1, h2, h3] using hQ)
-            | (have h3 := (by grind : ¬ val.toNat < 0x10000)
-               first
-               | (have h4 := (by grind : val.toNat < 0x100000000)
-                  simpa [h1, h2, h3, h4] using hQ)
-               | (have h4 := (by grind : ¬ val.toNat < 0x100000000)
-                  simpa [h1, h2, h3, h4] using hQ))))
+    fsteps
+    · tactic => simpa [hc] using hQ
+    · tactic => simpa [show ¬ val.toNat < 24 by wnf_omega, hc] using hQ
+    · tactic =>
+        simpa [show ¬ val.toNat < 24 by wnf_omega, show ¬ val.toNat < 0x100 by wnf_omega, hc]
+          using hQ
+    · tactic =>
+        simpa [show ¬ val.toNat < 24 by wnf_omega, show ¬ val.toNat < 0x100 by wnf_omega,
+          show ¬ val.toNat < 0x10000 by wnf_omega, show val.toNat < 0x100000000 by wnf_omega]
+          using hQ
+    · tactic =>
+        simpa [show ¬ val.toNat < 24 by wnf_omega, show ¬ val.toNat < 0x100 by wnf_omega,
+          show ¬ val.toNat < 0x10000 by wnf_omega, show ¬ val.toNat < 0x100000000 by wnf_omega]
+          using hQ
 
 theorem cborHeadArgOk_wp (Γ : Env) :
     ∀ xs m Q X, cborHeadArgOkSpec xs m Q X → Func.wp Γ cbor_head_arg_ok_body xs m Q X := by
-  rintro ⟨mt, val, ⟨⟩⟩ mem Q X hQ; dsimp only [cborHeadArgOkSpec] at hQ
+  rintro ⟨mt, val, ⟨⟩⟩ mem Q X hQ; simp only [cborHeadArgOkSpec, cborHeadArgValid] at hQ
   unfold Func.wp cbor_head_arg_ok_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have hf : cborHeadArgValid mt.toNat val.toNat = false := by unfold cborHeadArgValid; grind
-         simpa [hf] using hQ)
-      | (have ht : cborHeadArgValid mt.toNat val.toNat = true := by unfold cborHeadArgValid; grind
-         simpa [ht] using hQ)
+    fsteps
+    · tactic =>
+        simpa [show ¬ mt.toNat < 7 by omega,
+          show (mt.toNat == 7) = false from beq_false_of_ne (by omega)] using hQ
+    · tactic => simpa [show mt.toNat = 7 by wnf_omega, hc] using hQ
+    · tactic =>
+        simpa [show mt.toNat = 7 by wnf_omega, ‹¬ val.toNat < 24›,
+          show ¬ 32 ≤ val.toNat by omega] using hQ
+    · tactic =>
+        simpa [show mt.toNat = 7 by wnf_omega, Nat.le_of_not_lt ‹¬ val.toNat < 32›, hc] using hQ
+    · tactic => simpa [show mt.toNat = 7 by wnf_omega, ‹¬ val.toNat < 24›, hc] using hQ
+    · tactic => simpa [show mt.toNat < 7 by wnf_omega] using hQ
 
 theorem cborExtLen_wp (Γ : Env) :
     ∀ xs m Q X, cborExtLenSpec xs m Q X → Func.wp Γ cbor_ext_len_body xs m Q X := by
   rintro ⟨ai, ⟨⟩⟩ mem Q X hQ; dsimp only [cborExtLenSpec] at hQ; unfold Func.wp cbor_ext_len_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have h := (by grind : ai.toNat = 24); simpa [h, cborArgBytes] using hQ)
-      | (have h := (by grind : ai.toNat = 25); simpa [h, cborArgBytes] using hQ)
-      | (have h := (by grind : ai.toNat = 26); simpa [h, cborArgBytes] using hQ)
-      | (have h := (by grind : ai.toNat = 27); simpa [h, cborArgBytes] using hQ)
-      | (have h := (by grind : ¬ (24 ≤ ai.toNat ∧ ai.toNat ≤ 27)); simpa [h] using hQ)
+    fsteps
+    · tactic => simpa [show ai.toNat = 24 by wnf_omega, cborArgBytes] using hQ
+    · tactic => simpa [show ai.toNat = 25 by wnf_omega, cborArgBytes] using hQ
+    · tactic => simpa [show ai.toNat = 26 by wnf_omega, cborArgBytes] using hQ
+    · tactic => simpa [show ai.toNat = 27 by wnf_omega, cborArgBytes] using hQ
+    · tactic => simpa [show ¬ (24 ≤ ai.toNat ∧ ai.toNat ≤ 27) by wnf_omega] using hQ
 
 theorem cborExtMin_wp (Γ : Env) :
     ∀ xs m Q X, cborExtMinSpec xs m Q X → Func.wp Γ cbor_ext_min_body xs m Q X := by
   rintro ⟨mt, ai, ⟨⟩⟩ mem Q X hQ; dsimp only [cborExtMinSpec] at hQ
   unfold Func.wp cbor_ext_min_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have h1 := (by grind : mt = 7#64); have h2 := (by grind : ai = 24#64)
-         simpa [h1, h2] using hQ)
-      | (have h1 := (by grind : mt = 7#64); have h2 := (by grind : ai ≠ 24#64)
-         simpa [h1, h2] using hQ)
-      | (have h7 := (by grind : mt ≠ 7#64)
-         first
-         | (have h := (by grind : ai.toNat = 24); simpa [h7, h, cborArgMin] using hQ)
-         | (have h := (by grind : ai.toNat = 25); simpa [h7, h, cborArgMin] using hQ)
-         | (have h := (by grind : ai.toNat = 26); simpa [h7, h, cborArgMin] using hQ)
-         | (have h := (by grind : ai.toNat = 27); simpa [h7, h, cborArgMin] using hQ)
-         | (have h := (by grind : ¬ (24 ≤ ai.toNat ∧ ai.toNat ≤ 27)); simpa [h7, h] using hQ))
+    fsteps
+    · tactic => simpa [show mt = 7#64 by wnf_omega, show ai = 24#64 by wnf_omega] using hQ
+    · tactic => simpa [show mt = 7#64 by wnf_omega, show ai ≠ 24#64 by wnf_omega] using hQ
+    · tactic =>
+        simpa [show mt ≠ 7#64 by wnf_omega, show ai.toNat = 24 by wnf_omega, cborArgMin] using hQ
+    · tactic =>
+        simpa [show mt ≠ 7#64 by wnf_omega, show ai.toNat = 25 by wnf_omega, cborArgMin] using hQ
+    · tactic =>
+        simpa [show mt ≠ 7#64 by wnf_omega, show ai.toNat = 26 by wnf_omega, cborArgMin] using hQ
+    · tactic =>
+        simpa [show mt ≠ 7#64 by wnf_omega, show ai.toNat = 27 by wnf_omega, cborArgMin] using hQ
+    · tactic =>
+        simpa [show mt ≠ 7#64 by wnf_omega, show ¬ (24 ≤ ai.toNat ∧ ai.toNat ≤ 27) by wnf_omega]
+          using hQ
 
 theorem cborIsBytesMt_wp (Γ : Env) :
     ∀ xs m Q X, cborIsBytesMtSpec xs m Q X → Func.wp Γ cbor_is_bytes_mt_body xs m Q X := by
   rintro ⟨mt, ⟨⟩⟩ mem Q X hQ; dsimp only [cborIsBytesMtSpec] at hQ
   unfold Func.wp cbor_is_bytes_mt_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have h := (by grind : mt = 2#64); simpa [h] using hQ)
-      | (have h := (by grind : mt = 3#64); simpa [h] using hQ)
-      | (have h2 := (by grind : mt ≠ 2#64); have h3 := (by grind : mt ≠ 3#64)
-         simpa [h2, h3] using hQ)
+    fsteps
+    · tactic => simpa [show mt = 2#64 by wnf_omega] using hQ
+    · tactic => simpa [show mt = 3#64 by wnf_omega] using hQ
+    · tactic => simpa [show mt ≠ 2#64 by wnf_omega, show mt ≠ 3#64 by wnf_omega] using hQ
 
 theorem cborIsScalarMt_wp (Γ : Env) :
     ∀ xs m Q X, cborIsScalarMtSpec xs m Q X → Func.wp Γ cbor_is_scalar_mt_body xs m Q X := by
   rintro ⟨mt, ⟨⟩⟩ mem Q X hQ; dsimp only [cborIsScalarMtSpec] at hQ
   unfold Func.wp cbor_is_scalar_mt_body
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have h := (by grind : mt.toNat ≤ 1); simpa [h] using hQ)
-      | (have h := (by grind : mt.toNat = 7); simpa [h] using hQ)
-      | (have h1 := (by grind : ¬ mt.toNat ≤ 1); have h7 := (by grind : mt.toNat ≠ 7)
-         simpa [h1, h7] using hQ)
+    fsteps
+    · tactic => simpa [show mt.toNat ≤ 1 by wnf_omega] using hQ
+    · tactic => simpa [show mt.toNat = 7 by wnf_omega] using hQ
+    · tactic => simpa [show ¬ mt.toNat ≤ 1 by wnf_omega, show mt.toNat ≠ 7 by wnf_omega] using hQ
 
 theorem cborU64Min_wp (Γ : Env) :
     ∀ xs m Q X, cborU64MinSpec xs m Q X → Func.wp Γ cbor_u64_min_body xs m Q X := by
   rintro ⟨a, b, ⟨⟩⟩ mem Q X hQ; dsimp only [cborU64MinSpec] at hQ; unfold Func.wp cbor_u64_min_body
   sym =>
-    fsteps_nogrp
-    · tactic => have h := (by grind : b.toNat < a.toNat); simpa [h] using hQ
-    · tactic => have h := (by grind : ¬ b.toNat < a.toNat); simpa [h] using hQ
+    fsteps
+    · tactic => simpa [hc] using hQ
+    · tactic => simpa [hc] using hQ
+
+private theorem u64_beq_bv {a b : UInt64} : (a == b) = decide (a.toBitVec = b.toBitVec) := by
+  apply Bool.eq_iff_iff.mpr; simp [beq_iff_eq, ← UInt64.toBitVec_inj]
+
+private theorem u64_bne_bv {a b : UInt64} : (a != b) = decide (a.toBitVec ≠ b.toBitVec) := by
+  apply Bool.eq_iff_iff.mpr; simp [bne_iff_ne, ← UInt64.toBitVec_inj]
 
 theorem cborF16Ok_wp (Γ : Env) :
     ∀ xs m Q X, cborF16OkSpec xs m Q X → Func.wp Γ cbor_f16_ok_body xs m Q X := by
   rintro ⟨fbits, ⟨⟩⟩ mem Q X hQ; dsimp only [cborF16OkSpec] at hQ; unfold Func.wp cbor_f16_ok_body
+  have heq : cborF16Canonical ⟨fbits⟩ =
+      !(decide (0x7c00 < (fbits &&& (0x7fff : BitVec 64)).toNat) &&
+        decide (fbits ≠ 0x7e00#64)) := by
+    unfold cborF16Canonical; dsimp only [GT.gt]
+    rw [decide_eq_decide.mpr UInt64.lt_iff_toNat_lt, u64_bne_bv]; rfl
+  rw [heq] at hQ
   sym =>
-    fsteps_nogrp
-    all_goals tactic => first
-      | (have h : cborF16Canonical ⟨fbits⟩ = false := by unfold cborF16Canonical; grind
-         simpa [h] using hQ)
-      | (have h : cborF16Canonical ⟨fbits⟩ = true := by unfold cborF16Canonical; grind
-         simpa [h] using hQ)
+    fsteps
+    · tactic => simpa [hc] using hQ
+    · tactic =>
+        have h1 : 0x7c00 < (fbits &&& (0x7fff : BitVec 64)).toNat := by assumption
+        rw [decide_eq_true h1, decide_eq_true hc] at hQ; simpa using hQ
+    · tactic =>
+        have h1 : ¬ 0x7c00 < (fbits &&& (0x7fff : BitVec 64)).toNat := hc
+        rw [decide_eq_false h1] at hQ; simpa using hQ
+
+private def cborIeeeSpec (u inf sh eLo eMid eMid1 eHi mantMask subMask bias : UInt64) : Bool :=
+  if u > inf then false
+  else if u == 0 || u == inf then false
+  else
+    let e := u >>> sh
+    let m := u &&& mantMask
+    if eMid ≤ e && e ≤ eHi then (m &&& subMask) != 0
+    else if eLo ≤ e && e ≤ eMid1 then (m &&& ((1 <<< (bias - e)) - 1)) != 0
+    else true
+
+private theorem cborIeeeSpec_cases {ubv infBv shBv mantBv subBv : BitVec 64}
+    {eLo eMid eMid1 eHi bias : Nat} (hsh64 : shBv.toNat < 64)
+    (heMid1 : eMid1 + 1 = eMid) (heLo : eLo ≤ eMid1) (heMid : eMid ≤ eHi)
+    (hbias : eMid1 ≤ bias) (hbiasLo : bias < eLo + 64) (heHi64 : eHi + 64 < 2 ^ 64) :
+    let s := cborIeeeSpec ⟨ubv⟩ ⟨infBv⟩ ⟨shBv⟩ (UInt64.ofNat eLo) (UInt64.ofNat eMid)
+      (UInt64.ofNat eMid1) (UInt64.ofNat eHi) ⟨mantBv⟩ ⟨subBv⟩ (UInt64.ofNat bias)
+    let loMask := (BitVec.ofNat 64 1 <<< ((2 ^ 64 - (ubv >>> shBv).toNat + bias) % 2 ^ 64 % 64)) -
+      1#64
+    (infBv.toNat < ubv.toNat → s = false) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv = 0#64 → s = false) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv = infBv → s = false) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      (ubv >>> shBv).toNat < eLo → s = true) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      eHi < (ubv >>> shBv).toNat → s = true) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      ¬ eHi < (ubv >>> shBv).toNat → eMid ≤ (ubv >>> shBv).toNat →
+      (ubv &&& mantBv &&& subBv) = 0#64 → s = false) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      ¬ eHi < (ubv >>> shBv).toNat → eMid ≤ (ubv >>> shBv).toNat →
+      (ubv &&& mantBv &&& subBv) ≠ 0#64 → s = true) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      ¬ (ubv >>> shBv).toNat < eLo → ¬ eMid ≤ (ubv >>> shBv).toNat →
+      (ubv &&& mantBv &&& loMask) = 0#64 → s = false) ∧
+    (¬ infBv.toNat < ubv.toNat → ubv ≠ 0#64 → ubv ≠ infBv →
+      ¬ (ubv >>> shBv).toNat < eLo → ¬ eMid ≤ (ubv >>> shBv).toNat →
+      (ubv &&& mantBv &&& loMask) ≠ 0#64 → s = true) := by
+  intro s loMask
+  have hgt : ((⟨ubv⟩ : UInt64) > ⟨infBv⟩) ↔ infBv.toNat < ubv.toNat := UInt64.lt_iff_toNat_lt
+  have heq0 : ((⟨ubv⟩ : UInt64) == 0) = decide (ubv = 0#64) := u64_beq_bv
+  have heqI : ((⟨ubv⟩ : UInt64) == ⟨infBv⟩) = decide (ubv = infBv) := u64_beq_bv
+  have hshEq : ((⟨ubv⟩ : UInt64) >>> ⟨shBv⟩) = ⟨ubv >>> shBv⟩ :=
+    UInt64.toBitVec_inj.mp (by simp [BitVec.ushiftRight_eq', Nat.mod_eq_of_lt hsh64])
+  have hleL (c : Nat) (hc64 : c < 2 ^ 64) :
+      (UInt64.ofNat c ≤ (⟨ubv⟩ : UInt64) >>> ⟨shBv⟩) ↔ c ≤ (ubv >>> shBv).toNat := by
+    rw [hshEq, UInt64.le_iff_toNat_le]; simp [Nat.mod_eq_of_lt hc64]
+  have hleR (c : Nat) (hc64 : c < 2 ^ 64) :
+      ((⟨ubv⟩ : UInt64) >>> ⟨shBv⟩ ≤ UInt64.ofNat c) ↔ (ubv >>> shBv).toNat ≤ c := by
+    rw [hshEq, UInt64.le_iff_toNat_le]; simp [Nat.mod_eq_of_lt hc64]
+  have hmant : (((⟨ubv⟩ : UInt64) &&& ⟨mantBv⟩ &&& ⟨subBv⟩) != 0) =
+      decide ((ubv &&& mantBv &&& subBv) ≠ 0#64) := u64_bne_bv
+  have hlo (h1 : ¬ infBv.toNat < ubv.toNat) (h2 : ubv ≠ 0#64) (h3 : ubv ≠ infBv)
+      (h4 : ¬ (ubv >>> shBv).toNat < eLo) (h5 : ¬ eMid ≤ (ubv >>> shBv).toNat) :
+      s = decide ((ubv &&& mantBv &&& loMask) ≠ 0#64) := by
+    dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_false h3,
+      decide_eq_decide.mpr (hleL eMid (by omega)), decide_eq_decide.mpr (hleL eLo (by omega)),
+      decide_eq_decide.mpr (hleR eMid1 (by omega)), decide_eq_false h5,
+      decide_eq_true (show eLo ≤ (ubv >>> shBv).toNat by omega),
+      decide_eq_true (show (ubv >>> shBv).toNat ≤ eMid1 by omega)]
+    simp only [Bool.false_or, Bool.false_and, Bool.true_and, Bool.false_eq_true, ↓reduceIte]
+    rw [hshEq, u64_bne_bv]
+    suffices h : (({ toBitVec := ubv } &&& { toBitVec := mantBv } &&&
+        (((1 : UInt64) <<< (UInt64.ofNat bias - ⟨ubv >>> shBv⟩)) - 1)).toBitVec) =
+        (ubv &&& mantBv &&& loMask) by
+      rw [h]; rfl
+    have hsub : (UInt64.ofNat bias - ⟨ubv >>> shBv⟩).toBitVec =
+        BitVec.ofNat 64 (bias - (ubv >>> shBv).toNat) := by
+      apply BitVec.eq_of_toNat_eq
+      change (BitVec.ofNat 64 bias - (ubv >>> shBv)).toNat = _
+      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr
+          (by simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : bias < 2 ^ 64)]; omega)),
+        BitVec.toNat_ofNat, BitVec.toNat_ofNat,
+        Nat.mod_eq_of_lt (by omega : bias < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : bias - (ubv >>> shBv).toNat < 2 ^ 64)]
+    change (ubv &&& mantBv &&&
+      ((1#64 <<< ((UInt64.ofNat bias - ⟨ubv >>> shBv⟩).toBitVec.toNat % 64)) - 1#64)) = _
+    rw [hsub, BitVec.toNat_ofNat,
+      Nat.mod_eq_of_lt (by omega : bias - (ubv >>> shBv).toNat < 2 ^ 64),
+      ← ProofKit.raw_sub64_eq (by omega) (by omega)]
+  refine ⟨fun h => ?_, fun h1 h2 => ?_, fun h1 h2 h3 => ?_, fun h1 h2 h3 h4 => ?_,
+    fun h1 h2 h3 h4 => ?_, fun h1 h2 h3 h4 h5 h6 => ?_, fun h1 h2 h3 h4 h5 h6 => ?_,
+    fun h1 h2 h3 h4 h5 h6 => ?_, fun h1 h2 h3 h4 h5 h6 => ?_⟩
+  · dsimp only [s, cborIeeeSpec]; exact ite_eq_left (hgt.mpr h)
+  · dsimp only [s, cborIeeeSpec]; rw [ite_eq_right (mt hgt.mp h1), heq0, decide_eq_true h2]; rfl
+  · dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_true h3]; rfl
+  · dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_false h3,
+      decide_eq_decide.mpr (hleL eMid (by omega)), decide_eq_decide.mpr (hleL eLo (by omega)),
+      decide_eq_false (show ¬ eMid ≤ (ubv >>> shBv).toNat by omega),
+      decide_eq_false (show ¬ eLo ≤ (ubv >>> shBv).toNat by omega)]; simp
+  · dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_false h3,
+      decide_eq_decide.mpr (hleR eHi (by omega)), decide_eq_decide.mpr (hleR eMid1 (by omega)),
+      decide_eq_false (show ¬ (ubv >>> shBv).toNat ≤ eHi by omega),
+      decide_eq_false (show ¬ (ubv >>> shBv).toNat ≤ eMid1 by omega)]; simp
+  · dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_false h3,
+      decide_eq_decide.mpr (hleL eMid (by omega)), decide_eq_decide.mpr (hleR eHi (by omega)),
+      decide_eq_true h5, decide_eq_true (by omega), hmant, decide_eq_false (fun h => h h6)]
+    rfl
+  · dsimp only [s, cborIeeeSpec]
+    rw [ite_eq_right (mt hgt.mp h1), heq0, heqI, decide_eq_false h2, decide_eq_false h3,
+      decide_eq_decide.mpr (hleL eMid (by omega)), decide_eq_decide.mpr (hleR eHi (by omega)),
+      decide_eq_true h5, decide_eq_true (by omega), hmant, decide_eq_true h6]; rfl
+  · rw [hlo h1 h2 h3 h4 h5]; exact decide_eq_false (fun h => h h6)
+  · rw [hlo h1 h2 h3 h4 h5]; exact decide_eq_true h6
 
 theorem cborF32Ok_wp (Γ : Env) :
     ∀ xs m Q X, cborF32OkSpec xs m Q X → Func.wp Γ cbor_f32_ok_body xs m Q X := by
   rintro ⟨fbits, ⟨⟩⟩ mem Q X hQ; dsimp only [cborF32OkSpec] at hQ; unfold Func.wp cbor_f32_ok_body
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9⟩ :=
+    cborIeeeSpec_cases (ubv := fbits &&& (0x7fffffff : BitVec 64))
+      (infBv := (0x7f800000 : BitVec 64)) (shBv := (23 : BitVec 64))
+      (mantBv := (0x7fffff : BitVec 64)) (subBv := (0x1fff : BitVec 64))
+      (eLo := 103) (eMid := 113) (eMid1 := 112) (eHi := 142) (bias := 126)
+      (by decide) rfl (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hs : cborF32Canonical ⟨fbits⟩ =
+      cborIeeeSpec ⟨fbits &&& (0x7fffffff : BitVec 64)⟩ ⟨(0x7f800000 : BitVec 64)⟩
+        ⟨(23 : BitVec 64)⟩ (UInt64.ofNat 103) (UInt64.ofNat 113) (UInt64.ofNat 112)
+        (UInt64.ofNat 142) ⟨(0x7fffff : BitVec 64)⟩ ⟨(0x1fff : BitVec 64)⟩
+        (UInt64.ofNat 126) := rfl
+  rw [hs] at hQ
   sym =>
     fsteps_nogrp
-    all_goals tactic => first
-      | (have h : cborF32Canonical ⟨fbits⟩ = false := by unfold cborF32Canonical; grind
-         simpa [h] using hQ)
-      | (have h : cborF32Canonical ⟨fbits⟩ = true := by unfold cborF32Canonical; grind
-         simpa [h] using hQ)
+    · tactic => rw [c1 hc] at hQ; exact hQ
+    · tactic => rw [c2 (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c3 (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c4 (by assumption) (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c5 (by assumption) (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c6 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c7 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c8 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c9 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
 
 theorem cborF64Ok_wp (Γ : Env) :
     ∀ xs m Q X, cborF64OkSpec xs m Q X → Func.wp Γ cbor_f64_ok_body xs m Q X := by
   rintro ⟨fbits, ⟨⟩⟩ mem Q X hQ; dsimp only [cborF64OkSpec] at hQ; unfold Func.wp cbor_f64_ok_body
+  obtain ⟨c1, c2, c3, c4, c5, c6, c7, c8, c9⟩ :=
+    cborIeeeSpec_cases (ubv := fbits &&& (0x7fffffffffffffff : BitVec 64))
+      (infBv := (0x7ff0000000000000 : BitVec 64)) (shBv := (52 : BitVec 64))
+      (mantBv := (0x000fffffffffffff : BitVec 64)) (subBv := (0x1fffffff : BitVec 64))
+      (eLo := 874) (eMid := 897) (eMid1 := 896) (eHi := 1150) (bias := 926)
+      (by decide) rfl (by decide) (by decide) (by decide) (by decide) (by decide)
+  have hs : cborF64Canonical ⟨fbits⟩ =
+      cborIeeeSpec ⟨fbits &&& (0x7fffffffffffffff : BitVec 64)⟩
+        ⟨(0x7ff0000000000000 : BitVec 64)⟩ ⟨(52 : BitVec 64)⟩ (UInt64.ofNat 874)
+        (UInt64.ofNat 897) (UInt64.ofNat 896) (UInt64.ofNat 1150)
+        ⟨(0x000fffffffffffff : BitVec 64)⟩ ⟨(0x1fffffff : BitVec 64)⟩
+        (UInt64.ofNat 926) := rfl
+  rw [hs] at hQ
   sym =>
     fsteps_nogrp
-    all_goals tactic => first
-      | (have h : cborF64Canonical ⟨fbits⟩ = false := by unfold cborF64Canonical; grind
-         simpa [h] using hQ)
-      | (have h : cborF64Canonical ⟨fbits⟩ = true := by unfold cborF64Canonical; grind
-         simpa [h] using hQ)
-      | (rw [cborF64Canonical_lo_band (by assumption) (by assumption) (by assumption)
-          (by assumption) (by assumption) (by assumption),
-          bne_eq_false_iff_eq.mpr (by assumption)] at hQ
-         simpa using hQ)
-      | (rw [cborF64Canonical_lo_band (by assumption) (by assumption) (by assumption)
-          (by assumption) (by assumption) (by assumption), bne_iff_ne.mpr (by assumption)] at hQ
-         simpa using hQ)
+    · tactic => rw [c1 hc] at hQ; exact hQ
+    · tactic => rw [c2 (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c3 (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c4 (by assumption) (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c5 (by assumption) (by assumption) (by assumption) hc] at hQ; exact hQ
+    · tactic => rw [c6 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c7 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c8 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
+    · tactic => rw [c9 ‹_› ‹_› ‹_› ‹_› ‹_› hc] at hQ; exact hQ
 
 theorem cborFloatOk_wp (Γ : Env) (h16 : Γ.Has "cbor_f16_ok" cborF16OkSpec)
     (h32 : Γ.Has "cbor_f32_ok" cborF32OkSpec) (h64 : Γ.Has "cbor_f64_ok" cborF64OkSpec) :
@@ -364,18 +514,16 @@ theorem cborFloatOk_wp (Γ : Env) (h16 : Γ.Has "cbor_f16_ok" cborF16OkSpec)
   rintro ⟨ai, fbits, ⟨⟩⟩ mem Q X hQ; dsimp only [cborFloatOkSpec] at hQ
   unfold Func.wp cbor_float_ok_body
   sym =>
-    fsteps_nogrp
-    · fcall h16; fsteps_nogrp; tactic =>
-        have h := (by grind : ai = 25#64); simpa [h] using hQ
-    · fcall h32; fsteps_nogrp; tactic =>
-        have h1 := (by grind : ai ≠ 25#64); have h2 := (by grind : ai = 26#64)
-        simpa [h1, h2] using hQ
-    · fcall h64; fsteps_nogrp; tactic =>
-        have h1 := (by grind : ai ≠ 25#64); have h2 := (by grind : ai ≠ 26#64)
-        have h3 := (by grind : ai = 27#64); simpa [h1, h2, h3] using hQ
+    fsteps
+    · fcall h16; fsteps; tactic => simpa [show ai = 25#64 by wnf_omega] using hQ
+    · fcall h32; fsteps; tactic =>
+        simpa [show ai ≠ 25#64 by wnf_omega, show ai = 26#64 by wnf_omega] using hQ
+    · fcall h64; fsteps; tactic =>
+        simpa [show ai ≠ 25#64 by wnf_omega, show ai ≠ 26#64 by wnf_omega,
+          show ai = 27#64 by wnf_omega] using hQ
     · tactic =>
-        have h1 := (by grind : ai ≠ 25#64); have h2 := (by grind : ai ≠ 26#64)
-        have h3 := (by grind : ai ≠ 27#64); simpa [h1, h2, h3] using hQ
+        simpa [show ai ≠ 25#64 by wnf_omega, show ai ≠ 26#64 by wnf_omega,
+          show ai ≠ 27#64 by wnf_omega] using hQ
 
 private theorem u8_setWidth_and255_toBytes (x : BitVec 64) :
     Int.toBytes 1 (BitVec.setWidth 8 (x &&& 255#64)).toInt = [UInt8.ofNat x.toNat] := by
@@ -463,40 +611,41 @@ theorem cborEncodeHead_wp (Γ : Env) (hArgOk : Γ.Has "cbor_head_arg_ok" cborHea
           ⟨hn1, hn2, hv3, hlen⟩ | ⟨hn1, hn2, hn3, hv5, hlen⟩ | ⟨hn1, hn2, hn3, hn5, hlen⟩
         · rw [hlen]; sym =>
             fsteps
-            · tactic => exact cborEncHead_fail hQ harg val.isLt (by grind) hm
+            · tactic => exact cborEncHead_fail hQ harg val.isLt (by wnf_omega) hm
             · tactic =>
                 rename_i m0 p0 p0_h hp0 hm0
                 have htake : p0.take 1 = cborHeadBytes mt.toNat val.toNat := by
                   rw [p0_h, cborEncHead_hb0 hmt8 (by omega), take_add1_splice_zero]
                   simp [cborHeadBytes, hv1]
-                exact cborEncHead_ok 1 hQ harg val.isLt hlen (by omega) hp0 htake hm0
-            all_goals (tactic => grind)
+                exact cborEncHead_ok 1 hQ harg val.isLt hlen (by wnf_omega) hp0 htake hm0
+            all_goals (tactic => wnf_omega)
         · rw [hlen]; sym =>
             fsteps
-            · tactic => exact cborEncHead_fail hQ harg val.isLt (by grind) hm
+            · tactic => exact cborEncHead_fail hQ harg val.isLt (by wnf_omega) hm
             · tactic =>
                 rename_i m0 p0 p0_h hp0 _ m1 p1 p1_h hp1 hm1
                 have htake : p1.take 2 = cborHeadBytes mt.toNat val.toNat := by
                   rw [cborEncHead_step_low p1_h (by omega), p0_h, cborEncHead_hb0 hmt8 (by decide),
                     take_add1_splice_zero]
                   simp [cborHeadBytes, hn1, hv2, beBytesNat_len1]
-                exact cborEncHead_ok 2 hQ harg val.isLt hlen (by omega) (hp1.trans hp0) htake hm1
-            all_goals (tactic => grind)
+                exact cborEncHead_ok 2 hQ harg val.isLt hlen (by wnf_omega) (hp1.trans hp0) htake
+                  hm1
+            all_goals (tactic => wnf_omega)
         · rw [hlen]; sym =>
             fsteps
-            · tactic => exact cborEncHead_fail hQ harg val.isLt (by grind) hm
+            · tactic => exact cborEncHead_fail hQ harg val.isLt (by wnf_omega) hm
             · tactic =>
                 rename_i m0 p0 p0_h hp0 _ m1 p1 p1_h hp1 _ m2 p2 p2_h hp2 hm2
                 have htake : p2.take 3 = cborHeadBytes mt.toNat val.toNat := by
                   rw [cborEncHead_step_low p2_h (by omega), cborEncHead_step_shr p1_h (by omega),
                     p0_h, cborEncHead_hb0 hmt8 (by decide), take_add1_splice_zero]
                   simp [cborHeadBytes, hn1, hn2, hv3, beBytesNat_len2 hv3]
-                exact cborEncHead_ok 3 hQ harg val.isLt hlen (by omega)
+                exact cborEncHead_ok 3 hQ harg val.isLt hlen (by wnf_omega)
                   (by rw [hp2, hp1, hp0]) htake hm2
-            all_goals (tactic => grind)
+            all_goals (tactic => wnf_omega)
         · rw [hlen]; sym =>
             fsteps
-            · tactic => exact cborEncHead_fail hQ harg val.isLt (by grind) hm
+            · tactic => exact cborEncHead_fail hQ harg val.isLt (by wnf_omega) hm
             · tactic =>
                 rename_i m0 p0 p0_h hp0 _ m1 p1 p1_h hp1 _ m2 p2 p2_h hp2 _
                   m3 p3 p3_h hp3 _ m4 p4 p4_h hp4 hm4
@@ -505,12 +654,12 @@ theorem cborEncodeHead_wp (Γ : Env) (hArgOk : Γ.Has "cbor_head_arg_ok" cborHea
                     cborEncHead_step_shr p2_h (by omega), cborEncHead_step_shr p1_h (by omega),
                     p0_h, cborEncHead_hb0 hmt8 (by decide), take_add1_splice_zero]
                   simp [cborHeadBytes, hn1, hn2, hn3, hv5, beBytesNat_len4 hv5]
-                exact cborEncHead_ok 5 hQ harg val.isLt hlen (by omega)
+                exact cborEncHead_ok 5 hQ harg val.isLt hlen (by wnf_omega)
                   (by rw [hp4, hp3, hp2, hp1, hp0]) htake hm4
-            all_goals (tactic => grind)
+            all_goals (tactic => wnf_omega)
         · rw [hlen]; sym =>
             fsteps
-            · tactic => exact cborEncHead_fail hQ harg val.isLt (by grind) hm
+            · tactic => exact cborEncHead_fail hQ harg val.isLt (by wnf_omega) hm
             · tactic =>
                 rename_i m0 p0 p0_h hp0 _ m1 p1 p1_h hp1 _ m2 p2 p2_h hp2 _
                   m3 p3 p3_h hp3 _ m4 p4 p4_h hp4 _ m5 p5 p5_h hp5 _ m6 p6 p6_h hp6 _
@@ -522,15 +671,12 @@ theorem cborEncodeHead_wp (Γ : Env) (hArgOk : Γ.Has "cbor_head_arg_ok" cborHea
                     cborEncHead_step_shr p2_h (by omega), cborEncHead_step_shr p1_h (by omega),
                     p0_h, cborEncHead_hb0 hmt8 (by decide), take_add1_splice_zero]
                   simp [cborHeadBytes, hn1, hn2, hn3, hn5, beBytesNat_len8]
-                exact cborEncHead_ok 9 hQ harg val.isLt hlen (by omega)
+                exact cborEncHead_ok 9 hQ harg val.isLt hlen (by wnf_omega)
                   (by rw [hp8, hp7, hp6, hp5, hp4, hp3, hp2, hp1, hp0]) htake hm8
-            all_goals (tactic => grind)
+            all_goals (tactic => wnf_omega)
 
 private theorem bv64_add_mod_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
     (a + b).toNat = a.toNat + b.toNat := FC.Index64.bv64_add_toNat h
-
-theorem bv64_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := FC.Index64.bv64_add1_toNat h
 
 theorem cborReadBe_wp (Γ : Env) :
     ∀ xs m Q X, cborReadBeSpec xs m Q X → Func.wp Γ cbor_read_be_body xs m Q X := by
@@ -579,7 +725,7 @@ theorem cborReadBe_wp (Γ : Env) :
                   bv64_shl8_or hvLt (by rw [hbx]; exact src[off.toNat + j.toNat].toNat_lt)
                 rwa [hbx] at hres
             · tactic =>
-                have hjEq : j.toNat = k.toNat := by grind
+                have hjEq : j.toNat = k.toNat := ProofKit.nat_eq_of_le_not_lt hjLe hc
                 have hveq : v =
                     BitVec.ofNat 64 (decodeBeNat (sliceRange src off.toNat (off.toNat +
                         k.toNat))) :=
@@ -631,7 +777,7 @@ theorem cborCopyRange_wp (Γ : Env) :
                 exact list_take_slice_append_step dst src dstOff.toNat srcOff.toNat i.toNat
                   hsIdx (by omega)
             · tactic =>
-                have hiEq : i.toNat = len.toNat := by grind
+                have hiEq : i.toNat = len.toNat := ProofKit.nat_eq_of_le_not_lt hiLe hc
                 rw [hiEq] at hCurEq; exact hQ dstCur m hCurEq hmCur)
 
 theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
@@ -825,42 +971,35 @@ theorem cborDecodeHead_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLen
                 rw [← hmteq, ← haieq, bytesOf_two_i64]
               exact hQ 1#64 p1 m1 (hp1.trans hp0)
                 (by simp [cborDecodeHead, hai, cborHeadLen, htake]) (by fperm hm1)
-          · fcall hExtLen; fsteps_nogrp
+          · ftactic =>
+              dsimp +zetaDelta only at hc ⊢
+              rw [ofInt_ofBytes_head src (by omega), hb0] at hc ⊢
+              have hn1 : ¬ b0.toNat % 32 < 24 := haiEq ▸ hc
+            fcall hExtLen; fsteps_nogrp
             · tactic =>
-                dsimp +zetaDelta only at *; simp only [ofInt_ofBytes_head src (by omega), hb0] at *
-                have hn1 : ¬ b0.toNat % 32 < 24 := by rw [haiEq] at *; assumption
-                have h27 := cborExtLen_eq0_gt27 b0 hn1 (by assumption)
+                have h27 := cborExtLen_eq0_gt27 b0 hn1 hc
                 exact hQ 0xffffffffffffffff#64 outBs mem rfl (by simp [cborDecodeHead, hn1, h27]) hm
             · fcall hExtMin; fsteps_nogrp
               · tactic =>
-                  dsimp +zetaDelta only at *
-                  simp only [ofInt_ofBytes_head src (by omega), hb0] at *
-                  have hn1 : ¬ b0.toNat % 32 < 24 := by rw [haiEq] at *; assumption
                   rcases cborExtLen_ne0_bounds b0 hn1 (by assumption) with ⟨h24, hle27, _, _, _⟩
-                  obtain ⟨h7, hne24⟩ := cborExtMin_is_mt7_bad b0 h24 hle27 (by assumption)
+                  obtain ⟨h7, hne24⟩ := cborExtMin_is_mt7_bad b0 h24 hle27 hc
                   exact hQ 0xffffffffffffffff#64 outBs mem rfl
                     (by simp [cborDecodeHead, hn1, h7, hne24]) hm
               · tactic =>
-                  dsimp +zetaDelta only at *
-                  simp only [ofInt_ofBytes_head src (by omega), hb0] at *
-                  have hn1 : ¬ b0.toNat % 32 < 24 := by rw [haiEq] at *; assumption
                   rcases cborExtLen_ne0_bounds b0 hn1 (by assumption) with ⟨h24, hle27, _, _, _⟩
                   have hlt : rest.length < cborArgBytes (b0.toNat % 32) := by
-                    have hc2 := bv64_extLen_lt_elim b0 h24 hle27 (by assumption)
+                    have hc2 := bv64_extLen_lt_elim b0 h24 hle27 hc
                     have hsub1 : (2 ^ 64 - OfNat.ofNat 1 % 2 ^ 64 + srcLen.toNat) % 2 ^ 64 =
                         srcLen.toNat - 1 := by
                       have := srcLen.isLt
                       change (2 ^ 64 - 1 % 2 ^ 64 + srcLen.toNat) % 2 ^ 64 = _; omega
                     rw [hsub1] at hc2; omega
-                  exact hQ 0xffffffffffffffff#64 outBs mem rfl (by simp [cborDecodeHead, hn1,
-                      hlt]) hm
+                  exact hQ 0xffffffffffffffff#64 outBs mem rfl
+                    (by simp [cborDecodeHead, hn1, hlt]) hm
               · tactic =>
-                  dsimp +zetaDelta only at *
-                  simp only [ofInt_ofBytes_head src (by omega), hb0] at *
-                  have hn1 : ¬ b0.toNat % 32 < 24 := by rw [haiEq] at *; assumption
                   rcases cborExtLen_ne0_bounds b0 hn1 (by assumption) with
                     ⟨h24, hle27, hkpos, hk8, hamin⟩
-                  have hnotlt := bv64_extLen_not_lt_elim b0 h24 hle27 (by assumption)
+                  have hnotlt := bv64_extLen_not_lt_elim b0 h24 hle27 hc
                   have hsub1 : (2 ^ 64 - OfNat.ofNat 1 % 2 ^ 64 + srcLen.toNat) % 2 ^ 64 =
                       srcLen.toNat - 1 := by
                     have := srcLen.isLt
@@ -941,51 +1080,36 @@ theorem cborDecodeHead_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLen
 theorem cborBytesCopy_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec)
     (hCopy : Γ.Has "cbor_copy_range" cborCopyRangeSpec) :
     ∀ xs m Q X, cborBytesCopySpec xs m Q X → Func.wp Γ cbor_bytes_copy_body xs m Q X := by
-  rintro ⟨srcPtr, hlen, val, dstPtr, expMt, ⟨⟩⟩ mem Q X ⟨src, dst, R, hsrc, hsfit, hdst, hdfit,
-      hm, hQ⟩
+  rintro ⟨srcPtr, hlen, val, dstPtr, expMt, ⟨⟩⟩ mem Q X
+    ⟨src, dst, R, hsrc, hsfit, hdst, hdfit, hm, hQ⟩
   unfold Func.wp cbor_bytes_copy_body
-  refine wp_join_group (ts := []) (fun () m => m = mem ∧
-    (expMt = 3#64 → validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = true)) ?_ ?_
-  · rintro _ ⟨⟩ m ⟨rfl, htok⟩; dsimp only [Blocks.get, Member.here]
-    sym =>
-      fsteps_nogrp; fcall hCopy; fsteps_nogrp
-      tactic =>
-        rename_i _hmPre dst' m' hdst'
-        have hsl := sliceRange_len_add src hlen.toNat val.toNat hsrc
-        have hlen' : dst'.length = dst.length := by rw [hdst']; simp [hsl]; omega
-        have htake : dst'.take val.toNat = sliceRange src hlen.toNat (hlen.toNat + val.toNat) := by
-          rw [hdst']; simp [List.take_left' (by rw [hsl])]
-        refine hQ val dst' m' hlen' ?_ (by fperm hm)
-        by_cases h3 : expMt = 3#64
-        · simp [h3, htok h3, htake]
-        · simp [h3, htake]
-  · intro _ _
-    sym =>
-      fsteps_nogrp
-      · fcall hUtf8; fsteps_nogrp
-        · tactic =>
-            have hu : validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = false := by
-              by_cases hv : validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = true
-              · exfalso
-                have hc0 : (if validUtf8 _ = true then 1#64 else 0#64) = 0#64 := (by assumption)
-                rw [hv] at hc0; simp at hc0
-              · simp [hv]
-            exact hQ 0xffffffffffffffff#64 dst mem rfl
-              (by simp [(by assumption : expMt = 3#64), hu]) hm
-        · tactic =>
-            have hu : validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = true := by
-              by_cases hv : validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = true
-              · exact hv
-              · exfalso; apply (by assumption : _ ≠ 0#64); simp [hv]
-            exact ⟨rfl, fun _ => hu⟩
-      · tactic => exact ⟨rfl, fun h3 => False.elim ((by assumption : expMt ≠ 3#64) h3)⟩
+  have hsl := sliceRange_len_add src hlen.toNat val.toNat hsrc
+  have doCopy (htok : expMt = 3#64 →
+      validUtf8 (sliceRange src hlen.toNat (hlen.toNat + val.toNat)) = true)
+      {dst' : List UInt8} {m' : Mem 64}
+      (hdst' : dst' = dst.take 0 ++ sliceRange src hlen.toNat (hlen.toNat + val.toNat) ++
+        dst.drop (0 + val.toNat))
+      (hm' : (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ R) m') : Q (val, ()) m' := by
+    have hlen' : dst'.length = dst.length := by rw [hdst']; simp [hsl]; omega
+    have htake : dst'.take val.toNat = sliceRange src hlen.toNat (hlen.toNat + val.toNat) := by
+      rw [hdst']; simp [List.take_left' (by rw [hsl])]
+    by_cases h3 : expMt = 3#64 <;>
+      exact hQ val dst' m' hlen' (by simp [h3, htok, htake]) hm'
+  sym =>
+    fsteps
+    · fcall hUtf8; fsteps
+      · tactic =>
+          exact hQ 0xffffffffffffffff#64 dst mem rfl
+            (by simp [(by assumption : expMt = 3#64), ProofKit.bv64_ite_bool.1 hc]) hm
+      · fcall hCopy; fsteps; tactic =>
+          exact doCopy (fun _ => ProofKit.bv64_ite_bool.2 (by assumption)) (by assumption)
+            (by fperm hm)
+    · fcall hCopy; fsteps; tactic =>
+        exact doCopy (fun h3 => absurd h3 (by assumption)) (by assumption) (by fperm hm)
 
 private theorem cborHeadLen_le9 (n : Nat) : cborHeadLen n ≤ 9 := by
-  unfold cborHeadLen
-  by_cases h1 : n < 24; · simp [h1]
-  · by_cases h2 : n < 256; · simp [h1, h2]
-    · by_cases h3 : n < 65536; · simp [h1, h2, h3]
-      · by_cases h4 : n < 4294967296 <;> simp [h1, h2, h3, h4]
+  unfold cborHeadLen; repeat (split; · omega)
+  omega
 
 private theorem list_set5_take_get {α : Type _} (ws w : List α) (k : Nat) (v0 v1 v2 v3 v4 : α)
     (hk : k + 4 < ws.length)
@@ -1127,37 +1251,78 @@ private theorem cborEncBytes_head_fail (mtNat : Nat) (srcLen dstCap : BitVec 64)
   exact cborEncodeBytes_bad_head (mt := mtNat) (srcLen := srcLen)
     (by rw [cborHeadBytes_length, ← hel]; exact hc)
 
-private theorem cborEncBytes_ok_arm {isText : Bool} {mtNat : Nat}
-    {srcPtr srcLen dstPtr dstCap rc1 : BitVec 64} {src dst dst1 dst2 : List UInt8}
-    {R : Mem 64 → Prop} {Q : Post [i64]} {m2 : Mem 64}
-    (hsLen : srcLen.toNat ≤ src.length) (hdCap : dstCap.toNat ≤ dst.length)
-    (hml : cborHeadLen srcLen.toNat < 2 ^ 64) (hmt : mtNat = if isText then 3 else 2)
-    (harg : cborHeadArgValid mtNat srcLen.toNat = true)
-    (hcCap : ¬ dstCap.toNat < cborHeadLen srcLen.toNat % 2 ^ 64)
-    (hc2 : ¬ (2 ^ 64 - cborHeadLen srcLen.toNat % 2 ^ 64 + dstCap.toNat) % 2 ^ 64 < srcLen.toNat)
+private theorem cborEncodeBytes_arm_wp (Γ : Env)
+    (hHeadLen : Γ.Has "cbor_head_len" cborHeadLenSpec)
+    (hEncHead : Γ.Has "cbor_encode_head" cborEncodeHeadSpec)
+    (hCopy : Γ.Has "cbor_copy_range" cborCopyRangeSpec)
+    {isText : Bool} {mtBv srcPtr srcLen dstPtr dstCap : BitVec 64}
+    {src dst : List UInt8} {R : Mem 64 → Prop} {mem : Mem 64} {Q : Post [i64]} {X : XPost}
+    (hsLen : srcLen.toNat ≤ src.length) (hsFit : src.length ≤ 2 ^ 64)
+    (hdCap : dstCap.toNat ≤ dst.length) (hdFit : dst.length ≤ 2 ^ 64)
+    (hmtNat : mtBv.toNat = if isText then 3 else 2)
     (hutf : isText = true → validUtf8 (src.take srcLen.toNat) = true)
-    (h1len : dst1.length = dst.length)
-    (h1spec : match cborEncodeHead mtNat srcLen.toNat with
-      | some h => if h.length ≤ dstCap.toNat then rc1 = BitVec.ofNat 64 h.length ∧
-          dst1.take h.length = h else rc1 = 0xffffffffffffffff#64 ∧ dst1 = dst
-      | none => rc1 = 0xffffffffffffffff#64 ∧ dst1 = dst)
-    (h2spec : dst2 = dst1.take rc1.toNat ++ sliceRange src 0 srcLen.toNat ++
-      dst1.drop (rc1.toNat + srcLen.toNat))
-    (hm2 : (bytes dstPtr dst2 ⋆ bytes srcPtr src ⋆ R) m2)
+    (hm : (bytes srcPtr src ⋆ bytes dstPtr dst ⋆ R) mem)
     (hQ : ∀ (rc : BitVec 64) (dst' : List UInt8) (m' : Mem 64), dst'.length = dst.length →
       (match cborEncodeBytes isText (src.take srcLen.toNat) with
        | some e => if e.length ≤ dstCap.toNat then rc = BitVec.ofNat 64 e.length ∧
            dst'.take e.length = e else rc = 0xffffffffffffffff#64 ∧ dst' = dst
        | none => rc = 0xffffffffffffffff#64 ∧ dst' = dst) →
       (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ R) m' → Q (rc, ()) m') :
-    Q (rc1 + srcLen, ()) m2 := by
-  subst hmt
-  obtain ⟨hfit1, hfit2, hrc1, htk1, _⟩ :=
-    cborEncBytes_head_ok hml harg hcCap hc2 hdCap h1len h1spec
-  rw [hrc1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hml] at h2spec
-  rcases cborEncodeBytes_ok_match (isText := isText) hsLen hdCap hutf hfit1 hfit2 h1len htk1
-    (by simpa using h2spec) with ⟨hd2l, hmat⟩
-  rw [hrc1]; exact hQ _ dst2 m2 hd2l hmat (by fperm hm2)
+    wp Γ Q X
+      (.call (as := [i64]) (bs := [i64]) "cbor_head_len" (.var srcLen, ()) fun p =>
+        .let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide), (.var dstCap, .var p.fst, ())⟩ fun p_1 =>
+        .jnz (.var p_1.fst) (.ret (.imm 0xffffffffffffffff#64, ()))
+          (.let_ ⟨OpCode.sub i64, (.var dstCap, .var p.fst, ())⟩ fun p_2 =>
+          .let_ ⟨OpCode.cmp CmpOp.ult i64 .bool (by decide), (.var p_2.fst, .var srcLen, ())⟩
+            fun p_3 =>
+          .jnz (.var p_3.fst) (.ret (.imm 0xffffffffffffffff#64, ()))
+            (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "cbor_encode_head"
+              (.var dstPtr, .var dstCap, .var mtBv, .var srcLen, ()) fun p_4 =>
+            .let_ ⟨OpCode.cmp CmpOp.eq i64 .bool (by decide),
+              (.var p_4.fst, .imm 0xffffffffffffffff#64, ())⟩ fun p_5 =>
+            .jnz (.var p_5.fst) (.ret (.imm 0xffffffffffffffff#64, ()))
+              (.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "cbor_copy_range"
+                (.var dstPtr, .var p_4.fst, .var srcPtr, .imm 0#64, .var srcLen, ()) fun _ =>
+              .let_ ⟨OpCode.add i64, (.var p_4.fst, .var srcLen, ())⟩ fun p_6 =>
+              .ret (.var p_6.fst, ()))))) mem := by
+  have h9 := cborHeadLen_le9 srcLen.toNat
+  have hml : cborHeadLen srcLen.toNat < 2 ^ 64 := by omega
+  have harg : cborHeadArgValid mtBv.toNat srcLen.toNat = true := by
+    rw [hmtNat]; cases isText <;> simp [cborHeadArgValid]
+  sym =>
+    fcall hHeadLen; fsteps
+    · tactic =>
+        rw [Nat.mod_eq_of_lt hml] at hc
+        exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => Nat.not_le_of_lt hc h.1)
+          Q R srcPtr dstPtr mem hm hQ
+    · tactic =>
+        rename_i hcCap
+        have hge : cborHeadLen srcLen.toNat ≤ dstCap.toNat := by
+          rw [Nat.mod_eq_of_lt hml] at hcCap; omega
+        have hlt2 : ¬ srcLen.toNat ≤ dstCap.toNat - cborHeadLen srcLen.toNat := by
+          rw [Nat.mod_eq_of_lt hml] at hc; omega
+        exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => hlt2 h.2)
+          Q R srcPtr dstPtr mem hm hQ
+    · fcall hEncHead; fsteps
+      · tactic =>
+          rename_i hcCap _hc2 rc1 dst1 m1 h1len h1spec
+          exact False.elim
+            (cborEncBytes_head_fail mtBv.toNat srcLen dstCap hml harg hcCap h1spec hc)
+      · tactic =>
+          rename_i hcCap hc2 rc1 dst1 m1 h1len h1spec
+          obtain ⟨hfit1, hfit2, hrc1, htk1, hrcb⟩ :=
+            cborEncBytes_head_ok (mtNat := mtBv.toNat) hml harg hcCap hc2 hdCap h1len h1spec
+          sym =>
+            fcall hCopy; fsteps
+            tactic =>
+              rename_i dst2 m2 h2spec
+              have h2s : dst2 = dst1.take (cborHeadLen srcLen.toNat) ++
+                  sliceRange src 0 srcLen.toNat ++
+                  dst1.drop (cborHeadLen srcLen.toNat + srcLen.toNat) := by
+                simpa [hrc1, Nat.mod_eq_of_lt hml] using h2spec
+              rcases cborEncodeBytes_ok_match (isText := isText) hsLen hdCap hutf hfit1 hfit2
+                h1len (hmtNat ▸ htk1) h2s with ⟨hd2l, hmat⟩
+              rw [hrc1]; exact hQ _ dst2 m2 hd2l hmat (by fperm hm)
 
 theorem cborEncodeBytes_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec)
     (hHeadLen : Γ.Has "cbor_head_len" cborHeadLenSpec)
@@ -1167,9 +1332,6 @@ theorem cborEncodeBytes_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8
   rintro ⟨srcPtr, srcLen, dstPtr, dstCap, isText, ⟨⟩⟩ mem Q X
     ⟨src, dst, R, hsLen, hsFit, hdCap, hdFit, hm, hQ⟩
   unfold Func.wp cbor_encode_bytes_body
-  have h9 := cborHeadLen_le9 srcLen.toNat; have hml : cborHeadLen srcLen.toNat < 2 ^ 64 := by omega
-  have harg2 : cborHeadArgValid 2 srcLen.toNat = true := by unfold cborHeadArgValid; simp
-  have harg3 : cborHeadArgValid 3 srcLen.toNat = true := by unfold cborHeadArgValid; simp
   sym =>
     fsteps_nogrp
     · fcall hUtf8; fsteps_nogrp
@@ -1177,77 +1339,19 @@ theorem cborEncodeBytes_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8
           have his : (isText != 0#64) = true := bne_iff_ne.mpr (by assumption)
           simp only [Nat.zero_mod, Nat.zero_add] at hc
           have husr : validUtf8 (src.take srcLen.toNat) = false := by
-            by_cases h : validUtf8 (sliceRange src 0 srcLen.toNat) = true
-            · exfalso; rw [h] at hc; simp at hc
-            · simpa [sliceRange] using h
+            simpa [sliceRange] using ProofKit.bv64_ite_bool.1 hc
           exact hQ 0xffffffffffffffff#64 dst mem rfl (by simp [cborEncodeBytes, his, husr]) hm
-      · fcall hHeadLen; fsteps_nogrp
-        · tactic =>
-            have his : (isText != 0#64) = true := bne_iff_ne.mpr (by assumption)
-            rw [Nat.mod_eq_of_lt hml] at hc
-            exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => Nat.not_le_of_lt hc h.1)
-              Q R srcPtr dstPtr mem hm (by simpa [his] using hQ)
-        · tactic =>
-            have his : (isText != 0#64) = true := bne_iff_ne.mpr (by assumption)
-            have hge : cborHeadLen srcLen.toNat ≤ dstCap.toNat := by
-              rw [Nat.mod_eq_of_lt hml] at *; omega
-            have hlt2 : ¬ srcLen.toNat ≤ dstCap.toNat - cborHeadLen srcLen.toNat := by
-              rw [Nat.mod_eq_of_lt hml] at hc; omega
-            exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => hlt2 h.2)
-              Q R srcPtr dstPtr mem hm (by simpa [his] using hQ)
-        · fcall hEncHead; fsteps_nogrp
-          · tactic =>
-              rename_i hcCap _hc2 rc1 dst1 m1 h1len h1spec
-              exact False.elim
-                (cborEncBytes_head_fail 3 srcLen dstCap hml harg3 hcCap h1spec hc)
-          · tactic =>
-              rename_i hcCap hc2 rc1 dst1 m1 h1len h1spec
-              have his := bne_iff_ne.mpr (by assumption : isText ≠ 0#64)
-              have hu : validUtf8 (src.take srcLen.toNat) = true := by
-                simp only [Nat.zero_mod, Nat.zero_add] at *
-                by_cases h : validUtf8 (sliceRange src 0 srcLen.toNat) = true
-                · simpa [sliceRange] using h
-                · exfalso; apply (by assumption : _ ≠ 0#64); simp [h]
-              have hrcb :=
-                (cborEncBytes_head_ok (mtNat := 3) hml harg3 hcCap hc2 hdCap h1len h1spec).2.2.2.2
-              sym =>
-                fcall hCopy; fsteps_nogrp
-                tactic =>
-                  rename_i dst2 m2 h2spec
-                  exact cborEncBytes_ok_arm hsLen hdCap hml (isText := true) rfl harg3 hcCap hc2
-                    (fun _ => hu) h1len (by simpa using h1spec) (by simpa using h2spec)
-                    (by framecalc using hm) (by simpa [his] using hQ)
-    · fcall hHeadLen; fsteps_nogrp
       · tactic =>
-          have his : isText = 0#64 := by assumption
-          rw [Nat.mod_eq_of_lt hml] at hc
-          exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => Nat.not_le_of_lt hc h.1)
-            Q R srcPtr dstPtr mem hm (by simpa [his] using hQ)
-      · tactic =>
-          have his : isText = 0#64 := by assumption
-          have hge : cborHeadLen srcLen.toNat ≤ dstCap.toNat := by
-            rw [Nat.mod_eq_of_lt hml] at *; omega
-          have hlt2 : ¬ srcLen.toNat ≤ dstCap.toNat - cborHeadLen srcLen.toNat := by
-            rw [Nat.mod_eq_of_lt hml] at hc; omega
-          exact cborEncBytes_bad_mt_cap srcLen dstCap hsLen (fun h => hlt2 h.2)
-            Q R srcPtr dstPtr mem hm (by simpa [his] using hQ)
-      · fcall hEncHead; fsteps_nogrp
-        · tactic =>
-            rename_i hcCap _hc2 rc1 dst1 m1 h1len h1spec
-            exact False.elim
-              (cborEncBytes_head_fail 2 srcLen dstCap hml harg2 hcCap h1spec hc)
-        · tactic =>
-            rename_i hcCap hc2 rc1 dst1 m1 h1len h1spec
-            have his : isText = 0#64 := by assumption
-            have hrcb :=
-              (cborEncBytes_head_ok (mtNat := 2) hml harg2 hcCap hc2 hdCap h1len h1spec).2.2.2.2
-            sym =>
-              fcall hCopy; fsteps_nogrp
-              tactic =>
-                rename_i dst2 m2 h2spec
-                exact cborEncBytes_ok_arm hsLen hdCap hml (isText := false) rfl harg2 hcCap hc2
-                  (fun h => by simp at h) h1len (by simpa using h1spec) (by simpa using h2spec)
-                  (by framecalc using hm) (by simpa [his] using hQ)
+          have his : (isText != 0#64) = true := bne_iff_ne.mpr (by assumption)
+          simp only [Nat.zero_mod, Nat.zero_add] at hc
+          have hu : validUtf8 (src.take srcLen.toNat) = true := by
+            simpa [sliceRange] using ProofKit.bv64_ite_bool.2 hc
+          exact cborEncodeBytes_arm_wp Γ hHeadLen hEncHead hCopy hsLen hsFit hdCap hdFit
+            (isText := true) rfl (fun _ => hu) hm (by simpa [his] using hQ)
+    · tactic =>
+        have his : isText = 0#64 := hc
+        exact cborEncodeBytes_arm_wp Γ hHeadLen hEncHead hCopy hsLen hsFit hdCap hdFit
+          (isText := false) rfl (fun h => by cases h) hm (by simpa [his] using hQ)
 
 theorem cborDetHeadP1_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLenSpec) :
     ∀ xs m Q X, cborDetHeadP1Spec xs m Q X → Func.wp Γ cbor_det_head_p1_body xs m Q X := by
@@ -1420,42 +1524,56 @@ theorem cborLexLt_wp (Γ : Env) (hMin : Γ.Has "cbor_u64_min" cborU64MinSpec) :
                 have := src[p.toNat].toNat_lt
                 simp [Nat.mod_eq_of_lt (by omega : src[p.toNat].toNat < 2 ^ 64)]
               sym =>
-                fsteps_nogrp
-                · tactic => dsimp +zetaDelta only at hc
-                            exact cborLexLt_branch true he1 he2 hnEq hn1 hn2 (by grind) hpre hc hQ
-                · tactic => dsimp +zetaDelta only at hc
-                            exact cborLexLt_branch false he1 he2 hnEq hn1 hn2 (by grind) hpre hc hQ
+                fsteps
                 · tactic =>
-                    have hiLt : i.toNat < n.toNat := by grind
+                    dsimp +zetaDelta only at hc
+                    exact cborLexLt_branch true he1 he2 hnEq hn1 hn2 (by assumption) hpre hc hQ
+                · tactic =>
+                    dsimp +zetaDelta only at hc
+                    exact cborLexLt_branch false he1 he2 hnEq hn1 hn2 (by assumption) hpre hc hQ
+                · tactic =>
+                    have hiLt : i.toNat < n.toNat := by assumption
                     rw [bv64_add1_toNat (by have := n.isLt; omega)]; omega
                 · tactic =>
-                    have hiLt : i.toNat < n.toNat := by grind
+                    have hiLt : i.toNat < n.toNat := by assumption
                     have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
                       bv64_add1_toNat (by have := n.isLt; omega)
                     have hlt1 : (s1 + i).toNat = s1.toNat + i.toNat := bv64_add_mod_lt (by omega)
                     have hlt2 : (s2 + i).toNat = s2.toNat + i.toNat := bv64_add_mod_lt (by omega)
                     have hsx1 : (s1 + i).toNat < src.length := by omega
                     have hsx2 : (s2 + i).toNat < src.length := by omega
-                    dsimp +zetaDelta only at *
-                    simp only [FC.ofInt_ofBytes_take1 src (s1 + i).toNat hsx1,
+                    have hn12 : ¬ (BitVec.ofInt 8 (Int.ofBytes
+                        (List.take 1 (List.drop (s1 + i).toNat src)))).toNat % 2 ^ 64 <
+                        (BitVec.ofInt 8 (Int.ofBytes
+                          (List.take 1 (List.drop (s2 + i).toNat src)))).toNat % 2 ^ 64 :=
+                      by assumption
+                    dsimp +zetaDelta only at hc
+                    rw [FC.ofInt_ofBytes_take1 src (s1 + i).toNat hsx1,
                       FC.ofInt_ofBytes_take1 src (s2 + i).toNat hsx2,
-                      hbyteMod _ hsx1, hbyteMod _ hsx2] at *
-                    have hEqNat
-                      : src[s1.toNat + i.toNat]'(by omega) = src[s2.toNat + i.toNat]'(by omega) :=
-                      UInt8.toNat_inj.mp (by grind)
-                    exact ⟨trivial, by rw [hi1]; omega, fun j hj hjn =>
+                      hbyteMod _ hsx1, hbyteMod _ hsx2] at hn12 hc
+                    simp only [hlt1, hlt2] at hn12 hc
+                    have hEqNat :
+                        src[s1.toNat + i.toNat]'(by omega) = src[s2.toNat + i.toNat]'(by omega) :=
+                      UInt8.toNat_inj.mp (by omega)
+                    exact ⟨rfl, by rw [hi1]; omega, fun j hj hjn =>
                       if hj' : j = i.toNat then by subst hj'; exact hEqNat
                       else hpre j (by rw [hi1] at hj; omega) hjn⟩
                 · tactic =>
-                    have hiEq : i.toNat = n.toNat := by grind
+                    have hiEq : i.toNat = n.toNat :=
+                      ProofKit.nat_eq_of_le_not_lt hiLe (by assumption)
                     have hend := cborLexLt_sliceRange_end src s1.toNat e1.toNat s2.toNat e2.toNat
                       n.toNat h1 h2 he1 he2 hnEq (fun j hj => hpre j (by omega) hj)
-                    simpa [hend, (by grind : e1.toNat - s1.toNat < e2.toNat - s2.toNat)] using hQ
+                    have hltL : e1.toNat - s1.toNat < e2.toNat - s2.toNat := by
+                      rw [← hl1, ← hl2]; exact hc
+                    simpa [hend, hltL] using hQ
                 · tactic =>
-                    have hiEq : i.toNat = n.toNat := by grind
+                    have hiEq : i.toNat = n.toNat :=
+                      ProofKit.nat_eq_of_le_not_lt hiLe (by assumption)
                     have hend := cborLexLt_sliceRange_end src s1.toNat e1.toNat s2.toNat e2.toNat
                       n.toNat h1 h2 he1 he2 hnEq (fun j hj => hpre j (by omega) hj)
-                    simpa [hend, (by grind : ¬ e1.toNat - s1.toNat < e2.toNat - s2.toNat)] using hQ)
+                    have hnltL : ¬ e1.toNat - s1.toNat < e2.toNat - s2.toNat := by
+                      rw [← hl1, ← hl2]; exact hc
+                    simpa [hend, hnltL] using hQ)
 
 theorem cborDecodeDetHeadAt_mt7_float (bs : List UInt8) (pos : Nat)
     (hlt : pos < bs.length) (hm7 : bs[pos].toNat / 32 = 7)
@@ -1471,7 +1589,7 @@ theorem cborDecodeDetHeadAt_mt7_float (bs : List UInt8) (pos : Nat)
   rcases ha25 with ha | ha | ha <;>
     (have hb' := hbound; simp [ha, cborArgBytes] at hb'
      unfold cborDecodeDetHeadAt; rw [dite_eq_left hlt]
-     simp [hm7, ha, cborArgBytes, hb']; split <;> simp_all)
+     simp [hm7, ha, cborArgBytes, hb']; split <;> rename_i h <;> simp [h])
 
 theorem bv64_extLen_ofNat (b : UInt8) (h1 : 24 ≤ b.toNat % 32) (h2 : b.toNat % 32 ≤ 27) :
     (if 24 ≤ (BitVec.setWidth 64 b.toBitVec &&&

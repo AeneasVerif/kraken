@@ -49,16 +49,13 @@ open scoped LeanQbe.T.FC LeanQbe.T.C0Grind
 def lz4WriteExtSpec : Spec [i64, i64, i64] [i64]
   | (dstPtr, pos, n, ()), m, Q, _ =>
     ∃ (dst : List UInt8) (R : Mem 64 → Prop),
-      pos.toNat + (lz4WriteExtLen n.toNat).length ≤ dst.length ∧
-      dst.length ≤ 2 ^ 64 ∧
-      pos.toNat + (lz4WriteExtLen n.toNat).length < 2 ^ 64 ∧
-      (bytes dstPtr dst ⋆ R) m ∧
-      (∀ (dst' : List UInt8) (m' : Mem 64),
-        dst'.length = dst.length →
+      pos.toNat + (lz4WriteExtLen n.toNat).length ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧
+      pos.toNat + (lz4WriteExtLen n.toNat).length < 2 ^ 64 ∧ (bytes dstPtr dst ⋆ R) m ∧
+      ∀ (dst' : List UInt8) (m' : Mem 64), dst'.length = dst.length →
         dst'.take (pos.toNat + (lz4WriteExtLen n.toNat).length) =
           dst.take pos.toNat ++ lz4WriteExtLen n.toNat →
         (bytes dstPtr dst' ⋆ R) m' →
-        Q (pos + BitVec.ofNat 64 (lz4WriteExtLen n.toNat).length, ()) m')
+        Q (pos + BitVec.ofNat 64 (lz4WriteExtLen n.toNat).length, ()) m'
 
 /-- WP spec for `lz4_emit_final(src, anchor, rem_len, dst, out_pos)`. -/
 def lz4EmitFinalSpec : Spec [i64, i64, i64, i64, i64] [i64]
@@ -66,29 +63,24 @@ def lz4EmitFinalSpec : Spec [i64, i64, i64, i64, i64] [i64]
     ∃ (src dst : List UInt8) (R : Mem 64 → Prop),
       anchor.toNat + remLen.toNat ≤ src.length ∧ src.length ≤ 2 ^ 64 ∧
       let lits := (src.drop anchor.toNat).take remLen.toNat
-      outPos.toNat + (lz4EncodeSeq lits none).length ≤ dst.length ∧
-      dst.length ≤ 2 ^ 64 ∧
+      outPos.toNat + (lz4EncodeSeq lits none).length ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧
       outPos.toNat + (lz4EncodeSeq lits none).length < 2 ^ 64 ∧
       (bytes srcPtr src ⋆ bytes dstPtr dst ⋆ R) m ∧
-      (∀ (dst' : List UInt8) (m' : Mem 64),
-        dst'.length = dst.length →
+      ∀ (dst' : List UInt8) (m' : Mem 64), dst'.length = dst.length →
         dst'.take (outPos.toNat + (lz4EncodeSeq lits none).length) =
           dst.take outPos.toNat ++ lz4EncodeSeq lits none →
         (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ R) m' →
-        Q (outPos + BitVec.ofNat 64 (lz4EncodeSeq lits none).length, ()) m')
+        Q (outPos + BitVec.ofNat 64 (lz4EncodeSeq lits none).length, ()) m'
 
 /-- WP spec for `lz4_copy_match(dst, dp, off, ml)`. -/
 def lz4CopyMatchSpec : Spec [i64, i64, i64, i64] []
   | (dstPtr, dp, off, ml, ()), m, Q, _ =>
     ∃ (dst : List UInt8) (R : Mem 64 → Prop),
       1 ≤ off.toNat ∧ off.toNat ≤ dp.toNat ∧
-      dp.toNat + ml.toNat ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧
-      (bytes dstPtr dst ⋆ R) m ∧
-      (∀ (dst' : List UInt8) (m' : Mem 64),
-        dst'.length = dst.length →
+      dp.toNat + ml.toNat ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧ (bytes dstPtr dst ⋆ R) m ∧
+      ∀ (dst' : List UInt8) (m' : Mem 64), dst'.length = dst.length →
         dst'.take (dp.toNat + ml.toNat) = lz4CopyMatch (dst.take dp.toNat) off.toNat ml.toNat →
-        (bytes dstPtr dst' ⋆ R) m' →
-        Q () m')
+        (bytes dstPtr dst' ⋆ R) m' → Q () m'
 
 /-- WP spec for `lz4_decompress_block(src, src_len, dst, dst_cap)`. -/
 def lz4DecompressBlockSpec : Spec [i64, i64, i64, i64] [i64]
@@ -97,46 +89,33 @@ def lz4DecompressBlockSpec : Spec [i64, i64, i64, i64] [i64]
       srcLen.toNat ≤ src.length ∧ src.length ≤ 2 ^ 64 ∧
       dstCap.toNat ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧
       (bytes srcPtr src ⋆ bytes dstPtr dst ⋆ R) m ∧
-      (∀ (rc : BitVec 64) (dst' : List UInt8) (m' : Mem 64),
-        dst'.length = dst.length →
+      ∀ (rc : BitVec 64) (dst' : List UInt8) (m' : Mem 64), dst'.length = dst.length →
         (match lz4Decode (src.take srcLen.toNat) with
         | some out =>
           if out.length ≤ dstCap.toNat ∧ dstCap ≠ 0xFFFFFFFFFFFFFFFF#64 then
             rc = BitVec.ofNat 64 out.length ∧ dst'.take out.length = out
-          else
-            rc = 0xFFFFFFFFFFFFFFFF#64
+          else rc = 0xFFFFFFFFFFFFFFFF#64
         | none => rc = 0xFFFFFFFFFFFFFFFF#64) →
-        (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ R) m' →
-        Q (rc, ()) m')
+        (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ R) m' → Q (rc, ()) m'
 
 /-- WP spec for `lz4_compress_block(src, src_len, dst, dst_cap, work, work_len)`. -/
 def lz4CompressBlockSpec : Spec [i64, i64, i64, i64, i64, i64] [i64]
   | (srcPtr, srcLen, dstPtr, dstCap, workPtr, workLen, ()), m, Q, _ =>
     ∃ (src dst wb : List UInt8) (R : Mem 64 → Prop),
-      srcLen.toNat ≤ 0x7E000000 ∧
-      srcLen.toNat ≤ src.length ∧ src.length ≤ 2 ^ 64 ∧
+      srcLen.toNat ≤ 0x7E000000 ∧ srcLen.toNat ≤ src.length ∧ src.length ≤ 2 ^ 64 ∧
       lz4MaxCompressedSize srcLen.toNat ≤ dstCap.toNat ∧
       dstCap.toNat ≤ dst.length ∧ dst.length ≤ 2 ^ 64 ∧
       workLen.toNat ≤ wb.length ∧ wb.length ≤ 2 ^ 64 ∧
       (bytes srcPtr src ⋆ bytes dstPtr dst ⋆ bytes workPtr wb ⋆ R) m ∧
-      (∀ (outLen : BitVec 64) (dst' wb' : List UInt8) (m' : Mem 64),
-        dst'.length = dst.length →
-        wb'.length = wb.length →
+      ∀ (outLen : BitVec 64) (dst' wb' : List UInt8) (m' : Mem 64),
+        dst'.length = dst.length → wb'.length = wb.length →
         outLen.toNat ≤ lz4MaxCompressedSize srcLen.toNat →
         Lz4Encodes [] (src.take srcLen.toNat) (dst'.take outLen.toNat) →
-        (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ bytes workPtr wb' ⋆ R) m' →
-        Q (outLen, ()) m')
+        (bytes srcPtr src ⋆ bytes dstPtr dst' ⋆ bytes workPtr wb' ⋆ R) m' → Q (outLen, ()) m'
 
 end
 
 public section
-
-theorem take_add1_splice (xs : List UInt8) (k : Nat) (b : UInt8) (hk : k ≤ xs.length) :
-    (xs.take k ++ [b] ++ xs.drop (k + 1)).take (k + 1) = xs.take k ++ [b] :=
-  ProofKit.take_add1_splice xs k b hk
-
-theorem toBytes1_bv8 (x : BitVec 8) : Int.toBytes 1 x.toInt = [UInt8.ofBitVec x] :=
-  ProofKit.toBytes1_bv8 x
 
 private theorem lz4WriteExt_step_255 {dst dstCur : List UInt8} {pos n p rem : BitVec 64}
     (hlen : dstCur.length = dst.length)
@@ -800,49 +779,15 @@ private theorem lz4_readExt_step_ge {initAcc cur : Nat} {r0 tail tail' : List UI
   · have := lz4ReadExtLen_acc_le hRes; omega
   · cases hRes; omega
 
-private theorem lz4_decomp_copy_match_tail
-    (Γ : Env) (Q : BitVec 64 × PUnit → Mem 64 → Prop)
-    (X : String → (as : List Ty) → Tup Val as → Mem 64 → Prop)
-    (hCopy : Env.Has Γ "lz4_copy_match" lz4CopyMatchSpec)
-    {srcPtr dstPtr : BitVec 64} (dp2 off sp4 mlVal : BitVec 64)
-    {src dst dstCur2 : List UInt8} (outPrev : List UInt8) {R : Mem 64 → Prop} {ml3 : Mem 64}
-    {J : Cont [i64, i64]}
-    (hdstLen2 : dstCur2.length = dst.length) (hdstFit : dst.length ≤ 2 ^ 64)
-    (hdpNewLe : dp2.toNat + mlVal.toNat ≤ dst.length)
-    (hoffOk : 1 ≤ off.toNat ∧ off.toNat ≤ dp2.toNat)
-    (hPref : dstCur2.take dp2.toNat = outPrev)
-    (hmc2 : (bytes srcPtr src ⋆ bytes dstPtr dstCur2 ⋆ R) ml3)
-    (hStep : ∀ (dstCur3 : List UInt8) (m3 : Mem 64),
-      dstCur3.length = dst.length →
-      dstCur3.take (dp2.toNat + mlVal.toNat) = lz4CopyMatch outPrev off.toNat mlVal.toNat →
-      (bytes srcPtr src ⋆ bytes dstPtr dstCur3 ⋆ R) m3 →
-      J (sp4, dp2 + mlVal, PUnit.unit) m3) :
-    wp Γ Q X
-      ((Blocks.cons (V := Val) (L := Cont) (rs := [i64]) (ts := [i64, i64]) (sig := [])
-        (fun (p : Tup Val [i64, i64]) =>
-          Expr.call (as := [i64, i64, i64, i64]) (bs := []) "lz4_copy_match"
-            (Arg.var dstPtr, Arg.var dp2, Arg.var off, Arg.var p.snd.fst, PUnit.unit)
-            fun (_ : Tup Val []) =>
-            Expr.let_
-              { sig := [i64, i64], code := OpCode.add i64,
-                args := (Arg.var dp2, Arg.var p.snd.fst, PUnit.unit) }
-              fun (p_2 : Tup Val [i64]) =>
-                Expr.jump (ts := [i64, i64]) J (Arg.var p.fst, Arg.var p_2.fst, PUnit.unit))
-        Blocks.nil).get Member.here (sp4, mlVal, PUnit.unit))
-      ml3 := by
-  sym =>
-    fsteps
-    ftactic =>
-      have hdpNewDst : dp2.toNat + mlVal.toNat ≤ dstCur2.length := hdstLen2.symm ▸ hdpNewLe
-      have hmCall : (bytes dstPtr dstCur2 ⋆ bytes srcPtr src ⋆ R) ml3 := by fperm hmc2
-      have hoff1 := hoffOk.1; have hoff2 := hoffOk.2
-      clear hmc2
-    fcall hCopy
-    fsteps
-    tactic =>
-      rename_i dstCur3 m3 hlen3 hcp3
-      rw [hPref] at hcp3
-      exact hStep dstCur3 m3 (hlen3.trans hdstLen2) hcp3 (by fperm hm)
+private abbrev lz4DecompCopyBlk (dstPtr dp2 off : BitVec 64) (J : Cont [i64, i64]) :
+    Blocks Val Cont [i64] [[i64, i64]] :=
+  .cons (ts := [i64, i64]) (sig := [])
+    (fun (p : Tup Val [i64, i64]) =>
+      .call (as := [i64, i64, i64, i64]) (bs := []) "lz4_copy_match"
+        (.var dstPtr, .var dp2, .var off, .var p.snd.fst, ()) fun (_ : Tup Val []) =>
+      .let_ { sig := [i64, i64], code := OpCode.add i64, args := (.var dp2, .var p.snd.fst, ()) }
+        fun (p_2 : Tup Val [i64]) => .jump J (.var p.fst, .var p_2.fst, ()))
+    .nil
 
 private theorem lz4_ext_loop_overflow {src r3 : List UInt8} {initAcc : Nat}
     {srcLen dstCap dp2 spCur mlCur : BitVec 64}
@@ -1029,7 +974,7 @@ private theorem lz4_decomp_ext_loop_wp
             rw [ite_eq_right (by decide : (1 : BitVec 64) ≠ 0#64), hmlInit, ← hr3Eq]
       · rcases hiM with ⟨rfl, hspC1, hspC2, hmlC, hmM⟩
         sym =>
-          fsteps_nogrp
+          fsteps
           · tactic =>
               rw [ite_eq_right (by assumption)] at hmM
               apply hErrNone
@@ -1042,31 +987,30 @@ private theorem lz4_decomp_ext_loop_wp
               exact hErrGe lb hlb hgt
           · tactic =>
               have hmNe0 : moreM ≠ 0#64 := by assumption
-              rw [ite_eq_right hmNe0] at hmM
-              have hspCLt := Nat.lt_of_not_le (by assumption : ¬ srcLen.toNat ≤ spCur.toNat)
-              sym =>
-                ftactic =>
-                  refine wp_join_group (ts := [i64])
-                    (fun (moreNext, ()) ml5 =>
-                      ml5 = ml4 ∧ (moreNext = 0#64 ↔
-                        (BitVec.ofInt 8 (Int.ofBytes ((src.drop spCur.toNat).take 1))).toNat ≠ 255))
-                    (fun _ (moreNext, ()) ml5 ⟨rfl, hmNext⟩ => ?_)
-                    (fun _ _ => ?_)
-                  · obtain ⟨hvar, hs1, hs2, hm1, hInv⟩ :=
-                      lz4_ext_loop_step hsrcLe hdstCap64 hdp2Le hspC1 hmlC hspCLt
-                        hmNe0 hmM hc hmNext
-                    sym =>
-                      fsteps
-                      · tactic => exact hvar
-                      · tactic => exact ⟨rfl, hs1, hs2, hm1, hInv⟩
-                  · sym =>
-                      fsteps
-                      · tactic =>
-                          exact ⟨rfl, ⟨fun _ => mt (lz4_ext_byte_eq_255_iff _).mpr hc,
-                            fun _ => rfl⟩⟩
-                      · tactic =>
-                          have heq := (lz4_ext_byte_eq_255_iff _).mp hc
-                          exact ⟨rfl, fun h0 => absurd h0 hmNe0, fun hne => absurd heq hne⟩
+              exact (lz4_ext_loop_step (moreNext := 0) hsrcLe hdstCap64 hdp2Le hspC1 hmlC
+                (Nat.lt_of_not_le ‹_›) hmNe0 (ite_eq_right hmNe0 ▸ hmM) ‹_›
+                ⟨fun _ => mt (lz4_ext_byte_eq_255_iff _).mpr hc, fun _ => rfl⟩).1
+          · tactic =>
+              have hmNe0 : moreM ≠ 0#64 := by assumption
+              obtain ⟨_, hs1, hs2, hm1, hInv⟩ :=
+                lz4_ext_loop_step (moreNext := 0) hsrcLe hdstCap64 hdp2Le hspC1 hmlC
+                  (Nat.lt_of_not_le ‹_›) hmNe0 (ite_eq_right hmNe0 ▸ hmM) ‹_›
+                  ⟨fun _ => mt (lz4_ext_byte_eq_255_iff _).mpr hc, fun _ => rfl⟩
+              exact ⟨rfl, hs1, hs2, hm1, hInv⟩
+          · tactic =>
+              have hmNe0 : moreM ≠ 0#64 := by assumption
+              have heq := (lz4_ext_byte_eq_255_iff _).mp hc
+              exact (lz4_ext_loop_step (moreNext := moreM) hsrcLe hdstCap64 hdp2Le hspC1 hmlC
+                (Nat.lt_of_not_le ‹_›) hmNe0 (ite_eq_right hmNe0 ▸ hmM) ‹_›
+                ⟨fun h0 => absurd h0 hmNe0, fun hne => absurd heq hne⟩).1
+          · tactic =>
+              have hmNe0 : moreM ≠ 0#64 := by assumption
+              have heq := (lz4_ext_byte_eq_255_iff _).mp hc
+              obtain ⟨_, hs1, hs2, hm1, hInv⟩ :=
+                lz4_ext_loop_step (moreNext := moreM) hsrcLe hdstCap64 hdp2Le hspC1 hmlC
+                  (Nat.lt_of_not_le ‹_›) hmNe0 (ite_eq_right hmNe0 ▸ hmM) ‹_›
+                  ⟨fun h0 => absurd h0 hmNe0, fun hne => absurd heq hne⟩
+              exact ⟨rfl, hs1, hs2, hm1, hInv⟩
           · tactic =>
               have hc64 : moreM = 0#64 := hc
               rw [ite_eq_left hc64] at hmM
@@ -1543,32 +1487,33 @@ private theorem lz4_decomp_match_copy_ih
     (hr2Cons : r1.drop litLen.toNat = o0B :: o1B :: r3)
     (hmxt : lz4MlExt tokB r3 = some (mlCur.toNat, (src.take srcLen.toNat).drop spCur.toNat))
     (hmc2 : (bytes srcPtr src ⋆ bytes dstPtr dstCur2 ⋆ R) ml3) :
-    wp Γ Q X ((Blocks.cons (V := Val) (L := Cont) (rs := [i64]) (ts := [i64, i64]) (sig := [])
-      (fun (p : Tup Val [i64, i64]) =>
-        .call (as := [i64, i64, i64, i64]) (bs := []) "lz4_copy_match"
-          (.var dstPtr, .var (dp + litLen),
-            .var (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
-              ((src.drop (sp1 + litLen).toNat).take 1))) +
-              256 * BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
-                ((src.drop (sp1 + litLen + 1#64).toNat).take 1)))), .var p.snd.fst, ())
-          fun (_ : Tup Val []) =>
-          .let_ { sig := [i64, i64], code := OpCode.add i64,
-                  args := (.var (dp + litLen), .var p.snd.fst, ()) }
-            fun (p_2 : Tup Val [i64]) => .jump (ts := [i64, i64]) J (.var p.fst, .var p_2.fst, ()))
-      Blocks.nil).get Member.here (spCur, mlCur, ())) ml3 :=
-  lz4_decomp_copy_match_tail Γ Q X hCopy (dp + litLen)
-    (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes ((src.drop (sp1 + litLen).toNat).take 1))) +
+    wp Γ Q X ((lz4DecompCopyBlk dstPtr (dp + litLen)
+      (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+        ((src.drop (sp1 + litLen).toNat).take 1))) +
+        256 * BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+          ((src.drop (sp1 + litLen + 1#64).toNat).take 1)))) J).get Member.here
+      (spCur, mlCur, ())) ml3 := by
+  have hdpNewDst : (dp + litLen).toNat + mlCur.toNat ≤ dstCur2.length := by rw [hdp2]; omega
+  have hoff1 : 1 ≤ (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+      ((src.drop (sp1 + litLen).toNat).take 1))) +
       256 * BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
-        ((src.drop (sp1 + litLen + 1#64).toNat).take 1))))
-    spCur mlCur (dstCur.take dp.toNat ++ r1.take litLen.toNat)
-    hdstLen2 hdstFit (by rw [hdp2]; omega)
-    ⟨by rw [hoffNat]; omega, by rw [hdp2, hoffNat]; exact hoffLeDp⟩
-    (by rw [hdp2]; exact hpref) hmc2
-    (fun dstCur3 m3 hlen3 hcp3 hm3 => by
-      rw [hdp2, hoffNat] at hcp3
-      obtain ⟨hdp3Cap, hdecN⟩ := lz4_decomp_after_match hdp2 hdstCap64 hmlLe hlitLeRem
-        hr1Len houtLen hoffNe0 hoffLeDp hlitSome hr2Cons hmxt hdec hr0Cons hcp3
-      exact ih _ m3 (by dsimp only; omega) ⟨dstCur3, hspC2, hdp3Cap, hlen3, hdecN, hm3⟩)
+      ((src.drop (sp1 + litLen + 1#64).toNat).take 1)))).toNat := by rw [hoffNat]; omega
+  have hoff2 : (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+      ((src.drop (sp1 + litLen).toNat).take 1))) +
+      256 * BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
+      ((src.drop (sp1 + litLen + 1#64).toNat).take 1)))).toNat ≤ (dp + litLen).toNat := by
+    rw [hdp2, hoffNat]; exact hoffLeDp
+  sym =>
+    fsteps
+    fcall hCopy
+    fsteps
+    · tactic => omega
+    · tactic =>
+        rename_i dstCur3 m3 hlen3 hcp3
+        rw [hdp2, hpref, hoffNat] at hcp3
+        obtain ⟨hdp3Cap, hdecN⟩ := lz4_decomp_after_match hdp2 hdstCap64 hmlLe hlitLeRem
+          hr1Len houtLen hoffNe0 hoffLeDp hlitSome hr2Cons hmxt hdec hr0Cons hcp3
+        exact ⟨dstCur3, hspC2, hdp3Cap, hlen3.trans hdstLen2, hdecN, by fperm hm⟩
 
 private theorem lz4_decomp_dstCap_lt {dstCap : BitVec 64} (hc : dstCap ≠ 0xFFFFFFFFFFFFFFFF#64) :
     dstCap.toNat < 2 ^ 64 - 1 := by
@@ -1799,7 +1744,7 @@ theorem lz4DecompressBlock_wp (Γ : Env)
                                       exact lz4_decomp_ext_loop_wp Γ Q X 19 (dp + litLen)
                                         (sp1 + litLen + 2) ((BitVec.setWidth 64 (BitVec.ofInt 8
                                           (Int.ofBytes ((src.drop sp.toNat).take 1))) &&& 15) + 4)
-                                        r3 J (by framecalc using hmc2) hsrcLe hsrcFit hsrcLen64
+                                        r3 J (by fperm hmc2) hsrcLe hsrcFit hsrcLen64
                                         hdstCap64 (hdp2 ▸ add_le_of_sub_le hdpLe hlitLe)
                                         (hsp2Add ▸ hrem2) (bv64_ml15_add4 hc) (hdp2 ▸ hmlBaseLe)
                                         (by rw [hsp2Add]) herrNone
@@ -1834,14 +1779,14 @@ theorem lz4DecompressBlock_wp (Γ : Env)
                                         hlitSome hr2Cons hmxt hmc2)
                     (fun B hB => ?_)
                   sym =>
-                    fsteps_nogrp
+                    fsteps
                     · tactic =>
                         obtain ⟨h15, hmlInit, herrN, herrG⟩ :=
                           lz4_decomp_lit15_err hQ hdstLen houtLen hr0Cons htokEq hdec hmc hc
                         exact lz4_decomp_ext_loop_wp Γ Q X 15 dp (sp + 1)
                           (BitVec.setWidth 64 (BitVec.ofInt 8 (Int.ofBytes
                             ((src.drop sp.toNat).take 1))) >>> 4) r0 B
-                          (by framecalc using hmc) hsrcLe hsrcFit hsrcLen64 hdstCap64 hdpLe
+                          (by fperm hmc) hsrcLe hsrcFit hsrcLen64 hdstCap64 hdpLe
                           (hsp1 ▸ hspLt) hmlInit (h15 ▸ hlitBaseLe) (by rw [hsp1]) herrN herrG
                           (fun p hsp1Ge hsp1Le hlitLe hlitSome => hB _ _ ⟨rfl, hsp1 ▸ hsp1Ge,
                             hsp1Le, le_sub_of_add_le' hlitLe, by
