@@ -250,112 +250,6 @@ private def cloNewObjMem (c : BitVec 64) (fc : LcnfObj) (sz k : Nat)
 
 /-! ## 2. `lcnf_clo_under_wp` -/
 
-private theorem clo_sep_alloc_pack (A B C D : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by sep_perm
-
-private theorem clo_sep_m1_split {c f : BitVec 64} {sz : Nat} {fc : LcnfObj}
-    {F_tail : Mem 64 → Prop} {st' : RtC0State} {rt : BitVec 64} {objs : List LcnfObj}
-    {R : Mem 64 → Prop} {m1 : Mem 64} (hfcAddr : fc.addr = f) (hfcTag : fc.tag = closureTag)
-    (hm1 : ((rtC0Inv rt st' ⋆ region c sz) ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m1)
-    (hF : F_tail = (cell64 f fc.header ⋆ cell64 (f + 16#64) fc.cloMeta ⋆
-      array64 (f + 24#64) fc.fields ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * fc.fields.length))
-        (fc.csSz - (24 + 8 * fc.fields.length)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R)) :
-    (region c sz ⋆ (cell64 (f + 8#64) fc.funId ⋆ F_tail)) m1 := by
-  subst hF; rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr] at hm1; framecalc using hm1
-
-private theorem clo_sep_m1_prime (A B C D E F G : Mem 64 → Prop) :
-    ((A ⋆ B ⋆ C ⋆ E ⋆ F) ⋆ (D ⋆ G)) = (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G) := by sep_perm
-
-private theorem clo_sep_m4_repack {c f cHdr cMeta : BitVec 64} {k : Nat} {fc : LcnfObj}
-    {dst : List (BitVec 64)} {F_tail F_L1 : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
-    {objs : List LcnfObj} {R : Mem 64 → Prop} {m4 : Mem 64}
-    (hFt : F_tail = (cell64 f fc.header ⋆ cell64 (f + 16#64) fc.cloMeta ⋆
-      array64 (f + 24#64) fc.fields ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * fc.fields.length))
-        (fc.csSz - (24 + 8 * fc.fields.length)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R))
-    (hF1 : F_L1 = (cell64 c cHdr ⋆ cell64 (c + 8#64) fc.funId ⋆ cell64 (c + 16#64) cMeta ⋆
-      region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆
-      cell64 f fc.header ⋆ cell64 (f + 8#64) fc.funId ⋆ cell64 (f + 16#64) fc.cloMeta ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * fc.fields.length))
-        (fc.csSz - (24 + 8 * fc.fields.length)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R))
-    (hm : (cell64 c cHdr ⋆ (cell64 (c + 8#64) fc.funId ⋆ (cell64 (c + 16#64) cMeta ⋆
-      (cell64 (f + 8#64) fc.funId ⋆ (array64 (c + 24#64) dst ⋆
-      (region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆ F_tail)))))) m4) :
-    (array64 (c + 24#64) dst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) m4 := by
-  subst hFt hF1; fperm hm
-
-private theorem clo_sep_copy_next (A B C : Mem 64 → Prop) : (A ⋆ (B ⋆ C)) = (A ⋆ B ⋆ C) :=
-  (sep_assoc A B C).symm
-
-private theorem clo_sep_swap_pair (A B C : Mem 64 → Prop) : (B ⋆ (A ⋆ C)) = (A ⋆ B ⋆ C) := by
-  sep_perm
-
-private theorem clo_sep_swap_paren (A B C : Mem 64 → Prop) : (B ⋆ (A ⋆ C)) = (A ⋆ (B ⋆ C)) := by
-  sep_perm
-
-private theorem clo_sep_L1_to_pack {c f cHdr cMeta : BitVec 64} {sz k : Nat} {fc : LcnfObj}
-    {F_L1 C_mem : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
-    {objs : List LcnfObj} {R : Mem 64 → Prop} {mL1 : Mem 64}
-    (hfcAddr : fc.addr = f) (hfcTag : fc.tag = closureTag)
-    (hcHdr : cHdr = (1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56))
-    (hcMeta : cMeta = cloMetaWord fc.arity (fc.fields.length + k))
-    (hF1 : F_L1 = (cell64 c cHdr ⋆ cell64 (c + 8#64) fc.funId ⋆ cell64 (c + 16#64) cMeta ⋆
-      region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆
-      cell64 f fc.header ⋆ cell64 (f + 8#64) fc.funId ⋆ cell64 (f + 16#64) fc.cloMeta ⋆
-      region (f + BitVec.ofNat 64 (24 + 8 * fc.fields.length))
-        (fc.csSz - (24 + 8 * fc.fields.length)) ⋆
-      rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R))
-    (hC : C_mem = cloNewObjMem c fc sz k fc.fields)
-    (hm : (array64 (c + 24#64) fc.fields ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) mL1) :
-    (rtC0Inv rt st' ⋆ lcnfObjMem fc ⋆ C_mem ⋆ lcnfHeap objs ⋆ R) mL1 := by
-  subst hF1 hC hcHdr hcMeta
-  dsimp only [cloNewObjMem]
-  rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr]
-  framecalc using hm
-
-private theorem clo_sep_pull_fc (A B C D E : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (B ⋆ (A ⋆ C ⋆ D ⋆ E)) := by sep_perm
-
-private theorem clo_sep_free_pack (F R1 C H R : Mem 64 → Prop) :
-    (F ⋆ (R1 ⋆ C ⋆ H ⋆ R)) = (R1 ⋆ F ⋆ ((C ⋆ H) ⋆ R)) := by sep_perm
-
-private theorem clo_sep_L3_init (A B C D E : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (D ⋆ (B ⋆ (A ⋆ C ⋆ E))) := by sep_perm
-
-private theorem clo_sep_dec_zero {c : BitVec 64} {sz k : Nat} {fc : LcnfObj}
-    {curObjs : List LcnfObj} {F_L3 C_mem : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
-    {R : Mem 64 → Prop} {mL3 : Mem 64}
-    (hF3 : F_L3 = (rtC0Inv rt st' ⋆ C_mem ⋆ R))
-    (hC : C_mem = cloNewObjMem c fc sz k fc.fields)
-    (hm : (lcnfHeap curObjs ⋆ (lcnfObjMem fc ⋆ F_L3)) mL3) :
-    (rtC0Inv rt st' ⋆
-      cell64 c (1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56) ⋆
-      cell64 (c + 8#64) fc.funId ⋆
-      cell64 (c + 16#64) (cloMetaWord fc.arity (fc.fields.length + k)) ⋆
-      array64 (c + 24#64) fc.fields ⋆
-      region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆
-      lcnfObjMem fc ⋆ lcnfHeap curObjs ⋆ R) mL3 := by
-  subst hF3 hC; dsimp only [cloNewObjMem] at hm; framecalc using hm
-
-private theorem clo_sep_dec_pos {c : BitVec 64} {sz k : Nat} {fc fc' : LcnfObj}
-    {curObjs : List LcnfObj} {F_L3 C_mem : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
-    {R : Mem 64 → Prop} {mL3' : Mem 64}
-    (hF3 : F_L3 = (rtC0Inv rt st' ⋆ C_mem ⋆ R))
-    (hC : C_mem = cloNewObjMem c fc sz k fc.fields)
-    (hm : (lcnfObjMem fc' ⋆ (lcnfHeap curObjs ⋆ F_L3)) mL3') :
-    (rtC0Inv rt st' ⋆
-      cell64 c (1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56) ⋆
-      cell64 (c + 8#64) fc.funId ⋆
-      cell64 (c + 16#64) (cloMetaWord fc.arity (fc.fields.length + k)) ⋆
-      array64 (c + 24#64) fc.fields ⋆
-      region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆
-      lcnfObjMem fc' ⋆ lcnfHeap curObjs ⋆ R) mL3' := by
-  subst hF3 hC; dsimp only [cloNewObjMem] at hm; framecalc using hm
-
 private theorem clo_sz_toNat {sz : Nat} (h : sz < 65536) :
     (BitVec.ofNat 64 sz).toNat = sz :=
   Nat.mod_eq_of_lt (Nat.lt_trans h (by decide))
@@ -434,8 +328,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
   have hv9 : BitVec.ofNat 64 nfix + k = BitVec.ofNat 64 (nfix + k.toNat) := by wnf_omega
   have hv11 : 24#64 + 8#64 * (BitVec.ofNat 64 nfix + k) = BitVec.ofNat 64 sz := by
     rw [hv9]; dsimp [sz]; wnf_omega
-  have hmAlloc : (rtC0Inv rt st ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m :=
-    sep_cast hm (clo_sep_alloc_pack _ _ _ _)
+  have hmAlloc : (rtC0Inv rt st ⋆ (lcnfObjMem fc ⋆ lcnfHeap objs ⋆ R)) m := by fperm hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -471,8 +364,9 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                    cell64 (f + 16#64) fc.cloMeta ⋆ array64 (f + 24#64) fc.fields ⋆
                    region (f + BitVec.ofNat 64 (24 + 8 * nfix)) (fc.csSz - (24 + 8 * nfix)) ⋆
                    rtC0Inv rt st' ⋆ lcnfHeap objs ⋆ R
-                 have hm1_r : (region c sz ⋆ (cell64 (f + 8#64) fc.funId ⋆ F_tail)) m1 :=
-                   clo_sep_m1_split hfcAddr hfcTag hm1 rfl
+                 have hm1_r : (region c sz ⋆ (cell64 (f + 8#64) fc.funId ⋆ F_tail)) m1 := by
+                   rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr] at hm1
+                   fperm [F_tail, nfix] hm1
                  obtain ⟨v0, h0⟩ := sep_ex_l.mp
                    (sep_mono (fun _ h => split_clo_region (by omega) h) hm1_r)
                  obtain ⟨v8, h1⟩ := sep_ex_l.mp h0
@@ -483,7 +377,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                      cell64 (f + 8#64) fc.funId ⋆
                      array64 (c + 24#64) dst ⋆
                      region (c + BitVec.ofNat 64 (24 + 8 * nfix)) (8 * k.toNat) ⋆
-                     F_tail) m1 := sep_cast h4 (clo_sep_m1_prime _ _ _ _ _ _ _)
+                     F_tail) m1 := by fperm h4
                  clear hm1 hm1_r h0 h1 h2 h3 h4
                  let cHdr : BitVec 64 :=
                    1#64 ||| BitVec.ofNat 64 sz <<< 32 ||| BitVec.ofNat 64 closureTag <<< 56
@@ -514,7 +408,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                            (BitVec.ofNat 64 nfix + k) <<< 16) = cMeta := by
                          dsimp [cMeta, cloMetaWord]; rw [hv9]
                        rw [hcHdr', hcMeta'] at hm4Raw
-                       exact clo_sep_m4_repack rfl rfl hm4Raw
+                       fperm hm4Raw
                      clear hm4Raw
                      refine rt_wp_while_state
                        (fun (s : Nat × List (BitVec 64)) => (BitVec.ofNat 64 s.1, ()))
@@ -542,8 +436,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                  rw [clo_bv_add1_eq i]
                                  refine hIH1 (i + 1, curDst.set i fc.fields[i]) mNext (by omega)
                                    ⟨by omega, by simp [hDstLen],
-                                     list_take_set_succ (by omega) hiLt hTakeEq, ?_⟩
-                                 exact sep_cast hmNext (clo_sep_copy_next _ _ _)
+                                     list_take_set_succ (by omega) hiLt hTakeEq, by fperm hmNext⟩
                            ftactic =>
                              have hiEq : i = nfix := by
                                have h1 : i < 2 ^ 64 := by omega
@@ -555,8 +448,9 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                              rw [hCurEq] at hmL1
                              let C_mem : Mem 64 → Prop := cloNewObjMem c fc sz k.toNat fc.fields
                              have hmL1_pack : (rtC0Inv rt st' ⋆ lcnfObjMem fc ⋆ C_mem ⋆
-                                 lcnfHeap objs ⋆ R) mL1 :=
-                               clo_sep_L1_to_pack hfcAddr hfcTag rfl rfl rfl rfl hmL1
+                                 lcnfHeap objs ⋆ R) mL1 := by
+                               rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr]
+                               fperm [F_L1, C_mem, cloNewObjMem, cHdr, cMeta, nfix] hmL1
                              clear hmL1 hMaxSz hTotLe hkLe hkPos hsp harity hv9 hdstLen hm4
                              clear hcHdrEq hcMetaEq
                              try clear hm1' dst v0 v8 v16
@@ -576,14 +470,9 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                      have hFreePre : (rtC0Inv rt st' ⋆
                                          freeObjLayout f fc.totalBytes fc.header ⋆
                                          ((C_mem ⋆ lcnfHeap objs) ⋆ R)) mL1 := by
-                                       have h1 : (lcnfObjMem fc ⋆ (rtC0Inv rt st' ⋆ C_mem ⋆
-                                           lcnfHeap objs ⋆ R)) mL1 :=
-                                         sep_cast hmL1_pack (clo_sep_pull_fc _ _ _ _ _)
-                                       have h2 := sep_mono (P := lcnfObjMem fc)
-                                         (P' := freeObjLayout fc.addr fc.totalBytes fc.header)
-                                         (fun _ hx => lcnfObjMem_to_freeObjLayout hfcWf hx) h1
-                                       rw [hfcAddr] at h2
-                                       exact sep_cast h2 (clo_sep_free_pack _ _ _ _ _)
+                                       rw [← hfcAddr]
+                                       sep_frame hmL1_pack
+                                       exact fun _ => lcnfObjMem_to_freeObjLayout hfcWf
                                      refine wp_call_of_spec _ _ ?_; apply hFree
                                      have hEven := clo_even_not_odd hf_al
                                      dsimp [lcnfFreeObjSpec, vals, Arg.val]
@@ -612,7 +501,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                          (lcnfHeap curObjs ⋆ (lcnfObjMem fc ⋆ F_L3)) curM)
                                        (fun _ hJ3 => hJ3 (0, objs) mL1
                                          ⟨Nat.zero_le _, cloUnderIncRel_init hObjsWf hObjsCl,
-                                           sep_cast hmL1_pack (clo_sep_L3_init _ _ _ _ _)⟩)
+                                           by fperm [F_L3] hmL1_pack⟩)
                                        (fun J3 (j, curObjs) mL3 ⟨hjLe, hRel, hmL3⟩ hIH3 => by
                                          dsimp
                                          have hidxEq := clo_mul8_div8 (by omega : j < 65536)
@@ -766,9 +655,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                                    (storeMem mL3 i64 f (fc.header - 1#64)) :=
                                                fun hgt1 => by
                                                  have hst := lcnfObjMem_store_rc (fc.rc - 1#32)
-                                                   (show (lcnfObjMem fc ⋆
-                                                       (lcnfHeap curObjs ⋆ F_L3)) mL3 from
-                                                     sep_cast hmL3 (clo_sep_swap_paren _ _ _))
+                                                   (by fperm hmL3)
                                                  rwa [hfcAddr, ← lcnfObjHeader_sub1 fc
                                                    hfcWf.2.2.2.1 hfcWf.2.2.2.2.1 hfcWf.2.2.2.2.2.1
                                                    hfcWf.2.2.1 hgt1] at hst
@@ -787,7 +674,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                                    ↓reduceIte,
                                                    show (0#32 - 0#32 : BitVec 32) = 0#32 from rfl,
                                                    hwr0]
-                                                 exact clo_sep_dec_zero rfl rfl hmL3
+                                                 fperm [F_L3, C_mem, cloNewObjMem, nfix] hmL3
                                              clear hmL3
                                              sym =>
                                                fsteps_nogrp
@@ -804,7 +691,7 @@ public theorem lcnf_clo_under_wp (Γ : Env)
                                                    (by simp only [hrcNe1, ↓reduceIte];
                                                        exact hRelFull) ?_)
                                                  simp only [hrcNe1, ↓reduceIte, hrcNz]
-                                                 exact clo_sep_dec_pos rfl rfl hmL3'
+                                                 fperm [F_L3, C_mem, cloNewObjMem, nfix] hmL3'
                                                ftactic =>
                                                  have hrc0 : fc.rc = 0#32 :=
                                                    clo_rc_eq_zero_of_ne1_not_gt1

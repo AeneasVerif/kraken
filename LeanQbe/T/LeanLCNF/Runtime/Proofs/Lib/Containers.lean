@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.Logic.MemLemmas
+public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
-import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.Bytes
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc
@@ -239,8 +239,8 @@ public theorem store_bytes_at_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec
     bytes_append _ [_] _ (by simp; omega), bytes_singleton_eq_cell8,
     show BitVec.ofNat 64 i.toNat = i from by simp] at hm
   have hm' : (cell (t := i8) (a + i) (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) ⋆
-      (bytes a (bs.take i.toNat) ⋆ bytes (a + i + 1#64) (bs.drop (i.toNat + 1)) ⋆ R)) m :=
-    sep_cast hm (by simp only [List.length_singleton, BitVec.add_assoc]; sep_perm)
+      (bytes a (bs.take i.toNat) ⋆ bytes (a + i + 1#64) (bs.drop (i.toNat + 1)) ⋆ R)) m := by
+    simp only [List.length_singleton] at hm; fperm hm
   obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide) hm'
   refine ⟨hok, ?_⟩
   have hvEq : v = BitVec.ofNat 8 (UInt8.ofNat v.toNat).toNat := by
@@ -279,30 +279,58 @@ public theorem byte_to_region {a : BitVec 64} {b : UInt8} {m : Mem 64}
     (h : bytes a [b] m) : region a 1 m := by
   simpa using bytes_to_region h
 
+@[expose] public def bytesSeq (a : BitVec 64) : List (List UInt8) → Mem 64 → Prop
+  | [] => emp
+  | bs :: bss => bytes a bs ⋆ bytesSeq (a + BitVec.ofNat 64 bs.length) bss
+
+public theorem bytesSeq_of_bytes (a : BitVec 64) (bss : List (List UInt8))
+    (hfit : bss.flatten.length ≤ 2 ^ 64) {m : Mem 64}
+    (h : bytes a bss.flatten m) : bytesSeq a bss m := by
+  induction bss generalizing a m with
+  | nil => rw [List.flatten_nil] at h; exact FC.bytes_len0 a [] rfl m h
+  | cons bs bss ih =>
+    rw [List.flatten_cons, bytes_append a bs _ (by simpa using hfit)] at h
+    have hfit' : bss.flatten.length ≤ 2 ^ 64 := by
+      simp only [List.flatten_cons, List.length_append] at hfit; omega
+    exact sep_mono_r (fun _ => ih _ hfit') h
+
+public theorem eraseIdx_set_eq_self {α : Type _} (xs : List α) {j : Nat} (a : α) :
+    (xs.set j a).eraseIdx j = xs.eraseIdx j := by
+  rw [List.eraseIdx_eq_take_drop_succ, List.eraseIdx_eq_take_drop_succ,
+    List.take_set_of_le (Nat.le_refl _), List.drop_set_of_lt (Nat.lt_succ_self _)]
+
+public theorem list_set_eq_map_of_nodup {objs : List LcnfObj}
+    (hnodup : (objs.map LcnfObj.addr).Nodup) {j : Nat} (hj : j < objs.length)
+    (fn : LcnfObj → LcnfObj) :
+    objs.set j (fn objs[j]) =
+      objs.map (fun o => if o.addr = objs[j].addr then fn o else o) := by
+  apply List.ext_getElem (by simp)
+  intro i hi1 _
+  simp only [List.getElem_set, List.getElem_map]
+  split
+  · next heq => subst heq; simp
+  · next hne =>
+    rw [ite_eq_right
+      (fun h => hne (RtCommon.nodup_addr_idx_eq hnodup (by simpa using hi1) hj h).symm)]
+
 /-! ## 4. `LcnfC0Rt` & `LcnfObj` Focus, Update, and Header RC Lemmas -/
 
-public theorem rtC0Inv_hdr_focus {rt : BitVec 64} {st : RtC0State} {H R : Mem 64 → Prop}
-    {m : Mem 64} (hm : (rtC0Inv rt st ⋆ H ⋆ R) m) :
-    (LcnfC0Rt.At rt st.hdr ⋆
-      (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
-        array64 (rt + 33024#64) st.freeList ⋆ array64 st.hdr.s_work st.workBuf ⋆
-        smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
-        largeFreeList st.hdr.s_large_free st.largeNodes ⋆
-        region st.hdr.s_cur st.rem ⋆ H ⋆ R)) m := by
-  unfold rtC0Inv at hm
-  fperm hm
+export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon (
+  lcnfObjMem_load_header lcnfObjMem_store_rc
+  lcnfHeap_nodup_addrs nodup_addr_eq_of_mem
+  nonPersistRefs_foldl_shift nonPersistRefs_cons nonPersistRefs_append nonPersistRefs_focus)
 
 public theorem rtC0Inv_load_s_ba_empty {rt : BitVec 64} {st : RtC0State} {H R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ H ⋆ R) m) :
     loadVal m i64 (rt + 33544#64) = some st.hdr.s_ba_empty :=
-  LcnfC0Rt.load_s_ba_empty (rtC0Inv_hdr_focus hm)
+  LcnfC0Rt.load_s_ba_empty (RtCommon.rtC0Inv_hdr_focus (R := H ⋆ R) (by fperm hm))
 
 public theorem rtC0Inv_store_s_ba_empty {rt : BitVec 64} {st : RtC0State} (p : BitVec 64)
     {H R : Mem 64 → Prop} {m : Mem 64} (hm : (rtC0Inv rt st ⋆ H ⋆ R) m) :
     storeOk m i64 (rt + 33544#64) ∧
       ((rtC0Inv rt { st with hdr := { st.hdr with s_ba_empty := p } } ⋆ H) ⋆ R)
         (storeMem m i64 (rt + 33544#64) p) := by
-  have h1 := LcnfC0Rt.store_s_ba_empty p (rtC0Inv_hdr_focus hm)
+  have h1 := LcnfC0Rt.store_s_ba_empty p (RtCommon.rtC0Inv_hdr_focus (R := H ⋆ R) (by fperm hm))
   refine ⟨h1.1, ?_⟩
   unfold rtC0Inv
   fperm h1.2
@@ -314,24 +342,6 @@ public theorem lcnfObjMem_header_body (o : LcnfObj) :
         (cell64 o.addr { o with rc := rc' }.header ⋆ body)) :=
   ⟨RtCommon.lcnfObjBody o, RtCommon.lcnfObjMem_eq_header_body o, fun rc' => by
     rw [RtCommon.lcnfObjMem_eq_header_body, ← RtCommon.lcnfObjBody_withRc o rc']; rfl⟩
-
-public theorem r2_lcnfObjMem_load_header {o : LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header :=
-  RtCommon.lcnfObjMem_load_header hm
-
-public theorem lcnfObjMem_store_rc {o : LcnfObj} (rc' : BitVec 32)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfObjMem o ⋆ R) m) :
-    storeOk m i64 o.addr ∧
-      (lcnfObjMem (o.withRc rc') ⋆ R) (storeMem m i64 o.addr (o.withRc rc').header) :=
-  RtCommon.lcnfObjMem_store_rc rc' hm
-
-public theorem lcnfObjHeader_add1 (o : LcnfObj) (hwf : o.Wf) (hlt : o.rc.toInt < 2147483647) :
-    o.header + 1#64 = (o.withRc (o.rc + 1#32)).header :=
-  RtCommon.lcnfObjHeader_add1 o hwf.2.2.2.1 hwf.2.2.2.2.1 hwf.2.2.2.2.2.1 hwf.2.2.1 hlt
-
-public theorem lcnfObjHeader_sub1 (o : LcnfObj) (hwf : o.Wf) (hgt : 1 < o.rc.toNat) :
-    o.header - 1#64 = (o.withRc (o.rc - 1#32)).header :=
-  RtCommon.lcnfObjHeader_sub1_wf o hwf hgt
 
 public theorem lcnfObjMem_sarray_eq {o : LcnfObj} (h : o.tag = sarrayTag) :
     lcnfObjMem o =
@@ -358,42 +368,7 @@ public theorem lcnfObjMem_array_eq {o : LcnfObj} (h : o.tag = arrayTag) :
 
 public theorem cell64_sep_ne {a1 a2 v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ R) m) : a1 ≠ a2 := by
-  rintro rfl; exact RtCommon.cell64_conflict a1 v1 v2 emp R m (sep_cast h (by sep_perm))
-
-public theorem lcnfHeap_addr_ne {objs : List LcnfObj} {i j : Nat}
-    (hij : i < j) (hj : j < objs.length)
-    {R : Mem 64 → Prop} {m : Mem 64} (hm : (lcnfHeap objs ⋆ R) m) :
-    objs[i].addr ≠ objs[j].addr :=
-  RtCommon.lcnfHeap_addr_lt hm hij hj
-
-public theorem lcnfHeap_nodup_addrs {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lcnfHeap objs ⋆ R) m) : (objs.map LcnfObj.addr).Nodup :=
-  RtCommon.lcnfHeap_nodup_addrs hm
-
-public theorem nodup_addr_eq_of_mem {objs : List LcnfObj} (hnd : (objs.map LcnfObj.addr).Nodup)
-    {a b : LcnfObj} (ha : a ∈ objs) (hb : b ∈ objs) (heq : a.addr = b.addr) : a = b :=
-  RtCommon.nodup_addr_eq_of_mem hnd ha hb heq
-
-public theorem nonPersistRefs_foldl_shift (objs : List LcnfObj) (a : BitVec 64) (init : Nat) :
-    objs.foldl (fun acc p => if p.rc = 0#32 then acc else acc + p.childFields.count a) init =
-      init + nonPersistRefs objs a :=
-  RtCommon.nonPersistRefs_foldl_shift objs a init
-
-public theorem nonPersistRefs_cons (o : LcnfObj) (os : List LcnfObj) (a : BitVec 64) :
-    nonPersistRefs (o :: os) a =
-      (if o.rc = 0#32 then 0 else o.childFields.count a) + nonPersistRefs os a :=
-  RtCommon.nonPersistRefs_cons o os a
-
-public theorem nonPersistRefs_append (xs ys : List LcnfObj) (a : BitVec 64) :
-    nonPersistRefs (xs ++ ys) a = nonPersistRefs xs a + nonPersistRefs ys a :=
-  RtCommon.nonPersistRefs_append xs ys a
-
-public theorem nonPersistRefs_focus (objs : List LcnfObj) {idx : Nat} (hidx : idx < objs.length)
-    (a : BitVec 64) :
-    nonPersistRefs objs a =
-      (if objs[idx].rc = 0#32 then 0 else objs[idx].childFields.count a) +
-      nonPersistRefs (objs.eraseIdx idx) a :=
-  RtCommon.nonPersistRefs_focus objs hidx a
+  rintro rfl; exact RtCommon.cell64_conflict a1 v1 v2 emp R m (by fperm h)
 
 public theorem handlesRcSound_exclusive_no_aliases {a : BitVec 64}
     {extraHandles : List (BitVec 64)} {objs : List LcnfObj}

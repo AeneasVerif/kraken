@@ -132,8 +132,8 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               array64 (r + 24#64) arrObj.fields.dropLast ⋆
               cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
               region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
-              rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
-          sep_cast hm1S (by sep_perm)
+              rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 := by
+          fperm hm1S
         have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
           dsimp only [len]; wnf_omega
         obtain ⟨_hstOk, _hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
@@ -156,8 +156,8 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                     cell64 (r + 16#64) (BitVec.ofNat 64 arrObj.cap) ⋆
                     array64 (r + 24#64) arrObj.fields.dropLast ⋆
                     region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
-                    rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m2 :=
-                sep_cast hmRaw (by sep_perm)
+                    rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m2 := by
+                fperm hmRaw
               let rObj := mkArrObj r 1#32 arrObj.cap arrObj.fields.dropLast
               have hcanA : arrObj.fields.length ≤ arrObj.cap ∧ arrObj.cap ≤ arrMaxCap :=
                 hcanon.2.2.2.2.2.2

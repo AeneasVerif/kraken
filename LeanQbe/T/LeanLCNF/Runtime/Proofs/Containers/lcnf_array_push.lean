@@ -83,7 +83,7 @@ public theorem lcnf_array_push_wp (Γ : Env)
             cell64 (r + 8#64) (BitVec.ofNat 64 arrObj.fields.length) ⋆
             cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
             array64 (r + 24#64) arrObj.fields ⋆
-            rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) m1 := sep_cast hm1S (by sep_perm)
+            rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) m1 := by fperm hm1S
       obtain ⟨wSlot, hmSlot⟩ := region_pop_cell64 hge8 hfit8 hmReg
       have hlen64 := hcanPre.len_lt_64
       have hlenLt64 : arrObj.fields.length < 2 ^ 64 := by

@@ -10,7 +10,6 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.StringsNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
-public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
@@ -77,46 +76,32 @@ public theorem cert :
   have hUtf8Write := has_r2b_utf8_write hOwn
   have hDecodeStep := has_r2b_utf8_decode_step hOwn
   have hDecodeCp := has_r2b_utf8_decode_cp hOwn
-  have hFns : rtR2bMod.fns =
-      [r2b_alloc_mpz, r2b_str_alloc_cap, r2b_utf8_len, r2b_utf8_write, r2b_utf8_decode_step,
-       r2b_utf8_decode_cp, lcnf_str_alloc, lcnf_char_op, lcnf_string_push, lcnf_string_append,
-       lcnf_string_cmp_op, lcnf_string_pos_op, lcnf_string_to_list, lcnf_string_mk,
-       lcnf_ba_data, lcnf_array_mk, lcnf_array_to_list, lcnf_array_replicate,
-       lcnf_nat_to_str] := rfl
-  rw [hFns]
-  dsimp only [TableImpl, Runtime.Spec.Strings.specs]
-  refine ⟨⟨⟨rfl, rfl, rfl⟩, r2b_alloc_mpz_wp Γ hAlloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2b_str_alloc_cap_wp Γ hAlloc⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2b_utf8_len_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2b_utf8_write_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2b_utf8_decode_step_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, r2b_utf8_decode_cp_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_str_alloc_wp Γ hStrAllocCap⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_char_op_wp Γ hUtf8Len⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_string_push_wp Γ hUtf8Len hUtf8Write hStrAllocCap hMemCpy hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_string_append_wp Γ hStrAllocCap hMemCpy hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_string_cmp_op_wp Γ hCmpSlices⟩,
-    ⟨⟨rfl, rfl, rfl⟩,
-      lcnf_string_pos_op_wp Γ hAllocMpz hStrAllocCap hDecodeStep hDecodeCp hMemCpy⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_string_to_list_wp Γ hDecodeCp hDecodeStep hAlloc hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_string_mk_wp Γ hUtf8Len hStrAllocCap hUtf8Write hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_ba_data_wp Γ hAllocArr hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_mk_wp Γ hAllocArr hIncObj hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_to_list_wp Γ hIncObj hAlloc hDecObj⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_array_replicate_wp Γ hAllocArr hDecObj hMarkPers⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lcnf_nat_to_str_wp Γ hStrAllocCap hAllocMpz hAllocSarr hDecObj hFree⟩,
-    trivial⟩
+  exact segRow (r2b_alloc_mpz_wp Γ hAlloc) <| segRow (r2b_str_alloc_cap_wp Γ hAlloc) <|
+    segRow (r2b_utf8_len_wp Γ) <| segRow (r2b_utf8_write_wp Γ) <|
+    segRow (r2b_utf8_decode_step_wp Γ) <| segRow (r2b_utf8_decode_cp_wp Γ) <|
+    segRow (lcnf_str_alloc_wp Γ hStrAllocCap) <| segRow (lcnf_char_op_wp Γ hUtf8Len) <|
+    segRow (lcnf_string_push_wp Γ hUtf8Len hUtf8Write hStrAllocCap hMemCpy hDecObj) <|
+    segRow (lcnf_string_append_wp Γ hStrAllocCap hMemCpy hDecObj) <|
+    segRow (lcnf_string_cmp_op_wp Γ hCmpSlices) <|
+    segRow (lcnf_string_pos_op_wp Γ hAllocMpz hStrAllocCap hDecodeStep hDecodeCp hMemCpy) <|
+    segRow (lcnf_string_to_list_wp Γ hDecodeCp hDecodeStep hAlloc hDecObj) <|
+    segRow (lcnf_string_mk_wp Γ hUtf8Len hStrAllocCap hUtf8Write hDecObj) <|
+    segRow (lcnf_ba_data_wp Γ hAllocArr hDecObj) <|
+    segRow (lcnf_array_mk_wp Γ hAllocArr hIncObj hDecObj) <|
+    segRow (lcnf_array_to_list_wp Γ hIncObj hAlloc hDecObj) <|
+    segRow (lcnf_array_replicate_wp Γ hAllocArr hDecObj hMarkPers) <|
+    segRow (lcnf_nat_to_str_wp Γ hStrAllocCap hAllocMpz hAllocSarr hDecObj hFree)
 
 /-- Canonical `29`-row environment for `rtR2bMod` (`specs ++ externSpecs`). -/
 public abbrev rtR2bEnv : Env := Env.ofTable Runtime.Spec.Strings.allSpecs
 
 /-- `rtR2bEnv` satisfies all `19` own `Strings` specification rows. -/
 public theorem rtR2bEnv_sat : rtR2bEnv.Sat Runtime.Spec.Strings.specs :=
-  Env.Sat.ofTable Runtime.Spec.Strings.allSpecs_nodup (fun _ h => List.mem_append_left _ h)
+  segEnv_sat Runtime.Spec.Strings.allSpecs_nodup
 
 /-- `rtR2bEnv` satisfies the `10` R0/R2 extern specification rows. -/
 public theorem rtR2bEnv_sat_extern : rtR2bEnv.Sat Runtime.Spec.Strings.externSpecs :=
-  Env.Sat.ofTable Runtime.Spec.Strings.allSpecs_nodup (fun _ h => List.mem_append_right _ h)
+  segEnv_sat_extern Runtime.Spec.Strings.allSpecs_nodup
 
 /-- Every function in `rtR2bMod` is well-formed. -/
 public theorem rtR2bMod_allFns_wf : AllFns Fn.Wf rtR2bMod.fns :=
@@ -125,19 +110,18 @@ public theorem rtR2bMod_allFns_wf : AllFns Fn.Wf rtR2bMod.fns :=
 /-- Table implementation witness for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_tableImpl :
     TableImpl rtR2bEnv rtR2bMod.fns Runtime.Spec.Strings.allSpecs :=
-  cert rtR2bEnv rtR2bEnv_sat_extern rtR2bEnv_sat
+  segMod_tableImpl cert Runtime.Spec.Strings.allSpecs_nodup
 
 /-- Whole-module soundness proof for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_moduleOk : ModuleOk rtR2bEnv rtR2bMod :=
-  Env.ofTable_moduleOk rtR2b_checkAcyclic rtR2bMod_allFns_wf rtR2bMod_tableImpl
+  segMod_moduleOk rtR2b_checkAcyclic rtR2bMod_allFns_wf rtR2bMod_tableImpl
 
 /-- Per-function soundness lookup for any function in `rtR2bMod` under `rtR2bEnv`. -/
 public theorem rtR2bMod_fn_sound {fn : Fn} (hfn : fn ∈ rtR2bMod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hspec : rtR2bEnv fn.name fn.as fn.rs xs m Q X) :
     Func.wp rtR2bEnv fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic rtR2b_checkAcyclic)
-    rtR2bMod_tableImpl fn hfn xs m Q X hspec
+  segMod_fn_sound rtR2b_checkAcyclic rtR2bMod_tableImpl hfn hspec
 
 public theorem r2b_alloc_mpz_sound :
     ∀ xs m Q X, r2bAllocMpzSpec xs m Q X → Func.wp rtR2bEnv r2b_alloc_mpz_body xs m Q X :=
@@ -420,34 +404,15 @@ export LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib (
   str_sz_mask_toNat mpz_sz_mask_toNat lcnfObjMem_string_eq mkStrObj_totalBytes mkStrObj_header
   mkStrObj_mem_of_parts strPayload_length str_scalarData_eq_payload_nul lcnfObjMem_string_elim
   lcnfObjMem_listCons_eq mkListConsObj_header mkListConsObj_mem r2b_lcnfObjMem_mpz_eq
-  mkMpzObj_header obj_rc_of_mask_eq1 obj_rc_ne1_of_mask header_and_mask_eq_rc str_sz_lt_max_iff
-  mkStrBytes nvStr1Addr nvStr2Addr nvStr1 nvStr2 nvStr1Bytes nvStr2Bytes nvStrSlabMem
-  nvNode2Addr nvNode1Addr nvNode2 nvNode1 nvConsListBytes nvConsListSlabMem
-  nvMpz1 nvMpz1Bytes nvMpzSlabMem nvClo0 nvClo0Bytes nvCloSlabMem)
+  nvStr1Addr nvStr2Addr nvStrSlabMem nvMpzSlabMem nvCloSlabMem)
 
 export LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings (
-  r2b_c0_load_cell64_add24 r2b_c0_store_cell64_add24
-  r2b_c0_load_array64_add8_mul8 r2b_c0_store_array64_add8_mul8
-  r2b_c0_load_array64_add16_mul8 r2b_c0_store_array64_add16_mul8
-  r2b_c0_load_bytes_add32 r2b_c0_store_bytes_add32 r2b_c0_load_bytes_bv_addk
-  r2b_c0_load_bytes_head r2b_c0_store_bytes_single bytes_to_region
-  str_payload_lt_max str_sz_sub1_eq strRest strObj_eq_bytes_rest str_load_sz
-  msep_left_comm bv64_toNat_ofNat_lt4 bv64_and_mask32 bv64_ushiftRight32
-  bv64_pack32_toNat bv64_pack32_low align8_mod8 strAllocBytes_mono4
-  natDigitsRev_zero natDigitsRev_length_pos natDigitsRev_length_le pow_64_lt_pow10_20
-  natDigitsRev_take_step mpzLimbsVal_nil mpzLimbsVal_lt_pow list_take_succ_append4
-  mpzLimbsVal_pos_of_last_ne trimZeroLimbsLen_val trimZeroLimbsLen_last_ne
-  list_take_set_of_le4 u32_split_div10_step mpz_div10_invariant_step mpz_div10_exit_eq
-  lcnfHeap_addr_uniq lcnfObjMem_mpz_meta_shift bytes_set_store8 bytes_set_store8_32
-  boxedNonzeroExpr trimLimbsExpr copyLoopExpr innerDiv10Expr outerDivExpr revLoopExpr
-  boxedExpr mpzFreeExpr revFreeExpr afterDecExpr afterTrimExpr
+  r2b_c0_store_bytes_add32 bytes_to_region bv64_and_mask32
   rtR2bMod_allFns_wf rtR2bMod_tableImpl rtR2bMod_moduleOk
-  rtR2bMod_fn_sound r2b_alloc_mpz_sound r2b_str_alloc_cap_sound r2b_utf8_len_sound
-  r2b_utf8_write_sound r2b_utf8_decode_step_sound r2b_utf8_decode_cp_sound
-  lcnf_str_alloc_sound lcnf_char_op_sound lcnf_string_push_sound lcnf_string_append_sound
-  lcnf_string_cmp_op_sound lcnf_string_pos_op_sound lcnf_string_to_list_sound
-  lcnf_string_mk_sound lcnf_ba_data_sound lcnf_array_mk_sound lcnf_array_to_list_sound
-  lcnf_array_replicate_sound lcnf_nat_to_str_sound
+  rtR2bMod_fn_sound lcnf_str_alloc_sound lcnf_char_op_sound lcnf_string_push_sound
+  lcnf_string_append_sound lcnf_string_cmp_op_sound lcnf_string_pos_op_sound
+  lcnf_string_to_list_sound lcnf_string_mk_sound lcnf_ba_data_sound lcnf_array_mk_sound
+  lcnf_array_to_list_sound lcnf_array_replicate_sound lcnf_nat_to_str_sound
   nv_lcnf_char_op nv_lcnf_str_alloc nv_lcnf_string_push nv_lcnf_string_append
   nv_lcnf_string_cmp_op nv_lcnf_string_pos_op nv_lcnf_string_to_list nv_lcnf_string_mk
   nv_lcnf_ba_data nv_lcnf_array_mk nv_lcnf_array_to_list nv_lcnf_array_replicate

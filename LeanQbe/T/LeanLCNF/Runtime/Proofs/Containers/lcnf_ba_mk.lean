@@ -52,7 +52,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
     fsteps_nogrp
     tactic =>
       have hloadSz := arr_load_sz_mid hcanon (R := rtC0Inv rt st ⋆ (rest ⋆ R))
-        (sep_cast hmSplit (by sep_perm))
+        (by fperm hmSplit)
       rw [haddr] at hloadSz
       refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hloadSz ?_
       let n := objs[k].fields.length
@@ -69,7 +69,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
           (BitVec.ofNat 64 n).toNat ≤ baMaxCap := by rw [hnTo]; exact ⟨Nat.le_refl _, hnMax⟩
       rw [ite_eq_left_of_eq_true _ _ (eq_true hnn)]
       refine ⟨st, lcnfObjMem objs[k] ⋆ (rest ⋆ R), by rw [hnTo]; exact hav,
-        sep_cast hmSplit (by sep_perm), fun ba st1 m1 hba0 hba8 hpr1 hrem1 _ hm1 => ?_⟩
+        by fperm hmSplit, fun ba st1 m1 hba0 hba8 hpr1 hrem1 _ hm1 => ?_⟩
       rw [hnTo] at hm1
       change LeanQbe.T.wp _ _ _ _ _
       let Inv : Tup Val [i64] → Mem 64 → Prop := fun xs m' => match xs with
@@ -108,7 +108,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                     region (ba + 24#64 + BitVec.ofNat 64 i) (baAllocBytes n - 24 - i) ⋆
                     cell64 ba baHeaderWord ⋆ cell64 (ba + 8#64) (BitVec.ofNat 64 n) ⋆
                     cell64 (ba + 16#64) (BitVec.ofNat 64 n) ⋆ rtC0Inv rt st1 ⋆ (rest ⋆ R))
-                  (by rw [hiTo]; exact hlt) (sep_cast hmLoop (by sep_perm))
+                  (by rw [hiTo]; exact hlt) (by fperm hmLoop)
                 simpa [haddr, hiTo] using hl
               refine FC.C0Stepper.wp_load_of _ _ _ _ _ _ _ _ hloadElem ?_
               have hremPos : 0 < baAllocBytes n - 24 - i := by
@@ -122,9 +122,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                   cell64 ba baHeaderWord ⋆ cell64 (ba + 8#64) (BitVec.ofNat 64 n) ⋆
                   cell64 (ba + 16#64) (BitVec.ofNat 64 n) ⋆
                   rtC0Inv rt st1 ⋆ lcnfObjMem objs[k] ⋆ (rest ⋆ R))) m' := by
-                have hregAc : ba + (BitVec.ofNat 64 i + 24#64) = ba + 24#64 + BitVec.ofNat 64 i :=
-                  by ac_rfl
-                exact sep_cast hmLoop (by rw [← hregAc]; sep_perm)
+                fperm hmLoop
               let elem := objs[k].fields[i]
               have hst := region_pop_store_byte
                 (BitVec.truncate 8 (elem >>> 1#64)) hremPos hremFit hmReg
@@ -135,6 +133,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                   rw [wp_store]
                   refine ⟨hst.1, ?_⟩
                   have hm2 := hst.2
+                  rw [uint8_ofNat_truncate8] at hm2
                   sym =>
                     fsteps
                     · tactic =>
@@ -154,7 +153,6 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                             objs[k].fields.take i ++ [elem] :=
                           List.take_succ_eq_append_getElem hlt
                         rw [htake, List.map_append, List.map_singleton]
-                        rw [uint8_ofNat_truncate8] at hm2
                         have hlenP : ((objs[k].fields.take i).map
                             (fun elem => UInt8.ofNat (elem >>> 1#64).toNat)).length = i := by
                           simp [List.length_take]; omega
@@ -169,7 +167,9 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                           rw [BitVec.add_assoc, show (1#64 : BitVec 64) = (1 : BitVec 64) from rfl,
                             hbvAdd]
                         rw [ha2] at hm2
-                        fperm hm2
+                        rw [show (24 : BitVec 64) = 24#64 from rfl,
+                          show (objs[k].fields[i] >>> (1 : Nat)) = elem >>> 1#64 from rfl]
+                        fperm [elem] hm2
         · have hiEq : i = n := by omega
           subst hiEq
           sym =>
@@ -190,7 +190,7 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                   dsimp only [data] at hmLoop ⊢
                   rw [hlenD, ← List.take_length (l := objs[k].fields)]
                   fperm hmLoop
-                exact sep_cast (mkBaObj_mem_of_parts hparts) (by sep_perm)
+                fperm (mkBaObj_mem_of_parts hparts)
               have hmDec : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆ (lcnfObjMem baObj ⋆ R)) m' := by
                 have hf := lcnfHeap_focus objs hklen
                 have he := lcnfHeap_eraseIdx objs (i := k)
@@ -212,6 +212,6 @@ public theorem lcnf_ba_mk_wp (Γ : Env)
                     have hbc : BaCanon baObj :=
                       mkBaObj_canon hba0 hba8 (by decide) (by rw [hlenD]; exact Nat.le_refl _) hnMax
                     exact hk ba st2 objs' m2 hba0 hba8 (hpr1.trans hpr2) (by omega) hbc hdec
-                      (sep_cast hm2 (by sep_perm))
+                      (by fperm hm2)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

@@ -558,7 +558,7 @@ public theorem lcnfObjHeader_add_nat (o : LcnfObj) (hwf : o.Wf) (d : Nat)
     have ho1IntLt : o1.rc.toInt < 2147483647 := by
       rw [(bv32_toNat_of_nonneg o1.rc hnonneg).2]
       exact Int.ofNat_lt.mpr ho1RcLt
-    have hadd1 := lcnfObjHeader_add1 o1 ho1Wf ho1IntLt
+    have hadd1 := RtCommon.lcnfObjHeader_add1_wf o1 ho1Wf ho1IntLt
     have hsucc64 : BitVec.ofNat 64 (d + 1) = BitVec.ofNat 64 d + 1#64 := BitVec.ofNat_add d 1
     have hsucc32 : BitVec.ofNat 32 (d + 1) = BitVec.ofNat 32 d + 1#32 := BitVec.ofNat_add d 1
     have hdrEq : o.header + BitVec.ofNat 64 (d + 1) =

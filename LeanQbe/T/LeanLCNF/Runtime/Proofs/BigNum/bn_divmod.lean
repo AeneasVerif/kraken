@@ -80,13 +80,10 @@ public theorem bn_divmod_wp (Γ : Env) :
     ∀ xs m Q X, bnDivModSpec xs m Q X → Func.wp Γ bn_divmod_body xs m Q X := by
   intro ⟨a, na, b, nb, q, r, ⟨⟩⟩ m Q X
     ⟨aXs, bXs, qXs, rXs, R, hnaPos, hnbPos, hna, hnb, hnq, hnr, hbLast, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := by
-    rw [sep_assoc, sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hbLenMax : bXs.length ≤ 2 ^ 61 := by
-    rw [sep_comm (array64 a aXs), sep_assoc, sep_assoc, sep_assoc] at hm
-    exact array64_length_le_pow61 hm
-  have hqLenMax : qXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick3_5 hm)
-  have hrLenMax : rXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick4_5 hm)
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
+  have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
+  have hqLenMax : qXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := q) (by fperm hm)
+  have hrLenMax : rXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := r) (by fperm hm)
   let bVal := limbsVal (bXs.take nb.toNat)
   have hbLastIdx : nb.toNat - 1 < bXs.length :=
     Nat.lt_of_lt_of_le (Nat.sub_lt hnbPos Nat.one_pos) hnb
@@ -122,9 +119,7 @@ public theorem bn_divmod_wp (Γ : Env) :
           BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64).toNat ≤ nb.toNat from hnbPos))]
         rfl
       refine wp_load_array64 (base := b) (xs := bXs)
-        (R := array64 a aXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R)
-        (i := nb.toNat - 1) (by dsimp only [Arg.val]; exact hnb1Addr) hbLastIdx
-        (sep_cast hm (by sep_perm)) ?_
+        (i := nb.toNat - 1) (by dsimp only [Arg.val]; exact hnb1Addr) hbLastIdx (by fperm hm) ?_
       c0_hstraight
       let topB := bXs[nb.toNat - 1]'hbLastIdx
       let s := topB.clz
@@ -195,28 +190,25 @@ public theorem bn_divmod_wp (Γ : Env) :
           have hr0 : 0 < rXs.length := Nat.lt_of_lt_of_le hnbPos hnr
           c0_hstraight
           refine wp_load_array64 (base := a) (xs := aXs)
-            (R := array64 b bXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R)
-            (i := 0) (by simp [Arg.val_var]) ha0 (by simpa [sep_assoc] using hm) ?_
+            (i := 0) (by simp [Arg.val_var]) ha0 (by fperm hm) ?_
           c0_hstraight
           refine wp_load_array64 (base := b) (xs := bXs)
-            (R := array64 a aXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R)
-            (i := 0) (by simp [Arg.val_var]) hb0 (sep_cast hm (by sep_perm)) ?_
+            (i := 0) (by simp [Arg.val_var]) hb0 (by fperm hm) ?_
           step_pure
           have hb0Ne : bXs[0]'hb0 ≠ 0#64 := by simpa [hnb1] using hbLastElem
           refine ⟨hb0Ne, ?_⟩
           refine wp_store_array64 (base := q) (xs := qXs)
-            (R := array64 a aXs ⋆ array64 b bXs ⋆ array64 r rXs ⋆ R)
-            (i := 0) (by simp [Arg.val_var]) hq0 (sep_pick3_5 hm) ?_
+            (i := 0) (by simp [Arg.val_var]) hq0 (by fperm hm) ?_
           intro m1 hm1
           step_pure
           refine ⟨hb0Ne, ?_⟩
           refine wp_store_array64 (base := r) (xs := rXs)
-            (R := array64 a aXs ⋆ array64 b bXs ⋆
-              array64 q (qXs.set 0 (aXs[0] / bXs[0])) ⋆ R)
-            (i := 0) (by simp [Arg.val_var]) hr0 (sep_pick4_5 (sep_unpick3_5 hm1)) ?_
+            (i := 0) (by simp [Arg.val_var]) hr0
+            (by dsimp only [Arg.val_var, lift2] at hm1; fperm hm1) ?_
           intro m2 hm2
           rw [wp_ret]
-          exact bn_divmod_fast1_post hna1 hnb1 ha0 hb0 hq0 hr0 (sep_unpick4_5 hm2) hQ
+          exact bn_divmod_fast1_post hna1 hnb1 ha0 hb0 hq0 hr0
+            (by dsimp only [Arg.val_var, lift2] at hm2; fperm hm2) hQ
         · refine wp_jnz_false (bv64_beq_ofNat_false hnb1) ?_
           step_jump; exact hJ0 () m rfl
       · refine wp_jnz_false (bv64_beq_ofNat_false hna1) ?_

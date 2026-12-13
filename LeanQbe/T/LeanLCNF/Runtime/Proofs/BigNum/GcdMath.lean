@@ -40,7 +40,7 @@ private theorem mod_pow2_eq_zero_of_getLsbD_false_gcd (w : BitVec 64) {k : Nat} 
     rw [BitVec.getLsbD_eq_getElem (by omega), BitVec.getElem_eq_testBit_toNat,
       Nat.testBit_eq_decide_div_mod_eq] at hbit
     have hq : w.toNat / 2 ^ k % 2 = 0 := by
-      cases hrem : w.toNat / 2 ^ k % 2 <;> simp_all <;> omega
+      rw [decide_eq_false_iff_not] at hbit; omega
     have hdiv : w.toNat = (w.toNat / 2 ^ k) * 2 ^ k + w.toNat % 2 ^ k := (Nat.div_add_mod' _ _).symm
     have h2 : w.toNat / 2 ^ k = (w.toNat / 2 ^ k / 2) * 2 := by
       have := Nat.div_add_mod' (w.toNat / 2 ^ k) 2

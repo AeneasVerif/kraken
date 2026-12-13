@@ -67,8 +67,8 @@ public theorem lcnf_ba_get_wp (Γ : Env) :
                 cell64 (baObj.addr + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
                 cell64 (baObj.addr + 16#64) (BitVec.ofNat 64 baObj.cap) ⋆
                 region (baObj.addr + BitVec.ofNat 64 (24 + baObj.scalarData.length))
-                  (baAllocBytes baObj.cap - (24 + baObj.scalarData.length)) ⋆ R)) m' :=
-            sep_cast hmS (by sep_perm)
+                  (baAllocBytes baObj.cap - (24 + baObj.scalarData.length)) ⋆ R)) m' := by
+            fperm hmS
           have hfit : baObj.scalarData.length ≤ 2 ^ 64 := by
             rw [hlenEq]; exact Nat.le_of_lt hsz64
           sym =>

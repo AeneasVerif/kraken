@@ -87,8 +87,8 @@ public theorem bn_shr_wp (Γ : Env)
     (hCopy : Γ.Has "bn_copy" bnCopySpec) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnShrSpec xs m Q X → Func.wp Γ bn_shr_body xs m Q X := by
   intro ⟨a, na, ws, bs, out, ⟨⟩⟩ m Q X ⟨aXs, outXs, R, hna, hbs, houtOr, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_cast hm (sep_assoc _ _ _))
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick2_3 hm)
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_shr_body
   sym =>
     fsteps_nogrp
@@ -114,7 +114,7 @@ public theorem bn_shr_wp (Γ : Env)
         rw [← bv64_mul8_eq] at hsp
         have hmSplit : (array64 out outXs ⋆ array64 (a + 8 * ws) (aXs.drop ws.toNat) ⋆
             (array64 a (aXs.take ws.toNat) ⋆ R)) m := by
-          rw [hsp] at hm; exact sep_ac hm
+          rw [hsp] at hm; fperm hm
         refine bn_copy_call_wp hCopy (by rw [hsubEq]; exact hnresLeOut)
           (by rw [hsubEq, List.length_drop]; exact Nat.sub_le_sub_right hna _) hmSplit
           fun m1 hm1 => ?_
@@ -125,9 +125,9 @@ public theorem bn_shr_wp (Γ : Env)
         have hmRestored : (array64 out out1 ⋆ (array64 a aXs ⋆ R)) m1 := by
           have hjoin : (array64 a (aXs.take ws.toNat) ⋆
               array64 (a + 8 * ws) (aXs.drop ws.toNat) ⋆
-              (array64 out out1 ⋆ R)) m1 := sep_ac hm1
+              (array64 out out1 ⋆ R)) m1 := by fperm hm1
           rw [← sep_assoc, ← hsp] at hjoin
-          exact sep_ac hjoin
+          fperm hjoin
         have hout1Val : limbsVal (out1.take nres) =
             limbsVal (aXs.take na.toNat) >>> (64 * ws.toNat + bs.toNat) := by
           have hout1Take : out1.take nres = (aXs.drop ws.toNat).take nres := by
@@ -147,7 +147,7 @@ public theorem bn_shr_wp (Γ : Env)
         rw [← bv64_ofNat_toNat (na - ws), hsubEq]
         exact bn_trim_tail_wp hTrim hnresLt64 (hout1Len.symm ▸ hnresLeOut) hmRestored
           hout1Val fun hLenLe hTakeEq =>
-            hQ out1 m1 hout1Len (hout1Len ▸ hLenLe) hTakeEq (sep_unpick2_3 hmRestored)
+            hQ out1 m1 hout1Len (hout1Len ▸ hLenLe) hTakeEq (by fperm hmRestored)
     · ftactic =>
         have hwsLtNa : ws.toNat < na.toNat := Nat.lt_of_not_le (by assumption)
         let nres := na.toNat - ws.toNat
@@ -175,7 +175,7 @@ public theorem bn_shr_wp (Γ : Env)
               fsteps
               ftactic =>
                 exact hJ outXs m (Nat.zero_le _)
-                  ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), sep_pick2_3 hm⟩)
+                  ⟨rfl, fun _ hj => absurd hj (Nat.not_lt_zero _), by fperm hm⟩)
           ?_
         intro J iNat outXs' mL hiLe hiLt64 _ ⟨hlenOut', hShrInv, hmL⟩ hRec
         have hmodL : (iNat + (1 : BitVec 64).toNat) % 2 ^ 64 = iNat + 1 :=
@@ -216,6 +216,6 @@ public theorem bn_shr_wp (Γ : Env)
               rw [← bv64_ofNat_toNat (na - ws), hsubEq]
               exact bn_trim_tail_wp hTrim hnresLt64 (hout2Len.symm ▸ hnresLeOut)
                 hmPost hout2Val fun hLenLe hTakeEq =>
-                  hQ out2 mPost hout2Len (hout2Len ▸ hLenLe) hTakeEq (sep_unpick2_3 hmPost)
+                  hQ out2 mPost hout2Len (hout2Len ▸ hLenLe) hTakeEq (by fperm hmPost)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

@@ -45,7 +45,7 @@ private theorem not_mem_1_8 {n : Nat} (h : ¬ n ≤ 8 ∨ ¬ 1 ≤ n) :
     n ∉ [1, 2, 3, 4, 5, 6, 7, 8] := by simp; omega
 
 private theorem not_mem_arith {n : Nat} (h18 : n ∉ [1, 2, 3, 4, 5, 6, 7, 8]) (h17 : n ≠ 17) :
-    n ∉ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by simp_all
+    n ∉ [1, 2, 3, 4, 5, 6, 7, 8, 17] := by simp [List.mem_cons] at h18 ⊢; grind
 
 private theorem mem_9_15 {n : Nat} (h9 : 9 ≤ n) (h15 : n ≤ 15) :
     n ∈ [9, 10, 11, 12, 13, 14, 15, 19] := by simp; omega
@@ -111,7 +111,9 @@ public theorem lcnf_nat_slow_wp (Γ : Env)
                       have hne19 := bv_toNat_ne_of_ne (k := 19) ‹_›
                       have hne16 := bv_toNat_ne_of_ne (k := 16) ‹_›
                       have hne18 := bv_toNat_ne_of_ne (k := 18) ‹_›
-                      simp_all
+                      simp only [List.mem_cons, List.not_mem_nil, or_false] at hnotB
+                      simp only [List.mem_cons, List.not_mem_nil, or_false, hne19, hne16, hne18,
+                        hnotB, ↓reduceIte] at hOp
               · sym =>
                   fsteps_nogrp
                   · ftactic => exact ⟨rfl, mem_9_15 ‹_› ‹_›⟩

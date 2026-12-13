@@ -45,13 +45,9 @@ public theorem cert :
   intro Γ _hDeps hOwn
   have hAlloc := Runtime.Spec.Rt.has_lcnf_alloc_basic hOwn
   have hFree := Runtime.Spec.Rt.has_lcnf_free_obj hOwn
-  dsimp only [TableImpl, rtR0Mod, rtR0_fns, Runtime.Spec.Rt.specs]
-  refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_alloc_rem_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_free_obj_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_dec_ref_cold_wp Γ hFree⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_mark_persistent_wp Γ⟩
-  · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_clo_under_wp Γ hAlloc hFree⟩
+  exact segRow (lcnf_alloc_rem_wp Γ) <| segRow (lcnf_free_obj_wp Γ) <|
+    segRow (lcnf_dec_ref_cold_wp Γ hFree) <| segRow (lcnf_mark_persistent_wp Γ) <|
+    segRow (lcnf_clo_under_wp Γ hAlloc hFree)
 
 /-- Canonical environment for `rtR0Mod`. -/
 public abbrev rtR0Env : Env := Env.ofTable Runtime.Spec.Rt.specs
@@ -61,9 +57,8 @@ public theorem rtR0Env_sat : rtR0Env.Sat Runtime.Spec.Rt.specs :=
   Env.Sat.ofTable_self Runtime.Spec.Rt.specs_nodup
 
 /-- Every function in `rtR0Mod` is well-formed. -/
-public theorem rtR0Mod_allFns_wf : AllFns Fn.Wf rtR0Mod.fns := by
-  simp only [AllFns, rtR0Mod, rtR0_fns]
-  exact ⟨lcnf_alloc_wf, lcnf_free_obj_wf, lcnf_dec_ref_cold_wf,
+public theorem rtR0Mod_allFns_wf : AllFns Fn.Wf rtR0Mod.fns :=
+  ⟨lcnf_alloc_wf, lcnf_free_obj_wf, lcnf_dec_ref_cold_wf,
     lcnf_mark_persistent_wf, lcnf_clo_under_wf, trivial⟩
 
 /-- Table implementation witness for `rtR0Mod` under `rtR0Env`. -/
@@ -73,16 +68,14 @@ public theorem rtR0Mod_tableImpl :
 
 /-- Whole-module soundness proof for `rtR0Mod` under canonical `rtR0Env`. -/
 public theorem rtR0Mod_moduleOk : ModuleOk rtR0Env rtR0Mod :=
-  ModuleOk.ofCanonicalSigs rtR0Mod_checkAcyclic rtR0Mod_allFns_wf specs_sigs
-    (fun Γ hOwn => cert Γ (Env.Sat.nil Γ) hOwn)
+  segMod_moduleOk rtR0Mod_checkAcyclic rtR0Mod_allFns_wf rtR0Mod_tableImpl
 
 /-- Per-function soundness lookup for any function in `rtR0Mod` under `rtR0Env`. -/
 public theorem rtR0Mod_fn_sound {fn : Fn} (hfn : fn ∈ rtR0Mod.fns)
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hspec : rtR0Env fn.name fn.as fn.rs xs m Q X) :
     Func.wp rtR0Env fn.body xs m Q X :=
-  Env.ofTable_sound (Module.fns_namesNodup_of_checkAcyclic rtR0Mod_checkAcyclic)
-    rtR0Mod_tableImpl fn hfn xs m Q X hspec
+  segMod_fn_sound rtR0Mod_checkAcyclic rtR0Mod_tableImpl hfn hspec
 
 /-- Closed `lcnf_alloc` soundness (with remaining-bytes postcondition) under `rtR0Env`. -/
 public theorem lcnf_alloc_rem_sound :

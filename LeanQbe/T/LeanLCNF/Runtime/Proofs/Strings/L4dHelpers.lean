@@ -41,9 +41,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-public theorem msep_left_comm (p q r : Mem 64 → Prop) : p ⋆ (q ⋆ r) = q ⋆ (p ⋆ r) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm p q, Std.ExtHashMap.sep_assoc]
-
 /-! ## 1. Pure Arithmetic, Decimal-Digit, MPZ-Limb, and Heap Helpers -/
 
 public theorem bv64_toNat_ofNat_lt4 {n : Nat} (hn : n < 2 ^ 64) :

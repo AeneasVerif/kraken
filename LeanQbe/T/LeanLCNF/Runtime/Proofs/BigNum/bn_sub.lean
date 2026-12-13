@@ -47,9 +47,8 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
   intro ⟨a, na, b, nb, out, ⟨⟩⟩ m Q X ⟨aXs, bXs, outXs, R, hna, hnb, hnout, hba, hm, hQ⟩
   have haLenMax : aXs.length ≤ 2 ^ 61 := by
     rw [sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hbLenMax : bXs.length ≤ 2 ^ 61 := by
-    rw [sep_comm (array64 a aXs), sep_assoc, sep_assoc] at hm; exact array64_length_le_pow61 hm
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick3_4 hm)
+  have hbLenMax : bXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := b) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_sub_body
   sym =>
     fsteps_nogrp
@@ -89,7 +88,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
             (fun J hJ => by
               rw [wp_jump]
               exact hJ (false, 0#64, ()) m ⟨0, outXs, Nat.zero_le _, rfl, rfl, rfl,
-                by simp, sep_pick3_4 hm⟩)
+                by simp, by fperm hm⟩)
             ?_
           rintro J ⟨borrow, iBv, ⟨⟩⟩ mL ⟨iNat, outXs', hiLe, hiDvd, hiEq, hlenOut', hDiffInv, hmL⟩
             hRec
@@ -223,7 +222,7 @@ public theorem bn_sub_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
                   exact bn_trim_tail_wp hTrim na.isLt (hlenOutT.symm ▸ hnout) hmT hDiffExact
                     fun hLenLe hTakeEq =>
                       hQ outXsT mT hlenOutT (hlenOutT ▸ hLenLe)
-                        hTakeEq (sep_unpick3_4 (by simpa [sep_assoc] using hmT))
+                        hTakeEq (by fperm hmT)
         · intro J hJ
           sym =>
             fsteps

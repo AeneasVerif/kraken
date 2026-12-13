@@ -100,7 +100,7 @@ public theorem ffi_rtC0Inv_withEnd_eq {rt : BitVec 64} {st : RtC0State} {wptr we
     largeFreeList st.hdr.s_large_free st.largeNodes ⋆
     region (st.withEnd wptr hle).hdr.s_cur (st.withEnd wptr hle).rem ⋆
     region wptr wcap ⋆ region wend tailPad ⋆ R) m
-  exact sep_ac hm
+  fperm hm
 
 public theorem ffi_nat_nlimbs_bv (len : BitVec 64) :
     ((len >>> 3) + 1 : BitVec 64) = BitVec.ofNat 64 (natSLimbCount len.toNat) := by

@@ -107,7 +107,7 @@ public theorem lcnf_ba_empty_wp (Γ : Env)
                   rw [show (0#64 : BitVec 64) = (0 : BitVec 64) from rfl]
                   rw [show 24 - 24 = 0 by rfl, region_zero, Std.ExtHashMap.sep_emp] at hm1
                   fperm hm1
-                exact sep_cast (mkBaObj_mem_of_parts hpParts) (by sep_perm)
+                fperm (mkBaObj_mem_of_parts hpParts)
               refine LeanQbe.T.wp_call_of_spec _ _ (hlcnf_mark_persistent _ _ _ _ ?_)
               dsimp only [lcnfMarkPersistentSpec, vals, Tup.map, Arg.val]
               have hand0 : (p &&& 1#64) = 0#64 := bv64_and1_zero_of_mod8 hp8

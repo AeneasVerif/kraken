@@ -61,8 +61,8 @@ public theorem r2_alloc_sarray_wp (Γ : Env)
             fun p st' m1 hp0 hp8 hpr hrem hrem2 hm1 => ?_⟩
           · have := baAllocBytes_ge cap.toNat; unfold rtMinObjBytes; omega
           · unfold baAllocBytes align8 rtMaxObjBytes baMaxCap at *; omega
-          · have hm1' : (region p (baAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 :=
-              sep_cast hm1 (by sep_perm)
+          · have hm1' : (region p (baAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 := by
+              fperm hm1
             have hge24 : 24 ≤ baAllocBytes cap.toNat := by
               have := baAllocBytes_ge cap.toNat; omega
             have hfit24 : baAllocBytes cap.toNat ≤ 2 ^ 64 := by
@@ -70,7 +70,7 @@ public theorem r2_alloc_sarray_wp (Γ : Env)
             change LeanQbe.T.wp _ _ _ _ _
             refine headerStores_wp (hdr := baHeaderWord) (p := p) hge24 hfit24 hm1'
               fun m4 hm4 => ?_
-            exact hk p st' m4 hp0 hp8 hpr hrem hrem2 (sep_cast hm4 (by sep_perm))
+            exact hk p st' m4 hp0 hp8 hpr hrem hrem2 (by fperm hm4)
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hvalid)] at hPre
     sym =>
       fsteps

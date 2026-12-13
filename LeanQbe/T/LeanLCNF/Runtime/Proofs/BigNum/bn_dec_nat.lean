@@ -62,7 +62,7 @@ public theorem bn_dec_nat_wp (Γ : Env)
     obtain ⟨idx, hlt, heq⟩ := List.mem_iff_getElem.mp hIn
     have hwfObj : obj.Wf := hwf obj hIn
     have hrc32 : obj.header.setWidth 32 = obj.rc := LcnfObj.header_setWidth32 obj hwfObj
-    rw [lcnfHeap_focus objs hlt, heq, lcnfObjMem_eq_header_tail] at hm
+    rw [lcnfHeap_focus objs hlt, heq, RtCommon.lcnfObjMem_eq_header_body] at hm
     rw [haddr] at hm
     sym =>
       fsteps
@@ -113,13 +113,13 @@ public theorem bn_dec_nat_wp (Γ : Env)
           have hlt' : idx < (objs.set idx (obj.withRc (obj.rc - 1#32))).length := by simp [hlt]
           rw [lcnfHeap_focus (objs.set idx (obj.withRc (obj.rc - 1#32))) hlt',
             List.getElem_set_self hlt', List.take_set_of_le (Nat.le_refl _),
-            List.drop_set_of_lt (Nat.lt_succ_self _), lcnfObjMem_eq_header_tail,
+            List.drop_set_of_lt (Nat.lt_succ_self _), RtCommon.lcnfObjMem_eq_header_body,
             show (obj.withRc (obj.rc - 1#32)).addr = obj.addr from rfl,
-            show lcnfObjMemTail (obj.withRc (obj.rc - 1#32)) = lcnfObjMemTail obj from rfl,
+            RtCommon.lcnfObjBody_withRc,
             haddr, ← hhdr]
-          framecalc
+          fperm
       · ftactic =>
-          rw [← haddr, ← lcnfObjMem_eq_header_tail, ← heq, ← lcnfHeap_focus objs hlt] at hm
+          rw [← haddr, ← RtCommon.lcnfObjMem_eq_header_body, ← heq, ← lcnfHeap_focus objs hlt] at hm
           have hrc1 : obj.rc = 1#32 := by
             have hc1 : BitVec.signExtend 64 (BitVec.setWidth 32 obj.header) =
                 BitVec.ofNat 64 1 := by assumption
@@ -130,10 +130,10 @@ public theorem bn_dec_nat_wp (Γ : Env)
         · fsteps
           ftactic =>
             exact hQ _ _ _ (Or.inr (Or.inr (Or.inr
-              ⟨hx0, by assumption, by assumption, by assumption⟩))) (by framecalc)
+              ⟨hx0, by assumption, by assumption, by assumption⟩))) (by fperm)
         · ftactic => exact hrc obj hIn haddr hrc1
       · ftactic =>
-          rw [← haddr, ← lcnfObjMem_eq_header_tail, ← heq, ← lcnfHeap_focus objs hlt] at hm
+          rw [← haddr, ← RtCommon.lcnfObjMem_eq_header_body, ← heq, ← lcnfHeap_focus objs hlt] at hm
           have hnn : 0 ≤ obj.rc.toInt := hwfObj.2.2.1
           have hle1 : obj.rc.toInt ≤ 1 := by
             have hns : (BitVec.ofNat 64 1).slt (BitVec.signExtend 64

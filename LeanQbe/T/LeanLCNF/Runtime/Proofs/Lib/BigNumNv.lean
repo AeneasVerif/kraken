@@ -9,6 +9,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNum
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
@@ -156,20 +157,6 @@ private theorem array64_baseHdrWords_to_At (rt : BitVec 64) (h : LcnfC0Rt) {m : 
   unfold LcnfC0Rt.At
   fperm hm
 
-private theorem nvBnSmallPools_emp (n : Nat) :
-    smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) n = emp := by
-  induction n with
-  | zero => rfl
-  | succ n ih =>
-    have heq : (List.replicate rtNumClasses 0#64).getD n 0#64 = 0#64 := by
-      simp [List.getD_eq_getElem?_getD, List.getElem?_replicate]
-      split <;> rfl
-    have hslot : smallPoolSlot n 0#64 [] = emp := by
-      funext m
-      unfold smallPoolSlot
-      split <;> simp [smallFreeList]
-    simp only [smallPoolsAt, ih, heq, hslot, sep_emp]
-
 private theorem array64_mpz_to_objMem {o : LcnfObj} (ht : o.tag = mpzTag) {m : Mem 64}
     (hm : array64 o.addr (o.header :: o.mpzMeta :: o.limbs) m) : lcnfObjMem o m := by
   unfold lcnfObjMem
@@ -270,9 +257,11 @@ private theorem nvBnRtBytes_ok :
       ((((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta) ++ b4) ++ b5).length = 34008)
     hl6 (by decide) h0123m45 h6
   have hsm : smallPoolsAt nvBnRtState.freeList nvBnRtState.smallPools rtNumClasses = emp :=
-    nvBnSmallPools_emp rtNumClasses
+    initSmallPools_emp rtNumClasses
   have hlg : largeFreeList nvBnRtState.hdr.s_large_free nvBnRtState.largeNodes = emp := by
     funext m'; simp [largeFreeList, largeSeg, nvBnRtState]
+  have hRtEq : (((((((b0 ++ b1) ++ b2) ++ b3) ++ bMeta) ++ b4) ++ b5) ++ b6) = nvBnRtBytes := rfl
+  rw [hRtEq] at hAll
   dsimp only [bigNumRtInv, rtC0Inv]
   rw [hsm, hlg, sep_emp, sep_emp]
   fperm hAll
@@ -309,6 +298,10 @@ private theorem nvBnHeapBytes_ok :
       ((nvBnObjBytes nvBnNatA ++ nvBnObjBytes nvBnNatB) ++
         nvBnObjBytes nvBnIntNegA).length = 96)
     hlD (by decide) hABC hD
+  have hHeapEq :
+      (((nvBnObjBytes nvBnNatA ++ nvBnObjBytes nvBnNatB) ++ nvBnObjBytes nvBnIntNegA) ++
+        nvBnObjBytes nvBnIntPosB) = nvBnHeapBytes := rfl
+  rw [hHeapEq] at hABCD
   simp only [nvBnObjs, lcnfHeap, sep_emp]
   fperm hABCD
 
@@ -320,7 +313,7 @@ public theorem nvBnMem_ok :
   have ⟨hlH, hH⟩ := nvBnHeapBytes_ok
   exact nvBn_sep_append hlRt hlH (by decide) hRt hH
 
-public theorem nvBnRtWf : BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
+private theorem nvBnRtWf : BigNumRtWf nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs := by
   have hlen : nvBnScrLimbs.length = 32 := List.length_replicate
   refine ⟨show nvBnRtState.hdr.s_end.toNat < 2 ^ 48 by decide,
     by decide, by decide, by decide, by rw [hlen]; decide, by rw [hlen]; decide⟩
@@ -341,7 +334,7 @@ public theorem nvBnNatB_rep : natRep nvBnAddrNatB nvValNatB nvBnObjs := by
     by decide, by decide, by decide, ?_, by decide⟩
   simp [nvBnNatB, limbsVal, nvValNatB]
 
-public theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs := by
+private theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs := by
   have hbig : ¬(-(2 ^ 62 : Int) ≤ nvValIntNegA ∧ nvValIntNegA < (2 ^ 62 : Int)) := by decide
   simp only [intRep, hbig, ↓reduceIte]
   refine ⟨by decide, nvBnIntNegA, by simp [nvBnObjs], rfl,
@@ -349,7 +342,7 @@ public theorem nvBnIntNegA_rep : intRep nvBnAddrIntNegA nvValIntNegA nvBnObjs :=
     by decide, by decide, by decide, ?_, by decide, by decide⟩
   simp [nvBnIntNegA, limbsVal, nvValIntNegA, nvValNatA]
 
-public theorem nvBnIntPosB_rep : intRep nvBnAddrIntPosB nvValIntPosB nvBnObjs := by
+private theorem nvBnIntPosB_rep : intRep nvBnAddrIntPosB nvValIntPosB nvBnObjs := by
   have hbig : ¬(-(2 ^ 62 : Int) ≤ nvValIntPosB ∧ nvValIntPosB < (2 ^ 62 : Int)) := by decide
   simp only [intRep, hbig, ↓reduceIte]
   refine ⟨by decide, nvBnIntPosB, by simp [nvBnObjs], rfl,

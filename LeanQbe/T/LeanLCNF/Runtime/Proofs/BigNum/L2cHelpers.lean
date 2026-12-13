@@ -59,10 +59,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-public theorem sep_cast_ac {P Q : Mem 64 → Prop} {m : Mem 64}
-    (h : P m) (heq : P = Q) : Q m :=
-  heq ▸ h
-
 local macro "sep_use " t:term : tactic =>
   `(tactic| fperm $t)
 
@@ -162,77 +158,6 @@ public theorem bv64_eq_three_iff_natRep_one {w : BitVec 64} {n : Nat} {objs : Li
     · exfalso; have h0 := hn.1; rw [show (3#64 &&& 1#64) = 1#64 by decide] at h0
       exact absurd h0 (by decide)
   · intro hn1; subst hn1; unfold natRep at hn; simpa using hn
-
-public theorem preservesMeta_trans {st1 st2 st3 : RtC0State}
-    (h1 : st1.PreservesMeta st2) (h2 : st2.PreservesMeta st3) :
-    st1.PreservesMeta st3 := by
-  rcases h1 with ⟨a1, b1, c1, d1, e1, f1, g1, h1', i1⟩
-  rcases h2 with ⟨a2, b2, c2, d2, e2, f2, g2, h2', i2⟩
-  exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1,
-    f2.trans f1, g2.trans g1, h2'.trans h1', i2.trans i1⟩
-
-public theorem wp_call_ret0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {f : Sym} {as : List Ty} (args : Tup (Arg Val) as)
-    (k : Tup Val [] → Expr Val Cont rs) (Pred : Tup Val [] → Mem 64 → Prop) {m : Mem 64}
-    (hcall : Γ f as [] (vals args) m (fun r m' => Pred r m') (fun _ _ _ _ => False))
-    (hk : ∀ r m', Pred r m' → wp Γ Q X (k r) m') :
-    wp Γ Q X (.call f args k) m :=
-  ⟨_, _, hcall, fun r m' hr => hk r m' hr, fun _ _ _ _ hx => hx.elim⟩
-
-public theorem limbLenNat_add_one_le (n : Nat) : limbLenNat (n + 1) ≤ limbLenNat n + 1 := by
-  by_cases h : limbLenNat (n + 1) ≤ limbLenNat n + 1
-  · exact h
-  · have hlt : n < 2 ^ (64 * limbLenNat n) := limbLenNat_lt_pow
-    have hpow1 : 2 ^ (64 * limbLenNat n) + 1 ≤ 2 ^ (64 * (limbLenNat n + 1)) := by
-      have h1 : 1 ≤ 2 ^ (64 * limbLenNat n) := Nat.one_le_pow _ _ (by decide)
-      have h2 : 2 ^ (64 * limbLenNat n) * 2 ≤ 2 ^ (64 * limbLenNat n) * 2 ^ 64 :=
-        Nat.mul_le_mul_left _ (by decide)
-      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add]; omega
-    have hpow2 := pow_le_of_limbLenNat (n := n + 1) (Nat.succ_pos n)
-    have hpow3 := Nat.pow_le_pow_right (by decide : 0 < 2)
-      (show 64 * (limbLenNat n + 1) ≤ 64 * (limbLenNat (n + 1) - 1) by omega)
-    omega
-
-public theorem limbLenNat_add_le (a b : Nat) :
-    limbLenNat (a + b) ≤ max (limbLenNat a) (limbLenNat b) + 1 := by
-  by_cases h : limbLenNat (a + b) ≤ max (limbLenNat a) (limbLenNat b) + 1
-  · exact h
-  · have ha : a < 2 ^ (64 * limbLenNat a) := limbLenNat_lt_pow
-    have hb : b < 2 ^ (64 * limbLenNat b) := limbLenNat_lt_pow
-    have h1 : 2 ^ (64 * limbLenNat a) ≤ 2 ^ (64 * max (limbLenNat a) (limbLenNat b)) :=
-      Nat.pow_le_pow_right (by decide) (by omega)
-    have h2 : 2 ^ (64 * limbLenNat b) ≤ 2 ^ (64 * max (limbLenNat a) (limbLenNat b)) :=
-      Nat.pow_le_pow_right (by decide) (by omega)
-    have h3 : 2 * 2 ^ (64 * max (limbLenNat a) (limbLenNat b)) ≤
-        2 ^ (64 * (max (limbLenNat a) (limbLenNat b) + 1)) := by
-      rw [Nat.mul_add, Nat.mul_one, Nat.pow_add, Nat.mul_comm 2]
-      exact Nat.mul_le_mul_left _ (by decide)
-    have hpos : 0 < a + b := by
-      by_cases h0 : a + b = 0
-      · exfalso; rw [h0] at h; simp [limbLenNat] at h
-      · omega
-    have hpow2 := pow_le_of_limbLenNat (n := a + b) hpos
-    have hpow3 := Nat.pow_le_pow_right (by decide : 0 < 2)
-      (show 64 * (max (limbLenNat a) (limbLenNat b) + 1) ≤
-        64 * (limbLenNat (a + b) - 1) by omega)
-    omega
-
-public theorem limbLenNat_mul_le (a b : Nat) :
-    limbLenNat (a * b) ≤ limbLenNat a + limbLenNat b := by
-  by_cases h : limbLenNat (a * b) ≤ limbLenNat a + limbLenNat b
-  · exact h
-  · have ha : a < 2 ^ (64 * limbLenNat a) := limbLenNat_lt_pow
-    have hb : b < 2 ^ (64 * limbLenNat b) := limbLenNat_lt_pow
-    have hmul : a * b < 2 ^ (64 * (limbLenNat a + limbLenNat b)) := by
-      have h3 := Nat.mul_lt_mul'' ha hb; rwa [← Nat.pow_add, ← Nat.mul_add] at h3
-    have hpos : 0 < a * b := by
-      by_cases h0 : a * b = 0
-      · exfalso; rw [h0] at h; simp [limbLenNat] at h
-      · omega
-    have hpow2 := pow_le_of_limbLenNat (n := a * b) hpos
-    have hpow3 := Nat.pow_le_pow_right (by decide : 0 < 2)
-      (show 64 * (limbLenNat a + limbLenNat b) ≤ 64 * (limbLenNat (a * b) - 1) by omega)
-    omega
 
 public theorem natRep_small_bits {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
     (hn : natRep w n objs) (hlt : n < 2 ^ 63) :
@@ -445,10 +370,6 @@ public theorem natRep_small_shr1_nat {a : BitVec 64} {n : Nat} {objs : List Lcnf
     (h : natRep a n objs) (hn : n < 2 ^ 63) : a >>> (1 : Nat) = BitVec.ofNat 64 n := by
   dsimp only [natRep] at h; simp only [hn, ↓reduceIte] at h; subst h
   apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]; omega
-
-public theorem mpzMeta_arrSize_nat (o : LcnfObj) (hc : o.cap < 2 ^ 32) (ha : o.arrSize < 2 ^ 32) :
-    o.mpzMeta >>> (32 : Nat) = BitVec.ofNat 64 o.arrSize :=
-  LcnfObj.mpzMeta_arrSize o hc ha
 
 public theorem bv64_encodeNat {n : Nat} (hn : n < 2 ^ 63) :
     ((BitVec.ofNat 64 n <<< 1#64) ||| 1#64) = BitVec.ofNat 64 (2 * n + 1) := by

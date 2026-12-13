@@ -48,9 +48,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.LimbGrind
 
-local macro "sep_ac" : tactic =>
-  `(tactic| fperm)
-
 /-! ## 1. BitVec, Length-Bound, and Separation Helpers -/
 
 public theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
@@ -158,25 +155,6 @@ attribute [scoped grind hom]
   bv64_mul8_toNat bv64_8mul_toNat bv64_mul_ofNat8_toNat bv64_ofNat8_mul_toNat
   bv64_shl_ofNat3_toNat
 
-public theorem sep_swap23 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := sep_ac h
-private theorem sep_pick2_3_r4 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D)) m) : (B ⋆ (A ⋆ C ⋆ D)) m := sep_ac h
-private theorem sep_pick3_of3r {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ D)) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_ac h
-public theorem sep_pick3_4 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_ac h
-public theorem sep_unpick3_4 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ D)) m) : (A ⋆ B ⋆ C ⋆ D) m := sep_ac h
-public theorem sep_pick3_5 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ E)) m := sep_ac h
-public theorem sep_unpick3_5 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (A ⋆ B ⋆ D ⋆ E)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E) m := sep_ac h
-public theorem sep_pick4_5 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ E) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m := sep_ac h
-public theorem sep_unpick4_5 {A B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (D ⋆ (A ⋆ B ⋆ C ⋆ E)) m) : (A ⋆ B ⋆ C ⋆ D ⋆ E) m := sep_ac h
-
 public theorem array64_append (a : BitVec 64) (xs ys : List (BitVec 64)) :
     array64 a (xs ++ ys) =
       (array64 a xs ⋆ array64 (a + BitVec.ofNat 64 (8 * xs.length)) ys) :=
@@ -188,7 +166,7 @@ public theorem wp_load_array64_2 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (haddr : addr.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
     (hm : (P1 ⋆ (array64 base xs ⋆ R)) m) (hk : wp Γ Q X (k (xs[i]'hi)) m) :
     wp Γ Q X (Expr.load i64 addr k) m :=
-  wp_load_array64 haddr hi (sep_swap23 hm) hk
+  wp_load_array64 haddr hi (by fperm hm) hk
 
 public theorem wp_load_array64_2r {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {P1 P2 : Mem 64 → Prop} {base : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -196,7 +174,7 @@ public theorem wp_load_array64_2r {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     (haddr : addr.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
     (hm : (P1 ⋆ (array64 base xs ⋆ P2 ⋆ R)) m) (hk : wp Γ Q X (k (xs[i]'hi)) m) :
     wp Γ Q X (Expr.load i64 addr k) m :=
-  wp_load_array64 haddr hi (sep_pick2_3_r4 hm) hk
+  wp_load_array64 haddr hi (by fperm hm) hk
 
 public theorem wp_load_array64_3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {P1 P2 : Mem 64 → Prop} {base : BitVec 64} {xs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -204,7 +182,7 @@ public theorem wp_load_array64_3 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (haddr : addr.val = base + BitVec.ofNat 64 (8 * i)) (hi : i < xs.length)
     (hm : (P1 ⋆ (P2 ⋆ array64 base xs ⋆ R)) m) (hk : wp Γ Q X (k (xs[i]'hi)) m) :
     wp Γ Q X (Expr.load i64 addr k) m :=
-  wp_load_array64 haddr hi (sep_pick3_of3r hm) hk
+  wp_load_array64 haddr hi (by fperm hm) hk
 
 public meta section
 

@@ -40,8 +40,8 @@ open scoped LeanQbe.T.FC
 public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     ∀ xs m Q X, bnSubOneSpec xs m Q X → Func.wp Γ bn_sub_one_body xs m Q X := by
   intro ⟨a, na, out, ⟨⟩⟩ m Q X ⟨aXs, outXs, R, hna, hnout, hposOrZero, hm, hQ⟩
-  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_cast hm (sep_assoc _ _ _))
-  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (sep_pick2_3 hm)
+  have haLenMax : aXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := a) (by fperm hm)
+  have hoLenMax : outXs.length ≤ 2 ^ 61 := array64_length_le_pow61 (a := out) (by fperm hm)
   unfold Func.wp bn_sub_one_body
   sym =>
     fsteps_nogrp
@@ -66,7 +66,7 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               fsteps
               tactic =>
                 exact hJ true outXs m (Nat.zero_le _)
-                  ⟨rfl, by rw [limbsVal_take_zero]; rfl, sep_pick2_3 hm⟩)
+                  ⟨rfl, by rw [limbsVal_take_zero]; rfl, by fperm hm⟩)
           ?_
         intro J i borrow outXs' mL hiLe hiLt64 hiToNat ⟨hlenOut', hDiffInv, hmL⟩ hRec
         simp only [Blocks.get_here]
@@ -100,6 +100,6 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
               rw [← bv64_ofNat_toNat na]
               exact bn_trim_tail_wp hTrim na.isLt (by omega) hmL hDiffExact fun hLenLe hTakeEq =>
                 hQ outXs' mL hlenOut' (by rw [hlenOut'] at hLenLe; exact hLenLe)
-                  hTakeEq (sep_unpick2_3 hmL)
+                  hTakeEq (by fperm hmL)
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
