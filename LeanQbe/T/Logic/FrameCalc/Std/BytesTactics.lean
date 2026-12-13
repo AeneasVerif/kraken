@@ -417,7 +417,7 @@ private def tryRewriteWordsToBytesSlice? (xs off len p1 : Expr) (isZero : Bool) 
     else none
   let some (k, ws, encFn, pfxThm, sliceThm, wLit) := info? | return none
   let zeroBv ← FC.withCtx do
-    mkAppOptM ``OfNat.ofNat #[some (mkApp (mkConst ``BitVec) wLit), some (mkNatLit 0), none]
+    mkAppOptM ``OfNat.ofNat #[some (mkApp (mkConst ``BitVec) wLit), some (mkRawNatLit 0), none]
   if isZero then
     let elem := mkApp4 (mkConst ``List.getD [.zero])
       (mkApp (mkConst ``BitVec) wLit) ws (mkNatLit 0) zeroBv

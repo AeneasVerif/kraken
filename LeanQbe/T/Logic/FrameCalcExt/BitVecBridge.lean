@@ -260,15 +260,14 @@ private def bvToIntLitProc : Simp.Simproc := fun e => do
   let bvE ← whnf (e.getArg! 1)
   let some ⟨_, wBv⟩ ← Meta.getBitVecValue? bvE | return .continue
   let z : Int := wBv.toInt
+  let mkIntNat (n : Nat) : Lean.Expr :=
+    let nE := mkRawNatLit n
+    mkApp3 (mkConst ``OfNat.ofNat [.zero]) (mkConst ``Int) nE (mkApp (mkConst ``instOfNat) nE)
   let zE : Lean.Expr :=
-    if z ≥ 0 then mkNatLit z.toNat |> fun nE =>
-      mkApp3 (mkConst ``OfNat.ofNat [.zero]) (mkConst ``Int) nE
-        (mkApp (mkConst ``instOfNat) nE)
+    if z ≥ 0 then mkIntNat z.toNat
     else
-      let pos := mkNatLit (-z).toNat |> fun nE =>
-        mkApp3 (mkConst ``OfNat.ofNat [.zero]) (mkConst ``Int) nE
-          (mkApp (mkConst ``instOfNat) nE)
-      mkApp3 (mkConst ``Neg.neg [.zero]) (mkConst ``Int) (mkConst ``Int.instNegInt) pos
+      mkApp3 (mkConst ``Neg.neg [.zero]) (mkConst ``Int) (mkConst ``Int.instNegInt)
+        (mkIntNat (-z).toNat)
   let pf ← mkExpectedTypeHint (← mkEqRefl zE) (← mkEq e zE)
   return .done { expr := zE, proof? := some pf }
 

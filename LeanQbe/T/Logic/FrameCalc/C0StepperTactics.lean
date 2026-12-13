@@ -141,7 +141,7 @@ private def decodeBytesWordLoad? (memE addr w : Expr) (n : Nat) (isFloat : Bool)
       else (inner, none)
     if n == 1 && FC.natLit? w == some 8 then
       let offE := off?.getD (mkNatLit 0)
-      let u8Zero ← mkAppOptM ``OfNat.ofNat #[some (mkConst ``UInt8), some (mkNatLit 0), none]
+      let u8Zero ← mkAppOptM ``OfNat.ofNat #[some (mkConst ``UInt8), some (mkRawNatLit 0), none]
       let getDE := mkApp4 (mkConst ``List.getD [.zero]) (mkConst ``UInt8) rawBs offE u8Zero
       let v := mkApp (mkConst ``UInt8.toBitVec) getDE
       let hl := match off? with

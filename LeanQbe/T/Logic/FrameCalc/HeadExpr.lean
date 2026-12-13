@@ -306,10 +306,7 @@ def mkRefl0 (ty x : Lean.Expr) : Lean.Expr :=
   Lean.mkApp2 (Lean.mkConst ``Eq.refl [Level.succ Level.zero]) ty x
 def mkBvTy (n : Lean.Expr) : Lean.Expr := Lean.mkApp (Lean.mkConst ``BitVec) n
 def mkValTy (t : Lean.Expr) : Lean.Expr := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Val) t
-def mkOfNatLit (n : Nat) : Lean.Expr :=
-  let lit := mkNatLit n
-  Lean.mkApp3 (Lean.mkConst ``OfNat.ofNat [Level.zero]) (Lean.mkConst ``Nat) lit
-    (Lean.mkApp (Lean.mkConst ``instOfNatNat) lit)
+def mkOfNatLit (n : Nat) : Lean.Expr := mkNatLit n
 def mkBvLit (w v : Nat) : Lean.Expr :=
   Lean.mkApp2 (Lean.mkConst ``BitVec.ofNat) (mkOfNatLit w) (mkOfNatLit v)
 
