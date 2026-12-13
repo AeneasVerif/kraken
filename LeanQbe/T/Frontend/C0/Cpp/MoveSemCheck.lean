@@ -61,7 +61,7 @@ private def restoreShadowedGotoAliasMap (outerAm : MoveAliasMap)
 private def collapseGotoLabelAliases (prev : Std.HashMap String MoveAliasMap)
     (gotos : Std.HashMap String (List MoveAliasMap)) : Std.HashMap String MoveAliasMap := Id.run do
   let mut out := prev
-  for (lbl, ams) in gotos.toList do
+  for (lbl, ams) in gotos do
     match ams with
     | [] => pure ()
     | h :: tl =>
@@ -72,11 +72,13 @@ private def collapseGotoLabelAliases (prev : Std.HashMap String MoveAliasMap)
       out := out.insert lbl next
   return out
 
-private def labelAliasMapEq (a b : Std.HashMap String MoveAliasMap) : Bool :=
-  a.size == b.size && a.toList.all fun (k, va) =>
+private def labelAliasMapEq (a b : Std.HashMap String MoveAliasMap) : Bool := Id.run do
+  if a.size != b.size then return false
+  for (k, va) in a do
     match b.get? k with
-    | some vb => moveAliasMapEq va vb
-    | none => false
+    | some vb => if !moveAliasMapEq va vb then return false
+    | none => return false
+  return true
 
 private def restoreNewExitAliases (outerAm : MoveAliasMap) (prevLen : Nat)
     (after : List MoveAliasMap) (snap : MoveEnv) : List MoveAliasMap :=
@@ -1155,12 +1157,19 @@ mutual
             | none => none
         pure (condExit?, condExitAm?, c1.breakEnvs, c1.breakAliases, back?, backAm?,
           gotosOut, gotoAmsOut)
+    let mergeOptEnvList (acc : Option MoveEnv) (es : List MoveEnv) : Option MoveEnv :=
+      es.foldl (fun a e => mergeOptMoveEnv a (some e)) acc
+    let mergeOptAmList (acc : Option MoveAliasMap) (ams : List MoveAliasMap) :
+        Option MoveAliasMap :=
+      ams.foldl (fun a m => mergeOptMoveAliasMap a (some m)) acc
     let (condExit1?, condExitAm1?, brkEnvs1, brkAms1, back1?, backAm1?, gotos1, gotoAms1) ←
       runOnce env0 reach0 ctx.aliasMap ctx.outGotoEnvs ctx.outGotoAliases
-    let (headerEnv, condExitOut?, condExitAmsOut, brkEnvsOut, brkAmsOut, gotosOut, gotoAmsOut) ←
+    let (headerEnv, exitEnvOut?, exitAmOut?, gotosOut, gotoAmsOut) ←
       match back1? with
       | none =>
-        pure (env0, condExit1?, condExitAm1?.toList, brkEnvs1, brkAms1, gotos1, gotoAms1)
+        let exitEnv? := mergeOptEnvList condExit1? brkEnvs1
+        let exitAm? := mergeOptAmList condExitAm1? brkAms1
+        pure (env0, exitEnv?, exitAm?, gotos1, gotoAms1)
       | some b1 => do
         let mut hdr :=
           if reach0 then mergeMoveEnvs env0 (restrictMoveEnv env0 b1)
@@ -1168,10 +1177,8 @@ mutual
         let mut hdrAm := match backAm1? with
           | some am1 => mergeMoveAliasMaps ctx.aliasMap am1
           | none => ctx.aliasMap
-        let mut accCondExit? := condExit1?
-        let mut accCondExitAms := condExitAm1?.toList
-        let mut accBrkEnvs := brkEnvs1
-        let mut accBrkAms := brkAms1
+        let mut accExitEnv? := mergeOptEnvList condExit1? brkEnvs1
+        let mut accExitAm? := mergeOptAmList condExitAm1? brkAms1
         let mut accGotos := gotos1
         let mut accGotoAms := gotoAms1
         let maxIters := (env0.size + ctx.localTys.size) * 2 + 16
@@ -1179,10 +1186,8 @@ mutual
         for _ in [:maxIters] do
           let (ce?, ceAm?, brk, brkAms, back?, backAm?, gOut, gaOut) ←
             runOnce hdr true hdrAm accGotos accGotoAms
-          accCondExit? := mergeOptMoveEnv accCondExit? ce?
-          accCondExitAms := accCondExitAms ++ ceAm?.toList
-          accBrkEnvs := accBrkEnvs ++ brk
-          accBrkAms := accBrkAms ++ brkAms
+          accExitEnv? := mergeOptEnvList (mergeOptMoveEnv accExitEnv? ce?) brk
+          accExitAm? := mergeOptAmList (mergeOptMoveAliasMap accExitAm? ceAm?) brkAms
           accGotos := gOut
           accGotoAms := gaOut
           match back? with
@@ -1203,15 +1208,11 @@ mutual
             hdrAm := nextAm
         if !converged then
           throw "move analysis loop fixpoint did not converge"
-        pure (hdr, accCondExit?, accCondExitAms, accBrkEnvs, accBrkAms, accGotos, accGotoAms)
-    let exitEnvs : List MoveEnv := condExitOut?.toList ++ brkEnvsOut
-    let exitAms : List MoveAliasMap := condExitAmsOut ++ brkAmsOut
-    let outAm := mergeAliasList ctx.aliasMap exitAms
-    match exitEnvs with
-    | [] => pure (restrictMoveEnv env0 headerEnv, false, gotosOut, gotoAmsOut, outAm)
-    | h :: tl =>
-      let merged := tl.foldl mergeMoveEnvs h
-      pure (restrictMoveEnv env0 merged, true, gotosOut, gotoAmsOut, outAm)
+        pure (hdr, accExitEnv?, accExitAm?, accGotos, accGotoAms)
+    let outAm := exitAmOut?.getD ctx.aliasMap
+    match exitEnvOut? with
+    | none => pure (restrictMoveEnv env0 headerEnv, false, gotosOut, gotoAmsOut, outAm)
+    | some merged => pure (restrictMoveEnv env0 merged, true, gotosOut, gotoAmsOut, outAm)
 
   private partial def checkMoveStmt (ctx : MoveCheckCtx) (env : MoveEnv) (reach : Bool)
       (s : CppStmt) : Except String (MoveCheckCtx × MoveEnv × Bool) := do
