@@ -292,7 +292,74 @@ private def r123NegCases : List (String × Bool) := [
       s.a.b.c.d.p = (uint32_t *)kArr;
       write_deep(s);
       return kArr[0];
-    }" "to mutating call 'write_deep'")
+    }" "to mutating call 'write_deep'"),
+  ("R125 P0 set_deep(&s, kArr) + write_sub(s.a.b) loop prefix bypass", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void set_deep(struct L1 * out, uint32_t * q) {
+      out->a.b.c.d.p = q;
+    }
+    static void write_sub(struct L3 x) {
+      if (x.c.d.p != 0) {
+        *(x.c.d.p) = 99u;
+      }
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_sub(s.a.b);
+        set_deep(&s, (uint32_t *)kArr);
+      }
+      return kArr[0];
+    }" "to mutating call 'write_sub'"),
+  ("R125 P0 make_L1(kArr) + write_sub(s.a.b) prefix bypass", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static struct L1 make_L1(uint32_t * q) {
+      struct L1 s = { 0 };
+      s.a.b.c.d.p = q;
+      return s;
+    }
+    static void write_sub(struct L3 x) {
+      if (x.c.d.p != 0) {
+        *(x.c.d.p) = 99u;
+      }
+    }
+    uint32_t bad(void) {
+      struct L1 s = make_L1((uint32_t *)kArr);
+      for (uint32_t i = 0u; i < 2u; i = i + 1u) {
+        write_sub(s.a.b);
+      }
+      return kArr[0];
+    }" "to mutating call 'write_sub'"),
+  ("R125 P0 set_deep(&s, kArr) + **(&s.a.b.c.d.p) prefix bypass", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint64_t tag; uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void set_deep(struct L1 * out, uint32_t * q) {
+      out->a.b.c.d.p = q;
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      set_deep(&s, (uint32_t *)kArr);
+      uint32_t ** pp = &(s.a.b.c.d.p);
+      **pp = 99u;
+      return kArr[0];
+    }")
 ]
 
 private def r123PosSrc : String := "
@@ -353,6 +420,31 @@ private def r123PosSrc : String := "
       (uint64_t)loc3 + (uint64_t)n1.val + (uint64_t)n2.val;
   }"
 
+private def r125PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct L5 { uint32_t * p; };
+  struct L4 { struct L5 d; uint32_t * w; };
+  struct L3 { struct L4 c; };
+  struct L2 { struct L3 b; };
+  struct L1 { struct L2 a; };
+  static void set_deep(struct L1 * out, uint32_t * q) {
+    out->a.b.c.d.p = q;
+  }
+  static void write_sibling(struct L3 x) {
+    if (x.c.w != 0) {
+      *(x.c.w) = 42u;
+    }
+  }
+  uint64_t test_r125_pos_sibling(uint64_t x) {
+    uint32_t loc = (uint32_t)x;
+    struct L1 s = { 0 };
+    s.a.b.c.w = &loc;
+    set_deep(&s, (uint32_t *)kArr);
+    write_sibling(s.a.b);
+    return (uint64_t)(*(s.a.b.c.d.p)) + (uint64_t)loc;
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -364,6 +456,13 @@ private def r123PosSrc : String := "
       throw <| IO.userError s!"R123 positive mismatch: got {r}, expected 94"
   | .error e =>
     throw <| IO.userError s!"R123 positive failed: {e}"
+  match runC0Flat1 r125PosSiblingSrc "test_r125_pos_sibling" 7#64 with
+  | .ok r =>
+    -- *(s.a.b.c.d.p) = 10, loc = 42 => 52
+    if r != 52#64 then
+      throw <| IO.userError s!"R125 positive sibling mismatch: got {r}, expected 52"
+  | .error e =>
+    throw <| IO.userError s!"R125 positive sibling failed: {e}"
 
 end
 

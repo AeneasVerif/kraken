@@ -501,6 +501,17 @@ private def roKeySubfieldIsRo (st : RoCheckFnState) (key : String) : Bool :=
   st.roVars.contains key ||
   st.roVars.toList.any fun k => k.startsWith (key ++ ".")
 
+private def roKeyOrPrefixIsRo (st : RoCheckFnState) (key : String) : Bool :=
+  let rec go (pfx : String) : List String → Bool
+    | [] => false
+    | part :: rest =>
+      let cur := if pfx.isEmpty then part else s!"{pfx}.{part}"
+      st.roVars.contains cur || go cur rest
+  go "" (key.splitOn ".")
+
+private def roKeyDotCount (key : String) : Nat :=
+  (key.splitOn ".").length - 1
+
 mutual
   private partial def roAddrOfIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState) : Expr → Bool
@@ -527,8 +538,8 @@ mutual
         let k := roAppendFieldSuffix ctx st.varTys sk flds
         let kCap := roAppendFieldSuffix ctx st.varTys sk (roCapFlds flds)
         let hit (c : String) :=
-          ctx.roSyms.contains c ||
-          if flds.length ≥ 4 then roKeySubfieldIsRo st c else st.roVars.contains c
+          ctx.roSyms.contains c || roKeyOrPrefixIsRo st c ||
+          (if flds.length ≥ 4 || roKeyDotCount c ≥ 4 then roKeySubfieldIsRo st c else false)
         hit k || hit kCap) ||
       match e with
       | .cast _ sub => roExprFieldIsRo ctx roRet fnSums st sub flds
@@ -554,7 +565,7 @@ mutual
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState) (e : Expr) : Bool :=
     roExprIsRo ctx roRet fnSums st e ||
     (roExprAddrTargets ctx st fnSums e).any fun k =>
-      ctx.roSyms.contains k || roKeySubfieldIsRo st k
+      ctx.roSyms.contains k || roKeyOrPrefixIsRo st k || roKeySubfieldIsRo st k
 
   private partial def roExprAddrFieldContentIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState)
@@ -562,7 +573,10 @@ mutual
     roExprIsRo ctx roRet fnSums st ptrE ||
     (roExprAddrTargets ctx st fnSums ptrE).any fun tgt =>
       let k := roAppendFieldSuffix ctx st.varTys tgt flds
-      ctx.roSyms.contains k || roKeySubfieldIsRo st k
+      let kCap := roAppendFieldSuffix ctx st.varTys tgt (roCapFlds flds)
+      let hit (c : String) :=
+        ctx.roSyms.contains c || roKeyOrPrefixIsRo st c || roKeySubfieldIsRo st c
+      hit k || hit kCap
 
   private partial def roExprIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState) : Expr → Bool
@@ -572,8 +586,8 @@ mutual
     | .unary .addrOf sub => roAddrOfIsRo ctx roRet fnSums st sub
     | e@(.unary .deref sub) =>
       let checkKey (v : String) : Bool :=
-        ctx.roSyms.contains v ||
-        (if roExprIsStructVal ctx st e then st.roVars.contains v else roKeySubfieldIsRo st v)
+        ctx.roSyms.contains v || roKeyOrPrefixIsRo st v ||
+        (if roExprIsStructVal ctx st e then false else roKeySubfieldIsRo st v)
       roExprIsRo ctx roRet fnSums st sub ||
       (roExprAddrTargets ctx st fnSums sub).any checkKey
     | .unary _ e => roExprIsRo ctx roRet fnSums st e
@@ -589,25 +603,25 @@ mutual
       else
         match roFieldKeyOfExpr ctx st e with
         | some key =>
-          st.roVars.contains key || roExprIsRo ctx roRet fnSums st base
+          roKeyOrPrefixIsRo st key || roExprIsRo ctx roRet fnSums st base
         | none =>
           let keys := roAddrOfBaseTargets ctx st fnSums e
           let baseKeys := roAddrOfBaseTargets ctx st fnSums base
           let (root, chain) := collectFieldChain base [fld]
           roExprIsRo ctx roRet fnSums st base ||
           roExprFieldIsRo ctx roRet fnSums st root chain ||
-          keys.any (fun k => ctx.roSyms.contains k || st.roVars.contains k) ||
-          baseKeys.any (fun bk => ctx.roSyms.contains bk || st.roVars.contains bk)
+          keys.any (fun k => ctx.roSyms.contains k || roKeyOrPrefixIsRo st k) ||
+          baseKeys.any (fun bk => ctx.roSyms.contains bk || roKeyOrPrefixIsRo st bk)
     | .arrow base fld =>
       let isUA := roBaseExprIsUnionOrArr ctx st base true
       roExprIsRo ctx roRet fnSums st base ||
       (roExprAddrTargets ctx st fnSums base).any fun v =>
         let key := roAppendFieldKey ctx st.varTys v fld isUA
-        ctx.roSyms.contains v || st.roVars.contains v || st.roVars.contains key
+        ctx.roSyms.contains v || roKeyOrPrefixIsRo st v || roKeyOrPrefixIsRo st key
     | e@(.index arr _) =>
       let checkKey (k : String) : Bool :=
-        ctx.roSyms.contains k ||
-        (if roExprIsStructVal ctx st e then st.roVars.contains k else roKeySubfieldIsRo st k)
+        ctx.roSyms.contains k || roKeyOrPrefixIsRo st k ||
+        (if roExprIsStructVal ctx st e then false else roKeySubfieldIsRo st k)
       roExprIsRo ctx roRet fnSums st arr ||
       (match roInferExprType? ctx st arr false with
        | some ty =>
@@ -1062,7 +1076,7 @@ private partial def roCollectStructExprTaint (ctx : RoCheckCtx) (roRet : Std.Has
   let mut roPaths : List (List String) := []
   let mut paramPaths : List (List String × Nat × List String) := []
   for sk in roExprStructKeys ctx st fnSums e do
-    if ctx.roSyms.contains sk || st.roVars.contains sk then
+    if ctx.roSyms.contains sk || roKeyOrPrefixIsRo st sk then
       roPaths := [] :: roPaths
     let pfx := sk ++ "."
     for k in st.roVars.toList do
@@ -1282,9 +1296,12 @@ private def roExprSegsIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
   | [] => roExprIsRo ctx roRet fnSums st e
   | [flds] => roExprFieldIsRo ctx roRet fnSums st e flds
   | _ =>
+    let lastCapped := (segs.getLastD []).length ≥ 4
     roExprIsRo ctx roRet fnSums st e ||
     let (ks, _) := roResolveSegsTargets ctx st fnSums e segs
-    ks.any fun k => ctx.roSyms.contains k || st.roVars.contains k
+    ks.any fun k =>
+      ctx.roSyms.contains k || roKeyOrPrefixIsRo st k ||
+      (if lastCapped || roKeyDotCount k ≥ 4 then roKeySubfieldIsRo st k else false)
 
 private def roPathsHaveReached (ctx : RoCheckCtx) (ps : List RoParamPath) : Bool :=
   ps.any fun p => !p.pendingAddr && ctx.roParamReached.contains (ctx.curFn, p.paramIdx)
@@ -1303,7 +1320,7 @@ private def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
     work := rest
     if !visited.contains k then
       visited := visited.insert k
-      if ctx.roSyms.contains k || roKeySubfieldIsRo st k then
+      if ctx.roSyms.contains k || roKeyOrPrefixIsRo st k || roKeySubfieldIsRo st k then
         return true
       let pfx := k ++ "."
       for (ak, pSet) in st.paramAliases.toList do
@@ -1402,7 +1419,7 @@ private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
     if let some a := args[i]? then
       let valBad := !flds.isEmpty && roExprIsStructVal ctx cur a &&
         (roFieldValueExprTargets ctx cur fnSums a flds).1.any fun k =>
-          ctx.roSyms.contains k || roKeySubfieldIsRo cur k
+          ctx.roSyms.contains k || roKeyOrPrefixIsRo cur k || roKeySubfieldIsRo cur k
       if roExprAddrFieldContentIsRo ctx roRet fnSums cur a flds || valBad then
         throw s!"cannot pass read-only .rodata pointer contents to mutating call '{disp}'"
       let aPaths := (roExprParamPaths ctx cur fnSums a).toList
