@@ -458,11 +458,63 @@ private theorem test_copyXor_wp_x64_exists_returns :
   jitWpX64EmitX64_exists_returns (Nat.le_max_left _ _)
     (by rw [test_copyXor_len]; decide)
 
+private theorem test_copyXor_runSafe :
+    runSafeLqb0 (JitCommon.encodeBytesU8 (modWireBytes progCopyXor))
+      (JitCommon.encodeBytesU8 sampleInBs) 8 (2 ^ 6) = .ok (4, sampleOutBuf) := by
+  rw [test_copyXor_enc]; rfl
+
+private theorem test_copyXor_safe :
+    CallSafe (JitCommon.encodeBytesU8 (modWireBytes progCopyXor))
+      (JitCommon.encodeBytesU8 sampleInBs) 8 :=
+  (runSafeLqb0_complete test_copyXor_runSafe).toSafe
+
+private theorem test_copyXor_emitC0X64_wp_evalFuelFree
+    {outCap workWords : Nat} {emitObs jitObs : NativeObs}
+    (hws : requiredWpWorkWords (modWireBytes progCopyXor).length ≤ workWords)
+    (hfit : (modWireBytes progCopyXor).length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hEmit : jitWpX64EmitX64Img.Returns Amd64.Native.byteSem "jitwpx64_emit"
+      (jitWpX64EmitAbi outCap workWords) #[modWireBytes progCopyXor] emitObs)
+    (hrc : emitObs.rc.toNat = emitStatusOk)
+    (hJit : (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+      Amd64.Native.byteSem jitWpEntrySym
+      (jitWpAbi sampleInBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen 8
+        (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+      #[sampleInBs] jitObs) :
+    decodeJitWpOk sampleInBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      (4, sampleOutBuf) := by
+  have h1 := emitC0X64_wp_compiled_returns_eq_evalFuelFree hws hfit hEmit hrc test_copyXor_safe hJit
+  rw [evalFuelFree_eq_of_runSafe (e := 6) test_copyXor_runSafe] at h1
+  exact h1
+
+/-- Closed hypothesis-free two-stage native-to-native SysV x86-64 witness on `progCopyXor`. -/
+private theorem test_copyXor_emitC0X64_wp_two_stage_witness :
+    ∃ emitObs jitObs : NativeObs,
+      jitWpX64EmitX64Img.Returns Amd64.Native.byteSem "jitwpx64_emit"
+        (jitWpX64EmitAbi 8192 (requiredWpWorkWords (modWireBytes progCopyXor).length))
+        #[modWireBytes progCopyXor] emitObs ∧
+      emitObs.rc.toNat = emitStatusOk ∧
+      (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+        Amd64.Native.byteSem jitWpEntrySym
+        (jitWpAbi sampleInBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen 8
+          (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+        #[sampleInBs] jitObs ∧
+      decodeJitWpOk sampleInBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+        (4, sampleOutBuf) := by
+  obtain ⟨emitObs, jitObs, hEmit, hrc, hJit, hEq⟩ :=
+    emitC0X64_wp_two_stage_exists test_copyXor_dec test_copyXor_safe
+      (by decide : wpTotalX64Bytes progCopyXor < wpMaxBytes)
+      (by decide : wpTotalX64Bytes progCopyXor ≤ 8192)
+      (Nat.le_refl _) (by rw [test_copyXor_len]; decide)
+  rw [evalFuelFree_eq_of_runSafe (e := 6) test_copyXor_runSafe] at hEq
+  exact ⟨emitObs, jitObs, hEmit, hrc, hJit, hEq⟩
+
 private theorem test_std3_bundle : True :=
   let _ := @jitWpX64EmitCert
   let _ := @test_copyXor_wp_x64_meta
   let _ := @test_copyXor_wp_x64_complete
   let _ := @test_copyXor_wp_x64_exists_returns
+  let _ := @test_copyXor_emitC0X64_wp_evalFuelFree
+  let _ := @test_copyXor_emitC0X64_wp_two_stage_witness
   let _ := @runJitWpX64EmitQbe_sound
   True.intro
 

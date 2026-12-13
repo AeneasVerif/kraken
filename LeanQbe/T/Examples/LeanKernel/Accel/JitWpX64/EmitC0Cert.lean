@@ -8,6 +8,7 @@ public import LeanQbe.T.Amd64.Native.Realize
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Bridge
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0X64Real
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.Cert
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -23,9 +24,15 @@ zero-SFI, zero-fuel C0 emitter `jitWpX64EmitUnit` (`jitWpX64EmitX64Real` / `jitW
 2. Specialized SysV x86-64 `Amd64.Native.byteSem` certificates (`jitWpX64EmitX64_sound`,
    `jitWpX64EmitX64_meta`, `jitWpX64EmitX64_complete`, `jitWpX64EmitX64_exists_returns`,
    `jitWpX64EmitX64_consistent`).
-3. Computable machine-free `FlatInterp` runners (`runJitWpX64EmitQbe`, `runJitWpX64EmitQbeBA`)
+3. Closed two-stage native-to-native Mode-V x86-64 composition
+   (`jitWpX64Emit_realized_wp_compiled_returns_eq_evalFuelFree`,
+   `emitC0X64_wp_compiled_returns_eq_evalFuelFree`, `emitC0X64_wp_two_stage_exists`):
+   running the realized x86-64 Mode-V C0 emitter on `progBs` and then running the emitted
+   zero-SFI x86-64 machine bytes under `Amd64.Native.byteSem` on any `CallSafe` `(inBs, scrLen)`
+   returns `evalFuelFree` bit-for-bit!
+4. Computable machine-free `FlatInterp` runners (`runJitWpX64EmitQbe`, `runJitWpX64EmitQbeBA`)
    with soundness theorems.
-4. Closed `JitWpX64EmitCert` bundle, witness `jitWpX64EmitCert`, and single-pass `#assert_std3`.
+5. Closed `JitWpX64EmitCert` bundle, witness `jitWpX64EmitCert`, and single-pass `#assert_std3`.
 -/
 
 set_option autoImplicit false
@@ -188,7 +195,108 @@ public theorem jitWpX64EmitX64_consistent
         (jitWpX64EmitDom outCap workWords) (fun _ _ => False) :=
   jitWpX64Emit_realized_consistent jitWpX64EmitX64Real List.mem_cons_self hw4 hfit
 
-/-! ## 4. Computable Machine-Free QBE Execution (`runJitWpX64EmitQbe`) -/
+/-! ## 4. Closed Two-Stage Mode-V Native-to-Native `evalFuelFree` Composition -/
+
+/-- **Arch-Parametric Realized Two-Stage Mode-V Composition (`<= std3`, zero SFI, zero fuel)**:
+whenever ANY realized C0 emitter `R : Realization sem jitWpX64EmitUnit` returns `emitStatusOk` on
+`progBs` and `CallSafe` holds on `(inBs, scrLen)`, running the C0-emitted zero-SFI x86-64 machine
+bytes under `Amd64.Native.byteSem` at `(meta_.effOutLen, meta_.effMaxDepth)` agrees bit-for-bit
+with `evalFuelFree`! -/
+public theorem jitWpX64Emit_realized_wp_compiled_returns_eq_evalFuelFree
+    {sem : NativeSem} (R : Realization sem jitWpX64EmitUnit) (hexp : "jitwpx64_emit" ∈ R.exports)
+    {progBs inBs : List UInt8} {outCap workWords scrLen : Nat}
+    {emitObs jitObs : NativeObs}
+    (hws : requiredWpWorkWords progBs.length ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hEmit : R.image.Returns sem "jitwpx64_emit"
+      (jitWpX64EmitAbi outCap workWords) #[progBs] emitObs)
+    (hrc : emitObs.rc.toNat = emitStatusOk)
+    (hsafe : CallSafe (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen)
+    (hJit : (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+      Amd64.Native.byteSem jitWpEntrySym
+      (jitWpAbi inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen scrLen
+        (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+      #[inBs] jitObs) :
+    decodeJitWpOk inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      evalFuelFree (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen
+        ((callSafe_iff_exists_pow2_ok _ _ _).mp hsafe) := by
+  have hrel := jitWpX64Emit_realized_meta R hexp hws hfit hEmit
+  exact jitWpX64Backend.emitC0_wp_returns_eq_evalFuelFree hrel hrc hsafe hJit
+
+/-- **Closed SysV x86-64 Native-to-Native Two-Stage Mode-V Theorem (`<= std3`)**:
+running the realized SysV x86-64 C0 emitter `jitWpX64EmitX64Img` under `Amd64.Native.byteSem` on
+`progBs` and then running its C0-emitted zero-SFI x86-64 machine bytes directly under
+`Amd64.Native.byteSem` on any `CallSafe` `(inBs, scrLen)` returns `evalFuelFree` bit-for-bit! -/
+public theorem emitC0X64_wp_compiled_returns_eq_evalFuelFree
+    {progBs inBs : List UInt8} {outCap workWords scrLen : Nat}
+    {emitObs jitObs : NativeObs}
+    (hws : requiredWpWorkWords progBs.length ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hEmit : jitWpX64EmitX64Img.Returns Amd64.Native.byteSem "jitwpx64_emit"
+      (jitWpX64EmitAbi outCap workWords) #[progBs] emitObs)
+    (hrc : emitObs.rc.toNat = emitStatusOk)
+    (hsafe : CallSafe (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen)
+    (hJit : (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+      Amd64.Native.byteSem jitWpEntrySym
+      (jitWpAbi inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen scrLen
+        (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+      #[inBs] jitObs) :
+    decodeJitWpOk inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      evalFuelFree (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen
+        ((callSafe_iff_exists_pow2_ok _ _ _).mp hsafe) :=
+  jitWpX64Emit_realized_wp_compiled_returns_eq_evalFuelFree jitWpX64EmitX64Real
+    List.mem_cons_self hws hfit hEmit hrc hsafe hJit
+
+/-- **Closed End-to-End Two-Stage Totality & Soundness Witness (`<= std3`)**:
+for any `CallSafe` module `m` fitting within `outCap` and `wpMaxBytes`, there EXIST BOTH a
+Stage-1 `Amd64.Native.byteSem` run `emitObs` of `jitWpX64EmitX64Img` (`rc = 0`) AND a Stage-2
+`Amd64.Native.byteSem` run `jitObs` of the C0-emitted zero-SFI x86-64 bytes whose decoded output
+agrees bit-for-bit with `evalFuelFree`! -/
+public theorem emitC0X64_wp_two_stage_exists
+    {progBs inBs : List UInt8} {m : FlatMod0} {outCap workWords scrLen : Nat}
+    (hdec : decodeMod0 (JitCommon.encodeBytesU8 progBs) = some m)
+    (hsafe : CallSafe (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen)
+    (hfits : wpTotalX64Bytes m < wpMaxBytes)
+    (hcap : wpTotalX64Bytes m ≤ outCap)
+    (hws : requiredWpWorkWords progBs.length ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes) :
+    ∃ emitObs jitObs : NativeObs,
+      jitWpX64EmitX64Img.Returns Amd64.Native.byteSem "jitwpx64_emit"
+        (jitWpX64EmitAbi outCap workWords) #[progBs] emitObs ∧
+      emitObs.rc.toNat = emitStatusOk ∧
+      (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+        Amd64.Native.byteSem jitWpEntrySym
+        (jitWpAbi inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen scrLen
+          (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+        #[inBs] jitObs ∧
+      decodeJitWpOk inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+        evalFuelFree (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen
+          ((callSafe_iff_exists_pow2_ok _ _ _).mp hsafe) := by
+  have hw4 : 4 ≤ workWords := Nat.le_trans (Nat.le_max_left _ _) hws
+  obtain ⟨m', hdec', hmod⟩ := hsafe
+  have hmEq : m' = m := Option.some.inj (hdec'.symm.trans hdec)
+  subst hmEq
+  have hhdr : headerOk m' = true := (jitWpDom_of_modCallSpec hmod).1
+  obtain ⟨img, hcomp⟩ := jitWpX64Backend.compile_ok hhdr hfits
+  have hsz : img.text.size = wpTotalX64Bytes m' := (jitWpCompileMod_ok_text_eq hcomp).2.2.2
+  obtain ⟨emitObs, hEmit, -, -⟩ := jitWpX64EmitX64_exists_returns hw4 hfit
+  obtain ⟨hrc, hmeta, htake⟩ :=
+    jitWpX64EmitX64_complete hws hfit hEmit hdec hcomp (hsz ▸ hcap)
+  have hImgEq : jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs) = img := by
+    unfold jitWpX64EmitEmittedBytes
+    rw [hmeta]; dsimp only; rw [htake]
+    exact (jitWpX64Backend.compileMod_shape hcomp).symm
+  obtain ⟨jitObs, hJit0, -⟩ := jitWpX64Backend.exists_returns hcomp hmod
+  have hJit : (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+      Amd64.Native.byteSem jitWpEntrySym
+      (jitWpAbi inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen scrLen
+        (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+      #[inBs] jitObs := by
+    rw [hImgEq, hmeta]; exact hJit0
+  exact ⟨emitObs, jitObs, hEmit, hrc, hJit,
+    emitC0X64_wp_compiled_returns_eq_evalFuelFree hws hfit hEmit hrc ⟨m', hdec, hmod⟩ hJit⟩
+
+/-! ## 5. Computable Machine-Free QBE Execution (`runJitWpX64EmitQbe`) -/
 
 @[expose] public def runJitWpX64EmitQbe (progBs : List UInt8)
     (outCap workWords qbeFuel : Nat) : InterpCallResult :=
@@ -221,7 +329,7 @@ public theorem runJitWpX64EmitQbeBA_sound {progBs : List UInt8}
   rw [interpFlatCallBA_eq_interpFlatCall] at hrun
   exact runJitWpX64EmitQbe_sound hw4 hfit hrun
 
-/-! ## 5. Closed `JitWpX64EmitCert` Bundle & Single-Pass `#assert_std3` Audit -/
+/-! ## 6. Closed `JitWpX64EmitCert` Bundle & Single-Pass `#assert_std3` Audit -/
 
 public structure JitWpX64EmitCert : Prop where
   mod_ok : LeanQbe.T.ModuleOk jitWpX64EmitEnv jitWpX64Emit_module
@@ -257,6 +365,22 @@ public structure JitWpX64EmitCert : Prop where
     obs.rc.toNat = emitStatusOk ∧
     decodeWpEmitMeta obs.outs[1]! = ⟨img.text.size, m.outLen, m.maxDepth, true⟩ ∧
     obs.outs[0]!.take img.text.size = img.text.toList
+  x64_two_stage_evalFuelFree : ∀ {progBs inBs : List UInt8} {outCap workWords scrLen : Nat}
+      {emitObs jitObs : NativeObs},
+    requiredWpWorkWords progBs.length ≤ workWords →
+    progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes →
+    jitWpX64EmitX64Img.Returns Amd64.Native.byteSem "jitwpx64_emit"
+      (jitWpX64EmitAbi outCap workWords) #[progBs] emitObs →
+    emitObs.rc.toNat = emitStatusOk →
+    (hsafe : CallSafe (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen) →
+    (jitWpX64EmitCodeImage (jitWpX64EmitEmittedBytes emitObs)).Returns
+      Amd64.Native.byteSem jitWpEntrySym
+      (jitWpAbi inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen scrLen
+        (decodeWpEmitMeta emitObs.outs[1]!).effMaxDepth)
+      #[inBs] jitObs →
+    decodeJitWpOk inBs.length (decodeWpEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      evalFuelFree (JitCommon.encodeBytesU8 progBs) (JitCommon.encodeBytesU8 inBs) scrLen
+        ((callSafe_iff_exists_pow2_ok _ _ _).mp hsafe)
 
 public theorem jitWpX64EmitCert : JitWpX64EmitCert where
   mod_ok := jitWpX64EmitMod_ok
@@ -266,9 +390,10 @@ public theorem jitWpX64EmitCert : JitWpX64EmitCert where
   x64_sound := jitWpX64EmitX64_sound
   x64_meta := jitWpX64EmitX64_meta
   x64_complete := jitWpX64EmitX64_complete
+  x64_two_stage_evalFuelFree := emitC0X64_wp_compiled_returns_eq_evalFuelFree
 
 /-- Single-pass `<= std3` audit bundle covering the staged cert, realized x86-64 image,
-`Realization`, and all Stage-T2 theorems in one closure scan. -/
+`Realization`, and all two-stage Mode-V theorems in one closure scan. -/
 private theorem jitWpX64Emit_std3_bundle : True :=
   let _ := @jitWpX64EmitX64SegCert
   let _ := @jitWpX64EmitX64Img
@@ -286,6 +411,9 @@ private theorem jitWpX64Emit_std3_bundle : True :=
   let _ := @jitWpX64EmitX64_complete
   let _ := @jitWpX64EmitX64_exists_returns
   let _ := @jitWpX64EmitX64_consistent
+  let _ := @jitWpX64Emit_realized_wp_compiled_returns_eq_evalFuelFree
+  let _ := @emitC0X64_wp_compiled_returns_eq_evalFuelFree
+  let _ := @emitC0X64_wp_two_stage_exists
   let _ := @runJitWpX64EmitQbe_sound
   let _ := @runJitWpX64EmitQbeBA_sound
   let _ := @jitWpX64EmitCert
