@@ -38,21 +38,16 @@ private theorem dec_pack2 (v0 v1 : UInt8) (sh0 sh1 : BitVec 32)
     (((v0.toBitVec &&& BitVec.ofNat 8 (2 ^ k0 - 1)) <<< sh0.toNat) |||
         (v1.toBitVec >>> sh1.toNat)) =
       (UInt8.ofNat ((v0.toNat % 2 ^ k0) * 2 ^ (8 - k0) + v1.toNat / 2 ^ sh1N)).toBitVec := by
+  have hv1Lt : v1.toNat < 2 ^ (8 - k0 + sh1N) := by
+    rw [Nat.pow_add]; exact Nat.lt_mul_of_div_lt hv1B (Nat.two_pow_pos _)
   have hModLt : v0.toNat % 2 ^ k0 < 2 ^ k0 := Nat.mod_lt _ (Nat.two_pow_pos k0)
-  have hAndEq : v0.toNat &&& (2 ^ k0 - 1) = v0.toNat % 2 ^ k0 :=
-    Nat.and_two_pow_sub_one_eq_mod _ _
   have hPow256 : 2 ^ k0 * 2 ^ (8 - k0) = 256 := by
     rw [← Nat.pow_add, Nat.add_sub_of_le (by omega)]
-  have hMulLe : (v0.toNat % 2 ^ k0 + 1) * 2 ^ (8 - k0) ≤ 256 :=
-    hPow256 ▸ Nat.mul_le_mul_right (2 ^ (8 - k0)) hModLt
-  rw [Nat.add_mul, Nat.one_mul] at hMulLe
-  have hPowPos : 0 < 2 ^ (8 - k0) := Nat.two_pow_pos _
-  have hMaskLt : 2 ^ k0 - 1 < 256 :=
-    Nat.lt_of_lt_of_le (Nat.sub_lt (Nat.two_pow_pos k0) Nat.one_pos)
-      (Nat.pow_le_pow_right (n := 2) (by decide) (show k0 ≤ 8 by omega))
-  have hB : (v0.toNat &&& (2 ^ k0 - 1)) * 2 ^ (8 - k0) < 256 := by rw [hAndEq]; omega
+  have hMulLe := hPow256 ▸ Nat.mul_le_mul_right (2 ^ (8 - k0)) hModLt
+  rw [Nat.succ_mul] at hMulLe
+  have hPos : 0 < 2 ^ (8 - k0) := Nat.two_pow_pos _
   apply BitVec.eq_of_toNat_eq
-  rw [hsh0, hsh1, bv8_pack2_toNat v0 v1 (2 ^ k0 - 1) (8 - k0) sh1N hMaskLt hB hv1B, hAndEq]
+  rw [enc_pack2_toNat v0 v1 _ sh0 sh1 k0 (8 - k0) sh1N ⟨hk0.1, by omega⟩ hv1Lt rfl hsh0 hsh1]
   change _ = ((v0.toNat % 2 ^ k0) * 2 ^ (8 - k0) + v1.toNat / 2 ^ sh1N) % 256
   exact (Nat.mod_eq_of_lt (by omega)).symm
 
@@ -134,10 +129,6 @@ private theorem b32Dec_b4 (v6 v7 : UInt8) (hv7 : v7.toNat < 32) :
       (UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)).toBitVec := by
   simpa only [Nat.pow_zero, Nat.div_one] using
     dec_pack2 v6 v7 5#32 0#32 3 0 (by omega) rfl rfl (by change v7.toNat / 1 < 32; omega)
-
-private theorem ite_some_eq_some {c : Prop} [Decidable c] {α : Type} {x y : α} :
-    (if c then some x else none) = some y ↔ c ∧ x = y := by
-  by_cases hc : c <;> simp [hc]
 
 private theorem b64Dec2_match_elim {isUrl : Bool} {a0 a1 : UInt8} {out : List UInt8}
     (h : ((b64DecodeChar isUrl a0).bind fun v0 =>
@@ -901,7 +892,8 @@ private theorem radixDecodeCore_wp {retTy : HareTy}
           ∀ m', (sliceBytes dst (out ++ dbs.drop out.length) ⋆ (sliceBytes src sbs ⋆ R)) m' →
           Q (ValTagged.inj Member.here (BitVec.ofNat 64 out.length)) m'
     at hQ
-  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m := by rw [sep_swap2]; exact hm
+  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m :=
+    sep_swap2 (sliceBytes dst dbs) (sliceBytes src sbs) R ▸ hm
   have hSProps := sliceBytes_props_of_sep hmSrc
   have hDProps := sliceBytes_props_of_sep hm
   have hsLen : src.len.toNat = sbs.length := hSProps.2.1
@@ -1237,8 +1229,9 @@ private theorem radixDecodeTail_prelude_wp {retTy : HareTy}
         apply BitVec.eq_of_toNat_eq; rw [hOTNat, h0]; rfl
       · omega
     have hm'Src : (sliceBytes src sbs ⋆
-        (sliceBytes dst (full ++ dbs.drop (scaleOut * fbBV.toNat)) ⋆ R)) m' := by
-      rw [sep_swap2]; exact hm'
+        (sliceBytes dst (full ++ dbs.drop (scaleOut * fbBV.toNat)) ⋆ R)) m' :=
+      sep_swap2 (sliceBytes dst (full ++ dbs.drop (scaleOut * fbBV.toNat)))
+        (sliceBytes src sbs) R ▸ hm'
     have hEnd : ∀ mFin,
         (sliceBytes dst (out ++ dbs.drop out.length) ⋆ (sliceBytes src sbs ⋆ R)) mFin →
         Expr.Wp [] Q Qret A (Expr.mkTagged Member.here (.var outBV)) mFin := fun mFin hmFin =>
@@ -1311,12 +1304,9 @@ private theorem b64DecodeCore_tail_wp {retTy : HareTy}
     rcases hTailRest with rfl | ⟨ht2, v2, hv2, hTailRest2⟩
     · exact absurd hGt1 (by simp only [List.length_cons, List.length_nil]; omega)
     have hv2_64 : v2.toNat < 64 := (b64EncodeChar_decodeChar isUrl _ _ hv2).2
-    have hm1Src : (sliceBytes src sbs ⋆
-        (sliceBytes dst ((full ++ [b0]) ++ dbs.drop (3 * fbBV.toNat + 1)) ⋆ R)) m1 := by
-      rw [sep_swap2]; exact hm1'
     obtain ⟨hs2, hdv2⟩ := decIdx_spec hBSNat (by decide : (2#64 : BitVec 64).toNat = 2) ht2 hv2
-    refine wp_let (decValExpr_wp (b64DecodeChar isUrl) baseSrcBV 2#64 flags hDecSpec
-      hs2 hdv2 hm1Src ?_)
+    refine wp_let (decValDst_wp (b64DecodeChar isUrl) baseSrcBV 2#64 flags hDecSpec
+      hs2 hdv2 hm1' ?_)
     refine wp_let (u8Pack2Expr_wp v1.toBitVec 15#8 4#32 v2.toBitVec 2#32
       (by decide) (by decide) m1 ?_)
     let b1 := UInt8.ofNat ((v1.toNat % 16) * 16 + v2.toNat / 4)
@@ -1338,13 +1328,9 @@ private theorem b64DecodeCore_tail_wp {retTy : HareTy}
       rcases hTailRest2 with rfl | ⟨ht3, v3, hv3, rfl⟩
       · exact absurd hGt2 (by simp only [List.length_cons, List.length_nil]; omega)
       have hv3_64 : v3.toNat < 64 := (b64EncodeChar_decodeChar isUrl _ _ hv3).2
-      have hm2Src : (sliceBytes src sbs ⋆
-          (sliceBytes dst ((full ++ [b0, b1]) ++ dbs.drop (3 * fbBV.toNat + 2)) ⋆
-            R)) m2 := by
-        rw [sep_swap2]; exact hm2'
       obtain ⟨hs3, hdv3⟩ := decIdx_spec hBSNat (by decide : (3#64 : BitVec 64).toNat = 3) ht3 hv3
-      refine wp_let (decValExpr_wp (b64DecodeChar isUrl) baseSrcBV 3#64 flags hDecSpec
-        hs3 hdv3 hm2Src ?_)
+      refine wp_let (decValDst_wp (b64DecodeChar isUrl) baseSrcBV 3#64 flags hDecSpec
+        hs3 hdv3 hm2' ?_)
       refine wp_let (u8Pack2Expr_wp v2.toBitVec 3#8 6#32 v3.toBitVec 0#32
         (by decide) (by decide) m2 ?_)
       let b2 := UInt8.ofNat ((v2.toNat % 4) * 64 + v3.toNat)
@@ -1404,9 +1390,6 @@ private theorem b64DecodeCore_block_wp {outTy retTy : HareTy}
        letₕ di := (.var k <<ₕ u32 1#32) +ₕ .var k;
        (b64DecodeBlkExpr fDec dst src si di flags).seq tailExpr) m' := by
   unfold b64DecodeBlkExpr
-  have hm'Src : (sliceBytes src sbs ⋆
-      (sliceBytes dst (full.take (3 * k.toNat) ++ dbs.drop (3 * k.toNat)) ⋆ R)) m' := by
-    rw [sep_swap2]; exact hm'
   obtain ⟨hiS, hiF, v0, v1, v2, v3, hv0, hv1, hv2, hv3, he0, he1, he2⟩ :=
     b64DecodeFull_getBlock isUrl _ sbs full hBlk (i := k.toNat) hkLt
   have hv0_64 : v0.toNat < 64 := (b64EncodeChar_decodeChar isUrl _ _ hv0).2
@@ -1428,14 +1411,14 @@ private theorem b64DecodeCore_block_wp {outTy retTy : HareTy}
     have hIdx : siBV.toNat + (BitVec.ofNat 64 o).toNat = 4 * k.toNat + o := by
       rw [hsiNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     simpa only [hIdx] using hv
-  refine wp_let (decValExpr_wp (b64DecodeChar isUrl) siBV 0#64 flags hDecSpec
-    (hsIdx 0 (by decide)) (hdv 0 (by decide) hv0) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b64DecodeChar isUrl) siBV 1#64 flags hDecSpec
-    (hsIdx 1 (by decide)) (hdv 1 (by decide) hv1) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b64DecodeChar isUrl) siBV 2#64 flags hDecSpec
-    (hsIdx 2 (by decide)) (hdv 2 (by decide) hv2) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b64DecodeChar isUrl) siBV 3#64 flags hDecSpec
-    (hsIdx 3 (by decide)) (hdv 3 (by decide) hv3) hm'Src ?_)
+  refine wp_let (decValDst_wp (b64DecodeChar isUrl) siBV 0#64 flags hDecSpec
+    (hsIdx 0 (by decide)) (hdv 0 (by decide) hv0) hm' ?_)
+  refine wp_let (decValDst_wp (b64DecodeChar isUrl) siBV 1#64 flags hDecSpec
+    (hsIdx 1 (by decide)) (hdv 1 (by decide) hv1) hm' ?_)
+  refine wp_let (decValDst_wp (b64DecodeChar isUrl) siBV 2#64 flags hDecSpec
+    (hsIdx 2 (by decide)) (hdv 2 (by decide) hv2) hm' ?_)
+  refine wp_let (decValDst_wp (b64DecodeChar isUrl) siBV 3#64 flags hDecSpec
+    (hsIdx 3 (by decide)) (hdv 3 (by decide) hv3) hm' ?_)
   refine wp_let (u8Pack2Expr_wp v0.toBitVec 0x3f#8 2#32 v1.toBitVec 4#32
     (by decide) (by decide) m' ?_)
   refine wp_let (u8Pack2Expr_wp v1.toBitVec 15#8 4#32 v2.toBitVec 2#32
@@ -1445,35 +1428,11 @@ private theorem b64DecodeCore_block_wp {outTy retTy : HareTy}
   have hiF1 : 3 * k.toNat + 1 < full.length := by omega
   rw [b64Dec_b0 v0 v1 hv0_64 hv1_64, ← he0, b64Dec_b1 v1 v2 hv2_64, ← he1,
     b64Dec_b2 v2 v3 hv3_64, ← he2]
-  have hPrefLen : (full.take (3 * k.toNat)).length = 3 * k.toNat :=
-    List.length_take_of_le (by omega)
-  have hYsLen : 3 ≤ (dbs.drop (3 * k.toNat)).length := by rw [List.length_drop]; omega
-  have hTotLt : (full.take (3 * k.toNat)).length + (dbs.drop (3 * k.toNat)).length < 2 ^ 64 := by
-    rw [hPrefLen, List.length_drop]; omega
-  refine storeSeqExpr_wp
-    [(full[3 * k.toNat]'hiF0).toBitVec,
-     (full[3 * k.toNat + 1]'hiF1).toBitVec,
-     (full[3 * k.toNat + 2]'hiF).toBitVec]
-    0 (full.take (3 * k.toNat)) (dbs.drop (3 * k.toNat)) diBV m'
-    (by rw [hdiNat, hPrefLen, Nat.add_zero]) hYsLen hTotLt hm' ?_
-  intro m'' hm''
   have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add_one_toNat k (by omega) hdLt
-  have hDrop3 : (dbs.drop (3 * k.toNat)).drop 3 = dbs.drop (3 * (k + 1#64).toNat) := by
-    rw [list_drop_add, hk1, Nat.mul_add, Nat.mul_one]
-  have hPrefEq : full.take (3 * k.toNat) ++
-      [(full[3 * k.toNat]'hiF0).toBitVec,
-       (full[3 * k.toNat + 1]'hiF1).toBitVec,
-       (full[3 * k.toNat + 2]'hiF).toBitVec].map UInt8.ofBitVec =
-      full.take (3 * (k + 1#64).toNat) := by
-    rw [hk1, list_take_3_succ k.toNat full hiF]
-    simp only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec]
-  change (sliceBytes dst ((full.take (3 * k.toNat) ++
-    [(full[3 * k.toNat]'hiF0).toBitVec,
-     (full[3 * k.toNat + 1]'hiF1).toBitVec,
-     (full[3 * k.toNat + 2]'hiF).toBitVec].map UInt8.ofBitVec) ++
-    (dbs.drop (3 * k.toNat)).drop 3) ⋆ (sliceBytes src sbs ⋆ R)) m'' at hm''
-  rw [hDrop3, hPrefEq] at hm''
-  exact hPost m'' hm''
+  exact encode_blk_store_finish (Q' := fun _ m'' => Expr.Wp [] Q Qret A tailExpr m'') 3
+    [full[3 * k.toNat]'hiF0, full[3 * k.toNat + 1]'hiF1, full[3 * k.toNat + 2]'hiF]
+    diBV rfl hdiNat (List.length_take_of_le (by omega)) (by omega) hdLt
+    (list_take_3_succ k.toNat full hiF) hm' fun m'' hm'' => hPost m'' (hk1.symm ▸ hm'')
 
 public theorem b64DecodeCore_wp {retTy : HareTy}
     {fDec : FnSpec [.u8, .u8] .u16} {fVal : FnSpec [.slice .u8, .u8] .size} (flags : BitVec 8)
@@ -1658,15 +1617,12 @@ private theorem b32DecodeCore_tail34_wp {retTy : HareTy}
     · exact absurd hGt3 (by simp only [List.length_cons, List.length_nil]; omega)
     have hv5_32 : v5.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv5).2
     have hv6_32 : v6.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv6).2
-    have hm3Src : (sliceBytes src sbs ⋆
-        (sliceBytes dst ((full ++ [b0, b1, b2]) ++ dbs.drop (5 * fbBV.toNat + 3)) ⋆ R)) m3 := by
-      rw [sep_swap2]; exact hm3'
     obtain ⟨hs5, hdv5⟩ := decIdx_spec hBSNat (by decide : (5#64 : BitVec 64).toNat = 5) ht5 hv5
     obtain ⟨hs6, hdv6⟩ := decIdx_spec hBSNat (by decide : (6#64 : BitVec 64).toNat = 6) ht6 hv6
-    refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 5#64 flags hDecSpec
-      hs5 hdv5 hm3Src ?_)
-    refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 6#64 flags hDecSpec
-      hs6 hdv6 hm3Src ?_)
+    refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 5#64 flags hDecSpec
+      hs5 hdv5 hm3' ?_)
+    refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 6#64 flags hDecSpec
+      hs6 hdv6 hm3' ?_)
     refine wp_let (u8Pack3Expr_wp v4.toBitVec 1#8 7#32 v5.toBitVec 2#32 v6.toBitVec 3#32
       (by decide) (by decide) (by decide) m3 ?_)
     let b3 := UInt8.ofNat ((v4.toNat % 2) * 128 + v5.toNat * 4 + v6.toNat / 8)
@@ -1690,13 +1646,9 @@ private theorem b32DecodeCore_tail34_wp {retTy : HareTy}
       rcases hTailRest4 with rfl | ⟨ht7, v7, hv7, rfl⟩
       · exact absurd hGt4 (by simp only [List.length_cons, List.length_nil]; omega)
       have hv7_32 : v7.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv7).2
-      have hm4Src : (sliceBytes src sbs ⋆
-          (sliceBytes dst ((full ++ [b0, b1, b2, b3]) ++ dbs.drop (5 * fbBV.toNat + 4)) ⋆
-            R)) m4 := by
-        rw [sep_swap2]; exact hm4'
       obtain ⟨hs7, hdv7⟩ := decIdx_spec hBSNat (by decide : (7#64 : BitVec 64).toNat = 7) ht7 hv7
-      refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 7#64 flags hDecSpec
-        hs7 hdv7 hm4Src ?_)
+      refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 7#64 flags hDecSpec
+        hs7 hdv7 hm4' ?_)
       refine wp_let (u8Pack2Expr_wp v6.toBitVec 7#8 5#32 v7.toBitVec 0#32
         (by decide) (by decide) m4 ?_)
       let b4 := UInt8.ofNat ((v6.toNat % 8) * 32 + v7.toNat)
@@ -1806,12 +1758,9 @@ private theorem b32DecodeCore_tail2_wp {retTy : HareTy}
     rcases hSufRest2 with rfl | ⟨ht4, v4, hv4, hTailRest3⟩
     · exact absurd hGt2 (by simp only [List.length_cons, List.length_nil]; omega)
     have hv4_32 : v4.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv4).2
-    have hm2Src : (sliceBytes src sbs ⋆
-        (sliceBytes dst ((full ++ [b0, b1]) ++ dbs.drop (5 * fbBV.toNat + 2)) ⋆ R)) m2 := by
-      rw [sep_swap2]; exact hm2'
     obtain ⟨hs4, hdv4⟩ := decIdx_spec hBSNat (by decide : (4#64 : BitVec 64).toNat = 4) ht4 hv4
-    refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 4#64 flags hDecSpec
-      hs4 hdv4 hm2Src ?_)
+    refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 4#64 flags hDecSpec
+      hs4 hdv4 hm2' ?_)
     refine wp_let (u8Pack2Expr_wp v3.toBitVec 15#8 4#32 v4.toBitVec 1#32
       (by decide) (by decide) m2 ?_)
     let b2 := UInt8.ofNat ((v3.toNat % 16) * 16 + v4.toNat / 2)
@@ -1907,15 +1856,12 @@ private theorem b32DecodeCore_tail_wp {retTy : HareTy}
     · exact absurd hGt1 (by simp only [List.length_cons, List.length_nil]; omega)
     have hv2_32 : v2.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv2).2
     have hv3_32 : v3.toNat < 32 := (b32EncodeChar_decodeChar isHex _ _ hv3).2
-    have hm1Src : (sliceBytes src sbs ⋆
-        (sliceBytes dst ((full ++ [b0]) ++ dbs.drop (5 * fbBV.toNat + 1)) ⋆ R)) m1 := by
-      rw [sep_swap2]; exact hm1'
     obtain ⟨hs2, hdv2⟩ := decIdx_spec hBSNat (by decide : (2#64 : BitVec 64).toNat = 2) ht2 hv2
     obtain ⟨hs3, hdv3⟩ := decIdx_spec hBSNat (by decide : (3#64 : BitVec 64).toNat = 3) ht3 hv3
-    refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 2#64 flags hDecSpec
-      hs2 hdv2 hm1Src ?_)
-    refine wp_let (decValExpr_wp (b32DecodeChar isHex) baseSrcBV 3#64 flags hDecSpec
-      hs3 hdv3 hm1Src ?_)
+    refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 2#64 flags hDecSpec
+      hs2 hdv2 hm1' ?_)
+    refine wp_let (decValDst_wp (b32DecodeChar isHex) baseSrcBV 3#64 flags hDecSpec
+      hs3 hdv3 hm1' ?_)
     refine wp_let (u8Pack3Expr_wp v1.toBitVec 3#8 6#32 v2.toBitVec 1#32 v3.toBitVec 4#32
       (by decide) (by decide) (by decide) m1 ?_)
     let b1 := UInt8.ofNat ((v1.toNat % 4) * 64 + v2.toNat * 2 + v3.toNat / 16)
@@ -1972,9 +1918,6 @@ private theorem b32DecodeCore_block_wp {outTy retTy : HareTy}
        letₕ di := (.var k <<ₕ u32 2#32) +ₕ .var k;
        (b32DecodeBlkExpr fDec dst src si di flags).seq tailExpr) m' := by
   unfold b32DecodeBlkExpr
-  have hm'Src : (sliceBytes src sbs ⋆
-      (sliceBytes dst (full.take (5 * k.toNat) ++ dbs.drop (5 * k.toNat)) ⋆ R)) m' := by
-    rw [sep_swap2]; exact hm'
   obtain ⟨hiS, hiF, v0, v1, v2, v3, v4, v5, v6, v7,
       hv0, hv1, hv2, hv3, hv4, hv5, hv6, hv7, he0, he1, he2, he3, he4⟩ :=
     b32DecodeFull_getBlock isHex fbBV.toNat sbs full hBlk (i := k.toNat) hkLt
@@ -1993,8 +1936,7 @@ private theorem b32DecodeCore_block_wp {outTy retTy : HareTy}
   have hsiNat : siBV.toNat = 8 * k.toNat := bv64_mul8_toNat k (by omega)
   have hdiNat : diBV.toNat = 5 * k.toNat := bv64_mul5_toNat k (by omega)
   have hsIdx : ∀ o, o < 8 → siBV.toNat + (BitVec.ofNat 64 o).toNat < sbs.length := by
-    intro o ho
-    rw [hsiNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
+    intro o ho; rw [hsiNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega
   have hdv : ∀ (o : Nat) (ho : o < 8) {v : UInt8},
       b32DecodeChar isHex (sbs[8 * k.toNat + o]'(by omega)) = some v →
       b32DecodeChar isHex (sbs[siBV.toNat + (BitVec.ofNat 64 o).toNat]'(hsIdx o ho)) = some v := by
@@ -2002,22 +1944,22 @@ private theorem b32DecodeCore_block_wp {outTy retTy : HareTy}
     have hIdx : siBV.toNat + (BitVec.ofNat 64 o).toNat = 8 * k.toNat + o := by
       rw [hsiNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
     simpa only [hIdx] using hv
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 0#64 flags hDecSpec
-    (hsIdx 0 (by decide)) (hdv 0 (by decide) hv0) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 1#64 flags hDecSpec
-    (hsIdx 1 (by decide)) (hdv 1 (by decide) hv1) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 2#64 flags hDecSpec
-    (hsIdx 2 (by decide)) (hdv 2 (by decide) hv2) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 3#64 flags hDecSpec
-    (hsIdx 3 (by decide)) (hdv 3 (by decide) hv3) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 4#64 flags hDecSpec
-    (hsIdx 4 (by decide)) (hdv 4 (by decide) hv4) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 5#64 flags hDecSpec
-    (hsIdx 5 (by decide)) (hdv 5 (by decide) hv5) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 6#64 flags hDecSpec
-    (hsIdx 6 (by decide)) (hdv 6 (by decide) hv6) hm'Src ?_)
-  refine wp_let (decValExpr_wp (b32DecodeChar isHex) siBV 7#64 flags hDecSpec
-    (hsIdx 7 (by decide)) (hdv 7 (by decide) hv7) hm'Src ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 0#64 flags hDecSpec
+    (hsIdx 0 (by decide)) (hdv 0 (by decide) hv0) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 1#64 flags hDecSpec
+    (hsIdx 1 (by decide)) (hdv 1 (by decide) hv1) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 2#64 flags hDecSpec
+    (hsIdx 2 (by decide)) (hdv 2 (by decide) hv2) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 3#64 flags hDecSpec
+    (hsIdx 3 (by decide)) (hdv 3 (by decide) hv3) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 4#64 flags hDecSpec
+    (hsIdx 4 (by decide)) (hdv 4 (by decide) hv4) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 5#64 flags hDecSpec
+    (hsIdx 5 (by decide)) (hdv 5 (by decide) hv5) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 6#64 flags hDecSpec
+    (hsIdx 6 (by decide)) (hdv 6 (by decide) hv6) hm' ?_)
+  refine wp_let (decValDst_wp (b32DecodeChar isHex) siBV 7#64 flags hDecSpec
+    (hsIdx 7 (by decide)) (hdv 7 (by decide) hv7) hm' ?_)
   refine wp_let (u8Pack2Expr_wp v0.toBitVec 31#8 3#32 v1.toBitVec 2#32
     (by decide) (by decide) m' ?_)
   refine wp_let (u8Pack3Expr_wp v1.toBitVec 3#8 6#32 v2.toBitVec 1#32 v3.toBitVec 4#32
@@ -2032,61 +1974,15 @@ private theorem b32DecodeCore_block_wp {outTy retTy : HareTy}
   have hiF1 : 5 * k.toNat + 1 < full.length := by omega
   have hiF2 : 5 * k.toNat + 2 < full.length := by omega
   have hiF3 : 5 * k.toNat + 3 < full.length := by omega
-  have hb0Eq : (((v0.toBitVec &&& 31#8) <<< (3#32).toNat) ||| (v1.toBitVec >>> (2#32).toNat)) =
-      (full[5 * k.toNat]'hiF0).toBitVec := by
-    rw [b32Dec_b0 v0 v1 hv0_32 hv1_32, he0]
-  have hb1Eq : ((((v1.toBitVec &&& 3#8) <<< (6#32).toNat) ||| (v2.toBitVec <<< (1#32).toNat)) |||
-      (v3.toBitVec >>> (4#32).toNat)) = (full[5 * k.toNat + 1]'hiF1).toBitVec := by
-    rw [b32Dec_b1 v1 v2 v3 hv2_32 hv3_32, he1]
-  have hb2Eq : (((v3.toBitVec &&& 15#8) <<< (4#32).toNat) ||| (v4.toBitVec >>> (1#32).toNat)) =
-      (full[5 * k.toNat + 2]'hiF2).toBitVec := by
-    rw [b32Dec_b2 v3 v4 hv4_32, he2]
-  have hb3Eq : ((((v4.toBitVec &&& 1#8) <<< (7#32).toNat) ||| (v5.toBitVec <<< (2#32).toNat)) |||
-      (v6.toBitVec >>> (3#32).toNat)) = (full[5 * k.toNat + 3]'hiF3).toBitVec := by
-    rw [b32Dec_b3 v4 v5 v6 hv5_32 hv6_32, he3]
-  have hb4Eq : (((v6.toBitVec &&& 7#8) <<< (5#32).toNat) ||| (v7.toBitVec >>> (0#32).toNat)) =
-      (full[5 * k.toNat + 4]'hiF).toBitVec := by
-    rw [b32Dec_b4 v6 v7 hv7_32, he4]
-  rw [hb0Eq, hb1Eq, hb2Eq, hb3Eq, hb4Eq]
-  have hPrefLen : (full.take (5 * k.toNat)).length = 5 * k.toNat := by
-    rw [List.length_take_of_le (by omega)]
-  have hYsLen : 5 ≤ (dbs.drop (5 * k.toNat)).length := by
-    rw [List.length_drop]; omega
-  have hTotLt : (full.take (5 * k.toNat)).length + (dbs.drop (5 * k.toNat)).length < 2 ^ 64 := by
-    rw [hPrefLen, List.length_drop]; omega
-  refine storeSeqExpr_wp
-    [(full[5 * k.toNat]'hiF0).toBitVec,
-     (full[5 * k.toNat + 1]'hiF1).toBitVec,
-     (full[5 * k.toNat + 2]'hiF2).toBitVec,
-     (full[5 * k.toNat + 3]'hiF3).toBitVec,
-     (full[5 * k.toNat + 4]'hiF).toBitVec]
-    0 (full.take (5 * k.toNat)) (dbs.drop (5 * k.toNat)) diBV m'
-    (by rw [hdiNat, hPrefLen, Nat.add_zero]) hYsLen hTotLt hm' ?_
-  intro m'' hm''
-  have hk1 : (k + 1#64).toNat = k.toNat + 1 := by
-    rw [BitVec.toNat_add]
-    change (k.toNat + (1#64 : BitVec 64).toNat) % 2 ^ 64 = _
-    rw [show (1#64 : BitVec 64).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]
-  have hDrop5 : (dbs.drop (5 * k.toNat)).drop 5 = dbs.drop (5 * (k + 1#64).toNat) := by
-    rw [list_drop_add, hk1, Nat.mul_add, Nat.mul_one]
-  have hPrefEq : full.take (5 * k.toNat) ++
-      [(full[5 * k.toNat]'hiF0).toBitVec,
-       (full[5 * k.toNat + 1]'hiF1).toBitVec,
-       (full[5 * k.toNat + 2]'hiF2).toBitVec,
-       (full[5 * k.toNat + 3]'hiF3).toBitVec,
-       (full[5 * k.toNat + 4]'hiF).toBitVec].map UInt8.ofBitVec =
-      full.take (5 * (k + 1#64).toNat) := by
-    rw [hk1, list_take_5_succ k.toNat full hiF]
-    simp only [List.map_cons, List.map_nil, UInt8.ofBitVec_toBitVec]
-  change (sliceBytes dst ((full.take (5 * k.toNat) ++
-    [(full[5 * k.toNat]'hiF0).toBitVec,
-     (full[5 * k.toNat + 1]'hiF1).toBitVec,
-     (full[5 * k.toNat + 2]'hiF2).toBitVec,
-     (full[5 * k.toNat + 3]'hiF3).toBitVec,
-     (full[5 * k.toNat + 4]'hiF).toBitVec].map UInt8.ofBitVec) ++
-    (dbs.drop (5 * k.toNat)).drop 5) ⋆ (sliceBytes src sbs ⋆ R)) m'' at hm''
-  rw [hDrop5, hPrefEq] at hm''
-  exact hPost m'' hm''
+  rw [b32Dec_b0 v0 v1 hv0_32 hv1_32, ← he0, b32Dec_b1 v1 v2 v3 hv2_32 hv3_32, ← he1,
+    b32Dec_b2 v3 v4 hv4_32, ← he2, b32Dec_b3 v4 v5 v6 hv5_32 hv6_32, ← he3,
+    b32Dec_b4 v6 v7 hv7_32, ← he4]
+  have hk1 : (k + 1#64).toNat = k.toNat + 1 := bv64_add_one_toNat k (by omega) hdLt
+  exact encode_blk_store_finish (Q' := fun _ m'' => Expr.Wp [] Q Qret A tailExpr m'') 5
+    [full[5 * k.toNat]'hiF0, full[5 * k.toNat + 1]'hiF1, full[5 * k.toNat + 2]'hiF2,
+     full[5 * k.toNat + 3]'hiF3, full[5 * k.toNat + 4]'hiF]
+    diBV rfl hdiNat (List.length_take_of_le (by omega)) (by omega) hdLt
+    (list_take_5_succ k.toNat full hiF) hm' fun m'' hm'' => hPost m'' (hk1.symm ▸ hm'')
 
 
 public theorem b32DecodeCore_wp {retTy : HareTy}

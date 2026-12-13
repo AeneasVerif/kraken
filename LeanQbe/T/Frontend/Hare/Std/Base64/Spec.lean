@@ -481,7 +481,7 @@ private theorem b32EncodeChar_ne_pad (isHex : Bool) (n : Nat) :
 
 private theorem list_isEmpty_and_true {α : Type} {l : List α} {b : Bool}
     (h : (l.isEmpty && b) = true) : l = [] ∧ b = true := by
-  cases l <;> cases b <;> simp_all
+  cases l <;> cases b <;> first | exact ⟨rfl, rfl⟩ | cases h
 
 private theorem b64EncodeBytes_eq_nil_iff (isUrl usePad : Bool) (bs : List UInt8) :
     (b64EncodeBytes isUrl usePad bs).isEmpty = bs.isEmpty := by
