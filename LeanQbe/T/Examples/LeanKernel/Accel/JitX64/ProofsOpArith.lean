@@ -97,8 +97,8 @@ structure PinnedOk (ctx : JitCtx) (st : ExecState) (regs : Reg64s) : Prop where
     ctx.sEntry.regs.get64 .rsp -
       BitVec.ofNat 64 (jitSavedRegsBytes + 8 * (st.frames.length + 1))
 
-theorem PinnedOk.of_inv {ctx : JitCtx} {st : ExecState} {ms : MachineState}
-    (h : JitStateInv ctx st ms) : PinnedOk ctx st ms.data.regs :=
+theorem PinnedOk.of_inv {ctx : JitCtx} {st : ExecState} {fuel : Nat} {ms : MachineState}
+    (h : JitBodyInv ctx st fuel ms) : PinnedOk ctx st ms.data.regs :=
   ⟨h.rbx, h.rbp, h.r12, h.r13, h.r14, h.r15, h.rsp⟩
 
 /-- Typeclass tagging the 9 caller-saved / scratch x86-64 GPRs (disjoint from pinned
@@ -187,7 +187,7 @@ theorem step_load_vreg {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {rt : Re
   exact hstep
 
 theorem sim_store_dst {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {rt : Reg64}
-    {st : ExecState} {dst newVal : Nat} {fw : List (BitVec 64)} {raStack : List (BitVec 64)}
+    {st : ExecState} {dst newVal fuel : Nat} {fw : List (BitVec 64)} {raStack : List (BitVec 64)}
     {ms : MachineState}
     (hat : AtByteOff (lowerMod ctx.m) 0 off (iStore64 .r15 rt (slotOff dst)))
     (hpc : ms.pc = ctx.baseAddr + Int64.ofNat off)
@@ -197,17 +197,19 @@ theorem sim_store_dst {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {rt : Reg
     (hdst : dst < st.regs.length)
     (hnr : st.regs.length ≤ maxRegs)
     (hmemLen : st.mem.length = ctx.arenaLen)
+    (hfuelLt : fuel < u64Mod)
     (hdepth : st.frames.length + st.remDepth = ctx.m.maxDepth)
     (hrt : ms.data.regs.get64 rt = BitVec.ofNat 64 newVal)
     (hpin : PinnedOk ctx st ms.data.regs)
     (hfwLen : fw.length = jitFrameBufWords ctx.m.maxDepth)
+    (hfwFuel : fw[1]? = some (BitVec.ofNat 64 fuel))
     (hfwRegs : ∀ r < st.regs.length,
       fw[jitFrameHdrWords + jitFrameWords * st.frames.length + r]? =
         some (BitVec.ofNat 64 (nthNat st.regs r)))
     (hcs : CallStackRel ctx.m ctx.baseAddr fw st.frames st.frames.length raStack)
     (hmem : JitMemInv ctx st.mem fw st.remDepth raStack ms.data.dmem) :
     Eventually (byteStep1 ctx.img ctx.baseAddr)
-      (JitStateInv ctx { st with pc := st.pc + 1, regs := setNat st.regs dst newVal }) ms := by
+      (JitStateInv ctx { st with pc := st.pc + 1, regs := setNat st.regs dst newVal } fuel) ms := by
   let slot := jitFrameHdrWords + jitFrameWords * st.frames.length + dst
   have hdst256 : dst < 256 := by dsimp only [maxRegs] at hnr; omega
   have hslotLt : slot < fw.length := by
@@ -227,10 +229,12 @@ theorem sim_store_dst {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {rt : Reg
       (Mem.storeInt ms.data.dmem (ms.data.regs.get64 .r15 + BitVec.ofNat 64 (slotOff dst)) 8
         (ms.data.regs.get64 rt).toInt) := by
     rw [haddr, hrt]; exact hmem'
-  refine ⟨hnextGuard, by simp [hnextOff], hmemLen, hpin.rbx, hpin.rbp, hpin.r12, hpin.r13,
+  have hfwFuel' : (fw.set slot (BitVec.ofNat 64 newVal))[1]? = some (BitVec.ofNat 64 fuel) := by
+    rw [List.getElem?_set_ne (by dsimp only [slot, jitFrameHdrWords]; omega)]; exact hfwFuel
+  refine ⟨hnextGuard, by simp [hnextOff], hmemLen, hfuelLt, hpin.rbx, hpin.rbp, hpin.r12, hpin.r13,
     hpin.r14, hpin.r15, hpin.rsp, hdepth,
     fw.set slot (BitVec.ofNat 64 newVal), raStack, by rw [List.length_set]; exact hfwLen,
-    ?_, ?_, hmem''⟩
+    hfwFuel', ?_, ?_, hmem''⟩
   · intro r hr
     rw [setNat_length] at hr
     by_cases heq : r = dst
@@ -244,8 +248,8 @@ theorem sim_store_dst {ctx : JitCtx} (hctx : JitCtxOk ctx) {off : Nat} {rt : Reg
 /-! ## 3. Per-Opcode Simulation Lemmas (`0..22`) -/
 
 theorem sim_constLo {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .constLo)
@@ -254,27 +258,29 @@ theorem sim_constLo {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : 
       { st with pc := st.pc + 1, regs := setNat st.regs ins.dst (ins.imm % u32Mod) }) :
     Eventually (byteStep1 ctx.img ctx.baseAddr)
       (JitStateInv ctx
-        { st with pc := st.pc + 1, regs := setNat st.regs ins.dst (ins.imm % u32Mod) }) ms := by
+        { st with pc := st.pc + 1, regs := setNat st.regs ins.dst (ins.imm % u32Mod) }
+        fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
     rw [hf] at hfn'; cases hfn'; exact hrl
   simp only [instrValidRaw, hk, Nat.ble_eq] at hval
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iMovImm32 .rax (ins.imm % u32Mod)
   let j1 := iStore64 .r15 .rax (slotOff ins.dst)
-  have hlow : lowerInstrAt ctx.m st.fnIdx cur ins = [j0, j1] := by
-    unfold lowerInstrAt; rw [hk]
+  have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ins = [j0, j1] := by
+    unfold lowerInstrBodyAt; rw [hk]
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hlenSum : cur + jitInstrBytes j0 + jitInstrBytes j1 =
       instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ins, hlow]
-    simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ins, hlow]
+    dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]
   refine ev_step1_bind (step_movImm32 hctx hat0 hinv.pc_eq) fun ms1 hms1 => ?_
   have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (cur + jitInstrBytes j0) := by rw [hms1]
   have hrax1 : ms1.data.regs.get64 .rax = BitVec.ofNat 64 (ins.imm % u32Mod) := by
@@ -283,11 +289,11 @@ theorem sim_constLo {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : 
     rw [hms1]; dsimp only; exact (PinnedOk.of_inv hinv).set_scratch
   have hmem1 : JitMemInv ctx st.mem fw st.remDepth raStack ms1.data.dmem := by rw [hms1]; exact hmem
   exact sim_store_dst hctx hat1 hpc1 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-    hinv.depth_eq hrax1 hpin1 hfwLen hfwRegs hcs hmem1
+    hinv.fuel_lt hinv.depth_eq hrax1 hpin1 hfwLen hfwFuel hfwRegs hcs hmem1
 
 theorem sim_constHi {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .constHi)
@@ -302,7 +308,7 @@ theorem sim_constHi {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : 
         { st with
           pc := st.pc + 1
           regs := setNat st.regs ins.dst
-            (nthNat st.regs ins.dst % u32Mod + (ins.imm % u32Mod) * u32Mod) }) ms := by
+            (nthNat st.regs ins.dst % u32Mod + (ins.imm % u32Mod) * u32Mod) } fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -310,43 +316,44 @@ theorem sim_constHi {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : 
   simp only [instrValidRaw, hk, Nat.ble_eq] at hval
   have hdst256 : ins.dst < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iLoad64 .rax .r15 (slotOff ins.dst)
   let j1 := iMovReg32 .rax .rax
   let j2 := iMovImm32 .rdx (ins.imm % u32Mod)
   let j3 := iShlImm64 .rdx 32
   let j4 := iOrReg64 .rax .rdx
   let j5 := iStore64 .r15 .rax (slotOff ins.dst)
-  have hlow : lowerInstrAt ctx.m st.fnIdx cur ins = [j0, j1, j2, j3, j4, j5] := by
-    unfold lowerInstrAt; rw [hk]
+  have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ins = [j0, j1, j2, j3, j4, j5] := by
+    unfold lowerInstrBodyAt; rw [hk]
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
   have hat3 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
   have hat4 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3) j4 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))
   have hat5 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 +
         jitInstrBytes j4) j5 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_tail (atByteOff_tail (atByteOff_tail
         (atByteOff_tail (atByteOff_tail atByteOff_head)))))
   have hlenSum :
       cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 +
         jitInstrBytes j4 + jitInstrBytes j5 = instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ins, hlow]
-    simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ins, hlow]
+    dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]
   let oldBv := BitVec.ofNat 64 (nthNat st.regs ins.dst)
   refine ev_step1_bind (step_load_vreg hctx hat0 hinv.pc_eq hdst256 hinv.r15
     (hfwRegs ins.dst (by omega)) hmem) fun ms1 hms1 => ?_
@@ -408,11 +415,11 @@ theorem sim_constHi {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : 
     rw [hms5]; exact hmem4
   clear hms5
   exact sim_store_dst hctx hat5 hpc5 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-    hinv.depth_eq hrax5 hpin5 hfwLen hfwRegs hcs hmem5
+    hinv.fuel_lt hinv.depth_eq hrax5 hpin5 hfwLen hfwFuel hfwRegs hcs hmem5
 
 theorem sim_mov {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .mov)
@@ -425,7 +432,7 @@ theorem sim_mov {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Flat
       (JitStateInv ctx
         { st with
           pc := st.pc + 1
-          regs := setNat st.regs ins.dst (nthNat st.regs ins.src1 % u64Mod) }) ms := by
+          regs := setNat st.regs ins.dst (nthNat st.regs ins.src1 % u64Mod) } fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -433,20 +440,21 @@ theorem sim_mov {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Flat
   simp only [instrValidRaw, hk, Bool.and_eq_true, Nat.ble_eq] at hval
   have hsrc256 : ins.src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iLoad64 .rax .r15 (slotOff ins.src1)
   let j1 := iStore64 .r15 .rax (slotOff ins.dst)
-  have hlow : lowerInstrAt ctx.m st.fnIdx cur ins = [j0, j1] := by
-    unfold lowerInstrAt; rw [hk]
+  have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ins = [j0, j1] := by
+    unfold lowerInstrBodyAt; rw [hk]
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hlenSum : cur + jitInstrBytes j0 + jitInstrBytes j1 =
       instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ins, hlow]
-    simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ins, hlow]
+    dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]
   refine ev_step1_bind (step_load_vreg hctx hat0 hinv.pc_eq hsrc256 hinv.r15
     (hfwRegs ins.src1 (by omega)) hmem) fun ms1 hms1 => ?_
   have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (cur + jitInstrBytes j0) := by rw [hms1]
@@ -456,17 +464,18 @@ theorem sim_mov {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Flat
     rw [hms1]; dsimp only; exact (PinnedOk.of_inv hinv).set_scratch
   have hmem1 : JitMemInv ctx st.mem fw st.remDepth raStack ms1.data.dmem := by rw [hms1]; exact hmem
   exact sim_store_dst hctx hat1 hpc1 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-    hinv.depth_eq hrax1 hpin1 hfwLen hfwRegs hcs hmem1
+    hinv.fuel_lt hinv.depth_eq hrax1 hpin1 hfwLen hfwFuel hfwRegs hcs hmem1
 
 private theorem sim_binOp_prefix {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState}
     {src1 src2 : Nat} {fw : List (BitVec 64)} {raStack : List (BitVec 64)}
-    {ms : MachineState} {P : MachineState → Prop}
-    (hinv : JitStateInv ctx st ms)
+    {fuel : Nat} {ms : MachineState} {P : MachineState → Prop}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hs1 : src1 < 256) (hs2 : src2 < 256)
-    (hat0 : AtByteOff (lowerMod ctx.m) 0 (instrStartOff ctx.m st.fnIdx st.pc)
+    (hat0 : AtByteOff (lowerMod ctx.m) 0 (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes)
       (iLoad64 .rax .r15 (slotOff src1)))
     (hat1 : AtByteOff (lowerMod ctx.m) 0
-      (instrStartOff ctx.m st.fnIdx st.pc + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)))
+      (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes +
+        jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)))
       (iLoad64 .rcx .r15 (slotOff src2)))
     (hfw1 : fw[jitFrameHdrWords + jitFrameWords * st.frames.length + src1]? =
       some (BitVec.ofNat 64 (nthNat st.regs src1)))
@@ -475,7 +484,8 @@ private theorem sim_binOp_prefix {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : Exec
     (hmem : JitMemInv ctx st.mem fw st.remDepth raStack ms.data.dmem)
     (hcont : ∀ ms2 : MachineState,
       ms2.pc = ctx.baseAddr + Int64.ofNat
-        (instrStartOff ctx.m st.fnIdx st.pc + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
+        (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes +
+          jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) →
       ms2.data.regs.get64 .rax = BitVec.ofNat 64 (nthNat st.regs src1) →
       ms2.data.regs.get64 .rcx = BitVec.ofNat 64 (nthNat st.regs src2) →
@@ -483,7 +493,7 @@ private theorem sim_binOp_prefix {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : Exec
       JitMemInv ctx st.mem fw st.remDepth raStack ms2.data.dmem →
       Eventually (byteStep1 ctx.img ctx.baseAddr) P ms2) :
     Eventually (byteStep1 ctx.img ctx.baseAddr) P ms := by
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iLoad64 .rax .r15 (slotOff src1)
   let j1 := iLoad64 .rcx .r15 (slotOff src2)
   refine ev_step1_bind (step_load_vreg hctx hat0 hinv.pc_eq hs1 hinv.r15 hfw1 hmem)
@@ -511,11 +521,12 @@ private theorem sim_binOp_prefix {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : Exec
   exact hcont ms2 hpc2 hrax2 hrcx2 hpin2 hmem2
 
 private theorem sim_binOp_alu4 {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {op dst src1 src2 imm : Nat} {j2 : JitInstr} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {op dst src1 src2 imm : Nat} {j2 : JitInstr} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ⟨op, dst, src1, src2, imm⟩)
-    (hlow : lowerInstrAt ctx.m st.fnIdx (instrStartOff ctx.m st.fnIdx st.pc)
+    (hlow : lowerInstrBodyAt ctx.m st.fnIdx
+      (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes)
       ⟨op, dst, src1, src2, imm⟩ =
       [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2), j2,
         iStore64 .r15 .rax (slotOff dst)])
@@ -527,7 +538,8 @@ private theorem sim_binOp_alu4 {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
           (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) })
     (hmid : ∀ ms2 : MachineState,
       ms2.pc = ctx.baseAddr + Int64.ofNat
-        (instrStartOff ctx.m st.fnIdx st.pc + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
+        (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes +
+          jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) →
       ms2.data.regs.get64 .rax = BitVec.ofNat 64 (nthNat st.regs src1) →
       ms2.data.regs.get64 .rcx = BitVec.ofNat 64 (nthNat st.regs src2) →
@@ -538,14 +550,16 @@ private theorem sim_binOp_alu4 {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
               (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)))
           status := sf }
         pc := ctx.baseAddr + Int64.ofNat
-          (instrStartOff ctx.m st.fnIdx st.pc + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
+          (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes +
+            jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
             jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2)) + jitInstrBytes j2) })) :
     Eventually (byteStep1 ctx.img ctx.baseAddr)
       (JitStateInv ctx
         { st with
           pc := st.pc + 1
           regs := setNat st.regs dst
-            (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }) ms := by
+            (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }
+        fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -553,23 +567,24 @@ private theorem sim_binOp_alu4 {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hs2' : src2 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iLoad64 .rax .r15 (slotOff src1)
   let j1 := iLoad64 .rcx .r15 (slotOff src2)
   let j3 := iStore64 .r15 .rax (slotOff dst)
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hat3 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
   have hlenSum : cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
       instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨op, dst, src1, src2, imm⟩, hlow]
-    simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨op, dst, src1, src2, imm⟩, hlow]
+    dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
   refine sim_binOp_prefix hctx hinv hs1' hs2' hat0 hat1
     (hfwRegs src1 (by omega)) (hfwRegs src2 (by omega)) hmem
     fun ms2 hpc2 hrax2 hrcx2 hpin2 hmem2 => ?_
@@ -585,15 +600,15 @@ private theorem sim_binOp_alu4 {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
     rw [hms3]; exact hmem2
   clear hms3
   exact sim_store_dst hctx hat3 hpc3 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-    hinv.depth_eq hrax3 hpin3 hfwLen hfwRegs hcs hmem3
+    hinv.fuel_lt hinv.depth_eq hrax3 hpin3 hfwLen hfwFuel hfwRegs hcs hmem3
 
 private theorem jb_cmpImm0_rcx_ar : jitInstrBytes (iCmpImm0 .rcx) = 4 := rfl
 private theorem jb_divReg_rcx_ar : jitInstrBytes (iDivReg64 .rcx) = 3 := rfl
 private theorem jb_movReg_rdx_rax_ar : jitInstrBytes (iMovReg64 .rdx .rax) = 3 := rfl
 
 private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {dst src1 src2 imm : Nat} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {dst src1 src2 imm : Nat} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ⟨6, dst, src1, src2, imm⟩)
     (hdst : dst < fn.numRegs) (hs1 : src1 < fn.numRegs) (hs2 : src2 < fn.numRegs)
@@ -607,7 +622,8 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
         { st with
           pc := st.pc + 1
           regs := setNat st.regs dst
-            (evalBinOp 6 (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }) ms := by
+            (evalBinOp 6 (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }
+        fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -615,8 +631,8 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hs2' : src2 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let d1 := slotDispBytes src1
   let d2 := slotDispBytes src2
   let doneOff := cur + 29 + d1 + d2
@@ -628,7 +644,7 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   let j5 := iMovImm32 .rdx 0
   let j6 := iDivReg64 .rcx
   let j7 := iStore64 .r15 .rax (slotOff dst)
-  have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨6, dst, src1, src2, imm⟩ =
+  have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨6, dst, src1, src2, imm⟩ =
       [j0, j1, j2, j3, j4, j5, j6, j7] := rfl
   have hb0 : jitInstrBytes j0 = 3 + d2 := jitInstrBytes_iLoad64_r15 .rcx src2
   have hb1 : jitInstrBytes j1 = 5 := jitInstrBytes_iMovImm32_rax 0
@@ -638,46 +654,47 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   have hb5 : jitInstrBytes j5 = 5 := jitInstrBytes_iMovImm32_rdx 0
   have hb6 : jitInstrBytes j6 = 3 := jb_divReg_rcx_ar
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + (3 + d2)) j1 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]; exact atByteOff_eq (by rw [hb0]) (atByteOff_tail atByteOff_head))
   have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + 8 + d2) j2 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1]; omega) (atByteOff_tail (atByteOff_tail atByteOff_head)))
   have hat3 : AtByteOff (lowerMod ctx.m) 0 (cur + 12 + d2) j3 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))
   have hat4 : AtByteOff (lowerMod ctx.m) 0 (cur + 18 + d2) j4 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))))
   have hat5 : AtByteOff (lowerMod ctx.m) 0 (cur + 21 + d1 + d2) j5 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail atByteOff_head))))))
   have hat6 : AtByteOff (lowerMod ctx.m) 0 (cur + 26 + d1 + d2) j6 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4, hb5]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))))))
   have hat7 : AtByteOff (lowerMod ctx.m) 0 doneOff j7 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))))))
   have hdoneNext : doneOff + jitInstrBytes j7 = instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨6, dst, src1, src2, imm⟩, hlow]
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨6, dst, src1, src2, imm⟩, hlow]
     simp only [listBytes, Nat.add_zero]
-    rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff]; omega
+    rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff, cur]; omega
   -- Step 0: load src2 -> rcx
   have hstep0 := step_load_vreg hctx hat0 hinv.pc_eq hs2' hinv.r15 (hfwRegs src2 (by omega)) hmem
   rw [hb0] at hstep0
@@ -737,7 +754,7 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
     have hmem4 : JitMemInv ctx st.mem fw st.remDepth raStack ms4.data.dmem := by
       rw [hms4]; exact hmem3
     exact sim_store_dst hctx hat7 hpc4 hdoneNext hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrax4 hpin4 hfwLen hfwRegs hcs hmem4
+      hinv.fuel_lt hinv.depth_eq hrax4 hpin4 hfwLen hfwFuel hfwRegs hcs hmem4
   · have hbvNe : BitVec.ofNat 64 (nthNat st.regs src2) ≠ 0#64 := by
       intro h; have hn := congrArg BitVec.toNat h
       simp only [BitVec.toNat_ofNat] at hn; exact hzero hn
@@ -800,11 +817,11 @@ private theorem sim_binOp_udiv {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
     have hmem7 : JitMemInv ctx st.mem fw st.remDepth raStack ms7.data.dmem := by
       rw [hms7]; exact hmem6
     exact sim_store_dst hctx hat7 hpc7 hdoneNext hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrax7 hpin7 hfwLen hfwRegs hcs hmem7
+      hinv.fuel_lt hinv.depth_eq hrax7 hpin7 hfwLen hfwFuel hfwRegs hcs hmem7
 
 private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {dst src1 src2 imm : Nat} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {dst src1 src2 imm : Nat} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ⟨7, dst, src1, src2, imm⟩)
     (hdst : dst < fn.numRegs) (hs1 : src1 < fn.numRegs) (hs2 : src2 < fn.numRegs)
@@ -818,7 +835,8 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
         { st with
           pc := st.pc + 1
           regs := setNat st.regs dst
-            (evalBinOp 7 (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }) ms := by
+            (evalBinOp 7 (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }
+        fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -826,8 +844,8 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hs2' : src2 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let d1 := slotDispBytes src1
   let d2 := slotDispBytes src2
   let doneOff := cur + 27 + d1 + d2
@@ -839,7 +857,7 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   let j5 := iMovImm32 .rdx 0
   let j6 := iDivReg64 .rcx
   let j7 := iStore64 .r15 .rdx (slotOff dst)
-  have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨7, dst, src1, src2, imm⟩ =
+  have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨7, dst, src1, src2, imm⟩ =
       [j0, j1, j2, j3, j4, j5, j6, j7] := rfl
   have hb0 : jitInstrBytes j0 = 3 + d1 := jitInstrBytes_iLoad64_r15 .rax src1
   have hb1 : jitInstrBytes j1 = 3 + d2 := jitInstrBytes_iLoad64_r15 .rcx src2
@@ -849,45 +867,46 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
   have hb5 : jitInstrBytes j5 = 5 := jitInstrBytes_iMovImm32_rdx 0
   have hb6 : jitInstrBytes j6 = 3 := jb_divReg_rcx_ar
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + 6 + d1 + d2) j2 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1]; omega) (atByteOff_tail (atByteOff_tail atByteOff_head)))
   have hat3 : AtByteOff (lowerMod ctx.m) 0 (cur + 9 + d1 + d2) j3 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))
   have hat4 : AtByteOff (lowerMod ctx.m) 0 (cur + 13 + d1 + d2) j4 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))))
   have hat5 : AtByteOff (lowerMod ctx.m) 0 (cur + 19 + d1 + d2) j5 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail atByteOff_head))))))
   have hat6 : AtByteOff (lowerMod ctx.m) 0 (cur + 24 + d1 + d2) j6 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4, hb5]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))))))
   have hat7 : AtByteOff (lowerMod ctx.m) 0 doneOff j7 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_eq (by rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff]; omega)
         (atByteOff_tail (atByteOff_tail (atByteOff_tail
           (atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))))))
   have hdoneNext : doneOff + jitInstrBytes j7 = instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨7, dst, src1, src2, imm⟩, hlow]
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨7, dst, src1, src2, imm⟩, hlow]
     simp only [listBytes, Nat.add_zero]
-    rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff]; omega
+    rw [hb0, hb1, hb2, hb3, hb4, hb5, hb6]; dsimp only [doneOff, cur]; omega
   refine sim_binOp_prefix hctx hinv hs1' hs2' hat0 hat1
     (hfwRegs src1 (by omega)) (hfwRegs src2 (by omega)) hmem
     fun ms2 hpc2 hrax2 hrcx2 hpin2 hmem2 => ?_
@@ -946,7 +965,7 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
     have hmem5 : JitMemInv ctx st.mem fw st.remDepth raStack ms5.data.dmem := by
       rw [hms5]; exact hmem4
     exact sim_store_dst hctx hat7 hpc5 hdoneNext hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrdx5 hpin5 hfwLen hfwRegs hcs hmem5
+      hinv.fuel_lt hinv.depth_eq hrdx5 hpin5 hfwLen hfwFuel hfwRegs hcs hmem5
   · have hbvNe : BitVec.ofNat 64 (nthNat st.regs src2) ≠ 0#64 := by
       intro h; have hn := congrArg BitVec.toNat h
       simp only [BitVec.toNat_ofNat] at hn; exact hzero hn
@@ -996,14 +1015,15 @@ private theorem sim_binOp_umod {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSt
     have hmem7 : JitMemInv ctx st.mem fw st.remDepth raStack ms7.data.dmem := by
       rw [hms7]; exact hmem6
     exact sim_store_dst hctx hat7 hpc7 hdoneNext hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrdx7 hpin7 hfwLen hfwRegs hcs hmem7
+      hinv.fuel_lt hinv.depth_eq hrdx7 hpin7 hfwLen hfwFuel hfwRegs hcs hmem7
 
 private theorem sim_binOp_cmp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {op dst src1 src2 imm : Nat} {cc : CondCode} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {op dst src1 src2 imm : Nat} {cc : CondCode} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ⟨op, dst, src1, src2, imm⟩)
-    (hlow : lowerInstrAt ctx.m st.fnIdx (instrStartOff ctx.m st.fnIdx st.pc)
+    (hlow : lowerInstrBodyAt ctx.m st.fnIdx
+      (instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes)
       ⟨op, dst, src1, src2, imm⟩ =
       [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
         iCmpReg64 .rax .rcx, iSetcc8 cc .rax, iMovzx8To64 .rax .rax,
@@ -1025,7 +1045,8 @@ private theorem sim_binOp_cmp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSta
         { st with
           pc := st.pc + 1
           regs := setNat st.regs dst
-            (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }) ms := by
+            (evalBinOp op (nthNat st.regs src1 % u64Mod) (nthNat st.regs src2 % u64Mod)) }
+        fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   have hrl : st.regs.length = fn.numRegs := by
     obtain ⟨fn', _, hfn', _, hrl, _, _, _⟩ := hinv.guard
@@ -1033,8 +1054,8 @@ private theorem sim_binOp_cmp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSta
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hs2' : src2 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hnextOff := (instrStartOff_bound hf hi).2.2
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let j0 := iLoad64 .rax .r15 (slotOff src1)
   let j1 := iLoad64 .rcx .r15 (slotOff src2)
   let j2 := iCmpReg64 .rax .rcx
@@ -1042,32 +1063,33 @@ private theorem sim_binOp_cmp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSta
   let j4 := iMovzx8To64 .rax .rax
   let j5 := iStore64 .r15 .rax (slotOff dst)
   have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
   have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
   have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-    lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+    lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
   have hat3 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
   have hat4 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3) j4 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_tail (atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head))))
   have hat5 : AtByteOff (lowerMod ctx.m) 0
       (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 +
         jitInstrBytes j4) j5 :=
-    lowerMod_at_instr hf hi (by
+    lowerMod_at_instrBody hf hi (by
       rw [hlow]
       exact atByteOff_tail (atByteOff_tail (atByteOff_tail
         (atByteOff_tail (atByteOff_tail atByteOff_head)))))
   have hlenSum :
       cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 +
         jitInstrBytes j4 + jitInstrBytes j5 = instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-    rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨op, dst, src1, src2, imm⟩, hlow]
-    simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+    rw [hnextOff]; unfold instrX64Bytes
+    rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨op, dst, src1, src2, imm⟩, hlow]
+    dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
   refine sim_binOp_prefix hctx hinv hs1' hs2' hat0 hat1
     (hfwRegs src1 (by omega)) (hfwRegs src2 (by omega)) hmem
     fun ms2 hpc2 hrax2 hrcx2 hpin2 hmem2 => ?_
@@ -1108,11 +1130,11 @@ private theorem sim_binOp_cmp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecSta
     rw [hms5]; exact hmem4
   clear hms5
   exact sim_store_dst hctx hat5 hpc5 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-    hinv.depth_eq hrax5 hpin5 hfwLen hfwRegs hcs hmem5
+    hinv.fuel_lt hinv.depth_eq hrax5 hpin5 hfwLen hfwFuel hfwRegs hcs hmem5
 
 theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .binOp)
@@ -1129,7 +1151,7 @@ theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
           pc := st.pc + 1
           regs := setNat st.regs ins.dst
             (evalBinOp ins.op (nthNat st.regs ins.src1 % u64Mod)
-              (nthNat st.regs ins.src2 % u64Mod)) }) ms := by
+              (nthNat st.regs ins.src2 % u64Mod)) } fuel) ms := by
   simp only [instrValidRaw, hk, Bool.and_eq_true, Nat.ble_eq] at hval
   have hopRange : 3 ≤ ins.op ∧ ins.op ≤ 16 := by
     unfold opKind at hk
@@ -1141,7 +1163,7 @@ theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
     | _ + 30 => cases hk
   rcases ins with ⟨op, dst, src1, src2, imm⟩
   dsimp only at hk hval hnextGuard hopRange ⊢
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let a := nthNat st.regs src1
   let b := nthNat st.regs src2
   have hopCases : op = 3 ∨ op = 4 ∨ op = 5 ∨ op = 6 ∨ op = 7 ∨ op = 8 ∨ op = 9 ∨ op = 10 ∨
@@ -1149,25 +1171,27 @@ theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
   rcases hopCases with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl
   · -- op 3: add
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨3, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨3, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iAddReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iAddReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_addReg64 hctx hat2 hpc2
         rwa [hrax, hrcx, bv64_add_eq] at hs
   · -- op 4: sub
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨4, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨4, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iSubReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iSubReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_subReg64 hctx hat2 hpc2
@@ -1175,91 +1199,100 @@ theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
         rw [hrax, hrcx, bv64_sub_eq] at hs
         exact byteStep1_mono (fun _ h => ⟨_, h⟩) hs
   · -- op 5: mul
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨5, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨5, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iImulReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iImulReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_imulReg64 hctx hat2 hpc2
-        rwa [hrax, hrcx, bv64_mul_eq] at hs
+        have hmul := bv64_mul_eq (nthNat st.regs src1) (nthNat st.regs src2)
+        rw [BitVec.add_zero] at hmul
+        rwa [hrax, hrcx, hmul] at hs
   · -- op 6: udiv
     exact sim_binOp_udiv hctx hinv hf hi (by omega) (by omega) (by omega) hnextGuard
   · -- op 7: umod
     exact sim_binOp_umod hctx hinv hf hi (by omega) (by omega) (by omega) hnextGuard
   · -- op 8: and
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨8, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨8, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iAndReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iAndReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_andReg64 hctx hat2 hpc2
         rwa [hrax, hrcx, bv64_land_eq] at hs
   · -- op 9: or
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨9, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨9, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iOrReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iOrReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_orReg64 hctx hat2 hpc2
         rwa [hrax, hrcx, bv64_lor_eq] at hs
   · -- op 10: xor
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨10, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨10, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iXorReg64 .rax .rcx, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iXorReg64 .rax .rcx) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_xorReg64 hctx hat2 hpc2
         rwa [hrax, hrcx, bv64_xor_eq] at hs
   · -- op 11: shl
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨11, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨11, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iShlCl64 .rax, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iShlCl64 .rax) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_shlCl64 hctx hat2 hpc2
         dsimp only at hs
         rwa [hrax, hrcx, bv64_shl_eq] at hs
   · -- op 12: lshr
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨12, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨12, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iShrCl64 .rax, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iShrCl64 .rax) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_shrCl64 hctx hat2 hpc2
         dsimp only at hs
         rwa [hrax, hrcx, bv64_lshr_eq] at hs
   · -- op 13: ashr
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨13, dst, src1, src2, imm⟩ =
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨13, dst, src1, src2, imm⟩ =
         [iLoad64 .rax .r15 (slotOff src1), iLoad64 .rcx .r15 (slotOff src2),
           iSarCl64 .rax, iStore64 .r15 .rax (slotOff dst)] := rfl
     have hat2 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes (iLoad64 .rax .r15 (slotOff src1)) +
           jitInstrBytes (iLoad64 .rcx .r15 (slotOff src2))) (iSarCl64 .rax) :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_binOp_alu4 hctx hinv hf hi hlow (by omega) (by omega) (by omega) hnextGuard
       fun ms2 hpc2 hrax hrcx => by
         have hs := step_sarCl64 hctx hat2 hpc2
@@ -1276,8 +1309,8 @@ theorem sim_binOp {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
       (by simpa [evalBinOp, Nat.mod_mod] using bv64_cmp_cslt_eq a b)
 
 theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .load)
@@ -1292,7 +1325,7 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
         { st with
           pc := st.pc + 1
           regs := setNat st.regs ins.dst
-            (loadLE st.mem (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op)) }) ms := by
+            (loadLE st.mem (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op)) } fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   obtain ⟨fn', ins', hfn', hins', hrl, _, hmemGuard, _⟩ := hinv.guard
   rw [hf] at hfn'; cases hfn'
@@ -1304,7 +1337,7 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
     unfold inBounds at hbdBool
     simp only [Bool.and_eq_true, Nat.ble_eq] at hbdBool
     omega
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
   have hopCases : ins.op = 17 ∨ ins.op = 18 ∨ ins.op = 19 := by
     unfold opKind at hk
     rcases ins with ⟨op, _, _, _, _⟩
@@ -1317,7 +1350,7 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
   rcases ins with ⟨op, dst, src1, src2, imm⟩
   dsimp only at hk hval hnextGuard hnextOff hbd hopCases ⊢
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let addr := nthNat st.regs src1 % u64Mod
   let j0 := iLoad64 .rax .r15 (slotOff src1)
   let j1 := iAddReg64 .rax .rbx
@@ -1362,22 +1395,25 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
   rcases hopCases with rfl | rfl | rfl
   · -- load8 (op 17, w = 1)
     let j2 := iLoad8Z .rax .rax 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨17, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨17, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨17, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨17, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execAddr hat0 hat1 fun ms2 hpc2 hrax2 hpin2 hmem2 => ?_
     have hld := jitMemInv_load_arena hctx hmem2 hinv.mem_len (w := 1) (addr := addr) hbd
     refine ev_step1_bind (step_load8Z hctx hat2 hpc2 (by rw [hrax2, haddrEq]; exact hld))
@@ -1388,26 +1424,29 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
       rw [hms3]; dsimp only; rw [reg64_get_set_eq]
       exact bv_ofBytes_memToBytes_eq_loadLE (w := 1) (by decide) hbd
     exact sim_store_dst hctx hat3 hpc3 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
-      hfwLen hfwRegs hcs (by rw [hms3]; exact hmem2)
+      hinv.fuel_lt hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
+      hfwLen hfwFuel hfwRegs hcs (by rw [hms3]; exact hmem2)
   · -- load32 (op 18, w = 4)
     let j2 := iLoad32 .rax .rax 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨18, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨18, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨18, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨18, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execAddr hat0 hat1 fun ms2 hpc2 hrax2 hpin2 hmem2 => ?_
     have hld := jitMemInv_load_arena hctx hmem2 hinv.mem_len (w := 4) (addr := addr) hbd
     refine ev_step1_bind (step_load32 hctx hat2 hpc2 (by rw [hrax2, haddrEq]; exact hld))
@@ -1418,26 +1457,29 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
       rw [hms3]; dsimp only; rw [reg64_get_set_eq]
       exact bv_ofBytes_memToBytes_eq_loadLE (w := 4) (by decide) hbd
     exact sim_store_dst hctx hat3 hpc3 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
-      hfwLen hfwRegs hcs (by rw [hms3]; exact hmem2)
+      hinv.fuel_lt hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
+      hfwLen hfwFuel hfwRegs hcs (by rw [hms3]; exact hmem2)
   · -- load64 (op 19, w = 8)
     let j2 := iLoad64 .rax .rax 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨19, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨19, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨19, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨19, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execAddr hat0 hat1 fun ms2 hpc2 hrax2 hpin2 hmem2 => ?_
     have hld := jitMemInv_load_arena hctx hmem2 hinv.mem_len (w := 8) (addr := addr) hbd
     refine ev_step1_bind (step_load64 hctx hat2 hpc2 (by rw [hrax2, haddrEq]; exact hld))
@@ -1449,12 +1491,12 @@ theorem sim_load {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fla
       have hz := bv_ofBytes_memToBytes_eq_loadLE (w := 8) (by decide) hbd
       simpa using hz
     exact sim_store_dst hctx hat3 hpc3 hlenSum hnextGuard (by omega) (by omega) hinv.mem_len
-      hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
-      hfwLen hfwRegs hcs (by rw [hms3]; exact hmem2)
+      hinv.fuel_lt hinv.depth_eq hrax3 (by rw [hms3]; dsimp only; exact hpin2.set_scratch)
+      hfwLen hfwFuel hfwRegs hcs (by rw [hms3]; exact hmem2)
 
 theorem sim_store {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : FlatFn0}
-    {ins : Instr0} {ms : MachineState}
-    (hinv : JitStateInv ctx st ms)
+    {ins : Instr0} {fuel : Nat} {ms : MachineState}
+    (hinv : JitBodyInv ctx st fuel ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
     (hi : getInstr? fn.code st.pc = some ins)
     (hk : opKind ins.op = .store)
@@ -1469,7 +1511,7 @@ theorem sim_store {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
         { st with
           pc := st.pc + 1
           mem := storeLE st.mem (nthNat st.regs ins.src1 % u64Mod)
-            (nthNat st.regs ins.src2 % u64Mod) (memOpWidth ins.op) }) ms := by
+            (nthNat st.regs ins.src2 % u64Mod) (memOpWidth ins.op) } fuel) ms := by
   have ⟨_, _, hnr⟩ := jitModuleOk_getFn hctx.mod_ok hf
   obtain ⟨fn', ins', hfn', hins', hrl, _, hmemGuard, _⟩ := hinv.guard
   rw [hf] at hfn'; cases hfn'
@@ -1481,7 +1523,7 @@ theorem sim_store {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
     unfold inBounds at hbdBool
     simp only [Bool.and_eq_true, Nat.ble_eq] at hbdBool
     omega
-  obtain ⟨fw, raStack, hfwLen, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
+  obtain ⟨fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, hmem⟩ := hinv.fw_ex
   have hopCases : ins.op = 20 ∨ ins.op = 21 ∨ ins.op = 22 := by
     unfold opKind at hk
     rcases ins with ⟨op, _, _, _, _⟩
@@ -1495,7 +1537,7 @@ theorem sim_store {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
   dsimp only at hk hval hnextGuard hnextOff hbd hopCases ⊢
   have hs1' : src1 < 256 := by dsimp only [maxRegs] at hnr; omega
   have hs2' : src2 < 256 := by dsimp only [maxRegs] at hnr; omega
-  let cur := instrStartOff ctx.m st.fnIdx st.pc
+  let cur := instrStartOff ctx.m st.fnIdx st.pc + jitFuelPrefixBytes
   let addr := nthNat st.regs src1 % u64Mod
   let val := nthNat st.regs src2 % u64Mod
   let j0 := iLoad64 .rax .r15 (slotOff src1)
@@ -1541,84 +1583,93 @@ theorem sim_store {ctx : JitCtx} (hctx : JitCtxOk ctx) {st : ExecState} {fn : Fl
   rcases hopCases with rfl | rfl | rfl
   · -- store8 (op 20, w = 1)
     let j3 := iStore8 .rax .rcx 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨20, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨20, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨20, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨20, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execPrefix hat0 hat1 hat2 fun ms3 hpc3 hrax3 hrcx3 hpin3 hmem3 => ?_
     have hv : Int.toBytes 1 ((BitVec.ofNat 64 (nthNat st.regs src2)).take 8).toInt =
         Int.toBytes 1 (val : Int) := by rw [toBytes1_take8, hvalNat]
     obtain ⟨⟨z, hz⟩, hmem'⟩ := jitMemInv_store_arena hctx hmem3 hinv.mem_len hbd hv
     refine ev_step1 (step_store8 hctx hat3 hpc3 (by rw [hrax3, haddrEq]; exact hz)) (.done _ ?_)
     refine ⟨hnextGuard, by rw [hlenSum], by rw [storeLE_length]; exact hinv.mem_len,
-      hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp, hinv.depth_eq,
-      fw, raStack, hfwLen, hfwRegs, hcs, ?_⟩
+      hinv.fuel_lt, hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp,
+      hinv.depth_eq, fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, ?_⟩
     dsimp only; rw [hrax3, hrcx3, haddrEq]; exact hmem'
   · -- store32 (op 21, w = 4)
     let j3 := iStore32 .rax .rcx 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨21, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨21, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨21, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨21, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execPrefix hat0 hat1 hat2 fun ms3 hpc3 hrax3 hrcx3 hpin3 hmem3 => ?_
     have hv : Int.toBytes 4 ((BitVec.ofNat 64 (nthNat st.regs src2)).take 32).toInt =
         Int.toBytes 4 (val : Int) := by rw [toBytes4_take32, hvalNat]
     obtain ⟨⟨z, hz⟩, hmem'⟩ := jitMemInv_store_arena hctx hmem3 hinv.mem_len hbd hv
     refine ev_step1 (step_store32 hctx hat3 hpc3 (by rw [hrax3, haddrEq]; exact hz)) (.done _ ?_)
     refine ⟨hnextGuard, by rw [hlenSum], by rw [storeLE_length]; exact hinv.mem_len,
-      hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp, hinv.depth_eq,
-      fw, raStack, hfwLen, hfwRegs, hcs, ?_⟩
+      hinv.fuel_lt, hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp,
+      hinv.depth_eq, fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, ?_⟩
     dsimp only; rw [hrax3, hrcx3, haddrEq]; exact hmem'
   · -- store64 (op 22, w = 8)
     let j3 := iStore64 .rax .rcx 0
-    have hlow : lowerInstrAt ctx.m st.fnIdx cur ⟨22, dst, src1, src2, imm⟩ = [j0, j1, j2, j3] := rfl
+    have hlow : lowerInstrBodyAt ctx.m st.fnIdx cur ⟨22, dst, src1, src2, imm⟩ =
+        [j0, j1, j2, j3] := rfl
     have hat0 : AtByteOff (lowerMod ctx.m) 0 cur j0 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_head)
     have hat1 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0) j1 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
+      lowerMod_at_instrBody hf hi (by rw [hlow]; exact atByteOff_tail atByteOff_head)
     have hat2 : AtByteOff (lowerMod ctx.m) 0 (cur + jitInstrBytes j0 + jitInstrBytes j1) j2 :=
-      lowerMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
+      lowerMod_at_instrBody hf hi
+        (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     have hat3 : AtByteOff (lowerMod ctx.m) 0
         (cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2) j3 :=
-      lowerMod_at_instr hf hi (by
+      lowerMod_at_instrBody hf hi (by
         rw [hlow]; exact atByteOff_tail (atByteOff_tail (atByteOff_tail atByteOff_head)))
     have hlenSum :
         cur + jitInstrBytes j0 + jitInstrBytes j1 + jitInstrBytes j2 + jitInstrBytes j3 =
           instrStartOff ctx.m st.fnIdx (st.pc + 1) := by
-      rw [hnextOff, ← listBytes_lowerInstrAt ctx.m st.fnIdx cur ⟨22, dst, src1, src2, imm⟩, hlow]
-      simp only [listBytes, Nat.add_zero, Nat.add_assoc]; rfl
+      rw [hnextOff]; unfold instrX64Bytes
+      rw [← listBytes_lowerInstrBodyAt ctx.m st.fnIdx cur ⟨22, dst, src1, src2, imm⟩, hlow]
+      dsimp only [cur]; simp only [listBytes, Nat.add_zero, Nat.add_assoc]; try rfl
     refine execPrefix hat0 hat1 hat2 fun ms3 hpc3 hrax3 hrcx3 hpin3 hmem3 => ?_
     have hv : Int.toBytes 8 (BitVec.ofNat 64 (nthNat st.regs src2)).toInt =
         Int.toBytes 8 (val : Int) := by rw [toBytes_bv_eq_nat (w := 8), hvalNat]
     obtain ⟨⟨z, hz⟩, hmem'⟩ := jitMemInv_store_arena hctx hmem3 hinv.mem_len hbd hv
     refine ev_step1 (step_store64 hctx hat3 hpc3 (by rw [hrax3, haddrEq]; exact hz)) (.done _ ?_)
     refine ⟨hnextGuard, by rw [hlenSum], by rw [storeLE_length]; exact hinv.mem_len,
-      hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp, hinv.depth_eq,
-      fw, raStack, hfwLen, hfwRegs, hcs, ?_⟩
+      hinv.fuel_lt, hpin3.rbx, hpin3.rbp, hpin3.r12, hpin3.r13, hpin3.r14, hpin3.r15, hpin3.rsp,
+      hinv.depth_eq, fw, raStack, hfwLen, hfwFuel, hfwRegs, hcs, ?_⟩
     dsimp only; rw [hrax3, hrcx3, haddrEq]; exact hmem'
 
 end

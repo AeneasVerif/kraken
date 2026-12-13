@@ -433,30 +433,42 @@ theorem atByteOff_append_right (xs ys : List JitInstr) {cur off : Nat} {ji : Jit
     refine Or.inr (ih ?_)
     simpa [listBytes, Nat.add_assoc] using h
 
-private def entryStubPrefix : List JitInstr :=
+private def entryStubPart1 : List JitInstr :=
   [ iPush .rbx, iPush .rbp, iPush .r12, iPush .r13, iPush .r14, iPush .r15
   , iMovReg64 .rbx .rdx, iMovReg64 .rbp .rcx, iMovReg64 .r14 .r8
+  , iStore64 .r14 .r9 8
   , iLeaOff64 .r15 .r14 jitFrameHdrBytes ]
 
-private def entryStubSuffix : List JitInstr :=
+private def entryStubPart2 : List JitInstr :=
   [ iMovReg64 .r13 .rsp
-  , iMovReg64 .rdx .rbx, iMovReg64 .rcx .rsi, iCmpImm0 .rcx, iJccRel .z jitAbiInitOff
+  , iMovReg64 .rdx .rbx, iMovReg64 .rcx .rsi, iCmpImm0 .rcx, iJccRel .z jitZeroSetupOff
   , iLoad8Z .rax .rdi 0, iStore8 .rdx .rax 0, iAddImm64 .rdi 1, iAddImm64 .rdx 1
-  , iSubImm64 .rcx 1, iJmpRel 66 jitCopyLoopOff
-  , iStoreImm64 .r15 0 0, iStore64 .r15 .rsi 8, iStore64 .r15 .rsi 16, iStore64 .r15 .r9 24
-  , iMovReg64 .rax .rsi, iAddReg64 .rax .r9, iStore64 .r15 .rax 32
+  , iSubImm64 .rcx 1, iJmpRel 70 jitCopyLoopOff
+  , iMovReg64 .rcx .rbp, iSubReg64 .rcx .rsi, iMovImm32 .rax 0
+  , iCmpImm0 .rcx, iJccRel .z jitAbiInitOff
+  , iStore8 .rdx .rax 0, iAddImm64 .rdx 1, iSubImm64 .rcx 1, iJmpRel 106 jitZeroLoopOff
+  , iStoreImm64 .r15 0 0, iStore64 .r15 .rsi 8, iStore64 .r15 .rsi 16 ]
+
+private def entryStubPart3 : List JitInstr :=
+  [ iStore64 .r15 .rax 24, iAddReg64 .rax .rsi, iStore64 .r15 .rax 32
   , iMovReg64 .rdx .rbp, iSubReg64 .rdx .rax, iStore64 .r15 .rdx 40
-  , iCallRel 110 jitEntryStubBytes
+  , iCallRel 152 jitEntryStubBytes
   , iStoreImm64 .r14 0 0, iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet
   , iStoreImm64 .r14 0 1, iMovImm32 .rax 0, iMovReg64 .rsp .r13
+  , iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet
+  , iStoreImm64 .r14 0 2, iMovImm32 .rax 0, iMovReg64 .rsp .r13
   , iPop .r15, iPop .r14, iPop .r13, iPop .r12, iPop .rbp, iPop .rbx, iRet ]
 
 private theorem lowerEntryStub_eq_split (m : FlatMod0) :
-    lowerEntryStub m = entryStubPrefix ++ iMovImm32 .r12 (m.maxDepth % u32Mod) :: entryStubSuffix :=
+    lowerEntryStub m =
+      entryStubPart1 ++ iMovImm32 .r12 (m.maxDepth % u32Mod) ::
+        (entryStubPart2 ++ iMovImm32 .rax (m.outLen % u32Mod) :: entryStubPart3) :=
   rfl
 
-private theorem listBytes_entryStubPrefix : listBytes entryStubPrefix = 23 := by decide
-private theorem listBytes_entryStubSuffix : listBytes entryStubSuffix = 130 := by decide
+private theorem listBytes_entryStubPart1 : listBytes entryStubPart1 = 27 := by decide
+private theorem listBytes_entryStubPart2 : listBytes entryStubPart2 = 93 := by decide
+private theorem listBytes_entryStubPart3 : listBytes entryStubPart3 = 96 := by decide
+theorem listBytes_lowerFuelPrefix : listBytes lowerFuelPrefix = jitFuelPrefixBytes := by decide
 
 -- Constant instruction byte-length lemmas (computed once, reused across layout & StepRules)
 private theorem jb_cmpImm0_rcx : jitInstrBytes (iCmpImm0 .rcx) = 4 := rfl
@@ -506,8 +518,9 @@ private theorem jb_cmpReg_rcx_rax : jitInstrBytes (iCmpReg64 .rcx .rax) = 3 := r
 
 theorem listBytes_lowerEntryStub (m : FlatMod0) :
     listBytes (lowerEntryStub m) = jitEntryStubBytes := by
-  rw [lowerEntryStub_eq_split, listBytes_append, listBytes, jitInstrBytes_iMovImm32_r12,
-    listBytes_entryStubPrefix, listBytes_entryStubSuffix]
+  rw [lowerEntryStub_eq_split, listBytes_append, listBytes, listBytes_append, listBytes,
+    jitInstrBytes_iMovImm32_r12, jitInstrBytes_iMovImm32_rax,
+    listBytes_entryStubPart1, listBytes_entryStubPart2, listBytes_entryStubPart3]
 
 theorem listBytes_lowerFnPrologue (cur : Nat) (fn : FlatFn0) :
     listBytes (lowerFnPrologue cur fn) = fnPrologueBytes fn := by
@@ -535,9 +548,9 @@ theorem listBytes_lowerBinOp (cur : Nat) (ins : Instr0) :
       jitInstrBytes_iMovImm32_rax]
     omega
 
-theorem listBytes_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
-    listBytes (lowerInstrAt m fnIdx cur ins) = instrX64Bytes ins := by
-  unfold lowerInstrAt instrX64Bytes
+theorem listBytes_lowerInstrBodyAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    listBytes (lowerInstrBodyAt m fnIdx cur ins) = instrBodyX64Bytes ins := by
+  unfold lowerInstrBodyAt instrBodyX64Bytes
   cases opKind ins.op with
   | constLo =>
     simp only [listBytes, jitInstrBytes_iMovImm32_rax, jitInstrBytes_iStore64_r15]
@@ -594,6 +607,11 @@ theorem listBytes_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
   | checkDepth =>
     simp only [listBytes, jitInstrBytes_iJccRel, jb_cmpImm0_r12]
   | trap | bad => simp only [listBytes, jitInstrBytes_iJmpRel]
+
+theorem listBytes_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    listBytes (lowerInstrAt m fnIdx cur ins) = instrX64Bytes ins := by
+  unfold lowerInstrAt instrX64Bytes
+  rw [listBytes_append, listBytes_lowerFuelPrefix, listBytes_lowerInstrBodyAt]
 
 theorem listBytes_lowerCodeAux (m : FlatMod0) (fnIdx cur : Nat) (code : List Instr0) :
     listBytes (lowerCodeAux m fnIdx cur code) = codeX64Bytes code := by
@@ -796,6 +814,25 @@ theorem lowerMod_at_instr {m : FlatMod0} {fnIdx pc : Nat} {fn : FlatFn0} {ins : 
     exact hatCode
   exact lowerFnsAux_at_fn m 0 jitEntryStubBytes m.fns hf hatFn
 
+theorem lowerMod_at_instrPrefix {m : FlatMod0} {fnIdx pc : Nat} {fn : FlatFn0} {ins : Instr0}
+    {off : Nat} {ji : JitInstr}
+    (hf : getFn? m.fns fnIdx = some fn)
+    (hi : getInstr? fn.code pc = some ins)
+    (hat : AtByteOff lowerFuelPrefix (instrStartOff m fnIdx pc) off ji) :
+    AtByteOff (lowerMod m) 0 off ji :=
+  lowerMod_at_instr hf hi (by unfold lowerInstrAt; exact atByteOff_append_left _ _ hat)
+
+theorem lowerMod_at_instrBody {m : FlatMod0} {fnIdx pc : Nat} {fn : FlatFn0} {ins : Instr0}
+    {off : Nat} {ji : JitInstr}
+    (hf : getFn? m.fns fnIdx = some fn)
+    (hi : getInstr? fn.code pc = some ins)
+    (hat : AtByteOff (lowerInstrBodyAt m fnIdx (instrStartOff m fnIdx pc + jitFuelPrefixBytes) ins)
+      (instrStartOff m fnIdx pc + jitFuelPrefixBytes) off ji) :
+    AtByteOff (lowerMod m) 0 off ji :=
+  lowerMod_at_instr hf hi (by
+    unfold lowerInstrAt
+    exact atByteOff_append_right _ _ (by rwa [listBytes_lowerFuelPrefix]))
+
 /-! ## 4. ABI Cleanliness (`dirClean` & `noBareRelLabelInstr`) -/
 
 private def jiClean (ji : JitInstr) : Bool :=
@@ -807,17 +844,22 @@ private theorem jiClean_iff (ji : JitInstr) :
       dirClean (.instr (jitInstrToKraken ji)) = true :=
   Bool.and_eq_true_iff
 
-private theorem entryStubPrefix_clean : entryStubPrefix.all jiClean = true := by decide
-private theorem entryStubSuffix_clean : entryStubSuffix.all jiClean = true := by decide
+private theorem entryStubPart1_clean : entryStubPart1.all jiClean = true := by decide
+private theorem entryStubPart2_clean : entryStubPart2.all jiClean = true := by decide
+private theorem entryStubPart3_clean : entryStubPart3.all jiClean = true := by decide
+private theorem lowerFuelPrefix_clean : lowerFuelPrefix.all jiClean = true := by decide
 
 private theorem lowerEntryStub_clean (m : FlatMod0) :
     ∀ ji ∈ lowerEntryStub m, jiClean ji = true := by
   intro ji hji
-  rw [lowerEntryStub_eq_split, List.mem_append, List.mem_cons] at hji
-  rcases hji with hpre | rfl | hsuf
-  · exact List.all_eq_true.mp entryStubPrefix_clean ji hpre
+  rw [lowerEntryStub_eq_split, List.mem_append, List.mem_cons, List.mem_append,
+    List.mem_cons] at hji
+  rcases hji with h1 | rfl | h2 | rfl | h3
+  · exact List.all_eq_true.mp entryStubPart1_clean ji h1
   · rfl
-  · exact List.all_eq_true.mp entryStubSuffix_clean ji hsuf
+  · exact List.all_eq_true.mp entryStubPart2_clean ji h2
+  · rfl
+  · exact List.all_eq_true.mp entryStubPart3_clean ji h3
 
 private theorem lowerFnPrologue_clean (cur : Nat) (fn : FlatFn0) :
     ∀ ji ∈ lowerFnPrologue cur fn, jiClean ji = true := by
@@ -839,10 +881,10 @@ private theorem lowerBinOp_clean (cur : Nat) (ins : Instr0) :
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hji
     rcases hji with rfl | rfl | rfl | rfl <;> rfl
 
-private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
-    ∀ ji ∈ lowerInstrAt m fnIdx cur ins, jiClean ji = true := by
+private theorem lowerInstrBodyAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    ∀ ji ∈ lowerInstrBodyAt m fnIdx cur ins, jiClean ji = true := by
   intro ji hji
-  unfold lowerInstrAt at hji
+  unfold lowerInstrBodyAt at hji
   cases hk : opKind ins.op with
   | binOp =>
     rw [hk] at hji
@@ -872,6 +914,15 @@ private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr
     simp only [List.mem_cons, List.not_mem_nil, or_false] at hji
     rcases hji with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
       rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
+
+private theorem lowerInstrAt_clean (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) :
+    ∀ ji ∈ lowerInstrAt m fnIdx cur ins, jiClean ji = true := by
+  intro ji hji
+  unfold lowerInstrAt at hji
+  rw [List.mem_append] at hji
+  rcases hji with hp | hb
+  · exact List.all_eq_true.mp lowerFuelPrefix_clean ji hp
+  · exact lowerInstrBodyAt_clean m fnIdx (cur + jitFuelPrefixBytes) ins ji hb
 
 private theorem lowerCodeAux_clean (m : FlatMod0) (fnIdx : Nat) :
     ∀ (cur : Nat) (code : List Instr0) (ji : JitInstr),
@@ -1051,8 +1102,10 @@ private theorem jitInstrEncOk_of_const {ji : JitInstr} (h : jitConstEncOk ji = t
         rw [hrc] at h
         exact (Bool.and_eq_true _ _ |>.mp h).2
 
-private theorem entryStubPrefix_encOk : entryStubPrefix.all jitConstEncOk = true := by decide
-private theorem entryStubSuffix_encOk : entryStubSuffix.all jitConstEncOk = true := by decide
+private theorem entryStubPart1_encOk : entryStubPart1.all jitConstEncOk = true := by decide
+private theorem entryStubPart2_encOk : entryStubPart2.all jitConstEncOk = true := by decide
+private theorem entryStubPart3_encOk : entryStubPart3.all jitConstEncOk = true := by decide
+private theorem lowerFuelPrefix_encOk : lowerFuelPrefix.all jitConstEncOk = true := by decide
 
 -- Constant `jitInstrEncOk` witnesses (proved once via `jitInstrEncOk_of_const` + `decide`)
 private theorem eo_cmpImm0_rcx : jitInstrEncOk (iCmpImm0 .rcx) := jitInstrEncOk_of_const (by decide)
@@ -1140,11 +1193,14 @@ private theorem eo_cmpReg_rcx_rax : jitInstrEncOk (iCmpReg64 .rcx .rax) :=
 private theorem lowerEntryStub_enc_ok (m : FlatMod0) :
     ∀ ji ∈ lowerEntryStub m, jitInstrEncOk ji := by
   intro ji hji
-  rw [lowerEntryStub_eq_split, List.mem_append, List.mem_cons] at hji
-  rcases hji with hpre | rfl | hsuf
-  · exact jitInstrEncOk_of_const (List.all_eq_true.mp entryStubPrefix_encOk ji hpre)
+  rw [lowerEntryStub_eq_split, List.mem_append, List.mem_cons, List.mem_append,
+    List.mem_cons] at hji
+  rcases hji with h1 | rfl | h2 | rfl | h3
+  · exact jitInstrEncOk_of_const (List.all_eq_true.mp entryStubPart1_encOk ji h1)
   · exact fun off _ => encode_iMovImm32_ok off .r12 _
-  · exact jitInstrEncOk_of_const (List.all_eq_true.mp entryStubSuffix_encOk ji hsuf)
+  · exact jitInstrEncOk_of_const (List.all_eq_true.mp entryStubPart2_encOk ji h2)
+  · exact fun off _ => encode_iMovImm32_ok off .rax _
+  · exact jitInstrEncOk_of_const (List.all_eq_true.mp entryStubPart3_encOk ji h3)
 
 private theorem lowerFnPrologue_enc_ok {cur : Nat} {fn : FlatFn0}
     (hbd : cur + fnPrologueBytes fn ≤ jitMaxBytes) :
@@ -1295,16 +1351,16 @@ private theorem lowerBinOp_enc_ok {cur : Nat} {ins : Instr0}
     · exact fun off _ => encode_iMovImm32_ok off .rax 0
     · exact fun off _ => encode_iStore64_r15_ok off .rax dst
 
-private theorem lowerInstrAt_enc_ok {m : FlatMod0}
+private theorem lowerInstrBodyAt_enc_ok {m : FlatMod0}
     (htot : totalX64Bytes m < jitMaxBytes)
     {fnIdx cur : Nat} {fn : FlatFn0} {ins : Instr0}
     (hf : getFn? m.fns fnIdx = some fn)
-    (hcur : cur + instrX64Bytes ins ≤ totalX64Bytes m)
+    (hcur : cur + instrBodyX64Bytes ins ≤ totalX64Bytes m)
     (hval : instrValidRaw m.fns fn ins = true) :
-    ∀ ji ∈ lowerInstrAt m fnIdx cur ins, jitInstrEncOk ji := by
+    ∀ ji ∈ lowerInstrBodyAt m fnIdx cur ins, jitInstrEncOk ji := by
   intro ji hji
-  unfold lowerInstrAt at hji
-  unfold instrX64Bytes at hcur
+  unfold lowerInstrBodyAt at hji
+  unfold instrBodyX64Bytes at hcur
   cases hk : opKind ins.op with
   | constLo =>
     rw [hk] at hji
@@ -1453,6 +1509,21 @@ private theorem lowerInstrAt_enc_ok {m : FlatMod0}
     exact fun off _ => encode_iJmpRel_ok (by omega) htrap
   | bad =>
     simp [instrValidRaw, hk] at hval
+
+private theorem lowerInstrAt_enc_ok {m : FlatMod0}
+    (htot : totalX64Bytes m < jitMaxBytes)
+    {fnIdx cur : Nat} {fn : FlatFn0} {ins : Instr0}
+    (hf : getFn? m.fns fnIdx = some fn)
+    (hcur : cur + instrX64Bytes ins ≤ totalX64Bytes m)
+    (hval : instrValidRaw m.fns fn ins = true) :
+    ∀ ji ∈ lowerInstrAt m fnIdx cur ins, jitInstrEncOk ji := by
+  intro ji hji
+  unfold lowerInstrAt at hji
+  unfold instrX64Bytes at hcur
+  rw [List.mem_append] at hji
+  rcases hji with hp | hb
+  · exact jitInstrEncOk_of_const (List.all_eq_true.mp lowerFuelPrefix_encOk ji hp)
+  · exact lowerInstrBodyAt_enc_ok htot hf (by omega) hval ji hb
 
 private theorem lowerCodeAux_enc_ok {m : FlatMod0}
     (htot : totalX64Bytes m < jitMaxBytes) {fnIdx : Nat} {fn : FlatFn0}
