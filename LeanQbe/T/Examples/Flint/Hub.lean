@@ -170,6 +170,7 @@ public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyRes
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyResMath
 public import LeanQbe.T.Examples.Flint.Proofs.FmpzPolyRing
 public import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
+public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBRepBridge
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchberger
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerBuchbergerMath
 public import LeanQbe.T.Examples.Flint.Proofs.GroebnerCert
@@ -191,6 +192,9 @@ public import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarAuxMath
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarBasic
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarBinop
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarCert
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarCertOrder
+public import LeanQbe.T.Examples.Flint.Proofs.QqbarCertUnit
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarCmp
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarComposed
 public import LeanQbe.T.Examples.Flint.Proofs.QqbarCore
@@ -276,6 +280,7 @@ public import LeanQbe.T.Examples.Flint.Spec.Mag
 public import LeanQbe.T.Examples.Flint.Spec.Nmod
 public import LeanQbe.T.Examples.Flint.Spec.Poly
 public import LeanQbe.T.Examples.Flint.Spec.Qqbar
+public import LeanQbe.T.Examples.Flint.Spec.QqbarCert
 public import LeanQbe.T.Examples.Flint.Spec.QqbarFull
 public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Spec.UlongExtras
@@ -302,6 +307,7 @@ public import LeanQbe.T.Examples.Flint.Src.Nmod
 public import LeanQbe.T.Examples.Flint.Src.NmodVec
 public import LeanQbe.T.Examples.Flint.Src.PolyHeader
 public import LeanQbe.T.Examples.Flint.Src.Qqbar
+public import LeanQbe.T.Examples.Flint.Src.QqbarCert
 public import LeanQbe.T.Examples.Flint.Src.QqbarHeader
 public import LeanQbe.T.Examples.Flint.Src.QqbarRoots
 public import LeanQbe.T.Examples.Flint.Src.UlongExtras

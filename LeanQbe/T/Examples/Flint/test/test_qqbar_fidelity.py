@@ -496,6 +496,74 @@ int main(void) {
     ASSERT_TRUE(qqbar_is_zero(&a34) == 1ULL);
   }
 
+  /* ===== 7. Error-distinguished QqbarCert (OOM = -2, exact cmp/eq/root_order/Z[x] real roots) ===== */
+  {
+    extern i64 qqbar_is_real_cert(QqbarCtx *ctx, const qqbar_t *x);
+    extern i64 qqbar_equal_cert(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y);
+    extern i64 qqbar_cmp_re_cert(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y);
+    extern i64 qqbar_cmp_im_cert(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y);
+    extern i64 qqbar_cmp_root_order_cert(QqbarCtx *ctx, const qqbar_t *x, const qqbar_t *y);
+    extern ulong qqbar_roots_fmpz_poly_real_cert(QqbarCtx *ctx, qqbar_t *roots_out,
+                                                 QqbarIsoInterval *ivals_out,
+                                                 const fmpz_poly_t *p);
+    qqbar_t s2, s3, qi, q1, q1pi, q1mi;
+    qqbar_init(&s2); qqbar_init(&s3); qqbar_init(&qi);
+    qqbar_init(&q1); qqbar_init(&q1pi); qqbar_init(&q1mi);
+    ASSERT_TRUE(qqbar_sqrt_ui(&qctx, &s2, 2ULL) == 1ULL);
+    ASSERT_TRUE(qqbar_sqrt_ui(&qctx, &s3, 3ULL) == 1ULL);
+    ASSERT_TRUE(qqbar_i(&qctx, &qi) == 1ULL);
+    ASSERT_TRUE(qqbar_one(&qctx, &q1) == 1ULL);
+    ASSERT_TRUE(qqbar_add(&qctx, &q1pi, &q1, &qi) == 1ULL);
+    ASSERT_TRUE(qqbar_conj(&qctx, &q1mi, &q1pi) == 1ULL);
+
+    ASSERT_TRUE(qqbar_is_real_cert(&qctx, &s2) == 1);
+    ASSERT_TRUE(qqbar_is_real_cert(&qctx, &qi) == 0);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &s2, &s2) == 1);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &s2, &s3) == 0);
+    ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &s2, &s3) == -1);
+    ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &s3, &s2) == 1);
+    ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &q1pi, &q1mi) == 0);
+    ASSERT_TRUE(qqbar_cmp_im_cert(&qctx, &q1pi, &q1mi) == 1);
+    ASSERT_TRUE(qqbar_cmp_im_cert(&qctx, &q1mi, &q1pi) == -1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &s3, &s2) == -1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &s2, &s3) == 1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &s2, &q1pi) == -1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &q1pi, &q1mi) == -1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &q1mi, &q1pi) == 1);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &q1pi, &q1pi) == 0);
+
+    /* Adversarial OOM test (Carbon P0-6): wide overlapping boxes with tiny scratch_cap = 64 B.
+       qqbar_cmp_re_cert / qqbar_equal_cert / qqbar_cmp_root_order_cert MUST return -2 (NOT 0)! */
+    qqbar_t s2_w = s2, s3_w = s3;
+    s2_w.enclosure.real.rad.man = 0x3FFFFFFFULL; s2_w.enclosure.real.rad.exp = 4;
+    s3_w.enclosure.real.rad.man = 0x3FFFFFFFULL; s3_w.enclosure.real.rad.exp = 4;
+    u64 saved_cap = actx.scratch_cap;
+    actx.scratch_cap = 64ULL;
+    ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &s2_w, &s3_w) == -2);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &s2_w, &s3_w) == -2);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &s2_w, &s3_w) == -2);
+    actx.scratch_cap = saved_cap;
+    /* Restore full scratch => certifies exact inequality & order! */
+    ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &s2_w, &s3_w) == -1);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &s2_w, &s3_w) == 0);
+    ASSERT_TRUE(qqbar_cmp_root_order_cert(&qctx, &s2_w, &s3_w) == 1);
+
+    /* Direct Z[x] real-root isolation: (x^2 - 2)(x^2 - 3) = x^4 - 5x^2 + 6 */
+    i64 cz[5] = { 6, 0, -5, 0, 1 };
+    fmpq_poly_t tmp_qp = make_qp(&pctx, cz, 5ULL, 1);
+    fmpz_poly_t zp = { tmp_qp.coeffs, tmp_qp.length, tmp_qp.alloc };
+    qqbar_t zroots[4];
+    QqbarIsoInterval zivals[4];
+    ASSERT_TRUE(qqbar_roots_fmpz_poly_real_cert(&qctx, zroots, zivals, &zp) == 4ULL);
+    for (u64 k = 0ULL; k < 3ULL; k++) {
+      ASSERT_TRUE(qqbar_cmp_re_cert(&qctx, &zroots[k], &zroots[k + 1ULL]) == -1);
+      ASSERT_TRUE(qqbar_is_real_cert(&qctx, &zroots[k]) == 1);
+    }
+    ASSERT_TRUE(qqbar_is_real_cert(&qctx, &zroots[3]) == 1);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &zroots[2], &s2) == 1);
+    ASSERT_TRUE(qqbar_equal_cert(&qctx, &zroots[3], &s3) == 1);
+  }
+
   printf("FLINT qqbar exact algebraic fidelity suite: PASS "
          "(sqrt(2)*sqrt(3)=sqrt(6), (sqrt(2)+sqrt(3))^2, sqrt(2)^2=2, "
          "sqrt(i), |1+i|^2=2, zeta_12, nested radical huge_expr, "
@@ -552,6 +620,7 @@ def main() -> int:
             ("FmpqMat", "flint_c0! flintFmpqMat "),
             ("Qqbar", "flint_c0! flintQqbar "),
             ("QqbarRoots", "flint_c0! flintQqbarRoots "),
+            ("QqbarCert", "flint_c0! flintQqbarCert "),
         ]
         strict_flags = [
             "-std=c11", "-O2",
