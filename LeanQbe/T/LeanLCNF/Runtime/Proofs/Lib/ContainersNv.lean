@@ -10,6 +10,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.Cell
@@ -48,26 +49,22 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
   | [] => []
   | v :: vs => Int.toBytes 8 v.toInt ++ u64ListBytes vs
 
-public theorem u64ListBytes_length (vs : List (BitVec 64)) :
-    (u64ListBytes vs).length = 8 * vs.length := by
+private theorem u64ListBytes_eq_wordsToBytes64 (vs : List (BitVec 64)) :
+    u64ListBytes vs = BytesWord.wordsToBytes64 vs := by
   induction vs with
   | nil => rfl
   | cons v vs ih =>
-    simp only [u64ListBytes, List.length_append, Int.toBytes_length, ih, List.length_cons]
-    omega
+    simp only [u64ListBytes, BytesWord.wordsToBytes64, List.flatMap_cons,
+      BytesWord.int_toBytes8_eq_u64ToBytesLE, ih]
 
-private theorem array64_eq_bytes (a : BitVec 64) :
-    ∀ (vs : List (BitVec 64)), 8 * vs.length ≤ 2 ^ 64 →
-      array64 a vs = bytes a (u64ListBytes vs)
-  | [], _ => by
-    rw [array64_nil, u64ListBytes]
-    exact eq_nil_At a
-  | v :: vs, hle => by
-    rw [array64_cons, u64ListBytes, bytes_append]
-    · have ih := array64_eq_bytes (a + 8) vs (by simp only [List.length_cons] at hle; omega)
-      rw [ih]; simp [Int.toBytes_length]; rfl
-    · simp only [Int.toBytes_length, u64ListBytes_length]
-      simp only [List.length_cons] at hle; omega
+public theorem u64ListBytes_length (vs : List (BitVec 64)) :
+    (u64ListBytes vs).length = 8 * vs.length := by
+  rw [u64ListBytes_eq_wordsToBytes64, BytesWord.wordsToBytes64_length]
+
+private theorem array64_eq_bytes (a : BitVec 64) (vs : List (BitVec 64))
+    (hle : 8 * vs.length ≤ 2 ^ 64) :
+    array64 a vs = bytes a (u64ListBytes vs) := by
+  rw [u64ListBytes_eq_wordsToBytes64, BytesWord.array64_eq_bytes_wordsToBytes64 a vs hle]
 
 private theorem zero_u64ListBytes (n : Nat) :
     u64ListBytes (List.replicate n 0#64) = List.replicate (8 * n) 0 := by
@@ -203,7 +200,7 @@ private theorem nvHdr_eq_bytes :
       BitVec.ofNat 64 (a + b) := fun _ _ => (BitVec.ofNat_add _ _).symm
   have h8 : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
   simp only [h8, hof, Nat.reduceAdd]
-  ac_rfl
+  sep_perm
 
 public theorem nvRtSt_inv_mem {m : Mem 64} (hm : bytes nvRtAddr nvR2RtBytes m) :
     rtC0Inv nvRtAddr nvRtSt m := by
@@ -238,7 +235,7 @@ public theorem nvRtSt_inv {R : Mem 64 → Prop} {m : Mem 64}
     (rtC0Inv nvRtAddr nvRtSt ⋆ R) m :=
   sep_mono (fun _ => nvRtSt_inv_mem) hm
 
-public theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64}
+private theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64}
     (hc : bytes o.addr (u64ListBytes [o.header, BitVec.ofNat 64 o.arrSize, BitVec.ofNat 64 o.cap]
         ++ o.scalarData ++ List.replicate (o.totalBytes - (24 + o.scalarData.length)) 0) m) :
     lcnfObjMem o m := by
@@ -266,7 +263,7 @@ public theorem baObjMem_of_bytes {o : LcnfObj} (hcanon : BaCanon o) {m : Mem 64}
   simp only [htag, sarrayTag, closureTag, arrayTag, Nat.reduceEqDiff, ↓reduceIte]
   framecalc using hc1
 
-public theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 64}
+private theorem arrObjMem_of_bytes {o : LcnfObj} (hcanon : ArrCanon o) {m : Mem 64}
     (hc : bytes o.addr (u64ListBytes ([o.header, BitVec.ofNat 64 o.fields.length,
           BitVec.ofNat 64 o.cap] ++ o.fields) ++
         List.replicate (8 * (o.cap - o.fields.length)) 0) m) :
@@ -337,7 +334,7 @@ public theorem nv_lcnf_ba_empty_of {Γ : Env}
 @[expose] public def nvBaSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvBa1Bytes ++ nvBa2Bytes).At nvRtAddr
 
-public theorem nvBa1Bytes_len : nvBa1Bytes.length = 32 := by
+private theorem nvBa1Bytes_len : nvBa1Bytes.length = 32 := by
   dsimp only [nvBa1Bytes, nvBa1, mkBaObj, LcnfObj.totalBytes, sarrayTag, baAllocBytes, align8]
   rw [List.length_append, List.length_append, u64ListBytes_length, List.length_replicate]
   decide
@@ -366,18 +363,26 @@ public theorem bytesSeq_slab3 (b1 b2 : List UInt8) (h1 : b1.length ≤ 1000) (h2
       h0]; omega) hm'
   dsimp only [bytesSeq] at hs
   rw [h0, Std.ExtHashMap.sep_emp] at hs
-  exact sep_cast hs (by ac_rfl)
+  fperm hs
+
+public theorem nvBaSlabMem_split_raw :
+    (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvBa1] ⋆ bytes nvBa2Addr nvBa2Bytes)
+      nvBaSlabMem := by
+  have hm := bytesSeq_slab3 nvBa1Bytes nvBa2Bytes
+    (by rw [nvBa1Bytes_len]; omega) (by decide) (m := nvBaSlabMem) rfl
+  rw [nvBa1Bytes_len, show nvRtAddr + 34216#64 + 32#64 = nvBa2Addr by decide] at hm
+  have hba1 := fun (m : Mem 64) => baObjMem_of_bytes nvBa1_canon (m := m)
+  have ha1 : nvBa1.addr = nvRtAddr + 34216#64 := rfl
+  dsimp only [nvBa1Bytes] at hm; dsimp only [lcnfHeap]
+  framecalc [← nvRtSt_inv_mem, ← hba1]
 
 private theorem nvBaSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvBa1 ⋆ lcnfObjMem nvBa2) nvBaSlabMem := by
-  have hc1 := nvBa1_canon; have hc2 := nvBa2_canon
-  have ha1 : nvBa1.addr = nvRtAddr + 34216#64 := rfl
-  have ha2 : nvBa2.addr = nvRtAddr + 34248#64 := rfl
-  have hm := bytesSeq_slab3 nvBa1Bytes nvBa2Bytes
-    (by rw [nvBa1Bytes_len]; omega) (by rw [nvBa2Bytes_len]; omega) (m := nvBaSlabMem) rfl
-  rw [nvBa1Bytes_len] at hm
-  dsimp only [nvBa1Bytes, nvBa2Bytes] at hm
-  framecalc [← nvRtSt_inv_mem, ← baObjMem_of_bytes]
+  have hm := nvBaSlabMem_split_raw
+  have hba2 := fun (m : Mem 64) => baObjMem_of_bytes nvBa2_canon (m := m)
+  have ha2 : nvBa2.addr = nvBa2Addr := rfl
+  dsimp only [nvBa2Bytes, lcnfHeap] at hm
+  framecalc [← hba2]
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_push` in-place. -/
 public theorem nv_lcnf_ba_push_excl_of {Γ : Env}
@@ -389,12 +394,15 @@ public theorem nv_lcnf_ba_push_excl_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvBa1, lcnfObjMem nvBa2, rfl, nvBa1_canon,
-    sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
+    sep_cast nvBaSlabMem_split (by sep_perm), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
   refine ⟨fun hneed => by simp [nvBa1, mkBaObj] at hneed,
     fun r st' m' _ _ _ _ hin _ hm' => ?_⟩
   rcases hin rfl (by decide) with ⟨rfl, rfl⟩
-  exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
+  have hrc1 : nvBa1.rc = 1#32 := rfl
+  have hsc : nvBa1.scalarData ++ [UInt8.ofNat (67#64).toNat] = [65, 66, 67] := rfl
+  simp only [hrc1, ↓reduceIte, hsc, Std.ExtHashMap.sep_emp] at hm'
+  exact ⟨rfl, by fperm hm'⟩
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): shared `lcnf_ba_push` copies. -/
 public theorem nv_lcnf_ba_push_shared_of {Γ : Env}
@@ -407,12 +415,12 @@ public theorem nv_lcnf_ba_push_shared_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvBa2, lcnfObjMem nvBa1, rfl, nvBa2_canon,
-    sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
+    sep_cast nvBaSlabMem_split (by sep_perm), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
   refine ⟨fun _ => Or.inr (by decide), fun r st' m' hr0 hr8 _ _ _ _ hm' => ?_⟩
   have hdec : decNonExclRc nvBa2.rc = 1#32 := by decide
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide)), hdec] at hm'
-  exact ⟨hr0, hr8, st', sep_cast hm' (by ac_rfl)⟩
+  exact ⟨hr0, hr8, st', sep_cast hm' (by sep_perm)⟩
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_ba_set` in-place. -/
 public theorem nv_lcnf_ba_set_excl_of {Γ : Env}
@@ -424,11 +432,13 @@ public theorem nv_lcnf_ba_set_excl_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvBa1, lcnfObjMem nvBa2, rfl, nvBa1_canon,
-    sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
+    sep_cast nvBaSlabMem_split (by sep_perm), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
   refine ⟨fun h => absurd rfl h, fun r st' m' _ _ _ _ hin _ hm' => ?_⟩
   rcases hin rfl with ⟨rfl, rfl⟩
-  exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
+  have hrc1 : nvBa1.rc = 1#32 := rfl
+  simp only [hrc1, ↓reduceIte, Std.ExtHashMap.sep_emp] at hm'
+  exact ⟨rfl, by fperm hm'⟩
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): `lcnf_ba_get` & `lcnf_ba_cmp_op`. -/
 public theorem nv_lcnf_ba_get_and_cmp_of {Γ : Env}
@@ -441,11 +451,11 @@ public theorem nv_lcnf_ba_get_and_cmp_of {Γ : Env}
   constructor
   · apply hGet
     exact ⟨nvBa1, lcnfObjMem nvBa2 ⋆ rtC0Inv nvRtAddr nvRtSt, rfl, nvBa1_canon,
-      sep_cast nvBaSlabMem_split (by ac_rfl), rfl⟩
+      sep_cast nvBaSlabMem_split (by sep_perm), rfl⟩
   · apply hCmp
     refine ⟨nvBa1, nvBa2, rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvBa2,
       rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvBa1, rfl, rfl, nvBa1_canon, nvBa2_canon,
-      sep_cast nvBaSlabMem_split (by ac_rfl), sep_cast nvBaSlabMem_split (by ac_rfl), ?_⟩
+      sep_cast nvBaSlabMem_split (by sep_perm), sep_cast nvBaSlabMem_split (by sep_perm), ?_⟩
     decide
 
 /-- Concrete exclusive `Array` (`rc = 1`, `cap = 4`, tagged scalars `[3, 5]`) at `nvArr1Addr`. -/
@@ -468,7 +478,7 @@ public theorem nv_lcnf_ba_get_and_cmp_of {Γ : Env}
 @[expose] public def nvArrSlabMem : Mem 64 :=
   (nvR2RtBytes ++ nvArr1Bytes ++ nvArr2Bytes).At nvRtAddr
 
-public theorem nvArr1Bytes_len : nvArr1Bytes.length = 56 := by
+private theorem nvArr1Bytes_len : nvArr1Bytes.length = 56 := by
   dsimp only [nvArr1Bytes, nvArr1, mkArrObj]
   rw [List.length_append, u64ListBytes_length, List.length_replicate]
   decide
@@ -484,18 +494,26 @@ public theorem nvArr1_canon : ArrCanon nvArr1 := by
 private theorem nvArr2_canon : ArrCanon nvArr2 := by
   refine ⟨by decide, by decide, by decide, rfl, rfl, rfl, by decide, by decide⟩
 
+public theorem nvArrSlabMem_split_raw :
+    (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1] ⋆ bytes nvArr2Addr nvArr2Bytes)
+      nvArrSlabMem := by
+  have hm := bytesSeq_slab3 nvArr1Bytes nvArr2Bytes
+    (by rw [nvArr1Bytes_len]; omega) (by decide) (m := nvArrSlabMem) rfl
+  rw [nvArr1Bytes_len, show nvRtAddr + 34216#64 + 56#64 = nvArr2Addr by decide] at hm
+  have harr1 := fun (m : Mem 64) => arrObjMem_of_bytes nvArr1_canon (m := m)
+  have ha1 : nvArr1.addr = nvRtAddr + 34216#64 := rfl
+  have hf1 : nvArr1.fields.length = 2 := rfl; have hk1 : nvArr1.cap = 4 := rfl
+  dsimp only [nvArr1Bytes] at hm; dsimp only [lcnfHeap]
+  framecalc [← nvRtSt_inv_mem, ← harr1]
+
 private theorem nvArrSlabMem_split :
     (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfObjMem nvArr1 ⋆ lcnfObjMem nvArr2) nvArrSlabMem := by
-  have hc1 := nvArr1_canon; have hc2 := nvArr2_canon
-  have ha1 : nvArr1.addr = nvRtAddr + 34216#64 := rfl
-  have ha2 : nvArr2.addr = nvRtAddr + 34272#64 := rfl
-  have hf1 : nvArr1.fields.length = 2 := rfl; have hf2 : nvArr2.fields.length = 2 := rfl
-  have hk1 : nvArr1.cap = 4 := rfl; have hk2 : nvArr2.cap = 4 := rfl
-  have hm := bytesSeq_slab3 nvArr1Bytes nvArr2Bytes
-    (by rw [nvArr1Bytes_len]; omega) (by rw [nvArr2Bytes_len]; omega) (m := nvArrSlabMem) rfl
-  rw [nvArr1Bytes_len] at hm
-  dsimp only [nvArr1Bytes, nvArr2Bytes] at hm
-  framecalc [← nvRtSt_inv_mem, ← arrObjMem_of_bytes]
+  have hm := nvArrSlabMem_split_raw
+  have harr2 := fun (m : Mem 64) => arrObjMem_of_bytes nvArr2_canon (m := m)
+  have ha2 : nvArr2.addr = nvArr2Addr := rfl
+  have hf2 : nvArr2.fields.length = 2 := rfl; have hk2 : nvArr2.cap = 4 := rfl
+  dsimp only [nvArr2Bytes, lcnfHeap] at hm
+  framecalc [← harr2]
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): exclusive `lcnf_array_push`. -/
 public theorem nv_lcnf_array_push_excl_of {Γ : Env}
@@ -507,7 +525,8 @@ public theorem nv_lcnf_array_push_excl_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvArr1, [], lcnfObjMem nvArr2, rfl, nvArr1_canon,
-    (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl),
+    (fun _ h => nomatch h),
+    sep_cast nvArrSlabMem_split (by simp only [lcnfHeap, Std.ExtHashMap.sep_emp]),
     (fun h => absurd rfl h), ?_⟩
   rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
   refine ⟨fun h => by simp [nvArr1, mkArrObj] at h,
@@ -519,7 +538,7 @@ public theorem nv_lcnf_array_push_excl_of {Γ : Env}
   simp only [hcap4, hrc1, ↓reduceIte, hch1 hrc1, hf] at hm'
   dsimp only [lcnfHeap, lcnfHeap._f] at hm'
   rw [Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_emp] at hm'
-  exact ⟨rfl, sep_cast hm' (by ac_rfl)⟩
+  exact ⟨rfl, sep_cast hm' (by sep_perm)⟩
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): shared `lcnf_array_push`. -/
 public theorem nv_lcnf_array_push_shared_of {Γ : Env}
@@ -532,7 +551,8 @@ public theorem nv_lcnf_array_push_shared_of {Γ : Env}
       (fun _ _ _ _ => False) := by
   apply hSound
   refine ⟨nvRtSt, nvArr2, [], lcnfObjMem nvArr1, rfl, nvArr2_canon,
-    (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl),
+    (fun _ h => nomatch h),
+    sep_cast nvArrSlabMem_split (by simp only [lcnfHeap, Std.ExtHashMap.sep_emp]; sep_perm),
     (fun _ => ⟨fun f hf1 hf2 => by
       simp only [nvArr2, mkArrObj, List.mem_cons, List.not_mem_nil, or_false] at hf1
       rcases hf1 with rfl | rfl <;> exact absurd hf2 (by decide),
@@ -547,7 +567,7 @@ public theorem nv_lcnf_array_push_shared_of {Γ : Env}
   simp only [hcap4, hne1, ↓reduceIte, hdec, hchN hne1, hinc, hf] at hm'
   dsimp only [lcnfHeap, lcnfHeap._f] at hm'
   rw [Std.ExtHashMap.sep_emp] at hm'
-  exact ⟨hr0, hr8, st', sep_cast hm' (by ac_rfl)⟩
+  exact ⟨hr0, hr8, st', sep_cast hm' (by sep_perm)⟩
 
 /-- `Γ`-parametric concrete `Mem 64` (`XPost := False`): `set`, `pop`, `swap`, `get`, and `oob`. -/
 public theorem nv_lcnf_array_ops_and_oob_of {Γ : Env}
@@ -590,12 +610,12 @@ public theorem nv_lcnf_array_ops_and_oob_of {Γ : Env}
   have hheap : (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1, nvArr2]) nvArrSlabMem := by
     dsimp only [lcnfHeap, lcnfHeap._f]
     rw [Std.ExtHashMap.sep_emp]
-    exact sep_cast nvArrSlabMem_split (by ac_rfl)
+    fperm nvArrSlabMem_split
   refine ⟨?_, ?_, ?_, ?_, ?_⟩
   · apply hSet
     refine ⟨nvRtSt, [nvArr1, nvArr2], 0, by decide, Std.ExtHashMap.emp,
       rfl, nvArr1_canon, by decide, hwfObjs, hclosed,
-      by rw [Std.ExtHashMap.sep_emp]; exact sep_cast hheap (by ac_rfl), ?_⟩
+      by rw [Std.ExtHashMap.sep_emp]; fperm hheap, ?_⟩
     rw [dite_eq_left (by decide)]
     exact ⟨fun h => absurd rfl h, fun _ _ h5 => by simp [nvArr1, mkArrObj] at h5,
       fun _ _ hfe => absurd hfe (by decide),
@@ -603,17 +623,18 @@ public theorem nv_lcnf_array_ops_and_oob_of {Γ : Env}
   · apply hPop
     refine ⟨nvRtSt, [nvArr1, nvArr2], 0, by decide, Std.ExtHashMap.emp,
       rfl, nvArr1_canon, by decide, hwfObjs, hclosed,
-      by rw [Std.ExtHashMap.sep_emp]; exact sep_cast hheap (by ac_rfl),
+      by rw [Std.ExtHashMap.sep_emp]; fperm hheap,
       fun h => absurd rfl h, fun _ _ _ h5 => by simp [nvArr1, mkArrObj] at h5,
       fun r _ _ _ _ _ _ _ hr _ _ _ _ _ _ _ _ _ => hr rfl⟩
   · apply hSwap
     refine ⟨nvRtSt, nvArr1, [], lcnfObjMem nvArr2, rfl, nvArr1_canon,
-      (fun _ h => nomatch h), sep_cast nvArrSlabMem_split (by ac_rfl), ?_⟩
+      (fun _ h => nomatch h),
+      sep_cast nvArrSlabMem_split (by simp only [lcnfHeap, Std.ExtHashMap.sep_emp]), ?_⟩
     rw [dite_eq_left (by decide)]
     exact ⟨fun h => absurd rfl h, fun r _ _ _ _ _ _ _ hin _ _ _ _ => (hin rfl).1⟩
   · apply hGet
     refine ⟨nvArr1, [nvArr1, nvArr2], rtC0Inv nvRtAddr nvRtSt, List.mem_cons_self, rfl,
-      nvArr1_canon, hwfObjs, sep_cast hheap (by ac_rfl), ?_⟩
+      nvArr1_canon, hwfObjs, sep_cast hheap (by sep_perm), ?_⟩
     rw [ite_eq_right_of_eq_false _ _ (eq_false (by decide))]
     exact ⟨fun ⟨hb, _⟩ => absurd hb (by decide), fun _ _ _ => rfl⟩
   · apply hOob

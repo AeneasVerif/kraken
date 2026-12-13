@@ -533,10 +533,10 @@ public theorem nv_full_nat_to_str_mpz24 :
     have ha := array64_bytes nvMpz24Addr
       (nvMpz24Obj.header :: nvMpz24Obj.mpzMeta :: nvMpz24Obj.limbs) (by decide)
     unfold lcnfObjMem
-    simp only [nvMpz24Obj, show mpzTag ≠ closureTag by decide, show mpzTag ≠ arrayTag by decide,
-      show mpzTag ≠ sarrayTag by decide, show mpzTag ≠ stringTag by decide, ite_false, ite_true]
+    simp only [nvMpz24Obj, mpzTag, closureTag, arrayTag, sarrayTag, stringTag,
+      Nat.reduceEqDiff, ↓reduceIte]
     simp only [array64, BitVec.add_assoc] at ha
-    exact sep_cast ha (by ac_rfl)
+    fperm ha
   have hbnMem :
       (bigNumRtInv nvBnRtBase nvBnRtState nvBnScr nvBnScrLimbs ⋆ lcnfHeap nvBnObjs)
         ((nvBnRtBytes ++ nvBnHeapBytes).At nvBnRtBase) := nvBnMem_ok

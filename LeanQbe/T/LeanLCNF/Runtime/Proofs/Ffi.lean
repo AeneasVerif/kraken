@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Full
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.FfiNv
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_get_end
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_carve_scratch
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Ffi.lcnf_ffi_restore_scratch
@@ -68,7 +69,7 @@ public theorem cert :
   have hNatBytesPtr := Spec.Ffi.has_lcnf_ffi_nat_bytes_ptr hOwn
   have hNatOfBytes := Spec.Ffi.has_lcnf_ffi_nat_of_bytes hOwn
   have hNatWrapOk := Spec.Ffi.has_lcnf_ffi_nat_wrap_ok hOwn
-  simp only [TableImpl, ffiMod, lcnfFfi_fns, Spec.Ffi.specs]
+  dsimp only [TableImpl, ffiMod, lcnfFfi_fns, Spec.Ffi.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_get_end_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_carve_scratch_wp Γ⟩
@@ -85,18 +86,6 @@ public theorem cert :
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_wrap_ok_wp Γ hNatOfBytes hMkOk⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_ba_to_nat_s_wp Γ hBaLen hNatWrapOk⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_ffi_nat_s_to_ba_wp Γ hNatBytesLen hNatBytesPtr hBaWrapOk⟩
-
-private theorem allFns_of_forall {P : Fn → Prop} :
-    ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: _, h => ⟨h f List.mem_cons_self, allFns_of_forall fun g hg => h g (.tail _ hg)⟩
-
-private theorem mem_split {α : Type 1} :
-    ∀ (x : α) (xs : List α), x ∈ xs → ∃ pre post, xs = pre ++ x :: post
-  | _, _ :: ys, .head _ => ⟨[], ys, rfl⟩
-  | x, y :: ys, .tail _ hmem =>
-    let ⟨pre, post, h⟩ := mem_split x ys hmem
-    ⟨y :: pre, post, h ▸ rfl⟩
 
 /-- Canonical `17`-row environment for `ffiMod` (`specs ++ externSpecs`). -/
 public abbrev ffiEnv : Env := Env.ofTable Runtime.Spec.Ffi.allSpecs
@@ -119,10 +108,8 @@ public theorem ffiMod_allFns_wf : AllFns Fn.Wf ffiMod.fns :=
 
 /-- Row-by-row `TableImpl` for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_tableImpl :
-    TableImpl ffiEnv ffiMod.fns Runtime.Spec.Ffi.allSpecs := by
-  have hseg := cert ffiEnv ffiEnv_sat_extern ffiEnv_sat
-  simpa [TableImpl, ffiMod, lcnfFfi_fns, Runtime.Spec.Ffi.allSpecs,
-    Runtime.Spec.Ffi.specs] using hseg
+    TableImpl ffiEnv ffiMod.fns Runtime.Spec.Ffi.allSpecs :=
+  cert ffiEnv ffiEnv_sat_extern ffiEnv_sat
 
 /-- Whole-module soundness proof for `ffiMod` under canonical `ffiEnv`. -/
 public theorem ffiMod_moduleOk : ModuleOk ffiEnv ffiMod :=
@@ -253,7 +240,7 @@ public theorem rtC0WithFfiMod_moduleOk : ModuleOk rtC0WithFfiEnv rtC0WithFfiMod 
   simp only [rtC0WithFfiMod, rtC0WithFfiFns, List.mem_append] at hfn
   rcases hfn with hcore | hffi
   · rcases hpre with hc | hf
-    · obtain ⟨pre, post, hsplit⟩ := mem_split fn rtC0CoreMod.fns hcore
+    · obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hcore
       have hwp := rtC0CoreMod_moduleOk.wp_restrict hsplit hc.2
       exact wp_env_mono (fun _ _ _ _ _ _ _ hr =>
         Or.inl ⟨by
@@ -266,7 +253,7 @@ public theorem rtC0WithFfiMod_moduleOk : ModuleOk rtC0WithFfiEnv rtC0WithFfiMod 
   · rcases hpre with hc | hf
     · exact False.elim (rtC0WithFfi_names_disjoint (mem_sigs_of_names hc.1)
         (List.mem_map_of_mem hffi))
-    · obtain ⟨pre, post, hsplit⟩ := mem_split fn ffiMod.fns hffi
+    · obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hffi
       have hwp := ffiMod_moduleOk.wp_restrict hsplit hf.2
       exact wp_env_mono (fun f as bs xs' m' Q' X' hr =>
         ffiEnv_le_rtC0WithFfiEnv f as bs xs' m' Q' X'
@@ -281,7 +268,7 @@ public theorem rtC0WithFfiMod_fn_sound {fn : Fn} (hfn : fn ∈ rtC0WithFfiMod.fn
     {xs : Tup Val fn.as} {m : Mem 64} {Q : Post fn.rs} {X : XPost}
     (hpre : rtC0WithFfiEnv fn.name fn.as fn.rs xs m Q X) :
     Func.wp rtC0WithFfiEnv fn.body xs m Q X := by
-  obtain ⟨pre, post, hsplit⟩ := mem_split fn rtC0WithFfiMod.fns hfn
+  obtain ⟨pre, post, hsplit⟩ := List.append_of_mem hfn
   exact (rtC0WithFfiMod_moduleOk.fnsOk pre fn post hsplit).2.2 xs m Q X hpre
 
 /-- Every FFI adapter function in `ffiMod` is `X`-independent under `rtC0WithFfiEnv`. -/

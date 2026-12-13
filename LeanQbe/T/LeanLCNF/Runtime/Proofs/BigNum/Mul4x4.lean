@@ -45,8 +45,6 @@ c0_subexpr! mul4x4Expr from bn_mul_body at
   [ letSkip 1, jnzF, letSkip 1, jnzF
   , group, entry, letSkip 1, jnzT, letSkip 1, jnzT ]
 
-private theorem add0_eq {x y : Nat} (h : x = y + 0) : x = y := by rwa [Nat.add_zero] at h
-
 private theorem set8_take8 (xs : List (BitVec 64)) (r0 r1 r2 r3 r4 r5 r6 r7 : BitVec 64)
     (h8 : 8 ≤ xs.length) :
     ((((((((xs.set 0 r0).set 1 r1).set 2 r2).set 3 r3).set 4 r4).set 5 r5).set 6 r6).set 7 r7).take

@@ -12,6 +12,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
@@ -21,6 +22,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
@@ -72,8 +74,7 @@ public theorem bn_sub_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
           · tactic =>
               have hlt : i < na.toNat := by bv_omega
               have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
-                rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
-                  Nat.mul_div_right _ (by decide)]
+                rw [FC.Index64.bv64_mul8_div8 (by omega), hiToNat]
               let va := aXs[i]'(Nat.lt_of_lt_of_le hlt hna)
               let d := va - 0#64 - BitVec.ofNat 64 (Bool.toNat borrow)
               rename_i mPost pk hpk_eq hpkLen hmPost

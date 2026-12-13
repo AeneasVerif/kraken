@@ -147,7 +147,7 @@ public theorem region_pop_bytes {a : BitVec 64} {rem k : Nat} (hk : k ≤ rem)
   obtain ⟨bs, hm1⟩ := sep_ex_l.mp (sep_mono hrk hm)
   obtain ⟨hbsLen, hm2⟩ := sep_pure_l.mp hm1
   change (bytes a bs ⋆ _) m at hm2
-  exact ⟨bs, hbsLen, sep_cast hm2 (by ac_rfl)⟩
+  exact ⟨bs, hbsLen, sep_cast hm2 (by sep_perm)⟩
 
 public theorem region_to_array64_sep {a : BitVec 64} {n : Nat} (hfit : 8 * n ≤ 2 ^ 64)
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a (8 * n) ⋆ R) m) :

@@ -106,8 +106,8 @@ public theorem lcnf_ba_empty_wp (Γ : Env)
                     bytes_nil_eq, Std.ExtHashMap.sep_emp, Std.ExtHashMap.sep_emp]
                   rw [show (0#64 : BitVec 64) = (0 : BitVec 64) from rfl]
                   rw [show 24 - 24 = 0 by rfl, region_zero, Std.ExtHashMap.sep_emp] at hm1
-                  exact sep_cast hm1 (by ac_rfl)
-                exact sep_cast (mkBaObj_mem_of_parts hpParts) (by ac_rfl)
+                  fperm hm1
+                exact sep_cast (mkBaObj_mem_of_parts hpParts) (by sep_perm)
               refine LeanQbe.T.wp_call_of_spec _ _ (hlcnf_mark_persistent _ _ _ _ ?_)
               dsimp only [lcnfMarkPersistentSpec, vals, Tup.map, Arg.val]
               have hand0 : (p &&& 1#64) = 0#64 := bv64_and1_zero_of_mod8 hp8
@@ -133,7 +133,7 @@ public theorem lcnf_ba_empty_wp (Γ : Env)
                   (rtC0Inv rt st2 ⋆ emp ⋆ (lcnfObjMem (mkBaObj p 0#32 0 []) ⋆ R)) m2 := by
                 simp only [lcnfHeap, Std.ExtHashMap.sep_emp] at hm2
                 rw [← Std.ExtHashMap.sep_emp (rtC0Inv rt st2)]
-                exact sep_cast hm2 (by ac_rfl)
+                fperm hm2
               sym =>
                 fsteps_nogrp
                 tactic =>
@@ -148,7 +148,7 @@ public theorem lcnf_ba_empty_wp (Γ : Env)
                       have hm3' : (rtC0Inv rt st3 ⋆ lcnfObjMem (mkBaObj p 0#32 0 []) ⋆ R)
                           (storeMem m2 i64 (rt + 33544#64) p) := by
                         rw [Std.ExtHashMap.sep_emp] at hstMem
-                        exact sep_cast hstMem (by ac_rfl)
+                        fperm hstMem
                       have hpm12 : st2.PreservesMeta st := hpr1.trans hpr2
                       refine hk p st3 (storeMem m2 i64 (rt + 33544#64) p) hp0 hp8
                         ⟨hpm12.1, hpm12.2.1, hpm12.2.2.2.1, hpm12.2.2.2.2.1,

@@ -250,7 +250,7 @@ private theorem nat_to_str_boxed_fill_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
     exact ⟨sBs0, rfl, hcnt, by omega, hlen,
       by rw [← hdecLen, List.take_length], fun _ _ hi2 hle => by omega, hm⟩
 
-public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
+private theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
     (hstr : Γ.Has "r2b_str_alloc_cap" r2bStrAllocCapSpec)
     {Q : Post [i64]} {X : XPost} {R : Mem 64 → Prop}
     {rt valBv : Val i64} {st : RtC0State} {m : Mem 64}
@@ -329,7 +329,7 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
               region (s + 32#64 + dlen + 1#64)
                 (strAllocBytes (dlen.toNat + 1) - (32 + dlen.toNat + 1)) ⋆ R)) m1 := by
         have hreg := region_pop_bytes (k := dlen.toNat) (Nat.le_refl _) (by omega)
-          (sep_cast hm1 (by ac_rfl) : (region (s + 32#64) dlen.toNat ⋆
+          (sep_cast hm1 (by sep_perm) : (region (s + 32#64) dlen.toNat ⋆
             (rtC0Inv rt st1 ⋆ cell64 s strHeaderWord ⋆ cell64 (s + 8#64) (dlen + 1#64) ⋆
               cell64 (s + 16#64) (dlen + 1#64) ⋆ cell64 (s + 24#64) dlen ⋆
               bytes (s + 32#64 + dlen) [0] ⋆
@@ -339,7 +339,7 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
         rw [Nat.sub_self, region_zero] at hsBs0Mem
         refine ⟨sBs0, hsBs0Len, ?_⟩
         rw [Std.ExtHashMap.sep_emp] at hsBs0Mem
-        exact sep_cast hsBs0Mem (by ac_rfl)
+        fperm hsBs0Mem
       rcases hpop with ⟨sBs0, hsBs0Len, hmPop⟩
       refine nat_to_str_boxed_fill_wp Γ hpos hsum (by omega) hsBs0Len hmPop fun m2 hm2 => ?_
       have hcapBv : BitVec.ofNat 64 (dlen.toNat + 1) = dlen + 1#64 := by bv_omega
@@ -363,9 +363,9 @@ public theorem nat_to_str_boxed_nonzero_wp (Γ : Env)
                 (32 + (natDigitsRev valBv.toNat).reverse.length + 1)) ⋆
             (rtC0Inv rt st1 ⋆ R)) m2 := by
           rw [hdecLen, hcapBv, hdlenBv]
-          exact sep_cast hm2 (by ac_rfl)
+          fperm hm2
         exact sep_cast (mkStrObj_mem_of_parts (by simp only [strMaxCap]; omega)
-          (Nat.le_refl _) hm2') (by ac_rfl)
+          (Nat.le_refl _) hm2') (by sep_perm)
       have hcanon : StrCanon (mkStrObj s (1#32) ((natDigitsRev valBv.toNat).reverse.length + 1)
           (natDigitsRev valBv.toNat).reverse (natDigitsRev valBv.toNat).reverse.length) :=
         mkStrObj_canon hs0 hs8 (by decide) (Nat.le_refl _) (by simp only [strMaxCap]; omega)
@@ -624,13 +624,13 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
     · have hiLt : i.toNat < cnBv.toNat := by simpa [BitVec.ult] using hlt
       l4d_lets
       have hmkN : (array64 (n + 16#64) nXs ⋆ (array64 (tmp + 16#64) tmpXs ⋆ R)) mk :=
-        sep_cast hmk (by ac_rfl)
+        sep_cast hmk (by sep_perm)
       have hld := r2b_c0_load_array64_add16_mul8 (i := i) hmkN (by omega)
       rw [show (16 : BitVec 64) = 16#64 from rfl, show (8 : BitVec 64) = 8#64 from rfl]
       refine FC.C0Stepper.wp_load_of _ _ _ i64 _ _ _ (nXs[i.toNat])
         (by simpa [Arg.val_var, lift2] using hld) ?_
       have hmkTmp : (array64 (tmp + 16#64) tmpXs ⋆ (array64 (n + 16#64) nXs ⋆ R)) mk :=
-        sep_cast hmk (by ac_rfl)
+        sep_cast hmk (by sep_perm)
       have hst := r2b_c0_store_array64_add16_mul8 (i := i) nXs[i.toNat] hmkTmp (by omega)
       rw [wp_store]
       simp only [Arg.val_var]
@@ -642,7 +642,7 @@ public theorem nat_to_str_copy_loop_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       have hst2 : (array64 (tmp + 16#64) (tmpXs.set i.toNat nXs[i.toNat]) ⋆
           array64 (n + 16#64) nXs ⋆ R)
           (storeMem mk i64 (tmp + 16#64 + 8#64 * i) nXs[i.toNat]) :=
-        sep_cast hst.2 (by ac_rfl)
+        sep_cast hst.2 (by sep_perm)
       refine hIH (cnBv.toNat - (i.toNat + 1)) (i + 1#64, ()) _ (by omega)
         ⟨tmpXs.set i.toNat nXs[i.toNat], by rw [hadd1], by rw [hadd1]; omega, by simp [hlen],
           ?_, hst2⟩
@@ -856,7 +856,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       have hVpos : 0 < mpzLimbsVal (tmpXs.take curLen.toNat) :=
         mpzLimbsVal_pos_of_last_ne hcurPos (by omega) hlastCur
       have hmkT : (array64 (tmp + 16#64) tmpXs ⋆ (bytes (buf + 24#64) bufBs ⋆ R)) mk :=
-        sep_cast hmk (by ac_rfl)
+        sep_cast hmk (by sep_perm)
       refine nat_to_str_inner_div10_wp Γ (by omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
         hmkT fun remBv tmpXs1 m1 hremLt htmp1L _ hdivEq hm1 => ?_
       refine LeanQbe.T.wp_unroll_group fun Jafter hJafter => ?_
@@ -876,7 +876,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
       rw [show (24 : BitVec 64) = 24#64 from rfl, show (48 : BitVec 64) = 48#64 from rfl,
         show (1 : BitVec 64) = 1#64 from rfl]
       have hmB : (bytes (buf + 24#64) bufBs ⋆ (array64 (tmp + 16#64) tmpXs1 ⋆ R)) m1 :=
-        sep_cast hm1 (by ac_rfl)
+        sep_cast hm1 (by sep_perm)
       have hst := bytes_set_store8 (a := buf) (i := dlen) (48#64 + remBv) hmB
         (by rw [hbufL]; omega) (by unfold mpzMaxLimbsNat at hcnMax; omega)
       rw [wp_store]; dsimp only [Arg.val_var]
@@ -888,7 +888,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
           (bytes (buf + 24#64)
             (bufBs.set dlen.toNat (UInt8.ofNat (BitVec.truncate 8 (48#64 + remBv)).toNat)) ⋆ R))
           (storeMem m1 i8 (buf + 24#64 + dlen) (BitVec.truncate 8 (48#64 + remBv))) :=
-        sep_cast hst.2 (by ac_rfl)
+        sep_cast hst.2 (by sep_perm)
       change wp Γ Q X (trimLimbsExpr tmp curLen
         (fun cnNext => Expr.jump J (Arg.var (dlen + 1#64), Arg.var cnNext, ()))) _
       refine nat_to_str_trim_limbs_wp Γ (Q := Q) (X := X)
@@ -931,7 +931,7 @@ public theorem nat_to_str_outer_div_wp (Γ : Env) {Q : Post [i64]} {X : XPost}
         exact Nat.div_lt_self hVpos (by decide : 1 < 10)
       refine hIH _ (dlen + 1#64, cnNext, ()) _ hVlt
         ⟨tmpXs1, bufBs2, rfl, by omega, by omega, hbuf2L, by rw [hadd1]; omega, ?_, hpref2,
-          hcat2, by dsimp only [bufBs2]; exact sep_cast hm2 (by ac_rfl)⟩
+          hcat2, by dsimp only [bufBs2]; exact sep_cast hm2 (by sep_perm)⟩
       intro hposNext
       have htrPos : 0 < trimZeroLimbsLen tmpXs1 curLen.toNat := by omega
       have hlast := trimZeroLimbsLen_last_ne tmpXs1 curLen.toNat (by omega) htrPos hcnNextEq

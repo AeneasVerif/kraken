@@ -1371,23 +1371,6 @@ public theorem limbsVal_shl_step {qPrev aPrev : Nat} {v carry : BitVec 64} {s i 
         rw [Nat.add_comm (2 ^ (64 * i) * v.toNat * 2 ^ s), ← Nat.add_assoc]
     _ = (aPrev + 2 ^ (64 * i) * v.toNat) * 2 ^ s := by rw [hinv, Nat.add_mul]
 
-private theorem bv64_ushiftRight_testBit (v : BitVec 64) {s r : Nat} :
-    (v >>> s).toNat.testBit r = if r + s < 64 then v.toNat.testBit (s + r) else false := by
-  rw [BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
-  by_cases hlt : r + s < 64
-  · simp only [hlt, ↓reduceIte]
-  · simp only [hlt, ↓reduceIte]
-    exact nat_testBit_false_of_lt
-      (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right Nat.two_pos (by omega)))
-
-private theorem bv64_shiftLeft_testBit (v : BitVec 64) {s r : Nat} (hr : r < 64) :
-    (v <<< s).toNat.testBit r = if r < s then false else v.toNat.testBit (r - s) := by
-  rw [BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow, decide_eq_true hr, Bool.true_and,
-    Nat.testBit_shiftLeft]
-  by_cases hlt : r < s
-  · simp only [hlt, ↓reduceIte, decide_eq_false (by omega : ¬ (s ≤ r)), Bool.false_and]
-  · simp only [hlt, ↓reduceIte, decide_eq_true (by omega : s ≤ r), Bool.true_and]
-
 private theorem nat_add_div_mod_lt {k s : Nat} (h : k % 64 + s < 64) :
     (s + k) / 64 = k / 64 ∧ (s + k) % 64 = s + k % 64 := by
   have hk : s + k = 64 * (k / 64) + (s + k % 64) := by have hdm := Nat.div_add_mod k 64; omega

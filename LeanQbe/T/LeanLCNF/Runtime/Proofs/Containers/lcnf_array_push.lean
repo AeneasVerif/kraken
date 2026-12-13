@@ -69,7 +69,7 @@ public theorem lcnf_array_push_wp (Γ : Env)
       let oldKeep := if arrObj.rc = 1#32 then emp
         else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
       have hm1Pre : (lcnfObjMem rPre ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) m1 :=
-        by dsimp only [rPre, oldKeep]; exact sep_cast hm1 (by ac_rfl)
+        by dsimp only [rPre, oldKeep]; fperm hm1
       have hm1S := lcnfObjMem_array_elim hcanPre hm1Pre
       dsimp only [rPre, mkArrObj] at hm1S
       have hlenCap : arrObj.fields.length < newCap := hltCap (by decide)
@@ -83,7 +83,7 @@ public theorem lcnf_array_push_wp (Γ : Env)
             cell64 (r + 8#64) (BitVec.ofNat 64 arrObj.fields.length) ⋆
             cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
             array64 (r + 24#64) arrObj.fields ⋆
-            rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) m1 := sep_cast hm1S (by ac_rfl)
+            rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) m1 := sep_cast hm1S (by sep_perm)
       obtain ⟨wSlot, hmSlot⟩ := region_pop_cell64 hge8 hfit8 hmReg
       have hlen64 := hcanPre.len_lt_64
       have hlenLt64 : arrObj.fields.length < 2 ^ 64 := by
@@ -105,7 +105,7 @@ public theorem lcnf_array_push_wp (Γ : Env)
             (fun h1 hlt => ⟨haddr1 h1 (Or.inr hlt), hfp1 h1 (Or.inr hlt)⟩)
             hcanNew (fun h1 => (hrc1Br h1).1) (fun hne => (hrcNeBr hne).1) ?_
           rw [show (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R) =
-              (lcnfObjMem rObj ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) by ac_rfl]
+              (lcnfObjMem rObj ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) by sep_perm]
           apply mkArrObj_mem_of_parts
           have hbvAdd : BitVec.ofNat 64 arrObj.fields.length + 1#64 =
               BitVec.ofNat 64 newFields.length := by

@@ -70,7 +70,7 @@ private theorem arr_ensure_fast_ok {rt a : BitVec 64} {st : RtC0State} {arrObj :
       lcnfHeap childObjs ⋆ R) m := by
     rw [hcapEq, ite_eq_left_of_eq_true _ _ (eq_true hrc1)]
     have hm0 : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-      sep_cast hm (by ac_rfl)
+      sep_cast hm (by sep_perm)
     have helim := lcnfObjMem_array_elim hcanon hm0
     rw [haddr, ← hhEq] at helim
     have hm1 : (lcnfObjMem (mkArrObj a 1#32 arrObj.cap arrObj.fields) ⋆
@@ -79,7 +79,7 @@ private theorem arr_ensure_fast_ok {rt a : BitVec 64} {st : RtC0State} {arrObj :
     have hm2 : ((lcnfObjMem (mkArrObj a 1#32 arrObj.cap arrObj.fields) ⋆ emp) ⋆
         (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m := by
       simpa [sep_emp] using hm1
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
   have hout : EnsureExclArrayOutcome arrObj expand a childObjs childObjs
       (mkArrObj a 1#32 (arrEnsureCap arrObj.fields.length arrObj.cap expand) arrObj.fields)
       (if arrObj.rc = 1#32 then emp
@@ -109,7 +109,7 @@ private theorem arr_ensure_loop_init_mem {r rt : BitVec 64} {st1 : RtC0State} {a
       cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
       rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R) m1 := by
   simp only [List.take_zero, array64_nil, emp_sep, Nat.mul_zero, Nat.sub_zero, BitVec.add_zero]
-  exact sep_cast hm1 (by ac_rfl)
+  fperm hm1
 
 private theorem arr_ensure_step_focus_arr {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
     {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
@@ -123,7 +123,7 @@ private theorem arr_ensure_step_focus_arr {r rt : BitVec 64} {st1 : RtC0State} {
       cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
       cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
       rtC0Inv rt st1 ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmLoop (by ac_rfl)
+  sep_cast hmLoop (by sep_perm)
 
 private theorem arr_ensure_step_focus_reg {r rt : BitVec 64} {st1 : RtC0State} {arrObj : LcnfObj}
     {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop} {mL : Mem 64}
@@ -137,7 +137,7 @@ private theorem arr_ensure_step_focus_reg {r rt : BitVec 64} {st1 : RtC0State} {
       cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
       cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
       rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmLoop (by ac_rfl)
+  sep_cast hmLoop (by sep_perm)
 
 private theorem arr_ensure_step_slot_cast {r rt wSlot : BitVec 64} {st1 : RtC0State}
     {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
@@ -154,7 +154,7 @@ private theorem arr_ensure_step_slot_cast {r rt wSlot : BitVec 64} {st1 : RtC0St
       cell64 r arrHeaderWord ⋆ cell64 (r + 8#64) (BitVec.ofNat 64 n) ⋆
       cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
       rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆ lcnfHeap curChilds ⋆ R)) mL :=
-  sep_cast hmSlot0 (by ac_rfl)
+  sep_cast hmSlot0 (by sep_perm)
 
 private theorem arr_ensure_step_store_finish {r rt : BitVec 64} {st1 : RtC0State}
     {arrObj : LcnfObj} {curChildsNext : List LcnfObj} {i n newCap : Nat} {R : Mem 64 → Prop}
@@ -183,7 +183,7 @@ private theorem arr_ensure_step_store_finish {r rt : BitVec 64} {st1 : RtC0State
       cell64 (r + 24#64 + BitVec.ofNat 64 (8 * i)) arrObj.fields[i] := by
     simp [array64, sep_emp]
   rw [htake, array64_append, hlenP, hs1, hregAddr', hregSz']
-  exact sep_cast hmEnd (by ac_rfl)
+  fperm hmEnd
 
 private theorem arr_ensure_inc_focus {r rt wSlot : BitVec 64} {st1 : RtC0State}
     {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap j : Nat} {R : Mem 64 → Prop}
@@ -204,7 +204,7 @@ private theorem arr_ensure_inc_focus {r rt wSlot : BitVec 64} {st1 : RtC0State}
   have hf := lcnfHeap_focus curChilds hjCur
   rw [← lcnfHeap_eraseIdx curChilds] at hf
   rw [hf] at hmSlot
-  exact sep_cast hmSlot (by ac_rfl)
+  fperm hmSlot
 
 private theorem arr_ensure_inc_unfocus {r rt wSlot : BitVec 64} {st1 : RtC0State}
     {arrObj : LcnfObj} {curChilds : List LcnfObj} {i n newCap j : Nat} {R : Mem 64 → Prop}
@@ -228,7 +228,7 @@ private theorem arr_ensure_inc_unfocus {r rt wSlot : BitVec 64} {st1 : RtC0State
     (show j < (curChilds.set j _).length from by rw [List.length_set]; exact hjCur)
   rw [← lcnfHeap_eraseIdx _, List.getElem_set_self, eraseIdx_set_eq_self] at hfn
   rw [hfn]
-  exact sep_cast hm3 (by ac_rfl)
+  fperm hm3
 
 /-- `Γ`-parametric WP soundness proof for `r2_ensure_excl_array` against
 `r2EnsureExclArraySpec`. -/
@@ -247,7 +247,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
   dsimp only [Func.wp, r2_ensure_excl_array_body]
   change LeanQbe.T.wp _ _ _ _ _
   have hmHdr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by sep_perm)
   have hmElim := lcnfObjMem_array_elim hcanon hmHdr
   sym =>
     fsteps_nogrp
@@ -285,7 +285,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
               (BitVec.ofNat 64 newCap).toNat ≤ arrMaxCap := by
             rw [hszTo, hncTo]; exact ⟨hlenLe, hcapMax⟩
           rw [ite_eq_left_of_eq_true _ _ (eq_true hvalidA)]
-          refine ⟨st, lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R, ?_, sep_cast hm (by ac_rfl),
+          refine ⟨st, lcnfObjMem arrObj ⋆ lcnfHeap childObjs ⋆ R, ?_, sep_cast hm (by sep_perm),
             fun r st1 m1 hr0 hr8 hpr1 hrem1 _ hm1 => ?_⟩
           · rw [hncTo]; exact hav hslowRc
           · rw [hncTo] at hm1
@@ -413,7 +413,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                     have hnodup : (childObjs.map LcnfObj.addr).Nodup := by
                                       have hcf : (lcnfHeap childObjs ⋆
                                           (rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ R)) _ :=
-                                        sep_cast hm (by ac_rfl)
+                                        sep_cast hm (by sep_perm)
                                       exact lcnfHeap_nodup_addrs hcf
                                     refine ⟨(curChilds i)[j], _, hcurMem, hcurWf, hmInc,
                                       fun m3 hm3 => ?_⟩
@@ -428,7 +428,7 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                                             hlt hjLen (hjEq ▸ hyAddr)
                                         have hm3' := arr_ensure_inc_unfocus hjCur hm3
                                         rw [hset] at hm3'
-                                        exact sep_cast hm3' (by ac_rfl)
+                                        fperm hm3'
                               · tactic =>
                                   have hrc1 := ba_rc_of_mask_eq1 hwf (by assumption)
                                   have hceq : curChilds (i + 1) = curChilds i := by
@@ -453,23 +453,26 @@ public theorem r2_ensure_excl_array_wp (Γ : Env)
                         (rtC0Inv rt st1 ⋆ lcnfObjMem arrObj ⋆
                           lcnfHeap (curChilds n) ⋆ R)) mL := by
                       rw [mkArrObj_header, ← ptr_add_24_mul8]
-                      exact sep_cast hmLoop (by ac_rfl)
+                      fperm hmLoop
                     have hmNew := mkArrObj_mem_of_parts hparts
-                    refine cowTail_wp hfree hwf
+                    refine cowTail_wp (st := st1) hfree hwf
                       (F := lcnfObjMem (mkArrObj r 1#32 newCap arrObj.fields) ⋆
                         lcnfHeap (curChilds n) ⋆ R)
-                      (sep_cast hmNew (by ac_rfl)) fun st3 m3 hpr3 hrem3 hm3 => ?_
+                      (sep_cast hmNew (by sep_perm)) fun st3 m3 hpr3 hrem3 hm3 => ?_
                     have hcur : curChilds n =
                         if arrObj.rc = 1#32 then childObjs
                         else incChildrenObjs arrObj.fields childObjs := by
                       simp only [curChilds, n, List.take_length]
                     rw [hcur] at hm3
-                    refine hpost r st3 _ m3 hr0 hr8 (hpr1.trans hpr3) (by omega)
+                    refine hpost r st3
+                      (if arrObj.rc = 1#32 then childObjs
+                       else incChildrenObjs arrObj.fields childObjs)
+                      m3 hr0 hr8 (hpr1.trans hpr3) (by omega)
                       (fun h1 h2 => (slow_not_fast hslowRc h1 h2).elim)
                       ⟨rfl, hcanNew, hcapProps.2.2,
                         fun h1 h2 => (slow_not_fast hslowRc h1 h2).elim,
                         fun h => ⟨ite_eq_left h, ite_eq_left h⟩,
                         fun h => ⟨ite_eq_right h, ite_eq_right h⟩⟩
-                      (sep_cast hm3 (by ac_rfl)))
+                      (sep_cast hm3 (by sep_perm)))
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

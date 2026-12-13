@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared `LcnfC0Rt` State Updaters & Worklist Focus Lemmas
@@ -139,13 +141,13 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec
 public theorem rtC0Inv_eq_hdr_rest (rt : BitVec 64) (st : RtC0State) :
     rtC0Inv rt st = (LcnfC0Rt.At rt st.hdr ⋆ rtNonHdrRest rt st) := by
   unfold rtC0Inv rtNonHdrRest
-  ac_rfl
+  sep_perm
 
 public theorem rtC0Inv_focus_hdr {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) :
     (LcnfC0Rt.At rt st.hdr ⋆ rtNonHdrRest rt st ⋆ R) m := by
   rw [rtC0Inv_eq_hdr_rest] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 /-- Swap `st.hdr` to `st'.hdr` inside `rtC0Inv` while keeping all non-header runtime atoms
 completely opaque inside `rtNonHdrRest`. -/
@@ -155,7 +157,7 @@ public theorem rtC0Inv_withHdr {rt : BitVec 64} {st st' : RtC0State} {R : Mem 64
     (hm : (LcnfC0Rt.At rt st'.hdr ⋆ rtNonHdrRest rt st ⋆ R) m) :
     (rtC0Inv rt st' ⋆ R) m := by
   rw [rtC0Inv_eq_hdr_rest, ← hrest]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem rtC0Inv_hdr_focus {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) : (LcnfC0Rt.At rt st.hdr ⋆
@@ -163,15 +165,15 @@ public theorem rtC0Inv_hdr_focus {rt : BitVec 64} {st : RtC0State} {R : Mem 64 �
     array64 (rt + 33024#64) st.freeList ⋆ array64 st.hdr.s_work st.workBuf ⋆
     smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
     largeFreeList st.hdr.s_large_free st.largeNodes ⋆ region st.hdr.s_cur st.rem ⋆ R)) m := by
-  unfold rtC0Inv at hm; exact sep_cast hm (by ac_rfl)
+  unfold rtC0Inv at hm; fperm hm
 
-public theorem rtC0Inv_work_focus {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
+private theorem rtC0Inv_work_focus {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) : (array64 st.hdr.s_work st.workBuf ⋆
     (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
     array64 (rt + 33024#64) st.freeList ⋆ LcnfC0Rt.At rt st.hdr ⋆
     smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
     largeFreeList st.hdr.s_large_free st.largeNodes ⋆ region st.hdr.s_cur st.rem ⋆ R)) m := by
-  unfold rtC0Inv at hm; exact sep_cast hm (by ac_rfl)
+  unfold rtC0Inv at hm; fperm hm
 
 public theorem rtC0Inv_load_work {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
     {m : Mem 64} {i : Nat} (hi : i < st.workBuf.length) (hm : (rtC0Inv rt st ⋆ R) m) :
@@ -186,6 +188,6 @@ public theorem rtC0Inv_store_work {rt : BitVec 64} {st : RtC0State} {R : Mem 64 
     ⋆ R) (storeMem m i64 (st.hdr.s_work + BitVec.ofNat 64 (8 * i)) v) := by
   have h1 := store_array64 v hi (rtC0Inv_work_focus hm)
   refine ⟨h1.1, ?_⟩
-  unfold rtC0Inv RtC0State.withWorkBuf; exact sep_cast h1.2 (by ac_rfl)
+  dsimp only [rtC0Inv, RtC0State.withWorkBuf, RtC0State.rem]; fperm h1.2
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtCommon

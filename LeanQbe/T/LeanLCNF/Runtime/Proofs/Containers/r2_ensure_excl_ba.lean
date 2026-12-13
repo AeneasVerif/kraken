@@ -71,7 +71,7 @@ private theorem ba_ensure_fast_ok {rt ba : BitVec 64} {st : RtC0State} {baObj : 
       (if baObj.rc = 1#32 then emp else lcnfObjMem (baObj.withRc (decNonExclRc baObj.rc))) ⋆
       R) m := by
     rw [hmemEq, ite_eq_left_of_eq_true _ _ (eq_true hrc1)]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine hk.2 ba st m (haddr ▸ hcanon.1) (haddr ▸ hcanon.2.1) (RtC0State.PreservesMeta.refl st)
     (Nat.le_refl _) (fun _ _ => ⟨rfl, rfl⟩) ?_ ?_ hm'
   · intro hex
@@ -133,7 +133,7 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
                   (BitVec.ofNat 64 newCap).toNat ≤ baMaxCap := by
                 rw [hszTo, hncTo]; exact ⟨hszLe, hcapMax⟩
               rw [ite_eq_left_of_eq_true _ _ (eq_true hvalidA)]
-              refine ⟨st, lcnfObjMem baObj ⋆ R, ?_, sep_cast hm (by ac_rfl),
+              refine ⟨st, lcnfObjMem baObj ⋆ R, ?_, sep_cast hm (by sep_perm),
                 fun r st1 m1 hr0 hr8 hpr1 hrem1 _ hm1 => ?_⟩
               · rw [hncTo]; exact hav hslowRc
               · rw [hncTo] at hm1
@@ -164,8 +164,8 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
                           cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize) ⋆
                           cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
                           region (r + 24#64) (baAllocBytes newCap - 24) ⋆ R)
-                        (sep_cast hm1 (by ac_rfl))
-                      exact sep_cast h1S (by ac_rfl)
+                        (sep_cast hm1 (by sep_perm))
+                      fperm h1S
                     refine ⟨baObj.scalarData, baAllocBytes newCap - 24, _, hlenData,
                       by rw [hszTo]; have := baAllocBytes_ge newCap; omega, hfitRem, hm1',
                       fun m2 hm2 => ?_⟩
@@ -216,7 +216,7 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
                           cell64 (baObj.addr + 8#64) (BitVec.ofNat 64 baObj.scalarData.length) ⋆
                           cell64 (baObj.addr + 16#64) (BitVec.ofNat 64 baObj.cap) ⋆
                           bytes (baObj.addr + 24#64) baObj.scalarData ⋆ regA ⋆ R)) m2
-                      exact sep_cast hm2A (by ac_rfl)
+                      fperm hm2A
                     have hmOld : (lcnfObjMem baObj ⋆ (rtC0Inv rt st1 ⋆
                         (lcnfObjMem (mkBaObj r 1#32 newCap baObj.scalarData) ⋆ R))) m2 := by
                       rw [lcnfObjMem_sarray_eq hcanon.2.2.2.2.2.1, hcanon.2.2.2.2.2.2.1]
@@ -225,10 +225,10 @@ public theorem r2_ensure_excl_ba_wp (Γ : Env)
                         simp [hcanon.2.2.2.2.2.1, hcanon.2.2.2.2.1, sarrayTag, arrayTag,
                           baAllocBytes]
                       rw [htb]
-                      exact sep_cast (mkBaObj_mem_of_parts hm2Bytes) (by ac_rfl)
+                      exact sep_cast (mkBaObj_mem_of_parts hm2Bytes) (by sep_perm)
                     refine cowTail_wp hlcnf_free_obj hwf hmOld fun st3 m3 hpr3 hrem3 hm3 => ?_
                     exact hpost r st3 m3 hr0 hr8 (hpr1.trans hpr3) (by omega)
                       (fun h1 h2 => (slow_not_fast hslowRc h1 h2).elim) hcapProps.2.2 hcapMax
-                      (sep_cast hm3 (by ac_rfl)))
+                      (sep_cast hm3 (by sep_perm)))
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers

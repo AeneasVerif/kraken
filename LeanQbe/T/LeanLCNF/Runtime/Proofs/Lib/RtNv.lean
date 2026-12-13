@@ -10,6 +10,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Concrete 5-Node DAG Non-Vacuity Helpers for `LcnfC0Rt` (`Runtime.Proofs.Lib.RtNv`)
@@ -107,7 +109,7 @@ private theorem nv_sep_join {P Q : Mem 64 → Prop} {a : BitVec 64} {bs1 bs2 : L
 private theorem array64_hdrWords_to_At (rt : BitVec 64) (h : LcnfC0Rt) {m : Mem 64}
     (hm : array64 (rt + 33536#64) (nvHdrWords h) m) : LcnfC0Rt.At rt h m := by
   unfold nvHdrWords at hm; simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at hm
-  unfold LcnfC0Rt.At; exact sep_cast hm (by ac_rfl)
+  unfold LcnfC0Rt.At; fperm hm
 
 private theorem nvRtBytes_ok :
     nvRtBytes.length = 33800 ∧ rtC0Inv nvRtBase nvRtState (nvRtBytes.At nvRtBase) := by
@@ -146,7 +148,7 @@ private theorem array64_clo_to_objMem {o : LcnfObj} (ht : o.tag = closureTag)
     (hcs : o.csSz = 24 + 8 * o.fields.length) {m : Mem 64}
     (hm : array64 o.addr (o.header :: o.funId :: o.cloMeta :: o.fields) m) : lcnfObjMem o m := by
   unfold lcnfObjMem; simp only [ht, ↓reduceIte, hcs, Nat.sub_self, region_zero, sep_emp]
-  simp only [array64, BitVec.add_assoc] at hm; exact sep_cast hm (by ac_rfl)
+  simp only [array64, BitVec.add_assoc] at hm; fperm hm
 
 private theorem nvDagBytes_ok :
     nvDagBytes.length = 112 ∧ lcnfHeap nvDagObjs (nvDagBytes.At nvDagBase) := by
@@ -166,7 +168,7 @@ private theorem nvDagBytes_ok :
   have s4 := nv_sep_join s3.1 (by simp [nvObjUBytes, bytes64_length] : nvObjUBytes.length = 16)
     (by decide) s3.2 (array64_ctor_to_objMem (o := nvObjU) (by decide) rfl rfl
       (array64_bytes nvAddrU [nvObjU.header, 13#64] (by decide)))
-  exact ⟨s4.1, by simp only [nvDagObjs, lcnfHeap, sep_emp]; exact sep_cast s4.2 (by ac_rfl)⟩
+  exact ⟨s4.1, by simp only [nvDagObjs, lcnfHeap, sep_emp]; exact sep_cast s4.2 (by sep_perm)⟩
 
 public theorem nvDagMem_ok : (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap nvDagObjs) nvDagMem := by
   have ⟨hlRt, hRt⟩ := nvRtBytes_ok; have ⟨hlDag, hDag⟩ := nvDagBytes_ok

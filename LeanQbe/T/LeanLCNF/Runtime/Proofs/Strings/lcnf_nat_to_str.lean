@@ -55,15 +55,6 @@ local macro "nat_lets" : tactic => `(tactic| repeat (
     Arg.val_var, Arg.val_imm, lift2, liftCmp, CmpOp.evalBits, CmpOp.evalBool]
   try rw [ite_eq_right (by decide)]))
 
-private theorem fc_cell64_to_region (a v : BitVec 64) (m : Mem 64) (h : cell64 a v m) :
-    region a 8 m :=
-  cell64_to_region h
-
-private theorem fc_array64_to_region (a : BitVec 64) (xs : List (BitVec 64))
-    (hfit : 8 * xs.length ≤ 2 ^ 64) (m : Mem 64) (h : array64 a xs m) :
-    region a (8 * xs.length) m :=
-  array64_to_region hfit h
-
 private theorem fc_freeObjLayout_mpz (tmp cnBv : BitVec 64)
     (hcn : FC.Later (cnBv.toNat ≤ mpzMaxLimbsNat)) (m : Mem 64)
     (hm : (cell64 tmp mpzHeaderWord ⋆ cell64 (tmp + 8#64) (cnBv ||| (cnBv <<< 32)) ⋆
@@ -532,7 +523,8 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
   rw [wp_jnz]; dsimp only [Arg.val_var]
   refine ⟨fun hsc => ?_, fun hptr => ?_⟩
   · have hbit : (n &&& 1#64) ≠ 0#64 := by
-      simpa [liftCmp, CmpOp.evalBits, CmpOp.evalBool, bne_iff_ne] using hsc
+      dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool] at hsc
+      exact bne_iff_ne.mp hsc
     unfold NatInHeap at hnat
     rw [ite_eq_left hbit] at hnat
     rw [ite_eq_left hbit] at hbody
@@ -545,7 +537,8 @@ public theorem lcnf_nat_to_str_wp (Γ : Env)
       (by framecalc using hm) fun s st' m' hs0 hs8 hpr hrem hcan hm' =>
         hbody.2 s st' m' hs0 hs8 hpr hrem hcan (by framecalc using hm')
   · have hzero : (n &&& 1#64) = 0#64 := by
-      simpa [liftCmp, CmpOp.evalBits, CmpOp.evalBool, bne_iff_ne] using hptr
+      dsimp only [liftCmp, CmpOp.evalBits, CmpOp.evalBool] at hptr
+      exact bne_eq_false_iff_eq.mp hptr
     have hnotBit : ¬ (n &&& 1#64) ≠ 0#64 := fun h => h hzero
     rw [ite_eq_right hnotBit] at hbody
     rcases hbody with ⟨nObj, hnMem, hnAddr, hcanon, hrc1, hbody⟩

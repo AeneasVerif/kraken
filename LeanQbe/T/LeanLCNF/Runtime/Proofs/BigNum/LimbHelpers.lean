@@ -250,7 +250,7 @@ public theorem LcnfObj.header_or_other_one (o : LcnfObj) (_hcs : o.csSz < 65536)
   rw [show (1#64 <<< 48#64) = (1#64 <<< 48) from rfl]
   unfold LcnfObj.header; simp only [hoth]; c0_bv_bit_grind
 
-public theorem LcnfObj.withRc_wf {o : LcnfObj} (hwf : o.Wf) {rc' : BitVec 32}
+private theorem LcnfObj.withRc_wf {o : LcnfObj} (hwf : o.Wf) {rc' : BitVec 32}
     (hnn : 0 ≤ rc'.toInt) :
     (o.withRc rc').Wf := by
   rcases hwf with ⟨h1, h2, _, h4, h5, h6, h7, h8, h9, h10⟩
@@ -527,7 +527,7 @@ public theorem bv64_sub1_idx {k' : Nat} (hk : k' + 1 < 2 ^ 64) :
     show 2 ^ 64 - 1 + (k' + 1) = 2 ^ 64 + k' from by omega,
     Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
 
-public theorem mpz_wf_bounds {o : LcnfObj} (hwf : o.Wf) (htag : o.tag = mpzTag) :
+private theorem mpz_wf_bounds {o : LcnfObj} (hwf : o.Wf) (htag : o.tag = mpzTag) :
     o.cap < 2 ^ 32 ∧ o.arrSize < 2 ^ 32 := by
   rcases hwf with ⟨_, _, _, _, _, _, _, _, _, h10⟩
   rw [htag] at h10
@@ -539,7 +539,7 @@ public theorem mpz_wf_bounds {o : LcnfObj} (hwf : o.Wf) (htag : o.tag = mpzTag) 
 public theorem preservesMeta_refl (st : RtC0State) : st.PreservesMeta st :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem getLast_eq_getLast! {α : Type} [Inhabited α] (l : List α) (h : l ≠ []) :
+private theorem getLast_eq_getLast! {α : Type} [Inhabited α] (l : List α) (h : l ≠ []) :
     l.getLast h = l.getLast! := by
   cases l with
   | nil => contradiction
@@ -548,7 +548,7 @@ public theorem getLast_eq_getLast! {α : Type} [Inhabited α] (l : List α) (h :
     | nil => rfl
     | cons y ys ih => exact ih y (by simp)
 
-public theorem totalBytes_mpz {o : LcnfObj} (h : o.tag = mpzTag) :
+private theorem totalBytes_mpz {o : LcnfObj} (h : o.tag = mpzTag) :
     o.totalBytes = 16 + 8 * o.cap := by
   simp [LcnfObj.totalBytes, h, mpzTag, arrayTag, sarrayTag, stringTag]
 

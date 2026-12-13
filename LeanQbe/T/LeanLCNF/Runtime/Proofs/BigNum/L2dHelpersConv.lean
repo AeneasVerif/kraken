@@ -57,7 +57,7 @@ private theorem lcnfHeap_addr_uniq {objs : List LcnfObj} {R : Mem 64 → Prop} {
       · omega
   subst hij; rfl
 
-public theorem bv64_toInt_ofInt {z : Int} (hlo : -2 ^ 63 ≤ z) (hhi : z < 2 ^ 63) :
+private theorem bv64_toInt_ofInt {z : Int} (hlo : -2 ^ 63 ≤ z) (hhi : z < 2 ^ 63) :
     (BitVec.ofInt 64 z).toInt = z := by
   rw [BitVec.toInt_ofInt, Int.bmod_def]
   have hpow : (2 ^ 64 : Int) = 2 * (2 ^ 63 : Int) := by decide
@@ -105,7 +105,7 @@ public theorem bv64_ofInt_small_enc (x : BitVec 64)
       rw [← hadd, Int.emod_eq_of_lt (by omega) (by omega)]
   omega
 
-public theorem bv64_smallInt_ashr1 {a : BitVec 64} {z : Int}
+private theorem bv64_smallInt_ashr1 {a : BitVec 64} {z : Int}
     (hz : -2 ^ 62 ≤ z ∧ z < 2 ^ 62) (ha : a = BitVec.ofInt 64 (2 * z + 1)) :
     BitVec.sshiftRight a 1 = BitVec.ofInt 64 z := by
   subst ha
@@ -124,7 +124,7 @@ public theorem bv64_smallInt_ashr1 {a : BitVec 64} {z : Int}
     change (Int.negSucc (2 * n) >>> 1 : Int) = Int.negSucc n
     simp [Nat.shiftRight_eq_div_pow]
 
-public theorem bv64_neg_abs_of_slt (x : BitVec 64) (hneg : x.toInt < 0) :
+private theorem bv64_neg_abs_of_slt (x : BitVec 64) (hneg : x.toInt < 0) :
     0#64 - x = BitVec.ofNat 64 x.toInt.natAbs := by
   have hna : (x.toInt.natAbs : Int) = -x.toInt := Int.ofNat_natAbs_of_nonpos (by omega)
   have htoInt := BitVec.toInt_eq_toNat_cond x
@@ -133,7 +133,7 @@ public theorem bv64_neg_abs_of_slt (x : BitVec 64) (hneg : x.toInt < 0) :
   simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
   omega
 
-public theorem bv64_pos_of_nonneg (x : BitVec 64) (hpos : 0 ≤ x.toInt) :
+private theorem bv64_pos_of_nonneg (x : BitVec 64) (hpos : 0 ≤ x.toInt) :
     x = BitVec.ofNat 64 x.toInt.natAbs := by
   have hna : (x.toInt.natAbs : Int) = x.toInt := Int.natAbs_of_nonneg hpos
   have htoInt := BitVec.toInt_eq_toNat_cond x
@@ -142,7 +142,7 @@ public theorem bv64_pos_of_nonneg (x : BitVec 64) (hpos : 0 ≤ x.toInt) :
   simp only [BitVec.toNat_ofNat]
   omega
 
-public theorem intRep_big_elim {a : BitVec 64} {z : Int} {objs : List LcnfObj}
+private theorem intRep_big_elim {a : BitVec 64} {z : Int} {objs : List LcnfObj}
     (h : intRep a z objs) (hEven : a &&& 1#64 = 0#64) :
     (z < -2 ^ 62 ∨ 2 ^ 62 ≤ z) ∧ ∃ obj, obj ∈ objs ∧ obj.addr = a ∧ mpzIntCanon obj z := by
   have hnsm : ¬ (-2 ^ 62 ≤ z ∧ z < 2 ^ 62) := intRep_big_of_even h hEven
@@ -165,7 +165,7 @@ public theorem intRep_limbLen_le_max {a : BitVec 64} {z : Int} {objs : List Lcnf
     rw [← hval, limbLenNat_eq_length_of_trimmed hne hlast]
     exact hmax
 
-public theorem natRep_to_intRep_of_even {a : BitVec 64} {aVal : Nat} {objs : List LcnfObj}
+private theorem natRep_to_intRep_of_even {a : BitVec 64} {aVal : Nat} {objs : List LcnfObj}
     {z : Int} (hz : 0 ≤ z ∧ z.toNat = aVal)
     (ha : natRep a aVal objs) (hEven : a &&& 1#64 = 0#64) :
     intRep a z objs := by
@@ -202,7 +202,7 @@ public theorem mpzIntCanon_of_alloc1 (p limb : BitVec 64) (other : Nat) (z : Int
   · simpa using hne
   · simp [limbsVal_cons, limbsVal_nil, hlimb]
 
-public theorem header_other_extract (o : LcnfObj) (hwf : o.Wf) :
+private theorem header_other_extract (o : LcnfObj) (hwf : o.Wf) :
     ((o.header >>> (48 : BitVec 64)) &&& 255#64) = BitVec.ofNat 64 o.other := by
   have hother : o.other < 256 := hwf.2.2.2.2.1
   have htag : o.tag < 256 := hwf.2.2.2.2.2.1

@@ -274,7 +274,7 @@ public theorem l4c_ba_sarray_bytes {o : LcnfObj} (hc : BaCanon o) :
     unfold LcnfObj.totalBytes baAllocBytes
     simp [hc.2.2.2.2.2.1, hc.2.2.2.2.1, sarrayTag, arrayTag]
   rw [htb]
-  ac_rfl
+  sep_perm
 
 public theorem lcnfHeap_focus_elem {objs : List LcnfObj} {o : LcnfObj} {k : Nat}
     (hk : k < objs.length) (hobj : objs[k] = o) :

@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.ContainersNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.L3bHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_inc_obj
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_dec_obj
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Containers.r2_mem_copy_bytes
@@ -54,11 +55,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-private theorem allFns_of_forall {P : Fn → Prop} :
-    ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: _, h => ⟨h f List.mem_cons_self, allFns_of_forall fun g hg => h g (.tail _ hg)⟩
-
 /-- Signature list of `Runtime.Spec.Containers.specs` matches `rtR2Mod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Runtime.Spec.Containers.specs.map SpecEntry.sig = rtR2Mod.fns.map Fn.sig := rfl
@@ -79,7 +75,7 @@ public theorem cert :
   have hExclBa := has_r2_ensure_excl_ba hOwn
   have hAllocArr := has_r2_alloc_array hOwn
   have hExclArr := has_r2_ensure_excl_array hOwn
-  simp only [TableImpl, rtR2Mod, rtR2_fns, Runtime.Spec.Containers.specs]
+  dsimp only [TableImpl, rtR2Mod, rtR2_fns, Runtime.Spec.Containers.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, r2_inc_obj_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, r2_dec_obj_wp Γ hDecCold⟩,
     ⟨⟨rfl, rfl, rfl⟩, r2_mem_copy_bytes_wp Γ⟩,
@@ -120,10 +116,8 @@ public theorem rtR2Mod_allFns_wf : AllFns Fn.Wf rtR2Mod.fns :=
 
 /-- Table implementation witness for `rtR2Mod` under canonical `rtR2Env`. -/
 public theorem rtR2Mod_tableImpl :
-    TableImpl rtR2Env rtR2Mod.fns Runtime.Spec.Containers.allSpecs := by
-  have hseg := cert rtR2Env rtR2Env_sat_extern rtR2Env_sat
-  simpa [TableImpl, rtR2Mod, rtR2_fns, Runtime.Spec.Containers.allSpecs,
-    Runtime.Spec.Containers.specs] using hseg
+    TableImpl rtR2Env rtR2Mod.fns Runtime.Spec.Containers.allSpecs :=
+  cert rtR2Env rtR2Env_sat_extern rtR2Env_sat
 
 /-- Whole-module soundness proof for `rtR2Mod` under canonical `rtR2Env`. -/
 public theorem rtR2Mod_moduleOk : ModuleOk rtR2Env rtR2Mod :=

@@ -58,8 +58,6 @@ c0_subexpr! mulFastExpr from bn_mul_body at
   , group, body 0
   , letSkip 1, jnzF ]
 
-private theorem add0_eq {x y : Nat} (h : x = y + 0) : x = y := by rwa [Nat.add_zero] at h
-
 private theorem ne_add_pos {a k : Nat} (hk : 0 < k) : a ≠ a + k :=
   Nat.ne_of_lt (Nat.lt_add_of_pos_right hk)
 

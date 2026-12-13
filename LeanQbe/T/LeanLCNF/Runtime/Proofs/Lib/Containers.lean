@@ -63,7 +63,7 @@ public theorem ArrCanon.wf {o : LcnfObj} (h : ArrCanon o) : o.Wf := by
   · simp [ht, arrayTag, closureTag]
     exact ⟨hfc, ha⟩
 
-public theorem RtC0State.PreservesMeta.toExceptBaEmpty {st st' : RtC0State}
+private theorem RtC0State.PreservesMeta.toExceptBaEmpty {st st' : RtC0State}
     (h : st'.PreservesMeta st) : st'.PreservesMetaExceptBaEmpty st :=
   ⟨h.1, h.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
     h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
@@ -240,7 +240,7 @@ public theorem store_bytes_at_bv {a i : BitVec 64} {bs : List UInt8} (v : BitVec
     show BitVec.ofNat 64 i.toNat = i from by simp] at hm
   have hm' : (cell (t := i8) (a + i) (BitVec.ofNat 8 (bs[i.toNat]'hi).toNat) ⋆
       (bytes a (bs.take i.toNat) ⋆ bytes (a + i + 1#64) (bs.drop (i.toNat + 1)) ⋆ R)) m :=
-    sep_cast hm (by simp only [List.length_singleton, BitVec.add_assoc]; ac_rfl)
+    sep_cast hm (by simp only [List.length_singleton, BitVec.add_assoc]; sep_perm)
   obtain ⟨hok, hst⟩ := store_cell (t := i8) v (by decide) hm'
   refine ⟨hok, ?_⟩
   have hvEq : v = BitVec.ofNat 8 (UInt8.ofNat v.toNat).toNat := by
@@ -290,7 +290,7 @@ public theorem rtC0Inv_hdr_focus {rt : BitVec 64} {st : RtC0State} {H R : Mem 64
         largeFreeList st.hdr.s_large_free st.largeNodes ⋆
         region st.hdr.s_cur st.rem ⋆ H ⋆ R)) m := by
   unfold rtC0Inv at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem rtC0Inv_load_s_ba_empty {rt : BitVec 64} {st : RtC0State} {H R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ H ⋆ R) m) :
@@ -305,7 +305,7 @@ public theorem rtC0Inv_store_s_ba_empty {rt : BitVec 64} {st : RtC0State} (p : B
   have h1 := LcnfC0Rt.store_s_ba_empty p (rtC0Inv_hdr_focus hm)
   refine ⟨h1.1, ?_⟩
   unfold rtC0Inv
-  exact sep_cast h1.2 (by ac_rfl)
+  fperm h1.2
 
 public theorem lcnfObjMem_header_body (o : LcnfObj) :
     ∃ (body : Mem 64 → Prop),
@@ -358,7 +358,7 @@ public theorem lcnfObjMem_array_eq {o : LcnfObj} (h : o.tag = arrayTag) :
 
 public theorem cell64_sep_ne {a1 a2 v1 v2 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell64 a1 v1 ⋆ cell64 a2 v2 ⋆ R) m) : a1 ≠ a2 := by
-  rintro rfl; exact RtCommon.cell64_conflict a1 v1 v2 emp R m (sep_cast h (by ac_rfl))
+  rintro rfl; exact RtCommon.cell64_conflict a1 v1 v2 emp R m (sep_cast h (by sep_perm))
 
 public theorem lcnfHeap_addr_ne {objs : List LcnfObj} {i j : Nat}
     (hij : i < j) (hj : j < objs.length)

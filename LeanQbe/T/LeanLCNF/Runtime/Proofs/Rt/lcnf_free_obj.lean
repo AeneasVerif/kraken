@@ -246,11 +246,11 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                         s_st_live := stTmp.hdr.s_st_live - 1#64 } } mEnd
                       (by simp only [RtC0State.PreservesMeta] at hMeta ⊢; exact hMeta) hRem hWb ?_
                     simp only [toRtHdrRec_set_s_st_frees, toRtHdrRec_set_s_st_live] at hmEnd
-                    exact rtC0Inv_withHdr_rec (hm := sep_cast hmEnd (by ac_rfl))
+                    exact rtC0Inv_withHdr_rec (hm := sep_cast hmEnd (by sep_perm))
               · intro Jepi hJepi
                 have hBody :
                     (freeObjBody o bytes hdr ⋆ (cell64 o 0#64 ⋆ rtC0Inv rt st ⋆ R)) mZero :=
-                  sep_cast hmZero (by ac_rfl)
+                  sep_cast hmZero (by sep_perm)
                 clear hmZero
                 have hb : bytes < 2 ^ 64 := by unfold rtMaxObjBytes at hmax; omega
                 by_cases hsmall : bytes / 8 < 64
@@ -268,7 +268,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                     region (o + 16#64) (bytes - 16) ⋆ R
                   have hmSm : (cell64 (o + 8#64) v8 ⋆ array64 (rt + 33024#64) st.freeList ⋆
                       R_sm) mZero := by
-                    dsimp only [R_sm]; unfold rtC0Inv at hmSm0; exact sep_cast hmSm0 (by ac_rfl)
+                    dsimp only [R_sm]; unfold rtC0Inv at hmSm0; fperm hmSm0
                   clear hBody hmSm0
                   have hcls2 : 2 ≤ bytes / 8 := by unfold rtMinObjBytes at hmin; omega
                   have hflLen : st.freeList.length = rtNumClasses := st.freeListLen
@@ -309,11 +309,11 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               largeFreeList st.hdr.s_large_free st.largeNodes ⋆
                               region st.hdr.s_cur st.rem ⋆ R)) mSmEnd := by
                           dsimp only [R_sm] at hmSmEnd; rw [← largeFreeList_eq] at hmSmEnd
-                          unfold rtCore; exact sep_cast hmSmEnd (by ac_rfl)
+                          unfold rtCore; fperm hmSmEnd
                         have h1 := sep_mono (P' := region o 8)
                           (fun _ hx => by framecalc using hx) h0
                         rw [align8_div8_mul8 hmod]
-                        exact sep_cast h1 (by ac_rfl)
+                        fperm h1
                       have hre := smallPoolsAt_push_head (pools' :=
                           (rtWithFreeSmall st (bytes / 8) o).smallPools)
                         hflLen hclsLtN hcls2 hoNz hoAl hgetOld
@@ -322,7 +322,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                         (fun i hi => list_getD_set_ne hi.symm)
                         (fun i hi => by simp [rtWithFreeSmall, hi]) hmIn
                       unfold rtC0Inv rtWithFreeSmall
-                      exact sep_cast hre (by unfold rtCore; ac_rfl)
+                      exact sep_cast hre (by unfold rtCore; sep_perm)
                 · have h512 : 512 ≤ bytes := by omega
                   obtain ⟨v8, hspLg0⟩ := sep_ex_l.mp
                     (sep_mono (fun _ hB => freeObjBody_split_large (by omega) hB) hBody)
@@ -347,7 +347,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                   have hmLg : (LcnfC0Rt.At rt st.hdr ⋆ cell64 (o + 8#64) v8 ⋆
                       cell64 (o + 16#64) v16 ⋆ R_lgBase) mZero := by
                     rw [rtC0Inv_eq_hdr_rest] at hspLg
-                    dsimp only [R_lgBase]; exact sep_cast hspLg (by ac_rfl)
+                    dsimp only [R_lgBase]; fperm hspLg
                   clear hspLg
                   have hclsBv : BitVec.ofNat 64 bytes >>> (3 : BitVec 64) =
                       BitVec.ofNat 64 (bytes / 8) := bv64_shr3_eq hb
@@ -378,10 +378,10 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               region (o + 24#64) (bytes - 24) ⋆
                               largeFreeList st.hdr.s_large_free st.largeNodes ⋆ R_lg)) mLgEnd := by
                           dsimp only [R_lgBase] at hmLgEnd'; unfold rtNonHdrRest at hmLgEnd'
-                          unfold R_lg rtCore; exact sep_cast hmLgEnd' (by ac_rfl)
+                          unfold R_lg rtCore; fperm hmLgEnd'
                         have h1 := sep_mono (P' := region o 8)
                           (fun _ hx => by framecalc using hx) h0
-                        unfold largeFreeNode; exact sep_cast h1 (by ac_rfl)
+                        unfold largeFreeNode; fperm h1
                       have hlg := sep_mono (P' := largeFreeList o ((o, bytes) :: st.largeNodes))
                         (fun _ hx => by
                           rw [largeFreeList_eq, largeSeg.eq_2]
@@ -395,7 +395,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                         smallPoolsAt st.freeList st.smallPools rtNumClasses ⋆
                         largeFreeList o ((o, bytes) :: st.largeNodes) ⋆
                         region st.hdr.s_cur st.rem ⋆ R) mLgEnd
-                      dsimp only [R_lg] at hlg; unfold rtCore at hlg; exact sep_cast hlg (by ac_rfl)
+                      dsimp only [R_lg] at hlg; unfold rtCore at hlg; fperm hlg
         · intro Jsw hJsw
           rename_i hmOuter
           clear hmOuter
@@ -406,7 +406,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
             obtain ⟨w16, _, hby, h1⟩ := sep_mid_exists_pure hm
             have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                 region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
-              sep_cast h1 (by ac_rfl)
+              sep_cast h1 (by sep_perm)
             clear hm h1
             sym =>
               fsteps_nogrp
@@ -431,7 +431,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                   obtain ⟨w16, hw1, hby, h1⟩ := sep_mid_exists_pure hm
                   have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                       region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
-                    sep_cast h1 (by ac_rfl)
+                    sep_cast h1 (by sep_perm)
                   clear hm h1
                   sym =>
                     fsteps_nogrp
@@ -458,7 +458,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                         obtain ⟨w16, _, hby, h1⟩ := sep_mid_exists_pure hm
                         have hm1 : (cell64 (o + 16#64) w16 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                             region (o + 8#64) 8 ⋆ region (o + 24#64) (bytes - 24) ⋆ R)) m :=
-                          sep_cast h1 (by ac_rfl)
+                          sep_cast h1 (by sep_perm)
                         clear hm h1
                         sym =>
                           fsteps_nogrp
@@ -489,7 +489,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               obtain ⟨w8, _, hby, h1⟩ := sep_mid_exists_pure hm
                               have hm1 : (cell64 (o + 8#64) w8 ⋆ (rtC0Inv rt st ⋆ cell64 o hdr ⋆
                                   region (o + 16#64) (bytes - 16) ⋆ R)) m :=
-                                sep_cast h1 (by ac_rfl)
+                                sep_cast h1 (by sep_perm)
                               clear hm h1
                               sym =>
                                 fsteps_nogrp
@@ -505,7 +505,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                               have hby : (hdr >>> 32 &&& 65535#64).toNat = bytes := by
                                 have hm' : ((fun m => (hdr >>> 32 &&& 65535#64).toNat = bytes ∧
                                     (cell64 o hdr ⋆ region (o + 8#64) (bytes - 8)) m) ⋆
-                                    (rtC0Inv rt st ⋆ R)) m := sep_cast hm (by ac_rfl)
+                                    (rtC0Inv rt st ⋆ R)) m := sep_cast hm (by sep_perm)
                                 exact (sep_pure_l.mp hm').1
                               sym =>
                                 fsteps_nogrp

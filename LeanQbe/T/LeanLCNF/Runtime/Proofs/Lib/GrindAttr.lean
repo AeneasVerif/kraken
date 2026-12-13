@@ -522,7 +522,7 @@ public theorem LcnfC0Rt_At_eq_RtHdrRec_At (rt : BitVec 64) (h : LcnfC0Rt) :
   simp only [List.length_append, Int.toBytes_length, sep_assoc, BitVec.add_assoc]
   rfl
 
-public theorem LcnfObj16Hdr_At_eq (a hdr w8 : BitVec 64) :
+private theorem LcnfObj16Hdr_At_eq (a hdr w8 : BitVec 64) :
     (cell64 a hdr ⋆ cell64 (a + 8#64) w8) =
       Eq ((LcnfObj16Hdr.mk hdr w8).At a) := by
   unfold LcnfObj16Hdr.At LcnfObj16Hdr.toBytes
@@ -530,7 +530,7 @@ public theorem LcnfObj16Hdr_At_eq (a hdr w8 : BitVec 64) :
   rw [Mem.At_append_sep _ _ _ (by simp only [Int.toBytes_length]; decide)]
   simp only [Int.toBytes_length]
 
-public theorem LcnfArrayHdr_At_eq (a hdr w8 w16 : BitVec 64) :
+private theorem LcnfArrayHdr_At_eq (a hdr w8 w16 : BitVec 64) :
     (cell64 a hdr ⋆ cell64 (a + 8#64) w8 ⋆ cell64 (a + 16#64) w16) =
       Eq ((LcnfArrayHdr.mk hdr w8 w16).At a) := by
   unfold LcnfArrayHdr.At LcnfArrayHdr.toBytes
@@ -540,7 +540,7 @@ public theorem LcnfArrayHdr_At_eq (a hdr w8 w16 : BitVec 64) :
   simp only [Int.toBytes_length, sep_assoc, BitVec.add_assoc]
   rfl
 
-public theorem LcnfStringHdr_At_eq (a hdr sz cap slen : BitVec 64) :
+private theorem LcnfStringHdr_At_eq (a hdr sz cap slen : BitVec 64) :
     (cell64 a hdr ⋆ cell64 (a + 8#64) sz ⋆ cell64 (a + 16#64) cap ⋆ cell64 (a + 24#64) slen) =
       Eq ((LcnfStringHdr.mk hdr sz cap slen).At a) := by
   unfold LcnfStringHdr.At LcnfStringHdr.toBytes
@@ -659,7 +659,7 @@ public theorem rt_wp_while_state1 {Γ : Env} {rs : List Ty} {t : Ty} {Q : Post r
     wp Γ Q X (.group (sig := [[t]]) bodies entry) m :=
   wp_while_record_mem (fun st => (proj st, ())) μ Inv hentry hbody
 
-public theorem rt_wp_while_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
+private theorem rt_wp_while_state_pure {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64}
     {bodies : Tup Cont [ts] → Blocks Val Cont rs [ts]}
     {entry : Tup Cont [ts] → Expr Val Cont rs}

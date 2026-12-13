@@ -59,14 +59,14 @@ public theorem r2_alloc_array_wp (Γ : Env)
         · intro p st' m1 hp0 hp8 hpr hrem hrem2 hm1
           rw [hid] at hm1 hrem2
           have hm1' : (region p (arrAllocBytes cap.toNat) ⋆ (rtC0Inv rt st' ⋆ R)) m1 :=
-            sep_cast hm1 (by ac_rfl)
+            sep_cast hm1 (by sep_perm)
           have hge24 : 24 ≤ arrAllocBytes cap.toNat := by unfold arrAllocBytes; omega
           have hfit24 : arrAllocBytes cap.toNat ≤ 2 ^ 64 := by omega
           refine headerStores_wp (hdr := arrHeaderWord) (p := p) hge24 hfit24 hm1' fun m4 hm4 => ?_
           have hremEq : arrAllocBytes cap.toNat - 24 = 8 * cap.toNat := by
             unfold arrAllocBytes; omega
           rw [hremEq] at hm4
-          exact hk p st' m4 hp0 hp8 hpr hrem hrem2 (sep_cast hm4 (by ac_rfl))
+          exact hk p st' m4 hp0 hp8 hpr hrem hrem2 (sep_cast hm4 (by sep_perm))
   · rw [ite_eq_right_of_eq_false _ _ (eq_false hvalid)] at hSpec
     sym =>
       fsteps

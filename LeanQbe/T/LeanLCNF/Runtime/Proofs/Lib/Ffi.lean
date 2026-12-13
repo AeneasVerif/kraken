@@ -9,6 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Cells
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
+import LeanQbe.T.Logic.FcFieldsExt
+meta import LeanQbe.T.Logic.FcFieldsExt
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -30,33 +32,30 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.LeanLCNF
 
+open LeanQbe.T.FC.Fields
+
 public theorem RtC0State.PreservesMeta.toExceptEnd {st st' : RtC0State}
-    (h : st'.PreservesMeta st) : st'.PreservesMetaExceptEnd st :=
-  ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2⟩
+    (h : st'.PreservesMeta st) : st'.PreservesMetaExceptEnd st := by
+  fc_same
 
 public theorem RtC0State.PreservesMetaExceptEnd.refl (st : RtC0State) :
-    st.PreservesMetaExceptEnd st :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    st.PreservesMetaExceptEnd st := by
+  fc_same
 
 public theorem RtC0State.PreservesMetaExceptEnd.trans {st1 st2 st3 : RtC0State}
     (h12 : st2.PreservesMetaExceptEnd st1) (h23 : st3.PreservesMetaExceptEnd st2) :
     st3.PreservesMetaExceptEnd st1 := by
-  rcases h12 with ⟨a1, a2, a3, a4, a5, a6, a7, a8⟩
-  rcases h23 with ⟨b1, b2, b3, b4, b5, b6, b7, b8⟩
-  exact ⟨a1.trans b1, a2.trans b2, a3.trans b3, a4.trans b4, a5.trans b5,
-    a6.trans b6, a7.trans b7, a8.trans b8⟩
+  fc_same
 
 public theorem RtC0State.preservesMeta_of_exceptEnd {st st' : RtC0State}
     (h : st'.PreservesMetaExceptEnd st) (hend : st'.hdr.s_end = st.hdr.s_end) :
-    st'.PreservesMeta st :=
-  ⟨h.1, h.2.1, h.2.2.1, hend.symm, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1,
-    h.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2⟩
+    st'.PreservesMeta st := by
+  fc_same
 
 public theorem RtC0State.withEnd_preservesMetaExceptEnd (st : RtC0State) (newEnd : BitVec 64)
     (hle : st.hdr.s_cur.toNat ≤ newEnd.toNat) :
-    (st.withEnd newEnd hle).PreservesMetaExceptEnd st :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+    (st.withEnd newEnd hle).PreservesMetaExceptEnd st := by
+  fc_same
 
 end LeanQbe.T.LeanLCNF
 
@@ -200,12 +199,9 @@ public theorem mkFfiResOkObj_canon {p val : BitVec 64} (hp0 : p ≠ 0#64) (hp8 :
     FfiResOkCanon (mkFfiResOkObj p val) val :=
   ⟨hp0, hp8, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-public theorem mkFfiResOkObj_header (p val : BitVec 64) :
+private theorem mkFfiResOkObj_header (p val : BitVec 64) :
     (mkFfiResOkObj p val).header = ffiResOkHeader := by
-  apply BitVec.eq_of_getLsbD_eq
-  simp only [LcnfObj.header, mkFfiResOkObj, ffiResOkHeader,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
-  decide
+  dsimp only [mkFfiResOkObj, LcnfObj.header]; decide
 
 public theorem lcnfObjMem_mkFfiResOkObj (p val : BitVec 64) :
     lcnfObjMem (mkFfiResOkObj p val) =
@@ -220,12 +216,9 @@ public theorem lcnfObjMem_mkFfiResOkObj (p val : BitVec 64) :
   rw [← mkFfiResOkObj_header p val]
   rfl
 
-public theorem mkMpzNatObj_header (p : BitVec 64) (limbs : List (BitVec 64)) :
+private theorem mkMpzNatObj_header (p : BitVec 64) (limbs : List (BitVec 64)) :
     (mkMpzNatObj p limbs).header = mpzHeaderWord := by
-  apply BitVec.eq_of_getLsbD_eq
-  simp only [LcnfObj.header, mkMpzNatObj, mpzTag, mpzHeaderWord,
-    BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ofNat]
-  decide
+  dsimp only [mkMpzNatObj, LcnfObj.header]; decide
 
 public theorem lcnfObjMem_mkMpzNatObj (p : BitVec 64) (limbs : List (BitVec 64)) :
     lcnfObjMem (mkMpzNatObj p limbs) =
@@ -239,7 +232,7 @@ public theorem lcnfObjMem_mkMpzNatObj (p : BitVec 64) (limbs : List (BitVec 64))
   rw [← mkMpzNatObj_header p limbs]
   rfl
 
-public theorem intToBytes_nat_eq_natToBytesLE : ∀ (k n : Nat),
+private theorem intToBytes_nat_eq_natToBytesLE : ∀ (k n : Nat),
     Int.toBytes k (n : Int) = natToBytesLE k n
   | 0, _ => rfl
   | k + 1, n => by
@@ -248,12 +241,12 @@ public theorem intToBytes_nat_eq_natToBytesLE : ∀ (k n : Nat),
     rw [hdiv, intToBytes_nat_eq_natToBytesLE k (n / 256)]
     rfl
 
-public theorem bytesToNatLE_intToBytes8 (v : BitVec 64) :
+private theorem bytesToNatLE_intToBytes8 (v : BitVec 64) :
     bytesToNatLE (Int.toBytes 8 (v.toNat : Int)) = v.toNat := by
   rw [intToBytes_nat_eq_natToBytesLE, bytesToNatLE_natToBytesLE,
     show 2 ^ (8 * 8) = 2 ^ 64 from rfl, Nat.mod_eq_of_lt v.isLt]
 
-public theorem bytesToNatLE_bytesN8 (xs : List (BitVec 64)) :
+private theorem bytesToNatLE_bytesN8 (xs : List (BitVec 64)) :
     bytesToNatLE (bytesN 8 xs) = limbsVal xs := by
   induction xs with
   | nil => rfl
@@ -268,13 +261,13 @@ public theorem array64_eq_bytesN8 (a : BitVec 64) (xs : List (BitVec 64))
   rw [array64_eq_word8Array, word8Array_eq a xs h]
   rfl
 
-public theorem bytesToLimbs64_length (k : Nat) (bs : List UInt8) :
+private theorem bytesToLimbs64_length (k : Nat) (bs : List UInt8) :
     (bytesToLimbs64 k bs).length = k := by
   induction k generalizing bs with
   | zero => rfl
   | succ k ih => simp [bytesToLimbs64, ih]
 
-public theorem bytesN8_bytesToLimbs64 : ∀ (k : Nat) (bs : List UInt8),
+private theorem bytesN8_bytesToLimbs64 : ∀ (k : Nat) (bs : List UInt8),
     bs.length = 8 * k → bytesN 8 (bytesToLimbs64 k bs) = bs
   | 0, bs, hlen => by
     cases bs with
@@ -460,7 +453,7 @@ public theorem sentinelByteIdx_mpz_spec {obj : LcnfObj} {n : Nat}
 
 /-! ## 3. Shared Non-WP FFI Framing Helpers (for Wave 2 `L5`/`L6`) -/
 
-public theorem rtC0Inv_hdr_focus1 {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
+private theorem rtC0Inv_hdr_focus1 {rt : BitVec 64} {st : RtC0State} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (rtC0Inv rt st ⋆ R) m) :
     (LcnfC0Rt.At rt st.hdr ⋆
       (array64 rt st.extraArgs ⋆ array64 (rt + BitVec.ofNat 64 rtGlobalsOff) st.globals ⋆
@@ -469,9 +462,9 @@ public theorem rtC0Inv_hdr_focus1 {rt : BitVec 64} {st : RtC0State} {R : Mem 64 
         largeFreeList st.hdr.s_large_free st.largeNodes ⋆
         region st.hdr.s_cur st.rem ⋆ R)) m := by
   unfold rtC0Inv at hm
-  exact sep_ac hm
+  fperm hm
 
-public theorem rtC0Inv_store_s_end {rt : BitVec 64} {st : RtC0State} (newEnd : BitVec 64)
+private theorem rtC0Inv_store_s_end {rt : BitVec 64} {st : RtC0State} (newEnd : BitVec 64)
     (hle : st.hdr.s_cur.toNat ≤ newEnd.toNat) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (rtC0Inv rt st ⋆ R) m) :
     storeOk m i64 (rt + 33560) ∧
@@ -484,8 +477,7 @@ public theorem rtC0Inv_store_s_end {rt : BitVec 64} {st : RtC0State} (newEnd : B
         largeFreeList st.hdr.s_large_free st.largeNodes ⋆
         region st.hdr.s_cur st.rem ⋆ R) (storeMem m i64 (rt + 33560) newEnd) := by
   have h1 := LcnfC0Rt.store_s_end newEnd (rtC0Inv_hdr_focus1 hm)
-  refine ⟨h1.1, ?_⟩
-  exact sep_ac h1.2
+  exact ⟨h1.1, by fperm h1.2⟩
 
 public theorem region_to_2cells_rem_ffi {p : BitVec 64} {bytes : Nat} (hge : 16 ≤ bytes)
     (hfit : bytes ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}

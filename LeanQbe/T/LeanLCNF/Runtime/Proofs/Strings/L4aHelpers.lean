@@ -9,6 +9,8 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared `Strings` L4a Helpers (`Runtime.Proofs.Strings.L4aHelpers`)
@@ -158,13 +160,13 @@ public theorem strObj_eq_bytes_rest {o : LcnfObj} (hc : StrCanon o) :
     show 32 + (strPayload o ++ [(0 : UInt8)]).length =
       32 + (strPayload o).length + 1 by simp; omega]
   dsimp only [strRest]
-  ac_rfl
+  sep_perm
 
 public theorem str_load_sz {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 8#64) = some (BitVec.ofNat 64 ((strPayload o).length + 1)) := by
   have hmE := lcnfObjMem_string_elim hc hm
-  exact loadVal_cell64 (sep_cast hmE (by ac_rfl) :
+  exact loadVal_cell64 (sep_cast hmE (by sep_perm) :
     (cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
       (cell64 o.addr o.header ⋆ cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
         cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
@@ -179,7 +181,7 @@ public theorem strObj_expose_bytes {o : LcnfObj} (hc : StrCanon o)
       (bytes (o.addr + 32#64) (strPayload o) ⋆ Rest) m ∧
       (∀ m', (bytes (o.addr + 32#64) (strPayload o) ⋆ Rest) m' → (lcnfObjMem o ⋆ R) m') := by
   rw [strObj_eq_bytes_rest hc] at hm ⊢
-  refine ⟨strRest o ⋆ R, sep_cast hm (by ac_rfl), fun m' hm' => sep_cast hm' (by ac_rfl)⟩
+  refine ⟨strRest o ⋆ R, sep_cast hm (by sep_perm), fun m' hm' => sep_cast hm' (by sep_perm)⟩
 
 public theorem bv_ofNat_add1_mod64 (len : Nat) (h : len < 2 ^ 64) :
     BitVec.ofNat 64 len + 1#64 = BitVec.ofNat 64 ((len + 1) % 2 ^ 64) := by

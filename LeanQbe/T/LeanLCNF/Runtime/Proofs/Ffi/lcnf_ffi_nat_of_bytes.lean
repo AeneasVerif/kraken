@@ -14,6 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Ffi
+import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
@@ -89,31 +90,18 @@ private theorem bv64_or_sentinel_shift {a k : Nat} (hk : k ≤ 7) (ha : a < 2 ^ 
 
 private theorem bv64_shl1_or1_boxNat {n : Nat} (hn : n < 2 ^ 63) :
     ((BitVec.ofNat 64 n <<< 1#64) ||| 1#64) = boxNat n := by
-  have hand : ((BitVec.ofNat 64 n <<< 1#64) &&& 1#64) = 0#64 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_zero]
-    rw [show (BitVec.ofNat 64 n <<< 1#64) =
-        BitVec.ofNat 64 n <<< (1#64 : BitVec 64).toNat from rfl, BitVec.getLsbD_shiftLeft,
-      show (1#64 : BitVec 64).toNat = 1 from rfl]
-    cases i with
-    | zero => simp
-    | succ j =>
-      have h1lt : 1 < 2 ^ (j + 1) :=
-        Nat.lt_of_lt_of_le (by decide : 1 < 2 ^ 1) (Nat.pow_le_pow_right (by decide) (by omega))
-      have htb : Nat.testBit 1 (j + 1) = false := Nat.testBit_lt_two_pow h1lt
-      simp only [BitVec.getLsbD_ofNat, htb, Bool.and_false]
+  have hand : ((BitVec.ofNat 64 n <<< 1#64) &&& 1#64) = 0#64 :=
+    (BvBits.bv_and_bit_eq_zero_iff _ (k := 0) (by decide)).mpr
+      (by simp [BitVec.shiftLeft_eq'])
   rw [← BitVec.add_eq_or_of_and_eq_zero _ _ hand]
   apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_add, show (BitVec.ofNat 64 n <<< 1#64) =
-      BitVec.ofNat 64 n <<< (1#64 : BitVec 64).toNat from rfl,
-    BitVec.toNat_shiftLeft, BitVec.toNat_ofNat,
-    show (1#64 : BitVec 64).toNat = 1 from rfl,
-    Nat.mod_eq_of_lt (by omega : n < 2 ^ 64), Nat.shiftLeft_eq, Nat.pow_one,
+  rw [BitVec.toNat_add, BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft,
+    BvBits.bv_toNat_ofNat_lt (by omega : n < 2 ^ 64),
+    show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.shiftLeft_eq, Nat.pow_one,
     Nat.mod_eq_of_lt (by omega : n * 2 < 2 ^ 64),
     Nat.mod_eq_of_lt (by omega : n * 2 + 1 < 2 ^ 64)]
   unfold boxNat
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64)]
+  rw [BvBits.bv_toNat_ofNat_lt (by omega : 2 * n + 1 < 2 ^ 64)]
   omega
 
 private theorem limbsVal_lt_pow_of_last_zero :
@@ -182,8 +170,8 @@ private theorem mkMpzNatObj_canon_of_natOfBytesS {p : BitVec 64} {srcData : List
   omega
 
 private theorem ffi_sep_assoc_r (A B C : Mem 64 → Prop) {m : Mem 64}
-    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m :=
-  sep_cast hm (by ac_rfl)
+    (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by
+  fperm hm
 
 private theorem ffi_alloc_split_2cells {p : BitVec 64} {n : Nat} {RT Rest : Mem 64 → Prop}
     {m1 : Mem 64} (hn : 16 + n ≤ 2 ^ 64) (hm1 : (RT ⋆ region p (16 + n) ⋆ Rest) m1) :

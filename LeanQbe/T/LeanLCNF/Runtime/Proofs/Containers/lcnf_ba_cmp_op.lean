@@ -76,14 +76,14 @@ public theorem lcnf_ba_cmp_op_wp (Γ : Env)
                           cell64 (aObj.addr + 16#64) (BitVec.ofNat 64 aObj.cap) ⋆
                           region (aObj.addr + BitVec.ofNat 64 (24 + aObj.scalarData.length))
                             (baAllocBytes aObj.cap - (24 + aObj.scalarData.length)) ⋆ RA)) m' :=
-                      sep_cast (lcnfObjMem_sarray_elim hca (R := RA) hma) (by ac_rfl)
+                      sep_cast (lcnfObjMem_sarray_elim hca (R := RA) hma) (by sep_perm)
                     have hmB' : (bytes (bObj.addr + 24#64) bObj.scalarData ⋆
                         (cell64 bObj.addr bObj.header ⋆
                           cell64 (bObj.addr + 8#64) (BitVec.ofNat 64 bObj.arrSize) ⋆
                           cell64 (bObj.addr + 16#64) (BitVec.ofNat 64 bObj.cap) ⋆
                           region (bObj.addr + BitVec.ofNat 64 (24 + bObj.scalarData.length))
                             (baAllocBytes bObj.cap - (24 + bObj.scalarData.length)) ⋆ RB)) m' :=
-                      sep_cast (lcnfObjMem_sarray_elim hcb (R := RB) hmb) (by ac_rfl)
+                      sep_cast (lcnfObjMem_sarray_elim hcb (R := RB) hmb) (by sep_perm)
                     refine ⟨aObj.scalarData, bObj.scalarData, _, _, hlaTo.symm, hlbTo.symm,
                       hmA', hmB', ?_⟩
                     sym =>

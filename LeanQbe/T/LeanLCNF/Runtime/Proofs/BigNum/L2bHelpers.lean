@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import Lean.Elab.Tactic
 
 /-!
@@ -48,12 +49,10 @@ open scoped LeanQbe.T.FC
 open scoped LeanQbe.T.LimbGrind
 
 local macro "sep_ac" : tactic =>
-  `(tactic| exact sep_cast_ac (by assumption) (by ac_rfl))
+  `(tactic| fperm)
 
 /-! ## 1. BitVec, Length-Bound, and Separation Helpers -/
 
-public theorem nat_lt_1_64 : (1#64 : BitVec 64).toNat < 64 := by decide
-public theorem nat_lt_64_pow64 : 64 < 2 ^ 64 := by decide
 public theorem bv64_1_ne_0 : (1#64 : BitVec 64) ≠ 0#64 := by decide
 public theorem bv64_2_ne_0 : (2#64 : BitVec 64) ≠ 0#64 := by decide
 public theorem bv64_2_ne_1 : (2#64 : BitVec 64) ≠ 1#64 := by decide
@@ -86,6 +85,24 @@ public theorem idx0_lt_of_add3 {i n : Nat} (h3 : i + 3 < n) : i < n :=
   Nat.lt_of_le_of_lt (Nat.le_add_right i 3) h3
 public theorem idx_lt_of_add3 {i k n : Nat} (h3 : i + 3 < n) (hk : k ≤ 3 := by decide) :
     i + k < n := Nat.lt_of_le_of_lt (Nat.add_le_add_left hk i) h3
+public theorem add0_eq {x y : Nat} (h : x = y + 0) : x = y := by rwa [Nat.add_zero] at h
+public theorem lt_add4_0 {x l : Nat} (h : x + 4 ≤ l) : x < l := by omega
+public theorem lt_add4_1 {x l : Nat} (h : x + 4 ≤ l) : x + 1 < l := by omega
+public theorem lt_add4_2 {x l : Nat} (h : x + 4 ≤ l) : x + 2 < l := by omega
+public theorem lt_add4_3 {x l : Nat} (h : x + 4 ≤ l) : x + 3 < l := by omega
+public theorem lt_add4_1_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 1 < l := by omega
+public theorem lt_add4_2_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 2 < l := by omega
+public theorem lt_add4_3_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 3 < l := by omega
+public theorem bv64_toNat_ofNat_lt {n : Nat} (h : n < 2 ^ 64) :
+    (BitVec.ofNat 64 n).toNat = n := bv_toNat_ofNat_lt h
+public theorem dm_ult_true_bv {x : Nat} {n : BitVec 64} (h : x < n.toNat) :
+    ((BitVec.ofNat 64 x).ult n) = true := by
+  rw [BitVec.ult, decide_eq_true_eq, bv_toNat_ofNat_lt (Nat.lt_trans h n.isLt)]
+  exact h
+public theorem dm_ult_false_bv {x : Nat} {n : BitVec 64} (h : ¬x < n.toNat) (hx : x < 2 ^ 64) :
+    ((BitVec.ofNat 64 x).ult n) = false := by
+  rw [BitVec.ult, decide_eq_false_iff_not, bv_toNat_ofNat_lt hx]
+  exact h
 
 public theorem bv64_ofNat_add_ofNat (m n : Nat) :
     BitVec.ofNat 64 m + BitVec.ofNat 64 n = BitVec.ofNat 64 (m + n) := (BitVec.ofNat_add m n).symm
@@ -111,9 +128,7 @@ public theorem bv64_beq_ofNat_false {x : BitVec 64} {k : Nat} (h : x.toNat ≠ k
 public theorem bv64_pos_of_ne_zero {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
   Nat.pos_of_ne_zero fun h0 => h (BitVec.eq_of_toNat_eq h0)
 
-public theorem bool_toNat_le_one (b : Bool) : b.toNat ≤ 1 := by cases b <;> simp
-public theorem bool_toNat_lt_pow64 (b : Bool) : b.toNat < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (bool_toNat_le_one b) (Nat.one_lt_two_pow (by decide))
+private theorem bool_toNat_le_one (b : Bool) : b.toNat ≤ 1 := by cases b <;> simp
 public theorem bv64_bool_toNat (b : Bool) : (BitVec.ofNat 64 b.toNat).toNat = b.toNat := by
   cases b <;> rfl
 public theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
@@ -133,9 +148,9 @@ public theorem bv64_8mul_toNat (x : BitVec 64) : (8#64 * x).toNat = (8 * x.toNat
   rw [BitVec.toNat_mul, show (8#64 : BitVec 64).toNat = 8 from rfl]
 public theorem bv64_mul_ofNat8_toNat (x : BitVec 64) :
     (x * BitVec.ofNat 64 8).toNat = (8 * x.toNat) % 2 ^ 64 := bv64_mul8_toNat x
-public theorem bv64_ofNat8_mul_toNat (x : BitVec 64) :
+private theorem bv64_ofNat8_mul_toNat (x : BitVec 64) :
     (BitVec.ofNat 64 8 * x).toNat = (8 * x.toNat) % 2 ^ 64 := bv64_8mul_toNat x
-public theorem bv64_shl_ofNat3_toNat (x : BitVec 64) :
+private theorem bv64_shl_ofNat3_toNat (x : BitVec 64) :
     (x <<< BitVec.ofNat 64 3).toNat = (8 * x.toNat) % 2 ^ 64 :=
   LeanQbe.T.FC.bv64_shl3_toNat x
 
@@ -145,9 +160,9 @@ attribute [scoped grind hom]
 
 public theorem sep_swap23 {A B C : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := sep_ac h
-public theorem sep_pick2_3_r4 {A B C D : Mem 64 → Prop} {m : Mem 64}
+private theorem sep_pick2_3_r4 {A B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C ⋆ D)) m) : (B ⋆ (A ⋆ C ⋆ D)) m := sep_ac h
-public theorem sep_pick3_of3r {A B C D : Mem 64 → Prop} {m : Mem 64}
+private theorem sep_pick3_of3r {A B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ (B ⋆ C ⋆ D)) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_ac h
 public theorem sep_pick3_4 {A B C D : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ D) m) : (C ⋆ (A ⋆ B ⋆ D)) m := sep_ac h
@@ -389,7 +404,7 @@ public theorem limbsVal_take_testBit (xs : List (BitVec 64)) {n : Nat} (hn : n �
   · have hge : ¬ k / 64 < (xs.take n).length := by omega
     simp only [hge, ↓reduceDIte, hk]
 
-public theorem nat_testBit_mul_pow2_add (k : Nat) :
+private theorem nat_testBit_mul_pow2_add (k : Nat) :
     ∀ (q v i : Nat), v < 2 ^ k →
       (2 ^ k * q + v).testBit i = if i < k then v.testBit i else q.testBit (i - k) := by
   induction k with
@@ -544,69 +559,6 @@ public theorem wp_pair_up_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post rs}
   rw [bv_ofNat_add_one]
   refine hRec (v', BitVec.ofNat 64 (i + 1), ()) m' ?_ ⟨i + 1, v', a', hi1, rfl, rfl, hinv'⟩
   show hi - (BitVec.ofNat 64 (i + 1)).toNat < hi - (BitVec.ofNat 64 i).toNat
-  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
-
-public theorem wp_cursor_down_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64}
-    {bodies : Tup Cont [[i64]] → Blocks Val Cont rs [[i64]]}
-    {entry : Tup Cont [[i64]] → Expr Val Cont rs}
-    (hi : Nat) (hhi : hi < 2 ^ 64) {α : Type _} (Inv : Nat → α → Mem 64 → Prop)
-    (hentry : ∀ J : Cont [i64],
-      (∀ a m', Inv hi a m' → J (BitVec.ofNat 64 hi, ()) m') →
-      wp Γ Q X (entry (J, ())) m)
-    (hstep : ∀ (J : Cont [i64]) i a mL, i ≤ hi → i < 2 ^ 64 →
-      (BitVec.ofNat 64 i).toNat = i → Inv i a mL →
-      (∀ i' a' m', i = i' + 1 → Inv i' a' m' → J (BitVec.ofNat 64 i - 1, ()) m') →
-      wp Γ Q X ((bodies (J, ())).get Member.here (BitVec.ofNat 64 i, ())) mL) :
-    wp Γ Q X (Expr.group (fun Js => bodies Js) entry) m := by
-  refine wp_loop_inv
-    (fun (xs : Tup Val [i64]) mL =>
-      ∃ (i : Nat) (a : α), i ≤ hi ∧ xs.1 = BitVec.ofNat 64 i ∧ Inv i a mL)
-    (fun (xs : Tup Val [i64]) _ => xs.1.toNat)
-    (fun J hJ => hentry J fun a m' hinv =>
-      hJ (BitVec.ofNat 64 hi, ()) m' ⟨hi, a, le_refl _, rfl, hinv⟩)
-    ?_
-  intro J ⟨iBv, ⟨⟩⟩ mL ⟨i, a, hiLe, hiEq, hinv⟩ hRec
-  dsimp only at hiEq; subst hiEq
-  have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
-  refine hstep J i a mL hiLe hiLt64 hiToNat hinv fun i' a' m' hpred hinv' => ?_
-  subst hpred
-  rw [bv64_1, bv64_ofNat_sub_one (Nat.succ_pos i') hiLt64]
-  refine hRec (BitVec.ofNat 64 i', ()) m' ?_ ⟨i', a', by omega, rfl, hinv'⟩
-  show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat
-  rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
-
-public theorem wp_pair_down_loop {Γ : Env} {rs : List Ty} {t0 : Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64}
-    {bodies : Tup Cont [[t0, i64]] → Blocks Val Cont rs [[t0, i64]]}
-    {entry : Tup Cont [[t0, i64]] → Expr Val Cont rs}
-    (hi : Nat) (hhi : hi < 2 ^ 64) {α : Type _} (Inv : Nat → Val t0 → α → Mem 64 → Prop)
-    (hentry : ∀ J : Cont [t0, i64],
-      (∀ v a m', Inv hi v a m' → J (v, BitVec.ofNat 64 hi, ()) m') →
-      wp Γ Q X (entry (J, ())) m)
-    (hstep : ∀ (J : Cont [t0, i64]) i v a mL, i ≤ hi → i < 2 ^ 64 →
-      (BitVec.ofNat 64 i).toNat = i → Inv i v a mL →
-      (∀ i' v' a' m', i = i' + 1 → Inv i' v' a' m' → J (v', BitVec.ofNat 64 i - 1, ()) m') →
-      wp Γ Q X ((bodies (J, ())).get Member.here (v, BitVec.ofNat 64 i, ())) mL) :
-    wp Γ Q X (Expr.group (fun Js => bodies Js) entry) m := by
-  refine wp_loop_inv
-    (fun (xs : Tup Val [t0, i64]) mL =>
-      ∃ (i : Nat) (v : Val t0) (a : α),
-        i ≤ hi ∧ xs.1 = v ∧ xs.2.1 = BitVec.ofNat 64 i ∧ Inv i v a mL)
-    (fun (xs : Tup Val [t0, i64]) _ => xs.2.1.toNat)
-    (fun J hJ => hentry J fun v a m' hinv =>
-      hJ (v, BitVec.ofNat 64 hi, ()) m' ⟨hi, v, a, le_refl _, rfl, rfl, hinv⟩)
-    ?_
-  intro J ⟨v, iBv, ⟨⟩⟩ mL ⟨i, v', a, hiLe, hvEq, hiEq, hinv⟩ hRec
-  dsimp only at hvEq hiEq; subst hvEq; subst hiEq
-  have hiLt64 : i < 2 ^ 64 := Nat.lt_of_le_of_lt hiLe hhi
-  have hiToNat : (BitVec.ofNat 64 i).toNat = i := bv_toNat_ofNat_lt hiLt64
-  refine hstep J i v a mL hiLe hiLt64 hiToNat hinv fun i' v' a' m' hpred hinv' => ?_
-  subst hpred
-  rw [bv64_1, bv64_ofNat_sub_one (Nat.succ_pos i') hiLt64]
-  refine hRec (v', BitVec.ofNat 64 i', ()) m' ?_ ⟨i', v', a', by omega, rfl, rfl, hinv'⟩
-  show (BitVec.ofNat 64 i').toNat < (BitVec.ofNat 64 (i' + 1)).toNat
   rw [hiToNat, bv_toNat_ofNat_lt (by omega)]; omega
 
 public theorem bn_trim_tail_wp {Γ : Env} (hTrim : Γ.Has "bn_trim" bnTrimSpec)

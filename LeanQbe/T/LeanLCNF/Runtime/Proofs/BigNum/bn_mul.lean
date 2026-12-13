@@ -106,7 +106,7 @@ public theorem bn_mul_wp (Γ : Env)
         have habFalse : (a == b) = false := beq_false_of_ne
           (array64_ne_of_pos (aXs := aXs) (bXs := bXs) (R := array64 out outXs ⋆ R)
             (Nat.lt_of_lt_of_le hnaPos hna) (Nat.lt_of_lt_of_le hnbPos hnb)
-            (sep_cast hm (by ac_rfl)))
+            (sep_cast hm (by sep_perm)))
         refine wp_join_tup _ _ (fun _ m2 => m2 = m) ?_ ?_
         · rintro ⟨⟩ m2 hm2; rw [hm2] at *
           refine wp_join_tup _ _
@@ -151,8 +151,8 @@ public theorem bn_mul_wp (Γ : Env)
                 by dsimp only; exact Nat.add_comm na.toNat nb.toNat ▸ hnout,
                 by dsimp only; exact Nat.add_comm na.toNat nb.toNat ▸ hsum64,
                 Nat.mul_comm _ _,
-                by dsimp only; exact sep_cast hm (by ac_rfl),
-                fun _ _ hm' => sep_cast (by dsimp only at hm'; exact hm') (by ac_rfl)⟩
+                by dsimp only; exact sep_cast hm (by sep_perm),
+                fun _ _ hm' => sep_cast (by dsimp only at hm'; exact hm') (by sep_perm)⟩
             · refine wp_jnz_false
                 (by rw [Arg.val_var, BitVec.ult, decide_eq_false_iff_not]; exact hswap) ?_
               rw [wp_jump]
@@ -181,7 +181,7 @@ public theorem bn_mul_wp (Γ : Env)
               (loadVal_array64 (i := 2) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
               (loadVal_array64 (i := 3) (Nat.lt_of_lt_of_le (by decide) ha4) hmA)
               hb4 (by rw [hna4, hnb4] at hnout; exact hnout)
-              (sep_cast hm (by ac_rfl)) fun outXs' m' hlen' htnLe hval hm' => by
+              (sep_cast hm (by sep_perm)) fun outXs' m' hlen' htnLe hval hm' => by
                 have hta : aXs.take na.toNat = [aXs[0]'(Nat.lt_of_lt_of_le (by decide) ha4),
                     aXs[1]'(Nat.lt_of_lt_of_le (by decide) ha4),
                     aXs[2]'(Nat.lt_of_lt_of_le (by decide) ha4),
@@ -193,7 +193,7 @@ public theorem bn_mul_wp (Γ : Env)
                     bXs[3]'(Nat.lt_of_lt_of_le (by decide) hb4)] := by
                   rw [hnb4]; exact take4_eq_list4 bXs hb4
                 rw [← hta, ← htb] at htnLe hval ⊢
-                exact hQ outXs' m' hlen' htnLe hval (sep_cast hm' (by ac_rfl))
+                exact hQ outXs' m' hlen' htnLe hval (sep_cast hm' (by sep_perm))
           · refine wp_jnz_false (bv64_beq_ofNat_false hnb4) ?_
             rw [wp_jump]; exact hJ4 () m rfl
         · refine wp_jnz_false (bv64_beq_ofNat_false hna4) ?_

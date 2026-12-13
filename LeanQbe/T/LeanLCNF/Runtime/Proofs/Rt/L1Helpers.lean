@@ -178,7 +178,7 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
     have h' : (smallPoolSlot cls oldHd (pools cls) ⋆
         (smallPoolsExcl cls fl pools rtNumClasses ⋆
           ((region o 8 ⋆ cell64 (o + 8#64) oldHd) ⋆ region (o + 16#64) (8 * cls - 16)) ⋆ Q)) m :=
-      sep_cast h (by ac_rfl)
+      sep_cast h (by sep_perm)
     exact (sep_pure_l.mp (sep_mono (P' := fun _ => oldHd = listHeadPtr (pools cls) ∧ True)
       (fun _ hslot => ⟨smallPoolSlot_hd_eq h2 hslot, trivial⟩) h')).1
   rw [hhd] at h
@@ -193,9 +193,9 @@ public theorem smallPoolsAt_push_head {fl fl' : List (BitVec 64)}
         region (o + 16#64) (8 * cls - 16)) ⋆
         smallPoolSlot cls (listHeadPtr (pools cls)) (pools cls) ⋆
         smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m :=
-      sep_cast h (by ac_rfl)
+      sep_cast h (by sep_perm)
     rw [hslotEq] at h'
-    exact sep_cast h' (by ac_rfl)
+    fperm h'
   have hslot' : ((smallPoolSlot cls o (o :: pools cls) ⋆
       smallPoolsExcl cls fl pools rtNumClasses) ⋆ Q) m := by
     refine sep_mono (fun _ hx => sep_mono (fun _ hy => ?_) hx) h1

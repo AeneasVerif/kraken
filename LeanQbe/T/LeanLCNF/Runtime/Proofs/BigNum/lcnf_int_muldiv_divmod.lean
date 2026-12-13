@@ -39,7 +39,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-public theorem l2e_muldiv_last_limb_ne_zero {xs : List (BitVec 64)} {n k : Nat}
+private theorem l2e_muldiv_last_limb_ne_zero {xs : List (BitVec 64)} {n k : Nat}
     (hlen : xs.length = n) (hval : limbsVal xs = k) (hn : n = limbLenNat k)
     (hk : k ≠ 0) : xs[n - 1]! ≠ 0#64 := by
   have hn_pos : 0 < n := by rw [hn]; exact limbLenNat_pos_iff.mpr (Nat.pos_of_ne_zero hk)
@@ -80,7 +80,7 @@ private theorem muldiv_tdiv_nonpos_neg_nonneg {a b : Int} (ha : a ≤ 0) (hb : 0
       · exact Int.neg_nonpos_of_nonneg (Int.natCast_nonneg _)
     · simp only [Int.negSucc_eq] at hb; omega
 
-public theorem l2e_muldiv_tdiv_facts (a b : Int) (_hb : b ≠ 0) :
+private theorem l2e_muldiv_tdiv_facts (a b : Int) (_hb : b ≠ 0) :
     (a.tdiv b).natAbs = a.natAbs / b.natAbs ∧
     (a.natAbs / b.natAbs ≠ 0 → ((a.tdiv b < 0) ↔ ((a < 0) ≠ (b < 0)))) := by
   have h1 : (a.tdiv b).natAbs = a.natAbs / b.natAbs := Int.natAbs_tdiv a b
@@ -96,7 +96,7 @@ public theorem l2e_muldiv_tdiv_facts (a b : Int) (_hb : b ≠ 0) :
   · have hs : 0 ≤ a.tdiv b := Int.tdiv_nonneg_of_nonpos_of_nonpos (by omega) (by omega)
     simp [show a < 0 by omega, show b < 0 by omega]; omega
 
-public theorem l2e_muldiv_tmod_facts (a b : Int) :
+private theorem l2e_muldiv_tmod_facts (a b : Int) :
     (a.tmod b).natAbs = a.natAbs % b.natAbs ∧
     (a.natAbs % b.natAbs ≠ 0 → ((a.tmod b < 0) ↔ a < 0)) := by
   refine ⟨Int.natAbs_tmod a b, fun hnz => ?_⟩
@@ -111,7 +111,7 @@ public theorem l2e_muldiv_tmod_facts (a b : Int) :
     have : (Int.negSucc m).tmod b = -↑((m + 1) % b.natAbs) := by cases b <;> rfl
     rw [this]; simp only [Int.negSucc_eq]; omega
 
-public theorem l2e_muldiv_ediv_emod_facts (a b : Int) (hb : b ≠ 0) :
+private theorem l2e_muldiv_ediv_emod_facts (a b : Int) (hb : b ≠ 0) :
     ((¬a < 0 ∨ a.natAbs % b.natAbs = 0) →
       a.ediv b = a.tdiv b ∧ a.emod b = ((a.natAbs % b.natAbs : Nat) : Int)) ∧
     ((a < 0 ∧ a.natAbs % b.natAbs ≠ 0) →
@@ -197,7 +197,7 @@ public theorem l2e_muldiv_ediv_emod_facts (a b : Int) (hb : b ≠ 0) :
       refine ⟨by omega, ?_, hem_eq⟩
       simp [ha0, show b < 0 by omega]; omega
 
-public theorem l2e_muldiv_trim_facts (xs : List (BitVec 64)) : ∀ n, n ≤ xs.length →
+private theorem l2e_muldiv_trim_facts (xs : List (BitVec 64)) : ∀ n, n ≤ xs.length →
     trimLenLoop xs n ≤ n ∧
     limbsVal (xs.take (trimLenLoop xs n)) = limbsVal (xs.take n) ∧
     trimLenLoop xs n = limbLenNat (limbsVal (xs.take n)) ∧

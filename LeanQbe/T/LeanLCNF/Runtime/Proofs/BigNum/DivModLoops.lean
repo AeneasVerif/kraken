@@ -189,51 +189,51 @@ private theorem div21_pair_spec {rem u0 d1 inv : BitVec 64}
     (cases h2 : d1.ule _ <;> simp only [h2, ↓reduceIte, Bool.false_eq_true] at h ⊢ <;> exact h)
 
 private theorem dm_sep_pull1 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ (B ⋆ C ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ (B ⋆ C ⋆ D ⋆ R)) := by sep_perm
 private theorem dm_sep_pull2 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ (A ⋆ C ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ (A ⋆ C ⋆ D ⋆ R)) := by sep_perm
 private theorem dm_sep_pull3 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by sep_perm
 private theorem dm_sep_pull3_from4 (A B C D R : Mem 64 → Prop) :
-    (D ⋆ (A ⋆ B ⋆ C ⋆ R)) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by ac_rfl
+    (D ⋆ (A ⋆ B ⋆ C ⋆ R)) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by sep_perm
 private theorem dm_sep_pull4 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (D ⋆ (A ⋆ B ⋆ C ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (D ⋆ (A ⋆ B ⋆ C ⋆ R)) := by sep_perm
 
-private theorem wp_let_copy_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_copy_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.copy i64) a) k) m = wp Γ Q X (k (a.1.val, ())) m := by
   simp only [LeanQbe.T.wp_let_copy_eq]
-private theorem wp_let_add_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_add_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.add i64) a) k) m =
       wp Γ Q X (k (a.1.val + a.2.1.val, ())) m := by
   simp only [LeanQbe.T.wp_let_add_eq, LeanQbe.T.lift2]
-private theorem wp_let_sub_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_sub_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.sub i64) a) k) m =
       wp Γ Q X (k (a.1.val - a.2.1.val, ())) m := by
   simp only [LeanQbe.T.wp_let_sub_eq, LeanQbe.T.lift2]
-private theorem wp_let_mul_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_mul_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.mul i64) a) k) m =
       wp Γ Q X (k (a.1.val * a.2.1.val, ())) m := by
   simp only [LeanQbe.T.wp_let_mul_eq, LeanQbe.T.lift2]
-private theorem wp_let_lshr_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_lshr_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.lshr i64) a) k) m =
       wp Γ Q X (k (a.1.val >>> (a.2.1.val.toNat % 64), ())) m := by
   simp only [LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.lift2]
-private theorem wp_let_shl_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_shl_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.shl i64) a) k) m =
       wp Γ Q X (k (a.1.val <<< (a.2.1.val.toNat % 64), ())) m := by
   simp only [LeanQbe.T.wp_let_shl_eq, LeanQbe.T.lift2]
-private theorem wp_let_or_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_or_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [i64] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.or i64) a) k) m =
       wp Γ Q X (k (a.1.val ||| a.2.1.val, ())) m := by
   simp only [LeanQbe.T.wp_let_or_eq, LeanQbe.T.lift2]
-private theorem wp_let_cmp_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_let_cmp_dm {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     (c : CmpOp) (a : Tup (Arg Val) [i64, i64]) (k : Tup Val [.bool] → Expr Val Cont rs) :
     wp Γ Q X (.let_ (Op.mk (.cmp c i64 .bool rfl) a) k) m =
       wp Γ Q X (k (c.evalBits a.1.val a.2.1.val, ())) m := by
@@ -266,17 +266,17 @@ local macro "dm_jump" : tactic =>
       LeanQbe.T.vals_nil, LeanQbe.T.vals_cons,
       LeanQbe.T.Arg.val_var, LeanQbe.T.Arg.val_imm, LeanQbe.T.Arg.val]))
 
-private theorem wp_jnz_t {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_jnz_t {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {c : Arg Val Ty.bool} {t f : Expr Val Cont rs} (hc : c.val = true)
     (ht : wp Γ Q X t m) : wp Γ Q X (.jnz c t f) m := by
   rw [wp_jnz]; exact ⟨fun _ => ht, fun h => absurd (h.symm.trans hc) Bool.false_ne_true⟩
 
-private theorem wp_jnz_f {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+public theorem wp_jnz_f {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {c : Arg Val Ty.bool} {t f : Expr Val Cont rs} (hc : c.val = false)
     (hf : wp Γ Q X f m) : wp Γ Q X (.jnz c t f) m := by
   rw [wp_jnz]; exact ⟨fun h => absurd (hc.symm.trans h) Bool.false_ne_true, fun _ => hf⟩
 
-private theorem wp_ld64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem wp_ld64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {a : Arg Val i64} {R : Mem 64 → Prop} {m : Mem 64}
     {k : BitVec 64 → Expr Val Cont rs}
@@ -286,7 +286,7 @@ private theorem wp_ld64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     wp Γ Q X (.load i64 a k) m :=
   wp_load_array64 heq hi hm hk
 
-private theorem wp_st64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem wp_st64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {xs : List (BitVec 64)} {i : Nat}
     {v a : Arg Val i64} {R : Mem 64 → Prop} {m : Mem 64}
     {k : Expr Val Cont rs}
@@ -295,17 +295,6 @@ private theorem wp_st64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hk : ∀ m', (array64 base (xs.set i v.val) ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (.store v a k) m :=
   wp_store_array64 heq hi hm hk
-
-private theorem dm_ult_true_bv {x : Nat} {n : BitVec 64} (h : x < n.toNat) :
-    ((BitVec.ofNat 64 x).ult n) = true := by
-  rw [BitVec.ult, decide_eq_true_eq, BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (Nat.lt_trans h n.isLt)]
-  exact h
-
-private theorem dm_ult_false_bv {x : Nat} {n : BitVec 64} (h : ¬x < n.toNat) (hx : x < 2 ^ 64) :
-    ((BitVec.ofNat 64 x).ult n) = false := by
-  rw [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
-  exact h
 
 private theorem dm_gt0_true_bv {x : Nat} (hpos : 0 < x) (hx : x < 2 ^ 64) :
     ((0#64 : BitVec 64).ult (BitVec.ofNat 64 x)) = true := by

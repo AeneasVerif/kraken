@@ -49,7 +49,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
     have hf := lcnfHeap_focus objs hkLen
     rw [← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hmElim := lcnfObjMem_array_elim hcanon hmArr
   let iNat :=
     if unboxed ≠ 0#64 then idx.toNat
@@ -90,7 +90,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
               have hcapEq : arrEnsureCap arrObj.fields.length arrObj.cap (0 : BitVec 64) =
                   arrObj.cap := by simp [arrEnsureCap]
               have hmSplit : (rtC0Inv rt st ⋆ lcnfObjMem arrObj ⋆ lcnfHeap (objs.eraseIdx k) ⋆
-                  R) m := sep_cast hmArr (by ac_rfl)
+                  R) m := sep_cast hmArr (by sep_perm)
               have hwfEr : ∀ y ∈ objs.eraseIdx k, y.Wf :=
                 fun y hy => hwfObjs y (mem_of_mem_eraseIdx_arr hy)
               refine ⟨st, arrObj, objs.eraseIdx k, R, haddr, hcanon, hwfEr, hmSplit, ?_, ?_⟩
@@ -107,7 +107,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
                     else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
                   have hm1Obj :
                       (lcnfObjMem rPre ⋆ (rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 := by
-                    dsimp only [rPre, oldKeep]; exact sep_cast hm1 (by ac_rfl)
+                    dsimp only [rPre, oldKeep]; fperm hm1
                   have hm1S := lcnfObjMem_array_elim hcanPre hm1Obj
                   have hmArrPre : (array64 (r + 24#64) arrObj.fields ⋆
                       (cell64 r rPre.header ⋆
@@ -117,7 +117,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
                           (8 * (rPre.cap - rPre.fields.length)) ⋆
                         rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 := by
                     dsimp only [rPre, mkArrObj] at hm1S ⊢
-                    exact sep_cast hm1S (by ac_rfl)
+                    fperm hm1S
                   have hltBv : iBv.toNat < arrObj.fields.length := by rw [hiTo]; exact hlt
                   have hmulBv : 8#64 * iBv = BitVec.ofNat 64 (8 * iNat) := by
                     rw [bv64_8mul_eq_ofNat, hiTo]
@@ -169,7 +169,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
                               mkArrObj_header r arrObj.cap arrObj.fields
                             dsimp only [rPre] at hm2'
                             rw [hrPreHdr] at hm2'
-                            exact sep_cast hm2' (by ac_rfl)
+                            fperm hm2'
                           exact mkArrObj_mem_of_parts hparts
                         have hmMid1 : (oldKeep ⋆ lcnfHeap mid0) = lcnfHeap mid1 := by
                           by_cases hrc1 : arrObj.rc = 1#32
@@ -185,7 +185,7 @@ public theorem lcnf_array_set_wp (Γ : Env)
                             rw [lcnfHeap_insertIdx hlenInc]
                         dsimp only [mid2]
                         rw [lcnfHeap, ← hmMid1]
-                        exact sep_cast hmRObj (by ac_rfl)
+                        fperm hmRObj
                       refine wp_call_of_spec _ _ (hdec _ _ _ _ ?_)
                       dsimp only [r2DecObjSpec, vals, Tup.map, Arg.val]
                       by_cases hskip : old = 0#64 ∨ (old &&& 1#64) ≠ 0#64

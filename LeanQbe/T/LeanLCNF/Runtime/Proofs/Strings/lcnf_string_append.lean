@@ -53,32 +53,32 @@ local macro "l4b_lets" : tactic => `(tactic| repeat (
 
 private theorem append_sep_alloc_pre (A B C : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_expose (A B C : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ B ⋆ C) m) : (B ⋆ (A ⋆ C)) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_rot312 (A B C D : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ (B ⋆ C ⋆ D)) m) : (C ⋆ (A ⋆ B) ⋆ D) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_rot231 (A B C D : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ (B ⋆ C ⋆ D)) m) : (B ⋆ C ⋆ A ⋆ D) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_dec_pre (A B C D : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ B ⋆ C ⋆ D) m) : (A ⋆ B ⋆ (C ⋆ D)) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_dec_post (A B C D : Mem 64 → Prop) {m : Mem 64}
     (hm : (A ⋆ B ⋆ (C ⋆ D)) m) : (A ⋆ (C ⋆ B) ⋆ D) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_sep_merge_pre (C0 C1 C2 C3 B0 B1 Reg H RT R : Mem 64 → Prop) {m : Mem 64}
     (hm : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ B0 ⋆ B1 ⋆ Reg ⋆ (H ⋆ RT ⋆ R)) m) :
     (B1 ⋆ Reg ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ B0 ⋆ H ⋆ RT ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  sep_cast hm (by sep_perm)
 
 private theorem append_str_mem_fold {addr : BitVec 64} {cap len : Nat} {pay : List UInt8}
     {Rest : Mem 64 → Prop} {m : Mem 64}
@@ -156,7 +156,7 @@ private theorem append_copy2_wp (Γ : Env)
         lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R,
       by rw [hp2To, hp12], by rw [hp2To]; exact hleReg,
       by omega,
-      by rw [← hsEq]; exact sep_cast hmMerge (by ac_rfl),
+      by rw [← hsEq]; exact sep_cast hmMerge (by sep_perm),
       fun m2 hm2 => ?_⟩
     rw [hp2To, hp12, ← hsEq] at hm2
     dsimp only [p1] at hm2
@@ -164,7 +164,7 @@ private theorem append_copy2_wp (Γ : Env)
     rw [h21] at hm2
     apply hkCopy m2
     rw [h21, hs1Addr]
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
   · have hne21 : s2Obj.addr ≠ s1Obj.addr := by rw [hs1Addr, hs2Addr]; exact Ne.symm hsEq
     have hs2Er : s2Obj ∈ objs.eraseIdx k1 := by
       apply l4b_mem_eraseIdx_of_addr_ne hk1 hs2Mem; rw [hobj1]; exact hne21
@@ -183,7 +183,7 @@ private theorem append_copy2_wp (Γ : Env)
           bytes (s1Obj.addr + 32#64) p1 ⋆ rtC0Inv rt st ⋆ R)) m := by
       dsimp only [p2]
       rw [hf2, strObj_eq_bytes_rest hc2] at hmMerge
-      exact sep_cast hmMerge (by ac_rfl)
+      fperm hmMerge
     refine LeanQbe.T.wp_call_of_spec _ _ (hr2_mem_copy_bytes _ _ _ _ ?_)
     dsimp only [r2MemCopyBytesSpec, vals, Tup.map, Arg.val]
     rw [hs1Addr] at hmMerge
@@ -196,7 +196,7 @@ private theorem append_copy2_wp (Γ : Env)
         cell64 (s1 + 24#64) (BitVec.ofNat 64 s1Obj.strLen) ⋆
         bytes (s1 + 32#64) p1 ⋆ rtC0Inv rt st ⋆ R,
       hp2To.symm, by rw [hp2To]; exact hleReg, by omega,
-      sep_cast hm2Focus (by ac_rfl), fun m2 hm2 => ?_⟩
+      sep_cast hm2Focus (by sep_perm), fun m2 hm2 => ?_⟩
     have hmCl : (lcnfHeap (objs.eraseIdx k1) ⋆
         bytes (s1 + 32#64 + BitVec.ofNat 64 p1.length) p2 ⋆
         region (s1 + 32#64 + BitVec.ofNat 64 p1.length + BitVec.ofNat 64 p2.length)
@@ -209,9 +209,9 @@ private theorem append_copy2_wp (Γ : Env)
       dsimp only [p2] at *
       rw [hp2To] at hm2
       rw [hf2, strObj_eq_bytes_rest hc2, hs2Addr]
-      exact sep_cast hm2 (by ac_rfl)
+      fperm hm2
     rw [← hs1Addr] at hmCl
-    exact hkCopy m2 (sep_cast hmCl (by ac_rfl))
+    exact hkCopy m2 (sep_cast hmCl (by sep_perm))
 
 private theorem append_inplace_wp (Γ : Env)
     (hr2_mem_copy_bytes : Γ.Has "r2_mem_copy_bytes" r2MemCopyBytesSpec)
@@ -273,7 +273,7 @@ private theorem append_inplace_wp (Γ : Env)
     have hf := lcnfHeap_focus objs hk1
     rw [hobj1, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hregFit : 1 + (strAllocBytes s1Obj.cap - (32 + p1.length + 1)) ≤ 2 ^ 64 := by
     have := strAllocBytes_le_2pow64 s1Obj.cap hc1.2.2.2.2.2.2.2.2.1; omega
   have hmElim := lcnfObjMem_string_elim hc1 hmS1
@@ -314,7 +314,7 @@ private theorem append_inplace_wp (Γ : Env)
         bytes (s1Obj.addr + 32#64) p1 ⋆
         lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m2 := by
     dsimp only [p1, p2]
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
   obtain ⟨bs1, hbs1Len, hmPop⟩ := region_pop_bytes h1rem hfit1 hmReg1
   rcases bs1 with _ | ⟨bNul, _ | _⟩ <;> simp at hbs1Len
   have hptrNew : s1Obj.addr + 32#64 + BitVec.ofNat 64 newSz =
@@ -330,7 +330,7 @@ private theorem append_inplace_wp (Γ : Env)
         cell64 (s1Obj.addr + 24#64) (BitVec.ofNat 64 s1Obj.strLen) ⋆
         bytes (s1Obj.addr + 32#64) p1 ⋆
         lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m2 := by
-    rw [hptrNew]; exact sep_cast hmPop (by ac_rfl)
+    rw [hptrNew]; fperm hmPop
   rw [hs1Addr] at hmNul
   clear hmMerge hm2 hmReg1 hmPop
   sym =>
@@ -362,7 +362,7 @@ private theorem append_inplace_wp (Γ : Env)
               (strAllocBytes s1Obj.cap - (32 + newPay.length + 1)) ⋆
             (lcnfHeap (objs.eraseIdx k1) ⋆ rtC0Inv rt st ⋆ R)) m5 := by
           rw [hlenApp, hApp]
-          exact sep_cast hm5 (by ac_rfl)
+          fperm hm5
         have hrep : lcnfHeap objs' = lcnfObjMem rObj ⋆ lcnfHeap (objs.eraseIdx k1) := by
           dsimp only [objs']; rw [← hs1Addr]; exact lcnfObjMem_mkStr_replace hk1 hobj1 hnd
         rw [hrep]
@@ -442,7 +442,7 @@ private theorem append_slow_wp (Γ : Env)
         region (dst + 32#64 + BitVec.ofNat 64 newSz + 1#64)
           (strAllocBytes newCap - (32 + newSz + 1)) ⋆ R)) m1 := by
     rw [hregSp] at hm1
-    exact sep_cast hm1 (by ac_rfl)
+    fperm hm1
   sym =>
     fsteps
     ftactic =>
@@ -457,7 +457,7 @@ private theorem append_slow_wp (Γ : Env)
             bytes (dst + 32#64 + BitVec.ofNat 64 newSz) [(0 : UInt8)] ⋆
             region (dst + 32#64 + BitVec.ofNat 64 newSz + 1#64)
               (strAllocBytes newCap - (32 + newSz + 1)) ⋆ R)) m2 :=
-        sep_cast hm2 (by ac_rfl)
+        sep_cast hm2 (by sep_perm)
       sym =>
         fsteps
         ftactic =>
@@ -488,7 +488,7 @@ private theorem append_slow_wp (Γ : Env)
                   (strAllocBytes newCap - (32 + newPay.length + 1)) ⋆
                 (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆ R)) m3 := by
               rw [hnewLen, hApp]
-              exact sep_cast hm3 (by ac_rfl)
+              fperm hm3
             exact append_sep_rot231 _ _ _ _ (append_str_mem_fold (cap := newCap)
               (by rw [hnewLen, ← hnewCapEq, hnewLen]; exact hcapBnd.1)
               (by rw [← hnewCapEq, hnewLen]; exact hcapBnd.2) hparts)
@@ -531,13 +531,13 @@ public theorem lcnf_string_append_wp (Γ : Env)
     dsimp only [p2]; unfold strMaxCap at hp2Lt; exact Nat.lt_trans hp2Lt (by decide)
   have hcap1Lt := str_cap_lt_64 s1Obj hc1
   have hnd : (objs.map LcnfObj.addr).Nodup :=
-    lcnfHeap_nodup_addrs (sep_cast hm (by ac_rfl) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
+    lcnfHeap_nodup_addrs (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
   obtain ⟨k2, hk2, hobj2⟩ := List.getElem_of_mem hs2Mem
   have hmS2 : (lcnfObjMem s2Obj ⋆ (lcnfHeap (objs.eraseIdx k2) ⋆ rtC0Inv rt st ⋆ R)) m := by
     have hf := lcnfHeap_focus objs hk2
     rw [hobj2, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have h1bv : (1 : BitVec 64) = 1#64 := rfl
   have h8bv : (8 : BitVec 64) = 8#64 := rfl
   have h16bv : (16 : BitVec 64) = 16#64 := rfl
@@ -579,7 +579,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
         have hf := lcnfHeap_focus objs hk1
         rw [hobj1, ← lcnfHeap_eraseIdx objs] at hf
         rw [hf] at hm
-        exact sep_cast hm (by ac_rfl)
+        fperm hm
       have hloadSz1 := str_load_sz hc1 hmS1
       have hloadCap1 := str_load_cap hc1 hmS1
       have hloadLen1 := str_load_len hc1 hmS1
@@ -749,7 +749,7 @@ public theorem lcnf_string_append_wp (Γ : Env)
                           (fun r st' objs' m' hr0 hr8 hpr hrem hneg =>
                             hpostK r st' objs' m' hr0 hr8 hpr hrem (fun h => absurd h hnotIn')
                               (fun _ => hneg))
-                          dst st1 m1 hdst0 hdst8 hpr1 hrem1 (sep_cast hm1 (by ac_rfl))
+                          dst st1 m1 hdst0 hdst8 hpr1 hrem1 (sep_cast hm1 (by sep_perm))
                       · intro Jcap hJcap
                         clear hm hnd hwfObjs hloadSz1 hloadCap1 hloadLen1 hloadHdr1 hloadSz2
                           hloadLen2 hpostK hav hrc1Ok

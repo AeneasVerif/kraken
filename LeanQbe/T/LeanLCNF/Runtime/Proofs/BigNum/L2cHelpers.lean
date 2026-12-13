@@ -17,6 +17,7 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared Helpers for `L2c` (`Runtime.Proofs.BigNum.L2cHelpers`)
@@ -63,7 +64,7 @@ public theorem sep_cast_ac {P Q : Mem 64 → Prop} {m : Mem 64}
   heq ▸ h
 
 local macro "sep_use " t:term : tactic =>
-  `(tactic| exact sep_cast_ac $t (by ac_rfl))
+  `(tactic| fperm $t)
 
 /-! ## 1. Array, `limbsVal`, `BitVec 64`, and Representation Helpers -/
 
@@ -508,39 +509,18 @@ public theorem nat_op123_toNat_ne7 {op : Nat} (hop : op ∈ [1, 2, 3, 4, 5]) : o
 public theorem nat_op123_toNat_ne8 {op : Nat} (hop : op ∈ [1, 2, 3, 4, 5]) : op ≠ 8 := by
   simp only [List.mem_cons, List.not_mem_nil, or_false] at hop; omega
 
-/-! ## 2. `Γ`-Parametric `jnz` and `*_call_wp` Wrappers + Exposed Prop Abbrevs -/
+/-! ## 2. `Γ`-Parametric `jnz` and `*_call_wp` Wrappers -/
 
-public abbrev L2cJnzTrue : Prop :=
-  ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {t e : Expr Val Cont rs},
-    c = true → wp Γ Q X t m → wp Γ Q X (Expr.jnz (Arg.var c) t e) m
-
-public abbrev L2cJnzFalse : Prop :=
-  ∀ {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Bool} {t e : Expr Val Cont rs},
-    c = false → wp Γ Q X e m → wp Γ Q X (Expr.jnz (Arg.var c) t e) m
-
-public abbrev L2cWpJnzTrue (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {c : Bool} {e1 e2 : Expr Val Cont rs} {m : Mem 64},
-    c = true → wp Γ Q X e1 m → wp Γ Q X (Expr.jnz (Arg.var c) e1 e2) m
-
-public abbrev L2cWpJnzFalse (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost} {c : Bool} {e1 e2 : Expr Val Cont rs} {m : Mem 64},
-    c = false → wp Γ Q X e2 m → wp Γ Q X (Expr.jnz (Arg.var c) e1 e2) m
-
-public theorem l2c_jnz_true : L2cJnzTrue := by
-  intro Γ rs Q X m c t e hc ht; rw [wp_jnz]; exact ⟨fun _ => ht, fun h => by rw [hc] at h; cases h⟩
-
-public theorem l2c_jnz_false : L2cJnzFalse := by
-  intro Γ rs Q X m c t e hc he; rw [wp_jnz]
-  exact ⟨(fun h => by rw [hc] at h; cases h), (fun _ => he)⟩
-
-public theorem l2c_wp_jnz_true (Γ : Env) : L2cWpJnzTrue Γ :=
-  fun hc h => wp_jnz_of (fun _ => h) (fun hf => by
+public theorem l2c_wp_jnz_true (Γ : Env) {rs : List Ty} {Q : Post rs} {X : XPost} {c : Bool}
+    {e1 e2 : Expr Val Cont rs} {m : Mem 64} (hc : c = true) (h : wp Γ Q X e1 m) :
+    wp Γ Q X (Expr.jnz (Arg.var c) e1 e2) m :=
+  wp_jnz_of (fun _ => h) (fun hf => by
     change _ = false at hf; rw [hc] at hf; exact absurd hf (by decide))
 
-public theorem l2c_wp_jnz_false (Γ : Env) : L2cWpJnzFalse Γ :=
-  fun hc h => wp_jnz_of (fun ht => by
+public theorem l2c_wp_jnz_false (Γ : Env) {rs : List Ty} {Q : Post rs} {X : XPost} {c : Bool}
+    {e1 e2 : Expr Val Cont rs} {m : Mem 64} (hc : c = false) (h : wp Γ Q X e2 m) :
+    wp Γ Q X (Expr.jnz (Arg.var c) e1 e2) m :=
+  wp_jnz_of (fun ht => by
     change _ = true at ht; rw [hc] at ht; exact absurd ht (by decide)) (fun _ => h)
 
 public theorem bn_nat_len_call_wp (Γ : Env) (hCallee : Γ.Has "bn_nat_len" bnNatLenSpec)
@@ -565,38 +545,35 @@ public theorem bn_require_scratch_call_wp (Γ : Env)
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
   exact ⟨scr, cap, R, hscr0, hneed, hm, hk⟩
 
-public abbrev BnLoadNatCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem bn_load_nat_call_wp (Γ : Env) (hCallee : Γ.Has "bn_load_nat" bnLoadNatSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
     {a dst : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {val : Nat} {objs : List LcnfObj} {dstXs : List (BitVec 64)} {R : Mem 64 → Prop},
-    natRep a val objs → limbLenNat val ≤ dstXs.length →
-    (lcnfHeap objs ⋆ array64 dst dstXs ⋆ R) m →
-    (∀ dstXs' m',
+    {val : Nat} {objs : List LcnfObj} {dstXs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (hrep : natRep a val objs) (hlen : limbLenNat val ≤ dstXs.length)
+    (hm : (lcnfHeap objs ⋆ array64 dst dstXs ⋆ R) m)
+    (hk : ∀ dstXs' m',
       dstXs'.length = dstXs.length →
       limbsVal (dstXs'.take (limbLenNat val)) = val →
       dstXs'.drop (limbLenNat val) = dstXs.drop (limbLenNat val) →
       (lcnfHeap objs ⋆ array64 dst dstXs' ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val), ())) m') →
+      wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val), ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := [i64]) "bn_load_nat" (Arg.var a, Arg.var dst,
-        ()) k) m
-
-public theorem bn_load_nat_call_wp (Γ : Env) (hCallee : Γ.Has "bn_load_nat" bnLoadNatSpec) :
-    BnLoadNatCallWp Γ := by
-  intro rs Q X a dst k m val objs dstXs R hrep hlen hm hk
+        ()) k) m := by
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
   exact ⟨val, objs, dstXs, R, hrep, hlen, hm, hk⟩
 
-public abbrev BnNatFromLimbsCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem bn_nat_from_limbs_call_wp (Γ : Env)
+    (hCallee : Γ.Has "bn_nat_from_limbs" bnNatFromLimbsSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
     {rt buf n : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {st : RtC0State} {bufXs : List (BitVec 64)} {objs : List LcnfObj} {R : Mem 64 → Prop},
-    n.toNat ≤ bufXs.length → n.toNat ≤ mpzMaxLimbs → st.Bounded48 →
-    (2 ^ 63 ≤ limbsVal (bufXs.take n.toNat) →
+    {st : RtC0State} {bufXs : List (BitVec 64)} {objs : List LcnfObj} {R : Mem 64 → Prop}
+    (hlen : n.toNat ≤ bufXs.length) (hmax : n.toNat ≤ mpzMaxLimbs) (hb : st.Bounded48)
+    (halloc : 2 ^ 63 ≤ limbsVal (bufXs.take n.toNat) →
       st.hasFree (16 + 8 * trimLenLoop bufXs n.toNat) ∨
-        16 + 8 * trimLenLoop bufXs n.toNat ≤ st.rem) →
-    (rtC0Inv rt st ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m →
-    (∀ p st' objs' m',
+        16 + 8 * trimLenLoop bufXs n.toNat ≤ st.rem)
+    (hm : (rtC0Inv rt st ⋆ array64 buf bufXs ⋆ lcnfHeap objs ⋆ R) m)
+    (hk : ∀ p st' objs' m',
       st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
       natRep p (limbsVal (bufXs.take n.toNat)) objs' →
       (limbsVal (bufXs.take n.toNat) < 2 ^ 63 → objs' = objs) →
@@ -604,14 +581,10 @@ public abbrev BnNatFromLimbsCallWp (Γ : Env) : Prop :=
         ∃ newObj, newObj.addr = p ∧
           mpzNatCanon newObj (limbsVal (bufXs.take n.toNat)) ∧ objs' = newObj :: objs) →
       (rtC0Inv rt st' ⋆ array64 buf bufXs ⋆ lcnfHeap objs' ⋆ R) m' →
-      wp Γ Q X (k (p, ())) m') →
+      wp Γ Q X (k (p, ())) m') :
     wp Γ Q X
       (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_nat_from_limbs"
-        (Arg.var rt, Arg.var buf, Arg.var n, ()) k) m
-
-public theorem bn_nat_from_limbs_call_wp (Γ : Env)
-    (hCallee : Γ.Has "bn_nat_from_limbs" bnNatFromLimbsSpec) : BnNatFromLimbsCallWp Γ := by
-  intro rs Q X rt buf n k m st bufXs objs R hlen hmax hb halloc hm hk
+        (Arg.var rt, Arg.var buf, Arg.var n, ()) k) m := by
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
   exact ⟨st, bufXs, objs, R, hlen, hmax, hb, halloc, hm, hk⟩
 
@@ -686,45 +659,15 @@ public theorem bn_divmod_call_wp (Γ : Env) (hCallee : Γ.Has "bn_divmod" bnDivM
   apply wp_call_of (Γ := Γ) (bs := []); apply hCallee
   exact ⟨aXs, bXs, qXs, rXs, R, hapos, hbpos, ha, hb, hq, hr, hnz, hm, hk⟩
 
-public abbrev BnTrimCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem bn_trim_call_wp (Γ : Env) (hCallee : Γ.Has "bn_trim" bnTrimSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
     {buf n : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {xs : List (BitVec 64)} {R : Mem 64 → Prop},
-    n.toNat ≤ xs.length → (array64 buf xs ⋆ R) m →
-    wp Γ Q X (k (BitVec.ofNat 64 (trimLenLoop xs n.toNat), ())) m →
+    {xs : List (BitVec 64)} {R : Mem 64 → Prop}
+    (hlen : n.toNat ≤ xs.length) (hm : (array64 buf xs ⋆ R) m)
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (trimLenLoop xs n.toNat), ())) m) :
     wp Γ Q X (Expr.call (as := [i64, i64]) (bs := [i64]) "bn_trim" (Arg.var buf, Arg.var n,
-      ()) k) m
-
-public theorem bn_trim_call_wp (Γ : Env) (hCallee : Γ.Has "bn_trim" bnTrimSpec) :
-    BnTrimCallWp Γ := by
-  intro rs Q X buf n k m xs R hlen hm hk
+      ()) k) m := by
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee; exact ⟨xs, R, hlen, hm, hk⟩
-
-public abbrev LcnfNatAllocImm1CallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {rt : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {st : RtC0State} {R : Mem 64 → Prop},
-    st.Bounded48 → (st.hasFree 24 ∨ 24 ≤ st.rem) → (rtC0Inv rt st ⋆ R) m →
-    (∀ p st' m',
-      let obj : LcnfObj :=
-        { addr := p, rc := 1#32, csSz := 24, other := 0,
-          tag := mpzTag, cap := 1, arrSize := 1, limbs := [0#64] }
-      obj.Wf → (p &&& 1#64) = 0#64 → st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
-      (rtC0Inv rt st' ⋆ lcnfObjMem obj ⋆ R) m' → wp Γ Q X (k (p, ())) m') →
-    wp Γ Q X
-      (Expr.call (as := [i64, i64]) (bs := [i64]) "lcnf_nat_alloc" (Arg.var rt, Arg.imm 1,
-        ()) k) m
-
-public theorem lcnf_nat_alloc_imm1_call_wp (Γ : Env)
-    (hCallee : Γ.Has "lcnf_nat_alloc" lcnfNatAllocSpec) : LcnfNatAllocImm1CallWp Γ := by
-  intro rs Q X rt k m st R hb halloc hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  have hmax : (1#64).toNat ≤ mpzMaxLimbs := by decide
-  dsimp only [lcnfNatAllocSpec]
-  refine ⟨st, R, hmax, hb, ?_, hm, ?_⟩
-  · simpa using halloc
-  · intro p st' m' hwf hp hmst hrem hb' hmem
-    exact hk p st' m' (by simpa using hwf) hp hmst hrem hb' (by simpa using hmem)
 
 public theorem bn_add_call_wp (Γ : Env) (hCallee : Γ.Has "bn_add" bnAddSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost}
@@ -783,306 +726,38 @@ public theorem bn_sub_one_call_wp (Γ : Env) (hCallee : Γ.Has "bn_sub_one" bnSu
   apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
   exact ⟨aXs, outXs, R, ha, hout, hpos, hm, hk⟩
 
-public abbrev BnBitwiseCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {op a na b nb out : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {aXs bXs outXs : List (BitVec 64)} {R : Mem 64 → Prop},
-    (op = 0#64 ∨ op = 1#64 ∨ op = 2#64) → na.toNat ≤ aXs.length → nb.toNat ≤ bXs.length →
-    ((if op = 0#64 then min na.toNat nb.toNat else max na.toNat nb.toNat) ≤ outXs.length) →
-    (array64 a aXs ⋆ array64 b bXs ⋆ array64 out outXs ⋆ R) m →
-    (∀ outXs' m',
-      let aVal := limbsVal (aXs.take na.toNat)
-      let bVal := limbsVal (bXs.take nb.toNat)
-      let res := if op = 0#64 then Nat.land aVal bVal else if op = 1#64 then Nat.lor aVal bVal
-        else Nat.xor aVal bVal
-      let tn := limbLenNat res
-      outXs'.length = outXs.length → tn ≤ outXs.length → limbsVal (outXs'.take tn) = res →
-      (array64 a aXs ⋆ array64 b bXs ⋆ array64 out outXs' ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 tn, ())) m') →
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64]) "bn_bitwise"
-        (Arg.var op, Arg.var a, Arg.var na, Arg.var b, Arg.var nb, Arg.var out, ()) k) m
-
-public theorem bn_bitwise_call_wp (Γ : Env) (hCallee : Γ.Has "bn_bitwise" bnBitwiseSpec) :
-    BnBitwiseCallWp Γ := by
-  intro rs Q X op a na b nb out k m aXs bXs outXs R hop ha hb hout hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨aXs, bXs, outXs, R, hop, ha, hb, hout, hm, hk⟩
-
-public abbrev BnShlCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a na ws bs out : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {aXs outXs : List (BitVec 64)} {R : Mem 64 → Prop},
-    na.toNat ≤ aXs.length → bs.toNat < 64 →
-    (na.toNat = 0 ∨ ws.toNat + na.toNat + 1 ≤ outXs.length) → ws.toNat + na.toNat + 1 < 2 ^ 64 →
-    (array64 a aXs ⋆ array64 out outXs ⋆ R) m →
-    (∀ outXs' m',
-      let res := limbsVal (aXs.take na.toNat) <<< (64 * ws.toNat + bs.toNat)
-      let tn := limbLenNat res
-      outXs'.length = outXs.length → tn ≤ outXs.length → limbsVal (outXs'.take tn) = res →
-      (array64 a aXs ⋆ array64 out outXs' ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 tn, ())) m') →
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_shl"
-        (Arg.var a, Arg.var na, Arg.var ws, Arg.var bs, Arg.var out, ()) k) m
-
-public theorem bn_shl_call_wp (Γ : Env) (hCallee : Γ.Has "bn_shl" bnShlSpec) : BnShlCallWp Γ := by
-  intro rs Q X a na ws bs out k m aXs outXs R ha hbs hout hlt hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨aXs, outXs, R, ha, hbs, hout, hlt, hm, hk⟩
-
-public abbrev BnShrCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {a na ws bs out : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {aXs outXs : List (BitVec 64)} {R : Mem 64 → Prop},
-    na.toNat ≤ aXs.length → bs.toNat < 64 →
-    (na.toNat ≤ ws.toNat ∨ na.toNat - ws.toNat ≤ outXs.length) →
-    (array64 a aXs ⋆ array64 out outXs ⋆ R) m →
-    (∀ outXs' m',
-      let res := limbsVal (aXs.take na.toNat) >>> (64 * ws.toNat + bs.toNat)
-      let tn := limbLenNat res
-      outXs'.length = outXs.length → tn ≤ outXs.length → limbsVal (outXs'.take tn) = res →
-      (array64 a aXs ⋆ array64 out outXs' ⋆ R) m' →
-      wp Γ Q X (k (BitVec.ofNat 64 tn, ())) m') →
-    wp Γ Q X
-      (Expr.call (as := [i64, i64, i64, i64, i64]) (bs := [i64]) "bn_shr"
-        (Arg.var a, Arg.var na, Arg.var ws, Arg.var bs, Arg.var out, ()) k) m
-
-public theorem bn_shr_call_wp (Γ : Env) (hCallee : Γ.Has "bn_shr" bnShrSpec) : BnShrCallWp Γ := by
-  intro rs Q X a na ws bs out k m aXs outXs R ha hbs hout hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨aXs, outXs, R, ha, hbs, hout, hm, hk⟩
-
-public abbrev BnNatLenRtCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem bn_nat_len_rt_call_wp (Γ : Env) (hCallee : Γ.Has "bn_nat_len" bnNatLenSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
     {rt a scr : BitVec 64} {st : RtC0State} {scrLimbs : List (BitVec 64)}
     {val : Nat} {objs : List LcnfObj} {R : Mem 64 → Prop}
-    {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64},
-    natRep a val objs → (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val), ())) m →
-    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "bn_nat_len" (Arg.var a, ()) k) m
-
-public theorem bn_nat_len_rt_call_wp (Γ : Env) (hCallee : Γ.Has "bn_nat_len" bnNatLenSpec) :
-    BnNatLenRtCallWp Γ := by
-  intro rs Q X rt a scr st scrLimbs val objs R k m hrep hm hk
+    {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
+    (hrep : natRep a val objs) (hm : (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m)
+    (hk : wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val), ())) m) :
+    wp Γ Q X (Expr.call (as := [i64]) (bs := [i64]) "bn_nat_len" (Arg.var a, ()) k) m := by
   dsimp only [bigNumRtInv] at hm
   exact bn_nat_len_call_wp Γ hCallee
     (R := rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
       cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆ array64 scr scrLimbs ⋆ R)
     hrep (by sep_use hm) hk
 
-public abbrev BnRequireScratchRtCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
+public theorem bn_require_scratch_rt_call_wp (Γ : Env)
+    (hCallee : Γ.Has "bn_require_scratch" bnRequireScratchSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost}
     {rt need scr : BitVec 64} {st : RtC0State} {scrLimbs : List (BitVec 64)}
     {objs : List LcnfObj} {R : Mem 64 → Prop}
-    {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64},
-    BigNumRtWf rt st scr scrLimbs → need.toNat ≤ scrLimbs.length →
-    (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    wp Γ Q X (k (scr, ())) m →
+    {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
+    (hwf : BigNumRtWf rt st scr scrLimbs) (hneed : need.toNat ≤ scrLimbs.length)
+    (hm : (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m)
+    (hk : wp Γ Q X (k (scr, ())) m) :
     wp Γ Q X
       (Expr.call (as := [i64, i64]) (bs := [i64]) "bn_require_scratch" (Arg.var rt, Arg.var need,
-        ()) k) m
-
-public theorem bn_require_scratch_rt_call_wp (Γ : Env)
-    (hCallee : Γ.Has "bn_require_scratch" bnRequireScratchSpec) : BnRequireScratchRtCallWp Γ := by
-  intro rs Q X rt need scr st scrLimbs objs R k m hwf hneed hm hk
+        ()) k) m := by
   dsimp only [bigNumRtInv] at hm
   have hcap : (BitVec.ofNat 64 scrLimbs.length).toNat = scrLimbs.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwf.2.2.2.2.1]
   exact bn_require_scratch_call_wp Γ hCallee
     (R := rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R)
     hwf.2.2.1 (by rwa [hcap]) (by sep_use hm) hk
-
-public abbrev IntBnIntLenCallWp (Γ : Env) : Prop :=
-  ∀ {Q : Post [i64]} {X : XPost}
-    {rt scr a : BitVec 64} {st : RtC0State} {scrLimbs : List (BitVec 64)}
-    {val : Int} {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64},
-    intRep a val objs → (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    ∀ {k : Tup Val [i64] → Expr Val Cont [i64]},
-    wp Γ Q X (k (BitVec.ofNat 64 (limbLenNat val.natAbs), ())) m →
-    wp Γ Q X (.call (as := [i64]) (bs := [i64]) "bn_int_len" (Arg.var a, ()) k) m
-
-public theorem int_bn_int_len_call_wp (Γ : Env) (hCallee : Γ.Has "bn_int_len" bnIntLenSpec) :
-    IntBnIntLenCallWp Γ := by
-  intro Q X rt scr a st scrLimbs val objs R m hrep hm k hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  dsimp only [bnIntLenSpec, vals, Arg.val]
-  exact ⟨val, objs, bigNumRtInv rt st scr scrLimbs ⋆ R, hrep, sep_cast_ac hm (by ac_rfl), hk⟩
-
-public abbrev IntBnRequireScratchCallWp (Γ : Env) : Prop :=
-  ∀ {Q : Post [i64]} {X : XPost} {rt need scr : BitVec 64}
-    {st : RtC0State} {scrLimbs : List (BitVec 64)} {objs : List LcnfObj}
-    {R : Mem 64 → Prop} {m : Mem 64},
-    BigNumRtWf rt st scr scrLimbs → need.toNat ≤ scrLimbs.length →
-    (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    ∀ {k : Tup Val [i64] → Expr Val Cont [i64]}, wp Γ Q X (k (scr, ())) m →
-    wp Γ Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "bn_require_scratch"
-        (Arg.var rt, Arg.var need, ()) k) m
-
-public theorem int_bn_require_scratch_call_wp (Γ : Env)
-    (hCallee : Γ.Has "bn_require_scratch" bnRequireScratchSpec) : IntBnRequireScratchCallWp Γ := by
-  intro Q X rt need scr st scrLimbs objs R m hwf hneed hm k hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  dsimp only [bnRequireScratchSpec, vals, Arg.val]
-  dsimp only [bigNumRtInv] at hm
-  refine ⟨scr, BitVec.ofNat 64 scrLimbs.length,
-    rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R, hwf.2.2.1, ?_, by sep_use hm, hk⟩
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hwf.2.2.2.2.1]; exact hneed
-
-public abbrev IntBnLoadIntCallWp (Γ : Env) : Prop :=
-  ∀ {Q : Post [i64]} {X : XPost} {a dst : BitVec 64}
-    {val : Int} {objs : List LcnfObj} {xs : List (BitVec 64)}
-    (F : Mem 64 → Prop) {m : Mem 64},
-    intRep a val objs → xs.length = limbLenNat val.natAbs →
-    (lcnfHeap objs ⋆ array64 dst xs ⋆ F) m →
-    ∀ {k : Tup Val [i64] → Expr Val Cont [i64]},
-    (∀ xs' m', xs'.length = limbLenNat val.natAbs → limbsVal xs' = val.natAbs →
-      (lcnfHeap objs ⋆ array64 dst xs' ⋆ F) m' →
-      wp Γ Q X (k (((BitVec.ofNat 64 (limbLenNat val.natAbs) <<< 1#64) |||
-        (if val < 0 then 1#64 else 0#64)), ())) m') →
-    wp Γ Q X
-      (.call (as := [i64, i64]) (bs := [i64]) "bn_load_int" (Arg.var a, Arg.var dst, ()) k) m
-
-public theorem int_bn_load_int_call_wp (Γ : Env) (hCallee : Γ.Has "bn_load_int" bnLoadIntSpec) :
-    IntBnLoadIntCallWp Γ := by
-  intro Q X a dst val objs xs F m hrep hlen hm k hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  dsimp only [bnLoadIntSpec, vals, Arg.val]
-  refine ⟨val, objs, xs, F, hrep, by rw [hlen]; exact Nat.le_refl _, hm,
-    fun xs' m' hlen' hval' _ hm' => ?_⟩
-  rw [List.take_of_length_le (by rw [hlen', hlen]; exact Nat.le_refl _)] at hval'
-  exact hk xs' m' (by rw [hlen', hlen]) hval' hm'
-
-public abbrev IntBnIntFromLimbsCallWp (Γ : Env) : Prop :=
-  ∀ {Q : Post [i64]} {X : XPost} {rt negW buf : BitVec 64} {n : Nat}
-    {st : RtC0State} {xs : List (BitVec 64)} {objs : List LcnfObj}
-    (F : Mem 64 → Prop) {m : Mem 64} {z : Int},
-    n < 2 ^ 60 → n ≤ xs.length → n ≤ mpzMaxLimbs → st.Bounded48 → trimLenLoop xs n = n →
-    ((if n = 0 then (0 : Int) else if negW = 0#64 then (limbsVal (xs.take n) : Int)
-      else -(limbsVal (xs.take n) : Int)) = z) →
-    ((z < -(2 ^ 62 : Int) ∨ (2 ^ 62 : Int) ≤ z) → canAllocBytes st (16 + 8 * n)) →
-    (rtC0Inv rt st ⋆ array64 buf xs ⋆ lcnfHeap objs ⋆ F) m →
-    ∀ {k : Tup Val [i64] → Expr Val Cont [i64]},
-    (∀ res st' objs' m', st'.PreservesMeta st → st'.rem ≤ st.rem → st'.Bounded48 →
-      intRep res z objs' → (∀ o ∈ objs, o ∈ objs') →
-      (rtC0Inv rt st' ⋆ array64 buf xs ⋆ lcnfHeap objs' ⋆ F) m' → wp Γ Q X (k (res, ())) m') →
-    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bn_int_from_limbs"
-      (Arg.var rt, Arg.var negW, Arg.var buf, Arg.var (BitVec.ofNat 64 n), ()) k) m
-
-public theorem int_bn_int_from_limbs_call_wp (Γ : Env)
-    (hCallee : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec) : IntBnIntFromLimbsCallWp Γ := by
-  intro Q X rt negW buf n st xs objs F m z hn_lt hn_le hn_max hb htrim hval halloc hm k hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  dsimp only [bnIntFromLimbsSpec, vals, Arg.val]
-  have hnbv : (BitVec.ofNat 64 n).toNat = n := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hval' : (if trimLenLoop xs (BitVec.ofNat 64 n).toNat = 0 then (0 : Int)
-      else if negW = 0#64 then (limbsVal (xs.take (BitVec.ofNat 64 n).toNat) : Int)
-      else -(limbsVal (xs.take (BitVec.ofNat 64 n).toNat) : Int)) = z := by
-    rw [hnbv, htrim]; exact hval
-  refine ⟨st, xs, objs, F, by rw [hnbv]; exact hn_le, by rw [hnbv]; exact hn_max, hb,
-    fun hrz => by rw [hnbv, htrim]; exact halloc (by rwa [hval'] at hrz),
-    hm, fun res st' objs' m' hpm hrem hb' hrep' hsm hbg hm' => ?_⟩
-  rw [hval'] at hrep' hsm hbg
-  refine hk res st' objs' m' hpm hrem hb' hrep' (fun _ ho => ?_) hm'
-  by_cases hsm_c : -(2 ^ 62 : Int) ≤ z ∧ z < 2 ^ 62
-  · rw [hsm hsm_c]; exact ho
-  · rcases hbg (by omega) with ⟨_, _, _, rfl⟩; exact List.mem_cons_of_mem _ ho
-
-public abbrev BnMaxJnz (Γ : Env) : Prop :=
-  ∀ {na nb : Nat} (_hna : na < 2 ^ 60) (_hnb : nb < 2 ^ 60) (m : Mem 64) (J : Cont [i64]),
-    (∀ xs m', xs = (BitVec.ofNat 64 (max na nb), ()) ∧ m' = m → J xs m') →
-    ∀ {Q : Post [i64]} {X : XPost},
-      wp Γ Q X
-        (Expr.let_
-          ({ sig := [i64, i64]
-             code := OpCode.ugt i64
-             args := (Arg.var (BitVec.ofNat 64 na), Arg.var (BitVec.ofNat 64 nb), ()) } :
-            Op Val [Ty.bool])
-          fun t => Expr.jnz (Arg.var t.1)
-            (Expr.jump J (Arg.var (BitVec.ofNat 64 na), ()))
-            (Expr.jump J (Arg.var (BitVec.ofNat 64 nb), ()))) m
-
-public theorem bn_max_jnz (Γ : Env) : BnMaxJnz Γ := by
-  intro na nb hna hnb m J hJ Q X; c0_hstraight
-  by_cases hgt : nb < na
-  · have hugt : BitVec.ofNat 64 nb < BitVec.ofNat 64 na := by
-      change (BitVec.ofNat 64 nb).toNat < (BitVec.ofNat 64 na).toNat
-      simp only [BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; exact hgt
-    refine l2c_jnz_true (by simpa [BitVec.ult] using hugt) ?_; rw [wp_jump]
-    exact hJ (BitVec.ofNat 64 na, ()) m ⟨by rw [Nat.max_eq_left (by omega)], rfl⟩
-  · have hnugt : ¬(BitVec.ofNat 64 nb < BitVec.ofNat 64 na) := by
-      change ¬((BitVec.ofNat 64 nb).toNat < (BitVec.ofNat 64 na).toNat)
-      simp only [BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; exact hgt
-    refine l2c_jnz_false (by simpa [BitVec.ult] using hnugt) ?_; rw [wp_jump]
-    exact hJ (BitVec.ofNat 64 nb, ()) m ⟨by rw [Nat.max_eq_right (by omega)], rfl⟩
-
-public abbrev BnNatPowCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {rt a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {st : RtC0State} {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
-    {objs : List LcnfObj} {aVal bVal : Nat} {R : Mem 64 → Prop},
-    BigNumRtWf rt st scr scrLimbs → natRep a aVal objs → natRep b bVal objs →
-    natPowOk aVal bVal scrLimbs.length st →
-    (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    (∀ res st' scrLimbs' objs' m',
-      st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
-      natRep res (aVal ^ bVal) objs' → (∀ o ∈ objs, o.addr = a ∨ o.addr = b → o ∈ objs') →
-      (∀ o ∈ objs, o.addr ≠ res → o ∈ objs') →
-      (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' → wp Γ Q X (k (res, ())) m') →
-    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_nat_pow"
-      (Arg.var rt, Arg.var a, Arg.var b, ()) k) m
-
-public theorem bn_nat_pow_call_wp (Γ : Env) (hCallee : Γ.Has "bn_nat_pow" bnNatPowSpec) :
-    BnNatPowCallWp Γ := by
-  intro rs Q X rt a b k m st scr scrLimbs objs aVal bVal R hwf ha hb hok hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, ha, hb, hok, hm, hk⟩
-
-public abbrev BnNatGcdCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {rt a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {st : RtC0State} {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
-    {objs : List LcnfObj} {aVal bVal : Nat} {R : Mem 64 → Prop},
-    BigNumRtWf rt st scr scrLimbs → natRep a aVal objs → natRep b bVal objs →
-    natGcdOk aVal bVal scrLimbs.length st →
-    (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    (∀ res st' scrLimbs' objs' m',
-      st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
-      natRep res (Nat.gcd aVal bVal) objs' → (∀ o ∈ objs, o ∈ objs') →
-      (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' → wp Γ Q X (k (res, ())) m') →
-    wp Γ Q X (Expr.call (as := [i64, i64, i64]) (bs := [i64]) "bn_nat_gcd"
-      (Arg.var rt, Arg.var a, Arg.var b, ()) k) m
-
-public theorem bn_nat_gcd_call_wp (Γ : Env) (hCallee : Γ.Has "bn_nat_gcd" bnNatGcdSpec) :
-    BnNatGcdCallWp Γ := by
-  intro rs Q X rt a b k m st scr scrLimbs objs aVal bVal R hwf ha hb hok hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, ha, hb, hok, hm, hk⟩
-
-public abbrev LcnfNatArithCallWp (Γ : Env) : Prop :=
-  ∀ {rs : List Ty} {Q : Post rs} {X : XPost}
-    {rt op a b : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} {m : Mem 64}
-    {st : RtC0State} {scr : BitVec 64} {scrLimbs : List (BitVec 64)}
-    {objs : List LcnfObj} {aVal bVal : Nat} {R : Mem 64 → Prop},
-    BigNumRtWf rt st scr scrLimbs → natRep a aVal objs → (op.toNat = 17 ∨ natRep b bVal objs) →
-    natArithOk op.toNat aVal bVal scrLimbs.length st →
-    (bigNumRtInv rt st scr scrLimbs ⋆ lcnfHeap objs ⋆ R) m →
-    (∀ res st' scrLimbs' objs' m',
-      st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
-      natArithPost op.toNat aVal bVal res objs objs' →
-      (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' → wp Γ Q X (k (res, ())) m') →
-    wp Γ Q X (Expr.call (as := [i64, i64, i64, i64]) (bs := [i64]) "lcnf_nat_arith"
-      (Arg.var rt, Arg.var op, Arg.var a, Arg.var b, ()) k) m
-
-public theorem lcnf_nat_arith_call_wp (Γ : Env)
-    (hCallee : Γ.Has "lcnf_nat_arith" lcnfNatArithSpec) : LcnfNatArithCallWp Γ := by
-  intro rs Q X rt op a b k m st scr scrLimbs objs aVal bVal R hwf ha hb hok hm hk
-  apply wp_call_of (Γ := Γ) (bs := [i64]); apply hCallee
-  exact ⟨st, scr, scrLimbs, objs, aVal, bVal, R, hwf, ha, hb, hok, hm, hk⟩
 
 public theorem bn_add_one_call_wp (Γ : Env) (hAddOne : Γ.Has "bn_add_one" bnAddOneSpec)
     {rs : List Ty} {Q : Post rs} {X : XPost}

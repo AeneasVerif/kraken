@@ -12,6 +12,8 @@ import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared Array (`tag 246`) Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
@@ -83,7 +85,7 @@ public theorem mkArrObj_mem_of_parts {p : BitVec 64} {rc : BitVec 32} {cap : Nat
     (lcnfObjMem (mkArrObj p rc cap elems) ⋆ R) m := by
   have htag : (mkArrObj p rc cap elems).tag = arrayTag := rfl
   rw [lcnfObjMem_array_eq htag]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem ptr_add_24_mul8 (p : BitVec 64) (n : Nat) :
     p + 24#64 + BitVec.ofNat 64 (8 * n) = p + BitVec.ofNat 64 (24 + 8 * n) := by
@@ -93,10 +95,10 @@ public theorem cell64_merge_region {a v : BitVec 64} {n : Nat} (hfit : 8 + n ≤
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 a v ⋆ region (a + 8#64) n ⋆ R) m) :
     (region a (8 + n) ⋆ R) m := by
-  have hm' : (cell64 a v ⋆ (region (a + 8#64) n ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm' : (cell64 a v ⋆ (region (a + 8#64) n ⋆ R)) m := sep_cast hm (by sep_perm)
   have hr : (region a 8 ⋆ (region (a + 8#64) n ⋆ R)) m :=
     sep_mono (fun _ => cell64_to_region) hm'
-  have hr' : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := sep_cast hr (by ac_rfl)
+  have hr' : ((region a 8 ⋆ region (a + 8#64) n) ⋆ R) m := sep_cast hr (by sep_perm)
   rw [← @region_split a 8 n hfit] at hr'
   exact hr'
 
@@ -111,7 +113,7 @@ public theorem lcnfHeap_insertIdx {xs : List LcnfObj} {k : Nat} (hk : k ≤ xs.l
     | cons y ys =>
       simp only [List.length_cons, Nat.succ_le_succ_iff] at hk
       simp only [List.insertIdx_succ_cons, lcnfHeap, ih hk]
-      ac_rfl
+      sep_perm
 
 public theorem mem_of_mem_eraseIdx_arr {α : Type _} {xs : List α} {i : Nat} {a : α}
     (h : a ∈ xs.eraseIdx i) : a ∈ xs := by

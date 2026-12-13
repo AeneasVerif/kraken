@@ -40,11 +40,6 @@ public theorem l2d_preservesMeta_trans {st2 st1 st0 : RtC0State}
   simp only [RtC0State.PreservesMeta] at h21 h10 ⊢
   grind
 
-public theorem l2d_limbLenNat_add_one_le (n m : Nat) (h : n ≤ m) :
-    limbLenNat n + 1 ≤ limbLenNat m + 1 := by
-  have hMono := limbLenNat_mono h
-  omega
-
 public theorem limbLenNat_le_of_lt_pow {n k : Nat} (h : n < 2 ^ (64 * k)) :
     limbLenNat n ≤ k := by
   refine Nat.le_of_not_lt fun hgt => ?_
@@ -54,7 +49,7 @@ public theorem limbLenNat_le_of_lt_pow {n k : Nat} (h : n < 2 ^ (64 * k)) :
     Nat.pow_le_pow_right (by omega) (by omega)
   omega
 
-public theorem bv64_clz_le_63 {v : BitVec 64} (hv : v ≠ 0#64) : v.clz.toNat ≤ 63 := by
+private theorem bv64_clz_le_63 {v : BitVec 64} (hv : v ≠ 0#64) : v.clz.toNat ≤ 63 := by
   have hvNat : v.toNat ≠ 0 := fun h => hv (BitVec.eq_of_toNat_eq h)
   delta BitVec.clz
   simp [hvNat]
@@ -75,10 +70,6 @@ public theorem bigNumRtInv_eq (rt : BitVec 64) (st : RtC0State) (scr : BitVec 64
         cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
         array64 scr scrLimbs) :=
   rfl
-
-public theorem canAllocBytes_iff (st : RtC0State) (bytes : Nat) :
-    canAllocBytes st bytes ↔ (st.hasFree bytes ∨ bytes ≤ st.rem) :=
-  Iff.rfl
 
 public theorem natRep_shr_ge_pow63_zero {a : BitVec 64} {aVal bVal : Nat} {objs : List LcnfObj}
     (ha : natRep a aVal objs) (hb : 2 ^ 63 ≤ bVal) : aVal >>> bVal = 0 := by
@@ -296,27 +287,8 @@ public theorem bv64_add_8_mul (base : BitVec 64) (n : Nat) :
   apply BitVec.eq_of_toNat_eq
   simp [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mul_mod]
 
-public theorem bv64_add_8_mul_add (base : BitVec 64) (n1 n2 : Nat) :
-    base + 8#64 * (BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2) =
-      base + BitVec.ofNat 64 (8 * n1) + BitVec.ofNat 64 (8 * n2) := by
-  have h : BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 = BitVec.ofNat 64 (n1 + n2) := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod]
-  rw [h, bv64_add_8_mul, BitVec.add_assoc]
-  congr 1
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod, Nat.mul_add]
-
-public theorem l2d_limbsVal_lt (xs : List (BitVec 64)) : limbsVal xs < 2 ^ (64 * xs.length) := by
-  induction xs with
-  | nil => simp [limbsVal_nil]
-  | cons x xs ih =>
-    rw [limbsVal_cons, List.length_cons, Nat.mul_succ, Nat.pow_add]
-    have hx : x.toNat < 2 ^ 64 := x.isLt
-    have hmul : 2 ^ 64 * limbsVal xs ≤ 2 ^ 64 * (2 ^ (64 * xs.length) - 1) :=
-      Nat.mul_le_mul_left _ (Nat.le_sub_one_of_lt ih)
-    have hpow : 1 ≤ 2 ^ (64 * xs.length) := Nat.pow_pos (by omega)
-    omega
+private theorem l2d_limbsVal_lt (xs : List (BitVec 64)) : limbsVal xs < 2 ^ (64 * xs.length) :=
+  limbsVal_lt_pow xs
 
 public theorem trimLenLoop_eq_limbLenNat (xs : List (BitVec 64)) (val : Nat)
     (hval : limbsVal (xs.take (limbLenNat val)) = val) (hle : limbLenNat val ≤ xs.length) :
