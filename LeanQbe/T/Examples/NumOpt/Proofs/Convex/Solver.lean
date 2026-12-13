@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2Elitist
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.Tier2Sgl
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.BlockCycleAndPins
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.VerifiedSolveCore
+import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.ArenaInit
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.SolveEntry
 import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 import LeanQbe.T.FlatLemmas
@@ -49,6 +50,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Elitist
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.Tier2Sgl
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.BlockCycleAndPins
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.VerifiedSolveCore
+open LeanQbe.T.Examples.NumOpt.Proofs.Solver.ArenaInit
 open LeanQbe.T.Examples.NumOpt.Proofs.Solver.SolveEntry
 
 /-- Segment certificate for all 16 `bwen_verified_solver.h` functions on top of the 39-function
@@ -105,6 +107,12 @@ public theorem verifiedSolverCert :
     from hSat in verifiedSolverSpecs
   has_spec hCore : "bwen_vsolv_solve_core", bwenVsolvSolveCoreSpec
     from hSat in verifiedSolverSpecs
+  has_spec hParseArena : "bwen_vsolv_parse_prob_arena", bwenVsolvParseProbArenaSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hInitArena : "bwen_vsolv_init_state_arena", bwenVsolvInitStateArenaSpec
+    from hSat in verifiedSolverSpecs
+  has_spec hArena : "bwen_verified_solve_arena", bwenVerifiedSolveArenaSpec
+    from hSat in verifiedSolverSpecs
   exact ⟨SpecEntry.Impl.of (bwen_vsolv_work_bytes_wp Γ),
     SpecEntry.Impl.of (bwen_vsolv_dot_wp Γ),
     SpecEntry.Impl.of (bwen_vsolv_axpy_wp Γ),
@@ -123,8 +131,11 @@ public theorem verifiedSolverCert :
     SpecEntry.Impl.of (bwen_vsolv_safeguarded_start_wp Γ hPrimal hRescale hCheckVal hRefr hPrimLo),
     SpecEntry.Impl.of (bwen_vsolv_solve_core_wp Γ hValidate hRescale hCheckVal hRefr hPreNorm
       hMonoBlk hSafeStart),
-    SpecEntry.Impl.of (bwen_vsolv_solve_and_check_bytes_wp Γ hProbSz hRescale hCheckVal hScreen
-      hParse hWorkBytes hRefr hPreNorm hPins hInit hCore),
+    SpecEntry.Impl.of (bwen_vsolv_parse_prob_arena_wp Γ hProbSz),
+    SpecEntry.Impl.of (bwen_vsolv_init_state_arena_wp Γ hWorkBytes),
+    SpecEntry.Impl.of (bwen_verified_solve_arena_wp Γ hProbSz hRescale hCheckVal hScreen
+      hParseArena hWorkBytes hRefr hPreNorm hPins hInitArena hCore),
+    SpecEntry.Impl.of (bwen_vsolv_solve_and_check_bytes_wp Γ hArena),
     trivial⟩
 
 /-- Complete 55-function `TableImpl` for `Src.VerifiedSolver.bwenVerifiedSolverMod`. -/

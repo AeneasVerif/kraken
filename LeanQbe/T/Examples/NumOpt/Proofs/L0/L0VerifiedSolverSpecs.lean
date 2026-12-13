@@ -640,6 +640,43 @@ def bwenL0VsolvDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
           ok = true) →
         Q (ok, ()) m'
 
+def bwenL0ParseProbArenaSpec : Spec [i64, i64, i64] [.bool] :=
+  fun (bufPtr, blen, probOutPtr, ()) m Q _ =>
+    ∃ (pBs : List UInt8) (ps0 : BwenProbStruct) (R : Mem 64 → Prop),
+      (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps0 ⋆ R) m ∧
+      blen.toNat = pBs.length ∧ pBs.length < 2 ^ 60 ∧
+      ∀ (ok : Bool) (ps' : BwenProbStruct) (m' : Mem 64),
+        (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m' →
+        (probOutPtr ≠ 0#64 → (blen &&& 7#64) = 0#64 →
+          (∃ pws P, bytes64 pws = pBs ∧ decodeProbWords pws = some P) → ok = true) →
+        (ok = true →
+          probOutPtr ≠ 0#64 ∧
+          ∃ (pws : List (BitVec 64)) (pb : ProbBufs) (Rtail : Mem 64 → Prop),
+            bytes64 pws = pBs ∧
+            ParsedProbLayout bufPtr pws ps' pb ∧
+            (∀ m0, (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0 →
+              (ProbMem probOutPtr ps' pb ⋆ Rtail) m0) ∧
+            (∀ m0, (ProbMem probOutPtr ps' pb ⋆ Rtail) m0 →
+              (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0)) →
+        Q (ok, ()) m'
+
+def bwenL0VerifiedSolveArenaSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  fun (probPtr, plen, cfgPtr, clen, workPtr, wlen, ()) m Q _ =>
+    ∃ (pBs cBs wBs : List UInt8) (R : Mem 64 → Prop),
+      (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs ⋆ R) m ∧
+      plen.toNat = pBs.length ∧ clen.toNat = cBs.length ∧ wlen.toNat = wBs.length ∧
+      pBs.length < 2 ^ 60 ∧ cBs.length < 2 ^ 60 ∧ wBs.length < 2 ^ 60 ∧
+      probPtr.toNat + pBs.length < 2 ^ 64 ∧
+      workPtr.toNat + wBs.length < 2 ^ 64 ∧
+      cfgPtr.toNat + cBs.length < 2 ^ 64 ∧
+      ∀ (rc : BitVec 64) (wBs' : List UInt8) (m' : Mem 64),
+        wBs'.length = wBs.length →
+        (rc = 0#64 ∨ rc = 1#64) →
+        (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs' ⋆ R) m' →
+        (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wBs') →
+        (BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+        Q (rc, ()) m'
+
 def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (probPtr, plen, cfgPtr, clen, workPtr, wlen, ()) m Q _ =>
     ∃ (pBs cBs wBs : List UInt8) (R : Mem 64 → Prop),
@@ -674,7 +711,8 @@ def l0VerifiedSolverFns : List Fn :=
    bwen_l0_vsolv_half_conj_hi, bwen_l0_vsolv_leaf_primal_upper,
    bwen_l0_vsolv_leaf_dual_lower, bwen_l0_vsolv_refresh_res,
    bwen_l0_vsolv_leaf_ccd, bwen_l0_vsolv_leaf_certify,
-   bwen_l0_vsolv_dfs_core, bwen_l0_vsolv_solve_and_check_bytes]
+   bwen_l0_vsolv_dfs_core, bwen_l0_parse_prob_arena,
+   bwen_l0_verified_solve_arena, bwen_l0_vsolv_solve_and_check_bytes]
 
 def l0VerifiedSolverSpecs : List SpecEntry :=
   [⟨"bwen_l0_vsolv_work_bytes", [i64, i64], [i64], bwenL0VsolvWorkBytesSpec, true⟩,
@@ -701,6 +739,10 @@ def l0VerifiedSolverSpecs : List SpecEntry :=
      bwenL0VsolvLeafCertifySpec, true⟩,
    ⟨"bwen_l0_vsolv_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
      bwenL0VsolvDfsCoreSpec, true⟩,
+   ⟨"bwen_l0_parse_prob_arena", [i64, i64, i64], [.bool],
+     bwenL0ParseProbArenaSpec, true⟩,
+   ⟨"bwen_l0_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+     bwenL0VerifiedSolveArenaSpec, true⟩,
    ⟨"bwen_l0_vsolv_solve_and_check_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      bwenL0VsolvSolveAndCheckBytesSpec, true⟩]
 
@@ -748,6 +790,15 @@ public theorem bwenL0VerifiedSolverSpecs_nodup :
 public theorem bwenL0VerifiedSolverEnv_sat :
     bwenL0VerifiedSolverEnv.Sat bwenL0VerifiedSolverSpecs :=
   Env.Sat.ofTable bwenL0VerifiedSolverSpecs_nodup (fun _ h => h)
+
+public theorem bwenL0VerifiedSolverEnv_has_verified_solve_arena :
+    bwenL0VerifiedSolverEnv.Has "bwen_l0_verified_solve_arena"
+      bwenL0VerifiedSolveArenaSpec :=
+  Env.Sat.has
+    (e := ⟨"bwen_l0_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+      bwenL0VerifiedSolveArenaSpec, true⟩)
+    bwenL0VerifiedSolverEnv_sat
+    (by simp [bwenL0VerifiedSolverSpecs, l0VerifiedSolverSpecs]) (by xfree)
 
 public theorem bwenL0VerifiedSolverEnv_has_solve_and_check_bytes :
     bwenL0VerifiedSolverEnv.Has "bwen_l0_vsolv_solve_and_check_bytes"

@@ -90,7 +90,24 @@ open LeanQbe.T.Examples.GrindCheckers.Common
           bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
         (h : 1 < ins.size) → BwenL0VsolvCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
 
+/-- `hRun`-free arena byte-level soundness + MIP completeness postcondition for
+`bwen_l0_verified_solve_arena` (ZERO `hRun` hypothesis!). -/
+@[expose] public def bwenL0VerifiedSolverArenaPost (workLen outLen : Nat) : NativePost :=
+  fun ins obs =>
+    (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
+    ∃ (outBs wb' : List UInt8),
+      obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
+      (obs.rc = 1#64 → (h : 1 < ins.size) → BwenL0VsolvBytesWitness ins[0] ins[1] wb') ∧
+      ((h : 1 < ins.size) → BwenL0VsolvCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
+
 /-! ## 3. Arch-Free `QbeCallSpec`, `NativeProc`, & Global `ℓ₀`-Optimality Soundness -/
+
+private theorem bwen_l0_verified_solve_arena_mem :
+    Src.L0VerifiedSolver.bwen_l0_verified_solve_arena ∈ bwenL0VerifiedSolverUnit.mod.fns := by
+  change Src.L0VerifiedSolver.bwen_l0_verified_solve_arena ∈
+    Src.L0VerifiedSolver.bwenL0VerifiedSolverMod.fns
+  rw [bwenL0VerifiedSolverFns_eq]
+  simp [l0VerifiedSolverFns]
 
 private theorem bwen_l0_vsolv_solve_and_check_bytes_mem :
     Src.L0VerifiedSolver.bwen_l0_vsolv_solve_and_check_bytes ∈
@@ -103,6 +120,18 @@ private theorem bwen_l0_vsolv_solve_and_check_bytes_mem :
 private theorem sep_rearr5_l0 (A B C D E : Mem 64 → Prop) :
     (A ⋆ B ⋆ (C ⋆ D) ⋆ E) = (C ⋆ (D ⋆ A ⋆ B ⋆ E)) := by
   ac_rfl
+
+private theorem bwenL0VerifiedSolverEnv_wp_verified_solve_arena :
+    ∀ xs m Q X, bwenL0VerifiedSolveArenaSpec xs m Q X →
+      Func.wp bwenL0VerifiedSolverEnv
+        Src.L0VerifiedSolver.bwen_l0_verified_solve_arena_body xs m Q X := by
+  have hmem : Src.L0VerifiedSolver.bwen_l0_verified_solve_arena ∈
+      Src.L0VerifiedSolver.bwenL0VerifiedSolverMod.fns := bwen_l0_verified_solve_arena_mem
+  obtain ⟨pre, post, hsp⟩ := List.append_of_mem hmem
+  have hfn := (bwenL0VerifiedSolverModule_ok.fnsOk pre
+    Src.L0VerifiedSolver.bwen_l0_verified_solve_arena post hsp).2.2
+  exact fun xs m Q X hs =>
+    hfn xs m Q X (bwenL0VerifiedSolverEnv_has_verified_solve_arena xs m Q X hs)
 
 private theorem bwenL0VerifiedSolverEnv_wp_solve_and_check_bytes :
     ∀ xs m Q X, bwenL0VsolvSolveAndCheckBytesSpec xs m Q X →
@@ -212,6 +241,96 @@ public theorem bwenL0VerifiedSolver_callSpec (workLen outLen : Nat) (hout : outL
       ⟨outs, hOuts, hrc, outBs, wb', hO, hT, hW⟩)
     (fun _ _ _ _ h => h) _ m
     (hwp ins hD inBufs scrBufs hIn hScr hNWIn hNWScr m hm)
+
+/-- Arch-free **`hRun`-free** `QbeCallSpec` for `bwen_l0_verified_solve_arena`! -/
+public theorem bwenL0VerifiedSolverArena_callSpec (workLen outLen : Nat)
+    (hout : outLen ≤ workLen) :
+    QbeCallSpec bwenL0VerifiedSolverUnit "bwen_l0_verified_solve_arena"
+      (bwenL0VerifiedSolverAbi workLen outLen) (bwenL0VerifiedSolverDom workLen outLen)
+      (bwenL0VerifiedSolverArenaPost workLen outLen) := by
+  have hwfScr : (bwenL0VerifiedSolverAbi workLen outLen).scratchWellFormed = true := by
+    dsimp only [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed]
+    simp [hout]
+  refine ⟨Src.L0VerifiedSolver.bwen_l0_verified_solve_arena_body,
+    bwen_l0_verified_solve_arena_mem, hwfScr, fun _ h => h, ?_⟩
+  intro ins hdom inBufs scrBufs hIn hScr hNwIn hNwScr m hm
+  have hdom' := hdom
+  unfold bwenL0VerifiedSolverDom nativeArenaDom at hdom'
+  have hwf := (Bool.and_eq_true _ _).mp hdom' |>.1
+  have hsum : (ins.toList.map List.length).sum + workLen ≤ maxNativeArenaBytes := by
+    have hs := of_decide_eq_true ((Bool.and_eq_true _ _).mp hdom' |>.2)
+    simpa [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs] using hs
+  have hins2 : 2 ≤ ins.size := by
+    simp [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, NativeAbi.wellFormed] at hwf
+    omega
+  obtain ⟨p0, b0, p1, b1, inRest, ps, bs, rfl, rfl, hlen0, hlen1, hscrLe, ⟨hi, hb0, hb1⟩,
+    hbs, hm'⟩ := arenaUnpack_2_1 hins2 hsum hIn (by
+      simpa [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+        pushScratchSpec, NativeAbi.ofArgs] using hScr) hm
+  subst hb0; subst hb1
+  have hnw0 : p0.toNat + ins[0].length < 2 ^ 64 := by
+    simpa using hNwIn (p0, ins[0]) (by simp)
+  have hnw1 : p1.toNat + ins[1].length < 2 ^ 64 := by
+    simpa using hNwIn (p1, ins[1]) (by simp)
+  have hnws : ps.toNat + (List.replicate workLen (0 : UInt8)).length < 2 ^ 64 := by
+    have := hNwScr (ps, bs) (by simp)
+    simpa [hbs] using this
+  unfold maxNativeArenaBytes at hlen0 hlen1 hscrLe
+  have hbsLen : bs.length = workLen := by rw [hbs, List.length_replicate]
+  let Qpost : Post [i64] := fun rets m' =>
+    ∃ outs : NativeOutputs,
+      ArenaReadsOuts m' [(ps, bs)] (bwenL0VerifiedSolverAbi workLen outLen).outs outs ∧
+      bwenL0VerifiedSolverArenaPost workLen outLen ins ⟨rets.1, outs⟩
+  have hwp := bwenL0VerifiedSolverEnv_wp_verified_solve_arena
+    (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+      ps, BitVec.ofNat 64 workLen, ()) m Qpost (fun _ _ _ _ => False)
+    ⟨ins[0], ins[1], List.replicate workLen 0, arenaMem inRest, hm',
+      toNat_ofNat_lt64 (by omega), toNat_ofNat_lt64 (by omega),
+      by rw [List.length_replicate]; exact toNat_ofNat_lt64 (by omega),
+      by omega, by omega, by rw [List.length_replicate]; omega, hnw0, hnws, hnw1,
+      fun rc wb' m' hwbL h01 hmOut hok hComp => by
+        have hlenW : wb'.length = workLen := by rwa [List.length_replicate] at hwbL
+        have houtLen : (wb'.take outLen).length = outLen := by
+          rw [List.length_take, hlenW, Nat.min_eq_left hout]
+        have hmSplit : (Eq ((wb'.take outLen).At ps) ⋆
+            (bytes (ps + BitVec.ofNat 64 outLen) (wb'.drop outLen) ⋆
+              bytes p0 ins[0] ⋆ bytes p1 ins[1] ⋆ arenaMem inRest)) m' := by
+          have hsp := eq_append_At ps (wb'.take outLen) (wb'.drop outLen) (by simp; omega)
+          rw [List.take_append_drop, List.length_take_of_le (by omega)] at hsp
+          dsimp only [bytes] at hmOut ⊢
+          rw [hsp, sep_rearr5_l0] at hmOut
+          exact hmOut
+        have hro : ArenaReadsOuts m' [(ps, bs)] (bwenL0VerifiedSolverAbi workLen outLen).outs
+            #[wb'.take outLen] := by
+          have hro0 := arenaReadsOuts_at (bs := bs) (by rw [houtLen]; omega) hmSplit
+          simpa [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+            pushScratchSpec, NativeAbi.ofArgs, houtLen] using hro0
+        exact ⟨#[wb'.take outLen], hro, h01, wb'.take outLen, wb', rfl, rfl,
+          fun hrc _ => hok hrc,
+          fun _ hpre => hComp (by rwa [List.length_replicate])⟩⟩
+  have hargs : nativeArgs ((p0, ins[0]) :: (p1, ins[1]) :: inRest) [(ps, bs)]
+      (bwenL0VerifiedSolverAbi workLen outLen).args.toList =
+      (p0, BitVec.ofNat 64 ins[0].length, p1, BitVec.ofNat 64 ins[1].length,
+        ps, BitVec.ofNat 64 workLen, ()) := by
+    simp [bwenL0VerifiedSolverAbi, NativeAbi.buf2Out, NativeAbi.ofBufArgs, ofBufArgsList,
+      pushScratchSpec, NativeAbi.ofArgs, nativeArgs, evalNativeArg, hbsLen]
+    rfl
+  change Func.wp bwenL0VerifiedSolverEnv _ _ _ Qpost _
+  rw [hargs]
+  exact hwp
+
+/-- Packaged `hRun`-free arena `NativeProc` for `bwen_l0_verified_solve_arena`. -/
+@[expose] public def bwenL0VerifiedSolverArenaProc (workLen outLen : Nat)
+    (hout : outLen ≤ workLen := by omega) : NativeProc where
+  unit := bwenL0VerifiedSolverUnit
+  fn := "bwen_l0_verified_solve_arena"
+  abi := bwenL0VerifiedSolverAbi workLen outLen
+  dom := bwenL0VerifiedSolverDom workLen outLen
+  post := bwenL0VerifiedSolverArenaPost workLen outLen
+  spec := bwenL0VerifiedSolverArena_callSpec workLen outLen hout
 
 /-- Packaged `NativeProc` for the direct verified in-place `ℓ₀` BnB solver. -/
 @[expose] public def bwenL0VerifiedSolverProc (workLen outLen : Nat)
@@ -337,9 +456,150 @@ public theorem l0_vsolv_global_opt_complete (workLen outLen : Nat) (hout : outLe
   have hrc : obs.rc = 1#64 := hComp ⟨ows, htakeHdr ▸ hows, hne0⟩ hi hPre
   exact ⟨hrc, l0_vsolv_global_opt_sound workLen outLen hout hi hpBytes hdecP houtFit hret hrc⟩
 
+/-- Pure `hRun`-free extraction of global `ℓ₀`-optimality & completeness from
+`bwenL0VerifiedSolverArenaPost`. -/
+public theorem l0_vsolv_global_opt_complete_of_arena_post (workLen outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hpost : bwenL0VerifiedSolverArenaPost workLen outLen ins obs)
+    (hPre : BwenL0VsolvCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧
+      unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit := by
+  obtain ⟨_, outBs, wb', houts, htake, hwit, hComp⟩ := hpost
+  have hrc : obs.rc = 1#64 := hComp hi hPre
+  obtain ⟨pws', cws, ows, betaWs, P', lam0, tolBit, pHiBit,
+    hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeBeta : (outBs.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  exact ⟨hrc, outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
+    houts, hcws, htakeHdr ▸ hows, htakeBeta ▸ hbeta, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
+
+/-- **Master `hRun`-Free Direct Verified `ℓ₀` BnB Code-Level Global MIP Completeness Theorem
+(`l0_vsolv_global_opt_complete_arena`, `<= std3`):**
+Proved directly on `(bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs` with
+**ZERO `hRun` hypothesis**! -/
+public theorem l0_vsolv_global_opt_complete_arena (workLen outLen : Nat) (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0VsolvCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧
+      unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit :=
+  l0_vsolv_global_opt_complete_of_arena_post workLen outLen hi hpBytes hdecP houtFit
+    (NativeProc.post_of_returns hret) hPre
+
+/-- **Master Arena Verified `ℓ₀` BnB Global Optimality Soundness Theorem (`<= std3`):** -/
+public theorem l0_vsolv_global_opt_sound_arena (workLen outLen : Nat) (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hrc : obs.rc = 1#64) :
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧
+      unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit := by
+  obtain ⟨_, outBs, wb', houts, htake, hwit, _⟩ := NativeProc.post_of_returns hret
+  obtain ⟨pws', cws, ows, betaWs, P', lam0, tolBit, pHiBit,
+    hpws, hcws, hows, hbeta, hdec, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩ := hwit hrc hi
+  have hpEq : pws' = pws := bytes64_inj (hpws.trans hpBytes.symm)
+  rw [hpEq, hdecP, Option.some.injEq] at hdec
+  subst hdec
+  have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [htake, List.take_take, Nat.min_eq_left (by omega)]
+  have htakeBeta : (outBs.drop bwenOutHdrBytes).take (8 * P.p) =
+      (wb'.drop bwenOutHdrBytes).take (8 * P.p) := by
+    rw [htake, List.drop_take, List.take_take, Nat.min_eq_left (by omega)]
+  exact ⟨outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
+    houts, hcws, htakeHdr ▸ hows, htakeBeta ▸ hbeta, hl0val, hcwsLen, htolEq, htolF, htolNN,
+    hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
+
 #assert_std3 bwenL0VerifiedSolver_complete_callSpec
 #assert_std3 bwenL0VerifiedSolver_callSpec
+#assert_std3 bwenL0VerifiedSolverArena_callSpec
 #assert_std3 l0_vsolv_global_opt_sound
+#assert_std3 l0_vsolv_global_opt_sound_arena
 #assert_std3 l0_vsolv_global_opt_complete
+#assert_std3 l0_vsolv_global_opt_complete_arena
 
 end LeanQbe.T.Examples.NumOpt

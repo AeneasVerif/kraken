@@ -13,11 +13,12 @@ meta import LeanQbe.T.Examples.NumOpt.Src.HeaderElab
 # `NumOpt.Src.L0VerifiedSolver`: Elaborated C0 IR for Direct Verified `ℓ₀` BnB Solver
 
 Elaborates the dual-compiled C0++/C++17 direct verified in-place `ℓ₀` Branch-and-Bound solver
-(`bwen_l0_verified_solver.h` v3, 14 functions on top of `bwen_checker.h` and `iv64.h`, 53 functions
-total) directly from disk into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free
-module `bwenL0VerifiedSolverMod` (`<= std3`, zero `*Lemmas*` imports).
+(`bwen_l0_verified_solver.h` v3, 16 functions on top of `bwen_checker.h` and `iv64.h`, 55 functions
+total, including `bwen_l0_parse_prob_arena` and `bwen_l0_verified_solve_arena`) directly from disk
+into kernel `LeanQbe.T.Fn` definitions, `fns_wf`, and the exit-free module
+`bwenL0VerifiedSolverMod` (`<= std3`, zero `*Lemmas*` imports).
 Header digest: `iv64.h@4a867aa4ae84`, `bwen_checker.h@f8fd47e4c7d2`,
-`bwen_l0_verified_solver.h@12a5e1f27e2f`.
+`bwen_l0_verified_solver.h@d6a6b01bb9ef`.
 -/
 
 set_option autoImplicit false

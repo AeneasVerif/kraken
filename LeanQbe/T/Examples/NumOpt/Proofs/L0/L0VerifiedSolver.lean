@@ -85,6 +85,9 @@ public theorem l0VerifiedSolverCert :
   have hNorm : Γ.Has "iv_norm2_sq_f64" ivNorm2SqF64Spec :=
     Env.Sat.has (e := ⟨"iv_norm2_sq_f64", [i64, i64, i64, i64], [.bool], ivNorm2SqF64Spec, true⟩)
       hIv (by simp [iv64Specs]) (by xfree)
+  have hProbSz : Γ.Has "bwen_prob_bytes_size" bwenProbBytesSizeSpec :=
+    Env.Sat.has (e := ⟨"bwen_prob_bytes_size", [i64, i64, i64], [i64],
+      bwenProbBytesSizeSpec, true⟩) hCoreC (by simp [checkerCoreSpecs]) (by xfree)
   have hValidate : Γ.Has "bwen_validate_prob" bwenValidateProbSpec :=
     Env.Sat.has (e := ⟨"bwen_validate_prob", [i64], [.bool], bwenValidateProbSpec, true⟩)
       hCoreC (by simp [checkerCoreSpecs]) (by xfree)
@@ -164,6 +167,16 @@ public theorem l0VerifiedSolverCert :
       (e := ⟨"bwen_l0_vsolv_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
         bwenL0VsolvDfsCoreSpec, true⟩)
       hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hParseArena : Γ.Has "bwen_l0_parse_prob_arena" bwenL0ParseProbArenaSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_parse_prob_arena", [i64, i64, i64], [.bool],
+        bwenL0ParseProbArenaSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
+  have hArena : Γ.Has "bwen_l0_verified_solve_arena" bwenL0VerifiedSolveArenaSpec :=
+    Env.Sat.has
+      (e := ⟨"bwen_l0_verified_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+        bwenL0VerifiedSolveArenaSpec, true⟩)
+      hSat (by simp [l0VerifiedSolverSpecs]) (by xfree)
   exact ⟨SpecEntry.Impl.of (bwen_l0_vsolv_work_bytes_wp Γ),
     SpecEntry.Impl.of (bwen_l0_vsolv_validate_prob_wp Γ hValidate),
     SpecEntry.Impl.of (bwen_l0_vsolv_primal_upper_wp Γ hAddHi hPrimal),
@@ -180,7 +193,9 @@ public theorem l0VerifiedSolverCert :
       hLeafCcd hLeafPrim hLeafDual),
     SpecEntry.Impl.of (bwen_l0_vsolv_dfs_core_wp Γ hSubHi hPrimL0 hDualL0 hScreenL0 hProp
       hLeafPrim hLeafCert),
-    SpecEntry.Impl.of (bwen_l0_vsolv_solve_and_check_bytes_wp Γ hParse hWorkBytes hValL0 hDfs),
+    SpecEntry.Impl.of (bwen_l0_parse_prob_arena_wp Γ hProbSz),
+    SpecEntry.Impl.of (bwen_l0_verified_solve_arena_wp Γ hParseArena hWorkBytes hValL0 hDfs),
+    SpecEntry.Impl.of (bwen_l0_vsolv_solve_and_check_bytes_wp Γ hArena),
     trivial⟩
 
 /-- Complete 53-function `TableImpl` for `Src.L0VerifiedSolver.bwenL0VerifiedSolverMod`. -/

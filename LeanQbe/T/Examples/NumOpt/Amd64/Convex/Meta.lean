@@ -22,6 +22,7 @@ x64_img_meta bwenCheckerMeta := [sk0, sk1, sk2]
   exports ["bwen_check_bytes"] (sortSlices := 3)
 
 x64_img_meta bwenVerifiedSolverMeta := [sk0, sk1, sk2, sk3, sk4]
-  exports ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes"] (sortSlices := 5)
+  exports ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes",
+           "bwen_verified_solve_arena"] (sortSlices := 5)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Convex

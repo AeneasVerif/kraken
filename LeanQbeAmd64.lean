@@ -1587,6 +1587,7 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.StepRules
 public import LeanQbe.T.Examples.NumOpt.Amd64.Checker
 public import LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
+public import LeanQbe.T.Examples.NumOpt.Amd64.Claims
 public import LeanQbe.T.Examples.NumOpt.Amd64.Coercive
 public import LeanQbe.T.Examples.NumOpt.Amd64.Convex.Bounds
 public import LeanQbe.T.Examples.NumOpt.Amd64.Convex.Cert

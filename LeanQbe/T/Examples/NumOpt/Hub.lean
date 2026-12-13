@@ -1,5 +1,6 @@
 module
 
+public import LeanQbe.T.Examples.NumOpt.Claims
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge1
 public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge2
@@ -56,6 +57,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.PrimalRegComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.SolverComp
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Specs
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.ArenaInit
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.BlasKernels
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.BlockCycleAndPins
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.Solver.CoreMath

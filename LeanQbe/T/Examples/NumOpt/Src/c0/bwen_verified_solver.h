@@ -1000,26 +1000,128 @@ BWEN_FN bool bwen_vsolv_solve_core(const BwenProb *prob,
 }
 
 /*
- * 16. Canonical 6-arg flat-bytes entrypoint matching BWN1 + aux protocol:
- *   prob_buf : BWN1 wire problem buffer (length plen bytes)
- *   aux_buf  : optional config/warm-start buffer (length alen bytes):
- *                [0..8)   : tol (f64 bits)
- *                [8..16)  : max_iters (u64, 0 => 5000)
- *                [16..24) : flags (bit 8: disable screen; bits 16..31: check_freq)
- *                optional [24..24+8*p)       : beta_prop[p]  (sets warm_start = 1u)
- *                optional [24+8*p..+8*n)     : theta_prop[n] (sets warm_start = 2u)
- *   work     : caller-provided 8-byte-aligned scratch/output buffer (>= work_bytes):
- *                [0..64)  : [status, D_lo, P_hi, gap_hi, iters, screened, n, p]
- *                [64..64+8*p) : beta[p]
- *                [64+8*p..64+8*(p+n)) : theta[n]
- *                [64+8*(p+n)..+align8(p)) : screen[p]
- *   Returns 1ULL iff independently certified gap_hi <= tol, else 0ULL.
+ * 16. Arena-safe zero-copy BWN1 parser (skips pointer NULL / alignment bit-checks;
+ *     checks lengths & wire header integrity for QbeCallSpec arena callers).
  */
-BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
-                                             const u8 *aux_buf, u64 alen,
-                                             u8 *work, u64 wlen) {
-  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES ||
-      (((u64)work | wlen) & 7ULL) != 0ULL) {
+BWEN_FN bool bwen_vsolv_parse_prob_arena(const u8 *buf, u64 blen,
+                                         BwenProb *prob_out) {
+  if (prob_out == NULL || blen < BWEN_WIRE_HDR_BYTES || (blen & 7ULL) != 0ULL) {
+    return false;
+  }
+  u64 magic = bwen_rd_u64(buf, 0ULL);
+  u64 ver = bwen_rd_u64(buf, 8ULL);
+  u64 n = bwen_rd_u64(buf, 16ULL);
+  u64 p = bwen_rd_u64(buf, 24ULL);
+  u64 ng = bwen_rd_u64(buf, 32ULL);
+  u64 flags = bwen_rd_u64(buf, 40ULL);
+  u64 total_bytes = bwen_rd_u64(buf, 56ULL);
+  if (magic != BWEN_WIRE_MAGIC || ver != BWEN_WIRE_VERSION || flags != 0ULL) {
+    return false;
+  }
+  u64 expected = bwen_prob_bytes_size(n, p, ng);
+  if (expected == 0ULL || total_bytes != expected || blen != expected) {
+    return false;
+  }
+
+  u64 off = BWEN_WIRE_HDR_BYTES;
+  prob_out->n = n;
+  prob_out->p = p;
+  prob_out->n_groups = ng;
+  prob_out->X = (const f64 *)(buf + off);
+  off = off + n * p * 8ULL;
+  prob_out->y = (const f64 *)(buf + off);
+  off = off + n * 8ULL;
+  prob_out->lam_pos = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lam_neg = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->rho = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->lo = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+  prob_out->hi = (const f64 *)(buf + off);
+  off = off + p * 8ULL;
+
+  if (ng > 0ULL) {
+    prob_out->group_ptr = (const u32 *)(buf + off);
+    off = off + bwen_align8((ng + 1ULL) * 4ULL);
+    prob_out->group_kind = (const u32 *)(buf + off);
+    off = off + bwen_align8(ng * 4ULL);
+    prob_out->group_w = (const f64 *)(buf + off);
+  } else {
+    prob_out->group_ptr = NULL;
+    prob_out->group_kind = NULL;
+    prob_out->group_w = NULL;
+  }
+  return true;
+}
+
+/*
+ * 17. Arena-safe BwenVsolvState initializer (skips pointer NULL / alignment bit-checks;
+ *     checks only wlen multiple-of-8 and sufficient scratch capacity).
+ */
+BWEN_FN bool bwen_vsolv_init_state_arena(const BwenProb *prob, u8 *work,
+                                         u64 wlen, BwenVsolvState *st) {
+  if (prob == NULL || st == NULL || (wlen & 7ULL) != 0ULL) {
+    return false;
+  }
+  u64 n = prob->n;
+  u64 p = prob->p;
+  u64 ng = bwen_eff_n_groups(prob);
+  u64 need = bwen_vsolv_work_bytes(n, p, prob->n_groups);
+  if (need == 0ULL || wlen < need) {
+    return false;
+  }
+
+  u64 off = BWEN_OUT_HDR_BYTES;
+  st->beta = (f64 *)(work + off);
+  off = off + p * 8ULL;
+  st->theta = (f64 *)(work + off);
+  off = off + n * 8ULL;
+  st->screen = (u8 *)(work + off);
+  off = off + bwen_align8(p);
+
+  off = off + bwen_align8((u64)sizeof(BwenProb));
+  off = off + bwen_align8((u64)sizeof(BwenVsolvCfg));
+  off = off + bwen_align8((u64)sizeof(BwenVsolvState));
+
+  st->col_norm2 = (f64 *)(work + off);
+  off = off + p * 8ULL;
+  st->col_norm_hi = (f64 *)(work + off);
+  off = off + p * 8ULL;
+  st->grp_frob = (f64 *)(work + off);
+  off = off + ng * 8ULL;
+  st->r = (f64 *)(work + off);
+  off = off + n * 8ULL;
+  st->work_2n = (f64 *)(work + off);
+  off = off + 2ULL * n * 8ULL;
+  st->beta_prev = (f64 *)(work + off);
+  off = off + p * 8ULL;
+  st->beta_tmp = (f64 *)(work + off);
+  off = off + p * 8ULL;
+  st->r_tmp = (f64 *)(work + off);
+
+  st->iters = 0ULL;
+  st->cert.D_lo = iv_ninf();
+  st->cert.P_hi = iv_pinf();
+  st->cert.gap_hi = iv_pinf();
+  st->cert.rad_hi = iv_pinf();
+  st->cert.tmp_lo = 0.0;
+  st->cert.tmp_hi = 0.0;
+  st->cert.certified = 0ULL;
+  st->cert.screened_count = 0ULL;
+  st->cert.err_code = BWEN_OK;
+  return true;
+}
+
+/*
+ * 18. Arena 6-arg flat-bytes entrypoint (zero pointer NULL / alignment bit-checks;
+ *     QbeCallSpec guarantees disjoint non-wrapping arena buffers).
+ */
+BWEN_FN u64 bwen_verified_solve_arena(const u8 *prob_buf, u64 plen,
+                                      const u8 *aux_buf, u64 alen,
+                                      u8 *work, u64 wlen) {
+  if (wlen < BWEN_OUT_HDR_BYTES || (wlen & 7ULL) != 0ULL) {
     return 0ULL;
   }
   bwen_wr_u64(work, 0ULL, 0ULL);
@@ -1031,13 +1133,10 @@ BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 48ULL, 0ULL);
   bwen_wr_u64(work, 56ULL, 0ULL);
 
-  if (prob_buf == NULL) {
+  if (alen > 0ULL && (alen & 7ULL) != 0ULL) {
     return 0ULL;
   }
-  if (alen > 0ULL && (aux_buf == NULL || (((u64)aux_buf | alen) & 7ULL) != 0ULL)) {
-    return 0ULL;
-  }
-  if (plen < BWEN_WIRE_HDR_BYTES || (((u64)prob_buf | plen) & 7ULL) != 0ULL) {
+  if (plen < BWEN_WIRE_HDR_BYTES || (plen & 7ULL) != 0ULL) {
     return 0ULL;
   }
 
@@ -1060,7 +1159,7 @@ BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   BwenVsolvCfg *cfg = (BwenVsolvCfg *)(work + hdr_and_out + prob_sz);
   BwenVsolvState *st = (BwenVsolvState *)(work + hdr_and_out + prob_sz + cfg_sz);
 
-  if (!bwen_parse_prob_bytes(prob_buf, plen, prob)) {
+  if (!bwen_vsolv_parse_prob_arena(prob_buf, plen, prob)) {
     return 0ULL;
   }
 
@@ -1089,7 +1188,7 @@ BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
     }
   }
 
-  if (!bwen_vsolv_init_state(prob, work, wlen, st)) {
+  if (!bwen_vsolv_init_state_arena(prob, work, wlen, st)) {
     return 0ULL;
   }
 
@@ -1172,6 +1271,34 @@ BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
   bwen_wr_u64(work, 48ULL, n);
   bwen_wr_u64(work, 56ULL, p);
   return final_cert ? 1ULL : 0ULL;
+}
+
+/*
+ * 19. Canonical 6-arg flat-bytes entrypoint matching BWN1 + aux protocol (C/ABI
+ *     wrapper preserving NULL and 8-byte alignment checks before delegating to
+ *     bwen_verified_solve_arena).
+ */
+BWEN_FN u64 bwen_vsolv_solve_and_check_bytes(const u8 *prob_buf, u64 plen,
+                                             const u8 *aux_buf, u64 alen,
+                                             u8 *work, u64 wlen) {
+  if (work == NULL || wlen < BWEN_OUT_HDR_BYTES ||
+      (((u64)work | wlen) & 7ULL) != 0ULL) {
+    return 0ULL;
+  }
+  if (prob_buf == NULL ||
+      (alen > 0ULL && (aux_buf == NULL || (((u64)aux_buf | alen) & 7ULL) != 0ULL)) ||
+      plen < BWEN_WIRE_HDR_BYTES || (((u64)prob_buf | plen) & 7ULL) != 0ULL) {
+    bwen_wr_u64(work, 0ULL, 0ULL);
+    bwen_wr_f64(work, 8ULL, iv_ninf());
+    bwen_wr_f64(work, 16ULL, iv_pinf());
+    bwen_wr_f64(work, 24ULL, iv_pinf());
+    bwen_wr_u64(work, 32ULL, 0ULL);
+    bwen_wr_u64(work, 40ULL, 0ULL);
+    bwen_wr_u64(work, 48ULL, 0ULL);
+    bwen_wr_u64(work, 56ULL, 0ULL);
+    return 0ULL;
+  }
+  return bwen_verified_solve_arena(prob_buf, plen, aux_buf, alen, work, wlen);
 }
 
 #endif /* LEANQBE_NUMOPT_BWEN_VERIFIED_SOLVER_H */

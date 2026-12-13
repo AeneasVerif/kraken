@@ -625,6 +625,26 @@ def bwenL0CardDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
             (f64ValRat tolBit) []) →
         Q (ok, ()) m'
 
+def bwenL0CardParseProbArenaSpec : Spec [i64, i64, i64] [.bool] :=
+  fun (bufPtr, blen, probOutPtr, ()) m Q _ =>
+    ∃ (pBs : List UInt8) (ps0 : BwenProbStruct) (R : Mem 64 → Prop),
+      (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps0 ⋆ R) m ∧
+      blen.toNat = pBs.length ∧ pBs.length < 2 ^ 60 ∧
+      ∀ (ok : Bool) (ps' : BwenProbStruct) (m' : Mem 64),
+        (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m' →
+        (probOutPtr ≠ 0#64 → (blen &&& 7#64) = 0#64 →
+          (∃ pws P, bytes64 pws = pBs ∧ decodeProbWords pws = some P) → ok = true) →
+        (ok = true →
+          probOutPtr ≠ 0#64 ∧
+          ∃ (pws : List (BitVec 64)) (pb : ProbBufs) (Rtail : Mem 64 → Prop),
+            bytes64 pws = pBs ∧
+            ParsedProbLayout bufPtr pws ps' pb ∧
+            (∀ m0, (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0 →
+              (ProbMem probOutPtr ps' pb ⋆ Rtail) m0) ∧
+            (∀ m0, (ProbMem probOutPtr ps' pb ⋆ Rtail) m0 →
+              (bytes bufPtr pBs ⋆ BwenProbMem probOutPtr ps' ⋆ R) m0)) →
+        Q (ok, ()) m'
+
 def bwenL0CardSolveBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (probPtr, plen, cfgPtr, clen, workPtr, wlen, ()) m Q _ =>
     ∃ (pBs cBs wBs : List UInt8) (R : Mem 64 → Prop),
@@ -659,8 +679,9 @@ def l0CardSolverFns : List Fn :=
    bwen_l0_card_try_close_leaf, bwen_l0_card_compute_conj,
    bwen_l0_card_select_mu, bwen_l0_card_node_dual_lower,
    bwen_l0_card_screen_node, bwen_l0_card_node_propose,
-   bwen_l0_card_dfs_core, bwen_l0_card_solve_bytes,
-   bwen_l0_card_path_bytes]
+   bwen_l0_card_dfs_core, bwen_l0_card_parse_prob_arena,
+   bwen_l0_card_solve_arena, bwen_l0_card_solve_bytes,
+   bwen_l0_card_path_arena, bwen_l0_card_path_bytes]
 
 def l0CardSolverSpecs : List SpecEntry :=
   [⟨"bwen_l0_card_work_bytes", [i64, i64, i64, i64], [i64],
@@ -685,8 +706,14 @@ def l0CardSolverSpecs : List SpecEntry :=
      bwenL0CardNodeProposeSpec, true⟩,
    ⟨"bwen_l0_card_dfs_core", [i64, i64, i64, f64, i64, i64], [.bool],
      bwenL0CardDfsCoreSpec, true⟩,
+   ⟨"bwen_l0_card_parse_prob_arena", [i64, i64, i64], [.bool],
+     bwenL0CardParseProbArenaSpec, true⟩,
+   ⟨"bwen_l0_card_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+     bwenL0CardSolveBytesSpec, true⟩,
    ⟨"bwen_l0_card_solve_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      bwenL0CardSolveBytesSpec, true⟩,
+   ⟨"bwen_l0_card_path_arena", [i64, i64, i64, i64, i64, i64], [i64],
+     bwenL0CardPathBytesSpec, true⟩,
    ⟨"bwen_l0_card_path_bytes", [i64, i64, i64, i64, i64, i64], [i64],
      bwenL0CardPathBytesSpec, true⟩]
 
@@ -741,11 +768,27 @@ public theorem bwenL0CardSolverEnv_sat :
     bwenL0CardSolverEnv.Sat bwenL0CardSolverSpecs :=
   Env.Sat.ofTable bwenL0CardSolverSpecs_nodup (fun _ h => h)
 
+public theorem bwenL0CardSolverEnv_has_solve_arena :
+    bwenL0CardSolverEnv.Has "bwen_l0_card_solve_arena" bwenL0CardSolveBytesSpec :=
+  Env.Sat.has
+    (e := ⟨"bwen_l0_card_solve_arena", [i64, i64, i64, i64, i64, i64], [i64],
+      bwenL0CardSolveBytesSpec, true⟩)
+    bwenL0CardSolverEnv_sat
+    (by simp [bwenL0CardSolverSpecs, l0CardSolverSpecs]) (by xfree)
+
 public theorem bwenL0CardSolverEnv_has_solve_bytes :
     bwenL0CardSolverEnv.Has "bwen_l0_card_solve_bytes" bwenL0CardSolveBytesSpec :=
   Env.Sat.has
     (e := ⟨"bwen_l0_card_solve_bytes", [i64, i64, i64, i64, i64, i64], [i64],
       bwenL0CardSolveBytesSpec, true⟩)
+    bwenL0CardSolverEnv_sat
+    (by simp [bwenL0CardSolverSpecs, l0CardSolverSpecs]) (by xfree)
+
+public theorem bwenL0CardSolverEnv_has_path_arena :
+    bwenL0CardSolverEnv.Has "bwen_l0_card_path_arena" bwenL0CardPathBytesSpec :=
+  Env.Sat.has
+    (e := ⟨"bwen_l0_card_path_arena", [i64, i64, i64, i64, i64, i64], [i64],
+      bwenL0CardPathBytesSpec, true⟩)
     bwenL0CardSolverEnv_sat
     (by simp [bwenL0CardSolverSpecs, l0CardSolverSpecs]) (by xfree)
 

@@ -22,6 +22,6 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.L0
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_img_meta bwenL0VerifiedSolverMeta :=
   [Convex.sk0, Convex.sk1, Convex.sk2, skL0_0, skL0_1]
-  exports ["bwen_l0_vsolv_solve_and_check_bytes"] (sortSlices := 5)
+  exports ["bwen_l0_vsolv_solve_and_check_bytes", "bwen_l0_verified_solve_arena"] (sortSlices := 5)
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0

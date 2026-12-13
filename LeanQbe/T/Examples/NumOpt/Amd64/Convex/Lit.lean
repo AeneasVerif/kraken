@@ -26,6 +26,6 @@ x64_img_lit bwenCheckerImg := bwenCheckerMeta
 
 x64_img_lit bwenVerifiedSolverImg := bwenVerifiedSolverMeta
   with [sEnc0.rawNat, sEnc1.rawNat, sEnc2.rawNat, sEnc3.rawNat, sEnc4.rawNat]
-  exports ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes"]
+  exports ["bwen_vsolv_solve_and_check_bytes", "bwen_check_bytes", "bwen_verified_solve_arena"]
 
 end LeanQbe.T.Examples.NumOpt.Amd64.Convex

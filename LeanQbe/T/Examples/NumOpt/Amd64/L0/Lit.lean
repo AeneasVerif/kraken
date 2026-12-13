@@ -22,6 +22,6 @@ namespace LeanQbe.T.Examples.NumOpt.Amd64.L0
 open LeanQbe.T.Amd64.AsmV2.ImageCheck
 x64_img_lit bwenL0VerifiedSolverImg := bwenL0VerifiedSolverMeta
   with [l0Enc0.rawNat, l0Enc1.rawNat, l0Enc2.rawNat, l0Enc3.rawNat, l0Enc4.rawNat]
-  exports ["bwen_l0_vsolv_solve_and_check_bytes"]
+  exports ["bwen_l0_vsolv_solve_and_check_bytes", "bwen_l0_verified_solve_arena"]
 
 end LeanQbe.T.Examples.NumOpt.Amd64.L0

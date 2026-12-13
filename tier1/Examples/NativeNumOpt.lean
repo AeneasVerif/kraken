@@ -80,7 +80,7 @@ public theorem bwenVerifiedSolverFlatNat_eq :
     bwen_vsolv_flat_nat% = encodeModuleToNat bwenVerifiedSolverUnit.mod := by
   t_kernel_rfl
 
-/-- Pre-reduced `InterpRealization` for `bwenVerifiedSolverUnit` (`55` fns, checked once). -/
+/-- Pre-reduced `InterpRealization` for `bwenVerifiedSolverUnit` (`58` fns, checked once). -/
 @[expose, interp_realization] public noncomputable def bwenVerifiedSolverInterpRealLit :
     InterpRealization bwenVerifiedSolverUnit :=
   .ofEncodedNat bwenVerifiedSolverUnit bwen_vsolv_flat_nat% rfl bwenVerifiedSolverFlatNat_eq
@@ -115,6 +115,36 @@ def BwenCheckerCertified (probSb certSb : SizedBytes) : Prop :=
         (∀ βstar : RVec P.p, B.BoxFeas βstar →
           (∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) →
           normSq (vecSub (B.res βstar) θ) ≤ 2 * ci.tol))
+
+/-- Certified global optimality gap + universal dual sphere for a `BWN1` wire problem `probSb`,
+certificate `certSb`, and concrete attested checker output header bytes `outSb` (`outSb[0..64)`),
+binding `hdr` (`status = 1`, `errCode = 0`, `n = P.n`, `p = P.p`, `gap_hi ≤ ci.tol`) directly to
+the attested output slab (matching `BwenVsolvOutCertified`). -/
+def BwenCheckerOutCertified (probSb certSb outSb : SizedBytes) : Prop :=
+  ∃ (pws cws ows : List (BitVec 64)) (P : UnifiedProb) (ci : CertInput) (hdr : OutHdr),
+    bytes64 pws = probSb.toList ∧
+    decodeProbWords pws = some P ∧
+    bytes64 cws = certSb.toList ∧
+    decodeCertWords P.n P.p cws = some ci ∧
+    bytes64 ows = outSb.toList.take bwenOutHdrBytes ∧
+    decodeOutHdr ows = some hdr ∧
+    hdr.status = 1#64 ∧ hdr.errCode = bwenErrOk ∧
+    hdr.n.toNat = P.n ∧ hdr.p.toNat = P.p ∧
+    f64ValRat hdr.gap_hi ≤ ci.tol ∧
+    let β : RVec P.p := fun j => f64ValRat (ci.betaBits.getD j.val 0#64)
+    (∃ sβ : Fin P.effNg → Rat, P.BoxFeas β ∧ P.NormBounds β sβ ∧
+      ∀ (β' : RVec P.p) (s' : Fin P.effNg → Rat), P.BoxFeas β' → P.NormBounds β' s' →
+        P.unifiedObj β sβ - P.unifiedObj β' s' ≤ f64ValRat hdr.gap_hi) ∧
+    (∀ (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (_hbwen : ∀ g : Fin P.effNg, P.gKind g = .bwen ∨ P.gWeight g = 0),
+      let B := P.toBwenProblem loVal hiVal hlo hhi hcurv
+      ∃ θ : RVec P.n, B.BoxFeas β ∧
+        (∀ β' : RVec P.p, B.BoxFeas β' → B.obj β - B.obj β' ≤ f64ValRat hdr.gap_hi) ∧
+        (∀ βstar : RVec P.p, B.BoxFeas βstar →
+          (∀ γ, B.BoxFeas γ → B.obj βstar ≤ B.obj γ) →
+          normSq (vecSub (B.res βstar) θ) ≤ 2 * f64ValRat hdr.gap_hi))
 
 /-- Certified global optimality gap + Tier-1 universal dual sphere for a `BWN1` wire problem
 `probSb` solved & certified by `bwenVerifiedSolverProc` under config/warm-start `auxSb`, tying
@@ -264,6 +294,66 @@ public theorem bwenCheckerCertified_of_post {probSb certSb : SizedBytes}
     refine ⟨θ, hβ, fun β' hβ' => ?_, fun βstar hstar hmin => ?_⟩
     · have ⟨h1, h2⟩ := hgap β' hβ'; rw [htolEq] at h2; grind
     · have h1 := hsph βstar hstar hmin; grind
+
+public theorem bwenCheckerOutCertified_of_post {outLen : Nat}
+    {probSb certSb outSb : SizedBytes}
+    (houtFit : bwenOutHdrBytes ≤ outLen)
+    (hpost : bwenCheckerOutPost outLen
+      (sizedInputs #[probSb, certSb]) ⟨1#64, sizedOutputs #[outSb]⟩) :
+    BwenCheckerOutCertified probSb certSb outSb := by
+  obtain ⟨outBs, wb', houts, houtEq, pws, cws, ows, P, ci, hdr, hp, hdecP, hc, hdecC,
+    hows, hdecO, hstat, herr, hnEq, hpEq, hw⟩ :=
+    hpost.2 rfl (by simp [sizedInputs])
+  simp only [sizedInputs, List.map_toArray, List.map_cons, List.map_nil,
+    List.getElem_toArray, List.getElem_cons_zero, List.getElem_cons_succ] at hp hc
+  have houtBsEq : outBs = outSb.toList := by
+    have h1 := congrArg (fun a => a[0]?.getD []) houts
+    simpa [sizedOutputs] using h1.symm
+  have htakeHdr : outSb.toList.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
+    rw [← houtBsEq, houtEq, List.take_take, Nat.min_eq_left houtFit]
+  have htolEq : f64ValRat ci.tolBits = ci.tol := by
+    simp +zetaHave only [decodeCertWords] at hdecC
+    by_cases h1 : cws.length < 2
+    · rw [ite_eq_left h1] at hdecC; cases hdecC
+    · rw [ite_eq_right h1] at hdecC
+      by_cases h2 : cws.length ≠
+          2 + P.p + if ((cws.getD 1 0#64 &&& 1#64) != 0#64) = true then P.n else 0
+      · rw [ite_eq_left h2] at hdecC; cases hdecC
+      · rw [ite_eq_right h2] at hdecC
+        by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
+        · rw [dite_eq_left h3] at hdecC; cases hdecC; rfl
+        · rw [dite_eq_right h3] at hdecC; cases hdecC
+  have hgapLe : f64ValRat hdr.gap_hi ≤ ci.tol := by
+    have := hw.2.2.2.2.2.2.2.1; rwa [htolEq] at this
+  refine ⟨pws, cws, ows, P, ci, hdr, hp, hdecP, hc, hdecC, htakeHdr ▸ hows, hdecO,
+    hstat, herr, hnEq, hpEq, hgapLe, ?_, ?_⟩
+  · obtain ⟨sβ, hβ, hsβ, hgap⟩ := hw.unified_opt_gap
+    exact ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => (hgap β' s' hβ' hs').1⟩
+  · intro loVal hiVal hlo hhi hcurv hbwen
+    obtain ⟨θ, hβ, hgap, hsph⟩ := hw.tier1_gap_and_sphere loVal hiVal hlo hhi hcurv hbwen
+    exact ⟨θ, hβ, fun β' hβ' => (hgap β' hβ').1, hsph⟩
+
+public theorem bwenCheckerOutCertified_of_post_eq {outLen : Nat}
+    {in0 in1 out0 probSb certSb outSb : SizedBytes}
+    (h0 : in0 = probSb) (h1 : in1 = certSb) (ho : out0 = outSb)
+    (houtFit : bwenOutHdrBytes ≤ outLen)
+    (hpost : bwenCheckerOutPost outLen
+      (sizedInputs #[in0, in1]) ⟨1#64, sizedOutputs #[out0]⟩) :
+    BwenCheckerOutCertified probSb certSb outSb := by
+  subst h0; subst h1; subst ho
+  exact bwenCheckerOutCertified_of_post houtFit hpost
+
+public theorem BwenCheckerOutCertified.to_checkerCertified {probSb certSb outSb : SizedBytes}
+    (h : BwenCheckerOutCertified probSb certSb outSb) :
+    BwenCheckerCertified probSb certSb := by
+  obtain ⟨pws, cws, _, P, ci, hdr, hp, hdecP, hc, hdecC, _, _, _, _, _, _, hgapLe,
+    ⟨sβ, hβ, hsβ, hU⟩, hT1⟩ := h
+  refine ⟨pws, cws, P, ci, hp, hdecP, hc, hdecC,
+    ⟨sβ, hβ, hsβ, fun β' s' hβ' hs' => Rat.le_trans (hU β' s' hβ' hs') hgapLe⟩,
+    fun loVal hiVal hlo hhi hcurv hbwen => ?_⟩
+  obtain ⟨θ, hβB, hgapB, hsphB⟩ := hT1 loVal hiVal hlo hhi hcurv hbwen
+  refine ⟨θ, hβB, fun β' hβ' => Rat.le_trans (hgapB β' hβ') hgapLe, fun βstar hstar hmin => ?_⟩
+  have h1 := hsphB βstar hstar hmin; grind
 
 public theorem bwenCheckerCertified_of_post_eq
     {in0 in1 probSb certSb : SizedBytes} {outs : NativeOutputs}
@@ -516,6 +606,10 @@ def demoHostileBoxBetaCertBA : ByteArray :=
 def demoHostileBadGapCertBA : ByteArray :=
   Cases.encodeBwenCertBytes 1e-12 #[0.5, -0.5, 0.5, -0.5, 0.5, -0.5, 0.5, -0.5] none
 
+/-- Hostile certificate #3: `NaN` tolerance (unsatisfiable under `BwenCheckerCertified`). -/
+def demoHostileNanTolCertBA : ByteArray :=
+  Cases.encodeBwenCertBytes Cases.f64QNaN #[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0] none
+
 /-- Hostile problem #3: `demoLassoProbBA` with corrupted `BWN1` magic header byte. -/
 def demoHostileCorruptMagicProbBA : ByteArray :=
   demoLassoProbBA.set! 0 0x00
@@ -564,6 +658,32 @@ def mkVsolvProcExpr (workLen outLen : Nat) : MetaM Expr := do
 def mkCheckerOutProcExpr (workLen outLen : Nat := Cases.bwenOutHdrBytes) : MetaM Expr := do
   let hout ← mkDecideProof (← mkAppM ``LE.le #[mkNatLit outLen, mkNatLit workLen])
   return mkApp3 (mkConst ``bwenCheckerOutProc) (mkNatLit workLen) (mkNatLit outLen) hout
+
+def closeCheckOutGoal (probSbE certSbE : Expr) (outSbE? : Option Expr := none) : MetaM Expr := do
+  let (_, probBA) ← evalSizedBytes probSbE
+  let (_, certBA) ← evalSizedBytes certSbE
+  let (n, _, _) := parseProbDims probBA
+  let workLen := Cases.bwenCheckWorkBytes (max 1 (min n Cases.bwenMaxDim))
+  let outLen := Cases.bwenOutHdrBytes
+  let procE ← mkCheckerOutProcExpr workLen outLen
+  let (res, hPost) ← withCurrHeartbeats <| LeanQbe.Attest.runExec procE #[probBA, certBA]
+  unless res.rc == 1 && res.outputs.size == 1 do
+    throwError "native_bwen_check_out: certificate rejected (rc={res.rc})"
+  let parts ← Tier1.PostKit.destructNativePost hPost 2 (some 1)
+  let some outSbs := parts.outSbs?
+    | throwError "native_bwen_check_out: missing output SizedBytes"
+  let out0E := outSbs[0]!
+  let h0 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[0]! probSbE
+  let h1 := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) parts.inSbs[1]! certSbE
+  let houtFit ← mkDecideProof (← mkAppM ``LE.le #[mkConst ``bwenOutHdrBytes, mkNatLit outLen])
+  match outSbE? with
+  | some outSbE =>
+    let ho := Tier1.PostKit.mkDefEqRefl (mkConst ``SizedBytes) out0E outSbE
+    mkAppM ``bwenCheckerOutCertified_of_post_eq #[h0, h1, ho, houtFit, hPost]
+  | none =>
+    let ho ← mkEqRefl out0E
+    let body ← mkAppM ``bwenCheckerOutCertified_of_post_eq #[h0, h1, ho, houtFit, hPost]
+    mkAppM ``Exists.intro #[out0E, body]
 
 def closeCheckGoal (probSbE certSbE : Expr) : MetaM Expr := do
   let (_, probBA) ← evalSizedBytes probSbE
@@ -786,6 +906,10 @@ public section
 /-- Close `BwenCheckerCertified probSb certSb` via zero-copyback `bwenCheckerProc`. -/
 syntax "native_bwen_check" : tactic
 
+/-- Close `BwenCheckerOutCertified probSb certSb outSb` (or `∃ outSb, ...`) via
+`bwenCheckerOutProc`. -/
+syntax "native_bwen_check_out" : tactic
+
 /-- Close `BwenVsolvCertified probSb auxSb` via `bwenVerifiedSolverProc`. -/
 syntax "native_bwen_vsolv" : tactic
 
@@ -807,6 +931,19 @@ elab_rules : tactic
       | throwError "native_bwen_check: expected `BwenCheckerCertified probSb certSb`, got {gTy}"
     let pf ← closeCheckGoal probSbE certSbE
     closeMainGoal `native_bwen_check pf
+  | `(tactic| native_bwen_check_out) => withMainContext do
+    let gTy ← instantiateMVars (← getMainTarget)
+    match gTy with
+    | .app (.app (.app (.const ``BwenCheckerOutCertified _) probSbE) certSbE) outSbE =>
+      let pf ← closeCheckOutGoal probSbE certSbE (some outSbE)
+      closeMainGoal `native_bwen_check_out pf
+    | .app (.app (.const ``Exists _) _) (.lam _ _
+        (.app (.app (.app (.const ``BwenCheckerOutCertified _) probSbE) certSbE) (.bvar 0)) _) =>
+      let pf ← closeCheckOutGoal probSbE certSbE none
+      closeMainGoal `native_bwen_check_out pf
+    | _ =>
+      throwError
+        "native_bwen_check_out: expected `BwenCheckerOutCertified probSb certSb outSb`, got {gTy}"
   | `(tactic| native_bwen_vsolv) => withMainContext do
     let gTy ← instantiateMVars (← getMainTarget)
     let_expr BwenVsolvCertified probSbE auxSbE := gTy
@@ -852,6 +989,8 @@ elab "demo_hostile_box_beta_cert_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoHostileBoxBetaCertBA
 elab "demo_hostile_bad_gap_cert_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoHostileBadGapCertBA
+elab "demo_hostile_nan_tol_cert_sb%" : term =>
+  return Tier1.PostKit.mkSbLit demoHostileNanTolCertBA
 elab "demo_hostile_corrupt_magic_prob_sb%" : term =>
   return Tier1.PostKit.mkSbLit demoHostileCorruptMagicProbBA
 
@@ -867,6 +1006,7 @@ def demoPoisonedDualAuxSb : SizedBytes := demo_poisoned_dual_aux_sb%
 def demoPoisonedSuboptAuxSb : SizedBytes := demo_poisoned_subopt_aux_sb%
 def demoHostileBoxBetaCertSb : SizedBytes := demo_hostile_box_beta_cert_sb%
 def demoHostileBadGapCertSb : SizedBytes := demo_hostile_bad_gap_cert_sb%
+def demoHostileNanTolCertSb : SizedBytes := demo_hostile_nan_tol_cert_sb%
 def demoHostileCorruptMagicProbSb : SizedBytes := demo_hostile_corrupt_magic_prob_sb%
 
 end
@@ -938,6 +1078,183 @@ theorem bwen_hostile_corrupt_magic_rejected : True := by
       native_bwen_check
   trivial
 
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty `probSb` is provably unsatisfiable under
+`BwenCheckerCertified` for EVERY `certSb`. -/
+theorem bwen_checker_empty_prob_impossible (certSb : SizedBytes) :
+    ¬ BwenCheckerCertified ⟨0, 0⟩ certSb := by
+  intro h
+  obtain ⟨pws, _, P, _, hp, hdecP, _⟩ := h
+  have hlen := congrArg List.length hp
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * pws.length = 0 at hlen
+  have h0 : pws.length < 8 := by omega
+  unfold decodeProbWords at hdecP
+  simp [h0] at hdecP
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): empty `certSb` is provably unsatisfiable under
+`BwenCheckerCertified` for EVERY `probSb`. -/
+theorem bwen_checker_empty_cert_impossible (probSb : SizedBytes) :
+    ¬ BwenCheckerCertified probSb ⟨0, 0⟩ := by
+  intro h
+  obtain ⟨_, cws, P, ci, _, _, hc, hdecC, _⟩ := h
+  have hlen := congrArg List.length hc
+  rw [bytes64_length_eq, SizedBytes.toList_length] at hlen
+  change 8 * cws.length = 0 at hlen
+  have h0 : cws.length < 2 := by omega
+  unfold decodeCertWords at hdecC
+  simp [h0] at hdecC
+
+/-- Non-vacuity / output-binding soundness (`0` obs axioms, `<= std3`): empty `outSb` is provably
+unsatisfiable under `BwenCheckerOutCertified` for EVERY `probSb` and `certSb`. -/
+theorem bwen_checker_out_empty_out_impossible (probSb certSb : SizedBytes) :
+    ¬ BwenCheckerOutCertified probSb certSb ⟨0, 0⟩ := by
+  intro h
+  obtain ⟨_, _, ows, _, _, _, _, _, _, _, hows, hdecO, _⟩ := h
+  have hlen := congrArg List.length hows
+  rw [bytes64_length_eq, List.length_take, SizedBytes.toList_length] at hlen
+  change 8 * ows.length = min bwenOutHdrBytes 0 at hlen
+  have h0 : ows.length < 8 := by omega
+  unfold decodeOutHdr at hdecO
+  simp [h0] at hdecO
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): corrupted `BWN1` magic
+(`demoHostileCorruptMagicProbSb`) is provably unsatisfiable under `BwenCheckerCertified` for EVERY
+`certSb`. -/
+theorem bwen_checker_corrupt_magic_impossible (certSb : SizedBytes) :
+    ¬ BwenCheckerCertified demoHostileCorruptMagicProbSb certSb := by
+  intro h
+  obtain ⟨pws, _, P, _, hp, hdecP, _⟩ := h
+  have h8 : 8 ≤ pws.length := by
+    by_cases hlt : pws.length < 8
+    · unfold decodeProbWords at hdecP; simp [hlt] at hdecP
+    · omega
+  have hw0 := bytes64_word0_toNat_eq_land hp (by omega)
+  have hmag : pws.getD 0 0#64 = bwenWireMagic := by
+    unfold decodeProbWords at hdecP
+    have hnot : ¬pws.length < 8 := by omega
+    rw [ite_eq_right hnot] at hdecP
+    dsimp only at hdecP
+    split at hdecP
+    · rename_i hhdr; exact hhdr.1
+    · cases hdecP
+  rw [hmag] at hw0
+  have hne : bwenWireMagic.toNat ≠ Nat.land demoHostileCorruptMagicProbSb.n mask64 := by decide
+  exact hne hw0
+
+private theorem decodeCertWords_fields {n p : Nat} {cws : List (BitVec 64)} {ci : CertInput}
+    (hdecC : decodeCertWords n p cws = some ci) :
+    2 ≤ cws.length ∧
+    ci.tolBits = cws.getD 0 0#64 ∧
+    ci.betaBits = (cws.drop 2).take p := by
+  simp +zetaHave only [decodeCertWords] at hdecC
+  by_cases h1 : cws.length < 2
+  · rw [ite_eq_left h1] at hdecC; cases hdecC
+  · rw [ite_eq_right h1] at hdecC
+    by_cases h2 : cws.length ≠
+        2 + p + if ((cws.getD 1 0#64 &&& 1#64) != 0#64) = true then n else 0
+    · rw [ite_eq_left h2] at hdecC; cases hdecC
+    · rw [ite_eq_right h2] at hdecC
+      by_cases h3 : f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64)
+      · rw [dite_eq_left h3] at hdecC; cases hdecC; exact ⟨by omega, rfl, rfl⟩
+      · rw [dite_eq_right h3] at hdecC; cases hdecC
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): `NaN` tolerance (`demoHostileNanTolCertSb`) is
+provably unsatisfiable under `BwenCheckerCertified` for EVERY `probSb`. -/
+theorem bwen_checker_nan_tol_impossible (probSb : SizedBytes) :
+    ¬ BwenCheckerCertified probSb demoHostileNanTolCertSb := by
+  intro h
+  obtain ⟨_, cws, P, ci, _, _, hc, hdecC, _⟩ := h
+  obtain ⟨h2, htolEq, _⟩ := decodeCertWords_fields hdecC
+  have hw0 : (cws.getD 0 0#64).toNat = (0x7ff8000000000000#64 : BitVec 64).toNat := by
+    rw [bytes64_word0_toNat_eq_land hc (by omega)]; rfl
+  have hbv : cws.getD 0 0#64 = 0x7ff8000000000000#64 := BitVec.eq_of_toNat_eq hw0
+  have hfin := ci.htolFin
+  rw [htolEq, hbv] at hfin
+  have hnan : f64IsFinite 0x7ff8000000000000#64 = false := rfl
+  rw [hnan] at hfin
+  cases hfin
+
+/-- Non-vacuity (`0` obs axioms, `<= std3`): box-infeasible certificate
+(`beta[0] = 1.0 > hi[0] = 0.5`) on `demoBoxEnetProbSb` is provably unsatisfiable under
+`BwenCheckerCertified`! -/
+theorem bwen_checker_infeasible_box_beta_impossible :
+    ¬ BwenCheckerCertified demoBoxEnetProbSb demoHostileBoxBetaCertSb := by
+  intro h
+  obtain ⟨pws, cws, P, ci, hp, hdecP, hc, hdecC, ⟨_, hβ, _, _⟩, _⟩ := h
+  have hpLen : pws.length = 102 := by
+    have h1 := congrArg List.length hp
+    rw [bytes64_length_eq, SizedBytes.toList_length] at h1
+    have h816 : demoBoxEnetProbSb.len = 816 := rfl
+    omega
+  have hcLen : cws.length = 10 := by
+    have h1 := congrArg List.length hc
+    rw [bytes64_length_eq, SizedBytes.toList_length] at h1
+    have h80 : demoHostileBoxBetaCertSb.len = 80 := rfl
+    omega
+  have hwn : (pws.getD 2 0#64).toNat = 6 := by
+    rw [bytes64_word_toNat_eq_land hp (k := 2) (by omega)]; rfl
+  have hwp : (pws.getD 3 0#64).toNat = 8 := by
+    rw [bytes64_word_toNat_eq_land hp (k := 3) (by omega)]; rfl
+  have hwhi0 : pws.getD 94 0#64 = 0x3fe0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hp (k := 94) (by omega)]; rfl)
+  have hwb0 : cws.getD 2 0#64 = 0x3ff0000000000000#64 :=
+    BitVec.eq_of_toNat_eq (by rw [bytes64_word_toNat_eq_land hc (k := 2) (by omega)]; rfl)
+  have hPprops : P.p = 8 ∧
+      ∀ h0 : 0 < P.p, P.hi ⟨0, h0⟩ = (decodeHiBound (pws.getD 94 0#64)).getD none := by
+    unfold decodeProbWords at hdecP
+    have hnot : ¬pws.length < 8 := by omega
+    rw [ite_eq_right hnot] at hdecP
+    dsimp only at hdecP
+    split at hdecP
+    · unfold buildUnifiedProbFromValidated at hdecP
+      dsimp only at hdecP
+      split at hdecP
+      · cases hdecP
+        refine ⟨hwp, fun _ => ?_⟩
+        have hoff : 8 + (pws.getD 2 0#64).toNat * (pws.getD 3 0#64).toNat +
+            (pws.getD 2 0#64).toNat + (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat +
+            (pws.getD 3 0#64).toNat + (pws.getD 3 0#64).toNat + 0 = 94 := by
+          rw [hwn, hwp]
+        simp only [hoff]
+      · cases hdecP
+    · cases hdecP
+  obtain ⟨_, _, hbetaEq⟩ := decodeCertWords_fields hdecC
+  have hci0 : ci.betaBits.getD 0 0#64 = cws.getD 2 0#64 := by
+    rw [hbetaEq]
+    have hpos : 0 < P.p := by omega
+    have hlt : 2 < cws.length := by omega
+    simp [List.getD_eq_getElem?_getD, hpos, hlt]
+  have hhiSat := (hβ ⟨0, by omega⟩).2
+  rw [hPprops.2 (by omega), hwhi0] at hhiSat
+  change hiSat ((decodeHiBound 0x3fe0000000000000#64).getD none)
+    (f64ValRat (ci.betaBits.getD 0 0#64)) at hhiSat
+  rw [hci0, hwb0] at hhiSat
+  have hdecHi : (decodeHiBound 0x3fe0000000000000#64).getD none =
+      some (f64ValRat 0x3fe0000000000000#64) := rfl
+  rw [hdecHi] at hhiSat
+  change f64ValRat 0x3ff0000000000000#64 ≤ f64ValRat 0x3fe0000000000000#64 at hhiSat
+  have hhalf : f64ValRat 0x3fe0000000000000#64 = ((2 ^ 52 : Nat) : Rat) * pow2Z (-53) := by
+    unfold f64ValRat f64MagRat
+    have hs : f64Sign 0x3fe0000000000000#64 = false := rfl
+    have he : f64Exp 0x3fe0000000000000#64 = 1022 := rfl
+    have hm : f64Mant 0x3fe0000000000000#64 = 0 := rfl
+    rw [hs, he, hm]; rfl
+  have hone : f64ValRat 0x3ff0000000000000#64 = ((2 ^ 52 : Nat) : Rat) * pow2Z (-52) := by
+    unfold f64ValRat f64MagRat
+    have hs : f64Sign 0x3ff0000000000000#64 = false := rfl
+    have he : f64Exp 0x3ff0000000000000#64 = 1023 := rfl
+    have hm : f64Mant 0x3ff0000000000000#64 = 0 := rfl
+    rw [hs, he, hm]; rfl
+  have hgt : f64ValRat 0x3fe0000000000000#64 < f64ValRat 0x3ff0000000000000#64 := by
+    rw [hhalf, hone]
+    have hsucc : pow2Z (-52) = 2 * pow2Z (-53) := by
+      rw [show (-52 : Int) = -53 + 1 by decide]
+      exact pow2Z_add_one (-53)
+    have hpos : (0 : Rat) < ((2 ^ 52 : Nat) : Rat) * pow2Z (-53) :=
+      Rat.mul_pos (by decide) (pow2Z_pos (-53))
+    rw [hsucc]; grind
+  exact (Rat.not_le.mpr hgt) hhiSat
+
 end
 
 set_option maxHeartbeats 3000000 in
@@ -948,7 +1265,13 @@ run_meta do
      ``bwen_poisoned_warmstart_recovered, ``bwen_poisoned_dual_warmstart_recovered]
     [``bwen_hostile_infeasible_beta_rejected,
      ``bwen_hostile_bad_gap_rejected,
-     ``bwen_hostile_corrupt_magic_rejected]
+     ``bwen_hostile_corrupt_magic_rejected,
+     ``bwen_checker_empty_prob_impossible,
+     ``bwen_checker_empty_cert_impossible,
+     ``bwen_checker_out_empty_out_impossible,
+     ``bwen_checker_corrupt_magic_impossible,
+     ``bwen_checker_nan_tol_impossible,
+     ``bwen_checker_infeasible_box_beta_impossible]
 
 #print axioms bwen_lasso_certified
 #print axioms bwen_box_asym_enet_certified
