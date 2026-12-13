@@ -33,7 +33,9 @@ open LeanQbe.T.Examples.Crypto.Sha512.Spec
 
 /-! ## 1. Private Certified Traces & Symbolic Execution Helpers -/
 
-private abbrev PhTrace := List (BitVec 32 × Nat × Operation)
+public section
+abbrev PhTrace := List (BitVec 32 × Nat × Operation)
+end
 
 private noncomputable def tr_ph_pro : PhTrace := [
   (0x60006c72#32, 2, .ADDI .sp .sp (.int64 (-320))),
@@ -78,7 +80,9 @@ private theorem chk_ph_all :
     boot0FetchDecode 0x60006c94#32 = some (2, ⟨.BEQ .a0 .x0 (.int64 6)⟩) ∧
     boot0FetchDecode 0x60006d00#32 = some (2, ⟨.JALR .x0 .ra (.int64 0)⟩) := by decide
 
-private def mEmpPh : CryptoMemV2 := ⟨.empty, .empty, .empty, .empty, .empty, .empty⟩
+public section
+
+@[expose] def mEmpPh : CryptoMemV2 := ⟨.empty, .empty, .empty, .empty, .empty, .empty⟩
 
 private theorem emp_matches_ph (dmem : Mem 32) : mEmpPh.Matches (fun d => d = dmem) dmem := by
   refine ⟨trivial, trivial, trivial, trivial, trivial, trivial, ?_⟩
@@ -90,7 +94,7 @@ private theorem emp_unmatch_ph {dmem dmem' : Mem 32}
   unfold mEmpPh CryptoMemV2.asSep CryptoRegionV2.asSep at hS
   simp only [Std.ExtHashMap.emp_sep] at hS; exact hS
 
-private theorem run_ph_mem {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckTrace tr)
+theorem run_ph_mem {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckTrace tr)
     {pc0 pc1 : BitVec 32} {cr0 : CryptoRegsV2} {m0 m1 : CryptoMemV2} {fr : Mem 32 → Prop}
     {st : MmioState 32} (hPc : st.mach.pc = pc64 pc0) (hAg : cr0.agrees m0 st.mach.data.regs)
     (hM : m0.Matches fr st.mach.data.dmem)
@@ -107,7 +111,7 @@ private theorem run_ph_mem {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckT
     obtain ⟨st', hB, hL, hPc', hR', hM'⟩ := cryptoSymTraceV2_sound env tr hChk ⟨hPc, hAg, hM⟩ hT
     exact ⟨cs', st', rfl, hB, hL, hP ▸ hPc', hMe ▸ hR', hMe ▸ hM'⟩
 
-private theorem run_ph_alu {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckTrace tr)
+theorem run_ph_alu {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckTrace tr)
     {pc0 pc1 : BitVec 32} {cr0 : CryptoRegsV2} {st : MmioState 32}
     (hPc : st.mach.pc = pc64 pc0) (hAg : cr0.agrees mEmpPh st.mach.data.regs)
     (hRun : (cryptoSymTraceV2 tr ⟨pc0, cr0, mEmpPh⟩).map (fun s => (s.pc, s.mem)) =
@@ -120,7 +124,7 @@ private theorem run_ph_alu {env : MmioEnv 32} (tr : PhTrace) (hChk : boot0CheckT
     run_ph_mem tr hChk hPc hAg (emp_matches_ph st.mach.data.dmem) hRun
   exact ⟨cs', st', hT, hB, hL, hPc', hR', emp_unmatch_ph hM'⟩
 
-private theorem evPh {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
+theorem evPh {m : CryptoMemV2} {cr : CryptoRegsV2} {rf : RegFile 32}
     (h : cr.agrees m rf) (r : Reg) {v : BitVec 32} (hv : (cr.get r).eval = v) :
     rf.get r = v := (h r).1.trans hv
 
@@ -128,20 +132,22 @@ private theorem bv32_add_toNat_of_lt {a c : BitVec 32} (h : a.toNat + c.toNat < 
     (a + c).toNat = a.toNat + c.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
-private theorem valid_off_word {p c : BitVec 32} {n m : Nat} {w : Nat → BitVec 32}
+theorem valid_off_word {p c : BitVec 32} {n m : Nat} {w : Nat → BitVec 32}
     (hAl : p.toNat % 4 = 0) (hc4 : c.toNat % 4 = 0) (hNW : p.toNat + m < 2 ^ 32)
     (hFit : c.toNat + 4 * n ≤ m) : (CryptoRegionV2.word (p + c) n w).Valid :=
   ⟨by rw [bv32_add_toNat_of_lt (by omega)]; omega,
    by rw [bv32_add_toNat_of_lt (by omega)]; omega⟩
 
-private theorem add_c_lt {p c : BitVec 32} {len m : Nat} (hNW : p.toNat + m < 2 ^ 32)
+theorem add_c_lt {p c : BitVec 32} {len m : Nat} (hNW : p.toNat + m < 2 ^ 32)
     (hFit : c.toNat + len ≤ m) : (p + c).toNat + len < 2 ^ 32 := by
   rw [bv32_add_toNat_of_lt (by omega)]; omega
 
-private theorem add_c_mod4 {p c : BitVec 32} {m : Nat} (hAl : p.toNat % 4 = 0)
+theorem add_c_mod4 {p c : BitVec 32} {m : Nat} (hAl : p.toNat % 4 = 0)
     (hc4 : c.toNat % 4 = 0) (hNW : p.toNat + m < 2 ^ 32) (hFit : c.toNat ≤ m) :
     (p + c).toNat % 4 = 0 := by
   rw [bv32_add_toNat_of_lt (by omega)]; omega
+
+end
 
 private theorem ph_split80 (spF : BitVec 32) (w : Nat → BitVec 32) :
     (CryptoRegionV2.word spF 80 w).asSep =

@@ -53,8 +53,8 @@ private theorem checkNot_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     refine ⟨rfl, henv.push ⟨rfl, trivial⟩ (fun _ => ?_)⟩
     obtain ⟨ht, hf, hkb⟩ := hrefs rfl
     simp only [cast_eq] at ht hf hkb ⊢
-    refine ⟨fun hnt => hf (by cases a₁ <;> simp_all),
-      fun hnf => ht (by cases a₁ <;> simp_all), fun kb hmap => ?_⟩
+    refine ⟨fun hnt => hf (by cases a₁; rfl; cases hnt),
+      fun hnf => ht (by cases a₁; cases hnf; rfl), fun kb hmap => ?_⟩
     (try dsimp only [Option.map] at hmap)
     peel1 hmap => kb0 hkb0; cases hmap
     rw [hkb kb0 hkb0]
@@ -96,9 +96,9 @@ private theorem checkNot_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
         cases hchk
   | float _ | pair _ _ =>
     dsimp only [checkOpCode] at hchk
-    split at hchk
-    · next hsc =>
-      cases hchk
+    cases hsc : checkAllScalArgs nv env args <;> rw [hsc] at hchk
+    · cases hchk
+    · simp only [↓reduceIte, Option.some.injEq] at hchk; subst hchk
       dsimp only [evalOp] at he₁ he₂
       peel1 he₁ => va1 ha1
       peel1 he₂ => va2 ha2
@@ -107,9 +107,8 @@ private theorem checkNot_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       rw [he₁, Option.some.injEq] at he₂
       subst he₂
       exact ⟨rfl, RelocEnvRel.pushVarInfos_ofKind (ts := [_]) henv⟩
-    · cases hchk
 
-theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+private theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hvp : ValidPair cfg ρ₁ ρ₂) {nv : Nat} {env : Trie VarInfo}
     {vs₁ vs₂ : List ((t : Ty) × Val t)} (henv : RelocEnvRel cfg ρ₁ ρ₂ nv env vs₁ vs₂)
     {sig rs : List Ty} (code : OpCode sig rs) (args : Tup (Arg K) sig) {vis : List VarInfo}
@@ -321,9 +320,10 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
       exact checkCmpBool_sound henv hchk he₁ he₂
     | float _ | pair _ _ =>
       dsimp only [checkOpCode] at hchk
-      split at hchk
-      · next hsc => cases hchk; exact hfallback hsc rfl
+      cases hsc : checkAllScalArgs nv env args <;> rw [hsc] at hchk
       · cases hchk
+      · simp only [↓reduceIte, Option.some.injEq] at hchk; subst hchk
+        exact hfallback hsc rfl
   | sext m n =>
     rcases args with ⟨a, ⟨⟩⟩
     dsimp only [evalOp, evalArgs] at he₁ he₂
@@ -383,9 +383,10 @@ theorem checkOpCode_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
     dsimp only [checkOpCode] at hchk
-    split at hchk
-    · next hsc => cases hchk; exact hfallback hsc rfl
+    cases hsc : checkAllScalArgs nv env args <;> rw [hsc] at hchk
     · cases hchk
+    · simp only [↓reduceIte, Option.some.injEq] at hchk; subst hchk
+      exact hfallback hsc rfl
 
 /-- Soundness of `checkOp` under `ValidPair` (no `GoodPair` required). -/
 theorem checkOp_sound_valid {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}

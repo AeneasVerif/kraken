@@ -650,86 +650,54 @@ theorem scalar_mulInternal_bounds_finish (a b : Fin 9 → BitVec 32)
     (∀ k : Fin 17, (z k).toNat < 9 * 2 ^ 58) ∧
     scalarMul17Val z = scalar29Val a * scalar29Val b := by
   intro z
-  let P (i j : Nat) (hi : i < 9 := by decide) (hj : j < 9 := by decide) : BitVec 64 :=
-    (a ⟨i, hi⟩).zeroExtend 64 * (b ⟨j, hj⟩).zeroExtend 64
+  let Q (i j : Nat) : BitVec 64 :=
+    if h : i < 9 ∧ j < 9 then (a ⟨i, h.1⟩).zeroExtend 64 * (b ⟨j, h.2⟩).zeroExtend 64 else 0#64
   let p (i j : Nat) (hi : i < 9 := by decide) (hj : j < 9 := by decide) : Nat :=
     (a ⟨i, hi⟩).toNat * (b ⟨j, hj⟩).toNat
-  have hPe : ∀ (i j : Nat) (hi : i < 9) (hj : j < 9), (P i j hi hj).toNat = p i j hi hj :=
-    fun i j hi hj => bv64_mul_zext_toNat_p1 (a ⟨i, hi⟩) (b ⟨j, hj⟩)
-  have hPb : ∀ (i j : Nat) (hi : i < 9) (hj : j < 9), (P i j hi hj).toNat < 2 ^ 58 :=
-    fun i j hi hj => by
-      rw [hPe i j hi hj]
-      exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (hA ⟨i, hi⟩) (hB ⟨j, hj⟩)) (by decide)
-  have mk : ∀ (x0 : BitVec 64) (xs : List (BitVec 64)) (v : BitVec 64), xs.foldl (· + ·) x0 = v →
-      (x0 :: xs).length ≤ 9 → (∀ x ∈ x0 :: xs, x.toNat < 2 ^ 58) →
-      v.toNat = ((x0 :: xs).map BitVec.toNat).sum ∧ v.toNat < 9 * 2 ^ 58 := by
-    intro x0 xs v hv hl hx
-    have hF : (x0 :: xs).foldl (· + ·) 0#64 = v := by
-      simp only [List.foldl_cons, BitVec.zero_add]; exact hv
-    rw [← hF]; exact bv64_sumL_toNat (x0 :: xs) 9 hl (by decide) hx
-  have memAll : ∀ {x : BitVec 64} {xs : List (BitVec 64)},
-      x.toNat < 2 ^ 58 → (∀ y ∈ xs, y.toNat < 2 ^ 58) → ∀ y ∈ x :: xs, y.toNat < 2 ^ 58 := by
-    intro x xs hx hxs y hy; simp only [List.mem_cons] at hy
-    rcases hy with rfl | h; exact hx; exact hxs y h
-  have memNil : ∀ y ∈ ([] : List (BitVec 64)), y.toNat < 2 ^ 58 := fun _ h => nomatch h
-  have hS0 := mk (P 0 0) [] (z (f17 0)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 0 _ _) memNil)
-  have hS1 := mk (P 0 1) [P 1 0] (z (f17 1)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 1 _ _) (memAll (hPb 1 0 _ _) memNil))
-  have hS2 := mk (P 0 2) [P 1 1, P 2 0] (z (f17 2)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 2 _ _) (memAll (hPb 1 1 _ _) (memAll (hPb 2 0 _ _) memNil)))
-  have hS3 := mk (P 0 3) [P 1 2, P 2 1, P 3 0] (z (f17 3)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 3 _ _) (memAll (hPb 1 2 _ _)
-      (memAll (hPb 2 1 _ _) (memAll (hPb 3 0 _ _) memNil))))
-  have hS4 := mk (P 0 4) [P 1 3, P 2 2, P 3 1, P 4 0] (z (f17 4)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 4 _ _) (memAll (hPb 1 3 _ _) (memAll (hPb 2 2 _ _)
-      (memAll (hPb 3 1 _ _) (memAll (hPb 4 0 _ _) memNil)))))
-  have hS5 := mk (P 0 5) [P 1 4, P 2 3, P 3 2, P 4 1, P 5 0] (z (f17 5)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 5 _ _) (memAll (hPb 1 4 _ _) (memAll (hPb 2 3 _ _)
-      (memAll (hPb 3 2 _ _) (memAll (hPb 4 1 _ _) (memAll (hPb 5 0 _ _) memNil))))))
-  have hS6 := mk (P 0 6) [P 1 5, P 2 4, P 3 3, P 4 2, P 5 1, P 6 0] (z (f17 6)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 6 _ _) (memAll (hPb 1 5 _ _) (memAll (hPb 2 4 _ _)
-      (memAll (hPb 3 3 _ _) (memAll (hPb 4 2 _ _)
-        (memAll (hPb 5 1 _ _) (memAll (hPb 6 0 _ _) memNil)))))))
-  have hS7 := mk (P 0 7) [P 1 6, P 2 5, P 3 4, P 4 3, P 5 2, P 6 1, P 7 0] (z (f17 7)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 7 _ _) (memAll (hPb 1 6 _ _) (memAll (hPb 2 5 _ _) (memAll (hPb 3 4 _ _)
-      (memAll (hPb 4 3 _ _) (memAll (hPb 5 2 _ _)
-        (memAll (hPb 6 1 _ _) (memAll (hPb 7 0 _ _) memNil))))))))
-  have hS8 := mk (P 0 8) [P 1 7, P 2 6, P 3 5, P 4 4, P 5 3, P 6 2, P 7 1, P 8 0] (z (f17 8)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 0 8 _ _) (memAll (hPb 1 7 _ _) (memAll (hPb 2 6 _ _) (memAll (hPb 3 5 _ _)
-      (memAll (hPb 4 4 _ _) (memAll (hPb 5 3 _ _) (memAll (hPb 6 2 _ _)
-        (memAll (hPb 7 1 _ _) (memAll (hPb 8 0 _ _) memNil)))))))))
-  have hS9 := mk (P 1 8) [P 2 7, P 3 6, P 4 5, P 5 4, P 6 3, P 7 2, P 8 1] (z (f17 9)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 1 8 _ _) (memAll (hPb 2 7 _ _) (memAll (hPb 3 6 _ _) (memAll (hPb 4 5 _ _)
-      (memAll (hPb 5 4 _ _) (memAll (hPb 6 3 _ _)
-        (memAll (hPb 7 2 _ _) (memAll (hPb 8 1 _ _) memNil))))))))
-  have hS10 := mk (P 2 8) [P 3 7, P 4 6, P 5 5, P 6 4, P 7 3, P 8 2] (z (f17 10)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 2 8 _ _) (memAll (hPb 3 7 _ _) (memAll (hPb 4 6 _ _)
-      (memAll (hPb 5 5 _ _) (memAll (hPb 6 4 _ _)
-        (memAll (hPb 7 3 _ _) (memAll (hPb 8 2 _ _) memNil)))))))
-  have hS11 := mk (P 3 8) [P 4 7, P 5 6, P 6 5, P 7 4, P 8 3] (z (f17 11)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 3 8 _ _) (memAll (hPb 4 7 _ _) (memAll (hPb 5 6 _ _)
-      (memAll (hPb 6 5 _ _) (memAll (hPb 7 4 _ _) (memAll (hPb 8 3 _ _) memNil))))))
-  have hS12 := mk (P 4 8) [P 5 7, P 6 6, P 7 5, P 8 4] (z (f17 12)) rfl
-    (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 4 8 _ _) (memAll (hPb 5 7 _ _) (memAll (hPb 6 6 _ _)
-      (memAll (hPb 7 5 _ _) (memAll (hPb 8 4 _ _) memNil)))))
-  have hS13 := mk (P 5 8) [P 6 7, P 7 6, P 8 5] (z (f17 13)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 5 8 _ _) (memAll (hPb 6 7 _ _)
-      (memAll (hPb 7 6 _ _) (memAll (hPb 8 5 _ _) memNil))))
-  have hS14 := mk (P 6 8) [P 7 7, P 8 6] (z (f17 14)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 6 8 _ _) (memAll (hPb 7 7 _ _) (memAll (hPb 8 6 _ _) memNil)))
-  have hS15 := mk (P 7 8) [P 8 7] (z (f17 15)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 7 8 _ _) (memAll (hPb 8 7 _ _) memNil))
-  have hS16 := mk (P 8 8) [] (z (f17 16)) rfl (Nat.le_of_ble_eq_true rfl)
-    (memAll (hPb 8 8 _ _) memNil)
+  let qN (q : Nat × Nat) : Nat :=
+    if h : q.1 < 9 ∧ q.2 < 9 then p q.1 q.2 h.1 h.2 else 0
+  have hQe : ∀ q : Nat × Nat, (Q q.1 q.2).toNat = qN q := fun ⟨i, j⟩ => by
+    dsimp only [Q, qN]; split
+    · next h => exact bv64_mul_zext_toNat_p1 (a ⟨i, h.1⟩) (b ⟨j, h.2⟩)
+    · rfl
+  have hQb : ∀ q : Nat × Nat, (Q q.1 q.2).toNat < 2 ^ 58 := fun ⟨i, j⟩ => by
+    rw [hQe ⟨i, j⟩]; dsimp only [qN]; split
+    · next h =>
+      exact Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt (hA ⟨i, h.1⟩) (hB ⟨j, h.2⟩)) (by decide)
+    · decide
+  have mk : ∀ (q0 : Nat × Nat) (qs : List (Nat × Nat)) (v : BitVec 64),
+      (qs.map fun q => Q q.1 q.2).foldl (· + ·) (Q q0.1 q0.2) = v →
+      (q0 :: qs).length ≤ 9 →
+      v.toNat = ((q0 :: qs).map qN).sum ∧ v.toNat < 9 * 2 ^ 58 := by
+    intro q0 qs v hv hl
+    have hF : ((q0 :: qs).map fun q => Q q.1 q.2).foldl (· + ·) 0#64 = v := by
+      simp only [List.map_cons, List.foldl_cons, BitVec.zero_add]; exact hv
+    have ⟨hSum, hLt⟩ := bv64_sumL_toNat ((q0 :: qs).map fun q => Q q.1 q.2) 9
+      (by rw [List.length_map]; exact hl) (by decide)
+      (by intro x hx; obtain ⟨q, _, rfl⟩ := List.mem_map.mp hx; exact hQb q)
+    rw [hF, List.map_map] at hSum
+    exact ⟨hSum.trans (congrArg List.sum (List.map_congr_left fun q _ => hQe q)), hF ▸ hLt⟩
+  have hS0 := mk (0, 0) [] (z (f17 0)) rfl (by decide)
+  have hS1 := mk (0, 1) [(1, 0)] (z (f17 1)) rfl (by decide)
+  have hS2 := mk (0, 2) [(1, 1), (2, 0)] (z (f17 2)) rfl (by decide)
+  have hS3 := mk (0, 3) [(1, 2), (2, 1), (3, 0)] (z (f17 3)) rfl (by decide)
+  have hS4 := mk (0, 4) [(1, 3), (2, 2), (3, 1), (4, 0)] (z (f17 4)) rfl (by decide)
+  have hS5 := mk (0, 5) [(1, 4), (2, 3), (3, 2), (4, 1), (5, 0)] (z (f17 5)) rfl (by decide)
+  have hS6 := mk (0, 6) [(1, 5), (2, 4), (3, 3), (4, 2), (5, 1), (6, 0)] (z (f17 6)) rfl (by decide)
+  have hS7 := mk (0, 7) [(1, 6), (2, 5), (3, 4), (4, 3), (5, 2), (6, 1), (7, 0)]
+    (z (f17 7)) rfl (by decide)
+  have hS8 := mk (0, 8) [(1, 7), (2, 6), (3, 5), (4, 4), (5, 3), (6, 2), (7, 1), (8, 0)]
+    (z (f17 8)) rfl (by decide)
+  have hS9 := mk (1, 8) [(2, 7), (3, 6), (4, 5), (5, 4), (6, 3), (7, 2), (8, 1)]
+    (z (f17 9)) rfl (by decide)
+  have hS10 := mk (2, 8) [(3, 7), (4, 6), (5, 5), (6, 4), (7, 3), (8, 2)]
+    (z (f17 10)) rfl (by decide)
+  have hS11 := mk (3, 8) [(4, 7), (5, 6), (6, 5), (7, 4), (8, 3)] (z (f17 11)) rfl (by decide)
+  have hS12 := mk (4, 8) [(5, 7), (6, 6), (7, 5), (8, 4)] (z (f17 12)) rfl (by decide)
+  have hS13 := mk (5, 8) [(6, 7), (7, 6), (8, 5)] (z (f17 13)) rfl (by decide)
+  have hS14 := mk (6, 8) [(7, 7), (8, 6)] (z (f17 14)) rfl (by decide)
+  have hS15 := mk (7, 8) [(8, 7)] (z (f17 15)) rfl (by decide)
+  have hS16 := mk (8, 8) [] (z (f17 16)) rfl (by decide)
   refine ⟨fun ⟨kv, hkv⟩ => match kv, hkv with
     | 0, _ => hS0.2 | 1, _ => hS1.2 | 2, _ => hS2.2 | 3, _ => hS3.2 | 4, _ => hS4.2
     | 5, _ => hS5.2 | 6, _ => hS6.2 | 7, _ => hS7.2 | 8, _ => hS8.2 | 9, _ => hS9.2
@@ -738,12 +706,11 @@ theorem scalar_mulInternal_bounds_finish (a b : Fin 9 → BitVec 32)
   unfold scalarMul17Val
   rw [hS0.1, hS1.1, hS2.1, hS3.1, hS4.1, hS5.1, hS6.1, hS7.1, hS8.1, hS9.1,
       hS10.1, hS11.1, hS12.1, hS13.1, hS14.1, hS15.1, hS16.1]
-  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero, hPe]
-  let f (i j : Nat) : Nat :=
-    if hi : i < 9 then if hj : j < 9 then p i j hi hj * 2 ^ (29 * (i + j)) else 0 else 0
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil, Nat.add_zero]
+  let f (i j : Nat) : Nat := qN (i, j) * 2 ^ (29 * (i + j))
   have hF : ∀ (i j : Nat) (hi : i < 9) (hj : j < 9),
       p i j hi hj * 2 ^ (29 * (i + j)) = f i j := fun i j hi hj => by
-    dsimp only [f]; rw [dite_eq_left hi, dite_eq_left hj]
+    dsimp only [f, qN]; rw [dite_eq_left ⟨hi, hj⟩]
   have hRow : ∀ (i : Nat) (hi : i < 9),
       (a ⟨i, hi⟩).toNat * 2 ^ (29 * i) * scalar29Val b =
       f i 0 + f i 1 + f i 2 + f i 3 + f i 4 + f i 5 + f i 6 + f i 7 + f i 8 := fun i hi => by
@@ -775,32 +742,25 @@ theorem scalar_mulInternal_bounds_finish (a b : Fin 9 → BitVec 32)
         hRow 8 (by decide)]
   rw [hRHS, ← diag17_eq_rows9 f]
   simp only [Nat.add_mul]
-  have h00 : p 0 0 = f 0 0 := by
-    simpa only [Nat.add_zero, Nat.mul_zero, Nat.pow_zero, Nat.mul_one] using
-      hF 0 0 (by decide) (by decide)
-  have hFw : ∀ (i j : Nat) (hi : i < 9) (hj : j < 9) (e : Nat),
-      e = 29 * (i + j) → p i j hi hj * 2 ^ e = f i j :=
-    fun i j hi hj _ he => he ▸ hF i j hi hj
-  rw [h00, hFw 0 1 _ _ 29 rfl, hFw 1 0 _ _ 29 rfl, hFw 0 2 _ _ 58 rfl, hFw 1 1 _ _ 58 rfl,
-      hFw 2 0 _ _ 58 rfl, hFw 0 3 _ _ 87 rfl, hFw 1 2 _ _ 87 rfl, hFw 2 1 _ _ 87 rfl,
-      hFw 3 0 _ _ 87 rfl, hFw 0 4 _ _ 116 rfl, hFw 1 3 _ _ 116 rfl, hFw 2 2 _ _ 116 rfl,
-      hFw 3 1 _ _ 116 rfl, hFw 4 0 _ _ 116 rfl, hFw 0 5 _ _ 145 rfl, hFw 1 4 _ _ 145 rfl,
-      hFw 2 3 _ _ 145 rfl, hFw 3 2 _ _ 145 rfl, hFw 4 1 _ _ 145 rfl, hFw 5 0 _ _ 145 rfl,
-      hFw 0 6 _ _ 174 rfl, hFw 1 5 _ _ 174 rfl, hFw 2 4 _ _ 174 rfl, hFw 3 3 _ _ 174 rfl,
-      hFw 4 2 _ _ 174 rfl, hFw 5 1 _ _ 174 rfl, hFw 6 0 _ _ 174 rfl, hFw 0 7 _ _ 203 rfl,
-      hFw 1 6 _ _ 203 rfl, hFw 2 5 _ _ 203 rfl, hFw 3 4 _ _ 203 rfl, hFw 4 3 _ _ 203 rfl,
-      hFw 5 2 _ _ 203 rfl, hFw 6 1 _ _ 203 rfl, hFw 7 0 _ _ 203 rfl, hFw 0 8 _ _ 232 rfl,
-      hFw 1 7 _ _ 232 rfl, hFw 2 6 _ _ 232 rfl, hFw 3 5 _ _ 232 rfl, hFw 4 4 _ _ 232 rfl,
-      hFw 5 3 _ _ 232 rfl, hFw 6 2 _ _ 232 rfl, hFw 7 1 _ _ 232 rfl, hFw 8 0 _ _ 232 rfl,
-      hFw 1 8 _ _ 261 rfl, hFw 2 7 _ _ 261 rfl, hFw 3 6 _ _ 261 rfl, hFw 4 5 _ _ 261 rfl,
-      hFw 5 4 _ _ 261 rfl, hFw 6 3 _ _ 261 rfl, hFw 7 2 _ _ 261 rfl, hFw 8 1 _ _ 261 rfl,
-      hFw 2 8 _ _ 290 rfl, hFw 3 7 _ _ 290 rfl, hFw 4 6 _ _ 290 rfl, hFw 5 5 _ _ 290 rfl,
-      hFw 6 4 _ _ 290 rfl, hFw 7 3 _ _ 290 rfl, hFw 8 2 _ _ 290 rfl, hFw 3 8 _ _ 319 rfl,
-      hFw 4 7 _ _ 319 rfl, hFw 5 6 _ _ 319 rfl, hFw 6 5 _ _ 319 rfl, hFw 7 4 _ _ 319 rfl,
-      hFw 8 3 _ _ 319 rfl, hFw 4 8 _ _ 348 rfl, hFw 5 7 _ _ 348 rfl, hFw 6 6 _ _ 348 rfl,
-      hFw 7 5 _ _ 348 rfl, hFw 8 4 _ _ 348 rfl, hFw 5 8 _ _ 377 rfl, hFw 6 7 _ _ 377 rfl,
-      hFw 7 6 _ _ 377 rfl, hFw 8 5 _ _ 377 rfl, hFw 6 8 _ _ 406 rfl, hFw 7 7 _ _ 406 rfl,
-      hFw 8 6 _ _ 406 rfl, hFw 7 8 _ _ 435 rfl, hFw 8 7 _ _ 435 rfl, hFw 8 8 _ _ 464 rfl]
+  have h00 : qN (0, 0) = f 0 0 := (Nat.mul_one _).symm
+  have hFw : ∀ (i j e : Nat), e = 29 * (i + j) → qN (i, j) * 2 ^ e = f i j :=
+    fun _ _ _ he => he ▸ rfl
+  rw [h00, hFw 0 1 29 rfl, hFw 1 0 29 rfl, hFw 0 2 58 rfl, hFw 1 1 58 rfl, hFw 2 0 58 rfl,
+      hFw 0 3 87 rfl, hFw 1 2 87 rfl, hFw 2 1 87 rfl, hFw 3 0 87 rfl, hFw 0 4 116 rfl,
+      hFw 1 3 116 rfl, hFw 2 2 116 rfl, hFw 3 1 116 rfl, hFw 4 0 116 rfl, hFw 0 5 145 rfl,
+      hFw 1 4 145 rfl, hFw 2 3 145 rfl, hFw 3 2 145 rfl, hFw 4 1 145 rfl, hFw 5 0 145 rfl,
+      hFw 0 6 174 rfl, hFw 1 5 174 rfl, hFw 2 4 174 rfl, hFw 3 3 174 rfl, hFw 4 2 174 rfl,
+      hFw 5 1 174 rfl, hFw 6 0 174 rfl, hFw 0 7 203 rfl, hFw 1 6 203 rfl, hFw 2 5 203 rfl,
+      hFw 3 4 203 rfl, hFw 4 3 203 rfl, hFw 5 2 203 rfl, hFw 6 1 203 rfl, hFw 7 0 203 rfl,
+      hFw 0 8 232 rfl, hFw 1 7 232 rfl, hFw 2 6 232 rfl, hFw 3 5 232 rfl, hFw 4 4 232 rfl,
+      hFw 5 3 232 rfl, hFw 6 2 232 rfl, hFw 7 1 232 rfl, hFw 8 0 232 rfl, hFw 1 8 261 rfl,
+      hFw 2 7 261 rfl, hFw 3 6 261 rfl, hFw 4 5 261 rfl, hFw 5 4 261 rfl, hFw 6 3 261 rfl,
+      hFw 7 2 261 rfl, hFw 8 1 261 rfl, hFw 2 8 290 rfl, hFw 3 7 290 rfl, hFw 4 6 290 rfl,
+      hFw 5 5 290 rfl, hFw 6 4 290 rfl, hFw 7 3 290 rfl, hFw 8 2 290 rfl, hFw 3 8 319 rfl,
+      hFw 4 7 319 rfl, hFw 5 6 319 rfl, hFw 6 5 319 rfl, hFw 7 4 319 rfl, hFw 8 3 319 rfl,
+      hFw 4 8 348 rfl, hFw 5 7 348 rfl, hFw 6 6 348 rfl, hFw 7 5 348 rfl, hFw 8 4 348 rfl,
+      hFw 5 8 377 rfl, hFw 6 7 377 rfl, hFw 7 6 377 rfl, hFw 8 5 377 rfl, hFw 6 8 406 rfl,
+      hFw 7 7 406 rfl, hFw 8 6 406 rfl, hFw 7 8 435 rfl, hFw 8 7 435 rfl, hFw 8 8 464 rfl]
   simp only [Nat.add_assoc]
 
 /-- Zero-bloat 17-step incremental regrouping (all `<= 10`-term `ac_rfl`s, `< 50 ms`!). -/
@@ -933,28 +893,10 @@ private noncomputable def p2w (k : Nat) : Nat := match k with
   | 11 => 2 ^ 319 | 12 => 2 ^ 348 | 13 => 2 ^ 377 | 14 => 2 ^ 406 | 15 => 2 ^ 435
   | _ => 2 ^ 464
 
-private theorem pow2_eq_exp {e1 e2 : Nat} (h : e1 = e2) : 2 ^ e1 = 2 ^ e2 := by
-  subst h; rfl
-
 private theorem p2w_eq (k : Nat) (hk : k ≤ 16) : p2w k = 2 ^ (29 * k) := by
   match k, hk with
-  | 0, _ => rfl
-  | 1, _ => unfold p2w; exact pow2_eq_exp (e1 := 29) (e2 := 29 * 1) rfl
-  | 2, _ => unfold p2w; exact pow2_eq_exp (e1 := 58) (e2 := 29 * 2) rfl
-  | 3, _ => unfold p2w; exact pow2_eq_exp (e1 := 87) (e2 := 29 * 3) rfl
-  | 4, _ => unfold p2w; exact pow2_eq_exp (e1 := 116) (e2 := 29 * 4) rfl
-  | 5, _ => unfold p2w; exact pow2_eq_exp (e1 := 145) (e2 := 29 * 5) rfl
-  | 6, _ => unfold p2w; exact pow2_eq_exp (e1 := 174) (e2 := 29 * 6) rfl
-  | 7, _ => unfold p2w; exact pow2_eq_exp (e1 := 203) (e2 := 29 * 7) rfl
-  | 8, _ => unfold p2w; exact pow2_eq_exp (e1 := 232) (e2 := 29 * 8) rfl
-  | 9, _ => unfold p2w; exact pow2_eq_exp (e1 := 261) (e2 := 29 * 9) rfl
-  | 10, _ => unfold p2w; exact pow2_eq_exp (e1 := 290) (e2 := 29 * 10) rfl
-  | 11, _ => unfold p2w; exact pow2_eq_exp (e1 := 319) (e2 := 29 * 11) rfl
-  | 12, _ => unfold p2w; exact pow2_eq_exp (e1 := 348) (e2 := 29 * 12) rfl
-  | 13, _ => unfold p2w; exact pow2_eq_exp (e1 := 377) (e2 := 29 * 13) rfl
-  | 14, _ => unfold p2w; exact pow2_eq_exp (e1 := 406) (e2 := 29 * 14) rfl
-  | 15, _ => unfold p2w; exact pow2_eq_exp (e1 := 435) (e2 := 29 * 15) rfl
-  | 16, _ => unfold p2w; exact pow2_eq_exp (e1 := 464) (e2 := 29 * 16) rfl
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ | 8, _ |
+    9, _ | 10, _ | 11, _ | 12, _ | 13, _ | 14, _ | 15, _ | 16, _ => rfl
   | _ + 17, h => exact absurd h (by omega)
 
 private theorem p2w_mul (i j : Nat) (hi : i < 9) (hj : j < 9) :
@@ -1446,90 +1388,40 @@ private noncomputable def scalarRawPair65 (a b : Fin 9 → BitVec 32) (k : Fin 6
 private theorem scalarRawProd65_eq (a b : Fin 9 → BitVec 32) (k : Fin 65) :
     (scalarRawPair65 a b k).1.zeroExtend 64 * (scalarRawPair65 a b k).2.zeroExtend 64 =
       scalarKaratsubaProd65 a b k := by
+  have cL : ∀ {x y z : BitVec 32},
+      (x + y).zeroExtend 64 * z.zeroExtend 64 = (y + x).zeroExtend 64 * z.zeroExtend 64 :=
+    fun {_ _ _} => by rw [BitVec.add_comm]
+  have cR : ∀ {x y z : BitVec 32},
+      z.zeroExtend 64 * (x + y).zeroExtend 64 = z.zeroExtend 64 * (y + x).zeroExtend 64 :=
+    fun {_ _ _} => by rw [BitVec.add_comm]
+  have cLR : ∀ {x y u v : BitVec 32},
+      (x + y).zeroExtend 64 * (u + v).zeroExtend 64 =
+        (y + x).zeroExtend 64 * (v + u).zeroExtend 64 :=
+    fun {_ _ u v} => by rw [BitVec.add_comm _ _, BitVec.add_comm u v]
+  have cSwapL : ∀ {u v z : BitVec 32},
+      (u + v).zeroExtend 64 * z.zeroExtend 64 = z.zeroExtend 64 * (v + u).zeroExtend 64 :=
+    fun {u v _} => by rw [BitVec.add_comm u v, BitVec.mul_comm]
+  have cSwapR : ∀ {u x y : BitVec 32},
+      u.zeroExtend 64 * (x + y).zeroExtend 64 = (y + x).zeroExtend 64 * u.zeroExtend 64 :=
+    fun {_ x y} => by rw [BitVec.add_comm x y, BitVec.mul_comm]
+  have cSwapLR : ∀ {u v x y : BitVec 32},
+      (u + v).zeroExtend 64 * (x + y).zeroExtend 64 =
+        (y + x).zeroExtend 64 * (v + u).zeroExtend 64 :=
+    fun {u v x y} => by rw [BitVec.add_comm u v, BitVec.add_comm x y, BitVec.mul_comm]
   rcases k with ⟨kv, hkv⟩
   match kv, hkv with
   | 5, _ | 6, _ | 10, _ | 11, _ | 12, _ | 15, _ | 16, _ | 17, _ | 18, _ | 20, _ | 21, _ | 22, _ |
     23, _ | 24, _ | 29, _ | 30, _ | 33, _ | 34, _ | 35, _ | 37, _ | 38, _ | 39, _ | 40, _ |
-    45, _ | 52, _ | 53, _ | 55, _ =>
-    rfl
+    45, _ | 52, _ | 53, _ | 55, _ => rfl
   | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 7, _ | 8, _ | 9, _ | 13, _ | 14, _ | 19, _ | 25, _ |
     26, _ | 27, _ | 28, _ | 31, _ | 32, _ | 36, _ | 42, _ | 43, _ | 62, _ | 63, _ =>
     exact BitVec.mul_comm _ _
-  | 41, _ =>
-    change ((b (f9 5) + b (f9 0))).zeroExtend 64 * ((a (f9 0) + a (f9 5))).zeroExtend 64 =
-      ((a (f9 0) + a (f9 5))).zeroExtend 64 * ((b (f9 0) + b (f9 5))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 44, _ =>
-    change ((b (f9 8) + b (f9 3))).zeroExtend 64 * ((a (f9 0) + a (f9 5))).zeroExtend 64 =
-      ((a (f9 0) + a (f9 5))).zeroExtend 64 * ((b (f9 3) + b (f9 8))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 46, _ =>
-    change ((a (f9 6) + a (f9 1))).zeroExtend 64 * ((b (f9 5) + b (f9 0))).zeroExtend 64 =
-      ((a (f9 1) + a (f9 6))).zeroExtend 64 * ((b (f9 0) + b (f9 5))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-  | 47, _ =>
-    change ((a (f9 6) + a (f9 1))).zeroExtend 64 * ((b (f9 1) + b (f9 6))).zeroExtend 64 =
-      ((a (f9 1) + a (f9 6))).zeroExtend 64 * ((b (f9 1) + b (f9 6))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-  | 48, _ =>
-    change ((b (f9 2) + b (f9 7))).zeroExtend 64 * ((a (f9 6) + a (f9 1))).zeroExtend 64 =
-      ((a (f9 1) + a (f9 6))).zeroExtend 64 * ((b (f9 2) + b (f9 7))).zeroExtend 64
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 49, _ =>
-    change ((b (f9 8) + b (f9 3))).zeroExtend 64 * ((a (f9 6) + a (f9 1))).zeroExtend 64 =
-      ((a (f9 1) + a (f9 6))).zeroExtend 64 * ((b (f9 3) + b (f9 8))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 50, _ =>
-    change ((a (f9 6) + a (f9 1))).zeroExtend 64 * (b (f9 4)).zeroExtend 64 =
-      ((a (f9 1) + a (f9 6))).zeroExtend 64 * (b (f9 4)).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-  | 51, _ =>
-    change ((a (f9 2) + a (f9 7))).zeroExtend 64 * ((b (f9 5) + b (f9 0))).zeroExtend 64 =
-      ((a (f9 2) + a (f9 7))).zeroExtend 64 * ((b (f9 0) + b (f9 5))).zeroExtend 64
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-  | 54, _ =>
-    change ((b (f9 8) + b (f9 3))).zeroExtend 64 * ((a (f9 2) + a (f9 7))).zeroExtend 64 =
-      ((a (f9 2) + a (f9 7))).zeroExtend 64 * ((b (f9 3) + b (f9 8))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 56, _ =>
-    change ((a (f9 8) + a (f9 3))).zeroExtend 64 * ((b (f9 5) + b (f9 0))).zeroExtend 64 =
-      ((a (f9 3) + a (f9 8))).zeroExtend 64 * ((b (f9 0) + b (f9 5))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-  | 57, _ =>
-    change ((a (f9 8) + a (f9 3))).zeroExtend 64 * ((b (f9 1) + b (f9 6))).zeroExtend 64 =
-      ((a (f9 3) + a (f9 8))).zeroExtend 64 * ((b (f9 1) + b (f9 6))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-  | 58, _ =>
-    change ((a (f9 8) + a (f9 3))).zeroExtend 64 * ((b (f9 2) + b (f9 7))).zeroExtend 64 =
-      ((a (f9 3) + a (f9 8))).zeroExtend 64 * ((b (f9 2) + b (f9 7))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-  | 59, _ =>
-    change ((a (f9 8) + a (f9 3))).zeroExtend 64 * ((b (f9 8) + b (f9 3))).zeroExtend 64 =
-      ((a (f9 3) + a (f9 8))).zeroExtend 64 * ((b (f9 3) + b (f9 8))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    conv => lhs; arg 2; arg 2; rw [BitVec.add_comm]
-  | 60, _ =>
-    change ((a (f9 8) + a (f9 3))).zeroExtend 64 * (b (f9 4)).zeroExtend 64 =
-      ((a (f9 3) + a (f9 8))).zeroExtend 64 * (b (f9 4)).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-  | 61, _ =>
-    change ((b (f9 5) + b (f9 0))).zeroExtend 64 * (a (f9 4)).zeroExtend 64 =
-      (a (f9 4)).zeroExtend 64 * ((b (f9 0) + b (f9 5))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
-  | 64, _ =>
-    change ((b (f9 8) + b (f9 3))).zeroExtend 64 * (a (f9 4)).zeroExtend 64 =
-      (a (f9 4)).zeroExtend 64 * ((b (f9 3) + b (f9 8))).zeroExtend 64
-    conv => lhs; arg 1; arg 2; rw [BitVec.add_comm]
-    exact BitVec.mul_comm _ _
+  | 47, _ | 50, _ | 57, _ | 58, _ | 60, _ => exact cL
+  | 51, _ => exact cR
+  | 46, _ | 56, _ | 59, _ => exact cLR
+  | 41, _ | 44, _ | 54, _ | 61, _ | 64, _ => exact cSwapL
+  | 48, _ => exact cSwapR
+  | 49, _ => exact cSwapLR
   | _ + 65, h => exact absurd h (by omega)
 
 private noncomputable def scalarRawLo65 (a b : Fin 9 → BitVec 32) (k : Fin 65) : BitVec 32 :=
@@ -1548,133 +1440,103 @@ private theorem scalarRawHi65_eq (a b : Fin 9 → BitVec 32) :
   funext k; dsimp only [scalarRawHi65, s64Hi]
   rw [← scalarRawProd65_eq a b k]; exact u32_mul_hi _ _
 
-@[expose] def scalarTree303_0 (stackW : Nat → BitVec 32) (pOut : BitVec 32) (rf : RegFile 32)
-    (lo : Fin 65 → BitVec 32) (hi : Fin 65 → BitVec 32) : WordTree4 :=
+@[expose] def scalarTree303 (stackW : Nat → BitVec 32) (pOut ra : BitVec 32) (rf : RegFile 32)
+    (lo hi : Fin 65 → BitVec 32) : WordTree4 :=
   .node
     (.node
+      (.node
       (.node (.leaf (lo (f65 42))) (.leaf (lo (f65 59))) (.leaf (stackW 128)) (.leaf (stackW 192)))
       (.node (.leaf (lo (f65 6))) (.leaf (lo (f65 41))) (.leaf (stackW 144)) (.leaf (stackW 208)))
       (.node (.leaf (lo (f65 33))) (.leaf (hi (f65 40))) (.leaf (stackW 160)) (.leaf (stackW 224)))
-      (.node (.leaf (hi (f65 21))) (.leaf (rf.X22)) (.leaf (stackW 176)) (.leaf (stackW 240)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 21))) (.leaf (rf.X22)) (.leaf (stackW 176)) (.leaf (stackW 240))))
+      (.node
       (.node (.leaf ((hi (f65 61) + hi (f65 45)))) (.leaf (hi (f65 52)))
-        (.leaf (stackW 132)) (.leaf (stackW 196)))
+          (.leaf (stackW 132)) (.leaf (stackW 196)))
       (.node (.leaf (hi (f65 47))) (.leaf (hi (f65 57))) (.leaf (stackW 148)) (.leaf (stackW 212)))
       (.node (.leaf (lo (f65 16))) (.leaf (stackW 100)) (.leaf (stackW 164)) (.leaf (stackW 228)))
-      (.node (.leaf (lo (f65 24))) (.leaf (rf.X18)) (.leaf (stackW 180)) (.leaf (stackW 244)))
-    )
-    (.node
+      (.node (.leaf (lo (f65 24))) (.leaf (rf.X18)) (.leaf (stackW 180)) (.leaf (stackW 244))))
+      (.node
       (.node (.leaf (lo (f65 63))) (.leaf (lo (f65 58))) (.leaf (stackW 136)) (.leaf (stackW 200)))
       (.node (.leaf (lo (f65 35))) (.leaf (pOut)) (.leaf (stackW 152)) (.leaf (stackW 216)))
       (.node (.leaf (lo (f65 38))) (.leaf (stackW 104)) (.leaf (stackW 168)) (.leaf (stackW 232)))
-      (.node (.leaf (lo (f65 43))) (.leaf (stackW 120)) (.leaf (stackW 184)) (.leaf (stackW 248)))
-    )
-    (.node
+      (.node (.leaf (lo (f65 43))) (.leaf (stackW 120)) (.leaf (stackW 184)) (.leaf (stackW 248))))
+      (.node
       (.node (.leaf (lo (f65 13))) (.leaf (lo (f65 20))) (.leaf (stackW 140)) (.leaf (stackW 204)))
       (.node (.leaf (lo (f65 29))) (.leaf (lo (f65 4))) (.leaf (stackW 156)) (.leaf (stackW 220)))
       (.node (.leaf (lo (f65 25))) (.leaf (rf.X26)) (.leaf (stackW 172)) (.leaf (stackW 236)))
-      (.node (.leaf (lo (f65 0))) (.leaf (stackW 124)) (.leaf (stackW 188)) (.leaf (stackW 252)))
-    )
-
-@[expose] def scalarTree303_1 (stackW : Nat → BitVec 32) (rf : RegFile 32)
-    (lo : Fin 65 → BitVec 32) (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
+      (.node (.leaf (lo (f65 0))) (.leaf (stackW 124)) (.leaf (stackW 188)) (.leaf (stackW 252)))))
     (.node
+      (.node
       (.node (.leaf ((hi (f65 14) + hi (f65 18)))) (.leaf (lo (f65 51)))
-        (.leaf (stackW 129)) (.leaf (stackW 193)))
+          (.leaf (stackW 129)) (.leaf (stackW 193)))
       (.node (.leaf (lo (f65 7))) (.leaf (lo (f65 44))) (.leaf (stackW 145)) (.leaf (stackW 209)))
       (.node (.leaf (lo (f65 26))) (.leaf (lo (f65 40))) (.leaf (stackW 161)) (.leaf (stackW 225)))
-      (.node (.leaf (hi (f65 59))) (.leaf (rf.X21)) (.leaf (stackW 177)) (.leaf (stackW 241)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 59))) (.leaf (rf.X21)) (.leaf (stackW 177)) (.leaf (stackW 241))))
+      (.node
       (.node (.leaf ((hi (f65 64) + hi (f65 60)))) (.leaf (lo (f65 48)))
-        (.leaf (stackW 133)) (.leaf (stackW 197)))
+          (.leaf (stackW 133)) (.leaf (stackW 197)))
       (.node (.leaf (lo (f65 61))) (.leaf (hi (f65 49))) (.leaf (stackW 149)) (.leaf (stackW 213)))
       (.node (.leaf (hi (f65 46))) (.leaf (stackW 101)) (.leaf (stackW 165)) (.leaf (stackW 229)))
-      (.node (.leaf (hi (f65 37))) (.leaf (rf.X9)) (.leaf (stackW 181)) (.leaf (stackW 245)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 37))) (.leaf (rf.X9)) (.leaf (stackW 181)) (.leaf (stackW 245))))
+      (.node
       (.node (.leaf (lo (f65 18))) (.leaf (hi (f65 41))) (.leaf (stackW 137)) (.leaf (stackW 201)))
       (.node (.leaf (lo (f65 36))) (.leaf (lo (f65 2))) (.leaf (stackW 153)) (.leaf (stackW 217)))
       (.node (.leaf (hi (f65 24))) (.leaf (stackW 105)) (.leaf (stackW 169)) (.leaf (stackW 233)))
-      (.node (.leaf (hi (f65 43))) (.leaf (stackW 121)) (.leaf (stackW 185)) (.leaf (stackW 249)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 43))) (.leaf (stackW 121)) (.leaf (stackW 185)) (.leaf (stackW 249))))
+      (.node
       (.node (.leaf (lo (f65 22))) (.leaf (hi (f65 56))) (.leaf (stackW 141)) (.leaf (stackW 205)))
       (.node (.leaf (lo (f65 45))) (.leaf ((hi (f65 19) + hi (f65 23))))
-        (.leaf (stackW 157)) (.leaf (stackW 221)))
+          (.leaf (stackW 157)) (.leaf (stackW 221)))
       (.node (.leaf ((hi (f65 36) + hi (f65 39)))) (.leaf (rf.X25))
-        (.leaf (stackW 173)) (.leaf (stackW 237)))
-      (.node (.leaf (hi (f65 25))) (.leaf (stackW 125)) (.leaf (stackW 189)) (.leaf (stackW 253)))
-    )
+          (.leaf (stackW 173)) (.leaf (stackW 237)))
+      (.node (.leaf (hi (f65 25))) (.leaf (stackW 125)) (.leaf (stackW 189)) (.leaf (stackW 253)))))
 
-@[expose] def scalarTree303_2 (stackW : Nat → BitVec 32) (rf : RegFile 32)
-    (lo : Fin 65 → BitVec 32) (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
     (.node
+      (.node
       (.node (.leaf ((hi (f65 17) + hi (f65 13)))) (.leaf (lo (f65 15)))
-        (.leaf (stackW 130)) (.leaf (stackW 194)))
+          (.leaf (stackW 130)) (.leaf (stackW 194)))
       (.node (.leaf (lo (f65 8))) (.leaf (lo (f65 53))) (.leaf (stackW 146)) (.leaf (stackW 210)))
       (.node (.leaf (lo (f65 62))) (.leaf (stackW 98)) (.leaf (stackW 162)) (.leaf (stackW 226)))
-      (.node (.leaf (lo (f65 46))) (.leaf (rf.X20)) (.leaf (stackW 178)) (.leaf (stackW 242)))
-    )
-    (.node
+      (.node (.leaf (lo (f65 46))) (.leaf (rf.X20)) (.leaf (stackW 178)) (.leaf (stackW 242))))
+      (.node
       (.node (.leaf (lo (f65 64))) (.leaf (lo (f65 50))) (.leaf (stackW 134)) (.leaf (stackW 198)))
       (.node (.leaf (lo (f65 39))) (.leaf (lo (f65 49))) (.leaf (stackW 150)) (.leaf (stackW 214)))
       (.node (.leaf (lo (f65 21))) (.leaf (stackW 102)) (.leaf (stackW 166)) (.leaf (stackW 230)))
-      (.node (.leaf (hi (f65 15))) (.leaf (rf.X8)) (.leaf (stackW 182)) (.leaf (stackW 246)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 15))) (.leaf (rf.X8)) (.leaf (stackW 182)) (.leaf (stackW 246))))
+      (.node
       (.node (.leaf (lo (f65 12))) (.leaf (lo (f65 52))) (.leaf (stackW 138)) (.leaf (stackW 202)))
       (.node (.leaf (lo (f65 30))) (.leaf (lo (f65 27))) (.leaf (stackW 154)) (.leaf (stackW 218)))
       (.node (.leaf (lo (f65 10))) (.leaf (stackW 106)) (.leaf (stackW 170)) (.leaf (stackW 234)))
-      (.node (.leaf (hi (f65 50))) (.leaf (stackW 122)) (.leaf (stackW 186)) (.leaf (stackW 250)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 50))) (.leaf (stackW 122)) (.leaf (stackW 186)) (.leaf (stackW 250))))
+      (.node
       (.node (.leaf (lo (f65 19))) (.leaf (hi (f65 44))) (.leaf (stackW 142)) (.leaf (stackW 206)))
       (.node (.leaf (lo (f65 31))) (.leaf ((hi (f65 1) + hi (f65 5))))
-        (.leaf (stackW 158)) (.leaf (stackW 222)))
+          (.leaf (stackW 158)) (.leaf (stackW 222)))
       (.node (.leaf (lo (f65 28))) (.leaf (rf.X24)) (.leaf (stackW 174)) (.leaf (stackW 238)))
-      (.node (.leaf (hi (f65 54))) (.leaf (stackW 126)) (.leaf (stackW 190)) (.leaf (stackW 254)))
-    )
-
-@[expose] def scalarTree303_3 (stackW : Nat → BitVec 32) (ra : BitVec 32) (rf : RegFile 32)
-    (lo : Fin 65 → BitVec 32) (hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node
+      (.node (.leaf (hi (f65 54))) (.leaf (stackW 126)) (.leaf (stackW 190)) (.leaf (stackW 254)))))
     (.node
+      (.node
       (.node (.leaf ((hi (f65 63) + hi (f65 55)))) (.leaf (hi (f65 58)))
-        (.leaf (stackW 131)) (.leaf (stackW 195)))
+          (.leaf (stackW 131)) (.leaf (stackW 195)))
       (.node (.leaf (lo (f65 47))) (.leaf (hi (f65 53))) (.leaf (stackW 147)) (.leaf (stackW 211)))
       (.node (.leaf (lo (f65 1))) (.leaf (stackW 99)) (.leaf (stackW 163)) (.leaf (stackW 227)))
-      (.node (.leaf (hi (f65 51))) (.leaf (rf.X19)) (.leaf (stackW 179)) (.leaf (stackW 243)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 51))) (.leaf (rf.X19)) (.leaf (stackW 179)) (.leaf (stackW 243))))
+      (.node
       (.node (.leaf (lo (f65 60))) (.leaf (lo (f65 54))) (.leaf (stackW 135)) (.leaf (stackW 199)))
       (.node (.leaf (lo (f65 5))) (.leaf (lo (f65 57))) (.leaf (stackW 151)) (.leaf (stackW 215)))
       (.node (.leaf (lo (f65 9))) (.leaf (stackW 103)) (.leaf (stackW 167)) (.leaf (stackW 231)))
-      (.node (.leaf (hi (f65 20))) (.leaf (ra)) (.leaf (stackW 183)) (.leaf (stackW 247)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 20))) (.leaf (ra)) (.leaf (stackW 183)) (.leaf (stackW 247))))
+      (.node
       (.node (.leaf (lo (f65 55))) (.leaf (hi (f65 0))) (.leaf (stackW 139)) (.leaf (stackW 203)))
       (.node (.leaf (lo (f65 34))) (.leaf (hi (f65 4))) (.leaf (stackW 155)) (.leaf (stackW 219)))
       (.node (.leaf (hi (f65 62))) (.leaf (rf.X27)) (.leaf (stackW 171)) (.leaf (stackW 235)))
-      (.node (.leaf (hi (f65 48))) (.leaf (stackW 123)) (.leaf (stackW 187)) (.leaf (stackW 251)))
-    )
-    (.node
+      (.node (.leaf (hi (f65 48))) (.leaf (stackW 123)) (.leaf (stackW 187)) (.leaf (stackW 251))))
+      (.node
       (.node (.leaf (hi (f65 42))) (.leaf (lo (f65 56))) (.leaf (stackW 143)) (.leaf (stackW 207)))
       (.node (.leaf (lo (f65 32))) (.leaf ((hi (f65 26) + hi (f65 29))))
-        (.leaf (stackW 159)) (.leaf (stackW 223)))
+          (.leaf (stackW 159)) (.leaf (stackW 223)))
       (.node (.leaf (lo (f65 3))) (.leaf (rf.X23)) (.leaf (stackW 175)) (.leaf (stackW 239)))
-      (.node (.leaf (lo (f65 37))) (.leaf (stackW 127)) (.leaf (stackW 191)) (.leaf (stackW 255)))
-    )
-
-@[expose] def scalarTree303 (stackW : Nat → BitVec 32) (pOut ra : BitVec 32) (rf : RegFile 32)
-    (lo hi : Fin 65 → BitVec 32) : WordTree4 :=
-  .node (scalarTree303_0 stackW pOut rf lo hi)
-        (scalarTree303_1 stackW rf lo hi)
-        (scalarTree303_2 stackW rf lo hi)
-        (scalarTree303_3 stackW ra rf lo hi)
+      (.node (.leaf (lo (f65 37))) (.leaf (stackW 127)) (.leaf (stackW 191)) (.leaf (stackW 255)))))
 
 private structure ScalarP1RegsA where
   pc : BitVec 32

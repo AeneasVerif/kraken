@@ -27,7 +27,7 @@ public section
 
 /-! ## 1. Span Helpers & `ValidPair` Header-Only Load/Store Soundness -/
 
-theorem checkHomogPtrSpan_sound {sd : StructDesc} {lo hi step : Nat} {ck : CellKind}
+private theorem checkHomogPtrSpan_sound {sd : StructDesc} {lo hi step : Nat} {ck : CellKind}
     (h : sd.checkHomogPtrSpan lo hi step = some ck) :
     ck ≠ .scal ∧ lo ≤ hi ∧ lo % 8 = 0 ∧ hi + 8 ≤ sd.size ∧
       ∀ off, lo ≤ off → off ≤ hi → step ∣ (off - lo) →
@@ -268,7 +268,7 @@ theorem load_reloc_hdr_sound {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
 
 /-- Key `GoodPair` disambiguation helper for a two-sided mapped access through `ptr`/`optPtr`/
 `optPtrOff` into a scalar region `r`: both addresses lie at the exact same offset `< size r`. -/
-theorem goodPair_access_inRegion {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
+private theorem goodPair_access_inRegion {cfg : RelocCfg} {ρ₁ ρ₂ : Placement}
     (hg : GoodPair cfg ρ₁ ρ₂) {m₁ m₂ : Mem 64} (hm : MemRel cfg ρ₁ ρ₂ m₁ m₂)
     {r : RegionId} (hr : r < cfg.numRegions) {a₁ a₂ : BitVec 64}
     (hrel : a₁ = a₂ ∨ a₂ = a₁ + ρ₁.delta ρ₂ r)

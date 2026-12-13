@@ -9,6 +9,7 @@ public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Logic.PeelTactics
 public meta import Lean
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Proof Automation Kit for `LeanQbe.T.Det` & Relocation/FastInterp Proofs (`DetTactics`)
@@ -25,9 +26,6 @@ namespace LeanQbe.T.DetGrind
 public section
 
 /-! ## 1. Shared `BitVec` / `UInt64` / `List` / `Mem 64` Helpers -/
-
-theorem ui64_beq_eq_toBitVec (a b : UInt64) : (a == b) = (a.toBitVec == b.toBitVec) := by
-  grind
 
 @[scoped grind =] theorem bv_add_right_comm {w : Nat} (a b c : BitVec w) :
     a + b + c = a + c + b := by
@@ -46,14 +44,14 @@ theorem bv64_add_ofNat_assoc (b : BitVec 64) (m n : Nat) :
 
 @[scoped grind =] theorem bv64_shift_add (b1 b2 off : BitVec 64) :
     (b1 + off) + (b2 - b1) = b2 + off := by
-  bv_omega
+  wnf_omega
 
-@[scoped grind =] theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x := by
-  bv_omega
+@[scoped grind =] theorem bv64_add_delta_sub_delta (x d : BitVec 64) : (x + d) - d = x :=
+  BitVec.add_sub_cancel x d
 
 @[scoped grind =] theorem bv64_sub_cancel_delta {a₁ b₁ δ : BitVec 64} :
     (a₁ + δ) - (b₁ + δ) = a₁ - b₁ := by
-  bv_omega
+  wnf_omega
 
 @[scoped grind =] theorem bv64_sub16_ofNat {n : Nat} :
     BitVec.ofNat 64 (n + 16) - 16#64 = BitVec.ofNat 64 n := by
@@ -139,7 +137,7 @@ namespace DetTacticImpl
 
 open Lean Meta Elab Tactic PeelTacticImpl
 
-def monoLoop (hneIdent : TSyntax `ident) (recTerm : Term) : Nat → TacticM Unit
+private def monoLoop (hneIdent : TSyntax `ident) (recTerm : Term) : Nat → TacticM Unit
   | 0 => return ()
   | fuel + 1 => do
     if (← getGoals).isEmpty then return ()

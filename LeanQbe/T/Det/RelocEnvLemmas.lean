@@ -689,7 +689,7 @@ public theorem bv64_and_lowMask_add_dvd (x d : BitVec 64) {k : Nat} (hk : k ≤ 
   rcases hdvd with ⟨q, hq⟩
   rw [hq, Nat.add_mul_mod_self_left]
 
-public theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
+private theorem bv64_and_highAlign_add_lowMask (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
     (x &&& BitVec.ofNat 64 (u64MaxNat - (2 ^ k - 1))) +
       (x &&& BitVec.ofNat 64 (2 ^ k - 1)) = x := by
   have hlow_lt := two_pow_sub_one_lt_u64 hk

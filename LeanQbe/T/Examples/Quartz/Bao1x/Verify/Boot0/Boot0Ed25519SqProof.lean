@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0CryptoSymV2
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.Boot0Ed25519CodeProof
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Phase-2B Tier 2A: Formal Verification of `FieldElement2625::square_internal` (`0x6001_05d2`)
@@ -96,18 +97,6 @@ private theorem bv32_mul19_toNat {x : BitVec 32} (h : x.toNat < 2 ^ 27) :
   have h19 : (19#32 : BitVec 32).toNat = 19 := rfl
   rw [BitVec.toNat_mul, h19, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
 
-private theorem bv64_mul_zext_toNat (x y : BitVec 32) :
-    (x.zeroExtend 64 * y.zeroExtend 64).toNat = x.toNat * y.toNat := by
-  have hx : (x.zeroExtend 64).toNat = x.toNat := by
-    change (x.setWidth 64).toNat = x.toNat
-    rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))
-  have hy : (y.zeroExtend 64).toNat = y.toNat := by
-    change (y.setWidth 64).toNat = y.toNat
-    rw [BitVec.toNat_setWidth]; exact Nat.mod_eq_of_lt (Nat.lt_trans y.isLt (by decide))
-  have hLt : x.toNat * y.toNat < 2 ^ 64 :=
-    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt x.isLt y.isLt) (by decide)
-  rw [BitVec.toNat_mul, hx, hy, Nat.mod_eq_of_lt hLt]
-
 private theorem bv64_add_of {x y : BitVec 64} {nx ny mx my : Nat}
     (hx : x.toNat = nx ∧ nx < mx) (hy : y.toNat = ny ∧ ny < my) (hM : mx + my ≤ 2 ^ 64) :
     (x + y).toNat = nx + ny ∧ nx + ny < mx + my :=
@@ -130,58 +119,55 @@ private theorem mul_prod_27 {x y : Nat} (hx : x < 2 ^ 27) (hy : y < 2 ^ 27) :
 private theorem cmul_lt {c a m : Nat} (hc : 0 < c) (ha : a < m) : c * a < c * m :=
   Nat.mul_lt_mul_of_pos_left ha hc
 
+private theorem mul_scaled_toNat {fx fy x y : BitVec 32} {cx cy c : Nat}
+    (hfx : fx.toNat = cx * x.toNat) (hfy : fy.toNat = cy * y.toNat)
+    (hc : cx * cy = c) (hc0 : 0 < c)
+    (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
+    (fx.zeroExtend 64 * fy.zeroExtend 64).toNat = c * (x.toNat * y.toNat) ∧
+    c * (x.toNat * y.toNat) < c * 2 ^ 54 := by
+  have hLt : fx.toNat * fy.toNat < 2 ^ 64 :=
+    Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt fx.isLt fy.isLt) (by decide)
+  refine ⟨?_, cmul_lt hc0 (mul_prod_27 hx hy)⟩
+  rw [BitVec.toNat_mul, zext64_toNat_v2, zext64_toNat_v2, Nat.mod_eq_of_lt hLt, hfx, hfy, ← hc]
+  ac_rfl
+
+private theorem id1_toNat (x : BitVec 32) : x.toNat = 1 * x.toNat := (Nat.one_mul _).symm
+
 private theorem mul_00_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
-    (x.zeroExtend 64 * y.zeroExtend 64).toNat = x.toNat * y.toNat ∧
-    x.toNat * y.toNat < 2 ^ 54 :=
-  ⟨bv64_mul_zext_toNat x y, mul_prod_27 hx hy⟩
+    (x.zeroExtend 64 * y.zeroExtend 64).toNat = x.toNat * y.toNat ∧ x.toNat * y.toNat < 2 ^ 54 := by
+  simpa only [Nat.one_mul] using mul_scaled_toNat (id1_toNat x) (id1_toNat y) rfl (by decide) hx hy
 
 private theorem mul_0s_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     (x.zeroExtend 64 * (y <<< 1).zeroExtend 64).toNat = 2 * (x.toNat * y.toNat) ∧
     2 * (x.toNat * y.toNat) < 2 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_shl1_toNat (by omega)]; ac_rfl,
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (id1_toNat x) (bv32_shl1_toNat (by omega)) (c := 2) rfl (by decide) hx hy
 private theorem mul_s0_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     ((x <<< 1).zeroExtend 64 * y.zeroExtend 64).toNat = 2 * (x.toNat * y.toNat) ∧
     2 * (x.toNat * y.toNat) < 2 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_shl1_toNat (by omega), Nat.mul_assoc],
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (bv32_shl1_toNat (by omega)) (id1_toNat y) (c := 2) rfl (by decide) hx hy
 private theorem mul_ss_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     ((x <<< 1).zeroExtend 64 * (y <<< 1).zeroExtend 64).toNat = 4 * (x.toNat * y.toNat) ∧
     4 * (x.toNat * y.toNat) < 4 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_shl1_toNat (by omega), bv32_shl1_toNat (by omega)]
-      calc 2 * x.toNat * (2 * y.toNat) = (2 * 2) * (x.toNat * y.toNat) := by ac_rfl
-        _ = 4 * (x.toNat * y.toNat) := rfl,
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (bv32_shl1_toNat (by omega)) (bv32_shl1_toNat (by omega)) (c := 4) rfl
+    (by decide) hx hy
 private theorem mul_m0_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     ((x * 19#32).zeroExtend 64 * y.zeroExtend 64).toNat = 19 * (x.toNat * y.toNat) ∧
     19 * (x.toNat * y.toNat) < 19 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_mul19_toNat hx, Nat.mul_assoc],
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (bv32_mul19_toNat hx) (id1_toNat y) (c := 19) rfl (by decide) hx hy
 private theorem mul_0m_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     (x.zeroExtend 64 * (y * 19#32).zeroExtend 64).toNat = 19 * (x.toNat * y.toNat) ∧
     19 * (x.toNat * y.toNat) < 19 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_mul19_toNat hy]; ac_rfl,
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (id1_toNat x) (bv32_mul19_toNat hy) (c := 19) rfl (by decide) hx hy
 private theorem mul_ms_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     ((x * 19#32).zeroExtend 64 * (y <<< 1).zeroExtend 64).toNat = 38 * (x.toNat * y.toNat) ∧
     38 * (x.toNat * y.toNat) < 38 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_mul19_toNat hx, bv32_shl1_toNat (by omega)]
-      calc 19 * x.toNat * (2 * y.toNat) = (19 * 2) * (x.toNat * y.toNat) := by ac_rfl
-        _ = 38 * (x.toNat * y.toNat) := rfl,
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
-
+  mul_scaled_toNat (bv32_mul19_toNat hx) (bv32_shl1_toNat (by omega)) (c := 38) rfl
+    (by decide) hx hy
 private theorem mul_sm_toNat {x y : BitVec 32} (hx : x.toNat < 2 ^ 27) (hy : y.toNat < 2 ^ 27) :
     ((x <<< 1).zeroExtend 64 * (y * 19#32).zeroExtend 64).toNat = 38 * (x.toNat * y.toNat) ∧
     38 * (x.toNat * y.toNat) < 38 * 2 ^ 54 :=
-  ⟨by rw [bv64_mul_zext_toNat, bv32_shl1_toNat (by omega), bv32_mul19_toNat hy]
-      calc 2 * x.toNat * (19 * y.toNat) = (2 * 19) * (x.toNat * y.toNat) := by ac_rfl
-        _ = 38 * (x.toNat * y.toNat) := rfl,
-   cmul_lt (by decide) (mul_prod_27 hx hy)⟩
+  mul_scaled_toNat (bv32_shl1_toNat (by omega)) (bv32_mul19_toNat hy) (c := 38) rfl
+    (by decide) hx hy
 
 private theorem mul_ee {x y : Nat} (hx : x < 2 ^ 26) (hy : y < 2 ^ 26) : x * y < 2 ^ 52 :=
   Nat.lt_of_lt_of_le (Nat.mul_lt_mul_of_lt_of_lt hx hy) (by decide)
@@ -396,7 +382,7 @@ private theorem sum10_sq_group (t0 t1 t2 t3 t4 t5 t6 t7 t8 t9 : Nat) :
 /-- **Pure Algebraic Soundness of `dalekSqInternalSpec` (`<= std3`, zero 255-bit `omega`):**
 For ALL 10-limb inputs with `∀ i, (a i).toNat < 2 ^ 27`, proves exact `mod p25519` squaring
 congruence and `< 2 ^ 63` output limb bounds. -/
-theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
+private theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
     (hBnd : ∀ i : Fin 10, (a i).toNat < 2 ^ 27) :
     fe2625Val64 (dalekSqInternalSpec a) % p25519 = (fe2625Val a * fe2625Val a) % p25519 ∧
     ∀ i : Fin 10, (dalekSqInternalSpec a i).toNat < 2 ^ 63 := by
@@ -433,6 +419,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (dalekSqInternalSpec a ⟨8, by decide⟩).toNat * 2 ^ feShift ⟨8, by decide⟩ +
       (dalekSqInternalSpec a ⟨9, by decide⟩).toNat * 2 ^ feShift ⟨9, by decide⟩ := by
     unfold fe2625Val64; dsimp only [feShift]; rw [Nat.pow_zero, Nat.mul_one]
+  have finG : ∀ {L S D s : Nat}, ModP L (S * s) → D = S → ModP L (D * s) :=
+    fun hm hD => by rwa [← hD] at hm
   have g0 : ModP (t0*t0 + (t1*t9 + t9*t1) + (t2*t8 + t8*t2) + (t3*t7 + t7*t3) +
       (t4*t6 + t6*t4) + t5*t5)
       ((dalekSqInternalSpec a ⟨0, by decide⟩).toNat * 2 ^ feShift ⟨0, by decide⟩) := by
@@ -442,11 +430,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n3 n7 76 ⟨3, by decide⟩ ⟨7, by decide⟩ ⟨0, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n4 n6 38 ⟨4, by decide⟩ ⟨6, by decide⟩ ⟨0, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n5 38 ⟨5, by decide⟩ ⟨0, by decide⟩ rfl rfl)
-    have hCoef : 1 * (n0 * n0) + 76 * (n1 * n9) + 38 * (n2 * n8) + 76 * (n3 * n7) +
-        38 * (n4 * n6) + 38 * (n5 * n5) = (dalekSqInternalSpec a ⟨0, by decide⟩).toNat := by
-      rw [hL0]; simp only [Nat.mul_add, mul2_19, mul2_38, Nat.one_mul]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL0]; simp only [Nat.mul_add, mul2_19, mul2_38, Nat.one_mul]; ac_rfl)
   have g1 : ModP ((t0*t1 + t1*t0) + (t2*t9 + t9*t2) + (t3*t8 + t8*t3) + (t4*t7 + t7*t4) +
       (t5*t6 + t6*t5))
       ((dalekSqInternalSpec a ⟨1, by decide⟩).toNat * 2 ^ feShift ⟨1, by decide⟩) := by
@@ -455,11 +440,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n3 n8 38 ⟨3, by decide⟩ ⟨8, by decide⟩ ⟨1, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n4 n7 38 ⟨4, by decide⟩ ⟨7, by decide⟩ ⟨1, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n5 n6 38 ⟨5, by decide⟩ ⟨6, by decide⟩ ⟨1, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n1) + 38 * (n2 * n9) + 38 * (n3 * n8) + 38 * (n4 * n7) +
-        38 * (n5 * n6) = (dalekSqInternalSpec a ⟨1, by decide⟩).toNat := by
-      rw [hL1]; simp only [Nat.mul_add, mul2_19]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL1]; simp only [Nat.mul_add, mul2_19]; ac_rfl)
   have g2 : ModP ((t0*t2 + t2*t0) + t1*t1 + (t3*t9 + t9*t3) + (t4*t8 + t8*t4) +
       (t5*t7 + t7*t5) + t6*t6)
       ((dalekSqInternalSpec a ⟨2, by decide⟩).toNat * 2 ^ feShift ⟨2, by decide⟩) := by
@@ -469,11 +451,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n4 n8 38 ⟨4, by decide⟩ ⟨8, by decide⟩ ⟨2, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n5 n7 76 ⟨5, by decide⟩ ⟨7, by decide⟩ ⟨2, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n6 19 ⟨6, by decide⟩ ⟨2, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n2) + 2 * (n1 * n1) + 76 * (n3 * n9) + 38 * (n4 * n8) +
-        76 * (n5 * n7) + 19 * (n6 * n6) = (dalekSqInternalSpec a ⟨2, by decide⟩).toNat := by
-      rw [hL2]; simp only [Nat.mul_add, mul2_38]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL2]; simp only [Nat.mul_add, mul2_38]; ac_rfl)
   have g3 : ModP ((t0*t3 + t3*t0) + (t1*t2 + t2*t1) + (t4*t9 + t9*t4) + (t5*t8 + t8*t5) +
       (t6*t7 + t7*t6))
       ((dalekSqInternalSpec a ⟨3, by decide⟩).toNat * 2 ^ feShift ⟨3, by decide⟩) := by
@@ -482,11 +461,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n4 n9 38 ⟨4, by decide⟩ ⟨9, by decide⟩ ⟨3, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n5 n8 38 ⟨5, by decide⟩ ⟨8, by decide⟩ ⟨3, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n6 n7 38 ⟨6, by decide⟩ ⟨7, by decide⟩ ⟨3, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n3) + 2 * (n1 * n2) + 38 * (n4 * n9) + 38 * (n5 * n8) +
-        38 * (n6 * n7) = (dalekSqInternalSpec a ⟨3, by decide⟩).toNat := by
-      rw [hL3]; simp only [Nat.mul_add, mul2_19]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL3]; simp only [Nat.mul_add, mul2_19]; ac_rfl)
   have g4 : ModP ((t0*t4 + t4*t0) + (t1*t3 + t3*t1) + t2*t2 + (t5*t9 + t9*t5) +
       (t6*t8 + t8*t6) + t7*t7)
       ((dalekSqInternalSpec a ⟨4, by decide⟩).toNat * 2 ^ feShift ⟨4, by decide⟩) := by
@@ -496,11 +472,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n5 n9 76 ⟨5, by decide⟩ ⟨9, by decide⟩ ⟨4, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n6 n8 38 ⟨6, by decide⟩ ⟨8, by decide⟩ ⟨4, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n7 38 ⟨7, by decide⟩ ⟨4, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n4) + 4 * (n1 * n3) + 1 * (n2 * n2) + 76 * (n5 * n9) +
-        38 * (n6 * n8) + 38 * (n7 * n7) = (dalekSqInternalSpec a ⟨4, by decide⟩).toNat := by
-      rw [hL4]; simp only [Nat.mul_add, mul2_19, mul2_38, Nat.one_mul]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL4]; simp only [Nat.mul_add, mul2_19, mul2_38, Nat.one_mul]; ac_rfl)
   have g5 : ModP ((t0*t5 + t5*t0) + (t1*t4 + t4*t1) + (t2*t3 + t3*t2) + (t6*t9 + t9*t6) +
       (t7*t8 + t8*t7))
       ((dalekSqInternalSpec a ⟨5, by decide⟩).toNat * 2 ^ feShift ⟨5, by decide⟩) := by
@@ -509,11 +482,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n2 n3 2 ⟨2, by decide⟩ ⟨3, by decide⟩ ⟨5, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n6 n9 38 ⟨6, by decide⟩ ⟨9, by decide⟩ ⟨5, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n7 n8 38 ⟨7, by decide⟩ ⟨8, by decide⟩ ⟨5, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n5) + 2 * (n1 * n4) + 2 * (n2 * n3) + 38 * (n6 * n9) +
-        38 * (n7 * n8) = (dalekSqInternalSpec a ⟨5, by decide⟩).toNat := by
-      rw [hL5]; simp only [mul2_19]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL5]; simp only [mul2_19]; ac_rfl)
   have g6 : ModP ((t0*t6 + t6*t0) + (t1*t5 + t5*t1) + (t2*t4 + t4*t2) + t3*t3 +
       (t7*t9 + t9*t7) + t8*t8)
       ((dalekSqInternalSpec a ⟨6, by decide⟩).toNat * 2 ^ feShift ⟨6, by decide⟩) := by
@@ -523,11 +493,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (feDiag_mul_mod n3 2 ⟨3, by decide⟩ ⟨6, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n7 n9 76 ⟨7, by decide⟩ ⟨9, by decide⟩ ⟨6, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n8 19 ⟨8, by decide⟩ ⟨6, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n6) + 4 * (n1 * n5) + 2 * (n2 * n4) + 2 * (n3 * n3) +
-        76 * (n7 * n9) + 19 * (n8 * n8) = (dalekSqInternalSpec a ⟨6, by decide⟩).toNat := by
-      rw [hL6]; simp only [mul2_38]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL6]; simp only [mul2_38]; ac_rfl)
   have g7 : ModP ((t0*t7 + t7*t0) + (t1*t6 + t6*t1) + (t2*t5 + t5*t2) + (t3*t4 + t4*t3) +
       (t8*t9 + t9*t8))
       ((dalekSqInternalSpec a ⟨7, by decide⟩).toNat * 2 ^ feShift ⟨7, by decide⟩) := by
@@ -536,11 +503,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n2 n5 2 ⟨2, by decide⟩ ⟨5, by decide⟩ ⟨7, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n3 n4 2 ⟨3, by decide⟩ ⟨4, by decide⟩ ⟨7, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n8 n9 38 ⟨8, by decide⟩ ⟨9, by decide⟩ ⟨7, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n7) + 2 * (n1 * n6) + 2 * (n2 * n5) + 2 * (n3 * n4) +
-        38 * (n8 * n9) = (dalekSqInternalSpec a ⟨7, by decide⟩).toNat := by
-      rw [hL7]; simp only [mul2_19]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL7]; simp only [mul2_19]; ac_rfl)
   have g8 : ModP ((t0*t8 + t8*t0) + (t1*t7 + t7*t1) + (t2*t6 + t6*t2) + (t3*t5 + t5*t3) +
       t4*t4 + t9*t9)
       ((dalekSqInternalSpec a ⟨8, by decide⟩).toNat * 2 ^ feShift ⟨8, by decide⟩) := by
@@ -550,11 +514,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n3 n5 4 ⟨3, by decide⟩ ⟨5, by decide⟩ ⟨8, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n4 1 ⟨4, by decide⟩ ⟨8, by decide⟩ rfl rfl)).add
       (feDiag_mul_mod n9 38 ⟨9, by decide⟩ ⟨8, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n8) + 4 * (n1 * n7) + 2 * (n2 * n6) + 4 * (n3 * n5) +
-        1 * (n4 * n4) + 38 * (n9 * n9) = (dalekSqInternalSpec a ⟨8, by decide⟩).toNat := by
-      rw [hL8]; simp only [mul2_19, Nat.one_mul]
-      dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL8]; simp only [mul2_19, Nat.one_mul]; ac_rfl)
   have g9 : ModP ((t0*t9 + t9*t0) + (t1*t8 + t8*t1) + (t2*t7 + t7*t2) + (t3*t6 + t6*t3) +
       (t4*t5 + t5*t4))
       ((dalekSqInternalSpec a ⟨9, by decide⟩).toNat * 2 ^ feShift ⟨9, by decide⟩) := by
@@ -563,10 +524,8 @@ theorem dalekSqInternalSpec_mod_p25519 (a : Fin 10 → BitVec 32)
       (fePair_mul_mod n2 n7 2 ⟨2, by decide⟩ ⟨7, by decide⟩ ⟨9, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n3 n6 2 ⟨3, by decide⟩ ⟨6, by decide⟩ ⟨9, by decide⟩ rfl rfl)).add
       (fePair_mul_mod n4 n5 2 ⟨4, by decide⟩ ⟨5, by decide⟩ ⟨9, by decide⟩ rfl rfl)
-    have hCoef : 2 * (n0 * n9) + 2 * (n1 * n8) + 2 * (n2 * n7) + 2 * (n3 * n6) +
-        2 * (n4 * n5) = (dalekSqInternalSpec a ⟨9, by decide⟩).toNat := by
-      rw [hL9]; dsimp only [n0, n1, n2, n3, n4, n5, n6, n7, n8, n9]; ac_rfl
-    simp only [← Nat.add_mul] at m; rwa [hCoef] at m
+    simp only [← Nat.add_mul] at m
+    exact finG m (by rw [hL9]; ac_rfl)
   have hAll := ((((((((g0.add g1).add g2).add g3).add g4).add g5).add g6).add g7).add g8).add g9
   unfold ModP at hAll
   rw [← sum10_sq_group, ← hVal, ← hVal64] at hAll
@@ -733,7 +692,7 @@ private theorem u64_carry_r (x y : BitVec 64) :
       BitVec.add_assoc, BitVec.add_comm (-u64Hi y), ← BitVec.add_assoc]
 
 private theorem bv32_sub_add_assoc (a b c : BitVec 32) : (a - b) + c = (a + c) - b := by
-  rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg]; ac_rfl
+  wnf_omega
 
 private theorem bv32_add_sub_assoc (a b c : BitVec 32) : a + (b - c) = (a + b) - c := by
   rw [BitVec.sub_eq_add_neg, BitVec.sub_eq_add_neg, BitVec.add_assoc]
@@ -747,19 +706,17 @@ private theorem bv32_sub_eq_of_eq_add {a b c : BitVec 32} (h : a = c + b) : a - 
 
 private theorem u64_sum2_hi_a (x y : BitVec 64) :
     (u64Hi (x + y) - u64Hi x - u64Hi y) + (u64Hi y + u64Hi x) = u64Hi (x + y) := by
-  simp only [bv32_sub_add_assoc, bv32_sub_sub_add]
-  apply bv32_sub_eq_of_eq_add; ac_rfl
+  generalize u64Hi (x + y) = c, u64Hi x = a, u64Hi y = b; wnf_omega
 
 private theorem u64_sum2_hi_b (x y : BitVec 64) :
     (u64Hi x + u64Hi y) + (u64Hi (x + y) - u64Hi x - u64Hi y) = u64Hi (x + y) := by
-  simp only [bv32_add_sub_assoc, bv32_sub_sub_add]
-  apply bv32_sub_eq_of_eq_add; ac_rfl
+  generalize u64Hi (x + y) = c, u64Hi x = a, u64Hi y = b; wnf_omega
 
 private theorem u64_sum3_hi_a (x y z : BitVec 64) :
     ((u64Hi (x + y) - u64Hi x - u64Hi y) + ((u64Hi x + u64Hi y) + u64Hi z)) +
     (u64Hi ((x + y) + z) - u64Hi (x + y) - u64Hi z) = u64Hi ((x + y) + z) := by
-  simp only [bv32_sub_add_assoc, bv32_add_sub_assoc, bv32_sub_sub_add]
-  apply bv32_sub_eq_of_eq_add; ac_rfl
+  rw [← BitVec.add_assoc _ (u64Hi x + u64Hi y), BitVec.add_comm (u64Hi x) (u64Hi y),
+      u64_sum2_hi_a, u64_sum2_hi_b]
 
 /-! ## 3. Reflective 579-Instruction Machine-Code Execution (`cryptoSymRunV2`) -/
 
@@ -1398,13 +1355,6 @@ theorem bao1xBoot0_fe2625_square_mod_p25519 (env : MmioEnv 32)
 end
 
 /-! ## 5. Strictly `<= std3` Axiom Guards -/
-
-/--
-info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.dalekSqInternalSpec_mod_p25519'
-depends on axioms: [propext, Classical.choice, Quot.sound]
--/
-#guard_msgs (whitespace := lax) in
-#print axioms dalekSqInternalSpec_mod_p25519
 
 /--
 info: 'LeanQbe.T.Examples.Quartz.Bao1x.Verify.Boot0.bao1xBoot0_fe2625_square_internal_correct'

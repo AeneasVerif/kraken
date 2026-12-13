@@ -414,7 +414,7 @@ private theorem ite_beq_zero_shift (b1 b2 off : BitVec 64) (hne : b1 + off ≠ 0
   rw [ite_eq_right (fun hc => absurd (beq_iff_eq.mp hc) hne)]
   exact bv64_shift_add b1 b2 off
 
-public theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
+private theorem relocVal_rel {cfg : RelocCfg} {ρ₁ ρ₂ ρm : Placement}
     (hV₁ : ValidPlacement cfg ρ₁) (hTotm : TotalFit cfg ρm)
     (hsz1m : ∀ r < cfg.numRegions, ρ₁.size r = ρm.size r)
     (hcode : ρm.code = ρ₁.code)

@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Det.RelocLockstepRo
 import LeanQbe.T.Det.Reloc
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Non-Vacuous `RoCodeRel` & `StackAllocStepOk` Constructors (`RelocLockstepRoArena`)
@@ -485,10 +486,10 @@ private theorem nextGuestSp_delta_eq {sp₁ sp₂ size sp₁' sp₂' : Nat} {p�
   have hbv2 : BitVec.ofNat 64 (((16 * b - size) / 16) * 16) + k = BitVec.ofNat 64 (16 * b) := by
     rw [← BitVec.ofNat_add, heq2]
   have hp1' : BitVec.ofNat 64 (((16 * a - size) / 16) * 16) = BitVec.ofNat 64 (16 * a) - k := by
-    rw [← hbv1]; bv_omega
+    rw [← hbv1, BitVec.add_sub_cancel]
   have hp2' : BitVec.ofNat 64 (((16 * b - size) / 16) * 16) = BitVec.ofNat 64 (16 * b) - k := by
-    rw [← hbv2]; bv_omega
-  rw [hp1', hp2']; bv_omega
+    rw [← hbv2, BitVec.add_sub_cancel]
+  rw [hp1', hp2']; wnf_omega
 
 private theorem validPlacement_pushStack {cfg : RelocCfg} {ρ : Placement}
     {spLo sp size sp' : Nat} {p : BitVec 64}
@@ -672,7 +673,7 @@ theorem StackAllocStepOk.ofStackArena {rc : RoRelocCfg} {sigs : SigLookup} {fnSi
         have hq2' : p₁ + BitVec.ofNat 64 off + (BitVec.ofNat 64 sp₂ - BitVec.ofNat 64 sp₁) =
             BitVec.ofNat 64 (sp₂' + off) := by
           have hd := nextGuestSp_delta_eq harena.align₁ harena.align₂ hsp1 hsp2
-          rw [← hd, rp2, BitVec.ofNat_add]; bv_omega
+          rw [← hd, rp2, BitVec.ofNat_add]; wnf_omega
         rw [hq2'] at hq2
         exact absurd (hinOld₂ h2L hq2) (harena.disjReg₂ r₂ h2L (sp₂' + off) (by omega) (by omega))
       · exact ⟨by omega, by omega⟩
