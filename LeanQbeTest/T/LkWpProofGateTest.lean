@@ -59,8 +59,9 @@ Arch-isolated (`0` X64 / Arm64 imports, `<= std3`, `0` hardcoded personal paths)
 1. **Architecture-isolation guard** (`0` `Kraken.X64`/`Kraken.AArch64`/`Amd64`/`Arm64` imports).
 2. **Dynamic sysroot + live `<lean/lean.h>` v4.37.0 C11/C++17 ABI & `libleanshared` oracle**:
    static-asserts `lk_proof_gate.h` layouts against `<lean/lean.h>` and executes the
-   `PrintC`-compiled 64-fn `lkWpHookMod` directly on live persistent (`m_rc == 0`) `lean_object*`
-   `Name`, `ConstantInfo`, and `False.elim (fvar x)` `Expr`s, asserting zero refcount mutation.
+   `PrintC`-compiled 71-fn `lkWpHookMod` directly on live persistent (`m_rc == 0`) `lean_object*`
+   `Environment`, `Name`, `ConstantInfo`, `QuotVal`, and `False.elim (fvar x)` `Expr`s, asserting
+   zero refcount mutation.
 3. **`WpTrigger` pure witnesses**: `runSafeLqb0Wp` & `evalWpLqb0` agreement on `progCopyXor`.
 4. **Closed C0 proof-gate & `Wp` dispatch test suite (`lkWpTestMod`)**:
    - Exact `std3` axiom whitelist (`propext`, `Quot.sound`, `Classical.choice`) vs hostile
@@ -165,6 +166,7 @@ private def lkWpAbiOracleSrc : String :=
   "#include \"c0_growable_alloc.h\"\n" ++
   "#include \"lk_proof_gate.h\"\n" ++
   "uint32_t lk_ro_name_is_std3_axiom(uint64_t nm_o);\n" ++
+  "uint32_t lk_ro_name_is_std_quot(uint64_t nm_o);\n" ++
   "uint32_t lk_ro_cinfo_is_safe_decl(uint64_t ci_o);\n" ++
   "uint32_t lk_ro_check_expr_std3(uint64_t env, uint64_t proof_o, LkProofGateScratch *sc);\n" ++
   "#ifdef __cplusplus\n" ++
@@ -212,6 +214,55 @@ private def lkWpAbiOracleSrc : String :=
   "  lean_ctor_set(ci, 0, av);\n" ++
   "  lean_mark_persistent(ci);\n" ++
   "  return ci;\n" ++
+  "}\n" ++
+  "static lean_object *mk_quot_ci(lean_object *nm, uint8_t kind) {\n" ++
+  "  lean_object *qv = lean_alloc_ctor(0, 1, 1);\n" ++
+  "  lean_ctor_set(qv, 0, mk_cval(nm));\n" ++
+  "  lean_ctor_set_uint8(qv, sizeof(void *) * 1, kind);\n" ++
+  "  lean_object *ci = lean_alloc_ctor(LK_CINFO_QUOT, 1, 0);\n" ++
+  "  lean_ctor_set(ci, 0, qv);\n" ++
+  "  lean_mark_persistent(ci);\n" ++
+  "  return ci;\n" ++
+  "}\n" ++
+  "static lean_object *mk_defn_ci(lean_object *nm, uint8_t safety) {\n" ++
+  "  lean_object *ty = lean_alloc_ctor(LK_H_EXPR_SORT, 1, 8);\n" ++
+  "  lean_ctor_set(ty, 0, lean_box(0));\n" ++
+  "  lean_ctor_set_uint64(ty, sizeof(void *) * 1, 0ULL);\n" ++
+  "  lean_object *dv = lean_alloc_ctor(0, 4, 1);\n" ++
+  "  lean_ctor_set(dv, 0, mk_cval(nm));\n" ++
+  "  lean_ctor_set(dv, 1, ty);\n" ++
+  "  lean_ctor_set(dv, 2, lean_box(0));\n" ++
+  "  lean_ctor_set(dv, 3, lean_box(0));\n" ++
+  "  lean_ctor_set_uint8(dv, sizeof(void *) * 4, safety);\n" ++
+  "  lean_object *ci = lean_alloc_ctor(LK_CINFO_DEFN, 1, 0);\n" ++
+  "  lean_ctor_set(ci, 0, dv);\n" ++
+  "  lean_mark_persistent(ci);\n" ++
+  "  return ci;\n" ++
+  "}\n" ++
+  "static lean_object *mk_ctrie_leaf(lean_object *nm, lean_object *ci) {\n" ++
+  "  lean_object *lf = lean_alloc_ctor(LK_H_CTRIE_LEAF, 2, 0);\n" ++
+  "  lean_ctor_set(lf, 0, nm); lean_ctor_set(lf, 1, ci);\n" ++
+  "  return lf;\n" ++
+  "}\n" ++
+  "static lean_object *mk_ctrie_inner(lean_object *pre, lean_object **ch, size_t n) {\n" ++
+  "  lean_object *arr = lean_alloc_array(n, n);\n" ++
+  "  for (size_t i = 0; i < n; i++) lean_array_set_core(arr, i, ch[i]);\n" ++
+  "  lean_object *tr = lean_alloc_ctor(LK_H_CTRIE_INNER, 2, 0);\n" ++
+  "  lean_ctor_set(tr, 0, pre); lean_ctor_set(tr, 1, arr);\n" ++
+  "  return tr;\n" ++
+  "}\n" ++
+  "static lean_object *mk_env(lean_object **root_ch, size_t n) {\n" ++
+  "  lean_object *tr_in = mk_ctrie_inner(lean_box(0), root_ch, n);\n" ++
+  "  lean_object *tree = lean_alloc_ctor(LK_H_ITREE_MOD, 2, 0);\n" ++
+  "  lean_ctor_set(tree, 0, lean_box(0)); lean_ctor_set(tree, 1, tr_in);\n" ++
+  "  lean_object *ic = lean_alloc_ctor(0, 2, 0);\n" ++
+  "  lean_ctor_set(ic, 0, lean_box(0)); lean_ctor_set(ic, 1, tree);\n" ++
+  "  lean_object *cm = lean_alloc_ctor(0, 2, 0);\n" ++
+  "  lean_ctor_set(cm, 0, ic); lean_ctor_set(cm, 1, lean_box(0));\n" ++
+  "  lean_object *env = lean_alloc_ctor(0, 1, 0);\n" ++
+  "  lean_ctor_set(env, 0, cm);\n" ++
+  "  lean_mark_persistent(env);\n" ++
+  "  return env;\n" ++
   "}\n\n" ++
   "int main(void) {\n" ++
   "  lean_initialize_runtime_module();\n" ++
@@ -239,19 +290,60 @@ private def lkWpAbiOracleSrc : String :=
   "  if (lk_ro_name_is_std3_axiom((uint64_t)(uintptr_t)lean_box(0)) != 0u) return 11;\n" ++
   "  if (n_propext->m_rc != 0 || n_qsound->m_rc != 0 || n_choice->m_rc != 0 ||\n" ++
   "      n_sorry->m_rc != 0 || n_redb->m_rc != 0 || n_trust->m_rc != 0) return 12;\n" ++
-  "  /* 2. ConstantInfo safety gate on live persistent objects */\n" ++
+  "  /* 2. ConstantInfo safety gate & Quot whitelist on live persistent objects */\n" ++
+  "  lean_object *n_quot = mk_name1(\"Quot\", 12ULL);\n" ++
+  "  lean_object *n_qmk = mk_name2(\"Quot\", \"mk\", 31ULL);\n" ++
+  "  lean_object *n_qlift = mk_name2(\"Quot\", \"lift\", 32ULL);\n" ++
+  "  lean_object *n_qind = mk_name2(\"Quot\", \"ind\", 33ULL);\n" ++
+  "  lean_object *n_badquot = mk_name1(\"BadQuot\", 15ULL);\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_quot) != 1u) return 30;\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_qmk) != 1u) return 31;\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_qlift) != 1u) return 32;\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_qind) != 1u) return 33;\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_badquot) != 0u) return 34;\n" ++
+  "  if (lk_ro_name_is_std_quot((uint64_t)(uintptr_t)n_qsound) != 0u) return 35;\n" ++
   "  lean_object *ci_prop = mk_ax_ci(n_propext, 0);\n" ++
   "  lean_object *ci_uprop = mk_ax_ci(n_propext, 1);\n" ++
   "  lean_object *ci_sorry = mk_ax_ci(n_sorry, 0);\n" ++
+  "  lean_object *ci_quot = mk_quot_ci(n_quot, LK_QUOT_KIND_TYPE);\n" ++
+  "  lean_object *ci_quot_badk = mk_quot_ci(n_quot, LK_QUOT_KIND_CTOR);\n" ++
+  "  lean_object *ci_badquot = mk_quot_ci(n_badquot, LK_QUOT_KIND_TYPE);\n" ++
   "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_prop) != 1u) return 13;\n" ++
   "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_uprop) != 0u) return 14;\n" ++
   "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_sorry) != 0u) return 15;\n" ++
-  "  if (ci_prop->m_rc != 0 || ci_sorry->m_rc != 0) return 16;\n" ++
-  "  /* 3. Live persistent False.elim (fvar x) defense-in-depth rejection */\n" ++
-  "  lean_object *n_fe = mk_name2(\"False\", \"elim\", 21ULL);\n" ++
+  "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_quot) != 1u) return 36;\n" ++
+  "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_quot_badk) != 0u) return 37;\n" ++
+  "  if (lk_ro_cinfo_is_safe_decl((uint64_t)(uintptr_t)ci_badquot) != 0u) return 38;\n" ++
+  "  if (ci_prop->m_rc != 0 || ci_sorry->m_rc != 0 || ci_quot->m_rc != 0) return 16;\n" ++
+  "  /* 3. Non-vacuous live persistent env + False.elim (fvar x) & BadQuot & child-mask */\n" ++
+  "  lean_object *n_false = mk_name1(\"False\", 20ULL);\n" ++
+  "  lean_object *n_fe = lean_alloc_ctor(LK_H_NAME_STR, 2, 8);\n" ++
+  "  lean_ctor_set(n_fe, 0, n_false);\n" ++
+  "  lean_ctor_set(n_fe, 1, lean_mk_string(\"elim\"));\n" ++
+  "  lean_ctor_set_uint64(n_fe, sizeof(void *) * 2, 21ULL);\n" ++
+  "  lean_mark_persistent(n_fe);\n" ++
+  "  lean_object *ci_fe = mk_defn_ci(n_fe, LK_DEF_SAFETY_SAFE);\n" ++
+  "  lean_object *sub_f[1] = { mk_ctrie_leaf(n_fe, ci_fe) };\n" ++
+  "  lean_object *root_ch[4] = {\n" ++
+  "    mk_ctrie_leaf(n_propext, ci_prop),\n" ++
+  "    mk_ctrie_leaf(n_quot, ci_quot),\n" ++
+  "    mk_ctrie_leaf(n_badquot, ci_badquot),\n" ++
+  "    mk_ctrie_inner(n_false, sub_f, 1)\n" ++
+  "  };\n" ++
+  "  lean_object *env = mk_env(root_ch, 4);\n" ++
+  "  uint64_t env_u = (uint64_t)(uintptr_t)env;\n" ++
   "  lean_object *e_fe = lean_alloc_ctor(LK_H_EXPR_CONST, 2, 8);\n" ++
   "  lean_ctor_set(e_fe, 0, n_fe); lean_ctor_set(e_fe, 1, lean_box(0));\n" ++
   "  lean_ctor_set_uint64(e_fe, sizeof(void *) * 2, 0ULL);\n" ++
+  "  lean_mark_persistent(e_fe);\n" ++
+  "  lean_object *e_quot = lean_alloc_ctor(LK_H_EXPR_CONST, 2, 8);\n" ++
+  "  lean_ctor_set(e_quot, 0, n_quot); lean_ctor_set(e_quot, 1, lean_box(0));\n" ++
+  "  lean_ctor_set_uint64(e_quot, sizeof(void *) * 2, 0ULL);\n" ++
+  "  lean_mark_persistent(e_quot);\n" ++
+  "  lean_object *e_badq = lean_alloc_ctor(LK_H_EXPR_CONST, 2, 8);\n" ++
+  "  lean_ctor_set(e_badq, 0, n_badquot); lean_ctor_set(e_badq, 1, lean_box(0));\n" ++
+  "  lean_ctor_set_uint64(e_badq, sizeof(void *) * 2, 0ULL);\n" ++
+  "  lean_mark_persistent(e_badq);\n" ++
   "  lean_object *e_fv_honest = lean_alloc_ctor(LK_H_EXPR_FVAR, 1, 8);\n" ++
   "  lean_ctor_set(e_fv_honest, 0, mk_name1(\"x\", 22ULL));\n" ++
   "  lean_ctor_set_uint64(e_fv_honest, sizeof(void *) * 1, (1ULL << 40));\n" ++
@@ -266,16 +358,33 @@ private def lkWpAbiOracleSrc : String :=
   "  lean_ctor_set(e_app_corrupt, 0, e_fe); lean_ctor_set(e_app_corrupt, 1, e_fv_corrupt);\n" ++
   "  lean_ctor_set_uint64(e_app_corrupt, sizeof(void *) * 2, 0ULL);\n" ++
   "  lean_mark_persistent(e_app_corrupt);\n" ++
+  "  lean_object *e_sort_dirty = lean_alloc_ctor(LK_H_EXPR_SORT, 1, 8);\n" ++
+  "  lean_ctor_set(e_sort_dirty, 0, lean_box(0));\n" ++
+  "  lean_ctor_set_uint64(e_sort_dirty, sizeof(void *) * 1, (1ULL << 43));\n" ++
+  "  lean_object *e_app_dirty_child = lean_alloc_ctor(LK_H_EXPR_APP, 2, 8);\n" ++
+  "  lean_ctor_set(e_app_dirty_child, 0, e_fe);\n" ++
+  "  lean_ctor_set(e_app_dirty_child, 1, e_sort_dirty);\n" ++
+  "  lean_ctor_set_uint64(e_app_dirty_child, sizeof(void *) * 2, 0ULL);\n" ++
+  "  lean_mark_persistent(e_app_dirty_child);\n" ++
   "  uint64_t stk[32], vis[32], pairs[128];\n" ++
   "  LkProofGateScratch pg;\n" ++
   "  memset(&pg, 0, sizeof(pg));\n" ++
   "  pg.expr_stk = stk; pg.expr_cap = 32ULL;\n" ++
   "  pg.vis_buf = vis; pg.vis_cap = 32ULL; pg.max_steps = 256ULL;\n" ++
   "  pg.wl.pairs = pairs; pg.wl.cap_pairs = 64ULL; pg.wl.max_steps = 256ULL;\n" ++
-  "  if (lk_ro_check_expr_std3(0ULL, (uint64_t)(uintptr_t)e_app_honest, &pg) != 0u) return 17;\n" ++
-  "  if (lk_ro_check_expr_std3(0ULL, (uint64_t)(uintptr_t)e_app_corrupt, &pg) != 0u)\n" ++
+  "  /* Positive checks prove env is live & non-vacuous! */\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_fe, &pg) != 1u) return 40;\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_quot, &pg) != 1u) return 41;\n" ++
+  "  /* Negative checks genuinely exercise proof_o & DFS on live env */\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_app_honest, &pg) != 0u)\n" ++
+  "    return 17;\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_app_corrupt, &pg) != 0u)\n" ++
   "    return 18;\n" ++
-  "  if (e_app_honest->m_rc != 0 || e_app_corrupt->m_rc != 0) return 19;\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_badq, &pg) != 0u) return 42;\n" ++
+  "  if (lk_ro_check_expr_std3(env_u, (uint64_t)(uintptr_t)e_app_dirty_child, &pg) != 0u)\n" ++
+  "    return 43;\n" ++
+  "  if (env->m_rc != 0 || e_fe->m_rc != 0 || e_app_honest->m_rc != 0 ||\n" ++
+  "      e_app_corrupt->m_rc != 0 || e_badq->m_rc != 0) return 19;\n" ++
   "  printf(\"LKWP_ABI_ORACLE_OK\\n\");\n" ++
   "  return 0;\n" ++
   "}\n"
@@ -574,10 +683,34 @@ u64 lkwp_mk_opaque_ci(u64 *cur, u64 end, u64 cv, u64 val_ex) {
   return ci;
 }
 
-u64 lkwp_mk_quot_ci(u64 *cur, u64 end, u64 cv) {
+u64 lkwp_mk_list_cons(u64 *cur, u64 end, u64 hd, u64 tl) {
+  u64 c = lkwp_bump(cur, end, 24ULL);
+  lkwp_init_hdr(c, LK_H_LIST_CONS, 2u, 24u, 0);
+  *((u64 *)(c + 8ULL)) = hd;
+  *((u64 *)(c + 16ULL)) = tl;
+  return c;
+}
+
+void lkwp_set_cval_lps(u64 cv, u64 lps_l) {
+  *((u64 *)(cv + 16ULL)) = lps_l;
+}
+
+void lkwp_set_induct_lists(u64 ind_ci, u64 all_l, u64 ctors_l) {
+  u64 iv = *((u64 *)(ind_ci + 8ULL));
+  *((u64 *)(iv + 32ULL)) = all_l;
+  *((u64 *)(iv + 40ULL)) = ctors_l;
+}
+
+void lkwp_set_rec_all(u64 rec_ci, u64 all_l) {
+  u64 rv = *((u64 *)(rec_ci + 8ULL));
+  *((u64 *)(rv + 16ULL)) = all_l;
+}
+
+u64 lkwp_mk_quot_ci(u64 *cur, u64 end, u64 cv, u32 kind) {
   u64 qv = lkwp_bump(cur, end, 24ULL);
   lkwp_init_hdr(qv, 0u, 1u, 24u, 0);
   *((u64 *)(qv + 8ULL)) = cv;
+  *((u8 *)(qv + 8ULL + (u64)LK_QUOTVAL_KIND_OFF)) = (u8)kind;
   u64 ci = lkwp_bump(cur, end, 16ULL);
   lkwp_init_hdr(ci, LK_CINFO_QUOT, 1u, 16u, 0);
   *((u64 *)(ci + 8ULL)) = qv;
@@ -667,6 +800,25 @@ u64 lkwp_mk_ctrie_inner(u64 *cur, u64 end, u64 prefix, u64 *children, u64 n_ch) 
   return tr_in;
 }
 
+u64 lkwp_mk_ctrie_node(u64 *cur, u64 end, u64 prefix, u64 val_ci, u64 *children, u64 n_ch) {
+  u64 ca = lkwp_bump(cur, end, 24ULL + n_ch * 8ULL);
+  lkwp_init_hdr(ca, LK_H_TAG_ARRAY, 0u, 0u, 0);
+  LkHookArray *carr = (LkHookArray *)ca;
+  carr->m_size = n_ch;
+  carr->m_capacity = n_ch;
+  u64 i = 0ULL;
+  while (i < n_ch) {
+    carr->m_data[i] = children[i];
+    i = i + 1ULL;
+  }
+  u64 tr_nd = lkwp_bump(cur, end, 32ULL);
+  lkwp_init_hdr(tr_nd, LK_H_CTRIE_NODE, 3u, 32u, 0);
+  *((u64 *)(tr_nd + 8ULL)) = prefix;
+  *((u64 *)(tr_nd + 16ULL)) = val_ci;
+  *((u64 *)(tr_nd + 24ULL)) = ca;
+  return tr_nd;
+}
+
 u64 lkwp_mk_env_nodes(u64 *cur, u64 end, u64 *nodes, u64 n_nodes, u32 lazy_unforced) {
   u64 tree = 0ULL;
   if (lazy_unforced != 0u) {
@@ -736,21 +888,28 @@ extern u64 lkwp_mk_lam_expr(u64 *cur, u64 end, u64 tag, u64 bty, u64 body);
 extern u64 lkwp_mk_let_expr(u64 *cur, u64 end, u64 ty, u64 val, u64 body);
 extern u64 lkwp_mk_mdata_expr(u64 *cur, u64 end, u64 sub);
 extern u64 lkwp_mk_proj_expr(u64 *cur, u64 end, u64 tnm, u64 sub);
+extern u64 lkwp_mk_list_cons(u64 *cur, u64 end, u64 hd, u64 tl);
+extern void lkwp_set_cval_lps(u64 cv, u64 lps_l);
+extern void lkwp_set_induct_lists(u64 ind_ci, u64 all_l, u64 ctors_l);
+extern void lkwp_set_rec_all(u64 rec_ci, u64 all_l);
 extern u64 lkwp_mk_cval(u64 *cur, u64 end, u64 nm, u64 ty_ex);
 extern u64 lkwp_mk_axiom_ci(u64 *cur, u64 end, u64 cv, u32 is_unsafe);
 extern u64 lkwp_mk_thm_ci(u64 *cur, u64 end, u64 cv, u64 val_ex);
 extern u64 lkwp_mk_defn_ci(u64 *cur, u64 end, u64 cv, u64 val_ex, u32 safety);
 extern u64 lkwp_mk_opaque_ci(u64 *cur, u64 end, u64 cv, u64 val_ex);
-extern u64 lkwp_mk_quot_ci(u64 *cur, u64 end, u64 cv);
+extern u64 lkwp_mk_quot_ci(u64 *cur, u64 end, u64 cv, u32 kind);
 extern u64 lkwp_mk_induct_ci(u64 *cur, u64 end, u64 cv, u32 is_unsafe);
 extern u64 lkwp_mk_ctor_ci(u64 *cur, u64 end, u64 cv, u64 ind_nm, u32 is_unsafe);
 extern u64 lkwp_mk_rec_ci(u64 *cur, u64 end, u64 cv, u64 rule_nm, u64 rhs_ex, u32 is_unsafe);
 extern u64 lkwp_mk_ctrie_leaf(u64 *cur, u64 end, u64 nm, u64 ci);
 extern u64 lkwp_mk_ctrie_inner(u64 *cur, u64 end, u64 prefix, u64 *children, u64 n_ch);
+extern u64 lkwp_mk_ctrie_node(
+    u64 *cur, u64 end, u64 prefix, u64 val_ci, u64 *children, u64 n_ch);
 extern u64 lkwp_mk_env_nodes(u64 *cur, u64 end, u64 *nodes, u64 n_nodes, u32 lazy_unforced);
 extern LkProofGateScratch *lkwp_mk_pg(
     u64 *cur, u64 end, u64 expr_cap, u64 vis_cap, u64 max_steps);
 extern u32 lk_ro_name_is_std3_axiom(u64 nm_o);
+extern u32 lk_ro_name_is_std_quot(u64 nm_o);
 extern u32 lk_ro_cinfo_is_safe_decl(u64 ci_o);
 extern u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc);
 
@@ -824,7 +983,52 @@ u64 lkwp_test_std3_names_and_cinfo(u64 arena, u64 arena_len) {
   }
   if (lk_ro_cinfo_is_safe_decl(lkwp_mk_thm_ci(&cur, end, cv_myax, ty0)) != 1u) { return 130ULL; }
   if (lk_ro_cinfo_is_safe_decl(lkwp_mk_opaque_ci(&cur, end, cv_myax, ty0)) != 0u) { return 131ULL; }
-  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_myax)) != 1u) { return 132ULL; }
+  /* Quot whitelist & QuotVal.kind exact matching */
+  u64 nm_qmk = lkwp_mk_name_str(&cur, end, nm_quot,
+    lkwp_mk_str(&cur, end, 0x6B6DULL, 0ULL, 2ULL), 25ULL);
+  u64 nm_qlift = lkwp_mk_name_str(&cur, end, nm_quot,
+    lkwp_mk_str(&cur, end, 0x7466696CULL, 0ULL, 4ULL), 26ULL);
+  u64 nm_qind = lkwp_mk_name_str(&cur, end, nm_quot,
+    lkwp_mk_str(&cur, end, 0x646E69ULL, 0ULL, 3ULL), 27ULL);
+  u64 nm_badq = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x746F7551646142ULL, 0ULL, 7ULL), 28ULL);
+  if (lk_ro_name_is_std_quot(nm_quot) != 1u) { return 140ULL; }
+  if (lk_ro_name_is_std_quot(nm_qmk) != 1u) { return 141ULL; }
+  if (lk_ro_name_is_std_quot(nm_qlift) != 1u) { return 142ULL; }
+  if (lk_ro_name_is_std_quot(nm_qind) != 1u) { return 143ULL; }
+  if (lk_ro_name_is_std_quot(nm_badq) != 0u) { return 144ULL; }
+  if (lk_ro_name_is_std_quot(nm_qsound) != 0u) { return 145ULL; }
+  if (lk_ro_name_is_std_quot(nm_num) != 0u) { return 146ULL; }
+  if (lk_ro_name_is_std_quot(LK_H_NAME_ANON) != 0u) { return 147ULL; }
+  u64 cv_quot = lkwp_mk_cval(&cur, end, nm_quot, ty0);
+  u64 cv_qmk = lkwp_mk_cval(&cur, end, nm_qmk, ty0);
+  u64 cv_qlift = lkwp_mk_cval(&cur, end, nm_qlift, ty0);
+  u64 cv_qind = lkwp_mk_cval(&cur, end, nm_qind, ty0);
+  u64 cv_badq = lkwp_mk_cval(&cur, end, nm_badq, ty0);
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_quot, LK_QUOT_KIND_TYPE)) != 1u) {
+    return 132ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_qmk, LK_QUOT_KIND_CTOR)) != 1u) {
+    return 148ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_qlift, LK_QUOT_KIND_LIFT)) != 1u) {
+    return 149ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_qind, LK_QUOT_KIND_IND)) != 1u) {
+    return 150ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_quot, LK_QUOT_KIND_CTOR)) != 0u) {
+    return 151ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_qmk, LK_QUOT_KIND_TYPE)) != 0u) {
+    return 152ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_badq, LK_QUOT_KIND_TYPE)) != 0u) {
+    return 153ULL;
+  }
+  if (lk_ro_cinfo_is_safe_decl(lkwp_mk_quot_ci(&cur, end, cv_myax, LK_QUOT_KIND_TYPE)) != 0u) {
+    return 154ULL;
+  }
   if (lk_ro_cinfo_is_safe_decl(lkwp_mk_induct_ci(&cur, end, cv_myax, 0u)) != 1u) { return 133ULL; }
   if (lk_ro_cinfo_is_safe_decl(lkwp_mk_induct_ci(&cur, end, cv_myax, 1u)) != 0u) { return 134ULL; }
   if (lk_ro_cinfo_is_safe_decl(lkwp_mk_ctor_ci(&cur, end, cv_myax, nm_myax, 0u)) != 1u) {
@@ -909,10 +1113,11 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
   u64 e_std3_mix = lkwp_mk_app_expr(&cur, end, e_prop,
     lkwp_mk_app_expr(&cur, end, e_qsound, e_choice, 0ULL), 0ULL);
   u64 e_rec_ok = lkwp_mk_const_expr(&cur, end, nm_rec_ok, 0ULL);
-  u64 e_qt_ok = lkwp_mk_const_expr(&cur, end, nm_qt_ok, 0ULL);
+  u64 e_qt_ok = lkwp_mk_const_expr(&cur, end, nm_quot, 0ULL);
   u64 e_ind_ok = lkwp_mk_const_expr(&cur, end, nm_ind_ok, 0ULL);
   u64 e_ctr_ok = lkwp_mk_const_expr(&cur, end, nm_ctr_ok, 0ULL);
-  /* Rich DAG proof body exercising lam, forallE, letE, mdata, proj, bvar, lit, & DAG diamond */
+  /* Rich DAG proof body exercising lam, forallE, letE, mdata, proj, bvar (with looseBVarRange=1
+   * inside binder body!), Quot, & DAG diamond */
   u64 e_thm_val = lkwp_mk_lam_expr(&cur, end, (u64)LK_H_EXPR_LAM,
     lkwp_mk_lam_expr(&cur, end, (u64)LK_H_EXPR_FORALLE, e_ind_ok, e_ctr_ok),
     lkwp_mk_let_expr(&cur, end, e_qt_ok, e_std3_mix,
@@ -920,7 +1125,7 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
         lkwp_mk_proj_expr(&cur, end, nm_ind_ok,
           lkwp_mk_app_expr(&cur, end, e_rec_ok,
             lkwp_mk_app_expr(&cur, end, e_std3_mix,
-              lkwp_mk_bvar_expr(&cur, end, 1ULL, 0ULL), 0ULL), 0ULL)))));
+              lkwp_mk_bvar_expr(&cur, end, 1ULL, (1ULL << 44ULL)), 0ULL), 0ULL)))));
   u64 e_thm_ok = lkwp_mk_const_expr(&cur, end, nm_thm_ok, 0ULL);
   u64 e_def_ok = lkwp_mk_const_expr(&cur, end, nm_def_ok, 0ULL);
   u64 e_fe = lkwp_mk_const_expr(&cur, end, nm_fe, 0ULL);
@@ -937,8 +1142,15 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
     e_thm_ok, LK_DEF_SAFETY_SAFE);
   u64 ci_rec_ok = lkwp_mk_rec_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_rec_ok, ty0),
     nm_ctr_ok, e_prop, 0u);
-  u64 ci_qt_ok = lkwp_mk_quot_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_qt_ok, ty0));
+  lkwp_set_rec_all(ci_rec_ok, lkwp_mk_list_cons(&cur, end, nm_ind_ok, LK_H_LIST_NIL));
+  u64 ci_quot_ok = lkwp_mk_quot_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_quot, ty0),
+    LK_QUOT_KIND_TYPE);
+  u64 ci_badquot = lkwp_mk_quot_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_qt_ok, ty0),
+    LK_QUOT_KIND_TYPE);
   u64 ci_ind_ok = lkwp_mk_induct_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_ind_ok, ty0), 0u);
+  lkwp_set_induct_lists(ci_ind_ok,
+    lkwp_mk_list_cons(&cur, end, nm_ind_ok, LK_H_LIST_NIL),
+    lkwp_mk_list_cons(&cur, end, nm_ctr_ok, LK_H_LIST_NIL));
   u64 ci_ctr_ok = lkwp_mk_ctor_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_ctr_ok, ty0),
     nm_ind_ok, 0u);
   u64 ci_thm_bad = lkwp_mk_thm_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_thm_bad, ty0), e_sorry);
@@ -955,7 +1167,7 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
   /* Assemble sorted 2-level ConstTrie environment (19 root children, hashes 101..124) */
   u64 *sub1 = (u64 *)lkwp_bump(&cur, end, 8ULL);
   sub1[0] = lkwp_mk_ctrie_leaf(&cur, end, nm_qsound, ci_qsound);
-  u64 tr_quot = lkwp_mk_ctrie_inner(&cur, end, nm_quot, sub1, 1ULL);
+  u64 tr_quot = lkwp_mk_ctrie_node(&cur, end, nm_quot, ci_quot_ok, sub1, 1ULL);
   u64 *sub2 = (u64 *)lkwp_bump(&cur, end, 8ULL);
   sub2[0] = lkwp_mk_ctrie_leaf(&cur, end, nm_choice, ci_choice);
   u64 tr_clas = lkwp_mk_ctrie_inner(&cur, end, nm_clas, sub2, 1ULL);
@@ -976,7 +1188,7 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
   nodes[6] = lkwp_mk_ctrie_leaf(&cur, end, nm_thm_ok, ci_thm_ok);
   nodes[7] = lkwp_mk_ctrie_leaf(&cur, end, nm_def_ok, ci_def_ok);
   nodes[8] = lkwp_mk_ctrie_leaf(&cur, end, nm_rec_ok, ci_rec_ok);
-  nodes[9] = lkwp_mk_ctrie_leaf(&cur, end, nm_qt_ok, ci_qt_ok);
+  nodes[9] = lkwp_mk_ctrie_leaf(&cur, end, nm_qt_ok, ci_badquot);
   nodes[10] = lkwp_mk_ctrie_leaf(&cur, end, nm_ind_ok, ci_ind_ok);
   nodes[11] = lkwp_mk_ctrie_leaf(&cur, end, nm_ctr_ok, ci_ctr_ok);
   nodes[12] = lkwp_mk_ctrie_leaf(&cur, end, nm_thm_bad, ci_thm_bad);
@@ -1013,9 +1225,12 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
   if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_part_bad, 0ULL), pg) != 0u) {
     return 212ULL;
   }
-  /* Negative 10: spoofed key nm_spoof -> ci_prop rejected! */
+  /* Negative 10: spoofed key nm_spoof -> ci_prop & non-whitelisted quotInfo nm_qt_ok rejected! */
   if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_spoof, 0ULL), pg) != 0u) {
     return 213ULL;
+  }
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_qt_ok, 0ULL), pg) != 0u) {
+    return 223ULL;
   }
   /* Negative 11: MANDATORY CONTRADICTORY-CONTEXT MUTATION TEST `False.elim (fvar x)`!
    * Case A: honest Expr.Data hasFVar bit (1ULL << 40) */
@@ -1049,6 +1264,179 @@ u64 lkwp_test_proof_gate_dfs(u64 arena, u64 arena_len) {
   pg->vis_cap = 64ULL;
   pg->max_steps = 2ULL;
   if (lk_ro_check_expr_std3(env, e_def_ok, pg) != 0u) { return 222ULL; }
+  return 0ULL;
+}
+"
+
+lk_hook_c0! lkWpDrvAudit "
+#include \"c0_growable_alloc.h\"
+#include \"lk_proof_gate.h\"
+
+extern u64 lkwp_bump(u64 *cur, u64 end, u64 bytes);
+extern u64 lkwp_mk_str(u64 *cur, u64 end, u64 w0, u64 w1, u64 len);
+extern u64 lkwp_mk_name_str(u64 *cur, u64 end, u64 parent, u64 str_o, u64 h);
+extern u64 lkwp_mk_sort_expr(u64 *cur, u64 end, u64 data);
+extern u64 lkwp_mk_bvar_expr(u64 *cur, u64 end, u64 idx_nat, u64 data);
+extern u64 lkwp_mk_const_expr(u64 *cur, u64 end, u64 nm_o, u64 data);
+extern u64 lkwp_mk_app_expr(u64 *cur, u64 end, u64 fn_o, u64 arg_o, u64 data);
+extern u64 lkwp_mk_lam_expr(u64 *cur, u64 end, u64 tag, u64 bty, u64 body);
+extern u64 lkwp_mk_proj_expr(u64 *cur, u64 end, u64 tnm, u64 sub);
+extern u64 lkwp_mk_list_cons(u64 *cur, u64 end, u64 hd, u64 tl);
+extern void lkwp_set_cval_lps(u64 cv, u64 lps_l);
+extern void lkwp_set_induct_lists(u64 ind_ci, u64 all_l, u64 ctors_l);
+extern void lkwp_set_rec_all(u64 rec_ci, u64 all_l);
+extern u64 lkwp_mk_cval(u64 *cur, u64 end, u64 nm, u64 ty_ex);
+extern u64 lkwp_mk_axiom_ci(u64 *cur, u64 end, u64 cv, u32 is_unsafe);
+extern u64 lkwp_mk_defn_ci(u64 *cur, u64 end, u64 cv, u64 val_ex, u32 safety);
+extern u64 lkwp_mk_quot_ci(u64 *cur, u64 end, u64 cv, u32 kind);
+extern u64 lkwp_mk_induct_ci(u64 *cur, u64 end, u64 cv, u32 is_unsafe);
+extern u64 lkwp_mk_ctor_ci(u64 *cur, u64 end, u64 cv, u64 ind_nm, u32 is_unsafe);
+extern u64 lkwp_mk_rec_ci(u64 *cur, u64 end, u64 cv, u64 rule_nm, u64 rhs_ex, u32 is_unsafe);
+extern u64 lkwp_mk_ctrie_leaf(u64 *cur, u64 end, u64 nm, u64 ci);
+extern u64 lkwp_mk_ctrie_node(
+    u64 *cur, u64 end, u64 prefix, u64 val_ci, u64 *children, u64 n_ch);
+extern u64 lkwp_mk_env_nodes(u64 *cur, u64 end, u64 *nodes, u64 n_nodes, u32 lazy_unforced);
+extern LkProofGateScratch *lkwp_mk_pg(
+    u64 *cur, u64 end, u64 expr_cap, u64 vis_cap, u64 max_steps);
+extern u32 lk_ro_check_expr_std3(u64 env, u64 proof_o, LkProofGateScratch *sc);
+
+/* Adversarial audit regressions for P1 #1 (CollectAxioms parity), P1 #2 (Quot whitelist),
+ * and P1 #3 (forged root Expr.Data = 0 with dirty child flags vs valid binder looseBVarRange). */
+u64 lkwp_test_audit_regressions(u64 arena, u64 arena_len) {
+  u64 cur = arena;
+  u64 end = arena + arena_len;
+  LkProofGateScratch *pg = lkwp_mk_pg(&cur, end, 64ULL, 64ULL, 2048ULL);
+  u64 ty0 = lkwp_mk_sort_expr(&cur, end, 0ULL);
+  /* Names (strictly ascending hashes 201..216) */
+  u64 nm_badax = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x7841646162ULL, 0ULL, 5ULL), 201ULL);
+  u64 nm_inner = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x72656E6E49ULL, 0ULL, 5ULL), 202ULL);
+  u64 nm_inner_mk = lkwp_mk_name_str(&cur, end, nm_inner,
+    lkwp_mk_str(&cur, end, 0x6B6DULL, 0ULL, 2ULL), 203ULL);
+  u64 nm_mut_a = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x4174754DULL, 0ULL, 4ULL), 204ULL);
+  u64 nm_mut_b = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x4274754DULL, 0ULL, 4ULL), 205ULL);
+  u64 nm_rec_all = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x41636552ULL, 0ULL, 4ULL), 206ULL);
+  u64 nm_rec_ct = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x43636552ULL, 0ULL, 4ULL), 207ULL);
+  u64 nm_badq = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x746F7551646142ULL, 0ULL, 7ULL), 208ULL);
+  u64 nm_quot = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x746F7551ULL, 0ULL, 4ULL), 209ULL);
+  u64 nm_spfq = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x71667073ULL, 0ULL, 4ULL), 210ULL);
+  u64 nm_poly = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x796C6F70ULL, 0ULL, 4ULL), 211ULL);
+  u64 nm_u = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x75ULL, 0ULL, 1ULL), 212ULL);
+  u64 nm_ok_i = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x496B4FULL, 0ULL, 3ULL), 213ULL);
+  u64 nm_ok_c = lkwp_mk_name_str(&cur, end, LK_H_NAME_ANON,
+    lkwp_mk_str(&cur, end, 0x436B4FULL, 0ULL, 3ULL), 214ULL);
+  /* 1. Hidden badAx inside `inductive Inner | Inner.mk : badAx -> Inner` */
+  u64 e_badax = lkwp_mk_const_expr(&cur, end, nm_badax, 0ULL);
+  u64 e_inner = lkwp_mk_const_expr(&cur, end, nm_inner, 0ULL);
+  u64 ty_inner_mk = lkwp_mk_lam_expr(&cur, end, (u64)LK_H_EXPR_FORALLE, e_badax, e_inner);
+  u64 ci_badax = lkwp_mk_axiom_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_badax, ty0), 0u);
+  u64 ci_inner = lkwp_mk_induct_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_inner, ty0), 0u);
+  lkwp_set_induct_lists(ci_inner,
+    lkwp_mk_list_cons(&cur, end, nm_inner, LK_H_LIST_NIL),
+    lkwp_mk_list_cons(&cur, end, nm_inner_mk, LK_H_LIST_NIL));
+  u64 ci_inner_mk = lkwp_mk_ctor_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_inner_mk, ty_inner_mk),
+    nm_inner, 0u);
+  /* 2. Mutual inductive MutA whose `.all` references MutB (which depends on badAx in its type) */
+  u64 ci_mut_a = lkwp_mk_induct_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_mut_a, ty0), 0u);
+  lkwp_set_induct_lists(ci_mut_a,
+    lkwp_mk_list_cons(&cur, end, nm_mut_b, LK_H_LIST_NIL), LK_H_LIST_NIL);
+  u64 ci_mut_b = lkwp_mk_induct_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_mut_b, e_badax), 0u);
+  /* 3. Recursor whose `.all` references Inner, and Recursor whose `rules[].ctor` is Inner.mk */
+  u64 ci_rec_all = lkwp_mk_rec_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_rec_all, ty0),
+    nm_ok_c, ty0, 0u);
+  lkwp_set_rec_all(ci_rec_all, lkwp_mk_list_cons(&cur, end, nm_inner, LK_H_LIST_NIL));
+  u64 ci_rec_ct = lkwp_mk_rec_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_rec_ct, ty0),
+    nm_inner_mk, ty0, 0u);
+  /* 4. Fake BadQuot, valid Quot, spoofed key spfq -> Quot, and universe-polymorphic safe defn */
+  u64 ci_badq = lkwp_mk_quot_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_badq, ty0),
+    LK_QUOT_KIND_TYPE);
+  u64 ci_quot = lkwp_mk_quot_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_quot, ty0),
+    LK_QUOT_KIND_TYPE);
+  u64 cv_poly = lkwp_mk_cval(&cur, end, nm_poly, lkwp_mk_sort_expr(&cur, end, (1ULL << 43ULL)));
+  lkwp_set_cval_lps(cv_poly, lkwp_mk_list_cons(&cur, end, nm_u, LK_H_LIST_NIL));
+  u64 ci_poly = lkwp_mk_defn_ci(&cur, end, cv_poly,
+    lkwp_mk_sort_expr(&cur, end, (1ULL << 43ULL)), LK_DEF_SAFETY_SAFE);
+  u64 ci_ok_i = lkwp_mk_induct_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_ok_i, ty0), 0u);
+  lkwp_set_induct_lists(ci_ok_i,
+    lkwp_mk_list_cons(&cur, end, nm_ok_i, LK_H_LIST_NIL),
+    lkwp_mk_list_cons(&cur, end, nm_ok_c, LK_H_LIST_NIL));
+  u64 ci_ok_c = lkwp_mk_ctor_ci(&cur, end, lkwp_mk_cval(&cur, end, nm_ok_c, ty0), nm_ok_i, 0u);
+  /* Assemble sorted ConstTrie (12 root entries, hashes 201..214) */
+  u64 *sub_in = (u64 *)lkwp_bump(&cur, end, 8ULL);
+  sub_in[0] = lkwp_mk_ctrie_leaf(&cur, end, nm_inner_mk, ci_inner_mk);
+  u64 tr_inner = lkwp_mk_ctrie_node(&cur, end, nm_inner, ci_inner, sub_in, 1ULL);
+  u64 *nodes = (u64 *)lkwp_bump(&cur, end, 12ULL * 8ULL);
+  nodes[0] = lkwp_mk_ctrie_leaf(&cur, end, nm_badax, ci_badax);
+  nodes[1] = tr_inner;
+  nodes[2] = lkwp_mk_ctrie_leaf(&cur, end, nm_mut_a, ci_mut_a);
+  nodes[3] = lkwp_mk_ctrie_leaf(&cur, end, nm_mut_b, ci_mut_b);
+  nodes[4] = lkwp_mk_ctrie_leaf(&cur, end, nm_rec_all, ci_rec_all);
+  nodes[5] = lkwp_mk_ctrie_leaf(&cur, end, nm_rec_ct, ci_rec_ct);
+  nodes[6] = lkwp_mk_ctrie_leaf(&cur, end, nm_badq, ci_badq);
+  nodes[7] = lkwp_mk_ctrie_leaf(&cur, end, nm_quot, ci_quot);
+  nodes[8] = lkwp_mk_ctrie_leaf(&cur, end, nm_spfq, ci_quot);
+  nodes[9] = lkwp_mk_ctrie_leaf(&cur, end, nm_poly, ci_poly);
+  nodes[10] = lkwp_mk_ctrie_leaf(&cur, end, nm_ok_i, ci_ok_i);
+  nodes[11] = lkwp_mk_ctrie_leaf(&cur, end, nm_ok_c, ci_ok_c);
+  u64 env = lkwp_mk_env_nodes(&cur, end, nodes, 12ULL, 0u);
+  /* P1 #1: Expr.proj Inner 0 (Sort 0) MUST reject badAx hidden in Inner.ctors -> Inner.mk! */
+  u64 e_proj_bad = lkwp_mk_proj_expr(&cur, end, nm_inner, ty0);
+  if (lk_ro_check_expr_std3(env, e_proj_bad, pg) != 0u) { return 401ULL; }
+  /* P1 #1: Positive Expr.proj OkI 0 (Sort 0) passes! */
+  u64 e_proj_ok = lkwp_mk_proj_expr(&cur, end, nm_ok_i, ty0);
+  if (lk_ro_check_expr_std3(env, e_proj_ok, pg) != 1u) { return 402ULL; }
+  /* P1 #1: InductiveVal.all -> MutB -> badAx rejected! */
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_mut_a, 0ULL), pg) != 0u) {
+    return 403ULL;
+  }
+  /* P1 #1: ConstructorVal.induct -> Inner -> Inner.mk -> badAx rejected! */
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_inner_mk, 0ULL), pg) != 0u) {
+    return 404ULL;
+  }
+  /* P1 #1: RecursorVal.all -> Inner -> badAx AND RecursorRule.ctor -> Inner.mk rejected! */
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_rec_all, 0ULL), pg) != 0u) {
+    return 405ULL;
+  }
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_rec_ct, 0ULL), pg) != 0u) {
+    return 406ULL;
+  }
+  /* P1 #2: Fake BadQuot & spoofed key spfq -> Quot rejected, while genuine Quot passes! */
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_badq, 0ULL), pg) != 0u) {
+    return 407ULL;
+  }
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_spfq, 0ULL), pg) != 0u) {
+    return 408ULL;
+  }
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_quot, 0ULL), pg) != 1u) {
+    return 409ULL;
+  }
+  /* P1 #3: Forged root Expr.Data = 0 with dirty child bits 40..43 ALL rejected! */
+  u64 d40 = lkwp_mk_app_expr(&cur, end, ty0, lkwp_mk_sort_expr(&cur, end, (1ULL << 40ULL)), 0ULL);
+  u64 d41 = lkwp_mk_app_expr(&cur, end, ty0, lkwp_mk_sort_expr(&cur, end, (1ULL << 41ULL)), 0ULL);
+  u64 d42 = lkwp_mk_app_expr(&cur, end, ty0, lkwp_mk_sort_expr(&cur, end, (1ULL << 42ULL)), 0ULL);
+  u64 d43 = lkwp_mk_app_expr(&cur, end, ty0, lkwp_mk_sort_expr(&cur, end, (1ULL << 43ULL)), 0ULL);
+  if (lk_ro_check_expr_std3(env, d40, pg) != 0u) { return 410ULL; }
+  if (lk_ro_check_expr_std3(env, d41, pg) != 0u) { return 411ULL; }
+  if (lk_ro_check_expr_std3(env, d42, pg) != 0u) { return 412ULL; }
+  if (lk_ro_check_expr_std3(env, d43, pg) != 0u) { return 413ULL; }
+  /* P1 #3: Valid binder body with looseBVarRange = 1 (bit 44) & universe-poly env decl PASS! */
+  u64 e_lam_bvar = lkwp_mk_lam_expr(&cur, end, (u64)LK_H_EXPR_LAM, ty0,
+    lkwp_mk_bvar_expr(&cur, end, 1ULL, (1ULL << 44ULL)));
+  if (lk_ro_check_expr_std3(env, e_lam_bvar, pg) != 1u) { return 414ULL; }
+  if (lk_ro_check_expr_std3(env, lkwp_mk_const_expr(&cur, end, nm_poly, 0ULL), pg) != 1u) {
+    return 415ULL;
+  }
   return 0ULL;
 }
 "
@@ -1237,11 +1625,12 @@ u64 lkwp_test_dispatch_wp_e2e(u64 arena, u64 arena_len) {
 "
 
 private def lkWpTestMod : LeanQbe.T.Module :=
-  { fns := lkWpHookMod.fns ++ lkWpDrvHelpers_fns ++ lkWpDrvGate_fns ++ lkWpDrvDispatch_fns
+  { fns := lkWpHookMod.fns ++ lkWpDrvHelpers_fns ++ lkWpDrvGate_fns ++ lkWpDrvAudit_fns ++
+      lkWpDrvDispatch_fns
     externs := []
     exits := [] }
 
-#guard lkWpHookMod.fns.length == 64
+#guard lkWpHookMod.fns.length == 71
 #guard lkWpHookMod.fns.all Fn.noStackAlloc == true
 #guard lkWpTestMod.checkAcyclic == true
 #guard (PrintC.ppTModule lkWpTestMod).isOk
@@ -1253,6 +1642,7 @@ private def lkWpTestMod : LeanQbe.T.Module :=
 private def lkWpEntryNames : List Sym :=
   [ "lkwp_test_std3_names_and_cinfo"
   , "lkwp_test_proof_gate_dfs"
+  , "lkwp_test_audit_regressions"
   , "lkwp_test_dispatch_wp_e2e" ]
 
 -- 5.1 `FlatInterp`
@@ -1298,6 +1688,8 @@ private def lkWpC99Driver : String :=
   "  CHECK(lkwp_test_std3_names_and_cinfo(base, len));\n" ++
   "  memset(arena_words, 0, sizeof(arena_words));\n" ++
   "  CHECK(lkwp_test_proof_gate_dfs(base, len));\n" ++
+  "  memset(arena_words, 0, sizeof(arena_words));\n" ++
+  "  CHECK(lkwp_test_audit_regressions(base, len));\n" ++
   "  memset(arena_words, 0, sizeof(arena_words));\n" ++
   "  CHECK(lkwp_test_dispatch_wp_e2e(base, len));\n" ++
   "  printf(\"LKWP_C99_ASAN_UBSAN_OK\\n\");\n" ++
@@ -1352,7 +1744,9 @@ private def lkWpC99Driver : String :=
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lkWpHookMod_moduleOk
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lkWpHookUnit
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lk_ro_name_is_std3_axiom_sound
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lk_ro_name_is_std_quot_sound
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lk_ro_cinfo_is_safe_decl_sound
+#assert_std3 DispatchWpCert.lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert.lk_ro_check_expr_std3_sound
 #assert_std3 DispatchWpCert.lk_ro_check_expr_std3_rejects_falseElim_fvar_sound
 #assert_std3 DispatchWpCert.lk_ro_recognize_wp_trigger_sound

@@ -268,7 +268,7 @@ u32 lk_hook_prepare_wp_ro(
 end
 
 #guard lkHookDispatchWp_fns.length == 3
-#guard lkWpHookMod.fns.length == 64
+#guard lkWpHookMod.fns.length == 71
 #guard lkWpHookMod.checkAcyclic == true
 #guard lkHookDispatchWp_fns.all (fun f => f.as.length <= 6)
 

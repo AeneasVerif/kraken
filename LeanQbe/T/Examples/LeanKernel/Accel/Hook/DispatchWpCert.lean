@@ -24,16 +24,16 @@ import Kraken.Separation
 /-!
 # Closed Whole-Module Certificate for `lkWpHookMod` (`Accel/Hook/DispatchWpCert`)
 
-Assembles the closed whole-module soundness certificate for ALL `64` acyclic functions of
-`lkWpHookMod` (`54` `lkHookDispatchMod` fns + `7` `ProofGate` fns + `3` `DispatchWp` fns;
+Assembles the closed whole-module soundness certificate for ALL `71` acyclic functions of
+`lkWpHookMod` (`54` `lkHookDispatchMod` fns + `14` `ProofGate` fns + `3` `DispatchWp` fns;
 `0` externs, `0` exits, `XPost := False`, `ModuleNoStackAlloc`, `<= std3`, `0` ISA imports):
 
-1. Segment certificates `lkHookProofGateSegCert`, `lkHookDispatchWpSegCert`, and closed 64-fn
+1. Segment certificates `lkHookProofGateSegCert`, `lkHookDispatchWpSegCert`, and closed 71-fn
    `lkWpHookSegCert`, `lkWpHookMod_moduleOk`, `lkWpHookUnit`, `lkWpHookMod_noStackAlloc`.
 2. Closed entrypoint corollaries under `lkWpHookFullEnv`:
-   - `lk_ro_name_is_std3_axiom_sound` + closed hostile rejections (`sorryAx`, `Lean.ofReduceBool`,
-     `Lean.trustCompiler`),
-   - `lk_ro_cinfo_is_safe_decl_sound`, `lk_ro_check_expr_std3_sound`,
+   - `lk_ro_name_is_std3_axiom_sound`, `lk_ro_name_is_std_quot_sound`,
+   - `lk_ro_cinfo_is_safe_decl_sound`, `lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound`,
+   - `lk_ro_check_expr_std3_sound`,
    - `lk_ro_check_expr_std3_rejects_falseElim_fvar_sound` (contradictory-context defense-in-depth),
    - `lk_ro_recognize_wp_trigger_sound`, `lk_hook_prepare_wp_ro_sound`.
 3. Arch-parametric `LinkedCertScc` lifting theorem `lkWpHook_linkedCertScc_prepare_wp_ro_sound`
@@ -41,8 +41,9 @@ Assembles the closed whole-module soundness certificate for ALL `64` acyclic fun
 4. Concrete persistent (`m_rc == 0`) `Mem 64` non-vacuity witnesses:
    - `nv_roThmValAt_sat`: `RoConstInfo (.thmInfo _)` + `RoThmValAt` (`TheoremVal.value` at `+16`),
    - `nv_lk_hook_prepare_wp_ro_sat`: `RoProofEnvRep` with `axInfo` (`propext`) + `defnInfo`
-     (referencing `propext`), `RoWpHookConfig`, ground 4-arg `evalWpLqb0` trigger,
-     `RoExprClosedStd3`, `roVerifyEnvPinnedPure = true`, and `Func.wp` preserving `Eq m_ro`.
+     (referencing `propext`), `RoWpHookConfig`, ground 4-arg `evalWpLqb0` trigger, `cap_pairs = 64`
+     (128 zero words, genuinely taking the `rc = 0` path), `RoExprClosedStd3`,
+     `roVerifyEnvPinnedPure = true`, and `Func.wp` preserving `Eq m_ro`.
 5. `#assert_std3` axiom-hygiene guards on EVERY exported theorem.
 -/
 
@@ -67,17 +68,24 @@ open LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateProofs
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpProofs
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert
 
-/-! ## 1. Segment Specification Tables (`54 + 7 + 3 = 64` Fns) -/
+/-! ## 1. Segment Specification Tables (`54 + 14 + 3 = 71` Fns) -/
 
 public section
 
 @[expose] def lkHookProofGateSpecs : List SpecEntry :=
   [ ⟨"lk_ro_str_eq_packed", [i64, i64, i64, i64], [i32], lkRoStrEqPackedSpec, false⟩
   , ⟨"lk_ro_name_is_std3_axiom", [i64], [i32], lkRoNameIsStd3AxiomSpec, false⟩
+  , ⟨"lk_ro_std_quot_tag", [i64], [i32], lkRoStdQuotTagSpec, false⟩
+  , ⟨"lk_ro_name_is_std_quot", [i64], [i32], lkRoNameIsStdQuotSpec, false⟩
   , ⟨"lk_ro_cinfo_is_safe_decl", [i64], [i32], lkRoCinfoIsSafeDeclSpec, false⟩
   , ⟨"lk_ro_vis_contains", [i64, i64, i64], [i32], lkRoVisContainsSpec, false⟩
+  , ⟨"lk_ro_vis_enqueue", [i64, i64, i64, i64], [i32], lkRoVisEnqueueSpec, false⟩
+  , ⟨"lk_ro_enqueue_name_list", [i64, i64, i64, i64], [i32], lkRoEnqueueNameListSpec, false⟩
+  , ⟨"lk_ro_enqueue_rec_ctors", [i64, i64, i64, i64], [i32], lkRoEnqueueRecCtorsSpec, false⟩
+  , ⟨"lk_ro_enqueue_cinfo_names", [i64, i64, i64, i64], [i32], lkRoEnqueueCinfoNamesSpec, false⟩
   , ⟨"lk_ro_push_rec_rules", [i64, i64, i64, i64], [i32], lkRoPushRecRulesSpec, false⟩
   , ⟨"lk_ro_push_cinfo_exprs", [i64, i64, i64, i64], [i32], lkRoPushCinfoExprsSpec, false⟩
+  , ⟨"lk_ro_scan_expr_stk", [i64, i64, i64], [i64], lkRoScanExprStkSpec, false⟩
   , ⟨"lk_ro_check_expr_std3", [i64, i64, i64], [i32], lkRoCheckExprStd3Spec, false⟩ ]
 
 @[expose] def lkHookDispatchWpSpecs : List SpecEntry :=
@@ -125,7 +133,7 @@ theorem lkWpHookFullSpecs_nodup : (lkWpHookFullSpecs.map SpecEntry.name).Nodup :
     names_eq_of_sigs_eq lkWpHookFullSpecs_sigs
   exact nodup_of_checkAcyclicTrie lkWpHookMod_checkAcyclicTrie hnames
 
-/-- Closed segment certificate for the 7 read-only `Hook/ProofGate` functions. -/
+/-- Closed segment certificate for the 14 read-only `Hook/ProofGate` functions. -/
 theorem lkHookProofGateSegCert :
     SegCert lkHookFullSpecs lkHookProofGate_fns lkHookProofGateSpecs := by
   intro Γ hDeps hOwn
@@ -143,6 +151,8 @@ theorem lkHookProofGateSegCert :
     has_of_sat_mem hCodec (by simp [lkHookCodecSpecs])
   have hNameEq : Γ.Has "lk_ro_name_eq" lkRoNameEqSpec :=
     has_of_sat_mem hEnv (by simp [lkHookEnvSpecs])
+  have hEData : Γ.Has "lk_ro_expr_data" lkRoExprDataSpec :=
+    has_of_sat_mem hEnv (by simp [lkHookEnvSpecs])
   have hGround : Γ.Has "lk_ro_expr_is_ground" lkRoExprIsGroundSpec :=
     has_of_sat_mem hEnv (by simp [lkHookEnvSpecs])
   have hEnvFind : Γ.Has "lk_ro_env_find" lkRoEnvFindSpec :=
@@ -151,24 +161,46 @@ theorem lkHookProofGateSegCert :
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   have hStd3 : Γ.Has "lk_ro_name_is_std3_axiom" lkRoNameIsStd3AxiomSpec :=
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hQuotTag : Γ.Has "lk_ro_std_quot_tag" lkRoStdQuotTagSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hStdQ : Γ.Has "lk_ro_name_is_std_quot" lkRoNameIsStdQuotSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   have hSafe : Γ.Has "lk_ro_cinfo_is_safe_decl" lkRoCinfoIsSafeDeclSpec :=
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   have hVis : Γ.Has "lk_ro_vis_contains" lkRoVisContainsSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hEnq : Γ.Has "lk_ro_vis_enqueue" lkRoVisEnqueueSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hEnqNms : Γ.Has "lk_ro_enqueue_name_list" lkRoEnqueueNameListSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hEnqRec : Γ.Has "lk_ro_enqueue_rec_ctors" lkRoEnqueueRecCtorsSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hEnqCi : Γ.Has "lk_ro_enqueue_cinfo_names" lkRoEnqueueCinfoNamesSpec :=
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   have hPushRec : Γ.Has "lk_ro_push_rec_rules" lkRoPushRecRulesSpec :=
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   have hPushCi : Γ.Has "lk_ro_push_cinfo_exprs" lkRoPushCinfoExprsSpec :=
     has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
+  have hScan : Γ.Has "lk_ro_scan_expr_stk" lkRoScanExprStkSpec :=
+    has_of_sat_mem hOwn (by simp [lkHookProofGateSpecs])
   simp only [TableImpl, lkHookProofGate_fns, lkHookProofGateCore_fns, lkHookProofGateWalk_fns,
     List.cons_append, List.nil_append, lkHookProofGateSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_ro_str_eq_packed_wp Γ hPtr hTag⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ro_name_is_std3_axiom_wp Γ hPtr hTag hGet hStrP⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_ro_cinfo_is_safe_decl_wp Γ hPtr hTag hGet hGet8 hStd3⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_std_quot_tag_wp Γ hPtr hTag hGet hStrP⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_name_is_std_quot_wp Γ hQuotTag⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_cinfo_is_safe_decl_wp Γ hPtr hTag hGet hGet8 hStd3 hQuotTag⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ro_vis_contains_wp Γ hNameEq⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_vis_enqueue_wp Γ hVis⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_enqueue_name_list_wp Γ hPtr hTag hGet hEnq⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_enqueue_rec_ctors_wp Γ hPtr hTag hGet hEnq⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_enqueue_cinfo_names_wp Γ hTag hGet hEnq hEnqNms hEnqRec⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ro_push_rec_rules_wp Γ hPtr hTag hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_ro_push_cinfo_exprs_wp Γ hTag hGet hPushRec⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_ro_scan_expr_stk_wp Γ hPtr hTag hGet hEData hEnq⟩,
     ⟨⟨rfl, rfl, rfl⟩,
-      lk_ro_check_expr_std3_wp Γ hPtr hTag hGet hGround hEnvFind hStd3 hSafe hVis hPushCi⟩,
+      lk_ro_check_expr_std3_wp Γ hPtr hTag hGet hGround hEnvFind hStd3 hStdQ hSafe
+        hEnqCi hPushCi hScan⟩,
     trivial⟩
 
 /-- Closed segment certificate for the 3 read-only `Hook/DispatchWp` functions. -/
@@ -212,7 +244,7 @@ theorem lkHookDispatchWpSegCert :
     ⟨⟨rfl, rfl, rfl⟩, lk_hook_prepare_wp_ro_wp Γ hRec hGate hVerify⟩,
     trivial⟩
 
-/-- Closed whole-module segment certificate for ALL `64` functions in `lkWpHookMod`. -/
+/-- Closed whole-module segment certificate for ALL `71` functions in `lkWpHookMod`. -/
 theorem lkWpHookSegCert : SegCert [] lkWpHookMod.fns lkWpHookFullSpecs := by
   intro Γ _ hOwn
   have hL := Env.Sat.left hOwn
@@ -234,7 +266,7 @@ theorem lkWpHookMod_allFns_wf : AllFns Fn.Wf lkWpHookMod.fns :=
     (allFns_wf_of_ball lkHookProofGate_fns_wf))
     (allFns_wf_of_ball lkHookDispatchWp_fns_wf)
 
-/-- Closed whole-module soundness certificate (`ModuleOk`) for ALL `64` functions of
+/-- Closed whole-module soundness certificate (`ModuleOk`) for ALL `71` functions of
 `lkWpHookMod`! -/
 theorem lkWpHookMod_moduleOk : LeanQbe.T.ModuleOk lkWpHookFullEnv lkWpHookMod :=
   ModuleOk.ofCanonicalTrie lkWpHookMod_checkAcyclicTrie lkWpHookMod_allFns_wf
@@ -249,7 +281,7 @@ theorem lkWpHookMod_fn_sound {fn : Fn} (hfn : fn ∈ lkWpHookMod.fns)
     (lkWpHookSegCert lkWpHookFullEnv (Env.Sat.nil lkWpHookFullEnv) lkWpHookFullEnv_sat)
     fn hfn xs m Q X hspec
 
-/-- Closed verified `QbeUnit` bundling all `64` read-only functions of `lkWpHookMod`. -/
+/-- Closed verified `QbeUnit` bundling all `71` read-only functions of `lkWpHookMod`. -/
 @[expose] def lkWpHookUnit : QbeUnit :=
   ⟨lkWpHookMod, lkWpHookFullEnv, lkWpHookMod_moduleOk⟩
 
@@ -271,6 +303,12 @@ theorem lk_ro_name_is_std3_axiom_sound :
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
 
+theorem lk_ro_name_is_std_quot_sound :
+    ∀ xs m Q X, lkRoNameIsStdQuotSpec xs m Q X →
+      Func.wp lkWpHookFullEnv lk_ro_name_is_std_quot.body xs m Q X :=
+  lk_ro_name_is_std_quot_wp lkWpHookFullEnv
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+
 theorem lk_ro_cinfo_is_safe_decl_sound :
     ∀ xs m Q X, lkRoCinfoIsSafeDeclSpec xs m Q X →
       Func.wp lkWpHookFullEnv lk_ro_cinfo_is_safe_decl.body xs m Q X :=
@@ -280,6 +318,23 @@ theorem lk_ro_cinfo_is_safe_decl_sound :
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+
+theorem lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound
+    {m_ro m : Mem 64} {R : Mem 64 → Prop} {ciPtr h : BitVec 64}
+    {lps : List RoNameVal} {ty : RoExprVal} {qk : BitVec 8}
+    (hci : RoConstInfo m_ro ciPtr (.quotInfo ⟨badQuotName h, lps, ty⟩))
+    (hqk : RoQuotKindAt m_ro ciPtr qk) (hm : (Eq m_ro ⋆ R) m) :
+    Func.wp lkWpHookFullEnv lk_ro_cinfo_is_safe_decl.body (ciPtr, ()) m
+      (fun r m' => r = (0#32, ()) ∧ m' = m) (fun _ _ _ _ => False) :=
+  lk_ro_cinfo_is_safe_decl_rejects_badQuot_wp lkWpHookFullEnv
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    hci hqk hm
 
 theorem lk_ro_check_expr_std3_sound :
     ∀ xs m Q X, lkRoCheckExprStd3Spec xs m Q X →
@@ -290,6 +345,8 @@ theorem lk_ro_check_expr_std3_sound :
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookCodecSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookEnvSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookEnvSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
@@ -308,7 +365,7 @@ theorem lk_ro_recognize_wp_trigger_sound :
     (has_wp (by simp [lkWpHookFullSpecs, lkHookFullSpecs, lkHookDispatchSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookDispatchWpSpecs]))
 
-/-- Closed end-to-end soundness of `lk_hook_prepare_wp_ro` under `lkWpHookFullEnv` (`64` functions,
+/-- Closed end-to-end soundness of `lk_hook_prepare_wp_ro` under `lkWpHookFullEnv` (`71` functions,
 preserving `Eq m_ro` identically on upstream Lean heap memory). -/
 theorem lk_hook_prepare_wp_ro_sound :
     ∀ xs m Q X, lkHookPrepareWpRoSpec xs m Q X →
@@ -345,10 +402,12 @@ theorem lk_ro_check_expr_std3_rejects_falseElim_fvar_sound
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
+    (has_wp (by simp [lkWpHookFullSpecs, lkHookProofGateSpecs]))
     hpe hpr hsc hsL hs8 hvL hv8 hwL hw16 hm
 
 /-- Arch-parametric `LinkedCertScc` lifting (valid for both x86-64 and AArch64):
-every acyclic compiled certificate of ALL `64` functions of `lkWpHookMod` preserves
+every acyclic compiled certificate of ALL `71` functions of `lkWpHookMod` preserves
 `lkHookPrepareWpRoSpec` directly in the machine-target semantics `cert.sem`! -/
 theorem lkWpHook_linkedCertScc_prepare_wp_ro_sound {T : Target} {L : TargetLayout T}
     {lt : LegalTarget} {hcl : Rega.LabelClean T.toIsa} {nX maxBound : Nat}
@@ -711,14 +770,14 @@ private theorem nvWpRo_proofEnv : RoProofEnvRep nvWpRoMem (nvWpWord 73) nvWpProo
   by_cases h1 : nm = nvWpPropextNm
   · subst h1; simp only [beq_self_eq_true, ↓reduceIte] at hfind
     cases Option.some.inj hfind
-    exact ⟨fun e he nm' hnm' => by
+    exact ⟨⟨(fun _ h => nomatch h), fun e he nm' hnm' => by
       change e ∈ [nvWpTy] at he; rw [List.mem_singleton] at he; subst he
-      simp [nvWpTy, roExprConsts] at hnm', trivial⟩
+      simp [nvWpTy, roExprConsts] at hnm'⟩, trivial⟩
   · simp only [beq_false_of_ne h1] at hfind
     by_cases h2 : nm = nvWpEvalNm
     · subst h2; simp only [beq_self_eq_true, ↓reduceIte] at hfind
       cases Option.some.inj hfind
-      refine ⟨fun e he nm' hnm' => ?_, trivial⟩
+      refine ⟨⟨(fun _ h => nomatch h), fun e he nm' hnm' => ?_⟩, trivial⟩
       change e ∈ [nvWpTy, nvWpPropextExpr] at he
       simp only [List.mem_cons, List.not_mem_nil, or_false] at he
       rcases he with rfl | rfl
@@ -774,38 +833,45 @@ private theorem nvWpRo_trig : RoExpr nvWpRoMem (nvWpWord 105) nvWpTrigExpr := by
     nvWpRo_wa 106 rfl (by decide), nvWpRo_wa 107 rfl (by decide), ha3, nvWpRo_evalExpr⟩
 
 private theorem nvWp_closed_std3 : RoExprClosedStd3 nvWpProofEnv nvWpEvalExpr := by
-  refine ⟨trivial, fun nm hreach => ?_⟩
+  refine ⟨(by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64), fun nm hreach => ?_⟩
   rcases hreach with ⟨nm0, hnm0, hr⟩
   change nm0 ∈ [nvWpEvalNm] at hnm0; rw [List.mem_singleton] at hnm0; subst hnm0
   cases hr with
   | refl =>
-    exact ⟨nvWpEvalCi, by decide, rfl, (fun _ _ h => by cases h), fun e he => by
-      change e ∈ [nvWpTy, nvWpPropextExpr] at he
-      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-      rcases he with rfl | rfl <;> trivial⟩
+    exact ⟨nvWpEvalCi, by decide, rfl, (fun _ _ h => by cases h), (fun _ h => by cases h),
+      fun e he => by
+        change e ∈ [nvWpTy, nvWpPropextExpr] at he
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+        rcases he with rfl | rfl <;> exact (by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64)⟩
   | step hstep hr2 =>
-    rcases hstep with ⟨ci, hf, e, he, hmem⟩
+    rcases hstep with ⟨ci, hf, hdep⟩
     have hci : ci = nvWpEvalCi := by
       have : roEnvFindPure nvWpProofEnv.base nvWpEvalNm = some nvWpEvalCi := by decide
       rw [this] at hf; exact (Option.some.inj hf).symm
     subst hci
-    change e ∈ [nvWpTy, nvWpPropextExpr] at he
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at he
-    rcases he with rfl | rfl
-    · simp [nvWpTy, roExprConsts] at hmem
-    · change _ ∈ [nvWpPropextNm] at hmem; rw [List.mem_singleton] at hmem; subst hmem
-      cases hr2 with
-      | refl =>
-        exact ⟨nvWpPropextCi, by decide, by decide, (fun _ _ _ => by decide), fun e' he' => by
-          change e' ∈ [nvWpTy] at he'; rw [List.mem_singleton] at he'; subst he'; trivial⟩
-      | step hstep2 _ =>
-        rcases hstep2 with ⟨ci2, hf2, e2, he2, hmem2⟩
-        have hci2 : ci2 = nvWpPropextCi := by
-          have : roEnvFindPure nvWpProofEnv.base nvWpPropextNm = some nvWpPropextCi := by decide
-          rw [this] at hf2; exact (Option.some.inj hf2).symm
-        subst hci2
-        change e2 ∈ [nvWpTy] at he2; rw [List.mem_singleton] at he2; subst he2
-        simp [nvWpTy, roExprConsts] at hmem2
+    rcases hdep with hnm | ⟨e, he, hmem⟩
+    · simp [nvWpEvalCi, roConstInfoDeclNames] at hnm
+    · change e ∈ [nvWpTy, nvWpPropextExpr] at he
+      simp only [List.mem_cons, List.not_mem_nil, or_false] at he
+      rcases he with rfl | rfl
+      · simp [nvWpTy, roExprConsts] at hmem
+      · change _ ∈ [nvWpPropextNm] at hmem; rw [List.mem_singleton] at hmem; subst hmem
+        cases hr2 with
+        | refl =>
+          exact ⟨nvWpPropextCi, by decide, by decide, (fun _ _ _ => by decide),
+            (fun _ h => by cases h), fun e' he' => by
+              change e' ∈ [nvWpTy] at he'; rw [List.mem_singleton] at he'; subst he'
+              exact (by decide : (0#64 &&& lkNoFVarMVarLParamMask) = 0#64)⟩
+        | step hstep2 _ =>
+          rcases hstep2 with ⟨ci2, hf2, hdep2⟩
+          have hci2 : ci2 = nvWpPropextCi := by
+            have : roEnvFindPure nvWpProofEnv.base nvWpPropextNm = some nvWpPropextCi := by decide
+            rw [this] at hf2; exact (Option.some.inj hf2).symm
+          subst hci2
+          rcases hdep2 with hnm2 | ⟨e2, he2, hmem2⟩
+          · simp [nvWpPropextCi, roConstInfoDeclNames] at hnm2
+          · change e2 ∈ [nvWpTy] at he2; rw [List.mem_singleton] at he2; subst he2
+            simp [nvWpTy, roExprConsts] at hmem2
 
 private theorem nvWp_words_array64 (p : BitVec 64) :
     ∀ (ws : List (BitVec 64)), ws.length * 8 < 2 ^ 64 →
@@ -849,21 +915,22 @@ private def nvWpPgPtr : BitVec 64 := nvWpMutBase
 private def nvWpStkPtr : BitVec 64 := nvWpMutBase + 80#64
 private def nvWpVisPtr : BitVec 64 := nvWpMutBase + 112#64
 private def nvWpPairsPtr : BitVec 64 := nvWpMutBase + 144#64
-private def nvWpTrigPtr : BitVec 64 := nvWpMutBase + 160#64
+private def nvWpTrigPtr : BitVec 64 := nvWpMutBase + 1168#64
 
 private def nvWpPgHdrWords : List (BitVec 64) :=
-  [nvWpStkPtr, 4#64, 0#64, nvWpVisPtr, 4#64, 0#64, 64#64, nvWpPairsPtr, 1#64, 64#64]
+  [nvWpStkPtr, 4#64, 0#64, nvWpVisPtr, 4#64, 0#64, 64#64, nvWpPairsPtr, 64#64, 64#64]
 private def nvWpStkWords : List (BitVec 64) := [0#64, 0#64, 0#64, 0#64]
 private def nvWpVisWords : List (BitVec 64) := [0#64, 0#64, 0#64, 0#64]
-private def nvWpPairsWords : List (BitVec 64) := [0#64, 0#64]
+private def nvWpPairsWords : List (BitVec 64) := List.replicate 128 0#64
 private def nvWpTrigWords : List (BitVec 64) := [0#64, 0#64, 0#64, 0#64, 0#64, 0#64]
 private def nvWpMutWords : List (BitVec 64) :=
   nvWpPgHdrWords ++ nvWpStkWords ++ nvWpVisWords ++ nvWpPairsWords ++ nvWpTrigWords
 
 /-- Concrete persistent (`m_rc == 0`) `Mem 64` non-vacuity witness for `lk_hook_prepare_wp_ro_sound`
-with a real `defnInfo` -> `propext` transitive chain, `RoProofEnvRep`, `RoWpHookConfig`,
-`RoExprClosedStd3`, `roVerifyEnvPinnedPure = true`, `roRecognizeWpTriggerPure = some _`, and
-`Eq nvWpRoMem` preserved! -/
+with a real `defnInfo` -> `propext` transitive chain, `wl.cap_pairs = 64` (128 zero words, taking
+the genuine `rc = 0` path), `RoProofEnvRep`, `RoWpHookConfig`, `RoExprClosedStd3`,
+`roVerifyEnvPinnedPure = true`, `roRecognizeWpTriggerPure = some _`, and `Eq nvWpRoMem`
+preserved! -/
 theorem nv_lk_hook_prepare_wp_ro_sat :
     ∃ (m_ro m0 : Mem 64) (pe : RoProofEnv) (ex proofEx : RoExprVal) (evalNm : RoNameVal)
       (pins : List RoPinSpec) (envPtr exprPtr cfgPtr pgPtr trigPtr : BitVec 64),
@@ -887,14 +954,14 @@ theorem nv_lk_hook_prepare_wp_ro_sat :
   have hL0 : nvWpPgHdrWords.length = 10 := rfl
   have hL1 : nvWpStkWords.length = 4 := rfl
   have hL2 : nvWpVisWords.length = 4 := rfl
-  have hL3 : nvWpPairsWords.length = 2 := rfl
+  have hL3 : nvWpPairsWords.length = 128 := List.length_replicate
   have hL4 : nvWpTrigWords.length = 6 := rfl
-  have hLmut : nvWpMutWords.length = 26 := by
+  have hLmut : nvWpMutWords.length = 152 := by
     unfold nvWpMutWords; simp only [List.length_append, hL0, hL1, hL2, hL3, hL4]
   have hsplit0 : (Eq nvWpRoMem ⋆ Eq (mutBytes.At nvWpMutBase)) m0 := by
     have h0 : Eq ((nvWpRoBytes ++ mutBytes).At nvWpBase) m0 := rfl
     have hlen := nvWpRoBytes_len
-    have hmlen : mutBytes.length = 208 := by rw [nvWp_flatMap_len, hLmut]
+    have hmlen : mutBytes.length = 1216 := by rw [nvWp_flatMap_len, hLmut]
     rw [eq_append_At nvWpBase nvWpRoBytes mutBytes (by omega), hlen] at h0; exact h0
   have hmutArr : array64 nvWpMutBase nvWpMutWords (mutBytes.At nvWpMutBase) :=
     nvWp_words_array64 nvWpMutBase nvWpMutWords (by rw [hLmut]; decide)
@@ -918,7 +985,7 @@ theorem nv_lk_hook_prepare_wp_ro_sat :
   have hpgEq : (array64 nvWpPgPtr nvWpPgHdrWords ⋆ array64 nvWpStkPtr nvWpStkWords ⋆
       array64 nvWpVisPtr nvWpVisWords ⋆ array64 nvWpPairsPtr nvWpPairsWords) =
       proofGateScratchMem nvWpPgPtr nvWpStkPtr 4#64 0#64 nvWpVisPtr 4#64 0#64 64#64
-        nvWpPairsPtr 1#64 64#64 nvWpStkWords nvWpVisWords nvWpPairsWords := by
+        nvWpPairsPtr 64#64 64#64 nvWpStkWords nvWpVisWords nvWpPairsWords := by
     unfold nvWpPgHdrWords proofGateScratchMem proofGateScratchHdrMem worklistMem
     simp only [array64, sep_emp]
     have h8 : (8 : BitVec 64) = 8#64 := rfl
@@ -949,13 +1016,13 @@ theorem nv_lk_hook_prepare_wp_ro_sat :
   rw [hsp1, hpgEq, htrEq] at hmutArr
   have hfull : (Eq nvWpRoMem ⋆
       proofGateScratchMem nvWpPgPtr nvWpStkPtr 4#64 0#64 nvWpVisPtr 4#64 0#64 64#64
-        nvWpPairsPtr 1#64 64#64 nvWpStkWords nvWpVisWords nvWpPairsWords ⋆
+        nvWpPairsPtr 64#64 64#64 nvWpStkWords nvWpVisWords nvWpPairsWords ⋆
       triggerMem nvWpTrigPtr 0#32 0#32 0#64 0#64 0#64 0#64 0#64 ⋆ emp) m0 := by
     have h1 := sep_mono_r (fun _ h => h ▸ hmutArr) hsplit0
     simp only [sep_emp]; sep_ac h1
   apply lk_hook_prepare_wp_ro_sound
   exact ⟨nvWpRoMem, nvWpProofEnv, nvWpTrigExpr, none, some nvWpEvalNm, [nvWpPin],
-    nvWpStkPtr, 4#64, 0#64, nvWpVisPtr, 4#64, 0#64, 64#64, nvWpPairsPtr, 1#64, 64#64,
+    nvWpStkPtr, 4#64, 0#64, nvWpVisPtr, 4#64, 0#64, 64#64, nvWpPairsPtr, 64#64, 64#64,
     nvWpStkWords, nvWpVisWords, nvWpPairsWords, 0#32, 0#32, 0#64, 0#64, 0#64, 0#64, 0#64, emp,
     nvWpRo_proofEnv, nvWpRo_trig,
     (fun nm hnm => by
@@ -977,10 +1044,17 @@ end
 #assert_std3 DispatchWp.lkWpHookMod_checkAcyclic
 #assert_std3 ProofGateCoreProofs.lk_ro_str_eq_packed_wp
 #assert_std3 ProofGateCoreProofs.lk_ro_name_is_std3_axiom_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_std_quot_tag_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_name_is_std_quot_wp
 #assert_std3 ProofGateCoreProofs.lk_ro_cinfo_is_safe_decl_wp
 #assert_std3 ProofGateCoreProofs.lk_ro_vis_contains_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_vis_enqueue_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_enqueue_name_list_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_enqueue_rec_ctors_wp
+#assert_std3 ProofGateCoreProofs.lk_ro_enqueue_cinfo_names_wp
 #assert_std3 ProofGateCoreProofs.lk_ro_push_rec_rules_wp
 #assert_std3 ProofGateCoreProofs.lk_ro_push_cinfo_exprs_wp
+#assert_std3 ProofGateProofs.lk_ro_scan_expr_stk_wp
 #assert_std3 ProofGateProofs.lk_ro_check_expr_std3_wp
 #assert_std3 ProofGateProofs.roNameIsStd3AxiomPure_propext
 #assert_std3 ProofGateProofs.roNameIsStd3AxiomPure_quot_sound
@@ -988,12 +1062,21 @@ end
 #assert_std3 ProofGateProofs.roNameIsStd3AxiomPure_rejects_sorryAx
 #assert_std3 ProofGateProofs.roNameIsStd3AxiomPure_rejects_ofReduceBool
 #assert_std3 ProofGateProofs.roNameIsStd3AxiomPure_rejects_trustCompiler
+#assert_std3 ProofGateProofs.roNameIsStdQuotPure_quot
+#assert_std3 ProofGateProofs.roNameIsStdQuotPure_quot_mk
+#assert_std3 ProofGateProofs.roNameIsStdQuotPure_quot_lift
+#assert_std3 ProofGateProofs.roNameIsStdQuotPure_quot_ind
+#assert_std3 ProofGateProofs.roNameIsStdQuotPure_rejects_badQuot
 #assert_std3 ProofGateProofs.lk_ro_name_is_std3_axiom_rejects_sorryAx_wp
 #assert_std3 ProofGateProofs.lk_ro_name_is_std3_axiom_rejects_ofReduceBool_wp
 #assert_std3 ProofGateProofs.lk_ro_name_is_std3_axiom_rejects_trustCompiler_wp
+#assert_std3 ProofGateProofs.lk_ro_cinfo_is_safe_decl_rejects_badQuot_wp
 #assert_std3 ProofGateProofs.lk_ro_check_expr_std3_rejects_of_not_ok
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_sorryAx
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_custom_axiom
+#assert_std3 ProofGateProofs.not_roExprClosedStd3_of_badQuot
+#assert_std3 ProofGateProofs.not_roExprClosedStd3_of_proj_induct_ctor_badAx
+#assert_std3 ProofGateProofs.not_roExprClosedStd3_of_forged_root_dirty_child
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_unsafe_or_partial_def
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_opaque
 #assert_std3 ProofGateProofs.not_roExprClosedStd3_of_unforced_thunk
@@ -1016,7 +1099,9 @@ end
 #assert_std3 lkWpHookUnit
 #assert_std3 lkWpHookMod_noStackAlloc
 #assert_std3 lk_ro_name_is_std3_axiom_sound
+#assert_std3 lk_ro_name_is_std_quot_sound
 #assert_std3 lk_ro_cinfo_is_safe_decl_sound
+#assert_std3 lk_ro_cinfo_is_safe_decl_rejects_badQuot_sound
 #assert_std3 lk_ro_check_expr_std3_sound
 #assert_std3 lk_ro_recognize_wp_trigger_sound
 #assert_std3 lk_hook_prepare_wp_ro_sound
