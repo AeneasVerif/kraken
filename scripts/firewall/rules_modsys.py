@@ -265,7 +265,7 @@ def _is_m3_allowlisted(rel: str, stem: str | None = None) -> bool:
 
 
 _M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
-    # Intentional umbrella re-export facades for frontend / guard / exec-config syntax.
+    # Intentional umbrella re-export facades and exact legacy test callers.
     "LeanQbe/T/Frontend/C0.lean": frozenset(
         {
             "LeanQbe.T.Frontend.C0.BlobElab",
@@ -276,17 +276,6 @@ _M3_PUBLIC_ELAB_PAIR_ALLOWLIST: dict[str, frozenset[str]] = {
     ),
     "LeanQbe/T/Native/ExecConfig.lean": frozenset({"LeanQbe.T.Native.ExecConfigElab"}),
     "LeanQbe/T/Native/Std3Guard.lean": frozenset({"LeanQbe.T.Native.Std3GuardElab"}),
-    # Shrink-only grandfather list for pre-existing callers outside `Examples/Native*`.
-    "LeanQbe/T/Bootstrap0/Bridge0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Bootstrap0/Splice0.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Bootstrap0/StageC.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/AriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/BvAriscaFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/BvFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/CecFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/CecHybridFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/KissatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
-    "LeanQbe/T/Examples/FastInterp/VibesatFi.lean": frozenset({"LeanQbe.T.Frontend.C0.Elab"}),
     "LeanQbeTest/T/FrameCalc/RecordBytesTest.lean": frozenset(
         {"LeanQbe.T.Frontend.C0.RecordBytesElab"}
     ),
@@ -421,38 +410,42 @@ def check_m4_proof_public_imports(
     return scoped, violations
 
 
+def format_m5_violation(
+    rel: str,
+    imp: ImportStmt,
+    eff_allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]],
+) -> Violation | None:
+    """Return M5 `Violation` for `imp` if `imp.is_all` and not allowlisted, else `None`."""
+    if not imp.is_all:
+        return None
+    if not imp.is_public and not imp.is_meta:
+        if isinstance(eff_allowlist, Mapping):
+            if imp.module in eff_allowlist.get(rel, ()):
+                return None
+        elif rel in eff_allowlist:
+            return None
+    is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
+    prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
+    detail = f"forbidden `{prefix}import all {imp.module}`" + (
+        " (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)"
+    )
+    return Violation(
+        "M5", rel, imp.line, imp.module, "bad-import-all" if is_bad else "import-all", detail
+    )
+
+
 def check_m5_import_all_repo_wide(
     root: Path,
     allowlist: AbstractSet[str] | Mapping[str, AbstractSet[str]] | None = None,
 ) -> list[Violation]:
     """M5: Repo-wide strict zero `import all` rule across `LeanQbe*` / `LeanQbe*Test`."""
     eff_allowlist = M5_KRAKEN_READONLY_ALLOWLIST if allowlist is None else allowlist
-    violations: list[Violation] = []
+    out: list[Violation] = []
     for rel, imp in scan_import_all_sites(root, roots=MODSYS_ROOTS, allowlist=None):
-        if not imp.is_public and not imp.is_meta:
-            if isinstance(eff_allowlist, Mapping):
-                if imp.module in eff_allowlist.get(rel, ()):
-                    continue
-            elif rel in eff_allowlist:
-                continue
-        is_bad = imp.is_public or imp.is_meta or imp.module.startswith("LeanQbe")
-        kind = "bad-import-all" if is_bad else "import-all"
-        prefix = f"{'public ' if imp.is_public else ''}{'meta ' if imp.is_meta else ''}"
-        detail = (
-            f"forbidden `{prefix}import all {imp.module}`"
-            + (" (BAD_IMPORT_ALL)" if is_bad else " (M5 repo-wide ban)")
-        )
-        violations.append(
-            Violation(
-                leak_id="M5",
-                file=rel,
-                line=imp.line,
-                module=imp.module,
-                kind=kind,
-                detail=detail,
-            )
-        )
-    return violations
+        v = format_m5_violation(rel, imp, eff_allowlist)
+        if v is not None:
+            out.append(v)
+    return out
 
 
 def check_m6_hub_and_leaf_tests(
@@ -642,7 +635,6 @@ def check_h1_hints_firewall(
 RB64_A7_BRIDGE_ALLOWLIST: frozenset[str] = frozenset(
     {
         "LeanQbe/T/FastInterp/RB64/ToFI.lean",
-        "LeanQbe/T/FastInterp/RB64/ToFILemmas.lean",
         "LeanQbe/T/FastInterp/RB64/VM.lean",
         "LeanQbe/T/FastInterp/RB64/E2ELemmas.lean",
         "LeanQbe/T/FastInterp/RB64/KernelParityLemmas.lean",

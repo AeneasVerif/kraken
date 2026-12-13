@@ -11,7 +11,46 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent.parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from lean_imports import ImportStmt, parse_imports  # noqa: E402
+from lean_imports import ImportStmt, _map_fork_or_inline, parse_imports  # noqa: E402
+
+_PREWARM_ROOT_PFX: str = ""
+
+
+def _parse_imports_worker(rel: str) -> list[ImportStmt]:
+    _, imps = parse_imports(_PREWARM_ROOT_PFX + rel)
+    return imps
+
+
+def prewarm_import_cache(
+    pfx: str,
+    rel_files: list[str],
+    cache: dict[str, list[ImportStmt]],
+    *,
+    threshold: int = 256,
+) -> None:
+    """Populate `cache` for uncached files, using fork parallelism for large batches."""
+    global _PREWARM_ROOT_PFX
+    missing = [
+        r
+        for r in rel_files
+        if (pfx + r) not in cache and r != "lakefile.lean" and not r.endswith("/lakefile.lean")
+    ]
+    if not missing:
+        return
+    if len(missing) < threshold:
+        for rel in missing:
+            load_imports(pfx + rel, cache)
+        return
+    prev_pfx = _PREWARM_ROOT_PFX
+    _PREWARM_ROOT_PFX = pfx
+    try:
+        parsed = _map_fork_or_inline(
+            _parse_imports_worker, missing, threshold=threshold, chunksize=128
+        )
+    finally:
+        _PREWARM_ROOT_PFX = prev_pfx
+    for rel, imps in zip(missing, parsed):
+        cache[pfx + rel] = imps
 
 
 @dataclass

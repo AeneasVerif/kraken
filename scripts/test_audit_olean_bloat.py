@@ -1805,6 +1805,97 @@ theorem t1 : True := by
             self.assertTrue(stats_all[0].stale)
             self.assertEqual(aob.scan_olean_dir(olean_dir, source_root=root, fresh_only=True), [])
 
+    def test_pub_eq_def_regression_ratchet_and_missing_baseline_safety(self) -> None:
+        def _mk_bin_olean(pub_names: list[str], priv_names: list[str] = ()) -> tuple[bytes, bytes]:
+            pb = _TestOleanPartBuilder(0x52000000, version=2)
+            ty = pb.mk_expr_const("True")
+            pub_bytes = pb.finalize_module_data([pb.mk_thm_info(nm, ty, ty) for nm in pub_names])
+            vb = _TestOleanPartBuilder(0x52020000, version=2)
+            vty = vb.mk_expr_const("True")
+            priv_bytes = vb.finalize_module_data([vb.mk_thm_info(nm, vty, vty) for nm in priv_names])
+            return pub_bytes, priv_bytes
+
+        with tempfile.TemporaryDirectory() as td:
+            base_dir = Path(td)
+            t0 = int(time.time()) - 5_000
+            repo = base_dir / "repo"
+            local_dir = repo / ".lake" / "build" / "lib" / "lean"
+            base_ol = base_dir / "base_ol"
+            repo.mkdir(parents=True)
+            local_dir.mkdir(parents=True)
+            base_ol.mkdir(parents=True)
+            env = {
+                "GIT_AUTHOR_NAME": "T", "GIT_AUTHOR_EMAIL": "t@e",
+                "GIT_COMMITTER_NAME": "T", "GIT_COMMITTER_EMAIL": "t@e",
+                "GIT_AUTHOR_DATE": f"{t0} +0000", "GIT_COMMITTER_DATE": f"{t0} +0000",
+            }
+            subprocess.run(["git", "init", "-q"], cwd=repo, check=True, timeout=30)
+            (repo / ".gitignore").write_text(".lake/\n", encoding="utf-8")
+            for nm in ("ModA", "UnbaselinedMod", "UnbuiltRdep"):
+                body = "module\npublic import ModA\n" if nm == "UnbuiltRdep" else "module\ndef x : Nat := 1\n"
+                (repo / f"{nm}.lean").write_text(body, encoding="utf-8")
+            subprocess.run(
+                ["git", "add", ".gitignore", "ModA.lean", "UnbaselinedMod.lean", "UnbuiltRdep.lean"],
+                cwd=repo, check=True, timeout=30,
+            )
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=repo, env=env, check=True, timeout=30)
+
+            # Base ModA has 1 public `.eq_def`; UnbaselinedMod has NO base `.olean`.
+            b_pub, b_priv = _mk_bin_olean(["ModA.keep.eq_def", "ModA.ok"])
+            (base_ol / "ModA.olean").write_bytes(b_pub)
+            (base_ol / "ModA.olean.private").write_bytes(b_priv)
+            os.utime(base_ol / "ModA.olean", (t0 + 50, t0 + 50))
+            os.utime(base_ol / "ModA.olean.private", (t0 + 50, t0 + 50))
+
+            for nm in ("ModA", "UnbaselinedMod"):
+                (repo / f"{nm}.lean").write_text("module\ndef x : Nat := 2\n", encoding="utf-8")
+                os.utime(repo / f"{nm}.lean", (t0 + 100, t0 + 100))
+
+            # 1. Private `.eq_def` in ModA + 5 `.eq_def`s in UnbaselinedMod + unbuilt UnbuiltRdep -> PASS (rc=0)!
+            c1_pub, c1_priv = _mk_bin_olean(["ModA.keep.eq_def"], ["_private.ModA.0.helper.eq_def"])
+            ub_pub, ub_priv = _mk_bin_olean([f"UB.f{i}.eq_def" for i in range(5)])
+            for nm, (pb, vb) in (("ModA", (c1_pub, c1_priv)), ("UnbaselinedMod", (ub_pub, ub_priv))):
+                (local_dir / f"{nm}.olean").write_bytes(pb)
+                (local_dir / f"{nm}.olean.private").write_bytes(vb)
+                os.utime(local_dir / f"{nm}.olean", (t0 + 200, t0 + 200))
+                os.utime(local_dir / f"{nm}.olean.private", (t0 + 200, t0 + 200))
+
+            cmd_base = [
+                sys.executable, "-B", str(SCRIPTS_DIR / "audit_olean_bloat.py"),
+                "--root", str(repo), "--no-warm-fallback", "--base", "HEAD",
+                "--top", "0", "--no-census", "--fail-on-pub-eq-def-regression", "--json",
+            ]
+            proc_no_base = subprocess.run(cmd_base, capture_output=True, text=True, check=False, timeout=30)
+            self.assertEqual(proc_no_base.returncode, 0, proc_no_base.stderr)
+            self.assertEqual(json.loads(proc_no_base.stdout)["pub_eq_def_regression"]["baseline_kind"], "none")
+
+            proc_ok = subprocess.run(
+                [*cmd_base, "--base-olean-dir", str(base_ol)],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(proc_ok.returncode, 0, proc_ok.stderr)
+            rep_ok = json.loads(proc_ok.stdout)["pub_eq_def_regression"]
+            self.assertFalse(rep_ok["exceeded"])
+            self.assertEqual(rep_ok["checked_count"], 1)
+            self.assertEqual(rep_ok["total_delta"], 0)
+            self.assertEqual(rep_ok["unbuilt_rdeps"], ["UnbuiltRdep"])
+
+            # 2. ModA leaks a net-new public `.eq_def` (1 -> 2) -> FAIL (rc=1)!
+            c2_pub, c2_priv = _mk_bin_olean(["ModA.keep.eq_def", "ModA.leaked.eq_def"])
+            (local_dir / "ModA.olean").write_bytes(c2_pub)
+            (local_dir / "ModA.olean.private").write_bytes(c2_priv)
+            os.utime(local_dir / "ModA.olean", (t0 + 300, t0 + 300))
+            os.utime(local_dir / "ModA.olean.private", (t0 + 300, t0 + 300))
+            proc_leak = subprocess.run(
+                [*cmd_base, "--base-olean-dir", str(base_ol)],
+                capture_output=True, text=True, check=False, timeout=30,
+            )
+            self.assertEqual(proc_leak.returncode, 1)
+            rep_leak = json.loads(proc_leak.stdout)["pub_eq_def_regression"]
+            self.assertTrue(rep_leak["exceeded"])
+            self.assertEqual(rep_leak["total_delta"], 1)
+            self.assertEqual(rep_leak["items"][0]["module"], "ModA")
+
     def test_ci_scripts_wire_audit_olean_bloat(self) -> None:
         preflight = (SCRIPTS_DIR / "preflight.sh").read_text(encoding="utf-8")
         check_sh = (SCRIPTS_DIR / "check.sh").read_text(encoding="utf-8")
@@ -1812,8 +1903,10 @@ theorem t1 : True := by
             self.assertIn("audit_olean_bloat.py", script_text)
             self.assertIn("--check-simp-bombs", script_text)
             self.assertIn("--fail-on-simp-bombs", script_text)
-            self.assertIn("--exclude-kraken", script_text)
+            self.assertNotIn("--exclude-kraken", script_text)
             self.assertIn("--fail-on-priv-regression", script_text)
+            self.assertIn("--fail-on-pub-eq-def-regression", script_text)
+            self.assertIn("--purity-spec", script_text)
         self.assertIn('[ -f "$ROOT/scripts/audit_olean_bloat.py" ]', preflight)
         self.assertIn("gate_olean_bloat", check_sh)
 
