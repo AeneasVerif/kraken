@@ -9,7 +9,6 @@ import LeanQbe.T.FastInterp.ScanKernelDecLemmas
 import LeanQbe.T.FastInterp.IndirectScanKernelBaseLemmas
 import LeanQbe.T.FastInterp.IndirectScanKernelExtLemmas
 import LeanQbe.T.FastInterp.ScanKernelLemmas
-meta import Lean.Elab.Tactic
 /-! # Soundness & Concrete Equivalence for `IndirectScanKernel` (`subop = 6`) -/
 namespace LeanQbe.T.FastInterp
 open LeanQbe.T
@@ -17,56 +16,6 @@ set_option autoImplicit false
 set_option genSizeOf false
 set_option genSizeOfSpec false
 set_option genInjectivity false
-local syntax (name := peelLets) "peel_lets" "at" ident : tactic
-@[local tactic peelLets] private meta def evalPeelLets : Lean.Elab.Tactic.Tactic := fun stx =>
-  Lean.Elab.Tactic.withMainContext do
-    let fvarId ← Lean.Elab.Tactic.getFVarId stx[2]; let hypName ← fvarId.getUserName
-    let mut g ← Lean.Elab.Tactic.getMainGoal
-    let some (α, lhs0, rhs) := (← Lean.instantiateMVars (← fvarId.getType)).eq? | throwError "eq"
-    let lvl ← Lean.Meta.getLevel α; let mut lhs := lhs0; let mut changed := false
-    for _ in [:24] do
-      let u := lhs.consumeMData
-      if u.isLet then
-        if u.letValue!.isAppOf ``indSetSz then
-          let (xId, g') ← (← g.define u.letName! u.letType! u.letValue!).intro1P
-          g := g'; lhs := u.letBody!.instantiate1 (Lean.mkFVar xId)
-        else lhs := u.letBody!.instantiate1 u.letValue!
-        changed := true
-      else if u.isHeadBetaTarget then lhs := u.headBeta; changed := true
-      else break
-    if changed then
-      let newTy := Lean.mkApp3 (Lean.mkConst ``Eq [lvl]) α lhs rhs
-      let (_, g2) ← (← g.assert hypName newTy (Lean.mkFVar fvarId)).intro1P
-      Lean.Elab.Tactic.replaceMainGoal [← g2.tryClear fvarId]
-private theorem getSlotD_indSetSz {sz : Nat} {hsz : sz < USize.size} {b : ByteArray}
-    {hb : b.size = sz} {d s : Slot} {v : UInt64} {hd : d.toNat * 8 + 7 < sz} :
-    getSlotD (indSetSz sz hsz b hb d v hd).1 s = if s = d then v else getSlotD b s := by
-  dsimp only [indSetSz]; exact getSlotD_set ..
-private theorem getSlotD_indSetSz_same {sz : Nat} {hsz : sz < USize.size} {b : ByteArray}
-    {hb : b.size = sz} {d : Slot} {v : UInt64} {hd : d.toNat * 8 + 7 < sz} :
-    getSlotD (indSetSz sz hsz b hb d v hd).1 d = v := by
-  rw [getSlotD_indSetSz, ite_eq_left_of_eq_true _ _ (eq_true rfl)]
-private theorem getSlotD_indSetSz_ne {sz : Nat} {hsz : sz < USize.size} {b : ByteArray}
-    {hb : b.size = sz} {d s : Slot} {v : UInt64} {hd : d.toNat * 8 + 7 < sz} (h : s ≠ d) :
-    getSlotD (indSetSz sz hsz b hb d v hd).1 s = getSlotD b s := by
-  rw [getSlotD_indSetSz, ite_eq_right_of_eq_false _ _ (eq_false h)]
-private theorem kernelLinOut_ok_exit {exTy : Type} {a b : exTy} {h1 h2 m1 m2 : ByteArray}
-    (h : KernelLinOut.ok a h1 m1 = .ok b h2 m2) : b = a := by
-  injection h with heq _ _; exact heq.symm
-private theorem dite_ok_elim {P : Prop} [Decidable P] {exTy : Type} {nextOff : exTy}
-    {hi mem hi' mem' : ByteArray} {t : P → KernelLinOut exTy}
-    (h : (if hp : P then t hp else KernelLinOut.fallback hi mem) = .ok nextOff hi' mem') :
-    ∃ hp : P, t hp = .ok nextOff hi' mem' := by
-  by_cases hp : P
-  · exact ⟨hp, by rwa [dite_eq_left_of_eq_true (eq_true hp)] at h⟩
-  · rw [dite_eq_right_of_eq_false (eq_false hp)] at h; cases h
-private theorem ite_ok_elim {P : Prop} [Decidable P] {exTy : Type} {nextOff : exTy}
-    {hi mem hi' mem' : ByteArray} {t : KernelLinOut exTy}
-    (h : (if P then t else KernelLinOut.fallback hi mem) = .ok nextOff hi' mem') :
-    P ∧ t = .ok nextOff hi' mem' := by
-  by_cases hp : P
-  · exact ⟨hp, by rwa [ite_eq_left_of_eq_true _ _ (eq_true hp)] at h⟩
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false hp)] at h; cases h
 /-! ## 6. Mode D (`link32_u8_skip`) Soundness -/
 private theorem indDist_ne {L : List Slot} (h : indSlotsAllDistinct L = true)
     {a b : Slot} (i j : Nat)
@@ -591,27 +540,17 @@ private theorem checkIndLink32U8D1_local {P : Prog} {fn : FnInfo} {slice : Array
       ind_frameLiveAgree_of_getSlotD (by cases res.isEnd <;> assumption)
         (by rw [hszE]; exact hns) (by rw [hszE]; exact hhi)
         (by rw [hhi'Sz]; exact hns) (by rw [hhi'Sz]; exact hhi) fun s _ hlv => ?_⟩
-    rw [← hhi'Eq]
-    by_cases h10 : s = sBvv; · subst h10; rw [getSlotD_indSetSz_same, hBvvE]
-    rw [getSlotD_indSetSz_ne h10]
-    by_cases h9 : s = sPv; · subst h9; rw [getSlotD_indSetSz_same, hPvE]
-    rw [getSlotD_indSetSz_ne h9]
-    by_cases h8 : s = sBv; · subst h8; rw [getSlotD_indSetSz_same, hBvE]
-    rw [getSlotD_indSetSz_ne h8]
-    by_cases h7 : s = sP1; · subst h7; rw [getSlotD_indSetSz_same, hP1E]
-    rw [getSlotD_indSetSz_ne h7]
-    by_cases h6 : s = sP0; · subst h6; rw [getSlotD_indSetSz_same, hP0E]
-    rw [getSlotD_indSetSz_ne h6]
-    by_cases h5 : s = sWb; · subst h5; rw [getSlotD_indSetSz_same, hWbE]
-    rw [getSlotD_indSetSz_ne h5]
-    by_cases h4 : s = sNxt; · subst h4; rw [getSlotD_indSetSz_same, hNE]
-    rw [getSlotD_indSetSz_ne h4]
-    by_cases h3 : s = sVis; · subst h3; rw [getSlotD_indSetSz_same, hViE]
-    rw [getSlotD_indSetSz_ne h3]
-    by_cases h2 : s = sPrev; · subst h2; rw [getSlotD_indSetSz_same, hPrE]
-    rw [getSlotD_indSetSz_ne h2]
-    by_cases h1 : s = sW; · subst h1; rw [getSlotD_indSetSz_same, hWE]
-    rw [getSlotD_indSetSz_ne h1]
+    rw [← hhi'Eq]; symm
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hBvvE.symm) fun h10 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hPvE.symm) fun h9 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hBvE.symm) fun h8 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hP1E.symm) fun h7 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hP0E.symm) fun h6 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hWbE.symm) fun h5 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hNE.symm) fun h4 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hViE.symm) fun h3 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hPrE.symm) fun h2 => ?_
+    refine getSlotD_indSetSz_elim (by rintro rfl; exact hWE.symm) fun h1 => Eq.symm ?_
     exact hPE s h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 (by
       cases he : res.isEnd
       · rw [he] at hlv; simp only [Bool.false_eq_true, ↓reduceIte] at hlv; exact Or.inl hlv
@@ -951,14 +890,11 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
       refine ⟨rfl, pcE, hiE, hpcE, hstE,
         ind_frameLiveAgree_of_getSlotD hELvSz (by rw [hszE]; exact hns) (by rw [hszE]; exact hhi)
           (by rw [hhi'Sz]; exact hns) (by rw [hhi'Sz]; exact hhi) fun s _ hlv => ?_⟩
-      rw [← hhi'Eq]
-      by_cases h3 : s = sVis; · subst h3; rw [getSlotD_indSetSz_same, hViE]
-      rw [getSlotD_indSetSz_ne h3]
-      by_cases h2 : s = sPrev; · subst h2; rw [getSlotD_indSetSz_same, hPrE]
-      rw [getSlotD_indSetSz_ne h2]
-      by_cases h1 : s = sW; · subst h1; rw [getSlotD_indSetSz_same, hWE]
-      rw [getSlotD_indSetSz_ne h1]
-      exact hPE s h1 h2 h3 (fun h => by cases h) hlv
+      rw [← hhi'Eq]; symm
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hViE.symm) fun h3 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hPrE.symm) fun h2 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hWE.symm) fun h1 => ?_
+      exact (hPE s h1 h2 h3 (fun h => by cases h) hlv).symm
     | false =>
       have hOptOk : (indSlotOptOk hi.size (none : Option Slot) &&
           indSlotOptOk hi.size (none : Option Slot) &&
@@ -974,22 +910,15 @@ private theorem checkIndLink32U8D2_local {P : Prog} {fn : FnInfo} {slice : Array
       refine ⟨rfl, pcE, hiE, hpcE, hstE,
         ind_frameLiveAgree_of_getSlotD hBLvSz (by rw [hszE]; exact hns) (by rw [hszE]; exact hhi)
           (by rw [hhi'Sz]; exact hns) (by rw [hhi'Sz]; exact hhi) fun s _ hlv => ?_⟩
-      rw [← hhi'Eq]
-      by_cases h7 : s = sP1; · subst h7; rw [getSlotD_indSetSz_same, hP1E]
-      rw [getSlotD_indSetSz_ne h7]
-      by_cases h6 : s = sP0; · subst h6; rw [getSlotD_indSetSz_same, hP0E]
-      rw [getSlotD_indSetSz_ne h6]
-      by_cases h5 : s = sWb; · subst h5; rw [getSlotD_indSetSz_same, hWbE]
-      rw [getSlotD_indSetSz_ne h5]
-      by_cases h4 : s = sNxt; · subst h4; rw [getSlotD_indSetSz_same, hNE]
-      rw [getSlotD_indSetSz_ne h4]
-      by_cases h3 : s = sVis; · subst h3; rw [getSlotD_indSetSz_same, hViE]
-      rw [getSlotD_indSetSz_ne h3]
-      by_cases h2 : s = sPrev; · subst h2; rw [getSlotD_indSetSz_same, hPrE]
-      rw [getSlotD_indSetSz_ne h2]
-      by_cases h1 : s = sW; · subst h1; rw [getSlotD_indSetSz_same, hWE]
-      rw [getSlotD_indSetSz_ne h1]
-      exact hPE s h1 h2 h3 (fun _ => ⟨h4, h5, h6, h7⟩) hlv
+      rw [← hhi'Eq]; symm
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hP1E.symm) fun h7 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hP0E.symm) fun h6 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hWbE.symm) fun h5 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hNE.symm) fun h4 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hViE.symm) fun h3 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hPrE.symm) fun h2 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hWE.symm) fun h1 => ?_
+      exact (hPE s h1 h2 h3 (fun _ => ⟨h4, h5, h6, h7⟩) hlv).symm
 private theorem checkIndLink32U8At_local {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {liveIn : Array (Array Bool)} {st : Nat} {d : IndLink32U8Desc}
     {pc : USize} {hi hi' mem mem' : ByteArray} {nextOff : Nat}
@@ -2048,23 +1977,14 @@ private theorem checkIndWatchSkipAt_with_ctx {P : Prog} {fn : FnInfo} {slice : A
         refine ⟨pcE, hiE, hpcE, hcpEq.symm ▸ (hPre.trans (hmCong ▸ hsteps)),
           sc_frameLiveAgree_of_getSlotD hBSz (hszE.symm ▸ hns) (hszE.symm ▸ hhi)
             (hhi'Sz.symm ▸ hns) (hhi'Sz.symm ▸ hhi) fun s _ hlv => ?_⟩
-        rw [← hhi'Eq]
-        by_cases h1 : s = ctx.sBv
-        · subst h1; rw [getSlotD_indSetSz_same, hBvE]
-          exact (ld1_off_congr (by rw [hw0Eq2]) _ _).trans hbvEq
-        rw [getSlotD_indSetSz_ne h1]
-        by_cases h2 : s = ctx.sVptr
-        · subst h2; rw [getSlotD_indSetSz_same, hVpE, hw0Eq2]
-        rw [getSlotD_indSetSz_ne h2]
-        by_cases h3 : s = ctx.sBlk
-        · subst h3; rw [getSlotD_indSetSz_same, hBlkE, hw0Eq2]
-        rw [getSlotD_indSetSz_ne h3]
-        by_cases h4 : s = ctx.sQ
-        · subst h4; rw [getSlotD_indSetSz_same, hQE, ← hpFEq2]
-        rw [getSlotD_indSetSz_ne h4]
-        by_cases h5 : s = ctx.sP
-        · subst h5; rw [getSlotD_indSetSz_same, hPE, ← hpFEq2]
-        rw [getSlotD_indSetSz_ne h5]
+        rw [← hhi'Eq]; symm
+        refine getSlotD_indSetSz_elim (by
+          rintro rfl; exact ((ld1_off_congr (by rw [hw0Eq2]) _ _).trans hbvEq).symm.trans hBvE.symm)
+          fun h1 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hVpE, hw0Eq2]) fun h2 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hBlkE, hw0Eq2]) fun h3 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hQE, ← hpFEq2]) fun h4 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hPE, ← hpFEq2]) fun h5 => Eq.symm ?_
         exact (hPrE s h5 h4 (fun h => by rw [h, hBW0] at hlv; cases hlv)
           (fun h => by rw [h, hBCref] at hlv; cases hlv) h3 h2 h1).trans
           (getSlotD_set_ne okQ hhi h4)
@@ -2127,19 +2047,11 @@ private theorem checkIndWatchSkipAt_with_ctx {P : Prog} {fn : FnInfo} {slice : A
         refine ⟨pcE, hiE, hpcE, hcpEq.symm ▸ (hPre.trans (hmCong ▸ hsteps)),
           sc_frameLiveAgree_of_getSlotD hLSz (hszE.symm ▸ hns) (hszE.symm ▸ hhi)
             (hhi'Sz.symm ▸ hns) (hhi'Sz.symm ▸ hhi) fun s _ hlv => ?_⟩
-        rw [← hhi'Eq]
-        by_cases h1 : s = ctx.sCref
-        · subst h1; rw [getSlotD_indSetSz_same, hCrE]; exact hcrefEq2
-        rw [getSlotD_indSetSz_ne h1]
-        by_cases h2 : s = ctx.sW0
-        · subst h2; rw [getSlotD_indSetSz_same, hW0E]; exact hw0Eq2
-        rw [getSlotD_indSetSz_ne h2]
-        by_cases h3 : s = ctx.sQ
-        · subst h3; rw [getSlotD_indSetSz_same, hQE, ← hpFEq2]
-        rw [getSlotD_indSetSz_ne h3]
-        by_cases h4 : s = ctx.sP
-        · subst h4; rw [getSlotD_indSetSz_same, hPE, ← hpFEq2]
-        rw [getSlotD_indSetSz_ne h4]
+        rw [← hhi'Eq]; symm
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hCrE]; exact hcrefEq2.symm) fun h1 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hW0E]; exact hw0Eq2.symm) fun h2 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hQE, ← hpFEq2]) fun h3 => ?_
+        refine getSlotD_indSetSz_elim (by rintro rfl; rw [hPE, ← hpFEq2]) fun h4 => Eq.symm ?_
         exact (hPrE s h4 h3 h2 h1 (fun h => by rw [h, hLBlk] at hlv; cases hlv)
           (fun h => by rw [h, hLVptr] at hlv; cases hlv)
           (fun h => by rw [h, hLBv] at hlv; cases hlv)).trans
@@ -2162,13 +2074,9 @@ private theorem checkIndWatchSkipAt_with_ctx {P : Prog} {fn : FnInfo} {slice : A
       refine ⟨pcE, hiE, hpcE, hPre.trans hsteps, sc_frameLiveAgree_of_getSlotD hESz
         (hszE.symm ▸ hns) (hszE.symm ▸ hhi) (hhi'Sz.symm ▸ hns)
         (hhi'Sz.symm ▸ hhi) fun s _ hlv => ?_⟩
-      rw [← hhi'Eq]
-      by_cases h1 : s = ctx.sQ
-      · subst h1; rw [getSlotD_indSetSz_same, hQE]
-      rw [getSlotD_indSetSz_ne h1]
-      by_cases h2 : s = ctx.sP
-      · subst h2; rw [getSlotD_indSetSz_same, hPE]
-      rw [getSlotD_indSetSz_ne h2]
+      rw [← hhi'Eq]; symm
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hQE.symm) fun h1 => ?_
+      refine getSlotD_indSetSz_elim (by rintro rfl; exact hPE.symm) fun h2 => Eq.symm ?_
       exact (hPrE s h2 h1 (fun h => by rw [h, hEW0] at hlv; cases hlv)
         (fun h => by rw [h, hECref] at hlv; cases hlv)
         (fun h => by rw [h, hEBlk] at hlv; cases hlv)
@@ -2347,28 +2255,15 @@ private theorem execIndLink32U8Hi_exit_mem {d : IndLink32U8Desc} {hi mem hi' mem
     {hhi : hi.size < USize.size} {nextOff : Nat}
     (hexec : execIndLink32U8Hi d hi mem hhi = .ok nextOff hi' mem') :
     nextOff ∈ (IndirectScanDesc.link32U8 d).exitOffs := by
-  unfold execIndLink32U8Hi at hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-  obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+  unfold execIndLink32U8Hi at hexec; peel_ok_dite hexec
   peel_lets at hexec; split at hexec; · cases hexec
   peel_lets at hexec; split at hexec; · cases hexec
   rename_i _ r _
   by_cases ht : (r.isEnd && d.isTopTested) = true
   · rw [ite_eq_left_of_eq_true _ _ (eq_true ht)] at hexec
     simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec]
-  · rw [ite_eq_right_of_eq_false _ _ (eq_false ht)] at hexec
-    obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-    cases hr : r.isEnd with
-    | true => simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec, hr]
-    | false => simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec, hr]
+  · rw [ite_eq_right_of_eq_false _ _ (eq_false ht)] at hexec; peel_ok_dite hexec
+    cases hr : r.isEnd <;> simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec, hr]
 /-- Every exit offset returned by `execIndirectScanHi` belongs to `desc.exitOffs`. -/
 public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi' mem' : ByteArray}
     {hhi : hi.size < USize.size} {nextOff : Nat}
@@ -2376,10 +2271,8 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
     nextOff ∈ desc.exitOffs := by
   cases desc with
   | u32U8 d =>
-    unfold execIndirectScanHi execIndU32U8Hi at hexec; peel_lets at hexec
-    obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-    obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-    obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+    dsimp (config := { zeta := false }) only [execIndirectScanHi] at hexec
+    unfold execIndU32U8Hi at hexec; peel_lets at hexec; peel_ok_dite hexec
     peel_lets at hexec; split at hexec; · cases hexec
     peel_lets at hexec; split at hexec; · cases hexec
     rename_i _ found _ _ _ _
@@ -2390,87 +2283,58 @@ public theorem execIndirectScanHi_exit_mem {desc : IndirectScanDesc} {hi mem hi'
       rw [hsV] at hexec; dsimp (config := { zeta := false }) only at hexec
       cases found <;> simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec]
     | some sV =>
-      rw [hsV] at hexec; dsimp (config := { zeta := false }) only at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+      rw [hsV] at hexec; dsimp (config := { zeta := false }) only at hexec; peel_ok_dite hexec
       cases found <;> simp [IndirectScanDesc.exitOffs, kernelLinOut_ok_exit hexec]
   | i32AbsScan d =>
     unfold execIndirectScanHi at hexec; dsimp (config := { zeta := false }) only at hexec
     cases hws : d.watchSkip? with
     | some ws =>
-      rw [hws] at hexec; unfold execIndWatchSkipHi at hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      peel_lets at hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+      rw [hws] at hexec; dsimp (config := { zeta := false }) only at hexec
+      unfold execIndWatchSkipHi at hexec; peel_ok_dite hexec; peel_lets at hexec
       dsimp only at hexec; split at hexec
       · split at hexec
-        · split at hexec
-          · obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-            simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec]
-          · obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-            simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec]
-        · obtain ⟨_, hexec⟩ := ite_ok_elim hexec
-          simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec]
+        · split at hexec <;>
+            (peel_ok_dite hexec; simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec])
+        · peel_ok_dite hexec; simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec]
       · simp [IndirectScanDesc.exitOffs, hws, kernelLinOut_ok_exit hexec]
     | none =>
-      rw [hws] at hexec; unfold execIndI32AbsScanHi at hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+      rw [hws] at hexec; dsimp (config := { zeta := false }) only at hexec
+      unfold execIndI32AbsScanHi at hexec; peel_ok_dite hexec; peel_lets at hexec
       cases hsU : d.sUnit? with
       | none =>
         rw [hsU] at hexec; dsimp only at hexec
         split at hexec; · cases hexec
         rename_i _ ex _ _ _ _ _ _ hc
         cases ex with
-        | nonNeg => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
-        | zero => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
+        | nonNeg | zero => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
         | fail => exact (indI32AbsScanCore_none_ne_fail _ _ _ hc).elim
       | some sU =>
         rw [hsU] at hexec; dsimp only at hexec
         split at hexec; · cases hexec
         split at hexec; · cases hexec
         rename_i _ ex _ _ _ _ _ _ _
-        cases ex with
-        | nonNeg => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
-        | zero => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
-        | fail => simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
+        cases ex <;> simp [IndirectScanDesc.exitOffs, hws, hsU, kernelLinOut_ok_exit hexec]
   | i32AbsClear d =>
     unfold execIndirectScanHi at hexec; dsimp (config := { zeta := false }) only at hexec
     cases he : d.ext? with
     | some e =>
-      rw [he] at hexec
-      have hEq := execIndExtHi_exit_eq hexec
-      simp [IndirectScanDesc.exitOffs, he, hEq]
+      rw [he] at hexec; simp [IndirectScanDesc.exitOffs, he, execIndExtHi_exit_eq hexec]
     | none =>
-      rw [he] at hexec; unfold execIndI32AbsClearHi at hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      peel_lets at hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      peel_lets at hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      peel_lets at hexec
+      rw [he] at hexec; dsimp (config := { zeta := false }) only at hexec
+      unfold execIndI32AbsClearHi at hexec
+      peel_ok_dite hexec; peel_lets at hexec; peel_ok_dite hexec; peel_lets at hexec
+      peel_ok_dite hexec; peel_lets at hexec
       simp [IndirectScanDesc.exitOffs, he, kernelLinOut_ok_exit hexec]
   | u32U32Count d =>
     unfold execIndirectScanHi at hexec; dsimp (config := { zeta := false }) only at hexec
     cases hwc : d.watchCount? with
     | some wc =>
-      rw [hwc] at hexec; unfold execIndWatchCountHi at hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      peel_lets at hexec
+      rw [hwc] at hexec; dsimp (config := { zeta := false }) only at hexec
+      unfold execIndWatchCountHi at hexec; peel_ok_dite hexec; peel_lets at hexec
       simp [IndirectScanDesc.exitOffs, hwc, kernelLinOut_ok_exit hexec]
     | none =>
-      rw [hwc] at hexec; unfold execIndU32U32CountHi at hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; peel_lets at hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
-      obtain ⟨_, hexec⟩ := dite_ok_elim hexec; obtain ⟨_, hexec⟩ := dite_ok_elim hexec
+      rw [hwc] at hexec; dsimp (config := { zeta := false }) only at hexec
+      unfold execIndU32U32CountHi at hexec; peel_ok_dite hexec
       peel_lets at hexec; split at hexec; · cases hexec
       rename_i _ hit _ _ _
       try dsimp (config := { zeta := false }) only at hexec

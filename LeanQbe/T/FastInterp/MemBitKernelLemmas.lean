@@ -31,21 +31,19 @@ set_option genInjectivity false
 
 /-! ## 1. Public Slot-Bounds Predicate -/
 
-public section
-
 /-- All frame slots read by an `InvExpr` are `< ns`. -/
-def invExprSlotsInBounds (ns : Nat) : InvExpr → Prop
+private def invExprSlotsInBounds (ns : Nat) : InvExpr → Prop
   | .slot s => s.toNat < ns
   | .const _ => True
   | .mulI e _ _ | .subI e _ _ | .addI e _ _ => invExprSlotsInBounds ns e
   | .load8 sPtr _ => sPtr.toNat < ns
 
 /-- All frame slots read by a `BitAddrSpec` are `< ns`. -/
-def bitAddrSlotsInBounds (ns : Nat) (a : BitAddrSpec) : Prop :=
+private def bitAddrSlotsInBounds (ns : Nat) (a : BitAddrSpec) : Prop :=
   invExprSlotsInBounds ns a.base ∧ ∀ e, a.off? = some e → invExprSlotsInBounds ns e
 
 /-- Slot-bounds predicate for `MemBitKernelDesc` (matching `MemDescSlotsInBounds`). -/
-def MemBitDescSlotsInBounds (ns : Nat) (d : MemBitKernelDesc) : Prop :=
+public def MemBitDescSlotsInBounds (ns : Nat) (d : MemBitKernelDesc) : Prop :=
   d.sIdx.toNat < ns ∧
   (∀ sL, d.lim = .slot sL → sL.toNat < ns) ∧
   (∀ dst, d.dst? = some dst → bitAddrSlotsInBounds ns dst) ∧
@@ -54,8 +52,6 @@ def MemBitDescSlotsInBounds (ns : Nat) (d : MemBitKernelDesc) : Prop :=
   | .bitUnary _ src mask => bitAddrSlotsInBounds ns src ∧ invExprSlotsInBounds ns mask
   | .bitBinary _ srcA srcB => bitAddrSlotsInBounds ns srcA ∧ bitAddrSlotsInBounds ns srcB
   | .bitScan _ arr arg _ => bitAddrSlotsInBounds ns arr ∧ invExprSlotsInBounds ns arg
-
-end
 
 /-! ## 2. Multi-Step Body & Factored Header/Latch Execution -/
 
