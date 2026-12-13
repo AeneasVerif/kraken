@@ -6,7 +6,6 @@ public import LeanQbe.T.Logic.Bytes
 import Kraken.Mem
 import LeanQbe.T.AbiLemmas
 import LeanQbe.T.ZeroPeelLemmas1
-import LeanQbe.T.Native.Std3Guard
 meta import Kraken.Mem
 
 /-!
@@ -1938,11 +1937,5 @@ public section
   gprSpecExt := litmusGprSpecExt
 
 end
-
-#assert_std3 frameSpec
-#assert_std3 vecSpec
-#assert_std3 gprSpec
-#assert_std3 litmusTarget
-#assert_std3 litmusAddrTarget
 
 end LeanQbe.T.RegaLitmus

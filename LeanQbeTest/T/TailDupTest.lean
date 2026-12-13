@@ -7,18 +7,18 @@ import LeanQbe.T.Legal
 import LeanQbe.T.Main
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Spill
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.RegaLitmusTarget
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.TailDup
 meta import LeanQbe.T.Main
 meta import LeanQbe.T.Spill
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.RegaLitmusTarget
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Targeted Unit, Soundness, `RegaLitmus`, `Kissat.Plain`, & Axiom Tests for `TailDup`
+# Targeted Unit, Soundness, `RegaLitmus`, `Kissat.Src`, & Axiom Tests for `TailDup`
 
 Covers:
 1. Multi-predecessor join-trampoline elimination (`loopLatchTrampoline`, `retJoinTrampoline`,
@@ -29,7 +29,7 @@ Covers:
    and `Func.tailDup_callsOk` / `Fn.tailDup_callsOk`.
 4. `LegalTarget.{x64, aarch64}` legality and `Rega.lowerFn` + `checkCompile` on
    `RegaLitmus.litmusTarget`, verifying fewer emitted `jmp`s after `Fn.tailDup`.
-5. `Kissat.Plain` (`59` functions) corpus check (`Func.checkTFlat` and static
+5. `KissatSrcCorpusCommon.srcCoreFns` (`30` functions) corpus check (`Func.checkTFlat` and static
    jump/block elimination counts).
 6. `#print axioms` audit (`⊆ [propext, Classical.choice, Quot.sound]`).
 -/
@@ -43,7 +43,7 @@ namespace LeanQbeTest.T.TailDupTest
 open LeanQbe.T
 open LeanQbe.T.TailDup
 open LeanQbe.T.RegaLitmus
-open LeanQbe.T.Examples.Kissat.Plain
+open LeanQbeTest.T.KissatSrcCorpusCommon
 
 /-! ## 1. Structural & Kernel-Checked Tail-Duplication Tests -/
 
@@ -402,7 +402,7 @@ def chainLitmusFn : Fn := ⟨"chain_litmus", [i64, i64], [i64], fun _ _ (a, n, (
   | some c0, some c1 => countLitmusJmps c1 ≤ countLitmusJmps c0
   | _, _ => false
 
-/-! ## 5. Kissat `Plain` (`59` Fns) Static Jump/Block Elimination -/
+/-! ## 5. Kissat `Src` (`30` Core Fns) Static Jump/Block Elimination -/
 
 mutual
 meta def countTFlatJumps {rs : List Ty} : TFlat rs → Nat
@@ -433,9 +433,9 @@ meta def countTFlatBlocksB {rs : List Ty} : {sig : List (List Ty)} → TBlocks r
   | _, .cons b bs => countTFlatBlocks b + countTFlatBlocksB bs
 end
 
-/-- `(name, checkTFlat, jumpsBefore, jumpsAfter, blocksBefore, blocksAfter)` on `Kissat.Plain`. -/
-meta def plainTailDupReport : List (String × Bool × Nat × Nat × Nat × Nat) :=
-  plainFns.map fun f =>
+/-- `(name, checkTFlat, jumpsBefore, jumpsAfter, blocksBefore, blocksAfter)` on `srcCoreFns`. -/
+meta def srcTailDupReport : List (String × Bool × Nat × Nat × Nat × Nat) :=
+  srcCoreFns.map fun f =>
     let lf := f.earlyOpt.legal LegalTarget.x64
     let s1 := Fn.renorm ⟨lf.name, lf.as, lf.rs, Func.lateCorePre lf.body⟩
     let s2 := Fn.renorm ⟨s1.name, s1.as, s1.rs, Func.lateCorePost s1.body⟩
@@ -450,23 +450,11 @@ meta def plainTailDupReport : List (String × Bool × Nat × Nat × Nat × Nat) 
     (f.name, Func.checkTFlat td.body, countTFlatJumps tf0, countTFlatJumps tf1,
       countTFlatBlocks tf0, countTFlatBlocks tf1)
 
-#eval show IO Unit from do
-  let totJ0 := plainTailDupReport.foldl (fun a r => a + r.2.2.1) 0
-  let totJ1 := plainTailDupReport.foldl (fun a r => a + r.2.2.2.1) 0
-  let totB0 := plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.1) 0
-  let totB1 := plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.2) 0
-  let touched := plainTailDupReport.filter fun r =>
-    r.2.2.1 != r.2.2.2.1 || r.2.2.2.2.1 != r.2.2.2.2.2
-  IO.println
-    s!"[Kissat.Plain x64 mid] fns={plainTailDupReport.length} touched={touched.length}"
-  IO.println s!"  jumps={totJ0}->{totJ1} (drop={totJ0 - totJ1})"
-  IO.println s!"  blocks={totB0}->{totB1} (drop={totB0 - totB1})"
-
-#guard plainTailDupReport.all (·.2.1)
-#guard plainTailDupReport.foldl (fun a r => a + r.2.2.1) 0 >
-  plainTailDupReport.foldl (fun a r => a + r.2.2.2.1) 0
-#guard plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.1) 0 >
-  plainTailDupReport.foldl (fun a r => a + r.2.2.2.2.2) 0
+#guard
+  let rep := srcTailDupReport
+  rep.all (·.2.1) &&
+  rep.foldl (fun a r => a + r.2.2.1) 0 > rep.foldl (fun a r => a + r.2.2.2.1) 0 &&
+  rep.foldl (fun a r => a + r.2.2.2.2.1) 0 > rep.foldl (fun a r => a + r.2.2.2.2.2) 0
 
 /-- Same-group `6`-predecessor `.jnz` loop latch exiting directly via `.ret`: duplicated into all
 `6` continue paths (`OPT-14` sibling back-edge latch + `.ret` exit arm). -/
@@ -844,6 +832,11 @@ theorem mcmpCnegCselJoin_td_wf : (Func.tailDup mcmpCnegCselJoin).Wf :=
 
 /-! ## 6. Axiom Audit (`⊆ [propext, Classical.choice, Quot.sound]`) -/
 
+#assert_std3 LeanQbe.T.RegaLitmus.frameSpec
+#assert_std3 LeanQbe.T.RegaLitmus.vecSpec
+#assert_std3 LeanQbe.T.RegaLitmus.gprSpec
+#assert_std3 LeanQbe.T.RegaLitmus.litmusTarget
+#assert_std3 LeanQbe.T.RegaLitmus.litmusAddrTarget
 #assert_std3 LeanQbe.T.Func.tailDupWithPlan_wf
 #assert_std3 LeanQbe.T.Func.tailDupWithPlan_spec
 #assert_std3 LeanQbe.T.Func.tailDupWithPlan_callsOk

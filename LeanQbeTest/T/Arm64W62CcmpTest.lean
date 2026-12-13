@@ -6,8 +6,7 @@ import LeanQbe.T.RegaLemmas4
 import LeanQbe.T.RegaFlatLemmas
 import LeanQbe.T.MainLemmas
 import LeanQbe.T.Driver
-import LeanQbe.T.MainInline
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbeTest.T.Arm64DirPreds
 import LeanQbeTest.T.RegaTestKit
 import LeanQbe.T.Native.Std3Guard
@@ -17,8 +16,7 @@ meta import LeanQbe.T.RegaLemmas4
 meta import LeanQbe.T.RegaFlatLemmas
 meta import LeanQbe.T.MainLemmas
 meta import LeanQbe.T.Driver
-meta import LeanQbe.T.MainInline
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbeTest.T.Arm64DirPreds
 meta import LeanQbeTest.T.RegaTestKit
 meta import Kraken.AArch64.Print
@@ -35,7 +33,7 @@ Arm64 Wave 6.2-B bundle (`OPT-8` conditional compare `CCMP`/`CCMN` and condition
   `&&` short-circuit patterns) without intermediate branches or `cset`.
 * **`CSNEG`**: conditional negation for `select c x (-x)` / `select c (-x) x` at 32-bit and
   64-bit widths (both flag-condition and GPR-bool inputs).
-* Real `Kissat.Plain` hot functions emit strictly fewer instructions with `OPT-8` on, and `#print
+* Real `Kissat.Src` hot functions emit strictly fewer instructions with `OPT-8` on, and `#print
   axioms` confirms `std3`-only soundness.
 -/
 
@@ -58,8 +56,17 @@ meta def armIsaNoOpt8 : Isa :=
         ccmp? := none
         selectNeg? := none } }
 
+meta def regaCodeWith (isa : Isa) (fs : List Fn) : List isa.Directive :=
+  fs.flatMap fun f =>
+    match Rega.lowerFn isa (Spill.hints isa f) f.ext f with
+    | .ok ds => ds
+    | .error _ => []
+
+meta def regaCode (fs : List Fn) : List Directive :=
+  regaCodeWith armIsa fs
+
 meta def armCodeOff (fs : List Fn) : List Directive :=
-  armCodeWith armIsaNoOpt8 fs
+  regaCodeWith armIsaNoOpt8 fs
 
 meta def isCcmpRegDir : Directive → Bool
   | .instr { operation := .CCMP_reg .., .. } => true
@@ -87,7 +94,7 @@ def ccmpOr3WayFn : Fn :=
   let neg1 : BitVec 64 := BitVec.ofInt 64 (-1)
   ⟨"ccmp_or3", [i64, i64, i64, i64], [i64], fun _ _ (a, b, c, d, ()) =>
     .group (sig := [[]])
-      (fun (lblTrue, ()) => .cons (ts := []) (fun () =>
+      (fun (_, ()) => .cons (ts := []) (fun () =>
         .ret (.imm (10 : BitVec 64), ())) .nil)
       (fun (lblTrue, ()) =>
         .let_ (op2 (.cmp .eq i64) (.var a) (.imm 5)) fun (c1, ()) =>
@@ -102,16 +109,16 @@ def ccmpOr3WayFn : Fn :=
                 (.ret (.imm (20 : BitVec 64), ())))))⟩
 
 #guard armChk [ccmpOr3WayFn]
-#guard countDirs isCcmpRegDir (armCode [ccmpOr3WayFn]) == 1
-#guard countDirs isCcmnImmDir (armCode [ccmpOr3WayFn]) == 1
+#guard countDirs isCcmpRegDir (regaCode [ccmpOr3WayFn]) == 1
+#guard countDirs isCcmnImmDir (regaCode [ccmpOr3WayFn]) == 1
 #guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpOr3WayFn]) == 0
-#guard insnCount (armCode [ccmpOr3WayFn]) < insnCount (armCodeOff [ccmpOr3WayFn])
+#guard insnCount (regaCode [ccmpOr3WayFn]) < insnCount (armCodeOff [ccmpOr3WayFn])
 
 /-- Short-circuit `&&` (`a != 5 && b == 3`) emits `CCMP_imm` and fewer instructions. -/
 def ccmpAnd2Way32Fn : Fn :=
   ⟨"ccmp_and2_32", [i32, i32, i32], [i32], fun _ _ (a, b, r, ()) =>
     .group (sig := [[]])
-      (fun (lblFalse, ()) => .cons (ts := []) (fun () =>
+      (fun (_, ()) => .cons (ts := []) (fun () =>
         .ret (.var r, ())) .nil)
       (fun (lblFalse, ()) =>
         .let_ (op2 (.cmp .ne i32) (.var a) (.imm 5)) fun (c1, ()) =>
@@ -123,16 +130,16 @@ def ccmpAnd2Way32Fn : Fn :=
           (.jump lblFalse ()))⟩
 
 #guard armChk [ccmpAnd2Way32Fn]
-#guard countDirs isCcmpImmDir (armCode [ccmpAnd2Way32Fn]) == 1
+#guard countDirs isCcmpImmDir (regaCode [ccmpAnd2Way32Fn]) == 1
 #guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpAnd2Way32Fn]) == 0
-#guard insnCount (armCode [ccmpAnd2Way32Fn]) < insnCount (armCodeOff [ccmpAnd2Way32Fn])
+#guard insnCount (regaCode [ccmpAnd2Way32Fn]) < insnCount (armCodeOff [ccmpAnd2Way32Fn])
 
 /-- Large-immediate `||` (`a == 100 || b == 200`, `|imm| > 31`): materializes `#200` into `.X17`
 (preserving live NZCV flags) and emits `CCMP_reg`, eliminating one conditional branch. -/
 def ccmpOrLargeImm64Fn : Fn :=
   ⟨"ccmp_or_large_imm64", [i64, i64, i64], [i64], fun _ _ (a, b, r, ()) =>
     .group (sig := [[]])
-      (fun (lblTrue, ()) => .cons (ts := []) (fun () =>
+      (fun (_, ()) => .cons (ts := []) (fun () =>
         .ret (.var r, ())) .nil)
       (fun (lblTrue, ()) =>
         .let_ (op2 (.cmp .eq i64) (.var a) (.imm 100)) fun (c1, ()) =>
@@ -149,7 +156,7 @@ def ccmpAndLargeNegImm32Fn : Fn :=
   let neg100 : BitVec 32 := BitVec.ofInt 32 (-100)
   ⟨"ccmp_and_large_neg32", [i32, i32, i32], [i32], fun _ _ (a, b, r, ()) =>
     .group (sig := [[]])
-      (fun (lblFalse, ()) => .cons (ts := []) (fun () =>
+      (fun (_, ()) => .cons (ts := []) (fun () =>
         .ret (.var r, ())) .nil)
       (fun (lblFalse, ()) =>
         .let_ (op2 (.cmp .ne i32) (.var a) (.imm 5)) fun (c1, ()) =>
@@ -161,13 +168,13 @@ def ccmpAndLargeNegImm32Fn : Fn :=
           (.jump lblFalse ()))⟩
 
 #guard armChk [ccmpOrLargeImm64Fn, ccmpAndLargeNegImm32Fn]
-#guard countDirs isCcmpRegDir (armCode [ccmpOrLargeImm64Fn]) == 1
+#guard countDirs isCcmpRegDir (regaCode [ccmpOrLargeImm64Fn]) == 1
 #guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpOrLargeImm64Fn]) == 0
-#guard countDirs isBcondDir (armCode [ccmpOrLargeImm64Fn]) <
+#guard countDirs isBcondDir (regaCode [ccmpOrLargeImm64Fn]) <
        countDirs isBcondDir (armCodeOff [ccmpOrLargeImm64Fn])
-#guard countDirs isCcmpRegDir (armCode [ccmpAndLargeNegImm32Fn]) == 1
+#guard countDirs isCcmpRegDir (regaCode [ccmpAndLargeNegImm32Fn]) == 1
 #guard countDirs isCcmpOrCcmnDir (armCodeOff [ccmpAndLargeNegImm32Fn]) == 0
-#guard countDirs isBcondDir (armCode [ccmpAndLargeNegImm32Fn]) <
+#guard countDirs isBcondDir (regaCode [ccmpAndLargeNegImm32Fn]) <
        countDirs isBcondDir (armCodeOff [ccmpAndLargeNegImm32Fn])
 
 /-! ## 3. `CSNEG` Dynamic Conditional Negation -/
@@ -196,17 +203,17 @@ def csnegGprBoolFn : Fn :=
     .ret (.var r, ())⟩
 
 #guard armChk [csneg64PosNegFn, csneg32NegPosFn, csnegGprBoolFn]
-#guard countDirs isCsnegDir (armCode [csneg64PosNegFn]) == 1
-#guard countDirs isCsnegDir (armCode [csneg32NegPosFn]) == 1
-#guard countDirs isCsnegDir (armCode [csnegGprBoolFn]) == 1
-#guard insnCount (armCode [csneg64PosNegFn]) ≤ insnCount (armCodeOff [csneg64PosNegFn])
-#guard insnCount (armCode [csneg32NegPosFn]) ≤ insnCount (armCodeOff [csneg32NegPosFn])
-#guard insnCount (armCode [csnegGprBoolFn]) < insnCount (armCodeOff [csnegGprBoolFn])
+#guard countDirs isCsnegDir (regaCode [csneg64PosNegFn]) == 1
+#guard countDirs isCsnegDir (regaCode [csneg32NegPosFn]) == 1
+#guard countDirs isCsnegDir (regaCode [csnegGprBoolFn]) == 1
+#guard insnCount (regaCode [csneg64PosNegFn]) ≤ insnCount (armCodeOff [csneg64PosNegFn])
+#guard insnCount (regaCode [csneg32NegPosFn]) ≤ insnCount (armCodeOff [csneg32NegPosFn])
+#guard insnCount (regaCode [csnegGprBoolFn]) < insnCount (armCodeOff [csnegGprBoolFn])
 
-/-! ## 4. Real `Kissat.Plain` Activation -/
+/-! ## 4. Real `Kissat.Src` Activation -/
 
-meta def plainPolFns : List Fn :=
-  (LeanQbe.T.Examples.Kissat.Plain.plainModule.optInlinePolicy {}).fns
+meta def srcCorpus : List Fn :=
+  LeanQbeTest.T.KissatSrcCorpusCommon.srcCorpusFns
 
 meta def okCcmpCount : Except String (List Directive) → Nat
   | .ok ds => countDirs isCcmpOrCcmnDir ds
@@ -217,7 +224,7 @@ meta def okCsnegCount : Except String (List Directive) → Nat
   | .error _ => 0
 
 meta def hotStats (nm : Sym) : Nat × Nat × Nat × Nat :=
-  match plainPolFns.find? (·.name == nm) with
+  match srcCorpus.find? (·.name == nm) with
   | some f =>
     let onRes := Driver.compileFnFlat armIsa armLegalTarget f
     let offRes := Driver.compileFnFlat armIsaNoOpt8 armLegalTarget f
@@ -228,23 +235,23 @@ meta def hotWins (nm : Sym) : Bool :=
   let (on, off, ccmp, csneg) := hotStats nm
   0 < on && on < off && 0 < ccmp + csneg
 
-#guard hotWins "plain_watch_push"
-#guard hotWins "plain_heap_up"
-#guard hotWins "plain_heap_down"
--- `plain_queue_mtf` ties `(83, 83, 0, 0)` after X3 rotated `while (cur < mv && steps < mv)`.
-#guard let (on, off, _, _) := hotStats "plain_queue_mtf"; 0 < on && on <= off
-#guard hotWins "plain_reduce"
-#guard hotWins "plain_min_shrink"
-#guard hotWins "plain_rephase"
-#guard hotWins "plain_switch_mode"
-#guard hotWins "plain_ilog10"
+#guard hotWins "kissat_push_watch_slow"
+#guard hotWins "kissat_push_watch_impl"
+#guard hotWins "kissat_bubble_up"
+#guard hotWins "kissat_bubble_down"
+#guard hotWins "kissat_has_binary"
+#guard hotWins "kissat_has_ternary"
+#guard hotWins "kissat_reduce"
+#guard hotWins "kissat_binary_on_the_fly_strengthen"
+#guard hotWins "kissat_on_the_fly_subsume"
+#guard hotWins "kissat_deduce_first_uip_clause"
 #guard hotWins "kissat_skip_ws_comments"
-#guard (hotStats "plain_reduce").2.2.1 >= 2
-#guard (hotStats "plain_assign").2.2.2 >= 1
+#guard (hotStats "kissat_reduce").2.2.1 >= 2
+#guard (hotStats "kissat_assign_at_level").2.2.2 >= 1
 
 #eval
-  let hots := ["plain_watch_push", "plain_heap_up",
-    "plain_heap_down", "plain_queue_mtf", "plain_reduce", "plain_switch_mode"]
+  let hots := ["kissat_push_watch_impl", "kissat_bubble_up",
+    "kissat_bubble_down", "kissat_has_ternary", "kissat_reduce", "kissat_assign_at_level"]
   hots.map fun nm => (nm, hotStats nm)
 
 /-! ## 5. Axiom Audit (`std3` only) -/

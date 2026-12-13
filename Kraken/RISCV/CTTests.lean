@@ -41,13 +41,15 @@ namespace Kraken.RISCV.CT
 
 open Kraken (Labels WellFormedLayout)
 
-private def runSingleOp (cfg : Config) (prof : CtProfile) (op : Operation)
-    (data : MachineData cfg.bits) : Option (LeakTrace cfg.bits) :=
-  let prog : Program := [.instr ⟨op⟩]
-  let exe := Program.fakeLayout prog 0x10000
-  match stepCTRun cfg prof exe ⟨⟨data, 0x10000⟩, []⟩ with
-  | .ok st' => some st'.leak
-  | .error _ => none
+private def runSingleOp {w : Nat} (cfg : Config) (prof : CtProfile) (op : Operation)
+    (data : MachineData w) : Option (LeakTrace w) :=
+  if hw : cfg.bits = w then
+    let prog : Program := [.instr ⟨op⟩]
+    let exe := Program.fakeLayout prog 0x10000
+    match stepCTRun cfg prof exe ⟨⟨hw ▸ data, 0x10000⟩, []⟩ with
+    | .ok st' => some (hw ▸ st'.leak)
+    | .error _ => none
+  else none
 
 private def state32 (a b : BitVec 32) (memVal : Int := 0) (addr : BitVec 32 := 0x2000#32) :
     MachineData 32 :=
@@ -89,6 +91,16 @@ private def zktOpsRV64W : List Operation := [
   let s2 := state32 0xdeadbeef#32 0x0000001b#32
   runSingleOp .rv32im .zkt op s1 == some [.execPc 0x10000] &&
   runSingleOp .rv32im .zkt op s1 == runSingleOp .rv32im .zkt op s2
+
+-- Single-cycle Zba/Zbb/Zbs/Zbkb/Zbkc/Zicond bitmanip ops classify as silent `.baseAlu`
+#guard
+  let zOps : List Operation := [
+    .ANDN .a3 .a0 .a1, .CLZ .a3 .a0, .RORI .a3 .a0 5, .SH2ADD .a3 .a0 .a1,
+    .BSET .a3 .a0 .a1, .BCLRI .a3 .a0 3, .PACK .a3 .a0 .a1, .ZIP .a3 .a0,
+    .CLMUL .a3 .a0 .a1, .CZERO_EQZ .a3 .a0 .a1
+  ]
+  zOps.all (fun op => op.isSingleCycleBitmanip && op.isZktDataIndep) &&
+  !(Operation.ADD .a3 .a0 .a1).isSingleCycleBitmanip
 
 -- Every RV64 Zkt instruction (including all 10 `*W` + `MULW`) emits identical trace across secrets
 #guard (zktOpsRV32 ++ zktOpsRV64W).all fun op =>
@@ -162,7 +174,7 @@ private def zktOnlyOps64W : List Operation := [
     runSingleOp .rv64im .serialShiftEarlyOutMul op s2 &&
   runSingleOp .rv64im .zkt op s1 == runSingleOp .rv64im .zkt op s2
 
--- RV64 `MULW` under `.serialShiftEarlyOutMul` leaks FULL-XLEN 64-bit operands (upper halves -> `!=`!)
+-- RV64 `MULW` under `.serialShiftEarlyOutMul` leaks FULL-XLEN 64-bit operands (upper halves `!=`)
 #guard
   let s1 := state64 0x0000000000001234#64 0x0000000000000003#64
   let s3 := state64 0xdeadbeef00001234#64 0xcafebabe00000003#64
@@ -171,7 +183,7 @@ private def zktOnlyOps64W : List Operation := [
   runSingleOp .rv64im .zkt (.MULW .a3 .a0 .a1) s1 ==
     runSingleOp .rv64im .zkt (.MULW .a3 .a0 .a1) s3
 
--- Under `.serialShiftEarlyOutMul`, variable shift `SLL` leaks shift amount `rs2 % 32` only (NOT `rs1`!)
+-- Under `.serialShiftEarlyOutMul`, variable shift `SLL` leaks `rs2 % 32` only (NOT `rs1`!)
 #guard
   let s1 := state32 0x11111111#32 5#32
   let s2 := state32 0x99999999#32 5#32
@@ -278,7 +290,6 @@ private def zktOnlyOps64W : List Operation := [
     some [.execPc 0x10000, .jalr 0x2002#32]
 
 -- `FENCE`, `FENCE_I`, and traps `ECALL`, `EBREAK`
-set_option maxHeartbeats 800000 in
 #guard
   let s1 := state32 1#32 2#32
   let s2 := state32 3#32 4#32
@@ -295,7 +306,6 @@ set_option maxHeartbeats 800000 in
   runSingleOp .rv64im .zkt .EBREAK s64 == none
 
 -- `rd = x0` MUST STILL LEAK operands/addresses/targets (`DIV x0`, `MUL x0`, `LW x0`, `JALR x0`)
-set_option maxHeartbeats 2400000 in
 #guard
   let s1 := state32 100#32 7#32 0x1111 0x2000#32
   let s2 := state32 100#32 9#32 0x2222 0x2004#32
@@ -392,7 +402,8 @@ private theorem test_byteStepCT_fetch16_fetch32_frame :
     dsimp only [execDecoded, Instr.interp, Operation.interp, MachineData.setReg,
       ConstExpr.interp!, RegFile.get, RegFile.set, Kraken.Effects.All,
       List.cons_append, List.nil_append]
-    change Eventually _ _ (⟨⟨_, 0x1006⟩, [.fetch 0x1000#32 2, .fetch 0x1002#32 4]⟩ : MachineStateCT 32)
+    change Eventually _ _
+      (⟨⟨_, 0x1006⟩, [.fetch 0x1000#32 2, .fetch 0x1002#32 4]⟩ : MachineStateCT 32)
     refine Eventually.done _ ⟨rfl, ?_, rfl⟩
     dsimp only [RegFile.get, RegFile.set]
     change s.regs.X10 + 5#32 + 1#32 = s.regs.X10 + 6#32
@@ -547,7 +558,8 @@ private theorem div_not_constant_time_zkt [WellFormedLayout divProg] :
     intro a b
     refine eventually_ct_exists_steps (stepCT_at_instr .rv32im .zkt (p := divProg) (k := 0) rfl ?_)
     dsimp only [Instr.interp, Operation.interp, MachineData.setReg, RegFile.get, RegFile.set,
-      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All, List.nil_append]
+      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All,
+      List.nil_append]
     exact Eventually.done _ ⟨rfl, rfl⟩
   obtain ⟨st₁, hs₁, hpc₁, hl₁⟩ := hrun 10#32 3#32
   obtain ⟨st₂, hs₂, hpc₂, hl₂⟩ := hrun 10#32 5#32
@@ -594,7 +606,8 @@ private theorem mul_not_constant_time_serialShiftEarlyOutMul [WellFormedLayout m
     refine eventually_ct_exists_steps
       (stepCT_at_instr .rv32im .serialShiftEarlyOutMul (p := mulProg) (k := 0) rfl ?_)
     dsimp only [Instr.interp, Operation.interp, MachineData.setReg, RegFile.get, RegFile.set,
-      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All, List.nil_append]
+      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All,
+      List.nil_append]
     exact Eventually.done _ ⟨rfl, rfl⟩
   obtain ⟨st₁, hs₁, hpc₁, hl₁⟩ := hrun 10#32 3#32
   obtain ⟨st₂, hs₂, hpc₂, hl₂⟩ := hrun 10#32 5#32
@@ -640,7 +653,8 @@ private theorem sll_not_constant_time_serialShiftEarlyOutMul [WellFormedLayout s
     refine eventually_ct_exists_steps
       (stepCT_at_instr .rv32im .serialShiftEarlyOutMul (p := sllProg) (k := 0) rfl ?_)
     dsimp only [Instr.interp, Operation.interp, MachineData.setReg, RegFile.get, RegFile.set,
-      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All, List.nil_append]
+      Instr.leakEvents, Operation.leakEvents, Operation.ctClass, Kraken.Effects.All,
+      List.nil_append]
     exact Eventually.done _ ⟨rfl, rfl⟩
   obtain ⟨st₁, hs₁, hpc₁, hl₁⟩ := hrun 10#32 3#32
   obtain ⟨st₂, hs₂, hpc₂, hl₂⟩ := hrun 10#32 5#32
@@ -680,7 +694,8 @@ private theorem test_ct_combinators_and_adequacy [WellFormedLayout mulProg] :
       (fun _ (a, b) ms' => ms'.data.regs.X10 = a * b) := by
   have _href := CtProfile.refines_trans
     (CtProfile.refines_refl .serialShiftEarlyOutMul)
-    (CtProfile.refines_trans CtProfile.serialShiftEarlyOutMul_refines_zkt CtProfile.zkt_refines_bao1x)
+    (CtProfile.refines_trans
+      CtProfile.serialShiftEarlyOutMul_refines_zkt CtProfile.zkt_refines_bao1x)
   have _hidemp := LeakTrace.project_idemp (w := 32) .zkt [.execPc 0x10000]
   have _hproj := LeakTrace.project_project_of_refines (w := 32)
     CtProfile.serialShiftEarlyOutMul_refines_zkt [.execPc 0x10000]
@@ -692,7 +707,8 @@ private theorem test_ct_combinators_and_adequacy [WellFormedLayout mulProg] :
   have _hspec := zkt_op_leak_spec .rv32im (.MUL .a0 .a0 .a1) ⟨0x10000, 0x10004⟩ {}
   have _hbr := Operation.interp_branch_agrees_with_isTaken .rv32im (.BEQ .a0 .a1 (.int64 8))
     rfl ⟨0x10000, 0x10004⟩ {} (fun d => .done ⟨d, 0x10004⟩) (fun a d => .done ⟨d, a⟩)
-  have _hbrL := Operation.interp_branch_agrees_with_leakEvents .rv32im .zkt (.BEQ .a0 .a1 (.int64 8))
+  have _hbrL :=
+    Operation.interp_branch_agrees_with_leakEvents .rv32im .zkt (.BEQ .a0 .a1 (.int64 8))
     rfl ⟨0x10000, 0x10004⟩ {} (fun d => .done ⟨d, 0x10004⟩) (fun a d => .done ⟨d, a⟩)
   have _hld := Operation.interp_load_agrees_with_leakEvents .rv32im .zkt
     (.LW .a0 { base := .a1, offset := 0 }) rfl rfl ⟨0x10000, 0x10004⟩ {}

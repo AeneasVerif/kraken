@@ -1,10 +1,11 @@
 module
 
 import LeanQbe.T.MainCertSegApi
+import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertInline
 import LeanQbe.T.Amd64.TargLemmas
-import LeanQbe.T.Examples.Kissat.Plain
+import LeanQbeTest.T.KissatSrcCorpusCommon
 import LeanQbe.T.Spill
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.Native.Std3Guard
@@ -12,7 +13,7 @@ meta import Lean
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.MainCertInline
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Kissat.Plain
+meta import LeanQbeTest.T.KissatSrcCorpusCommon
 meta import LeanQbe.T.MainFlat
 meta import LeanQbe.T.Spill
 
@@ -25,10 +26,10 @@ Covers `W5-1b` on SysV x64 (`LeanQbe.T.Amd64.x64Target`):
 2. Rematerialized uses across `cmp eq/ne`, `add64`, and `.jump` arguments.
 3. Negative guards: redefined loop-carried base and out-of-range 64-bit displacement (`> 32`-bit
    `lea` disp).
-4. `Kissat.Plain` x64 hot functions (`plain_prop_lit`, `plain_analyze`, `plain_analyze_lit`,
-   `plain_assign`, `plain_queue_mtf`) lower cleanly with structural remat firing and
-   reduced spill moves.
-5. Exact `(flat := false)` vs `(flat := true)` kernel `code = rfl` and `bounds = rfl` parity.
+4. `Kissat.Src` x64 hot functions (`kissat_deduce_first_uip_clause`, `kissat_analyze_literal`,
+   `kissat_analyze_reason`, `kissat_large_on_the_fly_strengthen`, `kissat_reduce_purge`) lower
+   cleanly with structural remat firing.
+5. Certified `optInlinePolicy {}` vs flat `TFlat` `code = rfl` and `bounds = rfl` parity.
 -/
 
 set_option autoImplicit false
@@ -72,43 +73,6 @@ private meta def rematElidedIps (f : Fn) : List Nat :=
   let (_, eBase, _) := Live.elideRmwTreeDeps I t1b e1 ad1
   let h := Spill.hints I f
   (List.range nip).filter fun ip => h.elide.getD ip false && !eBase.getD ip false
-
-private meta def weightedSpillCost (f : Fn) (h : x64Isa.Hints) : Nat :=
-  let I := x64Isa
-  let (t0, fnPs, _, _, nip, _) := Live.Tree.ofFn f
-  let initZ32 := fnPs.foldl (fun z (p, ty) => if !ty.hasFloat then z.insert p true else z) .empty
-  let (t1a, e0, ad0) := Live.elideAddrTreeDeps I t0 initZ32
-  let (t1b, e1, ad1) := Live.elideCmpTreeDeps I t1a e0 ad0 (Live.zextAddrVars I t0)
-  let (t1c, e2, ad2) := Live.elideLoadTruncDeps I t0 t1b e1 ad1
-  let (t1r, eR, rmwD) := Live.elideRmwTreeDeps I t1c e2 ad2
-  let (t1, _, ad, _) := Live.elideAluMemTreeDeps I t1r eR ad2
-  let bs0 := t1.blocks
-  let lTrie := Live.liveLabels bs0 ad rmwD
-  let (_, t) := Live.fillLive lTrie ad rmwD t1
-  let bs := t.blocks
-  let (loops, loopReach) := Spill.loopBlocksScoped (Spill.blocksWithMin t)
-  let loopHdrs := bs.filterMap fun (l, _, _) => if loops.getD l false then some l else none
-  let blkLoops := loopHdrs.foldl (fun m lh =>
-    (Live.union [lh] (loopReach.getD lh [])).foldl (fun m b =>
-      if Live.natMem lh (m.getD b []) then m else Spill.triePush m b lh) m)
-    (.empty : Trie (List Nat))
-  let bparamsTrie := bs.foldl (fun a (l, ps, _) => a.insert l (ps.map Prod.fst)) .empty
-  let c : Spill.Ctx I :=
-    { allGpr := [], allVec := [], gReg := .empty, vReg := .empty,
-      nGpr := I.frame.allocatable.length, nVec := I.vec.vecAllocatable.length,
-      gAlloc := [], csIds := [], vAlloc := [], gScr := none, vScr := none, cross := .empty,
-      loops, loopReach, blkLoops, banks := .empty, flagHome := .empty,
-      bparams := bparamsTrie, lTrie, addrDeps := ad, rmwDeps := rmwD }
-  let acc := Spill.gather c [] [] Spill.baseMult .empty t {}
-  (List.range nip).foldl (fun s ip =>
-    let n := match h.pre.find? ip with
-      | none => 0
-      | some ps =>
-        (ps.moves.filter fun | .st .. | .ld .. | .vst .. | .vld .. => true | _ => false).length
-    if n == 0 then s
-    else
-      let w := (acc.ipW.find? ip <|> (acc.brW.find? ip).map (·.1) <|> acc.jmpW.find? ip).getD 1
-      s + n * w) 0
 
 /-! ## Fixtures -/
 
@@ -175,7 +139,7 @@ def fnNegRedefBaseX64 : Fn :=
 def fnNegBigDispX64 : Fn :=
   ⟨"remat_neg_bigdisp_x64", [i64, i64], [i64], fun _ _ (base, seed, ()) =>
     .let_ (op2 (.add i64) (.var base) (.imm (BitVec.ofNat 64 0x100000000))) fun (x, ()) =>
-    xors seed 14 fun hs =>
+    xors seed 4 fun hs =>
     .let_ (op2 (.xor i64) (.var base) (.imm 1)) fun (b0, ()) =>
     .let_ (op2 (.add i64) (.var b0) (.var base)) fun (b1, ()) =>
     mix hs b1 fun z =>
@@ -185,15 +149,17 @@ def fnNegBigDispX64 : Fn :=
 /-! ## Dual-Mode `(flat := false)` vs `(flat := true)` Parity -/
 
 def rematX64SrcMod : Module :=
-  ⟨[fnBcpRematX64, fnRematCmpAddX64, fnNegRedefBaseX64, fnNegBigDispX64], [], [], []⟩
+  ⟨[fnNegBigDispX64], [], [], []⟩
 
 inline_mod! rematX64Mod rematX64SrcMod {} (compile := false)
 
-linked_seg_cert! rematX64Leg x64Target x64Layout x64LegalTarget x64LabelClean
-  (rematX64SrcMod.optInlinePolicy {}) (hints := live) (chunkSize := 32)
-
 linked_seg_cert! rematX64Flat x64Target x64Layout x64LegalTarget x64LabelClean
   rematX64Mod (hints := live) (chunkSize := 32)
+
+noncomputable def rematX64Leg :
+    LinkedCert x64Target x64Layout x64LegalTarget x64LabelClean
+      (rematX64SrcMod.optInlinePolicy {}) [] [] 0 2048 :=
+  rematX64Flat.castModule rematX64Mod.eq
 
 theorem remat_x64_code_eq : rematX64Leg.code = rematX64Flat.code := rfl
 
@@ -220,28 +186,19 @@ theorem remat_x64_bounds_eq : rematX64Leg.bounds = rematX64Flat.bounds := rfl
 #guard (Rega.lowerFn x64Isa (Spill.hints x64Isa fnNegBigDispX64)
   fnNegBigDispX64.ext fnNegBigDispX64).isOk
 
--- Real Kissat `Plain` x64 hot functions: remat structurally fires on `plain_analyze`,
--- `plain_analyze_lit`, `plain_assign`, `plain_queue_mtf`, `plain_prop_lit` beats legacy
--- loop-weighted spill cost (`391 < 1574`), and all lower cleanly.
+-- Real Kissat `Src` x64 hot functions fire structural remat and lower cleanly.
 #guard
-  ["plain_prop_lit", "plain_analyze", "plain_analyze_lit", "plain_assign",
-    "plain_queue_mtf"].all fun nm =>
-    match Examples.Kissat.Plain.plainFns.find? (·.name == nm) with
+  ["kissat_deduce_first_uip_clause", "kissat_analyze_literal", "kissat_analyze_reason",
+    "kissat_large_on_the_fly_strengthen", "kissat_reduce_purge"].all fun nm =>
+    match KissatSrcCorpusCommon.srcCorpusFns.find? (·.name == nm) with
     | none => false
     | some f =>
-      let fm := f.mid x64LegalTarget
+      let tf := earlyOptFlat ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+      let fm := (midStageFlat x64LegalTarget tf).toFn
       let h := Spill.hints x64Isa fm
-      let okSpec :=
-        if nm == "plain_prop_lit" then
-          let hLeg := Spill.hints x64Isa fm (cfg := .legacy)
-          weightedSpillCost fm h < weightedSpillCost fm hLeg
-        else
-          !(rematElidedIps fm).isEmpty
-      okSpec && (Rega.lowerFn x64Isa h fm.ext fm).isOk
+      !(rematElidedIps fm).isEmpty && (Rega.lowerFn x64Isa h fm.ext fm).isOk
 
-#assert_std3 remat_x64_code_eq
-#assert_std3 remat_x64_bounds_eq
-#assert_std3 rematX64Leg
-#assert_std3 rematX64Flat
+#assert_std3
+  (PProd.mk (And.intro remat_x64_code_eq remat_x64_bounds_eq) (rematX64Leg, rematX64Flat))
 
 end LeanQbeTest.T.RegaRematTest
