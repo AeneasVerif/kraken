@@ -610,17 +610,18 @@ partial def unwrapArrowFieldChain? (localTys : Std.HashMap String QualType := {}
   | .cast _ s | .staticCast _ s | .reinterpretCast _ s => unwrapArrowFieldChain? localTys s
   | _ => none
 
-private def appendFieldPath (k : MoveConflictKey) (fs : List String) : MoveConflictKey :=
-  if fs.isEmpty then k
+private def appendFieldPath (k : MoveConflictKey) (fs : List String) : MoveConflictKey × Bool :=
+  if fs.isEmpty then (k, false)
   else match k with
-    | .wholeVar r => if fs.length > 8 then .wholeVar r else .fieldPath r fs
+    | .wholeVar r =>
+      if fs.length > 8 then (.wholeVar r, true) else (.fieldPath r fs, false)
     | .fieldPath r fs0 =>
       let comb := fs0 ++ fs
-      if comb.length > 8 then .wholeVar r else .fieldPath r comb
+      if comb.length > 8 then (.wholeVar r, true) else (.fieldPath r comb, false)
     | .derefElem r off? fs0 =>
       let comb := fs0 ++ fs
-      if comb.length > 8 then .derefElem r off? [] else .derefElem r off? comb
-    | .dotRoot r => .dotRoot r
+      if comb.length > 8 then (.derefElem r off? [], true) else (.derefElem r off? comb, false)
+    | .dotRoot r => (.dotRoot r, false)
 
 private def toDotRootKey : MoveConflictKey → MoveConflictKey
   | .wholeVar r => .dotRoot r
@@ -631,24 +632,26 @@ using visited-set BFS that widens cyclic/deep roots soundly and reports `wasWide
 whenever field paths or offsets were truncated/widened. -/
 def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8)
     (includeCap : Bool := true) : List MoveConflictKey × Bool := Id.run do
-  let step (cur : MoveConflictKey) : List MoveConflictKey :=
+  let step (cur : MoveConflictKey) : List MoveConflictKey × Bool :=
     match cur with
     | .wholeVar nm =>
       let synthCaps :=
         if includeCap then (syntheticCapFieldKeysOf am nm).flatMap (capAliasesLookup am) else []
-      am.refAliases.getD nm [] ++ am.ptrAliases.getD nm [] ++
-        (if includeCap then am.capAliases.getD nm [] ++ synthCaps else [])
+      (am.refAliases.getD nm [] ++ am.ptrAliases.getD nm [] ++
+        (if includeCap then am.capAliases.getD nm [] ++ synthCaps else []), false)
     | .dotRoot nm =>
       let base := synthFieldRoot nm
       let baseDot := if base != nm then [.dotRoot base] else []
-      baseDot ++ (am.refAliases.getD base []).map toDotRootKey
+      (baseDot ++ (am.refAliases.getD base []).map toDotRootKey, false)
     | .fieldPath r fs =>
-      let refKs := (am.refAliases.getD r []).map fun ak => appendFieldPath ak fs
+      let pairs := (am.refAliases.getD r []).map (appendFieldPath · fs)
+      let refKs := pairs.map Prod.fst
+      let trunc := pairs.any Prod.snd
       if includeCap then
         let fk := synthFieldKey r fs
-        refKs ++ capAliasesLookup am fk ++
-          (syntheticCapFieldKeysOf am fk).flatMap (capAliasesLookup am)
-      else refKs
+        (refKs ++ capAliasesLookup am fk ++
+          (syntheticCapFieldKeysOf am fk).flatMap (capAliasesLookup am), trunc)
+      else (refKs, trunc)
     | .derefElem r off? fs =>
       let refKs := (am.refAliases.getD r []).flatMap fun
         | .wholeVar r2 => [.derefElem r2 off? fs]
@@ -679,64 +682,80 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
             else []
           arrKs ++ ptrRefKs
         | .dotRoot _ => []
-      let fieldRefKs := match r.splitOn "." with
+      let (fieldRefKs, fieldTrunc) := Id.run do
+        let mkDerefOrWiden (base : String) (comb : List String) : MoveConflictKey × Bool :=
+          if comb.length > 8 then (.wholeVar base, true)
+          else (.derefElem (synthFieldKey base comb) off? fs, false)
+        match r.splitOn "." with
         | base :: fld1 :: rest =>
           let pathFlds := fld1 :: rest
+          let refs := am.refAliases.getD base []
+          let mut out : List MoveConflictKey := []
+          let mut trunc := false
           if pathFlds.length > 8 then
-            (am.refAliases.getD base []).filterMap fun
-              | .wholeVar base2 | .fieldPath base2 _ => some (.wholeVar base2)
-              | _ => none
+            if !refs.isEmpty then trunc := true
+            for ak in refs do
+              match ak with
+              | .wholeVar base2 | .fieldPath base2 _ | .derefElem base2 _ _ =>
+                out := out ++ [.wholeVar base2]
+              | _ => pure ()
           else
-            (am.refAliases.getD base []).flatMap fun
-              | .wholeVar base2 => [.derefElem (synthFieldKey base2 pathFlds) off? fs]
+            for ak in refs do
+              match ak with
+              | .wholeVar base2 =>
+                out := out ++ [.derefElem (synthFieldKey base2 pathFlds) off? fs]
               | .fieldPath base2 fs2 =>
-                let comb := fs2 ++ pathFlds
-                if comb.length > 8 then [.wholeVar base2]
-                else [.derefElem (synthFieldKey base2 comb) off? fs]
+                let (k', tw) := mkDerefOrWiden base2 (fs2 ++ pathFlds)
+                if tw then trunc := true
+                out := out ++ [k']
               | .derefElem pBase pOff? pFs =>
                 let seg := match pOff? with | some i => s!"[{i}]" | none => "[*]"
                 let arrComb := seg :: pFs ++ pathFlds
-                let arrFk := synthFieldKey pBase arrComb
-                let arrKs :=
-                  if arrComb.length <= 8 &&
-                      (hasTrackedPtrAlias am arrFk || am.mayAliasUnknown.contains arrFk ||
-                        unknownWildPrefixMatch am arrFk || am.refAliases.contains pBase ||
-                        am.capAliases.contains arrFk) then
-                    [.derefElem arrFk off? fs]
-                  else []
-                let ptrRefKs :=
-                  if pOff? == some 0 || pOff?.isNone then
-                    (ptrAliasesLookup am pBase).filterMap fun
-                      | .wholeVar b2 =>
-                        let comb := pFs ++ pathFlds
-                        if comb.length > 8 then some (.wholeVar b2)
-                        else some (.derefElem (synthFieldKey b2 comb) off? fs)
-                      | .fieldPath b2 bfs =>
-                        let comb := bfs ++ pFs ++ pathFlds
-                        if comb.length > 8 then some (.wholeVar b2)
-                        else some (.derefElem (synthFieldKey b2 comb) off? fs)
-                      | _ => none
-                  else []
-                arrKs ++ ptrRefKs
-              | _ => []
-        | _ => []
-      let ptrKs := (ptrAliasesLookup am r).filterMap fun ak =>
+                if arrComb.length > 8 then
+                  trunc := true
+                  out := out ++ [.wholeVar pBase]
+                else
+                  let arrFk := synthFieldKey pBase arrComb
+                  if hasTrackedPtrAlias am arrFk || am.mayAliasUnknown.contains arrFk ||
+                      unknownWildPrefixMatch am arrFk || am.refAliases.contains pBase ||
+                      am.capAliases.contains arrFk then
+                    out := out ++ [.derefElem arrFk off? fs]
+                if pOff? == some 0 || pOff?.isNone then
+                  for pk in ptrAliasesLookup am pBase do
+                    match pk with
+                    | .wholeVar b2 =>
+                      let (k', tw) := mkDerefOrWiden b2 (pFs ++ pathFlds)
+                      if tw then trunc := true
+                      out := out ++ [k']
+                    | .fieldPath b2 bfs =>
+                      let (k', tw) := mkDerefOrWiden b2 (bfs ++ pFs ++ pathFlds)
+                      if tw then trunc := true
+                      out := out ++ [k']
+                    | _ => pure ()
+              | _ => pure ()
+          return (out, trunc)
+        | _ => return ([], false)
+      let (ptrKs, ptrTrunc) := (ptrAliasesLookup am r).foldl (fun (acc, w) ak =>
         match ak with
         | .derefElem baseR baseOff? [] =>
-          some (.derefElem baseR (addOptInt baseOff? off?) fs)
+          (acc ++ [.derefElem baseR (addOptInt baseOff? off?) fs], w)
         | .wholeVar baseR =>
-          if off? == some 0 || off?.isNone then some (appendFieldPath (.wholeVar baseR) fs)
-          else some (.derefElem baseR off? fs)
+          if off? == some 0 || off?.isNone then
+            let (k', tw) := appendFieldPath (.wholeVar baseR) fs
+            (acc ++ [k'], w || tw)
+          else (acc ++ [.derefElem baseR off? fs], w)
         | _ =>
-          if off? == some 0 || off?.isNone then some (appendFieldPath ak fs)
-          else none
+          if off? == some 0 || off?.isNone then
+            let (k', tw) := appendFieldPath ak fs
+            (acc ++ [k'], w || tw)
+          else (acc, w)) ([], false)
       let capKs :=
         if includeCap then
           let seg := match off? with | some i => s!"[{i}]" | none => "[*]"
           let fk := synthFieldKey r (seg :: fs)
           capAliasesLookup am fk ++ (syntheticCapFieldKeysOf am fk).flatMap (capAliasesLookup am)
         else []
-      refKs ++ fieldRefKs ++ ptrKs ++ capKs
+      (refKs ++ fieldRefKs ++ ptrKs ++ capKs, fieldTrunc || ptrTrunc)
   let mut widened := false
   let mut seenSet : Std.HashSet MoveConflictKey := ({} : Std.HashSet _).insert k
   let mut seenList : Array MoveConflictKey := #[k]
@@ -759,7 +778,10 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
     if frontier.isEmpty then break
     let mut nextF : List MoveConflictKey := []
     for cur in frontier do
-      for nxt in step cur do
+      let (nexts, stepTrunc) := step cur
+      if stepTrunc then
+        widened := true
+      for nxt in nexts do
         match nxt with
         | .derefElem r off? fs =>
           if widenedDerefRoots.contains r then

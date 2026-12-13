@@ -1155,7 +1155,7 @@ mutual
         let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
         let bsTys ← MonadExcept.ofExcept (lowerRetTys ctx.layout retTy)
         let binders ← bsTys.mapM (freshLVar "call_ind")
-        roPostCallPropagate ctx tgts pGroups binders
+        roPostCallPropagate ctx tgts pGroups binders rRet
         let outs := (retC0Tys.zip binders).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
         pure (.callInd asTys bsTys fpArg callArgs binders (← k outs))
 
@@ -1184,7 +1184,7 @@ mutual
           let rRet ← MonadExcept.ofExcept (resolveType ctx.layout ct.retTy)
           let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
           let binders ← ct.bsTys.mapM (freshLVar "call_tbl")
-          roPostCallPropagate ctx ct.tbl.targets pGroups binders
+          roPostCallPropagate ctx ct.tbl.targets pGroups binders rRet
           let outs := (retC0Tys.zip binders).map fun (cty, lv) => (cty, LArg.var lv.id lv.ty)
           pure (.callTable ct.tbl ct.asTys ct.bsTys idxArg callArgs binders (← k outs))
 
@@ -1201,7 +1201,7 @@ mutual
       let retC0Tys ← MonadExcept.ofExcept (expandRetC0Tys ctx.layout rRet)
       let bsTys ← MonadExcept.ofExcept (lowerRetTys ctx.layout retTy)
       let binders ← bsTys.mapM (freshLVar "call")
-      roPostCallPropagate ctx [fn] pGroups binders
+      roPostCallPropagate ctx [fn] pGroups binders rRet
       let outs := (retC0Tys.zip binders).map fun (ct, lv) => (ct, LArg.var lv.id lv.ty)
       pure (.call fn asTys bsTys callArgs binders (← k outs))
 
@@ -2110,8 +2110,16 @@ mutual
         | .void => [] | .tuple ts => ts | t => [t]
       evalAndPassRets ctx env retC0Tys es fun acc => do
         let st ← get
-        if acc.any (fun (_, a) => isRoLArg st a) then
-          modify fun s => { s with returnsRo := true }
+        let rec mergeOr : List Bool → List Bool → List Bool
+          | [], ys => ys
+          | xs, [] => xs
+          | x :: xs, y :: ys => (x || y) :: mergeOr xs ys
+        let retFlags := acc.map fun (_, a) => isRoLArg st a
+        let allRo := !retFlags.isEmpty && retFlags.all id
+        modify fun s =>
+          { s with
+            returnsRo := s.returnsRo || allRo
+            returnsRoWords := mergeOr s.returnsRoWords retFlags }
         match ctx.retCont with
         | some rk => rk acc
         | none =>
@@ -2214,7 +2222,7 @@ end
 /-! ## Function & Translation-Unit Lowering -/
 
 private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) :
-    Except String (LFn × List Bool × Bool) := do
+    Except String (LFn × List Bool × Bool × List Bool) := do
   checkMultiRetAbi ctx.layout fd.name (fd.params.map (·.1)) fd.retTy
   let mut env : LocalEnv := []
   let mut paramLVs : List LVar := []
@@ -2258,7 +2266,8 @@ private def lowerFnDef (ctx : LowerCtx) (fd : FnDef) :
     groups := st'.groups
   }
   let mutFlags := (List.range fd.params.length).map (st'.mutatedParamIdxs.contains ·)
-  pure ({ name := fd.name, params := paramLVs, rs, body, shape }, mutFlags, st'.returnsRo)
+  pure ({ name := fd.name, params := paramLVs, rs, body, shape }, mutFlags,
+    st'.returnsRo, st'.returnsRoWords)
 
 private def resolveCallTables (layout : LayoutEnv) (tu : TranslationUnit)
     (fnDefs : Std.HashMap String FnDef) (externMap : Std.HashMap String FnSig)
@@ -2390,7 +2399,7 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
   }
   let mut lfnsRev : List LFn := []
   for fd in fnOrder do
-    let (lfn, mutFlags, retRo) ← lowerFnDef ctx fd
+    let (lfn, mutFlags, retRo, retWords) ← lowerFnDef ctx fd
     lfnsRev := lfn :: lfnsRev
     let mergedMut :=
       match ctx.fnMutatedParams.get? fd.name with
@@ -2400,6 +2409,8 @@ def lowerTranslationUnit (tu : TranslationUnit) (assertAsCheck : Bool := false)
       ctx with
       fnMutatedParams := ctx.fnMutatedParams.insert fd.name mergedMut
       roRetFns := if retRo then ctx.roRetFns.insert fd.name else ctx.roRetFns
+      roRetWords := if retWords.any id then ctx.roRetWords.insert fd.name retWords
+        else ctx.roRetWords
     }
   let lfns := lfnsRev.reverse
   let rodataList : List RodataDef :=
