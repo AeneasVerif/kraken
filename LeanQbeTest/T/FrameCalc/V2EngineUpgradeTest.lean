@@ -107,6 +107,90 @@ open Lean Meta Elab Command in
     throwError "D1 O(N) regression: objs(20)={objs20}, objs(40)={objs40}"
 end
 
+/-! ### 1b. Hardening: Kernel Height-Inversion Guard, Opt-In Unfold, Partial Frame & `sep_frame` -/
+
+-- High-height recursive spatial def + SplitMix64-style `let`-bound index (reproduces the C107
+-- HashMap kernel height-inversion OOM pattern if reflective proofs do not lambda-abstract atoms).
+private def mixIdx64 (k : BitVec 64) (cap s : Nat) : Nat :=
+  let x1 := (k ^^^ (k >>> 30)) * 0xbf58476d1ce4e5b9#64
+  let x2 := (x1 ^^^ (x1 >>> 27)) * 0x94d049bb133111eb#64
+  ((x2 ^^^ (x2 >>> 31)).toNat + s) % cap
+
+private def recSlotPred (a : BitVec 64) : List (BitVec 64) → Mem 64 → Prop
+  | [] => emp
+  | v :: vs => cell64 a v ⋆ recSlotPred (a + 8#64) vs
+
+private def OpaqueBundle (A B : Mem 64 → Prop) : Mem 64 → Prop := A ⋆ B
+
+private abbrev AliasCell (a v : BitVec 64) : Mem 64 → Prop := cell64 a v
+
+private theorem d1b_kernel_height_and_let_guard_test
+    (a k : BitVec 64) (cap s : Nat) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : ((AliasCell a k ⋆ (recSlotPred a (xs.take (mixIdx64 k cap s)) ⋆
+      recSlotPred (a + 8#64) (xs.drop (mixIdx64 k cap s + 1)))) ⋆ R) m) :
+    let idx := mixIdx64 k cap s
+    (cell64 a k ⋆ (recSlotPred a (xs.take idx) ⋆
+      recSlotPred (a + 8#64) (xs.drop (idx + 1)) ⋆ R)) m := by
+  intro idx
+  fperm hm
+
+private theorem d1b_let_bundle_and_explicit_unfold_test
+    (P0 P1 P2 P3 P4 : Mem 64 → Prop) (m : Mem 64)
+    (hm : (OpaqueBundle P0 P1 ⋆ P2 ⋆ P3 ⋆ P4) m) :
+    (let tail := P3 ⋆ P4; (P2 ⋆ P1 ⋆ P0 ⋆ tail) m) ∧
+    (OpaqueBundle P0 P1 ⋆ P2 ⋆ P3 ⋆ P4 = P4 ⋆ P1 ⋆ P3 ⋆ P0 ⋆ P2) := by
+  refine ⟨?_, by sep_perm [OpaqueBundle]⟩
+  intro tail
+  fperm [OpaqueBundle] hm
+
+private theorem d1b_partial_frame_and_contains_test
+    (P0 P1 P2 P3 P4 : Mem 64 → Prop) (a v : BitVec 64) (m : Mem 64)
+    (hm : (P0 ⋆ cell64 a v ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m) :
+    (∃ F : Mem 64 → Prop, (P3 ⋆ P0 ⋆ F) m) ∧
+    (m =*> (P4 ⋆ P1)) ∧
+    (∃ (v' : BitVec 64) (F : Mem 64 → Prop), (cell64 a v' ⋆ P2 ⋆ F) m) := by
+  refine ⟨by fperm hm, by fperm hm, ?_⟩
+  refine ⟨_, _, by fperm hm⟩
+
+private theorem d1b_sep_frame_mono_test
+    (P0 P1 P2 P3 Q1 Q3 : Mem 64 → Prop) (m : Mem 64)
+    (h1 : ∀ m', P1 m' → Q1 m') (h3 : ∀ m', P3 m' → Q3 m')
+    (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m) :
+    (P2 ⋆ Q3 ⋆ P0 ⋆ Q1) m ∧
+    (P2 ⋆ Q1 ⋆ P0 ⋆ P3) m ∧
+    (∃ F : Mem 64 → Prop, (Q1 ⋆ P2 ⋆ F) m) ∧
+    (P0 ⋆ Q1 ⋆ P2 ⋆ P3) m := by
+  refine ⟨by sep_frame hm using [h1, h3], ?_, ?_, ?_⟩
+  · sep_frame hm
+    exact h1
+  · sep_frame hm using [h1]
+  · sym =>
+      sep_frame hm using [h1]
+
+-- Negative transparency-guard test: opaque wrapper WITHOUT `[OpaqueBundle]` MUST fail fast with
+-- a diagnostic naming `OpaqueBundle` (never unfolding at `.default` transparency).
+meta section
+open Lean Meta Elab Command in
+#eval show CommandElabM Unit from liftTermElabM do
+  let memTy := mkApp (mkConst ``Mem) (mkRawNatLit 64)
+  let predTy ← mkArrow memTy (mkSort .zero)
+  withLocalDeclD `A predTy fun a =>
+  withLocalDeclD `B predTy fun b =>
+  withLocalDeclD `C predTy fun c => do
+    let lhs ← mkAppM ``Std.ExtHashMap.sep #[← mkAppM ``OpaqueBundle #[a, b], c]
+    let rhs ← mkAppM ``Std.ExtHashMap.sep #[c, ← mkAppM ``Std.ExtHashMap.sep #[b, a]]
+    let eqTy ← mkEq lhs rhs
+    let g ← mkFreshExprSyntheticOpaqueMVar eqTy
+    let failedWithHint ← try
+      FC.runSepPermGoal g.mvarId!
+      pure false
+    catch e =>
+      let msg ← e.toMessageData.toString
+      pure ((msg.splitOn "OpaqueBundle").length > 1)
+    unless failedWithHint do
+      throwError "D1b transparency guard failed: expected crisp diagnostic naming `OpaqueBundle`"
+end
+
 /-! ## 2. Deliverable 2: In-`Grind` `.jnz` Pruning & `framecalc.compactSteps` -/
 
 c0_decl! d2Mod "
@@ -343,6 +427,8 @@ private theorem d4_anchors_check (arg : BitVec 64) :
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkDeclsStd3 [
   ``d1_sepPick_refl_test, ``d1_sep_perm_forms_test, ``d1_fperm_ctx_and_term_test,
+  ``d1b_kernel_height_and_let_guard_test, ``d1b_let_bundle_and_explicit_unfold_test,
+  ``d1b_partial_frame_and_contains_test, ``d1b_sep_frame_mono_test,
   ``d2_in_grind_jnz_prune_test, ``d2_compact_steps_on_test, ``d2_compact_steps_off_test,
   ``d3_statelens_autofocus_fcall_test, ``d3_loop_ws_perm_test, ``d4_anchors_check
 ]
