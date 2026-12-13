@@ -1354,9 +1354,9 @@ noncomputable def completedAsExtWide_concrete (env : MmioEnv 32) :
         hPc hSp hA0 hA1 hRa hRaAl hVSp
         hOX.toValid hOY.toValid hOZ.toValid hOT.toValid
         hIX.toValid hIY.toValid hIZ.toValid hIT.toValid
-        hBX hBY hBZ hBT (sep_ac (by unfold ExtPointRegion; sep_perm) hMem)
+        hBX hBY hBZ hBT (by unfold ExtPointRegion at hMem; fperm hMem)
     exact ⟨k, st', stackW', exW, eyW, ezW, etW, hB, hL, hPc', hSp', hCal,
-      sep_ac (by unfold ExtPointRegion; sep_perm) hM', hx, hy, hz, ht,
+      by unfold ExtPointRegion; fperm hM', hx, hy, hz, ht,
       fe2625TightBound_to_bnd26 htx, fe2625TightBound_to_bnd26 hty,
       fe2625TightBound_to_bnd26 htz, fe2625TightBound_to_bnd26 htt⟩
 

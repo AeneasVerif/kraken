@@ -311,7 +311,7 @@ private theorem ph_finish_cmp_epilogue (env : MmioEnv 32) (calWords : Nat)
       (evPh hR15 .sp (v := spF) (by rw [← hEq15]; try rfl))
       (evPh hR15 .a0 (v := a0Out) (by rw [← hEq15]; try rfl))
       hRaAl hVSv1 hSv0 hSv1 hSv2
-      (by rw [hD15]; exact sep_ac (by dsimp only [frCmp, frEpi, pSv1]; sep_perm) hM14)
+      (by rw [hD15]; dsimp -failIfUnchanged only [frCmp, frEpi, pSv1] at hM14 ⊢; fperm hM14)
   obtain ⟨scrWF, hScrGF⟩ := wordRegionV2_glue2 (spF + 136#32) 8 34
     (bytesWord rCalcB) (fun i => hCopyW' (8 + i)) (by decide)
   rw [show (spF + 136#32) + BitVec.ofNat 32 (4 * 8) = spF + 168#32 by
@@ -336,8 +336,7 @@ private theorem ph_finish_cmp_epilogue (env : MmioEnv 32) (calWords : Nat)
        (CryptoRegionV2.word (spF + 72#32) 16
          (bytesWord (fun i => dBytes.getD i 0))).asSep ⋆
        ((CryptoRegionV2.word (spF + 136#32) 8 (bytesWord rCalcB)).asSep ⋆ pHCopyHi34) ⋆
-       pPad1 ⋆ pSv1) ⋆ pRest :=
-    sep_ac (by dsimp only [pSv1]; sep_perm) hMF
+       pPad1 ⋆ pSv1) ⋆ pRest := by dsimp -failIfUnchanged only [pSv1] at hMF ⊢; fperm hMF
   rw [hSigG, hScrGF, hFrmGF] at hMF'
   exact hMF'
 
@@ -454,8 +453,9 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
       (CryptoRegionV2.byte (spF + 8#32) 64 (wordBytes (fun i => frmW (2 + i)))).asSep ⋆
       (CryptoRegionV2.byte (spF + 136#32) 68 sret68).asSep ⋆ frM1 := by
     rw [hD5]; dsimp only at hM4; rw [hCalM1] at hM4
-    exact sep_ac (by
-      dsimp only [frM1, spM1, pPad0, pDigInit, pScrHi25, pPad1, pSv1, pRest, spF]; sep_perm) hM4
+    dsimp -failIfUnchanged only [frM1, spM1, pPad0, pDigInit, pScrHi25, pPad1, pSv1, pRest,
+      spF] at hM4 ⊢
+    fperm hM4
   obtain ⟨_, st6, m1W', hBM1, hLM1, hPc6, hSp6, hCal6, hM6⟩ :=
     bao1xBoot0_memcpy_unaligned_64_from1 env st5 frM1 spM1 (spF + 8#32) (spF + 136#32)
       0x60006cac#32 (fun i => calW2 (calWords - 4 + i)) (wordBytes (fun i => frmW (2 + i))) sret68
@@ -509,8 +509,8 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     have hM6' : st6.mach.data.dmem =⋆
         (CryptoRegionV2.word spM1 4 m1W').asSep ⋆
         ((CryptoRegionV2.word (spF + 136#32) 17 (bytesWord sret68)).asSep ⋆ pScrHi25) ⋆
-        (CryptoRegionV2.word hasherPtr 42 hasherW).asSep ⋆ frM2 :=
-      sep_ac (by dsimp only [frM1, frM2, pRest, pSigCopy]; sep_perm) hM6
+        (CryptoRegionV2.word hasherPtr 42 hasherW).asSep ⋆ frM2 := by
+      dsimp -failIfUnchanged only [frM1, frM2, pRest, pSigCopy] at hM6 ⊢; fperm hM6
     rw [hScrGlue2] at hM6'; exact hM6'
   obtain ⟨_, st8, m2W', hBM2, hLM2, hPc8, _, hSp8, hCal8, hM8⟩ :=
     bao1xBoot0_memcpy_aligned_correct env st7 frM2 spM1 (spF + 136#32) hasherPtr 0x60006cbc#32
@@ -550,8 +550,8 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
       ((CryptoRegionV2.word spCal calWords calW8).asSep ⋆
        (CryptoRegionV2.word spF 80 f8W).asSep) ⋆ pRest
     rw [← hf8W, ← hCalG8]
-    exact sep_ac
-      (by dsimp only [frM2, pRest, pPad0, pSigCopy, pDigInit, pPad1, pSv1, spM1]; sep_perm) hM8
+    dsimp -failIfUnchanged only [frM2, pRest, pPad0, pSigCopy, pDigInit, pPad1, pSv1, spM1] at hM8 ⊢
+    fperm hM8
   have hVCal8 : (CryptoRegionV2.word spCal calWords calW8).Valid := ⟨hSpAl, by omega⟩
   obtain ⟨_, hVHiFin, hSpFin, hCalFin⟩ :=
     carve_top_stack (by decide : 0 < 76) (calW := calW8) hCal.1 hVCal8
@@ -575,10 +575,10 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
         ((CryptoRegionV2.word spCal (calWords - 4) calW2).asSep ⋆
          (CryptoRegionV2.word spM1 4 m2W').asSep) ⋆
         (CryptoRegionV2.word (spF + 136#32) 42 hasherW).asSep ⋆ pDigInit ⋆
-        (pPad0 ⋆ pSigCopy ⋆ pPad1 ⋆ pSv1 ⋆ pRest) :=
-      sep_ac (by dsimp only [frM2, pRest]; sep_perm) hM8
+        (pPad0 ⋆ pSigCopy ⋆ pPad1 ⋆ pSv1 ⋆ pRest) := by
+      dsimp -failIfUnchanged only [frM2, pRest] at hM8 ⊢; fperm hM8
     rw [hCalG8, hCalFin, hHAt] at hM8'
-    exact sep_ac (by dsimp only [frFin, spFin, pDigInit]; sep_perm) hM8'
+    dsimp -failIfUnchanged only [frFin, spFin, pDigInit] at hM8' ⊢; fperm hM8'
   have hLPre9 : st9.mmioLog = stEntry.mmioLog :=
     hL9.trans (hLM2.trans (hL7.trans (hLM1.trans (hL5.trans hLPre4))))
   obtain ⟨_, st10, pfxFinR, pfxFinPad, finW', hCopyW', rHi, rLo, dBytes, hBFin, hLFin, hDBytesLen,
@@ -641,10 +641,10 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
          pHCopyHi34 ⋆ pPad1 ⋆ pSv1 ⋆
          (CryptoRegionV2.word hasherPtr 42 hasherW).asSep ⋆
          (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆
-         (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame) :=
-      sep_ac (by dsimp only [frFin, pRest, pHCopyHi34, spF]; sep_perm) hM10
+         (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame) := by
+      dsimp -failIfUnchanged only [frFin, pRest, pHCopyHi34, spF] at hM10 ⊢; fperm hM10
     rw [hCalG10, hCalVR] at hM10'
-    exact sep_ac (by dsimp only [frVR, spVR, pSigCopy]; sep_perm) hM10'
+    dsimp -failIfUnchanged only [frVR, spVR, pSigCopy] at hM10' ⊢; fperm hM10'
   have hMsg11 : MemReadsBytes st11.mach.data.dmem (spF + 72#32) dBytes := by
     have hSepD : (Eq (dBytes.At (spF + 72#32)) ⋆
         ((CryptoRegionV2.word spVR ow.verifyRaw.stackWords
@@ -717,10 +717,10 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
          (CryptoRegionV2.word spVR ow.verifyRaw.stackWords vrW').asSep) ⋆
         (pPad0 ⋆ (CryptoRegionV2.byte (spF + 40#32) 32 (fun i => sigB (32 + i))).asSep ⋆
          (CryptoRegionV2.byte (spF + 72#32) 64 (fun i => dBytes.getD i 0)).asSep ⋆
-         pHCopyHi34 ⋆ pPad1 ⋆ pSv1 ⋆ pRest) :=
-      sep_ac (by dsimp only [frVR, pRest]; sep_perm) hM12
+         pHCopyHi34 ⋆ pPad1 ⋆ pSv1 ⋆ pRest) := by
+      dsimp -failIfUnchanged only [frVR, pRest] at hM12 ⊢; fperm hM12
     rw [hCalG12] at hM12'
-    exact sep_ac (by dsimp only [frCmp]; sep_perm) hM12'
+    dsimp -failIfUnchanged only [frCmp] at hM12' ⊢; fperm hM12'
   obtain ⟨_, stF, frmWF, hBEnd, hLEnd, hPcF, hSpF', hS0F, hS1F, hMF, hA0C, hA0Iff⟩ :=
     ph_finish_cmp_epilogue env calWords st13 pRest spCal spF ra s0Init s1Init calW12 frmW
       hCopyW' svW1 sigB rCalcB dBytes hPc13
@@ -753,7 +753,7 @@ private theorem ph_accept_tail (env : MmioEnv 32) (ow : OuterWrapperContracts en
     ((((((hB5.trans hBM1).trans hB7).trans hBM2).trans hB9).trans hBFin).trans
       (((hB11.trans hBVR).trans hB13).trans hBEnd)),
     hRdsAll, hPcF, hSpF'.trans hSp0Eq.symm, hS0F, hS1F,
-    sep_ac (by dsimp only [pRest, spF]; sep_perm) hMF, hA0C, hSpecOfCh, hA0Iff⟩
+    (by dsimp -failIfUnchanged only [pRest, spF] at hMF ⊢; fperm hMF), hA0C, hSpecOfCh, hA0Iff⟩
 
 public section
 
@@ -887,8 +887,9 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
   let frPro := pCal ⋆ pPad0 ⋆ pSigInit ⋆ pDigInit ⋆ pScrInit ⋆ pPad1 ⋆ pRest
   have hM0 : m0.Matches frPro st.mach.data.dmem := by
     rw [ph_split80 spF frmW] at hMem
-    exact cryptoMemV2_mk1_matches hVSv (sep_ac (by
-      dsimp only [frPro, pCal, pPad0, pSigInit, pDigInit, pScrInit, pPad1, pRest]; sep_perm) hMem)
+    exact cryptoMemV2_mk1_matches hVSv (by dsimp -failIfUnchanged only [frPro, pCal, pPad0,
+                                             pSigInit, pDigInit, pScrInit, pPad1, pRest] at hMem ⊢
+                                           fperm hMem)
   obtain ⟨cs1, st1, hT1, hB1, hL1, hPc1, hR1, hM1⟩ :=
     run_ph_mem tr_ph_pro hcPro hPc hAg0 hM0 (pc1 := PC_SIG_TRY_FROM) (m1 := m1) rfl
   have hEq1 := Option.some.inj hT1
@@ -981,9 +982,9 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
         (CryptoRegionV2.byte (spF + 136#32) 65 sretOut).asSep ⋆
         ((CryptoRegionV2.word spCal (calWords - 168) calW).asSep ⋆
          (CryptoRegionV2.word spTF 168 tfW').asSep) ⋆
-        (pPad0 ⋆ pSigInit ⋆ pDigInit ⋆ pTail3 ⋆ pScrHi25 ⋆ pPad1 ⋆ pSv1 ⋆ pRest) :=
-      sep_ac (by dsimp only [frTF, pRest]; sep_perm) hM2
-    rw [hCalG2] at hM2'; exact sep_ac (by dsimp only [frChk]; sep_perm) hM2'
+        (pPad0 ⋆ pSigInit ⋆ pDigInit ⋆ pTail3 ⋆ pScrHi25 ⋆ pPad1 ⋆ pSv1 ⋆ pRest) := by
+      dsimp -failIfUnchanged only [frTF, pRest] at hM2 ⊢; fperm hM2
+    rw [hCalG2] at hM2'; dsimp -failIfUnchanged only [frChk] at hM2' ⊢; fperm hM2'
   obtain ⟨cs3, st3, hT3, hB3, hL3, hPc3, hR3, hM3⟩ :=
     run_ph_mem tr_ph_chk hcChk hPc2 hAg2 hMChk (pc1 := 0x60006c94#32) (m1 := mChk) rfl
   have hEq3 := Option.some.inj hT3
@@ -1020,7 +1021,8 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
       have hm' : st3.mach.data.dmem =⋆
           ((CryptoRegionV2.byte (spF + 136#32) 65 sretOut).asSep ⋆ pTail3) ⋆
           (CryptoRegionV2.word spCal calWords calW2).asSep ⋆ pPad0 ⋆ pSigInit ⋆ pDigInit ⋆
-          pScrHi25 ⋆ pPad1 ⋆ pSv1 ⋆ pRest := sep_ac (by dsimp only [frChk]; sep_perm) hm
+          pScrHi25 ⋆ pPad1 ⋆ pSv1 ⋆ pRest := by
+            dsimp -failIfUnchanged only [frChk] at hm ⊢; fperm hm
       rw [hMerge68] at hm'; fperm hm'
     obtain ⟨_, stF, calWF, frmWF, rCalcB, hBTail, hRdsAll, hPcF, hSpF', hS0F, hS1F, hMF, hCases,
             hSpec, hIff⟩ :=
@@ -1033,8 +1035,9 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
         (fun j hj => by
           simp only [sret68, show j + 1 < 65 by omega, ↓reduceIte]; exact hCopyOk hSLt j hj)
         rfl rfl rfl hLayF
-        (sep_ac (by
-          dsimp only [pPad0, pSigInit, pDigInit, pScrHi25, pPad1, pSv1, pRest, spF]; sep_perm) hM4)
+        (by dsimp -failIfUnchanged only [pPad0, pSigInit, pDigInit, pScrHi25, pPad1, pSv1, pRest,
+              spF] at hM4 ⊢
+            fperm hM4)
     refine ⟨_, stF, calWF, frmWF,
       (((hB1.trans hBTF).trans hB3).trans (boot0Steps_one hS4)).trans hBTail,
       hRdsAll, hPcF, hSpF', hS0F, hS1F, hMF, hCases,
@@ -1066,7 +1069,7 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
         (by rw [hD5, hD4]; have hm := (cryptoMemV2_mk1_unmatch hM3).2
             change st3.mach.data.dmem =⋆
               (CryptoRegionV2.byte (spF + 136#32) 65 sretOut).asSep ⋆ frChk at hm
-            exact sep_ac (by dsimp only [frChk, frEpi, pSv1]; sep_perm) hm)
+            dsimp -failIfUnchanged only [frChk, frEpi, pSv1] at hm ⊢; fperm hm)
     obtain ⟨scrW2, hScrGlue2⟩ := wordRegionV2_glue2 (spF + 136#32) 17 25
       (bytesWord sret68) (fun i => frmW (51 + i)) (by decide)
     rw [show (spF + 136#32) + BitVec.ofNat 32 (4 * 17) = spF + 204#32 by
@@ -1082,10 +1085,9 @@ theorem bao1xBoot0_verify_prehashed_correct (env : MmioEnv 32) (ow : OuterWrappe
         (CryptoRegionV2.word spCal calWords calW2).asSep ⋆
         (pPad0 ⋆ pSigInit ⋆ pDigInit ⋆
          (((CryptoRegionV2.byte (spF + 136#32) 65 sretOut).asSep ⋆ pTail3) ⋆ pScrHi25) ⋆
-         pPad1 ⋆ pSv1) ⋆ pRest :=
-      sep_ac (by dsimp only [frEpi, pSv1]; sep_perm) hMF
+         pPad1 ⋆ pSv1) ⋆ pRest := by dsimp -failIfUnchanged only [frEpi, pSv1] at hMF ⊢; fperm hMF
     rw [hMerge68, byteRegionV2_eq_wordRegionV2 (spF + 136#32) 17 sret68, hScrGlue2, hFrmGF] at hMF'
-    exact sep_ac (by dsimp only [pRest, spF]; sep_perm) hMF'
+    dsimp -failIfUnchanged only [pRest, spF] at hMF' ⊢; fperm hMF'
 
 /-- **Soundness Corollary for `VerifyingKey::verify_prehashed` (`0x6000_6c72`, Obligation 2 of
 `sigCheckCallContract_mk_rfc8032`, closing Audit R92 `P0-2`, `P1-6`, `P1-7`):**

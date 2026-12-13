@@ -11,6 +11,8 @@ import LeanQbe.T.Det.BoundaryTactics
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Separation
 import Kraken.Mem
 
@@ -890,7 +892,7 @@ public theorem memRel_3region_transfer
   have hsp1 := regionPart_3way_eq hvp.valid₁ hN hP1_dom
     (fun _ h p hp => bvHdrMem_subset_inRegion (by omega) h p hp) hD1_dom hm1
   obtain ⟨hP1, hH1, hD1, hm1_u, _, _⟩ := hsp1
-  have hm1_sep : (bvHdrMem (ρ₁.base 1) hdr₁ ⋆ (P₁ ⋆ D₁)) m₁ := sep_cast hm1 (by ac_rfl)
+  have hm1_sep : (bvHdrMem (ρ₁.base 1) hdr₁ ⋆ (P₁ ⋆ D₁)) m₁ := by fperm hm1
   obtain ⟨_, hH2, _⟩ := memRel_bvHdr_extract hmc hvp hsz1 hm hm1_sep
   have hsp2 := mem_inRegion_of_inDom hvp.valid₂ hN hm.dom₂
   obtain ⟨hm2_u, hd2_012, hd2_12, _⟩ := hsp2
@@ -903,7 +905,7 @@ public theorem memRel_3region_transfer
     sep_iff.mpr ⟨regionPart ρ₂ 0 m₂, regionPart ρ₂ 1 m₂ ∪ regionPart ρ₂ 2 m₂,
       hm2_u.symm, hd2_012, hP2,
       sep_iff.mpr ⟨regionPart ρ₂ 1 m₂, regionPart ρ₂ 2 m₂, rfl, hd2_12, hH2, hD2⟩⟩
-  exact sep_cast hres (by ac_rfl)
+  fperm hres
 
 public theorem memRel_bvHdr_replace {mc₁ mc₂ : CellKind}
     (_hmc1 : mc₁ = .optPtr 2 true ∨ mc₁ = .ptr 2 true)
@@ -1091,7 +1093,7 @@ public theorem memRel_bvBlast_transfer
     (array (t := i32) c.lits_ptr lp ⋆
     region (c.lits_ptr + BitVec.ofNat 64 (4 * c.lits_cap)) (c.lits_bytes - 4 * c.lits_cap)))))))
   have hm1_d : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ D cfg₁) m₁ := by
-    unfold bvBlastMemAt at hm1; dsimp only [D]; exact sep_cast hm1 (by ac_rfl)
+    unfold bvBlastMemAt at hm1; dsimp only [D]; fperm hm1
   have htr : (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆ D cfg₂) m₂ := by
     have hbytes32 : i32.bytes = 4 := rfl
     have hfit1_2_64 : ρ₁.size 2 ≤ 2 ^ 64 := by omega
@@ -1185,7 +1187,7 @@ public theorem memRel_bvBlast_transfer
       (fun _ _ h hb => by
         simpa [Placement.base_add_delta] using h.bytes_shift hfit1_0_64 hb)
       hD_sh hm1_d
-  unfold bvBlastMemAt; dsimp only [D] at htr; exact sep_cast htr (by ac_rfl)
+  unfold bvBlastMemAt; dsimp only [D] at htr; fperm htr
 
 public theorem memRel_bvCoiBytes_transfer
     {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)
@@ -1241,7 +1243,7 @@ public theorem memRel_bvCoiBytes_transfer
     (bytes (marksPtr₁ + off) marks ⋆
     bytes ((marksPtr₁ + off) + BitVec.ofNat 64 marks.length) tailBs))
   have hm1_d : (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ D 0#64) m₁ := by
-    dsimp only [D]; simp only [BitVec.add_zero]; exact sep_cast hm1 (by ac_rfl)
+    dsimp only [D]; simp only [BitVec.add_zero]; fperm hm1
   have htr : (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆ D δ₂) m₂ := by
     have hD_dom : ∀ mD, D 0#64 mD → ∀ p ∈ mD, inRegion ρ₁ 2 p := by
       intro mD hmD
@@ -1274,7 +1276,7 @@ public theorem memRel_bvCoiBytes_transfer
   dsimp only [D] at htr
   rw [show ρ₁.base 2 + δ₂ = ρ₂.base 2 from by
     rw [show (δ₂ : BitVec 64) = ρ₁.delta ρ₂ 2 from rfl, Placement.base_add_delta]] at htr
-  exact sep_cast htr (by ac_rfl)
+  fperm htr
 
 public theorem memRel_bvCoi_transfer {mc : CellKind} (hmc : mc = .optPtr 2 true ∨ mc = .ptr 2 true)
     {ρ₁ ρ₂ : Placement} (hvp : ValidPair (mkBvRelocCfg mc) ρ₁ ρ₂) (hsz1 : ρ₁.size 1 = 128)
@@ -1300,27 +1302,20 @@ public theorem memRel_bvCoi_transfer {mc : CellKind} (hmc : mc = .optPtr 2 true 
   have hfit1_2 := hvp.valid₁.fits 2 hr2
   have hfit2_2 := hvp.valid₂.fits 2 hr2
   have hsz2 : ρ₂.size 2 = ρ₁.size 2 := (hvp.sameSize 2 hr2).symm
-  have hm1_sep : (bytes (ρ₁.base 0) progBytes ⋆
-      (region (ρ₁.base 2) (aigPtr₁.toNat - (ρ₁.base 2).toNat) ⋆
-        (bvHdrMem (ρ₁.base 1) hdr₁ ⋆ array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks ⋆
-          region (marksPtr₁ + BitVec.ofNat 64 marks.length)
-            ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length))))) m₁ :=
-    sep_cast hm1 (by ac_rfl)
   have hm1_r1 : (region (ρ₁.base 2) (aigPtr₁.toNat - (ρ₁.base 2).toNat) ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ array64 aigPtr₁ aigUsed ⋆
         bytes marksPtr₁ marks ⋆
         region (marksPtr₁ + BitVec.ofNat 64 marks.length)
-          ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)))) m₁ :=
-    sep_cast hm1_sep (by ac_rfl)
+          ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)))) m₁ := by
+    fperm hm1
   obtain ⟨preBs, hpre_len, hm1_r2⟩ := region_sep_elim hm1_r1
   have hm1_r3 : (region (marksPtr₁ + BitVec.ofNat 64 marks.length)
         ((ρ₁.base 2).toNat + ρ₁.size 2 - (marksPtr₁.toNat + marks.length)) ⋆
       (bytes (ρ₁.base 0) progBytes ⋆ bvHdrMem (ρ₁.base 1) hdr₁ ⋆ bytes (ρ₁.base 2) preBs ⋆
-        array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by
-    framecalc using hm1_r2
+        array64 aigPtr₁ aigUsed ⋆ bytes marksPtr₁ marks)) m₁ := by fperm hm1_r2
   obtain ⟨tailBs, htail_len, hm1_r4⟩ := region_sep_elim hm1_r3
-  have htr := memRel_bvCoiBytes_transfer hmc hvp hsz1 hm hp_len hpre_len haig_ge hmptr
-    htail_len haig_end (by framecalc using hm1_r4)
+  have htr := memRel_bvCoiBytes_transfer (hdr₁ := hdr₁) hmc hvp hsz1 hm hp_len hpre_len haig_ge
+    hmptr htail_len haig_end (by fperm hm1_r4)
   dsimp only at htr
   let oA := aigPtr₁.toNat - (ρ₁.base 2).toNat
   have hoA_le : oA ≤ ρ₁.size 2 := by dsimp only [oA]; omega
@@ -1355,20 +1350,18 @@ public theorem memRel_bvCoi_transfer {mc : CellKind} (hmc : mc = .optPtr 2 true 
   have htr_re : (bytes (ρ₂.base 2) preBs ⋆
       (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆
         array64 (aigPtr₁ + δ₂) aigUsed ⋆ bytes (marksPtr₁ + δ₂) marks ⋆
-        bytes ((marksPtr₁ + δ₂) + BitVec.ofNat 64 marks.length) tailBs)) m₂ := by
-    framecalc using htr
+        bytes ((marksPtr₁ + δ₂) + BitVec.ofNat 64 marks.length) tailBs)) m₂ := by fperm htr
   have htr1 := sep_mono (P := bytes (ρ₂.base 2) preBs)
     (P' := region (ρ₂.base 2) ((aigPtr₁ + δ₂).toNat - (ρ₂.base 2).toNat))
     (fun _ h => hlen1 ▸ bytes_to_region h) htr_re
   have htr1_re : (bytes ((marksPtr₁ + δ₂) + BitVec.ofNat 64 marks.length) tailBs ⋆
       (bytes (ρ₂.base 0) progBytes ⋆ bvHdrMem (ρ₂.base 1) hdr₂ ⋆
         region (ρ₂.base 2) ((aigPtr₁ + δ₂).toNat - (ρ₂.base 2).toNat) ⋆
-        array64 (aigPtr₁ + δ₂) aigUsed ⋆ bytes (marksPtr₁ + δ₂) marks)) m₂ :=
-    sep_cast htr1 (by ac_rfl)
+        array64 (aigPtr₁ + δ₂) aigUsed ⋆ bytes (marksPtr₁ + δ₂) marks)) m₂ := by fperm htr1
   have htr2 := sep_mono (P := bytes ((marksPtr₁ + δ₂) + BitVec.ofNat 64 marks.length) tailBs)
     (P' := region ((marksPtr₁ + δ₂) + BitVec.ofNat 64 marks.length)
       ((ρ₂.base 2).toNat + ρ₂.size 2 - ((marksPtr₁ + δ₂).toNat + marks.length)))
     (fun _ h => hlen2 ▸ bytes_to_region h) htr1_re
-  exact sep_cast htr2 (by ac_rfl)
+  fperm htr2
 
 end LeanQbe.T.Examples.Bitblast.DetReloc

@@ -271,8 +271,6 @@ private theorem chk_bc_br :
 
 /-! ## 3. Generic Stack-Peel & Framed `CurveAt` Call Combinators -/
 
-private theorem sep_eq_vr {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
-    m =⋆ Q := h ▸ hm
 
 private theorem cal12_of_list12 {rf1 rf2 : RegFile 32}
     (h : ∀ r ∈ [Reg.s0, .s1, .s2, .s3, .s4, .s5, .s6, .s7, .s8, .s9, .s10, .s11],
@@ -411,7 +409,7 @@ theorem vr_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pDst ⋆ pSrc ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pDst ⋆ pSrc ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
+    dsimp -failIfUnchanged only [frIn] at hm ⊢; fperm hm
   obtain ⟨k2, s2, topW', hB2, hL2, hP2, _, hSp2, hCal2, hM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env s1 frIn spTop dst src retPc nW
       (fun i => calW (calWords - 4 + i)) dInit sW hAt1.2.2.1
@@ -429,7 +427,7 @@ theorem vr_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
   let pDst' := (CryptoRegionV2.word dst nW sW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pDst' ⋆ pSrc ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pDst' ⋆ pSrc ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
+  dsimp -failIfUnchanged only [frIn] at hM2 ⊢; fperm hM2
 
 private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
     {st0 s : MmioState 32} {spCal pOut pA pB pc0 retPc : BitVec 32} {calWords : Nat}
@@ -473,7 +471,7 @@ private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pOutR ⋆ pAR ⋆ pBR ⋆ pL ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pOutR ⋆ pAR ⋆ pBR ⋆ pL ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
+    dsimp -failIfUnchanged only [frIn] at hm ⊢; fperm hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hOB, hOLt, hOC⟩ :=
     vc.montMul s1 frIn spTop pOut pA pB (fun i => calW (calWords - 144 + i)) outInit aW bW retPc
       hAt1.2.2.1 (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -490,7 +488,7 @@ private theorem vr_montMul {env : MmioEnv 32} (vc : VerifyRawScalarContracts env
   let pOut' := (CryptoRegionV2.word pOut 9 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pOut' ⋆ pAR ⋆ pBR ⋆ pL ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pOut' ⋆ pAR ⋆ pBR ⋆ pL ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
+  dsimp -failIfUnchanged only [frIn] at hM2 ⊢; fperm hM2
 
 private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
     {st0 s : MmioState 32} {spCal pOut pIn pc0 retPc : BitVec 32} {calWords : Nat}
@@ -531,7 +529,7 @@ private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pO ⋆ pI ⋆ pL ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pI ⋆ pL ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
+    dsimp -failIfUnchanged only [frIn] at hm ⊢; fperm hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hOB, hOSub⟩ :=
     vc.subL s1 frIn spTop pOut pIn retPc (fun i => calW (calWords - 24 + i)) outInit inW
       hAt1.2.2.1 (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -549,7 +547,7 @@ private theorem vr_subL {env : MmioEnv 32} (vc : VerifyRawScalarContracts env)
   let pO' := (CryptoRegionV2.word pOut 9 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pO' ⋆ pI ⋆ pL ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pO' ⋆ pI ⋆ pL ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
+  dsimp -failIfUnchanged only [frIn] at hM2 ⊢; fperm hM2
 
 private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pOut pIn pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -587,7 +585,7 @@ private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pO ⋆ pI ⋆ fr at hm
     change s1.mach.data.dmem =⋆ pTop ⋆ pO ⋆ pI ⋆ frIn
-    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
+    dsimp -failIfUnchanged only [frIn] at hm ⊢; fperm hm
   obtain ⟨s2, topW', outB, hB2, hL2, hP2, hSp2, hCal2, hM2, hVal⟩ :=
     bao1xBoot0_scalar29_to_bytes_correct env s1 frIn spTop pOut pIn
       (fun i => calW (calWords - 8 + i)) outInit inW retPc hAt1.2.2.1
@@ -606,7 +604,7 @@ private theorem vr_toBytes {env : MmioEnv 32} {st0 s : MmioState 32}
   let pO' := (CryptoRegionV2.byte pOut 32 outB).asSep
   have hm2 : s2.mach.data.dmem =⋆ pTop' ⋆ pO' ⋆ pI ⋆ frIn := hM2.2.2.2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pO' ⋆ pI ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm2
+  dsimp -failIfUnchanged only [frIn] at hm2 ⊢; fperm hm2
 
 theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pA pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -638,7 +636,7 @@ theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM1 : s1.mach.data.dmem =⋆ pTop ⋆ pA0 ⋆ frIn := by
     have hm := hAt1.2.2.2.2.2; rw [hPeel] at hm
     change s1.mach.data.dmem =⋆ (pLo ⋆ pTop) ⋆ pA0 ⋆ fr at hm
-    exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hm
+    dsimp -failIfUnchanged only [frIn] at hm ⊢; fperm hm
   obtain ⟨k2, s2, topW', outW, hB2, hL2, hP2, hSp2, hCal2, hM2, hMod, hTight⟩ :=
     fe2625_neg_v2 env s1 frIn spTop pA retPc (fun i => calW (calWords - 40 + i)) aW hAt1.2.2.1
       (hAt1.2.2.2.1.trans hSpEq.symm)
@@ -654,7 +652,7 @@ theorem vr_feNeg {env : MmioEnv 32} {st0 s : MmioState 32}
   let pA' := (CryptoRegionV2.word pA 10 outW).asSep
   change s2.mach.data.dmem =⋆ pTop' ⋆ pA' ⋆ frIn at hM2
   change s2.mach.data.dmem =⋆ (pLo ⋆ pTop') ⋆ pA' ⋆ fr
-  exact sep_eq_vr (by dsimp only [frIn]; sep_perm) hM2
+  dsimp -failIfUnchanged only [frIn] at hM2 ⊢; fperm hM2
 
 theorem vr_naf5 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spCal pOut pSc pc0 retPc : BitVec 32} {calWords : Nat} {c0 c1 : CurveCal12}
@@ -1300,8 +1298,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let pHi0 := (CryptoRegionV2.word (spF + 3816#32) 9 hiInit).asSep
   let fr1 := pLo0 ⋆ pHi0 ⋆ fr
   have hM0 : m0.Matches fr1 s.mach.data.dmem :=
-    cryptoMemV2_mk1_matches hV1136 (sep_eq_vr (by
-      change pW16 ⋆ pLo0 ⋆ pHi0 ⋆ fr = pW16 ⋆ fr1; dsimp only [fr1]; sep_perm) hAt.2.2.2.2.2)
+    cryptoMemV2_mk1_matches hV1136 (by dsimp -failIfUnchanged only [fr1] at *; fperm hAt.2.2.2.2.2)
   let ck1 : Unp1Ckpt :=
     { pc := 0x6001324c#32, sp := (spF + 1136#32) + (-1136#32), s2 := c0.s2,
       s3 := 0x20000000#32 + (-1#32), s7 := spF + 2416#32,
@@ -1328,7 +1325,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let fr2 := pW16 ⋆ fr
   have hM1b : m1.Matches fr2 s1.mach.data.dmem :=
     cryptoMemV2_mk2_matches hV464 hV3816
-      (sep_eq_vr (by dsimp only [fr1, fr2]; sep_perm) hSep1)
+      (by dsimp -failIfUnchanged only [fr1, fr2] at hSep1 ⊢; fperm hSep1)
   let rf1 := s1.mach.data.regs
   let r1 : CryptoRegsV2 :=
     ⟨⟨⟨.val 0#32, .val rf1.X1, .ptr 0 (spF + 464#32) (-464#32), .val rf1.X3⟩,
@@ -1439,7 +1436,7 @@ private theorem vr_unpack_wide_16w {env : MmioEnv 32} {st0 s : MmioState 32}
   let pHiW := (CryptoRegionV2.word (spF + 3816#32) 9 (scalarWideHiLimbs w)).asSep
   change s2.mach.data.dmem =⋆ pLoW ⋆ pHiW ⋆ fr2 at hSep2
   change s2.mach.data.dmem =⋆ pW16 ⋆ pLoW ⋆ pHiW ⋆ fr
-  exact sep_eq_vr (by dsimp only [fr2]; sep_perm) hSep2
+  dsimp -failIfUnchanged only [fr2] at hSep2 ⊢; fperm hSep2
 
 
 /-! ## 5. Segment B2 (`0x6001_32de..0x6001_3398`): Montgomery Mul, Carry-Add, `sub_l`, `to_bytes` -/

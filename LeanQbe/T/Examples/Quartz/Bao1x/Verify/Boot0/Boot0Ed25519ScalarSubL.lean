@@ -559,9 +559,6 @@ private theorem byte16_to_word4 (base : BitVec 32) (bs : Nat → UInt8)
   unfold CryptoRegionV2.asSep; dsimp only [CryptoRegionV2.base]; rw [hEq]
 
 
-private theorem sep_ac_s1 {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
-    m =⋆ Q := h ▸ hm
-
 private structure SubLCal8 where
   sp : BitVec 32
   s0 : BitVec 32
@@ -1587,8 +1584,7 @@ private theorem subl_l2_step (env : MmioEnv 32) (st : MmioState 32)
   have hMemB' : stB.mach.data.dmem =⋆
       (CryptoRegionV2.word buf 9 diffW).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆
-      ((CryptoRegionV2.byte spBase 16 bs').asSep ⋆ frame) :=
-    sep_ac_s1 (by sep_perm) hMemB
+      ((CryptoRegionV2.byte spBase 16 bs').asSep ⋆ frame) := by fperm hMemB
   have hRunB :
       (cryptoSymRunV2 12 ⟨0x6000_dfa6#32, r1B, m1⟩).map
         (fun s => (s.pc, (s.regs.get .sp).eval, (s.regs.get .s0).eval, (s.regs.get .s1).eval,
@@ -1628,7 +1624,7 @@ private theorem subl_l2_step (env : MmioEnv 32) (st : MmioState 32)
   have hSepD : stD.mach.data.dmem =⋆
       (CryptoRegionV2.byte spBase 16 bs').asSep ⋆ (CryptoRegionV2.word buf 9 diffW').asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame := by
-    rw [hDD]; exact sep_ac_s1 (by sep_perm) (cryptoMemV2_mk2_unmatch hMemC).2.2
+    rw [hDD]; fperm (cryptoMemV2_mk2_unmatch hMemC).2.2
   refine ⟨stD, bs', ((hBA.trans hBB).trans hBC).trans (step1 hBr),
     by rw [hLD, hLC, hLB, hLA], hPcDEq,
     by rw [hRD]; exact (hAgC .sp).1.trans (congrArg (fun x => x.2.1) hCkC),
