@@ -1052,6 +1052,21 @@ u64 lk2c_test_whnf_betadeltazeta(u64 arena, u64 arena_len) {
     return 315ULL;
   }
 
+  /* 4b. Non-cheap WHNF fallback RC-balance regression: irreducible APP vs reducing/error APP */
+  lk_inc(nPr); lk_inc(l0);
+  u64 irredApp = lk_expr_mk_app(rt, lk_expr_mk_const(rt, nPr, lk_list_nil()), l0);
+  u64 powOver = lk_expr_mk_app(rt,
+    lk_expr_mk_app(rt, lk2c_mk_nat_op_bytes(rt, sbuf, 0x776F70ULL, 0ULL, 3ULL),
+      lk2c_mk_litn(rt, 0ULL)),
+    lk_expr_mk_lit(rt, lk_lit_mk_nat(rt, lk_box(0x100000000ULL))));
+  if (lk_is_def_eq_core(rt, pool, ctx, irredApp, eSucc) != LK_DEFEQ_FALSE ||
+      lk_is_def_eq_core(rt, pool, ctx, eSucc, irredApp) != LK_DEFEQ_FALSE ||
+      lk_is_def_eq_core(rt, pool, ctx, irredApp, powOver) != LK_DEFEQ_NAT_TOO_BIG) {
+    return 318ULL;
+  }
+  ctx->last_err = LK_WHNF_ERR_OK;
+  (void)lk_dec(rt, powOver); (void)lk_dec(rt, irredApp);
+
   /* 5. Fuel exhaustion check (clean 0ULL + LK_WHNF_ERR_FUEL + 0 leaks) */
   lk_whnf_ctx_set_fuel(ctx, 1ULL);
   lk_inc(l42);

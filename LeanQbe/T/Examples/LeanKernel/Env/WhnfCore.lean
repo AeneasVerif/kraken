@@ -1677,30 +1677,30 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
       u32 ts2 = lk_obj_tag(cs);
       if (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ ||
           ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ) {
-        u64 ft = (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ)
-          ? lk_whnf(rt, pool, ctx, ct) : ct;
+        u32 ft_owned = (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ) ? 1u : 0u;
+        u32 fs_owned = (ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ) ? 1u : 0u;
+        u64 ft = (ft_owned != 0u) ? lk_whnf(rt, pool, ctx, ct) : ct;
         if (ft == 0ULL) {
           res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
             : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
           done = 1u;
           break;
         }
-        u64 fs = (ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ)
-          ? lk_whnf(rt, pool, ctx, cs) : cs;
+        u64 fs = (fs_owned != 0u) ? lk_whnf(rt, pool, ctx, cs) : cs;
         if (fs == 0ULL) {
-          if (ft != ct) { (void)lk_dec(rt, ft); }
+          if (ft_owned != 0u) { (void)lk_dec(rt, ft); }
           res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
             : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
           done = 1u;
           break;
         }
         if (ft != ct || fs != cs) {
-          if (ft != ct) { (void)lk_dec(rt, ct); ct = ft; }
-          if (fs != cs) { (void)lk_dec(rt, cs); cs = fs; }
+          if (ft_owned != 0u) { (void)lk_dec(rt, ct); ct = ft; }
+          if (fs_owned != 0u) { (void)lk_dec(rt, cs); cs = fs; }
           continue;
         }
-        if (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ) { (void)lk_dec(rt, ft); }
-        if (ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ) { (void)lk_dec(rt, fs); }
+        if (ft_owned != 0u) { (void)lk_dec(rt, ft); }
+        if (fs_owned != 0u) { (void)lk_dec(rt, fs); }
       }
     }
     if (pair_fail != 0u) {
