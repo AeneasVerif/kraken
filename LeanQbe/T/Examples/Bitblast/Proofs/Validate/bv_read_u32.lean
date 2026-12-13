@@ -71,9 +71,7 @@ public theorem bv_read_u32_wp (Γ : Env) :
       dsimp +zetaDelta only
       rw [bv8_ofInt_ofBytes_take1_drop (by c0_grind), bv8_ofInt_ofBytes_take1_drop (by c0_grind),
         bv8_ofInt_ofBytes_take1_drop (by c0_grind), bv8_ofInt_ofBytes_take1_drop (by c0_grind)]
-      simp only [show (OfNat.ofNat 8 : Nat) = 8 from rfl,
-        show (OfNat.ofNat 16 : Nat) = 16 from rfl,
-        show (OfNat.ofNat 24 : Nat) = 24 from rfl, hres]
+      rw [hres]
       exact hQ
 
 end LeanQbe.T.Examples.Bitblast.Proofs.Validate

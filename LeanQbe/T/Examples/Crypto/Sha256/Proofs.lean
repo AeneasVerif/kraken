@@ -604,7 +604,6 @@ public theorem sha256Compress_word_correct (Γ : Env)
               conv => rhs; rw [msgWord]
               simp only [show ¬ t < 16 by omega, ↓reduceIte, schedStep, sigma0, sigma1,
                 BitVec.add_assoc, bv32_add_left_comm, BitVec.add_comm]
-            have hrotNorm : (OfNat.ofNat 3 : Nat) = 3 ∧ (OfNat.ofNat 10 : Nat) = 10 := ⟨rfl, rfl⟩
             generalize hRk : @roundDynK Val Cont [] = rk
             sym =>
               fsteps_nogrp
@@ -617,7 +616,7 @@ public theorem sha256Compress_word_correct (Γ : Env)
                   u32_idx_mod16 t 9 9#32 (by omega),
                   u32_idx_mod16 t 1 1#32 (by omega),
                   u32_idx_mod16 t 14 14#32 (by omega),
-                  hrotNorm.1, hrotNorm.2, hwEq] at hmJ' ⊢
+                  hwEq] at hmJ' ⊢
                 refine roundDynK_wp ⟨ca, cb, cc, cd, ce, cf, cg, ch⟩ (K t) (msgWord M t) _ ?_
                 dsimp only
               fsteps
