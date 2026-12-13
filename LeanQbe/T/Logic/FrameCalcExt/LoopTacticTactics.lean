@@ -630,7 +630,8 @@ private def fjumpPrepMeta (root : MVarId) (stStx? : Option (TSyntax `term)) :
   let candDecl? : Option LocalDecl ← do
     let .fvar jId := curTy0.getAppFn | pure none
     let cands ← foldArrMeta (localDeclsOf (← getLCtx)) #[] fun acc d => do
-      if (← forallTelescopeReducing d.type fun _ c => pure c).getAppFn == .fvar jId then
+      let concl ← forallTelescopeReducing d.type fun _ c => pure c
+      if (FC.Head.reduceSmall concl).consumeMData.getAppFn == .fvar jId then
         return acc.push d
       return acc
     match cands with | #[d] => pure (some d) | _ => pure none
@@ -659,6 +660,7 @@ private def fjumpFallbackMeta (cur : MVarId) (basePf : Lean.Expr) :
         unless ← mv.isAssigned do
           unless ← isProp (← instantiateMVars (← mv.getType)) do
             etaExpandStructOrProdMVar mv
+      let concl := (FC.Head.reduceSmall concl).consumeMData
       if concl.getAppNumArgs == 2 && concl.getAppFn == curTy.getAppFn then
         let mArg := curTy.getArg! 1
         if ← withDefault (isDefEq (concl.getArg! 1) mArg) then
@@ -1284,9 +1286,9 @@ private def fjoinGroupPlan (mGrp : MVarId) (mExpr : Lean.Expr) (grpE : Lean.Expr
       else refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
     | none => refineRule2 mGrp ``LeanQbe.T.wp_join_group #[pStx] "fjoin"
   let useTs := if autoJump || !names.isEmpty then ts? else none
-  if !autoJump && names.isEmpty then return [(gB, .joinPair gE 4 false)]
+  if !autoJump && names.isEmpty then return [(gB, .joinPair gE 4 false false true)]
   let subst? := if autoJump then some (if useTs.isSome then (0, 1) else (2, 3)) else none
-  return [(gB, .joinPair gE 4 autoJump true autoJump subst? (useTs.map (·, names, 2)))]
+  return [(gB, .joinPair gE 4 autoJump true true subst? (useTs.map (·, names, 2)))]
 
 private def fjoinZeroPlan (mGrp : MVarId) (mExpr : Lean.Expr) (pStx : TSyntax `term)
     (autoJump : Bool) : TermElabM (List (MVarId × JoinPost)) := mGrp.withContext do

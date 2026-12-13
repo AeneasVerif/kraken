@@ -250,10 +250,11 @@ private def isWsUnfocusBoundary (m : MVarId) (unrollGroup : Bool) : MetaM Bool :
   return true
 
 private def unfocusGoalWs (g : Meta.Grind.Goal) (openedWs : Array FC.StepWsFocusToken)
-    (doFoldPk : Bool) (entryFVars : Std.HashSet FVarId) :
+    (doFoldPk : Bool) (entryFVars : Std.HashSet FVarId) (pruneDeadConts : Bool := false) :
     GrindTacticM (Option Meta.Grind.Goal) := do
-  let g1 ← if doFoldPk then
-      match ← foldPkChains g entryFVars with
+  let g1 ← if doFoldPk || pruneDeadConts then
+      match ← foldPkChains g entryFVars (doFoldPk := doFoldPk)
+          (pruneDeadConts := pruneDeadConts) (foldOnWp := !openedWs.isEmpty) with
       | some g' => pure g'
       | none => return none
     else pure g
@@ -277,8 +278,9 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
     initGoals.map (·, #[])
   let mut done : List Meta.Grind.Goal := []
   let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
+  let doPruneDeadConts := FC.framecalc.pruneDeadConts.get (← getOptions)
   let doAutoFocusWs := framecalc.autoFocusWs.get (← getOptions)
-  let entryFVars ← if doFoldPk then
+  let entryFVars ← if doFoldPk || doPruneDeadConts then
     initGoals.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
       let d ← g.mvarId.getDecl
       return d.lctx.foldl (init := acc) fun s ld => s.insert ld.fvarId
@@ -293,7 +295,7 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
     -- on-demand focused `Ws.Rest` slices cleanly back into `Ws.At` before stepping/exiting.
     let (g, openedWs) ←
       if !openedWs0.isEmpty && (← isWsUnfocusBoundary g0.mvarId unrollGroup) then
-        match ← unfocusGoalWs g0 openedWs0 doFoldPk entryFVars with
+        match ← unfocusGoalWs g0 openedWs0 doFoldPk entryFVars (pruneDeadConts := false) with
         | some gUnf => pure (gUnf, #[])
         | none => continue
       else pure (g0, openedWs0)
@@ -343,7 +345,7 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
       let g ← match hoistedQ? with
         | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
         | none => pure g
-      if let some g' ← unfocusGoalWs g nextOpenedWs doFoldPk entryFVars then
+      if let some g' ← unfocusGoalWs g nextOpenedWs doFoldPk entryFVars doPruneDeadConts then
         done := done ++ [g']
     | .stuck _ =>
       let m' ← Tactic.run g.mvarId (do setGoals [← FC.Head.normStoppedGoal (← getMainGoal)])
@@ -351,7 +353,7 @@ public def runFstepsVecImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM U
       let g ← match hoistedQ? with
         | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
         | none => pure g
-      if let some g' ← unfocusGoalWs g nextOpenedWs false entryFVars then
+      if let some g' ← unfocusGoalWs g nextOpenedWs false entryFVars doPruneDeadConts then
         done := done ++ [g']
   let mut todoGoals := todo.map (·.1)
   if let some (qFv, Q) := hoistedQ? then
