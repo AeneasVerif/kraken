@@ -210,6 +210,12 @@ def scanDefs (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List I.C
     let { sig := _, code, args } := opN
     let (di, bf) := match ts, code, args with
       | [.bool], .cmp _ (.bits _) .bool _, _ => (s.defIp.insert nv0 ip, bf)
+      | [.bool], .fcmp _ (.float _) .bool _, (a, b, ()) =>
+        let isImmImm := match a, b with | .imm _, .imm _ => true | _, _ => false
+        let canFlag := !isImmImm && conds.any fun cDst =>
+          let fDst y := if Nat.beq y nv0 then some cDst else none
+          (probeOp I r0 r1 v0 v1 (fun _ => none) fDst none nv0 opN .default).isSome
+        if canFlag then (s.defIp.insert nv0 ip, bf) else (s.defIp, bf.insert nv0 true)
       | [.bool], .not .bool, (.var x, ()) =>
         let canFlag := conds.any fun c => conds.any fun cDst =>
           let fArg y := if Nat.beq y x then some c else none
@@ -503,7 +509,7 @@ def tryColorWeb (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
           (normCmpOpForProbe I (some cc) op).bind fun opN =>
             let { sig := _, code, args := _ } := opN
             match code with
-            | .cmp _ (.bits _) .bool _ => some (nv0, opN)
+            | .cmp _ (.bits _) .bool _ | .fcmp _ (.float _) .bool _ => some (nv0, opN)
             | _ => none
         | _ => none
     !cmpDefs.isEmpty && cmpDefs.all fun (nv0, op) =>
@@ -543,6 +549,10 @@ def tryColorWeb (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
               let fDst x := if Nat.beq x nv0 then some cc else none
               (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN vh).bind fun cl =>
                 if FlagMask.disjoint cm cl then some (lockVh ip vh cl stAcc) else none
+          | [.bool], .fcmp _ (.float _) .bool _, _ =>
+            let fDst x := if Nat.beq x nv0 then some cc else none
+            (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).bind fun cl =>
+              if FlagMask.disjoint cm cl then some (lockVh ip .default cl stAcc) else none
           | [.bool], .not .bool, (.var _, ()) =>
             let fDst z := if Nat.beq z nv0 then some cc else none
             (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).bind fun cl =>
@@ -840,6 +850,12 @@ def scanDefsArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
     let { sig := _, code, args } := opN
     let (di1, bf2) := match ts, code, args with
       | [.bool], .cmp _ (.bits _) .bool _, _ => (di.set! nv0 (some ip), bf1)
+      | [.bool], .fcmp _ (.float _) .bool _, (a, b, ()) =>
+        let isImmImm := match a, b with | .imm _, .imm _ => true | _, _ => false
+        let canFlag := !isImmImm && conds.any fun cDst =>
+          let fDst y := if Nat.beq y nv0 then some cDst else none
+          (probeOp I r0 r1 v0 v1 (fun _ => none) fDst none nv0 opN .default).isSome
+        if canFlag then (di.set! nv0 (some ip), bf1) else (di, setArrBool bf1 nv0 true)
       | [.bool], .not .bool, (.var x, ()) =>
         let canFlag := conds.any fun c => conds.any fun cDst =>
           let fArg y := if Nat.beq y x then some c else none
@@ -1206,7 +1222,9 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
       match s0.nodeAt.getD ip none with
       | some (.let_ _ _ nv0 [.bool] op _) =>
         let { sig := _, code, args := _ } := op
-        match code with | .cmp _ (.bits _) .bool _ => some (nv0, op) | _ => none
+        match code with
+        | .cmp _ (.bits _) .bool _ | .fcmp _ (.float _) .bool _ => some (nv0, op)
+        | _ => none
       | _ => none
   let ordConds :=
     if rawCmps.isEmpty then conds
@@ -1251,6 +1269,10 @@ def tryColorWebArr (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : Li
               let fDst x := if Nat.beq x nv0 then some cc else none
               (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN vh).bind fun cl =>
                 if FlagMask.disjoint cm cl then some (lockVhArr ip vh cl stAcc) else none
+          | [.bool], .fcmp _ (.float _) .bool _, _ =>
+            let fDst x := if Nat.beq x nv0 then some cc else none
+            (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).bind fun cl =>
+              if FlagMask.disjoint cm cl then some (lockVhArr ip .default cl stAcc) else none
           | [.bool], .not .bool, (.var _, ()) =>
             let fDst z := if Nat.beq z nv0 then some cc else none
             (probeOp I r0 r1 v0 v1 fArg fDst none nv0 opN .default).bind fun cl =>
@@ -1750,7 +1772,8 @@ def gatherFlags (I : Isa) (r0 r1 : I.Reg) (v0 v1 : Option I.VReg) (conds : List 
 private def isFlagOnlyCmpUse (nv0 : Nat) {ts : List Ty} (op : Op VNat ts) : Bool :=
   let { sig := _, code, args } := op
   match ts, code, args with
-  | [_], .select (.bits _), (.var c, _, _, ()) => Nat.beq c nv0
+  | [_], .select (.bits _), (.var c, _, _, ())
+  | [_], .select (.float _), (.var c, _, _, ()) => Nat.beq c nv0
   | _, _, _ => false
 
 private def isZeroImmCopy {ts : List Ty} (op : Op VNat ts) : Bool :=

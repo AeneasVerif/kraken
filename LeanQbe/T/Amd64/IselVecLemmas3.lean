@@ -2066,6 +2066,12 @@ public theorem x64EmitVfcvtMem_noLab {s d : Ty} {vd : RegMm}
     {clob : FlagMask} (h : x64EmitVfcvtMem s d vd addr = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c := by nolab_auto
 
+public theorem x64EmitF64CmpJcc_noLab {o : FCmpOp} {f : Fmt}
+    {pa pb : PArg Reg64 RegMm CondCode (.float f)} {inv : Bool} {tgt : Sym}
+    {c : List Directive} {clob : FlagMask}
+    (h : x64EmitF64CmpJcc o f pa pb inv tgt = some (c, clob)) (l : Sym) :
+    Kraken.Directive.label l ∉ c := by nolab_auto
+
 end NoLab
 
 /-- Certified `VecTarget` instance for SysV x64 (`x64Vec`). -/
@@ -2089,6 +2095,8 @@ public theorem x64VecSpec :
   vfcvtMem_spec :=
     fun {_ _ _ _ _ _ _ _ _ _ _ _ _} hfn hc haR _ hload hwp => by
     cases hfn; exact x64EmitVfcvtMem_spec hc haR hload hwp
+  fcmpJcc_spec := fun hfn hc hinf hlab _ hpaV hha hhb hk => by
+    cases hfn; exact x64EmitF64CmpJcc_spec hc hinf hlab hpaV hha hhb hk
 
 /-! ## 5. Kernel `rfl` `ParserChecks` (`Kraken.X64.Parser`) -/
 

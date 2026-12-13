@@ -719,11 +719,14 @@ structure VecIsa (Reg VReg Cond Directive : Type) where
     PArg Reg VReg Cond t → Option (List Directive × FlagMask)) := none
   /-- Optional fused memory-operand packed float conversion (`vcvtps2pd ymm, [mem]`). -/
   vfcvtMem? : Option ((s d : Ty) → VReg → AddrArg Reg → Option (List Directive × FlagMask)) := none
+  /-- Optional fused float-compare-and-branch (`vucomisd; jp l; jne l` for `.ne`/inverted `.eq`). -/
+  fcmpJcc? : Option ((o : FCmpOp) → (f : Fmt) → PArg Reg VReg Cond (.float f) →
+    PArg Reg VReg Cond (.float f) → (inv : Bool) → Sym → Option (List Directive × FlagMask)) := none
 
 def VecIsa.empty (Reg Cond Directive : Type) : VecIsa Reg Empty Cond Directive :=
   ⟨[], [], [], [], fun _ => false, fun _ => none, fun _ r => r.elim, fun _ r _ => r.elim,
    fun _ _ r => r.elim, fun _ r => r.elim, fun _ _ _ _ => none, fun _ r _ => r.elim,
-   fun _ r _ => r.elim, fun _ _ => false, none, none⟩
+   fun _ r _ => r.elim, fun _ _ => false, none, none, none⟩
 
 structure FrameIsa (Reg Directive : Type) where
   label : Sym → Directive
@@ -1945,17 +1948,13 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     v.vmovi w vd c = some code → vd ∉ v.vecScratch →
     M.FallsTo condReads h k code scratch (vd :: v.vecScratch) FlagMask.none s
       (fun s' => (M.getVec s' vd).setWidth w.bits = c.setWidth w.bits ∧ M.mem s' = M.mem s) post
-  vslotSt_spec : ∀ {h k w i vr s G post},
-    vr ∉ v.vecScratch → spOk (M.getGpr s sp) →
+  vslotSt_spec : ∀ {h k w i vr s G post}, vr ∉ v.vecScratch → spOk (M.getGpr s sp) →
     (M.mem s =⋆ region (M.getGpr s sp + BitVec.ofNat 64 (8 * i)) (8 * w.slots) ⋆ G) →
     M.FallsTo condReads h k (v.vslotSt w i vr) scratch v.vecScratch FlagMask.none s
-      (fun s' => M.mem s' =⋆
-        array64 (M.getGpr s sp + BitVec.ofNat 64 (8 * i))
-          (unpackSlotWords w (M.getVec s vr)) ⋆ G) post
-  vslotLd_spec : ∀ {h k w i vd bv s G post},
-    vd ∉ v.vecScratch → spOk (M.getGpr s sp) →
-    (M.mem s =⋆
-      array64 (M.getGpr s sp + BitVec.ofNat 64 (8 * i)) (unpackSlotWords w bv) ⋆ G) →
+      (fun s' => M.mem s' =⋆ array64 (M.getGpr s sp + BitVec.ofNat 64 (8 * i))
+        (unpackSlotWords w (M.getVec s vr)) ⋆ G) post
+  vslotLd_spec : ∀ {h k w i vd bv s G post}, vd ∉ v.vecScratch → spOk (M.getGpr s sp) →
+    (M.mem s =⋆ array64 (M.getGpr s sp + BitVec.ofNat 64 (8 * i)) (unpackSlotWords w bv) ⋆ G) →
     M.FallsTo condReads h k (v.vslotLd w vd i) scratch (vd :: v.vecScratch) FlagMask.none s
       (fun s' => (M.getVec s' vd).setWidth w.bits = bv.setWidth w.bits ∧ M.mem s' = M.mem s) post
   vop_spec : ∀ {h k sig rs} {code : OpCode sig rs} {pas dsts vh c clob vs P s post},
@@ -1971,9 +1970,8 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
       (fun s' => VecHolds (M.getVec s' vd) t val ∧ M.mem s' = M.mem s) post
   vstore_spec : ∀ {h k t vs a c clob val s post},
-    v.vstore t vs a = some (c, clob) → (∀ r ∈ a.regs, r ∉ scratch) →
-    vs ∉ v.vecScratch → VecHolds (M.getVec s vs) t val →
-    storeOk (M.mem s) t (a.eval (M.getGpr s)) →
+    v.vstore t vs a = some (c, clob) → (∀ r ∈ a.regs, r ∉ scratch) → vs ∉ v.vecScratch →
+    VecHolds (M.getVec s vs) t val → storeOk (M.mem s) t (a.eval (M.getGpr s)) →
     M.FallsTo condReads h k c scratch v.vecScratch clob s
       (fun s' => M.mem s' = storeMem (M.mem s) t (a.eval (M.getGpr s)) val) post
   vffmaMem_spec : ∀ {fn h k t vd pa addrB pc c clob a vB cv P s post},
@@ -1983,31 +1981,34 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
     M.PArgHolds s t pa a → loadVal (M.mem s) t (addrB.eval (M.getGpr s)) = some vB →
     M.PArgHolds s t pc cv → OpCode.wp (.ffma t) (a, vB, cv, ()) P →
     M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
-      (fun s' => (∃ r, P r ∧ M.PDstHolds s' t (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
-    by intros; contradiction
+      (fun s' => (∃ r, P r ∧ M.PDstHolds s' t (.vec vd) r.1) ∧ M.mem s' = M.mem s) post := by
+    intros; contradiction
   vfcvtMem_spec : ∀ {fn h k sTy dTy vd addr c clob vSrc P s post},
     v.vfcvtMem? = some fn → fn sTy dTy vd addr = some (c, clob) →
     (∀ r ∈ addr.regs, r ∉ scratch) → vd ∉ v.vecScratch →
     loadVal (M.mem s) sTy (addr.eval (M.getGpr s)) = some vSrc →
     OpCode.wp (.vfcvt sTy dTy) (vSrc, ()) P →
     M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
-      (fun s' => (∃ r, P r ∧ M.PDstHolds s' dTy (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
-    by intros; contradiction
+      (fun s' => (∃ r, P r ∧ M.PDstHolds s' dTy (.vec vd) r.1) ∧ M.mem s' = M.mem s) post := by
+    intros; contradiction
+  fcmpJcc_spec : ∀ {fn h k j o f pa pb inv l c clob va vb s post},
+    v.fcmpJcc? = some fn → fn o f pa pb inv l = some (c, clob) →
+    c.IsInfixAt (M.prog h) k → M.labelAddr h l = M.addrOf h j →
+    (∀ r ∈ pa.gprs ++ pb.gprs, r ∉ scratch) → (∀ vr ∈ pa.vecs ++ pb.vecs, vr ∉ v.vecScratch) →
+    M.PArgHolds s (.float f) pa va → M.PArgHolds s (.float f) pb vb →
+    (∀ s', M.Frame condReads s s' scratch v.vecScratch clob → M.mem s' = M.mem s →
+      ((if inv then !(fcmpLeaf o f va vb) else fcmpLeaf o f va vb) = true → M.Run h j s' post) ∧
+      ((if inv then !(fcmpLeaf o f va vb) else fcmpLeaf o f va vb) = false →
+        M.Run h (k + c.length) s' post)) → M.Run h k s post := by intros; contradiction
 
 theorem VecTarget.empty {R C D : Type} (M : Machine R Empty C D) (condReads : C → FlagMask)
     (sp : R) (scratch : List R) (spOk : BitVec 64 → Prop) :
-    VecTarget M (VecIsa.empty R C D) condReads sp scratch spOk where
-  vecScratch_disj r := r.elim
-  vecArgRegs_nodup := List.nodup_nil
-  vecRetRegs_nodup := List.nodup_nil
-  abiVec_slot _ h := nomatch h
-  vmov_spec {_ _ _ vd} := vd.elim
-  vmovi_spec {_ _ _ vd} := vd.elim
-  vslotSt_spec {_ _ _ _ vr} := vr.elim
-  vslotLd_spec {_ _ _ _ vd} := vd.elim
-  vop_spec h := nomatch h
-  vload_spec {_ _ _ vd} := vd.elim
-  vstore_spec {_ _ _ vs} := vs.elim
+    VecTarget M (VecIsa.empty R C D) condReads sp scratch spOk :=
+  ⟨fun r => r.elim, List.nodup_nil, List.nodup_nil, (fun _ h => nomatch h),
+   fun {_ _ _ vd} => vd.elim, fun {_ _ _ vd} => vd.elim, fun {_ _ _ _ vr} => vr.elim,
+   fun {_ _ _ _ vd} => vd.elim, (fun h => nomatch h), fun {_ _ _ vd} => vd.elim,
+   fun {_ _ _ vs} => vs.elim, by intros; contradiction, by intros; contradiction,
+   by intros; contradiction⟩
 
 /-- Extended `GprTarget` soundness specifications for `OPT-3b` (`ScrAddr`) and `OPT-13`
 (`cmpMemZextIdx`, narrow `sub` widening). -/

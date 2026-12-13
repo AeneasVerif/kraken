@@ -314,6 +314,9 @@ public def DefOk (G : VCtx) (x : Nat) : DefFact → Prop
     ∃ vb : Bool, ⟨.bool, vb, b⟩ ∈ G ∧ v = BitVec.ofNat w vb.toNat
   | .vecConst w c => ∀ t (v : Val t), ⟨t, v, x⟩ ∈ G →
     t.size ≤ w.bits ∧ (toBits t v).setWidth 512 = c
+  | .fcmpF64 o av? ai bv? bi => ∀ cv : Bool, ⟨.bool, cv, x⟩ ∈ G →
+    ∃ a₁ b₁ : Arg Val f64, ArgRel G f64 a₁ (defToF64Arg av? ai) ∧
+      ArgRel G f64 b₁ (defToF64Arg bv? bi) ∧ cv = fcmpLeaf o .d a₁.val b₁.val
 
 private theorem scope_lt {nv x : Nat} (h : symArgScopeOk nv (.var x) = true) : x < nv := by
   dsimp only [symArgScopeOk] at h; rw [Nat.ble_eq] at h; exact h
@@ -384,6 +387,16 @@ public theorem DefOk.grow {G G' : VCtx} {nv x : Nat} {d : DefFact}
     obtain ⟨vb, h1, h2⟩ := h.2.2 v (hm _ _ hv); exact ⟨vb, hsub _ h1, h2⟩
   | vecConst _ _ =>
     intro t v hv; exact h t v (hm _ _ hv)
+  | fcmpF64 o av? ai bv? bi =>
+    intro cv hcv
+    obtain ⟨a₁, b₁, ha, hb, hres⟩ := h cv (hm _ _ hcv)
+    refine ⟨a₁, b₁, ?_, ?_, hres⟩
+    · cases av? with
+      | some _ => cases ha with | var hm' => exact .var (hsub _ hm')
+      | none => cases ha with | imm => exact .imm _
+    · cases bv? with
+      | some _ => cases hb with | var hm' => exact .var (hsub _ hm')
+      | none => cases hb with | imm => exact .imm _
 
 public theorem orElse_eq_some {α : Type} {a b : Option α} {r : α} (h : (a <|> b) = some r) :
     a = some r ∨ b = some r := by
@@ -463,7 +476,7 @@ private theorem defOk_addVarImm {G : VCtx} {nv x : Nat} {vx c : BitVec 64}
     | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
     | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
     | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _
-    | ofBoolVar _ _ | vecConst _ _ =>
+    | ofBoolVar _ _ | vecConst _ _ | fcmpF64 _ _ _ _ _ =>
       refine ⟨fun t v hv => by cases mem_cons_top hlt hv; rfl, fun v hv => ?_,
         ⟨vx + c, List.mem_cons_self⟩⟩
       cases mem_cons_top hlt hv
@@ -833,7 +846,8 @@ public theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
               | addrSum _ _ _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
               | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _
               | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _
-              | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ =>
+              | negVar _ _ | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _
+              | fcmpF64 _ _ _ _ _ =>
                 cases hd; intro v hv; dsimp only [Tup.zip, Tup.levels] at hv
                 cases mem_cons_top hlt hv
                 exact ⟨_, List.mem_cons_of_mem _ hm, by simp⟩
@@ -937,7 +951,7 @@ public theorem wp_recordDef {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _
           | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _ | mulVarVar _ _ _
-          | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ =>
+          | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ | fcmpF64 _ _ _ _ _ =>
             dsimp only [DefFact.isAddr] at hd; cases hd
             refine ⟨fun t v hv => by
               dsimp only [Tup.zip, Tup.levels] at hv; cases mem_cons_top hlt hv; rfl,

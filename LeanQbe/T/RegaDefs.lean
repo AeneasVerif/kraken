@@ -70,7 +70,20 @@ inductive DefFact where
   | mulVarImm (w x : Nat) (c : BitVec 64)
   | ofBoolVar (w b : Nat)
   | vecConst (w : SlotWidth) (c : BitVec 512)
+  | fcmpF64 (o : FCmpOp) (aVar? : Option Nat) (aImm : BitVec 64)
+      (bVar? : Option Nat) (bImm : BitVec 64)
   deriving DecidableEq, Repr
+
+/-- Encode a scalar `f64` argument `(var? , imm)` into `DefFact.fcmpF64` fields. -/
+def f64ArgToDef : Arg VNat f64 → Option Nat × BitVec 64
+  | .var x => (some x, 0#64)
+  | .imm c => (none, c)
+
+/-- Decode `DefFact.fcmpF64` argument fields back to `Arg VNat f64`. -/
+def defToF64Arg (v? : Option Nat) (imm : BitVec 64) : Arg VNat f64 :=
+  match v? with
+  | some x => .var x
+  | none => .imm imm
 
 /-- `recordDef` fact of `lshr`/`ashr (.bits n) (.var x) (.imm k)`. -/
 def recordShiftImm (n : Nat) (sk : AluShift) (x : Nat) (k : BitVec n) : Option DefFact :=

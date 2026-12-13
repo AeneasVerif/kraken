@@ -1602,6 +1602,40 @@ public theorem jnzSetup_clean (hcl : LabelClean I) {h : I.Hints} {fn : Sym} {nl 
   | testImm _ _ _ _ =>
     dsimp only [jnzSetup] at hj
     exact fuseJnzChoice_clean (fun _ _ _ _ he => hcl.testJcc _ _ _ _ _ _ _ he) hj
+  | fcmpF64 o pa pb =>
+    dsimp only [jnzSetup] at hj
+    have hem : ∀ inv0 l c cl, (I.vec.fcmpJcc?.bind fun f => f o .d pa pb inv0 l) = some (c, cl) →
+        NoLab I c := fun _ _ _ _ he =>
+      bind_some he fun _ hf he' => hcl.fcmpJcc _ _ _ _ _ _ _ _ _ hf he'
+    have hArm : ∀ {inv0 ip0} {arm0 : Expr VNat LNat rs} {j b s},
+        threadFusedArm I h fn ip0 st1
+          (fun l => I.vec.fcmpJcc?.bind fun f => f o .d pa pb inv0 l)
+          arm0 fwd I.vec.vecScratch = some (j, b, s) → NoLab I b := by
+      intro inv0 ip0 arm0 j b s ha; cases arm0 with
+      | jump _ _ =>
+        refine bind_some2 ha fun b' _ h1 h2 => ?_
+        have heq := Option.some.inj (ite_else_none_eq h2).2
+        have hb : b' = b := congrArg (fun x => x.2.1) heq; subst hb; exact hem _ _ _ _ h1
+      | _ => exact none_some_elim ha
+    cases ht : (if (o == .eq) = true
+        then threadFusedArm I h fn ipE st1
+          (fun l => I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
+          e fwd I.vec.vecScratch
+        else threadFusedArm I h fn ipT st1
+          (fun l => I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
+          t fwd I.vec.vecScratch) with
+    | some p =>
+      rcases p with ⟨j, b, s⟩; rw [ht] at hj
+      have hb : b = br := congrArg (fun x => x.2.2.1) (Option.some.inj hj); subst hb
+      cases heq : (o == .eq) <;> rw [heq] at ht <;>
+        simp only [↓reduceIte, Bool.false_eq_true] at ht <;> exact hArm ht
+    | none =>
+      rw [ht] at hj
+      cases he : (I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) (lname fn nl)) with
+      | none => rw [he] at hj; exact none_some_elim hj
+      | some p =>
+        rcases p with ⟨b, cl⟩; rw [he] at hj
+        rw [← some_3rd_eq hj]; exact hem _ _ _ _ he
 
 private theorem ccmpStartCond_clean (hcl : LabelClean I) {cond : JnzCond I}
     {cc0 : I.Cond} {c0 : List I.Directive} {cl0 : FlagMask} {reqNonCb : Bool}

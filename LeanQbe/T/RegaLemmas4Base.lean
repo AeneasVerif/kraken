@@ -309,7 +309,12 @@ public theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T
           some (c, cl))
     | .testImm neg w g mask =>
       g ∉ T.frame.scratch ∧ ∃ va : BitVec w, GprHolds (T.mach.getGpr s g) (.bits w) va ∧
-        cv = (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& mask) 0#w := by
+        cv = (if neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& mask) 0#w
+    | .fcmpF64 o pa pb =>
+      (∀ r ∈ pa.gprs ++ pb.gprs, r ∉ T.frame.scratch) ∧
+      (∀ vr ∈ pa.vecs ++ pb.vecs, vr ∉ T.vec.vecScratch) ∧
+      ∃ va vb : BitVec 64, T.mach.PArgHolds s f64 pa va ∧ T.mach.PArgHolds s f64 pb vb ∧
+        cv = fcmpLeaf o .d va vb := by
   intro r hr
   delta findJnzCond at hr
   rcases orElse_eq_some hr with hf | hr
@@ -419,6 +424,23 @@ public theorem findJnzCond_ok {zl : Bool} {G : VCtx} {nv : Nat} {st : SymState T
         have ⟨hns, hsym⟩ := findGprFor_ok hA hgy
         obtain ⟨va, hmy, hcv⟩ := hdef.2 cv hmem
         exact ⟨hns, va, hsym _ _ hmy, hcv⟩
+      | fcmpF64 o av? ai bv? bi =>
+        dsimp only at hd
+        obtain ⟨a₁, b₁, ha, hb, hcv⟩ := hdef cv hmem
+        obtain ⟨fn, _, hd1⟩ := Option.bind_eq_some_iff.mp hd
+        obtain ⟨pa, hd2, hpaG, hpaV, hha⟩ := tryArg_ok hA ha hd1
+        obtain ⟨pb, hd3, hpbG, hpbV, hhb⟩ := tryArg_ok hA hb hd2
+        obtain ⟨_, _, heq⟩ := Option.map_eq_some_iff.mp hd3
+        subst heq
+        have hv : ∀ {p : PArg T.Reg T.VReg T.Cond f64},
+            (∀ v, p = .vec v → v ∉ T.vec.vecScratch) →
+            ∀ vr ∈ p.vecs, vr ∉ T.vec.vecScratch := by
+          intro p hp vr hvr; cases p with
+          | vec v => simp only [PArg.vecs, List.mem_singleton] at hvr; subst hvr; exact hp _ rfl
+          | gpr _ | imm _ => simp [PArg.vecs] at hvr
+        exact ⟨fun r hr => (List.mem_append.mp hr).elim (hpaG r) (hpbG r),
+          fun vr hvr => (List.mem_append.mp hvr).elim (hv hpaV vr) (hv hpbV vr),
+          a₁.val, b₁.val, hha, hhb, hcv⟩
       | _ => rega_absurd hd
   · obtain ⟨idx, hs', he⟩ := Option.map_eq_some_iff.mp hs
     cases he
@@ -933,12 +955,13 @@ public theorem finishJnzBranch_none {I : Isa} {fn : Sym} {nl : Nat} {b : Expr VN
 
 private theorem threadFusedArm_spec {I : Isa} {h : I.Hints} {fn : Sym} {ipA : Nat}
     {st1 : SymState I} {emit : Sym → Option (List I.Directive × FlagMask)}
-    {arm : Expr VNat LNat rs} {fwd : Trie Nat} {j : Nat} {br : List I.Directive} {stB : SymState I}
-    (ht : threadFusedArm I h fn ipA st1 emit arm fwd = some (j, br, stB)) :
+    {arm : Expr VNat LNat rs} {fwd : Trie Nat} {vClob : List I.VReg}
+    {j : Nat} {br : List I.Directive} {stB : SymState I}
+    (ht : threadFusedArm I h fn ipA st1 emit arm fwd vClob = some (j, br, stB)) :
     zeroMoveJump? I h ipA stB arm = some j ∧ stB.memDefs = st1.memDefs ∧
       ∃ cl, emit (lname fn (tgtLab fwd j)) = some (br, cl) ∧
         stB = { st1 with
-          regs := killRegs I I.frame.scratch [] cl st1.regs
+          regs := killRegs I I.frame.scratch vClob cl st1.regs
           zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
           flags := killFlags I cl st1.flags
           scrConsts := []
@@ -1071,6 +1094,27 @@ public theorem jnzSetup_thread {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 :
   | testImm neg w r mask =>
     delta jnzSetup at hs; dsimp only at hs
     exact (fuseJnzChoice_spec hs).2.2 j rfl
+  | fcmpF64 o pa pb =>
+    delta jnzSetup at hs; dsimp only at hs
+    cases ht : (if (o == .eq) = true
+        then threadFusedArm I h fn ipE st1
+          (fun l => I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb (o == .eq) l)
+          e fwd I.vec.vecScratch
+        else threadFusedArm I h fn ipT st1
+          (fun l => I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb (o == .eq) l)
+          t fwd I.vec.vecScratch) with
+    | some p =>
+      rcases p with ⟨j', br', stB'⟩; rw [ht] at hs
+      simp only [Option.some.injEq, Prod.mk.injEq] at hs
+      obtain ⟨rfl, rfl, rfl, rfl⟩ := hs
+      cases heq : (o == .eq) <;> rw [heq] at ht <;>
+        simp only [↓reduceIte, Bool.false_eq_true] at ht
+      · exact ⟨(fun _ => (threadFusedArm_spec ht).1), (fun h0 => nomatch h0)⟩
+      · exact ⟨(fun h0 => nomatch h0), (fun _ => (threadFusedArm_spec ht).1)⟩
+    | none =>
+      rw [ht] at hs
+      obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
+      simp only [Prod.mk.injEq] at he; cases he.2.1
 
 public theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 : SymState I}
     {t e : Expr VNat LNat rs} {ft : Option Nat} {cond : JnzCond I} {fwd : Trie Nat}
@@ -1106,6 +1150,25 @@ public theorem jnzSetup_memDefs {I : Isa} {h : I.Hints} {nl ipT ipE : Nat} {st1 
     obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
     simp only [finishCmpJnz, Prod.mk.injEq] at he
     rw [← he.2.2.2]
+  | fcmpF64 o pa pb =>
+    delta jnzSetup at hs; dsimp only at hs
+    cases ht : (if (o == .eq) = true
+        then threadFusedArm I h fn ipE st1
+          (fun l => I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb (o == .eq) l)
+          e fwd I.vec.vecScratch
+        else threadFusedArm I h fn ipT st1
+          (fun l => I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb (o == .eq) l)
+          t fwd I.vec.vecScratch) with
+    | some p =>
+      rcases p with ⟨j', br', stB'⟩; rw [ht] at hs
+      simp only [Option.some.injEq, Prod.mk.injEq] at hs
+      obtain ⟨-, -, -, rfl⟩ := hs
+      cases heq : (o == .eq) <;> rw [heq] at ht <;>
+        simp only [↓reduceIte, Bool.false_eq_true] at ht <;> exact (threadFusedArm_spec ht).2.1
+    | none =>
+      rw [ht] at hs
+      obtain ⟨⟨_, _⟩, _, he⟩ := Option.map_eq_some_iff.mp hs
+      simp only [Prod.mk.injEq] at he; rw [← he.2.2.2]
 
 /-- Branch on the `jnz` condition (`jcc`, `jnzGpr`, `jnzMem`, `cmpZeroJcc`, or `testJcc`). -/
 public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX bound tables ro) {G : VCtx}
@@ -1454,6 +1517,43 @@ public theorem branch_ok {zl : Bool} (hy : Hyps T host hints E Γ s₀ n nX boun
     · have hflip : (if !neg then CmpOp.ne else CmpOp.eq).evalBits (va &&& mask) 0#w = !cv := by
         rw [hcv]; cases neg <;> simp [CmpOp.evalBits]
       rw [hflip]; exact this
+  | fcmpF64 o pa pb =>
+    obtain ⟨hpaG, hpaV, va, vb, hha, hhb, hcv⟩ := hc
+    delta jnzSetup at hs; dsimp only at hs
+    have hcore : ∃ cl,
+        (T.vec.fcmpJcc?.bind fun f => f o .d pa pb inv
+          (lname fn (match tgt with | some j => tgtLab fwd j | none => nl))) = some (br, cl) ∧
+        stBr = { st1 with
+          regs := killRegs T.toIsa T.frame.scratch T.vec.vecScratch cl st1.regs
+          zeroExt32 := killZeroExt T.frame.scratch st1.zeroExt32
+          flags := killFlags T.toIsa cl st1.flags
+          scrConsts := []
+          scrAddr := none } := by
+      cases ht : (if (o == .eq) = true
+          then threadFusedArm T.toIsa hints fn ipE st1
+            (fun l => T.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
+            e fwd T.vec.vecScratch
+          else threadFusedArm T.toIsa hints fn ipT st1
+            (fun l => T.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) l)
+            t fwd T.vec.vecScratch) with
+      | some p =>
+        rcases p with ⟨j', br', stB'⟩; rw [ht] at hs
+        simp only [Option.some.injEq, Prod.mk.injEq] at hs
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := hs
+        cases heq : (o == .eq) <;> rw [heq] at ht <;>
+          simp only [↓reduceIte, Bool.false_eq_true] at ht <;>
+          simpa [heq] using (threadFusedArm_spec ht).2.2
+      | none =>
+        rw [ht] at hs
+        obtain ⟨⟨br', cl'⟩, hem, he⟩ := Option.map_eq_some_iff.mp hs
+        simp only [Prod.mk.injEq] at he
+        obtain ⟨rfl, rfl, rfl, rfl⟩ := he
+        exact ⟨cl', hem, rfl⟩
+    obtain ⟨cl, hem, rfl⟩ := hcore
+    obtain ⟨fn', hfn', hfj⟩ := Option.bind_eq_some_iff.mp hem
+    refine T.vecSpec.fcmpJcc_spec hfn' hfj hbr hla hpaG hpaV hha hhb fun s' hfr hm => ?_
+    have := kont s' (hA1.kill hfr) (hI1.keep hm (keep_of_frame_scratch hfr))
+    rw [← hcv]; exact this
 
 
 end Main

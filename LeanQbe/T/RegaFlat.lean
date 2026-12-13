@@ -112,13 +112,14 @@ def gprThread?Flat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipT : Nat)
 def threadFusedArmFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipA : Nat)
     (st1 : SymState I) (emit : Sym → Option (List I.Directive × FlagMask))
     (vDepth : Nat) (vEnv : Trie Nat) (lEnv : List Nat) (arm : TFlat rs)
-    (fwd : Trie Nat := .empty) : Option (Nat × List I.Directive × SymState I) :=
+    (fwd : Trie Nat := .empty) (vClob : List I.VReg := []) :
+    Option (Nat × List I.Directive × SymState I) :=
   match arm with
   | .jump j _ =>
     let jLvl := flatLabel lEnv j
     (emit (lname fn (tgtLab fwd jLvl))).bind fun (br, cl) =>
       let stB := { st1 with
-        regs := killRegs I I.frame.scratch [] cl st1.regs
+        regs := killRegs I I.frame.scratch vClob cl st1.regs
         zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
         flags := killFlags I cl st1.flags
         scrConsts := []
@@ -240,6 +241,23 @@ def jnzSetupFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE :
   | .testImm neg w r mask =>
     fuseJnzChoiceFlat I h fn nl ipT ipE st1 vDepth vEnv lEnv t e ft (fun inv l =>
       I.gpr.testJcc (if inv then !neg else neg) w r mask l) fwd
+  | .fcmpF64 o pa pb =>
+    let inv := o == .eq
+    let emit (l : Sym) := I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb inv l
+    let thread? :=
+      if inv then threadFusedArmFlat I h fn ipE st1 emit vDepth vEnv lEnv e fwd I.vec.vecScratch
+      else threadFusedArmFlat I h fn ipT st1 emit vDepth vEnv lEnv t fwd I.vec.vecScratch
+    match thread? with
+    | some (j, br, stB) => some (inv, some j, br, stB)
+    | none =>
+      (emit (lname fn nl)).map fun (br, cl) =>
+        let stB := { st1 with
+          regs := killRegs I I.frame.scratch I.vec.vecScratch cl st1.regs
+          zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
+          flags := killFlags I cl st1.flags
+          scrConsts := []
+          scrAddr := none }
+        (inv, none, br, stB)
 
 def finishJnzBranchFlat {rs : List Ty} (I : Isa) (fn : Sym) (lEnv : List Nat) (nl : Nat)
     (tgt? : Option Nat) (b_taken : TFlat rs) (br c_ft c_taken : List I.Directive)
@@ -331,6 +349,8 @@ def deferJnzNextFlat {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
               (I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f co w rb ri sc d (lname fn nl)).isSome
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
+          | some (.fcmpF64 o pa pb) =>
+            (I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) (lname fn nl)).isSome
           | _ => false
         | none => false
       | none => false

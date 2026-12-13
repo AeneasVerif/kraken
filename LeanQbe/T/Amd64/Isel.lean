@@ -582,7 +582,7 @@ memory bit-tests and reuses cached `.r10`/`.r11` for 64-bit masks. -/
   load := x64Load
   store := x64Store
   supportsScalarOp := x64SupportsScalarOp
-  cmpFlags := [.z, .nz, .l, .ge, .le, .g, .be, .a]
+  cmpFlags := [.z, .nz, .l, .ge, .le, .g, .be, .a, .np, .p]
   zeroUpper32Load := true
   zeroExtLoad := true
   zeroUpper32Op := x64ZeroUpper32Op

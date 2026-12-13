@@ -1086,6 +1086,174 @@ public theorem x64EmitF64Cmp_spec {h : Host} {k : Nat} (o : FCmpOp)
       exact finishFlag false rfl rfl huc.2.2.2.2.2.1
     | eq | ne => cases cc <;> cases hc
 
+private theorem x64_jcc_step {h : Host} {k j : Nat} {cc : CondCode} {l : Sym} {s : MachineData}
+    {post : MachineState → Prop}
+    (hc : [ins (.jcc cc l)].IsInfixAt (x64Mach.prog h) k)
+    (hj : x64Mach.labelAddr h l = x64Mach.addrOf h j)
+    (ht : cc.interp s.status = true → x64Mach.Run h j s post)
+    (hf : cc.interp s.status = false → x64Mach.Run h (k + 1) s post) :
+    x64Mach.Run h k s post := by
+  letI := h
+  refine Host.eventually_of_interp_cps (List.isInfixAt_singleton.mp hc) ?_
+  simp only [t_step_simp]
+  have hlab : Kraken.Labels.label! l = Host.addrOf j := hj
+  cases hcc : cc.interp s.status with
+  | true => simp only [↓reduceIte, Kraken.Effects.All, hlab]; exact ht hcc
+  | false => simp only [Bool.false_eq_true, ↓reduceIte, Kraken.Effects.All]; exact hf hcc
+
+public theorem x64EmitF64CmpJcc_spec {h : Host} {k j : Nat} {o : FCmpOp} {f : Fmt}
+    {pa pb : PArg Reg64 RegMm CondCode (.float f)} {inv : Bool} {l : Sym}
+    {c : List Directive} {clob : FlagMask} {va vb : BitVec f.width}
+    {s : MachineData} {post : MachineState → Prop}
+    (hc : x64EmitF64CmpJcc o f pa pb inv l = some (c, clob))
+    (hinf : c.IsInfixAt (x64Mach.prog h) k)
+    (hlab : x64Mach.labelAddr h l = x64Mach.addrOf h j)
+    (hpaV : ∀ vr ∈ pa.vecs ++ pb.vecs, vr ∉ x64VecScratch)
+    (hha : x64Mach.PArgHolds s (.float f) pa va)
+    (hhb : x64Mach.PArgHolds s (.float f) pb vb)
+    (hk : ∀ s', x64Mach.Frame x64CondReads s s' x64Scratch x64VecScratch clob →
+      x64Mach.mem s' = x64Mach.mem s →
+      ((if inv then !(fcmpLeaf o f va vb) else fcmpLeaf o f va vb) = true →
+        x64Mach.Run h j s' post) ∧
+      ((if inv then !(fcmpLeaf o f va vb) else fcmpLeaf o f va vb) = false →
+        x64Mach.Run h (k + c.length) s' post)) :
+    x64Mach.Run h k s post := by
+  letI := h
+  cases f with
+  | h | s | q => delta x64EmitF64CmpJcc emitCleanPair x64EmitF64CmpJccIns at hc; cases hc
+  | d =>
+    obtain ⟨⟨ci, cl'⟩, hci, he⟩ := Option.map_eq_some_iff.mp hc
+    simp only [Prod.mk.injEq] at he; rcases he with ⟨rfl, rfl⟩
+    have himm_ne : ¬(∃ ca cb, pa = .imm ca ∧ pb = .imm cb) := by
+      rintro ⟨ca, cb, rfl, rfl⟩
+      delta x64EmitF64CmpJccIns at hci; cases hci
+    have hpar : ((o == .ne && !inv) || (o == .eq && inv)) = true ∧
+        ∃ la lb ra rb, x64StageF64Ins .mm14 pa = some (la, ra) ∧
+          x64StageF64Ins .mm15 pb = some (lb, rb) ∧ cl' = maskAll ∧
+          ci = la ++ lb ++
+            [ x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))
+            , insI (.jcc .p l), insI (.jcc .nz l) ] := by
+      cases hp : ((o == .ne && !inv) || (o == .eq && inv)) with
+      | false =>
+        cases pa <;> cases pb <;>
+          (delta x64EmitF64CmpJccIns at hci; simp [hp] at hci)
+      | true =>
+        refine ⟨rfl, ?_⟩
+        cases pa with
+        | gpr _ => cases hha
+        | vec v1 =>
+          cases pb with
+          | gpr _ => cases hhb
+          | vec v2 =>
+            delta x64EmitF64CmpJccIns x64StageF64Ins at hci
+            simp only [hp, ↓reduceIte, bind, Option.bind, Option.some.injEq, Prod.mk.injEq] at hci
+            exact ⟨[], [], v1, v2, rfl, rfl, hci.2.symm, hci.1.symm⟩
+          | imm cb =>
+            delta x64EmitF64CmpJccIns x64StageF64Ins at hci
+            simp only [hp, ↓reduceIte, bind, Option.bind, Option.some.injEq, Prod.mk.injEq] at hci
+            exact ⟨[], x64Movi64Ins .mm15 cb, v1, .mm15, rfl, rfl, hci.2.symm, hci.1.symm⟩
+        | imm ca =>
+          cases pb with
+          | gpr _ => cases hhb
+          | imm cb => exact (himm_ne ⟨ca, cb, rfl, rfl⟩).elim
+          | vec v2 =>
+            delta x64EmitF64CmpJccIns x64StageF64Ins at hci
+            simp only [hp, ↓reduceIte, bind, Option.bind, Option.some.injEq, Prod.mk.injEq] at hci
+            exact ⟨x64Movi64Ins .mm14 ca, [], .mm14, v2, rfl, rfl, hci.2.symm, hci.1.symm⟩
+    obtain ⟨hmode, la, lb, ra, rb, hla, hlb, rfl, rfl⟩ := hpar
+    have hpaV1 : ∀ vr ∈ pargVecs pa, vr ∉ x64VecScratch := fun vr hr =>
+      hpaV vr (List.mem_append_left _ (by cases pa <;> exact hr))
+    have hpaV2 : ∀ vr ∈ pargVecs pb, vr ∉ x64VecScratch := fun vr hr =>
+      hpaV vr (List.mem_append_right _ (by cases pb <;> exact hr))
+    have hsplit : emitClean (la ++ lb ++
+        [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb))),
+          insI (.jcc .p l), insI (.jcc .nz l)]) =
+        emitClean (la ++ lb ++ [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))]) ++
+          ([ins (.jcc .p l)] ++ [ins (.jcc .nz l)]) := by
+      simp only [emitClean_append, emitClean_cons, emitClean_nil, List.append_assoc,
+        List.cons_append, List.nil_append]
+    rw [hsplit] at hinf
+    obtain ⟨hpre, hbr⟩ := List.IsInfixAt.append hinf
+    obtain ⟨hjp, hjne⟩ := List.IsInfixAt.append hbr
+    have ⟨hra, hwa⟩ := x64StageF64_wp .mm14 hla hpaV1 hha
+    have hwpStage2 : @Program.wp h (emitClean (la ++ lb))
+        (fun s2 => s2.dmem = s.dmem ∧
+          (∀ r, r ≠ .r10 → s2.regs.get64 r = s.regs.get64 r) ∧
+          (∀ vr, vr ≠ .mm14 → vr ≠ .mm15 → s2.zmms.get512 vr = s.zmms.get512 vr) ∧
+          (s2.zmms.get512 ra).setWidth 64 = va ∧ (s2.zmms.get512 rb).setWidth 64 = vb)
+        (fun _ _ => False) s := by
+      rw [emitClean_append]
+      refine Program.wp.append hwa ?_
+      rintro s1 ⟨hd1, _, hg1, hv1, hra1⟩
+      have hhb1 : x64Mach.PArgHolds s1 f64 pb vb := by
+        cases pb with
+        | vec vr =>
+          have hvr := ne_of_not_mem_x64VecScratch
+            (hpaV2 vr (by dsimp only [pargVecs]; exact List.mem_cons_self))
+          exact ⟨hhb.1, by dsimp only [x64Mach]; rw [hv1 vr hvr.1]; exact hhb.2⟩
+        | imm _ => exact hhb
+        | gpr _ => cases hhb
+      have ⟨_, hwb⟩ := x64StageF64_wp .mm15 hlb hpaV2 hhb1
+      refine Program.wp.mono hwb ?_
+      rintro s2 ⟨hd2, _, hg2, hv2, hrb2⟩
+      have hne15 : ra ≠ .mm15 := by rcases hra with ⟨_, h2⟩ | rfl; exact h2; decide
+      exact ⟨hd2.trans hd1, fun r hr => (hg2 r hr).trans (hg1 r hr),
+        fun vr h14 h15 => (hv2 vr h15).trans (hv1 vr h14), by rw [hv2 ra hne15, hra1], hrb2⟩
+    have hwpPre : @Program.wp h
+        (emitClean (la ++ lb ++ [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))]))
+        (fun s3 => s3.dmem = s.dmem ∧
+          s3.status = sseUcomisdFlags va vb ∧
+          (∀ r, r ≠ .r10 → s3.regs.get64 r = s.regs.get64 r) ∧
+          (∀ vr, vr ≠ .mm14 → vr ≠ .mm15 → s3.zmms.get512 vr = s.zmms.get512 vr))
+        (fun _ _ => False) s := by
+      rw [emitClean_append, emitClean_cons, emitClean_nil]
+      refine Program.wp.append hwpStage2 ?_
+      rintro s2 ⟨hd2, hg2, hv2, hra2, hrb2⟩
+      refine Program.wp.mono (Directive.FallsTo.wp (vucomisd_fallsTo ra rb s2)) ?_
+      rintro s3 rfl
+      exact ⟨hd2, by simp only [hra2, hrb2], hg2, hv2⟩
+    refine Program.wp.eventually hwpPre hpre ?_ (fun _ _ hf => hf.elim)
+    rintro s3 ⟨hd3, hst3, hg3, hv3⟩
+    have hfr3 : x64Mach.Frame x64CondReads s s3 x64Scratch x64VecScratch maskAll :=
+      vecFrame_upd (fun r hr => hg3 r (ne_of_not_mem_x64Scratch hr).1)
+        (fun vr hvr => by
+          have ⟨h14, h15⟩ := ne_of_not_mem_x64VecScratch hvr
+          exact hv3 vr h14 h15) (Or.inl rfl)
+    have hrun := hk s3 hfr3 hd3
+    have huc := ucomisd_cond_eq va vb
+    have hcond_eq : (if inv then !(fcmpLeaf o .d va vb) else fcmpLeaf o .d va vb) =
+        (CondCode.nz.interp (sseUcomisdFlags va vb) ||
+          CondCode.p.interp (sseUcomisdFlags va vb)) := by
+      have hnp : CondCode.np.interp (sseUcomisdFlags va vb) =
+          !CondCode.p.interp (sseUcomisdFlags va vb) := x64NegCond_interp .p _
+      have hnz : CondCode.nz.interp (sseUcomisdFlags va vb) =
+          !CondCode.z.interp (sseUcomisdFlags va vb) := x64NegCond_interp .z _
+      cases o <;> cases inv <;> simp at hmode ⊢
+      · rw [← huc.2.2.2.2.2.2.1, hnp, hnz]
+        cases CondCode.z.interp (sseUcomisdFlags va vb) <;>
+          cases CondCode.p.interp (sseUcomisdFlags va vb) <;> rfl
+      · exact huc.2.2.2.2.2.2.2.symm
+    have hlen : k + (emitClean (la ++ lb ++
+        [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))]) : List Directive).length + 1 + 1 =
+        k + (emitClean (la ++ lb ++
+          [x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb))),
+           insI (.jcc .p l), insI (.jcc .nz l)]) : List Directive).length := by
+      rw [hsplit]; simp [List.length_append]; omega
+    refine x64_jcc_step hjp hlab ?_ ?_
+    · intro hp
+      rw [hst3] at hp
+      exact hrun.1 (by rw [hcond_eq, hp, Bool.or_true])
+    · intro hnp
+      rw [hst3] at hnp
+      refine x64_jcc_step hjne hlab ?_ ?_
+      · intro hnz
+        rw [hst3] at hnz
+        exact hrun.1 (by rw [hcond_eq, hnz, Bool.true_or])
+      · intro hz
+        rw [hst3] at hz
+        rw [hlen]
+        exact hrun.2 (by rw [hcond_eq, hz, hnp]; rfl)
+
 public theorem x64EmitF64Select_spec {h : Host} {k : Nat} {vd : RegMm}
     {pc : PArg Reg64 RegMm CondCode .bool} {pa pb : PArg Reg64 RegMm CondCode f64}
     {c : List Instr} {clob : FlagMask} {vc : Bool} {va vb : BitVec 64}

@@ -1024,6 +1024,31 @@ def x64EmitF64CmpIns (o : FCmpOp) (pa pb : PArg Reg64 RegMm CondCode f64)
     | _, _ => none
   | .vec _ => none
 
+/-- Emit fused VEX `vucomisd` + `jp`/`jne` branch for `f64` `.ne` (`inv = false`) or inverted
+`.eq` (`inv = true`): jumps to `l` iff unordered (`PF=1`) or not-equal (`ZF=0`). -/
+def x64EmitF64CmpJccIns (o : FCmpOp) (f : Fmt)
+    (pa pb : PArg Reg64 RegMm CondCode (.float f)) (inv : Bool) (l : Sym) :
+    Option (List Instr × FlagMask) :=
+  match f, pa, pb with
+  | .d, .imm _, .imm _ => none
+  | .d, pa, pb =>
+    if (o == .ne && !inv) || (o == .eq && inv) then do
+      let (la, ra) ← x64StageF64Ins .mm14 pa
+      let (lb, rb) ← x64StageF64Ins .mm15 pb
+      some (la ++ lb ++
+        [ x64Avx128I (.vucomisd (.xmm ra) (.avx (.xmm rb)))
+        , insI (.jcc .p l)
+        , insI (.jcc .nz l)
+        ], maskAll)
+    else none
+  | _, _, _ => none
+
+/-- Emit fused VEX `vucomisd` + `jp`/`jne` branch, returning directives + flag mask. -/
+def x64EmitF64CmpJcc (o : FCmpOp) (f : Fmt)
+    (pa pb : PArg Reg64 RegMm CondCode (.float f)) (inv : Bool) (l : Sym) :
+    Option (List Directive × FlagMask) :=
+  emitCleanPair (x64EmitF64CmpJccIns o f pa pb inv l)
+
 /-- Emit branchless scalar `f64` select (`cmovcc` on GPR scratch + `vmovq`). -/
 def x64EmitF64SelectIns (vd : RegMm) (pc : PArg Reg64 RegMm CondCode .bool)
     (pa pb : PArg Reg64 RegMm CondCode f64) : Option (List Instr × FlagMask) :=
@@ -1359,5 +1384,6 @@ def x64Vop {sig rs : List Ty} (code : OpCode sig rs)
   supportsVecOp := x64SupportsVecOp
   vffmaMem? := some x64EmitFmaMem
   vfcvtMem? := some x64EmitVfcvtMem
+  fcmpJcc? := some x64EmitF64CmpJcc
 
 end LeanQbe.T.Amd64
