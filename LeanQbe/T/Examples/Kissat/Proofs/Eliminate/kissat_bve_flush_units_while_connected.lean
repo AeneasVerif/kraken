@@ -111,7 +111,7 @@ private theorem flush_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos)) := by
   simp only [bveFlushArrs, densePropArrs, List.cons_append, List.nil_append,
     ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  ac_rfl
+  sep_perm
 
 private def FlushScrOk (has_heap : Bool) (h : FullHdr) (scr0 scr : List (BitVec 32)) : Prop :=
   scr.length = h.scratch_cap.toNat ∧

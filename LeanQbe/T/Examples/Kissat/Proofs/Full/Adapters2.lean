@@ -68,14 +68,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Lib
 
 /-! ## 4. Definition Adapters (`Gates`, `Backtrack`, & `Kitten`) -/
 
-private theorem def_bv32_bit0_cases (x : BitVec 32) :
-    x &&& 1#32 = 0#32 ∨ x &&& 1#32 = 1#32 := by
-  have hlt : (x &&& 1#32).toNat < 2 := by
-    rw [BitVec.toNat_and]; exact Nat.lt_of_le_of_lt Nat.and_le_right (by decide)
-  rcases (by omega : (x &&& 1#32).toNat = 0 ∨ (x &&& 1#32).toNat = 1) with h0 | h1
-  · exact Or.inl (BitVec.eq_of_toNat_eq (by simpa using h0))
-  · exact Or.inr (BitVec.eq_of_toNat_eq (by simpa using h1))
-
 private theorem defGate_carve {hp : BitVec 64} {h : FullHdr} {sub : List ArrayFieldTag}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hsub : sub ⊆ Spec.Definition.defGateCallArrs) (hnd : sub.Nodup)

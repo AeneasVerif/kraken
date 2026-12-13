@@ -1290,7 +1290,8 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                         refine ⟨by rw [hl_1]; omega, hnb'_le, hnb'_even,
                           (wv1.set (l.toNat * 2) 0#32).set (1 + l.toNat * 2) 0#32, buf2, lm2,
                           nb_bin2, oom2, by simp only [List.length_set, hwv1l], ?_, ?_,
-                          hlm2l, hmk2, hbuf2l, hbuf2_ok, sep_cast hm' (by ac_rfl)⟩
+                          hlm2l, hmk2, hbuf2l, hbuf2_ok,
+                          by rw [Nat.mul_comm l.toNat 2, Nat.add_comm 1 _]; fperm hm'⟩
                         · intro q hq
                           by_cases hql : q = l.toNat
                           · subst hql
@@ -1425,11 +1426,7 @@ public theorem kissat_cong_save_clear_bins_wp (Γ : Env) :
                 simp only [congSaveClearBinsArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp,
                   Std.ExtHashMap.sep_emp]
                 rw [scb_hdr_comm h wlen' nb_bin1 oom1] at hm_fin
-                have h_perm : ∀ A B C D E F G : Mem 64 → Prop,
-                    (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ G)))))) =
-                      (A ⋆ (B ⋆ (C ⋆ (D ⋆ E))) ⋆ F ⋆ G) := by
-                  intro A B C D E F G; ac_rfl
-                exact sep_cast hm_fin (h_perm _ _ _ _ _ _ _)
+                fperm hm_fin
             by_cases hwc_pos : 0 < h.wcap.toNat
             · have hwlen'_eq : wlen' = 1#64 := by simp [wlen', hwc_pos]
               sym =>

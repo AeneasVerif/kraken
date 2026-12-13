@@ -81,7 +81,7 @@ public theorem wt_array32_focus_2pairs (a : BitVec 64) (xs : List (Val i32)) {q 
   have hx1 : (xs.drop (q + 2))[1] = xs[q + 3] := by simp
   rw [htake0, hdrop2, hp0, bv64_add_4q_8 a (q + 2), hx0, hx1, array_nil, emp_sep] at h2
   rw [bv64_add_4q_8 a q, h2] at h1
-  rw [h1]; ac_rfl
+  rw [h1]; sep_perm
 
 public theorem wt_array32_set_1of2_pairs_u64 (a : BitVec 64) (xs : List (Val i32)) {q : Nat}
     (hq : q + 3 < xs.length) (v0 : BitVec 64) :
@@ -132,7 +132,7 @@ public theorem wt_array32_focus_3pairs (a : BitVec 64) (xs : List (Val i32)) {q 
   have hx1 : (xs.drop (q + 4))[1] = xs[q + 5] := by simp
   rw [htake0, hdrop2, hp0, bv64_add_4q_8 a (q + 4), hx0, hx1, array_nil, emp_sep] at h2
   rw [h2] at h1
-  rw [h1]; ac_rfl
+  rw [h1]; sep_perm
 
 public theorem wt_array32_set_2of3_pairs_u64 (a : BitVec 64) (xs : List (Val i32)) {q : Nat}
     (hq : q + 5 < xs.length) (v0 v1 : BitVec 64) :

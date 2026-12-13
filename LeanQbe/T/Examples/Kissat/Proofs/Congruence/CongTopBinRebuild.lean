@@ -1123,7 +1123,7 @@ private theorem cg_post_restore_wp (Γ : Env)
                                   fun fl' wv' ws' wso' wl' wu' nb' mf hwb' hlen' hbo' hmf => ?_⟩
                                 · refine sep_cast
                                     (P := Eq (h.At hp) ⋆ ArrSet h congAllArrs vs ⋆ R) hm ?_
-                                  rw [cg_carve_flushBins]; ac_rfl
+                                  rw [cg_carve_flushBins]; sep_perm
                                 let hf := collectFlushHdr h wl' wu' nb'
                                 let vs_fb :=
                                   (((vs.set .flags fl').set .watch_vec wv').set .watch_stk ws').set

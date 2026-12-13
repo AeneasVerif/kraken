@@ -135,7 +135,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                     fsteps_nogrp
                     ftactic =>
                       refine ⟨Nat.zero_le _, vs.sim_sig, hsig_len, ?_⟩
-                      exact sep_cast hm (by dsimp only [Rloop]; ac_rfl)
+                      exact sep_cast hm (by dsimp only [Rloop]; fperm)
                 · rintro _ ⟨i, ⟨⟩⟩ ml ⟨hi_le, sig, hsigL, hml⟩ hJ
                   rw [Blocks.get_here]; dsimp only
                   dsimp only [Rloop] at hml

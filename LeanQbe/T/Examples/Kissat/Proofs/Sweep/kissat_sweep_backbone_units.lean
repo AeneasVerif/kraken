@@ -962,7 +962,7 @@ private theorem units_init_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            fun _ h => absurd h (Nat.not_lt_zero _),
            fun _ h => absurd h (Nat.not_lt_zero _),
            fun _ h => absurd h (Nat.not_lt_zero _),
-           sep_cast hm₀ (by dsimp only [FullHdr.At, rest₀, L, ks₀, E₀]; ac_rfl)⟩
+           sep_cast hm₀ (by dsimp only [FullHdr.At, rest₀, L, ks₀, E₀]; fperm)⟩
   · rintro _ ⟨bn, pn, ii, ce, bb, part⟩ ml
       ⟨hii_le, hbn_le, hpn_le, hce_len, hbb_len, hpt_len, hbb_ok, hpt_ok, hpt_nd, hml⟩ hLp
     rw [Blocks.get_here]; dsimp only
@@ -1365,7 +1365,7 @@ private theorem units_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro _ hLp
     sym => (fsteps_nogrp; ftactic =>
       exact hLp (0#32, 0#32, vs.shrink_stk) m ⟨Nat.zero_le _, Nat.zero_le _, hbb_len, hu.bb_ok,
-        sep_cast hm (by dsimp only [FullHdr.At, rest, L, ks, E]; ac_rfl)⟩)
+        sep_cast hm (by dsimp only [FullHdr.At, rest, L, ks, E]; fperm)⟩)
   · rintro _ ⟨bq, bp, bb⟩ ml ⟨hbq_le, hbp_le, hblen, hbok, hml⟩ hLp
     rw [Blocks.get_here]; dsimp only
     sym =>

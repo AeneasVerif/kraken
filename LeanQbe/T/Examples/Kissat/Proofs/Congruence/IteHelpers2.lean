@@ -187,7 +187,7 @@ public theorem ite_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [ArrSet, congExtractItesArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
-  ac_rfl
+  sep_perm
 
 private theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h watchPushArrs vs =
@@ -196,7 +196,7 @@ private theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.wsort vs.wsort) := by
   simp only [ArrSet, watchPushArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
-  ac_rfl
+  sep_perm
 
 private theorem ite_arrSet_copyCondbin_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h congCopyCondbinArrs vs =
@@ -206,7 +206,7 @@ private theorem ite_arrSet_copyCondbin_unfold (h : FullHdr) (vs : ArrVals) :
         array (t := i8) h.values vs.values) := by
   simp only [ArrSet, congCopyCondbinArrs, List.map, ArrSet.sepL, arrset_simp,
     Std.ExtHashMap.sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem ite_arrSet_push_split (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractItesArrs vs =
@@ -217,7 +217,7 @@ public theorem ite_arrSet_push_split (h : FullHdr) (vs : ArrVals) :
           array (t := i32) h.work_stk1 vs.work_stk1 ⋆
           array (t := i32) h.work_stk2 vs.work_stk2)) := by
   rw [ite_arrSet_unfold, ite_arrSet_watchPush_unfold]
-  ac_rfl
+  sep_perm
 
 private theorem ite_arrSet_copyCondbin_split (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractItesArrs vs =
@@ -229,7 +229,7 @@ private theorem ite_arrSet_copyCondbin_split (h : FullHdr) (vs : ArrVals) :
           array (t := i32) h.flags vs.flags ⋆
           array (t := i32) h.tarjan_reach vs.tarjan_reach)) := by
   rw [ite_arrSet_unfold, ite_arrSet_copyCondbin_unfold]
-  ac_rfl
+  sep_perm
 
 @[expose] public def CandListOk (ar : List (BitVec 32)) (alen : Nat)
     (scr : List (BitVec 32)) (g_cap n : Nat) : Prop :=

@@ -904,7 +904,7 @@ public theorem ae_mem_eq_scan {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr :
   dsimp only [ae_mem, ae_scan_mem, congExtractAndArrs]
   simp only [ArrSet.cons, ArrSet.nil, sep_emp]
   dsimp only [arrAtom, ArrVals.set]
-  ac_rfl
+  sep_perm
 
 public theorem ae_carve_sort {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : List (BitVec 32)}
     {lm : List (BitVec 8)} :
@@ -929,7 +929,7 @@ public theorem ae_carve_sort {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : 
         | exact absurd (by decide : ArrayFieldTag.tmp_lits ∈ aeSortTags) hna
         | exact absurd (by decide : ArrayFieldTag.min_clr ∈ aeSortTags) hna
         | rfl
-  rw [h1, hcarve, hL, hR]; unfold ae_sort_mem; ac_rfl
+  rw [h1, hcarve, hL, hR]; unfold ae_sort_mem; sep_perm
 
 public theorem ae_carve_emit {h : FullHdr} {vs : ArrVals} {tmp : List (BitVec 32)}
     {lm : List (BitVec 8)} {mclr wsort scr : List (BitVec 32)} :
@@ -953,7 +953,7 @@ public theorem ae_carve_emit {h : FullHdr} {vs : ArrVals} {tmp : List (BitVec 32
       cases a <;> first
         | exact absurd (by decide : ArrayFieldTag.scratch_buf ∈ aeEmitTags) hna
         | rfl
-  rw [h1, hcarve, hL, hR]; unfold ae_emit_mem; ac_rfl
+  rw [h1, hcarve, hL, hR]; unfold ae_emit_mem; sep_perm
 
 public theorem ae_carve_clr {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : List (BitVec 32)}
     {lm : List (BitVec 8)} :
@@ -977,7 +977,7 @@ public theorem ae_carve_clr {h : FullHdr} {vs : ArrVals} {tmp mclr wsort scr : L
       cases a <;> first
         | exact absurd (by decide : ArrayFieldTag.lit_mark ∈ aeClrTags) hna
         | rfl
-  rw [h1, hcarve, hL, hR]; unfold ae_clr_mem; ac_rfl
+  rw [h1, hcarve, hL, hR]; unfold ae_clr_mem; sep_perm
 
 public theorem ae_mem_init {h : FullHdr} {vs : ArrVals} :
     ArrSet h congExtractAndArrs vs =

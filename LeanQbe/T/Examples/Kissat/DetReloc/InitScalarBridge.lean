@@ -141,7 +141,8 @@ private theorem initArenas_join
         Eq (tail.At (hdr_addr + 1152#64)))) m_ar1 at hm_ar1
     change (Eq (hd_ar.At hdr_addr) ⋆ (Eq (cnfBytes.At inPtr) ⋆
         Eq (tail.At (hdr_addr + 1152#64)))) m_ar2 at hm_ar2
-    exact sep_eq_uniq3 (sep_cast hm_ar1 (by ac_rfl)) (sep_cast hm_ar2 (by ac_rfl))
+    exact sep_eq_uniq3 (a := hd_ar.At hdr_addr) (b := cnfBytes.At inPtr)
+      (c := tail.At (hdr_addr + 1152#64)) (by fperm hm_ar1) (by fperm hm_ar2)
   dsimp only [wp] at hwp1
   obtain ⟨P1, E1, hcall1, hcont1, _⟩ := hwp1
   have hwp_k := hcont1 () m_ar1 (runEnv_call_extract fnMem_initArenas hrun_ar1' hcall1)
@@ -675,19 +676,6 @@ private theorem initStateImpl_oom_single
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_initStateImpl' hwp
   rw [hok.1, hok.2] at hrun
   exact ⟨f, hrun⟩
-
-private theorem sep_dimacs_load_mv_nc {inPtr hdr_addr : BitVec 64} {mv nc : Nat}
-    {cnfBytes bs_f bs_t tail : List UInt8} {d' : KissatDimacs} {m_r : Mem 64}
-    (hdmv : d'.mv = BitVec.ofNat 64 mv) (hdnc : d'.nc = BitVec.ofNat 64 nc)
-    (hm_r : (bytes inPtr cnfBytes ⋆ Eq (d'.At hdr_addr) ⋆
-      Eq (hdrRangeMem hdr_addr bs_f 4 140 false) ⋆
-      Eq (hdrRangeMem hdr_addr bs_t 4 140 true) ⋆ Eq (tail.At (hdr_addr + 1152#64))) m_r) :
-    loadVal m_r i64 hdr_addr = some (BitVec.ofNat 64 mv) ∧
-    loadVal m_r i64 (hdr_addr + 8#64) = some (BitVec.ofNat 64 nc) := by
-  have hm_d := sep_dimacs_to_mv hm_r (dimacs_At_cells d' hdr_addr)
-  have hm_nc := sep_mv_to_nc hm_d
-  exact ⟨by rw [← hdmv]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_d,
-    by rw [← hdnc]; exact loadVal_cell (by decide : i64.bytes ≤ 2 ^ 64) hm_nc⟩
 
 private theorem wp_step_oom_lt8192 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {rem : BitVec 64} {hm : Ty.bool = i64.mask} {t e : Expr Val Cont rs}

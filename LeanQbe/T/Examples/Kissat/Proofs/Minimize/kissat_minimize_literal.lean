@@ -39,20 +39,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Src.Minimize
 
-private theorem ml_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
-    (a * 4#64).toNat / 4 = a.toNat := by
-  rw [BitVec.toNat_mul, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 4 < 2 ^ 64),
-    Nat.mul_comm, Nat.mod_eq_of_lt h, Nat.mul_div_right _ (by decide : 0 < 4)]
-
-private theorem ml_shl1 {a : BitVec 64} (h : 2 * a.toNat < 2 ^ 64) :
-    (a <<< (1 : Nat)).toNat = 2 * a.toNat := by
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt h]
-
-private theorem ml_shl1_add1 {a : BitVec 64} (h : 2 * a.toNat + 1 < 2 ^ 64) :
-    (a <<< (1 : Nat) + 1#64).toNat = 2 * a.toNat + 1 := by
-  rw [BitVec.toNat_add, ml_shl1 (Nat.lt_of_succ_lt h), BitVec.toNat_ofNat,
-    Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64), Nat.mod_eq_of_lt h]
-
 private theorem dfs_false_post {h : FullHdr} {vals mrk0 : List (BitVec 8)}
     {mclr0 wsort0 lvl rsns ws2 ar trl : List (BitVec 32)} {keepSet : List Nat}
     {root_lit : BitVec 32} {hp : Val i64} {R : Mem 64 → Prop} {Q : Post [.bool]}
@@ -104,7 +90,8 @@ private theorem dfs_init_entry {F_cur : List (List Nat)} {h : FullHdr}
   have hrv : (trl[idx0]?.getD 0#32).toNat / 2 = root_lit.toNat / 2 := by rw [hi0_eq, hl]
   refine ⟨idx0, hi0, hi0_eq, hrv, by rw [hrv]; exact hrl_lvl, ?_⟩
   have hidx_eq : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 = root_lit.toNat / 2 := by
-    rw [ml_mul4_div4 (by rw [bv32_setWidth64_toNat]; have := (root_lit >>> 1).isLt; omega),
+    rw [Common.bv64_mul4_div4_mul
+        (by rw [bv32_setWidth64_toNat]; have := (root_lit >>> 1).isLt; omega),
       bv32_setWidth64_toNat, Common.bv32_shr1_toNat]
   rw [hrv, ← hidx_eq, List.getElem?_eq_getElem hrl_rsns, Option.getD_some]
   exact hrsn_some
@@ -160,7 +147,8 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
       DfsMem hp h d_f rsns lvl ar ws2 R m_f → Q (false, ()) m_f :=
     fun d_f m_f hsi_f hm_f => dfs_false_post hQ hsi_f hm_f
   have hidx_rl0 : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 = (root_lit >>> 1).toNat := by
-    rw [ml_mul4_div4 (by rw [bv32_setWidth64_toNat]; have := (root_lit >>> 1).isLt; omega),
+    rw [Common.bv64_mul4_div4_mul
+        (by rw [bv32_setWidth64_toNat]; have := (root_lit >>> 1).isLt; omega),
       bv32_setWidth64_toNat]
   have hrsn_bd : ((root_lit >>> 1).setWidth 64 * 4#64).toNat / 4 < rsns.length := by
     have := hpre.lit_lt; have := hb.rsns_len
@@ -238,16 +226,16 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                         dsimp only [DfsMem, DfsScratch.hdr, minDfsHdrUpd] at hm'
                         have hsp_idxs : sp.toNat < idxs.length := by rw [hstk.len]; omega
                         have hidx_ev : (sp <<< 1 * 4#64).toNat / 4 = 2 * sp.toNat := by
-                          have hsh := ml_shl1 (a := sp) (by omega)
+                          have hsh := Common.bv64_shl1_nat_toNat (a := sp) (by omega)
                           change (sp <<< (1 : Nat) * 4#64).toNat / 4 = 2 * sp.toNat
-                          rw [ml_mul4_div4 (by rw [hsh]; omega), hsh]
+                          rw [Common.bv64_mul4_div4_mul (by rw [hsh]; omega), hsh]
                         have hstk_ev : (sp <<< 1 * 4#64).toNat / 4 < d.wsort.length := by
                           have := hsi.wsort_len; have := hb.wsort_len; rw [hidx_ev]; omega
                         have hidx_od : ((sp <<< 1 + 1#64) * 4#64).toNat / 4 =
                             2 * sp.toNat + 1 := by
-                          have hsh := ml_shl1_add1 (a := sp) (by omega)
+                          have hsh := Common.bv64_shl1_nat_add1_toNat (a := sp) (by omega)
                           change ((sp <<< (1 : Nat) + 1#64) * 4#64).toNat / 4 = 2 * sp.toNat + 1
-                          rw [ml_mul4_div4 (by rw [hsh]; omega), hsh]
+                          rw [Common.bv64_mul4_div4_mul (by rw [hsh]; omega), hsh]
                         have hstk_od : ((sp <<< 1 + 1#64) * 4#64).toNat / 4 < d.wsort.length := by
                           have := hsi.wsort_len; have := hb.wsort_len; rw [hidx_od]; omega
                         have hsp_idx_rw0 : (sp <<< 1).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
@@ -417,7 +405,8 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                               have := hpre.lvl_lt; have := htr.cur_level_le
                               have := hb.trl_end_le; omega
                             have := hb.cv_le; have := hb.ws2_len
-                            rw [ml_mul4_div4 (by rw [bv32_setWidth64_toNat, h_eq]; omega),
+                            rw [Common.bv64_mul4_div4_mul
+                                (by rw [bv32_setWidth64_toNat, h_eq]; omega),
                               bv32_setWidth64_toNat, h_eq]
                             omega
                           dsimp only

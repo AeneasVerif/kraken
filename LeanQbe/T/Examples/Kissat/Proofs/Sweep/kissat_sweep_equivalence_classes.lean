@@ -651,7 +651,7 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         exact hJo (0#32, 0#32, vs.scratch_buf, part0) m
           ⟨hc_in, hp0_empty, Or.inl rfl, Nat.zero_le _, Nat.zero_le _, fun _ _ => rfl,
             fun _ hi => absurd hi (Nat.not_lt_zero _),
-            sep_cast hm (by dsimp only [R_rem]; ac_rfl)⟩
+            sep_cast hm (by dsimp only [R_rem]; fperm)⟩
   · rintro Jo ⟨dst, src, scr, part⟩ m' ⟨hc_cur, hp_dst, hdst_ge, hds, hsp, htp, horig, hm'⟩ ih
     rw [Blocks.get_here]; dsimp only
     sym =>
@@ -660,7 +660,7 @@ private theorem classes_compact_outer_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hsrc_lt : src.toNat < part_n.toNat := by grind
           let R0 := Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ R_rem
           have hm_end : (array (t := i32) h.sim_sig part ⋆ R0) m' :=
-            sep_cast hm' (by dsimp only [R0]; ac_rfl)
+            sep_cast hm' (by dsimp only [R0]; fperm)
           refine classes_compact_end_wp (part_ptr := h.sim_sig) (R_rem := R0)
             hp0 hmv hc_cur.part_len hsrc_lt rfl htp hm_end
             (fun end_src => swClsCompactSegSub hp h.sim_sig (Jo, ()) dst src end_src)

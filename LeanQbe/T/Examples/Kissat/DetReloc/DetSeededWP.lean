@@ -99,8 +99,9 @@ private theorem det_fullHdr_load_mv {h : FullHdr} {hp : BitVec 64} {R : Mem 64 �
   have hlen : h.toBytes.length = 1152 := FullHdr.toBytes_length h
   have hsep := Mem.At_append_sep (h.toBytes.take 32) (h.toBytes.drop 32) hp (by simp [hlen])
   rw [List.take_append_drop, htake, KissatDimacs.toBytes_length] at hsep
-  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m :=
-    sep_cast (sep_mono (fun _ ht => (congrFun hsep _).mp ht) hm) (by ac_rfl)
+  have hm_d : (Eq (h.d.At hp) ⋆ (bytes (hp + 32#64) (h.toBytes.drop 32) ⋆ R)) m := by
+    fperm (sep_mono (P' := Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (h.toBytes.drop 32))
+      (fun _ ht => (congrFun hsep _).mp ht) hm)
   have hcell : ∃ F : Mem 64 → Prop, (cell64 hp h.d.mv ⋆ F) m := by
     framecalc using hm_d
   obtain ⟨_, hF⟩ := hcell
@@ -200,10 +201,10 @@ private theorem det_seeded_call_preprocess {Γ : Env}
         (bytes cnf_ptr cnfBytes ⋆ R))
       (Q' := extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok1, vs1,
-        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by sep_perm)
     unfold SearchPrepMem
     rw [hcomp1.swpSchedRegion_eq]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   c0_hcall hPrep
   refine ⟨shiftDownCnf cnf, h1, ext1, vs1, bytes cnf_ptr cnfBytes ⋆ R,
     hm61, hb1, arrLensOk_subset preprocessArrs_subset_all hl1, hsp1, hlvl1, hm_prep, ?_⟩
@@ -218,8 +219,8 @@ private theorem det_seeded_call_preprocess {Γ : Env}
       (bytes cnf_ptr cnfBytes ⋆ R)) m2 :=
     sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm2' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h2 ext2 vs2 ⋆
-      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 :=
-    sep_cast hm2_raw (by ac_rfl)
+      (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 := by
+    fperm hm2_raw
   obtain ⟨heq_in, hl2', hm2''⟩ := det_seeded_merge_prep hl_ex hl2 hm2'
   rw [(hcomp1.trans hcomp2).swpSchedRegion_eq] at hm2''
   refine hk r h2 ext2 _ m2 hok2 hm62 (hcomp1.trans hcomp2) hb2 hl2' hr h20
@@ -259,10 +260,10 @@ private theorem det_seeded_call_search {Γ : Env}
         (bytes cnf_ptr cnfBytes ⋆ R))
       (Q' := extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok2, vs2,
-        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by sep_perm)
     unfold SearchMem
     rw [hcomp2.swpSchedRegion_eq]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   c0_hcall hSearch
   refine ⟨shiftDownCnf cnf, h2, ext2, vs2, bytes cnf_ptr cnfBytes ⋆ R,
     hm62, hb2, arrLensOk_subset searchArrs_subset_all hl2, hsp2, hlvl2, hm_s, ?_⟩
@@ -298,7 +299,7 @@ private theorem det_seeded_call_search {Γ : Env}
     rw [hset_in, hset_rest, (hcomp2.trans hcomp3).swpSchedRegion_eq] at hm3_raw
     rw [ArrSet.carve searchArrs searchArrs_subset_all
       ArrayFieldTag.all_nodup searchArrs_nodup]
-    exact sep_cast hm3_raw (by ac_rfl)
+    fperm hm3_raw
   exact hk r h3 ext3 vs3' m3 hm63 (hcomp2.trans hcomp3) hb3 hl3' hr h20 h10 hm3'
 
 private def detL30Inv (cnf_ptr work_ptr : BitVec 64) (cnfBytes : List UInt8)
@@ -900,7 +901,7 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
       (Q' := extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
         (region work_ptr (alignPad work_ptr) ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok0, vs0,
-        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by sep_perm)
     unfold SearchPrepMem
     dsimp only [hp]
     framecalc using hm'
@@ -909,13 +910,13 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
     hInCnf, rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
     hprob0, hinc0, hvals0, hwvec0, hm60, hb0,
     arrLensOk_subset preprocessArrs_subset_all hl0, hsp0,
-    sep_cast hm_pb (by ac_rfl), ?_⟩
+    by fperm hm_pb, ?_⟩
   intro pb h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hpb hfl1 hoom1 hprob1 h20_1 h1_1 hunit_1 hm1
   have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
   have hok1 : Ok hp h1 Pad := hOk hp h0 h1 Pad hcomp1 hok0
   have hm1_sep : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1) ⋆
       extraArrFrame Ok preprocessArrs Pad hp h1 ⋆
-      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := sep_cast hm1 (by ac_rfl)
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := by fperm hm1
   rw [sep_iff] at hm1_sep
   rcases hm1_sep with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
   rw [sep_iff] at hm_ab
@@ -926,8 +927,8 @@ public theorem solve_bytes_after_init_det_wp {Γ : Env} {ρ₁ : Placement}
     sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm1' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
       (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆
-        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 :=
-    sep_cast hm1_raw (by ac_rfl)
+        (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 := by
+    fperm hm1_raw
   obtain ⟨heq_in1, hl1', hm1_all⟩ :=
     det_seeded_merge_prep (Pre := bytes cnf_ptr cnfBytes) hl_ex hl1 hm1'
   rw [hcomp1.swpSchedRegion_eq] at hm1_all
@@ -1090,7 +1091,7 @@ private theorem det_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail
     SearchSparseInv (shiftDownCnf CNF.empty) h0 vs0 := by
   intro vs0
   have hh := hsOk.header_eq
-  have hcv : h0.cur_vars = h0.d.mv := by rw [← hh]; cases h0; rfl
+  have hcv : h0.cur_vars = h0.d.mv := by rw [← hh]; rfl
   have hal : h0.arena_len = 0#64 := by rw [← hh]; rfl
   have hwl : h0.wlen = 1#64 := by rw [← hh]; rfl
   have hte : h0.trail_end = 0#64 := by rw [← hh]; rfl
@@ -1267,7 +1268,7 @@ public theorem det_init_workspace_to_after_init_wp {Γ : Env} {ρ₁ : Placement
       len := hext0 }
   have hh := hsOk.header_eq
   have hpt := hsOk.ptrs_eq
-  have hcv_eq : h0.cur_vars = h0.d.mv := by rw [← hh]; cases h0; rfl
+  have hcv_eq : h0.cur_vars = h0.d.mv := by rw [← hh]; rfl
   have hal_eq : h0.arena_len = 0#64 := by rw [← hh]; rfl
   have hwl_eq : h0.wlen = 1#64 := by rw [← hh]; rfl
   have hte_eq : h0.trail_end = 0#64 := by rw [← hh]; rfl

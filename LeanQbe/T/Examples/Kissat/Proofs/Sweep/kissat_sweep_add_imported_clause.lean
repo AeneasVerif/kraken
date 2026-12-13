@@ -132,10 +132,6 @@ private theorem addImp_zext64_lt {x : BitVec 32} {n : Nat} (h : x.toNat < n) :
     (x.setWidth 64).toNat < n := by
   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact h
 
-private theorem addImp_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
 private theorem addImp_pack_lit_toNat {ki lin : BitVec 32} (hki : ki.toNat < 2 ^ 30) :
     ((ki <<< (1 : Nat)) ||| (lin &&& 1#32)).toNat = 2 * ki.toNat + lin.toNat % 2 := by
   have hsh : (ki <<< (1 : Nat)).toNat = 2 * ki.toNat := by
@@ -517,9 +513,9 @@ private theorem addImp_inv_step_alloc {h : FullHdr} {L : KittenLayout} {vs : Arr
     have := hL.2.1; omega
   have hcnt := (addImp_countP_set_fresh hci_nv (by rw [hinv.kimp_len]; omega) hff_get hn_ne_ff).1
   have hn1 : (n_imp + 1).toNat = n_imp.toNat + 1 :=
-    addImp_add_toNat (by have := hL.2.1; change n_imp.toNat + 1 < 2 ^ 32; omega)
+    Common.bv32_add_toNat (by have := hL.2.1; change n_imp.toNat + 1 < 2 ^ 32; omega)
   have hxi1 : (xi + 1).toNat = xi.toNat + 1 :=
-    addImp_add_toNat (by
+    Common.bv32_add_toNat (by
       have := hinv.xi_le; change xi.toNat + 1 < 2 ^ 32
       have : sz.toNat < 2 ^ 32 := sz.isLt; omega)
   have hlo_nat : lo.toNat = 2 * n_imp.toNat + lin.toNat % 2 :=
@@ -668,7 +664,7 @@ private theorem addImp_inv_step_reuse {h : FullHdr} {L : KittenLayout} {vs : Arr
   have hlo_nat : lo.toNat = 2 * ki.toNat + lin.toNat % 2 :=
     addImp_pack_lit_toNat (by have := hL.2.1; omega)
   have hxi1 : (xi + 1).toNat = xi.toNat + 1 :=
-    addImp_add_toNat (by
+    Common.bv32_add_toNat (by
       have := hinv.xi_le; have : sz.toNat < 2 ^ 32 := sz.isLt; change xi.toNat + 1 < 2 ^ 32; omega)
   exact
     { hinv with
@@ -1276,7 +1272,7 @@ private theorem addImp_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       · ftactic =>
           have hxi_lt : xi.toNat < sz.toNat := by assumption
           have hxi1 : (xi + 1).toNat = xi.toNat + 1 :=
-            addImp_add_toNat (by have := sz.isLt; change xi.toNat + 1 < 2 ^ 32; omega)
+            Common.bv32_add_toNat (by have := sz.isLt; change xi.toNat + 1 < 2 ^ 32; omega)
           exact addImp_iter_wp Rro1 hL hnv_L hnv_cv hws1_len hcv_le hcone_lt hcone_nd hsz_le
             hxs_b rfl hli hxi_lt hml fun n_imp1 k_imp1 k_ext1 xs1 m1 hli1 hm1 =>
               hJ (n_imp1, xi + 1, ()) m1 (by dsimp only; rw [hxi1]; omega)
@@ -1307,30 +1303,24 @@ private theorem addImp_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       exact hCall gu1 m_gu _ hgu1 hm_gu (fun _ _ h => h)
 
 private theorem addImp_perm_scr (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ (B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  fperm
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ (B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
 
 private theorem addImp_perm_cap (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (B ⋆ (A ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  fperm
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (B ⋆ (A ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
 
 private theorem addImp_perm_setup (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ C ⋆ (B ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  fperm
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ C ⋆ (B ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by fperm
 
 private theorem addImp_perm_loop_in (A B C D E1 F G H1 : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (E1 ⋆ F ⋆ G ⋆ (D ⋆ (A ⋆ C ⋆ B ⋆ H1))) := by
-  fperm
+    (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (E1 ⋆ F ⋆ G ⋆ (D ⋆ (A ⋆ C ⋆ B ⋆ H1))) := by fperm
 
 private theorem addImp_perm_tail_in (I E1 Xs W H G KH SP : Mem 64 → Prop) :
     (I ⋆ E1 ⋆ Xs ⋆ (W ⋆ (H ⋆ G ⋆ KH ⋆ SP))) =
-      (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ SP))))))) := by
-  fperm
+      (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ SP))))))) := by fperm
 
 private theorem addImp_perm_tail_out (G I E1 Xs W H KH SP1 SP2 R : Mem 64 → Prop) :
     (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ (SP1 ⋆ SP2 ⋆ R)))))))) =
-      (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (G ⋆ (KH ⋆ (SP1 ⋆ (SP2 ⋆ R))))))))) := by
-  fperm
+      (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (G ⋆ (KH ⋆ (SP1 ⋆ (SP2 ⋆ R))))))))) := by fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_imported_clause`. -/
 public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)

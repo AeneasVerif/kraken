@@ -158,7 +158,7 @@ public theorem kittenMem_eq_kscMem (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
     (kittenMem E kPtr ks ⋆ R) = KscMem E kPtr ks ks.clSz ks.arena R := by
   unfold KscMem kscRest
   rw [kittenMem_eq_analyze]
-  ac_rfl
+  sep_perm
 
 public theorem kscMem_to_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}

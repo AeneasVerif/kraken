@@ -42,6 +42,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shard 3 `Spec.Le` Adapters — Part 1 (`Parse`, `Compact`, `Reduce`, `Lucky`)
@@ -75,7 +76,7 @@ public theorem parse_assignAtLevel_le :
   exact hQ flags' unass' qsi' qss' qf' ql' hl' qp' qn' hp' ps' phases' m'
     hfl' hph' hqp' hqn' hhp' hps' hnz (sep_norm hm' (by
       simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-      try ac_rfl))
+      try sep_perm))
 
 public theorem parse_newClause_le :
     Proofs.Parse.newClauseSpec.Le Spec.Clause.newClauseSpec := by
@@ -151,7 +152,7 @@ public theorem parse_newClause_le :
       hpost.glue_used_23_eq
       (sep_norm hm' (by
         simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-        try ac_rfl))
+        try sep_perm))
   · simp only [heq2, ↓reduceIte] at hbr hQ
     rcases hbr with ⟨⟨alen', wlen', wu', fred', ni', nr', rfl⟩, hpost⟩
     have hok' := hpost.ok; have htmp_eq := hpost.tmp_eq
@@ -181,7 +182,7 @@ public theorem parse_newClause_le :
       hpost.on_ok hpost.glue_used_23_eq
       (sep_norm hm' (by
         simp only [Spec.Parse.ParseClauseMem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]
-        try ac_rfl))
+        try sep_perm))
 
 public theorem parse_defragVectors_le :
     Proofs.Parse.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
@@ -197,7 +198,7 @@ public theorem parse_defragVectors_le :
     hlay' hge1 hpres ?_
   rw [hvs']
   exact sep_norm hm' (by
-    simp only [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]; try ac_rfl)
+    simp only [Spec.Parse.ParseM6Mem, Proofs.Parse.parseEmpFrame, sep_emp, sep_assoc]; try sep_perm)
 
 /-! ## 4. `Compact` Adapters -/
 
@@ -222,7 +223,7 @@ public theorem compact_pushWatch_le :
       have h2 : (Spec.Watch.pushWatchHdr h wlen' wu').watch_stk = h.watch_stk := rfl
       have h3 : (Spec.Watch.pushWatchHdr h wlen' wu').wsort = h.wsort := rfl
       rw [h1, h2, h3] at hm'
-      exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl))
+      fperm hm')
 
 public theorem compact_defragVectors_le :
     Proofs.Learn.defragVectorsSpec.Le Spec.Watch.defragVectorsSpec := by
@@ -479,7 +480,7 @@ public theorem luckyLengthsOk_of_arrLensOk {h h' : FullHdr} {vs vs' : ArrVals}
         hl' .scratch_buf (by decide) } (by rw [hext, hec]; exact hl0.extend_len_le)
 
 private theorem sep_lucky_swap (A B C D : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ emp ⋆ D) = (A ⋆ C ⋆ (B ⋆ D)) := by simp only [sep_emp, sep_assoc]; ac_rfl
+    (A ⋆ B ⋆ C ⋆ emp ⋆ D) = (A ⋆ C ⋆ (B ⋆ D)) := by sep_perm
 
 public theorem lucky_assign_le :
     Proofs.Lucky.luckyAssignSpec.Le Spec.Backtrack.assignSpec := by

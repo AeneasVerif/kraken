@@ -401,7 +401,7 @@ public theorem watchLargeClausesC_le :
   refine hPost () h' vs' m' ⟨hcfg, rfl, rfl, ⟨oom', wlen', wu', rfl⟩,
     hwl', haci', hsrch', hwi', hlg', hperm⟩ ?_
   rw [collectRewatchArrSet_eq]
-  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; ac_rfl)
+  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; fperm)
 
 arr_contract_bundle! watchLargeClausesC for watchLargeClausesSpec
 
@@ -475,7 +475,7 @@ public theorem markReasonsC_le : markReasonsC.toSpec.Le markReasonsSpec := by
     (markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena)
   refine hPost () h vs' m' ⟨rfl, rfl, rfl⟩ ?_
   rw [collectMarkReasonsArrSet_eq]
-  exact sep_cast hm' (by dsimp [vs', ArrVals.get, ArrVals.set]; ac_rfl)
+  exact sep_cast hm' (by dsimp [vs', ArrVals.get, ArrVals.set]; fperm)
 
 arr_contract_bundle! markReasonsC for markReasonsSpec
 
@@ -547,7 +547,7 @@ public theorem moveEndC_le : moveEndC.toSpec.Le moveEndSpec := by
   have hcfg : h.CfgEq h' := rfl
   refine hPost () h' vs' m' ⟨hcfg, rfl, ⟨fred', rfl, hfr⟩, rwOut, hpost⟩ ?_
   rw [collectMoveEndArrSet_eq]
-  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; ac_rfl)
+  exact sep_cast hm' (by dsimp [h', vs', ArrVals.get, ArrVals.set]; fperm)
 
 arr_contract_bundle! moveEndC for moveEndSpec
 

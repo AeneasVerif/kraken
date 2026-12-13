@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_co
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Backtrack` (`Proofs.Backtrack.Contracts`)
@@ -212,7 +213,7 @@ public theorem deactivateC_le : deactivateC.toSpec.Le kissatDeactivateVariableSp
   rw [deactivateArrSet_eq] at hm
   refine ⟨h, vs.values, vs.flags, vs.q_prev, vs.q_next, vs.q_stamp, vs.heap, vs.pos, vs.score,
     R, hcv, hvals, hfl, hqp, hqn, hqs, hhp, hps, hsc,
-    sep_cast hm (by simp only [deactivateMem]; ac_rfl), ?_⟩
+    by dsimp only [deactivateMem]; fperm hm, ?_⟩
   by_cases hle : h.cur_vars.toNat ≤ v.toNat
   · simp only [hle, ↓reduceIte]
     exact hNoop () hle
@@ -228,7 +229,8 @@ public theorem deactivateC_le : deactivateC.toSpec.Le kissatDeactivateVariableSp
       ⟨rfl, hle, ⟨unass', qsi', qss', qf', ql', hl', rfl⟩, rfl, hfl', hqp', hqn', rfl,
         hhp', hps', rfl⟩ ?_
     rw [deactivateArrSet_eq]
-    exact sep_cast hm' (by simp only [deactivateMem]; ac_rfl)
+    dsimp only [deactivateMem] at hm'
+    fperm hm'
 
 arr_contract_bundle! deactivateC for kissatDeactivateVariableSpec
 
@@ -257,7 +259,7 @@ private theorem assignAtLevelCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
       ∀ m', assignPostMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail
         vs.trail_pos lit rsn alvl R m' → Q () m' := by
   rw [assignArrSet_eq] at hm
-  refine ⟨sep_cast hm (by simp only [AssignMem]; ac_rfl), ?_⟩
+  refine ⟨by dsimp only [AssignMem]; fperm hm, ?_⟩
   by_cases hnc : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
   · simp only [hnc, ↓reduceIte]
@@ -278,7 +280,7 @@ private theorem assignAtLevelCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
         .trail_pos (vs.trail_pos.set v (BitVec.ofNat 32 h.trail_end.toNat))
     refine hPost () h' vs' m' ⟨rfl, hnc, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ?_
     rw [assignArrSet_eq]
-    exact sep_cast hm' (by simp only [assignPostMem, AssignMem, v, h', vs']; ac_rfl)
+    exact sep_cast hm' (by simp only [assignPostMem, AssignMem, v, h', vs']; fperm)
 
 public theorem assignAtLevelC_le : assignAtLevelC.toSpec.Le assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, ⟨hok, hcnd⟩, hm, hNoop, hPost⟩
@@ -341,7 +343,7 @@ private theorem assignDeactCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
   by_cases hbr : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
       vs.values[lit.toNat]?.getD 0#8 ≠ 0#8 ∨ alvl ≠ 0#32
   · simp only [hbr, ↓reduceIte]
-    refine ⟨sep_cast hm (by simp only [AssignMem, AssignDeactExtraMem]; ac_rfl), ?_⟩
+    refine ⟨by dsimp only [AssignMem, AssignDeactExtraMem]; fperm hm, ?_⟩
     by_cases hnc : h.cur_vars.toNat ≤ lit.toNat / 2 ∨ h.max_vars.toNat ≤ h.trail_end.toNat ∨
         vs.values[lit.toNat]?.getD 0#8 ≠ 0#8
     · simp only [hnc, ↓reduceIte]
@@ -375,7 +377,7 @@ private theorem assignDeactCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
       rw [assignDeactArrSet_eq]
       dsimp only [assignPostMem, AssignMem, AssignDeactExtraMem] at hm'
       simp only [hne0, ↓reduceIte] at hm'
-      exact sep_cast hm' (by dsimp only [v, h', vs']; ac_rfl)
+      exact sep_cast hm' (by dsimp only [v, h', vs']; fperm)
   · simp only [hbr, ↓reduceIte]
     have hbr' : ¬ (assignNoopCond lit h vs.values ∨ alvl ≠ 0#32) := by
       intro h0
@@ -391,7 +393,7 @@ private theorem assignDeactCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
       rcases h0 with h0 | h0 | h0 <;> exact hbr (by simp [h0])
     have halvl : ¬ (alvl ≠ 0#32) := fun h0 => hbr (Or.inr (Or.inr (Or.inr h0)))
     refine ⟨vs.q_prev, vs.q_next, vs.q_stamp, vs.heap, vs.pos, vs.score, hdeact,
-      sep_cast hm (by simp only [AssignMem, AssignDeactExtraMem]; ac_rfl), ?_⟩
+      by dsimp only [AssignMem, AssignDeactExtraMem]; fperm hm, ?_⟩
     intro unass' qsi' qss' qf' ql' hl' fl' qp' qn' hp' ps' m'
       hfl' hqp' hqn' hhp' hps' hm'
     let v := lit.toNat / 2
@@ -420,7 +422,7 @@ private theorem assignDeactCore_le {hp : BitVec 64} {lit rsn alvl : BitVec 32}
     rw [assignDeactArrSet_eq]
     exact sep_cast hm' (by
       simp only [assignPostLvl0Mem, AssignMem, AssignDeactExtraMem, v, h', vs']
-      ac_rfl)
+      fperm)
 
 public theorem assignAtLevelDeactC_le : assignAtLevelDeactC.toSpec.Le assignAtLevelSpec := by
   rintro ⟨hp, lit, rsn, alvl, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, ⟨hok, hcnd⟩, hm, hNoop, hPost⟩
@@ -533,14 +535,15 @@ public theorem updateTargetAndBestPhasesC_le :
   dsimp [updateTargetAndBestPhasesC] at hok hm hPost
   rw [savePhasesArrSet_eq] at hm
   refine ⟨h, vs.values, vs.phases_target, vs.phases_best, R, hok,
-    sep_cast hm (by simp only [SavePhasesMem]; ac_rfl), ?_⟩
+    by dsimp only [SavePhasesMem]; fperm hm, ?_⟩
   dsimp only
   intro ptgt' pbst' m' htgt hbst hm'
   let vs' := (vs.set .phases_target ptgt').set .phases_best pbst'
   refine hPost () (savePhasesHdrSet h) vs' m'
     ⟨savePhasesHdrSet_cfg h, rfl, rfl, htgt, hbst⟩ ?_
   rw [savePhasesArrSet_eq]
-  exact sep_cast hm' (by simp only [SavePhasesMem]; ac_rfl)
+  dsimp only [SavePhasesMem] at hm'
+  fperm hm'
 
 arr_contract_bundle! updateTargetAndBestPhasesC for updateTargetAndBestPhasesSpec
 
@@ -570,7 +573,7 @@ public theorem backtrackWithoutUpdatingPhasesC_le :
   rw [backtrackRawArrSet_eq] at hm
   refine ⟨h, vs.values, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
     vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score, R, hok,
-    sep_cast hm (by simp only [BacktrackRawMem]; ac_rfl), ?_⟩
+    by dsimp only [BacktrackRawMem]; fperm hm, ?_⟩
   by_cases hle : h.cur_level.toNat ≤ target_lvl.toNat
   · simp only [hle, ↓reduceIte]
     exact hNoop () hle
@@ -582,7 +585,8 @@ public theorem backtrackWithoutUpdatingPhasesC_le :
     refine hPost () h' vs' m'
       ⟨rfl, hle, ⟨hl', unass', qsi', qss', te', prop', rfl, hpost⟩, rfl, rfl, rfl, rfl⟩ ?_
     rw [backtrackRawArrSet_eq]
-    exact sep_cast hm' (by simp only [BacktrackRawMem]; ac_rfl)
+    dsimp only [BacktrackRawMem] at hm'
+    fperm hm'
 
 arr_contract_bundle! backtrackWithoutUpdatingPhasesC for backtrackWithoutUpdatingPhasesSpec
 
@@ -613,7 +617,7 @@ public theorem backtrackC_le : backtrackC.toSpec.Le backtrackSpec := by
   rw [backtrackArrSet_eq] at hm
   refine ⟨h, vs.values, vs.phases_target, vs.phases_best, vs.flags, vs.level, vs.reason,
     vs.trail, vs.trail_pos, vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score, R,
-    hok, sep_cast hm (by simp only [BacktrackMem]; ac_rfl), ?_⟩
+    hok, by dsimp only [BacktrackMem]; fperm hm, ?_⟩
   by_cases hle : h.cur_level.toNat ≤ target_lvl.toNat
   · simp only [hle, ↓reduceIte]
     exact hNoop () hle
@@ -628,7 +632,8 @@ public theorem backtrackC_le : backtrackC.toSpec.Le backtrackSpec := by
       ⟨rfl, hle, ⟨ta', ba', hl', unass', qsi', qss', te', prop', rfl, hpost⟩,
         rfl, rfl, rfl, rfl⟩ ?_
     rw [backtrackArrSet_eq]
-    exact sep_cast hm' (by simp only [BacktrackMem]; ac_rfl)
+    dsimp only [BacktrackMem] at hm'
+    fperm hm'
 
 arr_contract_bundle! backtrackC for backtrackSpec
 

@@ -212,16 +212,10 @@ private theorem sep_reassoc_arr {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 6
 
 private theorem sep_reassoc_cands {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ ((P2 ⋆ (P3 ⋆ emp)) ⋆ P4) ⋆ P5 ⋆ P6) m ↔
-    (P0 ⋆ P2 ⋆ P3 ⋆ (P1 ⋆ P4 ⋆ P5 ⋆ P6)) m := by
-  have h : (P0 ⋆ P1 ⋆ ((P2 ⋆ (P3 ⋆ emp)) ⋆ P4) ⋆ P5 ⋆ P6) =
-      (P0 ⋆ P2 ⋆ P3 ⋆ (P1 ⋆ P4 ⋆ P5 ⋆ P6)) := by simp only [sep_emp]; ac_rfl
-  rw [h]
+    (P0 ⋆ P2 ⋆ P3 ⋆ (P1 ⋆ P4 ⋆ P5 ⋆ P6)) m := by fperm
 
 private theorem sep_reassoc_tmk {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ ((P2 ⋆ emp) ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P2 ⋆ (P1 ⋆ P3 ⋆ P4 ⋆ P5)) m := by
-  have h : (P0 ⋆ P1 ⋆ ((P2 ⋆ emp) ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P2 ⋆ (P1 ⋆ P3 ⋆ P4 ⋆ P5)) := by
-    simp only [sep_emp]; ac_rfl
-  rw [h]
+    (P0 ⋆ P1 ⋆ ((P2 ⋆ emp) ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P2 ⋆ (P1 ⋆ P3 ⋆ P4 ⋆ P5)) m := by fperm
 
 private theorem sep_reassoc_classify {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m := by
