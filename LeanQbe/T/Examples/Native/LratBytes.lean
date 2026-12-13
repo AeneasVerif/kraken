@@ -4,21 +4,14 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Examples.LratBytes
 public import LeanQbe.T.Examples.LratBytes.Proofs.LegacyEnv
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.Rules
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
-/-!
-# Arch-Free Verified Full-RAT Binary LRAT Procedure (`LeanQbe.T.Examples.Native.LratBytes`)
-
+/-! # Arch-Free Verified Full-RAT Binary LRAT Procedure (`LeanQbe.T.Examples.Native.LratBytes`)
 Portable, ISA-free (`0` x86-64 / AArch64 imports, `<= std3`) QBE-IR full Binary LRAT
-(`RUP + RAT + deletion`) UNSAT checker packaged once as a `QbeUnit` and `NativeProc`:
-- `lratUnit`: verified 8-function `QbeUnit` (`lratBytesModule`, `lratBytesEnv`,
-  `lratBytesEnv_moduleOk`).
-- `lratAbi`, `lratDom`, `lratPost`: single arch-free byte-buffer ABI, length-only domain, and
-  UNSAT soundness postcondition (`rc = 1 → ∃ cnf, parseDimacs ins[0] = some cnf ∧ cnf.Unsat`).
-- `lrat_callSpec`, `lratProc`: proved once at the QBE-IR level for every scratch length `workLen`,
-  shared by both x86-64 and AArch64 realizations without any per-arch obligation.
--/
-
+(`RUP + RAT + deletion`) UNSAT checker packaged once as a `QbeUnit` and `NativeProc`. -/
 set_option autoImplicit false
+set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Native.LratBytes
 
@@ -47,7 +40,8 @@ work_len)` with zero-initialized mutable scratch `#[workLen]`. -/
 public theorem lrat_callSpec (workLen : Nat := 512) :
     QbeCallSpec lratUnit "lrat_check_bytes" (lratAbi workLen) (lratDom workLen) lratPost := by
   refine ⟨lratCheckBytes, ?_, rfl, fun _ h => h, ?_⟩
-  · simp [lratBytesModule, lratBytesFns, lratUnit, nativeSig, lratAbi, NativeAbi.ofArgs]
+  · dsimp only [lratUnit, lratBytesModule, lratBytesFns, nativeSig, lratAbi, NativeAbi.ofArgs]
+    repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_)
   intro ins hdom inBufs scrBufs hin hscr hnwi hnws m hm
   have hdom' : (lratAbi workLen).guardDom (fun ins =>
       decide ((ins.toList.map List.length).sum + (lratAbi workLen).scratch.toList.sum ≤
@@ -74,25 +68,18 @@ public theorem lrat_callSpec (workLen : Nat := 512) :
           dsimp only [arenaMem] at hm; rw [Std.ExtHashMap.sep_emp] at hm
           have hreg : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ arenaMem inRest)) ⋆
               region p2 b2.length) m := sep_mono_r (fun _ hf => ⟨b2, rfl, hf.symm⟩) hm
-          have hassoc : ((Eq (b0.At p0) ⋆ (Eq (b1.At p1) ⋆ arenaMem inRest)) ⋆
-              region p2 b2.length) =
-              ((Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ region p2 b2.length) ⋆ arenaMem inRest) := by
-            rw [sep_assoc (Eq (b0.At p0)), sep_assoc (Eq (b1.At p1)),
-                sep_comm (arenaMem inRest) (region p2 b2.length)]
-            simp only [sep_assoc]
-          exact sep_cast hreg hassoc
-        have hspec := lratBytesEnv_sound
+          fperm hreg
+        exact lratBytesEnv_sound
           ⟨"lrat_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], lratCheckBytes⟩
-          (by simp [lratBytesFns])
+          (by dsimp only [lratBytesFns]
+              repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_))
           (nativeArgs ((p0, b0) :: (p1, b1) :: inRest) [(p2, b2)] (lratAbi workLen).args.toList)
           m (fun rets m' => ∃ outs : NativeOutputs,
             ArenaReadsOuts m' [(p2, b2)] (lratAbi workLen).outs outs ∧
             lratPost ins ⟨rets.1, outs⟩) (fun _ _ _ _ => False)
           ⟨p0, p1, p2, b0, b1, b2.length, arenaMem inRest, rfl, hnw0, hnw1, hnw2, hm',
             fun r m' hr01 hunsat _ => ⟨#[], ArenaReadsOuts.empty, hr01, fun h1' hpos => by
-              have hb0 : b0 = ins[0] := hinEq 0 hpos
-              rw [← hb0]; exact hunsat h1'⟩⟩
-        exact hspec
+              rw [← hinEq 0 hpos]; exact hunsat h1'⟩⟩
       · simp at hscrLen1
 
 /-- Arch-free `NativeProc` for `lrat_check_bytes` with scratch length `workLen`. -/
@@ -107,10 +94,10 @@ public theorem lrat_callSpec (workLen : Nat := 512) :
 private theorem lratDom_of_len_le {w : Nat} {a b : List UInt8}
     (ha : a.length ≤ 3000) (hb : b.length ≤ 3000) (hw : w ≤ 1000000) :
     lratDom w #[a, b] = true := by
-  simp only [lratDom, nativeArenaDom, NativeAbi.guardDom, Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨by simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, lratAbi, NativeAbi.ofArgs], ?_⟩
-  simp only [lratAbi, NativeAbi.ofArgs, maxNativeArenaBytes, List.toList_toArray,
-    List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
+  dsimp only [lratDom, nativeArenaDom, NativeAbi.guardDom]
+  rw [show (lratAbi w).wellFormed #[a, b].size = true from rfl, Bool.true_and, decide_eq_true_eq]
+  dsimp only [lratAbi, NativeAbi.ofArgs, maxNativeArenaBytes]
+  simp only [List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]; omega
 
 /-- Domain validity of the concrete RUP+deletion accepting LRAT input pair. -/
 public theorem lratDom_nvAccept : lratDom 512 #[nvDimacsBytes, nvLratAcceptBytes] = true :=
