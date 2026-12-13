@@ -36,15 +36,15 @@ LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.f
 LeanQbe.T.Examples.Flint.Proofs.GroebnerModule LeanQbe.T.Examples.Flint.Proofs.flintGroebner_nullstellensatz_sound
 
 # Closed dual-arch Amd64 + Arm64 byteSem native realizations (NativeFlint{Nmod,CaCert,Arf,Qqbar})
-LeanQbe.T.Amd64.Examples.NativeFlintNmod LeanQbe.T.Amd64.Examples.NativeFlintNmod.flintNmod_x64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintNmod LeanQbe.T.Arm64.Examples.NativeFlintNmod.flintNmod_arm64_spec
-LeanQbe.T.Amd64.Examples.NativeFlintCaCert LeanQbe.T.Amd64.Examples.NativeFlintCaCert.flintCaCert_x64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintCaCert LeanQbe.T.Arm64.Examples.NativeFlintCaCert.flintCaCert_arm64_spec
-LeanQbe.T.Amd64.Examples.NativeFlintArf LeanQbe.T.Amd64.Examples.NativeFlintArf.arfIsZero_x64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintArf LeanQbe.T.Arm64.Examples.NativeFlintArf.arfIsZero_arm64_spec
-LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.qqbarClampPrec_x64_spec
-LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.qqbarDegree_x64_spec
-LeanQbe.T.Amd64.Examples.NativeFlintQqbar LeanQbe.T.Amd64.Examples.NativeFlintQqbar.acbIsReal_x64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.qqbarClampPrec_arm64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.qqbarDegree_arm64_spec
-LeanQbe.T.Arm64.Examples.NativeFlintQqbar LeanQbe.T.Arm64.Examples.NativeFlintQqbar.acbIsReal_arm64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod.flintNmod_x64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintNmod LeanQbe.T.Examples.Flint.Arm64.NativeFlintNmod.flintNmod_arm64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert.flintCaCert_x64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert.flintCaCert_arm64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf LeanQbe.T.Examples.Flint.Amd64.NativeFlintArf.arfIsZero_x64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf LeanQbe.T.Examples.Flint.Arm64.NativeFlintArf.arfIsZero_arm64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.qqbarClampPrec_x64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.qqbarDegree_x64_spec
+LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Amd64.NativeFlintQqbar.acbIsReal_x64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.qqbarClampPrec_arm64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.qqbarDegree_arm64_spec
+LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar LeanQbe.T.Examples.Flint.Arm64.NativeFlintQqbar.acbIsReal_arm64_spec

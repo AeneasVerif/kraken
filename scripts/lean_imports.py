@@ -511,13 +511,19 @@ LEANKERNEL_ARM_PFX: tuple[str, ...] = (
 NUMOPT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.NumOpt.Amd64.",
 )
+FLINT_X64_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.Flint.Amd64.",
+)
+FLINT_ARM_PFX: tuple[str, ...] = (
+    "LeanQbe.T.Examples.Flint.Arm64.",
+)
 X64_PFX: tuple[str, ...] = (
     "Kraken.X64", "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-    *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX,
+    *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX, *FLINT_X64_PFX,
 )
 ARM_PFX: tuple[str, ...] = (
     "Kraken.AArch64", "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-    *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX,
+    *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX,
 )
 EXE_ROOT_TO_TARGET: dict[str, str] = {"Main": "leanqbe", "MainArm64": "leanqbe-arm64"}
 
@@ -541,6 +547,7 @@ X64_LEAN_RE = re.compile(
     r"|LeanQbe/T/Examples/Vibesat/Link/Amd64(?:/.*)?"
     r"|LeanQbe/T/Examples/LeanKernel/Accel/JitX64/.*"
     r"|LeanQbe/T/Examples/NumOpt/Amd64/.*"
+    r"|LeanQbe/T/Examples/Flint/Amd64/.*"
     r"|LeanQbeTest/T/[^/]*(?:X64|Amd64)[^/]*)\.lean$"
 )
 ARM64_LEAN_RE = re.compile(
@@ -548,6 +555,7 @@ ARM64_LEAN_RE = re.compile(
     r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Arm64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Arm64(?:/.*)?"
     r"|LeanQbe/T/Examples/LeanKernel/Accel/JitA64/.*"
+    r"|LeanQbe/T/Examples/Flint/Arm64/.*"
     r"|LeanQbeTest/T/[^/]*(?:Arm64|A64)[^/]*)\.lean$"
 )
 _ARCH_NONLEAN_TAIL = r"(?:LeanQbe-)?README\.md|NOTES\.md|DEVELOPER\.md|CONTRIBUTING\.md|docs/.*"

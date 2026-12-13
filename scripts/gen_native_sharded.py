@@ -170,6 +170,13 @@ class TargetSpec:
     staged_segs: frozenset[int]
     exports: tuple[str, ...]
     lifted_specs: tuple[LiftedSpec, ...]
+    native_ns_prefix: str = ""
+
+    def native_ns(self, arch: ArchConfig) -> str:
+        """Return target namespace (`<prefix>.<Arch>.<NativeName>` or legacy `Examples`)."""
+        if self.native_ns_prefix:
+            return f"{self.native_ns_prefix}.{arch.dir_name}.{self.native_name}"
+        return f"{arch.ns_prefix}.Examples.{self.native_name}"
 
 
 def ns_to_rel_path(mod_ns: str) -> str:
@@ -748,6 +755,9 @@ def load_manifest(
                 staged_segs=staged_segs,
                 exports=exports,
                 lifted_specs=tuple(lifted_specs),
+                native_ns_prefix=str(
+                    entry.get("native_ns_prefix", raw.get("native_ns_prefix", ""))
+                ),
             )
         )
     return threshold, tuple(targets)
@@ -1172,7 +1182,7 @@ def render_flat_hub(t: TargetSpec, n_batches: int, manifest_label: str) -> str:
 
 def render_bounds(t: TargetSpec, arch: ArchConfig, manifest_label: str) -> str:
     """Render per-arch `<NativeName>/Bounds.lean` computing compiled `hints{i}` & `ext{i}`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     slice_lines = format_array_pairs(t.slices, indent="    ")
     lines = [
         *LICENSE_HEADER,
@@ -1275,7 +1285,7 @@ def render_seg(
     manifest_label: str,
 ) -> str:
     """Render per-arch `<NativeName>/Seg{seg_idx:02d}.lean` calling `seg_cert!`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     a, b = t.slices[seg_idx]
     seg_tag = f"{seg_idx:02d}"
     opts = [
@@ -1328,7 +1338,7 @@ def render_seg(
 
 def render_cert(t: TargetSpec, arch: ArchConfig, manifest_label: str) -> str:
     """Render per-arch `<NativeName>/Cert.lean` chaining `Seg*` via `LinkedCert.ofSegs`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     n_segs = len(t.slices)
     n_groups = len(t.image_groups)
     segs_sym = f"{t.stem}{arch.arch_tag}Segs"
@@ -1491,7 +1501,7 @@ def render_sk_shard(
     manifest_label: str,
 ) -> str:
     """Render Pass-1 sketch/meta + `abiClean` + reloc/lit shard `Sk{file_idx}.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     if arch.key == "amd64":
         doc_kind = "Sketch, `abiClean`, & `noBareRelLabelProg`"
         cmd_name = "x64_sketch_shard"
@@ -1552,7 +1562,7 @@ def render_meta(
     manifest_label: str,
 ) -> str:
     """Render global image metadata & label table `<NativeName>/Meta.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     sk_names = [f"sk{j}" for j in range(n_shards)]
     exp_lits = format_exports_lit(t.exports)
     meta_sym = f"{t.stem}Meta"
@@ -1615,7 +1625,7 @@ def render_x64_sort_shard(
     manifest_label: str,
 ) -> str:
     """Render Amd64 sorted-label shard `<NativeName>/Sort{sort_idx}.lean`."""
-    ns = f"LeanQbe.T.Amd64.Examples.{t.native_name}"
+    ns = t.native_ns(ARCH_CONFIGS["amd64"])
     meta_sym = f"{t.stem}Meta"
     lines = [
         *LICENSE_HEADER,
@@ -1656,7 +1666,7 @@ def render_enc_shard(
     manifest_label: str,
 ) -> str:
     """Render Pass-2 encode shard `<NativeName>/Enc{file_idx}.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     cmd = "x64_encode_shard" if arch.key == "amd64" else "arm64_encode_shard"
     meta_sym = f"{t.stem}Meta"
     body = [f"{cmd} enc{j} := ds{j} from {meta_sym} at {j}" for j in shard_idxs]
@@ -1700,7 +1710,7 @@ def render_lit(
     manifest_label: str,
 ) -> str:
     """Render Pass-2 image literal assembly `<NativeName>/Lit.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     meta_sym = f"{t.stem}Meta"
     img_sym = f"{t.stem}Img"
     exp_lits = format_exports_lit(t.exports)
@@ -1782,7 +1792,7 @@ def render_chk_shard(
     manifest_label: str,
 ) -> str:
     """Render Pass-3 kernel validation shard `<NativeName>/Chk{file_idx}.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     meta_sym = f"{t.stem}Meta"
     img_sym = f"{t.stem}Img"
 
@@ -1911,7 +1921,7 @@ def render_native_top_sharded(
     manifest_label: str,
 ) -> str:
     """Render multi-file sharded top-level `LeanQbe/T/{Amd64,Arm64}/Examples/<NativeName>.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     cert_sym = f"{t.stem}{arch.arch_tag}Cert"
     meta_sym = f"{t.stem}Meta"
     img_sym = f"{t.stem}Img"
@@ -2094,7 +2104,7 @@ def render_native_top_single(
     manifest_label: str,
 ) -> str:
     """Render single-file `qbe_realize (cert := ...)` top-level `<NativeName>.lean`."""
-    ns = f"{arch.ns_prefix}.Examples.{t.native_name}"
+    ns = t.native_ns(arch)
     cert_sym = f"{t.stem}{arch.arch_tag}Cert"
     real_sym = f"{t.stem}Real"
     exp_lits = format_exports_lit(t.exports)
@@ -2195,7 +2205,7 @@ def plan_target_files(
 
     for arch_key in arches:
         arch = ARCH_CONFIGS[arch_key]
-        base_mod = f"{arch.ns_prefix}.Examples.{t.native_name}"
+        base_mod = t.native_ns(arch)
 
         files.append((ns_to_rel_path(f"{base_mod}.Bounds"), render_bounds(t, arch, manifest_label)))
 
@@ -2337,7 +2347,11 @@ def validate_generated_files(files: list[tuple[str, str]]) -> None:
             raise ValueError(f"{rel}: cross-arch Arm64 reference in Amd64 file")
         if "/Arm64/" in f"/{rel}" and re.search(r"\b(?:Amd64|Kraken\.X64)\b", code):
             raise ValueError(f"{rel}: cross-arch Amd64 reference in Arm64 file")
-        if re.match(r"^LeanQbe/T/(?:Amd64|Arm64)/Examples/Native[^/]+\.lean$", rel):
+        if re.match(
+            r"^(?:LeanQbe/T/(?:Amd64|Arm64)/Examples|LeanQbe/T/Examples/[^/]+/(?:Amd64|Arm64))"
+            r"/Native[^/]+\.lean$",
+            rel,
+        ):
             if "#assert_std3" not in code:
                 raise ValueError(f"{rel}: top-level Native realization missing `#assert_std3`")
 

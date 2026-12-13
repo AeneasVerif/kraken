@@ -56,9 +56,9 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
 - **Dual-Arch Realizations:** `LeanQbe/T/{Amd64,Arm64}/Examples/NativeFlint{Nmod,CaCert}.lean`
   (`byteSem` x86-64/AArch64 machine code + fuel-free `Pack64VM`).
 - **Tests & Benchmarks:** `LeanQbeTest/T/Flint{Nmod,CaCert}Test.lean`, `6` strict GCC UBSan/ASan
-  fidelity suites in `test/flint/test_*.py` (covering all 8 upstream Calcium documentation examples
+  fidelity suites in `LeanQbe/T/Examples/Flint/test/test_*.py` (covering all 8 upstream Calcium documentation examples
   `quickstart`, `elementary`, `binet`, `machin`, `swinnerton_dyer_poly`, `huge_expr`,
-  `hilbert_matrix`, `dft`), and `test/flint/bench_calcium_leanqbe.py`.
+  `hilbert_matrix`, `dft`), and `LeanQbe/T/Examples/Flint/test/bench_calcium_leanqbe.py`.
 
 ---
 
@@ -100,7 +100,7 @@ multi-limb `BigInt` handles, and iterative loops/worklists for strict acyclicity
 
 ## 3. Native x86-64 Benchmark: LeanQbe vs `gcc -O3`
 
-Measured via `python3 -B test/flint/bench_calcium_leanqbe.py --runs 3` (median of 3 runs;
+Measured via `python3 -B LeanQbe/T/Examples/Flint/test/bench_calcium_leanqbe.py --runs 3` (median of 3 runs;
 all **`503`** functions of `flintCalciumModule.fns ++ flintCaCert_fns` compiled via LeanQbe to
 `1,178,508 B` of native x86-64 AT&T assembly and linked against the identical `-O3` harness):
 
@@ -124,16 +124,16 @@ LeanQbe runs at **`1.04x` of `gcc -O3`** overall and beats `gcc -O3` on **5 of 8
 
 ```bash
 # 1. Strict C11 GCC + UBSan + ASan + LSan differential fidelity suites (all 6)
-python3 -B test/flint/test_nmod_fidelity.py
-python3 -B test/flint/test_arb_fidelity.py
-python3 -B test/flint/test_poly_mat_mpoly_fidelity.py
-python3 -B test/flint/test_qqbar_fidelity.py
-python3 -B test/flint/test_cacert_fidelity.py
-python3 -B test/flint/test_calcium_examples.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_nmod_fidelity.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_arb_fidelity.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_poly_mat_mpoly_fidelity.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_qqbar_fidelity.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_cacert_fidelity.py
+python3 -B LeanQbe/T/Examples/Flint/test/test_calcium_examples.py
 
 # 2. Native -O3 benchmark & LeanQbe x86-64 vs gcc -O3 comparison
-python3 -B test/flint/test_calcium_examples.py --bench
-python3 -B test/flint/bench_calcium_leanqbe.py --runs 3
+python3 -B LeanQbe/T/Examples/Flint/test/test_calcium_examples.py --bench
+python3 -B LeanQbe/T/Examples/Flint/test/bench_calcium_leanqbe.py --runs 3
 
 # 3. Bounded Lean 4 verification, dual-arch native realizations, & Pack64VM tests
 scripts/beam_bounded.sh stop || true
@@ -143,10 +143,10 @@ LEAN_NUM_THREADS=2 scripts/build_bounded.sh -j 2 -m 10G --wfail -- \
   LeanQbe.T.Examples.Flint.Proofs.RealAlgebra \
   LeanQbe.T.Examples.Flint.Proofs.CaCertModule \
   LeanQbe.T.Examples.Flint.Src.CalciumModule \
-  LeanQbe.T.Amd64.Examples.NativeFlintNmod \
-  LeanQbe.T.Arm64.Examples.NativeFlintNmod \
-  LeanQbe.T.Amd64.Examples.NativeFlintCaCert \
-  LeanQbe.T.Arm64.Examples.NativeFlintCaCert \
+  LeanQbe.T.Examples.Flint.Amd64.NativeFlintNmod \
+  LeanQbe.T.Examples.Flint.Arm64.NativeFlintNmod \
+  LeanQbe.T.Examples.Flint.Amd64.NativeFlintCaCert \
+  LeanQbe.T.Examples.Flint.Arm64.NativeFlintCaCert \
   LeanQbeTest.T.FlintNmodTest \
   LeanQbeTest.T.FlintCaCertTest
 
