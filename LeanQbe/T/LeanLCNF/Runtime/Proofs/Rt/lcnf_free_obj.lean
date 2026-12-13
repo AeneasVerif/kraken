@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -153,12 +154,12 @@ private theorem bv64_shr3_eq {bytes : Nat} (hb : bytes < 2 ^ 64) :
 
 private theorem tag_bv_eq {hdr : BitVec 64} {n : Nat}
     (ht : (hdr >>> 56).toNat = n) (hn : n < 2 ^ 64) : hdr >>> 56 = BitVec.ofNat 64 n := by
-  bv_omega
+  wnf_omega
 
 private theorem tag_ne_of_bv_eq {hdr : BitVec 64} {n : Nat}
     (hne : (hdr >>> 56).toNat ≠ n) (hn : n < 2 ^ 64)
     (heq : hdr >>> 56 = BitVec.ofNat 64 n) : False := by
-  bv_omega
+  wnf_omega
 
 private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
     (hw : w16.toNat ≤ 268435455)
@@ -183,7 +184,7 @@ private theorem free_sarray_szEq {hdr w16 : BitVec 64} {bytes : Nat}
 private theorem free_mpz_szEq {w8 : BitVec 64} {bytes : Nat} (_hlt : bytes < 2 ^ 64)
     (hby : bytes = 16 + 8 * (w8 &&& 4294967295#64).toNat) :
     16#64 + 8#64 * (w8 &&& 4294967295#64) = BitVec.ofNat 64 bytes := by
-  bv_omega
+  wnf_omega
 
 /-! ## 2. `lcnf_free_obj_wp` -/
 
@@ -293,7 +294,8 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                           bytes / 8 := by
                         change (BitVec.ofNat 64 bytes >>> (3 : BitVec 64) * 8#64).toNat / 8 =
                           bytes / 8
-                        rw [hclsBv]; bv_omega
+                        rw [hclsBv]
+                        exact (RtCommon.u64_mul8_div8 (by wnf_omega)).trans (by wnf_omega)
                       simp only [hidxEq] at hmSmEnd
                       have hmIn : (((region o 8 ⋆ cell64 (o + 8#64) (st.freeList[bytes / 8]'hlen)) ⋆
                           region (o + 16#64) (8 * (bytes / 8) - 16)) ⋆
@@ -412,7 +414,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
               fsteps_nogrp
               all_goals ftactic =>
                 first
-                  | (have hby24 : 24#64 + 8#64 * w16 = BitVec.ofNat 64 bytes := by bv_omega
+                  | (have hby24 : 24#64 + 8#64 * w16 = BitVec.ofNat 64 bytes := by wnf_omega
                      rw [hby24]; exact hFinish)
                   | (exfalso; first | exact absurd hTag (by assumption) | omega)
           · sym =>
@@ -465,7 +467,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                           all_goals ftactic =>
                             first
                               | (rw [show 32#64 + w16 =
-                                     BitVec.ofNat 64 (32 + w16.toNat) by bv_omega,
+                                     BitVec.ofNat 64 (32 + w16.toNat) by wnf_omega,
                                   show (18446744073709551608#64 : BitVec 64) = ~~~7#64 from
                                     by decide,
                                   bv64_align8_ofNat (by omega), ← hby]
@@ -512,7 +514,7 @@ public theorem lcnf_free_obj_wp (Γ : Env) :
                                 all_goals ftactic =>
                                   first
                                     | (rw [show (hdr >>> 32 &&& 65535#64) = BitVec.ofNat 64 bytes by
-                                         unfold rtMaxObjBytes at hmax; bv_omega]
+                                         unfold rtMaxObjBytes at hmax; wnf_omega]
                                        exact hFinish)
                                     | (exfalso
                                        exact tag_ne_of_bv_eq ht250 (by decide) (by assumption))

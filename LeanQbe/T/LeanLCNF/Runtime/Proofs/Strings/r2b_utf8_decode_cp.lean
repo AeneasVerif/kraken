@@ -11,6 +11,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `r2b_utf8_decode_cp` (`Runtime.Proofs.Strings.r2b_utf8_decode_cp`)
@@ -115,7 +116,7 @@ private theorem decode_cp_2byte_wp (Γ : Env) {data sz idx : BitVec 64}
     Func.wp Γ r2b_utf8_decode_cp_body (data, sz, idx, ()) m Q X := by
   dsimp only [Func.wp, r2b_utf8_decode_cp_body]
   have hld0 := r2_load_bytes_bv hm hlt (by omega)
-  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
+  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by wnf_omega
   have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64)
     (by rw [hi1]; exact hlt1) (by omega)
   clear hm
@@ -158,8 +159,8 @@ private theorem decode_cp_3byte_wp (Γ : Env) {data sz idx : BitVec 64}
     Func.wp Γ r2b_utf8_decode_cp_body (data, sz, idx, ()) m Q X := by
   dsimp only [Func.wp, r2b_utf8_decode_cp_body]
   have hld0 := r2_load_bytes_bv hm hlt (by omega)
-  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
-  have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
+  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by wnf_omega
+  have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by wnf_omega
   have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64) (by rw [hi1]; omega) (by omega)
   have hld2 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64)
     (by rw [hi2]; exact hlt2) (by omega)
@@ -216,9 +217,9 @@ private theorem decode_cp_4byte_wp (Γ : Env) {data sz idx : BitVec 64}
     Func.wp Γ r2b_utf8_decode_cp_body (data, sz, idx, ()) m Q X := by
   dsimp only [Func.wp, r2b_utf8_decode_cp_body]
   have hld0 := r2_load_bytes_bv hm hlt (by omega)
-  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by have := sz.isLt; bv_omega
-  have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by have := sz.isLt; bv_omega
-  have hi3 : (idx + 3#64).toNat = idx.toNat + 3 := by have := sz.isLt; bv_omega
+  have hi1 : (idx + 1#64).toNat = idx.toNat + 1 := by wnf_omega
+  have hi2 : (idx + 2#64).toNat = idx.toNat + 2 := by wnf_omega
+  have hi3 : (idx + 3#64).toNat = idx.toNat + 3 := by wnf_omega
   have hld1 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 1#64) (by rw [hi1]; omega) (by omega)
   have hld2 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 2#64) (by rw [hi2]; omega) (by omega)
   have hld3 := r2b_c0_load_bytes_bv_addk hm (i := idx) (k := 3#64)
