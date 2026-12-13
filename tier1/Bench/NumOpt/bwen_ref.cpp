@@ -6,13 +6,17 @@
  *
  * Compile (default -O3, matches SSE2 scalar RN-even):
  *   g++ -O3 -std=c++17 -Wall -Wextra -Werror \
- *       -I<repo>/LeanQbe/T/Examples/NumOpt/Cpp \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Interval \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Src/c0 \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0 \
  *       -I<repo>/LeanQbe/T/Frontend/C0 \
  *       bwen_ref.cpp -o /path/to/scratch/bwen_ref_v3
  *
  * Compile (strict no-FMA-contraction parity with LeanQbe scalar f64):
  *   g++ -O3 -ffp-contract=off -std=c++17 -Wall -Wextra -Werror \
- *       -I<repo>/LeanQbe/T/Examples/NumOpt/Cpp \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Interval \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Src/c0 \
+ *       -I<repo>/LeanQbe/T/Examples/NumOpt/Src/Stage1Untrusted/c0 \
  *       -I<repo>/LeanQbe/T/Frontend/C0 \
  *       bwen_ref.cpp -o /path/to/scratch/bwen_ref_nofma
  *

@@ -7,6 +7,7 @@ public import LeanQbe.T.LeanLCNF.Hub
 public import LeanQbe.T.FastInterp.Hub
 public import LeanQbe.T.Examples.Hub
 public import LeanQbe.T.Examples.Flint.Hub
+public import LeanQbe.T.Examples.NumOpt.Hub
 public import LeanQbe.T.Examples.Kissat.BaseHub
 
 set_option autoImplicit false

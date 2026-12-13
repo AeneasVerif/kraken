@@ -39,6 +39,7 @@ from lean_imports import (
     KISSAT_X64_PFX,
     LEANKERNEL_AMD64_PFX,
     LEANKERNEL_ARM_PFX,
+    NUMOPT_X64_PFX,
     ROOT_LIBS,
     SUBSYSTEM_HUBS,
     VIBESAT_ARM_PFX,
@@ -97,6 +98,10 @@ HUB_DOCSTRINGS: dict[str, str] = {
     "LeanQbe.T.Examples.Flint.Hub": (
         "/-! Subsystem hub re-exporting verified FLINT/Calcium CAS modules "
         "(`LeanQbe.T.Examples.Flint.*`). -/"
+    ),
+    "LeanQbe.T.Examples.NumOpt.Hub": (
+        "/-!\nSubsystem hub re-exporting arch-free verified NumOpt modules\n"
+        "(`LeanQbe.T.Examples.NumOpt.*`, excluding `Amd64.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Kissat.BaseHub": (
         "/-!\nSubsystem hub re-exporting Kissat Src, Proof, Ref, Build, "
@@ -486,7 +491,7 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith((
         "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-        *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX,
+        *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX,
     )):
         return "LeanQbeAmd64"
     if mod.startswith((
@@ -506,6 +511,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Examples.Kissat.BaseHub"
     if mod.startswith("LeanQbe.T.Examples.Flint."):
         return "LeanQbe.T.Examples.Flint.Hub"
+    if mod.startswith("LeanQbe.T.Examples.NumOpt."):
+        return "LeanQbe.T.Examples.NumOpt.Hub"
     if mod.startswith("LeanQbe.T.Examples."):
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith("LeanQbe.T.Bootstrap0."):

@@ -4,9 +4,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.NumOpt.Spec.Float64ModelBridge
+public import LeanQbe.T.Examples.NumOpt.Interval.Float64ModelBridge
 public import LeanQbe.T.Examples.NumOpt.Spec.Wire
-public import LeanQbe.T.Examples.NumOpt.Spec.BwenConvergence
+public import LeanQbe.T.Examples.NumOpt.Spec.Convex.BwenConvergence
 public import LeanQbe.T.Logic.FrameCalc.HeadRules
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.Std.ArrayView

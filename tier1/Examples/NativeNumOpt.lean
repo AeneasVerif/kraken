@@ -16,8 +16,8 @@ public meta import Lean
 public meta import LeanQbeAttest
 public meta import LeanQbe.T.Native.InterpCodec
 public meta import LeanQbe.T.Examples.NumOpt.Proc
-public meta import LeanQbe.T.Examples.NumOpt.Src.Checker
-public meta import LeanQbe.T.Examples.NumOpt.Src.VerifiedSolver
+public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
+public meta import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
 public meta import Tier1.Host.None
 public meta import Tier1.PostKit
 public meta import Bench.NumOpt.Cases

@@ -538,3 +538,56 @@ Verbatim parametric adder scaling and Yosys/ABC fuzzing telemetry:
   calibration, `230` local smoke, `46` hybrid ARiSCA runs, and `5,500` de-aliased circuits on
   compute nodes yielding `4,836` `EQUIV` checks) with `0` upstream soundness bugs,
   `0/1,603` `yosys-abc cec` disagreements, and `0/712` LeanQbe C vs. x86-64 QBE mismatches.
+
+---
+
+## Verified NumOpt (`BWEN` / `Elitist` / `Group-SGL` / `L0` / `L0Card` Best-`M` Path) Benchmark Provenance
+
+Co-located sources, proofs, tests, and reproducible benchmark scripts live under
+[LeanQbe/T/Examples/NumOpt/](../LeanQbe/T/Examples/NumOpt/README.md), with one-command
+reproduction via [reproduce_all.sh](../LeanQbe/T/Examples/NumOpt/bench/reproduce_all.sh) (`--quick`
+and `--full`, caching datasets into gitignored `bench/.cache/`) and full spectral dataset metadata
+in [SPECTRAL_CATALOG.md](../LeanQbe/T/Examples/NumOpt/bench/SPECTRAL_CATALOG.md).
+
+- **Verified Convex Suite (`BWEN` / `Elitist L_{1,2}` / `Group-SGL`, `65` datasets + `14` synthetic
+  multi-tier cases):**
+  - Dual-compiled C0++/C++17 Stage-1 (`bwen_solver.h` Celer working sets + Anderson acceleration +
+    lazy Gram + `c0_f64_fma`) paired with closed host-free x86-64 verified Stage-2 checkers and
+    safeguarded monotone solver (`bwenCheckerImg`, `39` fns; `bwenVerifiedSolverImg`, `55` fns;
+    `bwenCscCheckerImg`, `33` fns) certifying Fenchel duality gaps (`gap_hi <= tol`) on dense
+    `BWN1` and sparse CSC `BWN2` instances, with `100%` Stage-2 rollback recovery on adversarial
+    `NaN` / `±1e200` / box-violating warm-starts (`warm_start = 1u` & `2u`).
+- **Exact `ℓ₀`-Cardinality, Path & Best-`M` Rashomon Spectral Benchmark (`288` tasks, `1,080` rows,
+  `10.0 s` timeout, `tol_rel = 1e-4`):**
+  - **`core_16bands`:** `Ext 1` (`M = 1`): **`63/64 (98.4%)` OPT**, median **`1.128 ms`** (`11.3×`
+    vs `El0ps_card` `12.748 ms`, `29.5×` vs `L0BnB` `33.233 ms`); `Ext 2` (`q = 1..10` path):
+    **`625/640 (97.7%)` OPT**, median **`6.390 ms`** (`+30.0 pts` OPT and `27.5×–39.3×` faster than
+    `El0ps_card` `433/640` / `L0BnB` `423/640`); `Ext 3` (`M = 10` / `M = 20` Rashomon):
+    **`63/64 (98.4%)`** / **`16/16 (100.0%)` OPT**, median **`4.800 ms`** / **`8.348 ms`**
+    (`25.8×` median / `70.5×` P90 faster than `SeqNoGood_BnB`, raising mean F1 from `0.9052`
+    top-1 to **`0.9417`** pool-best).
+  - **`merged_core`:** `Ext 1`: **`9/9 (100.0%)` OPT** (`28.227 ms` vs `El0ps_card` `6/9` at
+    `1,719.95 ms`, `60.9×`); `Ext 2`: **`82/90 (91.1%)` OPT** (vs `37/90` `El0ps_card` / `30/90`
+    `L0BnB`); `Ext 3` (`M = 10` / `20`): **`9/9`** / **`3/3 (100.0%)` OPT** (`167.3 ms` / `72.9 ms`
+    vs `SeqNoGood_BnB` `3/9` at `10,001 ms`).
+  - **`scaled_wide` (`p = 734..6,095`):** certified **`4/15`** (`Ext 1`), **`26/150`** (`Ext 2`),
+    **`4/15`** (`Ext 3, M = 10`), and **`2/5`** (`Ext 3, M = 20`) OPT (`0/15` for
+    `El0ps_card` / `L0BnB` / `SeqNoGood_BnB` on `Ext 1` & `Ext 3`).
+- **Realistic Multi-Noise EM Spectral Suite (`270` instances: `9` bands `p = 25..6,095`, `k* ∈
+  {2, 3, 5, 8, 10}`, `6` SNRs `10–40 dB`, `3` physical noise mechanisms `poisson_shot` /
+  `thermal_drift` / `calib_mismatch`, `5.0 s` budget):**
+  - `bwen_l0_card_M1` (`M = 1`) leads both `OPT%` and median runtime at every SNR (`64.4%` at
+    `10 dB` [`327.7 ms`] through `77.8%` at `40 dB` [`45.0 ms`], **`6.2×–74.6×`** faster than
+    `El0ps_card` / `SeqNoGood_BnB`).
+  - Cluster-Max `bwen_l0_card_pool_comp` (`M <= 20`) leads compound-acceptable recall (`Acc@20`) at
+    every SNR (`0.667` at `10 dB`, `0.800` at `15 dB`, `0.867` at `20 dB`, `0.911` at `25 dB`,
+    `0.978` at `30 dB`, `0.956` at `40 dB`), including `+30.0 pts` on `ECOSTRESS` (`0.700` vs
+    `0.400`) and `+23.3 pts` on `FPbase` (`0.600` vs `0.367`).
+- **Live LeanQbe W^X JIT vs `g++ -O3 -march=native` (`bwenStage1L0CardImg`, `196 KB` VEX/AVX2/FMA
+  code, `0` legacy non-VEX SSE float insns, `65` `vfmadd231pd`, `46` `vfmadd231sd`):**
+  - Pre-allocated pure solver A/B (`22` OPT runs across `11` EM bands, `M = 1` & `M = 10`):
+    **`1.207×`** geomean vs `g++ -O3 -march=native` (`1.02×` on `scaled_mw_thz_jpl_cdms` `2000×924`,
+    `1.05×` on `merged_mid_ir` & `merged_vis`).
+  - End-to-end `l0_card_bench` (`52` tasks via zero-copy `RoBuf.withLoaded` + `Code.runWithRo`):
+    **`1.263×`** overall geomean (`1.125×` `Ext 2`, `1.161×` `Ext 3 M = 10`, **`0.971×`** on
+    `scaled_wide` bounded tasks, **`0.82×`** on `comp_distinct` `scaled_mw_thz_jpl_cdms`).

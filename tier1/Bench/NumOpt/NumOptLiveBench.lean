@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import LeanQbe.T.Examples.NumOpt.Src.Checker
-import LeanQbe.T.Examples.NumOpt.Src.Solver
+import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
+import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 import Bench.NumOpt.Cases
 import Common.ExecJit
 import Common.MetaBench

@@ -58,6 +58,7 @@ def _arch_prefixes(arch: str, jit: str, krk: str) -> tuple[str, ...]:
         *ex,
         f"LeanQbe.T.Examples.Vibesat.Link.{arch}",
         f"LeanQbe.T.Examples.LeanKernel.Accel.{jit}.",
+        f"LeanQbe.T.Examples.NumOpt.{arch}.",
         f"Kraken.{krk}",
     )
 
@@ -426,9 +427,6 @@ J1_SORRY_AX_TEST_ALLOWLIST: frozenset[str] = SORRY_AX_NEGATIVE_TEST_ALLOWLIST
 J1_ALLOWED_ATTR_EXACT: Mapping[str, frozenset[str]] = {
     "Kraken/RISCV/Parser/Elab.lean": frozenset(
         {"@[implemented_by parseMetaImpl]", "@[implemented_by parseImpl]"}
-    ),
-    "tier1/Tier1/Gpu/NumOptGpu.lean": frozenset(
-        {'@[extern "lean_numopt_gpu_probe_available"]', '@[extern "lean_numopt_gpu_solve_stage1"]'}
     ),
 }
 J1_BANNED_TOKEN_PRE_RE = re.compile(
