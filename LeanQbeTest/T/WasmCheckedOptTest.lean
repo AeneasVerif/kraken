@@ -4,6 +4,7 @@ import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Wasm.Safety
 meta import LeanQbe.T.Logic.BvBitsTactics
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.MainCertProof
 import LeanQbe.T.MainCertScc
 import LeanQbe.T.MainFlat
@@ -519,13 +520,9 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
     List.map, List.append, List.cons_append, List.nil_append, WMemSpec.maxBytes,
     WMemSpec.effectiveMaxPages, WValTy.toTy, beq_self_eq_true, ↓reduceIte]
   rw [wp_load_, arg_var_val]
-  refine ⟨memBase, loadVal_cell64 (R := cell64 (vmCtx + 8#64) 65536#64 ⋆
-      cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-      array64 (memBase + 65536#64) oldWs ⋆ R) (sep_cast hm (by ac_rfl)), ?_⟩
+  refine ⟨memBase, loadVal_cell64 (by fperm hm), ?_⟩
   simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_, arg_var_val]
-  refine ⟨65536#64, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
-      cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-      array64 (memBase + 65536#64) oldWs ⋆ R) (sep_cast hm (by ac_rfl)), ?_⟩
+  refine ⟨65536#64, loadVal_cell64 (by fperm hm), ?_⟩
   refine wp_join_group (fun _ _ => False) (fun _ _ _ h => False.elim h) (fun _ _ => ?_)
   dsimp only [appendZeroLocals, zeroArgs, varsTup]
   have hLen : ([] : List WValTy).length ≤ 32 := by decide
@@ -555,24 +552,17 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
     wasm_wp_lets
     refine wp_join_group (fun _ m'' => m'' = m') (fun _ _ m'' hmEq => ?_) (fun jOk hjOk => ?_)
     · cases hmEq; dsimp only [Blocks.get_here]; wasm_wp_lets
-      have hArr := sep_cast hmGrown (by ac_rfl :
-        (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
-          cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-          array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R) =
-        (array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆
+      have hArr : (array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆
           (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
-            cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R)))
+            cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R)) m' := by
+        fperm [PostMem] hmGrown
       rw [show List.replicate 8192 0#64 = 0#64 :: List.replicate 8191 0#64 from rfl,
         array64_cons] at hArr
-      have hcell0 : (cell64 (memBase + 65536#64) 0#64 ⋆
-          (array64 (memBase + 65536#64 + 8#64) (List.replicate 8191 0#64) ⋆
-            (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
-              cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R))) m' :=
-        sep_cast hArr (by ac_rfl)
       have hbytes0 : (bytes (memBase + 65536#64) (Int.toBytes 8 (0#64 : BitVec 64).toInt) ⋆
           (array64 (memBase + 65536#64 + 8#64) (List.replicate 8191 0#64) ⋆
             (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
-              cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R))) m' := hcell0
+              cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R))) m' := by
+        fperm [cell64, bytes] hArr
       have hsplit4 : Int.toBytes 8 (0#64 : BitVec 64).toInt =
           Int.toBytes 4 (0#32 : BitVec 32).toNat ++ [0, 0, 0, 0] := by decide
       rw [hsplit4, show bytes (memBase + 65536#64)
@@ -581,15 +571,8 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
             bytes (memBase + 65536#64 + BitVec.ofNat 64
               (Int.toBytes 4 (0#32 : BitVec 32).toNat).length) [0, 0, 0, 0]) from
         Mem.At_append_sep _ _ _ (by decide)] at hbytes0
-      have hbytes0' : (bytes (memBase + 65536#64) (Int.toBytes 4 (0#32 : BitVec 32).toNat) ⋆
-          (bytes (memBase + 65536#64 + BitVec.ofNat 64
-              (Int.toBytes 4 (0#32 : BitVec 32).toNat).length) [0, 0, 0, 0] ⋆
-            (array64 (memBase + 65536#64 + 8#64) (List.replicate 8191 0#64) ⋆
-              (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 131072#64 ⋆
-                cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R)))) m' :=
-        sep_cast hbytes0 (by ac_rfl)
-      have hld32 := loadVal_toBytes_bits (n := 32) (by decide) (x := (0#32 : BitVec 32).toNat)
-        hbytes0'
+      have hld32 := loadVal_toBytes_bits (n := 32) (by decide)
+        (a := memBase + 65536#64) (x := (0#32 : BitVec 32).toNat) (by fperm [bytes] hbytes0)
       rw [wp_load_, arg_var_val]
       refine ⟨BitVec.ofNat 32 (0#32 : BitVec 32).toNat, ?_, ?_⟩
       · simpa [WMemWidth.memTy, (by decide : ((65536#32 : BitVec 32).setWidth 64 +
@@ -601,21 +584,14 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
     · wasm_wp_let; rw [wp_jnz_]
       refine ⟨fun h => by simp at h, fun _ => ?_⟩
       simp only [emitLoadMemLen]; wasm_wp_let; rw [wp_load_, arg_var_val]
-      refine ⟨131072#64, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
-          cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-          array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R)
-        (sep_cast hmGrown (by dsimp only [PostMem]; ac_rfl)), ?_⟩
+      refine ⟨131072#64, loadVal_cell64 (by fperm [PostMem] hmGrown), ?_⟩
       wasm_wp_let; rw [wp_jnz_]
       refine ⟨fun _ => by rw [wp_jump_]; exact hjOk () m' rfl,
         fun h => by simp at h⟩
   · wasm_wp_let; rw [wp_load_, arg_var_val]
-    refine ⟨65536#64, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
-        cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-        array64 (memBase + 65536#64) oldWs ⋆ R) (sep_cast hm (by ac_rfl)), ?_⟩
+    refine ⟨65536#64, loadVal_cell64 (by fperm hm), ?_⟩
     wasm_wp_let; rw [wp_load_, arg_var_val]
-    refine ⟨131072#64, loadVal_cell64 (R := cell64 vmCtx memBase ⋆
-        cell64 (vmCtx + 8#64) 65536#64 ⋆ region memBase 65536 ⋆
-        array64 (memBase + 65536#64) oldWs ⋆ R) (sep_cast hm (by ac_rfl)), ?_⟩
+    refine ⟨131072#64, loadVal_cell64 (by fperm hm), ?_⟩
     have hsh16 : ((16#64 : BitVec 64).toNat % 64) = 16 := rfl
     wasm_wp_let; simp only [hsh16]; wasm_wp_lets; rw [wp_jnz_]
     refine ⟨fun h => by exfalso; revert h; decide, fun _ => ?_⟩
@@ -637,21 +613,23 @@ theorem checkedOpt_grow_slowpath_succeeds (Γ : Env) (vmCtx memBase fuel : BitVe
     refine ⟨fun hfz => by dsimp only [arg_var_val] at hfz; simp [hfne] at hfz, fun _ => ?_⟩
     wasm_wp_let
     refine emitMemZeroPage_zero (base := memBase + 65536#64)
-      (R' := cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 65536#64 ⋆
-        cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R)
-      hlen (.var (memBase + 65536#64)) rfl (sep_cast hm (by ac_rfl)) _ fun m' hm' => ?_
+      hlen (.var (memBase + 65536#64)) rfl (by fperm hm) _ fun m' hm' => ?_
     wasm_wp_lets; rw [wp_jump_]
     apply hlPage (fuel - 1#64, 0#64, memBase + 65536#64 + 65536#64, ()) m'
     dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
     refine ⟨fun _ => ?_, fun h => by exfalso; revert h; decide⟩; rw [wp_store_]
-    have hm'c : (cell64 (vmCtx + 8#64) 65536#64 ⋆ (cell64 vmCtx memBase ⋆
+    obtain ⟨hsok, hm''⟩ := store_cell64 131072#64
+      (show (cell64 (vmCtx + 8#64) 65536#64 ⋆ (cell64 vmCtx memBase ⋆
         cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-        array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R)) m' := sep_cast hm' (by ac_rfl)
-    obtain ⟨hsok, hm''⟩ := store_cell64 131072#64 hm'c
+        array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R)) m' by fperm hm')
     refine ⟨by simpa [arg_var_val,
         show ((1#32 : BitVec 32).setWidth 64 <<< 16) = 65536#64 by decide,
         show (65536#64 + 65536#64 : BitVec 64) = 131072#64 by decide] using hsok, ?_⟩
-    rw [wp_jump_]; exact hjDone _ _ ⟨rfl, sep_cast hm'' (by dsimp only [PostMem]; ac_rfl)⟩
+    rw [wp_jump_]; refine hjDone _ _ ⟨rfl, ?_⟩
+    dsimp only [Arg.val]
+    simp only [show ((1#32 : BitVec 32).setWidth 64 <<< 16) = 65536#64 by decide,
+      show (65536#64 + 65536#64 : BitVec 64) = 131072#64 by decide]
+    fperm [PostMem] hm''
 
 /-- R1 copy-inheritance positive check: `local.get 0; load +0; local.get 0; local.set 1;
 local.get 1; load +0; i32.add` skips the second bounds check and returns `2 * w` cleanly. -/

@@ -4,6 +4,7 @@ import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.BytesUnaligned
 meta import LeanQbe.T.Logic.BvBitsTactics
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 public import LeanQbe.T.Wasm.Decode
 public import LeanQbe.T.Wasm.Pipeline
 public import LeanQbe.T.Wasm.Safety
@@ -203,16 +204,17 @@ theorem array64_sep_to_region (base : BitVec 64) :
       8 * ws.length ≤ 2 ^ 64 → (array64 base ws ⋆ R) m → (region base (8 * ws.length) ⋆ R) m
   | [], _, _, _, hm => by simpa [array64_nil_eq, region_zero] using hm
   | w :: ws, R, m, hlen, hm => by
-    rw [array64_cons, sep_assoc] at hm
-    have hm1 := sep_mono (fun m1 h1 => by
+    rw [array64_cons] at hm
+    have hm2 : (array64 (base + 8#64) ws ⋆ (region base 8 ⋆ R)) m := by
+      simp only [show (8 : BitVec 64) = 8#64 from rfl] at hm
+      sep_frame hm
+      intro m1 h1
       rw [cell64_eq_word8] at h1
       simpa [Int.toBytes_length] using
-        bytes_to_region (a := base) (bs := Int.toBytes 8 w.toNat) h1) hm
-    have hm2 : (array64 (base + 8#64) ws ⋆ (region base 8 ⋆ R)) m :=
-      sep_cast hm1 (by simp only [show (8 : BitVec 64) = 8#64 from rfl]; ac_rfl)
+        bytes_to_region (a := base) (bs := Int.toBytes 8 w.toNat) h1
     have hm3 := array64_sep_to_region (base + 8#64) ws (by simp at hlen; omega) hm2
-    have hm4 : ((region base 8 ⋆ region (base + 8#64) (8 * ws.length)) ⋆ R) m :=
-      sep_cast hm3 (by ac_rfl)
+    have hm4 : ((region base 8 ⋆ region (base + 8#64) (8 * ws.length)) ⋆ R) m := by
+      fperm hm3
     rw [← region_split (by simp at hlen; omega)] at hm4
     rwa [show 8 + 8 * ws.length = 8 * (w :: ws).length by simp; omega] at hm4
 
@@ -477,7 +479,7 @@ private theorem array8_split3 {memBase : BitVec 64} {cur : List (BitVec 8)} {off
   conv => lhs; rw [hsp]
   rw [array_append, array_append, show (i8 : Ty).bytes = 1 from rfl, Nat.one_mul, Nat.one_mul,
     hl1, hl2, BitVec.add_assoc, ← BitVec.ofNat_add]
-  ac_rfl
+  sep_perm
 
 private theorem array8_replace3 {memBase : BitVec 64} {cur mid : List (BitVec 8)} {off len : Nat}
     (hoff : off + len ≤ cur.length) (hmid : mid.length = len) :
@@ -489,7 +491,7 @@ private theorem array8_replace3 {memBase : BitVec 64} {cur mid : List (BitVec 8)
   rw [List.append_assoc, array_append, array_append,
     show (i8 : Ty).bytes = 1 from rfl, Nat.one_mul, Nat.one_mul, hl1, hmid,
     BitVec.add_assoc, ← BitVec.ofNat_add]
-  ac_rfl
+  sep_perm
 
 private theorem fill_word_shift_byte (b : BitVec 8) (k : Nat)
     (hk : k = 0 ∨ k = 8 ∨ k = 16 ∨ k = 24 ∨ k = 32 ∨ k = 40 ∨ k = 48 ∨ k = 56) :
@@ -1221,21 +1223,8 @@ private theorem wp_load_ctx {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hk : wp Γ Q X (k v) mem) :
     wp Γ Q X (.load i64 (.var addr) k) mem := by
   rw [wp_load_, arg_var_val]
-  rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-  · exact ⟨_, loadVal_cell64 (R := cell64 (addr + 8#64) memLen ⋆ cell64 (addr + 16#64) memCap ⋆ R')
-      (sep_cast hm (by ac_rfl)), hk⟩
-  · exact ⟨_, loadVal_cell64 (R := cell64 vmCtx memBase ⋆ cell64 (vmCtx + 16#64) memCap ⋆ R')
-      (sep_cast hm (by ac_rfl)), hk⟩
-  · exact ⟨_, loadVal_cell64 (R := cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆ R')
-      (sep_cast hm (by ac_rfl)), hk⟩
-
-private theorem sep_ctx_arr {vmCtx b l c : BitVec 64} {bs : List (BitVec 8)}
-    {R : Mem 64 → Prop} {m : Mem 64} :
-    ((cell64 vmCtx b ⋆ cell64 (vmCtx + 8#64) l ⋆ cell64 (vmCtx + 16#64) c ⋆
-      array (t := i8) b bs ⋆ R) m) ↔
-    ((array (t := i8) b bs ⋆ (cell64 vmCtx b ⋆ cell64 (vmCtx + 8#64) l ⋆
-      cell64 (vmCtx + 16#64) c ⋆ R)) m) :=
-  ⟨fun h => sep_cast h (by ac_rfl), fun h => sep_cast h (by ac_rfl)⟩
+  rcases hc with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
+    exact ⟨_, loadVal_cell64 (by fperm hm), hk⟩
 
 /-- Concrete `Func.wp` behavioral proof for `memory.size`: returns current pages
 `(curLen >>> 16).setWidth 32` without touching memory (`mem' = mem`) or host frame `R`. -/
@@ -1346,7 +1335,7 @@ public theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
       cell64 (vmCtx + 8#64) 131072#64 ⋆ cell64 (vmCtx + 16#64) 131072#64 ⋆
       region memBase 65536 ⋆ array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R) m')
     (PostQ := PostQ) (by decide) (fun _ _ _ ⟨hf', hr', hm'⟩ => by subst hf' hr'; exact ⟨rfl, hm'⟩)
-    (sep_cast hm (by ac_rfl)) (fun h => by exfalso; revert h; decide) fun _ jDone hjDone => ?_
+    (by fperm hm) (fun h => by exfalso; revert h; decide) fun _ jDone hjDone => ?_
   have hHasFuel : ((1#32 : BitVec 32).setWidth 64).ule fuel = true := by
     simp only [BitVec.ule_eq_decide, decide_eq_true_eq]
     have : ((1#32 : BitVec 32).setWidth 64).toNat = 1 := by decide
@@ -1362,21 +1351,23 @@ public theorem bm_grow_ok (Γ : Env) (vmCtx memBase fuel : BitVec 64)
   wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun hfz => by dsimp only [arg_var_val] at hfz; simp [hfne] at hfz, fun _ => ?_⟩
   wasm_wp_let; refine emitMemZeroPage_zero (base := memBase + 65536#64)
-    (R' := cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) 65536#64 ⋆
-      cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆ R)
-    hlen (.var (memBase + 65536#64)) rfl (sep_cast hm (by ac_rfl)) _ fun m' hm' => ?_
+    hlen (.var (memBase + 65536#64)) rfl (by fperm hm) _ fun m' hm' => ?_
   wasm_wp_lets; rw [wp_jump_]
   apply hlPage (fuel - 1#64, 0#64, memBase + 65536#64 + 65536#64, ()) m'
   dsimp only [Blocks.get_here]; wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun _ => ?_, fun hnz => by exfalso; revert hnz; decide⟩; rw [wp_store_]
-  have hm'c : (cell64 (vmCtx + 8#64) 65536#64 ⋆ (cell64 vmCtx memBase ⋆
+  obtain ⟨hsok, hm''⟩ := store_cell64 131072#64
+    (show (cell64 (vmCtx + 8#64) 65536#64 ⋆ (cell64 vmCtx memBase ⋆
       cell64 (vmCtx + 16#64) 131072#64 ⋆ region memBase 65536 ⋆
-      array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R)) m' := sep_cast hm' (by ac_rfl)
-  obtain ⟨hsok, hm''⟩ := store_cell64 (131072#64) hm'c
+      array64 (memBase + 65536#64) (List.replicate 8192 0#64) ⋆ R)) m' by fperm hm')
   refine ⟨by simpa [arg_var_val,
       show ((1#32 : BitVec 32).setWidth 64 <<< 16) = 65536#64 by decide,
       show (65536#64 + 65536#64 : BitVec 64) = 131072#64 by decide] using hsok, ?_⟩
-  rw [wp_jump_]; exact hjDone _ _ _ ⟨rfl, by decide, sep_cast hm'' (by ac_rfl)⟩
+  rw [wp_jump_]; refine hjDone _ _ _ ⟨rfl, by decide, ?_⟩
+  dsimp only [Arg.val]
+  simp only [show ((1#32 : BitVec 32).setWidth 64 <<< 16) = 65536#64 by decide,
+    show (65536#64 + 65536#64 : BitVec 64) = 131072#64 by decide]
+  fperm hm''
 
 /-- Concrete `Func.wp` behavioral proof for over-cap `memory.grow (delta := 2#32)`: returns
 `0xFFFFFFFF#32` (`-1`) with `status = 0#32`, `mem' = mem` (zero writes), and `R mem'`. -/
@@ -1391,7 +1382,7 @@ public theorem bm_grow_fail (Γ : Env) (vmCtx memBase fuel : BitVec 64)
       WasmMemInv true vmCtx memBase 65536#64 131072#64 R m')
     (R' := region memBase 131072 ⋆ R) (by decide)
     (fun _ _ _ ⟨hf', hr', hmEq, hm'⟩ => by subst hf'; subst hr'; exact ⟨rfl, hmEq, hm'⟩)
-    (sep_cast hm.2 (by ac_rfl)) (fun _ => ⟨rfl, rfl, rfl, hm⟩)
+    (by fperm hm.2) (fun _ => ⟨rfl, rfl, rfl, hm⟩)
     (fun hok _ _ => by exfalso; revert hok; decide)
 
 /-- Atomic OOF check for `memory.grow (delta := 2#32)` with `fuel := 1#64`: pre-check traps with
@@ -1407,7 +1398,7 @@ public theorem bm_grow_oof_atomic (Γ : Env) (vmCtx memBase : BitVec 64)
   change Func.wp Γ (lowerFn bulkMod fnGrow).body (vmCtx, 1#64, 2#32, ()) mem PostQ X
   refine fnGrow_wp_step
     (P := fun _ _ _ => False) (R' := region memBase 196608 ⋆ R) (PostQ := PostQ) (by decide)
-    (fun _ _ _ h => False.elim h) (sep_cast hm.2 (by ac_rfl))
+    (fun _ _ _ h => False.elim h) (by fperm hm.2)
     (fun hfail => by exfalso; revert hfail; decide) fun _ _ _ => ?_
   simp only [emitMemGrowLoop]; wasm_wp_let; rw [wp_jnz_]
   refine ⟨fun hok => by exfalso; revert hok; decide, fun _ => ?_⟩
@@ -1525,17 +1516,17 @@ public theorem bm_fill_ok (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec 
       fA = BitVec.ofNat 64 (fuel.toNat - bulkFuelCost n.toNat) ∧
       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
         array (t := i8) memBase (listFillAux (val.setWidth 8) dst.toNat n.toNat bs) ⋆ R) m')
-    (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
+    (R' := array (t := i8) memBase bs ⋆ R) hnNz (by fperm hm)
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hleLen] at hnot; cases hnot)
     (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
     fun _ jAfter hjAfter => by
       refine emitMemFillLoop_bytes jAfter (n64 := n.setWidth 64) (dstOff := dst.toNat)
         (byteVal := val.setWidth 8) (by rwa [bv32_toNat_setWidth64])
-        (by rwa [bv32_toNat_setWidth64]) (by rw [bv32_setWidth64_eq_ofNat]) (sep_ctx_arr.mp hm)
+        (by rwa [bv32_toNat_setWidth64]) (by rw [bv32_setWidth64_eq_ofNat]) (by fperm hm)
         fun m' hm' => ?_
       rw [bv32_toNat_setWidth64] at hm'
-      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], sep_ctx_arr.mpr hm'⟩
+      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], by fperm hm'⟩
 
 private theorem fnCopy_wp_step {Γ : Env} {X : XPost}
     {vmCtx memBase memLen memCap fuel : BitVec 64} {dst src n : BitVec 32}
@@ -1604,7 +1595,7 @@ public theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec
       fA = BitVec.ofNat 64 (fuel.toNat - bulkFuelCost n.toNat) ∧
       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
         array (t := i8) memBase (listCopyFwdAux dst.toNat src.toNat n.toNat bs) ⋆ R) m')
-    (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
+    (R' := array (t := i8) memBase bs ⋆ R) hnNz (by fperm hm)
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hdLen, u32Add_ule_true hsLen] at hnot; cases hnot)
     (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
@@ -1612,10 +1603,10 @@ public theorem bm_copy_fwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec
       refine emitMemCopyLoop_fwd_bytes jAfter (n64 := n.setWidth 64) (dstOff := dst.toNat)
         (srcOff := src.toNat) hfwd (by rwa [bv32_toNat_setWidth64])
         (by rwa [bv32_toNat_setWidth64]) (by rwa [bv32_toNat_setWidth64])
-        (by rw [bv32_setWidth64_eq_ofNat]) (by rw [bv32_setWidth64_eq_ofNat]) (sep_ctx_arr.mp hm)
+        (by rw [bv32_setWidth64_eq_ofNat]) (by rw [bv32_setWidth64_eq_ofNat]) (by fperm hm)
         fun m' hm' => ?_
       rw [bv32_toNat_setWidth64] at hm'
-      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], sep_ctx_arr.mpr hm'⟩)
+      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], by fperm hm'⟩)
     fun _ hdir _ _ => by exfalso; rw [u32_ule_true hfwd] at hdir; cases hdir
 
 /-- Concrete `Func.wp` behavioral proof for overlapping backward `memory.copy` (`src < dst`):
@@ -1639,7 +1630,7 @@ public theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec
       fA = BitVec.ofNat 64 (fuel.toNat - bulkFuelCost n.toNat) ∧
       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
         array (t := i8) memBase (listCopyBwdAux dst.toNat src.toNat n.toNat n.toNat bs) ⋆ R) m')
-    (R' := array (t := i8) memBase bs ⋆ R) hnNz (sep_cast hm (by ac_rfl))
+    (R' := array (t := i8) memBase bs ⋆ R) hnNz (by fperm hm)
     (fun _ _ ⟨hfEq, hm'⟩ => ⟨by rw [hfEq], hm'⟩)
     (fun hnot => by exfalso; rw [u32Add_ule_true hdLen, u32Add_ule_true hsLen] at hnot; cases hnot)
     (fun _ hoof => by exfalso; rw [bulkFuelCost_ule_true hfn] at hoof; cases hoof)
@@ -1651,9 +1642,9 @@ public theorem bm_copy_bwd (Γ : Env) (vmCtx memBase memLen memCap fuel : BitVec
         (by rw [bv32_toNat_setWidth64, bv32_setWidth64_eq_ofNat, bv32_setWidth64_eq_ofNat,
           bv64_ofNat_add_eq])
         (by rw [bv32_toNat_setWidth64, bv32_setWidth64_eq_ofNat, bv32_setWidth64_eq_ofNat,
-          bv64_ofNat_add_eq]) (sep_ctx_arr.mp hm) fun m' hm' => ?_
+          bv64_ofNat_add_eq]) (by fperm hm) fun m' hm' => ?_
       rw [bv32_toNat_setWidth64] at hm'
-      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], sep_ctx_arr.mpr hm'⟩
+      exact hjAfter _ _ ⟨by rw [bv32_toNat_setWidth64], by fperm hm'⟩
 
 /-- Multi-chunk unaligned regression test for 8-byte-chunked + tail `memory.fill` (`n = 19` bytes =
 `2`×8B words + `3`B tail, costing `bulkFuelCost 19 = 5` fuel instead of `19`). -/
@@ -1722,7 +1713,7 @@ public theorem bm_fill_oob (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
       (fun ys m' => ys = (1#32, fuel, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 memCap R m') X :=
   fnFill_wp_step (LoopPost := fun _ _ => False) (R' := region memBase memCap.toNat ⋆ R) (by decide)
-    (sep_cast hm.2 (by ac_rfl)) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
+    (by fperm hm.2) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
     (fun hok _ => by exfalso; revert hok; decide)
     (fun hok _ _ => by exfalso; revert hok; decide)
 
@@ -1735,7 +1726,7 @@ public theorem bm_copy_wrap (Γ : Env) (vmCtx memBase memCap fuel : BitVec 64)
       (fun ys m' => ys = (1#32, fuel, ()) ∧ m' = mem ∧
         WasmMemInv true vmCtx memBase 65536#64 memCap R m') X :=
   fnCopy_wp_step (LoopPost := fun _ _ => False) (R' := region memBase memCap.toNat ⋆ R) (by decide)
-    (sep_cast hm.2 (by ac_rfl)) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
+    (by fperm hm.2) (fun _ _ h => False.elim h) (fun _ => ⟨rfl, rfl, hm⟩)
     (fun hok _ => by exfalso; revert hok; decide)
     (fun hok _ _ _ => by exfalso; revert hok; decide)
     (fun hok _ _ _ => by exfalso; revert hok; decide)

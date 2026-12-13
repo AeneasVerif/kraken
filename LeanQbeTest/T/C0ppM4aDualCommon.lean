@@ -34,6 +34,8 @@ import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 meta import Lean
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
@@ -250,7 +252,7 @@ private theorem region_to_mheapSlot (mh : BitVec 64) {m : Mem 64}
       sep_iff.mpr ⟨m2, m345, hu2, hd2, hact,
         sep_iff.mpr ⟨m3, m45, hu3, hd3, hmh,
           sep_iff.mpr ⟨m4, m5, hu4, hd4, hmb, hme⟩⟩⟩⟩
-  exact sep_cast hall (by ac_rfl)
+  fperm hall
 
 private theorem align_cell9 (arena off : BitVec 64) {m : Mem 64}
     (h9 : region (arena + off) 9 m) :
@@ -280,9 +282,8 @@ private theorem align_cell9 (arena off : BitVec 64) {m : Mem 64}
     have hsp : region (arena + off) 9 = (region (arena + off) 1 ⋆ region (arena + off + 1#64) 8) :=
       (region_merge_eq (by decide) (by decide)).symm
     rw [hsp] at h9
-    have h9s : (region (arena + off + 1#64) 8 ⋆ region (arena + off) 1) m :=
-      sep_cast h9 (by ac_rfl)
-    have h9c := sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx) h9s
+    have h9c := sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx)
+      (show (region (arena + off + 1#64) 8 ⋆ region (arena + off) 1) m by fperm h9)
     rcases sep_ex_l.mp h9c with ⟨w, hw⟩
     exact ⟨w, hw⟩
 
@@ -325,9 +326,9 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
   rw [region_split_at (by decide), region_split_at (by decide), region_split_at (by decide),
     region_split_at (by decide), region_split_at (by decide)] at hm0
   have ha1600 : arena + BitVec.ofNat 64 1552 + BitVec.ofNat 64 48 =
-      arena + (1600 : BitVec 64) := by bv_omega
+      arena + (1600 : BitVec 64) := by wnf_omega
   have ha1616 : arena + (1600 : BitVec 64) + BitVec.ofNat 64 9 + BitVec.ofNat 64 7 =
-      arena + (1616 : BitVec 64) := by bv_omega
+      arena + (1616 : BitVec 64) := by wnf_omega
   rw [ha1600, ha1616] at hm0
   let obj : BitVec 64 := arena + (1600 : BitVec 64) + (arena &&& (1 : BitVec 64))
   let pers : BitVec 64 := arena + (1616 : BitVec 64) + (arena &&& (1 : BitVec 64))
@@ -392,8 +393,8 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
               (1#64 <<< (48 : Nat)) ||| (3#64 <<< (56 : Nat))) = hdr1.toWord := by decide
           have hpers_wd : ((8#64 <<< (32 : Nat)) ||| (7#64 <<< (56 : Nat))) = persHdr.toWord := by
             decide
-          have hm1_c : (cell64 obj w0 ⋆ cell64 pers w1 ⋆ (mheapMem arena st ⋆ Rrest)) m1 :=
-            sep_cast hm1_st (by ac_rfl)
+          have hm1_c : (cell64 obj w0 ⋆ cell64 pers w1 ⋆ (mheapMem arena st ⋆ Rrest)) m1 := by
+            fperm hm1_st
           clear hm1_st hm1
           dsimp only [obj, pers] at hm1_c
           sym =>
@@ -440,7 +441,7 @@ private theorem m4a_growable_rc_native_wp (Γ : Env)
                               rw [ite_eq_right hpers_nskip]
                               refine ⟨persHdr, LeanObjHdr.bytesRep.atPtr obj hdr2 ⋆
                                 mheapMem arena st ⋆ Rrest,
-                                sep_cast hm3 (by dsimp only [obj, pers, hdr2]; ac_rfl),
+                                by dsimp only [obj, pers, hdr2] at hm3 ⊢; fperm hm3,
                                 fun m4 hm4 => ?_⟩
                               rw [lkIncRcN_persistent_noop persHdr 1 rfl] at hm4
                               sym =>
@@ -504,12 +505,12 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
     rw [hhdr] at harr
     simp only [array64, sep_emp] at harr
     have ha0 : arena + (8 : BitVec 64) = arena + 8#64 := rfl
-    have ha1 : arena + 8#64 + (8 : BitVec 64) = arena + 16#64 := by bv_omega
-    have ha2 : arena + 16#64 + (8 : BitVec 64) = arena + 24#64 := by bv_omega
-    have ha3 : arena + 24#64 + (8 : BitVec 64) = arena + 32#64 := by bv_omega
-    have ha4 : arena + BitVec.ofNat 64 (8 * 5) = arena + 40#64 := by bv_omega
+    have ha1 : arena + 8#64 + (8 : BitVec 64) = arena + 16#64 := by rw [BitVec.add_assoc]; rfl
+    have ha2 : arena + 16#64 + (8 : BitVec 64) = arena + 24#64 := by rw [BitVec.add_assoc]; rfl
+    have ha3 : arena + 24#64 + (8 : BitVec 64) = arena + 32#64 := by rw [BitVec.add_assoc]; rfl
+    have ha4 : arena + BitVec.ofNat 64 (8 * 5) = arena + 40#64 := rfl
     rw [ha0, ha1, ha2, ha3, ha4] at harr
-    exact ⟨p0, p1, p2, p3, p4, xs.drop 5, h16, sep_cast harr (by ac_rfl)⟩
+    exact ⟨p0, p1, p2, p3, p4, xs.drop 5, h16, by fperm harr⟩
   obtain ⟨p0, p1, p2, p3, p4, ws, hwsL, hm1⟩ := hm_arr
   unfold Func.wp m4a_leannat_sb_native_body
   sym =>
@@ -517,7 +518,10 @@ private theorem m4a_leannat_sb_native_wp (Γ : Env)
     ftactic =>
       apply wp_call_of_spec; apply hPoolInit; dsimp only [vals, Arg.val]
       refine ⟨p0, p1, p2, p3, p4, ws, Rslack, by rw [hwsL]; rfl, by rw [hwsL]; decide,
-        sep_cast hm1 (by ac_rfl), fun hgt => absurd hgt (by decide), fun _ m2 hwf2 hm2 => ?_⟩
+        by change (cell64 arena p0 ⋆ cell64 (arena + 8#64) p1 ⋆ cell64 (arena + 16#64) p2 ⋆
+          cell64 (arena + 24#64) p3 ⋆ cell64 (arena + 32#64) p4 ⋆
+          array64 (arena + 40#64) ws ⋆ Rslack) m; fperm hm1,
+        fun hgt => absurd hgt (by decide), fun _ m2 hwf2 hm2 => ?_⟩
       let st2 : PoolState :=
         PoolState.mk (arena + 40#64) 0 (ws.take (16 - 6))
           (arena + 40#64 + BitVec.ofNat 64 (8 * (16 - 6))) (ws.drop (16 - 6))
@@ -709,10 +713,8 @@ private theorem arena_region {n : Nat} {inBufs : List (BitVec 64 × List UInt8)}
     (region p n ⋆ arenaMem inBufs) m := by
   have h1 : (arenaMem inBufs ⋆ Eq ((List.replicate n (0 : UInt8)).At p)) m := by
     simpa only [arenaMem, Std.ExtHashMap.sep_emp] using hm
-  have h2 : (Eq ((List.replicate n (0 : UInt8)).At p) ⋆ arenaMem inBufs) m :=
-    sep_cast h1 (by ac_rfl)
-  exact sep_mono (P' := region p n)
-    (fun _ hx => ⟨List.replicate n 0, List.length_replicate, hx.symm⟩) h2
+  sep_frame h1
+  exact fun _ hx => ⟨List.replicate n 0, List.length_replicate, hx.symm⟩
 
 private theorem m4aGrowableEnv_sat : m4aGrowableEnv.Sat m4aGrowableSpecs :=
   Env.Sat.ofTable_self (by decide)

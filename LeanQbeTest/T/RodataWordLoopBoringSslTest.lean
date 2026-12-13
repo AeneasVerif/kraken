@@ -30,6 +30,8 @@ meta import LeanQbe.T.Frontend.C0.RecordBytesElab
 meta import LeanQbe.T.Frontend.C0.BlobElab
 meta import LeanQbe.T.Frontend.C0.Elab
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.FlatInterp
 meta import LeanQbe.T.FastInterp.Instr
 meta import LeanQbe.T.FastInterp.Mem
@@ -440,7 +442,7 @@ private def tlsFullRoImage : RoDataImage :=
 #guard tlsFullRoImage.offsetOf "k_wl_hi" == some 256
 #guard tlsFullRoImage.bytes.size == 360
 
-theorem tlsFullRoImage_aligned_all {e : RoEntry} (he : e ∈ tlsFullRoImage.entries) :
+theorem tlsFullRoImage_aligned_all {e : Frontend.C0.RoEntry} (he : e ∈ tlsFullRoImage.entries) :
     0 < e.align ∧ e.align ∣ e.offset ∧
       e.offset + e.size ≤ tlsFullRoImage.byteList.length :=
   RoDataImage.pack_entry_aligned he
@@ -585,53 +587,49 @@ theorem c0_lookup_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (target
       simp
   · fsteps
     · ftactic =>
-        refine TlsCiphers.load_cipher_id_wp hwf hmCur i.toNat (by bv_omega) ?_ ?_
+        refine TlsCiphers.load_cipher_id_wp hwf hmCur i.toNat (by wnf_omega) ?_ ?_
         · show tblAddr + i * 28 = tblAddr + BitVec.ofNat 64 (28 * i.toNat + 0)
           rw [Nat.add_zero]
           exact congrArg (tblAddr + ·) (bv64_mul_ofNat i 28)
       fsteps
-      · tactic => bv_omega
+      · tactic => wnf_omega
       · tactic =>
-          have hiLt3 : i.toNat < 3 := by bv_omega
-          have hiSucc : (i + 1).toNat = i.toNat + 1 := by bv_omega
+          have hiLt3 : i.toNat < 3 := by wnf_omega
           have hHit := bv16_eq_of_zext32_eq
             ‹(TlsCiphers.field_cipher_id i.toNat).setWidth 32 = target.setWidth 32›
           subst ‹found = 3#64›
           have hMissBefore : ∀ j < i.toNat, TlsCiphers.field_cipher_id j ≠ target := by
             simpa using hFoundInv
-          refine ⟨hmCur, by omega, ?_⟩
+          refine ⟨hmCur, by wnf_omega, ?_⟩
           simp [hiLt3, hHit]
-          exact ⟨by omega, hMissBefore⟩
-      · tactic => bv_omega
+          exact ⟨by wnf_omega, hMissBefore⟩
+      · tactic => wnf_omega
       · tactic =>
-          have hiLt3 : i.toNat < 3 := by bv_omega
-          have hiSucc : (i + 1).toNat = i.toNat + 1 := by bv_omega
+          have hiSucc : (i + 1).toNat = i.toNat + 1 := by wnf_omega
           have hNe : TlsCiphers.field_cipher_id i.toNat ≠ target := fun hEq =>
             ‹¬(TlsCiphers.field_cipher_id i.toNat).setWidth 32 = target.setWidth 32› (by rw [hEq])
           subst ‹found = 3#64›
           have hMissBefore : ∀ j < i.toNat, TlsCiphers.field_cipher_id j ≠ target := by
             simpa using hFoundInv
-          refine ⟨hmCur, by omega, ?_⟩
+          refine ⟨hmCur, by wnf_omega, ?_⟩
           simp only [show ¬((3#64 : BitVec 64).toNat < 3) by decide, ↓reduceIte, true_and]
           intro j hj
           rw [hiSucc] at hj
           rcases Nat.lt_succ_iff_lt_or_eq.mp hj with hlt | rfl
           · exact hMissBefore j hlt
           · exact hNe
-    · tactic => bv_omega
+    · tactic => wnf_omega
     · tactic =>
-        have hiLt3 : i.toNat < 3 := by bv_omega
-        have hiSucc : (i + 1).toNat = i.toNat + 1 := by bv_omega
         have hFlt : found.toNat < 3 := Decidable.byContradiction fun hGe => by
           simp [hGe] at hFoundInv
           exact ‹¬found = 3#64› hFoundInv.1
         simp only [hFlt, ↓reduceIte] at hFoundInv
         obtain ⟨hFi, hFhit, hFfirst⟩ := hFoundInv
-        refine ⟨hmCur, by omega, ?_⟩
+        refine ⟨hmCur, by wnf_omega, ?_⟩
         simp only [hFlt, ↓reduceIte]
-        exact ⟨by omega, hFhit, hFfirst⟩
+        exact ⟨by wnf_omega, hFhit, hFfirst⟩
     · tactic =>
-        have hiEq3 : i.toNat = 3 := by bv_omega
+        have hiEq3 : i.toNat = 3 := by wnf_omega
         refine ⟨?_, hmCur⟩
         unfold cipherLookupIdx TlsCiphers.findBy_cipher_id
         split at hFoundInv
@@ -673,7 +671,7 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
   · fsteps
     · -- Loop body: `lo < hi`, load `tbl[mid].cipher_id`
       ftactic =>
-        have hMidLt3 : (lo + ((hi - lo) >>> 1)).toNat < 3 := by bv_omega
+        have hMidLt3 : (lo + ((hi - lo) >>> 1)).toNat < 3 := by wnf_omega
         refine TlsCiphers.load_cipher_id_wp hwf hmCur (lo + ((hi - lo) >>> 1)).toNat hMidLt3 ?_ ?_
         · show tblAddr + (lo + ((hi - lo) >>> 1)) * 28 =
               tblAddr + BitVec.ofNat 64 (28 * (lo + ((hi - lo) >>> 1)).toNat + 0)
@@ -681,17 +679,13 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
           exact congrArg (tblAddr + ·) (bv64_mul_ofNat _ 28)
       fsteps
       · tactic =>
-          have hMidLo : lo.toNat ≤ (lo + ((hi - lo) >>> 1)).toNat := by bv_omega
-          have hNextLeHi : (lo + ((hi - lo) >>> 1) + 1).toNat ≤ hi.toNat := by bv_omega
-          have hMidSucc : (lo + ((hi - lo) >>> 1) + 1).toNat =
-              (lo + ((hi - lo) >>> 1)).toNat + 1 := by bv_omega
           change hi.toNat - (lo + ((hi - lo) >>> 1) + 1).toNat < hi.toNat - lo.toNat
-          omega
+          wnf_omega
       · tactic =>
-          have hMidHi : (lo + ((hi - lo) >>> 1)).toNat < hi.toNat := by bv_omega
-          have hNextLeHi : (lo + ((hi - lo) >>> 1) + 1).toNat ≤ hi.toNat := by bv_omega
+          have hMidHi : (lo + ((hi - lo) >>> 1)).toNat < hi.toNat := by wnf_omega
+          have hNextLeHi : (lo + ((hi - lo) >>> 1) + 1).toNat ≤ hi.toNat := by wnf_omega
           have hMidSucc : (lo + ((hi - lo) >>> 1) + 1).toNat =
-              (lo + ((hi - lo) >>> 1)).toNat + 1 := by bv_omega
+              (lo + ((hi - lo) >>> 1)).toNat + 1 := by wnf_omega
           have hSlt :
               ((TlsCiphers.field_cipher_id (lo + ((hi - lo) >>> 1)).toNat).setWidth 32).slt
                 (target.setWidth 32) = true := by
@@ -707,13 +701,11 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
           rw [hMidSucc] at hj
           exact hStep j (by omega)
       · tactic =>
-          have hMidLo : lo.toNat ≤ (lo + ((hi - lo) >>> 1)).toNat := by bv_omega
-          have hMidHi : (lo + ((hi - lo) >>> 1)).toNat < hi.toNat := by bv_omega
           change (lo + ((hi - lo) >>> 1)).toNat - lo.toNat < hi.toNat - lo.toNat
-          omega
+          wnf_omega
       · tactic =>
-          have hMidLo : lo.toNat ≤ (lo + ((hi - lo) >>> 1)).toNat := by bv_omega
-          have hMidHi : (lo + ((hi - lo) >>> 1)).toNat < hi.toNat := by bv_omega
+          have hMidLo : lo.toNat ≤ (lo + ((hi - lo) >>> 1)).toNat := by wnf_omega
+          have hMidHi : (lo + ((hi - lo) >>> 1)).toNat < hi.toNat := by wnf_omega
           have hFalse :
               ((TlsCiphers.field_cipher_id
                   ((lo.toNat + ((hi - lo) >>> 1).toNat) % 2 ^ 64)).setWidth 32).slt
@@ -733,15 +725,15 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
           exact ⟨hmCur, hMidLo, by omega, hBelow, hStep⟩
     · -- Post-loop when `lo < 3`: load `tbl[lo].cipher_id`
       ftactic =>
-        have hLoLt3 : lo.toNat < 3 := by bv_omega
+        have hLoLt3 : lo.toNat < 3 := by wnf_omega
         refine TlsCiphers.load_cipher_id_wp hwf hmCur lo.toNat hLoLt3 ?_ ?_
         · show tblAddr + lo * 28 = tblAddr + BitVec.ofNat 64 (28 * lo.toNat + 0)
           rw [Nat.add_zero]
           exact congrArg (tblAddr + ·) (bv64_mul_ofNat lo 28)
       fsteps
       · tactic =>
-          have hLoEqHi : lo.toNat = hi.toNat := by bv_omega
-          have hLoLt3 : lo.toNat < 3 := by bv_omega
+          have hLoEqHi : lo.toNat = hi.toNat := by wnf_omega
+          have hLoLt3 : lo.toNat < 3 := by wnf_omega
           have hHit := bv16_eq_of_zext32_eq
             ‹(TlsCiphers.field_cipher_id lo.toNat).setWidth 32 = target.setWidth 32›
           have hConv := TlsCiphers.bsearchBy_cipher_id_eq hSorted (by omega) hBelow
@@ -751,8 +743,8 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
           rw [hConv]
           simp [hLoLt3, hHit, BitVec.ofNat_toNat]
       · tactic =>
-          have hLoEqHi : lo.toNat = hi.toNat := by bv_omega
-          have hLoLt3 : lo.toNat < 3 := by bv_omega
+          have hLoEqHi : lo.toNat = hi.toNat := by wnf_omega
+          have hLoLt3 : lo.toNat < 3 := by wnf_omega
           have hNe : TlsCiphers.field_cipher_id lo.toNat ≠ target := fun hEq =>
             ‹¬(TlsCiphers.field_cipher_id lo.toNat).setWidth 32 = target.setWidth 32› (by rw [hEq])
           have hConv := TlsCiphers.bsearchBy_cipher_id_eq hSorted (by omega) hBelow
@@ -763,7 +755,7 @@ theorem c0_bsearch_cipher_wp (Γ : Env) (X : XPost) (tblAddr : BitVec 64) (targe
           simp [hLoLt3, hNe]
     · -- Post-loop when `lo >= 3` (`lo.toNat = 3`)
       tactic =>
-        have hLoEq3 : lo.toNat = 3 := by bv_omega
+        have hLoEq3 : lo.toNat = 3 := by wnf_omega
         have hConv := TlsCiphers.bsearchBy_cipher_id_eq hSorted (by omega) hBelow
           (fun j hj1 hj2 => by omega)
         refine ⟨?_, hmCur⟩
@@ -829,12 +821,12 @@ theorem c0_cipher_key_len_wp (X : XPost) (tblAddr : BitVec 64) (target : BitVec 
   sym =>
   fsteps
   · ftactic =>
-      have hLt3 : idx.toNat < 3 := by bv_omega
+      have hLt3 : idx.toNat < 3 := by wnf_omega
       refine TlsCiphers.load_key_len_wp hwf hm' idx.toNat hLt3 ?_ ?_
-      · dsimp only [Arg.val]; bv_omega
+      · dsimp only [Arg.val]; wnf_omega
     fsteps
     tactic =>
-      have hLt3 : idx.toNat < 3 := by bv_omega
+      have hLt3 : idx.toNat < 3 := by wnf_omega
       refine ⟨?_, hm'⟩
       unfold cipherKeyLenRef
       unfold cipherLookupIdx at hIdx
@@ -850,7 +842,7 @@ theorem c0_cipher_key_len_wp (X : XPost) (tblAddr : BitVec 64) (target : BitVec 
         simp only [Option.getD_some, BitVec.toNat_ofNat,
           Nat.mod_eq_of_lt (Nat.lt_trans hk3 (by decide : 3 < 2 ^ 64))]
   · tactic =>
-      have hGe3 : ¬(idx.toNat < 3) := by bv_omega
+      have hGe3 : ¬(idx.toNat < 3) := by wnf_omega
       refine ⟨?_, hm'⟩
       unfold cipherKeyLenRef
       unfold cipherLookupIdx at hIdx
@@ -882,20 +874,19 @@ theorem c0_hkdf_label_byte_wp (Γ : Env) (X : XPost)
         else 0#8) ∧
         (bytes tblAddr tblBs ⋆ bytes poolAddr poolBs ⋆ R) m') X := by
   dsimp only [Func.wp, c0_hkdf_label_byte_body]
-  have hmTbl : (bytes tblAddr tblBs ⋆ (bytes poolAddr poolBs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+  have hmTbl : (bytes tblAddr tblBs ⋆ (bytes poolAddr poolBs ⋆ R)) m := by fperm hm
   sym =>
   fsteps
   ftactic =>
     refine HkdfLabels.load_label_off_wp hwf hmTbl idx.toNat hIdx ?_ ?_
-    · dsimp only [Arg.val]; bv_omega
+    · dsimp only [Arg.val]; wnf_omega
   fsteps
   ftactic =>
     refine HkdfLabels.load_label_len_wp hwf hmTbl idx.toNat hIdx ?_ ?_
-    · dsimp only [Arg.val]; bv_omega
+    · dsimp only [Arg.val]; wnf_omega
   fsteps
   · ftactic =>
-      have hChLt : chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat := by bv_omega
+      have hChLt : chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat := by wnf_omega
       have hPoolLen : poolBs.length = HkdfLabels.poolByteLen := by
         rw [hPool]; exact HkdfLabels.poolBytes_length
       have hPoolVal : HkdfLabels.poolByteLen = 33 := rfl
@@ -906,22 +897,20 @@ theorem c0_hkdf_label_byte_wp (Γ : Env) (X : XPost)
           (HkdfLabels.field_label_off idx.toNat + chIdx).toNat =
             (HkdfLabels.field_label_off idx.toNat).toNat + chIdx.toNat := by
         rw [BitVec.toNat_add, Nat.mod_eq_of_lt hSumLt32]
-      have hmPool : (bytes poolAddr poolBs ⋆ (bytes tblAddr tblBs ⋆ R)) m :=
-        sep_cast hm (by ac_rfl)
       have hLoad := loadVal_bytes_u8_u32
         (base := poolAddr) (i := HkdfLabels.field_label_off idx.toNat + chIdx)
         (by rw [hAddToNat, hPoolLen]; omega)
         (by rw [hPoolLen]; decide)
-        hmPool
+        (show (bytes poolAddr poolBs ⋆ (bytes tblAddr tblBs ⋆ R)) m by fperm hm)
       rw [wp_load]
       refine ⟨_, hLoad, ?_⟩
     fsteps
     tactic =>
-      have hChLt : chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat := by bv_omega
+      have hChLt : chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat := by wnf_omega
       refine ⟨?_, hm⟩
       simp [hChLt, hPool, hAddToNat]
   · tactic =>
-      have hChGe : ¬(chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat) := by bv_omega
+      have hChGe : ¬(chIdx.toNat < (HkdfLabels.field_label_len idx.toNat).toNat) := by wnf_omega
       refine ⟨?_, hm⟩
       simp [hChGe]
 

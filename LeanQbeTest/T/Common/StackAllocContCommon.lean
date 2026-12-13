@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.FrameCalc.HeadRules
 import LeanQbe.T.Logic.FrameCalc.Std.Cell
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared Arch-Free SA-1 `Expr.stackalloc` Test Module & `FrameCalc` WP Proofs
@@ -141,41 +142,26 @@ private theorem bytes_to_two_cells {p : BitVec 64} {bs : List UInt8} {R : Mem 64
       (cell64 (p + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bs.drop 8))) ⋆ R)) m := by
   have ht : (bs.take 8).length = 8 := by simp [hlen]
   have hd : (bs.drop 8).length = 8 := by simp [hlen]
-  have h1 : bs = bs.take 8 ++ bs.drop 8 := (List.take_append_drop 8 bs).symm
-  have hsp : (R ⋆ (bytes p (bs.take 8) ⋆ bytes (p + 8#64) (bs.drop 8))) m := by
-    refine Std.ExtHashMap.sep_mono (fun _ h => h) (fun m' hb => ?_) hm
-    rw [h1] at hb
-    have hsplit := LeanQbe.T.FC.bytes_append_split p (bs.take 8) (bs.drop 8) 8 ht
-      (by simp [hlen])
-    rwa [hsplit] at hb
-  have hcells : (R ⋆ (cell64 p (BitVec.ofInt 64 (Int.ofBytes (bs.take 8))) ⋆
-      cell64 (p + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bs.drop 8))))) m :=
-    Std.ExtHashMap.sep_mono (fun _ h => h)
-      (fun _ => Std.ExtHashMap.sep_mono
-        (fun _ hb => LeanQbe.T.FC.cell64_of_bytes p (bs.take 8) ht _ hb)
-        (fun _ hb => LeanQbe.T.FC.cell64_of_bytes (p + 8#64) (bs.drop 8) hd _ hb)) hsp
-  exact sep_cast hcells (by ac_rfl)
+  have hsplit : bytes p bs = (bytes p (bs.take 8) ⋆ bytes (p + 8#64) (bs.drop 8)) := by
+    conv => lhs; rw [← List.take_append_drop 8 bs]
+    exact LeanQbe.T.FC.bytes_append_split p (bs.take 8) (bs.drop 8) 8 ht (by simp [hlen])
+  rw [hsplit] at hm
+  sep_frame hm using [LeanQbe.T.FC.cell64_of_bytes p (bs.take 8) ht,
+    LeanQbe.T.FC.cell64_of_bytes (p + 8#64) (bs.drop 8) hd]
 
 private theorem two_cells_to_bytes_sep {p v0 v1 : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (cell64 p v0 ⋆ (cell64 (p + 8#64) v1 ⋆ R)) m) :
     (bytes p (Int.toBytes 8 v0.toInt ++ Int.toBytes 8 v1.toInt) ⋆ R) m := by
-  have hm1 : ((bytes p (Int.toBytes 8 v0.toInt) ⋆
-      bytes (p + 8#64) (Int.toBytes 8 v1.toInt)) ⋆ R) m :=
-    sep_cast hm (by unfold cell64; ac_rfl)
-  refine Std.ExtHashMap.sep_mono (fun m' hb => ?_) (fun _ h => h) hm1
   have hlen0 : (Int.toBytes 8 v0.toInt).length = 8 := Int.toBytes_length 8 v0.toInt
   have hlen1 : (Int.toBytes 8 v1.toInt).length = 8 := Int.toBytes_length 8 v1.toInt
   have hsplit := LeanQbe.T.FC.bytes_append_split p (Int.toBytes 8 v0.toInt)
     (Int.toBytes 8 v1.toInt) 8 hlen0 (by simp [hlen0, hlen1])
-  rwa [hsplit]
+  rw [hsplit]; fperm [cell64, bytes] hm
 
 private theorem bytes_to_one_cell {p : BitVec 64} {bs : List UInt8} {R : Mem 64 → Prop}
     {m : Mem 64} (hlen : bs.length = 8) (hm : (R ⋆ bytes p bs) m) :
     (cell64 p (BitVec.ofInt 64 (Int.ofBytes bs)) ⋆ R) m := by
-  have h1 : (R ⋆ cell64 p (BitVec.ofInt 64 (Int.ofBytes bs))) m :=
-    Std.ExtHashMap.sep_mono (fun _ h => h)
-      (fun _ hb => LeanQbe.T.FC.cell64_of_bytes p bs hlen _ hb) hm
-  exact sep_cast h1 (by ac_rfl)
+  sep_frame hm using [LeanQbe.T.FC.cell64_of_bytes p bs hlen]
 
 public theorem saLoopSum_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
     (Q : Post [i64]) (X : XPost)
@@ -187,9 +173,9 @@ public theorem saLoopSum_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   have hm0 := bytes_to_two_cells hlen hm_all
   refine head_wp_add rfl rfl ?_
   refine head_wp_store rfl rfl (store_cell64 x hm0) fun m1 hm1 => ?_
-  have hm1' : (cell64 (p + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bs.drop 8))) ⋆
-      (cell64 p x ⋆ Eq m)) m1 := sep_cast hm1 (by ac_rfl)
-  refine head_wp_store rfl rfl (store_cell64 0#64 hm1') fun m2 hm2 => ?_
+  refine head_wp_store rfl rfl (store_cell64 0#64
+    (show (cell64 (p + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bs.drop 8))) ⋆
+      (cell64 p x ⋆ Eq m)) m1 by dsimp only [Arg.val] at hm1; fperm hm1)) fun m2 hm2 => ?_
   let inv : Nat → Tup Val [i64] → Mem 64 → Prop := fun rem (i, ()) m_lp =>
     rem = 4 - i.toNat ∧ i.toNat ≤ 4 ∧
     ∃ cur acc : BitVec 64,
@@ -203,7 +189,7 @@ public theorem saLoopSum_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
       (cell64 p cur ⋆ (cell64 (p + 8#64) acc ⋆ Eq m)) m_lp
   refine wp_loop_group inv ?_
     (fun J hJ => hJ 4 (0#64, ()) m2 ⟨rfl, by decide, x, 0#64, by simp, rfl, by
-      dsimp only [Arg.val] at hm2; exact sep_cast hm2 (by ac_rfl)⟩)
+      dsimp only [Arg.val] at hm2; fperm hm2⟩)
   intro J k ⟨i, ⟨⟩⟩ m_lp hJ ⟨hrem, hle, cur, acc, hcur, hacc, hm_lp⟩
   dsimp only [Blocks.get_here]
   refine head_wp_cmp_ult rfl rfl ?_
@@ -211,21 +197,19 @@ public theorem saLoopSum_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   · have hltNat : i.toNat < 4 := by
       simpa using BitVec.ult_iff_toNat_lt.mp hlt
     refine head_wp_load rfl (loadVal_cell64 hm_lp) ?_
-    have hm_acc : (cell64 (p + 8#64) acc ⋆ (cell64 p cur ⋆ Eq m)) m_lp :=
-      sep_cast hm_lp (by ac_rfl)
-    refine head_wp_load rfl (loadVal_cell64 hm_acc) ?_
+    refine head_wp_load rfl (loadVal_cell64 (a := p + 8#64) (v := acc) (by fperm hm_lp)) ?_
     refine head_wp_add rfl rfl ?_
     refine head_wp_add rfl rfl ?_
     refine head_wp_add rfl rfl ?_
     refine head_wp_store rfl rfl (store_cell64 (cur + 1#64) hm_lp) fun m_s1 hm_s1 => ?_
-    have hm_s1' : (cell64 (p + 8#64) acc ⋆ (cell64 p (cur + 1#64) ⋆ Eq m)) m_s1 := by
-      dsimp only [Arg.val] at hm_s1; exact sep_cast hm_s1 (by ac_rfl)
-    refine head_wp_store rfl rfl (store_cell64 (acc + cur) hm_s1') fun m_s2 hm_s2 => ?_
+    refine head_wp_store rfl rfl (store_cell64 (acc + cur)
+      (show (cell64 (p + 8#64) acc ⋆ (cell64 p (cur + 1#64) ⋆ Eq m)) m_s1 by
+        dsimp only [Arg.val] at hm_s1; fperm hm_s1)) fun m_s2 hm_s2 => ?_
     have hi1_nat : (i + 1#64).toNat = i.toNat + 1 := by
       rw [BitVec.toNat_add]; simp; omega
     refine hJ (4 - (i.toNat + 1)) (i + 1#64, ()) m_s2 (by omega) ⟨by rw [hi1_nat], by omega,
       cur + 1#64, acc + cur, by rw [hcur, BitVec.add_assoc], ?_, by
-        dsimp only [Arg.val] at hm_s2; exact sep_cast hm_s2 (by ac_rfl)⟩
+        dsimp only [Arg.val] at hm_s2; fperm hm_s2⟩
     rw [hi1_nat, hacc, hcur]
     have hi_eq : i = BitVec.ofNat 64 i.toNat := by simp
     match hi : i.toNat with
@@ -240,9 +224,7 @@ public theorem saLoopSum_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
         have ht : i.ult 4#64 = true := BitVec.ult_iff_toNat_lt.mpr (by simpa using h)
         dsimp only [Arg.val] at hge; rw [ht] at hge; cases hge
       omega
-    have hm_acc : (cell64 (p + 8#64) acc ⋆ (cell64 p cur ⋆ Eq m)) m_lp :=
-      sep_cast hm_lp (by ac_rfl)
-    refine head_wp_load rfl (loadVal_cell64 hm_acc) ?_
+    refine head_wp_load rfl (loadVal_cell64 (a := p + 8#64) (v := acc) (by fperm hm_lp)) ?_
     refine hdone (acc, ()) m_lp ?_
     have hmemB := two_cells_to_bytes_sep hm_lp
     refine reclaim_stackalloc_of_framed hmemB
@@ -266,15 +248,14 @@ public theorem saNested_wp (Γ : Env) (x : BitVec 64) (m : Mem 64)
   have hmI0 := bytes_to_two_cells hlenI hmI
   refine head_wp_add rfl rfl ?_
   refine head_wp_store rfl rfl (store_cell64 10#64 hmI0) fun mI1 hmI1 => ?_
-  have hmI1' : (cell64 (pI + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bsI.drop 8))) ⋆
-      (cell64 pI 10#64 ⋆ Eq mO1)) mI1 := sep_cast hmI1 (by ac_rfl)
-  refine head_wp_store rfl rfl (store_cell64 20#64 hmI1') fun mI2 hmI2 => ?_
+  refine head_wp_store rfl rfl (store_cell64 20#64
+    (show (cell64 (pI + 8#64) (BitVec.ofInt 64 (Int.ofBytes (bsI.drop 8))) ⋆
+      (cell64 pI 10#64 ⋆ Eq mO1)) mI1 by
+        dsimp only [Arg.val] at hmI1; fperm hmI1)) fun mI2 hmI2 => ?_
   have hmI2a : (cell64 pI 10#64 ⋆ (cell64 (pI + 8#64) 20#64 ⋆ Eq mO1)) mI2 := by
-    dsimp only [Arg.val] at hmI2; exact sep_cast hmI2 (by ac_rfl)
+    dsimp only [Arg.val] at hmI2; fperm hmI2
   refine head_wp_load rfl (loadVal_cell64 hmI2a) ?_
-  have hmI2b : (cell64 (pI + 8#64) 20#64 ⋆ (cell64 pI 10#64 ⋆ Eq mO1)) mI2 :=
-    sep_cast hmI2a (by ac_rfl)
-  refine head_wp_load rfl (loadVal_cell64 hmI2b) ?_
+  refine head_wp_load rfl (loadVal_cell64 (a := pI + 8#64) (v := 20#64) (by fperm hmI2a)) ?_
   refine head_wp_add rfl rfl ?_
   refine hdoneI (10#64 + 20#64, ()) mI2 ?_
   refine reclaim_stackalloc_of_framed (two_cells_to_bytes_sep hmI2a)

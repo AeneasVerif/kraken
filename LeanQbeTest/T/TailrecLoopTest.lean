@@ -3,6 +3,7 @@ module
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.WnfSyntax
 meta import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Frontend.C0
 import LeanQbe.T.Native.Std3Guard
@@ -144,20 +145,16 @@ theorem memcpy_correct (Γ : Env) (X : XPost) (dst src n : BitVec 64)
   · -- Entry: initial ghost `(d, s, R)` at `i = 0`
     fsteps
     tactic =>
-      have hd0 : dst + (0 : BitVec 64) = dst := by bv_omega
-      have hs0 : src + (0 : BitVec 64) = src := by bv_omega
-      refine ⟨(d, s, R), ?_, ?_⟩
-      · refine ⟨by simp [hd], hs.trans hd.symm, ?_⟩
-        rw [hd0, hs0]; exact hm
-      · intro _ mf hmf
-        rw [hd0, hs0] at hmf; exact hmf
+      refine ⟨(d, s, R), ⟨by simp [hd], hs.trans hd.symm, ?_⟩, fun _ mf hmf => ?_⟩
+      · simpa only [show (0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero] using hm
+      · simpa only [show (0 : BitVec 64) = 0#64 from rfl, BitVec.add_zero] using hmf
   · -- Body: `fsteps` steps the load, store, increment, and back-edge/exit automatically!
     fsteps
     · -- Back-edge (`i < n`): peel head bytes `d0 :: ds`, `b0 :: bs` and absorb into `F'`
       tactic =>
         rename_i hc ld m' pk pk_h hpk hm'
         cases dRem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hlen; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hlen; wnf_omega
         | cons d0 ds =>
           cases sRem with
           | nil => simp only [List.length_nil, List.length_cons] at hslen; omega
@@ -171,11 +168,11 @@ theorem memcpy_correct (Γ : Env) (X : XPost) (dst src n : BitVec 64)
                 List.drop_zero, byte_u8_roundtrip, List.singleton_append]
             rw [hpk_eq, bytes_cons_sep (dst + i) b0 ds hfit_d,
                 bytes_cons_sep (src + i) b0 bs hfit_s] at hm'
-            have hdst_add : dst + (i + 1) = dst + i + 1#64 := by bv_omega
-            have hsrc_add : src + (i + 1) = src + i + 1#64 := by bv_omega
+            have hdst_add : dst + (i + 1) = dst + i + 1#64 := (BitVec.add_assoc dst i 1#64).symm
+            have hsrc_add : src + (i + 1) = src + i + 1#64 := (BitVec.add_assoc src i 1#64).symm
             refine ⟨(ds, bs, bytes (dst + i) [b0] ⋆ bytes (src + i) [b0] ⋆ F), ?_, ?_, ?_⟩
             · dsimp only
-              refine ⟨by bv_omega, by omega, ?_⟩
+              refine ⟨by wnf_omega, by omega, ?_⟩
               rw [hdst_add, hsrc_add]; framecalc
             · dsimp only; simp only [List.length_cons]; omega
             · intro _ mf hmf
@@ -186,7 +183,7 @@ theorem memcpy_correct (Γ : Env) (X : XPost) (dst src n : BitVec 64)
               framecalc
     · -- Exit (`i ≥ n`): `dRem = []` and `sRem = []`
       tactic =>
-        have hd0 : dRem.length = 0 := by bv_omega
+        have hd0 : dRem.length = 0 := by wnf_omega
         have hs0 : sRem.length = 0 := by omega
         obtain rfl := List.eq_nil_of_length_eq_zero hd0
         obtain rfl := List.eq_nil_of_length_eq_zero hs0
@@ -241,18 +238,15 @@ theorem scan_break_correct (Γ : Env) (X : XPost) (a n target : BitVec 64)
   · -- Entry: initial ghost `(xs, R)` at `i = 0`
     fsteps
     tactic =>
-      have ha0 : a + (0 : BitVec 64) * 8#64 = a := by bv_omega
-      refine ⟨(xs, R), ?_, ?_⟩
-      · refine ⟨by simp [hlen], ?_⟩
-        rw [ha0]; exact hm
-      · intro (ib, fb, ()) mb hmb
-        rw [ha0] at hmb; exact hmb
+      have ha0 : a + (0 : BitVec 64) * 8#64 = a := by simp
+      refine ⟨(xs, R), ⟨by simp [hlen], by rwa [ha0]⟩,
+        fun (ib, fb, ()) mb hmb => by rwa [ha0] at hmb⟩
   · -- Body: `fsteps` loads `a[i]` automatically and branches into break / recurse / exit!
     fsteps
     · -- `a[i] == target` → `break`!
       tactic =>
         cases rem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; wnf_omega
         | cons x rest =>
           have hx : (x == target) = true := by
             simp only [beq_iff_eq]; simpa using hc
@@ -262,16 +256,16 @@ theorem scan_break_correct (Γ : Env) (X : XPost) (a n target : BitVec 64)
     · -- `a[i] ≠ target` → back-edge with `(rest, cell64 (a + i * 8#64) x ⋆ F)`
       tactic =>
         cases rem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; wnf_omega
         | cons x rest =>
           simp only [List.length_cons] at hrem
-          have haddr : a + (i + 1) * 8#64 = a + i * 8#64 + 8#64 := by bv_omega
+          have haddr : a + (i + 1) * 8#64 = a + i * 8#64 + 8#64 := by wnf_omega
           have hxne : (x == target) = false := by
             simp only [beq_eq_false_iff_ne]; simpa using hc
           rw [array64_cons_sep] at hm
           refine ⟨(rest, cell64 (a + i * 8#64) x ⋆ F), ?_, ?_, ?_⟩
           · dsimp only
-            refine ⟨by bv_omega, ?_⟩
+            refine ⟨by wnf_omega, ?_⟩
             rw [haddr]; framecalc
           · dsimp only; simp only [List.length_cons]; omega
           · intro (ib, fb, ()) mb ⟨hspec, hmem⟩
@@ -285,7 +279,7 @@ theorem scan_break_correct (Γ : Env) (X : XPost) (a n target : BitVec 64)
               framecalc
     · -- `i ≥ n` → `rem = []`, exit to `@brk`
       tactic =>
-        have hr0 : rem.length = 0 := by bv_omega
+        have hr0 : rem.length = 0 := by wnf_omega
         obtain rfl := List.eq_nil_of_length_eq_zero hr0
         exact ⟨by simp [scanSpec], hm⟩
   · -- After `@brk`: dispatch on `found != 0`
@@ -335,27 +329,22 @@ theorem scan_break_ret_correct (Γ : Env) (X : XPost) (a n target stopVal : BitV
   · -- Entry
     fsteps
     tactic =>
-      have ha0 : a + (0 : BitVec 64) * 8#64 = a := by bv_omega
-      refine ⟨(xs, R), ?_, ?_, ?_⟩
-      · refine ⟨by simp [hlen], ?_⟩
-        rw [ha0]; exact hm
-      · intro (ib, fb, ()) mb hmb
-        rw [ha0] at hmb; exact hmb
-      · intro r mf hmf
-        rw [ha0] at hmf; exact hmf
+      have ha0 : a + (0 : BitVec 64) * 8#64 = a := by simp
+      refine ⟨(xs, R), ⟨by simp [hlen], by rwa [ha0]⟩,
+        fun (ib, fb, ()) mb hmb => by rwa [ha0] at hmb, fun r mf hmf => by rwa [ha0] at hmf⟩
   · -- Body: `fsteps` steps load and all 4 branches automatically!
     fsteps
     · -- Early `return`: `x == stopVal`
       tactic =>
         cases rem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; wnf_omega
         | cons x rest =>
           have hx : (x == stopVal) = true := by simp only [beq_iff_eq]; simpa using hc
           exact ⟨by simp [scanRetSpec, hx], hm⟩
     · -- `break`: `x != stopVal` and `x == target`
       tactic =>
         cases rem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; wnf_omega
         | cons x rest =>
           have hxs : (x == stopVal) = false := by
             simp only [beq_eq_false_iff_ne]
@@ -366,10 +355,10 @@ theorem scan_break_ret_correct (Γ : Env) (X : XPost) (a n target stopVal : BitV
     · -- Back-edge: `x != stopVal` and `x != target`
       tactic =>
         cases rem with
-        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; bv_omega
+        | nil => simp only [List.length_nil, Nat.add_zero] at hrem; wnf_omega
         | cons x rest =>
           simp only [List.length_cons] at hrem
-          have haddr : a + (i + 1) * 8#64 = a + i * 8#64 + 8#64 := by bv_omega
+          have haddr : a + (i + 1) * 8#64 = a + i * 8#64 + 8#64 := by wnf_omega
           have hxs : (x == stopVal) = false := by
             simp only [beq_eq_false_iff_ne]
             have hne : ¬(x :: rest)[0 / 8] = stopVal := by assumption
@@ -377,28 +366,23 @@ theorem scan_break_ret_correct (Γ : Env) (X : XPost) (a n target stopVal : BitV
           have hxt : (x == target) = false := by
             simp only [beq_eq_false_iff_ne]; simpa using hc
           rw [array64_cons_sep] at hm
+          have hi1 : i + (1 : BitVec 64) = i + 1#64 := rfl
           refine ⟨(rest, cell64 (a + i * 8#64) x ⋆ F), ?_, ?_, ?_, ?_⟩
           · dsimp only
-            refine ⟨by bv_omega, ?_⟩
+            refine ⟨by wnf_omega, ?_⟩
             rw [haddr]; framecalc
           · dsimp only; simp only [List.length_cons]; omega
           · intro (ib, fb, ()) mb ⟨hspec, hmem⟩
             dsimp only at hspec hmem ⊢
-            refine ⟨?_, ?_⟩
-            · have hi1 : i + (1 : BitVec 64) = i + 1#64 := rfl
-              rw [hi1] at hspec
-              simpa only [scanRetSpec, hxs, hxt, Bool.false_eq_true, ↓reduceIte] using hspec
-            · rw [haddr] at hmem; rw [array64_cons_sep]; framecalc
+            exact ⟨by rw [hi1] at hspec; simpa only [scanRetSpec, hxs, hxt, Bool.false_eq_true,
+              ↓reduceIte] using hspec, by rw [haddr] at hmem; rw [array64_cons_sep]; framecalc⟩
           · intro r mf ⟨hspec, hmem⟩
             dsimp only at hspec hmem ⊢
-            refine ⟨?_, ?_⟩
-            · have hi1 : i + (1 : BitVec 64) = i + 1#64 := rfl
-              rw [hi1] at hspec
-              simpa only [scanRetSpec, hxs, hxt, Bool.false_eq_true, ↓reduceIte] using hspec
-            · rw [haddr] at hmem; rw [array64_cons_sep]; framecalc
+            exact ⟨by rw [hi1] at hspec; simpa only [scanRetSpec, hxs, hxt, Bool.false_eq_true,
+              ↓reduceIte] using hspec, by rw [haddr] at hmem; rw [array64_cons_sep]; framecalc⟩
     · -- `i ≥ n`: jump to `@brk`
       tactic =>
-        have hr0 : rem.length = 0 := by bv_omega
+        have hr0 : rem.length = 0 := by wnf_omega
         obtain rfl := List.eq_nil_of_length_eq_zero hr0
         exact ⟨by simp [scanRetSpec], hm⟩
   · -- After `@brk`
@@ -438,32 +422,31 @@ theorem weighted_acc_correct (Γ : Env) (X : XPost) (n : BitVec 64) (m : Mem 64)
     decreasing (n.toNat - i.toNat)
   · -- Entry: `(0, 0, 1)`
     fsteps
-    · tactic => exact ⟨by bv_omega, rfl⟩
+    · tactic => exact ⟨by wnf_omega, rfl⟩
     · tactic =>
         intro r mf ⟨hr, hmf⟩
-        have h0 : BitVec.toNat (0 : BitVec 64) = 0 := rfl
-        have h1 : (1 : BitVec 64) = 1#64 := rfl
-        rw [h0, h1, Nat.sub_zero] at hr
-        exact ⟨by bv_omega, hmf⟩
+        rw [show BitVec.toNat (0 : BitVec 64) = 0 from rfl,
+          show (1 : BitVec 64) = 1#64 from rfl, Nat.sub_zero] at hr
+        exact ⟨by wnf_omega, hmf⟩
   · -- Body
     fsteps
     · -- Back-edge: decreasing measure
-      tactic => bv_omega
+      tactic => wnf_omega
     · -- Back-edge: invariant preserved
-      tactic => exact ⟨by bv_omega, rfl⟩
+      tactic => exact ⟨by wnf_omega, rfl⟩
     · -- Back-edge: 1-step relational postcondition update `upd`
       tactic =>
         intro r mf ⟨hr, hmf⟩
-        have hstep : n.toNat - i.toNat = (n.toNat - (i + 1).toNat) + 1 := by bv_omega
+        have hstep : n.toNat - i.toNat = (n.toNat - (i + 1).toNat) + 1 := by wnf_omega
         have h2 : step + (2 : BitVec 64) = step + 2#64 := rfl
         rw [h2] at hr
         rw [hstep, sumStep2, hr]
-        exact ⟨by bv_omega, hmf⟩
+        exact ⟨by wnf_omega, hmf⟩
     · -- Exit (`i ≥ n`): `n - i = 0`, `sumStep2 step 0 = 0`
       tactic =>
-        have h0 : n.toNat - i.toNat = 0 := by bv_omega
+        have h0 : n.toNat - i.toNat = 0 := by wnf_omega
         rw [h0, sumStep2]
-        exact ⟨by bv_omega, rfl⟩
+        exact ⟨by dsimp only; wnf_omega, rfl⟩
 
 /-! ## 4. Multi-Variable Loop with `Prod.Lex` Lexicographic Measure -/
 
@@ -489,7 +472,7 @@ theorem grid_count_lex_correct (Γ : Env) (X : XPost) (rows cols : BitVec 64) (m
     wf (Prod.Lex (· < ·) (· < ·)) (Prod.lex Nat.lt_wfRel Nat.lt_wfRel).wf
   · -- Entry: `(0, 0, 0)`
     fsteps
-    · tactic => exact ⟨by bv_omega, by bv_omega, rfl⟩
+    · tactic => exact ⟨by wnf_omega, by wnf_omega, rfl⟩
     · tactic =>
         intro res mf ⟨hres, hmf⟩
         refine ⟨?_, hmf⟩
@@ -505,37 +488,37 @@ theorem grid_count_lex_correct (Γ : Env) (X : XPost) (rows cols : BitVec 64) (m
           · have : rows.toNat = 0 := by omega
             simp [this]
         rw [hrem0] at hres
-        bv_omega
+        wnf_omega
   · -- Body
     fsteps
     · -- Inner step (`c < cols`): `Prod.Lex.right`
-      tactic => exact Prod.Lex.right _ (by bv_omega)
-    · tactic => exact ⟨hr, by bv_omega, rfl⟩
+      tactic => exact Prod.Lex.right _ (by wnf_omega)
+    · tactic => exact ⟨hr, by wnf_omega, rfl⟩
     · tactic =>
         intro res mf ⟨hres, hmf⟩
         refine ⟨?_, hmf⟩
         have hrem : remCells rows.toNat cols.toNat r.toNat c.toNat =
             1 + remCells rows.toNat cols.toNat r.toNat (c + 1).toNat := by
           unfold remCells
-          have hlt : r.toNat < rows.toNat := by bv_omega
-          have hc1 : (c + 1).toNat = c.toNat + 1 := by bv_omega
+          have hlt : r.toNat < rows.toNat := by wnf_omega
+          have hc1 : (c + 1).toNat = c.toNat + 1 := by wnf_omega
           simp only [hlt, ↓reduceIte, hc1]
-          have hclt : c.toNat < cols.toNat := by bv_omega
+          have hclt : c.toNat < cols.toNat := by wnf_omega
           omega
         rw [hrem, BitVec.ofNat_add, hres]
-        bv_omega
+        wnf_omega
     · -- Row-wrap step (`c ≥ cols`): `c` resets to `0`, `r` increments → `Prod.Lex.left`
-      tactic => exact Prod.Lex.left _ _ (by bv_omega)
-    · tactic => exact ⟨by bv_omega, by bv_omega, rfl⟩
+      tactic => exact Prod.Lex.left _ _ (by wnf_omega)
+    · tactic => exact ⟨by wnf_omega, by wnf_omega, rfl⟩
     · tactic =>
         intro res mf ⟨hres, hmf⟩
         refine ⟨?_, hmf⟩
         have hrem : remCells rows.toNat cols.toNat r.toNat c.toNat =
             remCells rows.toNat cols.toNat (r + 1).toNat 0 := by
           unfold remCells
-          have hlt : r.toNat < rows.toNat := by bv_omega
-          have hceq : c.toNat = cols.toNat := by bv_omega
-          have hr1 : (r + 1).toNat = r.toNat + 1 := by bv_omega
+          have hlt : r.toNat < rows.toNat := by wnf_omega
+          have hceq : c.toNat = cols.toNat := by wnf_omega
+          have hr1 : (r + 1).toNat = r.toNat + 1 := by wnf_omega
           simp only [hlt, ↓reduceIte, hceq, Nat.sub_self, Nat.zero_add, hr1, Nat.sub_zero]
           by_cases hlt' : r.toNat + 1 < rows.toNat
           · simp only [hlt', ↓reduceIte]
@@ -551,10 +534,10 @@ theorem grid_count_lex_correct (Γ : Env) (X : XPost) (rows cols : BitVec 64) (m
       tactic =>
         have hrem : remCells rows.toNat cols.toNat r.toNat c.toNat = 0 := by
           unfold remCells
-          have hnot : ¬r.toNat < rows.toNat := by bv_omega
+          have hnot : ¬r.toNat < rows.toNat := by wnf_omega
           simp [hnot]
         rw [hrem]
-        exact ⟨by bv_omega, rfl⟩
+        exact ⟨by dsimp only; wnf_omega, rfl⟩
 
 /-! ## 5. `floop` Fixed-Postcondition Mode & `wp_loop_tailrec_x` Abnormal Exit -/
 
@@ -576,7 +559,7 @@ theorem memcpy_safe_floop (Γ : Env) (X : XPost) (dst src n : BitVec 64)
     mem (bytes dst d' ⋆ bytes src s ⋆ R)
     decreasing (n.toNat - i.toNat)
   · fsteps
-    tactic => exact ⟨d, rfl, by bv_omega, hm⟩
+    tactic => exact ⟨d, rfl, by wnf_omega, hm⟩
   · fsteps
     · fframe
     · tactic => exact ⟨d', hd', hm⟩
@@ -604,44 +587,29 @@ theorem abnormal_exit_tailrec_x (Γ : Env) (Q : Post []) (X : XPost) (m : Mem 64
       ∃ (hcs : cs = [i64]), cast (congrArg (Tup Val) hcs) vs = (acc + BitVec.ofNat 64 g, ()))
     (· < ·) Nat.lt_wfRel.wf ?_ ?_
   · intro J hJ
-    t_wp_unfold
-    refine hJ (BitVec.ofNat 64 n, 0#64, ()) m ⟨n, ⟨hn, rfl, rfl⟩, fun _ _ h => h, ?_⟩
-    rintro f cs vs mf ⟨rfl, rfl, rfl, hvs⟩
-    simp only [cast_eq] at hvs
-    rw [hvs]
-    simpa only [BitVec.zero_add] using hX
+    sym =>
+      fsteps
+      tactic =>
+        refine ⟨n, ⟨hn, rfl, rfl⟩, fun _ _ h => h, ?_⟩
+        rintro f cs vs mf ⟨rfl, rfl, rfl, hvs⟩
+        simp only [cast_eq] at hvs
+        simpa only [hvs, BitVec.zero_add] using hX
   · intro J g (k, acc, ()) ml ⟨hg, hk, hml⟩ hL
     subst hk; subst hml
-    t_wp_unfold
-    constructor
-    · intro hzero
-      have hg0 : g = 0 := by
-        have h1 := congrArg BitVec.toNat hzero
-        simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hg, Nat.zero_mod] at h1
-        exact h1
-      subst hg0
-      exact ⟨trivial, by simp⟩
-    · intro hnz
-      have hgpos : 0 < g := by
-        cases g with
-        | zero => exact absurd rfl hnz
-        | succ _ => exact Nat.zero_lt_succ _
-      refine hL (BitVec.ofNat 64 g - 1#64, acc + 1#64, ()) ml
-        ⟨g - 1, ?_, by omega, fun _ _ h => h, ?_⟩
-      · refine ⟨by omega, ?_, rfl⟩
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_sub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hg,
-          Nat.mod_eq_of_lt (show g - 1 < 2 ^ 64 by omega)]
-        omega
-      · rintro f cs vs mf ⟨rfl, rfl, rfl, hvs⟩
-        refine ⟨rfl, rfl, rfl, ?_⟩
-        simp only [cast_eq] at hvs ⊢
-        rw [hvs]
-        congr 1
-        apply BitVec.eq_of_toNat_eq
-        simp only [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hg,
-          Nat.mod_eq_of_lt (show g - 1 < 2 ^ 64 by omega)]
-        omega
+    sym =>
+      fsteps
+      · tactic =>
+          have hg0 : g = 0 := by wnf_omega
+          subst hg0
+          exact ⟨rfl, rfl, rfl, by simp⟩
+      · tactic =>
+          have hgpos : 0 < g := by wnf_omega
+          refine ⟨g - 1, ⟨by omega, by wnf_omega, rfl⟩, by omega, fun _ _ h => h, ?_⟩
+          rintro f cs vs mf ⟨rfl, rfl, rfl, hvs⟩
+          refine ⟨rfl, rfl, rfl, ?_⟩
+          simp only [cast_eq] at hvs ⊢
+          rw [hvs]
+          exact congrArg (·, ()) (by wnf_omega)
 
 /-! ## 6. Negative Diagnostic Tests (`#guard_msgs`) -/
 
