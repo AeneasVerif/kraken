@@ -35,11 +35,11 @@ Specifies:
      `lkRoNatToU64Spec`, `lkRoNatEqSpec`, `lkRoStringEqSpec`, `lkRoTopSentinelRemSpec`,
      `lkRoSizedBytesLenSpec`, `lkRoSizedBytesCopySpec`.
    - Plus `lkRoNameHashSpec`, `lkRoExprDataSpec`, `lkRoExprIsGroundSpec`, `lkRoExtractNatLitSpec`.
-3. **Pure `NON_GROUND_MASK` & `EnvPinned` Tamper-Rejection Model**:
+3. **Pure `NON_GROUND_MASK` Equivalence**:
    - Exact bit-field decomposition of `LK_EXPR_NON_GROUND_MASK = 0xFFFFFF0000000000#64`.
-   - Pure `HookConstInfo` / `HookPinKind` / `HookEnvModel` capturing `ConstMap` lookup order,
-     unforced `Thunk` fail-closed semantics, `EvalFuelFree.fuelAcc` `thmInfo`-or-safe-`axStubInfo`
-     pinning, and strict `.value` + `.type` + metadata pinning.
+   - Live `EnvPinned` model (`RoConstInfoVal`, `RoHintsVal`, `RoEnvModel`, `roEnvFindPure`,
+     `roCheckPinEntryPure`, `roVerifyEnvPinnedPure`) lives in `SpecEnv.lean`, coupled directly to
+     the C0 `WP` proofs (`ProofsEnvVerify.lean`, `ProofsDispatch.lean`).
 -/
 
 set_option autoImplicit false
@@ -415,126 +415,6 @@ def lkRoExtractNatLitSpec : Spec [i64, i64] [i32] :=
       hdrTag eHdr = 9#32 ∧ hdrTag lHdr = 0#32 ∧
       (Eq m_ro ⋆ cell64 outPtr old ⋆ R) m ∧
       ∀ m', (Eq m_ro ⋆ cell64 outPtr natObj ⋆ R) m' → Q (1#32, ()) m')
-
-/-! ## 4. Pure `EnvPinned` Tamper-Rejection Model & `Kernel_accel ⊆ Kernel_0` -/
-
-/-- Pure model of a `ConstantVal` header (`name`, `levelParams`, `type`). -/
-structure HookConstVal where
-  name : String
-  levelParams : List String
-  typeHash : Nat
-  deriving DecidableEq
-
-/-- Pure model of a `RecursorRule` (`ctor`, `nfields`, `rhs`). -/
-structure HookRecRule where
-  ctor : String
-  nfields : Nat
-  rhsHash : Nat
-  deriving DecidableEq
-
-/-- Pure model of Lean `4.37.0` `DefinitionSafety` (`unsafe=0, safe=1, partial=2`). -/
-inductive HookDefSafety where
-  | unsafe_
-  | safe
-  | partial_
-  deriving DecidableEq
-
-/-- Pure model of Lean `4.37.0` `ConstantInfo` constructors (`0..7`). -/
-inductive HookConstInfo where
-  | axStubInfo (cval : HookConstVal) (isUnsafe : Bool)
-  | defnInfo (cval : HookConstVal) (valHash : Nat) (safety : HookDefSafety) (all : List String)
-  | thmInfo (cval : HookConstVal) (valHash : Nat) (all : List String)
-  | opaqueInfo (cval : HookConstVal) (isUnsafe : Bool)
-  | quotInfo (cval : HookConstVal)
-  | inductInfo (cval : HookConstVal) (numParams numIndices numNested : Nat)
-      (all ctors : List String) (isRec isUnsafe isRefl : Bool)
-  | ctorInfo (cval : HookConstVal) (induct : String) (cidx numParams numFields : Nat)
-      (isUnsafe : Bool)
-  | recInfo (cval : HookConstVal) (all : List String)
-      (numParams numIndices numMotives numMinors : Nat)
-      (rules : List HookRecRule) (k isUnsafe : Bool)
-  deriving DecidableEq
-
-/-- Pin policy matching `LK_PIN_KIND_*` (`0..4`). -/
-inductive HookPinKind where
-  | thmOrStub
-  | defn
-  | induct
-  | ctor
-  | rec_
-  deriving DecidableEq
-
-/-- One `EnvPinned` table entry. -/
-structure HookPinSpec where
-  name : String
-  expected : HookConstInfo
-  kind : HookPinKind
-  deriving DecidableEq
-
-/-- Pure model of `ImportedTree` read-only lookup (`unforcedThunk` fails closed to `none`). -/
-inductive HookImportedResult where
-  | found (ci : HookConstInfo)
-  | missing
-  | unforcedThunk
-  deriving DecidableEq
-
-/-- Pure model of `Kernel.Environment` (`localMap` overrides `importedLookup`). -/
-structure HookEnvModel where
-  localMap : String → Option HookConstInfo
-  importedLookup : String → HookImportedResult
-
-/-- Exact read-only lookup model: local `PHashMap` FIRST, then imported `ImportedTree`
-(failing closed to `none` on unforced `Thunk`). -/
-def hookEnvFindPure (env : HookEnvModel) (name : String) : Option HookConstInfo :=
-  match env.localMap name with
-  | some ci => some ci
-  | none =>
-    match env.importedLookup name with
-    | .found ci => some ci
-    | .missing => none
-    | .unforcedThunk => none
-
-/-- Exact `EnvPinned` entry predicate matching `lk_ro_check_pin_entry`. -/
-def checkPinEntryPure (got exp : HookConstInfo) (kind : HookPinKind) : Bool :=
-  match kind with
-  | .thmOrStub =>
-    match got, exp with
-    | .thmInfo gcv _ _, .thmInfo ecv _ _ => gcv == ecv
-    | .axStubInfo gcv false, .thmInfo ecv _ _ => gcv == ecv
-    | .thmInfo gcv _ _, .axStubInfo ecv false => gcv == ecv
-    | .axStubInfo gcv false, .axStubInfo ecv false => gcv == ecv
-    | _, _ => false
-  | .defn =>
-    match got, exp with
-    | .defnInfo gcv gv .safe gall, .defnInfo ecv ev .safe eall =>
-      gcv == ecv && gv == ev && gall == eall
-    | _, _ => false
-  | .induct =>
-    match got, exp with
-    | .inductInfo gcv gp gi gn gall gct grec false grefl,
-      .inductInfo ecv ep ei en eall ect erec false erefl =>
-      gcv == ecv && gp == ep && gi == ei && gn == en &&
-      gall == eall && gct == ect && grec == erec && grefl == erefl
-    | _, _ => false
-  | .ctor =>
-    match got, exp with
-    | .ctorInfo gcv gind gcidx gp gf false, .ctorInfo ecv eind ecidx ep ef false =>
-      gcv == ecv && gind == eind && gcidx == ecidx && gp == ep && gf == ef
-    | _, _ => false
-  | .rec_ =>
-    match got, exp with
-    | .recInfo gcv gall gp gi gm gmin gr gk false,
-      .recInfo ecv eall ep ei em emin er ek false =>
-      gcv == ecv && gall == eall && gp == ep && gi == ei &&
-      gm == em && gmin == emin && gr == er && gk == ek
-    | _, _ => false
-
-/-- Whole-table `EnvPinned` check matching `lk_ro_verify_env_pinned`. -/
-def verifyEnvPinnedPure (env : HookEnvModel) (table : List HookPinSpec) : Bool :=
-  table.all fun entry =>
-    match hookEnvFindPure env entry.name with
-    | none => false
-    | some got => checkPinEntryPure got entry.expected entry.kind
 
 end
 
