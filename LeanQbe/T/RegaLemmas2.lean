@@ -4,6 +4,8 @@ public import LeanQbe.T.RegaLemmas1
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.RegaProofKit
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `RegaLemmas` Part 2: ABI Frame Code (`call`/`ret`/`exit`/entry), `FnPost`, and `Hyps`
@@ -66,15 +68,6 @@ private theorem eight_eq : (8 : BitVec 64) = BitVec.ofNat 64 8 := rfl
 private theorem add_ofNat_8 (x : BitVec 64) (i : Nat) :
     x + BitVec.ofNat 64 (8 * i) + 8 = x + BitVec.ofNat 64 (8 * (i + 1)) := by
   rw [BitVec.add_assoc, eight_eq, ← BitVec.ofNat_add, Nat.mul_succ]
-private theorem array64_region : ∀ {a : BitVec 64} {xs : List (BitVec 64)} {f : Mem 64},
-    8 * xs.length ≤ 2 ^ 64 → array64 a xs f → region a (8 * xs.length) f
-  | _, [], _, _, h => by rw [List.length_nil, Nat.mul_zero, region_zero]; exact h
-  | a, x :: xs, f, hl, h => by
-    simp only [List.length_cons] at hl ⊢
-    rw [Nat.mul_succ, Nat.add_comm, region_split (by omega)]
-    rw [array64_cons, eight_eq] at h
-    exact sep_mono (fun _ hc => ⟨_, Int.toBytes_length 8 _, hc.symm⟩)
-      (sep_mono_r (fun _ => array64_region (by omega)) h)
 private theorem region_cell64 {a : BitVec 64} {f : Mem 64} (h : region a 8 f) :
     ∃ v, cell64 a v f := by
   obtain ⟨bs, hl, rfl⟩ := h
@@ -179,9 +172,8 @@ private theorem slots_region {σ : List (BitVec 64)} (hσ : σ.length = hints.ns
   have hle := hints_nslots_le_frameLocalSlots hints
   rw [slots_split hb, localSlots_split (by omega)]
   refine sep_mono (fun _ h => sep_mono (fun _ h' => ?_) h) (sep_mono_r (fun _ h => ?_) h)
-  · rw [← hσ]; exact array64_region (by omega) h'
-  · have := array64_region (by simp; omega) h
-    simpa using this
+  · rw [← hσ]; exact array64_toRegion _ _ _ (by omega) h'
+  · simpa using array64_toRegion _ _ _ (by simp; omega) h
 
 end MemH
 
@@ -567,14 +559,12 @@ private theorem saveCsList_ok {post : T.mach.State → Prop} :
   | i, r :: rs, k, s, G, hc, hsp, hlen, hns, hmem, kont => by
     have hc' : (T.frame.slotSt i r ++ saveCsList T.toIsa (i + 1) rs).IsInfixAt
         (T.mach.prog host) k := hc
-    have hmem1 : T.mach.mem s =⋆
-        region (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) 8 ⋆
-        (region (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * (i + 1))) (8 * rs.length) ⋆
-          G) := by
-      have e : 8 * (r :: rs).length = 8 + 8 * rs.length := by simp; omega
-      rw [e, region_split (by simp at hlen; omega), ← eight_eq, add_ofNat_8] at hmem
-      exact sep_cast hmem (by ac_rfl)
-    refine T.frameSpec.slotSt_spec (hns r List.mem_cons_self) hsp hmem1 hc'.append.1
+    refine T.frameSpec.slotSt_spec (hns r List.mem_cons_self) hsp
+      (G := region (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * (i + 1))) (8 * rs.length) ⋆ G)
+      (by
+        have e : 8 * (r :: rs).length = 8 + 8 * rs.length := by simp; omega
+        rw [e, region_split (by simp at hlen; omega), ← eight_eq, add_ofNat_8] at hmem
+        fperm hmem) hc'.append.1
       fun s1 hm1 hfr1 => ?_
     have hsp1 : T.mach.getGpr s1 T.frame.sp = T.mach.getGpr s T.frame.sp :=
       hfr1.1 _ T.frameSpec.sp_disj.1
@@ -582,33 +572,17 @@ private theorem saveCsList_ok {post : T.mach.State → Prop} :
       (cell64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) (T.mach.getGpr s r) ⋆ G)
       hc'.append.2 (hsp1 ▸ hsp)
       (by simp at hlen; omega) (fun q hq => hns q (List.mem_cons_of_mem _ hq))
-      (by rw [hsp1]; exact sep_cast hm1 (by ac_rfl)) fun s' hk' hv' hm' => ?_
+      (by dsimp only at hm1; rw [hsp1]; fperm hm1) fun s' hk' hv' hm' => ?_
     have hmap : rs.map (T.mach.getGpr s1) = rs.map (T.mach.getGpr s) :=
       List.map_congr_left fun q hq => hfr1.1 q (hns q (List.mem_cons_of_mem _ hq))
     have hk := kont s' (fun q hq => (hk' q hq).trans (hfr1.1 q hq))
       (fun v => (hv' v).trans (hfr1.2.1 v List.not_mem_nil)) (by
         rw [hsp1, hmap] at hm'
-        simp only [List.map_cons, array64_cons]
-        rw [add_ofNat_8]
-        exact sep_cast hm' (by ac_rfl))
+        simp only [List.map_cons, array64_cons, add_ofNat_8]
+        fperm hm')
     rw [show saveCsList T.toIsa i (r :: rs) =
       T.frame.slotSt i r ++ saveCsList T.toIsa (i + 1) rs from rfl] at hk
     simpa only [List.length_append, Nat.add_assoc] using hk
-
-private theorem saveCs_ok {post : T.mach.State → Prop}
-    (i : Nat) (rs : List T.Reg) (k : Nat) (s : T.mach.MData) (G : Mem 64 → Prop)
-    (hc : (saveCs T.toIsa i rs).IsInfixAt (T.mach.prog host) k)
-    (hsp : T.frameSpec.spOk (T.mach.getGpr s T.frame.sp)) (hlen : 8 * i + 8 * rs.length ≤ 2 ^ 64)
-    (hns : ∀ r ∈ rs, r ∉ T.frame.scratch)
-    (hmem : T.mach.mem s =⋆
-      region (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) (8 * rs.length) ⋆ G)
-    (kont : ∀ s', T.mach.KeepsGpr s s' T.frame.scratch →
-      (∀ v, T.mach.getVec s' v = T.mach.getVec s v) →
-      (T.mach.mem s' =⋆ array64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i))
-        (rs.map (T.mach.getGpr s)) ⋆ G) →
-      T.mach.Run host (k + (saveCs T.toIsa i rs).length) s' post) :
-    T.mach.Run host k s post :=
-  saveCsList_ok i rs k s G hc hsp hlen hns hmem kont
 
 private theorem restoreCsList_ok {post : T.mach.State → Prop} {s₀ : T.mach.MData} :
     ∀ (i : Nat) (rs : List T.Reg) (k : Nat) (s : T.mach.MData) (G : Mem 64 → Prop),
@@ -636,17 +610,17 @@ private theorem restoreCsList_ok {post : T.mach.State → Prop} {s₀ : T.mach.M
         (array64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * (i + 1)))
           (rs.map (T.mach.getGpr s₀)) ⋆ G) := by
       simp only [List.map_cons, array64_cons, add_ofNat_8] at hmem
-      exact sep_cast hmem (by ac_rfl)
+      fperm hmem
     refine T.frameSpec.slotLd_spec (cs_not_scratch hrc) hsp hmem1 hc'.append.1
       fun s1 hq1 hfr1 => ?_
     have hsp1 : T.mach.getGpr s1 T.frame.sp = T.mach.getGpr s T.frame.sp :=
       hfr1.1 _ (by simp only [List.mem_cons, not_or]
                    exact ⟨fun e => cs_ne_sp hrc e.symm, T.frameSpec.sp_disj.1⟩)
-    refine restoreCsList_ok (i + 1) rs _ s1
+    refine restoreCsList_ok (s₀ := s₀) (i + 1) rs _ s1
       (cell64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i)) (T.mach.getGpr s₀ r) ⋆ G)
       hc'.append.2 (hsp1 ▸ hsp) hnd'
       (fun q hq => hsub q (List.mem_cons_of_mem _ hq))
-      (by rw [hsp1, hq1.2]; exact sep_cast hmem1 (by ac_rfl)) fun s' hr' hk' hv' hm' => ?_
+      (by rw [hsp1, hq1.2]; fperm hmem1) fun s' hr' hk' hv' hm' => ?_
     have hk := kont s' (fun q hq => by
         rcases List.mem_cons.mp hq with rfl | hq
         · rw [hk' q (by simp only [List.mem_append, not_or]; exact ⟨hrn, cs_not_scratch hrc⟩)]
@@ -660,20 +634,6 @@ private theorem restoreCsList_ok {post : T.mach.State → Prop} {s₀ : T.mach.M
     rw [show restoreCsList T.toIsa i (r :: rs) =
       T.frame.slotLd r i ++ restoreCsList T.toIsa (i + 1) rs from rfl] at hk
     simpa only [List.length_append, Nat.add_assoc] using hk
-
-private theorem restoreCs_ok {post : T.mach.State → Prop} {s₀ : T.mach.MData}
-    (i : Nat) (rs : List T.Reg) (k : Nat) (s : T.mach.MData) (G : Mem 64 → Prop)
-    (hc : (restoreCs T.toIsa i rs).IsInfixAt (T.mach.prog host) k)
-    (hsp : T.frameSpec.spOk (T.mach.getGpr s T.frame.sp)) (hnd : rs.Nodup)
-    (hsub : ∀ r ∈ rs, r ∈ T.frame.calleeSaved)
-    (hmem : T.mach.mem s =⋆ array64 (T.mach.getGpr s T.frame.sp + BitVec.ofNat 64 (8 * i))
-      (rs.map (T.mach.getGpr s₀)) ⋆ G)
-    (kont : ∀ s', (∀ r ∈ rs, T.mach.getGpr s' r = T.mach.getGpr s₀ r) →
-      T.mach.KeepsGpr s s' (rs ++ T.frame.scratch) →
-      (∀ v, T.mach.getVec s' v = T.mach.getVec s v) → T.mach.mem s' = T.mach.mem s →
-      T.mach.Run host (k + (restoreCs T.toIsa i rs).length) s' post) :
-    T.mach.Run host k s post :=
-  restoreCsList_ok i rs k s G hc hsp hnd hsub hmem kont
 
 end AbiH
 
@@ -691,6 +651,22 @@ private theorem abi_not_leave {r : T.Reg} (h : IsAbi T r) :
   simp only [List.mem_append, List.mem_cons, not_or]
   exact ⟨h.not_cs, ⟨h.ne_sp, h.not_ra⟩, h.not_scratch⟩
 
+private theorem frame_close_leave {tables : List CallTable} {ro : RoState}
+    (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
+    (hzl : isZeroLeaf T.toIsa hints E tables = false) {m : Mem 64} {M : Mem 64}
+    (hM : M =⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
+      region (base T hints s₀) (frame T hints) ⋆
+      (Eq m ⋆
+        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf)) :
+    M =⋆ Eq m ⋆ (T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆ Rf) := by
+  have hFn : frame T hints ≤ n := by
+    have := hy.frame_le
+    simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
+  have hn := hy.stack_bound
+  delta Target.Entry
+  rw [below_split hFn (by omega)]
+  fperm hM
+
 private theorem frame_close {tables : List CallTable} {ro : RoState}
     (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
     (hzl : isZeroLeaf T.toIsa hints E tables = false) {m : Mem 64}
@@ -706,45 +682,17 @@ private theorem frame_close {tables : List CallTable} {ro : RoState}
   have hF : frame T hints + T.frame.raBytes ≤ 2 ^ 64 := by
     have := hy.frame_bound
     simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
-  have hFn : frame T hints ≤ n := by
-    have := hy.frame_le
-    simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
-  have hn := hy.stack_bound
-  have h1 : M =⋆ ((array64 (base T hints s₀) σ ⋆ slabRegion T hints s₀) ⋆ csSlots T hints s₀) ⋆
-      region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.totalSlots))
-        (frame T hints - 8 * hints.totalSlots) ⋆
-      (T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Eq m ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf) :=
-    sep_cast hM (by ac_rfl)
-  have h2 := sep_mono (fun _ h => sep_mono (P' := region (base T hints s₀) (8 * hints.totalSlots))
-    (fun _ h => slots_region hσ (by omega) h) h) h1
-  have h2' : M =⋆ region (base T hints s₀) (frame T hints) ⋆
-      (T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Eq m ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf) := by
-    rw [pad_split h8 (by omega)]; exact h2
-  have h3 : M =⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆
-      (Eq m ⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Rf) := by
-    rw [below_split hFn (by omega)]; exact sep_cast h2' (by ac_rfl)
-  delta Target.Entry
-  exact sep_cast h3 (by ac_rfl)
-
-private theorem frame_close_leave {tables : List CallTable} {ro : RoState}
-    (hy : Hyps T host hints E Γ s₀ n nX bound tables ro)
-    (hzl : isZeroLeaf T.toIsa hints E tables = false) {m : Mem 64} {M : Mem 64}
-    (hM : M =⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆
-      region (base T hints s₀) (frame T hints) ⋆
-      (Eq m ⋆
-        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf)) :
-    M =⋆ Eq m ⋆ (T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆ Rf) := by
-  have hFn : frame T hints ≤ n := by
-    have := hy.frame_le
-    simp only [effFrame, hzl, Bool.false_eq_true, ↓reduceIte] at this; exact this
-  have hn := hy.stack_bound
-  have h3 : M =⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆
-      (Eq m ⋆ T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Rf) := by
-    rw [below_split hFn (by omega)]; exact sep_cast hM (by ac_rfl)
-  delta Target.Entry
-  exact sep_cast h3 (by ac_rfl)
+  have h2 := sep_mono
+    (fun _ h => sep_mono (P' := region (base T hints s₀) (8 * hints.totalSlots))
+      (fun _ h => slots_region hσ (by omega) h) h)
+    (by fperm hM :
+      M =⋆ ((array64 (base T hints s₀) σ ⋆ slabRegion T hints s₀) ⋆ csSlots T hints s₀) ⋆
+        region (base T hints s₀ + BitVec.ofNat 64 (8 * hints.totalSlots))
+          (frame T hints - 8 * hints.totalSlots) ⋆
+        (T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra ⋆ Eq m ⋆
+          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf))
+  rw [← pad_split h8 (by omega)] at h2
+  exact frame_close_leave hy hzl (by fperm h2)
 
 /-- `fnRestoreEpilogue`: from the frame invariant to the caller's `Entry` footprint. -/
 private theorem leave_ok {tables : List CallTable} {ro : RoState}
@@ -776,8 +724,7 @@ private theorem leave_ok {tables : List CallTable} {ro : RoState}
     have hm : T.mach.mem s =⋆ Eq m ⋆ (T.Entry (T.mach.getGpr s₀ T.frame.sp) ra n ⋆ Rf) := by
       subst hσnil
       simp only [FrZ, RfTop, array64_nil, frameZ, ↓reduceIte, Nat.sub_zero, emp_sep] at hmem
-      delta Target.Entry
-      exact sep_cast hmem (by ac_rfl)
+      delta Target.Entry; fperm hmem
     have hlen : k + (fnRestoreEpilogue T.toIsa hints E tables).length = k := by
       delta fnRestoreEpilogue; simp only [hzl, ↓reduceIte, List.length_nil, Nat.add_zero]
     rw [← hlen]
@@ -813,29 +760,23 @@ private theorem leave_ok {tables : List CallTable} {ro : RoState}
       intro hno hc' kont'
       simp only [hno, Bool.false_eq_true, ↓reduceIte] at hmem'
       obtain ⟨hr, he⟩ := hc'.append
-      refine restoreCs_ok (s₀ := s₀) hints.frameLocalSlots hints.saved k s
+      refine restoreCsList_ok (s₀ := s₀) hints.frameLocalSlots hints.saved k s
         (Eq m ⋆ array64 (base T hints s₀) σ ⋆
           T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆
           (slabRegion T hints s₀ ⋆ Rf))
         hr (by rw [hsp']; exact hspOk) hnd hsub
-        (by
-          rw [hsp']
-          exact (sep_cast hmem' (by ac_rfl) :
-            (csSlots T hints s₀ ⋆ (Eq m ⋆ array64 (base T hints s₀) σ ⋆
-            T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
-            region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-              (n - frame T hints) ⋆ (slabRegion T hints s₀ ⋆ Rf))) _))
+        (by rw [hsp']; dsimp only [csSlots] at hmem'; fperm hmem')
         fun s1 hrest1 hk1 hv1 hm1 => ?_
       have hsp1 : T.mach.getGpr s1 T.frame.sp = base T hints s₀ := by
         rw [hk1 _ (by
           simp only [List.mem_append, not_or]
           exact ⟨fun h => cs_ne_sp (hsub _ h) rfl, T.frameSpec.sp_disj.1⟩), hsp']
-      refine T.frameSpec.epilogue_spec (by rw [hsp1]; exact hspOk) hF
+      refine T.frameSpec.epilogue_spec (ra := ra) (by rw [hsp1]; exact hspOk) hF
         (G := Eq m ⋆ array64 (base T hints s₀) σ ⋆ csSlots T hints s₀ ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆
           (slabRegion T hints s₀ ⋆ Rf))
-        (by rw [hsp1, base_add_frame, hm1]; exact sep_cast hmem' (by ac_rfl)) he
+        (by rw [hsp1, base_add_frame, hm1]; fperm hmem') he
         fun s2 hq2 hfr2 => ?_
       obtain ⟨hsp2, hra2, hm2⟩ := hq2
       rw [hsp1, base_add_frame] at hm2
@@ -880,15 +821,16 @@ private theorem leave_ok {tables : List CallTable} {ro : RoState}
               T.frameSpec.CsFrame (base T hints s₀ + BitVec.ofNat 64 (frame T hints))
                 ra hints.frameLocalSlots (hints.saved.map (T.mach.getGpr s₀)) ⋆ _
             rw [base_add_frame, localSlots_split h8fl]
-            have hreg : T.mach.mem s =⋆ array64 (base T hints s₀) σ ⋆
-                (slabRegion T hints s₀ ⋆
-                  (T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.frameLocalSlots
-                    (hints.saved.map (T.mach.getGpr s₀)) ⋆
-                  (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-                    (n - frame T hints) ⋆ Rf))) :=
-              sep_cast hmem' (by ac_rfl)
-            exact sep_cast (sep_mono (P' := region (base T hints s₀) (8 * hints.nslots))
-              (fun _ h => by rw [← hσ]; exact array64_region (by omega) h) hreg) (by ac_rfl)) hc
+            have hreg := sep_mono (P' := region (base T hints s₀) (8 * hints.nslots))
+              (fun _ h => by rw [← hσ]; exact array64_toRegion _ _ _ (by omega) h)
+              (by fperm hmem' :
+                (array64 (base T hints s₀) σ ⋆
+                  (slabRegion T hints s₀ ⋆
+                    (T.frameSpec.CsFrame (T.mach.getGpr s₀ T.frame.sp) ra hints.frameLocalSlots
+                      (hints.saved.map (T.mach.getGpr s₀)) ⋆
+                    (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+                      (n - frame T hints) ⋆ Rf)))) (T.mach.mem s))
+            fperm hreg) hc
           fun s2 hq2 hfr2 => ?_
         obtain ⟨hsp2, hra2, hrest2, hm2⟩ := hq2
         rw [hsp'] at hm2
@@ -898,14 +840,8 @@ private theorem leave_ok {tables : List CallTable} {ro : RoState}
             (Eq m ⋆
               region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
                 (n - frame T hints) ⋆ Rf) := by
-          have hm2a : T.mach.mem s2 =⋆
-              T.frameSpec.RetAddr (base T hints s₀ + BitVec.ofNat 64 (frame T hints)) ra ⋆
-              region (base T hints s₀) (frame T hints) ⋆
-              (Eq m ⋆
-                region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-                  (n - frame T hints) ⋆ Rf) :=
-            hm2
-          rwa [base_add_frame] at hm2a
+          rwa [show T.frame.frameSize (hints.frameLocalSlots + hints.saved.length) = frame T hints
+            from rfl, base_add_frame] at hm2
         have hk2 := hfr2.1
         refine kont s2 (fun r hr => ?_) (by rw [hsp2, hsp']; exact base_add_frame) hra2
           (hk2.mono fun r hr => ?_) (fun v => hfr2.2.1 v List.not_mem_nil)
@@ -957,11 +893,6 @@ private theorem canon_inv {zl : Bool} {gs : List T.Reg} {vs : List T.VReg}
     exact ⟨fun h => h1 (hgs r h), h2⟩
 
 public theorem listTyEq_iff {a b : List Ty} : listTyEq a b = true ↔ a = b := by
-  have hty : ∀ {x y : Ty}, tyEq x y = true ↔ x = y := by
-    intro x
-    induction x with
-    | pair a1 b1 ih1 ih2 => intro y; cases y <;> dsimp only [tyEq] <;> simp [ih1, ih2]
-    | _ => intro y; cases y <;> dsimp only [tyEq] <;> simp
   induction a generalizing b with
   | nil => cases b with
     | nil => exact ⟨fun _ => rfl, fun _ => rfl⟩
@@ -970,7 +901,7 @@ public theorem listTyEq_iff {a b : List Ty} : listTyEq a b = true ↔ a = b := b
     | nil => exact ⟨(fun h => by cases h), fun h => by cases h⟩
     | cons y ys =>
       rw [show listTyEq (x :: xs) (y :: ys) = (tyEq x y && listTyEq xs ys) from rfl]
-      simp only [Bool.and_eq_true, hty, ih, List.cons.injEq]
+      simp only [Bool.and_eq_true, tyEq_iff, ih, List.cons.injEq]
 
 /-- `ret`: after the shuffle established the ABI return targets. -/
 public theorem ret_ok {tables : List CallTable} {ro : RoState}
@@ -994,10 +925,11 @@ public theorem ret_ok {tables : List CallTable} {ro : RoState}
   refine canon_inv hy (fun r hr => .inr hr) T.frameSpec.retRegs_nodup hrel hloc htg hc1 hok hA hI
     fun s1 hab _ hI1 => epilogue_vzero_abi_ok hcVz hab fun s1' hab' hkg' hm' =>
     leave_ok hy hc2 (hI1.keep hm' fun r _ => hkg' r) fun s2 hcs2 hsp2 hra2 hk2 hv2 hm2 => ?_
-  have hm2' : T.mach.mem s2 =⋆ T.frameSpec.RetAddr (T.mach.getGpr s2 T.frame.sp) ra ⋆
-      (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆ Rf) := by
-    rw [hsp2]; dsimp only [Target.Entry] at hm2; exact sep_cast hm2 (by ac_rfl)
-  refine T.frameSpec.ret_spec hc3 hra2 hm2' fun s3 hk3 hv3 hsp3 hm3 => ?_
+  refine T.frameSpec.ret_spec hc3 hra2
+    (by rw [hsp2]; dsimp only [Target.Entry] at hm2; fperm hm2 :
+      T.mach.mem s2 =⋆ T.frameSpec.RetAddr (T.mach.getGpr s2 T.frame.sp) ra ⋆
+        (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) n ⋆ Rf))
+    fun s3 hk3 hv3 hsp3 hm3 => ?_
   refine .done _ (Or.inl ⟨T.mach.pc_mk _ _, vals vs₁, m, hQ, ?_, ⟨?_, ?_⟩, ?_⟩) <;>
     rw [T.mach.data_mk]
   · refine ⟨retLocs, hloc, trel_keep abiHolds_keep (fun r hr => ?_)
@@ -1010,7 +942,7 @@ public theorem ret_ok {tables : List CallTable} {ro : RoState}
     exact hcs2 r hr
   · rw [hsp3, hsp2]
   · rw [hm3]
-    exact sep_mono_mid (fun _ h => entry_exit hy.stack_bound h) (sep_cast hm2 (by ac_rfl))
+    exact sep_mono_mid (fun _ h => entry_exit (ra := ra) hy.stack_bound h) (by fperm hm2)
 
 /-- `exit`: tail jump to an allowed exit symbol. -/
 public theorem exit_ok {tables : List CallTable} {ro : RoState}
@@ -1048,8 +980,28 @@ public theorem exit_ok {tables : List CallTable} {ro : RoState}
   · rw [hsp3]; exact hy.spE
   · exact T.frameSpec.raReg_of_raRegs _ _ _
       (fun r hr => hfr3.1 r (T.frameSpec.ra_disj r hr).2.1) hra2
-  · rw [hm3, hsp3, sep_emp]
-    exact sep_cast hm2 (by ac_rfl)
+  · rw [hm3, hsp3]; fperm hm2
+
+public theorem calleeAllowed_mem {f : Sym} {as bs : List Ty}
+    (h : calleeAllowed E f as bs = true) : (f, as, bs) ∈ E.callees := by
+  simp only [calleeAllowed, List.any_eq_true, Bool.and_eq_true, beq_iff_eq, listTyEq_iff] at h
+  obtain ⟨⟨_, _, _⟩, hm, ⟨rfl, rfl⟩, rfl⟩ := h; exact hm
+
+public theorem call_prep_mem {roMem : Mem 64} {RfInv : Mem 64 → Prop} {s1 : T.mach.MData}
+    {σ : List (BitVec 64)} {m : Mem 64} {b : Nat}
+    (hI1 : Inv T hints s₀ ra n (Eq roMem ⋆ RfInv) m s1 σ false)
+    (hbd : frame T hints + T.frame.raBytes + b ≤ n) (hn : n ≤ 2 ^ 64) :
+    T.mach.mem s1 =⋆
+      region (T.mach.getGpr s1 T.frame.sp - BitVec.ofNat 64 T.frame.raBytes) T.frame.raBytes ⋆
+      (Eq m ⋆ region (base T hints s₀ - BitVec.ofNat 64 T.frame.raBytes -
+          BitVec.ofNat 64 b) b ⋆
+        ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
+          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+            (n - frame T hints - (b + T.frame.raBytes))) ⋆ (Eq roMem ⋆ RfInv))) := by
+  have hmem1' : T.mach.mem s1 =⋆ Eq m ⋆
+      (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (Eq roMem ⋆ RfInv)) := hI1.2.2.2.1
+  delta Fr at hmem1'; rw [callee_split hbd hn] at hmem1'
+  rw [hI1.2.1]; fperm hmem1'
 
 /-- Shared callee-execution & post-call state restoration for `.call`, `.callTable`, `.callInd`. -/
 public theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 → Prop}
@@ -1096,7 +1048,7 @@ public theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Me
         ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
             (n - frame T hints - (calleeBound + T.frame.raBytes))) ⋆ RfInv)) := by
-    delta Target.Entry; rw [hsp2]; rw [hsp2] at hm2; exact sep_cast hm2 (by ac_rfl)
+    delta Target.Entry; rw [hsp2]; rw [hsp2] at hm2; fperm hm2
   have hspE : T.frameSpec.spEntry (T.mach.getGpr s2 T.frame.sp) := by
     rw [hsp2]; exact T.frameSpec.spEntry_call _ _ hy.spE
   refine eventually_trans _ _ _ _
@@ -1119,22 +1071,21 @@ public theorem call_post_ok {tables : List CallTable} {ro : RoState} {RfInv : Me
       change T.mach.mem (T.mach.data st0) =⋆
         Eq m' ⋆ (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (Eq ro.mem ⋆ RfInv))
       delta Fr; rw [callee_split' hbd (by omega)]; delta Target.Exit at hmx; rw [hsp2] at hmx
-      exact sep_cast hmx (by ac_rfl)
+      fperm hmx
     have := kont rets m' _ σ hP (bindAbiParams_ok hb hrets hA') (by rw [hzl]; exact hI')
     rw [← T.mach.mk_eta st0, hpc]; exact this
   · obtain ⟨m_fn, hXfn, hmap⟩ := hX sym' cs xs m' hX'
-    have hmx1 : T.mach.mem (T.mach.data st0) =⋆ (Eq m' ⋆ RfInv) ⋆
+    have hmx2 := sep_mono hmap (by fperm hmx :
+      T.mach.mem (T.mach.data st0) =⋆ (Eq m' ⋆ RfInv) ⋆
         (T.Entry (T.mach.getGpr (T.mach.data st0) T.frame.sp) ra' n' ⋆
           (F ⋆ (Eq ro.mem ⋆ (array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
             region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-              (n - frame T hints - (calleeBound + T.frame.raBytes)))))) :=
-      sep_cast hmx (by ac_rfl)
-    have hmx2 := sep_mono hmap hmx1
+              (n - frame T hints - (calleeBound + T.frame.raBytes)))))))
     exact .done _ (Or.inr ⟨sym', cs, xs, m_fn, hXfn, hdef, hpc, has, hspE', ra', n',
       F ⋆ (array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
             (n - frame T hints - (calleeBound + T.frame.raBytes)) ⋆ slabRegion T hints s₀),
-      hnX, hb', hra', sep_cast hmx2 (by ac_rfl)⟩)
+      hnX, hb', hra', by fperm hmx2⟩)
 
 /-- `call`: ABI argument targets established; returns to `k + code.length` with results bound. -/
 public theorem call_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 → Prop}
@@ -1165,10 +1116,7 @@ public theorem call_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 
         T.frame.preCallVzero (usesYmm && abiVecs128Ok as) ++
         T.frame.call f).length) s' (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)) :
     T.mach.Run host k s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X) := by
-  have hmemE : (f, as, bs) ∈ E.callees := by
-    simp only [calleeAllowed, List.any_eq_true, Bool.and_eq_true, beq_iff_eq,
-      listTyEq_iff] at hcal
-    obtain ⟨⟨g, gas, gbs⟩, hmem, ⟨rfl, rfl⟩, rfl⟩ := hcal; exact hmem
+  have hmemE : (f, as, bs) ∈ E.callees := calleeAllowed_mem hcal
   have hzl : isZeroLeaf T.toIsa hints E tables = false := by
     cases hcE : E.callees with | nil => simp [hcE] at hmemE | cons _ _ => simp [isZeroLeaf, hcE]
   rw [hzl] at hI; obtain ⟨hf, hbd⟩ := hy.callees f as bs hmemE
@@ -1181,20 +1129,9 @@ public theorem call_ok {tables : List CallTable} {ro : RoState} {RfInv : Mem 64 
     fun r hr => (hkg1 r).trans (hcs10 r hr)
   have hI1 : Inv T hints s₀ ra n (Eq ro.mem ⋆ RfInv) m s1 σ false :=
     hI10.keep hm1' fun r _ => hkg1 r
-  have hsp1' : T.mach.getGpr s1 T.frame.sp = base T hints s₀ := hI1.2.1
-  have hmem1' : T.mach.mem s1 =⋆ Eq m ⋆
-      (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (Eq ro.mem ⋆ RfInv)) := hI1.2.2.2.1
-  delta Fr at hmem1'; rw [callee_split hbd (by omega)] at hmem1'
-  have hm1 : T.mach.mem s1 =⋆
-      region (T.mach.getGpr s1 T.frame.sp - BitVec.ofNat 64 T.frame.raBytes) T.frame.raBytes ⋆
-      (Eq m ⋆ region (base T hints s₀ - BitVec.ofNat 64 T.frame.raBytes -
-          BitVec.ofNat 64 (bound f)) (bound f) ⋆
-        ((array64 (base T hints s₀) σ ⋆ csSaved T hints s₀ ra ⋆
-          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frame T hints - (bound f + T.frame.raBytes))) ⋆ (Eq ro.mem ⋆ RfInv))) := by
-    rw [hsp1']; exact sep_cast hmem1' (by ac_rfl)
-  refine T.frameSpec.call_spec hc2 hm1 fun s2 hsp2 hfr2 hra2 hm2 => ?_
-  rw [hsp1'] at hsp2; have hk2 := hfr2.1
+  refine T.frameSpec.call_spec hc2 (call_prep_mem hI1 hbd (by omega))
+    fun s2 hsp2 hfr2 hra2 hm2 => ?_
+  rw [hI1.2.1] at hsp2; have hk2 := hfr2.1
   have hab2 : TRel (T.mach.AbiHolds s2) argLocs (vals args₁) :=
     trel_keep abiHolds_keep (fun r hr => by
       have ha : IsAbi T r := .inl (abiGprs_sub hal r hr)
@@ -1240,12 +1177,8 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
       refine ⟨hns0.symm, by simp [baseZ, frameZ], fun _ _ _ => rfl, ?_, hy.saved_cs,
         hy.saved_nodup, fun _ => ⟨htot0, hra⟩⟩
       simp only [FrZ, RfTop, array64_nil, frameZ, ↓reduceIte, Nat.sub_zero, emp_sep]
-      delta Target.Entry at hmem
-      exact sep_cast hmem (by ac_rfl)
-    have hA0 : Agree T [] 0
-        { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s₀ [] := by
-      constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
-    have hA := bindAbiParams_ok hb htr hA0
+      delta Target.Entry at hmem; fperm hmem
+    have hA := bindAbiParams_ok hb htr (Agree.init T s₀ [])
     rw [List.append_nil, Nat.zero_add] at hA
     have hlen : k + (fnPrologueSave T.toIsa hints E tables).length = k := by
       delta fnPrologueSave; simp only [hzl, ↓reduceIte, List.length_nil, Nat.add_zero]
@@ -1270,7 +1203,7 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆ Rf) := by
       delta Target.Entry at hmem
       rw [below_split hFn (by omega)] at hmem
-      exact sep_cast hmem (by ac_rfl)
+      fperm hmem
     have hfallback :
         (T.frame.enterFn?.isSome && T.frame.leaveFn?.isSome) = false →
         ((T.frame.prologue hints.totalSlots).1 ++
@@ -1289,12 +1222,10 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
           (T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
             (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆
               Rf)) := by
-        have hm1a :
-          T.mach.mem s1 =⋆ T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
-          region (base T hints s₀) (8 * hints.totalSlots) ⋆
-          (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆
-            Rf) := hm1
-        exact sep_cast hm1a (by ac_rfl)
+        change T.mach.mem s1 =⋆
+          T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
+          region (base T hints s₀) (8 * hints.totalSlots) ⋆ _ at hm1
+        fperm hm1
       rw [slots_split (by omega), localSlots_split (by omega), sep_assoc, sep_assoc] at hm1'
       obtain ⟨σ, hσ, hm1''⟩ := region_array64_sep (by omega) hm1'
       have hk1 := hfr1.1
@@ -1302,14 +1233,14 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
         fun r hr => hk1 r (by
           simp only [List.mem_cons, List.mem_append, not_or]
           exact ⟨⟨cs_ne_sp hr, cs_not_ra hr⟩, cs_not_scratch hr⟩)
-      refine saveCs_ok hints.frameLocalSlots hints.saved _ s1
+      refine saveCsList_ok hints.frameLocalSlots hints.saved _ s1
         (array64 (base T hints s₀) σ ⋆ slabRegion T hints s₀ ⋆
           (T.frameSpec.Saved (T.mach.getGpr s₀ T.frame.sp) ra hints.totalSlots ⋆
             (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frame T hints) ⋆
               Rf)))
         hc2 (by rw [hsp1']; exact T.frameSpec.spOk_frame _ _ hy.spE) (by omega)
         (fun r hr => cs_not_scratch (hy.saved_cs r hr))
-        (by rw [hsp1']; exact sep_cast hm1'' (by ac_rfl)) fun s2 hk2 hv2 hm2 => ?_
+        (by rw [hsp1']; fperm hm1'') fun s2 hk2 hv2 hm2 => ?_
       have hmap : hints.saved.map (T.mach.getGpr s1) = hints.saved.map (T.mach.getGpr s₀) :=
         List.map_congr_left fun r hr => hcs1 r (hy.saved_cs r hr)
       rw [hsp1', hmap] at hm2
@@ -1323,7 +1254,7 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
           Eq m ⋆ (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (slabRegion T hints s₀ ⋆ Rf))
         delta Fr csSaved csSlots
         simp only [hno, Bool.false_eq_true, ↓reduceIte]
-        exact sep_cast hm2 (by ac_rfl)
+        fperm hm2
       have htr2 : TRel (T.mach.AbiHolds s2) argLocs args :=
         trel_keep abiHolds_keep (fun r hr => by
           have ha : IsAbi T r := .inl (abiGprs_sub hal r hr)
@@ -1331,10 +1262,7 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
             simp only [List.mem_cons, List.mem_append, not_or]
             exact ⟨⟨ha.ne_sp, ha.not_ra⟩, ha.not_scratch⟩)])
           (fun v => (hv2 v).trans (hfr1.2.1 v List.not_mem_nil)) htr
-      have hA0 : Agree T [] 0
-          { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s2 σ := by
-        constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
-      have hA := bindAbiParams_ok hb htr2 hA0
+      have hA := bindAbiParams_ok hb htr2 (Agree.init T s2 σ)
       rw [List.append_nil, Nat.zero_add] at hA
       have := kont' s2 σ hA hI2
       rwa [List.length_append, ← Nat.add_assoc] at this
@@ -1354,15 +1282,15 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
         obtain ⟨hsp1, hm1⟩ := hq1
         have hsp1' : T.mach.getGpr s1 T.frame.sp = base T hints s₀ := hsp1
         rw [hsp1'] at hm1
-        have hm1' : T.mach.mem s1 =⋆ region (base T hints s₀) (8 * hints.nslots) ⋆
+        obtain ⟨σ, hσ, hm1''⟩ := region_array64_sep (by omega) (show
+          T.mach.mem s1 =⋆ region (base T hints s₀) (8 * hints.nslots) ⋆
             (slabRegion T hints s₀ ⋆ csSaved T hints s₀ ra ⋆
               (Eq m ⋆ region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-                (n - frame T hints) ⋆ Rf)) := by
+                (n - frame T hints) ⋆ Rf)) by
           delta csSaved
           simp only [hpro, hepi, Option.isSome_some, Bool.and_self, ↓reduceIte]
           rw [localSlots_split (by omega)] at hm1
-          exact sep_cast hm1 (by ac_rfl)
-        obtain ⟨σ, hσ, hm1''⟩ := region_array64_sep (by omega) hm1'
+          fperm hm1)
         have hk1 := hfr1.1
         have hI1 : Inv T hints s₀ ra n (slabRegion T hints s₀ ⋆ Rf) m s1 σ false := by
           refine ⟨hσ, hsp1', fun r hr _ => hk1 r (by
@@ -1371,8 +1299,7 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
             ?_, hy.saved_cs, hy.saved_nodup, fun h => by cases h⟩
           change T.mach.mem s1 =⋆
             Eq m ⋆ (array64 (base T hints s₀) σ ⋆ Fr T hints s₀ ra n (slabRegion T hints s₀ ⋆ Rf))
-          delta Fr
-          exact sep_cast hm1'' (by ac_rfl)
+          delta Fr; fperm hm1''
         have htr1 : TRel (T.mach.AbiHolds s1) argLocs args :=
           trel_keep abiHolds_keep (fun r hr => by
             have ha : IsAbi T r := .inl (abiGprs_sub hal r hr)
@@ -1380,10 +1307,7 @@ public theorem fn_entry_ok {tables : List CallTable} {ro : RoState}
               simp only [List.mem_cons, List.mem_append, not_or]
               exact ⟨⟨ha.ne_sp, ha.not_ra⟩, ha.not_scratch⟩))
             (fun v => hfr1.2.1 v List.not_mem_nil) htr
-        have hA0 : Agree T [] 0
-            { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s1 σ := by
-          constructor <;> intros <;> first | exact scrOk_nil _ _ _ | trivial | simp_all [SubZextOk]
-        have hA := bindAbiParams_ok hb htr1 hA0
+        have hA := bindAbiParams_ok hb htr1 (Agree.init T s1 σ)
         rw [List.append_nil, Nat.zero_add] at hA
         exact kont s1 σ hA hI1
 

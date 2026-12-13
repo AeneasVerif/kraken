@@ -7,6 +7,8 @@ public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.WPLemmas
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `RegaLemmas` Part 1: Semantic Invariants, Frame `Inv`, Checked Moves, and `shuffle`
@@ -32,9 +34,6 @@ private theorem ite_none_eq_some {α : Type} {b : Bool} {x : Option α} {y : α}
 private theorem ite_some_none_eq_some {α : Type} {c : Bool} {x y : α}
     (h : (if c then some x else none) = some y) : c = true ∧ x = y := by
   cases c with | false => cases h | true => exact ⟨rfl, Option.some.inj h⟩
-
-private theorem ite_le_of_le {c : Bool} {a b k : Nat} (ha : a ≤ k) (hb : b ≤ k) :
-    (if c then a else b) ≤ k := by cases c; exact hb; exact ha
 
 public theorem array64_splice_eq (a : BitVec 64) (pre ws post : List (BitVec 64)) :
     array64 a (pre ++ ws ++ post) = (array64 (a + BitVec.ofNat 64 (8 * pre.length)) ws ⋆
@@ -94,11 +93,6 @@ public theorem array64_toRegion (a : BitVec 64) (xs : List (BitVec 64)) (f : Mem
 @[expose] public def FlagFactScope (nv : Nat) : Option FlagFact → Prop
   | none => True
   | some (.cmp _ lhs rhs _) => symArgScopeOk nv lhs = true ∧ symArgScopeOk nv rhs = true
-
-@[simp] private theorem FlagFactOk_none (T : Target) (G : VCtx) (s : T.mach.MData) :
-    FlagFactOk T G s none = True := rfl
-@[simp] private theorem FlagFactScope_none (nv : Nat) :
-    FlagFactScope nv none = True := rfl
 
 @[expose] public def SlotEntry.sas : SlotEntry → List SymArg
   | .gpr sas => sas | .gprZ sas => sas.map (·.1) | .vec _ sas => sas
@@ -291,9 +285,11 @@ public theorem scrAddrOk_kill_reg_gen {R V C D : Type} [DecidableEq R] {M : Mach
         rw [hkSr _ rfl sr hsr, hev]
         cases z <;> (dsimp only [ScrAddr.eval]; rw [hb, hi])
 
-private theorem setWidth_setWidth_64_32 (w : BitVec 64) :
-    ((w.setWidth 32).setWidth 64).setWidth 32 = w.setWidth 32 := by
-  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [show (i : Nat) < 32 from hi]
+public theorem Agree.init (T : Target) (s : T.mach.MData) (σ : List (BitVec 64)) :
+    Agree T [] 0 { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } s σ := by
+  constructor <;> (try dsimp only [SubZextOk]) <;> intros <;>
+    first | exact scrOk_nil _ _ _ | trivial | contradiction
+
 public theorem setWidth_32_64_val (v : BitVec 32) :
     ((v.setWidth 64).setWidth 32).setWidth 64 = v.setWidth 64 := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [show (i : Nat) < 64 from hi]
@@ -312,8 +308,10 @@ variable (T : Target) (hints : T.toIsa.Hints) (s₀ : T.mach.MData) (ra : T.mach
 public abbrev frameZ (zl : Bool) : Nat := if zl then 0 else T.frame.frameSize hints.totalSlots
 
 public theorem effFrame_le (I : Isa) (h : I.Hints) (E : Ext) (tables : List CallTable := []) :
-    effFrame I h E tables ≤ I.frame.frameSize h.totalSlots :=
-  ite_le_of_le (Nat.zero_le _) (Nat.le_refl _)
+    effFrame I h E tables ≤ I.frame.frameSize h.totalSlots := by
+  dsimp only [effFrame]; cases isZeroLeaf I h E tables
+  · exact Nat.le_refl _
+  · exact Nat.zero_le _
 public abbrev base : BitVec 64 := T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (frame T hints)
 public abbrev baseZ (zl : Bool) : BitVec 64 :=
   T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 (frameZ T hints zl)
@@ -425,7 +423,7 @@ public theorem slabRegion_eq_freeSlab_pad {T : Target} {hints : T.toIsa.Hints} {
     (n1 := hints.allocBytes) (n2 := 8 * hints.slabSlots - hints.allocBytes) (by omega)
   rw [← hlen2] at hsp
   rw [ha1, hsp, Nat.sub_zero, BitVec.add_zero]
-  ac_rfl
+  sep_perm
 
 public theorem freeSlab_carve {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
     {spCur relOff size : Nat} (h1 : spCur ≤ relOff) (h2 : relOff + size ≤ hints.allocBytes)
@@ -489,15 +487,15 @@ public theorem Inv.reframe {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.M
     (hmap : ∀ M, (Eq m ⋆ Rf) M → (Eq m' ⋆ Rf') M) :
     Inv T hints s₀ ra n Rf' m' s σ zl := by
   refine ⟨hI.1, hI.2.1, hI.2.2.1, ?_, hI.2.2.2.2⟩
-  have h1 : T.mach.mem s =⋆ (Eq m ⋆ Rf) ⋆
-      (array64 (baseZ T hints s₀ zl) σ ⋆
-        ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
-          else csSaved T hints s₀ ra) ⋆
-          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frameZ T hints zl))) :=
-    sep_cast hI.2.2.2.1 (by dsimp only [FrZ]; ac_rfl)
-  have h2 := sep_mono hmap h1
-  exact sep_cast h2 (by dsimp only [FrZ]; ac_rfl)
+  have h1 := hI.2.2.2.1
+  dsimp only [FrZ] at h1 ⊢
+  have h2 := sep_mono hmap (by fperm h1 :
+    ((Eq m ⋆ Rf) ⋆ (array64 (baseZ T hints s₀ zl) σ ⋆
+      ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
+        else csSaved T hints s₀ ra) ⋆
+        region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
+          (n - frameZ T hints zl)))) (T.mach.mem s))
+  fperm h2
 
 /-! ## `clearSlotRange` -/
 
@@ -1038,7 +1036,7 @@ private theorem Inv.window {zl : Bool} (hI : Inv T hints s₀ ra n Rf m s σ zl)
   rw [← splice_slice (σ := σ) (i := i) (k := k)] at hmem
   rw [show splice σ i k (slice σ i k) = σ.take i ++ slice σ i k ++ σ.drop (i + k) from rfl, e]
     at hmem
-  rw [hsp]; dsimp only [Rest]; exact sep_cast hmem (by ac_rfl)
+  rw [hsp]; dsimp only [Rest]; fperm hmem
 
 private theorem Inv.unwindow {zl : Bool} {σ ws : List (BitVec 64)}
     (hI : Inv T hints s₀ ra n Rf m s σ zl) {i k : Nat} (h : i + k ≤ σ.length)
@@ -1053,9 +1051,7 @@ private theorem Inv.unwindow {zl : Bool} {σ ws : List (BitVec 64)}
   · rw [hg r fun hs => (T.frameSpec.scratch_disj r hs).2.1 hr]; exact hcs r hr hns
   · have e := array64_splice_eq (baseZ T hints s₀ zl) (σ.take i) ws (σ.drop (i + k))
     rw [List.length_take_of_le (by omega), hw] at e
-    show (Eq m ⋆ (array64 (baseZ T hints s₀ zl) (σ.take i ++ ws ++ σ.drop (i + k)) ⋆
-      FrZ T hints s₀ ra n Rf zl)) (T.mach.mem s')
-    rw [e]; rw [hsp] at hmem; dsimp only [Rest] at hmem; exact sep_cast hmem (by ac_rfl)
+    dsimp only [splice]; rw [e]; rw [hsp] at hmem; dsimp only [Rest] at hmem; fperm hmem
   · obtain ⟨htot, hra⟩ := hzl h
     exact ⟨htot, T.frameSpec.raReg_of_raRegs s s' ra
       (fun r hr => hg r (T.frameSpec.ra_disj r hr).2.1) hra⟩

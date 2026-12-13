@@ -6,6 +6,8 @@ public import LeanQbe.T.RegaLemmas3c
 public import LeanQbe.T.RegaLemmas3b
 public import LeanQbe.T.RodataLemmas
 import LeanQbe.T.RegaProofKit
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `RegaLemmas` Part 4: `Wf.induct` Correctness of `lowerExpr`, `lowerBlocks`, and `lowerFn`
@@ -429,17 +431,15 @@ private theorem sep_eq_eq_sep_iff (a b : Mem 64) (P : Mem 64 → Prop) (m : Mem 
     (m =⋆ Eq a ⋆ Eq b ⋆ P) ↔ a.inter b = ∅ ∧ (m =⋆ Eq (a.union b) ⋆ P) := by
   constructor
   · intro h
-    have h' : (m =⋆ (Eq a ⋆ Eq b) ⋆ P) := sep_cast h (by ac_rfl)
-    rcases sep_iff.mp h' with ⟨m12, mp, hunion1, hdisj1, hm12, hmp⟩
+    rcases sep_iff.mp h with ⟨m12, mp, hunion1, hdisj1, hm12, hmp⟩
     rcases sep_iff.mp hm12 with ⟨ma, mb, hunion2, hdisj2, rfl, rfl⟩
     refine ⟨hdisj2, sep_iff.mpr ⟨a.union b, mp, ?_, ?_, rfl, hmp⟩⟩
     · rwa [hunion2]
     · rwa [hunion2]
   · rintro ⟨hdisj, h⟩
     rcases sep_iff.mp h with ⟨m12, mp, hunion1, hdisj1, rfl, hmp⟩
-    have h' : (m =⋆ (Eq a ⋆ Eq b) ⋆ P) :=
-      sep_iff.mpr ⟨a.union b, mp, hunion1, hdisj1, sep_iff.mpr ⟨a, b, rfl, hdisj, rfl, rfl⟩, hmp⟩
-    exact sep_cast h' (by ac_rfl)
+    exact sep_iff.mpr ⟨a.union b, mp, hunion1, hdisj1,
+      sep_iff.mpr ⟨a, b, rfl, hdisj, rfl, rfl⟩, hmp⟩
 
 public theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
     {ra : T.mach.Addr}
@@ -450,15 +450,14 @@ public theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MD
   delta Inv FrZ
   constructor
   · rintro ⟨h1, h2, h3, h4, h5, h6, h7⟩
-    have h4' : T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
+    obtain ⟨hdisj, h4''⟩ := (sep_eq_eq_sep_iff roMem m _ _).mp (by fperm h4 :
+      T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
         (array64 (baseZ T hints s₀ zl) σ ⋆
           ((if zl then T.frameSpec.RetAddr (T.mach.getGpr s₀ T.frame.sp) ra
             else csSaved T hints s₀ ra) ⋆
           (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
-            (n - frameZ T hints zl) ⋆ Rf))) :=
-      sep_cast h4 (by ac_rfl)
-    obtain ⟨hdisj, h4''⟩ := (sep_eq_eq_sep_iff roMem m _ _).mp h4'
-    exact ⟨hdisj, h1, h2, h3, sep_cast h4'' (by ac_rfl), h5, h6, h7⟩
+            (n - frameZ T hints zl) ⋆ Rf))))
+    exact ⟨hdisj, h1, h2, h3, by fperm h4'', h5, h6, h7⟩
   · rintro ⟨hdisj, h1, h2, h3, h4, h5, h6, h7⟩
     have h4' : T.mach.mem s =⋆ Eq roMem ⋆ Eq m ⋆
         (array64 (baseZ T hints s₀ zl) σ ⋆
@@ -466,21 +465,66 @@ public theorem inv_ro_iff {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MD
             else csSaved T hints s₀ ra) ⋆
           (region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n)
             (n - frameZ T hints zl) ⋆ Rf))) :=
-      (sep_eq_eq_sep_iff roMem m _ _).mpr ⟨hdisj, sep_cast h4 (by ac_rfl)⟩
-    exact ⟨h1, h2, h3, sep_cast h4' (by ac_rfl), h5, h6, h7⟩
+      (sep_eq_eq_sep_iff roMem m _ _).mpr ⟨hdisj, by fperm h4⟩
+    exact ⟨h1, h2, h3, by fperm h4', h5, h6, h7⟩
 
 public theorem reframe_ro {roMem : Mem 64} {P P' : Mem 64 → Prop} {m m' : Mem 64}
     (hmap : ∀ M, (Eq m ⋆ P) M → (Eq m' ⋆ P') M) :
-    ∀ M, (Eq m ⋆ (Eq roMem ⋆ P)) M → (Eq m' ⋆ (Eq roMem ⋆ P')) M := fun _ hM =>
-  have h1 : ((Eq m ⋆ P) ⋆ Eq roMem) _ := sep_cast hM (by ac_rfl)
-  have h2 : ((Eq m' ⋆ P') ⋆ Eq roMem) _ := Std.ExtHashMap.sep_mono hmap (fun _ h => h) h1
-  sep_cast h2 (by ac_rfl)
+    ∀ M, (Eq m ⋆ (Eq roMem ⋆ P)) M → (Eq m' ⋆ (Eq roMem ⋆ P')) M := fun M hM => by
+  have h2 := Std.ExtHashMap.sep_mono hmap (fun _ h => h) (by fperm hM : ((Eq m ⋆ P) ⋆ Eq roMem) M)
+  fperm h2
 
 public theorem rfTop_ro_comm {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
     {zl : Bool} {roMem : Mem 64} {Rf : Mem 64 → Prop} :
     Eq roMem ⋆ RfTop T hints s₀ zl Rf = RfTop T hints s₀ zl (Eq roMem ⋆ Rf) := by
   cases zl <;> simp only [RfTop, Bool.false_eq_true, ↓reduceIte]
-  ac_rfl
+  sep_perm
+
+public theorem rfAt_zero_eq_rfTop {T : Target} {hints : T.toIsa.Hints} {s₀ : T.mach.MData}
+    {zl : Bool} {Rf : Mem 64 → Prop} (hfl : zl = false → 8 * hints.frameLocalSlots ≤ 2 ^ 64) :
+    RfAt T hints s₀ zl 0 (if zl then Rf else SlabPad T hints s₀ ⋆ Rf) =
+      RfTop T hints s₀ zl Rf := by
+  cases zl with
+  | true => rfl
+  | false =>
+    simp only [RfAt, RfTop, Bool.false_eq_true, ↓reduceIte, slabRegion_eq_freeSlab_pad (hfl rfl)]
+    sep_perm
+
+public theorem stackalloc_carve_inv {T : Target} {h : T.toIsa.Hints} {s₀ s2 : T.mach.MData}
+    {ra : T.mach.Addr} {n spCur spNext size : Nat} {roMem m : Mem 64}
+    {pad Rest : Mem 64 → Prop} {p : BitVec 64} {σ1 : List (BitVec 64)}
+    (hcarve : FreeSlab T h s₀ spCur = (pad ⋆ (region p size ⋆ FreeSlab T h s₀ spNext)))
+    (hI2 : Inv T h s₀ ra n (Eq roMem ⋆ RfAt T h s₀ false spCur Rest) m s2 σ1 false) :
+    (∃ bs : List UInt8, bs.length = size ∧ (bs.At p).inter roMem = ∅ ∧
+      ∃ m_all : Mem 64, (Eq m ⋆ bytes p bs) m_all ∧
+        Inv T h s₀ ra n (Eq roMem ⋆ RfAt T h s₀ false spNext (pad ⋆ Rest)) m_all s2 σ1 false) ∧
+    (∀ m' m_out M, (Eq m' ⋆ region p size) m_out →
+      (Eq m_out ⋆ RfAt T h s₀ false spNext (pad ⋆ Rest)) M →
+      (Eq m' ⋆ RfAt T h s₀ false spCur Rest) M) := by
+  refine ⟨?_, fun m' m_out M hsp hM => by
+    have hsub := sep_eq_subst hsp hM
+    simp only [RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hsub ⊢
+    fperm hsub⟩
+  let tailSA := array64 (baseZ T h s₀ false) σ1 ⋆
+    FrZ T h s₀ ra n (Eq roMem ⋆ RfAt T h s₀ false spNext (pad ⋆ Rest)) false
+  obtain ⟨bs, hbs_bytes⟩ := sep_ex_l.mp (show
+    (region p size ⋆ (Eq m ⋆ tailSA)) (T.mach.mem s2) by
+    have hm := hI2.2.2.2.1
+    simp only [tailSA, RfAt, Bool.false_eq_true, ↓reduceIte, hcarve] at hm ⊢
+    delta FrZ at hm ⊢; fperm hm)
+  obtain ⟨hbs, hbytes⟩ := sep_pure_l.mp hbs_bytes
+  rw [show (fun m => m = bs.At p) = bytes p bs from funext fun _ => propext eq_comm] at hbytes
+  have hdisjRo : (bs.At p).inter roMem = ∅ := by
+    have hsepRo : ((bytes p bs ⋆ Eq roMem) ⋆
+        (Eq m ⋆ array64 (baseZ T h s₀ false) σ1 ⋆ csSaved T h s₀ ra ⋆
+          region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T h false) ⋆
+          RfAt T h s₀ false spNext (pad ⋆ Rest))) (T.mach.mem s2) := by
+      dsimp only [tailSA, FrZ] at hbytes; fperm hbytes
+    obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
+    obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair; exact hd
+  obtain ⟨m_all, hm_all, hmem_all⟩ :=
+    sep_extract_eq2 (by fperm hbytes : ((Eq m ⋆ bytes p bs) ⋆ tailSA) (T.mach.mem s2))
+  exact ⟨bs, hbs, hdisjRo, m_all, hm_all, hI2.1, hI2.2.1, hI2.2.2.1, hmem_all, hI2.2.2.2.2⟩
 
 section Main
 variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}

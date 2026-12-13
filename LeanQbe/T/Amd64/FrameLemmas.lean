@@ -17,8 +17,6 @@ All frame and slot proofs hold unconditionally up to `frameSize ns + 8 ≤ 2 ^ 6
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Amd64
 
 open Std Std.ExtHashMap
@@ -26,23 +24,23 @@ open scoped LeanQbe.T.FC LeanQbe.T.Amd64.IselStep LeanQbe.T.BvHom
 
 /-! ## 1. Frame size arithmetic and address helpers -/
 
-theorem x64FrameSize_ge (ns : Nat) : 8 * ns ≤ x64FrameSize ns := by
+public theorem x64FrameSize_ge (ns : Nat) : 8 * ns ≤ x64FrameSize ns := by
   dsimp only [x64FrameSize]; split <;> omega
 
-theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
+private theorem x64FrameSize_mod (ns : Nat) : x64FrameSize ns % 16 = 8 := by
   dsimp only [x64FrameSize]
   rcases Nat.mod_two_eq_zero_or_one ns with h | h <;> simp [h] <;> omega
 
-theorem x64FrameSize_add8_dvd8 (ns : Nat) : 8 ∣ (x64FrameSize ns + 8) := by
+public theorem x64FrameSize_add8_dvd8 (ns : Nat) : 8 ∣ (x64FrameSize ns + 8) := by
   have h := x64FrameSize_mod ns
   exact ⟨(x64FrameSize ns + 8) / 8, by omega⟩
 
-theorem x64SpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : x64FramePreds.spEntry sp) :
+private theorem x64SpFrame_aligned (sp : BitVec 64) (ns : Nat) (h : x64FramePreds.spEntry sp) :
     (sp - BitVec.ofNat 64 (x64FrameSize ns)).toNat % 16 = 0 :=
   aligned16_add8_sub h (x64FrameSize_mod ns)
 
 @[t_step_simp]
-theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
+public theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ x64AtSpR10 regs p).zeroExtend 64 =
       regs.get64 .rsp + regs.get64 .r10 := by
   simp only [AddrExpr.interp, BitVec.toAddressSize, BitVec.take, Width.bytes, ConstExpr.interp!,
@@ -52,7 +50,7 @@ theorem x64AtSpR10_interp [Kraken.Labels] (regs : Reg64s) (p : Std.Rco Int64) :
   exact ofInt_toInt_add (regs.get64 .rsp) (regs.get64 .r10)
 
 @[t_step_simp]
-theorem x64AtSp_interp [Kraken.Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
+public theorem x64AtSp_interp [Kraken.Labels] (regs : Reg64s) (off : Int64) (p : Std.Rco Int64) :
     (@AddrExpr.interp _ ⟨.W64⟩ (x64AtSp off) regs p).zeroExtend 64 =
       regs.get64 .rsp + off.toBitVec := by
   rw [AddrExpr.interp_base_disp]
@@ -220,11 +218,10 @@ private theorem x64PushList_wp [Host] :
       congr 2
       exact bv64_sub_add_left (s.regs.get64 .rsp) (8 * rs.length) 8
     rw [hsp] at hmem
-    have hmem1 : (region (s.regs.get64 .rsp - 8#64) 8 ⋆
-        (region (s.regs.get64 .rsp - BitVec.ofNat 64 (8 * (r :: rs).length)) (8 * rs.length) ⋆ R))
-        s.dmem := sep_cast hmem (by ac_rfl)
     simp only [List.map_cons, emitClean]
-    refine Program.wp.cons (Directive.FallsTo.wp (x64PushD_fallsTo r s hmem1)) ?_
+    refine Program.wp.cons (Directive.FallsTo.wp (x64PushD_fallsTo r s
+      (R := region (s.regs.get64 .rsp - BitVec.ofNat 64 (8 * (r :: rs).length))
+        (8 * rs.length) ⋆ R) (by fperm hmem))) ?_
     rintro s1 ⟨hregs1, hzmms1, _, hm1⟩
     have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp - 8#64 := by
       rw [hregs1, Reg64s.get64_set64_same]
@@ -232,10 +229,9 @@ private theorem x64PushList_wp [Host] :
         s.regs.get64 .rsp - BitVec.ofNat 64 (8 * (r :: rs).length) := by
       rw [hrsp1, hsum, Nat.add_comm]
       exact bv64_sub_sub_ofNat (s.regs.get64 .rsp) 8 (8 * rs.length)
-    have hm1' : (region (s1.regs.get64 .rsp - BitVec.ofNat 64 (8 * rs.length)) (8 * rs.length) ⋆
-        (cell64 (s.regs.get64 .rsp - 8#64) (s.regs.get64 r) ⋆ R)) s1.dmem := by
-      rw [haddr]; exact sep_cast hm1 (by ac_rfl)
-    refine Program.wp.mono (x64PushList_wp rs s1 _ hrs_ne (by simp at hlen; omega) hm1') ?_
+    refine Program.wp.mono (x64PushList_wp rs s1
+      (cell64 (s.regs.get64 .rsp - 8#64) (s.regs.get64 r) ⋆ R) hrs_ne
+      (by simp at hlen; omega) (by rw [haddr]; fperm hm1)) ?_
     rintro s2 ⟨hrsp2, hk2, hzmms2, hm2⟩
     have hmap : rs.reverse.map s1.regs.get64 = rs.reverse.map s.regs.get64 :=
       List.map_congr_left fun x hx => by
@@ -248,12 +244,11 @@ private theorem x64PushList_wp [Host] :
           cell64 (s.regs.get64 .rsp - 8#64) (s.regs.get64 r)) := by
       simp only [List.reverse_cons, List.map_append, List.map_singleton, array64_append,
         array64_cons, array64_nil, sep_emp, List.length_map, List.length_reverse]
-      congr 2
-      rw [hsum]
+      congr 2; rw [hsum]
       exact bv64_sub_add_left (s.regs.get64 .rsp) (8 * rs.length) 8
     refine ⟨by rw [hrsp2, haddr], fun x hx => ?_, hzmms2.trans hzmms1, ?_⟩
     · rw [hk2 x hx, hregs1, Reg64s.get64_set64_of_ne _ _ _ _ hx.symm]
-    · rw [harr]; exact sep_cast hm2 (by ac_rfl)
+    · rw [harr]; fperm hm2
 
 private theorem x64PopList_wp [Host] (s₀ : MachineData) :
     ∀ (rs : List Reg64) (s : MachineData) (R : Mem 64 → Prop),
@@ -272,20 +267,16 @@ private theorem x64PopList_wp [Host] (s₀ : MachineData) :
     obtain ⟨hr_notin, hrs_nd⟩ := List.nodup_cons.mp hnd
     have hr_ne : r ≠ .rsp := hne r List.mem_cons_self
     have hrs_ne : ∀ x ∈ rs, x ≠ .rsp := fun x hx => hne x (List.mem_cons_of_mem _ hx)
-    simp only [List.map_cons, array64_cons] at hmem
-    have hmem1 : (cell64 (s.regs.get64 .rsp) (s₀.regs.get64 r) ⋆
-        (array64 (s.regs.get64 .rsp + 8#64) (rs.map s₀.regs.get64) ⋆ R)) s.dmem := by
-      rw [sep_assoc] at hmem; exact hmem
+    simp only [List.map_cons, array64_cons, sep_assoc] at hmem
     simp only [List.map_cons, emitClean]
     refine Program.wp.cons
-      (Directive.FallsTo.wp (x64PopD_fallsTo r (s₀.regs.get64 r) s hr_ne hmem1)) ?_
+      (Directive.FallsTo.wp (x64PopD_fallsTo r (s₀.regs.get64 r) s hr_ne hmem)) ?_
     rintro s1 ⟨hregs1, hzmms1, _, hdmem1⟩
     have hrsp1 : s1.regs.get64 .rsp = s.regs.get64 .rsp + 8#64 := by
       rw [hregs1, Reg64s.get64_set64_of_ne _ _ _ _ hr_ne, Reg64s.get64_set64_same]
-    have hm1' : (array64 (s1.regs.get64 .rsp) (rs.map s₀.regs.get64) ⋆
-        (cell64 (s.regs.get64 .rsp) (s₀.regs.get64 r) ⋆ R)) s1.dmem := by
-      rw [hrsp1, hdmem1]; exact sep_cast hmem1 (by ac_rfl)
-    refine Program.wp.mono (x64PopList_wp s₀ rs s1 _ hrs_nd hrs_ne hm1') ?_
+    refine Program.wp.mono (x64PopList_wp s₀ rs s1
+      (cell64 (s.regs.get64 .rsp) (s₀.regs.get64 r) ⋆ R) hrs_nd hrs_ne
+      (by rw [hrsp1, hdmem1]; fperm hmem)) ?_
     rintro s2 ⟨hrsp2, hrest2, hk2, hzmms2, hdmem2⟩
     refine ⟨?_, ?_, ?_, hzmms2.trans hzmms1, hdmem2.trans hdmem1⟩
     · rw [hrsp2, hrsp1]
@@ -424,7 +415,7 @@ private theorem x64SlotLd_spec {h : Host} {k i : Nat} {rd : Reg64} {v : BitVec 6
     rintro s' rfl
     exact ⟨⟨by simp, rfl⟩, by isel_x64_frame⟩
 
-theorem x64SpOff_spec {h : Host} {k : Nat} {rd : Reg64} {off : Nat} {s : MachineData}
+private theorem x64SpOff_spec {h : Host} {k : Nat} {rd : Reg64} {off : Nat} {s : MachineData}
     {post : MachineState → Prop} :
     x64Mach.FallsTo x64CondReads h k (x64SpOff rd off) (rd :: x64Scratch) [] maskNone s
       (fun s' => s'.regs.get64 rd = s.regs.get64 .rsp + BitVec.ofNat 64 off ∧
@@ -539,7 +530,7 @@ private theorem x64Ret_spec {h : Host} {k : Nat} {s : MachineData} {ra : Int64}
   refine hk _ (fun r hr => by cases r <;> first | rfl | (simp at hr; done))
     (fun _ _ => rfl) rfl rfl
 
-theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : MachineData}
+private theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : MachineData}
     {post : MachineState → Prop} :
     x64Mach.FallsTo x64CondReads h k (x64SymAddr sym rd) (rd :: x64Scratch) [] maskNone s
       (fun s' => s'.regs.get64 rd = (hostLabel h sym).toBitVec ∧ s'.dmem = s.dmem) post := by
@@ -561,7 +552,7 @@ theorem x64SymAddr_spec {h : Host} {k : Nat} {sym : Sym} {rd : Reg64} {s : Machi
   rw [ha]
   exact Or.inl ⟨trivial, ⟨⟨by dsimp only [hostLabel]; simp, trivial⟩, by isel_x64_frame⟩⟩
 
-theorem x64CallReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
+private theorem x64CallReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
     {G : Mem 64 → Prop} {post : MachineState → Prop}
     (hc : (x64CallReg r).IsInfixAt Host.prog k)
     (hmem : s.dmem =⋆ region (s.regs.get64 .rsp - 8#64) 8 ⋆ G)
@@ -585,7 +576,7 @@ theorem x64CallReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
   exact x64Call_cont rfl (by isel_x64_frame)
     (Mem.storeInt_sep _ 8 bs G s.dmem ⟨hbs, hl⟩ (Host.addrOf (k + 1)).toBitVec.toInt) hk
 
-theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
+public theorem x64JmpReg_spec {h : Host} {k : Nat} {r : Reg64} {s : MachineData}
     {post : MachineState → Prop}
     (hc : (x64JmpReg r).IsInfixAt Host.prog k)
     (hk : ∀ s' : MachineData,
@@ -607,7 +598,7 @@ private theorem x64LeaScale8_fallsTo (rb ri rd : Reg64) (s : MachineData) :
   simp only [t_step_simp, atSIB_interp, AddrScale.shift, Int64.toBitVec_zero, BitVec.add_zero]
   exact hk _ rfl
 
-theorem x64CallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg64}
+public theorem x64CallTable_spec {h : Host} {k : Nat} {tblName : Sym} {r : Reg64}
     {idx : BitVec 32} {s : MachineData} {G : Mem 64 → Prop} {post : MachineState → Prop}
     (hr : r ∉ x64Scratch)
     (hc : (x64CallTable tblName r).IsInfixAt Host.prog k)
@@ -739,32 +730,24 @@ private theorem x64PushPrologue_spec {h : Host} {k nslots : Nat} {saved : List R
     exact region_split (by omega)
   have hne : ∀ r ∈ saved, r ≠ .rsp := fun r hr e => by
     have := hsub r hr; subst e; simp at this
-  have hmem' : (cell64 (s.regs.get64 .rsp) ra.toBitVec ⋆
-      region (s.regs.get64 .rsp - BitVec.ofNat 64 sz) sz ⋆ G) s.dmem := hmem
-  rw [hsp1, hsp2] at hmem'
-  have hm0 : (region (s.regs.get64 .rsp - BitVec.ofNat 64 (8 * saved.length)) (8 * saved.length) ⋆
-      (cell64 (s.regs.get64 .rsp) ra.toBitVec ⋆
-        region (s.regs.get64 .rsp - BitVec.ofNat 64 sz) (8 * nslots) ⋆
-        region (s.regs.get64 .rsp - BitVec.ofNat 64 sz + BitVec.ofNat 64 (8 * nslots))
-          (sz - 8 * tot) ⋆ G)) s.dmem := sep_cast hmem' (by ac_rfl)
+  change (cell64 (s.regs.get64 .rsp) ra.toBitVec ⋆
+    region (s.regs.get64 .rsp - BitVec.ofNat 64 sz) sz ⋆ G) s.dmem at hmem
+  rw [hsp1, hsp2] at hmem
   apply fallsTo_of_wp
   dsimp only [x64PushPrologue, x64PushPrologueIns]
   rw [emitClean_append]
-  refine Program.wp.append (x64PushList_wp saved s _ hne (by omega) hm0) ?_
+  refine Program.wp.append (x64PushList_wp saved s
+    (cell64 (s.regs.get64 .rsp) ra.toBitVec ⋆
+      region (s.regs.get64 .rsp - BitVec.ofNat 64 sz) (8 * nslots) ⋆
+      region (s.regs.get64 .rsp - BitVec.ofNat 64 sz + BitVec.ofNat 64 (8 * nslots))
+        (sz - 8 * tot) ⋆ G) hne (by omega) (by fperm hmem)) ?_
   rintro s1 ⟨hrsp1, hk1, hzmms1, hm1⟩
   refine Program.wp.mono (x64SubSpRem_wp rem s1) ?_
   rintro s2 ⟨hrsp2, hk2, hzmms2, hdmem2⟩
   have hrsp2' : s2.regs.get64 .rsp = s.regs.get64 .rsp - BitVec.ofNat 64 sz := by
     rw [hrsp2, hrsp1, bv64_sub_sub_ofNat, Nat.add_comm, hrem_eq]
   refine ⟨⟨hrsp2', ?_⟩, ?_⟩
-  · rw [hrsp2', hdmem2]
-    change (cell64 (s.regs.get64 .rsp) ra.toBitVec ⋆
-      region (s.regs.get64 .rsp - BitVec.ofNat 64 sz) (8 * nslots) ⋆
-      region (s.regs.get64 .rsp - BitVec.ofNat 64 sz + BitVec.ofNat 64 (8 * nslots))
-        (sz - 8 * tot) ⋆
-      array64 (s.regs.get64 .rsp - BitVec.ofNat 64 (8 * saved.length))
-        (saved.reverse.map s.regs.get64) ⋆ G) s1.dmem
-    exact sep_cast hm1 (by ac_rfl)
+  · rw [hrsp2', hdmem2]; dsimp only [sz, tot] at hm1 ⊢; fperm hm1
   · isel_x64_frame
 
 private theorem x64PopEpilogue_spec {h : Host} {k nslots : Nat} {saved : List Reg64}
@@ -815,11 +798,10 @@ private theorem x64PopEpilogue_spec {h : Host} {k nslots : Nat} {saved : List Re
         (region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots)) (sz - 8 * tot) ⋆
           array64 (s.regs.get64 .rsp + BitVec.ofNat 64 sz - BitVec.ofNat 64 (8 * saved.length))
             (saved.reverse.map s₀.regs.get64)) ⋆
-        (cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 sz) ra.toBitVec ⋆ G) :=
-      sep_cast hmem' (by ac_rfl)
+        (cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 sz) ra.toBitVec ⋆ G) := by
+      fperm hmem'
     have h2 := sep_mono (fun _ h => sep_mono_r (fun _ h => by
-        have := array64_region (by simp; omega) h
-        simpa using this) h) h1
+        simpa using array64_region (by simp; omega) h) h) h1
     have hcomb : region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots)) (sz - 8 * nslots) =
         (region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots)) (sz - 8 * tot) ⋆
           region (s.regs.get64 .rsp + BitVec.ofNat 64 sz - BitVec.ofNat 64 (8 * saved.length))
@@ -831,23 +813,18 @@ private theorem x64PopEpilogue_spec {h : Host} {k nslots : Nat} {saved : List Re
       have hpad : 8 * nslots + (sz - 8 * tot) = rem := by dsimp only [rem, tot] at *; omega
       rw [bv64_add_add_ofNat, hpad, hrem_addr]
     rw [← hcomb] at h2
-    exact sep_cast h2 (by ac_rfl)
+    fperm h2
   apply fallsTo_of_wp
   dsimp only [x64PopEpilogue, x64PopEpilogueIns]
   rw [emitClean_append]
   refine Program.wp.append (x64AddSpRem_wp rem s) ?_
   rintro s1 ⟨hrsp1, hk1, hzmms1, hdmem1⟩
-  have haddr : s1.regs.get64 .rsp =
-      s.regs.get64 .rsp + BitVec.ofNat 64 sz - BitVec.ofNat 64 (8 * saved.length) := by
-    rw [hrsp1, hrem_addr]
-  have hm1 : (array64 (s1.regs.get64 .rsp) (saved.reverse.map s₀.regs.get64) ⋆
-      (cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 sz) ra.toBitVec ⋆
-        region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots)) (sz - 8 * tot) ⋆ G))
-      s1.dmem := by
-    rw [haddr, hdmem1]; exact sep_cast hmem' (by ac_rfl)
   have hnd_rev : saved.reverse.Nodup :=
     List.pairwise_reverse.mpr (hnd.imp fun h => h.symm)
-  refine Program.wp.mono (x64PopList_wp s₀ saved.reverse s1 _ hnd_rev hne hm1) ?_
+  refine Program.wp.mono (x64PopList_wp s₀ saved.reverse s1
+    (cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 sz) ra.toBitVec ⋆
+      region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots)) (sz - 8 * tot) ⋆ G)
+    hnd_rev hne (by rw [hrsp1, hrem_addr, hdmem1]; fperm hmem')) ?_
   rintro s2 ⟨hrsp2, hrest2, hk2, hzmms2, hdmem2⟩
   have hrsp2' : s2.regs.get64 .rsp = s.regs.get64 .rsp + BitVec.ofNat 64 sz := by
     rw [hrsp2, hrsp1, List.length_reverse, bv64_add_add_ofNat, hrem_eq]
@@ -859,7 +836,7 @@ private theorem x64PopEpilogue_spec {h : Host} {k nslots : Nat} {saved : List Re
 
 /-! ## 4. `x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads` -/
 
-theorem x64FrameSpec_spec :
+public theorem x64FrameSpec_spec :
     FrameSpec x64Mach x64Frame x64CondReads x64FramePreds where
   sp_disj := by simp
   scratch_disj := by simp
@@ -883,37 +860,25 @@ theorem x64FrameSpec_spec :
     refine (x64PushPrologue_spec hsub hF hmem).conseq fun s' ⟨hsp', hm'⟩ _ => ⟨hsp', ?_⟩
     dsimp only [x64FramePreds, x64Mach]
     rw [List.length_map, ← List.map_reverse, ← hsp']
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   leaveFn_spec {fn h k nslots saved s₀ s ra G post} hfn hnd hsub _ hF hmem := by
     cases hfn
     have hF' : x64FrameSize (nslots + saved.length) + 8 ≤ 2 ^ 64 := hF
     have h8 : 8 * (nslots + saved.length) ≤ x64FrameSize (nslots + saved.length) :=
       x64FrameSize_ge _
     have h8n : 8 * nslots ≤ x64FrameSize (nslots + saved.length) := by omega
-    have hmem' : s.dmem =⋆
-        cell64 (s.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize (nslots + saved.length)))
-          ra.toBitVec ⋆
-        region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots))
-          (x64FrameSize (nslots + saved.length) - 8 * (nslots + saved.length)) ⋆
-        array64 (s.regs.get64 .rsp + BitVec.ofNat 64 (x64FrameSize (nslots + saved.length)) -
-            BitVec.ofNat 64 (8 * saved.length))
-          (saved.reverse.map s₀.regs.get64) ⋆
-        (region (s.regs.get64 .rsp) (8 * nslots) ⋆ G) := by
-      dsimp only [x64FramePreds, x64Mach] at hmem
-      rw [List.length_map, BitVec.add_sub_cancel, ← List.map_reverse] at hmem
-      exact sep_cast hmem (by ac_rfl)
-    refine (x64PopEpilogue_spec hnd hsub hF hmem').conseq fun s' ⟨hsp', hra', hrest', hm'⟩ _ =>
+    refine (x64PopEpilogue_spec (s₀ := s₀) (ra := ra)
+      (G := region (s.regs.get64 .rsp) (8 * nslots) ⋆ G)
+      hnd hsub hF (by
+        dsimp only [x64FramePreds, x64Mach] at hmem
+        rw [List.length_map, BitVec.add_sub_cancel, ← List.map_reverse] at hmem
+        fperm hmem)).conseq fun s' ⟨hsp', hra', hrest', hm'⟩ _ =>
       ⟨hsp', hra', hrest', ?_⟩
     dsimp only [x64FramePreds, x64Mach]
-    have hreg : region (s.regs.get64 .rsp) (x64FrameSize (nslots + saved.length)) =
-        (region (s.regs.get64 .rsp) (8 * nslots) ⋆
-          region (s.regs.get64 .rsp + BitVec.ofNat 64 (8 * nslots))
-            (x64FrameSize (nslots + saved.length) - 8 * nslots)) := by
-      have hsp := region_split (a := s.regs.get64 .rsp) (n1 := 8 * nslots)
-        (n2 := x64FrameSize (nslots + saved.length) - 8 * nslots) (by omega)
-      rwa [Nat.add_sub_of_le h8n] at hsp
-    rw [hreg]
-    exact sep_cast hm' (by ac_rfl)
+    have hreg := region_split (a := s.regs.get64 .rsp) (n1 := 8 * nslots)
+      (n2 := x64FrameSize (nslots + saved.length) - 8 * nslots) (by omega)
+    rw [Nat.add_sub_of_le h8n] at hreg
+    rw [hreg]; fperm hm'
   slotSt_spec {h} {_} {_} {_} {_} {_} {_} hr _ hmem :=
     letI := h; x64SlotSt_spec hr hmem
   slotLd_spec {h} {_} {_} {_} {_} {_} {_} {_} hrd _ hmem :=
@@ -994,13 +959,13 @@ theorem x64FrameSpec_spec :
     cases hfn
     exact x64SymAddr_spec (h := h) (k := k) (sym := sym) (rd := rd) (s := s)
 
-@[expose] def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
+@[expose] public def x64FrameSpec : FrameTarget x64Mach x64Frame x64CondReads where
   toFramePreds := x64FramePreds
   spec := x64FrameSpec_spec
 
 /-! ## 5. `NoLab` lemmas -/
 
-section NoLab
+public section NoLab
 
 theorem x64Prologue_noLab (ns : Nat) (l : Sym) :
     Kraken.Directive.label l ∉ (x64Frame.prologue ns).1 := by nolab_auto
