@@ -650,22 +650,20 @@ private theorem lk2b_replace_cache_native_wp (Γ : Env)
         change (cell64 obj hObj.toWord ⋆ cell64 sh hSh.toWord ⋆ region c 408 ⋆ FOuter) m1
         rw [← hObjW, ← hShW]; framecalc using hmS
       apply wp_call_of_spec; apply hUnsh
-      dsimp only [vals, Arg.val, lkIsLikelyUnsharedSpec, lkIsExclusiveSpec]
-      rw [ite_eq_right (by simp [hobj_ne0, hobj_ns])]
+      dsimp only [vals, Arg.val, lkIsLikelyUnsharedSpec]
+      rw [ite_eq_right (by simp [hobj_ns])]
       refine ⟨hObj, LeanObjHdr.bytesRep.atPtr sh hSh ⋆ region c 408 ⋆ FOuter,
         by change (LeanObjHdr.bytesRep.atPtr obj hObj ⋆ _) m1; sep_ac hmS', ?_⟩
-      rw [ite_eq_left (by decide :
-        LeanQbe.T.Examples.LeanKernel.Runtime.Spec.lkRcIsExcl hObj.rc = true)]
+      rw [ite_eq_left (Or.inl rfl : hObj.rc = 1#32 ∨ hObj.rc = 0xFFFFFFFF#32)]
       sym =>
         fsteps_nogrp
         ftactic =>
           apply wp_call_of_spec; apply hUnsh
-          dsimp only [vals, Arg.val, lkIsLikelyUnsharedSpec, lkIsExclusiveSpec]
-          rw [ite_eq_right (by simp [hsh_ne0, hsh_ns])]
+          dsimp only [vals, Arg.val, lkIsLikelyUnsharedSpec]
+          rw [ite_eq_right (by simp [hsh_ns])]
           refine ⟨hSh, LeanObjHdr.bytesRep.atPtr obj hObj ⋆ region c 408 ⋆ FOuter,
             by change (LeanObjHdr.bytesRep.atPtr sh hSh ⋆ _) m1; sep_ac hmS', ?_⟩
-          rw [ite_eq_right (by decide :
-            LeanQbe.T.Examples.LeanKernel.Runtime.Spec.lkRcIsExcl hSh.rc ≠ true)]
+          rw [ite_eq_right (by decide : ¬(hSh.rc = 1#32 ∨ hSh.rc = 0xFFFFFFFF#32))]
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -858,10 +856,6 @@ private theorem lk2bDataNativeSegCert :
 private theorem lk2bReplaceNativeSegCert :
     SegCert [] lk2bReplaceNativeFns lk2bReplaceNativeSpecs := by
   intro Γ _ hOwn
-  have hExcl : Γ.Has "lk_is_exclusive" lkIsExclusiveSpec :=
-    has_of_sat_mem hOwn (by
-      dsimp only [lk2bReplaceNativeSpecs]
-      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hUnsh : Γ.Has "lk_is_likely_unshared" lkIsLikelyUnsharedSpec :=
     has_of_sat_mem hOwn (by
       dsimp only [lk2bReplaceNativeSpecs]
@@ -880,7 +874,7 @@ private theorem lk2bReplaceNativeSegCert :
       repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   simp only [TableImpl, lk2bReplaceNativeFns, lk2bReplaceNativeSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, lk_is_exclusive_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_is_likely_unshared_wp Γ hExcl⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_is_likely_unshared_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_hash_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_cache_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_rep_cache_lookup_wp Γ hHash⟩,

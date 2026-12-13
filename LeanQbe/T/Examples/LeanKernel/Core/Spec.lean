@@ -286,6 +286,33 @@ inductive LkName where
 @[expose] def LkName.quickLt (a b : LkName) : Bool :=
   a.quickCmp b == .lt
 
+/-- Root component of a hierarchical `LkName` (`util/name.cpp:157-163`). -/
+@[expose] def LkName.getRoot : LkName → LkName
+  | .anonymous => .anonymous
+  | .str .anonymous s => .str .anonymous s
+  | .num .anonymous n => .num .anonymous n
+  | .str pre _ => pre.getRoot
+  | .num pre _ => pre.getRoot
+
+/-- Prefix predicate matching upstream `Lean.Name.isPrefixOf` (`Lean/Data/Name.lean:55-58`). -/
+@[expose] def LkName.isPrefixOf (p : LkName) : LkName → Bool
+  | .anonymous => p == .anonymous
+  | n@(.str pre _) => p == n || p.isPrefixOf pre
+  | n@(.num pre _) => p == n || p.isPrefixOf pre
+
+/-- Unhygienic concatenation matching `Lean.Name.appendCore` / C++ `operator+`. -/
+@[expose] def LkName.appendCore (a : LkName) : LkName → LkName
+  | .anonymous => a
+  | .str pre s => .str (a.appendCore pre) s
+  | .num pre n => .num (a.appendCore pre) n
+
+/-- Append UTF-8 suffix bytes onto the leaf string component (or create a `.str` leaf),
+matching `Name.appendAfter` on non-macro-scoped names (`Init/Meta/Defs.lean:316-320`). -/
+@[expose] def LkName.appendAfter (n : LkName) (suf : List UInt8) : LkName :=
+  match n with
+  | .str pre s => .str pre (s ++ suf)
+  | _ => .str n suf
+
 inductive LkLevel where
   | zero
   | succ (u : LkLevel)
@@ -414,43 +441,56 @@ inductive LkLevel where
   | u, 0 => u
   | u, k + 1 => (LkLevel.addOffset u k).succ
 
-/-- Structural total order on `LkName` for canonical `LkLevel.normalize` sorting. -/
-@[expose] def lkNameLexLt : LkName → LkName → Bool
-  | .anonymous, .anonymous => false
-  | .anonymous, _ => true
-  | _, .anonymous => false
-  | .str p1 s1, .str p2 s2 =>
-    if p1 == p2 then s1 < s2 else lkNameLexLt p1 p2
-  | .str _ _, .num _ _ => true
-  | .num _ _, .str _ _ => false
-  | .num p1 n1, .num p2 n2 =>
-    if p1 == p2 then n1 < n2 else lkNameLexLt p1 p2
+/-- Structural lexicographical order on `LkName` matching `LkName.cmp` / `Lean.Name.lt`
+(`.anonymous < .num < .str`, root-to-leaf lexicographic). -/
+@[expose] def lkNameLexLt (a b : LkName) : Bool :=
+  a.cmp b == .lt
 
-/-- Order-comparison on normalized level bases matching upstream `Lean.Level.normLtAux`. -/
-@[expose] def lkLevelNormLtCore : LkLevel → LkLevel → Bool
-  | .zero, .zero => false
-  | .zero, _ => true
-  | _, .zero => false
-  | .param a, .param b => a.hash.toNat < b.hash.toNat || (a.hash == b.hash && lkNameLexLt a b)
-  | .param _, _ => true
-  | _, .param _ => false
-  | .mvar a, .mvar b => a.hash.toNat < b.hash.toNat || (a.hash == b.hash && lkNameLexLt a b)
-  | .mvar _, _ => true
-  | _, .mvar _ => false
-  | .imax a1 a2, .imax b1 b2 =>
-    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
-  | .imax _ _, _ => true
-  | _, .imax _ _ => false
-  | .max a1 a2, .max b1 b2 =>
-    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
-  | .max _ _, _ => true
-  | _, .max _ _ => false
-  | .succ a, .succ b => lkLevelNormLtCore a b
+/-- Constructor rank matching `Lean.Level.ctorToNat` (`Lean/Level.lean:266-272`) and
+`Core/Level.lean:lk_level_ctor_rank` (`zero < param < mvar < succ < max < imax`). -/
+@[expose] def lkLevelCtorRank : LkLevel → Nat
+  | .zero => 0
+  | .param _ => 1
+  | .mvar _ => 2
+  | .succ _ => 3
+  | .max _ _ => 4
+  | .imax _ _ => 5
 
-@[expose] def lkLevelNormLt (u v : LkLevel) : Bool :=
+private theorem lkLevel_getLevelOffset_sizeOf_le (t : LkLevel) :
+    sizeOf t.getLevelOffset ≤ sizeOf t := by
+  induction t with
+  | succ x ih => simp [LkLevel.getLevelOffset]; omega
+  | _ => simp [LkLevel.getLevelOffset]
+
+/-- Total order on universe levels matching upstream `Lean.Level.normLtAux`
+(`Lean/Level.lean:274-301`) and `Core/Level.lean:lk_level_norm_lt`: strips `.succ` offsets
+recursively on subterms, uses pure lexicographical `lkNameLexLt` on `.param`/`.mvar` (never hash
+order), and ranks `zero < param < mvar < max < imax`. -/
+@[expose] def lkLevelNormLtCore (u v : LkLevel) : Bool :=
   let bu := u.getLevelOffset
   let bv := v.getLevelOffset
-  if bu == bv then u.getOffset < v.getOffset else lkLevelNormLtCore bu bv
+  if bu == bv then u.getOffset < v.getOffset
+  else match _hu : bu, _hv : bv with
+  | .param a, .param b => lkNameLexLt a b
+  | .mvar a, .mvar b => lkNameLexLt a b
+  | .max a1 a2, .max b1 b2 =>
+    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
+  | .imax a1 a2, .imax b1 b2 =>
+    if a1 == b1 then lkLevelNormLtCore a2 b2 else lkLevelNormLtCore a1 b1
+  | _, _ => lkLevelCtorRank bu < lkLevelCtorRank bv
+termination_by sizeOf u + sizeOf v
+decreasing_by
+  all_goals
+    have hlu := lkLevel_getLevelOffset_sizeOf_le u
+    have hlv := lkLevel_getLevelOffset_sizeOf_le v
+    dsimp only [bu, bv] at _hu _hv
+    rw [_hu] at hlu
+    rw [_hv] at hlv
+    simp only [LkLevel.max.sizeOf_spec, LkLevel.imax.sizeOf_spec] at hlu hlv
+    omega
+
+@[expose] def lkLevelNormLt (u v : LkLevel) : Bool :=
+  lkLevelNormLtCore u v
 
 @[expose] def lkInsertSorted (x : LkLevel) : List LkLevel → List LkLevel
   | [] => [x]
@@ -476,10 +516,11 @@ inductive LkLevel where
     else x :: rest
   | [] => []
 
+/-- Left-associative n-ary `max` matching `Lean.Level.mkMaxAux` (`Lean/Level.lean:323-346`)
+and `Core/Level.lean:lk_level_finish_max` (`Core/Level.lean:828-849`). -/
 @[expose] def lkMkNaryMax : List LkLevel → LkLevel
   | [] => .zero
-  | [x] => x
-  | x :: rest => .max x (lkMkNaryMax rest)
+  | x :: rest => rest.foldl LkLevel.max x
 
 @[expose] def lkMkIMaxAux (u v : LkLevel) : LkLevel :=
   if v == .zero then .zero
@@ -495,15 +536,10 @@ inductive LkLevel where
   let dedup := lkDropSubsumedExplicit (lkDedupMaxArgs (lkSortLevels args))
   lkMkNaryMax (dedup.map (fun x => x.addOffset k))
 
-private theorem lkLevel_getLevelOffset_sizeOf_le (t : LkLevel) :
-    sizeOf t.getLevelOffset ≤ sizeOf t := by
-  induction t with
-  | succ x ih => simp [LkLevel.getLevelOffset]; omega
-  | _ => simp [LkLevel.getLevelOffset]
-
 /-- Pure universe-level normalizer matching upstream `Lean.Level.normalize` (`Lean/Level.lean:381`)
 and `Core/Level.lean:lk_level_normalize` (distributes `.succ` over `.max`, rewrites `isNeverZero`
-`.imax` to `.max`, flattens/sorts/deduplicates `.max` arguments, and drops subsumed constants). -/
+`.imax` to `.max` with `addOffset ... k` applied outside `max`, flattens/sorts/deduplicates
+`.max` arguments left-associatively, and drops subsumed constants). -/
 @[expose] def LkLevel.normalize (u : LkLevel) : LkLevel :=
   let k := u.getOffset
   match _h : u.getLevelOffset with
@@ -511,7 +547,7 @@ and `Core/Level.lean:lk_level_normalize` (distributes `.succ` over `.max`, rewri
     lkFinishMax (lkFlattenMax l1.normalize ++ lkFlattenMax l2.normalize) k
   | .imax l1 l2 =>
     if l2.isNeverZero then
-      lkFinishMax (lkFlattenMax l1.normalize ++ lkFlattenMax l2.normalize) k
+      (lkFinishMax (lkFlattenMax l1.normalize ++ lkFlattenMax l2.normalize) 0).addOffset k
     else
       (lkMkIMaxAux l1.normalize l2.normalize).addOffset k
   | _ => u
@@ -545,12 +581,32 @@ decreasing_by
       (u.getLevelOffset == v' || v' == .zero) && u.getOffset ≥ v.getOffset
 termination_by sizeOf u + sizeOf v
 
+/-- Normalized universe comparison matching upstream `Lean.Level.geq` (`Lean/Level.lean:626`). -/
+@[expose] def LkLevel.isGeq (u v : LkLevel) : Bool :=
+  u.normalize.geqCore v.normalize
+
+/-- Normalized universe equivalence matching upstream `Lean.Level.isEquiv` (`Lean/Level.lean:409`)
+and `Core/Level.lean:lk_level_is_equivalent`. -/
+@[expose] def LkLevel.isEquivalent (u v : LkLevel) : Bool :=
+  u == v || u.normalize == v.normalize
+
+/-- First undefined universe parameter in `u` not listed in `ps` (`level.cpp:249-259`). -/
+@[expose] def LkLevel.getUndefParam (u : LkLevel) (ps : List LkName) : Option LkName :=
+  if !u.structHasParam then none
+  else match u with
+  | .zero => none
+  | .mvar _ => none
+  | .param n => if ps.contains n then none else some n
+  | .succ v => v.getUndefParam ps
+  | .max v1 v2 => (v1.getUndefParam ps).orElse (fun _ => v2.getUndefParam ps)
+  | .imax v1 v2 => (v1.getUndefParam ps).orElse (fun _ => v2.getUndefParam ps)
+
 @[expose] def lkLookupParam : List LkName → List LkLevel → LkName → Option LkLevel
   | p :: ps, u :: us, target => if p == target then some u else lkLookupParam ps us target
   | _, _, _ => none
 
 @[expose] def LkLevel.substParams (u : LkLevel) (ps : List LkName) (vs : List LkLevel) : LkLevel :=
-  if !u.structHasParam then u
+  if !u.structHasParam || ps.isEmpty || vs.isEmpty then u
   else match u with
   | .zero => .zero
   | .succ v => .succ (v.substParams ps vs)
@@ -959,6 +1015,43 @@ and `lk_level_mk_*` (matching live Lean `4.37.0` `lean_expr_mk_data` / `lean_lev
   | .lit l => .lit l
   | .mdata md e' => .mdata md (e'.lowerLooseBVarsPure s d)
   | .proj sn idx e' => .proj sn idx (e'.lowerLooseBVarsPure s d)
+
+/-- Pure `instantiate` with explicit `start` offset separate from binder lift depth `off`
+(`instantiate.cpp:15-41`). -/
+@[expose] def LkExpr.instantiateFromPure (e : LkExpr) (start off : Nat) (subst : List LkExpr)
+    (rev : Bool) : LkExpr :=
+  if subst.isEmpty then e
+  else match e with
+  | .bvar i =>
+    let s1 := start + off
+    if i < s1 then .bvar i
+    else
+      let rel := i - s1
+      let n := subst.length
+      if rel < n then
+        let idx := if rev then n - 1 - rel else rel
+        let v := subst.getD idx (.bvar 0)
+        if off = 0 then v else v.liftLooseBVarsPure 0 off
+      else .bvar (i - n)
+  | .fvar id => .fvar id
+  | .mvar id => .mvar id
+  | .sort u => .sort u
+  | .const n us => .const n us
+  | .app f a =>
+    .app (f.instantiateFromPure start off subst rev) (a.instantiateFromPure start off subst rev)
+  | .lam n t b bi =>
+    .lam n (t.instantiateFromPure start off subst rev)
+      (b.instantiateFromPure start (off + 1) subst rev) bi
+  | .forallE n t b bi =>
+    .forallE n (t.instantiateFromPure start off subst rev)
+      (b.instantiateFromPure start (off + 1) subst rev) bi
+  | .letE n t v b nd =>
+    .letE n (t.instantiateFromPure start off subst rev)
+      (v.instantiateFromPure start off subst rev)
+      (b.instantiateFromPure start (off + 1) subst rev) nd
+  | .lit l => .lit l
+  | .mdata md e' => .mdata md (e'.instantiateFromPure start off subst rev)
+  | .proj sn idx e' => .proj sn idx (e'.instantiateFromPure start off subst rev)
 
 @[expose] def LkExpr.instantiatePure (e : LkExpr) (off : Nat) (subst : List LkExpr)
     (rev : Bool) : LkExpr :=
@@ -1546,8 +1639,16 @@ pointer pair `(a, b)` denotes structurally equal expressions under `(H, P)`! -/
       else
         (LeanObjHdr.bytesRep.atPtr e hdr ⋆ R) m ∧ Q (0#32, ()) m
 
+/-- `lk_is_likely_unshared(e)` matching upstream `expr.h:373-375`: returns `1` for ST-exclusive
+(`m_rc == 1`) OR MT-unique (`m_rc == -1 = 0xFFFFFFFF`), `0` for scalars and shared/persistent. -/
 @[expose] def lkIsLikelyUnsharedSpec : Spec [i64] [i32] :=
-  lkIsExclusiveSpec
+  fun (o, ()) m Q _ =>
+    if isTaggedScalar o = true then
+      Q (0#32, ()) m
+    else
+      ∃ (hdr : LeanObjHdr) (R : Mem 64 → Prop),
+        (LeanObjHdr.bytesRep.atPtr o hdr ⋆ R) m ∧
+        Q (if hdr.rc = 1#32 ∨ hdr.rc = 0xFFFFFFFF#32 then 1#32 else 0#32, ()) m
 
 @[expose] def lkRepHashSpec : Spec [i64, i32] [i64] :=
   fun (key, off, ()) m Q _ => Q (lkRepHash key off, ()) m

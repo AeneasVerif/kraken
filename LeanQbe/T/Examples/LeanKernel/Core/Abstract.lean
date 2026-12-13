@@ -85,6 +85,7 @@ extern u32 lk_obj_tag(u64 o);
 extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_ctor_get(u64 o, u32 i);
+extern u64 lk_array_size(u64 o);
 extern u32 lk_name_eq(BiPool *pool, u64 a, u64 b);
 extern u32 lk_expr_has_fvar(u64 e);
 extern u32 lk_expr_has_expr_mvar(u64 e);
@@ -344,9 +345,28 @@ u64 lk_expr_abstract1(LkRuntime *rt, BiPool *pool, u64 e, u64 fv) {
   c0_mheap_free(&rt->mh, raw);
   return r;
 }
+
+/* Upstream `lean_expr_abstract_range` (`abstract.cpp:59-64`): `subst_arr` is a Lean `Array Expr`
+   (`LkArray`, elements at `subst_arr + 24ULL`), `n_nat` is a Lean `Nat` clamped to array size. */
+u64 lk_expr_abstract_range(LkRuntime *rt, BiPool *pool, u64 e, u64 n_nat, u64 subst_arr) {
+  u64 sz = lk_array_size(subst_arr);
+  u64 cnt = sz;
+  if ((n_nat & LK_SCALAR_MASK) != 0ULL) {
+    u64 nv = n_nat >> 1ULL;
+    if (nv < sz) {
+      cnt = nv;
+    }
+  }
+  return lk_expr_abstract(rt, pool, e, cnt, (u64 *)(subst_arr + 24ULL));
+}
+
+/* Upstream `lean_expr_abstract` (`abstract.cpp:66-68`): `Array Expr` ABI wrapper. */
+u64 lk_expr_abstract_array(LkRuntime *rt, BiPool *pool, u64 e, u64 subst_arr) {
+  return lk_expr_abstract(rt, pool, e, lk_array_size(subst_arr), (u64 *)(subst_arr + 24ULL));
+}
 "
 
-/-- All `Abstract` C0 functions (`2` functions). -/
+/-- All `Abstract` C0 functions (`4` functions). -/
 @[expose] def lkAbstract_fns : List Fn :=
   lkAbstractCore_fns
 
@@ -359,7 +379,7 @@ u64 lk_expr_abstract1(LkRuntime *rt, BiPool *pool, u64 e, u64 fv) {
 
 end
 
-#guard lkAbstract_fns.length == 2
+#guard lkAbstract_fns.length == 4
 #guard (lkCoreFullMod.fns.map Fn.name).eraseDups.length == lkCoreFullMod.fns.length
 #guard lkCoreFullMod.checkAcyclic == true
 #guard lkAbstract_fns.all (fun f => f.as.length <= 5)
@@ -371,9 +391,11 @@ theorem lkCoreFullMod_checkAcyclic : lkCoreFullMod.checkAcyclic = true := by t_k
 theorem lkAbstract_fns_wf : ∀ f ∈ lkAbstract_fns, f.Wf := by
   intro f hf
   simp only [lkAbstract_fns, lkAbstractCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl
   · exact lk_expr_abstract_wf
   · exact lk_expr_abstract1_wf
+  · exact lk_expr_abstract_range_wf
+  · exact lk_expr_abstract_array_wf
 
 end
 

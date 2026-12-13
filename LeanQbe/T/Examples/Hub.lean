@@ -1445,9 +1445,15 @@ public import LeanQbe.T.Examples.LeanKernel.Core.Abstract
 public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.Expr
 public import LeanQbe.T.Examples.LeanKernel.Core.ExprEq
+public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
+public import LeanQbe.T.Examples.LeanKernel.Core.ForEach
 public import LeanQbe.T.Examples.LeanKernel.Core.Instantiate
 public import LeanQbe.T.Examples.LeanKernel.Core.Level
 public import LeanQbe.T.Examples.LeanKernel.Core.Name
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgLevel2
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgName
+public import LeanQbe.T.Examples.LeanKernel.Core.ProofsCoreAlgReplace
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsData
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExpr
 public import LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors

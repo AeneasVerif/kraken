@@ -89,7 +89,9 @@ extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern u64 lk_ctor_get_uint64(u64 o, u32 off);
 extern void lk_ctor_set_uint64(u64 o, u32 off, u64 v);
+extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
 extern u64 lk_string_size(u64 o);
+extern u64 lk_string_len(u64 o);
 extern u32 lk_string_byte_at(u64 o, u64 i);
 extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
@@ -471,7 +473,9 @@ u32 lk_name_lt(LkRuntime *rt, BiPool *pool, u64 a, u64 b) {
   return (r == LK_ORD_LT) ? 1u : 0u;
 }
 
-/* Upstream `Name.append`: appends suffix `b` onto prefix `a` (returns owned `Name`, `0` on OOM). */
+/* Upstream `Name.appendCore` / C++ `operator+` (unhygienic component concatenation; does NOT
+   inspect or re-attach `_hyg` macro scopes like `Lean.Name.append`). Returns owned `Name`
+   (`0` on OOM). */
 u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
   if (b == LK_NAME_ANON) {
     lk_inc(a);
@@ -532,9 +536,113 @@ u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
   c0_mheap_free(&rt->mh, (u64)stk);
   return acc;
 }
+
+/* Concatenate two `LkString` objects into a fresh owned `LkString` (`0` on OOM/overflow). */
+u64 lk_string_append(LkRuntime *rt, u64 a, u64 b) {
+  u64 sa = lk_string_size(a);
+  u64 sb = lk_string_size(b);
+  u64 la = (sa > 0ULL) ? (sa - 1ULL) : 0ULL;
+  u64 lb = (sb > 0ULL) ? (sb - 1ULL) : 0ULL;
+  if (la > 0x0FFFFFFFULL || lb > 0x0FFFFFFFULL - la) {
+    return 0ULL;
+  }
+  u64 tot = la + lb;
+  u64 ulen = lk_string_len(a) + lk_string_len(b);
+  u64 p = lk_alloc_string(rt, tot + 1ULL, tot + 1ULL, ulen);
+  if (p == 0ULL) {
+    return 0ULL;
+  }
+  u8 *dst = (u8 *)(p + 32ULL);
+  u8 *src_a = (u8 *)(a + 32ULL);
+  u8 *src_b = (u8 *)(b + 32ULL);
+  u64 i = 0ULL;
+  while (i < la) {
+    dst[i] = src_a[i];
+    i = i + 1ULL;
+  }
+  i = 0ULL;
+  while (i < lb) {
+    dst[la + i] = src_b[i];
+    i = i + 1ULL;
+  }
+  return p;
+}
+
+/* Upstream `name::get_root` (`util/name.cpp:157-163`): returns borrowed root component of `n`
+   (or `LK_NAME_ANON` if `n` is anonymous). */
+u64 lk_name_get_root(u64 n) {
+  if ((n & LK_SCALAR_MASK) != 0ULL) {
+    return LK_NAME_ANON;
+  }
+  while ((lk_ctor_get(n, 0u) & LK_SCALAR_MASK) == 0ULL) {
+    n = lk_ctor_get(n, 0u);
+  }
+  return n;
+}
+
+/* Upstream `Lean.Name.isPrefixOf` / `is_prefix_of` (`Lean/Data/Name.lean:55-58`): returns `1`
+   iff `p` is a prefix of `n` (zero-alloc, cannot OOM). */
+u32 lk_name_is_prefix_of(BiPool *pool, u64 p, u64 n) {
+  while (1) {
+    if (lk_name_eq(pool, p, n) != 0u) {
+      return 1u;
+    }
+    if ((n & LK_SCALAR_MASK) != 0ULL) {
+      return 0u;
+    }
+    n = lk_ctor_get(n, 0u);
+  }
+  return 0u;
+}
+
+/* Upstream `Name.appendAfter` (`Init/Meta/Defs.lean:316-320`, `util/name.cpp:191-193`) on
+   non-macro-scoped names: appends UTF-8 `suffix_str` onto leaf `.str` component or creates a
+   new `.str` component. Borrows `n` and `suffix_str`; returns owned `Name` (`0` on OOM). */
+u64 lk_name_append_after(LkRuntime *rt, u64 n, u64 suffix_str) {
+  if ((n & LK_SCALAR_MASK) == 0ULL && lk_obj_tag(n) == LK_NAME_TAG_STR) {
+    u64 pre = lk_ctor_get(n, 0u);
+    u64 s = lk_ctor_get(n, 1u);
+    u64 ns = lk_string_append(rt, s, suffix_str);
+    if (ns == 0ULL) {
+      return 0ULL;
+    }
+    lk_inc(pre);
+    return lk_name_mk_str(rt, pre, ns);
+  }
+  lk_inc(n);
+  lk_inc(suffix_str);
+  return lk_name_mk_str(rt, n, suffix_str);
+}
+
+/* Upstream `Name.appendIndexAfter` / `name::append_after(size_t)` (`Init/Meta/Defs.lean:322-326`,
+   `util/name.cpp:195-197`): appends `\"_\" ++ decimal(idx)` to `n` (owned result, `0` on OOM). */
+u64 lk_name_append_index_after(LkRuntime *rt, u64 n, u64 idx) {
+  u64 d = 1ULL;
+  u64 t = idx / 10ULL;
+  while (t > 0ULL) {
+    d = d + 1ULL;
+    t = t / 10ULL;
+  }
+  u64 suf = lk_alloc_string(rt, d + 2ULL, d + 2ULL, d + 1ULL);
+  if (suf == 0ULL) {
+    return 0ULL;
+  }
+  u8 *dst = (u8 *)(suf + 32ULL);
+  dst[0ULL] = (u8)95u;
+  u64 v = idx;
+  u64 pos = d;
+  while (pos > 0ULL) {
+    dst[pos] = (u8)(48ULL + (v % 10ULL));
+    v = v / 10ULL;
+    pos = pos - 1ULL;
+  }
+  u64 res = lk_name_append_after(rt, n, suf);
+  (void)lk_dec(rt, suf);
+  return res;
+}
 "
 
-/-- All `Name` & upstream hashing C0 functions (`19` functions). -/
+/-- All `Name` & upstream hashing C0 functions (`24` functions). -/
 @[expose] def lkName_fns : List Fn :=
   lkNameCore_fns
 
@@ -544,7 +652,7 @@ u64 lk_name_append(LkRuntime *rt, u64 a, u64 b) {
 
 end
 
-#guard lkName_fns.length == 19
+#guard lkName_fns.length == 24
 #guard (lkNameMod.fns.map Fn.name).eraseDups.length == lkNameMod.fns.length
 #guard lkNameMod.checkAcyclic == true
 #guard lkName_fns.all (fun f => f.as.length <= 4)
@@ -557,7 +665,7 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   intro f hf
   simp only [lkName_fns, lkNameCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_mix_hash_wf
   · exact lk_mix_hash32_wf
   · exact lk_hash_str_bytes_wf
@@ -577,6 +685,11 @@ theorem lkName_fns_wf : ∀ f ∈ lkName_fns, f.Wf := by
   · exact lk_name_cmp_wf
   · exact lk_name_lt_wf
   · exact lk_name_append_wf
+  · exact lk_string_append_wf
+  · exact lk_name_get_root_wf
+  · exact lk_name_is_prefix_of_wf
+  · exact lk_name_append_after_wf
+  · exact lk_name_append_index_after_wf
 
 end
 
