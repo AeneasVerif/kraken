@@ -1,196 +1,78 @@
 module
 
-public import LeanQbe.T.Flat
 public import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448Native
-public import LeanQbe.T.Native.ExecConfig
-import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
-meta import LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
+import LeanQbe.T.Examples.FiatCrypto.NativeCommon
+meta import LeanQbe.T.Examples.FiatCrypto.NativeCommon
 import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.AsmV2.ImageCheck
 import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
 import LeanQbe.T.Arm64.SemExt
 import LeanQbe.T.Arm64.DebugAsm
-import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
 import LeanQbe.T.FlatLemmas
-import LeanQbe.T.MainHints
 import LeanQbe.T.Native.Std3Guard
-meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Arm64.AsmV2.ImageCheckElab
-meta import LeanQbe.T.Examples.FlatMatElab
 meta import LeanQbe.T.Examples.FiatCrypto.P384Curve448.P384C448Native
-meta import LeanQbe.T.Native.ExecConfig
-meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
-
-/-!
-# Closed AArch64 Realization & `FEAT_DIT` Audit for P-384 & Curve448 (`NativeP384C448`)
-
-Zero `hbuild` hypotheses, `0` x86-64 imports, `<= std3`, private `Arm64` import boundary:
-1. `p384C448Real : Realization arm64ByteSem p384C448Unit`: closed host-free AArch64 `byteSem`
-   realization for all 12 functions of `p384C448Unit.mod`.
-2. Kernel-checked `abiClean`, syntactic `armProgIsDoit`, and branchless straight-line
-   certification (`armProgNoCtl`) on the 6 core C-ABI kernels.
-3. Computable AAPCS64 `.s` emitter (`emitArm64P384C448Asm`).
--/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP384C448
 
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Examples.FiatCrypto.P384Curve448
-open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit
-open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck
-open LeanQbe.T.Arm64.Native
+open LeanQbe.T.Examples.FiatCrypto.Kit.NativeCertKit LeanQbe.T.Examples.FiatCrypto.NativeCommon
+open LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.AsmV2.ImageCheck LeanQbe.T.Arm64.Native
 
-/-! ## 1. Opaque Host-Free AArch64 `byteSem` Handle -/
-
-public def arm64ByteSem : NativeSem := byteSem
-
-public theorem arm64ByteSem_arch : arm64ByteSem.arch = .aarch64 := by
-  unfold arm64ByteSem; rfl
-
-/-! ## 2. Materialized Flat Module, `linked_seg_cert!`, & `arm64_image_check` -/
-
-meta section
-
-run_cmd do
-  LeanQbe.T.Examples.FlatMatElab.materializeFlatMod
-    `p384C448FlatMod `p384C448FlatFns
-    ``LeanQbe.T.Examples.FiatCrypto.P384Curve448.p384C448NativeMod
-    p384C448NativeMod
-
-end
-
-private theorem p384C448FlatMod_eq : p384C448FlatMod = p384C448Unit.mod :=
-  congrArg (fun fs => ({ fns := fs, externs := [], exits := [] } : Module))
-    p384C448FlatMod_fns_eq
+fiat_arch_bytesem! arm64ByteSem arm64ByteSem_arch byteSem .aarch64
 
 open scoped LeanQbe.T in
-linked_seg_cert! p384C448FlatCert
-  armTarget armLayout armLegalTarget armLabelClean p384C448FlatMod
+linked_seg_cert! p384C448Cert armTarget armLayout armLegalTarget armLabelClean p384C448Unit.mod
   (hints := live) (chunkSize := 1)
 
-private noncomputable def p384C448Cert :=
-  p384C448FlatCert.castModule (mod₂ := p384C448Unit.mod) p384C448FlatMod_eq
-
 open LeanQbe.T.Arm64.AsmV2.ImageCheck in
-arm64_image_check p384C448Img := p384C448Cert.code
-  exports ["p384_mul", "p384_add", "p384_sub", "c448_mul", "c448_add", "c448_sub",
-    "p384_mul_limbs", "p384_add_limbs", "p384_sub_limbs",
-    "c448_mul_limbs", "c448_add_limbs", "c448_sub_limbs"]
+arm64_image_check p384C448Img := p384C448Cert.code exports ["p384_mul", "p384_add", "p384_sub",
+  "c448_mul", "c448_add", "c448_sub", "p384_mul_limbs", "p384_add_limbs", "p384_sub_limbs",
+  "c448_mul_limbs", "c448_add_limbs", "c448_sub_limbs"]
 
 private def isArm64RetDir : armTarget.toIsa.Directive → Bool
-  | .instr ⟨_, .RET _⟩ => true
-  | _ => false
+  | .instr ⟨_, .RET _⟩ => true | _ => false
 
-private theorem p384C448_arm64_abiClean_raw : abiClean p384C448Cert.code = true := by
-  t_kernel_rfl
-
-private theorem p384C448_arm64_doit_raw : armProgIsDoit p384C448Cert.code = true := by
-  t_kernel_rfl
-
-private theorem p384C448_arm64_core_fns_eq :
-    chunksFns (p384C448Cert.chunks.take 6) = p384C448Module.fns :=
-  calc
-    chunksFns (p384C448Cert.chunks.take 6) = (chunksFns p384C448Cert.chunks).take 6 := rfl
-    _ = p384C448Unit.mod.fns.take 6 := congrArg (List.take 6) p384C448Cert.fns_eq.symm
-    _ = p384C448Module.fns := rfl
-
-private theorem p384C448_arm64_core_branchless_raw :
-    armProgNoCtl ((chunksCode (p384C448Cert.chunks.take 6)).filter (fun d => !isArm64RetDir d)) =
-      true := by
-  t_kernel_rfl
-
-private theorem p384C448_noLitAddr :
-    ∀ base : Int64, base.toUInt64.toNat + p384C448Img.image.text.size < 2 ^ 64 →
-      noLitAddrProg (imageHostOf p384C448Img.core base).prog = true := by
-  intro base _
-  rw [imageHostOf_prog]
-  t_kernel_rfl
+fiat_doit_audit! p384C448_arm64_abiClean_raw p384C448_arm64_doit_raw p384C448_arm64_core_fns_eq
+  p384C448_arm64_core_branchless_raw p384C448Arm64AbiClean p384C448Arm64DoitSafe
+  p384C448Arm64CoreBranchless p384C448_arm64_abiClean p384C448_arm64_doit_syntactic
+  p384C448_arm64_core_branchless p384C448Cert p384C448Unit p384C448Module 6 abiClean
+  armProgIsDoit armProgNoCtl isArm64RetDir
 
 private noncomputable def p384C448RealRaw : Realization arm64ByteSem p384C448Unit :=
-  realizeLinked p384C448Unit p384C448Cert (by decide)
-    p384C448Img.image
-    ["p384_mul_limbs", "p384_add_limbs", "p384_sub_limbs",
-     "c448_mul_limbs", "c448_add_limbs", "c448_sub_limbs"]
+  realizeLinked p384C448Unit p384C448Cert (by decide) p384C448Img.image p384c448_limbs_exports!
     (ImageOk.of_checkValidNat (checkImageCore_validNat p384C448Img.core))
     (imageHostOf p384C448Img.core) p384C448Img.hosts p384C448_arm64_abiClean_raw
-    p384C448_noLitAddr
-
-/-! ## 3. Public Arch-Free Realization, `FEAT_DIT` Witnesses, & Assembly Emitter -/
+    fun base _ => by rw [imageHostOf_prog]; t_kernel_rfl
 
 fiat_realization_defs! p384C448CodeImage p384C448Real_lift p384C448Real
   p384C448Real_exports p384C448Real_image
-  arm64ByteSem p384C448Unit p384C448Img.image p384C448RealRaw
-  ["p384_mul_limbs", "p384_add_limbs", "p384_sub_limbs",
-   "c448_mul_limbs", "c448_add_limbs", "c448_sub_limbs"]
+  arm64ByteSem p384C448Unit p384C448Img.image p384C448RealRaw p384c448_limbs_exports!
 
-public noncomputable def p384C448Arm64AbiClean : Bool := abiClean p384C448Cert.code
-public noncomputable def p384C448Arm64DoitSafe : Bool := armProgIsDoit p384C448Cert.code
-public noncomputable def p384C448Arm64CoreBranchless : Bool :=
-  armProgNoCtl ((chunksCode (p384C448Cert.chunks.take 6)).filter (fun d => !isArm64RetDir d))
+fiat_p384c448_suite! p384_mul_arm64_spec p384_add_arm64_spec p384_sub_arm64_spec c448_mul_arm64_spec
+  c448_add_arm64_spec c448_sub_arm64_spec p384_mul_arm64_exists_returns
+  p384_add_arm64_exists_returns p384_sub_arm64_exists_returns c448_mul_arm64_exists_returns
+  c448_add_arm64_exists_returns c448_sub_arm64_exists_returns p384C448CodeImage arm64ByteSem
+  p384C448Real p384C448Real_lift p384C448Real_exports p384C448Real_image p384Abi p384Dom
+  p384Dom_sized48 c448Abi c448Dom
+  c448Dom_sized64 p384MulPost p384AddPost p384SubPost c448MulPost c448AddPost c448SubPost
+  p384Mul_callSpec p384Add_callSpec p384Sub_callSpec c448Mul_callSpec c448Add_callSpec
+  c448Sub_callSpec p384MulProc p384AddProc p384SubProc c448MulProc c448AddProc c448SubProc
 
-public theorem p384C448_arm64_abiClean : p384C448Arm64AbiClean = true :=
-  p384C448_arm64_abiClean_raw
-public theorem p384C448_arm64_doit_syntactic : p384C448Arm64DoitSafe = true :=
-  p384C448_arm64_doit_raw
-public theorem p384C448_arm64_core_branchless : p384C448Arm64CoreBranchless = true :=
-  p384C448_arm64_core_branchless_raw
+public def emitArm64P384C448Asm : Except String String :=
+  emitLiveDebugAsm armTarget.toIsa armLegalTarget p384C448Module.fns fun fs c _ =>
+    emitArm64DebugAsmChecked fs c none
 
-fiat_proc_spec! p384_mul_arm64_spec p384C448CodeImage arm64ByteSem p384Dom "p384_mul_limbs"
-  p384Abi p384MulPost p384C448Real_lift p384Mul_callSpec
-fiat_proc_spec! p384_add_arm64_spec p384C448CodeImage arm64ByteSem p384Dom "p384_add_limbs"
-  p384Abi p384AddPost p384C448Real_lift p384Add_callSpec
-fiat_proc_spec! p384_sub_arm64_spec p384C448CodeImage arm64ByteSem p384Dom "p384_sub_limbs"
-  p384Abi p384SubPost p384C448Real_lift p384Sub_callSpec
-fiat_proc_spec! c448_mul_arm64_spec p384C448CodeImage arm64ByteSem c448Dom "c448_mul_limbs"
-  c448Abi c448MulPost p384C448Real_lift c448Mul_callSpec
-fiat_proc_spec! c448_add_arm64_spec p384C448CodeImage arm64ByteSem c448Dom "c448_add_limbs"
-  c448Abi c448AddPost p384C448Real_lift c448Add_callSpec
-fiat_proc_spec! c448_sub_arm64_spec p384C448CodeImage arm64ByteSem c448Dom "c448_sub_limbs"
-  c448Abi c448SubPost p384C448Real_lift c448Sub_callSpec
-
-fiat_proc_exists_bin! p384_mul_arm64_exists_returns 48 p384C448CodeImage arm64ByteSem
-  "p384_mul_limbs" p384Abi p384MulProc p384MulPost p384C448Real p384C448Real_exports
-  p384C448Real_image p384Dom_sized48
-fiat_proc_exists_bin! p384_add_arm64_exists_returns 48 p384C448CodeImage arm64ByteSem
-  "p384_add_limbs" p384Abi p384AddProc p384AddPost p384C448Real p384C448Real_exports
-  p384C448Real_image p384Dom_sized48
-fiat_proc_exists_bin! p384_sub_arm64_exists_returns 48 p384C448CodeImage arm64ByteSem
-  "p384_sub_limbs" p384Abi p384SubProc p384SubPost p384C448Real p384C448Real_exports
-  p384C448Real_image p384Dom_sized48
-fiat_proc_exists_bin! c448_mul_arm64_exists_returns 64 p384C448CodeImage arm64ByteSem
-  "c448_mul_limbs" c448Abi c448MulProc c448MulPost p384C448Real p384C448Real_exports
-  p384C448Real_image c448Dom_sized64
-fiat_proc_exists_bin! c448_add_arm64_exists_returns 64 p384C448CodeImage arm64ByteSem
-  "c448_add_limbs" c448Abi c448AddProc c448AddPost p384C448Real p384C448Real_exports
-  p384C448Real_image c448Dom_sized64
-fiat_proc_exists_bin! c448_sub_arm64_exists_returns 64 p384C448CodeImage arm64ByteSem
-  "c448_sub_limbs" c448Abi c448SubProc c448SubPost p384C448Real p384C448Real_exports
-  p384C448Real_image c448Dom_sized64
-
-public def emitArm64P384C448Asm : Except String String := do
-  let hs := p384C448Module.fns.map (Fn.computeHints armTarget.toIsa armLegalTarget)
-  let code ← compile armTarget.toIsa armLegalTarget p384C448Module.fns hs
-  emitArm64DebugAsmChecked p384C448Module.fns code none
-
-/-! ## 4. Strict `<= std3` Axiom Assertions -/
-
-#assert_std3 arm64ByteSem
-#assert_std3 p384C448_arm64_abiClean_raw
-#assert_std3 p384C448_arm64_doit_raw
-#assert_std3 p384C448_arm64_core_fns_eq
-#assert_std3 p384C448_arm64_core_branchless_raw
-#assert_std3 p384C448Real
-#assert_std3 p384_mul_arm64_spec
-#assert_std3 p384_add_arm64_spec
-#assert_std3 p384_sub_arm64_spec
-#assert_std3 c448_mul_arm64_spec
-#assert_std3 c448_add_arm64_spec
-#assert_std3 c448_sub_arm64_spec
-#assert_std3 p384_mul_arm64_exists_returns
-#assert_std3 c448_mul_arm64_exists_returns
+set_option maxHeartbeats 10000000 in
+fiat_assert_std3_suite! [arm64ByteSem, p384C448_arm64_abiClean_raw, p384C448_arm64_doit_raw,
+  p384C448_arm64_core_fns_eq, p384C448_arm64_core_branchless_raw, p384C448Real,
+  p384_mul_arm64_spec, p384_add_arm64_spec, p384_sub_arm64_spec, c448_mul_arm64_spec,
+  c448_add_arm64_spec, c448_sub_arm64_spec, p384_mul_arm64_exists_returns,
+  c448_mul_arm64_exists_returns]
 
 end LeanQbe.T.Arm64.Examples.FiatCrypto.NativeP384C448
