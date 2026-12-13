@@ -8,6 +8,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -19,6 +20,7 @@ meta import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.Index64
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
@@ -627,6 +629,239 @@ private theorem d5_bytesword_u8_get_set_test (Γ : Env) (X : XPost)
       rw [hpk] at hm'
       exact hm'
 
+/-! ## 5b. V2.7 Regression Tests: Dead-`Cont` Pruning, `SetLens.set` Bridge, Tuple Join, `foldPk` -/
+
+local macro "assert_no_cont_in_lctx" : tactic =>
+  `(tactic| fail_if_success (have _ : Cont _ := by assumption))
+
+c0_decl! v27Mod "
+u64 v27_nested_join(u64 a, u64 b) {
+  u64 x = 0ULL;
+  if (a < b) {
+    x = a + 1ULL;
+  } else {
+    x = b + 2ULL;
+  }
+  u64 y = 0ULL;
+  if (x < 10ULL) {
+    y = x + 3ULL;
+  } else {
+    y = x + 4ULL;
+  }
+  return y;
+}
+
+u64 v27_tup_join(u64 a, u64 b) {
+  u64 x = a;
+  u64 y = b;
+  if (a < b) {
+    x = a + 1ULL;
+    y = b + 2ULL;
+  } else {
+    x = a + 3ULL;
+    y = b + 4ULL;
+  }
+  return x + y;
+}
+
+u64 v27_mid_wp_store(u64 *p, u64 x) {
+  p[0] = x;
+  u64 v = p[0];
+  u64 r = 0ULL;
+  if (v == 0ULL) {
+    r = 1ULL;
+  } else {
+    r = v + 1ULL;
+  }
+  return r;
+}
+"
+
+-- 1) Dead `Cont` + guard-hyp pruning after `fsteps` (both `wp_unroll_group` and `fjoin_same`)
+private theorem v27_prune_dead_cont_fsteps_test (Γ : Env) (X : XPost) (a b : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64) (ha : a.toNat < 2 ^ 60) (hb : b.toNat < 2 ^ 60)
+    (hQ : Q ((let x := if a < b then a + 1#64 else b + 2#64
+              if x < 10#64 then x + 3#64 else x + 4#64), ()) m) :
+    Func.wp Γ v27_nested_join_body (a, b, ()) m Q X := by
+  unfold Func.wp v27_nested_join_body
+  sym =>
+    fsteps
+    all_goals ftactic => assert_no_cont_in_lctx
+    all_goals tactic =>
+      dsimp only at hQ
+      split at hQ <;> simp only [BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_ofNat] at * <;>
+        split at hQ <;> grind
+
+-- Escape-hatch check: with `framecalc.pruneDeadConts false`, dead `Cont` remains in context.
+set_option framecalc.pruneDeadConts false in
+private theorem v27_prune_dead_cont_opt_off_test (Γ : Env) (X : XPost) (a b : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64) (ha : a.toNat < 2 ^ 60) (hb : b.toNat < 2 ^ 60)
+    (hQ : Q ((let x := if a < b then a + 1#64 else b + 2#64
+              if x < 10#64 then x + 3#64 else x + 4#64), ()) m) :
+    Func.wp Γ v27_nested_join_body (a, b, ()) m Q X := by
+  unfold Func.wp v27_nested_join_body
+  sym =>
+    fsteps
+    all_goals ftactic =>
+      have _ : Cont [i64] := by assumption
+    all_goals tactic =>
+      dsimp only at hQ
+      split at hQ <;> simp only [BitVec.lt_def, BitVec.toNat_add, BitVec.toNat_ofNat] at * <;>
+        split at hQ <;> grind
+
+private theorem v27_prune_dead_cont_fjoin_same_test (Γ : Env) (X : XPost) (a b : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64)
+    (hQ : Q ((let x := if a < b then a + 1#64 else b + 2#64
+              if x < 10#64 then x + 3#64 else x + 4#64), ()) m) :
+    Func.wp Γ v27_nested_join_body (a, b, ()) m Q X := by
+  unfold Func.wp v27_nested_join_body
+  sym =>
+    fsteps_nogrp
+    fjoin_same (fun x : BitVec 64 => x = if a < b then a + 1#64 else b + 2#64)
+    · fsteps
+      all_goals ftactic => assert_no_cont_in_lctx
+      all_goals tactic =>
+        subst_vars
+        simp only [BitVec.lt_def] at hQ ⊢
+        split at hQ <;> grind
+    · fsteps
+      all_goals ftactic => assert_no_cont_in_lctx
+      all_goals tactic =>
+        simp only [BitVec.lt_def] at *
+        grind
+
+-- 2) `wnf_omega` skips dead `Cont` / `wp` / spatial hyps without emitting `_proof_N` bloat
+private theorem v27_wnf_omega_ignores_cont_and_spatial_test
+    (Γ : Env) (Q : Post [i64]) (X : XPost) (J : Cont [i64])
+    (_hJ : ∀ xs m, wp Γ Q X (Expr.ret (Arg.imm 0#64, ())) m → J xs m)
+    (p : BitVec 64) (xs : List (BitVec 64)) (m : Mem 64) (_hm : array64 p xs m)
+    (i n : BitVec 64) (hi : i.toNat < n.toNat) (hn : n.toNat < 2 ^ 60) :
+    (i + 1#64).toNat = i.toNat + 1 := by
+  wnf_omega
+
+-- 3) Non-`fn`-wrapper struct `SetLens` compatibility: `unfocus_slice` emits direct `S.set`
+--    (no `SetLens.set` / `id` wrapper), and `framecalc` bridges `SetLens.set` ↔ `S.set`
+private inductive MultiTag | f0 | f1 deriving DecidableEq
+private structure MultiState where
+  f0 : List (BitVec 64)
+  f1 : List (BitVec 32)
+private def MultiState.get (s : MultiState) :
+    (t : MultiTag) → (match t with | .f0 => List (BitVec 64) | .f1 => List (BitVec 32))
+  | .f0 => s.f0 | .f1 => s.f1
+private def MultiState.set (s : MultiState) :
+    (t : MultiTag) → (match t with | .f0 => List (BitVec 64) | .f1 => List (BitVec 32)) → MultiState
+  | .f0, v => { s with f0 := v } | .f1, v => { s with f1 := v }
+private def multiSetLens (p0 p1 : BitVec 64) : SetLens MultiTag MultiState where
+  tags := [.f0, .f1]
+  nodup := by decide
+  Val | .f0 => List (BitVec 64) | .f1 => List (BitVec 32)
+  get := MultiState.get
+  set := MultiState.set
+  pred | .f0, v => array64 p0 v | .f1, v => array (t := i32) p1 v
+  get_set_self := fun s t v => by cases t <;> rfl
+  get_set_ne := fun s t1 t2 v hne => by cases t1 <;> cases t2 <;> first | exact absurd rfl hne | rfl
+
+private theorem v27_setlens_nonwrapper_unfocus_compat_test
+    (p0 p1 : BitVec 64) (s : MultiState) (v0' : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hswap : array64 p0 s.f0 = array64 p0 v0')
+    (hm : (Ws.At (multiSetLens p0 p1).toStateLens s ⋆ R) m) :
+    (Ws.At (multiSetLens p0 p1).toStateLens (s.set .f0 v0') ⋆ R) m := by
+  focus_slice .f0 at hm
+  dsimp only [MultiState.get] at hm
+  rw [hswap] at hm
+  unfocus_slice at hm
+  -- `unfocus_slice` emits `s.set .f0 v0'` directly (no `SetLens.set` / `id` wrapper)
+  exact hm
+
+private theorem v27_framecalc_setlens_set_bridge_test
+    (p0 p1 : BitVec 64) (s : MultiState) (v0' : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hm : (Ws.At (multiSetLens p0 p1).toStateLens ((multiSetLens p0 p1).set s .f0 v0') ⋆ R) m) :
+    (Ws.At (multiSetLens p0 p1).toStateLens (s.set .f0 v0') ⋆ R) m := by
+  framecalc using hm
+
+-- 4) Multi-return tuple join (`fjoin` on typed `(x', y', ())` + `fjump` on `(J, ()).fst`)
+private theorem v27_multi_return_tuple_fjoin_test (Γ : Env) (X : XPost) (a b : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64)
+    (hQ : Q ((if a < b then (a + 1#64) + (b + 2#64) else (a + 3#64) + (b + 4#64)), ()) m) :
+    Func.wp Γ v27_tup_join_body (a, b, ()) m Q X := by
+  unfold Func.wp v27_tup_join_body
+  sym =>
+    fsteps_nogrp
+    fjoin (fun ((x', y', ()) : Tup Val [i64, i64]) m' =>
+      m' = m ∧
+      x' = (if a < b then a + 1#64 else a + 3#64) ∧
+      y' = (if a < b then b + 2#64 else b + 4#64))
+    · fsteps
+      all_goals ftactic => assert_no_cont_in_lctx
+      tactic =>
+        subst_vars
+        simp only [BitVec.lt_def] at hQ ⊢
+        split at hQ <;> grind
+    · fsteps
+      all_goals ftactic => assert_no_cont_in_lctx
+      all_goals tactic =>
+        simp only [BitVec.lt_def] at *
+        grind
+
+private theorem v27_fjump_packed_cont_fst_test (Γ : Env) (X : XPost) (a b : BitVec 64)
+    (Q : Post [i64]) (m : Mem 64)
+    (hQ : Q ((if a < b then (a + 1#64) + (b + 2#64) else (a + 3#64) + (b + 4#64)), ()) m) :
+    Func.wp Γ v27_tup_join_body (a, b, ()) m Q X := by
+  unfold Func.wp v27_tup_join_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      refine LeanQbe.T.wp_join_group
+        (fun ((x', y', ()) : Tup Val [i64, i64]) m' =>
+          m' = m ∧
+          x' = (if a < b then a + 1#64 else a + 3#64) ∧
+          y' = (if a < b then b + 2#64 else b + 4#64)) ?_ ?_
+      · rintro _ ⟨x', y', ⟨⟩⟩ m' ⟨rfl, rfl, rfl⟩
+        rw [Blocks.get_here]
+        sym =>
+          fsteps
+          tactic =>
+            simp only [BitVec.lt_def] at hQ ⊢
+            split at hQ <;> grind
+      · intro J hJ
+        have hJp : ∀ xs m',
+            (m' = m ∧ xs.1 = (if a < b then a + 1#64 else a + 3#64) ∧
+              xs.2.1 = (if a < b then b + 2#64 else b + 4#64)) → (J, ()).fst xs m' := hJ
+        clear hJ
+        sym =>
+          fsteps_nogrp
+          · fjump
+            tactic =>
+              simp only [BitVec.lt_def] at *
+              grind
+          · fjump
+            tactic =>
+              simp only [BitVec.lt_def] at *
+              grind
+
+-- 5) Mid-function `wp` exit `foldPk` safeguard: `pk_h` stays clearable on `fsteps_nogrp`
+private theorem v27_mid_wp_foldpk_safeguard_test (Γ : Env) (X : XPost)
+    (p x : BitVec 64) (xs : List (BitVec 64)) (R : Mem 64 → Prop) (m : Mem 64)
+    (hxs : 0 < xs.length) (hm : (array64 p xs ⋆ R) m) :
+    Func.wp Γ v27_mid_wp_store_body (p, x, ()) m
+      (fun r m' => (r.1 = if x = 0#64 then 1#64 else x + 1#64) ∧
+        (array64 p (xs.set 0 x) ⋆ R) m') X := by
+  unfold Func.wp v27_mid_wp_store_body
+  sym =>
+    fsteps_nogrp
+    ftactic =>
+      rename_i m1 pk hpk hlen hm1
+      -- `fsteps_nogrp` exited at mid-function `wp ... (.group ...)`, so `hpk` was NOT folded into
+      -- dependent `GetElem` proofs and can be cleanly substituted & cleared:
+      have hpk' : pk = xs.set 0 x := hpk
+      subst hpk'
+      clear hpk
+    fsteps
+    all_goals ftactic =>
+      refine ⟨?_, by fperm⟩
+      simp only [List.getElem_set_self] at *
+      grind
+
 /-! ## 6. `#assert_std3` Kernel Purity Audit -/
 
 #assert_std3 LeanQbe.T.FC.sepPick_eq_of_perm
@@ -644,7 +879,13 @@ private theorem d5_bytesword_u8_get_set_test (Γ : Env) (X : XPost)
   ``t2_struct_lens_autofocus_test, ``t2_floop_inv_autoframe_multiarray_test,
   ``t2_floop_inv_ws_slice_autofocus_frame_test,
   ``d5_bytesword_be_bswap_rotr_test, ``d5_bytesword_slice_and_wordsToBytes_test,
-  ``d5_bytesword_u8_get_set_test
+  ``d5_bytesword_u8_get_set_test,
+  ``v27_prune_dead_cont_fsteps_test, ``v27_prune_dead_cont_opt_off_test,
+  ``v27_prune_dead_cont_fjoin_same_test,
+  ``v27_wnf_omega_ignores_cont_and_spatial_test,
+  ``v27_setlens_nonwrapper_unfocus_compat_test, ``v27_framecalc_setlens_set_bridge_test,
+  ``v27_multi_return_tuple_fjoin_test, ``v27_fjump_packed_cont_fst_test,
+  ``v27_mid_wp_foldpk_safeguard_test
 ]
 
 end LeanQbeTest.T.FrameCalc.V2EngineUpgradeTest

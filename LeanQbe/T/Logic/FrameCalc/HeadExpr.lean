@@ -33,17 +33,23 @@ partial def reduceSmall (e : Lean.Expr) : Lean.Expr :=
     | .app .. =>
       let fn := x.getAppFn.consumeMData
       let args := x.getAppArgs
-      match fn.constName? with
+      if fn.isProj then
+        let fn' := go fn
+        if fn' != fn then go (Lean.mkAppN fn' args)
+        else x
+      else match fn.constName? with
       | some ``Prod.fst =>
-        if args.size == 3 then
+        if args.size ≥ 3 then
           let p := go args[2]!
-          if p.isAppOfArity ``Prod.mk 4 then go (p.getArg! 2)
+          if p.isAppOfArity ``Prod.mk 4 then
+            go (Lean.mkAppN (p.getArg! 2) (args.extract 3 args.size))
           else Lean.mkAppN fn (args.set! 2 p)
         else x
       | some ``Prod.snd =>
-        if args.size == 3 then
+        if args.size ≥ 3 then
           let p := go args[2]!
-          if p.isAppOfArity ``Prod.mk 4 then go (p.getArg! 3)
+          if p.isAppOfArity ``Prod.mk 4 then
+            go (Lean.mkAppN (p.getArg! 3) (args.extract 3 args.size))
           else Lean.mkAppN fn (args.set! 2 p)
         else x
       | some ``LeanQbe.T.Arg.val =>

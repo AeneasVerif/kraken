@@ -75,6 +75,12 @@ register_option framecalc.foldPk : Bool := {
     "framecalc: fold post-store pk chains into targets and pure postconditions at fsteps exit"
 }
 
+register_option framecalc.pruneDeadConts : Bool := {
+  defValue := true
+  descr :=
+    "framecalc: prune dead join-continuation (`Cont`) decls and their guard hyps at fsteps exit"
+}
+
 register_option framecalc.rankHyps : Bool := {
   defValue := false
   descr :=

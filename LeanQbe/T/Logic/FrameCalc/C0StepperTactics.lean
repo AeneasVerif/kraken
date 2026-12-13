@@ -1281,7 +1281,9 @@ public def applyJoinHypWith? (m : MVarId) (proof? : Option Expr := none)
           let mut cands : Array LocalDecl := #[]
           for d in lctxDecls (← getLCtx) do
             let concl ← forallTelescopeReducing d.type fun _ c => pure c
-            if concl.getAppFn == .fvar j then
+            let head := if unifyGhost then (FC.Head.reduceSmall concl).consumeMData.getAppFn
+              else concl.getAppFn
+            if head == .fvar j then
               cands := cands.push d
           match cands with
           | #[d] => pure (some d.toExpr)
@@ -1549,26 +1551,139 @@ public def unhoistWpPostAtExit (g : Meta.Grind.Goal) (qFv : FVarId) (Q : Expr) :
     return cur
   return { g with mvarId := mNew }
 
-/-- Fold post-store `pk` chains at `fsteps` / `Ws` unfocus boundaries and rebuild the Grind goal
-when local hypothesis declarations change. -/
-public def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId) :
+private def isWpExitTarget (mvarId : MVarId) : MetaM Bool := mvarId.withContext do
+  let ty := (← instantiateMVars (← mvarId.getType)).cleanupAnnotations
+  return ty.isAppOf ``LeanQbe.T.wp || ty.isAppOf ``LeanQbe.T.wpRo ||
+    ty.isAppOf ``LeanQbe.T.wpRoInd || ty.isAppOf ``LeanQbe.T.Func.wp ||
+    ty.isAppOf ``LeanQbe.T.Func.wpRo || ty.isAppOf ``LeanQbe.T.Func.wpRoInd
+
+private partial def stripForallBody (e : Expr) : Expr :=
+  match e.consumeMData with
+  | .forallE _ _ b _ => stripForallBody b
+  | other => other
+
+/-- Prune dead join-continuation (`Cont`) local declarations and their companion continuation-guard
+hypotheses (`∀ ..., ... → J ...`) that are no longer referenced by the goal target or any retained
+live local declaration. Only prunes decls introduced during `fsteps` (`∉ entryFVars`) or bearing
+inaccessible macro-scoped names (`J✝`, `a✝`), so user-named pre-existing hyps are untouched. -/
+public def pruneDeadContsOnGoal (mvarId : MVarId) (entryFVars : Std.HashSet FVarId) :
+    MetaM (MVarId × Array FVarId) := mvarId.withContext do
+  let lctx ← getLCtx
+  let tgt ← instantiateMVars (← mvarId.getType)
+  let mut candConts : Std.HashSet FVarId := {}
+  for d in lctx do
+    if d.isImplementationDetail || d.isAuxDecl || d.isLet then continue
+    if entryFVars.contains d.fvarId && !d.userName.hasMacroScopes then continue
+    if tgt.containsFVar d.fvarId then continue
+    let ty := (← instantiateMVars d.type).cleanupAnnotations
+    if ty.isAppOf ``LeanQbe.T.Cont then
+      candConts := candConts.insert d.fvarId
+  if candConts.isEmpty then
+    return (mvarId, #[])
+  let mut candHyps : Std.HashSet FVarId := {}
+  for d in lctx do
+    if d.isImplementationDetail || d.isAuxDecl || d.isLet then continue
+    if candConts.contains d.fvarId then continue
+    if entryFVars.contains d.fvarId && !d.userName.hasMacroScopes then continue
+    if tgt.containsFVar d.fvarId then continue
+    let ty ← instantiateMVars d.type
+    let mentionsCand := candConts.toList.any (ty.containsFVar ·)
+    if !mentionsCand then continue
+    if !(← isProp ty) then continue
+    let concl := stripForallBody ty
+    if candConts.toList.any (concl.containsFVar ·) then
+      candHyps := candHyps.insert d.fvarId
+  let mut deadConts := candConts
+  let mut deadHyps := candHyps
+  let mut changed := true
+  while changed do
+    changed := false
+    for d in lctx do
+      let fid := d.fvarId
+      if deadConts.contains fid || deadHyps.contains fid then continue
+      let ty ← instantiateMVars d.type
+      let val? ← d.value?.mapM instantiateMVars
+      let mentions (id : FVarId) : Bool :=
+        ty.containsFVar id || (val?.map (·.containsFVar id)).getD false
+      for j in deadConts.toList do
+        if mentions j then
+          deadConts := deadConts.erase j
+          changed := true
+      for h in deadHyps.toList do
+        if mentions h then
+          deadHyps := deadHyps.erase h
+          changed := true
+    for h in deadHyps.toList do
+      if let some hd := lctx.find? h then
+        let hTy ← instantiateMVars hd.type
+        let stillDead := deadConts.toList.any (hTy.containsFVar ·)
+        let mentionsRevived := candConts.toList.any fun j =>
+          !deadConts.contains j && hTy.containsFVar j
+        if !stillDead || mentionsRevived then
+          deadHyps := deadHyps.erase h
+          changed := true
+  if deadConts.isEmpty && deadHyps.isEmpty then
+    return (mvarId, #[])
+  let mut toClear : Array FVarId := #[]
+  for d? in lctx.decls.toArray.reverse do
+    let some d := d? | continue
+    if deadConts.contains d.fvarId || deadHyps.contains d.fvarId then
+      toClear := toClear.push d.fvarId
+  let mut cur := mvarId
+  let mut cleared : Array FVarId := #[]
+  for fid in toClear do
+    let next ← cur.tryClear fid
+    if next != cur then
+      cur := next
+      cleared := cleared.push fid
+  return (cur, cleared)
+
+/-- Clean up residual `fsteps` / `Ws` unfocus goals: optionally prune dead `Cont` + guard hyps and
+fold post-store `pk` chains (skipping automatic `pk` folding on mid-function `wp` targets unless
+`foldOnWp := true`), rebuilding the Grind goal at most once when `lctx` changes affect `g`. -/
+public def foldPkChains (g : Meta.Grind.Goal) (entryFVars : Std.HashSet FVarId)
+    (doFoldPk : Bool := true) (pruneDeadConts : Bool := false) (foldOnWp : Bool := false) :
     GrindTacticM (Option Meta.Grind.Goal) := do
-  let (mNew?, lctxChanged) ← Elab.Tactic.Grind.liftGrindM <|
-    FC.foldPkOnGoal g.mvarId .wildcard (egoal? := some g) (entryFVars? := some entryFVars)
-  match mNew? with
-  | none => return none
-  | some mNew =>
-    if mNew == g.mvarId then
-      return some g
-    else if lctxChanged then
-      let g' ← Elab.Tactic.Grind.liftGrindM do
-        let g0 ← Meta.Grind.mkGoal mNew
-        let d ← mNew.getDecl
-        Meta.Grind.GoalM.run' g0 <|
-          withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
-      return some g'
-    else
-      return some { g with mvarId := mNew }
+  let mut cur := g.mvarId
+  let mut clearedFVars : Array FVarId := #[]
+  if pruneDeadConts then
+    let (mPruned, cleared) ← Elab.Tactic.Grind.liftGrindM <|
+      pruneDeadContsOnGoal cur entryFVars
+    cur := mPruned
+    clearedFVars := cleared
+  let prunedInGrind ← if !clearedFVars.isEmpty then
+      Elab.Tactic.Grind.liftGrindM do
+        let (hit, _) ← Meta.Grind.GoalM.run g do
+          clearedFVars.anyM fun fid => do
+            let e ← Meta.Grind.shareCommon (.fvar fid)
+            Meta.Grind.alreadyInternalized e
+        return hit
+    else pure false
+  let mut needRebuild := prunedInGrind
+  let runFold ← if doFoldPk then
+      if foldOnWp then pure true
+      else pure (!(← Elab.Tactic.Grind.liftGrindM (isWpExitTarget cur)))
+    else pure false
+  if runFold then
+    let eg? := if !clearedFVars.isEmpty then none else some g
+    let (mNew?, foldedLCtx) ← Elab.Tactic.Grind.liftGrindM <|
+      FC.foldPkOnGoal cur .wildcard (egoal? := eg?) (entryFVars? := some entryFVars)
+    match mNew? with
+    | none => return none
+    | some mNew =>
+      cur := mNew
+      needRebuild := needRebuild || foldedLCtx
+  if cur == g.mvarId then
+    return some g
+  else if needRebuild then
+    let g' ← Elab.Tactic.Grind.liftGrindM do
+      let g0 ← Meta.Grind.mkGoal cur
+      let d ← cur.getDecl
+      Meta.Grind.GoalM.run' g0 <|
+        withLCtx d.lctx d.localInstances (FC.internaliseDecls d.lctx {})
+    return some g'
+  else
+    return some { g with mvarId := cur }
 
 public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit := do
   let mut fuel := 10000
@@ -1580,7 +1695,8 @@ public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit
     hoistedQ? := hq?
   let mut done : List Meta.Grind.Goal := []
   let doFoldPk := FC.framecalc.foldPk.get (← getOptions)
-  let entryFVars ← if doFoldPk then
+  let doPruneDeadConts := FC.framecalc.pruneDeadConts.get (← getOptions)
+  let entryFVars ← if doFoldPk || doPruneDeadConts then
     todo.foldlM (init := ({} : Std.HashSet FVarId)) fun acc g => do
       let d ← g.mvarId.getDecl
       return d.lctx.foldl (init := acc) fun s ld => s.insert ld.fvarId
@@ -1623,8 +1739,9 @@ public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit
       let g ← match hoistedQ? with
         | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
         | none => pure g
-      if doFoldPk then
-        if let some g' ← foldPkChains g entryFVars then
+      if doFoldPk || doPruneDeadConts then
+        if let some g' ← foldPkChains g entryFVars (doFoldPk := doFoldPk)
+            (pruneDeadConts := doPruneDeadConts) then
           done := done ++ [g']
       else
         done := done ++ [g]
@@ -1633,7 +1750,12 @@ public def runFstepsImpl (unrollGroup : Bool) (budget : Nat) : GrindTacticM Unit
       let g ← match hoistedQ? with
         | some (qFv, Q) => unhoistWpPostAtExit g qFv Q
         | none => pure g
-      done := done ++ [g]
+      if doPruneDeadConts then
+        if let some g' ← foldPkChains g entryFVars (doFoldPk := false)
+            (pruneDeadConts := true) then
+          done := done ++ [g']
+      else
+        done := done ++ [g]
   if let some (qFv, Q) := hoistedQ? then
     todo ← todo.mapM (unhoistWpPostAtExit · qFv Q)
   Elab.Tactic.Grind.setGoals (done ++ todo)

@@ -503,6 +503,16 @@ private partial def addPurePropToComps (uf : FVarUnionFind) (prop : Expr) :
   if ← isSpatialHyp prop then return uf
   return uf.unionAll (collectFVars {} prop).fvarIds
 
+private partial def isContOrWpHyp (lctx : LocalContext) (ty : Expr) : Bool :=
+  let rec strip : Expr → Expr | .forallE _ _ b _ | .mdata _ b => strip b | e => e
+  let fn := (strip ty).getAppFn.consumeMData
+  fn.isConstOf `LeanQbe.T.wp || fn.isConstOf `LeanQbe.T.wpRo || fn.isConstOf `LeanQbe.T.wpRoInd ||
+  fn.isConstOf `LeanQbe.T.Func.wp || fn.isConstOf `LeanQbe.T.Func.wpRo ||
+  fn.isConstOf `LeanQbe.T.Func.wpRoInd || fn.isConstOf `LeanQbe.T.Env.Has ||
+  (fn.isFVar && (lctx.find? fn.fvarId!).any fun d =>
+    let dt := d.type.cleanupAnnotations
+    dt.isAppOf `LeanQbe.T.Cont || dt.isAppOf `LeanQbe.T.Post || dt.isConstOf `LeanQbe.T.XPost)
+
 /-- Seed `FVarUnionFind` from pure declarations and non-data `let` bindings in `lctx`. -/
 private def seedCompsFromLCtx (lctx : LocalContext) (uf0 : FVarUnionFind := {}) :
     MetaM FVarUnionFind := do
@@ -513,6 +523,7 @@ private def seedCompsFromLCtx (lctx : LocalContext) (uf0 : FVarUnionFind := {}) 
     if ty.hasExprMVar then continue
     if ← isProp ty then
       if ← isSpatialHyp ty then continue
+      if isContOrWpHyp lctx ty then continue
       if let some (α, lhs, rhs) := ty.eq? then
         if ← skipDataEq α lhs rhs then continue
       uf ← addPurePropToComps uf ty
@@ -631,6 +642,7 @@ private def internaliseDeclsWithComps (lctx known : LocalContext) (uf0 : FVarUni
     if ty.hasExprMVar then continue
     if ← isProp ty then
       if ← isSpatialHyp ty then continue
+      if isContOrWpHyp lctx ty then continue
       if let some (α, lhs, rhs) := ty.eq? then
         if ← skipDataEq α lhs rhs then continue
       uf ← addPurePropToComps uf ty
@@ -2168,6 +2180,13 @@ public partial def proveArgEq? (a b : Expr) (useSolver := true) (allowListFallba
       if let some h? ← proveStructEq? a b useSolver allowListFallback then
         if let some h := h? then checkPf "proveStructEq" h eqProp
         return some h?
+  if a.isAppOfArity `LeanQbe.T.FC.Ext.SetLens.set 6 ||
+      b.isAppOfArity `LeanQbe.T.FC.Ext.SetLens.set 6 then
+    if ← withNewMCtxDepth (withDefault (isDefEq a b)) then
+      let pf ← share (← mkExpectedTypeHint (← mkEqRefl b) eqProp)
+      checkPf "setLensSetEq" pf eqProp
+      if cacheable then modify fun s => { s with memo := s.memo.insert eqProp pf }
+      return some (some pf)
   if !triedEGraph then
     if (← get).pendingDecls?.isSome then
       ensureInternalised

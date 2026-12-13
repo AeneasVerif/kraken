@@ -1417,16 +1417,35 @@ private def exprHasWordTerm (e : Expr) : Bool :=
     | .const n _ => isWordConstName n || n.getRoot == `BitVec || n.getRoot == `Int
     | _ => false).isSome
 
+private def isWpHeadConst (fn : Expr) : Bool :=
+  fn.isConstOf `LeanQbe.T.wp || fn.isConstOf `LeanQbe.T.wpRo ||
+  fn.isConstOf `LeanQbe.T.wpRoInd || fn.isConstOf `LeanQbe.T.Expr.wp ||
+  fn.isConstOf `LeanQbe.T.Func.wp || fn.isConstOf `LeanQbe.T.Func.wpRo ||
+  fn.isConstOf `LeanQbe.T.Func.wpRoInd
+
+private def isContHeadExpr (fn : Expr) : MetaM Bool := do
+  let fn0 := fn.consumeMData
+  let fvar? : Option FVarId :=
+    if fn0.isFVar then some fn0.fvarId!
+    else if fn0.isAppOfArity ``Prod.fst 3 then
+      let p := (fn0.getArg! 2).consumeMData
+      if p.isAppOfArity ``Prod.mk 4 && (p.getArg! 2).consumeMData.isFVar then
+        some (p.getArg! 2).consumeMData.fvarId!
+      else none
+    else none
+  let some fid := fvar? | return false
+  let ty := (← instantiateMVars (← fid.getType)).cleanupAnnotations
+  return ty.isAppOf `LeanQbe.T.Cont || ty.isAppOf `LeanQbe.T.Post || ty.isConstOf `LeanQbe.T.XPost
+
 public def isWpOrJoinHyp (ty : Expr) : MetaM Bool := do
-  if !ty.isForall && !(ty.isAppOf `LeanQbe.T.wp || ty.isAppOf `LeanQbe.T.Expr.wp ||
-      ty.isAppOf `LeanQbe.T.Func.wp) then
+  if !ty.isForall && !isWpHeadConst ty.getAppFn then
+    if ← isContHeadExpr ty.getAppFn then return true
     return (← FC.spatialView? ty).isSome
   forallTelescope ty fun xs concl => do
     if (← FC.spatialView? concl).isSome then return true
     let fn := concl.getAppFn
-    if fn.isConstOf `LeanQbe.T.wp || fn.isConstOf `LeanQbe.T.Expr.wp ||
-        fn.isConstOf `LeanQbe.T.Func.wp then
-      return true
+    if isWpHeadConst fn then return true
+    if ← isContHeadExpr fn then return true
     xs.anyM fun x => do
       let xTy ← instantiateMVars (← inferType x)
       FC.isSpatialHyp xTy
@@ -1723,11 +1742,12 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
         let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
           !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
         if maybeSpatial && (← FC.isSpatialHyp ty) then continue
+        if ← isWpOrJoinHyp ty then continue
       allFacts := d.toExpr :: allFacts; allPropTypes := allPropTypes.push ty
       if isGoalHyp then
         let fvs ← collectExprDataFVars lctx ty
         relSeed := fvs.foldl (·.insert ·) relSeed; goalFacts := goalFacts.push (d.toExpr, ty)
-      else if !(← isWpOrJoinHyp ty) && (← isOmegaRelProp ty) then
+      else if ← isOmegaRelProp ty then
         let fvs ← collectExprDataFVars lctx ty
         if fvs.isEmpty then goalFacts := goalFacts.push (d.toExpr, ty)
         else candHyps := candHyps.push (fvs, (d.toExpr, ty))
@@ -1746,11 +1766,23 @@ public def runOmegaWithBounds (mvarId : MVarId) : MetaM Unit := do
 private def runRawOmegaMeta (mvarId : MVarId) : MetaM Unit := do
   if ← withReducibleAndInstances mvarId.assumptionCore then return
   recordExtraModUse (isMeta := false) `Init.Omega
+  let origLCtx ← mvarId.withContext getLCtx
   let some g ← mvarId.falseOrByContra | return
   g.withContext do
-    let type ← g.getType; let g' ← mkFreshExprSyntheticOpaqueMVar type
-    Elab.Tactic.Omega.omega (← getLocalHyps).toList g'.mvarId!
-    g.assign (← mkAuxTheorem type (← instantiateMVars g') (zetaDelta := true))
+    let lctx ← getLCtx
+    let mut facts : List Expr := []
+    for d in lctx do
+      if d.isImplementationDetail || d.isAuxDecl then continue
+      let ty ← instantiateMVars d.type
+      if !(← isProp ty) then continue
+      if origLCtx.contains d.fvarId then
+        let fn := ty.getAppFn
+        let maybeSpatial := ty.isApp && !fn.isConstOf ``LT.lt && !fn.isConstOf ``LE.le &&
+          !fn.isConstOf ``GT.gt && !fn.isConstOf ``GE.ge && !fn.isConstOf ``Ne && !fn.isConstOf ``Eq
+        if maybeSpatial && (← FC.isSpatialHyp ty) then continue
+        if ← isWpOrJoinHyp ty then continue
+      facts := d.toExpr :: facts
+    Elab.Tactic.Omega.omega facts g
 
 private def tryCloseOmegaMeta (mvarId : MVarId) : MetaM (Option Exception) := do
   let saved ← Meta.saveState

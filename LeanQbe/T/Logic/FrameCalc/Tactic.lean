@@ -411,16 +411,32 @@ def foldPkOnGoal (mvarId : MVarId) (loc : Location := .targets #[] true)
         ids := ids.push d.fvarId
       pure (true, ids)
   let mut hypIds := hypIds0
-  let canonIdx ← mvarId.withContext <| (← foldPkIdxCanonHookRef.get) egoal?
+  let mut canonIdx? : Option FoldPkIdxCanon := none
   let mut cur := mvarId
   let mut lctxChanged := false
   for i in [:eqs.size] do
     let (pkId, hpkId, _) := eqs[i]!
+    let usedInTgt ← if simplifyTarget then
+        cur.withContext do return (← instantiateMVars (← cur.getType)).containsFVar pkId
+      else pure false
+    let usedInHyps ← if usedInTgt then pure true else
+      cur.withContext do
+        let lc ← getLCtx
+        hypIds.anyM fun fid => do
+          let some d := lc.find? fid | return false
+          return (← instantiateMVars d.type).containsFVar pkId
+    if !usedInTgt && !usedInHyps then continue
     let hpkInfo? ← cur.withContext do
       let some d := (← getLCtx).find? hpkId | return none
       let some (_, _, rhs) := (← instantiateMVars d.type).eq? | return none
       return some (d.toExpr, d.userName, ← instantiateMVars rhs)
     let some (hpkPf, hpkName, rhs) := hpkInfo? | continue
+    let canonIdx ← match canonIdx? with
+      | some f => pure f
+      | none =>
+        let f ← cur.withContext <| (← foldPkIdxCanonHookRef.get) egoal?
+        canonIdx? := some f
+        pure f
     let canonMVar := if !lctxChanged then egoal?.map (·.mvarId) |>.getD cur else cur
     let (_, hL?) ← canonListSetIndices? canonIdx canonMVar rhs
     let hpkCanon ← cur.withContext do

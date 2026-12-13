@@ -643,6 +643,10 @@ private def reduceStructProjsOnce (e : Lean.Expr) : MetaM Lean.Expr := do
         return (← withReducible (whnf a1)).cleanupAnnotations.headBeta
     return a
   return mkAppN fn args
+private def isClassicFnWrapperStruct (σ : Lean.Expr) : MetaM Bool := do
+  let .const sName _ := (← withReducible (whnf σ)).getAppFn | return false
+  let env ← getEnv
+  return isStructure env sName && getStructureFields env sName == #[`fn]
 private def reduceSetLensSetExpr (e : Lean.Expr) (preserveClassicSet : Bool := false) :
     MetaM Lean.Expr := do
   let some e1 ← unfoldProjStep? e | return e
@@ -876,7 +880,7 @@ private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
   let tagsList ← match sl? with
     | some sl => optApp ``SetLens.tags #[ι, σ, sl]
     | none => optApp ``StateLens.tags #[ι, σ, L]
-  let preserveClassicSet := !hideOld
+  let preserveClassicSet := !hideOld && (← isClassicFnWrapperStruct σ)
   let direct? ← match sl?, sNewStx? with
     | some sl, none =>
       tryUnfocusSetLensDirect? atoms restIdx ι σ dec L sl s₀ tagsList tags preserveClassicSet
