@@ -41,9 +41,18 @@ Baochip-1x BIO (`bio_bdma`) subsystem:
   bug witness, period-`N` (`N ≥ 2`) internal `pio_divider` & external GPIO edge quantum wake-up,
   and multi-core masked GPIO control with polarity inversion and `scc_ff` hold-on-tie.
 
-Once Wave 2-A's top-level `qBioBdma` composer merges to `main`, a thin lift module will attach
-these subsystem-composition theorems directly onto `qBioBdma` (and via Layer L2 whole-block CEC
-directly onto the fabricated silicon netlist).
+Top-level lifting status (`Bio/Verify/Top/`):
+- **Lifted onto `11,849`-FF `qBioBdma` / `stepBioBdmaClosedLoop` (`TopDatasheetLift`,
+  `TopImemLoadLift`, `TopIrqTrace`) and transferred via `TopSiliconTransfer`:** post-CDC BDMA
+  protected-region exclusion, top-page `0xFFFFF` gutter redirection, `sfr_config[6..7]` quirk,
+  closed-loop enabled-core IMEM host-APB integrity (`en_sync` preservation + non-interference),
+  disabled-core host APB IMEM program load and readback, `sfr_cfginfo` (`0x10000408`), alias-page
+  readback equivalence, silicon IRQ specification + clocked from-reset `bio_bdma.sv:1067` bug
+  witness, and all-cores-disabled FIFO hold.
+- **Subsystem-harness only (not lifted onto `qBioBdma`):** `stepBdmaSys` crossbar window/`DECERR`/
+  conservation and `BdmaCoupledDischarge`, `ImemSecurity` `sfr_ctrl` → `ctl_action_cdc` sync, and
+  `SubsystemDatasheet` host-FIFO CDC, threshold events, masked event visibility, quantum divider/
+  extclk wakeup, and multi-core GPIO control.
 
 All headlines depend solely on `propext`, `Classical.choice`, `Quot.sound` (`<= std3`).
 -/
