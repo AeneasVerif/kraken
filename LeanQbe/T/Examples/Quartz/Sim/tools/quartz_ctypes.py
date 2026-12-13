@@ -30,6 +30,7 @@ from dataclasses import dataclass
 import math
 from pathlib import Path
 from typing import Any
+import weakref
 
 
 # =============================================================================
@@ -234,6 +235,8 @@ class QuartzSimModel:
 
         L.qz_run_cycles.argtypes = [vp, u32, u64]
         L.qz_run_cycles.restype = None
+        L.qz_run_cycles_mask.argtypes = [vp, u64, u64]
+        L.qz_run_cycles_mask.restype = None
 
         L.qz_register_blackbox.argtypes = [vp, u32, _BB_CB_TYPE, vp]
         L.qz_register_blackbox.restype = None
@@ -327,9 +330,62 @@ class QuartzSimModel:
         matches = [d.id for d in self.domains_by_id if d.name == dom]
         if len(matches) == 1:
             return matches[0]
-        raise KeyError(
-            f"Clock domain ('{dom}', edge='{edge}') not found in {self.domains_by_id}"
-        )
+        # Fallback to first matching ICG sub-domain (`<dom>$icg_*` / `gclk`)
+        ids = self.clock_domain_ids(dom, edge)
+        return ids[0]
+
+    @staticmethod
+    def _domain_matches_clock(dom_name: str, clk_name: str) -> bool:
+        if dom_name == clk_name:
+            return True
+        if dom_name.startswith(f"{clk_name}$icg_"):
+            return True
+        if clk_name == "clk" and dom_name == "gclk":
+            return True
+        return False
+
+    def clock_domain_ids(
+        self, name: str | int, edge: str = "pos"
+    ) -> list[int]:
+        """Return all domain IDs driven by clock pin `name` (including `<name>$icg_*` / `gclk`)."""
+        if isinstance(name, int):
+            if not (0 <= name < 64):
+                raise ValueError(
+                    f"Clock domain id must be in [0, 64), got {name}"
+                )
+            return [name]
+        matched = [
+            d
+            for d in self.domains_by_id
+            if d.edge == edge and self._domain_matches_clock(d.name, name)
+        ]
+        if not matched:
+            any_edge = [
+                d
+                for d in self.domains_by_id
+                if self._domain_matches_clock(d.name, name)
+            ]
+            edges = {d.edge for d in any_edge}
+            if len(edges) == 1:
+                matched = any_edge
+        if not matched:
+            raise KeyError(
+                f"Clock domain ('{name}', edge='{edge}') not found in {self.domains_by_id}"
+            )
+        return [d.id for d in matched]
+
+    def clock_domain_mask(
+        self, name: str | int, edge: str = "pos"
+    ) -> int:
+        """Return combined 64-bit domain mask for `name` plus any `<name>$icg_*` / `gclk` sub-domains."""
+        mask = 0
+        for did in self.clock_domain_ids(name, edge):
+            if not (0 <= did < 64):
+                raise ValueError(
+                    f"Clock domain id {did} for '{name}' exceeds 64-domain mask limit"
+                )
+            mask |= 1 << did
+        return mask
 
     # ---- Signal Read / Write (2-State & 4-State) ----
 
@@ -388,8 +444,11 @@ class QuartzSimModel:
         return (self.get(sig), self.get_xmask(sig))
 
     def set_4state(self, sig: str | int, val: int, xmask: int) -> None:
+        # `qz_sim_abi.h` contract: `qz_set_bits` clears xmask to 0, so always
+        # call `set` BEFORE `set_xmask` to apply partial X bits cleanly.
         self.set(sig, val)
-        self.set_xmask(sig, xmask)
+        if self._is_4state:
+            self.set_xmask(sig, xmask)
 
     # ---- Simulation Stepping & Async Resets ----
 
@@ -419,17 +478,20 @@ class QuartzSimModel:
         self._lib.qz_commit_domain(self._ctx, did)
 
     def tick_domains_mask(self, dom_mask: int) -> None:
-        self._lib.qz_tick_domains_mask(self._ctx, dom_mask)
+        self._lib.qz_tick_domains_mask(self._ctx, int(dom_mask))
 
     def tick_domain(self, dom: str | int, edge: str = "pos") -> None:
-        did = self.resolve_domain_id(dom, edge)
-        self._lib.qz_tick_domains_mask(self._ctx, 1 << did)
+        mask = self.clock_domain_mask(dom, edge)
+        self._lib.qz_tick_domains_mask(self._ctx, mask)
+
+    def run_cycles_mask(self, dom_mask: int, n_cycles: int) -> None:
+        self._lib.qz_run_cycles_mask(self._ctx, int(dom_mask), int(n_cycles))
 
     def run_cycles(
         self, dom: str | int, n_cycles: int, edge: str = "pos"
     ) -> None:
-        did = self.resolve_domain_id(dom, edge)
-        self._lib.qz_run_cycles(self._ctx, did, int(n_cycles))
+        mask = self.clock_domain_mask(dom, edge)
+        self._lib.qz_run_cycles_mask(self._ctx, mask, int(n_cycles))
 
     def comb_loop_errors(self) -> int:
         if self._has_comb_loop_err:
@@ -460,8 +522,12 @@ class QuartzSimModel:
     def register_blackbox(
         self, bb_id: int, fn: Callable[[QuartzSimModel, int], None]
     ) -> None:
+        self_ref = weakref.ref(self)
+
         def _trampoline(_ctx: int, bid: int, _user: int) -> None:
-            fn(self, int(bid))
+            inst = self_ref()
+            if inst is not None:
+                fn(inst, int(bid))
 
         c_cb = _BB_CB_TYPE(_trampoline)
         self._bb_cfuncs[bb_id] = c_cb
@@ -474,8 +540,14 @@ class QuartzSimModel:
         phase_fs: int = 0,
         edge: str = "pos",
     ) -> None:
-        did = self.resolve_domain_id(dom, edge)
-        self._lib.qz_add_clock(self._ctx, did, int(half_period_fs), int(phase_fs))
+        for did in self.clock_domain_ids(dom, edge):
+            if not (0 <= did < 64):
+                raise ValueError(
+                    f"Clock domain id {did} for '{dom}' exceeds 64-domain limit"
+                )
+            self._lib.qz_add_clock(
+                self._ctx, did, int(half_period_fs), int(phase_fs)
+            )
 
     def clear_clocks(self) -> None:
         self._lib.qz_clear_clocks(self._ctx)
@@ -556,6 +628,18 @@ class QuartzCtypesTransport:
         sys_ticks_per_half_sclk: int = 1,
     ) -> None:
         self.model = model
+        for pin_role, pin_name in (
+            ("cs_n", cs_n),
+            ("sclk", sclk),
+            ("mosi", mosi),
+            ("miso", miso),
+        ):
+            pinfo = model.signal_info(pin_name)
+            if pinfo.width != 1:
+                raise ValueError(
+                    f"SPI pin '{pin_role}' ('{pin_name}') must have width == 1, "
+                    f"got width {pinfo.width}"
+                )
         self.sig_cs_n = model.signal_info(cs_n).id
         self.sig_sclk = model.signal_info(sclk).id
         self.sig_mosi = model.signal_info(mosi).id
@@ -640,13 +724,14 @@ class QuartzCtypesTransport:
             m.set(self.sig_mosi, bit)
             m.eval_comb()
 
+            # Sample Mode-0 MISO right before rising SCLK edge (matches qz_spi_helper.h)
+            rx = (rx << 1) | (m.get(self.sig_miso) & 1)
+
             m.set(self.sig_sclk, 1)
             m.tick_domains_mask(1 << self.dom_sclk_pos)
             if self.dom_sys_clk != UINT32_MAX and self.sys_ticks_per_half_sclk > 0:
                 m.run_cycles(self.dom_sys_clk, self.sys_ticks_per_half_sclk)
             m.eval_comb()
-
-            rx = (rx << 1) | (m.get(self.sig_miso) & 1)
 
             m.set(self.sig_sclk, 0)
             if self.dom_sclk_neg != UINT32_MAX:
@@ -695,6 +780,7 @@ class BehavioralVcoModel:
     ) -> None:
         self.model = model
         self.vco_dom_id = model.resolve_domain_id(vco_domain, "pos")
+        self.vco_dom_mask = model.clock_domain_mask(vco_domain, "pos")
         self.ctrl_sig_id = (
             model.signal_info(ctrl_signal).id if ctrl_signal is not None else None
         )
@@ -708,11 +794,14 @@ class BehavioralVcoModel:
         self._rng_state = int(seed) & 0xFFFFFFFFFFFFFFFF
 
         self.sys_dom_id: int | None = None
+        self.sys_dom_mask: int = 0
         if sys_clk_domain is not None:
             try:
                 self.sys_dom_id = model.resolve_domain_id(sys_clk_domain, "pos")
+                self.sys_dom_mask = model.clock_domain_mask(sys_clk_domain, "pos")
             except KeyError:
                 self.sys_dom_id = None
+                self.sys_dom_mask = 0
         self.sys_clk_period_fs = int(sys_clk_period_fs)
 
         self.now_fs: int = model.get_time_fs()
@@ -780,10 +869,10 @@ class BehavioralVcoModel:
                 self.sys_dom_id is not None and self.next_sys_edge_fs == t_next
             )
             if vco_fired:
-                mask |= 1 << self.vco_dom_id
+                mask |= self.vco_dom_mask
                 self.vco_edges += 1
             if sys_fired and self.sys_dom_id is not None:
-                mask |= 1 << self.sys_dom_id
+                mask |= self.sys_dom_mask
                 self.sys_edges += 1
 
             self.model.tick_domains_mask(mask)

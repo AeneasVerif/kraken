@@ -126,6 +126,13 @@ bool load_verilog_hex(const std::string& path, uint8_t* mem, size_t cap) {
   return true;
 }
 
+void must_load_hex(const std::string& path, uint8_t* mem, size_t cap) {
+  if (!load_verilog_hex(path, mem, cap)) {
+    std::fprintf(stderr, "FATAL: failed to load Verilog hex '%s'\n", path.c_str());
+    std::exit(2);
+  }
+}
+
 struct Tv0Board {
   void*                     ctx = nullptr;
   DutPins                   p{};
@@ -635,9 +642,9 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------------------
   b.clear_stats();
   auto run_rst360_scenario = [&](const char* label, const std::string& hex_name, int pre_cycs,
-                                 bool wait_psram) {
+                                 bool wait_psram, bool short_pulse) {
     int e0 = rst360_errs;
-    assert(load_verilog_hex(fw_dir + "/" + hex_name, b.flash_mem, sizeof(b.flash_mem)));
+    must_load_hex(fw_dir + "/" + hex_name, b.flash_mem, sizeof(b.flash_mem));
     std::memset(b.psram_mem, 0, sizeof(b.psram_mem));
     qz_reset_state(ctx);
     b.reset_periphs();
@@ -675,19 +682,26 @@ int main(int argc, char** argv) {
       qz_restore(ctx, snap_dut.data());
       b.sram.restore(&snap_sram);
 
-      // Inject partial-reset mask on phase arrival (simulating sub-cycle reset skew!),
-      // followed by full async reset settle!
-      uint64_t skew_mask[2] = {
+      // Inject partial-reset mask on phase arrival (simulating sub-cycle reset skew across
+      // all registers!), followed by full async reset settle!
+      uint64_t skew_mask[4] = {
           0x5555555555555555ULL ^ (UINT64_C(0x101010101010101) * (uint64_t)(ph + 1)),
-          0xAAAAAAAAAAAAAAAAULL ^ (UINT64_C(0x202020202020202) * (uint64_t)(ph + 1))
+          0xAAAAAAAAAAAAAAAAULL ^ (UINT64_C(0x202020202020202) * (uint64_t)(ph + 1)),
+          0x3333333333333333ULL ^ (UINT64_C(0x303030303030303) * (uint64_t)(ph + 1)),
+          0xCCCCCCCCCCCCCCCCULL ^ (UINT64_C(0x404040404040404) * (uint64_t)(ph + 1))
       };
-      b.set_rst_n(false, skew_mask, 2U);
+      b.set_rst_n(false, skew_mask, 4U);
+      if (get_u64(ctx, b.p.uio_oe) != 0 || get_u64(ctx, b.p.uio_out) != 0 || b.has_pin_xz()) {
+        ++rst360_errs;
+      }
       b.set_rst_n(false); // full async reset settles before release
       if (get_u64(ctx, b.p.uio_oe) != 0 || get_u64(ctx, b.p.uio_out) != 0 || b.has_pin_xz()) {
         ++rst360_errs;
       }
-      b.step_clk();
-      b.step_clk();
+      if (!short_pulse) {
+        b.step_clk();
+        b.step_clk();
+      }
       b.set_rst_n(true);
       for (int k = 0; k < 24; ++k) {
         b.step_clk();
@@ -705,10 +719,10 @@ int main(int argc, char** argv) {
   };
 
   auto t_rst0 = std::chrono::steady_clock::now();
-  run_rst360_scenario("RST360 1A Active Flash Fetch", "quartz_full_soc.hex", 25, false);
-  run_rst360_scenario("RST360 1B Short-Pulse Reset",  "quartz_full_soc.hex", 25, false);
-  run_rst360_scenario("RST360 1C WFE Sleep (gclk=0)", "rst360_wfe.hex", 4400, false);
-  run_rst360_scenario("RST360 1D Active PSRAM",       "rst360_pwm_psram.hex", 0, true);
+  run_rst360_scenario("RST360 1A Active Flash Fetch", "quartz_full_soc.hex", 25, false, false);
+  run_rst360_scenario("RST360 1B Short-Pulse Reset",  "quartz_full_soc.hex", 25, false, true);
+  run_rst360_scenario("RST360 1C WFE Sleep (gclk=0)", "rst360_wfe.hex", 4400, false, false);
+  run_rst360_scenario("RST360 1D Active PSRAM",       "rst360_pwm_psram.hex", 0, true, false);
   auto t_rst1 = std::chrono::steady_clock::now();
   double rst_ms = std::chrono::duration<double, std::milli>(t_rst1 - t_rst0).count();
   rst360_errs += b.err_t4_flash_cmd + b.err_r1_mode + b.err_r6_fight;
@@ -717,7 +731,7 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------------------
   // PART 2: Full End-to-End Stages 1-11 Flash XIP + WDT Warm-Reset Suite
   // ---------------------------------------------------------------------------
-  assert(load_verilog_hex(fw_dir + "/quartz_full_soc.hex", b.flash_mem, sizeof(b.flash_mem)));
+  must_load_hex(fw_dir + "/quartz_full_soc.hex", b.flash_mem, sizeof(b.flash_mem));
   std::memset(b.psram_mem, 0, sizeof(b.psram_mem));
   qz_reset_state(ctx);
   b.reset_periphs();
@@ -816,7 +830,7 @@ int main(int argc, char** argv) {
   // ---------------------------------------------------------------------------
   // PART 3: All-4 Boot-Strap Modes Audit (00, 01, 10, 11 SRAM-Free Safe-Boot)
   // ---------------------------------------------------------------------------
-  assert(load_verilog_hex(fw_dir + "/strap_probe.hex", b.flash_mem, sizeof(b.flash_mem)));
+  must_load_hex(fw_dir + "/strap_probe.hex", b.flash_mem, sizeof(b.flash_mem));
   for (int bm = 0; bm < 4; ++bm) {
     qz_reset_state(ctx);
     b.reset_periphs();
@@ -865,7 +879,7 @@ int main(int argc, char** argv) {
     double mhz_act = (double)bench_cycs / (dt_act * 1.0e6);
 
     // 4B. WFE Sleep benchmark (WFI entered -> gclk=0 skips 1,017 gated FFs!)
-    assert(load_verilog_hex(fw_dir + "/rst360_wfe.hex", b.flash_mem, sizeof(b.flash_mem)));
+    must_load_hex(fw_dir + "/rst360_wfe.hex", b.flash_mem, sizeof(b.flash_mem));
     qz_reset_state(ctx);
     b.reset_periphs();
     b.tb_boot_mode = 0; b.ena = true; b.ui_in_drv = 0x12;

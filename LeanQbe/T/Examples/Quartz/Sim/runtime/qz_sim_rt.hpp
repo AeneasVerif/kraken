@@ -404,6 +404,7 @@ constexpr UVal<LEN> u_extract(const UVal<AW>& a) {
 /* Word-shifted O((W1+W2)/64) concat for arbitrary widths */
 template <size_t W1, size_t W2>
 constexpr UVal<W1 + W2> u_concat(const UVal<W1>& hi, const UVal<W2>& lo) {
+  static_assert(W1 >= 1 && W2 >= 1, "u_concat requires positive widths");
   constexpr size_t RW = W1 + W2;
   if constexpr (kIsBitInt<RW> && kIsBitInt<W1> && kIsBitInt<W2>) {
     return (UVal<RW>)(((UVal<RW>)hi << W2) | (UVal<RW>)lo);
@@ -631,6 +632,36 @@ constexpr Bits4<W> b4_ite(const Bits4<1>& c, const Bits4<W>& t, const Bits4<W>& 
   return (u_to_u64_sat<1>(c.v) != 0) ? t : f;
 }
 
+/* IEEE 1364 bitwise mux `(s ? b : a)` with per-bit X bit-merging (matching Yosys `$bwmux`). */
+template <size_t W>
+constexpr Bits4<W> b4_bwmux(const Bits4<W>& s, const Bits4<W>& b, const Bits4<W>& a) {
+  /* Consensus term `(a & b)` keeps known-equal bits known even when `s` bit is X! */
+  return b4_or<W>(b4_or<W>(b4_and<W>(s, b), b4_and<W>(b4_not<W>(s), a)), b4_and<W>(a, b));
+}
+
+/* IEEE 1364 case equality `===` (matching Yosys `$eqx`): compares both v and x rails! */
+template <size_t W>
+constexpr Bits4<1> b4_eqx(const Bits4<W>& a, const Bits4<W>& b) {
+  Bits4<W> ac = a.canon();
+  Bits4<W> bc = b.canon();
+  return Bits4<1>::from_u64((ac.v == bc.v && ac.x == bc.x) ? 1ULL : 0ULL);
+}
+
+/* Yosys `$shiftx` 4-state helper: out-of-range bit positions fill with X instead of 0! */
+template <size_t W, size_t NW>
+constexpr Bits4<W> b4_shiftx(const Bits4<W>& a, const Bits4<NW>& s) {
+  if (s.has_x()) return Bits4<W>::all_x();
+  uint64_t sh = u_to_u64_sat<NW>(s.v);
+  if (sh >= W) return Bits4<W>::all_x();
+  UVal<W> v_sh = u_lshr<W, NW>(a.v, s.v);
+  UVal<W> x_sh = u_lshr<W, NW>(a.x, s.v);
+  if (sh > 0) {
+    UVal<W> oob_x = u_shl<W, 64>(u_all_ones<W>(), u_from_u64<64>(W - sh));
+    x_sh = (UVal<W>)(x_sh | oob_x);
+  }
+  return Bits4<W>{v_sh, x_sh}.canon();
+}
+
 /* ========================================================================== */
 /* 4. Deterministic SplitMix64 PRNG for `--cdc-fuzz`                          */
 /* ========================================================================== */
@@ -674,6 +705,22 @@ struct QzCdcFuzz {
   Bits4<W> random_bits4() {
     return Bits4<W>::known(random_uval<W>());
   }
+
+  /* Per-transitioning-bit CDC skew: perturbs ONLY bits changing between `prev_d` and `raw_d`,
+   * preserving valid single-bit Gray-coded synchronizers while exposing multi-bit CDC bugs! */
+  template <size_t W>
+  UVal<W> skew_uval(const UVal<W>& prev_d, const UVal<W>& raw_d) {
+    UVal<W> rmask = random_uval<W>();
+    return (UVal<W>)((prev_d & (~rmask)) | (raw_d & rmask));
+  }
+
+  template <size_t W>
+  Bits4<W> skew_bits4(const Bits4<W>& prev_d, const Bits4<W>& raw_d) {
+    UVal<W> rmask = random_uval<W>();
+    UVal<W> v = (UVal<W>)((prev_d.v & (~rmask)) | (raw_d.v & rmask));
+    UVal<W> x = (UVal<W>)((prev_d.x & (~rmask)) | (raw_d.x & rmask));
+    return Bits4<W>{v, x}.canon();
+  }
 };
 
 /* ========================================================================== */
@@ -686,11 +733,24 @@ struct QzClockEntry {
   uint64_t period_fs;
   uint64_t offset_fs; /* canonical phase in [0, period_fs) */
 
-  /* Strictly > t_fs in O(1), zero loops, zero signed overflow UB! */
-  constexpr uint64_t next_edge_after(uint64_t t_fs) const {
-    if (t_fs < offset_fs) return offset_fs;
-    uint64_t k = (t_fs - offset_fs) / period_fs + UINT64_C(1);
-    return offset_fs + k * period_fs;
+  /* Strictly > t_fs in O(1), overflow-checked (returns false if next edge > UINT64_MAX)! */
+  constexpr bool next_edge_after(uint64_t t_fs, uint64_t& out_edge) const {
+    if (period_fs == 0) return false;
+    if (t_fs < offset_fs) {
+      out_edge = offset_fs;
+      return true;
+    }
+    uint64_t diff = t_fs - offset_fs;
+    uint64_t k = diff / period_fs;
+    if (k == UINT64_MAX) return false;
+    k += UINT64_C(1);
+    uint64_t prod = 0;
+    if (__builtin_mul_overflow(k, period_fs, &prod)) return false;
+    uint64_t res = 0;
+    if (__builtin_add_overflow(offset_fs, prod, &res)) return false;
+    if (res <= t_fs) return false;
+    out_edge = res;
+    return true;
   }
 };
 
@@ -700,11 +760,13 @@ struct QzScheduler {
 
   void clear() { clocks.clear(); }
 
-  /* Safe for all int64_t including INT64_MIN (cast before unsigned negation);
-   * deduplicates dom_id if re-configured. */
+  /* Safe for all int64_t including INT64_MIN; rejects half_period_fs > UINT64_MAX / 4
+   * so `period = half_period_fs * 2` can never wrap to 0 (no SIGFPE!). */
   void add_clock(uint32_t dom_id, uint64_t half_period_fs, int64_t phase_fs,
                  bool is_negedge = false) {
-    if (half_period_fs == 0 || dom_id >= 64U) return;
+    if (half_period_fs == 0 || half_period_fs > (UINT64_MAX / UINT64_C(4)) || dom_id >= 64U) {
+      return;
+    }
     uint64_t period = half_period_fs * UINT64_C(2);
     uint64_t offset = 0;
     if (phase_fs >= 0) {
@@ -732,26 +794,38 @@ struct QzScheduler {
                   TickMaskFn&& tick_mask, CombFn&& eval_comb) {
     while (!clocks.empty()) {
       uint64_t next_t = UINT64_MAX;
+      bool found = false;
       for (const auto& c : clocks) {
-        uint64_t e = c.next_edge_after(now_fs);
-        if (e < next_t) next_t = e;
+        uint64_t e = 0;
+        if (c.next_edge_after(now_fs, e) && (!found || e < next_t)) {
+          next_t = e;
+          found = true;
+        }
       }
-      if (next_t > target_t_fs) break;
+      if (!found || next_t > target_t_fs || next_t <= now_fs) break;
+      uint64_t prev_t = now_fs;
       now_fs = next_t;
       uint64_t mask = 0;
       for (const auto& c : clocks) {
-        if (c.next_edge_after(now_fs - UINT64_C(1)) == next_t) {
+        uint64_t e = 0;
+        if (c.next_edge_after(prev_t, e) && e == next_t) {
           mask |= (UINT64_C(1) << c.dom_id);
         }
       }
       /* Note: tick_mask already calls qz_eval_comb at the end of NBA commit! */
       tick_mask(mask);
-      if (cb) cb(ctx, now_fs, user);
+      if (cb) {
+        cb(ctx, now_fs, user);
+        eval_comb();
+      }
     }
     if (target_t_fs > now_fs) {
       now_fs = target_t_fs;
       eval_comb();
-      if (cb) cb(ctx, now_fs, user);
+      if (cb) {
+        cb(ctx, now_fs, user);
+        eval_comb();
+      }
     }
   }
 };
@@ -769,7 +843,20 @@ struct QzVcdWriter {
   std::vector<uint64_t> scratch_v;
   std::vector<uint64_t> scratch_x;
 
+  QzVcdWriter() = default;
+  QzVcdWriter(const QzVcdWriter&) = delete;
+  QzVcdWriter& operator=(const QzVcdWriter&) = delete;
   ~QzVcdWriter() { close(); }
+
+  static std::string sanitize_vcd_name(const char* raw) {
+    if (!raw || !*raw) return "unnamed";
+    std::string out;
+    for (const unsigned char* p = (const unsigned char*)raw; *p; ++p) {
+      unsigned char ch = *p;
+      out.push_back((ch <= 0x20 || ch >= 0x7F) ? '_' : (char)ch);
+    }
+    return out;
+  }
 
   static std::string id_code(uint32_t idx) {
     std::string s;
@@ -784,6 +871,7 @@ struct QzVcdWriter {
   int open(const char* path, const char* mod_name,
            const qz_signal_desc_t* sigs, uint32_t n_sigs) {
     close();
+    if (!path || !*path) return -1;
     fp = std::fopen(path, "w");
     if (!fp) return -1;
     first_dump = true;
@@ -799,14 +887,16 @@ struct QzVcdWriter {
     scratch_v.assign(max_nl, 0);
     scratch_x.assign(max_nl, 0);
 
+    std::string m_clean = sanitize_vcd_name(mod_name ? mod_name : "top");
     std::fprintf(fp, "$timescale 1fs $end\n");
-    std::fprintf(fp, "$scope module %s $end\n", mod_name ? mod_name : "top");
+    std::fprintf(fp, "$scope module %s $end\n", m_clean.c_str());
     for (uint32_t i = 0; i < n_sigs; ++i) {
       if (sigs[i].width == 0) continue;
       const char* kind_s = (sigs[i].kind == QZ_SIG_REG) ? "reg" : "wire";
       std::string code = id_code(i);
+      std::string s_clean = sanitize_vcd_name(sigs[i].name);
       std::fprintf(fp, "$var %s %u %s %s $end\n",
-                   kind_s, sigs[i].width, code.c_str(), sigs[i].name);
+                   kind_s, sigs[i].width, code.c_str(), s_clean.c_str());
     }
     std::fprintf(fp, "$upscope $end\n$enddefinitions $end\n");
     return 0;

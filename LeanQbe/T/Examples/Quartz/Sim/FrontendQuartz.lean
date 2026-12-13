@@ -295,41 +295,54 @@ def hashWordOp : WordOp → Nat
   | .ite w c t fl => w * 2654435761 + c * 65537 + t * 40503 + fl * 97 + 20
 
 /-- Peel `extract(concat(...))` funnels, run global structural CSE + identity folding, and
-compact dead wide `concat`s on a `SimModule`. -/
+compact dead wide `concat`s on a well-formed `SimModule` (no-op if `!m.checkWf`; blackbox
+outputs are exempted from CSE and `debugSignals` are rooted and remapped). -/
 def optimizeSimModule {In Reg Out : List Nat} (m : SimModule In Reg Out) :
     SimModule In Reg Out :=
-  Id.run do
+  if !m.checkWf then m
+  else Id.run do
     let baseSlot := In.length + Reg.length
+    let mut isBbOut : Array Bool := Array.replicate m.stmts.size false
+    for bb in m.blackboxes do
+      for s in bb.outSlots do
+        if s >= baseSlot && s - baseSlot < isBbOut.size then
+          isBbOut := isBbOut.set! (s - baseSlot) true
     let nBuckets := 4096
     let mut cseTable : Array (List (WordOp × Nat)) := Array.replicate nBuckets []
     let mut optStmts : Array WordOp := #[]
     let mut aliasMap : Array Nat := (List.range baseSlot).toArray
     let resolve (s : Nat) (am : Array Nat) : Nat := am.getD s s
-    for rawOp in m.stmts do
+    for stmtIdx in [:m.stmts.size] do
+      let rawOp := m.stmts.getD stmtIdx (.const 0 0#0)
       let op0 := mapWordOpSlots (fun s => resolve s aliasMap) rawOp
-      let simplified : Nat ⊕ WordOp :=
-        match op0 with
-        | .extract aw lo len a => simplifyExtract baseSlot optStmts 256 aw lo len a
-        | .zext aw w' a => if aw == w' then Sum.inl a else Sum.inr op0
-        | .sext aw w' a => if aw == w' then Sum.inl a else Sum.inr op0
-        | .and _ a b => if a == b then Sum.inl a else Sum.inr op0
-        | .or _ a b => if a == b then Sum.inl a else Sum.inr op0
-        | .ite _ _ t fl => if t == fl then Sum.inl t else Sum.inr op0
-        | _ => Sum.inr op0
-      match simplified with
-      | Sum.inl targetSlot =>
-        aliasMap := aliasMap.push targetSlot
-      | Sum.inr newOp =>
-        let bkt := hashWordOp newOp % nBuckets
-        let chain := cseTable.getD bkt []
-        match chain.find? (fun entry => entry.1 == newOp) with
-        | some (_, existingSlot) =>
-          aliasMap := aliasMap.push existingSlot
-        | none =>
-          let ns := baseSlot + optStmts.size
-          optStmts := optStmts.push newOp
-          cseTable := cseTable.set! bkt ((newOp, ns) :: chain)
-          aliasMap := aliasMap.push ns
+      if isBbOut.getD stmtIdx false then
+        let ns := baseSlot + optStmts.size
+        optStmts := optStmts.push op0
+        aliasMap := aliasMap.push ns
+      else
+        let simplified : Nat ⊕ WordOp :=
+          match op0 with
+          | .extract aw lo len a => simplifyExtract baseSlot optStmts 256 aw lo len a
+          | .zext aw w' a => if aw == w' then Sum.inl a else Sum.inr op0
+          | .sext aw w' a => if aw == w' then Sum.inl a else Sum.inr op0
+          | .and _ a b => if a == b then Sum.inl a else Sum.inr op0
+          | .or _ a b => if a == b then Sum.inl a else Sum.inr op0
+          | .ite _ _ t fl => if t == fl then Sum.inl t else Sum.inr op0
+          | _ => Sum.inr op0
+        match simplified with
+        | Sum.inl targetSlot =>
+          aliasMap := aliasMap.push targetSlot
+        | Sum.inr newOp =>
+          let bkt := hashWordOp newOp % nBuckets
+          let chain := cseTable.getD bkt []
+          match chain.find? (fun entry => entry.1 == newOp) with
+          | some (_, existingSlot) =>
+            aliasMap := aliasMap.push existingSlot
+          | none =>
+            let ns := baseSlot + optStmts.size
+            optStmts := optStmts.push newOp
+            cseTable := cseTable.set! bkt ((newOp, ns) :: chain)
+            aliasMap := aliasMap.push ns
     -- Collect live roots after alias resolution
     let mut roots : Array Nat := #[]
     for p in m.outPorts do roots := roots.push (resolve p.slot aliasMap)
@@ -342,6 +355,7 @@ def optimizeSimModule {In Reg Out : List Nat} (m : SimModule In Reg Out) :
     for bb in m.blackboxes do
       for s in bb.inSlots do roots := roots.push (resolve s aliasMap)
       for s in bb.outSlots do roots := roots.push (resolve s aliasMap)
+    for ds in m.debugSignals do roots := roots.push (resolve ds.slot aliasMap)
     -- Pass 2: Dead-statement compaction
     let liveIndices := collectCone baseSlot optStmts roots
     let mut dceMap : Array Nat := Array.replicate (baseSlot + optStmts.size) 0
@@ -368,6 +382,7 @@ def optimizeSimModule {In Reg Out : List Nat} (m : SimModule In Reg Out) :
       badSlots := m.badSlots.map finalSlot
       blackboxes := m.blackboxes.map fun bb =>
         { bb with inSlots := bb.inSlots.map finalSlot, outSlots := bb.outSlots.map finalSlot }
+      debugSignals := m.debugSignals.map fun ds => { ds with slot := finalSlot ds.slot }
     }
 
 /-- Lower an acyclic `ModWordPkg` root sequential function into a `SimModule` with named
@@ -393,12 +408,16 @@ def simOfModWordPkg (pkg : ModWordPkg) (cfg : ModSimCfg) :
     -- 3. `step_in = {state_q, in_packed}`
     let stepInSlot := baseSlot + stmts.size
     stmts := stmts.push (.concat cfg.stateW cfg.inW statePackedSlot inPackedSlot)
-    -- 4. Inline root `pkg.fns.back`
-    let rootIdx := pkg.fns.size - 1
-    let (stmts3, stepOutSlot) :=
-      inlineModFnAux pkg (pkg.fns.size + 1) rootIdx stepInSlot baseSlot stmts
-    stmts := stmts3
+    -- 4. Inline root `pkg.fns.back` (guarding empty `pkg.fns` against `0 - 1` underflow)
     let stepOutW := cfg.stateW + cfg.outW
+    let (stmts3, stepOutSlot) :=
+      if pkg.fns.isEmpty then
+        let zSlot := baseSlot + stmts.size
+        (stmts.push (.const stepOutW (BitVec.ofNat stepOutW 0)), zSlot)
+      else
+        let rootIdx := pkg.fns.size - 1
+        inlineModFnAux pkg (pkg.fns.size + 1) rootIdx stepInSlot baseSlot stmts
+    stmts := stmts3
     -- 5. Extract `out_packed = step_out[outW - 1 : 0]` and `state_next = step_out[.. : outW]`
     let outPackedSlot := baseSlot + stmts.size
     stmts := stmts.push (.extract stepOutW 0 cfg.outW stepOutSlot)

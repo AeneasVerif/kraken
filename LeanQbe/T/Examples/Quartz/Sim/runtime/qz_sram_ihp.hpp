@@ -110,10 +110,14 @@ struct IhpSram1pModel {
     uint64_t dx = din_x & kDataMask;
 
     if (wen_x) {
-      st.mem_v[a] = 0;
-      st.mem_x[a] = kDataMask;
-      st.dout_v = 0;
-      st.dout_x = kDataMask;
+      uint64_t bm_known_0 = (~bmv) & (~bmx) & kDataMask;
+      uint64_t taint = (~bm_known_0) & kDataMask;
+      st.mem_x[a] = (st.mem_x[a] | taint) & kDataMask;
+      st.mem_v[a] = (st.mem_v[a] & ~st.mem_x[a]) & kDataMask;
+      if (ren || ren_x) {
+        st.dout_v = 0;
+        st.dout_x = kDataMask;
+      }
       return;
     }
 
