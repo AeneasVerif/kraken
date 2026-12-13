@@ -133,7 +133,7 @@ private theorem ddc_dc_ok_post {pin : Bool} {hp : BitVec 64} {cfg : BVWorkspaceC
       hv, BitVec.getLsbD_cast]
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_ops_div_cpop`. -/
-public theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
+private theorem bv_eval_ops_div_cpop_gen_wp (pin : Bool) (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
     (hUdiv : Γ.Has "bv_blast_udiv" bvBlastUdivSpec)
     (hUmod : Γ.Has "bv_blast_umod" bvBlastUmodSpec)

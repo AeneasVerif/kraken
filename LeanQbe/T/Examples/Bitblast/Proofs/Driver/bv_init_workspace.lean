@@ -638,7 +638,6 @@ private theorem bv_init_after_lcap_wp (Γ : Env)
             refine init_with_heap
               (hunf_h0 hdr1 _ (by dsimp only [cfg]; rw [← hhdr1_eq]; framecalc)) fun hm_h1 => ?_
             try clear hm_h0; clear hunf_h0
-            dsimp only [cfg] at hm_h1 ⊢
             fperm hm_h1
       · rintro J4 ⟨k, ab⟩ ml ⟨hk_le, hab_len, hpref, hm_loop⟩ ih_ab
         dsimp only at hk_le hab_len hpref hm_loop ih_ab ⊢
@@ -1253,9 +1252,9 @@ public theorem bv_init_workspace_wp (Γ : Env)
   subst workBase'
   have hm_reg : (region workBase avail.toNat ⋆ (bytes progPtr progBytes ⋆ R)) m := by fperm hm
   obtain ⟨initBytes, hinit_len, hm_bytes⟩ := region_sep_elim hm_reg
-  have hm_b : (bytes progPtr progBytes ⋆ bytes workBase initBytes ⋆ R) m := by fperm hm_bytes
   refine bv_init_workspace_bytes_wp Γ hRead hCount hAigInit workBase avail progPtr progBytes
-    initBytes vars cwords nodes prog R m Q X hp hprog_fit hwb_fit hinit_len hm_b ?_ ?_
+    initBytes vars cwords nodes prog R m Q X hp hprog_fit hwb_fit hinit_len
+    (by fperm [bytes] hm_bytes) ?_ ?_
   · intro hfc cfg hdr ab so aw ht lp m' hwb hav hoom hinv hm' _ _ _
     exact hFits hfc cfg hdr ab so aw ht lp m' hwb hav hoom hinv hm'
   · intro hnf

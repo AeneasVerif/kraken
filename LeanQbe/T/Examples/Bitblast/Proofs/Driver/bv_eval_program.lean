@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Bitblast.Proofs.Lib
 open scoped LeanQbe.T.C0Grind
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_program`. -/
-public theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
+private theorem bv_eval_program_gen_wp (pin : Bool) (Γ : Env)
     (hNode : Γ.Has "bv_eval_node" (bvEvalNodeSpecGen pin)) :
     (bvEvalProgramSpecGen pin).Le (Func.wp Γ bv_eval_program_body) := by
   rintro ⟨h, ⟨⟩⟩ m Q X

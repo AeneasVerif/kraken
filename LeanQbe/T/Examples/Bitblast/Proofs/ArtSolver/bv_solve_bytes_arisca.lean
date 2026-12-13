@@ -71,13 +71,13 @@ private theorem wasmMemInv_split_host {vmCtx memBase memLen memCap : BitVec 64}
     (hm : WasmMemInv true vmCtx memBase memLen memCap Rhost mem) :
     memLen.toNat ≤ memCap.toNat ∧ (Rhost ⋆ wasmHostFrame vmCtx memBase memLen memCap) mem := by
   unfold WasmMemInv at hm; simp only [↓reduceIte] at hm
-  exact ⟨hm.1, by unfold wasmHostFrame; fperm hm.2⟩
+  exact ⟨hm.1, by fperm [wasmHostFrame] hm.2⟩
 
 private theorem wasmMemInv_pack_host {vmCtx memBase memLen memCap : BitVec 64}
     {Rhost : Mem 64 → Prop} {mem : Mem 64} (hle : memLen.toNat ≤ memCap.toNat)
     (hm : (Rhost ⋆ wasmHostFrame vmCtx memBase memLen memCap) mem) :
     WasmMemInv true vmCtx memBase memLen memCap Rhost mem :=
-  ⟨hle, by unfold wasmHostFrame at hm; fperm hm⟩
+  ⟨hle, by fperm [wasmHostFrame] hm⟩
 
 private theorem ba_split_pad {P R : Mem 64 → Prop} {workPtr : BitVec 64}
     {workCapNat padNat : Nat} {m : Mem 64} (hpad : padNat ≤ workCapNat)
@@ -277,21 +277,15 @@ private theorem ba_blast_to_arisca_mem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
         region arWork arAvail ⋆
         baArTail cfg hdr ab so aw ht workPtr workBase usedBb padNat progPtr progBytes ⋆ R) m := by
   let bbAligned := ((usedBb + 7#64) &&& ~~~7#64).toNat
-  have hm0 : ((region (workBase + usedBb) (maxBb.toNat - usedBb.toNat) ⋆
-      region (workBase + maxBb) (avail - maxBb.toNat)) ⋆
-      (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆
-        region workPtr padNat ⋆ R)) m := by fperm hm
-  have hm0' : ((region descPtr 32 ⋆ region olitPtr (8 * ew) ⋆ region arWork arAvail ⋆
-      region (workBase + usedBb) (bbAligned - usedBb.toNat)) ⋆
-      (bytes progPtr progBytes ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆
-        region workPtr padNat ⋆ R)) m :=
-    sep_mono (fun _ => ba_split_arisca_tail hused_le hmax_le hbb_aligned halign_le
-      hdesc_eq holit_eq har_eq har_avail hwb_fit) hm0
   have hm3 : (region descPtr 32 ⋆
       (region olitPtr (8 * ew) ⋆ region arWork arAvail ⋆
         region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
         bytes progPtr progBytes ⋆ bvBlastMem cfg hdr ab so aw ht lp ⋆
-        region workPtr padNat ⋆ R)) m := by fperm hm0'
+        region workPtr padNat ⋆ R)) m := by
+    sep_frame hm
+    exact fun _ hx => by
+      fperm (ba_split_arisca_tail hused_le hmax_le hbb_aligned halign_le
+        hdesc_eq holit_eq har_eq har_avail hwb_fit hx)
   obtain ⟨m_d, m_rest1, hu1, hd1, hd_reg, hrest1⟩ := sep_iff.mp hm3
   obtain ⟨aigPtr0, olitPtr0, M0, I0, A0, O0, hdesc_mem⟩ := region32_to_arAigDescMem hd_reg
   have hm4 : (region olitPtr (8 * ew) ⋆
@@ -307,9 +301,7 @@ private theorem ba_blast_to_arisca_mem {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
   refine ⟨olit0, aigPtr0, olitPtr0, M0, I0, A0, O0, holit0_len, ?_⟩
   unfold bvBlastMem at hm5
   rw [array64_split_take_drop haig_le] at hm5
-  dsimp only [bbAligned] at hm5
-  unfold baArTail
-  fperm hm5
+  fperm [baArTail] hm5
 
 private theorem ba_merge_work_regions
     {workPtr workBase usedBb descPtr olitPtr arWork : BitVec 64}
@@ -340,14 +332,12 @@ private theorem ba_merge_work_regions
       region_merge_eq (n := avail - bbAligned) (by dsimp only [bbAligned]; c0_grind)
         (by dsimp only [bbAligned]; c0_grind)] at ha
     exact ha
-  have hm2 := sep_mono h1 hm
-  dsimp only [bbAligned] at hm2
-  rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp] at hm2
+  rw [show workBase + usedBb = workBase + BitVec.ofNat 64 usedBb.toNat by simp] at hm
   have hm3 : ((region workBase usedBb.toNat ⋆
       region (workBase + BitVec.ofNat 64 usedBb.toNat)
         (((usedBb + 7#64) &&& ~~~7#64).toNat - usedBb.toNat)) ⋆
       region descPtr (avail - ((usedBb + 7#64) &&& ~~~7#64).toNat) ⋆
-      region workPtr padNat) m := by fperm hm2
+      region workPtr padNat) m := by sep_frame hm using [h1]
   rw [region_merge_eq (n := ((usedBb + 7#64) &&& ~~~7#64).toNat) (by c0_grind) (by c0_grind),
     hdesc_eq] at hm3
   have hm4 : ((region workBase ((usedBb + 7#64) &&& ~~~7#64).toNat ⋆
@@ -390,47 +380,26 @@ private theorem ba_collapse_after_arisca {cfg : BVWorkspaceCfg} {hdr : BVHdrStat
     (bytes progPtr progBytes ⋆ region workPtr workCapNat ⋆ R) m := by
   let bbAligned := ((usedBb + 7#64) &&& ~~~7#64).toNat
   have hm_blast : (bvBlastMem cfg hdr ab so aw ht lp ⋆
-      (arAigDescMem descPtr aigPtr1 olitPtr1 M1 I1 A1 O1 ⋆
-        array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
-        region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
-        region workPtr padNat ⋆ bytes progPtr progBytes ⋆ R)) m := by
-    unfold baArTail at hm
-    unfold bvBlastMem
-    rw [array64_split_take_drop haig_le]
-    dsimp only [bbAligned]
-    fperm hm
-  have hm_bb : (region workBase usedBb.toNat ⋆
-      (arAigDescMem descPtr aigPtr1 olitPtr1 M1 I1 A1 O1 ⋆
-        array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
-        region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
-        region workPtr padNat ⋆ bytes progPtr progBytes ⋆ R)) m :=
-    sep_mono (fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx) hm_blast
+      arAigDescMem descPtr aigPtr1 olitPtr1 M1 I1 A1 O1 ⋆
+      array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
+      region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
+      region workPtr padNat ⋆ bytes progPtr progBytes ⋆ R) m := by
+    unfold bvBlastMem; rw [array64_split_take_drop haig_le]; fperm [baArTail] hm
   have hol_reg : ∀ mx, array (t := i32) olitPtr olit1 mx → region olitPtr (8 * ew) mx := by
     intro mx hx
     have hr := array_to_region (t := i32) (by show 4 * olit1.length ≤ 2 ^ 64; c0_grind) hx
     rwa [show (i32 : Ty).bytes * olit1.length = 8 * ew by
       change 4 * olit1.length = 8 * ew; c0_grind] at hr
-  have hm_regs1 : (region descPtr 32 ⋆
-      (array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
-        region workBase usedBb.toNat ⋆
-        region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
-        region workPtr padNat ⋆ bytes progPtr progBytes ⋆ R)) m :=
-    sep_mono (P := arAigDescMem descPtr aigPtr1 olitPtr1 M1 I1 A1 O1)
-      (fun _ => arAigDescMem_to_region) (by fperm hm_bb)
-  have hm_regs2 : (region olitPtr (8 * ew) ⋆
-      (region descPtr 32 ⋆ region arWork arAvail ⋆
-        region workBase usedBb.toNat ⋆
-        region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
-        region workPtr padNat ⋆ bytes progPtr progBytes ⋆ R)) m :=
-    sep_mono hol_reg (by fperm hm_regs1)
+  have hbb_reg : ∀ mx, bvBlastMem cfg hdr ab so aw ht lp mx → region workBase usedBb.toNat mx :=
+    fun _ hx => hwb ▸ hav ▸ bvBlastMem_to_region hok hx
   have hm_grouped : (((region descPtr 32 ⋆ region olitPtr (8 * ew) ⋆ region arWork arAvail) ⋆
       (region workBase usedBb.toNat ⋆
         region (workBase + usedBb) (bbAligned - usedBb.toNat) ⋆
-        region workPtr padNat)) ⋆ (bytes progPtr progBytes ⋆ R)) m :=
-    by fperm hm_regs2
-  dsimp only [bbAligned] at hm_grouped
-  fperm (sep_mono (fun _ => ba_merge_work_regions hwb_eq hused_le hbb_aligned
-    halign_le hdesc_eq holit_eq har_eq har_avail hcap_64 hav_eq hpad hwb_fit) hm_grouped)
+        region workPtr padNat)) ⋆ (bytes progPtr progBytes ⋆ R)) m := by
+    sep_frame hm_blast using [@arAigDescMem_to_region, hol_reg, hbb_reg]
+  sep_frame hm_grouped
+  exact fun _ hx => ba_merge_work_regions hwb_eq hused_le hbb_aligned
+    halign_le hdesc_eq holit_eq har_eq har_avail hcap_64 hav_eq hpad hwb_fit (by fperm hx)
 
 /-! ## 2. `bv_solve_bytes_arisca_wp` -/
 
@@ -563,16 +532,10 @@ private theorem ba_collapse_after_arisca_wasm {cfg : BVWorkspaceCfg} {hdr' : BVH
       (bytes progPtr progBytes ⋆ region workPtr workCapNat ⋆ R) m4 := by
   obtain ⟨hlen'_cap, hm4_sp⟩ := wasmMemInv_split_host hwmem4
   let Rw' := R ⋆ wasmHostFrame vmCtx memBase memLen' memCap
-  have hm4_sp' : (arAigDescMem descPtr cfg.aig_ptr olitPtr M32 I32 A32 O32 ⋆
-      array64 cfg.aig_ptr (aw'.take hdr'.aig_len.toNat) ⋆
-      array (t := i32) olitPtr olit1 ⋆ region arWork arAvail ⋆
-      baArTail cfg hdr' ab so' aw' ht' workPtr workBase usedBb padNat progPtr progBytes ⋆
-      bvHdrMem cfg.work_base hdr' ⋆ array (t := i32) cfg.lits_ptr lp' ⋆ Rw') m4 := by
-    dsimp only [baRtail, Rw'] at hm4_sp ⊢; fperm hm4_sp
   have hm4_col := ba_collapse_after_arisca hok hwb hav hwb_eq hused_le hbb_aligned halign_le
-    hdesc_eq holit_eq har_eq har_avail haig_le hew hol_len hcap_64 hav_eq hpad hwb_fit hm4_sp'
-  refine wasmMemInv_pack_host hlen'_cap ?_
-  dsimp only [Rw'] at hm4_col; fperm hm4_col
+    hdesc_eq holit_eq har_eq har_avail haig_le hew hol_len hcap_64 hav_eq hpad hwb_fit
+    (R := Rw') (by fperm hm4_sp)
+  exact wasmMemInv_pack_host hlen'_cap (by fperm hm4_col)
 
 private theorem ba_hew_eq (progBytes : List UInt8) (hw128 : miterWidth progBytes ≤ 128) :
     (BitVec.ofNat 32 (miterWidth progBytes)).toNat = miterWidth progBytes := by
@@ -941,7 +904,7 @@ private c0_subexpr! baPostRetrySub from bv_solve_bytes_arisca_body at
    letSkip 2, jnzF, letSkip 2, jnzF, letSkip 5, jnzF, letSkip 2,
    callSkip 1, jnzT, callSkip 1, jnzT, letSkip 4, jnzF, callSkip 1, letSkip 1, jnzF]
 
-private def baPostHold (P : Mem 64 → Prop) (m : Mem 64) : Prop := P m
+private def baPostHold (P : Mem 64 → Prop) : Mem 64 → Prop := P
 
 private theorem ba_hdr_so_view {cfg : BVWorkspaceCfg} {hdr' : BVHdrState}
     {ab so' : List (BitVec 32)} {aw' : List (BitVec 64)} {ht' lp' : List (BitVec 32)}
@@ -951,16 +914,7 @@ private theorem ba_hdr_so_view {cfg : BVWorkspaceCfg} {hdr' : BVHdrState}
     (hm : (P ⋆ (bvBlastMem cfg hdr' ab so' aw' ht' lp' ⋆ Q)) m) :
     ∃ F : Mem 64 → Prop,
       (bvHdrMem workBase hdr' ⋆ array (t := i32) hdr'.slice_off_ptr so' ⋆ F) m := by
-  refine ⟨P ⋆ array (t := i32) (cfg.work_base + 128) ab ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + 4 * cfg.n_vars))
-      (cfg.atom_bytes - 4 * cfg.n_vars) ⋆
-    region (cfg.work_base + BitVec.ofNat 64 (128 + cfg.atom_bytes + 4 * cfg.n_nodes))
-      (cfg.slice_bytes - 4 * cfg.n_nodes) ⋆
-    array64 cfg.aig_ptr aw' ⋆ array (t := i32) cfg.ht_ptr ht' ⋆
-    array (t := i32) cfg.lits_ptr lp' ⋆
-    region (cfg.lits_ptr + BitVec.ofNat 64 (4 * cfg.lits_cap))
-      (cfg.lits_bytes - 4 * cfg.lits_cap) ⋆ Q, ?_⟩
-  rw [hso, ← hwb]; framecalc [-FC.region_open]
+  rw [hso, ← hwb]; fperm [bvBlastMem] hm
 
 private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {cfg : BVWorkspaceCfg} {hdr' : BVHdrState} {g' : Bitblast.Ref.Aig}
@@ -1039,7 +993,7 @@ private theorem ba_post_retry_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           region (workBase + maxBb) (avail - maxBb.toNat) ⋆
           region workPtr padNat ⋆ (R ⋆ wasmHostFrame vmCtx memBase memLen memCap)
         have hread_m : Unit → (bytes progPtr progBytes ⋆ R_read) m2 := fun _ => by
-          dsimp only [baPostHold, R_read] at hm2_hold ⊢; fperm hm2_hold
+          fperm [baPostHold] hm2_hold
         obtain ⟨hrb, heb2, heb3, hlb1⟩ := ba_node_read4_idxs hnv_eq
           hinv'.nc_eq hinv'.root_eq heq_lt_r hp.valid.root_lt hlhs_lt
           hp.valid.total_len (by c0_grind)
@@ -1152,11 +1106,10 @@ public theorem bv_solve_bytes_arisca_wp (Γ : Env)
     ⟨progBytes, memBase, memLen, memCap, R, hplen, hwmem, hQ⟩
   obtain ⟨hlen_cap, hm⟩ := wasmMemInv_split_host hwmem
   let Rw := R ⋆ wasmHostFrame vmCtx memBase memLen memCap
-  have hm_rw : (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ Rw) mem := by
-    dsimp only [Rw]; fperm hm
+  have hm_rw : (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ Rw) mem := by fperm hm
   have hret0 : ∀ m', (bytes progPtr progBytes ⋆ region workPtr workCap.toNat ⋆ Rw) m' →
       Q (0#64, ()) m' := fun m' hm' => hQ 0#64 m' (fun h => absurd h (by decide))
-    ⟨memLen, le_refl _, wasmMemInv_pack_host hlen_cap (by dsimp only [Rw] at hm'; fperm hm')⟩
+    ⟨memLen, le_refl _, wasmMemInv_pack_host hlen_cap (by fperm hm')⟩
   unfold Func.wp bv_solve_bytes_arisca_body
   sym =>
     fstep; fstep

@@ -70,7 +70,7 @@ public theorem cert :
   obtain ⟨hAdd, _⟩ := dep_cons hExt smBvBlastAddSpec_xfree
   have hCopy := Spec.OpsShiftMul.has_bv_copy_lits hSat
   have hShiftVar := Spec.OpsShiftMul.has_bv_blast_shift_var hSat
-  simp only [TableImpl, Src.OpsShiftMul.fns, Src.OpsShiftMul.opsShiftMulFns,
+  dsimp only [TableImpl, Src.OpsShiftMul.fns, Src.OpsShiftMul.opsShiftMulFns,
     Src.OpsShiftMul.ops_shift_mul_fns, Spec.OpsShiftMul.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_copy_lits_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, bv_blast_replicate_wp Γ hSliceOk hAlloc hCopy⟩,
@@ -137,9 +137,10 @@ private theorem opsShiftMul_tableImpl :
     simpa only [opsShiftMulSpecTable, opsShiftMulFnSpecTable, Spec.OpsShiftMul.specs] using
       Env.Sat.left opsShiftMulEnv_sat
   have hseg := cert opsShiftMulEnv hSatExt hSatOwn
-  simpa only [TableImpl, opsShiftMulModule, opsShiftMulFns, ops_shift_mul_fns,
+  dsimp only [TableImpl, opsShiftMulModule, opsShiftMulFns, ops_shift_mul_fns,
     List.cons_append, List.nil_append, opsShiftMulSpecTable, opsShiftMulFnSpecTable,
-    opsShiftMulExternSpecTable, Spec.OpsShiftMul.specs, Src.OpsShiftMul.fns] using hseg
+    opsShiftMulExternSpecTable, Spec.OpsShiftMul.specs, Src.OpsShiftMul.fns] at hseg ⊢
+  exact hseg
 
 /-- Closed `ModuleOk` for `opsShiftMulModule` against the canonical `20`-row `opsShiftMulEnv`. -/
 public theorem opsShiftMul_moduleOk : ModuleOk opsShiftMulEnv opsShiftMulModule :=
@@ -241,10 +242,7 @@ public theorem nvSmMem_ok :
     fun _ e => show array (t := i32) nvSmLitsPtr nvSmLp _ from
       e ▸ array_bytes (t := i32) nvSmLitsPtr nvSmLp
         (by rw [show nvSmLp.length = 16 by simp [nvSmLp]]; decide)
-  have hm' : (bvHdrMem nvSmH nvSmHdr ⋆ array64 nvSmHdr.aig_ptr nvSmAw ⋆
-      array (t := i32) nvSmHdr.ht_ptr nvSmHt ⋆ array (t := i32) nvSmHdr.lits_ptr nvSmLp) nvSmMem :=
-    sep_mono2 (sep_mono2 (sep_mono2 hhdr haig) hht) hlp nvSmMem hm
-  fperm hm'
+  sep_frame hm using [hhdr, haig, hht, hlp]
 
 private theorem nvSm_pureOp_witness (i : Nat) (name : String) (as : List Ty) (spec : Spec as [i32])
     (body : Func as [i32])

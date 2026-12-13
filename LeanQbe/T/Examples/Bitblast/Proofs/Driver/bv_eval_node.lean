@@ -74,7 +74,7 @@ private theorem drv1_aig_focus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BV
     (hm : (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m) :
     (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aw ⋆ array (t := i32) hdr.ht_ptr ht ⋆
       blastAigRest cfg progPtr progBytes ab so lp R) m := by
-  rw [haig, hht]; unfold bvBlastMemAt at hm; unfold blastAigRest; fperm hm
+  rw [haig, hht]; fperm [bvBlastMemAt, blastAigRest] hm
 
 private theorem drv1_aig_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : BVHdrState}
     {progPtr : BitVec 64} {progBytes : List UInt8}
@@ -84,7 +84,7 @@ private theorem drv1_aig_unfocus {hp : BitVec 64} {cfg : BVWorkspaceCfg} {hdr : 
     (hm : (bvHdrMem hp hdr ⋆ array64 hdr.aig_ptr aw ⋆ array (t := i32) hdr.ht_ptr ht ⋆
       blastAigRest cfg progPtr progBytes ab so lp R) m) :
     (bytes progPtr progBytes ⋆ bvBlastMemAt hp cfg hdr ab so aw ht lp ⋆ R) m := by
-  rw [haig, hht] at hm; unfold blastAigRest at hm; unfold bvBlastMemAt; fperm hm
+  rw [haig, hht] at hm; fperm [blastAigRest, bvBlastMemAt] hm
 
 private theorem parsed_node_bconst {bs : List UInt8} {vars : BinTree VarEntry}
     {cwords : BinTree Nat} {nodes : BinTree ProgNode} {prog : BVLogicalExpr} {k : Nat}
@@ -103,7 +103,9 @@ private theorem parsed_node_bconst {bs : List UInt8} {vars : BinTree VarEntry}
   rw [validNodeAt_bconst hop hw1] at hval
   simp only [decide_eq_true_eq] at hval
   obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
-  simp only [decodeNode, hop, hw1, opBConst, nat_blt_eq_decide, nat_beq_eq_decide, hval] at hdec
+  rw [hop, hw1] at hdec
+  dsimp only [decodeNode, opBConst] at hdec
+  simp only [nat_blt_eq_decide, nat_beq_eq_decide, hval, decide_true, Bool.and_self] at hdec
   injection hdec with heq; subst heq; exact ⟨hval, hget⟩
 
 private theorem parsed_node_bnot {bs : List UInt8} {vars : BinTree VarEntry}
@@ -136,7 +138,8 @@ private theorem parsed_node_bnot {bs : List UInt8} {vars : BinTree VarEntry}
     obtain ⟨ea, rfl⟩ := hbo hval
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opBNot, nat_blt_eq_decide, nat_beq_eq_decide, hga] at hdec
+    dsimp only [decodeNode, opBNot, Nat.blt, Nat.beq] at hdec
+    rw [hga] at hdec; dsimp only at hdec
     injection hdec with heq; subst heq; subst ha_eq
     exact ⟨ha, hval, ea, hga, hget⟩
 
@@ -182,8 +185,9 @@ private theorem parsed_node_gate {bs : List UInt8} {vars : BinTree VarEntry}
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
     have hgt_dec : decodeNode vars cwords nodes opCode 1 a b c = some (.bool (.gate gt ea eb)) := by
       rcases hcode with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;>
-        simp [decodeNode, mkGateNode, opGateAnd, opGateXor, opGateBeq, opGateOr,
-          nat_blt_eq_decide, hga, hgb]
+        (dsimp only [decodeNode, mkGateNode, opGateAnd, opGateXor, opGateBeq, opGateOr,
+          Nat.blt, Nat.beq]
+         rw [hga, hgb])
     rw [hgt_dec] at hdec; injection hdec with heq; subst heq ha_eq hb_eq
     exact ⟨hor.1, hor.2, ea, eb, hga, hgb, hget⟩
 
@@ -225,7 +229,8 @@ private theorem parsed_node_ite {bs : List UInt8} {vars : BinTree VarEntry}
     obtain ⟨ec, rfl⟩ := hboc hval.2.2
     obtain ⟨nd, hget, hdec, _⟩ := hp.nodes_step k hk
     rw [hop, hw1, ha_eq, hb_eq, hc_eq] at hdec
-    simp only [decodeNode, opIte, nat_blt_eq_decide, nat_beq_eq_decide, hga, hgb, hgc] at hdec
+    dsimp only [decodeNode, opIte, Nat.blt, Nat.beq] at hdec
+    rw [hga, hgb, hgc] at hdec; dsimp only at hdec
     injection hdec with heq; subst heq; subst ha_eq hb_eq hc_eq
     exact ⟨hor.1.1, hor.1.2, hor.2, ea, eb, ec, hga, hgb, hgc, hget⟩
 
@@ -374,7 +379,7 @@ private theorem drv1_bconst_post {pin : Bool} {hp : BitVec 64} {progBytes : List
 /-! ## 2. `bv_eval_node_wp` -/
 
 /-- Header-move-polymorphic WP soundness proof for `bv_eval_node`. -/
-public theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
+private theorem bv_eval_node_gen_wp (pin : Bool) (Γ : Env)
     (hRead : Γ.Has "bv_read_u32" bvReadU32Spec)
     (hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec)
     (hNot : Γ.Has "bv_aig_not" bvAigNotSpec)

@@ -499,13 +499,8 @@ public theorem bv_blast_cpop_wp (Γ : Env)
                       fsteps_nogrp
                       ftactic =>
                         subst hs1
-                        have hm_oom : (bvHdrMem h { hdr1 with oom := 1#32 } ⋆
-                            array64 hdr1.aig_ptr aw ⋆ array (t := i32) hdr1.ht_ptr ht ⋆
-                            array (t := i32) hdr1.lits_ptr lp ⋆ R) _ :=
-                          sep_cast ‹_› (by sep_perm)
                         refine lits_release_step hΓ_rel (hdr := { hdr1 with oom := 1#32 })
-                          (mark := hdr.lits_len) (by c0_grind) hm_oom
-                          fun m'' hm'' => ?_
+                          (mark := hdr.lits_len) (by c0_grind) (by fperm) fun m'' hm'' => ?_
                         have hinv1 : AigInv hdr1 g aw ht := { hinv with }
                         exact cpop_oom_post (hf01.with_lits_len_oom hdr.lits_len 1#32)
                           (Aig.extends_rfl g) (by c0_grind) { hinv1 with } rfl
