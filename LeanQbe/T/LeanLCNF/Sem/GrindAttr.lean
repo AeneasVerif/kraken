@@ -15,7 +15,7 @@ meta import Lean.Elab.Tactic
 # Shared `LeanLCNF.Sem` `[scoped grind]` Pack & `LM` Stepping Tactic (`Sem.GrindAttr`)
 
 Common semantic automation prelude imported across `Sem/Perceus*` and `Sem/LowerSound*`:
-1. Re-exports `Runtime.Proofs.Lib.GrindAttr` (`withRc_*`, `PreservesMeta`, `bv_omega`, `flist`,
+1. Re-exports `Runtime.Proofs.Lib.GrindAttr` (`withRc_*`, `PreservesMeta`, `wnf_omega`, `flist`,
    `BitVec` scaling rules).
 2. `[scoped grind =]` / `[scoped grind →]` packs for `PValEnv`, `PJEnv`, `VEnv`, `JEnv`, `LCtx`,
    `RcCtx.{get?_mem,put_mem_iff,put_get?}`, `RcVar`, `LcTy`, `Nodup` uniqueness,
@@ -31,6 +31,7 @@ namespace LeanQbe.T.LeanLCNF.Sem
 
 open LeanQbe.T
 open LeanQbe.T.LeanLCNF
+open LeanQbe.T.LeanLCNF.Runtime.Spec
 open LeanQbe.T.Frontend.C0
 
 public section
@@ -552,7 +553,13 @@ theorem bv64_tagged_and1_ne_zero (n : Nat) :
 
 @[scoped grind =] theorem bv64_tagged_shr1_toNat {n : Nat} (hn : n < 2 ^ 63) :
     (BitVec.ofNat 64 (2 * n + 1) >>> 1).toNat = n := by
-  bv_omega
+  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (by omega : 2 * n + 1 < 2 ^ 64), Nat.shiftRight_eq_div_pow]
+  omega
+
+theorem tag_le_244_ne_special {t : Nat} (ht : t ≤ 244) :
+    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> (intro h; rw [h] at ht; exact absurd ht (by decide))
 
 /-! ## 4. `LM` Monad Stepping Equations & `lm_step` Tactic -/
 

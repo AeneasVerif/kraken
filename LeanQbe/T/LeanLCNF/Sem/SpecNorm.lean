@@ -6,7 +6,6 @@ public import LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 public import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.C0Grind
 
 /-!
 # Runtime Spec Normalization (`G-R2`) for `LeanLCNF` Tier-H Semantics
@@ -93,7 +92,7 @@ theorem natInHeap_to_natRep_small {w : BitVec 64} {n : Nat} {objs : List LcnfObj
   rw [NatInHeap, ite_eq_left hodd] at hnih
   have hsh : n = w.toNat / 2 := by
     rw [hnih, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, show (2 ^ 1 : Nat) = 2 by decide]
-  have hlt : n < 2 ^ 63 := by bv_omega
+  have hlt : n < 2 ^ 63 := by have := w.isLt; omega
   have hmod : w.toNat % 2 = 1 := by
     by_cases hm : w.toNat % 2 = 1
     · exact hm
@@ -104,7 +103,9 @@ theorem natInHeap_to_natRep_small {w : BitVec 64} {n : Nat} {objs : List LcnfObj
         Nat.and_one_is_mod]
       omega
   simp only [natRep, hlt, ↓reduceIte]
-  bv_omega
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  omega
 
 theorem natInHeap_to_natRep {w : BitVec 64} {n : Nat} {objs : List LcnfObj}
     (hnih : NatInHeap w n objs)

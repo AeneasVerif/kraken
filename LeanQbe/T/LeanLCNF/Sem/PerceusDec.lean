@@ -243,8 +243,7 @@ private theorem HDecN_skip {bv : BitVec 64} {ty : LcTy} {chk : Bool} {K : HState
 private theorem bv32_sub_step {rc : BitVec 32} (hbd : rc.toNat < 2 ^ 31 - 1)
     {k : Nat} (hk : k + 1 < rc.toNat) :
     (rc - 1#32) - BitVec.ofNat 32 k = rc - BitVec.ofNat 32 (k + 1) := by
-  have : k + 1 < 2 ^ 32 := by omega
-  bv_omega
+  open _root_.FC.Wnf in wnf_omega
 
 private theorem HDecN_nonCold_run {bv : BitVec 64} {ty : LcTy} {chk : Bool}
     (hne : ty.needsRc = true) (hev : bv &&& 1#64 = 0#64) {idx : Nat} {K : HState → Prop} :

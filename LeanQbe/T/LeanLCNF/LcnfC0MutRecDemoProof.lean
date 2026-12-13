@@ -54,12 +54,12 @@ private theorem mr_boxNat_add_fast {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 63
     ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false ∧
     (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    unfold boxNat; bv_omega
+    unfold boxNat; open _root_.FC.Wnf in wnf_omega
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
     rw [BitVec.and_assoc, mr_boxNat_and_one (by omega), mr_boxNat_and_one (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; open _root_.FC.Wnf in wnf_omega
   exact ⟨hbit, hult, hsumEq⟩
 
 /-- Little-endian header bytes of `Rose.node` (`m_rc = 1`, `m_cs_sz = 24`, `m_other = 2`,
@@ -109,35 +109,33 @@ mutual
 end
 
 private theorem roseNodeAt_load_val {p v cs : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 8#64) = some v := by
-  unfold roseNodeAt at hm
-  exact loadVal_cell64 (m := m)
-    (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 16#64) cs ⋆ R) (by fperm hm)
+    (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 8#64) = some v :=
+  loadVal_cell64 (m := m)
+    (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 16#64) cs ⋆ R)
+    (by fperm [roseNodeAt] hm)
 
 private theorem roseNodeAt_load_cs {p v cs : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 16#64) = some cs := by
-  unfold roseNodeAt at hm
-  exact loadVal_cell64 (m := m) (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ R)
-    (by fperm hm)
+    (hm : (roseNodeAt p v cs ⋆ R) m) : loadVal m i64 (p + 16#64) = some cs :=
+  loadVal_cell64 (m := m) (R := array (t := i8) p roseNodeHdrBytes ⋆ cell64 (p + 8#64) v ⋆ R)
+    (by fperm [roseNodeAt] hm)
 
 private theorem forestConsAt_load_tag {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i8 (p + 7#64) = some 1#8 := by
-  unfold forestConsAt at hm
   have hm' : (array (t := i8) p forestConsHdrBytes ⋆
-      (cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl ⋆ R)) m := by fperm hm
+      (cell64 (p + 8#64) hd ⋆ cell64 (p + 16#64) tl ⋆ R)) m := by fperm [forestConsAt] hm
   exact loadVal_array (t := i8) (i := 7) (by decide) (by decide) hm'
 
 private theorem forestConsAt_load_hd {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 8#64) = some hd := by
-  unfold forestConsAt at hm
-  exact loadVal_cell64 (m := m)
-    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 16#64) tl ⋆ R) (by fperm hm)
+    (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 8#64) = some hd :=
+  loadVal_cell64 (m := m)
+    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 16#64) tl ⋆ R)
+    (by fperm [forestConsAt] hm)
 
 private theorem forestConsAt_load_tl {p hd tl : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 16#64) = some tl := by
-  unfold forestConsAt at hm
-  exact loadVal_cell64 (m := m)
-    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 8#64) hd ⋆ R) (by fperm hm)
+    (hm : (forestConsAt p hd tl ⋆ R) m) : loadVal m i64 (p + 16#64) = some tl :=
+  loadVal_cell64 (m := m)
+    (R := array (t := i8) p forestConsHdrBytes ⋆ cell64 (p + 8#64) hd ⋆ R)
+    (by fperm [forestConsAt] hm)
 
 /-! ## 2. Reusable Lowered-IR Pattern WP Helpers -/
 
@@ -718,9 +716,8 @@ private theorem mr_sep_append {P Q : Mem 64 → Prop} {a : BitVec 64} {bs1 bs2 :
 
 private theorem array64_two_eq (p a b : BitVec 64) :
     array64 (p + 8#64) [a, b] = (cell64 (p + 8#64) a ⋆ cell64 (p + 16#64) b) := by
-  simp only [array64_cons, array64_nil, sep_emp]
-  have h16 : (p + 8#64) + 8 = p + 16#64 := by bv_omega
-  rw [h16]
+  simp only [array64_cons, array64_nil, sep_emp, BitVec.add_assoc,
+    show (8#64 + 8 : BitVec 64) = 16#64 from rfl]
 
 private theorem roseNodeBytes_ok (p v cs : BitVec 64) :
     roseNodeAt p v cs ((roseNodeBytes v cs).At p) := by
@@ -731,7 +728,7 @@ private theorem roseNodeBytes_ok (p v cs : BitVec 64) :
   have hAll := mr_sep_append
     (by decide : (bytesOf (t := i8) roseNodeHdrBytes).length = 8)
     (by rw [bytes64_length]; simp : (bytes64 [v, cs]).length = 16) (by decide) hHdr hFlds
-  unfold roseNodeAt; fperm hAll
+  dsimp only [roseNodeBytes]; fperm [roseNodeAt] hAll
 
 private theorem forestConsBytes_ok (p hd tl : BitVec 64) :
     forestConsAt p hd tl ((forestConsBytes hd tl).At p) := by
@@ -743,7 +740,7 @@ private theorem forestConsBytes_ok (p hd tl : BitVec 64) :
   have hAll := mr_sep_append
     (by decide : (bytesOf (t := i8) forestConsHdrBytes).length = 8)
     (by rw [bytes64_length]; simp : (bytes64 [hd, tl]).length = 16) (by decide) hHdr hFlds
-  unfold forestConsAt; fperm hAll
+  dsimp only [forestConsBytes]; fperm [forestConsAt] hAll
 
 private theorem roseNatAt_leaf (p : BitVec 64) (v : Nat) (hp0 : (p &&& 1#64) = 0#64) :
     roseNatAt p (.node v .nil) ((roseNodeBytes (boxNat v) 1#64).At p) := by
@@ -852,7 +849,7 @@ theorem sampleRose_forestNatAt :
     (by simp [sampleForestBytes, sampleSub20Bytes, sampleSub15Bytes,
       roseNodeBytes_length, forestConsBytes_length] : sampleForestBytes.length = 288)
     (by decide) (roseNodeBytes_ok 0x1000#64 (boxNat 10) 0x1018#64) sampleForest_forestNatAt
-  fperm h1
+  dsimp only [sampleRoseBytes]; fperm h1
 
 /-- Concrete proof that `([] : List UInt8).At 0x1000#64` realizes `Forest.nil` at `1#64`. -/
 theorem sampleForestNil_forestNatAt :

@@ -239,23 +239,6 @@ public theorem uintToNat_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 3. `uintPrim_sound` Across All `isPhase1UintPrim` Ops -/
 
-private theorem ite_parse_u1 {α : Type} {P : α → Prop} {op s : String} {v : α}
-    {rest : Option α} {tag : α} (hv : op = s → P v) (hr : rest = some tag → P tag)
-    (h : (if op == s then some v else rest) = some tag) : P tag := by
-  by_cases hs : (op == s) = true
-  · rw [ite_eq_left hs] at h; cases h; exact hv (beq_iff_eq.mp hs)
-  · rw [ite_eq_right hs] at h; exact hr h
-
-private theorem ite_parse_u2 {α : Type} {P : α → Prop} {op s1 s2 : String} {v : α}
-    {rest : Option α} {tag : α} (hv : op = s1 ∨ op = s2 → P v) (hr : rest = some tag → P tag)
-    (h : (if op == s1 || op == s2 then some v else rest) = some tag) : P tag := by
-  by_cases hs : (op == s1 || op == s2) = true
-  · rw [ite_eq_left hs] at h; cases h
-    rcases Bool.or_eq_true _ _ |>.mp hs with h1 | h2
-    · exact hv (Or.inl (beq_iff_eq.mp h1))
-    · exact hv (Or.inr (beq_iff_eq.mp h2))
-  · rw [ite_eq_right hs] at h; exact hr h
-
 private def uintOpMatches (op : String) : UintPrimOp → Prop
   | .add => op = "add" | .sub => op = "sub" | .mul => op = "mul"
   | .land => op = "land" | .lor => op = "lor" | .xor => op = "xor"
@@ -274,8 +257,8 @@ private theorem parseUintOp?_sound {op : String} {tag : UintPrimOp}
     (h : parseUintOp? op = some tag) : uintOpMatches op tag := by
   unfold parseUintOp? at h; revert h
   repeat (first
-    | refine ite_parse_u1 (P := uintOpMatches op) (fun e => e) ?_
-    | refine ite_parse_u2 (P := uintOpMatches op) (fun e => e) ?_)
+    | refine ite_parse_str1 (P := uintOpMatches op) (fun e => e) ?_
+    | refine ite_parse_str2 (P := uintOpMatches op) (fun e => e) ?_)
   intro h; cases h
 
 private theorem isPhase1UintPrim_arity {w : Nat} {op : String} {arity : Nat} {retTy : LcTy}

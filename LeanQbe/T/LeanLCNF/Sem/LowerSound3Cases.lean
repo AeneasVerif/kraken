@@ -937,12 +937,9 @@ public theorem lowerCases_sound_core {Γ : Env}
                 have h1Mod : (1#64 : BitVec 64).toNat % 64 = 1 := rfl
                 rw [h1Mod] at hrEv
                 have hrEv' : LArg.eval ρ' (Ty.bits 64) r = some (BitVec.ofNat 64 tag) := by
-                  have hvSelf : BitVec.setWidth 64 v = v := by
-                    have := v.isLt
-                    bv_omega
                   have hvEq : BitVec.ofNat 64 tag = v >>> 1 := by
-                    rw [htagEq, hvSelf]
-                    bv_omega
+                    rw [htagEq, BitVec.setWidth_eq]
+                    open _root_.FC.Wnf in wnf_omega
                   rw [hvEq]; exact hrEv
                 exact dispatchAlts_wp_generic (by omega) htagLt cs ds (n + 1) n' ek ρ' JL r
                   hneCD hcsPat hdsPat hmonoCD hhw hek hrEv' hrId
@@ -1012,7 +1009,7 @@ public theorem lowerCases_sound_core {Γ : Env}
                     rw [h1Mod] at hrEvS
                     have hvEq : v64 >>> 1 = BitVec.ofNat 64 tag := by
                       rw [hb]
-                      bv_omega
+                      open _root_.FC.Wnf in wnf_omega
                     exact hj J' rS ρS mem (BitVec.ofNat 64 tag)
                       (JEnvAgreeBelow.refl _ J') (hvEq ▸ hrEvS) ⟨rfl, rfl⟩
                   · have hvBit : ¬(v64 &&& 1#64 ≠ 0#64) := of_decide_eq_false hfalse
@@ -1030,7 +1027,7 @@ public theorem lowerCases_sound_core {Γ : Env}
                         BitVec.setWidth 64 (BitVec.ofNat 8 o.tag) = BitVec.ofNat 64 tag := by
                       have := hoWf.2.2.2.2.2.1
                       rw [hoTag]
-                      bv_omega
+                      open _root_.FC.Wnf in wnf_omega
                     exact hj J' t64 ρ64 mem (BitVec.ofNat 64 tag)
                       (JEnvAgreeBelow.refl _ J') (hsetW ▸ ht64Ev) ⟨rfl, rfl⟩
 

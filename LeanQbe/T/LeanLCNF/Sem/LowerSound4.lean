@@ -24,7 +24,7 @@ open LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Proofs.Full Runtime.Proofs.Lib
 
-private theorem rtCoreCallSigs_subset_rtC0CoreMod_sigs :
+public theorem rtCoreCallSigs_subset_rtC0CoreMod_sigs :
     rtCoreCallSigs.all (fun s => decide (s ∈ rtC0CoreMod.fns.map Fn.sig)) = true := by
   decide
 
@@ -68,7 +68,7 @@ public theorem eq_of_map_eq_of_mem_nodup {α β : Type} (f : α → β) :
     · exact absurd (heq.symm ▸ List.mem_map_of_mem hx') hn.1
     · exact eq_of_map_eq_of_mem_nodup f hn.2 hx' hy' heq
 
-private theorem find_name_eq_some_of_mem_nodup :
+public theorem find_name_eq_some_of_mem_nodup :
     ∀ {xs : List LcDecl}, (xs.map (·.name)).Nodup → ∀ {d : LcDecl},
       d ∈ xs → xs.find? (·.name == d.name) = some d
   | [], _, _, hd => by cases hd
@@ -113,7 +113,7 @@ private theorem inFirstOrderFragment_nodup_mangle {m : LcModule}
   simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true] at hfrag
   exact nodup_of_symsNodup hfrag.1.2
 
-private theorem inFirstOrderFragment_nodup_name {m : LcModule}
+public theorem inFirstOrderFragment_nodup_name {m : LcModule}
     (hfrag : m.inFirstOrderFragment = true) :
     (m.decls.map (·.name)).Nodup := by
   simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true] at hfrag
@@ -669,17 +669,11 @@ theorem lowerModule_semScc {m : LcModule}
 
 /-! ## 2. `C0Extern` + Big-`Nat` Module & SCC Soundness (`WithExts`) -/
 
-private theorem stripExts_idem_mod (m : LcModule) (exts : List C0Extern) :
-    (m.stripExts exts).stripExts exts = m.stripExts exts := by
-  simp only [LcModule.stripExts, List.filter_filter]
-  congr 1
-  exact List.filter_congr (fun _ _ => by simp)
-
 private theorem liftEnvWithExts_stripExts (exts : List C0Extern) (lits : List (Nat × Nat))
     (m : LcModule) (Δ : HEnv) :
     liftEnvWithExts exts lits (m.stripExts exts) Δ = liftEnvWithExts exts lits m Δ := by
   funext sym as rs xs mem Q X
-  simp [liftEnvWithExts, stripExts_idem_mod]
+  simp [liftEnvWithExts, stripExts_idem]
 
 private theorem HCallEnvOkExts.of_stripExts {exts : List C0Extern} {lits : List (Nat × Nat)}
     {m : LcModule} {Δ : HEnv} {Γ : Env}
@@ -922,7 +916,7 @@ theorem HCallEnvOkExts_linkPreEnv {m : LcModule} {exts : List C0Extern}
   refine ⟨?_, hextsPre, ?_⟩
   · intro nm as rs xs mem Q X hspec
     rcases hspec with ⟨d, hd, hsym, ha, hr, hdl⟩
-    rw [stripExts_idem_mod] at hd
+    rw [stripExts_idem] at hd
     subst hsym
     rw [ite_eq_right (hnotPre d hd)]
     exact ⟨d, hd, rfl, ha, hr, hdl⟩
@@ -1062,7 +1056,7 @@ private theorem HCallEnvOkExts_linkC0RtWithFfi {c0Mod : Module} {c0Env : Env}
   refine ⟨?_, hextsEnv, ?_⟩
   · intro nm as rs xs mem Q X hspec
     rcases hspec with ⟨d, hd, hsym, ha, hr, hdl⟩
-    rw [stripExts_idem_mod] at hd
+    rw [stripExts_idem] at hd
     obtain ⟨tf, htfMem, htfOk⟩ := (mem_mapM_ok hmapM).1 d hd
     have hsig := lowerDeclWithExts_sig htfOk
     have hprogMem := tflatFn_toFn_mem_progMod htfMem

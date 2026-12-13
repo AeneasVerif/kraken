@@ -179,18 +179,13 @@ theorem lcnfObjMem_load_i8_tag {o : LcnfObj} {F : Mem 64 → Prop} {m : Mem 64}
     rw [h7, htag, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   simpa [hbyte7] using hld
 
-private theorem tag_ne_special {t : Nat} (ht : t ≤ 244) :
-    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
-  unfold closureTag arrayTag sarrayTag stringTag mpzTag
-  omega
-
 @[local framecalc] private theorem fc_lcnfObjMem_ctor (o : LcnfObj) (htag : o.tag ≤ 244) :
     lcnfObjMem o =
       (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
         bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
         region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
           (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special htag
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special htag
   simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte]
 
 theorem lcnfObjMem_load_field {o : LcnfObj} {i : Nat} {F : Mem 64 → Prop} {m : Mem 64}
@@ -205,7 +200,7 @@ theorem lcnfObjMem_load_scalar {o : LcnfObj} {bOff w : Nat} {F : Mem 64 → Prop
     (hoff : bOff + (w + 7) / 8 ≤ o.scalarData.length) (hm : (lcnfObjMem o ⋆ F) m) :
     loadVal m (.bits w) (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + bOff)) =
       some (readBitsLE w o.scalarData bOff) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special htag
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special htag
   have hspec := hwf.2.2.2.2.2.2.2.2.2
   simp only [h1, h2, h3, h4, h5, ↓reduceIte] at hspec
   have hlen : o.scalarData.length ≤ 2 ^ 64 := by have := hwf.2.2.2.1; omega
@@ -239,7 +234,7 @@ theorem lcnfObj_ctor_wf {p : BitVec 64} {ci : LcCtor} {vs : List (BitVec 64)}
     LcnfObj.Wf
       { addr := p, rc := 1#32, csSz := ci.byteSize, other := ci.size, tag := ci.cidx,
         fields := vs, scalarData := scal } := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special hcidx
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special hcidx
   let obj : LcnfObj :=
     { addr := p, rc := 1#32, csSz := ci.byteSize, other := ci.size, tag := ci.cidx,
       fields := vs, scalarData := scal }
@@ -265,7 +260,7 @@ theorem lcnfObj_boxU64_wf {p v : BitVec 64} (hp0 : p ≠ 0#64) (hp8 : p.toNat % 
         scalarData := writeNatLE v.toNat 8 } := by
   have hlen : (writeNatLE v.toNat 8).length = 8 := by
     rw [writeNatLE_eq_toBytes, Int.toBytes_length]
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special (by decide : 0 ≤ 244)
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special (by decide : 0 ≤ 244)
   let obj : LcnfObj :=
     { addr := p, rc := 1#32, csSz := 16, other := 0, tag := 0,
       scalarData := writeNatLE v.toNat 8 }
@@ -586,7 +581,7 @@ theorem boxU64_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
   have hlen : (writeNatLE vx.toNat 8).length = 8 := by
     rw [writeNatLE_eq_toBytes, Int.toBytes_length]
   have hmPost : (σ'.mem rt ⋆ R) (storeMem m1 i64 (p + BitVec.ofNat 64 8) vx) := by
-    obtain ⟨t1, t2, t3, t4, t5⟩ := tag_ne_special (by decide : 0 ≤ 244)
+    obtain ⟨t1, t2, t3, t4, t5⟩ := tag_le_244_ne_special (by decide : 0 ≤ 244)
     rw [show p + BitVec.ofNat 64 8 = p + 8#64 from rfl]
     simp only [σ', HState.mem, lcnfHeap, lcnfObjMem, newObj, t1, t2, t3, t4, t5, ↓reduceIte,
       ← hhdr, bytes_writeNatLE8_eq_cell64]
@@ -774,18 +769,6 @@ private theorem spill_cell64_state {rt : BitVec 64} {σ : HState} {R : Mem 64 �
       dsimp only [σ', restFrame]; fperm hmArr
     exact hmFin
 
-private theorem evalArgs_cons_split {ρ : Frontend.C0.VEnv} {t : Ty} {ts : List Ty}
-    {a : LArg} {as : List LArg} {x : Val t} {xs : Tup Val ts}
-    (h : evalArgs ρ (t :: ts) (a :: as) = some (x, xs)) :
-    LArg.eval ρ t a = some x ∧ evalArgs ρ ts as = some xs := by
-  unfold evalArgs at h
-  cases ha : LArg.eval ρ t a with
-  | none => rw [ha] at h; cases h
-  | some v =>
-    cases has : evalArgs ρ ts as with
-    | none => rw [ha, has] at h; cases h
-    | some vs => rw [ha, has] at h; cases h; exact ⟨rfl, rfl⟩
-
 /-- `spillExtras` WP bridge: stores every bitvector argument in `extras` into `rt->extra_args[i..]`
 and yields the updated `HState` matching `spilledWords (extraArgs'.drop i) (extras.map Prod.snd)`.
 -/
@@ -823,7 +806,7 @@ theorem spillExtras_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XP
     obtain ⟨w, htEq, hw⟩ := hws (a, t) List.mem_cons_self
     subst htEq
     obtain ⟨haEv, hrestEv⟩ :=
-      evalArgs_cons_split (t := Ty.bits w) (ts := rest.map Prod.snd) hev
+      evalArgs_cons_eq_some (t := Ty.bits w) (ts := rest.map Prod.snd) hev
     have haId : argIdsBelow a n := hids (a, Ty.bits w) List.mem_cons_self
     have hi : i < rtExtraSlots := by simp at hlen; omega
     obtain ⟨v', extraArgs1, hlen1, hsw, hok, hother1, hself1, hm1⟩ :=
@@ -882,7 +865,7 @@ private theorem evalArgs_append_rev {ρ : Frontend.C0.VEnv} :
   | [], _, _ :: _, _, _, _, hl => by simp at hl
   | _ :: _, _, [], _, _, _, hl => by simp at hl
   | t :: ts₁, ts₂, a :: as₁, as₂, (x, xs), h, hl => by
-    obtain ⟨ha, has⟩ := evalArgs_cons_split h
+    obtain ⟨ha, has⟩ := evalArgs_cons_eq_some h
     obtain ⟨xs₁, xs₂, h1, h2, hws⟩ := evalArgs_append_rev has (Nat.succ.inj hl)
     exact ⟨(x, xs₁), xs₂, evalArgs_cons ha h1, h2, by
       change ⟨t, x⟩ :: wordsOfTup xs = ⟨t, x⟩ :: (wordsOfTup xs₁ ++ wordsOfTup xs₂)
@@ -899,10 +882,6 @@ private theorem evalArgs_congr_eq {ρ : Frontend.C0.VEnv} {ts₁ ts₂ : List Ty
     (hev : evalArgs ρ ts₁ as₁ = some xs) :
     evalArgs ρ ts₂ as₂ = some (ht ▸ xs) := by
   subst ht; subst ha; exact hev
-
-private theorem wordsOfTup_cast_eq {ts₁ ts₂ : List Ty} (ht : ts₁ = ts₂) (xs : Tup Val ts₁) :
-    wordsOfTup (ht ▸ xs) = wordsOfTup xs := by
-  subst ht; rfl
 
 /-- Full `callFn` WP combinator supporting both register-only (`≤ 5`) and spilled (`6..37`) calls.
 -/
@@ -956,7 +935,7 @@ theorem callFn_wp {Γ : Env} {rs_ret : List Ty} {QT : Post rs_ret} {XT : XPost}
   intro extraArgs' hlen' ek ρ1 nk m_call hnk hek hagr1 _ hspWords hinv1 hm1
   have hwsFin : wordsOfTup xs =
       wordsOfTup regXs ++ spilledWords extraArgs' ((args.drop regArgs).map Prod.snd) := by
-    rw [← wordsOfTup_cast_eq h1.symm xs, hwsEq]
+    rw [← wordsOfTup_cast h1.symm xs, hwsEq]
     simpa only [List.drop_zero] using congrArg (wordsOfTup regXs ++ ·) hspWords.symm
   obtain ⟨P, E, hΓcall, hE, hkCall⟩ := hcall extraArgs' hlen' regXs m_call hinv1 hm1 hwsFin
   have hrt1 : LArg.eval ρ1 i64 rtArg = some rtVal := (hagr1.eval hrtId).trans hrt
@@ -1606,17 +1585,13 @@ theorem readBigNatLit_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
 
 /-! ## 3. Shared `lcnfObjMem` In-Place Constructor Field, Scalar, and Tag Store Lemmas -/
 
-private theorem tag_ne_special_ctor {t : Nat} (ht : t ≤ 244) :
-    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
-  unfold closureTag arrayTag sarrayTag stringTag mpzTag; omega
-
 theorem lcnfObjMem_ctor_eq (o : LcnfObj) (htag : o.tag ≤ 244) :
     lcnfObjMem o =
       (cell64 o.addr o.header ⋆ array64 (o.addr + 8#64) o.fields ⋆
         bytes (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length)) o.scalarData ⋆
         region (o.addr + BitVec.ofNat 64 (8 + 8 * o.fields.length + o.scalarData.length))
           (o.csSz - (8 + 8 * o.fields.length + o.scalarData.length))) := by
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_ctor htag
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special htag
   simp only [lcnfObjMem, h1, h2, h3, h4, h5, ↓reduceIte]
 
 theorem lcnfObjMem_store_field {o : LcnfObj} {i : Nat} (yv : BitVec 64)
@@ -1693,7 +1668,7 @@ theorem lcnfObjMem_store_scalar_bytes {o : LcnfObj} {bOff w : Nat} (vv : BitVec 
       (lcnfObjMem { o with scalarData := scal' } ⋆ F) (storeMem m (.bits w) addr vv) := by
   dsimp only
   let nbytes := (Ty.bits w).bytes
-  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_ne_special_ctor htag
+  obtain ⟨h1, h2, h3, h4, h5⟩ := tag_le_244_ne_special htag
   have hspec := hwf.2.2.2.2.2.2.2.2.2
   simp only [h1, h2, h3, h4, h5, ↓reduceIte] at hspec
   have hlen64 : o.scalarData.length ≤ 2 ^ 64 := by have := hwf.2.2.2.1; omega

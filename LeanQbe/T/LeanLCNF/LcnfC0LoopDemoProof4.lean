@@ -33,7 +33,7 @@ private theorem natFact_pos (n : Nat) : 0 < natFact n := by
   | zero => exact Nat.zero_lt_one
   | succ k ih => exact Nat.mul_pos (Nat.succ_pos k) ih
 
-theorem factAcc_eq_mul (n acc : Nat) : FactLoop.factAcc n acc = acc * natFact n := by
+private theorem factAcc_eq_mul (n acc : Nat) : FactLoop.factAcc n acc = acc * natFact n := by
   induction n generalizing acc with
   | zero =>
     rw [FactLoop.factAcc.eq_1]
@@ -138,8 +138,9 @@ private theorem boxNat_sub_step {k : Nat} (hk : k + 1 < 2 ^ 63) :
       Nat.and_assoc, show 3 &&& 1 = 1 from rfl, Nat.and_one_is_mod]
     omega
   have h2 : BitVec.ult (boxNat (k + 1)) 3#64 = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
-  have h3 : (boxNat (k + 1) - 3#64) + 1#64 = boxNat k := by unfold boxNat; bv_omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; open _root_.FC.Wnf in wnf_omega
+  have h3 : (boxNat (k + 1) - 3#64) + 1#64 = boxNat k := by
+    unfold boxNat; open _root_.FC.Wnf in wnf_omega
   exact ⟨h1, h2, h3⟩
 
 private theorem umulw_ov_iff {x y : Nat} (hx : x < 2 ^ 63) (hy : y < 2 ^ 63) :
@@ -622,13 +623,13 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
           rw [wp_jump]; dsimp only [vals, Arg.val]
           have hmB : mpzAllocBytes (limbLenNat ((k' + 1) * accVal)) ≤
               mpzAllocBytes (limbLenNat resVal) := by unfold mpzAllocBytes; omega
-          refine hJ prod m3 ⟨st1, scrLimbs1, [newObj], preservesMeta_bn_trans hpr0 hpr1,
+          refine hJ prod m3 ⟨st1, scrLimbs1, [newObj], preservesMeta_trans hpr0 hpr1,
             Nat.le_trans hrem1 hrem0,
             (fun hlt => absurd (Nat.le_trans hmGe hmulLt) (Nat.not_le_of_gt hlt)),
             hwf1, hrep1, (fun hlt => absurd hmGe (Nat.not_le_of_gt hlt)),
             (fun _ => ⟨newObj, List.mem_cons_self, haddr, hrc, hcan, Or.inl ⟨hcaLt, rfl⟩⟩),
             (fun o ho => by rcases List.mem_singleton.mp ho with rfl; exact hcan.1),
-            preservesMeta_bn_workCap hpr1, (by rw [hscrLen1]; exact hscrCap), ?_, hm3⟩
+            preservesMeta_workCap hpr1, (by rw [hscrLen1]; exact hscrCap), ?_, hm3⟩
           rw [Nat.succ_mul] at hremB
           omega
     · have hcaGe : 2 ^ 63 ≤ accVal := Nat.le_of_not_lt hcaLt
@@ -664,7 +665,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
         have hmB : mpzAllocBytes (limbLenNat ((k' + 1) * accVal)) ≤
             mpzAllocBytes (limbLenNat resVal) := by unfold mpzAllocBytes; omega
         refine hJ prod m3 ⟨st1, scrLimbs1, newObj :: objs,
-          preservesMeta_bn_trans hpr0 hpr1, Nat.le_trans hrem1 hrem0,
+          preservesMeta_trans hpr0 hpr1, Nat.le_trans hrem1 hrem0,
           (fun hlt => absurd (Nat.le_trans hmGe hmulLt) (Nat.not_le_of_gt hlt)),
           hwf1, hrep1, (fun hlt => absurd hmGe (Nat.not_le_of_gt hlt)),
           (fun _ => ⟨newObj, List.mem_cons_self, haddr, hrc, hcan, Or.inr ⟨hcaGe, rfl⟩⟩),
@@ -672,7 +673,7 @@ private theorem factAcc_mul_wp {Q : Post [i64]} {X : XPost}
             rcases List.mem_cons.mp ho with rfl | ho'
             · exact hcan.1
             · exact hobjsWf o ho'),
-          preservesMeta_bn_workCap hpr1, (by rw [hscrLen1]; exact hscrCap), ?_, hm3⟩
+          preservesMeta_workCap hpr1, (by rw [hscrLen1]; exact hscrCap), ?_, hm3⟩
         rw [Nat.succ_mul] at hremB
         omega
 
@@ -785,8 +786,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
           (rtC0Inv rt st1 ⋆ lcnfHeap (newObj :: objs) ⋆
             (cell64 (rt + 33672#64) scr ⋆
               cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs1.length) ⋆
-              array64 scr scrLimbs1 ⋆ R)) m3 := by
-        unfold bigNumRtInv at hm3; fperm hm3
+              array64 scr scrLimbs1 ⋆ R)) m3 := by fperm [bigNumRtInv] hm3
       have hm3_heap : (lcnfHeap (newObj :: objs) ⋆
           (bigNumRtInv rt st1 scr scrLimbs1 ⋆ R)) m3 := by fperm hm3
       have hndAddrs := lcnfHeap_nodup_addrs hm3_heap
@@ -820,16 +820,16 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
       · rintro ⟨⟩ m5 ⟨st2, objs2, hpr2, hrem2, hdecRel, hm5⟩
         have hm5_inv :
             (bigNumRtInv rt st2 scr scrLimbs1 ⋆ lcnfHeap objs2 ⋆ R) m5 := by
-          unfold bigNumRtInv; fperm hm5
+          fperm [bigNumRtInv] hm5
         have hm5_heap : (lcnfHeap objs2 ⋆
             (bigNumRtInv rt st2 scr scrLimbs1 ⋆ R)) m5 := by
-          unfold bigNumRtInv; fperm hm5
+          fperm [bigNumRtInv] hm5
         have hstepDec := decColdRel_mpz_step
           (sep_mono2 (fun _ h => h) (fun _ _ => trivial) m3 hm3_heap)
           hnewCan.2.1 hnewRc haccMem haccCan.2.1 hobjsCl (haccAddr.symm ▸ hdecRel)
           (sep_mono2 (fun _ h => h) (fun _ _ => trivial) m5 hm5_heap)
         rw [wp_jump]
-        refine hJ m5 ⟨st2, objs2, preservesMeta_bn_trans hpr1 hpr2, hrem2 ▸ hrem1,
+        refine hJ m5 ⟨st2, objs2, preservesMeta_trans hpr1 hpr2, hrem2 ▸ hrem1,
           (fun hlt => absurd (Nat.le_trans hmulGe hmulLt) (Nat.not_le_of_gt hlt)),
           ⟨preservesMeta_bn_bounded48 hwf1.1 hpr2, hwf1.2⟩,
           (by simp [natRep, Nat.not_lt_of_ge hmulGe, hprodTag]
@@ -837,7 +837,7 @@ private theorem factAcc_decAcc_wp {Q : Post [i64]} {X : XPost}
           (fun hlt => absurd hmulGe (Nat.not_le_of_gt hlt)),
           (fun _ => ⟨newObj, hstepDec.1, hnewAddr, hnewRc, hnewCan, hstepDec.2.2.2.1,
             hnewAddr ▸ hstepDec.2.2.2.2⟩),
-          hstepDec.2.2.1, (by rw [preservesMeta_bn_workCap hpr2, hwk1]; omega),
+          hstepDec.2.2.1, (by rw [preservesMeta_workCap hpr2, hwk1]; omega),
           Nat.le_of_eq hrem2.symm, hm5_inv⟩
 
 theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) (X : XPost) :
@@ -857,7 +857,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
   · intro J hJ
     rw [wp_jump]; dsimp only [vals, Arg.val]
     exact hJ (n0, acc0, ()) m ⟨k0, accVal0, st0, scrLimbs0, objs0,
-      preservesMeta_bn_refl st0, Nat.le_refl _, fun _ => rfl, hinv0⟩
+      preservesMeta_refl st0, Nat.le_refl _, fun _ => rfl, hinv0⟩
   · rintro J ⟨cn, ca, ⟨⟩⟩ mk
       ⟨k, accVal, st, scrLimbs, objs, hpr0, hrem0, hremSmall0,
         hkLt, rfl, hres, hwf, hrep, haccEmpty, haccMpz, hobjsWf, hwkCap, hwkMin, hscrCap,
@@ -885,7 +885,7 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
           (fun hge => by
             rcases haccMpz hge with ⟨accObj, hmem, haddr, hrc, hcan, hcl, hrcS⟩
             exact ⟨accObj, hmem, haddr, hrc, hcan,
-              (by have hwc := preservesMeta_bn_workCap hpr0; rw [hwc] at hwkCap
+              (by have hwc := preservesMeta_workCap hpr0; rw [hwc] at hwkCap
                   exact Nat.le_trans (Nat.le_succ _) hwkCap), hcl, hrcS⟩)
           hobjsWf hmk
       · c0_hstraight
@@ -909,8 +909,8 @@ theorem factAcc_wp (xs : Tup Val [i64, i64, i64]) (m : Mem 64) (Q : Post [i64]) 
             Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
           omega
         have hwkMin2 : 2 ≤ st2.workCap := by
-          have h20 : st2.workCap = st0.workCap := preservesMeta_bn_workCap hpr2
-          have hs0 : st.workCap = st0.workCap := preservesMeta_bn_workCap hpr0
+          have h20 : st2.workCap = st0.workCap := preservesMeta_workCap hpr2
+          have hs0 : st.workCap = st0.workCap := preservesMeta_workCap hpr0
           omega
         exact hRec (boxNat k', prod, ()) m5 hdec
           ⟨k', (k' + 1) * accVal, st2, scrLimbs1, objs2, hpr2, hrem2, hremSmall2,

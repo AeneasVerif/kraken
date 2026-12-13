@@ -186,18 +186,12 @@ theorem ValRep_word_ty {ty : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj}
     rcases h with ⟨_, rfl, _⟩
     simp [Word.i64, LcTy.toTTy, lcTy_width_of_not_scalar hns]
 
-private theorem mod_nodup_of_inFirstOrder {m : LcModule}
-    (hfrag : m.inFirstOrderFragment = true) :
-    (m.decls.map (·.name)).Nodup := by
-  simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true] at hfrag
-  exact nodup_of_symsNodup hfrag.1.1
-
 theorem hOfP_retTyped {m : LcModule} (hfrag : m.inFirstOrderFragment = true) (Δp : PEnv) :
     HEnv.RetTyped m (hOfP m Δp) := by
   intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX
     ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
       hd', hnm, hresOk, hrc, hhih, hres, hlen, hdp, hdr, hq, hx⟩
-  obtain rfl : d' = d := mod_decl_unique (mod_nodup_of_inFirstOrder hfrag) hd hd' hnm
+  obtain rfl : d' = d := mod_decl_unique (inFirstOrderFragment_nodup_name hfrag) hd hd' hnm
   refine ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     hd', rfl, hresOk, hrc, hhih, hres, hlen, hdp, hdr, ?_, ?_⟩
   · intro r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcpres
@@ -212,7 +206,7 @@ theorem hOfPIdx_retTyped {m : LcModule} (hfrag : m.inFirstOrderFragment = true)
   intro d hd as σ Q₁ Q₂ X₁ X₂ hQ hX
     ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
       hd', hnm, hresOk, hrc, hhih, hres, hlen, hdp, hdr, hq, hx⟩
-  obtain rfl : d' = d := mod_decl_unique (mod_nodup_of_inFirstOrder hfrag) hd hd' hnm
+  obtain rfl : d' = d := mod_decl_unique (inFirstOrderFragment_nodup_name hfrag) hd hd' hnm
   refine ⟨rt, d', Δr, pvs, extH, ghostH, rem₀, wr₀, rcr₀, Qp, Xp, Pr, Er,
     hd', rfl, hresOk, hrc, hhih, hres, hlen, hdp, hdr, ?_, ?_⟩
   · intro r rw σ' rem' wr' rcr' hqp hpr hc' hres' hvr hno hsnd hcpres
@@ -510,22 +504,6 @@ private theorem decl_eq_of_mangle_nodup {ds : List LcDecl}
     · exact absurd ⟨d₁, h1', hm⟩ hnd.1
     · exact ih hnd.2 h1' h2'
 
-private theorem rtCoreCallSigs_subset_rtMod :
-    rtCoreCallSigs.all (fun s => decide (s ∈ rtC0CoreMod.fns.map Fn.sig)) = true := by
-  decide
-
-private theorem find_name_eq_some_of_nodup' :
-    ∀ {xs : List LcDecl}, (xs.map (·.name)).Nodup → ∀ {d : LcDecl},
-      d ∈ xs → xs.find? (·.name == d.name) = some d
-  | [], _, _, hd => by cases hd
-  | a :: rest, hn, d, hd => by
-    simp only [List.map_cons, List.nodup_cons] at hn
-    rcases List.mem_cons.mp hd with rfl | hd'
-    · simp [List.find?]
-    · have hne : a.name ≠ d.name := fun heq => hn.1 (heq ▸ List.mem_map_of_mem hd')
-      simp only [List.find?, beq_false_of_ne hne]
-      exact find_name_eq_some_of_nodup' hn.2 hd'
-
 private theorem func_wp_uncast {Γ : Env} {as₁ as₂ rs₁ rs₂ : List Ty} {body : Func as₁ rs₁}
     (ha : as₁ = as₂) (hr : rs₁ = rs₂)
     {xs : Tup Val as₁} {mem : Mem 64} {Q : Post rs₁} {X : XPost}
@@ -562,7 +540,7 @@ private theorem lowerDecl_budget_body {m : LcModule} {Δh : Nat → HEnv} {d : L
         hdl ha hr
   | true =>
     exact lowerDecl_sound_loop hfrag hrtΓ hΓlt (fun j _ => hret j) hfragD
-      (find_name_eq_some_of_nodup' hndName hdMem) hself hlowD
+      (find_name_eq_some_of_mem_nodup hndName hdMem) hself hlowD
       (fun j _ rt as σ Q' X' hinv hpm hs => hmOk.2 j d hdMem rt as σ Q' X' hinv hpm hs)
       hdl ha hr
 
@@ -593,7 +571,7 @@ private theorem lowerModule_budgetStep_helper {m : LcModule} {Δh : Nat → HEnv
           liftEnv m (Δh k) bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs mem Q X →
           BudgetEnv.semScc BM Γext sb bfn.toFn.name bfn.toFn.as bfn.toFn.rs xs mem Q X := by
   let S : Nat → Env := fun k => liftEnv m (Δh k)
-  have hndName : (m.decls.map (·.name)).Nodup := mod_nodup_of_inFirstOrder hfrag
+  have hndName : (m.decls.map (·.name)).Nodup := inFirstOrderFragment_nodup_name hfrag
   have hndMangle : (m.decls.map (fun d => mangleLc d.name)).Nodup := by
     have hf := hfrag
     simp only [LcModule.inFirstOrderFragment, Bool.and_eq_true] at hf
@@ -919,7 +897,8 @@ theorem lean_fn_compiled_scc
       ∀ xs mem Q X, rtC0CoreEnv f as bs xs mem Q X → Γext f as bs xs mem Q X := by
     intro f as bs hsig_rt
     have hmem_sig : (f, as, bs) ∈ rtC0CoreMod.fns.map Fn.sig :=
-      decide_eq_true_iff.mp ((List.all_eq_true.mp rtCoreCallSigs_subset_rtMod) (f, as, bs) hsig_rt)
+      decide_eq_true_iff.mp
+        ((List.all_eq_true.mp rtCoreCallSigs_subset_rtC0CoreMod_sigs) (f, as, bs) hsig_rt)
     obtain ⟨grt, hgrt, hgrt_sig⟩ := List.mem_map.mp hmem_sig
     have hgrt_scc : grt ∈ sccChunksFns (rtCert.chunks.map Chunk.acyc) := by
       rw [show sccChunksFns (rtCert.chunks.map Chunk.acyc) = chunksFns rtCert.chunks from

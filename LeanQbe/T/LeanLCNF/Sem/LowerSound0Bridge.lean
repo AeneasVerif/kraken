@@ -410,18 +410,6 @@ private theorem evalArgs_append {ρ : Frontend.C0.VEnv} :
         · dsimp only [List.cons_append, wordsOfTup]
           rw [hws]
 
-private theorem evalArgs_cons_eq_some {ρ : Frontend.C0.VEnv} {t : Ty} {ts : List Ty}
-    {a : LArg} {as : List LArg} {x : Val t} {xs : Tup Val ts}
-    (h : evalArgs ρ (t :: ts) (a :: as) = some (x, xs)) :
-    LArg.eval ρ t a = some x ∧ evalArgs ρ ts as = some xs := by
-  unfold evalArgs at h
-  cases ha : LArg.eval ρ t a with
-  | none => rw [ha] at h; cases h
-  | some v =>
-    cases has : evalArgs ρ ts as with
-    | none => rw [ha, has] at h; cases h
-    | some vs => rw [ha, has] at h; cases h; exact ⟨rfl, rfl⟩
-
 private theorem varRel_bindAll_of_evalArgs :
     ∀ {ps : List LcParam} {as : List LArg} {xs : Tup Val (ps.map (·.ty.toTTy))}
       {c : LCtx} {ρH : HValEnv} {ρL : Frontend.C0.VEnv},
@@ -436,14 +424,10 @@ private theorem varRel_bindAll_of_evalArgs :
     exact varRel_bindAll_of_evalArgs
       (hvr.bind_lcVar (x := p.id) (a := a) (ty := p.ty) (w := ⟨p.ty.toTTy, x⟩) rfl ha) has
 
-private theorem evalArgs_cast {ρ : Frontend.C0.VEnv} {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂)
+public theorem evalArgs_cast {ρ : Frontend.C0.VEnv} {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂)
     {as : List LArg} {xs : Tup Val ts₁} (he : evalArgs ρ ts₁ as = some xs) :
     evalArgs ρ ts₂ as = some (h ▸ xs) := by
   cases h; exact he
-
-private theorem wordsOfTup_cast {ts₁ ts₂ : List Ty} (h : ts₁ = ts₂) (xs : Tup Val ts₁) :
-    wordsOfTup (h ▸ xs) = wordsOfTup xs := by
-  cases h; rfl
 
 private theorem bind_cons_cast (ρ : Frontend.C0.VEnv) (v : Frontend.C0.LVar)
     (vs : List Frontend.C0.LVar) {t : Ty} {ts : List Ty} (ht : v.ty = t)

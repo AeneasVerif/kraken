@@ -138,7 +138,7 @@ private theorem lcnfObjMem_load_arrSize_ba {o : LcnfObj} {F : Mem 64 → Prop} {
     fperm hm
   exact loadVal_cell64 hm'
 
-private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
+public theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
     (h : word.toBits? w = some bv) : word.zext64 = bv.setWidth 64 := by
   cases word with
   | mk t v =>
@@ -155,7 +155,7 @@ private theorem word_zext64_of_toBits {w : Nat} {word : Word} {bv : BitVec w}
 
 private theorem bv64_sub1_ofNat_eq {n : Nat} (h1 : 1 ≤ n) (hlt : n < 2 ^ 64) :
     BitVec.ofNat 64 n - 1#64 = BitVec.ofNat 64 (n - 1) := by
-  bv_omega
+  open _root_.FC.Wnf in wnf_omega
 
 public theorem uintWidth?_cases {ty : String} {w : Nat} (h : uintWidth? ty = some w) :
     w = 8 ∨ w = 16 ∨ w = 32 ∨ w = 64 := by

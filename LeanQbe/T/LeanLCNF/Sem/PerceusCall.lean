@@ -860,7 +860,7 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
         have := hwt0.symm.trans (hpid0 ▸ hbvH); rw [hweq_t] at this; cases this; rfl
       subst hweq_b
       obtain ⟨hnp0_cnt0, o_t, hot, hoat, hrct⟩ := hpre_0 hown_pos
-      have hrct1 : o_t.rc = 1#32 := by rw [← hvt_own1, ← hrct]; bv_omega
+      have hrct1 : o_t.rc = 1#32 := BitVec.eq_of_toNat_eq (by rw [hrct, hvt_own1]; rfl)
       have hwft := hinv.1.1.2.1 o_t hot
       have hdisj := applyArgs_eval_excl_disjoint hinv hclean hpo ha hsh hnoexcl hlive_all
         (RcCtx.get?_mem hgt').1 htl hvte.1 (hguard vt (RcCtx.get?_mem hgt').1 hvte.1)
