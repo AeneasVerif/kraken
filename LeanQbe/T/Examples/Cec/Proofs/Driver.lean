@@ -69,68 +69,46 @@ open LeanQbe.T.Examples.Cec.Spec.Driver
 public theorem specs_sigs :
     Spec.Driver.specs.map SpecEntry.sig = Src.Driver.cec_driver_fns.map Fn.sig := rfl
 
-private theorem dep_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
-    {Γ : Env} (hDeps : Γ.Sat deps)
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ deps) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hDeps hmem hx
-
-private theorem own_has (nm : Sym) {as bs : List Ty} (sp : Spec as bs)
-    {Γ : Env} (hOwn : Γ.Sat Spec.Driver.specs)
-    (hmem : (⟨nm, as, bs, sp, true⟩ : SpecEntry) ∈ Spec.Driver.specs) (hx : sp.XFree) :
-    Γ.Has nm sp :=
-  Env.Sat.has hOwn hmem hx
-
 /-- Canonical segment certificate for `Cec.Src.Driver` (`12` functions, `9` externs). -/
 public theorem cert :
     SegCert deps Src.Driver.cec_driver_fns Spec.Driver.specs := fun Γ hDeps hOwn => by
-  have hRd32 := dep_has "cec_rd32" cecRd32Spec hDeps (by simp [deps]) (by xfree)
-  have hNext := dep_has "cec_next_u32" cecNextU32Spec hDeps (by simp [deps]) (by xfree)
-  have hHint := dep_has "cec_hint_u32" cecHintU32Spec hDeps (by simp [deps]) (by xfree)
-  have hStrash := dep_has "cec_strash_step" cecStrashStepSpec hDeps (by simp [deps]) (by xfree)
-  have hKitten := dep_has "cec_init_kitten" cecInitKittenSpec hDeps (by simp [deps]) (by xfree)
-  have hRefute := dep_has "cec_cone_refute" cecConeRefuteSpec hDeps (by simp [deps]) (by xfree)
-  have hEqSat :=
-    dep_has "cec_check_equiv_sat" cecCheckEquivSatSpec hDeps (by simp [deps]) (by xfree)
-  have hFold := dep_has "cec_fold_miter_xor" cecFoldMiterXorSpec hDeps (by simp [deps]) (by xfree)
-  have hOutSat :=
-    dep_has "cec_check_output_sat" cecCheckOutputSatSpec hDeps (by simp [deps]) (by xfree)
-  have hEqSim :=
-    dep_has "cec_check_equiv_sim" cecCheckEquivSimSpec hDeps (by simp [deps]) (by xfree)
-  have hLay :=
-    own_has "cec_compute_layout" cecComputeLayoutSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hTab :=
-    own_has "cec_init_tables" cecInitTablesSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hGates :=
-    own_has "cec_parse_gates" cecParseGatesSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hOuts :=
-    own_has "cec_parse_outs" cecParseOutsSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hParse :=
-    own_has "cec_parse_problem" cecParseProblemSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hEval :=
-    own_has "cec_eval_orig_cex" cecEvalOrigCexSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hCex :=
-    own_has "cec_check_cex_pi" cecCheckCexPiSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hExec :=
-    own_has "cec_exec_hint_op" cecExecHintOpSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hEmpty :=
-    own_has "cec_check_empty_hints" cecCheckEmptyHintsSpec hOwn
-      (by simp [Spec.Driver.specs]) (by xfree)
-  have hInit := own_has "cec_init_ctx" cecInitCtxSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
-  have hRun := own_has "cec_run_ctx" cecRunCtxSpec hOwn (by simp [Spec.Driver.specs]) (by xfree)
+  have hNext := hDeps.has (List.mem_of_getElem? (i := 1) rfl) (by xfree)
+  have hHint := hDeps.has (List.mem_of_getElem? (i := 2) rfl) (by xfree)
+  have hStrash := hDeps.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)
   simp only [Src.Driver.cec_driver_fns, Spec.Driver.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, cec_compute_layout_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_init_tables_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_parse_gates_wp Γ hNext⟩,
     ⟨⟨rfl, rfl, rfl⟩, cec_parse_outs_wp Γ hNext⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_parse_problem_wp Γ hNext hLay hTab hGates hOuts⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_eval_orig_cex_wp Γ hRd32⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_check_cex_pi_wp Γ hHint hEval⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_exec_hint_op_wp Γ hHint hStrash hEqSat hEqSim hOutSat hCex⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_check_empty_hints_wp Γ hStrash hFold hRefute⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_init_ctx_wp Γ hHint hParse hKitten⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_run_ctx_wp Γ hExec hEmpty⟩,
-    ⟨⟨rfl, rfl, rfl⟩, cec_check_bytes_wp Γ hInit hRun⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_parse_problem_wp Γ hNext
+        (hOwn.has (List.mem_of_getElem? (i := 0) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 1) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 2) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 3) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_eval_orig_cex_wp Γ (hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_cex_pi_wp Γ hHint (hOwn.has (List.mem_of_getElem? (i := 5) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_exec_hint_op_wp Γ hHint hStrash
+        (hDeps.has (List.mem_of_getElem? (i := 6) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 9) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 8) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 6) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_empty_hints_wp Γ hStrash
+        (hDeps.has (List.mem_of_getElem? (i := 7) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 5) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_init_ctx_wp Γ hHint (hOwn.has (List.mem_of_getElem? (i := 4) rfl) (by xfree))
+        (hDeps.has (List.mem_of_getElem? (i := 4) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_run_ctx_wp Γ (hOwn.has (List.mem_of_getElem? (i := 7) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 8) rfl) (by xfree))⟩,
+    ⟨⟨rfl, rfl, rfl⟩,
+      cec_check_bytes_wp Γ (hOwn.has (List.mem_of_getElem? (i := 9) rfl) (by xfree))
+        (hOwn.has (List.mem_of_getElem? (i := 10) rfl) (by xfree))⟩,
     trivial⟩
 
 end LeanQbe.T.Examples.Cec.Proofs.Driver

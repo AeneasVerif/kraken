@@ -26,6 +26,7 @@ within the per-declaration heartbeat budget); the arena tail is carved by `bmc_c
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.Bmc.Proofs
@@ -100,8 +101,7 @@ private theorem bmc_tail_eq {s : WcCtxState} (hPtrs : WcArenaPtrs s) :
   have hL : s.L.toNat < 2 ^ 32 := s.L.isLt
   have hAl : ((BitVec.setWidth 64 s.L + 7#64) &&& 0xFFFFFFFFFFFFFFF8#64) =
       BitVec.ofNat 64 (align8Nat s.L.toNat) := by
-    rw [show BitVec.setWidth 64 s.L = BitVec.ofNat 64 s.L.toNat by
-      apply BitVec.eq_of_toNat_eq; simp]
+    rw [cec_bv64_setWidth32_eq_ofNat s.L]
     exact bv64_align8_eq (by omega)
   rw [hAl, hSt, hVal, hAnds, hCons, hBad, hLrst, hLnxt]
   simp only [bmcTail, wcArenaTail, wcNeedBytes, ptr_add_ofNat_assoc]
@@ -140,7 +140,7 @@ private theorem bmc_carve {T : BitVec 64} {n L nG nO : Nat}
   have hm0 : (region T bmcCtxBytesNat ⋆ (region (T + 48#64) (n - 48) ⋆ R)) m := by
     rw [region_split_eq (n1 := 48) (n2 := n - 48) (by omega) hn] at hm
     change ((region T bmcCtxBytesNat ⋆ region (T + 48#64) (n - 48)) ⋆ R) m at hm
-    exact wc_sep_of_eq hm (by ac_rfl)
+    fperm hm
   obtain ⟨b0, hmB0⟩ := region_to_bmcCtxMem_frame hm0
   rw [bmcCtxMem_eq_At] at hmB0
   have h1le : 4 * L ≤ n - 48 := Nat.le_sub_of_add_le' (by omega)
@@ -159,7 +159,8 @@ private theorem bmc_carve {T : BitVec 64} {n L nG nO : Nat}
   have hn5 : n - 48 - 4 * L - 4 * L - 4 * 5 - 4 * (2 * nG) ≤ 2 ^ 64 :=
     Nat.le_trans (Nat.sub_le _ _) hn4
   obtain ⟨lm0, hl0, h1⟩ := RegionBytes.region_carve_array32_frame (m := m) (cnt := L)
-    (rem := n - 48) (R := Eq ((toBmcCtx b0).At T) ⋆ R) h1le hn1 (wc_sep_of_eq hmB0 (by ac_rfl))
+    (rem := n - 48) (R := Eq ((toBmcCtx b0).At T) ⋆ R) h1le hn1
+    (by fperm hmB0 : (region (T + 48#64) (n - 48) ⋆ (Eq ((toBmcCtx b0).At T) ⋆ R)) m)
   obtain ⟨lm1, hl1, h2⟩ := RegionBytes.region_carve_array32_frame (cnt := L) h2le hn2 h1
   obtain ⟨hdr, hl2, h3⟩ := RegionBytes.region_carve_array32_frame (cnt := 5) h3le hn3 h2
   obtain ⟨gJ, hl3, h4⟩ := RegionBytes.region_carve_array32_frame (cnt := 2 * nG) h4le hn4 h3
@@ -172,7 +173,7 @@ private theorem bmc_carve {T : BitVec 64} {n L nG nO : Nat}
     show (48#64 : BitVec 64) = 48 from rfl,
     show BitVec.ofNat 64 (4 * 5) = 20 from rfl] at h5
   rcases hdr with _ | ⟨a0, _ | ⟨a1, _ | ⟨a2, _ | ⟨a3, _ | ⟨a4, _ | _⟩⟩⟩⟩⟩ <;> simp at hl2
-  exact ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, wc_sep_of_eq h5 (by ac_rfl)⟩
+  exact ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, sep_cast h5 (by sep_perm)⟩
 
 /-! ## 3. `bmc_init_wp` -/
 
@@ -204,7 +205,8 @@ public theorem bmc_init_wp (Γ : Env) :
         have := d.work_ptr.isLt; have := d.work_cap.isLt
         omega
       have hmReg := bytesMem_split_prefix_region_frame (m := m) hWorkLen hCap (by omega)
-        (R := Eq ((toBmcDesc d).At descPtr) ⋆ R) (wc_sep_of_eq hm (by ac_rfl))
+        (R := Eq ((toBmcDesc d).At descPtr) ⋆ R)
+        (by fperm hm : (bytesMem d.work_ptr workBs ⋆ (Eq ((toBmcDesc d).At descPtr) ⋆ R)) m)
       obtain ⟨s0, hm0⟩ := region_to_wcCtxMem_frame hmReg
       rw [wcCtxMem_eq_At] at hm0
       clear hm hmReg
@@ -421,7 +423,7 @@ private theorem bmc_setup_post {s : WcCtxState} {d : BmcDescState} {descPtr T : 
     dsimp only
     rw [hHdr, BitVec.add_sub_cancel, bmcCtxMem_eq_At]
     rw [show (48 : BitVec 64) = 48#64 from rfl, show (20 : BitVec 64) = 20#64 from rfl] at hm
-    exact wc_sep_of_eq hm (by ac_rfl)
+    fperm hm
 
 /-- FrameCalc V2 WP soundness for `bmc_setup`. -/
 public theorem bmc_setup_wp (Γ : Env) :
@@ -454,7 +456,7 @@ public theorem bmc_setup_wp (Γ : Env) :
         bi_fitN_of_guard hNeed hNw hFit
       have hm1 : (region (bmcTail s) (s.work_cap.toNat - wcNeedBytes s) ⋆
           (Eq ((toWcCtx s).At s.work_ptr) ⋆ Eq ((toBmcDesc d).At descPtr) ⋆ R)) m :=
-        wc_sep_of_eq hm (by ac_rfl)
+        sep_cast hm (by sep_perm)
       obtain ⟨b0, lm0, lm1, a0, a1, a2, a3, a4, gJ, oJ, hl0, hl1, hl3, hl4, hmC⟩ :=
         bmc_carve hFitN (bi_cap_sub_le_u64 hNw) hm1
       have hL32 : s.L.toNat < 2 ^ 32 := s.L.isLt
@@ -487,7 +489,7 @@ public theorem bmc_setup_wp (Γ : Env) :
           array (t := i32) (bmcTail s + 48 + BitVec.ofNat 64 (4 * s.L.toNat) +
             BitVec.ofNat 64 (4 * s.L.toNat)) [a0, a1, a2, a3, a4] ⋆ Rtail) m := by
         dsimp only [Rtail]
-        exact wc_sep_of_eq hmC (by ac_rfl)
+        fperm hmC
       clear hm hm1 hmC
       generalize hRtail : Rtail = RtailO at hmC'
       rw [← hT] at hmC'

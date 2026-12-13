@@ -792,35 +792,28 @@ public theorem fd_emit_latch_gold_lhs {s : FdCtxState} {lnxt0 : List (BitVec 32)
       change w.toNat &&& 1 = 1; have := Nat.and_one_is_mod w.toNat; omega
     simp [ho, UInt32.toBitVec_xor]
 
-@[expose] public def fdEmitLatchRtail (s : FdCtxState) (cx : BitVec 64)
-    (cec2Bs : List UInt8) (out0 out1 : List (BitVec 32))
-    (R : Mem 64 → Prop) : Mem 64 → Prop :=
-  region (s.work_ptr + BitVec.ofNat 64 cec2Bs.length)
-    (align8Nat s.cec2_len.toNat - cec2Bs.length) ⋆
-  region (s.pi_val + BitVec.ofNat 64 (4 * s.I0.toNat))
-    (align8Nat (4 * s.I0.toNat) - 4 * s.I0.toNat) ⋆
-  region (s.remap1_latch + BitVec.ofNat 64 (4 * s.L1.toNat))
-    (align8Nat (4 * s.L1.toNat) - 4 * s.L1.toNat) ⋆
-  region (s.lnxt0 + BitVec.ofNat 64 (4 * s.L0.toNat))
-    (align8Nat (4 * s.L0.toNat) - 4 * s.L0.toNat) ⋆
-  array (t := i32) s.out0 out0 ⋆
-  region (s.out0 + BitVec.ofNat 64 (4 * s.O0.toNat))
-    (align8Nat (4 * s.O0.toNat) - 4 * s.O0.toNat) ⋆
-  region (s.lnxt1 + BitVec.ofNat 64 (4 * s.L1.toNat))
-    (align8Nat (4 * s.L1.toNat) - 4 * s.L1.toNat) ⋆
-  array (t := i32) s.out1 out1 ⋆
-  region (s.out1 + BitVec.ofNat 64 (4 * s.O1.toNat))
-    (align8Nat (4 * s.O0.toNat) - 4 * s.O1.toNat) ⋆
-  region (BitVec.ofNat 64 (s.work_ptr.toNat + align8Nat s.cec2_len.toNat +
-    align8Nat (4 * s.I0.toNat) + align8Nat (4 * s.L1.toNat) +
-    align8Nat (4 * s.L0.toNat) + align8Nat (4 * s.O0.toNat) +
-    align8Nat (4 * s.L1.toNat) + align8Nat (4 * s.O0.toNat)))
-    (cx.toNat - (s.work_ptr.toNat + align8Nat s.cec2_len.toNat +
-      align8Nat (4 * s.I0.toNat) + align8Nat (4 * s.L1.toNat) +
-      align8Nat (4 * s.L0.toNat) + align8Nat (4 * s.O0.toNat) +
-      align8Nat (4 * s.L1.toNat) + align8Nat (4 * s.O0.toNat))) ⋆
-  region (cx + BitVec.ofNat 64 fdCtxBytesNat)
-    (s.work_ptr.toNat + s.work_cap.toNat - (cx.toNat + fdCtxBytesNat)) ⋆ R
+public theorem bv64_ptr_off_16_4 (p : BitVec 64) (j : BitVec 32) :
+    p + 16#64 + 4#64 * BitVec.setWidth 64 j = p + BitVec.ofNat 64 (16 + 4 * j.toNat) := by
+  rw [cec_bv64_setWidth32_eq_ofNat]; simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
+
+public theorem fd_countFreeBefore_le (entries : Array RMapEntry) (k : Nat) :
+    countFreeBefore entries k ≤ min k entries.size := by
+  unfold countFreeBefore
+  have hStep : ∀ (l : List RMapEntry) (a : Nat),
+      l.foldl (fun acc e => match e with | .free => acc + 1 | _ => acc) a ≤ a + l.length := by
+    intro l
+    induction l with
+    | nil => intro a; simp
+    | cons y ys ihy =>
+      intro a
+      simp only [List.foldl_cons, List.length_cons]
+      cases y with
+      | free => have := ihy (a + 1); simp only []; omega
+      | constVal _ => have := ihy a; simp only []; omega
+      | goldBit _ _ => have := ihy a; simp only []; omega
+  have h1 := hStep (entries.toList.take k) 0
+  simp only [Nat.zero_add, List.length_take, Array.length_toList] at h1
+  exact h1
 
 public theorem fd_emit_latch_zero_next_eq {cec2Bs : List UInt8} {p : CecProb}
     {baseOff : Nat} {g0 g1 : AigerSeq}

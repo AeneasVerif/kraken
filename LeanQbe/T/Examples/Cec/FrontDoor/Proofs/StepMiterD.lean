@@ -23,6 +23,7 @@ Proves `fd_emit_latch_pairs_wp` (`set_option framecalc.check true`, `<= std3`).
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -39,34 +40,11 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#32).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv64_setWidth32_eq_ofNat (j : BitVec 32) :
-    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  have := j.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
-private theorem bv64_ptr_off_16_4 (p : BitVec 64) (i : BitVec 32) :
-    p + 16 + 4 * BitVec.setWidth 64 i = p + BitVec.ofNat 64 (16 + 4 * i.toNat) := by
-  change p + 16#64 + 4#64 * BitVec.setWidth 64 i = _
-  rw [bv64_setWidth32_eq_ofNat i]
-  simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
-
 private theorem bv64_ptr_off_20_8_8_0 (p : BitVec 64) (a b : BitVec 32) :
     p + 20#64 + 8#64 * BitVec.setWidth 64 a + 8#64 * BitVec.setWidth 64 b =
       p + BitVec.ofNat 64 (20 + 8 * a.toNat + 8 * b.toNat + 8 * 0) := by
-  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b]
+  rw [cec_bv64_setWidth32_eq_ofNat a, cec_bv64_setWidth32_eq_ofNat b]
   simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
-
-private theorem nat_sub_add1_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
-
-private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
 
 private theorem fdArenaMem_frame_latch (s : FdCtxState) (cx : BitVec 64)
     (rmapBs : List UInt8) (piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32))
@@ -100,14 +78,7 @@ private theorem fdArenaMem_frame_latch (s : FdCtxState) (cx : BitVec 64)
   intro cec2' hCL
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [hCL, fdCtxMem_eq_At]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.lnxt1 lnxt1)]
-  simp only [sep_pull (array (t := i32) s.lnxt0 lnxt0)]
-  simp only [sep_pull (array (t := i32) s.remap1_latch r1Latch)]
-  simp only [sep_pull (array (t := i32) s.pi_val piVal)]
-  simp only [sep_pull (bytesMem s.work_ptr cec2')]
-  simp only [sep_pull (bytesMem s.rmap_ptr rmapBs)]
-  simp only [sep_pull (Eq ((toFdCtx s).At cx))]
+  sep_perm
 
 private theorem fd_latch_sum0_facts {o0 nm : BitVec 32} {hdrO nMap : Nat} {L1 : BitVec 32}
     (hEq0 : o0 + nm = 0#32) (hO0 : o0.toNat = hdrO) (hNM : nm.toNat = nMap)
@@ -117,9 +88,6 @@ private theorem fd_latch_sum0_facts {o0 nm : BitVec 32} {hdrO nMap : Nat} {L1 : 
   unfold fdCecMaxOutNat at hOBd
   rw [BitVec.toNat_add, hO0, hNM, Nat.mod_eq_of_lt (by omega)] at hSumEq
   exact ⟨by omega, by omega⟩
-
-private theorem fd_pair_end_le {b j n len : Nat} (hj : j < n) (h : b + 8 * n ≤ len) :
-    b + 8 * j + 8 ≤ len := by omega
 
 private theorem fd_rmap_off_le {i l p len : Nat} (hi : i < l) (h : len = 16 + 4 * l + 8 * p) :
     16 + 4 * i + 4 ≤ len := by omega
@@ -135,7 +103,8 @@ private theorem bv64_ptr_off_20_8_8_8 (p : BitVec 64) (a b c : BitVec 32) :
     p + 20#64 + 8#64 * BitVec.setWidth 64 a + 8#64 * BitVec.setWidth 64 b +
         8#64 * BitVec.setWidth 64 c =
       p + BitVec.ofNat 64 (20 + 8 * a.toNat + 8 * b.toNat + 8 * c.toNat) := by
-  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b, bv64_setWidth32_eq_ofNat c]
+  rw [cec_bv64_setWidth32_eq_ofNat a, cec_bv64_setWidth32_eq_ofNat b,
+    cec_bv64_setWidth32_eq_ofNat c]
   simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
 
 private def fdEmitLatchNzExpr {L : List Ty → Type} (cx : BitVec 64) (s : FdCtxState) :
@@ -395,7 +364,7 @@ private theorem fd_emit_latch_pairs_nz (Γ : Env)
                     ⟨by rw [hIAdd]; exact Nat.succ_le_of_lt hiLt,
                      by rw [hIAdd]; exact hMk', hMkLe', hLen', hPre',
                      hPost', by rw [hIAdd]; exact hEm', hm''⟩,
-                    by rw [hIAdd]; exact nat_sub_add1_lt hiLt⟩
+                    by rw [hIAdd]; exact cec_sub_succ_lt hiLt⟩
             · intro Js_2 hJs_2
               sym =>
                 fsteps_nogrp

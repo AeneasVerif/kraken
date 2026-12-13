@@ -152,7 +152,7 @@ public theorem cecEnv_row_at (i : Nat) (e : SpecEntry)
   fun xs m Q X h =>
     Env.ofTable_of_mem (List.mem_of_getElem? hi) cecSpecTable_nodup (hno xs m Q X h)
 
-private theorem ofTable_elim_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
+public theorem ofTable_elim_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
     (he : e ∈ tbl) (hnd : (tbl.map SpecEntry.name).Nodup)
     {xs : Tup Val e.as} {m : Mem 64} {Q : Post e.rs} {X : XPost}
     (h : Env.ofTable tbl e.name e.as e.rs xs m Q X) : e.eff xs m Q X := by
@@ -229,14 +229,6 @@ private theorem cecEnv_sat_driverDeps : cecEnv.Sat Proofs.Driver.deps := by
   · exact cecEnv_row_at 22 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
   · exact cecEnv_row_at 26 _ (hi := rfl) (hno := fun _ _ _ _ hs => hs) xs m Q X h
 
-private theorem tableImpl_append_trailing {Γ : Env} :
-    ∀ {fs : List Fn} {r₁ r₂ : List SpecEntry},
-      fs.length = r₁.length → TableImpl Γ fs r₁ → TableImpl Γ fs (r₁ ++ r₂)
-  | [], _, _, _, _ => trivial
-  | _ :: _, [], _, hl, _ => by simp at hl
-  | _ :: _, _ :: _, _, hl, ⟨h, t⟩ =>
-    ⟨h, tableImpl_append_trailing (Nat.succ.inj hl) t⟩
-
 private theorem cecCoreModule_fns_nodup : (cecCoreModule.fns.map Fn.name).Nodup :=
   Module.fns_namesNodup_of_checkAcyclic cecCoreModule_checkAcyclic
 
@@ -261,7 +253,9 @@ public theorem cec_tableImpl : TableImpl cecEnv cecCoreModule.fns cecSpecTable :
     (by simp [List.map_append, Proofs.Header.specs_sigs, Proofs.AigStrash.specs_sigs,
       Proofs.ConeSat.specs_sigs, Proofs.ConeSim.specs_sigs]) hD
   have hLen : cecCoreModule.fns.length = cecOwnSpecs.length := rfl
-  exact tableImpl_append_trailing hLen hAll39
+  exact List.append_nil cecCoreModule.fns ▸
+    TableImpl.append (f₁ := cecCoreModule.fns) (r₁ := cecOwnSpecs)
+      (f₂ := []) (r₂ := cecExternRows) hAll39 hLen trivial
 
 /-- Closed-to-externs `ModuleOk` for `cecCoreModule` (`39` fns + `12` `FullMem`-free externs). -/
 public theorem cec_moduleOk : ModuleOk cecEnv cecCoreModule :=

@@ -24,6 +24,7 @@ Proves `fd_emit_po_pairs_wp` and latch-pair / `CEC2` encoding lemmas consumed by
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -40,22 +41,10 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.StepMiter
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#32).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv64_setWidth32_eq_ofNat (j : BitVec 32) :
-    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  have := j.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
 private theorem bv64_ptr_off_20_8_8 (p : BitVec 64) (a b : BitVec 32) :
     p + 20#64 + 8#64 * BitVec.setWidth 64 a + 8#64 * BitVec.setWidth 64 b =
       p + BitVec.ofNat 64 (20 + 8 * a.toNat + 8 * b.toNat) := by
-  rw [bv64_setWidth32_eq_ofNat a, bv64_setWidth32_eq_ofNat b]
+  rw [cec_bv64_setWidth32_eq_ofNat a, cec_bv64_setWidth32_eq_ofNat b]
   simp [BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.add_assoc]
 
 private theorem fd_hdr20_slice {p : BitVec 64} {bs : List UInt8}
@@ -133,11 +122,6 @@ private theorem list_ofFn_snoc {α : Type _} (n : Nat) (f : Fin (n + 1) → α) 
     rw [List.getElem_append_right (by simp)]
     simp
 
-private theorem nat_sub_add1_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
-
-private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
-
 private theorem fdArenaMem_frame_po (s : FdCtxState) (cx : BitVec 64)
     (piVal r1Latch lnxt0 out0 lnxt1 out1 : List (BitVec 32)) (R : Mem 64 → Prop) :
     ∃ Rtail,
@@ -168,13 +152,7 @@ private theorem fdArenaMem_frame_po (s : FdCtxState) (cx : BitVec 64)
   intro cec2' hCL
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [hCL, fdCtxMem_eq_At]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.out1 out1)]
-  simp only [sep_pull (array (t := i32) s.out0 out0)]
-  simp only [sep_pull (array (t := i32) s.remap1_latch r1Latch)]
-  simp only [sep_pull (array (t := i32) s.pi_val piVal)]
-  simp only [sep_pull (bytesMem s.work_ptr cec2')]
-  simp only [sep_pull (Eq ((toFdCtx s).At cx))]
+  sep_perm
 
 private theorem fd_po_init_bds {nG nO o0 nm cLen : Nat}
     (hNOM : nO = if o0 + nm = 0 then 1 else o0 + nm)
@@ -182,9 +160,6 @@ private theorem fd_po_init_bds {nG nO o0 nm cLen : Nat}
     o0 ≤ nO ∧ 20 ≤ cLen ∧ 20 + 8 * nG + 8 * o0 ≤ cLen := by
   have h1 : o0 ≤ nO := by rw [hNOM]; split <;> omega
   exact ⟨h1, by omega, by omega⟩
-
-private theorem fd_pair_end_le {b j n len : Nat} (hj : j < n) (h : b + 8 * n ≤ len) :
-    b + 8 * j + 8 ≤ len := by omega
 
 private theorem fd_po_hdr_init_props (hdrBytes cec2Bs : List UInt8) (nG o0 : Nat)
     (hHdrL : hdrBytes.length = 20) (hCecMin : 20 + 8 * nG + 8 * o0 ≤ cec2Bs.length) :
@@ -420,7 +395,7 @@ public theorem fd_emit_po_pairs_wp (Γ : Env)
                     ⟨by rw [hJAdd]; exact Nat.succ_le_of_lt hjLt, by rw [hL', hLen], hPre20,
                      hGates', by rw [hPost', hPost], by rw [hJAdd]; exact hEmNext,
                      by framecalc using hmBack⟩,
-                    by rw [hJAdd]; exact nat_sub_add1_lt hjLt⟩
+                    by rw [hJAdd]; exact cec_sub_succ_lt hjLt⟩
           · ftactic =>
               have hjEq : j.toNat = hdr0.O :=
                 Nat.le_antisymm hJ (Nat.le_of_not_lt
