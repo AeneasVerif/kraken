@@ -10,6 +10,7 @@ public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.BvBitTactics
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # `Bitblast.Rewrite.Spec`: `BVP1` Word-Level Rewriter & KnownBits Specification
@@ -106,21 +107,19 @@ theorem ofNat64_and_mask64 {w : Nat} (hw : w ≤ 64) (v : BitVec w) :
 
 private theorem bv64_nr_alg (a inv : BitVec 64) :
     a * (inv * (2#64 - a * inv)) - 1#64 = -((a * inv - 1#64) * (a * inv - 1#64)) := by
-  have hl : a * (inv * (2#64 - a * inv)) = (a * inv) * (2#64 - a * inv) := by
-    rw [← BitVec.mul_assoc]
-  rw [hl]
+  rw [← BitVec.mul_assoc]
   generalize a * inv = p
   have h1 : p * (2#64 - p) - 1#64 = p + p - p * p - 1#64 := by
     rw [BitVec.mul_sub]
-    have h2 : p * 2#64 = p + p := by bv_omega
+    have h2 : p * 2#64 = p + p := by wnf_omega
     rw [h2]
   have h2 : (p - 1#64) * (p - 1#64) = p * p - p - p + 1#64 := by
     have hsm : ∀ u v z : BitVec 64, (u - v) * z = u * z - v * z := fun u v z => by
       rw [BitVec.mul_comm, BitVec.mul_sub, BitVec.mul_comm z u, BitVec.mul_comm z v]
     rw [BitVec.mul_sub, hsm, hsm, BitVec.mul_one, BitVec.one_mul]
-    bv_omega
+    wnf_omega
   rw [h1, h2]
-  bv_omega
+  wnf_omega
 
 private theorem nr_step_dvd {a inv : BitVec 64} {k : Nat}
     (hk : (2 ^ k) ∣ (a * inv - 1#64).toNat) :
@@ -214,7 +213,7 @@ private theorem modInv64_mul {a : BitVec 64} (hodd : (a &&& 1#64) = 1#64) :
       rw [hsq, Nat.mul_mod_right]; rfl
     rw [hzero]; rfl
   change a * (i5 * (2#64 - a * i5)) = 1#64
-  bv_omega
+  rw [← BitVec.sub_add_cancel (a * (i5 * (2#64 - a * i5))) 1#64, h6, BitVec.zero_add]
 
 /-- Check whether `x` is a non-zero power of 2. -/
 @[expose] def isPow2_64 (x : BitVec 64) : Bool :=
@@ -726,7 +725,9 @@ theorem kb_eq_false {w : Nat} {k0a k1a k0b k1b : BitVec 64} {va vb : BitVec w}
       have ⟨ha0, ha1⟩ := ha hw i hiw
       have ⟨hb0, hb1⟩ := hb hw i hiw
       cases hka0 : k0a.getLsbD i <;> cases hkb1 : k1b.getLsbD i <;>
-      cases hka1 : k1a.getLsbD i <;> cases hkb0 : k0b.getLsbD i <;> simp_all
+      cases hka1 : k1a.getLsbD i <;> cases hkb0 : k0b.getLsbD i <;>
+      first | rfl | exact Bool.noConfusion ((ha0 hka0).symm.trans (hb1 hkb1)) |
+        exact Bool.noConfusion ((hb0 hkb0).symm.trans (ha1 hka1))
     · simp [hiw]
 
 private theorem kb_bounds {w : Nat} {k0 k1 : BitVec 64} {v : BitVec w}

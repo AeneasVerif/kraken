@@ -552,7 +552,7 @@ private theorem region_carve_acc {p : BitVec 64} {nVars scrLen : Nat} {R : Mem 6
       (array (t := i64) p accWs ⋆
         region (p + BitVec.ofNat 64 (8 * nVars)) (scrLen - 8 * nVars) ⋆ R) m := by
   obtain ⟨accWs, hlen, hm1⟩ := region_carve_array64_frame (cnt := nVars) (by omega) (by omega) hm
-  exact ⟨accWs, hlen, sep_cast hm1 (by rw [array64_eq_array]; sep_perm)⟩
+  rw [array64_eq_array] at hm1; exact ⟨accWs, hlen, by fperm hm1⟩
 
 private theorem acc_to_region {p : BitVec 64} {nVars scrLen : Nat} {accWs : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64} (hscr : 8 * nVars + 64 ≤ scrLen)
@@ -668,12 +668,8 @@ public theorem sep_mfast_intro {fscr : BitVec 64} {htCap nd ovf : Nat}
       array (t := i32) (fscr + 32#64) dirty ⋆
       array (t := i32) (fscr + 1056#64) htWs ⋆ F ⋆ R) m) :
     (MatchFastF (some (fscr, htCap, htWs)) accWs F ⋆ R) m := by
-  have h1 : ((array (t := i64) fscr
-      [BitVec.ofNat 64 nd, BitVec.ofNat 64 ovf,
-       BitVec.ofNat 64 (htCap - 1), BitVec.ofNat 64 (1056 + 4 * htCap)] ⋆
-      array (t := i32) (fscr + 32#64) dirty ⋆
-      array (t := i32) (fscr + 1056#64) htWs ⋆ F) ⋆ R) m := by fperm h
-  exact sep_mono (fun _ hm1 => ⟨nd, ovf, dirty, hnd, hovf, hdL, hcov, hm1⟩) h1
+  sep_frame h
+  exact fun _ hm1 => ⟨nd, ovf, dirty, hnd, hovf, hdL, hcov, by fperm hm1⟩
 
 public theorem mfast_set0 {fMode : Option (BitVec 64 × Nat × List (BitVec 32))}
     {accWs : List (BitVec 64)} {v : BitVec 64} {F R : Mem 64 → Prop} {m : Mem 64}
@@ -1690,8 +1686,8 @@ public theorem sep_lfast_ready_intro {fscr : BitVec 64} {nVars htCap remB : Nat}
     (hd0 : dirty0.length = 256) (ha0 : acc0.length = nVars)
     (hz0 : ∀ i < nVars, acc0.getD i 0#64 = 0#64)
     (h : (LfkFastScrAt fscr nVars htCap 0 0 remB dirty0 htWs acc0 ⋆ R) m) :
-    (LfkFastReady fscr nVars htCap remB htWs ⋆ R) m :=
-  sep_mono (fun _ hm1 => ⟨dirty0, acc0, hd0, ha0, hz0, hm1⟩) h
+    (LfkFastReady fscr nVars htCap remB htWs ⋆ R) m := by
+  sep_frame h; exact fun _ hm1 => ⟨dirty0, acc0, hd0, ha0, hz0, hm1⟩
 
 public theorem fast_cleanup_dirty_done {nVars nd : Nat} {ok0 ok1 : BitVec 64}
     {acc0 acc1 : List (BitVec 64)} {dirty : List (BitVec 32)}

@@ -488,20 +488,8 @@ private theorem bb_leaf_lfk_mem_pack {in0Ptr certPtr workPtr pathPtr leafWork : 
     array (t := i32) (workPtr + BitVec.ofNat 64 factOff) factWs ⋆
     array (t := i64) pathPtr pathWs ⋆ F
   refine ⟨wb, Flfk, hpbL, hcbL, hwbLen, ?_, fun wb' m' hwb'L hm' => ?_⟩
-  · rw [hcert2] at hmWb; dsimp only [Flfk]; framecalc using hmWb
-  · have hmWb' : (bytes leafWork wb' ⋆
-        (region (leafWork + BitVec.ofNat 64 leafWlen) (leafRem - leafWlen) ⋆
-         (bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
-            ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
-          bytes (certPtr + BitVec.ofNat 64 (auxOff + lcOff))
-            ((cert.drop (auxOff + lcOff)).take lcLen) ⋆ Fc0) ⋆
-         bytes in0Ptr in0 ⋆ bytes workPtr stBs ⋆
-         array (t := i32) (workPtr + BitVec.ofNat 64 factOff) factWs ⋆
-         array (t := i64) pathPtr pathWs ⋆ F)) m' := by
-      dsimp only [Flfk] at hm'; framecalc using hm'
-    have hmReg' := sep_mono (P := bytes leafWork wb') (P' := region leafWork leafWlen)
-      (fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb) hmWb'
-    have hmM : ((region leafWork leafWlen ⋆
+  · rw [hcert2] at hmWb; fperm [Flfk] hmWb
+  · have hmM : ((region leafWork leafWlen ⋆
          region (leafWork + BitVec.ofNat 64 leafWlen) (leafRem - leafWlen)) ⋆
         ((bytes (certPtr + BitVec.ofNat 64 (auxOff + lpOff))
             ((cert.drop (auxOff + lpOff)).take lpLen) ⋆
@@ -509,8 +497,9 @@ private theorem bb_leaf_lfk_mem_pack {in0Ptr certPtr workPtr pathPtr leafWork : 
             ((cert.drop (auxOff + lcOff)).take lcLen) ⋆ Fc0) ⋆
          bytes in0Ptr in0 ⋆ bytes workPtr stBs ⋆
          array (t := i32) (workPtr + BitVec.ofNat 64 factOff) factWs ⋆
-         array (t := i64) pathPtr pathWs ⋆ F)) m' := by framecalc using hmReg'
-    rw [← hregSp, ← hcert2] at hmM; framecalc using hmM
+         array (t := i64) pathPtr pathWs ⋆ F)) m' := by
+      sep_frame [Flfk] hm'; exact fun _ hb => (hwb'L.trans hwbLen) ▸ bytes_to_region hb
+    rw [← hregSp, ← hcert2] at hmM; fperm hmM
 private def bbLeafStart (hs : List (Nat × Nat)) (posW : Nat) : Prop :=
   match hs with | [] => posW = 2 | (p, _) :: _ => p = 2
 private def bbLeafHeadEq (hs : List (Nat × Nat)) (off : Nat) : Prop :=
@@ -1568,81 +1557,60 @@ private theorem bb_subwork_carve {in0Ptr certPtr workPtr workLen : BitVec 64}
   have hp1280 : baseW + 512#64 + BitVec.ofNat 64 (8 * 96) = baseW + 1280#64 :=
     ptr_add_ofNat_assoc baseW 512 768
   rw [hp1280, show remScr - 512 - 8 * 96 = remScr - 1280 by omega, array64_eq_array] at h4
-  refine ⟨di, ds, pw, Fbb, ⟨hdiL, hdsL, hpwL, by framecalc using h4⟩,
+  refine ⟨di, ds, pw, Fbb, ⟨hdiL, hdsL, hpwL, by fperm h4⟩,
     fun di' ds' pw' m' ⟨hdi'L, hds'L, hpw'L, hm'⟩ => ?_⟩
-  have ha : (array64 baseW di' ⋆ (array64 (baseW + 256#64) ds' ⋆ (array64 (baseW + 512#64) pw' ⋆
-      (region (baseW + 1280#64) (remScr - 1280) ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-       bytes workPtr ws.state.toBytes ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb)))) m' := by
-    simp only [array64_eq_array]; framecalc using hm'
-  have hb := sep_mono (fun _ h => array64_to_region_len hdi'L (by decide) h) ha
-  change (region baseW 256 ⋆ _) m' at hb
-  have hc : (array64 (baseW + 256#64) ds' ⋆ (region baseW 256 ⋆
-      (array64 (baseW + 512#64) pw' ⋆ (region (baseW + 1280#64) (remScr - 1280) ⋆
-       bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb)))) m' := by
-    framecalc using hb
-  have hd := sep_mono (fun _ h => array64_to_region_len hds'L (by decide) h) hc
-  change (region (baseW + 256#64) 256 ⋆ _) m' at hd
-  have he : (array64 (baseW + 512#64) pw' ⋆ (region baseW 256 ⋆ region (baseW + 256#64) 256 ⋆
-      region (baseW + 1280#64) (remScr - 1280) ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
-      bytes workPtr ws.state.toBytes ⋆
-      array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb)) m' := by
-    framecalc using hd
-  have hf := sep_mono (fun _ h => array64_to_region_len hpw'L (by decide) h) he
-  change (region (baseW + 512#64) 768 ⋆ _) m' at hf
   have hg : (((region baseW 256 ⋆ region (baseW + 256#64) 256) ⋆ region (baseW + 512#64) 768) ⋆
       region (baseW + 1280#64) (remScr - 1280) ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
       bytes workPtr ws.state.toBytes ⋆
       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb) m' := by
-    framecalc using hf
+    simp only [← array64_eq_array] at hm'
+    sep_frame hm' using [
+      fun (m'' : Mem 64) => array64_to_region_len (a := baseW) (m := m'') hdi'L (by decide),
+      fun (m'' : Mem 64) =>
+        array64_to_region_len (a := baseW + 256#64) (m := m'') hds'L (by decide),
+      fun (m'' : Mem 64) =>
+        array64_to_region_len (a := baseW + 512#64) (m := m'') hpw'L (by decide)]
   rw [region_merge_of_sum rfl (show 256 + 256 = 512 from rfl) (by decide),
     region_merge_of_sum rfl (show 512 + 768 = 1280 from rfl) (by decide)] at hg
   have hh : ((region baseW 1280 ⋆ region (baseW + 1280#64) (remScr - 1280)) ⋆
       (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr ws.state.toBytes ⋆
-       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb)) m' := by
-    framecalc using hg
+       array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ Fbb)) m' := by fperm hg
   rw [region_merge_of_sum rfl (by omega : 1280 + (remScr - 1280) = remScr) (by omega)] at hh
   unfold CpcWork.At Ws.Schema.At Ws.At cpcWorkSchema
   dsimp only [SetLens.toStateLens, Ws.Schema.toSetLens, Ws.Store.get, List.map, Ws.sepL]
-  rw [sep_emp]; dsimp only [Fbb, baseW, remScr] at hh; framecalc using hh
+  rw [sep_emp]; dsimp only [Fbb, baseW, remScr] at hh; fperm hh
 private theorem sep_pick_ic4 {P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4) m) : ∃ R, (P1 ⋆ P2 ⋆ R) m := ⟨P3 ⋆ P4, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4) m) : ∃ R, (P1 ⋆ P2 ⋆ R) m := by fperm h
 private theorem sep_pick_cert3 {P1 P2 P3 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3) m) : ∃ R, (P2 ⋆ R) m := ⟨P1 ⋆ P3, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3) m) : ∃ R, (P2 ⋆ R) m := by fperm h
 private theorem sep_pick_in03 {P1 P2 P3 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3) m) : ∃ R, (P1 ⋆ R) m := ⟨P2 ⋆ P3, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3) m) : ∃ R, (P1 ⋆ R) m := by fperm h
 private theorem sep_pick_mid4 {P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ (P3 ⋆ P4) ⋆ P5) m) : ∃ R, (P3 ⋆ R) m :=
-  ⟨P4 ⋆ P5 ⋆ P1 ⋆ P2, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ (P3 ⋆ P4) ⋆ P5) m) : ∃ R, (P3 ⋆ R) m := by fperm h
 private theorem sep_dfs_arr3 {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
     (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) :
-    (P5 ⋆ P6 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P8 ⋆ P9)) m := by framecalc using h
+    (P5 ⋆ P6 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P8 ⋆ P9)) m := by fperm h
 private theorem sep_dfs_arr3_back {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
     (h : (P5 ⋆ P6 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P8 ⋆ P9)) m) :
-    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m := by framecalc using h
+    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m := by fperm h
 private theorem sep_dfs_leaf {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
     (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) :
-    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ (P5 ⋆ P6 ⋆ P9)) m := by framecalc using h
+    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ (P5 ⋆ P6 ⋆ P9)) m := by fperm h
 private theorem sep_dfs_leaf_back {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
     (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P7 ⋆ P8 ⋆ (P5 ⋆ P6 ⋆ P9)) m) :
-    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m := by framecalc using h
+    (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m := by fperm h
 private theorem sep_dfs_cert {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P2 ⋆ R) m :=
-  ⟨P1 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P2 ⋆ R) m := by fperm h
 private theorem sep_dfs_in0 {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P1 ⋆ R) m :=
-  ⟨P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P1 ⋆ R) m := by fperm h
 private theorem sep_dfs_st {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop} {m : Mem 64}
-    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P3 ⋆ R) m :=
-  ⟨P1 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9, by framecalc using h⟩
+    (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) : ∃ R, (P3 ⋆ R) m := by fperm h
 private theorem sep_dfs_bufs {P1 P2 P3 P4 P5 P6 P7 P8 P9 : Mem 64 → Prop}
     {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8} {m : Mem 64}
     (h1 : P1 = bytes in0Ptr in0) (h2 : P2 = bytes certPtr cert)
     (h : (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) m) :
     ∃ R, (cpcBufs true in0Ptr in0 certPtr cert ⋆ R) m := by
-  subst h1 h2; unfold cpcBufs; simp only [↓reduceIte]
-  exact ⟨P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9, by framecalc using h⟩
+  subst h1 h2; unfold cpcBufs; simp only [↓reduceIte]; fperm h
 private theorem wp_load_arr64_at {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     {base : BitVec 64} {xs : List (BitVec 64)} {idx : Nat} {R : Mem 64 → Prop}
     {ptr : Arg Val i64} {k : Val i64 → Expr Val Cont rs}

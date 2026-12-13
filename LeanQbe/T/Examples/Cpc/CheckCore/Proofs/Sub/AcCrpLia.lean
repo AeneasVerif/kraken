@@ -217,12 +217,10 @@ private theorem rawStepLoopInvExt_of_phase1
   ⟨h.1, h.2.1, h.2.2.1, h.2.2.2.1, h.2.2.2.2.1, h.2.2.2.2.2.1, h.2.2.2.2.2.2.1,
    h.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.1, h.2.2.2.2.2.2.2.2.2.2.1⟩
 
-public section
-
 /-- Bridge `Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleModeSpec RawCheckCoreRuleOk)` to the
 Phase-1 replay contract `Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleSpec RawPhase1CoreRuleOk)`
 (`<= std3`). -/
-theorem has_cpc_dispatch_rule_phase1_of_mode {Γ : Env}
+private theorem has_cpc_dispatch_rule_phase1_of_mode {Γ : Env}
     (h : Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleModeSpec RawCheckCoreRuleOk)) :
     Γ.Has "cpc_dispatch_rule" (cpcDispatchRuleSpec RawPhase1CoreRuleOk) := by
   refine h.of_le fun ⟨workPtr, stepBase, pos, stepIdx, modeFlags, ⟨⟩⟩ m Q _ hpre => ?_
@@ -263,7 +261,7 @@ theorem has_cpc_dispatch_rule_phase1_of_mode {Γ : Env}
 
 /-- All 15 functions of `cpc_sub_ac_crp_lia_fns` satisfy `subAcCrpLiaSpecs RawCheckCoreRuleOk`
 (`<= std3`). -/
-theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
+private theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hV : Γ.Sat specs) (hR : Γ.Sat rulesSpecs) (hC : Γ.Sat subCcLfkSpecs)
     (hArr : Γ.Sat rulesArraySpecs) (hB : Γ.Sat subBvpLratSpecs) (hArt : Γ.Sat subArtSpecs)
     (hA : Γ.Sat (subAcCrpLiaSpecs RawCheckCoreRuleOk))
@@ -313,7 +311,7 @@ theorem cpcSubAcCrpLia_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
 
 /-- All 188 CheckCore-local functions in `checkCoreLocalFns` satisfy `checkCoreLocalSpecs`
 (`<= std3`). -/
-theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
+private theorem checkCoreLocal_tableImpl (Γ : Env) (hAgree : AgreesSharedSubs Γ)
     (hL : Γ.Sat checkCoreLocalSpecs) :
     TableImpl Γ checkCoreLocalFns checkCoreLocalSpecs := by
   have hExt := sat_ext_of_local hL
@@ -385,6 +383,8 @@ private theorem checkCoreLocalFns_wf : ∀ fn ∈ checkCoreLocalFns, fn.Wf := by
   · exact Src.Replay.fns_wf cpc_replay_loop
       (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))
   · exact cpcCoreEntryFns_wf fn h8
+
+public section
 
 theorem checkCoreExtMod_len : checkCoreExtMod.fns.length = 401 := by
   change checkCoreExtFns.length = 401

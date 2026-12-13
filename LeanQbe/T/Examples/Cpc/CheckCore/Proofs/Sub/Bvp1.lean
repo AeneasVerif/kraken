@@ -427,11 +427,8 @@ private theorem mon_unStk {iP cP wP sP oP : BitVec 64} {in0 cert : List UInt8} {
       array (t := i64) oP [c', m0', m1']) m') :
     (bytes iP in0 ⋆ bytes cP cert ⋆ bytes wP st.toBytes ⋆ region sP 256 ⋆
       array (t := i64) oP [c', m0', m1'] ⋆ F) m' := by
-  have hA : (array64 sP sW ⋆ ((bytes iP in0 ⋆ bytes cP cert ⋆ bytes wP st.toBytes ⋆ F) ⋆
-      array (t := i64) oP [c', m0', m1'])) m' := by
-    rw [bvp_arr64_eq]; fperm hm'
-  have hB := sep_mono (fun _ h => array64_to_region_len hL (by decide) h) hA
-  change (region sP 256 ⋆ _) m' at hB; fperm hB
+  rw [← bvp_arr64_eq] at hm'; sep_frame hm'
+  exact fun _ h => array64_to_region_len hL (by decide) h
 private theorem mon_neg_ok {d : DagView} {w : Nat} (hw : ValidWidth w) {t32 rT : BitVec 32}
     {nr : NodeRec} {sp1 : Nat} {cBv m0Bv m1Bv : BitVec 64} {sW : List (BitVec 64)}
     {vmT : List UInt32} (hstkL : sW.length = 32) (hsp : sp1 < 32) (htLt : t32.toNat < d.nNodes)
@@ -475,19 +472,17 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
   obtain ⟨hdag, hcF, htotN32, hnbE, hstIn0, hstCert, hsTN⟩ := acc_ctx hctx hstEq
   let Rmon : Mem 64 → Prop := bytes iP in0 ⋆ bytes cP cert ⋆ bytes wP st.toBytes ⋆ F
   let Rmon0 : Mem 64 → Prop := Rmon ⋆ array (t := i64) oP [o0, o1, o2]
-  have hmReg : (region sP 256 ⋆ Rmon0) m := sep_cast hm (by dsimp only [Rmon0, Rmon]; sep_perm)
+  have hmReg : (region sP 256 ⋆ Rmon0) m := by fperm [Rmon0, Rmon] hm
   obtain ⟨stk0, hstk0L, hmCarv⟩ := region_carve_array64_frame (cnt := 32) (by decide) (by omega)
     hmReg
   rw [bvp_arr64_eq, show 256 - 8 * 32 = 0 from rfl, region_zero] at hmCarv
   have hmSt0 : (bytes wP st.toBytes ⋆ (array (t := i64) sP stk0 ⋆ bytes iP in0 ⋆ bytes cP cert ⋆
-    array (t := i64) oP [o0, o1, o2] ⋆ F)) m := sep_cast hmCarv
-    (by dsimp only [Rmon0, Rmon]; sep_perm)
+    array (t := i64) oP [o0, o1, o2] ⋆ F)) m := by fperm [Rmon0, Rmon] hmCarv
   unfold Func.wp cpc_bv_read_monom_body; c0s; refine wp_load_state_0 hmSt0 rfl ?_; c0s; rw [hstIn0]
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   c0s; rw [hstCert]
   have hmStk0 : (array (t := i64) sP stk0 ⋆ (bytes wP st.toBytes ⋆ bytes iP in0 ⋆ bytes cP cert ⋆
-    array (t := i64) oP [o0, o1, o2] ⋆ F)) m := sep_cast hmCarv
-    (by dsimp only [Rmon0, Rmon]; sep_perm)
+    array (t := i64) oP [o0, o1, o2] ⋆ F)) m := by fperm [Rmon0, Rmon] hmCarv
   c0s; refine bvp_wp_st64 sP 0 (by omega) hmStk0 (by dsimp [Arg.val]; simp) fun m0 hm0 => ?_
   have hmSt_m0 : (bytes wP st.toBytes ⋆ (array (t := i64) sP (stk0.set 0 (BitVec.setWidth 64 rT)) ⋆
     bytes iP in0 ⋆ bytes cP cert ⋆ array (t := i64) oP [o0, o1, o2] ⋆ F)) m0 := by fperm hm0
@@ -504,8 +499,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
     (fun J hJ => by
       c0fg
       refine hJ (1#64, 0#64, 0#64, 1#64, _, ()) m0 ⟨by decide, ⟨by decide, by decide⟩,
-        stk0.set 0 (BitVec.setWidth 64 rT), by simp [hstk0L], sep_cast hm0
-          (by dsimp only [Rmon0, Rmon]; sep_perm),
+        stk0.set 0 (BitVec.setWidth 64 rT), by simp [hstk0L], by fperm [Rmon0, Rmon] hm0,
         fun i hi => ?_, fun val _ => ?_⟩
       · obtain rfl : i = 0 := by change i < 1 at hi; omega
         rw [cpc_getD_set_eq (by omega), bv32_setWidth64_toNat]; exact ⟨hrLt, hrS⟩
@@ -516,19 +510,19 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
           List.foldl_nil, BitVec.one_mul, BitVec.one_mul])
     (fun J (cBv, m0Bv, m1Bv, spB, bB, ()) ml ⟨hspLe, hval, sW, hstkL, hmL, hsOk, hinv⟩ ih => ?_)
   have hr0L : Q (0#64, ()) ml := hQ 0#64 o0 o1 o2 ml (Or.inl rfl) (mon_unStk sW o0 o1 o2 ml hstkL
-    (sep_cast hmL (by dsimp only [Rmon0, Rmon]; sep_perm))) (fun h => absurd h (by decide))
+    (by fperm [Rmon0, Rmon] hmL)) (fun h => absurd h (by decide))
   c0_hstraight; refine wp_join_state (fun _ : Unit => ()) (fun _ m' => m' = ml)
     (fun _ _ m' hm' => by
       subst m'; try dsimp only [Blocks.get]; c0_hstraight; wjz0 hr0L (fun hsp0B => ?_)
       have hsp0 : spB.toNat = 0 := by
         have h := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hsp0B; exact hsp0B); rw [h]; rfl
       have hmOut : (array (t := i64) oP [o0, o1, o2] ⋆ (array (t := i64) sP sW ⋆ Rmon)) ml :=
-        sep_cast hmL (by dsimp only [Rmon0]; sep_perm)
+        by fperm [Rmon0] hmL
       c0s; refine bvp_wp_st64 oP 0 (by simp) hmOut (by dsimp [Arg.val]; simp) fun m1 hm1 => ?_
       c0s; refine bvp_wp_st64 oP 1 (by simp) hm1 (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
       c0s; refine bvp_wp_st64 oP 2 (by simp) hm2 (by dsimp [Arg.val]; rfl) fun m3 hm3 => ?_
       c0fg; refine hQ 1#64 cBv m0Bv m1Bv m3 (Or.inr rfl) (mon_unStk sW cBv m0Bv m1Bv m3 hstkL
-        (sep_cast hm3 (by dsimp only [Rmon]; sep_perm))) fun _ => ⟨hval, fun val hHom => ?_⟩
+        (by fperm [Rmon] hm3)) fun _ => ⟨hval, fun val hHom => ?_⟩
       have h1 := hinv val hHom; rw [hsp0] at h1; simpa [pTids, evProd] using h1)
     (fun Jexit hJexit => ?_)
   refine wp_jnz_split' (fun hspPosB => ?_) (fun _ => by c0fg; exact hJexit () ml rfl)
@@ -557,7 +551,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
     have h := hinv val hHom
     rwa [show spB.toNat = sp1.toNat + 1 by omega, pTids_succ, evProd_snoc, ← htid32Nat] at h
   have hmCL : (bytes cP cert ⋆ (array (t := i64) sP sW ⋆ bytes iP in0 ⋆ bytes wP st.toBytes ⋆ array
-    (t := i64) oP [o0, o1, o2] ⋆ F)) ml := sep_cast hmL (by dsimp only [Rmon0, Rmon]; sep_perm)
+    (t := i64) oP [o0, o1, o2] ⋆ F)) ml := by fperm [Rmon0, Rmon] hmL
   c0_hstraight
   refine wp_loop_inv (ts := [i64, i64, i32, i64]) (fun (m0C, m1C, matC, vC, ()) mlV =>
       mlV = ml ∧ vC.toNat ≤ nvB.toNat ∧ monomValid m0C m1C ∧
@@ -636,8 +630,8 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
       rcases hnb with ⟨_, _, _, _, ha0Eq, ha1Eq, _, hopEq, harEq, _, _, _, _, _, hLitB, _, _⟩
       have hchSorts := bvp_ch_sorts hctx htLt hnr
       have hmBL : (cpcBufs true iP in0 cP cert ⋆ (array (t := i64) sP sW ⋆ bytes wP st.toBytes ⋆
-        array (t := i64) oP [o0, o1, o2] ⋆ F)) ml := sep_cast hmL
-        (by dsimp [cpcBufs, Rmon0, Rmon]; sep_perm)
+        array (t := i64) oP [o0, o1, o2] ⋆ F)) ml := by
+        unfold cpcBufs; simp only [↓reduceIte]; fperm [Rmon0, Rmon] hmL
       have hmDagL : (bytes iP in0 ⋆ bytes cP cert ⋆ _) ml := hmBL; c0call hAddr
       refine ⟨true, in0, cert, _, hdag, by rw [hnbE]; exact htLt, hmBL, ?_⟩
       obtain ⟨Rnode, hmN⟩ := focus_rawNodeRec hdag (by rw [hnbE]; exact htLt) hmBL
@@ -672,8 +666,9 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
             (by dsimp only [Arg.val]; exact congrArg (sP + ·) hsp1Mul8) fun m1 hm1 => ?_
           have hmBufs1 : (cpcBufs true iP in0 cP cert ⋆ (array (t := i64) sP (sW.set sp1.toNat
             (BitVec.setWidth 64 nr.a0.toBitVec)) ⋆ bytes wP st.toBytes ⋆ array (t := i64) oP [o0,
-            o1, o2] ⋆ F)) m1 := sep_cast hm1
-            (by unfold cpcBufs; simp only [↓reduceIte]; dsimp [Arg.val, Rmon0, Rmon]; sep_perm)
+            o1, o2] ⋆ F)) m1 := by
+            unfold cpcBufs; simp only [↓reduceIte]; dsimp only [Arg.val] at hm1
+            fperm [Rmon0, Rmon] hm1
           have hmNode1 := (focus_rawNodeRec hdag (by rw [hnbE]; exact htLt) hmBufs1).choose_spec
           change (bytes (rawNodeAddr iP cP in0 cert t32.toNat) raw.toBytes ⋆ _) m1 at hmNode1
           c0s; refine wp_load_bytes_off 4 rfl (by decide) hmNode1 rfl rlen rlen raw.slice_a1 ?_
@@ -693,8 +688,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
           obtain ⟨hokN, hevStk⟩ := mon_push2 (d := d) hsp2Le hstkL (Nat.lt_trans h0N htLt)
             (Nat.lt_trans h1N htLt) h0S h1S (fun i hi => hsOk i (by omega))
           refine ih (cBv, m0Bv, m1Bv, sp1 + 2#64, bB - 1#64, ()) m2 hbud1 ⟨hsp2Nat ▸ hsp2Le,
-            hvalC, stk', by simp [stk', hstkL],
-            sep_cast hm2 (by dsimp only [Rmon0, Rmon]; sep_perm),
+            hvalC, stk', by simp [stk', hstkL], by fperm [Rmon0, Rmon] hm2,
             hsp2Nat ▸ hokN, fun val hHom => ?_⟩
           have hev := ((hHom.2 t32.toNat htLt nr hnr htS).2.2.2.1 har2 hopMul)
           have h0 := hiS val hHom; rw [hev] at h0; rw [hsp2Nat]; dsimp only [stk'] at hevStk ⊢
@@ -717,9 +711,8 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
           obtain ⟨hokN, hevOk⟩ := mon_neg_ok hw hstkL (by omega) htLt hnr htS har1 hopNeg h0N h0S
             (fun i hi => hsOk i (by omega)) hiS
           refine ih (cBv * 0xFFFFFFFFFFFFFFFF#64, m0Bv, m1Bv, sp1 + 1#64, bB - 1#64, ()) m1 hbud1
-            ⟨by rw [hsp1_1]; omega, hvalC, stk', by simp [stk', hstkL], sep_cast hm1
-              (by dsimp only [Rmon0, Rmon]; sep_perm), by rw [hsp1_1]; exact hokN,
-              by rw [hsp1_1]; exact hevOk⟩
+            ⟨by rw [hsp1_1]; omega, hvalC, stk', by simp [stk', hstkL], by fperm [Rmon0, Rmon] hm1,
+              by rw [hsp1_1]; exact hokN, by rw [hsp1_1]; exact hevOk⟩
       · refine wp_jnz_split' (fun har4B => ?_) (fun _ => by c0fg; exact hJnotLit () ml rfl)
         c0_hstraight
         refine wp_jnz_split' (fun hopLitB => ?_) (fun _ => by c0fg; exact hJnotLit () ml rfl)
@@ -862,23 +855,16 @@ private theorem accEntryOk_pack {d : DagView} {w : Nat} {t1 t2 : BitVec 32}
 private theorem acc_uncarve {sp0 : BitVec 64} {sW : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem
     64} (hlen : sW.length = 64) (hm : (array (t := i64) sp0 sW ⋆ region (sp0 + 512#64) 256 ⋆ R) m) :
     (region sp0 768 ⋆ R) m := by
-  have ha : (array64 sp0 sW ⋆ (region (sp0 + 512#64) 256 ⋆ R)) m := by
-    rw [bvp_arr64_eq]; fperm hm
-  have hb := sep_mono (fun _ h => array64_to_region_len hlen (by decide) h) ha
-  change (region sp0 512 ⋆ _) m at hb
-  have hc : ((region sp0 512 ⋆ region (sp0 + 512#64) 256) ⋆ R) m := by fperm hb
-  rwa [region_merge_of_sum rfl (show 512 + 256 = 768 from rfl) (by decide)] at hc
+  rw [← bvp_arr64_eq] at hm
+  rw [← region_merge_of_sum rfl (show 512 + 256 = 768 from rfl) (by decide)]
+  sep_frame hm; exact fun _ h => array64_to_region_len hlen (by decide) h
 private theorem acc_uncarve2 {sp0 : BitVec 64} {u0 u1 u2 : BitVec 64} {R : Mem 64 → Prop}
     {m : Mem 64} (hm : (array (t := i64) (sp0 + 800#64) [u0, u1, u2] ⋆
       region (sp0 + 824#64) 200 ⋆ R) m) : (region (sp0 + 800#64) 224 ⋆ R) m := by
-  have ha : (array64 (sp0 + 800#64) [u0, u1, u2] ⋆ (region (sp0 + 824#64) 200 ⋆ R)) m := by
-    rw [bvp_arr64_eq]; fperm hm
-  have hb := sep_mono (fun _ h => array64_to_region_len (n := 3) rfl (by decide) h) ha
-  change (region (sp0 + 800#64) 24 ⋆ (region (sp0 + 824#64) 200 ⋆ R)) m at hb
   have hsum : (sp0 + 800#64) + 24#64 = sp0 + 824#64 := by rw [BitVec.add_assoc]; rfl
-  have hc : ((region (sp0 + 800#64) 24 ⋆ region ((sp0 + 800#64) + 24#64) 200) ⋆ R) m := by
-    rw [hsum]; fperm hb
-  rwa [region_merge_of_sum rfl (show 24 + 200 = 224 from rfl) (by decide)] at hc
+  rw [← bvp_arr64_eq] at hm
+  rw [← region_merge_of_sum rfl (show 24 + 200 = 224 from rfl) (by decide), hsum]
+  sep_frame hm; exact fun _ h => array64_to_region_len (n := 3) rfl (by decide) h
 private theorem tmp4_eq (p t0 t1 t2 t3 : BitVec 64) : array (t := i64) p [t0, t1, t2, t3] = (array
     (t := i64) p [t0, t1, t2] ⋆ array (t := i64) (p + 24#64) [t3]) := by
   have hsp := array_append (t := i64) p [t0, t1, t2] [t3]
@@ -1120,7 +1106,7 @@ private theorem refoc_node {iP cP sp0 wP : BitVec 64} {in0 cert : List UInt8} {s
   have hmB : (cpcBufs true iP in0 cP cert ⋆ (array (t := i64) sp0 stk ⋆ region (sp0 + 512#64) 256 ⋆
     bytes wP st.toBytes ⋆ array (t := i64) (sp0 + 768#64) [t0, t1, t2, t3] ⋆ array (t := i64)
     (sp0 + 800#64) [u0, u1, u2] ⋆ region (sp0 + 824#64) 200 ⋆ array (t := i64) (sp0 + 1024#64)
-    soa ⋆ F)) m := sep_cast hm (by unfold cpcBufs; simp only [↓reduceIte]; sep_perm)
+    soa ⋆ F)) m := by unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   exact focus_rawNodeRec hdag hnid hmB
 private def accRbase (sp0 iP cP wP : BitVec 64) (in0 cert : List UInt8) (st : CpcState)
     (F : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -1432,7 +1418,7 @@ private theorem acc_wp_leaf1 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
   change (array (t := i64) (sp0 + 1024#64) soa1a ⋆ _) m2a at hm2a
   have hmTmp2a : (array (t := i64) (sp0 + 768#64) [cM, m0M, m1M, tm3] ⋆ (array (t := i64) (sp0 +
     1024#64) soa1a ⋆ array (t := i64) sp0 sW ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
-    accRbase sp0 iP cP wP in0 cert st F)) m2a := sep_cast hm2a (by sep_perm)
+    accRbase sp0 iP cP wP in0 cert st F)) m2a := by fperm hm2a
   c0s; refine wp_ld64 (sp0 + 768#64) 1 (by simp) hmTmp2a (by dsimp [Arg.val]; rfl) ?_
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) (cB.toNat + aB.toNat) (by simp [soa1a, hsoaL]; omega)
@@ -1441,7 +1427,7 @@ private theorem acc_wp_leaf1 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
   change (array (t := i64) (sp0 + 1024#64) soa1b ⋆ _) m2b at hm2b
   have hmTmp2b : (array (t := i64) (sp0 + 768#64) [cM, m0M, m1M, tm3] ⋆ (array (t := i64) (sp0 +
     1024#64) soa1b ⋆ array (t := i64) sp0 sW ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
-    accRbase sp0 iP cP wP in0 cert st F)) m2b := sep_cast hm2b (by sep_perm)
+    accRbase sp0 iP cP wP in0 cert st F)) m2b := by fperm hm2b
   c0s; refine wp_ld64 (sp0 + 768#64) 2 (by simp) hmTmp2b (by dsimp [Arg.val]; rfl) ?_
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) (2 * cB.toNat + aB.toNat)

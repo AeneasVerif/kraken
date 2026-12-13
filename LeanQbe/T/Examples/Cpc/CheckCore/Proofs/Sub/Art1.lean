@@ -1002,7 +1002,7 @@ public theorem arity_eq_of_bv32 {ar want : ArityCode} {raw : BitVec 32}
   have h1 := u16_eq_of_bv32 har hv hw
   cases ar <;> cases want <;> first | rfl | cases h1
 
-public theorem arity_ne_of_bv32 {ar want : ArityCode} {raw : BitVec 32}
+private theorem arity_ne_of_bv32 {ar want : ArityCode} {raw : BitVec 32}
     (har : raw = BitVec.ofNat 32 ar.toUInt16.toNat) {v : BitVec 32}
     (hv : raw ≠ v) (hw : v = BitVec.ofNat 32 want.toUInt16.toNat) : ar ≠ want := by
   rintro rfl; exact hv (har.trans hw.symm)
@@ -1099,7 +1099,7 @@ public theorem artDag_setup {wfMode : WfMode}
   · have hltA : nid < allNodes.size := by rw [haNodesSz]; exact hnid
     exact ⟨(hnodePack nid hltA).1, (hnodePack nid hltA).2.2⟩
 
-public theorem rawNodeNatLitCode_lt_big {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
+private theorem rawNodeNatLitCode_lt_big {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
     {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
     {allNodes : Array ValidNodeInfo}
@@ -1264,7 +1264,7 @@ public theorem rawNodeNatLitCode_lt_big {wfMode : WfMode} {in0Ptr certPtr : BitV
               exact absurd hltBig (by decide)
             · simp only [hv, ↓reduceIte]; exact hl0Eq
 
-public theorem poolForNode_u32_props {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
+private theorem poolForNode_u32_props {wfMode : WfMode} {in0Ptr certPtr : BitVec 64}
     {in0 cert : List UInt8} {p : Prob} {rom : List UInt8} {c : Cert}
     {allSorts : Array SmtSort} {allSyms : Array (SymKind × FunSig)}
     {allNodes : Array ValidNodeInfo}
