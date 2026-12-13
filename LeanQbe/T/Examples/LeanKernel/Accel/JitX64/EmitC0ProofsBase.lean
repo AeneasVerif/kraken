@@ -22,10 +22,11 @@ meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 Architecture-free (`0` `Amd64`/`Arm64`/`Kraken` imports, `framecalc.check true`, `<= std3`):
 1. Pure `u64LeBytes` / `spliceBytes` / `spec*Bytes` length and composition theorems.
 2. O(1) `wp_call_*` step combinators avoiding continuation unfolding.
-3. FrameCalc WP proofs for all 12 emitter primitives and instruction encoders:
-   `jit_load_le64`, `jit_emit_le`, `jit_slot_disp_bytes`, `jit_emit_r15_op`,
-   `jit_emit_rel32`, `jit_emit_entry_stub`, `jit_emit_fn_prologue`, `jit_binop_bytes`,
-   `jit_instr_bytes`, `jit_emit_binop`, `jit_emit_call`, and `jit_emit_instr`.
+3. FrameCalc WP proofs for all 13 x86-64 emitter primitives and instruction encoders:
+   `jit_emit_le`, `jit_slot_disp_bytes`, `jit_emit_r15_op`, `jit_emit_rel32`,
+   `jit_emit_entry_stub`, `jit_emit_fn_prologue`, `jit_emit_fuel_prefix`, `jit_binop_bytes`,
+   `jit_instr_bytes`, `jit_emit_binop`, `jit_emit_call`, `jit_emit_op_body`, and
+   `jit_emit_instr`.
 -/
 
 set_option autoImplicit false
@@ -36,6 +37,7 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.CoreVM
 open scoped LeanQbe.T.FC
 
 public section
@@ -45,60 +47,17 @@ public section
 theorem bytesToNats_length (bs : List UInt8) : (bytesToNats bs).length = bs.length := by
   simp [bytesToNats]
 
-theorem nthNat_eq_getElem {xs : List Nat} {i : Nat} (hi : i < xs.length) :
-    nthNat xs i = xs[i]'hi := by
-  induction xs generalizing i with
-  | nil => cases hi
-  | cons x rest ih =>
-    cases i with
-    | zero => rfl
-    | succ k => exact ih (Nat.lt_of_succ_lt_succ hi)
-
-theorem nthNat_bytesToNats {bs : List UInt8} {i : Nat} (hi : i < bs.length) :
-    nthNat (bytesToNats bs) i = bs[i].toNat := by
-  rw [nthNat_eq_getElem (by rw [bytesToNats_length]; exact hi)]
-  simp [bytesToNats]
-
-theorem loadLE_lt (mem : List Nat) (addr k : Nat) : loadLE mem addr k < 2 ^ (8 * k) := by
-  induction k generalizing addr with
-  | zero => simp [loadLE]
-  | succ k ih =>
-    simp only [loadLE]
-    have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
-      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-    have hb : nthNat mem addr % 256 < 256 := Nat.mod_lt _ (by decide)
-    have hrest := ih (addr + 1)
-    omega
-
-theorem loadLE_succ_right (mem : List Nat) (addr k : Nat) :
-    loadLE mem addr (k + 1) =
-      loadLE mem addr k + 2 ^ (8 * k) * (nthNat mem (addr + k) % 256) := by
-  induction k generalizing addr with
-  | zero => simp [loadLE]
-  | succ k ih =>
-    conv => lhs; unfold loadLE
-    conv => rhs; lhs; unfold loadLE
-    rw [ih (addr + 1)]
-    have hpow : 2 ^ (8 * (k + 1)) = 256 * 2 ^ (8 * k) := by
-      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-    have hidx : addr + 1 + k = addr + (k + 1) := by omega
-    rw [hidx, hpow, Nat.mul_add, Nat.add_assoc, Nat.mul_assoc]
+theorem bytesToNats_inj : ∀ {a b : List UInt8}, bytesToNats a = bytesToNats b → a = b
+  | [], [], _ => rfl
+  | _ :: _, [], h => by cases h
+  | [], _ :: _, h => by cases h
+  | x :: xs, y :: ys, h => by
+    simp only [bytesToNats, List.map_cons, List.cons.injEq] at h
+    rw [UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h.1), bytesToNats_inj h.2]
 
 theorem nat_shl_or_lt {a b k : Nat} (hb : b < 2 ^ k) :
     (a * 2 ^ k) ||| b = a * 2 ^ k + b := by
   rw [← Nat.shiftLeft_eq, Nat.shiftLeft_add_eq_or_of_lt hb, Nat.shiftLeft_eq]
-
-theorem toBytes_1_bv8 (v : BitVec 8) :
-    Int.toBytes 1 v.toInt = [UInt8.ofNat v.toNat] := by
-  have hv : (UInt8.ofNat v.toNat).toBitVec = v := by
-    apply BitVec.eq_of_toNat_eq
-    rw [UInt8.toNat_toBitVec, UInt8.toNat_ofNat', Nat.mod_eq_of_lt v.isLt]
-  have h := FC.toBytes_ofInt_ofBytes_eq 1 [UInt8.ofNat v.toNat] rfl
-  rwa [show (8 * 1 : Nat) = 8 from rfl, FC.ofInt_ofBytes_singleton, hv] at h
-
-theorem drop_take_1_getElem {α : Type} (xs : List α) (i : Nat) (hi : i < xs.length) :
-    (xs.drop i).take 1 = [xs[i]] := by
-  rw [List.drop_eq_getElem_cons hi, List.take_succ_cons, List.take_zero]
 
 theorem sep_eq_target_l {p : BitVec 64} {bs₁ bs₂ : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : (Eq (bs₁.At p) ⋆ R) m) (heq : bs₁ = bs₂) :
@@ -108,19 +67,6 @@ theorem u64LeBytes_length (val w : Nat) : (u64LeBytes val w).length = w := by
   induction w generalizing val with
   | zero => rfl
   | succ k ih => simp [u64LeBytes, ih]
-
-theorem u64LeBytes_succ_right (val k : Nat) :
-    u64LeBytes val (k + 1) =
-      u64LeBytes val k ++ [UInt8.ofNat ((val / 2 ^ (8 * k)) % 256)] := by
-  induction k generalizing val with
-  | zero => simp [u64LeBytes]
-  | succ k ih =>
-    conv => lhs; unfold u64LeBytes
-    conv => rhs; arg 1; unfold u64LeBytes
-    rw [ih (val / 256), List.cons_append]
-    have hpow : 256 * 2 ^ (8 * k) = 2 ^ (8 * (k + 1)) := by
-      rw [Nat.mul_add, Nat.pow_add, Nat.mul_comm]
-    rw [Nat.div_div_eq_div_mul, hpow]
 
 theorem u64LeBytes_mod (val w : Nat) :
     u64LeBytes (val % 2 ^ (8 * w)) w = u64LeBytes val w := by
@@ -170,19 +116,44 @@ theorem spliceBytes_take_zero {outBs bs : List UInt8} (_h : bs.length ≤ outBs.
   simp only [List.take_zero, List.nil_append, Nat.zero_add]
   exact List.take_left
 
-theorem spliceBytes_set_step (outBs : List UInt8) (pos : Nat) (b : UInt8)
-    (hi : pos < outBs.length) :
-    outBs.take pos ++ [b] ++ outBs.drop (pos + 1) = outBs.set pos b := by
-  simp [List.set_eq_take_append_cons_drop, hi]
+private theorem setNat_bytesToNats (bs : List UInt8) (pos v : Nat) (h : pos < bs.length) :
+    setNat (bytesToNats bs) pos (v % 256) =
+      bytesToNats (spliceBytes bs pos [UInt8.ofNat (v % 256)]) := by
+  induction bs generalizing pos with
+  | nil => cases h
+  | cons b rest ih =>
+    cases pos with
+    | zero =>
+      simp only [bytesToNats, setNat, spliceBytes, List.map_cons, List.take_zero, List.nil_append,
+        List.length_singleton, Nat.zero_add, List.drop_succ_cons, List.drop_zero,
+        List.cons_append, List.cons.injEq, and_true]
+      rw [UInt8.toNat_ofNat', Nat.mod_mod]
+    | succ k =>
+      have hk : k < rest.length := by simpa using h
+      simp only [bytesToNats, setNat, spliceBytes, List.map_cons, List.take_succ_cons,
+        List.length_singleton, List.drop_succ_cons, List.cons_append, List.cons.injEq, true_and]
+      simpa only [bytesToNats, spliceBytes, List.length_singleton, List.cons_append] using ih k hk
 
-theorem spliceBytes_extend_byte (outBs : List UInt8) (pos : Nat) (pfx : List UInt8) (b : UInt8)
-    (hfit : pos + pfx.length + 1 ≤ outBs.length) :
-    let cur := spliceBytes outBs pos pfx
-    cur.take (pos + pfx.length) ++ [b] ++ cur.drop (pos + pfx.length + 1) =
-      spliceBytes outBs pos (pfx ++ [b]) := by
-  have h := spliceBytes_spliceBytes (outBs := outBs) (bs1 := pfx) (bs2 := [b]) (pos := pos)
-    (by simpa using hfit)
-  simpa [spliceBytes] using h
+theorem storeLE_bytesToNats_eq_splice (w : Nat) :
+    ∀ (bs : List UInt8) (pos val : Nat), pos + w ≤ bs.length →
+      storeLE (bytesToNats bs) pos val w = bytesToNats (spliceBytes bs pos (u64LeBytes val w)) := by
+  induction w with
+  | zero =>
+    intro bs pos val _
+    simp [storeLE, u64LeBytes, spliceBytes_nil]
+  | succ k ih =>
+    intro bs pos val hle
+    unfold storeLE
+    rw [setNat_bytesToNats bs pos val (by omega)]
+    let bs1 := spliceBytes bs pos [UInt8.ofNat (val % 256)]
+    have hlen1 : bs1.length = bs.length :=
+      spliceBytes_length (by simpa using (by omega : pos + 1 ≤ bs.length))
+    rw [ih bs1 (pos + 1) (val / 256) (by omega)]
+    congr 1
+    have hsp := spliceBytes_spliceBytes (outBs := bs) (bs1 := [UInt8.ofNat (val % 256)])
+      (bs2 := u64LeBytes (val / 256) k) (pos := pos)
+      (by simp only [List.length_singleton, u64LeBytes_length]; omega)
+    simpa [bs1, u64LeBytes] using hsp
 
 theorem slotDispBytesSpec_le_4 (r : Nat) : slotDispBytesSpec r ≤ 4 := by
   by_cases h0 : r % 256 = 0 <;> by_cases h1 : r % 256 ≤ 15 <;>
@@ -199,9 +170,10 @@ theorem specRel32_length (fromOff insLen toOff : Nat) :
     (specRel32 fromOff insLen toOff).length = 4 := by
   unfold specRel32; exact u64LeBytes_length _ 4
 
-theorem specEntryStubBytes_length (maxDepth : Nat) :
-    (specEntryStubBytes maxDepth).length = jitEntryStubBytesSpec := by
-  unfold specEntryStubBytes jitEntryStubBytesSpec
+theorem specEntryStubBytes_length (outLen maxDepth : Nat) :
+    (specEntryStubBytes outLen maxDepth).length = jitEntryStubBytesSpec := by
+  unfold specEntryStubBytes specEntryStubPart1 specEntryStubPart2 specEntryStubPart3
+    jitEntryStubBytesSpec
   simp [u64LeBytes_length]
 
 theorem specFnPrologueBytes_length (na nr : Nat) :
@@ -209,6 +181,11 @@ theorem specFnPrologueBytes_length (na nr : Nat) :
   unfold specFnPrologueBytes
   simp [List.length_append, specR15Op_length, u64LeBytes_length]
   omega
+
+theorem specFuelPrefixBytes_length (cur : Nat) :
+    (specFuelPrefixBytes cur).length = jitFuelPrefixBytesSpec := by
+  unfold specFuelPrefixBytes jitFuelPrefixBytesSpec
+  simp [List.length_append, u64LeBytes_length, specRel32_length]
 
 theorem specBinOpBytes_length (ins : Instr0) :
     (specBinOpBytes ins).length = binOpBytesSpec ins := by
@@ -229,9 +206,9 @@ theorem specCallBytes_length (cur : Nat) (ins : Instr0) (callTgt : Nat) :
   simp [List.length_append, specR15Op_length, specRel32_length, u64LeBytes_length]
   omega
 
-theorem specInstrBytes_length (cur : Nat) (ins : Instr0) (jmpTgt callTgt : Nat) :
-    (specInstrBytes cur ins jmpTgt callTgt).length = instrBytesSpec ins := by
-  unfold specInstrBytes instrBytesSpec
+theorem specInstrBodyBytes_length (cur : Nat) (ins : Instr0) (jmpTgt callTgt : Nat) :
+    (specInstrBodyBytes cur ins jmpTgt callTgt).length = instrBodyBytesSpec ins := by
+  unfold specInstrBodyBytes instrBodyBytesSpec
   cases opKind ins.op with
   | constLo => simp [List.length_append, specR15Op_length, u64LeBytes_length]; omega
   | constHi => simp [List.length_append, specR15Op_length, u64LeBytes_length]; omega
@@ -261,6 +238,11 @@ theorem specInstrBytes_length (cur : Nat) (ins : Instr0) (jmpTgt callTgt : Nat) 
   | trap => simp [List.length_append, u64LeBytes_length, specRel32_length]
   | bad => simp [List.length_append, u64LeBytes_length, specRel32_length]
 
+theorem specInstrBytes_length (cur : Nat) (ins : Instr0) (jmpTgt callTgt : Nat) :
+    (specInstrBytes cur ins jmpTgt callTgt).length = instrBytesSpec ins := by
+  simp only [specInstrBytes, instrBytesSpec, List.length_append,
+    specFuelPrefixBytes_length, specInstrBodyBytes_length]
+
 theorem specLowerCodeBytes_length (m : FlatMod0) (fnIdx cur : Nat) (code : List Instr0) :
     (specLowerCodeBytes m fnIdx cur code).length = codeBytesSpec code := by
   induction code generalizing cur with
@@ -285,132 +267,23 @@ theorem specLowerModBytes_length (m : FlatMod0) :
   simp only [specLowerModBytes, totalBytesSpec, List.length_append,
     specEntryStubBytes_length, specLowerFnsBytes_length]
 
-/-! ## 2. Leaf Arithmetic & Byte I/O WP Proofs (`jit_load_le64` .. `jit_emit_rel32`) -/
+/-! ## 2. Leaf Arithmetic & Byte I/O WP Proofs (`jit_emit_le` .. `jit_emit_rel32`) -/
 
-theorem jit_load_le64_wp (Γ : Env) :
-    ∀ xs m Q X, jitLoadLe64Spec xs m Q X → Func.wp Γ jit_load_le64_body xs m Q X := by
-  rintro ⟨bufPtr, byteOff, ⟨⟩⟩ m Q X ⟨bs, R, hfit, hbounds, hm, hQ⟩
-  unfold Func.wp jit_load_le64_body
-  let Inv : Tup Val [i64, i64] → Mem 64 → Prop := fun (acc, i, ()) m' =>
-    i.toNat ≤ 8 ∧
-    acc = BitVec.ofNat 64 (loadLE (bytesToNats bs) byteOff.toNat i.toNat) ∧
-    m' = m
-  sym =>
-    fsteps
-    ftactic =>
-      refine wp_loop_inv Inv (fun (_, i, ()) _ => 8 - i.toNat)
-        (fun J hJ => ?_) (fun J (acc, i, ()) m' hInv ih => ?_)
-    · fsteps
-      tactic => exact ⟨Nat.zero_le _, rfl, rfl⟩
-    · ftactic => rename_i hi hacc hmEq; subst hmEq; subst hacc
-      fsteps
-      · tactic => bv_omega
-      · tactic =>
-          have hiLt : i.toNat < 8 := by bv_omega
-          have hidxLt : byteOff.toNat + i.toNat < bs.length := by omega
-          have hadd : (byteOff + i).toNat = byteOff.toNat + i.toNat := by bv_omega
-          refine ⟨by bv_omega, ?_, rfl⟩
-          have hd1 : (bs.drop (byteOff + i).toNat).take 1 =
-              [bs[byteOff.toNat + i.toNat]'hidxLt] := by
-            rw [hadd]; exact drop_take_1_getElem bs _ hidxLt
-          have h0 := FC.ofInt_ofBytes_singleton (bs[byteOff.toNat + i.toNat]'hidxLt)
-          have hsh : (i * 8).toNat = 8 * i.toNat := by bv_omega
-          have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
-          rw [hnext, loadLE_succ_right, nthNat_bytesToNats hidxLt]
-          apply BitVec.eq_of_toNat_eq
-          simp (config := { zetaDelta := true }) only [hd1, h0, BitVec.toNat_or,
-            BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, BitVec.toNat_ofNat,
-            UInt8.toNat_toBitVec, hsh]
-          have hloadLt : loadLE (bytesToNats bs) byteOff.toNat i.toNat < 2 ^ (8 * i.toNat) :=
-            loadLE_lt _ _ _
-          have hpow64 : 2 ^ (8 * i.toNat) * 256 ≤ 2 ^ 64 := by
-            have h1 : 8 * i.toNat + 8 ≤ 64 := by omega
-            have h2 : 2 ^ (8 * i.toNat + 8) ≤ 2 ^ 64 := Nat.pow_le_pow_right (by decide) h1
-            rwa [Nat.pow_add] at h2
-          have hbLt : (bs[byteOff.toNat + i.toNat]'hidxLt).toNat < 256 :=
-            (bs[byteOff.toNat + i.toNat]'hidxLt).toNat_lt
-          have hload64 : loadLE (bytesToNats bs) byteOff.toNat i.toNat < 2 ^ 64 := by omega
-          have hb64 : (bs[byteOff.toNat + i.toNat]'hidxLt).toNat < 2 ^ 64 := by omega
-          have hshMod : (8 * i.toNat) % 64 = 8 * i.toNat := Nat.mod_eq_of_lt (by omega)
-          have htermLt :
-              (bs[byteOff.toNat + i.toNat]'hidxLt).toNat * 2 ^ (8 * i.toNat) < 2 ^ 64 := by
-            have : (bs[byteOff.toNat + i.toNat]'hidxLt).toNat * 2 ^ (8 * i.toNat) <
-                256 * 2 ^ (8 * i.toNat) :=
-              Nat.mul_lt_mul_of_pos_right hbLt (Nat.two_pow_pos _)
-            omega
-          have hsumLt : loadLE (bytesToNats bs) byteOff.toNat i.toNat +
-              2 ^ (8 * i.toNat) * (bs[byteOff.toNat + i.toNat]'hidxLt).toNat < 2 ^ 64 := by
-            have : 2 ^ (8 * i.toNat) * (bs[byteOff.toNat + i.toNat]'hidxLt).toNat +
-                2 ^ (8 * i.toNat) ≤ 2 ^ (8 * i.toNat) * 256 := by
-              rw [← Nat.mul_succ]; exact Nat.mul_le_mul_left _ hbLt
-            omega
-          rw [hshMod, Nat.mod_eq_of_lt hload64, Nat.mod_eq_of_lt hb64, Nat.mod_eq_of_lt hbLt,
-            Nat.shiftLeft_eq, Nat.mod_eq_of_lt htermLt, Nat.mod_eq_of_lt hsumLt,
-            Nat.or_comm, nat_shl_or_lt hloadLt, Nat.mul_comm, Nat.add_comm]
-      · tactic =>
-          have hiEq : i.toNat = 8 := by bv_omega
-          rw [hiEq]; exact hQ
-
-theorem jit_emit_le_wp (Γ : Env) :
+theorem jit_emit_le_wp (Γ : Env) (hStore : Γ.Has "lqb0_store_le" CoreVM.lqb0StoreLeSpec) :
     ∀ xs m Q X, jitEmitLeSpec xs m Q X → Func.wp Γ jit_emit_le_body xs m Q X := by
   rintro ⟨outPtr, pos, val, w, ⟨⟩⟩ m Q X ⟨outBs, R, hfit, hw8, hbounds, hm, hQ⟩
   unfold Func.wp jit_emit_le_body
-  have hfitLe : outBs.length ≤ 2 ^ 64 := Nat.le_of_lt hfit
-  let Inv : Tup Val [i64] → Mem 64 → Prop := fun (i, ()) m' =>
-    i.toNat ≤ w.toNat ∧
-    (Eq ((spliceBytes outBs pos.toNat (u64LeBytes val.toNat i.toNat)).At outPtr) ⋆ R) m'
   sym =>
     fsteps
     ftactic =>
-      refine wp_loop_inv Inv (fun (i, ()) _ => w.toNat - i.toNat)
-        (fun J hJ => ?_) (fun J (i, ()) m' hInv ih => ?_)
-    · fsteps
-      tactic =>
-        refine ⟨Nat.zero_le _, ?_⟩
-        rw [show (0 : BitVec 64).toNat = 0 from rfl, u64LeBytes, spliceBytes_nil]
-        exact hm
-    · ftactic =>
-        rename_i hi hm'
-        have hcurLen : (spliceBytes outBs pos.toNat (u64LeBytes val.toNat i.toNat)).length =
-            outBs.length :=
-          spliceBytes_length (by rw [u64LeBytes_length]; omega)
-      fsteps
-      · tactic => bv_omega
-      · tactic =>
-          have hiLt : i.toNat < w.toNat := by bv_omega
-          have hadd : (pos + i).toNat = pos.toNat + i.toNat := by bv_omega
-          have hidxLt : pos.toNat + i.toNat < outBs.length := by omega
-          have hsh : (i * 8#64).toNat = 8 * i.toNat := by bv_omega
-          have hshMod : (i * 8#64).toNat % 64 = 8 * i.toNat := by
-            rw [hsh]; exact Nat.mod_eq_of_lt (by omega)
-          have hnext : (i + 1).toNat = i.toNat + 1 := by bv_omega
-          let bBv : BitVec 8 := ((val >>> ((i * 8#64).toNat % 64)) &&& 255#64).setWidth 8
-          let bU8 : UInt8 := UInt8.ofNat bBv.toNat
-          have hbNat : bU8.toNat = (val.toNat / 2 ^ (8 * i.toNat)) % 256 := by
-            dsimp only [bU8, bBv]
-            rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (BitVec.isLt _),
-              BitVec.toNat_setWidth, BitVec.toNat_and, BitVec.toNat_ushiftRight,
-              hshMod, Nat.shiftRight_eq_div_pow,
-              show (255#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
-              Nat.and_two_pow_sub_one_eq_mod, Nat.mod_mod]
-          refine ⟨by bv_omega, ?_⟩
-          refine sep_eq_target_l (by framecalc) ?_
-          fold_pk
-          rw [hadd, toBytes_1_bv8]
-          have hbyteEq : UInt8.ofNat bBv.toNat =
-              UInt8.ofNat ((val.toNat / 2 ^ (8 * i.toNat)) % 256) := by
-            apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-            simpa [bU8] using hbNat
-          rw [hbyteEq, hnext, u64LeBytes_succ_right,
-            show pos.toNat + i.toNat = pos.toNat + (u64LeBytes val.toNat i.toNat).length by
-              rw [u64LeBytes_length]]
-          exact spliceBytes_extend_byte outBs pos.toNat (u64LeBytes val.toNat i.toNat)
-            (UInt8.ofNat ((val.toNat / 2 ^ (8 * i.toNat)) % 256))
-            (by rw [u64LeBytes_length]; omega)
-      · tactic =>
-          have hiEq : i.toNat = w.toNat := by bv_omega
-          rw [hiEq] at hm'
-          exact hm'
+      refine ⟨_, X, hStore _ m _ X ⟨outBs, R, Nat.le_of_lt hfit, hw8, hbounds, hm, ?_⟩,
+        fun _ _ h => h, fun _ _ _ _ h => h⟩
+      intro bs' m' _ hbs' hm'
+      dsimp only [Arg.val] at hbs' hm' ⊢
+      rw [storeLE_bytesToNats_eq_splice w.toNat outBs pos.toNat val.toNat hbounds] at hbs'
+      have heq := bytesToNats_inj hbs'
+      rw [heq] at hm'
+      sym => fsteps; tactic => exact hm'
 
 theorem jit_slot_disp_bytes_wp (Γ : Env) :
     ∀ xs m Q X, jitSlotDispBytesSpec xs m Q X → Func.wp Γ jit_slot_disp_bytes_body xs m Q X := by
@@ -991,116 +864,141 @@ private theorem u64LeBytes_ofNat5 (n : Nat) :
 private theorem u64LeBytes_bv8 (n : Nat) :
     u64LeBytes (BitVec.ofNat 64 n).toNat 8 = u64LeBytes n 8 := u64LeBytes_mod_bv n 8 (by decide)
 
+private theorem wp_call_jit_emit_le_step {Γ : Env} (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
+    {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {a1 a2 a3 a4 : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
+    (outBs bs1 : List UInt8) (R : Mem 64 → Prop) (outPtr val : BitVec 64)
+    (wNat curLen : Nat)
+    (hptr : a1.val = outPtr) (hpos : a2.val = 0#64 + BitVec.ofNat 64 curLen)
+    (hval : a3.val = val) (hw : a4.val = BitVec.ofNat 64 wNat)
+    (hlen : bs1.length = curLen)
+    (hfit : outBs.length < 2 ^ 64) (hw8 : wNat ≤ 8)
+    (hbounds : curLen + wNat ≤ outBs.length)
+    (hm : (Eq ((spliceBytes outBs 0 bs1).At outPtr) ⋆ R) m)
+    (hk : ∀ m', (bs1 ++ u64LeBytes val.toNat wNat).length = curLen + wNat →
+      (Eq ((spliceBytes outBs 0 (bs1 ++ u64LeBytes val.toNat wNat)).At outPtr) ⋆ R) m' →
+      wp Γ Q X (k (0#64 + BitVec.ofNat 64 (curLen + wNat), ())) m') :
+    wp Γ Q X (.call "jit_emit_le" (as := [i64, i64, i64, i64]) (bs := [i64])
+      (a1, a2, a3, a4, ()) k) m := by
+  have hlen' : (bs1 ++ u64LeBytes val.toNat wNat).length = curLen + wNat := by
+    rw [List.length_append, hlen, u64LeBytes_length]
+  exact wp_call_jit_emit_le_chain hEmit outBs bs1 R outPtr 0#64 val wNat curLen
+    hptr hpos hval hw hlen hfit hw8 (by simpa using hbounds) hm
+    (fun m' hm' => hk m' hlen' hm')
+
 theorem jit_emit_entry_stub_wp (Γ : Env) (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec) :
     ∀ xs m Q X, jitEmitEntryStubSpec xs m Q X → Func.wp Γ jit_emit_entry_stub_body xs m Q X := by
-  rintro ⟨outPtr, maxDepth, ⟨⟩⟩ m Q X ⟨outBs, R, hfit, hbounds, hm, hQ⟩
+  rintro ⟨outPtr, outLen, maxDepth, ⟨⟩⟩ m Q X ⟨outBs, R, hfit, hbounds, hm, hQ⟩
   unfold Func.wp jit_emit_entry_stub_body
-  have hfitLe : outBs.length ≤ 2 ^ 64 := Nat.le_of_lt hfit
-  have hbounds159 : 159 ≤ outBs.length := hbounds
-  have h0n : (0#64 : BitVec 64).toNat = 0 := rfl
+  have hbounds227 : 227 ≤ outBs.length := hbounds
   rw [← spliceBytes_nil outBs 0] at hm
   have hmd : (maxDepth &&& (4294967295 : BitVec 64)).toNat = maxDepth.toNat % u32Mod := by
+    rw [BitVec.toNat_and, show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  have hol : (outLen &&& (4294967295 : BitVec 64)).toNat = outLen.toNat % u32Mod := by
     rw [BitVec.toNat_and, show (4294967295 : BitVec 64).toNat = 2 ^ 32 - 1 from rfl,
       Nat.and_two_pow_sub_one_eq_mod]
   sym =>
     fsteps
     ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr 0#64 0x5641554154415553#64 8 0
-        rfl rfl rfl rfl rfl hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm ?_; intro m1 hm1
+      refine wp_call_jit_emit_le_step hEmit outBs [] R outPtr 0x5641554154415553#64 8 0
+        rfl rfl rfl rfl rfl hfit (by decide) (by omega) hm ?_; intro m1 hl1 hm1
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xCD8948D389485741#64 8 8
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm1 ?_; intro m2 hm2
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xCD8948D389485741#64 8 8
+        rfl rfl rfl rfl hl1 hfit (by decide) (by omega) hm1 ?_; intro m2 hl2 hm2
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x41107E8D4DC6894D#64 8 16
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm2 ?_; intro m3 hm3
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x4D084E894DC6894D#64 8 16
+        rfl rfl rfl rfl hl2 hfit (by decide) (by omega) hm2 ?_; intro m3 hl3 hm3
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xBC#64 1 24 rfl rfl rfl rfl
-        (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm3 ?_; intro m4 hm4
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xBC41107E8D#64 5 24
+        rfl rfl rfl rfl hl3 hfit (by decide) (by omega) hm3 ?_; intro m4 hl4 hm4
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 _ 4 25 rfl rfl rfl rfl
-        (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm4 ?_; intro m5 hm5
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr _ 4 29
+        rfl rfl rfl rfl hl4 hfit (by decide) (by omega) hm4 ?_; intro m5 hl5 hm5
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x8948DA8948E58949#64 8 29
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm5 ?_; intro m6 hm6
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x8948DA8948E58949#64 8 33
+        rfl rfl rfl rfl hl5 hfit (by decide) (by omega) hm5 ?_; intro m6 hl6 hm6
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x17840F00F98348F1#64 8 37
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm6 ?_; intro m7 hm7
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x17840F00F98348F1#64 8 41
+        rfl rfl rfl rfl hl6 hfit (by decide) (by omega) hm6 ?_; intro m7 hl7 hm7
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x8807B60F48000000#64 8 45
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm7 ?_; intro m8 hm8
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x8807B60F48000000#64 8 49
+        rfl rfl rfl rfl hl7 hfit (by decide) (by omega) hm7 ?_; intro m8 hl8 hm8
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xC2834801C7834802#64 8 53
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm8 ?_; intro m9 hm9
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xC2834801C7834802#64 8 57
+        rfl rfl rfl rfl hl8 hfit (by decide) (by omega) hm8 ?_; intro m9 hl9 hm9
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xFFDFE901E9834801#64 8 61
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm9 ?_; intro m10 hm10
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xFFDFE901E9834801#64 8 65
+        rfl rfl rfl rfl hl9 hfit (by decide) (by omega) hm9 ?_; intro m10 hl10 hm10
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x00000007C749FFFF#64 8 69
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm10 ?_; intro m11 hm11
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xF12948E98948FFFF#64 8 73
+        rfl rfl rfl rfl hl10 hfit (by decide) (by omega) hm10 ?_; intro m11 hl11 hm11
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x7789490877894900#64 8 77
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm11 ?_; intro m12 hm12
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xF9834800000000B8#64 8 81
+        rfl rfl rfl rfl hl11 hfit (by decide) (by omega) hm11 ?_; intro m12 hl12 hm12
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xF08948184F894D10#64 8 85
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm12 ?_; intro m13 hm13
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x880000000F840F00#64 8 89
+        rfl rfl rfl rfl hl12 hfit (by decide) (by omega) hm12 ?_; intro m13 hl13 hm13
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x4820478949C8014C#64 8 93
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm13 ?_; intro m14 hm14
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xE9834801C2834802#64 8 97
+        rfl rfl rfl rfl hl13 hfit (by decide) (by omega) hm13 ?_; intro m14 hl14 hm14
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x578949C22948EA89#64 8 101
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm14 ?_; intro m15 hm15
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xC749FFFFFFE7E901#64 8 105
+        rfl rfl rfl rfl hl14 hfit (by decide) (by omega) hm14 ?_; intro m15 hl15 hm15
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xC7490000002CE828#64 8 109
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm15 ?_; intro m16 hm16
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x7789490000000007#64 8 113
+        rfl rfl rfl rfl hl15 hfit (by decide) (by omega) hm15 ?_; intro m16 hl16 hm16
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x415F410000000006#64 8 117
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm16 ?_; intro m17 hm17
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xB81077894908#64 6 121
+        rfl rfl rfl rfl hl16 hfit (by decide) (by omega) hm16 ?_; intro m17 hl17 hm17
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xC35B5D5C415D415E#64 8 125
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm17 ?_; intro m18 hm18
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr _ 4 127
+        rfl rfl rfl rfl hl17 hfit (by decide) (by omega) hm17 ?_; intro m18 hl18 hm18
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xB80000000106C749#64 8 133
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm18 ?_; intro m19 hm19
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x49F0014818478949#64 8 131
+        rfl rfl rfl rfl hl18 hfit (by decide) (by omega) hm18 ?_; intro m19 hl19 hm19
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x41EC894C00000000#64 8 141
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm19 ?_; intro m20 hm20
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x2948EA8948204789#64 8 139
+        rfl rfl rfl rfl hl19 hfit (by decide) (by omega) hm19 ?_; intro m20 hl20 hm20
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0x5D5C415D415E415F#64 8 149
-        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm20 ?_; intro m21 hm21
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x0046E828578949C2#64 8 147
+        rfl rfl rfl rfl hl20 hfit (by decide) (by omega) hm20 ?_; intro m21 hl21 hm21
       sym => fsteps; ftactic =>
-      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr 0#64 0xC35B#64 2 157 rfl rfl rfl rfl
-        (by simp [u64LeBytes_length]) hfit (by decide)
-        (by rw [h0n]; exact Nat.le_trans (by decide) hbounds159) hm21 ?_; intro m22 hm22
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x00000006C7490000#64 8 155
+        rfl rfl rfl rfl hl21 hfit (by decide) (by omega) hm21 ?_; intro m22 hl22 hm22
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x415D415E415F4100#64 8 163
+        rfl rfl rfl rfl hl22 hfit (by decide) (by omega) hm22 ?_; intro m23 hl23 hm23
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x0106C749C35B5D5C#64 8 171
+        rfl rfl rfl rfl hl23 hfit (by decide) (by omega) hm23 ?_; intro m24 hl24 hm24
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x00000000B8000000#64 8 179
+        rfl rfl rfl rfl hl24 hfit (by decide) (by omega) hm24 ?_; intro m25 hl25 hm25
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x415E415F41EC894C#64 8 187
+        rfl rfl rfl rfl hl25 hfit (by decide) (by omega) hm25 ?_; intro m26 hl26 hm26
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xC749C35B5D5C415D#64 8 195
+        rfl rfl rfl rfl hl26 hfit (by decide) (by omega) hm26 ?_; intro m27 hl27 hm27
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x0000B80000000206#64 8 203
+        rfl rfl rfl rfl hl27 hfit (by decide) (by omega) hm27 ?_; intro m28 hl28 hm28
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0x415F41EC894C0000#64 8 211
+        rfl rfl rfl rfl hl28 hfit (by decide) (by omega) hm28 ?_; intro m29 hl29 hm29
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_step hEmit outBs _ R outPtr 0xC35B5D5C415D415E#64 8 219
+        rfl rfl rfl rfl hl29 hfit (by decide) (by omega) hm29 ?_; intro m30 _ hm30
       sym =>
         fsteps
         tactic =>
-          dsimp only [Arg.val] at hm22
-          simp only [List.nil_append, List.append_assoc, u64LeBytes_bv8, u64LeBytes_bv2,
-            u64LeBytes_bv1, hmd, h0n] at hm22
-          unfold specEntryStubBytes u32Mod
+          dsimp only [Arg.val] at hm30
+          simp only [List.nil_append, List.append_assoc, u64LeBytes_bv8, u64LeBytes_bv6,
+            u64LeBytes_bv5, hmd, hol] at hm30
+          unfold specEntryStubBytes specEntryStubPart1 specEntryStubPart2 specEntryStubPart3 u32Mod
           simp only [List.append_assoc]
-          exact hm22
+          exact hm30
 
 theorem jit_emit_fn_prologue_wp (Γ : Env)
     (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
@@ -1210,14 +1108,55 @@ theorem jit_binop_bytes_wp (Γ : Env) (hDisp : Γ.Has "jit_slot_disp_bytes" jitS
             apply BitVec.eq_of_toNat_eq
             bv_omega
 
+theorem jit_emit_fuel_prefix_wp (Γ : Env)
+    (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
+    (hRel : Γ.Has "jit_emit_rel32" jitEmitRel32Spec) :
+    ∀ xs m Q X, jitEmitFuelPrefixSpec xs m Q X → Func.wp Γ jit_emit_fuel_prefix_body xs m Q X := by
+  rintro ⟨outPtr, pos, ⟨⟩⟩ m Q X ⟨outBs, R, hfit, hbounds, hm, hQ⟩
+  unfold Func.wp jit_emit_fuel_prefix_body
+  have hbd22 : pos.toNat + 22 ≤ outBs.length := hbounds
+  rw [← spliceBytes_nil outBs pos.toNat] at hm
+  sym =>
+    fsteps
+    ftactic =>
+      refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr pos 0x00F8834808468B49#64 8 0
+        rfl (by simp) rfl rfl rfl hfit (by decide) (by omega) hm ?_; intro m1 hm1
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x840F#64 2 8
+        rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by decide) (by omega) hm1 ?_
+      intro m2 hm2
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_rel32_chain hRel outBs _ R outPtr pos (pos.toNat + 8) 6
+        jitOofOffSpec 10 rfl rfl
+        (by dsimp only [Arg.val]; rw [BitVec.toNat_add, show (8 : BitVec 64).toNat = 8 from rfl]
+            exact Nat.mod_eq_of_lt (by omega : pos.toNat + 8 < 2 ^ 64))
+        rfl rfl (by simp [u64LeBytes_length]) hfit (by omega) hm2 ?_; intro m3 hm3
+      sym => fsteps; ftactic =>
+      refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x0846894901E88348#64 8 14
+        rfl rfl rfl rfl (by simp [u64LeBytes_length, specRel32_length]) hfit (by decide)
+        (by omega) hm3 ?_; intro m4 hm4
+      dsimp only [wp, vals, Arg.val]
+      simp only [List.nil_append, List.append_assoc, u64LeBytes_bv8, u64LeBytes_bv2] at hm4
+      unfold specFuelPrefixBytes at hQ
+      simp only [List.append_assoc] at hQ
+      exact hQ m4 hm4
+
+private theorem binOpBytesSpec_le (op dst src1 src2 : Nat) :
+    binOpBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } ≤ 44 := by
+  have hs1 := slotDispBytesSpec_le_4 src1
+  have hs2 := slotDispBytesSpec_le_4 src2
+  have hsd := slotDispBytesSpec_le_4 dst
+  unfold binOpBytesSpec; dsimp only
+  split <;> omega
+
 private theorem ite_T {α} {c : Prop} [Decidable c] {a b : α} (h : c) :
     (if c then a else b) = a := by simp [h]
 
 private theorem ite_F {α} {c : Prop} [Decidable c] {a b : α} (h : ¬ c) :
     (if c then a else b) = b := by simp [h]
 
-private theorem instrBytesSpec_cases (op dst src1 src2 : Nat) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_cases (op dst src1 src2 : Nat) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
     (if op = 0 then 8 + slotDispBytesSpec dst
      else if op = 1 then 20 + 2 * slotDispBytesSpec dst
      else if op = 2 then 6 + slotDispBytesSpec src1 + slotDispBytesSpec dst
@@ -1242,62 +1181,62 @@ private theorem instrBytesSpec_cases (op dst src1 src2 : Nat) :
     all_goals
       first
       | (exfalso; omega)
-      | (unfold instrBytesSpec opKind opLoad8 opLoad32 opStore8 opStore32; simp <;> try omega)
+      | (unfold instrBodyBytesSpec opKind opLoad8 opLoad32 opStore8 opStore32; simp <;> try omega)
   · obtain ⟨k, rfl⟩ : ∃ k, op = k + 30 := ⟨op - 30, by omega⟩
     have hsub : k + 30 - 23 = k + 7 := by omega
     have hkind : opKind (k + 30) = .bad := by
       unfold opKind
       simp [show ¬ k + 30 ≤ 2 by omega, show ¬ k + 30 ≤ 16 by omega,
         show ¬ k + 30 ≤ 19 by omega, show ¬ k + 30 ≤ 22 by omega, hsub]
-    unfold instrBytesSpec
+    unfold instrBodyBytesSpec
     rw [hkind]; dsimp only
     repeat rw [ite_F (by omega)]
 
-private theorem instrBytesSpec_17 {op dst src1 src2 : Nat} (h : op = 17) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_17 {op dst src1 src2 : Nat} (h : op = 17) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       13 + slotDispBytesSpec src1 + slotDispBytesSpec dst := by
-  subst h; simp [instrBytesSpec, opKind, opLoad8]
-private theorem instrBytesSpec_18 {op dst src1 src2 : Nat} (h : op = 18) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+  subst h; simp [instrBodyBytesSpec, opKind, opLoad8]
+private theorem instrBodyBytesSpec_18 {op dst src1 src2 : Nat} (h : op = 18) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       11 + slotDispBytesSpec src1 + slotDispBytesSpec dst := by
-  subst h; simp [instrBytesSpec, opKind, opLoad8, opLoad32]
-private theorem instrBytesSpec_19 {op dst src1 src2 : Nat} (h : op = 19) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+  subst h; simp [instrBodyBytesSpec, opKind, opLoad8, opLoad32]
+private theorem instrBodyBytesSpec_19 {op dst src1 src2 : Nat} (h : op = 19) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       12 + slotDispBytesSpec src1 + slotDispBytesSpec dst := by
-  subst h; simp [instrBytesSpec, opKind, opLoad8, opLoad32]
-private theorem instrBytesSpec_20 {op dst src1 src2 : Nat} (h : op = 20) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+  subst h; simp [instrBodyBytesSpec, opKind, opLoad8, opLoad32]
+private theorem instrBodyBytesSpec_20 {op dst src1 src2 : Nat} (h : op = 20) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       11 + slotDispBytesSpec src1 + slotDispBytesSpec src2 := by
-  subst h; simp [instrBytesSpec, opKind, opStore8]
-private theorem instrBytesSpec_21 {op dst src1 src2 : Nat} (h : op = 21) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+  subst h; simp [instrBodyBytesSpec, opKind, opStore8]
+private theorem instrBodyBytesSpec_21 {op dst src1 src2 : Nat} (h : op = 21) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       11 + slotDispBytesSpec src1 + slotDispBytesSpec src2 := by
-  subst h; simp [instrBytesSpec, opKind, opStore8, opStore32]
-private theorem instrBytesSpec_22 {op dst src1 src2 : Nat} (h : op = 22) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+  subst h; simp [instrBodyBytesSpec, opKind, opStore8, opStore32]
+private theorem instrBodyBytesSpec_22 {op dst src1 src2 : Nat} (h : op = 22) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       12 + slotDispBytesSpec src1 + slotDispBytesSpec src2 := by
-  subst h; simp [instrBytesSpec, opKind, opStore8, opStore32]
-private theorem instrBytesSpec_23 {op dst src1 src2 : Nat} (h : op = 23) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 5 := by
+  subst h; simp [instrBodyBytesSpec, opKind, opStore8, opStore32]
+private theorem instrBodyBytesSpec_23 {op dst src1 src2 : Nat} (h : op = 23) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 5 := by
   subst h; rfl
-private theorem instrBytesSpec_24 {op dst src1 src2 : Nat} (h : op = 24) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_24 {op dst src1 src2 : Nat} (h : op = 24) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       13 + slotDispBytesSpec src1 := by subst h; rfl
-private theorem instrBytesSpec_25 {op dst src1 src2 : Nat} (h : op = 25) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_25 {op dst src1 src2 : Nat} (h : op = 25) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       78 + slotDispBytesSpec src1 + slotDispBytesSpec dst := by subst h; rfl
-private theorem instrBytesSpec_26 {op dst src1 src2 : Nat} (h : op = 26) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_26 {op dst src1 src2 : Nat} (h : op = 26) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       4 + slotDispBytesSpec src1 := by subst h; rfl
-private theorem instrBytesSpec_27 {op dst src1 src2 : Nat} (h : op = 27) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
+private theorem instrBodyBytesSpec_27 {op dst src1 src2 : Nat} (h : op = 27) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } =
       29 + slotDispBytesSpec src1 := by subst h; rfl
-private theorem instrBytesSpec_28 {op dst src1 src2 : Nat} (h : op = 28) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 10 := by
+private theorem instrBodyBytesSpec_28 {op dst src1 src2 : Nat} (h : op = 28) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 10 := by
   subst h; rfl
-private theorem instrBytesSpec_trap {op dst src1 src2 : Nat} (h : 29 ≤ op) :
-    instrBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 5 := by
-  rw [instrBytesSpec_cases]
+private theorem instrBodyBytesSpec_trap {op dst src1 src2 : Nat} (h : 29 ≤ op) :
+    instrBodyBytesSpec { op := op, dst := dst, src1 := src1, src2 := src2, imm := 0 } = 5 := by
+  rw [instrBodyBytesSpec_cases]
   repeat rw [ite_F (by omega)]
 
 theorem jit_instr_bytes_wp (Γ : Env)
@@ -1309,9 +1248,10 @@ theorem jit_instr_bytes_wp (Γ : Env)
   have hs1 := slotDispBytesSpec_le_4 src1.toNat
   have hs2 := slotDispBytesSpec_le_4 src2.toNat
   have hsd := slotDispBytesSpec_le_4 dst.toNat
-  dsimp only [jitInstrBytesSpec] at hQ
+  have hbb := binOpBytesSpec_le op.toNat dst.toNat src1.toNat src2.toNat
+  dsimp only [jitInstrBytesSpec, instrBytesSpec, jitFuelPrefixBytesSpec] at hQ
   have hQ0 := hQ
-  rw [instrBytesSpec_cases] at hQ
+  rw [instrBodyBytesSpec_cases] at hQ
   sym =>
     fsteps
     · -- op = 0
@@ -1343,14 +1283,15 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; tactic =>
           rw [ite_F (by bv_omega), ite_F (by bv_omega), ite_F (by bv_omega),
             ite_T (by bv_omega)] at hQ
-          exact hQ
+          refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ
+          apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 17
       ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_17 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_17 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 18
@@ -1359,7 +1300,7 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_18 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_18 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 19
@@ -1368,7 +1309,7 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_19 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_19 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 20
@@ -1377,7 +1318,7 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_20 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_20 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 21
@@ -1386,7 +1327,7 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_21 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_21 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 22
@@ -1395,19 +1336,19 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_22 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_22 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 23
       tactic =>
-        rw [instrBytesSpec_23 (by bv_omega)] at hQ0
+        rw [instrBodyBytesSpec_23 (by bv_omega)] at hQ0
         refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
         apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 24
       ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_24 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_24 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 25
@@ -1416,31 +1357,31 @@ theorem jit_instr_bytes_wp (Γ : Env)
         sym => fsteps; ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_25 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_25 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 26
       ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_26 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_26 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 27
       ftactic =>
         refine wp_call_jit_slot_disp hDisp ?_
         sym => fsteps; tactic =>
-          rw [instrBytesSpec_27 (by bv_omega)] at hQ0
+          rw [instrBodyBytesSpec_27 (by bv_omega)] at hQ0
           refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
           apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op = 28
       tactic =>
-        rw [instrBytesSpec_28 (by bv_omega)] at hQ0
+        rw [instrBodyBytesSpec_28 (by bv_omega)] at hQ0
         refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
         apply BitVec.eq_of_toNat_eq; bv_omega
     · -- op >= 29
       tactic =>
-        rw [instrBytesSpec_trap (by bv_omega)] at hQ0
+        rw [instrBodyBytesSpec_trap (by bv_omega)] at hQ0
         refine (congrArg (fun x => Q (x, ()) m) ?_).mp hQ0
         apply BitVec.eq_of_toNat_eq; bv_omega
 
@@ -1871,86 +1812,86 @@ private theorem opKind_of_gt22 {op : Nat} (h : 22 < op) :
     Bool.false_eq_true, ↓reduceIte]
   rfl
 
-private theorem specInstrBytes_0 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 0) :
-    specInstrBytes cur ins j c =
+private theorem specInstrBodyBytes_0 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 0) :
+    specInstrBodyBytes cur ins j c =
       u64LeBytes 0xB8 1 ++ u64LeBytes (ins.imm % u32Mod) 4 ++ specR15Op 0x89 0 ins.dst := by
-  simp [specInstrBytes, opKind, h]
-private theorem specInstrBytes_1 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 1) :
-    specInstrBytes cur ins j c =
+  simp [specInstrBodyBytes, opKind, h]
+private theorem specInstrBodyBytes_1 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 1) :
+    specInstrBodyBytes cur ins j c =
       specR15Op 0x8B 0 ins.dst ++ u64LeBytes 0xBAC089 3 ++ u64LeBytes (ins.imm % u32Mod) 4 ++
       u64LeBytes 0xD0094820E2C148 7 ++ specR15Op 0x89 0 ins.dst := by
-  simp [specInstrBytes, opKind, h]
-private theorem specInstrBytes_2 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 2) :
-    specInstrBytes cur ins j c = specR15Op 0x8B 0 ins.src1 ++ specR15Op 0x89 0 ins.dst := by
-  simp [specInstrBytes, opKind, h]
-private theorem specInstrBytes_binOp (cur : Nat) (ins : Instr0) (j c : Nat)
+  simp [specInstrBodyBytes, opKind, h]
+private theorem specInstrBodyBytes_2 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 2) :
+    specInstrBodyBytes cur ins j c = specR15Op 0x8B 0 ins.src1 ++ specR15Op 0x89 0 ins.dst := by
+  simp [specInstrBodyBytes, opKind, h]
+private theorem specInstrBodyBytes_binOp (cur : Nat) (ins : Instr0) (j c : Nat)
     (h1 : 2 < ins.op) (h2 : ins.op ≤ 16) :
-    specInstrBytes cur ins j c = specBinOpBytes ins := by
-  simp [specInstrBytes, opKind, nat_ble_false h1, Nat.ble_eq.mpr h2]
-private theorem specInstrBytes_load (cur : Nat) (ins : Instr0) (j c : Nat)
+    specInstrBodyBytes cur ins j c = specBinOpBytes ins := by
+  simp [specInstrBodyBytes, opKind, nat_ble_false h1, Nat.ble_eq.mpr h2]
+private theorem specInstrBodyBytes_load (cur : Nat) (ins : Instr0) (j c : Nat)
     (h1 : 16 < ins.op) (h2 : ins.op ≤ 19) :
-    specInstrBytes cur ins j c =
+    specInstrBodyBytes cur ins j c =
       specR15Op 0x8B 0 ins.src1 ++ u64LeBytes 0xD80148 3 ++
       (if ins.op == opLoad8 then u64LeBytes 0x00B60F48 4
        else if ins.op == opLoad32 then u64LeBytes 0x008B 2 else u64LeBytes 0x008B48 3) ++
       specR15Op 0x89 0 ins.dst := by
-  simp [specInstrBytes, opKind, nat_ble_false (by omega : 2 < ins.op),
+  simp [specInstrBodyBytes, opKind, nat_ble_false (by omega : 2 < ins.op),
     nat_ble_false h1, Nat.ble_eq.mpr h2]
-private theorem specInstrBytes_store (cur : Nat) (ins : Instr0) (j c : Nat)
+private theorem specInstrBodyBytes_store (cur : Nat) (ins : Instr0) (j c : Nat)
     (h1 : 19 < ins.op) (h2 : ins.op ≤ 22) :
-    specInstrBytes cur ins j c =
+    specInstrBodyBytes cur ins j c =
       specR15Op 0x8B 0 ins.src1 ++ specR15Op 0x8B 1 ins.src2 ++ u64LeBytes 0xD80148 3 ++
       (if ins.op == opStore8 then u64LeBytes 0x0888 2
        else if ins.op == opStore32 then u64LeBytes 0x0889 2 else u64LeBytes 0x088948 3) := by
-  simp [specInstrBytes, opKind, nat_ble_false (by omega : 2 < ins.op),
+  simp [specInstrBodyBytes, opKind, nat_ble_false (by omega : 2 < ins.op),
     nat_ble_false (by omega : 16 < ins.op), nat_ble_false h1, Nat.ble_eq.mpr h2]
-private theorem specInstrBytes_23 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 23) :
-    specInstrBytes cur ins j c = u64LeBytes 0xE9 1 ++ specRel32 cur 5 j := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
-private theorem specInstrBytes_24 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 24) :
-    specInstrBytes cur ins j c =
+private theorem specInstrBodyBytes_23 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 23) :
+    specInstrBodyBytes cur ins j c = u64LeBytes 0xE9 1 ++ specRel32 cur 5 j := by
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
+private theorem specInstrBodyBytes_24 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 24) :
+    specInstrBodyBytes cur ins j c =
       specR15Op 0x8B 0 ins.src1 ++ u64LeBytes 0x850F00F88348 6 ++
       specRel32 (cur + 7 + slotDispBytesSpec ins.src1) 6 j := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
-private theorem specInstrBytes_25 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 25) :
-    specInstrBytes cur ins j c = specCallBytes cur ins c := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
-private theorem specInstrBytes_26 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 26) :
-    specInstrBytes cur ins j c = specR15Op 0x8B 0 ins.src1 ++ u64LeBytes 0xC3 1 := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
-private theorem specInstrBytes_27 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 27) :
-    specInstrBytes cur ins j c =
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
+private theorem specInstrBodyBytes_25 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 25) :
+    specInstrBodyBytes cur ins j c = specCallBytes cur ins c := by
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
+private theorem specInstrBodyBytes_26 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 26) :
+    specInstrBodyBytes cur ins j c = specR15Op 0x8B 0 ins.src1 ++ u64LeBytes 0xC3 1 := by
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
+private theorem specInstrBodyBytes_27 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 27) :
+    specInstrBodyBytes cur ins j c =
       specR15Op 0x8B 0 ins.src1 ++ u64LeBytes 0xBA 1 ++ u64LeBytes (ins.imm % u32Mod) 4 ++
       u64LeBytes 0x820FD12948E98948 8 ++
       specRel32 (cur + 14 + slotDispBytesSpec ins.src1) 6 jitTrapOffSpec ++
       u64LeBytes 0x820FC13948 5 ++
       specRel32 (cur + 23 + slotDispBytesSpec ins.src1) 6 jitTrapOffSpec := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
-private theorem specInstrBytes_28 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 28) :
-    specInstrBytes cur ins j c =
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
+private theorem specInstrBodyBytes_28 (cur : Nat) (ins : Instr0) (j c : Nat) (h : ins.op = 28) :
+    specInstrBodyBytes cur ins j c =
       u64LeBytes 0x840F00FC8349 6 ++ specRel32 (cur + 4) 6 jitTrapOffSpec := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega), h]; rfl
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega), h]; rfl
 
-private theorem specInstrBytes_trap_or_bad (cur : Nat) (ins : Instr0) (j c : Nat)
+private theorem specInstrBodyBytes_trap_or_bad (cur : Nat) (ins : Instr0) (j c : Nat)
     (h : 29 ≤ ins.op) :
-    specInstrBytes cur ins j c = u64LeBytes 0xE9 1 ++ specRel32 cur 5 jitTrapOffSpec := by
-  rw [specInstrBytes, opKind_of_gt22 (by omega)]
+    specInstrBodyBytes cur ins j c = u64LeBytes 0xE9 1 ++ specRel32 cur 5 jitTrapOffSpec := by
+  rw [specInstrBodyBytes, opKind_of_gt22 (by omega)]
   rcases Nat.eq_or_lt_of_le h with heq | hlt
   · simp [← heq]
   · obtain ⟨k, hk⟩ : ∃ k, ins.op - 23 = k + 7 := ⟨ins.op - 30, by omega⟩
     simp [hk]
 
-private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
+private theorem jit_emit_op_body_0_to_16_wp (Γ : Env)
     (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
     (hR15 : Γ.Has "jit_emit_r15_op" jitEmitR15OpSpec)
     (hBin : Γ.Has "jit_emit_binop" jitEmitBinopSpec) :
     ∀ outPtr pos w jmpTgt callTgt m Q X,
       (w &&& 255#64).toNat ≤ 16 →
-      jitEmitInstrSpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
-      Func.wp Γ jit_emit_instr_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
+      jitEmitInstrBodySpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
+      Func.wp Γ jit_emit_op_body_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
   intro outPtr pos w jmpTgt callTgt m Q X hle16
     ⟨outBs, R, hfit, hbounds, hm, hQ⟩
-  unfold Func.wp jit_emit_instr_body
+  unfold Func.wp jit_emit_op_body_body
   have hfitLe : outBs.length ≤ 2 ^ 64 := Nat.le_of_lt hfit
   let ins := decodeInstr0 w.toNat
   have hopNat : (w &&& 255#64).toNat = ins.op := by
@@ -1966,12 +1907,12 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
   let dd := slotDispBytesSpec ins.dst
   have hs1 := slotDispBytesSpec_le_4 ins.src1
   have hsd := slotDispBytesSpec_le_4 ins.dst
-  have hspLen := specInstrBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
-  change pos.toNat + (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
+  have hspLen := specInstrBodyBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
+  change pos.toNat + (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
     outBs.length at hbounds
   rw [hspLen] at hbounds
   have hinsLen :
-      instrBytesSpec ins = instrBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
+      instrBodyBytesSpec ins = instrBodyBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
     rfl
   rw [hinsLen] at hbounds hspLen
   rw [show decodeInstr0 w.toNat = ins from rfl] at hQ
@@ -1983,7 +1924,7 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
     fsteps
     · ftactic =>
         have hop : ins.op = 0 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_cases, ite_T hop] at hbounds
+        rw [instrBodyBytesSpec_cases, ite_T hop] at hbounds
         refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr pos 0xB8#64 1 0
           rfl (by simp) rfl rfl (by simp) hfit (by decide) (by omega) hm ?_; intro m1 hm1
         sym => fsteps; ftactic =>
@@ -1997,14 +1938,14 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, List.append_assoc, u64LeBytes_bv1, himmNat] at hm3
         have hlenEq : 1 + 4 + (specR15Op 0x89 0 ins.dst).length =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, hrDstW, instrBytesSpec_cases, ite_T hop]; omega
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, hrDstW, instrBodyBytesSpec_cases, ite_T hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_0 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_0 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         simp only [List.append_assoc] at hQ ⊢; exact hQ m3 hm3
     · ftactic =>
         have hop : ins.op = 1 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_cases, ite_F (by omega), ite_T hop] at hbounds
+        rw [instrBodyBytesSpec_cases, ite_F (by omega), ite_T hop] at hbounds
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.dst 0
           rfl (by simp) rfl rfl hdstNat (by simp) (by decide) (by decide) hfit
           (by rw [hrDstR]; omega) hm ?_; intro m1 hm1
@@ -2028,14 +1969,14 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
         simp only [List.nil_append, List.append_assoc, u64LeBytes_bv7, u64LeBytes_bv3, himmNat]
           at hm5
         have hlenEq : 3 + dd + 3 + 4 + 7 + (specR15Op 0x89 0 ins.dst).length =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, hrDstW, instrBytesSpec_cases, ite_F (by omega), ite_T hop]; omega
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, hrDstW, instrBodyBytesSpec_cases, ite_F (by omega), ite_T hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_1 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_1 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         simp only [List.append_assoc] at hQ ⊢; exact hQ m5 hm5
     · ftactic =>
         have hop : ins.op = 2 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_cases, ite_F (by omega), ite_F (by omega), ite_T hop] at hbounds
+        rw [instrBodyBytesSpec_cases, ite_F (by omega), ite_F (by omega), ite_T hop] at hbounds
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
           (by rw [hrS1Len]; omega) hm ?_; intro m1 hm1
@@ -2046,19 +1987,19 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append] at hm2
         have hlenEq : 3 + d1 + (specR15Op 0x89 0 ins.dst).length =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, hrDstW, instrBytesSpec_cases, ite_F (by omega), ite_F (by omega),
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, hrDstW, instrBodyBytesSpec_cases, ite_F (by omega), ite_F (by omega),
             ite_T hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_2 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_2 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         exact hQ m2 hm2
     · ftactic =>
         have hlo : 3 ≤ ins.op := by rw [← hopNat]; bv_omega
         have hhi : ins.op ≤ 16 := by rw [← hopNat]; bv_omega
         rw [spliceBytes_nil] at hm
-        have hspBin : specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat =
+        have hspBin : specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat =
             specBinOpBytes (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) := by
-          rw [specInstrBytes_binOp pos.toNat ins jmpTgt.toNat callTgt.toNat (by omega) hhi]
+          rw [specInstrBodyBytes_binOp pos.toNat ins jmpTgt.toNat callTgt.toNat (by omega) hhi]
           rfl
         refine wp_call_jit_emit_binop hBin outBs R outPtr pos ins.op ins.dst ins.src1 ins.src2
           rfl rfl hopNat hdstNat hs1Nat hs2Nat hfit ?_ hm ?_
@@ -2068,23 +2009,23 @@ private theorem jit_emit_instr_0_to_16_wp (Γ : Env)
           rw [← hspBin] at hm1 ⊢; exact hQ m1 hm1
     all_goals ftactic => exfalso; bv_omega
 
-private theorem instrBytesSpec_load_bounds (op dst src1 src2 : Nat)
+private theorem instrBodyBytesSpec_load_bounds (op dst src1 src2 : Nat)
     (h1 : 17 ≤ op) (h2 : op ≤ 19) :
     3 + slotDispBytesSpec src1 + 3 ≤
-      instrBytesSpec (Instr0.mk op dst src1 src2 0) := by
+      instrBodyBytesSpec (Instr0.mk op dst src1 src2 0) := by
   rcases (by omega : op = 17 ∨ op = 18 ∨ op = 19) with h | h | h
-  · rw [instrBytesSpec_17 h]; omega
-  · rw [instrBytesSpec_18 h]; omega
-  · rw [instrBytesSpec_19 h]; omega
+  · rw [instrBodyBytesSpec_17 h]; omega
+  · rw [instrBodyBytesSpec_18 h]; omega
+  · rw [instrBodyBytesSpec_19 h]; omega
 
-private theorem instrBytesSpec_store_bounds (op dst src1 src2 : Nat)
+private theorem instrBodyBytesSpec_store_bounds (op dst src1 src2 : Nat)
     (h1 : 20 ≤ op) (h2 : op ≤ 22) :
     3 + slotDispBytesSpec src1 + (3 + slotDispBytesSpec src2) + 3 ≤
-      instrBytesSpec (Instr0.mk op dst src1 src2 0) := by
+      instrBodyBytesSpec (Instr0.mk op dst src1 src2 0) := by
   rcases (by omega : op = 20 ∨ op = 21 ∨ op = 22) with h | h | h
-  · rw [instrBytesSpec_20 h]; omega
-  · rw [instrBytesSpec_21 h]; omega
-  · rw [instrBytesSpec_22 h]; omega
+  · rw [instrBodyBytesSpec_20 h]; omega
+  · rw [instrBodyBytesSpec_21 h]; omega
+  · rw [instrBodyBytesSpec_22 h]; omega
 
 private theorem bv64_pos_add_disp (pos w : BitVec 64) (k s : Nat) (hk : k < 2 ^ 64)
     (hs1 : ((w >>> 16#64) &&& 255#64).toNat = s)
@@ -2098,16 +2039,16 @@ private theorem bv64_pos_add_disp (pos w : BitVec 64) (k s : Nat) (hk : k < 2 ^ 
     Nat.mod_eq_of_lt (by omega : pos.toNat + k < 2 ^ 64), Nat.mod_eq_of_lt hd]
   exact Nat.mod_eq_of_lt hfit
 
-private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
+private theorem jit_emit_op_body_17_to_22_wp (Γ : Env)
     (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
     (hR15 : Γ.Has "jit_emit_r15_op" jitEmitR15OpSpec) :
     ∀ outPtr pos w jmpTgt callTgt m Q X,
       17 ≤ (w &&& 255#64).toNat → (w &&& 255#64).toNat ≤ 22 →
-      jitEmitInstrSpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
-      Func.wp Γ jit_emit_instr_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
+      jitEmitInstrBodySpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
+      Func.wp Γ jit_emit_op_body_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
   intro outPtr pos w jmpTgt callTgt m Q X hge17 hle22
     ⟨outBs, R, hfit, hbounds, hm, hQ⟩
-  unfold Func.wp jit_emit_instr_body
+  unfold Func.wp jit_emit_op_body_body
   have hfitLe : outBs.length ≤ 2 ^ 64 := Nat.le_of_lt hfit
   let ins := decodeInstr0 w.toNat
   have hopNat : (w &&& 255#64).toNat = ins.op := by
@@ -2122,12 +2063,12 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
   have hs1 := slotDispBytesSpec_le_4 ins.src1
   have hs2 := slotDispBytesSpec_le_4 ins.src2
   have hsd := slotDispBytesSpec_le_4 ins.dst
-  have hspLen := specInstrBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
-  change pos.toNat + (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
+  have hspLen := specInstrBodyBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
+  change pos.toNat + (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
     outBs.length at hbounds
   rw [hspLen] at hbounds
   have hinsLen :
-      instrBytesSpec ins = instrBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
+      instrBodyBytesSpec ins = instrBodyBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
     rfl
   rw [hinsLen] at hbounds hspLen
   rw [show decodeInstr0 w.toNat = ins from rfl] at hQ
@@ -2140,7 +2081,7 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
     · ftactic =>
         have hlo : 17 ≤ ins.op := by rw [← hopNat]; bv_omega
         have hhi : ins.op ≤ 19 := by rw [← hopNat]; bv_omega
-        have hbd := instrBytesSpec_load_bounds ins.op ins.dst ins.src1 ins.src2 hlo hhi
+        have hbd := instrBodyBytesSpec_load_bounds ins.op ins.dst ins.src1 ins.src2 hlo hhi
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
           (by rw [hrS1Len]; omega) hm ?_
@@ -2154,7 +2095,7 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
           fsteps
           · ftactic =>
               have hop : ins.op = 17 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_17 hop] at hbounds
+              rw [instrBodyBytesSpec_17 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x00B60F48#64 4
                 (3 + d1 + 3) rfl rfl rfl rfl (by simp [hrS1Len, u64LeBytes_length]) hfit
                 (by decide) (by omega) hm2 ?_; intro m3 hm3
@@ -2165,16 +2106,16 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv4, u64LeBytes_bv3] at hm4
               have hlenEq : 3 + d1 + 3 + 4 + (specR15Op 0x89 0 ins.dst).length =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, hrDstW, instrBytesSpec_17 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, hrDstW, instrBodyBytesSpec_17 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opLoad8, BEq.refl, ↓reduceIte, List.append_assoc] at hQ ⊢
               exact hQ m4 hm4
           · ftactic =>
               have hop : ins.op = 18 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_18 hop] at hbounds
+              rw [instrBodyBytesSpec_18 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x008B#64 2
                 (3 + d1 + 3) rfl rfl rfl rfl (by simp [hrS1Len, u64LeBytes_length]) hfit
                 (by decide) (by omega) hm2 ?_; intro m3 hm3
@@ -2185,17 +2126,17 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv3, u64LeBytes_bv2] at hm4
               have hlenEq : 3 + d1 + 3 + 2 + (specR15Op 0x89 0 ins.dst).length =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, hrDstW, instrBytesSpec_18 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, hrDstW, instrBodyBytesSpec_18 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opLoad8, opLoad32, beq_self_eq_true, ↓reduceIte, List.append_assoc]
                 at hQ ⊢
               exact hQ m4 hm4
           · ftactic =>
               have hop : ins.op = 19 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_19 hop] at hbounds
+              rw [instrBodyBytesSpec_19 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x008B48#64 3
                 (3 + d1 + 3) rfl rfl rfl rfl (by simp [hrS1Len, u64LeBytes_length]) hfit
                 (by decide) (by omega) hm2 ?_; intro m3 hm3
@@ -2206,17 +2147,17 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv3] at hm4
               have hlenEq : 3 + d1 + 3 + 3 + (specR15Op 0x89 0 ins.dst).length =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, hrDstW, instrBytesSpec_19 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, hrDstW, instrBodyBytesSpec_19 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_load pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opLoad8, opLoad32, List.append_assoc] at hQ ⊢
               exact hQ m4 hm4
     · ftactic =>
         have hlo : 20 ≤ ins.op := by rw [← hopNat]; bv_omega
         have hhi : ins.op ≤ 22 := by rw [← hopNat]; bv_omega
-        have hbd := instrBytesSpec_store_bounds ins.op ins.dst ins.src1 ins.src2 hlo hhi
+        have hbd := instrBodyBytesSpec_store_bounds ins.op ins.dst ins.src1 ins.src2 hlo hhi
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
           (by rw [hrS1Len]; omega) hm ?_
@@ -2237,7 +2178,7 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
           fsteps
           · ftactic =>
               have hop : ins.op = 20 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_20 hop] at hbounds
+              rw [instrBodyBytesSpec_20 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x0888#64 2
                 (3 + d1 + (3 + d2) + 3) rfl rfl rfl rfl
                 (by simp [List.length_append, hrS1Len, hrS2Len, u64LeBytes_length] <;> omega)
@@ -2245,16 +2186,16 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv3, u64LeBytes_bv2] at hm4
               have hlenEq : 3 + d1 + (3 + d2) + 3 + 2 =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, instrBytesSpec_20 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, instrBodyBytesSpec_20 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opStore8, BEq.refl, ↓reduceIte, List.append_assoc] at hQ ⊢
               exact hQ m4 hm4
           · ftactic =>
               have hop : ins.op = 21 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_21 hop] at hbounds
+              rw [instrBodyBytesSpec_21 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x0889#64 2
                 (3 + d1 + (3 + d2) + 3) rfl rfl rfl rfl
                 (by simp [List.length_append, hrS1Len, hrS2Len, u64LeBytes_length] <;> omega)
@@ -2262,17 +2203,17 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv3, u64LeBytes_bv2] at hm4
               have hlenEq : 3 + d1 + (3 + d2) + 3 + 2 =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, instrBytesSpec_21 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, instrBodyBytesSpec_21 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opStore8, opStore32, beq_self_eq_true, ↓reduceIte, List.append_assoc]
                 at hQ ⊢
               exact hQ m4 hm4
           · ftactic =>
               have hop : ins.op = 22 := by rw [← hopNat]; bv_omega
-              rw [instrBytesSpec_22 hop] at hbounds
+              rw [instrBodyBytesSpec_22 hop] at hbounds
               refine wp_call_jit_emit_le_chain hEmit outBs _ R outPtr pos 0x088948#64 3
                 (3 + d1 + (3 + d2) + 3) rfl rfl rfl rfl
                 (by simp [List.length_append, hrS1Len, hrS2Len, u64LeBytes_length] <;> omega)
@@ -2280,16 +2221,16 @@ private theorem jit_emit_instr_17_to_22_wp (Γ : Env)
               dsimp only [wp, vals, Arg.val]
               simp only [List.nil_append, List.append_assoc, u64LeBytes_bv3] at hm4
               have hlenEq : 3 + d1 + (3 + d2) + 3 + 3 =
-                  (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-                rw [hspLen, instrBytesSpec_22 hop]; omega
+                  (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+                rw [hspLen, instrBodyBytesSpec_22 hop]; omega
               rw [hlenEq]
-              rw [specInstrBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
+              rw [specInstrBodyBytes_store pos.toNat ins jmpTgt.toNat callTgt.toNat
                 (by omega) hhi] at hQ ⊢
               simp only [hop, opStore8, opStore32, List.append_assoc] at hQ ⊢
               exact hQ m4 hm4
     all_goals ftactic => exfalso; bv_omega
 
-private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
+private theorem jit_emit_op_body_23_to_29_wp (Γ : Env)
     (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
     (hDisp : Γ.Has "jit_slot_disp_bytes" jitSlotDispBytesSpec)
     (hR15 : Γ.Has "jit_emit_r15_op" jitEmitR15OpSpec)
@@ -2297,10 +2238,10 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
     (hCall : Γ.Has "jit_emit_call" jitEmitCallSpec) :
     ∀ outPtr pos w jmpTgt callTgt m Q X,
       23 ≤ (w &&& 255#64).toNat →
-      jitEmitInstrSpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
-      Func.wp Γ jit_emit_instr_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
+      jitEmitInstrBodySpec (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X →
+      Func.wp Γ jit_emit_op_body_body (outPtr, pos, w, jmpTgt, callTgt, ()) m Q X := by
   intro outPtr pos w jmpTgt callTgt m Q X hge23 ⟨outBs, R, hfit, hbounds, hm, hQ⟩
-  unfold Func.wp jit_emit_instr_body
+  unfold Func.wp jit_emit_op_body_body
   have hfitLe : outBs.length ≤ 2 ^ 64 := Nat.le_of_lt hfit
   let ins := decodeInstr0 w.toNat
   have hopNat : (w &&& 255#64).toNat = ins.op := by
@@ -2314,12 +2255,12 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
     rw [bv64_ushift32, Nat.mod_eq_of_lt hlt]; rfl
   let d1 := slotDispBytesSpec ins.src1
   have hs1 := slotDispBytesSpec_le_4 ins.src1
-  have hspLen := specInstrBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
-  change pos.toNat + (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
+  have hspLen := specInstrBodyBytes_length pos.toNat ins jmpTgt.toNat callTgt.toNat
+  change pos.toNat + (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤
     outBs.length at hbounds
   rw [hspLen] at hbounds
   have hinsLen :
-      instrBytesSpec ins = instrBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
+      instrBodyBytesSpec ins = instrBodyBytesSpec (Instr0.mk ins.op ins.dst ins.src1 ins.src2 0) :=
     rfl
   rw [hinsLen] at hbounds hspLen
   rw [show decodeInstr0 w.toNat = ins from rfl] at hQ
@@ -2329,7 +2270,7 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
     fsteps
     · ftactic =>
         have hop : ins.op = 23 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_23 hop] at hbounds
+        rw [instrBodyBytesSpec_23 hop] at hbounds
         refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr pos 0xE9#64 1 0
           rfl (by simp) rfl rfl (by simp) hfit (by decide) (by omega) hm ?_; intro m1 hm1
         sym => fsteps; ftactic =>
@@ -2337,14 +2278,15 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
           rfl rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by omega) hm1 ?_; intro m2 hm2
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, u64LeBytes_bv1] at hm2
-        have hlenEq : 1 + 4 = (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_23 hop]
+        have hlenEq : 1 + 4 =
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_23 hop]
         rw [hlenEq]
-        rw [specInstrBytes_23 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_23 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         exact hQ m2 hm2
     · ftactic =>
         have hop : ins.op = 24 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_24 hop] at hbounds
+        rw [instrBodyBytesSpec_24 hop] at hbounds
         refine wp_call_jit_slot_disp hDisp ?_; sym => fsteps; ftactic =>
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
@@ -2362,18 +2304,18 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, List.append_assoc, u64LeBytes_bv6] at hm3
         have hlenEq : 3 + d1 + 6 + 4 =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_24 hop]; omega
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_24 hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_24 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_24 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         simp only [List.append_assoc] at hQ ⊢; exact hQ m3 hm3
     · ftactic =>
         have hop : ins.op = 25 := by rw [← hopNat]; bv_omega
         rw [spliceBytes_nil] at hm
-        have hspCall : specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat =
+        have hspCall : specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat =
             specCallBytes pos.toNat (Instr0.mk opCall ins.dst ins.src1 ins.src2 0)
               callTgt.toNat := by
-          rw [specInstrBytes_25 pos.toNat ins jmpTgt.toNat callTgt.toNat hop]
+          rw [specInstrBodyBytes_25 pos.toNat ins jmpTgt.toNat callTgt.toNat hop]
           exact specCallBytes_imm _ _ _ _ _ _ _
         refine wp_call_jit_emit_call hCall outBs R outPtr pos ins.dst ins.src1 ins.src2
           callTgt.toNat rfl rfl hdstNat hs1Nat hs2Nat rfl hfit ?_ hm ?_
@@ -2383,7 +2325,7 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
           rw [← hspCall] at hm1 ⊢; exact hQ m1 hm1
     · ftactic =>
         have hop : ins.op = 26 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_26 hop] at hbounds
+        rw [instrBodyBytesSpec_26 hop] at hbounds
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
           (by rw [hrS1Len]; omega) hm ?_; intro m1 hm1
@@ -2394,14 +2336,14 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, u64LeBytes_bv1] at hm2
         have hlenEq : 3 + d1 + 1 =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_26 hop]; omega
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_26 hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_26 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_26 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         exact hQ m2 hm2
     · ftactic =>
         have hop : ins.op = 27 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_27 hop] at hbounds
+        rw [instrBodyBytesSpec_27 hop] at hbounds
         refine wp_call_jit_slot_disp hDisp ?_; sym => fsteps; ftactic =>
         refine wp_call_jit_emit_r15_op_chain hR15 outBs [] R outPtr pos 0x8B 0 ins.src1 0
           rfl (by simp) rfl rfl hs1Nat (by simp) (by decide) (by decide) hfit
@@ -2440,14 +2382,14 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
         simp only [List.nil_append, List.append_assoc, u64LeBytes_bv8, u64LeBytes_bv5,
           u64LeBytes_bv1, himmNat] at hm7
         have hlenEq : 3 + d1 + 1 + 4 + 8 + 4 + 5 + 4 =
-            (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_27 hop]; omega
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_27 hop]; omega
         rw [hlenEq]
-        rw [specInstrBytes_27 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_27 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         simp only [List.append_assoc] at hQ ⊢; exact hQ m7 hm7
     · ftactic =>
         have hop : ins.op = 28 := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_28 hop] at hbounds
+        rw [instrBodyBytesSpec_28 hop] at hbounds
         refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr pos 0x840F00FC8349#64 6 0
           rfl (by simp) rfl rfl (by simp) hfit (by decide) (by omega) hm ?_; intro m1 hm1
         sym => fsteps; ftactic =>
@@ -2459,14 +2401,15 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
           rfl rfl (by simp [u64LeBytes_length]) hfit (by omega) hm1 ?_; intro m2 hm2
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, u64LeBytes_bv6] at hm2
-        have hlenEq : 6 + 4 = (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_28 hop]
+        have hlenEq : 6 + 4 =
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_28 hop]
         rw [hlenEq]
-        rw [specInstrBytes_28 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
+        rw [specInstrBodyBytes_28 pos.toNat ins jmpTgt.toNat callTgt.toNat hop] at hQ ⊢
         exact hQ m2 hm2
     · ftactic =>
         have h29 : 29 ≤ ins.op := by rw [← hopNat]; bv_omega
-        rw [instrBytesSpec_trap h29] at hbounds
+        rw [instrBodyBytesSpec_trap h29] at hbounds
         refine wp_call_jit_emit_le_chain hEmit outBs [] R outPtr pos 0xE9#64 1 0
           rfl (by simp) rfl rfl (by simp) hfit (by decide) (by omega) hm ?_; intro m1 hm1
         sym => fsteps; ftactic =>
@@ -2474,25 +2417,70 @@ private theorem jit_emit_instr_23_to_29_wp (Γ : Env)
           rfl rfl rfl rfl rfl (by simp [u64LeBytes_length]) hfit (by omega) hm1 ?_; intro m2 hm2
         dsimp only [wp, vals, Arg.val]
         simp only [List.nil_append, u64LeBytes_bv1] at hm2
-        have hlenEq : 1 + 4 = (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
-          rw [hspLen, instrBytesSpec_trap h29]
+        have hlenEq : 1 + 4 =
+            (specInstrBodyBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length := by
+          rw [hspLen, instrBodyBytesSpec_trap h29]
         rw [hlenEq]
-        rw [specInstrBytes_trap_or_bad pos.toNat ins jmpTgt.toNat callTgt.toNat h29] at hQ ⊢
+        rw [specInstrBodyBytes_trap_or_bad pos.toNat ins jmpTgt.toNat callTgt.toNat h29] at hQ ⊢
         exact hQ m2 hm2
 
-theorem jit_emit_instr_wp (Γ : Env)
+theorem jit_emit_op_body_wp (Γ : Env)
     (hEmit : Γ.Has "jit_emit_le" jitEmitLeSpec)
     (hDisp : Γ.Has "jit_slot_disp_bytes" jitSlotDispBytesSpec)
     (hR15 : Γ.Has "jit_emit_r15_op" jitEmitR15OpSpec)
     (hRel : Γ.Has "jit_emit_rel32" jitEmitRel32Spec)
     (hBin : Γ.Has "jit_emit_binop" jitEmitBinopSpec)
     (hCall : Γ.Has "jit_emit_call" jitEmitCallSpec) :
-    ∀ xs m Q X, jitEmitInstrSpec xs m Q X → Func.wp Γ jit_emit_instr_body xs m Q X := by
+    ∀ xs m Q X, jitEmitInstrBodySpec xs m Q X → Func.wp Γ jit_emit_op_body_body xs m Q X := by
   rintro ⟨outPtr, pos, w, jmpTgt, callTgt, ⟨⟩⟩ m Q X hspec
   by_cases h16 : (w &&& 255#64).toNat ≤ 16
-  · exact jit_emit_instr_0_to_16_wp Γ hEmit hR15 hBin outPtr pos w jmpTgt callTgt m Q X h16 hspec
+  · exact jit_emit_op_body_0_to_16_wp Γ hEmit hR15 hBin outPtr pos w jmpTgt callTgt m Q X h16 hspec
   · by_cases h22 : (w &&& 255#64).toNat ≤ 22
-    · exact jit_emit_instr_17_to_22_wp Γ hEmit hR15 outPtr pos w jmpTgt callTgt m Q X
+    · exact jit_emit_op_body_17_to_22_wp Γ hEmit hR15 outPtr pos w jmpTgt callTgt m Q X
         (by omega) h22 hspec
-    · exact jit_emit_instr_23_to_29_wp Γ hEmit hDisp hR15 hRel hCall
+    · exact jit_emit_op_body_23_to_29_wp Γ hEmit hDisp hR15 hRel hCall
         outPtr pos w jmpTgt callTgt m Q X (by omega) hspec
+
+theorem jit_emit_instr_wp (Γ : Env)
+    (hFuel : Γ.Has "jit_emit_fuel_prefix" jitEmitFuelPrefixSpec)
+    (hBody : Γ.Has "jit_emit_op_body" jitEmitInstrBodySpec) :
+    ∀ xs m Q X, jitEmitInstrSpec xs m Q X → Func.wp Γ jit_emit_instr_body xs m Q X := by
+  rintro ⟨outPtr, pos, w, jmpTgt, callTgt, ⟨⟩⟩ m Q X ⟨outBs, R, hfit, hbounds, hm, hQ⟩
+  unfold Func.wp jit_emit_instr_body
+  let ins := decodeInstr0 w.toNat
+  let fp := specFuelPrefixBytes pos.toNat
+  let bp := specInstrBodyBytes (pos.toNat + jitFuelPrefixBytesSpec) ins jmpTgt.toNat callTgt.toNat
+  have hfpLen : fp.length = jitFuelPrefixBytesSpec := specFuelPrefixBytes_length pos.toNat
+  have htotLen : (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length =
+      jitFuelPrefixBytesSpec + bp.length := by
+    unfold specInstrBytes; rw [List.length_append, specFuelPrefixBytes_length]
+  have hbd2 : pos.toNat + jitFuelPrefixBytesSpec + bp.length ≤ outBs.length := by
+    change pos.toNat + (specInstrBytes pos.toNat ins jmpTgt.toNat callTgt.toNat).length ≤ _
+      at hbounds
+    omega
+  sym =>
+    fsteps
+    ftactic =>
+      refine ⟨_, X, hFuel _ m _ X
+        ⟨outBs, R, hfit, by dsimp only [Arg.val, jitFuelPrefixBytesSpec]; omega, hm, ?_⟩,
+        fun _ _ h => h, fun _ _ _ _ h => h⟩
+      intro m1 hm1
+      have hlen1 : (spliceBytes outBs pos.toNat fp).length = outBs.length :=
+        spliceBytes_length (by omega)
+      have hpos2 : (pos + BitVec.ofNat 64 jitFuelPrefixBytesSpec).toNat =
+          pos.toNat + jitFuelPrefixBytesSpec := by
+        rw [BitVec.toNat_add, BitVec.toNat_ofNat]
+        dsimp only [jitFuelPrefixBytesSpec] at hbd2 ⊢; omega
+      dsimp only [Arg.val] at hm1 ⊢
+      refine ⟨_, X, hBody _ m1 _ X ⟨spliceBytes outBs pos.toNat fp, R, by omega,
+        by dsimp only [Arg.val]; rw [hlen1, hpos2]; exact hbd2, hm1, ?_⟩,
+        fun _ _ h => h, fun _ _ _ _ h => h⟩
+      intro m2 hm2
+      dsimp only [wp, vals, Arg.val] at hm2 ⊢
+      rw [hpos2] at hm2 ⊢
+      have hsp2 := spliceBytes_spliceBytes (outBs := outBs) (pos := pos.toNat) (bs1 := fp)
+        (bs2 := bp) (by omega)
+      rw [hfpLen] at hsp2
+      rw [hsp2] at hm2
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add, ← htotLen]
+      exact hQ m2 hm2

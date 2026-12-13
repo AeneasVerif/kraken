@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrap
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Layout
 public import LeanQbe.T.Amd64.AsmV2.Codec
 public import LeanQbe.T.Native.Spec
 
@@ -37,6 +38,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64
 
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Amd64.AsmV2
 open LeanQbe.T.Native
 
@@ -44,37 +46,27 @@ open LeanQbe.T.Native
 
 /-! ## 1. Fixed Layout, ABI, & Status Constants -/
 
-abbrev jitStatusOk : BitVec 64 := 0#64
-abbrev jitStatusTrap : BitVec 64 := 1#64
-
-abbrev jitFrameWords : Nat := 256
-abbrev jitFrameBytes : Nat := 2048
-abbrev jitFrameHdrWords : Nat := 2
-abbrev jitFrameHdrBytes : Nat := 16
+export LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+  (jitStatusOk jitStatusTrap jitStatusOutOfFuel jitFrameWords jitFrameBytes jitFrameHdrWords
+   jitFrameHdrBytes jitFrameBufWords jitFrameBufBytes jitEntrySym)
 
 abbrev jitSavedRegsBytes : Nat := 48
-abbrev jitCopyLoopOff : Nat := 38
-abbrev jitAbiInitOff : Nat := 71
-abbrev jitOkOff : Nat := 115
-abbrev jitTrapOff : Nat := 133
-abbrev jitEntryStubBytes : Nat := 159
+abbrev jitFuelPrefixBytes : Nat := 22
+abbrev jitCopyLoopOff : Nat := 42
+abbrev jitZeroSetupOff : Nat := 75
+abbrev jitZeroLoopOff : Nat := 86
+abbrev jitAbiInitOff : Nat := 111
+abbrev jitOkOff : Nat := 157
+abbrev jitTrapOff : Nat := 175
+abbrev jitOofOff : Nat := 201
+abbrev jitEntryStubBytes : Nat := 227
 abbrev jitMaxBytes : Nat := 2 ^ 30
-
-abbrev jitEntrySym : String := "lqb0_jit_entry"
 
 /-- Native stack bytes reserved below entry `RSP` (`48` B saved callee-saved regs plus
 `8 * (maxDepth + 1)` hardware `CALL` return-address frames). Always `≤ 2104 ≤ maxNativeStack` for
 `ModuleOk`. -/
 def jitStackBound (maxDepth : Nat) : Nat :=
   jitSavedRegsBytes + 8 * (maxDepth + 1)
-
-/-- Total 64-bit word count of the mutable frame-stack scratch buffer for `maxDepth`. -/
-def jitFrameBufWords (maxDepth : Nat) : Nat :=
-  jitFrameHdrWords + (maxDepth + 1) * jitFrameWords
-
-/-- Total byte length of the mutable frame-stack scratch buffer for `maxDepth`. -/
-def jitFrameBufBytes (maxDepth : Nat) : Nat :=
-  8 * jitFrameBufWords maxDepth
 
 /-- Frame byte offset of virtual register `r` (masked to `0..255` so offset is unconditionally in
 `[0, 2040]`, coinciding identically with `8 * r` for every `ModuleOk` register `r < 255`). -/
@@ -250,8 +242,9 @@ def binOpX64Bytes (ins : Instr0) : Nat :=
   | 14 | 15 | 16 => 19 + d1 + d2 + dd
   | _ => 14 + d1 + d2 + dd
 
-/-- Exact x86-64 machine-byte length emitted for a single `LQB0` instruction `ins`. -/
-def instrX64Bytes (ins : Instr0) : Nat :=
+/-- Exact x86-64 machine-byte length of the body of one `LQB0` instruction (after the 22-byte
+runtime fuel check/decrement prefix). -/
+def instrBodyX64Bytes (ins : Instr0) : Nat :=
   match opKind ins.op with
   | .constLo => 8 + slotDispBytes ins.dst
   | .constHi => 20 + 2 * slotDispBytes ins.dst
@@ -270,6 +263,11 @@ def instrX64Bytes (ins : Instr0) : Nat :=
   | .checkMem => 29 + slotDispBytes ins.src1
   | .checkDepth => 10
   | .trap | .bad => 5
+
+/-- Exact x86-64 machine-byte length emitted for a single `LQB0` instruction `ins`
+(22-byte fuel check/decrement prefix + opcode body). -/
+def instrX64Bytes (ins : Instr0) : Nat :=
+  jitFuelPrefixBytes + instrBodyX64Bytes ins
 
 /-- Total x86-64 machine-byte length for a list of `LQB0` instructions. -/
 def codeX64Bytes : List Instr0 → Nat
@@ -316,13 +314,15 @@ def totalX64Bytes (m : FlatMod0) : Nat :=
 
 /-! ## 4. Direct Lowering of Entry Stub, Function Prologue, & All 30 Opcodes (`0..29`) -/
 
-/-- Fixed 159-byte System V AMD64 entry stub (`0..158`):
-- `0..31`: push `RBX, RBP, R12, R13, R14, R15` (48 B), pin `(RBX, RBP, R14, R15, R12, R13)`
-- `32..70`: copy `inLen` bytes from `RDI` (`inHostPtr`) into `RBX` (`arenaBase`)
-- `71..109`: populate `fn0`'s 6-register ABI `(r0..r5)` in frame `0`
-- `110..114`: `CALL fn0` (pushes `jitOkOff = 115`, jumps to `jitEntryStubBytes = 159`)
-- `115..132` (`jitOkOff`): write `status = 0`, pop `R15..RBX`, `RET`
-- `133..158` (`jitTrapOff`): write `status = 1`, `RAX := 0`, `RSP := R13`, pop `R15..RBX`, `RET` -/
+/-- Fixed 227-byte System V AMD64 entry stub (`0..226`):
+- `0..35`: push `RBX..R15` (48 B), pin `(RBX, RBP, R14, [R14+8]:=fuel(R9), R15, R12, R13)`
+- `36..74`: copy `inLen` bytes from `RDI` into `RBX` (leaving `RDX = RBX + inLen`)
+- `75..110`: zero dirty-arena tail `[inLen .. arenaLen)` (Wave 1 P0-6)
+- `111..151`: populate `fn0`'s 6-register ABI `(r0..r5)` in frame `0` (static `m.outLen`)
+- `152..156`: `CALL fn0` (pushes `jitOkOff = 157`, jumps to `jitEntryStubBytes = 227`)
+- `157..174` (`jitOkOff`): write `status = 0`, pop `R15..RBX`, `RET`
+- `175..200` (`jitTrapOff`): write `status = 1`, `RAX := 0`, `RSP := R13`, pop `R15..RBX`, `RET`
+- `201..226` (`jitOofOff`): write `status = 2`, `RAX := 0`, `RSP := R13`, pop `R15..RBX`, `RET` -/
 def lowerEntryStub (m : FlatMod0) : List JitInstr :=
   [ -- 0..9: push all 6 SysV callee-saved GPRs (48 bytes)
     iPush .rbx
@@ -331,38 +331,49 @@ def lowerEntryStub (m : FlatMod0) : List JitInstr :=
   , iPush .r13
   , iPush .r14
   , iPush .r15
-    -- 10..31: pin JIT machine registers
+    -- 10..35: pin JIT machine registers & store initial runtime fuel (`R9`) at `[R14 + 8]`
   , iMovReg64 .rbx .rdx
   , iMovReg64 .rbp .rcx
   , iMovReg64 .r14 .r8
+  , iStore64 .r14 .r9 8
   , iLeaOff64 .r15 .r14 jitFrameHdrBytes
   , iMovImm32 .r12 (m.maxDepth % u32Mod)
   , iMovReg64 .r13 .rsp
-    -- 32..70: copy inLen bytes from RDI into RBX (using RDX = dst, RCX = count)
+    -- 36..74: copy inLen bytes from RDI into RBX (leaving RDX = RBX + inLen)
   , iMovReg64 .rdx .rbx
   , iMovReg64 .rcx .rsi
   , iCmpImm0 .rcx
-  , iJccRel .z jitAbiInitOff
+  , iJccRel .z jitZeroSetupOff
   , iLoad8Z .rax .rdi 0
   , iStore8 .rdx .rax 0
   , iAddImm64 .rdi 1
   , iAddImm64 .rdx 1
   , iSubImm64 .rcx 1
-  , iJmpRel 66 jitCopyLoopOff
-    -- 71..109: initialize r0..r5 in frame 0
+  , iJmpRel 70 jitCopyLoopOff
+    -- 75..110: zero dirty-arena tail bytes [inLen .. arenaLen) (Wave 1 P0-6)
+  , iMovReg64 .rcx .rbp
+  , iSubReg64 .rcx .rsi
+  , iMovImm32 .rax 0
+  , iCmpImm0 .rcx
+  , iJccRel .z jitAbiInitOff
+  , iStore8 .rdx .rax 0
+  , iAddImm64 .rdx 1
+  , iSubImm64 .rcx 1
+  , iJmpRel 106 jitZeroLoopOff
+    -- 111..151: initialize r0..r5 in frame 0 (static m.outLen)
   , iStoreImm64 .r15 0 0
   , iStore64 .r15 .rsi 8
   , iStore64 .r15 .rsi 16
-  , iStore64 .r15 .r9 24
-  , iMovReg64 .rax .rsi
-  , iAddReg64 .rax .r9
+  , iMovImm32 .rax (m.outLen % u32Mod)
+  , iStore64 .r15 .rax 24
+  , iAddReg64 .rax .rsi
   , iStore64 .r15 .rax 32
   , iMovReg64 .rdx .rbp
   , iSubReg64 .rdx .rax
   , iStore64 .r15 .rdx 40
-    -- 110..114: invoke fn0 (at byte offset 159 = jitEntryStubBytes)
-  , iCallRel 110 jitEntryStubBytes
-    -- 115..132: L_ok epilogue (RAX holds fn0 return code)
+    -- 152..156: invoke fn0 (at byte offset 227 = jitEntryStubBytes)
+  , iCallRel 152 jitEntryStubBytes
+    -- 157..174: L_ok epilogue (RAX holds fn0 return code, status = 0)
   , iStoreImm64 .r14 0 0
   , iPop .r15
   , iPop .r14
@@ -371,7 +382,7 @@ def lowerEntryStub (m : FlatMod0) : List JitInstr :=
   , iPop .rbp
   , iPop .rbx
   , iRet
-    -- 133..158: L_trap epilogue (status = 1, rc = 0, restore RSP from R13)
+    -- 175..200: L_trap epilogue (status = 1, rc = 0, restore RSP from R13)
   , iStoreImm64 .r14 0 1
   , iMovImm32 .rax 0
   , iMovReg64 .rsp .r13
@@ -381,7 +392,27 @@ def lowerEntryStub (m : FlatMod0) : List JitInstr :=
   , iPop .r12
   , iPop .rbp
   , iPop .rbx
+  , iRet
+    -- 201..226: L_oof epilogue (status = 2, rc = 0, restore RSP from R13)
+  , iStoreImm64 .r14 0 2
+  , iMovImm32 .rax 0
+  , iMovReg64 .rsp .r13
+  , iPop .r15
+  , iPop .r14
+  , iPop .r13
+  , iPop .r12
+  , iPop .rbp
+  , iPop .rbx
   , iRet ]
+
+/-- Fixed 22-byte per-instruction runtime fuel check/decrement prefix:
+loads `[R14 + 8]`, branches to `L_oof` (`status = 2`) when zero, else decrements and stores back. -/
+def lowerFuelPrefix : List JitInstr :=
+  [ iLoad64 .rax .r14 8
+  , iCmpImm0 .rax
+  , iJccRel .z jitOofOff
+  , iSubImm64 .rax 1
+  , iStore64 .r14 .rax 8 ]
 
 /-- Deterministic 8-instruction function prologue starting at byte offset `cur`: zeros local
 virtual registers `fn.numArgs .. fn.numRegs - 1` (hardware `CALL` already pushed the return
@@ -440,8 +471,9 @@ def lowerBinOp (cur : Nat) (ins : Instr0) : List JitInstr :=
   | 16 => [ld1, ld2, iCmpReg64 .rax .rcx, iSetcc8 .l .rax, iMovzx8To64 .rax .rax, st]
   | _ => [ld1, ld2, iMovImm32 .rax 0, st]
 
-/-- Lower one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at byte offset `cur`. -/
-def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List JitInstr :=
+/-- Lower the body of one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at body byte offset
+`cur` (after the 22-byte runtime fuel check/decrement prefix). -/
+def lowerInstrBodyAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List JitInstr :=
   match opKind ins.op with
   | .constLo =>
     [ iMovImm32 .rax (ins.imm % u32Mod)
@@ -519,6 +551,11 @@ def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List JitInstr
     , iJccRel .z jitTrapOff ]
   | .trap | .bad =>
     [ iJmpRel cur jitTrapOff ]
+
+/-- Lower one `LQB0` instruction `ins` at `(fnIdx, pc)` starting at byte offset `cur`
+(22-byte fuel check/decrement prefix + opcode body). -/
+def lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat) (ins : Instr0) : List JitInstr :=
+  lowerFuelPrefix ++ lowerInstrBodyAt m fnIdx (cur + jitFuelPrefixBytes) ins
 
 def lowerCodeAux (m : FlatMod0) (fnIdx : Nat) : Nat → List Instr0 → List JitInstr
   | _, [] => []

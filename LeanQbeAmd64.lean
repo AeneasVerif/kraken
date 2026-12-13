@@ -1574,8 +1574,6 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Program
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsBase
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsDriver
-public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsEmit
-public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsRun
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0X64Real
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0X64SegCert

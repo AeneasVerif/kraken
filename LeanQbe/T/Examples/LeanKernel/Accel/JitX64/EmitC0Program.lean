@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.IL
 public import LeanQbe.T.Module
+public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Program
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
 meta import Lean
@@ -14,19 +15,28 @@ meta import LeanQbe.T.Frontend.C0.Elab
 /-!
 # Verified Extended C0 x86-64 `LQB0` JIT Byte Emitter (`JitX64.EmitC0Program`)
 
-Pure architecture-free (`0` ISA imports, `0` proof/spec imports, `0` externs, `0` `stackalloc`,
+Pure architecture-free (`0` ISA imports, `0` externs in composed module, `0` `stackalloc`,
 acyclic callees-first, every function `<= 6` arguments) Extended C0 implementation of
-`JitX64.Lower.jitCompileLqb0` / `jitCompileMod`:
-- Decodes 64-bit word-aligned `LQB0` wire modules (`0x4142514C` / `"LQBA"` = `Lqb0.lqb0Magic`)
-  and fails closed to `trapMod0` (`203` bytes) on malformed inputs or invalid headers.
-- Enforces `ModuleOk` or applies unconditional inline SFI wrapping (`sfiWrap` / `wrapMod0`).
-- Computes exact function/instruction byte offsets in Pass 1 (`jit_x64_pass1`) and emits
-  exact System V AMD64 machine bytes byte-for-byte equal to `JitX64.Lower.encodeJitInstrs`
-  in Pass 2 (`jit_x64_pass2`).
-- Exports 6-register C ABI entrypoint
-  `jit_x64_emit_lqb0(mod_ptr, mod_len, out_ptr, out_cap, work_ptr, work_words)` returning
-  `0` (`OK`, with emitted byte length written to `work_ptr[0]`), `1` (`CODE_TOO_LARGE >= 2^30`),
-  or `2` (`BUF_TOO_SMALL`).
+`JitX64.Lower.jitCompileLqb0` / `jitCompileMod` composed directly with the shared strictly-linear
+`O(total_words)` `SfiWrapC0` front-end:
+
+1. **Shared linear `SfiWrapC0` front-end (`15` fns, imported from `SfiWrapC0.Program`)**:
+   validates the `LQBA` wire stream, enforces `work_cap_words`, and materializes `sfiWrap p` (or
+   fail-closed `trapMod0`) in `O(total_words)` into `work_ptr[0..m_words)`.
+2. **x86-64 backend (`16` fns, elaborated here)**:
+   - Pass 1 (`jit_x64_pass1`): strictly linear `O(m_words)` scan storing `instrStartOff` in
+     `work_ptr[m_cap .. 2*m_cap)` and `fnStartOff` in `work_ptr[2*m_cap .. 2*m_cap + num_fns)`.
+   - Pass 2 (`jit_x64_pass2`): strictly linear `O(m_words)` byte emission with `O(1)` branch/call
+     target lookup matching `JitX64.Lower.encodeJitInstrs (lowerMod M)` byte-for-byte (227-byte
+     fuel-metered + dirty-arena-zeroing entry stub, 38..42-byte fn prologue, 22-byte per-op fuel
+     prefix + opcode body).
+3. **Unified 6-arg Stage T2 C ABI**
+   `jit_x64_emit_lqb0(mod_ptr, mod_len, out_ptr, out_cap, work_ptr, work_cap_bytes) -> status`:
+   - `0` (`OK`): `out[0..total_bytes)` holds `img.text`, `work[0..3]` holds
+     `[total_bytes, eff_out_len, eff_max_depth, valid_header]`.
+   - `1` (`CODE_TOO_LARGE`): lowered code `>= 2^30` bytes; `work[0..3]` still populated.
+   - `2` (`OUT_TOO_SMALL`): `out_cap < total_bytes`; `work[0] = needed total_bytes` for 1-retry.
+   - `3` (`WORK_TOO_SMALL`): `work_cap_bytes / 8` insufficient; `work[0..3]` zeroed when `>= 32` B.
 -/
 
 set_option autoImplicit false
@@ -34,28 +44,17 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0
 
 open LeanQbe.T LeanQbe.T.Frontend.C0
+open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
 
 public section
 
-run_cmd elabC0Module (some `emitC0) (forceExpose := true) (emitWf := true) "
-u64 jit_load_le64(const u8 *buf, u64 byte_off) {
-  u64 acc = 0ULL;
-  u64 i = 0ULL;
-  while (i < 8ULL) {
-    u64 b = (u64)buf[byte_off + i];
-    acc = acc | (b << (i * 8ULL));
-    i = i + 1ULL;
-  }
-  return acc;
-}
+run_cmd
+  elabC0Module (some `jitX64Backend) (emitModule := false) (forceExpose := true) (emitWf := true) "
+extern void lqb0_store_le(u8 *buf, u64 addr, u64 val, u64 w);
+extern u64 sfi_materialize_mod(const u8 *mod_ptr, u64 mod_len, u64 *ws, u64 ws_cap_words);
 
 u64 jit_emit_le(u8 *out, u64 pos, u64 val, u64 w) {
-  u64 i = 0ULL;
-  while (i < w) {
-    u8 b = (u8)((val >> (i * 8ULL)) & 0xFFULL);
-    out[pos + i] = b;
-    i = i + 1ULL;
-  }
+  lqb0_store_le(out, pos, val, w);
   return pos + w;
 }
 
@@ -94,30 +93,38 @@ u64 jit_emit_rel32(u8 *out, u64 pos, u64 from_off, u64 ins_len, u64 to_off) {
   return jit_emit_le(out, pos, delta & 0xFFFFFFFFULL, 4ULL);
 }
 
-u64 jit_emit_entry_stub(u8 *out, u64 max_depth) {
+u64 jit_emit_entry_stub(u8 *out, u64 out_len, u64 max_depth) {
   u64 p = 0ULL;
   p = jit_emit_le(out, p, 0x5641554154415553ULL, 8ULL);
   p = jit_emit_le(out, p, 0xCD8948D389485741ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x41107E8D4DC6894DULL, 8ULL);
-  p = jit_emit_le(out, p, 0xBCULL, 1ULL);
+  p = jit_emit_le(out, p, 0x4D084E894DC6894DULL, 8ULL);
+  p = jit_emit_le(out, p, 0xBC41107E8DULL, 5ULL);
   p = jit_emit_le(out, p, max_depth & 0xFFFFFFFFULL, 4ULL);
   p = jit_emit_le(out, p, 0x8948DA8948E58949ULL, 8ULL);
   p = jit_emit_le(out, p, 0x17840F00F98348F1ULL, 8ULL);
   p = jit_emit_le(out, p, 0x8807B60F48000000ULL, 8ULL);
   p = jit_emit_le(out, p, 0xC2834801C7834802ULL, 8ULL);
   p = jit_emit_le(out, p, 0xFFDFE901E9834801ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x00000007C749FFFFULL, 8ULL);
-  p = jit_emit_le(out, p, 0x7789490877894900ULL, 8ULL);
-  p = jit_emit_le(out, p, 0xF08948184F894D10ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x4820478949C8014CULL, 8ULL);
-  p = jit_emit_le(out, p, 0x578949C22948EA89ULL, 8ULL);
-  p = jit_emit_le(out, p, 0xC7490000002CE828ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x415F410000000006ULL, 8ULL);
+  p = jit_emit_le(out, p, 0xF12948E98948FFFFULL, 8ULL);
+  p = jit_emit_le(out, p, 0xF9834800000000B8ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x880000000F840F00ULL, 8ULL);
+  p = jit_emit_le(out, p, 0xE9834801C2834802ULL, 8ULL);
+  p = jit_emit_le(out, p, 0xC749FFFFFFE7E901ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x7789490000000007ULL, 8ULL);
+  p = jit_emit_le(out, p, 0xB81077894908ULL, 6ULL);
+  p = jit_emit_le(out, p, out_len & 0xFFFFFFFFULL, 4ULL);
+  p = jit_emit_le(out, p, 0x49F0014818478949ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x2948EA8948204789ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x0046E828578949C2ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x00000006C7490000ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x415D415E415F4100ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x0106C749C35B5D5CULL, 8ULL);
+  p = jit_emit_le(out, p, 0x00000000B8000000ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x415E415F41EC894CULL, 8ULL);
+  p = jit_emit_le(out, p, 0xC749C35B5D5C415DULL, 8ULL);
+  p = jit_emit_le(out, p, 0x0000B80000000206ULL, 8ULL);
+  p = jit_emit_le(out, p, 0x415F41EC894C0000ULL, 8ULL);
   p = jit_emit_le(out, p, 0xC35B5D5C415D415EULL, 8ULL);
-  p = jit_emit_le(out, p, 0xB80000000106C749ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x41EC894C00000000ULL, 8ULL);
-  p = jit_emit_le(out, p, 0x5D5C415D415E415FULL, 8ULL);
-  p = jit_emit_le(out, p, 0xC35BULL, 2ULL);
   return p;
 }
 
@@ -130,6 +137,14 @@ u64 jit_emit_fn_prologue(u8 *out, u64 pos, u64 num_args, u64 num_regs) {
   pos = jit_emit_le(out, pos, 0xE9834808C7834800ULL, 8ULL);
   pos = jit_emit_le(out, pos, 0xFFFFFFE2E901ULL, 6ULL);
   return pos;
+}
+
+u64 jit_emit_fuel_prefix(u8 *out, u64 pos) {
+  u64 cur = pos;
+  pos = jit_emit_le(out, pos, 0x00F8834808468B49ULL, 8ULL);
+  pos = jit_emit_le(out, pos, 0x840FULL, 2ULL);
+  pos = jit_emit_rel32(out, pos, cur + 8ULL, 6ULL, 201ULL);
+  return jit_emit_le(out, pos, 0x0846894901E88348ULL, 8ULL);
 }
 
 u64 jit_binop_bytes(u64 op, u64 dst, u64 src1, u64 src2) {
@@ -148,28 +163,28 @@ u64 jit_binop_bytes(u64 op, u64 dst, u64 src1, u64 src2) {
 }
 
 u64 jit_instr_bytes(u64 op, u64 dst, u64 src1, u64 src2) {
-  if (op == 0ULL) { return 8ULL + jit_slot_disp_bytes(dst); }
-  if (op == 1ULL) { return 20ULL + 2ULL * jit_slot_disp_bytes(dst); }
-  if (op == 2ULL) { return 6ULL + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst); }
-  if (op <= 16ULL) { return jit_binop_bytes(op, dst, src1, src2); }
+  if (op == 0ULL) { return 30ULL + jit_slot_disp_bytes(dst); }
+  if (op == 1ULL) { return 42ULL + 2ULL * jit_slot_disp_bytes(dst); }
+  if (op == 2ULL) { return 28ULL + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst); }
+  if (op <= 16ULL) { return 22ULL + jit_binop_bytes(op, dst, src1, src2); }
   if (op <= 19ULL) {
     u64 ldb = 3ULL;
     if (op == 17ULL) { ldb = 4ULL; }
     if (op == 18ULL) { ldb = 2ULL; }
-    return 9ULL + ldb + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst);
+    return 31ULL + ldb + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst);
   }
   if (op <= 22ULL) {
     u64 stb = 3ULL;
     if (op == 20ULL || op == 21ULL) { stb = 2ULL; }
-    return 9ULL + stb + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(src2);
+    return 31ULL + stb + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(src2);
   }
-  if (op == 23ULL) { return 5ULL; }
-  if (op == 24ULL) { return 13ULL + jit_slot_disp_bytes(src1); }
-  if (op == 25ULL) { return 78ULL + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst); }
-  if (op == 26ULL) { return 4ULL + jit_slot_disp_bytes(src1); }
-  if (op == 27ULL) { return 29ULL + jit_slot_disp_bytes(src1); }
-  if (op == 28ULL) { return 10ULL; }
-  return 5ULL;
+  if (op == 23ULL) { return 27ULL; }
+  if (op == 24ULL) { return 35ULL + jit_slot_disp_bytes(src1); }
+  if (op == 25ULL) { return 100ULL + jit_slot_disp_bytes(src1) + jit_slot_disp_bytes(dst); }
+  if (op == 26ULL) { return 26ULL + jit_slot_disp_bytes(src1); }
+  if (op == 27ULL) { return 51ULL + jit_slot_disp_bytes(src1); }
+  if (op == 28ULL) { return 32ULL; }
+  return 27ULL;
 }
 
 u64 jit_emit_binop(u8 *out, u64 pos, u64 op, u64 dst, u64 src1, u64 src2) {
@@ -262,7 +277,7 @@ u64 jit_emit_call(u8 *out, u64 pos, u64 dst, u64 src1, u64 src2, u64 call_tgt) {
   return jit_emit_r15_op(out, pos, 0x89ULL, 0ULL, dst);
 }
 
-u64 jit_emit_instr(u8 *out, u64 pos, u64 w, u64 jmp_tgt, u64 call_tgt) {
+u64 jit_emit_op_body(u8 *out, u64 pos, u64 w, u64 jmp_tgt, u64 call_tgt) {
   u64 cur = pos;
   u64 op = w & 0xFFULL;
   u64 dst = (w >> 8ULL) & 0xFFULL;
@@ -333,220 +348,45 @@ u64 jit_emit_instr(u8 *out, u64 pos, u64 w, u64 jmp_tgt, u64 call_tgt) {
     pos = jit_emit_le(out, pos, 0xBAULL, 1ULL);
     pos = jit_emit_le(out, pos, imm, 4ULL);
     pos = jit_emit_le(out, pos, 0x820FD12948E98948ULL, 8ULL);
-    pos = jit_emit_rel32(out, pos, cur + 14ULL + d1, 6ULL, 133ULL);
+    pos = jit_emit_rel32(out, pos, cur + 14ULL + d1, 6ULL, 175ULL);
     pos = jit_emit_le(out, pos, 0x820FC13948ULL, 5ULL);
-    return jit_emit_rel32(out, pos, cur + 23ULL + d1, 6ULL, 133ULL);
+    return jit_emit_rel32(out, pos, cur + 23ULL + d1, 6ULL, 175ULL);
   }
   if (op == 28ULL) {
     pos = jit_emit_le(out, pos, 0x840F00FC8349ULL, 6ULL);
-    return jit_emit_rel32(out, pos, cur + 4ULL, 6ULL, 133ULL);
+    return jit_emit_rel32(out, pos, cur + 4ULL, 6ULL, 175ULL);
   }
   pos = jit_emit_le(out, pos, 0xE9ULL, 1ULL);
-  return jit_emit_rel32(out, pos, cur, 5ULL, 133ULL);
+  return jit_emit_rel32(out, pos, cur, 5ULL, 175ULL);
 }
 
-u64 jit_validate_header_mod(const u8 *mod_ptr, u64 mod_len) {
-  if (mod_len >= 268435456ULL) { return 0ULL; }
-  if ((mod_len & 7ULL) != 0ULL) { return 0ULL; }
-  u64 total_words = mod_len >> 3ULL;
-  if (total_words < 2ULL) { return 0ULL; }
-  u64 w0 = jit_load_le64(mod_ptr, 0ULL);
-  u64 w1 = jit_load_le64(mod_ptr, 8ULL);
-  u64 magic = w0 & 0xFFFFFFFFULL;
-  u64 num_fns = w0 >> 32ULL;
-  u64 out_len = w1 & 0xFFFFFFFFULL;
-  u64 max_depth = w1 >> 32ULL;
-  if (magic != 0x4142514CULL) { return 0ULL; }
-  if (num_fns == 0ULL) { return 0ULL; }
-  if (out_len > 134217728ULL) { return 0ULL; }
-  if (max_depth > 256ULL) { return 0ULL; }
+u64 jit_emit_instr(u8 *out, u64 pos, u64 w, u64 jmp_tgt, u64 call_tgt) {
+  pos = jit_emit_fuel_prefix(out, pos);
+  return jit_emit_op_body(out, pos, w, jmp_tgt, call_tgt);
+}
+
+u64 jit_x64_pass1(u64 *work_ptr, u64 m_cap, u64 num_fns) {
+  u64 cur = 227ULL;
   u64 word_idx = 2ULL;
   u64 fi = 0ULL;
   while (fi < num_fns) {
-    if (word_idx >= total_words) { return 0ULL; }
-    u64 hdr = jit_load_le64(mod_ptr, word_idx * 8ULL);
-    u64 num_args = hdr & 0xFFULL;
-    u64 num_regs = (hdr >> 8ULL) & 0xFFULL;
-    u64 reserved = (hdr >> 16ULL) & 0xFFFFULL;
-    u64 code_len = hdr >> 32ULL;
-    if (reserved != 0ULL) { return 0ULL; }
-    if (code_len > total_words - (word_idx + 1ULL)) { return 0ULL; }
-    if (num_args > num_regs) { return 0ULL; }
-    if (num_regs > 255ULL) { return 0ULL; }
-    if (fi == 0ULL) {
-      if (num_args != 6ULL || num_regs < 6ULL) { return 0ULL; }
-    }
-    word_idx = word_idx + 1ULL + code_len;
-    fi = fi + 1ULL;
-  }
-  if (word_idx != total_words) { return 0ULL; }
-  return 1ULL;
-}
-
-u64 jit_find_fn(const u8 *mod_ptr, u64 target_idx) {
-  u64 word_idx = 2ULL;
-  u64 fi = 0ULL;
-  while (fi < target_idx) {
-    u64 hdr = jit_load_le64(mod_ptr, word_idx * 8ULL);
-    u64 code_len = hdr >> 32ULL;
-    word_idx = word_idx + 1ULL + code_len;
-    fi = fi + 1ULL;
-  }
-  return word_idx;
-}
-
-u64 jit_instr_valid_raw(const u8 *mod_ptr, u64 num_fns, u64 nr, u64 code_len, u64 w) {
-  u64 op = w & 0xFFULL;
-  u64 dst = (w >> 8ULL) & 0xFFULL;
-  u64 src1 = (w >> 16ULL) & 0xFFULL;
-  u64 src2 = (w >> 24ULL) & 0xFFULL;
-  u64 imm = w >> 32ULL;
-  if (op <= 1ULL) {
-    if (dst < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 2ULL) {
-    if (dst < nr && src1 < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op <= 16ULL) {
-    if (dst < nr && src1 < nr && src2 < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op <= 19ULL) {
-    if (dst < nr && src1 < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op <= 22ULL) {
-    if (src1 < nr && src2 < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 23ULL) {
-    if (imm < code_len) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 24ULL) {
-    if (src1 < nr && imm < code_len) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 25ULL) {
-    if (dst >= nr) { return 0ULL; }
-    if (imm >= num_fns) { return 0ULL; }
-    u64 c_off = jit_find_fn(mod_ptr, imm);
-    u64 c_hdr = jit_load_le64(mod_ptr, c_off * 8ULL);
-    u64 c_na = c_hdr & 0xFFULL;
-    if (src2 == c_na && src1 + src2 <= nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 26ULL || op == 27ULL) {
-    if (src1 < nr) { return 1ULL; }
-    return 0ULL;
-  }
-  if (op == 28ULL || op == 29ULL) { return 1ULL; }
-  return 0ULL;
-}
-
-u64 jit_is_guarded_op(u64 op) {
-  if ((op >= 17ULL && op <= 22ULL) || op == 25ULL) { return 1ULL; }
-  return 0ULL;
-}
-
-u64 jit_mem_width(u64 op) {
-  if (op == 17ULL || op == 20ULL) { return 1ULL; }
-  if (op == 18ULL || op == 21ULL) { return 4ULL; }
-  if (op == 19ULL || op == 22ULL) { return 8ULL; }
-  return 0ULL;
-}
-
-u64 jit_is_module_ok(const u8 *mod_ptr, u64 num_fns) {
-  u64 word_idx = 2ULL;
-  u64 fi = 0ULL;
-  while (fi < num_fns) {
-    u64 hdr = jit_load_le64(mod_ptr, word_idx * 8ULL);
-    u64 nr = (hdr >> 8ULL) & 0xFFULL;
-    u64 code_len = hdr >> 32ULL;
-    if (code_len == 0ULL) { return 0ULL; }
-    u64 code_start = word_idx + 1ULL;
-    u64 last_w = jit_load_le64(mod_ptr, (code_start + code_len - 1ULL) * 8ULL);
-    u64 last_op = last_w & 0xFFULL;
-    if (last_op != 23ULL && last_op != 26ULL && last_op != 29ULL) { return 0ULL; }
-    u64 pc = 0ULL;
-    while (pc < code_len) {
-      u64 w = jit_load_le64(mod_ptr, (code_start + pc) * 8ULL);
-      if (jit_instr_valid_raw(mod_ptr, num_fns, nr, code_len, w) == 0ULL) { return 0ULL; }
-      u64 op = w & 0xFFULL;
-      u64 src1 = (w >> 16ULL) & 0xFFULL;
-      u64 imm = w >> 32ULL;
-      if (jit_is_guarded_op(op) != 0ULL) {
-        if (pc == 0ULL) { return 0ULL; }
-        u64 pw = jit_load_le64(mod_ptr, (code_start + pc - 1ULL) * 8ULL);
-        if (op == 25ULL) {
-          if (pw != 28ULL) { return 0ULL; }
-        } else {
-          u64 mw = jit_mem_width(op);
-          u64 exp_pw = 27ULL | (src1 << 16ULL) | (mw << 32ULL);
-          if (pw != exp_pw) { return 0ULL; }
-        }
-      }
-      if (op == 23ULL || op == 24ULL) {
-        u64 tw = jit_load_le64(mod_ptr, (code_start + imm) * 8ULL);
-        u64 top = tw & 0xFFULL;
-        if (jit_is_guarded_op(top) != 0ULL) { return 0ULL; }
-      }
-      pc = pc + 1ULL;
-    }
-    word_idx = code_start + code_len;
-    fi = fi + 1ULL;
-  }
-  return 1ULL;
-}
-
-u64 jit_x64_pass1(const u8 *mod_ptr, u64 total_words, u64 num_fns,
-                  u64 wrap_mode, u64 *work_ptr) {
-  u64 cur = 159ULL;
-  u64 word_idx = 2ULL;
-  u64 fi = 0ULL;
-  while (fi < num_fns) {
-    work_ptr[1ULL + total_words + fi] = cur;
-    work_ptr[1ULL + word_idx] = cur;
-    u64 hdr = jit_load_le64(mod_ptr, word_idx * 8ULL);
+    work_ptr[2ULL * m_cap + fi] = cur;
+    u64 hdr = work_ptr[word_idx];
     u64 na = hdr & 0xFFULL;
-    u64 nr = (hdr >> 8ULL) & 0xFFULL;
     u64 code_len = hdr >> 32ULL;
     cur = cur + 38ULL + jit_slot_disp_bytes(na);
     u64 code_start = word_idx + 1ULL;
     u64 pc = 0ULL;
     while (pc < code_len) {
       u64 wi = code_start + pc;
-      work_ptr[1ULL + wi] = cur;
-      u64 w = jit_load_le64(mod_ptr, wi * 8ULL);
+      work_ptr[m_cap + wi] = cur;
+      u64 w = work_ptr[wi];
       u64 op = w & 0xFFULL;
       u64 dst = (w >> 8ULL) & 0xFFULL;
       u64 src1 = (w >> 16ULL) & 0xFFULL;
       u64 src2 = (w >> 24ULL) & 0xFFULL;
-      if (wrap_mode == 0ULL) {
-        cur = cur + jit_instr_bytes(op, dst, src1, src2);
-      } else {
-        if (jit_instr_valid_raw(mod_ptr, num_fns, nr, code_len, w) == 0ULL) {
-          cur = cur + 5ULL;
-        } else {
-          if (op >= 17ULL && op <= 22ULL) {
-            cur = cur + jit_instr_bytes(27ULL, 0ULL, src1, 0ULL);
-            cur = cur + jit_instr_bytes(op, dst, src1, src2);
-          } else {
-            if (op == 25ULL) {
-              cur = cur + 10ULL;
-              cur = cur + jit_instr_bytes(op, dst, src1, src2);
-            } else {
-              cur = cur + jit_instr_bytes(op, dst, src1, src2);
-            }
-          }
-        }
-      }
+      cur = cur + jit_instr_bytes(op, dst, src1, src2);
       pc = pc + 1ULL;
-    }
-    if (wrap_mode != 0ULL) {
-      cur = cur + 5ULL;
     }
     word_idx = code_start + code_len;
     fi = fi + 1ULL;
@@ -554,17 +394,17 @@ u64 jit_x64_pass1(const u8 *mod_ptr, u64 total_words, u64 num_fns,
   return cur;
 }
 
-u64 jit_x64_pass2(const u8 *mod_ptr, u64 total_words, u64 wrap_mode,
-                  u8 *out_ptr, const u64 *work_ptr) {
-  u64 w0 = jit_load_le64(mod_ptr, 0ULL);
-  u64 w1 = jit_load_le64(mod_ptr, 8ULL);
+u64 jit_x64_pass2(const u64 *work_ptr, u64 m_cap, u8 *out_ptr) {
+  u64 w0 = work_ptr[0];
+  u64 w1 = work_ptr[1];
   u64 num_fns = w0 >> 32ULL;
+  u64 out_len = w1 & 0xFFFFFFFFULL;
   u64 max_depth = w1 >> 32ULL;
-  u64 pos = jit_emit_entry_stub(out_ptr, max_depth);
+  u64 pos = jit_emit_entry_stub(out_ptr, out_len, max_depth);
   u64 word_idx = 2ULL;
   u64 fi = 0ULL;
   while (fi < num_fns) {
-    u64 hdr = jit_load_le64(mod_ptr, word_idx * 8ULL);
+    u64 hdr = work_ptr[word_idx];
     u64 na = hdr & 0xFFULL;
     u64 nr = (hdr >> 8ULL) & 0xFFULL;
     u64 code_len = hdr >> 32ULL;
@@ -572,49 +412,19 @@ u64 jit_x64_pass2(const u8 *mod_ptr, u64 total_words, u64 wrap_mode,
     u64 code_start = word_idx + 1ULL;
     u64 pc = 0ULL;
     while (pc < code_len) {
-      u64 wi = code_start + pc;
-      u64 w = jit_load_le64(mod_ptr, wi * 8ULL);
+      u64 w = work_ptr[code_start + pc];
       u64 op = w & 0xFFULL;
-      u64 src1 = (w >> 16ULL) & 0xFFULL;
       u64 imm = w >> 32ULL;
-      if (wrap_mode == 0ULL) {
-        u64 jtgt = 0ULL;
-        u64 ctgt = 0ULL;
-        if (op == 23ULL || op == 24ULL) {
-          jtgt = work_ptr[1ULL + code_start + imm];
-        }
-        if (op == 25ULL) {
-          ctgt = work_ptr[1ULL + total_words + imm];
-        }
-        pos = jit_emit_instr(out_ptr, pos, w, jtgt, ctgt);
-      } else {
-        if (jit_instr_valid_raw(mod_ptr, num_fns, nr, code_len, w) == 0ULL) {
-          pos = jit_emit_instr(out_ptr, pos, 29ULL, 0ULL, 0ULL);
-        } else {
-          if (op >= 17ULL && op <= 22ULL) {
-            u64 mw = jit_mem_width(op);
-            u64 cm_w = 27ULL | (src1 << 16ULL) | (mw << 32ULL);
-            pos = jit_emit_instr(out_ptr, pos, cm_w, 0ULL, 0ULL);
-            pos = jit_emit_instr(out_ptr, pos, w, 0ULL, 0ULL);
-          } else {
-            if (op == 25ULL) {
-              u64 ctgt = work_ptr[1ULL + total_words + imm];
-              pos = jit_emit_instr(out_ptr, pos, 28ULL, 0ULL, 0ULL);
-              pos = jit_emit_instr(out_ptr, pos, w, 0ULL, ctgt);
-            } else {
-              u64 jtgt = 0ULL;
-              if (op == 23ULL || op == 24ULL) {
-                jtgt = work_ptr[1ULL + code_start + imm];
-              }
-              pos = jit_emit_instr(out_ptr, pos, w, jtgt, 0ULL);
-            }
-          }
-        }
+      u64 jtgt = 0ULL;
+      u64 ctgt = 0ULL;
+      if (op == 23ULL || op == 24ULL) {
+        jtgt = work_ptr[m_cap + code_start + imm];
       }
+      if (op == 25ULL) {
+        ctgt = work_ptr[2ULL * m_cap + imm];
+      }
+      pos = jit_emit_instr(out_ptr, pos, w, jtgt, ctgt);
       pc = pc + 1ULL;
-    }
-    if (wrap_mode != 0ULL) {
-      pos = jit_emit_instr(out_ptr, pos, 29ULL, 0ULL, 0ULL);
     }
     word_idx = code_start + code_len;
     fi = fi + 1ULL;
@@ -623,32 +433,69 @@ u64 jit_x64_pass2(const u8 *mod_ptr, u64 total_words, u64 wrap_mode,
 }
 
 u64 jit_x64_emit_lqb0(const u8 *mod_ptr, u64 mod_len, u8 *out_ptr, u64 out_cap,
-                      u64 *work_ptr, u64 work_words) {
-  if (work_words < 1ULL) { return 2ULL; }
-  if (jit_validate_header_mod(mod_ptr, mod_len) == 0ULL) {
-    if (out_cap < 203ULL) { return 2ULL; }
-    u64 p = jit_emit_entry_stub(out_ptr, 0ULL);
-    p = jit_emit_fn_prologue(out_ptr, p, 6ULL, 6ULL);
-    p = jit_emit_instr(out_ptr, p, 29ULL, 0ULL, 0ULL);
-    work_ptr[0] = p;
-    return 0ULL;
-  }
+                      u64 *work_ptr, u64 work_cap_bytes) {
+  u64 work_words = work_cap_bytes >> 3ULL;
   u64 total_words = mod_len >> 3ULL;
-  if (work_words < 1ULL + 2ULL * total_words) { return 2ULL; }
-  u64 w0 = jit_load_le64(mod_ptr, 0ULL);
-  u64 num_fns = w0 >> 32ULL;
-  u64 wrap_mode = 1ULL;
-  if (jit_is_module_ok(mod_ptr, num_fns) != 0ULL) {
-    wrap_mode = 0ULL;
+  u64 st = sfi_materialize_mod(mod_ptr, mod_len, work_ptr, work_words);
+  if (st == 0ULL) {
+    if (work_words >= 4ULL) {
+      work_ptr[0] = 0ULL;
+      work_ptr[1] = 0ULL;
+      work_ptr[2] = 0ULL;
+      work_ptr[3] = 0ULL;
+    }
+    return 3ULL;
   }
-  u64 total_bytes = jit_x64_pass1(mod_ptr, total_words, num_fns, wrap_mode, work_ptr);
-  if (total_bytes >= 1073741824ULL) { return 1ULL; }
-  if (out_cap < total_bytes) { return 2ULL; }
-  u64 emitted = jit_x64_pass2(mod_ptr, total_words, wrap_mode, out_ptr, work_ptr);
-  work_ptr[0] = emitted;
-  return 0ULL;
+  u64 m_cap = 4ULL;
+  u64 req = 9ULL;
+  if (st == 2ULL) {
+    m_cap = 2ULL * total_words;
+    req = 5ULL * total_words;
+  }
+  if (work_words < req) {
+    if (work_words >= 4ULL) {
+      work_ptr[0] = 0ULL;
+      work_ptr[1] = 0ULL;
+      work_ptr[2] = 0ULL;
+      work_ptr[3] = 0ULL;
+    }
+    return 3ULL;
+  }
+  u64 w0 = work_ptr[0];
+  u64 w1 = work_ptr[1];
+  u64 num_fns = w0 >> 32ULL;
+  u64 eff_out_len = w1 & 0xFFFFFFFFULL;
+  u64 eff_max_depth = w1 >> 32ULL;
+  u64 valid = 0ULL;
+  if (st == 2ULL) { valid = 1ULL; }
+  u64 total_bytes = jit_x64_pass1(work_ptr, m_cap, num_fns);
+  u64 rc = 0ULL;
+  if (total_bytes >= 1073741824ULL) {
+    rc = 1ULL;
+  } else {
+    if (out_cap < total_bytes) {
+      rc = 2ULL;
+    } else {
+      u64 emitted = jit_x64_pass2(work_ptr, m_cap, out_ptr);
+      total_bytes = emitted;
+    }
+  }
+  work_ptr[0] = total_bytes;
+  work_ptr[1] = eff_out_len;
+  work_ptr[2] = eff_max_depth;
+  work_ptr[3] = valid;
+  return rc;
 }
 "
+
+/-- Composed 31-function C0 `LQBA -> x86-64` emitter function list (`15` shared `SfiWrapC0` +
+`16` x86-64 backend functions). -/
+@[expose] def emitC0_fns : List Fn :=
+  sfiWrapC0_fns ++ jitX64Backend_fns
+
+/-- Closed 31-function C0 `LQBA -> x86-64` emitter module (`0` externs, `0` exits). -/
+@[expose] def emitC0_module : Module :=
+  { fns := emitC0_fns, externs := [], exits := [] }
 
 end
 

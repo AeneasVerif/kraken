@@ -10,7 +10,8 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.ProofsEnc
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Program
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Spec
-public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsEmit
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0ProofsDriver
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.MemLemmas
 public import LeanQbe.T.Native.Spec
 public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Native.Interp
@@ -41,6 +42,8 @@ namespace LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0
 open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Amd64.AsmV2 LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LeanKernel.Accel
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
+open LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0
 
 public section
 
@@ -53,10 +56,15 @@ public theorem binOpBytesSpec_eq (ins : Instr0) :
     binOpBytesSpec ins = JitX64.binOpX64Bytes ins := by
   rfl
 
+public theorem instrBodyBytesSpec_eq (ins : Instr0) :
+    instrBodyBytesSpec ins = JitX64.instrBodyX64Bytes ins := by
+  cases hk : opKind ins.op <;>
+    simp [instrBodyBytesSpec, JitX64.instrBodyX64Bytes, hk, slotDispBytesSpec_eq, binOpBytesSpec_eq]
+
 public theorem instrBytesSpec_eq (ins : Instr0) :
     instrBytesSpec ins = JitX64.instrX64Bytes ins := by
-  cases hk : opKind ins.op <;>
-    simp [instrBytesSpec, JitX64.instrX64Bytes, hk, slotDispBytesSpec_eq, binOpBytesSpec_eq]
+  simp [instrBytesSpec, JitX64.instrX64Bytes, jitFuelPrefixBytesSpec, JitX64.jitFuelPrefixBytes,
+    instrBodyBytesSpec_eq]
 
 public theorem fnPrologueBytesSpec_eq (fn : FlatFn0) :
     fnPrologueBytesSpec fn = JitX64.fnPrologueBytes fn := rfl
@@ -711,30 +719,39 @@ private theorem encodeJitList_append' {cur cur2 : Nat} {xs ys : List JitX64.JitI
   subst hcur; exact encodeJitList_append xs ys cur bs1 bs2 h1 h2
 
 private theorem encode_lowerEntryStub (m : FlatMod0) :
-    encodeJitList 0 (JitX64.lowerEntryStub m) = .ok (specEntryStubBytes m.maxDepth) := by
+    encodeJitList 0 (JitX64.lowerEntryStub m) = .ok (specEntryStubBytes m.outLen m.maxDepth) := by
   let p0a : List JitX64.JitInstr :=
     [ JitX64.iPush .rbx, JitX64.iPush .rbp, JitX64.iPush .r12
     , JitX64.iPush .r13, JitX64.iPush .r14, JitX64.iPush .r15 ]
   let p0b : List JitX64.JitInstr :=
     [ JitX64.iMovReg64 .rbx .rdx, JitX64.iMovReg64 .rbp .rcx
-    , JitX64.iMovReg64 .r14 .r8, JitX64.iLeaOff64 .r15 .r14 JitX64.jitFrameHdrBytes ]
+    , JitX64.iMovReg64 .r14 .r8, JitX64.iStore64 .r14 .r9 8
+    , JitX64.iLeaOff64 .r15 .r14 JitX64.jitFrameHdrBytes ]
   let pm : List JitX64.JitInstr := [JitX64.iMovImm32 .r12 (m.maxDepth % u32Mod)]
   let p1 : List JitX64.JitInstr :=
     [ JitX64.iMovReg64 .r13 .rsp, JitX64.iMovReg64 .rdx .rbx
     , JitX64.iMovReg64 .rcx .rsi, JitX64.iCmpImm0 .rcx
-    , JitX64.iJccRel .z JitX64.jitAbiInitOff ]
+    , JitX64.iJccRel .z JitX64.jitZeroSetupOff ]
   let p2 : List JitX64.JitInstr :=
     [ JitX64.iLoad8Z .rax .rdi 0, JitX64.iStore8 .rdx .rax 0
     , JitX64.iAddImm64 .rdi 1, JitX64.iAddImm64 .rdx 1
-    , JitX64.iSubImm64 .rcx 1, JitX64.iJmpRel 66 JitX64.jitCopyLoopOff ]
-  let p3 : List JitX64.JitInstr :=
+    , JitX64.iSubImm64 .rcx 1, JitX64.iJmpRel 70 JitX64.jitCopyLoopOff ]
+  let p3a : List JitX64.JitInstr :=
+    [ JitX64.iMovReg64 .rcx .rbp, JitX64.iSubReg64 .rcx .rsi
+    , JitX64.iMovImm32 .rax 0, JitX64.iCmpImm0 .rcx
+    , JitX64.iJccRel .z JitX64.jitAbiInitOff ]
+  let p3b : List JitX64.JitInstr :=
+    [ JitX64.iStore8 .rdx .rax 0, JitX64.iAddImm64 .rdx 1
+    , JitX64.iSubImm64 .rcx 1, JitX64.iJmpRel 106 JitX64.jitZeroLoopOff ]
+  let p4a : List JitX64.JitInstr :=
     [ JitX64.iStoreImm64 .r15 0 0, JitX64.iStore64 .r15 .rsi 8
-    , JitX64.iStore64 .r15 .rsi 16, JitX64.iStore64 .r15 .r9 24
-    , JitX64.iMovReg64 .rax .rsi, JitX64.iAddReg64 .rax .r9 ]
-  let p4 : List JitX64.JitInstr :=
-    [ JitX64.iStore64 .r15 .rax 32, JitX64.iMovReg64 .rdx .rbp
+    , JitX64.iStore64 .r15 .rsi 16 ]
+  let po : List JitX64.JitInstr := [JitX64.iMovImm32 .rax (m.outLen % u32Mod)]
+  let p4b : List JitX64.JitInstr :=
+    [ JitX64.iStore64 .r15 .rax 24, JitX64.iAddReg64 .rax .rsi
+    , JitX64.iStore64 .r15 .rax 32, JitX64.iMovReg64 .rdx .rbp
     , JitX64.iSubReg64 .rdx .rax, JitX64.iStore64 .r15 .rdx 40
-    , JitX64.iCallRel 110 JitX64.jitEntryStubBytes ]
+    , JitX64.iCallRel 152 JitX64.jitEntryStubBytes ]
   let p5 : List JitX64.JitInstr :=
     [ JitX64.iStoreImm64 .r14 0 0, JitX64.iPop .r15, JitX64.iPop .r14
     , JitX64.iPop .r13, JitX64.iPop .r12, JitX64.iPop .rbp, JitX64.iPop .rbx
@@ -745,64 +762,130 @@ private theorem encode_lowerEntryStub (m : FlatMod0) :
   let p6b : List JitX64.JitInstr :=
     [ JitX64.iPop .r15, JitX64.iPop .r14, JitX64.iPop .r13
     , JitX64.iPop .r12, JitX64.iPop .rbp, JitX64.iPop .rbx, JitX64.iRet ]
+  let p7a : List JitX64.JitInstr :=
+    [ JitX64.iStoreImm64 .r14 0 2, JitX64.iMovImm32 .rax 0
+    , JitX64.iMovReg64 .rsp .r13 ]
+  let p7b : List JitX64.JitInstr := p6b
   have h0a : encodeJitList 0 p0a = .ok
       [0x53, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57] :=
     except_bytes_of_beq rfl
   have h0b : encodeJitList 10 p0b = .ok
-      [0x48, 0x89, 0xD3, 0x48, 0x89, 0xCD, 0x4D, 0x89, 0xC6, 0x4D, 0x8D, 0x7E, 0x10] :=
+      [0x48, 0x89, 0xD3, 0x48, 0x89, 0xCD, 0x4D, 0x89, 0xC6,
+       0x4D, 0x89, 0x4E, 0x08, 0x4D, 0x8D, 0x7E, 0x10] :=
     except_bytes_of_beq rfl
-  have hmid : encodeJitList 23 pm =
-      .ok (0x41 :: 0xBC :: u64LeBytes (m.maxDepth % u32Mod) 4) := by
-    have hm := encode_iMovImm32_eq 23 .r12 (m.maxDepth % u32Mod)
+  have hmid : encodeJitList 27 pm =
+      .ok ([0x41, 0xBC] ++ u64LeBytes (m.maxDepth % u32Mod) 4) := by
+    have hm := encode_iMovImm32_eq 27 .r12 (m.maxDepth % u32Mod)
     have hhi : regHi1 .r12 = true := rfl
     have hbc : UInt8.ofNat (0xB8 + (regLo3 Reg64.r12).toNat) = 0xBC := rfl
     have hmod : (m.maxDepth % u32Mod) % u32Mod = m.maxDepth % u32Mod := by
       dsimp only [u32Mod]; exact Nat.mod_mod _ _
     rw [hhi, hbc, hmod] at hm
-    exact encodeJitList_step hm rfl
-  have hs1 : encodeJitList 29 p1 = .ok
+    simpa [List.cons_append] using encodeJitList_last hm
+  have hs1 : encodeJitList 33 p1 = .ok
       [0x49, 0x89, 0xE5, 0x48, 0x89, 0xDA, 0x48, 0x89, 0xF1, 0x48, 0x83, 0xF9, 0x00,
        0x0F, 0x84, 0x17, 0x00, 0x00, 0x00] :=
     except_bytes_of_beq rfl
-  have hs2 : encodeJitList 48 p2 = .ok
+  have hs2 : encodeJitList 52 p2 = .ok
       [0x48, 0x0F, 0xB6, 0x07, 0x88, 0x02, 0x48, 0x83, 0xC7, 0x01,
        0x48, 0x83, 0xC2, 0x01, 0x48, 0x83, 0xE9, 0x01, 0xE9, 0xDF, 0xFF, 0xFF, 0xFF] :=
     except_bytes_of_beq rfl
-  have hs3 : encodeJitList 71 p3 = .ok
+  have hs3a : encodeJitList 75 p3a = .ok
+      [0x48, 0x89, 0xE9, 0x48, 0x29, 0xF1, 0xB8, 0x00, 0x00, 0x00, 0x00,
+       0x48, 0x83, 0xF9, 0x00, 0x0F, 0x84, 0x0F, 0x00, 0x00, 0x00] :=
+    except_bytes_of_beq rfl
+  have hs3b : encodeJitList 96 p3b = .ok
+      [0x88, 0x02, 0x48, 0x83, 0xC2, 0x01, 0x48, 0x83, 0xE9, 0x01,
+       0xE9, 0xE7, 0xFF, 0xFF, 0xFF] :=
+    except_bytes_of_beq rfl
+  have hs4a : encodeJitList 111 p4a = .ok
       [0x49, 0xC7, 0x07, 0x00, 0x00, 0x00, 0x00, 0x49, 0x89, 0x77, 0x08,
-       0x49, 0x89, 0x77, 0x10, 0x4D, 0x89, 0x4F, 0x18, 0x48, 0x89, 0xF0, 0x4C, 0x01, 0xC8] :=
+       0x49, 0x89, 0x77, 0x10] :=
     except_bytes_of_beq rfl
-  have hs4 : encodeJitList 96 p4 = .ok
-      [0x49, 0x89, 0x47, 0x20, 0x48, 0x89, 0xEA, 0x48, 0x29, 0xC2,
-       0x49, 0x89, 0x57, 0x28, 0xE8, 0x2C, 0x00, 0x00, 0x00] :=
+  have hpo : encodeJitList 126 po =
+      .ok ([0xB8] ++ u64LeBytes (m.outLen % u32Mod) 4) := by
+    have ho := encode_iMovImm32_lo_eq 126 .rax (m.outLen % u32Mod) rfl
+    have hb8 : UInt8.ofNat (0xB8 + (regLo3 Reg64.rax).toNat) = 0xB8 := rfl
+    have hmod : (m.outLen % u32Mod) % u32Mod = m.outLen % u32Mod := by
+      dsimp only [u32Mod]; exact Nat.mod_mod _ _
+    rw [hb8, hmod] at ho
+    simpa [List.cons_append] using encodeJitList_last ho
+  have hs4b : encodeJitList 131 p4b = .ok
+      [0x49, 0x89, 0x47, 0x18, 0x48, 0x01, 0xF0, 0x49, 0x89, 0x47, 0x20,
+       0x48, 0x89, 0xEA, 0x48, 0x29, 0xC2, 0x49, 0x89, 0x57, 0x28,
+       0xE8, 0x46, 0x00, 0x00, 0x00] :=
     except_bytes_of_beq rfl
-  have hs5 : encodeJitList 115 p5 = .ok
+  have hs5 : encodeJitList 157 p5 = .ok
       [0x49, 0xC7, 0x06, 0x00, 0x00, 0x00, 0x00, 0x41, 0x5F, 0x41, 0x5E,
        0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3] :=
     except_bytes_of_beq rfl
-  have hs6a : encodeJitList 133 p6a = .ok
+  have hs6a : encodeJitList 175 p6a = .ok
       [0x49, 0xC7, 0x06, 0x01, 0x00, 0x00, 0x00, 0xB8, 0x00, 0x00, 0x00, 0x00,
        0x4C, 0x89, 0xEC] :=
     except_bytes_of_beq rfl
-  have hs6b : encodeJitList 148 p6b = .ok
+  have hs6b : encodeJitList 190 p6b = .ok
       [0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3] :=
     except_bytes_of_beq rfl
-  have hs6 := encodeJitList_append p6a p6b 133 _ _ hs6a hs6b
-  have hs16 := encodeJitList_append p1 _ 29 _ _ hs1
-    (encodeJitList_append p2 _ 48 _ _ hs2
-      (encodeJitList_append p3 _ 71 _ _ hs3
-        (encodeJitList_append p4 _ 96 _ _ hs4
-          (encodeJitList_append p5 _ 115 _ _ hs5 hs6))))
+  have hs7a : encodeJitList 201 p7a = .ok
+      [0x49, 0xC7, 0x06, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x00, 0x00, 0x00, 0x00,
+       0x4C, 0x89, 0xEC] :=
+    except_bytes_of_beq rfl
+  have hs7b : encodeJitList 216 p7b = .ok
+      [0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3] :=
+    except_bytes_of_beq rfl
+  have htail3 := encodeJitList_append p4b _ 131 _ _ hs4b
+    (encodeJitList_append p5 _ 157 _ _ hs5
+      (encodeJitList_append p6a _ 175 _ _ hs6a
+        (encodeJitList_append p6b _ 190 _ _ hs6b
+          (encodeJitList_append p7a p7b 201 _ _ hs7a hs7b))))
+  have hpoTail := encodeJitList_append po _ 126 _ _ hpo
+    (by simpa [List.length_append, u64LeBytes_length] using htail3)
+  have hmid2 := encodeJitList_append p1 _ 33 _ _ hs1
+    (encodeJitList_append p2 _ 52 _ _ hs2
+      (encodeJitList_append p3a _ 75 _ _ hs3a
+        (encodeJitList_append p3b _ 96 _ _ hs3b
+          (encodeJitList_append p4a _ 111 _ _ hs4a hpoTail))))
   have hhead := encodeJitList_append p0a p0b 0 _ _ h0a h0b
-  have htail := encodeJitList_append pm _ 23 _ _ hmid
-    (by simpa [List.length_cons, u64LeBytes_length] using hs16)
-  have hfull := encodeJitList_append (p0a ++ p0b) _ 0 _ _ hhead htail
+  have hpmTail := encodeJitList_append pm _ 27 _ _ hmid
+    (by simpa [List.length_append, u64LeBytes_length] using hmid2)
+  have hfull := encodeJitList_append (p0a ++ p0b) _ 0 _ _ hhead hpmTail
   have hlist : JitX64.lowerEntryStub m =
-      (p0a ++ p0b) ++ (pm ++ (p1 ++ (p2 ++ (p3 ++ (p4 ++ (p5 ++ (p6a ++ p6b))))))) := rfl
+      (p0a ++ p0b) ++ (pm ++ (p1 ++ (p2 ++ (p3a ++ (p3b ++ (p4a ++
+        (po ++ (p4b ++ (p5 ++ (p6a ++ (p6b ++ (p7a ++ p7b)))))))))))) := rfl
+  have hpart1 :
+      ([0x53, 0x55, 0x41, 0x54, 0x41, 0x55, 0x41, 0x56, 0x41, 0x57] ++
+        [0x48, 0x89, 0xD3, 0x48, 0x89, 0xCD, 0x4D, 0x89, 0xC6,
+         0x4D, 0x89, 0x4E, 0x08, 0x4D, 0x8D, 0x7E, 0x10] ++ [0x41, 0xBC]) =
+      specEntryStubPart1 := rfl
+  have hpart2 :
+      ([0x49, 0x89, 0xE5, 0x48, 0x89, 0xDA, 0x48, 0x89, 0xF1, 0x48, 0x83, 0xF9, 0x00,
+        0x0F, 0x84, 0x17, 0x00, 0x00, 0x00] ++
+       [0x48, 0x0F, 0xB6, 0x07, 0x88, 0x02, 0x48, 0x83, 0xC7, 0x01,
+        0x48, 0x83, 0xC2, 0x01, 0x48, 0x83, 0xE9, 0x01, 0xE9, 0xDF, 0xFF, 0xFF, 0xFF] ++
+       [0x48, 0x89, 0xE9, 0x48, 0x29, 0xF1, 0xB8, 0x00, 0x00, 0x00, 0x00,
+        0x48, 0x83, 0xF9, 0x00, 0x0F, 0x84, 0x0F, 0x00, 0x00, 0x00] ++
+       [0x88, 0x02, 0x48, 0x83, 0xC2, 0x01, 0x48, 0x83, 0xE9, 0x01,
+        0xE9, 0xE7, 0xFF, 0xFF, 0xFF] ++
+       [0x49, 0xC7, 0x07, 0x00, 0x00, 0x00, 0x00, 0x49, 0x89, 0x77, 0x08,
+        0x49, 0x89, 0x77, 0x10] ++ [0xB8]) =
+      specEntryStubPart2 := rfl
+  have hpart3 :
+      ([0x49, 0x89, 0x47, 0x18, 0x48, 0x01, 0xF0, 0x49, 0x89, 0x47, 0x20,
+        0x48, 0x89, 0xEA, 0x48, 0x29, 0xC2, 0x49, 0x89, 0x57, 0x28,
+        0xE8, 0x46, 0x00, 0x00, 0x00] ++
+       [0x49, 0xC7, 0x06, 0x00, 0x00, 0x00, 0x00, 0x41, 0x5F, 0x41, 0x5E,
+        0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3] ++
+       [0x49, 0xC7, 0x06, 0x01, 0x00, 0x00, 0x00, 0xB8, 0x00, 0x00, 0x00, 0x00,
+        0x4C, 0x89, 0xEC] ++
+       [0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3] ++
+       [0x49, 0xC7, 0x06, 0x02, 0x00, 0x00, 0x00, 0xB8, 0x00, 0x00, 0x00, 0x00,
+        0x4C, 0x89, 0xEC] ++
+       [0x41, 0x5F, 0x41, 0x5E, 0x41, 0x5D, 0x41, 0x5C, 0x5D, 0x5B, 0xC3]) =
+      specEntryStubPart3 := rfl
   rw [hlist, hfull]
-  unfold specEntryStubBytes u64LeBytes
-  simp only [Except.ok.injEq, List.append_assoc, List.cons_append, List.nil_append]
-  cases u64LeBytes (m.maxDepth % u32Mod) 4 <;> rfl
+  unfold specEntryStubBytes
+  rw [← hpart1, ← hpart2, ← hpart3]
+  simp only [List.append_assoc, List.cons_append, List.nil_append]
 
 private theorem encode_lowerFnPrologue (cur : Nat) (fn : FlatFn0)
     (hle : fn.numArgs ≤ fn.numRegs) (hhi : fn.numRegs < 2 ^ 64)
@@ -1155,19 +1238,35 @@ private theorem fnStartOffSpec_lt_total {m : FlatMod0} {fnIdx : Nat} {fn : FlatF
         simp only [fnStartOffAuxSpec, fnsBytesSpec]; omega
   exact hfAux m.fns jitEntryStubBytesSpec fnIdx fn hf
 
-private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
+private theorem encode_lowerFuelPrefix (cur : Nat)
+    (hcur : cur + jitFuelPrefixBytesSpec ≤ JitX64.jitMaxBytes) :
+    encodeJitList cur JitX64.lowerFuelPrefix = .ok (specFuelPrefixBytes cur) := by
+  have h12 := encodeJitList_raw_beq
+    (xs := [JitX64.iLoad64 .rax .r14 8, JitX64.iCmpImm0 .rax])
+    (bs := u64LeBytes 0x00F8834808468B49 8) cur rfl rfl
+  have h3 := encode_iJccRel_z_eq (curOff := cur + 8) (toOff := JitX64.jitOofOff)
+    (by dsimp only [jitFuelPrefixBytesSpec, JitX64.jitMaxBytes] at *; omega)
+    (by dsimp only [JitX64.jitOofOff, JitX64.jitMaxBytes]; decide)
+  have h45 := encodeJitList_raw_beq
+    (xs := [JitX64.iSubImm64 .rax 1, JitX64.iStore64 .r14 .rax 8])
+    (bs := u64LeBytes 0x0846894901E88348 8) (cur + 14) rfl rfl
+  have hfull := encodeJitList_append' h12 (encodeJitList_step' h3 h45)
+  simpa [JitX64.lowerFuelPrefix, specFuelPrefixBytes, u64LeBytes,
+    List.append_assoc, List.cons_append] using hfull
+
+private theorem encode_lowerInstrBodyAt (m : FlatMod0) (fnIdx cur : Nat)
     (fn : FlatFn0) (ins : Instr0)
     (hf : getFn? m.fns fnIdx = some fn)
     (htot : totalBytesSpec m ≤ JitX64.jitMaxBytes)
-    (hcur : cur + instrBytesSpec ins ≤ totalBytesSpec m)
+    (hcur : cur + instrBodyBytesSpec ins ≤ totalBytesSpec m)
     (hval : instrValidRaw m.fns fn ins = true)
     (hreg : fn.numRegs ≤ maxRegs)
     (himm : opKind ins.op = .checkMem → ins.imm < u32Mod) :
-    encodeJitList cur (JitX64.lowerInstrAt m fnIdx cur ins) =
-      .ok (specInstrBytes cur ins (instrStartOffSpec m fnIdx ins.imm)
+    encodeJitList cur (JitX64.lowerInstrBodyAt m fnIdx cur ins) =
+      .ok (specInstrBodyBytes cur ins (instrStartOffSpec m fnIdx ins.imm)
         (fnStartOffSpec m ins.imm)) := by
-  have hcurMax : cur + instrBytesSpec ins ≤ JitX64.jitMaxBytes := by omega
-  unfold JitX64.lowerInstrAt specInstrBytes
+  have hcurMax : cur + instrBodyBytesSpec ins ≤ JitX64.jitMaxBytes := by omega
+  unfold JitX64.lowerInstrBodyAt specInstrBodyBytes
   cases hk : opKind ins.op <;> dsimp only
   · -- constLo
     have h1 := encode_iMovImm32_lo_eq cur .rax (ins.imm % u32Mod) rfl
@@ -1218,7 +1317,7 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
     simpa [Except.ok.injEq, List.append_assoc] using hfull
   · -- binOp
     have hb : cur + JitX64.binOpX64Bytes ins ≤ JitX64.jitMaxBytes := by
-      simp only [instrBytesSpec, hk, binOpBytesSpec_eq] at hcurMax; exact hcurMax
+      simp only [instrBodyBytesSpec, hk, binOpBytesSpec_eq] at hcurMax; exact hcurMax
     exact encode_lowerBinOp cur ins hb
   · -- load
     have h1 := encode_iLoad64_r15_eq cur .rax ins.src1 rfl
@@ -1277,7 +1376,7 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
         simpa [u64LeBytes, List.append_assoc] using hf
   · -- jmp
     simp only [instrValidRaw, hk, Nat.ble_eq] at hval
-    have h5 : instrBytesSpec ins = 5 := by simp [instrBytesSpec, hk]
+    have h5 : instrBodyBytesSpec ins = 5 := by simp [instrBodyBytesSpec, hk]
     obtain ⟨tgtIns, htgt⟩ := getInstr?_lt_some (by omega : ins.imm < fn.code.length)
     have htgtBd := instrStartOffSpec_lt_total hf htgt htot
     have h1 := encode_iJmpRel_eq (curOff := cur) (fromOff := cur)
@@ -1290,8 +1389,8 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
   · -- jnz
     simp only [instrValidRaw, hk, Bool.and_eq_true, Nat.ble_eq] at hval
     let d1 := slotDispBytesSpec ins.src1
-    have h13 : instrBytesSpec ins = 13 + d1 := by
-      simp [instrBytesSpec, hk, d1]
+    have h13 : instrBodyBytesSpec ins = 13 + d1 := by
+      simp [instrBodyBytesSpec, hk, d1]
     obtain ⟨tgtIns, htgt⟩ := getInstr?_lt_some (by omega : ins.imm < fn.code.length)
     have htgtBd := instrStartOffSpec_lt_total hf htgt htot
     have h1 := encode_iLoad64_r15_eq cur .rax ins.src1 rfl
@@ -1320,8 +1419,8 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
       · cases hval
     have hcalBd := fnStartOffSpec_lt_total hcal
     let d1 := slotDispBytesSpec ins.src1
-    have h78 : instrBytesSpec ins = 78 + d1 + slotDispBytesSpec ins.dst := by
-      simp [instrBytesSpec, hk, d1]
+    have h78 : instrBodyBytesSpec ins = 78 + d1 + slotDispBytesSpec ins.dst := by
+      simp [instrBodyBytesSpec, hk, d1]
     have hsrc2_lt : ins.src2 < 256 := by dsimp only [maxRegs] at hreg; omega
     unfold specCallBytes
     have h1 := encode_iLeaOff64_r15_eq cur .rdi ins.src1 rfl
@@ -1418,7 +1517,7 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
     have hmod : ins.imm % u32Mod = ins.imm := Nat.mod_eq_of_lt himmLt
     rw [hw]
     let d1 := slotDispBytesSpec ins.src1
-    have h29 : instrBytesSpec ins = 29 + d1 := by simp [instrBytesSpec, hk, d1]
+    have h29 : instrBodyBytesSpec ins = 29 + d1 := by simp [instrBodyBytesSpec, hk, d1]
     have h1 := encode_iLoad64_r15_eq cur .rax ins.src1 rfl
     rw [show (regLo3 Reg64.rax).toNat = 0 from rfl] at h1
     have h2 := encode_iMovImm32_lo_eq (cur + (3 + d1)) .rdx ins.imm rfl
@@ -1446,7 +1545,7 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
       show cur + 14 + d1 + 6 + 3 = cur + 23 + d1 by omega]
     cases u64LeBytes ins.imm 4 <;> rfl
   · -- checkDepth
-    have h10 : instrBytesSpec ins = 10 := by simp [instrBytesSpec, hk]
+    have h10 : instrBodyBytesSpec ins = 10 := by simp [instrBodyBytesSpec, hk]
     have h1 : JitX64.encodeJitInstr cur (JitX64.iCmpImm0 .r12) =
         .ok [0x49, 0x83, 0xFC, 0x00] := encodeJitInstr_raw_beq _ rfl
     have h2 := encode_iJccRel_z_eq (curOff := cur + 4) (toOff := JitX64.jitTrapOff)
@@ -1454,15 +1553,38 @@ private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
     have hfull := encodeJitList_step' h1 (encodeJitList_last h2)
     simpa [u64LeBytes, Except.ok.injEq, List.append_assoc] using hfull
   · -- trap
-    have h5 : instrBytesSpec ins = 5 := by simp [instrBytesSpec, hk]
+    have h5 : instrBodyBytesSpec ins = 5 := by simp [instrBodyBytesSpec, hk]
     have h1 := encode_iJmpRel_eq (curOff := cur) (fromOff := cur) (toOff := JitX64.jitTrapOff)
       (by omega) (by dsimp only [JitX64.jitTrapOff, JitX64.jitMaxBytes]; decide)
     simpa [u64LeBytes] using encodeJitList_last h1
   · -- bad
-    have h5 : instrBytesSpec ins = 5 := by simp [instrBytesSpec, hk]
+    have h5 : instrBodyBytesSpec ins = 5 := by simp [instrBodyBytesSpec, hk]
     have h1 := encode_iJmpRel_eq (curOff := cur) (fromOff := cur) (toOff := JitX64.jitTrapOff)
       (by omega) (by dsimp only [JitX64.jitTrapOff, JitX64.jitMaxBytes]; decide)
     simpa [u64LeBytes] using encodeJitList_last h1
+
+private theorem encode_lowerInstrAt (m : FlatMod0) (fnIdx cur : Nat)
+    (fn : FlatFn0) (ins : Instr0)
+    (hf : getFn? m.fns fnIdx = some fn)
+    (htot : totalBytesSpec m ≤ JitX64.jitMaxBytes)
+    (hcur : cur + instrBytesSpec ins ≤ totalBytesSpec m)
+    (hval : instrValidRaw m.fns fn ins = true)
+    (hreg : fn.numRegs ≤ maxRegs)
+    (himm : opKind ins.op = .checkMem → ins.imm < u32Mod) :
+    encodeJitList cur (JitX64.lowerInstrAt m fnIdx cur ins) =
+      .ok (specInstrBytes cur ins (instrStartOffSpec m fnIdx ins.imm)
+        (fnStartOffSpec m ins.imm)) := by
+  have hbdF : cur + jitFuelPrefixBytesSpec ≤ JitX64.jitMaxBytes := by
+    unfold instrBytesSpec at hcur; omega
+  have hbdB : cur + jitFuelPrefixBytesSpec + instrBodyBytesSpec ins ≤ totalBytesSpec m := by
+    unfold instrBytesSpec at hcur; omega
+  have hfp := encode_lowerFuelPrefix cur hbdF
+  have hbody := encode_lowerInstrBodyAt m fnIdx (cur + jitFuelPrefixBytesSpec) fn ins
+    hf htot hbdB hval hreg himm
+  have hfpLen : (specFuelPrefixBytes cur).length = jitFuelPrefixBytesSpec :=
+    specFuelPrefixBytes_length cur
+  unfold JitX64.lowerInstrAt specInstrBytes
+  exact encodeJitList_append' hfp hbody (by rw [hfpLen])
 
 private theorem encode_lowerCodeAux (m : FlatMod0) (fnIdx : Nat) (fn : FlatFn0)
     (hf : getFn? m.fns fnIdx = some fn)
@@ -1592,8 +1714,8 @@ public theorem encode_lowerMod_eq_specLowerModBytes (m : FlatMod0)
           · exact ih hc.2 hmem'
       exact hgo m.fns hfok
     have hstub := encode_lowerEntryStub m
-    have hstubLen : (specEntryStubBytes m.maxDepth).length = jitEntryStubBytesSpec :=
-      specEntryStubBytes_length m.maxDepth
+    have hstubLen : (specEntryStubBytes m.outLen m.maxDepth).length = jitEntryStubBytesSpec :=
+      specEntryStubBytes_length m.outLen m.maxDepth
     have hbdFns : jitEntryStubBytesSpec + fnsBytesSpec m.fns ≤ totalBytesSpec m := by
       unfold totalBytesSpec; omega
     have hfns := encode_lowerFnsAux m htot m.fns 0 jitEntryStubBytesSpec
@@ -1795,87 +1917,104 @@ public theorem specLowerModBytes_eq_jitCompileMod_trapMod0 :
       subst hi; decide)
     (by
       rw [sfiWrap_trapMod0']
-      have h203 : totalBytesSpec trapMod0 = 203 := by decide
-      rw [h203]; decide)
+      have h293 : totalBytesSpec trapMod0 = 293 := by decide
+      rw [h293]; decide)
 
-/-- Top-level `EmitC0Rel` <-> `JitX64.jitCompileLqb0` equivalence theorem covering all 3 cases
-(valid `headerOk = true`, invalid `headerOk = false` -> `trapMod0`, and `decodeMod0 = none` ->
-`trapMod0`). -/
-public theorem emitC0Rel_ok_eq_jitCompileLqb0 {progBs : List UInt8}
-    {outCap workWords : Nat} {outBs outLenWord : List UInt8}
-    (hw1 : 1 ≤ workWords)
-    (hrel : EmitC0Rel progBs outCap workWords emitC0StatusOk outBs outLenWord)
-    (hfit : match decodeMod0 (encodeBytesU8 progBs) with
-      | some _ => progBs.length < maxArenaLen
-      | none => True) :
-    ∃ img : CodeImage,
-      JitX64.jitCompileLqb0 (encodeBytesU8 progBs) = .ok img ∧
-      img.text.data.toList = outBs.take (decodeU64LE outLenWord) ∧
-      img.text.data.toList = specLowerModBytes (targetModOfBytes progBs) := by
-  have hwNotLt : ¬ workWords < 1 := by omega
-  rcases hrel with ⟨-, -, hbody⟩
-  simp only [hwNotLt, ↓reduceIte] at hbody
-  unfold JitX64.jitCompileLqb0 targetModOfBytes
+/-- Stage T2 metadata relation specialized to `JitX64.jitCompileLqb0`. -/
+public abbrev JitEmitMetaRel (progBs : List UInt8) (outCap rc : Nat)
+    (meta_ : JitEmitMeta) (outBs' : List UInt8) : Prop :=
+  JitEmitMetaRelOf JitX64.jitCompileLqb0 progBs outCap rc meta_ outBs'
+
+/-- Total Stage T2 workspace-aware contract specialized to `JitX64.jitCompileLqb0`. -/
+@[expose] public def JitEmitWorkRel (progBs : List UInt8) (outCap workWords rc : Nat)
+    (meta_ : JitEmitMeta) (outBs' : List UInt8) : Prop :=
+  if jitX64EmitWsWords progBs.length ≤ workWords then
+    JitEmitMetaRel progBs outCap rc meta_ outBs'
+  else
+    (rc = emitStatusWorkTooSmall ∧ meta_ = ⟨0, 0, 0, false⟩) ∨
+    JitEmitMetaRel progBs outCap rc meta_ outBs'
+
+/-- Unconditional bridge from zero-ISA `SpecEmitMetaRel` to `JitEmitMetaRelOf JitX64.jitCompileLqb0`
+across all wire inputs (valid modules, invalid headers, and undecodable byte streams). -/
+public theorem jitEmitMetaRel_of_specEmitMetaRel {progBs : List UInt8} {outCap rc : Nat}
+    {meta_ : JitEmitMeta} {outBs' : List UInt8}
+    (h : SpecEmitMetaRel progBs outCap rc meta_ outBs') :
+    JitEmitMetaRel progBs outCap rc meta_ outBs' := by
+  unfold SpecEmitMetaRel at h
+  obtain ⟨hout, hdep, hval, htot, hif⟩ := h
+  unfold JitEmitMetaRel JitEmitMetaRelOf
+  refine ⟨hout, hdep, hval, ?_⟩
+  unfold JitX64.jitCompileLqb0
   cases hdec : decodeMod0 (encodeBytesU8 progBs) with
   | none =>
-    rw [hdec] at hbody
-    dsimp only at hbody
-    split at hbody
-    · exact absurd hbody (by decide)
-    · obtain ⟨-, hlen, htake⟩ := hbody
-      obtain ⟨bs, hcomp, hdat⟩ := specLowerModBytes_eq_jitCompileMod_trapMod0
-      refine ⟨{ arch := .x86_64, text := bs, entries := [("lqb0_jit_entry", 0)] },
-        hcomp, ?_, hdat⟩
-      rw [hlen, htake, hdat]
+    dsimp only
+    simp only [emitMod, hdec] at htot hif
+    obtain ⟨bs, hcomp, hdat⟩ := specLowerModBytes_eq_jitCompileMod_trapMod0
+    rw [hcomp]; dsimp only
+    have hsz : bs.size = totalBytesSpec trapMod0 := by
+      have : bs.size = bs.data.toList.length := by rw [Array.length_toList]; rfl
+      rw [this, hdat, specLowerModBytes_length]
+    have hlt : totalBytesSpec trapMod0 < jitMaxBytesSpec := by decide
+    rw [ite_eq_left hlt] at hif
+    refine ⟨htot.trans hsz.symm, ?_⟩
+    by_cases hcap : bs.size ≤ outCap
+    · rw [ite_eq_left hcap]
+      rw [ite_eq_left (hsz ▸ hcap)] at hif
+      obtain ⟨hrc, htake⟩ := hif
+      refine ⟨hrc, ?_⟩
+      rw [byteArray_toList_eq_data_toList, hdat, hsz, ← specLowerModBytes_length]
+      exact htake
+    · rw [ite_eq_right hcap]
+      rw [ite_eq_right (fun hh => hcap (hsz ▸ hh))] at hif
+      exact hif
   | some p =>
-    rw [hdec] at hbody hfit
-    dsimp only at hbody hfit
-    by_cases hhdr : headerOk p = true
-    · have hcond : (progBs.length < maxArenaLen && headerOk p) = true := by
-        simp [hfit, hhdr]
-      simp only [hcond, ↓reduceIte] at hbody
-      split at hbody
-      · exact absurd hbody (by decide)
-      · split at hbody
-        · exact absurd hbody (by decide)
-        · split at hbody
-          · exact absurd hbody (by decide)
-          · rename_i hnotSmall hnotLarge _
-            obtain ⟨-, hlen, htake⟩ := hbody
-            dsimp only [targetModOfBytes] at hnotLarge hlen htake
-            rw [hdec] at hnotLarge hlen htake
-            have htotLt : totalBytesSpec (sfiWrap p) < JitX64.jitMaxBytes := by
-              dsimp only [jitMaxBytesSpec, JitX64.jitMaxBytes] at hnotLarge ⊢; omega
-            obtain ⟨bs, hcomp, hdat⟩ :=
-              specLowerModBytes_eq_jitCompileMod (decodeMod0_imm_lt hdec) htotLt
-            refine ⟨{ arch := .x86_64, text := bs, entries := [("lqb0_jit_entry", 0)] },
-              hcomp, ?_, hdat⟩
-            rw [hlen, hdat]
-            exact htake.symm
-    · have hbh : headerOk p = false := by cases hx : headerOk p <;> simp_all
-      have hcond : (progBs.length < maxArenaLen && headerOk p) = false := by
-        simp [hbh]
-      simp only [hcond, Bool.false_eq_true, ↓reduceIte] at hbody
-      split at hbody
-      · exact absurd hbody (by decide)
-      · obtain ⟨-, hlen, htake⟩ := hbody
-        have hwrap : sfiWrap p = trapMod0 := by
-          unfold sfiWrap
-          have hnm : moduleOkBool p = false := by
-            by_cases hm : moduleOkBool p = true
-            · unfold moduleOkBool at hm; rw [Bool.and_eq_true] at hm; exact absurd hm.1 hhdr
-            · cases hx : moduleOkBool p <;> simp_all
-          simp [hnm, hbh]
-        obtain ⟨bs, hcomp, hdat⟩ := specLowerModBytes_eq_jitCompileMod_trapMod0
-        refine ⟨{ arch := .x86_64, text := bs, entries := [("lqb0_jit_entry", 0)] },
-          ?_, ?_, ?_⟩
-        · dsimp only
-          unfold JitX64.jitCompileMod at hcomp ⊢
-          rw [hwrap]; exact hcomp
-        · rw [hlen, htake, hdat]
-        · dsimp only; rw [hwrap, hdat]
+    dsimp only
+    simp only [emitMod, hdec] at htot hif
+    by_cases hlt : totalBytesSpec (sfiWrap p) < jitMaxBytesSpec
+    · have hlt' : totalBytesSpec (sfiWrap p) < JitX64.jitMaxBytes := by
+        dsimp only [jitMaxBytesSpec, JitX64.jitMaxBytes] at hlt ⊢; exact hlt
+      obtain ⟨bs, hcomp, hdat⟩ :=
+        specLowerModBytes_eq_jitCompileMod (decodeMod0_imm_lt hdec) hlt'
+      rw [hcomp]; dsimp only
+      have hsz : bs.size = totalBytesSpec (sfiWrap p) := by
+        have : bs.size = bs.data.toList.length := by rw [Array.length_toList]; rfl
+        rw [this, hdat, specLowerModBytes_length]
+      rw [ite_eq_left hlt] at hif
+      refine ⟨htot.trans hsz.symm, ?_⟩
+      by_cases hcap : bs.size ≤ outCap
+      · rw [ite_eq_left hcap]
+        rw [ite_eq_left (hsz ▸ hcap)] at hif
+        obtain ⟨hrc, htake⟩ := hif
+        refine ⟨hrc, ?_⟩
+        rw [byteArray_toList_eq_data_toList, hdat, hsz, ← specLowerModBytes_length]
+        exact htake
+      · rw [ite_eq_right hcap]
+        rw [ite_eq_right (fun hh => hcap (hsz ▸ hh))] at hif
+        exact hif
+    · rw [ite_eq_right hlt] at hif
+      have hge : ¬ JitX64.totalX64Bytes (sfiWrap p) < JitX64.jitMaxBytes := by
+        rw [← totalBytesSpec_eq]; dsimp only [jitMaxBytesSpec, JitX64.jitMaxBytes] at hlt ⊢; omega
+      unfold JitX64.jitCompileMod
+      simp only [hge, ↓reduceIte]
+      exact hif
 
-/-! ## 5. Arch-Free `QbeUnit`, `QbeCallSpec`, & `NativeProc` (`<= std3`) -/
+public theorem jitEmitWorkRel_of_specEmitWorkRel {progBs : List UInt8}
+    {outCap workWords rc : Nat} {meta_ : JitEmitMeta} {outBs' : List UInt8}
+    (h : SpecEmitWorkRel progBs outCap workWords rc meta_ outBs') :
+    JitEmitWorkRel progBs outCap workWords rc meta_ outBs' := by
+  unfold SpecEmitWorkRel at h
+  unfold JitEmitWorkRel
+  split at h
+  · rename_i hws
+    rw [ite_eq_left hws]
+    exact jitEmitMetaRel_of_specEmitMetaRel h
+  · rename_i hws
+    rw [ite_eq_right hws]
+    rcases h with h1 | h2
+    · exact Or.inl h1
+    · exact Or.inr (jitEmitMetaRel_of_specEmitMetaRel h2)
+
+/-! ## 5. Unified 6-Arg Stage T2 `QbeUnit`, `QbeCallSpec`, `NativeProc`, & QBE Runners -/
 
 @[expose] public def emitC0Unit : QbeUnit where
   mod := emitC0_module
@@ -1897,38 +2036,45 @@ private theorem maxNativeArenaBytes_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := b
   unfold maxNativeArenaBytes
   exact Nat.pow_lt_pow_right (by decide : 1 < 2) (by decide : 40 < 64)
 
-/-- 6-argument C ABI for `jit_x64_emit_lqb0(mod_ptr, mod_len, out_ptr, out_cap, work_ptr,
-work_words)`: reads back `outCap` code bytes from scratch `0` and the 8-byte emitted length word
-`work_ptr[0]` from scratch `1`. -/
+/-- Unified 6-arg Stage T2 C ABI for
+`jit_x64_emit_lqb0(mod_ptr, mod_len, out_ptr, out_cap, work_ptr, work_cap_bytes) -> status`:
+reads back `outCap` code bytes from scratch `0` and 32-byte 4-word `JitEmitMeta` from
+`work_ptr[0..3]` (scratch `1`). -/
 @[expose] public def emitC0ExecAbi (outCap workWords : Nat) : NativeAbi :=
   NativeAbi.ofArgs
-    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .scratchPtr 1, .imm (UInt64.ofNat workWords)]
+    #[.ptr 0, .len 0, .scratchPtr 0, .scratchLen 0, .scratchPtr 1, .scratchLen 1]
     #[outCap, 8 * workWords]
-    #[(0, outCap), (1, 8)]
+    #[(0, outCap), (1, 32)]
 
-/-- Decidable input domain for `jit_x64_emit_lqb0` with non-empty workspace (`workWords ≥ 1`). -/
+/-- Purely structural decidable input domain (`4 ≤ workWords` for the 32B `JitEmitMeta` readback;
+undersized workspaces cleanly return `status = 3`). -/
 @[expose] public def emitC0ExecDom (outCap workWords : Nat) : NativeDom :=
   fun ins =>
     nativeArenaDom (emitC0ExecAbi outCap workWords) maxNativeArenaBytes ins &&
-      decide (1 ≤ workWords)
+      decide (ins[0]!.length < maxArenaLen) &&
+      decide (4 ≤ workWords)
 
-/-- Arch-free postcondition for `jit_x64_emit_lqb0`: both read-back scratch buffers satisfy
-`EmitC0Rel` against `specLowerModBytes (targetModOfBytes ins[0]!)`. -/
+/-- Stage T2 postcondition: reads back `outs[0]` (`outCap` bytes) and `outs[1]` (`32`-byte 4-word
+`JitEmitMeta`), satisfying `JitEmitWorkRel`. -/
 @[expose] public def emitC0ExecPost (outCap workWords : Nat) : NativePost :=
   fun ins obs =>
     obs.outs.size = 2 ∧
-    EmitC0Rel ins[0]! outCap workWords obs.rc obs.outs[0]! obs.outs[1]!
+    obs.outs[0]!.length = outCap ∧
+    obs.outs[1]!.length = 32 ∧
+    JitEmitWorkRel ins[0]! outCap workWords obs.rc.toNat
+      (decodeJitEmitMeta obs.outs[1]!) obs.outs[0]!
 
 public theorem emitC0ExecDom_of_len {progBs : List UInt8} {outCap workWords : Nat}
-    (hw1 : 1 ≤ workWords)
-    (hfit : progBs.length + (outCap + 8 * workWords) ≤ maxNativeArenaBytes) :
+    (hlen : progBs.length < maxArenaLen) (hw4 : 4 ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes) :
     emitC0ExecDom outCap workWords #[progBs] = true := by
   simp only [emitC0ExecDom, nativeArenaDom, NativeAbi.guardDom,
     Bool.and_eq_true, decide_eq_true_eq]
-  refine ⟨⟨?_, ?_⟩, hw1⟩
-  · simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, emitC0ExecAbi, NativeAbi.ofArgs]
+  refine ⟨⟨⟨?_, ?_⟩, hlen⟩, hw4⟩
+  · simp [NativeAbi.wellFormed, NativeAbi.outsWellFormed, emitC0ExecAbi, NativeAbi.ofArgs]; omega
+  · simp only [emitC0ExecAbi, NativeAbi.ofArgs, List.toList_toArray,
+      List.map_cons, List.map_nil, List.sum_cons, List.sum_nil]
     omega
-  · simp [emitC0ExecAbi, NativeAbi.ofArgs]; exact hfit
 
 private theorem list_head_le_sum {xs : List (List UInt8)} (h : 1 ≤ xs.length) :
     (xs[0]'(by omega)).length ≤ (xs.map List.length).sum := by
@@ -1936,51 +2082,107 @@ private theorem list_head_le_sum {xs : List (List UInt8)} (h : 1 ≤ xs.length) 
   · simp at h
   · simp [Nat.le_add_right]
 
-private theorem toBytes_nat_eq_u64LeBytes : ∀ (k n : Nat),
-    Int.toBytes k (n : Int) = u64LeBytes n k
-  | 0, _ => rfl
-  | k + 1, n => by
-    unfold Int.toBytes u64LeBytes
-    simp only [List.cons.injEq]
-    constructor
-    · apply UInt8.eq_of_toBitVec_eq; apply BitVec.eq_of_toNat_eq
-      simp only [Int.take]
-      have h256 : (n : Int) % 2 ^ 8 = ((n % 256 : Nat) : Int) := by omega
-      rw [h256]
-      simp; omega
-    · have hd : (n : Int) / 256 = ((n / 256 : Nat) : Int) := by omega
-      rw [hd]
-      exact toBytes_nat_eq_u64LeBytes k (n / 256)
+private theorem bytes64_replicate_zero' (n : Nat) :
+    bytes64 (List.replicate n (0#64)) = List.replicate (8 * n) (0 : UInt8) := by
+  induction n with
+  | zero => rfl
+  | succ n ih =>
+    rw [List.replicate_succ, show 8 * (n + 1) = 8 + 8 * n by omega,
+      ← List.replicate_append_replicate, ← ih]
+    rfl
 
-private theorem toBytes_8_eq_u64LeBytes (v : BitVec 64) :
-    Int.toBytes 8 v.toInt = u64LeBytes v.toNat 8 := by
-  have heq : Int.toBytes 8 v.toInt = Int.toBytes 8 (v.toNat : Int) := by
-    rw [← Int.toBytes_emod, ← Int.toBytes_emod (x := (v.toNat : Int))]
-    congr 1
-    have h64 : (2 : Int) ^ (8 * 8) = (2 : Int) ^ 64 := rfl
-    rw [BitVec.toInt_eq_msb_cond]
-    cases v.msb
-    · simp only [Bool.false_eq_true, ↓reduceIte]
-    · simp only [↓reduceIte, Int.natCast_pow, Int.cast_ofNat_Int]
-      rw [h64]
-      exact Int.sub_emod_right _ _
-  rw [heq, toBytes_nat_eq_u64LeBytes]
+private theorem array64_of_zero_bytes' {p : BitVec 64} {n : Nat} (h : 8 * n ≤ 2 ^ 64)
+    (m : Mem 64) (hm : Eq ((List.replicate (8 * n) (0 : UInt8)).At p) m) :
+    array64 p (List.replicate n (0#64)) m := by
+  rw [← hm, ← bytes64_replicate_zero']
+  exact array64_bytes p _ (by simpa using h)
 
-public theorem emitC0Exec_callSpec (outCap workWords : Nat) (hw1 : 1 ≤ workWords) :
+private theorem array64_imp_bytes' (a : BitVec 64) (xs : List (BitVec 64))
+    (h : 8 * xs.length ≤ 2 ^ 64) {m : Mem 64} (hm : array64 a xs m) :
+    m = (bytes64 xs).At a := by
+  induction xs generalizing a m with
+  | nil =>
+    rw [array64_nil, emp_iff] at hm
+    exact hm.trans (list_At_nil_eq_empty a).symm
+  | cons x xs ih =>
+    rw [array64_cons] at hm
+    obtain ⟨m1, m2, rfl, _, rfl, hm2⟩ := sep_iff.mp hm
+    have hm2' := ih (a + 8) (by simp at h; omega) hm2
+    have hl : (Int.toBytes 8 x.toInt).length + (bytes64 xs).length ≤ 2 ^ 64 := by
+      simp only [Int.toBytes_length, bytes64_length]; simp at h; omega
+    rw [hm2']
+    have hEq := List.At_append (Int.toBytes 8 x.toInt) (bytes64 xs) a hl
+    rw [Int.toBytes_length] at hEq
+    exact hEq.symm
+
+private theorem loadBytes32_array64' {p : BitVec 64} {ws : List (BitVec 64)} {R : Mem 64 → Prop}
+    {m : Mem 64} (h4 : 4 ≤ ws.length) (hm : (array64 p ws ⋆ R) m) :
+    ∃ metaBs : List UInt8,
+      metaBs.length = 32 ∧
+      m.loadBytes p 32 = some metaBs ∧
+      decodeJitEmitMeta metaBs = metaOfWords ws := by
+  match ws, h4 with
+  | w0 :: w1 :: w2 :: w3 :: rest, _ =>
+    have hsplit : array64 p (w0 :: w1 :: w2 :: w3 :: rest) =
+        (array64 p [w0, w1, w2, w3] ⋆ array64 (p + BitVec.ofNat 64 (8 * 4)) rest) :=
+      array64_append (xs := [w0, w1, w2, w3]) (ys := rest) p
+    rw [hsplit] at hm
+    have hm0 : (array64 p [w0, w1, w2, w3] ⋆
+        (array64 (p + BitVec.ofNat 64 (8 * 4)) rest ⋆ R)) m := sep_ac hm
+    have hm1 : (Eq ((bytes64 [w0, w1, w2, w3]).At p) ⋆
+        (array64 (p + BitVec.ofNat 64 (8 * 4)) rest ⋆ R)) m :=
+      sep_mono (fun _ h => (array64_imp_bytes' p [w0, w1, w2, w3] (by simp) h).symm) hm0
+    have hlen32 : (bytes64 [w0, w1, w2, w3]).length = 32 := by
+      simp [bytes64, Int.toBytes_length]
+    have hload : m.loadBytes p 32 = some (bytes64 [w0, w1, w2, w3]) := by
+      rw [← hlen32]
+      exact loadBytes_sep_At (by omega) hm1
+    refine ⟨bytes64 [w0, w1, w2, w3], hlen32, hload, ?_⟩
+    have hl0 : (Int.toBytes 8 w0.toInt).length = 8 := Int.toBytes_length 8 _
+    have hl1 : (Int.toBytes 8 w1.toInt).length = 8 := Int.toBytes_length 8 _
+    have hl2 : (Int.toBytes 8 w2.toInt).length = 8 := Int.toBytes_length 8 _
+    have hl3 : (Int.toBytes 8 w3.toInt).length = 8 := Int.toBytes_length 8 _
+    have hb : bytes64 [w0, w1, w2, w3] =
+        Int.toBytes 8 w0.toInt ++
+          (Int.toBytes 8 w1.toInt ++
+            (Int.toBytes 8 w2.toInt ++ Int.toBytes 8 w3.toInt)) := by
+      simp [bytes64]
+    have ht0 : (bytes64 [w0, w1, w2, w3]).take 8 = Int.toBytes 8 w0.toInt := by
+      rw [hb, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    have ht1 : ((bytes64 [w0, w1, w2, w3]).drop 8).take 8 = Int.toBytes 8 w1.toInt := by
+      rw [hb, List.drop_append_of_le_length (by omega),
+        List.drop_eq_nil_of_le (by omega), List.nil_append,
+        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    have ht2 : ((bytes64 [w0, w1, w2, w3]).drop 16).take 8 = Int.toBytes 8 w2.toInt := by
+      rw [hb, ← List.append_assoc,
+        List.drop_append_of_le_length (by simp [hl0, hl1]),
+        List.drop_eq_nil_of_le (by simp [hl0, hl1]), List.nil_append,
+        List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+    have ht3 : ((bytes64 [w0, w1, w2, w3]).drop 24).take 8 = Int.toBytes 8 w3.toInt := by
+      rw [hb, ← List.append_assoc, ← List.append_assoc,
+        List.drop_append_of_le_length (by simp [hl0, hl1, hl2]),
+        List.drop_eq_nil_of_le (by simp [hl0, hl1, hl2]), List.nil_append,
+        List.take_of_length_le (by omega)]
+    unfold decodeJitEmitMeta metaOfWords
+    rw [ht0, ht1, ht2, ht3,
+      decodeU64LE_toBytes8, decodeU64LE_toBytes8, decodeU64LE_toBytes8, decodeU64LE_toBytes8]
+    rfl
+
+public theorem emitC0Exec_callSpec (outCap workWords : Nat) (hw4 : 4 ≤ workWords) :
     QbeCallSpec emitC0Unit "jit_x64_emit_lqb0" (emitC0ExecAbi outCap workWords)
       (emitC0ExecDom outCap workWords) (emitC0ExecPost outCap workWords) := by
   refine ⟨jit_x64_emit_lqb0_body,
-    by simp [emitC0Unit, emitC0_module, emitC0_fns, jit_x64_emit_lqb0, nativeSig,
-      emitC0ExecAbi, NativeAbi.ofArgs],
-    by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed, emitC0ExecAbi,
-        NativeAbi.ofArgs]
-       omega,
+    by simp [emitC0Unit, emitC0_module, emitC0_fns, sfiWrapC0_fns, jitX64Backend_fns,
+      jit_x64_emit_lqb0, nativeSig, emitC0ExecAbi, NativeAbi.ofArgs],
+    by simp [NativeAbi.scratchWellFormed, NativeAbi.outsWellFormed,
+      emitC0ExecAbi, NativeAbi.ofArgs]; omega,
     fun ins hdom => by
-      simp only [emitC0ExecDom, Bool.and_eq_true] at hdom; exact hdom.1, ?_⟩
+      simp only [emitC0ExecDom, Bool.and_eq_true] at hdom
+      exact hdom.1.1, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ _ m hm
   have hmaxLt := maxNativeArenaBytes_lt_pow64
   simp only [emitC0ExecDom, Bool.and_eq_true, decide_eq_true_eq] at hdom
-  obtain ⟨harenaDom, _⟩ := hdom
+  obtain ⟨⟨harenaDom, hlenLt⟩, _⟩ := hdom
   have hsum : (ins.toList.map List.length).sum + (outCap + 8 * workWords) ≤
       maxNativeArenaBytes := by
     have hx := of_decide_eq_true (NativeAbi.extra_of_guardDom harenaDom)
@@ -1994,122 +2196,120 @@ public theorem emitC0Exec_callSpec (outCap workWords : Nat) (hw1 : 1 ≤ workWor
     simpa [emitC0ExecAbi, NativeAbi.ofArgs] using hscrLen
   rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
   · simp at hinLen; omega
-  · rcases scrBufs with _ | ⟨⟨pOut, s0⟩, _ | ⟨⟨pWork, sw0⟩, _ | _⟩⟩
-    · simp at hscr2
-    · simp at hscr2
-    · have hb0 : b0 = ins[0] := hinEq 0 (by omega)
-      have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
-      have hs0 : s0 = List.replicate outCap 0 :=
-        hscrEq 0 (by simp [emitC0ExecAbi, NativeAbi.ofArgs])
-      have hsw0 : sw0 = List.replicate (8 * workWords) 0 :=
-        hscrEq 1 (by simp [emitC0ExecAbi, NativeAbi.ofArgs])
-      have hs0Len : s0.length = outCap := by rw [hs0, List.length_replicate]
-      have hsw0Len : sw0.length = 8 * workWords := by rw [hsw0, List.length_replicate]
-      have hb0Bd : b0.length ≤ (ins.toList.map List.length).sum := by
-        rw [hb0]; change (ins.toList[0]'(by simp; omega)).length ≤ _
-        exact list_head_le_sum (by simp; omega)
-      have hb0Lt : b0.length < 2 ^ 64 := by omega
-      have houtLt : s0.length < 2 ^ 64 := by rw [hs0Len]; omega
-      have hww8Lt : 8 * workWords < 2 ^ 64 := by omega
-      obtain ⟨workWs, hworkLen, hworkArr⟩ := region_to_array64 workWords (by omega)
-        ⟨sw0, hsw0Len, rfl⟩
-      have hmWork : (Eq (sw0.At pWork) ⋆
-          (Eq (b0.At p0) ⋆ Eq (s0.At pOut) ⋆ arenaMem inRest)) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
-      have hmArr : (Eq (b0.At p0) ⋆ Eq (s0.At pOut) ⋆ array64 pWork workWs ⋆
-          arenaMem inRest) m := by
-        have hm1 : (array64 pWork workWs ⋆
-            (Eq (b0.At p0) ⋆ Eq (s0.At pOut) ⋆ arenaMem inRest)) m :=
-          sep_mono (fun mSub hmSub => by subst hmSub; exact hworkArr) hmWork
-        exact sep_ac hm1
-      have hwwMod : (UInt64.ofNat workWords).toNat = workWords := by
-        rw [UInt64.toNat_ofNat', Nat.mod_eq_of_lt (by change workWords < 2 ^ 64; omega)]
-      have hl0 : (BitVec.ofNat 64 b0.length).toNat = b0.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hb0Lt]
-      have hl1 : (BitVec.ofNat 64 outCap).toNat = outCap := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      simp only [emitC0Unit, nativeArgs, evalNativeArg, emitC0ExecAbi, NativeAbi.ofArgs,
-        List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, hs0Len]
-      refine jit_x64_emit_lqb0_wp emitC0Env
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_validate_header_mod", _, _, jitValidateHeaderModSpec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_emit_entry_stub", _, _, jitEmitEntryStubSpec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_emit_fn_prologue", _, _, jitEmitFnPrologueSpec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_emit_instr", _, _, jitEmitInstrSpec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_load_le64", _, _, jitLoadLe64Spec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_is_module_ok", _, _, jitIsModuleOkSpec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_x64_pass1", _, _, jitX64Pass1Spec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        (fun _ _ _ _ h => Env.ofTable_of_mem
-          (e := ⟨"jit_x64_pass2", _, _, jitX64Pass2Spec, true⟩)
-          (by simp [emitC0Specs]) emitC0Specs_nodup h)
-        _ m _ _
-        ⟨b0, s0, workWs, arenaMem inRest, hl0.symm, by rw [hl1, hs0Len],
-          by simp [hworkLen, hwwMod], hb0Lt, houtLt, by rw [hworkLen]; exact hww8Lt, hmArr, ?_⟩
-      intro rc outBs' workWs' m' hww' hrel hm'
-      have hrel' : EmitC0Rel b0 outCap workWords rc outBs'
-          (u64LeBytes (workWs'[0]?.getD 0#64).toNat 8) := by
-        simpa [hl1, hwwMod] using hrel
-      have houtLen' : outBs'.length = outCap := hrel'.1
-      have hmOut0 : (Eq (outBs'.At pOut) ⋆
-          (Eq (b0.At p0) ⋆ array64 pWork workWs' ⋆ arenaMem inRest)) m' := sep_ac hm'
-      have hload0 : m'.loadBytes pOut outCap = some outBs' := by
-        rw [← houtLen']
-        exact loadBytes_sep_At (by rw [houtLen']; omega : outBs'.length ≤ 2 ^ 64) hmOut0
-      rcases workWs' with _ | ⟨w0, wRest⟩
-      · rw [hworkLen] at hww'; simp at hww'; omega
-      · have hmW0 : (array64 pWork (w0 :: wRest) ⋆
-            (Eq (b0.At p0) ⋆ Eq (outBs'.At pOut) ⋆ arenaMem inRest)) m' := sep_ac hm'
-        rw [array64_cons, sep_assoc] at hmW0
-        have hmCell : (Eq ((Int.toBytes 8 w0.toInt).At pWork) ⋆
-            (array64 (pWork + 8) wRest ⋆
-              (Eq (b0.At p0) ⋆ Eq (outBs'.At pOut) ⋆ arenaMem inRest))) m' := hmW0
-        have hlenC : (Int.toBytes 8 w0.toInt).length = 8 := by simp
-        have hload1 : m'.loadBytes pWork 8 = some (u64LeBytes w0.toNat 8) := by
-          rw [← toBytes_8_eq_u64LeBytes w0, ← hlenC]
-          exact loadBytes_sep_At (by omega : (Int.toBytes 8 w0.toInt).length ≤ 2 ^ 64) hmCell
-        have hro : ArenaReadsOuts m' [(pOut, s0), (pWork, sw0)] #[(0, outCap), (1, 8)]
-            #[outBs', u64LeBytes w0.toNat 8] :=
-          ⟨rfl, fun k hk => by
-            match k with
-            | 0 => simpa [List.getD] using hload0
-            | 1 => simpa [List.getD] using hload1
-            | k + 2 => simp at hk; omega⟩
-        refine ⟨#[outBs', u64LeBytes w0.toNat 8], hro, ?_⟩
-        dsimp only [emitC0ExecPost]
-        rw [hi0]
-        exact ⟨rfl, by simpa using hrel'⟩
-    · simp at hscr2
+  rcases scrBufs with _ | ⟨⟨po, out0⟩, _ | ⟨⟨pw, ws0⟩, scrRest⟩⟩
+  · simp at hscr2
+  · simp at hscr2
+  have hrest : scrRest = [] := by simpa using hscr2
+  subst hrest
+  have hb0 : b0 = ins[0] := hinEq 0 (by omega)
+  have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
+  have hout0 : out0 = List.replicate outCap 0 :=
+    hscrEq 0 (by simp [emitC0ExecAbi, NativeAbi.ofArgs])
+  have hws0 : ws0 = List.replicate (8 * workWords) 0 :=
+    hscrEq 1 (by simp [emitC0ExecAbi, NativeAbi.ofArgs])
+  have hb0le : b0.length ≤ (ins.toList.map List.length).sum := by
+    rw [hb0]
+    change (ins.toList[0]'(by simp; omega)).length ≤ _
+    exact list_head_le_sum (xs := ins.toList) (by simp; omega)
+  have hlen0 : b0.length = (BitVec.ofNat 64 b0.length).toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hcap : (BitVec.ofNat 64 out0.length).toNat = outCap := by
+    rw [hout0, List.length_replicate, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hwcap : (BitVec.ofNat 64 ws0.length).toNat = 8 * workWords := by
+    rw [hws0, List.length_replicate, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  have hm' : (Eq (b0.At p0) ⋆ Eq (out0.At po) ⋆
+      array64 pw (List.replicate workWords (0#64)) ⋆ arenaMem inRest) m := by
+    dsimp only [arenaMem] at hm
+    rw [sep_emp] at hm
+    have hm2 : (Eq (ws0.At pw) ⋆ (Eq (b0.At p0) ⋆ Eq (out0.At po) ⋆ arenaMem inRest)) m :=
+      sep_ac hm
+    rw [hws0] at hm2
+    have hm3 := sep_mono (array64_of_zero_bytes' (p := pw) (n := workWords) (by omega)) hm2
+    exact sep_ac hm3
+  simp only [emitC0Unit, nativeArgs, evalNativeArg, emitC0ExecAbi, NativeAbi.ofArgs,
+    List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
+  refine jit_x64_emit_lqb0_wp emitC0Env emitC0Env_has_materialize_mod
+    emitC0Env_has_pass1 emitC0Env_has_pass2 _ m _ _
+    ⟨b0, out0, List.replicate workWords (0#64), arenaMem inRest, hlen0, by rwa [← hi0],
+      hcap.symm ▸ (by rw [hout0, List.length_replicate]),
+      by rw [hout0, List.length_replicate]; omega,
+      by simp [hw4], by simp [hwcap], by simp; omega, hm', ?_⟩
+  intro rc outBs' ws' m' hlenOut hlenWs hrel hmOut
+  have hol : outBs'.length = outCap := by rw [hlenOut, hout0, List.length_replicate]
+  have hwl : ws'.length = workWords := by simpa using hlenWs
+  have hmOutFirst : (Eq (outBs'.At po) ⋆
+      (Eq (b0.At p0) ⋆ array64 pw ws' ⋆ arenaMem inRest)) m' := sep_ac hmOut
+  have hload0 : m'.loadBytes po outCap = some outBs' := by
+    rw [← hol]
+    exact loadBytes_sep_At (by rw [hol]; omega) hmOutFirst
+  have hmWsFirst : (array64 pw ws' ⋆
+      (Eq (b0.At p0) ⋆ Eq (outBs'.At po) ⋆ arenaMem inRest)) m' := sep_ac hmOut
+  obtain ⟨metaBs, hmetaLen, hload1, hmetaDec⟩ :=
+    loadBytes32_array64' (by omega : 4 ≤ ws'.length) hmWsFirst
+  have hro : ArenaReadsOuts m' [(po, out0), (pw, ws0)]
+      #[(0, outCap), (1, 32)] #[outBs', metaBs] := by
+    refine ⟨rfl, fun k hk => ?_⟩
+    match k with
+    | 0 => simpa [List.getD] using hload0
+    | 1 => simpa [List.getD] using hload1
+    | k + 2 => have : k + 2 < 2 := hk; omega
+  refine ⟨#[outBs', metaBs], hro, ?_⟩
+  dsimp only [emitC0ExecPost]
+  rw [hi0]
+  change #[outBs', metaBs].size = 2 ∧ outBs'.length = outCap ∧ metaBs.length = 32 ∧
+    JitEmitWorkRel b0 outCap workWords rc.toNat (decodeJitEmitMeta metaBs) outBs'
+  rw [hmetaDec]
+  refine ⟨rfl, hol, hmetaLen, ?_⟩
+  exact jitEmitWorkRel_of_specEmitWorkRel (by simpa [hcap] using hrel)
 
-/-- Arch-free verified `NativeProc` for `jit_x64_emit_lqb0` with output buffer capacity `outCap`
-and workspace capacity `workWords` (`≥ 1`). -/
-@[expose] public def emitC0ExecProc (outCap workWords : Nat) (hw1 : 1 ≤ workWords) :
+/-- Arch-free verified `NativeProc` for unified 6-arg Stage T2 `jit_x64_emit_lqb0`
+(`4 ≤ workWords`). -/
+@[expose] public def emitC0ExecProc (outCap workWords : Nat) (hw4 : 4 ≤ workWords) :
     NativeProc where
   unit := emitC0Unit
   fn := "jit_x64_emit_lqb0"
   abi := emitC0ExecAbi outCap workWords
   dom := emitC0ExecDom outCap workWords
   post := emitC0ExecPost outCap workWords
-  spec := emitC0Exec_callSpec outCap workWords hw1
+  spec := emitC0Exec_callSpec outCap workWords hw4
 
-public instance (outCap workWords : Nat) (hw1 : 1 ≤ workWords) :
-    ModuleNoStackAlloc (emitC0ExecProc outCap workWords hw1).unit.mod :=
+public instance (outCap workWords : Nat) (hw4 : 4 ≤ workWords) :
+    ModuleNoStackAlloc (emitC0ExecProc outCap workWords hw4).unit.mod :=
   emitC0Mod_noStackAlloc
 
+@[expose] public def runJitX64EmitQbe (progBs : List UInt8) (outCap workWords qbeFuel : Nat) :
+    InterpCallResult :=
+  interpFlatCall emitC0FlatMod "jit_x64_emit_lqb0" (emitC0ExecAbi outCap workWords)
+    #[progBs] qbeFuel
+
+@[expose] public def runJitX64EmitQbeBA (progBs : List UInt8) (outCap workWords qbeFuel : Nat) :
+    InterpCallResult :=
+  (interpFlatCallBA emitC0FlatMod "jit_x64_emit_lqb0" (emitC0ExecAbi outCap workWords)
+    (inputsToByteArrays #[progBs]) qbeFuel).toCallResult
+
+public theorem runJitX64EmitQbe_sound {progBs : List UInt8} {outCap workWords qbeFuel : Nat}
+    {obs : NativeObs}
+    (hlen : progBs.length < maxArenaLen) (hw4 : 4 ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hrun : runJitX64EmitQbe progBs outCap workWords qbeFuel = .ok obs) :
+    emitC0ExecPost outCap workWords #[progBs] obs := by
+  have hret := interpFlatCall_returns (P := emitC0ExecProc outCap workWords hw4)
+    emitC0Mod_externs (emitC0ExecDom_of_len hlen hw4 hfit) hrun
+    (FlatModule.ofModule_refines emitC0Unit.mod)
+  exact NativeProc.post_of_returns hret
+
+public theorem runJitX64EmitQbeBA_sound {progBs : List UInt8} {outCap workWords qbeFuel : Nat}
+    {obs : NativeObs}
+    (hlen : progBs.length < maxArenaLen) (hw4 : 4 ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hrun : runJitX64EmitQbeBA progBs outCap workWords qbeFuel = .ok obs) :
+    emitC0ExecPost outCap workWords #[progBs] obs := by
+  unfold runJitX64EmitQbeBA at hrun
+  rw [interpFlatCallBA_eq_interpFlatCall] at hrun
+  exact runJitX64EmitQbe_sound hlen hw4 hfit hrun
+
 #assert_std3 encode_lowerMod_eq_specLowerModBytes
-#assert_std3 emitC0Rel_ok_eq_jitCompileLqb0
+#assert_std3 jitEmitMetaRel_of_specEmitMetaRel
 #assert_std3 emitC0Exec_callSpec
 
 end
