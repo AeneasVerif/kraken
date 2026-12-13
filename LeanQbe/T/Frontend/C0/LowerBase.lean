@@ -785,6 +785,13 @@ def cmpOpOf (op : BinOp) (signed : Bool) : Except String CmpOp :=
   | .ge => pure (if signed then .sge else .uge)
   | _ => throw s!"not a comparison op: {repr op}"
 
+/-- Binary operators that propagate `.rodata` pointer taint across integer arithmetic,
+bitwise, and shift operations. -/
+@[expose] def roPreservingBinOp : BinOp → Bool
+  | .add | .sub | .mul | .div | .mod
+  | .bitand | .bitor | .bitxor | .shl | .shr => true
+  | _ => false
+
 /-- True if statement `s` contains any `goto` statement. -/
 partial def stmtHasAnyGoto : Stmt → Bool
   | .gotoStmt _ => true

@@ -356,7 +356,9 @@ mutual
     | .unary .pos sub =>
       lowerExpr ctx env sub fun ty a =>
         let pty := intPromote ty
-        convertVal ctx.layout ty pty a (k pty)
+        convertVal ctx.layout ty pty a fun pa => do
+          propagateRo a pa
+          k pty pa
     | .unary .neg sub =>
       lowerExpr ctx env sub fun ty a => do
         let rty ← MonadExcept.ofExcept (resolveType ctx.layout ty)
@@ -364,14 +366,20 @@ mutual
         else
           let pty := intPromote rty
           convertVal ctx.layout rty pty a fun pa => do
+            propagateRoOnly a pa
             let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout pty)
-            emitOp1 lt [lt] (.neg lt) [pa] "neg" (k pty)
+            emitOp1 lt [lt] (.neg lt) [pa] "neg" fun res => do
+              propagateRoOnly pa res
+              k pty res
     | .unary .bitnot sub =>
       lowerExpr ctx env sub fun ty a =>
         let pty := intPromote ty
         convertVal ctx.layout ty pty a fun pa => do
+          propagateRoOnly a pa
           let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout pty)
-          emitOp1 lt [lt] (.not lt) [pa] "bnot" (k pty)
+          emitOp1 lt [lt] (.not lt) [pa] "bnot" fun res => do
+            propagateRoOnly pa res
+            k pty res
     | .unary .lognot sub =>
       lowerExpr ctx env sub fun ty a =>
         convertVal ctx.layout ty .bool a fun ba =>
@@ -481,10 +489,12 @@ mutual
       recordGroup "ternary_join" s!"tern_{jLbl}" [jVar]
       let thnCode ← lowerExpr ctx env thn fun t1 a1 =>
         convertVal ctx.layout t1 resTy a1 (isNullConst := isNullPtrConst thn) fun ca => do
+          propagateRo a1 ca
           propagateRo ca (.var jVar.id lt)
           pure (.jump jLbl [lt] [ca])
       let elsCode ← lowerExpr ctx env els fun t2 a2 =>
         convertVal ctx.layout t2 resTy a2 (isNullConst := isNullPtrConst els) fun ca => do
+          propagateRo a2 ca
           propagateRo ca (.var jVar.id lt)
           pure (.jump jLbl [lt] [ca])
       let joinBody ← k resTy (.var jVar.id lt)
@@ -562,10 +572,17 @@ mutual
           convertVal ctx.layout rt1 p1 a1 fun ca1 =>
             convertVal ctx.layout rt2 p2 a2 fun ca2 =>
               convertVal ctx.layout p2 p1 ca2 fun shiftAmt => do
+                propagateRoOnly a1 ca1
+                propagateRoOnly a2 ca2
+                propagateRoOnly ca2 shiftAmt
                 let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout p1)
                 let code := if op == .shl then OpCode.shl lt
                             else if isSignedInt p1 then OpCode.ashr lt else OpCode.lshr lt
-                emitOp1 lt [lt, lt] code [ca1, shiftAmt] "sh" (k p1)
+                emitOp1 lt [lt, lt] code [ca1, shiftAmt] "sh" fun res => do
+                  if roPreservingBinOp op then
+                    propagateRoOnly ca1 res
+                    propagateRoOnly shiftAmt res
+                  k p1 res
         | _, _, _ =>
           let cty ← MonadExcept.ofExcept (usualArithType rt1 rt2)
           convertVal ctx.layout rt1 cty a1 fun ca1 =>
@@ -588,20 +605,25 @@ mutual
                 let n := intBitWidth cty
                 let lt := Ty.bits n
                 let propIntRo (res : LArg) : LowerM LExpr := do
-                  propagateRoOnly ca1 res
-                  propagateRoOnly ca2 res
+                  if roPreservingBinOp op then
+                    propagateRoOnly a1 res
+                    propagateRoOnly a2 res
+                    propagateRoOnly ca1 res
+                    propagateRoOnly ca2 res
                   k cty res
                 match op with
                 | .add => emitOp1 lt [lt, lt] (.add lt) [ca1, ca2] "add" propIntRo
                 | .sub => emitOp1 lt [lt, lt] (.sub lt) [ca1, ca2] "sub" propIntRo
-                | .mul => emitOp1 lt [lt, lt] (.mul lt) [ca1, ca2] "mul" (k cty)
+                | .mul => emitOp1 lt [lt, lt] (.mul lt) [ca1, ca2] "mul" propIntRo
                 | .bitand => emitOp1 lt [lt, lt] (.and lt) [ca1, ca2] "and" propIntRo
                 | .bitor => emitOp1 lt [lt, lt] (.or lt) [ca1, ca2] "or" propIntRo
                 | .bitxor => emitOp1 lt [lt, lt] (.xor lt) [ca1, ca2] "xor" propIntRo
                 | .div =>
-                  emitOp1 lt [lt, lt] (if signed then .sdiv n else .udiv n) [ca1, ca2] "div" (k cty)
+                  emitOp1 lt [lt, lt] (if signed then .sdiv n else .udiv n) [ca1, ca2]
+                    "div" propIntRo
                 | .mod =>
-                  emitOp1 lt [lt, lt] (if signed then .srem n else .urem n) [ca1, ca2] "rem" (k cty)
+                  emitOp1 lt [lt, lt] (if signed then .srem n else .urem n) [ca1, ca2]
+                    "rem" propIntRo
                 | _ =>
                   let cmpOp ← MonadExcept.ofExcept (cmpOpOf op signed)
                   emitOp1 .bool [lt, lt] (.cmp cmpOp lt) [ca1, ca2] "cmp" (k .bool)
