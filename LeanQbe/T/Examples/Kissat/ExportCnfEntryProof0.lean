@@ -21,6 +21,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.BitVec
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -161,10 +162,7 @@ private theorem parseClauseAux_vars_pos :
       ∀ l ∈ cl.literals, 1 ≤ l.1
   | 0, _, _, _, _, _, _, h => by cases h
   | fuel + 1, mv, acc, bs, cl, rest, hacc, h => by
-    dsimp only [parseClauseAux] at h
-    rw [Dimacs.parseClauseAux.eq_2,
-      show Dimacs.skipWsComments = skipWsComments from rfl,
-      show Dimacs.parseNat = parseNat from rfl] at h
+    rw [Dimacs.parseClauseAux.eq_2] at h
     cases hs : skipWsComments bs with
     | nil => simp [hs] at h
     | cons b bs' =>
@@ -213,15 +211,13 @@ private theorem parseClauses_vars_pos {mv : Nat} :
     ∀ {nc : Nat} {acc : CNF Nat} {bs : List UInt8} {cnf : CNF Nat},
       CnfVarsPos acc → parseClauses mv nc acc bs = some cnf → CnfVarsPos cnf
   | 0, acc, bs, cnf, hacc, h => by
-    dsimp only [parseClauses] at h
-    rw [Dimacs.parseClauses.eq_1, show Dimacs.skipWsComments = skipWsComments from rfl] at h
+    rw [Dimacs.parseClauses.eq_1] at h
     by_cases he : (skipWsComments bs).isEmpty
     · simp only [he, ↓reduceIte, Option.some.injEq] at h
       exact h ▸ hacc
     · simp [he] at h
   | nc + 1, acc, bs, cnf, hacc, h => by
-    dsimp only [parseClauses] at h
-    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl] at h
+    rw [Dimacs.parseClauses.eq_2] at h
     cases hc : parseClause mv bs with
     | none => simp [hc] at h
     | some p =>
@@ -821,13 +817,13 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
         (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
           exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
           bytes out_ptr buf ⋆ R))) m := by
-    dsimp only [SearchPrepMem] at hm; exact sep_cast hm (by ac_rfl)
+    fperm [SearchPrepMem] hm
   have hm_carve := Proofs.Full.arrSet_carve_mem hsub hpre_nd hpnd hp h vs hm00
   have hm_parse : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
       (ArrSet h (preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆ swpSchedRegion h ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R)) m := by
-    dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm_carve (by ac_rfl)
+    fperm [Spec.Parse.ParseM6Mem] hm_carve
   sym =>
   fsteps_nogrp
   ftactic =>
@@ -844,13 +840,13 @@ theorem kissat_simplify_export_loaded_wp (Γ : Env)
             (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆
               exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
               bytes out_ptr buf ⋆ R)))) m1 := by
-      dsimp only [Spec.Parse.ParseM6Mem] at hm1; exact sep_cast hm1 (by ac_rfl)
+      fperm [Spec.Parse.ParseM6Mem] hm1
     have hm1_merged := Proofs.Full.arrSet_merge_mem hsub hpre_nd hpnd hp hpst.cfg hm1_a
     have hswp1 : swpSchedRegion h = swpSchedRegion h1 := swpSchedRegion_cfgEq hpst.cfg.symm
     have hm1_full : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
         exportOutMem outDesc out_ptr (BitVec.ofNat 64 buf.length) 0#64 ⋆
         bytes out_ptr buf ⋆ R) m1 := by
-      dsimp only [SearchPrepMem]; rw [← hswp1]; exact sep_cast hm1_merged (by ac_rfl)
+      dsimp only [SearchPrepMem]; rw [← hswp1]; fperm hm1_merged
     have hcmp1 : CompactCfgCompat h h1 := CompactCfgCompat.of_cfgEq hpst.cfg
     have hmv1 : h1.max_vars = h.max_vars := congrArg FullHdrCfg.max_vars hpst.cfg
     have hsb1 : SearchHdrBounds h1 := searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense

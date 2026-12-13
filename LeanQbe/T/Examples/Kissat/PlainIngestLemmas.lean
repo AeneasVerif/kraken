@@ -5,6 +5,7 @@ import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Examples.Kissat.PlainStepTactics
 meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Soundness Proofs for Kissat `D-Plain` Assign, Backtrack & Parse (`Stage 3`, Part 3)
@@ -854,7 +855,7 @@ private theorem plain_mem_to_dimacs {c : PlainCfg} {s : PlainState} {cnf_ptr : B
     (h : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s ⋆ R) m) :
     (bytes cnf_ptr cnfBytes ⋆
       dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) s.d_cur s.d_val ⋆
-      (PlainRest c s ⋆ R)) m := by rw [plainMem_eq_dimacs_sep] at h; exact sep_ac h
+      (PlainRest c s ⋆ R)) m := by rw [plainMem_eq_dimacs_sep] at h; fperm h
 
 private theorem plain_dimacs_to_mem {c : PlainCfg} {s : PlainState} {cur' val' cnf_ptr : BitVec 64}
     {cnfBytes : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
@@ -862,7 +863,7 @@ private theorem plain_dimacs_to_mem {c : PlainCfg} {s : PlainState} {cur' val' c
       dimacsState c.hdr (BitVec.ofNat 64 c.mv) (BitVec.ofNat 64 c.nc) cur' val' ⋆
       (PlainRest c s ⋆ R)) m) :
     (bytes cnf_ptr cnfBytes ⋆ PlainMem c { s with d_cur := cur', d_val := val' } ⋆ R) m := by
-  rw [plainMem_eq_dimacs_sep, plainRest_d_irrel]; exact sep_ac h
+  rw [plainMem_eq_dimacs_sep, plainRest_d_irrel]; fperm h
 
 private structure ParseBodyInv (c : PlainCfg) (s : PlainState) (cnf_ptr : BitVec 64)
     (cnfBytes : List UInt8) (i0 i idx : Nat) (accCnf : CNF Nat) (unsat oom : Bool)
@@ -903,9 +904,7 @@ private theorem parse_body_skip_step {c : PlainCfg} {s st st' : PlainState}
     by rw [hst']; exact hp.cl0, by rw [hst']; exact hp.fuel_eq, by rw [hst']; exact hp.oom_eq,
     by rw [hst']; exact hp.prb_eq, by rw [hst']; exact hp.rt_eq,
     cnfVarsPos_add hp.vars_pos hcl_pos,
-    by rw [← hp.pc_eq, hsub]; dsimp only [parseClauses]
-       rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1,
-         ← hdrop]; rfl,
+    by rw [← hp.pc_eq, hsub, Dimacs.parseClauses.eq_2, hpc1, ← hdrop]; rfl,
     (fun _ => by rw [shiftDownCnf_add]; exact cnf_unsat_add (hp.uns_inv rfl)),
     (fun hc => by cases hc),
     (fun vals' te' hst => by have h1 := (hp.sat_tr vals' te' hst).1; cases h1),
@@ -913,9 +912,7 @@ private theorem parse_body_skip_step {c : PlainCfg} {s st st' : PlainState}
       obtain ⟨hoom, hdisj⟩ := hp.uns_tr hut; refine ⟨hoom, Or.inr ⟨rfl, ?_⟩⟩
       rcases hdisj with ⟨hf, _⟩ | ⟨_, cnf_r, hr⟩
       · cases hf
-      · rw [hsub] at hr; dsimp only [parseClauses] at hr
-        rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1,
-          ← hdrop] at hr
+      · rw [hsub, Dimacs.parseClauses.eq_2, hpc1, ← hdrop] at hr
         exact parseClauses_some_of_acc hr)⟩
 
 private theorem parse_body_ingest_step {c : PlainCfg} {s st st' : PlainState}
@@ -943,8 +940,7 @@ private theorem parse_body_ingest_step {c : PlainCfg} {s st st' : PlainState}
   have hsub : c.nc - i = (c.nc - (i + 1)) + 1 := by om
   have hpc_next : parseClauses c.mv (c.nc - (i + 1)) (accCnf.add cl) (cnfBytes.drop j) =
       parseDimacs cnfBytes := by
-    rw [← hp.pc_eq, hsub]; dsimp only [parseClauses]
-    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc1, ← hdrop]
+    rw [← hp.pc_eq, hsub, Dimacs.parseClauses.eq_2, hpc1, ← hdrop]
     rfl
   rcases hr_dom with rfl | rfl | rfl <;>
     refine ⟨by om, hj, hd', hlen', hcl', hfu'.trans hp.fuel_eq, hoom'.trans hp.oom_eq,
@@ -1052,8 +1048,7 @@ private theorem parse_body_eof_ne {c : PlainCfg} {s st : PlainState}
       rcases (hp.uns_tr hut).2 with ⟨_, htr⟩ | ⟨_, _, hr⟩
       · rw [Nat.sub_self] at htr; cases htr
       · rw [Nat.sub_self] at hr
-        simp only [Dimacs.parseClauses, show Dimacs.skipWsComments = skipWsComments from rfl,
-          hne_emp, Bool.false_eq_true, ↓reduceIte] at hr
+        simp only [Dimacs.parseClauses, hne_emp, Bool.false_eq_true, ↓reduceIte] at hr
         cases hr) hm
 
 private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
@@ -1072,8 +1067,7 @@ private theorem parse_body_eof_done {c : PlainCfg} {s st : PlainState}
   have hemp : (skipWsComments (cnfBytes.drop idx)).isEmpty = true := by
     rw [← hsw, hj_len, List.drop_length]; rfl
   have hpc_eq := hp.pc_eq
-  simp only [Nat.sub_self, Dimacs.parseClauses,
-    show Dimacs.skipWsComments = skipWsComments from rfl] at hpc_eq
+  simp only [Nat.sub_self, Dimacs.parseClauses] at hpc_eq
   have hpd_some : parseDimacs cnfBytes = some accCnf := by rw [← hpc_eq]; simp [hemp]
   let sf : PlainState := { st with d_cur := cnf_ptr + BitVec.ofNat 64 j }
   have hlen_sf : sf.LengthsOk c := { hp.len_ok with vals_len := hp.len_ok.vals_len }
@@ -1135,9 +1129,7 @@ public theorem plain_parse_body_wp (Γ : Env)
           (fun vals' te' hst => by cases (hp.sat_tr vals' te' hst).1)
           (fun hut => by rcases (hp.uns_tr hut).2 with ⟨hf, _⟩ | ⟨_, _, hr⟩
                          · cases hf
-                         · rw [hsub_eq] at hr; dsimp only [parseClauses] at hr
-                           rw [Dimacs.parseClauses.eq_2,
-                             show Dimacs.parseClause = parseClause from rfl, hpc1] at hr
+                         · rw [hsub_eq, Dimacs.parseClauses.eq_2, hpc1] at hr
                            cases hr)
           (plain_dimacs_to_mem hm')
       | some p =>
@@ -1186,15 +1178,15 @@ public theorem plain_parse_body_wp (Γ : Env)
     · have hieq : i = c.nc := by clear hml hQ; c0_bound
       subst hieq; c0_call hSwc
       refine ⟨cnf_ptr, cnfBytes, idx, PlainMem c st ⋆ R, hdcur_st, rfl, hfit, hidx,
-        sep_ac hml, fun j _ hj hsw => ?_⟩
+        by fperm hml, fun j _ hj hsw => ?_⟩
       pi_steps
-      · exact parse_body_eof_ne hp hidx hj hsw (by assumption) hfit (sep_ac hm) hQ
+      · exact parse_body_eof_ne hp hidx hj hsw (by assumption) hfit (by fperm hm) hQ
       · have hunt : unsat_v = true := by assumption
-        simpa [hunt] using parse_body_eof_done hp hidx hj hsw (by assumption) hfit (sep_ac hm) hQ
+        simpa [hunt] using parse_body_eof_done hp hidx hj hsw (by assumption) hfit (by fperm hm) hQ
           (Or.inl ⟨hunt, rfl⟩)
       · have huf : unsat_v = false := by assumption
         have hnf : oom_v = false := by assumption
-        simpa [huf] using parse_body_eof_done hp hidx hj hsw (by assumption) hfit (sep_ac hm) hQ
+        simpa [huf] using parse_body_eof_done hp hidx hj hsw (by assumption) hfit (by fperm hm) hQ
           (Or.inr ⟨huf, hnf⟩)
   · intro L hL; pi_steps
     exact hL c.nc _ m ⟨0, i0, CNF.empty, s, by simp, rfl,

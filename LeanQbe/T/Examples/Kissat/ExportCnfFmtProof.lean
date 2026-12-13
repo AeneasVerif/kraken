@@ -18,6 +18,7 @@ import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.HeadCore
 meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Verification and DIMACS Round-Trip Proofs for `ExportCnfFmt`
@@ -486,8 +487,7 @@ private theorem skipWs_natToBytes (n : Nat) (tail : List UInt8) :
   obtain ⟨hne, hdig⟩ := natToBytes_nonempty_digits n
   rcases h : natToBytes n with _ | ⟨b, bs⟩
   · exact absurd h hne
-  · rw [List.cons_append]; dsimp only [skipWs]
-    rw [Dimacs.skipWs.eq_2, show Dimacs.isDimacsWs = isDimacsWs from rfl,
+  · rw [List.cons_append, Dimacs.skipWs.eq_2,
       isDimacsWs_of_isDigit (hdig b (by simp [h]))]; rfl
 
 private theorem skipWsComments_natToBytes (n : Nat) (tail : List UInt8) :
@@ -497,8 +497,7 @@ private theorem skipWsComments_natToBytes (n : Nat) (tail : List UInt8) :
   · exact absurd h hne
   · have hb := hdig b (by simp [h])
     have hne99 : (b == 99) = false := by unfold isDimacsDigit at hb; grind
-    rw [List.cons_append, skipWsComments]; dsimp only [skipWsCommentsAux]
-    rw [Dimacs.skipWsCommentsAux.eq_5, show Dimacs.isDimacsWs = isDimacsWs from rfl,
+    rw [List.cons_append, skipWsComments, Dimacs.skipWsCommentsAux.eq_5,
       isDimacsWs_of_isDigit hb, hne99]
     simp
 
@@ -513,9 +512,7 @@ private theorem parseNat_natToBytes_tail {n : Nat} (hn : n < dimacsBound) (tail 
     · rw [natToBytes_of_ge_10 (by omega), List.append_assoc, List.singleton_append,
         ih (n / 10) (by omega) (by omega)]
       have hd : n % 10 < 10 := by omega
-      dsimp only [parseDigitsAux]
-      rw [Dimacs.parseDigitsAux.eq_2, show Dimacs.isDimacsDigit = isDimacsDigit from rfl,
-        show Dimacs.dimacsBound = dimacsBound from rfl]
+      rw [Dimacs.parseDigitsAux.eq_2]
       simp only [isDimacsDigit_u8 hd, ↓reduceIte, digit_u8_toNat hd]
       have hacc : n / 10 * 10 + (48 + n % 10 - 48) = n := by omega
       rw [hacc, ite_eq_left hn]
@@ -523,9 +520,7 @@ private theorem parseNat_natToBytes_tail {n : Nat} (hn : n < dimacsBound) (tail 
 private theorem parseNat_natToBytes_ws_tail {n : Nat} {w : UInt8} {rest : List UInt8}
     (hn : n < dimacsBound) (hw : isDimacsWs w = true) :
     parseNat (natToBytes n ++ w :: rest) = some (n, w :: rest) := by
-  rw [parseNat_natToBytes_tail hn]; dsimp only [parseDigitsAux]
-  rw [Dimacs.parseDigitsAux.eq_2, show Dimacs.isDimacsDigit = isDimacsDigit from rfl,
-    show Dimacs.isDimacsWs = isDimacsWs from rfl]
+  rw [parseNat_natToBytes_tail hn, Dimacs.parseDigitsAux.eq_2]
   simp [isDimacsDigit_of_isWs hw, hw]
 
 private theorem parseHeader_emitDimacsHdrBytes {mv nc : Nat} {body : List UInt8}
@@ -556,12 +551,8 @@ private theorem parseClauseAux_ws_step {fuel mv : Nat} {acc : List (Literal Nat)
   | zero => rfl
   | succ fuel =>
     have hsw : skipWsComments (w :: bs) = skipWsComments bs := by
-      rw [skipWsComments]; dsimp only [skipWsCommentsAux]
-      rw [Dimacs.skipWsCommentsAux.eq_5, show Dimacs.isDimacsWs = isDimacsWs from rfl, hw]
-      simp; rfl
-    dsimp only [parseClauseAux]
-    rw [Dimacs.parseClauseAux.eq_2, show Dimacs.skipWsComments = skipWsComments from rfl, hsw]
-    rfl
+      rw [skipWsComments, Dimacs.skipWsCommentsAux.eq_5, hw]; simp; rfl
+    rw [Dimacs.parseClauseAux.eq_2, hsw]; rfl
 
 private theorem parseClause_ws_step {mv : Nat} {w : UInt8} {bs : List UInt8}
     (hw : isDimacsWs w = true) : parseClause mv (w :: bs) = parseClause mv bs := by
@@ -674,7 +665,7 @@ private theorem parseClauses_encodeDimacsClauses_gen {mv : Nat} {cls : List (CNF
   induction cls generalizing accCnf with
   | nil =>
     simp only [List.length_nil, List.flatMap_nil, List.foldl_nil]
-    dsimp only [parseClauses]; rw [Dimacs.parseClauses.eq_1]
+    rw [Dimacs.parseClauses.eq_1]
     simp [show Dimacs.skipWsComments [10] = [] from rfl]
   | cons cl cls ih =>
     simp only [List.length_cons, List.flatMap_cons]
@@ -685,8 +676,7 @@ private theorem parseClauses_encodeDimacsClauses_gen {mv : Nat} {cls : List (CNF
       rw [List.append_assoc, parseClauseAux_encodeLits_gen hmv (fun l hl => hcls cl (by simp) l hl)
         (by omega)]
       simp
-    dsimp only [parseClauses]
-    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl, hpc]
+    rw [Dimacs.parseClauses.eq_2, hpc]
     exact ih (accCnf.add cl) (fun c hc => hcls c (by simp [hc]))
 
 private theorem foldl_cnf_add_toList (cls : List (CNF.Clause Nat)) (init : CNF Nat) :
@@ -761,8 +751,8 @@ private theorem store_bytes_at {a : BitVec 64} {bs : List UInt8} {i : Nat} (v : 
     simp only [List.length_singleton, BitVec.add_assoc]; rfl
   rw [hsp] at hm
   have hm' : (Eq ((Int.toBytes (Ty.bits 8).bytes (bOld.toNat : Int)).At (a + BitVec.ofNat 64 i)) ⋆
-      (bytes a (bs.take i) ⋆ bytes (a + BitVec.ofNat 64 i + 1#64) (bs.drop (i + 1)) ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+      (bytes a (bs.take i) ⋆ bytes (a + BitVec.ofNat 64 i + 1#64) (bs.drop (i + 1)) ⋆ R)) m := by
+    fperm hm
   obtain ⟨hok, hst⟩ := store_toBytes_bits (n := 8) v rfl (by decide) hm'
   refine ⟨hok, ?_⟩
   have hvBytes : Int.toBytes (Ty.bits 8).bytes (v.toNat : Int) = [UInt8.ofNat v.toNat] := by
@@ -786,7 +776,7 @@ private theorem store_bytes_at {a : BitVec 64} {bs : List UInt8} {i : Nat} (v : 
     rw [hdrop', bytes_append_eq _ [UInt8.ofNat v.toNat] _ (by simp; omega)]
     simp only [List.length_singleton, BitVec.add_assoc]
   rw [hjoin]
-  exact sep_cast hst (by ac_rfl)
+  fperm hst
 
 /-! ## 5. WP Proofs for All Four C0 Functions -/
 

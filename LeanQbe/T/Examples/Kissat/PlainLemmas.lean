@@ -9,8 +9,11 @@ public import LeanQbe.T.Examples.Kissat.PlainIngestLemmas
 public import LeanQbe.T.Examples.Kissat.PlainReduceLemmas
 import LeanQbe.T.Examples.Kissat.DimacsLemmas
 import LeanQbe.T.Examples.Kissat.PlainStepTactics
+import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
 meta import Lean.Elab.Tactic
 meta import LeanQbe.T.Examples.Kissat.PlainHeurLemmas1
+meta import LeanQbe.T.Logic.FrameCalc.HeadCore
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Kissat `D-Plain` Top-Level `kissat_solve_bytes` Verification & Non-Vacuity Helpers (`Stage 3`)
@@ -29,13 +32,12 @@ Proves:
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Examples.Kissat.Plain
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.C0Step
+open LeanQbe.T.FC.Ext
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
@@ -46,6 +48,12 @@ local syntax (name := tacOm) "om" : tactic
 private meta def elabOm : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunOmega
 @[local tactic LeanQbe.T.C0Step.tacticC0_bound]
 private meta def elabBound : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunBound
+local syntax (name := tacPLets) "p_lets" : tactic
+@[local tactic tacPLets]
+private meta def elabPLets : Lean.Elab.Tactic.Tactic := fun _ => PlainHeurTactics.phRunPureLets
+local macro "p_load" h:term : tactic => `(tactic| (p_lets; refine wp_load_step $h ?_))
+local macro "p_store" h:term " => " hm:ident : tactic =>
+  `(tactic| (p_lets; refine wp_store_step $h fun $hm => ?_))
 
 /-! ## 1. Pure DIMACS, bit-vector, and `PlainState` helpers -/
 
@@ -53,14 +61,12 @@ private theorem parseClauses_vars_pos {mv : Nat} :
     ∀ {n : Nat} {acc : CNF Nat} {bs : List UInt8} {cnf : CNF Nat},
       CnfVarsPos acc → parseClauses mv n acc bs = some cnf → CnfVarsPos cnf
   | 0, acc, bs, cnf, hacc, h => by
-    dsimp only [parseClauses] at h
-    rw [Dimacs.parseClauses.eq_1, show Dimacs.skipWsComments = skipWsComments from rfl] at h
+    rw [Dimacs.parseClauses.eq_1] at h
     cases hsw : skipWsComments bs with
     | nil => rw [hsw] at h; cases Option.some.inj h; exact hacc
     | cons _ _ => rw [hsw] at h; cases h
   | n + 1, acc, bs, cnf, hacc, h => by
-    dsimp only [parseClauses] at h
-    rw [Dimacs.parseClauses.eq_2, show Dimacs.parseClause = parseClause from rfl] at h
+    rw [Dimacs.parseClauses.eq_2] at h
     cases hpc : parseClause mv bs with
     | none => rw [hpc] at h; cases h
     | some p =>
@@ -201,11 +207,10 @@ private theorem plain_merge_reg {cnf_ptr work_ptr hdr_addr : BitVec 64}
     (hm' : (bytes cnf_ptr cnfBytes ⋆ region hdr_addr availNat ⋆ (region work_ptr pNat ⋆ R)) m') :
     (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
   subst hdr_addr hpad
-  have h1 : ((region work_ptr pNat ⋆ region (work_ptr + BitVec.ofNat 64 pNat) availNat) ⋆
-      (bytes cnf_ptr cnfBytes ⋆ R)) m' := sep_ac hm'
-  have h2 : (region work_ptr (pNat + availNat) ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m' :=
-    sep_mono (fun _ f => pad_region_merge hwfit_sub f) h1
-  exact sep_ac h2
+  have hm1 : ((region work_ptr pNat ⋆ region (work_ptr + BitVec.ofNat 64 pNat) availNat) ⋆
+      bytes cnf_ptr cnfBytes ⋆ R) m' := by fperm hm'
+  sep_frame hm1 using [fun m (f : (region work_ptr pNat ⋆
+    region (work_ptr + BitVec.ofNat 64 pNat) availNat) m) => pad_region_merge hwfit_sub f]
 
 private theorem plain_merge_arena {cnf_ptr work_ptr hdr_addr : BitVec 64}
     {cnfBytes : List UInt8} {pNat availNat wlen : Nat} {R : Mem 64 → Prop}
@@ -216,12 +221,8 @@ private theorem plain_merge_arena {cnf_ptr work_ptr hdr_addr : BitVec 64}
     (hm' : (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) m') :
     (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m' := by
   apply plain_merge_reg hwfit_sub hpad hhdr
-  have h1 : (PlainMem c st ⋆ (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' :=
-    sep_ac hm'
-  have h2 : (region hdr_addr availNat ⋆
-      (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m' :=
-    sep_mono (fun _ f => by rw [← hch, ← hca]; exact PlainArenaInv.to_region ⟨hlen, f⟩) h1
-  exact sep_ac h2
+  rw [← hch, ← hca]
+  sep_frame hm' using [fun m (f : PlainMem c st m) => PlainArenaInv.to_region ⟨hlen, f⟩]
 
 private theorem plain_check_model_post {cnf : CNF Nat} {cnf_ptr work_ptr : BitVec 64}
     {wlen : Nat} {fuel : BitVec 64} {cnfBytes : List UInt8} {j0 mv nc : Nat}
@@ -457,90 +458,89 @@ private theorem plain_cm_jc_arms {ok : BitVec 64} {m7 : Mem 64} {Jc : Cont [i64]
   ⟨fun h1 => hJc (10#64, ()) m7 ⟨by simp only [h1, ↓reduceIte], rfl⟩,
    fun hn => hJc (0#64, ()) m7 ⟨by simp only [hn, ↓reduceIte], rfl⟩⟩
 
+private theorem plain_wp_jnz_false {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t e : Expr Val Cont rs} (he : wp Γ Q X e m) : wp Γ Q X (.jnz (.var false) t e) m := by
+  rw [wp_jnz]; exact ⟨(fun h => by cases h), fun _ => he⟩
+
+private theorem plain_wp_jnz_true {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t e : Expr Val Cont rs} (ht : wp Γ Q X t m) : wp Γ Q X (.jnz (.var true) t e) m := by
+  rw [wp_jnz]; exact ⟨fun _ => ht, fun h => by cases h⟩
+
+local macro "p_cm_arms" hJc:ident : tactic => `(tactic| (
+  p_lets; fbranch h1 hn
+  · p_lets; exact (plain_cm_jc_arms $hJc).1 h1
+  · p_lets; exact (plain_cm_jc_arms $hJc).2 hn))
+
 private theorem plain_solve_core_wp (Γ : Env)
-    (hInit : ∀ args m Q X, plainInitStateSpec args m Q X →
-      Γ "plain_init_state" [i64, i64, i64, i64, i64] [.bool] args m Q X)
-    (hParse : ∀ args m Q X, plainParseBodySpec args m Q X →
-      Γ "plain_parse_body" [i64, i64] [i64] args m Q X)
-    (hProp : ∀ args m Q X, plainPropagateSpec args m Q X →
-      Γ "plain_propagate" [i64] [i64] args m Q X)
-    (hLucky : ∀ args m Q X, plainLuckySpec args m Q X →
-      Γ "plain_lucky" [i64] [i64] args m Q X)
-    (hAnalyze : ∀ args m Q X, plainAnalyzeSpec args m Q X →
-      Γ "plain_analyze" [i64] [i64] args m Q X)
-    (hSwitch : ∀ args m Q X, plainSwitchModeSpec args m Q X →
-      Γ "plain_switch_mode" [i64] [] args m Q X)
-    (hReduce : ∀ args m Q X, plainReduceSpec args m Q X →
-      Γ "plain_reduce" [i64, .bool] [i64] args m Q X)
-    (hRephase : ∀ args m Q X, plainRephaseSpec args m Q X →
-      Γ "plain_rephase" [i64] [] args m Q X)
-    (hRestart : ∀ args m Q X, plainRestartDueSpec args m Q X →
-      Γ "plain_restart_due" [i64] [i64] args m Q X)
-    (hBt : ∀ args m Q X, plainBacktrackSpec args m Q X →
-      Γ "plain_backtrack" [i64, i64] [] args m Q X)
-    (hDecide : ∀ args m Q X, plainDecideSpec args m Q X →
-      Γ "plain_decide" [i64] [i64] args m Q X)
-    (hCheck : ∀ args m Q X, kissatCheckModelExactSpec args m Q X →
-      Γ "kissat_check_model" [i64, i64, i64, i64, i64] [i64] args m Q X) :
+    (hInit : ∀ a m Q X, plainInitStateSpec a m Q X →
+      Γ "plain_init_state" [i64, i64, i64, i64, i64] [.bool] a m Q X)
+    (hParse : ∀ a m Q X, plainParseBodySpec a m Q X → Γ "plain_parse_body" [i64, i64] [i64] a m Q X)
+    (hProp : ∀ a m Q X, plainPropagateSpec a m Q X → Γ "plain_propagate" [i64] [i64] a m Q X)
+    (hLucky : ∀ a m Q X, plainLuckySpec a m Q X → Γ "plain_lucky" [i64] [i64] a m Q X)
+    (hAnalyze : ∀ a m Q X, plainAnalyzeSpec a m Q X → Γ "plain_analyze" [i64] [i64] a m Q X)
+    (hSwitch : ∀ a m Q X, plainSwitchModeSpec a m Q X → Γ "plain_switch_mode" [i64] [] a m Q X)
+    (hReduce : ∀ a m Q X, plainReduceSpec a m Q X → Γ "plain_reduce" [i64, .bool] [i64] a m Q X)
+    (hRephase : ∀ a m Q X, plainRephaseSpec a m Q X → Γ "plain_rephase" [i64] [] a m Q X)
+    (hRestart : ∀ a m Q X, plainRestartDueSpec a m Q X → Γ "plain_restart_due" [i64] [i64] a m Q X)
+    (hBt : ∀ a m Q X, plainBacktrackSpec a m Q X → Γ "plain_backtrack" [i64, i64] [] a m Q X)
+    (hDecide : ∀ a m Q X, plainDecideSpec a m Q X → Γ "plain_decide" [i64] [i64] a m Q X)
+    (hCheck : ∀ a m Q X, kissatCheckModelExactSpec a m Q X →
+      Γ "kissat_check_model" [i64, i64, i64, i64, i64] [i64] a m Q X) :
     ∀ args m Q X, plainSolveBytesCoreSpec args m Q X →
       Func.wp Γ kissat_solve_bytes_body args m Q X := by
   rintro ⟨cnf_ptr, cnf_len, work_ptr, work_len, fuel, ⟨⟩⟩ m Q X
     ⟨cnfBytes, wlen, R, rfl, rfl, hcfit, hwfit, hm, hQ⟩
-  unfold Func.wp kissat_solve_bytes_body; wp_unfold
-  -- 1. if (fuel == 0ULL) return 0ULL
-  refine ⟨fun hf0 => ?_, fun hfne => ?_⟩
+  p_lets; fbranch hf0 hfne
   · have hfz : fuel.toNat = 0 := by rw [hf0]; rfl
-    exact hQ 0#64 m (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
+    p_lets; exact hQ 0#64 m (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
       (fun _ _ _ hpos => by om) (fun _ _ _ _ _ hlt => by om) hm
   have hfpos : 0 < fuel.toNat :=
     Nat.pos_of_ne_zero fun h0 => hfne (BitVec.eq_of_toNat_eq (by simpa using h0))
-  -- 2. overflow guards
-  have hnot0 : ~~~(0 : BitVec 64) = 0xFFFFFFFFFFFFFFFF#64 := rfl
-  rw [hnot0, bv64_ugt_max_sub_false hcfit]
+  p_lets; rw [wp_jnz]; simp only [Arg.val,
+    show ~~~(0 : BitVec 64) = 0xFFFFFFFFFFFFFFFF#64 from rfl, bv64_ugt_max_sub_false hcfit]
   refine ⟨(fun h => by cases h), fun _ => ?_⟩
-  rw [bv64_ugt_max_sub_false hwfit]
+  p_lets; rw [wp_jnz]; simp only [Arg.val,
+    show ~~~(0 : BitVec 64) = 0xFFFFFFFFFFFFFFFF#64 from rfl, bv64_ugt_max_sub_false hwfit]
   refine ⟨(fun h => by cases h), fun _ => ?_⟩
-  -- 3. 8-byte alignment pad
   let pNat : Nat := plainAlignPad work_ptr
   have hp_lt8 : pNat < 8 := plainAlignPad_lt8 work_ptr
-  refine wp_join_group (fun (pad_v, ()) m2 => pad_v = BitVec.ofNat 64 pNat ∧ m2 = m)
+  p_lets
+  refine wp_join_group
+    (fun ((pad_v, ()) : Tup Val [i64]) m2 => pad_v = BitVec.ofNat 64 pNat ∧ m2 = m)
     (fun _ ⟨pad_v, ⟨⟩⟩ m2 ⟨hpad_v, hm2⟩ => by
-      subst hpad_v m2; wp_unfold
-      rw [show (768 : BitVec 64) = BitVec.ofNat 64 768 from rfl, bv_add_ofNat,
-        bv_ult_eq (by om) (by om)]
-      simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-      -- 4. if (work_len < pad + sizeof(PlainHdr)) return 0
-      refine ⟨fun hw_small => ?_, fun hw_ok => ?_⟩
-      · exact hQ 0#64 m (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
+      subst hpad_v m2; p_lets; fbranch hw_small_bv hw_ok_bv
+      · rw [show (768 : BitVec 64) = BitVec.ofNat 64 768 from rfl, bv_add_ofNat,
+          bv64_ofNat_toNat (by om), bv64_ofNat_toNat (by om)] at hw_small_bv
+        p_lets; exact hQ 0#64 m (Or.inl rfl) (fun h => by cases h) (fun h => by cases h)
           (fun mv nc _ _ hsz _ _ _ => by unfold plainFixedBytes at hsz; om)
           (fun mv nc _ _ _ _ hsz _ _ _ _ => by unfold plainFixedBytes at hsz; om) hm
-      · let hdr_addr : BitVec 64 := work_ptr + BitVec.ofNat 64 pNat
+      · rw [show (768 : BitVec 64) = BitVec.ofNat 64 768 from rfl, bv_add_ofNat,
+          bv64_ofNat_toNat (by om), bv64_ofNat_toNat (by om)] at hw_ok_bv
+        let hdr_addr : BitVec 64 := work_ptr + BitVec.ofNat 64 pNat
         let availNat : Nat := wlen - pNat
         have hav_eq : BitVec.ofNat 64 wlen - BitVec.ofNat 64 pNat =
             BitVec.ofNat 64 availNat := plain_bv64_sub_pad (by om) (by om)
-        rw [hav_eq]
+        p_lets; rw [hav_eq]
         have hhdr_fit : hdr_addr.toNat + availNat < 2 ^ 64 := by
           rw [bv_add_ofNat_toNat (by om)]; om
         have hsplit : (bytes cnf_ptr cnfBytes ⋆
             region hdr_addr availNat ⋆ (region work_ptr pNat ⋆ R)) m := by
-          have h1 : (region work_ptr wlen ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := sep_ac hm
+          have h1 : (region work_ptr wlen ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m := by fperm hm
           rw [← region_merge_eq (a := work_ptr) (n1 := pNat) (n2 := availNat) (n := wlen)
-            (by om) (by om)] at h1
-          exact sep_ac h1
+            (by om) (by om)] at h1; fperm h1
         have hmerge_arena := plain_merge_arena (pNat := pNat) (availNat := availNat) (wlen := wlen)
           (R := R) (cnf_ptr := cnf_ptr) (work_ptr := work_ptr) (hdr_addr := hdr_addr)
           (cnfBytes := cnfBytes) (by om) (by om) rfl
         have hcm_reg := plain_cm_reg (pNat := pNat) (availNat := availNat) (wlen := wlen)
           (R := R) (cnf_ptr := cnf_ptr) (work_ptr := work_ptr) (hdr_addr := hdr_addr)
           (cnfBytes := cnfBytes) (by om) (by om) rfl
-        -- 5. plain_init_state
-        apply wp_call_of_spec; apply hInit
-        dsimp only [plainInitStateSpec, vals, Arg.val]
+        p_lets; c0_hcall hInit
         refine ⟨cnfBytes, region work_ptr pNat ⋆ R, rfl, hcfit,
           by simpa [hdr_addr, bv64_ofNat_toNat (by om : availNat < 2 ^ 64)] using hhdr_fit,
           by rw [bv64_ofNat_toNat (by om)]; om,
           by simpa [bv64_ofNat_toNat (by om : availNat < 2 ^ 64)] using hsplit, ?_, ?_⟩
-        · intro m' hm' hfail; wp_unfold
+        · intro m' hm' hfail
+          apply plain_wp_jnz_false; p_lets
           exact plain_init_fail (by om) (by om) hQ hfail
             (plain_merge_reg (pNat := pNat) (availNat := availNat) (wlen := wlen)
               (by om) (by om) rfl
@@ -549,18 +549,18 @@ private theorem plain_solve_core_wp (Γ : Env)
             hal0 _ hte0 hpr0 hcl0 hfu0 _ hprob0 _ _ hoom0 hvals0 hwvec0 _ _ hm0
           have hca : c.avail = availNat := by rw [hca0, bv64_ofNat_toNat (by om)]
           have hmv_bd := c.hmv; unfold dimacsBound at hmv_bd
-          wp_unfold; rw [← hch]
+          apply plain_wp_jnz_true; p_lets; rw [← hch]
           -- 6. plain_parse_body
-          apply wp_call_of_spec; apply hParse
+          c0_hcall hParse
           refine ⟨c, s0, cnf_ptr, cnfBytes, j0, region work_ptr pNat ⋆ R,
             rfl, rfl, hcfit, hj0, by rwa [hdrop0], hdcur0, hcl0, hte0, hpr0, hal0,
             hoom0, hprob0, hinv0, hm0, ?_⟩
           intro pst s1 m1 hlen1 hpst_dom hfu1 hoom1 _ _ hpst20 hpst1 hsat_tr huns_tr hm1
-          wp_unfold; refine ⟨fun hp0 => ?_, fun hpne0 => ?_⟩
-          · exact plain_parse_fail hhdr0 hdrop0 hvals0 hp0 hsat_tr huns_tr hQ
+          p_lets; fbranch hp0 hpne0
+          · p_lets; exact plain_parse_fail hhdr0 hdrop0 hvals0 hp0 hsat_tr huns_tr hQ
               (hmerge_arena c s1 m1 hch hca hlen1 hm1)
-          refine ⟨fun hp20 => ?_, fun hpne20 => ?_⟩
-          · exact plain_parse_unsat hhdr0 hdrop0 hvals0 hp20 hpst20 hsat_tr hQ
+          p_lets; fbranch hp20 hpne20
+          · p_lets; exact plain_parse_unsat hhdr0 hdrop0 hvals0 hp20 hpst20 hsat_tr hQ
               (hmerge_arena c s1 m1 hch hca hlen1 hm1)
           have hpst_eq1 : pst = 1#64 := by
             rcases hpst_dom with rfl | rfl | rfl <;>
@@ -574,8 +574,8 @@ private theorem plain_solve_core_wp (Γ : Env)
             hparse hhdr0 hdrop0 hnot_unsat_trace hQ (res_v := res_v) (mb := mb)
           -- 7. Initial plain_propagate(h)
           have hm1_a : (PlainMem c s1 ⋆
-              (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m1 := sep_ac hm1
-          apply wp_call_of_spec; apply hProp
+              (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) m1 := by fperm hm1
+          p_lets; c0_hcall hProp
           refine ⟨c, shiftDownCnf cnf, s1, bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
             rfl, hinv1.core, hm1_a, ?_⟩
           intro pr0 vals2 lvl2 rsns2 trl2 tp2 te2 prop2 unfl2 wvec2 arena2 wstk2 wlen2 wu2
@@ -583,27 +583,28 @@ private theorem plain_solve_core_wp (Γ : Env)
             hpr0_empty _ hm2
           have hinv2 : PlainInv c (shiftDownCnf cnf) s2 := ⟨hcore2, hinv1.marks⟩
           have hm2_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s2 ⋆
-              (region work_ptr pNat ⋆ R)) m2 := sep_ac hm2
+              (region work_ptr pNat ⋆ R)) m2 := by fperm hm2
           have hsat_s2 := plain_sat_s2 rfl rfl rfl rfl hvals0 hwvec0
             (fun vals' te' hst => by
               have := hsat_tr vals' te' hst
               exact ⟨rfl, this.2.1, this.2.2.1, this.2.2.2.1, this.2.2.2.2.1, this.2.2.2.2.2⟩)
             hfu1 hfu0 hoom1 hcore2 hpr0_empty
-          wp_unfold; refine ⟨fun hpr0_2 => ?_, fun _ => ?_⟩
-          · exact htoQ (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
+          p_lets; fbranch hpr0_2 hpr0_ne2
+          · p_lets; exact htoQ (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
               have h0 := (hsat_s2 vals' te' hte hst hnz hcm).1; rw [hpr0_2] at h0; cases h0)
               (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b))
-          refine ⟨fun hpr0_1eq => ?_, fun _ => ?_⟩
+          p_lets; fbranch hpr0_1eq hpr0_ne1
           · obtain ⟨_, _, hconfl⟩ := hpr0_1 hpr0_1eq
             have huns := shiftDownCnf_unsat hcnf_pos
               (level0_unsat_of_prop_conflict hcore2 hcl1 hconfl)
-            exact htoQ (plain_loop_post_unsat huns (fun vals' te' hte hst hnz hcm => by
+            p_lets; exact htoQ (plain_loop_post_unsat huns (fun vals' te' hte hst hnz hcm => by
               have h0 := (hsat_s2 vals' te' hte hst hnz hcm).1; rw [hpr0_1eq] at h0; cases h0)
               (hmerge_arena c s2 m2 hch hca hcore2.lengths hm2_b))
           let SatFast := PlainSatFast c.mv c.nc cnfBytes fuel j0
           have hsf2 : SatFast s2 := fun vals' te' hte hst hnz hcm =>
             (hsat_s2 vals' te' hte hst hnz hcm).2
           -- 8. Optional plain_lucky(h) block before the main loop
+          p_lets
           refine wp_join_group
             (fun () m_pre => ∃ s_pre : PlainState,
               PlainInv c (shiftDownCnf cnf) s_pre ∧ SatFast s_pre ∧
@@ -611,20 +612,20 @@ private theorem plain_solve_core_wp (Γ : Env)
                 (region work_ptr pNat ⋆ R)) m_pre)
             (fun _ ⟨⟩ m_pre ⟨s_pre, hinv_pre, hsf_pre, hm_pre⟩ => by
               -- 9. Main CDCL while (true) loop, variant = st.fuel.toNat
-              wp_unfold
+              p_lets
               refine wp_loop_break_group
-                (fun (res_v, ()) mb =>
+                (fun ((res_v, ()) : Tup Val [i64]) mb =>
                   PlainLoopPost cnf cnf_ptr work_ptr wlen fuel cnfBytes j0 c.mv c.nc R res_v mb)
                 (fun rem () ml => ∃ st : PlainState,
                   rem = st.fuel.toNat ∧ PlainInv c (shiftDownCnf cnf) st ∧ SatFast st ∧
                   (bytes cnf_ptr cnfBytes ⋆ PlainMem c st ⋆ (region work_ptr pNat ⋆ R)) ml) ?_ ?_ ?_
-              · exact fun _ ⟨res_v, ⟨⟩⟩ mb hp => htoQ hp
+              · rintro _ ⟨res_v, ⟨⟩⟩ mb hp; p_lets; exact htoQ hp
               · rintro B L rem ⟨⟩ ml hB ih ⟨st, rfl, hst_inv, hsf, hml⟩
-                wp_unfold
+                c0_hstep <;> first | cases ‹true = false› | p_lets
                 have hml_a : (PlainMem c st ⋆
-                    (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) ml := sep_ac hml
+                    (bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R)) ml := by fperm hml
                 -- pr = plain_propagate(h)
-                apply wp_call_of_spec; apply hProp
+                c0_hcall hProp
                 refine ⟨c, shiftDownCnf cnf, st,
                   bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                   rfl, hst_inv.core, hml_a, ?_⟩
@@ -633,38 +634,41 @@ private theorem plain_solve_core_wp (Γ : Env)
                   hpr1 _ hpr_noop hm3
                 have hs3_inv : PlainInv c (shiftDownCnf cnf) s3 := ⟨hcore3, hst_inv.marks⟩
                 have hm3_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3 ⋆
-                    (region work_ptr pNat ⋆ R)) m3 := sep_ac hm3
+                    (region work_ptr pNat ⋆ R)) m3 := by fperm hm3
                 have hsf_s3 := plain_sf_s3 hsf hpr_noop
-                wp_unfold
                 -- if (pr == 2ULL) { res = 0ULL; break; }
-                refine ⟨fun hpr2 => ?_, fun _ => ?_⟩
-                · exact hB (0#64, ()) m3 (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
+                p_lets; fbranch hpr2 hpr_ne2
+                · p_lets
+                  exact hB (0#64, ()) m3 (plain_loop_post_abort (fun vals' te' hte hst hnz hcm => by
                       have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1; rw [hpr2] at h0; cases h0)
                     (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
                 -- if (pr == 1ULL) { ... } else { ... }
+                p_lets
                 refine wp_join_group
-                  (fun (_res, ()) m_next => ∃ s_next : PlainState,
+                  (fun ((_res, ()) : Tup Val [i64]) m_next => ∃ s_next : PlainState,
                     s_next.fuel.toNat < st.fuel.toNat ∧ PlainInv c (shiftDownCnf cnf) s_next ∧
                     SatFast s_next ∧ (bytes cnf_ptr cnfBytes ⋆ PlainMem c s_next ⋆
                       (region work_ptr pNat ⋆ R)) m_next)
                   (fun _ ⟨_res, ⟨⟩⟩ m_next ⟨s_next, hlt_next, hinv_next, hsf_next, hm_next⟩ => by
-                    wp_unfold; exact ih s_next.fuel.toNat () m_next hlt_next
+                    p_lets; exact ih s_next.fuel.toNat () m_next hlt_next
                       ⟨s_next, rfl, hinv_next, hsf_next, hm_next⟩)
                   (fun J2 hJ2 => by
-                    wp_unfold; refine ⟨fun hpr1_eq => ?_, fun _ => ?_⟩
+                    p_lets; fbranch hpr1_eq hpr_ne1
                     · obtain ⟨hfuel_lt, _, hconfl⟩ := hpr1 hpr1_eq
                       have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
                         fun vals' te' hte hst hnz hcm => by
                           have h0 := (hsf_s3 vals' te' hte hst hnz hcm).1
                           rw [hpr1_eq] at h0; cases h0
-                      refine ⟨_, load_arena_cur_level hm3, ?_⟩
+                      p_load (load_arena_cur_level hm3)
                       have hcl_lt : s3.cur_level < 2 ^ 64 := by
                         have := hcore3.cur_level_le; have := hcore3.lengths.trail_end_le; om
-                      rw [plain_bv64_eq0_iff hcl_lt]; refine ⟨fun hcl0 => ?_, fun _ => ?_⟩
-                      · exact hB (20#64, ()) m3 (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos
+                      p_lets; fbranch hcl0_bv hcl_ne0
+                      · have hcl0 : s3.cur_level = 0 := (plain_bv64_eq0_iff hcl_lt).mp hcl0_bv
+                        p_lets
+                        exact hB (20#64, ()) m3 (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos
                           (level0_unsat_of_prop_conflict hcore3 hcl0 hconfl))
                           hsf_false (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
-                      · apply wp_call_of_spec; apply hAnalyze
+                      · p_lets; c0_hcall hAnalyze
                         refine ⟨c, shiftDownCnf cnf, s3,
                           bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                           rfl, hs3_inv, analyze_confl_of_prop hconfl, hm3, ?_⟩
@@ -673,21 +677,26 @@ private theorem plain_solve_core_wp (Γ : Env)
                           cref4 c0_4 c1_4 oom4 mstk4 mclr4 mcl4 mcf4 heur4 m4 s4 hlen4 _ hfu4_le _
                           hast20 hast1 hm4
                         have hm4_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s4 ⋆
-                            (region work_ptr pNat ⋆ R)) m4 := sep_ac hm4
-                        wp_unfold; refine ⟨fun ha20 => ?_, fun _ => ?_⟩
-                        · exact hB (20#64, ()) m4 (plain_loop_post_unsat
+                            (region work_ptr pNat ⋆ R)) m4 := by fperm hm4
+                        p_lets; fbranch ha20 hna20
+                        · p_lets
+                          exact hB (20#64, ()) m4 (plain_loop_post_unsat
                             (shiftDownCnf_unsat hcnf_pos (hast20 ha20)) hsf_false
                             (hmerge_arena c s4 m4 hch hca hlen4 hm4_b))
                         · have habort := hB (0#64, ()) m4 (plain_loop_post_abort hsf_false
                             (hmerge_arena c s4 m4 hch hca hlen4 hm4_b))
-                          refine ⟨fun _ => habort, fun heq1 => ⟨_, load_arena_oom hm4,
-                            fun _ => habort, fun _ => hJ2 _ m4 ⟨s4, by
-                              dsimp only [s4, s3] at hfu4_le ⊢; om,
-                            (hast1 heq1).1, fun vals' te' hte hst hnz hcm =>
-                              (hsf_false vals' te' hte hst hnz hcm).elim, hm4_b⟩⟩⟩
+                          p_lets; fbranch hne1 heq1
+                          · p_lets; exact habort
+                          · p_load (load_arena_oom hm4); p_lets; fbranch hoom_nz hoom_z
+                            · p_lets; exact habort
+                            · p_lets
+                              exact hJ2 _ m4 ⟨s4, by dsimp only [s4, s3] at hfu4_le ⊢; om,
+                                (hast1 heq1).1, fun vals' te' hte hst hnz hcm =>
+                                  (hsf_false vals' te' hte hst hnz hcm).elim, hm4_b⟩
                     · -- pr == 0: check fuel, decrement, branch on trail_end < mv
-                      refine ⟨_, load_arena_fuel hm3, fun hf3_0 => ?_, fun hf3_ne => ?_⟩
-                      · exact hB (0#64, ()) m3 (plain_loop_post_abort
+                      p_load (load_arena_fuel hm3); p_lets; fbranch hf3_0 hf3_ne
+                      · p_lets
+                        exact hB (0#64, ()) m3 (plain_loop_post_abort
                           (fun vals' te' hte hst hnz hcm => by
                             obtain ⟨_, heq, _, _, _, hfpos_st⟩ :=
                               hsf_s3 vals' te' hte hst hnz hcm
@@ -695,20 +704,18 @@ private theorem plain_solve_core_wp (Γ : Env)
                             rw [heq] at hfz3; om)
                           (hmerge_arena c s3 m3 hch hca hcore3.lengths hm3_b))
                       · obtain ⟨hf3_pos, hf3_sub⟩ := plain_bv64_pos_sub1 hf3_ne
-                        refine ⟨_, load_arena_fuel hm3, ?_⟩
-                        obtain ⟨okf, hmf⟩ := store_arena_fuel (s3.fuel - 1) hm3
-                        refine ⟨okf, ?_⟩
+                        p_load (load_arena_fuel hm3)
+                        p_store (store_arena_fuel (s3.fuel - 1) hm3) => hmf
                         let s3' : PlainState := { s3 with fuel := s3.fuel - 1 }
                         have hs3'_inv : PlainInv c (shiftDownCnf cnf) s3' :=
                           plainInv_with_fuel hs3_inv (s3.fuel - 1)
                         have hf3'_lt : s3'.fuel.toNat < st.fuel.toNat := by
                           dsimp only [s3']; rw [hf3_sub]; dsimp only [s3] at hf3_pos ⊢; om
-                        refine ⟨_, load_arena_trail_end hmf, _, load_arena_mv hmf, ?_⟩
+                        p_load (load_arena_trail_end hmf); p_load (load_arena_mv hmf)
                         have hte_le := hcore3.lengths.trail_end_le
-                        dsimp only [s3']; rw [bv_ult_eq (by om) (by om)]
-                        simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-                        refine ⟨fun hte_lt => ?_, fun hte_ge => ?_⟩
+                        p_lets; fbranch hte_lt hte_ge
                         · -- trail_end < mv: contradicts SatFast
+                          rw [bv64_ofNat_toNat (by om), bv64_ofNat_toNat (by om)] at hte_lt
                           have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
                             fun vals' te' hte hst hnz hcm => by
                               obtain ⟨_, heq, _, htes, hmv_le, _⟩ :=
@@ -717,180 +724,194 @@ private theorem plain_solve_core_wp (Γ : Env)
                           let hsf_e {s : PlainState} : SatFast s :=
                             fun vals' te' hte hst hnz hcm =>
                               (hsf_false vals' te' hte hst hnz hcm).elim
-                          apply wp_call_of_spec; apply hSwitch
+                          p_lets; c0_hcall hSwitch
                           refine ⟨c, s3', bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
                             rfl, hs3'_inv.core.lengths, hmf, ?_⟩
                           intro heur4 m4 hok4 hm4
                           let s4 : PlainState := { s3' with heur := heur4 }
                           have hs4_inv : PlainInv c (shiftDownCnf cnf) s4 := hs3'_inv.with_heur hok4
+                          p_lets
                           refine wp_join_group (fun xs m => J2 xs m)
-                            (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jred hJred =>
+                            (fun _ ⟨_, ⟨⟩⟩ _ h => by p_lets; exact h) (fun Jred hJred =>
                             wp_join_group (fun () m4' => m4' = m4) (fun _ () m4' hm4' => by
-                              subst m4'; refine wp_join_group (fun xs m => Jred xs m)
-                                (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jrep0 hJrep0 =>
+                              subst m4'; p_lets; refine wp_join_group (fun xs m => Jred xs m)
+                                (fun _ ⟨_, ⟨⟩⟩ _ h => by p_lets; exact h) (fun Jrep0 hJrep0 =>
                                 wp_join_group (fun () m4'' => m4'' = m4) (fun _ () m4'' hm4'' => by
-                                  subst m4''; refine wp_join_group (fun xs m => Jrep0 xs m)
-                                    (fun _ ⟨_, ⟨⟩⟩ _ h => by wp_unfold; exact h) (fun Jrd hJrd => by
-                                      apply wp_call_of_spec; apply hRestart
+                                  subst m4''; p_lets; refine wp_join_group (fun xs m => Jrep0 xs m)
+                                    (fun _ ⟨_, ⟨⟩⟩ _ h => by p_lets; exact h) (fun Jrd hJrd => by
+                                      p_lets; c0_hcall hRestart
                                       refine ⟨c, s4, bytes cnf_ptr cnfBytes ⋆
                                         region work_ptr pNat ⋆ R,
                                         rfl, hs4_inv.core.lengths, hm4, ?_⟩
                                       intro rdue heur5 m5 hok5 _ hm5
                                       let s5 : PlainState := { s4 with heur := heur5 }
                                       have hs5_inv := hs4_inv.with_heur hok5
-                                      wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩
-                                      · refine ⟨_, load_arena_restarts hm5, ?_⟩
-                                        obtain ⟨okr, hm5'⟩ :=
-                                          store_arena_restarts (heur5.restarts + 1#64) hm5
+                                      p_lets; fbranch hrd_nz hrd_z
+                                      · p_load (load_arena_restarts hm5)
+                                        p_store (store_arena_restarts (heur5.restarts + 1#64) hm5)
+                                          => hm5'
                                         let h5' := { heur5 with restarts := heur5.restarts + 1#64 }
                                         let s5' : PlainState := { s5 with heur := h5' }
                                         have hs5'_inv : PlainInv c (shiftDownCnf cnf) s5' :=
                                           hs5_inv.with_heur { hok5 with }
-                                        refine ⟨okr, ?_⟩; apply wp_call_of_spec; apply hBt
+                                        p_lets; c0_hcall hBt
                                         refine ⟨c, s5', bytes cnf_ptr cnfBytes ⋆
                                           region work_ptr pNat ⋆ R, rfl, hs5'_inv.core.lengths,
                                           hs5'_inv.core.trail_lits_lt, hm5', ?_⟩
                                         intro _ _ _ _ _ _ m6 s6 _ _ _ _ _ hcf hm6
+                                        p_lets
                                         exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6 (hJ2 _ m6 ⟨s6,
                                           hf3'_lt,
                                           ⟨(hcf (shiftDownCnf cnf) hs5'_inv.core
                                             (Nat.zero_le _)).1, hs5'_inv.marks⟩,
-                                          hsf_e, sep_ac hm6⟩)))
-                                      · apply wp_call_of_spec; apply hDecide
+                                          hsf_e, by fperm hm6⟩)))
+                                      · p_lets; c0_hcall hDecide
                                         refine ⟨c, shiftDownCnf cnf, s5, bytes cnf_ptr cnfBytes ⋆
                                           region work_ptr pNat ⋆ R, rfl, hs5_inv, hm5, ?_⟩
                                         intro _ _ _ _ _ _ _ _ _ _ m6 s6 hs6_inv _ _ _ _ hm6
                                         have hm6_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s6 ⋆
-                                            (region work_ptr pNat ⋆ R)) m6 := sep_ac hm6
-                                        wp_unfold; refine ⟨fun _ => ?_, fun _ => ?_⟩
-                                        · refine ⟨_, load_arena_values hm6,
-                                            _, load_arena_mv hm6, ?_⟩
-                                          apply wp_call_of_spec; apply hCheck
+                                            (region work_ptr pNat ⋆ R)) m6 := by fperm hm6
+                                        p_lets; fbranch hdec0 hdec_nz
+                                        · p_load (load_arena_values hm6); p_load (load_arena_mv hm6)
+                                          p_lets; c0_hcall hCheck
                                           exact plain_cm_spec hcfit c.hmv hs6_inv.core.lengths hm6_b
                                             fun ok _ _ _ _ m7 hok hm7 =>
                                             let hm7_reg := hcm_reg c s6 hch hca hs6_inv.core.lengths
                                               (by simpa [sep_assoc] using hm7)
-                                            wp_join_group (fun (rv, ()) m8 =>
+                                            wp_join_group (fun ((rv, ()) : Tup Val [i64]) m8 =>
                                               rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧
                                               m8 = m7)
                                               (fun _ ⟨rv, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
-                                                wp_unfold
+                                                p_lets
                                                 exact hB (rv, ()) m8 (plain_check_model_post hparse
                                                   hok hrv hm8 (fun _ => hsf_false) hm7_reg))
-                                              fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc
-                                        · exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6 (hJ2 _ m6
+                                              fun Jc hJc => by p_cm_arms hJc
+                                        · p_lets
+                                          exact hJrd _ m6 (hJrep0 _ m6 (hJred _ m6 (hJ2 _ m6
                                             ⟨s6, hf3'_lt, hs6_inv, hsf_e, hm6_b⟩)))))
                                 (fun Jrep hJrep => by
-                                  wp_unfold; refine ⟨_, load_arena_stable hm4, ?_⟩
-                                  refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
-                                  refine ⟨_, load_arena_conflicts hm4, _,
-                                    load_arena_rephase_limit hm4, ?_⟩
-                                  refine ⟨fun _ => ?_, fun _ => hJrep () m4 rfl⟩
-                                  apply wp_call_of_spec; apply hRephase
-                                  refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
-                                    region work_ptr pNat ⋆ R, rfl, hs4_inv, hm4, ?_⟩
-                                  intro _ _ _ _ _ _ m5 s5 hs5_inv hm5
-                                  exact hJrep0 _ m5 (hJred _ m5 (hJ2 _ m5
-                                    ⟨s5, hf3'_lt, hs5_inv, hsf_e, sep_ac hm5⟩)))))
+                                  p_load (load_arena_stable hm4); p_lets; fbranch hst0 hst_nz
+                                  · p_load (load_arena_conflicts hm4)
+                                    p_load (load_arena_rephase_limit hm4)
+                                    p_lets; fbranch hge_rl hlt_rl
+                                    · p_lets; c0_hcall hRephase
+                                      refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
+                                        region work_ptr pNat ⋆ R, rfl, hs4_inv, hm4, ?_⟩
+                                      intro _ _ _ _ _ _ m5 s5 hs5_inv hm5; p_lets
+                                      exact hJrep0 _ m5 (hJred _ m5 (hJ2 _ m5
+                                        ⟨s5, hf3'_lt, hs5_inv, hsf_e, by fperm hm5⟩))
+                                    · p_lets; exact hJrep () m4 rfl
+                                  · p_lets; exact hJrep () m4 rfl)))
                             (fun JredE hJredE => by
-                              wp_unfold; refine ⟨_, load_arena_num_redundant hm4, ?_⟩
-                              refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
-                              refine ⟨_, load_arena_conflicts hm4, _, load_arena_reduce_limit hm4,
-                                ?_⟩
-                              refine ⟨fun _ => ?_, fun _ => hJredE () m4 rfl⟩
-                              apply wp_call_of_spec; apply hReduce
-                              refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
-                                region work_ptr pNat ⋆ R, rfl, hs4_inv.core, hm4, ?_⟩
-                              intro _ _ _ _ _ _ _ _ _ fuel5 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-                                m5 s5 hlen5 _ hfu5_le _ hrr20 hrr1 _ hm5
-                              have hm5_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s5 ⋆
-                                  (region work_ptr pNat ⋆ R)) m5 := sep_ac hm5
-                              wp_unfold; refine ⟨fun h20 => ?_, fun _ => ?_⟩
-                              · exact hB (20#64, ()) m5 (plain_loop_post_unsat
-                                  (shiftDownCnf_unsat hcnf_pos (hrr20 h20)) hsf_false
-                                  (hmerge_arena c s5 m5 hch hca hlen5 hm5_b))
-                              · refine ⟨fun _ => hB (0#64, ()) m5 (plain_loop_post_abort hsf_false
-                                    (hmerge_arena c s5 m5 hch hca hlen5 hm5_b)), fun h1 => ?_⟩
-                                exact hJred _ m5 (hJ2 _ m5 ⟨s5, by
-                                  dsimp [s5, s4] at hfu5_le ⊢; om, ⟨(hrr1 h1).1, hs4_inv.marks⟩,
-                                  hsf_e, hm5_b⟩)))
+                              p_load (load_arena_num_redundant hm4); p_lets; fbranch hnr_nz hnr0
+                              · p_load (load_arena_conflicts hm4)
+                                p_load (load_arena_reduce_limit hm4)
+                                p_lets; fbranch hge_red hlt_red
+                                · p_lets; c0_hcall hReduce
+                                  refine ⟨c, shiftDownCnf cnf, s4, bytes cnf_ptr cnfBytes ⋆
+                                    region work_ptr pNat ⋆ R, rfl, hs4_inv.core, hm4, ?_⟩
+                                  intro _ _ _ _ _ _ _ _ _ fuel5 _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                                    m5 s5 hlen5 _ hfu5_le _ hrr20 hrr1 _ hm5
+                                  have hm5_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s5 ⋆
+                                      (region work_ptr pNat ⋆ R)) m5 := by fperm hm5
+                                  p_lets; fbranch h20 hne20
+                                  · p_lets
+                                    exact hB (20#64, ()) m5 (plain_loop_post_unsat
+                                      (shiftDownCnf_unsat hcnf_pos (hrr20 h20)) hsf_false
+                                      (hmerge_arena c s5 m5 hch hca hlen5 hm5_b))
+                                  · p_lets; fbranch hne1 h1
+                                    · p_lets
+                                      exact hB (0#64, ()) m5 (plain_loop_post_abort hsf_false
+                                        (hmerge_arena c s5 m5 hch hca hlen5 hm5_b))
+                                    · p_lets
+                                      exact hJred _ m5 (hJ2 _ m5 ⟨s5, by
+                                        dsimp [s5, s4] at hfu5_le ⊢; om,
+                                        ⟨(hrr1 h1).1, hs4_inv.marks⟩, hsf_e, hm5_b⟩)
+                                · p_lets; exact hJredE () m4 rfl
+                              · p_lets; exact hJredE () m4 rfl))
                         · -- trail_end >= mv: kissat_check_model (UnitSatTrace lands here)
-                          have hmf_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3' ⋆
-                              (region work_ptr pNat ⋆ R)) _ := sep_ac hmf
-                          refine ⟨_, load_arena_values hmf, _, load_arena_mv hmf, ?_⟩
-                          apply wp_call_of_spec; apply hCheck
-                          exact plain_cm_spec hcfit c.hmv hs3'_inv.core.lengths hmf_b
+                          p_load (load_arena_values hmf); p_load (load_arena_mv hmf)
+                          p_lets; c0_hcall hCheck
+                          exact plain_cm_spec hcfit c.hmv hs3'_inv.core.lengths (by fperm hmf)
                             fun ok _ _ _ _ m7 hok hm7 =>
                             let hm7_reg := hcm_reg c s3' hch hca hs3'_inv.core.lengths
                               (by simpa [sep_assoc] using hm7)
-                            wp_join_group (fun (rv, ()) m8 =>
+                            wp_join_group (fun ((rv, ()) : Tup Val [i64]) m8 =>
                               rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m8 = m7)
                               (fun _ ⟨rv, ⟨⟩⟩ m8 ⟨hrv, hm8⟩ => by
-                                wp_unfold
+                                p_lets
                                 exact hB (rv, ()) m8 (plain_check_model_post hparse hok hrv hm8
                                   (fun hrun vals' te' hte hst hnz hcm => by
                                     obtain ⟨_, heq, hvs, _, _, _⟩ :=
                                       hsf_s3 vals' te' hte hst hnz hcm
                                     have hvs3 : s3'.vals = vals' := by dsimp [s3']; rw [heq, hvs]
                                     rw [hvs3, hcm] at hrun; cases hrun) hm7_reg))
-                              fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc)
-              · intro B L _ hL; wp_unfold
+                              fun Jc hJc => by p_cm_arms hJc)
+              · intro B L _ hL; p_lets
                 exact hL s_pre.fuel.toNat () m_pre ⟨s_pre, rfl, hinv_pre, hsf_pre, hm_pre⟩)
             (fun Jpre hJpre => by
-              wp_unfold
-              refine ⟨_, load_arena_trail_end hm2, _, load_arena_mv hm2, ?_⟩
+              p_load (load_arena_trail_end hm2); p_load (load_arena_mv hm2)
               have hte_le := hcore2.lengths.trail_end_le
-              rw [bv_ult_eq (by om) (by om)]
-              simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-              refine ⟨fun hte_lt => ?_, fun _ => hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩⟩
-              refine ⟨_, load_arena_fuel hm2, ?_⟩
-              refine ⟨fun _ => ?_, fun _ => hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩⟩
-              have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
-                fun vals' te' hte hst hnz hcm => by
-                  obtain ⟨_, htes, _, hmv_le, _⟩ := hsf2 vals' te' hte hst hnz hcm; om
-              apply wp_call_of_spec; apply hLucky
-              refine ⟨c, shiftDownCnf cnf, s2, bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R,
-                rfl, hinv2, hm2, ?_⟩
-              intro lr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
-                m3 s3 hlen3 hlr_dom hlr20 hlr10 hlr0 hm3
-              have hm3_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3 ⋆
-                  (region work_ptr pNat ⋆ R)) m3 := sep_ac hm3
-              wp_unfold; refine ⟨fun h20 => ?_, fun hne20 => ?_⟩
-              · exact htoQ (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos (hlr20 h20))
-                  hsf_false (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
-              · have habort := htoQ (plain_loop_post_abort hsf_false
-                  (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
-                refine ⟨fun _ => habort, fun hne2 => ⟨_, load_arena_oom hm3,
-                  fun _ => habort, fun _ => ?_⟩⟩
-                refine ⟨fun h10 => ?_, fun hne10 => ?_⟩
-                · have hs3_inv := hlr10 h10
-                  refine ⟨_, load_arena_values hm3, _, load_arena_mv hm3, ?_⟩
-                  apply wp_call_of_spec; apply hCheck
-                  exact plain_cm_spec hcfit c.hmv hs3_inv.core.lengths hm3_b
-                    fun ok _ _ _ _ m4 hok hm4 =>
-                    let hm4_reg := hcm_reg c s3 hch hca hs3_inv.core.lengths
-                      (by simpa [sep_assoc] using hm4)
-                    wp_join_group (fun (rv, ()) m5 =>
-                      rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m5 = m4)
-                      (fun _ ⟨rv, ⟨⟩⟩ m5 ⟨hrv, hm5⟩ => by
-                        wp_unfold
-                        exact htoQ (plain_check_model_post hparse hok hrv hm5
-                          (fun _ => hsf_false) hm4_reg))
-                      fun Jc hJc => by wp_unfold; exact plain_cm_jc_arms hJc
-                · have hlr_eq0 : lr = 0#64 := by
-                    rcases hlr_dom with rfl | rfl | rfl | rfl <;> first
-                      | rfl | exact absurd rfl hne2
-                      | exact absurd rfl hne10 | exact absurd rfl hne20
-                  exact hJpre () m3 ⟨s3, hlr0 hlr_eq0, fun vals' te' hte hst hnz hcm =>
-                    (hsf_false vals' te' hte hst hnz hcm).elim, hm3_b⟩))
+              p_lets; fbranch hte_lt hte_ge
+              · rw [bv64_ofNat_toNat (by om), bv64_ofNat_toNat (by om)] at hte_lt
+                p_load (load_arena_fuel hm2); p_lets; fbranch hfu_nz hfu_z
+                · have hsf_false : PlainSatFastContra c.mv c.nc cnfBytes fuel j0 :=
+                    fun vals' te' hte hst hnz hcm => by
+                      obtain ⟨_, htes, _, hmv_le, _⟩ := hsf2 vals' te' hte hst hnz hcm; om
+                  p_lets; c0_hcall hLucky
+                  refine ⟨c, shiftDownCnf cnf, s2,
+                    bytes cnf_ptr cnfBytes ⋆ region work_ptr pNat ⋆ R, rfl, hinv2, hm2, ?_⟩
+                  intro lr _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _
+                    m3 s3 hlen3 hlr_dom hlr20 hlr10 hlr0 hm3
+                  have hm3_b : (bytes cnf_ptr cnfBytes ⋆ PlainMem c s3 ⋆
+                      (region work_ptr pNat ⋆ R)) m3 := by fperm hm3
+                  p_lets; fbranch h20 hne20
+                  · p_lets
+                    exact htoQ (plain_loop_post_unsat (shiftDownCnf_unsat hcnf_pos (hlr20 h20))
+                      hsf_false (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
+                  · have habort := htoQ (plain_loop_post_abort hsf_false
+                      (hmerge_arena c s3 m3 hch hca hlen3 hm3_b))
+                    p_lets; fbranch heq2 hne2
+                    · p_lets; exact habort
+                    · p_load (load_arena_oom hm3); p_lets; fbranch hoom_nz hoom_z
+                      · p_lets; exact habort
+                      · p_lets; fbranch h10 hne10
+                        · have hs3_inv := hlr10 h10
+                          p_load (load_arena_values hm3); p_load (load_arena_mv hm3)
+                          p_lets; c0_hcall hCheck
+                          exact plain_cm_spec hcfit c.hmv hs3_inv.core.lengths hm3_b
+                            fun ok _ _ _ _ m4 hok hm4 =>
+                            let hm4_reg := hcm_reg c s3 hch hca hs3_inv.core.lengths
+                              (by simpa [sep_assoc] using hm4)
+                            wp_join_group (fun ((rv, ()) : Tup Val [i64]) m5 =>
+                              rv = (if ok = (1 : BitVec 64) then 10#64 else 0#64) ∧ m5 = m4)
+                              (fun _ ⟨rv, ⟨⟩⟩ m5 ⟨hrv, hm5⟩ => by
+                                p_lets
+                                exact htoQ (plain_check_model_post hparse hok hrv hm5
+                                  (fun _ => hsf_false) hm4_reg))
+                              fun Jc hJc => by p_cm_arms hJc
+                        · have hlr_eq0 : lr = 0#64 := by
+                            rcases hlr_dom with rfl | rfl | rfl | rfl <;> first
+                              | rfl | exact absurd rfl hne2
+                              | exact absurd rfl hne10 | exact absurd rfl hne20
+                          p_lets
+                          exact hJpre () m3 ⟨s3, hlr0 hlr_eq0, fun vals' te' hte hst hnz hcm =>
+                            (hsf_false vals' te' hte hst hnz hcm).elim, hm3_b⟩
+                · p_lets; exact hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩
+              · p_lets; exact hJpre () m2 ⟨s2, hinv2, hsf2, hm2_b⟩))
     (fun Jp hJp => by
-      wp_unfold; rw [bv64_and7_eq_ofNat work_ptr, plain_bv64_eq0_iff (by om)]
-      refine ⟨fun hm0 => hJp (0#64, ()) m ⟨by simp [pNat, plainAlignPad, hm0], rfl⟩,
-        fun hmne => ?_⟩
-      have hsub : (8 : BitVec 64) - BitVec.ofNat 64 (work_ptr.toNat % 8) =
-          BitVec.ofNat 64 (8 - work_ptr.toNat % 8) :=
-        bv_sub_ofNat (a := 8) (b := work_ptr.toNat % 8) (by om) (by decide)
-      exact hJp _ m ⟨by rw [hsub]; simp [pNat, plainAlignPad, hmne], rfl⟩)
+      p_lets; fbranch hm0_bv hmne_bv
+      · rw [bv64_and7_eq_ofNat work_ptr, plain_bv64_eq0_iff (by om)] at hm0_bv
+        p_lets; exact hJp (0#64, ()) m ⟨by simp [pNat, plainAlignPad, hm0_bv], rfl⟩
+      · have hmne : work_ptr.toNat % 8 ≠ 0 := fun h =>
+          hmne_bv (by rw [bv64_and7_eq_ofNat work_ptr]; exact (plain_bv64_eq0_iff (by om)).mpr h)
+        p_lets; rw [bv64_and7_eq_ofNat work_ptr]
+        have hsub : (8 : BitVec 64) - BitVec.ofNat 64 (work_ptr.toNat % 8) =
+            BitVec.ofNat 64 (8 - work_ptr.toNat % 8) :=
+          bv_sub_ofNat (a := 8) (b := work_ptr.toNat % 8) (by om) (by decide)
+        exact hJp _ m ⟨by rw [hsub]; simp [pNat, plainAlignPad, hmne], rfl⟩)
+
+public section
 
 theorem plain_solve_bytes_wp (Γ : Env)
     (hInit : ∀ args m Q X, plainInitStateSpec args m Q X →
@@ -1382,4 +1403,5 @@ theorem plain_sat_nonvacuous :
       by rw [sep_emp]; exact plainPayload_sep plainNvSatBytes (by decide),
       fun _ hnu hsat _ => ⟨rfl, hnu, hsat⟩⟩
 
+end
 end LeanQbe.T.Examples.Kissat.Plain

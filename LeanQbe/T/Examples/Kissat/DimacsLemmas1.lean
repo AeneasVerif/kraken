@@ -8,7 +8,12 @@ public import LeanQbe.T.Examples.Dimacs.RoundTrip
 public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesBase
 public import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Frontend.C0.RecordBytesElab
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalcExt.BitVecBridge
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 import Kraken.Mem
 import Kraken.Separation
 
@@ -28,18 +33,6 @@ Defines:
 -/
 
 set_option autoImplicit false
-
-public section
-
-namespace LeanQbe.T.Examples.Kissat
-
-c0_record_bytes! [DimacsRec] "
-typedef struct { u64 mv; u64 nc; u64 cur; u64 val; } DimacsRec;
-"
-
-end LeanQbe.T.Examples.Kissat
-
-end
 
 @[expose] public section
 
@@ -323,32 +316,17 @@ public section
 namespace LeanQbe.T.Examples.Kissat
 
 open Std Std.Sat Std.ExtHashMap
-open LeanQbe.T
+open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open scoped LeanQbe.T.FC
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open Kraken.Bedrock2.Test
 
 /-! ## 2. Memory, arithmetic, and pure DIMACS soundness lemmas -/
 
-private theorem dimacsState_eq_bytes (d mv nc cur val : BitVec 64) :
-    dimacsState d mv nc cur val = bytes d (DimacsRec.mk mv nc cur val).toBytes := by
-  have hc : ∀ (a v : BitVec 64), cell64 a v = bytes a (Int.toBytes 8 v.toInt) := fun _ _ => rfl
-  have hb : ∀ (a : BitVec 64) (xs ys : List UInt8), xs.length + ys.length ≤ 2 ^ 64 →
-      bytes a (xs ++ ys) = (bytes a xs ⋆ bytes (a + BitVec.ofNat 64 xs.length) ys) :=
-    fun a xs ys h => Mem.At_append_sep xs ys a h
-  unfold dimacsState DimacsRec.toBytes
-  rw [array64_cons, array64_cons, array64_cons, array64_cons, array64_nil, sep_emp]
-  simp only [hc]
-  rw [hb _ _ _ (by simp [Int.toBytes_length]), hb _ _ _ (by simp [Int.toBytes_length]),
-    hb _ _ _ (by simp [Int.toBytes_length])]
-  simp only [List.length_append, Int.toBytes_length, BitVec.add_assoc, ← BitVec.ofNat_add]
-  ac_rfl
-
 theorem dimacsState_to_region {d mv nc cur val : BitVec 64} {f : Mem 64}
     (h : dimacsState d mv nc cur val f) : region d 32 f := by
-  rw [dimacsState_eq_bytes] at h
-  have hr := bytes_to_region h
-  rwa [DimacsRec.toBytes_length] at hr
+  simpa [dimacsState] using array64_to_region (by simp) h
 
 theorem dimacsState_bytes (d mv nc cur val : BitVec 64) :
     dimacsState d mv nc cur val ((bytes64 [mv, nc, cur, val]).At d) :=
@@ -385,6 +363,96 @@ theorem store_dimacs_val {d mv nc cur val : BitVec 64} (val' : BitVec 64) {R : M
       (dimacsState d mv nc cur val' ⋆ R) (storeMem m i64 (d + 24) val') := by
   simpa [dimacsState] using store_array64 (i := 3) val' (by simp) hm
 
+abbrev hdrMem (cnf_ptr d : BitVec 64) (bs : List UInt8) (R : Mem 64 → Prop)
+    (mv nc cur val : BitVec 64) : Mem 64 → Prop :=
+  bytes cnf_ptr bs ⋆ dimacsState d mv nc cur val ⋆ R
+
+theorem load_cnf_byte {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} {i : Nat}
+    (hi : i < bs.length) (hlen : bs.length ≤ 2 ^ 64)
+    (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    loadVal m i8 (cnf_ptr + BitVec.ofNat 64 i) = some (BitVec.ofNat 8 bs[i].toNat) :=
+  load_bytes_at hi hlen (by fperm [hdrMem] hm)
+
+theorem load_d_mv {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    loadVal m i64 d = some mv :=
+  load_dimacs_mv (mv := mv) (nc := nc) (cur := cur) (val := val) (by fperm [hdrMem] hm)
+
+theorem load_d_nc {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    loadVal m i64 (d + 8) = some nc :=
+  load_dimacs_nc (mv := mv) (nc := nc) (cur := cur) (val := val) (by fperm [hdrMem] hm)
+
+theorem load_d_cur {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    loadVal m i64 (d + 16) = some cur :=
+  load_dimacs_cur (mv := mv) (nc := nc) (cur := cur) (val := val) (by fperm [hdrMem] hm)
+
+theorem load_d_val {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    loadVal m i64 (d + 24) = some val :=
+  load_dimacs_val (mv := mv) (nc := nc) (cur := cur) (val := val) (by fperm [hdrMem] hm)
+
+theorem store_d_mv {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (mv' : BitVec 64)
+    (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    storeOk m i64 d ∧ hdrMem cnf_ptr d bs R mv' nc cur val (storeMem m i64 d mv') := by
+  have ⟨hok, hst⟩ := store_dimacs_mv (d := d) (mv := mv) (nc := nc) (cur := cur) (val := val)
+    (R := bytes cnf_ptr bs ⋆ R) (m := m) mv' (by fperm [hdrMem] hm)
+  exact ⟨hok, by fperm [hdrMem] hst⟩
+
+theorem store_d_nc {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (nc' : BitVec 64)
+    (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    storeOk m i64 (d + 8) ∧ hdrMem cnf_ptr d bs R mv nc' cur val (storeMem m i64 (d + 8) nc') := by
+  have ⟨hok, hst⟩ := store_dimacs_nc (d := d) (mv := mv) (nc := nc) (cur := cur) (val := val)
+    (R := bytes cnf_ptr bs ⋆ R) (m := m) nc' (by fperm [hdrMem] hm)
+  exact ⟨hok, by fperm [hdrMem] hst⟩
+
+theorem store_d_cur {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (cur' : BitVec 64)
+    (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    storeOk m i64 (d + 16) ∧
+      hdrMem cnf_ptr d bs R mv nc cur' val (storeMem m i64 (d + 16) cur') := by
+  have ⟨hok, hst⟩ := store_dimacs_cur (d := d) (mv := mv) (nc := nc) (cur := cur) (val := val)
+    (R := bytes cnf_ptr bs ⋆ R) (m := m) cur' (by fperm [hdrMem] hm)
+  exact ⟨hok, by fperm [hdrMem] hst⟩
+
+theorem store_d_val {cnf_ptr d mv nc cur val : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} {m : Mem 64} (val' : BitVec 64)
+    (hm : hdrMem cnf_ptr d bs R mv nc cur val m) :
+    storeOk m i64 (d + 24) ∧
+      hdrMem cnf_ptr d bs R mv nc cur val' (storeMem m i64 (d + 24) val') := by
+  have ⟨hok, hst⟩ := store_dimacs_val (d := d) (mv := mv) (nc := nc) (cur := cur) (val := val)
+    (R := bytes cnf_ptr bs ⋆ R) (m := m) val' (by fperm [hdrMem] hm)
+  exact ⟨hok, by fperm [hdrMem] hst⟩
+
+theorem wp_load_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t : Ty} {a : Arg Val i64} {v : Val t} {k : Val t → Expr Val Cont rs}
+    (hld : loadVal m t a.val = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.load t a k) m := by
+  rw [wp_load]; exact ⟨v, hld, hk⟩
+
+theorem wp_store_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {t : Ty} {v : Arg Val t} {a : Arg Val i64} {k : Expr Val Cont rs} {P : Prop}
+    (hst : storeOk m t a.val ∧ P)
+    (hk : P → wp Γ Q X k (storeMem m t a.val v.val)) :
+    wp Γ Q X (.store v a k) m := by
+  rw [wp_store]; exact ⟨hst.1, hk hst.2⟩
+
+theorem two_mul_or_one (k : Nat) : (2 * k) ||| 1 = 2 * k + 1 := by
+  apply Nat.eq_of_testBit_eq; intro i; rw [Nat.testBit_or]
+  cases i with
+  | zero => simp [Nat.testBit_zero]
+  | succ j =>
+    simp only [Nat.testBit_succ, Nat.div_eq_of_lt (by decide : 1 < 2),
+      Nat.zero_testBit, Bool.or_false]
+    congr 1; omega
+
+theorem toNat_ofNat64 {n : Nat} (hn : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
+  rw [BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt hn
+
 theorem isWsWord_ofUInt8 (b : UInt8) :
     isWsWord (BitVec.ofNat 64 b.toNat) = isDimacsWs b := by
   have hb := Nat.lt_trans b.toNat_lt (by decide : 256 < 2 ^ 64)
@@ -412,25 +480,18 @@ theorem isDigitWord_ofUInt8 (b : UInt8) :
     show (48 : BitVec 64).toNat = 48 from rfl, show (57 : BitVec 64).toNat = 57 from rfl,
     decide_eq_true_eq]
 
-theorem cursor_ult_eq {base : BitVec 64} {i n : Nat}
+theorem cursor_lt_iff {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
-    (base + BitVec.ofNat 64 i).ult (base + BitVec.ofNat 64 n) = decide (i < n) := by
-  simp only [BitVec.ult, bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi _) hfit),
+    (base + BitVec.ofNat 64 i).toNat < (base + BitVec.ofNat 64 n).toNat ↔ i < n := by
+  rw [bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi _) hfit),
     bv_add_ofNat_toNat hfit]
-  by_cases h : i < n <;> simp [h] <;> omega
+  omega
 
-theorem cursor_ule_rev_eq {base : BitVec 64} {i n : Nat}
+theorem cursor_le_rev_iff {base : BitVec 64} {i n : Nat}
     (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
-    (base + BitVec.ofNat 64 n).ule (base + BitVec.ofNat 64 i) = decide (i = n) := by
-  simp only [BitVec.ule, bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi _) hfit),
+    (base + BitVec.ofNat 64 n).toNat ≤ (base + BitVec.ofNat 64 i).toNat ↔ i = n := by
+  rw [bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi _) hfit),
     bv_add_ofNat_toNat hfit]
-  by_cases h : i = n <;> simp [h] <;> omega
-
-theorem cursor_ult_rev_false {base : BitVec 64} {i n : Nat}
-    (hfit : base.toNat + n < 2 ^ 64) (hi : i ≤ n) :
-    (base + BitVec.ofNat 64 n).ult (base + BitVec.ofNat 64 i) = false := by
-  simp only [BitVec.ult, bv_add_ofNat_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_left hi _) hfit),
-    bv_add_ofNat_toNat hfit, decide_eq_false_iff_not]
   omega
 
 theorem cursor_sub_eq {base : BitVec 64} {i n : Nat}
@@ -695,28 +756,45 @@ theorem runKissatCheckModel_sound {cnfBytes valsBytes : List UInt8} {mv_max : Na
 theorem kissat_is_ws_wp (Γ : Env) :
     ∀ args m Q X, kissatIsWsSpec args m Q X → Func.wp Γ kissat_is_ws_body args m Q X := by
   rintro ⟨b, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp kissat_is_ws_body
-  refine wp_join_group (fun (res, ()) m' => res = isWsWord b ∧ m' = m) ?_ ?_
-  · rintro _ ⟨res, ⟨⟩⟩ _ ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · intro J hJ; wp_unfold
-    refine ⟨fun h32 => hJ (true, ()) m ⟨by rw [isWsWord, beq_iff_eq.mpr h32]; rfl, rfl⟩,
-      fun hn32 => ⟨fun h9 => ⟨fun h13 => hJ (true, ()) m
-          ⟨by rw [isWsWord, h9, h13]; simp, rfl⟩,
-        fun hn13 => hJ (false, ()) m
-          ⟨by rw [isWsWord, beq_eq_false_iff_ne.mpr hn32, hn13]; simp, rfl⟩⟩,
-      fun hn9 => hJ (false, ()) m
-        ⟨by rw [isWsWord, beq_eq_false_iff_ne.mpr hn32, hn9]; simp, rfl⟩⟩⟩
+  unfold Func.wp kissat_is_ws_body; dsimp only [kissatIsWsSpec] at hQ
+  sym =>
+    fsteps
+    · tactic =>
+        have hw : isWsWord b = true := by
+          unfold isWsWord; simp only [Bool.or_eq_true, beq_iff_eq] at *; exact Or.inl ‹_›
+        rwa [hw] at hQ
+    · tactic =>
+        have hw : isWsWord b = true := by
+          unfold isWsWord
+          simp only [Bool.or_eq_true, Bool.and_eq_true, BitVec.ule, decide_eq_true_eq] at *
+          right; omega
+        rwa [hw] at hQ
+    all_goals tactic =>
+      have hw : isWsWord b = false := by
+        unfold isWsWord
+        simp only [Bool.or_eq_false_iff, Bool.and_eq_false_imp, beq_eq_false_iff_ne, BitVec.ule,
+          decide_eq_true_eq, decide_eq_false_iff_not] at *
+        exact ⟨‹_›, fun _ => by omega⟩
+      rwa [hw] at hQ
 
 theorem kissat_is_digit_wp (Γ : Env) :
     ∀ args m Q X, kissatIsDigitSpec args m Q X → Func.wp Γ kissat_is_digit_body args m Q X := by
   rintro ⟨b, ⟨⟩⟩ m Q X hQ
-  unfold Func.wp kissat_is_digit_body
-  refine wp_join_group (fun (res, ()) m' => res = isDigitWord b ∧ m' = m) ?_ ?_
-  · rintro _ ⟨res, ⟨⟩⟩ _ ⟨rfl, rfl⟩; wp_unfold; exact hQ
-  · intro J hJ; wp_unfold
-    refine ⟨fun h48 => ⟨fun h57 => hJ (true, ()) m ⟨by rw [isDigitWord, h48, h57]; rfl, rfl⟩,
-        fun hn57 => hJ (false, ()) m ⟨by rw [isDigitWord, hn57]; simp, rfl⟩⟩,
-      fun hn48 => hJ (false, ()) m ⟨by rw [isDigitWord, hn48]; rfl, rfl⟩⟩
+  unfold Func.wp kissat_is_digit_body; dsimp only [kissatIsDigitSpec] at hQ
+  sym =>
+    fsteps
+    · tactic =>
+        have hd : isDigitWord b = true := by
+          unfold isDigitWord
+          simp only [Bool.and_eq_true, BitVec.ule, decide_eq_true_eq] at *; omega
+        rwa [hd] at hQ
+    all_goals tactic =>
+      have hd : isDigitWord b = false := by
+        unfold isDigitWord
+        simp only [Bool.and_eq_false_imp, BitVec.ule, decide_eq_true_eq,
+          decide_eq_false_iff_not] at *
+        intro _; omega
+      rwa [hd] at hQ
 
 theorem kissat_skip_ws_comments_wp (Γ : Env)
     (hWs : ∀ args m Q X, kissatIsWsSpec args m Q X → Γ "kissat_is_ws" [i64] [.bool] args m Q X) :
@@ -725,6 +803,10 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
   rintro ⟨p, cend, ⟨⟩⟩ m Q X ⟨cnf_ptr, bs, i0, R, rfl, rfl, hfit, hi0, hm, hQ⟩
   unfold Func.wp kissat_skip_ws_comments_body
   have hb64 : bs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)
+  have hld_at : ∀ {i : Nat} (hlt : i < bs.length),
+      loadVal m i8 (cnf_ptr + BitVec.ofNat 64 i) = some (BitVec.ofNat 8 bs[i].toNat) :=
+    fun hlt => load_bytes_at hlt hb64 hm
+  clear hm
   refine wp_loop_break_group
     (fun (res_v, ()) m' => ∃ j, i0 ≤ j ∧ j ≤ bs.length ∧
       bs.drop j = skipWsComments (bs.drop i0) ∧ res_v = cnf_ptr + BitVec.ofNat 64 j ∧ m' = m)
@@ -733,37 +815,34 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
       p_v = cnf_ptr + BitVec.ofNat 64 i ∧ m' = m)
     ?_ ?_ ?_
   · rintro _ ⟨res_v, ⟨⟩⟩ _ ⟨j, hj1, hj2, hdrop, rfl, rfl⟩
-    wp_unfold; exact hQ j hj1 hj2 hdrop
+    c0_hstraight; exact hQ j hj1 hj2 hdrop
   · rintro B L r ⟨p_v, ⟨⟩⟩ m' hB ih ⟨i, hi1, hi2, rfl, hinv, rfl, hm'⟩
-    subst m'; wp_unfold
-    rw [cursor_ult_eq hfit hi2]
-    simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-    refine ⟨fun hlt => ?_, fun hnlt => ?_⟩
-    · have hd_i := List.drop_eq_getElem_cons hlt
-      refine ⟨_, load_bytes_at hlt hb64 hm, ?_⟩
-      rw [setWidth64_ofNat8]
+    subst m'; c0_hstraight; fbranch hlt_bv hnlt_bv
+    · have hlt : i < bs.length := (cursor_lt_iff hfit hi2).mp hlt_bv
+      have hd_i := List.drop_eq_getElem_cons hlt
+      refine wp_load_step (hld_at hlt) ?_
+      c0_hstraight; rw [setWidth64_ofNat8]
       refine wp_join_group
         (fun (p_next, ()) m2 => ∃ i', i < i' ∧ i' ≤ bs.length ∧
           skipWsCommentsAux false (bs.drop i') = skipWsComments (bs.drop i0) ∧
           p_next = cnf_ptr + BitVec.ofNat 64 i' ∧ m2 = m) ?_ ?_
       · rintro _ ⟨p_next, ⟨⟩⟩ m2 ⟨i', hi'1, hi'2, hinv', rfl, hm2⟩
-        subst m2; wp_unfold
+        subst m2; c0_hstraight
         exact ih (bs.length - i') _ m (by omega) ⟨i', by omega, hi'2, rfl, hinv', rfl, rfl⟩
       · intro Jif hJif
-        apply wp_call_of_spec; apply hWs
-        wp_unfold; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
-        refine ⟨fun hws => ?_, fun hnws => ?_⟩
-        · rw [ptr_step_1]
+        c0_hcall hWs; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
+        fbranch hws hnws
+        · c0_hstraight; rw [ptr_step_1]
           exact hJif _ m ⟨i + 1, by omega, hlt,
             by rw [hd_i, Dimacs.skipWsCommentsAux_false_cons] at hinv
                simpa [show Dimacs.isDimacsWs bs[i] = true from hws] using hinv, rfl, rfl⟩
-        · refine ⟨fun h99 => ?_, fun hn99 => ?_⟩
+        · fbranch h99 hn99
           · have hb99 : bs[i] = 99 := (bv64_u8_eq (k := 99)).mp h99
             have hinv_c : skipWsCommentsAux true (bs.drop (i + 1)) =
                 skipWsComments (bs.drop i0) := by
               rw [hd_i, Dimacs.skipWsCommentsAux_false_cons, hb99] at hinv
               simpa [show Dimacs.isDimacsWs 99 = false by decide] using hinv
-            rw [ptr_step_1]
+            c0_hstraight; rw [ptr_step_1]
             refine wp_loop_break_group
               (fun (q_v, ()) m2 => ∃ i', i < i' ∧ i' ≤ bs.length ∧
                 skipWsCommentsAux false (bs.drop i') = skipWsComments (bs.drop i0) ∧
@@ -773,45 +852,46 @@ theorem kissat_skip_ws_comments_wp (Γ : Env)
                 q_v = cnf_ptr + BitVec.ofNat 64 k ∧ m2 = m)
               ?_ ?_ ?_
             · rintro _ ⟨q_v, ⟨⟩⟩ _ hpost
-              wp_unfold; exact hJif _ _ hpost
+              c0_hstraight; exact hJif _ _ hpost
             · rintro B2 L2 r2 ⟨q_v, ⟨⟩⟩ m2 hB2 ih2 ⟨k, hk1, hk2, rfl, hinv2, rfl, hm2⟩
-              subst m2; wp_unfold; rw [cursor_ult_eq hfit hk2]
-              simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-              refine ⟨fun hklt => ?_, fun hnklt => ?_⟩
-              · have hd_k := List.drop_eq_getElem_cons hklt
-                refine ⟨_, load_bytes_at hklt hb64 hm, ?_⟩
-                rw [setWidth64_ofNat8, ptr_step_1]
-                refine ⟨fun h10 => ?_, fun hn10 => ?_⟩
+              subst m2; c0_hstraight; fbranch hklt_bv hnklt_bv
+              · have hklt : k < bs.length := (cursor_lt_iff hfit hk2).mp hklt_bv
+                have hd_k := List.drop_eq_getElem_cons hklt
+                refine wp_load_step (hld_at hklt) ?_
+                c0_hstraight; rw [setWidth64_ofNat8, ptr_step_1]
+                fbranch h10 hn10
                 · have hc10 : bs[k] = 10 := (bv64_u8_eq (k := 10)).mp h10
+                  c0_hstraight
                   exact hB2 _ m ⟨k + 1, by omega, hklt,
                     by rw [hd_k, Dimacs.skipWsCommentsAux_true_cons] at hinv2
-                       simpa [hc10] using hinv2,
-                    rfl, rfl⟩
+                       simpa [hc10] using hinv2, rfl, rfl⟩
                 · have hc10 : bs[k] ≠ 10 := fun h => hn10 ((bv64_u8_eq (k := 10)).mpr h)
+                  c0_hstraight
                   exact ih2 (bs.length - (k + 1)) _ m (by omega)
                     ⟨k + 1, by omega, hklt, rfl,
                       by rw [hd_k, Dimacs.skipWsCommentsAux_true_cons] at hinv2
-                         simpa [hc10] using hinv2,
-                      rfl, rfl⟩
-              · obtain rfl : k = bs.length := by omega
-                rw [List.drop_length, Dimacs.skipWsCommentsAux_true_nil] at hinv2
+                         simpa [hc10] using hinv2, rfl, rfl⟩
+              · have hk_eq : k = bs.length := (cursor_le_rev_iff hfit hk2).mp hnklt_bv
+                subst hk_eq; rw [List.drop_length, Dimacs.skipWsCommentsAux_true_nil] at hinv2
+                c0_hstraight
                 exact hB2 _ m ⟨bs.length, by omega, Nat.le_refl _,
                   by rw [List.drop_length]; exact hinv2, rfl, rfl⟩
-            · intro B2 L2 _ hL2; wp_unfold
+            · intro B2 L2 _ hL2; c0_hstraight
               exact hL2 (bs.length - (i + 1)) _ m
                 ⟨i + 1, Nat.le_refl _, hlt, rfl, hinv_c, rfl, rfl⟩
           · have hb99 : (bs[i] == 99) = false :=
               beq_eq_false_iff_ne.mpr (fun h => hn99 ((bv64_u8_eq (k := 99)).mpr h))
+            c0_hstraight
             exact hB _ m ⟨i, hi1, hi2,
               by rw [hd_i, Dimacs.skipWsCommentsAux_false_cons,
                    show Dimacs.isDimacsWs bs[i] = false from hnws, hb99] at hinv
-                 simpa [← hd_i] using hinv,
-              rfl, rfl⟩
-    · obtain rfl : i = bs.length := by omega
-      rw [List.drop_length, Dimacs.skipWsCommentsAux_false_nil] at hinv
+                 simpa [← hd_i] using hinv, rfl, rfl⟩
+    · have hi_eq : i = bs.length := (cursor_le_rev_iff hfit hi2).mp hnlt_bv
+      subst hi_eq; rw [List.drop_length, Dimacs.skipWsCommentsAux_false_nil] at hinv
+      c0_hstraight
       exact hB _ m ⟨bs.length, hi1, Nat.le_refl _,
         by rw [List.drop_length]; exact hinv, rfl, rfl⟩
-  · intro B L _ hL; wp_unfold
+  · intro B L _ hL; c0_hstraight
     exact hL (bs.length - i0) _ m ⟨i0, Nat.le_refl _, hi0, rfl, rfl, rfl, rfl⟩
 
 theorem kissat_skip_ws1_wp (Γ : Env)
@@ -819,65 +899,63 @@ theorem kissat_skip_ws1_wp (Γ : Env)
     ∀ args m Q X, kissatSkipWs1Spec args m Q X →
       Func.wp Γ kissat_skip_ws1_body args m Q X := by
   rintro ⟨cend, d, ⟨⟩⟩ m Q X ⟨cnf_ptr, mv, nc, val, bs, i0, R, rfl, hfit, hi0, hm, hQ⟩
-  unfold Func.wp kissat_skip_ws1_body; wp_unfold
   have hb64 : bs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)
-  have hm_bs : (bytes cnf_ptr bs ⋆
-      (dimacsState d mv nc (cnf_ptr + BitVec.ofNat 64 i0) val ⋆ R)) m := sep_ac hm
-  have hm_d : (dimacsState d mv nc (cnf_ptr + BitVec.ofNat 64 i0) val ⋆
-      (bytes cnf_ptr bs ⋆ R)) m := sep_ac hm
-  refine ⟨_, load_dimacs_cur hm_d, ?_⟩
-  rw [cursor_ule_rev_eq hfit hi0]
-  simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-  refine ⟨fun heq => by
-      subst heq; rw [List.drop_length, Dimacs.skipWs1_nil] at hQ; exact hQ,
-    fun hne => ?_⟩
-  have hlt0 : i0 < bs.length := by omega
-  have hd0 := List.drop_eq_getElem_cons hlt0
-  refine ⟨_, load_bytes_at hlt0 hb64 hm_bs, ?_⟩
-  rw [setWidth64_ofNat8]
-  apply wp_call_of_spec; apply hWs
-  wp_unfold; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
-  refine ⟨fun hws0 => ?_, fun hnws0 => by
-      have hnone : skipWs1 (bs.drop i0) = none := by
+  change hdrMem cnf_ptr d bs R mv nc (cnf_ptr + BitVec.ofNat 64 i0) val m at hm
+  c0_hstraight
+  refine wp_load_step (load_d_cur hm) ?_
+  fbranch hge hlt_bv
+  · have heq : i0 = bs.length := (cursor_le_rev_iff hfit hi0).mp hge
+    subst heq; rw [List.drop_length, Dimacs.skipWs1_nil] at hQ
+    c0_hstraight; exact hQ
+  · have hlt0 : i0 < bs.length := (cursor_lt_iff hfit hi0).mp hlt_bv
+    have hd0 := List.drop_eq_getElem_cons hlt0
+    refine wp_load_step (load_cnf_byte hlt0 hb64 hm) ?_
+    c0_hstraight; rw [setWidth64_ofNat8]
+    c0_hcall hWs; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
+    fbranch hws0 hnws0
+    · have hsw1 : skipWs1 (bs.drop i0) = some (skipWs (bs.drop (i0 + 1))) := by
+        rw [hd0, Dimacs.skipWs1_cons]; simp only [hws0, ↓reduceIte]
+      rw [hsw1] at hQ; dsimp only at hQ; c0_hstraight; rw [ptr_step_1]
+      refine wp_loop_break_group
+        (fun (res_v, ()) m' => ∃ j, i0 < j ∧ j ≤ bs.length ∧
+          bs.drop j = skipWs (bs.drop (i0 + 1)) ∧ res_v = cnf_ptr + BitVec.ofNat 64 j ∧ m' = m)
+        (fun r (p_v, ()) m' => ∃ i, i0 < i ∧ i ≤ bs.length ∧ r = bs.length - i ∧
+          skipWs (bs.drop i) = skipWs (bs.drop (i0 + 1)) ∧
+          p_v = cnf_ptr + BitVec.ofNat 64 i ∧ m' = m)
+        ?_ ?_ ?_
+      · rintro _ ⟨res_v, ⟨⟩⟩ m' ⟨j, hj1, hj2, hdrop, rfl, hm'⟩
+        subst m'; c0_hstraight
+        refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 j) hm) fun hm1 => ?_
+        c0_hstraight; exact hQ j _ hj1 hj2 hdrop hm1
+      · rintro B L r ⟨p_v, ⟨⟩⟩ m' hB ih ⟨i, hi1, hi2, rfl, hinv, rfl, hm'⟩
+        subst m'; c0_hstraight; fbranch hlt_i hnlt_i
+        · have hlt : i < bs.length := (cursor_lt_iff hfit hi2).mp hlt_i
+          have hd_i := List.drop_eq_getElem_cons hlt
+          refine wp_load_step (load_cnf_byte hlt hb64 hm) ?_
+          c0_hstraight; rw [setWidth64_ofNat8]
+          c0_hcall hWs; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
+          fbranch hws hnws
+          · c0_hstraight; rw [ptr_step_1]
+            exact ih (bs.length - (i + 1)) _ m (by omega)
+              ⟨i + 1, by omega, hlt, rfl,
+                by rw [hd_i, Dimacs.skipWs_cons] at hinv
+                   simpa [show Dimacs.isDimacsWs bs[i] = true from hws] using hinv,
+                rfl, rfl⟩
+          · c0_hstraight
+            exact hB _ m ⟨i, hi1, hi2,
+              by rw [hd_i, Dimacs.skipWs_cons,
+                   show Dimacs.isDimacsWs bs[i] = false from hnws] at hinv
+                 simpa [← hd_i] using hinv, rfl, rfl⟩
+        · have hi_eq : i = bs.length := (cursor_le_rev_iff hfit hi2).mp hnlt_i
+          subst hi_eq; rw [List.drop_length, Dimacs.skipWs_nil] at hinv
+          c0_hstraight
+          exact hB _ m ⟨bs.length, hi1, Nat.le_refl _,
+            by rw [List.drop_length]; exact hinv, rfl, rfl⟩
+      · intro B L _ hL; c0_hstraight
+        exact hL (bs.length - (i0 + 1)) _ m ⟨i0 + 1, by omega, hlt0, rfl, rfl, rfl, rfl⟩
+    · have hnone : skipWs1 (bs.drop i0) = none := by
         rw [hd0, Dimacs.skipWs1_cons]; simp only [hnws0, Bool.false_eq_true, ↓reduceIte]
-      rw [hnone] at hQ; exact hQ⟩
-  have hsw1 : skipWs1 (bs.drop i0) = some (skipWs (bs.drop (i0 + 1))) := by
-    rw [hd0, Dimacs.skipWs1_cons]; simp only [hws0, ↓reduceIte]
-  rw [hsw1] at hQ
-  rw [ptr_step_1]
-  refine wp_loop_break_group
-    (fun (res_v, ()) m' => ∃ j, i0 < j ∧ j ≤ bs.length ∧
-      bs.drop j = skipWs (bs.drop (i0 + 1)) ∧ res_v = cnf_ptr + BitVec.ofNat 64 j ∧ m' = m)
-    (fun r (p_v, ()) m' => ∃ i, i0 < i ∧ i ≤ bs.length ∧ r = bs.length - i ∧
-      skipWs (bs.drop i) = skipWs (bs.drop (i0 + 1)) ∧
-      p_v = cnf_ptr + BitVec.ofNat 64 i ∧ m' = m)
-    ?_ ?_ ?_
-  · rintro _ ⟨res_v, ⟨⟩⟩ m' ⟨j, hj1, hj2, hdrop, rfl, hm'⟩
-    subst m'; wp_unfold
-    obtain ⟨hok, hm1⟩ := store_dimacs_cur (cnf_ptr + BitVec.ofNat 64 j) hm_d
-    exact ⟨hok, hQ j _ hj1 hj2 hdrop (sep_ac hm1)⟩
-  · rintro B L r ⟨p_v, ⟨⟩⟩ m' hB ih ⟨i, hi1, hi2, rfl, hinv, rfl, hm'⟩
-    subst m'; wp_unfold; rw [cursor_ult_eq hfit hi2]
-    simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-    refine ⟨fun hlt => ?_, fun hnlt => ?_⟩
-    · have hd_i := List.drop_eq_getElem_cons hlt
-      refine ⟨_, load_bytes_at hlt hb64 hm_bs, ?_⟩
-      rw [setWidth64_ofNat8]
-      apply wp_call_of_spec; apply hWs
-      wp_unfold; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
-      refine ⟨fun hws => by
-          rw [ptr_step_1]
-          exact ih (bs.length - (i + 1)) _ m (by omega) ⟨i + 1, by omega, hlt, rfl,
-            by rw [hd_i, Dimacs.skipWs_cons] at hinv
-               simpa [show Dimacs.isDimacsWs bs[i] = true from hws] using hinv, rfl, rfl⟩,
-        fun hnws => hB _ m ⟨i, hi1, hi2,
-          by rw [hd_i, Dimacs.skipWs_cons, show Dimacs.isDimacsWs bs[i] = false from hnws] at hinv
-             simpa [← hd_i] using hinv, rfl, rfl⟩⟩
-    · obtain rfl : i = bs.length := by omega
-      rw [List.drop_length, Dimacs.skipWs_nil] at hinv
-      exact hB _ m ⟨bs.length, hi1, Nat.le_refl _, by rw [List.drop_length]; exact hinv, rfl, rfl⟩
-  · intro B L _ hL; wp_unfold
-    exact hL (bs.length - (i0 + 1)) _ m ⟨i0 + 1, by omega, hlt0, rfl, rfl, rfl, rfl⟩
+      rw [hnone] at hQ; dsimp only at hQ; c0_hstraight; exact hQ
 
 theorem kissat_read_nat_wp (Γ : Env)
     (hDig : ∀ args m Q X, kissatIsDigitSpec args m Q X →
@@ -887,103 +965,99 @@ theorem kissat_read_nat_wp (Γ : Env)
     ∀ args m Q X, kissatReadNatSpec args m Q X →
       Func.wp Γ kissat_read_nat_body args m Q X := by
   rintro ⟨cend, d, ⟨⟩⟩ m Q X ⟨cnf_ptr, mv, nc, val, bs, i0, R, rfl, hfit, hi0, hm, hQ⟩
-  unfold Func.wp kissat_read_nat_body; wp_unfold
   have hb64 : bs.length ≤ 2 ^ 64 := Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)
-  have hm_bs : (bytes cnf_ptr bs ⋆
-      (dimacsState d mv nc (cnf_ptr + BitVec.ofNat 64 i0) val ⋆ R)) m := sep_ac hm
-  have hm_d : (dimacsState d mv nc (cnf_ptr + BitVec.ofNat 64 i0) val ⋆
-      (bytes cnf_ptr bs ⋆ R)) m := sep_ac hm
-  refine ⟨_, load_dimacs_cur hm_d, ?_⟩
-  rw [cursor_ule_rev_eq hfit hi0]
-  simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-  refine ⟨fun heq => by
-      subst heq; rw [List.drop_length, Dimacs.parseNat_nil] at hQ; exact hQ,
-    fun hne => ?_⟩
-  have hlt0 : i0 < bs.length := by omega
-  have hd0 := List.drop_eq_getElem_cons hlt0
-  refine ⟨_, load_bytes_at hlt0 hb64 hm_bs, ?_⟩
-  rw [setWidth64_ofNat8]
-  apply wp_call_of_spec; apply hDig
-  wp_unfold; dsimp only [kissatIsDigitSpec]; rw [isDigitWord_ofUInt8]
-  refine ⟨fun hdig0 => ?_, fun hndig0 => by
-      have hnone : parseNat (bs.drop i0) = none := by
+  change hdrMem cnf_ptr d bs R mv nc (cnf_ptr + BitVec.ofNat 64 i0) val m at hm
+  c0_hstraight
+  refine wp_load_step (load_d_cur hm) ?_
+  fbranch hge hlt_bv
+  · have heq : i0 = bs.length := (cursor_le_rev_iff hfit hi0).mp hge
+    subst heq; rw [List.drop_length, Dimacs.parseNat_nil] at hQ
+    c0_hstraight; exact hQ
+  · have hlt0 : i0 < bs.length := (cursor_lt_iff hfit hi0).mp hlt_bv
+    have hd0 := List.drop_eq_getElem_cons hlt0
+    refine wp_load_step (load_cnf_byte hlt0 hb64 hm) ?_
+    c0_hstraight; rw [setWidth64_ofNat8]
+    c0_hcall hDig; dsimp only [kissatIsDigitSpec]; rw [isDigitWord_ofUInt8]
+    fbranch hdig0 hndig0
+    · obtain ⟨_, hdig0_lt, hd0_bv⟩ := Dimacs.digit_bounds hdig0
+      have hp0 : parseNat (bs.drop i0) =
+          parseDigitsAux (bs[i0].toNat - 48) (bs.drop (i0 + 1)) := by
+        rw [hd0, Dimacs.parseNat_cons]; simp only [hdig0, ↓reduceIte]
+      c0_hstraight; rw [hd0_bv, ptr_step_1]
+      refine wp_loop_break_group
+        (fun (p_v, acc_v, ()) m' => ∃ v j rest,
+          parseNat (bs.drop i0) = some (v, rest) ∧ v < dimacsBound ∧
+          i0 < j ∧ j ≤ bs.length ∧ bs.drop j = rest ∧
+          p_v = cnf_ptr + BitVec.ofNat 64 j ∧ acc_v = BitVec.ofNat 64 v ∧ m' = m)
+        (fun r (p_v, acc_v, ()) m' => ∃ i acc,
+          i0 < i ∧ i ≤ bs.length ∧ r = bs.length - i ∧ acc < dimacsBound ∧
+          parseDigitsAux acc (bs.drop i) = parseNat (bs.drop i0) ∧
+          p_v = cnf_ptr + BitVec.ofNat 64 i ∧ acc_v = BitVec.ofNat 64 acc ∧ m' = m)
+        ?_ ?_ ?_
+      · rintro _ ⟨p_v, acc_v, ⟨⟩⟩ m' ⟨v, j, rest, hpn, hv, hj1, hj2, hdrop, rfl, rfl, hm'⟩
+        subst m'; c0_hstraight
+        refine wp_store_step (store_d_cur (cnf_ptr + BitVec.ofNat 64 j) hm) fun hm1 => ?_
+        c0_hstraight
+        refine wp_store_step (store_d_val (BitVec.ofNat 64 v) hm1) fun hm2 => ?_
+        rw [hpn] at hQ; dsimp only at hQ; c0_hstraight; exact hQ j _ hv hj1 hj2 hdrop hm2
+      · rintro B L r ⟨p_v, acc_v, ⟨⟩⟩ m' hB ih ⟨i, acc, hi1, hi2, rfl, hacc, hinv, rfl, rfl, hm'⟩
+        subst m'; c0_hstraight; fbranch hlt_i hnlt_i
+        · have hlt : i < bs.length := (cursor_lt_iff hfit hi2).mp hlt_i
+          have hd_i := List.drop_eq_getElem_cons hlt
+          refine wp_load_step (load_cnf_byte hlt hb64 hm) ?_
+          c0_hstraight; rw [setWidth64_ofNat8]
+          c0_hcall hDig; dsimp only [kissatIsDigitSpec]; rw [isDigitWord_ofUInt8]
+          fbranch hdig hndig
+          · obtain ⟨_, hdig_lt, hdbv⟩ := Dimacs.digit_bounds hdig
+            let acc2 := acc * 10 + (bs[i].toNat - 48)
+            have hacc2_64 : acc2 < 2 ^ 64 := by
+              unfold dimacsBound at hacc
+              exact Nat.lt_trans (by dsimp [acc2]; omega : acc2 < 2 ^ 32)
+                (by decide : 2 ^ 32 < 2 ^ 64)
+            fbranch hge hlt28
+            · rw [hdbv, Dimacs.bv64_acc10_add_digit, toNat_ofNat64 hacc2_64,
+                show (268435456 : BitVec 64).toNat = 268435456 from rfl] at hge
+              have hnone : parseNat (bs.drop i0) = none := by
+                have hnb : ¬ acc2 < Dimacs.dimacsBound := by unfold Dimacs.dimacsBound; omega
+                rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
+                simp only [show Dimacs.isDimacsDigit bs[i] = true from hdig, hnb, acc2, ↓reduceIte]
+              rw [hnone] at hQ; dsimp only at hQ; c0_hstraight; exact hQ
+            · rw [hdbv, Dimacs.bv64_acc10_add_digit] at hlt28 ⊢
+              rw [toNat_ofNat64 hacc2_64,
+                show (268435456 : BitVec 64).toNat = 268435456 from rfl] at hlt28
+              have hok : acc2 < dimacsBound := by unfold dimacsBound; omega
+              c0_hstraight; rw [ptr_step_1]
+              exact ih (bs.length - (i + 1)) _ m (by omega)
+                ⟨i + 1, acc2, by omega, hlt, rfl, hok,
+                  by rw [hd_i, Dimacs.parseDigitsAux_cons] at hinv
+                     simpa only [show Dimacs.isDimacsDigit bs[i] = true from hdig,
+                       show acc2 < Dimacs.dimacsBound from hok, acc2, ↓reduceIte] using hinv,
+                  rfl, rfl, rfl⟩
+          · c0_hcall hWs; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
+            fbranch hws hnws
+            · c0_hstraight
+              exact hB _ m ⟨acc, i, bs.drop i,
+                by rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
+                   simp only [show Dimacs.isDimacsDigit bs[i] = false from hndig,
+                     show Dimacs.isDimacsWs bs[i] = true from hws, Bool.false_eq_true, ↓reduceIte],
+                hacc, hi1, hi2, rfl, rfl, rfl, rfl⟩
+            · have hnone : parseNat (bs.drop i0) = none := by
+                rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
+                simp only [show Dimacs.isDimacsDigit bs[i] = false from hndig,
+                  show Dimacs.isDimacsWs bs[i] = false from hnws, Bool.false_eq_true, ↓reduceIte]
+              rw [hnone] at hQ; dsimp only at hQ; c0_hstraight; exact hQ
+        · have hi_eq : i = bs.length := (cursor_le_rev_iff hfit hi2).mp hnlt_i
+          subst hi_eq; rw [List.drop_length, Dimacs.parseDigitsAux_nil] at hinv
+          c0_hstraight
+          exact hB _ m ⟨acc, bs.length, [], hinv.symm, hacc, hi1, Nat.le_refl _,
+            List.drop_length, rfl, rfl, rfl⟩
+      · intro B L _ hL; c0_hstraight
+        exact hL (bs.length - (i0 + 1)) _ m
+          ⟨i0 + 1, bs[i0].toNat - 48, by omega, hlt0, rfl,
+            by unfold dimacsBound; omega, hp0.symm, rfl, rfl, rfl⟩
+    · have hnone : parseNat (bs.drop i0) = none := by
         rw [hd0, Dimacs.parseNat_cons]; simp only [hndig0, Bool.false_eq_true, ↓reduceIte]
-      rw [hnone] at hQ; exact hQ⟩
-  obtain ⟨_, hdig0_lt, hd0_bv⟩ := Dimacs.digit_bounds hdig0
-  have hp0 : parseNat (bs.drop i0) = parseDigitsAux (bs[i0].toNat - 48) (bs.drop (i0 + 1)) := by
-    rw [hd0, Dimacs.parseNat_cons]; simp only [hdig0, ↓reduceIte]
-  rw [hd0_bv, ptr_step_1]
-  refine wp_loop_break_group
-    (fun (p_v, acc_v, ()) m' => ∃ v j rest,
-      parseNat (bs.drop i0) = some (v, rest) ∧ v < dimacsBound ∧
-      i0 < j ∧ j ≤ bs.length ∧ bs.drop j = rest ∧
-      p_v = cnf_ptr + BitVec.ofNat 64 j ∧ acc_v = BitVec.ofNat 64 v ∧ m' = m)
-    (fun r (p_v, acc_v, ()) m' => ∃ i acc,
-      i0 < i ∧ i ≤ bs.length ∧ r = bs.length - i ∧ acc < dimacsBound ∧
-      parseDigitsAux acc (bs.drop i) = parseNat (bs.drop i0) ∧
-      p_v = cnf_ptr + BitVec.ofNat 64 i ∧ acc_v = BitVec.ofNat 64 acc ∧ m' = m)
-    ?_ ?_ ?_
-  · rintro _ ⟨p_v, acc_v, ⟨⟩⟩ m' ⟨v, j, rest, hpn, hv, hj1, hj2, hdrop, rfl, rfl, hm'⟩
-    subst m'; wp_unfold
-    obtain ⟨ok1, hm1⟩ := store_dimacs_cur (cnf_ptr + BitVec.ofNat 64 j) hm_d
-    obtain ⟨ok2, hm2⟩ := store_dimacs_val (BitVec.ofNat 64 v) hm1
-    rw [hpn] at hQ
-    exact ⟨ok1, ok2, hQ j _ hv hj1 hj2 hdrop (sep_ac hm2)⟩
-  · rintro B L r ⟨p_v, acc_v, ⟨⟩⟩ m' hB ih ⟨i, acc, hi1, hi2, rfl, hacc, hinv, rfl, rfl, hm'⟩
-    subst m'; wp_unfold; rw [cursor_ult_eq hfit hi2]
-    simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-    refine ⟨fun hlt => ?_, fun hnlt => ?_⟩
-    · have hd_i := List.drop_eq_getElem_cons hlt
-      refine ⟨_, load_bytes_at hlt hb64 hm_bs, ?_⟩
-      rw [setWidth64_ofNat8]
-      apply wp_call_of_spec; apply hDig
-      wp_unfold; dsimp only [kissatIsDigitSpec]; rw [isDigitWord_ofUInt8]
-      refine ⟨fun hdig => ?_, fun hndig => ?_⟩
-      · obtain ⟨_, hdig_lt, hdbv⟩ := Dimacs.digit_bounds hdig
-        rw [hdbv, Dimacs.bv64_acc10_add_digit]
-        let acc2 := acc * 10 + (bs[i].toNat - 48)
-        have hacc2_64 : acc2 < 2 ^ 64 := by
-          unfold dimacsBound at hacc
-          exact Nat.lt_trans (by dsimp [acc2]; omega : acc2 < 2 ^ 32) (by decide : 2 ^ 32 < 2 ^ 64)
-        have huge : (268435456 : BitVec 64).ule (BitVec.ofNat 64 acc2) =
-            decide (268435456 ≤ acc2) := by
-          simp only [BitVec.ule, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hacc2_64]; rfl
-        rw [huge]
-        simp only [decide_eq_true_eq, decide_eq_false_iff_not]
-        refine ⟨fun hge => ?_, fun hlt28 => ?_⟩
-        · have hnone : parseNat (bs.drop i0) = none := by
-            have hnb : ¬ acc2 < Dimacs.dimacsBound := by unfold Dimacs.dimacsBound; omega
-            rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
-            simp only [show Dimacs.isDimacsDigit bs[i] = true from hdig, hnb, acc2, ↓reduceIte]
-          rw [hnone] at hQ; exact hQ
-        · rw [ptr_step_1]
-          have hok : acc2 < dimacsBound := by unfold dimacsBound; omega
-          exact ih (bs.length - (i + 1)) _ m (by omega)
-            ⟨i + 1, acc2, by omega, hlt, rfl, hok,
-              by rw [hd_i, Dimacs.parseDigitsAux_cons] at hinv
-                 simpa only [show Dimacs.isDimacsDigit bs[i] = true from hdig,
-                   show acc2 < Dimacs.dimacsBound from hok, acc2, ↓reduceIte] using hinv,
-              rfl, rfl, rfl⟩
-      · apply wp_call_of_spec; apply hWs
-        wp_unfold; dsimp only [kissatIsWsSpec]; rw [isWsWord_ofUInt8]
-        refine ⟨fun hws => hB _ m ⟨acc, i, bs.drop i,
-            by rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
-               simp only [show Dimacs.isDimacsDigit bs[i] = false from hndig,
-                 show Dimacs.isDimacsWs bs[i] = true from hws, Bool.false_eq_true, ↓reduceIte],
-            hacc, hi1, hi2, rfl, rfl, rfl, rfl⟩,
-          fun hnws => by
-            have hnone : parseNat (bs.drop i0) = none := by
-              rw [← hinv, hd_i, Dimacs.parseDigitsAux_cons]
-              simp only [show Dimacs.isDimacsDigit bs[i] = false from hndig,
-                show Dimacs.isDimacsWs bs[i] = false from hnws, Bool.false_eq_true, ↓reduceIte]
-            rw [hnone] at hQ; exact hQ⟩
-    · obtain rfl : i = bs.length := by omega
-      rw [List.drop_length, Dimacs.parseDigitsAux_nil] at hinv
-      exact hB _ m ⟨acc, bs.length, [], hinv.symm, hacc, hi1, Nat.le_refl _,
-        List.drop_length, rfl, rfl, rfl⟩
-  · intro B L _ hL; wp_unfold
-    exact hL (bs.length - (i0 + 1)) _ m ⟨i0 + 1, bs[i0].toNat - 48, by omega, hlt0, rfl,
-      by unfold dimacsBound; omega, hp0.symm, rfl, rfl, rfl⟩
+      rw [hnone] at hQ; dsimp only at hQ; c0_hstraight; exact hQ
 
 end LeanQbe.T.Examples.Kissat
 
