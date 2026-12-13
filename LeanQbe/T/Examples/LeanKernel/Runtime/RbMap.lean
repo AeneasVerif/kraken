@@ -33,7 +33,9 @@ Lean 4's persistent functional red-black map `rb_map` (backing `Environment` `Co
 - Because `left`, `right`, and `val` live in `LkCtor` object slots, `lk_dec(rt, root)`
   automatically reclaims the entire persistent DAG and all heap values via `del_stack`.
 - Exact 4-case Okasaki functional balance (`LL`, `LR`, `RL`, `RR`), iterative path-copying
-  persistent `lk_rb_insert`, FBIP `lk_rb_make_black`, and iterative `lk_rb_check_inv`.
+  persistent `lk_rb_insert`, FBIP in-place path-reusing `lk_rb_insert_owned` (`lk_is_exclusive`),
+  persistent `lk_rb_erase` (full 4-case CLRS/Okasaki functional delete fixup), FBIP
+  `lk_rb_make_black`, and iterative `lk_rb_check_inv`.
 -/
 
 set_option autoImplicit false
@@ -522,9 +524,564 @@ u32 lk_rb_check_inv(LkRuntime *rt, u64 root) {
 }
 "
 
-/-- All persistent red-black map functions (`9` core + `2` insert/validator = `11` functions). -/
+lk_c0! lkRbMut "
+#include \"c0_growable_alloc.h\"
+#include \"lk_lean_obj.h\"
+#include \"lk_rb_map.h\"
+
+extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
+extern void c0_mheap_free(C0MultiHeap *mh, u64 p);
+extern u32 lk_obj_tag(u64 o);
+extern u32 lk_is_exclusive(u64 o);
+extern void lk_inc(u64 o);
+extern u32 lk_dec(LkRuntime *rt, u64 o);
+extern u64 lk_ctor_get(u64 o, u32 i);
+extern void lk_ctor_set(u64 o, u32 i, u64 v);
+extern u64 lk_ctor_get_uint64(u64 o, u32 off);
+extern u32 lk_rb_is_red(u64 t);
+extern u64 lk_rb_mk_node(LkRuntime *rt, u32 color, u64 left, u64 right, u64 key, u64 val);
+extern u64 lk_rb_make_black(LkRuntime *rt, u64 t);
+extern u64 lk_rb_balance(LkRuntime *rt, u32 color, u64 l, u64 r, u64 k, u64 v);
+
+u32 lk_rb_has_red_red(u64 t) {
+  if (lk_rb_is_red(t) == 0u) {
+    return 0u;
+  }
+  if (lk_rb_is_red(lk_ctor_get(t, 0u)) != 0u) {
+    return 1u;
+  }
+  return lk_rb_is_red(lk_ctor_get(t, 1u));
+}
+
+/* FBIP owned-root insert: mutates strictly-exclusive (`lk_is_exclusive`) spine nodes in place
+   with 0 allocations on key update and 0 ancestor allocations on non-rotating inserts; falls back
+   to path-copying on shared suffixes and releases `root` cleanly on OOM. Borrows `val`. */
+u64 lk_rb_insert_owned(LkRuntime *rt, u64 root, u64 key, u64 val) {
+  if (root == LK_RB_EMPTY || (root & LK_SCALAR_MASK) != 0ULL) {
+    lk_inc(val);
+    return lk_rb_mk_node(rt, LK_RB_BLACK, LK_RB_EMPTY, LK_RB_EMPTY, key, val);
+  }
+  if (root == 0ULL) {
+    return 0ULL;
+  }
+  u64 raw_stk = c0_mheap_malloc(&rt->mh, LK_RB_MAX_DEPTH * 16ULL);
+  if (raw_stk == 0ULL) {
+    (void)lk_dec(rt, root);
+    return 0ULL;
+  }
+  u64 *stk = (u64 *)raw_stk;
+  u64 depth = 0ULL;
+  u64 cur = root;
+  u32 found = 0u;
+  u32 all_excl = 1u;
+  u64 excl_depth = 0ULL;
+  while (found == 0u && cur != 0ULL && (cur & LK_SCALAR_MASK) == 0ULL) {
+    u64 ck = lk_ctor_get_uint64(cur, LK_RB_KEY_OFF);
+    if (key == ck) {
+      found = 1u;
+    } else {
+      if (depth >= LK_RB_MAX_DEPTH) {
+        c0_mheap_free(&rt->mh, raw_stk);
+        (void)lk_dec(rt, root);
+        return 0ULL;
+      }
+      if (all_excl != 0u) {
+        if (lk_is_exclusive(cur) != 0u) {
+          excl_depth = depth + 1ULL;
+        } else {
+          all_excl = 0u;
+        }
+      }
+      stk[depth << 1ULL] = cur;
+      if (key < ck) {
+        stk[(depth << 1ULL) + 1ULL] = 0ULL;
+        cur = lk_ctor_get(cur, 0u);
+      } else {
+        stk[(depth << 1ULL) + 1ULL] = 1ULL;
+        cur = lk_ctor_get(cur, 1u);
+      }
+      depth = depth + 1ULL;
+    }
+  }
+  if (found != 0u) {
+    if (all_excl != 0u && lk_is_exclusive(cur) != 0u) {
+      u64 old_v = lk_ctor_get(cur, 2u);
+      lk_inc(val);
+      lk_ctor_set(cur, 2u, val);
+      (void)lk_dec(rt, old_v);
+      c0_mheap_free(&rt->mh, raw_stk);
+      return lk_rb_make_black(rt, root);
+    }
+    u32 ccol = lk_obj_tag(cur);
+    u64 cl = lk_ctor_get(cur, 0u);
+    u64 cr = lk_ctor_get(cur, 1u);
+    lk_inc(cl);
+    lk_inc(cr);
+    lk_inc(val);
+    u64 acc = lk_rb_mk_node(rt, ccol, cl, cr, key, val);
+    if (acc == 0ULL) {
+      c0_mheap_free(&rt->mh, raw_stk);
+      (void)lk_dec(rt, root);
+      return 0ULL;
+    }
+    while (depth > excl_depth) {
+      depth = depth - 1ULL;
+      u64 p = stk[depth << 1ULL];
+      u64 dir = stk[(depth << 1ULL) + 1ULL];
+      u32 pcol = lk_obj_tag(p);
+      u64 pk = lk_ctor_get_uint64(p, LK_RB_KEY_OFF);
+      u64 pv = lk_ctor_get(p, 2u);
+      lk_inc(pv);
+      if (dir == 0ULL) {
+        u64 sib = lk_ctor_get(p, 1u);
+        lk_inc(sib);
+        acc = lk_rb_mk_node(rt, pcol, acc, sib, pk, pv);
+      } else {
+        u64 sib = lk_ctor_get(p, 0u);
+        lk_inc(sib);
+        acc = lk_rb_mk_node(rt, pcol, sib, acc, pk, pv);
+      }
+      if (acc == 0ULL) {
+        c0_mheap_free(&rt->mh, raw_stk);
+        (void)lk_dec(rt, root);
+        return 0ULL;
+      }
+    }
+    if (excl_depth > 0ULL) {
+      u64 ep = stk[(excl_depth - 1ULL) << 1ULL];
+      u32 edir = (u32)stk[((excl_depth - 1ULL) << 1ULL) + 1ULL];
+      u64 old_c = lk_ctor_get(ep, edir);
+      lk_ctor_set(ep, edir, acc);
+      (void)lk_dec(rt, old_c);
+      c0_mheap_free(&rt->mh, raw_stk);
+      return lk_rb_make_black(rt, root);
+    }
+    (void)lk_dec(rt, root);
+    c0_mheap_free(&rt->mh, raw_stk);
+    return lk_rb_make_black(rt, acc);
+  }
+  lk_inc(val);
+  u64 acc = lk_rb_mk_node(rt, LK_RB_RED, LK_RB_EMPTY, LK_RB_EMPTY, key, val);
+  if (acc == 0ULL) {
+    c0_mheap_free(&rt->mh, raw_stk);
+    (void)lk_dec(rt, root);
+    return 0ULL;
+  }
+  u32 consumed = (depth == excl_depth) ? 1u : 0u;
+  while (depth > 0ULL) {
+    depth = depth - 1ULL;
+    u64 p = stk[depth << 1ULL];
+    u64 dir = stk[(depth << 1ULL) + 1ULL];
+    u32 pcol = lk_obj_tag(p);
+    u64 pk = lk_ctor_get_uint64(p, LK_RB_KEY_OFF);
+    if (depth >= excl_depth) {
+      u64 pv = lk_ctor_get(p, 2u);
+      lk_inc(pv);
+      if (dir == 0ULL) {
+        u64 sib = lk_ctor_get(p, 1u);
+        lk_inc(sib);
+        acc = lk_rb_balance(rt, pcol, acc, sib, pk, pv);
+      } else {
+        u64 sib = lk_ctor_get(p, 0u);
+        lk_inc(sib);
+        acc = lk_rb_balance(rt, pcol, sib, acc, pk, pv);
+      }
+      if (acc == 0ULL) {
+        c0_mheap_free(&rt->mh, raw_stk);
+        (void)lk_dec(rt, root);
+        return 0ULL;
+      }
+      consumed = 0u;
+    } else {
+      u32 udir = (u32)dir;
+      u64 old_c = lk_ctor_get(p, udir);
+      u64 sib = lk_ctor_get(p, 1u - udir);
+      u64 nl = (dir == 0ULL) ? acc : sib;
+      u64 nr = (dir == 0ULL) ? sib : acc;
+      u32 need_bal = 0u;
+      if (pcol == LK_RB_BLACK) {
+        if (lk_rb_has_red_red(nl) != 0u || lk_rb_has_red_red(nr) != 0u) {
+          need_bal = 1u;
+        }
+      }
+      if (need_bal == 0u) {
+        lk_ctor_set(p, udir, acc);
+        if (consumed == 0u) {
+          (void)lk_dec(rt, old_c);
+        }
+        acc = p;
+        consumed = 1u;
+      } else {
+        u64 pv = lk_ctor_get(p, 2u);
+        lk_ctor_set(p, 0u, 1ULL);
+        lk_ctor_set(p, 1u, 1ULL);
+        lk_ctor_set(p, 2u, 1ULL);
+        (void)lk_dec(rt, p);
+        if (consumed == 0u) {
+          (void)lk_dec(rt, old_c);
+        }
+        acc = lk_rb_balance(rt, pcol, nl, nr, pk, pv);
+        if (acc == 0ULL) {
+          if (depth > 0ULL) {
+            u64 pp = stk[(depth - 1ULL) << 1ULL];
+            u32 pdir = (u32)stk[((depth - 1ULL) << 1ULL) + 1ULL];
+            lk_ctor_set(pp, pdir, 1ULL);
+            (void)lk_dec(rt, root);
+          }
+          c0_mheap_free(&rt->mh, raw_stk);
+          return 0ULL;
+        }
+        consumed = 1u;
+      }
+    }
+  }
+  if (consumed == 0u) {
+    (void)lk_dec(rt, root);
+  }
+  c0_mheap_free(&rt->mh, raw_stk);
+  return lk_rb_make_black(rt, acc);
+}
+
+/* Delete fixup helper: left child `acc` has 1-black deficit and `sib` is BLACK (consumes owned
+   `acc`, `sib`, `pv`, freeing all on OOM). */
+u64 lk_rb_del_bal_left_blk(LkRuntime *rt, u32 pcol, u64 acc, u64 sib, u64 pk, u64 pv) {
+  u64 sl = lk_ctor_get(sib, 0u);
+  u64 sr = lk_ctor_get(sib, 1u);
+  u64 sv = lk_ctor_get(sib, 2u);
+  u64 sk = lk_ctor_get_uint64(sib, LK_RB_KEY_OFF);
+  if (lk_rb_is_red(sr) != 0u) {
+    u64 srl = lk_ctor_get(sr, 0u);
+    u64 srr = lk_ctor_get(sr, 1u);
+    u64 srv = lk_ctor_get(sr, 2u);
+    u64 srk = lk_ctor_get_uint64(sr, LK_RB_KEY_OFF);
+    lk_inc(sl);
+    lk_inc(sv);
+    lk_inc(srl);
+    lk_inc(srr);
+    lk_inc(srv);
+    (void)lk_dec(rt, sib);
+    u64 nl = lk_rb_mk_node(rt, LK_RB_BLACK, acc, sl, pk, pv);
+    if (nl == 0ULL) {
+      (void)lk_dec(rt, sv);
+      (void)lk_dec(rt, srl);
+      (void)lk_dec(rt, srr);
+      (void)lk_dec(rt, srv);
+      return 0ULL;
+    }
+    u64 nr = lk_rb_mk_node(rt, LK_RB_BLACK, srl, srr, srk, srv);
+    if (nr == 0ULL) {
+      (void)lk_dec(rt, nl);
+      (void)lk_dec(rt, sv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, pcol, nl, nr, sk, sv);
+  }
+  if (lk_rb_is_red(sl) != 0u) {
+    u64 sll = lk_ctor_get(sl, 0u);
+    u64 slr = lk_ctor_get(sl, 1u);
+    u64 slv = lk_ctor_get(sl, 2u);
+    u64 slk = lk_ctor_get_uint64(sl, LK_RB_KEY_OFF);
+    lk_inc(sll);
+    lk_inc(slr);
+    lk_inc(slv);
+    lk_inc(sr);
+    lk_inc(sv);
+    (void)lk_dec(rt, sib);
+    u64 nl = lk_rb_mk_node(rt, LK_RB_BLACK, acc, sll, pk, pv);
+    if (nl == 0ULL) {
+      (void)lk_dec(rt, slr);
+      (void)lk_dec(rt, slv);
+      (void)lk_dec(rt, sr);
+      (void)lk_dec(rt, sv);
+      return 0ULL;
+    }
+    u64 nr = lk_rb_mk_node(rt, LK_RB_BLACK, slr, sr, sk, sv);
+    if (nr == 0ULL) {
+      (void)lk_dec(rt, nl);
+      (void)lk_dec(rt, slv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, pcol, nl, nr, slk, slv);
+  }
+  lk_inc(sl);
+  lk_inc(sr);
+  lk_inc(sv);
+  (void)lk_dec(rt, sib);
+  u64 sib_r = lk_rb_mk_node(rt, LK_RB_RED, sl, sr, sk, sv);
+  if (sib_r == 0ULL) {
+    (void)lk_dec(rt, acc);
+    (void)lk_dec(rt, pv);
+    return 0ULL;
+  }
+  return lk_rb_mk_node(rt, LK_RB_BLACK, acc, sib_r, pk, pv);
+}
+
+u64 lk_rb_del_bal_left(LkRuntime *rt, u32 pcol, u64 acc, u64 sib, u64 pk, u64 pv) {
+  if (lk_rb_is_red(sib) != 0u) {
+    u64 sl = lk_ctor_get(sib, 0u);
+    u64 sr = lk_ctor_get(sib, 1u);
+    u64 sv = lk_ctor_get(sib, 2u);
+    u64 sk = lk_ctor_get_uint64(sib, LK_RB_KEY_OFF);
+    lk_inc(sl);
+    lk_inc(sr);
+    lk_inc(sv);
+    (void)lk_dec(rt, sib);
+    u64 nl = lk_rb_del_bal_left_blk(rt, LK_RB_RED, acc, sl, pk, pv);
+    if (nl == 0ULL) {
+      (void)lk_dec(rt, sr);
+      (void)lk_dec(rt, sv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, LK_RB_BLACK, nl, sr, sk, sv);
+  }
+  return lk_rb_del_bal_left_blk(rt, pcol, acc, sib, pk, pv);
+}
+
+/* Mirror delete fixup helper: right child `acc` has 1-black deficit and `sib` is BLACK. */
+u64 lk_rb_del_bal_right_blk(LkRuntime *rt, u32 pcol, u64 sib, u64 acc, u64 pk, u64 pv) {
+  u64 sl = lk_ctor_get(sib, 0u);
+  u64 sr = lk_ctor_get(sib, 1u);
+  u64 sv = lk_ctor_get(sib, 2u);
+  u64 sk = lk_ctor_get_uint64(sib, LK_RB_KEY_OFF);
+  if (lk_rb_is_red(sl) != 0u) {
+    u64 sll = lk_ctor_get(sl, 0u);
+    u64 slr = lk_ctor_get(sl, 1u);
+    u64 slv = lk_ctor_get(sl, 2u);
+    u64 slk = lk_ctor_get_uint64(sl, LK_RB_KEY_OFF);
+    lk_inc(sll);
+    lk_inc(slr);
+    lk_inc(slv);
+    lk_inc(sr);
+    lk_inc(sv);
+    (void)lk_dec(rt, sib);
+    u64 nl = lk_rb_mk_node(rt, LK_RB_BLACK, sll, slr, slk, slv);
+    if (nl == 0ULL) {
+      (void)lk_dec(rt, sr);
+      (void)lk_dec(rt, sv);
+      (void)lk_dec(rt, acc);
+      (void)lk_dec(rt, pv);
+      return 0ULL;
+    }
+    u64 nr = lk_rb_mk_node(rt, LK_RB_BLACK, sr, acc, pk, pv);
+    if (nr == 0ULL) {
+      (void)lk_dec(rt, nl);
+      (void)lk_dec(rt, sv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, pcol, nl, nr, sk, sv);
+  }
+  if (lk_rb_is_red(sr) != 0u) {
+    u64 srl = lk_ctor_get(sr, 0u);
+    u64 srr = lk_ctor_get(sr, 1u);
+    u64 srv = lk_ctor_get(sr, 2u);
+    u64 srk = lk_ctor_get_uint64(sr, LK_RB_KEY_OFF);
+    lk_inc(sl);
+    lk_inc(sv);
+    lk_inc(srl);
+    lk_inc(srr);
+    lk_inc(srv);
+    (void)lk_dec(rt, sib);
+    u64 nl = lk_rb_mk_node(rt, LK_RB_BLACK, sl, srl, sk, sv);
+    if (nl == 0ULL) {
+      (void)lk_dec(rt, srr);
+      (void)lk_dec(rt, srv);
+      (void)lk_dec(rt, acc);
+      (void)lk_dec(rt, pv);
+      return 0ULL;
+    }
+    u64 nr = lk_rb_mk_node(rt, LK_RB_BLACK, srr, acc, pk, pv);
+    if (nr == 0ULL) {
+      (void)lk_dec(rt, nl);
+      (void)lk_dec(rt, srv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, pcol, nl, nr, srk, srv);
+  }
+  lk_inc(sl);
+  lk_inc(sr);
+  lk_inc(sv);
+  (void)lk_dec(rt, sib);
+  u64 sib_r = lk_rb_mk_node(rt, LK_RB_RED, sl, sr, sk, sv);
+  if (sib_r == 0ULL) {
+    (void)lk_dec(rt, acc);
+    (void)lk_dec(rt, pv);
+    return 0ULL;
+  }
+  return lk_rb_mk_node(rt, LK_RB_BLACK, sib_r, acc, pk, pv);
+}
+
+u64 lk_rb_del_bal_right(LkRuntime *rt, u32 pcol, u64 sib, u64 acc, u64 pk, u64 pv) {
+  if (lk_rb_is_red(sib) != 0u) {
+    u64 sl = lk_ctor_get(sib, 0u);
+    u64 sr = lk_ctor_get(sib, 1u);
+    u64 sv = lk_ctor_get(sib, 2u);
+    u64 sk = lk_ctor_get_uint64(sib, LK_RB_KEY_OFF);
+    lk_inc(sl);
+    lk_inc(sr);
+    lk_inc(sv);
+    (void)lk_dec(rt, sib);
+    u64 nr = lk_rb_del_bal_right_blk(rt, LK_RB_RED, sr, acc, pk, pv);
+    if (nr == 0ULL) {
+      (void)lk_dec(rt, sl);
+      (void)lk_dec(rt, sv);
+      return 0ULL;
+    }
+    return lk_rb_mk_node(rt, LK_RB_BLACK, sl, nr, sk, sv);
+  }
+  return lk_rb_del_bal_right_blk(rt, pcol, sib, acc, pk, pv);
+}
+
+/* Persistent functional red-black map erase (borrows `root`, returns new owned tree or `0ULL` on
+   OOM; preserves all RB invariants and leaves `root` untouched). */
+u64 lk_rb_erase(LkRuntime *rt, u64 root, u64 key) {
+  if (root == LK_RB_EMPTY || (root & LK_SCALAR_MASK) != 0ULL) {
+    return LK_RB_EMPTY;
+  }
+  if (root == 0ULL) {
+    return 0ULL;
+  }
+  u64 raw_stk = c0_mheap_malloc(&rt->mh, LK_RB_MAX_DEPTH * 16ULL);
+  if (raw_stk == 0ULL) {
+    return 0ULL;
+  }
+  u64 *stk = (u64 *)raw_stk;
+  u64 depth = 0ULL;
+  u64 cur = root;
+  u32 found = 0u;
+  while (found == 0u && cur != 0ULL && (cur & LK_SCALAR_MASK) == 0ULL) {
+    u64 ck = lk_ctor_get_uint64(cur, LK_RB_KEY_OFF);
+    if (key == ck) {
+      found = 1u;
+    } else {
+      if (depth >= LK_RB_MAX_DEPTH) {
+        c0_mheap_free(&rt->mh, raw_stk);
+        return 0ULL;
+      }
+      stk[depth << 1ULL] = cur;
+      if (key < ck) {
+        stk[(depth << 1ULL) + 1ULL] = 0ULL;
+        cur = lk_ctor_get(cur, 0u);
+      } else {
+        stk[(depth << 1ULL) + 1ULL] = 1ULL;
+        cur = lk_ctor_get(cur, 1u);
+      }
+      depth = depth + 1ULL;
+    }
+  }
+  if (found == 0u) {
+    c0_mheap_free(&rt->mh, raw_stk);
+    lk_inc(root);
+    return root;
+  }
+  u32 has_rep = 0u;
+  u64 rep_idx = 0ULL;
+  u64 rep_k = 0ULL;
+  u64 rep_v = 1ULL;
+  u64 dl = lk_ctor_get(cur, 0u);
+  u64 dr = lk_ctor_get(cur, 1u);
+  if ((dl & LK_SCALAR_MASK) == 0ULL && dl != 0ULL &&
+      (dr & LK_SCALAR_MASK) == 0ULL && dr != 0ULL) {
+    if (depth >= LK_RB_MAX_DEPTH) {
+      c0_mheap_free(&rt->mh, raw_stk);
+      return 0ULL;
+    }
+    has_rep = 1u;
+    rep_idx = depth;
+    stk[depth << 1ULL] = cur;
+    stk[(depth << 1ULL) + 1ULL] = 1ULL;
+    depth = depth + 1ULL;
+    cur = dr;
+    u64 cl = lk_ctor_get(cur, 0u);
+    while ((cl & LK_SCALAR_MASK) == 0ULL && cl != 0ULL) {
+      if (depth >= LK_RB_MAX_DEPTH) {
+        c0_mheap_free(&rt->mh, raw_stk);
+        return 0ULL;
+      }
+      stk[depth << 1ULL] = cur;
+      stk[(depth << 1ULL) + 1ULL] = 0ULL;
+      depth = depth + 1ULL;
+      cur = cl;
+      cl = lk_ctor_get(cur, 0u);
+    }
+    rep_k = lk_ctor_get_uint64(cur, LK_RB_KEY_OFF);
+    rep_v = lk_ctor_get(cur, 2u);
+    dl = lk_ctor_get(cur, 0u);
+    dr = lk_ctor_get(cur, 1u);
+  }
+  u64 child = ((dl & LK_SCALAR_MASK) == 0ULL && dl != 0ULL) ? dl : dr;
+  u32 dcol = lk_obj_tag(cur);
+  u64 acc = LK_RB_EMPTY;
+  u32 need_fix = 0u;
+  if (dcol == LK_RB_RED) {
+    acc = LK_RB_EMPTY;
+    need_fix = 0u;
+  } else if (lk_rb_is_red(child) != 0u) {
+    lk_inc(child);
+    acc = lk_rb_make_black(rt, child);
+    if (acc == 0ULL) {
+      c0_mheap_free(&rt->mh, raw_stk);
+      return 0ULL;
+    }
+    need_fix = 0u;
+  } else {
+    acc = LK_RB_EMPTY;
+    need_fix = 1u;
+  }
+  while (depth > 0ULL) {
+    depth = depth - 1ULL;
+    u64 p = stk[depth << 1ULL];
+    u64 dir = stk[(depth << 1ULL) + 1ULL];
+    u32 pcol = lk_obj_tag(p);
+    u64 pk = (has_rep != 0u && depth == rep_idx) ? rep_k : lk_ctor_get_uint64(p, LK_RB_KEY_OFF);
+    u64 pv = (has_rep != 0u && depth == rep_idx) ? rep_v : lk_ctor_get(p, 2u);
+    lk_inc(pv);
+    if (dir == 0ULL) {
+      u64 sib = lk_ctor_get(p, 1u);
+      lk_inc(sib);
+      if (need_fix == 0u) {
+        acc = lk_rb_mk_node(rt, pcol, acc, sib, pk, pv);
+      } else {
+        u32 still_short = 0u;
+        if (pcol == LK_RB_BLACK && lk_rb_is_red(sib) == 0u) {
+          if (lk_rb_is_red(lk_ctor_get(sib, 0u)) == 0u &&
+              lk_rb_is_red(lk_ctor_get(sib, 1u)) == 0u) {
+            still_short = 1u;
+          }
+        }
+        acc = lk_rb_del_bal_left(rt, pcol, acc, sib, pk, pv);
+        need_fix = still_short;
+      }
+    } else {
+      u64 sib = lk_ctor_get(p, 0u);
+      lk_inc(sib);
+      if (need_fix == 0u) {
+        acc = lk_rb_mk_node(rt, pcol, sib, acc, pk, pv);
+      } else {
+        u32 still_short = 0u;
+        if (pcol == LK_RB_BLACK && lk_rb_is_red(sib) == 0u) {
+          if (lk_rb_is_red(lk_ctor_get(sib, 0u)) == 0u &&
+              lk_rb_is_red(lk_ctor_get(sib, 1u)) == 0u) {
+            still_short = 1u;
+          }
+        }
+        acc = lk_rb_del_bal_right(rt, pcol, sib, acc, pk, pv);
+        need_fix = still_short;
+      }
+    }
+    if (acc == 0ULL) {
+      c0_mheap_free(&rt->mh, raw_stk);
+      return 0ULL;
+    }
+  }
+  c0_mheap_free(&rt->mh, raw_stk);
+  return lk_rb_make_black(rt, acc);
+}
+"
+
+/-- All persistent red-black map functions (`9` core + `2` insert/validator + `7` FBIP/erase = `18`
+functions). -/
 @[expose] def lkRbMap_fns : List Fn :=
-  lkRbCore_fns ++ lkRbInsert_fns
+  lkRbCore_fns ++ lkRbInsert_fns ++ lkRbMut_fns
 
 /-- Closed acyclic `LeanQbe.T.Module` combining `lkLeanObjMod` + `lkRbMap_fns`. -/
 @[expose] def lkRbMapMod : LeanQbe.T.Module :=
@@ -534,7 +1091,8 @@ end
 
 #guard lkRbCore_fns.length == 9
 #guard lkRbInsert_fns.length == 2
-#guard lkRbMap_fns.length == 11
+#guard lkRbMut_fns.length == 7
+#guard lkRbMap_fns.length == 18
 #guard (lkRbMapMod.fns.map Fn.name).eraseDups.length == lkRbMapMod.fns.length
 #guard lkRbMapMod.checkAcyclic == true
 #guard lkRbMapMod.fns.all (fun f => f.as.length <= 6)
@@ -564,12 +1122,25 @@ theorem lkRbInsert_fns_wf : ∀ f ∈ lkRbInsert_fns, f.Wf := by
   · exact lk_rb_insert_wf
   · exact lk_rb_check_inv_wf
 
+theorem lkRbMut_fns_wf : ∀ f ∈ lkRbMut_fns, f.Wf := by
+  intro f hf
+  simp only [lkRbMut_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact lk_rb_has_red_red_wf
+  · exact lk_rb_insert_owned_wf
+  · exact lk_rb_del_bal_left_blk_wf
+  · exact lk_rb_del_bal_left_wf
+  · exact lk_rb_del_bal_right_blk_wf
+  · exact lk_rb_del_bal_right_wf
+  · exact lk_rb_erase_wf
+
 theorem lkRbMap_fns_wf : ∀ f ∈ lkRbMap_fns, f.Wf := by
   intro f hf
   simp only [lkRbMap_fns, List.mem_append] at hf
-  rcases hf with hc | hi
+  rcases hf with (hc | hi) | hm
   · exact lkRbCore_fns_wf f hc
   · exact lkRbInsert_fns_wf f hi
+  · exact lkRbMut_fns_wf f hm
 
 theorem lkRbMapMod_wf : ∀ f ∈ lkRbMapMod.fns, f.Wf := by
   intro f hf

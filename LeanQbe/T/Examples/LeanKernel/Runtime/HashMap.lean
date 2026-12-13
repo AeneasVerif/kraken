@@ -27,8 +27,13 @@ Open-addressed hash/cache containers over `C0MultiHeap` / `LkRuntime` (`0` exter
 `0` stackalloc, acyclic, `<= 4` args, UBSan-clean C99):
 - `LkHashMap` (`u64 -> u64`) with linear probing, tombstones, load-factor rehashing, and RC-aware
   `lk_obj_hmap_insert` / `lk_obj_hmap_erase` / `lk_obj_hmap_destroy` value helpers.
-- `LkPtrPairSet` (`(u64, u64)` set) for `expr_eq_fn` and `type_checker` with capacity-preserving
-  `lk_pset_clear`.
+- `LkPtrPairSet` (`(u64, u64)` set, 24 B ABI-compatible for `Core`/`Env`) with 50% load factor
+  and capacity-preserving `lk_pset_clear`.
+- `LkObjPtrPairSet` (`408` B = 24 B header + inline `m_initial[16]` buffer matching upstream
+  `ptr_pair_set.h:21-24`, zero heap allocation for `<= 8` pairs at 50% load factor) with
+  **RC-owned**, symmetric-canonicalized `lk_obj_pset_{init,rehash,contains,contains_sym,clear,
+  destroy,insert_sym}` (`lk_inc`/`lk_dec` on both `a` and `b`) for ABA-safe `TypeChecker` /
+  `WhnfCore` caches.
 - `LkReplaceCache16` (`256` B, 16-slot direct-mapped RC-aware cache) matching Lean 4
   `src/kernel/replace_fn.h`.
 -/
@@ -78,6 +83,13 @@ typedef struct {
 } LkPtrPairSet;
 
 typedef struct {
+  LkPtrPairEntry *entries;
+  u64             cap;
+  u64             len;
+  LkPtrPairEntry  m_initial[16];
+} LkObjPtrPairSet;
+
+typedef struct {
   u64 keys[16];
   u64 vals[16];
 } LkReplaceCache16;
@@ -102,6 +114,12 @@ _Static_assert(sizeof(LkPtrPairSet) == 24, \"LkPtrPairSet size\");
 _Static_assert(offsetof(LkPtrPairSet, entries) == 0, \"LkPtrPairSet.entries\");
 _Static_assert(offsetof(LkPtrPairSet, cap) == 8, \"LkPtrPairSet.cap\");
 _Static_assert(offsetof(LkPtrPairSet, len) == 16, \"LkPtrPairSet.len\");
+
+_Static_assert(sizeof(LkObjPtrPairSet) == 408, \"LkObjPtrPairSet size\");
+_Static_assert(offsetof(LkObjPtrPairSet, entries) == 0, \"LkObjPtrPairSet.entries\");
+_Static_assert(offsetof(LkObjPtrPairSet, cap) == 8, \"LkObjPtrPairSet.cap\");
+_Static_assert(offsetof(LkObjPtrPairSet, len) == 16, \"LkObjPtrPairSet.len\");
+_Static_assert(offsetof(LkObjPtrPairSet, m_initial) == 24, \"LkObjPtrPairSet.m_initial\");
 
 _Static_assert(sizeof(LkReplaceCache16) == 256, \"LkReplaceCache16 size\");
 _Static_assert(offsetof(LkReplaceCache16, keys) == 0, \"LkReplaceCache16.keys\");
@@ -587,7 +605,7 @@ u32 lk_pset_insert(C0MultiHeap *mh, LkPtrPairSet *s, u64 a, u64 b) {
       return 2u;
     }
     cap = s->cap;
-  } else if ((s->len + 1ULL) * 4ULL > cap * 3ULL) {
+  } else if ((s->len + 1ULL) * 2ULL > cap) {
     if (lk_pset_rehash(mh, s, cap << 1ULL) == 0ULL) {
       return 2u;
     }
@@ -663,13 +681,173 @@ void lk_rcache16_clear(LkRuntime *rt, LkReplaceCache16 *c) {
     i = i + 1ULL;
   }
 }
+
+void lk_obj_pset_init(LkObjPtrPairSet *s) {
+  LkPtrPairEntry *init_es = (LkPtrPairEntry *)(((u64)s) + 24ULL);
+  u64 i = 0ULL;
+  while (i < 16ULL) {
+    init_es[i].a = 0ULL;
+    init_es[i].b = 0ULL;
+    init_es[i].state = LK_SLOT_EMPTY;
+    i = i + 1ULL;
+  }
+  s->entries = init_es;
+  s->cap = 16ULL;
+  s->len = 0ULL;
+}
+
+u64 lk_obj_pset_rehash(C0MultiHeap *mh, LkObjPtrPairSet *s, u64 new_cap) {
+  if (new_cap == 0ULL || (new_cap & (new_cap - 1ULL)) != 0ULL ||
+      new_cap > 0x08000000ULL || new_cap <= s->len) {
+    return 0ULL;
+  }
+  u64 raw = c0_mheap_malloc(mh, new_cap * 24ULL);
+  if (raw == 0ULL) {
+    return 0ULL;
+  }
+  LkPtrPairEntry *ne = (LkPtrPairEntry *)raw;
+  u64 i = 0ULL;
+  while (i < new_cap) {
+    ne[i].a = 0ULL;
+    ne[i].b = 0ULL;
+    ne[i].state = LK_SLOT_EMPTY;
+    i = i + 1ULL;
+  }
+  u64 mask = new_cap - 1ULL;
+  LkPtrPairEntry *oe = s->entries;
+  u64 old_cap = s->cap;
+  if ((u64)oe != 0ULL) {
+    i = 0ULL;
+    while (i < old_cap) {
+      if (oe[i].state == LK_SLOT_USED) {
+        u64 pa = oe[i].a;
+        u64 pb = oe[i].b;
+        u64 idx = lk_hash_pair(pa, pb) & mask;
+        while (ne[idx].state == LK_SLOT_USED) {
+          idx = (idx + 1ULL) & mask;
+        }
+        ne[idx].a = pa;
+        ne[idx].b = pb;
+        ne[idx].state = LK_SLOT_USED;
+      }
+      i = i + 1ULL;
+    }
+    if ((u64)oe != ((u64)s) + 24ULL) {
+      c0_mheap_free(mh, (u64)oe);
+    }
+  }
+  s->entries = ne;
+  s->cap = new_cap;
+  return 1ULL;
+}
+
+u32 lk_obj_pset_contains(LkObjPtrPairSet *s, u64 a, u64 b) {
+  u64 cap = s->cap;
+  LkPtrPairEntry *es = s->entries;
+  if (cap == 0ULL || (u64)es == 0ULL) {
+    return 0u;
+  }
+  u64 mask = cap - 1ULL;
+  u64 idx = lk_hash_pair(a, b) & mask;
+  u64 step = 0ULL;
+  while (step < cap) {
+    u64 st = es[idx].state;
+    if (st == LK_SLOT_EMPTY) {
+      return 0u;
+    }
+    if (st == LK_SLOT_USED && es[idx].a == a && es[idx].b == b) {
+      return 1u;
+    }
+    idx = (idx + 1ULL) & mask;
+    step = step + 1ULL;
+  }
+  return 0u;
+}
+
+u32 lk_obj_pset_contains_sym(LkObjPtrPairSet *s, u64 a, u64 b) {
+  u64 lo = (a <= b) ? a : b;
+  u64 hi = (a <= b) ? b : a;
+  return lk_obj_pset_contains(s, lo, hi);
+}
+
+void lk_obj_pset_clear(LkRuntime *rt, LkObjPtrPairSet *s) {
+  LkPtrPairEntry *es = s->entries;
+  u64 cap = s->cap;
+  if ((u64)es != 0ULL) {
+    u64 i = 0ULL;
+    while (i < cap) {
+      if (es[i].state == LK_SLOT_USED) {
+        u64 pa = es[i].a;
+        u64 pb = es[i].b;
+        es[i].a = 0ULL;
+        es[i].b = 0ULL;
+        es[i].state = LK_SLOT_EMPTY;
+        (void)lk_dec(rt, pa);
+        (void)lk_dec(rt, pb);
+      }
+      i = i + 1ULL;
+    }
+  }
+  s->len = 0ULL;
+}
+
+void lk_obj_pset_destroy(LkRuntime *rt, LkObjPtrPairSet *s) {
+  lk_obj_pset_clear(rt, s);
+  u64 p = (u64)s->entries;
+  if (p != 0ULL && p != ((u64)s) + 24ULL) {
+    c0_mheap_free(&rt->mh, p);
+  }
+  s->entries = (LkPtrPairEntry *)0ULL;
+  s->cap = 0ULL;
+  s->len = 0ULL;
+}
+
+u32 lk_obj_pset_insert_sym(LkRuntime *rt, LkObjPtrPairSet *s, u64 a, u64 b) {
+  u64 lo = (a <= b) ? a : b;
+  u64 hi = (a <= b) ? b : a;
+  if (lk_obj_pset_contains(s, lo, hi) != 0u) {
+    return 0u;
+  }
+  u64 cap = s->cap;
+  if (cap == 0ULL || (u64)s->entries == 0ULL) {
+    lk_obj_pset_init(s);
+    cap = s->cap;
+  } else if ((s->len + 1ULL) * 2ULL > cap) {
+    if (lk_obj_pset_rehash(&rt->mh, s, cap << 1ULL) == 0ULL) {
+      return 2u;
+    }
+    cap = s->cap;
+  }
+  u64 mask = cap - 1ULL;
+  LkPtrPairEntry *es = s->entries;
+  u64 idx = lk_hash_pair(lo, hi) & mask;
+  u64 step = 0ULL;
+  while (step < cap) {
+    u64 st = es[idx].state;
+    if (st == LK_SLOT_EMPTY) {
+      lk_inc(lo);
+      lk_inc(hi);
+      es[idx].a = lo;
+      es[idx].b = hi;
+      es[idx].state = LK_SLOT_USED;
+      s->len = s->len + 1ULL;
+      return 1u;
+    }
+    if (st == LK_SLOT_USED && es[idx].a == lo && es[idx].b == hi) {
+      return 0u;
+    }
+    idx = (idx + 1ULL) & mask;
+    step = step + 1ULL;
+  }
+  return 2u;
+}
 "
 
-/-- All hash map, pointer-pair set, and replace-cache functions (`12 + 11 = 23` functions). -/
+/-- All hash map, pointer-pair set, and replace-cache functions (`12 + 18 = 30` functions). -/
 @[expose] def lkHashMap_fns : List Fn :=
   lkHashMapCore_fns ++ lkPairCacheCore_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining `lkLeanObjMod` (`101` fns) + `HashMap` (`23` fns).
+/-- Closed acyclic `LeanQbe.T.Module` combining `lkLeanObjMod` (`101` fns) + `HashMap` (`30` fns).
 -/
 @[expose] def lkHashMapMod : LeanQbe.T.Module :=
   { fns := lkLeanObjMod.fns ++ lkHashMap_fns, externs := [], exits := [] }
@@ -677,10 +855,10 @@ void lk_rcache16_clear(LkRuntime *rt, LkReplaceCache16 *c) {
 end
 
 #guard lkHashMapCore_fns.length == 12
-#guard lkPairCacheCore_fns.length == 11
-#guard lkHashMap_fns.length == 23
-#guard lkHashMapMod.fns.length == 124
-#guard (lkHashMapMod.fns.map Fn.name).eraseDups.length == 124
+#guard lkPairCacheCore_fns.length == 18
+#guard lkHashMap_fns.length == 30
+#guard lkHashMapMod.fns.length == 131
+#guard (lkHashMapMod.fns.map Fn.name).eraseDups.length == 131
 #guard lkHashMapMod.checkAcyclic == true
 #guard lkHashMapMod.fns.all (fun f => f.as.length <= 4)
 
@@ -708,7 +886,8 @@ theorem lkHashMapCore_fns_wf : ∀ f ∈ lkHashMapCore_fns, f.Wf := by
 theorem lkPairCacheCore_fns_wf : ∀ f ∈ lkPairCacheCore_fns, f.Wf := by
   intro f hf
   simp only [lkPairCacheCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_pset_init_wf
   · exact lk_pset_destroy_wf
   · exact lk_pset_clear_wf
@@ -720,6 +899,13 @@ theorem lkPairCacheCore_fns_wf : ∀ f ∈ lkPairCacheCore_fns, f.Wf := by
   · exact lk_rcache16_lookup_wf
   · exact lk_rcache16_insert_wf
   · exact lk_rcache16_clear_wf
+  · exact lk_obj_pset_init_wf
+  · exact lk_obj_pset_rehash_wf
+  · exact lk_obj_pset_contains_wf
+  · exact lk_obj_pset_contains_sym_wf
+  · exact lk_obj_pset_clear_wf
+  · exact lk_obj_pset_destroy_wf
+  · exact lk_obj_pset_insert_sym_wf
 
 theorem lkHashMap_fns_wf : ∀ f ∈ lkHashMap_fns, f.Wf := by
   intro f hf

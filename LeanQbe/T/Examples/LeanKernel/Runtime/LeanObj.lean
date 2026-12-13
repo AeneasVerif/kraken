@@ -41,8 +41,8 @@ Sequential (single-threaded, non-atomic) LP64 byte-for-byte faithful `lean.h`
   toward `0` and frees at `0xFFFFFFFF = -1`).
 - Distinct `lk_is_exclusive` vs `lk_is_exclusive_obj`, pre-reservable `lk_rt_reserve_del_stack`,
   and fail-closed iterative `del_stack` child drop in `lk_dec` (covering `LkTask::m_value` and
-  `LkMpz::mp_d`, clearing dropped child slots to `1ULL` and returning `2u` without freeing `cur`
-  on `del_stack` OOM).
+  `LkMpz::mp_d`, clearing dropped child slots to `1ULL` and freezing unpushable last-ref children
+  to `LK_RC_STUCK_ST` on `del_stack` OOM so `lk_dec` always drains `del_stack` and returns `1u`).
 - `lk_alloc_ctor` enforces `tag <= 243`, `num_objs <= 255`, `scalar_sz <= 1023`, `align8(m_cs_sz)`,
   and tail-word zeroing (`lean.h:554-566`), plus full `lk_ctor_*` accessors and `lk_ctor_release`.
 -/
@@ -365,7 +365,7 @@ u32 lk_is_mt_or_sticky(u64 o) {
 }
 
 void lk_set_non_heap_header(u64 o, u32 sz, u32 tag, u32 other) {
-  u64 cs = ((u64)sz) & 0xFFFFULL;
+  u64 cs = (sz == 0u) ? 1ULL : ((sz < 65536u) ? (u64)sz : 65535ULL);
   u64 hdr = (cs << 32ULL) | (((u64)(other & 255u)) << 48ULL) |
             (((u64)(tag & 255u)) << 56ULL);
   *(u64 *)o = hdr;
@@ -559,9 +559,7 @@ u32 lk_dec(LkRuntime *rt, u64 o) {
   }
   u64 cur = o;
   while (1) {
-    if (lk_drop_children(rt, cur) == 0ULL) {
-      return 2u;
-    }
+    (void)lk_drop_children(rt, cur);
     *(u64 *)cur = 0ULL;
     c0_mheap_free(&rt->mh, cur);
     rt->live_objs = rt->live_objs - 1ULL;

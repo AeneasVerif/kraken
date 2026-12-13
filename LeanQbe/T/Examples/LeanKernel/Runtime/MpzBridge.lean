@@ -30,14 +30,14 @@ meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 operations executing directly over `LkMpz::mp_d` and `rt->mh` (`C0MultiHeap`) with **0**
 `BiPool` / `LeanNat` handle round-trips and **0** redundant limb copies, preserving the exact
 upstream small-`Nat` threshold `LK_MAX_SMALL_NAT = 0x7FFFFFFFFFFFFFFFULL` (`2^63 - 1`):
-- `lkMpzCore` (`5` fns): `lk_finish_mpz_limbs`, `lk_alloc_mpz_limbs`, `lk_alloc_mpz_u64`,
-  `lk_nat_from_u64`, `lk_nat_to_u64_sat`.
-- `lkMpzArith` (`19` fns): `lk_nat_beq`, `lk_nat_ble`, `lk_mpz_add_u64`, `lk_mpz_add_mpz`,
-  `lk_nat_succ`, `lk_nat_add`, `lk_nat_sub`, `lk_nat_mul`, `lk_nat_divmod`, `lk_nat_div`,
-  `lk_nat_mod`, `lk_nat_gcd`, `lk_nat_pow`, `lk_nat_bitwise_slow`, `lk_nat_land`, `lk_nat_lor`,
-  `lk_nat_lxor`, `lk_nat_shl`, `lk_nat_shr` (reusing the `9` zero-exit raw-limb `bn_*`
-  primitives from `LcnfC0BigNum` directly over `LkMpz::mp_d`).
-- All `24` `lkMpz_fns` are acyclic, `<= 4` parameters, `0` stackalloc, `0` externs, `0` exits,
+- `lkMpzCore` (`7` fns): `lk_finish_mpz_limbs`, `lk_alloc_mpz_limbs`, `lk_alloc_mpz_u64`,
+  `lk_nat_from_u64`, `lk_nat_to_u64_sat`, `lk_nat_to_u64_mod`, `lk_nat_size_in_bytes`.
+- `lkMpzArith` (`20` fns): `lk_nat_beq`, `lk_nat_ble`, `lk_nat_lt`, `lk_mpz_add_u64`,
+  `lk_mpz_add_mpz`, `lk_nat_succ`, `lk_nat_add`, `lk_nat_sub`, `lk_nat_mul`, `lk_nat_divmod`,
+  `lk_nat_div`, `lk_nat_mod`, `lk_nat_gcd`, `lk_nat_pow`, `lk_nat_bitwise_slow`, `lk_nat_land`,
+  `lk_nat_lor`, `lk_nat_lxor`, `lk_nat_shl`, `lk_nat_shr` (reusing the `9` zero-exit raw-limb
+  `bn_*` primitives from `LcnfC0BigNum` directly over `LkMpz::mp_d`).
+- All `27` `lkMpz_fns` are acyclic, `<= 4` parameters, `0` stackalloc, `0` externs, `0` exits,
   and UBSan-clean C99 (retaining the unused `void *pool` ABI slot on `lk_nat_*` so downstream
   `LeanKernel/Core` callers link with zero signature churn).
 -/
@@ -170,6 +170,30 @@ u64 lk_nat_to_u64_sat(u64 o) {
   }
   return 0xFFFFFFFFFFFFFFFFULL;
 }
+
+/* Matches upstream `lean_uint64_of_nat`: returns `n % 2^64`. */
+u64 lk_nat_to_u64_mod(u64 a) {
+  if ((a & LK_SCALAR_MASK) != 0ULL) {
+    return a >> 1ULL;
+  }
+  LkMpz *z = (LkMpz *)a;
+  if (z->mp_size == 0) {
+    return 0ULL;
+  }
+  return z->mp_d[0ULL];
+}
+
+/* Matches upstream `lean_nat_size_in_bytes` (`object.cpp:1711-1738`): `8` bytes for scalars,
+   `|mp_size| * 8` bytes for `LkMpz` (needed by `g_nat_max_size = 128 MB` checks). */
+u64 lk_nat_size_in_bytes(u64 a) {
+  if ((a & LK_SCALAR_MASK) != 0ULL) {
+    return 8ULL;
+  }
+  LkMpz *z = (LkMpz *)a;
+  i32 sz = z->mp_size;
+  u64 abs_sz = (sz < 0) ? (u64)(0u - (u32)sz) : (u64)(u32)sz;
+  return abs_sz << 3ULL;
+}
 "
 
 lk_c0! lkMpzArith "
@@ -254,6 +278,10 @@ u64 lk_nat_ble(void *pool, u64 a, u64 b) {
     }
   }
   return 1ULL;
+}
+
+u64 lk_nat_lt(void *pool, u64 a, u64 b) {
+  return (lk_nat_ble(pool, b, a) == 0ULL) ? 1ULL : 0ULL;
 }
 
 u64 lk_mpz_add_u64(LkRuntime *rt, u64 a, u64 v) {
@@ -606,7 +634,7 @@ u64 lk_nat_pow(LkRuntime *rt, void *pool, u64 a, u64 b) {
     return 0ULL;
   }
   u64 e = b >> 1ULL;
-  if (e >= 0x400000000ULL) {
+  if (e > 0xFFFFFFFFULL) {
     return 0ULL;
   }
   u64 acc = 3ULL;
@@ -717,6 +745,9 @@ u64 lk_nat_shl(LkRuntime *rt, void *pool, u64 a, u64 b) {
     return 0ULL;
   }
   u64 sh = b >> 1ULL;
+  if (sh > 0xFFFFFFFFULL) {
+    return 0ULL;
+  }
   u64 sa = a & LK_SCALAR_MASK;
   u64 ua = a >> 1ULL;
   if (sa != 0ULL && sh < 63ULL) {
@@ -792,12 +823,12 @@ u64 lk_nat_shr(LkRuntime *rt, void *pool, u64 a, u64 b) {
 @[expose] def lkMpzLimbPrims : List Fn :=
   [bn_trim, bn_copy, bn_zero, bn_sub, bn_mul, bn_divmod, bn_bitwise, bn_shl, bn_shr]
 
-/-- All `LkMpz` direct arbitrary-precision `Nat` functions (`5` core + `19` arith = `24` fns). -/
+/-- All `LkMpz` direct arbitrary-precision `Nat` functions (`7` core + `20` arith = `27` fns). -/
 @[expose] def lkMpz_fns : List Fn :=
   lkMpzCore_fns ++ lkMpzArith_fns
 
 /-- Closed acyclic `LeanQbe.T.Module` combining `C0MultiHeap` (`35`) + `lkMpzLimbPrims` (`9`) +
-`LeanObj` (`66`) + `MpzBridge` (`24`) = `134` functions (`0` externs, `0` exits, `0` `BiPool`). -/
+`LeanObj` (`66`) + `MpzBridge` (`27`) = `137` functions (`0` externs, `0` exits, `0` `BiPool`). -/
 @[expose] def lkMpzBridgeMod : LeanQbe.T.Module :=
   { fns := c0MultiHeapMod.fns ++ lkMpzLimbPrims ++ lkObj_fns ++ lkMpz_fns
     externs := []
@@ -805,11 +836,11 @@ u64 lk_nat_shr(LkRuntime *rt, void *pool, u64 a, u64 b) {
 
 end
 
-#guard lkMpzCore_fns.length == 5
-#guard lkMpzArith_fns.length == 19
-#guard lkMpz_fns.length == 24
-#guard lkMpzBridgeMod.fns.length == 134
-#guard (lkMpzBridgeMod.fns.map Fn.name).eraseDups.length == 134
+#guard lkMpzCore_fns.length == 7
+#guard lkMpzArith_fns.length == 20
+#guard lkMpz_fns.length == 27
+#guard lkMpzBridgeMod.fns.length == 137
+#guard (lkMpzBridgeMod.fns.map Fn.name).eraseDups.length == 137
 #guard lkMpzBridgeMod.checkAcyclic == true
 #guard lkMpz_fns.all (fun f => f.as.length <= 4)
 #guard lkMpz_fns.all Fn.noStackAlloc == true
@@ -822,20 +853,23 @@ theorem lkMpzBridgeMod_checkAcyclic : lkMpzBridgeMod.checkAcyclic = true := by
 theorem lkMpzCore_fns_wf : ∀ f ∈ lkMpzCore_fns, f.Wf := by
   intro f hf
   simp only [lkMpzCore_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with rfl | rfl | rfl | rfl | rfl
+  rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_finish_mpz_limbs_wf
   · exact lk_alloc_mpz_limbs_wf
   · exact lk_alloc_mpz_u64_wf
   · exact lk_nat_from_u64_wf
   · exact lk_nat_to_u64_sat_wf
+  · exact lk_nat_to_u64_mod_wf
+  · exact lk_nat_size_in_bytes_wf
 
 theorem lkMpzArith_fns_wf : ∀ f ∈ lkMpzArith_fns, f.Wf := by
   intro f hf
   simp only [lkMpzArith_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
   rcases hf with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
   · exact lk_nat_beq_wf
   · exact lk_nat_ble_wf
+  · exact lk_nat_lt_wf
   · exact lk_mpz_add_u64_wf
   · exact lk_mpz_add_mpz_wf
   · exact lk_nat_succ_wf

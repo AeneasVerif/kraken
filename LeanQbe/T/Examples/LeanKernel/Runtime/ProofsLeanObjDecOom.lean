@@ -1268,7 +1268,6 @@ theorem lk_dec_twoZone_uncond_drop_wp (Γ : Env)
       dsimp only [vals, Arg.val, lkDropChildrenUncondSpec]
       refine ⟨o_cur, Hc, Hqc, H_persist, Qc, F, Pnext, hdisj_c, hcur_wf, hcur_mpz, hPnext,
         sep_cast hm1 (by ac_rfl), fun H1 Q1 Hq1 m2 ⟨hdisj1, hbranch⟩ hm2 => ?_⟩
-      refine FC.Head.head_wp_cmp_eq rfl rfl ⟨fun ht => absurd ht (by decide), fun _ => ?_⟩
       obtain ⟨w2, hmW2⟩ := lkZoneCore_unpack (sep_cast hm2 (by ac_rfl) :
         (LkZoneCoreInv rt H1 Q1 Hq1 1 (lkSingleExtra cur o_cur.cap) 0 ⋆
          (LeanObjHdr.bytesRep.atPtr cur o_cur.hdr ⋆ region (cur + 8#64) (o_cur.cap - 8) ⋆
