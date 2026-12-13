@@ -974,8 +974,8 @@ public theorem ar_merge_products_wp (Γ : T.Env)
     rw [hmS_eq] at h'
     simp only [hSort_pc, hSort_tc, hSort_pool, hSort_tm, hSort_ts, hSort_tl, hSort_th,
       hSort_qm, hSort_qs, hSort_ql, hSort_qh, hSort_bx] at h'
-    exact sep_cast h' (by dsimp only [srcPool, srcTm, srcTs, srcTl, srcTh,
-      dstTm0, dstTs0, dstTl0, dstTh0]; sep_perm)
+    dsimp only [srcPool, srcTm, srcTs, srcTl, srcTh,
+      dstTm0, dstTs0, dstTl0, dstTh0]; fperm h'
   clear hmS
   have hdstTm_len : s.tcap.toNat ≤ dstTm0.length := by dsimp only [dstTm0]; split <;> assumption
   have hdstTs_len : s.tcap.toNat ≤ dstTs0.length := by dsimp only [dstTs0]; split <;> assumption

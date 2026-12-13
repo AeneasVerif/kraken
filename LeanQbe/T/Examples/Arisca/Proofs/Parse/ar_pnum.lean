@@ -158,10 +158,10 @@ public theorem ar_pnum_wp (Γ : LeanQbe.T.Env) :
                           (BitVec.setWidth 32 (bs.getD p.toNat 0).toBitVec - 48#32)).toNat := by
                       simpa [BitVec.toNat_add, BitVec.toNat_mul] using hc
                     omega
-                  have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
-                  have hnd'_eq : (nd + 1#32).toNat = nd.toNat + 1 := by bv_omega
+                  have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by wnf_omega
+                  have hnd'_eq : (nd + 1#32).toNat = nd.toNat + 1 := by wnf_omega
                   have hnd' : (nd + 1#32).toNat ≤ 10 := by
-                    have := ‹¬ (10#32 : BitVec 32).toNat < (nd + 1#32).toNat›; bv_omega
+                    have := ‹¬ (10#32 : BitVec 32).toNat < (nd + 1#32).toNat›; wnf_omega
                   simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
                   refine hJ_lp
                     (p + 1#64, v * 10#64 + BitVec.signExtend 64

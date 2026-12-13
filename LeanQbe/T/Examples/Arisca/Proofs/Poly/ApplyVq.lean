@@ -49,10 +49,6 @@ private c0_subexpr! applyLoop3KExpr from ar_apply_body at
    body 0, to_jnz 1, jnzT, to_group 1, body 0, to_group 1, entry, to_jnz 1, jnzT,
    to_group 1]
 
-private theorem wp_replace_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : ∀ m', P m' → wp Γ Q X e m') : wp Γ Q X e m := hk m hP
-
 private theorem vqRowPreOk_step {nNets sym : Nat}
     {partnerArr curRp curRm vqOffL vqL vqN : List (BitVec 32)}
     {vqSkipL : List (BitVec 8)} {Valid : (Nat → Bool) → Prop}

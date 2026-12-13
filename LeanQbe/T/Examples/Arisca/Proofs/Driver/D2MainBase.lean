@@ -187,17 +187,10 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
     {Rcur : Mem 64 → Prop} {R : Mem 64 → Prop} {mA : Mem 64}
     {Q : Post [.bool]} {X : XPost} {kTrue : Expr Val Cont [.bool]}
     (hb : CmBase s0 g top0 aigBytes artBytes)
-    (_htLen : t.LenOk g s0) (hdLen : d.LenOk s0.qcap.toNat)
-    (_hs_w : sA.w = s0.w) (_hs_wl : sA.wlen = s0.wlen) (_hs_top : sA.top = s0.top)
+    (hdLen : d.LenOk s0.qcap.toNat)
     (hs_tcap : sA.tcap = s0.tcap) (hs_qcap : sA.qcap = s0.qcap) (hs_pcap : sA.pcap = s0.pcap)
     (hs_nn : sA.n_nets = s0.n_nets) (hs_no : sA.modW = s0.modW)
     (hs_mlo : sA.mlo = s0.mlo) (hs_mhi : sA.mhi = s0.mhi)
-    (_hs_pa : sA.partner = s0.partner)
-    (_hs_tm : sA.tm = s0.tm) (_hs_ts : sA.ts = s0.ts) (_hs_tl : sA.tl = s0.tl)
-    (_hs_th : sA.th = s0.th) (_hs_po : sA.pool = s0.pool)
-    (_hs_qm : sA.qm = s0.qm) (_hs_qs : sA.qs = s0.qs) (_hs_ql : sA.ql = s0.ql)
-    (_hs_qh : sA.qh = s0.qh) (_hs_bx : sA.bx = s0.bx) (_hs_vqo : sA.vq_off = s0.vq_off)
-    (_hs_vq : sA.vq = s0.vq) (_hs_vqs : sA.vq_skip = s0.vq_skip)
     (hpc : sA.pc.toNat < 2) (htc : sA.tc.toNat < 2)
     (htn : sA.tn.toNat ≤ s0.tcap.toNat) (hpt : sA.ptop.toNat ≤ s0.pcap.toNat)
     (hixSw : (sA.ix = s0.ix ∧ sA.ix2 = s0.ix2) ∨ (sA.ix = s0.ix2 ∧ sA.ix2 = s0.ix))
@@ -324,7 +317,7 @@ public theorem main_apply_step (Γ : LeanQbe.T.Env)
     fun σ ⟨ρ, hρ⟩ => by subst hρ; rw [hs_nn]; exact hPart ρ,
     fun σ ⟨ρ, hρ⟩ => by subst hρ; rw [hs_no]; exact hCurR ρ,
     hCurSort, hCurOk, hCurTot, hSlT, hSortT, hSigT, hTotT,
-    sep_cast hmA (by dsimp only [Rrest]; sep_perm),
+    (by dsimp only [Rrest]; fperm hmA),
     fun okB sB tm0B tm1B ts0B tl0B th0B ts1B tl1B th1B pool0B pool1B
       qmB qsB qlB qhB ixB ix2B bxB vqOffB vqB vqSkipB mB
       hpcB htcB hptB htnB hsB ltm0 ltm1 lts0 ltl0 lth0 lts1 ltl1 lth1 lp0 lp1

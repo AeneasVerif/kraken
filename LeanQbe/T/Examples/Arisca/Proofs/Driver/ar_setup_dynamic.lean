@@ -52,7 +52,7 @@ private c0_subexpr! dynAllocsHalf2Expr from ar_setup_dynamic_body at
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1]
 
-c0_subexpr_slice! dynQ1aSlice from ar_setup_dynamic_body at
+private c0_subexpr_slice! dynQ1aSlice from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
    letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1]
@@ -62,7 +62,7 @@ c0_subexpr_slice! dynQ1aSlice from ar_setup_dynamic_body at
    letSkip 1, callSkip 1, letSkip 1, storeSkip 1,
    letSkip 2, storeSkip 1]]
 
-c0_subexpr_slice! dynQ1bSlice from ar_setup_dynamic_body at
+private c0_subexpr_slice! dynQ1bSlice from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
    letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
@@ -74,7 +74,7 @@ c0_subexpr_slice! dynQ1bSlice from ar_setup_dynamic_body at
   cut [k at [letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1,
    letSkip 5, callSkip 1, storeSkip 1, letSkip 5, callSkip 1, storeSkip 1]]
 
-c0_subexpr_slice! dynQ2Slice from ar_setup_dynamic_body at
+private c0_subexpr_slice! dynQ2Slice from ar_setup_dynamic_body at
   [letSkip 14, loadSkip 1, letSkip 1, loadSkip 1, letSkip 1, jnzF,
    letSkip 1, loadSkip 1, letSkip 1, loadSkip 1, letSkip 2, jnzF, letSkip 2, group, body 0,
    letSkip 1, jnzF, letSkip 3, storeSkip 1, letSkip 1, storeSkip 1,
@@ -926,12 +926,7 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
     p23 tp23 p24 tp24 p25 tp25 p26 tp26 p27 tp27 p28 tp28 p29 tp29 p30 tp30 p31 tp31 m32
     hb31 ht31 hp15 hp16 hp17 hp18 hp19 hp20 hp21 hp22 hp23 hp24 hp25 hp26 hp27 hp28 hp29
     hp30 hp31 hm32'
-  have hs32_eq : ({ s15 with
-      top := tp31, qm := p15, qs := p16, ql := p17, qh := p18,
-      ix := p19, ix2 := p20, bx := p21, vq_off := p22, vq := p23, vq_skip := p24,
-      rcap := cap.setWidth 32, rpcap := cap * 12,
-      rm := p25, rl := p26, rh := p27, rm2 := p28, rl2 := p29, rh2 := p30,
-      rpool := p31 } : ArCtxState) = { s0 with
+  let s32 : ArCtxState := { s0 with
       top := tp31, rs_cap := cap.setWidth 32, rs_pcap := cap * 12,
       rs_m := p1, rs_l := p2, rs_h := p3, rs_pool := p4, tcap := cap.setWidth 32,
       tm := (s0.tm.set 0 p5).set 1 p9, ts := (s0.ts.set 0 p6).set 1 p10,
@@ -941,7 +936,13 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
       ix := p19, ix2 := p20, bx := p21, vq_off := p22, vq := p23, vq_skip := p24,
       rcap := cap.setWidth 32, rpcap := cap * 12,
       rm := p25, rl := p26, rh := p27, rm2 := p28, rl2 := p29, rh2 := p30,
-      rpool := p31 } := rfl
+      rpool := p31 }
+  have hs32_eq : ({ s15 with
+      top := tp31, qm := p15, qs := p16, ql := p17, qh := p18,
+      ix := p19, ix2 := p20, bx := p21, vq_off := p22, vq := p23, vq_skip := p24,
+      rcap := cap.setWidth 32, rpcap := cap * 12,
+      rm := p25, rl := p26, rh := p27, rm2 := p28, rl2 := p29, rh2 := p30,
+      rpool := p31 } : ArCtxState) = s32 := rfl
   have hs15_w : s15.w = s0.w := rfl
   have hs15_wl : s15.wlen = s0.wlen := rfl
   have hs15_top : s15.top = tp14 := rfl
@@ -950,9 +951,9 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
   rw [hs15_w, hs15_top] at hp15
   rw [hs15_w] at hp16 hp17 hp18 hp19 hp20 hp21 hp22 hp23 hp24 hp25 hp26 hp27 hp28 hp29 hp30 hp31
   clear hs32_eq hs15_w hs15_wl hs15_top s15
-  have hFail32 := dyn_fail_wrap (s0 := s0) hfit hb31 ht31 (by simpa only [sep_assoc] using hm32')
   refine dyn_checks_sound Γ hlens hm32'
-    (hQ false _ (Or.inl (by refine ⟨rfl, _, ?_, ?_, hFail32⟩ <;> rfl)))
+    (hQ false _ (Or.inl ⟨rfl, s32, rfl, rfl,
+      dyn_fail_wrap (s0 := s0) (s' := s32) hfit hb31 ht31 (by fperm hm32')⟩))
     fun ne1 ne2 ne3 ne4 ne5 ne6 ne7 ne8 ne9 ne10 ne11 ne12 ne13 ne14 ne15 ne16
       ne17 ne18 ne19 ne20 ne21 ne22 ne23 ne24 ne25 ne26 ne27 ne28 ne29 ne30 ne31 => ?_
   have ⟨e1, _, al1⟩ := alloc_chain hp1 ne1 (A := align8 s0.top.toNat) rfl h4cap_nat
@@ -1005,7 +1006,7 @@ private theorem dyn_finish_half1_to_half2 (Γ : T.Env)
      ptr_norm e30, ptr_norm e31⟩
     (t31_eq.trans (dyn_end_top_eq s0.top.toNat cap.toNat))
     ht0_le ht31
-    (by simpa only [sep_assoc] using hm32')⟩)
+    (by fperm hm32')⟩)
 
 @[irreducible] private def Q2Cont (Γ : T.Env) (cx cap : BitVec 64) (s9 : ArCtxState)
     (baseTop : Nat) (R : Mem 64 → Prop) (Q : Post [.bool]) (X : XPost) : Prop :=

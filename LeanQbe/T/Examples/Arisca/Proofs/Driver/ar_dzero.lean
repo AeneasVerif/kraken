@@ -47,11 +47,11 @@ public theorem ar_dzero_wp (Γ : LeanQbe.T.Env) :
       · rcases hi with ⟨d, hle, hlen, hdrop, hzero, hml⟩
         sym =>
           fsteps
-          · tactic => bv_omega
+          · tactic => wnf_omega
           · tactic =>
-              have hlt : i.toNat < 16 := by bv_omega
-              have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
-              refine ⟨d.set i.toNat 0#64, by bv_omega, by simp [hlen], ?_, ?_, ?_⟩
+              have hlt : i.toNat < 16 := by wnf_omega
+              have hi1 : (i + 1).toNat = i.toNat + 1 := by wnf_omega
+              refine ⟨d.set i.toNat 0#64, by wnf_omega, by simp [hlen], ?_, ?_, ?_⟩
               · rw [List.drop_set_of_lt hlt, hdrop]
               · intro k hk
                 rw [hi1] at hk
@@ -60,7 +60,7 @@ public theorem ar_dzero_wp (Γ : LeanQbe.T.Env) :
                 · rw [getD_set_ne d 0#64 0#64 hki]; exact hzero k (by omega)
               · framecalc
           · tactic =>
-              have heq : i.toNat = 16 := by bv_omega
+              have heq : i.toNat = 16 := by wnf_omega
               have hzero' : ∀ k < 16, d.getD k 0#64 = 0#64 := fun k hk => hzero k (heq ▸ hk)
               exact hQ d ml hlen hdrop hzero' (fun σ4 => denseEval64_zero σ4 d hzero') hml
 

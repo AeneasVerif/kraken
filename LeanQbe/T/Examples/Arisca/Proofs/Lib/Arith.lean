@@ -18,6 +18,21 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Arisca.Spec.Header
 
+private theorem shl1_sub1_eq_maskVal64 (x : BitVec 32) {k : Nat}
+    (hx : x.toNat = k) (hk : k < 64) :
+    (1#64 <<< x.setWidth 64) - 1#64 = maskVal64 k := by
+  have hpow : 2 ^ k < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hk
+  have hsh : (1#64 <<< x.setWidth 64).toNat = 2 ^ k := by
+    rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, hx,
+      show (1#64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64),
+      Nat.shiftLeft_eq, Nat.one_mul, Nat.mod_eq_of_lt hpow]
+  have hpos : (1#64).toNat ≤ (1#64 <<< x.setWidth 64).toNat := by
+    rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), hsh, maskVal64,
+    Nat.min_eq_left (Nat.le_of_lt hk), BitVec.toNat_ofNat]
+  exact (Nat.mod_eq_of_lt (by omega)).symm
+
 public theorem MasksOk.of_set_masks (n_out : BitVec 32)
     (hn1 : 1 ≤ n_out.toNat) (hn2 : n_out.toNat ≤ 128) :
     let mlo := if n_out.toNat ≥ 64 then ~~~0#64 else (1#64 <<< (n_out.setWidth 64)) - 1#64
@@ -29,46 +44,17 @@ public theorem MasksOk.of_set_masks (n_out : BitVec 32)
   · by_cases h64 : n_out.toNat ≥ 64
     · simp only [h64, ↓reduceIte, maskVal64, Nat.min_eq_right h64]
       apply BitVec.eq_of_toNat_eq; decide
-    · have hlt : n_out.toNat < 64 := by omega
-      simp only [h64, ↓reduceIte, maskVal64, Nat.min_eq_left (by omega : n_out.toNat ≤ 64)]
-      apply BitVec.eq_of_toNat_eq
-      have hsh : (1#64 <<< n_out.setWidth 64).toNat = 2 ^ n_out.toNat := by
-        rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_setWidth,
-          show (1#64).toNat = 1 from rfl,
-          Nat.mod_eq_of_lt (by omega : n_out.toNat < 2 ^ 64),
-          Nat.shiftLeft_eq, Nat.one_mul,
-          Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
-      have hpos : (1#64).toNat ≤ (1#64 <<< n_out.setWidth 64).toNat := by
-        rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
-      have hsublt : 2 ^ n_out.toNat - 1 < 2 ^ 64 := by
-        have h1 : 2 ^ n_out.toNat < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hlt
-        omega
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), hsh, BitVec.toNat_ofNat]
-      exact (Nat.mod_eq_of_lt hsublt).symm
+    · simp only [h64, ↓reduceIte]; exact shl1_sub1_eq_maskVal64 n_out rfl (by omega)
   · by_cases h64 : n_out.toNat ≥ 64
-    · simp only [h64, ↓reduceIte, maskVal64]
+    · simp only [h64, ↓reduceIte]
       by_cases h128 : n_out = 128#32
-      · subst h128; apply BitVec.eq_of_toNat_eq; decide
+      · subst h128; simp only [↓reduceIte, maskVal64]; apply BitVec.eq_of_toNat_eq; decide
       · have hne : n_out.toNat ≠ 128 := fun h => h128 (BitVec.eq_of_toNat_eq (by simpa using h))
-        have hlt : n_out.toNat - 64 < 64 := by omega
-        simp only [h128, ↓reduceIte, Nat.min_eq_left (by omega : n_out.toNat - 64 ≤ 64)]
-        apply BitVec.eq_of_toNat_eq
-        have hsub : (n_out - 64#32).toNat = n_out.toNat - 64 := by bv_omega
-        have hsh : (1#64 <<< (n_out - 64#32).setWidth 64).toNat = 2 ^ (n_out.toNat - 64) := by
-          rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, BitVec.toNat_setWidth, hsub,
-            show (1#64).toNat = 1 from rfl,
-            Nat.mod_eq_of_lt (by omega : n_out.toNat - 64 < 2 ^ 64),
-            Nat.shiftLeft_eq, Nat.one_mul,
-            Nat.mod_eq_of_lt (Nat.pow_lt_pow_right (by decide) hlt)]
-        have hpos : (1#64).toNat ≤ (1#64 <<< (n_out - 64#32).setWidth 64).toNat := by
-          rw [show (1#64).toNat = 1 from rfl, hsh]; exact Nat.one_le_pow _ _ (by decide)
-        have hsublt : 2 ^ (n_out.toNat - 64) - 1 < 2 ^ 64 := by
-          have h1 : 2 ^ (n_out.toNat - 64) < 2 ^ 64 := Nat.pow_lt_pow_right (by decide) hlt
-          omega
-        rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hpos), hsh, BitVec.toNat_ofNat]
-        exact (Nat.mod_eq_of_lt hsublt).symm
-    · have h0 : n_out.toNat - 64 = 0 := by omega
-      simp [h64, maskVal64, h0]
+        simp only [h128, ↓reduceIte]
+        exact shl1_sub1_eq_maskVal64 (n_out - 64#32)
+          (BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by show 64 ≤ n_out.toNat; omega)))
+          (by omega)
+    · simp [h64, maskVal64, show n_out.toNat - 64 = 0 by omega]
 
 end LeanQbe.T.Examples.Arisca.Spec.Header
 

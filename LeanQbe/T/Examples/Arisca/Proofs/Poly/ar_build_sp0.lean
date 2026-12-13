@@ -45,10 +45,6 @@ open LeanQbe.T.Examples.Arisca.Src.Poly
 
 /-! ## 1. `SPEC_UMUL` / `SPEC_SMUL` Loop (`sp0_mul_loop_wp`) -/
 
-private theorem wp_replace_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : ∀ m', P m' → wp Γ Q X e m') : wp Γ Q X e m := hk m hP
-
 private abbrev Sp0State :=
   Nat × Nat × List (BitVec 32) × List (BitVec 32) × List (BitVec 32) ×
   List (BitVec 64) × List (BitVec 64) × List (BitVec 64)
@@ -159,6 +155,10 @@ private def Sp0Inv (cx : Val i64) (w : Nat) (s : ArCtxState) (g : Aig)
       rhs ρ) ∧
   Sp0MulHeap cx s bindArr inNetArr outRefArr partnerArr tm0 tm1
     ts0 tl0 th0 ts1 tl1 th1 st restQ R0 m
+
+private c0_subexpr! sp0MulEntryExpr from ar_build_sp0_body at
+  [letSkip, storeSkip, letSkip, storeSkip, letSkip, storeSkip,
+   letSkip, loadSkip, letSkip, jnzF]
 
 private noncomputable def sp0MulLoop2Expr (cx : Val i64) (nV : Val i32) :
     Expr Val Cont [.bool] :=
@@ -518,7 +518,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env) (hAddQ : Γ.Has "ar_add_q" arAddQSp
         qMem s' qm' qs' ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆
         (array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R)) m' →
       Q (ok, ⟨⟩) m') :
-    wp Γ Q X (sp0FindElse 20 (ar_build_sp0_body Val Cont (cx, ()))) m := by
+    wp Γ Q X (sp0MulEntryExpr cx) m := by
   let R0 := array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R
   have hs_modW : w = s.n_out.toNat := by rw [hw]; simp [ArCtxState.modW, hns]
   have hout_bd : 1 ≤ w ∧ w ≤ 128 := by rw [hw]; exact hBind.out_bounds
@@ -533,7 +533,7 @@ private theorem sp0_mul_loop_wp (Γ : T.Env) (hAddQ : Γ.Has "ar_add_q" arAddQSp
       ts0 tl0 th0 ts1 tl1 th1 (0, 0, pool0, pool1, qm, qs, ql, qh) restQ R0 m :=
     sp0MulHeap_ofRaw (0, 0, pool0, pool1, qm, qs, ql, qh) hm
   have hm0_fast := sp0MulHeap_focus_ctx hm_raw
-  clear hm; dsimp only [ar_build_sp0_body]; simp only [sp0FindElse, sp0StepStraight]
+  clear hm; delta sp0MulEntryExpr
   let outRhs (jN : Nat) (ρ : Nat → Bool) : BitVec w :=
     outSum w (cSig g ρ bindArr) ((outRefArr.take jN).map BitVec.toNat) 0
   sym =>
@@ -898,9 +898,7 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
           (arCtxMem cx (Sp0LoopState s 0 0) ⋆ Sp0RestMem s bindArr inNetArr outRefArr partnerArr
             tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh restQ R0)
           (sp0_enter_mem (arCtxMem_lengths hm_only) (by assumption)) fun m2 hm2 => ?_
-        refine Eq.mp (by
-          dsimp only [ar_build_sp0_body]
-          simp only [sp0FindTrue, sp0StepStraight])
+        refine FC.Ext.wp_congr_expr rfl
           (sp0_miter_loop_wp (m := m2) (Q := Q) (X := X) Γ hAddQ hMerge hCneg hCpow2 rfl hspec2
             hpc htc htcap30 hqcap32 hpcap32 hnnets hnn2 holit_len holit_eq hruleN_len htm0_len
             htm1_len hts0_len htl0_len hth0_len hts1_len htl1_len hth1_len hp0_len hp1_len
@@ -913,9 +911,7 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
           (arCtxMem cx (Sp0LoopState s 0 0) ⋆ Sp0RestMem s bindArr inNetArr outRefArr partnerArr
             tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh restQ R0)
           (sp0_enter_mem (arCtxMem_lengths hm_only) (by assumption)) fun m2 hm2 => ?_
-        refine Eq.mp (by
-          dsimp only [ar_build_sp0_body]
-          simp only [sp0FindElse, sp0StepStraight])
+        refine FC.Ext.wp_congr_expr rfl
           (sp0_mul_loop_wp (m := m2) (Q := Q) (X := X) Γ hAddQ hMerge hCneg hCpow2 rfl hns hpc
             htc htcap30 hqcap32 hpcap32 hnnets hnn2 htm0_len htm1_len hts0_len htl0_len hth0_len
             hts1_len htl1_len hth1_len hp0_len hp1_len hqm_len hqs_len hql_len hqh_len hix_len
@@ -930,32 +926,14 @@ public theorem ar_build_sp0_wp (Γ : T.Env)
     (hCneg : Γ.Has "ar_cneg" arCnegSpec)
     (hCpow2 : Γ.Has "ar_cpow2" arCpow2Spec) :
     ∀ xs m Q X, arBuildSp0Spec xs m Q X → Func.wp Γ ar_build_sp0_body xs m Q X := by
-  intro xs m Q X hSpec
-  have : xs = (xs.1, ()) := rfl
-  rw [this]
-  exact
-    hSpec.elim fun s e1 => e1.elim fun g e2 => e2.elim fun bindArr e3 =>
-    e3.elim fun inNetArr e4 => e4.elim fun outRefArr e5 => e5.elim fun partnerArr e6 =>
-    e6.elim fun olit e7 => e7.elim fun ruleN e8 => e8.elim fun tm0 e9 =>
-    e9.elim fun tm1 e10 => e10.elim fun ts0 e11 => e11.elim fun tl0 e12 =>
-    e12.elim fun th0 e13 => e13.elim fun ts1 e14 => e14.elim fun tl1 e15 =>
-    e15.elim fun th1 e16 => e16.elim fun pool0 e17 => e17.elim fun pool1 e18 =>
-    e18.elim fun qm e19 => e19.elim fun qs e20 => e20.elim fun ql e21 =>
-    e21.elim fun qh e22 => e22.elim fun ix e23 => e23.elim fun ix2 e24 =>
-    e24.elim fun bx e25 => e25.elim fun vqOff e26 => e26.elim fun vq e27 =>
-    e27.elim fun vqSkip e28 => e28.elim fun R r0 =>
-    let r1 := r0.2; let r2 := r1.2; let r3 := r2.2.2; let r4 := r3.2
-    let r5 := r4.2; let r6 := r5.2; let r7 := r6.2.2; let r8 := r7.2
-    let r9 := r8.2; let r10 := r9.2; let r11 := r10.2; let r12 := r11.2
-    let r13 := r12.2; let r14 := r13.2; let r15 := r14.2; let r16 := r15.2
-    let r17 := r16.2; let r18 := r17.2; let r19 := r18.2; let r20 := r19.2
-    let r21 := r20.2; let r22 := r21.2; let r23 := r22.2; let r24 := r23.2
-    let r25 := r24.2; let r26 := r25.2; let r27 := r26.2; let r28 := r27.2
-    let r29 := r28.2; let r30 := r29.2
-    ar_build_sp0_wp_core Γ hAddQ hMerge hCneg hCpow2 xs.1 m Q X s g bindArr inNetArr outRefArr
-      partnerArr olit ruleN tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh ix ix2 bx
-      vqOff vq vqSkip R r0.1 r1.1 r2.1 r3.1 r4.1 r5.1 r6.1 r7.1 r8.1 r9.1 r10.1 r11.1 r12.1
-      r13.1 r14.1 r15.1 r16.1 r17.1 r18.1 r19.1 r20.1 r21.1 r22.1 r23.1 r24.1 r25.1 r26.1
-      r27.1 r28.1 r29.1 r30.1 r30.2
+  rintro ⟨cx, ⟨⟩⟩ m Q X
+    ⟨s, g, bindArr, inNetArr, outRefArr, partnerArr, olit, ruleN, tm0, tm1, ts0, tl0, th0,
+      ts1, tl1, th1, pool0, pool1, qm, qs, ql, qh, ix, ix2, bx, vqOff, vq, vqSkip, R,
+      h1, h2, h3, _, h4, h5, h6, h7, _, h8, h9, h10, h11, h12, h13, h14, h15, h16, h17, h18,
+      h19, h20, h21, h22, h23, h24, h25, h26, h27, h28, h29, h30, h31, h32⟩
+  exact ar_build_sp0_wp_core Γ hAddQ hMerge hCneg hCpow2 cx m Q X s g bindArr inNetArr outRefArr
+    partnerArr olit ruleN tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh ix ix2 bx
+    vqOff vq vqSkip R h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16 h17 h18 h19 h20
+    h21 h22 h23 h24 h25 h26 h27 h28 h29 h30 h31 h32
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

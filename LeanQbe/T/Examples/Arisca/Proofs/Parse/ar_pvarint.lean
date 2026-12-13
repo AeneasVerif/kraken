@@ -102,12 +102,12 @@ public theorem ar_pvarint_wp (Γ : LeanQbe.T.Env) :
                 have hx'_le : x'.toNat ≤ 0xFFFFFFFF := by
                   simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD] at hc
                   have hsh_eq : ((BitVec.setWidth 64 (7#32 * i)).toNat % 64) =
-                      ((7 : BitVec 32).toNat * i.toNat % 2 ^ 32 % 2 ^ 64 % 64) := by bv_omega
+                      ((7 : BitVec 32).toNat * i.toNat % 2 ^ 32 % 2 ^ 64 % 64) := by wnf_omega
                   rw [show BitVec.ofNat (OfNat.ofNat 32) (OfNat.ofNat 127) = 0x7F#32 from rfl,
                     ← hsh_eq,
                     show BitVec.toNat (4294967295 : BitVec 64) = 0xFFFFFFFF from rfl] at hc
                   dsimp only [x', c8]; omega
-                have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
+                have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by wnf_omega
                 have hv32 : (x'.setWidth 32).toNat = x'.toNat := by
                   rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
                 simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
@@ -134,8 +134,8 @@ public theorem ar_pvarint_wp (Γ : LeanQbe.T.Env) :
                 have hc_ge128 : 128 ≤ (bs[p.toNat]'hlt_bs).toNat := by
                   simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD, hget] at hc
                   exact u8_bv32_and_128_ge _ hc
-                have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
-                have hi'_eq : (i + 1#32).toNat = i.toNat + 1 := by bv_omega
+                have hp'_eq : (p + 1#64).toNat = p.toNat + 1 := by wnf_omega
+                have hi'_eq : (i + 1#32).toNat = i.toNat + 1 := by wnf_omega
                 simp +zetaDelta only [FC.ofInt_ofBytes_take1_getD]
                 refine hJ (p + 1#64, x', i + 1#32) m' (by dsimp only; rw [hi'_eq]; omega)
                   ⟨rfl, by dsimp only; rw [hi'_eq]; omega,

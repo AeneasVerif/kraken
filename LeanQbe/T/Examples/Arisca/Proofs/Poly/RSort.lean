@@ -87,7 +87,7 @@ private def MergeQInvR (aPtr bPtr : BitVec 64) (aArr bArr bCur : List (BitVec 32
   MergeChunkInv aPtr bPtr aArr bArr bCur lo mid hi mid q1.toNat o2.toNat Rmerge mQ
 
 /-- Extract the Pass 3 `while (w < (u64)n)` merge loop from `buildRPass2AfterExpr`. -/
-@[expose] public def buildRMergeExpr (cx ixPtr ix2Ptr : Val i64) (v off cnt : Val i32)
+private def buildRMergeExpr (cx ixPtr ix2Ptr : Val i64) (v off cnt : Val i32)
     (fv_b any : Val .bool) (bt bw : Val i64) (nFinal : Val i32) : Expr Val Cont [.bool] :=
   match buildRPass2AfterExpr cx ixPtr ix2Ptr v off cnt fv_b any bt bw nFinal with
   | @Expr.group _ _ _ [[.bits 32]] bs1 _ =>

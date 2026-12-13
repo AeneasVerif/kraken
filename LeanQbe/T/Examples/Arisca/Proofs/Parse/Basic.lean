@@ -117,11 +117,11 @@ public theorem aigArraysPre_collapse {w top aigPtr olitPtr : BitVec 64}
       SlabSeg.ofArrayExact, SlabSeg.ofRegion]; omega
   refine SlabChain.to_region_frame htot (by omega) ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofArray64, SlabSeg.ofArrayExact, SlabSeg.ofRegion,
-    sep_emp, sep_assoc]
+    sep_emp]
   simp only [addr_add_ofNat, Nat.add_assoc]
   rw [show 776 + (8 * aig.length + 4 * olit.length) = top.toNat by rw [htop]; omega,
     addr_add_toNat, ← haig, ← hol]
-  simpa only [sep_assoc] using hm
+  fperm hm
 
 /-- Collapse `aigArraysMem ⋆ netTablesMem ⋆ gateScratchMem` back to `region (s.w + 776)`. -/
 private theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 : Nat}
@@ -182,7 +182,7 @@ private theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 :
     exact (Nat.add_sub_cancel_left 776 _).symm
   refine SlabChain.to_region_frame htot (by omega) ?_
   simp only [segs, SlabChain.eval, SlabSeg.ofArray64, pred_ofArrayAlign8_eq]
-  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, haS0, haMn, sep_emp, sep_assoc]
+  simp only [SlabSeg.ofArrayAlign8, SlabSeg.ofArray, haS0, haMn, sep_emp]
   rw [← hg.aig_eq]
   have ha1 : s.aig + BitVec.ofNat 64 (8 * aigLen) = s.olit := by
     rw [hg.aig_eq, hg.olit_eq, addr_add_ofNat]
@@ -191,7 +191,7 @@ private theorem tables_collapse {s : ArCtxState} {aigLen O nNets nIn nOut top0 :
   rw [ha1, ha3, ← hg.rule_off_eq, ← hg.rule_n_eq, ← hg.partner_eq, ← hg.flipped_eq,
     ← hg.in_net_eq, ← hg.out_ref_eq, ← hg.stk_n_eq, ← hg.stk_p_eq, ← hg.memo_n_eq,
     ← hg.memo_v_eq, ← hg.dense_eq, ← hg.gsy_eq, ← hg.gcl_eq, ← hg.gch_eq]
-  simpa only [aigArraysMem, netTablesMem, gateScratchMem, sep_assoc] using hm
+  dsimp only [aigArraysMem, netTablesMem, gateScratchMem] at hm; fperm hm
 
 public theorem region_merge_offset (w : BitVec 64) {a b c : Nat}
     (hab : a ≤ b) (hbc : b ≤ c) (hfit : w.toNat + c < 2 ^ 64) :

@@ -36,7 +36,7 @@ public theorem ar_mask6_wp (Γ : LeanQbe.T.Env) :
     all_goals tactic =>
       first
       | (subst hc; exact hQ)
-      | (have hj5 : j = 5#32 := BitVec.eq_of_toNat_eq (by bv_omega)
+      | (have hj5 : j = 5#32 := BitVec.eq_of_toNat_eq (by wnf_omega)
          subst hj5; exact hQ)
 
 end LeanQbe.T.Examples.Arisca.Proofs.Driver

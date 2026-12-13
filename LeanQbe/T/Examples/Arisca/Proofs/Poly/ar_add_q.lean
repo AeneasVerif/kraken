@@ -164,7 +164,7 @@ private theorem addQ_done_ok {s : ArCtxState} {len s0 s1 : BitVec 32} {l h sig :
           (if monoValL σ (addQSyms len.toNat s0.toNat s1.toNat)
            then coeff128 s.modW l h else 0#(s.modW))) := by
   intro qm' qs' ql' qh'
-  have hsw_pt : (s.ptop.setWidth 32).toNat = s.ptop.toNat := by bv_omega
+  have hsw_pt : (s.ptop.setWidth 32).toNat = s.ptop.toNat := by wnf_omega
   have hQm2 : ∀ i < s.qn.toNat,
       MonoSliceOk pB (qm.getD i 0#32).toNat s.ptop.toNat ∧
       (pB.getD (qm.getD i 0#32).toNat 0#32).toNat + 1 < 2 ^ 32 := fun i hi => by
@@ -341,7 +341,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
     (getD_eq_getElem s.pool 0#64 (by rw [hl_s.pool]; exact hpc)).symm
   have houtPtr0 : s.pool.getD s.pc.toNat 0#64 + s.ptop * 4 =
       s.pool.getD s.pc.toNat 0#64 + BitVec.ofNat 64 (4 * s.ptop.toNat) := by
-    congr 1; bv_omega
+    congr 1; wnf_omega
   have hfail : Q (false, ⟨⟩) m :=
     hQ false s pool0 pool1 qm qs ql qh m hqn_le hpt_le rfl rfl rfl rfl rfl rfl rfl
       (by split <;> rfl) (fun _ _ => rfl) (fun _ _ => ⟨rfl, rfl, rfl⟩) (by simp) hm
@@ -362,9 +362,9 @@ public theorem ar_add_q_wp (Γ : T.Env)
       peel_blocks; fsteps_nogrp
       all_goals ftactic => try exact hfail
       ftactic =>
-        have hlen_le2 : len.toNat ≤ 2 := by bv_omega
-        have hqn_lt : s.qn.toNat < s.qcap.toNat := by bv_omega
-        have hpt_cap : s.ptop.toNat + len.toNat + 1 ≤ s.pcap.toNat := by bv_omega
+        have hlen_le2 : len.toNat ≤ 2 := by wnf_omega
+        have hqn_lt : s.qn.toNat < s.qcap.toNat := by wnf_omega
+        have hpt_cap : s.ptop.toNat + len.toNat + 1 ≤ s.pcap.toNat := by wnf_omega
         have hpt_len : s.ptop.toNat < srcPool.length := by omega
         clear hm hfail hTrue0
         let p0 := srcPool.set s.ptop.toNat len
@@ -440,8 +440,8 @@ public theorem ar_add_q_wp (Γ : T.Env)
               let ql' := ql.set s.qn.toNat l
               let qh' := qh.set s.qn.toNat h
               have hpt_add : (s.ptop + BitVec.setWidth 64 len + 1#64).toNat =
-                  s.ptop.toNat + len.toNat + 1 := by bv_omega
-              have hqn_add : (s.qn + 1#32).toNat = s.qn.toNat + 1 := by bv_omega
+                  s.ptop.toNat + len.toNat + 1 := by wnf_omega
+              have hqn_add : (s.qn + 1#32).toNat = s.qn.toNat + 1 := by wnf_omega
               have htP := htBack s' pB rfl rfl rfl rfl rfl hp2_len'
               have hdone := addQ_done_ok (l := l) (h := h) (Valid := Valid)
                 hlen_le2 hqn_lt hpt_cap hpcap32 hqm_len hqs_len hql_len hqh_len
@@ -479,32 +479,28 @@ public theorem ar_add_q_wp (Γ : T.Env)
                     framecalc)
         · fsteps_nogrp
           · ftactic =>
-              have h2le : 2 ≤ len.toNat := by bv_omega
-              have : (s.ptop + 2#64).toNat = s.ptop.toNat + 2 := by bv_omega
+              have h2le : 2 ≤ len.toNat := by wnf_omega
+              have hpt2 : (s.ptop + 2#64).toNat = s.ptop.toNat + 2 := by wnf_omega
               have : (s.ptop + 2#64).toNat < pA.length := by
                 dsimp only [pA, p0]; split <;> simp <;> omega
             fsteps
             ftactic =>
-              have h2le : 2 ≤ len.toNat := by bv_omega
-              have hpt2 : (s.ptop + 2#64).toNat = s.ptop.toNat + 2 := by bv_omega
               dsimp only [pB]; simp only [h2le, ↓reduceIte, ← hpt2]; framecalc
           · fsteps
             ftactic =>
-              have hn2 : ¬ 2 ≤ len.toNat := by bv_omega
+              have hn2 : ¬ 2 ≤ len.toNat := by wnf_omega
               dsimp only [pB]; simp only [hn2, ↓reduceIte]; framecalc
       · fsteps_nogrp
         · ftactic =>
-            have h1le : 1 ≤ len.toNat := by bv_omega
-            have : (s.ptop + 1#64).toNat = s.ptop.toNat + 1 := by bv_omega
+            have h1le : 1 ≤ len.toNat := by wnf_omega
+            have hpt1 : (s.ptop + 1#64).toNat = s.ptop.toNat + 1 := by wnf_omega
             have : (s.ptop + 1#64).toNat < p0.length := by dsimp only [p0]; simp; omega
           fsteps
           ftactic =>
-            have h1le : 1 ≤ len.toNat := by bv_omega
-            have hpt1 : (s.ptop + 1#64).toNat = s.ptop.toNat + 1 := by bv_omega
             dsimp only [pA, p0]; simp only [h1le, ↓reduceIte, ← hpt1]; framecalc
         · fsteps
           ftactic =>
-            have hn1 : ¬ 1 ≤ len.toNat := by bv_omega
+            have hn1 : ¬ 1 ≤ len.toNat := by wnf_omega
             dsimp only [pA, p0]; simp only [hn1, ↓reduceIte]; framecalc
   · intro Js hJs
     clear hm mkHmU hfail htEq hQ
