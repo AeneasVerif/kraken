@@ -10,33 +10,33 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaDecerrWit
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
 
 /-!
-# Baochip-1x BIO Layer L4: Closed-Loop `DmaArbGlue ↔ AdapterCrossbarBridge` Discharge (`P1-8`)
+# Baochip-1x BIO Layer L4: Closed-Loop `DmaArbGlue` ↔ `AdapterCrossbarBridge` Discharge
 (`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.BdmaCoupledDischarge`)
 
-Closes Hourly Audit R101 **`P1-8`** (and the multi-cycle witness aspect of **`P2-11`**) by
-bridging S6a's closed-loop `/prv_axil ↔ /axil_demux` theorems
+Bridges S6a's closed-loop `/prv_axil ↔ /axil_demux` theorems
 (`AdapterCrossbarBridge.qPicoAxilAdapter_satisfies_noEco13Backpressure` and
-`qAdapterCrossbar_discharges_single_outstanding_immunity`) directly into `BdmaIsolation.stepBdmaSys`
+`qAdapterCrossbar_discharges_single_outstanding_immunity`) into `BdmaIsolation.stepBdmaSys`
 and `qDmaArbGlue` (`<= std3`):
 
 1. **`bdma_coupled_discharges_fabric_contract`**:
-   Under `BdmaHostCoreFabricContract s0 tr a_restart` — explicitly capturing:
+   Under `BdmaHostCoreFabricContract s0 tr` — explicitly capturing:
    - `reset_n = 1#1` and `tick_aclk = 1#1` from reset (`adapterIdleState`, `crossbarResetState`),
-   - **Host/firmware no-mid-DMA-restart precondition (Audit R100 `P1-12` / R101 `P1-8`):**
-     `a_restart[dma_owner] = 0` whenever `dma_active = 1` (preventing core reset from dropping
-     `mem_valid[dma_owner]` mid-DMA),
-   - Owning-core PicoRV32 native bus hold-until-ready while `dma_ready = 0`, and
-   - Master CDC (`peri_cdc` / `mem_cdc`) AXI4-Lite §A3.3.1 response discipline —
-   proves that `DmaArbGlue` + `stepBdmaSys` automatically satisfy S6a's `CoupledFabricContract`.
+   - Owning-core PicoRV32 native bus hold-until-ready on `tr` while `dma_ready = 0` (note:
+     `stepBdmaSys` models the 4 cores and host `sfr_ctrl.restart` as external `BdmaSysIn.mem_*`
+     inputs; in full `qBioBdma`, discharging this hold-until-ready assumption requires keeping
+     `a_restart[dma_owner] = 0` while `dma_active = 1` so the owning core is not reset mid-DMA),
+   - Master CDC (`peri_cdc` / `mem_cdc`) AXI4-Lite §A3.3.1 response discipline (stated over the
+     crossbar master FIFO pointers and `cdcOut`) —
+   proves that `DmaArbGlue` + `stepBdmaSys` satisfy S6a's `CoupledFabricContract`.
 2. **`bdma_coupled_discharges_isolation_decerr_and_conservation`**:
-   Discharges ALL FOUR external preconditions (`hNoEco`, `hStable`, `hSingleRd`, `hSingleWr`) of
+   Discharges all four external preconditions (`hNoEco`, `hStable`, `hSingleRd`, `hSingleWr`) of
    `bdma_crossbar_window_and_decerr_trace` and `bdma_crossbar_and_cdc_conservation_trace` on
    `bdmaSysStateAt`/`bdmaSysOutAt`, yielding end-to-end window isolation, unmapped `DECERR`,
-   R95 P0-10/P0-11 immunity, and slave/master/W/CDC conservation directly from
-   `BdmaHostCoreFabricContract`!
+   single-outstanding erratum immunity, and slave/master/W/CDC conservation from
+   `BdmaHostCoreFabricContract`.
 3. **`bdma_coupled_bridge_nonvacuous`**:
-   Concrete non-vacuity witness discharging `BdmaHostCoreFabricContract` (with `a_restart = 0#4`)
-   on both `bdmaDecerrRdTr` and `bdmaDecerrWrTr` over `stepBdmaSys`.
+   Concrete non-vacuity witness discharging `BdmaHostCoreFabricContract` on both `bdmaDecerrRdTr`
+   and `bdmaDecerrWrTr` over `stepBdmaSys`.
 -/
 
 set_option autoImplicit false
@@ -99,31 +99,30 @@ at cycle `k`. -/
   , mem_wdata := inp.mem_wdata.getD 0#32 j.toNat
   , mem_wstrb := inp.mem_wstrb.getD 0#4 j.toNat }
 
-/-- **Full-Chip Host/Core/CDC BDMA Fabric Contract on `stepBdmaSys` (`P1-8`):**
-Explicitly specifies the hardware/firmware boundary conditions under which `DmaArbGlue` +
-`PicoAxilAdapter` + `Crossbar` form a closed-loop single-outstanding fabric immune to ECO 13
-and Silicon Errata R95 `P0-10`/`P0-11`:
+/-- **Host/Core/CDC BDMA Fabric Contract on `stepBdmaSys`:**
+Specifies the boundary conditions on `stepBdmaSys` under which `DmaArbGlue` + `PicoAxilAdapter` +
+`Crossbar` form a closed-loop single-outstanding fabric immune to ECO 13 and the single-outstanding
+crossbar errata:
 1. Fabric starts at reset (`s0.adapter = adapterIdleState`, `s0.xbar = crossbarResetState`).
 2. Active `aclk` run after global reset release (`tick_aclk = 1#1 ∧ reset_n = 1#1`).
-3. **Host/firmware no-mid-DMA-restart precondition (Audit R100 `P1-12` / R101 `P1-8`):**
-   whenever `dma_active = 1#1`, the host keeps `a_restart[dma_owner] = 0` so the owning core's
-   `core_resetn[dma_owner]` does not drop mid-DMA and deassert `mem_valid[dma_owner]`.
-4. **Owning-core PicoRV32 hold-until-ready contract:** while core `j` owns an active DMA
-   (`ownsDma arb j = true`), `a_restart[j] = 0`, `mem_valid[j] = 1#1`, and `dma_ready = 0#1`
+3. **Owning-core PicoRV32 hold-until-ready contract:** while core `j` owns an active DMA
+   (`ownsDma arb j = true`), `mem_valid[j] = 1#1`, and `dma_ready = 0#1`
    (`adapter.mem_ready_reg = 0#1`), core `j` holds its native bus `coreMemReqOf (tr k) j`
-   unchanged into cycle `k + 1`.
-5. **Master CDC (`peri_cdc`/`mem_cdc`) AXI4-Lite §A3.3.1 response discipline:** no unsolicited
-   `r.valid` when `m{0,1}.fifo` is empty, and no `b.valid` while `m{0,1}.fifo` is empty or the
-   write data beat has not yet entered the crossbar master slice. -/
-@[expose] def BdmaHostCoreFabricContract (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
-    (a_restart : Nat → BitVec 4) : Prop :=
+   unchanged into cycle `k + 1`. Because `stepBdmaSys` abstracts away the 4 cores and host
+   `sfr_ctrl.restart` (`a_restart`) behind external `BdmaSysIn.mem_*` inputs, this is an explicit
+   input-trace assumption; when composed with full `qBioBdma`, discharging it requires keeping
+   `a_restart[dma_owner] = 0` while `dma_active = 1` (asserting `a_restart[j]` mid-DMA resets core
+   `j` and drops `mem_valid[j]`).
+4. **Master CDC (`peri_cdc`/`mem_cdc`) AXI4-Lite §A3.3.1 response discipline:** stated over the
+   crossbar master FIFO pointers and `cdcOut` — no unsolicited `r.valid` when `m{0,1}.fifo` is
+   empty, and no `b.valid` while `m{0,1}.fifo` is empty or the write data beat has not yet entered
+   the crossbar master slice. -/
+@[expose] def BdmaHostCoreFabricContract (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) : Prop :=
   let st (k : Nat) := bdmaSysStateAt s0 tr k
   (s0.adapter = adapterIdleState ∧ s0.xbar = crossbarResetState) ∧
   (∀ k, (tr k).tick_aclk = 1#1 ∧ (tr k).reset_n = 1#1) ∧
-  (∀ k, (st k).arb.dma_active = 1#1 → (a_restart k).getLsbD (st k).arb.dma_owner.toNat = false) ∧
   (∀ k (j : BitVec 2),
     ownsDma (st k).arb j = true →
-    (a_restart k).getLsbD j.toNat = false →
     (coreMemReqOf (tr k) j).mem_valid = 1#1 →
     (st k).adapter.mem_ready_reg = 0#1 →
     coreMemReqOf (tr (k + 1)) j = coreMemReqOf (tr k) j) ∧
@@ -246,7 +245,7 @@ private theorem arb_active_of_memValid1 (s0 : BdmaSysState) (tr : Nat → BdmaSy
   · exact h1
 
 private theorem arb_hold_and_mem_stable (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
-    (a_restart : Nat → BitVec 4) (hC : BdmaHostCoreFabricContract s0 tr a_restart) (k : Nat)
+    (hC : BdmaHostCoreFabricContract s0 tr) (k : Nat)
     (hMv : (bdmaAdapterMemReqAt s0 tr k).mem_valid = 1#1)
     (hMr0 : (bdmaSysStateAt s0 tr k).adapter.mem_ready_reg = 0#1) :
     (bdmaSysStateAt s0 tr (k + 1)).arb.dma_active = 1#1 ∧
@@ -267,15 +266,14 @@ private theorem arb_hold_and_mem_stable (s0 : BdmaSysState) (tr : Nat → BdmaSy
     exact hStep
   have hOwn1 : ownsDma (bdmaSysStateAt s0 tr (k + 1)).arb j = true := by
     simp [ownsDma, hNextArb.1, hNextArb.2]
-  have hNoRstJ : (a_restart k).getLsbD j.toNat = false := hC.2.2.1 k hAct1
   have hEqK := bdmaAdapterMemReqAt_eq_owner s0 tr k j hOwn
   have hEqK1 := bdmaAdapterMemReqAt_eq_owner s0 tr (k + 1) j hOwn1
   have hCoreMv : (coreMemReqOf (tr k) j).mem_valid = 1#1 := by rw [← hEqK]; exact hMv
-  have hCoreHold := hC.2.2.2.1 k j hOwn hNoRstJ hCoreMv hMr0
+  have hCoreHold := hC.2.2.1 k j hOwn hCoreMv hMr0
   exact ⟨hNextArb.1, by rw [hEqK1, hCoreHold, ← hEqK]⟩
 
 private theorem arb_release_memValid0 (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
-    (a_restart : Nat → BitVec 4) (hC : BdmaHostCoreFabricContract s0 tr a_restart) (k : Nat)
+    (hC : BdmaHostCoreFabricContract s0 tr) (k : Nat)
     (hAct1 : (bdmaSysStateAt s0 tr k).arb.dma_active = 1#1)
     (hMr1 : (bdmaSysStateAt s0 tr k).adapter.mem_ready_reg = 1#1) :
     (bdmaAdapterMemReqAt s0 tr (k + 1)).mem_valid = 0#1 := by
@@ -479,15 +477,14 @@ private theorem coupledInv_step_local (st : AdapterCrossbarState) (inp nextInp :
     rw [hAdN]; dsimp only [crossbarStepSpec]
     exact ⟨Or.inl ⟨rfl, hRdS.1, hWrS.1⟩, fun h => absurd h (by decide)⟩
 
-/-- **R101 `P1-8` Headline 1 — `stepBdmaSys` + `DmaArbGlue` Discharges `CoupledFabricContract`
-(`<= std3`):**
+/-- **`stepBdmaSys` + `DmaArbGlue` Discharges `CoupledFabricContract` (`<= std3`):**
 Proves simultaneously that `CoupledInv` holds and `adapter.mem_ready_reg = 1#1 → arb.dma_active =
-1#1` at every cycle `k : Nat`, so `qDmaArbGlue` provably enforces both hold-until-ready (under
-`a_restart[dma_owner] = 0` + owning-core bus stability) and 1-cycle release (`dma_active := 0`),
-discharging S6a's `CoupledFabricContract (bdmaCoupledInAt s0 tr)` completely! -/
+1#1` at every cycle `k : Nat`, so `qDmaArbGlue` enforces both hold-until-ready (under the
+owning-core bus stability assumption in `BdmaHostCoreFabricContract`) and 1-cycle release
+(`dma_active := 0`), discharging S6a's `CoupledFabricContract (bdmaCoupledInAt s0 tr)`. -/
 theorem bdma_coupled_discharges_fabric_contract
-    (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (a_restart : Nat → BitVec 4)
-    (hC : BdmaHostCoreFabricContract s0 tr a_restart) :
+    (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hC : BdmaHostCoreFabricContract s0 tr) :
     CoupledFabricContract (bdmaCoupledInAt s0 tr) := by
   have hAd0 := hC.1.1; have hXb0 := hC.1.2
   have hTickA : ∀ k, (tr k).tick_aclk = 1#1 := fun k => (hC.2.1 k).1
@@ -507,44 +504,44 @@ theorem bdma_coupled_discharges_fabric_contract
       have hHoldM : (bdmaCoupledInAt s0 tr m).mem.mem_valid = 1#1 →
           (cSt m).adapter.mem_ready_reg = 0#1 →
           (bdmaCoupledInAt s0 tr (m + 1)).mem = (bdmaCoupledInAt s0 tr m).mem := fun hmv hmr =>
-        (arb_hold_and_mem_stable s0 tr a_restart hC m hmv (by rw [hAdEq]; exact hmr)).2
+        (arb_hold_and_mem_stable s0 tr hC m hmv (by rw [hAdEq]; exact hmr)).2
       have hRelM : (cSt m).adapter.mem_ready_reg = 1#1 →
           (bdmaCoupledInAt s0 tr (m + 1)).mem.mem_valid = 0#1 := fun hmr =>
-        arb_release_memValid0 s0 tr a_restart hC m (hMrActM (by rw [hAdEq]; exact hmr))
+        arb_release_memValid0 s0 tr hC m (hMrActM (by rw [hAdEq]; exact hmr))
           (by rw [hAdEq]; exact hmr)
       have hStep := coupledInv_step_local (cSt m) (bdmaCoupledInAt s0 tr m)
         (bdmaCoupledInAt s0 tr (m + 1)) hInvM (hC.2.1 m).2 hHoldM hRelM
+        (fun h => hC.2.2.2.1 m (by rw [hXbEq]; exact h))
         (fun h => hC.2.2.2.2.1 m (by rw [hXbEq]; exact h))
         (fun h => hC.2.2.2.2.2.1 m (by rw [hXbEq]; exact h))
-        (fun h => hC.2.2.2.2.2.2.1 m (by rw [hXbEq]; exact h))
-        (fun h => hC.2.2.2.2.2.2.2 m (by rw [hXbEq]; exact h))
+        (fun h => hC.2.2.2.2.2.2 m (by rw [hXbEq]; exact h))
       refine ⟨hStep.1, fun hMr1 => ?_⟩
       have hMrC : (cSt (m + 1)).adapter.mem_ready_reg = 1#1 := by
         rw [← (hStEq (m + 1)).1]; exact hMr1
       obtain ⟨hMv1, hMr0⟩ := hStep.2 hMrC
-      exact (arb_hold_and_mem_stable s0 tr a_restart hC m hMv1 (by rw [hAdEq]; exact hMr0)).1
+      exact (arb_hold_and_mem_stable s0 tr hC m hMv1 (by rw [hAdEq]; exact hMr0)).1
   refine ⟨fun k => (hC.2.1 k).2, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · intro k hMv hMr0
-    exact (arb_hold_and_mem_stable s0 tr a_restart hC k hMv (by rw [(hStEq k).1]; exact hMr0)).2
+    exact (arb_hold_and_mem_stable s0 tr hC k hMv (by rw [(hStEq k).1]; exact hMr0)).2
   · intro k hMr1
-    exact arb_release_memValid0 s0 tr a_restart hC k
+    exact arb_release_memValid0 s0 tr hC k
       ((hSim k).2 (by rw [(hStEq k).1]; exact hMr1)) (by rw [(hStEq k).1]; exact hMr1)
+  · intro k h; exact hC.2.2.2.1 k (by rw [(hStEq k).2]; exact h)
   · intro k h; exact hC.2.2.2.2.1 k (by rw [(hStEq k).2]; exact h)
   · intro k h; exact hC.2.2.2.2.2.1 k (by rw [(hStEq k).2]; exact h)
-  · intro k h; exact hC.2.2.2.2.2.2.1 k (by rw [(hStEq k).2]; exact h)
-  · intro k h; exact hC.2.2.2.2.2.2.2 k (by rw [(hStEq k).2]; exact h)
+  · intro k h; exact hC.2.2.2.2.2.2 k (by rw [(hStEq k).2]; exact h)
 
-/-! ## 4. End-to-End Discharged Isolation, `DECERR`, Immunity & Conservation (`P1-8`) -/
+/-! ## 4. End-to-End Discharged Isolation, `DECERR`, Immunity & Conservation -/
 
-/-- **R101 `P1-8` Headline 2 — Full End-to-End BDMA Isolation, Unmapped `DECERR`, R95 Immunity,
-and Conservation Discharged Directly from `BdmaHostCoreFabricContract` (`<= std3`):**
-Requires **ZERO** external `hStable`, `hNoEco`, `hSingleRd`, or `hSingleWr` hypotheses!
-Discharges all four automatically on `bdmaSysStateAt`/`bdmaSysOutAt` via
-`bdma_coupled_discharges_fabric_contract` + S6a's `AdapterCrossbarBridge` theorems, and composes
-with `bdma_crossbar_window_and_decerr_trace` and `cdc_trace_safety`. -/
+/-- **End-to-End BDMA Isolation, Unmapped `DECERR`, Single-Outstanding Immunity, and Conservation
+Discharged from `BdmaHostCoreFabricContract` (`<= std3`):**
+Discharges `hNoEco`, `hStable`, `hSingleRd`, and `hSingleWr` automatically on
+`bdmaSysStateAt`/`bdmaSysOutAt` via `bdma_coupled_discharges_fabric_contract` + S6a's
+`AdapterCrossbarBridge` theorems, and composes with `bdma_crossbar_window_and_decerr_trace` and
+`cdc_trace_safety`. -/
 theorem bdma_coupled_discharges_isolation_decerr_and_conservation
-    (s0 : BdmaSysState) (tr : Nat → BdmaSysIn) (a_restart : Nat → BitVec 4)
-    (hC : BdmaHostCoreFabricContract s0 tr a_restart) (t : Nat) :
+    (s0 : BdmaSysState) (tr : Nat → BdmaSysIn)
+    (hC : BdmaHostCoreFabricContract s0 tr) (t : Nat) :
     let xSt (k : Nat) := (bdmaSysStateAt s0 tr k).xbar
     let xOut (k : Nat) := (bdmaSysOutAt s0 tr k).xbarOut
     let xIn := xbarInAt s0 tr
@@ -588,7 +585,7 @@ theorem bdma_coupled_discharges_isolation_decerr_and_conservation
       countHandshakes (fun k => (xOut k).m1.w.valid == 1#1 && (xIn k).m1.wready == 1#1) t := by
   have hAd0 := hC.1.1; have hXb0 := hC.1.2
   have hTickA : ∀ k, (tr k).tick_aclk = 1#1 := fun k => (hC.2.1 k).1
-  have hFab := bdma_coupled_discharges_fabric_contract s0 tr a_restart hC
+  have hFab := bdma_coupled_discharges_fabric_contract s0 tr hC
   have hStEq := bdmaSysStateAt_coupled_eq s0 tr hAd0 hXb0 hTickA
   have hOutEq := bdmaSysOutAt_coupled_eq s0 tr hAd0 hXb0 hTickA
   have hInEq := xbarInAt_eq_coupledXbarTr s0 tr hAd0 hXb0 hTickA
@@ -715,7 +712,7 @@ private theorem memReadyReg_eq_adapterOut (s0 : BdmaSysState) (tr : Nat → Bdma
   exact hS
 
 private theorem bdmaDecerrRd_satisfies_contract :
-    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrRdTr (fun _ => 0#4) := by
+    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrRdTr := by
   have hTick : ∀ k, (bdmaDecerrRdTr k).tick_aclk = 1#1 ∧ (bdmaDecerrRdTr k).reset_n = 1#1 :=
     fun k => by dsimp only [bdmaDecerrRdTr]; split <;> exact ⟨rfl, rfl⟩
   have hDec := bdma_unmapped_decerr_witness
@@ -753,11 +750,10 @@ private theorem bdmaDecerrRd_satisfies_contract :
                (hWrZero k).2.2.1, (hWrZero k).2.2.2.1, (hDec.2.2.1 k).2⟩)
   have hHold : ∀ k (j : BitVec 2),
       ownsDma (bdmaSysStateAt bdmaDecerrInit bdmaDecerrRdTr k).arb j = true →
-      (0#4 : BitVec 4).getLsbD j.toNat = false →
       (coreMemReqOf (bdmaDecerrRdTr k) j).mem_valid = 1#1 →
       (bdmaSysStateAt bdmaDecerrInit bdmaDecerrRdTr k).adapter.mem_ready_reg = 0#1 →
       coreMemReqOf (bdmaDecerrRdTr (k + 1)) j = coreMemReqOf (bdmaDecerrRdTr k) j := by
-    intro k j _ _ hMv hMr0
+    intro k j _ hMv hMr0
     by_cases hk5 : k ≤ 5
     · have hk6 : k ≤ 6 := by omega
       have hk16 : k + 1 ≤ 6 := by omega
@@ -772,14 +768,14 @@ private theorem bdmaDecerrRd_satisfies_contract :
         dsimp only [coreMemReqOf, bdmaDecerrRdTr, bdmaIdleAclkIn, mkCore0BdmaIn] at hMv
         simp only [hGt6, ↓reduceIte, BitVec.getLsbD_zero] at hMv
         exact absurd hMv (by decide)
-  refine ⟨⟨rfl, rfl⟩, hTick, fun _ _ => BitVec.getLsbD_zero, hHold,
+  refine ⟨⟨rfl, rfl⟩, hTick, hHold,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).2]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).1]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).2]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).1]; rfl⟩
 
 private theorem bdmaDecerrWr_satisfies_contract :
-    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrWrTr (fun _ => 0#4) := by
+    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrWrTr := by
   have hTick : ∀ k, (bdmaDecerrWrTr k).tick_aclk = 1#1 ∧ (bdmaDecerrWrTr k).reset_n = 1#1 :=
     fun k => by dsimp only [bdmaDecerrWrTr]; split <;> exact ⟨rfl, rfl⟩
   have hDec := bdma_unmapped_decerr_witness
@@ -843,11 +839,10 @@ private theorem bdmaDecerrWr_satisfies_contract :
                (hWrOut0 k).2.2.1, (hWrOut0 k).2.2.2, (hRdZero k).2.1⟩)
   have hHold : ∀ k (j : BitVec 2),
       ownsDma (bdmaSysStateAt bdmaDecerrInit bdmaDecerrWrTr k).arb j = true →
-      (0#4 : BitVec 4).getLsbD j.toNat = false →
       (coreMemReqOf (bdmaDecerrWrTr k) j).mem_valid = 1#1 →
       (bdmaSysStateAt bdmaDecerrInit bdmaDecerrWrTr k).adapter.mem_ready_reg = 0#1 →
       coreMemReqOf (bdmaDecerrWrTr (k + 1)) j = coreMemReqOf (bdmaDecerrWrTr k) j := by
-    intro k j _ _ hMv hMr0
+    intro k j _ hMv hMr0
     by_cases hk5 : k ≤ 5
     · have hk6 : k ≤ 6 := by omega
       have hk16 : k + 1 ≤ 6 := by omega
@@ -862,21 +857,21 @@ private theorem bdmaDecerrWr_satisfies_contract :
         dsimp only [coreMemReqOf, bdmaDecerrWrTr, bdmaIdleAclkIn, mkCore0BdmaIn] at hMv
         simp only [hGt6, ↓reduceIte, BitVec.getLsbD_zero] at hMv
         exact absurd hMv (by decide)
-  refine ⟨⟨rfl, rfl⟩, hTick, fun _ _ => BitVec.getLsbD_zero, hHold,
+  refine ⟨⟨rfl, rfl⟩, hTick, hHold,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).2]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).1]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).2]; rfl,
     fun k _ => by rw [cdcIdle0C_out_s (hCdc k).1]; rfl⟩
 
-/-- **R101 `P1-8` Non-Vacuity Witness — Closed-Loop `BdmaHostCoreFabricContract` Instantiation on
+/-- **Non-Vacuity Witness — Closed-Loop `BdmaHostCoreFabricContract` Instantiation on
 `stepBdmaSys` (`<= std3`):**
-Witnesses `BdmaHostCoreFabricContract` (with explicit `a_restart := fun _ => 0#4`) on BOTH
-unmapped read (`bdmaDecerrRdTr`) and unmapped write (`bdmaDecerrWrTr`) traces over `stepBdmaSys`,
-directly discharging `bdma_coupled_discharges_isolation_decerr_and_conservation` and exhibiting
-concrete cycle-5 `DECERR` responses + `1:1` completed `AR/R` and `AW/W/w_drop/B` handshakes! -/
+Witnesses `BdmaHostCoreFabricContract` on both unmapped read (`bdmaDecerrRdTr`) and unmapped write
+(`bdmaDecerrWrTr`) traces over `stepBdmaSys`, discharging
+`bdma_coupled_discharges_isolation_decerr_and_conservation` and exhibiting concrete cycle-5
+`DECERR` responses plus 1:1 completed `AR/R` and `AW/W/w_drop/B` handshakes. -/
 theorem bdma_coupled_bridge_nonvacuous :
-    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrRdTr (fun _ => 0#4) ∧
-    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrWrTr (fun _ => 0#4) ∧
+    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrRdTr ∧
+    BdmaHostCoreFabricContract bdmaDecerrInit bdmaDecerrWrTr ∧
     (bdmaSysOutAt bdmaDecerrInit bdmaDecerrRdTr 5).xbarOut.s.r =
       { data := 0#32, resp := axilRespDecerr, valid := 1#1 } ∧
     (bdmaSysOutAt bdmaDecerrInit bdmaDecerrWrTr 5).xbarOut.s.b =
@@ -889,9 +884,9 @@ theorem bdma_coupled_bridge_nonvacuous :
   have hDec := bdma_unmapped_decerr_witness
   refine ⟨hRdC, hWrC, hDec.2.2.2.1, hDec.2.2.2.2.2.2.2.2.2.2.1, fun t => ?_⟩
   have hRdD := bdma_coupled_discharges_isolation_decerr_and_conservation
-    bdmaDecerrInit bdmaDecerrRdTr (fun _ => 0#4) hRdC t
+    bdmaDecerrInit bdmaDecerrRdTr hRdC t
   have hWrD := bdma_coupled_discharges_isolation_decerr_and_conservation
-    bdmaDecerrInit bdmaDecerrWrTr (fun _ => 0#4) hWrC t
+    bdmaDecerrInit bdmaDecerrWrTr hWrC t
   exact ⟨hRdD.2.2.1, hWrD.2.2.2.2.1, hWrD.2.2.2.2.2.2.1⟩
 
 end
