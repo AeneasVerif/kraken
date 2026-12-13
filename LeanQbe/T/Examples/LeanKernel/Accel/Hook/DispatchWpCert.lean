@@ -472,7 +472,7 @@ private def nvWpRoWords : List (BitVec 64) :=
     packLkHdr 0#32 32#16 2#8 4#8, nvWpWord 14, 1#64, 0#64,
     -- [29..32] RoConstValRep propext
     packLkHdr 0#32 32#16 3#8 0#8, nvWpWord 5, 1#64, nvWpWord 18,
-    -- [33..35] AxiomVal propext (isUnsafe = 0) + [36..37] ConstantInfo.axInfo
+    -- [33..35] LkAxiomVal propext (isUnsafe = 0) + [36..37] ConstantInfo.axInfo
     packLkHdr 0#32 24#16 1#8 0#8, nvWpWord 29, 0#64,
     packLkHdr 0#32 16#16 1#8 0#8, nvWpWord 33,
     -- [38..41] RoConstValRep eval

@@ -47,24 +47,25 @@ CERT_ELAB_MODS = frozenset(
 )
 
 
-def _arch_prefixes(arch: str, jit: str, krk: str) -> tuple[str, ...]:
+def _arch_prefixes(arch: str, jits: tuple[str, ...], krk: str) -> tuple[str, ...]:
     ex = tuple(
         f"LeanQbe.T.Examples.{s}.Build.{sub}{arch}."
         for s in ("Kissat", "Bitblast", "Arisca", "Cec")
         for sub in ("", "Oracle.")
     )
+    lk = tuple(f"LeanQbe.T.Examples.LeanKernel.Accel.{j}." for j in jits)
     return (
         f"LeanQbe.T.{arch}.",
         *ex,
         f"LeanQbe.T.Examples.Vibesat.Link.{arch}",
-        f"LeanQbe.T.Examples.LeanKernel.Accel.{jit}.",
+        *lk,
         f"LeanQbe.T.Examples.NumOpt.{arch}.",
         f"Kraken.{krk}",
     )
 
 
-AMD64_PREFIXES = _arch_prefixes("Amd64", "JitX64", "X64")
-ARM64_PREFIXES = _arch_prefixes("Arm64", "JitA64", "AArch64")
+AMD64_PREFIXES = _arch_prefixes("Amd64", ("JitX64", "JitWpX64"), "X64")
+ARM64_PREFIXES = _arch_prefixes("Arm64", ("JitA64", "JitWpA64"), "AArch64")
 ARCH_PREFIXES = (*AMD64_PREFIXES, *ARM64_PREFIXES)
 
 
