@@ -39,7 +39,7 @@ public theorem get?_isSome_iff_mem_map_id (ctx : RcCtx) (id : Nat) :
       simp at hfn
 
 /-- Restricting a `Nodup` context to a `Nodup` subset of IDs yields a permutation of `scopeIds`. -/
-public theorem perm_scopeIds_of_subset {ctx : RcCtx} {scopeIds : List Nat}
+private theorem perm_scopeIds_of_subset {ctx : RcCtx} {scopeIds : List Nat}
     (hndV : (ctx.vars.map RcVar.id).Nodup) (hndS : scopeIds.Nodup)
     (hsub : ∀ id ∈ scopeIds, (ctx.get? id).isSome = true) :
     ((ctx.restrict scopeIds).vars.map RcVar.id).Perm scopeIds := by
@@ -56,7 +56,7 @@ public theorem perm_scopeIds_of_subset {ctx : RcCtx} {scopeIds : List Nat}
     exact List.mem_map.mpr ⟨v, hvr, hvid⟩
 
 /-- Two contexts with permuted ID lists agree on `(·.get? id).isSome`. -/
-public theorem perm_get?_isSome {c1 c2 : RcCtx}
+private theorem perm_get?_isSome {c1 c2 : RcCtx}
     (hp : (c1.vars.map RcVar.id).Perm (c2.vars.map RcVar.id)) :
     ∀ id, (c1.get? id).isSome = true ↔ (c2.get? id).isSome = true := by
   intro id
@@ -68,7 +68,7 @@ public theorem perm_get?_isSome {c1 c2 : RcCtx}
   (baseCtx.vars.filter (fun v => v.isLive)).map (fun v => v.id)
 
 /-- `CtxStaticInv` preserved through `RcCtx.restrict`. -/
-public theorem restrict_static_invs {ctx : RcCtx} (hs : CtxStaticInv ctx)
+private theorem restrict_static_invs {ctx : RcCtx} (hs : CtxStaticInv ctx)
     (keepIds : List Nat) : CtxStaticInv (ctx.restrict keepIds) := by
   refine ⟨restrict_nodup hs.1 keepIds, ?_, ?_, ?_⟩
   · intro w hw hno; exact hs.2.1 w (List.mem_filter.mp hw).1 hno
@@ -82,18 +82,6 @@ public theorem restrict_static_invs {ctx : RcCtx} (hs : CtxStaticInv ctx)
       exact hgb
     exact ⟨vb, hgb', hvbno⟩
   · intro w hw hb; exact hs.2.2.2 w (List.mem_filter.mp hw).1 hb
-
-/-- `bindParams` preserves `sharedPreds`. -/
-public theorem bindParams_sharedPreds (ctx : RcCtx) (ps : List LcParam) :
-    (ctx.bindParams ps).sharedPreds = ctx.sharedPreds := by
-  induction ps generalizing ctx with
-  | nil => rfl
-  | cons q rest ih =>
-    simp only [RcCtx.bindParams, List.foldl_cons]
-    have h1 : (if q.borrow = true then ctx.bindBorrowed q.id q.ty
-        else ctx.bindOwned q.id q.ty).sharedPreds = ctx.sharedPreds := by
-      cases q.borrow <;> rfl
-    exact (ih _).trans h1
 
 /-- `bindParams` preserves `get? id` when `id` is not bound in `ps`. -/
 public theorem bindParams_get?_of_not_mem {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)

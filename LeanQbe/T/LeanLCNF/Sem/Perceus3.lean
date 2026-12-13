@@ -59,16 +59,13 @@ private theorem varHandles_consume_eq {rf : RcFrame} {v : RcVar} (hc : CleanVar 
   intro v'
   by_cases hn0 : n = 0
   · subst hn0
-    unfold varHandles
-    simp only [v', hno, hps, hc.2.2.2.2]
-    split <;> simp_all
+    simp only [varHandles, v', Nat.sub_zero, hc.2.2.2.2, ite_self, beq_self_eq_true, ↓reduceIte,
+      List.append_nil]
   · have hne0 : (n == 0) = false := beq_false_of_ne hn0
     have hrt : v.resetTok = false := hc.2.2.2.2
     have hrt' : v'.resetTok = false := by dsimp only [v']; split <;> simp [hrt]
     have hsum : v'.owned + n = v.owned := Nat.sub_add_cancel hle
-    have hvne0 : (v.owned == 0) = false := by
-      have : 0 < v.owned := by omega
-      cases h : v.owned <;> simp_all
+    have hvne0 : (v.owned == 0) = false := beq_false_of_ne (by omega)
     unfold varHandles
     rw [hno, hps, hrt, hvne0, hvid]
     simp only [Bool.false_or, Bool.false_eq_true, ite_false, hne0]
@@ -187,259 +184,229 @@ theorem rcInv_consumeVar_step {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   have hclean' := cleanVars_consumeVar hinv.2.1 hclean hcons
   have hnd' := consumeVar_nodup hinv.2.1 hcons
   have hpo' := parentsOwned_consumeVar hinv.2.1 hclean hpo hcons
-  unfold RcCtx.consumeVar at hcons
-  cases hgx : rf.ctx.get? x with
-  | none => simp [hgx] at hcons
-  | some v =>
-    have hvid := (RcCtx.get?_mem hgx).2
+  rcases consumeVar_eq_ok_cases hcons with
+    ⟨v, hgx, ⟨hskip, hctx_eq⟩ | ⟨hno, hps, hn0, hn_pos, hle, hinv_cases⟩⟩
+  · have hc0 : consumeVarHandles rf x n = [] := by simp [consumeVarHandles, hgx, hskip]
+    subst hctx_eq
+    refine ⟨by rw [hc0, List.append_nil], fun s _ => by rw [hc0, List.append_nil],
+      hinv, hclean, hpo, fun v0 hv0 vx' hvx' => ?_⟩
+    rw [hgx] at hv0 hvx'; cases hv0; cases hvx'; simp [hskip]
+  · have hvid := (RcCtx.get?_mem hgx).2
     have hvm := (RcCtx.get?_mem hgx).1
     have hcv := hclean v hvm
-    by_cases hskip : (v.noRc || v.persistent || n == 0) = true
-    · have hctx_eq : ctx' = rf.ctx := by
-        rw [hgx] at hcons; dsimp only at hcons
-        cases hnop : (v.noRc || v.persistent) <;> cases hn0 : (n == 0) <;>
-          simp_all [pure, Except.pure]
-      have hc0 : consumeVarHandles rf x n = [] := by
-        dsimp only [consumeVarHandles]; rw [hgx]
-        cases hnop : (v.noRc || v.persistent) <;> cases hn0 : (n == 0) <;> simp_all
-      subst hctx_eq
-      refine ⟨by rw [hc0, List.append_nil], fun s _ => by rw [hc0, List.append_nil],
-        hinv, hclean, hpo, fun v0 hv0 vx' hvx' => ?_⟩
-      cases hv0; rw [hgx] at hvx'; cases hvx'; simp [hskip]
-    · have hnop : (v.noRc || v.persistent) = false := by
-        cases h : (v.noRc || v.persistent) <;> simp_all
-      have hn0 : (n == 0) = false := by cases h : (n == 0) <;> simp_all
-      have hno : v.noRc = false := by cases h : v.noRc <;> simp_all
-      have hps : v.persistent = false := by cases h : v.persistent <;> simp_all
-      have hn_pos : 0 < n := by
-        have : n ≠ 0 := fun h => by subst h; simp at hn0
-        omega
-      simp only [hgx, hnop, hn0, Bool.false_eq_true, ↓reduceIte] at hcons
-      by_cases hlt : v.owned < n
-      · simp [hlt] at hcons
-      · have hle : n ≤ v.owned := by omega
-        simp only [ite_eq_right (fun h => absurd h (by omega : ¬v.owned < n))] at hcons
-        let v' : RcVar :=
-          { v with
-            owned := v.owned - n
-            excl := if v.owned - n == 0 then false else v.excl
-            resetTok := if v.owned - n == 0 then false else v.resetTok }
-        have hv'id : v'.id = x := hvid
-        have hv_ne_par : (v'.parent? == some x) = false := by
-          change (v.parent? == some x) = false
-          cases hp : v.parent? with
-          | none => rfl
-          | some p =>
-            obtain ⟨pv, hpvm, hpvid, _, _, _, hp4⟩ := hpo v hvm p hp
-            cases hpx : (p == x)
-            · simp [hpx]
-            · exfalso
-              have hpv_eq := rcVar_eq_of_mem_nodup hinv.2.1 hpvm hvm
-                (hpvid.trans ((beq_iff_eq.mp hpx).trans hvid.symm))
-              rw [hpv_eq] at hp4
-              have := hcv.2.2.2.1 hp4; rw [this] at hp; cases hp
-        have hcons_eq : consH = (if n == 0 then [] else match rf.envH x with
-            | some (_, w) => match w.toBV64? with
-              | some bv => if (bv &&& 1#64) == 0#64 then List.replicate n bv else []
-              | none => []
-            | none => []) := by
-          simp [consH, consumeVarHandles, hgx, hno, hps, hn0]
-        have hvh_split := varHandles_consume_eq hcv hno hps hle hvid (rf := rf)
-        rw [← hcons_eq] at hvh_split
-        have hctx_cases : ctx' = (rf.ctx.put v').invalidateChildren x ∨ ctx' = rf.ctx.put v' := by
-          by_cases hz : (v.owned - n == 0 && !v.borrowed) = true
-          · rw [ite_eq_left hz] at hcons; cases hcons; exact Or.inl rfl
-          · rw [ite_eq_right hz] at hcons; cases hcons; exact Or.inr rfl
-        have hloc_ctx' : localHandles ctx' rf.envH = localHandles (rf.ctx.put v') rf.envH := by
-          rcases hctx_cases with rfl | rfl
-          · exact localHandles_invalidateChildren rf.envH x
-          · rfl
-        have hperm_loc :
-            (localHandles rf.ctx rf.envH).Perm (localHandles ctx' rf.envH ++ consH) := by
-          have hp1 := localHandles_perm_filter hinv.2.1 rf.envH v hvm
-          have hp2 := localHandles_put_perm hinv.2.1 rf.envH v'
-          rw [hvid] at hp1; rw [hv'id] at hp2
-          rw [hvh_split] at hp1
-          rw [hloc_ctx']
-          exact hp1.trans (by
-            have hp_mid :
-                (varHandles rf.envH v' ++ consH ++ localHandlesExcept rf.ctx rf.envH x).Perm
-                ((varHandles rf.envH v' ++ localHandlesExcept rf.ctx rf.envH x) ++ consH) := by
-              simp only [List.append_assoc]
-              exact List.Perm.append_left _ List.perm_append_comm
-            exact hp_mid.trans (hp2.symm.append_right consH))
-        have hperm_ex : ∀ s ≠ x, (localHandlesExcept rf.ctx rf.envH s).Perm
-            (localHandlesExcept ctx' rf.envH s ++ consH) := by
-          intro s hsne
-          have hex_ctx' : localHandlesExcept ctx' rf.envH s =
-              localHandlesExcept (rf.ctx.put v') rf.envH s := by
-            rcases hctx_cases with rfl | rfl
-            · exact localHandlesExcept_invalidateChildren rf.envH x s
-            · rfl
-          rw [hex_ctx']
-          rcases hgs : rf.ctx.get? s with _ | u
-          · have hgs' : (rf.ctx.put v').get? s = none := by
-              rw [RcCtx.put_get? hinv.2.1 v' s, hv'id, beq_false_of_ne hsne]; exact hgs
-            rw [localHandlesExcept_none hinv.2.1 rf.envH hgs,
-                localHandlesExcept_none (rf.ctx.put_nodup hinv.2.1 v') rf.envH hgs', ← hloc_ctx']
-            exact hperm_loc
-          · obtain ⟨hum, huid⟩ := RcCtx.get?_mem hgs
-            have hum' : u ∈ (rf.ctx.put v').vars :=
-              (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inr ⟨hum, by rw [huid, hv'id]; exact hsne⟩)
-            have hpU1 := localHandles_perm_filter hinv.2.1 rf.envH u hum
-            have hpU2 := localHandles_perm_filter (rf.ctx.put_nodup hinv.2.1 v') rf.envH u hum'
-            rw [huid] at hpU1 hpU2
-            rw [hloc_ctx'] at hperm_loc
-            have hpcomb := hpU1.symm.trans (hperm_loc.trans (hpU2.append_right consH))
-            have hpcomb' : (varHandles rf.envH u ++ localHandlesExcept rf.ctx rf.envH s).Perm
-                (varHandles rf.envH u ++
-                  (localHandlesExcept (rf.ctx.put v') rf.envH s ++ consH)) := by
-              simpa [List.append_assoc] using hpcomb
-            exact (List.perm_append_left_iff _).mp hpcomb'
-        have hhs' : HandlesRcSound (frameHandles rf') σ.objs := by
-          apply handlesRcSound_of_count_le _ hinv.2.2.1
-          intro a
-          have hc := hperm_loc.count_eq a
-          unfold frameHandles rf'
-          simp only [List.count_append] at hc ⊢
-          omega
-        have hu_back : ∀ u ∈ ctx'.vars,
-            ∃ w ∈ (rf.ctx.put v').vars,
-              w.id = u.id ∧ w.ty = u.ty ∧ w.noRc = u.noRc ∧
-              w.persistent = u.persistent ∧ w.owned = u.owned ∧
-              w.excl = u.excl ∧ w.resetTok = u.resetTok ∧
-              (u.borrowed = true → w.borrowed = true ∧ w.parent? = u.parent?) := by
-          intro u hu
-          rcases hctx_cases with rfl | rfl
-          · obtain ⟨w, hw, h1, h2, h3, h4, h5, h6, h7, h8⟩ := invalidateChildren_live_back x hu
-            exact ⟨w, hw, h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm,
-              fun hb => ⟨(h8 hb).1, (h8 hb).2⟩⟩
-          · exact ⟨u, hu, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => ⟨h, rfl⟩⟩
-        have howned_env : ∀ pv ∈ ctx'.vars, pv.noRc = false → pv.persistent = false →
-            pv.resetTok = false → 0 < pv.owned → ∃ ty w, rf'.envH pv.id = some (ty, w) := by
-          intro pv hpvm h1 h2 h3 h4
-          have hpl : pv.isLive = true := by simp [RcVar.isLive, h1, h2, h3, h4]
-          obtain ⟨w, hw, hidw, htyw, hnow, hpsw, hownw, _, hrsw, hbrw⟩ := hu_back pv hpvm
-          rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hpv_old, _⟩
-          · have hvl : v.isLive = true := by
-              simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]
-            obtain ⟨_, wv, _, hwv, _⟩ := hinv.2.2.2.1 v hvm hvl
-            exact ⟨pv.ty, wv, by rw [← hidw, hv'id, ← hvid, hwv, htyw]⟩
-          · have hwl := isLive_of_eq hnow hpsw hownw hrsw (fun h => (hbrw h).1) hpl
-            obtain ⟨_, wp, _, hwp, _⟩ := hinv.2.2.2.1 w hpv_old hwl
-            exact ⟨pv.ty, wp, by rw [← hidw, hwp, htyw]⟩
-        have hpar_back : ∀ {u w : RcVar} {bv : BitVec 64}, u ∈ ctx'.vars →
-            u.parent? = w.parent? →
-            (match w.parent? with
-              | none => Backed σ.objs (rf.extH ++ rf.ghostH) bv
-              | some p => ∃ pv ∈ rf.ctx.vars, pv.id = p ∧ pv.noRc = false ∧
-                pv.persistent = false ∧ (0 < pv.owned ∨ pv.borrowed = true) ∧
-                Backed σ.objs ((match rf.envH p with
-                  | some (_, w) => match w.toBV64? with | some bp => [bp] | none => []
-                  | none => []) ++ (rf.extH ++ rf.ghostH)) bv) →
-            Backed σ.objs (frameHandles rf') bv ∧
-              (match u.parent? with
-                | none => Backed σ.objs (rf'.extH ++ rf'.ghostH) bv
-                | some p => ∃ pv ∈ rf'.ctx.vars, pv.id = p ∧ pv.noRc = false ∧
-                  pv.persistent = false ∧ (0 < pv.owned ∨ pv.borrowed = true) ∧
-                  Backed σ.objs ((match rf'.envH p with
-                    | some (_, w) => match w.toBV64? with | some bp => [bp] | none => []
-                    | none => []) ++ (rf'.extH ++ rf'.ghostH)) bv) := by
-          intro u w bv hu hpar_eq hpback
-          cases hpu : u.parent? with
-          | none =>
-            rw [hpu] at hpar_eq; rw [← hpar_eq] at hpback
-            exact ⟨backed_mono_roots
-              (fun z hz => by simp only [frameHandles, List.mem_append] at hz ⊢; grind)
-              hpback, hpback⟩
-          | some p =>
-            rw [hpu] at hpar_eq; rw [← hpar_eq] at hpback
-            obtain ⟨_, _, _, _, _, _, hpb_parent⟩ := hpback
-            obtain ⟨pv', hpv'm, hpv'id, hpv'1, hpv'2, hpv'3, _⟩ := hpo' u hu p hpu
-            exact ⟨varInv_backed_parent hinv.1.1.2.1 howned_env hclean' hpo' hu
-              (by dsimp only [rf']; rw [hpu]; exact hpb_parent),
-              pv', hpv'm, hpv'id, hpv'1, hpv'2, Or.inl hpv'3, hpb_parent⟩
-        have hvars' : ∀ u ∈ ctx'.vars, VarInv u rf' σ.objs := by
-          intro u hu hlive
-          obtain ⟨w, hw, hidw, htyw, hnow, hpsw, hownw, hexw, hrsw, hbrw⟩ := hu_back u hu
-          have hw_live := isLive_of_eq hnow hpsw hownw hrsw (fun h => (hbrw h).1) hlive
-          rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hum, _⟩
-          · have hv_live : v.isLive = true := by
-              simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]
-            obtain ⟨pu, wu, hpu, hwu, hrep, hnon⟩ := hinv.2.2.2.1 v hvm hv_live
-            refine ⟨pu, wu, by rw [← hidw, hv'id, ← hvid]; exact hpu,
-              by rw [← hidw, hv'id, ← hvid, ← htyw]; exact hwu, by rw [← htyw]; exact hrep, ?_⟩
-            intro hns
-            obtain ⟨bv, hw_bv, _, _, hexcl, h3⟩ := hnon (htyw ▸ hns)
-            refine ⟨bv, hw_bv, fun h => by rw [← hnow] at h; simp [v', hno] at h,
-              fun h => by rw [← hpsw] at h; simp [v', hps] at h, fun hex => ?_,
-              fun _ _ hb0' bv0 =>
-                hpar_back hu (hbrw hb0').2.symm (h3 hno hps (hbrw hb0').1 bv0).2⟩
-            have hv'_ex : v'.excl = true := hexw ▸ hex
-            have hv_ex : v.excl = true := by dsimp only [v'] at hv'_ex; split at hv'_ex <;> simp_all
-            have : v.owned - n = 0 := by have := (hexcl hv_ex).2.2.1; omega
-            dsimp only [v'] at hv'_ex; simp [this] at hv'_ex
-          · obtain ⟨pu, wu, hpu, hwu, hrep, hnon⟩ := hinv.2.2.2.1 w hum hw_live
-            refine ⟨pu, wu, hidw ▸ hpu, by rw [← hidw, ← htyw]; exact hwu, htyw ▸ hrep, ?_⟩
-            intro hns
-            obtain ⟨bv, hw_bv, h1, h2, hexcl, h3⟩ := hnon (htyw ▸ hns)
-            exact ⟨bv, hw_bv, fun h => h1 (hnow ▸ h), fun h => h2 (hpsw ▸ h),
-              fun h => have he := hexcl (hexw ▸ h);
-                ⟨hnow ▸ he.1, hpsw ▸ he.2.1, hownw ▸ he.2.2.1, he.2.2.2⟩,
-              fun hn0' hp0' hb0' bv0 => hpar_back hu (hbrw hb0').2.symm
-                (h3 (hnow ▸ hn0') (hpsw ▸ hp0') (hbrw hb0').1 bv0).2⟩
-        have hsh' : SharedPredInv rf' σ.objs := by
-          intro p hp vb' vx' hg1 hg2 hbl hno' hps'
-          have hsp : p ∈ rf.ctx.sharedPreds := by
-            dsimp only [rf'] at hp
-            rcases hctx_cases with rfl | rfl
-            · exact (by simpa [RcCtx.put, RcCtx.invalidateChildren] using (List.mem_filter.mp hp).1)
-            · simpa [RcCtx.put] using hp
-          have ⟨hmem_b, hid_b⟩ := RcCtx.get?_mem hg1
-          have ⟨hmem_x, hid_x⟩ := RcCtx.get?_mem hg2
-          obtain ⟨wb1, hwb1, hidb1, _, hnob1, hpsb1, hownb1, _, hrsb1, hbrb1⟩ := hu_back vb' hmem_b
-          obtain ⟨vb0, hgb0, hbl0⟩ : ∃ vb0, rf.ctx.get? p.1 = some vb0 ∧ vb0.isLive = true := by
-            rcases (RcCtx.put_mem_iff hinv.2.1).mp hwb1 with rfl | ⟨hwm, _⟩
-            · exact ⟨v, by rwa [← hid_b, ← hidb1, hv'id],
-                by simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]⟩
-            · exact ⟨wb1, hid_b ▸ hidb1 ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm,
-                isLive_of_eq hnob1 hpsb1 hownb1 hrsb1 (fun h => (hbrb1 h).1) hbl⟩
-          obtain ⟨wx1, hwx1, hidx1, htyx1, hnox1, hpsx1, hownx1, _⟩ := hu_back vx' hmem_x
-          by_cases hpx : p.2 = x
-          · rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨_, hne⟩
-            · have hvn : v.owned ≤ n := by
-                have := hsh_tgt p hsp hpx v hgx; cases this <;> simp_all
-              have hvx'_own0 : vx'.owned = 0 := by rw [← hownx1]; dsimp only [v']; omega
-              have hsh_old := hinv.2.2.2.2 p hsp vb0 v hgb0 (hpx ▸ hgx) hbl0 hno hps
-              refine ⟨fun hp0 => ?_, fun _ hown => absurd hown (by omega)⟩
-              obtain ⟨bv, hev, hb0, _⟩ := hsh_old.1 hp0
-              exact ⟨bv, htyx1 ▸ hev, hb0, fun hown => absurd hown (by omega)⟩
-            · exact absurd (hidx1.trans (hid_x.trans (hpx.trans hv'id.symm))) hne
-          · rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨hwm, _⟩
-            · exact absurd (hid_x.symm.trans (hidx1.symm.trans hv'id)) hpx
-            · have hgx0 : rf.ctx.get? p.2 = some wx1 :=
-                hid_x ▸ hidx1 ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm
-              obtain ⟨h0, h1⟩ := hinv.2.2.2.2 p hsp vb0 wx1 hgb0 hgx0 hbl0
-                (hnox1.trans hno') (hpsx1.trans hps')
-              refine ⟨fun hp0 => ?_, fun hp1 hown => ?_⟩
-              · obtain ⟨bv, hev, hb0, hpos⟩ := h0 hp0
-                refine ⟨bv, htyx1 ▸ hev, hb0, fun hown => ?_⟩
-                obtain ⟨hz, o, ho, hoa, hrc⟩ := hpos (hownx1 ▸ hown)
-                have hcperm := (hperm_ex p.2 hpx).count_eq bv
-                exact ⟨by simp only [List.count_append, rf'] at hz hcperm ⊢; omega,
-                  o, ho, hoa, hownx1 ▸ hrc⟩
-              · obtain ⟨bv, hev, hb0, o, ho, hoa, hrc⟩ := h1 hp1 (hownx1 ▸ hown)
-                exact ⟨bv, htyx1 ▸ hev, hb0, o, ho, hoa, hownx1 ▸ hrc⟩
-        have hown_res : ∀ vx', ctx'.get? x = some vx' → vx'.owned = v.owned - n := by
-          intro vx' hvx'
-          have ⟨hmem_x', hid_x'⟩ := RcCtx.get?_mem hvx'
-          obtain ⟨wx1, hwx1, hidx1, _, _, _, hownx1, _⟩ := hu_back vx' hmem_x'
-          rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨_, hne⟩
-          · exact hownx1.symm
-          · exact absurd (hidx1.trans (hid_x'.trans hv'id.symm)) hne
-        exact ⟨hperm_loc, hperm_ex, ⟨hinv.1, hnd', hhs', hvars', hsh'⟩, hclean', hpo',
-          fun v0 hv0 vx' hvx' => by
-            cases hv0; simp only [hskip, Bool.false_eq_true, ↓reduceIte]; exact hown_res vx' hvx'⟩
+    have hskip : (v.noRc || v.persistent || n == 0) = false := by simp [hno, hps, hn0]
+    let v' : RcVar :=
+      { v with
+        owned := v.owned - n
+        excl := if v.owned - n == 0 then false else v.excl
+        resetTok := if v.owned - n == 0 then false else v.resetTok }
+    have hv'id : v'.id = x := hvid
+    have hcons_eq : consH = (if n == 0 then [] else match rf.envH x with
+        | some (_, w) => match w.toBV64? with
+          | some bv => if (bv &&& 1#64) == 0#64 then List.replicate n bv else []
+          | none => []
+        | none => []) := by
+      simp [consH, consumeVarHandles, hgx, hno, hps, hn0]
+    have hvh_split := varHandles_consume_eq hcv hno hps hle hvid (rf := rf)
+    rw [← hcons_eq] at hvh_split
+    have hctx_cases : ctx' = (rf.ctx.put v').invalidateChildren x ∨ ctx' = rf.ctx.put v' :=
+      hinv_cases.imp And.right And.right
+    have hloc_ctx' : localHandles ctx' rf.envH = localHandles (rf.ctx.put v') rf.envH := by
+      rcases hctx_cases with rfl | rfl
+      · exact localHandles_invalidateChildren rf.envH x
+      · rfl
+    have hperm_loc :
+        (localHandles rf.ctx rf.envH).Perm (localHandles ctx' rf.envH ++ consH) := by
+      have hp1 := localHandles_perm_filter hinv.2.1 rf.envH v hvm
+      have hp2 := localHandles_put_perm hinv.2.1 rf.envH v'
+      rw [hvid] at hp1; rw [hv'id] at hp2
+      rw [hvh_split] at hp1
+      rw [hloc_ctx']
+      exact hp1.trans (by
+        have hp_mid :
+            (varHandles rf.envH v' ++ consH ++ localHandlesExcept rf.ctx rf.envH x).Perm
+            ((varHandles rf.envH v' ++ localHandlesExcept rf.ctx rf.envH x) ++ consH) := by
+          simp only [List.append_assoc]
+          exact List.Perm.append_left _ List.perm_append_comm
+        exact hp_mid.trans (hp2.symm.append_right consH))
+    have hperm_ex : ∀ s ≠ x, (localHandlesExcept rf.ctx rf.envH s).Perm
+        (localHandlesExcept ctx' rf.envH s ++ consH) := by
+      intro s hsne
+      have hex_ctx' : localHandlesExcept ctx' rf.envH s =
+          localHandlesExcept (rf.ctx.put v') rf.envH s := by
+        rcases hctx_cases with rfl | rfl
+        · exact localHandlesExcept_invalidateChildren rf.envH x s
+        · rfl
+      rw [hex_ctx']
+      rcases hgs : rf.ctx.get? s with _ | u
+      · have hgs' : (rf.ctx.put v').get? s = none := by
+          rw [RcCtx.put_get? hinv.2.1 v' s, hv'id, beq_false_of_ne hsne]; exact hgs
+        rw [localHandlesExcept_none hinv.2.1 rf.envH hgs,
+            localHandlesExcept_none (rf.ctx.put_nodup hinv.2.1 v') rf.envH hgs', ← hloc_ctx']
+        exact hperm_loc
+      · obtain ⟨hum, huid⟩ := RcCtx.get?_mem hgs
+        have hum' : u ∈ (rf.ctx.put v').vars :=
+          (RcCtx.put_mem_iff hinv.2.1).mpr (Or.inr ⟨hum, by rw [huid, hv'id]; exact hsne⟩)
+        have hpU1 := localHandles_perm_filter hinv.2.1 rf.envH u hum
+        have hpU2 := localHandles_perm_filter (rf.ctx.put_nodup hinv.2.1 v') rf.envH u hum'
+        rw [huid] at hpU1 hpU2
+        rw [hloc_ctx'] at hperm_loc
+        have hpcomb := hpU1.symm.trans (hperm_loc.trans (hpU2.append_right consH))
+        have hpcomb' : (varHandles rf.envH u ++ localHandlesExcept rf.ctx rf.envH s).Perm
+            (varHandles rf.envH u ++
+              (localHandlesExcept (rf.ctx.put v') rf.envH s ++ consH)) := by
+          simpa [List.append_assoc] using hpcomb
+        exact (List.perm_append_left_iff _).mp hpcomb'
+    have hhs' : HandlesRcSound (frameHandles rf') σ.objs := by
+      apply handlesRcSound_of_count_le _ hinv.2.2.1
+      intro a
+      have hc := hperm_loc.count_eq a
+      unfold frameHandles rf'
+      simp only [List.count_append] at hc ⊢
+      omega
+    have hu_back : ∀ u ∈ ctx'.vars,
+        ∃ w ∈ (rf.ctx.put v').vars,
+          w.id = u.id ∧ w.ty = u.ty ∧ w.noRc = u.noRc ∧
+          w.persistent = u.persistent ∧ w.owned = u.owned ∧
+          w.excl = u.excl ∧ w.resetTok = u.resetTok ∧
+          (u.borrowed = true → w.borrowed = true ∧ w.parent? = u.parent?) := by
+      intro u hu
+      rcases hctx_cases with rfl | rfl
+      · obtain ⟨w, hw, h1, h2, h3, h4, h5, h6, h7, h8⟩ := invalidateChildren_live_back x hu
+        exact ⟨w, hw, h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm,
+          fun hb => ⟨(h8 hb).1, (h8 hb).2⟩⟩
+      · exact ⟨u, hu, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun h => ⟨h, rfl⟩⟩
+    have howned_env : ∀ pv ∈ ctx'.vars, pv.noRc = false → pv.persistent = false →
+        pv.resetTok = false → 0 < pv.owned → ∃ ty w, rf'.envH pv.id = some (ty, w) := by
+      intro pv hpvm h1 h2 h3 h4
+      have hpl : pv.isLive = true := by simp [RcVar.isLive, h1, h2, h3, h4]
+      obtain ⟨w, hw, hidw, htyw, hnow, hpsw, hownw, _, hrsw, hbrw⟩ := hu_back pv hpvm
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hpv_old, _⟩
+      · have hvl : v.isLive = true := by
+          simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]
+        obtain ⟨_, wv, _, hwv, _⟩ := hinv.2.2.2.1 v hvm hvl
+        exact ⟨pv.ty, wv, by rw [← hidw, hv'id, ← hvid, hwv, htyw]⟩
+      · have hwl := isLive_of_eq hnow hpsw hownw hrsw (fun h => (hbrw h).1) hpl
+        obtain ⟨_, wp, _, hwp, _⟩ := hinv.2.2.2.1 w hpv_old hwl
+        exact ⟨pv.ty, wp, by rw [← hidw, hwp, htyw]⟩
+    have hpar_back : ∀ {u w : RcVar} {bv : BitVec 64}, u ∈ ctx'.vars →
+        u.parent? = w.parent? →
+        (match w.parent? with
+          | none => Backed σ.objs (rf.extH ++ rf.ghostH) bv
+          | some p => ∃ pv ∈ rf.ctx.vars, pv.id = p ∧ pv.noRc = false ∧
+            pv.persistent = false ∧ (0 < pv.owned ∨ pv.borrowed = true) ∧
+            Backed σ.objs ((match rf.envH p with
+              | some (_, w) => match w.toBV64? with | some bp => [bp] | none => []
+              | none => []) ++ (rf.extH ++ rf.ghostH)) bv) →
+        Backed σ.objs (frameHandles rf') bv ∧
+          (match u.parent? with
+            | none => Backed σ.objs (rf'.extH ++ rf'.ghostH) bv
+            | some p => ∃ pv ∈ rf'.ctx.vars, pv.id = p ∧ pv.noRc = false ∧
+              pv.persistent = false ∧ (0 < pv.owned ∨ pv.borrowed = true) ∧
+              Backed σ.objs ((match rf'.envH p with
+                | some (_, w) => match w.toBV64? with | some bp => [bp] | none => []
+                | none => []) ++ (rf'.extH ++ rf'.ghostH)) bv) := by
+      intro u w bv hu hpar_eq hpback
+      cases hpu : u.parent? with
+      | none =>
+        rw [hpu] at hpar_eq; rw [← hpar_eq] at hpback
+        exact ⟨backed_mono_roots
+          (fun z hz => by simp only [frameHandles, List.mem_append] at hz ⊢; grind)
+          hpback, hpback⟩
+      | some p =>
+        rw [hpu] at hpar_eq; rw [← hpar_eq] at hpback
+        obtain ⟨_, _, _, _, _, _, hpb_parent⟩ := hpback
+        obtain ⟨pv', hpv'm, hpv'id, hpv'1, hpv'2, hpv'3, _⟩ := hpo' u hu p hpu
+        exact ⟨varInv_backed_parent hinv.1.1.2.1 howned_env hclean' hpo' hu
+          (by dsimp only [rf']; rw [hpu]; exact hpb_parent),
+          pv', hpv'm, hpv'id, hpv'1, hpv'2, Or.inl hpv'3, hpb_parent⟩
+    have hvars' : ∀ u ∈ ctx'.vars, VarInv u rf' σ.objs := by
+      intro u hu hlive
+      obtain ⟨w, hw, hidw, htyw, hnow, hpsw, hownw, hexw, hrsw, hbrw⟩ := hu_back u hu
+      have hw_live := isLive_of_eq hnow hpsw hownw hrsw (fun h => (hbrw h).1) hlive
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hw with rfl | ⟨hum, _⟩
+      · have hv_live : v.isLive = true := by
+          simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]
+        obtain ⟨pu, wu, hpu, hwu, hrep, hnon⟩ := hinv.2.2.2.1 v hvm hv_live
+        refine ⟨pu, wu, by rw [← hidw, hv'id, ← hvid]; exact hpu,
+          by rw [← hidw, hv'id, ← hvid, ← htyw]; exact hwu, by rw [← htyw]; exact hrep, ?_⟩
+        intro hns
+        obtain ⟨bv, hw_bv, _, _, hexcl, h3⟩ := hnon (htyw ▸ hns)
+        refine ⟨bv, hw_bv, fun h => by rw [← hnow] at h; simp [v', hno] at h,
+          fun h => by rw [← hpsw] at h; simp [v', hps] at h, fun hex => ?_,
+          fun _ _ hb0' bv0 =>
+            hpar_back hu (hbrw hb0').2.symm (h3 hno hps (hbrw hb0').1 bv0).2⟩
+        have hv'_ex : v'.excl = true := hexw ▸ hex
+        have hv_ex : v.excl = true := by
+          dsimp only [v'] at hv'_ex; split at hv'_ex <;> first | cases hv'_ex | exact hv'_ex
+        have : v.owned - n = 0 := by have := (hexcl hv_ex).2.2.1; omega
+        dsimp only [v'] at hv'_ex; simp [this] at hv'_ex
+      · obtain ⟨pu, wu, hpu, hwu, hrep, hnon⟩ := hinv.2.2.2.1 w hum hw_live
+        refine ⟨pu, wu, hidw ▸ hpu, by rw [← hidw, ← htyw]; exact hwu, htyw ▸ hrep, ?_⟩
+        intro hns
+        obtain ⟨bv, hw_bv, h1, h2, hexcl, h3⟩ := hnon (htyw ▸ hns)
+        exact ⟨bv, hw_bv, fun h => h1 (hnow ▸ h), fun h => h2 (hpsw ▸ h),
+          fun h => have he := hexcl (hexw ▸ h);
+            ⟨hnow ▸ he.1, hpsw ▸ he.2.1, hownw ▸ he.2.2.1, he.2.2.2⟩,
+          fun hn0' hp0' hb0' bv0 => hpar_back hu (hbrw hb0').2.symm
+            (h3 (hnow ▸ hn0') (hpsw ▸ hp0') (hbrw hb0').1 bv0).2⟩
+    have hsh' : SharedPredInv rf' σ.objs := by
+      intro p hp vb' vx' hg1 hg2 hbl hno' hps'
+      have hsp : p ∈ rf.ctx.sharedPreds := by
+        dsimp only [rf'] at hp
+        rcases hctx_cases with rfl | rfl
+        · exact (by simpa [RcCtx.put, RcCtx.invalidateChildren] using (List.mem_filter.mp hp).1)
+        · simpa [RcCtx.put] using hp
+      have ⟨hmem_b, hid_b⟩ := RcCtx.get?_mem hg1
+      have ⟨hmem_x, hid_x⟩ := RcCtx.get?_mem hg2
+      obtain ⟨wb1, hwb1, hidb1, _, hnob1, hpsb1, hownb1, _, hrsb1, hbrb1⟩ := hu_back vb' hmem_b
+      obtain ⟨vb0, hgb0, hbl0⟩ : ∃ vb0, rf.ctx.get? p.1 = some vb0 ∧ vb0.isLive = true := by
+        rcases (RcCtx.put_mem_iff hinv.2.1).mp hwb1 with rfl | ⟨hwm, _⟩
+        · exact ⟨v, by rwa [← hid_b, ← hidb1, hv'id],
+            by simp [RcVar.isLive, hno, hps, hcv.2.2.2.2, show 0 < v.owned by omega]⟩
+        · exact ⟨wb1, hid_b ▸ hidb1 ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm,
+            isLive_of_eq hnob1 hpsb1 hownb1 hrsb1 (fun h => (hbrb1 h).1) hbl⟩
+      obtain ⟨wx1, hwx1, hidx1, htyx1, hnox1, hpsx1, hownx1, _⟩ := hu_back vx' hmem_x
+      by_cases hpx : p.2 = x
+      · rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨_, hne⟩
+        · have hvn : v.owned ≤ n := by
+            rcases hsh_tgt p hsp hpx v hgx with h | h | h | h
+            · rw [hno] at h; cases h
+            · rw [hps] at h; cases h
+            · omega
+            · exact h
+          have hvx'_own0 : vx'.owned = 0 := by rw [← hownx1]; dsimp only [v']; omega
+          have hsh_old := hinv.2.2.2.2 p hsp vb0 v hgb0 (hpx ▸ hgx) hbl0 hno hps
+          refine ⟨fun hp0 => ?_, fun _ hown => absurd hown (by omega)⟩
+          obtain ⟨bv, hev, hb0, _⟩ := hsh_old.1 hp0
+          exact ⟨bv, htyx1 ▸ hev, hb0, fun hown => absurd hown (by omega)⟩
+        · exact absurd (hidx1.trans (hid_x.trans (hpx.trans hv'id.symm))) hne
+      · rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨hwm, _⟩
+        · exact absurd (hid_x.symm.trans (hidx1.symm.trans hv'id)) hpx
+        · have hgx0 : rf.ctx.get? p.2 = some wx1 :=
+            hid_x ▸ hidx1 ▸ (RcCtx.mem_get?_iff hinv.2.1).mpr hwm
+          obtain ⟨h0, h1⟩ := hinv.2.2.2.2 p hsp vb0 wx1 hgb0 hgx0 hbl0
+            (hnox1.trans hno') (hpsx1.trans hps')
+          refine ⟨fun hp0 => ?_, fun hp1 hown => ?_⟩
+          · obtain ⟨bv, hev, hb0, hpos⟩ := h0 hp0
+            refine ⟨bv, htyx1 ▸ hev, hb0, fun hown => ?_⟩
+            obtain ⟨hz, o, ho, hoa, hrc⟩ := hpos (hownx1 ▸ hown)
+            have hcperm := (hperm_ex p.2 hpx).count_eq bv
+            exact ⟨by simp only [List.count_append, rf'] at hz hcperm ⊢; omega,
+              o, ho, hoa, hownx1 ▸ hrc⟩
+          · obtain ⟨bv, hev, hb0, o, ho, hoa, hrc⟩ := h1 hp1 (hownx1 ▸ hown)
+            exact ⟨bv, htyx1 ▸ hev, hb0, o, ho, hoa, hownx1 ▸ hrc⟩
+    have hown_res : ∀ vx', ctx'.get? x = some vx' → vx'.owned = v.owned - n := by
+      intro vx' hvx'
+      have ⟨hmem_x', hid_x'⟩ := RcCtx.get?_mem hvx'
+      obtain ⟨wx1, hwx1, hidx1, _, _, _, hownx1, _⟩ := hu_back vx' hmem_x'
+      rcases (RcCtx.put_mem_iff hinv.2.1).mp hwx1 with rfl | ⟨_, hne⟩
+      · exact hownx1.symm
+      · exact absurd (hidx1.trans (hid_x'.trans hv'id.symm)) hne
+    exact ⟨hperm_loc, hperm_ex, ⟨hinv.1, hnd', hhs', hvars', hsh'⟩, hclean', hpo',
+      fun v0 hv0 vx' hvx' => by
+        rw [hgx] at hv0; cases hv0
+        simp only [hskip, Bool.false_eq_true, ↓reduceIte]; exact hown_res vx' hvx'⟩
 
 /-! ## 2. Call-Argument Consumption (`applyArgsHandles`), Entry Framing, and Call Return -/
 
@@ -486,57 +453,10 @@ theorem localHandles_mem_of_owned {ctx : RcCtx} {envH : HValEnv} {v : RcVar}
 
 theorem consumeVar_sharedPreds_sub {ctx : RcCtx} {x n : Nat} {ctx' : RcCtx}
     (hc : ctx.consumeVar x n = .ok ctx') : ∀ p ∈ ctx'.sharedPreds, p ∈ ctx.sharedPreds := by
-  unfold RcCtx.consumeVar at hc
-  cases hgx : ctx.get? x with
-  | none => simp [hgx] at hc
-  | some v =>
-    rw [hgx] at hc; dsimp only at hc
-    by_cases h1 : (v.noRc || v.persistent) = true
-    · simp only [h1, ↓reduceIte, pure] at hc; cases hc; exact fun _ h => h
-    · simp only [h1, Bool.false_eq_true, ↓reduceIte] at hc
-      by_cases h2 : (n == 0) = true
-      · simp only [h2, ↓reduceIte, pure] at hc; cases hc; exact fun _ h => h
-      · simp only [h2, Bool.false_eq_true, ↓reduceIte] at hc
-        by_cases h3 : v.owned < n
-        · simp [h3] at hc
-        · simp only [h3, ↓reduceIte] at hc
-          by_cases h4 : (v.owned - n == 0 && !v.borrowed) = true
-          · rw [ite_eq_left h4] at hc; cases hc
-            intro p hp
-            exact (by simpa [RcCtx.put] using (List.mem_filter.mp hp).1 : p ∈ ctx.sharedPreds)
-          · rw [ite_eq_right h4] at hc; cases hc
-            intro p hp; simpa [RcCtx.put] using hp
-
-theorem applyArgs_preserve {P : RcCtx → Prop}
-    {as : List LcArg}
-    (hstep : ∀ {c c' : RcCtx} {id : Nat}, .var id ∈ as → P c → c.consumeVar id 1 = .ok c' → P c') :
-    ∀ {ctx ctx' : RcCtx} {bs : List Bool},
-      P ctx → ctx.applyArgs as bs = .ok ctx' → P ctx' := by
-  induction as with
-  | nil =>
-    intro ctx ctx' bs hp ha
-    cases bs with
-    | nil => simp only [RcCtx.applyArgs, pure, Except.pure, Except.ok.injEq] at ha; exact ha ▸ hp
-    | cons _ _ => simp [RcCtx.applyArgs] at ha
-  | cons a as ih =>
-    intro ctx ctx' bs hp ha
-    cases bs with
-    | nil => simp [RcCtx.applyArgs] at ha
-    | cons b bs =>
-      simp only [RcCtx.applyArgs, bind, Except.bind] at ha
-      cases b
-      · simp only [Bool.false_eq_true, ↓reduceIte] at ha
-        cases hcarg : ctx.consumeArg a with
-        | error _ => simp [hcarg] at ha
-        | ok ctx1 =>
-          simp only [hcarg] at ha
-          refine ih (fun hm => hstep (List.mem_cons_of_mem _ hm)) ?_ ha
-          cases a with
-          | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hcarg; exact hcarg ▸ hp
-          | var id => exact hstep List.mem_cons_self hp hcarg
-      · simp only [↓reduceIte] at ha
-        cases hchk : ctx.checkArgLive a <;> simp [hchk] at ha
-        exact ih (fun hm => hstep (List.mem_cons_of_mem _ hm)) hp ha
+  rcases consumeVar_eq_ok_cases hc with ⟨_, _, ⟨_, rfl⟩ | ⟨_, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩⟩
+  · exact fun _ h => h
+  · exact fun _ hp => (List.mem_filter.mp hp).1
+  · exact fun _ hp => hp
 
 theorem applyArgs_sharedPreds_sub {ctx : RcCtx} {as : List LcArg} {bs : List Bool}
     {ctx' : RcCtx} (ha : ctx.applyArgs as bs = .ok ctx') :
@@ -553,70 +473,29 @@ theorem consumeVar_preserves_flags {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).
     {x n : Nat} {ctx' : RcCtx} (hc : ctx.consumeVar x n = .ok ctx') (z : Nat) :
     (ctx'.get? z).map (fun v => (v.noRc, v.persistent, v.ty)) =
       (ctx.get? z).map (fun v => (v.noRc, v.persistent, v.ty)) := by
-  unfold RcCtx.consumeVar at hc
-  cases hgx : ctx.get? x with
-  | none => simp [hgx] at hc
-  | some v =>
-    rw [hgx] at hc; dsimp only at hc
-    by_cases h1 : (v.noRc || v.persistent || n == 0) = true
-    · have hctx_eq : ctx' = ctx := by
-        cases hn : (v.noRc || v.persistent) <;> cases hnn : (n == 0) <;>
-          simp_all [pure, Except.pure]
-      subst hctx_eq; rfl
-    · have hnop : (v.noRc || v.persistent) = false := by
-        cases h : (v.noRc || v.persistent) <;> simp_all
-      have hn0 : (n == 0) = false := by cases h : (n == 0) <;> simp_all
-      simp only [hnop, hn0, Bool.false_eq_true, ↓reduceIte] at hc
-      by_cases hlt : v.owned < n
-      · simp [hlt] at hc
-      · simp only [hlt, ↓reduceIte] at hc
-        let v' : RcVar :=
-          { v with owned := v.owned - n
-                   excl := if v.owned - n == 0 then false else v.excl
-                   resetTok := if v.owned - n == 0 then false else v.resetTok }
-        have hv'id : v'.id = x := (RcCtx.get?_mem hgx).2
-        have hput : (ctx.put v').get? z =
-            if z == x then some v' else ctx.get? z := by
-          rw [RcCtx.put_get? hnd v' z, hv'id]
-        by_cases hinv : (v.owned - n == 0 && !v.borrowed) = true
-        · rw [ite_eq_left hinv] at hc; cases hc
-          have hginv : ((ctx.put v').invalidateChildren x).get? z =
-              ((ctx.put v').get? z).map
-                (fun w => if w.parent? == some x then
-                  { w with borrowed := false, parent? := none } else w) := by
-            unfold RcCtx.get? RcCtx.invalidateChildren
-            exact find?_map_of_id_eq (fun w => by split <;> rfl) (ctx.put v').vars z
-          rw [hginv, hput]
-          by_cases hzx : z = x
-          · subst hzx; simp only [beq_self_eq_true, ↓reduceIte, hgx]
-            dsimp only [Option.map]; split <;> rfl
-          · simp only [beq_false_of_ne hzx, Bool.false_eq_true, ↓reduceIte]
-            cases ctx.get? z <;> dsimp only [Option.map] <;> try split <;> rfl
-        · rw [ite_eq_right hinv] at hc; cases hc
-          rw [hput]
-          by_cases hzx : z = x
-          · subst hzx; simp [hgx, v']
-          · simp [beq_false_of_ne hzx]
+  rcases consumeVar_eq_ok_cases hc with
+    ⟨v, hgx, ⟨_, rfl⟩ | ⟨_, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩⟩
+  · rfl
+  · rw [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2]
+    by_cases hzx : z = x
+    · subst hzx; simp only [beq_self_eq_true, ↓reduceIte, hgx, Option.map]; split <;> rfl
+    · simp only [beq_false_of_ne hzx, Bool.false_eq_true, ↓reduceIte]
+      cases ctx.get? z <;> dsimp only [Option.map] <;> try split <;> rfl
+  · rw [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2]
+    by_cases hzx : z = x
+    · subst hzx; simp [hgx]
+    · simp [beq_false_of_ne hzx]
 
 theorem consumeVar_get?_eq_of_ne {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     {x n z : Nat} {ctx' : RcCtx} (hc : ctx.consumeVar x n = .ok ctx') (hne : z ≠ x)
     {v0 : RcVar} (hgz : ctx.get? z = some v0) (hpar : v0.parent? = none) :
     ctx'.get? z = some v0 := by
-  unfold RcCtx.consumeVar at hc
-  cases hgx : ctx.get? x with
-  | none => simp [hgx] at hc
-  | some v =>
-    rw [hgx] at hc; dsimp only at hc
-    split at hc
-    · simp [pure, Except.pure] at hc; exact hc ▸ hgz
-    · split at hc
-      · simp [pure, Except.pure] at hc; exact hc ▸ hgz
-      · split at hc
-        · simp at hc
-        · split at hc <;> simp only [pure, Except.pure, Except.ok.injEq] at hc <;> subst hc
-          · simp [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd,
-              (RcCtx.get?_mem hgx).2, beq_false_of_ne hne, hgz, hpar]
-          · simp [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2, beq_false_of_ne hne, hgz]
+  rcases consumeVar_eq_ok_cases hc with
+    ⟨v, hgx, ⟨_, rfl⟩ | ⟨_, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩⟩
+  · exact hgz
+  · simp [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd,
+      (RcCtx.get?_mem hgx).2, beq_false_of_ne hne, hgz, hpar]
+  · simp [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2, beq_false_of_ne hne, hgz]
 
 theorem consumeVar_get?_meta_back {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     {x n : Nat} {ctx' : RcCtx} (hc : ctx.consumeVar x n = .ok ctx')
@@ -630,44 +509,33 @@ theorem consumeVar_get?_meta_back {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).N
   | some w =>
     rw [hgz] at hfl; simp only [Option.map, Option.some.injEq, Prod.mk.injEq] at hfl
     refine ⟨w, rfl, hfl.1.symm, hfl.2.1.symm, hfl.2.2.symm, ?_⟩
-    unfold RcCtx.consumeVar at hc
-    cases hgx : ctx.get? x with
-    | none => simp [hgx] at hc
-    | some v =>
-      rw [hgx] at hc; dsimp only at hc
-      split at hc
-      · simp [pure, Except.pure] at hc; subst hc; rw [hgz] at hgz'; cases hgz'
-        exact Nat.le_refl _
-      · split at hc
-        · simp [pure, Except.pure] at hc; subst hc; rw [hgz] at hgz'; cases hgz'
-          exact Nat.le_refl _
-        · split at hc
-          · simp at hc
-          · by_cases hzx : z = x
-            · subst hzx; rw [hgx] at hgz; cases hgz
-              split at hc <;> simp only [pure, Except.pure, Except.ok.injEq] at hc <;> subst hc
-              · simp only [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd,
-                  (RcCtx.get?_mem hgx).2, beq_self_eq_true, ↓reduceIte, Option.map] at hgz'
-                cases hgz'; split <;> exact Nat.sub_le _ _
-              · simp only [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2,
-                  beq_self_eq_true, ↓reduceIte] at hgz'
-                cases hgz'; exact Nat.sub_le _ _
-            · split at hc <;> simp only [pure, Except.pure, Except.ok.injEq] at hc <;> subst hc
-              · simp only [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd,
-                  (RcCtx.get?_mem hgx).2, beq_false_of_ne hzx, Bool.false_eq_true,
-                  ↓reduceIte, hgz, Option.map, Option.some.injEq] at hgz'
-                subst hgz'; split <;> exact Nat.le_refl _
-              · simp only [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2,
-                  beq_false_of_ne hzx, Bool.false_eq_true, ↓reduceIte, hgz,
-                  Option.some.injEq] at hgz'
-                subst hgz'; exact Nat.le_refl _
+    rcases consumeVar_eq_ok_cases hc with
+      ⟨v, hgx, ⟨_, rfl⟩ | ⟨_, _, _, _, _, ⟨_, rfl⟩ | ⟨_, rfl⟩⟩⟩
+    · rw [hgz] at hgz'; cases hgz'; exact Nat.le_refl _
+    · simp only [RcCtx.invalidateChildren_get?, RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2] at hgz'
+      by_cases hzx : z = x
+      · subst hzx; rw [hgx] at hgz; cases hgz
+        simp only [beq_self_eq_true, ↓reduceIte, Option.map, Option.some.injEq] at hgz'
+        subst hgz'; split <;> exact Nat.sub_le _ _
+      · simp only [beq_false_of_ne hzx, Bool.false_eq_true, ↓reduceIte, hgz,
+          Option.map, Option.some.injEq] at hgz'
+        subst hgz'; split <;> exact Nat.le_refl _
+    · simp only [RcCtx.put_get? hnd, (RcCtx.get?_mem hgx).2] at hgz'
+      by_cases hzx : z = x
+      · subst hzx; rw [hgx] at hgz; cases hgz
+        simp only [beq_self_eq_true, ↓reduceIte, Option.some.injEq] at hgz'
+        subst hgz'; exact Nat.sub_le _ _
+      · simp only [beq_false_of_ne hzx, Bool.false_eq_true, ↓reduceIte, hgz,
+          Option.some.injEq] at hgz'
+        subst hgz'; exact Nat.le_refl _
 
-theorem consumeVarHandles_congr_ctx {rf : RcFrame} {ctx' : RcCtx} (x n : Nat)
+private theorem consumeVarHandles_congr_ctx {rf : RcFrame} {ctx' : RcCtx} (x n : Nat)
     (hfl : (ctx'.get? x).map (fun v => (v.noRc, v.persistent, v.ty)) =
       (rf.ctx.get? x).map (fun v => (v.noRc, v.persistent, v.ty))) :
     consumeVarHandles { rf with ctx := ctx' } x n = consumeVarHandles rf x n := by
   unfold consumeVarHandles
-  cases hg1 : ctx'.get? x <;> cases hg2 : rf.ctx.get? x <;> simp_all
+  cases hg1 : ctx'.get? x <;> cases hg2 : rf.ctx.get? x <;> simp [hg1, hg2] at hfl ⊢
+  simp [hfl.1, hfl.2.1]
 
 theorem consumeVar_get?_live_back {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hc : CleanVars ctx) {x n : Nat} {ctx' : RcCtx} (hcons : ctx.consumeVar x n = .ok ctx')
@@ -676,141 +544,114 @@ theorem consumeVar_get?_live_back {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).N
       w.persistent = w'.persistent ∧ w.ty = w'.ty ∧ w'.owned ≤ w.owned ∧
       (w'.borrowed = true → w.borrowed = true ∧ w.parent? = w'.parent?) ∧
       (w'.excl = true → w.excl = true ∧ (z = x → n = 0 ∨ w'.owned + n = w.owned)) := by
-  have hmem' := (RcCtx.get?_mem hg').1
-  have hid' := (RcCtx.get?_mem hg').2
-  unfold RcCtx.consumeVar at hcons
-  cases hgx : ctx.get? x with
-  | none => simp [hgx] at hcons
-  | some v =>
-    rw [hgx] at hcons; dsimp only at hcons
-    by_cases hskip : (v.noRc || v.persistent || n == 0) = true
-    · have hctx_eq : ctx' = ctx := by
-        cases h1 : (v.noRc || v.persistent) <;> cases h2 : (n == 0) <;>
-          simp_all [pure, Except.pure]
-      subst hctx_eq
-      refine ⟨w', hg', hlive, rfl, rfl, rfl, Nat.le_refl _, fun h => ⟨h, rfl⟩, fun hexc => ?_⟩
-      refine ⟨hexc, fun hzx => ?_⟩
-      subst hzx
-      rw [hgx] at hg'; cases hg'
-      have hcv := hc w' (RcCtx.get?_mem hgx).1
-      by_cases hnp : (w'.noRc || w'.persistent) = true
-      · exfalso
-        cases hnr : w'.noRc <;> cases hps : w'.persistent <;> simp_all
-        · exact absurd hexc (by simp [hcv.2.1 hps])
-        · exact absurd hexc (by simp [(hcv.1.1 hnr).2.2.2.2])
-        · exact absurd hexc (by simp [(hcv.1.1 hnr).2.2.2.2])
-      · have : (n == 0) = true := by cases h : (n == 0) <;> simp_all
-        exact Or.inl (beq_iff_eq.mp this)
-    · have hnop : (v.noRc || v.persistent) = false := by
-        cases h : (v.noRc || v.persistent) <;> simp_all
-      have hn0 : (n == 0) = false := by cases h : (n == 0) <;> simp_all
-      simp only [hnop, hn0, Bool.false_eq_true, ↓reduceIte] at hcons
-      by_cases hlt : v.owned < n
-      · simp [hlt] at hcons
-      · simp only [hlt, ↓reduceIte] at hcons
-        let v' : RcVar :=
-          { v with owned := v.owned - n
-                   excl := if v.owned - n == 0 then false else v.excl
-                   resetTok := if v.owned - n == 0 then false else v.resetTok }
-        have hv'id : v'.id = x := (RcCtx.get?_mem hgx).2
-        have hcv := hc v (RcCtx.get?_mem hgx).1
-        have hno : v.noRc = false := by cases h : v.noRc <;> simp_all
-        have hps : v.persistent = false := by cases h : v.persistent <;> simp_all
-        have hw1_back : ∃ w1 ∈ (ctx.put v').vars, w'.id = w1.id ∧ w'.ty = w1.ty ∧
-            w'.noRc = w1.noRc ∧ w'.persistent = w1.persistent ∧ w'.owned = w1.owned ∧
-            w'.excl = w1.excl ∧ w'.resetTok = w1.resetTok ∧
-            (w'.borrowed = true → w1.borrowed = true ∧ w1.parent? = w'.parent?) := by
-          by_cases hinv : (v.owned - n == 0 && !v.borrowed) = true
-          · rw [ite_eq_left hinv] at hcons; cases hcons
-            exact invalidateChildren_live_back x hmem'
-          · rw [ite_eq_right hinv] at hcons; cases hcons
-            exact ⟨w', hmem', rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hb => ⟨hb, rfl⟩⟩
-        obtain ⟨w1, hw1m, hid1, hty1, hno1, hps1, hown1, hex1, hrs1, hbr1⟩ := hw1_back
-        rcases (RcCtx.put_mem_iff hnd).mp hw1m with rfl | ⟨hwm, hne⟩
-        · have hxz : x = z := hv'id.symm.trans (hid1.symm.trans hid')
-          refine ⟨v, hxz ▸ hgx, ?_, hno1.symm, hps1.symm, hty1.symm,
-            by rw [hown1]; exact Nat.sub_le _ _, fun h => hbr1 h, ?_⟩
-          · unfold RcVar.isLive
-            simp [hno, hps, hcv.2.2.2.2]
-            have : 0 < v.owned := by
-              have : n ≠ 0 := fun h => by subst h; simp at hn0
-              omega
-            simp [this]
-          · intro hexc
-            have hexc' : v'.excl = true := by rw [← hex1]; exact hexc
-            have hnz : v.owned - n ≠ 0 := by intro hz; simp [hz, v'] at hexc'
-            refine ⟨?_, fun _ => Or.inr (by rw [hown1]; dsimp only [v']; omega)⟩
-            dsimp only [v'] at hexc'; simp [hnz] at hexc'; exact hexc'
-        · have hne' : w1.id ≠ x := hv'id ▸ hne
-          have hgw : ctx.get? z = some w1 := by
-            rw [← hid', hid1]; exact (RcCtx.mem_get?_iff hnd).mpr hwm
-          have hw1_live := isLive_of_eq hno1.symm hps1.symm hown1.symm hrs1.symm
-            (fun h => (hbr1 h).1) hlive
-          exact ⟨w1, hgw, hw1_live, hno1.symm, hps1.symm, hty1.symm,
-            by rw [hown1]; exact Nat.le_refl _, fun h => hbr1 h,
-            fun he => ⟨hex1 ▸ he, fun h => absurd (h ▸ (hid1.symm.trans hid')) hne'⟩⟩
+  have ⟨hmem', hid'⟩ := RcCtx.get?_mem hg'
+  rcases consumeVar_eq_ok_cases hcons with
+    ⟨v, hgx, ⟨hskip, rfl⟩ | ⟨hno, hps, _, hn_pos, hle, hinv_cases⟩⟩
+  · refine ⟨w', hg', hlive, rfl, rfl, rfl, Nat.le_refl _, fun h => ⟨h, rfl⟩, fun hexc => ?_⟩
+    refine ⟨hexc, fun hzx => ?_⟩
+    subst hzx; rw [hgx] at hg'; cases hg'
+    have hcv := hc w' hmem'
+    rcases (Bool.or_eq_true _ _).mp hskip with hnp | hn0
+    · rcases (Bool.or_eq_true _ _).mp hnp with hnr | hps
+      · exact absurd hexc (by simp [(hcv.1.1 hnr).2.2.2.2])
+      · exact absurd hexc (by simp [hcv.2.1 hps])
+    · exact Or.inl (beq_iff_eq.mp hn0)
+  · let v' : RcVar :=
+      { v with owned := v.owned - n
+               excl := if v.owned - n == 0 then false else v.excl
+               resetTok := if v.owned - n == 0 then false else v.resetTok }
+    have hv'id : v'.id = x := (RcCtx.get?_mem hgx).2
+    have hw1_back : ∃ w1 ∈ (ctx.put v').vars, w'.id = w1.id ∧ w'.ty = w1.ty ∧
+        w'.noRc = w1.noRc ∧ w'.persistent = w1.persistent ∧ w'.owned = w1.owned ∧
+        w'.excl = w1.excl ∧ w'.resetTok = w1.resetTok ∧
+        (w'.borrowed = true → w1.borrowed = true ∧ w1.parent? = w'.parent?) := by
+      rcases hinv_cases with ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · exact invalidateChildren_live_back x hmem'
+      · exact ⟨w', hmem', rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun hb => ⟨hb, rfl⟩⟩
+    obtain ⟨w1, hw1m, hid1, hty1, hno1, hps1, hown1, hex1, hrs1, hbr1⟩ := hw1_back
+    rcases (RcCtx.put_mem_iff hnd).mp hw1m with rfl | ⟨hwm, hne⟩
+    · have hxz : x = z := hv'id.symm.trans (hid1.symm.trans hid')
+      refine ⟨v, hxz ▸ hgx, ?_, hno1.symm, hps1.symm, hty1.symm,
+        by rw [hown1]; exact Nat.sub_le _ _, fun h => hbr1 h, fun hexc => ?_⟩
+      · simp [RcVar.isLive, show 0 < v.owned by omega]
+      · have hexc' : v'.excl = true := hex1 ▸ hexc
+        have hnz : v.owned - n ≠ 0 := fun hz => by simp [hz, v'] at hexc'
+        refine ⟨?_, fun _ => Or.inr (by rw [hown1]; dsimp only [v']; omega)⟩
+        dsimp only [v'] at hexc'; simpa [hnz] using hexc'
+    · have hne' : w1.id ≠ x := hv'id ▸ hne
+      have hgw : ctx.get? z = some w1 := by
+        rw [← hid', hid1]; exact (RcCtx.mem_get?_iff hnd).mpr hwm
+      have hw1_live := isLive_of_eq hno1.symm hps1.symm hown1.symm hrs1.symm
+        (fun h => (hbr1 h).1) hlive
+      exact ⟨w1, hgw, hw1_live, hno1.symm, hps1.symm, hty1.symm,
+        by rw [hown1]; exact Nat.le_refl _, fun h => hbr1 h,
+        fun he => ⟨hex1 ▸ he, fun h => absurd (h ▸ (hid1.symm.trans hid')) hne'⟩⟩
 
-theorem binderFreshOwned_consumeVar {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hc : CleanVars ctx) {x n y : Nat} {ctx' : RcCtx}
+theorem binderFreshOwned_consumeVar_noClean {ctx : RcCtx}
+    (hnd : (ctx.vars.map RcVar.id).Nodup) {x n y : Nat} {ctx' : RcCtx}
     (hcons : ctx.consumeVar x n = .ok ctx') (hfr : binderFreshOwned ctx y = true) :
     binderFreshOwned ctx' y = true := by
   simp only [binderFreshOwned, Bool.and_eq_true, List.all_eq_true, bne_iff_ne] at hfr ⊢
   refine ⟨⟨?_, fun p hp => hfr.1.2 p (consumeVar_sharedPreds_sub hcons p hp)⟩, ?_⟩
   · intro u hu
-    unfold RcCtx.consumeVar at hcons
-    cases hgx : ctx.get? x with
-    | none => simp [hgx] at hcons
-    | some v =>
-      rw [hgx] at hcons; dsimp only at hcons
-      by_cases hskip : (v.noRc || v.persistent || n == 0) = true
-      · have : ctx' = ctx := by
-          cases h1 : (v.noRc || v.persistent) <;> cases h2 : (n == 0) <;>
-            simp_all [pure, Except.pure]
-        subst this; exact hfr.1.1 u hu
-      · have hnop : (v.noRc || v.persistent) = false := by
-          cases h : (v.noRc || v.persistent) <;> simp_all
-        have hn0 : (n == 0) = false := by cases h : (n == 0) <;> simp_all
-        simp only [hnop, hn0, Bool.false_eq_true, ↓reduceIte] at hcons
-        by_cases hlt : v.owned < n
-        · simp [hlt] at hcons
-        · simp only [hlt, ↓reduceIte] at hcons
-          let v' : RcVar :=
-            { v with owned := v.owned - n
-                     excl := if v.owned - n == 0 then false else v.excl
-                     resetTok := if v.owned - n == 0 then false else v.resetTok }
-          have hmem : ∀ w ∈ (ctx.put v').vars, w.parent? ≠ some y := by
-            intro w hw
-            rcases (RcCtx.put_mem_iff hnd).mp hw with rfl | ⟨hwm, _⟩
-            · exact hfr.1.1 v (RcCtx.get?_mem hgx).1
-            · exact hfr.1.1 w hwm
-          by_cases hinv : (v.owned - n == 0 && !v.borrowed) = true
-          · rw [ite_eq_left hinv] at hcons; cases hcons
-            unfold RcCtx.invalidateChildren at hu
-            simp only [List.mem_map] at hu
-            rcases hu with ⟨w, hw, rfl⟩
-            by_cases hpx : (w.parent? == some x) = true
-            · simp [hpx]
-            · simp only [hpx, Bool.false_eq_true, ↓reduceIte]; exact hmem w hw
-          · rw [ite_eq_right hinv] at hcons; cases hcons; exact hmem u hu
-  · cases hgy : ctx'.get? y with
-    | none => rfl
-    | some u' =>
-      by_cases hl : u'.isLive = true
-      · exfalso
-        obtain ⟨u, hgu, hul, _⟩ := consumeVar_get?_live_back hnd hc hcons y hgy hl
-        have := hfr.2; rw [hgu] at this; simp [hul] at this
-      · simp [hl]
+    rcases consumeVar_eq_ok_cases hcons with
+      ⟨v, hgx, ⟨_, rfl⟩ | ⟨_, _, _, _, _, hinv_cases⟩⟩
+    · exact hfr.1.1 u hu
+    · have hmem : ∀ w ∈ (ctx.put
+          { v with owned := v.owned - n
+                   excl := if v.owned - n == 0 then false else v.excl
+                   resetTok := if v.owned - n == 0 then false else v.resetTok }).vars,
+          w.parent? ≠ some y := fun w hw => by
+        rcases (RcCtx.put_mem_iff hnd).mp hw with rfl | ⟨hwm, _⟩
+        · exact hfr.1.1 v (RcCtx.get?_mem hgx).1
+        · exact hfr.1.1 w hwm
+      rcases hinv_cases with ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · rcases List.mem_map.mp hu with ⟨w, hw, rfl⟩
+        by_cases hpx : (w.parent? == some x) = true
+        · simp [hpx]
+        · simp only [hpx, Bool.false_eq_true, ↓reduceIte]; exact hmem w hw
+      · exact hmem u hu
+  · rcases consumeVar_eq_ok_cases hcons with
+      ⟨v, hgx, ⟨_, rfl⟩ | ⟨_, _, _, hn_pos, hle, hinv_cases⟩⟩
+    · exact hfr.2
+    · have hyx : y ≠ x := fun hy => by
+        subst hy
+        have hvl : v.isLive = true := by simp [RcVar.isLive, show 0 < v.owned by omega]
+        have := hfr.2; rw [hgx] at this; simp [hvl] at this
+      have hput_y : (ctx.put
+          { v with owned := v.owned - n
+                   excl := if v.owned - n == 0 then false else v.excl
+                   resetTok := if v.owned - n == 0 then false else v.resetTok }).get? y =
+          ctx.get? y := by
+        simp only [RcCtx.put_get? hnd, show _ = x from (RcCtx.get?_mem hgx).2,
+          beq_false_of_ne hyx, Bool.false_eq_true, ↓reduceIte]
+      rcases hinv_cases with ⟨_, rfl⟩ | ⟨_, rfl⟩
+      · rw [RcCtx.invalidateChildren_get?, hput_y]
+        cases hgy : ctx.get? y with
+        | none => rfl
+        | some u =>
+          have hnu : (!u.isLive) = true := by rw [hgy] at hfr; exact hfr.2
+          dsimp only [Option.map]
+          split
+          · simp only [RcVar.isLive, Bool.not_eq_true', Bool.or_eq_false_iff] at hnu ⊢
+            exact ⟨⟨hnu.1.1, trivial⟩, hnu.2⟩
+          · exact hnu
+      · rw [hput_y]; exact hfr.2
 
-theorem binderFreshOwned_applyArgs {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hc : CleanVars ctx) {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
+theorem binderFreshOwned_applyArgs_noClean {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
+    {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
     (ha : ctx.applyArgs as bs = .ok ctx') {y : Nat} (hfr : binderFreshOwned ctx y = true) :
     binderFreshOwned ctx' y = true :=
-  (applyArgs_preserve (P := fun c => (c.vars.map RcVar.id).Nodup ∧ CleanVars c ∧
-      binderFreshOwned c y = true)
-    (fun _ ⟨h1, h2, h3⟩ hcons =>
-      ⟨consumeVar_nodup h1 hcons, cleanVars_consumeVar h1 h2 hcons,
-        binderFreshOwned_consumeVar h1 h2 hcons h3⟩)
-    ⟨hnd, hc, hfr⟩ ha).2.2
+  (applyArgs_preserve (P := fun c => (c.vars.map RcVar.id).Nodup ∧ binderFreshOwned c y = true)
+    (fun _ ⟨h1, h2⟩ hcons =>
+      ⟨consumeVar_nodup h1 hcons, binderFreshOwned_consumeVar_noClean h1 hcons h2⟩)
+    ⟨hnd, hfr⟩ ha).2
+
+theorem binderFreshOwned_applyArgs {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
+    (_hc : CleanVars ctx) {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
+    (ha : ctx.applyArgs as bs = .ok ctx') {y : Nat} (hfr : binderFreshOwned ctx y = true) :
+    binderFreshOwned ctx' y = true :=
+  binderFreshOwned_applyArgs_noClean hnd ha hfr
 
 private theorem argsNoSharedTarget_cons_false {ctx ctx1 : RcCtx} {id : Nat}
     {as : List LcArg} {bs : List Bool}
@@ -914,8 +755,9 @@ theorem handlesInHeap_localHandles {rt : BitVec 64} {rf : RcFrame} {σ : HState}
   split at hinhs
   · cases hinhs
   · rename_i hcond
-    have hno : v.noRc = false := by cases h : v.noRc <;> simp_all
-    have hps : v.persistent = false := by cases h : v.persistent <;> simp_all
+    have ⟨h123, _⟩ := Bool.or_eq_false_iff.mp (Bool.eq_false_iff.mpr hcond)
+    have ⟨h12, _⟩ := Bool.or_eq_false_iff.mp h123
+    have ⟨hno, hps⟩ := Bool.or_eq_false_iff.mp h12
     have hrt : v.resetTok = false := (hclean v hv).2.2.2.2
     have hown : v.owned ≠ 0 := by
       intro hz; simp [hz, hno, hps, hrt] at hcond
@@ -954,8 +796,8 @@ theorem valRep_cast {ty1 ty2 : LcTy} {pv : PVal} {w : Word} {objs : List LcnfObj
   · have hs1 : ty1.isScalar = true := hsc.trans hs
     simp only [hs1, ↓reduceIte] at hrep
     simp only [hs, ↓reduceIte, ← hw]; exact hrep
-  · have hs1 : ty1.isScalar = false := by cases h : ty1.isScalar <;> simp_all
-    have hs2 : ty2.isScalar = false := by cases h : ty2.isScalar <;> simp_all
+  · have hs2 : ty2.isScalar = false := Bool.eq_false_iff.mpr hs
+    have hs1 : ty1.isScalar = false := hsc.trans hs2
     simp only [hs1, Bool.false_eq_true, ↓reduceIte] at hrep
     simp only [hs2, Bool.false_eq_true, ↓reduceIte]
     rcases hrep with ⟨bv, hw64, hobjr, ho1, ht1⟩
@@ -1092,7 +934,7 @@ private theorem applyArgs_excl_not_passed_var_aux {rt : BitVec 64} {rf : RcFrame
               omega
             · exact htail x hxs
 
-theorem applyArgs_excl_not_passed_var {rt : BitVec 64} {rf : RcFrame} {σ : HState}
+private theorem applyArgs_excl_not_passed_var {rt : BitVec 64} {rf : RcFrame} {σ : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx)
     {as : List LcArg} {bs : List Bool} {ctx' : RcCtx}
     (ha : rf.ctx.applyArgs as bs = .ok ctx')
@@ -1228,12 +1070,12 @@ theorem applyArgs_eval_excl_disjoint {rt : BitVec 64} {rf : RcFrame} {σ : HStat
                 have hcv_z := hclean vz hzm
                 by_cases hzn : vz.noRc = true
                 · exact hno_z hzn (hoau ▸ obj_addr_and1_zero hwfu)
-                · have hzn0 : vz.noRc = false := by cases h : vz.noRc <;> simp_all
+                · have hzn0 : vz.noRc = false := Bool.eq_false_iff.mpr hzn
                   by_cases hzp : vz.persistent = true
                   · obtain ⟨o2, ho2, ha2, hrc2⟩ := hps_z hzp (hoau ▸ obj_addr_and1_zero hwfu)
                     have := obj_eq_of_addr_nodup hinv.1.2 ho2 hou (ha2.trans hoau.symm)
                     subst this; rw [hrcu] at hrc2; cases hrc2
-                  · have hzp0 : vz.persistent = false := by cases h : vz.persistent <;> simp_all
+                  · have hzp0 : vz.persistent = false := Bool.eq_false_iff.mpr hzp
                     by_cases hzb : vz.borrowed = true
                     · obtain ⟨_, hpback⟩ := hbr_z hzn0 hzp0 hzb (hoau ▸ obj_addr_and1_zero hwfu)
                       cases hpv : vz.parent? with
@@ -1269,7 +1111,7 @@ theorem applyArgs_eval_excl_disjoint {rt : BitVec 64} {rf : RcFrame} {σ : HStat
                             | none => []) ++ (rf.extH ++ rf.ghostH)).count bv_z = 0 := by
                           simp only [List.count_append] at hcnt0 hbp_cnt ⊢; omega
                         exact hnot_backed _ hcnt_all hbp_ev
-                    · have hzb0 : vz.borrowed = false := by cases h : vz.borrowed <;> simp_all
+                    · have hzb0 : vz.borrowed = false := Bool.eq_false_iff.mpr hzb
                       have hzown : 0 < vz.owned := by
                         simpa [RcVar.isLive, hzn0, hzp0, hzb0, hcv_z.2.2.2.2] using hzl
                       have hcnt_pos := hmem_lex_pos hzm (by rw [hzid, hu0id]; exact hz_ne)

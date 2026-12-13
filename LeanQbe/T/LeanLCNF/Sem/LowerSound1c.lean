@@ -525,7 +525,7 @@ theorem emitDec1_wp {m : LcModule} {Δ : HEnv} {Γ : Env} {rs : List Ty}
     exact hk e ρ J n n' σ mem (Nat.le_refl n) hrun (VEnvAgreeBelow.refl n ρ)
       (JEnvAgreeBelow.refl n J) hinv hm hrel
   · rw [ite_eq_right hskip] at hrun
-    have htyRc : ty.needsRc = true := by cases hc : ty.needsRc <;> simp_all
+    have htyRc : ty.needsRc = true := by simpa using hskip
     let Inv : Unit → Mem 64 → Prop := fun _ m1 =>
       ∃ σ' : HState, HInv rt σ' ∧ (σ'.mem rt ⋆ R) m1 ∧ HDec1Rel vx ty σ σ'
     by_cases hdir : (!chk || ty == LcTy.object) = true

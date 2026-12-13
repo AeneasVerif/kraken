@@ -172,7 +172,9 @@ private theorem consumeVar_none_of_none {ctx ctx1 : RcCtx} {z n y : Nat}
     ctx1.get? y = none := by
   have hfl := consumeVar_preserves_flags hnd hcv y
   rw [hnone] at hfl
-  cases h : ctx1.get? y <;> simp_all
+  cases h : ctx1.get? y
+  · rfl
+  · simp [h] at hfl
 
 private theorem consumeVar_preserves_flags_self {ctx ctx1 : RcCtx} {z n y : Nat} {vy : RcVar}
     (hnd : (ctx.vars.map RcVar.id).Nodup)
@@ -1611,7 +1613,7 @@ private theorem outOfBounds_step_case {Δh : HEnv}
     exact ((Bool.or_eq_true ..).mp hprw).imp id beq_iff_eq.mp
   have htyns : ty.isScalar = false := by
     rcases hty_rt with h | rfl
-    · cases ty <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+    · exact lcTy_isScalar_false_of_needsRc h
     · rfl
   have hres1 : ResStateInv σ rem wr (rcr - 1) := ⟨hres.1, hres.2.1, by have := hres.2.2; omega⟩
   have hnd : (rf.ctx.vars.map RcVar.id).Nodup := hrc.2.1
@@ -1734,17 +1736,7 @@ private theorem prim_borrowed_step_case {m : LcModule}
           ["Array", "get!InternalBorrowed"] := rfl
       unfold perceusPrimRetWf at hprw; rw [hsp] at hprw
       have hty_o : ty = .tobject := (lcTy_beq_iff _ _).mp hprw; subst hty_o; rfl
-    have hlive_src : ∃ v_src, ctx1.get? o_src = some v_src ∧ v_src.isLive = true := by
-      unfold RcCtx.projBacking at hpb
-      cases hg : ctx1.get? o_src with
-      | none => simp [hg] at hpb
-      | some v_src =>
-        rw [hg] at hpb; dsimp only at hpb
-        by_cases hlv : v_src.isLive = true
-        · exact ⟨v_src, rfl, hlv⟩
-        · have hnb : (!v_src.isLive) = true := by cases h_b : v_src.isLive <;> simp_all
-          rw [ite_eq_left hnb] at hpb; cases hpb
-    rcases hlive_src with ⟨v_src, hg_src, hl_src⟩
+    obtain ⟨v_src, hg_src, hl_src, _⟩ := projBacking_eq_ok_cases hpb
     obtain ⟨v_src0, hg_src0, _, _, _, hty_src0, _⟩ :=
       applyArgs_get?_live_back hrc.2.1 hi.cl happ o_src hg_src hl_src
     have hns_src : ¬v_src.ty.isScalar = true := by

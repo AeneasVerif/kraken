@@ -32,15 +32,8 @@ section CtxWeakensAndMerge
     (v.resetTok = false → w.resetTok = false)) ∧
   (∀ p, p ∈ ctxW.sharedPreds → p ∈ ctxS.sharedPreds)
 
-/-- `CtxWeakens` is reflexive when `Nodup`, `CleanVars`, and `NoRcCorrect` hold. -/
-public theorem ctxWeakens_refl {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hc : CleanVars ctx) (hnr : NoRcCorrect ctx) : CtxWeakens ctx ctx := by
-  refine ⟨hnd, hnd, fun w hw => ?_, fun _ hp => hp⟩
-  exact ⟨w, hw, rfl, hnr w hw, (hc w hw).2.2.2.1, rfl, rfl, rfl,
-    fun h => ⟨h, rfl⟩, id, id⟩
-
 /-- `CtxWeakens` is transitive. -/
-public theorem ctxWeakens_trans {c1 c2 c3 : RcCtx}
+private theorem ctxWeakens_trans {c1 c2 c3 : RcCtx}
     (h12 : CtxWeakens c1 c2) (h23 : CtxWeakens c2 c3) : CtxWeakens c1 c3 := by
   refine ⟨h12.1, h23.2.1, fun w hw => ?_, fun p hp => h23.2.2.2 p (h12.2.2.2 p hp)⟩
   obtain ⟨v2, hv2, hid1, hnrw, hbp, hnr1, hp1, ho1, hbr1, hex1, hrt1⟩ := h12.2.2.1 w hw
@@ -105,17 +98,17 @@ private theorem mergePairVar_borrowed_eq {v1 v2 : RcVar}
     v1.parent? = (mergePairVar v1 v2).parent? ∧
     v2.parent? = (mergePairVar v1 v2).parent? := by
   dsimp only [mergePairVar] at hb ⊢
-  cases hb1 : v1.borrowed <;> cases hb2 : v2.borrowed <;>
-    cases hp : (v1.parent? == v2.parent?) <;> simp_all [beq_iff_eq]
+  have ⟨hb12, hp⟩ := (Bool.and_eq_true _ _).mp hb
+  have ⟨hb1, hb2⟩ := (Bool.and_eq_true _ _).mp hb12
+  simp [hb1, hb2, (beq_iff_eq.mp hp).symm]
 
 private theorem mergePairVar_excl_eq {v1 v2 : RcVar}
     (hex : (mergePairVar v1 v2).excl = true) :
-    v1.excl = true ∧ v2.excl = true := by
-  dsimp only [mergePairVar] at hex
-  cases hx1 : v1.excl <;> cases hx2 : v2.excl <;> simp_all
+    v1.excl = true ∧ v2.excl = true :=
+  (Bool.and_eq_true _ _).mp hex
 
 /-- `c1.mergeJp c2 = .ok cm` yields `CtxWeakens cm c1`, `CtxWeakens cm c2`, and head `ty` match. -/
-public theorem mergeJp_weakens {c1 c2 cm : RcCtx} (hm : c1.mergeJp c2 = Except.ok cm)
+private theorem mergeJp_weakens {c1 c2 cm : RcCtx} (hm : c1.mergeJp c2 = Except.ok cm)
     (hnd1 : (c1.vars.map RcVar.id).Nodup) (hnd2 : (c2.vars.map RcVar.id).Nodup)
     (hnr1 : NoRcCorrect c1) :
     (cm.vars.map RcVar.id).Nodup ∧ NoRcCorrect cm ∧
@@ -590,38 +583,12 @@ section StaticAndApplyArgsHelpers
     ∀ id ∈ info.scopeIds, (ctx.get? id).isSome = true
 
 /-- Generic invariant propagation across `RcCtx.applyArgs`. -/
-public theorem applyArgs_inv (P : RcCtx → Prop)
+private theorem applyArgs_inv (P : RcCtx → Prop)
     (hstep : ∀ {ctx ctx1 : RcCtx} {y n : Nat},
       P ctx → ctx.consumeVar y n = Except.ok ctx1 → P ctx1) :
     ∀ {ctx ctx1 : RcCtx} {as : List LcArg} {bs : List Bool},
-      P ctx → ctx.applyArgs as bs = Except.ok ctx1 → P ctx1 := by
-  intro ctx ctx1 as
-  induction as generalizing ctx with
-  | nil =>
-    intro bs hp ha
-    cases bs <;> simp [RcCtx.applyArgs] at ha
-    cases ha; exact hp
-  | cons a rest ih =>
-    intro bs hp ha
-    cases bs with
-    | nil => simp [RcCtx.applyArgs] at ha
-    | cons b brest =>
-      simp only [RcCtx.applyArgs, bind, Except.bind] at ha
-      by_cases hb : b = true
-      · simp only [hb, ↓reduceIte] at ha
-        cases hchk : ctx.checkArgLive a with
-        | error _ => rw [hchk] at ha; cases ha
-        | ok _ => rw [hchk] at ha; exact ih hp ha
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at ha
-        cases hc : ctx.consumeArg a with
-        | error _ => rw [hc] at ha; cases ha
-        | ok ctx' =>
-          rw [hc] at ha
-          have hp' : P ctx' := by
-            cases a with
-            | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hc; cases hc; exact hp
-            | var y => exact hstep hp hc
-          exact ih hp' ha
+      P ctx → ctx.applyArgs as bs = Except.ok ctx1 → P ctx1 :=
+  fun hp ha => applyArgs_preserve (fun _ h hc => hstep h hc) hp ha
 
 /-- Generic preorder relation propagation across `RcCtx.applyArgs`. -/
 public theorem applyArgs_rel (R : RcCtx → RcCtx → Prop)
@@ -657,22 +624,6 @@ private theorem noBorrowParent_invalidateChildren {ctx : RcCtx}
   · simp [h]
   · simp only [h, Bool.false_eq_true, ↓reduceIte] at hb ⊢
     exact hnbp u hum hb
-
-private theorem noRcCorrect_put' {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hnr : NoRcCorrect ctx) {v : RcVar} (hv : v.noRc = false → v.ty.needsRc = true) :
-    NoRcCorrect (ctx.put v) := fun w hw hno => by
-  rcases (RcCtx.put_mem_iff hnd).mp hw with rfl | ⟨hwm, _⟩
-  · exact hv hno
-  · exact hnr w hwm hno
-
-private theorem noRcCorrect_invalidateChildren' {ctx : RcCtx} (hnr : NoRcCorrect ctx) (x : Nat) :
-    NoRcCorrect (ctx.invalidateChildren x) := by
-  intro w hw hno
-  unfold RcCtx.invalidateChildren at hw
-  obtain ⟨u, hum, rfl⟩ := List.mem_map.mp hw
-  by_cases h : (u.parent? == some x) = true
-  · simp only [h, ↓reduceIte] at hno ⊢; exact hnr u hum hno
-  · simp only [h, Bool.false_eq_true, ↓reduceIte] at hno ⊢; exact hnr u hum hno
 
 private theorem find?_put_go_isSome (v : RcVar) (id : Nat) :
     ∀ (vars : List RcVar),
@@ -762,39 +713,6 @@ private theorem sharedBoolPreds_invalidateChildren' {ctx : RcCtx}
   have hw1no : w1.noRc = true := by dsimp only [w1]; split <;> exact hno
   exact ⟨w1, hw1id ▸ (RcCtx.mem_get?_iff (invalidateChildren_nodup' ctx x hnd)).mpr hw1m, hw1no⟩
 
-private theorem binderFreshOwned_invalidateChildren' {ctx : RcCtx}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) {x y : Nat} (hfr : binderFreshOwned ctx y = true) :
-    binderFreshOwned (ctx.invalidateChildren x) y = true := by
-  unfold binderFreshOwned at hfr ⊢
-  have h1 := Bool.and_eq_true _ _ |>.mp hfr
-  have h2 := Bool.and_eq_true _ _ |>.mp h1.1
-  have hp1 : (ctx.invalidateChildren x).vars.all (fun u => u.parent? != some y) = true := by
-    apply List.all_eq_true.mpr; intro u hu
-    obtain ⟨w, hw, rfl⟩ := List.mem_map.mp hu
-    by_cases h : (w.parent? == some x) = true
-    · simp [h]
-    · simp only [h, Bool.false_eq_true, ↓reduceIte]; exact List.all_eq_true.mp h2.1 w hw
-  have hsp1 : (ctx.invalidateChildren x).sharedPreds.all
-      (fun p => p.1 != y && p.2 != y) = true := by
-    apply List.all_eq_true.mpr; intro p hp
-    simp only [RcCtx.invalidateChildren, List.mem_filter] at hp
-    exact List.all_eq_true.mp h2.2 p hp.1
-  have hg1 : (match (ctx.invalidateChildren x).get? y with
-      | none => true | some v => !v.isLive) = true := by
-    cases hres : (ctx.invalidateChildren x).get? y with
-    | none => rfl
-    | some v =>
-      obtain ⟨w, hw, rfl⟩ := List.mem_map.mp (RcCtx.get?_mem hres).1
-      have hwid : w.id = y := by
-        have hv := (RcCtx.get?_mem hres).2
-        by_cases h : (w.parent? == some x) = true <;> simp [h] at hv <;> exact hv
-      have hgw : ctx.get? y = some w := hwid ▸ (RcCtx.mem_get?_iff hnd).mpr hw
-      have hnl : (!w.isLive) = true := by simpa [hgw] using h1.2
-      cases hw_no : w.noRc <;> cases hw_p : w.persistent <;>
-        cases hw_b : w.borrowed <;> cases hw_r : w.resetTok <;>
-        by_cases h : (w.parent? == some x) = true <;> simp_all [RcVar.isLive]
-  rw [hp1, hsp1]; exact hg1
-
 private theorem ctxStaticInv_put_update {ctx : RcCtx} (hs : CtxStaticInv ctx)
     {x : Nat} {v v' : RcVar} (hg : ctx.get? x = some v)
     (hid : v'.id = v.id) (hty : v'.ty = v.ty) (hno : v'.noRc = v.noRc)
@@ -802,7 +720,7 @@ private theorem ctxStaticInv_put_update {ctx : RcCtx} (hs : CtxStaticInv ctx)
     CtxStaticInv (ctx.put v') := by
   have hvm := (RcCtx.get?_mem hg).1
   refine ⟨RcCtx.put_nodup hs.1 v',
-    noRcCorrect_put' (v := v') hs.1 hs.2.1 (fun hn => by rw [hty]; exact hs.2.1 v hvm (hno ▸ hn)),
+    noRcCorrect_put (v := v') hs.1 hs.2.1 (fun hn => by rw [hty]; exact hs.2.1 v hvm (hno ▸ hn)),
     fun p hp => ?_,
     noBorrowParent_put (v := v') hs.1 hs.2.2.2 hbp⟩
   obtain ⟨vb, hgb, hvbno⟩ := hs.2.2.1 p hp
@@ -822,27 +740,9 @@ private theorem consumeVar_ok_cases {ctx ctx1 : RcCtx} {x n : Nat}
         excl := if (v.owned - n == 0) = true then false else v.excl,
         resetTok := if (v.owned - n == 0) = true then false else v.resetTok }
       (ctx1 = (ctx.put v').invalidateChildren x ∨ ctx1 = ctx.put v') := by
-  unfold RcCtx.consumeVar at hc
-  cases hg : ctx.get? x with
-  | none => rw [hg] at hc; cases hc
-  | some v =>
-    rw [hg] at hc
-    by_cases hnp : (v.noRc || v.persistent) = true
-    · simp only [hnp, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hc
-      exact Or.inl hc.symm
-    · simp only [hnp, Bool.false_eq_true, ↓reduceIte] at hc
-      by_cases hn0 : (n == 0) = true
-      · simp only [hn0, ↓reduceIte, pure, Except.pure, Except.ok.injEq] at hc
-        exact Or.inl hc.symm
-      · simp only [hn0, Bool.false_eq_true, ↓reduceIte] at hc
-        have hn_pos : 0 < n := Nat.pos_of_ne_zero fun h0 => hn0 (beq_iff_eq.mpr h0)
-        by_cases hlt : v.owned < n
-        · simp only [hlt, ↓reduceIte] at hc; cases hc
-        · simp only [hlt, ↓reduceIte, pure, Except.pure] at hc
-          refine Or.inr ⟨v, rfl, hn_pos, Nat.le_of_not_lt hlt, ?_⟩
-          split at hc <;> cases hc
-          · exact Or.inl rfl
-          · exact Or.inr rfl
+  rcases consumeVar_eq_ok_cases hc with ⟨v, hg, ⟨_, hce⟩ | ⟨_, _, _, hn_pos, hle, hinv⟩⟩
+  · exact Or.inl hce
+  · exact Or.inr ⟨v, hg, hn_pos, hle, hinv.imp And.right And.right⟩
 
 /-- Static invariants preserved through `RcCtx.consumeVar`. -/
 public theorem ctxStaticInv_consumeVar {ctx ctx1 : RcCtx} (hs : CtxStaticInv ctx)
@@ -858,7 +758,7 @@ public theorem ctxStaticInv_consumeVar {ctx ctx1 : RcCtx} (hs : CtxStaticInv ctx
       (fun hb => hs.2.2.2 v (RcCtx.get?_mem hg).1 hb)
     rcases hres with rfl | rfl
     · exact ⟨invalidateChildren_nodup' (ctx.put v') x hs_put.1,
-        noRcCorrect_invalidateChildren' hs_put.2.1 x,
+        noRcCorrect_invalidateChildren hs_put.2.1 x,
         sharedBoolPreds_invalidateChildren' hs_put.1 hs_put.2.2.1 x,
         noBorrowParent_invalidateChildren hs_put.2.2.2 x⟩
     · exact hs_put
@@ -872,14 +772,6 @@ public theorem get?_isSome_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
   · rcases hres with rfl | rfl
     · exact get?_isSome_invalidateChildren _ x id (get?_isSome_put ctx _ id hs)
     · exact get?_isSome_put ctx _ id hs
-
-/-- Static invariants preserved through `RcCtx.consumeArg`. -/
-public theorem ctxStaticInv_consumeArg {ctx ctx1 : RcCtx} (hs : CtxStaticInv ctx)
-    {y : LcArg} (hc : ctx.consumeArg y = Except.ok ctx1) :
-    CtxStaticInv ctx1 ∧ (∀ id, (ctx.get? id).isSome = true → (ctx1.get? id).isSome = true) := by
-  cases y with
-  | erased => simp [RcCtx.consumeArg, pure, Except.pure] at hc; cases hc; exact ⟨hs, fun _ h => h⟩
-  | var id => exact ⟨ctxStaticInv_consumeVar hs hc, fun z hz => get?_isSome_consumeVar hc z hz⟩
 
 /-- Static invariants preserved through `RcCtx.applyArgs`. -/
 public theorem ctxStaticInv_applyArgs {ctx ctx1 : RcCtx} (hs : CtxStaticInv ctx)
@@ -898,13 +790,13 @@ public theorem ctxStaticInv_bindOwned {ctx : RcCtx} (hs : CtxStaticInv ctx)
     have hm := List.all_eq_true.mp ha p hp
     simp [heq] at hm
   exact ⟨RcCtx.put_nodup hs.1 _,
-    noRcCorrect_put' hs.1 hs.2.1 (fun h => by
+    noRcCorrect_put hs.1 hs.2.1 (fun h => by
       dsimp only [RcCtx.bindOwned] at h; simp at h ⊢; exact h),
     sharedBoolPreds_put_fresh hs.1 hs.2.2.1 hsp,
     noBorrowParent_put hs.1 hs.2.2.2 (fun _ => rfl)⟩
 
 /-- `CtxStaticInv` preserved through `RcCtx.bindBorrowed`. -/
-public theorem ctxStaticInv_bindBorrowed {ctx : RcCtx} (hs : CtxStaticInv ctx)
+private theorem ctxStaticInv_bindBorrowed {ctx : RcCtx} (hs : CtxStaticInv ctx)
     {x : Nat} (hfr : binderFreshOwned ctx x = true) (ty : LcTy)
     (p? : Option Nat) (pers : Bool) : CtxStaticInv (ctx.bindBorrowed x ty p? pers) := by
   have hsp : ∀ p ∈ ctx.sharedPreds, p.1 ≠ x := fun p hp heq => by
@@ -912,7 +804,7 @@ public theorem ctxStaticInv_bindBorrowed {ctx : RcCtx} (hs : CtxStaticInv ctx)
     have hm := List.all_eq_true.mp ha p hp
     simp [heq] at hm
   refine ⟨RcCtx.put_nodup hs.1 _,
-    noRcCorrect_put' hs.1 hs.2.1 (fun h => by
+    noRcCorrect_put hs.1 hs.2.1 (fun h => by
       dsimp only [RcCtx.bindBorrowed] at h; simp at h ⊢; exact h),
     sharedBoolPreds_put_fresh hs.1 hs.2.2.1 hsp, noBorrowParent_put hs.1 hs.2.2.2 fun hb => ?_⟩
   simp only at hb ⊢
@@ -920,53 +812,11 @@ public theorem ctxStaticInv_bindBorrowed {ctx : RcCtx} (hs : CtxStaticInv ctx)
     revert hb; cases !ty.needsRc <;> cases pers <;> simp
   simp [hcond]
 
-private theorem binderFreshOwned_consumeVar_noClean {ctx : RcCtx}
-    (hnd : (ctx.vars.map RcVar.id).Nodup) {x n y : Nat} {ctx' : RcCtx}
-    (hcons : ctx.consumeVar x n = Except.ok ctx')
-    (hfr : binderFreshOwned ctx y = true) : binderFreshOwned ctx' y = true := by
-  rcases consumeVar_ok_cases hcons with rfl | ⟨v, hg, hn_pos, hle, hres⟩
-  · exact hfr
-  · let v' : RcVar := {
-      id := v.id, ty := v.ty, noRc := v.noRc, persistent := v.persistent,
-      owned := v.owned - n, borrowed := v.borrowed, parent? := v.parent?,
-      excl := if (v.owned - n == 0) = true then false else v.excl,
-      resetTok := if (v.owned - n == 0) = true then false else v.resetTok }
-    have hfr_a := Bool.and_eq_true _ _ |>.mp hfr
-    have hfr_b := Bool.and_eq_true _ _ |>.mp hfr_a.1
-    have hput : binderFreshOwned (ctx.put v') y = true := by
-      unfold binderFreshOwned
-      have hp1 : (ctx.put v').vars.all (fun u => u.parent? != some y) = true := by
-        apply List.all_eq_true.mpr; intro u hu
-        rcases (RcCtx.put_mem_iff hnd).mp hu with rfl | ⟨hum, _⟩
-        · exact List.all_eq_true.mp hfr_b.1 v (RcCtx.get?_mem hg).1
-        · exact List.all_eq_true.mp hfr_b.1 u hum
-      have hget1 : (match (ctx.put v').get? y with
-          | none => true | some u => !u.isLive) = true := by
-        rw [RcCtx.put_get? hnd]
-        by_cases hy : (y == v'.id) = true
-        · have hyx : y = x := (beq_iff_eq.mp hy).trans (RcCtx.get?_mem hg).2
-          rw [hyx] at hfr_a
-          have hlive0 : (!v.isLive) = true := by rw [hg] at hfr_a; exact hfr_a.2
-          exfalso
-          have hv0 : v.owned = 0 := by
-            by_cases hgt : v.owned > 0
-            · exfalso; simp [RcVar.isLive, hgt] at hlive0
-            · omega
-          omega
-        · simp only [hy, Bool.false_eq_true, ↓reduceIte]; exact hfr_a.2
-      have hsp1 : (ctx.put v').sharedPreds.all (fun p => p.1 != y && p.2 != y) = true := hfr_b.2
-      rw [hp1, hsp1]; exact hget1
-    rcases hres with rfl | rfl
-    · exact binderFreshOwned_invalidateChildren' (RcCtx.put_nodup hnd v') hput
-    · exact hput
-
 private theorem binderFreshOwned_applyArgs' {ctx ctx1 : RcCtx}
     (hnd : (ctx.vars.map RcVar.id).Nodup) {as : List LcArg} {bs : List Bool}
     (ha : ctx.applyArgs as bs = Except.ok ctx1) {x : Nat} (hfr : binderFreshOwned ctx x = true) :
     binderFreshOwned ctx1 x = true :=
-  (applyArgs_inv (fun c => (c.vars.map RcVar.id).Nodup ∧ binderFreshOwned c x = true)
-    (fun h hc => ⟨consumeVar_nodup h.1 hc, binderFreshOwned_consumeVar_noClean h.1 hc h.2⟩)
-    ⟨hnd, hfr⟩ ha).2
+  binderFreshOwned_applyArgs_noClean hnd ha hfr
 
 private theorem bindOwned_static_invs {ctx : RcCtx} (hs : CtxStaticInv ctx)
     {x : Nat} (hfr : binderFreshOwned ctx x = true) (ty : LcTy)
@@ -1192,8 +1042,8 @@ public theorem ctxStaticInv_markScalarBranch {ctx : RcCtx} (hs : CtxStaticInv ct
     · simp only [hty, ↓reduceIte]
       let vx' : RcVar := { id := vx.id, ty := vx.ty, noRc := true }
       have hnd1 := invalidateChildren_nodup' (ctx.put vx') x (RcCtx.put_nodup hs.1 vx')
-      have hnr1 := noRcCorrect_invalidateChildren'
-        (noRcCorrect_put' (v := vx') hs.1 hs.2.1 (fun h => by simp [vx'] at h)) x
+      have hnr1 := noRcCorrect_invalidateChildren
+        (noRcCorrect_put (v := vx') hs.1 hs.2.1 (fun h => by simp [vx'] at h)) x
       have hsbp1 : SharedBoolPreds ((ctx.put vx').invalidateChildren x) := by
         intro p hp
         simp only [RcCtx.invalidateChildren, List.mem_filter] at hp

@@ -67,17 +67,6 @@ public theorem maxObjRc_set_le (objs : List LcnfObj) (idx : Nat) (o' : LcnfObj)
         ⟨Nat.le_max_left _ _,
          Nat.le_trans (ih i fun h => hrc (Nat.succ_lt_succ h)) (Nat.le_max_right _ _)⟩
 
-public theorem maxObjRc_le_of_mem_le {objs objs' : List LcnfObj}
-    (hle : ∀ o' ∈ objs', ∃ o ∈ objs, o'.rc.toNat ≤ o.rc.toNat) :
-    maxObjRc objs' ≤ maxObjRc objs := by
-  induction objs' with
-  | nil => simp [maxObjRc]
-  | cons y ys ih =>
-    rw [maxObjRc_cons_eq]
-    obtain ⟨o, ho, hor⟩ := hle y List.mem_cons_self
-    exact Nat.max_le.mpr ⟨Nat.le_trans hor (le_maxObjRc_of_mem ho),
-      ih (fun z hz => hle z (List.mem_cons_of_mem _ hz))⟩
-
 public theorem maxObjRc_set_inc_lt {objs : List LcnfObj} {idx n rcr : Nat}
     (hidx : idx < objs.length) (hrcr : n ≤ rcr)
     (hbd : Nat.max 1 (maxObjRc objs) + rcr < 2 ^ 31 - 1) :
@@ -270,11 +259,6 @@ public theorem entryPres_refl (rf0 : RcFrame) (σ0 : HState)
         (obj_eq_of_addr_nodup hnodup ho ho1 (hoa.trans hoa1.symm)) ▸ hrc⟩⟩,
    rfl, fun _ h => h, fun _ => Nat.le_refl _⟩
 
-public theorem entryPres_set_shadowP {rf0 rf : RcFrame} {σ0 σ : HState}
-    {envP' : PValEnv} (hep : EntryPres rf0 σ0 rf σ) :
-    EntryPres rf0 σ0 { rf with envP := envP' } σ :=
-  ⟨hep.1, fun a ha hiso => hep.2.1 a ha hiso, hep.2.2⟩
-
 private theorem nonScalarWords_cons_of_nonSc {p : LcParam} {ps : List LcParam}
     {w : Word} {ws : List Word} (hns : p.ty.isScalar = false) :
     nonScalarWords (p :: ps) (w :: ws) = w :: nonScalarWords ps ws := by
@@ -393,7 +377,7 @@ public theorem entryPres_to_callPreserve {d : LcDecl} {pvs : List PVal} {as : Li
       exact hdisj w hwmem hbw
   exact (hep.2.1 o.addr hext hiso).2 o ho rfl
 
-public theorem entryPres_of_live_back {rf0 rf rf' : RcFrame} {σ0 σ : HState}
+private theorem entryPres_of_live_back {rf0 rf rf' : RcFrame} {σ0 σ : HState}
     (hep : EntryPres rf0 σ0 rf σ)
     (hext : rf'.extH = rf.extH) (hgh : ∀ a, a ∈ rf.ghostH → a ∈ rf'.ghostH)
     (hgh_cnt : ∀ a, rf.ghostH.count a ≤ rf'.ghostH.count a)
@@ -686,12 +670,6 @@ public theorem parentChildBacked_applyArgs {rf : RcFrame} {σ : HState}
   exact hpc u0 (RcCtx.get?_mem hg0).1 hul0 (huno0 ▸ huno) (hups0 ▸ hups) hub0 p
     (hup0.trans hup) bv (by simpa [(RcCtx.get?_mem hg0).2, hty0] using hev) hbv0
 
-private theorem nonPersistReach_target_nz' {objs : List LcnfObj} {r a : BitVec 64}
-    (h : NonPersistReach objs r a) : ∃ t ∈ objs, t.addr = a ∧ t.rc ≠ 0#32 := by
-  cases h with
-  | refl h1 => exact h1
-  | step _ _ _ h1 => exact h1
-
 private theorem nonPersistReach_backed_lift {objs objs' : List LcnfObj}
     {roots : List (BitVec 64)} {r a : BitVec 64}
     (hrop : r ∈ roots)
@@ -868,12 +846,10 @@ public theorem parentChildBacked_markExcl {rf : RcFrame} {σ : HState}
 /-! ## 3. Exclusivity Disjointness Helpers -/
 
 public theorem nonPersistReach_target_nz {objs : List LcnfObj} {r a : BitVec 64}
-    (hreach : NonPersistReach objs r a) : ∃ o ∈ objs, o.addr = a ∧ o.rc ≠ 0#32 := by
-  induction hreach with
-  | refl h => exact h
-  | step _ _ _ ht => exact ht
+    (hreach : NonPersistReach objs r a) : ∃ o ∈ objs, o.addr = a ∧ o.rc ≠ 0#32 :=
+  nonPersistReach_target_nonzero hreach
 
-public theorem not_nonPersistReach_of_no_refs {objs : List LcnfObj} {r a : BitVec 64}
+private theorem not_nonPersistReach_of_no_refs {objs : List LcnfObj} {r a : BitVec 64}
     (hnodup : (objs.map LcnfObj.addr).Nodup)
     (hnp : nonPersistRefs objs a = 0) (hne : r ≠ a) :
     ¬ NonPersistReach objs r a := by
@@ -973,7 +949,7 @@ public theorem excl_disjoint_facts {rt : BitVec 64} {rf : RcFrame} {σ : HState}
                 omega
               exact not_backed_of_excl hnodup_o ho hoa (by rw [horc]; simp) hnp hcnt_ext hbk_ext
             · have hmid_nz : o_mid.rc ≠ 0#32 := by
-                obtain ⟨t, ht, hta, htnz⟩ := nonPersistReach_target_nz' hreach_mid
+                obtain ⟨t, ht, hta, htnz⟩ := nonPersistReach_target_nonzero hreach_mid
                 exact (obj_eq_of_addr_nodup hnodup_o hom_m ht hta.symm) ▸ htnz
               exact Runtime.Proofs.Lib.RtCommon.nonPersistRefs_eq_zero_imp
                 σ.objs addr hnp o_mid hom_m hmid_nz hcf_mid
@@ -1048,7 +1024,14 @@ public theorem noRcCorrect_consumeVar {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.i
     rw [hg0] at hflg; simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hflg
     exact hflg.2.2 ▸ hnc v0 (RcCtx.get?_mem hg0).1 (hflg.1 ▸ hno)
 
-public theorem noRcCorrect_consumeArg {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
+public theorem noRcCorrect_invalidateChildren {ctx : RcCtx} (hnr : NoRcCorrect ctx) (x : Nat) :
+    NoRcCorrect (ctx.invalidateChildren x) := by
+  intro w hw hno
+  rcases List.mem_map.mp hw with ⟨u, hum, rfl⟩
+  by_cases h : (u.parent? == some x) = true <;>
+    simp only [h, Bool.false_eq_true, ↓reduceIte] at hno ⊢ <;> exact hnr u hum hno
+
+private theorem noRcCorrect_consumeArg {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hnc : NoRcCorrect ctx) {a : LcArg} {ctx' : RcCtx}
     (hc : ctx.consumeArg a = .ok ctx') : NoRcCorrect ctx' ∧ (ctx'.vars.map RcVar.id).Nodup := by
   cases a with
@@ -1057,35 +1040,49 @@ public theorem noRcCorrect_consumeArg {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.i
 
 public theorem noRcCorrect_applyArgs {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hnc : NoRcCorrect ctx) (as : List LcArg) (bs : List Bool) {ctx' : RcCtx}
-    (ha : ctx.applyArgs as bs = .ok ctx') : NoRcCorrect ctx' := by
-  induction as generalizing ctx bs with
-  | nil =>
-    cases bs with
-    | nil =>
-      simp only [RcCtx.applyArgs, pure, Except.pure, Except.ok.injEq] at ha
-      subst ha; exact hnc
-    | cons _ _ =>
-      simp only [RcCtx.applyArgs] at ha; cases ha
-  | cons a as ih =>
-    cases bs with
-    | nil =>
-      simp only [RcCtx.applyArgs] at ha; cases ha
-    | cons b bs =>
-      simp only [RcCtx.applyArgs] at ha
-      cases b with
-      | true =>
-        simp only [↓reduceIte, bind, Except.bind] at ha
-        cases hchk : ctx.checkArgLive a with
-        | error e => rw [hchk] at ha; cases ha
-        | ok _ => rw [hchk] at ha; exact ih hnd hnc bs ha
-      | false =>
-        simp only [Bool.false_eq_true, ↓reduceIte, bind, Except.bind] at ha
-        cases hc : ctx.consumeArg a with
-        | error e => rw [hc] at ha; cases ha
-        | ok ctx1 =>
-          rw [hc] at ha
-          have ⟨hnc1, hnd1⟩ := noRcCorrect_consumeArg hnd hnc hc
-          exact ih hnd1 hnc1 bs ha
+    (ha : ctx.applyArgs as bs = .ok ctx') : NoRcCorrect ctx' :=
+  (applyArgs_preserve (P := fun c => (c.vars.map RcVar.id).Nodup ∧ NoRcCorrect c)
+    (fun _ ⟨h1, h2⟩ hc => ⟨consumeVar_nodup h1 hc, noRcCorrect_consumeVar h1 h2 hc⟩)
+    ⟨hnd, hnc⟩ ha).2
+
+public theorem bindParams_sharedPreds (ps : List LcParam) (ctx : RcCtx) :
+    (ctx.bindParams ps).sharedPreds = ctx.sharedPreds := by
+  induction ps generalizing ctx with
+  | nil => rfl
+  | cons p ps ih =>
+    simp only [RcCtx.bindParams, List.foldl_cons]; refine (ih _).trans ?_
+    cases p.borrow <;> simp [RcCtx.bindBorrowed, RcCtx.bindOwned, RcCtx.put]
+
+public theorem checkExcl_facts {ctx : RcCtx} {x : Nat} {op : String}
+    (hchk : ctx.checkExcl x op = .ok ()) :
+    ∃ vx, ctx.get? x = some vx ∧ vx.noRc = false ∧ vx.persistent = false ∧
+      vx.resetTok = false ∧ vx.owned = 1 ∧ vx.excl = true ∧ vx.isLive = true := by
+  unfold RcCtx.checkExcl at hchk
+  cases hget : ctx.get? x with
+  | none => rw [hget] at hchk; cases hchk
+  | some vx =>
+    rw [hget] at hchk; dsimp only at hchk
+    cases hno : vx.noRc <;> cases hps : vx.persistent <;> cases hrt : vx.resetTok <;>
+      cases hown : (vx.owned != 1) <;> cases hex : vx.excl <;>
+      simp only [hno, hps, hrt, hown, hex, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
+        pure, Except.pure] at hchk <;> try cases hchk
+    have ho1 : vx.owned = 1 := by simpa [bne] using hown
+    exact ⟨vx, rfl, hno, hps, hrt, ho1, hex, by simp [RcVar.isLive, ho1]⟩
+
+public theorem checkLive_facts {ctx : RcCtx} {x : Nat} (hl : ctx.checkLive x = .ok ()) :
+    ∃ vx, ctx.get? x = some vx ∧ vx.isLive = true := by
+  unfold RcCtx.checkLive at hl
+  cases hget : ctx.get? x with
+  | none => rw [hget] at hl; cases hl
+  | some vx =>
+    rw [hget] at hl; dsimp only at hl
+    cases hlv : vx.isLive
+    · rw [hlv] at hl; simp at hl
+    · exact ⟨vx, rfl, hlv⟩
+
+public theorem not_isScalar_of_check {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false) :
+    ¬v.ty.isScalar = true :=
+  fun hs => absurd (hcv.1.2 hs) (by simp [hno])
 
 public theorem getTypedBV64?_of_varInv {v : RcVar} {rf : RcFrame} {objs : List LcnfObj}
     (hvar : ∀ u ∈ rf.ctx.vars, VarInv u rf objs) (hm : v ∈ rf.ctx.vars) (hl : v.isLive = true)
@@ -1112,19 +1109,8 @@ public theorem sharedTargetsHeap_init (ps : List LcParam) (envP : PValEnv) (envH
     SharedTargetsHeap
       { ctx := ({ vars := [], sharedPreds := [] } : RcCtx).bindParams ps,
         envP := envP, envH := envH, extH := extH, ghostH := ghostH } := by
-  have hsp : ∀ p : Nat × Nat,
-      p ∉ (({ vars := [], sharedPreds := [] } : RcCtx).bindParams ps).sharedPreds := by
-    suffices h : ∀ (ctx : RcCtx), ctx.sharedPreds = [] →
-        (ctx.bindParams ps).sharedPreds = [] from by
-      intro p hp; rw [h _ rfl] at hp; cases hp
-    intro ctx hc
-    induction ps generalizing ctx with
-    | nil => exact hc
-    | cons p ps ih =>
-      simp only [RcCtx.bindParams, List.foldl_cons]
-      refine ih _ ?_
-      cases p.borrow <;> simp [RcCtx.bindBorrowed, RcCtx.bindOwned, RcCtx.put, hc]
-  intro p hp; exact absurd hp (hsp p)
+  intro p hp
+  rw [bindParams_sharedPreds] at hp; cases hp
 
 public theorem sharedTargetsHeap_consumeVar {rf : RcFrame}
     (hnd : (rf.ctx.vars.map RcVar.id).Nodup) (hsh : SharedTargetsHeap rf)
@@ -1233,7 +1219,7 @@ public theorem sharedBoolPreds_vars {ctx : RcCtx} (h : SharedBoolPreds ctx) :
   obtain ⟨vb0, hgb0, hno0⟩ := h p hp
   rw [hgb0] at hgb; cases hgb; exact hno0
 
-public theorem sharedBoolVars_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
+private theorem sharedBoolVars_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
     (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbv : SharedBoolVars ctx)
     (hcons : ctx.consumeVar x n = .ok ctx1) : SharedBoolVars ctx1 := by
   intro p hp vb hgb
@@ -1256,17 +1242,7 @@ public theorem sharedBoolVars_consumeArg {ctx ctx1 : RcCtx} {y : LcArg}
 
 public theorem sharedBoolPreds_init (ps : List LcParam) :
     SharedBoolPreds (({ vars := [], sharedPreds := [] } : RcCtx).bindParams ps) := by
-  have hsp : ∀ ctx : RcCtx, ctx.sharedPreds = [] →
-      (ctx.bindParams ps).sharedPreds = [] := by
-    intro ctx hc
-    induction ps generalizing ctx with
-    | nil => exact hc
-    | cons p ps ih =>
-      simp only [RcCtx.bindParams, List.foldl_cons]
-      refine ih _ ?_
-      cases p.borrow <;> simp [RcCtx.bindBorrowed, RcCtx.bindOwned, RcCtx.put, hc]
-  intro p hp
-  rw [hsp _ rfl] at hp; cases hp
+  intro p hp; rw [bindParams_sharedPreds] at hp; cases hp
 
 public theorem sharedBoolPreds_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
     (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbp : SharedBoolPreds ctx)
@@ -1282,7 +1258,7 @@ public theorem sharedBoolPreds_consumeVar {ctx ctx1 : RcCtx} {x n : Nat}
     simp only [Option.map_some, Option.some.injEq, Prod.mk.injEq] at hflg
     exact ⟨vb1, rfl, hflg.1.trans hno⟩
 
-public theorem sharedBoolPreds_consumeArg {ctx ctx1 : RcCtx} {y : LcArg}
+private theorem sharedBoolPreds_consumeArg {ctx ctx1 : RcCtx} {y : LcArg}
     (hnd : (ctx.vars.map RcVar.id).Nodup) (hsbp : SharedBoolPreds ctx)
     (hcons : ctx.consumeArg y = .ok ctx1) : SharedBoolPreds ctx1 := by
   cases y with
@@ -1304,34 +1280,12 @@ public theorem sharedBool_applyArgs {ctx ctx1 : RcCtx} {as : List LcArg} {bs : L
     (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hsbv : SharedBoolVars ctx) (hsbp : SharedBoolPreds ctx)
     (ha : ctx.applyArgs as bs = Except.ok ctx1) :
-    SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 := by
-  induction as generalizing bs ctx with
-  | nil =>
-    cases bs with
-    | nil => rw [RcCtx.applyArgs.eq_1] at ha; cases ha; exact ⟨hsbv, hsbp⟩
-    | cons =>
-      rw [RcCtx.applyArgs.eq_3 _ _ _ (by intro _ h; cases h)
-        (by intro _ _ _ _ h _; cases h)] at ha
-      cases ha
-  | cons a as' ih =>
-    cases bs with
-    | nil =>
-      rw [RcCtx.applyArgs.eq_3 _ _ _ (by intro h _; cases h)
-        (by intro _ _ _ _ _ h; cases h)] at ha
-      cases ha
-    | cons b bs' =>
-      rw [RcCtx.applyArgs.eq_2] at ha
-      by_cases hb : b = true
-      · simp only [hb, ↓reduceIte] at ha
-        obtain ⟨_, _, ha_tail⟩ := except_bind_ok ha
-        exact ih hnd hsbv hsbp ha_tail
-      · simp only [hb, Bool.false_eq_true, ↓reduceIte] at ha
-        obtain ⟨ctx_s, hcons, ha_tail⟩ := except_bind_ok ha
-        have hnd_s : (ctx_s.vars.map RcVar.id).Nodup := by
-          cases a with
-          | erased => simp [RcCtx.consumeArg] at hcons; cases hcons; exact hnd
-          | var z => exact consumeVar_nodup hnd hcons
-        exact ih hnd_s (sharedBoolVars_consumeArg hnd hsbv hcons)
-          (sharedBoolPreds_consumeArg hnd hsbp hcons) ha_tail
+    SharedBoolVars ctx1 ∧ SharedBoolPreds ctx1 :=
+  (applyArgs_preserve
+    (P := fun c => (c.vars.map RcVar.id).Nodup ∧ SharedBoolVars c ∧ SharedBoolPreds c)
+    (fun _ ⟨h1, h2, h3⟩ hcons =>
+      ⟨consumeVar_nodup h1 hcons, sharedBoolVars_consumeVar h1 h2 hcons,
+        sharedBoolPreds_consumeVar h1 h3 hcons⟩)
+    ⟨hnd, hsbv, hsbp⟩ ha).2
 
 end LeanQbe.T.LeanLCNF.Sem

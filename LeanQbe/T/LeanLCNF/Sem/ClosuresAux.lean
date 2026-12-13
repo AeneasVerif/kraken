@@ -33,7 +33,7 @@ public section
 
 /-! ## 1. `outOfBounds._redArg` Higher-Order Un-erasure -/
 
-theorem hval_wp_oob_unerase {m : LcModule} {ct : CloTab} {Δh : HEnv}
+private theorem hval_wp_oob_unerase {m : LcModule} {ct : CloTab} {Δh : HEnv}
     {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {x : Nat} {ty : LcTy} {as : List LcArg} {ctx' : RcCtx} {dv : PVal}
     {Kh_e Kh : HPost} {Xh : HXPost}
@@ -237,7 +237,7 @@ theorem hval_wp_oob_unerase {m : LcModule} {ct : CloTab} {Δh : HEnv}
 
 /-! ## 2. Cold-Drop `DecColdRel` & Sub-Heap `ObjRepWith` Lifting -/
 
-theorem rcSound_eraseCloObj_iff {root : BitVec 64} {objs : List LcnfObj} :
+private theorem rcSound_eraseCloObj_iff {root : BitVec 64} {objs : List LcnfObj} :
     RcSound root (objs.map eraseCloObj) ↔ RcSound root objs := by
   unfold RcSound
   constructor
@@ -260,7 +260,7 @@ theorem rcSound_eraseCloObj_iff {root : BitVec 64} {objs : List LcnfObj} :
       rw [eraseCloObj_addr, eraseCloObj_rc, nonPersistRefs_eraseCloObj]
       exact h2 y hy ((eraseCloObj_rc y) ▸ hpos)
 
-theorem freedObjs_eraseCloObj (objs objs' : List LcnfObj) :
+private theorem freedObjs_eraseCloObj (objs objs' : List LcnfObj) :
     freedObjs (objs.map eraseCloObj) (objs'.map eraseCloObj) =
       (freedObjs objs objs').map eraseCloObj := by
   unfold freedObjs
@@ -273,7 +273,7 @@ theorem freedObjs_eraseCloObj (objs objs' : List LcnfObj) :
     · rw [ite_eq_left hc, ite_eq_left hc, List.map_cons, ih]
     · rw [ite_eq_right hc, ite_eq_right hc, ih]
 
-theorem decColdRel_eraseCloObj {root : BitVec 64} {objs objs' : List LcnfObj}
+private theorem decColdRel_eraseCloObj {root : BitVec 64} {objs objs' : List LcnfObj}
     (hc : DecColdRel root objs objs') :
     DecColdRel root (objs.map eraseCloObj) (objs'.map eraseCloObj) := by
   rcases hc with ⟨⟨obj, hobj, hobja, hobj1⟩, hwf, hcl1, hcl2, hall', hpers', hnp', hsurv, hdrop⟩
@@ -357,7 +357,7 @@ private theorem erased_fields_eq_of_sub {objs objs' : List LcnfObj}
   by_cases hct : o1.tag = closureTag <;> simp [eraseCloObj, hct, hd1.2.2.2.1]
 
 mutual
-theorem objRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
+private theorem objRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
     (hnd : (objs.map LcnfObj.addr).Nodup)
     (hsub : ∀ o' ∈ objs', ∃ o ∈ objs, ObjDataEq o o') :
     ∀ (pv : PVal) (bv : BitVec 64),
@@ -436,7 +436,7 @@ theorem objRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
         hd.2.2.2.1.symm ▸
           objFieldsRepWith_of_erased_sub hnd hsub fixed o.fields hfx (hfl_eq ▸ hfx_e)⟩
 
-theorem objFieldsRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
+private theorem objFieldsRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
     (hnd : (objs.map LcnfObj.addr).Nodup)
     (hsub : ∀ o' ∈ objs', ∃ o ∈ objs, ObjDataEq o o') :
     ∀ (pvs : List PVal) (bvs : List (BitVec 64)),
@@ -451,7 +451,7 @@ theorem objFieldsRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
      objFieldsRepWith_of_erased_sub hnd hsub ps bs hps hpse⟩
 end
 
-theorem valRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
+private theorem valRepWith_of_erased_sub {ct : CloTab} {objs objs' : List LcnfObj}
     {ty : LcTy} {pv : PVal} {w : Word}
     (hnd : (objs.map LcnfObj.addr).Nodup)
     (hsub : ∀ o' ∈ objs', ∃ o ∈ objs, ObjDataEq o o')
