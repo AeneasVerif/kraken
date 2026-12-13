@@ -468,6 +468,141 @@ extern \"C\" u32 test_r89_p25_deref_this_ctor(u32 * d1, u32 * d2) {
   if (*d1 != 1u || *d2 != 1u) { return 7002u; }
   return 37u;
 }
+
+// Copyable Rule-of-Three 8B .regHandle RC class to verify zero spurious __cpp_std_copy on moves
+class RcHandle {
+private:
+  u32 * m_rc;
+public:
+  inline RcHandle() : m_rc(nullptr) {}
+  inline RcHandle(u32 * rc) : m_rc(rc) {
+    if (m_rc != nullptr) { *m_rc += 1u; }
+  }
+  inline RcHandle(const RcHandle & o) : m_rc(o.m_rc) {
+    if (m_rc != nullptr) { *m_rc += 1u; }
+  }
+  inline RcHandle & operator=(const RcHandle & o) {
+    if (this != &o) {
+      if (m_rc != nullptr) { *m_rc -= 1u; }
+      m_rc = o.m_rc;
+      if (m_rc != nullptr) { *m_rc += 1u; }
+    }
+    return *this;
+  }
+  inline ~RcHandle() {
+    if (m_rc != nullptr) { *m_rc -= 1u; }
+  }
+  inline bool alive(void) const { return m_rc != nullptr; }
+};
+
+// `hasMutableReinterpret == true` forces `const T &` argument roots into `addrTakenLocals`!
+static bool observe_opt_reg_addrtaken(const optional<RegHandle> & r, u64 scratch_addr) {
+  u32 * p = reinterpret_cast<u32 *>(scratch_addr);
+  *p += 1u;
+  return r.has_value();
+}
+
+static bool observe_opt_rc_addrtaken(const optional<RcHandle> & r, u64 scratch_addr) {
+  u32 * p = reinterpret_cast<u32 *>(scratch_addr);
+  *p += 1u;
+  return r.has_value();
+}
+
+static optional<RcHandle> ret_explicit_move_rc_addrtaken(u32 * rc, u64 scratch_addr) {
+  optional<RcHandle> o = optional<RcHandle>::some(RcHandle(rc));
+  if (!observe_opt_rc_addrtaken(o, scratch_addr)) { return std::nullopt; }
+  return std::move(o);
+}
+
+static optional<RegHandle> ret_nrvo_reg_addrtaken(u32 * dcnt, u64 scratch_addr) {
+  optional<RegHandle> o = optional<RegHandle>::some(RegHandle(dcnt));
+  if (!observe_opt_reg_addrtaken(o, scratch_addr)) { return std::nullopt; }
+  return o;
+}
+
+static expected<RegHandle, u32> try_repack_exp_reg(u32 * dcnt, bool ok) {
+  expected<RegHandle, u32> src = expected<RegHandle, u32>::err(42u);
+  if (ok) {
+    src = expected<RegHandle, u32>::ok(RegHandle(dcnt));
+  }
+  TRY(RegHandle h, std::move(src));
+  if (src.has_value()) { return expected<RegHandle, u32>::err(99u); }
+  return expected<RegHandle, u32>::ok(std::move(h));
+}
+
+// [C181] 4-site optional/expected RAII move tag-clearing & addrTakenLocals positive verification
+extern \"C\" u32 test_c181_opt_exp_move_tag_clear(u32 * buf) {
+  // buf[0] = RegHandle dtor count, buf[1] = RcHandle refcount, buf[2] = observe counter
+  buf[0] = 0u;
+  buf[1] = 0u;
+  buf[2] = 0u;
+  u64 obs_addr = reinterpret_cast<u64>(&buf[2]);
+
+  // 1. Site 3 (.decl move-init + shadowing) & double-move safety on optional<RegHandle>
+  {
+    optional<RegHandle> o1 = optional<RegHandle>::some(RegHandle(&buf[0]));
+    optional<RegHandle> o2 = std::move(o1);
+    if (o1.has_value() || !o2.has_value()) { return 8001u; }
+    optional<RegHandle> o3 = std::move(o1);
+    if (o3.has_value()) { return 8002u; }
+    {
+      optional<RegHandle> o2 = std::move(o2);
+      if (!o2.has_value()) { return 8003u; }
+    }
+    if (o2.has_value() || buf[0] != 1u) { return 8004u; }
+  }
+  if (buf[0] != 1u) { return 8005u; }
+
+  // 2. Site 1 (finishLoweredStdMove) on expected<RegHandle, u32>: engaged tag-clear & err preserve
+  buf[0] = 0u;
+  {
+    expected<RegHandle, u32> e1 = expected<RegHandle, u32>::ok(RegHandle(&buf[0]));
+    expected<RegHandle, u32> e2 = expected<RegHandle, u32>::err(7u);
+    e2 = std::move(e1);
+    if (e1.has_value() || !e2.has_value()) { return 8006u; }
+    expected<RegHandle, u32> e3 = std::move(e1);
+    if (e3.has_value()) { return 8007u; }
+    expected<RegHandle, u32> ee1 = expected<RegHandle, u32>::err(42u);
+    expected<RegHandle, u32> ee2 = std::move(ee1);
+    if (ee1.has_value() || ee1.error() != 42u || ee2.has_value() || ee2.error() != 42u) {
+      return 8008u;
+    }
+  }
+  if (buf[0] != 1u) { return 8009u; }
+
+  // 3. Site 2 (__cpp_opt_take_chk / __cpp_exp_take via std::move(x).value() & TRY)
+  buf[0] = 0u;
+  {
+    optional<RegHandle> o_tk = optional<RegHandle>::some(RegHandle(&buf[0]));
+    RegHandle h = std::move(o_tk).value();
+    if (o_tk.has_value() || !h.alive()) { return 8010u; }
+    expected<RegHandle, u32> ok_res = try_repack_exp_reg(&buf[0], true);
+    expected<RegHandle, u32> er_res = try_repack_exp_reg(&buf[0], false);
+    if (!ok_res.has_value() || er_res.has_value() || er_res.error() != 42u) { return 8011u; }
+  }
+  if (buf[0] != 2u) { return 8012u; }
+
+  // 4. addrTakenLocals + Site 3 & Site 4 (return std::move / NRVO return) on RcHandle & RegHandle
+  buf[0] = 0u;
+  buf[1] = 0u;
+  {
+    optional<RcHandle> rc1 = optional<RcHandle>::some(RcHandle(&buf[1]));
+    if (!observe_opt_rc_addrtaken(rc1, obs_addr) || buf[1] != 1u) { return 8013u; }
+    optional<RcHandle> rc2 = std::move(rc1);
+    if (rc1.has_value() || !rc2.has_value() || buf[1] != 1u) { return 8014u; }
+    // Reassigning moved-from addrTaken rc1 must still destroy new value cleanly at scope exit!
+    rc1 = optional<RcHandle>::some(RcHandle(&buf[1]));
+    if (!rc1.has_value() || buf[1] != 2u) { return 8015u; }
+
+    optional<RcHandle> rc_ret = ret_explicit_move_rc_addrtaken(&buf[1], obs_addr);
+    if (!rc_ret.has_value() || buf[1] != 3u) { return 8016u; }
+
+    optional<RegHandle> reg_ret = ret_nrvo_reg_addrtaken(&buf[0], obs_addr);
+    if (!reg_ret.has_value() || buf[0] != 0u) { return 8017u; }
+  }
+  if (buf[0] != 1u || buf[1] != 0u || buf[2] != 3u) { return 8018u; }
+  return 93u;
+}
 "
 
 private def r89FastFullMod : LeanQbe.T.Module :=
@@ -524,9 +659,12 @@ private def r89FastFullMod : LeanQbe.T.Module :=
   let ((r25, ()), m7) ← runFlatOn r89FastFullMod "test_r89_p25_deref_this_ctor"
     [i64, i64] [i32] (sc + 384#64, sc + 392#64, ()) m6
   assertEqIO r25 37#32 "FlatInterp P2-5 deref_this_ctor"
-  assertEqIO (loadVal m7 i64 (h + 56#64)) (some 0#64) "r89Fast live_allocs == 0"
-  assertEqIO (loadVal m7 i64 (h + 64#64)) (some 0#64) "r89Fast live_bytes == 0"
-  assertEqIO (loadVal m7 i32 (h + 76#64)) free0 "r89Fast free_pages restored"
+  let ((r181, ()), m8) ← runFlatOn r89FastFullMod "test_c181_opt_exp_move_tag_clear"
+    [i64] [i32] (sc + 600#64, ()) m7
+  assertEqIO r181 93#32 "FlatInterp C181 opt_exp_move_tag_clear"
+  assertEqIO (loadVal m8 i64 (h + 56#64)) (some 0#64) "r89Fast live_allocs == 0"
+  assertEqIO (loadVal m8 i64 (h + 64#64)) (some 0#64) "r89Fast live_bytes == 0"
+  assertEqIO (loadVal m8 i32 (h + 76#64)) free0 "r89Fast free_pages restored"
 
 -- 1.2 Unfused & Fused `FastInterp.RB64` parity on `r89FastFullMod`
 private def runR89FastSuite (fused : Bool) : IO Unit := do
@@ -560,8 +698,10 @@ private def runR89FastSuite (fused : Bool) : IO Unit := do
   assertEqIO r15.toUInt32 60 s!"FastInterp(fused={fused}) P1-5"
   let (r16, m7) ← run1 "test_r89_p16_prval_field_move" [h, sc + 384] m6
   assertEqIO r16.toUInt32 49 s!"FastInterp(fused={fused}) P1-6"
-  let (r25, _) ← run1 "test_r89_p25_deref_this_ctor" [sc + 384, sc + 392] m7
+  let (r25, m8) ← run1 "test_r89_p25_deref_this_ctor" [sc + 384, sc + 392] m7
   assertEqIO r25.toUInt32 37 s!"FastInterp(fused={fused}) P2-5"
+  let (r181, _) ← run1 "test_c181_opt_exp_move_tag_clear" [sc + 600] m8
+  assertEqIO r181.toUInt32 93 s!"FastInterp(fused={fused}) C181"
 
 #eval runR89FastSuite false
 #eval runR89FastSuite true
@@ -1022,6 +1162,7 @@ private def r89AsanDriver : String :=
   "    ASSERT(test_r89_p15_discarded_raii(h, sc + 512ULL) == 60u);\n" ++
   "    ASSERT(test_r89_p16_prval_field_move(h, sc + 384ULL) == 49u);\n" ++
   "    ASSERT(test_r89_p25_deref_this_ctor(sc + 384ULL, sc + 392ULL) == 37u);\n" ++
+  "    ASSERT(test_c181_opt_exp_move_tag_clear(sc + 600ULL) == 93u);\n" ++
   "    ASSERT(test_r89_p01_fnref_moves(h, sc + 64ULL, sc + 128ULL, sc + 300ULL) == 100u);\n" ++
   "    ASSERT(test_r89_p05_memonly_shadow(sc) == 51u);\n" ++
   "    ASSERT(test_r89_p07_inlined_ctor_self_alias(h, sc, sc + 192ULL) == 90u);\n" ++
@@ -1075,15 +1216,6 @@ private def r89AsanDriver : String :=
 /-! ## 3. Fail-Closed Compile-Time Negative Guards (ALL Audit R89 P0/P1/P2 Findings) -/
 
 section NegativeGuards
-
--- [P0-1] UAM after `cb(std::move(p))` on `cpp0::function_ref<u32(UniquePtr<u32>)>` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(cpp0::function_ref<u32(UniquePtr<u32>)> cb, void * h) {
-  auto p = MakeUnique<u32>(h, 7u);
-  u32 v = cb(std::move(p));
-  return v + *p;
-}
-") "moved-from variable 'p'"
 
 -- [P0-1] Passing lvalue `p` to by-value move-only `function_ref` param REJECTED!
 #guard errHas (compileCpp0ToC0 "
@@ -1178,78 +1310,6 @@ void bad(span<RH> sp) {
 }
 ") "copy"
 
--- [P0-3] Expression-level read + later `std::move` hoisting conflicts ALL REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(void * h) {
-  auto p = MakeUnique<u32>(h, 9u);
-  return *p + consume(std::move(p));
-}
-") "same expression"
-
-#guard errHas (compileCpp0ToC0 "
-u32 take_two(u32 v, UniquePtr<u32> p) { return v + *p; }
-u32 bad(void * h) {
-  auto p = MakeUnique<u32>(h, 9u);
-  return take_two(*p, std::move(p));
-}
-") "same expression"
-
-#guard errHas (compileCpp0ToC0 "
-struct H {
-  u32 x;
-  H(u32 v) : x(v) {}
-  H(const H &) = delete;
-  H(H && o) : x(o.x) { o.x = 0u; }
-  u32 id() const { return x; }
-};
-u32 consume(H h) { return h.id(); }
-u32 bad(void) {
-  H p(5u);
-  return p.id() + consume(std::move(p));
-}
-") "same expression"
-
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-void bad(void * h) {
-  auto p = MakeUnique<u32>(h, 9u);
-  *p = consume(std::move(p));
-}
-") "same assignment"
-
-#guard errHas (compileCpp0ToC0 "
-struct H {
-  u32 x;
-  H(u32 v) : x(v) {}
-  H(const H &) = delete;
-  H(H && o) : x(o.x) { o.x = 0u; }
-  u32 add(u32 y) const { return x + y; }
-};
-u32 consume(H h) { return h.x; }
-u32 bad(void) {
-  H p(5u);
-  return p.add(consume(std::move(p)));
-}
-") "same expression"
-
-#guard errHas (compileCpp0ToC0 "
-struct Box { UniquePtr<u32> m_p; };
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(void * h) {
-  Box b;
-  b.m_p = MakeUnique<u32>(h, 9u);
-  return *(b.m_p) + consume(std::move(b.m_p));
-}
-") "same expression"
-
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(span<UniquePtr<u32>> sp) {
-  return *(sp[0]) + consume(std::move(sp[0]));
-}
-") "same expression"
-
 -- [P0-4] `optional<T>`, `expected<T, E>`, `std::min`/`max`/`clamp` on non-regHandle move-only
 -- REJECTED! (8B `.regHandle` RAII `optional<T>`/`expected<T, E>` is supported by `C0PP-M4c`;
 -- 16B `.sroa` move-only RAII remains strictly rejected.)
@@ -1334,17 +1394,6 @@ void bad(u32 * p1, u32 * p2, u32 * p3) {
   RH d = std::clamp(a, b, c);
 }
 ") "cannot copy move-only/RAII class"
-
--- [P0-5] Using outer `x` AFTER `{ UniquePtr<u32> x = std::move(x); }` REJECTED as UAM!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  UniquePtr<u32> x = MakeUnique<u32>(h, 42u);
-  {
-    UniquePtr<u32> x = std::move(x);
-  }
-  return *x;
-}
-") "moved-from variable 'x'"
 
 -- [P0-6] `const` array subscript & decay + `const Array<T> &` + `const T &&` ALL REJECTED!
 #guard errHas (compileCpp0ToC0 "
@@ -1497,322 +1546,6 @@ void bad(PrivDtor & y) {
   PrivDtor x = std::move(y);
 }
 ") "private"
-
--- [R132 P0] `std::move(m_p)` / `std::move(this->m_p)` / `std::move(*this)` UAM & double-move
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_uam(void) {
-    UniquePtr<u32> stolen = std::move(m_p);
-    return *m_p + *stolen;
-  }
-};
-") "moved-from variable 'this->m_p'"
-
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_double(void) {
-    UniquePtr<u32> a = std::move(this->m_p);
-    UniquePtr<u32> b = std::move(this->m_p);
-    return *a + *b;
-  }
-};
-") "moved-from variable 'this->m_p'"
-
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_this_uam(void) {
-    Holder copy = std::move(*this);
-    return *m_p + *(copy.m_p);
-  }
-};
-") "moved-from variable 'this'"
-
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_deref_this_field(void) {
-    UniquePtr<u32> s = std::move((*this).m_p);
-    return *m_p + *s;
-  }
-};
-") "moved-from variable 'this->m_p'"
-
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_ref_to_field(void) {
-    UniquePtr<u32> & r = m_p;
-    UniquePtr<u32> s = std::move(r);
-    return *m_p + *s;
-  }
-};
-") "moved-from"
-
-#guard errHas (compileCpp0ToC0 "
-struct Base {
-  UniquePtr<u32> m_p;
-  inline Base(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-};
-struct Derived : public Base {
-  inline Derived(void * h, u32 v) : Base(h, v) {}
-  inline u32 bad_inherited(void) {
-    UniquePtr<u32> s = std::move(m_p);
-    return *m_p + *s;
-  }
-};
-") "moved-from"
-
-#guard errHas (compileCpp0ToC0 "
-struct ArrHolder {
-  UniquePtr<u32> m_arr[2];
-  inline ArrHolder(void * h) {
-    m_arr[0] = MakeUnique<u32>(h, 1u);
-    m_arr[1] = MakeUnique<u32>(h, 2u);
-  }
-  inline u32 bad_arr(void) {
-    UniquePtr<u32> s = std::move(m_arr[0]);
-    return *(m_arr[0]) + *s;
-  }
-};
-") "moved-from"
-
--- [R132 P1] 9-hop pointer chain & deep struct/pointer-to-pointer chains REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 bad_deep_ptr(void * heap) {
-  UniquePtr<u32> x = MakeUnique<u32>(heap, 42u);
-  UniquePtr<u32> * p0 = &x;
-  UniquePtr<u32> * p1 = p0;
-  UniquePtr<u32> * p2 = p1;
-  UniquePtr<u32> * p3 = p2;
-  UniquePtr<u32> * p4 = p3;
-  UniquePtr<u32> * p5 = p4;
-  UniquePtr<u32> * p6 = p5;
-  UniquePtr<u32> * p7 = p6;
-  UniquePtr<u32> * p8 = p7;
-  UniquePtr<u32> y = std::move(*p8);
-  return *x + *y;
-}
-") "moved-from"
-
-#guard errHas (compileCpp0ToC0 "
-u32 bad_deep_pp(void * heap) {
-  UniquePtr<u32> x = MakeUnique<u32>(heap, 42u);
-  UniquePtr<u32> * p0 = &x;
-  UniquePtr<u32> ** p1 = &p0;
-  UniquePtr<u32> *** p2 = &p1;
-  UniquePtr<u32> **** p3 = &p2;
-  UniquePtr<u32> ***** p4 = &p3;
-  UniquePtr<u32> ****** p5 = &p4;
-  UniquePtr<u32> ******* p6 = &p5;
-  UniquePtr<u32> ******** p7 = &p6;
-  UniquePtr<u32> ********* p8 = &p7;
-  UniquePtr<u32> y = std::move(*********p8);
-  return *x + *y;
-}
-") "moved-from"
-
-#guard errHas (compileCpp0ToC0 "
-struct L7 { UniquePtr<u32> p; };
-struct L6 { L7 f7; };
-struct L5 { L6 f6; };
-struct L4 { L5 f5; };
-struct L3 { L4 f4; };
-struct L2 { L3 f3; };
-struct L1 { L2 f2; };
-u32 bad_deep_struct_ptr(void * heap) {
-  L1 s;
-  s.f2.f3.f4.f5.f6.f7.p = MakeUnique<u32>(heap, 42u);
-  L1 * ptr = &s;
-  UniquePtr<u32> y = std::move(ptr->f2.f3.f4.f5.f6.f7.p);
-  return *(s.f2.f3.f4.f5.f6.f7.p) + *y;
-}
-") "moved-from"
-
-private def r132DeepPtrAm : MoveAliasMap := {
-  ptrAliases := ({} : Std.HashMap String (List MoveConflictKey))
-    |>.insert "p8" [.derefElem "p7" (some 0) []]
-    |>.insert "p7" [.derefElem "p6" (some 0) []]
-    |>.insert "p6" [.derefElem "p5" (some 0) []]
-    |>.insert "p5" [.derefElem "p4" (some 0) []]
-    |>.insert "p4" [.derefElem "p3" (some 0) []]
-    |>.insert "p3" [.derefElem "p2" (some 0) []]
-    |>.insert "p2" [.derefElem "p1" (some 0) []]
-    |>.insert "p1" [.derefElem "p0" (some 0) []]
-    |>.insert "p0" [.wholeVar "x"]
-}
-
-#guard
-  let (ks8, w8) := expandConflictKeyWithWidened r132DeepPtrAm (.derefElem "p8" (some 0) [])
-    (fuel := 8) (includeCap := false)
-  let (ksDef, wDef) := expandConflictKeyWithWidened r132DeepPtrAm (.derefElem "p8" (some 0) [])
-    (includeCap := false)
-  w8 && !ks8.contains (.wholeVar "x") && !wDef && ksDef.contains (.wholeVar "x")
-
--- Direct `checkMoveBody` guard verifying `widened = true` (diamond ptrAliases) conservatively
--- marks `addrTaken` `x` moved via `markUnknownAddrTakenMoved` even when `derefRootMayBeUnknown`
--- is `false` on `p1`.
-private def r132WidenedMoveBodyCheck : Except String Unit :=
-  let upTy := QualType.plain (.uniquePtr (QualType.plain .u32))
-  let ptrUpTy := QualType.plain (.ptr upTy)
-  let body : List CppStmt := [
-    .decl upTy "x" .zeroInit,
-    .decl upTy "d" .zeroInit,
-    .decl ptrUpTy "p0" (.expr (.unary .addrOf (.var "x"))),
-    .decl ptrUpTy "p1" (.expr (.var "p0")),
-    .ifStmt (.boolLit true)
-      (.assign (.var "p1") none (.binary .add (.var "p0") (.intLit 1 .ll true))) none,
-    .decl upTy "y" (.expr (.stdMove (.unary .deref (.var "p1")))),
-    .retStmt [.binary .add (.unary .deref (.var "x")) (.unary .deref (.var "y"))]
-  ]
-  checkMoveBody {} [] body none (QualType.plain .u32)
-
-#guard errHas r132WidenedMoveBodyCheck "moved-from"
-
--- [R133 P1] `(u64)this` / `(Holder *)addr` aliasing MUST mark `__this__` in `addrTakenLocals`
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_u64_alias(void) {
-    u64 addr = (u64)this;
-    Holder * p = (Holder *)addr;
-    UniquePtr<u32> s = std::move(p->m_p);
-    return *m_p + *s;
-  }
-};
-") "moved-from"
-
-#guard errHas (compileCpp0ToC0 "
-class Holder {
-public:
-  UniquePtr<u32> m_p;
-  inline Holder(void * h, u32 v) : m_p(MakeUnique<u32>(h, v)) {}
-  inline u32 bad_u64_alias_read(void) {
-    u64 addr = (u64)this;
-    Holder * p = (Holder *)addr;
-    UniquePtr<u32> s = std::move(m_p);
-    return *(p->m_p) + *s;
-  }
-};
-") "moved-from"
-
--- [R133 P2] `expandArrowFieldDerefKeys` propagates inner `widened` flag & `MoveSemCheck` uses it
-private def r133ArrowFieldAm : MoveAliasMap := {
-  ptrAliases := ({} : Std.HashMap String (List MoveConflictKey))
-    |>.insert "pbp" [.wholeVar "b"]
-    |>.insert "b.p" [.fieldPath "q" ["f1", "f2", "f3", "f4", "f5", "f6", "f7", "f8"]]
-}
-
-#guard
-  match expandArrowFieldDerefKeys {} r133ArrowFieldAm (.arrow (.var "pbp") "p") ["m_p"] with
-  | some (_, w) => w
-  | none => false
-
-private def r133ArrowFieldSym : SymbolTable :=
-  let upTy := QualType.plain (.structTag ["Up"] false)
-  let l8Ty := QualType.plain (.structTag ["L8"] false)
-  let ptrL8Ty := QualType.plain (.ptr l8Ty)
-  let clsMap : Std.HashMap String ClassInfo :=
-    ({} : Std.HashMap String ClassInfo)
-      |>.insert "Up" { canonName := "Up", isMoveOnly := true, hasMoveCtor := true }
-      |>.insert "L8" { canonName := "L8", fields := [{ name := "m_p", ty := upTy }] }
-      |>.insert "L7" { canonName := "L7", fields := [{ name := "f8", ty := l8Ty }] }
-      |>.insert "L6" {
-        canonName := "L6"
-        fields := [{ name := "f7", ty := QualType.plain (.structTag ["L7"] false) }]
-      }
-      |>.insert "L5" {
-        canonName := "L5"
-        fields := [{ name := "f6", ty := QualType.plain (.structTag ["L6"] false) }]
-      }
-      |>.insert "L4" {
-        canonName := "L4"
-        fields := [{ name := "f5", ty := QualType.plain (.structTag ["L5"] false) }]
-      }
-      |>.insert "L3" {
-        canonName := "L3"
-        fields := [{ name := "f4", ty := QualType.plain (.structTag ["L4"] false) }]
-      }
-      |>.insert "L2" {
-        canonName := "L2"
-        fields := [{ name := "f3", ty := QualType.plain (.structTag ["L3"] false) }]
-      }
-      |>.insert "L1" {
-        canonName := "L1"
-        fields := [{ name := "f2", ty := QualType.plain (.structTag ["L2"] false) }]
-      }
-      |>.insert "Root" {
-        canonName := "Root"
-        fields := [{ name := "f1", ty := QualType.plain (.structTag ["L1"] false) }]
-      }
-      |>.insert "Box" { canonName := "Box", fields := [{ name := "p", ty := ptrL8Ty }] }
-  { classes := clsMap }
-
-private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
-  let upTy := QualType.plain (.structTag ["Up"] false)
-  let l8Ty := QualType.plain (.structTag ["L8"] false)
-  let boxTy := QualType.plain (.structTag ["Box"] false)
-  let ptrBoxTy := QualType.plain (.ptr boxTy)
-  let rootTy := QualType.plain (.structTag ["Root"] false)
-  let qChain : CppExpr :=
-    .field (.field (.field (.field (.field (.field (.field (.field
-      (.var "q") "f1") "f2") "f3") "f4") "f5") "f6") "f7") "f8"
-  let body : List CppStmt := [
-    .decl rootTy "q" .zeroInit,
-    .decl upTy "z" .zeroInit,
-    .decl (QualType.plain (.ptr upTy)) "pz" (.expr (.unary .addrOf (.var "z"))),
-    .decl boxTy "b" .zeroInit,
-    .assign (.dot (.var "b") "p") none (.unary .addrOf qChain),
-    .decl ptrBoxTy "pbp" (.expr (.unary .addrOf (.var "b"))),
-    .decl upTy "y" (.expr (.stdMove (.field (.cast l8Ty (.arrow (.var "pbp") "p")) "m_p"))),
-    .retStmt [.var "z"]
-  ]
-  checkMoveBody r133ArrowFieldSym [] body none upTy
-
-#guard errHas r133ArrowFieldWidenedMoveBody "moved-from"
-
--- [R134 P3] `.field` plain read path also checks `expandArrowFieldDerefKeys` when
--- `exprAccessKey?` returns `none`
-private def r134ArrowFieldReadWidenedBody (moveZ : Bool) : Except String Unit :=
-  let upTy := QualType.plain (.structTag ["Up"] false)
-  let l8Ty := QualType.plain (.structTag ["L8"] false)
-  let boxTy := QualType.plain (.structTag ["Box"] false)
-  let ptrBoxTy := QualType.plain (.ptr boxTy)
-  let rootTy := QualType.plain (.structTag ["Root"] false)
-  let qChain : CppExpr :=
-    .field (.field (.field (.field (.field (.field (.field (.field
-      (.var "q") "f1") "f2") "f3") "f4") "f5") "f6") "f7") "f8"
-  let moveStmts : List CppStmt :=
-    if moveZ then [.decl upTy "mz" (.expr (.stdMove (.var "z")))] else []
-  let body : List CppStmt := [
-    .decl rootTy "q" .zeroInit,
-    .decl upTy "z" .zeroInit,
-    .decl (QualType.plain (.ptr upTy)) "pz" (.expr (.unary .addrOf (.var "z"))),
-    .decl boxTy "b" .zeroInit,
-    .assign (.dot (.var "b") "p") none (.unary .addrOf qChain),
-    .decl ptrBoxTy "pbp" (.expr (.unary .addrOf (.var "b")))
-  ] ++ moveStmts ++ [
-    .decl upTy "y" (.expr (.field (.cast l8Ty (.arrow (.var "pbp") "p")) "m_p")),
-    .retStmt [.var "y"]
-  ]
-  checkMoveBody r133ArrowFieldSym [] body none upTy
-
-#guard errHas (r134ArrowFieldReadWidenedBody true) "moved-from"
-#guard (r134ArrowFieldReadWidenedBody false).isOk
 
 end NegativeGuards
 

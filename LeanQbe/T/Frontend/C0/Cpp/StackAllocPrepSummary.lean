@@ -734,24 +734,8 @@ private def markCtorArgsImplicitAddr (sym : SymbolTable) (acc0 : Std.HashSet Str
       | none => markCallArgsImplicitAddr acc0 none args
     | _ => acc0
 
-private def qualTyIsPlainScalarAddr (qt : QualType) : Bool :=
-  !qt.isAnyRef &&
-  match qt.ty with
-  | .void | .bool | .int _ _ | .f64 | .enumTag _ => true
-  | _ => false
-
-private def methodCannotLeakThisAddr (sym : SymbolTable) (meth : String) : Bool :=
-  let realM := stripVDispTag meth
-  if realM.startsWith "bssl_UniquePtr_" || realM.startsWith "bssl_Array_" then true
-  else match sym.fnByMangled.get? meth <|> sym.fnByMangled.get? realM with
-    | some fi =>
-      let userParams := if fi.hasThisParam then fi.params.drop 1 else fi.params
-      qualTyIsPlainScalarAddr fi.retTy && userParams.all (fun p => qualTyIsPlainScalarAddr p.ty)
-    | none => false
-
 private partial def collectImplicitAddrTakenExpr (sym : SymbolTable)
-    (arrLocals : Std.HashSet String) (skipPureScalarMethods : Bool)
-    (acc : Std.HashSet String) (e : CppExpr) :
+    (arrLocals : Std.HashSet String) (acc : Std.HashSet String) (e : CppExpr) :
     Std.HashSet String :=
   match e with
   | .sizeofExpr _ => acc
@@ -767,9 +751,7 @@ private partial def collectImplicitAddrTakenExpr (sym : SymbolTable)
       | .spanMake _ p _ =>
         (sumRootVarsOfLValExpr p).foldl Std.HashSet.insert acc
       | .methodCall obj meth args =>
-        let a1 :=
-          if skipPureScalarMethods && methodCannotLeakThisAddr sym meth then acc
-          else (sumRootVarsOfLValExpr obj).foldl Std.HashSet.insert acc
+        let a1 := (sumRootVarsOfLValExpr obj).foldl Std.HashSet.insert acc
         markCallArgsImplicitAddr a1 (resolveMethodParamsForAddr? sym meth) args
       | .arrowMethodCall _ meth args =>
         markCallArgsImplicitAddr acc (resolveMethodParamsForAddr? sym meth) args
@@ -786,16 +768,14 @@ private partial def collectImplicitAddrTakenExpr (sym : SymbolTable)
           markCallArgsImplicitAddr acc none args
         else acc
       | _ => acc
-    AstMap.foldExprChildren (collectImplicitAddrTakenExpr sym arrLocals skipPureScalarMethods)
-      acc1 e
+    AstMap.foldExprChildren (collectImplicitAddrTakenExpr sym arrLocals) acc1 e
 
 private def collectImplicitAddrTakenLVal (sym : SymbolTable) (arrLocals : Std.HashSet String)
-    (skipPureScalarMethods : Bool) (acc : Std.HashSet String) (lv : CppLVal) :
-    Std.HashSet String :=
-  AstMap.foldLValExprs (collectImplicitAddrTakenExpr sym arrLocals skipPureScalarMethods) acc lv
+    (acc : Std.HashSet String) (lv : CppLVal) : Std.HashSet String :=
+  AstMap.foldLValExprs (collectImplicitAddrTakenExpr sym arrLocals) acc lv
 
 private partial def collectImplicitAddrTakenStmt (sym : SymbolTable)
-    (arrLocals : Std.HashSet String) (retIsRef skipPureScalarMethods : Bool)
+    (arrLocals : Std.HashSet String) (retIsRef : Bool)
     (acc : Std.HashSet String) (s : CppStmt) : Std.HashSet String :=
   let acc1 := match s with
     | .decl ty _ (.expr e) | .autoDecl ty _ e =>
@@ -811,21 +791,19 @@ private partial def collectImplicitAddrTakenStmt (sym : SymbolTable)
         vals.foldl (fun a v => (sumRootVarsOfLValExpr v).foldl Std.HashSet.insert a) acc
       else acc
     | _ => acc
-  AstMap.foldStmtChildren (collectImplicitAddrTakenExpr sym arrLocals skipPureScalarMethods)
-    (collectImplicitAddrTakenLVal sym arrLocals skipPureScalarMethods)
-    (collectImplicitAddrTakenStmt sym arrLocals retIsRef skipPureScalarMethods) acc1 s
+  AstMap.foldStmtChildren (collectImplicitAddrTakenExpr sym arrLocals)
+    (collectImplicitAddrTakenLVal sym arrLocals)
+    (collectImplicitAddrTakenStmt sym arrLocals retIsRef) acc1 s
 
 /-- Collect all local variables whose address is explicitly (`&x`) or implicitly taken
 (via ref binding, non-static method `this`, ref/fnRef call arguments, array decay, `spanMake`,
-`__cpp_placement_move`, or ref return). Shared by `StackAllocPrepSummary`, `StackAllocPrep`, and
-`MoveSemCheck`. -/
+`__cpp_placement_move`, or ref return). Shared by `StackAllocPrepSummary` and `StackAllocPrep`. -/
 public def collectBodyImplicitAddrTaken (sym : SymbolTable) (retIsRef : Bool)
-    (inits : List MemberInit) (body : List CppStmt) (skipPureScalarMethods : Bool := false) :
-    Std.HashSet String :=
+    (inits : List MemberInit) (body : List CppStmt) : Std.HashSet String :=
   let arrLocals := body.foldl collectBodyArrayLocalsStmt {}
   let acc0 := inits.foldl (fun a mi =>
-    mi.args.foldl (collectImplicitAddrTakenExpr sym arrLocals skipPureScalarMethods) a) {}
-  body.foldl (collectImplicitAddrTakenStmt sym arrLocals retIsRef skipPureScalarMethods) acc0
+    mi.args.foldl (collectImplicitAddrTakenExpr sym arrLocals) a) {}
+  body.foldl (collectImplicitAddrTakenStmt sym arrLocals retIsRef) acc0
 
 private partial def unwrapSumTypedef (sym : SymbolTable) (qt : QualType)
     (fuel : Nat := 8) : QualType :=

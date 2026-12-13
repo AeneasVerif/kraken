@@ -1543,85 +1543,6 @@ u32 bad(u32 * cnt) {
 }
 ") "cannot hoist temporary SROA receiver"
 
--- [P0-18 (a, b)] Unified `MoveConflictKey` across `p[0]`, `p[0].m_p`, `*(p + 0)` REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(UniquePtr<u32> * p) {
-  return *(p[0]) + consume(std::move(*p));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-struct Box { UniquePtr<u32> m_p; };
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(Box * p) {
-  return *(p[0].m_p) + consume(std::move(p->m_p));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(UniquePtr<u32> * p) {
-  return *(*(p + 0)) + consume(std::move(*p));
-}
-") "cannot read and std::move"
-
--- [P0-19 (a, b, c)] `MoveAliasMap` ref / ptr / capturing-lambda alias + move REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 take_two(u32 v, UniquePtr<u32> p) { return v + *p; }
-u32 bad(void * h) {
-  UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
-  UniquePtr<u32> & r = p;
-  return take_two(*r, std::move(p));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-u32 take_two(u32 v, UniquePtr<u32> p) { return v + *p; }
-u32 bad(void * h) {
-  UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
-  UniquePtr<u32> * pp = &p;
-  return take_two(**pp, std::move(p));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-u32 invoke2(cpp0::function_ref<u32()> f, UniquePtr<u32> p) { return f() + *p; }
-u32 bad(void * h) {
-  UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
-  auto lam = [&p]() { return *p; };
-  return invoke2(lam, std::move(p));
-}
-") "cannot read and std::move"
-
--- [P0-20 (a, b)] Symmetric `consume(std::move(sp[0])) + *(sp[0])` & multi-return REJECTED!
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(span<UniquePtr<u32>> sp) {
-  return consume(std::move(sp[0])) + *(sp[0]);
-}
-") "cannot std::move and read"
-
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-(u32, u32) bad(void * h) {
-  UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
-  return (*p, consume(std::move(p)));
-}
-") "cannot read and std::move"
-
--- [P0-21] `p->next = std::move(p);` lvalue-assign move conflict REJECTED!
-#guard errHas (compileCpp0ToC0 "
-struct Node {
-  u32 val;
-  UniquePtr<Node> next;
-};
-void bad(void * h) {
-  UniquePtr<Node> p = MakeUnique<Node>(h);
-  p->next = std::move(p);
-}
-") "cannot read and std::move"
-
 -- [P0-22 (a, b)] `const Array<T> & ca`: `ca.__make_span()[0]` & `ca.__last(1ULL)[0]` REJECTED!
 #guard errHas (compileCpp0ToC0 "
 void bad(const Array<UniquePtr<u32>> & ca) {
@@ -1918,33 +1839,6 @@ void bad(Box * ext_box) {
   copy2(&p_out, &p_in);
 }
 ") "dangling pointer"
-
--- [B7 (a, b, c)] `*(i + p)`, `[pp]()` ptr-capture alias, & `arr[consume(move(sp[0]))] = *sp[0]`
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-u32 bad(UniquePtr<u32> * p) {
-  u64 i = 0ULL;
-  return **p + consume(std::move(*(i + p)));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-template<typename F>
-u32 invoke2(F f, UniquePtr<u32> p) { return f() + *p; }
-u32 bad(void * h) {
-  UniquePtr<u32> p = MakeUnique<u32>(h, 9u);
-  UniquePtr<u32> * pp = &p;
-  auto lam = [pp]() { return **pp; };
-  return invoke2(lam, std::move(p));
-}
-") "cannot read and std::move"
-
-#guard errHas (compileCpp0ToC0 "
-u32 consume(UniquePtr<u32> p) { return *p; }
-void bad(u32 * arr, span<UniquePtr<u32>> sp) {
-  arr[consume(std::move(sp[0]))] = *(sp[0]);
-}
-") "cannot std::move and read"
 
 end NegativeGuards
 

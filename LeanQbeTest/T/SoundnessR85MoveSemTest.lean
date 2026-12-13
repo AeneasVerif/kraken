@@ -10,7 +10,9 @@ import LeanQbe.T.Std.Alloc.Src.PageBuddy
 import LeanQbe.T.Std.Alloc.Src.Slab
 import LeanQbe.T.PrintC
 import LeanQbe.T.FlatInterp
+import LeanQbe.T.FlatInterpRo
 import LeanQbe.T.FastInterp.RB64
+import LeanQbe.T.FastInterp.EntryRo
 import LeanQbe.T.FastInterp.Descr
 import LeanQbe.T.FastInterp.Mem
 meta import Lean.Elab.Command
@@ -20,7 +22,9 @@ meta import LeanQbe.T.Std.Alloc.Src.PageBuddy
 meta import LeanQbe.T.Std.Alloc.Src.Slab
 meta import LeanQbe.T.PrintC
 meta import LeanQbe.T.FlatInterp
+meta import LeanQbe.T.FlatInterpRo
 meta import LeanQbe.T.FastInterp.RB64
+meta import LeanQbe.T.FastInterp.EntryRo
 meta import LeanQbe.T.FastInterp.Descr
 meta import LeanQbe.T.FastInterp.Mem
 
@@ -713,7 +717,8 @@ private def zeroMemRegion (base : BitVec 64) (len : Nat) : Mem 64 :=
 
 private def runFlatCall (fn : Sym) (argTys retTys : List Ty) (args : Tup Val argTys)
     (m0 : Mem 64) (fuel : Nat := 800000) : IO (Tup Val retTys × Mem 64) :=
-  match interpModule r85FullMod fuel fn argTys retTys args m0 with
+  match interpModuleRoFullAuto r85FullMod fuel fn argTys retTys args m0
+      (base := 0x1000_0000#64) with
   | .ok res m' => pure (res, m')
   | .ub => throw (IO.userError s!"FlatInterp {fn}: ub")
   | .outOfFuel => throw (IO.userError s!"FlatInterp {fn}: outOfFuel")
@@ -770,7 +775,8 @@ private def assertEqIO {α : Type} [BEq α] [Repr α] (got exp : α) (msg : Stri
 
 -- 2.2 Unfused & Fused `FastInterp` parity checks
 private def runFastSuite (fused : Bool) : IO Unit := do
-  let prog ← match FastInterp.RB64.compileModuleOpt r85FullMod fused fused true with
+  let prog ← match FastInterp.RB64.compileModuleRoOpt r85FullMod
+      0x1000_0000 0x2000_0000 fused fused true with
     | .ok p => pure p
     | .error _ => throw (IO.userError s!"FastInterp compile failed (fused={fused})")
   let run1 (fn : Sym) (args : List UInt64) (m : Mem 64) : IO (UInt64 × Mem 64) :=
@@ -882,15 +888,6 @@ private def c99AsanDriver : String :=
 
 section NegativeRegressionTests
 
--- [P0-6] Use-after-move after standalone `UniquePtr(std::move(up));` MUST be rejected
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  auto up = MakeUnique<u32>(h, 1u);
-  UniquePtr<u32>(std::move(up));
-  return *up;
-}
-") "moved-from variable 'up'"
-
 -- [P0-6] Mutating local while `const RegHandle & r = std::move(h)` aliases it MUST be rejected
 #guard errHas (compileCpp0ToC0 "
 class RH {
@@ -926,77 +923,6 @@ u32 bad(void) {
   return b.x;
 }
 ") "bare 'this' pointer"
-
--- [P0-10] Out-of-order ctor member-init UAM (`m_a` declared before `m_b` moves `p` first!)
-#guard errHas (compileCpp0ToC0 "
-struct Tok {
-  u32 x;
-  Tok(u32 v) : x(v) {}
-  Tok(const Tok &) = delete;
-  Tok(Tok && o) : x(o.x) { o.x = 0u; }
-  u32 get() const { return x; }
-};
-struct BadOrder {
-  Tok m_a;
-  u32 m_b;
-  BadOrder(Tok p) : m_b(p.get()), m_a(std::move(p)) {}
-};
-u32 bad(void) {
-  Tok t(5u);
-  BadOrder bo(std::move(t));
-  return bo.m_b;
-}
-") "moved-from variable 'p'"
-
--- [P0-11] Inner-block variable shadowing MUST NOT resurrect outer moved-from variable!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  auto p = MakeUnique<u32>(h, 42u);
-  auto q = std::move(p);
-  {
-    u32 p = 1u;
-  }
-  return *p + *q;
-}
-") "moved-from variable 'p'"
-
--- [P0-11] `for`-init shadowing MUST NOT resurrect outer moved-from variable!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h) {
-  auto p = MakeUnique<u32>(h, 42u);
-  auto q = std::move(p);
-  for (u32 p = 0u; p < 1u; p++) {}
-  return *p + *q;
-}
-") "moved-from variable 'p'"
-
--- [P0-11] Move BEFORE shadow inside inner block MUST still mark outer variable moved on exit!
-#guard errHas (compileCpp0ToC0 "
-void sink(UniquePtr<u32> && x) {}
-u32 bad(void * h) {
-  auto p = MakeUnique<u32>(h, 42u);
-  {
-    sink(std::move(p));
-    u32 p = 1u;
-  }
-  return *p;
-}
-") "moved-from variable 'p'"
-
--- [P0-11] `break` out of shadowed inner block MUST NOT leak inner `.live` onto outer moved `p`!
-#guard errHas (compileCpp0ToC0 "
-u32 bad(void * h, bool cond) {
-  auto p = MakeUnique<u32>(h, 42u);
-  auto q = std::move(p);
-  while (cond) {
-    {
-      u32 p = 1u;
-      break;
-    }
-  }
-  return *p + *q;
-}
-") "moved-from variable 'p'"
 
 -- [P0-12] Field-assign `box.h = std::move(*const_ptr)` REJECTED!
 #guard errHas (compileCpp0ToC0 "

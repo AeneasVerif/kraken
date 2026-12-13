@@ -1163,22 +1163,22 @@ void bad(u32 * p) {
 }
 ")) "move-only"
 
--- 6.7 M4c #1: use-after-move on std::move(opt) & std::move(opt).value() REJECTED
-#guard errHas (compileCpp0ToC0 (rcPreamble ++ "
-u32 bad(u32 * p) {
+-- 6.7 M4c #1: ISO C++ post-move `has_value()` inspection on std::move(opt) & std::move(opt).value()
+#guard (compileCpp0ToC0 (rcPreamble ++ "
+u32 ok_post_move_rc(u32 * p) {
   optional<Rc> o1 = optional<Rc>::some(Rc(p));
   auto o2 = std::move(o1);
   return o1.has_value() ? 1u : 0u;
 }
-")) "moved-from"
+")).isOk
 
-#guard errHas (compileCpp0ToC0 (rcPreamble ++ "
-u32 bad(u32 * p) {
+#guard (compileCpp0ToC0 (rcPreamble ++ "
+u32 ok_post_move_uh(u32 * p) {
   optional<Uh> o1 = optional<Uh>::some(Uh(p));
   Uh h = std::move(o1).value();
   return o1.has_value() ? 1u : 0u;
 }
-")) "moved-from"
+")).isOk
 
 -- 6.8 M4c #2: value slicing, unrelated using ctor, private inheritance REJECTED
 #guard errHas (compileCpp0ToC0 (rcPreamble ++ "
