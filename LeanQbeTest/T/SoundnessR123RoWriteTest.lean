@@ -1218,6 +1218,222 @@ private def r129PosSiblingSrc : String := "
       (uint64_t)(*(in.q));
   }"
 
+private def r130NegCases : List (String × Bool) := [
+  ("R130 P0-1a union bitfield store -> sibling ptr write", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint64_t a : 64; uint64_t pad1; uint64_t pad2; };
+    struct Plain { uint32_t * ptr; uint64_t pad1; uint64_t pad2; };
+    union U { struct BF bf; struct Plain pl; };
+    uint32_t bad(void) {
+      union U u = { 0 };
+      u.bf.a = (uint64_t)kArr;
+      *(u.pl.ptr) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P0-1b pointer-cast bitfield store -> struct ptr write", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint64_t a : 64; uint64_t pad; };
+    struct Plain { uint32_t * ptr; uint64_t pad; };
+    uint32_t bad(void) {
+      struct Plain p = { 0 };
+      struct BF * bp = (struct BF *)&p;
+      bp->a = (uint64_t)kArr;
+      *(p.ptr) = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P0-2a uint64_t *pp -> write_inner_u64", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * p; };
+    struct Outer { struct Inner in; uint64_t pad; };
+    static void write_inner_u64(uint64_t ip) {
+      struct Inner * p = (struct Inner *)ip;
+      *(p->p) = 99u;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      struct Outer o = { 0 };
+      o.in.ok = &loc;
+      o.in.p = (uint32_t *)kArr;
+      uint64_t addr = (uint64_t)&o;
+      uint64_t * pp = &addr;
+      write_inner_u64(*pp);
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P0-2b if-join memPtrTargets -> write_inner_u64", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * p; };
+    struct Outer { struct Inner in; uint64_t pad; };
+    static void write_inner_u64(uint64_t ip) {
+      struct Inner * p = (struct Inner *)ip;
+      *(p->p) = 99u;
+    }
+    uint32_t bad(uint32_t cond) {
+      uint32_t loc = 0u;
+      struct Outer o1 = { 0 };
+      o1.in.ok = &loc;
+      o1.in.p = (uint32_t *)kArr;
+      struct Outer o2 = { 0 };
+      o2.in.ok = &loc;
+      o2.in.p = &loc;
+      uint64_t addr = 0ULL;
+      if (cond != 0u) { addr = (uint64_t)&o1; } else { addr = (uint64_t)&o2; }
+      write_inner_u64(addr);
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P0-3a void* derefOutParamFields non-zero slot offset", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * ro; };
+    struct Outer { struct Inner in; uint64_t pad; };
+    struct S { uint64_t pad; uint32_t ** pp; };
+    static void copy_out(struct S * dst, uint64_t src) {
+      struct Inner * ip = (struct Inner *)src;
+      *(dst->pp) = ip->ro;
+    }
+    union FpPun { void (*fn_s)(struct S *, uint64_t); void (*fn_v)(void *, uint64_t); };
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      uint32_t * slot = &loc;
+      struct Outer o = { 0 };
+      o.in.ok = &loc; o.in.ro = (uint32_t *)kArr;
+      struct S s = { 0 };
+      s.pp = &slot;
+      union FpPun u = { 0 };
+      u.fn_s = copy_out;
+      u.fn_v((void *)&s, (uint64_t)&o);
+      *slot = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P0-3b void* both src and dst non-zero offsets", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Inner { uint32_t * ok; uint32_t * ro; };
+    struct S { uint64_t pad; uint32_t ** pp; };
+    static void copy_out2(struct S * dst, struct Inner * src) {
+      *(dst->pp) = src->ro;
+    }
+    union FpPun2 {
+      void (*fn_s)(struct S *, struct Inner *);
+      void (*fn_v)(void *, void *);
+    };
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      uint32_t * slot = &loc;
+      struct Inner in = { 0 };
+      in.ok = &loc; in.ro = (uint32_t *)kArr;
+      struct S s = { 0 };
+      s.pp = &slot;
+      union FpPun2 u = { 0 };
+      u.fn_s = copy_out2;
+      u.fn_v((void *)&s, (void *)&in);
+      *slot = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P1 <64-bit split field read after whole-struct taint", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Split { uint32_t lo; uint32_t hi; };
+    static void fill_split_pun(void * vp, uint64_t addr) {
+      struct Split * sp = (struct Split *)vp;
+      sp->lo = (uint32_t)(addr & 0xFFFFFFFFULL);
+      sp->hi = (uint32_t)(addr >> 32);
+    }
+    uint32_t bad(void) {
+      struct Split s = { 0 };
+      fill_split_pun((void *)&s, (uint64_t)kArr);
+      uint64_t re = (uint64_t)s.lo | ((uint64_t)s.hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P1b <64-bit bitfield punning via arrow/deref", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct BF { uint32_t a : 32; uint32_t b : 32; };
+    struct Split { uint32_t lo; uint32_t hi; };
+    uint32_t bad(void) {
+      struct BF s = { 0 };
+      uint64_t addr = (uint64_t)kArr;
+      s.a = (uint32_t)(addr & 0xFFFFFFFFULL);
+      s.b = (uint32_t)(addr >> 32);
+      uint32_t lo = ((struct Split *)&s)->lo;
+      uint32_t hi = *(uint32_t *)((uint64_t)&s + 4ULL);
+      uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+      *(uint32_t *)re = 99u;
+      return kArr[0];
+    }" "read-only"),
+  ("R130 P2 derefOutParamFields 1-seg srcSegs under FpPun", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * ok; uint32_t * p; };
+    struct Other { uint32_t * p; uint32_t * ok; };
+    struct S { uint64_t pad; uint32_t ** pp; };
+    static void store_box_p(struct S * dst, struct Box b) { *(dst->pp) = b.p; }
+    union FpPun {
+      void (*fn_b)(struct S *, struct Box);
+      void (*fn_v)(void *, struct Other);
+    };
+    uint32_t bad(void) {
+      uint32_t loc = 0u;
+      uint32_t * slot = &loc;
+      struct Box bx = { 0 };
+      bx.ok = &loc; bx.p = (uint32_t *)kArr;
+      struct S s = { 0 };
+      s.pp = &slot;
+      union FpPun u = { 0 };
+      u.fn_b = store_box_p;
+      struct Other * op = (struct Other *)&bx;
+      u.fn_v((void *)&s, *op);
+      *slot = 99u;
+      return kArr[0];
+    }" "read-only")
+]
+
+private def r130PosSiblingSrc : String := "
+  #include <stdint.h>
+  static const uint32_t kArr[2] = { 10u, 20u };
+  struct BF { uint64_t a : 64; uint64_t pad1; uint64_t pad2; };
+  struct Plain { uint32_t * ptr; uint64_t pad1; uint64_t pad2; };
+  union U { struct BF bf; struct Plain pl; };
+  struct Inner { uint32_t * ok; uint32_t * ro; };
+  struct Outer { struct Inner in; uint64_t pad; };
+  struct S { uint64_t pad; uint32_t ** pp; };
+  static void write_inner_u64(uint64_t ip) {
+    struct Inner * p = (struct Inner *)ip;
+    *(p->ok) = 22u;
+  }
+  static void copy_out_ok(struct S * dst, uint64_t src) {
+    struct Inner * ip = (struct Inner *)src;
+    *(dst->pp) = ip->ok;
+  }
+  union FpPun { void (*fn_s)(struct S *, uint64_t); void (*fn_v)(void *, uint64_t); };
+  uint64_t test_r130_pos_sibling(uint64_t x) {
+    uint32_t loc1 = (uint32_t)x;
+    union U u = { 0 };
+    u.bf.a = (uint64_t)&loc1;
+    *(u.pl.ptr) = 11u;
+    uint32_t loc2 = 0u;
+    struct Outer o = { 0 };
+    o.in.ok = &loc2; o.in.ro = &loc2;
+    uint64_t addr = (uint64_t)&o;
+    uint64_t * pp = &addr;
+    write_inner_u64(*pp);
+    uint32_t loc3 = 0u;
+    uint32_t * slot = &loc1;
+    struct Inner in3 = { 0 };
+    in3.ok = &loc3; in3.ro = &loc3;
+    struct S s = { 0 };
+    s.pp = &slot;
+    union FpPun fp = { 0 };
+    fp.fn_s = copy_out_ok;
+    fp.fn_v((void *)&s, (uint64_t)&in3);
+    *slot = 33u;
+    return (uint64_t)loc1 + (uint64_t)loc2 + (uint64_t)loc3 + (uint64_t)(kArr[0]);
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -1231,6 +1447,9 @@ private def r129PosSiblingSrc : String := "
   for (lbl, ok) in r129NegCases do
     if !ok then
       throw <| IO.userError s!"R129 expected rejection failed: {lbl}"
+  for (lbl, ok) in r130NegCases do
+    if !ok then
+      throw <| IO.userError s!"R130 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -1266,6 +1485,13 @@ private def r129PosSiblingSrc : String := "
       throw <| IO.userError s!"R129 positive sibling mismatch: got {r}, expected 108"
   | .error e =>
     throw <| IO.userError s!"R129 positive sibling failed: {e}"
+  match runC0Flat1 r130PosSiblingSrc "test_r130_pos_sibling" 7#64 with
+  | .ok r =>
+    -- loc1 = 11, loc2 = 22, loc3 = 33, *(in3.ro) = 10 => 76
+    if r != 76#64 then
+      throw <| IO.userError s!"R130 positive sibling mismatch: got {r}, expected 76"
+  | .error e =>
+    throw <| IO.userError s!"R130 positive sibling failed: {e}"
 
 end
 
