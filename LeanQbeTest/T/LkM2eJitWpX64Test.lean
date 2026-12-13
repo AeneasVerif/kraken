@@ -146,25 +146,21 @@ meta def checkAllX64Instrs (text : ByteArray) : Nat → Nat → Except String Un
           else
             checkAllX64Instrs text fuel (off + dec.len)
 
-meta def runStepBLoop (img : CodeImage) (baseAddr ra : Int64) (seed : UInt64)
-    (steps tailZeroSteps : Nat) (tzLo tzHi : Nat) :
-    Nat → MachineState → Except String (Nat × Nat × MachineState)
+meta def runStepBLoop (img : CodeImage) (baseAddr ra : Int64) (seed : UInt64) (steps : Nat) :
+    Nat → MachineState → Except String (Nat × MachineState)
   | 0, st => .error s!"stepB out of fuel at pc={st.pc}"
   | n + 1, st =>
-    if st.pc == ra then .ok (steps, tailZeroSteps, st)
+    if st.pc == ra then .ok (steps, st)
     else do
-      let off := st.pc.toUInt64.toNat - baseAddr.toUInt64.toNat
-      let inTz := tzLo ≤ off && off < tzHi
       let st' ← (stepB img baseAddr st .done).run seed
-      runStepBLoop img baseAddr ra seed (steps + 1)
-        (if inTz then tailZeroSteps + 1 else tailZeroSteps) tzLo tzHi n st'
+      runStepBLoop img baseAddr ra seed (steps + 1) n st'
 
 /-- Execute Mode-V (`JitWpX64`) bytes via host-free `stepB`, verifying XED decode + `dirClean`,
 dirty `0xAA` tail-zeroing, and full SysV AMD64 callee-saved canaries (`RBX, RBP, R12..R15, RSP`).
-Returns `(bytes, totalSteps, execSteps, tailZeroSteps, rc, out)`. -/
+Returns `(bytes, steps, rc, out)`. -/
 meta def execWpStepB (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
     (dirtyFill : UInt8 := 0xAA) (maxSteps : Nat := 10000) :
-    Except String (Nat × Nat × Nat × Nat × Nat × Nat) := do
+    Except String (Nat × Nat × Nat × Nat) := do
   let img ← jitWpCompileMod m
   if img.text.size != wpTotalX64Bytes m then
     throw s!"image size {img.text.size} != wpTotalX64Bytes {wpTotalX64Bytes m}"
@@ -198,8 +194,7 @@ meta def execWpStepB (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
       r15 := 0x1515151515151515
       rsp := UInt64.ofBitVec sp0 }
   let st0 : MachineState := ⟨{ regs := regs0, dmem := dmem5 }, baseAddr⟩
-  let (steps, tzSteps, stEnd) ← runStepBLoop img baseAddr ra 0x9e3779b97f4a7c15
-    0 0 wpZeroSetupOff wpAbiInitOff maxSteps st0
+  let (steps, stEnd) ← runStepBLoop img baseAddr ra 0x9e3779b97f4a7c15 0 maxSteps st0
   if stEnd.data.regs.get64 .rsp != sp0 + 8#64 then
     throw s!"RSP not restored! got {stEnd.data.regs.get64 .rsp}, expected {sp0 + 8#64}"
   for r in [Reg64.rbx, .rbp, .r12, .r13, .r14, .r15] do
@@ -207,13 +202,13 @@ meta def execWpStepB (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
       throw s!"callee-saved register {repr r} clobbered!"
   let arenaBs ← match stEnd.data.dmem.loadBytes arenaBase arenaLen with
     | some bs => pure bs | none => throw "failed to read arena"
-  pure (img.text.size, steps, steps - tzSteps, tzSteps, (stEnd.data.regs.get64 .rax).toNat,
+  pure (img.text.size, steps, (stEnd.data.regs.get64 .rax).toNat,
     JitCommon.encodeBytesU8 ((arenaBs.drop inBs.length).take m.outLen))
 
-/-- Execute Mode-S (`JitX64`) bytes via `stepB` solely to measure Mode-S vs Mode-V overhead.
-Note: `JitX64` assumes caller-zeroed arenas (`0` tail-zeroing steps) and has no fuel loop. -/
-meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat) :
-    Except String (Nat × Nat) := do
+/-- Execute Mode-S (`JitX64`, post-`C-ACCEL-5b` with runtime fuel in `R9` and dirty `0xAA`
+arena tail-zeroing) via `stepB` for apples-to-apples Mode-V vs Mode-S benchmarking. -/
+meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
+    (fuel : Nat := 2000) (dirtyFill : UInt8 := 0xAA) : Except String (Nat × Nat) := do
   let m := sfiWrap p
   let img ← JitX64.jitCompileMod p
   let baseAddr : Int64 := Int64.ofNat 0x10000000
@@ -227,7 +222,7 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat) :
   let dmem0 := writeMemBytes ∅ (sp0 - BitVec.ofNat 64 stkBound) (List.replicate stkBound 0)
   let dmem1 := writeMemBytes dmem0 sp0 (Int.toBytes 8 ra.toBitVec.toInt)
   let dmem2 := writeMemBytes dmem1 inPtr inBs
-  let dmem3 := writeMemBytes dmem2 arenaBase (List.replicate arenaLen 0)
+  let dmem3 := writeMemBytes dmem2 arenaBase (List.replicate arenaLen dirtyFill)
   let dmem4 := writeMemBytes dmem3 frameBase (List.replicate (JitX64.jitFrameBufBytes m.maxDepth) 0)
   let regs0 : Reg64s :=
     { rdi := UInt64.ofBitVec inPtr
@@ -235,9 +230,9 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat) :
       rdx := UInt64.ofBitVec arenaBase
       rcx := UInt64.ofNat arenaLen
       r8 := UInt64.ofBitVec frameBase
-      r9 := UInt64.ofNat m.outLen
+      r9 := UInt64.ofNat fuel
       rsp := UInt64.ofBitVec sp0 }
-  let (steps, _, _) ← runStepBLoop img baseAddr ra 0x9e3779b97f4a7c15 0 0 0 0 10000
+  let (steps, _) ← runStepBLoop img baseAddr ra 0x9e3779b97f4a7c15 0 10000
     ⟨{ regs := regs0, dmem := dmem4 }, baseAddr⟩
   pure (img.text.size, steps)
 
@@ -248,23 +243,25 @@ meta def execModeSStepB (p : FlatMod0) (inBs : List UInt8) (scrLen : Nat) :
     if !ops.contains op then
       throwError "progAll30Ops missing opcode {op}!"
   match execWpStepB progCopyXor sampleInBs 8, execModeSStepB progCopyXor sampleInBs 8 with
-  | .ok (wpB, wpTot, wpExec, wpTz, rc, out), .ok (sfiB, sfiSteps) =>
+  | .ok (wpBytes, wpSteps, rc, out), .ok (sfiBytes, sfiSteps) =>
     if rc != 4 || out != sampleOutBuf then
       throwError "progCopyXor mismatch: rc={rc} out={out} expected=(4, {sampleOutBuf})"
-    IO.println (s!"[JitWpX64] progCopyXor: Mode-V={wpB}B ({wpTot} total / {wpExec} exec + " ++
-      s!"{wpTz} dirty-tail-zero steps) vs Mode-S={sfiB}B ({sfiSteps} steps, pre-zeroed)")
-    if !(wpB < sfiB && wpTot < sfiSteps && wpExec < sfiSteps) then
-      throwError "Mode-V did not beat Mode-S on progCopyXor!"
+    IO.println (s!"[JitWpX64] progCopyXor: Mode-V={wpBytes}B ({wpSteps} steps) " ++
+      s!"vs Mode-S={sfiBytes}B ({sfiSteps} steps)")
+    if !(wpBytes < sfiBytes && wpSteps < sfiSteps) then
+      throwError (m!"Mode-V did not beat Mode-S on progCopyXor: " ++
+        m!"({wpBytes}B, {wpSteps}) vs ({sfiBytes}B, {sfiSteps})")
   | .error e, _ => throwError "Mode-V progCopyXor failed: {e}"
   | _, .error e => throwError "Mode-S progCopyXor failed: {e}"
   match execWpStepB progAll30Ops all30InBs 16, execModeSStepB progAll30Ops all30InBs 16 with
-  | .ok (wpB, wpTot, wpExec, wpTz, rc, out), .ok (sfiB, sfiSteps) =>
+  | .ok (wpBytes, wpSteps, rc, out), .ok (sfiBytes, sfiSteps) =>
     if rc != all30ExpectedRc || out != all30ExpectedOut then
       throwError "progAll30Ops mismatch: rc={rc} out={out}"
-    IO.println (s!"[JitWpX64] progAll30Ops: Mode-V={wpB}B ({wpTot} total / {wpExec} exec + " ++
-      s!"{wpTz} dirty-tail-zero steps) vs Mode-S={sfiB}B ({sfiSteps} steps, pre-zeroed)")
-    if !(wpB < sfiB && wpExec < sfiSteps) then
-      throwError "Mode-V did not beat Mode-S on progAll30Ops (size or exec steps)!"
+    IO.println (s!"[JitWpX64] progAll30Ops: Mode-V={wpBytes}B ({wpSteps} steps) " ++
+      s!"vs Mode-S={sfiBytes}B ({sfiSteps} steps)")
+    if !(wpBytes < sfiBytes && wpSteps < sfiSteps) then
+      throwError (m!"Mode-V did not beat Mode-S on progAll30Ops: " ++
+        m!"({wpBytes}B, {wpSteps}) vs ({sfiBytes}B, {sfiSteps})")
   | .error e, _ => throwError "Mode-V progAll30Ops failed: {e}"
   | _, .error e => throwError "Mode-S progAll30Ops failed: {e}"
 

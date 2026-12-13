@@ -992,7 +992,9 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       lowerWpMod_at_instr hf hi (by rw [hlow]; exact atByteOff_tail (atByteOff_tail atByteOff_head))
     exact sim_wp_binOp_alu4 hctx hinv hf hi hlow hdst hs1 hs2 fun ms2 hpc2 hrax hrcx => by
       have hs := wp_step_imulReg64 hctx hat2 hpc2
-      rwa [hrax, hrcx, bv64_mul_eq] at hs
+      have hmul := bv64_mul_eq (nthNat st.regs src1) (nthNat st.regs src2)
+      rw [BitVec.add_zero] at hmul
+      rwa [hrax, hrcx, hmul] at hs
   · exact sim_wp_binOp_udiv hctx hinv hf hi hdst hs1 hs2
   · exact sim_wp_binOp_umod hctx hinv hf hi hdst hs1 hs2
   · have hlow : lowerWpInstrAt ctx.m st.fnIdx cur ⟨8, dst, src1, src2, imm⟩ =
