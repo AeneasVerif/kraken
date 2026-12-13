@@ -345,6 +345,20 @@ u32 test_r118_p01_pos(u64 c1, u64 c2, u64 c3) {
   return mp->b.v + pb.p->v + su.v;
 }
 
+// [R119-P0 / P1] Positive ref-to-pointer field binding & unrelated move
+u32 test_r119_p01_pos(void) {
+  MovBox109 live(10u), dead(20u), tgt(30u);
+  PtrBox109 box;
+  box.p = &live;
+  MovBox109 * & rp = box.p;
+  MovBox109 mv = std::move(dead);
+  PtrBox109 box2;
+  box2.p = &tgt;
+  MovBox109 * & rp2 = box2.p;
+  MovBox109 mv2 = std::move(*rp2);
+  return rp->v + mv.v + mv2.v + live.v;
+}
+
 u32 test_r109_stack_parity(u64 i) {
   return test_r109_p01_pos(i != 0ULL) + test_r109_p02_pos(i) + test_r109_p04_pos();
 }
@@ -1930,6 +1944,219 @@ u32 bad(bool c0, bool c1, bool c2, bool c3) {
   return fb.fr() + mv.v;
 }
 ") "moved-from"
+
+-- =========================================================================
+-- [R119-P0, P1, P2] Reference-to-pointer field/elem, compound arith, fuel widening
+-- =========================================================================
+
+-- [R119-P0 (a)] `Leaf * & rp = box.p; std::move(dead); rp->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+u32 bad(void) {
+  Leaf dead(10u);
+  PtrBox box;
+  box.p = &dead;
+  Leaf * & rp = box.p;
+  Leaf mv = std::move(dead);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P0 (b)] `Leaf * & rp = box.p; std::move(*rp); std::move(*rp)` double-move REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+u32 bad(void) {
+  Leaf dead(10u);
+  PtrBox box;
+  box.p = &dead;
+  Leaf * & rp = box.p;
+  Leaf m1 = std::move(*rp);
+  Leaf m2 = std::move(*rp);
+  return m1.v + m2.v;
+}
+") "moved-from"
+
+-- [R119-P0 (c)] `Leaf * & rp = arr[0]; std::move(dead); rp->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+u32 bad(void) {
+  Leaf dead(10u);
+  Leaf * arr[2];
+  arr[0] = &dead;
+  Leaf * & rp = arr[0];
+  Leaf mv = std::move(dead);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P0 (d)] `PtrArrWrap & wr = w; Leaf * & rp = wr.arr[0]; std::move(dead); rp->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrArrWrap { Leaf * arr[2]; };
+u32 bad(void) {
+  Leaf dead(10u);
+  PtrArrWrap w;
+  w.arr[0] = &dead;
+  PtrArrWrap & wr = w;
+  Leaf * & rp = wr.arr[0];
+  Leaf mv = std::move(dead);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P0 (e)] `PtrBox arr[2]; PtrBox & br = arr[1]; Leaf * & rp = br.p;` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+u32 bad(void) {
+  Leaf dead(10u);
+  PtrBox arr[2];
+  arr[1].p = &dead;
+  PtrBox & br = arr[1];
+  Leaf * & rp = br.p;
+  Leaf mv = std::move(dead);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P1 (a)] `Leaf * & rp = box.p; ++rp; std::move(arr[1]); box.p->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf() : v(0u) {}
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+u32 bad(void) {
+  Leaf arr[2];
+  PtrBox box;
+  box.p = &arr[0];
+  Leaf * & rp = box.p;
+  ++rp;
+  Leaf mv = std::move(arr[1]);
+  return box.p->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P1 (b)] `Leaf * & rp = ptrs[0]; ++rp; std::move(arr[1]); ptrs[0]->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf() : v(0u) {}
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+u32 bad(void) {
+  Leaf arr[2];
+  Leaf * ptrs[2];
+  ptrs[0] = &arr[0];
+  Leaf * & rp = ptrs[0];
+  ++rp;
+  Leaf mv = std::move(arr[1]);
+  return ptrs[0]->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P1 (c)] `Leaf * & rp = box.p; ++rp; std::move(arr[1]); rp->v` REJECTED
+#guard errHas (compileCpp0ToC0 "
+struct Leaf {
+  u32 v;
+  inline Leaf() : v(0u) {}
+  inline Leaf(u32 x) : v(x) {}
+  Leaf(const Leaf &) = delete;
+  inline Leaf(Leaf && o) : v(o.v) { o.v = 0u; }
+  inline ~Leaf() {}
+};
+struct PtrBox { Leaf * p; };
+u32 bad(void) {
+  Leaf arr[2];
+  PtrBox box;
+  box.p = &arr[0];
+  Leaf * & rp = box.p;
+  ++rp;
+  Leaf mv = std::move(arr[1]);
+  return rp->v + mv.v;
+}
+") "moved-from"
+
+-- [R119-P1 (d)] Direct `checkMoveBody` test for `.assign (.var "rp") (some .add) 1` (`rp += 1`)
+private def r119CompoundRefCheck : Except String Unit :=
+  let leafTy := QualType.plain (.structTag ["Leaf"] false)
+  let ptrLeafTy := QualType.plain (.ptr leafTy)
+  let refPtrLeafTy := QualType.plain (.ref ptrLeafTy)
+  let boxTy := QualType.plain (.structTag ["PtrBox"] false)
+  let sym : SymbolTable := {
+    classes := ({} : Std.HashMap String ClassInfo)
+      |>.insert "Leaf" {
+        canonName := "Leaf", isMoveOnly := true, hasMoveCtor := true, hasUserDtor := true
+        fields := [{ name := "v", ty := QualType.plain .u32 }]
+      }
+      |>.insert "PtrBox" {
+        canonName := "PtrBox"
+        fields := [{ name := "p", ty := ptrLeafTy }]
+      }
+  }
+  let body : List CppStmt := [
+    .decl (QualType.plain (.array leafTy (some 2))) "arr" .zeroInit,
+    .decl boxTy "box" .zeroInit,
+    .assign (.dot (.var "box") "p") none
+      (.unary .addrOf (.index (.var "arr") (.intLit 0 .ll true))),
+    .decl refPtrLeafTy "rp" (.expr (.field (.var "box") "p")),
+    .assign (.var "rp") (some .add) (.intLit 1 .ll true),
+    .decl leafTy "mv" (.expr (.stdMove (.index (.var "arr") (.intLit 1 .ll true)))),
+    .retStmt [.binary .add (.arrow (.field (.var "box") "p") "v") (.field (.var "mv") "v")]
+  ]
+  checkMoveBody sym [] body none (QualType.plain .u32)
+
+#guard errHas r119CompoundRefCheck "moved-from"
+
+-- [R119-P2] `expandConflictKeyWithWidened` sets `widened = true` on fuel exhaustion
+private def r119FuelChainAm : MoveAliasMap := {
+  refAliases := ({} : Std.HashMap String (List MoveConflictKey))
+    |>.insert "r0" [.wholeVar "r1"]
+    |>.insert "r1" [.wholeVar "r2"]
+    |>.insert "r2" [.wholeVar "r3"]
+}
+
+#guard (expandConflictKeyWithWidened r119FuelChainAm (.wholeVar "r0") (fuel := 2)).2 == true
+#guard (expandConflictKeyWithWidened r119FuelChainAm (.wholeVar "r0") (fuel := 8)).2 == false
 
 end NegativeGuards
 

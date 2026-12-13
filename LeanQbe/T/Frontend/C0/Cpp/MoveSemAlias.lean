@@ -650,9 +650,35 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
           (syntheticCapFieldKeysOf am fk).flatMap (capAliasesLookup am)
       else refKs
     | .derefElem r off? fs =>
-      let refKs := (am.refAliases.getD r []).filterMap fun
-        | .wholeVar r2 => some (.derefElem r2 off? fs)
-        | _ => none
+      let refKs := (am.refAliases.getD r []).flatMap fun
+        | .wholeVar r2 => [.derefElem r2 off? fs]
+        | .fieldPath r2 fs2 => [.derefElem (synthFieldKey r2 fs2) off? fs]
+        | .derefElem b2 o2 fs2 =>
+          let seg := match o2 with | some i => s!"[{i}]" | none => "[*]"
+          let fk := synthFieldKey b2 (seg :: fs2)
+          let arrKs :=
+            if hasTrackedPtrAlias am fk || am.mayAliasUnknown.contains fk ||
+                unknownWildPrefixMatch am fk || am.refAliases.contains b2 ||
+                am.capAliases.contains fk then
+              [.derefElem fk off? fs]
+            else []
+          let ptrRefKs :=
+            if o2 == some 0 || o2.isNone then
+              (ptrAliasesLookup am b2).filterMap fun
+                | .wholeVar r2 => some (.derefElem (synthFieldKey r2 fs2) off? fs)
+                | .fieldPath r2 fs3 => some (.derefElem (synthFieldKey r2 (fs3 ++ fs2)) off? fs)
+                | .derefElem b3 o3 fs3 =>
+                  let seg3 := match o3 with | some i => s!"[{i}]" | none => "[*]"
+                  let fk3 := synthFieldKey b3 (seg3 :: fs3 ++ fs2)
+                  if hasTrackedPtrAlias am fk3 || am.mayAliasUnknown.contains fk3 ||
+                      unknownWildPrefixMatch am fk3 || am.refAliases.contains b3 ||
+                      am.capAliases.contains fk3 then
+                    some (.derefElem fk3 off? fs)
+                  else none
+                | .dotRoot _ => none
+            else []
+          arrKs ++ ptrRefKs
+        | .dotRoot _ => []
       let fieldRefKs := match r.splitOn "." with
         | base :: fld1 :: rest =>
           let pathFlds := fld1 :: rest
@@ -668,18 +694,30 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
                 if comb.length > 8 then [.wholeVar base2]
                 else [.derefElem (synthFieldKey base2 comb) off? fs]
               | .derefElem pBase pOff? pFs =>
-                if pOff? == some 0 || pOff?.isNone then
-                  (am.ptrAliases.getD pBase []).filterMap fun
-                    | .wholeVar b2 =>
-                      let comb := pFs ++ pathFlds
-                      if comb.length > 8 then some (.wholeVar b2)
-                      else some (.derefElem (synthFieldKey b2 comb) off? fs)
-                    | .fieldPath b2 bfs =>
-                      let comb := bfs ++ pFs ++ pathFlds
-                      if comb.length > 8 then some (.wholeVar b2)
-                      else some (.derefElem (synthFieldKey b2 comb) off? fs)
-                    | _ => none
-                else []
+                let seg := match pOff? with | some i => s!"[{i}]" | none => "[*]"
+                let arrComb := seg :: pFs ++ pathFlds
+                let arrFk := synthFieldKey pBase arrComb
+                let arrKs :=
+                  if arrComb.length <= 8 &&
+                      (hasTrackedPtrAlias am arrFk || am.mayAliasUnknown.contains arrFk ||
+                        unknownWildPrefixMatch am arrFk || am.refAliases.contains pBase ||
+                        am.capAliases.contains arrFk) then
+                    [.derefElem arrFk off? fs]
+                  else []
+                let ptrRefKs :=
+                  if pOff? == some 0 || pOff?.isNone then
+                    (ptrAliasesLookup am pBase).filterMap fun
+                      | .wholeVar b2 =>
+                        let comb := pFs ++ pathFlds
+                        if comb.length > 8 then some (.wholeVar b2)
+                        else some (.derefElem (synthFieldKey b2 comb) off? fs)
+                      | .fieldPath b2 bfs =>
+                        let comb := bfs ++ pFs ++ pathFlds
+                        if comb.length > 8 then some (.wholeVar b2)
+                        else some (.derefElem (synthFieldKey b2 comb) off? fs)
+                      | _ => none
+                  else []
+                arrKs ++ ptrRefKs
               | _ => []
         | _ => []
       let ptrKs := (ptrAliasesLookup am r).filterMap fun ak =>
@@ -783,6 +821,8 @@ def expandConflictKeyWithWidened (am : MoveAliasMap) (k : MoveConflictKey) (fuel
             seenList := seenList.push nxt
             nextF := nxt :: nextF
     frontier := nextF
+  if !frontier.isEmpty then
+    widened := true
   return (seenList.toList, widened)
 
 def expandConflictKey (am : MoveAliasMap) (k : MoveConflictKey) (fuel : Nat := 8)
@@ -818,6 +858,27 @@ def expandArrowFieldDerefKeys (localTys : Std.HashMap String QualType) (am : Mov
         (includeCap := false)
       if widened then .wholeVar b :: exact else exact)
 
+/-- Shared helper for resolving reference-alias targets when checking whether a dereference root
+is explicitly or potentially unknown. -/
+private def refTargetDerefUnknownAux (am : MoveAliasMap) (extraFlds : List String)
+    (recFn : String → Bool) : MoveConflictKey → Bool
+  | .wholeVar r2 => recFn (synthFieldKey r2 extraFlds)
+  | .fieldPath r2 fs2 => recFn (synthFieldKey r2 (fs2 ++ extraFlds))
+  | .derefElem b2 o2 fs2 =>
+    let seg := match o2 with | some i => s!"[{i}]" | none => "[*]"
+    let fk := synthFieldKey b2 (seg :: fs2 ++ extraFlds)
+    if hasTrackedPtrAlias am fk || am.mayAliasUnknown.contains fk ||
+        unknownWildPrefixMatch am fk || am.refAliases.contains b2 ||
+        am.capAliases.contains fk then
+      recFn fk
+    else if (o2 == some 0 || o2.isNone) && hasTrackedPtrAlias am b2 then
+      (ptrAliasesLookup am b2).any fun
+        | .wholeVar r2 => recFn (synthFieldKey r2 (fs2 ++ extraFlds))
+        | .fieldPath r2 fs3 => recFn (synthFieldKey r2 (fs3 ++ fs2 ++ extraFlds))
+        | _ => true
+    else true
+  | .dotRoot _ => true
+
 /-- True iff `root` (a pointer variable or synthetic `pb.p` / `r.p` field key) was explicitly
 marked unknown in `am.mayAliasUnknown` (or its owning struct was mutated via `"base.*"`). -/
 partial def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String)
@@ -827,22 +888,15 @@ partial def derefRootExplicitlyUnknown (am : MoveAliasMap) (root : String)
       unknownWildPrefixMatch am root then true
   else if hasTrackedPtrAlias am root then false
   else if am.refAliases.contains root then
-    (am.refAliases.getD root []).any fun
-      | .wholeVar r2 => derefRootExplicitlyUnknown am r2 (fuel - 1)
-      | .fieldPath r2 fs2 => derefRootExplicitlyUnknown am (synthFieldKey r2 fs2) (fuel - 1)
-      | _ => false
+    (am.refAliases.getD root []).any
+      (refTargetDerefUnknownAux am [] (derefRootExplicitlyUnknown am · (fuel - 1)))
   else match root.splitOn "." with
     | base :: fld1 :: rest =>
       let pathFlds := fld1 :: rest
       if am.mayAliasUnknown.contains base then true
       else if am.refAliases.contains base then
-        let tgts := am.refAliases.getD base []
-        tgts.any fun
-          | .wholeVar b2 =>
-            derefRootExplicitlyUnknown am (synthFieldKey b2 pathFlds) (fuel - 1)
-          | .fieldPath b2 fs2 =>
-            derefRootExplicitlyUnknown am (synthFieldKey b2 (fs2 ++ pathFlds)) (fuel - 1)
-          | _ => true
+        (am.refAliases.getD base []).any
+          (refTargetDerefUnknownAux am pathFlds (derefRootExplicitlyUnknown am · (fuel - 1)))
       else false
     | _ => false
 
@@ -855,21 +909,17 @@ partial def derefRootMayBeUnknown (env : MoveEnv) (am : MoveAliasMap) (root : St
   else if hasTrackedPtrAlias am root then false
   else if am.refAliases.contains root then
     let tgts := am.refAliases.getD root []
-    tgts.isEmpty || tgts.any fun
-      | .wholeVar r2 => derefRootMayBeUnknown env am r2 (fuel - 1)
-      | _ => true
+    tgts.isEmpty ||
+      tgts.any (refTargetDerefUnknownAux am [] (derefRootMayBeUnknown env am · (fuel - 1)))
   else match root.splitOn "." with
     | base :: fld1 :: rest =>
       let pathFlds := fld1 :: rest
       if am.mayAliasUnknown.contains base then true
       else if am.refAliases.contains base then
         let tgts := am.refAliases.getD base []
-        tgts.isEmpty || tgts.any fun
-          | .wholeVar b2 =>
-            derefRootMayBeUnknown env am (synthFieldKey b2 pathFlds) (fuel - 1)
-          | .fieldPath b2 fs2 =>
-            derefRootMayBeUnknown env am (synthFieldKey b2 (fs2 ++ pathFlds)) (fuel - 1)
-          | _ => true
+        tgts.isEmpty ||
+          tgts.any
+            (refTargetDerefUnknownAux am pathFlds (derefRootMayBeUnknown env am · (fuel - 1)))
       else true
     | _ => true
 
@@ -2022,8 +2072,15 @@ def updateRefPointeeAliasMap (localTys : Std.HashMap String QualType)
       synthRoots := s :: synthRoots
     | .dotRoot s =>
       synthRoots := s :: synthRoots
-    | .derefElem _ _ _ =>
+    | .derefElem s o? flds =>
       hasUnk := true
+      if (localTys.get? s).any (fun qt => qt.stripRef.ty matches .array _ _) then
+        let seg := match o? with | some i => s!"[{i}]" | none => "[*]"
+        let fk := synthFieldKey s (seg :: flds)
+        let ks := stripSelfAliasKeys fk newKs
+        if !ks.isEmpty then ptrA := ptrA.insert fk (mergeKeyLists (ptrA.getD fk []) ks)
+        unkA := unkA.insert fk
+        synthRoots := s :: synthRoots
   if !isPtrOrSpan then
     synthRoots := dedupStrings (synthRoots ++ expandRefAliasWholeVars am nm)
   if hasUnk then
