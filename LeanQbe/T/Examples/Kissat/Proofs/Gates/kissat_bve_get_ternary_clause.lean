@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_bve_get_ternary_clause`
@@ -41,18 +42,6 @@ open LeanQbe.T.Examples.Kissat.Src.Gates
 
 /-! ## Pure Arithmetic & Abstract Frame Helpers -/
 
-private theorem bv32_zext64_eq (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-private theorem bv64_trunc32_eq {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
-
-private theorem bv32_add1_eq {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hx
-
 private theorem mod64_not_add2_ge (cr : BitVec 32) {ac : Nat} (hac : ac < 2 ^ 32)
     (hc : ¬ ac % 2 ^ 64 ≤ (cr.toNat + (2#64).toNat) % 2 ^ 64) :
     cr.toNat + 2 < ac := by
@@ -68,23 +57,6 @@ private theorem mod64_not_add3_gt (cr sz : BitVec 32) {ac : Nat} (hac : ac < 2 ^
   change ¬ ac % 2 ^ 64 < (cr.toNat + 3 + sz.toNat) % 2 ^ 64 at hc
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc
   exact Nat.not_lt.mp hc
-
-private theorem mod64_not_mul2_le (cv ld : BitVec 32)
-    (hc : ¬ ((2#64).toNat * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64) :
-    ld.toNat < 2 * cv.toNat := by
-  have hcv := cv.isLt; have hld := ld.isLt
-  change ¬ (2 * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64 at hc
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)] at hc
-  exact Nat.lt_of_not_le hc
-
-private theorem zext32_add3_add_toNat (w k : BitVec 32) :
-    (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat = w.toNat + 3 + k.toNat := by
-  have hw := w.isLt; have hk := k.isLt
-  rw [BitVec.toNat_add, BitVec.toNat_add, bv32_zext64_eq, bv32_zext64_eq]
-  have h1 : (w.toNat + (3#64).toNat) % 2 ^ 64 = w.toNat + 3 := by
-    change (w.toNat + 3) % 2 ^ 64 = w.toNat + 3; exact Nat.mod_eq_of_lt (by omega)
-  rw [h1]; exact Nat.mod_eq_of_lt (by omega)
 
 private theorem gtc_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by framecalc
@@ -159,7 +131,7 @@ private theorem gtcEntry_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 6
         (ar[cr.toNat + 2]'hcr2_lt)) m) :
     wp Γ Q X (gtcEntry hp cr kLoop) m := by
   have hac32 : (BitVec.setWidth 32 h.arena_cap).toNat = h.arena_cap.toNat :=
-    bv64_trunc32_eq hac
+    Common.bv64_setWidth32_toNat hac
   unfold gtcEntry
   sym =>
     fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
@@ -206,7 +178,7 @@ private theorem gtcLoadLit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem
       wp Γ Q X (kVal (ar[cr.toNat + 3 + ii.toNat]'hcr3i)) m) :
     wp Γ Q X (gtcLoadLit cr cv pAr ii kVal) m := by
   have hz3i : (BitVec.setWidth 64 cr + 3#64 + BitVec.setWidth 64 ii).toNat =
-      cr.toNat + 3 + ii.toNat := zext32_add3_add_toNat cr ii
+      cr.toNat + 3 + ii.toNat := Lib.KissatBvKit.bv32_zext64_add3_add_toNat cr ii
   have hz_bd : (BitVec.setWidth 64 cr + 3#64 + BitVec.setWidth 64 ii).toNat < ar.length :=
     hz3i.symm ▸ hcr3i
   have hci3_eq : cr.toNat + ii.toNat + 3 = cr.toNat + 3 + ii.toNat :=
@@ -221,7 +193,8 @@ private theorem gtcLoadLit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem
           getElem_congr hci3_eq hci3_bd hcr3i
         have hlt : (ar[cr.toNat + 3 + ii.toNat]'hcr3i).toNat < 2 * cv.toNat := by
           rw [← hget]
-          exact mod64_not_mul2_le cv (ar[cr.toNat + ii.toNat + 3]'hci3_bd) (by assumption)
+          exact Lib.KissatBvKit.mod64_not_mul2_le cv (ar[cr.toNat + ii.toNat + 3]'hci3_bd)
+              (by assumption)
         rw [hget]
         exact hkVal hlt
 
@@ -233,7 +206,7 @@ private theorem gtcLoadVal_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem
     (hkUpd : wp Γ Q X (kUpd (vals[ld.toNat]'hld)) m) :
     wp Γ Q X (gtcLoadVal pVals ld kUpd) m := by
   have hz : (BitVec.setWidth 64 ld).toNat < vals.length := by
-    rw [bv32_zext64_eq]; exact hld
+    rw [Common.bv32_setWidth64_toNat]; exact hld
   have _ := hz; have _ := hld
   unfold gtcLoadVal
   sym =>
@@ -310,14 +283,14 @@ private theorem gtcWriteOut_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Me
         ((scr.set out_off.toNat l1a).set (out_off.toNat + 1) l2b) ⋆ R_scr) m' →
       Q (true, ()) m') :
     wp Γ Q X (gtcWriteOut v_lit out_off pScr l0 l1 l2 tm) m := by
-  have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := bv32_add1_eq ho1_32
+  have ho1_eq : (out_off + 1#32).toNat = out_off.toNat + 1 := Common.bv32_add1_toNat ho1_32
   have ho0 : out_off.toNat < scr.length :=
     Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide : 0 < 2)) hout_bd
   have ho1 : out_off.toNat + 1 < scr.length := Nat.lt_of_lt_of_le (Nat.lt_succ_self _) hout_bd
   have hz0 : (BitVec.setWidth 64 out_off).toNat < scr.length := by
-    rw [bv32_zext64_eq]; exact ho0
+    rw [Common.bv32_setWidth64_toNat]; exact ho0
   have hz1 : (BitVec.setWidth 64 (out_off + 1#32)).toNat < scr.length := by
-    rw [bv32_zext64_eq, ho1_eq]; exact ho1
+    rw [Common.bv32_setWidth64_toNat, ho1_eq]; exact ho1
   unfold gtcWriteOut
   rw [wp_jnz]
   refine ⟨fun _ => by rw [wp_ret]; exact hFail, fun _ => ?_⟩
@@ -365,7 +338,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
   unfold dimacsBound at hmx hac
   have hcv := hb.cur_vars_le
   have hcv32 : (BitVec.setWidth 32 h.cur_vars).toNat = h.cur_vars.toNat :=
-    bv64_trunc32_eq (Nat.lt_of_le_of_lt hcv (Nat.lt_trans hmx (by decide)))
+    Common.bv64_setWidth32_toNat (Nat.lt_of_le_of_lt hcv (Nat.lt_trans hmx (by decide)))
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   have har_len : vs.arena.length = h.arena_cap.toNat := hlen .arena (by decide)
   have hscr_len : vs.scratch_buf.length = h.scratch_cap.toNat := hlen .scratch_buf (by decide)
@@ -407,7 +380,7 @@ public theorem kissat_bve_get_ternary_clause_wp (Γ : Env)
       have hcr3i : cr.toNat + 3 + ii.toNat < vs.arena.length :=
         Nat.lt_of_lt_of_le (Nat.add_lt_add_left hii_lt _) hcr_sz
       have hii1 : (ii + 1#32).toNat = ii.toNat + 1 :=
-        bv32_add1_eq (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hii_lt) sz.isLt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hii_lt) sz.isLt)
       refine gtcLoadLit_wp
         (kVal := gtcVal h.values (L, ()) l0 l1 l2 sat tm ii)
         hcr3i hm_scan hret_false ?_

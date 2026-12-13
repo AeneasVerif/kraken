@@ -530,13 +530,13 @@ public theorem walkEffortSpec_getWatermark_of_spec {Γ : Env}
     hlt, hm6.len, (fun hc => by cases hc), ?_, ?_⟩
   · rw [wmMem_false_eq]
     dsimp only [m6SwitchedOff] at hm ⊢
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   · intro r ext' m' hinit' heq' _ _ hm'
     rw [wmMem_false_eq] at hm'
     have hm1 : (Eq (hdr.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' := by
       rw [fullHdr_eq_switched_sep hdr hp]
       dsimp only [m6SwitchedOff] at hm' ⊢
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     have hm6' : M6Geom hp ext' := ⟨hm6.cfg, hinit'.1⟩
     have hw2a' : M6ExtW2aRel ext ext' := fun hi =>
       ⟨hinit', fun _ _ _ => by rw [heq' hi]⟩
@@ -565,12 +565,12 @@ public theorem searchPropagateWalkRunSpec_of_spec {Γ : Env}
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, hdr, ext, vs, R, hm6, hb, hdel, hlen, hcw, hwat, hnd, hdm,
     hm, hQ⟩
   have hm0 : (Eq (hdr.At hp) ⋆ ArrSet hdr walkRunArrs vs ⋆
-      (array64 (hp - 2304#64) ext ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (array64 (hp - 2304#64) ext ⋆ R)) m := sep_cast hm (by fperm)
   have hc := walk_carve propSearchArrs_sub_walkRun walkRunArrs_nodup propSearchArrs_nodup hm0
   have hm1 : (PropSearchM6Mem hp hdr ext vs ⋆
       (ArrSet hdr (walkRunArrs.filter (· ∉ propSearchArrs)) vs ⋆ R)) m := by
     unfold PropSearchM6Mem
-    exact sep_cast hc (by ac_rfl)
+    fperm hc
   have hpsb : PropSearchHdrBounds hdr :=
     { dense := hb.dense, delayed_cap_lt := by unfold dimacsBound at hdel ⊢; omega }
   refine h (hp, ()) m Q X
@@ -590,10 +590,10 @@ public theorem searchPropagateWalkRunSpec_of_spec {Γ : Env}
       (ArrSet hdr (walkRunArrs.filter (· ∉ propSearchArrs)) vs ⋆
         (array64 (hp - 2304#64) ext' ⋆ R))) m' := by
     unfold PropSearchM6Mem at hm'
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm3 := walk_merge propSearchArrs_sub_walkRun walkRunArrs_nodup propSearchArrs_nodup
     hcfg hun hm2
-  exact hQ r hdr' ext' vs' m' hpost hun hbd' hlen' (sep_cast hm3 (by ac_rfl))
+  exact hQ r hdr' ext' vs' m' hpost hun hbd' hlen' (sep_cast hm3 (by fperm))
 
 /-- `ArrSet`-indexed wrapper for `Spec.Dense.watchLargeClausesSpec` over `walkRunArrs`. -/
 @[expose] public def watchLargeWalkRunSpec : Spec [i64] [] :=

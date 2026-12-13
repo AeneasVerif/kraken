@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_vector_sift`
@@ -108,15 +109,15 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
       intro B L (root, wsS) mS hJs ih1
         ⟨hloS, hrt_lt, hwsS, hpermS, hpresS, hcovS, hmaxS, hparS, hmS⟩
       rw [Blocks.get_here]; dsimp only
-      have hch1_eq : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by bv_omega
+      have hch1_eq : ((root <<< (1 : Nat)) + 1#64).toNat = 2 * root.toNat + 1 := by bv_alg
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hge : n.toNat ≤ 2 * root.toNat + 1 := by bv_omega
+            have hge : n.toNat ≤ 2 * root.toNat + 1 := by bv_alg
             exact hJs (root, wsS) mS ⟨hwsS, hpermS, hpresS,
               wsortMaxHeap_sift_done hmaxS (fun h => by omega) (fun h => by omega), hmS⟩
         · ftactic =>
-            have hch1_lt : 2 * root.toNat + 1 < n.toNat := by bv_omega
+            have hch1_lt : 2 * root.toNat + 1 < n.toNat := by bv_alg
             have hch1_ws : 2 * root.toNat + 1 < wsS.length := by omega
             have hwc1_bd : (wsS[2 * root.toNat + 1]'hch1_ws).toNat < nlits := by
               have h0 := hcovS _ hch1_lt
@@ -155,7 +156,7 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
                             rw [wsVal_getElem hrt_ws, List.getElem?_eq_getElem hwvr,
                               Option.getD_some]
                           have hge : co.toNat ≤ watchOff wvec (wsVal wsS root.toNat) := by
-                            rw [← hro_nat]; bv_omega
+                            rw [← hro_nat]; bv_alg
                           exact hJs (root, wsS) mS ⟨hwsS, hpermS, hpresS,
                             wsortMaxHeap_sift_done hmaxS
                               (fun h => Nat.le_trans (hmax_c1 h) hge)
@@ -170,7 +171,7 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
                               Option.getD_some]
                           have hlt : watchOff wvec (wsVal wsS root.toNat) <
                               watchOff wvec (wsVal wsS ch.toNat) := by
-                            rw [← hro_nat, ← hco_nat]; bv_omega
+                            rw [← hro_nat, ← hco_nat]; bv_alg
                           have hws'_eq : (wsS.set root.toNat (wsS[ch.toNat]'hch_ws)).set
                               ch.toNat (wsS[root.toNat]'hrt_ws) =
                               swapIdx wsS root.toNat ch.toNat := by
@@ -213,7 +214,7 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hch2_lt : 2 * root.toNat + 2 < n.toNat := by bv_omega
+                      have hch2_lt : 2 * root.toNat + 2 < n.toNat := by bv_alg
                       have hch2_ws : 2 * root.toNat + 2 < wsS.length := by omega
                       have hwc2_bd : (wsS[2 * root.toNat + 2]'hch2_ws).toNat < nlits := by
                         have h0 := hcovS _ hch2_lt
@@ -235,11 +236,11 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
                                 Option.getD_some]
                             refine hJ2 (root <<< (1 : Nat) + 1#64 + 1#64,
                               wvec[2 * (wsS[2 * root.toNat + 2]'hch2_ws).toNat]'hwvc2) mS
-                              ⟨Or.inr (by bv_omega), by bv_omega, ?_, ?_, ?_, rfl⟩
+                              ⟨Or.inr (by bv_alg), by bv_alg, ?_, ?_, ?_, rfl⟩
                             · rw [hco2_eq, show (root <<< (1 : Nat) + 1#64 + 1#64).toNat =
-                                2 * root.toNat + 2 by bv_omega]
+                                2 * root.toNat + 2 by bv_alg]
                             · intro _; unfold watchOff
-                              rw [← hco1_eq]; bv_omega
+                              rw [← hco1_eq]; bv_alg
                             · intro _; unfold watchOff
                               rw [← hco2_eq]; exact Nat.le_refl _
                         · ftactic =>
@@ -259,9 +260,9 @@ public theorem kissat_vector_sift_wp (Γ : Env) :
                             · rw [hco1_eq, hch1_eq]
                             · intro _; unfold watchOff
                               rw [← hco1_eq]; exact Nat.le_refl _
-                            · intro _; unfold watchOff; rw [← hco2_eq]; bv_omega
+                            · intro _; unfold watchOff; rw [← hco2_eq]; bv_alg
                   · ftactic =>
-                      have hch2_ge : n.toNat ≤ 2 * root.toNat + 2 := by bv_omega
+                      have hch2_ge : n.toNat ≤ 2 * root.toNat + 2 := by bv_alg
                       have hco1_eq :
                           wvec[2 * (wsS[2 * root.toNat + 1]'hch1_ws).toNat]'hwvc1 =
                             wvec[2 * wsVal wsS (2 * root.toNat + 1)]?.getD 0#32 := by

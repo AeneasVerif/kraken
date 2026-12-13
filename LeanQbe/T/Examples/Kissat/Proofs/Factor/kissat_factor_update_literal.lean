@@ -68,11 +68,11 @@ private c0_subexpr! updLitLe1Sub from kissat_factor_update_literal_body at
 
 private theorem updCore_to_heap {C D E R_u : Mem 64 → Prop} {m : Mem 64}
     (hm : (C ⋆ (D ⋆ (E ⋆ R_u))) m) : (D ⋆ E ⋆ C ⋆ R_u) m := by
-  rwa [show (C ⋆ (D ⋆ (E ⋆ R_u))) = (D ⋆ E ⋆ C ⋆ R_u) by ac_rfl] at hm
+  rwa [show (C ⋆ (D ⋆ (E ⋆ R_u))) = (D ⋆ E ⋆ C ⋆ R_u) by fperm] at hm
 
 private theorem updCore_from_heap {C D E R_u : Mem 64 → Prop} {m : Mem 64}
     (hm : (D ⋆ E ⋆ C ⋆ R_u) m) : (C ⋆ (D ⋆ (E ⋆ R_u))) m := by
-  rwa [show (D ⋆ E ⋆ C ⋆ R_u) = (C ⋆ (D ⋆ (E ⋆ R_u))) by ac_rfl] at hm
+  rwa [show (D ⋆ E ⋆ C ⋆ R_u) = (C ⋆ (D ⋆ (E ⋆ R_u))) by fperm] at hm
 
 private theorem heapUp_upd {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hUp : Γ.Has "kissat_factor_heap_up" factorHeapUpSpec)
@@ -450,7 +450,7 @@ public theorem kissat_factor_update_literal_wp (Γ : Env)
                 (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ R))))) =
             (array (t := i32) h.repr vs.repr ⋆ (array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
               (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
-                (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆ R))))) by ac_rfl]
+                (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆ R))))) by fperm]
             at hm
         clear hm
         have hm_rp : (array (t := i32) h.repr vs.repr ⋆ _) m := hm_u
@@ -485,7 +485,7 @@ public theorem kissat_factor_update_literal_wp (Γ : Env)
                           (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆ R))))) =
                     (Eq (h.At hp) ⋆ (array (t := i32) h.watch_vec vs.watch_vec ⋆
                       (array (t := i32) h.repr rp' ⋆ (array (t := i32) h.tarjan_mark tm' ⋆
-                        array (t := i32) h.tarjan_reach tr'))) ⋆ R) by ac_rfl] at hm'
+                        array (t := i32) h.tarjan_reach tr'))) ⋆ R) by fperm] at hm'
               · intro J hJ
                 sym =>
                   fsteps_nogrp

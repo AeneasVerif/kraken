@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_eliminate_variable`
@@ -53,22 +54,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Eliminate
 open LeanQbe.T.Examples.Kissat.Src.Eliminate
 open LeanQbe.T.Examples.Kissat.Proofs.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Common
-
-private theorem ev_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  cases i with
-  | zero =>
-    rw [Nat.testBit_or, Nat.testBit_zero, Nat.testBit_zero, Nat.testBit_zero]
-    simp [show (2 * n + 1) % 2 = 1 by omega]
-  | succ k =>
-    have h1 : (2 * n).testBit (k + 1) = n.testBit k := by
-      rw [Nat.testBit_succ, Nat.mul_div_right _ (by decide : 0 < 2)]
-    have h2 : (2 * n + 1).testBit (k + 1) = n.testBit k := by
-      rw [Nat.testBit_succ, show (2 * n + 1) / 2 = n by omega]
-    have h3 : (1 : Nat).testBit (k + 1) = false := by
-      rw [Nat.testBit_succ]; simp
-    rw [Nat.testBit_or, h1, h2, h3, Bool.or_false]
 
 private theorem ev_finish_hhi {F : ElimExtraFrame} {F0 : CNF Nat}
     {F_cur : List (List Nat)} {hp : BitVec 64} {h0 h : FullHdr} {vs0 vs : ArrVals}
@@ -1153,7 +1138,7 @@ private theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFra
     omega
   have hnl_toNat : ((v <<< (1 : Nat)) ||| (1 : BitVec 32)).toNat = 2 * v.toNat + 1 := by
     rw [BitVec.toNat_or, hpl_toNat, show (1 : BitVec 32).toNat = 1 from rfl]
-    exact ev_two_mul_or_one v.toNat
+    exact Lib.KissatBvKit.nat_two_mul_or_one v.toNat
   have hval_nl0 : vs0.values[2 * v.toNat + 1]?.getD 0#8 = 0#8 := by
     have hdom := hw0.vals_domain (2 * v.toNat + 1) (by omega)
     have h1 := hw0.vals_neg_iff (2 * v.toNat) (by omega)

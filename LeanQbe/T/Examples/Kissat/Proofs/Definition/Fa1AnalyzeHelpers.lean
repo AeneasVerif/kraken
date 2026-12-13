@@ -251,7 +251,7 @@ public theorem fidAnaInv_refl (scr0 : List (BitVec 32)) (mv : Nat) :
     FidAnaInv scr0 mv scr0 :=
   ⟨rfl, fun _ _ => rfl, rfl, fun _ _ _ => rfl, rfl, fun _ _ _ => rfl, fun _ _ _ => rfl⟩
 
-public theorem fidAnaInv_to_post {scr0 scra : List (BitVec 32)} {mv : Nat}
+private theorem fidAnaInv_to_post {scr0 scra : List (BitVec 32)} {mv : Nat}
     (hnc : (scr0[4193]?.getD 0#32).toNat ≤ 4 * mv)
     (hk : FidAnaInv scr0 mv scra) : FidAnaPost scr0 mv scra :=
   ⟨hk.1, fun i hi => hk.2.1 i (by omega), hk.2.1 4194 (by omega),
@@ -344,7 +344,7 @@ public theorem fidAnaInv_of_ana_cl {scr0 scra scrb : List (BitVec 32)} {mv : Nat
     · rw [List.getElem?_eq_none (by omega), ← hk.2.2.2.2.2.2 i h1 h2,
         List.getElem?_eq_none (by omega)]
 
-public theorem fidAnaInv_of_mtf {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
+private theorem fidAnaInv_of_mtf {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hk : FidAnaInv scr0 mv scra) (h4214 : 4214 < scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv) (_hmv_hi : mv ≤ 8192)
     (hlb : scrb.length = scra.length)
@@ -372,7 +372,7 @@ public theorem fidAnaInv_of_mtf {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     · rw [List.getElem?_eq_none (by omega), ← hk.2.2.2.2.2.2 i h1 h2,
         List.getElem?_eq_none (by omega)]
 
-public theorem fidAnaPost_of_backtrack {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
+private theorem fidAnaPost_of_backtrack {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scra)
     (h4214 : 4214 < scr0.length) (_hbge : 4224 + 47 * mv ≤ scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
@@ -424,7 +424,7 @@ public theorem fidAnaPost_of_backtrack {scr0 scra scrb : List (BitVec 32)} {mv :
     by rw [hb _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))],
     hb _ (by omega) (Or.inr (Or.inr (Or.inr (Or.inr (by omega)))))⟩
 
-public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
+private theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scra)
     (h4214 : 4214 < scr0.length) (hbge : 4224 + 47 * mv ≤ scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
@@ -474,7 +474,7 @@ public theorem fidAnaPost_of_watch {scr0 scra scrb : List (BitVec 32)} {mv : Nat
     by rw [hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))],
     hw _ (by omega) (Or.inr (Or.inl ⟨by omega, by omega⟩))⟩
 
-public theorem fidAnaPost_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
+private theorem fidAnaPost_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scrb)
     (_h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
     (_hmv_hi : mv ≤ 8192) (hfr : DefK6AssignFrame scra scrb) :
@@ -521,7 +521,7 @@ public theorem fidAnaPost_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : Na
              (by decide) (by decide)]
        exact hp.2.2.2.2.2.2.2.2.2.2.2⟩, hok⟩
 
-public theorem fidAnaPost_of_unit_push {scr0 scra : List (BitVec 32)} {mv nu nc : Nat}
+private theorem fidAnaPost_of_unit_push {scr0 scra : List (BitVec 32)} {mv nu nc : Nat}
     (hp : FidAnaPost scr0 mv scra) (hok : FidK6BufOk scra)
     (_h4214 : 4214 < scr0.length) (hmv_eq : scr0[4214]?.getD 0#32 = BitVec.ofNat 32 mv)
     (hmv_hi : mv ≤ 8192) (hnu_lt : nu < 2 * mv) :
@@ -566,7 +566,7 @@ public theorem fidAnaPost_of_unit_push {scr0 scra : List (BitVec 32)} {mv nu nc 
 
 /-! ## 3. Semantic Commit, Unit-Push, Watch, Backtrack & Assign Lemmas -/
 
-public theorem fidAnaCommit_fin {scr0 scrb : List (BitVec 32)}
+private theorem fidAnaCommit_fin {scr0 scrb : List (BitVec 32)}
     {mv nc alen acap nkl nres : BitVec 32}
     (hok : FidK6BufOk scr0) (hk : FidAnaInv scr0 mv.toNat scrb) (h4214 : 4214 < scr0.length)
     (hmv_eq : scr0[4214]?.getD 0#32 = mv) (hmv_lo : 256 ≤ mv.toNat) (hmv_hi : mv.toNat ≤ 8192)
@@ -674,7 +674,7 @@ public theorem fidAnaCommit_fin {scr0 scrb : List (BitVec 32)}
       dsimp only; rw [hcm_sz]; exact ⟨by omega, fun _ => halen_le⟩
 
 /-- Semantic preservation across committing the new learned clause `nc` in `fidAnaCommitExpr`. -/
-public theorem dk6_inv_of_ana_commit {scr0 scra scrb : List (BitVec 32)}
+private theorem dk6_inv_of_ana_commit {scr0 scra scrb : List (BitVec 32)}
     {mv nc alen acap uip jlvl nkl nres : BitVec 32}
     (hmv_a : scra[fkhMaxV]?.getD 0#32 = mv) (hnc_a : scra[fkhNc]?.getD 0#32 = nc)
     (hal_a : scra[fkhAlen]?.getD 0#32 = alen) (hac_a : scra[fkhAcap]?.getD 0#32 = acap)
@@ -966,7 +966,7 @@ public theorem dk6_inv_of_ana_commit {scr0 scra scrb : List (BitVec 32)}
       hpre_c idx (by omega) h2 h1 (by omega) (by omega) (by omega)⟩
 
 /-- Semantic preservation across `D7c` unit push (`nkl = 1`, `nu < 2 * mv`). -/
-public theorem dk6_inv_of_ana_unit_push {scr0 scrc : List (BitVec 32)}
+private theorem dk6_inv_of_ana_unit_push {scr0 scrc : List (BitVec 32)}
     {mv nc nu : BitVec 32} (hok : FidK6BufOk scrc)
     (hmv : scrc[fkhMaxV]?.getD 0#32 = mv) (hnc_gt : nc.toNat < (scrc[fkhNc]?.getD 0#32).toNat)
     (hnu : scrc[fkhNunits]?.getD 0#32 = nu) (hnu_lt : nu.toNat < 2 * mv.toNat)
@@ -1074,7 +1074,7 @@ public theorem dk6_inv_of_ana_unit_push {scr0 scrc : List (BitVec 32)}
     fun idx hlt h1 => hne idx h1 (by omega)⟩
 
 /-- Semantic preservation across `kissat_def_kitten_watch` for the new learned clause `nc`. -/
-public theorem dk6_inv_of_ana_watch {scr0 scrc scrd : List (BitVec 32)}
+private theorem dk6_inv_of_ana_watch {scr0 scrc scrd : List (BitVec 32)}
     {mv nc l0 l1 nkl : BitVec 32}
     (hok_d : FidK6BufOk scrd)
     (hmv : scrc[fkhMaxV]?.getD 0#32 = mv) (hnc_gt : nc.toNat < (scrc[fkhNc]?.getD 0#32).toNat)
@@ -1190,7 +1190,7 @@ public theorem dk6_inv_of_ana_watch {scr0 scrc scrd : List (BitVec 32)}
     fun idx hlt => hfr idx (by omega) (Or.inl hlt)⟩
 
 /-- After `backtrack(h, jlvl)`, establishes `DefK6AssignPre scre uip nc` and `DefK6OrigPres`. -/
-public theorem dk6_assign_pre_after_bt {scr0 scrd scre : List (BitVec 32)}
+private theorem dk6_assign_pre_after_bt {scr0 scrd scre : List (BitVec 32)}
     {mv nc uip jlvl nkl : BitVec 32} (_hok_e : FidK6BufOk scre)
     (hmv : scrd[fkhMaxV]?.getD 0#32 = mv) (hnc_gt : nc.toNat < (scrd[fkhNc]?.getD 0#32).toNat)
     (hinv_d : DefK6Inv scrd) (horig_d : DefK6OrigPres scr0 scrd)
@@ -1355,7 +1355,7 @@ public theorem fidAna_call_ana_cl {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp :
   exact hK scrb mb (fidAnaInv_of_ana_cl hk h4214 hmv_nat hmv_hi hlb ha)
     (by simpa only [hmva] using ha) hsem hmb
 
-public theorem fidAna_call_backtrack {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
+private theorem fidAna_call_backtrack {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
     {R : Mem 64 → Prop} {scr0 scra : List (BitVec 32)} {mv lvl : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
     (hBt : Γ.Has "kissat_def_kitten_backtrack" (fa1KittenBacktrackSpecWith Fr))
@@ -1410,7 +1410,7 @@ public theorem fidAna_call_mtf {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : Bi
   exact hK scrb mb (fidAnaInv_of_mtf hk h4214 hmv_nat hmv_hi hlb hmt)
     (by simpa only [hmva] using hmt) hmb
 
-public theorem fidAna_call_watch {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
+private theorem fidAna_call_watch {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
     {R : Mem 64 → Prop} {scr0 scra : List (BitVec 32)} {mv cid l0 l1 sz : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
     (hWatch : Γ.Has "kissat_def_kitten_watch" (defKittenWatchSpecWith Fr))
@@ -1439,7 +1439,7 @@ public theorem fidAna_call_watch {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : 
   obtain ⟨hp', hok'⟩ := fidAnaPost_of_watch hp_a hok h4214 hbge hmv_nat hmv_hi hlb hw
   exact hK scrb mb hp' hok' (by simpa only [hmva] using hw) hwp hmb
 
-public theorem fidAna_call_assign {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
+private theorem fidAna_call_assign {Γ : Env} {Fr : Fa1Frame} {h : FullHdr} {hp : BitVec 64}
     {R : Mem 64 → Prop} {scr0 scra : List (BitVec 32)} {mv lit rsn : BitVec 32} {m : Mem 64}
     {k : Tup Val [] → Expr Val Cont [Ty.bool]} {Q : Post [Ty.bool]} {X : XPost}
     (hAssign : Γ.Has "kissat_def_kitten_assign" (fa1KittenAssignSpecWith Fr))

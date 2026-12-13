@@ -182,7 +182,7 @@ public theorem fidPropKeep_set_noncl {scr0 scra : List (BitVec 32)} {mv : BitVec
       rw [List.getElem?_set_ne h.1, List.getElem?_set_ne h.2.1, List.getElem?_set_ne h.2.2]
       exact hk.cl_old c hc⟩
 
-public theorem fidPropKeep_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : BitVec 32}
+private theorem fidPropKeep_of_assign {scr0 scra scrb : List (BitVec 32)} {mv : BitVec 32}
     (hmv_eq : scr0[fkhMaxV]?.getD 0#32 = mv) (hk : FidPropKeep scr0 mv.toNat scra)
     (hbufb : FidK6BufOk scrb) (hfr : DefK6AssignFrame scra scrb) :
     FidPropKeep scr0 mv.toNat scrb := by
@@ -240,7 +240,7 @@ public theorem propWatchSem_inv {scr0 scra : List (BitVec 32)} {mv nc0 flit prev
     DefK6Inv scra ∧ DefK6OrigPres scr0 scra := by
   rcases h.ex with ⟨_, _, _, hw⟩; exact ⟨hw.inv, hw.orig⟩
 
-public theorem propWatchSem_flit_false {scr0 scra : List (BitVec 32)}
+private theorem propWatchSem_flit_false {scr0 scra : List (BitVec 32)}
     {mv nc0 flit prev w : BitVec 32} (h : PropWatchSem scr0 scra mv nc0 flit prev w) :
     scra[4224 + 9 * mv.toNat + flit.toNat]?.getD 0#32 = 2#32 := by
   rcases h.ex with ⟨_, _, _, hw⟩; exact hw.flit_false
@@ -265,7 +265,7 @@ public theorem propWatchSem_init {scr0 scra : List (BitVec 32)} {mv nc0 flit : B
   exact ⟨⟨chains, [], chains[flit.toNat]?.getD [], hinv, horig, hfalse, hw, rfl,
     Or.inl ⟨rfl, by show 2 * nc0.toNat ≤ 4294967295; omega⟩, hch.1⟩⟩
 
-public theorem propWatchSemWith_cons {scr0 scra : List (BitVec 32)}
+private theorem propWatchSemWith_cons {scr0 scra : List (BitVec 32)}
     {mv nc0 flit prev w : BitVec 32} {chains : List (List Nat)} {pre suf : List Nat}
     (hmv_eq : scra[fkhMaxV]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hnc0_le : nc0.toNat ≤ 4 * mv.toNat)
@@ -506,7 +506,7 @@ public theorem propWatchSem_assign_step {scr0 scra scrb : List (BitVec 32)}
         (by rw [hsem.split]; exact List.mem_append_right _ hu)).1
       omega)) hsem.suf_chain⟩⟩
 
-public theorem dk6_val2_on_trail {scr : List (BitVec 32)} {mv l : Nat}
+private theorem dk6_val2_on_trail {scr : List (BitVec 32)} {mv l : Nat}
     (hmv_eq : (scr[fkhMaxV]?.getD 0#32).toNat = mv)
     (htr : DefK6TrailOk scr) (hl : l < 2 * (scr[fkhNv]?.getD 0#32).toNat)
     (hv2 : scr[4224 + 9 * mv + l]?.getD 0#32 = 2#32) :
@@ -603,7 +603,7 @@ public theorem propWatchSem_bin_assign_pre {scr0 scra : List (BitVec 32)}
       · exact absurd hl0.symm hne
       · rw [← hl1]; exact hflit_tr
 
-public theorem bv32_xor_other {l0 l1 fl : BitVec 32} (h : fl = l0 ∨ fl = l1) :
+private theorem bv32_xor_other {l0 l1 fl : BitVec 32} (h : fl = l0 ∨ fl = l1) :
     (l0 ^^^ l1 ^^^ fl = l1 ∧ fl = l0) ∨ (l0 ^^^ l1 ^^^ fl = l0 ∧ fl = l1) := by
   rcases h with rfl | rfl
   · refine Or.inl ⟨?_, rfl⟩
@@ -611,7 +611,7 @@ public theorem bv32_xor_other {l0 l1 fl : BitVec 32} (h : fl = l0 ∨ fl = l1) :
   · refine Or.inr ⟨?_, rfl⟩
     rw [BitVec.xor_assoc, BitVec.xor_self, BitVec.xor_zero]
 
-public theorem propWatchSem_long_conflict {scr0 scra : List (BitVec 32)}
+private theorem propWatchSem_long_conflict {scr0 scra : List (BitVec 32)}
     {mv nc0 flit prev w other : BitVec 32}
     (hmv_eq : scra[fkhMaxV]?.getD 0#32 = mv) (hnc0_le : nc0.toNat ≤ 4 * mv.toNat)
     (hflit : flit.toNat < 2 * (scra[fkhNv]?.getD 0#32).toNat)
@@ -673,7 +673,7 @@ public theorem propWatchSem_long_conflict {scr0 scra : List (BitVec 32)}
     exact dk6_val2_on_trail (congrArg BitVec.toNat hmv_eq) hsem.inv.2.2.2.2.1 hlk_lt
       (htail k (by omega) hk)
 
-public theorem propWatchSem_long_assign_pre {scr0 scra : List (BitVec 32)}
+private theorem propWatchSem_long_assign_pre {scr0 scra : List (BitVec 32)}
     {mv nc0 flit prev w other : BitVec 32}
     (hmv_eq : scra[fkhMaxV]?.getD 0#32 = mv) (hnc0_le : nc0.toNat ≤ 4 * mv.toNat)
     (hflit : flit.toNat < 2 * (scra[fkhNv]?.getD 0#32).toNat)
@@ -1088,7 +1088,7 @@ private theorem d7d_clause_perm_ok {scra scr' : List (BitVec 32)}
       · exact ⟨k, by rw [hsz_eq c hcc]; exact hk, hlit_other_c c hcc hceq k hk⟩⟩
   exact ⟨hbuf', hcl', hu', htr', hfl', horig_ab, hsz_eq, hlit_other_c, hcid_l0, hcid_l1⟩
 
-public theorem propWatchSem_d7d_replace {scr0 scra scr' : List (BitVec 32)}
+private theorem propWatchSem_d7d_replace {scr0 scra scr' : List (BitVec 32)}
     {mv nc0 flit prev w nxt other repl ri off sz : BitVec 32}
     (hmv_eq : scra[fkhMaxV]?.getD 0#32 = mv) (hmv_hi : mv.toNat ≤ 8192)
     (hnc0_le : nc0.toNat ≤ 4 * mv.toNat)

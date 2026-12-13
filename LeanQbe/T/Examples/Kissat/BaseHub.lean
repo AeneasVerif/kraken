@@ -840,6 +840,9 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.CertTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ContractLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKitSyntax
+public import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKitTactics
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeTactics

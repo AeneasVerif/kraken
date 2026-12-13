@@ -38,7 +38,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 private theorem k1a_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R0 : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R0))))))))) =
     (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R0))))))))) := by
-  ac_rfl
+  fperm
 
 private theorem k1a_ptr_ar_pro_eq {E : KittenSub} (kPtr : BitVec 64) (alen nant : BitVec 32)
     (_hac : E.acap < Ref.dimacsBound)

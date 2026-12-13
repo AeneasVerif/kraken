@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Closed `418`-Function FrameCalc V2 Certificate & Dual SAT+UNSAT Package (`Proofs.Full`)
@@ -319,11 +320,11 @@ private theorem fullEnv_sat_kitten : fullEnv.Sat Spec.Kitten.allSpecs := by
 
 private theorem kitten_init_sep (H G S R1 R2 R3 R : Mem 64 → Prop) :
     (H ⋆ (R1 ⋆ G ⋆ R2 ⋆ S ⋆ R3) ⋆ R) = (H ⋆ G ⋆ S ⋆ (R1 ⋆ R2 ⋆ R3 ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem kitten_solve_sep (H G S R1 R2 R3 R : Mem 64 → Prop) :
     (H ⋆ (R1 ⋆ G ⋆ R2 ⋆ S ⋆ R3) ⋆ R) = (H ⋆ S ⋆ (R1 ⋆ G ⋆ R2 ⋆ R3 ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem kitten_init_le :
     Spec.Kitten.kittenInitSpec.Le Spec.Kitten.kittenInitFullSpec := by

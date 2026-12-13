@@ -231,24 +231,24 @@ private theorem preprocessSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64
     (preprocessSpecWith F).Le preprocessSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl,
-    sep_cast hm (by ac_rfl),
+    sep_cast hm (by fperm),
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 hm' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' hfl' h20 h1 h10 ?_
   exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext' vs')
     (Q := F hp h ⋆ R) (Q' := F hp h' ⋆ R)
-    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by ac_rfl)
+    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by fperm)
 
 private theorem searchSpecWith_of_spec {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     (hF : CompactCfgFrame F) :
     (searchSpecWith F).Le searchSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, h, ext, vs, R, hm6, hb, hl, hsp, hcl, hm, hQ⟩
   refine ⟨F0, h, ext, vs, F hp h ⋆ R, hm6, hb, hl, hsp, hcl,
-    sep_cast hm (by ac_rfl),
+    sep_cast hm (by fperm),
     fun r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 hm' => ?_⟩
   refine hQ r h' ext' vs' m' hm6' hc' hb' hl' hr' h20 h10 ?_
   exact sep_cast (sep_mono_r (P := SearchMem hp h' ext' vs')
     (Q := F hp h ⋆ R) (Q' := F hp h' ⋆ R)
-    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by ac_rfl)
+    (fun _ hx => sep_mono (fun _ hy => hF hp h h' hc' _ hy) hx) hm') (by fperm)
 
 /-- Frame-parameterized WP soundness proof for `kissat_solve_bytes_seeded`. -/
 public theorem kissat_solve_bytes_seeded_wp_framed (Γ : Env)

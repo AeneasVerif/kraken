@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Pass-1 & Pass-2 Step Proofs for `kissat_congruence_extract_gates`
@@ -58,8 +59,7 @@ public theorem eg_clht_congr {h : FullHdr} {vs vs' : ArrVals} {ht_off ht_sz : Na
     fun idx hidx => by dsimp only; rw [hscr (ht_off + idx) (by omega), har]; exact hrefs idx hidx⟩
 
 private theorem eg_hdr_set_res_sz_twice (h : FullHdr) (a b : BitVec 64) :
-    (h.set_res_sz a).set_res_sz b = h.set_res_sz b := by
-  cases h; rfl
+    (h.set_res_sz a).set_res_sz b = h.set_res_sz b := rfl
 
 private theorem eg_arrset_rest_set_ws2 (h : FullHdr) (vs : ArrVals) (ws2 : List (BitVec 32)) :
     ArrSet h [.tmp_lits, .lit_mark, .watch_vec, .watch_stk, .min_clr, .wsort]
@@ -241,7 +241,7 @@ public theorem eg_call_extAnd_hdr_wp {Γ : Env}
       have hm1' : (Eq ((h.set_res_sz tk).At hp) ⋆ ArrSet h congExtractGatesArrs vs ⋆ R) m1 := by
         dsimp only [FullHdr.At] at hm1 ⊢
         rw [eg_hdr_set_res_sz_twice] at hm1
-        exact sep_cast hm1 (by ac_rfl)
+        fperm hm1
       clear hm hm1
       refine eg_call_extractAnd hExtAnd hmaxA inv husz3 husz_maxA husz_cv hg_le hg_cap hseq
         hlt hdiff hent hm1' fun ret rsz' vs' m2 inv' ha' hv' hwv' hws' hws1' hws2' hrr' hlo hhi
@@ -354,8 +354,8 @@ private theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hkk_lt : kk.toNat < sz_bv.toNat := by bv_omega
-          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_omega
+          have hkk_lt : kk.toNat < sz_bv.toNat := by bv_alg
+          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_alg
           have hp3k_n : (p + 3#64 + kk.setWidth 64).toNat = p.toNat + 3 + kk.toNat :=
             eg_bv64_add_zext32 (k := 3) (by omega)
           have hp3k_arr : (p + 3#64 + kk.setWidth 64).toNat < vs.arena.length := by omega
@@ -424,11 +424,11 @@ private theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
                   · ftactic =>
                       exact ⟨ws2, hws2_l, (fun hf => by cases hf), hmk_arr⟩
                   · ftactic =>
-                      have hu_ltm : usz.toNat < 1000001 := by bv_omega
+                      have hu_ltm : usz.toNat < 1000001 := by bv_alg
                       have hu_lt_cv : usz.toNat < h.cur_vars.toNat := by
                         have hnot : ¬ h.cur_vars.toNat ≤ usz.toNat % 2 ^ 64 := by assumption
                         rw [Nat.mod_eq_of_lt (by omega)] at hnot; omega
-                      have hu1_n : (usz + 1#32).toNat = usz.toNat + 1 := by bv_omega
+                      have hu1_n : (usz + 1#32).toNat = usz.toNat + 1 := by bv_alg
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
@@ -487,7 +487,7 @@ private theorem eg_pass1_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
                                hcov_k⟩⟩,
                         hmk_arr⟩
       · ftactic =>
-          have hkk_e : kk.toNat = sz_bv.toNat := by bv_omega
+          have hkk_e : kk.toNat = sz_bv.toNat := by bv_alg
           obtain ⟨hdiff_u, hent_u⟩ := eg_clause_collect_done inv hp_ref hng hsz_eq hbd_sz
             (by omega) hid_len hid_nd (hkk_e ▸ hid_lt) hws2_map (hkk_e ▸ hcov_k)
           exact ⟨ws2, hws2_l, fun _ => ⟨hu_max, hu_cv, hlt_u, hdiff_u, hent_u⟩, by
@@ -718,7 +718,7 @@ public theorem eg_pass1_wp {Γ : Env}
             have h4_p1 : (p1 * 4#64).toNat / 4 = p1.toNat := idx_mul4_div4 (by omega)
             have hp1_4_arr : (p1 * 4#64).toNat / 4 < vp.arena.length := by
               rw [h4_p1]; exact hp1_arr
-            have hp12_n : (p1 + 2#64).toNat = p1.toNat + 2 := by bv_omega
+            have hp12_n : (p1 + 2#64).toNat = p1.toNat + 2 := by bv_alg
             have hp12_arr : (p1 + 2#64).toNat < vp.arena.length := by omega
             have h4_p2 : ((p1 + 2#64) * 4#64).toNat / 4 = (p1 + 2#64).toNat :=
               idx_mul4_div4 (by omega)
@@ -860,8 +860,8 @@ public theorem eg_pass1_wp {Γ : Env}
                             · ftactic => exact hjelse_same
                             · ftactic =>
                                 have hsat_f : sat = false := by assumption
-                                have hu3 : 3 ≤ usz.toNat := by bv_omega
-                                have hu65 : usz.toNat ≤ 65 := by bv_omega
+                                have hu3 : 3 ≤ usz.toNat := by bv_alg
+                                have hu65 : usz.toNat ≤ 65 := by bv_alg
                                 have hucv_mod : usz.toNat % 2 ^ 64 ≤ h.cur_vars.toNat := by
                                   assumption
                                 have hucv : usz.toNat ≤ h.cur_vars.toNat := by

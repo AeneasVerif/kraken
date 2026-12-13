@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.MatchHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence XOR Pattern-Match WP Proof (FrameCalc V2)
@@ -121,7 +122,7 @@ private theorem mx_loop1_const_core {F_cur : List (List Nat)} {h : FullHdr} {hp 
         (List.map BitVec.toNat (List.take j.toNat (List.drop (ent + 2) scr0))))
     (hmc2 : mxHeap h hp vs repr2 mclr1 R m2) :
     mxLoop1Inv F_cur h hp vs scr0 ent R (fn', ua_out, j + 1#32, ()) m2 := by
-  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
   dsimp only [mxLoop1Inv]
   rw [hj1]
   refine ⟨by omega, repr2, mclr1, hrl2, hmcl1, hrepr2, hf', hm1_lt,
@@ -231,8 +232,8 @@ private theorem mx_loop1_unassigned_step {F_cur : List (List Nat)} {h : FullHdr}
     have hle : (r &&& ~~~1#32).toNat ≤ r.toNat := by
       rw [BitVec.toNat_and]; exact Nat.and_le_left
     omega
-  have hua1 : (ua_out + 1#32).toNat = ua_out.toNat + 1 := by bv_omega
-  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+  have hua1 : (ua_out + 1#32).toNat = ua_out.toNat + 1 := by bv_alg
+  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
   dsimp only [mxLoop1Inv]
   rw [hj1, hua1]
   refine ⟨by omega, repr2, mclr1.set ua_out.toNat (r &&& ~~~1#32), hrl2, by simp [hmcl1],
@@ -264,11 +265,11 @@ private theorem mx_dedup_push_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
   subst hmclr'
   have hpush := mh_xorMatch_dedup_push_inv hmcl3 hwk (by omega) hk_lt (by omega) (by omega)
     htail3 hxor3
-  have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
-  have hw1 : (w + 1#32).toNat = w.toNat + 1 := by bv_omega
-  refine ⟨by bv_omega, by bv_omega, by bv_omega,
+  have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_alg
+  have hw1 : (w + 1#32).toNat = w.toNat + 1 := by bv_alg
+  refine ⟨by bv_alg, by bv_alg, by bv_alg,
     mclr3.set w.toNat (mclr3[k.toNat]'(by omega)), by simp [hmcl3],
-    fun j hj1 hj2 => hpush.1 j (by bv_omega) hj2, fun j hj => ?_, ?_, hmk_s⟩
+    fun j hj1 hj2 => hpush.1 j (by bv_alg) hj2, fun j hj => ?_, ?_, hmk_s⟩
   · by_cases hjw : j = w.toNat
     · subst hjw
       rw [List.getElem?_eq_getElem (by simp [hmcl3]; omega), Option.getD_some,
@@ -279,7 +280,7 @@ private theorem mx_dedup_push_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       rw [hq]
       have hm2k := hm2_lt k.toNat hk_lt
       rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at hm2k
-    · rw [List.getElem?_set_ne (by omega)]; exact hm3_lt j (by bv_omega)
+    · rw [List.getElem?_set_ne (by omega)]; exact hm3_lt j (by bv_alg)
   · rw [hk1, hw1]; exact hpush.2
 
 private noncomputable abbrev mxRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
@@ -383,10 +384,10 @@ private theorem mx_raw_true_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   sym =>
                     fsteps_nogrp
                     · ftactic => exact hfail mc hm0
-                    · ftactic => bv_omega
+                    · ftactic => bv_alg
                     · ftactic =>
-                        have hj_lt : j.toNat < ua.toNat := by bv_omega
-                        have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                        have hj_lt : j.toNat < ua.toNat := by bv_alg
+                        have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                         refine ⟨by rw [hj1]; omega, fun idx hidx => ?_, rfl⟩
                         by_cases he : idx = j.toNat
                         · subst he
@@ -398,7 +399,7 @@ private theorem mx_raw_true_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             by omega] using hc
                         · exact hmatch idx (by omega)
                     · ftactic =>
-                        have hj_eq : j.toNat = ua.toNat := by bv_omega
+                        have hj_eq : j.toNat = ua.toNat := by bv_alg
                         rw [hj_eq] at hmatch
                         have hpost := mh_xorMatch_raw_post hcv_bd heff_ge2 heff_le hua_ar
                           har_le4 (by omega) (by omega) hua_term heff_term heff_rhs htmp_lt
@@ -422,7 +423,7 @@ private theorem mx_raw_true_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 simp only [show ent.toNat + ua.toNat + 2 =
                   ent.toNat + 2 + ua.toNat by omega] at hc'
                 rw [hc']; rfl
-            · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_omega)⟩
+            · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_alg)⟩
 
 public theorem kissat_congruence_match_xor_wp {Γ : Env}
     (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
@@ -472,8 +473,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
     · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
     · ftactic => exact hfail vs.repr vs.min_clr m0 hrl hml hrepr hm0
     · ftactic =>
-        have hua_ge2 : 2 ≤ ua.toNat := by bv_omega
-        have hua_le4 : ua.toNat ≤ 4 := by bv_omega
+        have hua_ge2 : 2 ≤ ua.toNat := by bv_alg
+        have hua_le4 : ua.toNat ≤ 4 := by bv_alg
         have hng : (mword &&& congGarbFlag) = 0#32 := by
           unfold congGarbFlag
           have hc_garb : vs.scratch_buf[ent.toNat + 1] &&& 67108864#32 = 0#32 := by assumption
@@ -484,7 +485,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
           rw [show (256 : Nat) = 2 ^ 8 by rfl, ← Nat.and_two_pow_sub_one_eq_mod]
           simpa [BitVec.toNat_and] using har_bv
         have hua_ar : ua.toNat ≤ congGateArity mword := by
-          rw [hmword_buf, hm_mod] at hc; bv_omega
+          rw [hmword_buf, hm_mod] at hc; bv_alg
         have hcv_bd : 2 * h.cur_vars.toNat < (0xFFFFFFFF#32).toNat := by
           rw [show (0xFFFFFFFF#32).toNat = 4294967295 from rfl]; omega
         exact mx_raw_true_wp hcv_bd hsl hg_le htl hcv_le hua_ge2 hua_le4 hua_le hua_ar
@@ -494,8 +495,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
           (fun m' hsound hm' => hQ lhs vs.repr vs.min_clr m' hrl hml hrepr
             (fun _ => hsound) (by rw [mx_arrSet_eq]; exact hm'))
     · ftactic =>
-              have hua_ge2 : 2 ≤ ua.toNat := by bv_omega
-              have hua_le4 : ua.toNat ≤ 4 := by bv_omega
+              have hua_ge2 : 2 ≤ ua.toNat := by bv_alg
+              have hua_le4 : ua.toNat ≤ 4 := by bv_alg
               have hng : (mword &&& congGarbFlag) = 0#32 := by
                 unfold congGarbFlag
                 have hc_garb : vs.scratch_buf[ent.toNat + 1] &&& 67108864#32 = 0#32 := by
@@ -525,7 +526,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                   fsteps_nogrp
                   · ftactic =>
                       rw [hmword_buf, hm_mod] at hc
-                      have hj_lt : j.toNat < congGateArity mword := by bv_omega
+                      have hj_lt : j.toNat < congGateArity mword := by bv_alg
                       obtain ⟨gl, hgl_eq, hgl_cv⟩ := hrhs j.toNat hj_lt
                       have hgl_buf : vs.scratch_buf[ent.toNat + j.toNat + 2]'(by omega) = gl := by
                         have hs := hscr_eq (ent.toNat + 2 + j.toNat) (by omega)
@@ -561,8 +562,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                     fsteps_nogrp
                                     ftactic =>
                                       exact hL1 (congGateArity mword - (j + 1#32).toNat)
-                                        (fn', uao', j + 1#32, ()) mj (by bv_omega)
-                                        ⟨rfl, by bv_omega, hinv_nxt⟩)
+                                        (fn', uao', j + 1#32, ()) mj (by bv_alg)
+                                        ⟨rfl, by bv_alg, hinv_nxt⟩)
                                 (fun J1 hJ1 => by
                                   sym =>
                                     fsteps
@@ -583,7 +584,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                   · ftactic => exact hfail repr1 mclr1 mc hrl1 hmcl1 hrepr1 hmc
                   · ftactic =>
                       have hj_eq : j.toNat = congGateArity mword := by
-                        rw [hmword_buf, hm_mod] at *; bv_omega
+                        rw [hmword_buf, hm_mod] at *; bv_alg
                       rw [hj_eq] at hua_j hinv1
                       refine wp_join_group (ts := ([] : List Ty)) (fun _ m2 =>
                           ∃ mclr2 : List (BitVec 32), mclr2.length = h.max_vars.toNat ∧
@@ -608,7 +609,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                   sym =>
                                     fsteps_nogrp
                                     · ftactic =>
-                                        have hk_lt : k.toNat < ua_out.toNat := by bv_omega
+                                        have hk_lt : k.toNat < ua_out.toNat := by bv_alg
                                         refine wp_join_group (ts := [i32, i32])
                                           (fun (k', w', _) mj => k.toNat < k'.toNat ∧
                                             mxDedupInv h hp vs repr1 mclr2 ua_out.toNat R
@@ -620,7 +621,7 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                             ftactic =>
                                               have := hinv2.1
                                               exact hL2 (ua_out.toNat - k'.toNat) (k', w', ()) mj
-                                                (by bv_omega) ⟨rfl, hinv2⟩
+                                                (by bv_alg) ⟨rfl, hinv2⟩
                                         · intro Jd1 hJd1
                                           sym =>
                                             fsteps
@@ -630,14 +631,14 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                                 have heq_p : mclr3[k.toNat]'(by omega) =
                                                     mclr3[k.toNat + 1]'(by omega) := by
                                                   simpa only [show k.toNat + 1 = (k + 1#32).toNat
-                                                    by bv_omega] using hc
+                                                    by bv_alg] using hc
                                                 have hskip := mh_xorMatch_dedup_skip_inv
                                                   hk1_lt (by omega) (by omega) htail3 heq_p hxor3
                                                 have hk2 : (k + 2#32).toNat = k.toNat + 2 := by
-                                                  bv_omega
-                                                refine ⟨by bv_omega, by bv_omega, by bv_omega,
+                                                  bv_alg
+                                                refine ⟨by bv_alg, by bv_alg, by bv_alg,
                                                   mclr3, hmcl3,
-                                                  fun j hj1 hj2 => htail3 j (by bv_omega) hj2,
+                                                  fun j hj1 hj2 => htail3 j (by bv_alg) hj2,
                                                   hm3_lt, hk2 ▸ hskip, hmk⟩
                                             · ftactic =>
                                                 exact mx_dedup_push_step hmcl2 hmcl3 hk_le hwk
@@ -651,8 +652,8 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                                   (by dsimp only [mxHeap]; framecalc)
                                     · ftactic => exact hfail repr1 mclr3 mk hrl1 hmcl3 hrepr1 hmk
                                     · ftactic =>
-                                        have hk_eq : k.toNat = ua_out.toNat := by bv_omega
-                                        have hw_nat : w.toNat = ua.toNat := by bv_omega
+                                        have hk_eq : k.toNat = ua_out.toNat := by bv_alg
+                                        have hw_nat : w.toNat = ua.toNat := by bv_alg
                                         refine wp_loop_group
                                           (fun nc xsc mc3 => mc3 = mk ∧
                                             xsc.fst.toNat ≤ ua.toNat ∧
@@ -671,18 +672,18 @@ public theorem kissat_congruence_match_xor_wp {Γ : Env}
                                                         hmk
                                                   · ftactic =>
                                                       refine hL3 (ua.toNat - (jc + 1#32).toNat)
-                                                        (jc + 1#32, ()) mc3 (by bv_omega)
-                                                        ⟨rfl, by bv_omega, rfl, fun j hj => ?_⟩
+                                                        (jc + 1#32, ()) mc3 (by bv_alg)
+                                                        ⟨rfl, by bv_alg, rfl, fun j hj => ?_⟩
                                                       by_cases hjc : j = jc.toNat
                                                       · subst hjc
                                                         rw [List.getElem?_eq_getElem (by omega),
                                                           List.getElem?_eq_getElem (by omega),
                                                           Option.getD_some, Option.getD_some]
                                                         exact hc
-                                                      · exact heq_jc j (by bv_omega)
+                                                      · exact heq_jc j (by bv_alg)
                                                   · ftactic =>
                                                       have hjc_eq : jc.toNat = ua.toNat := by
-                                                        bv_omega
+                                                        bv_alg
                                                       rw [hjc_eq] at heq_jc
                                                       have hlhs_buf :
                                                           vs.scratch_buf[ent.toNat]'(by omega) =

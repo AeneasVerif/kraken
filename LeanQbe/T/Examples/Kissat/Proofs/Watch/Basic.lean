@@ -13,6 +13,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared Pure Helpers & Watch Invariants for `Proofs.Watch` (`Proofs.Watch.Basic`)
@@ -151,7 +152,7 @@ public theorem wt_bv64_add1 {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
 
 public theorem wt_bv64_sub1 {x : BitVec 64} (hx : 0 < x.toNat) :
     (x - 1#64).toNat = x.toNat - 1 := by
-  bv_omega
+  bv_alg
 
 public theorem wt_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
     x ≠ 0xFFFFFFFF#32 := by

@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Large-Clause Branch for `kissat_one_literal_on_conflict_level`
@@ -32,6 +33,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Learn
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat
 open Std.ExtHashMap
@@ -137,9 +140,6 @@ private theorem oneLit_bv32_add1 {k : Nat} : BitVec.ofNat 32 k + 1 = BitVec.ofNa
   BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat,
       BitVec.toNat_ofNat]; omega)
-
-private theorem oneLit_bv64_pos {x : BitVec 64} (h : x ≠ 0#64) : 0 < x.toNat :=
-  Nat.pos_of_ne_zero fun hz => h (BitVec.eq_of_toNat_eq hz)
 
 /-! ## 2. Large-Clause Tail: `detNewLevel` -> `backtrack` -> `assign_at_level` -> `return 1` -/
 
@@ -1197,7 +1197,7 @@ public theorem oneLit_large_branch_wp (Γ : Env) (F : OneLitExtraFrame)
     dsimp only [csz_val]; rw [hcref_eq]; exact hwf_bd
   have hcsz_lt32 : csz_val < 2 ^ 32 := by omega
   have hcr2_idx : ((cref.setWidth 64 + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 := by
-    have := cref.isLt; bv_omega
+    have := cref.isLt; bv_alg
   have hcr2_bd : ((cref.setWidth 64 + 2#64) * 4#64).toNat / 4 < vs.arena.length := by
     rw [hcr2_idx]; omega
   have hcsz_raw : vs.arena[((cref.setWidth 64 + 2#64) * 4#64).toNat / 4]'hcr2_bd =
@@ -1479,7 +1479,7 @@ public theorem oneLit_large_branch_wp (Γ : Env) (F : OneLitExtraFrame)
                     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hcsz_lt32] at hnot
                   omega
                 subst hi_eq
-                have hcl_pos : 0 < clvlv.toNat := oneLit_bv64_pos (by assumption)
+                have hcl_pos : 0 < clvlv.toNat := Lib.KissatBvKit.bv64_ne_zero_pos (by assumption)
                 obtain ⟨_, hall_le, _⟩ := hipos (by omega)
                 have hbt_lt := oneLit_large_bt_lt hbin hcref_eq rfl hall_le
                 refine wp_join_state0 (fun st : FullHdr × ArrVals × Nat => fun m1 =>

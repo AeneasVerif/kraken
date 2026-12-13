@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation ITE-Gate WP (`EvalGateTag2`)
@@ -209,10 +210,10 @@ private theorem ev_tag2_case7_wp (Γ : Env)
                   · cases evalLitVal α r0.toNat <;> cases evalLitVal α r1.toNat <;> rfl
                 obtain ⟨hcap5_1, hcap5_2⟩ := t2_gn5_le_cap hstr0 hok0
                 have hg0_lt : g.toNat < vsi0.scratch_buf.length := by omega
-                have hg1_lt : (g + 1#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_omega
-                have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_omega
+                have hg1_lt : (g + 1#64).toNat < vsi0.scratch_buf.length := by bv_alg
+                have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_alg
+                have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_alg
+                have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_alg
                 have h0_sext' : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat < tmp'.length := by
                   have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by decide
                   omega
@@ -611,9 +612,9 @@ private theorem ev_tag2_body_wp (Γ : Env)
   have hlc_v : lc.toNat < vsi0.values.length := by omega
   have hlt_v : lt.toNat < vsi0.values.length := by omega
   have hle_v : le.toNat < vsi0.values.length := by omega
-  have hlc_z : (BitVec.setWidth 64 lc).toNat < vsi0.values.length := by bv_omega
-  have hlt_z : (BitVec.setWidth 64 lt).toNat < vsi0.values.length := by bv_omega
-  have hle_z : (BitVec.setWidth 64 le).toNat < vsi0.values.length := by bv_omega
+  have hlc_z : (BitVec.setWidth 64 lc).toNat < vsi0.values.length := by bv_alg
+  have hlt_z : (BitVec.setWidth 64 lt).toNat < vsi0.values.length := by bv_alg
+  have hle_z : (BitVec.setWidth 64 le).toNat < vsi0.values.length := by bv_alg
   have hm_tv := ev_carve_heap (sub := [.tmp_lits, .values]) (by decide) (by decide) hm0
   dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm_tv
   rw [Std.ExtHashMap.sep_emp, htk0, hvl0] at hm_tv

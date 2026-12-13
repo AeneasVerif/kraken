@@ -144,7 +144,7 @@ private theorem elimTop_finish {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 
 
 private theorem sep_lr5 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := by
-  have h : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) := by ac_rfl
+  have h : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) := by fperm
   rw [h]
 
 private theorem elimTop_set_scalar {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
@@ -197,17 +197,17 @@ private theorem elimTop_set_scalar {F : ElimExtraFrame} {F0 : CNF Nat} {hp : Bit
 
 private theorem sep_reassoc_hdr {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P3 ⋆ (P1 ⋆ P2 ⋆ P4)) m := by
-  have h : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P0 ⋆ P3 ⋆ (P1 ⋆ P2 ⋆ P4)) := by ac_rfl
+  have h : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P0 ⋆ P3 ⋆ (P1 ⋆ P2 ⋆ P4)) := by fperm
   rw [h]
 
 private theorem sep_reassoc_m6_arr {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) m := by
-  have h : (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) := by ac_rfl
+  have h : (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P4 ⋆ (P3 ⋆ P5)) := by fperm
   rw [h]
 
 private theorem sep_reassoc_arr {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P2 ⋆ P4 ⋆ (P1 ⋆ P3 ⋆ P5)) m := by
-  have h : (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P2 ⋆ P4 ⋆ (P1 ⋆ P3 ⋆ P5)) := by ac_rfl
+  have h : (P0 ⋆ P1 ⋆ (P2 ⋆ P3) ⋆ P4 ⋆ P5) = (P0 ⋆ P2 ⋆ P4 ⋆ (P1 ⋆ P3 ⋆ P5)) := by fperm
   rw [h]
 
 private theorem sep_reassoc_cands {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64} :
@@ -225,7 +225,7 @@ private theorem sep_reassoc_tmk {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 6
 
 private theorem sep_reassoc_classify {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) m := by
-  have h : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) := by ac_rfl
+  have h : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P0 ⋆ P1 ⋆ P3 ⋆ (P2 ⋆ P4)) := by fperm
   rw [h]
 
 private theorem elimTop_call_enter {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}

@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Local & Framed Callee Contracts for `Proofs.Restart` (`Proofs.Restart.Deps`)
@@ -500,7 +501,7 @@ public theorem swWm4Get_of_small {Γ : Env}
     Γ.Has "kissat_get_watermark4" (swWm4GetSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, rfl, hm, hQ⟩
   exact hGet (hp, ()) m Q X ⟨ext, Eq (h.At hp) ⋆ ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6,
-    sep_cast hm (by ac_rfl), fun r hr hm' => hQ r hr (sep_cast hm' (by ac_rfl))⟩
+    sep_cast hm (by fperm), fun r hr hm' => hQ r hr (sep_cast hm' (by fperm))⟩
 
 public theorem swWm4Set_of_small {Γ : Env}
     (hSet : Γ.Has "kissat_set_watermark4" setWatermark4Spec) :
@@ -508,7 +509,7 @@ public theorem swWm4Set_of_small {Γ : Env}
       (swWm4SetSpecWith SwitchModeHdrMod SwitchVsEq (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, hgl, rfl, hm, hQ⟩
   refine hSet (hp, v, ()) m Q X ⟨ext, Eq (h.At hp) ⋆ ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6,
-    sep_cast hm (by ac_rfl), fun ext' m' hext' hm' => ?_⟩
+    sep_cast hm (by fperm), fun ext' m' hext' hm' => ?_⟩
   have hm6' : M6Geom hp ext' := ⟨hm6.cfg, by
     subst hext'; unfold wm4Write
     split
@@ -521,7 +522,7 @@ public theorem swWm4Set_of_small {Γ : Env}
       h.mode_count, h.restart_limit, h.ema_fast_biased, h.ema_fast_exp, h.ema_slow_biased,
       h.ema_slow_exp, h.tier1, h.tier2, by cases h; rfl⟩
   exact hQ h ext' vs emp m' (CoreHdrEq.refl h) hmod hm6' (fun _ => trivial) hgl rfl rfl rfl rfl
-    rfl hvs rfl (sep_cast hm' (by ac_rfl))
+    rfl hvs rfl (sep_cast hm' (by fperm))
 
 public theorem swHeapUp_of_small {Γ : Env}
     (hUp : Γ.Has "kissat_bubble_up" bubbleUpSpec) :
@@ -607,8 +608,8 @@ public theorem swDrInit_of_small {Γ : Env}
     Γ.Has "kissat_decision_rate_init" (swDrInitSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, rfl, hm, hQ⟩
   exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6,
-    sep_cast hm (by ac_rfl),
-    fun ext' m' hg' hi' hp' hm' => hQ ext' m' hg' hi' hp' rfl (sep_cast hm' (by ac_rfl))⟩
+    sep_cast hm (by fperm),
+    fun ext' m' hg' hi' hp' hm' => hQ ext' m' hg' hi' hp' rfl (sep_cast hm' (by fperm))⟩
 
 @[expose] public def swSyncTierSpecWith (PHdr : FullHdr → FullHdr → Prop)
     (HInv : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop) : Spec [i64] [] :=
@@ -632,7 +633,7 @@ public theorem swSyncTier_of_small {Γ : Env}
       (swSyncTierSpecWith SwitchModeHdrMod (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hm6, rfl, hm, hQ⟩
   refine hSync (hp, ()) m Q X ⟨h, ext, ArrSet h switchModeArrs vs ⋆ emp ⋆ R, hm6,
-    sep_cast hm (by ac_rfl), fun m' hm' => ?_⟩
+    sep_cast hm (by fperm), fun m' hm' => ?_⟩
   let ext' := m6Ensure h.switched ext
   let h' := syncTierHdr h.switched h ext
   have hm6' : M6Geom hp ext' := ⟨hm6.cfg, by
@@ -644,7 +645,7 @@ public theorem swSyncTier_of_small {Γ : Env}
     exact switchModeHdrMod_set_tier12 (switchModeHdrMod_refl h) _ _
   have hcfg : h.CfgEq h' := switchModeHdrMod_cfgEq hmod
   exact hQ h' ext' m' (CoreHdrEq.of_switchModeHdrMod hmod) hmod hm6' rfl
-    (by rw [← ArrSet.congr_hdr hcfg]; exact sep_cast hm' (by ac_rfl))
+    (by rw [← ArrSet.congr_hdr hcfg]; fperm hm')
 
 public theorem swGet64_of_small {Γ : Env}
     (hGet : Γ.Has "kissat_ext_get64" extGet64Spec) :

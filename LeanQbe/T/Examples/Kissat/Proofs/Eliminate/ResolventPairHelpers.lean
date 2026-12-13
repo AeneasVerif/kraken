@@ -203,7 +203,7 @@ public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : M6
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
     (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
   rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) by ac_rfl]
+    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) by fperm]
 public theorem hp_arrs {F_cur : LLN} {h : FullHdr} {vs : ArrVals} {ag ni nr tl : B64}
     {ws1 : L32} {ss : L64} (ctx : ResCtx F_cur h vs) (hws1 : ws1.length = 2 * h.max_vars.toNat)
     (hss : ss.length = h.max_vars.toNat) :

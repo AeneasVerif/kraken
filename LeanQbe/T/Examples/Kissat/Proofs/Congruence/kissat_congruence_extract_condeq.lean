@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_extract_condeq`
@@ -208,8 +209,8 @@ private theorem ceq_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               fsteps_nogrp
               · ftactic =>
                   have hj_lt : j.toNat < u.toNat := by assumption
-                  have hq_sub : (q - 1#64).toNat = q.toNat - 1 := by bv_omega
-                  have hj_add : (j + 1#64).toNat = j.toNat + 1 := by bv_omega
+                  have hq_sub : (q - 1#64).toNat = q.toNat - 1 := by bv_alg
+                  have hj_add : (j + 1#64).toNat = j.toNat + 1 := by bv_alg
                   refine wp_join_state (ts := [i64])
                     (α := BitVec 64 × List (BitVec 64))
                     (fun (q', _) => (q', ()))
@@ -241,7 +242,7 @@ private theorem ceq_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hq_add : (q + 1#64).toNat = q.toNat + 1 := by bv_omega
+                          have hq_add : (q + 1#64).toNat = q.toNat + 1 := by bv_alg
                           let ceqd' := ceqd.set q.toNat (ceqd[j.toNat]'(by omega))
                           refine hJq (q + 1#64, ceqd') _
                             ⟨by rw [hq_add]; omega, by rw [hq_add]; omega,
@@ -379,7 +380,7 @@ private theorem ceq_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
       fsteps_nogrp
       · ftactic =>
           have hp_lt : p.toNat < end0.toNat := by assumption
-          have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
+          have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_alg
           let w1 := cb_xs[p.toNat]'(by omega)
           let b := BitVec.setWidth 32 w1
           let nb := b ^^^ 1#32
@@ -436,9 +437,9 @@ private theorem ceq_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_omega
-                                  have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_omega
-                                  have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_omega
+                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_alg
+                                  have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_alg
+                                  have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_alg
                                   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
                                     (fun lhs => (lhs, ()))
                                     (fun lhs =>
@@ -617,7 +618,7 @@ private theorem ceq_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
       fsteps_nogrp
       · ftactic =>
           have hp_lt : p.toNat < end1.toNat := by assumption
-          have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
+          have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_alg
           let w1 := cb_xs[p.toNat]'(by omega)
           let b := BitVec.setWidth 32 w1
           let nb := b ^^^ 1#32
@@ -674,9 +675,9 @@ private theorem ceq_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jk : Cont 
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_omega
-                                  have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_omega
-                                  have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_omega
+                                  have hu2_le : (u' + 2#64).toNat ≤ cap.toNat := by bv_alg
+                                  have hu2_nat : (u' + 2#64).toNat = u'.toNat + 2 := by bv_alg
+                                  have hu1_nat : (u' + 1#64).toNat = u'.toNat + 1 := by bv_alg
                                   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
                                     (fun lhs => (lhs, ()))
                                     (fun lhs =>
@@ -778,7 +779,7 @@ public theorem kissat_congruence_extract_condeq_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             have hi_lt : i.toNat < m.toNat := by assumption
-            have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+            have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_alg
             let a := BitVec.setWidth 32 (cb_xs[i.toNat]'(by omega) >>> 32#64)
             have ha_at : ((cb_xs[i.toNat]?.getD 0#64) >>> 32).toNat = a.toNat := by
               rw [List.getElem?_eq_getElem (i := i.toNat) (by omega), Option.getD_some]
@@ -813,11 +814,11 @@ public theorem kissat_congruence_extract_condeq_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic =>
                             have hj_lt : j.toNat < m.toNat := by assumption
-                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                             dsimp only [id]; rw [hj1]; omega
                         · ftactic =>
                             have hj_lt : j.toNat < m.toNat := by assumption
-                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                            have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                             dsimp only [id]
                             exact ⟨rfl, by rw [hj1]; omega, by rw [hj1]; omega⟩
                         · ftactic =>
@@ -923,7 +924,7 @@ public theorem kissat_congruence_extract_condeq_wp (Γ : Env)
                                   · ftactic =>
                                       have hend1_lt : end1.toNat < m.toNat := by assumption
                                       have hend1_1 : (end1 + 1).toNat = end1.toNat + 1 := by
-                                        bv_omega
+                                        bv_alg
                                       dsimp only [id]; rw [hend1_1]; omega
                                   · ftactic =>
                                       have hend1_lt : end1.toNat < m.toNat := by assumption
@@ -931,7 +932,7 @@ public theorem kissat_congruence_extract_condeq_wp (Γ : Env)
                                           (cb_xs[end1.toNat]'(by omega) >>> 32#64) = neg_a := by
                                         assumption
                                       have hend1_1 : (end1 + 1).toNat = end1.toNat + 1 := by
-                                        bv_omega
+                                        bv_alg
                                       dsimp only [id]
                                       refine ⟨rfl, by rw [hend1_1]; omega, by rw [hend1_1]; omega,
                                         fun y hy1 hy2 => ?_⟩
@@ -948,14 +949,14 @@ public theorem kissat_congruence_extract_condeq_wp (Γ : Env)
                           fsteps_nogrp
                           · ftactic =>
                               have hend0_lt : end0.toNat < m.toNat := by assumption
-                              have hend0_1 : (end0 + 1).toNat = end0.toNat + 1 := by bv_omega
+                              have hend0_1 : (end0 + 1).toNat = end0.toNat + 1 := by bv_alg
                               dsimp only [id]; rw [hend0_1]; omega
                           · ftactic =>
                               have hend0_lt : end0.toNat < m.toNat := by assumption
                               have hend0_eq :
                                   BitVec.setWidth 32 (cb_xs[end0.toNat]'(by omega) >>> 32#64) = a :=
                                 by assumption
-                              have hend0_1 : (end0 + 1).toNat = end0.toNat + 1 := by bv_omega
+                              have hend0_1 : (end0 + 1).toNat = end0.toNat + 1 := by bv_alg
                               dsimp only [id]
                               refine ⟨rfl, by rw [hend0_1]; omega, by rw [hend0_1]; omega,
                                 fun x hx1 hx2 => ?_⟩

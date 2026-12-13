@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_copy_condbin`
@@ -213,8 +214,8 @@ private theorem condbin_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     fsteps_nogrp
                     · ftactic =>
                         have hi_lt : i.toNat < cnt.toNat := by assumption
-                        have hq_sub : (q - 1#64).toNat = q.toNat - 1 := by bv_omega
-                        have hi_add : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
+                        have hq_sub : (q - 1#64).toNat = q.toNat - 1 := by bv_alg
+                        have hi_add : (i + 1#64).toNat = i.toNat + 1 := by bv_alg
                         refine wp_join_state (ts := [i64])
                           (α := BitVec 64 × List (BitVec 64))
                           (fun (q', _) => (q', ()))
@@ -260,7 +261,7 @@ private theorem condbin_dedup_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                                 have hne :
                                     outd[i.toNat]'(by omega) ≠ outd[q.toNat - 1]'(by omega) := by
                                   assumption
-                                have hq_add : (q + 1#64).toNat = q.toNat + 1 := by bv_omega
+                                have hq_add : (q + 1#64).toNat = q.toNat + 1 := by bv_alg
                                 let outd' := outd.set q.toNat (outd[i.toNat]'(by omega))
                                 refine hJq (q + 1#64, outd') _
                                   ⟨by rw [hq_add]; omega, by rw [hq_add]; omega,
@@ -504,7 +505,7 @@ private theorem condbin_emit_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {Jcr2 : 
                     · rcases hlo with ⟨hba, _⟩ | ⟨_, rfl⟩
                       · exact absurd hba hnba
                       · exact condBinElemOk_mk ha_lt hb_lt hne_ab hne_al hne_bl hent
-                  have hcnt1' : (cnt + 1#64).toNat = cnt.toNat + 1 := by bv_omega
+                  have hcnt1' : (cnt + 1#64).toNat = cnt.toNat + 1 := by bv_alg
                   let out2 := out1.set cnt.toNat
                     ((BitVec.setWidth 64 hi32 <<< 32) ||| BitVec.setWidth 64 lo32)
                   refine hJcr3 (cnt + 1#64, out2) _
@@ -690,7 +691,7 @@ private theorem condbin_lits_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   rwa [List.getElem?_eq_getElem (i := l32.toNat) hl32_val, Option.getD_some] at hd
                 have hstep_i : (i + 1#32).toNat = i.toNat + 1 := by
                   have : csz32.toNat < 2 ^ 32 := csz32.isLt
-                  bv_omega
+                  bv_alg
                 refine wp_join_state_pure
                   (ts := [i32, i32, i32, .bool, .bool])
                   (α := BitVec 32 × BitVec 32 × BitVec 32 × Bool)
@@ -1023,7 +1024,7 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
                           assumption
                         rw [hw0_at] at hbin
                         rcases hw_case with ⟨_, _, hsl1⟩ | ⟨h0, _⟩
-                        · have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
+                        · have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_alg
                           refine hJstep (p + 1#64, cnt, out1) m1
                             ⟨by rw [hp1]; omega, by rw [hp1]; omega,
                               ?_, hlen1, hcnt1, helms1, hm1⟩
@@ -1040,7 +1041,7 @@ public theorem kissat_congruence_copy_condbin_wp (Γ : Env)
                         · have hcr_val : vs.watch_stk[p.toNat + 1]'(by omega) = cr := by
                             rw [← Option.some_inj, ← List.getElem?_eq_getElem (by omega)]
                             exact hcr_at
-                          have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+                          have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_alg
                           refine wp_join_state (ts := [i64])
                             (α := BitVec 64 × List (BitVec 64))
                             (fun (cnt', _) => (cnt', ()))

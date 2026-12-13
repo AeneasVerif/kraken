@@ -24,6 +24,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
@@ -162,9 +164,6 @@ private theorem two_mul_xor1 (k : Nat) : (2 * k) ^^^ 1 = 2 * k + 1 := by
   | succ j =>
     simp only [Nat.testBit_succ]
     rw [Common.nat_xor1_div2, show (2 * k + 1) / 2 = (2 * k) / 2 from by omega]
-
-private theorem two_mul_add1_xor1 (k : Nat) : (2 * k + 1) ^^^ 1 = 2 * k := by
-  rw [← two_mul_xor1 k, Common.nat_xor1_xor1]
 
 /-- Arbitrary-level trail, level, reason, and frame witness bundle needed by
 `coreWitnessInv_compact_build` and `coreWitnessInv_compact_unsat`. -/
@@ -659,7 +658,7 @@ public theorem compactVars_witness_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
       have hneg0 := hw.vals_neg_iff (2 * (vs5.work_stk2[nv]?.getD 0#32).toNat) (by omega)
       have hneg1 := hw.vals_neg_iff (2 * (vs5.work_stk2[nv]?.getD 0#32).toNat + 1) (by omega)
       rw [two_mul_xor1] at hneg0
-      rw [two_mul_add1_xor1] at hneg1
+      rw [Common.nat_two_mul_add_one_xor_one] at hneg1
       rcases hdom0 with hz | h1 | hff
       · exfalso; apply hnz; rw [hvals_eq]; exact hz
       · have hrev : vs1.values[2 * (vs5.work_stk2[nv]?.getD 0#32).toNat + 1]?.getD 0#8 = 0xFF#8 :=
@@ -715,8 +714,8 @@ public theorem compactVars_witness_vals {F0 : CNF Nat} {F_cur : List (List Nat)}
           rw [show l = 2 * nv from by omega, two_mul_xor1]; omega
         simp only [hm, hxm, Nat.add_zero, two_mul_xor1]
       · have hxm : (l ^^^ 1) % 2 = 0 := by
-          rw [show l = 2 * nv + 1 from by omega, two_mul_add1_xor1]; omega
-        simp only [hm, hxm, Nat.add_zero, two_mul_add1_xor1]
+          rw [show l = 2 * nv + 1 from by omega, Common.nat_two_mul_add_one_xor_one]; omega
+        simp only [hm, hxm, Nat.add_zero, Common.nat_two_mul_add_one_xor_one]
     rw [hcu]
     exact hw.vals_neg_iff _ (hu_lt l hl)
   · intro l hl h1v

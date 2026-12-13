@@ -16,6 +16,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Top-level V2 Binary-Rebuild Tail Helpers for `kissat_congruence`
@@ -55,7 +56,7 @@ public inductive CgBinBufKind where
   | redRefs
   | workStk1
 
-@[expose] public def CgBinBufInv (F_cur : List (List Nat)) (cv nb : Nat)
+private def CgBinBufInv (F_cur : List (List Nat)) (cv nb : Nat)
     (buf : List (BitVec 32)) : Prop :=
   nb ≤ buf.length ∧ nb % 2 = 0 ∧
     ∀ k, 2 * k + 1 < nb →
@@ -64,7 +65,7 @@ public inductive CgBinBufKind where
       (cnfOfClauses F_cur).EntailsClause
         (cnfClause [(buf[2 * k]?.getD 0#32).toNat, (buf[2 * k + 1]?.getD 0#32).toNat])
 
-@[expose] public def CgBinBufState (F_cur : List (List Nat)) (do_br : Bool)
+private def CgBinBufState (F_cur : List (List Nat)) (do_br : Bool)
     (bp bcap nb : BitVec 64) (h : FullHdr) (vs : ArrVals) : Prop :=
   if do_br then
     nb.toNat ≤ bcap.toNat ∧ nb.toNat % 2 = 0 ∧
@@ -406,7 +407,7 @@ private theorem cg_clr_tmk_wp (Γ : Env)
       by_cases hlt : v.toNat < h.cur_vars.toNat
       · have h2 : 2 * h.max_vars.toNat < 2 ^ 61 := by unfold dimacsBound at hmx_lt; omega
         have hlt_t : v.toNat < tmk.length := by omega
-        have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_omega
+        have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_alg
         sym =>
           fsteps_nogrp
           · ftactic => rw [hnxt]; omega
@@ -516,7 +517,7 @@ private theorem cg_find_rebuild_wp (Γ : Env)
             array (t := i32) h.repr vsa.repr ⋆
             (ArrSet h (congAllArrs.filter (· ∉ [.values, .repr])) vsa ⋆ R)) mv := by
           rw [cg_carve_vals_repr] at hmv; framecalc
-        have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_omega
+        have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_alg
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -557,7 +558,7 @@ private theorem cg_find_rebuild_wp (Γ : Env)
                             simp only [decide_eq_true_eq] at hf
                             exact ArrVals.get_set_ne (a := .repr) vsa
                               (fun he => hf (by subst he; decide)) repr'
-                        rw [h1, h2, h3]; exact sep_cast hm' (by ac_rfl)
+                        rw [h1, h2, h3]; fperm hm'
                       sym =>
                         fsteps_nogrp
                         · ftactic => exact hJ true v vsb m' hstb hlmb hmb
@@ -736,7 +737,7 @@ private theorem cg_save_bins_call_wp (Γ : Env)
             exact (ArrVals.get_set_ne _ hne_b _).trans
               ((ArrVals.get_set_ne _ hne_lm _).trans (ArrVals.get_set_ne _ hne_wv _))
         exact h3a.trans (ArrSet.congr_hdr (h := h) (h' := h') rfl).symm
-      rw [h1, h2, h3]; exact sep_cast hm' (by ac_rfl)
+      rw [h1, h2, h3]; fperm hm'
     exact ⟨hst', hlm', hm_all⟩
   cases kind with
   | arenaTail =>
@@ -1080,7 +1081,7 @@ private theorem cg_post_restore_wp (Γ : Env)
                       (ArrSet h (congAllArrs.filter (· ∉ [.values, .repr])) vs ⋆ R)) m := by
                     rw [cg_carve_vals_repr] at hm; framecalc
                   clear hm
-                  have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_omega
+                  have hnxt : (v + 1).toNat = v.toNat + 1 := by bv_alg
                   sym =>
                     fsteps_nogrp
                     ftactic =>

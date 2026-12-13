@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_analyze_literal`
@@ -23,6 +24,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -93,11 +96,6 @@ private abbrev AnaLitQ (hp : BitVec 64) (h : FullHdr) (vs : ArrVals) (R : Mem 64
 private theorem anaLitHdr_self (h : FullHdr) :
     anaLitHdr h h.min_clr_len h.tmp_cnt h.tmp_len h.ant_sz h.res_sz = h := by
   cases h; rfl
-
-private theorem list_idx_congr {α : Type _} {xs : List α} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (h : i = j) :
-    xs[i]'hi = xs[j]'hj := by
-  subst h; rfl
 
 private theorem bv8_zext32_eq0_iff (x : BitVec 8) :
     x.setWidth 32 = BitVec.ofNat 32 0 ↔ x = 0#8 := by
@@ -300,11 +298,11 @@ public theorem kissat_analyze_literal_wp (Γ : Env) :
   have hlvl_congr (hvlt : lit.toNat / 2 < h.cur_vars.toNat) :
       vs.level[(lit >>> 1#32).toNat]'(by rw [hv32]; omega) =
       vs.level[lit.toNat / 2]'(by omega) :=
-    list_idx_congr (by rw [hv32]; omega) (by omega) hv32
+    Lib.KissatBvKit.list_idx_congr (by rw [hv32]; omega) (by omega) hv32
   have hmrk_congr (hvlt : lit.toNat / 2 < h.cur_vars.toNat) :
       vs.mark[(lit >>> 1#32).toNat]'(by rw [hv32]; omega) =
       vs.mark[lit.toNat / 2]'(by omega) :=
-    list_idx_congr (by rw [hv32]; omega) (by omega) hv32
+    Lib.KissatBvKit.list_idx_congr (by rw [hv32]; omega) (by omega) hv32
   have hm0_of (hvlt : lit.toNat / 2 < h.cur_vars.toNat)
       (hz : (vs.mark[(lit >>> 1#32).toNat]'(by rw [hv32]; omega)).setWidth 32 =
         BitVec.ofNat 32 0) :

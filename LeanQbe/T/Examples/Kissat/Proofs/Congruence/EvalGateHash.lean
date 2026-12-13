@@ -22,6 +22,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Hash-Table Probe, Match & Equivalence-Fold WP (`EvalGateHash`)
@@ -655,15 +656,15 @@ public theorem ev_hash_wp (Γ : Env)
                         have hih_lt : ih_v.toNat < harity.toNat := by
                           simpa only [BitVec.ult] using hc
                         have hih_arr : (BitVec.setWidth 64 ih_v).toNat <
-                            vsi0.tmp_lits.length := by bv_omega
+                            vsi0.tmp_lits.length := by bv_alg
                         have hm_tl := ev_carve_single_heap (a := .tmp_lits) (by decide) hm0
                         change (Eq (hi0.At hp) ⋆ array (t := i32) hi0.tmp_lits vsi0.tmp_lits ⋆
                           (ArrSet hi0 (congEvalGateArrs.filter (· ≠ .tmp_lits)) vsi0 ⋆ R))
                           m0 at hm_tl
                         sym =>
                           fsteps_nogrp
-                          · ftactic => bv_omega
-                          · ftactic => exact ⟨rfl, by bv_omega⟩
+                          · ftactic => bv_alg
+                          · ftactic => exact ⟨rfl, by bv_alg⟩
                     · ftactic =>
                         refine wp_loop_break_group
                           (brkTs := [.bool, .bool, i64, i64, .bool, i64])
@@ -709,9 +710,9 @@ public theorem ev_hash_wp (Γ : Env)
                             sym =>
                               fsteps_nogrp
                               · ftactic =>
-                                  have hpr_lt : probes.toNat < ht_sz64.toNat := by bv_omega
+                                  have hpr_lt : probes.toNat < ht_sz64.toNat := by bv_alg
                                   have hhts_n : (ht_off64 + slot).toNat =
-                                      ht_off64.toNat + slot.toNat := by bv_omega
+                                      ht_off64.toNat + slot.toNat := by bv_alg
                                   have hhts_arr : (ht_off64 + slot).toNat <
                                       vsp.scratch_buf.length := by rw [hscrl_p, hscp_eq]; omega
                                   let ent := vsp.scratch_buf[(ht_off64 + slot).toNat]'hhts_arr
@@ -759,7 +760,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                             have htb_lt := htomb_lt hc
                                                             have htt_n : (ht_off64 + tomb).toNat =
                                                                 ht_off64.toNat + tomb.toNat := by
-                                                              bv_omega
+                                                              bv_alg
                                                             have htt_arr : (ht_off64 + tomb).toNat <
                                                                 vsp.scratch_buf.length := by
                                                               rw [hscrl_p, hscp_eq]; omega
@@ -770,7 +771,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                                   hm_new
                                                                 have htr :
                                                                     (BitVec.setWidth 32 g).toNat =
-                                                                    g.toNat := by bv_omega
+                                                                    g.toNat := by bv_alg
                                                                 let scr_ins := vsp.scratch_buf.set
                                                                   (ht_off64.toNat + tomb.toNat)
                                                                   (BitVec.setWidth 32 g)
@@ -815,7 +816,7 @@ public theorem ev_hash_wp (Γ : Env)
                                                                       have htr :
                                                                           (BitVec.setWidth 32
                                                                             g).toNat = g.toNat := by
-                                                                        bv_omega
+                                                                        bv_alg
                                                                       let scr_ins :=
                                                                         vsp.scratch_buf.set
                                                                           (ht_off64.toNat +
@@ -872,7 +873,7 @@ public theorem ev_hash_wp (Γ : Env)
                                         have hslot_n : ((slot + 1#64) &&& (ht_sz64 - 1#64)).toNat <
                                             ht_sz64.toNat := ev_ht_slot_lt hht_pos
                                         have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by
-                                          bv_omega
+                                          bv_alg
                                         refine wp_join_group (ts := [i64])
                                           (fun (tb', ()) mt => mt = mp ∧
                                             (tb' ≠ 0xFFFFFFFFFFFFFFFF#64 →
@@ -899,7 +900,7 @@ public theorem ev_hash_wp (Γ : Env)
                                         have hslot_n : ((slot + 1#64) &&& (ht_sz64 - 1#64)).toNat <
                                             ht_sz64.toNat := ev_ht_slot_lt hht_pos
                                         have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by
-                                          bv_omega
+                                          bv_alg
                                         exact hLp (ht_sz64.toNat - (probes + 1#64).toNat)
                                           ((slot + 1#64) &&& (ht_sz64 - 1#64), probes + 1#64, true,
                                             tomb, ()) mp (by omega)
@@ -916,7 +917,7 @@ public theorem ev_hash_wp (Γ : Env)
                                         have hslot_n : ((slot + 1#64) &&& (ht_sz64 - 1#64)).toNat <
                                             ht_sz64.toNat := ev_ht_slot_lt hht_pos
                                         have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by
-                                          bv_omega
+                                          bv_alg
                                         have hent_gate : CongGateAt maxA F_cur hp'.cur_vars.toNat
                                             vsp.scratch_buf g_len ent.toNat := by
                                           rcases hht_p slot.toNat hslot_lt with he | ht | ⟨hg_e, _⟩

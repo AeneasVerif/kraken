@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Worklist Extract WP Proof (`Proofs.Congruence.kissat_congruence_worklist_extract`)
@@ -223,7 +224,7 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
             have hin_g := hin_gm hgm_lt
             have hgat_g := congGateSeqOk_at_of_inSeq hok_m.2.2.2.1 hin_g
             have ⟨_, mw, _, _, hscr_g1, _, hbd_g, hle_st, _⟩ := hgat_g
-            have hg1_n : (g_m + 1#64).toNat = g_m.toNat + 1 := by bv_omega
+            have hg1_n : (g_m + 1#64).toNat = g_m.toNat + 1 := by bv_alg
             have hg1_arr : (g_m + 1#64).toNat < vsm.scratch_buf.length := by
               rw [hg1_n, hscrl_m, hscp_m]; omega
             have hsm_g1 : vsm.scratch_buf[(g_m + 1#64).toNat]'hg1_arr = mw := by
@@ -247,13 +248,13 @@ private theorem wl_ext_mainLoop_wp (Γ : Env)
                       (fun _ ⟨stride, ⟨⟩⟩ ms_g ⟨hms_g, hstr_eq, hstr_le⟩ => by
                         subst hms_g
                         have hng : (g_m + 2#64 + BitVec.setWidth 64 stride).toNat =
-                            g_m.toNat + 2 + stride.toNat := by bv_omega
+                            g_m.toNat + 2 + stride.toNat := by bv_alg
                         have hm_mw : vsm.scratch_buf[g_m.toNat + 1]?.getD 0#32 = mw := by
                           rw [hscr_g1, Option.getD_some]
                         have hgm'_le : (g_m + 2#64 + BitVec.setWidth 64 stride).toNat ≤
                             g_len.toNat := by rw [hng, hstr_eq]; exact hbd_g
                         have htk2 : (tk_m + 2#64).toNat = tk_m.toNat + 2 := by
-                          have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_omega
+                          have := Nat.lt_of_lt_of_le htk_lt htlim_le; bv_alg
                         have htk2_le : (tk_m + 2#64).toNat ≤ tlim.toNat + 1 := by
                           rw [htk2]; omega
                         sym =>
@@ -463,11 +464,11 @@ private theorem wl_ext_clearBkt_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             have hia_lt : ia.toNat < occ_bkt := hc
-            have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_omega
+            have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_alg
             omega
         · ftactic =>
             have hia_lt : ia.toNat < occ_bkt := hc
-            have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_omega
+            have hia1 : (ia + 1).toNat = ia.toNat + 1 := by bv_alg
             have hbi_arr : bkt_off + ia.toNat < vsa.scratch_buf.length := by rw [hscrl_a]; omega
             have hti_arr : tail_off + ia.toNat <
                 (vsa.scratch_buf.set (bkt_off + ia.toNat) 0xFFFFFFFF#32).length := by
@@ -569,11 +570,11 @@ private theorem wl_ext_clearInq_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             have hib_lt : ib.toNat < iw.toNat := hc
-            have hib1 : (ib + 1).toNat = ib.toNat + 1 := by bv_omega
+            have hib1 : (ib + 1).toNat = ib.toNat + 1 := by bv_alg
             omega
         · ftactic =>
             have hib_lt : ib.toNat < iw.toNat := hc
-            have hib1 : (ib + 1).toNat = ib.toNat + 1 := by bv_omega
+            have hib1 : (ib + 1).toNat = ib.toNat + 1 := by bv_alg
             have hii_arr : inq_off + ib.toNat < vsb.scratch_buf.length := by rw [hscrl_b]; omega
             sym =>
               fsteps_nogrp
@@ -700,7 +701,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
                     change ((h0.cur_vars + 31#64) >>> (5#64 : BitVec 64).toNat).toNat = _
                     rw [BitVec.toNat_ushiftRight, show (5#64 : BitVec 64).toNat = 5 from rfl,
                       Nat.shiftRight_eq_div_pow, show 2 ^ 5 = 32 from rfl]
-                    congr 1; bv_omega
+                    congr 1; bv_alg
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -887,7 +888,7 @@ public theorem kissat_congruence_worklist_extract_wp (Γ : Env)
         · ftactic =>
             have hle63 : tick_lim.toNat ≤ 2 ^ 63 - 1 := by
               have hnot : ¬ (9223372036854775807#64 < tick_lim) := hc
-              bv_omega
+              bv_alg
             exact ⟨rfl, hle63⟩)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

@@ -61,18 +61,6 @@ private theorem modeWatchesInv_to_watches {F_cur : List (List Nat)} {cv al wl : 
   · exact h
   · exact ⟨h.layout, fun l hl => denseWatchSliceOk_to_watchSliceOk (h.slices l hl)⟩
 
-private theorem ht_sext8_eq_zero {x : BitVec 8}
-    (h : BitVec.signExtend 32 x = 0#32) : x = 0#8 := by
-  apply BitVec.eq_of_toNat_eq
-  have := congrArg (fun z : BitVec 32 => z.setWidth 8) h
-  have h1 : (BitVec.signExtend 32 x).setWidth 8 = x := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_setWidth, hi, decide_true, BitVec.getLsbD_signExtend,
-      show i < 32 by omega, ↓reduceIte, Bool.true_and]
-  rw [h1] at this
-  simpa using congrArg BitVec.toNat this
-
 private theorem ht_take_succ {α : Type} :
     ∀ (xs : List α) {i : Nat} (hi : i < xs.length),
       xs.take (i + 1) = xs.take i ++ [xs[i]'hi]
@@ -681,7 +669,7 @@ public theorem kissat_has_ternary_wp (Γ : Env) :
                 exact hJc2 (BitVec.ofNat 32 nf + 1, 8#32, cr.toNat + 3 + (i + 1)) fun _ hmk => by
                   dsimp only at hmk; exact absurd hmk (by decide)
             · ftactic =>
-                have hv0 : vs.values[lit.toNat] = 0#8 := ht_sext8_eq_zero ‹_›
+                have hv0 : vs.values[lit.toNat] = 0#8 := Common.bv8_sext32_eq0_of_eq0 ‹_›
                 have hnf3 : nf + 1 ≤ 3 := by
                   have hnf_l := hinv.1
                   omega

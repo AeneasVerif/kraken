@@ -47,37 +47,37 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 private theorem sub_sep_swap_fl {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3) m ↔ (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) := by ac_rfl
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) := by fperm
   rw [heq]
 
 public theorem sub_sep_lr {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := by
-  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3) := by ac_rfl
+  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3) := by fperm
   rw [heq]
 
 public theorem sub_sep_lr5 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := by
-  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) := by ac_rfl
+  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) := by fperm
   rw [heq]
 
 private theorem sub_sep_fl_first {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) := by ac_rfl
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) := by fperm
   rw [heq]
 
 public theorem sub_sep_rr3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) m ↔ (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P4 ⋆ P5)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P4 ⋆ P5)) := by ac_rfl
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P1 ⋆ P2 ⋆ P3 ⋆ (P0 ⋆ P4 ⋆ P5)) := by fperm
   rw [heq]
 
 private theorem sub_sep_occ2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m ↔ (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) := by ac_rfl
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) = (P1 ⋆ P2 ⋆ (P0 ⋆ P3 ⋆ P4)) := by fperm
   rw [heq]
 
 private theorem sub_sep_trl3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) m := by
-  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by ac_rfl
+  have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by fperm
   rw [heq]
 
 public theorem sub_set_flags_from_fl_rr_ar {F : FwdExtraFrame} {F0 : CNF Nat}

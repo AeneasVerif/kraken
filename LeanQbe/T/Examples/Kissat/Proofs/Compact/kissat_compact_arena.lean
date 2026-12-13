@@ -156,55 +156,55 @@ private theorem compactArena_size_fit_check_wp {Γ : Env} {Q : Post [i64]} {X : 
 
 private theorem sep4_box_tail {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_box_tail
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11) m) :
     (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_to_arrset
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11) m) :
     (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) ⋆ P10 ⋆ P11) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_from_arrset_left
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) ⋆ P10 ⋆ P11) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_from_box_right
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ ((P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) ⋆ P10 ⋆ P11)) m) :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ (P7 ⋆ (P8 ⋆ (P9 ⋆ (P10 ⋆ P11))))))))))) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_pull8
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ (P6 ⋆ (P7 ⋆ (P8 ⋆ (P9 ⋆ (P10 ⋆ P11))))))))))) m) :
     (P8 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P9 ⋆ P10 ⋆ P11)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_unpull8
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P8 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P9 ⋆ P10 ⋆ P11)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_pull1_from_arrset
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) ⋆ P10 ⋆ P11) m) :
     (P1 ⋆ (P0 ⋆ (P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11))) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep12_next_from_arrset
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9) ⋆ P10 ⋆ P11) m) :
     (P0 ⋆ P1 ⋆ (P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem sep11_add_emp10
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P11 : Mem 64 → Prop} {m : Mem 64}

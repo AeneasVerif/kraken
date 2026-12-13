@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared Invariants & Factored Tail Helper for `kissat_backbone_round`
@@ -46,12 +47,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
   bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
 /-! ## 1. Pure Array, Header & Trail Invariant Helpers -/
-
-private theorem bb_round_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by
-  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 public theorem arrSet_bbRound (h : FullHdr) (vs : ArrVals) :
     ArrSet h bbRoundArrs vs =
@@ -1143,7 +1138,7 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hfo1 : (fo + 1#64).toNat = fo.toNat + 1 :=
             Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
           have hfk_idx : fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = fk.toNat :=
-            bb_round_idx4 fk (by omega)
+            Lib.KissatBvKit.bv64_raw_mul4_div4 fk (by omega)
           have hfk_ws1 : fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < ws1'.length := by
             rw [hfk_idx]; omega
           let rem := ws1'[fk.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hfk_ws1
@@ -1155,7 +1150,7 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hrem_val : (BitVec.setWidth 64 rem).toNat < vs_f.values.length := by
             rw [bv32_setWidth64_toNat]; omega
           have hfo_idx : fo.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = fo.toNat :=
-            bb_round_idx4 fo (by omega)
+            Lib.KissatBvKit.bv64_raw_mul4_div4 fo (by omega)
           have hfo_ws1 : fo.toNat < ws1'.length := by omega
           rw [arrSet_bbRound] at hmk
           sym =>
@@ -1180,7 +1175,7 @@ private theorem bb_round_filter_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hrlv_idx :
                     (BitVec.setWidth 64 (rem >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
                       rem.toNat / 2 := by
-                  rw [bb_round_idx4 _
+                  rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _
                       (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]; pruned_omega),
                     bv32_setWidth64_toNat, bv32_lshr1_toNat]
                 have hrlv_fl :
@@ -1335,9 +1330,9 @@ public theorem bb_round_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hkt1 : (kt + 1#64).toNat = kt.toNat + 1 :=
             Lib.BvIndex.bv64_add1_toNat (by pruned_omega)
           have hct_idx : ct.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ct.toNat :=
-            bb_round_idx4 ct (by omega)
+            Lib.KissatBvKit.bv64_raw_mul4_div4 ct (by omega)
           have hkt_idx : kt.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = kt.toNat :=
-            bb_round_idx4 kt (by omega)
+            Lib.KissatBvKit.bv64_raw_mul4_div4 kt (by omega)
           have hct_ws1 : ct.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < ws1.length := by
             rw [hct_idx]; omega
           let rem := ws1[ct.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hct_ws1

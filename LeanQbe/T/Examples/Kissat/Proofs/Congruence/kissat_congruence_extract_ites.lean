@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_extract_ites`
@@ -402,7 +403,7 @@ private theorem phase0_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             fsteps_nogrp
             · ftactic =>
                 have hi_lt : i.toNat < 2 * h.cur_vars.toNat := by assumption
-                have hi1 : (i + 1#64).toNat = i.toNat + 1 := by bv_omega
+                have hi1 : (i + 1#64).toNat = i.toNat + 1 := by bv_alg
                 exact ihw (i + 1#64, tr.set i.toNat 0#32) _
                   (by dsimp only; rw [hi1]; omega)
                   ⟨by rw [hi1]; omega, by simp [htr1], by framecalc⟩

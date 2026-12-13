@@ -166,7 +166,7 @@ public theorem kscMem_to_kittenMem {E : KittenSub} {kPtr : BitVec 64} {ks : Kitt
     (kittenMem E kPtr { ks with arena := ar } ⋆ R) m := by
   unfold KscMem kscRest at hm
   rw [kittenMem_eq_analyze]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 @[expose] public noncomputable def kscAntSum (ks : KittenState) {cid : Nat} (f : ∀ m, m < cid → Nat)
     (off nant : Nat) : Nat → Nat

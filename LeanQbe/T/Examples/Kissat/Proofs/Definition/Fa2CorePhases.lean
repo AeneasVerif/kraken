@@ -137,7 +137,7 @@ public theorem bv32_or_core_ne0 (x : BitVec 32) :
   have h1 := congrArg (fun v => v.getLsbD 31) h0
   simp at h1
 
-public theorem bv32_clear_bit1_eq0 (x : BitVec 32) : ((x &&& ~~~2#32) &&& 2#32) = 0#32 := by
+private theorem bv32_clear_bit1_eq0 (x : BitVec 32) : ((x &&& ~~~2#32) &&& 2#32) = 0#32 := by
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, BitVec.getLsbD_zero, hi, decide_true,
@@ -468,7 +468,7 @@ public theorem dk6_core_unsat_of_phase3 {scr0 scrf : List (BitVec 32)} {mv nc : 
   Expr.jump Js.fst (Arg.var ti0, ())
 
 /-- Inner literal-marking loop inside `corePhase2TraceExpr`. -/
-@[expose] public noncomputable def coreTraceMarkExpr (pScr : BitVec 64)
+private noncomputable def coreTraceMarkExpr (pScr : BitVec 64)
     (mv nv v roff rsz : BitVec 32) (Jc : Cont []) : Expr Val Cont [] :=
   let o_flags : BitVec 32 := 4224 + 6 * mv
   let o_arena : BitVec 32 := 4224 + 47 * mv

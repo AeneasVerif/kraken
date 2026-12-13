@@ -155,10 +155,10 @@ private theorem seeded_call_preprocess {Γ : Env}
         (bytes cnf_ptr cnfBytes ⋆ R))
       (Q' := extraArrFrame Ok preprocessArrs Pad hp h1 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok1, vs1,
-        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl1 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
     unfold SearchPrepMem
     rw [hcomp1.swpSchedRegion_eq]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hPrep
@@ -176,7 +176,7 @@ private theorem seeded_call_preprocess {Γ : Env}
     sep_iff.mpr ⟨m_ab, m_r, hu_o, hd_o, sep_iff.mpr ⟨m_p, m_ex, hu_i, hd_i, hm_p, hm_ex⟩, h_r⟩
   have hm2' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h2 ext2 vs2 ⋆
       (ArrSet h2 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆ (Pad ⋆ R))) m2 :=
-    sep_cast hm2_raw (by ac_rfl)
+    sep_cast hm2_raw (by fperm)
   obtain ⟨heq_in, hl2', hm2''⟩ := seeded_merge_prep hl_ex hl2 hm2'
   rw [(hcomp1.trans hcomp2).swpSchedRegion_eq] at hm2''
   refine hk r h2 ext2 _ m2 hok2 hm62 (hcomp1.trans hcomp2) hb2 hl2' hr h20
@@ -216,10 +216,10 @@ private theorem seeded_call_search {Γ : Env}
         (bytes cnf_ptr cnfBytes ⋆ R))
       (Q' := extraArrFrame Ok searchArrs Pad hp h2 ⋆ (bytes cnf_ptr cnfBytes ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok2, vs2,
-        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl2 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
     unfold SearchMem
     rw [hcomp2.swpSchedRegion_eq]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_
   dsimp only [vals, Arg.val]
   apply hSearch
@@ -257,7 +257,7 @@ private theorem seeded_call_search {Γ : Env}
     rw [hset_in, hset_rest, (hcomp2.trans hcomp3).swpSchedRegion_eq] at hm3_raw
     rw [ArrSet.carve searchArrs searchArrs_subset_all
       ArrayFieldTag.all_nodup searchArrs_nodup]
-    exact sep_cast hm3_raw (by ac_rfl)
+    fperm hm3_raw
   exact hk r h3 ext3 vs3' m3 hm63 (hcomp2.trans hcomp3) hb3 hl3' hr h20 h10 hm3'
 
 private def L30Inv (cnf_ptr work_ptr : BitVec 64) (cnfBytes : List UInt8)
@@ -557,7 +557,7 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
       (Q' := extraArrFrame Ok preprocessArrs Pad hp h0 ⋆
         (region work_ptr (alignPad work_ptr) ⋆ R))
       (fun _ hx => sep_mono (fun _ hy => ⟨hok0, vs0,
-        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by ac_rfl)
+        fun a ha => hl0 a (List.mem_filter.mp ha).1, hy⟩) hx) ?_) (by fperm)
     unfold SearchPrepMem
     dsimp only [hp]
     framecalc using hm'
@@ -568,13 +568,13 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
     rfl, hfit_cnf, hj, hdrop ▸ hph0, hcv0, hdcur0, hlvl0, hte0, hpr0, halen0, hoom0,
     hprob0, hinc0, hvals0, hwvec0, hm60, hb0,
     arrLensOk_subset preprocessArrs_subset_all hl0, hsp0,
-    sep_cast hm_pb (by ac_rfl), ?_⟩
+    sep_cast hm_pb (by fperm), ?_⟩
   intro pb h1 ext1 vs1 m1 hm61 hce1 hb1 hl1 hpb hfl1 hoom1 hprob1 h20_1 h1_1 hunit_1 hm1
   have hcomp1 : CompactCfgCompat h0 h1 := .of_cfgEq hce1
   have hok1 : Ok hp h1 Pad := hOk hp h0 h1 Pad hcomp1 hok0
   have hm1_sep : ((bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1) ⋆
       extraArrFrame Ok preprocessArrs Pad hp h1 ⋆
-      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := sep_cast hm1 (by ac_rfl)
+      (region work_ptr (alignPad work_ptr) ⋆ R)) m1 := sep_cast hm1 (by fperm)
   rw [sep_iff] at hm1_sep
   rcases hm1_sep with ⟨m_ab, m_r, hu_o, hd_o, hm_ab, h_r⟩
   rw [sep_iff] at hm_ab
@@ -586,7 +586,7 @@ public theorem solve_bytes_after_init_dual_wp {Γ : Env}
   have hm1' : (bytes cnf_ptr cnfBytes ⋆ SearchPrepMem hp h1 ext1 vs1 ⋆
       (ArrSet h1 (ArrayFieldTag.all.filter (· ∉ preprocessArrs)) vs_ex ⋆
         (Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m1 :=
-    sep_cast hm1_raw (by ac_rfl)
+    sep_cast hm1_raw (by fperm)
   obtain ⟨heq_in1, hl1', hm1_all⟩ :=
     seeded_merge_prep (Pre := bytes cnf_ptr cnfBytes) hl_ex hl1 hm1'
   rw [hcomp1.swpSchedRegion_eq] at hm1_all

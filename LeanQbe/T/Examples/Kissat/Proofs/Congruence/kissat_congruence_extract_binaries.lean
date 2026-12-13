@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.BinHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_extract_binaries`
@@ -78,7 +79,7 @@ private theorem eb_call_next {Γ : Env} {hp : BitVec 64} {cr : BitVec 32}
       (Arg.var hp, Arg.var cr, ()) k) m := by
   have hm' : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
-    rw [eb_carve_arena] at hm; exact sep_cast hm (by ac_rfl)
+    rw [eb_carve_arena] at hm; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
   exact ⟨h, vs.arena, _, hok, hm', hcont⟩
 
@@ -103,7 +104,7 @@ private theorem eb_call_match {Γ : Env} {hp : BitVec 64} {x l k_lit : BitVec 32
       (Arg.var hp, Arg.var x, Arg.var l, Arg.var k_lit, ()) cont) m := by
   have hm' : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m := by
-    rw [eb_carve_countBins] at hm; exact sep_cast hm (by ac_rfl)
+    rw [eb_carve_countBins] at hm; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hMatch
   exact ⟨F_cur, h, h.arena_len.toNat, vs.arena, vs, _, hwb,
     fun t ht => hlen t (congCountBinsArrs_sub_extractBins ht), hmw, hx, hm', hcont⟩
@@ -127,7 +128,7 @@ private theorem eb_call_hasBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
       (Arg.var hp, Arg.var a, Arg.var b, ()) cont) m := by
   have hm' : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ watchBaseArrs)) vs ⋆ R)) m := by
-    rw [eb_carve_watchBase] at hm; exact sep_cast hm (by ac_rfl)
+    rw [eb_carve_watchBase] at hm; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHasBin
   exact ⟨h, F_cur, h.arena_len.toNat, vs.arena, vs, _, hwb,
     fun t ht => hlen t (by revert t ht; decide), hmw, hm', hcont⟩
@@ -157,7 +158,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
       (Arg.var hp, Arg.var a, Arg.var b, ()) cont) m := by
   have hm' : (Eq (h.At hp) ⋆ ArrSet h addBinArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ addBinArrs)) vs ⋆ R)) m := by
-    rw [eb_carve_addBin] at hm; exact sep_cast hm (by ac_rfl)
+    rw [eb_carve_addBin] at hm; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddBin
   refine ⟨F0, F_cur, h, vs, _,
     cg_addBinOk_of_core hc.bounds (fun t ht => hlen t (addBinArrs_sub_extractBins ht))
@@ -175,7 +176,7 @@ private theorem eb_call_addBin {Γ : Env} {hp : BitVec 64} {a b : BitVec 32}
     rw [hf]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, har, hws1, hscr]; rfl
   have hm_out : (Eq (h'.At hp) ⋆ ArrSet h' congExtractBinsArrs vs' ⋆ R) m' := by
-    rw [eb_carve_addBin h' vs', hrem]; exact sep_cast hm_p (by ac_rfl)
+    rw [eb_carve_addBin h' vs', hrem]; fperm hm_p
   exact hcont r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' vs' m' hp'
     hcfg hlen' hc' hcv hfu hal htl hmcl hel hdl hd har hft hws1 hscr hm_out
 
@@ -578,7 +579,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
   unfold dimacsBound at hscc
   have hmp_wb : (Eq (h.At hp) ⋆ ArrSet h watchBaseArrs vsl ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ watchBaseArrs)) vsl ⋆ R)) mp := by
-    rw [eb_carve_watchBase] at hmp; exact sep_cast hmp (by ac_rfl)
+    rw [eb_carve_watchBase] at hmp; fperm hmp
   have hlay_l : WatchStackLayout h.cur_vars.toNat h.wlen.toNat vsl.watch_vec vsl.watch_stk := by
     have hwt := hcl.witness.watches; unfold ModeWatchesInv at hwt; split at hwt <;> exact hwt.layout
   dsimp only [eb_phase2_expr]
@@ -596,7 +597,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         simp only [decide_eq_true_eq] at hna
         have hne : t ≠ .watch_stk := fun he => hna (he ▸ (by decide))
         exact ArrVals.get_set_ne _ hne wstk'
-    rw [eb_carve_watchBase h vsw, hrem]; exact sep_cast hm_w (by ac_rfl)
+    rw [eb_carve_watchBase h vsw, hrem]; fperm hm_w
   have hvs_w_scr : vsw.scratch_buf = scr_l := hvs_l_scr
   have hm_w_sav : (array (t := i32) h.scratch_buf scr_l ⋆
       (Eq (h.At hp) ⋆ array (t := i32) h.arena vsw.arena ⋆ array (t := i8) h.values vsw.values ⋆
@@ -604,7 +605,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         R)) m_w := by
     have hm := hm_w'
     rw [eb_carve_scr_arena_vals, hvs_w_scr] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   let P_lex : BitVec 32 → BitVec 32 → Prop := fun x y =>
     x.toNat < 2 * h.cur_vars.toNat ∧ y.toNat < 2 * h.cur_vars.toNat ∧
     (cnfOfClauses F_cur).EntailsClause (cnfClause [x.toNat, y.toNat])
@@ -633,7 +634,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     have hm : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr_s ⋆
         array (t := i32) h.arena vsw.arena ⋆ array (t := i8) h.values vsw.values ⋆
         ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vsw) ⋆
-        R) m_s := sep_cast hm_s (by ac_rfl)
+        R) m_s := sep_cast hm_s (by fperm)
     rwa [eb_merge_scr h vsw scr_s] at hm
   sym =>
     fstep
@@ -659,7 +660,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
           (Eq (h'.At hp) ⋆ ArrSet h' (congExtractBinsArrs.filter
             (· ∉ [.scratch_buf, .arena, .values])) vs' ⋆ R)) m2 := by
         have hm := hm2; rw [eb_carve_scr_arena_vals, hscr_buf_eq] at hm
-        exact sep_cast hm (by ac_rfl)
+        fperm hm
       rw [Blocks.get_here]
       sym =>
         fsteps_nogrp
@@ -668,13 +669,13 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
         have hbi_ev_lt : bi.toNat + 1 < npairs.toNat := by omega
         have hbi0 : bi.toNat < vs'.scratch_buf.length := by rw [hscr'l, hscr_cap_eq]; omega
         have hbi1 : (bi + 1#64).toNat < vs'.scratch_buf.length := by
-          have : (bi + 1#64).toNat = bi.toNat + 1 := by bv_omega
+          have : (bi + 1#64).toNat = bi.toNat + 1 := by bv_alg
           rw [hscr'l, hscr_cap_eq]; omega
-        have hbi2 : (bi + 2#64).toNat = bi.toNat + 2 := by bv_omega
+        have hbi2 : (bi + 2#64).toNat = bi.toNat + 2 := by bv_alg
         let k_idx := bi.toNat / 2
         have hk_pair := hpairs_s k_idx (by dsimp only [k_idx]; rw [hnp_half]; omega)
         have h2k : bi.toNat = 2 * k_idx := by omega
-        have hbi_p1 : bi.toNat + 1 < vs'.scratch_buf.length := by bv_omega
+        have hbi_p1 : bi.toNat + 1 < vs'.scratch_buf.length := by bv_alg
         have h2k1 : bi.toNat + 1 = 2 * k_idx + 1 := by omega
         let la := vs'.scratch_buf[bi.toNat]'hbi0
         let lb := vs'.scratch_buf[bi.toNat + 1]'hbi_p1
@@ -729,7 +730,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
                   (har''.trans har') (hft''.trans hft') (Or.inr rfl)
                   (fun _ => cg_unsat_of_inconsistent hc_r.witness (by assumption))
-                  hgu'' (sep_cast hm_s (by ac_rfl))
+                  hgu'' (sep_cast hm_s (by fperm))
               }
             · ftactic => {
                 rename_i m_s hm_s
@@ -740,7 +741,7 @@ private theorem eb_phase2_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                   (hcv''.trans hcv') (hfu''.trans hfu') (hal''.trans hal') (htl''.trans htl')
                   (hmcl''.trans hmcl') (hel''.trans hel') (hdl''.trans hdl') (hd''.trans hd')
                   (har''.trans har') (hft''.trans hft') (Or.inl rfl)
-                  (fun h20 => absurd h20 (by decide)) hgu'' (sep_cast hm_s (by ac_rfl))
+                  (fun h20 => absurd h20 (by decide)) hgu'' (sep_cast hm_s (by fperm))
               }
         · exact hJs_2 () m'' (ih2 (bi + 2#64, ()) m'' (by dsimp only; rw [hbi2]; omega)
             ⟨by rw [hbi2]; omega, by rw [hbi2]; omega, _, vs'',
@@ -796,7 +797,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     · ftactic => {
   have hm0_cb : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractBinsArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m0 := by
-    rw [eb_carve_countBins] at hm0; exact sep_cast hm0 (by ac_rfl)
+    rw [eb_carve_countBins] at hm0; fperm hm0
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hCountBins
   refine ⟨h, vs, _, cg_watchHdrBounds_of_denseHdr hcore.bounds,
     fun t ht => hlen t (congCountBinsArrs_sub_extractBins ht),
@@ -811,7 +812,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
   change vs1.values.length = 2 * h.max_vars.toNat at hvals1l
   have hvs1_ar : vs1.arena = vs.arena := rfl
   have hm1_eb : (Eq (h.At hp) ⋆ ArrSet h congExtractBinsArrs vs1 ⋆ R) m1 := by
-    rw [← eb_merge_ws1 h vs ws1']; exact sep_cast hm1 (by ac_rfl)
+    rw [← eb_merge_ws1 h vs ws1']; fperm hm1
   have harena_ok : ArenaOk h vs1.arena := cg_arenaOk_of_dense hc1.bounds har1l
   have href0 : (0#64 : BitVec 64).toNat = h.arena_len.toNat ∨
       (0#64 : BitVec 64).toNat ∈ arenaClauseRefs vs1.arena h.arena_len.toNat := by
@@ -869,14 +870,14 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
     have hwf_le : arenaNextOff vsl.arena h.arena_len.toNat p.toNat ≤ h.arena_len.toNat :=
       hwf.2.2.2.1
     have hp0 : p.toNat < vsl.arena.length := by omega
-    have hp2_nat : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+    have hp2_nat : (p + 2#64).toNat = p.toNat + 2 := by bv_alg
     have hp2' : p.toNat + 2 < vsl.arena.length := by omega
     have hp2 : (p + 2#64).toNat < vsl.arena.length := by omega
     have hmp_sav : (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i32) h.arena vsl.arena ⋆
         array (t := i8) h.values vsl.values ⋆ (Eq (h.At hp) ⋆
           ArrSet h (congExtractBinsArrs.filter (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆
           R)) mp := by
-      have hm := hmp; rw [eb_carve_scr_arena_vals] at hm; exact sep_cast hm (by ac_rfl)
+      have hm := hmp; rw [eb_carve_scr_arena_vals] at hm; fperm hm
     rw [wp_let_cmp_eq _ _ rfl]
     refine ⟨fun hc => ?_, fun _ => ?_⟩
     · {
@@ -888,7 +889,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i8) h.values vsl.values ⋆
           (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
             (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-      sep_cast hmp_sav (by ac_rfl)
+      sep_cast hmp_sav (by fperm)
     step_eb
     refine eb_load32 rfl hp0 hmp_ar ?_
     step_eb
@@ -942,9 +943,9 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
         simpa using hc
       have ⟨hp6, hcl3⟩ := eb_clause3_lits hcl hlenl hcr_mem_l hhdr0 hsz3
       have ⟨hl0_lt, hl1_lt, hl2_lt, hent3⟩ := hcl3 hp6
-      have hp3 : (p + 3#64).toNat < vsl.arena.length := by bv_omega
-      have hp4 : (p + 4#64).toNat < vsl.arena.length := by bv_omega
-      have hp5 : (p + 5#64).toNat < vsl.arena.length := by bv_omega
+      have hp3 : (p + 3#64).toNat < vsl.arena.length := by bv_alg
+      have hp4 : (p + 4#64).toNat < vsl.arena.length := by bv_alg
+      have hp5 : (p + 5#64).toNat < vsl.arena.length := by bv_alg
       step_eb
       refine eb_load32 rfl hp3 hmp_ar ?_
       step_eb
@@ -956,13 +957,13 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
       let l2 := vsl.arena[(p + 5#64).toNat]'hp5
       have hl0_eq : l0 = vsl.arena[p.toNat + 3]'(by omega) :=
         Option.some.inj (by simp only [l0, ← List.getElem?_eq_getElem, show (p + 3#64).toNat =
-          p.toNat + 3 by bv_omega])
+          p.toNat + 3 by bv_alg])
       have hl1_eq : l1 = vsl.arena[p.toNat + 4]'(by omega) :=
         Option.some.inj (by simp only [l1, ← List.getElem?_eq_getElem, show (p + 4#64).toNat =
-          p.toNat + 4 by bv_omega])
+          p.toNat + 4 by bv_alg])
       have hl2_eq : l2 = vsl.arena[p.toNat + 5]'(by omega) :=
         Option.some.inj (by simp only [l2, ← List.getElem?_eq_getElem, show (p + 5#64).toNat =
-          p.toNat + 5 by bv_omega])
+          p.toNat + 5 by bv_alg])
       rw [← hl0_eq] at hl0_lt hent3; rw [← hl1_eq] at hl1_lt hent3; rw [← hl2_eq] at hl2_lt hent3
       have hv0 : (l0.setWidth 64).toNat < vsl.values.length := by
         rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; omega
@@ -974,7 +975,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
           (array (t := i32) h.scratch_buf scr_l ⋆ array (t := i32) h.arena vsl.arena ⋆
             (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
               (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-        sep_cast hmp_sav (by ac_rfl)
+        sep_cast hmp_sav (by fperm)
       rintro ⟨Js, ⟨⟩⟩ ⟨hJs, _⟩
       have hJs_exit : Js (npairs, ticks + 1#64, ()) mp := hJs (npairs, ticks + 1#64, ()) mp (by
         dsimp only [wp, vals, Arg.val]
@@ -1027,7 +1028,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                   (array (t := i32) h.arena vsl.arena ⋆ array (t := i8) h.values vsl.values ⋆
                     (Eq (h.At hp) ⋆ ArrSet h (congExtractBinsArrs.filter
                       (· ∉ [.scratch_buf, .arena, .values])) vsl ⋆ R))) mp :=
-                sep_cast hmp_sav (by ac_rfl)
+                sep_cast hmp_sav (by fperm)
               refine eb_store32 rfl hnp0 hmp_scr fun m1' hm1' => ?_
               step_eb
               refine eb_store32 rfl hnp1 hm1' fun m hm => ?_
@@ -1041,7 +1042,7 @@ public theorem kissat_congruence_extract_binaries_wp (Γ : Env)
                 dsimp only [scr_l']
                 dsimp only [Arg.val] at hm
                 rw [show (npairs + 1).toNat = npairs.toNat + 1 from hnp_p1] at hm
-                exact sep_cast hm (by ac_rfl)
+                fperm hm
               exact hJs_p (npairs + 2#64, ()) m
                 (hJs_1 (npairs + 2#64, ticks + 1#64 + 2#64, ()) m
                   (hJs (npairs + 2#64, ticks + 1#64 + 2#64, ()) m

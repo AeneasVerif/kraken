@@ -53,9 +53,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Tiers
 open LeanQbe.T.Examples.Kissat.Spec.Restart
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 
-private theorem u32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  grind
-
 private theorem heapOk_of_switch {h h1 : FullHdr} {vs : ArrVals}
     {hp1 ps1 : List (BitVec 32)} (hok : SwitchModeOk h vs)
     (hcv : h1.cur_vars = h.cur_vars)
@@ -130,12 +127,6 @@ private theorem idx_mul4_lt {x : BitVec 64} {n m : Nat}
 private theorem idx_mul4_m4 {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
     (x * 4#64).toNat % 4 = 0 := by
   have _ := hx; grind
-
-private theorem setWidth32_toNat_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 x).toNat = x.toNat := by grind
-
-private theorem sub_one_toNat {n : BitVec 64} (h0 : 0 < n.toNat) :
-    (n - 1#64).toNat = n.toNat - 1 := by grind
 
 private theorem gu_set64_step {base gu : List (BitVec 32)} (hlen : gu.length = 64)
     (hpre : GuPrefixPres base gu) (idx val : BitVec 64)
@@ -975,7 +966,7 @@ private theorem switchMode_stable_rm
                                       fsteps_nogrp
                                       · ftactic => (
                                           have hhl1_lt : (hl - 1#64).toNat < h.cur_vars.toNat := by
-                                            rw [sub_one_toNat hhl_pos]; omega
+                                            rw [Common.bv64_sub1_toNat hhl_pos]; omega
                                           have hhl1_hp := Nat.lt_of_lt_of_le
                                             (idx_mul4_lt hhl1_lt (Nat.le_refl _) hok.cur_vars_lt)
                                             (hhp_l ▸ hok.heap_le)

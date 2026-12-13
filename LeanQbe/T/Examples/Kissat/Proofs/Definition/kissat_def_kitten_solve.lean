@@ -35,8 +35,7 @@ private theorem hdr_set_fuel_self (h : FullHdr) : h.set_fuel h.fuel = h := by
   cases h; rfl
 
 private theorem hdr_set_fuel_set_fuel (h : FullHdr) (fl1 fl2 : BitVec 64) :
-    (h.set_fuel fl1).set_fuel fl2 = h.set_fuel fl2 := by
-  cases h; rfl
+    (h.set_fuel fl1).set_fuel fl2 = h.set_fuel fl2 := rfl
 
 @[reducible] private def solveGetAt {xs : List (BitVec 32)} {n : Nat}
     (hlen : xs.length = n) (i : Nat) (hi : i < n) : BitVec 32 :=
@@ -95,7 +94,7 @@ private theorem solve_step_set_incons {h : FullHdr} {hp : BitVec 64} {Fr R : Mem
   exact ⟨h1.1, dk6_origPres_trans horiga h1.2.1, fun _ => h1.2.2⟩
 
 /-- Frame-parametric FrameCalc WP proof for `kissat_def_kitten_solve`. -/
-public theorem kissat_def_kitten_solve_wp_framed (Γ : Env) (P : SolveFrame)
+private theorem kissat_def_kitten_solve_wp_framed (Γ : Env) (P : SolveFrame)
     (hP_fuel : ∀ hp h len Fr fl, P hp h len Fr → P hp (h.set_fuel fl) len Fr)
     (hBt : Γ.Has "kissat_def_kitten_backtrack" (defKittenBacktrackSpecWith P))
     (hAsgn : Γ.Has "kissat_def_kitten_assign" (defKittenAssignSpecWith P))

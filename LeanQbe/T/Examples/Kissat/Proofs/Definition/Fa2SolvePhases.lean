@@ -269,7 +269,7 @@ public theorem dk6_inv_of_set_solve_hdr {scr : List (BitVec 32)} {idx : Nat} {va
 
 /-- After `kissat_def_kitten_backtrack(h, 0)`, preserves `DefK6Inv`, `DefK6OrigPres`,
 and sets `scr'[fkhLvl] = 0#32`. -/
-public theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
+private theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
     (hokb : FidK6BufOk scrb) (hinv : DefK6Inv scra) (hlen : scrb.length = scra.length)
     (hpres : ∀ idx < scra.length,
       (idx < 4195 ∨ (4199 ≤ idx ∧ idx < 4202) ∨ (4203 ≤ idx ∧ idx < 4224) ∨
@@ -348,7 +348,7 @@ public theorem dk6_inv_of_solve_bt0 {scra scrb : List (BitVec 32)}
     hbt'.2.1⟩
 
 /-- `DefK6AssignFrame` preserves all original clauses (`DefK6OrigPres`). -/
-public theorem dk6_origPres_of_assign_frame {scra scrb : List (BitVec 32)}
+private theorem dk6_origPres_of_assign_frame {scra scrb : List (BitVec 32)}
     (hcl : DefK6ClausesOk scra) (hfr : DefK6AssignFrame scra scrb) :
     DefK6OrigPres scra scrb := by
   have honc : scrb[fkhOrigNc]? = scra[fkhOrigNc]? :=
@@ -484,7 +484,7 @@ public theorem dk6_inv_of_set_incons_lvl0 {scr : List (BitVec 32)} {cid : BitVec
 
 /-- Decision-level increment step in `solvePickExpr`: establishes `DefK6AssignPre` for
 `(best <<< 1) ||| ph` with reason `0xFFFFFFFF` and preserves `DefK6OrigPres`. -/
-public theorem dk6_dec_step_ok {scra : List (BitVec 32)} {mv best ph lvl : BitVec 32}
+private theorem dk6_dec_step_ok {scra : List (BitVec 32)} {mv best ph lvl : BitVec 32}
     (hinv : DefK6Inv scra) (hmv : scra[fkhMaxV]?.getD 0#32 = mv)
     (hbest_lt : best.toNat < (scra[fkhNv]?.getD 0#32).toNat)
     (hunass : scra[4224 + 9 * mv.toNat + 2 * best.toNat]?.getD 0#32 = 0#32)
@@ -1205,7 +1205,7 @@ public theorem solve_pick_wp {Γ : Env} {P : SolveFrame} {hp : BitVec 64} {h : F
                 rw [hpk1, List.length_set, hi6]; omega) ^^^
                 pk1[16852 / 4]'(by rw [hpk1, List.length_set]; omega)) &&&
                 1#32) : BitVec 32).toNat ≤ 1 := by
-              grind
+              rw [BitVec.toNat_and]; exact Nat.and_le_right
             have hlvl_a1 : pk1[4195]'(by rw [hpk1, List.length_set]; omega) =
                 (scra.set 4202 best)[fkhLvl]?.getD 0#32 := by
               subst hpk1; exact (fa2_list_getElem?_getD_eq (by rw [List.length_set]; omega)).symm

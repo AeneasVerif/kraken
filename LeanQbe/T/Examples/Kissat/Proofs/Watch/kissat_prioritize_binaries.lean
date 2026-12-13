@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_prioritize_binaries`
@@ -693,7 +694,7 @@ public theorem kissat_prioritize_binaries_wp (Γ : Env) :
                                                                           + 1 + 1 = BitVec.ofNat 64
                                                                           (p + 2) from
                                                                             BitVec.eq_of_toNat_eq
-                                                                              (by bv_omega)]
+                                                                              (by bv_alg)]
                                                                         rw [show BitVec.ofNat 64 ln
                                                                           + 2 = BitVec.ofNat 64
                                                                           (ln + 2) from

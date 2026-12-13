@@ -71,7 +71,7 @@ private theorem kittenMem_eq_pre (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
     (kittenMem E kPtr ks ⋆ (Eq (h.At hp) ⋆ R)) = K2PreMem E kPtr ks h hp R := by
   funext m; apply propext
   unfold kittenMem K2PreMem k2PreRest
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem k2SolveMem_eq_pre (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (h : FullHdr) (hp : BitVec 64) (R : Mem 64 → Prop) :

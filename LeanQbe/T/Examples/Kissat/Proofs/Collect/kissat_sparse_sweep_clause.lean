@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -47,12 +48,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib LeanQbe.T.Examples.Kissat.Proofs.Watch
 private def ScHdrBox (hp : BitVec 64) (h : FullHdr) : Mem 64 → Prop := Eq (h.At hp)
 
 private theorem scHdrBox_eq (hp : BitVec 64) (h : FullHdr) : ScHdrBox hp h = Eq (h.At hp) := rfl
-
-private theorem sc_lshr1_mul4_div4 (l : BitVec 32) :
-    (BitVec.setWidth 64 (l >>> 1#32) * 4#64).toNat / 4 = l.toNat / 2 := by
-  rw [Lib.BvIndex.bv64_mul4_div4 (by
-      rw [Lib.BvIndex.bv32_zext64_toNat]; have := (l >>> 1#32).isLt; omega),
-    Lib.BvIndex.bv32_zext64_toNat, lit_ushiftRight_one]
 
 private theorem sc_dst_add3_mul4_div4 {dst : BitVec 64} {new_sz : Nat}
     (hnz32 : new_sz < 2 ^ 32) (hbd : dst.toNat + 3 + new_sz < 2 ^ 30) :
@@ -1211,7 +1206,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
                     dsimp only [rsnsBin, scBinRsn]
                     rw [ite_eq_right h_rsn, ite_eq_right hcond0, ite_eq_left hcond1]
                   have hidx1 : (BitVec.setWidth 64 (l1 >>> 1#32) * 4#64).toNat / 4 =
-                      l1.toNat / 2 := sc_lshr1_mul4_div4 l1
+                      l1.toNat / 2 := Lib.KissatBvKit.bv32_lshr1_zext64_mul4_div4 l1
                   rw [hbin_eq]; refine hpackR _ _ ?_; rw [← hidx1]; framecalc
               · ftactic =>
                   have hcond1 : ¬ (l1.toNat / 2 < h.cur_vars.toNat ∧
@@ -1230,7 +1225,7 @@ private theorem sc_bin_rsn_wp (Γ : Env) (hp src : BitVec 64) (h : FullHdr) (vs 
                     ((l1 &&& 0x7FFFFFFF#32) ||| 0x80000000#32) := by
                   dsimp only [rsnsBin, scBinRsn]; rw [ite_eq_right h_rsn, ite_eq_left hcond0]
                 have hidx0 : (BitVec.setWidth 64 (l0 >>> 1#32) * 4#64).toNat / 4 =
-                    l0.toNat / 2 := sc_lshr1_mul4_div4 l0
+                    l0.toNat / 2 := Lib.KissatBvKit.bv32_lshr1_zext64_mul4_div4 l0
                 rw [hbin_eq]; refine hpackR _ _ ?_; rw [← hidx0]; framecalc
             · ftactic => exact ⟨rfl, fun h => absurd (hc0_iff.mp h).2 (by assumption)⟩
 

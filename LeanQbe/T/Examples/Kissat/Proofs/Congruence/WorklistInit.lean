@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Worklist-Merge Phase Helpers (`Proofs.Congruence.WorklistInit`)
@@ -75,14 +76,6 @@ public theorem wl_mrg_bv32_xor1_lt {x : BitVec 32} {ub : Nat}
   have h1 := congrArg BitVec.toNat hsh
   simp only [BitVec.toNat_ushiftRight] at h1
   change (x ^^^ 1#32).toNat / 2 ^ 1 = x.toNat / 2 ^ 1 at h1
-  omega
-
-/-- Stripping polarity bit `&&& ~~~1#32` stays `< 2 * ub`. -/
-private theorem wl_mrg_bv32_and_not1_lt {x : BitVec 32} {ub : Nat}
-    (hx : x.toNat < 2 * ub) : (x &&& ~~~1#32).toNat < 2 * ub := by
-  have hle : (x &&& ~~~1#32).toNat ≤ x.toNat := by
-    rw [BitVec.toNat_and]
-    exact Nat.and_le_left
   omega
 
 /-- Rehash-table index-7 write (`ht_sz <<< 1`) preserves `CongOccListsOk`. -/
@@ -405,7 +398,7 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
           have hscap_eq : h0.scratch_cap = hb.scratch_cap := (wl_scap_congr hcb.hdr.1).symm
           have hscr_len : vsb.scratch_buf.length = hb.scratch_cap.toNat :=
             hcb.arr_lens .scratch_buf (by decide)
-          have hg1_lt : (g + 1#64).toNat = g.toNat + 1 := by bv_omega
+          have hg1_lt : (g + 1#64).toNat = g.toNat + 1 := by bv_alg
           have hidx_lt : g.toNat + 1 < vsb.scratch_buf.length := by
             rw [hscr_len, ← hscap_eq]; omega
           clear hmb
@@ -455,7 +448,7 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
                   · intro Jp ⟨tk', ⟨⟩⟩ m' ⟨hc, vc, htk'_lo, htk'_hi, htk'_eq, hc4', hc8', hm10',
                       hm11', hcc, hclrc, hseqc, hlayc, hhtc, hoccc, hingc, hstrc, hm'⟩
                     have hgn : (g + 2 + BitVec.setWidth 64 st32).toNat =
-                        g.toNat + 2 + congGateStride mw := by bv_omega
+                        g.toNat + 2 + congGateStride mw := by bv_alg
                     have hg_le' : (g + 2 + BitVec.setWidth 64 st32).toNat ≤ g_len.toNat := by
                       rw [hgn]; exact hsp_end
                     sym =>
@@ -472,7 +465,7 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have htk1 : (tk + 1 : BitVec 64).toNat = tk.toNat + 1 := by bv_omega
+                          have htk1 : (tk + 1 : BitVec 64).toNat = tk.toNat + 1 := by bv_alg
                           have hht_o_eq : (BitVec.ofNat 64 ht_off).toNat = ht_off :=
                             Nat.mod_eq_of_lt (by omega)
                           refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEval
@@ -505,8 +498,8 @@ private theorem wl_mrg_rehashLoop_wp (Γ : Env)
                                   have htk_ne : tk + 1 ≠ tk_in := by
                                     intro heq
                                     have h1 := congrArg BitVec.toNat heq
-                                    bv_omega
-                                  refine ⟨h', vs', by bv_omega, by bv_omega,
+                                    bv_alg
+                                  refine ⟨h', vs', by bv_alg, by bv_alg,
                                     fun h0eq => absurd h0eq htk_ne,
                                     hfc4.trans hc4, hfc8.trans hc8, hfm10.trans hm10b,
                                     hfm11.trans hm11b, hcc', hclr', hseq', hlay', hht',
@@ -816,13 +809,13 @@ public theorem wl_mrg_postFlipRehash_wp (Γ : Env)
                       fsteps_nogrp
                       · ftactic =>
                           have hih_lt : ih.toNat < ht_sz_n.toNat := by simpa using hc
-                          have hih1 : (ih + 1).toNat = ih.toNat + 1 := by bv_omega
+                          have hih1 : (ih + 1).toNat = ih.toNat + 1 := by bv_alg
                           omega
                       · ftactic =>
                           rename_i pk pk_h _ hm'
                           have hih_lt : ih.toNat < ht_sz_n.toNat := by simpa using hc
                           have hstep_c := wl_mrg_clear_step hlayh hlenh hseqh hzeroh hocch hih_lt
-                          have hih1 : (ih + 1).toNat = ih.toNat + 1 := by bv_omega
+                          have hih1 : (ih + 1).toNat = ih.toNat + 1 := by bv_alg
                           have hpk_eq : pk = scrh.set (ht_off + ih.toNat) 4294967295#32 := by
                             simpa [hctrl_a.2.1, Nat.add_comm] using pk_h
                           refine ⟨scrh.set (ht_off + ih.toNat) 4294967295#32,
@@ -1204,7 +1197,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
   have hg1_lt : g64.toNat + 1 < vsa.scratch_buf.length := by omega
   have hg1_eq : (g64 + 1#64).toNat = g64.toNat + 1 := by
     have : g64.toNat < 2 ^ 30 := by omega
-    bv_omega
+    bv_alg
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1463,7 +1456,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                 · ftactic =>
                     rename_i h_k _
                     have hk_lt : k.toNat < ar.toNat := by simpa using h_k
-                    have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+                    have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_alg
                     have hxor_lt : (nraw0 ^^^ 1#32).toNat < 2 * ha.cur_vars.toNat := by
                       dsimp only at hnraw0_lt
                       rw [cg_bv32_xor1_eq_litNeg, litNeg_eq]; split <;> omega
@@ -1501,7 +1494,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
       · intro Js6 hJ6
         sym =>
           fsteps_nogrp
-          · ftactic => exact ⟨rfl, wl_mrg_bv32_and_not1_lt hr_lt⟩
+          · ftactic => exact ⟨rfl, Common.bv32_and_not1_lt hr_lt⟩
           · ftactic => exact ⟨rfl, hr_lt⟩
 
 /-! ## 4. Occurrence Bucket Traversal Helpers & Loop (`wl_mrg_bktLoopExpr` / `_wp`) -/
@@ -2174,7 +2167,7 @@ public theorem wl_mrg_bktLoop_wp (Γ : Env)
                         dst.toNat < 2 * hb.cur_vars.toNat ∧
                         LitEquiv (cnfOfClauses F_cur) mode.toNat dst.toNat := by
                     rw [hc10, hc11, hcv_eq]; exact hmode
-                  have htk2_nat : (tk + 2#64).toNat = tk.toNat + 2 := by bv_omega
+                  have htk2_nat : (tk + 2#64).toNat = tk.toNat + 2 := by bv_alg
                   have htk2_ne : tk + 2#64 ≠ tk_in := fun heq => by
                     have := congrArg BitVec.toNat heq; omega
                   rw [← hscr_ptr]

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_slow
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared Pure Helpers for Defragmentation and Slow Push (`Proofs.Watch.PushDefragHelpers`)
@@ -144,11 +145,11 @@ public theorem ptr_add_mul4 {p : BitVec 64} {a b : Nat}
     (_ha : a < 2 ^ 62) (_hb : b < 2 ^ 62) :
     p + BitVec.ofNat 64 a * 4#64 + BitVec.ofNat 64 b * 4#64 =
       p + BitVec.ofNat 64 (4 * (a + b)) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  apply BitVec.eq_of_toNat_eq; bv_alg
 
 public theorem ptr_add_mul4_bv {p a : BitVec 64} (_ha : a.toNat < 2 ^ 62) :
     p + a * 4#64 = p + BitVec.ofNat 64 (4 * a.toNat) := by
-  apply BitVec.eq_of_toNat_eq; bv_omega
+  apply BitVec.eq_of_toNat_eq; bv_alg
 
 public theorem ptr_add_shl1_mul4_bv {p a : BitVec 64} (ha : a.toNat < 2 ^ 61) :
     p + (a <<< 1#64) * 4#64 = p + BitVec.ofNat 64 (4 * (2 * a.toNat)) := by

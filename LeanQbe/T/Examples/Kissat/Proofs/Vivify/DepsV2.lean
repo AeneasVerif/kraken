@@ -31,6 +31,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Framed V2 Callee Contracts & `ArrSet` Carving Helpers for `Proofs.Vivify` (`Proofs.Vivify.DepsV2`)
@@ -104,7 +105,7 @@ public theorem viv_carve_x {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64
       (ArrSet h sub vs ⋆ ArrSet h (as.filter (· ∉ sub)) vs) ⋆ R) =
       (Eq (h.At hp) ⋆ ArrSet h sub vs ⋆
         (array64 (hp - 2304#64) ext ⋆ ArrSet h (as.filter (· ∉ sub)) vs ⋆ R)) := by
-    ac_rfl
+    fperm
   rw [hc] at hm
   exact hm
 
@@ -122,7 +123,7 @@ public theorem viv_merge_x {hp : BitVec 64} {h h' : FullHdr} {ext : List (BitVec
       (array64 (hp - 2304#64) ext ⋆ ArrSet h' (as.filter (· ∉ sub)) vs' ⋆ R)) =
       (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
         (ArrSet h' sub vs' ⋆ ArrSet h' (as.filter (· ∉ sub)) vs') ⋆ R) := by
-    ac_rfl
+    fperm
   rw [← hc]
   exact hm
 

@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Watch.PushDefragHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_push_watch_impl`
@@ -61,10 +62,6 @@ private theorem pushWatchHdr_setWu_self (h : FullHdr) (wu' : BitVec 64) :
     h.set_wusable wu' = pushWatchHdr h h.wlen wu' := by
   rcases h with ⟨⟨⟩⟩; rfl
 
-private theorem getElem?_eq_some_of_nat_eq {α : Type} {xs : List α} (i : Nat) {j : Nat} {v : α}
-    {hlt : i < xs.length} (hv : xs[i]'hlt = v) (heq : i = j) : xs[j]? = some v := by
-  subst heq; rw [List.getElem?_eq_getElem hlt, hv]
-
 private theorem watchOff_elem_toNat {wv : List (BitVec 32)} {i : Nat} (hi : 2 * i < wv.length) :
     (wv[2 * i]'hi).toNat = watchOff wv i := by
   unfold watchOff; rw [List.getElem?_eq_getElem hi, Option.getD_some]
@@ -72,17 +69,6 @@ private theorem watchOff_elem_toNat {wv : List (BitVec 32)} {i : Nat} (hi : 2 * 
 private theorem watchSize_elem_toNat {wv : List (BitVec 32)} {i : Nat}
     (hi : 2 * i + 1 < wv.length) : (wv[2 * i + 1]'hi).toNat = watchSize wv i := by
   unfold watchSize; rw [List.getElem?_eq_getElem hi, Option.getD_some]
-
-private theorem bv32_set64_sum_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a.setWidth 64 + b.setWidth 64).toNat = a.toNat + b.toNat := by bv_omega
-
-private theorem bv32_sum64_eq_wlen {a b : BitVec 32} {w : BitVec 64}
-    (heq : a.setWidth 64 + b.setWidth 64 = w) : b.toNat + a.toNat = w.toNat := by
-  have := congrArg BitVec.toNat heq; bv_omega
-
-private theorem bv32_sum64_lt_stk {a b : BitVec 32} {w : BitVec 64} {n : Nat}
-    (heq : a.setWidth 64 + b.setWidth 64 = w) (hw : w.toNat < n) :
-    (a.setWidth 64 + b.setWidth 64).toNat < n := by rw [heq]; exact hw
 
 private theorem push_impl_bounds_fail {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVals}
     {R : Mem 64 → Prop} {lit w0 w1 cnt : BitVec 32} {Q : Post [.bool]} {m : Mem 64}
@@ -227,7 +213,7 @@ private theorem push_impl_caseA_fin {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVa
       wt_bv32_ofNat (by omega)])
   have hwl' : (h0.wlen + cnt.setWidth 64).toNat = h0.wlen.toNat + cnt.toNat := by
     have : cnt.toNat ≤ 2 := by rcases hc12 with h | h <;> omega
-    bv_omega
+    bv_alg
   have hfa := fullHdr_setWlen_arrs h0 (h0.wlen + cnt.setWidth 64)
   have hst : WatchPushState h0 h0 vs0 vs0 :=
     ⟨rfl, rfl, hb0, hl0, hlay0, watchPresAll_refl _ _ _, hw1_pos⟩
@@ -273,10 +259,10 @@ private theorem push_impl_caseB_fin {hp : BitVec 64} {h0 : FullHdr} {vs0 : ArrVa
   have hsz := watchSize_elem_toNat hbd1
   have hend_eq : watchOff vs0.watch_vec lit.toNat + watchSize vs0.watch_vec lit.toNat =
       h0.wlen.toNat := by
-    have := congrArg BitVec.toNat hend_bv; bv_omega
+    have := congrArg BitVec.toNat hend_bv; bv_alg
   have hwl' : (h0.wlen + cnt.setWidth 64).toNat = h0.wlen.toNat + cnt.toNat := by
     have : cnt.toNat ≤ 2 := by rcases hc12 with h | h <;> omega
-    bv_omega
+    bv_alg
   have hfa := fullHdr_setWlen_arrs h0 (h0.wlen + cnt.setWidth 64)
   have hst : WatchPushState h0 h0 vs0 vs0 :=
     ⟨rfl, rfl, hb0, hl0, hlay0, watchPresAll_refl _ _ _, hw1_pos⟩
@@ -397,10 +383,10 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 exact push_impl_bounds_fail hQ hb0 hl0 hlay0
-                  (Or.inr ⟨by clear hQ hm0; bv_omega, by clear hQ hm0; bv_omega⟩)
+                  (Or.inr ⟨by clear hQ hm0; bv_alg, by clear hQ hm0; bv_alg⟩)
                   (by assumption)
-            · ftactic => exact ⟨rfl, Or.inr (by clear hQ hm0; bv_omega)⟩
-            · ftactic => exact ⟨rfl, Or.inl (by clear hQ hm0; bv_omega)⟩
+            · ftactic => exact ⟨rfl, Or.inr (by clear hQ hm0; bv_alg)⟩
+            · ftactic => exact ⟨rfl, Or.inl (by clear hQ hm0; bv_alg)⟩
         rintro _ ⟨⟩ m' ⟨rfl, hc12⟩
         sym =>
           fsteps_nogrp
@@ -414,7 +400,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                       dsimp only [LeanQbe.T.vals, Arg.val]
                       apply hSlow
                       have hcnt_eq : BitVec.setWidth 32 (cnt.setWidth 64) = cnt :=
-                        BitVec.eq_of_toNat_eq (by clear hQ hm0; bv_omega)
+                        BitVec.eq_of_toNat_eq (by clear hQ hm0; bv_alg)
                       rw [hcnt_eq]
                       exact push_impl_slow_call hb0 hl0 hlay0 hw0 hw1 hm0 hQ
               intro JF hJF
@@ -428,7 +414,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic =>
                             have hw1_pos : 1 ≤ h0.wlen.toNat := by
-                              have : h0.wlen ≠ 0#64 := (by assumption); bv_omega
+                              have : h0.wlen ≠ 0#64 := (by assumption); bv_alg
                             refine wp_join_group (ts := []) (fun _ m2 => m2 = m') ?_ ?_; rotate_left
                             · intro Js2 hJs2
                               sym =>
@@ -470,7 +456,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                     watchSize vs0.watch_vec lit.toNat + cnt.toNat ≤ h0.wlen.toNat := by omega
                 have hsent0 : vs0.watch_stk[watchOff vs0.watch_vec lit.toNat +
                     watchSize vs0.watch_vec lit.toNat]? = some 0xFFFFFFFF#32 :=
-                  getElem?_eq_some_of_nat_eq _ (by assumption) (by omega)
+                  Lib.KissatBvKit.list_getElem?_eq_some_of_nat_eq _ (by assumption) (by omega)
                 refine wp_join_group (ts := []) (fun _ m5 => m5 = m' ∧ ∀ k < cnt.toNat,
                   vs0.watch_stk[watchOff vs0.watch_vec lit.toNat +
                     watchSize vs0.watch_vec lit.toNat + k]? = some 0xFFFFFFFF#32)
@@ -479,7 +465,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have hcnt1 : cnt.toNat = 1 := (by clear hQ hm0; bv_omega)
+                        have hcnt1 : cnt.toNat = 1 := (by clear hQ hm0; bv_alg)
                         exact ⟨rfl, fun k hk => by obtain rfl : k = 0 := (by omega); exact hsent0⟩
                     · ftactic =>
                         have hcnt2 : cnt.toNat = 2 := by
@@ -487,7 +473,8 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                           · exact absurd (BitVec.eq_of_toNat_eq h) (by assumption)
                           · exact h
                         exact ⟨rfl, push_impl_sent2 hcnt2 hsent0
-                          (getElem?_eq_some_of_nat_eq _ (by assumption) (by omega))⟩
+                          (Lib.KissatBvKit.list_getElem?_eq_some_of_nat_eq _ (by assumption)
+                              (by omega))⟩
                     · ftactic => exact rfl
                 rintro _ ⟨⟩ m5 ⟨hm5_eq, hsent⟩
                 subst m5
@@ -497,7 +484,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_omega)
+          have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_alg)
           have hp0 : (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat +
               (vs0.watch_vec[2 * lit.toNat]'(by omega)).toNat =
               watchOff vs0.watch_vec lit.toNat + watchSize vs0.watch_vec lit.toNat := (by omega)
@@ -505,7 +492,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
           (try subst_vars); exact push_impl_caseC_write2_witness hst_len0 (by omega) hp0 hp1 hcnt2
             (by assumption)
       · ftactic =>
-          have hc1 : cnt.toNat = 1 := (by clear hQ hm0; bv_omega)
+          have hc1 : cnt.toNat = 1 := (by clear hQ hm0; bv_alg)
           have hp0 : (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).toNat +
               (vs0.watch_vec[2 * lit.toNat]'(by omega)).toNat =
               watchOff vs0.watch_vec lit.toNat + watchSize vs0.watch_vec lit.toNat := (by omega)
@@ -529,7 +516,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
   refine push_impl_caseC_fin hQ hb0 hl0 hlay0 hw1_pos rfl hlit hc12 hw0 hw1 hoff1 hend_le hsent
     hlen' hout ha0 ha1 (BitVec.eq_of_toNat_eq ?_) hm7
   have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega)
-  clear hQ hm0; bv_omega } } }
+  clear hQ hm0; bv_alg } } }
             · ftactic => exact rfl
             · ftactic => exact rfl
         rintro _ ⟨⟩ m4 hm4_eq
@@ -541,8 +528,8 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
                   (vs0.watch_vec[2 * lit.toNat + 1]'(by omega)).setWidth 64 = h0.wlen :=
                 (by assumption)
               have hfit : h0.wlen.toNat + cnt.toNat ≤ h0.wcap.toNat :=
-                (by clear hQ hm0; bv_omega)
-              have hwlen_lt := bv32_sum64_lt_stk hend_bv
+                (by clear hQ hm0; bv_alg)
+              have hwlen_lt := Lib.KissatBvKit.bv32_sum64_lt_stk hend_bv
                 (by omega : h0.wlen.toNat < vs0.watch_stk.length)
               sym => fsteps_nogrp; ftactic => {
   refine wp_join_group (ts := []) (ImplABWriteInv hp h0 vs0 R w0 w1 cnt) ?_ ?_; rotate_left
@@ -550,13 +537,15 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_omega)
-          have hend_idx := bv32_sum64_eq_wlen hend_bv; have hadd1 := congrArg (· + 1) hend_idx
+          have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_alg)
+          have hend_idx := Lib.KissatBvKit.bv32_sum64_eq_wlen hend_bv; have hadd1 := congrArg (· +
+            1)
+            hend_idx
           (try subst_vars); exact push_impl_write2_witness hst_len0 (by omega) hend_idx hadd1 hcnt2
             (by dsimp only [FullHdr.At]; assumption)
       · ftactic =>
-          have hne2 : cnt.toNat ≠ 2 := (by clear hQ hm0; bv_omega)
-          have hend_idx := bv32_sum64_eq_wlen hend_bv
+          have hne2 : cnt.toNat ≠ 2 := (by clear hQ hm0; bv_alg)
+          have hend_idx := Lib.KissatBvKit.bv32_sum64_eq_wlen hend_bv
           (try subst_vars); exact push_impl_write1_witness w1 hst_len0 (by omega) hend_idx hne2
             (by dsimp only [FullHdr.At]; assumption)
   rintro _ ⟨⟩ m4 ⟨wstk', hlen', hpre', ha0, ha1, hm4⟩
@@ -568,23 +557,23 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
       BitVec.setWidth 32 (BitVec.setWidth 64 cnt))
     (BitVec.eq_of_toNat_eq ?_) ?_
   · have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega)
-    clear hQ hm0; bv_omega
+    clear hQ hm0; bv_alg
   · assumption } }
           · ftactic => exact rfl
           · ftactic => exact rfl
     · ftactic =>
-        have hfit : h0.wlen.toNat + cnt.toNat ≤ h0.wcap.toNat := (by clear hQ hm0; bv_omega)
+        have hfit : h0.wlen.toNat + cnt.toNat ≤ h0.wcap.toNat := (by clear hQ hm0; bv_alg)
         have hsz0 : watchSize vs0.watch_vec lit.toNat = 0 := by omega
         refine wp_join_group (ts := []) (ImplABWriteInv hp h0 vs0 R w0 w1 cnt) ?_ ?_; rotate_left
         · intro JAw hJAw
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_omega)
+                have hcnt2 : cnt.toNat = 2 := (by clear hQ hm0; bv_alg)
                 (try subst_vars); exact push_impl_write2_witness hst_len0 (by omega) rfl rfl hcnt2
                   (by dsimp only [FullHdr.At]; assumption)
             · ftactic =>
-                have hne2 : cnt.toNat ≠ 2 := (by clear hQ hm0; bv_omega)
+                have hne2 : cnt.toNat ≠ 2 := (by clear hQ hm0; bv_alg)
                 (try subst_vars); exact push_impl_write1_witness w1 hst_len0 (by omega) rfl hne2
                   (by dsimp only [FullHdr.At]; assumption)
         rintro _ ⟨⟩ m4 ⟨wstk', hlen', hpre', ha0, ha1, hm4⟩
@@ -593,7 +582,7 @@ public theorem kissat_push_watch_impl_wp (Γ : Env)
   refine push_impl_caseA_fin hQ hb0 hl0 hlay0 hw1_pos hlit hc12 hw0 hw1 hsz0 hfit hlen' hpre' ha0
     ha1 (v := BitVec.setWidth 32 (BitVec.setWidth 64 cnt)) (BitVec.eq_of_toNat_eq ?_) ?_
   · have : cnt.toNat ≤ 2 := (by rcases hc12 with h | h <;> omega)
-    clear hQ hm0; bv_omega
+    clear hQ hm0; bv_alg
   · assumption }
     · ftactic => exact rfl }
                 · ftactic => exact rfl

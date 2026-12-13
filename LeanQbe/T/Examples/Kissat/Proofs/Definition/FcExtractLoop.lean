@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc Large Clause Branch & Inner Extraction Loop
@@ -1056,7 +1057,7 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             have hm1_r : (Eq (h.At hp) ⋆ array (t := i32) h.wsort exp1 ⋆
                                 array (t := i32) h.tarjan_mark tmk1 ⋆
                                 (array (t := i32) h.tmp_lits tmp1 ⋆
-                                  array (t := i32) h.arena ar ⋆ R)) m1 := by framecalc
+                                  array (t := i32) h.arena ar ⋆ R)) m1 := by fperm
                             refine fc_tmk_reg_wp hb hex1 htm1 hmv_hi hnv1_le hnv1_cv
                               (by dsimp only; exact hlv_lt) hreg1 hm1_r ?_ ?_
                             · sym =>
@@ -1068,7 +1069,7 @@ private theorem fc_scan_large_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                             · intro nv' exp2 tmk2 m2 hex2 htm2 hnv21 ha hb2 hexp21 htnz hr2 hm2
                               exact hJ3 (nv', abort_in, ()) m2
                                 ⟨exp2, tmk2, hnv21, ha, hb2, hex2, htm2, hexp21, htnz, hr2,
-                                  by framecalc⟩)
+                                  by fperm⟩)
                     · ftactic =>
                         have hld_eq : ar[w.toNat + 3 + pl.snd.snd.fst.toNat] = lit_cur := by
                           have h0 : ar[(w.toNat + 3 + pl.snd.snd.fst.toNat) % 2 ^ 64 *
@@ -1254,7 +1255,7 @@ private theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     array (t := i32) h.scratch_buf scr ⋆
                     (Eq (h.At hp) ⋆ array (t := i32) h.arena ar ⋆
                       array (t := i32) h.wsort exp' ⋆
-                      array (t := i32) h.tarjan_mark tmk' ⋆ R)) m1 := by framecalc
+                      array (t := i32) h.tarjan_mark tmk' ⋆ R)) m1 := by fperm
                 refine fc_copy_clause_wp hmv_lo hmv_hi (by omega) (by omega)
                   hoff_off hoff_meta hoff_aux hoff_units hoff_ar
                   hcsz_pos (by omega) (by omega) hnc_lt hnu_le hal_add heid
@@ -1280,19 +1281,19 @@ private theorem fc_large_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rw [hag' i (by unfold m8PosMask at hi; omega), hpre0 i hi])
                   (fun i h1 h2 => by
                     rw [hag' i (by unfold fidK6Base at h2; omega), hpre1 i h1 h2])
-                  (by framecalc))
+                  (by fperm))
         (fun _ hJ713 => by
           have hm_s : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits tmp ⋆
               array (t := i32) h.arena ar ⋆ array (t := i32) h.wsort exp ⋆
               array (t := i32) h.tarjan_mark tmk ⋆
-              (array (t := i32) h.scratch_buf scr ⋆ R)) m := by framecalc
+              (array (t := i32) h.scratch_buf scr ⋆ R)) m := by fperm
           refine fc_scan_large_wp hb htmp har hexp htmk hmv_hi hmax_csz hnv_le hnv_cv
             htreg hcl hlsz hm_s ?_
           intro nv' ab' csz' j' tmp' exp' tmk' m' htp' hex' htm' hnv'_ge ha hb2 hc
             hexp'_pr hr' hsc' hm'
           exact hJ713 (nv', ab', csz', j', ()) m'
             ⟨tmp', exp', tmk', htp', hex', htm', hnv'_ge, ha, hb2, hc,
-              hexp'_pr, hr', hsc', by framecalc⟩)
+              hexp'_pr, hr', hsc', by fperm⟩)
 
 /-! ## 3. Inner Extraction Loop WP Lemma -/
 
@@ -1637,7 +1638,7 @@ public theorem fc_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   ftactic => exact ⟨hj_lt, rfl⟩
               · sym =>
                   fsteps_nogrp
-                  ftactic => exact ⟨by bv_omega, rfl⟩)
+                  ftactic => exact ⟨by bv_alg, rfl⟩)
       · ftactic =>
           exact hK284 pl.fst pl.snd.fst pl.snd.snd.fst pl.snd.snd.snd.fst triv_unit
             pl.snd.snd.snd.snd.fst pl.2.2.2.2.2.fst tmp1 exp1 tmk1 scr1 m1

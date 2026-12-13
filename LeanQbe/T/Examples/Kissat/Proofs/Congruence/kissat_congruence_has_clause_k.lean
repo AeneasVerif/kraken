@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.HckHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_has_clause_k`
@@ -66,13 +67,6 @@ private theorem hck_cas_mem_of_unass
     rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
   · exact hs3
   · exact hs4
-
-private theorem hckMem_to_wsMem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
-    {lm : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : HckMem hp h vs lm R m) :
-    HckWsMem h vs lm (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
-      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m :=
-  sep_cast hm (by dsimp only [HckMem, HckWsMem]; ac_rfl)
 
 private theorem hckMem_to_htMem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -135,7 +129,7 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
         exact hQ false vs.lit_mark m0 hlml hmk (fun hf => by cases hf)
           (hckMem_to_arrSet hm0_hck)
     · ftactic =>
-        have hht64 : 64 ≤ ht_sz.toNat := by bv_omega
+        have hht64 : 64 ≤ ht_sz.toNat := by bv_alg
         obtain ⟨hht_bd, hpow, he, hht_refs⟩ := hht hht64
         refine wp_join_group (ts := [i32])
           (fun (s3_0, ()) m3 => m3 = m0 ∧
@@ -226,7 +220,7 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
-                        have h5 : 5 ≤ k.toNat := by bv_omega
+                        have h5 : 5 ≤ k.toNat := by bv_alg
                         have h4m := htmp_mem 4 (by omega)
                         rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h4m
                         exact ⟨rfl, Or.inr h4m, fun h => by omega⟩
@@ -235,7 +229,7 @@ public theorem kissat_congruence_has_clause_k_wp (Γ : Env) :
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have h4 : 4 ≤ k.toNat := by bv_omega
+                have h4 : 4 ≤ k.toNat := by bv_alg
                 have h3m := htmp_mem 3 (by omega)
                 rw [List.getElem?_eq_getElem (by omega), Option.getD_some] at h3m
                 exact ⟨rfl, Or.inr h3m, fun h => by omega⟩

@@ -28,7 +28,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
 /-! ## 1. `BitVec 8` Sign-Extended Value Domain Helpers -/
 
-public theorem mh_sext32_eq0_iff {v : BitVec 8}
+private theorem mh_sext32_eq0_iff {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) :
     BitVec.signExtend 32 v = 0#32 ↔ v = 0#8 := by
   rcases hdom with rfl | rfl | rfl <;> decide
@@ -71,7 +71,7 @@ private theorem mh_countP_range_set_delta (f g : Nat → Bool) (n x : Nat)
 @[expose] public def mhLmCount (lm : List (BitVec 8)) (n : Nat) (tgt : BitVec 8) : Nat :=
   (List.range n).countP (fun i => lm[i]?.getD 0#8 == tgt)
 
-public theorem mh_lmCount_set_zero_one {lm : List (BitVec 8)} {n x : Nat}
+private theorem mh_lmCount_set_zero_one {lm : List (BitVec 8)} {n x : Nat}
     (hx : x < n) (hnl : n ≤ lm.length) (h0 : lm[x]?.getD 0#8 = 0#8) :
     mhLmCount (lm.set x 1#8) n 1#8 = mhLmCount lm n 1#8 + 1 := by
   unfold mhLmCount
@@ -86,7 +86,7 @@ public theorem mh_lmCount_set_zero_one {lm : List (BitVec 8)} {n x : Nat}
   simp only [hfx, hgx, Bool.false_eq_true, ↓reduceIte] at hd
   omega
 
-public theorem mh_lmCount_set_one_two {lm : List (BitVec 8)} {n x : Nat}
+private theorem mh_lmCount_set_one_two {lm : List (BitVec 8)} {n x : Nat}
     (hx : x < n) (hnl : n ≤ lm.length) (h1 : lm[x]?.getD 0#8 = 1#8) :
     mhLmCount (lm.set x 2#8) n 1#8 + 1 = mhLmCount lm n 1#8 := by
   unfold mhLmCount
@@ -101,7 +101,7 @@ public theorem mh_lmCount_set_one_two {lm : List (BitVec 8)} {n x : Nat}
   simp only [hfx, hgx, Bool.false_eq_true, ↓reduceIte] at hd
   omega
 
-public theorem mh_lmCount_eq_zero_of_all {lm : List (BitVec 8)} {n : Nat}
+private theorem mh_lmCount_eq_zero_of_all {lm : List (BitVec 8)} {n : Nat}
     (h0 : mhLmCount lm n 1#8 = 0) {x : Nat} (hx : x < n) :
     lm[x]?.getD 0#8 ≠ 1#8 := by
   unfold mhLmCount at h0
@@ -515,7 +515,7 @@ public theorem mh_bv32_and_not1_xor_eq (r : BitVec 32) :
     rw [heq, cg_bv32_xor1_eq_litNeg]
     exact ⟨rfl, h1⟩
 
-public theorem mh_xorEvalList_even_step (α : Nat → Bool) (r : BitVec 32) (xs : List Nat) :
+private theorem mh_xorEvalList_even_step (α : Nat → Bool) (r : BitVec 32) (xs : List Nat) :
     ((r &&& 1#32 == 1#32) !=
       xorEvalList α (xs ++ [(r &&& ~~~1#32).toNat])) =
       xorEvalList α (xs ++ [r.toNat]) := by
@@ -527,12 +527,12 @@ public theorem mh_xorEvalList_even_step (α : Nat → Bool) (r : BitVec 32) (xs 
   · rw [he, h1, evalLitVal_litNeg]
     cases evalLitVal α r.toNat <;> cases xorEvalList α xs <;> rfl
 
-public theorem mh_xorEvalList_dedup_step (α : Nat → Bool)
+private theorem mh_xorEvalList_dedup_step (α : Nat → Bool)
     (pref suf : List Nat) (x : Nat) :
     xorEvalList α (pref ++ (x :: x :: suf)) = xorEvalList α (pref ++ suf) := by
   rw [xorEvalList_append, xorEvalList_append, xorEvalList_dedup_adj]
 
-public theorem mh_list_take_set_append {α : Type _} (l : List α) {i : Nat}
+private theorem mh_list_take_set_append {α : Type _} (l : List α) {i : Nat}
     (hi : i < l.length) (v : α) :
     List.take (i + 1) (l.set i v) = List.take i l ++ [v] := by
   have hi2 : i < (l.set i v).length := by simp [hi]
@@ -674,7 +674,7 @@ public theorem mh_xorMatch_dedup_skip_inv {mclr3 mclr2 : List (BitVec 32)}
   rw [hdk, List.map_append, List.map_append, List.map_cons, List.map_cons,
     mh_xorEvalList_dedup_step]
 
-public theorem mh_xorMatch_lit_xor_flip_lt {r f : BitVec 32} {n : Nat}
+private theorem mh_xorMatch_lit_xor_flip_lt {r f : BitVec 32} {n : Nat}
     (hr : r.toNat < 2 * n) (hf : f = 0#32 ∨ f = 1#32) : (r ^^^ f).toNat < 2 * n := by
   rcases hf with rfl | rfl
   · simpa using hr
@@ -691,7 +691,7 @@ public theorem mh_xorMatch_lit_xor_flip_lt {r f : BitVec 32} {n : Nat}
     have h2 : (r ^^^ 1#32).toNat / 2 = r.toNat / 2 := by rw [← ha, h1, hb]
     omega
 
-public theorem mh_xorMatch_evalLitVal_xor_flip (α : Nat → Bool) {r f : BitVec 32}
+private theorem mh_xorMatch_evalLitVal_xor_flip (α : Nat → Bool) {r f : BitVec 32}
     (hf : f = 0#32 ∨ f = 1#32) :
     evalLitVal α (r ^^^ f).toNat = ((f == 1#32) != evalLitVal α r.toNat) := by
   rcases hf with rfl | rfl
@@ -700,7 +700,7 @@ public theorem mh_xorMatch_evalLitVal_xor_flip (α : Nat → Bool) {r f : BitVec
     simp only [xorEvalList, litNeg, List.foldr_cons, List.foldr_nil, Bool.bne_false] at h
     rw [BitVec.toNat_xor r 1#32, show (1#32 : BitVec 32).toNat = 1 from rfl, h]; simp
 
-public theorem mh_xorMatch_evalList_append_step (α : Nat → Bool) (xs : List Nat) (y : Nat) :
+private theorem mh_xorMatch_evalList_append_step (α : Nat → Bool) (xs : List Nat) (y : Nat) :
     xorEvalList α (xs ++ [y]) = (xorEvalList α xs != evalLitVal α y) := by
   induction xs with
   | nil => simp [xorEvalList]
@@ -709,7 +709,7 @@ public theorem mh_xorMatch_evalList_append_step (α : Nat → Bool) (xs : List N
       ((evalLitVal α x != xorEvalList α xs) != evalLitVal α y)
     rw [ih, Bool.bne_assoc]
 
-public theorem mh_xorMatch_take_succ_map {scr0 : List (BitVec 32)} {ent j : Nat} {gl : BitVec 32}
+private theorem mh_xorMatch_take_succ_map {scr0 : List (BitVec 32)} {ent j : Nat} {gl : BitVec 32}
     (hj : ent + 2 + j < scr0.length) (hgl : scr0[ent + 2 + j]? = some gl) :
     List.map BitVec.toNat (List.take (j + 1) (List.drop (ent + 2) scr0)) =
       List.map BitVec.toNat (List.take j (List.drop (ent + 2) scr0)) ++ [gl.toNat] := by
@@ -718,7 +718,7 @@ public theorem mh_xorMatch_take_succ_map {scr0 : List (BitVec 32)} {ent j : Nat}
     show scr0[ent + 2 + j]'(by omega) = gl from
       Option.some.inj (by rw [← List.getElem?_eq_getElem, hgl]), List.map_append]; rfl
 
-public theorem mh_xorMatch_par_cases (r : BitVec 32) :
+private theorem mh_xorMatch_par_cases (r : BitVec 32) :
     r &&& 1#32 = 0#32 ∨ r &&& 1#32 = 1#32 := by
   have hle : (r &&& 1#32).toNat ≤ 1 := by
     rw [BitVec.toNat_and, show (1#32 : BitVec 32).toNat = 1 from rfl]

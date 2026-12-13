@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_dense_collect` (`Proofs.Collect.kissat_dense_collect`)
@@ -470,7 +471,7 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hds_lt : dst < src := by first | omega | bv_omega
+        have hds_lt : dst < src := by first | omega | bv_alg
         refine wp_while_state1 (t := i32)
           (α := Nat × List (BitVec 32))
           (fun st => BitVec.ofNat 32 st.1) (fun st => sz - st.1)
@@ -520,7 +521,7 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hk_lt : k < sz := by first | omega | bv_omega
+                have hk_lt : k < sz := by first | omega | bv_alg
                 have hsrc_lt' : src + 3 + k < arK.length := by omega
                 have hdst_lt' : dst + 3 + k < arK.length := by omega
                 have hl_eq : arK[src + 3 + k]? = ar0[src + 3 + k]? :=
@@ -548,7 +549,7 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
                       · rw [List.getElem?_set_ne (by omega)]; exact hlitsK j (by omega)
                     · framecalc
             · ftactic =>
-                have hk_ge : sz ≤ k := by first | omega | bv_omega
+                have hk_ge : sz ≤ k := by first | omega | bv_alg
                 have hksz : k = sz := by omega
                 subst hksz
                 sym =>
@@ -556,7 +557,7 @@ private theorem dc_copy_wp {Γ : Env} {Q : Post []} {X : XPost}
                   ftactic =>
                     exact ⟨arK, harK_len, hpreK, houtK, h0K, h1K, h2K, hlitsK, hmK⟩
     · ftactic =>
-        have hds_eq : dst = src := by first | omega | bv_omega
+        have hds_eq : dst = src := by first | omega | bv_alg
         sym =>
           fsteps
           ftactic =>
@@ -632,7 +633,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hli_lt : li < 16 := by first | omega | bv_omega
+                    have hli_lt : li < 16 := by first | omega | bv_alg
                     sym =>
                       fsteps
                       ftactic =>
@@ -645,7 +646,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                           · rw [List.getElem?_set_ne (by omega)]; exact hdone i (by omega)
                         · framecalc
                 · ftactic =>
-                    have hli_eq : li = 16 := by first | omega | bv_omega
+                    have hli_eq : li = 16 := by first | omega | bv_alg
                     subst hli_eq
                     sym =>
                       fsteps
@@ -686,14 +687,14 @@ public theorem kissat_dense_collect_wp (Γ : Env)
             fsteps_nogrp
             · ftactic =>
                 exfalso
-                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_omega
+                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_alg
                 have hsrc_mem : src ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
                   rcases hsrc_pos with rfl | hm; omega; exact hm
                 have hwf0 := ha0.refs_wf src hsrc_mem
-                have hgt : h.arena_len.toNat < src + 3 := by first | omega | bv_omega
+                have hgt : h.arena_len.toNat < src + 3 := by first | omega | bv_alg
                 omega
             · ftactic =>
-                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_omega
+                have hsrc_lt : src < h.arena_len.toNat := by first | omega | bv_alg
                 have hsrc_mem : src ∈ arenaClauseRefs vs.arena h.arena_len.toNat := by
                   rcases hsrc_pos with rfl | hm; omega; exact hm
                 have hwf0 := ha0.refs_wf src hsrc_mem
@@ -759,14 +760,14 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                             hfr_b, hfr_ok, by omega, by omega, hcmp, hmL⟩
                     · ftactic =>
                         exfalso
-                        have hsz2 : (ar[src + 2]'har_src2).toNat ≤ 1 := by first | omega | bv_omega
+                        have hsz2 : (ar[src + 2]'har_src2).toNat ≤ 1 := by first | omega | bv_alg
                         have h3' : 3 ≤ (ar[src + 2]'har_src2).toNat := by
                           simpa [List.getElem?_eq_getElem har_src2] using hsz3
                         omega
                     · ftactic =>
                         exfalso
                         have hgt : h.arena_len.toNat <
-                            src + 3 + (ar[src + 2]'har_src2).toNat := by first | omega | bv_omega
+                            src + 3 + (ar[src + 2]'har_src2).toNat := by first | omega | bv_alg
                         have hle' : src + 3 + (ar[src + 2]'har_src2).toNat ≤
                             h.arena_len.toNat := by
                           simpa [List.getElem?_eq_getElem har_src2] using hsz_lt_al
@@ -774,7 +775,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                     · ftactic =>
                         have hgarb_eq :
                             (ar[src]'har_src &&& 0x00080000#32) = 0#32 := by
-                          first | assumption | bv_omega
+                          first | assumption | bv_alg
                         have hgarb0 : arenaClauseGarb vs.arena src = false := by
                           unfold arenaClauseGarb arenaHdr
                           rw [← hdr_eq]
@@ -910,7 +911,7 @@ public theorem kissat_dense_collect_wp (Γ : Env)
                                   hJcp m1 ⟨ar1, h1, h2, h3, h4, h5, h6, h7,
                                     by framecalc using hm1⟩
             · ftactic =>
-                have hsrc_ge : h.arena_len.toNat ≤ src := by first | omega | bv_omega
+                have hsrc_ge : h.arena_len.toNat ≤ src := by first | omega | bv_alg
                 have hsrc_eq : src = h.arena_len.toNat := by omega
                 subst hsrc_eq
                 exact hJexit (h.arena_len.toNat, dst, fred, ni, nr, ar) mL

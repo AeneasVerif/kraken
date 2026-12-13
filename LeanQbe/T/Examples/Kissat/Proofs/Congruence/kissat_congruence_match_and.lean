@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.MatchHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc V2 WP Proof of `kissat_congruence_match_and`
@@ -147,11 +148,11 @@ private theorem ma_loop1_mark_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     rw [List.getElem?_eq_getElem (by omega), Option.getD_some]; exact hl0_raw
   have hstep := mh_andMatch_loop1_mark_inv hlml1 hcv_le (by omega) hl_lt
     (by rw [List.getElem?_eq_getElem (by omega), Option.getD_some]) hl0 hcnt1 hdom1 hnz1 htmp1
-  refine ⟨by bv_omega, by bv_omega, by bv_omega, lm1.set vs.tmp_lits[k.toNat].toNat 1#8,
+  refine ⟨by bv_alg, by bv_alg, by bv_alg, lm1.set vs.tmp_lits[k.toNat].toNat 1#8,
     by simp [hlml1], hstep.1, ?_, ?_, ?_, hm'⟩
-  · intro x hx; obtain ⟨p, hp, hpx⟩ := hstep.2.1 x hx; exact ⟨p, by bv_omega, hpx⟩
-  · intro p hp; exact hstep.2.2.1 p (by bv_omega)
-  · rw [hstep.2.2.2]; bv_omega
+  · intro x hx; obtain ⟨p, hp, hpx⟩ := hstep.2.1 x hx; exact ⟨p, by bv_alg, hpx⟩
+  · intro p hp; exact hstep.2.2.1 p (by bv_alg)
+  · rw [hstep.2.2.2]; bv_alg
 
 private theorem ma_loop1_nomark_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {ua marked k : BitVec 32} {R : Mem 64 → Prop} {lm1 : List (BitVec 8)} {m' : Mem 64}
@@ -168,8 +169,8 @@ private theorem ma_loop1_nomark_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
       lm1[(vs.tmp_lits[p]?.getD 0#32).toNat]?.getD 0#8 = 1#8)
     (hmr_le : marked.toNat ≤ k.toNat) (hm' : maHeap h hp vs vs.repr lm1 R m') :
     marked.toNat ≤ k.toNat + 1 ∧ maLoop1Inv h hp vs ua R (marked, k + 1#32, ()) m' := by
-  refine ⟨by omega, by bv_omega, by bv_omega, lm1, hlml1, hdom1, ?_, ?_, hcnt1, hm'⟩
-  · intro x hx; obtain ⟨p, hp, hpx⟩ := hnz1 x hx; exact ⟨p, by bv_omega, hpx⟩
+  refine ⟨by omega, by bv_alg, by bv_alg, lm1, hlml1, hdom1, ?_, ?_, hcnt1, hm'⟩
+  · intro x hx; obtain ⟨p, hp, hpx⟩ := hnz1 x hx; exact ⟨p, by bv_alg, hpx⟩
   · intro p hp
     by_cases hpk : p = k.toNat
     · subst p
@@ -182,7 +183,7 @@ private theorem ma_loop1_nomark_step {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
         rw [List.getElem?_eq_getElem hk_tl, Option.getD_some,
           List.getElem?_eq_getElem hlm_lt, Option.getD_some]
         exact h1
-    · exact htmp1 p (by bv_omega)
+    · exact htmp1 p (by bv_alg)
 
 private noncomputable abbrev maRawTrueExpr {V : Ty → Type} {L : List Ty → Type}
     (scr_p tmp_p : V i64) (ent ua ea_bv : V i32) : Expr V L [.bool] :=
@@ -279,11 +280,11 @@ private theorem ma_raw_true_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 sym =>
                   fsteps_nogrp
                   · ftactic => exact hfail mc hm0
-                  · ftactic => have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                  · ftactic => have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                                rw [hj1]; omega
                   · ftactic =>
-                      have hj_lt : j.toNat < ua.toNat := by bv_omega
-                      have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                      have hj_lt : j.toNat < ua.toNat := by bv_alg
+                      have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                       refine ⟨by rw [hj1]; omega, fun idx hidx => ?_, rfl⟩
                       rw [hj1] at hidx
                       by_cases he : idx = j.toNat
@@ -300,7 +301,7 @@ private theorem ma_raw_true_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         exact hc
                       · exact hmatch idx (by omega)
                   · ftactic =>
-                      have hj_eq : j.toNat = ua.toNat := by bv_omega
+                      have hj_eq : j.toNat = ua.toNat := by bv_alg
                       rw [hj_eq] at hmatch
                       have hua_scr : ent.toNat + 2 + ua.toNat ≤ scr0.length := by omega
                       have hpost := mh_andMatch_raw_post hcv_bd heff_ge2 heff_le
@@ -319,7 +320,7 @@ private theorem ma_raw_true_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               rw [← hscr_eq (ent.toNat + 2 + ua.toNat) (by omega), h1,
                 List.getElem?_eq_getElem (by omega)]
               exact congrArg some (BitVec.eq_of_toNat_eq (by rw [hc]; rfl))
-          · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_omega)⟩
+          · ftactic => exact ⟨rfl, fun hlt => absurd hlt (by rw [← hea_eq]; bv_alg)⟩
 
 private noncomputable abbrev maLoop2Expr {V : Ty → Type} {L : List Ty → Type}
     (scr_p repr_p vals_p lm_p : V i64) (ent ea_bv : V i32)
@@ -442,7 +443,7 @@ private theorem ma_loop2_wp {Γ : Env}
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hj_lt : j.toNat < congGateArity mword := by bv_omega
+              have hj_lt : j.toNat < congGateArity mword := by bv_alg
               obtain ⟨gl, hgl_eq, hgl_cv⟩ := hrhs j.toNat hj_lt
               have hgl_buf : vs.scratch_buf[ent.toNat + j.toNat + 2]'(by omega) = gl := by
                 have hs := hscr_eq (ent.toNat + 2 + j.toNat) (by omega)
@@ -481,7 +482,7 @@ private theorem ma_loop2_wp {Γ : Env}
                           rw [Blocks.get_here]
                           sym =>
                             fsteps_nogrp
-                            · ftactic => bv_omega
+                            · ftactic => bv_alg
                             · ftactic => exact hinv_nxt
                         · intro Jm2 hJm2
                           sym =>
@@ -528,12 +529,13 @@ private theorem ma_loop2_wp {Γ : Env}
                                           (fun k hk => (htmp2 k hk).2) h2_rev
                                         have hcl := mh_andMatch_closed_step hgl_eq heq_gl hclosed2
                                           kr hkr_ua hkr_eq
-                                        refine ⟨by bv_omega, by bv_omega, by bv_omega, repr_f,
+                                        have _ := hst.2.2.2.1
+                                        refine ⟨by bv_alg, by bv_alg, by bv_alg, repr_f,
                                           lm2.set r.toNat 2#8, hrl_f.trans hrl2, by simp [hlml2],
-                                          hrepr_f, by rw [← hst.2.2.2.1]; bv_omega, hst.2.1,
+                                          hrepr_f, by rw [← hst.2.2.2.1]; bv_alg, hst.2.1,
                                           hst.2.2.1,
                                           (fun k hk => ⟨(htmp2 k hk).1, hst.2.2.2.2.1 k hk⟩),
-                                          fun idx hi => hcl idx (by bv_omega), hst.2.2.2.2.2,
+                                          fun idx hi => hcl idx (by bv_alg), hst.2.2.2.2.2,
                                           by dsimp only [maHeap]; framecalc⟩
                                     · ftactic =>
                                         have hne0 : lm2[r.toNat]'(by omega) ≠ 0#8 := by
@@ -547,9 +549,9 @@ private theorem ma_loop2_wp {Γ : Env}
                                             Option.getD_some])
                                         have hcl := mh_andMatch_closed_step hgl_eq heq_gl hclosed2
                                           kr hkr_ua hkr_eq
-                                        exact ⟨hcnt_le, hcnt_le, by bv_omega, repr_f, lm2,
+                                        exact ⟨hcnt_le, hcnt_le, by bv_alg, repr_f, lm2,
                                           hrl_f.trans hrl2, hlml2, hrepr_f, hcnt_m, hdom2, hnz2,
-                                          htmp2, fun idx hi => hcl idx (by bv_omega), h2_rev, hmc_f⟩
+                                          htmp2, fun idx hi => hcl idx (by bv_alg), h2_rev, hmc_f⟩
                             · ftactic =>
                                 have hne0 : vs.values[r.toNat]'(by omega) ≠ 0#8 := by
                                   intro h0
@@ -566,11 +568,11 @@ private theorem ma_loop2_wp {Γ : Env}
                                     rw [hnslt] at hslt; cases hslt
                                 have hcl := mh_andMatch_closed_true_step hvals hr_lt hv1 hgl_eq
                                   heq_gl hclosed2
-                                exact ⟨hcnt_le, hcnt_le, by bv_omega, repr_f, lm2,
+                                exact ⟨hcnt_le, hcnt_le, by bv_alg, repr_f, lm2,
                                   hrl_f.trans hrl2, hlml2, hrepr_f, hcnt_m, hdom2, hnz2, htmp2,
-                                  fun idx hi => hcl idx (by bv_omega), h2_rev, hmc_f⟩
+                                  fun idx hi => hcl idx (by bv_alg), h2_rev, hmc_f⟩
           · ftactic =>
-              have hj_eq : j.toNat = congGateArity mword := by bv_omega
+              have hj_eq : j.toNat = congGateArity mword := by bv_alg
               rw [hj_eq] at hclosed2
               exact ⟨repr2, lm2, hrl2, hlml2, hrepr2, hnz2,
                 fun _ => ⟨hcnt_m, hclosed2, h2_rev, htmp2⟩, hmc⟩
@@ -724,9 +726,9 @@ private theorem ma_loop1_wp {Γ : Env}
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hk_lt : k.toNat < ua.toNat := by bv_omega
+                have hk_lt : k.toNat < ua.toNat := by bv_alg
                 have hoob : 2 * h.cur_vars.toNat ≤ vs.tmp_lits[k.toNat].toNat := by
-                  bv_omega
+                  bv_alg
                 refine wp_loop_inv (ts := [i32])
                   (fun (c, ()) mc => c.toNat ≤ k.toNat ∧ ∃ lmc : List (BitVec 8),
                     lmc.length = 2 * h.max_vars.toNat ∧
@@ -751,7 +753,7 @@ private theorem ma_loop1_wp {Γ : Env}
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hc_lt : c.toNat < k.toNat := by bv_omega
+                          have hc_lt : c.toNat < k.toNat := by bv_alg
                           have hval_lt : (vs.tmp_lits[c.toNat]' (by omega)).toNat <
                               2 * h.cur_vars.toNat := by
                             have q := hltc c.toNat (Nat.le_refl _) hc_lt
@@ -759,12 +761,12 @@ private theorem ma_loop1_wp {Γ : Env}
                               Option.getD_some] at q
                           sym =>
                             fsteps_nogrp
-                            · ftactic => bv_omega
+                            · ftactic => bv_alg
                             · ftactic =>
-                                refine ⟨by bv_omega,
+                                refine ⟨by bv_alg,
                                   lmc.set vs.tmp_lits[c.toNat].toNat 0#8,
                                   by simp [hlmlc], fun y hy => ?_,
-                                  fun p hp1 hp2 => hltc p (by bv_omega) hp2, ?_⟩
+                                  fun p hp1 hp2 => hltc p (by bv_alg) hp2, ?_⟩
                                 · have hc_tl : c.toNat < vs.tmp_lits.length := by omega
                                   have hy' : (lmc.set (vs.tmp_lits[c.toNat]?.getD
                                       0#32).toNat 0#8)[y]?.getD 0#8 ≠ 0#8 := by
@@ -778,10 +780,10 @@ private theorem ma_loop1_wp {Γ : Env}
                                       exact ⟨q, hq1, hq2, hqz, by omega⟩) hy'
                                   have hlt_p := hltc p (by omega) hp2
                                   rw [hpy] at hlt_p
-                                  exact ⟨p, by bv_omega, hp2, hpy, hlt_p⟩
+                                  exact ⟨p, by bv_alg, hp2, hpy, hlt_p⟩
                                 · framecalc
                       · ftactic =>
-                          have hc_eq : c.toNat = k.toNat := by bv_omega
+                          have hc_eq : c.toNat = k.toNat := by bv_alg
                           rw [hc_eq] at hnzc
                           have hclr := mh_congLitMarksClear_of_clear (mv :=
                             h.max_vars.toNat) fun y hy => by
@@ -789,9 +791,9 @@ private theorem ma_loop1_wp {Γ : Env}
                             exact ⟨p, hp1, hp2, by omega⟩
                           exact hfail vs.repr lmc mc hrl hlmlc hclr hrepr hmc)
             · ftactic =>
-                have hk_lt : k.toNat < ua.toNat := by bv_omega
+                have hk_lt : k.toNat < ua.toNat := by bv_alg
                 have hl_lt : vs.tmp_lits[k.toNat].toNat < 2 * h.cur_vars.toNat := by
-                  bv_omega
+                  bv_alg
                 refine wp_join_group (ts := [i32])
                   (fun (mk_out, ()) m' => mk_out.toNat ≤ k.toNat + 1 ∧
                     maLoop1Inv h hp vs ua R (mk_out, k + 1#32, ()) m') ?_ ?_
@@ -799,14 +801,14 @@ private theorem ma_loop1_wp {Γ : Env}
                   rw [Blocks.get_here]
                   sym =>
                     fsteps_nogrp
-                    · ftactic => bv_omega
+                    · ftactic => bv_alg
                     · ftactic => exact hinv_nxt
                 · intro Jm hJm
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
                         have hl0_raw : lm1[vs.tmp_lits[k.toNat].toNat]'(by omega) =
-                            0#8 := by bv_omega
+                            0#8 := by bv_alg
                         exact ma_loop1_mark_step hcv_le hk_lt hua_le hlml1 (by omega)
                           hl_lt hl0_raw hcnt1 hdom1 hnz1 htmp1 hmr_le
                           (by dsimp only [maHeap]; framecalc)
@@ -816,7 +818,7 @@ private theorem ma_loop1_wp {Γ : Env}
                         exact ma_loop1_nomark_step hcv_le hk_lt hua_le hlml1 (by omega)
                           hl_lt hne0 hcnt1 hdom1 hnz1 htmp1 hmr_le hml
             · ftactic =>
-                have hk_eq : k.toNat = ua.toNat := by bv_omega
+                have hk_eq : k.toNat = ua.toNat := by bv_alg
                 rw [hk_eq] at hmr_le hnz1 htmp1
                 refine wp_join_group (ts := [.bool, i32, i32])
                   (maLoop2Post F_cur h hp vs scr0 ent ua marked mword R) ?_ ?_
@@ -848,7 +850,7 @@ private theorem ma_loop1_wp {Γ : Env}
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
-                              have hkc_lt : kc.toNat < ua.toNat := by bv_omega
+                              have hkc_lt : kc.toNat < ua.toNat := by bv_alg
                               have hval_lt : (vs.tmp_lits[kc.toNat]' (by omega)).toNat <
                                   2 * h.cur_vars.toNat := by
                                 have q := (htmp1 kc.toNat hkc_lt).1
@@ -856,9 +858,9 @@ private theorem ma_loop1_wp {Γ : Env}
                                   Option.getD_some] at q
                               sym =>
                                 fsteps_nogrp
-                                · ftactic => bv_omega
+                                · ftactic => bv_alg
                                 · ftactic =>
-                                    refine ⟨by bv_omega,
+                                    refine ⟨by bv_alg,
                                       lm3.set vs.tmp_lits[kc.toNat].toNat 0#8,
                                       by simp [hlml3], fun y hy => ?_, ?_⟩
                                     · have hkc_tl : kc.toNat < vs.tmp_lits.length :=
@@ -874,11 +876,11 @@ private theorem ma_loop1_wp {Γ : Env}
                                           (fun z hz => by
                                             obtain ⟨q, hq1, hq2, hqz, hzl⟩ := hnz3 z hz
                                             exact ⟨q, hq1, hq2, hqz, by omega⟩) hy'
-                                      exact ⟨p, by bv_omega, hp2, hpy,
+                                      exact ⟨p, by bv_alg, hp2, hpy,
                                         (htmp1 p hp2).1 |> fun hlt => hpy ▸ hlt⟩
                                     · framecalc
                           · ftactic =>
-                              have hkc_eq : kc.toNat = ua.toNat := by bv_omega
+                              have hkc_eq : kc.toNat = ua.toNat := by bv_alg
                               rw [hkc_eq] at hnz3
                               have hclr3 := mh_congLitMarksClear_of_clear (mv :=
                                 h.max_vars.toNat) fun y hy => by
@@ -961,21 +963,21 @@ public theorem kissat_congruence_match_and_wp (Γ : Env)
         have hng : (mword &&& congGarbFlag) = 0#32 := by
           unfold congGarbFlag
           rw [hmword_buf] at hc
-          bv_omega
+          bv_alg
         obtain ⟨heff_ge2, hand⟩ := hand_ng hng
         have har_ge2 : 2 ≤ congGateArity mword := Nat.le_trans heff_ge2 heff_le
         refine wp_join_group (ts := [i32])
           (fun (ea_bv, ()) m => ea_bv.toNat = congGateArity mword ∧ m = m0) ?_ ?_
         · rintro _ ⟨ea_bv, ⟨⟩⟩ mj ⟨hea_eq, rfl⟩
-          have hua_ge2 : 2 ≤ ua.toNat := by bv_omega
+          have hua_ge2 : 2 ≤ ua.toNat := by bv_alg
           have hua_le_max : ua.toNat ≤ congAndArityMax := by
-            unfold congAndArityMax; bv_omega
+            unfold congAndArityMax; bv_alg
           rw [Blocks.get_here]
           sym =>
             fsteps_nogrp
             · ftactic => exact hfail vs.repr vs.lit_mark mj hrl hlml hlm_clr hrepr hm0
             · ftactic =>
-                have hua_ar : ua.toNat ≤ congGateArity mword := by rw [← hea_eq]; bv_omega
+                have hua_ar : ua.toNat ≤ congGateArity mword := by rw [← hea_eq]; bv_alg
                 have hcv_bd : 2 * h.cur_vars.toNat < (0xFFFFFFFF#32).toNat := by
                   rw [show (0xFFFFFFFF#32).toNat = 4294967295 from rfl]; omega
                 exact ma_raw_true_wp hcv_bd hsl hg_le htl hcv_le hua_ge2 hua_le_max hua_le

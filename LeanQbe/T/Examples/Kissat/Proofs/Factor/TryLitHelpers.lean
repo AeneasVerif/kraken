@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Pure Helpers for `kissat_factor_try_literal` (`Proofs.Factor.TryLitHelpers`)
@@ -1200,11 +1201,6 @@ private theorem tryLit_bv32_clr_bvaq_garb (x : BitVec 32) :
   rw [BitVec.and_assoc,
     show (~~~0x02000000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl]
 
-private theorem tryLit_bv32_clr_bvaq_shrk (x : BitVec 32) :
-    ((x &&& ~~~0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
-  rw [BitVec.and_assoc,
-    show (~~~0x02000000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
-
 private theorem tryLit_arenaScanRefs_disjoint_range {ar : List (BitVec 32)} {alen : Nat} :
     ∀ {fuel pos r1 r2 : Nat},
       r1 ∈ arenaScanRefs ar alen pos fuel → r2 ∈ arenaScanRefs ar alen pos fuel →
@@ -1296,7 +1292,7 @@ public theorem tryLit_scan_ar_preserve {F0 : CNF Nat} {F_cur : List (List Nat)}
     by_cases hshrk : (vs.arena[r]?.getD 0#32 &&& 0x00800000#32) = 0#32
     · rcases ha0 with heq | hset_r
       · simp [heq, hshrk]
-      · simp only [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk, hshrk]
+      · simp only [hset_r, Option.getD_some, Lib.KissatBvKit.bv32_clr_bvaq_shrk, hshrk]
         simp
     · have hnext_vs :
           arenaNextOff vs.arena h.arena_len.toNat r =
@@ -1313,7 +1309,7 @@ public theorem tryLit_scan_ar_preserve {F0 : CNF Nat} {F_cur : List (List Nat)}
       rcases ha0 with heq | hset_r
       · simp only [heq, hshrk, ne_eq, not_false_eq_true, ↓reduceIte]
         exact hcongr_shrk
-      · simp only [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk, hshrk, ne_eq,
+      · simp only [hset_r, Option.getD_some, Lib.KissatBvKit.bv32_clr_bvaq_shrk, hshrk, ne_eq,
           not_false_eq_true, ↓reduceIte]
         exact hcongr_shrk
   have hrefs : arenaClauseRefs ar' h.arena_len.toNat = arenaClauseRefs vs.arena h.arena_len.toNat :=
@@ -1348,7 +1344,7 @@ public theorem tryLit_scan_ar_preserve {F0 : CNF Nat} {F_cur : List (List Nat)}
         unfold arenaHdr at hsh ⊢
         rcases hpt r (by omega) with heq | ⟨_, hset_r⟩
         · rwa [heq] at hsh
-        · rwa [hset_r, Option.getD_some, tryLit_bv32_clr_bvaq_shrk] at hsh
+        · rwa [hset_r, Option.getD_some, Lib.KissatBvKit.bv32_clr_bvaq_shrk] at hsh
       obtain ⟨t, ht1, ht2, hts⟩ := ha.shrk_term r hr hsh0
       have hp_eq : r + 3 + (vs.arena[r + 2]?.getD 0#32).toNat ≤ t := by
         unfold arenaClauseSize at ht1; exact ht1

@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Definition.Fa1Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_def_kitten_max_vars`
@@ -49,7 +50,7 @@ public theorem kissat_def_kitten_max_vars_wp (Γ : Env) :
     · ftactic =>
         have hge1 : ¬ cap < 16384#64 := by intro h; exact absurd h (by assumption)
         have hge512 : 524288#64 ≤ cap := by
-          change (524288#64).toNat ≤ cap.toNat; bv_omega
+          change (524288#64).toNat ≤ cap.toNat; bv_alg
         simp only [hge1, hge512, ↓reduceIte] at heq
         simpa [← heq] using hQ
     · ftactic =>

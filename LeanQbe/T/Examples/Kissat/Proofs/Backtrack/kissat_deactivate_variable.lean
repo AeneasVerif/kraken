@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_deactivate_variable`
@@ -24,6 +25,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backtrack
+
+open LeanQbe.T.Examples.Kissat.Proofs
 
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -81,11 +84,6 @@ private theorem cv_hl (h : FullHdr) (a : BitVec 64) :
 private theorem q4_assoc (h1 : FullHdr) (qsi qss qf ql : BitVec 64) :
     ((((h1.set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last ql) =
       ((((h1.set_q_search_idx qsi).set_q_search_stamp qss).set_q_first qf).set_q_last ql) := rfl
-
-private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat := by grind
-
-private theorem bv64_zext_mul4_div4 (v : BitVec 32) :
-    (BitVec.setWidth 64 v * 4#64).toNat / 4 = v.toNat := by grind
 
 private theorem bv64_zext_shl1_div1 (v : BitVec 32) :
     (BitVec.setWidth 64 v <<< (1 : Nat)).toNat / 1 = 2 * v.toNat := by grind
@@ -314,8 +312,8 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
             qf').set_q_last ql').set_heap_len hl') vals fl' qp' qn' qs hp' ps' sc ⋆ R) m' →
         Q () m') :
     Func.wp Γ kissat_deactivate_variable_body (p, v, flag, ()) m Q X := by
-  have hz32 := zext32_toNat v
-  have hv_m4 := bv64_zext_mul4_div4 v
+  have hz32 := Common.bv32_setWidth64_toNat v
+  have hv_m4 := Common.bv32_zext64_mul4_div4 v
   have hv_s1 := bv64_zext_shl1_div1 v
   unfold Func.wp kissat_deactivate_variable_body
   rw [deactivateMem_eq_stage1] at hm
@@ -405,7 +403,7 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                 have hn_le' : h2.heap_len.toNat ≤ h.cur_vars.toNat := by omega
                                 have hn_sub1_m4 := bv64_sub1_mul4_div4 hcv32 hn_pos' hn_le'
                                 have hn_sub1_lt : h2.heap_len.toNat - 1 < hp.length := by omega
-                                have hp_m4 := bv64_zext_mul4_div4 ps[v.toNat]
+                                have hp_m4 := Common.bv32_zext64_mul4_div4 ps[v.toNat]
                                 have hpslt := (ps[v.toNat]).isLt
                                 have hp_lt' : ps[v.toNat].toNat < h2.heap_len.toNat := by omega
                                 obtain ⟨h3, hh3⟩ : ∃ h3 : FullHdr,
@@ -436,7 +434,7 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                         let last__ :=
                                           hp[((h2.heap_len - 1#64) * 4#64).toNat / 4]
                                         have hlast_lt : last__.toNat < h.cur_vars.toNat := by grind
-                                        have hlast_m4 := bv64_zext_mul4_div4 last__
+                                        have hlast_m4 := Common.bv32_zext64_mul4_div4 last__
                                         have hlast_lt_ps : last__.toNat <
                                             (ps.set v.toNat 0xFFFFFFFF#32).length := by
                                           simp; omega
@@ -593,7 +591,8 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                                 have hl32 := (qn[v.toNat]).isLt
                                                 have hcv3 := hs3_cv
                                                 simp; omega
-                                              have hnv_m4 := bv64_zext_mul4_div4 qn[v.toNat]
+                                              have hnv_m4 := Common.bv32_zext64_mul4_div4
+                                                qn[v.toNat]
                                               sym =>
                                                 fsteps_nogrp
                                                 ftactic =>
@@ -626,7 +625,7 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                           have hl32 := (qp[v.toNat]).isLt
                                           have hcv2 := hs2_cv
                                           simp; omega
-                                        have hpv_m4 := bv64_zext_mul4_div4 qp[v.toNat]
+                                        have hpv_m4 := Common.bv32_zext64_mul4_div4 qp[v.toNat]
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
@@ -667,7 +666,7 @@ public theorem kissat_deactivate_variable_wp_gen (Γ : Env)
                                         · ftactic =>
                                             have hsrch_idx : srch.toNat < qs.length := by
                                               have := srch.isLt; omega
-                                            have hsrch_m4 := bv64_zext_mul4_div4 srch
+                                            have hsrch_m4 := Common.bv32_zext64_mul4_div4 srch
                                             sym =>
                                               fsteps_nogrp
                                               ftactic =>

@@ -29,6 +29,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateTag2
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation WP Proof (`Proofs.Congruence.kissat_congruence_eval_gate`)
@@ -66,10 +67,7 @@ private theorem ev_carve_scr_tl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
       array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m := by
-  have hm' := ev_carve_heap (sub := [.scratch_buf, .tmp_lits]) (by decide) (by decide) hm
-  dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm'
-  rw [Std.ExtHashMap.sep_emp] at hm'
-  framecalc using hm'
+  sep_perm [EvHeap] using hm
 
 private theorem ev_pack_set_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {tmp' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -77,28 +75,7 @@ private theorem ev_pack_set_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       array (t := i32) h.tmp_lits tmp' ⋆
       (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m) :
     EvHeap h hp (vs.set .tmp_lits tmp') R m := by
-  have hsub := ev_overlay_heap (sub := [.scratch_buf, .tmp_lits]) (by decide) (by decide)
-    (rfl : h.CfgEq h) (vs' := vs.set .tmp_lits tmp') (by
-      dsimp only [ArrSet.cons, ArrSet.nil, arrAtom]
-      rw [Std.ExtHashMap.sep_emp]
-      have hsc : (vs.set .tmp_lits tmp') .scratch_buf = vs.scratch_buf :=
-        ArrVals.get_set_ne (a := .tmp_lits) (b := .scratch_buf) vs (by decide) tmp'
-      have htl : (vs.set .tmp_lits tmp') .tmp_lits = tmp' := ArrVals.get_set_self vs _ _
-      change (Eq (h.At hp) ⋆
-        (array (t := i32) h.scratch_buf ((vs.set .tmp_lits tmp') .scratch_buf) ⋆
-          array (t := i32) h.tmp_lits ((vs.set .tmp_lits tmp') .tmp_lits)) ⋆
-        (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m
-      rw [hsc, htl]
-      framecalc using hm)
-  have hov : cgOverlay [.scratch_buf, .tmp_lits] (vs.set .tmp_lits tmp') vs =
-      vs.set .tmp_lits tmp' := by
-    apply ArrVals.ext; intro a
-    by_cases hmem : a ∈ ([.scratch_buf, .tmp_lits] : List ArrayFieldTag)
-    · exact cgOverlay_mem hmem
-    · rw [cgOverlay_not_mem hmem]
-      have hne : a ≠ .tmp_lits := fun heq => hmem (heq ▸ List.mem_cons_of_mem _ (by simp))
-      exact (ArrVals.get_set_ne (a := .tmp_lits) (b := a) vs hne tmp').symm
-  rwa [hov] at hsub
+  sep_perm [EvHeap] using hm
 
 private theorem ev_pack_set_scr_tl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {scr' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -106,28 +83,7 @@ private theorem ev_pack_set_scr_tl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
       array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m) :
     EvHeap h hp (vs.set .scratch_buf scr') R m := by
-  have hsub := ev_overlay_heap (sub := [.scratch_buf, .tmp_lits]) (by decide) (by decide)
-    (rfl : h.CfgEq h) (vs' := vs.set .scratch_buf scr') (by
-      dsimp only [ArrSet.cons, ArrSet.nil, arrAtom]
-      rw [Std.ExtHashMap.sep_emp]
-      have hsc : (vs.set .scratch_buf scr') .scratch_buf = scr' := ArrVals.get_set_self vs _ _
-      have htl : (vs.set .scratch_buf scr') .tmp_lits = vs.tmp_lits :=
-        ArrVals.get_set_ne (a := .scratch_buf) (b := .tmp_lits) vs (by decide) scr'
-      change (Eq (h.At hp) ⋆
-        (array (t := i32) h.scratch_buf ((vs.set .scratch_buf scr') .scratch_buf) ⋆
-          array (t := i32) h.tmp_lits ((vs.set .scratch_buf scr') .tmp_lits)) ⋆
-        (ArrSet h (congEvalGateArrs.filter (· ∉ [.scratch_buf, .tmp_lits])) vs ⋆ R)) m
-      rw [hsc, htl]
-      framecalc using hm)
-  have hov : cgOverlay [.scratch_buf, .tmp_lits] (vs.set .scratch_buf scr') vs =
-      vs.set .scratch_buf scr' := by
-    apply ArrVals.ext; intro a
-    by_cases hmem : a ∈ ([.scratch_buf, .tmp_lits] : List ArrayFieldTag)
-    · exact cgOverlay_mem hmem
-    · rw [cgOverlay_not_mem hmem]
-      have hne : a ≠ .scratch_buf := fun heq => hmem (heq ▸ List.mem_cons_self ..)
-      exact (ArrVals.get_set_ne (a := .scratch_buf) (b := a) vs hne scr').symm
-  rwa [hov] at hsub
+  sep_perm [EvHeap] using hm
 
 private theorem ev_scr_buf_congr {h0 h1 : FullHdr} (hc : h0.CfgEq h1) :
     h1.scratch_buf = h0.scratch_buf := congrArg FullHdrCfg.scratch_buf hc
@@ -138,30 +94,7 @@ private theorem ev_tmp_congr {h0 h1 : FullHdr} (hc : h0.CfgEq h1) :
 private theorem ev_tag_arity_lo (gtype eff_a : BitVec 32) :
     (((gtype.setWidth 64 <<< (32 : BitVec 64)) ||| eff_a.setWidth 64) &&&
       0xFFFFFFFF#64).toNat = eff_a.toNat := by
-  have heq : ((gtype.setWidth 64 <<< (32 : BitVec 64)) ||| eff_a.setWidth 64) &&&
-      0xFFFFFFFF#64 = eff_a.setWidth 64 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_setWidth]
-    have hshift : (gtype.setWidth 64 <<< (32 : BitVec 64)).getLsbD i =
-        (decide (32 ≤ i) && (gtype.setWidth 64).getLsbD (i - 32)) := by
-      change (gtype.setWidth 64 <<< (32 : Nat)).getLsbD i = _
-      rw [BitVec.getLsbD_shiftLeft]
-      by_cases h32 : i < 32 <;> simp [hi, h32, show (32 ≤ i) ↔ ¬ i < 32 by omega]
-    rw [hshift]
-    by_cases h32 : i < 32
-    · have hmask : (0xFFFFFFFF#64 : BitVec 64).getLsbD i = true := by
-        rw [show (0xFFFFFFFF#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl,
-          BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]; simp [hi, h32]
-      simp [h32, hmask, show ¬ 32 ≤ i by omega]
-    · have hmask : (0xFFFFFFFF#64 : BitVec 64).getLsbD i = false := by
-        rw [show (0xFFFFFFFF#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 32 - 1) from rfl,
-          BitVec.getLsbD_ofNat, Nat.testBit_two_pow_sub_one]; simp [hi, h32]
-      have heff : eff_a.getLsbD i = false := by
-        rw [← BitVec.testBit_toNat]
-        exact Nat.testBit_lt_two_pow
-          (Nat.lt_of_lt_of_le eff_a.isLt (Nat.pow_le_pow_right (by decide) (by omega)))
-      simp [hmask, heff]
-  rw [heq]; bv_omega
+  open LeanQbe.T.C0Grind in c0_bv_pack
 
 private theorem ev_hash_gate_ok_self {maxA : Nat} {F_cur : List (List Nat)} {cv : Nat}
     {gtype htag harity lhs : BitVec 32} {tmp : List (BitVec 32)}
@@ -551,11 +484,11 @@ private theorem ev_raw_ext_tag0_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hj_lt : j.toNat < eff_a.toNat := by simpa using hc
-              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
               rw [show (j + 1 : BitVec 32).toNat = j.toNat + 1 from hj1]; omega
           · ftactic =>
               have hj_lt : j.toNat < eff_a.toNat := by simpa using hc
-              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+              have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
               rename_i m_new _pk hpk_eq _ hm_new
               rw [hpk_eq] at hm_new
               refine ⟨by rw [show (j + 1 : BitVec 32).toNat = j.toNat + 1 from hj1]; omega,
@@ -913,9 +846,9 @@ private theorem ev_raw_ext_tag2_wp (Γ : Env)
                       dsimp only [ArrSet.cons, ArrSet.nil, arrAtom] at hm_ts
                       rw [Std.ExtHashMap.sep_emp] at hm_ts
                       have hg0_lt : g.toNat < vsi.scratch_buf.length := by omega
-                      have hg2_lt : (g + 2#64).toNat < vsi.scratch_buf.length := by bv_omega
-                      have hg3_lt : (g + 3#64).toNat < vsi.scratch_buf.length := by bv_omega
-                      have hg4_lt : (g + 4#64).toNat < vsi.scratch_buf.length := by bv_omega
+                      have hg2_lt : (g + 2#64).toNat < vsi.scratch_buf.length := by bv_alg
+                      have hg3_lt : (g + 3#64).toNat < vsi.scratch_buf.length := by bv_alg
+                      have hg4_lt : (g + 4#64).toNat < vsi.scratch_buf.length := by bv_alg
                       sym =>
                         fsteps_nogrp
                         ftactic =>
@@ -1086,7 +1019,7 @@ private theorem ev_ht_remove_garb_call_wp (Γ : Env)
     fun vs1 m1 _ hpre1 hok1 hm1 => ?_
   have hsl1 : vs1.scratch_buf.length = h0.scratch_cap.toNat :=
     hok1.1.arr_lens .scratch_buf (by decide)
-  have hidx_lt : (g + 1#64).toNat < vs1.scratch_buf.length := by bv_omega
+  have hidx_lt : (g + 1#64).toNat < vs1.scratch_buf.length := by bv_alg
   have hm_sc := ev_carve_single_heap (a := .scratch_buf) (by decide) hm1
   change (Eq (h0.At hp) ⋆ array (t := i32) h0.scratch_buf vs1.scratch_buf ⋆
     (ArrSet h0 (congEvalGateArrs.filter (· ≠ .scratch_buf)) vs1 ⋆ R)) m1 at hm_sc
@@ -1094,7 +1027,7 @@ private theorem ev_ht_remove_garb_call_wp (Γ : Env)
     fsteps_nogrp
     ftactic =>
       rename_i m_new _ _ _ hm_new
-      have hidx_eq : (g + 1#64).toNat = g.toNat + 1 := by bv_omega
+      have hidx_eq : (g + 1#64).toNat = g.toNat + 1 := by bv_alg
       have hmw1 : vs1.scratch_buf[g.toNat + 1]? = some mword := by
         rw [hpre1 (g.toNat + 1) (by omega)]; exact hmw
       let scr' := vs1.scratch_buf.set (g.toNat + 1) (mword ||| 67108864#32)
@@ -1177,13 +1110,13 @@ private theorem ev_scan_loop_wp (Γ : Env)
         fsteps_nogrp
         · ftactic =>
             have hk_lt : k.toNat < eff_a.toNat := by simpa using hc
-            have hk_z : (k.setWidth 64).toNat < vsi.tmp_lits.length := by bv_omega
+            have hk_z : (k.setWidth 64).toNat < vsi.tmp_lits.length := by bv_alg
             have hl_lt : (vsi.tmp_lits[k.toNat]'(by omega)).toNat < 2 * h0.cur_vars.toNat := by
               have h := htmp_lt k.toNat hk_lt
               rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at h
             have hl_z : ((vsi.tmp_lits[k.toNat]'(by omega)).setWidth 64).toNat <
-                vsi.values.length := by bv_omega
-            have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
+                vsi.values.length := by bv_alg
+            have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_alg
             sym =>
               fsteps_nogrp
               · ftactic => rfl
@@ -1236,8 +1169,8 @@ private theorem ev_scan_mode_wp (Γ : Env)
         fsteps_nogrp
         · ftactic => rfl
         · ftactic => rfl
-        · ftactic => bv_omega
-        · ftactic => exact ⟨by bv_omega, rfl⟩
+        · ftactic => bv_alg
+        · ftactic => exact ⟨by bv_alg, rfl⟩
         · ftactic => rfl)
 
 private noncomputable abbrev evNormalDispatchExpr {V : Ty → Type} {L : List Ty → Type}
@@ -1559,7 +1492,7 @@ private theorem ev_copy_tmp_loop_wp (Γ : Env)
                     · exfalso; have heq : j.toNat = eff_n := by omega
                       have hs := hsent_n (by omega)
                       rw [hsc_val, heq, hs, Option.getD_some] at hc; exact hc rfl
-                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
                   rw [show (j + 1 : BitVec 32).toNat = j.toNat + 1 from hj1]; omega
               · ftactic =>
                   have hj_lt : j.toNat < eff_n := by
@@ -1568,7 +1501,7 @@ private theorem ev_copy_tmp_loop_wp (Γ : Env)
                     · exfalso; have heq : j.toNat = eff_n := by omega
                       have hs := hsent_n (by omega)
                       rw [hsc_val, heq, hs, Option.getD_some] at hc; exact hc rfl
-                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_omega
+                  have hj1 : (j + 1#32).toNat = j.toNat + 1 := by bv_alg
                   rename_i m_new _pk hpk_eq _ hm_new
                   rw [hpk_eq] at hm_new
                   obtain ⟨r, hr, _, hr_lt⟩ := hrhs_n j.toNat hj_lt
@@ -1835,7 +1768,7 @@ private theorem ev_normal_mode_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hl_v : (raw_lhs.setWidth 64).toNat < vsi.values.length := by bv_omega
+        have hl_v : (raw_lhs.setWidth 64).toNat < vsi.values.length := by bv_alg
         have hm_vl := ev_carve_single_heap (a := .values) (by decide) hme
         change (Eq (h0.At hp) ⋆ array (t := i8) h0.values vsi.values ⋆
           (ArrSet h0 (congEvalGateArrs.filter (· ≠ .values)) vsi ⋆ R)) me at hm_vl
@@ -1881,7 +1814,7 @@ public theorem kissat_congruence_eval_gate_wp (Γ : Env)
     heff0_le, hcol0, hsent0, hrhs0, hsem0⟩ := hgat0
   have hgn_bd2 : g.toNat + 2 ≤ g_len := by omega
   have hg0_arr : g.toNat < vs0.scratch_buf.length := by omega
-  have hg1_arr : (g + 1#64).toNat < vs0.scratch_buf.length := by bv_omega
+  have hg1_arr : (g + 1#64).toNat < vs0.scratch_buf.length := by bv_alg
   have hst_g0 : vs0.scratch_buf[g.toNat]'hg0_arr = raw_lhs := by
     have h := (hpref0 g.toNat hg_lt).trans hg0
     rw [List.getElem?_eq_getElem hg0_arr] at h; exact Option.some.inj h

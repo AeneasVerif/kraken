@@ -9,6 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Pure `FullMem`-Free Kitten Workspace Helpers (`Proofs.Kitten.Basic`)
@@ -21,6 +23,8 @@ Helper lemmas connecting `Spec.Internal.InitWorkspaceHdrOk`, `Spec.Kitten.Kitten
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -116,10 +120,6 @@ public theorem kittenHdrOk_with_fuel {h : FullHdr} {hp : BitVec 64} {avail maxV 
     tmp_len_le := hk.tmp_len_le
     min_clr_len_le := hk.min_clr_len_le }
 
-private theorem bv64_add_ofNat_eq (p : BitVec 64) (a b : Nat) :
-    p + BitVec.ofNat 64 a + BitVec.ofNat 64 b = p + BitVec.ofNat 64 (a + b) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 private theorem bv64_add_ofNat_toNat {p : BitVec 64} {k : Nat} (hk : p.toNat + k < 2 ^ 64) :
     (p + BitVec.ofNat 64 k).toNat = p.toNat + k := by
   rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -145,19 +145,19 @@ private theorem kittenHdrOk_bounds {h : FullHdr} {hp : BitVec 64} {avail maxV : 
     have hp0 := (congrArg FullHdr.glue_used hk.ptrs_eq).symm
     dsimp only [initPtrsUpd] at hp0
     rw [h1152] at hp0
-    simp only [bv64_add_ofNat_eq] at hp0
+    simp only [Lib.KissatBvKit.bv64_add_ofNat_eq] at hp0
     rw [hp0]; congr 2; unfold fullFixedBytes; omega
   have har : h.arena = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat) := by
     have hp0 := (congrArg FullHdr.arena hk.ptrs_eq).symm
     dsimp only [initPtrsUpd] at hp0
     rw [h1152, h256, h64] at hp0
-    simp only [bv64_add_ofNat_eq] at hp0
+    simp only [Lib.KissatBvKit.bv64_add_ofNat_eq] at hp0
     rw [hp0]; congr 2; unfold fullFixedBytes; omega
   have hscr : h.scratch_buf = hp + BitVec.ofNat 64 (fullFixedBytes h.max_vars.toNat +
       4 * h.arena_cap.toNat + 4 * h.wcap.toNat + 12 * h.delayed_cap.toNat +
       4 * h.red_cap.toNat + 4 * h.extend_cap.toNat) := by
     rw [hk.scratch_buf_eq, hk.extend_stk_eq, hk.red_refs_eq, hk.delayed_eq, hk.watch_stk_eq, har]
-    simp only [bv64_add_ofNat_eq]
+    simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]
   have hsz := hk.hsize
   have hfit := hk.hp_fit
   have hffb_ge : 1472 + u32FullBytes h.max_vars.toNat ≤ fullFixedBytes h.max_vars.toNat := by
@@ -271,11 +271,11 @@ public theorem kittenWorkMem_to_region {h : FullHdr} {hp : BitVec 64} {avail max
   have hm_gu1 := sep_mono hgu_reg hm_gu0
   have hm_scr0 : (array (t := i32) h.scratch_buf scr ⋆ (region (hp + 1152#64) d1 ⋆
       region h.glue_used 256 ⋆ region (h.glue_used + 256#64) d2 ⋆
-      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := sep_cast hm_gu1 (by ac_rfl)
+      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := sep_cast hm_gu1 (by fperm)
   have hm_scr1 := sep_mono hscr_reg hm_scr0
   have hm_ord : ((region (hp + 1152#64) d1 ⋆ (region h.glue_used 256 ⋆
       (region (h.glue_used + 256#64) d2 ⋆ (region h.scratch_buf d3 ⋆
-        region (h.scratch_buf + BitVec.ofNat 64 d3) d4)))) ⋆ R) m := sep_cast hm_scr1 (by ac_rfl)
+        region (h.scratch_buf + BitVec.ofNat 64 d3) d4)))) ⋆ R) m := sep_cast hm_scr1 (by fperm)
   have hr4 : (region h.scratch_buf d3 ⋆ region (h.scratch_buf + BitVec.ofNat 64 d3) d4) =
       region h.scratch_buf (d3 + d4) := (region_split (by omega)).symm
   have hr3 : (region (h.glue_used + 256#64) d2 ⋆ region h.scratch_buf (d3 + d4)) =

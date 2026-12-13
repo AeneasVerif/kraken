@@ -432,14 +432,14 @@ private theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 have hm4' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepClassesArrs vs4 ⋆ R) m4 := by
                   rw [sweepClasses_carve_ws2Scr h2 vs4, hrest4]
                   dsimp only [FullHdr.At, vs4, vs_s, scr4]
-                  exact sep_cast hm4 (by ac_rfl)
+                  fperm hm4
                 exact ⟨h2, vs4, hu4, hpt2, hm4'⟩
         · ftactic => exact ⟨h2, vs2, hu2, hpt2, hm2⟩
   · intro Jeqb hJeqb
     have hact1 : (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags vs.flags ⋆
         (Eq (h.At hp) ⋆ ArrSet h (sweepClassesArrs.filter (· ∉ [.values, .flags])) vs ⋆
           R)) m := by
-      rw [sweepClasses_carve_valsFlags h vs] at hm; exact sep_cast hm (by ac_rfl)
+      rw [sweepClasses_carve_valsFlags h vs] at hm; fperm hm
     refine classes_valActive_wp hcv_mv (hu.lens .values (by decide)) (hu.lens .flags (by decide))
       hrl_lt hel_lt hact1 _ _ ?_ (hJeqb () m ⟨h, vs, hu, hpt, hm⟩)
     clear hact1
@@ -469,7 +469,7 @@ private theorem classes_merge_subPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             have hact2 : (array (t := i8) h2.values vs2.values ⋆ array (t := i32) h2.flags
                 vs2.flags ⋆ (Eq (h2.At hp) ⋆
                   ArrSet h2 (sweepClassesArrs.filter (· ∉ [.values, .flags])) vs2 ⋆ R)) m2 := by
-              rw [sweepClasses_carve_valsFlags h2 vs2] at hm2; exact sep_cast hm2 (by ac_rfl)
+              rw [sweepClasses_carve_valsFlags h2 vs2] at hm2; fperm hm2
             rw [show h.values = h2.values from (congrArg FullHdrCfg.values hcfg2).symm,
               show h.flags = h2.flags from (congrArg FullHdrCfg.flags hcfg2).symm]
             have hcv2_eq : h2.cur_vars = h.cur_vars := hu2.cv.trans hu.cv.symm
@@ -536,7 +536,7 @@ private theorem classes_merge_postPart_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     rw [FC.C0Stepper.normIdx_bv32_setWidth64_toNat, classes_bv32_lshr1_toNat]; omega
   have hm_rf : (Eq (h.At hp) ⋆ array (t := i32) h.repr vs.repr ⋆ array (t := i32) h.flags vs.flags ⋆
       ArrSet h (sweepClassesArrs.filter (· ∉ [.repr, .flags])) vs ⋆ R) m := by
-    rw [sweepClasses_carve_reprFlags h vs] at hm; exact sep_cast hm (by ac_rfl)
+    rw [sweepClasses_carve_reprFlags h vs] at hm; fperm hm
   clear hm
   dsimp only [swA64, swOff4, swZ32, swM64, swX32, swLshr32, swLoad32, swO32, swNot32, swN32]
   sym =>
@@ -666,7 +666,7 @@ private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have := hu.cone.ks_nv_le_cv; have := hu.bounds.dense.cur_vars_le; omega
   have hm_mc : (array (t := i32) h.min_clr vs.min_clr ⋆ Eq (h.At hp) ⋆
       ArrSet h (sweepClassesArrs.filter (· ∉ [.min_clr])) vs ⋆ R) m := by
-    rw [sweepClasses_carve_minClr h vs] at hm; exact sep_cast hm (by ac_rfl)
+    rw [sweepClasses_carve_minClr h vs] at hm; fperm hm
   dsimp only [swLshr32, swOff4, swZ32, swM64, swA64]
   sym =>
     fsteps_nogrp
@@ -695,7 +695,7 @@ private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hvs1_m : vs1.min_clr = mcl1 := rfl
       have hvs1_s : vs1.sim_sig = vs.sim_sig := rfl
       have hm1' : (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs1 ⋆ R) m1 := by
-        rw [sweepClasses_carve_minClr h vs1, hrest1, hvs1_m]; exact sep_cast hm1 (by ac_rfl)
+        rw [sweepClasses_carve_minClr h vs1, hrest1, hvs1_m]; fperm hm1
       refine wp_join_group (fun (pn : Tup Val [i32]) m2 => ∃ vs2,
         ClassesStateInv F0 F_cur h₀ hp nv vs₀ h vs2 pn.1 neq ∧
         (Eq (h.At hp) ⋆ ArrSet h sweepClassesArrs vs2 ⋆ R) m2) ?_ ?_
@@ -773,7 +773,7 @@ private theorem classes_merge_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       simpa only [BitVec.le_def, BitVec.toNat_ofNat] using hp1_le)]; rfl
                   have hm3' : (Eq (h.At hp) ⋆ array (t := i32) h.sim_sig p2' ⋆
                       ArrSet h (sweepClassesArrs.filter (· ∉ [.sim_sig])) vs1 ⋆ R) m3 := by
-                    dsimp only [FullHdr.At]; exact sep_cast hm3 (by ac_rfl)
+                    dsimp only [FullHdr.At]; fperm hm3
                   have hupd := classes_part_upd_inv hu1 (by rw [hp2_eq]; simp [hp0_len])
                     (hpn' ▸ (hp2_eq ▸ hp')) hm3'
                   exact ⟨_, hupd.1, hupd.2⟩

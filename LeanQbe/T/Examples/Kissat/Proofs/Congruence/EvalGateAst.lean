@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.MatchHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation Shared AST & Pure Helpers (`Proofs.Congruence.EvalGateAst`)
@@ -629,7 +630,7 @@ public theorem ev_xor1_bit01_lt {x b : BitVec 32} {cv : Nat} (hx : x.toNat < 2 *
 
 public theorem ev_ht_slot_lt {hv ht_sz : BitVec 64} (hpos : 0 < ht_sz.toNat) :
     (hv &&& (ht_sz - 1#64)).toNat < ht_sz.toNat := by
-  rw [BitVec.toNat_and, show (ht_sz - 1#64).toNat = ht_sz.toNat - 1 by bv_omega]
+  rw [BitVec.toNat_and, show (ht_sz - 1#64).toNat = ht_sz.toNat - 1 by bv_alg]
   exact Nat.lt_of_le_of_lt Nat.and_le_right (by omega)
 
 public theorem ev_mem_take_of_lt {α : Type} {xs : List α} {n k : Nat} (hk : k < n)
@@ -651,7 +652,7 @@ public theorem ev_xor_bit0_eval (α : Nat → Bool) (x : BitVec 32) :
   · rw [he, h0]; simp
   · rw [he, h1, evalLitVal_litNeg]; simp
 
-public theorem ev_ite_eval_congr {f : CNF Nat} {lhs0 c0 t0 e0 lhs c t e : Nat}
+private theorem ev_ite_eval_congr {f : CNF Nat} {lhs0 c0 t0 e0 lhs c t e : Nat}
     (hi : IteGateDef f lhs0 c0 t0 e0)
     (hl : LitEquiv f lhs0 lhs) (hc : LitEquiv f c0 c)
     (ht : LitEquiv f t0 t) (he : LitEquiv f e0 e) :
@@ -660,12 +661,12 @@ public theorem ev_ite_eval_congr {f : CNF Nat} {lhs0 c0 t0 e0 lhs c t e : Nat}
     rw [← litEquiv_eval hα hl, ← litEquiv_eval hα hc, ← litEquiv_eval hα ht,
       ← litEquiv_eval hα he, iteGateDef_eval hα hi]
 
-public theorem ev_iteGateDef_flip_cond {f : CNF Nat} {lhs c t e : Nat}
+private theorem ev_iteGateDef_flip_cond {f : CNF Nat} {lhs c t e : Nat}
     (h : IteGateDef f lhs c t e) : IteGateDef f lhs (litNeg c) e t :=
   iteGateDef_of_eval_eq fun α hα => by
     rw [iteGateDef_eval hα h, evalLitVal_litNeg]; cases evalLitVal α c <;> rfl
 
-public theorem ev_iteGateDef_flip_out {f : CNF Nat} {lhs c t e : Nat}
+private theorem ev_iteGateDef_flip_out {f : CNF Nat} {lhs c t e : Nat}
     (h : IteGateDef f lhs c t e) : IteGateDef f (litNeg lhs) c (litNeg t) (litNeg e) :=
   iteGateDef_of_eval_eq fun α hα => by
     rw [evalLitVal_litNeg, evalLitVal_litNeg, evalLitVal_litNeg, iteGateDef_eval hα h]

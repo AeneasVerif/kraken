@@ -52,53 +52,53 @@ private theorem csep_upd_frame {H E A S F0 F1 R : Mem 64 → Prop} {m : Mem 64}
     (hF : ∀ y, F0 y → F1 y)
     (hm : (H ⋆ (E ⋆ (A ⋆ (S ⋆ (F0 ⋆ R))))) m) :
     (H ⋆ E ⋆ A ⋆ S ⋆ F1 ⋆ R) m := by
-  have hsw : (F0 ⋆ (H ⋆ E ⋆ A ⋆ S ⋆ R)) m := sep_cast hm (by ac_rfl)
-  exact sep_cast (sep_mono hF hsw) (by ac_rfl)
+  have hsw : (F0 ⋆ (H ⋆ E ⋆ A ⋆ S ⋆ R)) m := sep_cast hm (by fperm)
+  exact sep_cast (sep_mono hF hsw) (by fperm)
 
 private theorem csep_to_callee {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ E ⋆ A ⋆ S ⋆ F ⋆ R) m) :
     (H ⋆ A ⋆ F ⋆ (E ⋆ S ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_from_callee {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ A ⋆ F ⋆ (E ⋆ S ⋆ R)) m) :
     (H ⋆ E ⋆ A ⋆ S ⋆ F ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_to_vars {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ A ⋆ F ⋆ (E ⋆ S ⋆ R)) m) :
     (H ⋆ A ⋆ S ⋆ F ⋆ (E ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_from_vars {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ A ⋆ S ⋆ F ⋆ (E ⋆ R)) m) :
     (H ⋆ A ⋆ F ⋆ (E ⋆ S ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_to_flush {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ E ⋆ A ⋆ S ⋆ F ⋆ R) m) :
     (H ⋆ E ⋆ A ⋆ F ⋆ (S ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_from_flush {H E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ E ⋆ A ⋆ F ⋆ (S ⋆ R)) m) :
     (H ⋆ E ⋆ A ⋆ S ⋆ F ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_to_clr_loop {H E V L Rsn A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ E ⋆ ((V ⋆ (L ⋆ Rsn)) ⋆ A) ⋆ S ⋆ F ⋆ R) m) :
     (V ⋆ L ⋆ Rsn ⋆ (H ⋆ (E ⋆ A ⋆ S ⋆ F ⋆ R))) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_clr_to_hdr {V L Rsn H Rest : Mem 64 → Prop} {m : Mem 64}
     (hm : (V ⋆ L ⋆ Rsn ⋆ (H ⋆ Rest)) m) :
     (H ⋆ (V ⋆ L ⋆ Rsn ⋆ Rest)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem csep_from_clr_hdr {H V L Rsn E A S F R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (V ⋆ L ⋆ Rsn ⋆ (E ⋆ A ⋆ S ⋆ F ⋆ R))) m) :
     (H ⋆ (E ⋆ (V ⋆ (L ⋆ (Rsn ⋆ (A ⋆ (S ⋆ (F ⋆ R)))))))) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 /-! ## 1. Framed Top-Level Contract & Post-Compaction Phase Helpers -/
 

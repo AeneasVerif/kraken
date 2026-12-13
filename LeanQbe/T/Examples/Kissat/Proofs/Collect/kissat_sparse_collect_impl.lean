@@ -26,6 +26,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_sparse_collect_impl`
@@ -295,13 +296,13 @@ private theorem preSweep_clr_step_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_ne
                 · ftactic =>
                     try simp only [harL_0] at *
                     have hrsn_ne : (hdr &&& 0x00200000#32) ≠ 0#32 := by
-                      have : (2097152#32) = 0x00200000#32 := rfl; bv_omega
+                      have : (2097152#32) = 0x00200000#32 := rfl; bv_alg
                     refine hJc (arL.set cp0 (hdr &&& ~~~0x00200000#32)) _
                       ⟨by simp [hrsn_ne], by framecalc⟩
                 · ftactic =>
                     try simp only [harL_0] at *
                     have hrsn_0 : (hdr &&& 0x00200000#32) = 0#32 := by
-                      have : (2097152#32) = 0x00200000#32 := rfl; bv_omega
+                      have : (2097152#32) = 0x00200000#32 := rfl; bv_alg
                     exact hJc arL mC ⟨by simp [hrsn_0], hmL_carve⟩
     · ftactic =>
         refine ⟨hb.arena_len_le, harL_l, hcap_lt62⟩
@@ -332,7 +333,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
     · subst ha; rfl
     · exact ArrVals.get_set_ne vs ha vs.arena
   have hfp_tn : (BitVec.ofNat 64 fp).toNat = fp := Nat.mod_eq_of_lt (by omega)
-  have hfp64 : BitVec.ofNat 64 fp = h.first_reducible := by dsimp [fp]; bv_omega
+  have hfp64 : BitVec.ofNat 64 fp = h.first_reducible := by dsimp [fp]; bv_alg
   let arenaRest := sparseCollectArrs.filter (· ∉ ([.arena] : List ArrayFieldTag))
   have hm_ar : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
       ArrSet h arenaRest vs ⋆ R) m := by
@@ -366,7 +367,7 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
         fsteps_nogrp
         · ftactic =>
             have hok_t : ok = true := by assumption
-            have hp_eq : p = fp := by bv_omega
+            have hp_eq : p = fp := by bv_alg
             have hcl_fp : PreIrredChain vs.arena h.arena_len.toNat 0 fp gw := hp_eq ▸ hok hok_t
             have hgw_fp : gw ≤ fp := by
               simpa [Nat.sub_zero] using hcl_fp.gw_le hfp_lt
@@ -389,13 +390,13 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hcp_lt : cp0 < fp := by bv_omega
+                    have hcp_lt : cp0 < fp := by bv_alg
                     exact preSweep_clr_step_wp Γ hNext hp Q X h F_cur vs R fp cp0 arL mC JL
                       hb hlen hw.arena hfp_lt hcp_lt hc_done hc_rem (hcp_in hcp_lt) harL_l
                       htailL hmatchL hsentL hmL fun cp0' mC' hdec hinv' =>
                         hLoop cp0' mC' hdec hinv'
                 · ftactic =>
-                    have hcp_eq : cp0 = fp := by bv_omega
+                    have hcp_eq : cp0 = fp := by bv_alg
                     subst hcp_eq
                     try rw [hfp_tn] at htailL hmatchL
                     obtain ⟨hfp_mem, _, hcmpP, hrmP, hwP, hndP, hrmkP, hdwlP⟩ :=
@@ -416,8 +417,8 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
       fsteps_nogrp
       · ftactic => exact hB (p, cnt, gw, false) m ⟨rfl, hp_le, fun h => absurd h (by decide)⟩
       · ftactic =>
-          have hp_lt : p < fp := by bv_omega
-          have hp3 : p + 3 ≤ fp := by bv_omega
+          have hp_lt : p < fp := by bv_alg
+          have hp3 : p + 3 ≤ fp := by bv_alg
           have hp_tn : (BitVec.ofNat 64 p).toNat = p := Nat.mod_eq_of_lt (by omega)
           have hp0_lt : p < vs.arena.length := by rw [har_len]; omega
           have hp2_lt : p + 2 < vs.arena.length := by rw [har_len]; omega
@@ -467,8 +468,8 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                           arenaNextOff vs.arena h.arena_len.toNat p := by
                         rw [Nat.mod_eq_of_lt hnp_lt32, Nat.mod_eq_of_lt (by omega)]
                       have hred : (hdr &&& 0x00400000#32) = 0#32 := by
-                        have : (4194304#32) = 0x00400000#32 := rfl; bv_omega
-                      have hsz3 : 3 ≤ sz.toNat := by bv_omega
+                        have : (4194304#32) = 0x00400000#32 := rfl; bv_alg
+                      have hsz3 : 3 ≤ sz.toNat := by bv_alg
                       have hnp_gt : p < np64.toNat := by rw [hnp64_tn]; omega
                       have hnp_le : np64.toNat ≤ fp := by rw [hnp64_tn]; omega
                       have hnp_mem : np64.toNat < fp →
@@ -506,10 +507,10 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                           fsteps_nogrp
                           · ftactic =>
                               have hgb : (hdr &&& 0x00080000#32) ≠ 0#32 := by
-                                have : (524288#32) = 0x00080000#32 := rfl; bv_omega
+                                have : (524288#32) = 0x00080000#32 := rfl; bv_alg
                               have hg_bv : BitVec.ofNat 64 gw + 3 + sz.setWidth 64 =
                                   BitVec.ofNat 64 (gw + (3 + sz.toNat)) := by
-                                have := sz.isLt; bv_omega
+                                have := sz.isLt; bv_alg
                               rw [hg_bv]
                               refine hJt (cnt, gw + (3 + sz.toNat)) m
                                 ⟨rfl, Nat.le_trans hcnt_le (Nat.le_of_lt hnp_gt), ?_⟩
@@ -518,9 +519,9 @@ private theorem preSweep_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" arena
                               rw [hhdr_e, ite_eq_left hgb, hsz_e]
                           · ftactic =>
                               have hngb : (hdr &&& 0x00080000#32) = 0#32 := by
-                                have : (524288#32) = 0x00080000#32 := rfl; bv_omega
+                                have : (524288#32) = 0x00080000#32 := rfl; bv_alg
                               have hc_bv : BitVec.ofNat 64 cnt + 1 = BitVec.ofNat 64 (cnt + 1) := by
-                                bv_omega
+                                bv_alg
                               rw [hc_bv]
                               refine hJt (cnt + 1, gw) m
                                 ⟨rfl, Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hcnt_le hnp_gt), ?_⟩
@@ -1465,28 +1466,28 @@ private theorem sweepLoop_postNext_wp (Γ : Env) (hp arPtr valsPtr rsnsPtr cv al
   dsimp only [sweepLoopPostNextAst, qAnd32, qCmp32, qAdd, qZext, qCmp]
   c0_hstep; c0_hstep; c0_hstep_np
   · c0_hstep
-    have hgarb_t : (hdr0 &&& 0x00080000#32) ≠ 0#32 := by bv_omega
+    have hgarb_t : (hdr0 &&& 0x00080000#32) ≠ 0#32 := by bv_alg
     exact hLoop _ _ _ _ _ _ _ mL ⟨hL, _, sc_sep_assoc_r hmL, hat_eq⟩
       (skip_ok (Or.inl (by
         unfold arenaClauseGarb; rw [← hhdr_orig]; simpa [bne_iff_ne] using hgarb_t)))
   · c0_hstep; c0_hstep_np
     · c0_hstep
-      have hsz_lt3 : old_sz.toNat < 3 := by bv_omega
+      have hsz_lt3 : old_sz.toNat < 3 := by bv_alg
       exact hLoop _ _ _ _ _ _ _ mL ⟨hL, _, sc_sep_assoc_r hmL, hat_eq⟩
         (skip_ok (Or.inr (Or.inl (by omega))))
     · c0_hstep; c0_hstep; c0_hstep; c0_hstep; c0_hstep_np
       · c0_hstep
-        have hgt_bv : h0.arena_len < BitVec.ofNat 64 srcN + 3#64 + old_sz.setWidth 64 := by bv_omega
+        have hgt_bv : h0.arena_len < BitVec.ofNat 64 srcN + 3#64 + old_sz.setWidth 64 := by bv_alg
         have hfit_not : h0.arena_len.toNat < srcN + 3 + old_sz.toNat := by
           rw [BitVec.lt_def, hsum_tn] at hgt_bv; exact hgt_bv
         exact hLoop _ _ _ _ _ _ _ mL ⟨hL, _, sc_sep_assoc_r hmL, hat_eq⟩
           (skip_ok (Or.inr (Or.inr (by omega))))
-      · have hgarb_0 : (hdr0 &&& 0x00080000#32) = 0#32 := by bv_omega
+      · have hgarb_0 : (hdr0 &&& 0x00080000#32) = 0#32 := by bv_alg
         have hng : arenaClauseGarb vsPre.arena srcN = false := by
           unfold arenaClauseGarb; rw [← hhdr_orig]; simp [hgarb_0]
-        have hsz3 : 3 ≤ old_sz.toNat := by bv_omega
+        have hsz3 : 3 ≤ old_sz.toNat := by bv_alg
         have hng_bv : ¬ (h0.arena_len < BitVec.ofNat 64 srcN + 3#64 + old_sz.setWidth 64) := by
-          bv_omega
+          bv_alg
         have hfit : srcN + 3 + old_sz.toNat ≤ h0.arena_len.toNat := by
           rw [BitVec.lt_def, hsum_tn] at hng_bv; omega
         have hlits_lt : ∀ j < old_sz.toNat,
@@ -1725,14 +1726,14 @@ private theorem sweepLoop_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" aren
       rw [hlen_eq]; exact congrArg BitVec.toNat hc
     rw [Blocks.get_here, halenPtr]
     dsimp only [qCmp, qAdd]; c0_hstep; c0_hstep_np
-    · have hsrc_lt : srcN < h0.arena_len.toNat := by bv_omega
+    · have hsrc_lt : srcN < h0.arena_len.toNat := by bv_alg
       c0_hstep; c0_hstep; c0_hstep_np
-      · have hsrc3_not : h0.arena_len.toNat < srcN + 3 := by bv_omega
+      · have hsrc3_not : h0.arena_len.toNat < srcN + 3 := by bv_alg
         c0_hstep
         exact hJs _ _ _ _ _ _ _ _ _ _ (sweep_exit_inv hwPre hpre_cv hpre_al hpg_le hpg_0
           hst_dst hdst_src hsrcN_le hhas_iar (hsrc_ref rfl) hbL hlenL hrelL hat_eq hcmpD hcmpS
           hlayL hltL hwokL hst_inL hfrL hrootL hnu_root hposL hmL hsrc3_not)
-      · have hsrc3 : srcN + 3 ≤ h0.arena_len.toNat := by bv_omega
+      · have hsrc3 : srcN + 3 ≤ h0.arena_len.toNat := by bv_alg
         have hsrc_mem : srcN ∈ arenaClauseRefs vsPre.arena h0.arena_len.toNat :=
           (hsrc_ref rfl).resolve_left (by omega)
         have hs0_lt : srcN < vsL.arena.length := by rw [harL_0]; have := hb0.arena_len_le; omega
@@ -1785,7 +1786,7 @@ private theorem sweepLoop_wp (Γ : Env) (hNext : Γ.Has "kissat_arena_next" aren
           (fun at' dst' fr' ir' rd' iar' nu' m' hat' hinv' =>
             hnsrc_64 ▸ hLoop (at', nsrc.toNat, dst', fr', ir', rd', iar', nu') m'
               hnx_step ⟨hnx_lt0, hat', by rw [hnsrc_64]; exact hinv'⟩)
-    · have hsrc_ge : h0.arena_len.toNat ≤ srcN := by bv_omega
+    · have hsrc_ge : h0.arena_len.toNat ≤ srcN := by bv_alg
       c0_hstep
       exact hJs _ _ _ _ _ _ _ _ _ _ (sweep_exit_inv hwPre hpre_cv hpre_al hpg_le hpg_0
         hst_dst hdst_src hsrcN_le hhas_iar (hsrc_ref rfl) hbL hlenL hrelL hat_eq hcmpD hcmpS
@@ -1910,8 +1911,8 @@ public theorem kissat_sparse_collect_impl_wp (Γ : Env)
                   rcases hcond with rfl | hp0
                   · trivial
                   · simp [hp0])
-                have hfp_pos : 0 < h.first_reducible.toNat := by bv_omega
-                have hfp_lt : h.first_reducible.toNat < h.arena_len.toNat := by bv_omega
+                have hfp_pos : 0 < h.first_reducible.toNat := by bv_alg
+                have hfp_lt : h.first_reducible.toNat < h.arena_len.toNat := by bv_alg
                 exact preSweep_wp Γ hNext hp m Q X h F0 F_cur vs R use_first_red hb hlen hw hnd
                   hcond hdwl_e hrmk0 hfp_pos hfp_lt hm Jp hJp
             · ftactic =>

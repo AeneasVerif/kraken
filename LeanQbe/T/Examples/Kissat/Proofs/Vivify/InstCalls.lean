@@ -83,7 +83,7 @@ public theorem inst_view4 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRest4 vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.tmp_lits, .values, .level, .reason] (by decide)
     vivFullArrs_nodup (by decide), inst_sub4] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem inst_fold4 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -94,7 +94,7 @@ public theorem inst_fold4 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     (Eq (hA.At hp) ⋆ array64 (hp - 2304#64) e ⋆ ArrSet h vivFullArrs vs ⋆ R) m := by
   rw [ArrSet.carve [ArrayFieldTag.tmp_lits, .values, .level, .reason] (by decide)
     vivFullArrs_nodup (by decide), inst_sub4]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public abbrev instRest3 : List ArrayFieldTag :=
   vivFullArrs.filter (· ∉ [ArrayFieldTag.arena, .values, .level])
@@ -113,7 +113,7 @@ public theorem inst_view3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRest3 vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena, .values, .level] (by decide)
     vivFullArrs_nodup (by decide), inst_sub3] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem inst_fold3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {ar : List (BitVec 32)} {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -131,7 +131,7 @@ public theorem inst_fold3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   rw [hrem] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena, .values, .level] (by decide)
     vivFullArrs_nodup (by decide), inst_sub3]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public abbrev instRestAr : List ArrayFieldTag :=
   vivFullArrs.filter (· ≠ ArrayFieldTag.arena)
@@ -143,7 +143,7 @@ public theorem inst_view_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m := by
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)] at hm
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {ar : List (BitVec 32)} {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -160,7 +160,7 @@ public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   rw [hrem] at hm
   rw [ArrSet.carve [ArrayFieldTag.arena] (by decide) vivFullArrs_nodup (by decide)]
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem inst_nodup_len_le {α : Type} [DecidableEq α] {xs ys : List α}
     (hnd : xs.Nodup) (hsub : ∀ x ∈ xs, x ∈ ys) : xs.length ≤ ys.length := by
@@ -373,7 +373,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (Arg.var hp, targ, ()) k .auto) m := by
   have hspec := backtrackArrSetSpec_of_spec vivFullArrs_nodup (by decide) hBt
   have hm' : (Eq (h.At hp) ⋆ ArrSet h vivFullArrs vs ⋆ (array64 (hp - 2304#64) e ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by fperm)
   refine wp_call_of_spec _ _ (hspec (hp, targ.val, ()) m _ X
     ⟨h, vs, array64 (hp - 2304#64) e ⋆ R, inst_backtrackOk_of_cw hb hlen hcw, hm', ?_⟩)
   split
@@ -425,7 +425,7 @@ public theorem inst_bt_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
       (by cases h; rfl) (by cases h; rfl) (by cases h; rfl) (by cases h; rfl)
-      (by cases h; rfl) (by cases h; rfl) ?_ ?_ (sep_cast hm_post (by ac_rfl))
+      (by cases h; rfl) (by cases h; rfl) ?_ ?_ (sep_cast hm_post (by fperm))
     · intro l hl hvl hlvl0
       have h0le : (vs.level[l / 2]?.getD 0#32).toNat ≤ targ.val.toNat := by omega
       refine ⟨?_, ?_⟩
@@ -585,7 +585,7 @@ public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post r
     (Proofs.Limits.markAddedLiteralC_widen hsub vivFullArrs_nodup frameCfgStable_emp)
     () h vs (array64 (hp - 2304#64) e ⋆ R)
     ⟨by have := hb.cur_vars_le; omega, by have := hb.cur_vars_le; omega, hgu_len⟩
-    (sep_cast hm (by ac_rfl))
+    (sep_cast hm (by fperm))
     (fun _ _ => hk vs.flags vs.glue_used m rfl hgu_len rfl hm) ?_
   rintro ⟨⟩ _ vs' m' ⟨_, _, rfl, hfl_eq, hgu_eq⟩ hm'
   dsimp only [Proofs.Limits.markAddedLiteralC] at hm'
@@ -606,7 +606,7 @@ public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post r
     · simp only [hc0, ↓reduceIte, extSet64List]
       rw [List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
     · simp only [hc0, ↓reduceIte]
-  exact hk vs'.flags vs'.glue_used m' hfl' hgu' hgu23 (sep_cast hm' (by ac_rfl))
+  exact hk vs'.flags vs'.glue_used m' hfl' hgu' hgu23 (sep_cast hm' (by fperm))
 
 public theorem inst_denseWatchLargeOk_of_absent_other {h h' : FullHdr} {vs vs' : ArrVals}
     {cref : Nat}
@@ -802,7 +802,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         (sub := [ArrayFieldTag.arena]) (FullHdr.CfgEq.refl h) (fun a ha => hun_ar a ha)] at hm_m1
     rw [ArrSet.carve [ArrayFieldTag.arena] hrest_sub hnd_rest (by decide)]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-    exact sep_cast hm_m1 (by ac_rfl)
+    fperm hm_m1
   have hm_m3 : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆
       ArrSet h vivFullArrs { vs with arena := ar' } ⋆ R) m' := by
     change (Eq (h.At hp) ⋆ array64 (hp - 2304#64) e ⋆
@@ -813,7 +813,7 @@ public theorem inst_bws_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
         ArrVals.get_set_ne vs (show a ≠ .arena from fun heq => hnotin (heq ▸ ha)) ar').symm]
       at hm_m2
     rw [ArrSet.carve vivBestWatchSliceArrs hsub vivFullArrs_nodup (by decide)]
-    exact sep_cast hm_m2 (by ac_rfl)
+    fperm hm_m2
   exact hk ar' m' har'_len hmb.1 hnd' hrefs' hperm_lits hout hm_m3
 
 /-! ## 3. Branch A & Branch B State-Transition Helpers -/

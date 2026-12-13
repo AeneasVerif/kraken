@@ -769,9 +769,9 @@ private theorem ksc_post_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp 
     dsimp only [R'] at hmK'
     have hm1 : (Eq (h.At hp) ⋆ ((array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆
         kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m' := by
-      rw [hEcap]; exact sep_cast hmK' (by ac_rfl)
+      rw [hEcap]; fperm hmK'
     rw [kitten_append_eq_array_scratch hE (by rw [hEcap]; exact htk_len) hsh'] at hm1
-    exact sep_cast hm1 (by ac_rfl)
+    fperm hm1
   have hac_eq : ks0.acap.toNat = E.acap := by
     rw [hcl.acap_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold dimacsBound at hac; omega)]
   exact hQ core_cnt scr' m'
@@ -1044,7 +1044,7 @@ public theorem kitten_save_core_to_top_wp (Γ : Env)
       (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R)) m0 := by
     have hm1 := hm0; rw [array_scratch_eq_kitten hL hscr_len'] at hm1
     have hm2 : (Eq (h.At hp) ⋆ (kittenMem E kPtr ks0 ⋆
-        (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R))) m0 := sep_cast hm1 (by ac_rfl)
+        (array (t := i32) h.scratch_buf (scr.take L.k6Base) ⋆ R))) m0 := sep_cast hm1 (by fperm)
     rwa [kittenMem_eq_kscMem] at hm2
   have hQ_ar : ∀ (core_cnt : BitVec 32) (ar : List (BitVec 32)) (m' : Mem 64),
       ar.length = E.acap → core_cnt.toNat ≤ top_end.toNat →
@@ -1074,7 +1074,7 @@ public theorem kitten_save_core_to_top_wp (Γ : Env)
       BitVec.setWidth 64 ((3 : BitVec 32) * E.mv32) * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oArena) := kcf_ptr_arena kPtr hE
   have hm_ksc : KscMem E kPtr ks0 ks0.clSz ks0.arena R' m0 := by
-    unfold KscMem at hm_hdr ⊢; dsimp only [R']; exact sep_cast hm_hdr (by ac_rfl)
+    unfold KscMem at hm_hdr ⊢; dsimp only [R']; fperm hm_hdr
   clear hm0 hL hEcap hL_scr hscr_len' hpre hQ
   revert hE hinv hmv hsh hcl hac htop_le hQ_zero hm_hdr hQ_ar hkh h13 h21 h23 h26 hkPtr_eq
     hptr_co hptr_cs hptr_wt hptr_ar hm_ksc

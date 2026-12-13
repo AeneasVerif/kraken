@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Clause` (`Proofs.Clause.Deps`)
@@ -232,14 +233,14 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
   simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, vs.wsort, ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by ac_rfl), ?_⟩
+    hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by fperm), ?_⟩
   intro ok wlen' wu' wvec' wstk' wsort' m' hpost hm'
   let h' := pushWatchHdr h wlen' wu'
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' watchSortArrs vs' ⋆
       (ArrSet h (as.filter (· ∉ watchSortArrs)) vs ⋆ R)) m' := by
     simp only [watchSortArrs, ArrSet.cons, ArrSet.nil, arrset_simp, h', vs', pushWatchHdr, sep_emp]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm_out := ArrSet.merge_eq_mem hsub hnd watchSortArrs_nodup hp (rfl : h.CfgEq h')
     (fun a hn =>
       (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
@@ -317,7 +318,7 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
   simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm1
   refine ⟨h, vs.watch_vec, vs.watch_stk, ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R,
     hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlay, hlt, hc0, hcs, sep_cast hm1 (by ac_rfl), ?_⟩
+    hlay, hlt, hc0, hcs, sep_cast hm1 (by fperm), ?_⟩
   intro wu' wvec' wstk' m' hpost hm'
   let h' := h.set_wusable wu'
   let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
@@ -325,7 +326,7 @@ public theorem popWatchSpecWith_of_spec {as : List ArrayFieldTag}
       (ArrSet h (as.filter (· ∉ popWatchArrs)) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
     simp only [popWatchArrs, ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm_out := ArrSet.merge_eq_mem hsub hnd popWatchArrs_nodup hp (rfl : h.CfgEq h')
     (fun a hn =>
       (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|

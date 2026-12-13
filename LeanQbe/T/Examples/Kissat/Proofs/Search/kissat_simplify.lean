@@ -47,10 +47,10 @@ private theorem simpFrame_set_hdr
   have hm1 : (SearchPrepMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchPrepMem
     rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext vs) (Q := F hp h ⋆ R)
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
-    hm1) (by ac_rfl)
+    hm1) (by fperm)
 
 private def SimpInv (dp : Bool) (F0 : CNF Nat) (hp : BitVec 64) (h0 h : FullHdr)
     (ext : List (BitVec 64)) (vs : ArrVals) : Prop :=

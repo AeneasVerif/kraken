@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Phase 3 AST and WP Helper for `kissat_congruence_extract_ites`
@@ -998,13 +999,13 @@ private theorem phase3Step_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     have hw0_lt : (BitVec.setWidth 64 (BitVec.setWidth 32 (v3 <<< 1)) <<< 1 + 1#64).toNat <
         vs'.watch_vec.length := by
       have h0 : (BitVec.setWidth 32 (v3 <<< 1)).toNat < 2 * h.cur_vars.toNat := hev'.2.2.1
-      bv_omega
+      bv_alg
     have hw1_lt :
         (BitVec.setWidth 64 ((BitVec.setWidth 32 (v3 <<< 1)) ||| 1#32) <<< 1 + 1#64).toNat <
           vs'.watch_vec.length := by
       have h1_lt : ((BitVec.setWidth 32 (v3 <<< 1)) ||| 1#32).toNat < 2 * h.cur_vars.toNat :=
         hev'.2.2.2
-      bv_omega
+      bv_alg
     sym =>
       fsteps_nogrp
       · ftactic => exact hJtick1 () m3 rfl
@@ -1167,7 +1168,7 @@ public theorem phase3_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         · ftactic =>
             have hv3_lt : v3.toNat < h.cur_vars.toNat := by assumption
             have htk3_lt : tk3.toNat < tick_lim.toNat := by assumption
-            have hgl5 : gl3.toNat + 5 ≤ g_cap.toNat := by bv_omega
+            have hgl5 : gl3.toNat + 5 ≤ g_cap.toNat := by bv_alg
             refine wp_join_state (ts := [i64, i32])
               (α := BitVec 64 × BitVec 32 × List (BitVec 32) ×
                 List (BitVec 64) × List (BitVec 64) × List (BitVec 64))
@@ -1193,7 +1194,7 @@ public theorem phase3_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               sym =>
                 fsteps_nogrp
                 ftactic =>
-                  have hv1 : (v3 + 1#64).toNat = v3.toNat + 1 := by bv_omega
+                  have hv1 : (v3 + 1#64).toNat = v3.toNat + 1 := by bv_alg
                   exact ihp3 (tk4, v3 + 1#64, gl4, scr4, ws4, k1_4, k2_4) m4
                     (by dsimp only; rw [hv1]; omega)
                     ⟨by rw [hv1]; omega, Nat.le_trans hgl_lo hgl4_lo, hgl4_hi,

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Soundness Proof for `kissat_has_binary` (`Proofs.Watch.kissat_has_binary`)
@@ -176,7 +177,7 @@ public theorem kissat_has_binary_wp (Γ : Env) :
                                     have ⟨_, _, _, hrest⟩ := watchSliceOk_step_bin hws (by omega)
                                       (List.getElem?_eq_getElem (by omega)) hbin
                                     have hp1 : (p + 1 : BitVec 64).toNat = p.toNat + 1 := by
-                                      bv_omega
+                                      bv_alg
                                     refine ⟨rfl, by rw [hp1]; omega, by rw [hp1]; omega, ?_⟩
                                     rw [hp1]
                                     have hsub : off + sz - (p.toNat + 1) =
@@ -188,7 +189,7 @@ public theorem kissat_has_binary_wp (Γ : Env) :
                                     have ⟨_, _, _, _, _, hrest⟩ := watchSliceOk_step_large hws
                                       (by omega) (List.getElem?_eq_getElem (by omega)) hnb
                                     have hp2 : (p + 2 : BitVec 64).toNat = p.toNat + 2 := by
-                                      bv_omega
+                                      bv_alg
                                     refine ⟨rfl, by rw [hp2]; omega, by rw [hp2]; omega, ?_⟩
                                     rw [hp2]
                                     have hsub : off + sz - (p.toNat + 2) =

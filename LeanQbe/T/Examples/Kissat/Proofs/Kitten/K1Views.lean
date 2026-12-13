@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Per-Function `kittenMem` Slab Views (`Proofs.Kitten.K1Views`)
@@ -22,93 +23,6 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec.Kitten
-
-private theorem k1_pull1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-
-private theorem k1_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [k1_pull1 (A0 := A1), k1_pull1]
-
-private theorem k1_pull3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-  rw [k1_pull2 (A0 := A1), k1_pull1]
-
-private theorem k1_pull4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [k1_pull3 (A0 := A1), k1_pull1]
-
-private theorem k1_pull5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [k1_pull4 (A0 := A1), k1_pull1]
-
-private theorem k1_pull6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R))))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R))))))) := by
-  rw [k1_pull5 (A0 := A1), k1_pull1]
-
-private theorem k1_pull7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [k1_pull6 (A0 := A1), k1_pull1]
-
-private theorem k1_pull8 {A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by
-  rw [k1_pull7 (A0 := A1), k1_pull1]
-
-private theorem k1_pull9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
-      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
-  rw [k1_pull8 (A0 := A1), k1_pull1]
-
-private theorem k1_pull10 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ R))))))))))) =
-      (A10 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R))))))))))) := by
-  rw [k1_pull9 (A0 := A1), k1_pull1]
-
-private theorem k1_pull11 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (A11 ⋆ R)))))))))))) =
-      (A11 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ R)))))))))))) := by
-  rw [k1_pull10 (A0 := A1), k1_pull1]
-
-private theorem k1_pull12 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆
-      (A11 ⋆ (A12 ⋆ R))))))))))))) =
-    (A12 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
-      (A10 ⋆ (A11 ⋆ R))))))))))))) := by
-  rw [k1_pull11 (A0 := A1), k1_pull1]
-
-private theorem k1_pull13 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆
-      (A11 ⋆ (A12 ⋆ (A13 ⋆ R)))))))))))))) =
-    (A13 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
-      (A10 ⋆ (A11 ⋆ (A12 ⋆ R)))))))))))))) := by
-  rw [k1_pull12 (A0 := A1), k1_pull1]
-
-private theorem k1_pull14 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A13 A14 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆
-      (A11 ⋆ (A12 ⋆ (A13 ⋆ (A14 ⋆ R))))))))))))))) =
-    (A14 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
-      (A10 ⋆ (A11 ⋆ (A12 ⋆ (A13 ⋆ R))))))))))))))) := by
-  rw [k1_pull13 (A0 := A1), k1_pull1]
-
-private theorem k1_pull6_end {A0 A1 A2 A3 A4 A5 A6 : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ A6)))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ A5)))))) := by
-  rw [sep_comm A5 A6]; exact k1_pull5 (R := A5)
-
-private theorem k1_pull9_end {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ A9))))))))) =
-      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ A8))))))))) := by
-  rw [sep_comm A8 A9]; exact k1_pull8 (R := A8)
-
-private theorem k1_pull10_end {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ A10)))))))))) =
-      (A10 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ A9)))))))))) := by
-  rw [sep_comm A9 A10]; exact k1_pull9 (R := A9)
 
 /-! ## 1. `kitten_add_ticks` View -/
 
@@ -166,11 +80,7 @@ public theorem kittenMem_eq_watch (E : KittenSub) (kPtr : BitVec 64) (ks : Kitte
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
        kittenWatchRest E kPtr ks) := by
-  unfold kittenMem kittenWatchRest; simp only [sep_assoc]
-  congr 1; rw [k1_pull11]
-  congr 1; rw [k1_pull11]
-  congr 1; rw [k1_pull12]
-  congr 1; rw [k1_pull12]
+  unfold kittenMem kittenWatchRest; fperm
 
 /-! ## 3. `kitten_assign` View -/
 
@@ -199,14 +109,7 @@ public theorem kittenMem_eq_assign (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenAssignRest E kPtr ks) := by
-  unfold kittenMem kittenAssignRest; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; rw [k1_pull3]
-  congr 1; rw [k1_pull3]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull8]
-  congr 1; rw [k1_pull8]
-  congr 1; rw [k1_pull9]
-  congr 1; rw [k1_pull9_end]
+  unfold kittenMem kittenAssignRest; fperm
 
 /-! ## 4. `kitten_move_to_front` View -/
 
@@ -235,11 +138,7 @@ public theorem kittenMem_eq_mtf (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oQStamp)) ks.qstampArr ⋆
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
        kittenMtfRest E kPtr ks) := by
-  unfold kittenMem kittenMtfRest; simp only [sep_assoc]
-  congr 1; rw [k1_pull2]
-  congr 1; rw [k1_pull2]
-  congr 1; rw [k1_pull2]
-  congr 1; rw [k1_pull7]
+  unfold kittenMem kittenMtfRest; fperm
 
 /-! ## 5. `kitten_backtrack` View -/
 
@@ -268,10 +167,7 @@ public theorem kittenMem_eq_bt (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSt
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
        kittenBtRest E kPtr ks) := by
-  unfold kittenMem kittenBtRest; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; rw [k1_pull2]
-  congr 1; rw [k1_pull2]
-  congr 1; rw [k1_pull6]
+  unfold kittenMem kittenBtRest; fperm
 
 /-! ## 6. `kitten_analyze_clause` View -/
 
@@ -300,13 +196,7 @@ public theorem kittenMem_eq_ana (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenAnaRest E kPtr ks) := by
-  unfold kittenMem kittenAnaRest; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; rw [k1_pull4]
-  congr 1; rw [k1_pull4]
-  congr 1; rw [k1_pull4]
-  congr 1; rw [k1_pull8]
-  congr 1; rw [k1_pull8]
-  congr 1; rw [k1_pull10_end]
+  unfold kittenMem kittenAnaRest; fperm
 
 /-! ## 7. `kitten_propagate` View -/
 
@@ -336,17 +226,7 @@ public theorem kittenMem_eq_prop (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenPropRest E kPtr ks) := by
-  unfold kittenMem kittenPropRest; simp only [sep_assoc]
-  congr 1; congr 1; congr 1; rw [k1_pull3]
-  congr 1; rw [k1_pull3]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6]
-  congr 1; rw [k1_pull6_end]
+  unfold kittenMem kittenPropRest; fperm
 
 /-- Pure join combinator specializing the join tuple to `v` with memory `m` unchanged. -/
 public theorem k1_wp_val_group {Γ : Env} {rs ts : List Ty} {Q : Post rs} {X : XPost}

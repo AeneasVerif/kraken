@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sort_binary_watches`
@@ -346,7 +347,7 @@ private theorem sbw_sift_wp {Γ : Env} {bs : List Ty}
                               have hne : best2 ≠ root := by
                                 intro heq
                                 have h1 : BitVec.ofNat 64 best2 ≠ BitVec.ofNat 64 root := by
-                                  bv_omega
+                                  bv_alg
                                 apply h1; subst heq; rfl
                               have hgt : root < best2 := by omega
                               have h_sw : SbwPrefixPerm wstk0
@@ -474,8 +475,8 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                     ∀ j < bn, (wstk_l[off + j]?.getD 0#32 &&& 0x80000000#32) ≠ 0#32) →
                   J (BitVec.ofNat 64 l + 1#64, ()) m' := by
                 intro wstk' m' hm' ⟨bn, hbn_le, hp', hbin'⟩
-                have hl1_n : (BitVec.ofNat 64 l + 1#64).toNat = l + 1 := by bv_omega
-                rw [show BitVec.ofNat 64 l + 1#64 = BitVec.ofNat 64 (l + 1) from by bv_omega]
+                have hl1_n : (BitVec.ofNat 64 l + 1#64).toNat = l + 1 := by bv_alg
+                rw [show BitVec.ofNat 64 l + 1#64 = BitVec.ofNat 64 (l + 1) from by bv_alg]
                 refine ih (l + 1, wstk') m' (by dsimp only; omega)
                   ⟨hm', by omega, hp'.1, fun l' hl' => ?_⟩
                 dsimp only
@@ -554,7 +555,7 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hsz_gt1 : 1 < sz := by bv_omega
+                          have hsz_gt1 : 1 < sz := by bv_alg
                           refine wp_while_state_pure (ts := [i64]) (α := Nat)
                             (fun bn => (BitVec.ofNat 64 bn, ())) (fun bn => sz - bn)
                             (fun bn => bn ≤ sz ∧
@@ -582,7 +583,7 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                                   · ftactic =>
                                       have hbn_gt1 : 1 < bn := by
                                         have hbd64 : bn < 2 ^ 64 := by omega
-                                        bv_omega
+                                        bv_alg
                                       refine wp_while_state (ts := [i64])
                                         (α := Nat × List (BitVec 32))
                                         (fun st => (BitVec.ofNat 64 st.1, ()))
@@ -594,7 +595,7 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                                           have hsh : ((BitVec.ofNat 64 bn) >>> (1 : Nat)).toNat =
                                               bn / 2 := by
                                             have hbd64 : bn < 2 ^ 64 := by omega
-                                            bv_omega
+                                            bv_alg
                                           rw [show (BitVec.ofNat 64 bn) >>> (1 : Nat) =
                                               BitVec.ofNat 64 (bn / 2) from by
                                             apply BitVec.eq_of_toNat_eq
@@ -611,12 +612,12 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                                           · ftactic =>
                                               have hst_pos : 0 < st := by
                                                 have hbd64 : st < 2 ^ 64 := by omega
-                                                bv_omega
+                                                bv_alg
                                               have hst1 : BitVec.ofNat 64 st - (1 : BitVec 64) =
                                                   BitVec.ofNat 64 (st - 1) := by
                                                 apply BitVec.eq_of_toNat_eq
                                                 have hbd64 : st < 2 ^ 64 := by omega
-                                                bv_omega
+                                                bv_alg
                                               rw [hst1, h_off_bv_eq]
                                               refine wp_eq_expr ?_ (@sbw_sift_wp Γ [] Q X Jst
                                                 hp h vs.watch_vec wstk_l R
@@ -649,13 +650,13 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                                                   · ftactic =>
                                                       have hen_gt1 : 1 < en := by
                                                         have hbd64 : en < 2 ^ 64 := by omega
-                                                        bv_omega
+                                                        bv_alg
                                                       have hen1 : BitVec.ofNat 64 en -
                                                           (1 : BitVec 64) =
                                                           BitVec.ofNat 64 (en - 1) := by
                                                         apply BitVec.eq_of_toNat_eq
                                                         have hbd64 : en < 2 ^ 64 := by omega
-                                                        bv_omega
+                                                        bv_alg
                                                       have hw_off : off < wstk_e.length := by
                                                         rw [hpe.1]; omega
                                                       have hw_en1 : off + (en - 1) <
@@ -715,28 +716,28 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                                 · ftactic =>
                                     have hbn_lt : bn < sz := by
                                       have hbd64 : bn < 2 ^ 64 := by omega
-                                      bv_omega
+                                      bv_alg
                                     have h_ob : off + bn < wstk_l.length := by
                                       have hbd' : off + sz ≤ h.wlen.toNat := hbd
                                       omega
                                     have hbn1 : (BitVec.ofNat 64 bn).toNat +
                                         BitVec.toNat (1 : BitVec 64) = bn + 1 := by
                                       have hbd64 : bn < 2 ^ 64 := by omega
-                                      bv_omega
+                                      bv_alg
                                     sym =>
                                       fsteps_nogrp
                                       ftactic => rw [hbn1]; omega
                                 · ftactic =>
                                     have hbn_lt : bn < sz := by
                                       have hbd64 : bn < 2 ^ 64 := by omega
-                                      bv_omega
+                                      bv_alg
                                     have h_ob : off + bn < wstk_l.length := by
                                       have hbd' : off + sz ≤ h.wlen.toNat := hbd
                                       omega
                                     have hbn1 : (BitVec.ofNat 64 bn).toNat +
                                         BitVec.toNat (1 : BitVec 64) = bn + 1 := by
                                       have hbd64 : bn < 2 ^ 64 := by omega
-                                      bv_omega
+                                      bv_alg
                                     rw [hbn1]
                                     refine ⟨by omega, fun j hj => ?_⟩
                                     by_cases hj_eq : j = bn
@@ -753,7 +754,7 @@ public theorem kissat_sort_binary_watches_wp (Γ : Env) :
                             by simpa only [hwll] using sbwPrefixPerm_refl wstk_l off 0,
                             fun _ h => absurd h (Nat.not_lt_zero _)⟩
           · ftactic =>
-              have hl_eq : l = 2 * h.cur_vars.toNat := by bv_omega
+              have hl_eq : l = 2 * h.cur_vars.toNat := by bv_alg
               subst hl_eq
               have hperm_all : ∀ l' < 2 * h.cur_vars.toNat,
                   let off := watchOff vs.watch_vec l'

@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Deduce
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Helper Lemmas & Tail WP for `kissat_binary_on_the_fly_strengthen`
@@ -25,6 +26,8 @@ set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -238,10 +241,6 @@ public theorem otfsBin_lits_nodup {F0 : CNF Nat} {F_cur : List (List Nat)} {cut 
 private theorem otfsBin_bv32_neq_ff {x : BitVec 32} (h : x.toNat < 2 ^ 31 - 1) :
     x ≠ 0xFFFFFFFF#32 := by
   intro heq; have ht := congrArg BitVec.toNat heq; change x.toNat = 2 ^ 32 - 1 at ht; omega
-
-private theorem otfsBin_list_set_congr {α : Type _} {xs : List α} {i j : Nat} {a b : α}
-    (hij : i = j) (hab : a = b) : xs.set i a = xs.set j b := by
-  subst hij; subst hab; rfl
 
 public theorem otfsBin_nonactive_on_trail {F0 : CNF Nat} {F_cur : List (List Nat)}
     {cut idx_u : Nat} {h : FullHdr} {vs : ArrVals} {cref uip : BitVec 32}
@@ -640,7 +639,7 @@ public theorem otfsBin_mark_fin {F0 : CNF Nat} {F_cur : List (List Nat)}
     (vs.arena[(cref.setWidth 64).toNat]'hcr0_bd ||| phGarb)
   have har5_eq : ar5 = vs.arena.set cref.toNat (arenaHdr vs.arena cref.toNat ||| phGarb) := by
     dsimp only [ar5]
-    exact otfsBin_list_set_congr hcr_z (congrArg (· ||| phGarb)
+    exact Lib.KissatBvKit.list_set_congr_eq hcr_z (congrArg (· ||| phGarb)
       ((otfsBin_list_idx_congr hcr0_bd hcr_lt_len hcr_z).trans hd_c.symm))
   have hmg5 := markGarb_preserves_cutCore (h' := h5)
     (deduceCutCoreInvW_shrink_cut hw4 (Nat.le_of_lt hiu_cut))

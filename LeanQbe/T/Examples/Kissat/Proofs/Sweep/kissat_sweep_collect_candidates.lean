@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_sweep_collect_candidates`
@@ -23,6 +24,8 @@ set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -57,7 +60,7 @@ private theorem ccHeap_of_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   dsimp only [ccHeap]
   unfold sweepCollectCandsArrs ArrSet at hm
   simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem ccHeap_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {fl wsrt ws1 ws2 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -66,7 +69,7 @@ private theorem ccHeap_to_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       ((((vs.set .flags fl).set .wsort wsrt).set .work_stk1 ws1).set .work_stk2 ws2) ⋆ R) m := by
   dsimp only [ccHeap] at hm
   simp only [sweepCollectCandsArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem ccHeap_to_occ {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {fl wsrt ws1 ws2 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -78,7 +81,7 @@ private theorem ccHeap_to_occ {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
        array (t := i32) h.work_stk2 ws2 ⋆ array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by
   dsimp only [ccHeap] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem ccHeap_to_ms {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {fl wsrt ws1 ws2 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -90,7 +93,7 @@ private theorem ccHeap_to_ms {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
        array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆ R)) m := by
   dsimp only [ccHeap] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem ccHeap_of_ms {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {fl wsrt ws1 ws2 : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -102,7 +105,7 @@ private theorem ccHeap_of_ms {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
        array (t := i32) h.glue_used vs.glue_used ⋆ R)) m) :
     ccHeap hp h vs fl wsrt ws1 ws2 R m := by
   dsimp only [ccHeap]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private def CandOk (h : FullHdr) (vs : ArrVals) (x : BitVec 32) : Prop :=
   let v := x.toNat
@@ -135,10 +138,6 @@ private theorem bv32_add1_toNat {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
 private theorem bv32_shl1_toNat {x : BitVec 32} (hx : 2 * x.toNat < 2 ^ 32) :
     (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
   rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
-
-private theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp; omega
 
 private theorem bv64_shl1_or1_toNat {v : BitVec 64} (hv : 2 * v.toNat + 1 < 2 ^ 64) :
     (v <<< (1 : Nat) ||| 1#64).toNat = 2 * v.toNat + 1 := by
@@ -259,21 +258,6 @@ private theorem perm_merge_right {α : Type _} {A B C : List α} {x : α}
   rw [← List.append_assoc]
   exact hp.append_right [x]
 
-private theorem list_nodup_getElem_ne {α : Type _} :
-    ∀ {xs : List α}, xs.Nodup → ∀ {i j : Nat} (hi : i < xs.length) (hj : j < xs.length),
-      i ≠ j → xs[i]'hi ≠ xs[j]'hj
-  | [], _, _, _, hi, _, _ => absurd hi (Nat.not_lt_zero _)
-  | _ :: xs, hnd, 0, j + 1, _, hj, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, 0, hi, _, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq.symm ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, j + 1, hi, hj, hne => by
-    simp only [List.nodup_cons] at hnd
-    exact list_nodup_getElem_ne hnd.2 (by simp at hi; exact hi) (by simp at hj; exact hj) (by omega)
-  | _ :: _, _, 0, 0, _, _, hne => absurd rfl hne
-
 private theorem candOk_of_perm {h : FullHdr} {vs : ArrVals} {xs base : List (BitVec 32)} {n : Nat}
     (hn : n ≤ xs.length) (hp : (xs.take n).Perm base)
     (hok : ∀ x ∈ base, CandOk h vs x) :
@@ -301,7 +285,7 @@ private theorem nodup_of_perm {xs base : List (BitVec 32)} {n : Nat}
   intro i hi j hj hij hEq
   have hi' : i < (xs.take n).length := by rw [List.length_take_of_le hn]; exact hi
   have hj' : j < (xs.take n).length := by rw [List.length_take_of_le hn]; exact hj
-  have hne := list_nodup_getElem_ne hnd' hi' hj' hij
+  have hne := Lib.KissatBvKit.list_nodup_getElem_ne hnd' hi' hj' hij
   simp only [List.getElem_take] at hne
   rw [List.getElem?_eq_getElem (by omega), List.getElem?_eq_getElem (by omega)] at hEq
   exact hne (Option.some.inj hEq)
@@ -623,7 +607,7 @@ private theorem ms_drain_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hidx1 := bv32_add1_toNat (x := idx) (by omega)
           rename_i m_s tmp' tmp'_eq _ hm_s
           exact hJd (idx + 1#32, oi + 1#32, tmp') m_s (by dsimp only; omega)
-            (hinv_step idx oi tmp tmp' m m_s hI hlt tmp'_eq (sep_cast hm_s (by ac_rfl)))
+            (hinv_step idx oi tmp tmp' m m_s hI hlt tmp'_eq (sep_cast hm_s (by fperm)))
       · ftactic =>
           have hge : ¬(idx.toNat < bound.toNat) := by assumption
           exact hdone idx oi tmp m hI (by omega)
@@ -670,19 +654,19 @@ private theorem ms_merge_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             have hli1 := bv32_add1_toNat (x := li) (by omega)
             exact hJstep (li + 1#32, ri, tmp') m_s
               ⟨by omega, msInv_step_left hM hli_lt (by omega) (by omega) hcW tmp'_eq
-                (sep_cast hm_s (by ac_rfl))⟩
+                (sep_cast hm_s (by fperm))⟩
         · ftactic =>
             rename_i m_s tmp' tmp'_eq _ hm_s
             have hri1 := bv32_add1_toNat (x := ri) (by omega)
             exact hJstep (li, ri + 1#32, tmp') m_s
               ⟨by omega, msInv_step_right hM hri_lt (by omega) (by omega) hcW tmp'_eq
-                (sep_cast hm_s (by ac_rfl))⟩
+                (sep_cast hm_s (by fperm))⟩
 
 private theorem ms_perm_deg_out (C D T R : Mem 64 → Prop) :
-    (C ⋆ D ⋆ T ⋆ R) = (C ⋆ T ⋆ (D ⋆ R)) := by ac_rfl
+    (C ⋆ D ⋆ T ⋆ R) = (C ⋆ T ⋆ (D ⋆ R)) := by fperm
 
 private theorem ms_perm_deg_in (C T D R : Mem 64 → Prop) :
-    (C ⋆ T ⋆ (D ⋆ R)) = (C ⋆ D ⋆ T ⋆ R) := by ac_rfl
+    (C ⋆ T ⋆ (D ⋆ R)) = (C ⋆ D ⋆ T ⋆ R) := by fperm
 
 private theorem ms_merge_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {candsPtr degPtr tmpPtr : BitVec 64}
@@ -788,7 +772,7 @@ private theorem ms_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hci1 := bv32_add1_toNat (x := ci) (by omega)
           rename_i m_c cands' cands'_eq cands'_h hm_c
           refine hJc (ci + 1#32, cands') m_c (by dsimp only; omega)
-            ⟨by omega, by rw [cands'_h]; exact hcC, ?_, sep_cast hm_c (by ac_rfl)⟩
+            ⟨by omega, by rw [cands'_h]; exact hcC, ?_, sep_cast hm_c (by fperm)⟩
           rw [cands'_eq, hci1, take_set_at_end (by omega), htakeC]
           have h1 := listSlice_append_one (xs := tmpLo) (a := 0) (i := ci.toNat)
             (Nat.zero_le _) (by omega)
@@ -1114,11 +1098,11 @@ private theorem cc_prol_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem cc_perm_post_occ (H V F WV WS WR W1 W2 TR GU R : Mem 64 → Prop) :
     (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ GU ⋆ R) =
-      (F ⋆ W1 ⋆ W2 ⋆ (H ⋆ V ⋆ WV ⋆ WS ⋆ WR ⋆ TR ⋆ GU ⋆ R)) := by ac_rfl
+      (F ⋆ W1 ⋆ W2 ⋆ (H ⋆ V ⋆ WV ⋆ WS ⋆ WR ⋆ TR ⋆ GU ⋆ R)) := by fperm
 
 private theorem cc_perm_post_occ_back (F W1 W2 H V WV WS WR TR GU R : Mem 64 → Prop) :
     (F ⋆ W1 ⋆ W2 ⋆ (H ⋆ V ⋆ WV ⋆ WS ⋆ WR ⋆ TR ⋆ GU ⋆ R)) =
-      (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ GU ⋆ R) := by ac_rfl
+      (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ GU ⋆ R) := by fperm
 
 private theorem cc_iter_post_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {max_occ pCands pDeg pFl : BitVec 64} {nc : BitVec 32} {v dp dn : BitVec 64}
@@ -1167,7 +1151,7 @@ private theorem cc_iter_post_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               fsteps_nogrp
               ftactic =>
                 rename_i _ ws2' _ ws2'_h _ m_up ws1' ws1'_eq _ hm_up
-                exact hPush ws1' ws2' m_up ws1'_eq ws2'_h (sep_cast hm_up (by ac_rfl)))
+                exact hPush ws1' ws2' m_up ws1'_eq ws2'_h (sep_cast hm_up (by fperm)))
           (fun _ _ => by sym => (fsteps_nogrp; all_goals exact rfl))
     · ftactic => exact hJfl () ml rfl
     · ftactic => exact hJfl () ml rfl
@@ -1176,7 +1160,7 @@ private theorem cc_iter_post_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem cc_perm_pre_occ (H V F WV WS WR W1 W2 TP TN GU R : Mem 64 → Prop) :
     (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ (TP ⋆ TN) ⋆ GU ⋆ R) =
-      (F ⋆ V ⋆ TP ⋆ TN ⋆ GU ⋆ (H ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ R)) := by ac_rfl
+      (F ⋆ V ⋆ TP ⋆ TN ⋆ GU ⋆ (H ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ R)) := by fperm
 
 private theorem cc_iter_pre_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {pGu pPrev pNext pFl pVal : BitVec 64} {inc_flag : Bool}
@@ -1315,7 +1299,7 @@ private theorem cc_collect_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem cc_perm_prol (H V F WV WS WR W1 W2 TR GU R : Mem 64 → Prop) :
     (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ GU ⋆ R) =
-      (H ⋆ GU ⋆ (V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ R)) := by ac_rfl
+      (H ⋆ GU ⋆ (V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ TR ⋆ R)) := by fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_collect_candidates`. -/
 public theorem kissat_sweep_collect_candidates_wp (Γ : Env)
@@ -1358,7 +1342,7 @@ public theorem kissat_sweep_collect_candidates_wp (Γ : Env)
       fsteps_nogrp
       · ftactic =>
           have hv_lt : v.toNat < h.cur_vars.toNat := by assumption
-          have hv1 : (v + 1#64).toNat = v.toNat + 1 := bv64_add1_toNat (by omega)
+          have hv1 : (v + 1#64).toNat = v.toNat + 1 := Common.bv64_add1_toNat (by omega)
           exact cc_collect_iter_wp hOcc hb hlen hlay hv_lt hcL
             fun nc' fl' ws1' ws2' mj' hc' =>
               hJ (nc', v + 1#64, fl', ws1', ws2') mj'

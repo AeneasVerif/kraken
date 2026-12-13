@@ -48,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Watch
 /-! ## 1. Array Footprint `Nodup`, `length`, and Subset Lemmas -/
 
 public theorem congMergeArrs_nodup : congMergeArrs.Nodup := by decide
-public theorem congMarkTrailArrs_nodup : congMarkTrailArrs.Nodup := by decide
+private theorem congMarkTrailArrs_nodup : congMarkTrailArrs.Nodup := by decide
 public theorem congUnitFoldArrs_nodup : congUnitFoldArrs.Nodup := by decide
 public theorem congEquivFoldArrs_nodup : congEquivFoldArrs.Nodup := by decide
 public theorem congHasClauseKArrs_nodup : congHasClauseKArrs.Nodup := by decide
@@ -60,15 +60,15 @@ public theorem congExtractAndArrs_nodup : congExtractAndArrs.Nodup := by decide
 public theorem congExtractGatesArrs_nodup : congExtractGatesArrs.Nodup := by decide
 public theorem congMatchAndArrs_nodup : congMatchAndArrs.Nodup := by decide
 public theorem congMatchXorArrs_nodup : congMatchXorArrs.Nodup := by decide
-public theorem congEnqVarArrs_nodup : congEnqVarArrs.Nodup := by decide
+private theorem congEnqVarArrs_nodup : congEnqVarArrs.Nodup := by decide
 public theorem congEvalEquivArrs_nodup : congEvalEquivArrs.Nodup := by decide
 public theorem congHtRemoveArrs_nodup : congHtRemoveArrs.Nodup := by decide
-public theorem congSaveClearBinsArrs_nodup : congSaveClearBinsArrs.Nodup := by decide
-public theorem congRestoreBinsArrs_nodup : congRestoreBinsArrs.Nodup := by decide
+private theorem congSaveClearBinsArrs_nodup : congSaveClearBinsArrs.Nodup := by decide
+private theorem congRestoreBinsArrs_nodup : congRestoreBinsArrs.Nodup := by decide
 public theorem congEvalGateArrs_nodup : congEvalGateArrs.Nodup := by decide
 public theorem congFwdSubsumeArrs_nodup : congFwdSubsumeArrs.Nodup := by decide
-public theorem congCopyCondbinArrs_nodup : congCopyCondbinArrs.Nodup := by decide
-public theorem congExtractItesArrs_nodup : congExtractItesArrs.Nodup := by decide
+private theorem congCopyCondbinArrs_nodup : congCopyCondbinArrs.Nodup := by decide
+private theorem congExtractItesArrs_nodup : congExtractItesArrs.Nodup := by decide
 public theorem congAllArrs_nodup : congAllArrs.Nodup := by decide
 
 public theorem congMarkTrailArrs_sub_unitFold : congMarkTrailArrs ⊆ congUnitFoldArrs := by decide
@@ -94,11 +94,11 @@ public theorem congEvalEquivArrs_sub_evalGate :
     congEvalEquivArrs ⊆ congEvalGateArrs := by decide
 public theorem congHtRemoveArrs_sub_evalGate :
     congHtRemoveArrs ⊆ congEvalGateArrs := by decide
-public theorem congSaveClearBinsArrs_sub_all :
+private theorem congSaveClearBinsArrs_sub_all :
     congSaveClearBinsArrs ⊆ congAllArrs := by decide
-public theorem congRestoreBinsArrs_sub_all :
+private theorem congRestoreBinsArrs_sub_all :
     congRestoreBinsArrs ⊆ congAllArrs := by decide
-public theorem congEquivFoldArrs_sub_findUnits :
+private theorem congEquivFoldArrs_sub_findUnits :
     congEquivFoldArrs ⊆ congFindUnitsArrs := by decide
 public theorem congCountBinsArrs_sub_extractGates :
     congCountBinsArrs ⊆ congExtractGatesArrs := by decide
@@ -109,16 +109,16 @@ public theorem congHasClauseKArrs_sub_extractGates :
 public theorem congExtractXorKArrs_sub_extractGates :
     congExtractXorKArrs ⊆ congExtractGatesArrs := by decide
 public theorem congUnitFoldArrs_sub_evalGate : congUnitFoldArrs ⊆ congEvalGateArrs := by decide
-public theorem congEquivFoldArrs_sub_evalGate : congEquivFoldArrs ⊆ congEvalGateArrs := by decide
+private theorem congEquivFoldArrs_sub_evalGate : congEquivFoldArrs ⊆ congEvalGateArrs := by decide
 public theorem congMatchAndArrs_sub_evalGate : congMatchAndArrs ⊆ congEvalGateArrs := by decide
 public theorem congMatchXorArrs_sub_evalGate : congMatchXorArrs ⊆ congEvalGateArrs := by decide
-public theorem congEnqVarArrs_sub_evalGate : congEnqVarArrs ⊆ congEvalGateArrs := by decide
+private theorem congEnqVarArrs_sub_evalGate : congEnqVarArrs ⊆ congEvalGateArrs := by decide
 public theorem addBinArrs_sub_evalGate : addBinArrs ⊆ congEvalGateArrs := by decide
 public theorem densePropArrs_sub_evalGate : densePropArrs ⊆ congEvalGateArrs := by decide
 public theorem assignUnitArrs_sub_fwdSubsume : assignUnitArrs ⊆ congFwdSubsumeArrs := by decide
 public theorem watchPushArrs_sub_fwdSubsume : watchPushArrs ⊆ congFwdSubsumeArrs := by decide
 public theorem densePropArrs_sub_fwdSubsume : densePropArrs ⊆ congFwdSubsumeArrs := by decide
-public theorem watchPushArrs_sub_extractItes : watchPushArrs ⊆ congExtractItesArrs := by decide
+private theorem watchPushArrs_sub_extractItes : watchPushArrs ⊆ congExtractItesArrs := by decide
 public theorem congCopyCondbinArrs_sub_extractItes :
     congCopyCondbinArrs ⊆ congExtractItesArrs := by decide
 public theorem congExtractBinsArrs_sub_all : congExtractBinsArrs ⊆ congAllArrs := by decide
@@ -229,7 +229,7 @@ public theorem cg_congValsSound_of_core {F0 : CNF Nat} {F_cur : List (List Nat)}
       (Nat.le_zero.mp (hcl0 ▸ hw.vals_lvl_le (l ^^^ 1) hlt h1))
     simpa [Nat.div_eq_of_lt] using hs
 
-public theorem cg_congLitMarksClear_mono {mv : Nat} {lm : List (BitVec 8)}
+private theorem cg_congLitMarksClear_mono {mv : Nat} {lm : List (BitVec 8)}
     (h : CongLitMarksClear mv lm) : ∀ l < 2 * mv, lm[l]?.getD 0#8 = 0#8 := h
 
 public theorem cg_congDenseCore_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -273,7 +273,7 @@ public theorem cg_watchBounds_of_dense {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 4. Pure `BitVec`, Literal Parity, Entailment & Arena Helpers -/
 
-public theorem cg_bv8_sgt0_iff {v : BitVec 8}
+private theorem cg_bv8_sgt0_iff {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) : (0#8 : BitVec 8).slt v = true ↔ v = 1#8 := by
   rcases hdom with rfl | rfl | rfl <;> decide
 
@@ -281,7 +281,7 @@ public theorem cg_bv8_slt0_iff {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) : v.slt 0#8 = true ↔ v = 0xFF#8 := by
   rcases hdom with rfl | rfl | rfl <;> decide
 
-public theorem cg_bv8_ne0_not_sgt0_eqff {v : BitVec 8}
+private theorem cg_bv8_ne0_not_sgt0_eqff {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8) (hne0 : v ≠ 0#8)
     (hnsgt : ¬ (0#8 : BitVec 8).slt v = true) : v = 0xFF#8 := by
   rcases hdom with rfl | rfl | rfl
@@ -330,7 +330,7 @@ public theorem cg_bv32_even_or_bit_toNat (y b : BitVec 32) :
 public theorem cg_bv32_xor1_eq_litNeg (x : BitVec 32) : (x ^^^ 1#32).toNat = litNeg x.toNat := by
   simp [litNeg, BitVec.toNat_xor]
 
-public theorem cg_bv32_lt_and_ne_xor1_div_lt {ra rb : BitVec 32} (hlt : ra.toNat < rb.toNat)
+private theorem cg_bv32_lt_and_ne_xor1_div_lt {ra rb : BitVec 32} (hlt : ra.toNat < rb.toNat)
     (hne : ra ≠ rb ^^^ 1#32) :
     ra.toNat / 2 < rb.toNat / 2 ∧ (ra ^^^ 1#32).toNat < (rb ^^^ 1#32).toNat := by
   have hdiv_ne : ra.toNat / 2 ≠ rb.toNat / 2 := by
@@ -416,7 +416,7 @@ public theorem cg_slice_pop_step {F_cur : List (List Nat)} {cv alen : Nat}
     | bin hp hf _ _ hent hrest => exact ⟨_, hp, Or.inl ⟨hf, hent, hrest⟩⟩
     | occ hp hp1 hf _ _ href hrest => exact ⟨_, hp, Or.inr ⟨hf, by omega, _, hp1, href, hrest⟩⟩
 
-public theorem cg_bin_subsumes_unass {F_cur : List (List Nat)} {cv : Nat} {vals : List (BitVec 8)}
+private theorem cg_bin_subsumes_unass {F_cur : List (List Nat)} {cv : Nat} {vals : List (BitVec 8)}
     (hvs : CongValsSound F_cur cv vals) {a b : Nat} {unass : List Nat}
     (hb_lt : b < 2 * cv) (hent : (cnfOfClauses F_cur).EntailsClause (cnfClause [a, b]))
     (ha_in : a ∈ unass) (hb_cov : vals[b]?.getD 0#8 = 0xFF#8 ∨ b ∈ unass) :
@@ -444,7 +444,7 @@ private theorem cg_not_mem_erase_of_nodup {α : Type _} [BEq α] [LawfulBEq α] 
       simp only [List.erase_cons, hne, Bool.false_eq_true, ↓reduceIte, List.mem_cons, not_or]
       exact ⟨Ne.symm hxa, cg_not_mem_erase_of_nodup hnd.2⟩
 
-public theorem cg_nodup_lt_length_le : ∀ {n : Nat} {xs : List Nat},
+private theorem cg_nodup_lt_length_le : ∀ {n : Nat} {xs : List Nat},
     xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n := by
   intro n; induction n with
   | zero =>

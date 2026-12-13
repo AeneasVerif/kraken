@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Proof for `kissat_compact_queue_sift` (`Proofs.Compact.kissat_compact_queue_sift`)
@@ -25,15 +26,13 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec.Compact
 open LeanQbe.T.Examples.Kissat.Src.Compact
-
-private theorem bv32_zext_toNat (v : BitVec 32) : (v.setWidth 64).toNat = v.toNat := by
-  rw [BitVec.toNat_setWidth]
-  exact Nat.mod_eq_of_lt (Nat.lt_trans v.isLt (by decide : 2 ^ 32 < 2 ^ 64))
 
 private theorem shl1_toNat {r : BitVec 64} (hr : r.toNat < 2 ^ 62) :
     (r <<< 1#64).toNat = 2 * r.toNat := by
@@ -132,7 +131,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                 rwa [List.getElem?_eq_getElem hch_ws, Option.getD_some] at htmp
               have hcv_lt : ((st.wsL[2 * st.root.toNat + 1]'hch_ws).setWidth 64).toNat <
                   qs.length := by
-                rwa [bv32_zext_toNat]
+                rwa [Common.bv32_setWidth64_toNat]
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -151,7 +150,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                       rwa [List.getElem?_eq_getElem hr_ws, Option.getD_some] at htmp
                     have hrv_lt :
                         ((st.wsL[st.root.toNat]'hr_ws).setWidth 64).toNat < qs.length := by
-                      rwa [bv32_zext_toNat]
+                      rwa [Common.bv32_setWidth64_toNat]
                     have hch_ws' : cst.ch.toNat < (st.wsL.set st.root.toNat cst.cv).length := by
                       rw [List.length_set, st.hlen]; exact Nat.lt_of_lt_of_le cst.hlt hn_le
                     have hcst_bd : cst.ch.toNat < 2 ^ 62 := Nat.lt_trans cst.hlt hn_bd
@@ -227,7 +226,7 @@ public theorem kissat_compact_queue_sift_wp (Γ : Env) :
                           have hsv_lt :
                               ((st.wsL[2 * st.root.toNat + 2]'hc2_ws).setWidth 64).toNat <
                                 qs.length := by
-                            rwa [bv32_zext_toNat]
+                            rwa [Common.bv32_setWidth64_toNat]
                           sym =>
                             fsteps_nogrp
                             ftactic =>

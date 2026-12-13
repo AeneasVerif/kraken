@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorExtHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_try_xor_ite`
@@ -139,7 +140,7 @@ private theorem tryXor_call_hasClK {Γ : Env}
   let tmp' := ((vs.tmp_lits.set 0 x0).set 1 x1).set 2 x2
   let vs0 := vs.set .tmp_lits tmp'
   have hm_vs0 : (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs vs0 ⋆ R) m := by
-    rw [← tryXor_merge_tmp h vs tmp']; exact sep_cast hm (by ac_rfl)
+    rw [← tryXor_merge_tmp h vs tmp']; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hHasClK
   refine ⟨F0, F_cur, h, vs0, R, hwb, hcb, hlen0, har, hnd, hwt, hvdom, hvf, hext, hmk,
     hl0, by decide, by decide, h3_le, hht0, hlt0, hnd0, hm_vs0,
@@ -255,7 +256,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
             have hm_t0 : (array (t := i32) h.tmp_lits vs.tmp_lits ⋆
                 (Eq (h.At hp) ⋆ ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs ⋆
                   R)) m0 := by
-              rw [tryXor_carve_tmp] at hm0; exact sep_cast hm0 (by ac_rfl)
+              rw [tryXor_carve_tmp] at hm0; fperm hm0
             have h2_lt : 2 < vs.tmp_lits.length := by omega
             sym =>
               fsteps_nogrp
@@ -266,7 +267,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
             refine tryXor_call_hasClK (R := R) hHasClK hwb hcb hlen har hnd hwt hvdom hvf hext hmk
               hl0 hht ha_lt (hlt1_lit b hb_lt) (hlt1_lit cl hcl_lt)
               h01.2.1 h02.2.1 h12.2.2 h3_le
-              (by dsimp only [FullHdr.At]; exact sep_cast hm_s2 (by ac_rfl))
+              (by dsimp only [FullHdr.At]; fperm hm_s2)
               fun ok1 vs1 m1 hlen1 hfr1 har1 hwv1 hws1 hva1 hsc1 htp1 hmk1 hht1 hent1 hm1 => ?_
             refine ⟨fun hc => ?_, fun _ => ?_⟩
             · have hc1_ent := hent1 hc
@@ -275,7 +276,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
               have hm_t1 : (array (t := i32) h.tmp_lits vs1.tmp_lits ⋆
                   (Eq (h.At hp) ⋆ ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs1 ⋆
                     R)) m1 := by
-                rw [tryXor_carve_tmp] at hm1; exact sep_cast hm1 (by ac_rfl)
+                rw [tryXor_carve_tmp] at hm1; fperm hm1
               have htl1 : vs1.tmp_lits.length = h.max_vars.toNat := hlen1 .tmp_lits (by decide)
               have h2_lt1 : 2 < vs1.tmp_lits.length := by omega
               sym =>
@@ -288,7 +289,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                 (har1 ▸ hwv1 ▸ hws1 ▸ hwt) (hva1 ▸ hvdom) (hva1 ▸ hvf) hext hmk1
                 hl0 hht1 (hlt1_lit a ha_lt) hb_lt (hlt1_lit cl hcl_lt)
                 h01.1 h02.2.2 h12.2.1 h3_le
-                (by dsimp only [FullHdr.At]; exact sep_cast hm_s5 (by ac_rfl))
+                (by dsimp only [FullHdr.At]; fperm hm_s5)
                 fun ok2 vs2 m2 hlen2 hfr2 har2 hwv2 hws2 hva2 hsc2 htp2 hmk2 hht2 hent2 hm2 => ?_
               have hfr2' : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs2 t = vs t :=
                 fun t h1 h2 => (hfr2 t h1 h2).trans (hfr1 t h1 h2)
@@ -299,7 +300,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                 have hm_t2 : (array (t := i32) h.tmp_lits vs2.tmp_lits ⋆
                     (Eq (h.At hp) ⋆
                       ArrSet h (congHasClauseKArrs.filter (· ∉ [.tmp_lits])) vs2 ⋆ R)) m2 := by
-                  rw [tryXor_carve_tmp] at hm2; exact sep_cast hm2 (by ac_rfl)
+                  rw [tryXor_carve_tmp] at hm2; fperm hm2
                 have htl2 : vs2.tmp_lits.length = h.max_vars.toNat := hlen2 .tmp_lits (by decide)
                 have h2_lt2 : 2 < vs2.tmp_lits.length := by omega
                 sym =>
@@ -314,7 +315,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                   (hva2 ▸ hva1 ▸ hvdom) (hva2 ▸ hva1 ▸ hvf) hext hmk2
                   hl0 hht2 (hlt1_lit a ha_lt) (hlt1_lit b hb_lt) hcl_lt
                   h01.2.2 h02.1 h12.1 h3_le
-                  (by dsimp only [FullHdr.At]; exact sep_cast hm_s8 (by ac_rfl))
+                  (by dsimp only [FullHdr.At]; fperm hm_s8)
                   fun ok3 vs3 m3 hlen3 hfr3 har3 hwv3 hws3 hva3 hsc3 htp3 hmk3 hht3 hent3 hm3 => ?_
                 have hfr3' : ∀ t, t ≠ .tmp_lits → t ≠ .lit_mark → vs3 t = vs t :=
                   fun t h1 h2 => (hfr3 t h1 h2).trans (hfr2' t h1 h2)
@@ -362,7 +363,7 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                         dsimp only [Arg.val, vals, cast_eq, lift2, liftCmp, CmpOp.evalBits,
                           i64, Ty.hasFloat, Bool.false_eq_true, ↓reduceIte] at hc
                         rw [BitVec.ule, decide_eq_true_eq] at hc
-                        bv_omega
+                        bv_alg
                       clear hc
                       have hscr_len : vs3.scratch_buf.length = h.scratch_cap.toNat :=
                         hlen3 .scratch_buf (by decide)
@@ -373,21 +374,21 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                           (Eq (h.At hp) ⋆
                             ArrSet h (congHasClauseKArrs.filter (· ∉ [.scratch_buf])) vs3 ⋆
                             R)) m3 := by
-                        rw [tryXor_carve_scr] at hm3; exact sep_cast hm3 (by ac_rfl)
+                        rw [tryXor_carve_scr] at hm3; fperm hm3
                       clear hm3; dsimp only
                       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEmitXor
                       refine ⟨maxA, F_cur, h.cur_vars.toNat, vs3.scratch_buf, _,
                         hmax2, hmax64, ha_lt, hb_lt, hcl_lt, hcv2,
                         by omega, by omega, xd1, by rwa [hscr3_eq], hm3_scr,
                         fun scr1 ma1 hl1 hp1 hp1_hi hseq1 hma1 => ?_⟩
-                      have hg4 : (g_len + 4#64).toNat = g_len.toNat + 4 := by bv_omega
+                      have hg4 : (g_len + 4#64).toNat = g_len.toNat + 4 := by bv_alg
                       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hEmitXor
                       refine ⟨maxA, F_cur, h.cur_vars.toNat, scr1, _,
                         hmax2, hmax64, hb_lt, ha_lt, hcl_lt, hcv2,
                         by omega, by omega, xd2,
                         by rwa [← hg4] at hseq1,
                         hma1, fun scr2 ma2 hl2 hp2 hp2_hi hseq2 hma2 => ?_⟩
-                      have hg8 : (g_len + 4#64 + 4#64).toNat = g_len.toNat + 8 := by bv_omega
+                      have hg8 : (g_len + 4#64 + 4#64).toNat = g_len.toNat + 8 := by bv_alg
                       have hseq2' : CongGateSeqOk maxA F_cur h.cur_vars.toNat scr2
                           (g_len + 4#64 + 4#64).toNat 0 := by
                         rw [hg4] at hseq2
@@ -398,12 +399,12 @@ public theorem kissat_congruence_try_xor_ite_wp (Γ : Env)
                         by omega, by omega, xd3, hseq2', hma2,
                         fun scr3 ma3 hl3 hp3 hp3_hi hseq3 hma3 => ?_⟩
                       have hg12 : (g_len + 4#64 + 4#64 + 4#64).toNat = g_len.toNat + 12 := by
-                        bv_omega
+                        bv_alg
                       rw [hg8] at hseq3
                       have hma3' : (Eq (h.At hp) ⋆ ArrSet h congHasClauseKArrs
                           (vs3.set .scratch_buf scr3) ⋆ R) ma3 := by
                         rw [← tryXor_merge_scr h vs3 scr3]
-                        exact sep_cast hma3 (by ac_rfl)
+                        fperm hma3
                       exact hJend (g_len + 4#64 + 4#64 + 4#64, ()) ma3 ⟨scr3, by omega,
                         by omega, by omega,
                         fun idx hidx => by

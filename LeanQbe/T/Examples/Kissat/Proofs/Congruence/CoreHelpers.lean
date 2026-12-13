@@ -37,7 +37,8 @@ open LeanQbe.T.Examples.Kissat.Spec.Congruence
 /-! ## 1. Sub-Footprint Overlay on `ArrVals` -/
 
 /-- Overlay array values from `vs_sub` on tags `a ∈ sub`, keeping `vs_rest` elsewhere. -/
-@[expose] public def cgOverlay (sub : List ArrayFieldTag) (vs_sub vs_rest : ArrVals) : ArrVals :=
+@[expose] public noncomputable def cgOverlay (sub : List ArrayFieldTag)
+    (vs_sub vs_rest : ArrVals) : ArrVals :=
   ArrVals.ofFn fun a => if a ∈ sub then vs_sub a else vs_rest a
 
 public theorem cgOverlay_mem {sub : List ArrayFieldTag} {vs_sub vs_rest : ArrVals}

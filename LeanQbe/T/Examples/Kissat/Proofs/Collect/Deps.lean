@@ -446,7 +446,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
         (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R)) m := by
       simp only [AssignMem, collectAssignArrs, ArrSet.cons, ArrSet.nil, sep_emp] at hm_carve ⊢
       dsimp only [arrAtom] at hm_carve
-      exact sep_cast hm_carve (by ac_rfl)
+      fperm hm_carve
     refine hAssign (hp, lit, rsn, alvl, ()) m Q X
       ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
         ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R, hok, ?_⟩
@@ -507,7 +507,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           ac_rfl
         rw [h_sub] at hm_carve
         unfold AssignMem AssignDeactExtraMem
-        exact sep_cast hm_carve (by ac_rfl)
+        fperm hm_carve
       simp only [hnoop, ↓reduceIte, halvl0] at hQ
       refine hAssign (hp, lit, rsn, alvl, ()) m Q X
         ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
@@ -604,7 +604,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
       dsimp only [assignPostLvl0Mem, AssignMem, AssignDeactExtraMem] at hm'
       dsimp only [h', vsSub, ArrVals.set]
       erw [hph_eq]
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     · have hm_carve := arrSet_carve_wrap collectAssignArrs_sub_sweepClause
         collectSweepClauseArrs_nodup collectAssignArrs_nodup hm
       have hm_assign : (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail
@@ -612,7 +612,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
           (ArrSet h (collectSweepClauseArrs.filter (· ∉ collectAssignArrs)) vs ⋆ R)) m := by
         simp only [AssignMem, collectAssignArrs, ArrSet.cons, ArrSet.nil, sep_emp] at hm_carve ⊢
         dsimp only [arrAtom] at hm_carve
-        exact sep_cast hm_carve (by ac_rfl)
+        fperm hm_carve
       simp only [hnoop, ↓reduceIte, halvl0] at hQ
       refine hAssign (hp, lit, rsn, alvl, ()) m Q X
         ⟨h, vs.values, vs.phases, vs.flags, vs.level, vs.reason, vs.trail, vs.trail_pos,
@@ -682,7 +682,7 @@ public theorem assignAtLevelSweepSpec_of_spec {Γ : Env}
       simp only [halvl0, ↓reduceIte] at hm'
       dsimp only [h', vsSub, ArrVals.set]
       erw [hph_eq]
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
 
 /-- Framed `collectSweepClauseArrs` contract for `kissat_backtrack(h, target_lvl)`. -/
 @[expose] public def backtrackSweepSpec : Spec [i64, i64] [] :=
@@ -730,7 +730,7 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
       ac_rfl
     rw [h_sub] at hm_carve
     unfold BacktrackMem
-    exact sep_cast hm_carve (by ac_rfl)
+    fperm hm_carve
   refine hBt (hp, target_lvl, ()) m Q X
     ⟨h, vs.values, vs.phases_target, vs.phases_best, vs.flags, vs.level, vs.reason,
       vs.trail, vs.trail_pos, vs.q_stamp, vs.frame_trail, vs.heap, vs.pos, vs.score,
@@ -774,7 +774,7 @@ public theorem backtrackSweepSpec_of_spec {Γ : Env}
     rw [h_sub']
     dsimp only [BacktrackMem] at hm'
     dsimp only [vs', ArrVals.set]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
 
 /-- Framed `collectSweepClauseArrs` contract for `kissat_push_watch(h, lit, w0, w1, cnt)`. -/
 @[expose] public def pushWatchSweepSpec : Spec [i64, i32, i32, i32, i32] [.bool] :=
@@ -910,7 +910,7 @@ public theorem arenaNextSparseSpec_of_spec {Γ : Env}
   dsimp only [arrAtom] at hm1
   exact hNext (hp, cref, ()) m Q X
     ⟨h, vs.arena, ArrSet h (sparseCollectArrs.filter (· ∉ [.arena])) vs ⋆ R, hok,
-      sep_cast hm1 (by ac_rfl), hQ⟩
+      sep_cast hm1 (by fperm), hQ⟩
 
 /-- Framed `sparseCollectArrs` contract for `kissat_flush_binary_watches_range(h, keep)`. -/
 @[expose] public def flushBinRangeSparseSpec : Spec [i64, i64] [] :=
@@ -1002,7 +1002,7 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
   refine hMove (hp, first_red, dst, ()) m Q X
     ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0,
       ArrSet h (sparseCollectArrs.filter (· ∉ collectMoveEndArrs)) vs ⋆ R, hpre,
-      sep_cast hm1 (by ac_rfl), fun ar' scr' rsns' fred' rwOut m' hpost hfr hm' => ?_⟩
+      sep_cast hm1 (by fperm), fun ar' scr' rsns' fred' rwOut m' hpost hfr hm' => ?_⟩
   let h' := h.set_first_reducible fred'
   have hc : h.CfgEq h' := rfl
   have hunw : ∀ a ∉ collectMoveEndArrs,
@@ -1020,7 +1020,7 @@ public theorem moveEndSparseSpec_of_spec {Γ : Env}
   rw [ArrSet.congr_hdr hc.symm]
   simp only [collectMoveEndArrs, ArrSet.cons, ArrSet.nil, sep_emp]
   dsimp only [arrAtom, ArrVals.set]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 /-- Framed `sparseCollectArrs` contract for `kissat_rewatch_clauses_range(h, start, dst)`. -/
 @[expose] public def rewatchRangeSparseSpec : Spec [i64, i64, i64] [.bool] :=

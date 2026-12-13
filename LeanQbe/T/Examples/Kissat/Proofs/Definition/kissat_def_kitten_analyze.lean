@@ -946,7 +946,7 @@ private theorem ana_prologue_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
           List.getElem?_set_ne (by decide), List.getElem?_set_ne (by decide)]
       dsimp only
       refine hCont scr4 _ hnv_le hk4 hscr4_def.symm hte4 ?_
-      rw [← hscr4_def]; subst_vars; framecalc
+      rw [← hscr4_def]; subst_vars; fperm
 
 /-- Framed FrameCalc WP soundness proof of `kissat_def_kitten_analyze` parameterized by
 `Fr : Fa1Frame`. -/
@@ -1157,7 +1157,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 assumption
                               rwa [List.getElem_set_self] at h1
                             refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
-                              by rw [← hscrd_def]; subst_vars; framecalc⟩
+                              by rw [← hscrd_def]; subst_vars; fperm⟩
                             dsimp only; rw [hslit_c3, ← hscrd_def]
                             obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
                             exact ana_break_step hmv_c hmv_lo' hlen_scrc hnv_c
@@ -1204,7 +1204,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               rw [List.getElem?_eq_getElem (hrsn_lt_of hpv_lt), Option.getD_some]
                               simpa only [hslit_c2, hscrd_def] using h1
                             refine hJ (i - 1#32, _, scrd) _ ⟨hkd, fun hpre => ?_,
-                              by rw [← hscrd_def]; subst_vars; framecalc⟩
+                              by rw [← hscrd_def]; subst_vars; fperm⟩
                             dsimp only; rw [hslit_c3, ← hscrd_def]
                             obtain ⟨hsem1, hlvl1⟩ := hsemc hpre
                             exact ana_break_step hmv_c hmv_lo' hlen_scrc hnv_c
@@ -1249,7 +1249,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                                 assumption
                               simpa only [hslit_c2, hscrd_def] using h1
                             refine fidAna_call_ana_cl hAnaCl hFr hok h4214 hmv_eq hmv_hi
-                              (by rw [← hscrd_def]; subst_vars; framecalc) hkd ?_
+                              (by rw [← hscrd_def]; subst_vars; fperm) hkd ?_
                             intro scre me hke hfr_e hpost_e hme
                             refine FC.Head.head_wp_jump rfl rfl
                               (hJ2 _ _ ⟨scre, hke, fun hpre => ?_, hme⟩)

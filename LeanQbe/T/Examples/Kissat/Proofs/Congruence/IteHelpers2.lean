@@ -46,7 +46,7 @@ public theorem ite_hdr_set_push (h : FullHdr) (wl1 wu1 om1 wl2 wu2 : BitVec 64) 
       ((h.set_wlen wl2).set_wusable wu2).set_oom om1 :=
   rfl
 
-public theorem ite_hdr_set_oom (h : FullHdr) (wl wu om1 om2 : BitVec 64) :
+private theorem ite_hdr_set_oom (h : FullHdr) (wl wu om1 om2 : BitVec 64) :
     (((h.set_wlen wl).set_wusable wu).set_oom om1).set_oom om2 =
       ((h.set_wlen wl).set_wusable wu).set_oom om2 :=
   rfl
@@ -71,7 +71,7 @@ public theorem ite_denseHdrBounds_set_oom {h : FullHdr} (om : BitVec 64)
   ⟨hd.max_vars_lt, hd.arena_cap_lt, hd.wcap_lt, hd.cur_vars_le, hd.arena_len_le, hd.wlen_le,
     hd.trail_end_le, hd.propagated_le⟩
 
-public theorem ite_denseHdrBounds_set_wusable {h : FullHdr} (wu : BitVec 64)
+private theorem ite_denseHdrBounds_set_wusable {h : FullHdr} (wu : BitVec 64)
     (hd : DenseHdrBounds h) : DenseHdrBounds (h.set_wusable wu) :=
   ⟨hd.max_vars_lt, hd.arena_cap_lt, hd.wcap_lt, hd.cur_vars_le, hd.arena_len_le, hd.wlen_le,
     hd.trail_end_le, hd.propagated_le⟩
@@ -141,7 +141,7 @@ public theorem ite_arrLensOk_set_push {h : FullHdr} {vs : ArrVals}
     | exact absurd rfl h3
     | rfl
 
-public theorem ite_arrLensOk_rebuild {h : FullHdr}
+private theorem ite_arrLensOk_rebuild {h : FullHdr}
     {fl : List (BitVec 32)} {va : List (BitVec 8)}
     {ar sc tr wv ws wr wk1 wk2 : List (BitVec 32)}
     (hfl : fl.length = h.max_vars.toNat)
@@ -189,7 +189,7 @@ public theorem ite_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
     Std.ExtHashMap.sep_emp]
   ac_rfl
 
-public theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
+private theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h watchPushArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆
@@ -198,7 +198,7 @@ public theorem ite_arrSet_watchPush_unfold (h : FullHdr) (vs : ArrVals) :
     Std.ExtHashMap.sep_emp]
   ac_rfl
 
-public theorem ite_arrSet_copyCondbin_unfold (h : FullHdr) (vs : ArrVals) :
+private theorem ite_arrSet_copyCondbin_unfold (h : FullHdr) (vs : ArrVals) :
     ArrSet h congCopyCondbinArrs vs =
       (array (t := i32) h.watch_vec vs.watch_vec ⋆
         array (t := i32) h.watch_stk vs.watch_stk ⋆
@@ -219,7 +219,7 @@ public theorem ite_arrSet_push_split (h : FullHdr) (vs : ArrVals) :
   rw [ite_arrSet_unfold, ite_arrSet_watchPush_unfold]
   ac_rfl
 
-public theorem ite_arrSet_copyCondbin_split (h : FullHdr) (vs : ArrVals) :
+private theorem ite_arrSet_copyCondbin_split (h : FullHdr) (vs : ArrVals) :
     ArrSet h congExtractItesArrs vs =
       (ArrSet h congCopyCondbinArrs vs ⋆
         (array (t := i32) h.wsort vs.wsort ⋆

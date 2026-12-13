@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_sweep_add_cone` (`Proofs.Sweep.kissat_sweep_add_cone`)
@@ -380,9 +381,9 @@ private theorem cone_occ_scan_tmp_step {F0 : CNF Nat} {F_cur : List (List Nat)} 
   unfold dimacsBound at hdb
   have hcnt_lt31 : cnt.toNat < 2 ^ 31 := by omega
   have hidx_lt31 : idx.toNat < 2 ^ 31 := by omega
-  have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_omega
-  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 := by bv_omega
-  have hm1 : BitVec.ofNat 32 (ilv + 1) - 1#32 = BitVec.ofNat 32 ilv := by bv_omega
+  have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_alg
+  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 := by bv_alg
+  have hm1 : BitVec.ofNat 32 (ilv + 1) - 1#32 = BitVec.ofNat 32 ilv := by bv_alg
   have hilv_lt31 : ilv < 2 ^ 31 := by have := hsu.hcone.nv_le_cv; omega
   have hnew_n : new_l.toNat = 2 * ilv + lit_k.toNat % 2 := by
     dsimp only [new_l]; rw [hilv_tmk, hm1]
@@ -482,7 +483,7 @@ private theorem cone_occ_scan_skip_step {F0 : CNF Nat} {F_cur : List (List Nat)}
     (idx + 1#32).toNat = idx.toNat + 1 ∧
       ConeScanBase F0 F_cur h0 vs0 h vs_k cv qi_l savedNv ws0 ar0 cr
         nv_k.toNat sw_n cnt.toNat (idx + 1#32).toNat := by
-  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 := by bv_omega
+  have hidx1 : (idx + 1#32).toNat = idx.toNat + 1 := by bv_alg
   refine ⟨hidx1, hsb.toSaved, hsb.har, hsb.hlts, fun i hi => ?_, fun j hj => ?_, hsb.hnd⟩
   · rw [hidx1] at hi; rcases Nat.lt_succ_iff_lt_or_eq.mp hi with hlt | rfl
     · exact hsb.hcov i hlt
@@ -736,7 +737,7 @@ private theorem cone_occ_scan_push_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               BitVec.ofNat 32 (nv_k.toNat + 1) := by
             dsimp only [vs_p]
             rw [List.getElem?_set_self htm_bd, Option.getD_some]
-            unfold dimacsBound at hdb; bv_omega
+            unfold dimacsBound at hdb; bv_alg
           have hws_new : (vs_p.work_stk1[nv_k.toNat]?.getD 0#32).toNat = lv.toNat := by
             rw [List.getElem?_set_self hws_bd, Option.getD_some]
           simp only [show (1#32 : BitVec 32) = 1 from rfl] at hnv1 hsb_p
@@ -1010,7 +1011,7 @@ private theorem cone_occ_scan_wp {Γ : Env}
   fsteps_nogrp
   · ftactic =>
       have hk_lt : idx.toNat < sz.toNat := by rw [← haSz]; assumption
-      have hk1 : (idx + 1).toNat = idx.toNat + 1 := by unfold dimacsBound at hdb; bv_omega
+      have hk1 : (idx + 1).toNat = idx.toNat + 1 := by unfold dimacsBound at hdb; bv_alg
       rw [coneOccScanIterSub_decomp]
       refine cone_occ_scan_val_wp hb haCr hcr_ref hng hsz_eq hcr3_bd hk_lt hs_k hmk
         (cone_occ_drop_garb_wp hFwdMark hb haCr haSz hsb_k hcr_ref0 (hae_k ▸ hsz_eq) hcr3_al hmk
@@ -1221,7 +1222,7 @@ private theorem cone_occ_watch_body_wp {Γ : Env}
   have hp1_wstk_n : pw.toNat + 1 < vs_w.watch_stk.length := hp1_nat ▸ hp1_wstk
   have hcr_at : vs_w.watch_stk[pw.toNat + 1]'hp1_wstk_n = cr := by
     rw [← Option.some_inj, ← List.getElem?_eq_getElem hp1_wstk_n, hwstk_eq, hcr_s]
-  have hp2_nat : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by unfold dimacsBound at hwcap; bv_omega
+  have hp2_nat : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by unfold dimacsBound at hwcap; bv_alg
   have ha_w : ArenaClausesInv F_cur h0.cur_vars.toNat h0.arena_len.toNat vs_w.arena := by
     rw [← hh.cur_vars, ← hh.arena_len]; exact hb_w.hcone.hdense.witness.arena
   have hwf := ha_w.refs_wf cr.toNat hcr_ref; have har_s := cone_len_ar hb_w.hlen
@@ -1366,9 +1367,9 @@ private theorem cone_watch_loop_wp {Γ : Env}
       rw [hptrs_w.2.2.2.2.2.2.1]
       have hwcap := hb.dense.wcap_lt; have hws_l := cone_len_wstk hlen0
       unfold dimacsBound at hwcap
-      let p1 := pw + 1#64; have hp1_nat : p1.toNat = pw.toNat + 1 := by dsimp only [p1]; bv_omega
+      let p1 := pw + 1#64; have hp1_nat : p1.toNat = pw.toNat + 1 := by dsimp only [p1]; bv_alg
       have hdec1 : pWEnd.toNat - p1.toNat < pWEnd.toNat - pw.toNat := by omega
-      have hp2 : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by bv_omega
+      have hp2 : (pw + 1#64 + 1#64).toNat = pw.toNat + 2 := by bv_alg
       refine wp_join_group (ts := [i64, .bool, i32, i32, .bool, i64])
         (fun (sN', sO', nv', nc', lim', p', ()) m' =>
           pw.toNat < p'.toNat ∧ JwInv (sN', sO', nv', nc', lim', p') m')
@@ -1489,9 +1490,9 @@ private theorem cone_layer_loop_wp {Γ : Env}
       have hcv_tm_bd : cv.toNat < vs_l.tarjan_mark.length := by
         rw [cone_len_tmk hlen_l, hcv_def]; have := hfwd.1
         have := hb.dense.cur_vars_le; omega
-      have hqi_l1_le : (qi_l + 1#32).toNat ≤ layerEnd.toNat := by bv_omega
+      have hqi_l1_le : (qi_l + 1#32).toNat ≤ layerEnd.toNat := by bv_alg
       have hqi_dec : layerEnd.toNat - (qi_l + 1#32).toNat < layerEnd.toNat - qi_l.toNat := by
-        bv_omega
+        bv_alg
       have hcb_l : ConeBase F0 F_cur h0 vs0 h_l vs_l cv qi_l nv_l.toNat swN_l lim_l :=
         ⟨hlen_l, hro_l, hgu_l, hsw_l, hcone_l, hcv_tmk, by rw [hcv_def]⟩
       rw [← hptrs_l.2.2.2.2.2.2.2.2.1, ← hptrs_l.2.2.2.2.2.2.2.2.2.1]
@@ -1560,8 +1561,8 @@ private theorem cone_layer_loop_wp {Γ : Env}
           · dsimp only; rw [hwOff_p, hwSz_p]; exact hwf.2.2.2.2.2.1
           · dsimp only; rw [hwOff_p, hwSz_p, hwf.2.2.2.2.1, hwf.1]; exact hdw.slices _ hlit_lt
           · intro h' sN' sO' nv' nc' lim' vs' m' hle' hcb' hm'
-            exact ih_p (sN', sO', nv', nc', lim', pol + 1#32) m' (by dsimp only; bv_omega)
-              ⟨(by dsimp only; bv_omega), hle', h', vs', hcb', hm'⟩
+            exact ih_p (sN', sO', nv', nc', lim', pol + 1#32) m' (by dsimp only; bv_alg)
+              ⟨(by dsimp only; bv_alg), hle', h', vs', hcb', hm'⟩
       · ftactic =>
           exact ih_l (swN_p, swOvf_p, nv_p, nc_p, qi_l + 1, lim_p) mp hqi_dec
             ⟨hqi_l1_le, hle_nv_p, h_p, vs_p, hcb_p.hlen, hcb_p.hro, hcb_p.hgu, hcb_p.hsw,
@@ -1932,7 +1933,7 @@ private theorem cone_exit_swept_ovf_wp {Γ : Env}
   fsteps_nogrp
   · ftactic =>
       have hcp_lt : cp.toNat < h0.arena_len.toNat := by rw [← hh.arena_len]; assumption
-      have hcp32 : (BitVec.setWidth 32 cp).toNat = cp.toNat := by bv_omega
+      have hcp32 : (BitVec.setWidth 32 cp).toNat = cp.toNat := by bv_alg
       have hcp_in : (BitVec.setWidth 32 cp).toNat ∈
           arenaClauseRefs vs0.arena h0.arena_len.toNat := hcp32 ▸ hcp_ref hcp_lt
       obtain ⟨hbd_c, hl', href', hd'⟩ := cone_update_swept_dense false hb hh hl_c hd_c href_c
@@ -2073,7 +2074,7 @@ private theorem cone_exit_swept_fast_wp {Γ : Env}
       obtain ⟨hcr_bd, hl', href', hd'⟩ := cone_update_swept_dense false hb hh hl_s hd_s href_s
         hcr_in
       simp only [Bool.false_eq_true, ite_false] at hl' href' hd'
-      have hsi1 : (si + 1#64).toNat = si.toNat + 1 := by have := hsw.le_max; bv_omega
+      have hsi1 : (si + 1#64).toNat = si.toNat + 1 := by have := hsw.le_max; bv_alg
       sym =>
       fsteps_nogrp
       · ftactic => rw [show (si + 1 : BitVec 64) = si + 1#64 from rfl, hsi1]; omega
@@ -2229,8 +2230,8 @@ private theorem cone_jd_loop_wp {Γ : Env}
     · ftactic => exact ⟨h_d, vs_d, hlen, hro, hgu, hsw, hcone, hmd⟩
     · ftactic =>
         have hdep_lt : depth.toNat < dlim.toNat := ‹_›
-        have hdep1_le : (depth + 1#32).toNat ≤ dlim.toNat := by bv_omega
-        have hdep_dec : dlim.toNat - (depth + 1#32).toNat < dlim.toNat - depth.toNat := by bv_omega
+        have hdep1_le : (depth + 1#32).toNat ≤ dlim.toNat := by bv_alg
+        have hdep_dec : dlim.toNat - (depth + 1#32).toNat < dlim.toNat - depth.toNat := by bv_alg
         refine cone_layer_loop_wp hAddImp hFwdMark hb hmin hlen0 hdw hpKimp hpK haSwMax hmvA
           hqi_nv hlen hro hgu hsw hcone hmd
           fun h' sN' sO' nv' nc' qi' lim' vs' m' hqi' hl' hr' hg' hs' hc' hm' =>

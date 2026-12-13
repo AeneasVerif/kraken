@@ -50,7 +50,7 @@ private theorem parseM6Mem_recover {hp cnf_ptr : BitVec 64} {cnfBytes : List UIn
   change Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (List.drop 32 h.toBytes) = Eq (h.At hp) at hsplit
   dsimp only [ParseM6Mem]
   rw [← hsplit]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem tumbleFinish_elen_le {h : FullHdr} {elen' : BitVec 64}
     (hb : ParseHdrBounds h)
@@ -71,7 +71,7 @@ private theorem parseM6Mem_congr_hdr {hp cnf_ptr : BitVec 64} {cnfBytes : List U
     (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs ⋆ F hp h' ⋆ R) m := by
   dsimp only [ParseM6Mem, FullHdr.At]
   rw [← ArrSet.congr_hdr hc, ← hF hp h h' hc hmcl]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem pb_parse_r1_step_hascl {strict : Bool} {hp cnf_ptr : BitVec 64}
     {cnfBytes : List UInt8} {origI0 : Nat} {h_init : FullHdr} {vs_init : ArrVals}
@@ -213,7 +213,7 @@ private theorem body_prop_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
                 Expr.jnz (Arg.var p.fst) (Expr.jump Js.fst (Arg.imm true, ()))
                   (Expr.jump Js.fst (Arg.var false, ()))))) m_hc := by
   have hm_in : (ParseM6Mem hp h' ext vs_post ⋆ F hp h' ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m_hc :=
-    sep_cast hm_hc (by ac_rfl)
+    sep_cast hm_hc (by fperm)
   refine wp_call_of_spec _ _ (hprop _ m_hc _ _ ?_)
   dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, searchPropagateParseSpecWith]
   refine ⟨_, F_cur', h', ext, vs_post, bytes cnf_ptr cnfBytes ⋆ R, hm6, hb', hl_m, hsp'.witness,
@@ -523,7 +523,7 @@ private theorem body_skip_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
     (bytes (hp + 32#64) (List.drop 32 h.toBytes) ⋆ array64 (hp - 2304#64) ext ⋆
       ArrSet h parseArrs vs ⋆ F hp h ⋆ R),
     st.d_cur, hcend, hfit, st.j_le,
-    (by dsimp only [KissatDimacs.At]; exact sep_cast hm_d (by ac_rfl)), ?_⟩
+    (by dsimp only [KissatDimacs.At]; fperm hm_d), ?_⟩
   cases hpc : parseClause h.d.mv.toNat (List.drop j cnfBytes) with
   | none =>
     intro cur' val' m_sc hm_sc
@@ -533,7 +533,7 @@ private theorem body_skip_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
       ftactic =>
         have hm1 : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h1_d ext vs ⋆ F hp h1_d ⋆ R) m_sc :=
           parseM6Mem_from_skipClause (h := h) cur' val' hF
-            (by dsimp only [KissatDimacs.At]; exact sep_cast hm_sc (by ac_rfl))
+            (by dsimp only [KissatDimacs.At]; fperm hm_sc)
         exact hQ _ _ _ _ _ (pb_skip_fail_exit hb_init st hc_lt hpc cur' val') hm1
   | some p =>
     intro j' m_sc _ _ hj'_le hdrop' hm_sc
@@ -544,7 +544,7 @@ private theorem body_skip_wp {F : ParseExtraFrame} (hF : ParseExtraFrameOk F) {s
       ftactic =>
         have hm1 : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h1_d ext vs ⋆ F hp h1_d ⋆ R) m_sc :=
           parseM6Mem_from_skipClause (h := h) (cnf_ptr + BitVec.ofNat 64 j') 0#64 hF
-            (by dsimp only [KissatDimacs.At]; exact sep_cast hm_sc (by ac_rfl))
+            (by dsimp only [KissatDimacs.At]; fperm hm_sc)
         exact ⟨h1_d, ext, vs, pb_skip_step hb_init st hc_lt hpc hj'_le hdrop', hm1⟩
 
 private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameOk F) {strict : Bool}
@@ -582,7 +582,7 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
   refine wp_call_of_spec _ _ (htumble _ m_ok _ _ ?_)
   dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, tumbleFinishBodySpecWith]
   refine ⟨h1_d, ext, vs, bytes cnf_ptr cnfBytes ⋆ R, htfb, st.cur_level,
-    arrLensOk_congr_hdr (h := h) (h' := h1_d) rfl st.lens, sep_cast hm1 (by ac_rfl), ?_⟩
+    arrLensOk_congr_hdr (h := h) (h' := h1_d) rfl st.lens, sep_cast hm1 (by fperm), ?_⟩
   intro elen' vs_tf m_tf hl_tf hntf hlt_e hge_e hm_tf
   clear hm1
   cases unsat
@@ -605,7 +605,7 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
         refine wp_call_of_spec _ _ (hdefrag _ m_tf _ _ ?_)
         dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, defragVectorsSpecWith]
         refine ⟨h2, ext, vs_tf, bytes cnf_ptr cnfBytes ⋆ R, st.m6, hb2, hl_tf, hlay,
-          sep_cast hm_tf (by ac_rfl), ?_⟩
+          sep_cast hm_tf (by fperm), ?_⟩
         intro wlen' wvec' wstk' wsort' m_df hwl' hwv' hws' hwso' hlay' _ hpres_w hm_df
         sym =>
           fsteps_nogrp
@@ -613,7 +613,7 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
             exact hQ _ _ _ _ _
               (pb_eof_sat_exit st _ hdim helen' hl_tf hntf hwl' hwv' hws' hwso' hlay'
                 hpres_w (hno_ut rfl))
-              (sep_cast hm_df (by ac_rfl))
+              (sep_cast hm_df (by fperm))
   · have helen' : strict = true → elen'.toNat ≤ h.extend_cap.toNat := by
       intro hs
       by_cases hlt : h1_d.d.mv.toNat < h1_d.extend_cap.toNat
@@ -626,7 +626,7 @@ private theorem body_eof_tumble_wp {F : ParseExtraFrame} (_hF : ParseExtraFrameO
       fsteps_nogrp
       ftactic =>
         exact hQ _ _ _ _ _ (pb_eof_unsat_exit st _ hdim helen' hl_tf hntf)
-          (sep_cast hm_tf (by ac_rfl))
+          (sep_cast hm_tf (by fperm))
 
 public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
     (hF : ParseExtraFrameOk F) {strict : Bool} {Γ : Env}
@@ -702,7 +702,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                               have hm_w' : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h ext vs ⋆
                                   F hp h ⋆ R) m_w :=
                                 parseM6Mem_recover
-                                  (by dsimp only [KissatDimacs.At]; exact sep_cast hm_d (by ac_rfl))
+                                  (by dsimp only [KissatDimacs.At]; fperm hm_d)
                               clear hm_d
                               have hm_w_hdr := hm_w'
                               dsimp only [ParseM6Mem, FullHdr.At] at hm_w_hdr
@@ -861,7 +861,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                     (parseM6Mem_recover
                                       (by
                                         dsimp only [KissatDimacs.At]
-                                        exact sep_cast hm_d (by ac_rfl)))
+                                        fperm hm_d))
                           · obtain ⟨accCnf, F_cur, j, origVals, st⟩ := hinv
                             have hoom_f : oom = false := st.unsat_no_oom rfl
                             subst hoom_f
@@ -878,7 +878,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                         · exact hQ _ _ _ _ _
                             (pb_oom_exit ⟨accCnf, F_cur, j, origVals, st⟩)
                             (parseM6Mem_recover
-                              (by dsimp only [KissatDimacs.At]; exact sep_cast hm_d (by ac_rfl)))
+                              (by dsimp only [KissatDimacs.At]; fperm hm_d))
                         · exact absurd (st.unsat_no_oom rfl) Bool.false_ne_true.symm
                     · ftactic =>
                         have hc_ge : ¬ i.toNat < h.d.nc.toNat := ‹_›
@@ -892,7 +892,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                           (Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (List.drop 32 h.toBytes) ⋆
                             array64 (hp - 2304#64) ext ⋆ ArrSet h parseArrs vs ⋆ F hp h ⋆ R),
                           st.d_cur, hpre.cend_eq, hpre.cnf_fit, st.j_le,
-                          (by dsimp only [KissatDimacs.At]; exact sep_cast hm_d (by ac_rfl)), ?_⟩
+                          (by dsimp only [KissatDimacs.At]; fperm hm_d), ?_⟩
                         intro j' _ hj' hdrop'
                         let h1_d := h.set_d
                           { mv := h.d.mv, nc := h.d.nc, cur := cnf_ptr + BitVec.ofNat 64 j',
@@ -907,7 +907,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                 parseM6Mem_from_skipClause (h := h) (cnf_ptr + BitVec.ofNat 64 j')
                                   h.d.val hF
                                   (by
-                                    dsimp only [KissatDimacs.At]; exact sep_cast hm_err (by ac_rfl))
+                                    dsimp only [KissatDimacs.At]; fperm hm_err)
                               exact hQ _ _ _ _ _
                                 (pb_eof_ws_err_exit st hc_ge hpre.cend_eq hj' hdrop' hne) hm1
                           · ftactic =>
@@ -918,7 +918,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                 parseM6Mem_from_skipClause (h := h) (cnf_ptr + BitVec.ofNat 64 j')
                                   h.d.val hF
                                   (by
-                                    dsimp only [KissatDimacs.At]; exact sep_cast hm_ok (by ac_rfl))
+                                    dsimp only [KissatDimacs.At]; fperm hm_ok)
                               clear hm_d hm_ok
                               exact body_eof_tumble_wp hF htumble hdefrag hpre hQ st hc_ge hj'
                                 hdrop' heqc hm1)
@@ -942,7 +942,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                     ParseM6Mem hp h_init ext_init { vs_init with glue_used := pk } ⋆
                     F hp h_init ⋆ R) m_gu := by
                   rw [hidx] at hpk; subst hpk
-                  exact parseM6Mem_from_gu (sep_cast hm_gu (by ac_rfl))
+                  exact parseM6Mem_from_gu (sep_cast hm_gu (by fperm))
                 have hm3 := parseM6Mem_to_fd hm2
                 clear hm_gu hm2
                 sym =>
@@ -980,7 +980,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                               have he_fd : e.toNat < fd.length := by rw [hfdl]; omega
                               have he_d4 : (e * 4#64).toNat / 4 = e.toNat := by grind
                               refine ⟨pk_fd, by grind, by rw [hlen_fd]; exact hfdl,
-                                fun k hk => ?_, sep_cast hm_fd' (by ac_rfl)⟩
+                                fun k hk => ?_, sep_cast hm_fd' (by fperm)⟩
                               rw [hpk_fd, he_d4]
                               by_cases hke : k = e.toNat
                               · subst hke; simp [List.getElem?_set_self he_fd]
@@ -999,7 +999,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                                   F hp h' ⋆ R) m_fin :=
                                 parseM6Mem_from_fd (h := h_init) (h' := h') rfl rfl hF
                                   (vs := { vs_init with glue_used := pk }) (fd' := fd)
-                                  (by dsimp only [FullHdr.At]; exact sep_cast hm_fin (by ac_rfl))
+                                  (by dsimp only [FullHdr.At]; fperm hm_fin)
                               exact ⟨h', vs', pb_tumble_init_true hpre hgu' hgu23_pk hfdl htum
                                 hfd_all, hm4⟩)
             · ftactic =>
@@ -1008,7 +1008,7 @@ public theorem kissat_parse_dimacs_body_impl_framed {F : ParseExtraFrame}
                     ParseM6Mem hp h_init ext_init { vs_init with glue_used := pk } ⋆
                     F hp h_init ⋆ R) m_gu := by
                   rw [hidx] at hpk; subst hpk
-                  exact parseM6Mem_from_gu (sep_cast hm_gu (by ac_rfl))
+                  exact parseM6Mem_from_gu (sep_cast hm_gu (by fperm))
                 exact ⟨h_init, { vs_init with glue_used := pk },
                   pb_tumble_init_false hpre hgu' hgu23_pk hno, hm2⟩
 

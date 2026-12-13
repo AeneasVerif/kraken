@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_u64_sort`
@@ -21,6 +22,7 @@ import LeanQbe.T.Logic.ControlComb
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 set_option framecalc.normIdx true
 
@@ -180,7 +182,7 @@ public theorem kissat_congruence_u64_sort_wp (Γ : Env)
             · ftactic =>
                 have hi_pos : (0#64).toNat < i.toNat := by assumption
                 rw [show (0#64).toNat = 0 from rfl] at hi_pos
-                have hi_sub : (i - 1#64).toNat = i.toNat - 1 := by bv_omega
+                have hi_sub : (i - 1#64).toNat = i.toNat - 1 := by bv_alg
                 refine wp_call_of_spec _ _
                   (hSift (a, i - 1#64, n, ()) m1 _ X
                     ⟨xs1, R, by rw [hi_sub]; omega, by rw [hlen1]; exact hn,
@@ -204,7 +206,7 @@ public theorem kissat_congruence_u64_sort_wp (Γ : Env)
                 have hi_le0 : ¬ (0#64).toNat < i.toNat := by assumption
                 rw [show (0#64).toNat = 0 from rfl] at hi_le0
                 have hi0 : i.toNat = 0 := by omega
-                have hn_sub : (n - 1#64).toNat = n.toNat - 1 := by bv_omega
+                have hn_sub : (n - 1#64).toNat = n.toNat - 1 := by bv_alg
                 sym =>
                   fsteps_nogrp
                   ftactic =>
@@ -251,7 +253,7 @@ public theorem kissat_congruence_u64_sort_wp (Γ : Env)
                                   (by simpa only [BitVec.toNat_ofNat] using hstep.2.1),
                                   ?_, fun xs3 m3 hlen3 htail3 hperm3 hheap3 hm3 => ?_⟩)
                             · framecalc
-                            · have he_sub : (end_ - 1#64).toNat = end_.toNat - 1 := by bv_omega
+                            · have he_sub : (end_ - 1#64).toNat = end_.toNat - 1 := by bv_alg
                               have hpost := sort_sift_post_lift (e1 := end_.toNat) (n := n.toNat)
                                 he_lt (by omega) hstep.1 hstep.2.2.2.2.1 hstep.2.2.2.2.2
                                 hstep.2.2.1 hstep.2.2.2.1 hlen3 htail3 hperm3

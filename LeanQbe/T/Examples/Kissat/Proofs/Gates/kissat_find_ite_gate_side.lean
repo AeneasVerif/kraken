@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_find_ite_gate_side`
@@ -29,6 +30,8 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -40,14 +43,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
 
 /-! ## Pure Arithmetic & Abstract Frame Helpers -/
-
-private theorem bv32_zext64_eq (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-private theorem bv32_add1_eq {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hx
 
 private theorem bv32_ite_add_toNat (off idx : BitVec 32)
     (hoff : off = 0#32 ∨ off = 2001#32) (hi : idx.toNat < 2001) :
@@ -63,7 +58,7 @@ private theorem bv32_succ_of_lt {x n : BitVec 32} (hx : x.toNat < n.toNat) (hn :
     n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by
   have hx2001 : x.toNat < 2001 := Nat.lt_of_lt_of_le hx hn
   have h1 : (x + 1#32).toNat = x.toNat + 1 :=
-    bv32_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hx2001 1) (by decide))
+    Common.bv32_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hx2001 1) (by decide))
   exact ⟨h1, h1.symm ▸ Nat.succ_le_of_lt hx,
     h1.symm ▸ Nat.sub_lt_sub_left hx (Nat.lt_succ_self _)⟩
 
@@ -73,7 +68,7 @@ private theorem bv32_of_succ_lt {x n : BitVec 32} (hle : x.toNat ≤ n.toNat)
     n.toNat - (x + 1#32).toNat < n.toNat - x.toNat := by
   have hle2001 : x.toNat ≤ 2001 := Nat.le_trans hle hn
   have h1 : (x + 1#32).toNat = x.toNat + 1 :=
-    bv32_add1_eq (Nat.lt_of_le_of_lt (Nat.add_le_add_right hle2001 1) (by decide))
+    Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.add_le_add_right hle2001 1) (by decide))
   have hlt : x.toNat < n.toNat := by rw [h1] at hx; exact Nat.lt_trans (Nat.lt_succ_self _) hx
   exact ⟨hlt, h1, Nat.le_of_lt hx, h1.symm ▸ Nat.sub_lt_sub_left hlt (Nat.lt_succ_self _)⟩
 
@@ -314,7 +309,7 @@ private theorem iteCountIn_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem
     wp Γ Q X (iteCountIn pScr lit_off (kLoop, ()) lc idx) m := by
   have hadd := bv32_ite_add_toNat lit_off idx hoff hidx_2001
   have hz_bd : (BitVec.setWidth 64 (lit_off + idx)).toNat < scr.length := by
-    rw [bv32_zext64_eq, hadd]; exact hbd
+    rw [Common.bv32_setWidth64_toNat, hadd]; exact hbd
   have _ := hz_bd
   unfold iteCountIn
   refine wp_join_state_pure (ts := [i64]) (fun x => (x, ())) (fun _ => True)
@@ -418,7 +413,7 @@ private theorem iteLoadCr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 
     Nat.lt_trans (Nat.add_lt_add_of_le_of_lt hlo hidx_2001) (by decide : 4002 < 4132)
   have hbd : lit_off.toNat + idx.toNat < scr.length := Nat.lt_trans hsum_lt h4132
   have hz_bd : (BitVec.setWidth 64 (lit_off + idx)).toNat < scr.length := by
-    rw [bv32_zext64_eq, hadd]; exact hbd
+    rw [Common.bv32_setWidth64_toNat, hadd]; exact hbd
   have _ := h4132; have _ := hz_bd
   unfold iteI0LoadCr
   sym =>
@@ -490,14 +485,14 @@ private theorem iteSetMask1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Me
   have hoff_lt : (base + (idx >>> (5 : Nat))).toNat < scr.length :=
     hfr0.1.symm ▸ Nat.lt_trans hm_idx.2.2 (Nat.lt_of_lt_of_le (by decide) hsc16)
   have hz_bd : (BitVec.setWidth 64 (base + (idx >>> (5 : Nat)))).toNat < scr.length := by
-    rw [bv32_zext64_eq]; exact hoff_lt
+    rw [Common.bv32_setWidth64_toNat]; exact hoff_lt
   have _ := hz_bd
   unfold iteSetMask1
   sym =>
     fsteps_nogrp
     · ftactic =>
         rename_i m' scr' hscr' _ hm'
-        try rw [bv32_zext64_eq] at hscr'
+        try rw [Common.bv32_setWidth64_toNat] at hscr'
         have hlo : 4002 ≤ base.toNat + idx.toNat / 32 := hm_idx.1 ▸ hm_idx.2.1
         have hhi : base.toNat + idx.toNat / 32 < 4132 :=
           Nat.lt_trans (hm_idx.1 ▸ hm_idx.2.2) (by decide : 4130 < 4132)

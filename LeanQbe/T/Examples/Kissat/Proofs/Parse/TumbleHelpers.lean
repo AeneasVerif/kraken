@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import Std.Sat.CNF.Relabel
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Pure Parse-Local Tumble Renaming & UNSAT Soundness Lemmas (`Proofs.Parse.TumbleHelpers`)
@@ -22,6 +23,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat
 open LeanQbe.T
@@ -149,21 +152,14 @@ public theorem tumbleLit_mod2 (tum : Bool) (fd : List (BitVec 32)) (l : Nat) :
     tumbleLit tum fd l % 2 = l % 2 := by
   unfold tumbleLit; omega
 
-private theorem tum_nat_xor1_eq (l : Nat) :
-    l ^^^ 1 = if l % 2 = 0 then l + 1 else l - 1 := by
-  have h : l ^^^ 1 = 2 * (l / 2) + (1 - l % 2) := by
-    apply Nat.eq_of_testBit_eq; intro i
-    cases i <;> grind [Nat.testBit_succ]
-  grind
-
 public theorem tum_nat_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := by
-  rw [tum_nat_xor1_eq]; by_cases h : l % 2 = 0 <;> simp [h] <;> omega
+  rw [Lib.KissatBvKit.nat_xor1_ite]; by_cases h : l % 2 = 0 <;> simp [h] <;> omega
 
 public theorem tumbleLit_xor1 (tum : Bool) (fd : List (BitVec 32)) (l : Nat) :
     tumbleLit tum fd (l ^^^ 1) = tumbleLit tum fd l ^^^ 1 := by
   unfold tumbleLit
-  rw [tum_nat_xor1_div2, tum_nat_xor1_eq l,
-    tum_nat_xor1_eq (2 * tumblePi tum fd (l / 2) + l % 2)]
+  rw [tum_nat_xor1_div2, Lib.KissatBvKit.nat_xor1_ite l,
+    Lib.KissatBvKit.nat_xor1_ite (2 * tumblePi tum fd (l / 2) + l % 2)]
   by_cases h : l % 2 = 0
   · have h2 : (l + 1) % 2 = 1 := by omega
     simp [h, h2]
@@ -414,9 +410,6 @@ public theorem tumbleValsRel_set_unmapped {tum : Bool} {mv next ev : Nat}
         unfold tumbleLit tumblePi; simp only [↓reduceIte, List.getElem?_set_ne hne]
       rw [hlit_eq]; exact h0
 
-private theorem nat_xor1_lt_two_mul {l mv : Nat} (hl : l < 2 * mv) : l ^^^ 1 < 2 * mv := by
-  rw [tum_nat_xor1_eq]; by_cases h : l % 2 = 0 <;> simp [h] <;> omega
-
 public theorem tumbleValsRel_assign_unit {tum : Bool} {mv next l : Nat}
     {fd : List (BitVec 32)} {vext vint : List (BitVec 8)}
     (hm : TumbleInv tum mv next fd)
@@ -429,8 +422,8 @@ public theorem tumbleValsRel_assign_unit {tum : Bool} {mv next l : Nat}
       ((vint.set tl 1#8).set (tl ^^^ 1) 0xFF#8) := by
   intro tl k hk
   have htl_lt : tl < 2 * mv := tumbleLit_lt hm hl hmap
-  have hln_lt : l ^^^ 1 < 2 * mv := nat_xor1_lt_two_mul hl
-  have htln_lt : tl ^^^ 1 < 2 * mv := nat_xor1_lt_two_mul htl_lt
+  have hln_lt : l ^^^ 1 < 2 * mv := Common.nat_xor1_lt hl
+  have htln_lt : tl ^^^ 1 < 2 * mv := Common.nat_xor1_lt htl_lt
   have hdiv_ln : (l ^^^ 1) / 2 = l / 2 := tum_nat_xor1_div2 l
   by_cases hkn : k = l ^^^ 1
   · subst hkn
@@ -500,7 +493,7 @@ public theorem tumbleUnusedZero_assign {tum : Bool} {mv next tl : Nat}
     TumbleUnusedZero tum mv next ((vint.set tl 1#8).set (tl ^^^ 1) 0xFF#8) := by
   intro ht j hj1 hj2
   have htl' := htl ht
-  have htln' : tl ^^^ 1 < 2 * next := nat_xor1_lt_two_mul htl'
+  have htln' : tl ^^^ 1 < 2 * next := Common.nat_xor1_lt htl'
   rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
   exact hunz ht j hj1 hj2
 

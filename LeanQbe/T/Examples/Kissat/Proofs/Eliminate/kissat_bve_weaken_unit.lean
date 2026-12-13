@@ -63,7 +63,7 @@ private theorem wunit_sep_delBin
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
     (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P13 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P13 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+      (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P13 ⋆ (P1 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
   rw [heq]
 
 private theorem wunit_sep_dec
@@ -71,7 +71,7 @@ private theorem wunit_sep_dec
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
     (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-      (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+      (P0 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
   rw [heq]
 
 private theorem wunit_sep_push
@@ -80,7 +80,7 @@ private theorem wunit_sep_push
     (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P10 ⋆ P9 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
   have heq : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
       (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P10 ⋆ P9 ⋆ P13 ⋆
-        (P1 ⋆ P2 ⋆ P3 ⋆ P11 ⋆ P12 ⋆ P14)) := by ac_rfl
+        (P1 ⋆ P2 ⋆ P3 ⋆ P11 ⋆ P12 ⋆ P14)) := by fperm
   rw [heq]
 
 private theorem wunit_unpack_mem {h0 hL : FullHdr} {vsL : ArrVals}
@@ -698,7 +698,7 @@ private theorem wunit_occ_dec_bin_wp {τ : List Ty} {Γ : Env} {F : ElimExtraFra
           array (t := i32) h.q_stamp vs2.q_stamp ⋆ array64 h.score vs2.score ⋆
           array (t := i32) h.work_stk1 vs2.work_stk1 ⋆ array64 h.sim_sig vs2.sim_sig ⋆
           array (t := i32) h.extend_stk vs2.extend_stk ⋆
-          array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) by ac_rfl]
+          array (t := i32) h.scratch_buf vs2.scratch_buf ⋆ F hp h2 ⋆ R)) by fperm]
   have hupd : ∀ ws2' m', ws2'.length = vs2.work_stk2.length →
       (array (t := i32) h.work_stk2 ws2' ⋆
         (Eq (h2.At hp) ⋆ array (t := i8) h.values vs2.values ⋆ array (t := i32) h.flags vs2.flags ⋆
@@ -1259,7 +1259,7 @@ private theorem wunit_iter_bin_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List 
         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
         array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
         array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL := by
-    rw [hpwvL]; exact sep_cast hinvL.mem (by ac_rfl)
+    rw [hpwvL]; exact sep_cast hinvL.mem (by fperm)
   fsplit_wp (wunit_iter_bin_slice_wp hb hwv_l hblk hot_lt hm_wv (fun _ _ => by
     clear hm_wv
     exact wunit_bin_branch_wp hb hDb hPush hinvL hblk hot_lt hhidx hJ))
@@ -1295,7 +1295,7 @@ private theorem wunit_iter_large_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : Lis
         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
         array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
         array (t := i32) h.scratch_buf vsL.scratch_buf ⋆ F hp hL ⋆ R)) mL :=
-    sep_cast hinvL.mem (by ac_rfl)
+    sep_cast hinvL.mem (by fperm)
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1378,7 +1378,7 @@ private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
         array (t := i32) h.work_stk1 vsL.work_stk1 ⋆ array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
         array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.extend_stk vsL.extend_stk ⋆
         F hp hL ⋆ R)) mL :=
-    sep_cast hinvL.mem (by ac_rfl)
+    sep_cast hinvL.mem (by fperm)
   fsplit_wp (wunit_iter_slice_wp (F := F) (F_cur := F_cur) (hp := hp) (h := h) (vs := vs)
     (R := R) (by rw [hscr_lenL]; exact hcap_bd) (by rw [hscr_lenL]; omega) hm_sb hLoop
     (fun hi_lt hidx_lt J_nxt hJ_nxt hbin => by
@@ -1419,7 +1419,7 @@ private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
             array (t := i32) h.work_stk2 vsL.work_stk2 ⋆
             array64 h.sim_sig vsL.sim_sig ⋆ array (t := i32) h.scratch_buf vsL.scratch_buf ⋆
             F hp hL ⋆ R)) mL := by
-        rw [hptrs_ext]; exact sep_cast hinvL.mem (by ac_rfl)
+        rw [hptrs_ext]; exact sep_cast hinvL.mem (by fperm)
       exact wunit_exit_wp hel_ltL (by rw [hext_lenL]; omega) hm_ext fun ext1 m1 hext1_l hm1 => by
         have hel1_n : (hL.extend_len + 1#64).toNat = hL.extend_len.toNat + 1 := by
           rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -1434,7 +1434,7 @@ private theorem wunit_iter_wp {Γ : Env} {F : ElimExtraFrame} {F_cur : List (Lis
           hinvL.nd hinvL.wat hinvL.refs ?_
         refine wunit_pack_mem (h0 := h) (hL := hFin) (vsL := vsFin) hinvL.fr.cfg ?_
         rw [← hFeq]; rw [hptrs_ext] at hm1
-        exact sep_cast hm1 (by ac_rfl)))
+        fperm hm1))
 
 /-- Framed FrameCalc WP soundness proof for `kissat_bve_weaken_unit`. -/
 private theorem kissat_bve_weaken_unit_wp_framed (Γ : Env)

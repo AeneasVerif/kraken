@@ -23,6 +23,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation ITE-Gate ASTs & Helpers (`EvalGateTag2Helpers`)
@@ -417,7 +418,7 @@ public theorem t2_ne0_of_sext {v : BitVec 8}
     (hne : (v.signExtend 32) ≠ 0#32) : v ≠ 0#8 := fun hz => by
   rw [hz] at hne; exact hne rfl
 
-public theorem t2_eq0_of_sext {v : BitVec 8}
+private theorem t2_eq0_of_sext {v : BitVec 8}
     (hdom : v = 0#8 ∨ v = 1#8 ∨ v = 0xFF#8)
     (hz : v.signExtend 32 = 0#32) : v = 0#8 := by
   rcases hdom with hd | hd | hd <;> rw [hd] at hz ⊢ <;> first | rfl | exact absurd hz (by decide)
@@ -542,7 +543,7 @@ public theorem t2_bv32_and_not1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < n) 
     (x &&& ~~~1#32).toNat < n := by
   rw [cg_bv32_and_not1_toNat]; omega
 
-public theorem t2_and2_unit_neg_of_eq {F : CNF Nat} {lhs a0 a1 : BitVec 32}
+private theorem t2_and2_unit_neg_of_eq {F : CNF Nat} {lhs a0 a1 : BitVec 32}
     (hand : ∀ α, F.Sat α →
       evalLitVal α lhs.toNat = (evalLitVal α a0.toNat && evalLitVal α a1.toNat))
     (hcase : a0 = a1 ^^^ 1#32 ∨ a0 = lhs ^^^ 1#32 ∨ a1 = lhs ^^^ 1#32) :
@@ -569,7 +570,7 @@ public theorem t2_take_two {α : Type} (xs : List α) (h0 : 0 < xs.length) (h1 :
   · simp at h1
   · rfl
 
-public theorem t2_and2GateDef_of_eval {F : CNF Nat} {g x0 x1 : Nat}
+private theorem t2_and2GateDef_of_eval {F : CNF Nat} {g x0 x1 : Nat}
     (hev : ∀ α, F.Sat α → evalLitVal α g = (evalLitVal α x0 && evalLitVal α x1)) :
     AndGateDef F g [x0, x1] := by
   refine ⟨cg_entails_of_eval_mem fun α hα => ?_, fun x hx => ?_⟩
@@ -623,7 +624,7 @@ public theorem t2_and2_entails_bin {F_cur : List (List Nat)} {lhs' a0 a1 b : Bit
 
 /-! ## 3. V2 5-Word Scratch Rewrite & Heap Helpers -/
 
-public theorem t2_scr_set5_drop_take {scr : List (BitVec 32)} {gn : Nat}
+private theorem t2_scr_set5_drop_take {scr : List (BitVec 32)} {gn : Nat}
     {v0 v1 v2 v3 v4 : BitVec 32} (hlen : gn + 5 ≤ scr.length) :
     ((((((scr.set gn v0).set (gn + 1) v1).set (gn + 2) v2).set (gn + 3) v3).set
       (gn + 4) v4).drop (gn + 2)).take 2 = [v2, v3] := by
@@ -878,7 +879,7 @@ public abbrev T2And2P (cv0 : Nat) (F_cur : List (List Nat)) (lhs : BitVec 32)
 
 /-! ## 5. ITE / AND2 Normalization WP (`ev_tag2_ite_norm_wp`, `ev_tag2_and2_norm_wp`) -/
 
-public theorem ev_tag2_ite_norm_wp (Γ : Env)
+private theorem ev_tag2_ite_norm_wp (Γ : Env)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 hi0 : FullHdr} {vs0 vsi0 : ArrVals} {hp g : BitVec 64} {m0 : Mem 64}
@@ -955,9 +956,9 @@ public theorem ev_tag2_ite_norm_wp (Γ : Env)
         have : (BitVec.signExtend 64 (2#32 : BitVec 32)).toNat = 2 := by decide
         omega
       have hg0_lt : g.toNat < vsi0.scratch_buf.length := by omega
-      have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_omega
-      have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_omega
-      have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_omega
+      have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by bv_alg
+      have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by bv_alg
+      have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by bv_alg
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1182,13 +1183,13 @@ public theorem ev_tag2_and2_norm_wp (Γ : Env)
                                 have hcap5 := t2_gn5_le_cap hstr0 hok0
                                 have hg0_lt : g.toNat < vsi0.scratch_buf.length := by omega
                                 have hg1_lt : (g + 1#64).toNat < vsi0.scratch_buf.length := by
-                                  bv_omega
+                                  bv_alg
                                 have hg2_lt : (g + 2#64).toNat < vsi0.scratch_buf.length := by
-                                  bv_omega
+                                  bv_alg
                                 have hg3_lt : (g + 3#64).toNat < vsi0.scratch_buf.length := by
-                                  bv_omega
+                                  bv_alg
                                 have hg4_lt : (g + 4#64).toNat < vsi0.scratch_buf.length := by
-                                  bv_omega
+                                  bv_alg
                                 have h0_sext' : (BitVec.signExtend 64
                                     (0#32 : BitVec 32)).toNat < tmp'.length := by
                                   have : (BitVec.signExtend 64 (0#32 : BitVec 32)).toNat = 0 := by

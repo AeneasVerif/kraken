@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Soundness Proof for `kissat_remove_binary_watch` (`Proofs.Watch.kissat_remove_binary_watch`)
@@ -449,10 +450,10 @@ public theorem kissat_remove_binary_watch_wp (Γ : Env) :
                                     rename_i m2 pk2 hpk2 _l2 hm2
                                     have hp2_bv : BitVec.ofNat 64 (p + 1) + 1 =
                                         BitVec.ofNat 64 (p + 2) := by
-                                      apply BitVec.eq_of_toNat_eq; bv_omega
+                                      apply BitVec.eq_of_toNat_eq; bv_alg
                                     have hq2_bv : BitVec.ofNat 64 (q + 1) + 1 =
                                         BitVec.ofNat 64 (q + 2) := by
-                                      apply BitVec.eq_of_toNat_eq; bv_omega
+                                      apply BitVec.eq_of_toNat_eq; bv_alg
                                     rw [hp2_bv, hq2_bv]
                                     refine hJ2 (p + 2, q + 2, pk2) m2
                                       ⟨by omega, ?_, by simpa only [sep_assoc] using hm2⟩
@@ -490,7 +491,7 @@ public theorem kissat_remove_binary_watch_wp (Γ : Env) :
                                 have hrem_f : rem = false := by assumption
                                 subst hrem_f
                                 have hqm1 : BitVec.ofNat 64 q + 1 - 1 = BitVec.ofNat 64 q := by
-                                  bv_omega
+                                  bv_alg
                                 rw [hqm1]
                                 exact hJ3 (q, true) m1
                                   ⟨remInv_mark_removed hbd_cap hp_lt hinv hbin, hm1'⟩
@@ -522,8 +523,8 @@ public theorem kissat_remove_binary_watch_wp (Γ : Env) :
                         BitVec.ofNat 32 (sz - 1) := by
                       apply BitVec.eq_of_toNat_eq
                       have := (vs.watch_vec[2 * lit.toNat + 1]'h2l1).isLt
-                      rw [wt_bv64_setWidth32 (by bv_omega), wt_bv32_ofNat (by omega)]
-                      bv_omega
+                      rw [wt_bv64_setWidth32 (by bv_alg), wt_bv32_ofNat (by omega)]
+                      bv_alg
                     let wstk' := wstkL.set (off + sz - 1) 0xFFFFFFFF#32
                     let wvec' := vs.watch_vec.set (2 * lit.toNat + 1)
                       (BitVec.ofNat 32 (sz - 1))

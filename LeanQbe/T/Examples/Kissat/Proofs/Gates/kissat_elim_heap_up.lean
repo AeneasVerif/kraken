@@ -46,14 +46,14 @@ private theorem heapUp_box {hp : BitVec 64} {h : FullHdr} {ws1 : List (BitVec 32
     (hm : (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ R) m) :
     (array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ HeapUpTailBox hp h R) m := by
   dsimp only [HeapUpTailBox]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem heapUp_unbox {hp : BitVec 64} {h : FullHdr} {ws1 : List (BitVec 32)}
     {ss : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ HeapUpTailBox hp h R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆ R) m := by
   dsimp only [HeapUpTailBox] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 /-- Canonical FrameCalc WP proof for `kissat_elim_heap_up`. -/
 public theorem kissat_elim_heap_up_wp (Γ : Env) :

@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_count_
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_count_binaries`
@@ -97,11 +98,11 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
               have hi_lt : i.toNat < 2 * h.cur_vars.toNat := by wnf_omega
               sym =>
                 fsteps
-                · ftactic => bv_omega
+                · ftactic => bv_alg
                 · ftactic =>
                     rename_i _ pk hpk _ hm'
                     subst pk
-                    exact ⟨ws1.set i.toNat 0#32, by bv_omega, by simp [hws1l], by
+                    exact ⟨ws1.set i.toNat 0#32, by bv_alg, by simp [hws1l], by
                       simpa only [CbMem, sep_assoc] using hm'⟩
           · ftactic =>
               sym =>
@@ -175,8 +176,8 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
                                         (fun Jw hJw => by
                                           sym =>
                                             fsteps_nogrp
-                                            · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩
-                                            · ftactic => exact ⟨rfl, by bv_omega, by bv_omega⟩)
+                                            · ftactic => exact ⟨rfl, by bv_alg, by bv_alg⟩
+                                            · ftactic => exact ⟨rfl, by bv_alg, by bv_alg⟩)
                                   · ftactic =>
                                       have hlx : (l ^^^ 1#64).toNat < 2 * h.cur_vars.toNat := by
                                         rw [BitVec.toNat_xor,
@@ -185,11 +186,11 @@ public theorem kissat_congruence_count_binaries_wp (Γ : Env) :
                                         rw [litNeg_eq]; split <;> omega
                                       sym =>
                                         fsteps
-                                        · ftactic => bv_omega
+                                        · ftactic => bv_alg
                                         · ftactic =>
                                             rename_i _ pk hpk _ hm'
                                             subst pk
-                                            exact ⟨ws1_l.set (l ^^^ 1#64).toNat cnt, by bv_omega,
+                                            exact ⟨ws1_l.set (l ^^^ 1#64).toNat cnt, by bv_alg,
                                               by simp [hws1ll],
                                               by simpa only [CbMem, sep_assoc] using hm'⟩
                       · ftactic =>

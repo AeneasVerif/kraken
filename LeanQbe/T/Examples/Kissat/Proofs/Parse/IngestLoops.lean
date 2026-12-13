@@ -534,7 +534,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
           have hlt32 := parseHdrBounds_max_vars_lt32 hbounds
           have hk_lt_len : k < vs.tmp_lits.length := by rw [htmp_len]; omega
           have hm_tmp := parseClauseMem_carve_sub [.tmp_lits]
-            (by decide) (by decide) hp h vs (F hp h ⋆ Rest) m' (sep_cast hm' (by ac_rfl))
+            (by decide) (by decide) hp h vs (F hp h ⋆ Rest) m' (sep_cast hm' (by fperm))
           rw [Spec.ArrSet.cons, Spec.ArrSet.nil, Spec.arrAtom_eq_array,
             Std.ExtHashMap.sep_emp] at hm_tmp
           dsimp only [Spec.ArrayFieldTag.ptr, Spec.ArrVals.get] at hm_tmp
@@ -542,7 +542,7 @@ public theorem ingest_loop3_wp {F : ParseExtraFrame} {strict : Bool} {Γ : Env}
           have hm_tmp' : (array (t := i32) h0.tmp_lits vs.tmp_lits ⋆
               (Eq (h.toBytes.At hp) ⋆ Spec.ArrSet h (List.filter
                 (fun x => decide ¬x ∈ [Spec.ArrayFieldTag.tmp_lits]) parseClauseArrs) vs ⋆
-                F hp h ⋆ Rest)) m' := sep_cast hm_tmp (by ac_rfl)
+                F hp h ⋆ Rest)) m' := sep_cast hm_tmp (by fperm)
           have haddr : h0.tmp_lits + BitVec.setWidth 64 (BitVec.ofNat 32 k) * 4#64 =
               h0.tmp_lits + BitVec.ofNat 64 (i32.bytes * k) := by
             have : i32.bytes = 4 := rfl; grind

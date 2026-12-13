@@ -37,9 +37,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Internal
 open LeanQbe.T.Examples.Kissat.Src.Internal
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-private theorem zext32_toNat (v : BitVec 32) : (BitVec.setWidth 64 v).toNat = v.toNat :=
-  BvIndex.bv32_zext64_toNat v
-
 private theorem bv64_zext_shl1_or1 (v : BitVec 32) :
     ((BitVec.setWidth 64 v <<< (1 : Nat)) ||| (1 : BitVec 64)).toNat = 2 * v.toNat + 1 := by
   have hv := v.isLt
@@ -326,7 +323,7 @@ private theorem ifv_b1_head_wp {Γ : Env} {Q : Post []} {X : XPost}
               .let_ (Op.mk (.mul i64) (Arg.var p_4.fst, Arg.imm 4, ())) fun p_5 =>
                 .let_ (Op.mk (.add i64) (Arg.var h.q_stamp, Arg.var p_5.fst, ())) fun p_6 =>
                   .store (Arg.imm 0 : Arg Val i32) (Arg.var p_6.fst) cont)) m := by
-  have hz32 := zext32_toNat fv
+  have hz32 := Common.bv32_setWidth64_toNat fv
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -557,7 +554,7 @@ private theorem ifv_score_core_wp {Γ : Env} {Q : Post []} {X : XPost}
                       .call "f64u_sub" (as := [i64, i64]) (bs := [i64])
                         (Arg.imm 4607182418800017408, Arg.var p_7.fst, ()) fun p_8 =>
                         .store (Arg.var p_8.fst) (Arg.var p_5.fst) cont)) m := by
-  have hz32 := zext32_toNat fv
+  have hz32 := Common.bv32_setWidth64_toNat fv
   have h8 : ((BitVec.setWidth 64 fv) * 8#64).toNat / 8 = fv.toNat := by
     have := fv.isLt
     rw [BvIndex.bv64_mul8_div8 (by rw [hz32]; omega), hz32]
@@ -655,7 +652,7 @@ private theorem ifv_mark_head_wp {Γ : Env} {Q : Post []} {X : XPost}
                                   fun p_21 =>
                                   .store (Arg.imm 4294967295 : Arg Val i32)
                                     (Arg.var p_21.fst) (cont p_18))) m := by
-  have hz32 := zext32_toNat fv
+  have hz32 := Common.bv32_setWidth64_toNat fv
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -956,7 +953,7 @@ private theorem ifv_stores_a_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hshl2_3 := bv64_shl2_add_mul4_div4 fv 3 (by omega)
   have hshl1 := nat_mul2_div1 fv
   have hshl1_or1 := bv64_shl1_or1_div1 fv
-  have hz32 := zext32_toNat fv
+  have hz32 := Common.bv32_setWidth64_toNat fv
   have hor1_bd := bv64_zext_shl1_or1 fv
   have hsh2_bd := bv64_shl2_toNat fv
   unfold ifvStoresA
@@ -1002,7 +999,7 @@ private theorem ifv_prologue_b_wp {Γ : Env} {Q : Post []} {X : XPost}
         array (t := i32) posP ps1 ⋆ R_b) m1 →
       wp Γ Q X cont m1) :
     wp Γ Q X (ifvPrologueB fv lvlP rsnP posP phP ptgtP pbstP wbstP cont) m := by
-  have hz32 := zext32_toNat fv
+  have hz32 := Common.bv32_setWidth64_toNat fv
   unfold ifvPrologueB
   sym =>
     fsteps_nogrp

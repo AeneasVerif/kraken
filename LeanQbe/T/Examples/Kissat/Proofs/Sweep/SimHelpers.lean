@@ -121,7 +121,7 @@ public theorem kittenMem_eq_sim (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        kittenSimRest E kPtr ks) := by
   unfold kittenMem kittenSimRest
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 @[expose] public def kittenCoreRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
@@ -151,7 +151,7 @@ public theorem kittenMem_eq_core (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        kittenCoreRest E kPtr ks) := by
   unfold kittenMem kittenCoreRest
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 public theorem sim_join_scratch {h : FullHdr} {L : KittenLayout} {E : KittenSub}
     {scr : List (BitVec 32)} {ks' : KittenState} {R0 : Mem 64 → Prop} {m : Mem 64}

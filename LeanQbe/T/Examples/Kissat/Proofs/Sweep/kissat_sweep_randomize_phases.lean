@@ -187,33 +187,33 @@ private theorem bv32_ushr1_lt31 (x : BitVec 32) : (x >>> (1 : BitVec 32)).toNat 
 private theorem randPh_perm_setup (H G ST KH KF KV KR R : Mem 64 → Prop) :
     (H ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR)) ⋆ R) =
       (H ⋆ G ⋆ KH ⋆ (ST ⋆ KF ⋆ KV ⋆ KR ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_loop (H G ST KH KF KV KR R : Mem 64 → Prop) :
     (H ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR)) ⋆ R) =
       (KF ⋆ (G ⋆ KH ⋆ (H ⋆ ST ⋆ KV ⋆ KR ⋆ R))) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_clamp (KF G KH R1 : Mem 64 → Prop) :
     (KF ⋆ (G ⋆ KH ⋆ R1)) = (G ⋆ (KF ⋆ KH ⋆ R1)) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_epil (KF G KH R1 : Mem 64 → Prop) :
     (KF ⋆ (G ⋆ KH ⋆ R1)) = (G ⋆ KH ⋆ (KF ⋆ R1)) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_out (G KH KF H ST KV KR R : Mem 64 → Prop) :
     (G ⋆ KH ⋆ (KF ⋆ (H ⋆ ST ⋆ KV ⋆ KR ⋆ R))) =
       (H ⋆ G ⋆ ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR) ⋆ R) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_join (H G ST KM R : Mem 64 → Prop) :
     (H ⋆ G ⋆ ST ⋆ KM ⋆ R) = (ST ⋆ KM ⋆ (H ⋆ G ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_perm_arr (S H G R : Mem 64 → Prop) :
     (S ⋆ (H ⋆ G ⋆ R)) = (H ⋆ G ⋆ S ⋆ R) := by
-  ac_rfl
+  fperm
 
 private theorem randPh_head_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {nv : BitVec 32} {h : FullHdr}
@@ -523,7 +523,7 @@ private theorem randPh_epil_wp {Γ : Env} {Q : Post []} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i _ gu1_a hgu1_a _ _ _ gu1_b hgu1_b _ _ m_end hdr1 hhdr1 _ hm_end
-      exact hDone gu1_b hdr1 m_end (by rw [hgu1_b, hgu1_a]) hhdr1 (sep_cast hm_end (by ac_rfl))
+      exact hDone gu1_b hdr1 m_end (by rw [hgu1_b, hgu1_a]) hhdr1 (sep_cast hm_end (by fperm))
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_randomize_phases`. -/
 public theorem kissat_sweep_randomize_phases_wp (Γ : Env)

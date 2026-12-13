@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Phase 2 AST and WP Helpers for `kissat_congruence_extract_ites`
@@ -665,7 +666,7 @@ private theorem phase2Scan_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have h := hlits k.toNat hk_sz
         rwa [List.getElem?_eq_getElem (i := cr32.toNat + 3 + k.toNat) hidx_ar,
           Option.getD_some] at h
-      have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
+      have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_alg
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -706,7 +707,7 @@ private theorem phase2Scan_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     sym =>
                       fsteps_nogrp
                       ftactic =>
-                        have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_omega
+                        have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_alg
                         exact hJs (u0', u1', u2', cnt + 1#32) m
                           ⟨rfl, by rw [hcnt1]; omega,
                             fun _ => ha (Nat.zero_le _),
@@ -740,7 +741,7 @@ private theorem phase2Scan_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                             rw [Blocks.get_here]; dsimp only
                             have hne0 : cnt ≠ 0#32 := by assumption
                             exact hJs2 (u0, u1', u2') m
-                              ⟨rfl, fun _ => hu0 (by bv_omega), hb, hc⟩
+                              ⟨rfl, fun _ => hu0 (by bv_alg), hb, hc⟩
                           · intro Js3 hJs3
                             sym =>
                               fsteps_nogrp
@@ -755,7 +756,7 @@ private theorem phase2Scan_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                   have hne1 : cnt ≠ 1#32 := by assumption
                                   rw [har_eq]
                                   exact hJs3 (u1, ar[cr32.toNat + 3 + k.toNat]'hidx_ar) m
-                                    ⟨rfl, fun _ => hu1 (by bv_omega), fun _ => hlit_lt⟩
+                                    ⟨rfl, fun _ => hu1 (by bv_alg), fun _ => hlit_lt⟩
               · ftactic => exact hJs (u0, u1, u2, cnt) m ⟨rfl, by omega, hu0, hu1, hu2⟩
     · sym =>
         fsteps_nogrp
@@ -909,7 +910,7 @@ public theorem phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         · ftactic =>
             have hi2_lt : i2.toNat < nc.toNat := by assumption
             have hidx_nat : (BitVec.setWidth 64 g_cap + i2).toNat =
-                g_cap.toNat + i2.toNat := by bv_omega
+                g_cap.toNat + i2.toNat := by bv_alg
             have hscr_len' : vs2.scratch_buf.length = h.scratch_cap.toNat := hscr_len
             have hidx_len : (BitVec.setWidth 64 g_cap + i2).toNat < vs2.scratch_buf.length := by
               omega
@@ -965,7 +966,7 @@ public theorem phase2_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   refine phase2Done_wp hPush d1 d2 d3 d4 har_vs2 hcr_mem' hng' hsz_eq
                     hu0 hu1 hu2 dm' ?_ ?_
                   · intro wl3 wu3 vs3 tk' psh' m3 dd1 dd2 dd3 dd4 f1 f2 f3 f4 f5 f6 f7 dm3
-                    have hi1 : (i2 + 1#64).toNat = i2.toNat + 1 := by bv_omega
+                    have hi1 : (i2 + 1#64).toNat = i2.toNat + 1 := by bv_alg
                     exact ihp2 (tk', psh', i2 + 1#64, wl3, wu3, vs3) m3
                       (by dsimp only; rw [hi1]; omega)
                       ⟨by rw [hi1]; omega, dd1, dd2, dd3, dd4, f1.trans e1, f2.trans e2,

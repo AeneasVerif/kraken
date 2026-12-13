@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.XorHelpers
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_emit_xor4`
@@ -90,10 +91,10 @@ public theorem kissat_congruence_emit_xor4_wp (Γ : Env) :
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hlt : b1 < a0 := by bv_omega
+                                have hlt : b1 < a0 := by bv_alg
                                 exact ⟨rfl, by simp [hlt]⟩
                             · ftactic =>
-                                have hnlt : ¬ b1 < a0 := by bv_omega
+                                have hnlt : ¬ b1 < a0 := by bv_alg
                                 exact ⟨rfl, by simp [hnlt]⟩
                 · intro J2 hJ2
                   sym =>

@@ -22,6 +22,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation Helpers (`Proofs.Congruence.EvalGateHelpers`)
@@ -210,7 +211,7 @@ public theorem evCoreOk_of_coreState {maxA : Nat} {F0 : CNF Nat} {F_cur : List (
   · intro idx h1 h2 h3 h4' h5 h6; rw [hsb']; exact hkeep idx h1 h2 h3 h4' h5 h6
   · rw [hsb']; exact har
 
-public theorem evCoreOk_repr {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem evCoreOk_repr {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in repr' : List (BitVec 32)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hok : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in h0 h vs0 vs)
@@ -265,7 +266,7 @@ public theorem evCoreOk_tmp {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)
     rw [show vs'.glue_used = vs.glue_used from hun .glue_used (by decide)]; exact hst.glue_used23_eq
   exact evCoreOk_of_coreState hok ⟨hlen', hcore', hst.hdr, hrefs', hrepr', hgu'⟩ rfl rfl
 
-public theorem evCoreOk_inc {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem evCoreOk_inc {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hok : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in h0 h vs0 vs)
@@ -810,7 +811,7 @@ private theorem ev_clauseTrailOk_congr {F0 : CNF Nat} {F_cur : List (List Nat)}
     frame_trail_mono := by simpa only [hft] using htr.frame_trail_mono,
     frame_trail_before_lt := by simpa only [hft, hlv, htl] using htr.frame_trail_before_lt }
 
-public theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 h : FullHdr} {vs0 vs vs_ab : ArrVals}
     {r te' unass' unfl' wlen' wu' nb' oom' inc' qsi' qss' qf' ql' hl' : BitVec 64}
@@ -877,7 +878,7 @@ public theorem evCoreOk_add_bin {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List 
   exact evCoreOk_of_coreState hok ⟨hlen', hcore', hst.hdr.trans hhdr, hrefs', hrepr', hgu'⟩
     (hne_ab .lit_mark (by decide)) (hne_ab .scratch_buf (by decide))
 
-public theorem evCoreOk_oom_antsz {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem evCoreOk_oom_antsz {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hok : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz
@@ -894,7 +895,7 @@ public theorem evCoreOk_oom_antsz {maxA : Nat} {F0 : CNF Nat} {F_cur : List (Lis
     ⟨hst.arr_lens, hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv,
       hst.glue_used23_eq⟩ rfl rfl
 
-public theorem evCoreOk_dense_prop {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem evCoreOk_dense_prop {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 h h' : FullHdr} {vs0 vs vs_dp : ArrVals}
     (hok : EvCoreOk maxA F0 F_cur g_len g_n ctrl_off o b t i q ht_off ht_sz scr0 scr_in h0 h vs0 vs)
@@ -1022,7 +1023,7 @@ public theorem ev_equiv_wp (Γ : Env)
                   · ftactic => exact ⟨Or.inl rfl, rfl⟩
                   · ftactic => exact ⟨Or.inr rfl, rfl⟩)
 
-public theorem ev_ht_remove_wp (Γ : Env)
+private theorem ev_ht_remove_wp (Γ : Env)
     (hHtRemove : Γ.Has "kissat_congruence_ht_remove" congHtRemoveSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
@@ -1105,7 +1106,7 @@ private theorem ev_add_bin_tail_wp (Γ : Env)
             · ftactic => exact h_dp Jg2 (fun ch'' mj h => hJg2 (ch'', ()) mj h)
             · ftactic => exact h_else
 
-public theorem ev_add_bin_step_wp (Γ : Env)
+private theorem ev_add_bin_step_wp (Γ : Env)
     (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1227,7 +1228,7 @@ private theorem ev_add_bin_tail_void_wp (Γ : Env)
     · ftactic => exact h_dp
     · ftactic => exact h_else
 
-public theorem ev_add_bin_step_void_wp (Γ : Env)
+private theorem ev_add_bin_step_void_wp (Γ : Env)
     (hAddBin : Γ.Has "kissat_new_binary_clause" addBinTopSpec)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
@@ -1397,7 +1398,7 @@ public theorem ev_finish_wp (Γ : Env)
   · sym =>
       fsteps_nogrp
       ftactic =>
-        have hscr_arr : (g + 1#64).toNat < vs.scratch_buf.length := by bv_omega
+        have hscr_arr : (g + 1#64).toNat < vs.scratch_buf.length := by bv_alg
         have hm_sc := ev_carve_single_heap (a := .scratch_buf) (by decide) hm
         clear hm
         change (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
@@ -1406,7 +1407,7 @@ public theorem ev_finish_wp (Γ : Env)
           fsteps_nogrp
           ftactic =>
             rename_i m_new _ _ _ hm_new
-            have hidx_eq : (g + 1#64).toNat = g.toNat + 1 := by bv_omega
+            have hidx_eq : (g + 1#64).toNat = g.toNat + 1 := by bv_alg
             have hidx_lt : g.toNat + 1 < vs.scratch_buf.length := by omega
             have hm_w : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf
                 (vs.scratch_buf.set (g.toNat + 1)

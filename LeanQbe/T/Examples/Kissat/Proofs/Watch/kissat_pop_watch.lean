@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_pop_watch` (`Proofs.Watch.kissat_pop_watch`)
@@ -77,7 +78,7 @@ public theorem kissat_pop_watch_wp (Γ : Env) :
           ftactic =>
             have hk_eq : (BitVec.setWidth 64 (vs.watch_vec[2 * lit.toNat + 1]'h2l1) -
                 BitVec.setWidth 64 cnt).toNat = sz - cnt.toNat := by
-              rw [← hsz_eq]; bv_omega
+              rw [← hsz_eq]; bv_alg
             exact hLoop (BitVec.setWidth 64 (vs.watch_vec[2 * lit.toNat + 1]'h2l1) -
                 BitVec.setWidth 64 cnt, vs.watch_stk) m
               ⟨by omega, by omega, hws_len, fun _ _ => rfl, fun _ _ _ => rfl,
@@ -93,7 +94,7 @@ public theorem kissat_pop_watch_wp (Γ : Env) :
                     k.toNat < (BitVec.setWidth 64 (vs.watch_vec[2 * lit.toNat + 1]'h2l1)).toNat :=
                   by assumption
                 rw [wt_bv32_setWidth64, hsz_eq] at hcmp; exact hcmp
-              have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_omega
+              have hk1 : (k + 1#64).toNat = k.toNat + 1 := by bv_alg
               refine hLoop (k + 1#64, pk) m' (by dsimp only; rw [hk1]; omega)
                 ⟨by omega, by omega, by omega,
                   fun idx hi => by

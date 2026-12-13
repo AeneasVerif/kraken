@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Soundness Proof of `kissat_vivify_simplify` (`Proofs.Vivify.kissat_vivify_simplify`)
@@ -76,12 +77,6 @@ private theorem viv_bv64_word_off2 (x y : BitVec 32) (k : Nat)
 private theorem viv_bv32_succ_toNat (x : BitVec 32) (hx : x.toNat + 1 < 2 ^ 32) :
     (x + 1).toNat = x.toNat + 1 := by
   rw [BitVec.toNat_add, show (1 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
-private theorem viv_bv8_eq_zero_of_sext32 {b : BitVec 8}
-    (h : BitVec.signExtend 32 b = 0#32) : b = 0#8 := by
-  ext i hi
-  have := congrArg (fun x : BitVec 32 => x[i]'(by omega)) h
-  simpa [BitVec.getElem_signExtend, hi] using this
 
 private theorem viv_bv8_ne_zero_of_sext32_ne {b : BitVec 8}
     (h : BitVec.signExtend 32 b ≠ 0#32) : b ≠ 0#8 :=
@@ -625,7 +620,7 @@ private theorem viv_simplify_loop2_step_wp {Γ : Env}
               have hv0 : vs0.values[(vs0.arena[cref.toNat + 3 + i2.toNat]?.getD
                   0#32).toNat]?.getD 0#8 = 0#8 := by
                 rw [hget_lit, ← hval2, List.getElem?_eq_getElem hlit_val_lt, Option.getD_some]
-                exact viv_bv8_eq_zero_of_sext32 (by simpa [har_i2_eq] using hc_z)
+                exact Common.bv8_sext32_eq0_of_eq0 (by simpa [har_i2_eq] using hc_z)
               rw [ite_eq_left_of_eq_true _ _ (eq_true hv0)] at hsucc
               have hnsz1_eq : (nsz + 1).toNat = nsz.toNat + 1 :=
                 viv_bv32_succ_toNat nsz (by unfold dimacsBound at hbd_max; omega)
@@ -1300,7 +1295,7 @@ private theorem viv_loop1_kept_step
   · have hv0 : vs0.values[(vs0.arena[cref.toNat + 3 + i.toNat]?.getD 0#32).toNat]?.getD 0#8 =
         0#8 := by
       rw [hget, List.getElem?_eq_getElem hlit_elem, Option.getD_some]
-      exact viv_bv8_eq_zero_of_sext32 hsext
+      exact Common.bv8_sext32_eq0_of_eq0 hsext
     rw [ite_eq_left_of_eq_true _ _ (eq_true hv0)] at hsucc
     rw [hsucc, List.length_append, List.length_singleton, ← hk_len]
     exact viv_bv32_succ_toNat k hk_bound

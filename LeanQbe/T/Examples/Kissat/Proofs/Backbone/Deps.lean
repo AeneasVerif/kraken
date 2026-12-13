@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_backbone_round
 public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Framed Callee Contracts & Extra-Frame Bridges for `Proofs.Backbone` (`Proofs.Backbone.Deps`)
@@ -227,22 +228,22 @@ public abbrev bbExtFrame (ext0 : List (BitVec 64)) : BackboneExtraFrame :=
 public theorem sep_bbExtInv_elim {A R : Mem 64 → Prop} {hp : BitVec 64} {ext0 : List (BitVec 64)}
     {m : Mem 64} (hm : (A ⋆ bbExtInv hp ext0 ⋆ R) m) :
     ∃ ext, M6Geom hp ext ∧ M6ExtW2aRel ext0 ext ∧ (A ⋆ array64 (hp - 2304#64) ext ⋆ R) m := by
-  have hm1 : (bbExtInv hp ext0 ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm1 : (bbExtInv hp ext0 ⋆ (A ⋆ R)) m := sep_cast hm (by fperm)
   unfold bbExtInv at hm1
   obtain ⟨ext, hm2⟩ := sep_ex_l.mp hm1
   obtain ⟨hm6, hm3⟩ := sep_pure_l.mp hm2
   obtain ⟨hrel, hm4⟩ := sep_pure_l.mp hm3
-  exact ⟨ext, hm6, hrel, sep_cast hm4 (by ac_rfl)⟩
+  exact ⟨ext, hm6, hrel, sep_cast hm4 (by fperm)⟩
 
 public theorem sep_bbExtInv_intro {A R : Mem 64 → Prop} {hp : BitVec 64}
     {ext0 ext : List (BitVec 64)} {m : Mem 64} (hm6 : M6Geom hp ext) (hrel : M6ExtW2aRel ext0 ext)
     (hm : (A ⋆ array64 (hp - 2304#64) ext ⋆ R) m) :
     (A ⋆ bbExtInv hp ext0 ⋆ R) m := by
-  have hm1 : (array64 (hp - 2304#64) ext ⋆ (A ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm1 : (array64 (hp - 2304#64) ext ⋆ (A ⋆ R)) m := sep_cast hm (by fperm)
   have hm2 : (bbExtInv hp ext0 ⋆ (A ⋆ R)) m := by
     unfold bbExtInv
     exact sep_ex_l.mpr ⟨ext, sep_pure_l.mpr ⟨hm6, sep_pure_l.mpr ⟨hrel, hm1⟩⟩⟩
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 /-- Framed `enterDenseArrs` + `M6HdrExt` contract for level-0 `kissat_flush_trail(h)`. -/
 @[expose] public def bbFlushTrailSpecWith (F : BackboneExtraFrame) : Spec [i64] [i64] :=

@@ -182,47 +182,47 @@ private def BinsPLoopBox (hp : BitVec 64) (h : FullHdr) (wuL : BitVec 64)
 private theorem bins_sep7_to_kbox {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m) :
     (P5 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P6)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_from_kbox {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P5 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P6)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_to_wvec {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m) :
     (P4 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ P6)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_from_wvec {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P4 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ P6)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_to_hdr {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m) :
     (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_from_hdr {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_to_pbox {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m) :
     (P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ (P0 ⋆ P4 ⋆ P6)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep7_from_pbox {P0 P1 P2 P3 P4 P5 P6 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ (P0 ⋆ P4 ⋆ P6)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sep5_assoc {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4)))) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem bins_sub32_ofNat {q off64 : BitVec 64} {off0 sz0 wcap : Nat}
     (hwc : wcap < 2 * dimacsBound) (hbd : off0 + sz0 ≤ wcap)

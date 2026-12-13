@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sift_counts`
@@ -75,26 +76,6 @@ private theorem sift_load_cnt {Γ : Env} {Q : Post []} {X : XPost}
   rw [wp_let_zext_eq]
   exact bv_load_u32 hm (by rw [bv32_zext64_toNat]; exact hi) (hk _)
 
-private theorem sift_cons_set_perm {α : Type} (x : α) :
-    ∀ (xs : List α) {b : Nat} (hb : b < xs.length),
-      List.Perm (xs[b]'hb :: xs.set b x) (x :: xs)
-  | [], _, hb => absurd hb (Nat.not_lt_zero _)
-  | y :: ys, 0, _ => List.Perm.swap x y ys
-  | y :: ys, b + 1, hb =>
-    (List.Perm.swap y (ys[b]'(Nat.lt_of_succ_lt_succ hb)) _).trans
-      (((sift_cons_set_perm x ys (Nat.lt_of_succ_lt_succ hb)).cons y).trans
-        (List.Perm.swap x y ys))
-
-private theorem sift_swap_perm_lt {α : Type} :
-    ∀ (xs : List α) {a b : Nat} (hab : a < b) (hb : b < xs.length),
-      List.Perm ((xs.set a (xs[b]'hb)).set b (xs[a]'(Nat.lt_trans hab hb))) xs
-  | [], _, _, _, hb => absurd hb (Nat.not_lt_zero _)
-  | _ :: _, 0, 0, hab, _ => absurd hab (Nat.lt_irrefl _)
-  | x :: xs, 0, _ + 1, _, hb => sift_cons_set_perm x xs (Nat.lt_of_succ_lt_succ hb)
-  | _ :: _, _ + 1, 0, hab, _ => absurd hab (Nat.not_lt_zero _)
-  | x :: xs, _ + 1, _ + 1, hab, hb =>
-    (sift_swap_perm_lt xs (Nat.lt_of_succ_lt_succ hab) (Nat.lt_of_succ_lt_succ hb)).cons x
-
 private theorem sift_swap_take_perm {α : Type} {xs : List α} {n i j : Nat}
     {vi vj : α} (hij : i < j) (hj : j < n) (hn : n ≤ xs.length)
     (hvi : xs[i]? = some vi) (hvj : xs[j]? = some vj) :
@@ -108,7 +89,7 @@ private theorem sift_swap_take_perm {α : Type} {xs : List α} {n i j : Nat}
   have h1 : ((xs.set i vj).set j vi).take n =
       ((xs.take n).set i ((xs.take n)[j]'hj_t)).set j ((xs.take n)[i]'(Nat.lt_trans hij hj_t)) := by
     simp only [List.take_set, List.getElem_take, hvi, hvj]
-  rw [h1]; exact sift_swap_perm_lt (xs.take n) hij hj_t
+  rw [h1]; exact Lib.KissatBvKit.list_swap_perm_lt (xs.take n) hij hj_t
 
 private theorem sift_swap_lt_bound {xs : List (BitVec 32)} {n i j m : Nat}
     {v1 v2 : BitVec 32} (hn : n ≤ xs.length)

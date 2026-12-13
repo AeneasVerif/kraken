@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Inner Reason-Clause Loop Helpers for `kitten_compute_failing_cid` (`Proofs.Kitten.K2FailCidJ`)
@@ -29,6 +30,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -45,41 +48,28 @@ public theorem kcf_swap_arena
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (AR ⋆ REST)))))))))))) =
     (AR ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ REST)))))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 public theorem kcf_swap_cloff_clsz
     (A0 A1 A2 A3 A4 A5 A6 A7 A8 CO CS REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (CO ⋆ (CS ⋆ REST))))))))))) =
     (CO ⋆ (CS ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ REST))))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 public theorem kcf_swap_flags_ana
     (A0 A1 A2 A3 FL AN REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (FL ⋆ (AN ⋆ REST)))))) =
     (FL ⋆ (AN ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ REST)))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem kcf_swap_lvl_rsn
     (A0 LV RS REST : Mem 64 → Prop) :
     (A0 ⋆ (LV ⋆ (RS ⋆ REST))) =
     (LV ⋆ (RS ⋆ (A0 ⋆ REST))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
-
-private theorem kcf_two_mul_or_one (n : Nat) : (2 * n) ||| 1 = 2 * n + 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  cases k with
-  | zero => simp [Nat.testBit_zero]
-  | succ k =>
-    rw [Nat.testBit_or]
-    simp only [Nat.testBit_succ]
-    have hdiv0 : (2 * n) / 2 = n := by omega
-    have hdiv1 : (2 * n + 1) / 2 = n := by omega
-    rw [hdiv0, hdiv1]
-    simp
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem kcf_kl_set_step {kl : List (BitVec 32)} {nkl v_lit lit_bv : BitVec 32}
     {effV nv : Nat} (hnkl_kl : nkl.toNat < kl.length) (hkl_len : kl.length = effV)
@@ -181,10 +171,10 @@ public theorem kcf_j_step_add_lit {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hk2v : (v_lit <<< 1#32).toNat = 2 * v_lit.toNat := by
     have : v_lit.toNat < 8192 := by omega
     show (v_lit <<< (1 : Nat)).toNat = 2 * v_lit.toNat
-    bv_omega
+    bv_alg
   have hk2v1 : ((v_lit <<< 1#32) ||| 1#32).toNat = 2 * v_lit.toNat + 1 := by
     rw [BitVec.toNat_or, hk2v, show (1#32 : BitVec 32).toNat = 1 from rfl]
-    exact kcf_two_mul_or_one v_lit.toNat
+    exact Lib.KissatBvKit.nat_two_mul_or_one v_lit.toNat
   have h2v_lt : (v_lit <<< 1#32).toNat < ks.vals.length := by
     rw [hsh.vals_len, hk2v]; omega
   have h2v1_lt : ((v_lit <<< 1#32) ||| 1#32).toNat < ks.vals.length := by
@@ -192,7 +182,7 @@ public theorem kcf_j_step_add_lit {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hnkl_kl : nkl.toNat < kl.length := by rw [hkl_len]; exact hnkl_lt
   have hnkl1 : (nkl + 1#32).toNat = nkl.toNat + 1 := by
     have : nkl.toNat < 8192 := by omega
-    bv_omega
+    bv_alg
   dsimp only [kcfAddLitExpr, K2CfMem] at hm0 ⊢
   sym =>
     fstep
@@ -210,7 +200,7 @@ public theorem kcf_j_step_add_lit {Γ : Env} {Q : Post [i32]} {X : XPost}
                     have h1 : BitVec.setWidth 32 (ks.vals[(v_lit <<< 1#32).toNat]'h2v_lt) =
                         BitVec.setWidth 32 (2#8) := by
                       simpa [Arg.val, liftCmp, CmpOp.evalBits] using hv2_t
-                    bv_omega
+                    bv_alg
                   sym =>
                     fstep; fstep
                     ftactic =>
@@ -447,21 +437,6 @@ private theorem kcf_kl_nodup_lt {E : KittenSub} {ks : KittenState}
   simp only [List.length_cons, List.length_map, List.length_take, hkl_len] at hlen
   exact ⟨by omega, hnot⟩
 
-private theorem kcf_take_set_append {α : Type} {xs : List α} {n : Nat} {v : α}
-    (hn : n < xs.length) :
-    (xs.set n v).take (n + 1) = xs.take n ++ [v] := by
-  apply List.ext_getElem
-  · simp [Nat.min_eq_left (by omega : n + 1 ≤ xs.length),
-      Nat.min_eq_left (by omega : n ≤ xs.length)]
-  · intro i hi1 hi2
-    simp only [List.length_take, List.length_set] at hi1
-    by_cases hin : i = n
-    · subst hin
-      simp [List.getElem_append_right, List.length_take, Nat.min_eq_left (by omega : i ≤ xs.length)]
-    · have hi_lt : i < n := by omega
-      rw [List.getElem_take, List.getElem_set_ne (by omega : n ≠ i),
-        List.getElem_append_left (by simp [List.length_take]; omega), List.getElem_take]
-
 public structure KcfJInv (E : KittenSub) (ks : KittenState) (failed tidx' : BitVec 32)
     (fls0 kl0 : List (BitVec 32)) (nkl0 : BitVec 32)
     (na opn nkl nant : BitVec 32) (fls ana kl ar : List (BitVec 32)) : Prop where
@@ -623,7 +598,7 @@ private theorem kcf_j_step_lvl_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have := hinv.assign.trl_end_le; omega
         have hopn1 : (opn + 1#32).toNat = opn.toNat + 1 := by
           have : opn.toNat ≤ 8192 := by omega
-          bv_omega
+          bv_alg
         sym =>
           fstep; fstep
           ftactic =>
@@ -879,7 +854,7 @@ public theorem kcf_j_step_push {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hna_ana : na.toNat < ana.length := by rw [hji.hana_len]; omega
         have hna1 : (na + 1#32).toNat = na.toNat + 1 := by
           have : na.toNat < 8192 := by omega
-          bv_omega
+          bv_alg
         sym =>
           fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
           ftactic =>
@@ -940,7 +915,8 @@ public theorem kcf_j_step_push {Γ : Env} {Q : Post [i32]} {X : XPost}
                             exact hfl'_step _ (hji.hana_lt i (by omega)) (hji.hana_mk i (by omega))
                       have hana'_nd : ((ana'.take (na + 1#32).toNat).map BitVec.toNat).Nodup := by
                         rw [hna1]; dsimp only [ana']
-                        rw [kcf_take_set_append hna_ana, List.map_append, List.map_singleton,
+                        rw [Lib.KissatBvKit.list_take_succ_set_eq hna_ana, List.map_append,
+                          List.map_singleton,
                           List.nodup_append]
                         refine ⟨hji.hana_nd, List.pairwise_singleton _ _, fun x hx y hy => ?_⟩
                         rw [List.mem_singleton] at hy; subst hy
@@ -1231,7 +1207,7 @@ private theorem kcf_swap_assump_vals (A0 A1 A2 A3 A4 A5 A6 AS VL REST : Mem 64 �
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (AS ⋆ (VL ⋆ REST))))))))) =
     (AS ⋆ (VL ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ REST))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 @[expose, reducible] public noncomputable def kcfAssumpLoopExpr (E : KittenSub) (kPtr : BitVec 64)
     (nassump fail_lit : BitVec 32) (Js_exit : Cont [i32, i32, i32, i32]) :
@@ -1392,7 +1368,7 @@ public theorem kcf_assump_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           rw [hsh.vals_len]; omega
         have hi1 : (i + 1#32).toNat = i.toNat + 1 := by
           have : ks.nassump.toNat ≤ 8192 := by omega
-          bv_omega
+          bv_alg
         rw [kcf_swap_assump_vals] at hm0
         sym =>
           fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
@@ -1408,7 +1384,7 @@ public theorem kcf_assump_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 have h1 : BitVec.setWidth 32 (ks.vals[(ks.assump[i.toNat]'hi_as).toNat]'ha_vl) =
                     BitVec.setWidth 32 (2#8) := by
                   simpa [Arg.val, liftCmp, CmpOp.evalBits] using hv2_f
-                have h2 : ks.vals[(ks.assump[i.toNat]'hi_as).toNat]'ha_vl = 2#8 := by bv_omega
+                have h2 : ks.vals[(ks.assump[i.toNat]'hi_as).toNat]'ha_vl = 2#8 := by bv_alg
                 rw [List.getElem?_eq_getElem ha_vl, h2]
               have ha_ok : KcfLitOk ks (ks.assump[i.toNat]'hi_as) := Or.inr ⟨ha_lt, ha_val2⟩
               have hv_div : ((ks.assump[i.toNat]'hi_as) >>> 1#32).toNat =

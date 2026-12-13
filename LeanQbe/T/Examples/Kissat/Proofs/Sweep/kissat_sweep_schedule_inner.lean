@@ -66,15 +66,15 @@ private theorem siHeap_eq_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
 
 private theorem si_perm_in (H F T G R : Mem 64 → Prop) :
     (H ⋆ F ⋆ T ⋆ G ⋆ R) = (T ⋆ G ⋆ (H ⋆ F ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem si_perm_out (H F T G R : Mem 64 → Prop) :
     (T ⋆ G ⋆ (H ⋆ F ⋆ R)) = (H ⋆ F ⋆ T ⋆ G ⋆ R) := by
-  ac_rfl
+  fperm
 
 private theorem si_perm_gu (T G R : Mem 64 → Prop) :
     (T ⋆ G ⋆ R) = (G ⋆ (T ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem swp_not_mem_of_next_ff_ne_last {cv : Nat} {gu trc : List (BitVec 32)}
     {nodes : List Nat} {v : BitVec 32} (hcv : cv < 2 ^ 31)
@@ -200,7 +200,7 @@ private theorem si_unlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
                 rename_i m_end gu1' hgu1' _ hm_end
                 have hpf : prev = 0xFFFFFFFF#32 := by
                   dsimp only [prev]; simpa only [Common.bv32_setWidth64_toNat] using (by assumption)
-                refine hJ1 (trc1, gu1') m_end ⟨by simp [hpf], ?_, sep_cast hm_end (by ac_rfl)⟩
+                refine hJ1 (trc1, gu1') m_end ⟨by simp [hpf], ?_, sep_cast hm_end (by fperm)⟩
                 simp only [hpf, ↓reduceIte]; rw [hgu1']; rfl
             · ftactic =>
                 have hpne : prev ≠ 0xFFFFFFFF#32 := by
@@ -216,7 +216,7 @@ private theorem si_unlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
                   ftactic =>
                     rename_i m_end trc2' htrc2' _ hm_end
                     refine hJ1 (trc2', gu) m_end
-                      ⟨?_, by simp [hpne], sep_cast hm_end (by ac_rfl)⟩
+                      ⟨?_, by simp [hpne], sep_cast hm_end (by fperm)⟩
                     simp only [hpne, ↓reduceIte]
                     rw [htrc2'])
 
@@ -264,7 +264,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
             fsteps_nogrp
             ftactic =>
               rename_i _ trcB htrcB _ _ _ trcC htrcC _ _ m_end guB hguB _ hm_end
-              refine hDone trcC guB m_end ?_ ?_ (sep_cast hm_end (by ac_rfl))
+              refine hDone trcC guB m_end ?_ ?_ (sep_cast hm_end (by fperm))
               · rw [htrcC, htrcB, htrcA]; rfl
               · rw [hguB, hguA]; rfl)
         (fun J2 hJ2 => by
@@ -273,7 +273,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
             · ftactic =>
                 rename_i m_end guA' hguA' _ hm_end
                 have hlf : last = 0xFFFFFFFF#32 := by assumption
-                refine hJ2 (trc, guA') m_end ⟨by simp [hlf], ?_, sep_cast hm_end (by ac_rfl)⟩
+                refine hJ2 (trc, guA') m_end ⟨by simp [hlf], ?_, sep_cast hm_end (by fperm)⟩
                 simp only [hlf, ↓reduceIte]; rw [hguA']; rfl
             · ftactic =>
                 have hlne : last ≠ 0xFFFFFFFF#32 := by assumption
@@ -287,7 +287,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                   fsteps_nogrp
                   ftactic =>
                     rename_i m_end trcA' htrcA' _ hm_end
-                    refine hJ2 (trcA', gu) m_end ⟨?_, by simp [hlne], sep_cast hm_end (by ac_rfl)⟩
+                    refine hJ2 (trcA', gu) m_end ⟨?_, by simp [hlne], sep_cast hm_end (by fperm)⟩
                     simp only [hlne, ↓reduceIte]
                     rw [htrcA'])
 

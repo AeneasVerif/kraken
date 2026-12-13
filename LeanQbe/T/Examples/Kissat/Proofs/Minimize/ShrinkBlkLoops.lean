@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Src.Minimize
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Factored Sub-Expression WP Proofs for `kissat_shrink_block` (`Proofs.Minimize.ShrinkBlkLoops`)
@@ -25,6 +26,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -34,23 +37,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Src.Minimize
-
-private theorem sb_bv64_add {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem sb_bv64_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := sb_bv64_add (b := 1#64) h
-
-private theorem sb_bv64_sub1 {a : BitVec 64} (h : 0 < a.toNat) :
-    (a - 1).toNat = a.toNat - 1 := by
-  change (a - 1#64).toNat = a.toNat - 1
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ a.toNat; exact h))]; rfl
-
-private theorem sb_bv64_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
-    (a * 4#64).toNat / 4 = a.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
-    Nat.mod_eq_of_lt h, Nat.mul_div_right _ (by decide : 0 < 4)]
 
 c0_subexpr! shrinkReasonSub from kissat_shrink_block_body at
   [to_group, body 0, to_jnz, jnzF, to_group, entry, to_group, body 0, to_jnz, jnzF,
@@ -85,17 +71,10 @@ private theorem bv8_or8_c0' (a : BitVec 8) :
       a ||| 8#8 := by
   revert a; decide
 
-private theorem list_set_eq {α : Type} {xs : List α} {i j : Nat} {v w : α}
-    (hij : i = j) (hvw : v = w) : xs.set i v = xs.set j w := by
-  subst hij; subst hvw; rfl
-
 private theorem bv8_and247_sw (a : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 a &&& BitVec.setWidth 32 (BitVec.setWidth 8 247#32)) =
       a &&& 0xF7#8 := by
   revert a; decide
-
-private theorem sb_zext64_toNat (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
 
 private theorem sb_mrk_clear8_eq {mrk : List (BitVec 8)} {sstk : List (BitVec 32)}
     {i4 i : Nat} (h4 : i4 = i) (hi4 : i4 < sstk.length) (hi : i < sstk.length)
@@ -107,9 +86,9 @@ private theorem sb_mrk_clear8_eq {mrk : List (BitVec 8)} {sstk : List (BitVec 32
     mrk.set (sstk[i]'hi).toNat (mrk[(sstk[i]'hi).toNat]?.getD 0#8 &&& 0xF7#8) := by
   subst h4
   have hidx : ((sstk[i4]'hi4).setWidth 64).toNat = (sstk[i4]'hi).toNat :=
-    sb_zext64_toNat _
+    Common.bv32_setWidth64_toNat _
   rw [bv8_and247_sw]
-  refine list_set_eq hidx ?_
+  refine Lib.KissatBvKit.list_set_congr_eq hidx ?_
   have hmrk' : (sstk[i4]'hi).toNat < mrk.length := hidx ▸ hmrk
   rw [List.getElem?_eq_getElem hmrk', Option.getD_some]
   congr 1
@@ -313,12 +292,12 @@ private theorem shrink_after_fail_wp {Γ : Env} {F_cur : List (List Nat)} {h : F
             shrink_clear_step hbds htr hsstk_len hb_i hi_lt hrem_i
           let sv := sstk1[i_bv.toNat]'hsi_len
           have hi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
-            have := hb_i.slen_le; exact sb_bv64_add1 (by omega)
+            have := hb_i.slen_le; exact Common.bv64_add1_toNat (by omega)
           have h4 : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
-            have := hb_i.slen_le; exact sb_bv64_mul4_div4 (by omega)
+            have := hb_i.slen_le; exact Common.bv64_mul4_div4_mul (by omega)
           have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4]; exact hsi_len
           have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by simp only [sb_zext64_toNat, h4]; exact hsv_arr
+              mrk_i.length := by simp only [Common.bv32_setWidth64_toNat, h4]; exact hsv_arr
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -467,10 +446,10 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
           obtain ⟨hsv_lt, hsv_arr, _, _, _, hmf_len, hcf_len, hml_le, hdomf, hcovf, hfab, hm2f,
             hdone2f, hrem8f, hnew2f, h8of⟩ := hstep_all
           have h4_s : (i_bv * 4#64).toNat / 4 = i_bv.toNat := by
-            have := hb.slen_le; exact sb_bv64_mul4_div4 (by omega)
+            have := hb.slen_le; exact Common.bv64_mul4_div4_mul (by omega)
           have h4_bd : (i_bv * 4#64).toNat / 4 < sstk1.length := by rw [h4_s]; exact hsi_len
           have hmrk_bd : ((sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).setWidth 64).toNat <
-              mrk_i.length := by simp only [sb_zext64_toNat, h4_s]; exact hsv_arr
+              mrk_i.length := by simp only [Common.bv32_setWidth64_toNat, h4_s]; exact hsv_arr
           let mrk_mid := mrk_i.set sv.toNat (mrk_i[sv.toNat]?.getD 0#8 &&& 0xF7#8)
           let h_mid := minDfsHdrUpd h mcl_i mcf_i ticks1
           have hsv_eq : sstk1[(i_bv * 4#64).toNat / 4]'h4_bd = sv := by
@@ -491,7 +470,7 @@ private theorem shrink_after_succ_mark_wp {Γ : Env} {F_cur : List (List Nat)} {
                 framecalc
               · have h_fin_eq := minDfsHdrUpd_minMarkHdr h mcf_i ticks1 mcl_i mrk_mid sv.toNat 2#8
                 have hhi1 : (i_bv + 1#64).toNat = i_bv.toNat + 1 := by
-                  have := hb.slen_le; exact sb_bv64_add1 (by omega)
+                  have := hb.slen_le; exact Common.bv64_add1_toNat (by omega)
                 have hsv_eq2 : (sstk1[(i_bv * 4#64).toNat / 4]'h4_bd).toNat = sv.toNat :=
                   congrArg BitVec.toNat hsv_eq
                 rw [hsv_eq2] at hm_fin
@@ -634,7 +613,7 @@ public theorem shrink_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr
                   obtain ⟨hk_arr, htk2_len, htk2_ff⟩ := shrink_succ_tmp_step htk_len hkl
                     (by omega) htk_ff
                   have hk1 : (k_bv + 1#64).toNat = k_bv.toNat + 1 :=
-                    sb_bv64_add1 (by omega)
+                    Common.bv64_add1_toNat (by omega)
                   refine hLk (end_b.toNat - (k_bv + 1#64).toNat) (k_bv + 1#64, ()) _
                     (by rw [hk1]; omega) ⟨rfl, by rw [hk1]; omega, by rw [hk1]; omega, _,
                       htk2_len, fun j hj hjb => by
@@ -644,7 +623,7 @@ public theorem shrink_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr
                       fun j hj => by rw [List.getElem?_set_ne (by omega)]; exact htk_tail j hj,
                       by rw [hk1]; exact htk2_ff, ?_⟩
                   have h4 : (k_bv * 4#64).toNat / 4 = k_bv.toNat :=
-                    sb_bv64_mul4_div4 (by omega)
+                    Common.bv64_mul4_div4_mul (by omega)
                   rw [← h4]; framecalc
               · ftactic =>
                   have hk_eq : k_bv.toNat = end_b.toNat := by
@@ -667,7 +646,7 @@ public theorem shrink_after_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullHdr
                     dsimp only [tmp_f]; rw [List.getElem?_set_ne (by omega)]
                     exact htk_ff k (by omega) (by omega)
                   have hb4 : (beg * 4#64).toNat / 4 = beg.toNat :=
-                    sb_bv64_mul4_div4 (by omega)
+                    Common.bv64_mul4_div4_mul (by omega)
                   refine shrink_after_succ_mark_wp (ticks1 := ticks1) hMm hbds hsstk_len htmp_len0
                     htr hbeg_end hend_kl hkl_cv hkeep hsl_bv hb hstk1 huip_te huip_eq huip_8
                     huip_lvl hblk1 hres1 htf_len htf_out htf_tail htf_beg htf_rest ?_ hQ
@@ -741,17 +720,18 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
   have hne_lt : ot.toNat < 2 * h.cur_vars.toNat := hot_eq ▸ hq_lt2v
   have hov_lt : (ot >>> 1).toNat < h.cur_vars.toNat := by rw [hov_nat]; omega
   have hov_64 : ((ot >>> 1).setWidth 64).toNat = ot.toNat / 2 := by
-    rw [sb_zext64_toNat, hov_nat]
+    rw [Common.bv32_setWidth64_toNat, hov_nat]
   have hlvl_bd : (ot >>> 1).toNat < lvl.length :=
     lt_of_lt_of_le hov_lt (le_trans hcv hbds.lvl_len)
   have hmrk_bd : (ot >>> 1).toNat < mrk_c.length := by
     rw [hinv_c.base.mrk_len]; exact lt_of_lt_of_le hov_lt (le_trans hcv hbds.mrk_len)
   have hl4_idx : ((ot >>> 1).setWidth 64 * 4#64).toNat / 4 = (ot >>> 1).toNat := by
-    rw [sb_bv64_mul4_div4 (by rw [sb_zext64_toNat]; omega), sb_zext64_toNat]
+    rw [Common.bv64_mul4_div4_mul (by rw [Common.bv32_setWidth64_toNat]; omega),
+      Common.bv32_setWidth64_toNat]
   have hl4_bd : ((ot >>> 1).setWidth 64 * 4#64).toNat / 4 < lvl.length := by
     rw [hl4_idx]; exact hlvl_bd
   have hm64_bd : ((ot >>> 1).setWidth 64).toNat < mrk_c.length := by
-    rw [sb_zext64_toNat]; exact hmrk_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hmrk_bd
   dsimp only [shrinkClCheckSub]
   have hJ1w : Unit → _ := fun () => hJ1
   clear hJ1
@@ -995,7 +975,7 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                                   exact congrArg BitVec.toNat hcmp
                                 have hcv_sl : sl_c.toNat < h.cur_vars.toNat := by assumption
                                 have hsl4 : (sl_c * 4#64).toNat / 4 = sl_c.toNat :=
-                                  sb_bv64_mul4_div4 (by omega)
+                                  Common.bv64_mul4_div4_mul (by omega)
                                 have hsl_bd : (sl_c * 4#64).toNat / 4 < sstk_c.length := by
                                   rw [hsl4, hinv_c.base.sstk_len]
                                   exact lt_of_lt_of_le hcv_sl (le_trans hcv hsstk_len)
@@ -1024,7 +1004,9 @@ private theorem shrink_cl_check_wp {Γ : Env} {F_cur : List (List Nat)} {h : Ful
                                           (mrk_c[((ot >>> 1).setWidth 64).toNat]'hm64_bd) |||
                                           BitVec.setWidth 32 (BitVec.setWidth 8 8#32))) =
                                     mrk_p := by
-                                  refine list_set_eq (sb_zext64_toNat _) ?_
+                                  refine Lib.KissatBvKit.list_set_congr_eq
+                                    (Common.bv32_setWidth64_toNat
+                                    _) ?_
                                   rw [hmov_eq, bv8_or8_sw2, hget_mp]
                                 sym =>
                                   fsteps_nogrp
@@ -1255,12 +1237,13 @@ public theorem shrink_cl_loop_wp {Γ : Env} {F_cur : List (List Nat)} {h : FullH
             have h3_64 : (3#64 : BitVec 64).toNat = 3 := rfl
             have ha1 : (rsn.setWidth 64 + 3#64).toNat = rsn.toNat + 3 := by
               have := rsn.isLt
-              rw [sb_bv64_add (by rw [sb_zext64_toNat, h3_64]; omega), sb_zext64_toNat, h3_64]
+              rw [Common.bv64_add_toNat (by rw [Common.bv32_setWidth64_toNat, h3_64]; omega),
+                Common.bv32_setWidth64_toNat, h3_64]
             have ha2 : (rsn.setWidth 64 + 3#64 + j_c.setWidth 64).toNat =
                 rsn.toNat + 3 + j_c.toNat := by
-              rw [sb_bv64_add (by rw [ha1, sb_zext64_toNat]; omega),
-                ha1, sb_zext64_toNat]
-            rw [sb_bv64_mul4_div4 (by rw [ha2]; omega), ha2]
+              rw [Common.bv64_add_toNat (by rw [ha1, Common.bv32_setWidth64_toNat]; omega),
+                ha1, Common.bv32_setWidth64_toNat]
+            rw [Common.bv64_mul4_div4_mul (by rw [ha2]; omega), ha2]
           have h4_bd : ((rsn.setWidth 64 + 3#64 + j_c.setWidth 64) * 4#64).toNat / 4 <
               ar.length := by
             rw [h4]; have := hbds.ar_len; omega
@@ -1399,7 +1382,7 @@ public theorem shrink_jreason_after_wp {Γ : Env} {F_cur : List (List Nat)} {h :
           have hfc : f_c = false := by assumption
           obtain ⟨hblk_c, hstk_c, h8_c, hcnt_c, hop2_c, hopl_c, hcov_c⟩ := hinv.ok hfc
           have hop1 : (op_c - 1).toNat = op_c.toNat - 1 :=
-            sb_bv64_sub1 (by omega)
+            Common.bv64_sub1_toNat (by omega)
           obtain ⟨h8_aft, hcnt_aft⟩ := shrink_cl_after_step hbds.ar_len htr hte ht_pos' hueq hulvl
             hblvl_lt hrsn_ne hrsn_eq his_bin hcov_c h8_c hcnt_c
           exact ⟨rfl, fun _ =>

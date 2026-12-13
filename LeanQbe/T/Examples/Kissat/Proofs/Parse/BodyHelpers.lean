@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Invariants & Memory Helpers for `kissat_parse_dimacs_body{,_impl}` (`Proofs.Parse.BodyHelpers`)
@@ -482,11 +483,11 @@ public theorem parseM6Mem_to_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
         ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ [.glue_used]))) vs ⋆
         F hp h ⋆ R)) m := by
   have hm1 : (ParseM6Mem hp h ext vs ⋆ (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R)) m := by
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hc := parseM6Mem_carve_sub [.glue_used] (by decide) (by decide) hp h ext vs
     (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
-  exact sep_cast hc (by ac_rfl)
+  fperm hc
 
 public theorem parseM6Mem_from_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals} {gu' : List (BitVec 32)}
@@ -502,10 +503,10 @@ public theorem parseM6Mem_from_gu {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt
       (ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ [.glue_used]))) vs ⋆
         (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R))) m' := by
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs']
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm2 := parseM6Mem_merge_sub [.glue_used] (by decide) (by decide) hp (h' := h) rfl hm1
   rw [mergeArrVals_eq_set_gu] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 public theorem parseM6Mem_to_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -516,11 +517,11 @@ public theorem parseM6Mem_to_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
         ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ [.frame_dec]))) vs ⋆
         F hp h ⋆ R)) m := by
   have hm1 : (ParseM6Mem hp h ext vs ⋆ (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by fperm)
   have hc := parseM6Mem_carve_sub [.frame_dec] (by decide) (by decide) hp h ext vs
     (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
-  exact sep_cast hc (by ac_rfl)
+  fperm hc
 
 public theorem parseM6Mem_from_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h h' : FullHdr} (hc : h.CfgEq h') (hmcl : h'.min_clr_len = h.min_clr_len)
@@ -540,10 +541,10 @@ public theorem parseM6Mem_from_fd {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt
         (bytes cnf_ptr cnfBytes ⋆ F hp h' ⋆ R))) m' := by
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, vs', hfd_ptr]
     rw [← hF hp h h' hc hmcl]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm2 := parseM6Mem_merge_sub [.frame_dec] (by decide) (by decide) hp hc hm1
   rw [mergeArrVals_eq_set_fd] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 public theorem parseM6Mem_to_skipClause {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -556,7 +557,7 @@ public theorem parseM6Mem_to_skipClause {hp cnf_ptr : BitVec 64} {cnfBytes : Lis
   change Eq (h.d.At hp) ⋆ bytes (hp + 32#64) (List.drop 32 h.toBytes) = Eq (h.At hp) at hsplit
   dsimp only [ParseM6Mem] at hm
   rw [← hsplit] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem parseM6Mem_from_skipClause {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} (cur' val' : BitVec 64) {ext : List (BitVec 64)} {vs : ArrVals}
@@ -572,7 +573,7 @@ public theorem parseM6Mem_from_skipClause {hp cnf_ptr : BitVec 64} {cnfBytes : L
   have hjoin := fullHdr_set_d_sep h d' hp
   dsimp only [ParseM6Mem]
   rw [← hjoin, ← ArrSet.congr_hdr hc, ← hF hp h (h.set_d d') hc rfl]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 public theorem parseM6Mem_to_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -581,7 +582,7 @@ public theorem parseM6Mem_to_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List UI
     (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h vs ⋆
       parseBodyToClauseFrame hp ext vs.delayed vs.extend_stk F hp h ⋆ R) m := by
   have hm1 : (ParseM6Mem hp h ext vs ⋆ (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by fperm)
   have hc := parseM6Mem_carve_sub parseClauseArrs parseClauseArrs_sub_parse (by decide)
     hp h ext vs (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
   have hfilt : parseArrs.filter (fun x => decide (¬ x ∈ parseClauseArrs)) =
@@ -589,7 +590,7 @@ public theorem parseM6Mem_to_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List UI
   rw [hfilt] at hc
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hc
   dsimp only [ParseClauseMem, parseBodyToClauseFrame]
-  exact sep_cast hc (by ac_rfl)
+  fperm hc
 
 public theorem parseM6Mem_from_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h h' : FullHdr} (hc : h.CfgEq h') {ext : List (BitVec 64)} {vs vs' : ArrVals}
@@ -609,9 +610,9 @@ public theorem parseM6Mem_from_clause {hp cnf_ptr : BitVec 64} {cnfBytes : List 
         (bytes cnf_ptr cnfBytes ⋆ F hp h' ⋆ R))) m' := by
     rw [hfilt]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm2 := parseM6Mem_merge_sub parseClauseArrs parseClauseArrs_sub_parse (by decide) hp hc hm1
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 public theorem parseM6Mem_to_tumbleFinish {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
@@ -621,11 +622,11 @@ public theorem parseM6Mem_to_tumbleFinish {hp cnf_ptr : BitVec 64} {cnfBytes : L
       ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ tumbleFinishArrs))) vs ⋆
       F hp h ⋆ R)) m := by
   have hm1 : (ParseM6Mem hp h ext vs ⋆ (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by fperm)
   have hc := parseM6Mem_carve_sub tumbleFinishArrs tumbleFinishArrs_sub_parse (by decide)
     hp h ext vs (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m hm1
   dsimp only [TumbleFinishMem]
-  exact sep_cast hc (by ac_rfl)
+  fperm hc
 
 public theorem parseM6Mem_from_tumbleFinish {hp cnf_ptr : BitVec 64} {cnfBytes : List UInt8}
     {h h' : FullHdr} (hc : h.CfgEq h') (hmcl : h'.min_clr_len = h.min_clr_len)
@@ -641,10 +642,10 @@ public theorem parseM6Mem_from_tumbleFinish {hp cnf_ptr : BitVec 64} {cnfBytes :
       (ArrSet h (parseArrs.filter (fun x => decide (¬ x ∈ tumbleFinishArrs))) vs ⋆
         (bytes cnf_ptr cnfBytes ⋆ F hp h' ⋆ R))) m' := by
     rw [← hF hp h h' hc hmcl]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm2 := parseM6Mem_merge_sub tumbleFinishArrs tumbleFinishArrs_sub_parse (by decide) hp hc hm1
   rw [mergeArrVals_tumble_finish] at hm2
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
 
 /-! ## 4. Loop Invariant & Step / Exit Lemmas -/
 

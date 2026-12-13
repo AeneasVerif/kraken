@@ -25,6 +25,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shrink, Loops & Push-Watch Helpers for `kissat_vivify_commit` (`Proofs.Vivify.CommitHelpers2`)
@@ -49,6 +50,8 @@ set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -140,17 +143,6 @@ private theorem viv_commit_word_off_sub1 (x y : BitVec 32)
       omega
     rw [hm, Nat.add_mod_left, Nat.mod_eq_of_lt (by omega)]
   rw [BitVec.toNat_mul, hsub, h4, Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem viv_commit_ushr1_off (x : BitVec 32) :
-    (BitVec.setWidth 64 (x >>> 1#32) * 4#64).toNat / 4 = x.toNat / 2 := by
-  have hx := x.isLt
-  have hus : (x >>> 1#32).toNat = x.toNat / 2 := by
-    rw [show (x >>> 1#32) = x >>> 1 from rfl, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-  have h4 : (4#64 : BitVec 64).toNat = 4 := rfl
-  rw [BitVec.toNat_mul, BitVec.toNat_setWidth, hus,
-    Nat.mod_eq_of_lt (by omega : x.toNat / 2 < 2 ^ 64), h4,
-    Nat.mod_eq_of_lt (by omega : x.toNat / 2 * 4 < 2 ^ 64)]
   omega
 
 private theorem viv_commit_pw_mask_bit31 (x : BitVec 32) :

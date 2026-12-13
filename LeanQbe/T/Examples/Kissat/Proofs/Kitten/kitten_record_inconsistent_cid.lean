@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kitten_record_inconsistent_cid`
@@ -29,6 +30,8 @@ set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -257,42 +260,6 @@ private theorem kric_rsn_bound {E : KittenSub} {P : (Nat → Bool) → Prop} {ks
     · exact Or.inl hneg
     · exact Or.inr hlt
 
-private theorem kric_nodup_subset_length {n : Nat} :
-    ∀ {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n := by
-  induction n with
-  | zero =>
-    intro xs _ hlt; cases xs with
-    | nil => exact Nat.zero_le 0
-    | cons x _ => exfalso; exact Nat.not_lt_zero x (hlt x List.mem_cons_self)
-  | succ m ih =>
-    intro xs hnd hlt
-    by_cases hm : m ∈ xs
-    · have hnd' : (xs.erase m).Nodup := hnd.erase m
-      have hlt' : ∀ x ∈ xs.erase m, x < m := fun x hx => by
-        have hne : x ≠ m := fun heq => by
-          subst heq
-          have hmem : ∀ {k : Nat} {ys : List Nat}, ys.Nodup → k ∉ ys.erase k := by
-            intro k ys hny; induction ys with
-            | nil => exact List.not_mem_nil
-            | cons y tl ihy =>
-              rw [List.nodup_cons] at hny; rw [List.erase_cons]; split
-              · next he => have : y = k := beq_iff_eq.mp he; subst this; exact hny.1
-              · next hne =>
-                rw [List.mem_cons]; rintro (rfl | hm')
-                · exact absurd (beq_self_eq_true k) hne
-                · exact ihy hny.2 hm'
-          exact hmem hnd hx
-        have hxm := hlt x (List.mem_of_mem_erase hx)
-        wnf_omega
-      have hlen := ih hnd' hlt'
-      have hle : xs.length ≤ (xs.erase m).length + 1 := by
-        have hpos : 0 < xs.length := List.length_pos_of_mem hm
-        rw [List.length_erase_of_mem hm]; wnf_omega
-      wnf_omega
-    · exact Nat.le_trans (ih hnd fun x hx => by
-        have h1 := hlt x hx; have hne : x ≠ m := fun heq => hm (heq ▸ hx)
-        wnf_omega) (Nat.le_succ m)
-
 private theorem kric_ana_push_preserves {nv effV : Nat} {v_bv nana : BitVec 32}
     {fls ana : List (BitVec 32)}
     (hnv : nv ≤ effV) (heff : effV ≤ 8192)
@@ -326,7 +293,8 @@ private theorem kric_ana_push_preserves {nv effV : Nat} {v_bv nana : BitVec 32}
     have hnz := (hseen v_bv.toNat hv_lt).mpr ⟨i, hi_na, hget⟩
     exact hnz hfl0
   have hsub_len : (v_bv.toNat :: (ana.take nana.toNat).map BitVec.toNat).length ≤ nv := by
-    refine kric_nodup_subset_length (List.nodup_cons.mpr ⟨hnot_mem, hnd⟩) fun x hx => ?_
+    refine Lib.KissatBvKit.list_nodup_subset_length (List.nodup_cons.mpr ⟨hnot_mem, hnd⟩) fun x hx
+      => ?_
     rcases List.mem_cons.mp hx with rfl | hx_tl
     · exact hv_lt
     · rw [List.mem_map] at hx_tl
@@ -344,7 +312,7 @@ private theorem kric_ana_push_preserves {nv effV : Nat} {v_bv nana : BitVec 32}
   have hna_lt_eff : nana.toNat < effV := Nat.lt_of_lt_of_le hna_lt_nv hnv
   have hna1 : (nana + 1#32).toNat = nana.toNat + 1 := by
     have : nana.toNat < 8192 := by omega
-    bv_omega
+    bv_alg
   have hfls_v : (fls'[v_bv.toNat]?.getD 0#32 &&& 2#32) ≠ 0#32 := by
     have hv_l : v_bv.toNat < fls.length := by omega
     simp only [fls', List.getElem?_set_self hv_l, Option.getD_some]
@@ -449,7 +417,7 @@ private theorem kric_learn_empty_preserves {E : KittenSub} {P : (Nat → Bool) �
   have hsh := kittenInv_shapes_at hE hinv hmv
   have hcl := kittenInv_clauses_at hE hinv hmv
   have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by
-    have : ks.nc.toNat < E.maxCl := hnc_lt; bv_omega
+    have : ks.nc.toNat < E.maxCl := hnc_lt; bv_alg
   have hal1 : (ks.alen + nant).toNat = ks.alen.toNat + nant.toNat := by
     unfold Ref.dimacsBound at hac_b
     rw [BitVec.toNat_add, Nat.mod_eq_of_lt (by omega)]
@@ -826,7 +794,7 @@ private theorem kric_cleanup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               wnf_omega
             have hai1 : (ai + 1#32).toNat = ai.toNat + 1 := by
               have : nana.toNat ≤ 8192 := by wnf_omega
-              bv_omega
+              bv_alg
             rw [kric_box_clear] at hm_i
             sym =>
               fsteps_nogrp
@@ -1287,7 +1255,7 @@ private theorem kric_j_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               have := hcl.alen_le; rw [har_len]; wnf_omega
             have _har_len_bv : (c_off + j).toNat < ar.length := by rwa [hadd]
             have hj1 : (j + 1#32).toNat = j.toNat + 1 := by
-              unfold Ref.dimacsBound at hac_b; bv_omega
+              unfold Ref.dimacsBound at hac_b; bv_alg
             have hlit_ar : ar[c_off.toNat + j.toNat]?.getD 0#32 =
                 ks.arena[kittenClauseOff ks cid.toNat + j.toNat]?.getD 0#32 := by
               rw [hco_eq,
@@ -1360,7 +1328,7 @@ private theorem kric_j_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     wnf_omega
                   have hhd1 : (head + 1#32).toNat = head.toNat + 1 := by
                     have : na.toNat ≤ 8192 := by wnf_omega
-                    bv_omega
+                    bv_alg
                   have hhd_ana : head.toNat < ana_j.length := by rw [hana_j_len]; wnf_omega
                   have hv_lt : (ana_j[head.toNat]?.getD 0#32).toNat < ks.nv.toNat :=
                     hana_j_lt head.toNat hhd_lt
@@ -1594,7 +1562,7 @@ public theorem kitten_record_inconsistent_cid_wp (Γ : Env) :
                   have _har_idx_bv : (ks.alen + nant).toNat < ar.length := by
                     rwa [hal_add]
                   have hna1 : (nant + 1#32).toNat = nant.toNat + 1 := by
-                    unfold Ref.dimacsBound at hac_b; bv_omega
+                    unfold Ref.dimacsBound at hac_b; bv_alg
                   rw [kric_box_arena] at hmi
                   sym =>
                     fstep; fstep; fstep; fstep; fstep; fstep

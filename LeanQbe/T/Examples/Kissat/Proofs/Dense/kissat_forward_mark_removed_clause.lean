@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_forward_mark_removed_clause`
@@ -23,6 +24,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
@@ -32,11 +35,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Src.Dense
 open LeanQbe.T.Examples.Kissat.Proofs.Common
-
-private theorem fmr_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
-    (p * 4#64).toNat / 4 = p.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
 
 private theorem fmr_idx_add2_mul4 (cref : BitVec 32) (_hc : cref.toNat + 2 < 2 ^ 61) :
     ((cref.setWidth 64 + 2#64) * 4#64).toNat / 4 = cref.toNat + 2 := by
@@ -107,7 +105,7 @@ public theorem kissat_forward_mark_removed_clause_wp (Γ : Env) :
       hcref2_lt, hcl_bound, hm0, hQ⟩
   unfold dimacsBound at hmv_lt hac_lt
   have hcr64 : (cref.setWidth 64).toNat = cref.toNat := bv32_setWidth64_toNat cref
-  have hidx_cr := fmr_idx_mul4 (cref.setWidth 64) (by omega)
+  have hidx_cr := Lib.KissatBvKit.bv64_mul4_div4_lt61 (cref.setWidth 64) (by omega)
   have hidx_cr2 := fmr_idx_add2_mul4 cref (by omega)
   have hcref_ar : cref.toNat < ar.length := by omega
   unfold Func.wp kissat_forward_mark_removed_clause_body
@@ -180,7 +178,8 @@ public theorem kissat_forward_mark_removed_clause_wp (Γ : Env) :
                         ⟨by omega, hflN_len, hmaskN, hmN⟩
                 · intro _ hNext
                   have hshl := fmr_shl1_toNat uv (by have := uv.isLt; omega)
-                  have hidx_uv := fmr_idx_mul4 (uv.setWidth 64) (by have := uv.isLt; omega)
+                  have hidx_uv := Lib.KissatBvKit.bv64_mul4_div4_lt61 (uv.setWidth 64)
+                      (by have := uv.isLt; omega)
                   sym =>
                     fstep; fstep; fstep
                     · ftactic =>

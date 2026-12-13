@@ -26,6 +26,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Collect` (`Proofs.Collect.Contracts`)
@@ -392,7 +393,7 @@ public theorem watchLargeClausesC_le :
   dsimp [watchLargeClausesC] at hm hPost
   rw [collectRewatchArrSet_eq] at hm
   refine ⟨h, F_cur, vs.arena, vs.values, vs.level, vs.watch_vec, vs.watch_stk, vs.wsort, R,
-    hwl, haci, hnd, hsrch, hwi, hnil, sep_cast hm (by ac_rfl), ?_⟩
+    hwl, haci, hnd, hsrch, hwi, hnil, sep_cast hm (by fperm), ?_⟩
   intro oom' wlen' wu' ar' wvec' wstk' wsort' m' _h'_let hwl' haci' hsrch' hwi' hlg' hperm hm'
   let h' := ((h.set_oom oom').set_wlen wlen').set_wusable wu'
   let vs' := (((vs.set .arena ar').set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
@@ -468,7 +469,7 @@ public theorem markReasonsC_le : markReasonsC.toSpec.Le markReasonsSpec := by
   dsimp [markReasonsC] at hm hPost
   rw [collectMarkReasonsArrSet_eq] at hm
   refine ⟨h, vs.trail, vs.level, vs.reason, vs.frame_trail, vs.arena, R, hpre,
-    sep_cast hm (by ac_rfl), ?_⟩
+    sep_cast hm (by fperm), ?_⟩
   intro m' hm'
   let vs' := vs.set .arena
     (markReasonsEff set_flag h vs.trail vs.level vs.reason vs.frame_trail vs.arena)
@@ -539,7 +540,7 @@ public theorem moveEndC_le : moveEndC.toSpec.Le moveEndSpec := by
   dsimp [moveEndC] at hm hPost
   rw [collectMoveEndArrSet_eq] at hm
   refine ⟨h, vs.arena, vs.scratch_buf, vs.reason, vs.values, rw0, R, hpre,
-    sep_cast hm (by ac_rfl), ?_⟩
+    sep_cast hm (by fperm), ?_⟩
   intro ar' scr' rsns' fred' rwOut m' hpost hfr hm'
   let h' := h.set_first_reducible fred'
   let vs' := ((vs.set .arena ar').set .scratch_buf scr').set .reason rsns'

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_match_large`
@@ -27,6 +28,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -37,16 +40,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Factor
 open LeanQbe.T.Examples.Kissat.Src.Factor
-
-private theorem ml_garb_zero {w : BitVec 32} (h : (w &&& 0x02480000#32) = 0#32) :
-    (w &&& 0x00080000#32) = 0#32 := by
-  have hm : (0x00080000#32 : BitVec 32) = 0x02480000#32 &&& 0x00080000#32 := by decide
-  rw [hm, ← BitVec.and_assoc, h, BitVec.zero_and]
-
-private theorem ml_bvaq_zero {w : BitVec 32} (h : (w &&& 0x02480000#32) = 0#32) :
-    (w &&& 0x02000000#32) = 0#32 := by
-  have hm : (0x02000000#32 : BitVec 32) = 0x02480000#32 &&& 0x02000000#32 := by decide
-  rw [hm, ← BitVec.and_assoc, h, BitVec.zero_and]
 
 private theorem ml_nodup_subset_length_le {α : Type} [DecidableEq α] :
     ∀ {a b : List α}, a.Nodup → (∀ x ∈ a, x ∈ b) → a.length ≤ b.length
@@ -141,10 +134,10 @@ public theorem kissat_factor_match_large_wp (Γ : Env) :
         have hd_ng : arenaClauseGarb vs.arena d_ref.toNat = false := by
           unfold arenaClauseGarb arenaHdr
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          simp [ml_garb_zero h0248]
+          simp [Lib.KissatBvKit.bv32_garb_zero_of_and_0248 h0248]
         have hd_nbvaq : (vs.arena[d_ref.toNat]?.getD 0#32 &&& 0x02000000#32) = 0#32 := by
           rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
-          exact ml_bvaq_zero h0248
+          exact Lib.KissatBvKit.bv32_bvaq_zero_of_and_0248 h0248
         have hd_bd : d_ref.toNat + 3 + arenaClauseSize vs.arena d_ref.toNat ≤ vs.arena.length := by
           have := hd_wf.2.2.1; have := hd_wf.2.2.2.1; omega
         have hd_bd_sz : d_ref.toNat + 3 + sz_bv.toNat ≤ vs.arena.length := by

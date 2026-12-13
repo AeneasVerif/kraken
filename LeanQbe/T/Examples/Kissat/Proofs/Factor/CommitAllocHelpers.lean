@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -65,21 +66,6 @@ public theorem list_nodup_lt_length_le : ∀ (n : Nat) (xs : List Nat),
         omega
       exact Nat.le_trans (list_nodup_lt_length_le n xs hnd hlt') (Nat.le_succ n)
 
-private theorem nat_two_mul_add_one_xor_one (n : Nat) : (2 * n + 1) ^^^ 1 = 2 * n := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  rw [Nat.testBit_xor]
-  cases i with
-  | zero => simp [Nat.testBit_zero]
-  | succ i =>
-    have hpow : 1 < 2 ^ (i + 1) := Nat.one_lt_two_pow (Nat.succ_ne_zero i)
-    have h1 : (1 : Nat).testBit (i + 1) = false := by
-      simp [Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt hpow]
-    rw [h1, Bool.xor_false, Nat.testBit_succ, Nat.testBit_succ]
-    have hdiv1 : (2 * n + 1) / 2 = n := by omega
-    have hdiv2 : (2 * n) / 2 = n := by omega
-    rw [hdiv1, hdiv2]
-
 public theorem commit_bvaExtend_ok {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 : FullHdr} {vs0 : ArrVals} {bk bump : Nat}
     (hw : FactorWitnessInv F0 F_cur h0 vs0)
@@ -100,7 +86,7 @@ public theorem commit_bvaExtend_ok {F0 : Std.Sat.CNF Nat} {F_cur : List (List Na
             rw [bvaQuotients_length]; exact hm_lt)))) := by
   intro fv fvLit F_cur'
   have hdiv : fvLit / 2 = fv := by omega
-  have hxor : fvLit ^^^ 1 = 2 * fv := nat_two_mul_add_one_xor_one fv
+  have hxor : fvLit ^^^ 1 = 2 * fv := Common.nat_two_mul_add_one_xor_one fv
   have hfac_lt : ∀ f ∈ bvaFactors vs0.scratch_buf bk, f < 2 * fv := by
     intro f hf
     rcases (bvaFactors_mem_iff).mp hf with ⟨q, hq, rfl⟩
@@ -252,9 +238,6 @@ public theorem commitMem_to_arrSet {hp : BitVec 64} {h h0 : FullHdr} {vs_rest vs
            (.jump Js2.1 (.var p.1, ()))))
       (cont p.1)) .nil) fun Js => .jump Js.1 (.var wat0, .imm 0#32, ())
 
-private theorem ca_bv32_mod {i : Nat} (hi : i < 2 ^ 32) : (BitVec.ofNat 32 i).toNat = i := by
-  simp [Nat.mod_eq_of_lt hi]
-
 private theorem ca_bv32_succ {i : Nat} (hi : i + 1 < 2 ^ 32) (hm : (BitVec.ofNat 32 i).toNat = i) :
     BitVec.ofNat 32 i + 1#32 = BitVec.ofNat 32 (i + 1) := by
   apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add, hm, Nat.mod_eq_of_lt hi]
@@ -296,7 +279,7 @@ public theorem commitPass1A {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
   · intro J hJ; sym => fsteps_nogrp; ftactic => exact hJ (0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨i, wsort1⟩ m1 ⟨hi_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have himn := ca_bv32_mod (Nat.lt_of_le_of_lt hi_le mn32.isLt)
+    have himn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hi_le mn32.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -328,7 +311,7 @@ private theorem commitPass1BInner {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   · intro J hJ; sym => fsteps_nogrp; ftactic => exact hJ (0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨k, wsort1⟩ m1 ⟨hk_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have hkmn := ca_bv32_mod (Nat.lt_of_le_of_lt hk_le csz.isLt)
+    have hkmn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hk_le csz.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -402,7 +385,7 @@ public theorem commitPass1B {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
     sym => fsteps_nogrp; ftactic => exact hJ (0x10#64, 0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨aw, q, wsort1⟩ m1 ⟨hq_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have hqmn := ca_bv32_mod (Nat.lt_of_le_of_lt hq_le qn_best.isLt)
+    have hqmn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hq_le qn_best.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -509,7 +492,7 @@ public theorem commitPass2A {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
   · intro J hJ; sym => fsteps_nogrp; ftactic => exact hJ (wat0, 0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨wat, i, wsort1⟩ m1 ⟨hi_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have himn := ca_bv32_mod (Nat.lt_of_le_of_lt hi_le mn32.isLt)
+    have himn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hi_le mn32.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -561,7 +544,7 @@ private theorem commitPass2BInner {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   · intro J hJ; sym => fsteps_nogrp; ftactic => exact hJ (wat0, 0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨wat, k, wsort1⟩ m1 ⟨hk_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have hkmn := ca_bv32_mod (Nat.lt_of_le_of_lt hk_le csz.isLt)
+    have hkmn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hk_le csz.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -651,7 +634,7 @@ public theorem commitPass2B {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} 
   · intro J hJ; sym => fsteps_nogrp; ftactic => exact hJ (wat0, 0, wsort) m ⟨Nat.zero_le _, rfl, hm⟩
   · intro J ⟨wat, q, wsort1⟩ m1 ⟨hq_le, hlen1, hm1⟩ ih
     rw [Blocks.get_here]; dsimp only
-    have hqmn := ca_bv32_mod (Nat.lt_of_le_of_lt hq_le qn_best.isLt)
+    have hqmn := Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hq_le qn_best.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>

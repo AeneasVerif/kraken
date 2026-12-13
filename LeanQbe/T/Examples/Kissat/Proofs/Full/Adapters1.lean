@@ -43,6 +43,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Bump.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Leaf Spec Adapters — Shard 1 (`Proofs.Full.Adapters1`)
@@ -88,7 +89,7 @@ public theorem clause_hasBin_le : Proofs.Clause.hasBinSpec.Le Spec.Watch.hasBina
   refine ⟨h, F_cur, alen, ar, vs0, R, ⟨hmv, hwc, hcv, hwl⟩,
     ArrLensOk.cons hwv (ArrLensOk.cons hws ArrLensOk.nil), hmw, ?_, fun ok _ => hQ ok⟩
   simp only [Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, vs0, sep_emp]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 /-- Adapter `Proofs.Clause.pushWatchSpec ≤ Spec.Watch.pushWatchSpec`. -/
 public theorem clause_pushWatch_le : Proofs.Clause.pushWatchSpec.Le Spec.Watch.pushWatchSpec := by
@@ -99,14 +100,14 @@ public theorem clause_pushWatch_le : Proofs.Clause.pushWatchSpec.Le Spec.Watch.p
     ArrLensOk.cons hwv (ArrLensOk.cons hws (ArrLensOk.cons hwo ArrLensOk.nil)), hlay, hc1, hc2,
     ?_, ?_⟩
   · simp only [Spec.Watch.watchPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, vs0, sep_emp]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   · intro ok wvec' wstk' wsort' wlen' wu' m' h' vs' hb' hlen' hlay' hoth hok1 hok0 hmem'
     simp only [Spec.Watch.watchPushArrs, ArrSet.cons, ArrSet.nil, arrset_simp, h', vs',
       Spec.Watch.pushWatchHdr, sep_emp] at hmem'
     exact hQ ok wlen' wu' wvec' wstk' wsort' m'
       ⟨hb'.wlen_le, hlen' .watch_vec (by decide), hlen' .watch_stk (by decide),
         hlen' .wsort (by decide), hlay', hoth, hok1, fun hf => (hok0 hf).1⟩
-      (sep_cast hmem' (by ac_rfl))
+      (sep_cast hmem' (by fperm))
 
 /-- Adapter `Proofs.Clause.popWatchSpec ≤ Spec.Watch.popWatchSpec`. -/
 public theorem clause_popWatch_le : Proofs.Clause.popWatchSpec.Le Spec.Watch.popWatchSpec := by
@@ -116,13 +117,13 @@ public theorem clause_popWatch_le : Proofs.Clause.popWatchSpec.Le Spec.Watch.pop
   refine ⟨h, vs0, R, ⟨hmv, hwc, hcv, hwl⟩,
     ArrLensOk.cons hwv (ArrLensOk.cons hws ArrLensOk.nil), hlay, hlt, hcp, hcl, ?_, ?_⟩
   · simp only [Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, vs0, sep_emp]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   · intro wvec' wstk' wu' m' h' vs' hlen' hlay' ho hwo hwsz hwk hmem'
     simp only [Spec.Watch.watchBaseArrs, ArrSet.cons, ArrSet.nil, arrset_simp, h', vs',
       sep_emp] at hmem'
     exact hQ wu' wvec' wstk' m'
       ⟨hlen' .watch_vec (by decide), hlen' .watch_stk (by decide), hlay', ho, hwo, hwsz, hwk⟩
-      (sep_cast hmem' (by ac_rfl))
+      (sep_cast hmem' (by fperm))
 
 /-- Adapter `Proofs.Clause.assignAtLevelSpec ≤ Spec.Backtrack.assignAtLevelSpec`. -/
 public theorem clause_assignAtLevel_le :
@@ -712,9 +713,9 @@ public theorem analyze_resetAnalyzed_le :
   refine ⟨h, { ArrVals.empty with mark := mrk, work_stk1 := ws1 }, R, ⟨hmv, hcv, hmcl, hmk, hws⟩,
     ?_, fun mrk' m' hmk' hzero _ hcov' hm' => ?_⟩
   · simp only [Spec.Deduce.resetAnaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   · simp only [Spec.Deduce.resetAnaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm'
-    exact hQ mrk' m' hmk' hzero hcov' (sep_cast hm' (by ac_rfl))
+    exact hQ mrk' m' hmk' hzero hcov' (sep_cast hm' (by fperm))
 
 /-- Adapter `Proofs.Analyze.bumpAnalyzedSpec ≤ Spec.Bump.bumpAnalyzedSpec`. -/
 public theorem analyze_bumpAnalyzed_le :

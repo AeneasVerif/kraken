@@ -253,7 +253,7 @@ public theorem cg_coreState_with_oom {F0 : CNF Nat} {F_cur : List (List Nat)}
   have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
-public theorem cg_coreState_with_num_red {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cg_coreState_with_num_red {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hst : CongCoreState F0 F_cur congAllArrs h0 h vs0 vs) (nr' : BitVec 64) :
     CongCoreState F0 F_cur congAllArrs h0 (h.set_num_redundant nr') vs0 vs := by
@@ -275,7 +275,7 @@ public theorem cg_coreState_with_num_irred {F0 : CNF Nat} {F_cur : List (List Na
   have hcore' := cg_core_congr_set_hdr hst.core hhdr rfl rfl rfl rfl rfl rfl rfl
   exact ⟨hlen', hcore', hst.hdr.trans hhdr, hst.arena_refs, hst.repr_inv, hst.glue_used23_eq⟩
 
-public theorem cg_coreState_with_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cg_coreState_with_cong_cnt {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals}
     (hst : CongCoreState F0 F_cur congAllArrs h0 h vs0 vs) (cc' : BitVec 64) :
     CongCoreState F0 F_cur congAllArrs h0 (h.set_cong_cnt cc') vs0 vs := by
@@ -922,7 +922,7 @@ private theorem cg_arenaScanRefs_prefix {ar ar' : List (BitVec 32)} {alen pos fu
       exact congrArg (pos :: ·) ih
     · simp only [h3, ↓reduceIte]
 
-public theorem cg_arenaClauseRefs_prefix {ar ar' : List (BitVec 32)} {alen : Nat}
+private theorem cg_arenaClauseRefs_prefix {ar ar' : List (BitVec 32)} {alen : Nat}
     (hpre : ∀ idx < alen, ar'[idx]? = ar[idx]?) :
     arenaClauseRefs ar' alen = arenaClauseRefs ar alen :=
   cg_arenaScanRefs_prefix hpre
@@ -943,7 +943,7 @@ private theorem cg_arenaClauseLits_prefix {ar ar' : List (BitVec 32)} {alen r : 
     exact hpre (r + 3 + k) (by omega)
   · rw [List.getElem?_eq_none (by simp; omega), List.getElem?_eq_none (by simp; omega)]
 
-public theorem cg_arenaClausesInv_prefix {F_cur : List (List Nat)} {cv alen : Nat}
+private theorem cg_arenaClausesInv_prefix {F_cur : List (List Nat)} {cv alen : Nat}
     {ar ar' : List (BitVec 32)} (hinv : ArenaClausesInv F_cur cv alen ar)
     (hpre : ∀ idx < alen, ar'[idx]? = ar[idx]?) :
     ArenaClausesInv F_cur cv alen ar' := by
@@ -977,7 +977,7 @@ public theorem cg_arenaClausesInv_prefix {F_cur : List (List Nat)} {cv alen : Na
     rw [cg_arenaClauseLits_prefix hpre (by omega)]
     exact hinv.entails r hr hng
 
-public theorem cg_arenaVarsNodup_prefix {F_cur : List (List Nat)} {cv alen : Nat}
+private theorem cg_arenaVarsNodup_prefix {F_cur : List (List Nat)} {cv alen : Nat}
     {ar ar' : List (BitVec 32)} (hinv : ArenaClausesInv F_cur cv alen ar)
     (hnd : ArenaVarsNodup alen ar) (hpre : ∀ idx < alen, ar'[idx]? = ar[idx]?) :
     ArenaVarsNodup alen ar' := by
@@ -990,7 +990,7 @@ public theorem cg_arenaVarsNodup_prefix {F_cur : List (List Nat)} {cv alen : Nat
   rw [cg_arenaClauseLits_prefix hpre (by omega)]
   exact hnd r hr hng
 
-public theorem cg_arenaLargeSrchOk_prefix {F_cur : List (List Nat)} {cv alen : Nat}
+private theorem cg_arenaLargeSrchOk_prefix {F_cur : List (List Nat)} {cv alen : Nat}
     {ar ar' : List (BitVec 32)} (hinv : ArenaClausesInv F_cur cv alen ar)
     (hsrch : arenaLargeSrchOk (arenaClauseRefs ar alen) ar)
     (hpre : ∀ idx < alen, ar'[idx]? = ar[idx]?) :
@@ -1435,12 +1435,12 @@ public theorem cg_bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
     (a - b).toNat = a.toNat - b.toNat :=
   BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 
-public theorem cg_bv32_trunc_eq_ofNat (x : BitVec 64) (hx : x.toNat < 2 ^ 32) :
+private theorem cg_bv32_trunc_eq_ofNat (x : BitVec 64) (hx : x.toNat < 2 ^ 32) :
     BitVec.setWidth 32 x = BitVec.ofNat 32 x.toNat := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hx]
 
-public theorem cg_pow2_le_8m {p : Nat} (hp : p ≤ 23) : 2 ^ p ≤ 8388608 :=
+private theorem cg_pow2_le_8m {p : Nat} (hp : p ≤ 23) : 2 ^ p ≤ 8388608 :=
   Nat.le_trans (Nat.pow_le_pow_right (by omega) hp) (by decide)
 
 public theorem cg_ht_bkt_bound {g_len scr_cap v547 : Nat}
@@ -1449,11 +1449,11 @@ public theorem cg_ht_bkt_bound {g_len scr_cap v547 : Nat}
     v547 + 56 ≤ scr_cap - g_len := by
   rcases hv_top with rfl | _ <;> omega
 
-public theorem cg_bkt_mul16_bound {v554 v552 : Nat}
+private theorem cg_bkt_mul16_bound {v554 v552 : Nat}
     (hv_ge : 16 ≤ v554) (hmul : 16 * v554 ≤ v552) : 3 * v554 + 8 ≤ v552 := by
   omega
 
-public theorem cg_ctrlLayout_mk {h : FullHdr} {scr : List (BitVec 32)}
+private theorem cg_ctrlLayout_mk {h : FullHdr} {scr : List (BitVec 32)}
     {g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz p : Nat}
     (hctrl_pos : 0 < ctrl_off)
     (hctrl_lt : ctrl_off < h.scratch_cap.toNat) (hctrl12 : ctrl_off + 12 ≤ q_off)
@@ -1479,7 +1479,7 @@ public theorem cg_ctrlLayout_mk {h : FullHdr} {scr : List (BitVec 32)}
     ⟨p, hp1, hp22, hocc⟩, hht_pos, hctrl12, hq_inq, hinq_tail, htail_bkt, hbkt_ht, hht_cap,
     by simp [h4]; exact hocc_pos, by simp [h5], fun k hk => by simp [h5] at hk⟩
 
-public theorem cg_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {h : FullHdr}
+private theorem cg_ctrl_setup_ok {maxA : Nat} {F_cur : List (List Nat)} {h : FullHdr}
     {cv g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz p : Nat}
     {scr0 scr : List (BitVec 32)}
     {w0 w1 w2 w3 w6 w7 w8 w9 : BitVec 32}

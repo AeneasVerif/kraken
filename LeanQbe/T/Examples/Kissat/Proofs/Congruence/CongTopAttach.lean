@@ -18,6 +18,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Top-Level Attach, Flush/Defrag & Tail Proofs (`Proofs.Congruence.CongTopAttach`)
@@ -359,7 +360,7 @@ private theorem cg_attach_step_wp (Γ : Env)
             rw [cg_carve_arena]; framecalc using hm_ar
           clear hma hm_ar
           let hdr := vsa.arena[ap.toNat]'hap0
-          have hap2_n : (ap + 2).toNat = ap.toNat + 2 := by bv_omega
+          have hap2_n : (ap + 2).toNat = ap.toNat + 2 := by bv_alg
           let sz := vsa.arena[(ap + 2).toNat]'(by rw [hap2_n]; exact hap2)
           have hsz_e : sz = vsa.arena[ap.toNat + 2]'hap2 := by dsimp only [sz]; congr 1
           have hJatt2 : ∀ (q : Bool) (hb : FullHdr) (vsb : ArrVals) (mb : Mem 64),
@@ -407,7 +408,7 @@ private theorem cg_attach_step_wp (Γ : Env)
                       have hsz_eq : arenaClauseSize vsa.arena ap.toNat = sz.toNat := by
                         unfold arenaClauseSize
                         rw [List.getElem?_eq_getElem hap2, Option.getD_some, hsz_e]
-                      have hsz_ge3 : 3 ≤ sz.toNat := by bv_omega
+                      have hsz_ge3 : 3 ≤ sz.toNat := by bv_alg
                       have hbd_sz : ap.toNat + 3 + sz.toNat ≤ vsa.arena.length := by
                         rw [← hsz_eq]; have := hwf.2.2.1; omega
                       have hsz_lt31 : sz.toNat < 2 ^ 31 := by omega
@@ -470,12 +471,12 @@ private theorem cg_attach_step_wp (Γ : Env)
                                           refine wp_call_of_spec _ _ ?_
                                           dsimp only [vals, Arg.val]; apply hWatchPush
                                           have hpk_lt : pk.toNat < sz.toNat := by
-                                            rw [hsz_e]; bv_omega
+                                            rw [hsz_e]; bv_alg
                                           have hpk1 : (pk + 1).toNat = pk.toNat + 1 := by
-                                            have := sz.isLt; bv_omega
+                                            have := sz.isLt; bv_alg
                                           have hlt64 : ap.toNat + 3 + pk.toNat < 2 ^ 64 := by omega
                                           have hpk_n : (ap + 3 + pk.setWidth 64).toNat =
-                                              ap.toNat + 3 + pk.toNat := by bv_omega
+                                              ap.toNat + 3 + pk.toNat := by bv_alg
                                           have hpk_ar : (ap + 3 + pk.setWidth 64).toNat <
                                               vsb.arena.length := by
                                             rw [hpk_n, harb]; omega
@@ -650,14 +651,14 @@ private theorem cg_attach_step_wp (Γ : Env)
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                have hpk_lt : pk.toNat < sz.toNat := by rw [hsz_e]; bv_omega
+                                have hpk_lt : pk.toNat < sz.toNat := by rw [hsz_e]; bv_alg
                                 have hlt64 : ap.toNat + 3 + pk.toNat < 2 ^ 64 := by omega
                                 have hpk_n : (ap + 3 + pk.setWidth 64).toNat =
-                                    ap.toNat + 3 + pk.toNat := by bv_omega
+                                    ap.toNat + 3 + pk.toNat := by bv_alg
                                 have hpk_ar : ap.toNat + pk.toNat + 3 < vsa.arena.length := by
                                   omega
                                 have hpk1 : (pk + 1).toNat = pk.toNat + 1 := by
-                                  have := sz.isLt; bv_omega
+                                  have := sz.isLt; bv_alg
                                 refine wp_join_group (ts := []) (fun () m =>
                                     (Eq (ha.At hp) ⋆ ArrSet ha congAllArrs vsa ⋆ R) m) ?_ ?_
                                 · intro _ () mk' hmk'
@@ -883,15 +884,15 @@ public theorem cg_flush_defrag_wp (Γ : Env)
       · have hli_lt5 : li.toNat < 2 * h5.cur_vars.toNat := hcv_f ▸ hli_lt
         have hli_nl : li.toNat < nlits.toNat := by omega
         have hli1 : (li + 1).toNat = li.toNat + 1 := by
-          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_omega
+          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_alg
         have hwv_len : vsf.watch_vec.length = 4 * hf.max_vars.toNat :=
           hstf.arr_lens .watch_vec (by decide)
         have hws_len : vsf.watch_stk.length = hf.wcap.toNat :=
           hstf.arr_lens .watch_stk (by decide)
         have hli_wv0 : (li <<< 1).toNat = 2 * li.toNat := by
-          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_omega
+          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_alg
         have hli_wv1 : (li <<< 1 + 1).toNat = 2 * li.toNat + 1 := by
-          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_omega
+          have := hstf.core.bounds.max_vars_lt; unfold dimacsBound at this; bv_alg
         have hli_2_len : 2 * li.toNat < vsf.watch_vec.length := by
           have := hstf.core.bounds.cur_vars_le; rw [hwv_len]; omega
         have hli_21_len : 2 * li.toNat + 1 < vsf.watch_vec.length := by
@@ -994,7 +995,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                   have hwp_arr : wp.toNat < wstk1.length := by omega
                                   have hwp1 : (wp + 1).toNat = wp.toNat + 1 := by
                                     have := hstf.core.bounds.wcap_lt; unfold dimacsBound at this
-                                    bv_omega
+                                    bv_alg
                                   refine wp_join_group (ts := [i64, i64])
                                     (fun (wp', wq', ()) mw' => wp.toNat < wp'.toNat ∧
                                       FlushInv wp' wq' mw') ?_ ?_
@@ -1013,10 +1014,10 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                       · ftactic =>
                                           have hwq1 : (wq + 1).toNat = wq.toNat + 1 := by
                                             have := hstf.core.bounds.wcap_lt
-                                            unfold dimacsBound at this; bv_omega
+                                            unfold dimacsBound at this; bv_alg
                                           have hwq_arr : wq.toNat < wstk1.length := by omega
                                           have hw0_nz : (wstk1[wp.toNat]'hwp_arr) &&&
-                                              2147483648 ≠ 0 := by bv_omega
+                                              2147483648 ≠ 0 := by bv_alg
                                           have hstep := fs_flush_bin_step hwl1
                                             (by rw [← hwoff_n]; exact hwq_lo) hwq_wp hwp_lt
                                             (by omega) (by simpa only [hwoff_n] using hkeep1)
@@ -1038,7 +1039,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                               framecalc
                                       · ftactic =>
                                           have hw0_z : (wstk1[wp.toNat]'hwp_arr) &&&
-                                              2147483648 = 0 := by bv_omega
+                                              2147483648 = 0 := by bv_alg
                                           have hw0_s : vsf.watch_stk[wp.toNat]? =
                                               some (wstk1[wp.toNat]'hwp_arr) := by
                                             rw [← List.getElem?_eq_getElem hwp_arr]
@@ -1052,7 +1053,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                           · exact absurd hw0_z hmsb
                                           · have hwp2 : (wp + 2).toNat = wp.toNat + 2 := by
                                               have := hstf.core.bounds.wcap_lt
-                                              unfold dimacsBound at this; bv_omega
+                                              unfold dimacsBound at this; bv_alg
                                             have hrest' : DenseWatchSliceOk F_cur hf.cur_vars.toNat
                                                 hf.arena_len.toNat vsf.arena vsf.watch_stk li.toNat
                                                 (wp + 2).toNat (wend.toNat - (wp + 2).toNat) := by
@@ -1110,7 +1111,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                 sym =>
                                                   fsteps_nogrp
                                                   ftactic =>
-                                                    refine ⟨wstk1, Nat.le_refl _, by bv_omega, hwl1,
+                                                    refine ⟨wstk1, Nat.le_refl _, by bv_alg, hwl1,
                                                       fun _ _ => rfl, ?_⟩
                                                     rw [← hq5_eq, ← hwv1_idx]; framecalc)
                                               fun Jf (wq2, ()) mw2 ⟨wstk2, hq2_lo, hq2_end, hwl2,
@@ -1120,7 +1121,7 @@ public theorem cg_flush_defrag_wp (Γ : Env)
                                                     by omega
                                                   have hq21 : (wq2 + 1).toNat = wq2.toNat + 1 := by
                                                     have := hstf.core.bounds.wcap_lt
-                                                    unfold dimacsBound at this; bv_omega
+                                                    unfold dimacsBound at this; bv_alg
                                                   sym =>
                                                     fsteps_nogrp
                                                     · ftactic => rw [hq21]; omega

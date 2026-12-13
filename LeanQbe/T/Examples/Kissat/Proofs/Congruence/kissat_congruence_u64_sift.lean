@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_u64_sift`
@@ -237,7 +238,7 @@ public theorem kissat_congruence_u64_sift_wp (Γ : Env) :
                         dsimp only [xs1]
                         framecalc
                 · intro Jb2 hJb2
-                  have hc2_eq : (pos * 2 + 1 + 1).toNat = 2 * pos.toNat + 2 := by bv_omega
+                  have hc2_eq : (pos * 2 + 1 + 1).toNat = 2 * pos.toNat + 2 := by bv_alg
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -275,7 +276,7 @@ public theorem kissat_congruence_u64_sift_wp (Γ : Env) :
                         · exact Or.inl ⟨rfl, hc1p, fun h => absurd h hc2_ge⟩
                         · exact Or.inr ⟨by rw [hb1]; exact hpc1, Or.inl hb1⟩
           · intro Jb hJb
-            have hc1_eq : (pos * 2 + 1).toNat = 2 * pos.toNat + 1 := by bv_omega
+            have hc1_eq : (pos * 2 + 1).toNat = 2 * pos.toNat + 1 := by bv_alg
             sym =>
               fsteps_nogrp
               · ftactic =>

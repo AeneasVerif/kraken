@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.SlabChain
 import Kraken.Separation
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared Array Peeling & Slab Collapse Helpers (`Proofs.Internal.InitHelpers`)
@@ -23,6 +24,8 @@ combinators, `full_avail_to_pre_arrays`, `initArrsRegionsMem_to_region`, and
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.SlabChain
@@ -258,10 +261,6 @@ private theorem initGeom_ptrs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl,
     rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-private theorem bv64_add_ofNat (a : BitVec 64) (m n : Nat) :
-    a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
-  rw [BitVec.add_assoc, ← BitVec.ofNat_add]
-
 private theorem fixed_arr_bounds {mx : Nat} (hmx : mx < 2 * dimacsBound) :
     2 * mx ≤ valsBytes mx ∧ mx ≤ markBytes mx ∧ 4 * (mx + 1) ≤ u32FullBytes mx ∧
     4 * mx ≤ u32FullBytes mx ∧ 5 * u32FullBytes mx ≤ 2 ^ 64 ∧
@@ -321,16 +320,19 @@ private theorem initGeom_blockPtrs {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
   obtain ⟨_, pwv, plm, pmk, pph, ppt, ppb, pwb, pfl, plv, prs, ptr, ptp, ptm, php, ppo, pmc, psh,
     pqp, pqn, pqs, pft, pfd, pwv2, prp, pws, pws1, pws2, ptm2, ptr2, psc, _, pms, pgu, pll, par⟩ :=
     initGeom_ptrs hg
-  refine ⟨by rw [pfl, pwb, ppb, ppt, pph, pmk, plm, pwv]; simp only [bv64_add_ofNat]
+  refine ⟨by rw [pfl, pwb, ppb, ppt, pph, pmk, plm, pwv]; simp only
+    [Lib.KissatBvKit.bv64_add_ofNat_eq]
              congr 2; omega,
-    by rw [ptm, ptp, ptr, prs, plv]; simp only [bv64_add_ofNat]; congr 2; omega,
-    by rw [pqp, psh, pmc, ppo, php]; simp only [bv64_add_ofNat]; congr 2; omega,
-    by rw [pwv2, pfd, pft, pqs, pqn]; simp only [bv64_add_ofNat]; congr 2; omega,
-    by rw [psc, ptr2, ptm2, pws2, pws1, pws, prp]; simp only [bv64_add_ofNat]; congr 2; omega,
+    by rw [ptm, ptp, ptr, prs, plv]; simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]; congr 2; omega,
+    by rw [pqp, psh, pmc, ppo, php]; simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]; congr 2; omega,
+    by rw [pwv2, pfd, pft, pqs, pqn]; simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]; congr 2; omega,
+    by rw [psc, ptr2, ptm2, pws2, pws1, pws, prp]
+       simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]; congr 2; omega,
     pms, by rw [pll, pgu, show (256#64 : BitVec 64) = BitVec.ofNat 64 256 from rfl,
-      show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl]; simp only [bv64_add_ofNat], par,
+      show (64#64 : BitVec 64) = BitVec.ofNat 64 64 from rfl]; simp only
+        [Lib.KissatBvKit.bv64_add_ofNat_eq], par,
     by rw [hg.scratch_buf_eq, hg.extend_stk_eq, hg.red_refs_eq, hg.delayed_eq, hg.watch_stk_eq]
-       simp only [bv64_add_ofNat]⟩
+       simp only [Lib.KissatBvKit.bv64_add_ofNat_eq]⟩
 
 /-! ## 4. Peeling `region (hp + 1152#64) (avail - 1152)` into Pre-Arrays + Pad -/
 

@@ -138,61 +138,61 @@ private theorem ri_sep9_to_push
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_from_push
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P8)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_to_hdr
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_from_hdr
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_to_ar
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P3 ⋆ (P0 ⋆ (P1 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8))) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_to_next
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P0 ⋆ P3 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_to_sat
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P1 ⋆ P3 ⋆ (P0 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_to_markrem
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m) :
     (P0 ⋆ P3 ⋆ P1 ⋆ P2 ⋆ P7 ⋆ (P4 ⋆ P5 ⋆ P6 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_markrem_to_dec
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P3 ⋆ P1 ⋆ P2 ⋆ P7 ⋆ (P4 ⋆ P5 ⋆ P6 ⋆ P8)) m) :
     (P0 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P8)) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep9_from_dec
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ P7 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P8)) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep3_swap12
     {A B C : Mem 64 → Prop} {m : Mem 64}
@@ -203,7 +203,7 @@ private theorem ri_sep9_from_garb
     {P0 P1 P2 P3 P4 P5 P6 P7 P8 : Mem 64 → Prop} {m : Mem 64}
     (hm : (P0 ⋆ (P3 ⋆ (P1 ⋆ P2 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8))) m) :
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8) m :=
-  Eq.mp (congrFun (by ac_rfl) m) hm
+  Eq.mp (congrFun (by fperm) m) hm
 
 private theorem ri_sep8_add_emp7
     {P0 P1 P2 P3 P4 P5 P6 P8 : Mem 64 → Prop} {m : Mem 64}

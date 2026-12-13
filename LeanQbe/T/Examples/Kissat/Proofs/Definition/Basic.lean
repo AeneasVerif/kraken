@@ -122,14 +122,14 @@ public theorem defExtractArrs_nodup : defExtractArrs.Nodup := by decide
 public theorem defAssignArrs_nodup : defAssignArrs.Nodup := by decide
 public theorem defGateCallArrs_nodup : defGateCallArrs.Nodup := by decide
 public theorem defUnitArrs_nodup : defUnitArrs.Nodup := by decide
-public theorem defGatesArrs_nodup : defGatesArrs.Nodup := by decide
+private theorem defGatesArrs_nodup : defGatesArrs.Nodup := by decide
 public theorem defGatesM8Arrs_nodup : defGatesM8Arrs.Nodup := by decide
 public theorem bveGateM8Arrs_nodup : Spec.Gates.bveGateM8Arrs.Nodup := by decide
 public theorem bveElimClauseArrs_nodup : Spec.Gates.bveElimClauseArrs.Nodup := by decide
 
 public theorem defExtractArrs_sub_unit : defExtractArrs ⊆ defUnitArrs := by decide
 public theorem defAssignArrs_sub_unit : defAssignArrs ⊆ defUnitArrs := by decide
-public theorem defGateCallArrs_sub_gates : defGateCallArrs ⊆ defGatesArrs := by decide
+private theorem defGateCallArrs_sub_gates : defGateCallArrs ⊆ defGatesArrs := by decide
 public theorem defUnitArrs_sub_gatesM8 : defUnitArrs ⊆ defGatesM8Arrs := by decide
 public theorem defGateCallArrs_sub_gatesM8 : defGateCallArrs ⊆ defGatesM8Arrs := by decide
 public theorem bveGateM8Arrs_sub_gatesM8 :
@@ -154,7 +154,7 @@ public theorem defUnitExt_single {F : List (List Nat)} {allowLm : Bool}
     DefUnitExt F allowLm st1 st2 :=
   DefUnitExt.tail (DefUnitExt.refl st1) h
 
-public theorem defUnitExt_trans {F : List (List Nat)} {allowLm : Bool}
+private theorem defUnitExt_trans {F : List (List Nat)} {allowLm : Bool}
     {st1 st2 st3 : FullHdr × ArrVals}
     (h12 : DefUnitExt F allowLm st1 st2) (h23 : DefUnitExt F allowLm st2 st3) :
     DefUnitExt F allowLm st1 st3 := by

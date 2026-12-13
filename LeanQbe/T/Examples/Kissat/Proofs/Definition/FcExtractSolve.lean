@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc Watch/Solve/Core Helpers for `kissat_def_kitten_extract_and_solve`
@@ -498,7 +499,7 @@ private theorem fc_core_bitmap_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic =>
           have hp_lt : p.fst.toNat < 128 := by assumption
           have hp1 : (p.fst + 1#32).toNat = p.fst.toNat + 1 := fc_add1_toNat hp_lt (by decide)
-          have ha : (4002#32 + p.fst).toNat = 4002 + p.fst.toNat := by bv_omega
+          have ha : (4002#32 + p.fst).toNat = 4002 + p.fst.toNat := by bv_alg
           refine ⟨_, ?_, ?_, ?_, ?_, by assumption⟩
           · change (p.fst + 1#32).toNat ≤ 128; rw [hp1]; omega
           · omega

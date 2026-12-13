@@ -28,6 +28,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -36,11 +38,6 @@ open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Minimize
 open LeanQbe.T.Examples.Kissat.Src.Minimize
-
-private theorem ml_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 1 < 2 ^ 64),
-    Nat.mod_eq_of_lt h]
 
 private theorem ml_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
     (a * 4#64).toNat / 4 = a.toNat := by
@@ -296,7 +293,7 @@ public theorem kissat_minimize_literal_wp (Γ : Env)
                                 exact hraw
                               have hsteps1 : (steps + 1).toNat = steps.toNat + 1 := by
                                 dsimp only [maxSteps, dfsMinLitMaxSteps] at hlt_st
-                                exact ml_add1 (by omega)
+                                exact Common.bv64_add1_toNat (by omega)
                               have hdec_n : maxSteps - (steps + 1).toNat <
                                   maxSteps - steps.toNat := by omega
                               let v := d.wsort[(sp <<< 1 * 4#64).toNat / 4]'hstk_ev

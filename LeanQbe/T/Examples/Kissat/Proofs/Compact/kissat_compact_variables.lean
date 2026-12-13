@@ -76,7 +76,7 @@ private theorem vars_box_in {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hm : (Eq (h.toBytes.At hp) ⋆ Ws.At (varsLens h) vs ⋆ swpSchedRegion h ⋆ R) m) :
     (VarsHdrBox hp h R ⋆ Ws.At (varsLens h) vs) m := by
   have heq : ∀ P W S R : Mem 64 → Prop,
-      (((P ⋆ W) ⋆ S) ⋆ R) = (((P ⋆ S) ⋆ R) ⋆ W) := fun _ _ _ _ => by ac_rfl
+      (((P ⋆ W) ⋆ S) ⋆ R) = (((P ⋆ S) ⋆ R) ⋆ W) := fun _ _ _ _ => by fperm
   unfold VarsHdrBox
   exact sep_cast hm (heq _ _ _ _)
 
@@ -85,68 +85,68 @@ private theorem vars_box_out {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (hm : (VarsHdrBox hp h R ⋆ Ws.At (varsLens h) vs) m) :
     (Eq (h.toBytes.At hp) ⋆ Ws.At (varsLens h) vs ⋆ swpSchedRegion h ⋆ R) m := by
   have heq : ∀ P W S R : Mem 64 → Prop,
-      (((P ⋆ S) ⋆ R) ⋆ W) = (((P ⋆ W) ⋆ S) ⋆ R) := fun _ _ _ _ => by ac_rfl
+      (((P ⋆ S) ⋆ R) ⋆ W) = (((P ⋆ W) ⋆ S) ⋆ R) := fun _ _ _ _ => by fperm
   unfold VarsHdrBox at hm
   exact sep_cast hm (heq _ _ _ _)
 
 private theorem vars_unfocus_hdr {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : (W ⋆ (P ⋆ (S ⋆ R))) m) : (((P ⋆ W) ⋆ S) ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_unfocus_cl {P W R_cl : Mem 64 → Prop} {m : Mem 64}
     (hm : (W ⋆ (P ⋆ R_cl)) m) : ((P ⋆ W) ⋆ R_cl) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_cl_in {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : (((P ⋆ W) ⋆ S) ⋆ R) m) : ((P ⋆ W) ⋆ (S ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_cl_out {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((P ⋆ W) ⋆ (S ⋆ R)) m) : (((P ⋆ W) ⋆ S) ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_hdr_r_to_l {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : (P ⋆ (W ⋆ (S ⋆ R))) m) : (((P ⋆ W) ⋆ S) ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_tail_in {P W S R : Mem 64 → Prop} {m : Mem 64}
     (hm : (((P ⋆ W) ⋆ S) ⋆ R) m) : (P ⋆ ((W ⋆ S) ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_open {H W Swp R : Mem 64 → Prop} {m : Mem 64}
     (hm : (((H ⋆ W) ⋆ Swp) ⋆ R) m) : (Swp ⋆ ((H ⋆ W) ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_focus {Sch H W R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Sch ⋆ ((H ⋆ W) ⋆ R)) m) : (W ⋆ (H ⋆ (Sch ⋆ R))) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_init {Gu Fl Wk1 Wr H Sch R : Mem 64 → Prop} {m : Mem 64}
     (hm : ((Gu ⋆ (Fl ⋆ (Wk1 ⋆ Wr))) ⋆ (H ⋆ (Sch ⋆ R))) m) :
     (H ⋆ Gu ⋆ Fl ⋆ Sch ⋆ Wk1 ⋆ (Wr ⋆ R)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_step_in {H Gu Fl Sch Wk1 R_swp : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ Gu ⋆ Fl ⋆ Sch ⋆ Wk1 ⋆ R_swp) m) : (Fl ⋆ Sch ⋆ Wk1 ⋆ (H ⋆ Gu ⋆ R_swp)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_step_out {H Gu Fl Sch Wk1 R_swp : Mem 64 → Prop} {m : Mem 64}
     (hm : (Fl ⋆ Sch ⋆ Wk1 ⋆ (H ⋆ Gu ⋆ R_swp)) m) : (H ⋆ Gu ⋆ Fl ⋆ Sch ⋆ Wk1 ⋆ R_swp) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_gu {H Gu Fl Sch Wk1 R_swp : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (Gu ⋆ (Fl ⋆ (Sch ⋆ (Wk1 ⋆ R_swp))))) m) :
     (H ⋆ Gu ⋆ Fl ⋆ Sch ⋆ Wk1 ⋆ R_swp) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_close1 {H Gu Fl Sch Wk1 Wr R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ Gu ⋆ Fl ⋆ Sch ⋆ Wk1 ⋆ (Wr ⋆ R)) m) :
     (Sch ⋆ (H ⋆ (Gu ⋆ (Fl ⋆ (Wk1 ⋆ (Wr ⋆ R)))))) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem vars_sep_swp_close2 {W Swp H R : Mem 64 → Prop} {m : Mem 64}
     (hm : (W ⋆ (Swp ⋆ (H ⋆ R))) m) : (((H ⋆ W) ⋆ Swp) ⋆ R) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private abbrev midVals (vs : ArrVals) (mid : VarsMidSt vs) : ArrVals :=
   mid.apply vs vs.trail vs.trail_pos vs.frame_trail vs.frame_dec vs.glue_used
@@ -242,10 +242,6 @@ private c0_subexpr! varsTailIfSub from varsPostClTailSub at [to_group, entry]
 end
 
 /-! ## 2. Phase Helpers (`qsi`, `mf`, `loop2`, `loop3`, `cur_level`, `swp`, `tail`) -/
-
-private theorem bv32_add1_toNat {a : BitVec 32} (h : a.toNat + 1 < 2 ^ 32) :
-    (a + 1#32).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
 
 private theorem vars_bv32_remap_eq (mv x : BitVec 32) (hmv : mv.toNat < 2 ^ 31) :
     (mv <<< (1 : Nat)) ||| (x &&& 1#32) = BitVec.ofNat 32 (2 * mv.toNat + x.toNat % 2) := by
@@ -1128,8 +1124,8 @@ private theorem vars_swp_step_wp (Γ : Env) (Q : Post []) (X : XPost)
           fsteps_nogrp
           ftactic =>
             rename_i m_sc sc1 _ hlen_sc hm_sc
-            exact ⟨by erw [bv32_add1_toNat (by omega)]; omega,
-              sc1, hlen_sc.trans hlen, sep_cast hm_sc (by ac_rfl)⟩
+            exact ⟨by erw [Common.bv32_add1_toNat (by omega)]; omega,
+              sc1, hlen_sc.trans hlen, sep_cast hm_sc (by fperm)⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
         · ftactic => exact ⟨by omega, schedL, hlen, hm1⟩
@@ -1196,7 +1192,7 @@ private theorem vars_swp_loop_wp (Γ : Env) (Q : Post []) (X : XPost)
             have hm4s := (vars_mul48_bd (si.setWidth 64) (by rw [bv32_setWidth64_toNat]; omega)).1
             have hsi_sc : (si.setWidth 64 * 4#64).toNat / 4 < schedL.length := by
               rw [hm4s, bv32_setWidth64_toNat, hlen]; omega
-            have hsi1_nat : (si + 1#32).toNat = si.toNat + 1 := bv32_add1_toNat (by omega)
+            have hsi1_nat : (si + 1#32).toNat = si.toNat + 1 := Common.bv32_add1_toNat (by omega)
           fsteps_nogrp
           fjoin (fun (sqo, ()) m3 => sqo.toNat ≤ si.toNat + 1 ∧
             ∃ sc3, sc3.length = sched0.length ∧

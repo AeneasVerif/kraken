@@ -347,10 +347,10 @@ public theorem searchFrame_set_hdr
   have hm1 : (SearchMem hp h' ext vs ⋆ (F hp h ⋆ R)) m := by
     unfold SearchMem
     rw [← ArrSet.congr_hdr hc, swpSchedRegion_cfgEq hc]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   exact sep_cast (sep_mono_r (P := SearchMem hp h' ext vs) (Q := F hp h ⋆ R)
     (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' (.of_cfgEq hc) _ hy) hx)
-    hm1) (by ac_rfl)
+    hm1) (by fperm)
 
 public theorem searchPostQ_set_stable
     {F : BitVec 64 → FullHdr → Mem 64 → Prop} (hF : CompactCfgFrame F)

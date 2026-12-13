@@ -159,7 +159,7 @@ private theorem ev_set_res_sz_inc_tv {F : ElimExtraFrame} (hF : ElimFrameOk F) {
           (ArrSet h (elimVarArrs.filter (· ∉ evTmpValArrs)) vs ⋆ (F hp h ⋆ R))))) =
         (Eq (((h.set_res_sz v).set_inconsistent 1#64).At hp) ⋆
           (((array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.values vs.values) ⋆
-            ArrSet h (elimVarArrs.filter (· ∉ evTmpValArrs)) vs) ⋆ (F hp h ⋆ R))) := by ac_rfl
+            ArrSet h (elimVarArrs.filter (· ∉ evTmpValArrs)) vs) ⋆ (F hp h ⋆ R))) := by fperm
     exact hre ▸ hm'
   exact ev_set_res_sz_inc hF hs huns hm4
 

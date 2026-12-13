@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_match_ternary_clause`
@@ -43,18 +44,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 
 /-! ## Pure Arithmetic & Abstract Frame Helpers -/
 
-private theorem bv32_zext64_eq (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-private theorem bv64_trunc32_eq {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
-    (BitVec.setWidth 32 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt hx]
-
-private theorem bv32_add1_eq {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hx
-
 private theorem bv32_off_add_eq (off idx : BitVec 32) (hsum : off.toNat + idx.toNat ≤ 4002) :
     (off + idx).toNat = off.toNat + idx.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hsum (by decide))]
@@ -74,23 +63,6 @@ private theorem mod64_add3_le (w sz ac : BitVec 32)
   change (w.toNat + 3 + sz.toNat) % 2 ^ 64 ≤ ac.toNat % 2 ^ 64 at hc
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at hc
   exact hc
-
-private theorem mod64_not_mul2_le (cv ld : BitVec 32)
-    (hc : ¬ ((2#64).toNat * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64) :
-    ld.toNat < 2 * cv.toNat := by
-  have hcv := cv.isLt; have hld := ld.isLt
-  change ¬ (2 * (cv.toNat % 2 ^ 64)) % 2 ^ 64 ≤ ld.toNat % 2 ^ 64 at hc
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega)] at hc
-  exact Nat.lt_of_not_le hc
-
-private theorem zext32_add3_add_toNat (w k : BitVec 32) :
-    (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat = w.toNat + 3 + k.toNat := by
-  have hw := w.isLt; have hk := k.isLt
-  rw [BitVec.toNat_add, BitVec.toNat_add, bv32_zext64_eq, bv32_zext64_eq]
-  have h1 : (w.toNat + (3#64).toNat) % 2 ^ 64 = w.toNat + 3 := by
-    change (w.toNat + 3) % 2 ^ 64 = w.toNat + 3; exact Nat.mod_eq_of_lt (by omega)
-  rw [h1]; exact Nat.mod_eq_of_lt (by omega)
 
 private theorem mt_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by framecalc
@@ -268,7 +240,7 @@ private theorem mtIncLoadW_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 6
   have hoj_lt : opp_off.toNat + j.toNat < scr.length :=
     Nat.lt_trans (Nat.lt_of_le_of_lt hsum (by decide : 4002 < 4132)) h4132
   have hz : (BitVec.setWidth 64 (opp_off + j)).toNat = opp_off.toNat + j.toNat := by
-    rw [bv32_zext64_eq, hadd]
+    rw [Common.bv32_setWidth64_toNat, hadd]
   have _ := h4132; have _ := hoj_lt
   unfold mtIncLoadW
   sym =>
@@ -369,7 +341,7 @@ private theorem mtScanLoadLit_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Me
       wp Γ Q X (kVal (ar[w.toNat + 3 + k.toNat]'hw3k)) m) :
     wp Γ Q X (mtScanLoadLit pAr cv w (kOut, ()) sx sy k kVal) m := by
   have hz3k : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat =
-      w.toNat + 3 + k.toNat := zext32_add3_add_toNat w k
+      w.toNat + 3 + k.toNat := Lib.KissatBvKit.bv32_zext64_add3_add_toNat w k
   have hz_bd : (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat < ar.length :=
     hz3k.symm ▸ hw3k
   have hwk3_eq : w.toNat + k.toNat + 3 = w.toNat + 3 + k.toNat :=
@@ -384,7 +356,8 @@ private theorem mtScanLoadLit_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Me
           getElem_congr hwk3_eq hwk3_bd hw3k
         have hlt : (ar[w.toNat + 3 + k.toNat]'hw3k).toNat < 2 * cv.toNat := by
           rw [← hget]
-          exact mod64_not_mul2_le cv (ar[w.toNat + k.toNat + 3]'hwk3_bd) (by assumption)
+          exact Lib.KissatBvKit.mod64_not_mul2_le cv (ar[w.toNat + k.toNat + 3]'hwk3_bd)
+              (by assumption)
         rw [hget]
         exact hkVal hlt
 
@@ -396,7 +369,7 @@ private theorem mtScanLoadVal_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Me
     (hkUpd : wp Γ Q X (kUpd (vals[ld.toNat]'hld)) m) :
     wp Γ Q X (mtScanLoadVal pVals ld kUpd) m := by
   have hz : (BitVec.setWidth 64 ld).toNat < vals.length := by
-    rw [bv32_zext64_eq]; exact hld
+    rw [Common.bv32_setWidth64_toNat]; exact hld
   have _ := hz; have _ := hld
   unfold mtScanLoadVal
   sym =>
@@ -488,7 +461,7 @@ private theorem mtScan_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {m : Mem 64}
       have hw3k : w.toNat + 3 + k.toNat < ar.length :=
         Nat.lt_of_lt_of_le (Nat.add_lt_add_left hk_lt _) hw_sz
       have hk1 : (k + 1#32).toNat = k.toNat + 1 :=
-        bv32_add1_eq (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hk_lt) sz.isLt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hk_lt) sz.isLt)
       refine mtScanLoadLit_wp
         (kVal := mtScanVal opp_lit x y pVals (L, ()) ok_k sat_k sx_k sy_k k)
         hw3k hm (hDone false false sx_k sy_k k fun h => Bool.noConfusion h) ?_
@@ -581,7 +554,7 @@ private theorem match_clause_wp {Γ : Env}
   have hcv := hb.cur_vars_le
   unfold dimacsBound at hmx
   have hcv32 : (BitVec.setWidth 32 h.cur_vars).toNat = h.cur_vars.toNat :=
-    bv64_trunc32_eq (Nat.lt_of_le_of_lt hcv (Nat.lt_trans hmx (by decide)))
+    Common.bv64_setWidth32_toNat (Nat.lt_of_le_of_lt hcv (Nat.lt_trans hmx (by decide)))
   have hflds_j := gatesBveHdrRel_fields hrel_j
   have hb_j : GatesBveBounds hj := gatesBveHdrRel_bounds hb hrel_j
   have hhidx_eq : bveHeapIdx h = 4133 := bveHeapIdx_m8 hcap16
@@ -593,7 +566,7 @@ private theorem match_clause_wp {Γ : Env}
     dsimp only [MatchTailBox]; rw [matchRestArrs_congr_set_scr]
   have hj_2001 : j.toNat < 2001 := Nat.lt_of_lt_of_le hj_lt hon_le
   have hj1_le : (j + 1#32).toNat ≤ opp_n.toNat := by
-    rw [bv32_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))]
+    rw [Common.bv32_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))]
     exact Nat.succ_le_of_lt hj_lt
   have hinv_s : MatchLoopInv h hp opp_off opp_n vs R (j + 1#32) hj vs_s m_s := by
     refine ⟨hj1_le, hrel_j, hlen_s, hv_j, hwv_j, hws_j, hqs_j, hsc_j, hfl_j,
@@ -699,7 +672,7 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
   have hac := hb.arena_cap_lt
   unfold dimacsBound at hac
   have hac32 : (BitVec.setWidth 32 h.arena_cap).toNat = h.arena_cap.toNat :=
-    bv64_trunc32_eq (Nat.lt_trans hac (by decide))
+    Common.bv64_setWidth32_toNat (Nat.lt_trans hac (by decide))
   have hhidx_eq : bveHeapIdx h = 4133 := bveHeapIdx_m8 hcap16
   have hvals_len : vs.values.length = 2 * h.max_vars.toNat := hlen .values (by decide)
   refine wp_congr_expr (mtLoadHdr_eq hp opp_lit x y opp_off opp_n) ?_
@@ -739,7 +712,7 @@ public theorem kissat_match_ternary_clause_wp (Γ : Env)
         Nat.le_trans (Nat.add_le_add_left (Nat.le_of_lt hj_lt) _) hooff
       have hj_2001 : j.toNat < 2001 := Nat.lt_of_lt_of_le hj_lt hon
       have hj1_eq : (j + 1#32).toNat = j.toNat + 1 :=
-        bv32_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))
+        Common.bv32_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hj_2001 1) (by decide))
       rw [hflds_j.2.2.2.2.2.2.2] at hmj
       refine mtIncLoadW_wp
         (kDispW := mtDispW hp opp_lit x y h.arena h.values

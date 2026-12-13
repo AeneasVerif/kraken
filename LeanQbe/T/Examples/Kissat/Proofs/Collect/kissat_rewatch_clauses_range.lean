@@ -13,6 +13,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_rewatch_clauses_range`
@@ -26,6 +28,8 @@ set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
+
+open LeanQbe.T.Examples.Kissat.Proofs
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -60,12 +64,9 @@ private theorem rwRankMem_eq (hp : BitVec 64) (h : FullHdr) (wl wu oom : BitVec 
     RwRankMem hp h wl wu oom ar vals lvl wvec wstk wsort R =
       RewatchMem hp h wl wu oom ar vals lvl wvec wstk wsort R := rfl
 
-private theorem rw_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem bv64_add_k_toNat {p k : Nat} (_hk : k < 2 ^ 64) (h : p + k < 2 ^ 64) :
     (BitVec.ofNat 64 p + BitVec.ofNat 64 k).toNat = p + k := by
-  rw [← BitVec.ofNat_add, rw_ofNat64 h]
+  rw [← BitVec.ofNat_add, Common.bv64_ofNat_toNat h]
 
 private theorem bv64_add1_toNat {p : Nat} (h : p + 1 < 2 ^ 64) :
     (BitVec.ofNat 64 p + 1).toNat = p + 1 := bv64_add_k_toNat (by decide) h
@@ -85,9 +86,9 @@ private theorem bv64_add3_zext_idx_toNat {p i : Nat} (hi : i < 2 ^ 32)
   have hz : BitVec.setWidth 64 (BitVec.ofNat 32 i) = BitVec.ofNat 64 i := by
     apply BitVec.eq_of_toNat_eq
     rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hi,
-      Nat.mod_eq_of_lt (by omega), rw_ofNat64 (by omega)]
+      Nat.mod_eq_of_lt (by omega), Common.bv64_ofNat_toNat (by omega)]
   rw [hz]; change (BitVec.ofNat 64 p + BitVec.ofNat 64 3 + BitVec.ofNat 64 i).toNat = p + 3 + i
-  rw [← BitVec.ofNat_add, ← BitVec.ofNat_add, rw_ofNat64 hp]
+  rw [← BitVec.ofNat_add, ← BitVec.ofNat_add, Common.bv64_ofNat_toNat hp]
 
 private theorem bv64_add3_sz_toNat {p : Nat} {sz : BitVec 32} (hp : p + 3 + sz.toNat < 2 ^ 64) :
     (BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 sz).toNat = p + 3 + sz.toNat := by
@@ -97,7 +98,7 @@ private theorem bv64_add3_sz_toNat {p : Nat} {sz : BitVec 32} (hp : p + 3 + sz.t
   rwa [hsz] at h
 
 private theorem bv64_ofNat_toNat_eq (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x := by
-  apply BitVec.eq_of_toNat_eq; exact rw_ofNat64 x.isLt
+  apply BitVec.eq_of_toNat_eq; exact Common.bv64_ofNat_toNat x.isLt
 
 private theorem rw_hdr_arena_cap (h : FullHdr) (wl wu oom : BitVec 64) :
     (collectRewatchHdr h wl wu oom).arena_cap = h.arena_cap := by cases h; rfl
@@ -438,7 +439,7 @@ private theorem rewatch_i0_loop_wp {Γ : Env}
       · ftactic =>
           have hii_to : (BitVec.ofNat 32 ii).toNat = ii := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_omega
+          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_alg
           have hidx_eq : (BitVec.ofNat 64 p + 3 + BitVec.setWidth 64 (BitVec.ofNat 32 ii)).toNat =
               p + 3 + ii :=
             bv64_add3_zext_idx_toNat (by omega) (by omega)
@@ -1090,7 +1091,7 @@ private theorem rewatch_i1_loop_wp {Γ : Env}
       · ftactic =>
           have hii_to : (BitVec.ofNat 32 ii).toNat = ii := by
             rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_omega
+          have hii_lt : ii < sz := by rw [← hszv, ← hii_to]; first | omega | bv_alg
           have hidx_eq : (BitVec.ofNat 64 p + 3 +
               BitVec.setWidth 64 (BitVec.ofNat 32 ii)).toNat = p + 3 + ii :=
             bv64_add3_zext_idx_toNat (by omega) (by omega)
@@ -1538,7 +1539,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hlt : p < h.arena_len.toNat := by first | omega | bv_omega
+              have hlt : p < h.arena_len.toNat := by first | omega | bv_alg
               have hp_ref : p ∈ arenaClauseRefs ar h.arena_len.toNat := hp_mem hlt
               have hrw := hinv_p.refs_wf p hp_ref
               have hp2_idx : (BitVec.ofNat 64 p + 2).toNat = p + 2 := bv64_add2_toNat (by omega)
@@ -1728,7 +1729,7 @@ public theorem kissat_rewatch_clauses_range_wp (Γ : Env)
                                   exact ⟨ar, har_l, hp_ref, hinv_p, hw_p, hperm_p,
                                     hno_p, hsz_eq, hsrch_p, hwok_p, hmp⟩
           · ftactic =>
-              have hp_eq : p = h.arena_len.toNat := by first | omega | bv_omega
+              have hp_eq : p = h.arena_len.toNat := by first | omega | bv_alg
               subst hp_eq
               exact hQ' true ar wvec wstk wsort wl wu h.oom _ hbm
                 (rewatch_arrLensOk_upd hlen har_l hwv_l hwl_l hws_l) hinv_p hw_p hperm_p

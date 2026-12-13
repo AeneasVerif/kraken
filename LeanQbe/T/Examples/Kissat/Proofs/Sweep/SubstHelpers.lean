@@ -52,10 +52,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 /-! ## 1. Pure `BitVec`, List & `LitEquiv` / CNF Helpers -/
 
-private theorem els_xor1_lt {x n : Nat} (hx : x < 2 * n) : x ^^^ 1 < 2 * n := by
-  have hdiv : (x ^^^ 1) / 2 = x / 2 := nat_xor1_div2 x
-  omega
-
 public theorem els_bv32_and_hi_zero {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x80000000#32) = 0#32 := by
   apply BitVec.eq_of_toNat_eq
@@ -242,7 +238,7 @@ public theorem els_exceptL_vals_false_entails {F0 : CNF Nat} {F_cur : List (List
     (hl : l < 2 * h.cur_vars.toNat) (hf : vs.values[l]?.getD 0#8 = 0xFF#8) :
     (cnfOfClauses F_cur).EntailsClause (cnfClause [l ^^^ 1]) := by
   have h1 : vs.values[l ^^^ 1]?.getD 0#8 = 1#8 := (he.trail_ok.vals_neg_iff l hl).mp hf
-  have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := els_xor1_lt hl
+  have hl1 : l ^^^ 1 < 2 * h.cur_vars.toNat := Common.nat_xor1_lt hl
   have hlv := he.trail_ok.vals_lvl_le (l ^^^ 1) hl1 h1
   rw [he.cur_level_zero] at hlv
   exact he.trail_ok.vals_level0_sound (l ^^^ 1) hl1 h1 (by simpa using hlv)
@@ -946,17 +942,17 @@ public theorem elsState_watchMutate_skipL {F0 : CNF Nat} {F_cur : List (List Nat
 
 private theorem sep_carve_sub {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ P2) ⋆ P3) m ↔ (P0 ⋆ P1 ⋆ (P2 ⋆ P3)) m := by
-  have heq : (P0 ⋆ (P1 ⋆ P2) ⋆ P3) = (P0 ⋆ P1 ⋆ (P2 ⋆ P3)) := by ac_rfl
+  have heq : (P0 ⋆ (P1 ⋆ P2) ⋆ P3) = (P0 ⋆ P1 ⋆ (P2 ⋆ P3)) := by fperm
   rw [heq]
 
 private theorem sep_carve_push2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ P3)) ⋆ P4) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ (P3 ⋆ P4)) m := by
-  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3)) ⋆ P4) = (P0 ⋆ P1 ⋆ P2 ⋆ (P3 ⋆ P4)) := by ac_rfl
+  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3)) ⋆ P4) = (P0 ⋆ P1 ⋆ P2 ⋆ (P3 ⋆ P4)) := by fperm
   rw [heq]
 
 private theorem sep_carve_push3 {P0 P1 P2 P3 P4 P5 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4))) ⋆ P5) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) m := by
-  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4))) ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by ac_rfl
+  have heq : (P0 ⋆ (P1 ⋆ (P2 ⋆ (P3 ⋆ P4))) ⋆ P5) = (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ (P4 ⋆ P5)) := by fperm
   rw [heq]
 
 /-- Wrapper for `kissat_assign_unit(hp, u)` over `sweepElsArArrs` with `SweepDenseInvExceptL`

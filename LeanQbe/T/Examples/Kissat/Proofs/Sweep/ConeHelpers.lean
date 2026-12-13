@@ -304,7 +304,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
                       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide),
                     hrest]
                   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-                  rw [← hpk_eq]; exact sep_cast hm_st (by ac_rfl)
+                  rw [← hpk_eq]; fperm hm_st
                 have hnv1' : (nv_r - 1 : BitVec 32).toNat = nv_r.toNat - 1 := hnv1
                 exact ⟨by rw [hnv1']; omega, by rw [hnv1']; omega, vs',
                   (by simpa only [show (nv_r - 1 : BitVec 32) = nv_r - 1#32 from rfl] using hsb'),
@@ -428,7 +428,7 @@ private theorem cone_bin_unit_call_wp {Γ : Env}
         have hpk_eq : pk_t = vs0_t.tmp_lits := by rw [hpk_t, ham, hap]; rfl
         rw [ArrSet.extract (h := h) (a := .tmp_lits) (by decide : .tmp_lits ∈ sweepConeArrs),
           hrest]
-        simp only [arrset_simp, ← hpk_eq]; exact sep_cast hm_raw (by ac_rfl)
+        simp only [arrset_simp, ← hpk_eq]; fperm hm_raw
       refine wp_join_group (ts := [i32, .bool])
         (fun (nc', lim', ()) m' => ∃ vs' : ArrVals,
           ConeBase F0 F_cur h0 vs0 h vs' cv qi_l nv.toNat sw_n lim' ∧
@@ -763,7 +763,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
               simp only [hacr]
             rw [ArrSet.extract (h := h) (a := .arena) (by decide : .arena ∈ sweepConeArrs), hrest]
             simp only [arrset_simp, show vs2.arena = ar2 from rfl, ← hpk_eq]
-            exact sep_cast hm2_raw (by ac_rfl)
+            fperm hm2_raw
           refine wp_join_group (ts := [i64, .bool])
             (fun (sw_n', sw_ovf', ()) mS => ∃ vsS : ArrVals,
               ConeBase F0 F_cur h0 vs0 h vsS cv qi_l nv.toNat sw_n' false ∧
@@ -846,7 +846,7 @@ public theorem cone_occ_add_clause_block_wp {Γ : Env}
                           change vs2.shrink_stk.set sw_n.toNat aCr.val = _; rw [hacr]
                         rw [ArrSet.extract (h := h) (a := .shrink_stk)
                           (by decide : .shrink_stk ∈ sweepConeArrs), hrest]
-                        simp only [arrset_simp, ← hpk_eq]; exact sep_cast hm3_raw (by ac_rfl)
+                        simp only [arrset_simp, ← hpk_eq]; fperm hm3_raw
                       rw [haswn]
                       exact ⟨vs3, hsb3, hm3⟩
               · ftactic => rw [haswn]; exact ⟨vs2, hsb2, hm2⟩

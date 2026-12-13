@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Compact.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc Positive-Level Guard Phase for `kissat_compact`
@@ -26,6 +27,8 @@ set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -464,21 +467,21 @@ private noncomputable def compactPosGuardLoop1Sub
 
 private theorem pg_sep_bin {A B C R : Mem 64 → Prop} {m : Mem 64}
     (h : (A ⋆ B ⋆ C ⋆ R) m) : (A ⋆ B ⋆ (C ⋆ R)) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem pg_sep_rsn {L Rsn T W A Rest : Mem 64 → Prop} {m : Mem 64}
     (h : (L ⋆ Rsn ⋆ T ⋆ W ⋆ A ⋆ Rest) m) : (L ⋆ W ⋆ A ⋆ (Rsn ⋆ T ⋆ Rest)) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem pg_sep_focus1 {H L Rsn T Fd W A Ar Fp Tail : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ ((L ⋆ (Rsn ⋆ (T ⋆ (Fd ⋆ (W ⋆ A))))) ⋆ Ar) ⋆ Fp ⋆ Tail) m) :
     (H ⋆ Fd ⋆ W ⋆ (L ⋆ Rsn ⋆ T ⋆ A ⋆ (Ar ⋆ Fp ⋆ Tail))) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem pg_sep_focus2 {H Fd W L Rsn T A Rest : Mem 64 → Prop} {m : Mem 64}
     (h : (H ⋆ Fd ⋆ W ⋆ (L ⋆ Rsn ⋆ T ⋆ A ⋆ Rest)) m) :
     (L ⋆ Rsn ⋆ T ⋆ W ⋆ A ⋆ (H ⋆ Fd ⋆ Rest)) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem list_range_filter_succ (p : Nat → Bool) (n : Nat) :
     ((List.range (n + 1)).filter p).length =
@@ -498,14 +501,6 @@ private theorem list_getElem_eq_getD_of_eq {α : Type} {xs : List α} {idx n : N
     xs[idx]'hi = xs[n]?.getD d := by
   subst hidx
   exact list_getElem_eq_getD hn d
-
-private theorem bv32_ushr1_toNat (x : BitVec 32) : (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv32_and_7fffffff_toNat (x : BitVec 32) :
-    (x &&& 0x7FFFFFFF#32).toNat = x.toNat % 2 ^ 31 := by
-  rw [BitVec.toNat_and]
-  exact Nat.and_two_pow_sub_one_eq_mod x.toNat 31
 
 private theorem compact_pos_guard_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {max_vars : Nat} {old_cv ncv lvl_ptr ws1_ptr : BitVec 64}
@@ -539,8 +534,8 @@ private theorem compact_pos_guard_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         ftactic => exact hfail
       · ftactic =>
           have hmask : (2147483647 : BitVec 32) = 0x7FFFFFFF#32 := rfl
-          have hr_shr := bv32_ushr1_toNat (r0 &&& 0x7FFFFFFF#32)
-          have hr_mod := bv32_and_7fffffff_toNat r0
+          have hr_shr := Common.bv32_shr1_toNat (r0 &&& 0x7FFFFFFF#32)
+          have hr_mod := Lib.KissatBvKit.bv32_and_7fffffff_toNat r0
           simp only [hmask, hr_shr] at hc
           rw [Nat.mod_eq_of_lt (by have := (r0 &&& 0x7FFFFFFF#32).isLt; omega)] at hc
           have hov2_lt : (r0 &&& 0x7FFFFFFF#32).toNat / 2 < old_cv.toNat := by omega
@@ -625,7 +620,7 @@ private theorem compact_pos_guard_loop3_step_wp {Γ : Env} {Q : Post [i64]} {X :
       · ftactic =>
           have har_d := list_getElem_eq_getD_of_eq har_idx_eq
             (by omega : r0.toNat + 3 + j < arL.length) 0#32
-          have hqv_nat := bv32_ushr1_toNat (arL[r0.toNat + 3 + j]?.getD 0#32)
+          have hqv_nat := Common.bv32_shr1_toNat (arL[r0.toNat + 3 + j]?.getD 0#32)
           rw [har_d, hqv_nat] at hc
           rw [Nat.mod_eq_of_lt (by
             have := (arL[r0.toNat + 3 + j]?.getD 0#32).isLt; omega)] at hc
@@ -959,7 +954,7 @@ private theorem compact_pos_guard_loop2_step_wp {Γ : Env} {Q : Post [i64]} {X :
         ftactic => intro h; cases h
       · ftactic =>
           have htrl_eq := list_getElem_eq_getD hti_trl_lt 0#32
-          have hv_nat := bv32_ushr1_toNat (trlL[ti]?.getD 0#32)
+          have hv_nat := Common.bv32_shr1_toNat (trlL[ti]?.getD 0#32)
           rw [htrl_eq, hv_nat] at hc
           rw [Nat.mod_eq_of_lt (by have := (trlL[ti]?.getD 0#32).isLt; omega)] at hc
           let v := (trlL[ti]?.getD 0#32).toNat / 2
@@ -1100,7 +1095,7 @@ private theorem compact_pos_guard_loop1_step_wp {Γ : Env} {Q : Post [i64]} {X :
         ftactic => intro h; cases h
       · ftactic =>
           have hfd_L := list_getElem_eq_getD hli_fd_lt 0#32
-          have hdv_nat := bv32_ushr1_toNat (fdL[li]?.getD 0#32)
+          have hdv_nat := Common.bv32_shr1_toNat (fdL[li]?.getD 0#32)
           rw [hfd_L, hdv_nat] at hc
           rw [Nat.mod_eq_of_lt (by have := (fdL[li]?.getD 0#32).isLt; omega)] at hc
           let dv := (fdL[li]?.getD 0#32).toNat / 2

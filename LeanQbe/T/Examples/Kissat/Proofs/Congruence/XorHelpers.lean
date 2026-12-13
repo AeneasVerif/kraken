@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared XOR & Clause-Hash Semantic Helpers (`Proofs.Congruence.XorHelpers`)
@@ -97,7 +98,7 @@ private theorem bool_xor4_norm :
       (a0 != ((((true != b0) != b1) != b2) != b3)) = (a1 != (a2 != a3)) := by
   decide
 
-public theorem emit_xor_sem {F_cur : List (List Nat)} {x0 x1 x2 : BitVec 32}
+private theorem emit_xor_sem {F_cur : List (List Nat)} {x0 x1 x2 : BitVec 32}
     (hxor : XorGateDef (cnfOfClauses F_cur) (litNeg x0.toNat) x1.toNat x2.toNat) :
     let nx0 := x0 ^^^ 1#32
     let lhs := (nx0 &&& ~~~1#32) ||| ((nx0 ^^^ x1 ^^^ x2) &&& 1#32)
@@ -125,7 +126,7 @@ public theorem emit_xor_sem {F_cur : List (List Nat)} {x0 x1 x2 : BitVec 32}
     dsimp only [lhs]; simp
   rw [hbit_lhs]; exact bool_xor3_norm _ _ _ _ _ _ hx
 
-public theorem emit_xor4_sem {F_cur : List (List Nat)} {x0 x1 x2 x3 : BitVec 32}
+private theorem emit_xor4_sem {F_cur : List (List Nat)} {x0 x1 x2 x3 : BitVec 32}
     (hxor : XorListGateDef (cnfOfClauses F_cur) (litNeg x0.toNat) [x1.toNat, x2.toNat, x3.toNat]) :
     let lhs := (x0 &&& ~~~1#32) ||| ((1#32 ^^^ x0 ^^^ x1 ^^^ x2 ^^^ x3) &&& 1#32)
     let r0 := x1 &&& ~~~1#32; let r1 := x2 &&& ~~~1#32; let r2 := x3 &&& ~~~1#32
@@ -412,7 +413,7 @@ public theorem emit_xor4_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
 @[expose] public def hckUnass (tmp : List (BitVec 32)) (k : Nat) : List Nat :=
   (List.range k).map fun j => (tmp[j]?.getD 0#32).toNat
 
-public theorem hck_lm_mark_agree_step {tmp : List (BitVec 32)} {lm s_lm : List (BitVec 8)}
+private theorem hck_lm_mark_agree_step {tmp : List (BitVec 32)} {lm s_lm : List (BitVec 8)}
     {i : Nat} {val : BitVec 8}
     (hagree : ∀ q, (∀ j < i, q ≠ (tmp[j]?.getD 0#32).toNat) → lm[q]? = s_lm[q]?)
     {li : BitVec 32} (hli_eq : li = tmp[i]?.getD 0#32) :
@@ -423,7 +424,7 @@ public theorem hck_lm_mark_agree_step {tmp : List (BitVec 32)} {lm s_lm : List (
   rw [List.getElem?_set_ne (Ne.symm hq_i)]
   exact hagree q (fun j hj => hq j (by omega))
 
-public theorem hck_lm_clear_agree_step {max_vars : Nat} {tmp : List (BitVec 32)}
+private theorem hck_lm_clear_agree_step {max_vars : Nat} {tmp : List (BitVec 32)}
     {lm s_lm : List (BitVec 8)} {j k : Nat}
     (hlen : lm.length = 2 * max_vars) (hslen : s_lm.length = 2 * max_vars)
     (hs_clr : ∀ l < 2 * max_vars, s_lm[l]?.getD 0#8 = 0#8)
@@ -487,7 +488,7 @@ public theorem hck_bv8_ne0_not_sext_sgt0_eqff {v : BitVec 8}
   · exact absurd (by decide) hnsgt
   · rfl
 
-public theorem hck_arena_entails_step {F_cur : List (List Nat)} {cv alen : Nat}
+private theorem hck_arena_entails_step {F_cur : List (List Nat)} {cv alen : Nat}
     {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     (har : ArenaClausesInv F_cur cv alen ar) (hvs : CongValsSound F_cur cv vals)
     {cr sz : BitVec 32}
@@ -515,19 +516,19 @@ public theorem hck_arena_entails_step {F_cur : List (List Nat)} {cv alen : Nat}
 @[expose] public def hckCas2 (a b : BitVec 32) : BitVec 32 × BitVec 32 :=
   if b < a then (b, a) else (a, b)
 
-public theorem hck_cas2_perm (a b : BitVec 32) :
+private theorem hck_cas2_perm (a b : BitVec 32) :
     [(hckCas2 a b).1, (hckCas2 a b).2].Perm [a, b] := by
   unfold hckCas2; split
   · exact List.Perm.swap a b []
   · exact List.Perm.refl _
 
-public theorem hck_cas2_max_right {a b : BitVec 32} (hb : b = 0xFFFFFFFF#32) :
+private theorem hck_cas2_max_right {a b : BitVec 32} (hb : b = 0xFFFFFFFF#32) :
     (hckCas2 a b).2 = 0xFFFFFFFF#32 := by
   subst hb; unfold hckCas2
-  have hnl : ¬ (0xFFFFFFFF#32 : BitVec 32) < a := by bv_omega
+  have hnl : ¬ (0xFFFFFFFF#32 : BitVec 32) < a := by bv_alg
   simp [hnl]
 
-public theorem hck_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
+private theorem hck_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
     (hb : b = 0xFFFFFFFF#32) :
     hckCas2 a b = (0xFFFFFFFF#32, 0xFFFFFFFF#32) := by
   subst ha; subst hb; decide
@@ -595,7 +596,7 @@ public theorem hck_cas9_mem (x0 x1 x2 x3 x4 : BitVec 32) :
     have hc4 := hck_cas2_max_right (a := x2) hb4
     exact hck_cas2_max_right (a := (hckCas2 x0 x1).2) hc4
 
-public theorem hck_match_arena_entails {max_vars : Nat} {F_cur : List (List Nat)}
+private theorem hck_match_arena_entails {max_vars : Nat} {F_cur : List (List Nat)}
     {cv alen : Nat} {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     {tmp : List (BitVec 32)}
     (har : ArenaClausesInv F_cur cv alen ar) (hvs : CongValsSound F_cur cv vals)
@@ -666,7 +667,7 @@ public theorem hck_slot_step_lt {ht_sz slot : BitVec 64} {e : Nat}
   have hmask : (ht_sz - 1#64).toNat = 2 ^ p - 1 := by
     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hp]; exact Nat.two_pow_pos p))]
     change (ht_sz.toNat - 1) = _; omega
-  have hs1 : (slot + 1#64).toNat = slot.toNat + 1 := by bv_omega
+  have hs1 : (slot + 1#64).toNat = slot.toNat + 1 := by bv_alg
   have hmod : slot'.toNat = (slot.toNat + 1) % ht_sz.toNat := by
     dsimp only [slot']
     rw [BitVec.toNat_and, hmask, Nat.and_two_pow_sub_one_eq_mod, hs1, hp]

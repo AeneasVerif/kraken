@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Limits.Contracts
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Local & Framed Callee Contracts for `Proofs.Decide` (`Proofs.Decide.Deps`)
@@ -436,11 +437,11 @@ public theorem rdLcg_of_small {Γ : Env}
     (hLcg : Γ.Has "kissat_lcg_next" lcgNextSpec) :
     Γ.Has "kissat_lcg_next" (rdLcgSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, vs, F, R, _, rfl, hm, hQ⟩
-  refine hLcg (hp, ()) m Q X ⟨h, ArrSet h randecArrs vs ⋆ emp ⋆ R, sep_cast hm (by ac_rfl),
+  refine hLcg (hp, ()) m Q X ⟨h, ArrSet h randecArrs vs ⋆ emp ⋆ R, sep_cast hm (by fperm),
     fun m' hm' => hQ m' rfl (by
       have hcfg : ∀ r, h.CfgEq (h.set_rng_state r) := fun _ => rfl
       rw [← ArrSet.congr_hdr (hcfg _)]
-      exact sep_cast hm' (by ac_rfl))⟩
+      fperm hm')⟩
 
 public theorem randecVarLvl_of_small {Γ : Env}
     (hLvl : Γ.Has "kissat_next_random_decision_level" randecVarLvlSpec) :
@@ -448,10 +449,10 @@ public theorem randecVarLvl_of_small {Γ : Env}
       (randecVarLvlSpecWith (fun h h' => ∃ rng', h' = h.set_rng_state rng')
         (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ml, ⟨⟩⟩ m Q X ⟨h, vs, F, R, hok, rfl, hm, hQ⟩
-  exact hLvl (hp, ml, ()) m Q X ⟨h, vs, emp ⋆ R, hok, sep_cast hm (by ac_rfl),
+  exact hLvl (hp, ml, ()) m Q X ⟨h, vs, emp ⋆ R, hok, sep_cast hm (by fperm),
     fun rng' gu' r m' hl hpre hrv hm' =>
       hQ (h.set_rng_state rng') gu' r emp m' (CoreHdrEq.set_rng h rng') ⟨rng', rfl⟩
-        hl hpre hrv rfl (sep_cast hm' (by ac_rfl))⟩
+        hl hpre hrv rfl (sep_cast hm' (by fperm))⟩
 
 public theorem dcRand_of_small {Γ : Env}
     (hRand : Γ.Has "kissat_next_random_decision" randecVarSpec) :
@@ -545,7 +546,7 @@ public theorem decideCore_of_small {Γ : Env}
     Γ.Has "kissat_decide_core"
       (decideCoreSpecWith DecideSmallOut (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨F0, F_cur, h, vs, F, R, hb, hlen, hw, hfd, rfl, hm, hQ⟩
-  exact hCore (hp, ()) m Q X ⟨F0, F_cur, h, vs, emp ⋆ R, hb, hlen, hw, hfd, sep_cast hm (by ac_rfl),
+  exact hCore (hp, ()) m Q X ⟨F0, F_cur, h, vs, emp ⋆ R, hb, hlen, hw, hfd, sep_cast hm (by fperm),
     fun r h' vs' m' hpst hm' => hQ r h' vs' emp m'
       ⟨hpst.bounds, hpst.lens_ok, hpst.witness, hpst.frame_dec_ok, hpst.ret_cases,
         fun h0 => by
@@ -557,13 +558,13 @@ public theorem decideCore_of_small {Γ : Env}
           have hc : h.CfgEq h' := by rw [hpst.hdr_eq]; rfl
           refine ⟨hc, ?_, ?_, ?_, ?_, ?_, ?_, hcl, hte⟩ <;> rw [hpst.hdr_eq] <;> rfl⟩
       ⟨hpst.hdr_eq, hpst.unowned_eq, hpst.read_only_eq, hpst.gu_pres⟩ rfl
-      (sep_cast hm' (by ac_rfl))⟩
+      (sep_cast hm' (by fperm))⟩
 
 public theorem dcDrInit_of_small {Γ : Env}
     (hDr : Γ.Has "kissat_decision_rate_init" decisionRateInitSpec) :
     Γ.Has "kissat_decision_rate_init" (dcDrInitSpecWith (fun _ _ _ F => F = emp)) := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, F, R, hg, rfl, hm, hQ⟩
-  exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h decideArrs vs ⋆ emp ⋆ R, hg, sep_cast hm (by ac_rfl),
-    fun ext' m' hg' hi' hpres' hm' => hQ ext' m' hg' hi' hpres' rfl (sep_cast hm' (by ac_rfl))⟩
+  exact hDr (hp, ()) m Q X ⟨h, ext, ArrSet h decideArrs vs ⋆ emp ⋆ R, hg, sep_cast hm (by fperm),
+    fun ext' m' hg' hi' hpres' hm' => hQ ext' m' hg' hi' hpres' rfl (sep_cast hm' (by fperm))⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Decide

@@ -21,6 +21,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Worklist Helpers & Invariants (`Proofs.Congruence.WorklistHelpers`)
@@ -63,13 +64,13 @@ public theorem wl_bv64_shl1_lt {x : BitVec 64} (hx : x.toNat < 2 ^ 63) :
   rw [BitVec.toNat_shiftLeft, show (1#64 : BitVec 64).toNat = 1 from rfl,
     Nat.shiftLeft_eq, Nat.pow_one, Nat.mod_eq_of_lt (by omega), Nat.mul_comm]
 
-public theorem wl_bv32_ofNat_toNat_lt {n : Nat} (hn : n < 2 ^ 32) :
+private theorem wl_bv32_ofNat_toNat_lt {n : Nat} (hn : n < 2 ^ 32) :
     (BitVec.ofNat 32 n).toNat = n := by
-  bv_omega
+  bv_alg
 
 public theorem wl_zext32_toNat (x : BitVec 32) :
     (BitVec.setWidth 64 x).toNat = x.toNat := by
-  bv_omega
+  bv_alg
 
 public theorem wl_set_res_sz_self (h : FullHdr) : h.set_res_sz h.res_sz = h := by
   cases h; rfl
@@ -82,7 +83,7 @@ public theorem wl_scr_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
     h.scratch_buf = h0.scratch_buf :=
   congrArg FullHdrCfg.scratch_buf hcfg
 
-public theorem wl_repr_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
+private theorem wl_repr_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
     h.repr = h0.repr :=
   congrArg FullHdrCfg.repr hcfg
 
@@ -90,27 +91,27 @@ public theorem wl_vals_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
     h.values = h0.values :=
   congrArg FullHdrCfg.values hcfg
 
-public theorem wl_trl_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
+private theorem wl_trl_congr {h0 h : FullHdr} (hcfg : h0.CfgEq h) :
     h.trail = h0.trail :=
   congrArg FullHdrCfg.trail hcfg
 
-public theorem wl_nd_read {scr : List (BitVec 32)} {k : BitVec 64} {n : Nat} (d : BitVec 32)
+private theorem wl_nd_read {scr : List (BitVec 32)} {k : BitVec 64} {n : Nat} (d : BitVec 32)
     (hk : k.toNat = n) (hlt : n < scr.length) :
     scr[k.toNat]'(hk ▸ hlt) = scr[n]?.getD d := by
   rw [wl_getElem_congr hk (hk ▸ hlt) hlt, List.getElem?_eq_getElem hlt, Option.getD_some]
 
-public theorem wl_bv32_and_sub1_lt {occ_bkt : Nat} (ho_pos : 0 < occ_bkt)
+private theorem wl_bv32_and_sub1_lt {occ_bkt : Nat} (ho_pos : 0 < occ_bkt)
     (hpow : ∃ p, 1 ≤ p ∧ p ≤ 22 ∧ occ_bkt = 2 ^ p) (x : BitVec 32) :
     (x &&& (BitVec.ofNat 32 occ_bkt - 1#32)).toNat < occ_bkt := by
   rw [cong_and_sub1_u32_eq_mod hpow]; exact Nat.mod_lt _ ho_pos
 
-public theorem wl_bv32_ofNat_ne_sent {n : Nat} (hn : n < 2 ^ 32 - 1) :
+private theorem wl_bv32_ofNat_ne_sent {n : Nat} (hn : n < 2 ^ 32 - 1) :
     BitVec.ofNat 32 n ≠ 0xFFFFFFFF#32 := fun h => by
   have h1 := congrArg BitVec.toNat h
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at h1
   simp at h1; omega
 
-public theorem congGateInSeq_le {scr : List (BitVec 32)} {g_len t k : Nat}
+private theorem congGateInSeq_le {scr : List (BitVec 32)} {g_len t k : Nat}
     (hin : CongGateInSeq scr g_len t k) : k ≤ t := by
   induction hin with
   | here _ => exact Nat.le_refl _
@@ -124,7 +125,7 @@ public theorem congGateInSeq_step_next {scr : List (BitVec 32)} {g_len g k : Nat
   | here hg => exact .step (by omega) (.here hlt)
   | step h1 _ ih => exact .step h1 ih
 
-public theorem congGateInSeq_step_le_stop {maxA : Nat} {F_cur : List (List Nat)}
+private theorem congGateInSeq_step_le_stop {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len k g stop : Nat} {scr : List (BitVec 32)}
     (hseq : CongGateSeqOk maxA F_cur cv scr g_len k)
     (hg : CongGateInSeq scr g_len g k)
@@ -151,7 +152,7 @@ public theorem congGateInSeq_step_le_stop {maxA : Nat} {F_cur : List (List Nat)}
 
 /-! ## 2. Disjoint Acyclic FIFO Occurrence-List Theory (`CongOccListsOk`, `WlMergeBktOk`) -/
 
-public theorem congOccNext_frame {scr scr' : List (BitVec 32)} {head : BitVec 32} {xs : List Nat}
+private theorem congOccNext_frame {scr scr' : List (BitVec 32)} {head : BitVec 32} {xs : List Nat}
     (hfr : ∀ u ∈ xs, scr'[u + 2]? = scr[u + 2]?) (h : CongOccNext scr head xs) :
     CongOccNext scr' head xs := by
   induction xs generalizing head with
@@ -162,7 +163,7 @@ public theorem congOccNext_frame {scr scr' : List (BitVec 32)} {head : BitVec 32
       rw [hfr u (List.mem_cons_self ..)]
       exact ih (fun v hv => hfr v (List.mem_cons_of_mem u hv)) hrest
 
-public theorem congOccTail_mem {tail : BitVec 32} {xs : List Nat}
+private theorem congOccTail_mem {tail : BitVec 32} {xs : List Nat}
     (hne : xs ≠ []) (ht : CongOccTail tail xs) :
     ∃ t ∈ xs, tail = BitVec.ofNat 32 t := by
   match xs with
@@ -172,7 +173,7 @@ public theorem congOccTail_mem {tail : BitVec 32} {xs : List Nat}
       obtain ⟨t, ht_m, ht_eq⟩ := congOccTail_mem (List.cons_ne_nil v rest) ht
       exact ⟨t, List.mem_cons_of_mem u ht_m, ht_eq⟩
 
-public theorem congOccTail_eq_sent_iff {tail : BitVec 32} {xs : List Nat}
+private theorem congOccTail_eq_sent_iff {tail : BitVec 32} {xs : List Nat}
     (hlt : ∀ u ∈ xs, u < 2 ^ 32 - 1) (ht : CongOccTail tail xs) :
     tail = 0xFFFFFFFF#32 ↔ xs = [] := by
   constructor
@@ -184,7 +185,7 @@ public theorem congOccTail_eq_sent_iff {tail : BitVec 32} {xs : List Nat}
         exact absurd (hteq.symm.trans hsent) (wl_bv32_ofNat_ne_sent (hlt t htm))
   · rintro rfl; exact ht
 
-public theorem congOccNext_append {scr scr' : List (BitVec 32)} {head head' tail : BitVec 32}
+private theorem congOccNext_append {scr scr' : List (BitVec 32)} {head head' tail : BitVec 32}
     {xs : List Nat} {w : Nat}
     (hnd : xs.Nodup) (hlt : ∀ u ∈ xs, u < 2 ^ 32 - 1)
     (hnxt : CongOccNext scr head xs) (htail : CongOccTail tail xs)
@@ -1047,7 +1048,7 @@ public theorem wl_pack_scr_vals_trl {h : FullHdr} {hp : BitVec 64} {vs : ArrVals
 
 /-! ## 4. `WlStOk` State Transitions -/
 
-public theorem wlStOk_with_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem wlStOk_with_repr {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz occ_end : Nat}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {repr' : List (BitVec 32)}
     (hok : WlStOk F0 F_cur g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz
@@ -1247,7 +1248,7 @@ public theorem wl_do_grow_ctrl {h : FullHdr} {scr : List (BitVec 32)}
     fun idx hne => List.getElem?_set_ne (Ne.symm hne)
   have h7 : scr'[co + 7]?.getD 0#32 = BitVec.ofNat 32 ht_sz2.toNat := by
     dsimp only [scr']
-    rw [List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]; bv_omega
+    rw [List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]; bv_alg
   refine ⟨by omega, by omega, hpre.2, by simp [scr', hscrl],
     ⟨hc0, hc1, hc12, hgc, hgm, by rw [hno co (by omega)]; exact s0,
      by rw [hno (co + 1) (by omega)]; exact s1, by rw [hno (co + 2) (by omega)]; exact s2,
@@ -1333,13 +1334,13 @@ public theorem wl_rehash_clear_step {h : FullHdr} {F_cur : List (List Nat)}
   intro scrh'; unfold dimacsBound at hsc_lt; have hlay' := hlay
   rcases hlay with ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
     hcq, hqi, hit, htb, hbh, hht_cap, _, _, _⟩
-  have hhti_n : (BitVec.ofNat 64 ht_off + ih).toNat = ht_off + ih.toNat := by bv_omega
+  have hhti_n : (BitVec.ofNat 64 ht_off + ih).toNat = ht_off + ih.toNat := by bv_alg
   have hlen' : scrh'.length = h.scratch_cap.toNat := by simp [scrh', hscrl]
   have hno : ∀ idx, idx < ht_off → scrh'[idx]? = scrh[idx]? :=
     fun idx hidx => List.getElem?_set_ne (by omega)
   have hpre : ∀ idx < g_len, scrh'[idx]? = scrh[idx]? := fun idx hi => hno idx (by omega)
   have hocc_c := hocc.2.1
-  refine ⟨hhti_n, by rw [hhti_n]; omega, by bv_omega, hlen',
+  refine ⟨hhti_n, by rw [hhti_n]; omega, by bv_alg, hlen',
     wl_ctrl_same_of_agree hlay' (by rw [hlen', hscrl]) fun idx hk => hno idx (by omega),
     congGateSeqOk_frame_slice (fun idx _ hi => hpre idx hi) hseq, fun k hk => ?_,
     congOccListsOk_frame hocc (fun idx hi => hno idx (by omega))
@@ -1349,7 +1350,7 @@ public theorem wl_rehash_clear_step {h : FullHdr} {F_cur : List (List Nat)}
     rw [List.getElem?_set_self (by simp [hscrl]; omega), Option.getD_some]
   · dsimp only [scrh']; rw [List.getElem?_set_ne (by omega)]; exact hht k (by omega)
 
-public theorem wl_load_c5 {h : FullHdr} {hp ctrl_off : BitVec 64} {vs : ArrVals} {mo : Mem 64}
+private theorem wl_load_c5 {h : FullHdr} {hp ctrl_off : BitVec 64} {vs : ArrVals} {mo : Mem 64}
     {R : Mem 64 → Prop} (hc5_n : (ctrl_off + 5#64).toNat = ctrl_off.toNat + 5)
     (hco5_o : (ctrl_off + 5#64).toNat < vs.scratch_buf.length)
     (hmo : EvHeap h hp vs R mo) :
@@ -1364,12 +1365,12 @@ public theorem wl_load_c5 {h : FullHdr} {hp ctrl_off : BitVec 64} {vs : ArrVals}
     rw [hc5_n]
     change h.scratch_buf + ctrl_off * 4 + 20 =
       h.scratch_buf + BitVec.ofNat 64 (4 * (ctrl_off.toNat + 5))
-    bv_omega
+    bv_alg
   rw [ha_c5, loadVal_array (t := i32) (by decide) hco5_o hm_arr, Option.getD_some,
     wl_getElem_congr hc5_n hco5_o (by rw [← hc5_n]; exact hco5_o),
     List.getElem?_eq_getElem (by rw [← hc5_n]; exact hco5_o), Option.getD_some]
 
-public theorem wl_load_te {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {mo : Mem 64}
+private theorem wl_load_te {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {mo : Mem 64}
     {R : Mem 64 → Prop} (hmo : EvHeap h hp vs R mo) :
     (loadVal mo i64 (hp + 144#64)).getD 0#64 = h.trail_end := by
   have hwp : wp (Γ := fun _ _ _ _ _ _ _ => False) (rs := [i64])
@@ -1383,7 +1384,7 @@ public theorem wl_load_te {h : FullHdr} {hp : BitVec 64} {vs : ArrVals} {mo : Me
   rw [hv, Option.getD_some]; exact heq
 
 /-- Weighted lexicographic measure decrease for `kissat_congruence_worklist_merge`'s outer loop. -/
-public theorem wl_merge_measure_dec {ho hb : FullHdr}
+private theorem wl_merge_measure_dec {ho hb : FullHdr}
     {hp ctrl_off tlim ticks_o ticks_b u_o u_b : BitVec 64}
     {occ_bkt : Nat} {vs_o vs_b : ArrVals} {mo mb : Mem 64} {R : Mem 64 → Prop}
     (hcfg : ho.CfgEq hb)

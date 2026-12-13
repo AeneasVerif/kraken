@@ -39,23 +39,8 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
   bv32_lshr1_toNat bv32_zext64_toNat bv64_shl1_toNat bv64_shl1_add1_toNat
   bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
-private theorem sm_nat_idx4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
-    n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
-  change n * 4 % 2 ^ 64 / 4 = n
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hn]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
-
 private theorem sm_bv64_eq_ofNat (x : BitVec 64) : x = BitVec.ofNat 64 x.toNat :=
   BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
-
-private theorem sm_bv32_lshr1_mul4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 :=
-  Common.bv32_zext64_lshr1_mul4_div4 x
-
-private theorem sm_bv32_lshr1_mul4_nat (x : BitVec 32) :
-    (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      x.toNat / 2 :=
-  Common.bv32_zext64_lshr1_mul4_nat_div4 x
 
 private theorem sm_lvl_get_bv_eq {xs lvl : List (BitVec 32)} {i k : Nat}
     {hi : i < xs.length} {hl : _ < lvl.length}
@@ -64,7 +49,7 @@ private theorem sm_lvl_get_bv_eq {xs lvl : List (BitVec 32)} {i k : Nat}
       sortLvlAt lvl xs k := by
   subst hik
   have hi' : (BitVec.setWidth 64 (xs[i]'hi) >>> (1 : Nat) * 4#64).toNat / 4 =
-      (xs[i]'hi).toNat / 2 := sm_bv32_lshr1_mul4 (xs[i]'hi)
+      (xs[i]'hi).toNat / 2 := Common.bv32_zext64_lshr1_mul4_div4 (xs[i]'hi)
   simp only [sortLvlAt, List.getElem?_eq_getElem hi, Option.getD_some]
   rw [List.getElem?_eq_getElem (hi' ▸ hl), Option.getD_some]
   congr 2
@@ -78,7 +63,7 @@ private theorem sm_lvl_get_nat_eq {xs lvl : List (BitVec 32)} {i k : Nat}
   subst hik
   have hi' : (BitVec.setWidth 64 (xs[i]'hi) >>> (1 : Nat)).toNat *
       (4 % 2 ^ 64) % 2 ^ 64 / 4 = (xs[i]'hi).toNat / 2 :=
-    sm_bv32_lshr1_mul4_nat (xs[i]'hi)
+    Common.bv32_zext64_lshr1_mul4_nat_div4 (xs[i]'hi)
   simp only [sortLvlAt, List.getElem?_eq_getElem hi, Option.getD_some]
   rw [List.getElem?_eq_getElem (hi' ▸ hl), Option.getD_some]
   congr 2
@@ -598,9 +583,9 @@ private theorem sort_merge_pair_wp (Γ : Env) (h : FullHdr) (tmp lvl : List (Bit
                   have hi14 : (i1 * 4#64).toNat / 4 = i1.toNat :=
                     Lib.BvIndex.bv64_mul4_div4 (by pruned_omega)
                   have hi04n : i0.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i0.toNat :=
-                    sm_nat_idx4 (by pruned_omega)
+                    Common.idx_mul4_div4 (by pruned_omega)
                   have hi14n : i1.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i1.toNat :=
-                    sm_nat_idx4 (by pruned_omega)
+                    Common.idx_mul4_div4 (by pruned_omega)
                   have hi0_tl : (i0 * 4#64).toNat / 4 < tmpL.length := by rw [hi04]; omega
                   have hi1_tl : (i1 * 4#64).toNat / 4 < tmpL.length := by rw [hi14]; omega
                   have hlvl0 : (BitVec.setWidth 64 (tmpL[(i0 * 4#64).toNat / 4]'hi0_tl) >>>

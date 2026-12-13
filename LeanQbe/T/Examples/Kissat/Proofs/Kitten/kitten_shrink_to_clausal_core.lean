@@ -17,6 +17,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.kitten_add_clause
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kitten_shrink_to_clausal_core`
@@ -31,6 +32,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -74,7 +77,7 @@ private theorem kittenMem_eq_k3ShrinkMem (E : KittenSub) (kPtr : BitVec 64) (ks 
     (kittenMem E kPtr ks ⋆ R) = K3ShrinkMem E kPtr ks R := by
   unfold kittenMem K3ShrinkMem k3ShrinkRest
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 /-! ## 2. Memory Packing & Postcondition Helpers -/
 
@@ -316,18 +319,6 @@ private theorem k3s_wp_store_i8 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   rw [← haddr] at h1 h2
   exact ⟨h1, hk _ h2⟩
 
-private theorem k3s_addr_i32 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx * 4#64 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt
-  simp [BitVec.toNat_mul, BitVec.toNat_setWidth]; omega
-
-private theorem k3s_addr_i8 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx = base + BitVec.ofNat 64 (1 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt
-  simp [BitVec.toNat_setWidth]
-
 private theorem k3s_mark_core_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {n_orig top_off core_cnt : BitVec 32}
     {clSz0 arena : List (BitVec 32)} {R1 R2 : Mem 64 → Prop} {m : Mem 64}
@@ -445,14 +436,14 @@ private theorem k3s_mark_core_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     c0_hstraight; c0_hstep_np
     · have hci_lt : ci < core_cnt.toNat := by omega
       have hidx_bv : (top_off + BitVec.ofNat 32 ci).toNat = top_off.toNat + ci := by
-        unfold dimacsBound at hac; bv_omega
+        unfold dimacsBound at hac; bv_alg
       have hidx_lt : (top_off + BitVec.ofNat 32 ci).toNat < arena.length := by
         rw [har_len, hidx_bv]; omega
       have hm'_ar := sep_cast hm' (k1f_pull1 (A0 := array (t := i32)
         (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) cs))
       clear hm'
       c0_hstraight
-      refine k3s_wp_load_i32 (k3s_addr_i32 _ _) hidx_lt hm'_ar ?_
+      refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ _) hidx_lt hm'_ar ?_
       refine wp_join0
         (fun m1 => ∃ cs1 : List (BitVec 32), cs1.length = E.maxCl ∧
           (∀ c < E.maxCl,
@@ -477,9 +468,11 @@ private theorem k3s_mark_core_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             have hdc_lt : dc.toNat < E.maxCl := Nat.lt_of_lt_of_le hlt_n hn_mc
             have hdc_len : dc.toNat < cs.length := by rw [hlen]; exact hdc_lt
             c0_hstraight
-            refine k3s_wp_load_i32 (k3s_addr_i32 _ dc) hdc_len hm'_cs ?_
+            refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ dc) hdc_len hm'_cs ?_
             c0_hstraight
-            refine k3s_wp_store_i32 (k3s_addr_i32 _ dc) hdc_len hm'_cs fun m_st hm_st => ?_
+            refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ dc) hdc_len hm'_cs fun m_st
+              hm_st
+              => ?_
             c0_hstraight
             refine hJ1 m_st ⟨cs.set dc.toNat (cs[dc.toNat]'hdc_len ||| 32768#32),
               by simp [hlen], fun c hc => ?_, hm_st⟩
@@ -575,11 +568,11 @@ private theorem k3s_reset_lvl_rsn_loop {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hiA : (BitVec.ofNat 32 i).toNat < a.length := by rw [hbi, hlenA]; omega
       have hiB : (BitVec.ofNat 32 i).toNat < b.length := by rw [hbi, hlenB]; omega
       c0_hstraight
-      refine k3s_wp_store_i32 (k3s_addr_i32 ptrA _) hiA hm' fun m1 hm1 => ?_
+      refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 ptrA _) hiA hm' fun m1 hm1 => ?_
       have hm1B := sep_cast hm1 (k1f_pull1 (A0 := array (t := i32) ptrA _))
       clear hm1
       c0_hstraight
-      refine k3s_wp_store_i32 (k3s_addr_i32 ptrB _) hiB hm1B fun m2 hm2 => ?_
+      refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 ptrB _) hiB hm1B fun m2 hm2 => ?_
       have hm2A := sep_cast hm2 (k1f_pull1 (A0 := array (t := i32) ptrB _))
       clear hm2
       dsimp only [Arg.val] at hm2A
@@ -659,7 +652,7 @@ private theorem k3s_fill_i8_zero_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X
     · have hi_lt : i < lim.toNat := by omega
       have hi_arr : (BitVec.ofNat 32 i).toNat < arr.length := by rw [hbi, hlen]; omega
       c0_hstraight
-      refine k3s_wp_store_i8 (k3s_addr_i8 ptr _) hi_arr hm' fun m1 hm1 => ?_
+      refine k3s_wp_store_i8 (Lib.KissatBvKit.bv64_addr_i8 ptr _) hi_arr hm' fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
       rw [hbi] at hm1
       c0_hstraight
@@ -736,7 +729,7 @@ private theorem k3s_fill_i32_ff_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X 
     · have hi_lt : i < lim.toNat := by omega
       have hi_arr : (BitVec.ofNat 32 i).toNat < arr.length := by rw [hbi, hlen]; omega
       c0_hstraight
-      refine k3s_wp_store_i32 (k3s_addr_i32 ptr _) hi_arr hm' fun m1 hm1 => ?_
+      refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 ptr _) hi_arr hm' fun m1 hm1 => ?_
       dsimp only [Arg.val] at hm1
       rw [hbi] at hm1
       c0_hstraight
@@ -870,8 +863,9 @@ private theorem k3s_compact_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       have hsrc_lt : (src + BitVec.ofNat 32 k).toNat < arCur.length := by
         rw [hlen, hsrc_bv]; omega
       c0_hstraight
-      refine k3s_wp_load_i32 (k3s_addr_i32 arenaPtr _) hsrc_lt hm' ?_
-      refine k3s_wp_store_i32 (k3s_addr_i32 arenaPtr _) hdst_lt hm' fun m1 hm1 => ?_
+      refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 arenaPtr _) hsrc_lt hm' ?_
+      refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 arenaPtr _) hdst_lt hm' fun m1 hm1 =>
+        ?_
       dsimp only [Arg.val] at hm1
       have hsrc_get : arCur[(src + BitVec.ofNat 32 k).toNat]'hsrc_lt =
           arCur[src.toNat + k]'(by rw [hlen]; omega) := by simp only [hsrc_bv]
@@ -1144,12 +1138,12 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     (k3s_pull5 (A0 := array (t := i32) kPtr (kittenHdrWords { st with arena := ar' })))
   clear hm
   c0_hstraight
-  refine k3s_wp_store_i32 (k3s_addr_i32 _ st.nc) hco_lt hm_co fun m1 hm1 => ?_
+  refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ st.nc) hco_lt hm_co fun m1 hm1 => ?_
   have hm_cs := sep_cast (sep_cast hm1 (k3s_pull5.symm))
     (k3s_pull6 (A0 := array (t := i32) kPtr (kittenHdrWords { st with arena := ar' })))
   clear hm1 hm_co
   c0_hstraight
-  refine k3s_wp_store_i32 (k3s_addr_i32 _ st.nc) hcs_lt hm_cs fun m2 hm2 => ?_
+  refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ st.nc) hcs_lt hm_cs fun m2 hm2 => ?_
   have hm_h0 := sep_cast hm2 (k3s_pull6.symm)
   clear hm2 hm_cs
   c0_hstraight
@@ -1228,7 +1222,9 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             · contradiction
           have hm_un := sep_cast hmM (k3s_pull8 (A0 := array (t := i32) kPtr (kittenHdrWords stM)))
           c0_hstraight
-          refine k3s_wp_store_i32 (k3s_addr_i32 _ (st.hdrTail[4]?.getD 0#32)) hnu_ul hm_un
+          refine k3s_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (st.hdrTail[4]?.getD 0#32))
+            hnu_ul
+            hm_un
             fun m5 hm5 => ?_
           have hm_h2 := sep_cast hm5 (k3s_pull8.symm)
           clear hm5 hm_un
@@ -1280,7 +1276,7 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
             exact of_decide_eq_true hsz_not_lt
           have hal0 : st.alen.toNat < ar'.length := by rw [har_len]; omega
           have hal1_bv : (st.alen + 1#32).toNat = st.alen.toNat + 1 := by
-            unfold dimacsBound at hac; have := hcl.alen_le; bv_omega
+            unfold dimacsBound at hac; have := hcl.alen_le; bv_alg
           have hal1 : (st.alen + 1#32).toNat < ar'.length := by
             rw [har_len, hal1_bv]; omega
           have hstep2 := kittenShrinkStep_ge2 hE hst_inv hmv hst_sync hnc_lt hsz2
@@ -1307,9 +1303,9 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hwt1 := (kittenWatches_wtail_pre hE hst_inv hnc_lt hl1_nv).2
           have hmM_ar := sep_cast hmM (k3s_pull9 (A0 := array (t := i32) kPtr (kittenHdrWords stM)))
           c0_hstraight
-          refine k3s_wp_load_i32 (k3s_addr_i32 _ st.alen) hal0 hmM_ar ?_
+          refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ st.alen) hal0 hmM_ar ?_
           c0_hstraight
-          refine k3s_wp_load_i32 (k3s_addr_i32 _ (st.alen + 1#32)) hal1 hmM_ar ?_
+          refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (st.alen + 1#32)) hal1 hmM_ar ?_
           clear hmM_ar
           apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]
           rw [hl0_eq, hl1_eq]; apply hWatch
@@ -1329,7 +1325,7 @@ private theorem k3s_compact_kept_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         · have hsz2_not : ¬ (2 ≤ sz.toNat) := by
             change decide ((2#32).toNat ≤ sz.toNat) = false at hsz_lt2
             exact fun h => Bool.false_ne_true (hsz_lt2.symm.trans (decide_eq_true h))
-          have hsz0 : sz = 0#32 := by bv_omega
+          have hsz0 : sz = 0#32 := by bv_alg
           have har_eq0 : ar' = st.arena := hsz0_ar hsz0
           have hlits_nil : lits = [] :=
             List.eq_nil_of_length_eq_zero (by rw [hlen_lits, hsz0]; rfl)
@@ -1493,7 +1489,9 @@ private theorem k3s_compact_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have := k3s_curOff_step hcl0 hcid_ks; omega
       have hmc_cs := sep_cast hmc (k3s_pull6 (A0 := array (t := i32) kPtr (kittenHdrWords st)))
       c0_hstraight
-      refine k3s_wp_load_i32 (k3s_addr_i32 _ (BitVec.ofNat 32 cid)) hcid_cs_bv hmc_cs ?_
+      refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (BitVec.ofNat 32 cid)) hcid_cs_bv
+        hmc_cs
+        ?_
       clear hmc_cs
       refine wp_join_state (ts := [i32, i32, i32]) (α := KittenState)
         (fun s => (s.nc, s.alen, s.hdrTail[4]?.getD 0#32, ()))
@@ -1545,11 +1543,11 @@ private theorem k3s_compact_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               · rename_i h1; have := (hcl0.cl_wf (cid + 1) h1).1; omega
               · exact Nat.le_refl _
             have := hcl0.alen_le; unfold dimacsBound at hac
-            have hal_add : (st.alen + sz).toNat = st.alen.toNat + sz.toNat := by bv_omega
+            have hal_add : (st.alen + sz).toNat = st.alen.toNat + sz.toNat := by bv_alg
             omega
           have hdst_sum_le : st.alen.toNat + sz.toNat ≤ curOff (cid + 1) := by
             have := hcl0.alen_le; unfold dimacsBound at hac
-            have hal_add : (st.alen + sz).toNat = st.alen.toNat + sz.toNat := by bv_omega
+            have hal_add : (st.alen + sz).toNat = st.alen.toNat + sz.toNat := by bv_alg
             omega
           have hsrc_fit : src.toNat + sz.toNat ≤ st.arena.length := by
             rw [hst_sh.arena_len]; have := hcl0.alen_le; omega
@@ -1568,10 +1566,11 @@ private theorem k3s_compact_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hent : kittenSemEntails P (lits.map BitVec.toNat) := hwf0.2.2.1
           have hnc_next : (st.nc + 1#32).toNat ≤ cid + 1 := by
             have : st.nc.toNat < E.maxCl := by omega
-            have := kittenSub_maxCl_bounds hE; bv_omega
+            have := kittenSub_maxCl_bounds hE; bv_alg
           have hmc_co := sep_cast hmc (k3s_pull5 (A0 := array (t := i32) kPtr (kittenHdrWords st)))
           c0_hstraight
-          refine k3s_wp_load_i32 (k3s_addr_i32 _ (BitVec.ofNat 32 cid)) hcid_co_bv hmc_co ?_
+          refine k3s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (BitVec.ofNat 32 cid)) hcid_co_bv
+            hmc_co ?_
           clear hmc_co
           have hsz_c0 : (st.clSz[(BitVec.ofNat 32 cid).toNat]'hcid_cs_bv &&& 16383) = sz := by
             simp only [hbc]; rfl

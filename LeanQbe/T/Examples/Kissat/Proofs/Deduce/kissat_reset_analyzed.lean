@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_reset_analyzed`
@@ -22,6 +23,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -36,11 +39,6 @@ private theorem resetAna_arrSet_eq (h : FullHdr) (vs : ArrVals) :
     ArrSet h resetAnaArrs vs =
       (array (t := i8) h.mark vs.mark ⋆ array (t := i32) h.work_stk1 vs.work_stk1) := by
   simp only [resetAnaArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
-
-private theorem list_idx_congr {α : Type _} {xs : List α} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (h : i = j) :
-    xs[i]'hi = xs[j]'hj := by
-  subst h; rfl
 
 /-- Canonical `Func.wp` proof for `kissat_reset_analyzed` (`analyze` / `deduce`). -/
 public theorem kissat_reset_analyzed_wp (Γ : Env) :
@@ -89,10 +87,10 @@ public theorem kissat_reset_analyzed_wp (Γ : Env) :
                 rw [List.getElem?_eq_getElem hws_lt, Option.getD_some]
               have hcongr_nat : vs.work_stk1[i % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                   rw [hidx_nat]; exact hws_lt) = vs.work_stk1[i]'hws_lt :=
-                list_idx_congr (by rw [hidx_nat]; exact hws_lt) hws_lt hidx_nat
+                Lib.KissatBvKit.list_idx_congr (by rw [hidx_nat]; exact hws_lt) hws_lt hidx_nat
               have hcongr_bv : vs.work_stk1[(BitVec.ofNat 64 i * 4#64).toNat / 4]'(by
                   rw [hidx_bv]; exact hws_lt) = vs.work_stk1[i]'hws_lt :=
-                list_idx_congr (by rw [hidx_bv]; exact hws_lt) hws_lt hidx_bv
+                Lib.KissatBvKit.list_idx_congr (by rw [hidx_bv]; exact hws_lt) hws_lt hidx_bv
               have hv_lt : (vs.work_stk1[i]'hws_lt).toNat < h.cur_vars.toNat := by
                 have hraw : (vs.work_stk1[i % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                     rw [hidx_nat]; exact hws_lt)).toNat % 2 ^ 64 < h.cur_vars.toNat := by
@@ -102,7 +100,7 @@ public theorem kissat_reset_analyzed_wp (Γ : Env) :
               have hm1_len : (mrk'.set (vs.work_stk1[i]'hws_lt).toNat 0#8).length =
                   h.max_vars.toNat := by simp [hml_l]
               have hstep_iv : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-                apply BitVec.eq_of_toNat_eq; bv_omega
+                apply BitVec.eq_of_toNat_eq; bv_alg
               have hiv1_toNat : (BitVec.ofNat 64 (i + 1)).toNat = i + 1 := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               refine ih (h.min_clr_len.toNat - (i + 1)) (BitVec.ofNat 64 i + 1#64, ()) _
@@ -132,7 +130,7 @@ public theorem kissat_reset_analyzed_wp (Γ : Env) :
                 rw [List.getElem?_eq_getElem hws_lt, Option.getD_some]
               have hcongr_nat : vs.work_stk1[i % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                   rw [hidx_nat]; exact hws_lt) = vs.work_stk1[i]'hws_lt :=
-                list_idx_congr (by rw [hidx_nat]; exact hws_lt) hws_lt hidx_nat
+                Lib.KissatBvKit.list_idx_congr (by rw [hidx_nat]; exact hws_lt) hws_lt hidx_nat
               have hv_ge : ¬ (vs.work_stk1[i]'hws_lt).toNat < h.cur_vars.toNat := by
                 have hraw : ¬ (vs.work_stk1[i % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
                     rw [hidx_nat]; exact hws_lt)).toNat % 2 ^ 64 < h.cur_vars.toNat := by
@@ -140,7 +138,7 @@ public theorem kissat_reset_analyzed_wp (Γ : Env) :
                 rw [hcongr_nat, Nat.mod_eq_of_lt (by omega)] at hraw
                 exact hraw
               have hstep_iv : BitVec.ofNat 64 i + 1#64 = BitVec.ofNat 64 (i + 1) := by
-                apply BitVec.eq_of_toNat_eq; bv_omega
+                apply BitVec.eq_of_toNat_eq; bv_alg
               have hiv1_toNat : (BitVec.ofNat 64 (i + 1)).toNat = i + 1 := by
                 rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
               refine ih (h.min_clr_len.toNat - (i + 1)) (BitVec.ofNat 64 i + 1#64, ()) _

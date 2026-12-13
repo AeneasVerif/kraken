@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_schedule_backbone_candidates`
@@ -23,6 +24,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -30,19 +33,9 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 
-private theorem bb_sched_add1 {x : BitVec 64} (hx : x.toNat + 1 < 2 ^ 64) :
-    (x + 1#64).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt hx]
-
 private theorem bb_sched_shl1_div1 (v : BitVec 64) (hv : v.toNat < 2 ^ 63) :
     (v <<< 1#64).toNat / 1 = 2 * v.toNat := by
   rw [Nat.div_one]; exact bv64_shl1_nat (by omega)
-
-private theorem bb_sched_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_sched_shl_tr (v : BitVec 64) {cv : Nat} (hv : v.toNat < cv)
     (hcv : cv < 2 ^ 29) : ((v <<< 1#64).truncate 32).toNat < 2 * cv := by
@@ -137,7 +130,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
           · ftactic =>
               have hv_lt : v.toNat < h.cur_vars.toNat := by assumption
               have hv_idx : v.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = v.toNat :=
-                bb_sched_idx4 v (by omega)
+                Lib.KissatBvKit.bv64_raw_mul4_div4 v (by omega)
               have hv_shl : (v <<< 1#64).toNat / 1 = 2 * v.toNat :=
                 bb_sched_shl1_div1 v (by omega)
               have hv_shl_tr := bb_sched_shl_tr v hv_lt hcv_lt
@@ -158,7 +151,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                 sym =>
                   fsteps_nogrp
                   ftactic =>
-                    have hv1 : (v + 1#64).toNat = v.toNat + 1 := bb_sched_add1 (by omega)
+                    have hv1 : (v + 1#64).toNat = v.toNat + 1 := Common.bv64_add1_toNat (by omega)
                     exact hL1 (cn', nr', v + 1#64, ws') m' (by dsimp only; rw [hv1]; omega)
                       ⟨hws', by rw [hv1]; omega,
                         by rw [hv1]; exact hcn',
@@ -215,7 +208,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                   simp [hb0] at hcnm hnrm <;> omega
                               have hcnm_lt : cnm.toNat < 2 * h.cur_vars.toNat := by omega
                               have hnrm_lt : nrm.toNat < 2 * h.cur_vars.toNat := by omega
-                              have hcnm_idx := bb_sched_idx4 cnm (by omega)
+                              have hcnm_idx := Lib.KissatBvKit.bv64_raw_mul4_div4 cnm (by omega)
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>
@@ -226,7 +219,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                       fsteps_nogrp
                                       ftactic =>
                                         have hcnm1 : (cnm + 1#64).toNat = cnm.toNat + 1 :=
-                                          bb_sched_add1 (by omega)
+                                          Common.bv64_add1_toNat (by omega)
                                         refine hJ1e (cnm + 1#64, nrm,
                                           wsm.set (cnm.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4)
                                             (((v <<< BitVec.signExtend 64 1#32) ||| 1#64).truncate
@@ -242,13 +235,13 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                       (by assumption)
                                     exact hJ1e (cnm, nrm + 1#64, wsm) mm
                                       ⟨hwsm, by rw [hprio_step, hcnm]; simp [hb1],
-                                       by rw [hunprio_step, bb_sched_add1 (by omega), hnrm]
+                                       by rw [hunprio_step, Common.bv64_add1_toNat (by omega), hnrm]
                                           simp [hb1]; omega,
                                        hltm, hmm⟩
                       · intro _ hJ1m
                         have hcn_lt : cn.toNat < 2 * h.cur_vars.toNat := by omega
                         have hnr_lt : nr.toNat < 2 * h.cur_vars.toNat := by omega
-                        have hcn_idx := bb_sched_idx4 cn (by omega)
+                        have hcn_idx := Lib.KissatBvKit.bv64_raw_mul4_div4 cn (by omega)
                         sym =>
                           fsteps_nogrp
                           · ftactic =>
@@ -259,7 +252,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                 fsteps_nogrp
                                 ftactic =>
                                   have hcn1 : (cn + 1#64).toNat = cn.toNat + 1 :=
-                                    bb_sched_add1 (by omega)
+                                    Common.bv64_add1_toNat (by omega)
                                   refine hJ1m (cn + 1#64, nr,
                                     ws1'.set (cn.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4)
                                       ((v <<< BitVec.signExtend 64 1#32).truncate 32)) _
@@ -274,7 +267,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                 (by assumption)
                               exact hJ1m (cn, nr + 1#64, ws1') m1
                                 ⟨hws_l, by rw [hcn]; simp [hb0],
-                                 by rw [bb_sched_add1 (by omega), hnr]
+                                 by rw [Common.bv64_add1_toNat (by omega), hnr]
                                     simp [hb0],
                                  hlt, hm1⟩
                   · ftactic =>
@@ -332,7 +325,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                           fsteps_nogrp
                           · ftactic =>
                               have hv2_lt : v2.toNat < h.cur_vars.toNat := by assumption
-                              have hv2_idx := bb_sched_idx4 v2 (by omega)
+                              have hv2_idx := Lib.KissatBvKit.bv64_raw_mul4_div4 v2 (by omega)
                               have hv2_shl := bb_sched_shl1_div1 v2 (by omega)
                               have hv2_shl_tr := bb_sched_shl_tr v2 hv2_lt hcv_lt
                               have hv2_shl1_tr := bb_sched_shl1_tr v2 hv2_lt hcv_lt
@@ -356,7 +349,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                   fsteps_nogrp
                                   ftactic =>
                                     have hv2_1 : (v2 + 1#64).toNat = v2.toNat + 1 :=
-                                      bb_sched_add1 (by omega)
+                                      Common.bv64_add1_toNat (by omega)
                                     exact hL2 (cn3, v2 + 1#64, ws3) m3
                                       (by dsimp only; rw [hv2_1]; omega)
                                       ⟨hws3_l, by rw [hv2_1]; omega,
@@ -405,7 +398,9 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                               have hcnm_le : cnm.toNat ≤ 2 * h.cur_vars.toNat := by
                                                 have := bbUnprio fl vals v2.toNat
                                                 rw [hcnm]; omega
-                                              have hcnm_idx := bb_sched_idx4 cnm (by omega)
+                                              have hcnm_idx := Lib.KissatBvKit.bv64_raw_mul4_div4
+                                                cnm
+                                                (by omega)
                                               sym =>
                                                 fsteps_nogrp
                                                 · ftactic =>
@@ -420,7 +415,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                                       ftactic =>
                                                         have hcnm1 :
                                                             (cnm + 1#64).toNat = cnm.toNat + 1 :=
-                                                          bb_sched_add1 (by omega)
+                                                          Common.bv64_add1_toNat (by omega)
                                                         refine hJ2e (cnm + 1#64,
                                                           wsm.set (cnm.toNat * (4 % 2 ^ 64) %
                                                             2 ^ 64 / 4)
@@ -443,7 +438,8 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                                        hltm, hmm⟩
                                       · intro _ hJ2m
                                         have hcn2_lt : cn2.toNat ≤ 2 * h.cur_vars.toNat := by omega
-                                        have hcn2_idx := bb_sched_idx4 cn2 (by omega)
+                                        have hcn2_idx := Lib.KissatBvKit.bv64_raw_mul4_div4 cn2
+                                            (by omega)
                                         sym =>
                                           fsteps_nogrp
                                           · ftactic =>
@@ -467,7 +463,7 @@ public theorem kissat_schedule_backbone_candidates_wp (Γ : Env) :
                                                 ftactic =>
                                                   have hcn2_1 :
                                                       (cn2 + 1#64).toNat = cn2.toNat + 1 :=
-                                                    bb_sched_add1 (by omega)
+                                                    Common.bv64_add1_toNat (by omega)
                                                   refine hJ2m (cn2 + 1#64,
                                                     ws2.set (cn2.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4)
                                                       ((v2 <<< BitVec.signExtend 64 1#32).truncate
