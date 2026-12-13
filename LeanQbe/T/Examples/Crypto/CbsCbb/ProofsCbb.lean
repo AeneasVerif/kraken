@@ -45,16 +45,15 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. 48B `CBB` Separation-Logic Predicates & Pure Flush Specification -/
 
-public section
 
 /-- 16-byte header of a top-level root `CBB` (`is_child = 0`) at `p`.
 Its 32-byte `cbb_buffer_st` lives separately at `p + 16#64` so active child `CBB`s can hold
 `base = p + 16#64` without aliasing the root header. -/
-@[expose] def cbbRootHdr (p childPtr : BitVec 64) : Mem 64 → Prop :=
+@[expose] public def cbbRootHdr (p childPtr : BitVec 64) : Mem 64 → Prop :=
   cell64 p childPtr ⋆ cell (t := i8) (p + 8#64) 0#8 ⋆ region (p + 9#64) 7
 
 /-- 48-byte memory footprint of a child `CBB` (`is_child = 1`) at `p`. -/
-@[expose] def cbbChildSlot (p nextChild basePtr offset : BitVec 64)
+@[expose] public def cbbChildSlot (p nextChild basePtr offset : BitVec 64)
     (pendLen : BitVec 8) : Mem 64 → Prop :=
   cell64 p nextChild ⋆ cell (t := i8) (p + 8#64) 1#8 ⋆ region (p + 9#64) 7 ⋆
   cell64 (p + 16#64) basePtr ⋆ cell64 (p + 24#64) offset ⋆
@@ -63,7 +62,7 @@ Its 32-byte `cbb_buffer_st` lives separately at `p + 16#64` so active child `CBB
 /-- Uniform `CBB` node view at `p` (excluding `cbb_buffer_st` at `basePtr`):
 root (`isChild = false`) owns `[p, p+16)` with `basePtr = p + 16#64`;
 child (`isChild = true`) owns `[p, p+48)` (`cbbChildSlot`). -/
-@[expose] def cbbNode (isChild : Bool) (p nextChild basePtr offset : BitVec 64)
+@[expose] public def cbbNode (isChild : Bool) (p nextChild basePtr offset : BitVec 64)
     (pendLen : BitVec 8) : Mem 64 → Prop :=
   if isChild then
     cbbChildSlot p nextChild basePtr offset pendLen
@@ -71,18 +70,18 @@ child (`isChild = true`) owns `[p, p+48)` (`cbbChildSlot`). -/
     fun m => basePtr = p + 16#64 ∧ cbbRootHdr p nextChild m
 
 /-- Descriptor for one active child `CBB` in a parent's pending child chain. -/
-structure CbbChildLink where
+public structure CbbChildLink where
   ptr : BitVec 64
   offset : BitVec 64
   pendLen : BitVec 8
 
 /-- Head pointer of a child chain (`0#64` if empty). -/
-@[expose] def cbbChainNext : List CbbChildLink → BitVec 64
+@[expose] public def cbbChainNext : List CbbChildLink → BitVec 64
   | [] => 0#64
   | c :: _ => c.ptr
 
 /-- Separation-logic footprint of an active child chain all referencing `basePtr`. -/
-@[expose] def cbbChain (basePtr : BitVec 64) : List CbbChildLink → Mem 64 → Prop
+@[expose] public def cbbChain (basePtr : BitVec 64) : List CbbChildLink → Mem 64 → Prop
   | [] => emp
   | c :: rest => fun m =>
       c.ptr ≠ 0#64 ∧
@@ -90,18 +89,18 @@ structure CbbChildLink where
         cbbChain basePtr rest) m
 
 /-- Memory footprint of flushed/invalidated child `CBB` slots (`region c.ptr 48` each). -/
-@[expose] def cbbFlushedRegions : List CbbChildLink → Mem 64 → Prop
+@[expose] public def cbbFlushedRegions : List CbbChildLink → Mem 64 → Prop
   | [] => emp
   | c :: rest => region c.ptr 48 ⋆ cbbFlushedRegions rest
 
 /-- Memory footprint of a discarded `CBB` child chain: every descendant's `child` and `base`
 pointers are cleared to `NULL` (`0#64`), eliminating stale grandchild pointers. -/
-@[expose] def cbbDiscardedChain : List CbbChildLink → Mem 64 → Prop
+@[expose] public def cbbDiscardedChain : List CbbChildLink → Mem 64 → Prop
   | [] => emp
   | c :: rest => cbbChildSlot c.ptr 0#64 0#64 c.offset c.pendLen ⋆ cbbDiscardedChain rest
 
 /-- Pure single-child length-prefix patch on `bufBs`. -/
-@[expose] def cbbFlushChildPure (bufBs : List UInt8) (baseLen baseCap : BitVec 64)
+@[expose] public def cbbFlushChildPure (bufBs : List UInt8) (baseLen baseCap : BitVec 64)
     (c : CbbChildLink) : Option (List UInt8) :=
   let off := c.offset.toNat
   let pend := c.pendLen.toNat
@@ -113,7 +112,7 @@ pointers are cleared to `NULL` (`0#64`), eliminating stale grandchild pointers. 
   else none
 
 /-- Pure bottom-up flush of a `CBB` child chain (innermost child at tail flushed first). -/
-@[expose] def cbbFlushChainPure (bufBs : List UInt8) (baseLen baseCap : BitVec 64) :
+@[expose] public def cbbFlushChainPure (bufBs : List UInt8) (baseLen baseCap : BitVec 64) :
     List CbbChildLink → Option (List UInt8)
   | [] => some bufBs
   | c :: rest =>
@@ -121,7 +120,6 @@ pointers are cleared to `NULL` (`0#64`), eliminating stale grandchild pointers. 
     | none => none
     | some bufBs' => cbbFlushChildPure bufBs' baseLen baseCap c
 
-end
 
 /-! ## 2. Bitfield, Region, & Child-Chain Structural Lemmas (`<= std3`) -/
 
@@ -145,10 +143,10 @@ private theorem bv32_set_bit1_one (u : BitVec 32) :
   have hm2 : (2#32 : BitVec 32) = (1#1).setWidth 32 <<< 1 := by decide
   rw [hm1, hm2]; rfl
 
-private theorem mrg_reg_step (n1 n2 n : Nat) {a p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+public theorem mrg_reg_step (n1 n2 n : Nat) {a p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hp : p = a + BitVec.ofNat 64 n1) (hs : n1 + n2 = n) (hf : n ≤ 2 ^ 64)
     (h : (region a n1 ⋆ (region p n2 ⋆ R)) m) : (region a n ⋆ R) m := by
-  have h' : ((region a n1 ⋆ region p n2) ⋆ R) m := by framecalc using h
+  have h' : ((region a n1 ⋆ region p n2) ⋆ R) m := by fperm h
   rwa [region_merge_of_sum hp hs hf] at h'
 
 private theorem cbbNode_split_only (isChild : Bool) (p next basePtr offset : BitVec 64)
@@ -204,18 +202,6 @@ public theorem cbbRoot_to_region (p next : BitVec 64) (b : cbb_buffer_st)
   have h0 := mrg_reg_step 8 1 9 rfl rfl (by decide) h0
   have h0 := mrg_reg_step 9 7 16 rfl rfl (by decide) h0
   exact mrg_reg_step 16 32 48 rfl rfl (by decide) h0
-
-private theorem cbbChain_to_flushed (basePtr : BitVec 64) (xs : List CbbChildLink)
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (cbbChain basePtr xs ⋆ R) m) : (cbbFlushedRegions xs ⋆ R) m := by
-  induction xs generalizing R m with
-  | nil => exact h
-  | cons c rest ih =>
-    unfold cbbChain at h
-    obtain ⟨_, hc⟩ := sep_pure_l.mp h
-    have hreg := cbbChildSlot_to_region _ _ _ _ _ (m := m) (by framecalc using hc)
-    have hih := ih (by framecalc using hreg : (cbbChain basePtr rest ⋆ (region c.ptr 48 ⋆ R)) m)
-    dsimp only [cbbFlushedRegions]; framecalc using hih
 
 private theorem cbbFlushedRegions_append (a b : List CbbChildLink) :
     cbbFlushedRegions (a ++ b) = (cbbFlushedRegions a ⋆ cbbFlushedRegions b) := by
@@ -393,9 +379,9 @@ private theorem cbbChainSeg_to_flushed (basePtr tailNext : BitVec 64) (xs : List
       unfold cbbChainSeg at h
       obtain ⟨_, hc⟩ := sep_pure_l.mp h
       have h2 := cbbChildSlot_to_region _ _ _ _ _ (m := m) (by framecalc using hc)
-      have h3 := ih (by sep_ac h2 : (cbbChainSeg basePtr tailNext (c' :: rest') ⋆
+      have h3 := ih (by fperm h2 : (cbbChainSeg basePtr tailNext (c' :: rest') ⋆
         (region c.ptr 48 ⋆ R)) m)
-      dsimp only [cbbFlushedRegions] at h3 ⊢; sep_ac h3
+      dsimp only [cbbFlushedRegions] at h3 ⊢; fperm h3
 
 private theorem cbbChainSeg_snoc (basePtr nextTail : BitVec 64)
     (pref : List CbbChildLink) (c : CbbChildLink) (hc : c.ptr ≠ 0#64) :
@@ -458,18 +444,18 @@ private theorem cbbChainSeg_extract_tail (basePtr tailNext : BitVec 64)
       rcases hm with ⟨ha, h1⟩
       have h3 : ((fun m => pLast.ptr ≠ 0#64 ∧
           cbbChildSlot pLast.ptr tailNext basePtr pLast.offset pLast.pendLen m) ⋆
-          (cbbChildSlot a.ptr pLast.ptr basePtr a.offset a.pendLen ⋆ QN)) m := by sep_ac h1
+          (cbbChildSlot a.ptr pLast.ptr basePtr a.offset a.pendLen ⋆ QN)) m := by fperm h1
       rcases sep_pure_l.mp h3 with ⟨hp, h4⟩
       refine ⟨hp, ?_⟩
-      rw [sep_assoc]; exact sep_pure_l.mpr ⟨ha, by sep_ac h4⟩
+      rw [sep_assoc]; exact sep_pure_l.mpr ⟨ha, by fperm h4⟩
     | cons b bs' =>
       simp only [List.cons_append, cbbChainSeg, sep_pure_l] at hm ⊢
       rcases hm with ⟨ha, hrest⟩
       rw [← List.cons_append] at hrest
       obtain ⟨hp, h2⟩ := ih (cbbChildSlot a.ptr b.ptr basePtr a.offset a.pendLen ⋆ QN) (m := m)
-        (by sep_ac hrest)
+        (by fperm hrest)
       refine ⟨hp, ?_⟩
-      rw [sep_assoc]; exact sep_pure_l.mpr ⟨ha, by sep_ac h2⟩
+      rw [sep_assoc]; exact sep_pure_l.mpr ⟨ha, by fperm h2⟩
 
 private theorem cbbChain_pop_parent_write (isChild : Bool)
     (cbbPtr basePtr offset : BitVec 64) (pendLen : BitVec 8)
@@ -499,7 +485,7 @@ private theorem cbbChain_pop_parent_write (isChild : Bool)
     obtain ⟨hpNz, hmUnp⟩ := cbbChainSeg_extract_tail basePtr cLast.ptr initRev.reverse pLast
       (cbbNode isChild cbbPtr (cbbChainNext (initRev.reverse ++ [pLast])) basePtr offset pendLen ⋆
         R) (m := m)
-      (by sep_ac hm)
+      (by fperm hm)
     unfold cbbChildSlot at hmUnp
     refine ⟨cell (t := i8) (pLast.ptr + 8#64) 1#8 ⋆ region (pLast.ptr + 9#64) 7 ⋆
       cell64 (pLast.ptr + 16#64) basePtr ⋆ cell64 (pLast.ptr + 24#64) pLast.offset ⋆
@@ -517,15 +503,14 @@ private theorem cbbChain_pop_parent_write (isChild : Bool)
 
 /-! ## 3. FrameCalc Contracts (`Spec`) for All 23 `CBB` Functions -/
 
-public section
 
-@[expose] def cbbGetBaseSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbGetBaseSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     (cbbNode isChild cbbPtr nextChild basePtr offset pendLen ⋆ R) m ∧
     Q (basePtr, ()) m
 
-@[expose] def cbbOnErrorSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbOnErrorSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     if basePtr = 0#64 then
@@ -537,18 +522,18 @@ public section
         ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆
           Eq ((base.set_error 1#1).At basePtr) ⋆ R) m' → Q () m'
 
-@[expose] def cbbZeroSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbZeroSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
   ∃ (R : Mem 64 → Prop), (region cbbPtr 48 ⋆ R) m ∧
     ∀ m', (Eq ((List.replicate 48 (0 : UInt8)).At cbbPtr) ⋆ R) m' → Q () m'
 
-@[expose] def cbbInitFixedSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbbInitFixedSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, bufPtr, cap, ()) m Q _ =>
     ∃ (R : Mem 64 → Prop), (region cbbPtr 48 ⋆ R) m ∧
       ∀ m', (cbbRootHdr cbbPtr 0#64 ⋆
         Eq (({ buf := bufPtr, len := 0#64, cap := cap, _bf_24 := 0#32, _pad0 := 0#32 } :
           cbb_buffer_st).At (cbbPtr + 16#64)) ⋆ R) m' → Q (1#32, ()) m'
 
-@[expose] def cbbCleanupSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbCleanupSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     if isChild then
@@ -559,7 +544,7 @@ public section
         ∀ m', (cbbRootHdr cbbPtr nextChild ⋆
           Eq (({ base with buf := 0#64 } : cbb_buffer_st).At (cbbPtr + 16#64)) ⋆ R) m' → Q () m'
 
-@[expose] def cbbFlushSpec : Spec [i64] [i32] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbFlushSpec : Spec [i64] [i32] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (chain : List CbbChildLink) (R : Mem 64 → Prop),
     if basePtr = 0#64 then
@@ -586,7 +571,7 @@ public section
                   cbbFlushedRegions chain ⋆ Eq ((base.set_error 1#1).At basePtr) ⋆
                   Eq (bufBs'.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbDiscardChildSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbDiscardChildSpec : Spec [i64] [] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (chBasePtr : BitVec 64) (chain : List CbbChildLink) (R : Mem 64 → Prop),
     match chain with
@@ -606,7 +591,7 @@ public section
             cbbDiscardedChain (c0 :: rest) ⋆
             Eq (({ base with len := c0.offset } : cbb_buffer_st).At basePtr) ⋆ R) m' → Q () m'
 
-@[expose] def cbbFinishSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbbFinishSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, outDataPtr, outLenPtr, ()) m Q _ =>
     ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
       (R : Mem 64 → Prop),
@@ -635,7 +620,7 @@ public section
                 Eq ((base.set_error 1#1).At (cbbPtr + 16#64)) ⋆
                 Eq (bufBs'.At base.buf) ⋆ outDataMem ⋆ outLenMem ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbDataSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbDataSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     if isChild then
@@ -653,7 +638,7 @@ public section
         (cbbRootHdr cbbPtr nextChild ⋆ Eq (base.At (cbbPtr + 16#64)) ⋆ R) m ∧
         Q (if base.error = 0#1 then base.buf else 0#64, ()) m
 
-@[expose] def cbbLenSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
+@[expose] public def cbbLenSpec : Spec [i64] [i64] := fun (cbbPtr, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     if isChild then
@@ -672,7 +657,7 @@ public section
         Q (if base.error = 0#1 then base.len else 0#64, ()) m
 
 /-- Shared post-flush specification combinator for all auto-flushing `CBB` writer functions. -/
-@[expose] def cbbWithFlush (cbbPtr : BitVec 64) (m : Mem 64) (Q : Post [i32])
+@[expose] public def cbbWithFlush (cbbPtr : BitVec 64) (m : Mem 64) (Q : Post [i32])
     (extraPre : Mem 64 → Prop)
     (cont : Bool → BitVec 64 → BitVec 64 → BitVec 8 → List CbbChildLink →
       cbb_buffer_st → List UInt8 → (Mem 64 → Prop) → Prop) : Prop :=
@@ -699,7 +684,7 @@ public section
                   cbbFlushedRegions chain ⋆ Eq ((base.set_error 1#1).At basePtr) ⋆
                   Eq (bufBs'.At base.buf) ⋆ extraPre ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbReserveSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbbReserveSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, outDataPtr, len, ()) m Q _ =>
     ∃ (out0 : BitVec 64),
       let outMem := if outDataPtr = 0#64 then emp else cell64 outDataPtr out0
@@ -714,7 +699,7 @@ public section
             Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ outMem ⋆ R) m' →
             Q (0#32, ()) m'
 
-@[expose] def cbbDidWriteSpec : Spec [i64, i64] [i32] := fun (cbbPtr, len, ()) m Q _ =>
+@[expose] public def cbbDidWriteSpec : Spec [i64, i64] [i32] := fun (cbbPtr, len, ()) m Q _ =>
   ∃ (isChild : Bool) (nextChild basePtr offset : BitVec 64) (pendLen : BitVec 8)
     (R : Mem 64 → Prop),
     if basePtr = 0#64 then
@@ -732,7 +717,7 @@ public section
           ∀ m', (cbbNode isChild cbbPtr nextChild basePtr offset pendLen ⋆
             Eq ((base.set_error 1#1).At basePtr) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddSpaceSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbbAddSpaceSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, outDataPtr, len, ()) m Q _ =>
     ∃ (out0 : BitVec 64),
       let outMem := if outDataPtr = 0#64 then emp else cell64 outDataPtr out0
@@ -748,7 +733,7 @@ public section
             Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ outMem ⋆ R) m' →
             Q (0#32, ()) m'
 
-@[expose] def cbbAddBytesSpec : Spec [i64, i64, i64] [i32] :=
+@[expose] public def cbbAddBytesSpec : Spec [i64, i64, i64] [i32] :=
   fun (cbbPtr, dataPtr, len, ()) m Q _ =>
     ∃ (dataBs : List UInt8), dataBs.length = len.toNat ∧
       cbbWithFlush cbbPtr m Q (Eq (dataBs.At dataPtr))
@@ -764,7 +749,7 @@ public section
             Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆
             Eq (dataBs.At dataPtr) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU8Spec : Spec [i64, i8] [i32] := fun (cbbPtr, v, ()) m Q _ =>
+@[expose] public def cbbAddU8Spec : Spec [i64, i8] [i32] := fun (cbbPtr, v, ()) m Q _ =>
   cbbWithFlush cbbPtr m Q emp fun isChild basePtr offset pendLen chain base bufBs1 R =>
     if base.len.toNat + 1 ≤ base.cap.toNat then
       let bufBs2 := bufBs1.take base.len.toNat ++ [UInt8.ofNat v.toNat] ++
@@ -776,7 +761,7 @@ public section
       ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ cbbFlushedRegions chain ⋆
         Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU16Spec : Spec [i64, i16] [i32] := fun (cbbPtr, v, ()) m Q _ =>
+@[expose] public def cbbAddU16Spec : Spec [i64, i16] [i32] := fun (cbbPtr, v, ()) m Q _ =>
   cbbWithFlush cbbPtr m Q emp fun isChild basePtr offset pendLen chain base bufBs1 R =>
     if base.len.toNat + 2 ≤ base.cap.toNat then
       let bufBs2 := bufBs1.take base.len.toNat ++ encodeU16BE v.toNat ++
@@ -788,7 +773,7 @@ public section
       ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ cbbFlushedRegions chain ⋆
         Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU24Spec : Spec [i64, i32] [i32] := fun (cbbPtr, v, ()) m Q _ =>
+@[expose] public def cbbAddU24Spec : Spec [i64, i32] [i32] := fun (cbbPtr, v, ()) m Q _ =>
   cbbWithFlush cbbPtr m Q emp fun isChild basePtr offset pendLen chain base bufBs1 R =>
     if v.toNat < 2 ^ 24 ∧ base.len.toNat + 3 ≤ base.cap.toNat then
       let bufBs2 := bufBs1.take base.len.toNat ++ encodeU24BE v.toNat ++
@@ -800,7 +785,7 @@ public section
       ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ cbbFlushedRegions chain ⋆
         Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU32Spec : Spec [i64, i32] [i32] := fun (cbbPtr, v, ()) m Q _ =>
+@[expose] public def cbbAddU32Spec : Spec [i64, i32] [i32] := fun (cbbPtr, v, ()) m Q _ =>
   cbbWithFlush cbbPtr m Q emp fun isChild basePtr offset pendLen chain base bufBs1 R =>
     if base.len.toNat + 4 ≤ base.cap.toNat then
       let bufBs2 := bufBs1.take base.len.toNat ++ encodeU32BE v.toNat ++
@@ -812,7 +797,7 @@ public section
       ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ cbbFlushedRegions chain ⋆
         Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU64Spec : Spec [i64, i64] [i32] := fun (cbbPtr, v, ()) m Q _ =>
+@[expose] public def cbbAddU64Spec : Spec [i64, i64] [i32] := fun (cbbPtr, v, ()) m Q _ =>
   cbbWithFlush cbbPtr m Q emp fun isChild basePtr offset pendLen chain base bufBs1 R =>
     if base.len.toNat + 8 ≤ base.cap.toNat then
       let bufBs2 := bufBs1.take base.len.toNat ++ encodeU64BE v.toNat ++
@@ -824,7 +809,7 @@ public section
       ∀ m', (cbbNode isChild cbbPtr 0#64 basePtr offset pendLen ⋆ cbbFlushedRegions chain ⋆
         Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddLenPrefixedSpec : Spec [i64, i64, i8] [i32] :=
+@[expose] public def cbbAddLenPrefixedSpec : Spec [i64, i64, i8] [i32] :=
   fun (cbbPtr, outPtr, lenLen, ()) m Q _ =>
     cbbWithFlush cbbPtr m Q (region outPtr 48)
       fun isChild basePtr offset pendLen chain base bufBs1 R =>
@@ -840,16 +825,15 @@ public section
           Eq ((base.set_error 1#1).At basePtr) ⋆ Eq (bufBs1.At base.buf) ⋆
           region outPtr 48 ⋆ R) m' → Q (0#32, ()) m'
 
-@[expose] def cbbAddU8LenPrefixedSpec : Spec [i64, i64] [i32] :=
+@[expose] public def cbbAddU8LenPrefixedSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q X => cbbAddLenPrefixedSpec (cbbPtr, outPtr, 1#8, ()) m Q X
 
-@[expose] def cbbAddU16LenPrefixedSpec : Spec [i64, i64] [i32] :=
+@[expose] public def cbbAddU16LenPrefixedSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q X => cbbAddLenPrefixedSpec (cbbPtr, outPtr, 2#8, ()) m Q X
 
-@[expose] def cbbAddU24LenPrefixedSpec : Spec [i64, i64] [i32] :=
+@[expose] public def cbbAddU24LenPrefixedSpec : Spec [i64, i64] [i32] :=
   fun (cbbPtr, outPtr, ()) m Q X => cbbAddLenPrefixedSpec (cbbPtr, outPtr, 3#8, ()) m Q X
 
-end
 
 /-! ## 4. Derived `wp` Helpers for Internal `CBB` Callees -/
 
@@ -950,9 +934,8 @@ private theorem has_cbbCleanup_root {Γ : Env} (h : Γ.Has "CBB_cleanup" cbbClea
 
 /-! ## 5. `CBB` Core `Func.wp` Proofs (`cbb_get_base` .. `CBB_len`) -/
 
-public section
 
-theorem cbb_get_base_wp (Γ : Env) :
+public theorem cbb_get_base_wp (Γ : Env) :
     ∀ a m Q X, cbbGetBaseSpec a m Q X → Func.wp Γ cbb_get_base_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hm, hQ⟩
   unfold Func.wp cbb_get_base_body
@@ -961,7 +944,7 @@ theorem cbb_get_base_wp (Γ : Env) :
     obtain ⟨hbp, hm1⟩ := sep_pure_l.mp hm; subst hbp; sym => fsteps
   · simp only [cbbNode, ↓reduceIte, cbbChildSlot] at hm; sym => fsteps
 
-theorem cbb_on_error_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
+public theorem cbb_on_error_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbOnErrorSpec a m Q X → Func.wp Γ cbb_on_error_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
   unfold Func.wp cbb_on_error_body
@@ -991,7 +974,7 @@ private theorem region8_to_cell64_sep {a : BitVec 64} {R : Mem 64 → Prop} {m :
   obtain ⟨bs, hl, h1⟩ := region_sep_elim h
   exact ⟨BitVec.ofInt 64 (Int.ofBytes bs), sep_mono (FC.cell64_of_bytes a bs hl) h1⟩
 
-theorem CBB_zero_wp (Γ : Env) :
+public theorem CBB_zero_wp (Γ : Env) :
     ∀ a m Q X, cbbZeroSpec a m Q X → Func.wp Γ CBB_zero_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   unfold Func.wp CBB_zero_body
@@ -1022,7 +1005,7 @@ theorem CBB_zero_wp (Γ : Env) :
       simp only [ptr_add_ofNat_assoc, ← hrep8]
       rename_i hmLast; framecalc using hmLast
 
-theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
+public theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
     ∀ a m Q X, cbbInitFixedSpec a m Q X → Func.wp Γ CBB_init_fixed_body a m Q X := by
   rintro ⟨cbbPtr, bufPtr, cap, ⟨⟩⟩ m Q X ⟨R, hm, hQ⟩
   unfold Func.wp CBB_init_fixed_body
@@ -1038,7 +1021,7 @@ theorem CBB_init_fixed_wp (Γ : Env) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
       have hz2 : ((0#32 : BitVec 32) &&& 4294967293#32) ||| 0#32 = 0#32 := by decide
       simp only [hz1, hz2] at *; framecalc
 
-theorem CBB_cleanup_wp (Γ : Env) :
+public theorem CBB_cleanup_wp (Γ : Env) :
     ∀ a m Q X, cbbCleanupSpec a m Q X → Func.wp Γ CBB_cleanup_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
   unfold Func.wp CBB_cleanup_body
@@ -1089,18 +1072,6 @@ private theorem cbb_add_k_err {len cap : BitVec 64} {n : Nat} (hn : n < 2 ^ 64)
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hn,
       Nat.mod_eq_sub_mod (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem bv64_step_lt {i lim : BitVec 64} (hlt : i < lim) :
-    i.toNat < lim.toNat ∧ (i + 1).toNat = i.toNat + 1 ∧ (i + 1).toNat ≤ lim.toNat ∧
-    lim.toNat - (i + 1).toNat < lim.toNat - i.toNat := by
-  have hlim := lim.isLt; rw [BitVec.lt_def] at hlt
-  have hi1 : (i + 1).toNat = i.toNat + 1 := by
-    rw [BitVec.toNat_add, show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega)]
-  exact ⟨hlt, hi1, by rw [hi1]; omega, by rw [hi1]; omega⟩
-
-private theorem bv64_eq_of_le_not_lt {i lim : BitVec 64} (hle : i.toNat ≤ lim.toNat)
-    (hnlt : ¬ (i < lim)) : i.toNat = lim.toNat := by
-  rw [BitVec.lt_def] at hnlt; omega
-
 private theorem bv64_dec_pos {rem : BitVec 64} (h : 0#64 < rem) :
     0 < rem.toNat ∧ (rem - 1).toNat = rem.toNat - 1 ∧ (rem - 1#64).toNat = rem.toNat - 1 := by
   rw [BitVec.lt_def, show (0#64 : BitVec 64).toNat = 0 from rfl] at h
@@ -1110,7 +1081,7 @@ private theorem bv64_dec_pos {rem : BitVec 64} (h : 0#64 < rem) :
     rw [BitVec.toNat_sub_of_le hle1, show (1 : BitVec 64).toNat = 1 from rfl]
   exact ⟨h, h1, h1⟩
 
-theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec)
+public theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec)
     (hOnErr : Γ.Has "cbb_on_error" cbbOnErrorSpec) :
     ∀ a m Q X, cbbFlushSpec a m Q X → Func.wp Γ CBB_flush_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, basePtr, offset, pendLen, origChain, R, hbody⟩
@@ -1153,7 +1124,7 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
               subst hcat; simp only [cbbFlushChainPure] at hflEq; rw [hflEq] at hpost
               obtain ⟨Fc, hFc, _⟩ := cbbNode_split_child isChild cbbPtr 0#64 basePtr offset pendLen
                 (cbbFlushedRegions doneChain ⋆ Eq (base.toBytes.At basePtr) ⋆
-                  Eq (curBuf.At base.buf) ⋆ R) (m := m') (by sep_ac hmO)
+                  Eq (curBuf.At base.buf) ⋆ R) (m := m') (by fperm hmO)
               exact (by sym => fsteps; tactic => exact hmO)
             | cons c0 rest0 =>
               simp only [cbbChainNext] at hmO
@@ -1161,12 +1132,12 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                 have h1 : (cbbChain basePtr (c0 :: rest0) ⋆
                     (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
                       cbbFlushedRegions doneChain ⋆ Eq (base.toBytes.At basePtr) ⋆
-                      Eq (curBuf.At base.buf) ⋆ R)) m' := by sep_ac hmO
+                      Eq (curBuf.At base.buf) ⋆ R)) m' := by fperm hmO
                 unfold cbbChain at h1; exact (sep_pure_l.mp h1).1
               obtain ⟨Fc, hFc, _⟩ := cbbNode_split_child isChild cbbPtr c0.ptr basePtr offset
                 pendLen (cbbChain basePtr (c0 :: rest0) ⋆ cbbFlushedRegions doneChain ⋆
                   Eq (base.toBytes.At basePtr) ⋆ Eq (curBuf.At base.buf) ⋆ R) (m := m')
-                (by sep_ac hmO)
+                (by fperm hmO)
               let InvWalk : Nat → Tup Val [i64, i64] → Mem 64 → Prop :=
                 fun k (parentPtr, curPtr, ()) mW =>
                   ∃ (pref suf : List CbbChildLink),
@@ -1199,7 +1170,7 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                             cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
                             cbbChainSeg basePtr cCur.ptr pref ⋆ cbbFlushedRegions doneChain ⋆
                             Eq (base.At basePtr) ⋆ Eq (curBuf.At base.buf) ⋆ R) mW := by
-                          sep_ac hmCur0
+                          fperm hmCur0
                         clear hmW hmW' hmCur0
                         cases sufRest with
                         | cons cNext sufTail =>
@@ -1210,7 +1181,7 @@ theorem CBB_flush_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec
                                   cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
                                   cbbChainSeg basePtr cCur.ptr pref ⋆ cbbFlushedRegions doneChain ⋆
                                   Eq (base.At basePtr) ⋆ Eq (curBuf.At base.buf) ⋆ R)) mW :=
-                              by sep_ac hmCur
+                              by fperm hmCur
                             unfold cbbChain at h1; exact (sep_pure_l.mp h1).1
                           simp only [cbbChildSlot] at hmCur
                           exact (by
@@ -1539,7 +1510,7 @@ private theorem cbb_discard_loop_wp (Γ : Env) (chBasePtr : BitVec 64)
     obtain ⟨_, hmCur0⟩ := sep_pure_l.mp hmW'
     have hmCur : (cbbChildSlot cCur.ptr (cbbChainNext sufRest) chBasePtr
         cCur.offset cCur.pendLen ⋆ cbbChain chBasePtr sufRest ⋆
-        cbbDiscardedChain done ⋆ Floop) mW := by sep_ac hmCur0
+        cbbDiscardedChain done ⋆ Floop) mW := by fperm hmCur0
     clear hmW hmW' hmCur0
     simp only [cbbChildSlot] at hmCur
     sym =>
@@ -1552,7 +1523,7 @@ private theorem cbb_discard_loop_wp (Γ : Env) (chBasePtr : BitVec 64)
             rfl, ?_⟩
         rw [cbbDiscardedChain_snoc]; unfold cbbChildSlot; framecalc using hmNext
 
-theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
+public theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDiscardChildSpec a m Q X → Func.wp Γ CBB_discard_child_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, basePtr, offset, pendLen, chBasePtr, chain, R, hbody⟩
   unfold Func.wp CBB_discard_child_body
@@ -1567,7 +1538,7 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
     · rw [ite_eq_left hbp] at hbody; rcases hbody with ⟨hm, hQ⟩
       have hc0Nz : c0.ptr ≠ 0#64 := by
         have h1 : (cbbChain chBasePtr (c0 :: rest) ⋆
-            (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆ R)) m := by sep_ac hm
+            (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆ R)) m := by fperm hm
         unfold cbbChain at h1; exact (sep_pure_l.mp h1).1
       obtain ⟨Fc, hFc, hFcPost⟩ := cbbNode_split_only isChild cbbPtr c0.ptr basePtr
         offset pendLen (cbbChain chBasePtr (c0 :: rest) ⋆ R) (m := m) (by framecalc using hm)
@@ -1590,15 +1561,15 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
       have hc0Nz : c0.ptr ≠ 0#64 := by
         have h1 : (cbbChain chBasePtr (c0 :: rest) ⋆
             (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
-              Eq (base.At basePtr) ⋆ R)) m := by sep_ac hm
+              Eq (base.At basePtr) ⋆ R)) m := by fperm hm
         unfold cbbChain at h1; exact (sep_pure_l.mp h1).1
       have hmUn : (cbbChildSlot c0.ptr (cbbChainNext rest) chBasePtr c0.offset c0.pendLen ⋆
           cbbChain chBasePtr rest ⋆ cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
           Eq (base.At basePtr) ⋆ R) m := by
         have h1 : (cbbChain chBasePtr (c0 :: rest) ⋆
             (cbbNode isChild cbbPtr c0.ptr basePtr offset pendLen ⋆
-              Eq (base.At basePtr) ⋆ R)) m := by sep_ac hm
-        unfold cbbChain at h1; sep_ac (sep_pure_l.mp h1).2
+              Eq (base.At basePtr) ⋆ R)) m := by fperm hm
+        unfold cbbChain at h1; fperm (sep_pure_l.mp h1).2
       obtain ⟨Fc, hFc, hFcPost⟩ := cbbNode_split_only isChild cbbPtr c0.ptr basePtr
         offset pendLen (cbbChildSlot c0.ptr (cbbChainNext rest) chBasePtr c0.offset c0.pendLen ⋆
           cbbChain chBasePtr rest ⋆ Eq (base.At basePtr) ⋆ R) (m := m) (by framecalc using hmUn)
@@ -1624,7 +1595,7 @@ theorem CBB_discard_child_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGet
             fun m' hm' => hQ m' (by dsimp only [Floop, base'] at hm'; framecalc using hm')
           unfold cbbDiscardLoopSub at hlp; exact hlp
 
-theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hCleanup : Γ.Has "CBB_cleanup" cbbCleanupSpec) :
     ∀ a m Q X, cbbFinishSpec a m Q X → Func.wp Γ CBB_finish_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, outLenPtr, ⟨⟩⟩ m Q X
@@ -1698,7 +1669,7 @@ theorem CBB_finish_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
   · simp only [↓reduceIte, cbbNode, cbbChildSlot] at hbody
     rcases hbody with ⟨hm, hQ⟩; sym => fsteps
 
-theorem CBB_data_wp (Γ : Env) :
+public theorem CBB_data_wp (Γ : Env) :
     ∀ a m Q X, cbbDataSpec a m Q X → Func.wp Γ CBB_data_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
   unfold Func.wp CBB_data_body
@@ -1746,7 +1717,7 @@ theorem CBB_data_wp (Γ : Env) :
           fun h => herr ((cbb_error_zero_iff base).mp h)
         sym => fsteps
 
-theorem CBB_len_wp (Γ : Env) :
+public theorem CBB_len_wp (Γ : Env) :
     ∀ a m Q X, cbbLenSpec a m Q X → Func.wp Γ CBB_len_body a m Q X := by
   rintro ⟨cbbPtr, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
   unfold Func.wp CBB_len_body
@@ -1792,7 +1763,7 @@ theorem CBB_len_wp (Γ : Env) :
           fun h => herr ((cbb_error_zero_iff base).mp h)
         sym => fsteps
 
-theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbReserveSpec a m Q X → Func.wp Γ CBB_reserve_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, len, ⟨⟩⟩ m Q X ⟨out0, hpre⟩
@@ -1817,7 +1788,7 @@ theorem CBB_reserve_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
+public theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbDidWriteSpec a m Q X → Func.wp Γ CBB_did_write_body a m Q X := by
   rintro ⟨cbbPtr, len, ⟨⟩⟩ m Q X ⟨isChild, nextChild, basePtr, offset, pendLen, R, hbody⟩
   unfold Func.wp CBB_did_write_body
@@ -1878,7 +1849,7 @@ theorem CBB_did_write_wp (Γ : Env) (hGetBase : Γ.Has "cbb_get_base" cbbGetBase
                 refine hFcPost 0#64 _ _ ?_
                 dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_space_wp (Γ : Env) (hRes : Γ.Has "CBB_reserve" cbbReserveSpec)
+public theorem CBB_add_space_wp (Γ : Env) (hRes : Γ.Has "CBB_reserve" cbbReserveSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddSpaceSpec a m Q X → Func.wp Γ CBB_add_space_body a m Q X := by
   rintro ⟨cbbPtr, outDataPtr, len, ⟨⟩⟩ m Q X ⟨out0, hpre⟩
@@ -1909,7 +1880,7 @@ theorem CBB_add_space_wp (Γ : Env) (hRes : Γ.Has "CBB_reserve" cbbReserveSpec)
         · rw [ite_eq_right hok] at hmatch ⊢; intro m1 hm1
           sym => fsteps; tactic => exact hm1
 
-theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddBytesSpec a m Q X → Func.wp Γ CBB_add_bytes_body a m Q X := by
   rintro ⟨cbbPtr, dataPtr, len, ⟨⟩⟩ m Q X ⟨dataBs, hdataL, hpre⟩
@@ -1951,9 +1922,9 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
               Nat.add_zero, List.take_append_drop]
             framecalc
         · fsteps
-          · tactic => exact (bv64_step_lt ‹i < len›).2.2.2
+          · tactic => exact (cbs_step_lt ‹i < len›).2.2.2
           · tactic =>
-              obtain ⟨hiLtLen, hi1Eq, hi1Le, _⟩ := bv64_step_lt ‹i < len›
+              obtain ⟨hiLtLen, hi1Eq, hi1Le, _⟩ := cbs_step_lt ‹i < len›
               refine ⟨hi1Le, ?_, ?_⟩
               · simp only [List.length_append]
                 rw [List.length_take_of_le (by omega),
@@ -1977,7 +1948,7 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
                 simpa only [List.append_assoc] using hst
           · tactic =>
               have hiEq : i.toNat = len.toNat :=
-                bv64_eq_of_le_not_lt ‹i.toNat ≤ len.toNat› ‹¬ (i < len)›
+                cbs_eq_of_le_not_lt ‹i.toNat ≤ len.toNat› ‹¬ (i < len)›
               have htk : dataBs.take i.toNat = dataBs := by rw [hiEq, ← hdataL, List.take_length]
               refine sep_eq_buf (by framecalc) ?_
               fold_pk; rw [htk, hiEq]
@@ -1989,7 +1960,7 @@ theorem CBB_add_bytes_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU8Spec a m Q X → Func.wp Γ CBB_add_u8_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
@@ -2016,7 +1987,7 @@ theorem CBB_add_u8_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU16Spec a m Q X → Func.wp Γ CBB_add_u16_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
@@ -2049,7 +2020,7 @@ theorem CBB_add_u16_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hOnErr : Γ.Has "cbb_on_error" cbbOnErrorSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU24Spec a m Q X → Func.wp Γ CBB_add_u24_body a m Q X := by
@@ -2093,7 +2064,7 @@ theorem CBB_add_u24_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
           fsteps; fcall hGetBase; fsteps
           tactic => dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU32Spec a m Q X → Func.wp Γ CBB_add_u32_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
@@ -2128,7 +2099,7 @@ theorem CBB_add_u32_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) :
     ∀ a m Q X, cbbAddU64Spec a m Q X → Func.wp Γ CBB_add_u64_body a m Q X := by
   rintro ⟨cbbPtr, v, ⟨⟩⟩ m Q X hpre
@@ -2169,7 +2140,7 @@ theorem CBB_add_u64_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
       sym => fcall hGetBase; fsteps; tactic =>
         dsimp only [cbb_buffer_st.set_error]; rw [← bv32_set_bit1_one]; framecalc
 
-theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
+public theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFlushSpec)
     (hGetBase : Γ.Has "cbb_get_base" cbbGetBaseSpec) (hZero : Γ.Has "CBB_zero" cbbZeroSpec) :
     ∀ a m Q X, cbbAddLenPrefixedSpec a m Q X → Func.wp Γ cbb_add_length_prefixed_body a m Q X := by
   rintro ⟨cbbPtr, outPtr, lenLen, ⟨⟩⟩ m Q X hpre
@@ -2207,11 +2178,11 @@ theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFl
         · tactic =>
             have hltLL : i < lenLen.setWidth 64 := by
               rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
-            rw [← hllNat]; exact (bv64_step_lt hltLL).2.2.2
+            rw [← hllNat]; exact (cbs_step_lt hltLL).2.2.2
         · tactic =>
             have hltLL : i < lenLen.setWidth 64 := by
               rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
-            obtain ⟨hiLt, hi1, hi1Le, _⟩ := bv64_step_lt hltLL
+            obtain ⟨hiLt, hi1, hi1Le, _⟩ := cbs_step_lt hltLL
             rw [hllNat] at hiLt hi1Le
             refine ⟨hi1Le, ?_, ?_⟩
             · have hls := length_splice_eq bufBs1 (List.replicate (i + 1).toNat 0) base.len.toNat
@@ -2233,7 +2204,7 @@ theorem cbb_add_length_prefixed_wp (Γ : Env) (hFlush : Γ.Has "CBB_flush" cbbFl
             have hnltLL : ¬ (i < lenLen.setWidth 64) := by
               rw [BitVec.lt_def, BitVec.toNat_setWidth]; assumption
             have hiEq : i.toNat = lenLen.toNat :=
-              hllNat ▸ bv64_eq_of_le_not_lt (hllNat.symm ▸ ‹i.toNat ≤ lenLen.toNat›) hnltLL
+              hllNat ▸ cbs_eq_of_le_not_lt (hllNat.symm ▸ ‹i.toNat ≤ lenLen.toNat›) hnltLL
             have hmPrep := zero48_to_child_prep outPtr (m := mZ) (by framecalc using hm)
             clear hm
             obtain ⟨Fc, hmF, hFcPost⟩ := cbbNode_split_only isChild cbbPtr 0#64 basePtr
@@ -2299,27 +2270,26 @@ private theorem wp_add_lp_tail {Γ : Env}
   rwa [show (fun (r : Tup Val [i32]) m' =>
     wp Γ Q X (Expr.ret (rs := [i32]) (Arg.var r.1, ())) m') = Q by funext ⟨v, ⟨⟩⟩ m'; rfl]
 
-theorem CBB_add_u8_length_prefixed_wp (Γ : Env)
+public theorem CBB_add_u8_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU8LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u8_length_prefixed_body a m Q X := by
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u8_length_prefixed_body
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
-theorem CBB_add_u16_length_prefixed_wp (Γ : Env)
+public theorem CBB_add_u16_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU16LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u16_length_prefixed_body a m Q X := by
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u16_length_prefixed_body
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
-theorem CBB_add_u24_length_prefixed_wp (Γ : Env)
+public theorem CBB_add_u24_length_prefixed_wp (Γ : Env)
     (hAddLP : Γ.Has "cbb_add_length_prefixed" cbbAddLenPrefixedSpec) :
     ∀ a m Q X, cbbAddU24LenPrefixedSpec a m Q X →
       Func.wp Γ CBB_add_u24_length_prefixed_body a m Q X := by
   rintro ⟨cbbPtr, outPtr, ⟨⟩⟩ m Q X hpre; unfold Func.wp CBB_add_u24_length_prefixed_body
   sym => fsteps; ftactic => exact wp_add_lp_tail hAddLP hpre
 
-end
 
 end LeanQbe.T.Examples.Crypto.CbsCbb

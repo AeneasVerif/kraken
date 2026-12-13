@@ -183,7 +183,7 @@ private theorem wp_ar_next_word_bytes {Γ : LeanQbe.T.Env}
   have hpos_nat : s.pos.toNat = k := by
     change r.pos.toNat = k; rw [hr_pos, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
   have hm_s : (arCtxMem cx s ⋆ bytes s.art artBytes ⋆ R) m := by
-    rw [sep_assoc]; exact bytes_to_arCtxMem_toState hm
+    have h0 := bytes_to_arCtxMem_toState hm; fperm h0
   refine hNW (cx, ⟨⟩) m Q X ⟨s, artBytes, R, hart, hnw, hm_s, fun ok v s' m' hif hm' => ?_⟩
   refine hQ ok v m' (fun hok => ?_) (fun hok => ?_)
   · by_cases hlt : s.pos.toNat < s.nw.toNat
@@ -193,7 +193,7 @@ private theorem wp_ar_next_word_bytes {Γ : LeanQbe.T.Env}
         simp only [hr_pos, BitVec.toNat_add, BitVec.toNat_ofNat,
           show (1 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt (by omega : k < 2 ^ 64)])
       have hm1 : (arCtxMem cx { s with pos := s.pos + 1 } ⋆ (bytes r.art artBytes ⋆ R)) m' := by
-        rw [← sep_assoc]; exact hm'
+        fperm hm'
       have hm_b := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm1
       rw [← toArCtx_set_pos, toArCtx_toArCtxState, hpos1] at hm_b
       exact ⟨hpos_nat ▸ hlt, hpos_nat ▸ hv, hm_b⟩
@@ -202,7 +202,7 @@ private theorem wp_ar_next_word_bytes {Γ : LeanQbe.T.Env}
     · exact absurd hok (by rw [hif.1]; decide)
     · rcases hif with ⟨_, _, rfl⟩
       have hm1 : (arCtxMem cx s ⋆ (bytes r.art artBytes ⋆ R)) m' := by
-        rw [← sep_assoc]; exact hm'
+        fperm hm'
       have hm_b := sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx _ m0 h0).2) hm1
       rw [toArCtx_toArCtxState] at hm_b; exact ⟨hpos_nat ▸ hlt, hm_b⟩
 
@@ -280,9 +280,10 @@ private theorem art_pre_collapse {cx art w top aigPtr olitPtr : BitVec 64}
     (hol : olitPtr = w + BitVec.ofNat 64 (776 + 8 * aig.length))
     (hm : (arCtxMem cx s' ⋆ (bytes art artBytes ⋆ (array64 aigPtr aig ⋆
       (array (t := i32) olitPtr olit ⋆ (region (w + top) (wlen - top.toNat) ⋆ R))))) m) :
-    (arCtxMem cx s' ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes art artBytes ⋆ R) m :=
-  sep_cast (aigArraysPre_collapse hfit htop hle haig hol
-    (m := m) (R := arCtxMem cx s' ⋆ bytes art artBytes ⋆ R) (by fperm hm)) (by sep_perm)
+    (arCtxMem cx s' ⋆ region (w + 776#64) (wlen - 776) ⋆ bytes art artBytes ⋆ R) m := by
+  have hc := aigArraysPre_collapse hfit htop hle haig hol
+    (m := m) (R := arCtxMem cx s' ⋆ bytes art artBytes ⋆ R) (by fperm hm)
+  fperm hc
 
 private theorem art_mid_collapse {cx art w top0 top' aigPtr olitPtr : BitVec 64}
     {s' : ArCtxState} {aig : List (BitVec 64)} {olit : List (BitVec 32)} {artBytes : List UInt8}

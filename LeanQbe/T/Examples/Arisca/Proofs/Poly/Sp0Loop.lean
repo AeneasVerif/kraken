@@ -60,10 +60,9 @@ private theorem miter_add_B {w j : Nat} {g : Aig} {ρ : Nat → Bool} {prev next
   rw [hStep, hPrev, sp0_outSlice_succ w g ρ w j, BitVec.neg_mul]
   simp only [BitVec.sub_eq_add_neg, BitVec.neg_add, BitVec.add_assoc]
 
-@[expose] public noncomputable def sp0FindTrue : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
-  | 0, e => e
-  | _ + 1, .jnz _ eTrue _ => eTrue
-  | n + 1, e => sp0FindTrue n (sp0StepStraight e)
+c0_subexpr! sp0MiterEntryExpr from ar_build_sp0_body at
+  [letSkip, storeSkip, letSkip, storeSkip, letSkip, storeSkip,
+   letSkip, loadSkip, letSkip, jnzT]
 
 private c0_subexpr! sp0MiterBExpr from ar_build_sp0_body at
   [letSkip, storeSkip, letSkip, storeSkip, letSkip, storeSkip,
@@ -760,7 +759,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
         qMem s' qm' qs' ql' qh' ix' ix2' bx vqOff vq vqSkip ⋆
         (array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R)) m' →
       Q (ok, ⟨⟩) m') :
-    wp Γ Q X (sp0FindTrue 20 (ar_build_sp0_body Val Cont (cx, ()))) m := by
+    wp Γ Q X (sp0MiterEntryExpr cx) m := by
   let R0 := array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ R
   let wV : BitVec 32 := s.n_out >>> (1 : Nat)
   have hev_out : g.outs.length % 2 = 0 := hBind.out_even hspec2
@@ -775,7 +774,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
   have mkHm0 : True → _ := fun _ => hm
   obtain ⟨Rt0_opq, hm0_fast⟩ : ∃ Rt0_opq : Mem 64 → Prop,
       (arCtxMem cx (Sp0LoopState s 0 0) ⋆ Rt0_opq) m := ⟨_, by framecalc using hm⟩
-  clear hm; dsimp only [ar_build_sp0_body]; simp only [sp0FindTrue, sp0StepStraight]
+  clear hm; delta sp0MiterEntryExpr
   sym => fsteps_nogrp; ftactic =>
       refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
           let ⟨jV, ⟨⟩⟩ := args

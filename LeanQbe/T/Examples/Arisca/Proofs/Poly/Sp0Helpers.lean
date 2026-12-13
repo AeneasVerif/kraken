@@ -758,7 +758,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
           exact hEvρ
         rw [hEvT, hEv3 ρ]⟩)
 
-@[expose] public noncomputable def sp0StepStraight : Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public def sp0StepStraight : Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | @Expr.let_ _ _ _ [.bits 64] _ k => k (0#64, ())
   | @Expr.let_ _ _ _ [.bits 32] _ k => k (0#32, ())
   | @Expr.let_ _ _ _ [.bool] _ k => k (false, ())
@@ -767,7 +767,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
   | .store _ _ k => k
   | e => e
 
-@[expose] public noncomputable def sp0FindElse : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
+@[expose] public def sp0FindElse : Nat → Expr Val Cont [.bool] → Expr Val Cont [.bool]
   | 0, e => e
   | _ + 1, .jnz _ _ eElse => eElse
   | n + 1, e => sp0FindElse n (sp0StepStraight e)

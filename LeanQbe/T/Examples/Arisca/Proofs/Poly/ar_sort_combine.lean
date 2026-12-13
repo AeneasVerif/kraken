@@ -1030,7 +1030,7 @@ private theorem sort_combine_ins_wp (Γ : T.Env)
             suffices h : ((tMem sMid tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
                 qMem sMid qm qs qlC qhC aC bArr bx vqOff vq vqSkip) ⋆
                 (arCtxMem cx sMid ⋆ R)) mC from (by fperm h)
-            rw [hfoc']; exact sep_cast hmC (by rw [hRbase]; sep_perm)
+            rw [hRbase] at hmC; rw [hfoc']; fperm hmC
           exact hQ k sMid qlC qhC aC bArr mC hk hqlC hqhC (by rw [haC]; exact ha_qcap) hb_qcap
             hptrs' rfl hltA hndA heval hm_ret
   · intro J2 hJ2
@@ -1060,7 +1060,7 @@ public theorem ar_sort_combine_wp (Γ : T.Env)
     have h' : ((tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
         qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip) ⋆ (arCtxMem cx s ⋆ R)) m :=
       by fperm hm
-    rw [hm_split] at h'; exact sep_cast h' (by dsimp only [srcPool, Rbase]; sep_perm)
+    rw [hm_split] at h'; dsimp only [srcPool, Rbase]; fperm h'
   obtain ⟨R0_opq, hm0_only⟩ : ∃ R0_opq : Mem 64 → Prop, (arCtxMem cx s ⋆ R0_opq) m :=
     ⟨_, mkHm0 trivial⟩
   clear hm; rw [arCtxMem_iff_tables] at hm0_only; obtain ⟨hl_s, hm_tbl⟩ := hm0_only

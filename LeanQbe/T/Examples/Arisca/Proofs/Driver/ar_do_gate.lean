@@ -49,9 +49,7 @@ private theorem arCtxMem_gouts_upd {cx : BitVec 64} (s : ArCtxState) {j outj : B
     (arCtxMem cx { s with g_outs := s.g_outs.set j.toNat outj } ⋆ (A ⋆ B ⋆ C)) m := by
   subst hpk
   refine arCtxMem_iff_gate_upd s hl ?_
-  dsimp only [arCtxGateMem]
-  simp only [Std.ExtHashMap.sep_assoc] at hm ⊢
-  exact hm
+  dsimp only [arCtxGateMem]; fperm hm
 
 private noncomputable def gateOutExpr (cx : Val i64) (kraw nout nin : Val i32) :
     Expr Val Cont [.bool] :=

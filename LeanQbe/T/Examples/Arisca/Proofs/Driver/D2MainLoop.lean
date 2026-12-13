@@ -560,7 +560,7 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
     rw [arrayPad_u8_unfold s1'.flipped flL,
       arrayPad_u32_unfold s1'.rm dL.rm,
       arrayPad_u32_unfold s1'.rpool dL.rpool] at hm1_tmp
-    exact sep_cast hm1_tmp (by dsimp only [Rflip0]; sep_perm)
+    dsimp only [Rflip0]; fperm hm1_tmp
   have hFail1' : Q (false, ⟨⟩) m1' :=
     main_fail_collapse hb htLen hs1_eq lfl hdL hs1'_s1 hixSw1' hm1_ar hFail
   have hlens1' : ArCtxLengthsOk s1' := by ar_ctx_lengths
@@ -620,13 +620,12 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
             dL.vqOff dL.vq dL.vqSkip := rfl
         rw [← hsF_fl, ← hsF_rm, ← hsF_rl, ← hsF_rh, ← hsF_rp,
           ← hsF_pa, ← hsF_tm, ← hsF_qm] at h1
-        simp only [← Std.ExtHashMap.sep_assoc] at h1
         dsimp only [Arg.val]
         exact main_odd_flip_apply (aig := aig) (v := v) (nl := nl) (nh := nh)
           (Rflip0 := Rflip0) (R := R) Γ hApply hb htLen hdL lfl
           hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
           hpcL htcL htnL hptL hs1'_pos hv_fl h2v1_lt hcneg rfl hRep
-          hSlL hSortL hSigL hTotL hEvL h1 hFail hkJ
+          hSlL hSortL hSigL hTotL hEvL (by dsimp only; fperm h1) hFail hkJ
       ftactic => exact hmasks1'
 
 /-- `n_main` loop and final `pos == nw` / `tn == 0` checks of `ar_check_main`. -/
@@ -847,7 +846,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                       array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆
                       Rbr) m1' := by
                     rw [arena_unpack_buildR] at hm1_ar
-                    exact sep_cast hm1_ar (by dsimp only [Rbr]; sep_perm)
+                    dsimp only [Rbr]; fperm hm1_ar
                   clear hm1_ar
                   generalize hRrn : (array (t := i32) s1'.rule_off t.ruleOff ⋆
                     array (t := i8) s1'.flipped flL ⋆

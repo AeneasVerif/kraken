@@ -139,6 +139,13 @@ private theorem submulWinWs_set_qWin (pqj pr : BitVec 64)
   simp only [SubmulWinWs.lens, SubmulWinWs.set, SubmulWinWs.ofFields, SubmulWinWs.mk.injEq]
   funext j; cases j <;> rfl
 
+private theorem submulWinWs_set_qWin_direct
+    (q0 r0 q1 : List (BitVec 64)) :
+    SubmulWinWs.set (SubmulWinWs.ofFields q0 r0) .qWin q1 =
+      SubmulWinWs.ofFields q1 r0 := by
+  simp only [SubmulWinWs.set, SubmulWinWs.ofFields, SubmulWinWs.mk.injEq]
+  funext j; cases j <;> rfl
+
 local macro "focus_dm " t:term:max " at " h:ident : tactic =>
   `(tactic| (
     focus_slice $t at $h
@@ -150,7 +157,7 @@ local macro "unfocus_dm " "at " h:ident : tactic =>
   `(tactic| (
     unfocus_slice at $h
     try simp (config := { zeta := false, zetaDelta := false }) only [
-      divModWs_set_q, divModWs_set_r, submulWinWs_set_qWin,
+      divModWs_set_q, divModWs_set_r, submulWinWs_set_qWin, submulWinWs_set_qWin_direct,
       Arg.val_var, Arg.val_imm] at $h:ident
     try dsimp (config := { zeta := false, zetaDelta := false }) only [id] at $h:ident))
 
@@ -889,6 +896,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine wp_st64 (i := i4Nat) hm4
       (by dsimp only [Arg.val, qj]; rw [bv64_8, bv64_mul8_ofNat_eq]) (lt_add4_0 hQ4c)
       fun m4a hm4a => ?_
+    dsimp only [Arg.val] at hm4a
     dm_let
     refine wp_ld64 (i := i4Nat + 1) hm4a
       (by dsimp only [Arg.val, qj]; rw [bv64_1, bv64_8, hi4p1, bv64_mul8_ofNat_eq])
@@ -897,6 +905,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
     refine wp_st64 (i := i4Nat + 1) hm4a
       (by dsimp only [Arg.val, qj]; rw [bv64_1, bv64_8, hi4p1, bv64_mul8_ofNat_eq])
       (lt_add4_1_eq (List.length_set.trans hqW4L) h4Le) fun m4b hm4b => ?_
+    dsimp only [Arg.val] at hm4b
     dm_let
     refine wp_ld64 (i := i4Nat + 2) hm4b
       (by dsimp only [Arg.val, qj]; rw [bv64_2, bv64_8, hi4p2, bv64_mul8_ofNat_eq])
@@ -906,6 +915,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
       (by dsimp only [Arg.val, qj]; rw [bv64_2, bv64_8, hi4p2, bv64_mul8_ofNat_eq])
       (lt_add4_2_eq (List.length_set.trans (List.length_set.trans hqW4L)) h4Le)
       fun m4c hm4c => ?_
+    dsimp only [Arg.val] at hm4c
     dm_let
     refine wp_ld64 (i := i4Nat + 3) hm4c
       (by dsimp only [Arg.val, qj]; rw [bv64_3, bv64_8, hi4p3, bv64_mul8_ofNat_eq])
@@ -917,6 +927,7 @@ private theorem divmodNb2Submul_wp {Γ : Env} {Q : Post []} {X : XPost}
       (lt_add4_3_eq
         (List.length_set.trans (List.length_set.trans (List.length_set.trans hqW4L))) h4Le)
       fun m4d hm4d => ?_
+    dsimp only [Arg.val] at hm4d
     unfocus_dm at hm4d
     dm_let; dm_jump
     have ⟨hq0Eq, hq1Eq, hq2Eq, hq3Eq⟩ := submul_drop4_elems hqW4L hqWin0Len h4Le hDrop4

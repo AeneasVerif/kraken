@@ -32,15 +32,7 @@ open LeanQbe.T.Examples.Arisca.Src.Header
 public theorem ar_aalloc_wp (Γ : Env) :
     ∀ xs m Q X, arAallocSpec xs m Q X → Func.wp Γ ar_aalloc_body xs m Q X := by
   rintro ⟨cx, nbytes, ⟨⟩⟩ m Q X ⟨s, R, hwpos, htop, hfit, hm, hQ⟩
-  have hpad_nat :
-      ((8 - (s.top &&& 7)) &&& 7 : BitVec 64).toNat = (8 - s.top.toNat % 8) % 8 := by
-    have h1 : (s.top &&& 7 : BitVec 64).toNat = s.top.toNat % 8 := by
-      rw [BitVec.toNat_and, show (7 : BitVec 64).toNat = 7 from rfl]
-      exact Nat.and_two_pow_sub_one_eq_mod s.top.toNat 3
-    have h2 : (8 - (s.top &&& 7) : BitVec 64).toNat = 8 - s.top.toNat % 8 := by
-      rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [h1]; show _ ≤ 8; omega)), h1]; rfl
-    rw [BitVec.toNat_and, h2, show (7 : BitVec 64).toNat = 7 from rfl]
-    exact Nat.and_two_pow_sub_one_eq_mod _ 3
+  have hpad_nat := bv64_pad8_toNat s.top
   sym =>
     fsteps
     · ftactic => exact hQ 0#64 s m (Or.inl ⟨rfl, rfl, hm⟩)
@@ -48,16 +40,16 @@ public theorem ar_aalloc_wp (Γ : Env) :
     · ftactic =>
         let pad := (8 - s.top.toNat % 8) % 8
         let t := s.top.toNat + pad
-        have hpad_le : pad ≤ s.wlen.toNat - s.top.toNat := by dsimp only [pad]; bv_omega
+        have hpad_le : pad ≤ s.wlen.toNat - s.top.toNat := by dsimp only [pad]; wnf_omega
         have hfit_bytes : pad + nbytes.toNat ≤ s.wlen.toNat - s.top.toNat := by
-          dsimp only [pad]; bv_omega
+          dsimp only [pad]; wnf_omega
         have hadr1 : s.top + ((8 - (s.top &&& 7)) &&& 7) = BitVec.ofNat 64 t := by
-          apply BitVec.eq_of_toNat_eq; dsimp only [t, pad]; bv_omega
+          apply BitVec.eq_of_toNat_eq; dsimp only [t, pad]; wnf_omega
         have htop_eq : s.top + ((8 - (s.top &&& 7)) &&& 7) + nbytes =
             BitVec.ofNat 64 (t + nbytes.toNat) := by
-          apply BitVec.eq_of_toNat_eq; dsimp only [t, pad]; bv_omega
+          apply BitVec.eq_of_toNat_eq; dsimp only [t, pad]; wnf_omega
         have hret_ne : s.w + BitVec.ofNat 64 t ≠ 0#64 := by
-          intro h0; have := congrArg BitVec.toNat h0; dsimp only [t, pad] at this; bv_omega
+          intro h0; have := congrArg BitVec.toNat h0; dsimp only [t, pad] at this; wnf_omega
         rw [hadr1]
         exact hQ (s.w + BitVec.ofNat 64 t) { s with top := BitVec.ofNat 64 (t + nbytes.toNat) } _
           (Or.inr ⟨hret_ne, by omega, rfl, rfl, by rw [htop_eq] at *; framecalc⟩)

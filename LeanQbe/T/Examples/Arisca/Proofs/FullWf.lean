@@ -10,6 +10,7 @@ import LeanQbe.T.Examples.Arisca.Proofs.Header
 import LeanQbe.T.Examples.Arisca.Proofs.Parse
 import LeanQbe.T.Examples.Arisca.Proofs.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Driver
+import LeanQbe.T.Examples.Arisca.Proofs.Driver.ar_check_main
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_aig
 import LeanQbe.T.Examples.Arisca.Proofs.Driver.arisca_check_bytes
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
@@ -63,83 +64,25 @@ open LeanQbe.T.Examples.Arisca.Proofs.CertBridge
 
 /-- Extra AIG output-literal and multiplier-dimension well-formedness side conditions checked
 during `arisca_check_aig` preflight and `ar_parse_art_header_and_tables`. -/
-@[expose] public def ariscaExtraWf (spec : BitVec 32) (g : Aig) : Prop :=
+private def ariscaExtraWf (spec : BitVec 32) (g : Aig) : Prop :=
   (∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M) ∧
   (spec ≠ 2#32 → g.I % 2 = 0 ∧ 2 ≤ g.I ∧ 1 ≤ g.outs.length ∧ g.outs.length ≤ 128)
 
 /-- Full circuit correctness plus `AigRep.outs_wf` and non-vacuous multiplier dimensions. -/
-@[expose] public def ariscaAigWfProp (spec : BitVec 32) (g : Aig) : Prop :=
+private def ariscaAigWfProp (spec : BitVec 32) (g : Aig) : Prop :=
   ariscaCircuitProp spec g ∧ ariscaExtraWf spec g
 
 /-- Strengthened `arisca_check_aig` contract carrying `ariscaAigWfProp`. -/
-@[expose] public def ariscaCheckAigWfSpec : Spec [i64, i64, i64] [.bool] :=
-  fun ⟨cx, art, art_len, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (g : Aig) (aig : List (BitVec 64)) (olit : List (BitVec 32))
-      (artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      s.top.toNat = 776 + 8 * (g.I + 1 + g.ands.length) + 4 * g.outs.length ∧
-      s.top.toNat ≤ s.wlen.toNat ∧
-      s.aig = s.w + 776#64 ∧
-      s.olit = s.w + BitVec.ofNat 64 (776 + 8 * (g.I + 1 + g.ands.length)) ∧
-      AigArraysRep g aig olit ∧
-      s.M.toNat = g.M ∧ s.I.toNat = g.I ∧
-      s.A.toNat = g.ands.length ∧ s.O.toNat = g.outs.length ∧
-      s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧ s.rs_cap = 0#32 ∧ s.rs_pcap = 0#64 ∧
-      s.ptop = 0#64 ∧ s.tn = 0#32 ∧ s.qn = 0#32 ∧ s.pc = 0#32 ∧ s.tc = 0#32 ∧
-      s.cur_nr = 0#32 ∧
-      art_len.toNat = artBytes.length ∧
-      art.toNat + artBytes.length < 2 ^ 64 ∧
-      (arCtxMem cx s ⋆
-        array64 s.aig aig ⋆
-        array (t := i32) s.olit olit ⋆
-        region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
-        bytes art artBytes ⋆ R) m ∧
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ariscaAigWfProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m')
+private abbrev ariscaCheckAigWfSpec : Spec [i64, i64, i64] [.bool] :=
+  arCheckAigPredSpec ariscaAigWfProp
 
 /-- Strengthened `ar_check_main` contract carrying `ariscaAigWfProp`. -/
-@[expose] public def arCheckMainWfSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
-  fun ⟨cx, aig, aig_len, art, art_len, ⟨⟩⟩ m Q _ =>
-    ∃ (s : ArCtxState) (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      0 < s.w.toNat ∧
-      s.top = 776#64 ∧
-      776 ≤ s.wlen.toNat ∧
-      s.w.toNat + s.wlen.toNat < 2 ^ 64 ∧
-      aig_len.toNat = aigBytes.length ∧
-      art_len.toNat = artBytes.length ∧
-      art.toNat + artBytes.length < 2 ^ 64 ∧
-      s.rs_n = 0#32 ∧ s.rs_ptop = 0#64 ∧ s.rs_cap = 0#32 ∧ s.rs_pcap = 0#64 ∧
-      s.ptop = 0#64 ∧ s.tn = 0#32 ∧ s.qn = 0#32 ∧ s.pc = 0#32 ∧ s.tc = 0#32 ∧
-      s.cur_nr = 0#32 ∧
-      (arCtxMem cx s ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-        bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m ∧
-      (∀ (ok : Bool) (m' : Mem 64),
-        (ok = true → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some g ∧
-          ariscaAigWfProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (∃ s' : ArCtxState,
-          (arCtxMem cx s' ⋆ region (s.w + 776#64) (s.wlen.toNat - 776) ⋆
-            bytes aig aigBytes ⋆ bytes art artBytes ⋆ R) m') →
-        Q (ok, ⟨⟩) m')
+private abbrev arCheckMainWfSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  arCheckMainPredSpec ariscaAigWfProp
 
 /-- Strengthened `arisca_check_bytes` contract carrying `ariscaAigWfProp`. -/
-@[expose] public def ariscaCheckBytesWfSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
-  fun ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q _ =>
-    ∃ (aigBytes artBytes : List UInt8) (R : Mem 64 → Prop),
-      aigLen.toNat = aigBytes.length ∧
-      artLen.toNat = artBytes.length ∧
-      (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
-        region workPtr workLen.toNat ⋆ R) m ∧
-      (∀ (ret : BitVec 64) (m' : Mem 64),
-        (ret = 20#64 → ∃ g : Aig, parseAig (toNatBytes aigBytes) = some g ∧
-          ariscaAigWfProp (BitVec.ofNat 32 (wordAt artBytes 2)) g) →
-        (bytes aigPtr aigBytes ⋆ bytes artPtr artBytes ⋆
-          region workPtr workLen.toNat ⋆ R) m' →
-        Q (ret, ⟨⟩) m')
+private abbrev ariscaCheckBytesWfSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  arCheckBytesPredSpec ariscaAigWfProp
 
 /-! ## 2. Strengthened Driver Proofs (`arisca_check_aig`, `ar_check_main`, `arisca_check_bytes`) -/
 
@@ -176,34 +119,8 @@ private theorem ar_check_main_wf_impl (Γ : LeanQbe.T.Env)
       Γ "ar_parse_aig" [i64, i64, i64] [.bool] xs m Q X)
     (hCheckAig : ∀ xs m Q X, ariscaCheckAigWfSpec xs m Q X →
       Γ "arisca_check_aig" [i64, i64, i64] [.bool] xs m Q X) :
-    ∀ xs m Q X, arCheckMainWfSpec xs m Q X → Func.wp Γ ar_check_main_body xs m Q X := by
-  rintro ⟨cx, aig, aigLen, art, artLen, ⟨⟩⟩ m Q X ⟨s, aigBytes, artBytes, R,
-    hwPos, htop, hwlenGe, hwFit, haigLen, hartLen, hartFit,
-    hrsn, hrspt, hrscap, hrspcap, hptop, htn, hqn, hpc, htc, hcnr, hm, hQ⟩
-  sym =>
-    fsteps
-    fcall hParseAig
-    ftactic =>
-      rename_i okA m1 hA
-      rcases hA with ⟨rfl, s', _, _, _, _, _, _, _, _, _, hm1⟩ |
-        ⟨rfl, g, aigArr, olit, s1, hParseG, hAig, _, hs1w, hs1wl, _, _, _,
-          hs1rsn, hs1rspt, hs1rscap, hs1rspcap, hs1ptop, hs1tn, hs1qn, hs1pc, hs1tc, hs1cnr,
-          hs1M, hs1I, hs1A, hs1O, hs1aig, hs1ol, hs1top, hs1tlen, hm1⟩
-      · sym =>
-          fsteps
-          · ftactic => intro h; cases h
-          · ftactic => exact ⟨s', by framecalc using hm1⟩
-      · have hAigArr : AigArraysRep g aigArr olit :=
-          ⟨hAig.aig_len, hAig.olit_len, hAig.ands_eq, hAig.olit_eq⟩
-        sym =>
-          fsteps
-          fcall hCheckAig
-          · fsteps
-            · ftactic => c0_grind
-            · ftactic =>
-                rw [hs1w, hs1wl] at *
-                exact ⟨_, by framecalc⟩
-          all_goals ftactic => c0_grind
+    ∀ xs m Q X, arCheckMainWfSpec xs m Q X → Func.wp Γ ar_check_main_body xs m Q X :=
+  ar_check_main_gen_wp (P := ariscaAigWfProp) Γ hParseAig hCheckAig
 
 private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
     (hMain : ∀ xs m Q X, arCheckMainWfSpec xs m Q X →
@@ -212,28 +129,24 @@ private theorem arisca_check_bytes_wf_impl (Γ : LeanQbe.T.Env)
       Func.wp Γ arisca_check_bytes_body xs m Q X := by
   rintro ⟨aigPtr, aigLen, artPtr, artLen, workPtr, workLen, ⟨⟩⟩ m Q X
     ⟨aigBytes, artBytes, R, haigLen, hartLen, hm, hQ⟩
-  exact arisca_check_bytes_gen_wp Γ
-    (fun _ _ _ _ _ _ _ _ s aigB artB Rf h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14 h15 h16
-      h17 hmF hQF =>
-      hMain _ _ _ _ ⟨s, aigB, artB, Rf, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13,
-        h14, h15, h16, h17, hmF, hQF⟩)
-    haigLen hartLen hm (fun ret m' _ h20 hm' => hQ ret m' h20 hm')
+  exact arisca_check_bytes_gen_wp (P := ariscaAigWfProp) Γ hMain haigLen hartLen hm
+    (fun ret m' _ h20 hm' => hQ ret m' h20 hm')
 
 /-! ## 3. Strengthened Closed Environment `ariscaWfEnv` & `ModuleOk` -/
 
 /-- Driver rows with top 3 entries upgraded to carry `ariscaAigWfProp`. -/
-@[expose] public def ariscaDriverWfSpecs : List SpecEntry :=
+private def ariscaDriverWfSpecs : List SpecEntry :=
   Spec.Driver.specs.take 11 ++
   [ ⟨"arisca_check_aig", [i64, i64, i64], [.bool], ariscaCheckAigWfSpec, true⟩
   , ⟨"ar_check_main", [i64, i64, i64, i64, i64], [.bool], arCheckMainWfSpec, true⟩
   , ⟨"arisca_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], ariscaCheckBytesWfSpec, true⟩ ]
 
 /-- Closed `45`-row specification table for `ariscaModule` carrying `ariscaAigWfProp`. -/
-@[expose] public def ariscaWfSpecTable : List SpecEntry :=
+private def ariscaWfSpecTable : List SpecEntry :=
   Spec.Header.specs ++ Spec.Parse.specs ++ Spec.Poly.specs ++ ariscaDriverWfSpecs
 
 /-- Closed `Env` for `ariscaModule` with `AigRep.outs_wf` and multiplier dimension bounds. -/
-@[expose] public def ariscaWfEnv : T.Env := T.Env.ofTable ariscaWfSpecTable
+private def ariscaWfEnv : T.Env := T.Env.ofTable ariscaWfSpecTable
 
 private theorem ariscaWfSpecTable_nodup : (ariscaWfSpecTable.map SpecEntry.name).Nodup := by
   have h : ariscaWfSpecTable.map SpecEntry.name = ariscaSpecTable.map SpecEntry.name := rfl
@@ -420,8 +333,7 @@ public theorem arisca_check_bytes_unsigned_mul_abi
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
     (aig_ptr aig_len art_ptr art_len work_ptr work_len : BitVec 64)
     (aigBytes artBytes : List UInt8)
-    (haig : aig_len.toNat = aigBytes.length)
-    (hart : art_len.toNat = artBytes.length)
+    (haig : aig_len.toNat = aigBytes.length) (hart : art_len.toNat = artBytes.length)
     (hspec : wordAt artBytes 2 = 0)
     (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
     (h0 : A.argAt 0 s = aig_ptr) (h1 : A.argAt 1 s = aig_len)
@@ -466,8 +378,7 @@ public theorem arisca_check_bytes_signed_mul_abi
     (hc : cert.code.IsInfixAt (A.T.mach.prog hh) k₀) (hu : A.T.LabelsUnique hh)
     (aig_ptr aig_len art_ptr art_len work_ptr work_len : BitVec 64)
     (aigBytes artBytes : List UInt8)
-    (haig : aig_len.toNat = aigBytes.length)
-    (hart : art_len.toNat = artBytes.length)
+    (haig : aig_len.toNat = aigBytes.length) (hart : art_len.toNat = artBytes.length)
     (hspec : wordAt artBytes 2 = 1)
     (s : A.T.mach.MData) (ra : A.T.mach.Addr) (R : Mem 64 → Prop)
     (h0 : A.argAt 0 s = aig_ptr) (h1 : A.argAt 1 s = aig_len)
