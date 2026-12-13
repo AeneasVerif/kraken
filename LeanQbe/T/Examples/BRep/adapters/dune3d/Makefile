@@ -1,0 +1,45 @@
+# Copyright (c) 2026 LeanQbe Contributors. All rights reserved.
+# Released under Apache 2.0 license as described in the file LICENSE.
+#
+# Usage: make DUNE3D_DIR=/path/to/dune3d [X64_OBJ=/tmp/.../verified_brep_pure_gpr_full_x64.o]
+
+CC := gcc
+CXX := g++
+BREP_ROOT := ../..
+RUNTIME_DIR := $(BREP_ROOT)/runtime
+TEST_DIR := $(BREP_ROOT)/test
+BUILD_DIR ?= /tmp/leanqbe_brep_build
+X64_OBJ ?= $(BUILD_DIR)/verified_brep_pure_gpr_full_x64.o
+X64_LINK ?= 1
+DUNE3D_DIR ?=
+
+ifeq ($(strip $(DUNE3D_DIR)),)
+$(error DUNE3D_DIR must point to a local Dune 3D checkout containing src/)
+endif
+
+CFLAGS := -std=c11 -O3 -Wall -Wextra -Werror -I$(RUNTIME_DIR)
+CXXFLAGS := -std=c++20 -O3 -Wall -Wextra -I$(RUNTIME_DIR) -I. -I$(DUNE3D_DIR)/src
+ifeq ($(X64_LINK),1)
+CFLAGS += -DBREP_LINK_VERIFIED_X64
+CXXFLAGS += -DBREP_LINK_VERIFIED_X64
+LINK_OBJS := $(X64_OBJ)
+else
+LINK_OBJS :=
+endif
+
+all: $(BUILD_DIR)/dune3d_verified_bench
+
+$(BUILD_DIR)/brep_exact_core_d3d.o: $(RUNTIME_DIR)/brep_exact_core.c $(RUNTIME_DIR)/brep_exact_core.h $(RUNTIME_DIR)/brep_tier0_proto.h
+	@mkdir -p $(BUILD_DIR)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/solid_model_verified.o: solid_model_verified.cpp solid_model_verified.hpp $(RUNTIME_DIR)/brep_exact_core.h
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -c -o $@ $<
+
+$(BUILD_DIR)/dune3d_verified_bench: $(TEST_DIR)/dune3d_verified_bench.cpp $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/brep_exact_core_d3d.o $(LINK_OBJS)
+	@mkdir -p $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -o $@ $^ -lm
+
+clean:
+	rm -f $(BUILD_DIR)/brep_exact_core_d3d.o $(BUILD_DIR)/solid_model_verified.o $(BUILD_DIR)/dune3d_verified_bench

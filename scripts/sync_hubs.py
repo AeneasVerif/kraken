@@ -32,6 +32,8 @@ from lean_imports import (
     BARREL_PATHS,
     BITBLAST_ARM_PFX,
     BITBLAST_X64_PFX,
+    BREP_ARM_PFX,
+    BREP_X64_PFX,
     CEC_ARM_PFX,
     CEC_X64_PFX,
     FLINT_ARM_PFX,
@@ -96,6 +98,10 @@ HUB_DOCSTRINGS: dict[str, str] = {
     "LeanQbe.T.Examples.Hub": (
         "/-! Subsystem hub re-exporting non-Kissat, non-Flint, non-XED example and\n"
         "benchmark program modules. -/"
+    ),
+    "LeanQbe.T.Examples.BRep.Hub": (
+        "/-!\nSubsystem hub re-exporting arch-free verified B-Rep CAD kernel modules\n"
+        "(`LeanQbe.T.Examples.BRep.*`, excluding `Amd64.*` and `Arm64.*`).\n-/"
     ),
     "LeanQbe.T.Examples.Flint.Hub": (
         "/-! Subsystem hub re-exporting verified FLINT/Calcium CAS modules "
@@ -494,11 +500,12 @@ def classify_module(mod: str) -> str | None:
     if mod.startswith((
         "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
         *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX, *FLINT_X64_PFX,
+        *BREP_X64_PFX,
     )):
         return "LeanQbeAmd64"
     if mod.startswith((
         "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX,
+        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX, *BREP_ARM_PFX,
     )):
         return "LeanQbeArm64"
     if mod.startswith("LeanQbe.T.Wasm."):
@@ -511,6 +518,8 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.FastInterp.Hub"
     if mod.startswith("LeanQbe.T.Examples.Kissat."):
         return "LeanQbe.T.Examples.Kissat.BaseHub"
+    if mod.startswith("LeanQbe.T.Examples.BRep."):
+        return "LeanQbe.T.Examples.BRep.Hub"
     if mod.startswith("LeanQbe.T.Examples.Flint."):
         return "LeanQbe.T.Examples.Flint.Hub"
     if mod.startswith("LeanQbe.T.Examples.NumOpt."):

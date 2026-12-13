@@ -197,9 +197,8 @@ theorem arf_get_si_floor_wp (Γ : Env)
   refine ⟨xm, hld0, ?_⟩; fcall! hIsNeg
   refine ⟨xm, hld0, ?_⟩; fcall! hBitlen
   refine ⟨xe, hld1, ?_⟩
-  have h60I : (BitVec.ofNat 64 60).toInt = 60 := by decide
   fbranch hmeGt60 hmeLe60
-  · rw [hmeI, h60I] at hmeGt60
+  · rw [hmeI] at hmeGt60
     fjoin_vars (inv := fun rc ml => m = ml ∧
       (∀ q' : Rat, ArfVal.finite (dyadicVal z xe.toInt) = .finite q' →
         -(2 ^ 60 : Int) ≤ q'.floor → q'.floor ≤ (2 ^ 60 : Int) → rc.toInt = q'.floor))
@@ -214,7 +213,7 @@ theorem arf_get_si_floor_wp (Γ : Env)
           intro h; simp only [h, ↓reduceIte] at hnn; exact absurd hnn (by decide)
         wp_unfold; refine hJ _ m ⟨rfl, fun q' hq hlo hhi => ?_⟩
         cases hq; rw [arf_get_si_floor_large_clamp hzNe hmeGt60 hlo hhi]; simp [hzNlt]
-  rw [hmeI, h60I] at hmeLe60
+  rw [hmeI] at hmeLe60
   fbranch hmeLe0 hmeGt0
   · rw [hmeI] at hmeLe0
     fjoin_vars (inv := fun rc32 ml => m = ml ∧
