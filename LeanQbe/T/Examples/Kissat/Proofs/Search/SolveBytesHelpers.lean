@@ -250,32 +250,24 @@ public theorem restore_work_region {work_ptr : BitVec 64} {wlen : Nat}
     have ha' := arrSet_to_arrRegionSet ArrayFieldTag.all hl'
       (expectedArrLen_mul_bytes_le hb' (hc'.min_depth_eq ▸ hmd0)) m_a ha
     rwa [ArrRegionSet.congr_compat hc' ArrayFieldTag.all] at ha'
+  have hext : ∀ m_e, array64 (hp - 2304#64) ext' m_e → region (hp - 2304#64) 2304 m_e :=
+    fun _ => ext_to_region hm6'
   have hm_pre : ((region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
       ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) ⋆
       (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m := by
-    have hm1 : ((region hp 1152 ⋆ (array64 (hp - 2304#64) ext' ⋆
-        (ArrSet h' ArrayFieldTag.all vs' ⋆ Pad))) ⋆
-        (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m := by
-      dsimp only [work_base, hp]
-      framecalc using hm
-    dsimp only [work_base, hp] at hm1 ⊢
-    have hm2 : ((region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
-        (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
-        (ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad))) ⋆
-        (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m :=
-      sep_mono (fun _ ha =>
-        sep_mono_r (fun _ hb => sep_mono2 (fun _ x => ext_to_region hm6' x)
-          (sep_mono2 harr fun _ x => x) _ hb) ha) hm1
-    framecalc using hm2
+    change (bytes cnf_ptr cnfBytes ⋆ region hp 1152 ⋆ array64 (hp - 2304#64) ext' ⋆
+      ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R) m at hm
+    sep_frame hm using [hext, harr]
   have hm_wb : ((region work_ptr (alignPad work_ptr) ⋆
-      region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr)) ⋆
+      region work_base (wlen - alignPad work_ptr)) ⋆
       (bytes cnf_ptr cnfBytes ⋆ R)) m := by
     have ht := sep_mono hreg hm_pre
-    framecalc using ht
+    change (region work_base (wlen - alignPad work_ptr) ⋆
+      (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m at ht
+    fperm ht
+  dsimp only [work_base] at hm_wb
   rw [region_merge_eq (by omega) hwlen] at hm_wb
-  framecalc using hm_wb
+  fperm hm_wb
 
 public theorem restore_work_region_from_hdr {work_ptr : BitVec 64} {wlen : Nat}
     {h0 h' hh : FullHdr} {ext' : List (BitVec 64)} {vs' : ArrVals}
@@ -299,18 +291,13 @@ public theorem restore_work_region_from_hdr {work_ptr : BitVec 64} {wlen : Nat}
       region work_ptr (alignPad work_ptr) ⋆ R) m) :
     (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m := by
   let hp := work_ptr + BitVec.ofNat 64 (alignPad work_ptr) + BitVec.ofNat 64 fullM6ExtBytes
-  have hm1 : (Eq (hh.At hp) ⋆ (bytes cnf_ptr cnfBytes ⋆
-      array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆
-      region work_ptr (alignPad work_ptr) ⋆ R)) m := by
-    dsimp only [hp]
-    framecalc using hm
-  have hm2 : (region hp 1152 ⋆ (bytes cnf_ptr cnfBytes ⋆
-      array64 (hp - 2304#64) ext' ⋆ ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆
-      region work_ptr (alignPad work_ptr) ⋆ R)) m :=
-    sep_mono (fun _ hx => hdrAt_to_region hx) hm1
+  have hhdr : ∀ m_h, Eq (hh.At hp) m_h → region hp 1152 m_h := fun _ => hdrAt_to_region
   refine restore_work_region hwlen hfit hmd0 hm6' hc' hb' hl' hreg ?_
-  dsimp only [hp] at hm2
-  framecalc using hm2
+  change (bytes cnf_ptr cnfBytes ⋆ Eq (hh.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆
+    ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R) m at hm
+  change (bytes cnf_ptr cnfBytes ⋆ region hp 1152 ⋆ array64 (hp - 2304#64) ext' ⋆
+    ArrSet h' ArrayFieldTag.all vs' ⋆ Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R) m
+  sep_frame hm using [hhdr]
 
 private theorem arrVals_to_region_all {h : FullHdr} {vs : ArrVals}
     (hb : SearchHdrBounds h) (hmd : h.min_depth.toNat ≤ 1000)
@@ -383,6 +370,8 @@ public theorem restore_work_region_from_vals {work_ptr : BitVec 64} {wlen : Nat}
     intro m_a ha
     have ha' := arrVals_to_region_all hb' (hc'.min_depth_eq ▸ hmd0) hl' ha
     rwa [ArrRegionSet.congr_compat hc' ArrayFieldTag.all] at ha'
+  have hext : ∀ m_e, array64 (hp - 2304#64) ext' m_e → region (hp - 2304#64) 2304 m_e :=
+    fun _ => ext_to_region hm6'
   have hm_pre : ((region hp 1152 ⋆ region (hp - 2304#64) 2304 ⋆
       ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad) ⋆
       (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m := by
@@ -390,26 +379,27 @@ public theorem restore_work_region_from_vals {work_ptr : BitVec 64} {wlen : Nat}
         ((bytes h'.values (vs'.values.map UInt8.ofBitVec) ⋆
           ArrSet h' (ArrayFieldTag.all.filter (· ≠ .values)) vs') ⋆ Pad))) ⋆
         (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m := by
-      dsimp only [work_base, hp]
-      framecalc using hm
-    dsimp only [work_base, hp] at hm1 ⊢
-    have hm2 : ((region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes) 1152 ⋆
-        (region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr) +
-          BitVec.ofNat 64 fullM6ExtBytes - 2304#64) 2304 ⋆
+      change (bytes cnf_ptr cnfBytes ⋆ Eq (d'.At hp) ⋆ region (hp + 32#64) 1120 ⋆
+        bytes h'.values (vs'.values.map UInt8.ofBitVec) ⋆ array64 (hp - 2304#64) ext' ⋆
+        ArrSet h' (ArrayFieldTag.all.filter (· ≠ .values)) vs' ⋆ Pad ⋆
+        region work_ptr (alignPad work_ptr) ⋆ R) m at hm
+      fperm hm
+    have hm2 : ((region hp 1152 ⋆ (region (hp - 2304#64) 2304 ⋆
         (ArrRegionSet h0 ArrayFieldTag.all ⋆ Pad))) ⋆
         (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m :=
       sep_mono (fun _ ha =>
-        sep_mono2 hhdr (fun _ hb => sep_mono2 (fun _ x => ext_to_region hm6' x)
-          (sep_mono2 harr (fun _ x => x)) _ hb) _ ha) hm1
-    framecalc using hm2
+        sep_mono2 hhdr (fun _ hb => sep_mono2 hext (sep_mono2 harr (fun _ x => x)) _ hb) _ ha) hm1
+    fperm hm2
   have hm_wb : ((region work_ptr (alignPad work_ptr) ⋆
-      region (work_ptr + BitVec.ofNat 64 (alignPad work_ptr)) (wlen - alignPad work_ptr)) ⋆
+      region work_base (wlen - alignPad work_ptr)) ⋆
       (bytes cnf_ptr cnfBytes ⋆ R)) m := by
     have ht := sep_mono hreg hm_pre
-    framecalc using ht
+    change (region work_base (wlen - alignPad work_ptr) ⋆
+      (region work_ptr (alignPad work_ptr) ⋆ bytes cnf_ptr cnfBytes ⋆ R)) m at ht
+    fperm ht
+  dsimp only [work_base] at hm_wb
   rw [region_merge_eq (by omega) hwlen] at hm_wb
-  framecalc using hm_wb
+  fperm hm_wb
 
 public abbrev solveBytesL30Expr (cnf_ptr cend h mv0 seed r : Val i64) : Expr Val Cont [i64] :=
   .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var r, Arg.imm 10, ())) fun p25 =>
@@ -526,10 +516,12 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
             (bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
               ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1 ⋆
               Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m := by
-          dsimp only [hp]
-          rw [ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp] at hm
-          simp only [arrset_simp] at hm
-          framecalc using hm
+          change (bytes cnf_ptr cnfBytes ⋆ Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext1 ⋆
+            (ArrSet h1 [.values, .flags, .extend_stk] vs1 ⋆
+              ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1) ⋆
+            Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R) m at hm
+          simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp] at hm
+          fperm hm
         refine wp_call_of_spec _ _ ?_
         dsimp only [vals, Arg.val]
         apply hExtend
@@ -556,14 +548,14 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
             (by decide : [.values, .flags, .extend_stk] ⊆ ArrayFieldTag.all)
             ArrayFieldTag.all_nodup
             (by decide : ([.values, .flags, .extend_stk] : List ArrayFieldTag).Nodup)]
-          rw [← hrest_eq, ArrSet.cons, ArrSet.cons, ArrSet.cons, ArrSet.nil, sep_emp]
-          simp only [arrset_simp]
-          have hv : vs2.values = vals2 := rfl
-          have hf : vs2.flags = vs1.flags := rfl
-          have he : vs2.extend_stk = vs1.extend_stk := rfl
-          rw [hv, hf, he]
-          dsimp only [hp]
-          framecalc using hm2
+          rw [← hrest_eq]
+          simp only [ArrSet.cons, ArrSet.nil, sep_emp, arrset_simp, vs2]
+          change (Eq (h1.At hp) ⋆ array (t := i8) h1.values vals2 ⋆
+            array (t := i32) h1.flags vs1.flags ⋆ array (t := i32) h1.extend_stk vs1.extend_stk ⋆
+            (bytes cnf_ptr cnfBytes ⋆ array64 (hp - 2304#64) ext1 ⋆
+              ArrSet h1 (ArrayFieldTag.all.filter (· ∉ [.values, .flags, .extend_stk])) vs1 ⋆
+              Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R)) m2 at hm2
+          fperm hm2
         clear hm2
         have hvl2 : vs2.values.length = expectedArrLen h1 .values :=
           hl2 .values (ArrayFieldTag.mem_all _)
@@ -628,7 +620,7 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
                         ArrSet h1 (ArrayFieldTag.all.filter (· ≠ .values)) vs2 ⋆
                         Pad ⋆ region work_ptr (alignPad work_ptr) ⋆ R))) m_x :=
                     sep_mono2 hhdr_split (fun _ hv => sep_mono hval_b hv) m_x hm_x
-                  framecalc using hm'
+                  fperm hm'
                 refine hconv _ ?_
                 dsimp only [hp, h_mv]
                 framecalc
@@ -636,7 +628,7 @@ public theorem solve_bytes_l30_dual_wp {Γ : Env}
               dsimp only [hp] at hm_chk
               have hm_reg : (bytes cnf_ptr cnfBytes ⋆ region work_ptr wlen ⋆ R) m_chk :=
                 restore_work_region_from_vals hwlen hfit_w hmd0 hm61 hc1 hb1 hl2 hreg
-                  (by framecalc using hm_chk)
+                  (by fperm hm_chk)
               refine wp_join_state (fun rv : BitVec 64 => (rv, ()))
                 (fun rv m'' => m'' = m_chk ∧ (rv = 0#64 ∨ (rv = 10#64 ∧ rchk = 1#64))) ?_ ?_
               · intro _ rv m'' ⟨hm'', hrv⟩

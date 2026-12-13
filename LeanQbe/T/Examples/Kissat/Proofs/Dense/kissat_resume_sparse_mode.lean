@@ -75,18 +75,13 @@ private theorem rsm_flush_elim_call
           resumeSparseArrs { vs with arena := ar' } ⋆ R) m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (Expr.call (as := [i64]) (bs := []) "kissat_flush_elim_large_clauses"
       (Arg.var hp, ()) k) m := by
-  have hfilt : resumeSparseArrs.filter (· ∉ collectFlushElimArrs) =
-      [.level, .reason, .trail, .trail_pos, .watch_vec, .watch_stk, .phases, .q_prev,
-       .q_next, .q_stamp, .heap, .pos, .score, .frame_trail, .phases_target, .phases_best,
-       .wsort, .last_learned, .delayed, .scratch_buf, .glue_used] := by decide
   rw [ArrSet.carve (h := h) (as := resumeSparseArrs) (vs := vs)
-    collectFlushElimArrs flushElimArrs_sub_resume resumeSparseArrs_nodup (by decide), hfilt] at hm
+    collectFlushElimArrs flushElimArrs_sub_resume resumeSparseArrs_nodup (by decide)] at hm
   refine wp_call_of_spec _ _ (hFlushElim (hp, ()) m _ X ?_)
   dsimp only [flushElimLargeClausesSpec, vals, Arg.val]
   refine ⟨h, F_cur, vs, ArrSet h (resumeSparseArrs.filter (· ∉ collectFlushElimArrs)) vs ⋆ R,
     hb.max_vars_lt, hb.arena_cap_lt, hb.cur_vars_le, hb.arena_len_le,
-    arrLensOk_mono flushElimArrs_sub_resume hlen, hw.arena, hnd, hw.srch_ok, ?_, ?_⟩
-  · rw [hfilt]; fperm hm
+    arrLensOk_mono flushElimArrs_sub_resume hlen, hw.arena, hnd, hw.srch_ok, by fperm hm, ?_⟩
   · intro ag' nr' ni' ar' m' hlen_e' har' hnd' hrefs' hsrch' _ hm'
     let h' := ((h.set_arena_garbage ag').set_num_redundant nr').set_num_irred ni'
     let vs' : ArrVals := { vs with arena := ar' }
@@ -123,7 +118,7 @@ private theorem rsm_flush_elim_call
     refine hK ag' nr' ni' ar' m' hb' hlen' hw' hnd' hll' hfrok' ?_
     rw [ArrSet.carve (h := h') (as := resumeSparseArrs) (vs := vs')
       collectFlushElimArrs flushElimArrs_sub_resume resumeSparseArrs_nodup (by decide),
-      hfe_eq, hrest_eq, hfilt]
+      hfe_eq, hrest_eq]
     fperm hm'
 
 /-- Framed WP soundness proof for `kissat_resume_sparse_mode`. -/
@@ -198,7 +193,7 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
             ftactic =>
               refine rsm_flush_elim_call (h := h1)
                 (R := array64 (hp - 2304#64) ext ⋆ F hp h1 ⋆ R)
-                hFlushElim hb1 hlen1 hw1 hbin1 hnd0 hll0 hfrok0 rfl (sep_cast hm1 (by fperm)) ?_
+                hFlushElim hb1 hlen1 hw1 hbin1 hnd0 hll0 hfrok0 rfl (by fperm hm1) ?_
               intro agE nrE niE arE mE hbE hlenE hwE hndE hllE hfrokE hmE
               let hE := ((h1.set_arena_garbage agE).set_num_redundant nrE).set_num_irred niE
               let vsE : ArrVals := { vs1 with arena := arE }
@@ -210,8 +205,7 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
                 ftactic =>
                   refine rsn_watch_large_call (h := hE)
                     (R := array64 (hp - 2304#64) ext ⋆ F hp hE ⋆ R)
-                    hWatchLarge hbE hlenE hwE hbin1 hndE hllE hfrokE rfl
-                    (sep_cast hmE (by fperm)) ?_
+                    hWatchLarge hbE hlenE hwE hbin1 hndE hllE hfrokE rfl (by fperm hmE) ?_
                   intro oom2 wlen2 wu2 ar2 wvec2 wstk2 wsort2 m2 hb2 hlen2 hw2 hwat2 hnd2 hll2
                     hfrok2 hgu2 _ hm2
                   let h2 := ((hE.set_oom oom2).set_wlen wlen2).set_wusable wu2
@@ -226,8 +220,7 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
                     · ftactic =>
                         exact hQ 0#64 h2 ext vs2 _ hm6g0 (hExtRefl ext) hfr02 hb2 hlen2
                           ⟨F_cur0, hw2⟩ (fun _ _ => hwat2) hnd2 hll2 hfrok2 rfl (Nat.le_refl _)
-                          (Or.inl rfl) (fun hc => by cases hc) hgu2
-                          (sep_cast hm2 (by fperm))
+                          (Or.inl rfl) (fun hc => by cases hc) hgu2 (by fperm hm2)
                     · ftactic =>
                         let h2p := h2.set_propagated 0#64
                         have hb2p : DenseHdrBounds h2p :=
@@ -298,7 +291,7 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
                                     · ftactic =>
                                         refine rsn_flush_trail_call (h := h3) (R := F hp h3 ⋆ R)
                                           hFlush hm6g3 hb3 hm6c3 hlen3 hw3 hwat3 hnd3 hll3 hfrok3
-                                          hdm3 (sep_cast hm3 (by fperm)) ?_
+                                          hdm3 (by fperm hm3) ?_
                                         intro fr h4 ext4 vs4 m4 hm6g4 hm6s4 hfr4 hb4 hlen4 hw4 hwat4
                                           hnd4 hll4 hfrok4 hdm4 hfl4 hfr_cases h20 hgu4 hm4
                                         have hfr04 := hHFr.trans hfr03 (hHFr.of_dense hfr4)
@@ -312,17 +305,16 @@ public theorem kissat_resume_sparse_mode_wp_framed (Γ : Env) (trackTrail : Bool
                                               exact hQ 20#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4
                                                 hlen4 hw4 (fun hne => absurd rfl hne) hnd4 hll4
                                                 hfrok4 hdm4 hfl04 (Or.inr (Or.inr rfl))
-                                                (fun _ => h20 (by assumption)) hgu04
-                                                (sep_cast hm4 (by fperm))
+                                                (fun _ => h20 (by assumption)) hgu04 (by fperm hm4)
                                           · ftactic =>
                                               exact hQ 0#64 h4 ext4 vs4 _ hm6g4 hm6r04 hfr04 hb4
                                                 hlen4 hw4 (fun _ _ => hwat4) hnd4 hll4 hfrok4 hdm4
                                                 hfl04 (Or.inl rfl) (fun hc => by cases hc) hgu04
-                                                (sep_cast hm4 (by fperm))
+                                                (by fperm hm4)
                                           · ftactic =>
                                               exact ⟨h4, ext4, vs4, hm6g4, hm6r04, hfr04, hb4,
                                                 hlen4, hw4, hwat4, hnd4, hll4, hfrok4, hdm4, hfl04,
-                                                hgu04, sep_cast hm4 (by fperm)⟩
+                                                hgu04, by fperm hm4⟩
                                     · ftactic =>
                                         exact ⟨h3, ext3, vs3, hm6g3, hm6r3, hfr03, hb3, hlen3,
                                           ⟨F_cur0, hw3⟩, hwat3, hnd3, hll3, hfrok3, hdm3, hfl3,

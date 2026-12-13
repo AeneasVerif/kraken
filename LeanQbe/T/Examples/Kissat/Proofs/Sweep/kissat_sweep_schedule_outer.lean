@@ -140,27 +140,18 @@ public theorem kissat_sweep_schedule_outer_wp (Γ : Env) :
                   split
                   · rw [List.getElem?_set_ne (Ne.symm h2)]
                   · rfl
-                obtain ⟨trc', gu', hm_end, htrc', hgu'⟩ :
-                    ∃ trc' gu',
-                      (Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆
-                        array (t := i32) h.tarjan_reach trc' ⋆
-                        array (t := i32) h.glue_used gu' ⋆ R) _ ∧
-                      trc' = trc2 ∧ gu' = gu2 :=
-                  ⟨_, _, sep_cast (by assumption) (by ac_rfl),
-                    by dsimp only [trc2, first, swpGuFirst]; grind,
-                    by dsimp only [gu2, swpGuFirst]; grind⟩
-                rw [htrc', hgu'] at hm_end
-                exact hQ trc2 gu2 _ (by dsimp only [trc2]; simp [htrc1_len])
+                refine hQ trc2 gu2 _ (by dsimp only [trc2]; simp [htrc1_len])
                   (by dsimp only [gu2]; simp [hgu1_len]) hgu_other
-                  (by simp only [hv_lt, ↓reduceIte, htrc2_eq, hgu2_eq]; exact hsched)
-                  (schedHeap_eq_arrSet (vs := vs) ▸ hm_end))
+                  (by simp only [hv_lt, ↓reduceIte, htrc2_eq, hgu2_eq]; exact hsched) ?_
+                rw [← schedHeap_eq_arrSet (vs := vs)]; dsimp only [schedHeap]
+                dsimp only [trc2, gu2, first, swpGuFirst]
+                framecalc)
           (fun J hJ => by
             sym =>
               fsteps
               · ftactic =>
                   have heq : first = 0xFFFFFFFF#32 := by dsimp only [first, swpGuFirst]; grind
-                  refine hJ (vs.tarjan_reach, _) _
-                    ⟨by simp [heq], ?_, sep_cast (by assumption) (by ac_rfl)⟩
+                  refine hJ (vs.tarjan_reach, _) _ ⟨by simp [heq], ?_, by fperm⟩
                   simp only [heq, ↓reduceIte]; dsimp only [swpGuLast]; grind
               · ftactic =>
                   have hne : first ≠ 0xFFFFFFFF#32 := by dsimp only [first, swpGuFirst]; grind
@@ -173,8 +164,7 @@ public theorem kissat_sweep_schedule_outer_wp (Γ : Env) :
                   sym =>
                     fsteps
                     ftactic =>
-                      refine hJ (_, vs.glue_used) _
-                        ⟨?_, by simp [hne], sep_cast (by assumption) (by ac_rfl)⟩
+                      refine hJ (_, vs.glue_used) _ ⟨?_, by simp [hne], by fperm⟩
                       simp only [hne, ↓reduceIte]; dsimp only [first, swpGuFirst]; grind)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

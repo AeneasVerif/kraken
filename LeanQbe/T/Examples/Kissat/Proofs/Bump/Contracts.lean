@@ -158,13 +158,12 @@ public theorem bumpVariableC_le : bumpVariableC.toSpec.Le bumpVariableSpec := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hok, hm, _, hPost⟩
   dsimp [bumpVariableC] at hok hm hPost
   rw [bumpVarArrSet_eq] at hm
-  refine ⟨h, vs.heap, vs.pos, vs.score, R, hok, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.heap, vs.pos, vs.score, R, hok, by fperm hm, ?_⟩
   intro scinc' hp' ps' sc' m' hhp hps hsc hm'
   let h' := h.set_scinc scinc'
   let vs' := ((vs.set .heap hp').set .pos ps').set .score sc'
   refine hPost () h' vs' m' ⟨rfl, ⟨scinc', rfl⟩, hhp, hps, hsc⟩ ?_
-  rw [bumpVarArrSet_eq]
-  fperm hm'
+  rw [bumpVarArrSet_eq]; dsimp only [vs', ArrVals.set]; fperm hm'
 
 arr_contract_bundle! bumpVariableC for bumpVariableSpec
 
@@ -185,15 +184,15 @@ arr_contract_bundle! bumpVariableC for bumpVariableSpec
 
 public theorem moveToFrontC_le : moveToFrontC.toSpec.Le moveToFrontSpec := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hok, hm, _, hPost⟩
-  dsimp [moveToFrontC] at hok hm hPost
+  dsimp only [moveToFrontC, ArrContract.toSpec] at hok hm hPost
   rw [mtfArrSet_eq] at hm
-  refine ⟨h, vs.q_prev, vs.q_next, vs.q_stamp, vs.values, R, hok, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.q_prev, vs.q_next, vs.q_stamp, vs.values, R, hok, by fperm hm, ?_⟩
   intro qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs hm'
   let h' := queueHdrSet h qf' ql' qcs' qsi' qss'
   let vs' := ((vs.set .q_prev qp').set .q_next qn').set .q_stamp qs'
   refine hPost () h' vs' m' ⟨rfl, ⟨qf', ql', qcs', qsi', qss', rfl⟩, hqp, hqn, hqs, rfl⟩ ?_
-  rw [mtfArrSet_eq]
-  fperm hm'
+  rw [← ArrSet.congr_hdr (rfl : h.CfgEq h'), mtfArrSet_eq]
+  simp only [vs', h', arrset_simp, sep_assoc] at hm' ⊢; exact hm'
 
 arr_contract_bundle! moveToFrontC for moveToFrontSpec
 
@@ -211,15 +210,15 @@ arr_contract_bundle! moveToFrontC for moveToFrontSpec
 public theorem reassignQueueStampsC_le :
     reassignQueueStampsC.toSpec.Le reassignQueueStampsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hok, hm, _, hPost⟩
-  dsimp [reassignQueueStampsC] at hok hm hPost
+  dsimp only [reassignQueueStampsC, ArrContract.toSpec] at hok hm hPost
   rw [queueReassignArrSet_eq] at hm
-  refine ⟨h, vs.q_next, vs.q_stamp, R, hok, sep_cast hm (by fperm), ?_⟩
+  refine ⟨h, vs.q_next, vs.q_stamp, R, hok, by fperm hm, ?_⟩
   intro qcs' qss' qs' m' hqs hm'
   let h' := (h.set_q_cur_stamp qcs').set_q_search_stamp qss'
   let vs' := vs.set .q_stamp qs'
   refine hPost () h' vs' m' ⟨rfl, ⟨qcs', qss', rfl⟩, rfl, hqs⟩ ?_
-  rw [queueReassignArrSet_eq]
-  fperm hm'
+  rw [← ArrSet.congr_hdr (rfl : h.CfgEq h'), queueReassignArrSet_eq]
+  simp only [vs', h', arrset_simp, sep_assoc] at hm' ⊢; exact hm'
 
 arr_contract_bundle! reassignQueueStampsC for reassignQueueStampsSpec
 
@@ -241,12 +240,11 @@ public theorem sortBumpQueueC_le : sortBumpQueueC.toSpec.Le sortBumpQueueSpec :=
   dsimp [sortBumpQueueC] at hok hm hPost
   rw [sortBumpArrSet_eq] at hm
   refine ⟨h, vs.q_stamp, vs.work_stk1, vs.repr, vs.wsort, vs.scratch_buf, R,
-    hok, sep_cast hm (by fperm), ?_⟩
+    hok, by fperm hm, ?_⟩
   intro ana' rp' ws' sb' m' hpost hm'
   let vs' := (((vs.set .work_stk1 ana').set .repr rp').set .wsort ws').set .scratch_buf sb'
   refine hPost () h vs' m' ⟨rfl, rfl, rfl, hpost⟩ ?_
-  rw [sortBumpArrSet_eq]
-  fperm hm'
+  rw [sortBumpArrSet_eq]; dsimp only [vs', ArrVals.set]; fperm hm'
 
 arr_contract_bundle! sortBumpQueueC for sortBumpQueueSpec
 

@@ -22,6 +22,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_update
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_allow
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Widened `M6ArrContract` Definitions for `Kissat.Spec.Tiers` (`Proofs.Tiers.Contracts`)
@@ -62,11 +63,9 @@ private theorem addTicksHdr_cfg (h : FullHdr) (ticks : BitVec 64) :
 public theorem addTicksC_le : addTicksC.toSpec.Le addTicksSpec := by
   rintro ⟨hp, ticks, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [addTicksC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro m' hm'
-  refine hPost () (addTicksHdr h ticks) (addTicksExt h.switched h.probing h.stable ext ticks)
-    vs m' ⟨addTicksHdr_cfg h ticks, rfl, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun m' hm' => ?_⟩
+  exact hPost () (addTicksHdr h ticks) (addTicksExt h.switched h.probing h.stable ext ticks)
+    vs m' ⟨addTicksHdr_cfg h ticks, rfl, rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! addTicksC for addTicksSpec
 
@@ -83,12 +82,9 @@ m6_arr_contract_bundle0! addTicksC for addTicksSpec
 public theorem syncTierLimitsC_le : syncTierLimitsC.toSpec.Le syncTierLimitsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [syncTierLimitsC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro m' hm'
-  have hcfg : h.CfgEq (syncTierHdr h.switched h ext) := rfl
-  refine hPost () (syncTierHdr h.switched h ext) (m6Ensure h.switched ext) vs m'
-    ⟨hcfg, rfl, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun m' hm' => ?_⟩
+  exact hPost () (syncTierHdr h.switched h ext) (m6Ensure h.switched ext) vs m'
+    ⟨rfl, rfl, rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! syncTierLimitsC for syncTierLimitsSpec
 
@@ -108,12 +104,9 @@ public theorem computeTierLimitsModeC_le :
     computeTierLimitsModeC.toSpec.Le computeTierLimitsModeSpec := by
   rintro ⟨hp, st, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [computeTierLimitsModeC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro t1' t2' ext' m' hm6' hinit' hpres hm'
-  let h' := (h.set_tier1 t1').set_tier2 t2'
-  have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
-  exact sep_cast hm' (by simp only [h', sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun t1' t2' ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () ((h.set_tier1 t1').set_tier2 t2') ext' vs m'
+    ⟨rfl, hm6', hinit', hpres, t1', t2', rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! computeTierLimitsModeC for computeTierLimitsModeSpec
 
@@ -133,12 +126,9 @@ public theorem computeAndSetTierLimitsC_le :
     computeAndSetTierLimitsC.toSpec.Le computeAndSetTierLimitsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [computeAndSetTierLimitsC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro t1' t2' ext' m' hm6' hinit' hpres hm'
-  let h' := (h.set_tier1 t1').set_tier2 t2'
-  have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
-  exact sep_cast hm' (by simp only [h', sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun t1' t2' ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () ((h.set_tier1 t1').set_tier2 t2') ext' vs m'
+    ⟨rfl, hm6', hinit', hpres, t1', t2', rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! computeAndSetTierLimitsC for computeAndSetTierLimitsSpec
 
@@ -158,12 +148,9 @@ public theorem updateTierLimitsC_le :
     updateTierLimitsC.toSpec.Le updateTierLimitsSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [updateTierLimitsC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro t1' t2' ext' m' hm6' hinit' hpres hm'
-  let h' := (h.set_tier1 t1').set_tier2 t2'
-  have hcfg : h.CfgEq h' := rfl
-  refine hPost () h' ext' vs m' ⟨hcfg, hm6', hinit', hpres, t1', t2', rfl⟩ ?_
-  exact sep_cast hm' (by simp only [h', sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun t1' t2' ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () ((h.set_tier1 t1').set_tier2 t2') ext' vs m'
+    ⟨rfl, hm6', hinit', hpres, t1', t2', rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! updateTierLimitsC for updateTierLimitsSpec
 
@@ -182,10 +169,8 @@ m6_arr_contract_bundle0! updateTierLimitsC for updateTierLimitsSpec
 public theorem recordGlueUsedC_le : recordGlueUsedC.toSpec.Le recordGlueUsedSpec := by
   rintro ⟨hp, glue, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [recordGlueUsedC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro ext' m' hm6' hinit' hpres hm'
-  refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! recordGlueUsedC for recordGlueUsedSpec
 
@@ -204,11 +189,9 @@ m6_arr_contract_bundle0! recordGlueUsedC for recordGlueUsedSpec
 public theorem getTier1LimitC_le : getTier1LimitC.toSpec.Le getTier1LimitSpec := by
   rintro ⟨hp, vivify_mode, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [getTier1LimitC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro m' hm'
-  refine hPost (getTier1Val h.switched h.stable ext vivify_mode, ()) h (m6Ensure h.switched ext)
-    vs m' ⟨rfl, rfl, rfl, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun m' hm' => ?_⟩
+  exact hPost (getTier1Val h.switched h.stable ext vivify_mode, ()) h (m6Ensure h.switched ext)
+    vs m' ⟨rfl, rfl, rfl, rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! getTier1LimitC for getTier1LimitSpec
 
@@ -227,11 +210,9 @@ m6_arr_contract_bundle0! getTier1LimitC for getTier1LimitSpec
 public theorem getTier2LimitC_le : getTier2LimitC.toSpec.Le getTier2LimitSpec := by
   rintro ⟨hp, vivify_mode, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [getTier2LimitC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro m' hm'
-  refine hPost (getTier2Val h.switched ext vivify_mode, ()) h (m6Ensure h.switched ext)
-    vs m' ⟨rfl, rfl, rfl, rfl⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun m' hm' => ?_⟩
+  exact hPost (getTier2Val h.switched ext vivify_mode, ()) h (m6Ensure h.switched ext)
+    vs m' ⟨rfl, rfl, rfl, rfl⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! getTier2LimitC for getTier2LimitSpec
 
@@ -251,10 +232,8 @@ m6_arr_contract_bundle0! getTier2LimitC for getTier2LimitSpec
 public theorem delayingC_le : delayingC.toSpec.Le delayingSpec := by
   rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [delayingC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro r ext' m' hm6' hpres hm'
-  refine hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun r ext' m' hm6' hpres hm' => ?_⟩
+  exact hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! delayingC for delayingSpec
 
@@ -272,10 +251,8 @@ m6_arr_contract_bundle0! delayingC for delayingSpec
 public theorem bumpDelayC_le : bumpDelayC.toSpec.Le bumpDelaySpec := by
   rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [bumpDelayC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro ext' m' hm6' hpres hm'
-  refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun ext' m' hm6' hpres hm' => ?_⟩
+  exact hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! bumpDelayC for bumpDelaySpec
 
@@ -293,10 +270,8 @@ m6_arr_contract_bundle0! bumpDelayC for bumpDelaySpec
 public theorem reduceDelayC_le : reduceDelayC.toSpec.Le reduceDelaySpec := by
   rintro ⟨hp, id, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [reduceDelayC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro ext' m' hm6' hpres hm'
-  refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun ext' m' hm6' hpres hm' => ?_⟩
+  exact hPost () h ext' vs m' ⟨rfl, rfl, hm6', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! reduceDelayC for reduceDelaySpec
 
@@ -316,10 +291,8 @@ public theorem decisionRateInitC_le :
     decisionRateInitC.toSpec.Le decisionRateInitSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [decisionRateInitC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro ext' m' hm6' hinit' hpres hm'
-  refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! decisionRateInitC for decisionRateInitSpec
 
@@ -339,10 +312,8 @@ public theorem decisionRateUpdateC_le :
     decisionRateUpdateC.toSpec.Le decisionRateUpdateSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [decisionRateUpdateC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro ext' m' hm6' hinit' hpres hm'
-  refine hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost () h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! decisionRateUpdateC for decisionRateUpdateSpec
 
@@ -362,10 +333,8 @@ public theorem decisionRateAllowC_le :
     decisionRateAllowC.toSpec.Le decisionRateAllowSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, ext, vs, R, hm6, hm, _, hPost⟩
   dsimp [decisionRateAllowC] at hm hPost
-  refine ⟨h, ext, R, hm6, sep_cast hm (by simp only [sep_emp]), ?_⟩
-  intro r ext' m' hm6' hinit' hpres hm'
-  refine hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ ?_
-  exact sep_cast hm' (by simp only [sep_emp])
+  refine ⟨h, ext, R, hm6, by fperm hm, fun r ext' m' hm6' hinit' hpres hm' => ?_⟩
+  exact hPost (r, ()) h ext' vs m' ⟨rfl, rfl, hm6', hinit', hpres⟩ (by fperm hm')
 
 m6_arr_contract_bundle0! decisionRateAllowC for decisionRateAllowSpec
 

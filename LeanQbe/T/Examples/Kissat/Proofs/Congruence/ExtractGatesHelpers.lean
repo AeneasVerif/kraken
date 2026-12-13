@@ -1190,7 +1190,7 @@ public theorem eg_call_extractAnd {Γ : Env}
   have hm_ea : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congExtractAndArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractAndArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractAnd] at hm
-    rw [ArrSet.congr_hdr hcfg]
+    rw [← ArrSet.congr_hdr hcfg]
     fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtAnd
   refine ⟨maxA, F_cur, h_cur, h.arena_len.toNat, vs.arena, vs, _,
@@ -1305,7 +1305,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
   have hm_hk : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congHasClauseKArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congHasClauseKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_hasClauseK] at hm
-    rw [ArrSet.congr_hdr hcfg]
+    rw [← ArrSet.congr_hdr hcfg]
     fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hTryXorIte
   dsimp only [congTryXorIteSpec]
@@ -1423,7 +1423,7 @@ public theorem eg_call_extractXorK {Γ : Env}
   have hm_xk : (Eq (h_cur.At hp) ⋆ ArrSet h_cur congExtractXorKArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractXorKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractXorK] at hm
-    rw [ArrSet.congr_hdr hcfg]
+    rw [← ArrSet.congr_hdr hcfg]
     fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtractXorK
   dsimp only [congExtractXorKSpec]
