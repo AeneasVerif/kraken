@@ -315,6 +315,97 @@ struct C {
 u32 C::get() { return x; }
 ") "does not match any declaration in class 'C'"
 
+/-! ## 3b. P1-1 & P1-2 `[dcl.fct]/5` & `[class.virtual]/8` Edge Cases -/
+
+-- P1-1: `u64 f(u64 x) override` overrides `virtual u64 f(const u64 x)` and mutates `x` in body;
+-- `u64 g(const u64 x) override` overrides `virtual u64 g(u64 x)`; scalar `const u64` return OK.
+#guard (compileCpp0ToC0 "
+struct Val { u64 raw; Val(u64 r) : raw(r) {} };
+class Base {
+public:
+  virtual ~Base() {}
+  virtual u64 f(const u64 x) const = 0;
+  virtual u64 g(u64 x) const = 0;
+  virtual const u64 h() const = 0;
+  virtual const Val k() const = 0;
+};
+class Sub : public Base {
+public:
+  u64 f(u64 x) const override { x = x + 1ULL; return x; }
+  u64 g(const u64 x) const override { return x + 2ULL; }
+  u64 h() const override { return 3ULL; }
+  const struct Val k() const override { return Val(4ULL); }
+};
+extern \"C\" u64 test_p1_virt(void) {
+  Sub s;
+  const Base * b = &s;
+  return b->f(10ULL) + b->g(20ULL) + b->h() + b->k().raw;
+}
+").isOk
+
+-- P1-2: Out-of-line definition's own top-level `const` on param is preserved in body!
+#guard (compileCpp0ToC0 "
+struct C {
+  u64 inc(const u64 x) const;
+};
+u64 C::inc(u64 x) const { x = x + 1ULL; return x; }
+").isOk
+
+#guard errHas (compileCpp0ToC0 "
+struct C {
+  u64 inc(u64 x) const;
+};
+u64 C::inc(const u64 x) const { x = x + 1ULL; return x; }
+") "cannot modify const variable 'x'"
+
+-- P1-2: Override definition's own top-level `const` on param is preserved in body!
+#guard errHas (compileCpp0ToC0 "
+class Base {
+public:
+  virtual ~Base() {}
+  virtual u64 f(u64 x) const = 0;
+};
+class Sub : public Base {
+public:
+  u64 f(const u64 x) const override { x = x + 1ULL; return x; }
+};
+") "cannot modify const variable 'x'"
+
+-- P1-2: By-value class return `const` mismatch rejected (`[class.virtual]/8`)!
+#guard errHas (compileCpp0ToC0 "
+struct Val { u64 raw; Val(u64 r) : raw(r) {} };
+struct C {
+  const Val make() const;
+};
+Val C::make() const { return Val(1ULL); }
+") "return type does not match declaration"
+
+#guard errHas (compileCpp0ToC0 "
+struct Val { u64 raw; Val(u64 r) : raw(r) {} };
+class Base {
+public:
+  virtual ~Base() {}
+  virtual const Val make() const = 0;
+};
+class Sub : public Base {
+public:
+  Val make() const override { return Val(1ULL); }
+};
+") "return type incompatible"
+
+#guard errHas (compileCpp0ToC0 "
+struct Val { u64 raw; Val(u64 r) : raw(r) {} };
+class Base {
+public:
+  virtual ~Base() {}
+  virtual Val make() const = 0;
+};
+class Sub : public Base {
+public:
+  const Val make() const override { return Val(1ULL); }
+};
+") "return type incompatible"
+
 /-! ## 4. Strict `<= std3` Axiom Audit -/
 
 #assert_std3 LeanQbeTest.T.Cpp0HierarchyCanonTest.hier_canon_mod_fns_wf

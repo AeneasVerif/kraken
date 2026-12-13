@@ -62,6 +62,22 @@ public structure HierarchyPlan : Type where
 public def qualTypeCanonEq (sym : SymbolTable) (ignoreTopConst : Bool) (a b : QualType) : Bool :=
   (ignoreTopConst || a.isConst == b.isConst) && canonTypeEq sym a.ty b.ty
 
+/-- True iff top-level `const` on a return type `qt` is semantically significant (class/struct/
+union/aggregate/template value types, as opposed to non-class scalar/pointer/enum prvalues). -/
+private def retTopConstMatters (sym : SymbolTable) (qt : QualType) : Bool :=
+  match qt.ty with
+  | .structTag _ _ | .unionTag _ _ | .anonAggregate _ _
+  | .optional _ | .expected _ _ | .span _ | .tuple _
+  | .uniquePtr _ | .boringArray _ | .inplaceVector _ _ => true
+  | .named [nm] false => sym.classes.contains nm
+  | _ => false
+
+/-- Canonical return-type equality (`[class.virtual]/8`): uses `canonTypeEq`, checks reference
+kind, and preserves top-level `const` equality on by-value class/aggregate return types. -/
+public def retTypeCanonEq (sym : SymbolTable) (a b : QualType) : Bool :=
+  canonTypeEq sym a.ty b.ty && a.isRef == b.isRef &&
+    (!retTopConstMatters sym a || a.isConst == b.isConst)
+
 /-- Equality on parameter lists via `canonTypeEq`, optionally stripping top-level value `const`. -/
 public def paramTypesEqCore (ignoreTopConst : Bool) (a b : List ParamDecl)
     (sym : SymbolTable := {}) : Bool :=
@@ -133,11 +149,12 @@ public def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
           throw s!"pure virtual method '{clsCanon}::{fd.name}' ('= 0') cannot be defined"
         if orig.body.isSome && fd.body.isSome then
           throw s!"duplicate definition of method '{clsCanon}::{fd.name}'"
-        if !canonTypeEq sym orig.retTy.ty fd.retTy.ty || orig.retTy.isRef != fd.retTy.isRef then
+        if !retTypeCanonEq sym orig.retTy fd.retTy then
           throw (s!"out-of-line method '{clsCanon}::{fd.name}' return type " ++
             "does not match declaration")
         let mergedParams := (orig.params.zip fd.params).map fun (op, fp) => {
           op with
+          ty := { op.ty with isConst := fp.ty.isConst }
           name := fp.name.orElse (fun () => op.name)
           defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
         }
@@ -166,6 +183,7 @@ public def mergeOutOfLineIntoClasses (sym : SymbolTable) (unit : CppUnit)
         throw s!"duplicate definition of constructor '{clsCanon}::{clsCanon}'"
       let mergedParams := (orig.params.zip ctor.params).map fun (op, fp) => {
         op with
+        ty := { op.ty with isConst := fp.ty.isConst }
         name := fp.name.orElse (fun () => op.name)
         defaultVal := op.defaultVal.orElse (fun () => fp.defaultVal)
       }
@@ -219,7 +237,7 @@ private def classNameOfTypeH? (sym : SymbolTable) : CppType → Option String
 overriding `Base*` / `Base&` at 0-byte pointer offset). -/
 private def checkOverrideReturnCompat (sym : SymbolTable) (clsName methName : String)
     (subRet baseRet : QualType) : Except String Unit := do
-  if canonTypeEq sym subRet.ty baseRet.ty && subRet.isRef == baseRet.isRef then return ()
+  if retTypeCanonEq sym subRet baseRet then return ()
   match subRet.ty, baseRet.ty with
   | .ptr subIn, .ptr baseIn =>
     if subRet.isConst != baseRet.isConst then
@@ -248,7 +266,7 @@ private def computeSlotKey (sym : SymbolTable) (introMethods : List MethodDecl)
   else
     let baseKey := mangleFnName m.name (m.params.map (·.ty)) true false
     let hasConstTwin := virtSame.any fun other =>
-      other.isConst != m.isConst && paramTypesEqCore false other.params m.params sym
+      other.isConst != m.isConst && paramTypesEqCore true other.params m.params sym
     if hasConstTwin && m.isConst then s!"{baseKey}__c" else baseKey
 
 private def classDeclaresVirtual (cd : ClassDecl) : Bool :=
@@ -421,7 +439,7 @@ public def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
     for m in cd.methods do
       let matchIdx? := curSlots.findIdx? fun sl =>
         sl.methodName == m.name && sl.isConst == m.isConst &&
-          paramTypesEqCore false sl.params m.params sym
+          paramTypesEqCore true sl.params m.params sym
       match matchIdx? with
       | some idx =>
         let sl := curSlots[idx]!
@@ -436,11 +454,9 @@ public def buildClassHierarchies (unit0 : CppUnit) (sym0 : SymbolTable) :
           throw (s!"virtual method '{clsNm}::{m.name}' is declared without a body " ++
             "(add '{ ... }' or '= 0')")
         let canonRet :=
-          if canonTypeEq sym m.retTy.ty sl.retTy.ty && m.retTy.isRef == sl.retTy.isRef then
-            sl.retTy
-          else m.retTy
+          if retTypeCanonEq sym m.retTy sl.retTy then sl.retTy else m.retTy
         let canonParams := (sl.params.zip m.params).map fun (sp, mp) =>
-          { mp with ty := sp.ty }
+          { mp with ty := { sp.ty with isConst := mp.ty.isConst } }
         let m' := { m with isVirtual := true, retTy := canonRet, params := canonParams }
         curSlots := curSlots.set idx { sl with curImplClass := clsNm, curDecl := m' }
         updatedMethods := updatedMethods ++ [m']
