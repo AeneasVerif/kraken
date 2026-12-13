@@ -383,6 +383,9 @@ public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticSyntax
 public import LeanQbe.T.Logic.FrameCalcExt.LoopTacticTactics
 public import LeanQbe.T.Logic.FrameCalcExt.MonoPool
 public import LeanQbe.T.Logic.FrameCalcExt.OomFrame
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipeSyntax
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipeTactics
 public import LeanQbe.T.Logic.FrameCalcExt.StateLens
 public import LeanQbe.T.Logic.FrameCalcExt.StateLensCmdTactics
 public import LeanQbe.T.Logic.FrameCalcExt.StateLensLemmas

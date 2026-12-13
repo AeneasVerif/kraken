@@ -983,6 +983,24 @@ roots = []
 globs = ["LeanQbe.T.Logic.FrameCalcExt.SubExpr"]
 precompileLibrary = true
 
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSimpRecipeTactics"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SimpRecipeTactics"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSimpRecipeSyntax"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SimpRecipeSyntax"]
+precompileLibrary = true
+
+[[lean_lib]]
+name = "LeanQbeFrameCalcExtSimpRecipe"
+roots = []
+globs = ["LeanQbe.T.Logic.FrameCalcExt.SimpRecipe"]
+precompileLibrary = true
+
 # Aggregate convenience target for all FrameCalcExt split libraries (canonical
 # module ownership lives on the individual precompiled libraries above).
 [[lean_lib]]
@@ -999,6 +1017,9 @@ needs = [
   "LeanQbeFrameCalcExtSubExprTactics",
   "LeanQbeFrameCalcExtSubExprSyntax",
   "LeanQbeFrameCalcExtSubExpr",
+  "LeanQbeFrameCalcExtSimpRecipeTactics",
+  "LeanQbeFrameCalcExtSimpRecipeSyntax",
+  "LeanQbeFrameCalcExtSimpRecipe",
 ]
 defaultFacets = ["extraDep"]
 
