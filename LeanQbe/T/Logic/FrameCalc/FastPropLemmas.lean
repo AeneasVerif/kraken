@@ -379,6 +379,189 @@ theorem add_le_const (a b ha hb c : Nat) (h1 : a ≤ ha) (h2 : b ≤ hb)
     (hc : Nat.ble (ha + hb) c = true) : a + b ≤ c :=
   Nat.le_trans (Nat.add_le_add h1 h2) (Nat.le_of_ble_eq_true hc)
 
+theorem offset_le_of_eq (a b s1 s2 c1 c2 : Nat) (h1 : a = s1 + c1) (h2 : b = s2 + c2)
+    (h : a = b) : s1 + c1 ≤ s2 + c2 := by
+  subst h1; subst h2; exact Nat.le_of_eq h
+
+theorem offset_le_of_eq_symm (a b s1 s2 c1 c2 : Nat) (h1 : a = s1 + c1) (h2 : b = s2 + c2)
+    (h : b = a) : s1 + c1 ≤ s2 + c2 := by
+  subst h1; subst h2; exact Nat.le_of_eq h.symm
+
+theorem zero_offset_le (s : Nat) : 0 + 0 ≤ s + 0 := Nat.zero_le _
+
+theorem add_right_le_offset (u v : Nat) : u + 0 ≤ (u + v) + 0 := by
+  rw [Nat.add_zero, Nat.add_zero]; exact Nat.le_add_right u v
+
+theorem add_left_le_offset (u v : Nat) : v + 0 ≤ (u + v) + 0 := by
+  rw [Nat.add_zero, Nat.add_zero]; exact Nat.le_add_left v u
+
+theorem add_left_offset_le (u x y c1 c2 : Nat) (h : x + c1 ≤ y + c2) :
+    (u + x) + c1 ≤ (u + y) + c2 := by
+  rw [Nat.add_assoc, Nat.add_assoc]; exact Nat.add_le_add_left h u
+
+theorem add_right_offset_le (v x y c1 c2 : Nat) (h : x + c1 ≤ y + c2) :
+    (x + v) + c1 ≤ (y + v) + c2 := by
+  rw [Nat.add_right_comm x v c1, Nat.add_right_comm y v c2]; exact Nat.add_le_add_right h v
+
+theorem add_left_comm_offset_le (u x y c1 c2 : Nat) (h : x + c1 ≤ y + c2) :
+    (x + u) + c1 ≤ (u + y) + c2 := by
+  rw [Nat.add_comm x u]; exact add_left_offset_le u x y c1 c2 h
+
+theorem add_right_comm_offset_le (u x y c1 c2 : Nat) (h : x + c1 ≤ y + c2) :
+    (u + x) + c1 ≤ (y + u) + c2 := by
+  rw [Nat.add_comm y u]; exact add_left_offset_le u x y c1 c2 h
+
+theorem add_left_zero_offset_le (u y c1 c2 : Nat) (h : 0 + c1 ≤ y + c2) :
+    u + c1 ≤ (u + y) + c2 := by
+  rw [Nat.zero_add] at h
+  rw [Nat.add_assoc]; exact Nat.add_le_add_left h u
+
+theorem add_right_zero_offset_le (u y c1 c2 : Nat) (h : 0 + c1 ≤ y + c2) :
+    u + c1 ≤ (y + u) + c2 := by
+  rw [Nat.add_comm y u]; exact add_left_zero_offset_le u y c1 c2 h
+
+theorem mod_offset_le (u m s off : Nat) (hu : u = s + off) : (u % m) + 0 ≤ s + off := by
+  rw [Nat.add_zero, ← hu]; exact Nat.mod_le u m
+
+theorem nat_mod_eq_of_lt (a m : Nat) (h : a < m) : a % m = a :=
+  Nat.mod_eq_of_lt h
+
+theorem bv_ofNat_toNat_lit (w n c : Nat) (h : n % 2 ^ w = c) :
+    (BitVec.ofNat w n).toNat = c := by
+  rw [BitVec.toNat_ofNat, h]
+
+theorem bv_ofNat_toNat_of_lt (w k : Nat) (h : k < 2 ^ w) :
+    (BitVec.ofNat w k).toNat = k := by
+  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+theorem bv_ofNat_toNat_offset_le (w u s off : Nat) (hu : u = s + off) :
+    (BitVec.ofNat w u).toNat + 0 ≤ s + off := by
+  rw [Nat.add_zero, BitVec.toNat_ofNat, ← hu]; exact Nat.mod_le u (2 ^ w)
+
+theorem bv_add_toNat_of_lt (w : Nat) (a b : BitVec w) (h : a.toNat + b.toNat < 2 ^ w) :
+    (a + b).toNat = a.toNat + b.toNat := by
+  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+
+theorem bv_add_toNat_offset_le (w : Nat) (a b : BitVec w) (s off : Nat)
+    (h : a.toNat + b.toNat = s + off) : (a + b).toNat + 0 ≤ s + off := by
+  rw [Nat.add_zero, BitVec.toNat_add, ← h]; exact Nat.mod_le _ _
+
+theorem bv_mul_const_toNat_of_lt (w m : Nat) (x : BitVec w)
+    (hm : Nat.ble (m + 1) (2 ^ w) = true) (h : m * x.toNat < 2 ^ w) :
+    (x * BitVec.ofNat w m).toNat = m * x.toNat := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.le_of_ble_eq_true hm), Nat.mul_comm, Nat.mod_eq_of_lt h]
+
+theorem bv_const_mul_toNat_of_lt (w m : Nat) (x : BitVec w)
+    (hm : Nat.ble (m + 1) (2 ^ w) = true) (h : m * x.toNat < 2 ^ w) :
+    (BitVec.ofNat w m * x).toNat = m * x.toNat := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.le_of_ble_eq_true hm), Nat.mod_eq_of_lt h]
+
+theorem bv_mul_const_div_offset_le (w m : Nat) (x : BitVec w) (s off : Nat)
+    (hm0 : Nat.ble 1 m = true) (hm : Nat.ble (m + 1) (2 ^ w) = true)
+    (hx : x.toNat = s + off) :
+    (x * BitVec.ofNat w m).toNat / m + 0 ≤ s + off := by
+  rw [Nat.add_zero, ← hx, BitVec.toNat_mul, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.le_of_ble_eq_true hm)]
+  have h1 : (x.toNat * m) % 2 ^ w / m ≤ (x.toNat * m) / m :=
+    Nat.div_le_div_right (Nat.mod_le _ _)
+  rwa [Nat.mul_div_cancel _ (Nat.le_of_ble_eq_true hm0)] at h1
+
+theorem bv_const_mul_div_offset_le (w m : Nat) (x : BitVec w) (s off : Nat)
+    (hm0 : Nat.ble 1 m = true) (hm : Nat.ble (m + 1) (2 ^ w) = true)
+    (hx : x.toNat = s + off) :
+    (BitVec.ofNat w m * x).toNat / m + 0 ≤ s + off := by
+  rw [BitVec.mul_comm]; exact bv_mul_const_div_offset_le w m x s off hm0 hm hx
+
+theorem bv_mul_pow2_toNat_mod (w m n : Nat) (x : BitVec w)
+    (hm : Nat.ble (m + 1) (2 ^ w) = true) (hmn : m % n = 0) (hdvd : 2 ^ w % n = 0) :
+    (x * BitVec.ofNat w m).toNat % n = 0 := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofNat,
+    Nat.mod_eq_of_lt (Nat.le_of_ble_eq_true hm),
+    Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hdvd),
+    Nat.mul_mod, hmn, Nat.mul_zero, Nat.zero_mod]
+
+theorem bv_const_mul_pow2_toNat_mod (w m n : Nat) (x : BitVec w)
+    (hm : Nat.ble (m + 1) (2 ^ w) = true) (hmn : m % n = 0) (hdvd : 2 ^ w % n = 0) :
+    (BitVec.ofNat w m * x).toNat % n = 0 := by
+  rw [BitVec.mul_comm]; exact bv_mul_pow2_toNat_mod w m n x hm hmn hdvd
+
+theorem bv_shl_nat_toNat_of_lt (w s p : Nat) (x : BitVec w) (hp : 2 ^ s = p)
+    (h : p * x.toNat < 2 ^ w) : (x <<< s).toNat = p * x.toNat := by
+  subst hp
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm, Nat.mod_eq_of_lt h]
+
+theorem bv_shl_nat_toNat_offset_le (w s p : Nat) (x : BitVec w) (t off : Nat)
+    (hp : 2 ^ s = p) (ht : p * x.toNat = t + off) : (x <<< s).toNat + 0 ≤ t + off := by
+  subst hp
+  rw [Nat.add_zero, ← ht, BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mul_comm]
+  exact Nat.mod_le _ _
+
+theorem bv_shl_pow2_toNat_mod (w s m : Nat) (x : BitVec w)
+    (hm : 2 ^ s % m = 0) (hdvd : 2 ^ w % m = 0) : (x <<< s).toNat % m = 0 := by
+  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq,
+    Nat.mod_mod_of_dvd _ (Nat.dvd_of_mod_eq_zero hdvd),
+    Nat.mul_mod, hm, Nat.mul_zero, Nat.zero_mod]
+
+theorem mul_div_cancel_left_nat (m x : Nat) (hm : Nat.ble 1 m = true) : (m * x) / m = x :=
+  Nat.mul_div_cancel_left x (Nat.le_of_ble_eq_true hm)
+
+theorem list_length_replicate.{u} (α : Type u) (n : Nat) (a : α) :
+    (List.replicate n a).length = n := List.length_replicate
+
+theorem list_length_ite_same.{u} (α : Type u) (p : Prop) [Decidable p] (xs ys : List α) (n : Nat)
+    (hx : xs.length = n) (hy : ys.length = n) : (if p then xs else ys).length = n := by
+  split <;> assumption
+
+theorem list_length_take_of_le.{u} (α : Type u) (n : Nat) (xs : List α) (h : n ≤ xs.length) :
+    (xs.take n).length = n := List.length_take_of_le h
+
+theorem list_length_take_drop_of_le.{u} (α : Type u) (off len : Nat) (xs : List α)
+    (h : off + len ≤ xs.length) : ((xs.drop off).take len).length = len := by
+  rw [List.length_take_of_le (by rw [List.length_drop]; omega)]
+
+theorem list_length_take_append_drop.{u} (α : Type u) (k : Nat) (xs ys : List α)
+    (hx : k ≤ xs.length) (hy : k ≤ ys.length) :
+    (xs.take k ++ ys.drop k).length = ys.length := by
+  rw [List.length_append, List.length_take_of_le hx, List.length_drop, Nat.add_sub_of_le hy]
+
+theorem list_length_drop_take_double.{u} (α : Type u) (n : Nat) (xs : List α)
+    (h : 2 * n ≤ xs.length) : ((xs.take (2 * n)).drop n).length = n := by
+  rw [List.length_drop, List.length_take_of_le h]; omega
+
+theorem list_length_take_le_n.{u} (α : Type u) (n : Nat) (xs : List α) (s off : Nat)
+    (hn : n = s + off) : (xs.take n).length + 0 ≤ s + off := by
+  rw [Nat.add_zero, ← hn]; exact List.length_take_le n xs
+
+theorem list_length_take_le_xs.{u} (α : Type u) (n : Nat) (xs : List α) (s off : Nat)
+    (hx : xs.length = s + off) : (xs.take n).length + 0 ≤ s + off := by
+  rw [Nat.add_zero, ← hx]; exact List.length_take_le' n xs
+
+theorem list_length_drop_sub_eq.{u} (α : Type u) (n : Nat) (xs : List α) (a b : Nat)
+    (hx : xs.length = a) (hn : n = b) : (xs.drop n).length = a - b := by
+  subst hx; subst hn; exact List.length_drop
+
+theorem list_length_drop_add_cancel.{u} (α : Type u) (n m : Nat) (xs : List α)
+    (h : xs.length = n + m) : (xs.drop n).length = m := by
+  rw [List.length_drop, h, Nat.add_sub_cancel_left]
+
+theorem list_length_drop_two_mul.{u} (α : Type u) (n : Nat) (xs : List α)
+    (h : xs.length = 2 * n) : (xs.drop n).length = n := by
+  rw [List.length_drop, h]; omega
+
+theorem offset_add_const_le_of_ub (u v hu hv : Nat) (h1 : u + 0 ≤ 0 + hu) (h2 : v + 0 ≤ 0 + hv)
+    (sum : Nat) (hsum : hu + hv = sum) : (u + v) + 0 ≤ 0 + sum := by
+  rw [Nat.add_zero, Nat.zero_add] at h1 h2 ⊢
+  rw [← hsum]
+  exact Nat.add_le_add h1 h2
+
+theorem le_mul_const_offset (m x : Nat) (hm : Nat.ble 1 m = true) : x + 0 ≤ m * x + 0 := by
+  rw [Nat.add_zero, Nat.add_zero]
+  exact Nat.le_mul_of_pos_left x (Nat.le_of_ble_eq_true hm)
+
+theorem le_of_le_eq (a b c : Nat) (h1 : a ≤ b) (h2 : c = b) : a ≤ c := h2.symm ▸ h1
+
 end FC.NatFast
 
 end

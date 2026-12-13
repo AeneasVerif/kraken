@@ -13,10 +13,9 @@ import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 import LeanQbe.T.Logic.FrameCalc.Std.SliceCarve
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
-public meta import Lean.Elab.Command
-public meta import Lean.Elab.Tactic
 public meta import Lean.Elab.Tactic.Grind.Basic
 public meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+public meta import LeanQbe.T.Logic.FrameCalcExt.StateLensCmdTactics
 
 /-!
 # `StateLens` Focus/Unfocus, Context Boxing, & `c0_state_lens!` Engine (`StateLensTactics`)
@@ -33,7 +32,7 @@ namespace LeanQbe.T.FC.Ext
 open Std Std.ExtHashMap LeanQbe.T
 
 meta section
-open Lean Elab Meta Tactic Command
+open Lean Elab Meta Tactic
 open Lean.Elab.Tactic.Grind (GrindTactic GrindTacticM)
 public def isWsProtectedName (n : Name) : Bool :=
   n == ``Ws.At || n == ``Ws.Rest || n == ``Ws.Sub || n == ``Ws.sepL
@@ -644,17 +643,20 @@ private def reduceStructProjsOnce (e : Lean.Expr) : MetaM Lean.Expr := do
         return (← withReducible (whnf a1)).cleanupAnnotations.headBeta
     return a
   return mkAppN fn args
-private def reduceSetLensSetExpr (e : Lean.Expr) : MetaM Lean.Expr := do
+private def reduceSetLensSetExpr (e : Lean.Expr) (preserveClassicSet : Bool := false) :
+    MetaM Lean.Expr := do
   let some e1 ← unfoldProjStep? e | return e
   if e1.getAppFn.isConstOf ``Ws.Store.set then return e
   let e2 := (← withReducible (whnf e1)).cleanupAnnotations.headBeta
   match ← reduceMatcher? e2 with
   | .reduced e3 => reduceStructProjsOnce e3.cleanupAnnotations.headBeta
   | _ =>
+    if preserveClassicSet then return e
     let res := if e2 != e && !e2.isAppOfArity ``SetLens.set 6 then e2 else e1
     reduceStructProjsOnce res
 private def unfocusInferSetLens (atoms : Array Lean.Expr) (restIdx : Nat)
-    (ι σ decInst L sl s₀ hidden : Lean.Expr) (tags : Array Lean.Expr) :
+    (ι σ decInst L sl s₀ hidden : Lean.Expr) (tags : Array Lean.Expr)
+    (preserveClassicSet : Bool := false) :
     MetaM (Lean.Expr × Lean.Expr × Array Nat × Array Lean.Expr × Lean.Expr) := do
   let mut used := Array.replicate atoms.size false |>.set! restIdx true
   let mut idxs := #[]; let mut vals := #[]; let mut atomEqs := #[]
@@ -662,7 +664,18 @@ private def unfocusInferSetLens (atoms : Array Lean.Expr) (restIdx : Nat)
     let some (idx, vVal, eqPf) ← findUnusedAtom atoms used (matchSliceAtomForTag sl t)
       | throwError "unfocus_slice: missing atom for `{t}`"
     used := used.set! idx true; idxs := idxs.push idx
-    vals := vals.push vVal; atomEqs := atomEqs.push eqPf
+    let vForSet ← if preserveClassicSet then
+        let vTy ← inferType vVal
+        let valTy ← optApp ``SetLens.Val #[ι, σ, sl, t]
+        if ← withNewMCtxDepth (withReducible (isDefEq vTy valTy)) then pure vVal
+        else mkExpectedTypeHint vVal valTy
+      else pure vVal
+    vals := vals.push vForSet
+    let eqCast? ← if vForSet == vVal then pure none
+      else
+        let predF ← optApp ``SetLens.pred #[ι, σ, sl, t]
+        pure (some (← mkCongrArg predF (← mkHintEq vVal vForSet)))
+    atomEqs := atomEqs.push (← FC.pGet (← FC.pTrans (some eqPf) eqCast?) atoms[idx]!)
   let mut sCur := s₀; let mut sClean := s₀
   let mut hAgr ← optApp ``Ws.AgreeOutside.refl #[ι, σ, decInst, L, hidden, s₀]
   for r in [:tags.size] do
@@ -674,7 +687,7 @@ private def unfocusInferSetLens (atoms : Array Lean.Expr) (restIdx : Nat)
         #[ι, σ, decInst, sl, hidden, s₀, sCur, t, hMem, v, hAgr]
       sCur ← optApp ``SetLens.set #[ι, σ, sl, sCur, t, v]
       let sCleanRaw ← optApp ``SetLens.set #[ι, σ, sl, sClean, t, v]
-      sClean ← reduceSetLensSetExpr sCleanRaw
+      sClean ← reduceSetLensSetExpr sCleanRaw preserveClassicSet
   let mut fullEqs := #[]
   for r in [:tags.size] do
     let (t, v) := (tags[r]!, vals[r]!)
@@ -684,7 +697,9 @@ private def unfocusInferSetLens (atoms : Array Lean.Expr) (restIdx : Nat)
     let eqRight ← (← FC.pSymm (← FC.pTrans hGet? hEqTail)).mapM fun hv => do
       mkCongrArg (← optApp ``SetLens.pred #[ι, σ, sl, t]) hv
     fullEqs := fullEqs.push (← FC.pGet (← FC.pTrans (some atomEqs[r]!) eqRight) atoms[idxs[r]!]!)
-  return (sCur, sClean, idxs, fullEqs, hAgr)
+  let sDisp := if sClean == sCur then sCur else sClean.replace fun e =>
+    if e.isAppOfArity ``id 2 then some e.appArg! else none
+  return (sCur, sDisp, idxs, fullEqs, hAgr)
 private def unfocusExplicitState (atoms : Array Lean.Expr) (restIdx : Nat)
     (ι σ decInst L s₀ hidden : Lean.Expr) (tags : Array Lean.Expr) (stx : Term) :
     TermElabM (Lean.Expr × Array Nat × Array Lean.Expr × Lean.Expr) := do
@@ -719,6 +734,121 @@ private def replaceHypHideOld (mvarId : MVarId) (oldFid : FVarId) (nm : Name)
     .syntheticOpaque dIntro.userName
   mIntro.assign mClean
   return (mClean.mvarId!, newFv)
+private def tryUnfocusSetLensDirect? (atoms : Array Lean.Expr) (restIdx : Nat)
+    (ι σ decInst _L sl s₀ tagsList : Lean.Expr) (tags : Array Lean.Expr)
+    (preserveClassicSet : Bool := false) :
+    MetaM (Option (Lean.Expr × Lean.Expr × Array Nat ×
+      Array Lean.Expr × Array Lean.Expr × Lean.Expr)) := do
+  unless tags.size ≥ 1 && tags.size ≤ 3 do return none
+  let mut used := Array.replicate atoms.size false |>.set! restIdx true
+  let mut idxs : Array Nat := #[]
+  let mut vals : Array Lean.Expr := #[]
+  let mut atomEqs : Array Lean.Expr := #[]
+  let mut changed : Array Bool := #[]
+  let mut tgtAtoms : Array Lean.Expr := #[]
+  for t in tags do
+    let some (idx, vVal, eqPf) ← findUnusedAtom atoms used (matchSliceAtomForTag sl t)
+      | return none
+    used := used.set! idx true
+    idxs := idxs.push idx
+    let vForSet ← if preserveClassicSet then
+        let vTy ← inferType vVal
+        let valTy ← optApp ``SetLens.Val #[ι, σ, sl, t]
+        if ← withNewMCtxDepth (withReducible (isDefEq vTy valTy)) then pure vVal
+        else mkExpectedTypeHint vVal valTy
+      else pure vVal
+    vals := vals.push vForSet
+    let curGet ← optApp ``SetLens.get #[ι, σ, sl, s₀, t]
+    let isSame ← withNewMCtxDepth (isDefEq curGet vVal)
+    changed := changed.push (!isSame)
+    if isSame then
+      let predRaw ← optApp ``SetLens.pred #[ι, σ, sl, t, curGet]
+      let eqTail? ← if vVal == curGet then pure none
+        else
+          let predF ← optApp ``SetLens.pred #[ι, σ, sl, t]
+          pure (some (← mkCongrArg predF (← mkHintEq vVal curGet)))
+      atomEqs := atomEqs.push (← FC.pGet (← FC.pTrans (some eqPf) eqTail?) atoms[idx]!)
+      tgtAtoms := tgtAtoms.push predRaw
+    else
+      let eqCast? ← if vForSet == vVal then pure none
+        else
+          let predF ← optApp ``SetLens.pred #[ι, σ, sl, t]
+          pure (some (← mkCongrArg predF (← mkHintEq vVal vForSet)))
+      atomEqs := atomEqs.push (← FC.pGet (← FC.pTrans (some eqPf) eqCast?) atoms[idx]!)
+      tgtAtoms := tgtAtoms.push (← optApp ``SetLens.pred #[ι, σ, sl, t, vForSet])
+  let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
+  let mkDisp (s : Lean.Expr) : MetaM Lean.Expr := reduceSetLensSetExpr s preserveClassicSet
+  let res? : Option (Lean.Expr × Lean.Expr × Lean.Expr) ← match tags.size with
+    | 1 =>
+      let (t0, v0, h0) := (tags[0]!, vals[0]!, memPfs[0]!)
+      if !changed[0]! then
+        let eqU ← optApp ``SetLens.unfocus1_same #[ι, σ, decInst, sl, s₀, t0, h0]
+        pure (some (s₀, s₀, eqU))
+      else
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s₀, t0, v0]
+        let eqU ← optApp ``SetLens.unfocus1_set #[ι, σ, decInst, sl, s₀, t0, h0, v0]
+        pure (some (sNew, ← mkDisp sNew, eqU))
+    | 2 =>
+      let (t0, t1) := (tags[0]!, tags[1]!)
+      let (v0, v1) := (vals[0]!, vals[1]!)
+      let (h0, h1, h01) := (memPfs[0]!, memPfs[1]!, nePfs[0]!)
+      match changed[0]!, changed[1]! with
+      | false, false =>
+        let eqU ← optApp ``SetLens.unfocus2_same #[ι, σ, decInst, sl, s₀, t0, t1, h0, h1, h01]
+        pure (some (s₀, s₀, eqU))
+      | false, true =>
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s₀, t1, v1]
+        let eqU ← optApp ``SetLens.unfocus2_set_right
+          #[ι, σ, decInst, sl, s₀, t0, t1, h0, h1, h01, v1]
+        pure (some (sNew, ← mkDisp sNew, eqU))
+      | true, false =>
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s₀, t0, v0]
+        let eqU ← optApp ``SetLens.unfocus2_set_left
+          #[ι, σ, decInst, sl, s₀, t0, t1, h0, h1, h01, v0]
+        pure (some (sNew, ← mkDisp sNew, eqU))
+      | true, true =>
+        let s1 ← optApp ``SetLens.set #[ι, σ, sl, s₀, t0, v0]
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s1, t1, v1]
+        let d1 ← mkDisp s1
+        let dNew ← mkDisp (← optApp ``SetLens.set #[ι, σ, sl, d1, t1, v1])
+        let eqU ← optApp ``SetLens.unfocus2_set
+          #[ι, σ, decInst, sl, s₀, t0, t1, h0, h1, h01, v0, v1]
+        pure (some (sNew, dNew, eqU))
+    | 3 =>
+      let (t0, t1, t2) := (tags[0]!, tags[1]!, tags[2]!)
+      let (v0, v1, v2) := (vals[0]!, vals[1]!, vals[2]!)
+      let (h0, h1, h2) := (memPfs[0]!, memPfs[1]!, memPfs[2]!)
+      let (h01, h02, h12) := (nePfs[0]!, nePfs[1]!, nePfs[2]!)
+      match changed[0]!, changed[1]!, changed[2]! with
+      | false, false, false =>
+        let eqU ← optApp ``SetLens.unfocus3_same
+          #[ι, σ, decInst, sl, s₀, t0, t1, t2, h0, h1, h2, h01, h02, h12]
+        pure (some (s₀, s₀, eqU))
+      | false, false, true =>
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s₀, t2, v2]
+        let eqU ← optApp ``SetLens.unfocus3_set_last
+          #[ι, σ, decInst, sl, s₀, t0, t1, t2, h0, h1, h2, h01, h02, h12, v2]
+        pure (some (sNew, ← mkDisp sNew, eqU))
+      | true, true, true =>
+        let s1 ← optApp ``SetLens.set #[ι, σ, sl, s₀, t0, v0]
+        let s2 ← optApp ``SetLens.set #[ι, σ, sl, s1, t1, v1]
+        let sNew ← optApp ``SetLens.set #[ι, σ, sl, s2, t2, v2]
+        let d1 ← mkDisp s1
+        let d2 ← mkDisp (← optApp ``SetLens.set #[ι, σ, sl, d1, t1, v1])
+        let dNew ← mkDisp (← optApp ``SetLens.set #[ι, σ, sl, d2, t2, v2])
+        let eqU ← optApp ``SetLens.unfocus3_set
+          #[ι, σ, decInst, sl, s₀, t0, t1, t2, h0, h1, h2, h01, h02, h12, v0, v1, v2]
+        pure (some (sNew, dNew, eqU))
+      | _, _, _ => pure none
+    | _ => pure none
+  let some (sNew, sDisplay0, eqUnf0) := res? | return none
+  -- If `reduceSetLensSetExpr` reduced to a struct update (for `on <Struct>` lenses), strip any
+  -- `id` type-hint wrappers from `sDisplay0`; otherwise preserve `sNew` with its `sl.Val t` hint
+  -- so classic `*_set_*` simp lemmas (e.g. `DivModNb2.submulWinWs_set_qWin`) match at reducible
+  -- transparency!
+  let sDisplay := if sDisplay0 == sNew then sNew else sDisplay0.replace fun e =>
+    if e.isAppOfArity ``id 2 then some e.appArg! else none
+  return some (sNew, sDisplay, idxs, atomEqs, tgtAtoms, eqUnf0)
 private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
     (hIdent? : Option Ident) (declOv? : Option LocalDecl := none)
     (hideOld : Bool := false) :
@@ -743,15 +873,28 @@ private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
   let some tags ← evalListExpr? hidden | throwError "unfocus_slice: bad hidden tag list"
   if tags.isEmpty then throwError "unfocus_slice: expected at least 1 hidden tag"
   let sl? := if L.isAppOfArity ``SetLens.toStateLens 3 then some (L.getArg! 2) else none
-  let (sNew, sDisplay, matchedIdxs, srcAtomEqs, hAgree) ← match sl?, sNewStx? with
-    | some sl, none => unfocusInferSetLens atoms restIdx ι σ dec L sl s₀ hidden tags
-    | _, some stx => do
-      let (sn, mi, se, ha) ← unfocusExplicitState atoms restIdx ι σ dec L s₀ hidden tags stx
-      pure (sn, sn, mi, se, ha)
-    | none, none => throwError "unfocus_slice: pass `(s' := ...)` for non-`SetLens` ws"
-  let tagsList ← optApp ``StateLens.tags #[ι, σ, L]
-  let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
-  let eqUnf0 ← mkUnfocusEqAny ι σ dec L s₀ sNew hidden tagsList tags memPfs nePfs hAgree
+  let tagsList ← match sl? with
+    | some sl => optApp ``SetLens.tags #[ι, σ, sl]
+    | none => optApp ``StateLens.tags #[ι, σ, L]
+  let preserveClassicSet := !hideOld
+  let direct? ← match sl?, sNewStx? with
+    | some sl, none =>
+      tryUnfocusSetLensDirect? atoms restIdx ι σ dec L sl s₀ tagsList tags preserveClassicSet
+    | _, _ => pure none
+  let (sNew, sDisplay, matchedIdxs, srcAtomEqs, frontTgtPrefix, eqUnf0) ← match direct? with
+    | some r => pure r
+    | none =>
+      let (sNew, sDisplay, matchedIdxs, srcAtomEqs, hAgree) ← match sl?, sNewStx? with
+        | some sl, none =>
+          unfocusInferSetLens atoms restIdx ι σ dec L sl s₀ hidden tags preserveClassicSet
+        | _, some stx => do
+          let (sn, mi, se, ha) ← unfocusExplicitState atoms restIdx ι σ dec L s₀ hidden tags stx
+          pure (sn, sn, mi, se, ha)
+        | none, none => throwError "unfocus_slice: pass `(s' := ...)` for non-`SetLens` ws"
+      let (memPfs, nePfs) ← tagMemNeProofs tagsList tags
+      let eqU ← mkUnfocusEqAny ι σ dec L s₀ sNew hidden tagsList tags memPfs nePfs hAgree
+      let pref ← tags.mapM fun t => optApp ``StateLens.atom #[ι, σ, L, t, sNew]
+      pure (sNew, sDisplay, matchedIdxs, srcAtomEqs, pref, eqU)
   let atAtomRaw ← optApp ``Ws.At #[ι, σ, L, sNew]
   let atAtom ← if sDisplay == sNew then pure atAtomRaw else optApp ``Ws.At #[ι, σ, L, sDisplay]
   let eqUnf ← if sDisplay == sNew then pure eqUnf0
@@ -765,7 +908,7 @@ private def runUnfocusSliceCore (mvarId : MVarId) (sNewStx? : Option Term)
     else FC.castHeap pf0 (← FC.pSymm (← sc.appendCanon frontAtoms otherAtoms)) mem
   let restEq ← if wsRest == atoms[restIdx]! then pure none
     else pure (some (← mkHintEq atoms[restIdx]! wsRest))
-  let frontTgt := (← tags.mapM fun t => optApp ``StateLens.atom #[ι, σ, L, t, sNew]).push wsRest
+  let frontTgt := frontTgtPrefix.push wsRest
   let hCA ← sc.atomsCongr frontAtoms frontTgt (srcAtomEqs.map some ++ #[restEq])
   let hFront ← FC.pTrans hCA (some eqUnf)
   let (finalPred, pfFinal) ← if otherAtoms.isEmpty then
@@ -1195,223 +1338,6 @@ public def wsAtTProcImpl : FC.TargetProc := fun inp => do
       catch _ => pure none
     if let some (rhsF, imp, k) := res? then return .split rhsF imp m!"StateLens expand {k}"
   return .noProgress
-/-! ### 4.5 `c0_state_lens!` Command Elaborator -/
-private structure ParsedLensField where
-  name : Name
-  valTySrc : String
-  predSrc : String
-  isConst : Bool := false
-private def renderTerm (stx : TSyntax `term) : CommandElabM String :=
-  return (← liftCoreM (Lean.PrettyPrinter.ppTerm stx)).pretty
-private def parseLensBinder (stx : TSyntax `c0LensBinder) :
-    CommandElabM (String × List String) := do
-  let (ids, ty, l, r) ← match stx with
-    | `(c0LensBinder| ($ids* : $ty)) => pure (ids, ty, "(", ")")
-    | `(c0LensBinder| {$ids* : $ty}) => pure (ids, ty, "{", "}")
-    | _ => throwErrorAt stx "c0_state_lens!: invalid binder"
-  let nms := ids.toList.map (·.getId.toString)
-  return (s!"{l}{" ".intercalate nms} : {← renderTerm ty}{r}", nms)
-private def inferStructFieldSpec (stTyStx : TSyntax `term) (fieldName : Name) (addrSrc : String) :
-    CommandElabM (String × String) := do
-  liftTermElabM do
-    let stExpr ← Term.elabTerm stTyStx none
-    Term.synthesizeSyntheticMVarsNoPostponing
-    let stExpr ← instantiateMVars stExpr
-    let fTy ← withLocalDeclD `s stExpr fun s => do
-      let proj ← Meta.mkProjection s fieldName
-      instantiateMVars (← inferType proj)
-    let T := "LeanQbe.T."
-    let cands : Array (MetaM Lean.Expr × String × String) := #[
-      (mkAppM ``List #[mkApp (mkConst ``BitVec) (mkNatLit 64)],
-        "List (BitVec 64)", s!"{T}array64 ({addrSrc})"),
-      (mkAppM ``List #[mkApp (mkConst ``BitVec) (mkNatLit 32)],
-        "List (BitVec 32)", s!"{T}array (t := {T}i32) ({addrSrc})"),
-      (mkAppM ``List #[mkApp (mkConst ``BitVec) (mkNatLit 16)],
-        "List (BitVec 16)", s!"{T}array (t := {T}i16) ({addrSrc})"),
-      (mkAppM ``List #[mkApp (mkConst ``BitVec) (mkNatLit 8)],
-        "List (BitVec 8)", s!"{T}array (t := {T}i8) ({addrSrc})"),
-      (mkAppM ``List #[mkConst ``UInt8],
-        "List UInt8", s!"{T}bytes ({addrSrc})"),
-      (pure (mkApp (mkConst ``BitVec) (mkNatLit 64)),
-        "BitVec 64", s!"{T}cell64 ({addrSrc})"),
-      (pure (mkApp (mkConst ``BitVec) (mkNatLit 32)),
-        "BitVec 32", s!"{T}cell (t := {T}i32) ({addrSrc})"),
-      (pure (mkApp (mkConst ``BitVec) (mkNatLit 16)),
-        "BitVec 16", s!"{T}cell (t := {T}i16) ({addrSrc})"),
-      (pure (mkApp (mkConst ``BitVec) (mkNatLit 8)),
-        "BitVec 8", s!"{T}cell (t := {T}i8) ({addrSrc})")
-    ]
-    for (mkTy, vtStr, predStr) in cands do
-      let candTy ← mkTy
-      if ← withNewMCtxDepth (withReducible (isDefEq fTy candTy)) then
-        return (vtStr, predStr)
-    throwError "c0_state_lens!: cannot auto-infer slice predicate for field \
-      `{fieldName} : {fTy}`; use explicit `slice (...) ...`"
-private def parseLensField (stTyStx? : Option (TSyntax `term)) (stx : TSyntax `c0LensField) :
-    CommandElabM ParsedLensField := do
-  match stx with
-  | `(c0LensField| $nm:ident at $a:term) =>
-    let some stTyStx := stTyStx?
-      | throwErrorAt stx "c0_state_lens!: shorthand `{nm} at ...` requires `on <StructType>`"
-    let aS ← renderTerm a
-    let (vt, p) ← inferStructFieldSpec stTyStx nm.getId aS
-    return ⟨nm.getId, vt, p, false⟩
-  | `(c0LensField| $nm:ident : $kindStx:c0LensKind) =>
-    let n := nm.getId
-    match kindStx with
-    | `(c0LensKind| $k:ident at $a:term) =>
-      let aS ← renderTerm a; let T := "LeanQbe.T."
-      let tbl := #[("u64", "List (BitVec 64)", s!"{T}array64 ({aS})"),
-        ("u32", "List (BitVec 32)", s!"{T}array (t := {T}i32) ({aS})"),
-        ("u16", "List (BitVec 16)", s!"{T}array (t := {T}i16) ({aS})"),
-        ("u8", "List (BitVec 8)", s!"{T}array (t := {T}i8) ({aS})"),
-        ("bytes", "List UInt8", s!"{T}bytes ({aS})"), ("cell64", "BitVec 64", s!"{T}cell64 ({aS})"),
-        ("cell32", "BitVec 32", s!"{T}cell (t := {T}i32) ({aS})"),
-        ("cell8", "BitVec 8", s!"{T}cell (t := {T}i8) ({aS})")]
-      let some (_, vt, p) := tbl.find? (·.1 == k.getId.toString)
-        | throwErrorAt k "c0_state_lens!: unknown slice kind `{k}`"
-      return ⟨n, vt, p, false⟩
-    | `(c0LensKind| slice ($vt) $p) => return ⟨n, ← renderTerm vt, ← renderTerm p, false⟩
-    | `(c0LensKind| const $p) =>
-      let pS ← renderTerm p
-      return ⟨n, "Unit", s!"fun (_ : Unit) => ({pS})", true⟩
-    | _ => throwErrorAt kindStx "c0_state_lens!: unsupported slice kind"
-  | _ => throwErrorAt stx "c0_state_lens!: invalid field"
-private def emitCmdStr (s : String) : CommandElabM Unit := do
-  match Parser.runParserCategory (← getEnv) `command s "<c0_state_lens!>" with
-  | .ok cmdStx => elabCommand cmdStx
-  | .error err => throwError "c0_state_lens!: generated code error: {err}\n{s}"
-private def mkSepChainStr : List String → String
-  | [] => "Std.ExtHashMap.emp"
-  | [x] => x
-  | x :: xs => s!"Std.ExtHashMap.sep ({x}) ({mkSepChainStr xs})"
-private def elabC0StateLensCore (wsIdent : Ident) (stTyStx? : Option (TSyntax `term))
-    (bStxs : Array (TSyntax `c0LensBinder))
-    (fieldStxs : Array (TSyntax `c0LensField)) (visMode : Option Bool) : CommandElabM Unit := do
-  let fl := (← fieldStxs.mapM (parseLensField stTyStx?)).toList
-  let parsedBs ← bStxs.mapM parseLensBinder
-  let joinS := fun (xs : List String) => if xs.isEmpty then "" else " " ++ " ".intercalate xs
-  let bStr := joinS (parsedBs.toList.map (·.1))
-  let bApp := joinS (parsedBs.toList.flatMap (·.2))
-  let isPub := visMode.getD (← getScope).isPublic
-  let (dMod, tMod) := if visMode == some false then ("private ", "private ")
-    else (if isPub then "@[expose] public " else "", if isPub then "public " else "")
-  let ws := wsIdent.getId.toString; let j := " | ".intercalate
-  let tagHdr := #[
-    s!"{dMod}inductive {ws}.Tag where | {j (fl.map (·.name.toString))} deriving DecidableEq, Repr",
-    s!"{dMod}def {ws}.Tag.all : List {ws}.Tag := [" ++
-      ", ".intercalate (fl.map ("." ++ ·.name.toString)) ++ "]",
-    s!"{tMod}theorem {ws}.Tag.all_nodup : {ws}.Tag.all.Nodup := by decide",
-    s!"{tMod}theorem {ws}.Tag.mem_all (t : {ws}.Tag) : t ∈ {ws}.Tag.all := by cases t <;> decide",
-    s!"@[reducible] {dMod}def {ws}.Val : {ws}.Tag → Type | " ++
-      j (fl.map fun f => s!".{f.name} => {f.valTySrc}")]
-  match stTyStx? with
-  | some stTyStx =>
-    let stTy ← renderTerm stTyStx
-    let isUnitSt ← liftTermElabM do
-      let e ← Term.elabTerm stTyStx none
-      withNewMCtxDepth (withReducible (isDefEq e (mkConst ``Unit)))
-    let getCases := j (fl.map fun f =>
-      if f.isConst then s!".{f.name} => ()" else s!".{f.name} => s.{f.name}")
-    let setCases := j (fl.map fun f =>
-      if f.isConst || isUnitSt then s!".{f.name}, _ => s"
-      else s!".{f.name}, v => \{ s with {f.name} := v }")
-    let sepRhs := mkSepChainStr (fl.map fun f =>
-      if f.isConst then s!"({f.predSrc}) ()" else s!"({f.predSrc}) s.{f.name}")
-    let body := tagHdr ++ #[
-      s!"@[reducible] {dMod}def {ws}.get (s : {stTy}) : (t : {ws}.Tag) → {ws}.Val t | {getCases}",
-      s!"@[reducible] {dMod}def {ws}.set (s : {stTy}) : (t : {ws}.Tag) → {ws}.Val t → {stTy} " ++
-        s!"| {setCases}",
-      s!"@[simp] {tMod}theorem {ws}.get_set_self (s : {stTy}) (t : {ws}.Tag) (v : {ws}.Val t) : " ++
-        s!"{ws}.get ({ws}.set s t v) t = v := by cases t <;> first | rfl | (cases v; rfl)",
-      s!"@[simp] {tMod}theorem {ws}.get_set_ne (s : {stTy}) \{t₁ t₂ : {ws}.Tag} " ++
-        s!"(h : t₂ ≠ t₁) (v : {ws}.Val t₁) : " ++
-        s!"{ws}.get ({ws}.set s t₁ v) t₂ = {ws}.get s t₂ := by " ++
-        "cases t₁ <;> cases t₂ <;> first | exact absurd rfl h | rfl",
-      s!"{dMod}def {ws}.pred{bStr} : (t : {ws}.Tag) → {ws}.Val t → Mem 64 → Prop | " ++
-        j (fl.map fun f => s!".{f.name}, v => ({f.predSrc}) v"),
-      s!"{dMod}def {ws}.lens{bStr} : LeanQbe.T.FC.Ext.SetLens {ws}.Tag {stTy} := " ++
-        s!"\{ tags := {ws}.Tag.all, nodup := {ws}.Tag.all_nodup, Val := {ws}.Val, " ++
-        s!"get := {ws}.get, set := {ws}.set, pred := {ws}.pred{bApp}, " ++
-        s!"get_set_self := {ws}.get_set_self, " ++
-        s!"get_set_ne := fun s _ _ v h => {ws}.get_set_ne s h v }",
-      s!"@[reducible] {dMod}def {ws}.At{bStr} (s : {stTy}) : Mem 64 → Prop := " ++
-        s!"LeanQbe.T.FC.Ext.Ws.At ({ws}.lens{bApp}).toStateLens s",
-      s!"{tMod}theorem {ws}.At_eq{bStr} (s : {stTy}) : {ws}.At{bApp} s = ({sepRhs}) := by " ++
-        s!"simp only [{ws}.At, LeanQbe.T.FC.Ext.Ws.At, {ws}.lens, " ++
-        s!"LeanQbe.T.FC.Ext.SetLens.toStateLens, {ws}.Tag.all, List.map, " ++
-        s!"LeanQbe.T.FC.Ext.Ws.sepL_cons, LeanQbe.T.FC.Ext.Ws.sepL_nil, " ++
-        s!"Std.ExtHashMap.sep_emp, {ws}.pred, {ws}.get]"]
-    let cmds := fl.foldl (init := body) fun acc f =>
-      let acc1 := acc.push
-        (s!"{tMod}theorem {ws}.pred_{f.name}{bStr} (v : {f.valTySrc}) : " ++
-          s!"({ws}.lens{bApp}).pred .{f.name} v = ({f.predSrc}) v := rfl")
-      if f.isConst || isUnitSt then acc1
-      else acc1.push
-        (s!"@[simp] {tMod}theorem {ws}.set_{f.name} (s : {stTy}) (v : {f.valTySrc}) : " ++
-          s!"{ws}.set s .{f.name} v = \{ s with {f.name} := v } := rfl")
-    cmds.forM emitCmdStr
-  | none =>
-    let mutFields := fl.filter (!·.isConst)
-    let ofParams := " ".intercalate (mutFields.map fun f => s!"({f.name} : {f.valTySrc})")
-    let ofBody := j (fl.map fun f =>
-      if f.isConst then s!".{f.name} => ()" else s!".{f.name} => {f.name}")
-    let ofApp := " ".intercalate (mutFields.map (·.name.toString))
-    let sepRhsS := mkSepChainStr (fl.map fun f =>
-      if f.isConst then s!"({f.predSrc}) ()" else s!"({f.predSrc}) (s.fn .{f.name})")
-    let sepRhsOf := mkSepChainStr (fl.map fun f =>
-      if f.isConst then s!"({f.predSrc}) ()" else s!"({f.predSrc}) {f.name}")
-    let base := tagHdr ++ #[
-      s!"{dMod}structure {ws} where fn : (t : {ws}.Tag) → {ws}.Val t",
-      s!"@[reducible] {dMod}def {ws}.get (s : {ws}) (t : {ws}.Tag) : {ws}.Val t := s.fn t",
-      s!"{dMod}def {ws}.set (s : {ws}) (t : {ws}.Tag) (v : {ws}.Val t) : {ws} :=" ++
-        " ⟨fun j => if h : j = t then h ▸ v else s.fn j⟩",
-      s!"{dMod}def {ws}.ofFn (f : (t : {ws}.Tag) → {ws}.Val t) : {ws} := ⟨f⟩",
-      s!"{dMod}def {ws}.ofFields" ++ (if ofParams.isEmpty then "" else " " ++ ofParams) ++
-        s!" : {ws} := ⟨fun | {ofBody}⟩",
-      s!"{tMod}theorem {ws}.ext \{s₁ s₂ : {ws}} (h : ∀ t, s₁.get t = s₂.get t) : s₁ = s₂ := by " ++
-        "cases s₁; cases s₂; congr; funext t; exact h t",
-      s!"@[simp] {tMod}theorem {ws}.get_set_self (s : {ws}) (t : {ws}.Tag) (v : {ws}.Val t) : " ++
-        s!"(s.set t v).get t = v := by simp [{ws}.get, {ws}.set]",
-      s!"@[simp] {tMod}theorem {ws}.get_set_ne (s : {ws}) \{t₁ t₂ : {ws}.Tag} " ++
-        s!"(h : t₂ ≠ t₁) (v : {ws}.Val t₁) : (s.set t₁ v).get t₂ = s.get t₂ := by " ++
-        s!"simp [{ws}.get, {ws}.set, h]",
-      s!"{dMod}def {ws}.pred{bStr} : (t : {ws}.Tag) → {ws}.Val t → Mem 64 → Prop | " ++
-        j (fl.map fun f => s!".{f.name}, v => ({f.predSrc}) v"),
-      s!"{dMod}def {ws}.lens{bStr} : LeanQbe.T.FC.Ext.SetLens {ws}.Tag {ws} := " ++
-        s!"\{ tags := {ws}.Tag.all, nodup := {ws}.Tag.all_nodup, Val := {ws}.Val, " ++
-        s!"get := {ws}.get, set := {ws}.set, pred := {ws}.pred{bApp}, " ++
-        s!"get_set_self := {ws}.get_set_self, " ++
-        s!"get_set_ne := fun s _ _ v h => {ws}.get_set_ne s h v }",
-      s!"@[reducible] {dMod}def {ws}.At{bStr} (s : {ws}) : Mem 64 → Prop := " ++
-        s!"LeanQbe.T.FC.Ext.Ws.At ({ws}.lens{bApp}).toStateLens s",
-      s!"{tMod}theorem {ws}.At_eq{bStr} (s : {ws}) : {ws}.At{bApp} s = ({sepRhsS}) := by " ++
-        s!"simp only [{ws}.At, LeanQbe.T.FC.Ext.Ws.At, {ws}.lens, " ++
-        s!"LeanQbe.T.FC.Ext.SetLens.toStateLens, {ws}.Tag.all, List.map, " ++
-        s!"LeanQbe.T.FC.Ext.Ws.sepL_cons, LeanQbe.T.FC.Ext.Ws.sepL_nil, " ++
-        s!"Std.ExtHashMap.sep_emp, {ws}.pred, {ws}.get]",
-      s!"{tMod}theorem {ws}.At_ofFields{bStr}" ++
-        (if ofParams.isEmpty then "" else " " ++ ofParams) ++
-        s!" : {ws}.At{bApp} ({ws}.ofFields" ++
-        (if ofApp.isEmpty then "" else " " ++ ofApp) ++ s!") = ({sepRhsOf}) := by " ++
-        s!"simp only [{ws}.At_eq, {ws}.ofFields]"]
-    let cmds := fl.foldl (init := base) fun acc f =>
-      let acc1 := acc.push
-        s!"@[reducible] {dMod}def {ws}.{f.name} (s : {ws}) : {f.valTySrc} := s.fn .{f.name}"
-        |>.push
-        (s!"{tMod}theorem {ws}.pred_{f.name}{bStr} (v : {f.valTySrc}) : " ++
-          s!"({ws}.lens{bApp}).pred .{f.name} v = ({f.predSrc}) v := rfl")
-      if f.isConst then acc1
-      else
-        acc1.push
-          (s!"@[simp] {tMod}theorem {ws}.ofFields_get_{f.name} {ofParams} : " ++
-            s!"({ws}.ofFields {ofApp}).get .{f.name} = {f.name} := rfl")
-    cmds.forM emitCmdStr
-public def elabC0StateLensImpl (wsIdent : Ident) (stTyStx? : Option (TSyntax `term))
-    (bStxs : Array (TSyntax `c0LensBinder))
-    (fieldStxs : Array (TSyntax `c0LensField)) (visMode : Option Bool) : CommandElabM Unit :=
-  elabC0StateLensCore wsIdent stTyStx? bStxs fieldStxs visMode
-
 /-! ### 4.6 Call-Boundary `slice_congr` / `ws_congr` & `fcall!` Pure-Goal Closer -/
 
 private def sliceLenNames : Array Name := #[
@@ -2167,10 +2093,102 @@ private def hasOpenedLens (openedWs : Array FC.StepWsFocusToken) (L : Lean.Expr)
     MetaM Bool :=
   openedWs.anyM fun tok => pure (tok.wsLens == L) <||> withNewMCtxDepth (isDefEq tok.wsLens L)
 
+private def resolveScanArg (bvarEnv : Array (Option Lean.Expr)) (a0 : Lean.Expr) :
+    Option Lean.Expr :=
+  let a := a0.consumeMData
+  let v :=
+    if a.isAppOfArity ``LeanQbe.T.Arg.var 3 || a.isAppOfArity ``LeanQbe.T.Arg.imm 3 then
+      a.appArg!.consumeMData
+    else a
+  let lookupBVar (idx : Nat) : Option Lean.Expr :=
+    if idx < bvarEnv.size then bvarEnv[bvarEnv.size - 1 - idx]! else none
+  match v with
+  | .bvar idx => lookupBVar idx
+  | .proj ``Prod 0 (.bvar idx) => lookupBVar idx
+  | _ =>
+    if v.isAppOfArity ``Prod.fst 3 then
+      match v.appArg!.consumeMData with
+      | .bvar idx => lookupBVar idx
+      | _ => if !v.hasLooseBVars then some v else none
+    else if !v.hasLooseBVars then some v else none
+
+private def scanLetAddrBase (bvarEnv : Array (Option Lean.Expr)) (op0 : Lean.Expr) :
+    Option Lean.Expr :=
+  let op := op0.consumeMData
+  let pair? : Option (Lean.Expr × Lean.Expr) :=
+    if op.isAppOfArity ``LeanQbe.T.Op.mk 5 then
+      let code := (op.getArg! 3).consumeMData
+      let args := (op.getArg! 4).consumeMData
+      if code.isAppOfArity ``LeanQbe.T.OpCode.add 1 then
+        if args.isAppOfArity ``Prod.mk 4 then
+          let a1 := args.getArg! 2
+          let rest := (args.getArg! 3).consumeMData
+          if rest.isAppOfArity ``Prod.mk 4 then some (a1, rest.getArg! 2) else none
+        else none
+      else none
+    else if op.isAppOfArity ``LeanQbe.T.op2 7 then
+      let code := (op.getArg! 4).consumeMData
+      if code.isAppOfArity ``LeanQbe.T.OpCode.add 1 then
+        some (op.getArg! 5, op.getArg! 6)
+      else none
+    else none
+  match pair? with
+  | some (a1, a2) =>
+    match resolveScanArg bvarEnv a1 with
+    | some e1 => some e1
+    | none => resolveScanArg bvarEnv a2
+  | none => none
+
+/-- Scan ahead along the straight-line continuation of a C0 `Expr` (stopping at branches, calls,
+jumps, returns, or groups) to collect upcoming memory access base addresses `(addr, isStore)`
+so `preStepWsFocusImpl` can focus 2–3 tags of `Ws.At` in a single `SetLens.focus2`/`focus3` step
+with zero intermediate `Ws.Rest` chains. -/
+private partial def scanStraightLineMemAddrs (e0 : Lean.Expr) (maxOps : Nat := 24) :
+    Array (Lean.Expr × Bool) :=
+  go e0 #[] #[] maxOps
+where
+  go (cur : Lean.Expr) (env : Array (Option Lean.Expr)) (acc : Array (Lean.Expr × Bool))
+      (fuel : Nat) : Array (Lean.Expr × Bool) :=
+    if fuel == 0 || acc.size ≥ 6 then acc else
+    let e := cur.consumeMData
+    if e.isAppOfArity ``LeanQbe.T.Expr.load 6 then
+      let acc' := match resolveScanArg env (e.getArg! 4) with
+        | some a => acc.push (a, false)
+        | none => acc
+      match (e.getArg! 5).consumeMData with
+      | .lam _ _ body _ => go body (env.push none) acc' (fuel - 1)
+      | _ => acc'
+    else if e.isAppOfArity ``LeanQbe.T.Expr.store 7 then
+      let acc' := match resolveScanArg env (e.getArg! 5) with
+        | some a => acc.push (a, true)
+        | none => acc
+      go (e.getArg! 6) env acc' (fuel - 1)
+    else if e.isAppOfArity ``LeanQbe.T.Expr.let_ 6 then
+      let base? := scanLetAddrBase env (e.getArg! 4)
+      match (e.getArg! 5).consumeMData with
+      | .lam _ _ body _ => go body (env.push base?) acc (fuel - 1)
+      | _ => acc
+    else if e.isAppOfArity ``LeanQbe.T.Expr.roAddr 5 ||
+        e.isAppOfArity ``LeanQbe.T.Expr.fnAddr 5 then
+      match (e.getArg! 4).consumeMData with
+      | .lam _ _ body _ => go body (env.push none) acc (fuel - 1)
+      | _ => acc
+    else acc
+
+private def isPureArithGoal (tgt0 : Lean.Expr) : Bool :=
+  let tgt := tgt0.consumeMData
+  let fn := tgt.getAppFn
+  match fn with
+  | .const nm _ =>
+    nm == ``LT.lt || nm == ``LE.le || nm == ``GT.gt || nm == ``GE.ge ||
+    nm == ``Nat.lt || nm == ``Nat.le
+  | _ => false
+
 /-- Pre-step hook for `fsteps` (`.load`/`.store`): if `addr` is not already owned by a top-level
 exposed atom in the active spatial hyp on `mem`, and uniquely targets a slot inside a `Ws.At`
-(or a `Ws.Rest` previously opened by `fsteps`), focuses that single slot in-place (hiding the
-old hyp via `.implDetail` to keep the Grind E-graph intact!). -/
+(or a `Ws.Rest` previously opened by `fsteps`), focuses that slot — plus up to 2 additional
+straight-line tags of the same `Ws.At` in a single batch `focus2`/`focus3` step — in-place
+(hiding the old hyp via `.implDetail` to keep the Grind E-graph intact!). -/
 public def preStepWsFocusImpl (g : Meta.Grind.Goal) (mem addr0 : Lean.Expr) (isStore : Bool)
     (openedWs : Array FC.StepWsFocusToken) :
     MetaM (Option (MVarId × Array FC.StepWsFocusToken)) := g.mvarId.withContext do
@@ -2201,11 +2219,13 @@ public def preStepWsFocusImpl (g : Meta.Grind.Goal) (mem addr0 : Lean.Expr) (isS
       withNewMCtxDepth (withReducible (isDefEq a b))
     let atoms ← splitSepTreeAtomsM dPred
     -- Score exposed non-Ws atoms first so we never focus when the target slice is already exposed.
+    let mut exposedAddrs : Array Lean.Expr := #[]
     let mut bestExposed? : Option (Nat × Nat) := none
     for a in atoms do
       if (← matchWsExpr? ``Ws.At 4 a).isSome || (← matchWsExpr? ``Ws.Rest 6 a).isSome then continue
       let some sAddr0 := extractTargetAddr? a | continue
       let sAddr ← expandLocalAddrOnce sAddr0
+      exposedAddrs := exposedAddrs.push sAddr
       if let some sc ← scoreAddrMatch eqCheck sAddr addr tgtPrefixes tgtConst? then
         bestExposed? := match bestExposed? with
           | none => some sc
@@ -2213,7 +2233,7 @@ public def preStepWsFocusImpl (g : Meta.Grind.Goal) (mem addr0 : Lean.Expr) (isS
     -- Now score every eligible hidden tag in `Ws.At` or already-opened `Ws.Rest`.
     let mut bestWsScore? : Option (Nat × Nat) := none
     let mut wsCands : Array (Bool × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr ×
-        Lean.Expr × Lean.Expr × Lean.Expr × Lean.Expr) := #[]
+        Lean.Expr × Lean.Expr × Lean.Expr × Array (Lean.Expr × Lean.Expr)) := #[]
     for a in atoms do
       let wsInfo? ←
         if let some wAt ← matchWsExpr? ``Ws.At 4 a then
@@ -2233,39 +2253,81 @@ public def preStepWsFocusImpl (g : Meta.Grind.Goal) (mem addr0 : Lean.Expr) (isS
       if isStore && !L.isAppOfArity ``SetLens.toStateLens 3 then continue
       let tagsE ← optApp ``StateLens.tags #[ι, σ, L]
       let some allTags ← evalListExpr? tagsE 64 | continue
+      let mut tagAddrs : Array (Lean.Expr × Lean.Expr) := #[]
       for t in allTags do
         if isRest && (← hid.anyM (withNewMCtxDepth <| isDefEq · t)) then continue
         let stA ← optApp ``StateLens.atom #[ι, σ, L, t, s]
         let (cleanA, _) ← normFocusedAtomExpr stA
         let some sAddr0 := extractTargetAddr? cleanA | continue
         let sAddr ← expandLocalAddrOnce sAddr0
+        tagAddrs := tagAddrs.push (t, sAddr)
+      for (t, sAddr) in tagAddrs do
         let sameTy ← withNewMCtxDepth (isDefEq (← inferType sAddr) (← inferType addr))
         unless sameTy do continue
         if let some sc ← scoreAddrMatch eqCheck sAddr addr tgtPrefixes tgtConst? then
           match bestWsScore? with
           | none =>
             bestWsScore? := some sc
-            wsCands := #[(isRest, ι, σ, dec, L, s, hidE, tagsE, t, a)]
+            wsCands := #[(isRest, ι, σ, dec, L, s, hidE, tagsE, t, tagAddrs)]
           | some bs =>
             if scoreGt sc bs then
               bestWsScore? := some sc
-              wsCands := #[(isRest, ι, σ, dec, L, s, hidE, tagsE, t, a)]
+              wsCands := #[(isRest, ι, σ, dec, L, s, hidE, tagsE, t, tagAddrs)]
             else if sc == bs then
-              wsCands := wsCands.push (isRest, ι, σ, dec, L, s, hidE, tagsE, t, a)
+              wsCands := wsCands.push (isRest, ι, σ, dec, L, s, hidE, tagsE, t, tagAddrs)
     let some wsSc := bestWsScore? | return none
     if let some expSc := bestExposed? then
       unless scoreGt wsSc expSc do return none
-    let #[(isRest, ι, σ, dec, L, s, hidE, tagsE, tHit, _wsAtom)] := wsCands | return none
-    let some hMem ← proveLocalOrDecide? (← mkAppM ``Membership.mem #[tagsE, tHit]) | return none
+    let #[(isRest, ι, σ, dec, L, s, hidE, tagsE, tHit, tagAddrs)] := wsCands | return none
     let (newRhs, curPf) ←
       if isRest then
+        let some hMem ← proveLocalOrDecide? (← mkAppM ``Membership.mem #[tagsE, tHit]) | return none
         let some hNin ← proveLocalOrDecide?
             (← mkAppM ``Not #[← mkAppM ``Membership.mem #[hidE, tHit]]) | return none
         normFocusPrefix (← optApp ``Ws.focusRest1 #[ι, σ, dec, L, s, hidE, tHit, hMem, hNin]) 1
       else
-        let sl? := if L.isAppOfArity ``SetLens.toStateLens 3 then some (L.getArg! 2) else none
-        let eqFocus ← mkFocusEqAny ι σ dec L s sl? tagsE #[tHit] #[hMem] #[]
-        normFocusPrefix eqFocus 1
+        -- Batch-focus up to 3 tags accessed in the current straight-line C0 basic block
+        -- so we emit one `SetLens.focus2`/`focus3` instead of sequential `focus1` + `focusRest1`.
+        let mut batchTags : Array Lean.Expr := #[tHit]
+        let isSetLens := L.isAppOfArity ``SetLens.toStateLens 3
+        let headExpr? ← do
+          if let some (_, e) ← FC.C0Stepper.wpHead? g.mvarId then pure (some e)
+          else pure none
+        if let some headE := headExpr? then
+          let lookahead := scanStraightLineMemAddrs headE
+          for (laAddr0, laIsStore) in lookahead do
+            if batchTags.size ≥ 3 then break
+            if laIsStore && !isSetLens then continue
+            let laAddr ← expandLocalAddrOnce (← instantiateMVars laAddr0)
+            let laPrefixes := peelAddrAddPrefixes laAddr
+            let laConst? := addrConstOff? laAddr
+            let mut laBestExp? : Option (Nat × Nat) := none
+            for ea in exposedAddrs do
+              if let some sc ← scoreAddrMatch eqCheck ea laAddr laPrefixes laConst? then
+                laBestExp? := match laBestExp? with
+                  | none => some sc
+                  | some bs => some (if scoreGt sc bs then sc else bs)
+            let mut laBestWs? : Option (Nat × Nat) := none
+            let mut laHits : Array Lean.Expr := #[]
+            for (t, sAddr) in tagAddrs do
+              let sameTy ← withNewMCtxDepth (isDefEq (← inferType sAddr) (← inferType laAddr))
+              unless sameTy do continue
+              if let some sc ← scoreAddrMatch eqCheck sAddr laAddr laPrefixes laConst? then
+                match laBestWs? with
+                | none => laBestWs? := some sc; laHits := #[t]
+                | some bs =>
+                  if scoreGt sc bs then laBestWs? := some sc; laHits := #[t]
+                  else if sc == bs then laHits := laHits.push t
+            if let (some wsc, #[tExtra]) := (laBestWs?, laHits) then
+              let beatsExp := match laBestExp? with
+                | none => true
+                | some esc => scoreGt wsc esc
+              if beatsExp && !batchTags.any (· == tExtra) then
+                batchTags := batchTags.push tExtra
+        let (memPfs, nePfs) ← tagMemNeProofs tagsE batchTags
+        let sl? := if isSetLens then some (L.getArg! 2) else none
+        let eqFocus ← mkFocusEqAny ι σ dec L s sl? tagsE batchTags memPfs nePfs
+        normFocusPrefix eqFocus batchTags.size
     let isThisWs (e : Lean.Expr) : MetaM Bool := do
       let some w ← matchWsExpr? (if isRest then ``Ws.Rest else ``Ws.At) (if isRest then 6 else 4) e
         | return false
@@ -2296,6 +2358,9 @@ public def postStepWsUnfocusImpl (mvarId : MVarId) (openedWs : Array FC.StepWsFo
     if let some (args, _) ← FC.C0Stepper.wpHead? cur then return some args[5]!
     if let some (_, m) ← FC.spatialView? tgt then return some m
     return none
+  -- Never emit dead `Ws.At` unfocus proofs on pure arithmetic side goals (e.g. loop measure goals).
+  if tgtMem?.isNone && isPureArithGoal tgt then
+    return mvarId
   for d in (← cur.withContext lctxDecls) do
     let matchingRest ← cur.withContext do
       let some (pred, mem) ← FC.spatialView? (← instantiateMVars d.type) | return false

@@ -646,7 +646,7 @@ private partial def affineNormGoal
 
 /-! ### Pure `BitVec.toNat` widening, shift, mask, and word-bound helpers -/
 
-@[noinline] private def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
+@[noinline] public meta def bvLitVal? (ws : Nat) (c : Expr) : Option Nat :=
   let ok? (e : Expr) := match natLitOf? e with
     | some n => if n < 2 ^ ws then some n else none
     | none => none
@@ -654,6 +654,94 @@ private partial def affineNormGoal
       (argAt c 2).isAppOf ``BitVec.instOfNat then ok? (argAt c 1)
   else if isAppArity c ``BitVec.ofNat 2 && natLitOf? (argAt c 0) == some ws then ok? (argAt c 1)
   else none
+
+/-- Pure defEq canonicalizer rewriting `OfNat.ofNat (BitVec w) n (BitVec.instOfNat ...)` to
+`BitVec.ofNat w n` and `OfNat.ofNat Nat n (instOfNatNat ...)` to `mkNatLit n` inside index
+expressions so syntactic `Expr` comparisons match `1#64`/`(1 : BitVec 64)` and `8`/`mkNatLit 8`
+identically across E-graph and `lctx` terms. -/
+@[noinline] public meta partial def canonBvLits (e : Expr) (fuel : Nat := 24) : Expr :=
+  if fuel == 0 then e else
+  let e0 := e.consumeMData
+  if isAppArity e0 ``OfNat.ofNat 3 then
+    let ty := argAt e0 0
+    let inst := argAt e0 2
+    if inst.isAppOf ``BitVec.instOfNat then
+      match bitVecWidth? ty, natLitOf? (argAt e0 1) with
+      | some w, some n => mkBVOfNat w n
+      | _, _ => e0
+    else if ty.isConstOf ``Nat && inst.isAppOf ``instOfNatNat then
+      match natLitOf? (argAt e0 1) with
+      | some n => mkNatLit n
+      | none => e0
+    else e0
+  else match e0 with
+    | .app f a =>
+      let f' := canonBvLits f (fuel - 1)
+      let a' := canonBvLits a (fuel - 1)
+      if f' == f && a' == a then e0 else mkApp f' a'
+    | _ => e0
+
+@[noinline] public meta def bvAddSides? (w : Nat) (e : Expr) : Option (Expr × Expr) :=
+  if isAppArity e ``HAdd.hAdd 6 && e.appFn!.appFn! == mkBVAddFn w then
+    some (argAt e 4, argAt e 5)
+  else none
+
+@[noinline] public meta def bvMulLitSides? (w : Nat) (e : Expr) : Option (Bool × Nat × Expr) :=
+  if isAppArity e ``HMul.hMul 6 && e.appFn!.appFn! == mkBVMulFn w then
+    let a := argAt e 4
+    let b := argAt e 5
+    match bvLitVal? w b with
+    | some m => if m > 0 then some (true, m, a) else none
+    | none =>
+      match bvLitVal? w a with
+      | some m => if m > 0 then some (false, m, b) else none
+      | none => none
+  else none
+
+@[noinline] public meta def bvShlNatSides? (w : Nat) (e : Expr) : Option (Expr × Nat) :=
+  if isAppArity e ``HShiftLeft.hShiftLeft 6 && e.appFn!.appFn! == mkBVNatShlFn w then
+    match natLitOf? (argAt e 5) with
+    | some s => if s ≤ 64 && s < w then some (argAt e 4, s) else none
+    | none => none
+  else none
+
+@[noinline] public meta def bvOfNatArg? (w : Nat) (e : Expr) : Option Expr :=
+  if isAppArity e ``BitVec.ofNat 2 && natLitOf? (argAt e 0) == some w then
+    some (argAt e 1)
+  else if (isAppArity e ``Nat.cast 3 || isAppArity e ``NatCast.natCast 3) &&
+      bitVecWidth? (argAt e 0) == some w && (argAt e 1).isAppOf ``BitVec.instNatCast then
+    some (argAt e 2)
+  else none
+
+/-- Pure 1-lemma proof of `(x * m).toNat % n = 0`, `(m * x).toNat % n = 0`, or
+`(x <<< s).toNat % n = 0` whenever `n ∣ 2^w` and `n ∣ m` (resp. `n ∣ 2^s`). -/
+@[noinline] public meta def bvMulPow2ModZeroPure? (a : Expr) (nn : Nat) : Option Expr :=
+  if nn == 0 || !isAppArity a ``BitVec.toNat 2 then none
+  else
+    let wE := argAt a 0
+    match natLitOf? wE with
+    | some w =>
+      if w == 0 || w > 128 || (2 ^ w) % nn != 0 then none
+      else
+        let arg := (argAt a 1).consumeMData
+        let zLit := mkNatLit 0
+        let zRefl := mkNatRefl zLit
+        let bt := mkBoolRefl ``Bool.true
+        match bvMulLitSides? w arg with
+        | some (isRight, m, x) =>
+          if m % nn == 0 then
+            let thm := if isRight then "bv_mul_pow2_toNat_mod" else "bv_const_mul_pow2_toNat_mod"
+            some (mkApp7 (fcNat thm) wE (mkNatLit m) (mkNatLit nn) x bt zRefl zRefl)
+          else none
+        | none =>
+          match bvShlNatSides? w arg with
+          | some (x, s) =>
+            if (2 ^ s) % nn == 0 then
+              some (mkApp6 (fcNat "bv_shl_pow2_toNat_mod") wE (mkNatLit s) (mkNatLit nn) x
+                zRefl zRefl)
+            else none
+          | none => none
+    | none => none
 
 @[noinline] private def mkUshrToNatStep (ws? : Option Nat) (wE x : Expr)
     (s : Nat) : Option (Expr × Expr) :=
@@ -670,7 +758,17 @@ private partial def affineNormGoal
 
 @[noinline] public meta def stepBVToNatPure? (w : Nat) (wE arg : Expr) : Option (Expr × Expr) :=
   let bt := mkBoolRefl ``Bool.true
-  if isAppArity arg ``BitVec.setWidth 3 || isAppArity arg ``BitVec.zeroExtend 3 then
+  if let some n := bvLitVal? w arg then
+    let nLit := mkNatLit n
+    some (nLit, mkApp4 (fcNat "bv_ofNat_toNat_lit") wE nLit nLit (mkNatRefl nLit))
+  else if isAppArity arg ``BitVec.ofNat 2 && natLitOf? (argAt arg 0) == some w then
+    match natLitOf? (argAt arg 1) with
+    | some n =>
+      let c := n % (2 ^ w)
+      let cLit := mkNatLit c
+      some (cLit, mkApp4 (fcNat "bv_ofNat_toNat_lit") wE (mkNatLit n) cLit (mkNatRefl cLit))
+    | none => none
+  else if isAppArity arg ``BitVec.setWidth 3 || isAppArity arg ``BitVec.zeroExtend 3 then
     match natLitOf? (argAt arg 0), natLitOf? (argAt arg 1) with
     | some v, some w' =>
       if w' == w && v ≤ w then
