@@ -158,202 +158,127 @@ private theorem aesGcmBsslSeal_valid_wp (is256 : Bool) (Γ : Env)
   have hsealedEq : ct ++ tag16.take tagLen = aesGcmSealVarTag is256 key iv12 aadBs ptBs tagLen := by
     cases is256 <;>
       simp [aesGcmSealVarTag, aes128GcmSeal, aes256GcmSeal, ct, tag16, rks, ← hrksEq]
-  rcases hMode with ⟨oldCt, holdCtL, hm, hQ⟩ | ⟨rfl, hm, hQ⟩
-  · -- Disjoint seal
-    have hmAll := sep_eq_m_elim hm hm_all
-    rw [hwsSplit] at hmAll
-    t_wp_unfold
-    refine bssl_callExpandKeyK_spec is256 hExp128 hExp256 hrk0L hk
-      (by fperm hmAll : (Eq (rk0Bs.At rk_buf) ⋆ Eq (key.At cfg) ⋆
-        (Eq (calc0.At ws) ⋆ Eq (j0_0.At j0_ws) ⋆ Eq (tag0.At tag_ws) ⋆
-         Eq (oldCt.At out) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (ptBs.At pt) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail)) m_all)
-      fun m1 hm1 => ?_
-    rw [hmrEq]
-    refine bssl_gcmInitWsK_spec hEnc hmid1 hmid32 hiv hj0_0L htag0L
-      (by rw [← hrksEq]; fperm hm1)
-      fun ws128 scr48 m2 hws128L hscr48L hm2 => ?_
-    t_wp_unfold
-    refine wp_call6_void (fun m3 => ∃ l : List UInt8, l.length = 128 ∧
-        (Eq (ct.At out) ⋆ Eq (ptBs.At pt) ⋆ word8Array rk_buf (encodeRks rks) ⋆
-         Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (l.At (j0_ws + 16)) ⋆
-         Eq (calc0.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
-         Eq (scr48.At (tag_ws + 32)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail) m3)
-      (hGctr _ m2 _ _ (Or.inl ⟨rk0, rkFin, mid, iv12, oldCt, ptBs, ws128, 2#32, _,
-        hmid1, hmid32, rfl, hiv, holdCtL, hptLt, rfl, hws128L,
-        by fperm hm2,
-        fun ws128' m3 hws128'L hm3 => ⟨ws128', hws128'L, by fperm hm3⟩⟩))
-      fun m3 ⟨ws128', hws128'L, hm3⟩ => ?_
-    refine wp_call6_void (fun m4 => ∃ l : List UInt8, l.length = 48 ∧
-        (Eq (tag16.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
-         Eq (l.At (tag_ws + 32)) ⋆ Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆
-         word8Array rk_buf (encodeRks rks) ⋆ Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
-         Eq (ws128'.At (j0_ws + 16)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rtail) m4)
-      (hTag _ m3 _ _ ⟨calc0, h, s0Bs, scr48, aadBs, ct, _,
-        hcalc0L, AesBlock.toBytes_length _, hscr48L, haadMax, hctL ▸ hptMax, rfl, by rw [hctL],
-        by fperm hm3,
-        fun scr48' m4 hscr48'L hm4 =>
-          ⟨scr48', hscr48'L, by dsimp only [tag16, gcmTagWithRks, h, s0Bs]; fperm hm4⟩⟩)
-      fun m4 ⟨scr48', hscr48'L, hm4⟩ => ?_
-    t_wp_unfold
-    have htagSp := eq_At_split2 ws (bs := tag16) (k := tagLen) (by omega) (by omega)
-    have htagTkL : (tag16.take tagLen).length = tagLen := List.length_take_of_le (by omega)
-    rw [htagSp] at hm4
-    refine bssl_wp_call3_void (fun m5 =>
-        (Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq ((tag16.take tagLen).At ws) ⋆
-         Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen)) ⋆
-         Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
-         Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆ word8Array rk_buf (encodeRks rks) ⋆
+  obtain ⟨preOut, Rpost, hm, hGctrStep, hQ⟩ :
+      ∃ (preOut : List UInt8) (Rpost : Mem 64 → Prop),
+        (Eq (preOut.At out) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+          Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost) m ∧
+        (∀ (ws128 : List UInt8) (F : Mem 64 → Prop) (m2 : Mem 64),
+          ws128.length = 128 →
+          (Eq (preOut.At out) ⋆ Rpost ⋆ word8Array rk_buf (encodeRks rks) ⋆
+            Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
+            Eq (ws128.At (j0_ws + 16)) ⋆ F) m2 →
+          gcmGctrCoreBsslSpec
+            (out, pt, BitVec.ofNat 64 ptBs.length, rk_buf, j0_ws,
+              BitVec.ofNat 64 mid.length, ()) m2
+            (fun () m3 => ∃ l : List UInt8, l.length = 128 ∧
+              (Eq (ct.At out) ⋆ Rpost ⋆ word8Array rk_buf (encodeRks rks) ⋆
+                Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
+                Eq (l.At (j0_ws + 16)) ⋆ F) m3)
+            (fun _ _ _ _ => False)) ∧
+        (∀ m', (Eq ((aesGcmSealVarTag is256 key iv12 aadBs ptBs tagLen).At out) ⋆
+          Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost) m' →
+          Q (1#64, ()) m') := by
+    rcases hMode with ⟨oldCt, holdCtL, hm, hQ⟩ | ⟨rfl, hm, hQ⟩
+    · refine ⟨oldCt, Eq (ptBs.At pt) ⋆ Rtail, by fperm hm,
+        fun ws128 F m2 hws128L hm2 =>
+          Or.inl ⟨rk0, rkFin, mid, iv12, oldCt, ptBs, ws128, 2#32, Rtail ⋆ F,
+            hmid1, hmid32, rfl, hiv, holdCtL, hptLt, rfl, hws128L, by fperm hm2,
+            fun ws128' m3 hws128'L hm3 => ⟨ws128', hws128'L, by fperm hm3⟩⟩,
+        fun m' hm' => hQ m' (by fperm hm')⟩
+    · refine ⟨ptBs, Rtail, hm,
+        fun ws128 F m2 hws128L hm2 =>
+          Or.inr ⟨rfl, rk0, rkFin, mid, iv12, ptBs, ws128, 2#32, Rtail ⋆ F,
+            hmid1, hmid32, rfl, hiv, hptLt, rfl, hws128L, by fperm hm2,
+            fun ws128' m3 hws128'L hm3 => ⟨ws128', hws128'L, by fperm hm3⟩⟩,
+        hQ⟩
+  have hmAll := sep_eq_m_elim hm hm_all
+  rw [hwsSplit] at hmAll
+  t_wp_unfold
+  refine bssl_callExpandKeyK_spec is256 hExp128 hExp256 hrk0L hk
+    (by fperm hmAll : (Eq (rk0Bs.At rk_buf) ⋆ Eq (key.At cfg) ⋆
+      (Eq (calc0.At ws) ⋆ Eq (j0_0.At j0_ws) ⋆ Eq (tag0.At tag_ws) ⋆
+       Eq (preOut.At out) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+       Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost)) m_all)
+    fun m1 hm1 => ?_
+  rw [hmrEq]
+  refine bssl_gcmInitWsK_spec hEnc hmid1 hmid32 hiv hj0_0L htag0L
+    (by rw [← hrksEq]; fperm hm1)
+    fun ws128 scr48 m2 hws128L hscr48L hm2 => ?_
+  t_wp_unfold
+  refine wp_call6_void (fun m3 => ∃ l : List UInt8, l.length = 128 ∧
+      (Eq (ct.At out) ⋆ Rpost ⋆ word8Array rk_buf (encodeRks rks) ⋆
+       Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (l.At (j0_ws + 16)) ⋆
+       (Eq (calc0.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
+        Eq (scr48.At (tag_ws + 32)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+        Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad))) m3)
+    (hGctr _ m2 _ _ (hGctrStep ws128 _ m2 hws128L (by fperm hm2)))
+    fun m3 ⟨ws128', hws128'L, hm3⟩ => ?_
+  refine wp_call6_void (fun m4 => ∃ l : List UInt8, l.length = 48 ∧
+      (Eq (tag16.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
+       Eq (l.At (tag_ws + 32)) ⋆ Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆
+       word8Array rk_buf (encodeRks rks) ⋆ Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
+       Eq (ws128'.At (j0_ws + 16)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+       Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rpost) m4)
+    (hTag _ m3 _ _ ⟨calc0, h, s0Bs, scr48, aadBs, ct, _,
+      hcalc0L, AesBlock.toBytes_length _, hscr48L, haadMax, hctL ▸ hptMax, rfl, by rw [hctL],
+      by fperm hm3,
+      fun scr48' m4 hscr48'L hm4 =>
+        ⟨scr48', hscr48'L, by dsimp only [tag16, gcmTagWithRks, h, s0Bs]; fperm hm4⟩⟩)
+    fun m4 ⟨scr48', hscr48'L, hm4⟩ => ?_
+  t_wp_unfold
+  have htagSp := eq_At_split2 ws (bs := tag16) (k := tagLen) (by omega) (by omega)
+  have htagTkL : (tag16.take tagLen).length = tagLen := List.length_take_of_le (by omega)
+  rw [htagSp] at hm4
+  refine wp_call3_void (fun m5 =>
+      (Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+       Eq ((tag16.take tagLen).At ws) ⋆
+       Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen)) ⋆
+       Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
+       Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆ word8Array rk_buf (encodeRks rks) ⋆
+       Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (ws128'.At (j0_ws + 16)) ⋆
+       Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rpost) m5)
+    (hCopy _ m4 _ _ ⟨tagSlotBs, tag16.take tagLen, _, by rw [htagSlotL, htagTkL],
+      by omega, by rw [htagTkL], by fperm hm4, fun m5 hm5 => by dsimp only; fperm hm5⟩)
+    fun m5 hm5 => ?_
+  obtain ⟨hwsFullL, hwsRe⟩ := bssl_ws_full_collapse is256 ws htag16L (hrksEq ▸ hrksLen) hiv
+    hws128'L (AesBlock.toBytes_length _) hscr48'L
+  let wsFull := tag16 ++ bytesN 8 (encodeRks rks) ++
+    ((iv12 ++ u32ToBEBytes (2#32).toNat) ++ ws128') ++ (h.toBytes ++ s0Bs ++ scr48')
+  have hmZero : (Eq (wsFull.At ws) ⋆
+      (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+       Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost)) m5 := by
+    have hm5' : ((Eq ((tag16.take tagLen).At ws) ⋆
+        Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen))) ⋆
+        (word8Array rk_buf (encodeRks rks) ⋆
          Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (ws128'.At (j0_ws + 16)) ⋆
-         Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rtail) m5)
-      (hCopy _ m4 _ _ ⟨tagSlotBs, tag16.take tagLen, _, by rw [htagSlotL, htagTkL],
-        by omega, by dsimp only [Arg.val]; rw [htagTkL],
-        by dsimp only [Arg.val]; fperm hm4,
-        fun m5 hm5 => by dsimp only [Arg.val] at hm5 ⊢; fperm hm5⟩)
-      fun m5 hm5 => ?_
-    obtain ⟨hwsFullL, hwsRe⟩ := bssl_ws_full_collapse is256 ws htag16L (hrksEq ▸ hrksLen) hiv
-      hws128'L (AesBlock.toBytes_length _) hscr48'L
-    let wsFull := tag16 ++ bytesN 8 (encodeRks rks) ++
-      ((iv12 ++ u32ToBEBytes (2#32).toNat) ++ ws128') ++ (h.toBytes ++ s0Bs ++ scr48')
-    have hmZero : (Eq (wsFull.At ws) ⋆
-        (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆
-         Rtail)) m5 := by
-      have hm5' : ((Eq ((tag16.take tagLen).At ws) ⋆
-          Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen))) ⋆
-          (word8Array rk_buf (encodeRks rks) ⋆
-           Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (ws128'.At (j0_ws + 16)) ⋆
-           Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
-           Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-           Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆
-           Rtail)) m5 := by fperm hm5
-      rw [← htagSp] at hm5'
-      dsimp only [wsFull, rks]; rw [← hwsRe]; fperm hm5'
-    refine bssl_wp_call2_void (fun m6 =>
-        (Eq ((List.replicate workBytesNat 0).At ws) ⋆
-         (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-          Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆
-          Rtail)) m6)
-      (hZero _ m5 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt,
-        by dsimp only [Arg.val]; rw [hwsFullL],
-        by dsimp only [Arg.val]; exact hmZero,
-        fun m6 hm6 => by dsimp only [Arg.val] at hm6 ⊢; rwa [hwsFullL] at hm6⟩)
-      fun m6 hm6 => ?_
-    t_wp_unfold
-    have hmReg := eq_At_to_region_sep (List.length_replicate (n := workBytesNat)) hm6
-    obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (by fperm hmReg :
-      ((Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-        Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail) ⋆
-       region ws workBytesNat) m6)
-    have hmergeOut : (Eq (ct.At out) ⋆
-        Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length))) =
-        Eq ((ct ++ tag16.take tagLen).At out) := by
-      rw [eq_append_At out ct (tag16.take tagLen)
-        (by rw [hctL, htagTkL]; unfold gcmMaxPtBytes at hptMax; omega), hctL]
-    have hmOut : (Eq ((aesGcmSealVarTag is256 key iv12 aadBs ptBs tagLen).At out) ⋆
-        Eq (ptBs.At pt) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆
-        Rtail) m' := by
-      rw [← hsealedEq, ← hmergeOut]; fperm hm'
-    exact hdone (1#64, ()) m6 ⟨m', hsep, hQ m' hmOut⟩
-  · -- Exact in-place (out = pt) seal
-    have hmAll := sep_eq_m_elim hm hm_all
-    rw [hwsSplit] at hmAll
-    t_wp_unfold
-    refine bssl_callExpandKeyK_spec is256 hExp128 hExp256 hrk0L hk
-      (by fperm hmAll : (Eq (rk0Bs.At rk_buf) ⋆ Eq (key.At cfg) ⋆
-        (Eq (calc0.At ws) ⋆ Eq (j0_0.At j0_ws) ⋆ Eq (tag0.At tag_ws) ⋆
-         Eq (ptBs.At out) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail)) m_all)
-      fun m1 hm1 => ?_
-    rw [hmrEq]
-    refine bssl_gcmInitWsK_spec hEnc hmid1 hmid32 hiv hj0_0L htag0L
-      (by rw [← hrksEq]; fperm hm1)
-      fun ws128 scr48 m2 hws128L hscr48L hm2 => ?_
-    t_wp_unfold
-    refine wp_call6_void (fun m3 => ∃ l : List UInt8, l.length = 128 ∧
-        (Eq (ct.At out) ⋆ word8Array rk_buf (encodeRks rks) ⋆
-         Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (l.At (j0_ws + 16)) ⋆
-         Eq (calc0.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
-         Eq (scr48.At (tag_ws + 32)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail) m3)
-      (hGctr _ m2 _ _ (Or.inr ⟨rfl, rk0, rkFin, mid, iv12, ptBs, ws128, 2#32, _,
-        hmid1, hmid32, rfl, hiv, hptLt, rfl, hws128L,
-        by fperm hm2,
-        fun ws128' m3 hws128'L hm3 => ⟨ws128', hws128'L, by fperm hm3⟩⟩))
-      fun m3 ⟨ws128', hws128'L, hm3⟩ => ?_
-    refine wp_call6_void (fun m4 => ∃ l : List UInt8, l.length = 48 ∧
-        (Eq (tag16.At ws) ⋆ Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆
-         Eq (l.At (tag_ws + 32)) ⋆ Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆
-         word8Array rk_buf (encodeRks rks) ⋆ Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
-         Eq (ws128'.At (j0_ws + 16)) ⋆ Eq (tagSlotBs.At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rtail) m4)
-      (hTag _ m3 _ _ ⟨calc0, h, s0Bs, scr48, aadBs, ct, _,
-        hcalc0L, AesBlock.toBytes_length _, hscr48L, haadMax, hctL ▸ hptMax, rfl, by rw [hctL],
-        by fperm hm3,
-        fun scr48' m4 hscr48'L hm4 =>
-          ⟨scr48', hscr48'L, by dsimp only [tag16, gcmTagWithRks, h, s0Bs]; fperm hm4⟩⟩)
-      fun m4 ⟨scr48', hscr48'L, hm4⟩ => ?_
-    t_wp_unfold
-    have htagSp := eq_At_split2 ws (bs := tag16) (k := tagLen) (by omega) (by omega)
-    have htagTkL : (tag16.take tagLen).length = tagLen := List.length_take_of_le (by omega)
-    rw [htagSp] at hm4
-    refine bssl_wp_call3_void (fun m5 =>
-        (Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq ((tag16.take tagLen).At ws) ⋆
-         Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen)) ⋆
          Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
-         Eq (aadBs.At aad) ⋆ Eq (ct.At out) ⋆ word8Array rk_buf (encodeRks rks) ⋆
-         Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (ws128'.At (j0_ws + 16)) ⋆
-         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Rtail) m5)
-      (hCopy _ m4 _ _ ⟨tagSlotBs, tag16.take tagLen, _, by rw [htagSlotL, htagTkL],
-        by omega, by dsimp only [Arg.val]; rw [htagTkL],
-        by dsimp only [Arg.val]; fperm hm4,
-        fun m5 hm5 => by dsimp only [Arg.val] at hm5 ⊢; fperm hm5⟩)
-      fun m5 hm5 => ?_
-    obtain ⟨hwsFullL, hwsRe⟩ := bssl_ws_full_collapse is256 ws htag16L (hrksEq ▸ hrksLen) hiv
-      hws128'L (AesBlock.toBytes_length _) hscr48'L
-    let wsFull := tag16 ++ bytesN 8 (encodeRks rks) ++
-      ((iv12 ++ u32ToBEBytes (2#32).toNat) ++ ws128') ++ (h.toBytes ++ s0Bs ++ scr48')
-    have hmZero : (Eq (wsFull.At ws) ⋆
-        (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail)) m5 := by
-      have hm5' : ((Eq ((tag16.take tagLen).At ws) ⋆
-          Eq ((tag16.drop tagLen).At (ws + BitVec.ofNat 64 tagLen))) ⋆
-          (word8Array rk_buf (encodeRks rks) ⋆
-           Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆ Eq (ws128'.At (j0_ws + 16)) ⋆
-           Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
-           Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-           Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail)) m5 := by
-        fperm hm5
-      rw [← htagSp] at hm5'
-      dsimp only [wsFull, rks]; rw [← hwsRe]; fperm hm5'
-    refine bssl_wp_call2_void (fun m6 =>
-        (Eq ((List.replicate workBytesNat 0).At ws) ⋆
-         (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-          Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail)) m6)
-      (hZero _ m5 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt,
-        by dsimp only [Arg.val]; rw [hwsFullL],
-        by dsimp only [Arg.val]; exact hmZero,
-        fun m6 hm6 => by dsimp only [Arg.val] at hm6 ⊢; rwa [hwsFullL] at hm6⟩)
-      fun m6 hm6 => ?_
-    t_wp_unfold
-    have hmReg := eq_At_to_region_sep (List.length_replicate (n := workBytesNat)) hm6
-    obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (by fperm hmReg :
-      ((Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
-        Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail) ⋆
-       region ws workBytesNat) m6)
-    have hmergeOut : (Eq (ct.At out) ⋆
-        Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length))) =
-        Eq ((ct ++ tag16.take tagLen).At out) := by
-      rw [eq_append_At out ct (tag16.take tagLen)
-        (by rw [hctL, htagTkL]; unfold gcmMaxPtBytes at hptMax; omega), hctL]
-    have hmOut : (Eq ((aesGcmSealVarTag is256 key iv12 aadBs ptBs tagLen).At out) ⋆
-        Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rtail) m' := by
-      rw [← hsealedEq, ← hmergeOut]; fperm hm'
-    exact hdone (1#64, ()) m6 ⟨m', hsep, hQ m' hmOut⟩
+         Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost)) m5 := by
+      fperm hm5
+    rw [← htagSp] at hm5'
+    dsimp only [wsFull, rks]; rw [← hwsRe]; fperm hm5'
+  refine wp_call2_void (fun m6 =>
+      (Eq ((List.replicate workBytesNat 0).At ws) ⋆
+       (Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+        Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost)) m6)
+    (hZero _ m5 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt, by rw [hwsFullL], hmZero,
+      fun m6 hm6 => by rwa [hwsFullL] at hm6⟩)
+    fun m6 hm6 => ?_
+  t_wp_unfold
+  have hmReg := eq_At_to_region_sep (List.length_replicate (n := workBytesNat)) hm6
+  obtain ⟨m', hsep, hm'⟩ := sep_region_reclaim (by fperm hmReg :
+    ((Eq (ct.At out) ⋆ Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length)) ⋆
+      Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost) ⋆
+     region ws workBytesNat) m6)
+  have hmergeOut : (Eq (ct.At out) ⋆
+      Eq ((tag16.take tagLen).At (out + BitVec.ofNat 64 ptBs.length))) =
+      Eq ((ct ++ tag16.take tagLen).At out) := by
+    rw [eq_append_At out ct (tag16.take tagLen)
+      (by rw [hctL, htagTkL]; unfold gcmMaxPtBytes at hptMax; omega), hctL]
+  have hmOut : (Eq ((aesGcmSealVarTag is256 key iv12 aadBs ptBs tagLen).At out) ⋆
+      Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ Rpost) m' := by
+    rw [← hsealedEq, ← hmergeOut]; fperm hm'
+  exact hdone (1#64, ()) m6 ⟨m', hsep, hQ m' hmOut⟩
 
 /-- 4-case BoringSSL-fidelity functional WP proof for `$aes{128,256}_gcm_bssl_seal`. -/
 private theorem aesGcmBsslSeal_wp (is256 : Bool) (Γ : Env)
@@ -383,7 +308,7 @@ private theorem aesGcmBsslSeal_wp (is256 : Bool) (Γ : Env)
     BitVec.ofNat 64 maxOutLen, l3, ?_⟩
   let aliasRes : BitVec 64 :=
     if gcmCheckAliasB pt pt_len out (BitVec.ofNat 64 maxOutLen) then 1#64 else 0#64
-  refine bssl_wp_call4_ret1 (fun (rc, ()) m' => rc = aliasRes ∧ m' = m)
+  refine wp_call4_ret1 (fun (rc, ()) m' => rc = aliasRes ∧ m' = m)
     (hAlias _ m _ _ ⟨rfl, rfl⟩) fun rc m' ⟨hrc, hm'⟩ => ?_
   subst m'; subst hrc; t_wp_unfold
   rcases hCases with
@@ -402,13 +327,12 @@ private theorem aesGcmBsslSeal_wp (is256 : Bool) (Γ : Env)
     refine wp_join_group (fun () m1 => m1 = m)
       (fun _ () m1 hm1 => by
         subst m1; dsimp only [Blocks.get_here]
-        refine bssl_wp_call2_void (fun m2 =>
+        refine wp_call2_void (fun m2 =>
             (Eq ((List.replicate maxOutLen 0).At out) ⋆
              Eq ((if is256 then aes256GcmBsslCfg key iv12 nonceLen tagLen maxOutLen
                   else aes128GcmBsslCfg key iv12 nonceLen tagLen maxOutLen).At cfg) ⋆ R) m2)
-          (hZero _ m _ _ ⟨oldOut, _, by rw [holdL]; exact hmo, by dsimp only [Arg.val]; rw [holdL],
-            by dsimp only [Arg.val]; fperm hm,
-            fun m2 hm2 => by dsimp only [Arg.val] at hm2 ⊢; rw [holdL] at hm2; fperm hm2⟩)
+          (hZero _ m _ _ ⟨oldOut, _, by rw [holdL]; exact hmo, by rw [holdL],
+            by fperm hm, fun m2 hm2 => by rw [holdL] at hm2; fperm hm2⟩)
           fun m2 hm2 => by t_wp_unfold; exact hQ m2 hm2)
       fun J hJ => by
         t_wp_unfold
@@ -563,46 +487,6 @@ private theorem aesGcmBsslSeal_wp (is256 : Bool) (Γ : Env)
       exact hQ m' (by
         dsimp only [Rtail] at hm'; rw [hcfgSp, ← hOutMerge]; fperm hm')
 
-public theorem aes128GcmBsslSeal_wp (Γ : Env)
-    (hAlias : ∀ args m Q X, gcmCheckAliasSpec args m Q X →
-      Γ "gcm_check_alias" [i64, i64, i64, i64] [i64] args m Q X)
-    (hExp128 : ∀ args m Q X, aes128ExpandKeySpec args m Q X →
-      Γ "aes128_expand_key" [i64, i64] [] args m Q X)
-    (hEnc : ∀ args m Q X, aesEncrypt4BlocksRoundsSpec args m Q X →
-      Γ "aes_encrypt_4blocks_rounds" [i64, i64, i64, i64] [] args m Q X)
-    (hGctr : ∀ args m Q X, gcmGctrCoreBsslSpec args m Q X →
-      Γ "gcm_gctr_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hTag : ∀ args m Q X, gcmTagCoreSpec args m Q X →
-      Γ "gcm_tag_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hCopy : ∀ args m Q X, gcmCopyBytesSpec args m Q X →
-      Γ "gcm_copy_bytes" [i64, i64, i64] [] args m Q X)
-    (hZero : ∀ args m Q X, gcmMemzeroSpec args m Q X →
-      Γ "gcm_memzero" [i64, i64] [] args m Q X) :
-    ∀ args m Q X, aesGcmBsslSealSpec false args m Q X →
-      Func.wp Γ aes128GcmBsslSealFn.body args m Q X :=
-  aesGcmBsslSeal_wp false Γ hAlias (fun _ => hExp128) (fun h => Bool.noConfusion h)
-    hEnc hGctr hTag hCopy hZero
-
-public theorem aes256GcmBsslSeal_wp (Γ : Env)
-    (hAlias : ∀ args m Q X, gcmCheckAliasSpec args m Q X →
-      Γ "gcm_check_alias" [i64, i64, i64, i64] [i64] args m Q X)
-    (hExp256 : ∀ args m Q X, aes256ExpandKeySpec args m Q X →
-      Γ "aes256_expand_key" [i64, i64] [] args m Q X)
-    (hEnc : ∀ args m Q X, aesEncrypt4BlocksRoundsSpec args m Q X →
-      Γ "aes_encrypt_4blocks_rounds" [i64, i64, i64, i64] [] args m Q X)
-    (hGctr : ∀ args m Q X, gcmGctrCoreBsslSpec args m Q X →
-      Γ "gcm_gctr_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hTag : ∀ args m Q X, gcmTagCoreSpec args m Q X →
-      Γ "gcm_tag_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hCopy : ∀ args m Q X, gcmCopyBytesSpec args m Q X →
-      Γ "gcm_copy_bytes" [i64, i64, i64] [] args m Q X)
-    (hZero : ∀ args m Q X, gcmMemzeroSpec args m Q X →
-      Γ "gcm_memzero" [i64, i64] [] args m Q X) :
-    ∀ args m Q X, aesGcmBsslSealSpec true args m Q X →
-      Func.wp Γ aes256GcmBsslSealFn.body args m Q X :=
-  aesGcmBsslSeal_wp true Γ hAlias (fun h => Bool.noConfusion h) (fun _ => hExp256)
-    hEnc hGctr hTag hCopy hZero
-
 
 /-! ## 6. BoringSSL-Fidelity Open & In-Place Entry WP Proofs -/
 
@@ -732,7 +616,7 @@ private theorem aesGcmBsslOpen_disjoint_wp (is256 : Bool) (Γ : Env)
   let tagOk : Bool := tagInBs == expectedTag.take tagLen
   let okWord : BitVec 64 := if tagOk then 1#64 else 0#64
   rw [hexpSp] at hm3
-  refine bssl_wp_call3_ret1 (fun (rc, ()) m4 => rc = okWord ∧
+  refine wp_call3_ret1 (fun (rc, ()) m4 => rc = okWord ∧
       (Eq (tagInBs.At tag_in) ⋆ Eq ((expectedTag.take tagLen).At ws) ⋆
        Eq ((expectedTag.drop tagLen).At (ws + BitVec.ofNat 64 tagLen)) ⋆
        Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
@@ -741,10 +625,8 @@ private theorem aesGcmBsslOpen_disjoint_wp (is256 : Bool) (Γ : Env)
        word8Array rk_buf (encodeRks rks) ⋆ Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
        Eq (ws128.At (j0_ws + 16)) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ RcfgTail) m4)
     (hEqN _ m3 _ _ ⟨tagInBs, expectedTag.take tagLen, _,
-      by rw [htagInL, List.length_take_of_le (by omega)], by omega,
-      by dsimp only [Arg.val]; rw [htagInL],
-      by dsimp only [Arg.val]; fperm hm3,
-      fun m4 hm4 => ⟨rfl, by dsimp only [Arg.val, RcfgTail] at hm4 ⊢; fperm hm4⟩⟩)
+      by rw [htagInL, List.length_take_of_le (by omega)], by omega, by rw [htagInL],
+      by fperm hm3, fun m4 hm4 => ⟨rfl, by dsimp only [RcfgTail] at hm4 ⊢; fperm hm4⟩⟩)
     fun ok m4 ⟨hokEq, hm4⟩ => ?_
   subst hokEq; t_wp_unfold
   let ptDec := gctrWithRks rks iv12 2#32 ctBs
@@ -804,14 +686,12 @@ private theorem aesGcmBsslOpen_disjoint_wp (is256 : Bool) (Γ : Env)
       fperm hm6
     rw [← hexpSp] at hm6'
     dsimp only [wsFull, rks]; rw [← hwsRe]; fperm hm6'
-  refine bssl_wp_call2_void (fun m7 =>
+  refine wp_call2_void (fun m7 =>
       (Eq ((List.replicate workBytesNat 0).At ws) ⋆
        (Eq (outMasked.At out) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆
         Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct_tag) ⋆ Eq (tagInBs.At tag_in) ⋆ RcfgTail)) m7)
-    (hZero _ m6 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt,
-      by dsimp only [Arg.val]; rw [hwsFullL],
-      by dsimp only [Arg.val]; exact hmZero,
-      fun m7 hm7 => by dsimp only [Arg.val] at hm7 ⊢; rwa [hwsFullL] at hm7⟩)
+    (hZero _ m6 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt, by rw [hwsFullL], hmZero,
+      fun m7 hm7 => by rwa [hwsFullL] at hm7⟩)
     fun m7 hm7 => ?_
   t_wp_unfold
   have hmReg := eq_At_to_region_sep (List.length_replicate (n := workBytesNat)) hm7
@@ -950,7 +830,7 @@ private theorem aesGcmBsslOpen_inplace_wp (is256 : Bool) (Γ : Env)
   let tagOk : Bool := tagInBs == expectedTag.take tagLen
   let okWord : BitVec 64 := if tagOk then 1#64 else 0#64
   rw [hexpSp] at hm3
-  refine bssl_wp_call3_ret1 (fun (rc, ()) m4 => rc = okWord ∧
+  refine wp_call3_ret1 (fun (rc, ()) m4 => rc = okWord ∧
       (Eq (tagInBs.At tag_in) ⋆ Eq ((expectedTag.take tagLen).At ws) ⋆
        Eq ((expectedTag.drop tagLen).At (ws + BitVec.ofNat 64 tagLen)) ⋆
        Eq (h.toBytes.At tag_ws) ⋆ Eq (s0Bs.At (tag_ws + 16)) ⋆ Eq (scr48'.At (tag_ws + 32)) ⋆
@@ -958,10 +838,8 @@ private theorem aesGcmBsslOpen_inplace_wp (is256 : Bool) (Γ : Env)
        word8Array rk_buf (encodeRks rks) ⋆ Eq ((iv12 ++ u32ToBEBytes (2#32).toNat).At j0_ws) ⋆
        Eq (ws128.At (j0_ws + 16)) ⋆ Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ RcfgTail) m4)
     (hEqN _ m3 _ _ ⟨tagInBs, expectedTag.take tagLen, _,
-      by rw [htagInL, List.length_take_of_le (by omega)], by omega,
-      by dsimp only [Arg.val]; rw [htagInL],
-      by dsimp only [Arg.val]; fperm hm3,
-      fun m4 hm4 => ⟨rfl, by dsimp only [Arg.val, RcfgTail] at hm4 ⊢; fperm hm4⟩⟩)
+      by rw [htagInL, List.length_take_of_le (by omega)], by omega, by rw [htagInL],
+      by fperm hm3, fun m4 hm4 => ⟨rfl, by dsimp only [RcfgTail] at hm4 ⊢; fperm hm4⟩⟩)
     fun ok m4 ⟨hokEq, hm4⟩ => ?_
   subst hokEq; t_wp_unfold
   let ptDec := gctrWithRks rks iv12 2#32 ctBs
@@ -1040,15 +918,13 @@ private theorem aesGcmBsslOpen_inplace_wp (is256 : Bool) (Γ : Env)
       fperm hm6
     rw [← hexpSp] at hm6'
     dsimp only [wsFull, rks]; rw [← hwsRe]; fperm hm6'
-  refine bssl_wp_call2_void (fun m7 =>
+  refine wp_call2_void (fun m7 =>
       (Eq ((List.replicate workBytesNat 0).At ws) ⋆
        (Eq (outMasked.At out) ⋆
         Eq ((midFull.drop maxOutLen).At (out + BitVec.ofNat 64 maxOutLen)) ⋆
         Eq (key.At cfg) ⋆ Eq (iv12.At iv12_ptr) ⋆ Eq (aadBs.At aad) ⋆ RcfgOnly)) m7)
-    (hZero _ m6 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt,
-      by dsimp only [Arg.val]; rw [hwsFullL],
-      by dsimp only [Arg.val]; exact hmZero,
-      fun m7 hm7 => by dsimp only [Arg.val] at hm7 ⊢; rwa [hwsFullL] at hm7⟩)
+    (hZero _ m6 _ _ ⟨wsFull, _, by rw [hwsFullL]; exact hwbLt, by rw [hwsFullL], hmZero,
+      fun m7 hm7 => by rwa [hwsFullL] at hm7⟩)
     fun m7 hm7 => ?_
   t_wp_unfold
   have hmReg := eq_At_to_region_sep (List.length_replicate (n := workBytesNat)) hm7
@@ -1125,7 +1001,7 @@ private theorem aesGcmBsslOpen_wp (is256 : Bool) (Γ : Env)
     BitVec.ofNat 64 maxOutLen, l3, ?_⟩
   let aliasRes : BitVec 64 :=
     if gcmCheckAliasB ct_tag ct_tag_len out (BitVec.ofNat 64 maxOutLen) then 1#64 else 0#64
-  refine bssl_wp_call4_ret1 (fun (rc, ()) m' => rc = aliasRes ∧ m' = m)
+  refine wp_call4_ret1 (fun (rc, ()) m' => rc = aliasRes ∧ m' = m)
     (hAlias _ m _ _ ⟨rfl, rfl⟩) fun rc m' ⟨hrc, hm'⟩ => ?_
   subst m'; subst hrc; t_wp_unfold
   rcases hCases with
@@ -1144,13 +1020,12 @@ private theorem aesGcmBsslOpen_wp (is256 : Bool) (Γ : Env)
     refine wp_join_group (fun () m1 => m1 = m)
       (fun _ () m1 hm1 => by
         subst m1; dsimp only [Blocks.get_here]
-        refine bssl_wp_call2_void (fun m2 =>
+        refine wp_call2_void (fun m2 =>
             (Eq ((List.replicate maxOutLen 0).At out) ⋆
              Eq ((if is256 then aes256GcmBsslCfg key iv12 nonceLen tagLen maxOutLen
                   else aes128GcmBsslCfg key iv12 nonceLen tagLen maxOutLen).At cfg) ⋆ R) m2)
-          (hZero _ m _ _ ⟨oldOut, _, by rw [holdL]; exact hmo, by dsimp only [Arg.val]; rw [holdL],
-            by dsimp only [Arg.val]; fperm hm,
-            fun m2 hm2 => by dsimp only [Arg.val] at hm2 ⊢; rw [holdL] at hm2; fperm hm2⟩)
+          (hZero _ m _ _ ⟨oldOut, _, by rw [holdL]; exact hmo, by rw [holdL],
+            by fperm hm, fun m2 hm2 => by rw [holdL] at hm2; fperm hm2⟩)
           fun m2 hm2 => by t_wp_unfold; exact hQ m2 hm2)
       fun J hJ => by
         t_wp_unfold
@@ -1272,50 +1147,6 @@ private theorem aesGcmBsslOpen_wp (is256 : Bool) (Γ : Env)
       exact aesGcmBsslOpen_inplace_wp is256 Γ hExp128 hExp256 hEnc hTag hEqN hGctr hMask hZero
         hk hiv htagLo htagHi hmo hctTagL hctLeMo hmoLeTot htotLe64 haadMax hctMax hm hQ
 
-public theorem aes128GcmBsslOpen_wp (Γ : Env)
-    (hAlias : ∀ args m Q X, gcmCheckAliasSpec args m Q X →
-      Γ "gcm_check_alias" [i64, i64, i64, i64] [i64] args m Q X)
-    (hExp128 : ∀ args m Q X, aes128ExpandKeySpec args m Q X →
-      Γ "aes128_expand_key" [i64, i64] [] args m Q X)
-    (hEnc : ∀ args m Q X, aesEncrypt4BlocksRoundsSpec args m Q X →
-      Γ "aes_encrypt_4blocks_rounds" [i64, i64, i64, i64] [] args m Q X)
-    (hTag : ∀ args m Q X, gcmTagCoreSpec args m Q X →
-      Γ "gcm_tag_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hEqN : ∀ args m Q X, gcmCtEqNSpec args m Q X →
-      Γ "gcm_ct_eq_n" [i64, i64, i64] [i64] args m Q X)
-    (hGctr : ∀ args m Q X, gcmGctrCoreBsslSpec args m Q X →
-      Γ "gcm_gctr_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hMask : ∀ args m Q X, gcmCtMaskBytesSpec args m Q X →
-      Γ "gcm_ct_mask_bytes" [i64, i64, .bool] [] args m Q X)
-    (hZero : ∀ args m Q X, gcmMemzeroSpec args m Q X →
-      Γ "gcm_memzero" [i64, i64] [] args m Q X) :
-    ∀ args m Q X, aesGcmBsslOpenSpec false args m Q X →
-      Func.wp Γ aes128GcmBsslOpenFn.body args m Q X :=
-  aesGcmBsslOpen_wp false Γ hAlias (fun _ => hExp128) (fun h => Bool.noConfusion h)
-    hEnc hTag hEqN hGctr hMask hZero
-
-public theorem aes256GcmBsslOpen_wp (Γ : Env)
-    (hAlias : ∀ args m Q X, gcmCheckAliasSpec args m Q X →
-      Γ "gcm_check_alias" [i64, i64, i64, i64] [i64] args m Q X)
-    (hExp256 : ∀ args m Q X, aes256ExpandKeySpec args m Q X →
-      Γ "aes256_expand_key" [i64, i64] [] args m Q X)
-    (hEnc : ∀ args m Q X, aesEncrypt4BlocksRoundsSpec args m Q X →
-      Γ "aes_encrypt_4blocks_rounds" [i64, i64, i64, i64] [] args m Q X)
-    (hTag : ∀ args m Q X, gcmTagCoreSpec args m Q X →
-      Γ "gcm_tag_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hEqN : ∀ args m Q X, gcmCtEqNSpec args m Q X →
-      Γ "gcm_ct_eq_n" [i64, i64, i64] [i64] args m Q X)
-    (hGctr : ∀ args m Q X, gcmGctrCoreBsslSpec args m Q X →
-      Γ "gcm_gctr_core" [i64, i64, i64, i64, i64, i64] [] args m Q X)
-    (hMask : ∀ args m Q X, gcmCtMaskBytesSpec args m Q X →
-      Γ "gcm_ct_mask_bytes" [i64, i64, .bool] [] args m Q X)
-    (hZero : ∀ args m Q X, gcmMemzeroSpec args m Q X →
-      Γ "gcm_memzero" [i64, i64] [] args m Q X) :
-    ∀ args m Q X, aesGcmBsslOpenSpec true args m Q X →
-      Func.wp Γ aes256GcmBsslOpenFn.body args m Q X :=
-  aesGcmBsslOpen_wp true Γ hAlias (fun h => Bool.noConfusion h) (fun _ => hExp256)
-    hEnc hTag hEqN hGctr hMask hZero
-
 /-- Functional WP proof for `$aes{128,256}_gcm_bssl_open_inplace_entry`. -/
 private theorem aesGcmInplaceOpenEntry_wp (is256 : Bool) (Γ : Env)
     (hCopy : ∀ args m Q X, gcmCopyBytesSpec args m Q X →
@@ -1331,56 +1162,35 @@ private theorem aesGcmInplaceOpenEntry_wp (is256 : Bool) (Γ : Env)
      haadMax, hctMax, rfl, rfl, hm, hQ⟩
   have hctTagLt : ctLen + tagLen < 2 ^ 64 := by unfold gcmMaxPtBytes at hctMax; omega
   dsimp only [Func.wp, aesGcmInplaceOpenEntryBody]
-  refine bssl_wp_call3_void (fun m1 =>
+  refine wp_call3_void (fun m1 =>
       (Eq (ctTagBs.At buf) ⋆
        Eq ((if is256 then aes256GcmBsslCfg key iv12 12 tagLen maxOutLen
             else aes128GcmBsslCfg key iv12 12 tagLen maxOutLen).At cfg) ⋆
        Eq (aadBs.At aad) ⋆ Eq (ctTagBs.At src_ct_tag) ⋆ R) m1)
-    (hCopy _ m _ _ ⟨oldBuf, ctTagBs, _, by omega, by omega, by dsimp only [Arg.val]; rw [hctTagL],
-      by dsimp only [Arg.val]; fperm hm,
-      fun m1 hm1 => by dsimp only [Arg.val] at hm1 ⊢; fperm hm1⟩)
+    (hCopy _ m _ _ ⟨oldBuf, ctTagBs, _, by omega, by omega, by rw [hctTagL],
+      by fperm hm, fun m1 hm1 => by dsimp only; fperm hm1⟩)
     fun m1 hm1 => ?_
   cases is256 <;> dsimp only [Bool.false_eq_true, ↓reduceIte] at hk hm1 hQ hOpen ⊢
-  · refine bssl_wp_call6_ret1 Q
+  · refine wp_call6_ret1 Q
       (hOpen _ m1 Q _ ⟨key, iv12, 12, tagLen, maxOutLen, _, hk, hiv, by decide, by omega,
-        by omega, by dsimp only [Arg.val]; fperm hm1,
+        by omega, by fperm hm1,
         Or.inr (Or.inr (Or.inr ⟨rfl, rfl, htagLo, htagHi, ctTagBs, [], aadBs, ctLen,
           Eq (ctTagBs.At src_ct_tag) ⋆ R, hctTagL, hctLeMo, by simpa using hmoLeTot,
           by simp; omega, haadMax, hctMax, rfl, rfl,
-          by dsimp only [Arg.val]; simp only [List.append_nil]; fperm hm1,
+          by simp only [List.append_nil]; fperm hm1,
           fun m2 hm2 => by
-            dsimp only [Arg.val] at hm2; simp only [List.append_nil] at hm2
-            exact hQ m2 (by fperm hm2)⟩))⟩)
+            simp only [List.append_nil] at hm2; exact hQ m2 (by fperm hm2)⟩))⟩)
       fun rc m2 h => h
-  · refine bssl_wp_call6_ret1 Q
+  · refine wp_call6_ret1 Q
       (hOpen _ m1 Q _ ⟨key, iv12, 12, tagLen, maxOutLen, _, hk, hiv, by decide, by omega,
-        by omega, by dsimp only [Arg.val]; fperm hm1,
+        by omega, by fperm hm1,
         Or.inr (Or.inr (Or.inr ⟨rfl, rfl, htagLo, htagHi, ctTagBs, [], aadBs, ctLen,
           Eq (ctTagBs.At src_ct_tag) ⋆ R, hctTagL, hctLeMo, by simpa using hmoLeTot,
           by simp; omega, haadMax, hctMax, rfl, rfl,
-          by dsimp only [Arg.val]; simp only [List.append_nil]; fperm hm1,
+          by simp only [List.append_nil]; fperm hm1,
           fun m2 hm2 => by
-            dsimp only [Arg.val] at hm2; simp only [List.append_nil] at hm2
-            exact hQ m2 (by fperm hm2)⟩))⟩)
+            simp only [List.append_nil] at hm2; exact hQ m2 (by fperm hm2)⟩))⟩)
       fun rc m2 h => h
-
-public theorem aes128GcmInplaceOpenEntry_wp (Γ : Env)
-    (hCopy : ∀ args m Q X, gcmCopyBytesSpec args m Q X →
-      Γ "gcm_copy_bytes" [i64, i64, i64] [] args m Q X)
-    (hOpen : ∀ args m Q X, aesGcmBsslOpenSpec false args m Q X →
-      Γ "aes128_gcm_bssl_open" [i64, i64, i64, i64, i64, i64] [i64] args m Q X) :
-    ∀ args m Q X, aesGcmInplaceOpenEntrySpec false args m Q X →
-      Func.wp Γ aes128GcmInplaceOpenEntryFn.body args m Q X :=
-  aesGcmInplaceOpenEntry_wp false Γ hCopy hOpen
-
-public theorem aes256GcmInplaceOpenEntry_wp (Γ : Env)
-    (hCopy : ∀ args m Q X, gcmCopyBytesSpec args m Q X →
-      Γ "gcm_copy_bytes" [i64, i64, i64] [] args m Q X)
-    (hOpen : ∀ args m Q X, aesGcmBsslOpenSpec true args m Q X →
-      Γ "aes256_gcm_bssl_open" [i64, i64, i64, i64, i64, i64] [i64] args m Q X) :
-    ∀ args m Q X, aesGcmInplaceOpenEntrySpec true args m Q X →
-      Func.wp Γ aes256GcmInplaceOpenEntryFn.body args m Q X :=
-  aesGcmInplaceOpenEntry_wp true Γ hCopy hOpen
 
 /-! ## 7. Complete Topological `ModuleOk` Across All 29 Functions (`aesGcmBsslMod_ok`) -/
 
@@ -1461,21 +1271,25 @@ public theorem aesGcmBsslMod_ok : ModuleOk aesGcmBsslEnv aesGcmBsslMod :=
         · exact gcmCheckAlias_wp aesGcmBsslEnv
         · exact gcmCtEqN_wp aesGcmBsslEnv
         · exact gcmCopyBytes_wp aesGcmBsslEnv
-        · exact aes128GcmBsslSeal_wp aesGcmBsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        · exact aesGcmBsslSeal_wp false aesGcmBsslEnv (fun _ _ _ _ h => h)
+            (fun _ _ _ _ _ h => h) (fun h => Bool.noConfusion h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        · exact aes128GcmBsslOpen_wp aesGcmBsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        · exact aesGcmBsslOpen_wp false aesGcmBsslEnv (fun _ _ _ _ h => h)
+            (fun _ _ _ _ _ h => h) (fun h => Bool.noConfusion h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        · exact aes256GcmBsslSeal_wp aesGcmBsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        · exact aesGcmBsslSeal_wp true aesGcmBsslEnv (fun _ _ _ _ h => h)
+            (fun h => Bool.noConfusion h) (fun _ _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        · exact aes256GcmBsslOpen_wp aesGcmBsslEnv (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
+        · exact aesGcmBsslOpen_wp true aesGcmBsslEnv (fun _ _ _ _ h => h)
+            (fun h => Bool.noConfusion h) (fun _ _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h) (fun _ _ _ _ h => h) (fun _ _ _ _ h => h)
-        · exact aes128GcmInplaceOpenEntry_wp aesGcmBsslEnv (fun _ _ _ _ h => h)
+        · exact aesGcmInplaceOpenEntry_wp false aesGcmBsslEnv (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h)
-        · exact aes256GcmInplaceOpenEntry_wp aesGcmBsslEnv (fun _ _ _ _ h => h)
+        · exact aesGcmInplaceOpenEntry_wp true aesGcmBsslEnv (fun _ _ _ _ h => h)
             (fun _ _ _ _ h => h))
 
 end LeanQbe.T.Examples.Crypto.AesGcm

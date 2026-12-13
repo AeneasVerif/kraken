@@ -129,7 +129,7 @@ private theorem cultl_step_eq {k n : Nat} (hn : n < 2 ^ 64) (hk : k < n)
   change ¬((k + 1) % 2 ^ 64 < n % 2 ^ 64) at hc
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt hn] at hc; omega
 
-private theorem xorBytes_getElem :
+theorem xorBytes_getElem :
     ∀ (xs ys : List UInt8) (k : Nat) (hx : k < xs.length) (hy : k < ys.length),
       (xorBytes xs ys)[k]'(by
         have h : (xorBytes xs ys).length = min xs.length ys.length := by
@@ -321,6 +321,24 @@ theorem eq_At_to_region_sep {p : BitVec 64} {n : Nat} {bs : List UInt8}
     (region p n ⋆ R) m :=
   sep_mono (fun _ h => ⟨_, hl, h.symm⟩) hm
 
+theorem sep_eq_m_elim {P : Mem 64 → Prop} {p : BitVec 64} {bs : List UInt8}
+    {m m_all : Mem 64} (hm : P m) (hall : (Eq m ⋆ bytes p bs) m_all) :
+    (P ⋆ Eq (bs.At p)) m_all := by
+  have h1 : (P ⋆ bytes p bs) m_all := sep_mono (fun _ h => h ▸ hm) hall
+  fperm [bytes] h1
+
+theorem sep_bytes_to_region {P : Mem 64 → Prop} {p : BitVec 64} {bs : List UInt8}
+    {n : Nat} {m m_all : Mem 64} (hlen : bs.length = n) (hm : P m)
+    (hall : (Eq m ⋆ bytes p bs) m_all) :
+    (region p n ⋆ P) m_all :=
+  eq_At_to_region_sep hlen (by have h := sep_eq_m_elim hm hall; fperm h)
+
+theorem sep_region_reclaim {P : Mem 64 → Prop} {p : BitVec 64} {sz : Nat}
+    {m_out : Mem 64} (h : (P ⋆ region p sz) m_out) :
+    ∃ m', (Eq m' ⋆ region p sz) m_out ∧ P m' := by
+  rw [sep_iff] at h; obtain ⟨m1, m2, hu, hd, hP, hR⟩ := h
+  exact ⟨m1, sep_iff.mpr ⟨m1, m2, hu, hd, rfl, hR⟩, hP⟩
+
 theorem eq_At_split2 (p : BitVec 64) {bs : List UInt8} {k : Nat}
     (hk : k ≤ bs.length) (hlen : bs.length ≤ 2 ^ 64) :
     Eq (bs.At p) =
@@ -368,7 +386,7 @@ theorem bytesOf_i32_singleton (w : BitVec 32) :
   have hsw : BitVec.setWidth (8 * i32.bytes) w = w := @BitVec.setWidth_eq 32 w
   simp only [bytesOf, List.flatMap_cons, List.flatMap_nil, List.append_nil, hb, toBits, hsw]
 
-private theorem array_i32_singleton_eq_At (a : BitVec 64) (w : BitVec 32) :
+theorem array_i32_singleton_eq_At (a : BitVec 64) (w : BitVec 32) :
     array (t := i32) a [w] = Eq ((Int.toBytes 4 w.toInt).At a) := by
   have hfit : i32.bytes * ([w] : List (BitVec 32)).length ≤ 2 ^ 64 := by
     rw [show i32.bytes = 4 from rfl, List.length_singleton]; decide
@@ -770,12 +788,39 @@ theorem wp_call2_ret1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : M
     wp Γ Q X (.call f (as := [i64, i64]) (bs := [i64]) (.var a, .var b, ()) k) m :=
   ⟨P, fun _ _ _ _ => False, hcall, fun ⟨r, ⟨⟩⟩ m' hp => hk r m' hp, fun _ _ _ _ hf => False.elim hf⟩
 
-private theorem wp_call3_void {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+theorem wp_call3_void {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {f : Sym} {a b c : BitVec 64} {k : Unit → Expr Val Cont rs} (P : Mem 64 → Prop)
     (hcall : Γ f [i64, i64, i64] [] (a, b, c, ()) m (fun _ m' => P m') (fun _ _ _ _ => False))
     (hk : ∀ m', P m' → wp Γ Q X (k ()) m') :
     wp Γ Q X (.call f (as := [i64, i64, i64]) (bs := []) (.var a, .var b, .var c, ()) k) m :=
   ⟨fun _ m' => P m', fun _ _ _ _ => False, hcall, fun () m' hp => hk m' hp,
+    fun _ _ _ _ hf => False.elim hf⟩
+
+theorem wp_call3_ret1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {f : Sym} {a b c : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} (P : Post [i64])
+    (hcall : Γ f [i64, i64, i64] [i64] (a, b, c, ()) m P (fun _ _ _ _ => False))
+    (hk : ∀ r m', P (r, ()) m' → wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (.call f (as := [i64, i64, i64]) (bs := [i64]) (.var a, .var b, .var c, ()) k) m :=
+  ⟨P, fun _ _ _ _ => False, hcall, fun ⟨r, ⟨⟩⟩ m' hp => hk r m' hp,
+    fun _ _ _ _ hf => False.elim hf⟩
+
+theorem wp_call4_ret1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {f : Sym} {a b c d : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} (P : Post [i64])
+    (hcall : Γ f [i64, i64, i64, i64] [i64] (a, b, c, d, ()) m P (fun _ _ _ _ => False))
+    (hk : ∀ r m', P (r, ()) m' → wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (.call f (as := [i64, i64, i64, i64]) (bs := [i64])
+      (.var a, .var b, .var c, .var d, ()) k) m :=
+  ⟨P, fun _ _ _ _ => False, hcall, fun ⟨r, ⟨⟩⟩ m' hp => hk r m' hp,
+    fun _ _ _ _ hf => False.elim hf⟩
+
+theorem wp_call6_ret1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+    {f : Sym} {a b c d e g : BitVec 64} {k : Tup Val [i64] → Expr Val Cont rs} (P : Post [i64])
+    (hcall : Γ f [i64, i64, i64, i64, i64, i64] [i64] (a, b, c, d, e, g, ()) m P
+      (fun _ _ _ _ => False))
+    (hk : ∀ r m', P (r, ()) m' → wp Γ Q X (k (r, ())) m') :
+    wp Γ Q X (.call f (as := [i64, i64, i64, i64, i64, i64]) (bs := [i64])
+      (.var a, .var b, .var c, .var d, .var e, .var g, ()) k) m :=
+  ⟨P, fun _ _ _ _ => False, hcall, fun ⟨r, ⟨⟩⟩ m' hp => hk r m' hp,
     fun _ _ _ _ hf => False.elim hf⟩
 
 theorem wp_call4_void {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
@@ -1250,7 +1295,7 @@ theorem blocks4_word8Array_to_bytes (out64 : BitVec 64) (b0 b1 b2 b3 : AesBlock)
     AesBlock.toBytes_length, BitVec.add_assoc,
     show (16 : BitVec 64) + BitVec.ofNat 64 16 = 32 from rfl, sep_assoc]
 
-private theorem gcmGctrCore_init_mem
+theorem gcmGctrCore_init_mem
     {j0_ws144 : BitVec 64} {iv12 ws128 : List UInt8} {ctr0 : BitVec 32}
     {F : Mem 64 → Prop} {m : Mem 64} (hivL : iv12.length = 12) (hwsL : ws128.length = 128)
     (hm : (Eq ((iv12 ++ u32ToBEBytes ctr0.toNat).At j0_ws144) ⋆
@@ -1351,7 +1396,7 @@ private theorem gcmGctrCore_init_mem
   exact ⟨iv0_7, iv8_11, old12, oldOut64, _, lj0, lj8, lj12, hiv0_7Bytes, hiv8_11Bytes,
     holdOut64L, okIn0, okIn8, okZ0, okZ1, okZ2, okZ3, okZ4, okZ5, rfl, by fperm hmZ5⟩
 
-private theorem gcmGctrCore_finish_mem
+theorem gcmGctrCore_finish_mem
     {out j0_ws144 : BitVec 64} {gctrPre xChunk : List UInt8}
     {off : Nat} {c0 c1 : AesBlock} {iv12 : List UInt8} {ctr : BitVec 32} {F : Mem 64 → Prop}
     {m2 : Mem 64} (hpreL : gctrPre.length = off) (_hxL : xChunk.length ≤ 16)

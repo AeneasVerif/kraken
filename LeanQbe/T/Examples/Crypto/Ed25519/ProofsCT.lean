@@ -36,7 +36,7 @@ section Sec6
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit (store4K_ct)
 open LeanQbe.T.Examples.Crypto.CtKit (wpGen_ct_loop_group wpGen_ct_join_group
-  wpGen_ct_loop_break_group)
+  wpGen_ct_loop_break_group ModuleOkG moduleOkG_of_moduleOk wp_and_ct_of)
 open LeanQbe.T.Examples.Crypto.Curve25519 (CtPureStep PosBv64 ct_countdown_jnz load4K_ct
   select4K_ct condSubPK_ct canon256K_ct add4K_ct sub4K_ct addImm4K_ct
   mulRow0K_ct mulRowAccK_ct sqr4x4RegK_ct mul4x4RegK_ct clampScalar4K_ct extractBit4K_ct
@@ -44,19 +44,6 @@ open LeanQbe.T.Examples.Crypto.Curve25519 (CtPureStep PosBv64 ct_countdown_jnz l
 open LeanQbe.T.Examples.Crypto.X25519 (callFeBinPtK callFeAddK callFeSubK callFeMulK
   clampScalar4K extractBit4K feReduce5Prog feSqrProg feSqrNProg feMulPtProg
   feAddPtProg feSubPtProg feInvProg)
-
-@[expose] public section
-
-/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and
-specification environment `Γ : WpEnvG W`. -/
-structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W) (M : Module) : Prop where
-  nodup : M.namesNodup
-  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
-    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
-      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
-        Func.wpGen S Γ fn.body xs m w Q X
-
-end
 
 public section
 
@@ -199,7 +186,7 @@ def edScalarReduceBodyLeak (out32 pin : BitVec 64) : LeakTrace :=
 def edScalarMuladdBodyLeak (out32 pa pb pc : BitVec 64) : LeakTrace :=
   load4Leak pa ++ load4Leak pb ++ load4Leak pc ++ store4Leak out32
 
-def bytes2CheckLeak (callee : Sym) (req0 reqOut : Nat) (l0 lOut : BitVec 64)
+private def bytes2CheckLeak (callee : Sym) (req0 reqOut : Nat) (l0 lOut : BitVec 64)
     (callLeak : LeakTrace) : LeakTrace :=
   if l0 == BitVec.ofNat 64 req0 then
     if lOut == BitVec.ofNat 64 reqOut then
@@ -207,7 +194,7 @@ def bytes2CheckLeak (callee : Sym) (req0 reqOut : Nat) (l0 lOut : BitVec 64)
     else [.branch true, .branch false]
   else [.branch false]
 
-def bytes3CheckLeak (callee : Sym) (req0 req1 reqOut : Nat) (l0 l1 lOut : BitVec 64)
+private def bytes3CheckLeak (callee : Sym) (req0 req1 reqOut : Nat) (l0 l1 lOut : BitVec 64)
     (callLeak : LeakTrace) : LeakTrace :=
   if l0 == BitVec.ofNat 64 req0 then
     if l1 == BitVec.ofNat 64 req1 then
@@ -399,17 +386,6 @@ public noncomputable def ed25519CtEnv : WpEnvG LeakTrace :=
 divisions/modulos or floating-point instructions. -/
 public theorem ed25519Mod_doitSafe : ed25519Mod.fns.all fnIsDoitSafe = true := by
   t_kernel_rfl
-
-private theorem moduleOkG_of_moduleOk {W : Type} {S : ObsSem W} {Γ₀ : Env} {Γ : WpEnvG W}
-    {M : Module} (hM : ModuleOk Γ₀ M)
-    (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
-      Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
-    ModuleOkG S Γ M where
-  nodup := hM.nodup
-  fnsOk pre fn post hsplit :=
-    have hok := hM.fnsOk pre fn post hsplit
-    ⟨hok.1, hok.2.1, hwp fn (hsplit ▸ List.mem_append_right _ (List.Mem.head _))⟩
-
 
 private theorem load128K_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {m : Mem 64} {tr : LeakTrace}
@@ -688,31 +664,31 @@ private instance {rs Q X m tr tmp a0 a1 a2 a3 b0 b1 b2 b3 k} :
     rfl hm a0 a1 a2 a3 b0 b1 b2 b3 k hk⟩
 
 /-- Direct `ed25519CtEnv` DOIT proofs for the 7 reused `X25519` field helpers. -/
-public theorem feReduce5_ed_ct : ∀ args m tr Q X, fePure5CtSpec [] args m tr Q X →
+private theorem feReduce5_ed_ct : ∀ args m tr Q X, fePure5CtSpec [] args m tr Q X →
     X25519.feReduce5Prog.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feReduce5_ct_gen ed25519CtEnv
 
-public theorem feSqr_ed_ct : ∀ args m tr Q X, fePure4CtSpec feSqrBodyLeak args m tr Q X →
+private theorem feSqr_ed_ct : ∀ args m tr Q X, fePure4CtSpec feSqrBodyLeak args m tr Q X →
     X25519.feSqrProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feSqr_ct_gen ed25519FieldCtEnv.reduce5
 
-public theorem feSqrN_ed_ct : ∀ args m tr Q X, feSqrNCtSpec args m tr Q X →
+private theorem feSqrN_ed_ct : ∀ args m tr Q X, feSqrNCtSpec args m tr Q X →
     X25519.feSqrNProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feSqrN_ct_gen ed25519FieldCtEnv.sqr
 
-public theorem feMulPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec feMulPtBodyLeak args m tr Q X →
+private theorem feMulPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec feMulPtBodyLeak args m tr Q X →
     X25519.feMulPtProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feMulPt_ct_gen ed25519FieldCtEnv.reduce5
 
-public theorem feAddPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec load4Leak args m tr Q X →
+private theorem feAddPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec load4Leak args m tr Q X →
     X25519.feAddPtProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feAddPt_ct_gen ed25519CtEnv
 
-public theorem feSubPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec load4Leak args m tr Q X →
+private theorem feSubPt_ed_ct : ∀ args m tr Q X, feReadPtCtSpec load4Leak args m tr Q X →
     X25519.feSubPtProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feSubPt_ct_gen ed25519CtEnv
 
-public theorem feInv_ed_ct : ∀ args m tr Q X, feInvCtSpec args m tr Q X →
+private theorem feInv_ed_ct : ∀ args m tr Q X, feInvCtSpec args m tr Q X →
     X25519.feInvProg.wpGen ObsSem.ct ed25519CtEnv args m tr Q X :=
   Curve25519.feInv_ct_gen ed25519FieldCtEnv
 
@@ -1212,11 +1188,8 @@ public theorem ed25519Scalarmult_wp_and_ct
     ⟨sec.pt, sec.ks, sec.out0, array64 pub.pscalar sec.ks ⋆ sec.R, hbP, hks, hout0, hmW,
       ⟨hks, ⟨array64 pub.out sec.out0 ⋆ pointMemAt pub.pt sec.pt ⋆ sec.R, hmS⟩⟩,
       fun m' hm' => by dsimp only; fperm hm'⟩
-  have hct := ed25519Scalarmult_isCT pub sec tr₀ ⟨hks, hbP, hout0, hm⟩
-  have hconj := Func.wp_and_ct_conj ed25519Scalarmult_wf hwp hct
-  exact Func.wpGen_conseq (ObsSem.prod_mono ObsSem.plain_mono ObsSem.ct_mono)
-    (fun _ _ _ _ _ _ _ _ h => h) ed25519Scalarmult_wf
-    (fun _ _ _ h => h) (fun _ _ _ _ _ h => h.1) hconj
+  exact wp_and_ct_of ed25519Scalarmult_wf hwp
+    (ed25519Scalarmult_isCT pub sec tr₀ ⟨hks, hbP, hout0, hm⟩)
 
 private theorem edBase_isCT_of {f : Func [i64, i64] []}
     (hf : ∀ args m tr Q X, edScalarmultBaseCtSpec args m tr Q X →
@@ -1348,7 +1321,7 @@ private theorem edBaseBytes_ct_of (callee : Sym)
 
 /-- Constant-time trace determinism of all 9 6-arg C ABI `*_bytes` entry points
 (`ObsSem.ct`, trace depends only on public buffer pointers & public lengths). -/
-public theorem ed25519ScalarmultBaseBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519ScalarmultBaseBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64)
@@ -1362,7 +1335,7 @@ public theorem ed25519ScalarmultBaseBytes_ct {in0Bs out0Bs : List UInt8}
       (fun _ _ _ _ _ => False) :=
   edBaseBytes_ct_of "ed25519_scalarmult_base" (fun _ _ _ _ _ h => h) h0 hOut hm l1 tr₀
 
-public theorem ed25519DerivePubkeyBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519DerivePubkeyBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64)
@@ -1376,7 +1349,7 @@ public theorem ed25519DerivePubkeyBytes_ct {in0Bs out0Bs : List UInt8}
       (fun _ _ _ _ _ => False) :=
   edBaseBytes_ct_of "ed25519_derive_pubkey" (fun _ _ _ _ _ h => h) h0 hOut hm l1 tr₀
 
-public theorem ed25519ScalarReduceBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519ScalarReduceBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 64) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64)
@@ -1397,7 +1370,7 @@ public theorem ed25519ScalarReduceBytes_ct {in0Bs out0Bs : List UInt8}
     by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes2CheckLeak]; simp [h0, hOut, List.append_assoc]⟩
 
-public theorem ed25519PointDoubleBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519PointDoubleBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 128) (hOut : out0Bs.length = 128) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64) (tr₀ : LeakTrace) :
@@ -1417,7 +1390,7 @@ public theorem ed25519PointDoubleBytes_ct {in0Bs out0Bs : List UInt8}
     by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes2CheckLeak]; simp [h0, hOut, List.append_assoc]⟩
 
-public theorem ed25519EncodePointBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519EncodePointBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 128) (hOut : out0Bs.length = 32) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64) (tr₀ : LeakTrace) :
@@ -1437,7 +1410,7 @@ public theorem ed25519EncodePointBytes_ct {in0Bs out0Bs : List UInt8}
     by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes2CheckLeak]; simp [h0, hOut, List.append_assoc]⟩
 
-public theorem ed25519PointAddBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
+private theorem ed25519PointAddBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 128) (h1 : in1Bs.length = 128) (hOut : out0Bs.length = 128)
     {R : Mem 64 → Prop} {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (in1Bs.At p1) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (tr₀ : LeakTrace) :
@@ -1459,7 +1432,7 @@ public theorem ed25519PointAddBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
     by fperm hm, by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes3CheckLeak]; simp [h0, h1, hOut, List.append_assoc]⟩
 
-public theorem ed25519ScalarmultBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
+private theorem ed25519ScalarmultBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (h1 : in1Bs.length = 128) (hOut : out0Bs.length = 128)
     {R : Mem 64 → Prop} {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (in1Bs.At p1) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (tr₀ : LeakTrace) :
@@ -1480,7 +1453,7 @@ public theorem ed25519ScalarmultBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
     hout, hks, hpt, by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes3CheckLeak]; simp [h0, h1, hOut, List.append_assoc]⟩
 
-public theorem ed25519PointDecodeBytes_ct {in0Bs out0Bs : List UInt8}
+private theorem ed25519PointDecodeBytes_ct {in0Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (hOut : out0Bs.length = 128) {R : Mem 64 → Prop}
     {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (l1 : BitVec 64) (tr₀ : LeakTrace) :
@@ -1507,7 +1480,7 @@ public theorem ed25519PointDecodeBytes_ct {in0Bs out0Bs : List UInt8}
     by fperm hm, by fperm hm, fun _ _ _ _ => by
       dsimp only [bytes2CheckLeak]; simp [h0, hOut, List.append_assoc]⟩
 
-public theorem ed25519ScalarMuladdBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
+private theorem ed25519ScalarMuladdBytes_ct {in0Bs in1Bs out0Bs : List UInt8}
     (h0 : in0Bs.length = 32) (h1 : in1Bs.length = 64) (hOut : out0Bs.length = 32)
     {R : Mem 64 → Prop} {p0 p1 pout : BitVec 64} {m : Mem 64}
     (hm : (Eq (in0Bs.At p0) ⋆ Eq (in1Bs.At p1) ⋆ Eq (out0Bs.At pout) ⋆ R) m) (tr₀ : LeakTrace) :
