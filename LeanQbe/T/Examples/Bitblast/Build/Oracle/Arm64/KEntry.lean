@@ -35,19 +35,19 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def ext_bv_solve_bytes : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
-   (("bv_eval_program", [i64], [.bool]), 576),
+   (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
-   (("bv_dimacs_write", [i64, i32], [.bool]), 192),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600)]
+   (("bv_dimacs_write", [i64, i32], [.bool]), 208),
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1664)]
 
 @[expose] def hints : List armIsa.Hints := [hint_bv_solve_bytes]
 
 @[expose] def ext : List (SigEntry × Nat) :=
   [(("bv_validate", [i64, i64], [.bool]), 160),
    (("bv_init_workspace", [i64, i64, i64, i64], [.bool]), 160),
-   (("bv_eval_program", [i64], [.bool]), 576),
+   (("bv_eval_program", [i64], [.bool]), 560),
    (("bv_coi_mark", [i64, i32], []), 0),
-   (("bv_dimacs_write", [i64, i32], [.bool]), 192),
-   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1600)]
+   (("bv_dimacs_write", [i64, i32], [.bool]), 208),
+   (("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]), 1664)]
 
 end LeanQbe.T.Examples.Bitblast.Build.Oracle.Arm64.KEntry

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.TailInl
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle
 import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
+import LeanQbe.T.Examples.Kissat.Build.Arm64.BrCondToExprElab
 meta import Lean
 meta import LeanQbe.T.Arm64.Isa
 meta import LeanQbe.T.Examples.Vibesat.Link.Arm64.Oracle

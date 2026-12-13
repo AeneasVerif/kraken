@@ -1709,6 +1709,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail0
 public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail1
 public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail2
 public import LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail3
+public import LeanQbe.T.Examples.Vibesat.Link.Amd64.TailCard
 
 set_option autoImplicit false
 

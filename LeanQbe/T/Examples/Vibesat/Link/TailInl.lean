@@ -6,18 +6,20 @@ module
 
 public import LeanQbe.T.InlinePlanSeg
 public import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
+public import LeanQbe.T.Examples.Vibesat.Src.Cardinality
 public import LeanQbe.T.Examples.Vibesat.Src.Search
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Examples.Vibesat.Src.XorGaussWasm
+meta import LeanQbe.T.Examples.Vibesat.Src.Cardinality
 meta import LeanQbe.T.Examples.Vibesat.Src.Search
 
 /-!
 # Flat-Materialized Tail Segment (`Vibesat.Link.TailInl`)
 
-Declarative `inline_seg!` materializing the `23` Vibesat host tail functions
-(`XorGaussWasm.fns ++ Vibesat.Src.Search.fns`) with an empty inline plan (`[]`),
-emitting `inl.flatFns`, `inl.fns`, `inl.fns_flat_eq`, and `inl.inl_eq` for `seg_cert!`.
+Declarative `inline_seg!` materializing the `25` Vibesat host tail functions
+(`(XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns`) with an empty inline plan
+(`[]`), emitting `inl.flatFns`, `inl.fns`, `inl.fns_flat_eq`, and `inl.inl_eq` for `seg_cert!`.
 Zero ISA imports (`M4`-clean).
 -/
 
@@ -31,18 +33,22 @@ open LeanQbe.T
 open LeanQbe.T.Examples.Vibesat.Src
 open scoped LeanQbe.T
 
-/-- Source tail function list (`XorGaussWasm ++ Vibesat.Src.Search`, `23` fns). -/
+/-- Source tail function list (`(XorGaussWasm ++ Cardinality) ++ Vibesat.Src.Search`, `25` fns). -/
 @[expose] def tailSrcFns : List Fn :=
-  XorGaussWasm.fns ++ Vibesat.Src.Search.fns
+  (XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns
 
-/-- Empty inline plan for tail segment. -/
-@[expose] def emptyPlan : InlPlan := []
+/-- Intra-tail inline plan inlining `vibesat_simplify_m6` into `vibesat_search_m6` and
+`vibesat_solve_bytes_wasm` into `vibesat_solve_bytes` to preserve the `1648 B` Arm64 and
+`1816 B` x64 entry stack budgets. -/
+@[expose] def tailPlan : InlPlan :=
+  [("vibesat_search_m6", ["vibesat_simplify_m6"]),
+   ("vibesat_solve_bytes", ["vibesat_solve_bytes_wasm"])]
 
 /-- Empty export list for tail segment. -/
 @[expose] def emptyExports : List Fn := []
 
 inline_seg! inl tailSrcFns
-  (plan := emptyPlan)
+  (plan := tailPlan)
   (exports := emptyExports)
 
 /-- Helper functions `f0..f8` (`vg_rd32..vg_clear_marks`, stack bound `0` on both ISAs). -/
@@ -54,14 +60,14 @@ inline_seg! inl tailSrcFns
 @[expose] noncomputable def s1Fns : List Fn :=
   [inl.fn.f9, inl.fn.f10, inl.fn.f11, inl.fn.f12]
 
-/-- Deriv/commit/Wasm wrapper functions `f13..f17`
-    (`vg_check_deriv_steps..vibesat_xorgauss_wasm`). -/
+/-- Deriv/commit/Wasm wrapper and Cardinality functions `f13..f19`
+(`vg_check_deriv_steps..vibesat_card_refute`). -/
 @[expose] noncomputable def s2Fns : List Fn :=
-  [inl.fn.f13, inl.fn.f14, inl.fn.f15, inl.fn.f16, inl.fn.f17]
+  [inl.fn.f13, inl.fn.f14, inl.fn.f15, inl.fn.f16, inl.fn.f17, inl.fn.f18, inl.fn.f19]
 
-/-- Top-level Search functions `f18..f22` (`vibesat_preprocess_m6..vibesat_solve_bytes`). -/
+/-- Top-level Search functions `f20..f24` (`vibesat_preprocess_m6..vibesat_solve_bytes`). -/
 @[expose] noncomputable def s3Fns : List Fn :=
-  [inl.fn.f18, inl.fn.f19, inl.fn.f20, inl.fn.f21, inl.fn.f22]
+  [inl.fn.f20, inl.fn.f21, inl.fn.f22, inl.fn.f23, inl.fn.f24]
 
 /-- Partition equality `inl.fns = s0Fns ++ s1Fns ++ s2Fns ++ s3Fns`. -/
 theorem inl_fns_split_eq : inl.fns = s0Fns ++ s1Fns ++ s2Fns ++ s3Fns := rfl

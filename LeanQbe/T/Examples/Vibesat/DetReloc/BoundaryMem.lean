@@ -21,6 +21,7 @@ Lifts 3-region Kissat `MemRel kissatRelocCfg` into 5-region `MemRel vibesatReloc
 -/
 
 set_option autoImplicit false
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
@@ -79,7 +80,7 @@ public theorem memRel_vibesat_false_of_kissat
   dsimp only at hmem
   rwa [hflt, hflt, union_empty_right', union_empty_right'] at hmem
 
-public theorem kissatScalarBytesEq_take_of_vibesat {w₁ w₂ : List UInt8} {ka : Nat}
+private theorem kissatScalarBytesEq_take_of_vibesat {w₁ w₂ : List UInt8} {ka : Nat}
     (h1m : 1048576 ≤ w₁.length) (hle : ka ≤ vibesatWasmMemOff w₁.length)
     (hvw : vibesatScalarBytesEq w₁ w₂) :
     kissatScalarBytesEq (w₁.take ka) (w₂.take ka) := by
@@ -235,7 +236,9 @@ private theorem fullM6HdrDesc_no_codePtr {r q : Nat} {sd : StructDesc}
           | .codePtr _ _ _ | .optCodePtr _ _ _ => false
           | _ => true) = true := by t_kernel_rfl
       have hmem := List.all_eq_true.mp hall q (List.mem_range.mpr hq_lt)
-      cases hsk : fullM6HdrDesc.slotKind q <;> simp [hsk] at hmem ⊢
+      cases hsk : fullM6HdrDesc.slotKind q with
+      | codePtr _ _ _ | optCodePtr _ _ _ => rw [hsk] at hmem; cases hmem
+      | _ => trivial
     · have hno : ¬(8 * q + 8 ≤ fullM6HdrDesc.size) := by dsimp [fullM6HdrDesc]; omega
       have hsc : fullM6HdrDesc.slotKind q = .scal := by unfold StructDesc.slotKind; simp [hno]
       rw [hsc]; trivial
@@ -270,7 +273,9 @@ public theorem memRel_kissat_lift_012 {ρ₁ ρ₂ p₁ p₂ : Placement} {m₁ 
       | ptr target nn =>
         have ht := ht_fn target (by simp [hk])
         rw [hk] at hv
-        cases nn <;> simp only [RKind.ofCellKind, ValRel, PtrBndRel, Placement.delta] at hv ⊢
+        cases nn <;>
+          (dsimp only [RKind.ofCellKind, ValRel, PtrBndRel] at hv ⊢
+           simp only [Placement.delta] at hv ⊢)
         · rw [← hb1 target ht, ← hb2 target ht]; exact ⟨ht, hv.2⟩
         · rcases hv with ⟨_, sl_le, off, hlo, hhi, h1, h2⟩
           exact ⟨ht, sl_le, off, hlo, (hs1 target ht) ▸ hhi,

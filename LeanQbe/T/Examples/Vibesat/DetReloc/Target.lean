@@ -6,9 +6,10 @@ module
 
 public import LeanQbe.T.Det.TargetLift
 public import LeanQbe.T.Det.InlineDet
-public import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
+public import LeanQbe.T.Examples.Vibesat.DetReloc.BoundaryWasm
 public import LeanQbe.T.Examples.Vibesat.Link.Common
 public import LeanQbe.T.Examples.Vibesat.Proofs.Full
+import LeanQbe.T.Examples.Vibesat.DetReloc.Boundary
 import LeanQbe.T.Det.Frame
 import LeanQbe.T.FlatDirectLemmas
 import LeanQbe.T.MainLemmas
@@ -49,6 +50,8 @@ open LeanQbe.T.Examples.Vibesat.Proofs.Full
 open LeanQbe.T.Examples.Vibesat.Link.Common
 
 public section
+
+export LeanQbe.T.Examples.Kissat.DetReloc (DetBuffersOk extractSolverModel)
 
 /-- Canonical `RelocSig` of lowered Wasm entry `vibesat_wasm_xorgauss`. -/
 abbrev vibesatWasmExtRelocSig : RelocSig := wasmExtRelocSig
@@ -436,34 +439,13 @@ theorem fnsRelocChecked_filterGuestTbl {topoMod : Module} {guestTbl : SigTable}
 
 /-! ## 3. `vibesatHostModule_ok_orRun` & Guest `runEnv` Linking -/
 
-private theorem vibesatHostFns_opsDet : Full.vibesatHostFns.all Fn.opsDet = true := by
-  rw [vibesatHostFns_split, List.all_append, Bool.and_eq_true]
-  refine ⟨?_, ?_⟩
-  · rw [List.all_eq_true]
-    intro fn hfn
-    exact List.all_eq_true.mp kissatModule_opsDet fn (kissat40Fns_sub_kissat hfn)
-  · have htail :
-        (((XorGaussWasm.fns ++ Cardinality.fns) ++ Vibesat.Src.Search.fns).all Fn.exprOpsDet) =
-          true := by
-      t_kernel_rfl
-    rw [List.all_eq_true]
-    intro fn hfn
-    exact Fn.opsDet_of_exprOpsDet
-      (vibesatHostModule_wf fn (by
-        dsimp only [Full.vibesatHostModule]; rw [vibesatHostFns_split]
-        exact List.mem_append_right _ hfn))
-      (List.all_eq_true.mp htail fn hfn)
-
 private theorem vibesatHostModule_ok_orRun {wm : WModule} {topoMod : Module}
     (hsub : ∀ f ∈ topoMod.fns, f ∈ (lowerModule wm).fns)
     (hnd : ((topoMod.fns ++ Full.vibesatHostFns).map Fn.name).Nodup)
     (hops_g : topoMod.opsDet = true) :
     ModuleOk (vibesatHostEnv.orRun (vibesatLinkedMod topoMod)) Full.vibesatHostModule := by
   let M_full := vibesatLinkedMod topoMod
-  have hops_full : M_full.opsDet = true := by
-    dsimp only [M_full, vibesatLinkedMod]
-    rw [Module.opsDet, List.all_append, Bool.and_eq_true]
-    exact ⟨hops_g, vibesatHostFns_opsDet⟩
+  have hops_full : M_full.opsDet = true := vibesatLinkedMod_opsDet hops_g
   have hnd_full : M_full.namesNodup := vibesatLinkedMod_namesNodup hnd
   have hwf_full : ∀ fn ∈ M_full.fns, fn.Wf :=
     vibesatLinkedMod_wf fun fn hfn => lowerModule_wf wm fn (hsub fn hfn)
@@ -490,208 +472,6 @@ private theorem lookupFn_append_left_of_mem {M₁ : Module} {fs₂ : List Fn}
   · exact lookupFn_of_mem hnd₁ h1
   · rw [List.map_append, List.nodup_append] at hnd
     exact absurd rfl (hnd.2.2 gn.name hg gn.name (List.mem_map_of_mem h2))
-
-private theorem mem_of_listGet?_tgt {α : Type} :
-    ∀ {xs : List α} {j : Nat} {e : α}, listGet? xs j = some e → e ∈ xs
-  | [], _, _, h => by cases h
-  | _ :: _, 0, _, h => by cases h; exact List.mem_cons_self
-  | _ :: xs, n + 1, _, h => List.mem_cons_of_mem _ (mem_of_listGet?_tgt h)
-
-private theorem lookupLabel_callsOnlyIn {allowed : List Sym} {rs : List Ty} :
-    {ls : List (GroupFrame rs)} →
-    (∀ fr ∈ ls, ∀ e ∈ fr.entries, tflatCallsPred (fun f => allowed.contains f) e.2 = true) →
-    ∀ {j : Nat} {ts : List Ty} {b : TFlat rs} {vs' : List ((t : Ty) × Val t)}
-      {ls' : List (GroupFrame rs)},
-    lookupLabel ls j = some ⟨ts, b, vs', ls'⟩ →
-    tflatCallsPred (fun f => allowed.contains f) b = true ∧
-      (∀ fr ∈ ls', ∀ e ∈ fr.entries, tflatCallsPred (fun f => allowed.contains f) e.2 = true)
-  | [], _, _, _, _, _, _, hl => by cases hl
-  | fr :: _, hls, j, ts, b, vs', ls', hl => by
-    dsimp only [lookupLabel] at hl
-    split at hl
-    · cases hget : listGet? fr.entries j with
-      | none => rw [hget] at hl; cases hl
-      | some e =>
-        rw [hget] at hl; cases hl
-        exact ⟨hls fr List.mem_cons_self e (mem_of_listGet?_tgt hget), hls⟩
-    · exact lookupLabel_callsOnlyIn (fun f hf => hls f (List.mem_cons_of_mem _ hf)) hl
-
-private theorem tblocks_pushTBlocks_callsOnlyIn {allowed : List Sym} {rs : List Ty} :
-    {sig : List (List Ty)} → {bodies : TBlocks rs sig} →
-    {acc : List ((_ : List Ty) × TFlat rs)} →
-    tblocksCallsPred (fun f => allowed.contains f) bodies = true →
-    (∀ e ∈ acc, tflatCallsPred (fun f => allowed.contains f) e.2 = true) →
-    ∀ e ∈ pushTBlocks bodies acc, tflatCallsPred (fun f => allowed.contains f) e.2 = true
-  | _, .nil, _, _, hacc, e, he => hacc e he
-  | _, .cons _ _, _, hb, hacc, e, he => by
-    simp only [tblocksCallsPred, Bool.and_eq_true] at hb
-    refine tblocks_pushTBlocks_callsOnlyIn hb.2 (fun e' he' => ?_) e he
-    rcases List.mem_cons.mp he' with rfl | hrest
-    · exact hb.1
-    · exact hacc e' hrest
-
-private theorem interpFlat_append_left_rev {M₁ : Module} {fs₂ : List Fn}
-    (hnd : ((M₁.fns ++ fs₂).map Fn.name).Nodup) (hnd₁ : M₁.namesNodup)
-    (hcalls_mod : ∀ gn ∈ M₁.fns,
-      tflatCallsPred (fun f => (M₁.fns.map Fn.name).contains f) (reifyFunc gn.body) = true) :
-    ∀ (fuel : Nat) {rs : List Ty} (ls : List (GroupFrame rs))
-      (vs : List ((t : Ty) × Val t)) (tf : TFlat rs) (m m' : Mem 64) (r : Tup Val rs),
-      (∀ fr ∈ ls, ∀ e ∈ fr.entries,
-        tflatCallsPred (fun f => (M₁.fns.map Fn.name).contains f) e.2 = true) →
-      tflatCallsPred (fun f => (M₁.fns.map Fn.name).contains f) tf = true →
-      interpFlat { fns := M₁.fns ++ fs₂, externs := [], exits := [] } fuel ls vs tf m = .ok r m' →
-      interpFlat M₁ fuel ls vs tf m = .ok r m'
-  | 0, _, _, _, _, _, _, _, _, _, h => by dsimp only [interpFlat] at h; cases h
-  | fuel + 1, rs, ls, vs, tf, m, m', r, hls, htf, h => by
-    cases tf with
-    | let_ op k =>
-      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
-      cases hop : evalOp vs op with
-      | none => rw [hop] at h; cases h
-      | some v =>
-        rw [hop] at h
-        exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m m' r hls htf h
-    | roAddr _ _ | fnAddr _ _ | callInd _ _ _ _ | stackalloc _ _ _ _ _ =>
-      dsimp only [interpFlat] at h; cases h
-    | callTable tbl bs idx args k =>
-      simp only [tflatCallsPred, Bool.and_eq_true] at htf
-      dsimp only [interpFlat] at h ⊢
-      cases hi : evalArg vs idx with
-      | none => rw [hi] at h; cases h
-      | some vidx =>
-        cases ha : evalArgs vs args with
-        | none => rw [hi, ha] at h; cases h
-        | some vargs =>
-          rw [hi, ha] at h; dsimp only at h ⊢
-          cases hget : tbl.targets[vidx.toNat]? with
-          | none => rw [hget] at h; cases h
-          | some f =>
-            rw [hget] at h; dsimp only at h ⊢
-            have hf_keep := List.all_eq_true.mp htf.1 f (List.mem_of_getElem? hget)
-            cases hl : lookupFn { fns := M₁.fns ++ fs₂, externs := [], exits := [] } f _ bs with
-            | none => rw [hl] at h; cases h
-            | some calleeBody =>
-              rw [hl] at h; dsimp only at h ⊢
-              have hl1 := lookupFn_append_left_of_mem hnd hnd₁ (List.contains_iff_mem.mp hf_keep) hl
-              rw [hl1]; dsimp only
-              obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, hgn_body⟩ := lookupFn_some hl1
-              have hcal_ok : tflatCallsPred (fun g => (M₁.fns.map Fn.name).contains g)
-                  (reifyFunc calleeBody) = true := by
-                cases gn; dsimp only at hgn_nm hgn_as hgn_rs hgn_body
-                subst hgn_as hgn_rs hgn_body
-                simpa using hcalls_mod _ hgn
-              cases hc : interpFlat { fns := M₁.fns ++ fs₂, externs := [], exits := [] }
-                  fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
-              | outOfFuel => rw [hc] at h; cases h
-              | ub => rw [hc] at h; cases h
-              | exit _ _ _ => rw [hc] at h; cases h
-              | ok rets m1 =>
-                rw [hc] at h
-                rw [interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel [] (pushTup vargs [])
-                  (reifyFunc calleeBody) m m1 rets (fun _ hm => nomatch hm) hcal_ok hc]
-                exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m1 m' r
-                  hls htf.2 h
-    | load t a k =>
-      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
-      cases ha : evalArg vs a with
-      | none => rw [ha] at h; cases h
-      | some av =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hval : loadVal m t av with
-        | none => rw [hval] at h; cases h
-        | some v =>
-          rw [hval] at h
-          exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m m' r hls htf h
-    | store v a k =>
-      dsimp only [tflatCallsPred] at htf; dsimp only [interpFlat] at h ⊢
-      cases hv : evalArg vs v with
-      | none => rw [hv] at h; cases h
-      | some vv =>
-        cases ha : evalArg vs a with
-        | none => rw [hv, ha] at h; cases h
-        | some av =>
-          rw [hv, ha] at h; dsimp only at h ⊢
-          cases hst : m.loadInt av _ with
-          | none => rw [hst] at h; cases h
-          | some _ =>
-            rw [hst] at h
-            exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k _ m' r hls htf h
-    | call f bs args k =>
-      simp only [tflatCallsPred, Bool.and_eq_true] at htf
-      dsimp only [interpFlat] at h ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hl : lookupFn { fns := M₁.fns ++ fs₂, externs := [], exits := [] } f _ bs with
-        | none => rw [hl] at h; cases h
-        | some calleeBody =>
-          rw [hl] at h; dsimp only at h ⊢
-          have hl1 := lookupFn_append_left_of_mem hnd hnd₁ (List.contains_iff_mem.mp htf.1) hl
-          rw [hl1]; dsimp only
-          obtain ⟨gn, hgn, hgn_nm, hgn_as, hgn_rs, hgn_body⟩ := lookupFn_some hl1
-          have hcal_ok : tflatCallsPred (fun g => (M₁.fns.map Fn.name).contains g)
-              (reifyFunc calleeBody) = true := by
-            cases gn; dsimp only at hgn_nm hgn_as hgn_rs hgn_body
-            subst hgn_as hgn_rs hgn_body
-            simpa using hcalls_mod _ hgn
-          cases hc : interpFlat { fns := M₁.fns ++ fs₂, externs := [], exits := [] }
-              fuel [] (pushTup vargs []) (reifyFunc calleeBody) m with
-          | outOfFuel => rw [hc] at h; cases h
-          | ub => rw [hc] at h; cases h
-          | exit _ _ _ => rw [hc] at h; cases h
-          | ok rets m1 =>
-            rw [hc] at h
-            rw [interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel [] (pushTup vargs [])
-              (reifyFunc calleeBody) m m1 rets (fun _ hm => nomatch hm) hcal_ok hc]
-            exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls _ k m1 m' r
-              hls htf.2 h
-    | jnz c t e =>
-      simp only [tflatCallsPred, Bool.and_eq_true] at htf
-      dsimp only [interpFlat] at h ⊢
-      cases hc : evalArg vs c with
-      | none => rw [hc] at h; cases h
-      | some b =>
-        rw [hc] at h
-        cases b with
-        | true =>
-          exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls vs t m m' r hls htf.1 h
-        | false =>
-          exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls vs e m m' r hls htf.2 h
-    | jump j args =>
-      dsimp only [interpFlat] at h ⊢
-      cases ha : evalArgs vs args with
-      | none => rw [ha] at h; cases h
-      | some vargs =>
-        rw [ha] at h; dsimp only at h ⊢
-        cases hl : lookupLabel ls j with
-        | none => rw [hl] at h; cases h
-        | some entry =>
-          rcases entry with ⟨ts', b, vs_tgt, ls_tgt⟩
-          rw [hl] at h; dsimp only at h ⊢
-          cases hd : listTyDecEq ts' _ with
-          | isFalse => rw [hd] at h; cases h
-          | isTrue heq =>
-            subst heq; rw [hd] at h
-            obtain ⟨hb, hls'⟩ := lookupLabel_callsOnlyIn hls hl
-            exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel ls_tgt
-              (pushTup vargs vs_tgt) b m m' r hls' hb h
-    | ret vs' => exact h
-    | exit _ args =>
-      dsimp only [interpFlat] at h
-      cases ha : evalArgs vs args <;> rw [ha] at h <;> cases h
-    | hlt => dsimp only [interpFlat] at h; cases h
-    | group bodies k =>
-      simp only [tflatCallsPred, Bool.and_eq_true] at htf
-      dsimp only [interpFlat] at h ⊢
-      exact interpFlat_append_left_rev hnd hnd₁ hcalls_mod fuel
-        (GroupFrame.ofTBlocks bodies vs :: ls) vs k m m' r
-        (fun fr hfr e he => by
-          rcases List.mem_cons.mp hfr with hfl | hrest
-          · subst hfl
-            exact tblocks_pushTBlocks_callsOnlyIn (acc := []) htf.1 (fun _ hm => nomatch hm) e he
-          · exact hls fr hrest e he)
-        htf.2 h
 
 private theorem topoMod_fns_callsOnlyIn {topoMod : Module}
     (hacyc : (topoModClean topoMod).checkAcyclic = true)
@@ -917,7 +697,9 @@ private theorem vibesat_guest_wasmExtern_fnSpec_orRun {T : Target} [PostPairOk T
           dsimp only at hgn'_nm hgn'_as hgn'_rs hgn'_body this
           subst hgn'_as hgn'_rs hgn'_body
           exact this
-        exact interpFlat_append_left_rev (M₁ := topoModClean topoMod) hnd hnd_clean hcalls_clean
+        exact interpFlat_submod_agree (vibesatLinkedMod_namesNodup hnd) hnd_clean
+          (fun _ hf => List.mem_append_left _ hf) (fun _ hf => hf)
+          (fun _ hg => List.contains_iff_mem.mp hg) hcalls_clean
           fuel' [] (pushTup xs []) (reifyFunc fnBody') m m0 r0 (fun _ hm => nomatch hm)
           htf_fn hrun'
     have hLeClean := runEnv_le_semChunks_acyc hnd_clean hwf_clean hops_g guestCert.chunks
@@ -988,7 +770,7 @@ private theorem vibesat_hostCert_solve_bytes_fnSpec_orRun {T : Target} [PostPair
   have hlegSolve := legalSig_solve_bytes lt h64
   have hModOkOr := vibesatHostModule_ok_orRun hsub hnd hops_g
   have hInl := LinkedCert.fnSpec_inlinePlan
-    (mod := Full.vibesatHostModule) (plan := fullPlan) hostCert h
+    (mod := Full.vibesatHostModule) (plan := vibesatPlan) hostCert h
     (vibesatHostEnv.orRun (vibesatLinkedMod topoMod)) k_h hc_h hu hModOkOr ?_ ?_
     (fun _ hm => nomatch hm) vibesat_solve_bytes_mem_entry
   · rcases hInl with ⟨hdef, hfn⟩

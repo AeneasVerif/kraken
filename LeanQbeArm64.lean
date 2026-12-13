@@ -792,6 +792,7 @@ public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backbone.KissatBinaryClauses
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatBacktrackAfterConflict
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Backtrack.KissatDeactivateVariable
+public import LeanQbe.T.Examples.Kissat.Build.Arm64.BrCondToExprElab
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatBumpAnalyzed
 public import LeanQbe.T.Examples.Kissat.Build.Arm64.Bump.KissatSortBumpQueue
@@ -1073,6 +1074,7 @@ public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail0
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail1
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail2
 public import LeanQbe.T.Examples.Vibesat.Link.Arm64.Tail3
+public import LeanQbe.T.Examples.Vibesat.Link.Arm64.TailCard
 
 set_option autoImplicit false
 

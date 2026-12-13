@@ -183,6 +183,10 @@ def VibesatCarveShape (carve : Bool) (wlen : Nat) : Prop :=
     3456 ≤ vibesatWasmMemOff wlen ∧
     vibesatWasmMemOff wlen ≤ vibesatVmBaseOff wlen)
 
+end
+
+public section
+
 theorem vibesatCarveShape_of_cond {cnfBytes : List UInt8} {wlen : Nat}
     (hc : vibesatWasmCarveCond cnfBytes wlen) : VibesatCarveShape true wlen := by
   refine ⟨by have := hc.1; omega, fun _ => ⟨hc.1, by have := hc.2.2.1; omega, ?_⟩⟩
@@ -774,7 +778,7 @@ theorem vibesat_extractSolverModel_eq_of_memRel {carve : Bool}
 
 /-- Extend Kissat's canonical `canonWorkInit` to Vibesat's 5-region `MemRel` (writing
 `vm[0] = ρ.base 3` at `vibesatVmBaseOff w.length` when `carve = true`). -/
-def vibesatCanonWorkInit (carve : Bool) (ρ : Placement) (w : List UInt8) : List UInt8 :=
+@[expose] def vibesatCanonWorkInit (carve : Bool) (ρ : Placement) (w : List UInt8) : List UInt8 :=
   let wk := canonWorkInit ρ w
   if carve then writeU64Slot wk (vibesatVmBaseOff w.length) (ρ.base 3) else wk
 

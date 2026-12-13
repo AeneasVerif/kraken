@@ -11,8 +11,8 @@ public import LeanQbe.T.Examples.Vibesat.Src.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.kissat_lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.kissat_compact
 public import LeanQbe.T.Examples.Kissat.Proofs.Search.Callees
+import LeanQbe.T.Examples.Kissat.Proofs.Search.kissat_preprocess
 import LeanQbe.T.Examples.Vibesat.Proofs.Search.Basic
-import LeanQbe.T.Examples.Vibesat.Proofs.Search.PrepStages
 import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Search.CompactCall
 import LeanQbe.T.Examples.Kissat.Proofs.Search.SearchCalls
@@ -26,16 +26,15 @@ meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 # FrameCalc WP Soundness Proof for `vibesat_preprocess_m6`
 (`Vibesat.Proofs.Search.vibesat_preprocess_m6`)
 
-Verifies `vibesat_preprocess_m6_body` against `Vibesat.Spec.Search.vibesatPreprocessSpec`
-(`SearchPrepMem` over `39` arrays + `M6HdrExt` + optional `WasmMemInv`), dispatching
-level-0 propagation (`vibesat_prep_sweep_wp`), optional `vibesat_xorgauss_wasm`
-(`vibesatXorgaussWasmSpec`), and the probe/compact tail (`vibesat_prep_tail_wp`).
-(`set_option framecalc.check true`, `0` legacy `Kissat` Proof imports, `0` hub imports,
-`0` `public section`).
+Verifies `vibesat_preprocess_m6_body` against `Vibesat.Spec.Search.vibesatPreprocessSpec`,
+reusing `Kissat.Proofs.Search.{prepSweep_wp, prepScaleProbeTail_wp}` directly for the shared
+level-0 sparse-collect/propagate loop and post-XorGauss probe/scale tail, and verifying only the
+genuine `vibesat_card_refute` and `vibesat_xorgauss_wasm` extensions.
 -/
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.Proofs.Search
 
@@ -56,6 +55,93 @@ open LeanQbe.T.Examples.Vibesat.Spec.Search
 open LeanQbe.T.Examples.Vibesat.Spec.XorGaussWasm
 open LeanQbe.T.Examples.Vibesat.Spec.Cardinality
 open LeanQbe.T.Examples.Vibesat.Src.Search
+
+private theorem prepWasm_set_hdr {hp : BitVec 64} (h h' : FullHdr)
+    {ext : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hc : h.CfgEq h')
+    (hm : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h preprocessArrs vs ⋆
+      swpSchedRegion h ⋆ R) m) :
+    (SearchPrepMem hp h' ext vs ⋆ R) m := by
+  unfold SearchPrepMem
+  rw [← ArrSet.congr_hdr hc, (CompactCfgCompat.of_cfgEq hc).swpSchedRegion_eq]
+  framecalc
+
+private abbrev VibesatPrepPost (F0 : CNF Nat) (hp : BitVec 64) (h0 : FullHdr)
+    (vmCtx memBase memLen memCap : BitVec 64) (R : Mem 64 → Prop) (Q : Post [i64]) : Prop :=
+  ∀ (r : BitVec 64) (h' : FullHdr) (ext' : List (BitVec 64)) (vs' : ArrVals)
+    (memLen' : BitVec 64) (m' : Mem 64),
+    M6Geom hp ext' → CompactCfgCompat h0 h' →
+    SearchHdrBounds h' → ArrLensOk h' preprocessArrs vs' →
+    memLen.toNat ≤ memLen'.toNat →
+    (r = 0#64 ∨ r = 1#64 ∨ r = 10#64 ∨ r = 20#64) →
+    h'.fuel.toNat ≤ h0.fuel.toNat →
+    (r = 20#64 → F0.Unsat) →
+    (r = 1#64 → SearchSparseInv F0 h' vs' ∧ h'.cur_level = 0#64) →
+    (r = 10#64 → h'.extend_len.toNat ≤ h'.extend_cap.toNat) →
+    WasmMemInv (vmCtx != 0#64) vmCtx memBase memLen' memCap
+      (fun hm => (SearchPrepMem hp h' ext' vs' ⋆ R) hm) m' →
+    Q (r, ()) m'
+
+private theorem toPrepPostQ
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 : FullHdr}
+    {vmCtx memBase memLen memLenCur memCap : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hml : memLen.toNat ≤ memLenCur.toNat)
+    (hcap : vmCtx ≠ 0#64 → memLenCur.toNat ≤ memCap.toNat)
+    (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q) :
+    PrepPostQ empHdrFrame F0 hp h0 (wasmOptFrame vmCtx memBase memLenCur memCap R) Q := by
+  intro r h' ext' vs' m' hm6 hc hb hl hr hfl h20 h1 h10 hm'
+  unfold empHdrFrame at hm'
+  rw [sep_emp] at hm'
+  exact hQ r h' ext' vs' memLenCur m' hm6 hc hb hl hml hr hfl h20 h1 h10
+    (wasmMemInv_unpack hcap hm')
+
+private theorem prepRet0
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 : FullHdr}
+    {vmCtx memBase memLen memCap : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q)
+    (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (memLen' : BitVec 64) (m' : Mem 64)
+    (hm6 : M6Geom hp ext) (hc : CompactCfgCompat h0 h) (hb : SearchHdrBounds h)
+    (hl : ArrLensOk h preprocessArrs vs) (hml : memLen.toNat ≤ memLen'.toNat)
+    (hcap : vmCtx ≠ 0#64 → memLen'.toNat ≤ memCap.toNat) (hfl : h.fuel.toNat ≤ h0.fuel.toNat)
+    (hm' : (SearchPrepMem hp h ext vs ⋆ wasmOptFrame vmCtx memBase memLen' memCap R) m') :
+    Q (0#64, ()) m' :=
+  hQ 0#64 h ext vs memLen' m' hm6 hc hb hl hml (.inl rfl) hfl (fun x => absurd x (by decide))
+    (fun x => absurd x (by decide)) (fun x => absurd x (by decide)) (wasmMemInv_unpack hcap hm')
+
+private theorem prepRet20
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 : FullHdr}
+    {vmCtx memBase memLen memCap : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q)
+    (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (memLen' : BitVec 64) (m' : Mem 64)
+    (hm6 : M6Geom hp ext) (hc : CompactCfgCompat h0 h) (hb : SearchHdrBounds h)
+    (hl : ArrLensOk h preprocessArrs vs) (hml : memLen.toNat ≤ memLen'.toNat)
+    (hcap : vmCtx ≠ 0#64 → memLen'.toNat ≤ memCap.toNat) (hfl : h.fuel.toNat ≤ h0.fuel.toNat)
+    (hu : F0.Unsat)
+    (hm' : (SearchPrepMem hp h ext vs ⋆ wasmOptFrame vmCtx memBase memLen' memCap R) m') :
+    Q (20#64, ()) m' :=
+  hQ 20#64 h ext vs memLen' m' hm6 hc hb hl hml (.inr (.inr (.inr rfl))) hfl (fun _ => hu)
+    (fun x => absurd x (by decide)) (fun x => absurd x (by decide)) (wasmMemInv_unpack hcap hm')
+
+private theorem prepRet10
+    {F0 : CNF Nat} {hp : BitVec 64} {h0 : FullHdr}
+    {vmCtx memBase memLen memCap : BitVec 64} {R : Mem 64 → Prop} {Q : Post [i64]}
+    (hQ : VibesatPrepPost F0 hp h0 vmCtx memBase memLen memCap R Q)
+    (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals) (memLen' : BitVec 64) (m' : Mem 64)
+    (hm6 : M6Geom hp ext) (hc : CompactCfgCompat h0 h) (hb : SearchHdrBounds h)
+    (hl : ArrLensOk h preprocessArrs vs) (hml : memLen.toNat ≤ memLen'.toNat)
+    (hcap : vmCtx ≠ 0#64 → memLen'.toNat ≤ memCap.toNat) (hfl : h.fuel.toNat ≤ h0.fuel.toNat)
+    (hex : h.extend_len.toNat ≤ h.extend_cap.toNat)
+    (hm' : (SearchPrepMem hp h ext vs ⋆ wasmOptFrame vmCtx memBase memLen' memCap R) m') :
+    Q (10#64, ()) m' :=
+  hQ 10#64 h ext vs memLen' m' hm6 hc hb hl hml (.inr (.inr (.inl rfl))) hfl
+    (fun x => absurd x (by decide)) (fun x => absurd x (by decide)) (fun _ => hex)
+    (wasmMemInv_unpack hcap hm')
+
+private theorem add_empHdrFrame {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
+    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (SearchPrepMem hp h ext vs ⋆ R) m) :
+    (SearchPrepMem hp h ext vs ⋆ empHdrFrame hp h ⋆ R) m := by
+  unfold empHdrFrame; rwa [sep_assoc, sep_comm emp R, ← sep_assoc, sep_emp]
 
 c0_subexpr! prepPostPropSub from vibesat_preprocess_m6_body at [
   letSkip 1, loadSkip 1, letSkip 1, jnzF, letSkip 1, loadSkip 1, letSkip 1, jnzF,
@@ -103,7 +189,10 @@ private theorem vibesat_prep_xg_wp {Γ : Env}
         (SearchPrepMem hp h5 ext5 vs5 ⋆ wasmOptFrame vmCtx memBase memLen5 memCap R) m5)
     ?_ ?_
   · intro _ m5 ⟨h5, ext5, vs5, memLen5, hinv5, hml5, hcap5, hm5⟩
-    exact vibesat_prep_tail_wp hScale hProbe hml5 hcap5 hQ hinv5 hm5
+    exact prepScaleProbeTail_wp empHdrFrame empHdrFrame_ok
+      (hScale.of_le prepScaleDeltaSpecWith_of_spec)
+      (hProbe.of_le (probeSpecWith_of_spec empHdrFrame_ok))
+      (toPrepPostQ hml5 hcap5 hQ) hinv5 (add_empHdrFrame hm5)
   · intro Js hJs
     unfold PrepInv at hinv4
     obtain ⟨hm64, hc4, hb4, hl4, hsp4, hcl4, hfl4⟩ := hinv4
@@ -321,8 +410,14 @@ private theorem vibesat_prep_post_prop_wp {Γ : Env}
                 · ftactic =>
                     exact ⟨h3, ext3, vs3, ⟨hm63, hc3, hb3, hl3, hsp3, hcl3, hfl3⟩, hm3_pre⟩
         · intro J3 hJ3
-          exact vibesat_prep_sweep_wp hSparse hProp hcap0 hQ hJ3
-            ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩ hm2_pre
+          exact prepSweep_wp empHdrFrame empHdrFrame_ok
+            (Env.Has.of_le hSparse (sparseCollectSpecWith_of_spec empHdrFrame_ok))
+            (Env.Has.of_le hProp (searchPropagateSpecWith_of_spec empHdrFrame_ok))
+            (toPrepPostQ (Nat.le_refl _) hcap0 hQ)
+            (fun m3 ⟨h3, ext3, vs3, hinv3, hm3⟩ => by
+              unfold empHdrFrame at hm3; rw [sep_emp] at hm3
+              exact hJ3 m3 ⟨h3, ext3, vs3, hinv3, hm3⟩)
+            ⟨hm62, hc2, hb2, hl2, hsp2, hcl2s, hfl2_le⟩ (add_empHdrFrame hm2_pre)
 
 /-- FrameCalc WP soundness proof for `vibesat_preprocess_m6` against
 `Vibesat.Spec.Search.vibesatPreprocessSpec`. -/

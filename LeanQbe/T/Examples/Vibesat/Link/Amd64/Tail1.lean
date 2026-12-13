@@ -38,6 +38,6 @@ open scoped LeanQbe.T
 seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   LeanQbe.T.Examples.Vibesat.Link.TailInl.s1Fns
   (hints := hints) (ext := ext) (chunkSize := 1) (maxDirs := 600)
-  (maxBound := 2048) (pruneExt := true) (staged := true)
+  (maxBound := 2048) (pruneExt := true)
 
 end LeanQbe.T.Examples.Vibesat.Link.Amd64.Tail1
