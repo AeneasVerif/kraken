@@ -188,30 +188,38 @@ def qICacheHarvard {var fn} :
       -- Refill completion guards (strictly NEVER validate on freeze or FENCE.I!)
       let icRefillDone := isRefillI && inp.qspiRespDone && (!inp.fenceI)
       let icCommitLine := icRefillDone && (!inp.icacheFreeze)
-      -- Bit-mask expansion for 32-bit SRAM byte-lane writes
-      let bmByte0 := if inp.dWstrb[0] then 0xFF#8 else 0x00#8
-      let bmByte1 := if inp.dWstrb[1] then 0xFF#8 else 0x00#8
-      let bmByte2 := if inp.dWstrb[2] then 0xFF#8 else 0x00#8
-      let bmByte3 := if inp.dWstrb[3] then 0xFF#8 else 0x00#8
-      let dByteBm := ((bmByte3 ++ bmByte2) ++ bmByte1) ++ bmByte0
       -- Unified single-port SRAM Port-A arbiter (`A_MEN = clkEn`, `A_DLY = 1`, BIST = 0)
       let icBypass := inp.icacheFreeze
       let refillSramWr := isRefillI && (!icBypass) && inp.qspiWordValid && (!inp.fenceI)
-      let refillSramAddr := ((0#1 ++ st.ccLineIdx) ++ inp.qspiWordIdx)
-      let dSramWr := inp.dReq && inp.dIsStore && dLocalHit && (!refillSramWr)
-      let dSramRd := inp.dReq && (!inp.dIsStore) && dLocalHit && (!refillSramWr)
-      let dSramAddr := (1#1 ++ inp.dAddr[8:2])
-      let ifSramRd := inp.ifReq && ifHit && (!refillSramWr) && (!dSramWr) && (!dSramRd)
-      let ifSramAddr :=
-        if inp.icacheMode[1] then inp.ifPcWord[7:0] else ((0#1 ++ ifIdx) ++ ifWordOff)
+      let dSramAcc := inp.dReq && dLocalHit && (!refillSramWr)
+      let dSramWr := dSramAcc && inp.dIsStore
+      let dSramRd := dSramAcc && (!inp.dIsStore)
+      let ifSramRd := inp.ifReq && ifHit && (!refillSramWr) && (!dSramAcc)
       let sramWen := inp.rstN && (refillSramWr || dSramWr)
       let sramRen := inp.rstN && (dSramRd || ifSramRd)
-      let sramAddr :=
-        if refillSramWr then refillSramAddr
-        else if dSramWr || dSramRd then dSramAddr
-        else ifSramAddr
+      -- FastAddr split SRAM word-address path (`1b` bank + `2b` line + `5b` word = `8b`):
+      -- Uses fast registered-FSM `inp.ifReq` (mutually exclusive with `dReq` in `SocHarvard`)
+      -- so `sramAddr` completely bypasses `isDtcm` (23b MSB cmp) & `dSramWr||dSramRd`!
+      let sramAddrBank :=
+        if refillSramWr then 0#1
+        else if inp.ifReq then (inp.icacheMode[1] && inp.ifPcWord[7])
+        else 1#1
+      let sramAddrLine :=
+        if refillSramWr then st.ccLineIdx
+        else if inp.ifReq then ifIdx
+        else inp.dAddr[8:7]
+      let sramAddrWord :=
+        if refillSramWr then inp.qspiWordIdx
+        else if inp.ifReq then ifWordOff
+        else inp.dAddr[6:2]
+      let sramAddr := (sramAddrBank ++ sramAddrLine) ++ sramAddrWord
       let sramDin := if refillSramWr then inp.qspiWordData else inp.dWdata
-      let sramBm  := if refillSramWr then 0xFFFFFFFF#32 else dByteBm
+      -- Direct byte-lane bit-mask (`refillSramWr || dWstrb[i]`, avoiding 32b post-mux)
+      let bmByte0 := if refillSramWr || inp.dWstrb[0] then 0xFF#8 else 0x00#8
+      let bmByte1 := if refillSramWr || inp.dWstrb[1] then 0xFF#8 else 0x00#8
+      let bmByte2 := if refillSramWr || inp.dWstrb[2] then 0xFF#8 else 0x00#8
+      let bmByte3 := if refillSramWr || inp.dWstrb[3] then 0xFF#8 else 0x00#8
+      let sramBm  := ((bmByte3 ++ bmByte2) ++ bmByte1) ++ bmByte0
       -- I-Cache tag & valid bit updates (strictly pinned when frozen, cleared on reset/FENCE.I)
       let icMaskBit := (1#4 <<< (0#2 ++ st.ccLineIdx))
       let icValidN :=
@@ -322,6 +330,40 @@ theorem qICacheHarvard_wf :
 private theorem bv1_zero_and (x : BitVec 1) : (0#1 &&& x) = 0#1 := by revert x; decide
 private theorem bv1_and_zero (x : BitVec 1) : (x &&& 0#1) = 0#1 := by revert x; decide
 
+private theorem bv8_fastAddr_dSram (a : BitVec 24) :
+    (((1#1 ++ a.extractLsb' 7 2).cast (Nat.add_comm 1 2) ++ a.extractLsb' 2 5).cast
+      (Nat.add_comm 3 5)) =
+    (1#1 ++ a.extractLsb' 2 7).cast (Nat.add_comm 1 7) := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  match i, hi with
+  | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ =>
+    simp (config := { ground := true }) only [BitVec.getLsbD_cast, BitVec.getLsbD_append,
+      BitVec.getLsbD_extractLsb', Bool.true_and, ↓reduceIte]
+  | _ + 8, hi => omega
+
+private theorem bv8_fastAddr_ifSram (m1 : BitVec 1) (pc : BitVec 19) :
+    ((((m1 &&& pc.extractLsb' 7 1) ++ pc.extractLsb' 5 2).cast (Nat.add_comm 1 2) ++
+      pc.extractLsb' 0 5).cast (Nat.add_comm 3 5)) =
+    (if (m1 != 0#1) = true then pc.extractLsb' 0 8
+     else (((0#1 ++ pc.extractLsb' 5 2).cast (Nat.add_comm 1 2) ++
+       pc.extractLsb' 0 5).cast (Nat.add_comm 3 5))) := by
+  have hm : m1 = 0#1 ∨ m1 = 1#1 := by revert m1; decide
+  rcases hm with rfl | rfl
+  · simp
+  · simp only [show (1#1 != 0#1) = true from rfl, ↓reduceIte]
+    have h1 : (1#1 &&& pc.extractLsb' 7 1) = pc.extractLsb' 7 1 := by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi
+      match i, hi with | 0, _ => simp | _ + 1, hi => omega
+    rw [h1]
+    apply BitVec.eq_of_getLsbD_eq
+    intro i hi
+    match i, hi with
+    | 0, _ | 1, _ | 2, _ | 3, _ | 4, _ | 5, _ | 6, _ | 7, _ =>
+      simp (config := { ground := true }) only [BitVec.getLsbD_cast, BitVec.getLsbD_append,
+        BitVec.getLsbD_extractLsb', Bool.true_and, ↓reduceIte]
+    | _ + 8, hi => omega
+
 /-- **Mandatory Foundry SRAM Pin Contract (`IhpSram1pPinsOk`, `<= std3`):**
 On EVERY clock cycle and across ALL states/inputs, `qICacheHarvard` unconditionally drives
 `A_DLY = 1#1` and disables all BIST pins (`A_BIST_EN/MEN/WEN/REN = 0#1`), plus `A_MEN = clkEn`. -/
@@ -385,12 +427,63 @@ theorem icacheHarvard_icacheFreeze_preserves_tags (st : ICacheHarvardState) (inp
   repeat' constructor
   all_goals first | rfl | trivial
 
+/-- **FastAddr Exact SRAM Address Equivalence (`<= std3`):** across all states/inputs where
+`refillSramWr = 0`, the split `1b + 2b + 5b` `sramAddr` path reproduces the exact D-TCM address
+`1#1 ++ dAddr[8:2]` whenever `ifReq = 0`, and the exact I-Cache/I-TCM address whenever
+`ifReq = 1` — completely bypassing `isDtcm` (23b MSB comparator) & `dSramWr||dSramRd`! -/
+theorem icacheHarvard_fastAddr_exact (st : ICacheHarvardState) (inp : ICacheHarvardIn)
+    (hNoRefill : (BitVec.ofBool (st.ccState == 1#2) &&&
+      (BitVec.ofBool (inp.icacheFreeze == 0#1) &&&
+      (inp.qspiWordValid &&& BitVec.ofBool (inp.fenceI == 0#1)))) = 0#1) :
+    let (_, out) := icacheHarvardStep st inp
+    (inp.ifReq = 0#1 → out.sramAddr = (1#1 ++ inp.dAddr.extractLsb' 2 7).cast (Nat.add_comm 1 7)) ∧
+    (inp.ifReq = 1#1 →
+      out.sramAddr =
+        if (inp.icacheMode.extractLsb' 1 1 != 0#1) = true then inp.ifPcWord.extractLsb' 0 8
+        else (((0#1 ++ inp.ifPcWord.extractLsb' 5 2).cast (Nat.add_comm 1 2) ++
+          inp.ifPcWord.extractLsb' 0 5).cast (Nat.add_comm 3 5))) := by
+  rcases st with ⟨cs, cli, ct, iv, it0, it1, it2, it3⟩
+  rcases inp with
+    ⟨rn, ce, ifr, ifp, fi, dr, ds, dp, dfl, da, dw, dws, icm, icf, rsb, qr, qwv, qwi, qwd, qrd, sd⟩
+  dsimp only at hNoRefill ⊢
+  refine ⟨fun hIf => ?_, fun hIf => ?_⟩
+  · subst hIf
+    change ((((if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then 0#1
+        else if ((0#1 : BitVec 1) != 0#1) = true then _ else 1#1) ++
+      (if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then cli
+        else if ((0#1 : BitVec 1) != 0#1) = true then _ else da.extractLsb' 7 2)).cast
+          (Nat.add_comm 1 2) ++
+      (if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then qwi
+        else if ((0#1 : BitVec 1) != 0#1) = true then _ else da.extractLsb' 2 5)).cast
+          (Nat.add_comm 3 5)) = _
+    rw [hNoRefill]
+    exact bv8_fastAddr_dSram da
+  · subst hIf
+    change ((((if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then 0#1
+        else if ((1#1 : BitVec 1) != 0#1) = true then
+          (icm.extractLsb' 1 1 &&& ifp.extractLsb' 7 1) else 1#1) ++
+      (if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then cli
+        else if ((1#1 : BitVec 1) != 0#1) = true then ifp.extractLsb' 5 2
+        else da.extractLsb' 7 2)).cast (Nat.add_comm 1 2) ++
+      (if (BitVec.ofBool (cs == 1#2) &&& (BitVec.ofBool (icf == 0#1) &&&
+        (qwv &&& BitVec.ofBool (fi == 0#1))) != 0#1) = true then qwi
+        else if ((1#1 : BitVec 1) != 0#1) = true then ifp.extractLsb' 0 5
+        else da.extractLsb' 2 5)).cast (Nat.add_comm 3 5)) = _
+    rw [hNoRefill]
+    exact bv8_fastAddr_ifSram (icm.extractLsb' 1 1) ifp
+
 #assert_std3 icacheHarvard_sizes
 #assert_std3 qICacheHarvard_wf
 #assert_std3 icacheHarvard_sram_pins_ok
 #assert_std3 icacheHarvard_rst_clears_valid
 #assert_std3 icacheHarvard_fenceI_invalidates_ic
 #assert_std3 icacheHarvard_icacheFreeze_preserves_tags
+#assert_std3 icacheHarvard_fastAddr_exact
 
 end
 

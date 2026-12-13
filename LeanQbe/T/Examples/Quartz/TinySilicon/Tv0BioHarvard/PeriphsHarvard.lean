@@ -20,18 +20,21 @@ meta import LeanQbe.T.Native.Std3Guard
 (`LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.PeriphsHarvard`)
 
 Pure Tier-0 (`<= std3`, `0` `sorry`, `0` warnings, `#assert_std3` on every public theorem)
-synthesizable 100% Pure-FF Quartz `QFns` peripheral blocks totaling **`237` FFs**
-(`93` UART+FIFO + `11` ΣΔ-DAC + `111` IRQ/`Sdtrig` + `22` Unified `IO_CFG` Pinmux):
-1. **`qUartFifo12` (`93` FFs):** 8N1 UART TX/RX with 12-bit baud divider, 2-FF RX synchronizer,
-   flat `4×8`-byte RX ring FIFO supporting simultaneous push/pop, and 1-cycle `rxPushPulse`/
-   `rxPushByte` outputs for AON Mode 4 magic-byte wakeup.
+synthesizable 100% Pure-FF Quartz `QFns` peripheral blocks (`63` UART + `11` ΣΔ-DAC +
+`68` pipelined `16b+16b` Timer/WDT + `47` IRQ/`Sdtrig` + `21` Unified `IO_CFG` Pinmux):
+1. **`qUartFifo12` (`63` FFs):** 8N1 UART TX/RX with 12-bit baud divider, 2-FF RX synchronizer,
+   1×8 buffered RX supporting simultaneous capture/pop, and internal `TX→RX` loopback.
 2. **`qSigmaDeltaDac10` (`11` FFs):** 10-bit first-order PDM `ΣΔ-DAC` with exact single-step
    and `N`-cycle cumulative density identity `1024 * onesCount N + acc_N = N * level + acc_0`.
-3. **`qIrqSdtrigCtrl` (`111` FFs):** Fast single-level vectored M-mode IRQ controller + minimal
-   ratified `Sdtrig` debug/trigger engine with **T3** `wdtLock` debug kill-switch.
-4. **`qPinmuxIoCfg` (`22` FFs):** Lean unified `IO_CFG` flexible pinmux with reset-edge-sampled
-   `bootPort` (`00` Stock TT QSPI PMOD / `01` Split-Port Quad / `10,11` 1-bit SPI) and
-   unconditional **T2**, **T4**, **T5**, and `wdtLock`/`ioLock` hardware safety masks.
+3. **`qTimerWdtOnly` (`68` AON FFs):** Pipelined `16b + 16b` always-on 32-bit cycle counter
+   (`cntHi`, `cntLo`, registered carry flag `loWrapQ`) proven bit-for-bit equivalent to a 32-bit
+   ripple counter, plus sticky-locked windowed **T3** watchdog.
+4. **`qIrqSdtrigCtrl` (`47` FFs):** Fast single-level vectored M-mode IRQ controller + SW `EBREAK`
+   debug trap (`20b` `mepcHi` aligned to 2 MB XIP space, `3b` active `mie`) with **T3** `wdtLock`
+   debug kill-switch.
+5. **`qPinmuxIoCfg` (`21` FFs):** Lean unified `IO_CFG` flexible pinmux with reset-edge-sampled
+   `bootPort` (`00` Stock TT QSPI PMOD / `01` Split-Port Quad / `10` 1-bit SPI / `11` Safe-Boot)
+   and unconditional **T2**, **T4**, and `wdtLock`/`ioLock` hardware safety masks.
 -/
 
 set_option autoImplicit false
@@ -109,9 +112,11 @@ quartz_struct! TimerWdtOnlyIn where
   wdtWinHiIn : BitVec 8
   wdtPet     : BitVec 1
 
--- Always-on 32-bit Cycle Counter + Windowed Watchdog state (`67` Pure-FFs, zero padding).
+-- Always-on pipelined 16b+16b 32-bit Cycle Counter + Windowed Watchdog state (`68` Pure-FFs).
 quartz_struct! TimerWdtOnlyState where
-  cycleCnt   : BitVec 32
+  cntHi      : BitVec 16
+  cntLo      : BitVec 16
+  loWrapQ    : BitVec 1
   wdtCnt     : BitVec 16
   wdtEn      : BitVec 1
   wdtLock    : BitVec 1
@@ -146,13 +151,13 @@ quartz_struct! IrqSdtrigIn where
   csrAddr      : BitVec 12
   csrWdata     : BitVec 32
 
--- Physical-width Vectored IRQ + SW EBREAK + W1C status state (`51` Pure-FFs, zero padding; R5).
+-- Physical-width Vectored IRQ + SW EBREAK + W1C status state (`47` Pure-FFs, zero padding; 1B).
 quartz_struct! IrqSdtrigState where
   mtvecBase        : BitVec 15
   mtvecVect        : BitVec 1
-  mepcHi           : BitVec 23
+  mepcHi           : BitVec 20
   mcause           : BitVec 3
-  mie              : BitVec 4
+  mie              : BitVec 3
   mstatusMie       : BitVec 1
   mstatusMpie      : BitVec 1
   dbgEn            : BitVec 1
@@ -374,8 +379,8 @@ def sigmaDeltaRun (n : Nat) (st : SigmaDeltaDacState) (level : BitVec 10) :
 
 /-! ## 3b. Block 2b: Always-On 32-bit Cycle Counter + T3 Windowed Watchdog (`qTimerWdtOnly`) -/
 
-/-- Synthesizable always-on 32-bit cycle counter + T3 sticky-locked windowed watchdog
-(`67` Pure-FFs, zero latches; R2 PWM removed). -/
+/-- Synthesizable always-on pipelined `16b + 16b` 32-bit cycle counter + T3 sticky-locked windowed
+watchdog (`68` Pure-FFs, zero latches; `+1` AON FF `loWrapQ` halves the 32-bit carry chain). -/
 def qTimerWdtOnly {var fn} :
     QFns var fn (.pair TimerWdtOnlyState.qtype TimerWdtOnlyIn.qtype)
       (.pair TimerWdtOnlyState.qtype TimerWdtOnlyOut.qtype) :=
@@ -383,7 +388,13 @@ def qTimerWdtOnly {var fn} :
     fn timer_wdt_only_step (arg) :=
       let (st, inp) := arg
       let wdtRstReqN := !st.wdtTripped
-      let cycleCntN := if !inp.rstN then 0#32 else st.cycleCnt + 1#32
+      let cycleCntCur := st.cntHi ++ st.cntLo
+      let cntLoN := if !inp.rstN then 0#16 else st.cntLo + 1#16
+      let loWrapQN := if !inp.rstN then 0#1 else (st.cntLo == 0xFFFE#16)
+      let cntHiN :=
+        if !inp.rstN then 0#16
+        else if st.loWrapQ then st.cntHi + 1#16
+        else st.cntHi
       let wdtLockN :=
         if !inp.rstN then 0#1
         else if st.wdtLock then 1#1
@@ -405,7 +416,7 @@ def qTimerWdtOnly {var fn} :
         else st.wdtWinHi
       let winLo16 := st.wdtWinLo ++ 0#8
       let winHi16 := st.wdtWinHi ++ 0xFF#8
-      let wdtTick := st.cycleCnt[3:0] == 0xF#4
+      let wdtTick := st.cntLo[3:0] == 0xF#4
       let earlyPet := inp.wdtPet && (st.wdtCnt < winLo16)
       let timedOut := (!inp.wdtPet) && wdtTick && (winHi16 <= st.wdtCnt)
       -- 1-cycle synchronous warm-reset pulse (`wdtRstReqN = !st.wdtTripped`);
@@ -420,11 +431,11 @@ def qTimerWdtOnly {var fn} :
         else if wdtTick then st.wdtCnt + 1#16
         else st.wdtCnt
       let nxt : TimerWdtOnlyState.qtype :=
-        { cycleCnt := cycleCntN, wdtCnt := wdtCntN, wdtEn := wdtEnN
-        , wdtLock := wdtLockN, wdtWinLo := wdtWinLoN, wdtWinHi := wdtWinHiN
+        { cntHi := cntHiN, cntLo := cntLoN, loWrapQ := loWrapQN, wdtCnt := wdtCntN
+        , wdtEn := wdtEnN, wdtLock := wdtLockN, wdtWinLo := wdtWinLoN, wdtWinHi := wdtWinHiN
         , wdtTripped := wdtTripN }
       let out : TimerWdtOnlyOut.qtype :=
-        { cycleCnt := st.cycleCnt, wdtRstReqN := wdtRstReqN
+        { cycleCnt := cycleCntCur, wdtRstReqN := wdtRstReqN
         , wdtTripped := st.wdtTripped, wdtLock := st.wdtLock }
       (nxt, out))
 
@@ -434,10 +445,25 @@ def timerWdtOnlyStep (st : TimerWdtOnlyState) (inp : TimerWdtOnlyIn) :
   let r := (qTimerWdtOnly (var := QType.interp) (fn := QType.interpFn)).interp (st.toQ, inp.toQ)
   (TimerWdtOnlyState.ofQ r.1, TimerWdtOnlyOut.ofQ r.2)
 
+/-- Reconstructed 32-bit cycle counter value `cntHi ++ cntLo`. -/
+def TimerWdtOnlyState.cycleVal (st : TimerWdtOnlyState) : BitVec 32 :=
+  st.cntHi ++ st.cntLo
+
+/-- Inductive pipelined carry invariant: `loWrapQ = (cntLo == 0xFFFF#16)`. -/
+def TimerCycleInv (st : TimerWdtOnlyState) : Prop :=
+  st.loWrapQ = BitVec.ofBool (st.cntLo == 0xFFFF#16)
+
+/-- `n`-cycle execution of `qTimerWdtOnly` over an input stream `inps`. -/
+def timerWdtOnlyRun (n : Nat) (st : TimerWdtOnlyState) (inps : Nat → TimerWdtOnlyIn) :
+    TimerWdtOnlyState :=
+  match n with
+  | 0 => st
+  | k + 1 => timerWdtOnlyRun k (timerWdtOnlyStep st (inps 0)).1 (fun i => inps (i + 1))
+
 /-! ## 4. Block 3: Fast Vectored IRQ + Minimal Ratified `Sdtrig` (`qIrqSdtrigCtrl`) -/
 
 /-- Synthesizable single-level fast vectored M-mode IRQ controller + SW `EBREAK` debug trap with
-**T3** `wdtLock` kill-switch (`51` Pure-FFs, `QFns`; R3 no `mscratch`, R5 no HW trigger). -/
+**T3** `wdtLock` kill-switch (`47` Pure-FFs, `QFns`; `20b` `mepcHi`, `3b` `mie`). -/
 def qIrqSdtrigCtrl {var fn} :
     QFns var fn (.pair IrqSdtrigState.qtype IrqSdtrigIn.qtype)
       (.pair IrqSdtrigState.qtype IrqSdtrigOut.qtype) :=
@@ -448,7 +474,7 @@ def qIrqSdtrigCtrl {var fn} :
       let effDbgEn := inp.rstN && ((!inp.wdtLock) && st.dbgEn)
       let ebreakHit := inp.coreCommit && inp.coreIsEbreak
       let sdtrigFire := effDbgEn && (!inp.coreIsMret) && ebreakHit
-      -- Synchronous EBREAK trap (`pend3`) is controlled by `effDbgEn` (not masked by `mie[3]`)
+      -- Synchronous EBREAK trap (`pend3`) is controlled by `effDbgEn` (not masked by `mie`)
       let pend3 := sdtrigFire
       let pend2 := inp.irqFault && st.mie[2]
       let pend1 := inp.irqUartRx && st.mie[1]
@@ -466,7 +492,7 @@ def qIrqSdtrigCtrl {var fn} :
       -- (`[20:6]=mtvecBase`, `[4:2]=cause`)
       let vecIdx := if st.mtvecVect then cause else 0#3
       let trapTarget := (((0#11 ++ st.mtvecBase) ++ (0#1 ++ vecIdx)) ++ 0#2)
-      let mepcOut := ((0#8 ++ st.mepcHi) ++ 0#1)
+      let mepcOut := ((0#11 ++ st.mepcHi) ++ 0#1)
       -- Standard M-mode + SW-debug + Bring-up CSR address decode
       -- (incl. RO 0 `mvendorid`/`marchid`/`mhartid`)
       let isMstatus   := inp.csrAddr == 0x300#12
@@ -485,22 +511,22 @@ def qIrqSdtrigCtrl {var fn} :
       let csrKnown :=
         isMstatus || isMisa || isMie || isMtvec || isMepc || isMcause || isMip ||
         isTdata1 || isMcycle || isRoZeroId || isMimpid || isBringup
-      -- Shared narrow 24-bit CSR readback mux + full-32b RO paths (`mcycle`/`misa`/`mimpid`)
-      let narrow24 :=
-        if isMstatus then ((((0#16 ++ st.mstatusMpie) ++ 0#3) ++ st.mstatusMie) ++ 0#3)
-        else if isMie then (0#20 ++ st.mie)
-        else if isMtvec then (((0#3 ++ st.mtvecBase) ++ 0#5) ++ st.mtvecVect)
+      -- Shared narrow 21-bit CSR readback mux + full-32b RO paths (`mcycle`/`misa`/`mimpid`)
+      let narrow21 :=
+        if isMstatus then ((((0#13 ++ st.mstatusMpie) ++ 0#3) ++ st.mstatusMie) ++ 0#3)
+        else if isMie then (0#18 ++ st.mie)
+        else if isMtvec then ((st.mtvecBase ++ 0#5) ++ st.mtvecVect)
         else if isMepc then (st.mepcHi ++ 0#1)
-        else if isMcause then (0#21 ++ st.mcause)
-        else if isTdata1 then ((0#19 ++ effDbgEn) ++ 0#4)
-        else if isBringup then ((0#22 ++ st.safeguardTripped) ++ st.wdtFired)
-        else if isRoZeroId then 0#24
-        else (0#20 ++ irqPending)
+        else if isMcause then (0#18 ++ st.mcause)
+        else if isTdata1 then ((0#16 ++ effDbgEn) ++ 0#4)
+        else if isBringup then ((0#19 ++ st.safeguardTripped) ++ st.wdtFired)
+        else if isRoZeroId then 0#21
+        else (0#17 ++ irqPending)
       let csrRdata :=
         if isMcycle then inp.cycleCnt
         else if isMisa then 0x40001014#32
         else if isMimpid then 0x54563048#32
-        else (0#8 ++ narrow24)
+        else (0#11 ++ narrow21)
       -- Next-state updates (priority: !rstN > trapTaken > coreIsMret > csrWe; wdtLock clears dbgEn)
       let mtvecBaseN :=
         if !inp.rstN then 0#15
@@ -509,9 +535,9 @@ def qIrqSdtrigCtrl {var fn} :
       let mtvecVectN :=
         if !inp.rstN then 0#1 else if inp.csrWe && isMtvec then inp.csrWdata[0] else st.mtvecVect
       let mepcHiN :=
-        if !inp.rstN then 0#23
-        else if trapTaken then inp.corePc[23:1]
-        else if inp.csrWe && isMepc then inp.csrWdata[23:1]
+        if !inp.rstN then 0#20
+        else if trapTaken then inp.corePc[20:1]
+        else if inp.csrWe && isMepc then inp.csrWdata[20:1]
         else st.mepcHi
       let mcauseN :=
         if !inp.rstN then 0#3
@@ -519,7 +545,7 @@ def qIrqSdtrigCtrl {var fn} :
         else if inp.csrWe && isMcause then inp.csrWdata[2:0]
         else st.mcause
       let mieN :=
-        if !inp.rstN then 0#4 else if inp.csrWe && isMie then inp.csrWdata[3:0] else st.mie
+        if !inp.rstN then 0#3 else if inp.csrWe && isMie then inp.csrWdata[2:0] else st.mie
       let mstatusMieN :=
         if !inp.rstN then 0#1
         else if trapTaken then 0#1
@@ -695,7 +721,7 @@ theorem qSigmaDeltaDac10_wf :
 
 theorem timerWdtOnly_sizes :
     TimerWdtOnlyIn.qtype.size = 21 ∧ TimerWdtOnlyIn.qtype.hasNoPadding = true ∧
-    TimerWdtOnlyState.qtype.size = 67 ∧ TimerWdtOnlyState.qtype.hasNoPadding = true ∧
+    TimerWdtOnlyState.qtype.size = 68 ∧ TimerWdtOnlyState.qtype.hasNoPadding = true ∧
     TimerWdtOnlyOut.qtype.size = 35 ∧ TimerWdtOnlyOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -705,7 +731,7 @@ theorem qTimerWdtOnly_wf :
 
 theorem irqSdtrig_sizes :
     IrqSdtrigIn.qtype.size = 121 ∧ IrqSdtrigIn.qtype.hasNoPadding = true ∧
-    IrqSdtrigState.qtype.size = 51 ∧ IrqSdtrigState.qtype.hasNoPadding = true ∧
+    IrqSdtrigState.qtype.size = 47 ∧ IrqSdtrigState.qtype.hasNoPadding = true ∧
     IrqSdtrigOut.qtype.size = 112 ∧ IrqSdtrigOut.qtype.hasNoPadding = true :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
@@ -940,6 +966,132 @@ theorem sigmaDeltaDac10_density_exact (n : Nat) (st : SigmaDeltaDacState) (level
 
 /-! ### Block 2b Proofs (`qTimerWdtOnly`) -/
 
+private theorem bv16_eq_fffe_iff_add_one_eq_ffff (x : BitVec 16) :
+    (x == 0xFFFE#16) = ((x + 1#16) == 0xFFFF#16) := by
+  apply Bool.eq_iff_iff.mpr
+  simp only [beq_iff_eq]
+  constructor <;> intro h
+  · subst h; decide
+  · apply BitVec.eq_of_toNat_eq
+    have h1 := congrArg BitVec.toNat h
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat] at h1
+    simp only [BitVec.toNat_ofNat]
+    have hx := x.isLt
+    omega
+
+private theorem bv32_append_toNat_eq_add (hi lo : BitVec 16) :
+    (hi ++ lo).toNat = hi.toNat * 65536 + lo.toNat := by
+  have hlo : lo.toNat < 2 ^ 16 := lo.isLt
+  rw [BitVec.toNat_append]
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.testBit_or, Nat.testBit_shiftLeft]
+  by_cases hk : k < 16
+  · have hge : ¬(16 ≤ k) := by omega
+    simp only [hge, decide_false, Bool.false_and, Bool.false_or]
+    rw [Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
+    have hpow : 2 ^ k * (hi.toNat * 2 ^ (16 - k)) = hi.toNat * 65536 := by
+      have hp : 2 ^ k * 2 ^ (16 - k) = 65536 := by
+        rw [← Nat.pow_add, Nat.add_sub_cancel' (by omega)]
+      rw [← Nat.mul_left_comm, hp, Nat.mul_comm]
+    have hm := Nat.mul_add_div (Nat.two_pow_pos k) (hi.toNat * 2 ^ (16 - k)) lo.toNat
+    rw [hpow] at hm
+    rw [hm]
+    have heven : (hi.toNat * 2 ^ (16 - k)) % 2 = 0 := by
+      have hp2 : 2 ∣ 2 ^ (16 - k) := by
+        rw [show 16 - k = (15 - k) + 1 by omega, Nat.pow_succ]
+        exact Nat.dvd_mul_left 2 _
+      exact Nat.mod_eq_zero_of_dvd (Nat.dvd_mul_left_of_dvd hp2 hi.toNat)
+    have hmod : (hi.toNat * 2 ^ (16 - k) + lo.toNat / 2 ^ k) % 2 = (lo.toNat / 2 ^ k) % 2 := by
+      omega
+    rw [hmod]
+  · have hge : 16 ≤ k := Nat.le_of_not_lt hk
+    have hlo0 : lo.toNat.testBit k = false := by
+      rw [Nat.testBit_eq_decide_div_mod_eq]
+      have hlt : lo.toNat < 2 ^ k := Nat.lt_of_lt_of_le hlo (Nat.pow_le_pow_right (by omega) hge)
+      rw [Nat.div_eq_of_lt hlt]; rfl
+    simp only [hge, decide_true, Bool.true_and, hlo0, Bool.or_false]
+    rw [Nat.testBit_eq_decide_div_mod_eq, Nat.testBit_eq_decide_div_mod_eq]
+    have hpow : 2 ^ k = 65536 * 2 ^ (k - 16) := by
+      rw [show (65536 : Nat) = 2 ^ 16 from rfl, ← Nat.pow_add, Nat.add_sub_cancel' hge]
+    rw [hpow, ← Nat.div_div_eq_div_mul]
+    have hdiv : (hi.toNat * 65536 + lo.toNat) / 65536 = hi.toNat := by
+      have hm := Nat.mul_add_div (by omega : 0 < 65536) hi.toNat lo.toNat
+      rw [Nat.mul_comm] at hm
+      rw [hm, Nat.div_eq_of_lt (by omega : lo.toNat < 65536), Nat.add_zero]
+    rw [hdiv]
+
+private theorem bv32_split_inc_exact (hi lo : BitVec 16) :
+    let hiN := if (BitVec.ofBool (lo == 0xFFFF#16) != 0#1) = true then hi + 1#16 else hi
+    (hiN ++ (lo + 1#16)) = (hi ++ lo) + 1#32 := by
+  dsimp only
+  apply BitVec.eq_of_toNat_eq
+  have hhi := hi.isLt
+  have hlo := lo.isLt
+  by_cases h : lo = 0xFFFF#16
+  · subst h
+    have h1 : (BitVec.ofBool ((0xFFFF#16 : BitVec 16) == 0xFFFF#16) != 0#1) = true := by decide
+    simp only [h1, ↓reduceIte, bv32_append_toNat_eq_add, BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+  · have hbeq : (lo == 0xFFFF#16) = false := beq_false_of_ne h
+    have hlt : lo.toNat < 65535 := by
+      have hne : lo.toNat ≠ 65535 := fun heq => h (BitVec.eq_of_toNat_eq heq)
+      omega
+    have h0 : (BitVec.ofBool false != 0#1) = false := by decide
+    simp only [hbeq, h0, Bool.false_eq_true, ↓reduceIte, bv32_append_toNat_eq_add,
+      BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+
+/-- **Pipelined `16b+16b` Timer Reset Invariant (`<= std3`):** active-low `rstN = 0#1` establishes
+`TimerCycleInv` (`0x0000 != 0xFFFF`, `loWrapQ = 0#1`) and clears `cycleVal = 0#32`. -/
+theorem timerWdtOnly_rst_cycleInv (st : TimerWdtOnlyState) (inp : TimerWdtOnlyIn)
+    (hRst : inp.rstN = 0#1) :
+    let (nxt, out) := timerWdtOnlyStep st inp
+    TimerCycleInv nxt ∧ nxt.cycleVal = 0#32 ∧ out.cycleCnt = st.cycleVal := by
+  rcases st with ⟨ch, cl, lw, wc, we, wl, wlo, whi, wt⟩
+  rcases inp with ⟨rn, cwe, wei, wli, wloi, whii, pet⟩
+  dsimp only at hRst ⊢; subst hRst
+  exact ⟨rfl, show (0#16 ++ 0#16 : BitVec 32) = 0#32 by decide, rfl⟩
+
+/-- **Exact Single-Cycle Equivalence of Pipelined `16b+16b` Timer to 32-Bit Ripple Counter
+(`<= std3`):** whenever `TimerCycleInv st` holds and `rstN = 1#1`, `TimerCycleInv` is preserved
+inductively and `(nxt.cntHi ++ nxt.cntLo) = (st.cntHi ++ st.cntLo) + 1#32` bit-for-bit! -/
+theorem timerWdtOnly_cycleCnt_step_exact (st : TimerWdtOnlyState) (inp : TimerWdtOnlyIn)
+    (hRst : inp.rstN = 1#1) (hInv : TimerCycleInv st) :
+    let (nxt, out) := timerWdtOnlyStep st inp
+    TimerCycleInv nxt ∧ nxt.cycleVal = st.cycleVal + 1#32 ∧ out.cycleCnt = st.cycleVal := by
+  rcases st with ⟨ch, cl, lw, wc, we, wl, wlo, whi, wt⟩
+  rcases inp with ⟨rn, cwe, wei, wli, wloi, whii, pet⟩
+  dsimp only [TimerCycleInv, TimerWdtOnlyState.cycleVal] at hRst hInv ⊢
+  subst hRst; subst hInv
+  refine ⟨?_, ?_, rfl⟩
+  · change BitVec.ofBool (cl == 0xFFFE#16) = BitVec.ofBool ((cl + 1#16) == 0xFFFF#16)
+    rw [bv16_eq_fffe_iff_add_one_eq_ffff]
+  · exact bv32_split_inc_exact ch cl
+
+/-- **Exact `n`-Cycle Trace Equivalence of Pipelined `16b+16b` Timer (`<= std3`):** across any
+`n` consecutive active cycles from any invariant-satisfying state (including post-reset),
+`TimerCycleInv` holds and `cycleVal` advances by exact `+ BitVec.ofNat 32 n`. -/
+theorem timerWdtOnly_cycleCnt_trace_exact (n : Nat) (st : TimerWdtOnlyState)
+    (inps : Nat → TimerWdtOnlyIn) (hInv : TimerCycleInv st)
+    (hAct : ∀ k < n, (inps k).rstN = 1#1) :
+    let stN := timerWdtOnlyRun n st inps
+    TimerCycleInv stN ∧ stN.cycleVal = st.cycleVal + BitVec.ofNat 32 n := by
+  induction n generalizing st inps with
+  | zero => exact ⟨hInv, by simp [timerWdtOnlyRun]⟩
+  | succ k ih =>
+    dsimp only [timerWdtOnlyRun]
+    have h0 := timerWdtOnly_cycleCnt_step_exact st (inps 0) (hAct 0 (Nat.zero_lt_succ k)) hInv
+    dsimp only at h0
+    have hRec := ih (timerWdtOnlyStep st (inps 0)).1 (fun i => inps (i + 1)) h0.1
+      (fun j hj => hAct (j + 1) (Nat.succ_lt_succ hj))
+    dsimp only at hRec
+    refine ⟨hRec.1, ?_⟩
+    rw [hRec.2, h0.2.1, BitVec.add_assoc]
+    congr 1
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
+    omega
+
 /-- **T3 Sticky WDT Lock (`<= std3`):** Once `st.wdtLock = 1#1` (outside reset), `wdtLock`, `wdtEn`,
 `wdtWinLo`, and `wdtWinHi` are unconditionally immutable under all firmware writes. -/
 theorem timerWdtOnly_wdtLock_sticky (st : TimerWdtOnlyState) (inp : TimerWdtOnlyIn)
@@ -947,7 +1099,7 @@ theorem timerWdtOnly_wdtLock_sticky (st : TimerWdtOnlyState) (inp : TimerWdtOnly
     let (nxt, out) := timerWdtOnlyStep st inp
     out.wdtLock = 1#1 ∧ nxt.wdtLock = 1#1 ∧ nxt.wdtEn = st.wdtEn ∧
     nxt.wdtWinLo = st.wdtWinLo ∧ nxt.wdtWinHi = st.wdtWinHi := by
-  rcases st with ⟨cc, wc, we, wl, wlo, whi, wt⟩
+  rcases st with ⟨ch, cl, lw, wc, we, wl, wlo, whi, wt⟩
   rcases inp with ⟨rn, cwe, wei, wli, wloi, whii, pet⟩
   dsimp only at hRst hLock ⊢; subst hRst; subst hLock
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
@@ -960,7 +1112,7 @@ theorem irqSdtrig_rst_disables_all (st : IrqSdtrigState) (inp : IrqSdtrigIn)
     (hRst : inp.rstN = 0#1) (hCold : inp.coldRstN = 0#1) :
     let (nxt, out) := irqSdtrigStep st inp
     out.trapTaken = 0#1 ∧ out.effDbgEn = 0#1 ∧ out.sdtrigFire = 0#1 ∧
-    nxt.mie = 0#4 ∧ nxt.mstatusMie = 0#1 ∧ nxt.mstatusMpie = 0#1 ∧
+    nxt.mie = 0#3 ∧ nxt.mstatusMie = 0#1 ∧ nxt.mstatusMpie = 0#1 ∧
     nxt.dbgEn = 0#1 ∧ nxt.wdtFired = 0#1 ∧ nxt.safeguardTripped = 0#1 := by
   rcases st with ⟨mb, mv, me, mc, mi, mm, mp, de, wf, sg⟩
   rcases inp with ⟨rn, crn, wl, we, fe, it, iu, ifl, cyc, pc, cc, cat, mr, eb, cw, ca, cwd⟩
@@ -1149,6 +1301,9 @@ theorem pinmux_wdtLock_freezes_faultSel (st : PinmuxState) (inp : PinmuxIn)
 #assert_std3 sigmaDeltaDac10_density_exact
 #assert_std3 timerWdtOnly_sizes
 #assert_std3 qTimerWdtOnly_wf
+#assert_std3 timerWdtOnly_rst_cycleInv
+#assert_std3 timerWdtOnly_cycleCnt_step_exact
+#assert_std3 timerWdtOnly_cycleCnt_trace_exact
 #assert_std3 timerWdtOnly_wdtLock_sticky
 #assert_std3 irqSdtrig_sizes
 #assert_std3 qIrqSdtrigCtrl_wf

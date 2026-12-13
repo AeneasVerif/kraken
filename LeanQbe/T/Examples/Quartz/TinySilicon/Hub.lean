@@ -33,6 +33,7 @@ public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SocHarvardTraceBridge
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SpecHarvard
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.SramModel
+public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.StructuralDatapath
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioHarvard.WfePatAon
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.Ascon128a
 public import LeanQbe.T.Examples.Quartz.TinySilicon.Tv0BioV3.CoreV3
