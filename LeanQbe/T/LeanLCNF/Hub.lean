@@ -302,6 +302,7 @@ public import LeanQbe.T.LeanLCNF.Sem.SpecNorm
 public import LeanQbe.T.LeanLCNF.Sem.SpecNormEnv
 public import LeanQbe.T.LeanLCNF.Sem.Tactic
 public import LeanQbe.T.LeanLCNF.Sem.ValRep
+public import LeanQbe.T.LeanLCNF.Splice
 
 set_option autoImplicit false
 
