@@ -4,10 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_ite
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
-public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsShiftMulExterns
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_clz
+public import LeanQbe.T.Examples.Bitblast.Spec.Aig
+public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Src.OpsShiftMul
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.Basic
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsShiftMul.ClzHelpers

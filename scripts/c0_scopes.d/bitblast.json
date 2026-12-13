@@ -35,9 +35,13 @@
   "legacy_import_re": "(?:^|\\.)Bitblast\\.Proof(?:\\.|$)",
   "legacy_label": "Bitblast.Proof.*",
   "exempt_spec_top": [
+    "Aig",
     "Hdr",
     "HdrFrame",
     "HdrRecord",
+    "OpsCore",
+    "OpsDivCpop",
+    "OpsShiftMul",
     "Ref"
   ]
 }

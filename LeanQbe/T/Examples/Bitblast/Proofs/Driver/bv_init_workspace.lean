@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_init_workspace
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_count_atoms
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_init
+public import LeanQbe.T.Examples.Bitblast.Spec.Aig
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Driver.bv_init_workspace_bytes
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers

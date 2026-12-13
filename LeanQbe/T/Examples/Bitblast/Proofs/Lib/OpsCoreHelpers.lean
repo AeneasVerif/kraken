@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.AigTemplates
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsCoreTemplates
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Logic.MemLemmas

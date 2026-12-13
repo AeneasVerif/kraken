@@ -6,16 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Driver.bv_eval_ops_shift_mul
 public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_rotl
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_rotr
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_ashrc
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_reverse
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_clz
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_replicate
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_shl
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_ushr
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_ashr
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_blast_mul
+public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
 public import LeanQbe.T.Examples.Bitblast.Src.Driver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.DriverHelpers
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Driver0Helpers

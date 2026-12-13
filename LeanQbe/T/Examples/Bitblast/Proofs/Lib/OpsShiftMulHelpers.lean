@@ -5,15 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.Base
-public import LeanQbe.T.Examples.Bitblast.Spec.Lib.OpsShiftMulExterns
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_or
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_ite
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_mark
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_release
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
-public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul.bv_copy_lits
+public import LeanQbe.T.Examples.Bitblast.Spec.OpsShiftMul
+public import LeanQbe.T.Examples.Bitblast.Spec.Aig
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.SpecsLemmas
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.OpsShiftMulSpecs
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.TacticsPrelude

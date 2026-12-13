@@ -6,12 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Bitblast.Src.OpsCore
 public import LeanQbe.T.Examples.Bitblast.Spec.OpsCore
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_mk_and
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_not
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_or
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_xor
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_aig_beq
-public import LeanQbe.T.Examples.Bitblast.Spec.Aig.bv_lits_alloc
+public import LeanQbe.T.Examples.Bitblast.Spec.Aig
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_slice_ok
 import LeanQbe.T.Examples.Bitblast.Proofs.OpsCore.bv_blast_extract
