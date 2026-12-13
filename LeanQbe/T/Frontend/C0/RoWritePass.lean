@@ -530,8 +530,10 @@ mutual
 
   private partial def roExprFieldIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState)
-      (e : Expr) (flds : List String) : Bool :=
-    if flds.isEmpty then roExprIsRo ctx roRet fnSums st e
+      (e : Expr) (flds : List String) (capped : Bool := false) : Bool :=
+    let isCapped := capped || flds.length ≥ 4
+    if flds.isEmpty && !isCapped then
+      roExprIsRo ctx roRet fnSums st e
     else if roExprIsRo ctx roRet fnSums st e then true
     else
       ((roExprStructKeys ctx st fnSums e).any fun sk =>
@@ -539,26 +541,34 @@ mutual
         let kCap := roAppendFieldSuffix ctx st.varTys sk (roCapFlds flds)
         let hit (c : String) :=
           ctx.roSyms.contains c || roKeyOrPrefixIsRo st c ||
-          (if flds.length ≥ 4 || roKeyDotCount c ≥ 4 then roKeySubfieldIsRo st c else false)
+          (if isCapped || roKeyDotCount c ≥ 4 then roKeySubfieldIsRo st c else false)
         hit k || hit kCap) ||
       match e with
-      | .cast _ sub => roExprFieldIsRo ctx roRet fnSums st sub flds
+      | .cast _ sub => roExprFieldIsRo ctx roRet fnSums st sub flds isCapped
       | .ternary _ t el =>
-        roExprFieldIsRo ctx roRet fnSums st t flds || roExprFieldIsRo ctx roRet fnSums st el flds
+        roExprFieldIsRo ctx roRet fnSums st t flds isCapped ||
+        roExprFieldIsRo ctx roRet fnSums st el flds isCapped
       | .field base fld =>
         if (roFieldKeyOfExpr ctx st e).isNone then
           let (root, chain) := collectFieldChain base [fld]
-          roExprFieldIsRo ctx roRet fnSums st root (chain ++ flds)
+          roExprFieldIsRo ctx roRet fnSums st root (chain ++ flds) isCapped
         else false
       | c@(.call _ _) | c@(.callInd _ _) =>
         (roCalleeTargets ctx st c).any fun (tgt, rArgs) =>
           let sum := fnSums.getD tgt {}
-          sum.retRoFields.any (·.isPrefixOf flds) ||
+          sum.retRoFields.any (fun rf => rf.isPrefixOf flds || (isCapped && flds.isPrefixOf rf)) ||
+          sum.retParamFields.any (fun (srcIdx, srcFlds) =>
+            (rArgs[srcIdx]?).any fun a =>
+              roExprFieldIsRo ctx roRet fnSums st a (roCapFlds (srcFlds ++ flds)) isCapped) ||
           sum.retFieldParamFields.any fun (retFlds, srcIdx, srcFlds) =>
             match roStripPrefix? retFlds flds, rArgs[srcIdx]? with
             | some rem, some a =>
-              roExprFieldIsRo ctx roRet fnSums st a (roCapFlds (srcFlds ++ rem))
-            | _, _ => false
+              roExprFieldIsRo ctx roRet fnSums st a (roCapFlds (srcFlds ++ rem)) isCapped
+            | _, _ =>
+              if isCapped && flds.isEmpty then
+                (rArgs[srcIdx]?).any fun a =>
+                  roExprFieldIsRo ctx roRet fnSums st a srcFlds true
+              else false
       | _ => false
 
   private partial def roExprContentIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
@@ -646,42 +656,107 @@ mutual
     | _ => false
 end
 
-mutual
-  private partial def roExprFieldParamFields (ctx : RoCheckCtx) (st : RoCheckFnState)
-      (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String) :
-      Std.HashSet (Nat × List String) :=
-    match e with
-    | .cast _ sub => roExprFieldParamFields ctx st fnSums sub flds
+private partial def roFoldExprFieldTarget {α : Type}
+    (ctx : RoCheckCtx) (st : RoCheckFnState) (fnSums : Std.HashMap String RoFnSummary)
+    (empty : α) (union : α → α → α)
+    (fromKey : String → List String → Bool → α)
+    (fromArg : Expr → List String → Bool → α)
+    (e : Expr) (flds : List String) (capped : Bool := false) : α :=
+  let isCapped := capped || flds.length ≥ 4
+  let keysAcc :=
+    if flds.isEmpty then empty
+    else (roExprStructKeys ctx st fnSums e).foldl
+      (fun acc sk => union acc (fromKey sk flds isCapped)) empty
+  let stepArg (acc : α) (a : Expr) (subFlds : List String) : α :=
+    let direct := fromArg a subFlds isCapped
+    let nested :=
+      if subFlds.isEmpty then empty
+      else roFoldExprFieldTarget ctx st fnSums empty union fromKey fromArg a subFlds isCapped
+    union acc (union direct nested)
+  let exprAcc := match e with
+    | .cast _ sub =>
+      roFoldExprFieldTarget ctx st fnSums empty union fromKey fromArg sub flds isCapped
     | .ternary _ t el =>
-      roUnionPSet (roExprFieldParamFields ctx st fnSums t flds)
-        (roExprFieldParamFields ctx st fnSums el flds)
+      union
+        (roFoldExprFieldTarget ctx st fnSums empty union fromKey fromArg t flds isCapped)
+        (roFoldExprFieldTarget ctx st fnSums empty union fromKey fromArg el flds isCapped)
     | .field base fld =>
       if (roFieldKeyOfExpr ctx st e).isNone then
         let (root, chain) := collectFieldChain base [fld]
-        roExprFieldParamFields ctx st fnSums root (chain ++ flds)
-      else {}
+        roFoldExprFieldTarget ctx st fnSums empty union fromKey fromArg root (chain ++ flds)
+          isCapped
+      else empty
     | c@(.call _ _) | c@(.callInd _ _) =>
       (roCalleeTargets ctx st c).foldl (fun acc (tgt, rArgs) =>
         let sum := fnSums.getD tgt {}
         let acc1 := sum.retParamFields.foldl (fun acc2 (i, pFlds) =>
           match rArgs[i]? with
-          | some a =>
-            let subFlds := roCapFlds (pFlds ++ flds)
-            let direct := roExtendParamFields (roExprParamFields ctx st fnSums a) subFlds
-            let nested :=
-              if subFlds.isEmpty then {} else roExprFieldParamFields ctx st fnSums a subFlds
-            roUnionPSet acc2 (roUnionPSet direct nested)
+          | some a => stepArg acc2 a (roCapFlds (pFlds ++ flds))
           | none => acc2) acc
         sum.retFieldParamFields.foldl (fun acc2 (retFlds, i, srcFlds) =>
           match roStripPrefix? retFlds flds, rArgs[i]? with
-          | some rem, some a =>
-            let subFlds := roCapFlds (srcFlds ++ rem)
-            let direct := roExtendParamFields (roExprParamFields ctx st fnSums a) subFlds
-            let nested :=
-              if subFlds.isEmpty then {} else roExprFieldParamFields ctx st fnSums a subFlds
-            roUnionPSet acc2 (roUnionPSet direct nested)
-          | _, _ => acc2) acc1) {}
-    | _ => {}
+          | some rem, some a => stepArg acc2 a (roCapFlds (srcFlds ++ rem))
+          | _, _ => acc2) acc1) empty
+    | _ => empty
+  union keysAcc exprAcc
+
+mutual
+  private partial def roExprFieldParamFields (ctx : RoCheckCtx) (st : RoCheckFnState)
+      (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String)
+      (capped : Bool := false) : Std.HashSet (Nat × List String) :=
+    roFoldExprFieldTarget ctx st fnSums {} roUnionPSet
+      (fun sk fs isCapped =>
+        let acc1 := (List.range fs.length).foldl (fun a i =>
+          let pfx := fs.take (i + 1)
+          let rem := fs.drop (i + 1)
+          let k := roAppendFieldSuffix ctx st.varTys sk pfx
+          (st.paramFieldAliases.getD k {}).fold (fun a2 (cIdx, cFlds) =>
+            a2.insert (cIdx, roAppendFldsNoCycle cFlds rem)) a) {}
+        let kFull := roAppendFieldSuffix ctx st.varTys sk fs
+        let kCap := roAppendFieldSuffix ctx st.varTys sk (roCapFlds fs)
+        if isCapped || roKeyDotCount kFull ≥ 4 || roKeyDotCount kCap ≥ 4 then
+          let pfx1 := kFull ++ "."
+          let pfx2 := kCap ++ "."
+          st.paramFieldAliases.fold (fun a ak pfSet =>
+            if ak.startsWith pfx1 || ak.startsWith pfx2 then
+              pfSet.fold (fun a2 (cIdx, cFlds) => a2.insert (cIdx, cFlds)) a
+            else a) acc1
+        else acc1)
+      (fun a subFlds isCapped =>
+        let direct := roExtendParamFields (roExprParamFields ctx st fnSums a) subFlds
+        if subFlds.isEmpty && isCapped then
+          (roExprStructKeys ctx st fnSums a).foldl (fun s sk =>
+            let pfx := sk ++ "."
+            st.paramFieldAliases.fold (fun s2 ak pfSet =>
+              if ak.startsWith pfx then pfSet.fold (fun s3 p => s3.insert p) s2 else s2) s)
+            direct
+        else direct)
+      e flds capped
+
+  private partial def roExprFieldParamDerefFields (ctx : RoCheckCtx) (st : RoCheckFnState)
+      (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String) :
+      Std.HashSet (Nat × List String) :=
+    roFoldExprFieldTarget ctx st fnSums {} roUnionPSet
+      (fun sk fs _ =>
+        (List.range fs.length).foldl (fun a i =>
+          let pfx := fs.take (i + 1)
+          let k := roAppendFieldSuffix ctx st.varTys sk pfx
+          roUnionPSet a (st.paramDerefFields.getD k {})) {})
+      (fun a _ _ => roExprParamDerefFields ctx st fnSums a)
+      e flds
+
+  private partial def roExprFieldParamPaths (ctx : RoCheckCtx) (st : RoCheckFnState)
+      (fnSums : Std.HashMap String RoFnSummary) (e : Expr) (flds : List String) :
+      Std.HashSet RoParamPath :=
+    roFoldExprFieldTarget ctx st fnSums {} roUnionPSet
+      (fun sk fs _ =>
+        (List.range fs.length).foldl (fun a i =>
+          let pfx := fs.take (i + 1)
+          let rem := fs.drop (i + 1)
+          let k := roAppendFieldSuffix ctx st.varTys sk pfx
+          roUnionPSet a (roMapAppendFields (st.paramAccessPaths.getD k {}) rem)) {})
+      (fun a subFlds _ => roMapAppendFields (roExprParamPaths ctx st fnSums a) subFlds)
+      e flds
 
   private partial def roExprParamFields (ctx : RoCheckCtx) (st : RoCheckFnState)
       (fnSums : Std.HashMap String RoFnSummary) : Expr → Std.HashSet (Nat × List String)
@@ -769,8 +844,10 @@ mutual
       match roFieldKeyOfExpr ctx st (.field base fld) with
       | some key => roUnionPSet acc0 (st.paramDerefFields.getD key {})
       | none =>
+        let (root, chain) := collectFieldChain base [fld]
+        let acc1 := roUnionPSet acc0 (roExprFieldParamDerefFields ctx st fnSums root chain)
         (roAddrOfBaseTargets ctx st fnSums (.field base fld)).foldl (fun acc k =>
-          roUnionPSet acc (st.paramDerefFields.getD k {})) acc0
+          roUnionPSet acc (st.paramDerefFields.getD k {})) acc1
     | .arrow base fld =>
       let isUA := roBaseExprIsUnionOrArr ctx st base true
       let fromPtr := roExtendParamFields (roExprParamFields ctx st fnSums base) [fld] isUA
@@ -798,8 +875,17 @@ mutual
       else if let some args := roDirectIntrinsicArgs? ctx st false c then
         args.foldl (fun acc a => roUnionPSet acc (roExprParamDerefFields ctx st fnSums a)) {}
       else
-        (roCalleeRetArgFields ctx st fnSums c).foldl (fun acc (a, _) =>
+        let fromRet := (roCalleeRetArgFields ctx st fnSums c).foldl (fun acc (a, _) =>
           roUnionPSet acc (roExprParamDerefFields ctx st fnSums a)) {}
+        if roExprIsStructVal ctx st c then fromRet
+        else
+          (roCalleeTargets ctx st c).foldl (fun acc (tgt, rArgs) =>
+            (fnSums.getD tgt {}).retFieldParamFields.foldl (fun acc2 (retFlds, i, _) =>
+              if retFlds.isEmpty then
+                match rArgs[i]? with
+                | some a => roUnionPSet acc2 (roExprParamDerefFields ctx st fnSums a)
+                | none => acc2
+              else acc2) acc) fromRet
     | _ => {}
 
   private partial def roExprParamPaths (ctx : RoCheckCtx) (st : RoCheckFnState)
@@ -841,8 +927,7 @@ mutual
       | none =>
         let keys := roAddrOfBaseTargets ctx st fnSums (.field base fld)
         let (root, chain) := collectFieldChain base [fld]
-        let fromCall := (roExprFieldParamFields ctx st fnSums root chain).fold
-          (fun acc (i, fs) => acc.insert { paramIdx := i, segs := [fs] }) {}
+        let fromCall := roExprFieldParamPaths ctx st fnSums root chain
         let acc0 := roUnionPSet fromBase fromCall
         keys.foldl (fun acc k => roUnionPSet acc (st.paramAccessPaths.getD k {})) acc0
     | .arrow base fld =>
@@ -870,8 +955,18 @@ mutual
       else if let some args := roDirectIntrinsicArgs? ctx st false c then
         args.foldl (fun acc a => roUnionPSet acc (roExprParamPaths ctx st fnSums a)) {}
       else
-        (roCalleeRetArgFields ctx st fnSums c).foldl (fun acc (a, flds) =>
+        let fromRet := (roCalleeRetArgFields ctx st fnSums c).foldl (fun acc (a, flds) =>
           roUnionPSet acc (roMapAppendFields (roExprParamPaths ctx st fnSums a) flds)) {}
+        if roExprIsStructVal ctx st c then fromRet
+        else
+          (roCalleeTargets ctx st c).foldl (fun acc (tgt, rArgs) =>
+            (fnSums.getD tgt {}).retFieldParamFields.foldl (fun acc2 (retFlds, i, srcFlds) =>
+              if retFlds.isEmpty then
+                match rArgs[i]? with
+                | some a =>
+                  roUnionPSet acc2 (roMapAppendFields (roExprParamPaths ctx st fnSums a) srcFlds)
+                | none => acc2
+              else acc2) acc) fromRet
     | _ => {}
 end
 
@@ -1062,8 +1157,11 @@ private def roExtractFieldAliases (ctx : RoCheckCtx) (fnSums : Std.HashMap Strin
   let srcPAs := fvPaths.foldl (fun acc p => acc.insert p) srcPAs0
   let srcPSet0 := srcPFs.fold (fun m (idx, _) => m.insert idx) {}
   let srcPSet := srcPAs.fold (fun m p => m.insert p.paramIdx) srcPSet0
-  { srcRo, srcPSet, srcPFs, srcPDs := roExprParamDerefFields ctx cur fnSums srcA,
-    srcPAs, srcAddrs }
+  let srcPDs0 := roExprParamDerefFields ctx cur fnSums srcA
+  let srcPDs :=
+    if srcFlds.isEmpty then srcPDs0
+    else roUnionPSet srcPDs0 (roExprFieldParamDerefFields ctx cur fnSums srcA srcFlds)
+  { srcRo, srcPSet, srcPFs, srcPDs, srcPAs, srcAddrs }
 
 private def roApplyExtractedAliases (cur : RoCheckFnState) (dk : String)
     (info : RoExtractedAliases) : RoCheckFnState :=
@@ -1309,6 +1407,29 @@ private def roPathsHaveReached (ctx : RoCheckCtx) (ps : List RoParamPath) : Bool
 private def roPathsHaveReachedOvf (ctx : RoCheckCtx) (ps : List RoParamPath) : Bool :=
   ps.any fun p => p.overflow && ctx.roParamReached.contains (ctx.curFn, p.paramIdx)
 
+private partial def roExprAllParamPaths (ctx : RoCheckCtx) (st : RoCheckFnState)
+    (fnSums : Std.HashMap String RoFnSummary) (e : Expr) : List RoParamPath :=
+  let base := (roExprParamPaths ctx st fnSums e).toList
+  let extra : List RoParamPath := match e with
+    | .cast _ sub => roExprAllParamPaths ctx st fnSums sub
+    | .ternary _ t el =>
+      roExprAllParamPaths ctx st fnSums t ++ roExprAllParamPaths ctx st fnSums el
+    | .field base _ =>
+      if (roFieldKeyOfExpr ctx st e).isNone then roExprAllParamPaths ctx st fnSums base else []
+    | c@(.call _ _) | c@(.callInd _ _) =>
+      (roCalleeTargets ctx st c).flatMap fun (tgt, rArgs) =>
+        (fnSums.getD tgt {}).retFieldParamFields.flatMap fun (_, i, srcFlds) =>
+          match rArgs[i]? with
+          | some a =>
+            let ps :=
+              (roExprParamPaths ctx st fnSums a).toList.map (roIdxPathAppendFields · srcFlds)
+            let fps := if srcFlds.isEmpty then []
+              else (roExprFieldParamPaths ctx st fnSums a srcFlds).toList
+            ps ++ fps ++ roExprAllParamPaths ctx st fnSums a
+          | none => []
+    | _ => []
+  base ++ extra
+
 private def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
     (roParamReached : Std.HashSet (String × Nat)) (curFn : String)
     (initKeys : List String) : Bool := Id.run do
@@ -1410,11 +1531,19 @@ private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         else roExprFieldIsRo ctx roRet fnSums cur a flds
       if bad then
         throw s!"cannot pass read-only .rodata pointer to mutating call '{disp}'"
-      if roPathsHaveReachedOvf ctx (roExprParamPaths ctx cur fnSums a).toList then
+      if roPathsHaveReachedOvf ctx (roExprAllParamPaths ctx cur fnSums a) then
         throw s!"cannot pass >={roMaxDerefDepth}-deref read-only pointer to mutating call '{disp}'"
-      for (cIdx, cFlds) in (roExprParamFields ctx cur fnSums a).toList do
-        cur := roMarkParamMut cur cIdx
-          (if flds.isEmpty then cFlds else roAppendFldsNoCycle cFlds flds)
+      if flds.isEmpty then
+        for (cIdx, cFlds) in (roExprParamFields ctx cur fnSums a).toList do
+          cur := roMarkParamMut cur cIdx cFlds
+        if roExprIsStructVal ctx cur a then
+          for (_, cIdx, cFlds) in (roCollectStructExprTaint ctx roRet fnSums cur a).2 do
+            cur := roMarkParamMut cur cIdx cFlds
+      else
+        for (cIdx, cFlds) in (roExprParamFields ctx cur fnSums a).toList do
+          cur := roMarkParamMut cur cIdx (roAppendFldsNoCycle cFlds flds)
+        for (cIdx, cFlds) in (roExprFieldParamFields ctx cur fnSums a flds).toList do
+          cur := roMarkParamMut cur cIdx cFlds
   for (i, flds) in sum.derefMutFields do
     if let some a := args[i]? then
       let valBad := !flds.isEmpty && roExprIsStructVal ctx cur a &&
@@ -1422,16 +1551,27 @@ private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
           ctx.roSyms.contains k || roKeyOrPrefixIsRo cur k || roKeySubfieldIsRo cur k
       if roExprAddrFieldContentIsRo ctx roRet fnSums cur a flds || valBad then
         throw s!"cannot pass read-only .rodata pointer contents to mutating call '{disp}'"
-      let aPaths := (roExprParamPaths ctx cur fnSums a).toList
+      let aPaths := roExprAllParamPaths ctx cur fnSums a
       if aPaths.any (fun p =>
           (p.overflow || (!p.pendingAddr && p.segs.length ≥ roMaxDerefDepth)) &&
           ctx.roParamReached.contains (ctx.curFn, p.paramIdx)) then
         throw s!"cannot pass >={roMaxDerefDepth}-deref read-only contents to mutating call '{disp}'"
-      let pfs := roUnionPSet (roExprParamFields ctx cur fnSums a)
+      let pfs0 := roUnionPSet (roExprParamFields ctx cur fnSums a)
         (roExprParamDerefFields ctx cur fnSums a)
-      for (cIdx, cFlds) in pfs.toList do
-        let dm := cur.derefMutFields.insert (cIdx, roAppendFldsNoCycle cFlds flds)
-        cur := { cur with derefMutFields := dm }
+      if flds.isEmpty then
+        for (cIdx, cFlds) in pfs0.toList do
+          cur := { cur with derefMutFields := cur.derefMutFields.insert (cIdx, cFlds) }
+        if roExprIsStructVal ctx cur a then
+          for (_, cIdx, cFlds) in (roCollectStructExprTaint ctx roRet fnSums cur a).2 do
+            cur := { cur with derefMutFields := cur.derefMutFields.insert (cIdx, cFlds) }
+      else
+        for (cIdx, cFlds) in pfs0.toList do
+          let dm := cur.derefMutFields.insert (cIdx, roAppendFldsNoCycle cFlds flds)
+          cur := { cur with derefMutFields := dm }
+        let fpfs := roUnionPSet (roExprFieldParamFields ctx cur fnSums a flds)
+          (roExprFieldParamDerefFields ctx cur fnSums a flds)
+        for (cIdx, cFlds) in fpfs.toList do
+          cur := { cur with derefMutFields := cur.derefMutFields.insert (cIdx, cFlds) }
   for (i, flds) in sum.outRoFields do
     if let some a := args[i]? then
       for tgt in roExprAddrTargets ctx cur fnSums a do
@@ -1481,7 +1621,9 @@ private def roApplyCalleeSummary (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         let srcFieldPaths :=
           if srcFlds.isEmpty then []
           else (roFieldValueExprTargets ctx cur fnSums srcA srcFlds).2
-        if roPathsHaveReachedOvf ctx srcPaths || roPathsHaveReachedOvf ctx srcFieldPaths then
+        let srcAllPaths :=
+          if srcFlds.isEmpty then roExprAllParamPaths ctx cur fnSums srcA else srcPaths
+        if roPathsHaveReachedOvf ctx srcAllPaths || roPathsHaveReachedOvf ctx srcFieldPaths then
           throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} dereferences"
         let srcMayCarryRo :=
           info.srcRo || !subRo.isEmpty || roPathsHaveReached ctx srcPaths ||
@@ -1682,7 +1824,10 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         if roExprIsStructVal ctx cur rhs then roCollectStructExprTaint ctx roRet fnSums cur rhs
         else ([], [])
       | none => ([], [])
-    if roPathsHaveReachedOvf ctx rhsPaths then
+    let rhsAllPaths := match rhs? with
+      | some rhs => roExprAllParamPaths ctx cur fnSums rhs
+      | none => []
+    if roPathsHaveReachedOvf ctx rhsAllPaths then
       throw s!"cannot propagate read-only pointer from >={roMaxDerefDepth} levels of indirection"
     let rhsMayCarryRo := rhs?.any fun rhs =>
       rhsIsRo || !rhsSubRo.isEmpty || roPathsHaveReached ctx rhsPaths ||
@@ -1716,13 +1861,13 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
               cur := roRecordOutParam ctx cur p.paramIdx tSegs sp.paramIdx sp.segs
           cur := roRecordSubOutTaintSegs ctx cur p.paramIdx tSegs rhsSubRo rhsSubP
   else if let some key := roFieldKeyOfLVal ctx cur lv then
-    if ctx.roSyms.contains key then
-      throw s!"cannot write to read-only .rodata object '{key}'"
+    if ctx.roSyms.contains key || (roLValRootVar lv).any ctx.roSyms.contains then
+      throw s!"cannot write to read-only constant .rodata object '{key}'"
     if let some rhs := rhs? then
       cur := roApplyStoreAliases ctx cur fnSums roRet key rhs
   else if let some key := roLValFallbackKey? ctx cur lv then
     if ctx.roSyms.contains key || (roLValRootVar lv).any ctx.roSyms.contains then
-      throw s!"cannot write to read-only .rodata object '{key}'"
+      throw s!"cannot write to read-only constant .rodata object '{key}'"
     if let some rhs := rhs? then
       cur := roApplyStoreAliases ctx cur fnSums roRet key rhs
   pure cur
@@ -1786,7 +1931,7 @@ private partial def roWalkStmts (ctx : RoCheckCtx) (st0 : RoCheckFnState)
     | .retStmt vs =>
       for v in vs do
         cur ← roCheckExprCalls ctx cur fnSums roRet v
-        if roPathsHaveReachedOvf ctx (roExprParamPaths ctx cur fnSums v).toList then
+        if roPathsHaveReachedOvf ctx (roExprAllParamPaths ctx cur fnSums v) then
           throw s!"cannot return read-only pointer from >={roMaxDerefDepth} levels of indirection"
         if roExprIsRo ctx roRet fnSums cur v then
           cur := { cur with retRo := true }
