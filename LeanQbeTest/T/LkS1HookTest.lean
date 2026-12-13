@@ -20,8 +20,9 @@ import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 import LeanQbe.T.Examples.LeanKernel.Accel.EvalFuelFree
+import LeanQbe.T.Examples.LeanKernel.Accel.Det
 import LeanQbe.T.Examples.LeanKernel.Accel.Cert
-import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64
+import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Cert
 import LeanQbe.T.Examples.LeanKernel.Accel.Hook.HookElab
 import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
@@ -43,15 +44,16 @@ meta import LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 meta import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
 meta import LeanQbe.T.Examples.LeanKernel.Accel.EvalFuelFree
+meta import LeanQbe.T.Examples.LeanKernel.Accel.Det
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Cert
-meta import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64
+meta import LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.Cert
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert
 
 /-!
-# `LK-S1` Read-Only Hook, `EnvPinned`, & `FromRB64` Verification Suite (`LkS1HookTest`)
+# `LK-S1` Read-Only Hook, `EnvPinned`, & Direct `LQB0` / `soundInterp_det` Suite (`LkS1HookTest`)
 
 Arch-isolated (`0` X64 / Arm64 imports, `<= std3`, `0` hardcoded personal paths) verification:
 1. **Architecture-isolation guard** (`0` `Kraken.X64`/`Kraken.AArch64`/`Amd64`/`Arm64` imports).
@@ -60,10 +62,11 @@ Arch-isolated (`0` X64 / Arm64 imports, `<= std3`, `0` hardcoded personal paths)
    `lk_accel_hook.h` layouts against `<lean/lean.h>`, and executes the `PrintC`-compiled
    `lkHookDispatchMod` read-only functions directly on live `libleanshared` `lean_object*`s
    (including `m_rc == 0` persistent objects), asserting zero refcount mutation.
-3. **`FromRB64` end-to-end roundtrip & `0`-axiom `Eq.refl` witnesses**: compiles a multi-function
-   6-register linear-memory checker via `QbeToRB64.compileModule` -> `computeCallDepths` /
-   `callDepthOk` -> `lowerRB64` -> `encodeMod0` -> `runSafeLqb0` / `evalFuelFree`, verifying
-   exact agreement across `FlatInterp`, `RB64`, `runSafeLqb0`, and `evalFuelFree`.
+3. **Direct `LQB0` multi-function checker, `soundInterp_det`, & `0`-axiom `Eq.refl` witnesses**:
+   constructs a 2-function 6-register linear-memory checker directly as a `FlatMod0` -> `encodeMod0`
+   -> `runSafeLqb0` / `evalFuelFree` / `soundInterp_det` (`refInterp` vs any `SoundInterp`,
+   specialized to `CoreVM.coreVmQbeInterp`), and checks 4-way differential agreement across
+   `FlatInterp`, `FastInterp.RB64`, `runSafeLqb0`, and `CoreVM.runCoreVmQbeBA`.
 4. **Closed stackalloc-free C0 test suite (`lkS1TestMod`)**:
    - `lk_ro_mpz_valid`, `lk_ro_nat_to_u64`, `lk_ro_expr_is_ground`, `lk_ro_recognize_trigger`,
      and `lk_c0_marshal_prod_nat_nat` roundtrip.
@@ -76,7 +79,8 @@ Arch-isolated (`0` X64 / Arm64 imports, `<= std3`, `0` hardcoded personal paths)
 5. **4-way differential parity** on `lkS1TestMod`: `FlatInterp`, unfused & fused
    `FastInterp.RB64`, `PrintC` C99 (`-O2 -Wall -Wextra -Werror -fsanitize=address,undefined`),
    and `PrintCpp` C++20 compilation.
-6. **`#assert_std3` axiom audit** on all exported `FromRB64` and `Hook.Cert` theorems.
+6. **`#assert_std3` axiom audit** on `Accel.Det` (`soundInterp_det`), `CoreVM`, `Hook.Cert`,
+   and all exported `LkS1HookTest` theorems.
 -/
 
 set_option autoImplicit false
@@ -89,7 +93,6 @@ open LeanQbe.T.Frontend.C0
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Cert
-open LeanQbe.T.Examples.LeanKernel.Accel.FromRB64
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 open LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
@@ -295,7 +298,7 @@ private def lkS1AbiOracleSrc : String :=
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
-/-! ## 3. `FromRB64` Multi-Function Checker Roundtrip & `0`-Axiom `Eq.refl` Witnesses -/
+/-! ## 3. Direct `LQB0` Multi-Function Checker, `soundInterp_det`, & `Eq.refl` Witnesses -/
 
 lk_hook_c0! lkS1DemoChecker "
 u64 lks1_mix_byte(u64 x, u64 k) {
@@ -332,61 +335,124 @@ private def lkS1DemoRB64 : FastInterp.RB64.Prog :=
   | .ok p => p
   | .error _ => { code := #[], fns := #[], fnNames := #[], callTables := #[] }
 
+/-- Direct 2-function 6-register `FlatMod0` matching `lkS1DemoChecker` (`fn 0`: `lks1_demo_check`
+with bounds check, scratchpad write/readback, and output copy; `fn 1`: `lks1_mix_byte`). -/
 private def lkS1DemoMod0 : FlatMod0 :=
-  match lowerRB64 lkS1DemoRB64 "lks1_demo_check" 4 4 with
-  | some m => m
-  | none => { outLen := 0, maxDepth := 0, fns := [] }
+  { outLen := 4
+    maxDepth := 4
+    fns :=
+      [ { numArgs := 6
+          numRegs := 15
+          code :=
+            [ mkConstLo 6 4
+            , mkBin opCeq 7 1 6
+            , mkJnz 7 4
+            , mkJmp 28
+            , mkBin opCeq 7 3 6
+            , mkJnz 7 7
+            , mkJmp 28
+            , mkBin opCult 7 5 6
+            , mkJnz 7 28
+            , mkConstLo 7 0
+            , mkConstLo 8 0
+            , mkConstLo 14 1
+            , mkBin opCult 9 7 6
+            , mkJnz 9 15
+            , mkRet 8
+            , mkBin opAdd 10 0 7
+            , mkLoad opLoad8 11 10
+            , mkConstLo 12 0x5A
+            , mkBin opAdd 12 12 7
+            , mkCall 13 11 2 1
+            , mkBin opAdd 10 4 7
+            , mkStore opStore8 10 13
+            , mkLoad opLoad8 13 10
+            , mkBin opAdd 10 2 7
+            , mkStore opStore8 10 13
+            , mkBin opAdd 8 8 13
+            , mkBin opAdd 7 7 14
+            , mkJmp 12
+            , mkConstLo 9 99
+            , mkRet 9 ] }
+      , { numArgs := 2
+          numRegs := 5
+          code :=
+            [ mkBin opBxor 2 0 1
+            , mkConstLo 3 7
+            , mkBin opAdd 2 2 3
+            , mkConstLo 4 255
+            , mkBin opBand 2 2 4
+            , mkRet 2 ] } ] }
 
 private def lkS1DemoProgNat : Nat := encodeMod0 lkS1DemoMod0
-private def lkS1DemoProgWords : List Nat :=
-  [ 0x24142514c, 0x400000004, 0x3000001d06, 0x400000600, 0x6011a0e, 0x100001b00
-  , 0x1b1a060a, 0x2e00060018, 0x400000700, 0x7031a0e, 0x100001b00, 0x1b1a070a
-  , 0x2c00070018, 0x400001a00, 0x1a05080f, 0x2a00080018, 0x900, 0xa00
-  , 0x1000000017, 0x400001a00, 0x1a090b0f, 0x14000b0018, 0xa001a, 0x9000c03
-  , 0xc0d11, 0xd0e02, 0x5a00001a00, 0x1a090f03, 0xe1002, 0xf1102
-  , 0x102101019, 0x9041103, 0xff00001a00, 0x1a101208, 0x12110014, 0x9021303
-  , 0x9041403, 0x141511, 0x15130014, 0x100a1603, 0x100001a00, 0x1a091703
-  , 0x170902, 0x160a02, 0x1000000017, 0x6300000900, 0x9001a, 0x6300000800
-  , 0x8001a, 0x6300000700, 0x7001a, 0x600000902, 0x100020a, 0x700000600
-  , 0x6020303, 0xff00000600, 0x6030408, 0x4001a ]
-private def lkS1DemoProgLit : Nat :=
-  littleEndianWords lkS1DemoProgWords + Nat.shiftLeft 1 (64 * lkS1DemoProgWords.length)
-private def lkS1DemoInBuf : Nat := encodeBytesNat [0x10, 0x20, 0x30, 0x40]
+private def lkS1DemoInBytes : List Nat := [0x10, 0x20, 0x30, 0x40]
+private def lkS1DemoInBuf : Nat := encodeBytesNat lkS1DemoInBytes
 private def lkS1DemoExpBytes : List Nat := [0x51, 0x82, 0x73, 0x24]
 private def lkS1DemoExpOutBuf : Nat := encodeBytesNat lkS1DemoExpBytes
 private def lkS1DemoExpRc : Nat := 0x51 + 0x82 + 0x73 + 0x24
 
+private def initArenaMem (inBuf inLen outLen scrLen : Nat) : Mem 64 :=
+  ((decodeBytesNatAux inBuf inLen).map UInt8.ofNat ++
+    List.replicate (outLen + scrLen) (0 : UInt8)).At 0#64
+
+private def abiArgs6 (inLen outLen scrLen : Nat) : List UInt64 :=
+  [0, UInt64.ofNat inLen, UInt64.ofNat inLen, UInt64.ofNat outLen,
+    UInt64.ofNat (inLen + outLen), UInt64.ofNat scrLen]
+
 #guard lkS1DemoMod.checkAcyclic == true
 #guard lkS1DemoMod.fns.all Fn.noStackAlloc == true
 #guard (FastInterp.QbeToRB64.compileModule lkS1DemoMod).isOk == true
-#guard (lowerRB64 lkS1DemoRB64 "lks1_demo_check" 4 4).isSome == true
-#guard (match lkS1DemoRB64.findFn "lks1_demo_check" with
-  | some ei => callDepthOk lkS1DemoRB64 ei 4 (computeCallDepths lkS1DemoRB64)
-  | none => false) == true
-#guard lkS1DemoProgLit == lkS1DemoProgNat
 #guard decodeMod0 lkS1DemoProgNat == some lkS1DemoMod0
 #guard runSafeLqb0 lkS1DemoProgNat lkS1DemoInBuf 16 (2 ^ 9) ==
   .ok (lkS1DemoExpRc, lkS1DemoExpOutBuf)
 
 private theorem hDemoOk :
-    ∃ e, (runSafeLqb0 lkS1DemoProgLit lkS1DemoInBuf 16 (2 ^ e)).isOk :=
+    ∃ e, (runSafeLqb0 lkS1DemoProgNat lkS1DemoInBuf 16 (2 ^ e)).isOk :=
   ⟨9, rfl⟩
 
-/-- `0`-axiom kernel `Eq.refl` roundtrip & execution witness for `FromRB64`-compiled
-multi-function checker `lkS1DemoChecker`. -/
-theorem test_fromrb64_demo_refl :
-    (decodeMod0 lkS1DemoProgLit).isSome = true ∧
-    runSafeLqb0 lkS1DemoProgLit lkS1DemoInBuf 16 (2 ^ 9) =
+private theorem hDemoSafe : CallSafe lkS1DemoProgNat lkS1DemoInBuf 16 :=
+  (callSafe_iff_exists_pow2_ok lkS1DemoProgNat lkS1DemoInBuf 16).mpr hDemoOk
+
+/-- `0`-axiom kernel `Eq.refl` roundtrip & execution witness for direct `LQB0`
+multi-function checker `lkS1DemoMod0`. -/
+theorem test_lqb0_demo_refl :
+    decodeMod0 lkS1DemoProgNat = some lkS1DemoMod0 ∧
+    runSafeLqb0 lkS1DemoProgNat lkS1DemoInBuf 16 (2 ^ 9) =
       .ok (lkS1DemoExpRc, lkS1DemoExpOutBuf) :=
   ⟨rfl, rfl⟩
 
-/-- Concrete `evalFuelFree` agreement witness on `FromRB64`-compiled `lkS1DemoChecker`. -/
-theorem test_fromrb64_demo_evalFuelFree_eq :
-    evalFuelFree lkS1DemoProgLit lkS1DemoInBuf 16 hDemoOk =
+/-- Concrete `evalFuelFree` agreement witness on direct `LQB0` `lkS1DemoMod0`. -/
+theorem test_lqb0_demo_evalFuelFree_eq :
+    evalFuelFree lkS1DemoProgNat lkS1DemoInBuf 16 hDemoOk =
       (lkS1DemoExpRc, lkS1DemoExpOutBuf) :=
   evalFuelFree_eq_of_runSafe (e := 9) rfl hDemoOk
 
--- Differential check: `FlatInterp` vs `RB64.run` vs `runSafeLqb0` on `lkS1DemoMod`
+/-- `soundInterp_det` witness: every `SoundInterp` (including `CoreVM` and native JIT backends)
+agrees with `refInterp` and returns `(lkS1DemoExpRc, lkS1DemoExpOutBuf)` on `lkS1DemoMod0`
+with zero lockstep cross-translator. -/
+theorem test_lqb0_demo_soundInterp_det (I : SoundInterp)
+    (hdom : I.Dom lkS1DemoProgNat lkS1DemoInBuf 16) :
+    refInterp.run lkS1DemoProgNat lkS1DemoInBuf 16 hDemoSafe trivial =
+      I.run lkS1DemoProgNat lkS1DemoInBuf 16 hDemoSafe hdom ∧
+    I.run lkS1DemoProgNat lkS1DemoInBuf 16 hDemoSafe hdom =
+      (lkS1DemoExpRc, lkS1DemoExpOutBuf) := by
+  have hdet := soundInterp_det refInterp I lkS1DemoProgNat lkS1DemoInBuf 16
+    hDemoSafe trivial hdom hDemoSafe.toSingleton
+  have href : refInterp.run lkS1DemoProgNat lkS1DemoInBuf 16 hDemoSafe trivial =
+      (lkS1DemoExpRc, lkS1DemoExpOutBuf) := by
+    change evalFuelFree lkS1DemoProgNat lkS1DemoInBuf 16 _ = _
+    rw [evalFuelFree_irrel _ _ _ _ hDemoOk]
+    exact test_lqb0_demo_evalFuelFree_eq
+  exact ⟨hdet, hdet.symm.trans href⟩
+
+/-- Concrete `CoreVM.coreVmQbeInterp` specialization via `soundInterp_det`. -/
+theorem test_lqb0_demo_coreVm_eq_refInterp
+    (hdom : CoreVM.CoreVmDom lkS1DemoProgNat lkS1DemoInBuf 16) :
+    CoreVM.coreVmQbeInterp.run lkS1DemoProgNat lkS1DemoInBuf 16 hDemoSafe hdom =
+      (lkS1DemoExpRc, lkS1DemoExpOutBuf) :=
+  (test_lqb0_demo_soundInterp_det CoreVM.coreVmQbeInterp hdom).2
+
+-- Differential check: `FlatInterp` vs `RB64.run` vs `runSafeLqb0` vs `CoreVM.runCoreVmQbeBA`
 #eval show IO Unit from do
   let m0 := initArenaMem lkS1DemoInBuf 4 4 16
   let ((rcFlat, ()), mFlat) ← runFlatOn lkS1DemoMod "lks1_demo_check"
@@ -404,11 +470,20 @@ theorem test_fromrb64_demo_evalFuelFree_eq :
       let b := (mRb.get? (BitVec.ofNat 64 (4 + i))).map UInt8.toNat
       assertEqIO b (lkS1DemoExpBytes[i]?) s!"RB64 lkS1DemoMod out[{i}]"
   | _ => throw (IO.userError "RB64 lkS1DemoMod did not finish cleanly")
+  let progBs := LeanQbe.T.Native.decodeBytes lkS1DemoProgNat
+  let inBs := lkS1DemoInBytes.map UInt8.ofNat
+  let workLen := CoreVM.requiredWorkLen (4 + 4 + 16) 4
+  match CoreVM.runCoreVmQbeBA progBs inBs 16 (2 ^ 9) workLen 2000000 with
+  | .ok obs =>
+    assertEqIO obs.rc CoreVM.lqb0StatusOk "CoreVM lkS1DemoMod0 status"
+    assertEqIO (CoreVM.decodeCoreVmOk inBs.length obs)
+      (some (lkS1DemoExpRc, lkS1DemoExpOutBuf)) "CoreVM lkS1DemoMod0 result"
+  | _ => throw (IO.userError "CoreVM lkS1DemoMod0 did not finish cleanly")
 
 -- Check quot-free / `0`-custom-axiom hygiene on the `Eq.refl` witnesses
 #eval show Lean.CoreM Unit from do
   let allowed : List Lean.Name := [``propext, ``Classical.choice]
-  for nm in [``test_fromrb64_demo_refl, ``test_fromrb64_demo_evalFuelFree_eq] do
+  for nm in [``test_lqb0_demo_refl, ``test_lqb0_demo_evalFuelFree_eq] do
     let axs ← Lean.collectAxioms nm
     let extra := axs.filter (fun a => !allowed.contains a)
     if !extra.isEmpty then
@@ -1122,15 +1197,12 @@ private def lkS1C99Driver : String :=
 
 /-! ## 6. `<= std3` Axiom Hygiene Audit Gate -/
 
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_headerOk
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_encodable
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_roundtrip
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.callDepthOk_implies_bounded
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.memRel_outBytes_eq
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_bounded
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.lowerRB64_sound_acyclic
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_sound_acyclic
-#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.FromRB64.compileQbeToLqb0_evalFuelFree_acyclic
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.soundOutcome_det
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.soundInterp_det
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.soundFuelInterp_det
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.refInterp_eq_soundInterp
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.coreVmQbeInterp_eq_evalFuelFree
+#assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.CoreVM.coreVmRealizedInterp_eq_evalFuelFree
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookDispatchMod_moduleOk
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookUnit
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHookEvalRo_sound
@@ -1141,7 +1213,9 @@ private def lkS1C99Driver : String :=
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.lkHook_linkedCertScc_eval_ro_sound
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.nv_lk_ro_persistent_expr_ground
 #assert_std3 LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert.nv_lk_ro_mpz_rejects_negative_size
-#assert_std3 LeanQbeTest.T.LkS1HookTest.test_fromrb64_demo_refl
-#assert_std3 LeanQbeTest.T.LkS1HookTest.test_fromrb64_demo_evalFuelFree_eq
+#assert_std3 LeanQbeTest.T.LkS1HookTest.test_lqb0_demo_refl
+#assert_std3 LeanQbeTest.T.LkS1HookTest.test_lqb0_demo_evalFuelFree_eq
+#assert_std3 LeanQbeTest.T.LkS1HookTest.test_lqb0_demo_soundInterp_det
+#assert_std3 LeanQbeTest.T.LkS1HookTest.test_lqb0_demo_coreVm_eq_refInterp
 
 end LeanQbeTest.T.LkS1HookTest

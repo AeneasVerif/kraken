@@ -12,12 +12,14 @@ public import LeanQbe.T.Arm64.TargLemmas
 public import LeanQbe.T.Arm64.AsmV2.ImageCheck
 public import LeanQbe.T.Arm64.Native.Realize
 import LeanQbe.T.Arm64.Native.RealizeElab
+import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64SegCert
 meta import Lean
 meta import LeanQbe.T.MainSplice
 meta import LeanQbe.T.Arm64.Targ
 meta import LeanQbe.T.Arm64.Native.RealizeElab
+meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.MainHints
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
 meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64SegCert
@@ -27,7 +29,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64SegCert
 
 Assembles the sharded AAPCS64 AArch64 `ImageLit` (`lkWpHookA64Img`) and closed
 `Realization Arm64.Native.byteSem lkWpHookUnit` (`lkWpHookA64Real`) for all `71` functions
-of `lkWpHookUnit` (`0` Amd64 imports, `<= std3` audited via `DispatchWpCert`).
+of `lkWpHookUnit` (`0` Amd64 imports, `<= std3` guarded directly via `#assert_std3`).
 -/
 
 set_option autoImplicit false
@@ -52,5 +54,7 @@ qbe_realize lkWpHookUnit exports
   (name := lkWpHookA64) (cert := lkWpHookA64SegCert) (imageShards := 16)
 
 end
+
+#assert_std3 lkWpHookA64Real
 
 end LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpA64

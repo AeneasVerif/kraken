@@ -1531,10 +1531,9 @@ theorem lk_ro_sized_bytes_len_wp (Γ : Env)
                               have hsz := sizedBytesLen?_eq_of_shift hltArena hshAll
                               sym =>
                                 fsteps
-                                · ftactic => exact hFail (BitVec.ofNat 64 rem) m1 (by sep_ac hm1)
-                                · ftactic =>
-                                    refine hOk blenNat _ hsz hltArena ?_
-                                    rw [← hblenEq]; framecalc
+                                ftactic =>
+                                  refine hOk blenNat _ hsz hltArena ?_
+                                  rw [← hblenEq]; framecalc
                             · have hultA :
                                   (((mpSize.signExtend 64 - 1#64) <<< (3 : BitVec 64)) +
                                     BitVec.ofNat 64 rem).ult 268435456#64 = false := by
