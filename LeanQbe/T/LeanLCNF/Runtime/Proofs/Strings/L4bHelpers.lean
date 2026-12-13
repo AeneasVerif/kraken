@@ -71,7 +71,7 @@ public theorem str_len_lt_64 (o : LcnfObj) (hc : StrCanon o) : o.strLen < 2 ^ 64
 public theorem str_load_hdr {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) : loadVal m i64 o.addr = some o.header := by
   have hmE := lcnfObjMem_string_elim hc hm
-  exact loadVal_cell64 (sep_cast hmE (by ac_rfl) :
+  exact loadVal_cell64 (sep_cast hmE (by sep_perm) :
     (cell64 o.addr o.header ⋆
       (cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
         cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
@@ -86,7 +86,7 @@ public theorem str_load_cap {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 16#64) = some (BitVec.ofNat 64 o.cap) := by
   have hmE := lcnfObjMem_string_elim hc hm
-  exact loadVal_cell64 (sep_cast hmE (by ac_rfl) :
+  exact loadVal_cell64 (sep_cast hmE (by sep_perm) :
     (cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) ⋆
       (cell64 o.addr o.header ⋆
         cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
@@ -101,7 +101,7 @@ public theorem str_load_len {o : LcnfObj} (hc : StrCanon o) {R : Mem 64 → Prop
     (hm : (lcnfObjMem o ⋆ R) m) :
     loadVal m i64 (o.addr + 24#64) = some (BitVec.ofNat 64 o.strLen) := by
   have hmE := lcnfObjMem_string_elim hc hm
-  exact loadVal_cell64 (sep_cast hmE (by ac_rfl) :
+  exact loadVal_cell64 (sep_cast hmE (by sep_perm) :
     (cell64 (o.addr + 24#64) (BitVec.ofNat 64 o.strLen) ⋆
       (cell64 o.addr o.header ⋆
         cell64 (o.addr + 8#64) (BitVec.ofNat 64 ((strPayload o).length + 1)) ⋆
@@ -116,12 +116,12 @@ public theorem bytes1_merge_region {a : BitVec 64} {b : UInt8} {rem : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} (hfit : 1 + rem ≤ 2 ^ 64)
     (hm : (bytes a [b] ⋆ region (a + 1#64) rem ⋆ R) m) :
     (region a (1 + rem) ⋆ R) m := by
-  have hm' : (bytes a [b] ⋆ (region (a + 1#64) rem ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hm' : (bytes a [b] ⋆ (region (a + 1#64) rem ⋆ R)) m := sep_cast hm (by sep_perm)
   have hr1 : (region a 1 ⋆ (region (a + 1#64) rem ⋆ R)) m :=
     sep_mono (fun _ hb1 => bytes_to_region hb1) hm'
   have hmg := region_merge_eq (a := a) (n1 := 1) (n2 := rem) (n := 1 + rem) rfl hfit
   rw [show a + BitVec.ofNat 64 1 = a + 1#64 from rfl] at hmg
-  have hr1' : ((region a 1 ⋆ region (a + 1#64) rem) ⋆ R) m := sep_cast hr1 (by ac_rfl)
+  have hr1' : ((region a 1 ⋆ region (a + 1#64) rem) ⋆ R) m := sep_cast hr1 (by sep_perm)
   rw [hmg] at hr1'
   exact hr1'
 
@@ -284,7 +284,7 @@ public theorem str_copy_from_heap (Γ : Env)
   have hmExp : (bytes (s + 32#64) (strPayload sObj) ⋆
       (strRest sObj ⋆ lcnfHeap (objs.eraseIdx k) ⋆ region dst (strPayload sObj).length ⋆ R)) m := by
     rw [hfocus, strObj_eq_bytes_rest hcanon, hsAddr] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hszLt := str_payload_lt_max sObj hcanon
   have hszTo : (BitVec.ofNat 64 (strPayload sObj).length).toNat = (strPayload sObj).length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by unfold strMaxCap at hszLt; omega)]
@@ -292,13 +292,13 @@ public theorem str_copy_from_heap (Γ : Env)
   dsimp only [r2MemCopyBytesSpec, vals, Tup.map, Arg.val]
   refine ⟨strPayload sObj, (strPayload sObj).length,
     strRest sObj ⋆ lcnfHeap (objs.eraseIdx k) ⋆ R, hszTo.symm, Nat.le_of_eq hszTo,
-    by unfold strMaxCap at hszLt; omega, sep_cast hmExp (by ac_rfl), fun m' hm' => ?_⟩
+    by unfold strMaxCap at hszLt; omega, sep_cast hmExp (by sep_perm), fun m' hm' => ?_⟩
   rw [hszTo, Nat.sub_self, region_zero] at hm'
   simp only [sep_emp] at hm'
   have hmClose : (lcnfHeap objs ⋆ bytes dst (strPayload sObj) ⋆ R) m' := by
     rw [hfocus, strObj_eq_bytes_rest hcanon, hsAddr]
-    exact sep_cast hm' (by ac_rfl)
-  exact hk m' (sep_cast hmClose (by ac_rfl))
+    fperm hm'
+  exact hk m' (sep_cast hmClose (by sep_perm))
 
 /-- Evaluates `(BitVec.ofNat 64 M - BitVec.ofNat 64 a).ule (BitVec.ofNat 64 b) = true`. -/
 public theorem bv64_sub_ule_true {M a b : Nat} (hM : M < 2 ^ 64) (ha : a ≤ M) (hb : b < 2 ^ 64)

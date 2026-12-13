@@ -150,7 +150,7 @@ private theorem wp_load_a_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64
     wp Γ Q X (Expr.load i64 addr k) m := by
   rw [wp_load]; refine ⟨aXs[i]'hi, ?_, hk⟩
   simpa [haddr] using
-    loadVal_array64 (R := array64 out outXs ⋆ R) (i := i) hi (sep_cast hm (by ac_rfl))
+    loadVal_array64 (R := array64 out outXs ⋆ R) (i := i) hi (sep_cast hm (by sep_perm))
 
 private theorem wp_load_o_sq {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {out a : BitVec 64} {outXs aXs : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -209,13 +209,6 @@ private theorem row0_add4_drop {k l4 na : Nat} (hl4 : l4 ≤ na - 1) (hk4 : k + 
     1 + (k + 4) ≤ na := by omega
 private theorem sub_add4_lt_sub {k r4 : Nat} (hk4 : k + 4 ≤ r4) : r4 - (k + 4) < r4 - k := by
   omega
-private theorem lt_add4_0 {x l : Nat} (h : x + 4 ≤ l) : x < l := by omega
-private theorem lt_add4_1 {x l : Nat} (h : x + 4 ≤ l) : x + 1 < l := by omega
-private theorem lt_add4_2 {x l : Nat} (h : x + 4 ≤ l) : x + 2 < l := by omega
-private theorem lt_add4_3 {x l : Nat} (h : x + 4 ≤ l) : x + 3 < l := by omega
-private theorem lt_add4_1_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 1 < l := by omega
-private theorem lt_add4_2_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 2 < l := by omega
-private theorem lt_add4_3_eq {x l n : Nat} (heq : l = n) (h : x + 4 ≤ n) : x + 3 < l := by omega
 private theorem ne_succ0 (x : Nat) : x ≠ x + 1 := by omega
 private theorem ne_succ1 (x : Nat) : x ≠ x + 2 := by omega
 private theorem ne_succ2 (x : Nat) : x + 1 ≠ x + 2 := by omega

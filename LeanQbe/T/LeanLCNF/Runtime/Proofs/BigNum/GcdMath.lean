@@ -81,7 +81,7 @@ public theorem ctz64_spec {w : BitVec 64} (hne : w ≠ 0#64) :
   · rw [hsh]; exact hbit
   · rw [hsh]; omega
 
-public theorem nat_gcd_mul_two_of_odd {a b : Nat} (ha : a % 2 = 1) :
+private theorem nat_gcd_mul_two_of_odd {a b : Nat} (ha : a % 2 = 1) :
     Nat.gcd a (b * 2) = Nat.gcd a b := by
   have hcop : Nat.Coprime a 2 := by
     unfold Nat.Coprime
@@ -97,14 +97,14 @@ public theorem nat_gcd_mul_two_of_odd {a b : Nat} (ha : a % 2 = 1) :
     omega
   rw [Nat.gcd_comm a (b * 2), hcop.symm.gcd_mul_right_cancel b, Nat.gcd_comm]
 
-public theorem nat_gcd_mul_two_pow_of_odd {a b k : Nat} (ha : a % 2 = 1) :
+private theorem nat_gcd_mul_two_pow_of_odd {a b k : Nat} (ha : a % 2 = 1) :
     Nat.gcd a (b * 2 ^ k) = Nat.gcd a b := by
   induction k with
   | zero => simp
   | succ k ih =>
     rw [Nat.pow_succ, ← Nat.mul_assoc, nat_gcd_mul_two_of_odd ha, ih]
 
-public theorem nat_gcd_strip_pow2 {a b sa sb : Nat} (ha : a % 2 = 1) (hb : b % 2 = 1) :
+private theorem nat_gcd_strip_pow2 {a b sa sb : Nat} (ha : a % 2 = 1) (hb : b % 2 = 1) :
     Nat.gcd (a * 2 ^ sa) (b * 2 ^ sb) = Nat.gcd a b * 2 ^ (min sa sb) := by
   by_cases hle : sa ≤ sb
   · have hmin : min sa sb = sa := Nat.min_eq_left hle
@@ -209,7 +209,7 @@ private theorem nat_or_eq_add_of_pow_dvd_gcd {s a b : Nat} (hb : b < 2 ^ s) :
       rfl
     simp [hk, hge, hbf]
 
-public theorem limbsVal_div_pow_top (xs : List (BitVec 64)) (n : Nat)
+private theorem limbsVal_div_pow_top (xs : List (BitVec 64)) (n : Nat)
     (hn : 0 < n) (hlen : n ≤ xs.length) :
     limbsVal (xs.take n) / 2 ^ (64 * (n - 1)) = (xs[n - 1]'(by omega)).toNat := by
   have hsplit := limbsVal_take_succ (xs := xs) (i := n - 1) (by omega)
@@ -220,7 +220,7 @@ public theorem limbsVal_div_pow_top (xs : List (BitVec 64)) (n : Nat)
     Nat.add_mul_div_right _ _ (Nat.two_pow_pos _),
     Nat.div_eq_of_lt hloLt, Nat.zero_add]
 
-public theorem limbsVal_div_pow_top2 (xs : List (BitVec 64)) (n s : Nat)
+private theorem limbsVal_div_pow_top2 (xs : List (BitVec 64)) (n s : Nat)
     (hn : 2 ≤ n) (hsPos : 0 < s) (hsLt : s < 64) (hlen : n ≤ xs.length)
     (htop : (xs[n - 1]'(by omega)).toNat * 2 ^ s < 2 ^ 64) :
     limbsVal (xs.take n) / 2 ^ (64 * (n - 1) - s) =
@@ -768,7 +768,7 @@ public theorem lehmer_step_odd {u0 v0 S Uk Vk : Nat} {uh0 vh0 uh vh mA mB mC mD 
 
 /-- Exact 1-limb multiply-add-carry step: `l' + 2^64 * pc' = x * c + pc`,
 with zero overflow in `pc'`. -/
-public theorem mul_add_carry_nat (x c pc : BitVec 64) :
+private theorem mul_add_carry_nat (x c pc : BitVec 64) :
     let lo := x * c
     let hi := BitVec.ofNat 64 (x.toNat * c.toNat / 2 ^ 64)
     let lo' := lo + pc + BitVec.ofNat 64 false.toNat

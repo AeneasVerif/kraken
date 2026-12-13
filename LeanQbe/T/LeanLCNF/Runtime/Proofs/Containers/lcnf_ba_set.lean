@@ -104,7 +104,7 @@ public theorem lcnf_ba_set_wp (Γ : Env)
                   (by rw [hlenEq]; exact hcanon.2.2.2.2.2.2.2.1) hcanon.2.2.2.2.2.2.2.2
               have hm1' : (lcnfObjMem rPre ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m1 := by
                 dsimp only [rPre, oldKeep]
-                exact sep_cast hm1 (by ac_rfl)
+                fperm hm1
               have hm1S := lcnfObjMem_sarray_elim hcanPre hm1'
               have hmBytes : (bytes (r + 24#64) baObj.scalarData ⋆
                   (cell64 r rPre.header ⋆
@@ -112,7 +112,7 @@ public theorem lcnf_ba_set_wp (Γ : Env)
                     cell64 (r + 16#64) (BitVec.ofNat 64 baObj.cap) ⋆
                     region (r + BitVec.ofNat 64 (24 + baObj.scalarData.length))
                       (baAllocBytes baObj.cap - (24 + baObj.scalarData.length)) ⋆
-                    rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m1 := sep_cast hm1S (by ac_rfl)
+                    rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m1 := sep_cast hm1S (by sep_perm)
               have hfit : baObj.scalarData.length ≤ 2 ^ 64 := by
                 rw [hlenEq]; exact Nat.le_of_lt hsz64
               sym =>
@@ -146,8 +146,8 @@ public theorem lcnf_ba_set_wp (Γ : Env)
                         (storeMem m1 i8 (r + 24#64 + iBv) (BitVec.truncate 8 b)) := by
                       rw [ptr_add_nat_r2, show baAllocBytes baObj.cap - 24 - newData.length =
                         baAllocBytes baObj.cap - (24 + newData.length) by omega]
-                      exact sep_cast hm2 (by ac_rfl)
-                    exact sep_cast (mkBaObj_mem_of_parts hparts) (by ac_rfl)
+                      fperm hm2
+                    exact sep_cast (mkBaObj_mem_of_parts hparts) (by sep_perm)
                   change Q (r, ()) (Mem.storeInt m1 (r + 24#64 + iBv) 1 (BitVec.setWidth 8 b).toInt)
                   rw [← FC.C0Stepper.storeMem_bits_eq (n := 8) (k := 1) rfl]
                   exact hk r st' _ hr0 hr8 hpr1 hrem1 (fun h1 => hfp1 h1 (Or.inl rfl))

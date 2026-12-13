@@ -250,7 +250,7 @@ private def cloNewObjMem (c : BitVec 64) (fc : LcnfObj) (sz k : Nat)
 /-! ## 2. `lcnf_clo_under_wp` -/
 
 private theorem clo_sep_alloc_pack (A B C D : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by sep_perm
 
 private theorem clo_sep_m1_split {c f : BitVec 64} {sz : Nat} {fc : LcnfObj}
     {F_tail : Mem 64 → Prop} {st' : RtC0State} {rt : BitVec 64} {objs : List LcnfObj}
@@ -265,7 +265,7 @@ private theorem clo_sep_m1_split {c f : BitVec 64} {sz : Nat} {fc : LcnfObj}
   subst hF; rw [lcnfObjMem_clo_eq fc hfcTag, hfcAddr] at hm1; framecalc using hm1
 
 private theorem clo_sep_m1_prime (A B C D E F G : Mem 64 → Prop) :
-    ((A ⋆ B ⋆ C ⋆ E ⋆ F) ⋆ (D ⋆ G)) = (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G) := by ac_rfl
+    ((A ⋆ B ⋆ C ⋆ E ⋆ F) ⋆ (D ⋆ G)) = (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G) := by sep_perm
 
 private theorem clo_sep_m4_repack {c f cHdr cMeta : BitVec 64} {k : Nat} {fc : LcnfObj}
     {dst : List (BitVec 64)} {F_tail F_L1 : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
@@ -285,16 +285,16 @@ private theorem clo_sep_m4_repack {c f cHdr cMeta : BitVec 64} {k : Nat} {fc : L
       (cell64 (f + 8#64) fc.funId ⋆ (array64 (c + 24#64) dst ⋆
       (region (c + BitVec.ofNat 64 (24 + 8 * fc.fields.length)) (8 * k) ⋆ F_tail)))))) m4) :
     (array64 (c + 24#64) dst ⋆ array64 (f + 24#64) fc.fields ⋆ F_L1) m4 := by
-  subst hFt hF1; exact sep_cast hm (by ac_rfl)
+  subst hFt hF1; fperm hm
 
 private theorem clo_sep_copy_next (A B C : Mem 64 → Prop) : (A ⋆ (B ⋆ C)) = (A ⋆ B ⋆ C) :=
   (sep_assoc A B C).symm
 
 private theorem clo_sep_swap_pair (A B C : Mem 64 → Prop) : (B ⋆ (A ⋆ C)) = (A ⋆ B ⋆ C) := by
-  ac_rfl
+  sep_perm
 
 private theorem clo_sep_swap_paren (A B C : Mem 64 → Prop) : (B ⋆ (A ⋆ C)) = (A ⋆ (B ⋆ C)) := by
-  ac_rfl
+  sep_perm
 
 private theorem clo_sep_L1_to_pack {c f cHdr cMeta : BitVec 64} {sz k : Nat} {fc : LcnfObj}
     {F_L1 C_mem : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}
@@ -317,13 +317,13 @@ private theorem clo_sep_L1_to_pack {c f cHdr cMeta : BitVec 64} {sz k : Nat} {fc
   framecalc using hm
 
 private theorem clo_sep_pull_fc (A B C D E : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (B ⋆ (A ⋆ C ⋆ D ⋆ E)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (B ⋆ (A ⋆ C ⋆ D ⋆ E)) := by sep_perm
 
 private theorem clo_sep_free_pack (F R1 C H R : Mem 64 → Prop) :
-    (F ⋆ (R1 ⋆ C ⋆ H ⋆ R)) = (R1 ⋆ F ⋆ ((C ⋆ H) ⋆ R)) := by ac_rfl
+    (F ⋆ (R1 ⋆ C ⋆ H ⋆ R)) = (R1 ⋆ F ⋆ ((C ⋆ H) ⋆ R)) := by sep_perm
 
 private theorem clo_sep_L3_init (A B C D E : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (D ⋆ (B ⋆ (A ⋆ C ⋆ E))) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E) = (D ⋆ (B ⋆ (A ⋆ C ⋆ E))) := by sep_perm
 
 private theorem clo_sep_dec_zero {c : BitVec 64} {sz k : Nat} {fc : LcnfObj}
     {curObjs : List LcnfObj} {F_L3 C_mem : Mem 64 → Prop} {rt : BitVec 64} {st' : RtC0State}

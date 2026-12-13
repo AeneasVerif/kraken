@@ -44,31 +44,31 @@ public theorem l2e_trimLenLoop_of_le {xs : List (BitVec 64)} {n : Nat}
   rw [← hn] at htr
   exact htr.symm
 
-public theorem l2e_cmpResult64Int_eq_zero {a b : Int} :
+private theorem l2e_cmpResult64Int_eq_zero {a b : Int} :
     cmpResult64Int a b = 0#64 ↔ a = b := by
   unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
-public theorem l2e_cmpResult64Int_slt_zero {a b : Int} :
+private theorem l2e_cmpResult64Int_slt_zero {a b : Int} :
     BitVec.slt (cmpResult64Int a b) 0#64 = true ↔ a < b := by
   unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
-public theorem l2e_cmpResult64Int_sle_zero {a b : Int} :
+private theorem l2e_cmpResult64Int_sle_zero {a b : Int} :
     BitVec.sle (cmpResult64Int a b) 0#64 = true ↔ a ≤ b := by
   unfold cmpResult64Int
   by_cases h1 : a < b <;> by_cases h2 : a = b <;> simp [h1, h2] <;>
     first | decide | omega
 
-public theorem l2e_cmpResult64_eq_zero {a b : Nat} :
+private theorem l2e_cmpResult64_eq_zero {a b : Nat} :
     cmpResult64 a b = 0#64 ↔ a = b := by
   unfold cmpResult64
   by_cases h1 : a < b <;> by_cases h2 : a > b <;> simp [h1, h2] <;>
     first | decide | omega
 
-public theorem l2e_cmpResult64_sgt_zero {a b : Nat} :
+private theorem l2e_cmpResult64_sgt_zero {a b : Nat} :
     BitVec.slt 0#64 (cmpResult64 a b) = true ↔ b < a := by
   unfold cmpResult64
   by_cases h1 : a < b <;> by_cases h2 : a > b <;> simp [h1, h2] <;>
@@ -261,7 +261,7 @@ public theorem addsub_add_call_ret {Γ : Env}
   intro res st' objs' m' hpm hrem hb' hrep' hpres' hm'
   exact hk res st' objs' sOut' m' hpm hrem hb' hrep' hpres' hsOut'_len (by framecalc)
 
-public theorem addsub_sub_call_ret {Γ : Env}
+private theorem addsub_sub_call_ret {Γ : Env}
     (hSub : Γ.Has "bn_sub" bnSubSpec)
     (hIntFromLimbs : Γ.Has "bn_int_from_limbs" bnIntFromLimbsSpec)
     {Q : Post [i64]} {X : XPost} {rt xBuf yBuf outBuf : BitVec 64}
@@ -349,46 +349,6 @@ public theorem l2e_negB_eff_op5_pos {bVal : Int} (hbnz : bVal ≠ 0) :
 public theorem l2e_negB_eff_op5_zero {bVal : Int} (hb0 : bVal = 0) :
     (if bVal < 0 then 1#64 else 0#64) = if -bVal < 0 then 1#64 else 0#64 := by
   subst hb0; simp
-
-public theorem l2e_cmp_post_eq_of_op10 {aVal bVal : Int} {op res : BitVec 64}
-    {objs : List LcnfObj} (hop10 : op = 10#64)
-    (hres : res = if aVal = bVal then 1#64 else 0#64) :
-    if op.toNat = 4 then intRep res (aVal + bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 5 then intRep res (aVal - bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 10 then (res = if aVal = bVal then 1#64 else 0#64) ∧ objs = objs
-    else if op.toNat = 11 then (res = if aVal < bVal then 1#64 else 0#64) ∧ objs = objs
-    else (res = if aVal ≤ bVal then 1#64 else 0#64) ∧ objs = objs := by
-  have h10 : op.toNat = 10 := by rw [hop10]; decide
-  simp only [h10, ↓reduceIte]
-  exact ⟨hres, trivial⟩
-
-public theorem l2e_cmp_post_lt_of_op11 {aVal bVal : Int} {op res : BitVec 64}
-    {objs : List LcnfObj} (hop11 : op = 11#64)
-    (hres : res = if aVal < bVal then 1#64 else 0#64) :
-    if op.toNat = 4 then intRep res (aVal + bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 5 then intRep res (aVal - bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 10 then (res = if aVal = bVal then 1#64 else 0#64) ∧ objs = objs
-    else if op.toNat = 11 then (res = if aVal < bVal then 1#64 else 0#64) ∧ objs = objs
-    else (res = if aVal ≤ bVal then 1#64 else 0#64) ∧ objs = objs := by
-  have h11 : op.toNat = 11 := by rw [hop11]; decide
-  simp only [h11, ↓reduceIte]
-  exact ⟨hres, trivial⟩
-
-public theorem l2e_cmp_post_le_of_not1011 {aVal bVal : Int} {op res : BitVec 64}
-    {objs : List LcnfObj} (hne4 : op ≠ 4#64) (hne5 : op ≠ 5#64)
-    (hne10 : op ≠ 10#64) (hne11 : op ≠ 11#64)
-    (hres : res = if aVal ≤ bVal then 1#64 else 0#64) :
-    if op.toNat = 4 then intRep res (aVal + bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 5 then intRep res (aVal - bVal) objs ∧ ∀ o ∈ objs, o ∈ objs
-    else if op.toNat = 10 then (res = if aVal = bVal then 1#64 else 0#64) ∧ objs = objs
-    else if op.toNat = 11 then (res = if aVal < bVal then 1#64 else 0#64) ∧ objs = objs
-    else (res = if aVal ≤ bVal then 1#64 else 0#64) ∧ objs = objs := by
-  have h4 : op.toNat ≠ 4 := fun h => hne4 (BitVec.eq_of_toNat_eq (by simpa using h))
-  have h5 : op.toNat ≠ 5 := fun h => hne5 (BitVec.eq_of_toNat_eq (by simpa using h))
-  have h10 : op.toNat ≠ 10 := fun h => hne10 (BitVec.eq_of_toNat_eq (by simpa using h))
-  have h11 : op.toNat ≠ 11 := fun h => hne11 (BitVec.eq_of_toNat_eq (by simpa using h))
-  simp only [h4, h5, h10, h11, ↓reduceIte]
-  exact ⟨hres, trivial⟩
 
 public theorem l2e_ofNat64_eq_zero {n : Nat} (hlt : n < 2 ^ 64)
     (h : BitVec.ofNat 64 n = 0#64) : n = 0 := by

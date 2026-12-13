@@ -93,14 +93,6 @@ public theorem arr_load_sz_mid {o : LcnfObj} (h : ArrCanon o) {R : Mem 64 → Pr
     framecalc using hs
   exact loadVal_cell64 hm'.choose_spec
 
-public theorem arr_load_cap_mid {o : LcnfObj} (h : ArrCanon o) {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (lcnfObjMem o ⋆ R) m) :
-    loadVal m i64 (o.addr + 16#64) = some (BitVec.ofNat 64 o.cap) := by
-  have hs := lcnfObjMem_array_elim h hm
-  have hm' : m =*> cell64 (o.addr + 16#64) (BitVec.ofNat 64 o.cap) := by
-    framecalc using hs
-  exact loadVal_cell64 hm'.choose_spec
-
 public theorem arr_load_elem_mid {o : LcnfObj} {i : BitVec 64} (h : ArrCanon o)
     (hi : i.toNat < o.fields.length) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (lcnfObjMem o ⋆ R) m) :
@@ -266,8 +258,6 @@ allocate-and-copy block `copy` (which receives the new capacity). -/
         (.jump J'.fst ()))
 
 /-! ## 4. `wp` Rules for the Shared Skeleton -/
-
-public theorem val_toNat_two : BitVec.toNat (2 : Val i64) = 2 := rfl
 
 public theorem bv64_ofNat_eq_zero_iff {n : Nat} (hn : n < 2 ^ 64) :
     BitVec.ofNat 64 n = 0 ↔ n = 0 := by

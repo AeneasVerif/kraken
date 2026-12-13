@@ -11,6 +11,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.LimbHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2cHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.rt_scratch_cap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.lcnf_nat_alloc
@@ -66,11 +67,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
 open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-private theorem allFns_of_forall {P : Fn → Prop} :
-    ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: _, h => ⟨h f List.mem_cons_self, allFns_of_forall fun g hg => h g (.tail _ hg)⟩
-
 /-- Signature list of `Runtime.Spec.BigNum.specs` matches `rtR1Mod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Runtime.Spec.BigNum.specs.map SpecEntry.sig = rtR1Mod.fns.map Fn.sig := rfl
@@ -111,7 +107,7 @@ public theorem cert :
   have hIntConv := has_lcnf_int_conv hOwn
   have hIntAddSub := has_lcnf_int_addsub_cmp hOwn
   have hIntMulDiv := has_lcnf_int_muldiv hOwn
-  simp only [TableImpl, rtR1Mod, rtR1_fns, Runtime.Spec.BigNum.specs]
+  dsimp only [TableImpl, rtR1Mod, rtR1_fns, Runtime.Spec.BigNum.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, rt_scratch_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, rt_scratch_cap_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lcnf_nat_alloc_wp Γ hAlloc⟩,
@@ -174,10 +170,8 @@ public theorem rtR1Mod_allFns_wf : AllFns Fn.Wf rtR1Mod.fns :=
 
 /-- Table implementation witness for `rtR1Mod` under canonical `rtR1Env`. -/
 public theorem rtR1Mod_tableImpl :
-    TableImpl rtR1Env rtR1Mod.fns Runtime.Spec.BigNum.allSpecs := by
-  have hseg := cert rtR1Env rtR1Env_sat_extern rtR1Env_sat
-  simpa [TableImpl, rtR1Mod, rtR1_fns, Runtime.Spec.BigNum.allSpecs,
-    Runtime.Spec.BigNum.specs] using hseg
+    TableImpl rtR1Env rtR1Mod.fns Runtime.Spec.BigNum.allSpecs :=
+  cert rtR1Env rtR1Env_sat_extern rtR1Env_sat
 
 /-- Whole-module soundness proof for `rtR1Mod` under canonical `rtR1Env`. -/
 public theorem rtR1Mod_moduleOk : ModuleOk rtR1Env rtR1Mod :=

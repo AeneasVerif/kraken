@@ -12,6 +12,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
@@ -21,6 +22,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 
@@ -91,8 +93,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     · tactic =>
         have hlt : i < na.toNat := by bv_omega
         have hi8 : (BitVec.ofNat 64 i * 8#64).toNat / 8 = i := by
-          rw [bv64_mul8_toNat, hiToNat, Nat.mod_eq_of_lt (by omega),
-            Nat.mul_div_right _ (by decide)]
+          rw [FC.Index64.bv64_mul8_div8 (by omega), hiToNat]
         let va := aXs[i]'(Nat.lt_of_lt_of_le hlt hna)
         let s := va + 0#64 + BitVec.ofNat 64 (Bool.toNat carry)
         rename_i mPost pk hpk_eq hpkLen hmPost
@@ -107,8 +108,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     · tactic =>
         have hiEq : i = na.toNat := by bv_omega
         subst hiEq
-        have hna8 : (na * 8#64).toNat / 8 = na.toNat := by
-          rw [bv64_mul8_toNat, Nat.mod_eq_of_lt (by omega), Nat.mul_div_right _ (by decide)]
+        have hna8 : (na * 8#64).toNat / 8 = na.toNat := FC.Index64.bv64_mul8_div8 (by omega)
         rename_i mPost pk hpk_eq hpkLen hmPost
         rw [hpk_eq, hna8] at hmPost
         have hct : carry = true := by assumption
@@ -117,8 +117,7 @@ public theorem bn_add_one_wp (Γ : Env) (hTrim : Γ.Has "bn_trim" bnTrimSpec) :
     · tactic =>
         have hiEq : i = na.toNat := by bv_omega
         subst hiEq
-        have hna8 : (na * 8#64).toNat / 8 = na.toNat := by
-          rw [bv64_mul8_toNat, Nat.mod_eq_of_lt (by omega), Nat.mul_div_right _ (by decide)]
+        have hna8 : (na * 8#64).toNat / 8 = na.toNat := FC.Index64.bv64_mul8_div8 (by omega)
         rename_i mPost pk hpk_eq hpkLen hmPost
         rw [hpk_eq, hna8] at hmPost
         have hcf : carry = false := by assumption

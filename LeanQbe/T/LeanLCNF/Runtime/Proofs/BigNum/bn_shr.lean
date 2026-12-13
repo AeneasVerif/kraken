@@ -36,26 +36,14 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem bv64_testBit_lshr (v : BitVec 64) {bs r : Nat} :
-    (v >>> bs).toNat.testBit r = if r + bs < 64 then v.toNat.testBit (bs + r) else false := by
-  rw [BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
-  by_cases hlt : r + bs < 64
-  · simp only [hlt, ↓reduceIte]
-  · simp only [hlt, ↓reduceIte]
-    exact nat_testBit_false_of_lt (Nat.lt_of_lt_of_le v.isLt
-      (Nat.pow_le_pow_right (by decide) (Nat.le_of_not_lt (Nat.add_comm r bs ▸ hlt))))
-
 private theorem bv64_testBit_shl_sub (v : BitVec 64) {bs r : Nat} (hbsLt : bs < 64)
     (hrLt : r < 64) :
     (v <<< (64 - bs)).toNat.testBit r =
       if r + bs < 64 then false else v.toNat.testBit (r + bs - 64) := by
-  rw [BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow, decide_eq_true hrLt, Bool.true_and,
-    Nat.testBit_shiftLeft]
+  rw [bv64_shiftLeft_testBit v hrLt]
   by_cases hlt : r + bs < 64
-  · have hnot : ¬ (64 - bs ≤ r) := by omega
-    simp only [hlt, ↓reduceIte, decide_eq_false hnot, Bool.false_and]
-  · have hge : 64 - bs ≤ r := by omega
-    simp only [hlt, ↓reduceIte, decide_eq_true hge, Bool.true_and,
+  · simp only [hlt, show r < 64 - bs by omega, ↓reduceIte]
+  · simp only [hlt, show ¬ (r < 64 - bs) by omega, ↓reduceIte,
       show r - (64 - bs) = r + bs - 64 by omega]
 
 private theorem shr_limbs_eq_of_lim (aXs outXs' : List (BitVec 64)) (na ws bs nres : Nat)
@@ -74,7 +62,7 @@ private theorem shr_limbs_eq_of_lim (aXs outXs' : List (BitVec 64)) (na ws bs nr
   · simp only [hj, ↓reduceDIte]
     by_cases hj1 : k / 64 + 1 < nres
     · rw [hinit (k / 64) hj1, BitVec.toNat_or, Nat.testBit_or,
-        bv64_testBit_lshr, bv64_testBit_shl_sub _ hbsLt hrLt]
+        bv64_ushiftRight_testBit, bv64_testBit_shl_sub _ hbsLt hrLt]
       by_cases hrb : k % 64 + bs < 64
       · simp only [hrb, ↓reduceIte, Bool.or_false,
           show (64 * ws + bs + k) / 64 = ws + k / 64 by omega,
@@ -85,7 +73,7 @@ private theorem shr_limbs_eq_of_lim (aXs outXs' : List (BitVec 64)) (na ws bs nr
           show (64 * ws + bs + k) % 64 = k % 64 + bs - 64 by omega,
           show ws + (k / 64) + 1 < na by omega, ↓reduceDIte]
     · simp only [show k / 64 = nres - 1 by omega]
-      rw [hlast, bv64_testBit_lshr]
+      rw [hlast, bv64_ushiftRight_testBit]
       by_cases hrb : k % 64 + bs < 64
       · simp only [hrb, ↓reduceIte,
           show (64 * ws + bs + k) / 64 = na - 1 by omega,

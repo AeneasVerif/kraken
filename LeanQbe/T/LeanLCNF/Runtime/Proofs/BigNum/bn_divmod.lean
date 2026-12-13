@@ -124,7 +124,7 @@ public theorem bn_divmod_wp (Γ : Env) :
       refine wp_load_array64 (base := b) (xs := bXs)
         (R := array64 a aXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R)
         (i := nb.toNat - 1) (by dsimp only [Arg.val]; exact hnb1Addr) hbLastIdx
-        (sep_cast hm (by ac_rfl)) ?_
+        (sep_cast hm (by sep_perm)) ?_
       c0_hstraight
       let topB := bXs[nb.toNat - 1]'hbLastIdx
       let s := topB.clz
@@ -200,7 +200,7 @@ public theorem bn_divmod_wp (Γ : Env) :
           c0_hstraight
           refine wp_load_array64 (base := b) (xs := bXs)
             (R := array64 a aXs ⋆ array64 q qXs ⋆ array64 r rXs ⋆ R)
-            (i := 0) (by simp [Arg.val_var]) hb0 (sep_cast hm (by ac_rfl)) ?_
+            (i := 0) (by simp [Arg.val_var]) hb0 (sep_cast hm (by sep_perm)) ?_
           step_pure
           have hb0Ne : bXs[0]'hb0 ≠ 0#64 := by simpa [hnb1] using hbLastElem
           refine ⟨hb0Ne, ?_⟩

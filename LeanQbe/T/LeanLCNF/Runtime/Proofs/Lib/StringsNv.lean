@@ -242,29 +242,6 @@ private theorem nvCloSlabMem_split :
   dsimp only [nvClo0Bytes] at hm
   framecalc [→ hdr4_bytes_to_cells_mem]
 
-private theorem nvBaSlabMem_split :
-    (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvBa1] ⋆ bytes nvBa2Addr nvBa2Bytes)
-      nvBaSlabMem := by
-  have hm := bytesSeq_slab3 nvBa1Bytes nvBa2Bytes
-    (by rw [nvBa1Bytes_len]; omega) (by decide) (m := nvBaSlabMem) rfl
-  rw [nvBa1Bytes_len, show nvRtAddr + 34216#64 + 32#64 = nvBa2Addr by decide] at hm
-  have hba1 := fun (m : Mem 64) => baObjMem_of_bytes nvBa1_canon (m := m)
-  have ha1 : nvBa1.addr = nvRtAddr + 34216#64 := rfl
-  dsimp only [nvBa1Bytes] at hm; dsimp only [lcnfHeap]
-  framecalc [← hba1]
-
-private theorem nvArrSlabMem_split :
-    (rtC0Inv nvRtAddr nvRtSt ⋆ lcnfHeap [nvArr1] ⋆ bytes nvArr2Addr nvArr2Bytes)
-      nvArrSlabMem := by
-  have hm := bytesSeq_slab3 nvArr1Bytes nvArr2Bytes
-    (by rw [nvArr1Bytes_len]; omega) (by decide) (m := nvArrSlabMem) rfl
-  rw [nvArr1Bytes_len, show nvRtAddr + 34216#64 + 56#64 = nvArr2Addr by decide] at hm
-  have harr1 := fun (m : Mem 64) => arrObjMem_of_bytes nvArr1_canon (m := m)
-  have ha1 : nvArr1.addr = nvRtAddr + 34216#64 := rfl
-  have hf1 : nvArr1.fields.length = 2 := rfl; have hk1 : nvArr1.cap = 4 := rfl
-  dsimp only [nvArr1Bytes] at hm; dsimp only [lcnfHeap]
-  framecalc [← harr1]
-
 private theorem nvStr1_canon : StrCanon nvStr1 :=
   mkStrObj_canon (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)
 
@@ -554,7 +531,7 @@ public theorem nv_lcnf_ba_data_of {Γ : Env}
        fun y hy _ => by
          simp at hy; subst hy
          simp [nonPersistRefs, LcnfObj.childFields, nvBa1, mkBaObj, sarrayTag]⟩⟩,
-    nvBaSlabMem_split, ?_⟩
+    nvBaSlabMem_split_raw, ?_⟩
   rw [ite_eq_right (by decide)]
   refine ⟨Or.inr (by decide), fun arr st' objs' m' ha0 ha8 hpr hrem hcan hdec hm' => ?_⟩
   exact ⟨ha0, ha8, st', objs', hpr, hrem, hdec, by
@@ -622,7 +599,7 @@ public theorem nv_lcnf_array_to_list_of {Γ : Env}
     fun o ho => by simp at ho; subst ho; exact nvArr1_wf,
     fun v hv => by
       simp [nvArr1, mkArrObj] at hv; rcases hv with rfl | rfl <;> exact Or.inr (Or.inl (by decide)),
-    ?_, by decide, nvArrSlabMem_split, fun res st' resObjs objs' m' hpr hrem hex hdec hm' => ?_⟩
+    ?_, by decide, nvArrSlabMem_split_raw, fun res st' resObjs objs' m' hpr hrem hex hdec hm' => ?_⟩
   · rw [hinc]
     refine ⟨nvArr1, by simp, rfl, fun _ => ⟨by decide,
       fun o ho f hf hf0 => by

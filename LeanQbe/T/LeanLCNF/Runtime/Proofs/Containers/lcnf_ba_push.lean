@@ -65,7 +65,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
     have hm1' : (lcnfObjMem rPre ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m1 := by
       dsimp only [rPre, newCap, oldKeep]
       rw [show (1 : BitVec 64) = 1#64 from rfl] at hm1
-      exact sep_cast hm1 (by ac_rfl)
+      fperm hm1
     have hm1S := lcnfObjMem_sarray_elim hcanPre hm1'
     have hAddrPre : rPre.addr = r := rfl
     have hSizePre : rPre.arrSize = baObj.arrSize := by simp [rPre, mkBaObj, hlenEq]
@@ -86,7 +86,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
           cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
           bytes (r + 24#64) baObj.scalarData ⋆
           rtC0Inv rt st' ⋆ oldKeep ⋆ R)) m1 :=
-      sep_cast hm1S (by ac_rfl)
+      sep_cast hm1S (by sep_perm)
     have hstB := region_pop_store_byte (BitVec.truncate 8 b) hremPos hremFit hmReg
     have hptrEq : r + 24#64 + BitVec.ofNat 64 baObj.arrSize =
         r + BitVec.ofNat 64 (24 + baObj.scalarData.length) := by
@@ -105,7 +105,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
                 [UInt8.ofNat (BitVec.truncate 8 b).toNat] ⋆
               region (r + 24#64 + BitVec.ofNat 64 baObj.arrSize + 1#64)
                 (baAllocBytes newCap - (24 + baObj.scalarData.length) - 1) ⋆
-              rtC0Inv rt st' ⋆ oldKeep ⋆ R)) _ := sep_cast hm2 (by ac_rfl)
+              rtC0Inv rt st' ⋆ oldKeep ⋆ R)) _ := sep_cast hm2 (by sep_perm)
         have hstSz := store_cell64 (BitVec.ofNat 64 baObj.arrSize + 1#64) hmCell8
         have hm3 := hstSz.2
         let newData := baObj.scalarData ++ [UInt8.ofNat b.toNat]
@@ -148,7 +148,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
                   (BitVec.truncate 8 b))
                 i64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64)) := by
             rw [← hrHdr]
-            have hm3a := sep_cast hm3 (by ac_rfl :
+            have hm3a := sep_cast hm3 (by sep_perm :
               (cell64 (r + 8#64) (BitVec.ofNat 64 baObj.arrSize + 1#64) ⋆
                 (cell64 r rPre.header ⋆
                   cell64 (r + 16#64) (BitVec.ofNat 64 newCap) ⋆
@@ -172,7 +172,7 @@ public theorem lcnf_ba_push_wp (Γ : Env)
           rw [hszInc, hbytes, hregLen] at hm3'
           have hm3ObjMem := mkBaObj_mem_of_parts hm3'
           rw [← hszInc] at hm3ObjMem
-          exact sep_cast hm3ObjMem (by ac_rfl)
+          fperm hm3ObjMem
         change Q (r, ()) (Mem.storeInt
           (Mem.storeInt m1 (r + 24#64 + BitVec.ofNat 64 baObj.arrSize) 1
             (BitVec.setWidth 8 b).toInt)

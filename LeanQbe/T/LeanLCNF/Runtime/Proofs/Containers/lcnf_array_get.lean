@@ -48,7 +48,7 @@ private theorem get_inc_ret_objs {objs : List LcnfObj} {R : Mem 64 → Prop} {m 
     have hf := lcnfHeap_focus objs hjoLen
     rw [hjoEq, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine ⟨o, lcnfHeap (objs.eraseIdx jo) ⋆ R, hoAddr, hwfObjs o hoMem, hmObj, fun m' hm' => ?_⟩
   have hnodup := lcnfHeap_nodup_addrs hm
   have hnotOr : ¬ ((flags &&& 1#64) ≠ 0#64 ∨ ret = 0#64 ∨ (ret &&& 1#64) ≠ 0#64) := by
@@ -65,7 +65,7 @@ private theorem get_inc_ret_objs {objs : List LcnfObj} {R : Mem 64 → Prop} {m 
     (show jo < (objs.set jo _).length from by rw [List.length_set]; exact hjoLen)
   rw [← lcnfHeap_eraseIdx _, List.getElem_set_self, eraseIdx_set_eq_self] at hf
   rw [hf]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 private theorem get_handleRet_wp {Γ : Env} (hinc : Γ.Has "r2_inc_obj" r2IncObjSpec)
     {Q : Post [i64]} {X : XPost} {objs : List LcnfObj} {R : Mem 64 → Prop} {m : Mem 64}
@@ -176,7 +176,7 @@ public theorem lcnf_array_get_wp (Γ : Env)
     have hf := lcnfHeap_focus objs hkLen
     rw [hkEq, ← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hmElim := lcnfObjMem_array_elim hcanon hmArr
   dsimp only [Func.wp, lcnf_array_get_body]
   change LeanQbe.T.wp _ _ _ _ _

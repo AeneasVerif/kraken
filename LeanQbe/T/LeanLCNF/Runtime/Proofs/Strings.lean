@@ -12,6 +12,7 @@ public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.StringsNv
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4aHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4bHelpers
 public import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.L4dHelpers
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtState
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_alloc_mpz
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_str_alloc_cap
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings.r2b_utf8_len
@@ -53,11 +54,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
-private theorem allFns_of_forall {P : Fn → Prop} :
-    ∀ {fs : List Fn}, (∀ f ∈ fs, P f) → AllFns P fs
-  | [], _ => trivial
-  | f :: _, h => ⟨h f List.mem_cons_self, allFns_of_forall fun g hg => h g (.tail _ hg)⟩
-
 /-- Signature list of `Runtime.Spec.Strings.specs` matches `rtR2bMod.fns` 1-to-1. -/
 public theorem specs_sigs :
     Runtime.Spec.Strings.specs.map SpecEntry.sig = rtR2bMod.fns.map Fn.sig := rfl
@@ -88,7 +84,7 @@ public theorem cert :
        lcnf_ba_data, lcnf_array_mk, lcnf_array_to_list, lcnf_array_replicate,
        lcnf_nat_to_str] := rfl
   rw [hFns]
-  simp only [TableImpl, Runtime.Spec.Strings.specs]
+  dsimp only [TableImpl, Runtime.Spec.Strings.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, r2b_alloc_mpz_wp Γ hAlloc⟩,
     ⟨⟨rfl, rfl, rfl⟩, r2b_str_alloc_cap_wp Γ hAlloc⟩,
     ⟨⟨rfl, rfl, rfl⟩, r2b_utf8_len_wp Γ⟩,
@@ -128,16 +124,8 @@ public theorem rtR2bMod_allFns_wf : AllFns Fn.Wf rtR2bMod.fns :=
 
 /-- Table implementation witness for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_tableImpl :
-    TableImpl rtR2bEnv rtR2bMod.fns Runtime.Spec.Strings.allSpecs := by
-  have hseg := cert rtR2bEnv rtR2bEnv_sat_extern rtR2bEnv_sat
-  have hFns : rtR2bMod.fns =
-      [r2b_alloc_mpz, r2b_str_alloc_cap, r2b_utf8_len, r2b_utf8_write, r2b_utf8_decode_step,
-       r2b_utf8_decode_cp, lcnf_str_alloc, lcnf_char_op, lcnf_string_push, lcnf_string_append,
-       lcnf_string_cmp_op, lcnf_string_pos_op, lcnf_string_to_list, lcnf_string_mk,
-       lcnf_ba_data, lcnf_array_mk, lcnf_array_to_list, lcnf_array_replicate,
-       lcnf_nat_to_str] := rfl
-  rw [hFns] at hseg ⊢
-  simpa [TableImpl, Runtime.Spec.Strings.allSpecs, Runtime.Spec.Strings.specs] using hseg
+    TableImpl rtR2bEnv rtR2bMod.fns Runtime.Spec.Strings.allSpecs :=
+  cert rtR2bEnv rtR2bEnv_sat_extern rtR2bEnv_sat
 
 /-- Whole-module soundness proof for `rtR2bMod` under canonical `rtR2bEnv`. -/
 public theorem rtR2bMod_moduleOk : ModuleOk rtR2bEnv rtR2bMod :=

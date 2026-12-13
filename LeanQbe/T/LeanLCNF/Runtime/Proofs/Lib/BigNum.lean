@@ -20,7 +20,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.LeanLCNF
 
-public theorem RtC0State.bounded48_of_preserves {st st' : RtC0State}
+private theorem RtC0State.bounded48_of_preserves {st st' : RtC0State}
     (hb : st.Bounded48) (hp : st'.PreservesMeta st) : st'.Bounded48 := by
   rcases hp with ⟨_, _, _, hs, _⟩
   show st'.hdr.s_end.toNat < 2 ^ 48
@@ -140,7 +140,7 @@ public theorem limbLenNat_le_max_of_natRep {w : BitVec 64} {n : Nat} {objs : Lis
     rw [← hval, limbLenNat_eq_length_of_trimmed hne hlast]
     exact hmax
 
-public theorem limbLenNat_le_max_of_intRep {w : BitVec 64} {z : Int} {objs : List LcnfObj}
+private theorem limbLenNat_le_max_of_intRep {w : BitVec 64} {z : Int} {objs : List LcnfObj}
     (h : intRep w z objs) : limbLenNat z.natAbs ≤ mpzMaxLimbs := by
   by_cases hs : -(2 ^ 62 : Int) ≤ z ∧ z < (2 ^ 62 : Int)
   · by_cases h0 : z.natAbs = 0
@@ -155,7 +155,7 @@ public theorem limbLenNat_le_max_of_intRep {w : BitVec 64} {z : Int} {objs : Lis
     rw [← hval, limbLenNat_eq_length_of_trimmed hne hlast]
     exact hmax
 
-public theorem mpzNatCanon_to_int {obj : LcnfObj} {n : Nat} (h : mpzNatCanon obj n) :
+private theorem mpzNatCanon_to_int {obj : LcnfObj} {n : Nat} (h : mpzNatCanon obj n) :
     mpzIntCanon obj (n : Int) := by
   rcases h with ⟨hwf, htag, hoth, harr, h1, hmax, hlast, hval, h63⟩
   refine ⟨hwf, htag, Or.inl hoth, harr, h1, hmax, hlast, ?_, ?_, ?_⟩
@@ -163,7 +163,7 @@ public theorem mpzNatCanon_to_int {obj : LcnfObj} {n : Nat} (h : mpzNatCanon obj
   · constructor <;> intro hz <;> omega
   · right; omega
 
-public theorem natRep_preserving {w : BitVec 64} {n : Nat} {objs objs' : List LcnfObj}
+private theorem natRep_preserving {w : BitVec 64} {n : Nat} {objs objs' : List LcnfObj}
     (h : natRep w n objs) (hsub : ∀ o ∈ objs, o.addr = w → o ∈ objs') :
     natRep w n objs' := by
   dsimp only [natRep] at h ⊢
@@ -172,7 +172,7 @@ public theorem natRep_preserving {w : BitVec 64} {n : Nat} {objs objs' : List Lc
   · simp only [hs]; rcases h with ⟨hw, obj, hmem, had, hc⟩
     exact ⟨hw, obj, hsub obj hmem had, had, hc⟩
 
-public theorem intRep_preserving {w : BitVec 64} {z : Int} {objs objs' : List LcnfObj}
+private theorem intRep_preserving {w : BitVec 64} {z : Int} {objs objs' : List LcnfObj}
     (h : intRep w z objs) (hsub : ∀ o ∈ objs, o.addr = w → o ∈ objs') :
     intRep w z objs' := by
   dsimp only [intRep] at h ⊢
@@ -185,7 +185,7 @@ end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 namespace LeanQbe.T.LeanLCNF.Runtime.Spec.BigNum
 
-public theorem DecNatRel.preservesMeta {a : BitVec 64} {st st' : RtC0State}
+private theorem DecNatRel.preservesMeta {a : BitVec 64} {st st' : RtC0State}
     {objs objs' : List LcnfObj} (h : DecNatRel a st st' objs objs') :
     st'.PreservesMeta st := by
   rcases h with ⟨_, rfl, _⟩ | ⟨_, _, _, _, _, rfl, _⟩ | ⟨_, _, _, _, _, rfl, _⟩ | ⟨_, hp, _, _⟩

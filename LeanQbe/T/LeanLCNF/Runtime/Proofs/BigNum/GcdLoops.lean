@@ -106,34 +106,29 @@ private theorem wp_ternary_bool {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     · refine wp_jnz_false rfl ?_; step_jump; exact hJ (vf, ()) m ⟨rfl, rfl⟩
     · refine wp_jnz_true rfl ?_; step_jump; exact hJ (vt, ()) m ⟨rfl, rfl⟩
 
-private theorem gcd_sep3_pull1 (A B R : Mem 64 → Prop) : (A ⋆ B ⋆ R) = (A ⋆ (B ⋆ R)) := by ac_rfl
-private theorem gcd_sep3_pull2 (A B R : Mem 64 → Prop) : (A ⋆ B ⋆ R) = (B ⋆ (A ⋆ R)) := by ac_rfl
+private theorem gcd_sep3_pull1 (A B R : Mem 64 → Prop) : (A ⋆ B ⋆ R) = (A ⋆ (B ⋆ R)) := by sep_perm
+private theorem gcd_sep3_pull2 (A B R : Mem 64 → Prop) : (A ⋆ B ⋆ R) = (B ⋆ (A ⋆ R)) := by sep_perm
 private theorem gcd_sep_pull1 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ (B ⋆ C ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ (B ⋆ C ⋆ D ⋆ R)) := by sep_perm
 private theorem gcd_sep_pull2 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ (A ⋆ C ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ (A ⋆ C ⋆ D ⋆ R)) := by sep_perm
 private theorem gcd_sep_pull3 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ (A ⋆ B ⋆ D ⋆ R)) := by sep_perm
 private theorem gcd_sep_pull4 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (D ⋆ (A ⋆ B ⋆ C ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (D ⋆ (A ⋆ B ⋆ C ⋆ R)) := by sep_perm
 private theorem gcd_sep_pair12 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ B ⋆ (C ⋆ D ⋆ R)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (A ⋆ B ⋆ (C ⋆ D ⋆ R)) := by sep_perm
 private theorem gcd_sep_swap12 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ A ⋆ C ⋆ D ⋆ R) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ A ⋆ C ⋆ D ⋆ R) := by sep_perm
 private theorem gcd_sep_cycle2431 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ D ⋆ C ⋆ A ⋆ R) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (B ⋆ D ⋆ C ⋆ A ⋆ R) := by sep_perm
 private theorem gcd_sep_swap_uv_t0t1 (A B C D R : Mem 64 → Prop) :
-    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ D ⋆ A ⋆ B ⋆ R) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ R) = (C ⋆ D ⋆ A ⋆ B ⋆ R) := by sep_perm
 private theorem gcd_sep_rot21_34 (A B C D R : Mem 64 → Prop) :
-    (B ⋆ A ⋆ C ⋆ D ⋆ R) = (C ⋆ D ⋆ A ⋆ B ⋆ R) := by ac_rfl
+    (B ⋆ A ⋆ C ⋆ D ⋆ R) = (C ⋆ D ⋆ A ⋆ B ⋆ R) := by sep_perm
 
-private theorem gcd_lt_of_le_eq {x n l : Nat} (hl : l = n) (hx : x < n) : x < l :=
-  hl.symm ▸ hx
-private theorem gcd_lt_of_eq {x n l : Nat} (hl : l = n) (hx : x < n) : x < l := hl.symm ▸ hx
 private theorem gcd_sub1_lt {n l : Nat} (hpos : 1 ≤ n) (hle : n ≤ l) : n - 1 < l := by omega
 private theorem gcd_sub2_lt {n l : Nat} (hpos : 2 ≤ n) (hle : n ≤ l) : n - 2 < l := by omega
-private theorem gcd_sub1_le {n : Nat} (hpos : 1 ≤ n) : 1 ≤ n := hpos
-private theorem gcd_sub2_le {n : Nat} (hpos : 2 ≤ n) : 2 ≤ n := hpos
 private theorem gcd_ge2_to_ge1 {n : Nat} (h : 2 ≤ n) : 1 ≤ n := by omega
 private theorem gcd_lt64_of_le {x n : Nat} (hle : x ≤ n) (hn : n < 2 ^ 64) : x < 2 ^ 64 := by omega
 
@@ -303,11 +298,11 @@ private theorem gcdNb1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       step_pure
       refine wp_store_array64 (base := u) (xs := sU)
         (R := array64 v sV ⋆ array64 t0 sT0' ⋆ array64 t1 sT1' ⋆ R)
-        (i := 0) (by simp [Arg.val]) (by omega) (sep_cast hm1 (by ac_rfl)) ?_
+        (i := 0) (by simp [Arg.val]) (by omega) (sep_cast hm1 (by sep_perm)) ?_
       intro m3 hm3
       step_jump
       refine hBreak (sU.set 0 gvFin) sT0' sT1' m3 (by simp [hsU]) hsT0' hsT1' ?_
-        (sep_cast hm3 (by ac_rfl))
+        (sep_cast hm3 (by sep_perm))
       rw [hTake1 (by simp [hsU]; omega), List.getElem_set_self]
       exact hgvFin
     · intro Jst hJst

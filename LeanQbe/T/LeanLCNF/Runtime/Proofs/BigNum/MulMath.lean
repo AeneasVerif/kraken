@@ -12,6 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.C0Grind
 meta import LeanQbe.T.Logic.C0Grind
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Pure Arithmetic & Limb-Slice Lemmas for Phase 2 BigNum (`MulMath`)
@@ -71,27 +73,10 @@ public theorem p2_addc_nat (x y : BitVec 64) (cin : Bool) :
       x.toNat + y.toNat + cin.toNat :=
   bv64_addc_eq x y cin
 
-public theorem p2_addc_false_nat (x y : BitVec 64) :
-    (p2AddcCarry 64 x y false).toNat * 2 ^ 64 +
-        (x + y + BitVec.ofNat 64 false.toNat).toNat =
-      x.toNat + y.toNat := by
-  simpa using p2_addc_nat x y false
-
 public theorem p2_subb_nat (x y : BitVec 64) (bin : Bool) :
     (x - y - BitVec.ofNat 64 bin.toNat).toNat + y.toNat + bin.toNat =
       x.toNat + (p2SubbBorrow 64 x y bin).toNat * 2 ^ 64 :=
   bv64_subb_eq x y bin
-
-public theorem p2_umulw_nat (a b : BitVec 64) :
-    (BitVec.ofNat 64 (a.toNat * b.toNat / 2 ^ 64)).toNat * 2 ^ 64 + (a * b).toNat =
-      a.toNat * b.toNat := by
-  have h := umul128_nat a b
-  dsimp only at h
-  rw [Nat.shiftRight_eq_div_pow] at h
-  have hlo : (a * b).toNat = (BitVec.ofNat 64 (a.toNat * b.toNat)).toNat := by
-    simp [BitVec.toNat_mul]
-  rw [hlo, Nat.mul_comm, Nat.add_comm]
-  exact h
 
 public theorem bv64_and_neg4_toNat (x : BitVec 64) :
     (x &&& 0xfffffffffffffffc#64).toNat = x.toNat - x.toNat % 4 := by
@@ -100,18 +85,6 @@ public theorem bv64_and_neg4_toNat (x : BitVec 64) :
     Nat.shiftRight_eq_div_pow,
     Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.div_mul_le_self x.toNat 4) x.isLt)]
   omega
-
-public theorem bv64_and_neg4_dvd4 (x : BitVec 64) :
-    (x &&& 0xfffffffffffffffc#64).toNat % 4 = 0 := by
-  rw [bv64_and_neg4_toNat]; omega
-
-public theorem bv64_and_neg4_le (x : BitVec 64) :
-    (x &&& 0xfffffffffffffffc#64).toNat ≤ x.toNat := by
-  rw [bv64_and_neg4_toNat]; omega
-
-public theorem bv64_and_neg4_ge4 {x : BitVec 64} (h4 : 4 ≤ x.toNat) :
-    4 ≤ (x &&& 0xfffffffffffffffc#64).toNat := by
-  rw [bv64_and_neg4_toNat]; omega
 
 public theorem bv64_mul8_ofNat_eq (i : Nat) :
     BitVec.ofNat 64 i * 8#64 = BitVec.ofNat 64 (8 * i) := by
@@ -138,23 +111,24 @@ public theorem array64_ne_of_pos {a b : BitVec 64} {aXs bXs : List (BitVec 64)}
     (hm : (array64 a aXs ⋆ array64 b bXs ⋆ R) m) : a ≠ b := by
   rcases aXs with _ | ⟨x0, ax⟩; · simp at ha
   rcases bXs with _ | ⟨y0, bx⟩; · simp at hb
-  exact cell64_sep_ne (R := array64 (a + 8) ax ⋆ array64 (b + 8) bx ⋆ R)
-    (sep_cast hm (by simp only [array64]; ac_rfl))
+  have hm' : (cell64 a x0 ⋆ cell64 b y0 ⋆ (array64 (a + 8) ax ⋆ array64 (b + 8) bx ⋆ R)) m := by
+    simp only [array64] at hm; fperm hm
+  exact cell64_sep_ne hm'
 
 /-! ## 2. 4-Limb `limbsVal` Slice & Update Lemmas -/
 
-public theorem limbsVal4_toNat (x0 x1 x2 x3 : BitVec 64) :
+private theorem limbsVal4_toNat (x0 x1 x2 x3 : BitVec 64) :
     limbsVal [x0, x1, x2, x3] =
       x0.toNat + 2 ^ 64 * (x1.toNat + 2 ^ 64 * (x2.toNat + 2 ^ 64 * x3.toNat)) := by
   simp [limbsVal]
 
-public theorem limbsVal5_toNat (x0 x1 x2 x3 x4 : BitVec 64) :
+private theorem limbsVal5_toNat (x0 x1 x2 x3 x4 : BitVec 64) :
     limbsVal [x0, x1, x2, x3, x4] =
       x0.toNat + 2 ^ 64 * (x1.toNat + 2 ^ 64 * (x2.toNat +
         2 ^ 64 * (x3.toNat + 2 ^ 64 * x4.toNat))) := by
   simp [limbsVal]
 
-public theorem limbsVal4_lt_256 (x0 x1 x2 x3 : BitVec 64) :
+private theorem limbsVal4_lt_256 (x0 x1 x2 x3 : BitVec 64) :
     limbsVal [x0, x1, x2, x3] < 2 ^ 256 :=
   (congrArg (2 ^ ·) (rfl : 64 * ([x0, x1, x2, x3] : List (BitVec 64)).length = 256)) ▸
     limbsVal_lt_pow [x0, x1, x2, x3]
@@ -433,7 +407,7 @@ public theorem addmul1_step4_nat
   | 0 => 0
   | i + 1 => sqrDiagSum xs i + 2 ^ (64 * (2 * i)) * ((xs[i]!).toNat * (xs[i]!).toNat)
 
-public theorem sqrOffDiagSum_succ_n (xs : List (BitVec 64)) (n i : Nat)
+private theorem sqrOffDiagSum_succ_n (xs : List (BitVec 64)) (n i : Nat)
     (hin : i ≤ n) (hn : n + 1 ≤ xs.length) :
     sqrOffDiagSum xs (n + 1) i =
       sqrOffDiagSum xs n i + 2 ^ (64 * n) * ((xs[n]'(by omega)).toNat * limbsVal (xs.take i)) := by

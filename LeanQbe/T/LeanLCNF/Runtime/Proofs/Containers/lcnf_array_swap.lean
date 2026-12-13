@@ -43,7 +43,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
   have hlenMod : arrObj.fields.length % 2 ^ 64 = arrObj.fields.length := Nat.mod_eq_of_lt hlen64
   dsimp only [Func.wp, lcnf_array_swap_body, lcnfArraySwapSpec] at hPost ⊢
   have hmArr : (lcnfObjMem arrObj ⋆ (rtC0Inv rt st ⋆ lcnfHeap childObjs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by sep_perm)
   have hmElim := lcnfObjMem_array_elim hcanon hmArr
   let ui := (i >>> 1).toNat
   let uj := (j >>> 1).toNat
@@ -74,7 +74,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
               else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
             have hm1Pre : (lcnfObjMem rPre ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆
                 lcnfHeap childObjs' ⋆ R)) m1 := by
-              dsimp only [rPre, oldKeep]; exact sep_cast hm1 (by ac_rfl)
+              dsimp only [rPre, oldKeep]; fperm hm1
             have hm1S := lcnfObjMem_array_elim hcanPre hm1Pre
             dsimp only [rPre, mkArrObj] at hm1S
             clear hm1 hm1Pre
@@ -100,7 +100,7 @@ public theorem lcnf_array_swap_wp (Γ : Env)
                   hcanNew (fun h1 => (hrc1Br h1).1) (fun hne => (hrcNeBr hne).1) ?_
                 rw [show (rtC0Inv rt st' ⋆ lcnfObjMem rObj ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R) =
                     (lcnfObjMem rObj ⋆ (rtC0Inv rt st' ⋆ oldKeep ⋆ lcnfHeap childObjs' ⋆ R)) by
-                    ac_rfl]
+                    sep_perm]
                 apply mkArrObj_mem_of_parts
                 subst_vars
                 have hcapMax : arrObj.fields.length ≤ arrMaxCap :=

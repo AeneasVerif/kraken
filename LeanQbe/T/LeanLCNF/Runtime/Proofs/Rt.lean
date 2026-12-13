@@ -45,7 +45,7 @@ public theorem cert :
   intro Γ _hDeps hOwn
   have hAlloc := Runtime.Spec.Rt.has_lcnf_alloc_basic hOwn
   have hFree := Runtime.Spec.Rt.has_lcnf_free_obj hOwn
-  simp only [TableImpl, rtR0Mod, rtR0_fns, Runtime.Spec.Rt.specs]
+  dsimp only [TableImpl, rtR0Mod, rtR0_fns, Runtime.Spec.Rt.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_alloc_rem_wp Γ⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, lcnf_free_obj_wp Γ⟩

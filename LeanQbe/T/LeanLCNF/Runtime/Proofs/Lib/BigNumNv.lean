@@ -12,6 +12,8 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.BigNumMath
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Mem
 import Kraken.Separation
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Concrete `Mem 64` Multi-Limb BigNum Non-Vacuity (`Runtime.Proofs.Lib.BigNumNv`)
@@ -152,7 +154,7 @@ private theorem array64_baseHdrWords_to_At (rt : BitVec 64) (h : LcnfC0Rt) {m : 
   unfold nvBnHdrWords at hm
   simp only [array64, cell64_eq_cell, sep_emp, BitVec.add_assoc] at hm
   unfold LcnfC0Rt.At
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem nvBnSmallPools_emp (n : Nat) :
     smallPoolsAt (List.replicate rtNumClasses 0#64) (fun _ => []) n = emp := by
@@ -174,7 +176,7 @@ private theorem array64_mpz_to_objMem {o : LcnfObj} (ht : o.tag = mpzTag) {m : M
   simp only [ht, show mpzTag ≠ closureTag by decide, show mpzTag ≠ arrayTag by decide,
     show mpzTag ≠ sarrayTag by decide, show mpzTag ≠ stringTag by decide, ↓reduceIte]
   simp only [array64, BitVec.add_assoc] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem nvBnRtBytes_ok :
     nvBnRtBytes.length = 34264 ∧
@@ -273,7 +275,7 @@ private theorem nvBnRtBytes_ok :
     funext m'; simp [largeFreeList, largeSeg, nvBnRtState]
   dsimp only [bigNumRtInv, rtC0Inv]
   rw [hsm, hlg, sep_emp, sep_emp]
-  exact sep_cast hAll (by ac_rfl)
+  fperm hAll
 
 private theorem nvBnHeapBytes_ok :
     nvBnHeapBytes.length = 128 ∧ lcnfHeap nvBnObjs (nvBnHeapBytes.At nvBnHeapBase) := by
@@ -308,7 +310,7 @@ private theorem nvBnHeapBytes_ok :
         nvBnObjBytes nvBnIntNegA).length = 96)
     hlD (by decide) hABC hD
   simp only [nvBnObjs, lcnfHeap, sep_emp]
-  exact sep_cast hABCD (by ac_rfl)
+  fperm hABCD
 
 /-- Concrete `Mem 64` separation-logic satisfiability of `bigNumRtInv ⋆ lcnfHeap` with 4
 multi-limb `MPZ` objects (`nvBnNatA`, `nvBnNatB`, `nvBnIntNegA`, `nvBnIntPosB`). -/

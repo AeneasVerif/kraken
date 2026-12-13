@@ -791,7 +791,7 @@ private theorem dec_inner_free_exit_wp {Γ : Env} {Q : Post []} {X : XPost}
           dis.curObjs[idxX].header ⋆ lcnfHeap (dis.curObjs.eraseIdx idxX)) ⋆
         (rtC0Inv rt dis.st ⋆ R)) mI :=
       sep_mono (fun _ h => sep_mono (fun _ h0 => lcnfObjMem_to_freeObjLayout hwfXI h0) h) hf1
-    exact sep_cast hf2 (by ac_rfl)
+    fperm hf2
   rw [← hxIA]; simp only [wp]
   refine ⟨(fun _ m' => J (BitVec.ofNat 64 dis.wl.length, ()) m'), X,
     hFree (rt, dis.curObjs[idxX].addr, ()) mI _ X ?_, (fun _ _ hp => hp), (fun _ _ _ _ hx => hx)⟩

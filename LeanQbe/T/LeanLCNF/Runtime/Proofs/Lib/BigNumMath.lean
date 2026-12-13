@@ -117,7 +117,7 @@ public theorem trimLenLoop_nonzero (xs : List (BitVec 64)) : ∀ n,
       intro h0
       exact heq (beq_iff_eq.mpr h0)
 
-public theorem trimLenLoop_upper_zero (xs : List (BitVec 64)) : ∀ n i,
+private theorem trimLenLoop_upper_zero (xs : List (BitVec 64)) : ∀ n i,
     trimLenLoop xs n ≤ i → i < n → xs[i]! = 0#64
   | 0, _, _, hi => absurd hi (Nat.not_lt_zero _)
   | k + 1, i, h1, h2 => by
@@ -167,7 +167,7 @@ public theorem trimLenLoop_eq_zero_iff (xs : List (BitVec 64)) : ∀ n, n ≤ xs
       · intro h; omega
       · intro h; omega
 
-public theorem trimLenLoop_idem (xs : List (BitVec 64)) (n : Nat) :
+private theorem trimLenLoop_idem (xs : List (BitVec 64)) (n : Nat) :
     trimLenLoop xs (trimLenLoop xs n) = trimLenLoop xs n := by
   cases h : trimLenLoop xs n with
   | zero => rfl
@@ -318,7 +318,7 @@ public theorem cmpLimbs_spec (a : List (BitVec 64)) (na : Nat) (b : List (BitVec
 
 /-! ## 3. Symbolic `2^64` Carry / Borrow / MAC Helpers -/
 
-public theorem addc64_nat (x y : BitVec 64) (cin : Bool) :
+private theorem addc64_nat (x y : BitVec 64) (cin : Bool) :
     let sum := x.toNat + y.toNat + (if cin then 1 else 0)
     let s := BitVec.ofNat 64 sum
     let co := decide (2 ^ 64 ≤ sum)
@@ -338,7 +338,7 @@ public theorem addc64_nat (x y : BitVec 64) (cin : Bool) :
     rw [hmod, decide_eq_false h]
     simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
 
-public theorem subb64_nat (x y : BitVec 64) (bin : Bool) :
+private theorem subb64_nat (x y : BitVec 64) (bin : Bool) :
     let diff := (2 ^ 64 : Nat) + x.toNat - y.toNat - (if bin then 1 else 0)
     let d := BitVec.ofNat 64 diff
     let bo := decide (x.toNat < y.toNat + (if bin then 1 else 0))
@@ -381,7 +381,7 @@ public theorem umul128_nat (a b : BitVec 64) :
   rw [Nat.mod_eq_of_lt hhi, Nat.add_comm, Nat.mul_comm]
   exact Nat.div_add_mod' (a.toNat * b.toNat) (2 ^ 64)
 
-public theorem mac_step_nat (a b cur carry : BitVec 64) :
+private theorem mac_step_nat (a b cur carry : BitVec 64) :
     let prod := a.toNat * b.toNat
     let lo := BitVec.ofNat 64 prod
     let hi := BitVec.ofNat 64 (prod >>> 64)
@@ -471,7 +471,7 @@ public theorem sub_one_borrow_false_of_pos {outV aV k : Nat} {br : Bool}
 
 /-! ## 4. `testBit` Characterization, Bitwise, Shifts, and `log2`/`clz` -/
 
-public theorem testBit_add_pow64 {x : BitVec 64} {y k : Nat} :
+private theorem testBit_add_pow64 {x : BitVec 64} {y k : Nat} :
     (x.toNat + 2 ^ 64 * y).testBit k =
       if k < 64 then x.toNat.testBit k else y.testBit (k - 64) := by
   rw [Nat.testBit_eq_decide_div_mod_eq]
@@ -591,7 +591,7 @@ public theorem ofNat64_mask_bits (v : BitVec 64) (b : BitVec 64) :
 
 /-! ## 5. Division Step, Exponentiation, GCD, and Signed `Int` Arithmetic -/
 
-public theorem divmod_bit_step {aVal qVal bVal rVal pos : Nat}
+private theorem divmod_bit_step {aVal qVal bVal rVal pos : Nat}
     (hr : rVal < bVal)
     (hinv : aVal >>> (pos + 1) = (qVal >>> (pos + 1)) * bVal + rVal) :
     let inBit := if aVal.testBit pos then 1 else 0
@@ -641,7 +641,7 @@ public theorem divmod_bit_step {aVal qVal bVal rVal pos : Nat}
       rw [Nat.mul_add, Nat.mul_assoc]; omega
     exact ⟨hleft.symm, by omega⟩
 
-public theorem pow_limbs_bound {aVal origExp resVal baseVal exp slice : Nat}
+private theorem pow_limbs_bound {aVal origExp resVal baseVal exp slice : Nat}
     (ha : 2 ≤ aVal) (hexp : 1 ≤ exp) (hslice : 2 ≤ slice)
     (hinv : resVal * baseVal ^ exp = aVal ^ origExp)
     (hcap : aVal ^ origExp < 2 ^ (64 * (slice - 2)))
@@ -702,7 +702,7 @@ public theorem pow_limbs_bound {aVal origExp resVal baseVal exp slice : Nat}
       (Nat.pow_lt_pow_iff_right (by decide)).mp hlt
     omega
 
-public theorem int_signed_val_eq (neg : Bool) (mag : Nat) :
+private theorem int_signed_val_eq (neg : Bool) (mag : Nat) :
     let z : Int := if neg then -(mag : Int) else (mag : Int)
     z.natAbs = mag ∧ (mag = 0 → z = 0) := by
   cases neg <;> simp
@@ -715,7 +715,7 @@ private theorem ediv_emod_pos_neg {a B : Int} (hB : 0 < B) (q r : Int)
   · rw [Int.ediv_neg, hpos.1]
   · rw [Int.emod_neg, hpos.2]
 
-public theorem int_ediv_emod_of_natAbs {a b : Int} (hb : b ≠ 0) :
+private theorem int_ediv_emod_of_natAbs {a b : Int} (hb : b ≠ 0) :
     let A := a.natAbs
     let B := b.natAbs
     let Q := A / B
@@ -807,7 +807,7 @@ public theorem int_ediv_emod_of_natAbs {a b : Int} (hb : b ≠ 0) :
     · rw [show b = (b.natAbs : Int) by omega, show ((b.natAbs : Int)).natAbs = b.natAbs by simp]
       simpa using h2
 
-public theorem int_tdiv_tmod_of_natAbs (a b : Int) :
+private theorem int_tdiv_tmod_of_natAbs (a b : Int) :
     let Q := a.natAbs / b.natAbs
     let R := a.natAbs % b.natAbs
     a.tdiv b = (if Q = 0 then 0 else if (a < 0) == (b < 0) then (Q : Int) else -(Q : Int)) ∧
@@ -923,5 +923,22 @@ public theorem intSmallEnc_toInt {z : Int} (hlo : -(2 ^ 62 : Int) ≤ z) (hhi : 
   · rw [BitVec.toInt_sshiftRight, hw, Int.shiftRight_eq_div_pow, Nat.pow_one]
     exact ((Int.ediv_emod_unique (r := 1) (q := z) (by decide : (0 : Int) < 2)).mpr
       ⟨by omega, by decide, by decide⟩).1
+
+public theorem bv64_ushiftRight_testBit (v : BitVec 64) {s r : Nat} :
+    (v >>> s).toNat.testBit r = if r + s < 64 then v.toNat.testBit (s + r) else false := by
+  rw [BitVec.toNat_ushiftRight, Nat.testBit_shiftRight]
+  by_cases hlt : r + s < 64
+  · simp only [hlt, ↓reduceIte]
+  · simp only [hlt, ↓reduceIte]
+    exact Nat.testBit_lt_two_pow
+      (Nat.lt_of_lt_of_le v.isLt (Nat.pow_le_pow_right Nat.two_pos (by omega)))
+
+public theorem bv64_shiftLeft_testBit (v : BitVec 64) {s r : Nat} (hr : r < 64) :
+    (v <<< s).toNat.testBit r = if r < s then false else v.toNat.testBit (r - s) := by
+  rw [BitVec.toNat_shiftLeft, Nat.testBit_mod_two_pow, decide_eq_true hr, Bool.true_and,
+    Nat.testBit_shiftLeft]
+  by_cases hlt : r < s
+  · simp only [hlt, ↓reduceIte, decide_eq_false (by omega : ¬ (s ≤ r)), Bool.false_and]
+  · simp only [hlt, ↓reduceIte, decide_eq_true (by omega : s ≤ r), Bool.true_and]
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib

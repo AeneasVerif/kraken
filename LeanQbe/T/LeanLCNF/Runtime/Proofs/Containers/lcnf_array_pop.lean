@@ -59,7 +59,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
     have hf := lcnfHeap_focus objs hkLen
     rw [← lcnfHeap_eraseIdx objs] at hf
     rw [hf] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   dsimp only [Func.wp, lcnf_array_pop_body]
   refine wp_call_of_spec _ _ (hexcl _ _ _ _ ?_)
   dsimp only [r2EnsureExclArraySpec, vals, Tup.map, Arg.val]
@@ -81,7 +81,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
       let oldKeep := if arrObj.rc = 1#32 then emp
         else lcnfObjMem (arrObj.withRc (decNonExclRc arrObj.rc))
       have hm1Pre : (lcnfObjMem rPre ⋆ (rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 := by
-        dsimp only [rPre, oldKeep]; exact sep_cast hm1 (by ac_rfl)
+        dsimp only [rPre, oldKeep]; fperm hm1
       let mid1 := if arrObj.rc = 1#32 then objs.eraseIdx k
         else (incChildrenObjs arrObj.fields (objs.eraseIdx k)).insertIdx k
           (arrObj.withRc (decNonExclRc arrObj.rc))
@@ -133,7 +133,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               cell64 (r + 24#64 + BitVec.ofNat 64 (8 * (len - 1))) old ⋆
               region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
               rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m1 :=
-          sep_cast hm1S (by ac_rfl)
+          sep_cast hm1S (by sep_perm)
         have hbvSub : BitVec.ofNat 64 len - 1#64 = BitVec.ofNat 64 (len - 1) := by
           dsimp only [len]; bv_omega
         obtain ⟨_hstOk, _hm2⟩ := store_cell64 (BitVec.ofNat 64 len - 1#64) hmCell8
@@ -157,7 +157,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                     array64 (r + 24#64) arrObj.fields.dropLast ⋆
                     region (r + BitVec.ofNat 64 (24 + 8 * len)) (8 * (arrObj.cap - len)) ⋆
                     rtC0Inv rt st1 ⋆ oldKeep ⋆ lcnfHeap mid0 ⋆ R)) m2 :=
-                sep_cast hmRaw (by ac_rfl)
+                sep_cast hmRaw (by sep_perm)
               let rObj := mkArrObj r 1#32 arrObj.cap arrObj.fields.dropLast
               have hcanA : arrObj.fields.length ≤ arrObj.cap ∧ arrObj.cap ≤ arrMaxCap :=
                 hcanon.2.2.2.2.2.2
@@ -185,9 +185,9 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                   have hfitM : 8 + 8 * (arrObj.cap - len) ≤ 2 ^ 64 := by
                     have := hcanA.2; unfold arrMaxCap at this; omega
                   rw [hszEq]
-                  apply cell64_merge_region hfitM
+                  apply cell64_merge_region (v := old) hfitM
                   rw [← hregAddr]
-                  exact sep_cast hm2Old (by ac_rfl)
+                  fperm hm2Old
                 have hparts : (cell64 r rObj.header ⋆
                     cell64 (r + 8#64) (BitVec.ofNat 64 arrObj.fields.dropLast.length) ⋆
                     cell64 (r + 16#64) (BitVec.ofNat 64 arrObj.cap) ⋆
@@ -200,11 +200,11 @@ public theorem lcnf_array_pop_wp (Γ : Env)
                   have hhdr : rObj.header = arrHeaderWord :=
                     mkArrObj_header r arrObj.cap arrObj.fields
                   rw [hhdr]
-                  exact sep_cast hmergeReg (by ac_rfl)
+                  fperm hmergeReg
                 have hmRObj := mkArrObj_mem_of_parts hparts
-                dsimp only [mid2]
+                dsimp only [mid2, rObj]
                 rw [lcnfHeap, ← hmMid1]
-                exact sep_cast hmRObj (by ac_rfl)
+                fperm hmRObj
               refine wp_call_of_spec _ _ (hdec _ _ _ _ ?_)
               dsimp only [r2DecObjSpec, vals, Tup.map, Arg.val]
               by_cases hskip : old = 0#64 ∨ (old &&& 1#64) ≠ 0#64
@@ -265,7 +265,7 @@ public theorem lcnf_array_pop_wp (Γ : Env)
               have hm1Heap : (rtC0Inv rt st1 ⋆ lcnfHeap mid2 ⋆ R) m1 := by
                 dsimp only [mid2]
                 rw [hobjEq, lcnfHeap, ← hmMid1]
-                exact sep_cast hm1Pre (by ac_rfl)
+                fperm hm1Pre
               refine hk r st1 mid2 m1 hr0 hr8 hpr1 hrem1
                 (fun h1 => haddr ▸ haddr1 h1 (Or.inl rfl))
                 rObj mid1 mid2 rfl hmMid1A hmMid1B rfl ?_ hm1Heap

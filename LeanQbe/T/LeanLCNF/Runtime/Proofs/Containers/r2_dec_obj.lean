@@ -50,7 +50,7 @@ public theorem r2_dec_obj_wp (Γ : Env)
   · rw [ite_eq_right hnull] at hPre
     rcases hPre with ⟨st, objs, R, ⟨obj, hmem, ha, h1pre⟩, hwf, hm, hk⟩
     have hnd := lcnfHeap_nodup_addrs
-      (sep_cast hm (by ac_rfl) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
+      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
     rw [List.mem_iff_getElem] at hmem
     obtain ⟨idx, hidx, rfl⟩ := hmem
     have hobjWf : objs[idx].Wf := hwf _ (List.getElem_mem hidx)
@@ -58,7 +58,7 @@ public theorem r2_dec_obj_wp (Γ : Env)
     have hmHdr : (cell64 o objs[idx].header ⋆ body ⋆
         rtC0Inv rt st ⋆ lcnfHeap (objs.take idx) ⋆ lcnfHeap (objs.drop (idx + 1)) ⋆ R) m := by
       rw [lcnfHeap_focus objs hidx, hbody, ha] at hm
-      exact sep_cast hm (by ac_rfl)
+      fperm hm
     obtain ⟨hmask, hrcLt2p31⟩ := obj_rc_mask_toNat objs[idx] hobjWf
     sym =>
       fsteps
@@ -102,10 +102,10 @@ public theorem r2_dec_obj_wp (Γ : Env)
               · have hneA : objs[j].addr ≠ o := fun heq => by
                   rcases Nat.lt_or_gt_of_ne hji with h1 | h2
                   · exact lcnfHeap_addr_ne h1 hidx
-                      (sep_cast hm (by ac_rfl) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
+                      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
                       (heq.trans ha.symm)
                   · exact lcnfHeap_addr_ne h2 hjLen
-                      (sep_cast hm (by ac_rfl) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
+                      (sep_cast hm (by sep_perm) : (lcnfHeap objs ⋆ (rtC0Inv rt st ⋆ R)) m)
                       (ha.trans heq.symm)
                 simp [List.getElem_set_ne (Ne.symm hji), hneA]
             rw [← hmap, lcnfHeap_set objs hidx]
