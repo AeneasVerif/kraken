@@ -10,7 +10,7 @@ public import LeanQbe.T.Native.ExecConfig
 public import LeanQbe.T.Native.Std3Guard
 public import LeanQbe.T.Examples.Cec.MulCutNative.Proofs
 meta import LeanQbe.T.Native.Std3Guard
-import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 public section
 
@@ -19,24 +19,16 @@ public section
 
 Portable, ISA-free (`0` x86-64 / AArch64 imports, `<= std3`, `0` `sorry`, `0` warnings) QBE-IR
 AIG sub-circuit cut/substitution checker packaged as a `QbeUnit`, `InterpRealization`, and
-`NativeProc` (`aigCutSubstCheckProc`):
-
-- `mulCutUnit`: verified `10`-function `QbeUnit` (`mulCutMod`, `mulCutEnv`, `mulCutMod_ok`).
-- `mulCutInterpReal`: `@[interp_realization]` certified interpreter realization (`0` externs).
-- `mulCutAbi`, `mulCutDom`, `mulCutPost`, `mulCut_callSpec`, **`aigCutSubstCheckProc`**: single
-  read-only byte-buffer ABI (`#[.ptr 0, .len 0]`, `0` scratch buffers), proved once for all
-  architectures.
-- `evalLit_eq_of_mulCutPost`: composes `mulCutPost` (`obs.rc = 1#64`) with
-  `checkAigCutSubst_sound` to derive `shell.evalLit (substEnv ...) = tgt.evalLit` directly.
+`NativeProc` (`aigCutSubstCheckProc` and `mulCutLinkCheckProc`), backed by `Cec.NativeWpProofKit`.
 -/
 
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Cec.MulCutNative
 
-open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Cec.NativeWpProofKit
 
 /-- Verified `40`-function QBE unit for `mul_cut_check` and `mul_cut_link_check`. -/
 @[expose] def mulCutUnit : QbeUnit :=
@@ -61,45 +53,18 @@ open LeanQbe.T.Examples.Bitblast.Ref
     parseMulCutProblem ins[0]! = some p ∧ checkAigCutSubst p = true
 
 private theorem mulCutCheckFn_mem :
-    (⟨"mul_cut_check", nativeSig mulCutAbi.args.toList, [i64], mulCutCheckFn.body⟩ : Fn) ∈
-      mulCutUnit.mod.fns := by
-  simp [mulCutUnit, mulCutMod, mulCutCheckFn, nativeSig, mulCutAbi, NativeAbi.ofArgs]
+    (⟨"mul_cut_check", [i64, i64], [i64], mulCutCheckFn.body⟩ : Fn) ∈ mulCutUnit.mod.fns := by
+  simp [mulCutUnit, mulCutMod, mulCutCheckFn]
 
 /-- Arch-free `QbeCallSpec` proof for `mul_cut_check` (`<= std3`). -/
 theorem mulCut_callSpec :
-    QbeCallSpec mulCutUnit "mul_cut_check" mulCutAbi mulCutDom mulCutPost := by
-  refine ⟨mulCutCheckFn.body, mulCutCheckFn_mem, rfl, fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi _ m hm
-  have hdom' : mulCutAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + mulCutAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hins1 : 1 ≤ ins.size := by
-    cases h0 : ins.size with
-    | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
-    | succ _ => omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, _⟩
-  have hscr0 : scrBufs.length = 0 := by simpa [mulCutAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, inRest⟩
-  · simp at hinLen; omega
-  · rcases scrBufs with _ | ⟨_, _⟩
-    · have hb0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
+    QbeCallSpec mulCutUnit "mul_cut_check" mulCutAbi mulCutDom mulCutPost :=
+  qbeCallSpec_ro1 mulCutCheckFn_mem
+    fun ins p0 b0 inRest m Q hins hb0 _ _ hLen0 hm hpost => by
       have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
-      have hnw0 : p0.toNat + b0.length < 2 ^ 64 := hnwi (p0, b0) (by simp)
-      have hLenBv : (BitVec.ofNat 64 b0.length).toNat = b0.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hLen64 : b0.length ≤ 2 ^ 64 := by omega
-      have hm' : (bytes p0 b0 ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm
-        rw [sep_emp] at hm
-        simpa [bytes] using hm
-      refine mulCutCheck_wp_env _ m _ _ ?_
-      dsimp only [mulCutAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
-        List.getElem?_cons_zero, Option.getD_some, mulCutCheckSpec]
-      refine ⟨b0, arenaMem inRest, hLenBv, hLen64, hm', fun rc hrc => ?_⟩
-      exact ⟨#[], ArenaReadsOuts.empty, fun h1 => by rw [hi0]; exact hrc h1⟩
-    · simp at hscr0
+      exact mulCutEnv_check
+        ⟨b0, arenaMem inRest, hLen0, by omega, hm, fun rc hrc =>
+          hpost rc m fun h1 => hi0 ▸ hrc h1⟩
 
 /-- Arch-free verified `NativeProc` for AIG sub-circuit cut/substitution checking. -/
 @[expose] def aigCutSubstCheckProc : NativeProc where
@@ -140,99 +105,23 @@ theorem evalLit_eq_of_mulCutPost {ins : NativeInputs} {obs : NativeObs}
   obs.rc = 1#64 → MulCutLinkOk ins[0]! ins[1]! ins[2]!
 
 private theorem mulCutLinkCheckFn_mem :
-    (⟨"mul_cut_link_check", nativeSig mulCutLinkAbi.args.toList, [i64],
+    (⟨"mul_cut_link_check", [i64, i64, i64, i64, i64, i64], [i64],
       mulCutLinkCheckFn.body⟩ : Fn) ∈ mulCutUnit.mod.fns := by
-  simp [mulCutUnit, mulCutMod, mulCutLinkFns, mulCutLinkCheckFn, nativeSig,
-    mulCutLinkAbi, NativeAbi.ofArgs]
+  simp [mulCutUnit, mulCutMod, mulCutLinkFns, mulCutLinkCheckFn]
 
 /-- Arch-free `QbeCallSpec` proof for `mul_cut_link_check` (`<= std3`). -/
 theorem mulCutLink_callSpec :
-    QbeCallSpec mulCutUnit "mul_cut_link_check" mulCutLinkAbi mulCutLinkDom mulCutLinkPost := by
-  refine ⟨mulCutLinkCheckFn.body, mulCutLinkCheckFn_mem, rfl, fun _ h => h, ?_⟩
-  intro ins hdom inBufs scrBufs hin hscr hnwi _ m hm
-  have hdom' : mulCutLinkAbi.guardDom (fun ins =>
-      decide ((ins.toList.map List.length).sum + mulCutLinkAbi.scratch.toList.sum ≤
-        maxNativeArenaBytes)) ins = true := hdom
-  have hwfAbi := NativeAbi.wellFormed_of_guardDom hdom'
-  have hins3 : 3 ≤ ins.size := by
-    cases h0 : ins.size with
-    | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
-    | succ n1 =>
-      cases n1 with
-      | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
-      | succ n2 =>
-        cases n2 with
-        | zero => rw [h0] at hwfAbi; exact absurd hwfAbi (by decide)
-        | succ _ => omega
-  have hSumLe : (ins.toList.map List.length).sum ≤ maxNativeArenaBytes := by
-    unfold NativeAbi.guardDom at hdom'
-    simp only [Bool.and_eq_true, decide_eq_true_eq] at hdom'
-    have hS0 : mulCutLinkAbi.scratch.toList.sum = 0 := by
-      simp [mulCutLinkAbi, NativeAbi.ofArgs]
-    omega
-  rcases hin with ⟨hinLen, hinEq⟩
-  rcases hscr with ⟨hscrLen, _⟩
-  have hscr0 : scrBufs.length = 0 := by
-    simpa [mulCutLinkAbi, NativeAbi.ofArgs] using hscrLen
-  rcases inBufs with _ | ⟨⟨p0, b0⟩, _ | ⟨⟨p1, b1⟩, _ | ⟨⟨p2, b2⟩, inRest⟩⟩⟩
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  · simp at hinLen; omega
-  · rcases scrBufs with _ | ⟨_, _⟩
-    · have hb0 : b0 = ins[0]'(by omega) := hinEq 0 (by omega)
-      have hb1 : b1 = ins[1]'(by omega) := hinEq 1 (by omega)
-      have hb2 : b2 = ins[2]'(by omega) := hinEq 2 (by omega)
+    QbeCallSpec mulCutUnit "mul_cut_link_check" mulCutLinkAbi mulCutLinkDom mulCutLinkPost :=
+  qbeCallSpec_ro3_allLe mulCutLinkCheckFn_mem
+    fun ins p0 p1 p2 b0 b1 b2 inRest m Q hins hb0 hb1 hb2
+        hb0Le hb1Le hb2Le _ _ _ hL0 hL1 hL2 hm hpost => by
+      have hMax : maxNativeArenaBytes = 2 ^ 40 := rfl
       have hi0 : ins[0]! = b0 := by rw [hb0, getElem!_pos ins 0 (by omega)]
       have hi1 : ins[1]! = b1 := by rw [hb1, getElem!_pos ins 1 (by omega)]
       have hi2 : ins[2]! = b2 := by rw [hb2, getElem!_pos ins 2 (by omega)]
-      have hMaxA : maxNativeArenaBytes = 2 ^ 40 := rfl
-      have hMemLeSum : ∀ (l : List Nat) (x : Nat), x ∈ l → x ≤ l.sum := by
-        intro l; induction l with
-        | nil => intro x hx; cases hx
-        | cons a t ih =>
-          intro x hx
-          simp only [List.mem_cons, List.sum_cons] at hx ⊢
-          rcases hx with rfl | ht
-          · omega
-          · have := ih x ht; omega
-      have hListLen : ∀ (k : Nat) (hk : k < ins.size),
-          ins[k].length ≤ (ins.toList.map List.length).sum := by
-        intro k hk
-        exact hMemLeSum _ _ (List.mem_map.mpr ⟨ins[k], by simp, rfl⟩)
-      have hLen0Lt : b0.length < 2 ^ 48 := by
-        have := hListLen 0 (by omega); rw [hb0]; omega
-      have hLen1Lt : b1.length < 2 ^ 48 := by
-        have := hListLen 1 (by omega); rw [hb1]; omega
-      have hLen2Lt : b2.length < 2 ^ 48 := by
-        have := hListLen 2 (by omega); rw [hb2]; omega
-      have hL0Bv : (BitVec.ofNat 64 b0.length).toNat = b0.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hL1Bv : (BitVec.ofNat 64 b1.length).toNat = b1.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hL2Bv : (BitVec.ofNat 64 b2.length).toNat = b2.length := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      have hm0 : (bytes p0 b0 ⋆ (bytes p1 b1 ⋆ (bytes p2 b2 ⋆ arenaMem inRest))) m := by
-        dsimp only [arenaMem] at hm
-        rw [sep_emp] at hm
-        simpa [bytes] using hm
-      have hm1 : (bytes p1 b1 ⋆ (bytes p0 b0 ⋆ (bytes p2 b2 ⋆ arenaMem inRest))) m := by
-        have hA : ((bytes p0 b0 ⋆ bytes p1 b1) ⋆ (bytes p2 b2 ⋆ arenaMem inRest)) m := by
-          rwa [sep_assoc]
-        rw [sep_comm (bytes p0 b0) (bytes p1 b1), sep_assoc] at hA
-        exact hA
-      have hm2 : (bytes p2 b2 ⋆ (bytes p0 b0 ⋆ (bytes p1 b1 ⋆ arenaMem inRest))) m := by
-        have hA : ((bytes p0 b0 ⋆ bytes p1 b1) ⋆ (bytes p2 b2 ⋆ arenaMem inRest)) m := by
-          rwa [sep_assoc]
-        rw [sep_comm (bytes p0 b0 ⋆ bytes p1 b1), sep_assoc, sep_comm (arenaMem inRest),
-            ← sep_assoc] at hA
-        simpa [sep_assoc] using hA
-      refine mulCutLinkCheck_wp_env _ m _ _ ?_
-      dsimp only [mulCutLinkAbi, NativeAbi.ofArgs, nativeArgs, evalNativeArg, List.getD,
-        List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some, mulCutLinkCheckSpec]
-      refine ⟨b0, b1, b2, _, _, _, hL0Bv, hLen0Lt, hL1Bv, hLen1Lt, hL2Bv, hLen2Lt,
-        hm0, hm1, hm2, fun rc hrc => ?_⟩
-      exact ⟨#[], ArenaReadsOuts.empty, fun h1 => by rw [hi0, hi1, hi2]; exact hrc h1⟩
-    · simp at hscr0
+      exact mulCutEnv_linkCheck hL0 (by omega) hL1 (by omega) hL2 (by omega)
+        (sep_rot3_1 hm) (sep_rot3_2 hm) (sep_rot3_3 hm)
+        fun rc hrc => hpost rc m fun h1 => by rw [hi0, hi1, hi2]; exact hrc h1
 
 /-- Arch-free verified `NativeProc` discharging all `4` `MulStage1` linkage obligations
 (`hMulDims`, `hMul1Link`, `hMul1Shell`, `hMul1Lanes`). -/
