@@ -9,6 +9,7 @@ public import LeanQbe.T.Frontend.Hare.Notation
 public import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.OpsLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared Tactics, Combinators & Pure/WP Proof Kit (`Hare.Std.Kit`)
@@ -22,7 +23,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Frontend.Hare.Std
 
-open LeanQbe.T (Member Tup TRel ModuleOk)
+open LeanQbe.T (Member Tup TRel Ty ModuleOk bytes loadVal storeOk storeMem i8)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
 open scoped LeanQbe.T.Frontend.Hare.Notation
@@ -35,7 +36,7 @@ open Std.ExtHashMap
 /-- Discharge `List.Mem` variable/label/function context obligations, simplifying `Tup.zip`. -/
 macro "hare_mem" : tactic =>
   `(tactic| (
-    (try dsimp only [Tup.zip])
+    (try dsimp only [Tup.zip, List.cons_append, List.nil_append])
     repeat (first | exact .head _ | assumption | apply List.Mem.tail)))
 
 /-- Tactic discharging `Expr.Sim ValEq LabelMono FnMono` obligations in loop-measure proofs. -/
@@ -98,6 +99,45 @@ def hAnd {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :
 /-- Boolean disjunction helper in Hare Core AST. -/
 def hOr {V L F retTy} (a b : Expr V L F retTy .bool) : Expr V L F retTy .bool :=
   ifₕ a thenₕ .const (t := .bool) true elseₕ b
+
+/-- Fast `Module.Wf.export_` closer discharging `TRel` membership obligations without `simp`. -/
+macro "hare_export_wf" : tactic =>
+  `(tactic| (
+    (try refine Module.Wf.export_ ?_)
+    repeat (first
+      | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
+      | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
+      | exact .head _
+      | apply List.Mem.tail)))
+
+/-- Fast constructor-only PHOAS `Expr.Wf` / `Func.Wf` solver for `Hare.Std` modules. -/
+macro "hare_std_wf" : tactic =>
+  `(tactic| (
+    (try (unfold Func.Wf; intro _ _))
+    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_,
+      Expr.mkTagged, Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_,
+      Expr.continue_, Expr.voidLit, Expr.doneLit, Expr.nullLit, hAnd, hOr])
+    repeat first
+      | assumption
+      | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
+      | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
+      | exact MatchArms.Wf.nil | refine MatchArms.Wf.cons (fun _ _ => ?_) ?_
+      | exact Expr.Wf.const _ | exact Expr.Wf.abort _
+      | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_ | refine Expr.Wf.cast _ ?_
+      | refine Expr.Wf.isType _ ?_ | refine Expr.Wf.isNull ?_
+      | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
+      | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
+      | refine Expr.Wf.mkSlice ?_ ?_ ?_
+      | refine Expr.Wf.sliceLen ?_ | refine Expr.Wf.sliceCap ?_ | refine Expr.Wf.sliceData ?_
+      | refine Expr.Wf.deref ?_ | refine Expr.Wf.store ?_ ?_
+      | refine Expr.Wf.sliceIndex ?_ ?_ | refine Expr.Wf.sliceStore ?_ ?_ ?_
+      | refine Expr.Wf.subslice ?_ ?_ ?_
+      | refine Expr.Wf.let_ ?_ (fun _ _ => ?_) | refine Expr.Wf.if_ ?_ ?_ ?_
+      | refine Expr.Wf.match_ ?_ ?_
+      | refine Expr.Wf.loop ?_ (fun _ _ _ _ _ _ => ?_)
+      | refine Expr.Wf.jump (by hare_ctx_mem) ?_
+      | refine Expr.Wf.call (by hare_ctx_mem) ?_
+      | refine Expr.Wf.var (by hare_ctx_mem)))
 
 end
 
@@ -190,10 +230,6 @@ theorem bv64_mul8_toNat (k : BitVec 64) (hk : 8 * k.toNat < 2 ^ 64) :
   rw [Nat.shiftLeft_eq, show 2 ^ 3 = 8 by decide, Nat.mod_eq_of_lt (by omega)]
   omega
 
-theorem bv64_and3_toNat (x : BitVec 64) : (x &&& 3#64).toNat = x.toNat % 4 := by
-  rw [BitVec.toNat_and, show (3#64 : BitVec 64).toNat = 2 ^ 2 - 1 by decide,
-    Nat.and_two_pow_sub_one_eq_mod, show (2 ^ 2 : Nat) = 4 by decide]
-
 theorem bv64_shr2_toNat (x : BitVec 64) : (x >>> (2#32).toNat).toNat = x.toNat / 4 := by
   rw [BitVec.toNat_ushiftRight, show (2#32 : BitVec 32).toNat = 2 by decide]
   change x.toNat >>> 2 = x.toNat / 4
@@ -203,6 +239,87 @@ theorem bv64_shr3_toNat (x : BitVec 64) : (x >>> (3#32).toNat).toNat = x.toNat /
   rw [BitVec.toNat_ushiftRight, show (3#32 : BitVec 32).toNat = 3 by decide]
   change x.toNat >>> 3 = x.toNat / 8
   rw [Nat.shiftRight_eq_div_pow, show (2 ^ 3 : Nat) = 8 by decide]
+
+theorem bv64_add_const_toNat (a : BitVec 64) {k : Nat} (ha : a.toNat + k < 2 ^ 64) :
+    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
+  have hk : k < 2 ^ 64 := by omega
+  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt ha]
+
+theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
+    (a - b).toNat = a.toNat - b.toNat :=
+  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
+
+theorem bool_eq_false_of_imp (b : Bool) (h : b = true → False) : b = false := by
+  match b with | false => rfl | true => exact (h rfl).elim
+
+theorem u8_bne_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
+    (a.toBitVec != bv) = (a != b) := by
+  subst h; exact Bool.eq_iff_iff.mpr <| by
+    simp only [bne_iff_ne, ne_eq]
+    exact ⟨fun h he => h (congrArg UInt8.toBitVec he), fun h he => h (UInt8.toBitVec_inj.mp he)⟩
+
+theorem u8_beq_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
+    (a.toBitVec == bv) = (a == b) := by
+  subst h; exact Bool.eq_iff_iff.mpr <| by
+    simp only [beq_iff_eq]
+    exact ⟨UInt8.toBitVec_inj.mp, congrArg UInt8.toBitVec⟩
+
+theorem u8_ule_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
+    bv.ule a.toBitVec = decide (a ≥ b) := by
+  subst h
+  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ule, UInt8.le_iff_toBitVec_le, BitVec.le_def]
+
+theorem u8_ult_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
+    bv.ult a.toBitVec = decide (a > b) := by
+  subst h
+  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ult, UInt8.lt_iff_toBitVec_lt, BitVec.lt_def]
+
+theorem u8_lt_bv (a b : UInt8) (bv : BitVec 8) (h : b.toBitVec = bv := by rfl) :
+    a.toBitVec.ult bv = decide (a < b) := by
+  subst h
+  exact Bool.eq_iff_iff.mpr <| by simp [BitVec.ult, UInt8.lt_iff_toBitVec_lt, BitVec.lt_def]
+
+theorem bv_inRange_iff (b : BitVec 8) {lo hi : UInt8} (hle : lo ≤ hi) :
+    (b - BitVec.ofNat 8 lo.toNat).ule (BitVec.ofNat 8 (hi - lo).toNat) = true ↔
+      lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat := by
+  have hlo : lo.toNat < 256 := lo.toNat_lt
+  have hhi : hi.toNat < 256 := hi.toNat_lt
+  have hb : b.toNat < 256 := b.isLt
+  have hleNat : lo.toNat ≤ hi.toNat := hle
+  have hsub : (hi - lo).toNat = hi.toNat - lo.toNat := UInt8.toNat_sub_of_le _ _ hle
+  have hhl : (hi - lo).toNat < 2 ^ 8 := (hi - lo).toNat_lt
+  simp only [BitVec.ule, BitVec.toNat_sub, BitVec.toNat_ofNat]
+  rw [Nat.mod_eq_of_lt hlo, Nat.mod_eq_of_lt hhl, hsub, decide_eq_true_eq]
+  by_cases h : lo.toNat ≤ b.toNat
+  · have heq : 2 ^ 8 - lo.toNat + b.toNat = (b.toNat - lo.toNat) + 2 ^ 8 := by omega
+    rw [heq, Nat.add_mod_right,
+      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)]
+    omega
+  · rw [Nat.mod_eq_of_lt (by omega)]; omega
+
+theorem bv_or20_inRange_iff (b : BitVec 8) {lo hi : UInt8}
+    (h1 : 97 ≤ lo.toNat) (h2 : lo ≤ hi) (h3 : hi.toNat ≤ 122) :
+    ((b ||| 0x20#8) - BitVec.ofNat 8 lo.toNat).ule (BitVec.ofNat 8 (hi - lo).toNat) = true ↔
+      (lo.toNat - 32 ≤ b.toNat ∧ b.toNat ≤ hi.toNat - 32) ∨
+        (lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat) := by
+  rw [bv_inRange_iff _ h2]
+  have hleNat : lo.toNat ≤ hi.toNat := h2
+  have hbit : ∀ i : Fin 256,
+      let v := BitVec.ofNat 8 i.1
+      ((v ||| 0x20#8).toNat ≥ 97 ∧ (v ||| 0x20#8).toNat ≤ 122 →
+        (v.toNat = (v ||| 0x20#8).toNat - 32 ∨ v.toNat = (v ||| 0x20#8).toNat)) ∧
+      (v.toNat ≥ 65 ∧ v.toNat ≤ 90 → (v ||| 0x20#8).toNat = v.toNat + 32) ∧
+      (v.toNat ≥ 97 ∧ v.toNat ≤ 122 → (v ||| 0x20#8).toNat = v.toNat) :=
+    forall_fin256 _ (by decide)
+  have hf := hbit ⟨b.toNat, b.isLt⟩
+  dsimp only at hf
+  rw [show BitVec.ofNat 8 b.toNat = b by simp] at hf
+  constructor
+  · intro ⟨hla, hlb⟩
+    rcases hf.1 ⟨by omega, by omega⟩ with heq | heq <;> omega
+  · rintro (⟨ha, hbz⟩ | ⟨ha, hbz⟩)
+    · have := hf.2.1 ⟨by omega, by omega⟩; omega
+    · have := hf.2.2 ⟨by omega, by omega⟩; omega
 
 theorem u8_toBV_beq (x y : UInt8) : (x.toBitVec == y.toBitVec) = (x == y) := by
   cases x; cases y; rfl
@@ -398,11 +515,20 @@ theorem list_set_pair_append {α : Type} (xs ys : List α)
           rw [List.set_append_right (s := xs) (i := xs.length + 1) (h := by omega),
             show xs.length + 1 - xs.length = 1 by omega, List.set_cons_succ, List.set_cons_zero]
 
-theorem list_set_mid_eq {α : Type} (l r : List α) (old x : α) :
+private theorem list_set_mid_eq {α : Type} (l r : List α) (old x : α) :
     (l ++ [old] ++ r).set l.length x = l ++ [x] ++ r := by
   induction l with
   | nil => rfl
   | cons a tl ih => simp only [List.cons_append, List.length_cons, List.set_cons_succ, ih]
+
+theorem list_set_split {α : Type} :
+    ∀ (bs : List α) (k : Nat) (v : α), k < bs.length →
+      bs.set k v = bs.take k ++ ([v] ++ bs.drop (k + 1))
+  | [], _, _, h => by simp at h
+  | _ :: _, 0, _, _ => rfl
+  | hd :: tl, k + 1, v, h => by
+      simp only [List.set_cons_succ, List.take_succ_cons, List.drop_succ_cons, List.cons_append]
+      exact congrArg (hd :: ·) (list_set_split tl k v (by simpa using h))
 
 theorem list_set_mid_append {α : Type} (pfx mid suf : List α) (x : α)
     (hm : 0 < mid.length) :
@@ -431,11 +557,69 @@ theorem sep_swap2 {key value : Type} [BEq key] [EquivBEq key] [Hashable key]
     (P Q R : Std.ExtHashMap key value → Prop) : (P ⋆ (Q ⋆ R)) = (Q ⋆ (P ⋆ R)) := by
   rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
 
+theorem store_bytes_at {base : BitVec 64} {bs : List UInt8} {i : Nat}
+    (v : BitVec 8) {R : _root_.Mem 64 → Prop} {m : _root_.Mem 64}
+    (hi : i < bs.length) (hlen : bs.length ≤ 2 ^ 64) (hm : (bytes base bs ⋆ R) m) :
+    storeOk m i8 (base + BitVec.ofNat 64 i) ∧
+      (bytes base (bs.set i (UInt8.ofBitVec v)) ⋆ R)
+        (storeMem m i8 (base + BitVec.ofNat 64 i) v) := by
+  let bNew : UInt8 := UInt8.ofBitVec v
+  have hlenTake : (bs.take i).length = i := List.length_take_of_le (Nat.le_of_lt hi)
+  have hdecomp : ∀ (u : UInt8) (xs : List UInt8),
+      xs = bs.take i ++ ([u] ++ bs.drop (i + 1)) →
+      bytes base xs =
+        (Eq ((Int.toBytes (Ty.bits 8).bytes (u.toNat : Int)).At (base + BitVec.ofNat 64 i)) ⋆
+          (Eq ((bs.take i).At base) ⋆
+            Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1)))) := by
+    intro u xs hxs
+    change Eq (xs.At base) = _
+    rw [hxs, LeanQbe.T.eq_append_At base (bs.take i) ([u] ++ bs.drop (i + 1))
+          (by simp [hlenTake]; omega),
+        hlenTake, LeanQbe.T.eq_append_At (base + BitVec.ofNat 64 i) [u] (bs.drop (i + 1))
+          (by simp; omega),
+        show (Ty.bits 8).bytes = 1 from rfl, LeanQbe.T.toBytes_u8, List.length_singleton]
+    ac_rfl
+  have hsplit : bs = bs.take i ++ ([bs[i]] ++ bs.drop (i + 1)) := by
+    rw [List.singleton_append, ← List.drop_eq_getElem_cons hi, List.take_append_drop]
+  rw [hdecomp bs[i] bs hsplit] at hm
+  have hm' :
+      (Eq ((Int.toBytes (Ty.bits 8).bytes (bs[i].toNat : Int)).At (base + BitVec.ofNat 64 i)) ⋆
+        ((Eq ((bs.take i).At base) ⋆
+          Eq ((bs.drop (i + 1)).At (base + BitVec.ofNat 64 i + 1))) ⋆ R)) m := by
+    fperm hm
+  obtain ⟨hok, hm1⟩ := LeanQbe.T.store_toBytes_bits (n := 8) v rfl (by decide) hm'
+  refine ⟨hok, ?_⟩
+  rw [hdecomp bNew (bs.set i bNew) (list_set_split bs i bNew hi)]
+  have hvEq : (bNew.toNat : Int) = (v.toNat : Int) := rfl
+  rw [hvEq]
+  fperm hm1
+
 /-! ## 3. Generic Hare Core `Expr.Wp` Combinators (`<= std3`) -/
 
-theorem unwindIfNever_nil (r : HareTy) (K : _root_.Mem 64 → Prop) (m : _root_.Mem 64) :
+private theorem unwindIfNever_nil (r : HareTy) (K : _root_.Mem 64 → Prop) (m : _root_.Mem 64) :
     unwindIfNever r [] K m ↔ K m := by
   cases r <;> rfl
+
+theorem vt_get_here {t : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts) :
+    ValTuple.get (ts := t :: ts) p .here = p.1 := rfl
+
+theorem vt_get_there {t u : HareTy} {ts : List HareTy} (p : Val t × ValTuple ts)
+    (m : Member u ts) :
+    ValTuple.get (ts := t :: ts) p (.there m) = ValTuple.get p.2 m := rfl
+
+theorem vs_get_here {nm : String} {t : HareTy} {fs : StructFields}
+    (p : Val t × ValStruct fs) :
+    ValStruct.get (fs := (nm, t) :: fs) p .here = p.1 := rfl
+
+theorem vs_get_there {nm nm' : String} {t t' : HareTy} {fs : StructFields}
+    (m : Member (nm', t') fs) (p : Val t × ValStruct fs) :
+    ValStruct.get (fs := (nm, t) :: fs) p (.there m) = ValStruct.get p.2 m := rfl
+
+theorem trel_fnSpec_refl :
+    ∀ {es : List FnSig} (fs : Tup (fun sig : FnSig => FnSpec sig.1 sig.2) es),
+      TRel (fun _ spec f => ∀ args m Q A, spec args m Q A → f args m Q A) fs fs
+  | [], () => .nil
+  | _ :: _, (_, rest) => .cons (fun _ _ _ _ h => h) (trel_fnSpec_refl rest)
 
 theorem wp_let {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post t₂} {Qret : Post retTy}
     {A : AbortPost} {e₁ : Expr Val Label FnSpec retTy t₁}
@@ -577,10 +761,6 @@ theorem wp_bitFlag {retTy : HareTy} {ρ : _} {Q : Post .bool} {Qret : Post retTy
     (hQ : Q ((fl &&& k) != 0#8) m) :
     Expr.Wp ρ Q Qret A
       (Builders.cmp .ne (Builders.bitAnd (.var fl) (u8 k)) (u8 0#8)) m := hQ
-
-theorem wp_subSize {retTy : HareTy} {ρ : _} {Q : Post .size} {Qret : Post retTy}
-    {A : AbortPost} (x y : Val .size) (m : _root_.Mem 64) (hQ : Q (x - y) m) :
-    Expr.Wp ρ Q Qret A (.var x -ₕ .var y) m := hQ
 
 theorem wp_subSize_vars {retTy : HareTy} {ρ : _} (a b : BitVec 64) (m : _root_.Mem 64)
     {Q : Post .size} {Qret : Post retTy} {A : AbortPost} (h : Q (a - b) m) :
@@ -870,6 +1050,113 @@ theorem wp_call4_eval {retTy r t₁ t₂ t₃ t₄ : HareTy}
   refine h₁ _ (h₂ _ (h₃ _ (h₄ _ ?_)))
   rw [unwindIfNever_nil]
   exact ⟨Q, A, hf, fun _ _ hp => hp, fun _ _ ha => ha⟩
+
+theorem wp_call_post {r : HareTy} {call : _root_.Mem 64 → Post r → AbortPost → Prop}
+    {Q : Post r} {A : AbortPost} {m : _root_.Mem 64} (P : Post r)
+    (hf : call m P (fun _ _ => False)) (hQ : ∀ v m', P v m' → Q v m') :
+    unwindIfNever r [] (fun m₁ =>
+      ∃ (P' : Post r) (E : AbortPost),
+        call m₁ P' E ∧
+        (∀ v m'', P' v m'' → Q v m'') ∧
+        (∀ a m'', E a m'' → A a m'')) m := by
+  rw [unwindIfNever_nil]
+  exact ⟨P, _, hf, hQ, fun _ _ h => h.elim⟩
+
+theorem wp_call_pure {r : HareTy} {call : _root_.Mem 64 → Post r → AbortPost → Prop}
+    {Q : Post r} {A : AbortPost} {m : _root_.Mem 64} {vOut : Val r}
+    (hf : call m (fun v m' => v = vOut ∧ m' = m) (fun _ _ => False))
+    (hQ : Q vOut m) :
+    unwindIfNever r [] (fun m₁ =>
+      ∃ (P' : Post r) (E : AbortPost),
+        call m₁ P' E ∧
+        (∀ v m'', P' v m'' → Q v m'') ∧
+        (∀ a m'', E a m'' → A a m'')) m :=
+  wp_call_post _ hf (fun _ _ ⟨hv, hm⟩ => hm ▸ hv ▸ hQ)
+
+theorem wp_call1 {retTy a r : HareTy} {ρ : _} (f : FnSpec [a] r) (x : Val a)
+    (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy} {A : AbortPost}
+    (P : Post r) (hf : f (x, ()) m P (fun _ _ => False))
+    (hQ : ∀ v m', P v m' → Q v m') (hr : r ≠ .never := by decide) :
+    Expr.Wp ρ Q Qret A (Builders.call1 f (.var x)) m := by
+  dsimp only [Builders.call1, Expr.Wp, ExprList.Wp]
+  cases r with
+  | never => exact absurd rfl hr
+  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
+
+theorem wp_call2 {retTy a b r : HareTy} {ρ : _} (f : FnSpec [a, b] r)
+    (x : Val a) (y : Val b) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy} {A : AbortPost}
+    (P : Post r) (hf : f (x, (y, ())) m P (fun _ _ => False))
+    (hQ : ∀ v m', P v m' → Q v m') (hr : r ≠ .never := by decide) :
+    Expr.Wp ρ Q Qret A (Builders.call2 f (.var x) (.var y)) m := by
+  dsimp only [Builders.call2, Expr.Wp, ExprList.Wp]
+  cases r with
+  | never => exact absurd rfl hr
+  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
+
+theorem wp_call3 {retTy a b c r : HareTy} {ρ : _} (f : FnSpec [a, b, c] r)
+    (x : Val a) (y : Val b) (z : Val c) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy}
+    {A : AbortPost} (P : Post r)
+    (hf : f (x, (y, (z, ()))) m P (fun _ _ => False)) (hQ : ∀ v m', P v m' → Q v m')
+    (hr : r ≠ .never := by decide) :
+    Expr.Wp ρ Q Qret A (Builders.call3 f (.var x) (.var y) (.var z)) m := by
+  dsimp only [Builders.call3, Expr.Wp, ExprList.Wp]
+  cases r with
+  | never => exact absurd rfl hr
+  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
+
+theorem wp_call3_const2 {retTy a b c r : HareTy} {ρ : _} (f : FnSpec [a, b, c] r)
+    (x : Val a) (y : Val b) (z : Val c) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy}
+    {A : AbortPost} (P : Post r)
+    (hf : f (x, (y, (z, ()))) m P (fun _ _ => False)) (hQ : ∀ v m', P v m' → Q v m')
+    (hr : r ≠ .never := by decide) :
+    Expr.Wp ρ Q Qret A (Builders.call3 f (.var x) (.const y) (.var z)) m := by
+  dsimp only [Builders.call3, Expr.Wp, ExprList.Wp]
+  cases r with
+  | never => exact absurd rfl hr
+  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
+
+theorem wp_u8_in_range {retTy : HareTy} {ρ : _} (lo b hi : BitVec 8)
+    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
+    (h : Q (decide (lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat)) m) :
+    Expr.Wp ρ Q Qret A
+      (Expr.and_ (Builders.cmp .le (.const (t := .u8) lo) (.var (V := Val) b))
+        (Builders.cmp .le (.var (V := Val) b) (.const (t := .u8) hi))) m := by
+  dsimp only [Expr.Wp, Expr.and_, BinOp.wp, HareCmp.evalBits]
+  by_cases hlo : lo.toNat ≤ b.toNat
+  · have h1 : lo.ule b = true := by simp [BitVec.ule, hlo]
+    by_cases hhi : b.toNat ≤ hi.toNat
+    · have h2 : b.ule hi = true := by simp [BitVec.ule, hhi]
+      exact ⟨fun _ => by simpa [h2, hlo, hhi] using h, fun hf => by rw [h1] at hf; cases hf⟩
+    · have h2 : b.ule hi = false := by simp [BitVec.ule, hhi]
+      exact ⟨fun _ => by simpa [h2, hlo, hhi] using h, fun hf => by rw [h1] at hf; cases hf⟩
+  · have h1 : lo.ule b = false := by simp [BitVec.ule, hlo]
+    exact ⟨(fun ht => by rw [h1] at ht; cases ht), fun _ => by simpa [hlo] using h⟩
+
+theorem ifOr_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
+    {et ef : Expr Val Label FnSpec r t} {Inv : Post t} {Q : Post r} {A : AbortPost}
+    {m : _root_.Mem 64} {b1 b2 : Bool}
+    (he1 : ∀ P : Post .bool, P b1 m → Expr.Wp [] P Q A e1 m)
+    (he2 : ∀ P : Post .bool, P b2 m → Expr.Wp [] P Q A e2 m)
+    (ht : (b1 || b2) = true → Expr.Wp [] Inv Q A et m)
+    (hf : (b1 || b2) = false → Expr.Wp [] Inv Q A ef m) :
+    Expr.Wp [] Inv Q A (ifₕ (e1 ||ₕ e2) thenₕ et elseₕ ef) m := by
+  unfold Expr.or_; dsimp only [Expr.Wp]
+  refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
+  · exact ⟨fun _ => ht (by simp [h1]), fun h => absurd h (by decide)⟩
+  · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
+
+theorem ifAnd_wp {t r : HareTy} {e1 e2 : Expr Val Label FnSpec r .bool}
+    {et ef : Expr Val Label FnSpec r t} {Inv : Post t} {Q : Post r} {A : AbortPost}
+    {m : _root_.Mem 64} {b1 b2 : Bool}
+    (he1 : ∀ P : Post .bool, P b1 m → Expr.Wp [] P Q A e1 m)
+    (he2 : ∀ P : Post .bool, P b2 m → Expr.Wp [] P Q A e2 m)
+    (ht : (b1 && b2) = true → Expr.Wp [] Inv Q A et m)
+    (hf : (b1 && b2) = false → Expr.Wp [] Inv Q A ef m) :
+    Expr.Wp [] Inv Q A (ifₕ (e1 &&ₕ e2) thenₕ et elseₕ ef) m := by
+  unfold Expr.and_; dsimp only [Expr.Wp]
+  refine he1 _ ⟨fun h1 => ?_, fun h1 => ?_⟩
+  · refine he2 _ ⟨fun h2 => ht (by simp [h1, h2]), fun h2 => hf (by simp [h1, h2])⟩
+  · exact ⟨fun h => absurd h (by decide), fun _ => hf (by simp [h1])⟩
 
 end
 

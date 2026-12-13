@@ -464,53 +464,6 @@ theorem asciiPrint_or_cntrl_iff_valid (b : UInt8) :
 
 /-! ## 5. Hare Core Bitvector Equivalence & `ClosedModule.toT_ok` Proofs (`<= std3`) -/
 
-private theorem bv_inRange_iff (b : BitVec 8) {lo hi : UInt8} (hle : lo ≤ hi) :
-    (b - BitVec.ofNat 8 lo.toNat).ule (BitVec.ofNat 8 (hi - lo).toNat) = true ↔
-      lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat := by
-  have hlo : lo.toNat < 256 := lo.toNat_lt
-  have hhi : hi.toNat < 256 := hi.toNat_lt
-  have hb : b.toNat < 256 := b.isLt
-  have hleNat : lo.toNat ≤ hi.toNat := hle
-  have hsub : (hi - lo).toNat = hi.toNat - lo.toNat := UInt8.toNat_sub_of_le _ _ hle
-  have hhl : (hi - lo).toNat < 2 ^ 8 := (hi - lo).toNat_lt
-  simp only [BitVec.ule, BitVec.toNat_sub, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt hlo, Nat.mod_eq_of_lt hhl, hsub, decide_eq_true_eq]
-  by_cases h : lo.toNat ≤ b.toNat
-  · have heq : 2 ^ 8 - lo.toNat + b.toNat = (b.toNat - lo.toNat) + 2 ^ 8 := by omega
-    rw [heq, Nat.add_mod_right,
-      Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.sub_le _ _) hb)]
-    omega
-  · rw [Nat.mod_eq_of_lt (by omega)]; omega
-
-private theorem bv_or20_inRange_iff (b : BitVec 8) {lo hi : UInt8}
-    (h1 : 97 ≤ lo.toNat) (h2 : lo ≤ hi) (h3 : hi.toNat ≤ 122) :
-    ((b ||| 0x20#8) - BitVec.ofNat 8 lo.toNat).ule (BitVec.ofNat 8 (hi - lo).toNat) = true ↔
-      (lo.toNat - 32 ≤ b.toNat ∧ b.toNat ≤ hi.toNat - 32) ∨
-        (lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat) := by
-  rw [bv_inRange_iff _ h2]
-  have hbit : ∀ i : Fin 256,
-      let v := BitVec.ofNat 8 i.1
-      ((v ||| 0x20#8).toNat ≥ 97 ∧ (v ||| 0x20#8).toNat ≤ 122 →
-        (v.toNat = (v ||| 0x20#8).toNat - 32 ∨ v.toNat = (v ||| 0x20#8).toNat)) :=
-    forall_fin256 _ (by decide)
-  have hbit2 : ∀ i : Fin 256,
-      let v := BitVec.ofNat 8 i.1
-      (v.toNat ≥ 65 ∧ v.toNat ≤ 90 → (v ||| 0x20#8).toNat = v.toNat + 32) ∧
-        (v.toNat ≥ 97 ∧ v.toNat ≤ 122 → (v ||| 0x20#8).toNat = v.toNat) :=
-    forall_fin256 _ (by decide)
-  have hbNat : BitVec.ofNat 8 b.toNat = b := by simp
-  have hf1 := hbit ⟨b.toNat, b.isLt⟩
-  have hf2 := hbit2 ⟨b.toNat, b.isLt⟩
-  dsimp only at hf1 hf2
-  rw [hbNat] at hf1 hf2
-  constructor
-  · intro ⟨hla, hlb⟩
-    rcases hf1 ⟨by omega, by omega⟩ with heq | heq <;> omega
-  · intro h
-    rcases h with ⟨ha, hbz⟩ | ⟨ha, hbz⟩
-    · have := hf2.1 ⟨by omega, by omega⟩; omega
-    · have := hf2.2 ⟨by omega, by omega⟩; omega
-
 private theorem asciiToLowerBV_eq (b : BitVec 8) :
     let x := b.setWidth 16
     let mask := (((64#16 - x) &&& (x - 91#16)) >>> 10) &&& 0x20#16
@@ -944,39 +897,23 @@ private theorem asciiToLowerExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {e₁ : Expr V₁ L₁ F₁ retTy .u8} {e₂ : Expr V₂ L₂ F₂ retTy .u8}
     (he : Expr.Wf Gv Gl Gf e₁ e₂) :
-    Expr.Wf Gv Gl Gf (asciiToLowerExpr e₁) (asciiToLowerExpr e₂) :=
-  .let_ (.cast _ he) fun _ _ =>
-  .let_ (.binop _ (.const _) (.var (.head _))) fun _ _ =>
-  .let_ (.binop _ (.var (.tail _ (.head _))) (.const _)) fun _ _ =>
-  .let_ (.binop _ (.binop _ (.binop _ (.var (.tail _ (.head _))) (.var (.head _))) (.const _))
-      (.const _)) fun _ _ =>
-  .cast _ (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.var (.head _)))
+    Expr.Wf Gv Gl Gf (asciiToLowerExpr e₁) (asciiToLowerExpr e₂) := by
+  unfold asciiToLowerExpr; hare_std_wf
 
 private theorem asciiToUpperExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
     {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {e₁ : Expr V₁ L₁ F₁ retTy .u8} {e₂ : Expr V₂ L₂ F₂ retTy .u8}
     (he : Expr.Wf Gv Gl Gf e₁ e₂) :
-    Expr.Wf Gv Gl Gf (asciiToUpperExpr e₁) (asciiToUpperExpr e₂) :=
-  .let_ (.cast _ he) fun _ _ =>
-  .let_ (.binop _ (.const _) (.var (.head _))) fun _ _ =>
-  .let_ (.binop _ (.var (.tail _ (.head _))) (.const _)) fun _ _ =>
-  .let_ (.binop _ (.binop _ (.binop _ (.var (.tail _ (.head _))) (.var (.head _))) (.const _))
-      (.const _)) fun _ _ =>
-  .cast _ (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.var (.head _)))
+    Expr.Wf Gv Gl Gf (asciiToUpperExpr e₁) (asciiToUpperExpr e₂) := by
+  unfold asciiToUpperExpr; hare_std_wf
 
 private theorem asciiValidStrBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (asciiValidStrBody s₁) (asciiValidStrBody s₂) := by
-  unfold asciiValidStrBody Expr.forWhile
-  refine Expr.Wf.loop (.const _) fun _ _ _ _ _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.sliceLen (.var (.tail _ hs)))) ?_ ?_
-  · refine .if_ (asciiValidExpr_wf (.sliceIndex (.var (.tail _ hs)) (.var (.head _))))
-      (.jump (by simp) (.binop _ (.var (.head _)) (.const _)))
-      (.jump (by simp) (.const _))
-  · exact .jump (by simp) (.const _)
+  unfold asciiValidStrBody asciiValidExpr; hare_std_wf
 
 private theorem asciiStrCaseCmpBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -985,88 +922,73 @@ private theorem asciiStrCaseCmpBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {b₁ : V₁ (.slice .u8)} {b₂ : V₂ (.slice .u8)}
     (ha : ⟨.slice .u8, a₁, a₂⟩ ∈ Gv) (hb : ⟨.slice .u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (asciiStrCaseCmpBody a₁ b₁) (asciiStrCaseCmpBody a₂ b₂) := by
-  unfold asciiStrCaseCmpBody Expr.forWhile Expr.and_
-  refine Expr.Wf.loop (.const _) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.if_ (.binop _ (.var (.head _)) (.sliceLen (.var (.tail _ ha))))
-      (.binop _ (.var (.head _)) (.sliceLen (.var (.tail _ hb)))) (.const _)) ?_ ?_
-  · refine .let_ (.sliceIndex (.var (.tail _ ha)) (.var (.head _))) fun _ _ =>
-      .let_ (asciiToLowerExpr_wf (.var (.head _))) fun _ _ =>
-      .let_ (.sliceIndex (.var (.tail _ (.tail _ (.tail _ hb))))
-        (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-      .let_ (asciiToLowerExpr_wf (.var (.head _))) fun _ _ => ?_
-    refine .if_ (.binop _ (.var (.tail _ (.tail _ (.head _)))) (.var (.head _)))
-      (.jump (by simp) (.const _))
-      (.if_ (.binop _ (.var (.head _)) (.var (.tail _ (.tail _ (.head _)))))
-        (.jump (by simp) (.const _))
-        (.jump (by simp)
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))) (.const _))))
-  · refine .jump (by simp)
-      (.if_ (.binop _ (.var (.head _)) (.sliceLen (.var (.tail _ ha)))) (.const _)
-        (.if_ (.binop _ (.var (.head _)) (.sliceLen (.var (.tail _ hb)))) (.const _) (.const _)))
+  unfold asciiStrCaseCmpBody
+  dsimp only [Expr.forWhile, Expr.and_]
+  refine .loop (.const _) fun _ _ _ _ _ _ =>
+    .if_ (.if_ (.binop _ (.var (by hare_mem)) (.sliceLen (.var (by hare_mem))))
+      (.binop _ (.var (by hare_mem)) (.sliceLen (.var (by hare_mem)))) (.const _)) ?_
+      (by hare_std_wf)
+  refine .let_ (.sliceIndex (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ =>
+    .let_ (asciiToLowerExpr_wf (.var (.head _))) fun _ _ =>
+    .let_ (.sliceIndex (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ =>
+    .let_ (asciiToLowerExpr_wf (.var (.head _))) fun _ _ => ?_
+  hare_std_wf
 
 /-- Well-formedness of `asciiMod`. -/
 theorem asciiMod_wf : asciiMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold asciiMod
-  refine .letFn _ (fun _ _ => asciiValidExpr_wf (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiInRangeExpr_wf 48 57 (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiInRangeExpr_wf 65 90 (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiInRangeExpr_wf 97 122 (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ =>
-    asciiInRangeExpr_wf 97 122 (.binop _ (.var (.head _)) (.const _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiInRangeExpr_wf 32 126 (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiToLowerExpr_wf (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiToUpperExpr_wf (.var (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiValidStrBody_wf (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => asciiStrCaseCmpBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .export_ ?_
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact .head _
-    | apply List.Mem.tail)
+  refine .letFn _ (fun _ _ => asciiValidExpr_wf (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => asciiInRangeExpr_wf 48 57 (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => asciiInRangeExpr_wf 65 90 (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => asciiInRangeExpr_wf 97 122 (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ =>
+      asciiInRangeExpr_wf 97 122 (.binop _ (.var (.head _)) (.const _))) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => asciiInRangeExpr_wf 32 126 (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => asciiToLowerExpr_wf (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => asciiToUpperExpr_wf (.var (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => asciiValidStrBody_wf (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => asciiStrCaseCmpBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
+  hare_export_wf
 
 /-- Total abort-free WP correctness of `asciiMod` (`<= std3`). -/
 theorem asciiMod_wp : asciiMod.Wp asciiSpecs := by
   unfold ClosedModule.Wp asciiMod
   dsimp only [Module.Wp]
-  refine ⟨asciiBytePredSpec asciiIsValidByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiValidExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsDigitByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsDigitExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsUpperByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsUpperExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsLowerByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsLowerExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsAlphaByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsAlphaExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsAlnumByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsAlnumExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsXdigitByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsXdigitExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsSpaceByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsSpaceExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsPrintByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsPrintExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsCntrlByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsCntrlExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiBytePredSpec asciiIsPunctByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiIsPunctExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiByteMapSpec asciiToLowerByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiToLowerExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiByteMapSpec asciiToUpperByte, fun ⟨b, ()⟩ m Q A h =>
-      (asciiToUpperExpr_wp b m Q Q A).mpr h, ?_⟩
-  refine ⟨asciiValidStrSpec, fun ⟨s, ()⟩ m Q A h => asciiValidStrBody_wp h, ?_⟩
-  refine ⟨asciiStrCaseCmpSpec, fun ⟨a, b, ()⟩ m Q A h => asciiStrCaseCmpBody_wp h, ?_⟩
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact (fun _ _ _ _ h => h))
+  exact ⟨asciiBytePredSpec asciiIsValidByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiValidExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsDigitByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsDigitExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsUpperByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsUpperExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsLowerByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsLowerExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsAlphaByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsAlphaExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsAlnumByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsAlnumExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsXdigitByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsXdigitExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsSpaceByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsSpaceExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsPrintByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsPrintExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsCntrlByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsCntrlExpr_wp b m Q Q A).mpr h,
+    asciiBytePredSpec asciiIsPunctByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiIsPunctExpr_wp b m Q Q A).mpr h,
+    asciiByteMapSpec asciiToLowerByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiToLowerExpr_wp b m Q Q A).mpr h,
+    asciiByteMapSpec asciiToUpperByte, fun ⟨b, ()⟩ m Q A h =>
+      (asciiToUpperExpr_wp b m Q Q A).mpr h,
+    asciiValidStrSpec, fun ⟨s, ()⟩ m Q A h => asciiValidStrBody_wp h,
+    asciiStrCaseCmpSpec, fun ⟨a, b, ()⟩ m Q A h => asciiStrCaseCmpBody_wp h,
+    trel_fnSpec_refl _⟩
 
 /-- End-to-end compiler correctness for `asciiMod` via `ClosedModule.toT_ok` (`<= std3`). -/
 theorem asciiMod_toT_ok :

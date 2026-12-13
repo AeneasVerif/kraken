@@ -150,9 +150,6 @@ private theorem wp_strconvValidBase {retTy : HareTy} {ρ : _} (b : BitVec 8)
   simp only [← Bool.or_assoc, bv8_validBase_eq]
   exact h
 
-private theorem valTuple_get2_2 {t₁ t₂ : HareTy} (a : Val t₁) (b : Val t₂) :
-    ValTuple.get (ts := [t₁, t₂]) (a, (b, ())) (.there .here) = b := rfl
-
 private theorem wp_fst_ltLen {retTy t t₂ : HareTy} {s : SliceVal}
     (st : BitVec 64 × (Val t₂ × Unit)) (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy}
     {A : AbortPost} (h : Q (st.1.ult s.len) m) :
@@ -176,19 +173,6 @@ private theorem wp_fst_gt0 {retTy t₂ : HareTy} (st : BitVec 64 × (Val t₂ ×
 
 /-! ### 4c. Well-Formedness Proofs (`strconvMod_wf`) -/
 
-private theorem strconvValidBaseExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
-    {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
-    {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
-    {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
-    Expr.Wf (retTy := retTy) Gv Gl Gf
-      (strconvValidBaseExpr b₁) (strconvValidBaseExpr b₂) := by
-  unfold strconvValidBaseExpr Expr.or_
-  repeat (first
-    | exact .var hb
-    | exact .const _
-    | refine .if_ ?_ ?_ ?_
-    | refine .binop _ ?_ ?_)
-
 private theorem strconvDigitPackedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
@@ -196,13 +180,7 @@ private theorem strconvDigitPackedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type
     (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) (hc : ⟨.u8, c₁, c₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (strconvDigitPackedExpr b₁ c₁) (strconvDigitPackedExpr b₂ c₂) := by
-  unfold strconvDigitPackedExpr
-  repeat (first
-    | exact .var (by hare_mem)
-    | exact .const _
-    | refine .let_ ?_ fun _ _ => ?_
-    | refine .cast _ ?_
-    | refine .binop _ ?_ ?_)
+  unfold strconvDigitPackedExpr; hare_std_wf
 
 private theorem strconvParseMagBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -214,32 +192,7 @@ private theorem strconvParseMagBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {lm₁ : V₁ .u64} {lm₂ : V₂ .u64} (hlm : ⟨.u64, lm₁, lm₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf
       (strconvParseMagBody f₁ s₁ st₁ b₁ lm₁) (strconvParseMagBody f₂ s₂ st₂ b₂ lm₂) := by
-  unfold strconvParseMagBody Expr.forWhile Expr.mkTagged Expr.or_ Expr.and_
-  refine .if_ (.unop _ (strconvValidBaseExpr_wf hb)) (.cast _ (.const _)) ?_
-  refine .if_ (.binop _ (.sliceLen (.var hs)) (.var hst)) (.cast _ (.const _)) ?_
-  refine .let_ (.cast _ (.var hb)) fun _ _ =>
-    .let_ (.binop _ (.var (by hare_mem)) (.var (.head _))) fun _ _ =>
-    .let_ (.binop _ (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ => ?_
-  refine Expr.Wf.loop (.mkTuple (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple _ (.var (.head _))) (.sliceLen (.var (by hare_mem)))) ?_
-    (.jump (by simp) (.cast _ (.projTuple _ (.var (.head _)))))
-  refine .let_ (.projTuple _ (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple _ (.var (by hare_mem))) fun _ _ =>
-    .let_ (.sliceIndex (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ =>
-    .let_ (.call hf (.cons (.var (by hare_mem)) (.cons (.var (.head _)) .nil))) fun _ _ => ?_
-  refine .if_ (.binop _ (.binop _ (.var (.head _)) (.const _)) (.const _))
-    (.jump (by simp) (.cast _ (.const _))) ?_
-  refine .let_ (.cast _ (.binop _ (.var (.head _)) (.const _))) fun _ _ => ?_
-  refine .if_
-    (.if_ (.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (.const _)
-      (.if_ (.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-        (.binop _ (.var (.head _)) (.var (by hare_mem))) (.const _)))
-    (.jump (by simp) (.cast _ (.const _)))
-    (.jump (by simp) (.mkTuple
-      (.cons (.binop _ (.var (by hare_mem)) (.const _))
-        (.cons (.binop _ (.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-          (.var (.head _))) .nil))))
+  unfold strconvParseMagBody strconvValidBaseExpr; hare_std_wf
 
 private theorem strconvFmtMagBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -249,43 +202,7 @@ private theorem strconvFmtMagBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {n₁ : V₁ .u8} {n₂ : V₂ .u8} (hn : ⟨.u8, n₁, n₂⟩ ∈ Gv)
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (strconvFmtMagBody d₁ m₁ n₁ b₁) (strconvFmtMagBody d₂ m₂ n₂ b₂) := by
-  unfold strconvFmtMagBody strconvFmtLoopExpr Expr.forWhile Expr.mkTagged Expr.seq Expr.voidLit
-  refine .if_ (.unop _ (strconvValidBaseExpr_wf hb)) (.cast _ (.const _)) ?_
-  refine .let_ (.cast _ (.var hb)) fun _ _ => ?_
-  refine .let_ (.loop (.mkTuple (.cons (.binop _ (.var (by hare_mem)) (.var (.head _)))
-      (.cons (.const _) .nil))) fun _ _ _ _ _ _ =>
-    .if_ (.binop _ (.projTuple _ (.var (.head _))) (.const _))
-      (.let_ (.projTuple _ (.var (.head _))) fun _ _ =>
-        .let_ (.projTuple _ (.var (by hare_mem))) fun _ _ =>
-        .jump (by simp) (.mkTuple
-          (.cons (.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-            (.cons (.binop _ (.var (.head _)) (.const _)) .nil))))
-      (.jump (by simp) (.projTuple _ (.var (.head _))))) fun _ _ => ?_
-  refine .let_ (.if_ (.binop _ (.var (by hare_mem)) (.const _)) (.const _) (.const _))
-    fun _ _ => ?_
-  refine .let_ (.binop _ (.var (.head _)) (.var (by hare_mem))) fun _ _ => ?_
-  refine .if_ (.binop _ (.sliceLen (.var (by hare_mem))) (.var (.head _)))
-    (.cast _ (.const _)) ?_
-  refine .let_ (.if_ (.binop _ (.var (by hare_mem)) (.const _))
-      (.sliceStore (.var (by hare_mem)) (.const _) (.const _)) (.const _)) fun _ _ => ?_
-  refine Expr.Wf.loop (.mkTuple (.cons (.const _) (.cons (.var (by hare_mem)) .nil)))
-    fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple _ (.var (.head _))) (.var (by hare_mem))) ?_
-    (.jump (by simp) (.cast _ (.var (by hare_mem))))
-  refine .let_ (.projTuple _ (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple _ (.var (by hare_mem))) fun _ _ =>
-    .let_ (.cast _ (.binop _ (.var (.head _)) (.var (by hare_mem)))) fun _ _ =>
-    .let_ (.binop _ (.binop _ (.binop _ (.var (.head _)) (.const _)) (.const _)) (.const _))
-      fun _ _ =>
-    .let_ (.binop _ (.binop _ (.const _) (.var (.head _))) (.const _)) fun _ _ =>
-    .let_ (.binop _ (.binop _ (.binop _ (.var (by hare_mem)) (.const _)) (.const _))
-      (.var (.head _))) fun _ _ =>
-    .let_ (.binop _ (.binop _ (.var (by hare_mem)) (.const _)) (.var (by hare_mem)))
-      fun _ _ =>
-    .let_ (.sliceStore (.var (by hare_mem)) (.var (.head _)) (.var (by hare_mem))) fun _ _ =>
-    .jump (by simp) (.mkTuple
-      (.cons (.binop _ (.var (by hare_mem)) (.const _))
-        (.cons (.binop _ (.var (by hare_mem)) (.var (by hare_mem))) .nil)))
+  unfold strconvFmtMagBody strconvFmtLoopExpr strconvValidBaseExpr; hare_std_wf
 
 private theorem strconvStoi64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -296,24 +213,7 @@ private theorem strconvStoi64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv)
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (strconvStoi64Body f₁ s₁ b₁) (strconvStoi64Body f₂ s₂ b₂) := by
-  unfold strconvStoi64Body strconvCall4 Expr.mkTagged
-  refine .if_ (.unop _ (strconvValidBaseExpr_wf hb)) (.cast _ (.const _)) ?_
-  refine .if_ (.binop _ (.sliceLen (.var hs)) (.const _)) (.cast _ (.const _)) ?_
-  refine .let_ (.sliceIndex (.var hs) (.const _)) fun _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.const _))
-      (.let_ (.call hf (.cons (.var (by hare_mem)) (.cons (.const _)
-        (.cons (.var (by hare_mem)) (.cons (.const _) .nil))))) fun _ _ =>
-        .match_ (.var (.head _))
-          (.cons (fun _ _ => .cast _ (.cast _ (.binop _ (.const _) (.var (.head _)))))
-          (.cons (fun _ _ => .cast _ (.const _))
-          (.cons (fun _ _ => .cast _ (.const _)) .nil))))
-      (.let_ (.if_ (.binop _ (.var (.head _)) (.const _)) (.const _) (.const _)) fun _ _ =>
-        .let_ (.call hf (.cons (.var (by hare_mem)) (.cons (.var (.head _))
-          (.cons (.var (by hare_mem)) (.cons (.const _) .nil))))) fun _ _ =>
-        .match_ (.var (.head _))
-          (.cons (fun _ _ => .cast _ (.cast _ (.var (.head _))))
-          (.cons (fun _ _ => .cast _ (.const _))
-          (.cons (fun _ _ => .cast _ (.const _)) .nil))))
+  unfold strconvStoi64Body strconvCall4 strconvValidBaseExpr; hare_std_wf
 
 private theorem strconvStoi32Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -324,58 +224,29 @@ private theorem strconvStoi32Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv)
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (strconvStoi32Body f₁ s₁ b₁) (strconvStoi32Body f₂ s₂ b₂) := by
-  unfold strconvStoi32Body strconvCall4 Expr.mkTagged
-  refine .if_ (.unop _ (strconvValidBaseExpr_wf hb)) (.cast _ (.const _)) ?_
-  refine .if_ (.binop _ (.sliceLen (.var hs)) (.const _)) (.cast _ (.const _)) ?_
-  refine .let_ (.sliceIndex (.var hs) (.const _)) fun _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.const _))
-      (.let_ (.call hf (.cons (.var (by hare_mem)) (.cons (.const _)
-        (.cons (.var (by hare_mem)) (.cons (.const _) .nil))))) fun _ _ =>
-        .match_ (.var (.head _))
-          (.cons (fun _ _ => .let_ (.cast _ (.var (.head _))) fun _ _ =>
-            .cast _ (.cast _ (.binop _ (.const _) (.var (.head _)))))
-          (.cons (fun _ _ => .cast _ (.const _))
-          (.cons (fun _ _ => .cast _ (.const _)) .nil))))
-      (.let_ (.if_ (.binop _ (.var (.head _)) (.const _)) (.const _) (.const _)) fun _ _ =>
-        .let_ (.call hf (.cons (.var (by hare_mem)) (.cons (.var (.head _))
-          (.cons (.var (by hare_mem)) (.cons (.const _) .nil))))) fun _ _ =>
-        .match_ (.var (.head _))
-          (.cons (fun _ _ => .cast _ (.cast _ (.cast _ (.var (.head _)))))
-          (.cons (fun _ _ => .cast _ (.const _))
-          (.cons (fun _ _ => .cast _ (.const _)) .nil))))
+  unfold strconvStoi32Body strconvCall4 strconvValidBaseExpr; hare_std_wf
 
 /-- Well-formedness of `strconvMod` (`<= std3`). -/
 public theorem strconvMod_wf : strconvMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold strconvMod
-  refine .letFn _ (fun _ _ => strconvDigitPackedExpr_wf (.head _) (.tail _ (.head _)))
-    fun _ _ => ?_
-  refine .letFn _ (fun _ _ => strconvParseMagBody_wf (.head _) (.head _)
-    (.tail _ (.head _)) (.tail _ (.tail _ (.head _))) (.tail _ (.tail _ (.tail _ (.head _)))))
-    fun _ _ => ?_
-  refine .letFn _ (fun _ _ => strconvFmtMagBody_wf (.head _) (.tail _ (.head _))
-    (.tail _ (.tail _ (.head _))) (.tail _ (.tail _ (.tail _ (.head _))))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by unfold strconvCall4; hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => strconvStoi64Body_wf (.tail _ (.tail _ (.head _))) (.head _)
-    (.tail _ (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by
-    unfold strconvStou32Body strconvCall4 Expr.mkTagged; hare_wf) fun _ _ => ?_
-  refine .letFn _
-    (fun _ _ => strconvStoi32Body_wf (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
-      (.head _) (.tail _ (.head _)))
-    fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by unfold strconvCall4; hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by
-    unfold strconvI64tosBody strconvCall4; hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by unfold strconvCall4; hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => by
-    unfold strconvI32tosBody strconvCall4; hare_wf) fun _ _ => ?_
-  refine .export_ ?_
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact .head _
-    | apply List.Mem.tail)
+  refine .letFn _ (fun _ _ => strconvDigitPackedExpr_wf (.head _) (.tail _ (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => strconvParseMagBody_wf (.head _) (.head _)
+      (.tail _ (.head _)) (.tail _ (.tail _ (.head _))) (.tail _ (.tail _ (.tail _ (.head _)))))
+      fun _ _ =>
+    .letFn _ (fun _ _ => strconvFmtMagBody_wf (.head _) (.tail _ (.head _))
+      (.tail _ (.tail _ (.head _))) (.tail _ (.tail _ (.tail _ (.head _))))) fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvCall4; hare_std_wf) fun _ _ =>
+    .letFn _ (fun _ _ => strconvStoi64Body_wf (by hare_mem) (.head _) (.tail _ (.head _)))
+      fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvStou32Body strconvCall4; hare_std_wf) fun _ _ =>
+    .letFn _ (fun _ _ => strconvStoi32Body_wf (by hare_mem) (.head _) (.tail _ (.head _)))
+      fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvCall4; hare_std_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvI64tosBody strconvCall4; hare_std_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvCall4; hare_std_wf) fun _ _ =>
+    .letFn _ (fun _ _ => by unfold strconvI32tosBody strconvCall4; hare_std_wf) fun _ _ => ?_
+  hare_export_wf
 
 /-! ### 4d. WP Correctness Proofs (`strconvMod_wp`, `strconvMod_toT_ok <= std3`) -/
 
@@ -744,17 +615,12 @@ private theorem strconvFmtLoop1_wp {mag base64 : BitVec 64} {m : _root_.Mem 64}
       simp only [BitVec.ult, decide_eq_false_iff_not]; exact htPos
     simp only [htZero, ↓reduceIte, Nat.add_zero] at hEq
     refine ⟨fun ht => by rw [hUlt] at ht; contradiction, fun _ => wp_jump_break ?_⟩
-    dsimp only [Expr.Wp]
-    rw [valTuple_get2_2]
+    dsimp only [Expr.Wp, vt_get_there, vt_get_here]
     have hcEq : c = BitVec.ofNat 64 magLen := by
       apply BitVec.eq_of_toNat_eq
       rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (hEq ▸ c.isLt)]
     rw [hcEq]
     exact hQ
-
-private theorem bv64_sub_toNat {a b : BitVec 64} (h : b.toNat ≤ a.toNat) :
-    (a - b).toNat = a.toNat - b.toNat :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr h)
 
 private theorem fmtLoop2_len_eq {pfxLen unwrLen magLen sfxLen k : Nat}
     (hk : k ≤ magLen) (hu : unwrLen = magLen - k) :
@@ -1188,36 +1054,22 @@ private theorem bv_nonneg_toNat_of_not_lt {w : Nat} (v : BitVec w) (hv : ¬ v.to
   · simp [h1]
   · exact absurd (h1 ▸ nat_cast_sub_lt_zero v.isLt) hv
 
-private theorem bv64_neg_of_slt (v : BitVec 64) (hv : v.toInt < 0) :
-    0#64 - v = BitVec.ofNat 64 v.toInt.natAbs := by
+private theorem bv_neg_setWidth64_of_slt {w : Nat} (hw : w ≤ 64) (v : BitVec w)
+    (hv : v.toInt < 0) :
+    (0#w - v).setWidth 64 = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
   have hEq := bv_neg_toNat_of_lt v hv
-  have hLt := hEq ▸ (0#64 - v).isLt
-  rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt]
-
-private theorem bv64_nonneg_of_slt (v : BitVec 64) (hv : ¬ v.toInt < 0) :
-    v = BitVec.ofNat 64 v.toInt.natAbs := by
-  apply BitVec.eq_of_toNat_eq
-  have hEq := bv_nonneg_toNat_of_not_lt v hv
-  have hLt := hEq ▸ v.isLt
-  rw [hEq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hLt]
-
-private theorem bv32_neg_setWidth64_of_slt (v : BitVec 32) (hv : v.toInt < 0) :
-    (0#32 - v).setWidth 64 = BitVec.ofNat 64 v.toInt.natAbs := by
-  apply BitVec.eq_of_toNat_eq
-  have hEq := bv_neg_toNat_of_lt v hv
-  have h32 : v.toInt.natAbs < 2 ^ 32 := hEq ▸ (0#32 - v).isLt
   have h64 : v.toInt.natAbs < 2 ^ 64 :=
-    Nat.lt_trans h32 (Nat.pow_lt_pow_right (Nat.succ_lt_succ Nat.zero_lt_one) (by decide : 32 < 64))
+    Nat.lt_of_lt_of_le (hEq ▸ (0#w - v).isLt) (Nat.pow_le_pow_right (by decide) hw)
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt h64]
 
-private theorem bv32_nonneg_setWidth64_of_slt (v : BitVec 32) (hv : ¬ v.toInt < 0) :
+private theorem bv_nonneg_setWidth64_of_slt {w : Nat} (hw : w ≤ 64) (v : BitVec w)
+    (hv : ¬ v.toInt < 0) :
     v.setWidth 64 = BitVec.ofNat 64 v.toInt.natAbs := by
   apply BitVec.eq_of_toNat_eq
   have hEq := bv_nonneg_toNat_of_not_lt v hv
-  have h32 : v.toInt.natAbs < 2 ^ 32 := hEq ▸ v.isLt
   have h64 : v.toInt.natAbs < 2 ^ 64 :=
-    Nat.lt_trans h32 (Nat.pow_lt_pow_right (Nat.succ_lt_succ Nat.zero_lt_one) (by decide : 32 < 64))
+    Nat.lt_of_lt_of_le (hEq ▸ v.isLt) (Nat.pow_le_pow_right (by decide) hw)
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, hEq, Nat.mod_eq_of_lt h64]
 
 private theorem strconvStoiBody_wp (it : IntTy) {s : SliceVal} {base : BitVec 8}
@@ -1443,13 +1295,15 @@ private theorem strconvI64tosBody_wp {dst : SliceVal} {v : BitVec 64} {base : Bi
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
       simp only [↓reduceIte, IntTy.width, bv_signExtend_self]; exact hQ'
-    · simp only [hv, ↓reduceIte] at h; rw [bv64_neg_of_slt v hv]; exact h
+    · simp only [hv, ↓reduceIte] at h
+      rw [← BitVec.setWidth_eq (0#64 - v), bv_neg_setWidth64_of_slt (Nat.le_refl _) v hv]; exact h
   · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := v) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
       simp only [↓reduceIte, IntTy.width, bv_signExtend_self]; exact hQ'
-    · simp only [hv, ↓reduceIte] at h; rw [bv64_nonneg_of_slt v hv]; exact h
+    · simp only [hv, ↓reduceIte] at h
+      rw [← BitVec.setWidth_eq v, bv_nonneg_setWidth64_of_slt (Nat.le_refl _) v hv]; exact h
 
 private theorem strconvI32tosBody_wp {dst : SliceVal} {v : BitVec 32} {base : BitVec 8}
     {m : _root_.Mem 64} {Q : Post StrconvFmtRetTy} {A : AbortPost}
@@ -1463,13 +1317,13 @@ private theorem strconvI32tosBody_wp {dst : SliceVal} {v : BitVec 32} {base : Bi
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, BinOp.wp, IntTy.isSigned, evalIntCast]
       simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]; exact hQ'
-    · simp only [hv, ↓reduceIte] at h; rw [bv32_neg_setWidth64_of_slt v hv]; exact h
+    · simp only [hv, ↓reduceIte] at h; rw [bv_neg_setWidth64_of_slt (by decide) v hv]; exact h
   · refine wp_call4_eval strconvFmtMagSpec
       (fun _ h => h) (v₂ := v.setWidth 64) ?_ (fun _ h => h) (fun _ h => h) ?_
     · intro Q' hQ'
       dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
       simp only [↓reduceIte, Bool.false_eq_true, IntTy.width, bv_signExtend_self]; exact hQ'
-    · simp only [hv, ↓reduceIte] at h; rw [bv32_nonneg_setWidth64_of_slt v hv]; exact h
+    · simp only [hv, ↓reduceIte] at h; rw [bv_nonneg_setWidth64_of_slt (by decide) v hv]; exact h
 
 /-- Total abort-free WP correctness of `strconvMod` (`A := fun _ _ => False`, `<= std3`). -/
 public theorem strconvMod_wp : strconvMod.Wp strconvSpecs := by
@@ -1509,11 +1363,8 @@ public theorem strconvMod_wp : strconvMod.Wp strconvSpecs := by
     dsimp only [Expr.Wp, CastOp.wp, IntTy.isSigned, evalIntCast]
     simp only [Bool.false_eq_true, ↓reduceIte, IntTy.width]
     exact hQ', ?_⟩
-  refine ⟨strconvI32tosSpec, fun ⟨dst, v, base, ()⟩ m Q A h => strconvI32tosBody_wp h, ?_⟩
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact (fun _ _ _ _ h => h))
+  refine ⟨strconvI32tosSpec, fun ⟨dst, v, base, ()⟩ m Q A h => strconvI32tosBody_wp h,
+    trel_fnSpec_refl _⟩
 
 /-- End-to-end compiler correctness for `strconvMod` via `ClosedModule.toT_ok` (`<= std3`). -/
 public theorem strconvMod_toT_ok :

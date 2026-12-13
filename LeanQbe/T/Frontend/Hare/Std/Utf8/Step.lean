@@ -54,12 +54,7 @@ private theorem utf8ScalarLenBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {r₁ : V₁ .rune} {r₂ : V₂ .rune} (hr : ⟨.rune, r₁, r₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8ScalarLenBody r₁) (utf8ScalarLenBody r₂) := by
-  unfold utf8ScalarLenBody
-  refine .let_ (.cast _ (.var hr)) fun _ _ => ?_
-  repeat (first
-    | exact .if_ (.binop _ (.var (.head _)) (.const _)) (.const _) (.const _)
-    | refine .if_ (.binop _ (.var (.head _)) (.const _)) (.const _) ?_
-    | exact .const _)
+  unfold utf8ScalarLenBody; hare_std_wf
 
 private theorem utf8SzBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -67,23 +62,14 @@ private theorem utf8SzBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {f₁ : F₁ [.rune] .size} {f₂ : F₂ [.rune] .size} (hf : ⟨([.rune], .size), f₁, f₂⟩ ∈ Gf)
     {r₁ : V₁ .rune} {r₂ : V₂ .rune} (hr : ⟨.rune, r₁, r₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8SzBody f₁ r₁) (utf8SzBody f₂ r₂) := by
-  unfold utf8SzBody Builders.call1
-  refine .let_ (.call hf (.cons (.var hr) .nil)) fun _ _ => ?_
-  exact .if_ (.binop _ (.var (.head _)) (.const _))
-    (.cast _ (.const _)) (.cast _ (.var (.head _)))
+  unfold utf8SzBody; hare_std_wf
 
 private theorem utf8RuneSzBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {b₁ : V₁ .u8} {b₂ : V₂ .u8} (hb : ⟨.u8, b₁, b₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8RuneSzBody b₁) (utf8RuneSzBody b₂) := by
-  unfold utf8RuneSzBody Expr.and_ Expr.mkTagged
-  repeat (first
-    | exact .var hb
-    | exact .const _
-    | refine .if_ ?_ ?_ ?_
-    | refine .binop _ ?_ ?_
-    | refine .cast _ ?_)
+  unfold utf8RuneSzBody; hare_std_wf
 
 private theorem utf8WriteRuneBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -94,63 +80,7 @@ private theorem utf8WriteRuneBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hr : ⟨.rune, r₁, r₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (utf8WriteRuneBody d₁ p₁ r₁) (utf8WriteRuneBody d₂ p₂ r₂) := by
-  unfold utf8WriteRuneBody Expr.seq
-  refine .let_ (.cast _ (.var hr)) fun _ _ => ?_
-  refine .if_ (.binop _ (.var (.head _)) (.const _)) ?_ ?_
-  · refine .let_ (.sliceStore (.var (.tail _ hd)) (.var (.tail _ hp))
-      (.cast _ (.var (.head _)))) fun _ _ => .const _
-  · refine .if_ (.binop _ (.var (.head _)) (.const _)) ?_ ?_
-    · refine .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _ (.var (.head _)) (.const _))
-        (.const _)))) fun _ _ =>
-      .let_ (.binop _ (.const _) (.cast _ (.binop _ (.var (.tail _ (.head _))) (.const _))))
-        fun _ _ =>
-      .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ hd))))
-        (.var (.tail _ (.tail _ (.tail _ hp)))) (.var (.tail _ (.head _)))) fun _ _ =>
-      .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ hd)))))
-        (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ hp))))) (.const _))
-        (.var (.tail _ (.head _)))) fun _ _ => .const _
-    · refine .if_ (.binop _ (.var (.head _)) (.const _)) ?_ ?_
-      · refine .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _ (.var (.head _))
-          (.const _)) (.const _)))) fun _ _ =>
-        .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _ (.var (.tail _ (.head _)))
-          (.const _)) (.const _)))) fun _ _ =>
-        .let_ (.binop _ (.const _) (.cast _ (.binop _ (.var (.tail _ (.tail _ (.head _))))
-          (.const _)))) fun _ _ =>
-        .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ hd)))))
-          (.var (.tail _ (.tail _ (.tail _ (.tail _ hp)))))
-          (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-        .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd))))))
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hp)))))) (.const _))
-          (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-        .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd)))))))
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hp)))))))
-            (.const _))
-          (.var (.tail _ (.tail _ (.head _))))) fun _ _ => .const _
-      · refine .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _ (.var (.head _))
-          (.const _)) (.const _)))) fun _ _ =>
-        .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _ (.var (.tail _ (.head _)))
-          (.const _)) (.const _)))) fun _ _ =>
-        .let_ (.binop _ (.const _) (.cast _ (.binop _ (.binop _
-          (.var (.tail _ (.tail _ (.head _)))) (.const _)) (.const _)))) fun _ _ =>
-        .let_ (.binop _ (.const _) (.cast _ (.binop _ (.var (.tail _ (.tail _ (.tail _
-          (.head _))))) (.const _)))) fun _ _ =>
-        .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd))))))
-          (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hp))))))
-          (.var (.tail _ (.tail _ (.tail _ (.head _)))))) fun _ _ =>
-        .let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd)))))))
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hp)))))))
-            (.const _))
-          (.var (.tail _ (.tail _ (.tail _ (.head _)))))) fun _ _ =>
-        .let_ (.sliceStore
-          (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd))))))))
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hp))))))))
-            (.const _))
-          (.var (.tail _ (.tail _ (.tail _ (.head _)))))) fun _ _ =>
-        .let_ (.sliceStore
-          (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd)))))))))
-          (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-            (.tail _ hp))))))))) (.const _))
-          (.var (.tail _ (.tail _ (.tail _ (.head _)))))) fun _ _ => .const _
+  unfold utf8WriteRuneBody; hare_std_wf
 
 private theorem utf8EncoderuneBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -164,13 +94,7 @@ private theorem utf8EncoderuneBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hd : ⟨.slice .u8, d₁, d₂⟩ ∈ Gv) (hr : ⟨.rune, r₁, r₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (utf8EncoderuneBody fS₁ fW₁ d₁ r₁) (utf8EncoderuneBody fS₂ fW₂ d₂ r₂) := by
-  unfold utf8EncoderuneBody Builders.call1 Builders.call3 Expr.mkTagged
-  refine .let_ (.call hfS (.cons (.var hr) .nil)) fun _ _ => ?_
-  refine .if_ (.binop _ (.var (.head _)) (.const _)) (.cast _ (.const _)) ?_
-  refine .if_ (.binop _ (.sliceLen (.var (.tail _ hd))) (.var (.head _)))
-    (.cast _ (.const _)) ?_
-  exact .let_ (.call hfW (.cons (.var (.tail _ hd)) (.cons (.const _)
-    (.cons (.var (.tail _ hr)) .nil)))) fun _ _ => .cast _ (.var (.head _))
+  unfold utf8EncoderuneBody; hare_std_wf
 
 private theorem utf8StepBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -178,26 +102,7 @@ private theorem utf8StepBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} {p₁ : V₁ .size} {p₂ : V₂ .size}
     (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) (hp : ⟨.size, p₁, p₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8StepBody s₁ p₁) (utf8StepBody s₂ p₂) := by
-  unfold utf8StepBody utf8IsContExpr utf8ContValExpr utf8RawTuple Expr.and_ Builders.lnot
-  refine .let_ (.sliceLen (.var hs)) fun _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.var (.tail _ hp))) (.mkTuple ?_) ?_
-  · repeat (first | exact .const _ | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_)
-  · refine .let_ (.binop _ (.var (.head _)) (.var (.tail _ hp))) fun _ _ =>
-      .let_ (.sliceIndex (.var (.tail _ (.tail _ hs))) (.var (.tail _ (.tail _ hp))))
-        fun _ _ => ?_
-    repeat (first
-      | exact .const _
-      | exact ExprList.Wf.nil
-      | refine ExprList.Wf.cons ?_ ?_
-      | refine .mkTuple ?_
-      | refine .let_ ?_ fun _ _ => ?_
-      | refine .if_ ?_ ?_ ?_
-      | refine .binop _ ?_ ?_
-      | refine .unop _ ?_
-      | refine .cast _ ?_
-      | refine .sliceIndex ?_ ?_
-      | (apply Expr.Wf.var; repeat (first | exact hs | exact hp | exact .head _ |
-          apply List.Mem.tail)))
+  unfold utf8StepBody; hare_std_wf
 
 private theorem utf8StepToTaggedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -205,13 +110,7 @@ private theorem utf8StepToTaggedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {e₁ : Expr V₁ L₁ F₁ retTy Utf8StepRawTy} {e₂ : Expr V₂ L₂ F₂ retTy Utf8StepRawTy}
     (he : Expr.Wf Gv Gl Gf e₁ e₂) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8StepToTaggedExpr e₁) (utf8StepToTaggedExpr e₂) := by
-  unfold utf8StepToTaggedExpr Expr.mkTagged
-  refine .let_ he fun _ _ => .let_ (.projTuple .here (.var (.head _))) fun _ _ => ?_
-  refine .if_ (.binop _ (.var (.head _)) (.const _)) ?_ ?_
-  · refine .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-      .let_ (.projTuple (.there (.there .here)) (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-      .cast _ (.mkTuple (.cons (.var (.tail _ (.head _))) (.cons (.var (.head _)) .nil)))
-  · exact .if_ (.binop _ (.var (.head _)) (.const _)) (.cast _ (.const _)) (.cast _ (.const _))
+  unfold utf8StepToTaggedExpr; hare_std_wf
 
 private theorem utf8CountRunesBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -222,23 +121,7 @@ private theorem utf8CountRunesBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (utf8CountRunesBody fS₁ s₁) (utf8CountRunesBody fS₂ s₂) := by
-  unfold utf8CountRunesBody Expr.forWhile Builders.call2
-  refine .let_ (.sliceLen (.var hs)) fun _ _ => ?_
-  refine .loop (.mkTuple (.cons (.const _) (.cons (.const _) .nil))) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple .here (.var (.head _))) (.var (.tail _ (.head _)))) ?_
-    (.jump (by simp) (.mkTuple (.cons (.const _) (.cons (.projTuple (.there .here)
-      (.var (.head _))) .nil))))
-  refine .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.call hfS (.cons (.var (.tail _ (.tail _ (.tail _ (.tail _ hs)))))
-      (.cons (.var (.tail _ (.head _))) .nil))) fun _ _ =>
-    .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there (.there .here)) (.var (.tail _ (.head _)))) fun _ _ =>
-    .if_ (.binop _ (.var (.tail _ (.head _))) (.const _))
-      (.mkTuple (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-        (.var (.head _)))
-        (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.const _)) .nil)))
-      (.jump (by simp) (.mkTuple (.cons (.const _) (.cons (.const _) .nil))))
+  unfold utf8CountRunesBody; hare_std_wf
 
 private theorem utf8ValidateBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -247,8 +130,7 @@ private theorem utf8ValidateBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hfC : ⟨([.slice .u8], Utf8CountRetTy), fC₁, fC₂⟩ ∈ Gf)
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8ValidateBody fC₁ s₁) (utf8ValidateBody fC₂ s₂) := by
-  unfold utf8ValidateBody Builders.call1
-  exact .let_ (.call hfC (.cons (.var hs) .nil)) fun _ _ => .projTuple .here (.var (.head _))
+  unfold utf8ValidateBody; hare_std_wf
 
 private theorem utf8EncodeLenBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -257,21 +139,7 @@ private theorem utf8EncodeLenBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hfS : ⟨([.rune], .size), fS₁, fS₂⟩ ∈ Gf)
     {s₁ : V₁ (.slice .rune)} {s₂ : V₂ (.slice .rune)} (hs : ⟨.slice .rune, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (utf8EncodeLenBody fS₁ s₁) (utf8EncodeLenBody fS₂ s₂) := by
-  unfold utf8EncodeLenBody Expr.forWhile Builders.call1
-  refine .let_ (.sliceLen (.var hs)) fun _ _ => ?_
-  refine .loop (.mkTuple (.cons (.const _) (.cons (.const _) .nil))) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple .here (.var (.head _))) (.var (.tail _ (.head _)))) ?_
-    (.jump (by simp) (.mkTuple (.cons (.const _) (.cons (.projTuple (.there .here)
-      (.var (.head _))) .nil))))
-  refine .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.sliceIndex (.var (.tail _ (.tail _ (.tail _ (.tail _ hs)))))
-      (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.call hfS (.cons (.var (.head _)) .nil)) fun _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.const _))
-      (.jump (by simp) (.mkTuple (.cons (.const _) (.cons (.const _) .nil))))
-      (.mkTuple (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.const _))
-        (.cons (.binop _ (.var (.tail _ (.tail _ (.head _)))) (.var (.head _))) .nil)))
+  unfold utf8EncodeLenBody; hare_std_wf
 
 private theorem utf8EncodeAllBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -286,26 +154,7 @@ private theorem utf8EncodeAllBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hd : ⟨.slice .u8, d₁, d₂⟩ ∈ Gv) (hs : ⟨.slice .rune, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (utf8EncodeAllBody fE₁ fW₁ d₁ s₁) (utf8EncodeAllBody fE₂ fW₂ d₂ s₂) := by
-  unfold utf8EncodeAllBody Expr.forWhile Builders.call1 Builders.call3 Builders.lnot Expr.mkTagged
-  refine .let_ (.call hfE (.cons (.var hs) .nil)) fun _ _ =>
-    .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .if_ (.unop _ (.var (.tail _ (.head _)))) (.cast _ (.const _))
-      (.if_ (.binop _ (.sliceLen (.var (.tail _ (.tail _ (.tail _ hd))))) (.var (.head _)))
-        (.cast _ (.const _)) ?_)
-  refine .let_ (.sliceLen (.var (.tail _ (.tail _ (.tail _ hs))))) fun _ _ =>
-    .loop (.mkTuple (.cons (.const _) (.cons (.const _) .nil))) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple .here (.var (.head _))) (.var (.tail _ (.head _)))) ?_
-    (.jump (by simp) (.cast _ (.projTuple (.there .here) (.var (.head _)))))
-  exact .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.sliceIndex (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-      hs)))))))) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.call hfW (.cons (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-      (.tail _ (.tail _ hd))))))))) (.cons (.var (.tail _ (.head _)))
-      (.cons (.var (.head _)) .nil)))) fun _ _ =>
-    .mkTuple (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.const _))
-      (.cons (.binop _ (.var (.tail _ (.tail _ (.head _)))) (.var (.head _))) .nil))
+  unfold utf8EncodeAllBody; hare_std_wf
 
 private theorem utf8DecodeAllBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
@@ -320,82 +169,30 @@ private theorem utf8DecodeAllBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     (hd : ⟨.slice .rune, d₁, d₂⟩ ∈ Gv) (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf
       (utf8DecodeAllBody fC₁ fS₁ d₁ s₁) (utf8DecodeAllBody fC₂ fS₂ d₂ s₂) := by
-  unfold utf8DecodeAllBody Expr.forWhile Builders.call1 Builders.call2 Builders.lnot
-    Expr.and_ Expr.seq Expr.mkTagged
-  refine .let_ (.call hfC (.cons (.var hs) .nil)) fun _ _ =>
-    .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .if_ (.unop _ (.var (.tail _ (.head _)))) (.cast _ (.const _))
-      (.if_ (.binop _ (.sliceLen (.var (.tail _ (.tail _ (.tail _ hd))))) (.var (.head _)))
-        (.cast _ (.const _)) ?_)
-  refine .let_ (.sliceLen (.var (.tail _ (.tail _ (.tail _ hs))))) fun _ _ =>
-    .let_ (.sliceLen (.var (.tail _ (.tail _ (.tail _ (.tail _ hd)))))) fun _ _ =>
-    .loop (.mkTuple (.cons (.const _) (.cons (.const _) .nil))) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.projTuple .here (.var (.head _))) (.var (.tail _ (.tail _ (.head _))))) ?_
-    (.jump (by simp) (.cast _ (.projTuple (.there .here) (.var (.head _)))))
-  exact .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.call hfS (.cons (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-      (.tail _ hs))))))))) (.cons (.var (.tail _ (.head _))) .nil))) fun _ _ =>
-    .let_ (.projTuple .here (.var (.head _))) fun _ _ =>
-    .let_ (.projTuple (.there .here) (.var (.tail _ (.head _)))) fun _ _ =>
-    .let_ (.projTuple (.there (.there .here)) (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-    .if_ (.if_ (.binop _ (.var (.tail _ (.tail _ (.head _)))) (.const _))
-        (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-          (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))))
-        (.const _))
-      (.let_ (.sliceStore (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-          (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ hd)))))))))))))
-        (.var (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-        (.var (.tail _ (.head _)))) fun _ _ =>
-       .mkTuple (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-         (.head _)))))))) (.var (.tail _ (.head _))))
-         (.cons (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
-           (.const _)) .nil)))
-      (.jump (by simp) (.cast _ (.const _)))
+  unfold utf8DecodeAllBody; hare_std_wf
 
 /-- Well-formedness of `utf8Mod`. -/
 public theorem utf8Mod_wf : utf8Mod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold utf8Mod
-  refine .letFn _ (fun _ _ => utf8ScalarLenBody_wf (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8WriteRuneBody_wf (.head _) (.tail _ (.head _))
-    (.tail _ (.tail _ (.head _)))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8StepBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8CountRunesBody_wf (.head _) (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8EncodeLenBody_wf (.tail _ (.tail _ (.tail _ (.head _))))
-    (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8SzBody_wf (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))
-    (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8RuneSzBody_wf (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8EncoderuneBody_wf
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-    (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8StepToTaggedExpr_wf
-    (.call (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))
-      (.cons (.var (.head _)) (.cons (.const _) .nil)))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8ValidateBody_wf
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))) (.head _)) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8StepToTaggedExpr_wf
-    (.call (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
-      (.cons (.var (.head _)) (.cons (.var (.tail _ (.head _))) .nil)))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8EncodeAllBody_wf
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-      (.head _))))))))))
-    (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => utf8DecodeAllBody_wf
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))))
-    (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _
-      (.head _))))))))))
-    (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .export_ ?_
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact .head _
-    | apply List.Mem.tail)
+  refine .letFn _ (fun _ _ => utf8ScalarLenBody_wf (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8WriteRuneBody_wf (.head _) (.tail _ (.head _))
+      (.tail _ (.tail _ (.head _)))) fun _ _ =>
+    .letFn _ (fun _ _ => utf8StepBody_wf (.head _) (.tail _ (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => utf8CountRunesBody_wf (by hare_mem) (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8EncodeLenBody_wf (by hare_mem) (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8SzBody_wf (by hare_mem) (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8RuneSzBody_wf (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8EncoderuneBody_wf (by hare_mem) (by hare_mem)
+      (.head _) (.tail _ (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => utf8StepToTaggedExpr_wf (by hare_std_wf)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8ValidateBody_wf (by hare_mem) (.head _)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8StepToTaggedExpr_wf (by hare_std_wf)) fun _ _ =>
+    .letFn _ (fun _ _ => utf8EncodeAllBody_wf (by hare_mem) (by hare_mem)
+      (.head _) (.tail _ (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => utf8DecodeAllBody_wf (by hare_mem) (by hare_mem)
+      (.head _) (.tail _ (.head _))) fun _ _ => ?_
+  hare_export_wf
 
 @[expose] public def utf8ScalarLenSpec : FnSpec [.rune] .size :=
   fun (r, ()) m Q _ =>
@@ -546,11 +343,6 @@ public theorem wp_sliceStoreRune_append {retTy : HareTy} {ρ : _} {s : SliceVal}
     · simp [hIdx]
   rwa [hSet] at hm'
 
-public theorem bv64_add_const_toNat (a : BitVec 64) {k : Nat} (ha : a.toNat + k < 2 ^ 64) :
-    (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
-  have hk : k < 2 ^ 64 := by omega
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk, Nat.mod_eq_of_lt ha]
-
 public theorem u8_setWidth32_eq (b : BitVec 8) :
     ((evalIntCast .u8 .u32 b) : BitVec 32) = (UInt8.ofBitVec b).toBitVec.setWidth 32 := rfl
 
@@ -690,23 +482,6 @@ public theorem utf8SzBody_wp {r : BitVec 32} {m : _root_.Mem 64}
         have hnz := utf8Width_nz hnRange.1 hnRange.2
         exact ⟨(fun ht => by dsimp [HareCmp.evalBits] at ht; rw [hnz] at ht; cases ht), fun _ => h⟩
       · cases hs
-
-public theorem wp_u8_in_range {retTy : HareTy} {ρ : _} (lo b hi : BitVec 8)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (decide (lo.toNat ≤ b.toNat ∧ b.toNat ≤ hi.toNat)) m) :
-    Expr.Wp ρ Q Qret A
-      (Expr.and_ (Builders.cmp .le (.const (t := .u8) lo) (.var (V := Val) b))
-        (Builders.cmp .le (.var (V := Val) b) (.const (t := .u8) hi))) m := by
-  dsimp only [Expr.Wp, Expr.and_, BinOp.wp, HareCmp.evalBits]
-  by_cases hlo : lo.toNat ≤ b.toNat
-  · have h1 : lo.ule b = true := by simp [BitVec.ule, hlo]
-    by_cases hhi : b.toNat ≤ hi.toNat
-    · have h2 : b.ule hi = true := by simp [BitVec.ule, hhi]
-      exact ⟨fun _ => by simpa [h2, hlo, hhi] using h, fun hf => by rw [h1] at hf; cases hf⟩
-    · have h2 : b.ule hi = false := by simp [BitVec.ule, hhi]
-      exact ⟨fun _ => by simpa [h2, hlo, hhi] using h, fun hf => by rw [h1] at hf; cases hf⟩
-  · have h1 : lo.ule b = false := by simp [BitVec.ule, hlo]
-    exact ⟨(fun ht => by rw [h1] at ht; cases ht), fun _ => by simpa [hlo] using h⟩
 
 private theorem wp_castRuneToU32 {retTy : HareTy} {ρ : _} (r : BitVec 32) (m : _root_.Mem 64)
     {Q : Post .u32} {Qret : Post retTy} {A : AbortPost} (h : Q r m) :
@@ -1289,17 +1064,6 @@ public theorem wp_sliceIndexRune_unfolded {s : SliceVal} {rs : List (BitVec 32)}
     else A .indexOob m :=
   wp_sliceIndexRune i hi hm (retTy := .size) (ρ := []) (Q := K) (Qret := fun _ _ => False)
     (A := A) h
-
-private theorem wp_cmpU8_constL {retTy : HareTy} {ρ : _} (op : HareCmp) (a b : BitVec 8)
-    (m : _root_.Mem 64) {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}
-    (h : Q (op.evalBits false a b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp op (.const (t := .u8) a) (.var (V := Val) b)) m := h
-
-private theorem wp_fst_ltSize {retTy t₂ : HareTy} {ρ : _}
-    (st : BitVec 64 × (Val t₂ × Unit)) (b : BitVec 64) (m : _root_.Mem 64)
-    {Q : Post .bool} {Qret : Post retTy} {A : AbortPost} (h : Q (st.1.ult b) m) :
-    Expr.Wp ρ Q Qret A (Builders.cmp .lt (.projTuple .here (.var (V := Val)
-      (t := .tuple [.size, t₂]) st)) (.var (V := Val) (t := .size) b)) m := h
 
 public theorem wp_isCont {retTy : HareTy} {ρ : _} (b : BitVec 8) {m : _root_.Mem 64}
     {Q : Post .bool} {Qret : Post retTy} {A : AbortPost}

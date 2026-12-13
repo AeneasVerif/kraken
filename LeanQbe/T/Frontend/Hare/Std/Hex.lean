@@ -665,8 +665,8 @@ private theorem hexEncodeBody_wp {dst src : SliceVal} {m : _root_.Mem 64}
       (dst, src, PUnit.unit) m Q A := by
   obtain ⟨dbs, sbs, R, hm, hpost⟩ := hspec
   have hPd := sliceBytes_props_of_sep hm
-  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m :=
-    LeanQbe.T.sep_cast hm (by ac_rfl)
+  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m := by
+    rwa [sep_swap2]
   have hPs := sliceBytes_props_of_sep hmSrc
   unfold Func.wpBody hexEncodeBody
   dsimp only [Expr.Wp, Expr.mkTagged, BinOp.wp, shrWp, IntTy.isSigned, Expr.forWhile, unwind]
@@ -716,8 +716,8 @@ private theorem hexEncodeBody_wp {dst src : SliceVal} {m : _root_.Mem 64}
     · intro hltBV
       have hi : i.toNat < sbs.length := decide_eq_true_eq.mp hltBV
       simp only [hi, ↓reduceIte]
-      have hmSrcCur : (sliceBytes src sbs ⋆ (sliceBytes dst dbsCur ⋆ R)) m' :=
-        LeanQbe.T.sep_cast hmCur (by ac_rfl)
+      have hmSrcCur : (sliceBytes src sbs ⋆ (sliceBytes dst dbsCur ⋆ R)) m' := by
+        rwa [sep_swap2]
       obtain ⟨ps, hps, hlds⟩ := loadHare_sliceBytes hi hmSrcCur
       refine ⟨ps, sbs[i.toNat].toBitVec, hps, hlds, ?_⟩
       dsimp only [Expr.Wp, BinOp.wp, shrWp, shlWp, IntTy.isSigned]
@@ -815,8 +815,8 @@ private theorem hexDecodeBody_wp {dst src : SliceVal} {m : _root_.Mem 64}
       (dst, src, PUnit.unit) m Q A := by
   obtain ⟨dbs, sbs, R, hm, hpost⟩ := hspec
   have hPd := sliceBytes_props_of_sep hm
-  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m :=
-    LeanQbe.T.sep_cast hm (by ac_rfl)
+  have hmSrc : (sliceBytes src sbs ⋆ (sliceBytes dst dbs ⋆ R)) m := by
+    rwa [sep_swap2]
   have hPs := sliceBytes_props_of_sep hmSrc
   unfold Func.wpBody hexDecodeBody
   dsimp only [Expr.Wp, Expr.mkTagged, CastOp.wp, BinOp.wp, HareCmp.evalBits]
@@ -994,38 +994,16 @@ private theorem hexNibbleCharExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {e₁ : Expr V₁ L₁ F₁ retTy .u8} {e₂ : Expr V₂ L₂ F₂ retTy .u8}
     (he : Expr.Wf Gv Gl Gf e₁ e₂) :
-    Expr.Wf Gv Gl Gf (hexNibbleCharExpr e₁) (hexNibbleCharExpr e₂) :=
-  .let_ he fun _ _ =>
-  .let_ (.binop _ (.binop _ (.binop _ (.var (.head _)) (.const _)) (.const _)) (.const _))
-    fun _ _ =>
-  .let_ (.binop _ (.binop _ (.const _) (.var (.head _))) (.const _)) fun _ _ =>
-  .binop _ (.binop _ (.binop _ (.var (.tail _ (.tail _ (.head _)))) (.const _)) (.const _))
-    (.var (.head _))
+    Expr.Wf Gv Gl Gf (hexNibbleCharExpr e₁) (hexNibbleCharExpr e₂) := by
+  unfold hexNibbleCharExpr; hare_std_wf
 
 private theorem hexDecodeNibblePackedExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
     {retTy : HareTy} {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {e₁ : Expr V₁ L₁ F₁ retTy .u8} {e₂ : Expr V₂ L₂ F₂ retTy .u8}
     (he : Expr.Wf Gv Gl Gf e₁ e₂) :
-    Expr.Wf Gv Gl Gf (hexDecodeNibblePackedExpr e₁) (hexDecodeNibblePackedExpr e₂) :=
-  .let_ (.cast _ he) fun _ _ =>
-  .let_ (.binop _ (.var (.head _)) (.const _)) fun _ _ =>
-  .let_ (.binop _ (.binop _ (.binop _ (.binop _ (.const _) (.var (.tail _ (.head _))))
-      (.binop _ (.var (.tail _ (.head _))) (.const _))) (.const _)) (.const _)) fun _ _ =>
-  .let_ (.binop _ (.binop _ (.binop _ (.binop _ (.const _) (.var (.tail _ (.head _))))
-      (.binop _ (.var (.tail _ (.head _))) (.const _))) (.const _)) (.const _)) fun _ _ =>
-  .let_ (.binop _ (.var (.tail _ (.head _))) (.var (.head _))) fun _ _ =>
-  .let_ (.binop _ (.const _) (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-  .let_ (.binop _ (.const _) (.var (.tail _ (.tail _ (.head _))))) fun _ _ =>
-  .let_ (.binop _
-      (.binop _ (.var (.tail _ (.head _)))
-        (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _))))))))
-          (.const _)))
-      (.binop _ (.var (.head _))
-        (.binop _ (.var (.tail _ (.tail _ (.tail _ (.tail _ (.tail _ (.head _)))))))
-          (.const _)))) fun _ _ =>
-  .binop _ (.binop _ (.var (.tail _ (.tail _ (.tail _ (.head _))))) (.const _))
-    (.binop _ (.var (.head _)) (.const _))
+    Expr.Wf Gv Gl Gf (hexDecodeNibblePackedExpr e₁) (hexDecodeNibblePackedExpr e₂) := by
+  unfold hexDecodeNibblePackedExpr; hare_std_wf
 
 private theorem hexEncodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -1034,36 +1012,29 @@ private theorem hexEncodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)}
     (hd : ⟨.slice .u8, d₁, d₂⟩ ∈ Gv) (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (hexEncodeBody d₁ s₁) (hexEncodeBody d₂ s₂) := by
-  unfold hexEncodeBody Expr.forWhile Expr.mkTagged Expr.seq
-  refine .if_ (.binop _ (.binop _ (.sliceLen (.var hd)) (.const _)) (.sliceLen (.var hs)))
-    (.cast _ (.const _)) ?_
-  refine Expr.Wf.loop (.const _) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.var (.head _)) (.sliceLen (.var (by hare_mem)))) ?_ ?_
-  · refine .let_ (.sliceIndex (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ =>
-      .let_ (.binop _ (.var (.head _)) (.const _)) fun _ _ =>
-      .let_ (.binop _ (.var (by hare_mem)) (.const _)) fun _ _ =>
-      .let_ (.sliceStore (.var (by hare_mem)) (.var (.head _))
-        (hexNibbleCharExpr_wf (.var (by hare_mem)))) fun _ _ =>
-      .let_ (.sliceStore (.var (by hare_mem))
-        (.binop _ (.var (by hare_mem)) (.const _))
-        (hexNibbleCharExpr_wf (.var (by hare_mem)))) fun _ _ =>
-      .jump (by simp) (.binop _ (.var (by hare_mem)) (.const _))
-  · exact .jump (by simp) (.cast _ (.binop _ (.sliceLen (.var (by hare_mem))) (.const _)))
+  unfold hexEncodeBody
+  dsimp only [Expr.forWhile, Expr.mkTagged, Expr.seq]
+  refine .if_ (by hare_std_wf) (.cast _ (.const _)) (.loop (.const _) fun _ _ _ _ _ _ =>
+    .if_ (by hare_std_wf) ?_ (by hare_std_wf))
+  refine .let_ (by hare_std_wf) fun _ _ => .let_ (by hare_std_wf) fun _ _ =>
+    .let_ (by hare_std_wf) fun _ _ =>
+    .let_ (.sliceStore (by hare_std_wf) (by hare_std_wf) (hexNibbleCharExpr_wf (by hare_std_wf)))
+      fun _ _ =>
+    .let_ (.sliceStore (by hare_std_wf) (by hare_std_wf) (hexNibbleCharExpr_wf (by hare_std_wf)))
+      fun _ _ => ?_
+  hare_std_wf
 
 private theorem hexValidateExpr_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {retTy : HareTy}
     {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂} {Gf : FnCtx F₁ F₂}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)} (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf (retTy := retTy) Gv Gl Gf (hexValidateExpr s₁) (hexValidateExpr s₂) := by
-  unfold hexValidateExpr Expr.forWhile
-  refine Expr.Wf.loop (.const _) fun _ _ _ _ _ _ =>
-    .if_ (.binop _ (.var (.head _)) (.sliceLen (.var (by hare_mem)))) ?_
-      (.jump (by simp) (.const _))
-  refine .let_ (.sliceIndex (.var (by hare_mem)) (.var (by hare_mem))) fun _ _ =>
-    .let_ (hexDecodeNibblePackedExpr_wf (.var (.head _))) fun _ _ =>
-    .if_ (.binop _ (.binop _ (.var (.head _)) (.const _)) (.const _))
-      (.jump (by simp) (.const _))
-      (.jump (by simp) (.binop _ (.var (by hare_mem)) (.const _)))
+  unfold hexValidateExpr
+  dsimp only [Expr.forWhile]
+  refine .loop (.const _) fun _ _ _ _ _ _ => .if_ (by hare_std_wf) ?_ (by hare_std_wf)
+  refine .let_ (by hare_std_wf) fun _ _ => .let_ (hexDecodeNibblePackedExpr_wf (by hare_std_wf))
+    fun _ _ => ?_
+  hare_std_wf
 
 private theorem hexDecodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type}
@@ -1072,57 +1043,35 @@ private theorem hexDecodeBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {s₁ : V₁ (.slice .u8)} {s₂ : V₂ (.slice .u8)}
     (hd : ⟨.slice .u8, d₁, d₂⟩ ∈ Gv) (hs : ⟨.slice .u8, s₁, s₂⟩ ∈ Gv) :
     Expr.Wf Gv Gl Gf (hexDecodeBody d₁ s₁) (hexDecodeBody d₂ s₂) := by
-  unfold hexDecodeBody Expr.forWhile Expr.mkTagged Expr.seq
-  refine .if_ (.binop _ (.binop _ (.sliceLen (.var hs)) (.const _)) (.const _))
-    (.cast _ (.const _))
+  unfold hexDecodeBody
+  dsimp only [Expr.forWhile, Expr.mkTagged, Expr.seq]
+  refine .if_ (by hare_std_wf) (.cast _ (.const _))
     (.if_ (.unop _ (hexValidateExpr_wf hs)) (.cast _ (.const _)) ?_)
-  refine .let_ (.binop _ (.sliceLen (.var hs)) (.const _)) fun _ _ =>
-    .if_ (.binop _ (.sliceLen (.var (by hare_mem))) (.var (.head _)))
-      (.cast _ (.const _)) ?_
-  refine Expr.Wf.loop (.const _) fun _ _ _ _ _ _ => ?_
-  refine .if_ (.binop _ (.var (.head _)) (.var (by hare_mem))) ?_
-    (.jump (by simp) (.cast _ (.var (by hare_mem))))
-  refine .let_ (.binop _ (.var (.head _)) (.const _)) fun _ _ =>
-    .let_ (.sliceIndex (.var (by hare_mem)) (.var (.head _))) fun _ _ =>
-    .let_ (hexDecodeNibblePackedExpr_wf (.var (.head _))) fun _ _ =>
-    .let_ (.sliceIndex (.var (by hare_mem))
-      (.binop _ (.var (by hare_mem)) (.const _))) fun _ _ =>
-    .let_ (hexDecodeNibblePackedExpr_wf (.var (.head _))) fun _ _ =>
-    .let_ (.cast _ (.binop _ (.var (by hare_mem)) (.const _))) fun _ _ =>
-    .let_ (.cast _ (.binop _ (.var (by hare_mem)) (.const _))) fun _ _ =>
-    .let_ (.binop _ (.binop _ (.var (by hare_mem)) (.const _)) (.var (.head _)))
-      fun _ _ =>
-    .let_ (.sliceStore (.var (by hare_mem)) (.var (by hare_mem)) (.var (.head _))) fun _ _ =>
-    .jump (by simp) (.binop _ (.var (by hare_mem)) (.const _))
+  refine .let_ (by hare_std_wf) fun _ _ => .if_ (by hare_std_wf) (.cast _ (.const _))
+    (.loop (.const _) fun _ _ _ _ _ _ => .if_ (by hare_std_wf) ?_ (by hare_std_wf))
+  refine .let_ (by hare_std_wf) fun _ _ => .let_ (by hare_std_wf) fun _ _ =>
+    .let_ (hexDecodeNibblePackedExpr_wf (by hare_std_wf)) fun _ _ =>
+    .let_ (by hare_std_wf) fun _ _ =>
+    .let_ (hexDecodeNibblePackedExpr_wf (by hare_std_wf)) fun _ _ => ?_
+  hare_std_wf
 
 /-- Well-formedness of `hexMod`. -/
 theorem hexMod_wf : hexMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold hexMod
-  refine .letFn _ (fun _ _ => by unfold hexEncodedLenBody; hare_wf) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => hexEncodeBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .letFn _ (fun _ _ => hexDecodeBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
-  refine .export_ ?_
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact .head _
-    | apply List.Mem.tail)
+  refine .letFn _ (fun _ _ => by unfold hexEncodedLenBody; hare_wf) fun _ _ =>
+    .letFn _ (fun _ _ => hexEncodeBody_wf (.head _) (.tail _ (.head _))) fun _ _ =>
+    .letFn _ (fun _ _ => hexDecodeBody_wf (.head _) (.tail _ (.head _))) fun _ _ => ?_
+  hare_export_wf
 
 /-- Total abort-free WP correctness of `hexMod` (`<= std3`). -/
 theorem hexMod_wp : hexMod.Wp hexSpecs := by
   unfold ClosedModule.Wp hexMod
   dsimp only [Module.Wp]
-  refine ⟨hexEncodedLenSpec, fun ⟨n, ()⟩ m Q A h => ?_, ?_⟩
-  · unfold Func.wpBody hexEncodedLenBody
-    dsimp only [Expr.Wp, BinOp.wp]
-    exact h
-  refine ⟨hexEncodeSpec, fun ⟨dst, src, ()⟩ m Q A h => hexEncodeBody_wp h, ?_⟩
-  refine ⟨hexDecodeSpec, fun ⟨dst, src, ()⟩ m Q A h => hexDecodeBody_wp h, ?_⟩
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact (fun _ _ _ _ h => h))
+  exact ⟨hexEncodedLenSpec, (fun ⟨_, ()⟩ _ _ _ h => h),
+    hexEncodeSpec, (fun ⟨_, _, ()⟩ _ _ _ h => hexEncodeBody_wp h),
+    hexDecodeSpec, (fun ⟨_, _, ()⟩ _ _ _ h => hexDecodeBody_wp h),
+    trel_fnSpec_refl _⟩
 
 /-- End-to-end compiler correctness for `hexMod` via `ClosedModule.toT_ok` (`<= std3`). -/
 theorem hexMod_toT_ok :

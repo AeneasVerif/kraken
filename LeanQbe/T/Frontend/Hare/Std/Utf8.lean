@@ -554,11 +554,6 @@ private theorem utf8NextBody_wp {src : SliceVal} {pos : BitVec 64} {m : _root_.M
           ⟨sbs, R, hm, by simpa [hst] using h'⟩ fun _ _ h => h) (Or.inr (Or.inr rfl)) ?_
       simpa using hQ
 
-private theorem wp_u64_add_exact (a b : BitVec 64) (m : _root_.Mem 64) {retTy : HareTy} {ρ : _}
-    {Q : Post .size} {Qret : Post retTy} {A : AbortPost} (h : Q (a + b) m) :
-    Expr.Wp ρ Q Qret A
-      (Builders.add (.var (V := Val) (t := .size) a) (.var (V := Val) (t := .size) b)) m := h
-
 private theorem list_drop_ne_nil_of_lt {α : Type _} {l : List α} {n : Nat}
     (h : n < l.length) : l.drop n ≠ [] := by
   intro hnil
@@ -1255,23 +1250,20 @@ private theorem utf8DecodeAllBody_wp {dst src : SliceVal} {m : _root_.Mem 64}
 public theorem utf8Mod_wp : utf8Mod.Wp utf8Specs := by
   unfold ClosedModule.Wp utf8Mod
   dsimp only [Module.Wp]
-  refine ⟨utf8ScalarLenSpec, fun ⟨r, ()⟩ m Q A h => utf8ScalarLenBody_wp r m h, ?_⟩
-  refine ⟨utf8WriteRuneSpec, fun ⟨dst, pos, r, ()⟩ m Q A h => wp_utf8WriteRuneBody_aux h, ?_⟩
-  refine ⟨utf8StepRawSpec, fun ⟨src, pos, ()⟩ m Q A h => utf8StepBody_wp h, ?_⟩
-  refine ⟨utf8CountRunesSpec, fun ⟨src, ()⟩ m Q A h => utf8CountRunesBody_wp h, ?_⟩
-  refine ⟨utf8EncodeLenSpec, fun ⟨src, ()⟩ m Q A h => utf8EncodeLenBody_wp h, ?_⟩
-  refine ⟨utf8SzSpec, fun ⟨r, ()⟩ m Q A h => utf8SzBody_wp h, ?_⟩
-  refine ⟨utf8RuneSzSpec, fun ⟨b, ()⟩ m Q A h => utf8RuneSzBody_wp h, ?_⟩
-  refine ⟨utf8EncoderuneSpec, fun ⟨dst, r, ()⟩ m Q A h => utf8EncoderuneBody_wp h, ?_⟩
-  refine ⟨utf8DecodeOneSpec, fun ⟨src, ()⟩ m Q A h => utf8DecodeOneBody_wp h, ?_⟩
-  refine ⟨utf8ValidateSpec, fun ⟨src, ()⟩ m Q A h => utf8ValidateBody_wp h, ?_⟩
-  refine ⟨utf8NextSpec, fun ⟨src, pos, ()⟩ m Q A h => utf8NextBody_wp h, ?_⟩
-  refine ⟨utf8EncodeAllSpec, fun ⟨dst, src, ()⟩ m Q A h => utf8EncodeAllBody_wp h, ?_⟩
-  refine ⟨utf8DecodeAllSpec, fun ⟨dst, src, ()⟩ m Q A h => utf8DecodeAllBody_wp h, ?_⟩
-  repeat (first
-    | exact LeanQbe.T.Frontend.Hare.TRel.nil_wf
-    | apply LeanQbe.T.Frontend.Hare.TRel.cons_wf
-    | exact (fun _ _ _ _ h => h))
+  exact ⟨utf8ScalarLenSpec, fun ⟨r, ()⟩ m _ _ h => utf8ScalarLenBody_wp r m h,
+    utf8WriteRuneSpec, fun ⟨_, _, _, ()⟩ _ _ _ h => wp_utf8WriteRuneBody_aux h,
+    utf8StepRawSpec, fun ⟨_, _, ()⟩ _ _ _ h => utf8StepBody_wp h,
+    utf8CountRunesSpec, fun ⟨_, ()⟩ _ _ _ h => utf8CountRunesBody_wp h,
+    utf8EncodeLenSpec, fun ⟨_, ()⟩ _ _ _ h => utf8EncodeLenBody_wp h,
+    utf8SzSpec, fun ⟨_, ()⟩ _ _ _ h => utf8SzBody_wp h,
+    utf8RuneSzSpec, fun ⟨_, ()⟩ _ _ _ h => utf8RuneSzBody_wp h,
+    utf8EncoderuneSpec, fun ⟨_, _, ()⟩ _ _ _ h => utf8EncoderuneBody_wp h,
+    utf8DecodeOneSpec, fun ⟨_, ()⟩ _ _ _ h => utf8DecodeOneBody_wp h,
+    utf8ValidateSpec, fun ⟨_, ()⟩ _ _ _ h => utf8ValidateBody_wp h,
+    utf8NextSpec, fun ⟨_, _, ()⟩ _ _ _ h => utf8NextBody_wp h,
+    utf8EncodeAllSpec, fun ⟨_, _, ()⟩ _ _ _ h => utf8EncodeAllBody_wp h,
+    utf8DecodeAllSpec, fun ⟨_, _, ()⟩ _ _ _ h => utf8DecodeAllBody_wp h,
+    trel_fnSpec_refl _⟩
 
 /-- End-to-end compiler correctness for `utf8Mod` via `ClosedModule.toT_ok` (`<= std3`). -/
 public theorem utf8Mod_toT_ok :

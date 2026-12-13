@@ -21,8 +21,8 @@ set_option genSizeOf false
 
 namespace LeanQbe.T.Frontend.Hare.Std.Pem
 
-open LeanQbe.T.Frontend.Hare.Std (b64EncodeChar b64DecodeChar b64EncodeBytes b64DecodeBytes
-  b64DecodeBytes_encodeBytes b64EncodeBytes_of_decodeBytes)
+open LeanQbe.T.Frontend.Hare.Std (forall_fin256 b64EncodeChar b64DecodeChar b64EncodeBytes
+  b64DecodeBytes b64DecodeBytes_encodeBytes b64EncodeBytes_of_decodeBytes)
 open LeanQbe.T.Frontend.Hare.Std.Bytes (subBytes subBytes_length isAsciiWs u8_beq_bv u8_ule_bv)
 
 /-! ## 1. Public Framing Types & Constant Markers -/
@@ -146,10 +146,6 @@ def b64ValSpec (b : UInt8) : UInt8 :=
   else if b == 0x3D then 64
   else if isAsciiWs b then 65
   else 255
-
-/-- RFC 4648 standard Base64 sextet-to-ASCII encoder (`s < 64`). -/
-private noncomputable def b64EncChar (s : UInt8) : UInt8 :=
-  b64EncodeChar false s.toNat
 
 /-- Pure RFC 4648 standard Base64 encoder (reusing `Base64.Spec.b64EncodeBytes`). -/
 noncomputable def b64EncodeSpec : List UInt8 → List UInt8 :=
@@ -287,10 +283,6 @@ public theorem findEolSpec_of_lt {bs : List UInt8} {off : Nat} (hlt : off < bs.l
   dsimp only [findEolSpec.go]
   simp only [hlt, ↓reduceDIte]
 
-public theorem pemScanEndSpec_zero (bs : List UInt8) (lo ll bo pos : Nat) :
-    pemScanEndSpec bs lo ll bo 0 pos = .invalid := by
-  dsimp only [pemScanEndSpec]
-
 public theorem pemScanEndSpec_succ (bs : List UInt8) (lo ll bo fuel pos : Nat) :
     pemScanEndSpec bs lo ll bo (fuel + 1) pos =
       if pos ≥ bs.length then .invalid
@@ -305,10 +297,6 @@ public theorem pemScanEndSpec_succ (bs : List UInt8) (lo ll bo fuel pos : Nat) :
           else .invalid
         else pemScanEndSpec bs lo ll bo fuel nextPos := by
   dsimp only [pemScanEndSpec]
-
-public theorem pemScanBeginSpec_zero (bs : List UInt8) (pos : Nat) :
-    pemScanBeginSpec bs 0 pos = .done := by
-  dsimp only [pemScanBeginSpec]
 
 public theorem pemScanBeginSpec_succ (bs : List UInt8) (fuel pos : Nat) :
     pemScanBeginSpec bs (fuel + 1) pos =
@@ -450,76 +438,14 @@ private theorem b64ValSpec_eq_decodeChar (b : UInt8) :
     (b64ValSpec b < 64 → b64DecodeChar false b = some (b64ValSpec b)) ∧
     (∀ v, b64DecodeChar false b = some v → b64ValSpec b = v ∧ v < 64) ∧
     (b64ValSpec b = 64 ↔ b = 61) := by
-  have hlt64 : ∀ n : Nat, n < 64 → UInt8.ofNat n < (64 : UInt8) := fun n hn =>
-    UInt8.lt_iff_toNat_lt.mpr (by rw [UInt8.toNat_ofNat', Nat.mod_eq_of_lt (by omega)]; exact hn)
-  unfold b64ValSpec b64DecodeChar
-  by_cases hU : 65 ≤ b.toNat ∧ b.toNat ≤ 90
-  · have hU' : (0x41 ≤ b && b ≤ 0x5A) = true := by simp [UInt8.le_iff_toNat_le, hU]
-    have h65 : (0x41 : UInt8) ≤ b := UInt8.le_iff_toNat_le.mpr hU.1
-    have heq : b - 0x41 = UInt8.ofNat (b.toNat - 65) := UInt8.toNat.inj (by
-      rw [UInt8.toNat_sub_of_le b 0x41 h65, UInt8.toNat_ofNat']; change b.toNat - 65 = _; omega)
-    simp only [hU', ↓reduceIte, hU, and_self, heq]
-    refine ⟨fun _ => trivial, fun v hv => ?_,
-      ⟨fun h => by
-        have hn := congrArg UInt8.toNat h
-        rw [UInt8.toNat_ofNat'] at hn; change (b.toNat - 65) % 256 = 64 at hn; omega,
-       fun h => by subst h; simp at hU⟩⟩
-    · simp only [Option.some.injEq] at hv
-      subst hv
-      exact ⟨rfl, hlt64 _ (by omega)⟩
-  · have hU' : (0x41 ≤ b && b ≤ 0x5A) = false := by simp [UInt8.le_iff_toNat_le]; omega
-    by_cases hL : 97 ≤ b.toNat ∧ b.toNat ≤ 122
-    · have hL' : (0x61 ≤ b && b ≤ 0x7A) = true := by simp [UInt8.le_iff_toNat_le, hL]
-      have h97 : (0x61 : UInt8) ≤ b := UInt8.le_iff_toNat_le.mpr hL.1
-      have heq : b - 0x61 + 26 = UInt8.ofNat (b.toNat - 71) := UInt8.toNat.inj (by
-        rw [UInt8.toNat_add, UInt8.toNat_sub_of_le b 0x61 h97, UInt8.toNat_ofNat']
-        change (b.toNat - 97 + 26) % 2 ^ 8 = _; omega)
-      simp only [hU', hL', Bool.false_eq_true, ↓reduceIte, hU, hL, and_self, heq]
-      refine ⟨fun _ => trivial, fun v hv => ?_,
-        ⟨fun h => by
-          have hn := congrArg UInt8.toNat h
-          rw [UInt8.toNat_ofNat'] at hn; change (b.toNat - 71) % 256 = 64 at hn; omega,
-         fun h => by subst h; simp at hL⟩⟩
-      · simp only [Option.some.injEq] at hv
-        subst hv
-        exact ⟨rfl, hlt64 _ (by omega)⟩
-    · have hL' : (0x61 ≤ b && b ≤ 0x7A) = false := by simp [UInt8.le_iff_toNat_le]; omega
-      by_cases hD : 48 ≤ b.toNat ∧ b.toNat ≤ 57
-      · have hD' : (0x30 ≤ b && b ≤ 0x39) = true := by simp [UInt8.le_iff_toNat_le, hD]
-        have h48 : (0x30 : UInt8) ≤ b := UInt8.le_iff_toNat_le.mpr hD.1
-        have heq : b - 0x30 + 52 = UInt8.ofNat (b.toNat + 4) := UInt8.toNat.inj (by
-          rw [UInt8.toNat_add, UInt8.toNat_sub_of_le b 0x30 h48, UInt8.toNat_ofNat']
-          change (b.toNat - 48 + 52) % 2 ^ 8 = _; omega)
-        simp only [hU', hL', hD', Bool.false_eq_true, ↓reduceIte, hU, hL, hD, and_self, heq]
-        refine ⟨fun _ => trivial, fun v hv => ?_,
-          ⟨fun h => by
-            have hn := congrArg UInt8.toNat h
-            rw [UInt8.toNat_ofNat'] at hn; change (b.toNat + 4) % 256 = 64 at hn; omega,
-           fun h => by subst h; simp at hD⟩⟩
-        · simp only [Option.some.injEq] at hv
-          subst hv
-          exact ⟨rfl, hlt64 _ (by omega)⟩
-      · have hD' : (0x30 ≤ b && b ≤ 0x39) = false := by simp [UInt8.le_iff_toNat_le]; omega
-        simp only [hU', hL', hD', Bool.false_eq_true, ↓reduceIte, hU, hL, hD]
-        by_cases h43 : b = 43
-        · subst h43
-          exact ⟨fun _ => rfl, fun v hv => by cases hv; decide, ⟨by decide, by decide⟩⟩
-        · by_cases h47 : b = 47
-          · subst h47
-            exact ⟨fun _ => rfl, fun v hv => by cases hv; decide, ⟨by decide, by decide⟩⟩
-          · by_cases h61 : b = 61
-            · subst h61
-              exact ⟨fun h => absurd h (by decide), (fun _ hv => by cases hv),
-                ⟨fun _ => rfl, fun _ => rfl⟩⟩
-            · have hb43 : (b == 0x2B) = false := beq_false_of_ne h43
-              have hb47 : (b == 0x2F) = false := beq_false_of_ne h47
-              have hb61 : (b == 0x3D) = false := beq_false_of_ne h61
-              simp only [hb43, hb47, hb61, Bool.false_eq_true, ↓reduceIte]
-              split
-              · exact ⟨fun h => absurd h (by decide), (fun _ hv => by cases hv),
-                  ⟨fun h => absurd h (by decide), fun h => absurd h h61⟩⟩
-              · exact ⟨fun h => absurd h (by decide), (fun _ hv => by cases hv),
-                  ⟨fun h => absurd h (by decide), fun h => absurd h h61⟩⟩
+  have h256 : ∀ i : Fin 256,
+      let x := UInt8.ofNat i.1
+      (b64ValSpec x < 64 → b64DecodeChar false x = some (b64ValSpec x)) ∧
+      (∀ v, b64DecodeChar false x = some v → b64ValSpec x = v ∧ v < 64) ∧
+      (b64ValSpec x = 64 ↔ x = 61) :=
+    forall_fin256 _ (by decide)
+  have hb : UInt8.ofNat b.toNat = b := UInt8.ofNat_toNat
+  simpa only [hb] using h256 ⟨b.toNat, b.toNat_lt⟩
 
 public theorem pemB64DecodeSpec_eq (bs : List UInt8) :
     pemB64DecodeSpec bs = b64DecodeClean (bs.filter fun b => !isAsciiWs b) := by

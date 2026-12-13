@@ -29,6 +29,7 @@ namespace LeanQbe.T.Frontend.Hare.Std.Hash
 open LeanQbe.T (Member Tup TRel ModuleOk)
 open LeanQbe.T.Frontend.Hare
 open LeanQbe.T.Frontend.Hare.Builders
+open LeanQbe.T.Frontend.Hare.Std
 open LeanQbe.T.Frontend.Hare.Std.Bytes
 open scoped LeanQbe.T.Frontend.Hare.Notation
 
@@ -470,15 +471,8 @@ def packLe64SpecFn : FnSpec [.slice .u8, .size, .size] .u64 :=
       off.toNat + cnt.toNat ≤ bs.length ∧
       Q (packLe64Spec bs off.toNat cnt.toNat) m
 
-def rotl64SpecFn : FnSpec [.u64, .u64] .u64 :=
-  fun (x, k, ()) m Q _ =>
-    0 < k.toNat ∧ k.toNat < 64 ∧ Q (rotl64 x k.toNat) m
-
 def sipValToTuple (st : SipState) : ValTuple [.u64, .u64, .u64, .u64] :=
   (st.1, st.2.1, st.2.2.1, st.2.2.2, ())
-
-def sipRoundSpecFn : FnSpec [.u64, .u64, .u64, .u64] SipStateTy :=
-  fun (v0, v1, v2, v3, ()) m Q _ => Q (sipValToTuple (sipRoundSpec (v0, v1, v2, v3))) m
 
 def sipAbsorb2SpecFn : FnSpec [.u64, .u64, .u64, .u64, .u64] SipStateTy :=
   fun (v0, v1, v2, v3, w, ()) m Q _ => Q (sipValToTuple (sipAbsorb2 (v0, v1, v2, v3) w)) m
@@ -508,6 +502,13 @@ private def crc32ByteSpecFn : FnSpec [.u32, .u8] .u32 :=
 private def crc64ByteSpecFn : FnSpec [.u64, .u8] .u64 :=
   fun (crc, b, ()) m Q _ => Q (crc64IsoStep crc (UInt8.ofBitVec b)) m
 
+private def rotl64SpecFn : FnSpec [.u64, .u64] .u64 :=
+  fun (x, k, ()) m Q _ =>
+    0 < k.toNat ∧ k.toNat < 64 ∧ Q (rotl64 x k.toNat) m
+
+private def sipRoundSpecFn : FnSpec [.u64, .u64, .u64, .u64] SipStateTy :=
+  fun (v0, v1, v2, v3, ()) m Q _ => Q (sipValToTuple (sipRoundSpec (v0, v1, v2, v3))) m
+
 private theorem foldl_take_succ {α : Type} (step : α → UInt8 → α) (init : α)
     (bs : List UInt8) (i : Nat) (hi : i < bs.length) :
     (bs.take (i + 1)).foldl step init = step ((bs.take i).foldl step init) bs[i] := by
@@ -532,7 +533,7 @@ private theorem rotl64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂
     {Gf : FnCtx F₁ F₂} (xs₁ : Tup V₁ [.u64, .u64]) (xs₂ : Tup V₂ [.u64, .u64]) :
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (rotl64Body xs₁) (rotl64Body xs₂) := by
   rcases xs₁ with ⟨x₁, k₁, ⟨⟩⟩; rcases xs₂ with ⟨x₂, k₂, ⟨⟩⟩
-  unfold rotl64Body; hare_wf
+  unfold rotl64Body; hare_std_wf
 
 private theorem fnvHashBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
     {Gf : FnCtx F₁ F₂} (it : IntTy) (init prime : BitVec it.width)
@@ -540,35 +541,22 @@ private theorem fnvHashBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F�
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (fnvHashBody it init prime xs₁) (fnvHashBody it init prime xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold fnvHashBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem))) (fun _ _ =>
-    Expr.Wf.loop (Expr.Wf.mkTuple (.cons (.const _) (.cons (.const _) .nil)))
-      (fun _ _ _ _ _ _ =>
-        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-              (Expr.Wf.let_ (Expr.Wf.cast _ (Expr.Wf.sliceIndex (.var (by hare_mem))
-                  (.var (by hare_mem))))
-                (fun _ _ =>
-                  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.binop _ (.var (by hare_mem))
-                      (.var (by hare_mem))) (.const _))
-                    (fun _ _ =>
-                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem)) (.const _))
-                        (.cons (.var (by hare_mem)) .nil)))))
-              (Expr.Wf.jump (by hare_mem) (.var (by hare_mem)))))))
+  unfold fnvHashBody; hare_std_wf
 
 private theorem adler32Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type} {F₁ F₂ : List HareTy → HareTy → Type}
     {Gf : FnCtx F₁ F₂} (xs₁ : Tup V₁ [.slice .u8]) (xs₂ : Tup V₂ [.slice .u8]) :
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (adler32Body xs₁) (adler32Body xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold adler32Body; hare_wf
+  unfold adler32Body; hare_std_wf
 
-private theorem crc32ByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
+private theorem crcByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
-    (xs₁ : Tup V₁ [.u32, .u8]) (xs₂ : Tup V₂ [.u32, .u8]) :
-    Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (crc32ByteBody xs₁) (crc32ByteBody xs₂) := by
+    (it : IntTy) (poly : BitVec it.width)
+    (xs₁ : Tup V₁ [.int it, .u8]) (xs₂ : Tup V₂ [.int it, .u8]) :
+    Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
+      (crcByteBody it poly xs₁) (crcByteBody it poly xs₂) := by
   rcases xs₁ with ⟨c₁, b₁, ⟨⟩⟩; rcases xs₂ with ⟨c₂, b₂, ⟨⟩⟩
-  unfold crc32ByteBody crcByteBody; hare_wf
+  unfold crcByteBody; hare_std_wf
 
 private theorem crcHashBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -579,37 +567,14 @@ private theorem crcHashBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (crcHashBody it init f₁ xs₁) (crcHashBody it init f₂ xs₂) := by
   rcases xs₁ with ⟨s₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, ⟨⟩⟩
-  unfold crcHashBody
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem))) (fun _ _ =>
-    Expr.Wf.loop (Expr.Wf.mkTuple (.cons (.const _) (.cons (.const _) .nil)))
-      (fun _ _ _ _ _ _ =>
-        Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-            Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-              (Expr.Wf.let_ (Expr.Wf.sliceIndex (.var (by hare_mem))
-                  (.var (by hare_mem)))
-                (fun _ _ =>
-                  Expr.Wf.let_ (Expr.Wf.call hf
-                      (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil)))
-                    (fun _ _ =>
-                      Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem)) (.const _))
-                        (.cons (.var (by hare_mem)) .nil)))))
-              (Expr.Wf.jump (by hare_mem)
-                (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)))))))
-
-private theorem crc64ByteBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
-    {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
-    (xs₁ : Tup V₁ [.u64, .u8]) (xs₂ : Tup V₂ [.u64, .u8]) :
-    Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (crc64ByteBody xs₁) (crc64ByteBody xs₂) := by
-  rcases xs₁ with ⟨c₁, b₁, ⟨⟩⟩; rcases xs₂ with ⟨c₂, b₂, ⟨⟩⟩
-  unfold crc64ByteBody crcByteBody; hare_wf
+  unfold crcHashBody; hare_std_wf
 
 private theorem packLe64Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
     (xs₁ : Tup V₁ [.slice .u8, .size, .size]) (xs₂ : Tup V₂ [.slice .u8, .size, .size]) :
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf (packLe64Body xs₁) (packLe64Body xs₂) := by
   rcases xs₁ with ⟨s₁, o₁, c₁, ⟨⟩⟩; rcases xs₂ with ⟨s₂, o₂, c₂, ⟨⟩⟩
-  unfold packLe64Body; hare_wf
+  unfold packLe64Body; hare_std_wf
 
 private theorem sipRoundBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -619,30 +584,7 @@ private theorem sipRoundBody_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (sipRoundBody fr₁ xs₁) (sipRoundBody fr₂ xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, c₁, d₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, c₂, d₂, ⟨⟩⟩
-  unfold sipRoundBody
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))
-    (fun _ _ =>
-  Expr.Wf.mkTuple (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-    (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil))))))))))))))))))
+  unfold sipRoundBody; hare_std_wf
 
 private theorem sipAbsorb2Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -654,22 +596,7 @@ private theorem sipAbsorb2Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (sipAbsorb2Body f₁ xs₁) (sipAbsorb2Body f₂ xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, c₁, d₁, w₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, c₂, d₂, w₂, ⟨⟩⟩
-  unfold sipAbsorb2Body
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hf (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-    (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil))))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hf
-    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem))) .nil))))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem)))
-    (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.mkTuple (.cons (.var (by hare_mem))
-    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem))) .nil))))))))
+  unfold sipAbsorb2Body; hare_std_wf
 
 private theorem sipFinalize4Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -680,33 +607,7 @@ private theorem sipFinalize4Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (sipFinalize4Body fr₁ xs₁) (sipFinalize4Body fr₂ xs₂) := by
   rcases xs₁ with ⟨a₁, b₁, c₁, d₁, ⟨⟩⟩; rcases xs₂ with ⟨a₂, b₂, c₂, d₂, ⟨⟩⟩
-  unfold sipFinalize4Body
-  have callRnd : ∀ {Gv : VarCtx V₁ V₂} {Gl : LblCtx L₁ L₂}
-      {r₁ : V₁ SipStateTy} {r₂ : V₂ SipStateTy},
-      ⟨SipStateTy, r₁, r₂⟩ ∈ Gv →
-      Expr.Wf (retTy := .u64) Gv Gl Gf
-        (.call fr₁ (.cons (.projTuple .here (.var r₁))
-          (.cons (.projTuple (.there .here) (.var r₁))
-            (.cons (.projTuple (.there (.there .here)) (.var r₁))
-              (.cons (.projTuple (.there (.there (.there .here))) (.var r₁)) .nil)))))
-        (.call fr₂ (.cons (.projTuple .here (.var r₂))
-          (.cons (.projTuple (.there .here) (.var r₂))
-            (.cons (.projTuple (.there (.there .here)) (.var r₂))
-              (.cons (.projTuple (.there (.there (.there .here))) (.var r₂)) .nil))))) :=
-    fun hr => Expr.Wf.call hfr (.cons (Expr.Wf.projTuple _ (.var hr))
-      (.cons (Expr.Wf.projTuple _ (.var hr))
-        (.cons (Expr.Wf.projTuple _ (.var hr)) (.cons (Expr.Wf.projTuple _ (.var hr)) .nil))))
-  refine Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfr (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-    (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil))))) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by hare_mem)) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by hare_mem)) (fun _ _ =>
-  Expr.Wf.let_ (callRnd (by hare_mem)) (fun _ _ =>
-  Expr.Wf.binop _
-    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (Expr.Wf.projTuple _ (.var (by hare_mem))))
-    (Expr.Wf.binop _ (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (Expr.Wf.projTuple _ (.var (by hare_mem)))))))))
+  unfold sipFinalize4Body; hare_std_wf
 
 private theorem siphash24Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     {F₁ F₂ : List HareTy → HareTy → Type} {Gf : FnCtx F₁ F₂}
@@ -721,82 +622,25 @@ private theorem siphash24Body_wf {V₁ V₂ L₁ L₂ : HareTy → Type}
     Expr.Wf (Tup.zip xs₁ xs₂) ([] : LblCtx L₁ L₂) Gf
       (siphash24Body fp₁ fa₁ ff₁ xs₁) (siphash24Body fp₂ fa₂ ff₂ xs₂) := by
   rcases xs₁ with ⟨k0₁, k1₁, s₁, ⟨⟩⟩; rcases xs₂ with ⟨k0₂, k1₂, s₂, ⟨⟩⟩
-  unfold siphash24Body
-  refine Expr.Wf.let_ (Expr.Wf.sliceLen (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem))
-    (Expr.Wf.binop _ (.var (by hare_mem)) (.const _))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.loop
-    (Expr.Wf.mkTuple (.cons (.const _) (.cons (.var (by hare_mem))
-      (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-        (.cons (.var (by hare_mem)) .nil))))))
-    (fun _ _ _ _ _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-      Expr.Wf.let_ (Expr.Wf.projTuple _ (.var (by hare_mem))) (fun _ _ =>
-      Expr.Wf.if_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem)))
-        (Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by hare_mem))
-            (.cons (.var (by hare_mem)) (.cons (.const _) .nil)))) (fun _ _ =>
-          Expr.Wf.let_ (Expr.Wf.call hfa (.cons (.var (by hare_mem))
-            (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-              (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil))))))
-            (fun _ _ =>
-              Expr.Wf.mkTuple (.cons (Expr.Wf.binop _ (.var (by hare_mem)) (.const _))
-                (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-                  (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-                    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-                      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem))) .nil))))))))
-        (Expr.Wf.jump (by hare_mem)
-          (Expr.Wf.mkTuple (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem))
-            (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil)))))))))))))
-  (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfp (.cons (.var (by hare_mem))
-    (.cons (.var (by hare_mem)) (.cons (.var (by hare_mem)) .nil)))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.cast _ (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (Expr.Wf.binop _ (.var (by hare_mem)) (.const _)) (.const _))
-    (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.binop _ (.var (by hare_mem)) (.var (by hare_mem))) (fun _ _ =>
-  Expr.Wf.let_ (Expr.Wf.call hfa
-    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-            (.cons (.var (by hare_mem)) .nil)))))) (fun _ _ =>
-  Expr.Wf.call hff
-    (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-      (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-        (.cons (Expr.Wf.projTuple _ (.var (by hare_mem)))
-          (.cons (Expr.Wf.projTuple _ (.var (by hare_mem))) .nil)))))))))))))))))
+  unfold siphash24Body; hare_std_wf
 
 public theorem hashMod_wf : hashMod.Wf := by
   intro V₁ V₂ L₁ L₂ F₁ F₂
   unfold hashMod
-  refine Module.Wf.letFn _ (fnvHashBody_wf .u32 0x811c9dc5#32 0x01000193#32) fun _ _ => ?_
-  refine Module.Wf.letFn _ (fnvHashBody_wf .u64 0xcbf29ce484222325#64 0x00000100000001b3#64)
-    fun _ _ => ?_
-  refine Module.Wf.letFn _ adler32Body_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ crc32ByteBody_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ (crcHashBody_wf .u32 0xFFFFFFFF#32 (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.letFn _ crc64ByteBody_wf fun _ _ => ?_
-  refine Module.Wf.letFn _
-    (crcHashBody_wf .u64 0xFFFFFFFFFFFFFFFF#64 (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.letFn _ packLe64Body_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ rotl64Body_wf fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipRoundBody_wf (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipAbsorb2Body_wf (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.letFn _ (sipFinalize4Body_wf (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.letFn _
-    (siphash24Body_wf (by hare_mem) (by hare_mem) (by hare_mem)) fun _ _ => ?_
-  refine Module.Wf.export_ ?_
-  exact TRel.cons (by hare_mem) (TRel.cons (by hare_mem) (TRel.cons (by hare_mem)
-    (TRel.cons (by hare_mem) (TRel.cons (by hare_mem)
-      (TRel.cons (by hare_mem) .nil)))))
+  refine .letFn _ (fnvHashBody_wf .u32 0x811c9dc5#32 0x01000193#32) fun _ _ =>
+    .letFn _ (fnvHashBody_wf .u64 0xcbf29ce484222325#64 0x00000100000001b3#64) fun _ _ =>
+    .letFn _ adler32Body_wf fun _ _ =>
+    .letFn _ (crcByteBody_wf .u32 0xEDB88320#32) fun _ _ =>
+    .letFn _ (crcHashBody_wf .u32 0xFFFFFFFF#32 (by hare_mem)) fun _ _ =>
+    .letFn _ (crcByteBody_wf .u64 0xD800000000000000#64) fun _ _ =>
+    .letFn _ (crcHashBody_wf .u64 0xFFFFFFFFFFFFFFFF#64 (by hare_mem)) fun _ _ =>
+    .letFn _ packLe64Body_wf fun _ _ =>
+    .letFn _ rotl64Body_wf fun _ _ =>
+    .letFn _ (sipRoundBody_wf (by hare_mem)) fun _ _ =>
+    .letFn _ (sipAbsorb2Body_wf (by hare_mem)) fun _ _ =>
+    .letFn _ (sipFinalize4Body_wf (by hare_mem)) fun _ _ =>
+    .letFn _ (siphash24Body_wf (by hare_mem) (by hare_mem) (by hare_mem)) fun _ _ => ?_
+  hare_export_wf
 
 /-! ## 5. Per-Function WP Proofs (`A := False` Abort-Freedom) -/
 
@@ -994,18 +838,12 @@ private theorem crcHashBody_wp (it : IntTy) (init : BitVec it.width)
         refine ⟨fun _ => ?_, fun h => absurd h (by rw [hult]; decide)⟩
         simp only [hlt, ↓reduceIte]
         obtain ⟨p, hp, hload⟩ := sliceBytes_load hs hlt
-        refine ⟨p, _, hp, hload, ?_⟩
-        let nxt := step ((bs.take i.toNat).foldl step init) (bs[i.toNat]'(by omega))
-        refine ⟨fun v m' => v = nxt ∧ m' = m, fun _ _ => False,
-          hfSpec _ _ m _ _ ⟨rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-        rintro v m' ⟨rfl, rfl⟩
+        refine ⟨p, _, hp, hload, wp_call_pure (hfSpec _ _ m _ _ ⟨rfl, rfl⟩) ?_⟩
         have hbound : bs.length < 2 ^ 64 := sliceBytes_len_lt hs
-        have hi' : (i + 1#64).toNat = i.toNat + 1 := by
-          rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 by decide,
-            Nat.mod_eq_of_lt (by omega)]
+        have hi' : (i + 1#64).toNat = i.toNat + 1 := bv64_add_one_toNat i (by omega) hbound
         have hstep := foldl_take_succ step init bs i.toNat (by omega)
         have hres := ih (i + 1#64) (by omega)
-        dsimp only [nxt]; rw [hi', hstep] at hres; exact hres
+        rw [hi', hstep] at hres; exact hres
   simpa only [BitVec.toNat_zero, List.take_zero, List.foldl_nil] using
     hinv bs.length 0#64 (by rw [BitVec.toNat_zero, Nat.zero_add])
 
@@ -1116,93 +954,41 @@ private theorem sipRoundBody_wp :
     ∀ args m Q A, sipRoundSpecFn args m Q A →
       Func.wpBody (sipRoundBody rotl64SpecFn) args m Q A := by
   rintro ⟨v0, v1, v2, v3, ⟨⟩⟩ m Q A hQ
-  dsimp only [sipRoundSpecFn, sipRoundSpec, sipValToTuple] at hQ
-  obtain ⟨a0, ha0⟩ : ∃ x, v0 + v1 = x := ⟨_, rfl⟩
-  obtain ⟨r1, hr1⟩ : ∃ x, rotl64 v1 13 = x := ⟨_, rfl⟩
-  obtain ⟨a1, ha1⟩ : ∃ x, r1 ^^^ a0 = x := ⟨_, rfl⟩
-  obtain ⟨b0, hb0⟩ : ∃ x, rotl64 a0 32 = x := ⟨_, rfl⟩
-  obtain ⟨a2, ha2⟩ : ∃ x, v2 + v3 = x := ⟨_, rfl⟩
-  obtain ⟨r3, hr3⟩ : ∃ x, rotl64 v3 16 = x := ⟨_, rfl⟩
-  obtain ⟨a3, ha3⟩ : ∃ x, r3 ^^^ a2 = x := ⟨_, rfl⟩
-  obtain ⟨c0, hc0⟩ : ∃ x, b0 + a3 = x := ⟨_, rfl⟩
-  obtain ⟨r3', hr3'⟩ : ∃ x, rotl64 a3 21 = x := ⟨_, rfl⟩
-  obtain ⟨b3, hb3⟩ : ∃ x, r3' ^^^ c0 = x := ⟨_, rfl⟩
-  obtain ⟨b2, hb2⟩ : ∃ x, a2 + a1 = x := ⟨_, rfl⟩
-  obtain ⟨r1', hr1'⟩ : ∃ x, rotl64 a1 17 = x := ⟨_, rfl⟩
-  obtain ⟨b1, hb1⟩ : ∃ x, r1' ^^^ b2 = x := ⟨_, rfl⟩
-  obtain ⟨c2, hc2⟩ : ∃ x, rotl64 b2 32 = x := ⟨_, rfl⟩
-  rw [ha0, hr1, ha1, hb0, ha2, hr3, ha3, hc0, hr3', hb3, hb2, hr1', hb1, hc2] at hQ
   unfold Func.wpBody sipRoundBody
   dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp]
-  rw [ha0]
-  refine ⟨fun v m' => v = r1 ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hr1]; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m1 ⟨rfl, hm1⟩; rw [hm1, ha1]
-  refine ⟨fun v m' => v = b0 ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hb0]; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m2 ⟨rfl, hm2⟩; rw [hm2, ha2]
-  refine ⟨fun v m' => v = r3 ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hr3]; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m3 ⟨rfl, hm3⟩; rw [hm3, ha3, hc0]
-  refine ⟨fun v m' => v = r3' ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hr3']; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m4 ⟨rfl, hm4⟩; rw [hm4, hb3, hb2]
-  refine ⟨fun v m' => v = r1' ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hr1']; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m5 ⟨rfl, hm5⟩; rw [hm5, hb1]
-  refine ⟨fun v m' => v = c2 ∧ m' = m, fun _ _ => False,
-    ⟨by decide, by decide, by rw [← hc2]; rfl, rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro _ m6 ⟨rfl, hm6⟩; rw [hm6]
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
+  refine wp_call_pure ⟨by decide, by decide, rfl, rfl⟩ ?_
   exact hQ
 
 private theorem sipAbsorb2Body_wp :
     ∀ args m Q A, sipAbsorb2SpecFn args m Q A →
       Func.wpBody (sipAbsorb2Body sipRoundSpecFn) args m Q A := by
   rintro ⟨v0, v1, v2, v3, w, ⟨⟩⟩ m Q A hQ
-  dsimp only [sipAbsorb2SpecFn, sipAbsorb2] at hQ
-  obtain ⟨s1, hs1⟩ : ∃ s1, sipRoundSpec (v0, v1, v2, v3 ^^^ w) = s1 := ⟨_, rfl⟩
-  obtain ⟨s2, hs2⟩ : ∃ s2, sipRoundSpec s1 = s2 := ⟨_, rfl⟩
-  rw [hs1, hs2] at hQ
   unfold Func.wpBody sipAbsorb2Body
   dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp]
-  refine ⟨fun r m' => r = sipValToTuple s1 ∧ m' = m, fun _ _ => False,
-    ⟨by rw [hs1], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r1 m1 ⟨rfl, hm1⟩; rw [hm1]
-  simp only [sipValToTuple]
-  refine ⟨fun r m' => r = sipValToTuple s2 ∧ m' = m, fun _ _ => False,
-    ⟨by simp only [vt_get_here, vt_get_there]; rw [hs2], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r2 m2 ⟨rfl, hm2⟩; rw [hm2]
-  dsimp only [ValTuple.ofTup, sipValToTuple]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
+  dsimp only [sipValToTuple, vt_get_here, vt_get_there]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
   exact hQ
 
 private theorem sipFinalize4Body_wp :
     ∀ args m Q A, sipFinalize4SpecFn args m Q A →
       Func.wpBody (sipFinalize4Body sipRoundSpecFn) args m Q A := by
   rintro ⟨f0, f1, f2In, f3, ⟨⟩⟩ m Q A hQ
-  dsimp only [sipFinalize4SpecFn, sipFinalize4] at hQ
-  obtain ⟨s1, hs1⟩ : ∃ s1, sipRoundSpec (f0, f1, f2In ^^^ 0xFF#64, f3) = s1 := ⟨_, rfl⟩
-  obtain ⟨s2, hs2⟩ : ∃ s2, sipRoundSpec s1 = s2 := ⟨_, rfl⟩
-  obtain ⟨s3, hs3⟩ : ∃ s3, sipRoundSpec s2 = s3 := ⟨_, rfl⟩
-  obtain ⟨s4, hs4⟩ : ∃ s4, sipRoundSpec s3 = s4 := ⟨_, rfl⟩
-  rw [hs1, hs2, hs3, hs4] at hQ
   unfold Func.wpBody sipFinalize4Body
   dsimp only [Expr.Wp, ExprList.Wp, BinOp.wp]
-  refine ⟨fun r m' => r = sipValToTuple s1 ∧ m' = m, fun _ _ => False,
-    ⟨by rw [hs1], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r1 m1 ⟨rfl, hm1⟩; rw [hm1]
-  simp only [sipValToTuple]
-  refine ⟨fun r m' => r = sipValToTuple s2 ∧ m' = m, fun _ _ => False,
-    ⟨by simp only [vt_get_here, vt_get_there]; rw [hs2], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r2 m2 ⟨rfl, hm2⟩; rw [hm2]
-  simp only [sipValToTuple]
-  refine ⟨fun r m' => r = sipValToTuple s3 ∧ m' = m, fun _ _ => False,
-    ⟨by simp only [vt_get_here, vt_get_there]; rw [hs3], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r3 m3 ⟨rfl, hm3⟩; rw [hm3]
-  simp only [sipValToTuple]
-  refine ⟨fun r m' => r = sipValToTuple s4 ∧ m' = m, fun _ _ => False,
-    ⟨by simp only [vt_get_here, vt_get_there]; rw [hs4], rfl⟩, ?_, fun _ _ h => h.elim⟩
-  rintro r4 m4 ⟨rfl, hm4⟩; rw [hm4]
-  simp only [sipValToTuple]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
+  dsimp only [sipValToTuple, vt_get_here, vt_get_there]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
+  dsimp only [sipValToTuple, vt_get_here, vt_get_there]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
+  dsimp only [sipValToTuple, vt_get_here, vt_get_there]
+  refine wp_call_pure ⟨rfl, rfl⟩ ?_
+  dsimp only [sipValToTuple, vt_get_here, vt_get_there]
   rw [← BitVec.xor_assoc]
   exact hQ
 

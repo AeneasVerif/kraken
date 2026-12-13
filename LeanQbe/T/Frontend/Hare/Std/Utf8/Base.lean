@@ -586,9 +586,9 @@ private theorem utf8_cond3_true (b0 b1 b2 : UInt8)
     (isUtf8Cont b1 && isUtf8Cont b2 &&
       !(decide (b0.toNat = 0xE0) && decide (b1.toNat < 0xA0)) &&
       !(decide (b0.toNat = 0xED) && decide (0xA0 ≤ b1.toNat))) = true := by
-  by_cases a : b0.toNat = 0xE0 <;> by_cases b : b1.toNat < 0xA0 <;>
-    by_cases c : b0.toNat = 0xED <;> by_cases d : 0xA0 ≤ b1.toNat <;>
-    simp_all
+  simp only [hc1, hc2, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
+    Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  exact ⟨Decidable.not_and_iff_not_or_not.mp h1, Decidable.not_and_iff_not_or_not.mp h2⟩
 
 private theorem utf8_cond4_true (b0 b1 b2 b3 : UInt8)
     (hc1 : isUtf8Cont b1 = true) (hc2 : isUtf8Cont b2 = true) (hc3 : isUtf8Cont b3 = true)
@@ -597,9 +597,9 @@ private theorem utf8_cond4_true (b0 b1 b2 b3 : UInt8)
     (isUtf8Cont b1 && isUtf8Cont b2 && isUtf8Cont b3 &&
       !(decide (b0.toNat = 0xF0) && decide (b1.toNat < 0x90)) &&
       !(decide (b0.toNat = 0xF4) && decide (0x90 ≤ b1.toNat))) = true := by
-  by_cases a : b0.toNat = 0xF0 <;> by_cases b : b1.toNat < 0x90 <;>
-    by_cases c : b0.toNat = 0xF4 <;> by_cases d : 0x90 ≤ b1.toNat <;>
-    simp_all
+  simp only [hc1, hc2, hc3, Bool.true_and, Bool.and_eq_true, Bool.not_eq_true',
+    Bool.and_eq_false_iff, decide_eq_false_iff_not]
+  exact ⟨Decidable.not_and_iff_not_or_not.mp h1, Decidable.not_and_iff_not_or_not.mp h2⟩
 
 private theorem utf8StepList_encodeScalar_3 {cp : Nat} (h1 : ¬ cp ≤ 0x7f) (h2 : ¬ cp ≤ 0x7ff)
     (h3 : cp ≤ 0xffff) (hsur : cp < 0xD800 ∨ 0xDFFF < cp) (suf : List UInt8) :
@@ -1280,60 +1280,6 @@ public theorem wp_sliceStoreRune {retTy : HareTy} {ρ : _} {s : SliceVal}
   dsimp only [Expr.Wp]
   simp only [hsLen, ↓reduceIte]
   exact ⟨p, hp, hok, h _ hm'⟩
-
-private theorem wp_mkTuple2 {retTy t₁ t₂ : HareTy} {ρ : _} {Q : Post (.tuple [t₁, t₂])}
-    {Qret : Post retTy} {A : AbortPost} (v₁ : Val t₁) (v₂ : Val t₂) (m : _root_.Mem 64)
-    (h : Q (v₁, (v₂, ())) m) :
-    Expr.Wp ρ Q Qret A (.mkTuple (.cons (.var v₁) (.cons (.var v₂) .nil))) m := h
-
-private theorem wp_mkTuple3 {retTy t₁ t₂ t₃ : HareTy} {ρ : _}
-    {Q : Post (.tuple [t₁, t₂, t₃])} {Qret : Post retTy} {A : AbortPost}
-    (v₁ : Val t₁) (v₂ : Val t₂) (v₃ : Val t₃) (m : _root_.Mem 64)
-    (h : Q (v₁, (v₂, (v₃, ()))) m) :
-    Expr.Wp ρ Q Qret A
-      (.mkTuple (.cons (.var v₁) (.cons (.var v₂) (.cons (.var v₃) .nil)))) m := h
-
-public theorem wp_call1 {retTy a r : HareTy} {ρ : _} (f : FnSpec [a] r) (x : Val a)
-    (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy} {A : AbortPost}
-    (P : Post r) (hf : f (x, ()) m P (fun _ _ => False))
-    (hQ : ∀ v m', P v m' → Q v m') (hr : r ≠ .never := by decide) :
-    Expr.Wp ρ Q Qret A (Builders.call1 f (.var x)) m := by
-  dsimp only [Builders.call1, Expr.Wp, ExprList.Wp]
-  cases r with
-  | never => exact absurd rfl hr
-  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
-
-public theorem wp_call2 {retTy a b r : HareTy} {ρ : _} (f : FnSpec [a, b] r)
-    (x : Val a) (y : Val b) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy} {A : AbortPost}
-    (P : Post r) (hf : f (x, (y, ())) m P (fun _ _ => False))
-    (hQ : ∀ v m', P v m' → Q v m') (hr : r ≠ .never := by decide) :
-    Expr.Wp ρ Q Qret A (Builders.call2 f (.var x) (.var y)) m := by
-  dsimp only [Builders.call2, Expr.Wp, ExprList.Wp]
-  cases r with
-  | never => exact absurd rfl hr
-  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
-
-private theorem wp_call3 {retTy a b c r : HareTy} {ρ : _} (f : FnSpec [a, b, c] r)
-    (x : Val a) (y : Val b) (z : Val c) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy}
-    {A : AbortPost} (P : Post r)
-    (hf : f (x, (y, (z, ()))) m P (fun _ _ => False)) (hQ : ∀ v m', P v m' → Q v m')
-    (hr : r ≠ .never := by decide) :
-    Expr.Wp ρ Q Qret A (Builders.call3 f (.var x) (.var y) (.var z)) m := by
-  dsimp only [Builders.call3, Expr.Wp, ExprList.Wp]
-  cases r with
-  | never => exact absurd rfl hr
-  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
-
-public theorem wp_call3_const2 {retTy a b c r : HareTy} {ρ : _} (f : FnSpec [a, b, c] r)
-    (x : Val a) (y : Val b) (z : Val c) (m : _root_.Mem 64) {Q : Post r} {Qret : Post retTy}
-    {A : AbortPost} (P : Post r)
-    (hf : f (x, (y, (z, ()))) m P (fun _ _ => False)) (hQ : ∀ v m', P v m' → Q v m')
-    (hr : r ≠ .never := by decide) :
-    Expr.Wp ρ Q Qret A (Builders.call3 f (.var x) (.const y) (.var z)) m := by
-  dsimp only [Builders.call3, Expr.Wp, ExprList.Wp]
-  cases r with
-  | never => exact absurd rfl hr
-  | _ => exact ⟨P, (fun _ _ => False), hf, hQ, fun _ _ hF => False.elim hF⟩
 
 /-! ## 4. Hare Core PHOAS Functions, `utf8Mod`, Specifications & Exports -/
 
