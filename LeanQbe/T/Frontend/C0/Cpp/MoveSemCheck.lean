@@ -808,7 +808,16 @@ mutual
       | some k =>
         requireAccessKeyLive ctx env k
         checkAccessBaseSubexprs ctx env b
-      | none => checkMoveExpr ctx env false b
+      | none =>
+        if let some (arrowKs, isExpUnk) :=
+            expandArrowFieldDerefKeys ctx.localTys ctx.aliasMap b [fld] then
+          let effTy? := inferMoveExprTyIn ctx.sym ctx.enclosingClass? ctx.thisIsConst
+            ctx.localTys (.field b fld)
+          for k in arrowKs do
+            requireAccessKeyLive ctx env k effTy?
+          if isExpUnk then
+            requireUnknownAliasTargetLive ctx env effTy?
+        checkMoveExpr ctx env false b
     | .unary _ s =>
       checkMoveExpr ctx env false s
     | .optSome _ s | .expErr _ _ s =>

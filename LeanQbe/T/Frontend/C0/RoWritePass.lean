@@ -485,7 +485,10 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         let dm := cur.derefMutFields.insert (pIdx, roAppendFldsNoCycle pFlds flds)
         cur := { cur with derefMutFields := dm }
     let rawTgts := roExprAddrTargets ctx cur fnSums ptrE
-    let tgts := if widenLv then roDedup (rawTgts.map (roWidenKeyToStructRoot ctx cur)) else rawTgts
+    let lvIdx? := roLValSingleIndex? lv
+    let tgts := if widenLv then
+      roDedup (rawTgts.map (roWidenKeyToStructRoot ctx cur · lvIdx?))
+    else rawTgts
     let rhsPaths := match rhs? with
       | some rhs => (roExprParamPaths ctx cur fnSums rhs).toList
       | none => []

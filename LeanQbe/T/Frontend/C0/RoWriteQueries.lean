@@ -17,7 +17,20 @@ writes through read-only `.rodata` / `.data.rel.ro` pointers across:
 - integer-arithmetic cast round-trips (`(uint32_t *)((uint64_t)kArr + 0ULL)`);
 - stack slots (`&slot`), array slots, field-sensitive struct slots & whole-struct copies,
   nested/pointer-based union punning, and `c0_v4f64_storeu`/`c0_v8f64_storeu` stack buffers;
-- forward-declared, mutually recursive, address-taken-parameter, `call_table`, `static const`
+- forward-declared, private partial def roAddrOfHasNonZeroIndex : Expr → Bool
+  | .index _ idx => !roIsZeroIndex idx
+  | .field base _ => roAddrOfHasNonZeroIndex base
+  | _ => false
+
+private def roWidenedRootIsRo (ctx : RoCheckCtx) (st : RoCheckFnState) (tgts : List String)
+    (idx : Expr) : Bool :=
+  tgts.any fun v =>
+    let w := roWidenKeyToStructRoot ctx st v (some idx)
+    w != v &&
+      (roKeyOrPrefixIsRo st w || roKeySubfieldIsRo st w ||
+        (roKeyOrPrefixIsRoSym ctx w && roKeyRootContainsPtr ctx w))
+
+mutually recursive, address-taken-parameter, `call_table`, `static const`
   fn-ptr, indirect, out-param, passthrough, and integer-typed pointer-to-pointer calls.
 -/
 
@@ -403,6 +416,20 @@ def roIsZeroIndex : Expr → Bool
   | .cast _ sub => roIsZeroIndex sub
   | _ => false
 
+def roConstNonNegIndex? (layout : LayoutEnv) : Expr → Option Nat
+  | .intLit n _ _ => if n ≥ 0 then some n.toNat else none
+  | .unary .pos sub => roConstNonNegIndex? layout sub
+  | .cast ty sub =>
+    match roConstNonNegIndex? layout sub with
+    | some n =>
+      match resolveType layout ty with
+      | .ok (.int signed w) =>
+        let limit := if signed then (if w > 0 then 1 <<< (w - 1) else 0) else (1 <<< w)
+        if n < limit then some n else none
+      | _ => none
+    | none => none
+  | _ => none
+
 def roKeyIsIntDeref (ctx : RoCheckCtx) (varTys : Std.HashMap String C0Type)
     (key : String) : Bool :=
   let chars := key.toList
@@ -473,11 +500,17 @@ private def roSymFieldMayOverlapPtr (ctx : RoCheckCtx) (varTys : Std.HashMap Str
   | some ty => roIsUnionType ctx.layout ty && roTypeContainsPtr ctx.layout ty
   | none => roKeyRootContainsPtr ctx key
 
-def roWidenKeyToStructRoot (ctx : RoCheckCtx) (st : RoCheckFnState) (key : String) : String :=
+def roWidenKeyToStructRoot (ctx : RoCheckCtx) (st : RoCheckFnState) (key : String)
+    (idx? : Option Expr := none) : String :=
   if roStarCount key > 0 then key
   else match key.splitOn "." with
     | root :: _ :: _ =>
-      if roResolveKeyType? ctx st.varTys key matches some (.array _ _) then key else root
+      match roResolveKeyType? ctx st.varTys key with
+      | some (.array _ (some n)) =>
+        match idx?.bind (roConstNonNegIndex? ctx.layout) with
+        | some i => if i < n then key else root
+        | none => root
+      | _ => root
     | _ => key
 
 def roPtrTargetTypeMismatch (ctx : RoCheckCtx) (st : RoCheckFnState)
@@ -518,7 +551,8 @@ private def roStructValTypeMismatch (ctx : RoCheckCtx) (st : RoCheckFnState)
     | .unary .deref ptrE => roPtrTargetTypeMismatch ctx st ptrE tgtKey
     | .index arrE idxE =>
       if roInferResolvedType? ctx st arrE false matches some (.ptr _) then
-        let effTgt := if roIsZeroIndex idxE then tgtKey else roWidenKeyToStructRoot ctx st tgtKey
+        let effTgt := if roIsZeroIndex idxE then tgtKey
+          else roWidenKeyToStructRoot ctx st tgtKey (some idxE)
         roPtrTargetTypeMismatch ctx st arrE effTgt
       else false
     | _ => false
@@ -580,6 +614,19 @@ def roKeyReachableMayBeRo (ctx : RoCheckCtx) (st : RoCheckFnState)
               work := nk :: work
   return false
 
+private partial def roAddrOfHasNonZeroIndex : Expr → Bool
+  | .index _ idx => !roIsZeroIndex idx
+  | .field base _ => roAddrOfHasNonZeroIndex base
+  | _ => false
+
+private def roWidenedRootIsRo (ctx : RoCheckCtx) (st : RoCheckFnState) (tgts : List String)
+    (idx : Expr) : Bool :=
+  tgts.any fun v =>
+    let w := roWidenKeyToStructRoot ctx st v (some idx)
+    w != v &&
+      (roKeyOrPrefixIsRo st w || roKeySubfieldIsRo st w ||
+        (roKeyOrPrefixIsRoSym ctx w && roKeyRootContainsPtr ctx w))
+
 mutual
   private partial def roAddrOfBaseTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
       (fnSums : Std.HashMap String RoFnSummary) : Expr → List String
@@ -594,7 +641,8 @@ mutual
       match roInferResolvedType? ctx st arr false with
       | some (.ptr _) =>
         let ts := roExprAddrTargets ctx st fnSums arr
-        if roIsZeroIndex idx then ts else roDedup (ts.map (roWidenKeyToStructRoot ctx st))
+        if roIsZeroIndex idx then ts
+        else roDedup (ts.map (roWidenKeyToStructRoot ctx st · (some idx)))
       | some (.array _ _) => roAddrOfBaseTargets ctx st fnSums arr
       | _ => (roExprRootVar arr).toList
     | .unary .deref p => roExprAddrTargets ctx st fnSums p
@@ -620,7 +668,8 @@ mutual
         roAddrOfBaseTargets ctx st fnSums arr
       else
         let ts := roExprAddrTargets ctx st fnSums arr
-        if roIsZeroIndex idx then ts else roDedup (ts.map (roWidenKeyToStructRoot ctx st))
+        if roIsZeroIndex idx then ts
+        else roDedup (ts.map (roWidenKeyToStructRoot ctx st · (some idx)))
     | .ternary _ t f =>
       roDedup (roExprStructKeys ctx st fnSums t ++ roExprStructKeys ctx st fnSums f)
     | .cast _ e => roExprStructKeys ctx st fnSums e
@@ -650,10 +699,14 @@ mutual
         let baseTgts := roExprAddrTargets ctx st fnSums base
         let effTgts :=
           if roIsZeroIndex idx then baseTgts
-          else roDedup (baseTgts.map (roWidenKeyToStructRoot ctx st))
+          else roDedup (baseTgts.map (roWidenKeyToStructRoot ctx st · (some idx)))
         roDerefAddrTargets st effTgts
           (roExprIsPtrLike ctx st e) (!roExprIsStructVal ctx st e)
-    | .unary .addrOf sub => roDedup (roAddrOfBaseTargets ctx st fnSums sub)
+    | .unary .addrOf sub =>
+      let ts := roDedup (roAddrOfBaseTargets ctx st fnSums sub)
+      if roAddrOfHasNonZeroIndex sub then
+        roDedup (ts.map (roWidenKeyToStructRoot ctx st))
+      else ts
     | e@(.unary .deref sub) =>
       roDerefAddrTargets st (roExprAddrTargets ctx st fnSums sub)
         (roExprIsPtrLike ctx st e) (!roExprIsStructVal ctx st e)
@@ -889,18 +942,20 @@ mutual
           | some ty =>
             if resolveType ctx.layout ty matches .ok (.ptr _) then
               let tgts := roExprAddrTargets ctx st fnSums arr
-              let widened := if roIsZeroIndex idx then [] else
-                tgts.filterMap fun v =>
-                  let w := roWidenKeyToStructRoot ctx st v
-                  if w != v then some w else none
               tgts.any (fun v =>
                 roKeyOrPrefixIsRo st v ||
                 (roPtrTargetTypeMismatch ctx st arr v &&
                   (roKeySubfieldIsRo st v ||
                     (roKeyOrPrefixIsRoSym ctx v && roKeyRootContainsPtr ctx v)))) ||
-              widened.any (fun w => roKeyOrPrefixIsRo st w || roKeySubfieldIsRo st w ||
-                (roKeyOrPrefixIsRoSym ctx w && roKeyRootContainsPtr ctx w))
-            else (roAddrOfBaseTargets ctx st fnSums arr).any (roKeyOrPrefixIsRo st)
+              (!roIsZeroIndex idx && roWidenedRootIsRo ctx st tgts idx)
+            else
+              let ts := roAddrOfBaseTargets ctx st fnSums arr
+              let oobConst := match resolveType ctx.layout ty,
+                  roConstNonNegIndex? ctx.layout idx with
+                | .ok (.array _ (some n)), some i => i ≥ n
+                | _, _ => false
+              ts.any (roKeyOrPrefixIsRo st) ||
+              (oobConst && roWidenedRootIsRo ctx st ts idx)
           | none =>
             (roExprAddrTargets ctx st fnSums arr).any fun v =>
               roKeyOrPrefixIsRo st v ||
@@ -921,9 +976,17 @@ mutual
            if resolveType ctx.layout ty matches .ok (.ptr _) then
              let tgts := roExprAddrTargets ctx st fnSums arr
              let eff := if roIsZeroIndex idx then tgts
-               else roDedup (tgts.map (roWidenKeyToStructRoot ctx st))
+               else roDedup (tgts.map (roWidenKeyToStructRoot ctx st · (some idx)))
              eff.any checkKey
-           else (roAddrOfBaseTargets ctx st fnSums arr).any checkKey
+           else
+             let ts := roAddrOfBaseTargets ctx st fnSums arr
+             let eff := match resolveType ctx.layout ty,
+                 roConstNonNegIndex? ctx.layout idx with
+               | .ok (.array _ (some n)), some i =>
+                 if i < n then ts
+                 else roDedup (ts.map (roWidenKeyToStructRoot ctx st · (some idx)))
+               | _, _ => ts
+             eff.any checkKey
          | none => (roExprAddrTargets ctx st fnSums arr).any checkKey)
     | c@(.call _ _) | c@(.callInd _ _) =>
       if let some args := roVecLoaduArgs? ctx st c then
@@ -1636,6 +1699,11 @@ def roLValHasNonZeroPtrIndex (ctx : RoCheckCtx) (st : RoCheckFnState) : LVal →
     !(roInferResolvedType? ctx st arr false matches some (.array _ _)) && !roIsZeroIndex idx
   | .dot base _ => roLValHasNonZeroPtrIndex ctx st base
   | _ => false
+
+def roLValSingleIndex? : LVal → Option Expr
+  | .index _ idx => some idx
+  | .dot base _ => roLValSingleIndex? base
+  | _ => none
 
 def roLValFieldSteps (ctx : RoCheckCtx) (st : RoCheckFnState) :
     LVal → List (String × Bool)
