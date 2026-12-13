@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.SemExt.CT
+public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Mem
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
@@ -480,6 +481,75 @@ protected theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) (n : Nat) :
       congr 1; omega
     · simp only [h8, ↓reduceIte, ih (j - 8) (by omega)]
       congr 1; omega
+
+end LeanQbe.T.Examples.Crypto.CtKit
+end
+
+@[expose] public section
+namespace LeanQbe.T.Examples.Crypto.CtKit
+open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.SemExt
+
+/-! ## 6. Shared `ModuleOkG`, Conjoined `wp_and_ct_of`, & `WpEnvG` Helpers -/
+
+/-- Generalized `ModuleOk` over an arbitrary observable semantics `S : ObsSem W` and
+specification environment `Γ : WpEnvG W`. -/
+protected structure ModuleOkG {W : Type} (S : ObsSem W) (Γ : WpEnvG W)
+    (M : Module) : Prop where
+  nodup : M.namesNodup
+  fnsOk : ∀ pre fn post, M.fns = pre ++ fn :: post →
+    fn.Wf ∧ fn.callsOk (pre.map Fn.sig ++ M.externs.map Extern.sig) M.exits ∧
+      ∀ xs m w Q X, Γ.call fn.name fn.as fn.rs xs m w Q X →
+        Func.wpGen S Γ fn.body xs m w Q X
+
+/-- Construct `CtKit.ModuleOkG S Γ M` from `M.checkAcyclic = true` plus per-function
+well-formedness and `Func.wpGen S Γ` soundness. -/
+protected theorem moduleOkG_of_checkAcyclic {W : Type} {S : ObsSem W} {Γ : WpEnvG W} {M : Module}
+    (hcheck : M.checkAcyclic = true) (hwf : ∀ fn ∈ M.fns, fn.Wf)
+    (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
+      Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
+    CtKit.ModuleOkG S Γ M := by
+  simp only [Module.checkAcyclic, Bool.and_eq_true] at hcheck
+  refine ⟨Module.namesNodup_of_checkNamesNodup hcheck.1, fun pre fn post hsplit => ?_⟩
+  have hmem : fn ∈ M.fns := hsplit ▸ by simp
+  refine ⟨hwf fn hmem, ?_, hwp fn hmem⟩
+  simpa using Module.checkFnsCallsOk_ok M.exits (M.externs.map Extern.sig)
+    [] M.fns pre fn post hcheck.2 hsplit
+
+/-- Lift an existing `ModuleOk Γ₀ M` certificate to `CtKit.ModuleOkG S Γ M`. -/
+protected theorem moduleOkG_of_moduleOk {W : Type} {S : ObsSem W} {Γ₀ : Env} {Γ : WpEnvG W}
+    {M : Module} (hM : ModuleOk Γ₀ M)
+    (hwp : ∀ fn ∈ M.fns, ∀ xs m w Q X,
+      Γ.call fn.name fn.as fn.rs xs m w Q X → Func.wpGen S Γ fn.body xs m w Q X) :
+    CtKit.ModuleOkG S Γ M where
+  nodup := hM.nodup
+  fnsOk pre fn post hsplit :=
+    have hok := hM.fnsOk pre fn post hsplit
+    ⟨hok.1, hok.2.1, hwp fn (hsplit ▸ List.mem_append_right _ (List.Mem.head _))⟩
+
+protected theorem wp_and_ct_of {as rs : List Ty} {Γ : Env} {Γ_ct : WpEnvG LeakTrace}
+    {f : Func as rs} (hwf : f.Wf) {args : Tup Val as} {m : Mem 64} {tr₀ : LeakTrace}
+    {Q : Post rs} {L : LeakTrace}
+    (hwp : f.wp Γ args m Q (fun _ _ _ _ => False))
+    (hct : f.wpGen ObsSem.ct Γ_ct args m tr₀ (fun _ _ tr => tr = tr₀ ++ L)
+      (fun _ _ _ _ _ => False)) :
+    f.wpGen (ObsSem.plain.prod ObsSem.ct) ((WpEnvG.ofEnv Γ).Prod Γ_ct) args m ((), tr₀)
+      (fun v m' wt => Q v m' ∧ wt.2 = tr₀ ++ L) (fun _ _ _ _ _ => False) :=
+  wp_and_ct_conj_false hwf hwp hct
+
+protected def ctEnvEntry (targetAs targetRs : List Ty)
+    (spec : SpecG LeakTrace targetAs targetRs) (as rs : List Ty) : SpecG LeakTrace as rs :=
+  if h : as = targetAs ∧ rs = targetRs then h.1 ▸ h.2 ▸ spec else fun _ _ _ _ _ => False
+
+protected theorem ct_call_inv {Γ : WpEnvG LeakTrace} {rs as bs : List Ty} {Q : PostG LeakTrace rs}
+    {X : XPostG LeakTrace} {f : Sym} {args : Tup (Arg Val) as}
+    {k : Tup Val bs → Expr Val (ContG LeakTrace) rs} {m : Mem 64} {tr : LeakTrace}
+    (Inv : Mem 64 → Prop) (L : LeakTrace)
+    (hp : Γ.call f as bs (vals args) m (tr ++ [.call f])
+      (fun _ m' tr' => Inv m' ∧ tr' = (tr ++ [.call f]) ++ L) (fun _ _ _ _ _ => False))
+    (hk : ∀ r m', Inv m' → wpGen ObsSem.ct Γ Q X (k r) m' ((tr ++ [.call f]) ++ L)) :
+    wpGen ObsSem.ct Γ Q X (.call f args k) m tr :=
+  wpGen_ct_call_has (fun _ m' tr' => Inv m' ∧ tr' = (tr ++ [.call f]) ++ L) hp
+    fun r m' _ ⟨hm', htr'⟩ => htr' ▸ hk r m' hm'
 
 end LeanQbe.T.Examples.Crypto.CtKit
 end

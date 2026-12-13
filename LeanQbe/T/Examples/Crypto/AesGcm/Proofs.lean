@@ -32,6 +32,7 @@ open Std.ExtHashMap LeanQbe.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.SemExt LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Crypto.AesBitsliced
 open LeanQbe.T.Examples.Crypto.CtKit
+open LeanQbe.T.Examples.Crypto.CtKit (ModuleOkG moduleOkG_of_checkAcyclic wp_and_ct_of ct_call_inv)
 open scoped LeanQbe.T.FC
 
 /-! ## 5. CT Soundness, `Func.IsCT`, Noninterference, & Conjoined Proofs (`16..20`) -/
@@ -201,11 +202,6 @@ theorem gcmTagCore_wp_and_ct (tag_out16 ws80 aad ct : BitVec 64)
       ⟨haadMax, hctMax, R, hmReg⟩)
 
 /-! ## 5. Top-Level `aes128_gcm` / `aes256_gcm` Seal & Open CT + `ModuleOkG` (`17..20`) -/
-
-private theorem bv64_ugt_const_iff (a : BitVec 64) {k : Nat} (hk : k < 2 ^ 64) :
-    CmpOp.ugt.evalBits a (BitVec.ofNat 64 k) = decide (k < a.toNat) := by
-  rw [CmpOp.evalBits, Bool.eq_iff_iff, decide_eq_true_eq, BitVec.ult_iff_toNat_lt,
-    BitVec.toNat_ofNat, Nat.mod_eq_of_lt hk]
 
 theorem callExpandKeyK_ct {Γ : WpEnvG LeakTrace} {rs : List Ty}
     (href : aesGcmCtEnv.Refines Γ) (is256 : Bool) (rk_buf key_ptr : BitVec 64)
@@ -550,7 +546,7 @@ private theorem aesGcmOpen_split_out (is256 : Bool) (out_ws : BitVec 64) (ctLen 
     simpa [aes256GcmWorkBytes] using aesGcmSeal_split_out true out_ws ctLen
       (by simp only [ite_true, aes256GcmWorkBytes]; omega)
 
-private theorem aesGcmOpen_ws_merge (is256 : Bool) (ws : BitVec 64) :
+theorem aesGcmOpen_ws_merge (is256 : Bool) (ws : BitVec 64) :
     let rkBytes := if is256 then aes256GcmRkBytes else aes128GcmRkBytes
     let openWorkBytes := if is256 then aes256GcmOpenWorkBytes else aes128GcmOpenWorkBytes
     (region ws 16 ⋆ region (ws + 16) rkBytes ⋆ region (ws + 16 + BitVec.ofNat 64 rkBytes) 144 ⋆
