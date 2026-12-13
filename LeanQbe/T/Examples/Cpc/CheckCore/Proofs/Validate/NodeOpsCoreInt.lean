@@ -239,13 +239,10 @@ public theorem rawOpCnt_of_shiftr16_ne3 {nr : CpcNodeRec}
   simp [hne]
 
 
-local macro "c0_op_prune" e:term : tactic =>
-  `(tactic| (c0_hfast
-             all_goals try exact $e
-             all_goals try (exfalso; first | contradiction | wnf_omega)))
-
-local macro "c0_op_nb" e:term : tactic =>
-  `(tactic| (c0_hfast_nobound; all_goals try exact $e))
+local fc_recipe! c0_op_prune := "
+  c0_hfast; all_goals try exact herrB.elim
+  all_goals try (exfalso; first | contradiction | wnf_omega)"
+local fc_recipe! c0_op_nb := "c0_hfast_nobound; all_goals try exact herrB.elim"
 
 public theorem cpc_check_op_core_wp (Γ : Env)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec)
@@ -295,7 +292,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
               hhm.elim, ?_⟩
             by_cases hTF : op = 0x0002#32 ∨ op = 0x0003#32
             · rcases hTF with rfl | rfl <;> (
-                c0_op_prune herrB.elim
+                frecipe c0_op_prune
                 all_goals (
                   have hc0 : rawOpCnt nr = 0 := by rw [← hcnt]; wnf_omega
                   exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
@@ -303,7 +300,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
             · simp only [not_or] at hTF
               by_cases hNot : op = 0x0008#32
               · subst hNot
-                c0_op_prune herrB.elim
+                frecipe c0_op_prune
                 have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                 have hdB : declSp = 0#64 := by wnf_omega
                 rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B, ha0S⟩
@@ -314,12 +311,12 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                     clear hmN Rn
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                     refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
-                    c0_op_nb herrB.elim
+                    frecipe c0_op_nb
                     exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                       Or.inr (Or.inl ⟨rfl, nr.a0.toNat, hchEq, hdB, by wnf_omega⟩)
               · by_cases hAOX : op = 0x0009#32 ∨ op = 0x000A#32 ∨ op = 0x000B#32
                 · rcases hAOX with rfl | rfl | rfl <;> (
-                    c0_op_prune herrB.elim
+                    frecipe c0_op_prune
                     all_goals (
                       have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
                       have hdB : declSp = 0#64 := by wnf_omega
@@ -336,7 +333,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                 · simp only [not_or] at hAOX
                   by_cases hImp : op = 0x000C#32
                   · subst hImp
-                    c0_op_prune herrB.elim
+                    frecipe c0_op_prune
                     have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
                     have hdB : declSp = 0#64 := by wnf_omega
                     rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B, ha0S,
@@ -349,7 +346,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                         refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim,
                           ?_⟩
-                        c0_op_nb herrB.elim
+                        frecipe c0_op_nb
                         have hsp0 : rawNodeSpack in0 cert nr.a0.toNat = 0#64 := by wnf_omega
                         obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
                         sym =>
@@ -359,14 +356,14 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                             refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
                               hhm.elim, ?_⟩
-                            c0_op_nb herrB.elim
+                            frecipe c0_op_nb
                             exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inr (Or.inr (Or.inl
                                 ⟨rfl, nr.a0.toNat, nr.a1.toNat, hchEq, hdB, hsp0,
                                   by wnf_omega⟩)))
                   · by_cases hED : op = 0x000D#32 ∨ op = 0x000E#32
                     · rcases hED with rfl | rfl <;> (
-                        c0_op_prune herrB.elim
+                        frecipe c0_op_prune
                         all_goals (
                           have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
                           have hdB : declSp = 0#64 := by wnf_omega
@@ -411,7 +408,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                     · simp only [not_or] at hED
                       by_cases hIte : op = 0x000F#32
                       · subst hIte
-                        c0_op_prune herrB.elim
+                        frecipe c0_op_prune
                         have hc3 : rawOpCnt nr = 3 := by rw [← hcnt]; wnf_omega
                         rcases rawOpFramed_child_k hctxB.elim hfrB.elim (k := 0) (by
                             rw [hc3]; decide) with
@@ -469,7 +466,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                                     refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc0B, hc0S,
                                       hhm.elim, ?_⟩
-                                    c0_op_nb herrB.elim
+                                    frecipe c0_op_nb
                                     have hsp0 :
                                         rawNodeSpack in0 cert
                                           (rawOpChildAt t.1 (t.2.1 / 4) (nr.op_ar >>> 16)
@@ -477,7 +474,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                                     refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, hc2B, hc2S,
                                       hhm.elim, ?_⟩
-                                    c0_op_nb herrB.elim
+                                    frecipe c0_op_nb
                                     exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                       Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl
                                         ⟨rfl, _, _, _, rawOpChildren_cnt3 t.1 (t.2.1 / 4) nr hc3,
@@ -485,7 +482,7 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                                             by first | assumption | (symm; assumption)⟩)))))
                       · by_cases hPur : op = 0x0090#32
                         · subst hPur
-                          c0_op_prune herrB.elim
+                          frecipe c0_op_prune
                           have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                           rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B,
                             ha0S⟩
@@ -497,12 +494,12 @@ public theorem cpc_check_op_core_wp (Γ : Env)
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                               refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S,
                                 hhm.elim, ?_⟩
-                              c0_op_nb herrB.elim
+                              frecipe c0_op_nb
                               exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                 Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr
                                   ⟨rfl, nr.a0.toNat, hchEq,
                                     by first | assumption | (symm; assumption)⟩)))))
-                        · c0_op_prune herrB.elim
+                        · frecipe c0_op_prune
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)
@@ -552,7 +549,7 @@ public theorem cpc_check_op_int_wp (Γ : Env)
             by_cases hU1 : op = 0x0020#32 ∨ op = 0x0021#32 ∨ op = 0x002D#32 ∨ op = 0x002E#32 ∨
                 op = 0x0091#32 ∨ op = 0x0092#32
             · rcases hU1 with rfl | rfl | rfl | rfl | rfl | rfl <;> (
-                c0_op_prune herrB.elim
+                frecipe c0_op_prune
                 all_goals (
                   have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                   have hdI : declSp = 0x0000000100000000#64 := by wnf_omega
@@ -564,13 +561,13 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                       clear hmN Rn
                       apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                       refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
-                      c0_op_nb herrB.elim
+                      frecipe c0_op_nb
                       exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                         Or.inl ⟨by simp, nr.a0.toNat, hchEq, hdI, by wnf_omega⟩))
             · simp only [not_or] at hU1
               by_cases hIsp : op = 0x002F#32
               · subst hIsp
-                c0_op_prune herrB.elim
+                frecipe c0_op_prune
                 have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                 have hdB : declSp = 0#64 := by wnf_omega
                 rcases rawOpChildren_cnt1 hctxB.elim hfrB.elim hc1 with ⟨_, hchEq, ha0B, ha0S⟩
@@ -581,12 +578,12 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                     clear hmN Rn
                     apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                     refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim, ?_⟩
-                    c0_op_nb herrB.elim
+                    frecipe c0_op_nb
                     exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                       Or.inr (Or.inl ⟨rfl, nr.a0.toNat, hchEq, hdB, by wnf_omega⟩)
               · by_cases hAM : op = 0x0022#32 ∨ op = 0x0024#32
                 · rcases hAM with rfl | rfl <;> (
-                    c0_op_prune herrB.elim
+                    frecipe c0_op_prune
                     all_goals (
                       have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
                       have hdI : declSp = 0x0000000100000000#64 := by wnf_omega
@@ -602,7 +599,7 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                         ⟨by simp, by rw [rawOpChildren_length]; exact hc2, hdI, hall⟩))))
                 · simp only [not_or] at hAM
                   by_cases hBinI : 0x0023 ≤ op.toNat ∧ op.toNat ≤ 0x0028
-                  · c0_op_prune herrB.elim
+                  · frecipe c0_op_prune
                     have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
                     have hdI : declSp = 0x0000000100000000#64 := by wnf_omega
                     rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B, ha0S,
@@ -615,7 +612,7 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                         refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S, hhm.elim,
                           ?_⟩
-                        c0_op_nb herrB.elim
+                        frecipe c0_op_nb
                         have hsp0 : rawNodeSpack in0 cert nr.a0.toNat =
                             0x0000000100000000#64 := by wnf_omega
                         obtain ⟨Rn2, hmN2⟩ := focus_rawNodeRec hctxB.elim.1 hctxB.elim.2.1 hhm.elim
@@ -626,13 +623,13 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                             apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                             refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
                               hhm.elim, ?_⟩
-                            c0_op_nb herrB.elim
+                            frecipe c0_op_nb
                             exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inr (Or.inr (Or.inl
                                 ⟨hBinI.1, hBinI.2, nr.a0.toNat, nr.a1.toNat, hchEq, hdI,
                                   hsp0, by wnf_omega⟩)))
                   · by_cases hCmp : 0x0029 ≤ op.toNat ∧ op.toNat ≤ 0x002C
-                    · c0_op_prune herrB.elim
+                    · frecipe c0_op_prune
                       have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
                       have hdB : declSp = 0#64 := by wnf_omega
                       rcases rawOpChildren_cnt2 hctxB.elim hfrB.elim hc2 with ⟨_, hchEq, ha0B,
@@ -645,7 +642,7 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                           refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha0B, ha0S,
                             hhm.elim, ?_⟩
-                          c0_op_nb herrB.elim
+                          frecipe c0_op_nb
                           have hsp0 : rawNodeSpack in0 cert nr.a0.toNat =
                               0x0000000100000000#64 := by wnf_omega
                           obtain ⟨Rn2,
@@ -657,12 +654,12 @@ public theorem cpc_check_op_int_wp (Γ : Env)
                               apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                               refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B, ha1S,
                                 hhm.elim, ?_⟩
-                              c0_op_nb herrB.elim
+                              frecipe c0_op_nb
                               exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                 Or.inr (Or.inr (Or.inr (Or.inr
                                   ⟨hCmp.1, hCmp.2, nr.a0.toNat, nr.a1.toNat, hchEq, hdB,
                                     hsp0, by wnf_omega⟩)))
-                    · c0_op_prune herrB.elim
+                    · frecipe c0_op_prune
           · sym =>
               fsteps
               · tactic => exact rawOpCnt_of_shiftr16_eq3 (by assumption)
@@ -756,7 +753,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                       (fun () => op = 0x0040#32 ∨ op = 0x0041#32)
                       (fun _ () hG1 => ?_)
                       (fun _j1 hJ1 => ?_)
-                    · c0_op_nb herrB.elim
+                    · frecipe c0_op_nb
                       have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                       have hrNil : rest = [] :=
                         List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
@@ -768,7 +765,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                       · apply hJ1; exact Or.inr (by wnf_omega)
                       · -- Group 2 (`0x0042`):
                         have hG2 : op = 0x0042#32 := by wnf_omega
-                        c0_op_nb herrB.elim
+                        frecipe c0_op_nb
                         have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                         have hrNil : rest = [] :=
                           List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
@@ -779,7 +776,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                           (fun () => op = 0x006C#32 ∨ op = 0x006D#32 ∨ op = 0x006E#32)
                           (fun _ () hG3 => ?_)
                           (fun _j3 hJ3 => ?_)
-                        · c0_op_nb herrB.elim
+                        · frecipe c0_op_nb
                           have hc1 : rawOpCnt nr = 1 := by rw [← hcnt]; wnf_omega
                           have hrNil : rest = [] :=
                             List.eq_nil_of_length_eq_zero (by rw [hrestLen, hc1])
@@ -796,7 +793,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                 op = 0x0049#32 ∨ op = 0x004B#32)
                               (fun _ () hG4 => ?_)
                               (fun _j4 hJ4 => ?_)
-                            · c0_op_nb herrB.elim
+                            · frecipe c0_op_nb
                               have hc2 : 2 ≤ rawOpCnt nr := by rw [← hcnt]; wnf_omega
                               have hrNe : rest ≠ [] := fun h => by
                                 have := congrArg List.length h; simp [hrestLen] at this; omega
@@ -825,7 +822,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                     op = 0x004A#32 ∨ (0x004C ≤ op.toNat ∧ op.toNat ≤ 0x0053))
                                   (fun _ () hG5 => ?_)
                                   (fun _j5 hJ5 => ?_)
-                                · c0_op_nb herrB.elim
+                                · frecipe c0_op_nb
                                   have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
                                   have hdEq : declSp = rawNodeSpack in0 cert c0 :=
                                     by first | assumption | (symm; assumption)
@@ -845,7 +842,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                       refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1, ha1B,
                                         ha1S,
                                         hhm.elim, ?_⟩
-                                      c0_op_nb herrB.elim
+                                      frecipe c0_op_nb
                                       exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                         ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                           (Or.inl ⟨hG5, nr.a1.toNat, hrest1, hdEq,
@@ -868,7 +865,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                         · apply hJ5; wnf_omega
                                         · exact hJ5b () trivial
                                         · exact hJ5b () trivial)
-                                    c0_op_nb herrB.elim
+                                    frecipe c0_op_nb
                                     · -- Group 6 (`0x0054`):
                                       have hG6 : op = 0x0054#32 := by wnf_omega
                                       have hc2 : rawOpCnt nr = 2 := by rw [← hcnt]; wnf_omega
@@ -891,7 +888,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                           refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
                                             ha1B, ha1S,
                                             hhm.elim, ?_⟩
-                                          c0_op_nb herrB.elim
+                                          frecipe c0_op_nb
                                           exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                             ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                               (Or.inr (Or.inl ⟨hG6, nr.a1.toNat, hrest1, hdEq,
@@ -902,7 +899,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                       apply hSumBv
                                       refine ⟨in0, cert, R, hctxB.elim, hfrB.elim, hhm.elim,
                                         fun tw htw => ?_⟩
-                                      c0_op_nb herrB.elim
+                                      frecipe c0_op_nb
                                       have htwNe : tw ≠ 0#64 := by wnf_omega
                                       have htwProps :
                                           2 ≤ (rawOpChildren t.1 (t.2.1 / 4) nr).length ∧
@@ -956,7 +953,7 @@ public theorem cpc_check_op_bv_simple_wp (Γ : Env)
                                           refine ⟨isCertW != 0#32, in0, cert, R, hctxB.elim.1,
                                             ha1B, ha1S,
                                             hhm.elim, ?_⟩
-                                          c0_op_nb herrB.elim
+                                          frecipe c0_op_nb
                                           exact hQB.elim 1#64 (Or.inr rfl) fun _ =>
                                             ⟨c0, rest, hcons, hbv0, Or.inr (Or.inr (Or.inr (Or.inr
                                               (Or.inr (Or.inr (Or.inr ⟨hG8.1, hG8.2, nr.a1.toNat,

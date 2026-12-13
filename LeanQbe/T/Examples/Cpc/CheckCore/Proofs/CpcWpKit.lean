@@ -2174,24 +2174,22 @@ scoped macro "peel_p_group" P:term "," hJo:ident "," hJn:ident : tactic =>
     (fun _ xs mN hP => by (try dsimp only [Blocks.get]); c0_done $hJo xs mN hP) (fun _ $hJn => ?_))
 
 /-- Unified 16-byte `CpcNodeRec` field loader (`a0` @ 0, `a1` @ 4, `op_ar` @ 8, `sort_id` @ 12). -/
+scoped fc_recipe! cpcStepNodeLoadR (nr hmNode) := "
+  (try c0_hstraight) <;> first
+  | refine wp_load_bytes_zero rfl (by decide) $hmNode rfl
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_a0 $nr) ?_
+  | refine wp_load_bytes_off 4 rfl (by decide) $hmNode (by first | rfl | exact congrArg (_ + ·) rfl)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_a1 $nr) ?_
+  | refine wp_load_bytes_off 8 rfl (by decide) $hmNode (by first | rfl | exact congrArg (_ + ·) rfl)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_op_ar $nr) ?_
+  | refine wp_load_bytes_off 12 rfl (by decide) $hmNode
+      (by first | rfl | exact congrArg (_ + ·) rfl) (by rw [CpcNodeRec.toBytes_length $nr]; decide)
+      (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_sort_id $nr) ?_"
 scoped macro "cpc_step_node_load" nr:term "," hmNode:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_bytes_zero rfl (by decide) $hmNode rfl
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_a0 $nr) ?_
-    | refine wp_load_bytes_off 4 rfl (by decide) $hmNode
-        (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_a1 $nr) ?_
-    | refine wp_load_bytes_off 8 rfl (by decide) $hmNode
-        (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_op_ar $nr) ?_
-    | refine wp_load_bytes_off 12 rfl (by decide) $hmNode
-        (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide)
-        (by rw [CpcNodeRec.toBytes_length $nr]; decide) (CpcNodeRec.slice_sort_id $nr) ?_)
-
+  `(tactic| frecipe cpcStepNodeLoadR ($nr) ($hmNode))
 scoped macro "step_node_load" nr:term "," hmNode:term : tactic =>
   `(tactic| cpc_step_node_load $nr, $hmNode)
 scoped macro "step_load_refine" nr:term "," hm:term "," t:term : tactic =>
@@ -2200,206 +2198,204 @@ scoped macro "step_load_guard0" nr:term "," hm:term "," hret0:term "," h:ident :
   `(tactic| cpc_step_node_load $nr, $hm <;> step_guard0 $hret0, $h)
 
 /-- Unified 16-byte `CpcStepHdr` field loader. -/
-scoped macro "cpc_step_step_hdr" sh:ident hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_bytes_zero rfl (by decide) $hm rfl
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_opc_flags $sh) ?_
-    | refine wp_load_bytes_off 4 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_concl $sh) ?_
-    | refine wp_load_bytes_off 8 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_n_prem $sh) ?_
-    | refine wp_load_bytes_off 12 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide)
-        (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_n_arg $sh) ?_)
-
-scoped macro "step_sh_cc" sh:ident hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
-scoped macro "step_sh_bb" sh:ident hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
+scoped fc_recipe! cpcStepStepHdrR (sh hm) := "
+  (try c0_hstraight) <;> first
+  | refine wp_load_bytes_zero rfl (by decide) $hm rfl
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_opc_flags $sh) ?_
+  | refine wp_load_bytes_off 4 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_concl $sh) ?_
+  | refine wp_load_bytes_off 8 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_n_prem $sh) ?_
+  | refine wp_load_bytes_off 12 rfl (by decide) $hm (by first | rfl | exact congrArg (_ + ·) rfl)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide)
+      (by rw [CpcStepHdr.toBytes_length $sh]; decide) (CpcStepHdr.slice_n_arg $sh) ?_"
+scoped macro "cpc_step_step_hdr" sh:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepStepHdrR $sh ($hm))
+scoped macro "step_sh_cc" sh:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
+scoped macro "step_sh_bb" sh:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_step_hdr $sh $hm)
 
 /-- Unified 64-byte `CpcProbHdr` loader covering all 16 `u32` fields (`0..60`). -/
-scoped macro "cpc_step_prob_hdr" ph:ident hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_hdr64_u32_0 $hm rfl (CpcProbHdr.toBytes_length $ph)
-        (CpcProbHdr.slice_magic $ph) ?_
-    | refine wp_load_hdr64_u32 4 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_version $ph) ?_
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_sorts $ph) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_syms $ph) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_nodes $ph) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_pool $ph) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_lit $ph) ?_
-    | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_asserts $ph) ?_
-    | refine wp_load_hdr64_u32 32 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_lemmas $ph) ?_
-    | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_n_dt $ph) ?_
-    | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_prob_bytes $ph) ?_
-    | refine wp_load_hdr64_u32 44 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_rom_bytes $ph) ?_
-    | refine wp_load_hdr64_u32 48 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved0 $ph) ?_
-    | refine wp_load_hdr64_u32 52 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved1 $ph) ?_
-    | refine wp_load_hdr64_u32 56 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved2 $ph) ?_
-    | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
-        (by decide) (CpcProbHdr.slice_reserved3 $ph) ?_)
-
-scoped macro "step_ph_cc" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_ph_bb" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
-scoped macro "step_prob_hdr6_ext" ph:ident hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
+scoped fc_recipe! cpcStepProbHdrR (ph hm) := "
+  (try c0_hstraight) <;> first
+  | refine wp_load_hdr64_u32_0 $hm rfl (CpcProbHdr.toBytes_length $ph)
+      (CpcProbHdr.slice_magic $ph) ?_
+  | refine wp_load_hdr64_u32 4 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_version $ph) ?_
+  | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_sorts $ph) ?_
+  | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_syms $ph) ?_
+  | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_nodes $ph) ?_
+  | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_pool $ph) ?_
+  | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_lit $ph) ?_
+  | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_asserts $ph) ?_
+  | refine wp_load_hdr64_u32 32 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_lemmas $ph) ?_
+  | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_n_dt $ph) ?_
+  | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_prob_bytes $ph) ?_
+  | refine wp_load_hdr64_u32 44 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_rom_bytes $ph) ?_
+  | refine wp_load_hdr64_u32 48 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_reserved0 $ph) ?_
+  | refine wp_load_hdr64_u32 52 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_reserved1 $ph) ?_
+  | refine wp_load_hdr64_u32 56 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_reserved2 $ph) ?_
+  | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcProbHdr.toBytes_length $ph)
+      (by decide) (CpcProbHdr.slice_reserved3 $ph) ?_"
+scoped macro "cpc_step_prob_hdr" ph:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepProbHdrR $ph ($hm))
+scoped macro "step_ph_cc" ph:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
+scoped macro "step_ph_bb" ph:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_prob_hdr $ph $hm)
+scoped macro "step_prob_hdr6_ext" ph:fcRecipeArg hm:term : tactic =>
+  `(tactic| cpc_step_prob_hdr $ph $hm)
 
 /-- Unified 64-byte `CpcCertHdr` loader covering all 16 `u32` fields (`0..60`). -/
-scoped macro "cpc_step_cert_hdr" ch:ident hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_hdr64_u32_0 $hm rfl (CpcCertHdr.toBytes_length $ch)
-        (CpcCertHdr.slice_magic $ch) ?_
-    | refine wp_load_hdr64_u32 4 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_version $ch) ?_
-    | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_sorts_x $ch) ?_
-    | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_syms_x $ch) ?_
-    | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_nodes_x $ch) ?_
-    | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_pool_x $ch) ?_
-    | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_lit_x $ch) ?_
-    | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_n_steps $ch) ?_
-    | refine wp_load_hdr64_u32 32 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_step_words $ch) ?_
-    | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_max_depth $ch) ?_
-    | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_scratch_bytes $ch) ?_
-    | refine wp_load_hdr64_u32 44 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_aux_bytes $ch) ?_
-    | refine wp_load_hdr64_u32 48 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_reserved0 $ch) ?_
-    | refine wp_load_hdr64_u32 52 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_reserved1 $ch) ?_
-    | refine wp_load_hdr64_u32 56 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_reserved2 $ch) ?_
-    | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
-        (by decide) (CpcCertHdr.slice_reserved3 $ch) ?_)
-
-scoped macro "step_ch_cc" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_ch_bb" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
-scoped macro "step_cert_hdr5_ext" ch:ident hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
+scoped fc_recipe! cpcStepCertHdrR (ch hm) := "
+  (try c0_hstraight) <;> first
+  | refine wp_load_hdr64_u32_0 $hm rfl (CpcCertHdr.toBytes_length $ch)
+      (CpcCertHdr.slice_magic $ch) ?_
+  | refine wp_load_hdr64_u32 4 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_version $ch) ?_
+  | refine wp_load_hdr64_u32 8 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_sorts_x $ch) ?_
+  | refine wp_load_hdr64_u32 12 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_syms_x $ch) ?_
+  | refine wp_load_hdr64_u32 16 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_nodes_x $ch) ?_
+  | refine wp_load_hdr64_u32 20 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_pool_x $ch) ?_
+  | refine wp_load_hdr64_u32 24 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_lit_x $ch) ?_
+  | refine wp_load_hdr64_u32 28 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_n_steps $ch) ?_
+  | refine wp_load_hdr64_u32 32 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_step_words $ch) ?_
+  | refine wp_load_hdr64_u32 36 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_max_depth $ch) ?_
+  | refine wp_load_hdr64_u32 40 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_scratch_bytes $ch) ?_
+  | refine wp_load_hdr64_u32 44 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_aux_bytes $ch) ?_
+  | refine wp_load_hdr64_u32 48 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_reserved0 $ch) ?_
+  | refine wp_load_hdr64_u32 52 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_reserved1 $ch) ?_
+  | refine wp_load_hdr64_u32 56 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_reserved2 $ch) ?_
+  | refine wp_load_hdr64_u32 60 $hm (congrArg (_ + ·) rfl) (CpcCertHdr.toBytes_length $ch)
+      (by decide) (CpcCertHdr.slice_reserved3 $ch) ?_"
+scoped macro "cpc_step_cert_hdr" ch:fcRecipeArg hm:term : tactic =>
+  `(tactic| frecipe cpcStepCertHdrR $ch ($hm))
+scoped macro "step_ch_cc" ch:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
+scoped macro "step_ch_bb" ch:fcRecipeArg hm:term : tactic => `(tactic| cpc_step_cert_hdr $ch $hm)
+scoped macro "step_cert_hdr5_ext" ch:fcRecipeArg hm:term : tactic =>
+  `(tactic| cpc_step_cert_hdr $ch $hm)
 
 /-- Unified 128-byte `CpcState` field loader & mutator covering all 21 fields (`0..124`). -/
-scoped macro "cpc_step_state_load" hm:term : tactic =>
-  `(tactic| (try c0_hstraight) <;> first
-    | refine wp_load_state_0 $hm rfl ?_
-    | refine wp_load_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_in0_len _) ?_
-    | refine wp_load_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_cert_ptr _) ?_
-    | refine wp_load_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_cert_len _) ?_
-    | refine wp_load_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_work_ptr _) ?_
-    | refine wp_load_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_work_len _) ?_
-    | refine wp_load_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_fact_off _) ?_
-    | refine wp_load_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_scope_off _) ?_
-    | refine wp_load_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_mark_off _) ?_
-    | refine wp_load_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_scratch_off _) ?_
-    | refine wp_load_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_scratch_top _) ?_
-    | refine wp_load_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_n_sorts _) ?_
-    | refine wp_load_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_n_syms _) ?_
-    | refine wp_load_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_n_nodes _) ?_
-    | refine wp_load_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_total_sorts _) ?_
-    | refine wp_load_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_total_syms _) ?_
-    | refine wp_load_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_total_nodes _) ?_
-    | refine wp_load_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_n_steps _) ?_
-    | refine wp_load_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_max_depth _) ?_
-    | refine wp_load_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_cur_depth _) ?_
-    | refine wp_load_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
-        (CpcState.slice_mark_epoch _) ?_)
-
+scoped fc_recipe! cpcStepStateLoadR (hm) := "
+  (try c0_hstraight) <;> first
+  | refine wp_load_state_0 $hm rfl ?_
+  | refine wp_load_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide) (CpcState.slice_in0_len _) ?_
+  | refine wp_load_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_cert_ptr _) ?_
+  | refine wp_load_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_cert_len _) ?_
+  | refine wp_load_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_work_ptr _) ?_
+  | refine wp_load_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_work_len _) ?_
+  | refine wp_load_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_fact_off _) ?_
+  | refine wp_load_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_scope_off _) ?_
+  | refine wp_load_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_mark_off _) ?_
+  | refine wp_load_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_scratch_off _) ?_
+  | refine wp_load_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_scratch_top _) ?_
+  | refine wp_load_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide) (CpcState.slice_n_sorts _) ?_
+  | refine wp_load_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide) (CpcState.slice_n_syms _) ?_
+  | refine wp_load_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide) (CpcState.slice_n_nodes _) ?_
+  | refine wp_load_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_total_sorts _) ?_
+  | refine wp_load_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_total_syms _) ?_
+  | refine wp_load_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_total_nodes _) ?_
+  | refine wp_load_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_n_steps _) ?_
+  | refine wp_load_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_max_depth _) ?_
+  | refine wp_load_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_cur_depth _) ?_
+  | refine wp_load_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.slice_mark_epoch _) ?_"
+scoped macro "cpc_step_state_load" hm:term : tactic => `(tactic| frecipe cpcStepStateLoadR ($hm))
 scoped macro "step_st_arr" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
 scoped macro "step_st_cc" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
 scoped macro "step_st_bb" hm:term : tactic => `(tactic| cpc_step_state_load $hm)
-
 scoped macro "step_state_u64" off:num "," hmSt:ident "," sl:term : tactic =>
   `(tactic| c0_refine wp_load_state_u64 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_)
-
 scoped macro "step_state_u32" off:num "," hmSt:ident "," sl:term : tactic =>
   `(tactic| c0_refine wp_load_state_u32 $off $hmSt (congrArg (_ + ·) rfl) (by decide) $sl ?_)
 
-scoped macro "cpc_step_state_store" m:ident hm:ident : tactic =>
-  `(tactic| (
-    (first
-      | refine wp_store_state_0 $hm rfl ?_
-      | refine wp_store_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_in0_len_toBytes _ _) ?_
-      | refine wp_store_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_cert_ptr_toBytes _ _) ?_
-      | refine wp_store_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_cert_len_toBytes _ _) ?_
-      | refine wp_store_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_work_ptr_toBytes _ _) ?_
-      | refine wp_store_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_work_len_toBytes _ _) ?_
-      | refine wp_store_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_fact_off_toBytes _ _) ?_
-      | refine wp_store_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_scope_off_toBytes _ _) ?_
-      | refine wp_store_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_mark_off_toBytes _ _) ?_
-      | refine wp_store_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_scratch_off_toBytes _ _) ?_
-      | refine wp_store_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_scratch_top_toBytes _ _) ?_
-      | refine wp_store_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_n_sorts_toBytes _ _) ?_
-      | refine wp_store_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_n_syms_toBytes _ _) ?_
-      | refine wp_store_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_n_nodes_toBytes _ _) ?_
-      | refine wp_store_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_total_sorts_toBytes _ _) ?_
-      | refine wp_store_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_total_syms_toBytes _ _) ?_
-      | refine wp_store_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_total_nodes_toBytes _ _) ?_
-      | refine wp_store_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_n_steps_toBytes _ _) ?_
-      | refine wp_store_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_max_depth_toBytes _ _) ?_
-      | refine wp_store_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_cur_depth_toBytes _ _) ?_
-      | refine wp_store_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
-          (CpcState.set_mark_epoch_toBytes _ _) ?_)
-    clear $hm $m
-    intro $m $hm))
-
+scoped fc_recipe! cpcStepStateStoreR (m hm) := "
+  (first
+  | refine wp_store_state_0 $hm rfl ?_
+  | refine wp_store_state_u64 8 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_in0_len_toBytes _ _) ?_
+  | refine wp_store_state_u64 16 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_cert_ptr_toBytes _ _) ?_
+  | refine wp_store_state_u64 24 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_cert_len_toBytes _ _) ?_
+  | refine wp_store_state_u64 32 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_work_ptr_toBytes _ _) ?_
+  | refine wp_store_state_u64 40 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_work_len_toBytes _ _) ?_
+  | refine wp_store_state_u64 48 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_fact_off_toBytes _ _) ?_
+  | refine wp_store_state_u64 56 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_scope_off_toBytes _ _) ?_
+  | refine wp_store_state_u64 64 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_mark_off_toBytes _ _) ?_
+  | refine wp_store_state_u64 72 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_scratch_off_toBytes _ _) ?_
+  | refine wp_store_state_u64 80 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_scratch_top_toBytes _ _) ?_
+  | refine wp_store_state_u32 88 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_n_sorts_toBytes _ _) ?_
+  | refine wp_store_state_u32 92 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_n_syms_toBytes _ _) ?_
+  | refine wp_store_state_u32 96 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_n_nodes_toBytes _ _) ?_
+  | refine wp_store_state_u32 100 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_total_sorts_toBytes _ _) ?_
+  | refine wp_store_state_u32 104 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_total_syms_toBytes _ _) ?_
+  | refine wp_store_state_u32 108 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_total_nodes_toBytes _ _) ?_
+  | refine wp_store_state_u32 112 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_n_steps_toBytes _ _) ?_
+  | refine wp_store_state_u32 116 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_max_depth_toBytes _ _) ?_
+  | refine wp_store_state_u32 120 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_cur_depth_toBytes _ _) ?_
+  | refine wp_store_state_u32 124 $hm (congrArg (_ + ·) rfl) (by decide)
+      (CpcState.set_mark_epoch_toBytes _ _) ?_)
+  clear $hm $m; intro $m $hm"
+scoped macro "cpc_step_state_store" m:fcRecipeArg hm:fcRecipeArg : tactic =>
+  `(tactic| frecipe cpcStepStateStoreR $m $hm)
 end CpcWpKit
 
 end

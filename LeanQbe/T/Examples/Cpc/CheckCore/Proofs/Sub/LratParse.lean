@@ -409,9 +409,9 @@ public theorem cpc_lrat_parse_nat_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcR
         have hbWs : isDimacsWs b = true := (dimacs_isWs_iff b).mp (by
           rw [hbNat] at hwsEq; split at hwsEq <;> first | assumption | contradiction)
         c0_hstraight; refine lrat_wp_store_array_u64 outPtr 0 (by simp) houtMem
-          (by dsimp [Arg.val]; simp) fun m1 hm1 => ?_
+          (by dsimp [Arg.val]) fun m1 hm1 => ?_
         c0_hstraight; refine lrat_wp_store_array_u64 outPtr 1 (by simp) hm1
-          (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
+          (by dsimp [Arg.val]) fun m2 hm2 => ?_
         c0_hfast_nogrp_nobound; exact hQ 1#64 accBv (basePtr + BitVec.ofNat 64 k) m2 (Or.inr rfl)
           (by fperm hm2) fun _ => ⟨accBv.toNat, k, hik, hkLe, haccB,
             by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl,
@@ -467,9 +467,9 @@ public theorem cpc_lrat_parse_nat_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcR
     have hkEq : k = bs.length := by
       have hnot : ¬ k < bs.length := fun h => hge ((ptr_lt_iff_nat hfit hkLe).mpr h); omega
     subst hkEq; c0_hstraight; refine lrat_wp_store_array_u64 outPtr 0 (by simp) houtMem
-      (by dsimp [Arg.val]; simp) fun m1 hm1 => ?_
+      (by dsimp [Arg.val]) fun m1 hm1 => ?_
     c0_hstraight; refine lrat_wp_store_array_u64 outPtr 1 (by simp) hm1
-      (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
+      (by dsimp [Arg.val]) fun m2 hm2 => ?_
     c0_hfast_nogrp_nobound
     exact hQ 1#64 accBv (basePtr + BitVec.ofNat 64 bs.length) m2 (Or.inr rfl)
       (by fperm hm2) fun _ => ⟨accBv.toNat, bs.length, hik, Nat.le_refl _, haccB,
@@ -555,8 +555,8 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
       have hout1 : (array (t := i64) outPtr [o0n, o1n] ⋆ (bytes basePtr bs ⋆ array (t := i64) clBuf
         clWsC ⋆ R)) m1 := by fperm hm1'
       c0_hstraight
-      refine lrat_wp_load_array_u64 outPtr 0 (by simp) hout1 (by dsimp [Arg.val]; simp) ?_
-      c0_hstraight; refine lrat_wp_load_array_u64 outPtr 1 (by simp) hout1 (by dsimp [Arg.val]; rfl)
+      refine lrat_wp_load_array_u64 outPtr 0 (by simp) hout1 (by dsimp [Arg.val]) ?_
+      c0_hstraight; refine lrat_wp_load_array_u64 outPtr 1 (by simp) hout1 (by dsimp [Arg.val])
         ?_
       dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]
       have hvToNat : o0n.toNat = vNat := by
@@ -655,9 +655,9 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
       have hv0 : o0n = 0#64 := of_decide_eq_true (by dsimp [Arg.val] at hv0B; exact hv0B)
       have hvNat0 : vNat = 0 := (by rw [← hvToNat, hv0]; rfl); c0_hstraight
       refine lrat_wp_store_array_u64 outPtr 0 (by simp) hout1
-        (by dsimp [Arg.val]; simp) fun m2 hm2 => ?_
+        (by dsimp [Arg.val]) fun m2 hm2 => ?_
       c0_hstraight; refine lrat_wp_store_array_u64 outPtr 1 (by simp) hm2
-        (by dsimp [Arg.val]; rfl) fun m3 hm3 => ?_
+        (by dsimp [Arg.val]) fun m3 hm3 => ?_
       c0_hfast_nogrp_nobound
       refine hQ 1#64 nBv o1n clWsC m3 (Or.inr rfl) hclL (by fperm hm3) fun _ => ?_
       have hbNe45 : b ≠ 45 := by
@@ -874,9 +874,9 @@ public theorem cpc_lrat_lit_in_clause_wp (Γ : Env) (hUnwrap : Γ.Has "cpc_unwra
   have hstIn0 : st.in0_ptr = in0Ptr := (by rw [hstEq]; rfl)
   have hstCert : st.cert_ptr = certPtr := (by rw [hstEq]; rfl)
   unfold Func.wp cpc_lrat_lit_in_clause_body; try c0_hstraight
-  refine lrat_wp_load_array_u64 clInfo 0 (by simp) hmInfo (by dsimp [Arg.val]; simp) ?_
+  refine lrat_wp_load_array_u64 clInfo 0 (by simp) hmInfo (by dsimp [Arg.val]) ?_
   c0_hstraight
-  refine lrat_wp_load_array_u64 clInfo 1 (by simp) hmInfo (by dsimp [Arg.val]; rfl) ?_
+  refine lrat_wp_load_array_u64 clInfo 1 (by simp) hmInfo (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]; try c0_hstraight
   refine wp_load_state_0 hmSt rfl ?_; try c0_hstraight; rw [hstIn0]
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_

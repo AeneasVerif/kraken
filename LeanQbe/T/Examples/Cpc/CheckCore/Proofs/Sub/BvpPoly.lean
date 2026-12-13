@@ -1109,7 +1109,7 @@ private theorem wp_soa_acc1 {Γ : Env} {Q : Post [i64]} {X : XPost} {mA : Mem 64
       region (scr + 800#64) 224 ⋆ array (t := i64) (scr + 1024#64) soa1 ⋆ array (t := i64)
         (scr + 1024#64 + BitVec.ofNat 64 (24 * cB.toNat)) soa2 ⋆ Rem ⋆ Rrest)) mA :=
     by unfold SPairM at hmCarv; framecalc using hmCarv
-  c0s; refine bvp_wp_st64 (scr + 768#64) 3 (by simp) hmTmpM (by dsimp [Arg.val, scr]; rfl)
+  c0s; refine bvp_wp_st64 (scr + 768#64) 3 (by simp) hmTmpM (by dsimp [Arg.val, scr])
     fun m0 hm0 => ?_
   change (array (t := i64) (scr + 768#64) [t0, t1v, t2v, 0#64] ⋆ _) m0 at hm0
   let nvB := nvAndW &&& (255 : Val i64)

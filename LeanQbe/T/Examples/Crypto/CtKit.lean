@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.SemExt.CT
 public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Mem
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
@@ -97,44 +98,28 @@ theorem wpGen_ct_call_has {Γ : WpEnvG LeakTrace} {rs as bs : List Ty}
     wpGen ObsSem.ct Γ Q X (.call f args k) m tr :=
   ⟨P, fun _ _ _ _ _ => False, hp, hk, fun _ _ _ _ _ hf => False.elim hf⟩
 
-macro "t_ct_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic => `(tactic|
-  simp only [LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_ret,
-    LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_let, LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_load,
-    LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_store, LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_jnz,
-    LeanQbe.T.Examples.Crypto.CtKit.wpGen_ct_jump, LeanQbe.T.Op.wp, LeanQbe.T.op1, LeanQbe.T.op2,
-    LeanQbe.T.op3, LeanQbe.T.vals, LeanQbe.T.Arg.val, LeanQbe.T.Blocks.get_here,
-    LeanQbe.T.Blocks.get_there, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_copy,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_add, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_sub,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_mul,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_umulw,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_addc,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_subb,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_and, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_or,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_xor, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_not,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_shl, LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_lshr,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_rotl,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_rotr,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_bswap,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_cmp,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_select,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_zext,
-    LeanQbe.T.Examples.Crypto.CtKit.isDoitSafe_trunc, LeanQbe.T.Ty.hasFloat, LeanQbe.T.Ty.bswapOk,
-    Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false, LeanQbe.T.OpCode.wp_copy,
-    LeanQbe.T.OpCode.wp_add, LeanQbe.T.OpCode.wp_sub, LeanQbe.T.OpCode.wp_mul,
-    LeanQbe.T.OpCode.wp_umulw, LeanQbe.T.OpCode.wp_addc, LeanQbe.T.OpCode.wp_subb,
-    LeanQbe.T.OpCode.wp_and,
-    LeanQbe.T.OpCode.wp_or, LeanQbe.T.OpCode.wp_xor, LeanQbe.T.OpCode.wp_not,
-    LeanQbe.T.OpCode.wp_shl, LeanQbe.T.OpCode.wp_lshr, LeanQbe.T.OpCode.wp_rotl,
-    LeanQbe.T.OpCode.wp_rotr,
-    LeanQbe.T.OpCode.wp_bswap, LeanQbe.T.OpCode.wp_cmp, LeanQbe.T.OpCode.wp_select,
-    LeanQbe.T.OpCode.wp_zext, LeanQbe.T.OpCode.wp_trunc,
-    LeanQbe.T.Examples.Crypto.CtKit.le_8_64_iff, LeanQbe.T.Examples.Crypto.CtKit.le_32_64_iff,
-    LeanQbe.T.Examples.Crypto.CtKit.not_bswap32_bad,
-    LeanQbe.T.Examples.Crypto.CtKit.not_bswap64_bad, LeanQbe.T.lift1, LeanQbe.T.lift2,
-    LeanQbe.T.lift3, LeanQbe.T.liftCmp, cast_eq, eq_self, true_and, and_true, $extra,*])
+fc_simp_set! ctUnfoldSet := [
+  wpGen_ct_ret, wpGen_ct_let, wpGen_ct_load, wpGen_ct_store, wpGen_ct_jnz, wpGen_ct_jump,
+  Op.wp, op1, op2, op3, vals, Arg.val, Blocks.get_here, Blocks.get_there,
+  isDoitSafe_copy, isDoitSafe_add, isDoitSafe_sub, isDoitSafe_mul, isDoitSafe_umulw,
+  isDoitSafe_addc, isDoitSafe_subb, isDoitSafe_and, isDoitSafe_or, isDoitSafe_xor,
+  isDoitSafe_not, isDoitSafe_shl, isDoitSafe_lshr, isDoitSafe_rotl, isDoitSafe_rotr,
+  isDoitSafe_bswap, isDoitSafe_cmp, isDoitSafe_select, isDoitSafe_zext, isDoitSafe_trunc,
+  Ty.hasFloat, Ty.bswapOk, Bool.not_false, Bool.not_true, Bool.false_eq_true, ite_false,
+  OpCode.wp_copy, OpCode.wp_add, OpCode.wp_sub, OpCode.wp_mul, OpCode.wp_umulw, OpCode.wp_addc,
+  OpCode.wp_subb, OpCode.wp_and, OpCode.wp_or, OpCode.wp_xor, OpCode.wp_not, OpCode.wp_shl,
+  OpCode.wp_lshr, OpCode.wp_rotl, OpCode.wp_rotr, OpCode.wp_bswap, OpCode.wp_cmp,
+  OpCode.wp_select, OpCode.wp_zext, OpCode.wp_trunc, le_8_64_iff, le_32_64_iff,
+  not_bswap32_bad, not_bswap64_bad, lift1, lift2, lift3, liftCmp, cast_eq, eq_self, true_and,
+  and_true
+]
 
-macro "t_ct_unfold" : tactic => `(tactic| t_ct_unfold_with [BitVec.ofNat_eq_ofNat])
-macro "t_ct_unfold_raw" : tactic => `(tactic| t_ct_unfold_with [])
+macro "t_ct_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| fsimp [LeanQbe.T.Examples.Crypto.CtKit.ctUnfoldSet, $extra,*])
+macro "t_ct_unfold" : tactic =>
+  `(tactic| fsimp [LeanQbe.T.Examples.Crypto.CtKit.ctUnfoldSet, BitVec.ofNat_eq_ofNat])
+macro "t_ct_unfold_raw" : tactic =>
+  `(tactic| fsimp [LeanQbe.T.Examples.Crypto.CtKit.ctUnfoldSet])
 
 /-! ## 3. Loop Leakage Combinators & Structural `wpGen` Group Rules -/
 

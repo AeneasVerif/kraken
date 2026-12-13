@@ -1194,9 +1194,9 @@ public theorem cpc_lin_expr_lcm_wp (Γ : Env)
     fun hsL hmS => hQ 0#64 _ (Or.inl rfl) (lcm_mem_uncarve_out hscrFit hsL hmS)
   have hmStk0 := lcm_from_carved hmCarved
   c0_hstraight
-  refine wp_st_u64_sc pS 0 (by omega) hmStk0 (by dsimp [Arg.val]; simp) fun m1 hmStk1 => ?_
+  refine wp_st_u64_sc pS 0 (by omega) hmStk0 (by dsimp [Arg.val]) fun m1 hmStk1 => ?_
   dsimp only [Arg.val] at hmStk1; c0_hstraight
-  refine wp_st_u64_sc pS 1 (by rw [List.length_set]; omega) hmStk1 (by dsimp [Arg.val]; rfl)
+  refine wp_st_u64_sc pS 1 (by rw [List.length_set]; omega) hmStk1 (by dsimp [Arg.val])
     fun m2 hmStk2 => ?_
   dsimp only [Arg.val] at hmStk2
   have hmSt2 := lcm_stk_to_st hmStk2

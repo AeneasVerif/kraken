@@ -358,69 +358,65 @@ private theorem dagUnwrapNot?_lt_of_some {wfMode : WfMode} {in0Ptr certPtr : Bit
   refine ⟨hinLt, fun hEq => ?_⟩
   rw [hEq] at hinLt; exact Nat.not_lt.mpr (Nat.le_of_lt htotLt) hinLt
 
-local macro "step_crp_lit_unwrap" matchFlags:ident "," wantDiseq:ident "," litTid:ident ","
-    hlitLt:ident "," hUnwrap:ident "," wfMode:ident "," in0:ident "," cert:ident "," p:ident ","
-    rom:ident "," c:ident "," allSorts:ident "," allSyms:ident "," allNodes:ident "," hctx:ident ","
-    hmIn0Cert0:ident "," d:ident "," hJhdr:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun hwd1B => ?_) (fun hwd0B => ?_)
-    · have hwdTrue : $wantDiseq = true := by
-        dsimp [$wantDiseq:ident]; apply bne_iff_ne.mpr
-        have h1 : ($matchFlags &&& 1#32) = 1#32 :=
-          of_decide_eq_true (by dsimp [Arg.val] at hwd1B; exact hwd1B)
-        rw [h1]; decide
-      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $hUnwrap
-      refine ⟨$wfMode, $in0, $cert, $p, $rom, $c, $allSorts, $allSyms, $allNodes, _,
-        $hctx, $hlitLt, $hmIn0Cert0, ?_⟩
-      refine wp_join_same (ts := [i32, i32])
-        (fun (eqTidBv, wantOpBv, ()) =>
-          eqTidBv.toNat < ($d).nNodes ∧
-          (wantOpBv = 13#32 ∨ wantOpBv = 14#32) ∧
-          (($wantDiseq = false ∧ eqTidBv.toNat = ($litTid).toNat ∧
-              UInt16.ofNat wantOpBv.toNat = NodeOp.eq.toUInt16) ∨
-           ($wantDiseq = true ∧
-             ((∃ inner, subUnwrapNot? $d ($litTid).toNat = some inner ∧ inner ≠ noneId ∧
-                 eqTidBv.toNat = inner.toNat ∧
-                 UInt16.ofNat wantOpBv.toNat = NodeOp.eq.toUInt16) ∨
-              (subUnwrapNot? $d ($litTid).toNat = none ∧ eqTidBv.toNat = ($litTid).toNat ∧
-                 UInt16.ofNat wantOpBv.toNat = NodeOp.distinct.toUInt16)))))
-        (fun _ ⟨eqT, wO, ⟨⟩⟩ hP => by
-          dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
-          exact $hJhdr (eqT, wO, ()) hP)
-        (fun _ hJin => ?_)
-      c0_hstraight; refine wp_jnz_split' (fun hinNeB => ?_) (fun hinEqB => ?_)
-      · c0_hfast_nogrp_nobound
-        cases hun : dagUnwrapNot? $d ($litTid).toNat with
-        | none =>
-          dsimp [Arg.val] at hinNeB; rw [hun] at hinNeB; exact absurd rfl (bne_iff_ne.mp hinNeB)
-        | some inner =>
-          rcases dagUnwrapNot?_lt_of_some $hctx $hlitLt hun with ⟨hinLt, hinNe⟩
-          exact hJin (inner.toBitVec, 13#32, ())
-            ⟨hinLt, Or.inl rfl, Or.inr ⟨hwdTrue, Or.inl ⟨inner, hun, hinNe, rfl, rfl⟩⟩⟩
-      · c0_hfast_nogrp_nobound
-        have hunNone : subUnwrapNot? $d ($litTid).toNat = none := by
-          change dagUnwrapNot? $d ($litTid).toNat = none
-          cases hun : dagUnwrapNot? $d ($litTid).toNat with
-          | none => rfl
-          | some inner =>
-            exfalso
-            rcases dagUnwrapNot?_lt_of_some $hctx $hlitLt hun with ⟨_, hinNe⟩
-            have h1 := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hinEqB; exact hinEqB)
-            rw [hun] at h1
-            exact hinNe (UInt32.toBitVec_inj.mp h1)
-        exact hJin ($litTid, 14#32, ())
-          ⟨$hlitLt, Or.inr rfl, Or.inr ⟨hwdTrue, Or.inr ⟨hunNone, rfl, rfl⟩⟩⟩
+local fc_recipe! step_crp_lit_unwrap := "
+  c0_hstraight; refine wp_jnz_split' (fun hwd1B => ?_) (fun hwd0B => ?_)
+  · have hwdTrue : wantDiseq = true := by
+      dsimp [wantDiseq]; apply bne_iff_ne.mpr
+      have h1 : (matchFlags &&& 1#32) = 1#32 :=
+        of_decide_eq_true (by dsimp [Arg.val] at hwd1B; exact hwd1B)
+      rw [h1]; decide
+    apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hUnwrap
+    refine ⟨wfMode, in0, cert, p, rom, c, allSorts, allSyms, allNodes, _,
+      hctx, hlitLt, hmIn0Cert0, ?_⟩
+    refine wp_join_same (ts := [i32, i32])
+      (fun (eqTidBv, wantOpBv, ()) =>
+        eqTidBv.toNat < (d).nNodes ∧
+        (wantOpBv = 13#32 ∨ wantOpBv = 14#32) ∧
+        ((wantDiseq = false ∧ eqTidBv.toNat = (litTid).toNat ∧
+            UInt16.ofNat wantOpBv.toNat = NodeOp.eq.toUInt16) ∨
+         (wantDiseq = true ∧
+           ((∃ inner, subUnwrapNot? d (litTid).toNat = some inner ∧ inner ≠ noneId ∧
+               eqTidBv.toNat = inner.toNat ∧
+               UInt16.ofNat wantOpBv.toNat = NodeOp.eq.toUInt16) ∨
+            (subUnwrapNot? d (litTid).toNat = none ∧ eqTidBv.toNat = (litTid).toNat ∧
+               UInt16.ofNat wantOpBv.toNat = NodeOp.distinct.toUInt16)))))
+      (fun _ ⟨eqT, wO, ⟨⟩⟩ hP => by
+        dsimp only [Blocks.get_here]; c0_hfast_nogrp_nobound
+        exact hJhdr (eqT, wO, ()) hP)
+      (fun _ hJin => ?_)
+    c0_hstraight; refine wp_jnz_split' (fun hinNeB => ?_) (fun hinEqB => ?_)
     · c0_hfast_nogrp_nobound
-      have hwdFalse : $wantDiseq = false := by
-        dsimp [$wantDiseq:ident]; apply Bool.eq_false_iff.mpr; intro hbad
-        have hne0 := bne_iff_ne.mp hbad
-        have hlt2 : ($matchFlags &&& 1#32).toNat < 2 := by
-          rw [BitVec.toNat_and]; change _ &&& (2 ^ 1 - 1) < 2
-          rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (by decide)
-        have hne0N : ($matchFlags &&& 1#32).toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
-        exact of_decide_eq_false (by dsimp [Arg.val] at hwd0B; exact hwd0B)
-          (BitVec.eq_of_toNat_eq (by change _ = 1; omega))
-      exact $hJhdr ($litTid, 13#32, ()) ⟨$hlitLt, Or.inl rfl, Or.inl ⟨hwdFalse, rfl, rfl⟩⟩))
+      cases hun : dagUnwrapNot? d (litTid).toNat with
+      | none =>
+        dsimp [Arg.val] at hinNeB; rw [hun] at hinNeB; exact absurd rfl (bne_iff_ne.mp hinNeB)
+      | some inner =>
+        rcases dagUnwrapNot?_lt_of_some hctx hlitLt hun with ⟨hinLt, hinNe⟩
+        exact hJin (inner.toBitVec, 13#32, ())
+          ⟨hinLt, Or.inl rfl, Or.inr ⟨hwdTrue, Or.inl ⟨inner, hun, hinNe, rfl, rfl⟩⟩⟩
+    · c0_hfast_nogrp_nobound
+      have hunNone : subUnwrapNot? d (litTid).toNat = none := by
+        change dagUnwrapNot? d (litTid).toNat = none
+        cases hun : dagUnwrapNot? d (litTid).toNat with
+        | none => rfl
+        | some inner =>
+          exfalso
+          rcases dagUnwrapNot?_lt_of_some hctx hlitLt hun with ⟨_, hinNe⟩
+          have h1 := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hinEqB; exact hinEqB)
+          rw [hun] at h1
+          exact hinNe (UInt32.toBitVec_inj.mp h1)
+      exact hJin (litTid, 14#32, ())
+        ⟨hlitLt, Or.inr rfl, Or.inr ⟨hwdTrue, Or.inr ⟨hunNone, rfl, rfl⟩⟩⟩
+  · c0_hfast_nogrp_nobound
+    have hwdFalse : wantDiseq = false := by
+      dsimp [wantDiseq]; apply Bool.eq_false_iff.mpr; intro hbad
+      have hne0 := bne_iff_ne.mp hbad
+      have hlt2 : (matchFlags &&& 1#32).toNat < 2 := by
+        rw [BitVec.toNat_and]; change _ &&& (2 ^ 1 - 1) < 2
+        rw [Nat.and_two_pow_sub_one_eq_mod]; exact Nat.mod_lt _ (by decide)
+      have hne0N : (matchFlags &&& 1#32).toNat ≠ 0 := fun h => hne0 (BitVec.eq_of_toNat_eq h)
+      exact of_decide_eq_false (by dsimp [Arg.val] at hwd0B; exact hwd0B)
+        (BitVec.eq_of_toNat_eq (by change _ = 1; omega))
+    exact hJhdr (litTid, 13#32, ()) ⟨hlitLt, Or.inl rfl, Or.inl ⟨hwdFalse, rfl, rfl⟩⟩"
 
 private theorem getElem_pair_len1_aux {b : BitVec 64} (xs ys : List (BitVec 64)) :
     ∀ a : BitVec 64, ((a :: xs) ++ (b :: ys))[xs.length + 1]'(by simp) = b := by
@@ -1416,8 +1412,7 @@ public theorem cpc_crp_lit_matches_wp (Γ : Env)
         hworkFit hwlLe hstEq hnVarsLe hprofLe hvmapPtr hvmapBnd hvmapOk hdag hnbEq
         heqLt hnr har2 hopW ha0Lt ha1Lt ha0Sort ha1Sort ha0Bv ha1Bv hhdr hisSingle
         he0Ptr hlen0Nat (by omega) he0Sub.2 hm hmNr herr0 hQ
-  · step_crp_lit_unwrap matchFlags, wantDiseq, litTid, hlitLt, hUnwrap, wfMode, in0, cert, p, rom,
-      c, allSorts, allSyms, allNodes, hctx, hmIn0Cert0, d, hJhdr
+  · frecipe step_crp_lit_unwrap
 
 #assert_std3 cpc_crp_lit_matches_wp
 

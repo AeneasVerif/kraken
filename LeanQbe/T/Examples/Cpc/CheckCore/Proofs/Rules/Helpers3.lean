@@ -289,7 +289,7 @@ public theorem cpc_term_is_closed_wp (Γ : Env) (hVar : Γ.Has "cpc_node_is_var_
       (fun h => absurd h (by decide))
   rcases cpcWorkRestFrame_state hmScr0 with ⟨_, hmStInit⟩
   step_state_u64 72, hmStInit, ws.state.slice_scratch_off; rw [hstScrOff]; clear hmStInit
-  c0_refine wp_store_array32 hmScr0 (i := 0) (by dsimp [Arg.val]; rfl) (by omega) fun m1 hmScr1 =>
+  c0_refine wp_store_array32 hmScr0 (i := 0) (by dsimp [Arg.val]) (by omega) fun m1 hmScr1 =>
     ?_; clear hmScr0; rcases cpcWorkRestFrame_state hmScr1 with ⟨_, hmSt1⟩
   step_state_u32 108, hmSt1, ws.state.slice_total_nodes; clear hmSt1
   c0_refine wp_loop_inv_mu (ts := [i64, i64])
