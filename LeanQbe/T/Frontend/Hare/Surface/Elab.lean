@@ -167,6 +167,20 @@ private def constValToValExpr (t : HareTy) (cv : ConstVal) : MetaM Lean.Expr := 
   | .alias _ u, cv | .err u, cv => constValToValExpr u cv
   | _, _ => throwError "constant does not match expected type '{hareTyDesc t}'"
 
+private partial def foldDefaultTuple (f : HareTy → MetaM Lean.Expr) :
+    List HareTy → MetaM Lean.Expr
+  | [] => pure unitExpr
+  | t :: ts => do
+    return mkProdE (mkApp (Lean.mkConst ``Val) (hareTyToExpr t))
+      (mkApp (Lean.mkConst ``ValTuple) (hareTyListExpr ts)) (← f t) (← foldDefaultTuple f ts)
+
+private partial def foldDefaultFields (f : HareTy → MetaM Lean.Expr) :
+    StructFields → MetaM Lean.Expr
+  | [] => pure unitExpr
+  | (_, t) :: fs => do
+    return mkProdE (mkApp (Lean.mkConst ``Val) (hareTyToExpr t))
+      (mkApp (Lean.mkConst ``ValStruct) (structFieldsExpr fs)) (← f t) (← foldDefaultFields f fs)
+
 private partial def defaultValExpr : HareTy → MetaM Lean.Expr
   | .int it => pure (mkBvLit it.width 0)
   | .bool => pure (Lean.mkConst ``Bool.false) | .rune => pure (mkBvLit 32 0)
@@ -174,33 +188,29 @@ private partial def defaultValExpr : HareTy → MetaM Lean.Expr
   | .nullablePtr _ => pure (mkApp (Lean.mkConst ``Option.none [.zero]) (Lean.mkConst ``NonNullPtr))
   | .slice _ => pure (Lean.mkConst ``SliceVal.empty)
   | .err t | .alias _ t => defaultValExpr t
-  | .tuple ts => goList ts
-  | .struct _ _ fs => goFields fs
+  | .tuple ts => foldDefaultTuple defaultValExpr ts
+  | .struct _ _ fs => foldDefaultFields defaultValExpr fs
   | .tagged (t :: ts) => do
     pure <| mkApp3 (Lean.mkConst ``Sum.inl [.zero, .zero])
       (mkApp (Lean.mkConst ``Val) (hareTyToExpr t))
       (mkApp (Lean.mkConst ``ValTagged) (hareTyListExpr ts)) (← defaultValExpr t)
   | t => throwError "type '{hareTyDesc t}' has no default zero value"
-where
-  goList : List HareTy → MetaM Lean.Expr
-    | [] => pure unitExpr
-    | t :: ts => do
-      pure <| mkProdE (mkApp (Lean.mkConst ``Val) (hareTyToExpr t))
-        (mkApp (Lean.mkConst ``ValTuple) (hareTyListExpr ts)) (← defaultValExpr t) (← goList ts)
-  goFields : StructFields → MetaM Lean.Expr
-    | [] => pure unitExpr
-    | (_, t) :: fs => do
-      let fTy := mkApp (Lean.mkConst ``Val) (hareTyToExpr t)
-      let rTy := mkApp (Lean.mkConst ``ValStruct) (structFieldsExpr fs)
-      pure <| mkProdE fTy rTy (← defaultValExpr t) (← goFields fs)
 
 /-! ## 2. Elaboration Context & `Hare.Expr` Constructors -/
 
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure VarBind where
   ty : HareTy
   fvar : Lean.Expr
   isConst : Bool
+
+set_option genSizeOf false in
+set_option genInjectivity false in
 private inductive LabelKind where | block | loop deriving DecidableEq
+
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure LabelTarget where
   kind : LabelKind
   label? : Option String
@@ -208,10 +218,16 @@ private structure LabelTarget where
   mutVars : List (String × HareTy)
   brkFVar : Lean.Expr
   cont? : Option (List (String × HareTy) × Lean.Expr) := none
+
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure ModEnv where
   types : Std.HashMap String HareTy := {}
   consts : Std.HashMap String (Option HareTy × ConstVal) := {}
   fns : Std.HashMap String (List HareTy × HareTy × Lean.Expr) := {}
+
+set_option genSizeOf false in
+set_option genInjectivity false in
 private structure ElabCtx where
   vFVar : Lean.Expr
   lFVar : Lean.Expr
@@ -415,34 +431,32 @@ private def unwrapAliasExpr (ctx : ElabCtx) : HareTy → Lean.Expr → HareTy ×
 
 private def buildErrInject (et retTy : HareTy) : MetaM Lean.Expr := do
   if et == retTy then return mkApp (Lean.mkConst ``ErrInject.refl) (hareTyToExpr et)
-  match retTy with
-  | .tagged rts =>
-    match findMemberIdx et rts with
-    | some i =>
+  if let .tagged rts := retTy then
+    if let some i := findMemberIdx et rts then
       return mkApp3 (Lean.mkConst ``ErrInject.union) (hareTyToExpr et)
         (hareTyListExpr rts) (← mkTyMember i rts)
-    | none => throwError "error '{hareTyDesc et}' cannot propagate into '{hareTyDesc retTy}'"
-  | _ => throwError "error '{hareTyDesc et}' cannot propagate into '{hareTyDesc retTy}'"
+  throwError "error '{hareTyDesc et}' cannot propagate into '{hareTyDesc retTy}'"
 
-private def buildErrPartition (retTy : HareTy) : List HareTy → MetaM (List HareTy × Lean.Expr)
-  | [] => pure ([], mkApp (Lean.mkConst ``ErrPartition.nil) (hareTyToExpr retTy))
+private def buildPartition (retTy? : Option HareTy) : List HareTy → MetaM (List HareTy × Lean.Expr)
+  | [] =>
+    pure ([], match retTy? with
+      | some rt => mkApp (Lean.mkConst ``ErrPartition.nil) (hareTyToExpr rt)
+      | none => Lean.mkConst ``AssertPartition.nil)
   | t :: ts => do
-    let (okTs, restE) ← buildErrPartition retTy ts
-    let b := #[hareTyToExpr t, hareTyListExpr ts, hareTyListExpr okTs, hareTyToExpr retTy]
-    if t.isError then
-      let inj ← buildErrInject t retTy
-      pure (okTs, mkAppN (Lean.mkConst ``ErrPartition.err) (b ++ #[mkBoolRefl true, inj, restE]))
-    else pure (t :: okTs, mkAppN (Lean.mkConst ``ErrPartition.ok) (b ++ #[mkBoolRefl false, restE]))
-
-private def buildAssertPartition : List HareTy → MetaM (List HareTy × Lean.Expr)
-  | [] => pure ([], Lean.mkConst ``AssertPartition.nil)
-  | t :: ts => do
-    let (okTs, restE) ← buildAssertPartition ts
-    let b := #[hareTyToExpr t, hareTyListExpr ts, hareTyListExpr okTs]
-    if t.isError then
-      pure (okTs, mkAppN (Lean.mkConst ``AssertPartition.err) (b ++ #[mkBoolRefl true, restE]))
-    else
-      pure (t :: okTs, mkAppN (Lean.mkConst ``AssertPartition.ok) (b ++ #[mkBoolRefl false, restE]))
+    let (okTs, restE) ← buildPartition retTy? ts
+    let pfx := #[hareTyToExpr t, hareTyListExpr ts, hareTyListExpr okTs] ++
+      (retTy?.map hareTyToExpr).toArray
+    match retTy?, t.isError with
+    | some rt, true =>
+      pure (okTs, mkAppN (Lean.mkConst ``ErrPartition.err)
+        (pfx ++ #[mkBoolRefl true, ← buildErrInject t rt, restE]))
+    | some _, false =>
+      pure (t :: okTs, mkAppN (Lean.mkConst ``ErrPartition.ok) (pfx ++ #[mkBoolRefl false, restE]))
+    | none, true =>
+      pure (okTs, mkAppN (Lean.mkConst ``AssertPartition.err) (pfx ++ #[mkBoolRefl true, restE]))
+    | none, false =>
+      pure (t :: okTs, mkAppN (Lean.mkConst ``AssertPartition.ok)
+        (pfx ++ #[mkBoolRefl false, restE]))
 
 private def stateTupleTy : List (String × HareTy) → HareTy
   | [] => .void | [(_, t)] => t | vs => .tuple (vs.map Prod.snd)
@@ -474,6 +488,16 @@ private def packArmCont (resTy : HareTy) (mutVars : List (String × HareTy)) : E
     let c ← coerceExpr ctxA ty resTy e
     pure (pTy, ← packResAndState ctxA resTy c mutVars)
 
+private partial def bindTupleProjs (allTs : List HareTy) (tupTy : HareTy) (tupFv : Lean.Expr)
+    (isConst : Bool) (k : ElabCtx → MetaM (HareTy × Lean.Expr)) :
+    Nat → ElabCtx → List (Option String × HareTy) → MetaM (HareTy × Lean.Expr)
+  | _, cur, [] => k cur
+  | idx, cur, (none, _) :: rest => bindTupleProjs allTs tupTy tupFv isConst k (idx + 1) cur rest
+  | idx, cur, (some nm, t) :: rest => do
+    let prj ← mkProjTupleE cur allTs idx t (mkVarE cur tupTy tupFv)
+    withLetBind cur nm t prj fun fv =>
+      bindTupleProjs allTs tupTy tupFv isConst k (idx + 1) (cur.setVar nm t fv isConst) rest
+
 private def unpackStateInto (ctx : ElabCtx) (mutVars : List (String × HareTy))
     (stFVar : Lean.Expr) (k : ElabCtx → MetaM (HareTy × Lean.Expr)) : MetaM (HareTy × Lean.Expr) :=
   match mutVars with
@@ -481,12 +505,7 @@ private def unpackStateInto (ctx : ElabCtx) (mutVars : List (String × HareTy))
   | [(nm, t)] => k (ctx.setVar nm t stFVar false)
   | vs =>
     let ts := vs.map Prod.snd
-    let rec go (idx : Nat) (cur : ElabCtx) : List (String × HareTy) → MetaM (HareTy × Lean.Expr)
-      | [] => k cur
-      | (nm, t) :: rest => do
-        let prj ← mkProjTupleE cur ts idx t (mkVarE cur (.tuple ts) stFVar)
-        withLetBind cur nm t prj fun fv => go (idx + 1) (cur.setVar nm t fv false) rest
-    go 0 ctx vs
+    bindTupleProjs ts (.tuple ts) stFVar false k 0 ctx (vs.map fun (nm, t) => (some nm, t))
 
 private def unpackResAndState (ctx : ElabCtx) (resTy : HareTy) (mutVars : List (String × HareTy))
     (packedE : Lean.Expr) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
@@ -495,14 +514,10 @@ private def unpackResAndState (ctx : ElabCtx) (resTy : HareTy) (mutVars : List (
     let allTs := resTy :: mutVars.map Prod.snd
     withLetBind ctx "_res_st" (.tuple allTs) packedE fun tupFv => do
       let resPrj ← mkProjTupleE ctx allTs 0 resTy (mkVarE ctx (.tuple allTs) tupFv)
-      withLetBind ctx "_res" resTy resPrj fun resFv => do
-        let rec go (idx : Nat) (cur : ElabCtx) :
-            List (String × HareTy) → MetaM (HareTy × Lean.Expr)
-          | [] => k resTy (mkVarE cur resTy resFv) cur
-          | (nm, t) :: rest => do
-            let prj ← mkProjTupleE cur allTs idx t (mkVarE cur (.tuple allTs) tupFv)
-            withLetBind cur nm t prj fun fv => go (idx + 1) (cur.setVar nm t fv false) rest
-        go 1 ctx mutVars
+      withLetBind ctx "_res" resTy resPrj fun resFv =>
+        bindTupleProjs allTs (.tuple allTs) tupFv false
+          (fun cur => k resTy (mkVarE cur resTy resFv) cur) 1 ctx
+          (mutVars.map fun (nm, t) => (some nm, t))
 
 private def resolveLabel (ctx : ElabCtx) (kind : LabelKind) (lbl? : Option String) :
     MetaM LabelTarget := do
@@ -665,29 +680,29 @@ private def elabAssignK (elabK : ElabFn) (ctx : ElabCtx) (tgt : SAssignTarget)
     elabK ctx none ptrExpr fun pTy pE c1 => do
       let (.ptr et, pE') := unwrapAliasExpr c1 pTy pE
         | throwError "pointer store requires non-nullable ptr, got '{hareTyDesc pTy}'"
+      let mkSt (c : ElabCtx) (p v : Lean.Expr) :=
+        mkApp3 (mkHead c ``Hare.Expr.store) (hareTyToExpr et) p v
       match op.toBinOp? with
       | none => elabK c1 (some et) rhs fun rTy rE c2 => do
-          k .void (mkApp3 (mkHead c2 ``Hare.Expr.store) (hareTyToExpr et)
-            pE' (← coerceExpr c2 rTy et rE)) c2
+          k .void (mkSt c2 pE' (← coerceExpr c2 rTy et rE)) c2
       | some bop =>
         withLetBind c1 "_ptr" (.ptr et) pE' fun pFv => do
           let pRef := mkVarE c1 (.ptr et) pFv
           let curE := mkApp2 (mkHead c1 ``Hare.Expr.deref) (hareTyToExpr et) pRef
           elabK c1 (some et) rhs fun rTy rE c2 => do
             let (vTy, vE) ← buildBinOpCore c2 bop et rTy curE rE
-            k .void (mkApp3 (mkHead c2 ``Hare.Expr.store) (hareTyToExpr et)
-              pRef (← coerceExpr c2 vTy et vE)) c2
+            k .void (mkSt c2 pRef (← coerceExpr c2 vTy et vE)) c2
   | .index sExpr iExpr =>
     elabK ctx none sExpr fun sTy sE c1 => do
       let (.slice et, sE') := unwrapAliasExpr c1 sTy sE
         | throwError "indexed store requires slice, got '{hareTyDesc sTy}'"
+      let mkSt (c : ElabCtx) (s i v : Lean.Expr) :=
+        mkApp4 (mkHead c ``Hare.Expr.sliceStore) (hareTyToExpr et) s i v
       elabK c1 (some .size) iExpr fun iTy iE c2 => do
         let iC ← coerceExpr c2 iTy .size iE
         match op.toBinOp? with
-        | none =>
-          let (rTy, rE) ← elabK c2 (some et) rhs fun ty e _ => pure (ty, e)
-          k .void (mkApp4 (mkHead c2 ``Hare.Expr.sliceStore) (hareTyToExpr et)
-            sE' iC (← coerceExpr c2 rTy et rE)) c2
+        | none => elabK c2 (some et) rhs fun rTy rE c3 => do
+            k .void (mkSt c3 sE' iC (← coerceExpr c3 rTy et rE)) c3
         | some bop =>
           withLetBind c2 "_sl" (.slice et) sE' fun sFv =>
           withLetBind c2 "_ix" .size iC fun iFv => do
@@ -695,8 +710,7 @@ private def elabAssignK (elabK : ElabFn) (ctx : ElabCtx) (tgt : SAssignTarget)
             let curE := mkApp3 (mkHead c2 ``Hare.Expr.sliceIndex) (hareTyToExpr et) sRef iRef
             elabK c2 (some et) rhs fun rTy rE c3 => do
               let (vTy, vE) ← buildBinOpCore c3 bop et rTy curE rE
-              k .void (mkApp4 (mkHead c3 ``Hare.Expr.sliceStore) (hareTyToExpr et)
-                sRef iRef (← coerceExpr c3 vTy et vE)) c3
+              k .void (mkSt c3 sRef iRef (← coerceExpr c3 vTy et vE)) c3
   | .field (.var nm) fname =>
     let some vb := ctx.vars[nm]? | throwError "unknown struct target '{nm}'"
     if vb.isConst then throwError "cannot assign to field of const '{nm}'"
@@ -1028,12 +1042,10 @@ private def elabUnOpK (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
   elabK ctx subH sub fun sTy sE ctx1 => do
     let (su, sE') := unwrapAliasExpr ctx1 sTy sE
     match op, su with
-    | .neg, .int it =>
+    | .neg, .int it | .bitNot, .int it =>
+      let fn := if op == .neg then ``UnOp.intNeg else ``UnOp.bitNot
       k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
-        (mkApp (Lean.mkConst ``UnOp.intNeg) (intTyToExpr it)) sE') ctx1
-    | .bitNot, .int it =>
-      k (.int it) (mkUnOpE ctx1 (.int it) (.int it)
-        (mkApp (Lean.mkConst ``UnOp.bitNot) (intTyToExpr it)) sE') ctx1
+        (mkApp (Lean.mkConst fn) (intTyToExpr it)) sE') ctx1
     | .boolNot, .bool =>
       k .bool (mkUnOpE ctx1 .bool .bool (Lean.mkConst ``UnOp.boolNot) sE') ctx1
     | .deref, .ptr et =>
@@ -1076,8 +1088,7 @@ private def elabTryK (elabK : ElabFn) (ctx : ElabCtx) (isProp : Bool) (sub : SEx
   elabK ctx none sub fun sTy sE ctx1 => do
     let (.tagged ts, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "'?'/'!' needs tagged union"
     if !ts.any HareTy.isError then throwError "'?'/'!' requires at least one error variant"
-    let (okTs, partE) ←
-      if isProp then buildErrPartition ctx1.retTy ts else buildAssertPartition ts
+    let (okTs, partE) ← buildPartition (if isProp then some ctx1.retTy else none) ts
     let nm := if isProp then ``Hare.Expr.tryProp else ``Hare.Expr.tryAssert
     k (HareTy.unwrapTy okTs)
       (mkApp4 (mkHead ctx1 nm) (hareTyListExpr ts) (hareTyListExpr okTs) partE sE') ctx1
@@ -1098,297 +1109,295 @@ private def elabSubsliceK (elabK : ElabFn) (ctx : ElabCtx) (sExpr : SExpr)
             finish ctx3 (← coerceExpr ctx3 hiTy .size hiE)
         | none => finish ctx2 (mkApp2 (mkHead ctx2 ``Hare.Expr.sliceLen) (hareTyToExpr et) sRef)
 
-/-! ## 5. Core Mutual CPS Elaborator (`elabExprK`, `elabBlockK`, `elabSeqStmtsK`) -/
+/-! ## 5. Core CPS Elaborator (`elabExprK`, `elabBlockK`, `elabSeqStmtsK`, Zero `mutual`) -/
 
-mutual
-  private partial def elabExprTerm (ctx : ElabCtx) (hint? : Option HareTy) (e : SExpr) :
-      MetaM (HareTy × Lean.Expr) :=
-    elabExprK ctx hint? e fun ty eE _ => pure (ty, eE)
+private partial def elabExprListK (elabK : ElabFn) (ctx : ElabCtx) :
+    List (SExpr × Option HareTy) → List (HareTy × Lean.Expr) →
+    (List (HareTy × Lean.Expr) → ElabCtx → MetaM (HareTy × Lean.Expr)) →
+    MetaM (HareTy × Lean.Expr)
+  | [], acc, k => k acc.reverse ctx
+  | (e, h?) :: rest, acc, k =>
+    elabK ctx h? e fun ty eE ctx1 => elabExprListK elabK ctx1 rest ((ty, eE) :: acc) k
 
-  private partial def elabExprK (ctx : ElabCtx) (hint? : Option HareTy) (e : SExpr)
-      (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
-    match e with
-    | .var nm =>
-      if let some vb := ctx.vars[nm]? then return ← k vb.ty (mkVarE ctx vb.ty vb.fvar) ctx
-      if let some (ty?, cv) := ctx.allConsts[nm]? then
-        let t := match ty?, cv with
-          | some t, _ => t | none, .flexInt _ => .int (flexHintIntTy hint?)
-          | none, .typedInt it _ => .int it | none, .bool _ => .bool
-          | none, .rune _ => .rune | none, .unit => .void
-        return ← k t (mkConstE ctx t (← constValToValExpr t cv)) ctx
-      if let some t := ctx.mod.types[nm]? then
-        if stripErrAlias t == .void then return ← k t (mkConstE ctx t unitExpr) ctx
-      throwError "unknown Hare identifier '{nm}'"
-    | .intLit v none =>
-      let it := flexHintIntTy hint?
-      let bv ← liftEx (checkFlexIntFit it v)
-      k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
-    | .intLit v (some it) =>
-      k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width (truncIntBits it v).toNat)) ctx
-    | .boolLit b =>
-      k .bool (mkConstE ctx .bool (Lean.mkConst (if b then ``Bool.true else ``Bool.false))) ctx
-    | .runeLit c =>
-      match hint? with
-      | some (.int it) =>
-        let bv ← liftEx (checkFlexIntFit it (Int.ofNat c.toNat))
-        k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
-      | _ => k .rune (mkConstE ctx .rune (mkBvLit 32 c.toNat)) ctx
-    | .voidLit => k .void (mkVoidE ctx) ctx
-    | .doneLit => k .done (mkConstE ctx .done unitExpr) ctx
-    | .nullLit => k .null (mkConstE ctx .null unitExpr) ctx
-    | .nomemLit => k nomemTy (mkConstE ctx nomemTy unitExpr) ctx
-    | .sizeExpr st | .alignExpr st =>
-      let t ← liftEx (resolveType ctx.mod.types st)
-      let n := match e with | .sizeExpr _ => t.byteSize | _ => t.align
-      k .size (mkConstE ctx .size (mkBvLit 64 n)) ctx
-    | .abortExpr => let rt := hint?.getD .never; k rt (mkAbortE ctx rt .abortCall) ctx
-    | .assertExpr cond =>
-      elabExprK ctx (some .bool) cond fun cTy cE ctx1 => do
-        k .void (mkApp (mkHead ctx1 ``Hare.Expr.assert_) (← coerceExpr ctx1 cTy .bool cE)) ctx1
-    | .lenExpr se =>
-      elabExprK ctx none se fun sTy sE ctx1 => do
-        let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE
-          | throwError "'len(...)' expects a slice, got '{hareTyDesc sTy}'"
-        k .size (mkApp2 (mkHead ctx1 ``Hare.Expr.sliceLen) (hareTyToExpr et) sE') ctx1
-    | .unop op sub => elabUnOpK elabExprK ctx hint? op sub k
-    | .binop op l r => elabBinOpK elabExprK ctx hint? op l r k
-    | .cast sub st =>
-      let dstTy ← liftEx (resolveType ctx.mod.types st)
-      if let some v := asFlexInt? ctx sub then
-        match dealiasTy dstTy with
-        | .int it =>
-          let e0 := mkConstE ctx (.int it) (mkBvLit it.width (truncIntBits it v).toNat)
-          return ← k dstTy (← explicitCastExpr ctx (.int it) dstTy e0) ctx
-        | .rune =>
-          let e0 := mkConstE ctx .rune (mkBvLit 32 (v.toNat % 2^32))
-          return ← k dstTy (← explicitCastExpr ctx .rune dstTy e0) ctx
-        | _ => pure ()
-      elabExprK ctx (some dstTy) sub fun sTy sE ctx1 => do
-        k dstTy (← explicitCastExpr ctx1 sTy dstTy sE) ctx1
-    | .assertTy sub st => elabAssertOrIsTyK elabExprK ctx false sub st k
-    | .isTy sub st => elabAssertOrIsTyK elabExprK ctx true sub st k
-    | .tryProp sub => elabTryK elabExprK ctx true sub k
-    | .tryAssert sub => elabTryK elabExprK ctx false sub k
-    | .tupleLit elems =>
-      let hs := match hint? with
-        | some (.tuple hts) =>
-          if hts.length == elems.length then hts.map some else elems.map fun _ => none
-        | _ => elems.map fun _ => none
-      elabExprListK ctx (elems.zip hs) [] fun items ctx1 =>
-        k (.tuple (items.map Prod.fst)) (mkTupleE ctx1 items) ctx1
-    | .structLit tn? fs fd => elabStructLitK elabExprK ctx hint? tn? fs fd k
-    | .field sub fname =>
-      elabExprK ctx none sub fun sTy sE ctx1 => do
-        let (su, sE') := unwrapAliasExpr ctx1 sTy sE
-        let (nm, pk, fs, stE) ← match su with
-          | .ptr (.struct nm pk fs) =>
-            pure (nm, pk, fs,
-              mkApp2 (mkHead ctx1 ``Hare.Expr.deref) (hareTyToExpr (.struct nm pk fs)) sE')
-          | .struct nm pk fs => pure (nm, pk, fs, sE')
-          | _ => throwError "field access '.{fname}' requires struct"
-        let some idx := fs.findIdx? (fun (f, _) => f == fname)
-          | throwError "struct '{nm}' has no field '{fname}'"
-        let (_, ft) := fs[idx]!
-        k ft (← mkProjStructE ctx1 nm pk fs idx fname ft stE) ctx1
-    | .tupleProj sub idx =>
-      elabExprK ctx none sub fun sTy sE ctx1 => do
-        let (.tuple ts, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "'.{idx}' requires tuple"
-        let some ft := ts[idx]? | throwError "tuple index {idx} out of bounds"
-        k ft (← mkProjTupleE ctx1 ts idx ft sE') ctx1
-    | .index sExpr iExpr =>
-      elabExprK ctx none sExpr fun sTy sE ctx1 => do
-        let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "indexing requires slice"
-        elabExprK ctx1 (some .size) iExpr fun iTy iE ctx2 => do
-          let e' := mkApp3 (mkHead ctx2 ``Hare.Expr.sliceIndex) (hareTyToExpr et)
-            sE' (← coerceExpr ctx2 iTy .size iE)
-          k et e' ctx2
-    | .subslice sExpr lo? hi? => elabSubsliceK elabExprK ctx sExpr lo? hi? k
-    | .call fnName args =>
-      let some (pTys, rTy, fnFv) := ctx.mod.fns[fnName]?
-        | throwError "unknown Hare function '{fnName}'"
-      if args.length != pTys.length then
-        throwError "call '{fnName}' expects {pTys.length} arg(s), got {args.length}"
-      elabExprListK ctx (args.zip (pTys.map some)) [] fun items ctx1 => do
-        let cs ← (items.zip pTys).mapM fun ((aTy, aE), pTy) =>
-          return (pTy, ← coerceExpr ctx1 aTy pTy aE)
-        let e' := mkApp4 (mkHead ctx1 ``Hare.Expr.call)
-          (hareTyListExpr pTys) (hareTyToExpr rTy) fnFv (mkExprListE ctx1 cs)
-        k rTy e' ctx1
-    | .ifExpr c t el? => elabIfK elabExprK ctx hint? c t el? k
-    | .ifLet _ nm st sc t el? =>
-      elabMatchK elabExprK elabBlockK ctx hint? none sc
-        [.mk (.typed (some nm) st) [.expr (.yieldExpr none (some t))],
-         .mk .default [.expr (.yieldExpr none el?)]] k
-    | .block lbl? stmts => elabBlockK ctx hint? lbl? stmts k
-    | .switchExpr lbl? sc cs => elabSwitchK elabExprK elabBlockK ctx hint? lbl? sc cs k
-    | .matchExpr lbl? sc cs => elabMatchK elabExprK elabBlockK ctx hint? lbl? sc cs k
-    | .forLoop lbl? pred b el? => elabForK elabExprK elabBindingsK ctx hint? lbl? pred b el? k
-    | .assign tgt op rhs => elabAssignK elabExprK ctx tgt op rhs k
-    | .ret val? =>
-      if ctx.inDefer then throwError "'return' is forbidden inside 'defer'"
-      let rt := hint?.getD .never
-      match val? with
-      | none => k rt (mkRetE ctx rt (← coerceExpr ctx .void ctx.retTy (mkVoidE ctx))) ctx
-      | some ve => elabExprK ctx (some ctx.retTy) ve fun vTy vE ctx1 => do
-          k rt (mkRetE ctx1 rt (← coerceExpr ctx1 vTy ctx1.retTy vE)) ctx1
-    | .yieldExpr lbl? val? | .breakExpr lbl? val? =>
-      let kind := match e with | .yieldExpr _ _ => LabelKind.block | _ => .loop
-      let tgt ← resolveLabel ctx kind lbl?
-      let rt := hint?.getD .never
-      elabExprK ctx (some tgt.resTy) (val?.getD .voidLit) fun vTy vE ctx1 => do
-        let packed ← packResAndState ctx1 tgt.resTy (← coerceExpr ctx1 vTy tgt.resTy vE) tgt.mutVars
-        k rt (mkJumpE ctx1 (packResTy tgt.resTy tgt.mutVars) rt tgt.brkFVar packed) ctx1
-    | .continueExpr lbl? =>
-      let tgt ← resolveLabel ctx .loop lbl?
-      let some (loopMuts, contFv) := tgt.cont? | throwError "internal: loop missing continue"
-      let rt := hint?.getD .never
-      k rt (mkJumpE ctx (stateTupleTy loopMuts) rt contFv (← packStateExpr ctx loopMuts)) ctx
+private partial def elabBindingsK (elabK : ElabFn) (ctx : ElabCtx) :
+    List SBinding → (ElabCtx → MetaM (HareTy × Lean.Expr)) → MetaM (HareTy × Lean.Expr)
+  | [], k => k ctx
+  | .mk isConst pat ty? init :: rest, k => do
+    let annTy? ← ty?.mapM (fun s => liftEx (resolveType ctx.mod.types s))
+    elabK ctx annTy? init fun iTy iE ctx1 => do
+      let finalTy := annTy?.getD iTy
+      let iC ← coerceExpr ctx1 iTy finalTy iE
+      match pat with
+      | .discard => withLetBind ctx1 "_disc" finalTy iC fun _ => elabBindingsK elabK ctx1 rest k
+      | .var nm =>
+        withLetBind ctx1 nm finalTy iC fun fv =>
+          elabBindingsK elabK (ctx1.setVar nm finalTy fv isConst) rest k
+      | .tuple names =>
+        let .tuple elemTys := dealiasTy finalTy
+          | throwError "tuple binding requires tuple value, got '{hareTyDesc finalTy}'"
+        if names.length != elemTys.length then throwError "tuple binding arity mismatch"
+        withLetBind ctx1 "_tup" finalTy iC fun tupFv =>
+          bindTupleProjs elemTys finalTy tupFv isConst
+            (fun cur => elabBindingsK elabK cur rest k) 0 ctx1 (names.zip elemTys)
 
-  private partial def elabExprListK (ctx : ElabCtx) :
-      List (SExpr × Option HareTy) → List (HareTy × Lean.Expr) →
-      (List (HareTy × Lean.Expr) → ElabCtx → MetaM (HareTy × Lean.Expr)) →
-      MetaM (HareTy × Lean.Expr)
-    | [], acc, k => k acc.reverse ctx
-    | (e, h?) :: rest, acc, k =>
-      elabExprK ctx h? e fun ty eE ctx1 => elabExprListK ctx1 rest ((ty, eE) :: acc) k
+private partial def scanYieldExpr (elabK : ElabFn)
+    (recStmts : ElabCtx → List SStmt → MetaM (List HareTy))
+    (lbl? : Option String) (c : ElabCtx) (inn : Bool) : SExpr → MetaM (List HareTy)
+  | .yieldExpr yl? v? =>
+    if (yl?.isNone && !inn) || (yl?.isSome && yl? == lbl?) then
+      match v? with
+      | none => pure [.void]
+      | some ve =>
+        try return [(← elabK c none ve fun ty eE _ => pure (ty, eE)).1]
+        catch _ => pure []
+    else pure []
+  | .ifExpr _ t el? | .ifLet _ _ _ _ t el? => do
+    let a ← scanYieldExpr elabK recStmts lbl? c inn t
+    let b ← match el? with
+      | some e => scanYieldExpr elabK recStmts lbl? c inn e | none => pure []
+    pure (a ++ b)
+  | .block sub? ss =>
+    if sub?.isSome && sub? == lbl? then pure [] else recStmts c ss
+  | _ => pure []
 
-  private partial def elabBlockK (ctx : ElabCtx) (hint? : Option HareTy) (lbl? : Option String)
-      (stmts : List SStmt) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
-    if !needsExplicitBlock lbl? stmts then return ← elabSeqStmtsK ctx hint? lbl? stmts k
-    let mutVars := ctx.liveMutVars (collectAssignedStmts [] stmts)
-    let resTy ← match hint? with
-      | some h => pure h
-      | none =>
-        let out ← collectYieldTys ctx lbl? false stmts
-        if out.isEmpty then pure .void else liftEx (reduceTypes out)
-    let pTy := packResTy resTy mutVars
-    let blkLam ← withLocalDeclD (Name.mkSimple (lbl?.getD "_blk")) (mkLTy ctx pTy) fun lFv => do
-      let tgt : LabelTarget := { kind := .block, label? := lbl?, resTy, mutVars, brkFVar := lFv }
-      let (_, bodyE) ← elabSeqStmtsK { ctx with labels := tgt :: ctx.labels } (some resTy) lbl?
-        stmts (packArmCont resTy mutVars)
-      mkLambdaFVars #[lFv] bodyE
-    unpackResAndState ctx resTy mutVars (mkBlockE ctx pTy blkLam) k
+private partial def collectYieldTys (elabK : ElabFn) (ctx : ElabCtx)
+    (lbl? : Option String) (inInner : Bool) (stmts : List SStmt) : MetaM (List HareTy) := do
+  let mut cur := ctx
+  let mut out : List HareTy := []
+  for s in stmts do
+    match s with
+    | .expr e =>
+      out := out ++ (← scanYieldExpr elabK (collectYieldTys elabK · lbl? true) lbl? cur inInner e)
+    | .binding bs =>
+      for (.mk isC pat ty? init) in bs do
+        try
+          let ann? ← ty?.mapM (fun st => liftEx (resolveType cur.mod.types st))
+          let (it, _) ← elabK cur ann? init fun ty eE _ => pure (ty, eE)
+          if let .var nm := pat then cur := cur.setVar nm (ann?.getD it) unitExpr isC
+        catch _ => pure ()
+    | _ => pure ()
+  pure out
 
-  private partial def collectYieldTys (ctx : ElabCtx) (lbl? : Option String) (inInner : Bool)
-      (stmts : List SStmt) : MetaM (List HareTy) := do
-    let rec scanExpr (c : ElabCtx) (inn : Bool) : SExpr → MetaM (List HareTy)
-      | .yieldExpr yl? v? =>
-        if (yl?.isNone && !inn) || (yl?.isSome && yl? == lbl?) then
-          match v? with
-          | none => pure [.void]
-          | some ve => try return [(← elabExprTerm c none ve).1] catch _ => pure []
-        else pure []
-      | .ifExpr _ t el? | .ifLet _ _ _ _ t el? => do
-        let b ← match el? with | some e => scanExpr c inn e | none => pure []
-        pure ((← scanExpr c inn t) ++ b)
-      | .block sub? ss =>
-        if sub?.isSome && sub? == lbl? then pure [] else collectYieldTys c lbl? true ss
-      | _ => pure []
-    let mut cur := ctx
-    let mut out : List HareTy := []
-    for s in stmts do
-      match s with
-      | .expr e => out := out ++ (← scanExpr cur inInner e)
-      | .binding bs =>
-        for (.mk isC pat ty? init) in bs do
-          try
-            let ann? ← ty?.mapM (fun st => liftEx (resolveType cur.mod.types st))
-            let (it, _) ← elabExprTerm cur ann? init
-            if let .var nm := pat then cur := cur.setVar nm (ann?.getD it) unitExpr isC
-          catch _ => pure ()
-      | _ => pure ()
-    pure out
-
-  private partial def elabSeqStmtsK (ctx : ElabCtx) (hint? : Option HareTy) (lbl? : Option String)
-      (stmts : List SStmt) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
-    match stmts with
-    | [] => k .void (mkVoidE ctx) ctx
-    | [.expr (.yieldExpr yl? val?)] =>
-      if yl?.isNone || yl? == lbl? then
-        match val? with | none => k .void (mkVoidE ctx) ctx | some ve => elabExprK ctx hint? ve k
-      else elabExprK ctx hint? (.yieldExpr yl? val?) k
-    | [.expr e] =>
-      elabExprK ctx none e fun eTy eE ctx1 => do
-        if eTy == .never then k .never eE ctx1
-        else
-          if containsErrorTy eTy then
-            throwError "unhandled error '{hareTyDesc eTy}' discarded in block"
-          if eTy == .void then k .void eE ctx1
-          else withLetBind ctx1 "_ign" eTy eE fun _ => k .void (mkVoidE ctx1) ctx1
-    | .expr e :: rest =>
-      elabExprK ctx none e fun eTy eE ctx1 => do
+private partial def elabSeqStmtsK (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
+    (lbl? : Option String) : List SStmt → ElabCont → MetaM (HareTy × Lean.Expr)
+  | [], k => k .void (mkVoidE ctx) ctx
+  | [.expr (.yieldExpr yl? val?)], k =>
+    if yl?.isNone || yl? == lbl? then
+      match val? with | none => k .void (mkVoidE ctx) ctx | some ve => elabK ctx hint? ve k
+    else elabK ctx hint? (.yieldExpr yl? val?) k
+  | [.expr e], k =>
+    elabK ctx none e fun eTy eE ctx1 => do
+      if eTy == .never then k .never eE ctx1
+      else
         if containsErrorTy eTy then
-          throwError "unhandled error '{hareTyDesc eTy}' discarded in stmt"
-        withLetBind ctx1 "_stmt" eTy eE fun _ => elabSeqStmtsK ctx1 hint? lbl? rest k
-    | .binding bs :: rest => elabBindingsK ctx bs fun ctx1 => elabSeqStmtsK ctx1 hint? lbl? rest k
-    | .defBind nm ty? val :: rest =>
-      let resTy? ← ty?.mapM (fun s => liftEx (resolveType ctx.mod.types s))
-      let cv ← liftEx (evalConstExpr ctx.mod.types ctx.allConsts val)
-      elabSeqStmtsK { ctx with localDefs := ctx.localDefs.insert nm (resTy?, cv) } hint? lbl? rest k
-    | .deferStmt cleanup :: rest =>
-      let (cTy, cE) ← elabExprTerm ctx.forDefer (some .void) cleanup
-      if containsErrorTy cTy then throwError "deferred expression cannot have error type"
-      let cleanupVoidE ← if cTy == .void then pure cE else
-        withLocalDeclD `_def (mkVTy ctx.forDefer cTy) fun fv =>
-          return mkLetE ctx.forDefer cTy .void cE (← mkLambdaFVars #[fv] (mkVoidE ctx.forDefer))
-      let (bodyTy, bodyE) ← elabSeqStmtsK ctx hint? lbl? rest k
-      pure (bodyTy, mkDeferE ctx bodyTy cleanupVoidE bodyE)
+          throwError "unhandled error '{hareTyDesc eTy}' discarded in block"
+        if eTy == .void then k .void eE ctx1
+        else withLetBind ctx1 "_ign" eTy eE fun _ => k .void (mkVoidE ctx1) ctx1
+  | .expr e :: rest, k =>
+    elabK ctx none e fun eTy eE ctx1 => do
+      if containsErrorTy eTy then
+        throwError "unhandled error '{hareTyDesc eTy}' discarded in stmt"
+      withLetBind ctx1 "_stmt" eTy eE fun _ => elabSeqStmtsK elabK ctx1 hint? lbl? rest k
+  | .binding bs :: rest, k =>
+    elabBindingsK elabK ctx bs fun ctx1 => elabSeqStmtsK elabK ctx1 hint? lbl? rest k
+  | .defBind nm ty? val :: rest, k => do
+    let resTy? ← ty?.mapM (fun s => liftEx (resolveType ctx.mod.types s))
+    let cv ← liftEx (evalConstExpr ctx.mod.types ctx.allConsts val)
+    elabSeqStmtsK elabK { ctx with localDefs := ctx.localDefs.insert nm (resTy?, cv) }
+      hint? lbl? rest k
+  | .deferStmt cleanup :: rest, k => do
+    let (cTy, cE) ← elabK ctx.forDefer (some .void) cleanup fun ty eE _ => pure (ty, eE)
+    if containsErrorTy cTy then throwError "deferred expression cannot have error type"
+    let cleanupVoidE ← if cTy == .void then pure cE else
+      withLocalDeclD `_def (mkVTy ctx.forDefer cTy) fun fv =>
+        return mkLetE ctx.forDefer cTy .void cE (← mkLambdaFVars #[fv] (mkVoidE ctx.forDefer))
+    let (bodyTy, bodyE) ← elabSeqStmtsK elabK ctx hint? lbl? rest k
+    pure (bodyTy, mkDeferE ctx bodyTy cleanupVoidE bodyE)
 
-  private partial def elabBindingsK (ctx : ElabCtx) (bs : List SBinding)
-      (k : ElabCtx → MetaM (HareTy × Lean.Expr)) : MetaM (HareTy × Lean.Expr) := do
-    match bs with
-    | [] => k ctx
-    | .mk isConst pat ty? init :: rest =>
-      let annTy? ← ty?.mapM (fun s => liftEx (resolveType ctx.mod.types s))
-      elabExprK ctx annTy? init fun iTy iE ctx1 => do
-        let finalTy := annTy?.getD iTy
-        let iC ← coerceExpr ctx1 iTy finalTy iE
-        match pat with
-        | .discard => withLetBind ctx1 "_disc" finalTy iC fun _ => elabBindingsK ctx1 rest k
-        | .var nm =>
-          withLetBind ctx1 nm finalTy iC fun fv =>
-            elabBindingsK (ctx1.setVar nm finalTy fv isConst) rest k
-        | .tuple names =>
-          let .tuple elemTys := dealiasTy finalTy
-            | throwError "tuple binding requires tuple value, got '{hareTyDesc finalTy}'"
-          if names.length != elemTys.length then throwError "tuple binding arity mismatch"
-          withLetBind ctx1 "_tup" finalTy iC fun tupFv => do
-            let rec bindElems (idx : Nat) (cur : ElabCtx) :
-                List (Option String × HareTy) → MetaM (HareTy × Lean.Expr)
-              | [] => elabBindingsK cur rest k
-              | (none, _) :: tl => bindElems (idx + 1) cur tl
-              | (some nm, et) :: tl => do
-                let prj ← mkProjTupleE cur elemTys idx et (mkVarE cur finalTy tupFv)
-                withLetBind cur nm et prj fun fv =>
-                  bindElems (idx + 1) (cur.setVar nm et fv isConst) tl
-            bindElems 0 ctx1 (names.zip elemTys)
-end
+private def elabBlockK (elabK : ElabFn) (ctx : ElabCtx) (hint? : Option HareTy)
+    (lbl? : Option String) (stmts : List SStmt) (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+  if !needsExplicitBlock lbl? stmts then return ← elabSeqStmtsK elabK ctx hint? lbl? stmts k
+  let mutVars := ctx.liveMutVars (collectAssignedStmts [] stmts)
+  let resTy ← match hint? with
+    | some h => pure h
+    | none =>
+      let out ← collectYieldTys elabK ctx lbl? false stmts
+      if out.isEmpty then pure .void else liftEx (reduceTypes out)
+  let pTy := packResTy resTy mutVars
+  let blkLam ← withLocalDeclD (Name.mkSimple (lbl?.getD "_blk")) (mkLTy ctx pTy) fun lFv => do
+    let tgt : LabelTarget := { kind := .block, label? := lbl?, resTy, mutVars, brkFVar := lFv }
+    let (_, bodyE) ← elabSeqStmtsK elabK { ctx with labels := tgt :: ctx.labels } (some resTy)
+      lbl? stmts (packArmCont resTy mutVars)
+    mkLambdaFVars #[lFv] bodyE
+  unpackResAndState ctx resTy mutVars (mkBlockE ctx pTy blkLam) k
+
+private partial def elabExprK (ctx : ElabCtx) (hint? : Option HareTy) (e : SExpr)
+    (k : ElabCont) : MetaM (HareTy × Lean.Expr) := do
+  match e with
+  | .var nm =>
+    if let some vb := ctx.vars[nm]? then return ← k vb.ty (mkVarE ctx vb.ty vb.fvar) ctx
+    if let some (ty?, cv) := ctx.allConsts[nm]? then
+      let t := match ty?, cv with
+        | some t, _ => t | none, .flexInt _ => .int (flexHintIntTy hint?)
+        | none, .typedInt it _ => .int it | none, .bool _ => .bool
+        | none, .rune _ => .rune | none, .unit => .void
+      return ← k t (mkConstE ctx t (← constValToValExpr t cv)) ctx
+    if let some t := ctx.mod.types[nm]? then
+      if stripErrAlias t == .void then return ← k t (mkConstE ctx t unitExpr) ctx
+    throwError "unknown Hare identifier '{nm}'"
+  | .intLit v none =>
+    let it := flexHintIntTy hint?
+    let bv ← liftEx (checkFlexIntFit it v)
+    k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
+  | .intLit v (some it) =>
+    k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width (truncIntBits it v).toNat)) ctx
+  | .boolLit b =>
+    k .bool (mkConstE ctx .bool (Lean.mkConst (if b then ``Bool.true else ``Bool.false))) ctx
+  | .runeLit c =>
+    match hint? with
+    | some (.int it) =>
+      let bv ← liftEx (checkFlexIntFit it (Int.ofNat c.toNat))
+      k (.int it) (mkConstE ctx (.int it) (mkBvLit it.width bv.toNat)) ctx
+    | _ => k .rune (mkConstE ctx .rune (mkBvLit 32 c.toNat)) ctx
+  | .voidLit => k .void (mkVoidE ctx) ctx
+  | .doneLit => k .done (mkConstE ctx .done unitExpr) ctx
+  | .nullLit => k .null (mkConstE ctx .null unitExpr) ctx
+  | .nomemLit => k nomemTy (mkConstE ctx nomemTy unitExpr) ctx
+  | .sizeExpr st | .alignExpr st =>
+    let t ← liftEx (resolveType ctx.mod.types st)
+    let n := match e with | .sizeExpr _ => t.byteSize | _ => t.align
+    k .size (mkConstE ctx .size (mkBvLit 64 n)) ctx
+  | .abortExpr => let rt := hint?.getD .never; k rt (mkAbortE ctx rt .abortCall) ctx
+  | .assertExpr cond =>
+    elabExprK ctx (some .bool) cond fun cTy cE ctx1 => do
+      k .void (mkApp (mkHead ctx1 ``Hare.Expr.assert_) (← coerceExpr ctx1 cTy .bool cE)) ctx1
+  | .lenExpr se =>
+    elabExprK ctx none se fun sTy sE ctx1 => do
+      let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE
+        | throwError "'len(...)' expects a slice, got '{hareTyDesc sTy}'"
+      k .size (mkApp2 (mkHead ctx1 ``Hare.Expr.sliceLen) (hareTyToExpr et) sE') ctx1
+  | .unop op sub => elabUnOpK elabExprK ctx hint? op sub k
+  | .binop op l r => elabBinOpK elabExprK ctx hint? op l r k
+  | .cast sub st =>
+    let dstTy ← liftEx (resolveType ctx.mod.types st)
+    if let some v := asFlexInt? ctx sub then
+      match dealiasTy dstTy with
+      | .int it =>
+        let e0 := mkConstE ctx (.int it) (mkBvLit it.width (truncIntBits it v).toNat)
+        return ← k dstTy (← explicitCastExpr ctx (.int it) dstTy e0) ctx
+      | .rune =>
+        let e0 := mkConstE ctx .rune (mkBvLit 32 (v.toNat % 2^32))
+        return ← k dstTy (← explicitCastExpr ctx .rune dstTy e0) ctx
+      | _ => pure ()
+    elabExprK ctx (some dstTy) sub fun sTy sE ctx1 => do
+      k dstTy (← explicitCastExpr ctx1 sTy dstTy sE) ctx1
+  | .assertTy sub st => elabAssertOrIsTyK elabExprK ctx false sub st k
+  | .isTy sub st => elabAssertOrIsTyK elabExprK ctx true sub st k
+  | .tryProp sub => elabTryK elabExprK ctx true sub k
+  | .tryAssert sub => elabTryK elabExprK ctx false sub k
+  | .tupleLit elems =>
+    let hs := match hint? with
+      | some (.tuple hts) =>
+        if hts.length == elems.length then hts.map some else elems.map fun _ => none
+      | _ => elems.map fun _ => none
+    elabExprListK elabExprK ctx (elems.zip hs) [] fun items ctx1 =>
+      k (.tuple (items.map Prod.fst)) (mkTupleE ctx1 items) ctx1
+  | .structLit tn? fs fd => elabStructLitK elabExprK ctx hint? tn? fs fd k
+  | .field sub fname =>
+    elabExprK ctx none sub fun sTy sE ctx1 => do
+      let (su, sE') := unwrapAliasExpr ctx1 sTy sE
+      let (nm, pk, fs, stE) ← match su with
+        | .ptr (.struct nm pk fs) =>
+          pure (nm, pk, fs,
+            mkApp2 (mkHead ctx1 ``Hare.Expr.deref) (hareTyToExpr (.struct nm pk fs)) sE')
+        | .struct nm pk fs => pure (nm, pk, fs, sE')
+        | _ => throwError "field access '.{fname}' requires struct"
+      let some idx := fs.findIdx? (fun (f, _) => f == fname)
+        | throwError "struct '{nm}' has no field '{fname}'"
+      let (_, ft) := fs[idx]!
+      k ft (← mkProjStructE ctx1 nm pk fs idx fname ft stE) ctx1
+  | .tupleProj sub idx =>
+    elabExprK ctx none sub fun sTy sE ctx1 => do
+      let (.tuple ts, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "'.{idx}' requires tuple"
+      let some ft := ts[idx]? | throwError "tuple index {idx} out of bounds"
+      k ft (← mkProjTupleE ctx1 ts idx ft sE') ctx1
+  | .index sExpr iExpr =>
+    elabExprK ctx none sExpr fun sTy sE ctx1 => do
+      let (.slice et, sE') := unwrapAliasExpr ctx1 sTy sE | throwError "indexing requires slice"
+      elabExprK ctx1 (some .size) iExpr fun iTy iE ctx2 => do
+        let e' := mkApp3 (mkHead ctx2 ``Hare.Expr.sliceIndex) (hareTyToExpr et)
+          sE' (← coerceExpr ctx2 iTy .size iE)
+        k et e' ctx2
+  | .subslice sExpr lo? hi? => elabSubsliceK elabExprK ctx sExpr lo? hi? k
+  | .call fnName args =>
+    let some (pTys, rTy, fnFv) := ctx.mod.fns[fnName]?
+      | throwError "unknown Hare function '{fnName}'"
+    if args.length != pTys.length then
+      throwError "call '{fnName}' expects {pTys.length} arg(s), got {args.length}"
+    elabExprListK elabExprK ctx (args.zip (pTys.map some)) [] fun items ctx1 => do
+      let cs ← (items.zip pTys).mapM fun ((aTy, aE), pTy) =>
+        return (pTy, ← coerceExpr ctx1 aTy pTy aE)
+      let e' := mkApp4 (mkHead ctx1 ``Hare.Expr.call)
+        (hareTyListExpr pTys) (hareTyToExpr rTy) fnFv (mkExprListE ctx1 cs)
+      k rTy e' ctx1
+  | .ifExpr c t el? => elabIfK elabExprK ctx hint? c t el? k
+  | .ifLet _ nm st sc t el? =>
+    elabMatchK elabExprK (elabBlockK elabExprK) ctx hint? none sc
+      [.mk (.typed (some nm) st) [.expr (.yieldExpr none (some t))],
+       .mk .default [.expr (.yieldExpr none el?)]] k
+  | .block lbl? stmts => elabBlockK elabExprK ctx hint? lbl? stmts k
+  | .switchExpr lbl? sc cs => elabSwitchK elabExprK (elabBlockK elabExprK) ctx hint? lbl? sc cs k
+  | .matchExpr lbl? sc cs => elabMatchK elabExprK (elabBlockK elabExprK) ctx hint? lbl? sc cs k
+  | .forLoop lbl? pred b el? =>
+    elabForK elabExprK (elabBindingsK elabExprK) ctx hint? lbl? pred b el? k
+  | .assign tgt op rhs => elabAssignK elabExprK ctx tgt op rhs k
+  | .ret val? =>
+    if ctx.inDefer then throwError "'return' is forbidden inside 'defer'"
+    let rt := hint?.getD .never
+    match val? with
+    | none => k rt (mkRetE ctx rt (← coerceExpr ctx .void ctx.retTy (mkVoidE ctx))) ctx
+    | some ve => elabExprK ctx (some ctx.retTy) ve fun vTy vE ctx1 => do
+        k rt (mkRetE ctx1 rt (← coerceExpr ctx1 vTy ctx1.retTy vE)) ctx1
+  | .yieldExpr lbl? val? | .breakExpr lbl? val? =>
+    let kind := match e with | .yieldExpr _ _ => LabelKind.block | _ => .loop
+    let tgt ← resolveLabel ctx kind lbl?
+    let rt := hint?.getD .never
+    elabExprK ctx (some tgt.resTy) (val?.getD .voidLit) fun vTy vE ctx1 => do
+      let packed ← packResAndState ctx1 tgt.resTy (← coerceExpr ctx1 vTy tgt.resTy vE) tgt.mutVars
+      k rt (mkJumpE ctx1 (packResTy tgt.resTy tgt.mutVars) rt tgt.brkFVar packed) ctx1
+  | .continueExpr lbl? =>
+    let tgt ← resolveLabel ctx .loop lbl?
+    let some (loopMuts, contFv) := tgt.cont? | throwError "internal: loop missing continue"
+    let rt := hint?.getD .never
+    k rt (mkJumpE ctx (stateTupleTy loopMuts) rt contFv (← packStateExpr ctx loopMuts)) ctx
+
+private def elabExprTerm (ctx : ElabCtx) (hint? : Option HareTy) (e : SExpr) :
+    MetaM (HareTy × Lean.Expr) :=
+  elabExprK ctx hint? e fun ty eE _ => pure (ty, eE)
 
 /-! ## 6. Module Elaboration & `hare_module!` Command Macro -/
 
 private def mkTupVType (vFVar : Lean.Expr) (ts : List HareTy) : Lean.Expr :=
   mkApp3 (Lean.mkConst ``Tup) hareTyConst vFVar (hareTyListExpr ts)
 
-private def mkTupProj (vFVar : Lean.Expr) : List HareTy → Nat → Lean.Expr → MetaM Lean.Expr
-  | t :: ts, 0, tupE =>
-    pure <| mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
-      (mkApp vFVar (hareTyToExpr t)) (mkTupVType vFVar ts) tupE
-  | t :: ts, i + 1, tupE =>
-    mkTupProj vFVar ts i <| mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
-      (mkApp vFVar (hareTyToExpr t)) (mkTupVType vFVar ts) tupE
-  | [], _, _ => throwError "internal: Tup projection out of range"
-
 private def mkFnTupType (fFVar : Lean.Expr) (sigs : List FnSig) : Lean.Expr :=
   mkApp2 (Lean.mkConst ``Hare.FnTup) fFVar (mkListLit fnSigConst (sigs.map fnSigExpr))
 
-private def mkFnTupProj (fFVar : Lean.Expr) : List FnSig → Nat → Lean.Expr → MetaM Lean.Expr
-  | (as, r) :: rest, 0, tupE =>
-    pure <| mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero])
-      (mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r)) (mkFnTupType fFVar rest) tupE
-  | (as, r) :: rest, i + 1, tupE =>
-    mkFnTupProj fFVar rest i <| mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero])
-      (mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r)) (mkFnTupType fFVar rest) tupE
-  | [], _, _ => throwError "internal: FnTup projection out of range"
+private partial def mkRightTupProj {α : Type} (elemTy : α → Lean.Expr)
+    (restTy : List α → Lean.Expr) : List α → Nat → Lean.Expr → MetaM Lean.Expr
+  | a :: as, 0, tupE =>
+    pure <| mkApp3 (Lean.mkConst ``Prod.fst [.zero, .zero]) (elemTy a) (restTy as) tupE
+  | a :: as, i + 1, tupE =>
+    mkRightTupProj elemTy restTy as i <|
+      mkApp3 (Lean.mkConst ``Prod.snd [.zero, .zero]) (elemTy a) (restTy as) tupE
+  | [], _, _ => throwError "internal: right-nested tuple projection out of range"
+
+private def mkTupProj (vFVar : Lean.Expr) : List HareTy → Nat → Lean.Expr → MetaM Lean.Expr :=
+  mkRightTupProj (fun t => mkApp vFVar (hareTyToExpr t)) (mkTupVType vFVar)
+
+private def mkFnTupProj (fFVar : Lean.Expr) : List FnSig → Nat → Lean.Expr → MetaM Lean.Expr :=
+  mkRightTupProj (fun (as, r) => mkApp2 fFVar (hareTyListExpr as) (hareTyToExpr r))
+    (mkFnTupType fFVar)
 
 private def mkNamesTupTy (sigs : List FnSig) : Lean.Expr :=
   let strLam := Lean.Expr.lam `_ fnSigConst (Lean.mkConst ``String) .default
