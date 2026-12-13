@@ -436,7 +436,7 @@ end AgreeKit
   | .cmp _ _ _ _ => 12 | .select _ => 13
   | .zext _ _ => 14 | .sext _ _ => 15 | .trunc _ _ => 16 | .ofBool _ => 17
   | .addc _ => 18 | .subb _ => 19 | .umulw _ => 20 | .smulw _ => 21
-  | .bitcast _ _ _ => 22 | .ffma _ => 23 | .vfcvt _ _ => 24
+  | .bitcast _ _ _ => 22 | .ffma _ => 23 | .vfcvt _ _ => 24 | .fcmp _ _ _ _ => 25
   | _ => 0
 
 private theorem OpCode.cases_tag {sig ts : List Ty} (code : OpCode sig ts)
@@ -451,7 +451,7 @@ private theorem OpCode.cases_tag {sig ts : List Ty} (code : OpCode sig ts)
     (haddc : ∀ n, P (.addc n)) (hsubb : ∀ n, P (.subb n))
     (humw : ∀ n, P (.umulw n)) (hsmw : ∀ n, P (.smulw n))
     (hbc : ∀ t u h, P (.bitcast t u h)) (hfma : ∀ t, P (.ffma t))
-    (hvfcvt : ∀ s d, P (.vfcvt s d))
+    (hvfcvt : ∀ s d, P (.vfcvt s d)) (hfcmp : ∀ o t m h, P (.fcmp o t m h))
     (hother : opTag code = 0 → P code) : P code := by
   cases code <;> first
     | exact hcopy _ | exact hadd _ | exact hsub _ | exact hmul _ | exact hneg _
@@ -460,7 +460,8 @@ private theorem OpCode.cases_tag {sig ts : List Ty} (code : OpCode sig ts)
     | exact hcmp _ _ _ _ | exact hsel _
     | exact hzext _ _ | exact hsext _ _ | exact htrunc _ _ | exact hofb _
     | exact haddc _ | exact hsubb _ | exact humw _ | exact hsmw _
-    | exact hbc _ _ _ | exact hfma _ | exact hvfcvt _ _ | exact hother rfl
+    | exact hbc _ _ _ | exact hfma _ | exact hvfcvt _ _ | exact hfcmp _ _ _ _
+    | exact hother rfl
 
 private theorem OpCode.cases_tag_k {pred : Nat → Bool} {sig ts : List Ty} (code : OpCode sig ts)
     {motive : ∀ {sig ts : List Ty}, OpCode sig ts → Prop}
@@ -513,17 +514,20 @@ private theorem OpCode.cases_tag_k {pred : Nat → Bool} {sig ts : List Ty} (cod
     (fma : ∀ t, (pred 23 = false → motive (.ffma t)) → motive (.ffma t) :=
       by intro _ k; exact k rfl)
     (vfcvt : ∀ s d, (pred 24 = false → motive (.vfcvt s d)) → motive (.vfcvt s d) :=
-      by intro _ _ k; exact k rfl) :
+      by intro _ _ k; exact k rfl)
+    (fcmp : ∀ o t m h, (pred 25 = false → motive (.fcmp o t m h)) → motive (.fcmp o t m h) :=
+      by intro _ _ _ _ k; exact k rfl) :
     motive code :=
   OpCode.cases_tag (P := fun c => (pred (opTag c) = false → motive c) → motive c) code
     copy add sub mul neg and or xor shl lshr ashr cmp sel zext sext trunc ofb
-    addc subb umw smw bc fma vfcvt (fun h k => k (h.symm ▸ h0)) (other code)
+    addc subb umw smw bc fma vfcvt fcmp (fun h k => k (h.symm ▸ h0)) (other code)
 
 /-- List-backed membership test on `opTag` that reduces by `rfl` on every concrete `OpCode`. -/
 @[expose] public def opTagIn (mask : List Nat) (t : Nat) : Bool :=
   mask.any (Nat.beq · t)
 
 public abbrev maskVecMem : List Nat := [23, 24]
+public abbrev maskCmpFcmp : List Nat := [12, 25]
 
 public abbrev maskAddSub : List Nat := [2, 3]
 public abbrev maskMulw : List Nat := [20, 21]
@@ -640,6 +644,15 @@ public theorem OpCode.cases_cmp
     {sig ts : List Ty} (code : OpCode sig ts) : motive code :=
   OpCode.cases_tag_k (pred := (Nat.beq · 12)) code other
     (cmp := fun co t m h _ => cmp co t m h)
+
+public theorem OpCode.cases_cmp_fcmp
+    {motive : ∀ {sig ts : List Ty}, OpCode sig ts → Prop}
+    (cmp : ∀ co t m h, motive (.cmp co t m h))
+    (fcmp : ∀ o t m h, motive (.fcmp o t m h))
+    (other : ∀ {sig ts} (c : OpCode sig ts), opTagIn maskCmpFcmp (opTag c) = false → motive c)
+    {sig ts : List Ty} (code : OpCode sig ts) : motive code :=
+  OpCode.cases_tag_k (pred := opTagIn maskCmpFcmp) code other
+    (cmp := fun co t m h _ => cmp co t m h) (fcmp := fun o t m h _ => fcmp o t m h)
 
 public theorem OpCode.cases_cmp_bool
     {motive : ∀ {sig : List Ty}, OpCode sig [.bool] → Prop}

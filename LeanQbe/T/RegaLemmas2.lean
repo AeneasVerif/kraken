@@ -1361,7 +1361,7 @@ private theorem extractLea64_recAddVarImm {G : VCtx} {defs : Trie DefFact}
     | imm64 _ | addImm64 _ _ | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _
     | binVarImm _ _ _ _ | shlVarImm _ _ _ | sextVar _ _ _ | zextVar _ _ _ | truncVar _ _ _
     | cmpZeroVar _ _ _ | testBitVar _ _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ =>
+    | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ | fcmpF64 _ _ _ _ _ =>
       dsimp only [recordAddVarImm] at h; rw [hdx] at h; cases h
     | scaleOff idx0 sh0 d0 =>
       dsimp only [recordAddVarImm] at h; rw [hdx] at h; dsimp only at h

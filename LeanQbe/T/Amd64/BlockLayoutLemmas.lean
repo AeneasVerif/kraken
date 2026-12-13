@@ -868,20 +868,20 @@ private theorem x64_lift_fallsTo (hl : LayoutHost x64Target x64LayoutOps)
       (fun s' hp => hcont s' hp.1 hp.2)
       (fun h post' hc0 hci => hspec h 0 post' hc0 fun s' hq hfr => hci s' ⟨hq, hfr⟩)
 
-private theorem x64_lift_branch (hl : LayoutHost x64Target x64LayoutOps)
+private theorem x64_lift_branch (vClob : List RegMm) (hl : LayoutHost x64Target x64LayoutOps)
     {k j : Nat} {l : Sym} {c : List Directive} {fClob : FlagMask} (vb : Bool)
     {s : MachineData} {post : MachineState → Prop}
     (hnl : Rega.NoLab x64Target.toIsa c)
     (hc : c.IsInfixAt (origProg trapPadDir hl) k)
     (hlab : x64Mach.labelAddr hl.base l = layoutAddrOf hl j)
-    (hcont : ∀ s', x64Mach.Frame x64Gpr.condReads s s' x64Scratch [] fClob →
+    (hcont : ∀ s', x64Mach.Frame x64Gpr.condReads s s' x64Scratch vClob fClob →
       x64Mach.mem s' = x64Mach.mem s →
       (vb = true → (layoutMach x64Target x64LayoutOps trapPadDir).Run hl j s' post) ∧
       (vb = false → (layoutMach x64Target x64LayoutOps trapPadDir).Run hl (k + c.length) s' post))
     (hspec : ∀ (h : Host) (k' j' : Nat) (post' : MachineState → Prop),
       c.IsInfixAt (x64Mach.prog h) k' →
       x64Mach.labelAddr h l = x64Mach.addrOf h j' →
-      (∀ s', x64Mach.Frame x64Gpr.condReads s s' x64Scratch [] fClob →
+      (∀ s', x64Mach.Frame x64Gpr.condReads s s' x64Scratch vClob fClob →
         x64Mach.mem s' = x64Mach.mem s →
         (vb = true → x64Mach.Run h j' s' post') ∧
         (vb = false → x64Mach.Run h (k' + c.length) s' post')) →
@@ -894,7 +894,7 @@ private theorem x64_lift_branch (hl : LayoutHost x64Target x64LayoutOps)
     (fun hle _ hr => by rwa [← layoutAddrOf_of_le hl hle])
     vb hnl (noLab_infix_origProg_of x64LayoutOps_law (fun _ => rfl) trapPadDir hl hnl hc)
     (fun hkle => origProg_infix_at trapPadDir hl hkle hc)
-    (Fr := fun s' => x64Mach.Frame x64Gpr.condReads s s' x64Scratch [] fClob ∧ s'.dmem = s.dmem)
+    (Fr := fun s' => x64Mach.Frame x64Gpr.condReads s s' x64Scratch vClob fClob ∧ s'.dmem = s.dmem)
     (fun _ _ h1 h2 => h1.2.trans h2.2.symm)
     (fun s' hfr ht => by rw [hlab]; exact (hcont s' hfr.1 hfr.2).1 ht)
     (fun s' hfr hf => (hcont s' hfr.1 hfr.2).2 hf)
@@ -910,7 +910,8 @@ private def x64LayoutHostSpec (hcl : Rega.LabelClean x64Target.toIsa) :
   padDir_noLab := rfl
   label_addr_succ := x64_label_addr_succ
   lift_fallsTo := fun {hl} => x64_lift_fallsTo hl
-  lift_branch := fun {hl} => x64_lift_branch hl
+  lift_branch := fun {hl} => x64_lift_branch [] hl
+  lift_branch_vec := fun {_} _ {hl} => x64_lift_branch x64VecScratch hl
   call_single sym := ⟨.instr (x64CallI sym), rfl, rfl, rfl, rfl, rfl, fun h => by cases h⟩
   ret_single := ⟨.instr x64RetI, rfl, rfl, rfl, rfl, fun h => by cases h⟩
   exitJmp_single _ := ⟨rfl, fun h => by cases h⟩

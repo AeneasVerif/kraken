@@ -413,9 +413,10 @@ private theorem threadFusedArmFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
     {vDepth : Nat} {vEnv : Trie Nat} {lEnv : List Nat}
     (hΓ : CtxTypes Γ vs) (hΔ : CtxTypes Δ ls)
     (hvm : TrieProjMatch (fun _ x => x) vDepth vEnv vs) (hlm : ListLblMatch lEnv ls)
-    (arm : TFlat rs) (hwf : arm.wfCheck Γ Δ = true) (fwd : Trie Nat) :
-    threadFusedArmFlat I h fn ipA st1 emit vDepth vEnv lEnv arm fwd =
-      threadFusedArm I h fn ipA st1 emit (denote VNat LNat arm vs ls) fwd := by
+    (arm : TFlat rs) (hwf : arm.wfCheck Γ Δ = true) (fwd : Trie Nat)
+    (vClob : List I.VReg := []) :
+    threadFusedArmFlat I h fn ipA st1 emit vDepth vEnv lEnv arm fwd vClob =
+      threadFusedArm I h fn ipA st1 emit (denote VNat LNat arm vs ls) fwd vClob := by
   cases arm with
   | jump j args =>
     dsimp only [TFlat.wfCheck] at hwf; simp only [Bool.and_eq_true] at hwf
@@ -438,7 +439,7 @@ private theorem threadFusedArmFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn
     | some p => dsimp only [Option.bind]; rw [hzm _]
   | _ =>
     dsimp only [threadFusedArmFlat]
-    flat_miss false, true, true, (threadFusedArm I h fn ipA st1 emit · fwd), none
+    flat_miss false, true, true, (threadFusedArm I h fn ipA st1 emit · fwd vClob), none
 
 private theorem fuseJnzChoiceFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym)
     (nl ipT ipE : Nat) (st1 : SymState I) {Γ : List Ty} {Δ : List (List Ty)}
@@ -532,6 +533,11 @@ private theorem jnzSetupFlat_eq {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym
   | testImm neg w r mask =>
     dsimp only [jnzSetupFlat, jnzSetup]
     exact fuseJnzChoiceFlat_eq I h fn nl ipT ipE st1 hΓ hΔ hvm hlm t e hwt hwe ft _ fwd
+  | fcmpF64 o pa pb =>
+    dsimp only [jnzSetupFlat, jnzSetup]
+    rw [threadFusedArmFlat_eq I h fn ipE st1 _ hΓ hΔ hvm hlm e hwe fwd I.vec.vecScratch,
+      threadFusedArmFlat_eq I h fn ipT st1 _ hΓ hΔ hvm hlm t hwt fwd I.vec.vecScratch]
+    rfl
 
 private theorem finishJnzBranchFlat_eq {rs : List Ty} (I : Isa) (fn : Sym)
     {Γ : List Ty} {Δ : List (List Ty)}

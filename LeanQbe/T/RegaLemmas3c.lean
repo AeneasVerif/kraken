@@ -128,7 +128,8 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
           | andVarVar _ _ _ | andVarImm _ _ _ | binVarVar _ _ _ _ | binVarImm _ _ _ _
           | sextVar _ _ _ | truncVar _ _ _ | cmpZeroVar _ _ _ | testBitVar _ _ _ _
           | shlVarImm _ _ _ | shiftVarImm _ _ _ _ | negVar _ _
-          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _ => exact hbaseBit
+          | mulVarVar _ _ _ | mulVarImm _ _ _ | ofBoolVar _ _ | vecConst _ _
+          | fcmpF64 _ _ _ _ _ => exact hbaseBit
       · simp only [hc, Bool.false_eq_true, ↓reduceIte]; exact hCmpT
     | shiftVarImm w sk x k =>
       dsimp only
@@ -243,9 +244,13 @@ private theorem deferBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
 
 private theorem recordBoolDef_tag {defs : Trie DefFact} {sig rs : List Ty}
     {code : OpCode sig rs} {args : Tup (Arg VNat) sig} {df : DefFact}
-    (hd : recordBoolDef defs code args = some df) : opTag code = 12 := by
+    (hd : recordBoolDef defs code args = some df) : opTagIn maskCmpFcmp (opTag code) = true := by
   revert hd; cases code <;> intro hd <;>
     first | rfl | rega_absurd hd
+
+private theorem defToF64Arg_f64ArgToDef (a : Arg VNat f64) :
+    defToF64Arg (f64ArgToDef a).1 (f64ArgToDef a).2 = a := by
+  cases a <;> rfl
 
 public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     (hdefs : ∀ x d, defs.find? x = some d → DefOk G x d) {sig rs : List Ty}
@@ -255,25 +260,48 @@ public theorem recordBoolDef_ok {G : VCtx} {nv : Nat} {defs : Trie DefFact}
     (hd : recordBoolDef defs code args = some df) :
     ∃ (_h : rs = [.bool]) (rvs : Tup Val rs), P rvs ∧
       DefOk (Tup.zip rvs (Tup.levels rs nv) ++ G) nv df := by
-  cases code using OpCode.cases_cmp with
+  cases code using OpCode.cases_cmp_fcmp with
   | other _ hne => rw [recordBoolDef_tag hd] at hne; cases hne
   | cmp co ty mty hty =>
-  cases ty with
-  | bits n =>
-    cases mty with
-    | bool =>
-      rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
-      rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
-      dsimp only [recordBoolDef] at hd
-      obtain ⟨hnle_b, hd1⟩ := ite_not_none_eq hd; clear hd
-      have hnle : n ≤ 64 := Nat.ble_eq.mp hnle_b
-      obtain ⟨⟨co0, t⟩, hpair, hd2⟩ := Option.map_eq_some_iff.mp hd1
-      subst hd2
-      simp only [OpCode.wp_cmp, liftCmp, vals] at hwp
-      exact ⟨rfl, (co.evalBits a₁.val b₁.val, ()), hwp,
-        deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
-    | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
-  | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
+    cases ty with
+    | bits n =>
+      cases mty with
+      | bool =>
+        rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+        rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
+        dsimp only [recordBoolDef] at hd
+        obtain ⟨hnle_b, hd1⟩ := ite_not_none_eq hd; clear hd
+        have hnle : n ≤ 64 := Nat.ble_eq.mp hnle_b
+        obtain ⟨⟨co0, t⟩, hpair, hd2⟩ := Option.map_eq_some_iff.mp hd1
+        subst hd2
+        simp only [OpCode.wp_cmp, liftCmp, vals] at hwp
+        exact ⟨rfl, (co.evalBits a₁.val b₁.val, ()), hwp,
+          deferBoolDef_ok hdefs hlt hnle hpair ha hb⟩
+      | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
+    | bool | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
+  | fcmp o ty mty hty =>
+    cases ty with
+    | float f =>
+      cases f with
+      | h | s | q => dsimp only [recordBoolDef] at hd; cases hd
+      | d =>
+        cases mty with
+        | bool =>
+          rcases args with ⟨a, b, ⟨⟩⟩; rcases args₁ with ⟨a₁, b₁, ⟨⟩⟩
+          rcases hrel with _ | ⟨ha, _ | ⟨hb, -⟩⟩
+          dsimp only [recordBoolDef] at hd
+          rega_peelIf _ at hd; cases hd
+          simp only [OpCode.wp_fcmp, liftFCmp, vals] at hwp
+          refine ⟨rfl, (fcmpLeaf o .d a₁.val b₁.val, ()), hwp, fun cv hcv => ?_⟩
+          dsimp only [Tup.zip, Tup.levels] at hcv
+          cases mem_cons_top hlt hcv
+          refine ⟨a₁, b₁, ?_, ?_, rfl⟩
+          · rw [defToF64Arg_f64ArgToDef]
+            cases ha with | var hm => exact .var (List.mem_cons_of_mem _ hm) | imm => exact .imm _
+          · rw [defToF64Arg_f64ArgToDef]
+            cases hb with | var hm => exact .var (List.mem_cons_of_mem _ hm) | imm => exact .imm _
+        | bits _ | float _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
+    | bool | bits _ | pair _ _ => dsimp only [recordBoolDef] at hd; cases hd
 
 private theorem rmwVarVar?_tag {w : Nat} {sig : List Ty} {code : OpCode sig [.bits w]}
     {args : Tup (Arg VNat) sig} {res : RmwOp × Nat × Nat}

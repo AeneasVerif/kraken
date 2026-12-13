@@ -572,6 +572,12 @@ def recordBoolDef (defs : Trie DefFact) {sig ts : List Ty} (code : OpCode sig ts
             .cmpZeroVar co0 m x
           else .cmpZeroVar co0 n t
         | _ => .cmpZeroVar co0 n t
+  | _, _, .fcmp o (.float .d) .bool _, (a, b, ()) =>
+    if o == .eq || o == .ne then
+      let (av?, ai) := f64ArgToDef a
+      let (bv?, bi) := f64ArgToDef b
+      some (.fcmpF64 o av? ai bv? bi)
+    else none
   | _, _, _, _ => none
 
 /-- Lower deferred bit-0 bitmask `select (.bits sw) b ca cb -> rd` (`ca, cb ∈ {-1, 0, 1}`)
@@ -1177,6 +1183,7 @@ inductive JnzCond (I : Isa) where
       (cc : I.Cond)
   | cmpZeroFlag (co : CmpOp) (w x : Nat) (r : I.Reg) (cc : I.Cond)
   | testImm (neg : Bool) (w : Nat) (r : I.Reg) (mask : BitVec w)
+  | fcmpF64 (o : FCmpOp) (pa pb : PArg I.Reg I.VReg I.Cond f64)
 
 def findJnzCond (I : Isa) (nslots : Nat) (st : SymState I) (x : Nat) : Option (JnzCond I) :=
   (findFlagFor I st.regs (.var x)).map .flag <|>
@@ -1209,6 +1216,11 @@ def findJnzCond (I : Isa) (nslots : Nat) (st : SymState I) (x : Nat) : Option (J
          else none
      | some (.testBitVar neg w y c) =>
        (findGprFor I true st.regs (.var y)).map fun r => .testImm neg w r (c.setWidth w)
+     | some (.fcmpF64 o av? ai bv? bi) =>
+       I.vec.fcmpJcc?.bind fun fn =>
+         tryArg I st [] f64 (defToF64Arg av? ai) fun pa =>
+           tryArg I st [] f64 (defToF64Arg bv? bi) fun pb =>
+             (fn o .d pa pb (o == .eq) (lname "" 0)).map fun _ => .fcmpF64 o pa pb
      | _ => none) <|>
     (findSlotGpr nslots st.slots x).map .slot
 
@@ -1263,13 +1275,13 @@ def gprThread? {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipT : Nat) (st
 
 def threadFusedArm {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (ipA : Nat)
     (st1 : SymState I) (emit : Sym → Option (List I.Directive × FlagMask))
-    (arm : Expr VNat LNat rs) (fwd : Trie Nat := .empty) :
+    (arm : Expr VNat LNat rs) (fwd : Trie Nat := .empty) (vClob : List I.VReg := []) :
     Option (Nat × List I.Directive × SymState I) :=
   match arm with
   | .jump j _ =>
     (emit (lname fn (tgtLab fwd j))).bind fun (br, cl) =>
       let stB := { st1 with
-        regs := killRegs I I.frame.scratch [] cl st1.regs
+        regs := killRegs I I.frame.scratch vClob cl st1.regs
         zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
         flags := killFlags I cl st1.flags
         scrConsts := []
@@ -1388,6 +1400,23 @@ def jnzSetup {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nl ipT ipE : Nat
   | .testImm neg w r mask =>
     fuseJnzChoice I h fn nl ipT ipE st1 t e ft (fun inv l =>
       I.gpr.testJcc (if inv then !neg else neg) w r mask l) fwd
+  | .fcmpF64 o pa pb =>
+    let inv := o == .eq
+    let emit (l : Sym) := I.vec.fcmpJcc?.bind fun fn => fn o .d pa pb inv l
+    let thread? :=
+      if inv then threadFusedArm I h fn ipE st1 emit e fwd I.vec.vecScratch
+      else threadFusedArm I h fn ipT st1 emit t fwd I.vec.vecScratch
+    match thread? with
+    | some (j, br, stB) => some (inv, some j, br, stB)
+    | none =>
+      (emit (lname fn nl)).map fun (br, cl) =>
+        let stB := { st1 with
+          regs := killRegs I I.frame.scratch I.vec.vecScratch cl st1.regs
+          zeroExt32 := killZeroExt I.frame.scratch st1.zeroExt32
+          flags := killFlags I cl st1.flags
+          scrConsts := []
+          scrAddr := none }
+        (inv, none, br, stB)
 
 def finishJnzBranch {rs : List Ty} (I : Isa) (fn : Sym) (nl : Nat) (tgt? : Option Nat)
     (b_taken : Expr VNat LNat rs) (br c_ft c_taken : List I.Directive)
@@ -1676,6 +1705,8 @@ def deferJnzNext {rs : List Ty} (I : Isa) (h : I.Hints) (fn : Sym) (nv nl ip : N
               (I.gpr.cmpZeroMemZextIdxJcc?.bind fun f => f co w rb ri sc d (lname fn nl)).isSome
           | some (.cmpZeroFlag _ _ _ _ cc) => h.dest.find? nv != some (.flag cc)
           | some (.testImm neg w r mask) => (I.gpr.testJcc neg w r mask (lname fn nl)).isSome
+          | some (.fcmpF64 o pa pb) =>
+            (I.vec.fcmpJcc?.bind fun f => f o .d pa pb (o == .eq) (lname fn nl)).isSome
           | _ => false
         | none => false
       | none => false

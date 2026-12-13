@@ -789,6 +789,15 @@ theorem vec_along : VecTarget M' T.vec T.gpr.condReads T.frame.sp T.frame.scratc
       (by simpa [L.mem_eq, L.getGpr_fun] using hload) hwp)
       fun s' h _ => ⟨⟨h.1.choose, h.1.choose_spec.1, L.pdstHolds1_of h.1.choose_spec.2⟩,
         by rw [L.mem_eq, L.mem_eq]; exact h.2⟩
+  fcmpJcc_spec {fn h k j o f pa pb inv l c clob va vb s post}
+      hfn hfj hc ha hrg hrv hva hvb hk :=
+    L.branch2 (cond := if inv then !(fcmpLeaf o f va vb) else fcmpLeaf o f va vb)
+      (aT := M'.addrOf h j) (aF := M'.addrOf h (k + c.length))
+      (fun {_} hrun => T.vecSpec.fcmpJcc_spec hfn hfj (L.prog_eq h ▸ hc)
+        (by rw [← L.labelAddr_eq, ha, L.addrOf_eq]) hrg hrv
+        (L.pargHolds1_to hva) (L.pargHolds1_to hvb)
+        (fun s₁ hfr₁ hm₁ => by simpa [Machine.Run, L.addrOf_eq] using hrun s₁ hfr₁ hm₁))
+      hk
 
 theorem frameSpec_along :
     FrameSpec M' T.frame T.gpr.condReads (L.framePreds T.frameSpec.toFramePreds) where

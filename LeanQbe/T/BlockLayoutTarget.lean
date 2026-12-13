@@ -150,6 +150,25 @@ public structure LayoutHostSpec (T : Target) {C : Type} (ops : LayoutOps T.Direc
   fnAddr_not_reloc : ∀ {fn}, T.frame.fnAddr? = some fn → ∀ rd sym,
     rd ∉ T.frame.scratch → rd ≠ T.frame.sp → ∃ d ∈ fn rd sym,
       ops.isRelocatable d = false ∧ ops.labelOf? d = none ∧ d ≠ padDir := by intros; contradiction
+  lift_branch_vec : ∀ {fn}, T.vec.fcmpJcc? = some fn →
+    ∀ {hl : LayoutHost T ops} {k j : Nat} {l : Sym} {c : List T.Directive}
+      {fClob : FlagMask} (vb : Bool) {s : T.mach.MData} {post : T.mach.State → Prop},
+    Rega.NoLab T.toIsa c →
+    c.IsInfixAt (origProg padDir hl) k →
+    T.mach.labelAddr hl.base l = layoutAddrOf hl j →
+    (∀ s', T.mach.Frame T.gpr.condReads s s' T.frame.scratch T.vec.vecScratch fClob →
+      T.mach.mem s' = T.mach.mem s →
+      (vb = true → (layoutMach T ops padDir).Run hl j s' post) ∧
+      (vb = false → (layoutMach T ops padDir).Run hl (k + c.length) s' post)) →
+    (∀ (h : T.mach.Host) (k' j' : Nat) (post' : T.mach.State → Prop),
+      c.IsInfixAt (T.mach.prog h) k' →
+      T.mach.labelAddr h l = T.mach.addrOf h j' →
+      (∀ s', T.mach.Frame T.gpr.condReads s s' T.frame.scratch T.vec.vecScratch fClob →
+        T.mach.mem s' = T.mach.mem s →
+        (vb = true → T.mach.Run h j' s' post') ∧
+        (vb = false → T.mach.Run h (k' + c.length) s' post')) →
+      T.mach.Run h k' s post') →
+    (layoutMach T ops padDir).Run hl k s post := by intros; contradiction
 
 /-! ## 3. Generic Structural & Address Lemmas -/
 
@@ -681,6 +700,10 @@ private theorem layoutVecSpec (S : LayoutHostSpec T ops) :
   vfcvtMem_spec hfn hc h1 h2 h3 h4 :=
     S.lift_fallsTo (S.labelClean.vfcvtMem _ _ _ _ _ _ _ hfn hc)
       (fun _ _ _ => T.vecSpec.vfcvtMem_spec hfn hc h1 h2 h3 h4)
+  fcmpJcc_spec hfn hfj hc hlab h1 h2 h3 h4 hcont :=
+    S.lift_branch_vec hfn _ (S.labelClean.fcmpJcc _ _ _ _ _ _ _ _ _ hfn hfj) hc hlab hcont
+      (fun _ _ _ _ hc' hlab' hcont' =>
+        T.vecSpec.fcmpJcc_spec hfn hfj hc' hlab' h1 h2 h3 h4 hcont')
 
 private theorem layoutGprSpec (S : LayoutHostSpec T ops) :
     GprTarget (layoutMach T ops S.padDir) T.gpr T.frame.scratch where
