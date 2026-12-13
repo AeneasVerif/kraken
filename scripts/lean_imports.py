@@ -352,7 +352,7 @@ def _tier1_headline_mod_exists(root: Path, mod: str) -> bool:
 
 
 def check_headlines_static(root: Path) -> list[str]:
-    """Verify every `<Module> <Const>` in `scripts/headlines.d/**/*.txt` exists on disk & is unique."""
+    """Verify every `<Module> <Const>` in `scripts/headlines.d/**/*.txt` exists & is unique."""
     hdir = root / "scripts" / "headlines.d"
     if not hdir.is_dir():
         return []
@@ -1071,7 +1071,7 @@ def read_headline_entries(lines: Iterable[str]) -> list[tuple[str, str]]:
 
 
 def collect_active_headlines(root: Path) -> list[tuple[str, str]]:
-    """Collect Tier-0 `<module> <constant>` entries from `scripts/headlines.d/**/*.txt` (excluding `tier1/`)."""
+    """Collect Tier-0 `<module> <constant>` pairs from `scripts/headlines.d/` (non-`tier1/`)."""
     hdir = root / "scripts" / "headlines.d"
     files = (
         sorted(
@@ -1255,7 +1255,12 @@ def _scan_forbidden_git_index(
             dirty_or_untracked.add(raw_b.decode("utf-8"))
     untracked: set[str] = set()
     for raw_b in untr_res.stdout.split(b"\0"):
-        if raw_b and raw_b.endswith(b".lean") and raw_b != b".lean" and not raw_b.endswith(b"/.lean"):
+        if (
+            raw_b
+            and raw_b.endswith(b".lean")
+            and raw_b != b".lean"
+            and not raw_b.endswith(b"/.lean")
+        ):
             rel = raw_b.decode("utf-8")
             untracked.add(rel)
             dirty_or_untracked.add(rel)
@@ -1523,6 +1528,575 @@ _TIER1_SRCDIR_PREFIXES: tuple[str, ...] = (
 )
 _HYGIENE_CHANGED_EXCLUDES: tuple[str, ...] = ("bv_decide_qbe/", "tier1/", "native/")
 
+LEGACY_RATCHET_CATEGORIES: tuple[str, ...] = (
+    "legacy-sep-ac",
+    "legacy-wp-stepper",
+    "high-heartbeats-recdepth",
+    "ad-hoc-peel-macro",
+    "giant-tactic-macro-quotation",
+)
+LEGACY_RATCHET_HINTS: dict[str, str] = {
+    "legacy-sep-ac": (
+        "use FrameCalc 'fperm' (or 'sep_perm') instead of legacy 'sep_ac' / 'sep_cast ... ac_rfl'"
+    ),
+    "legacy-wp-stepper": (
+        "use FrameCalc V2.9 'sym => fsteps' / 'fcall!' / 'fc_recipe!' instead of legacy "
+        "'t_wp_unfold' / 'c0_hstraight'"
+    ),
+    "high-heartbeats-recdepth": (
+        "split large WP proofs, switch to 'fsteps'/'fc_simp_set!'/'fc_recipe!', or add "
+        "'-- preflight: allow-maxhb: <reason>' if genuinely required"
+    ),
+    "ad-hoc-peel-macro": (
+        "import shared 'LeanQbe.T.Logic.PeelTactics' instead of defining ad-hoc local "
+        "'peel*' macros"
+    ),
+    "giant-tactic-macro-quotation": (
+        "giant tactic 'macro' quotations (>= 600 chars) bloat .olean/.ir closures by 0.4-1.3 MB; "
+        "use zero-quotation FrameCalc V2.9 'fc_simp_set!' + 'fsimp'/'fleaf' or "
+        "'fc_recipe!' + 'frecipe' instead"
+    ),
+}
+LEGACY_RATCHET_ALLOWLIST_EXACT: frozenset[str] = frozenset({
+    "LeanQbe/T/Logic/PeelTactics.lean",
+    "LeanQbe/T/Logic/FrameCalc.lean",
+    "LeanQbe/T/Logic/FrameCalcExt.lean",
+    "LeanQbe/T/Logic/Rep/FrameCalcTactics.lean",
+    "Kraken/SeparationTactics.lean",
+})
+LEGACY_RATCHET_ALLOWLIST_PREFIXES: tuple[str, ...] = (
+    "LeanQbe/T/Logic/FrameCalc/",
+    "LeanQbe/T/Logic/FrameCalcExt/",
+    "LeanQbe/T/Logic/C0Step",
+    "LeanQbeTest/T/FrameCalc",
+)
+GIANT_TACTIC_MACRO_CHAR_LIMIT = 600
+MAX_HEARTBEATS_RATCHET_LIMIT = 800_000
+MAX_REC_DEPTH_RATCHET_LIMIT = 100_000
+
+_RATCHET_MACRO_DECL_PRE_RE = re.compile(
+    r"(?:^|\n)[ \t]*(?:@\[[^\]]*\]\s*)*(?:(?:local|scoped|private|public|meta)\s+)*macro\b"
+)
+_RATCHET_ID_L = r"(?<![.\w'!?])"
+_RATCHET_ID_R = r"(?![\w'!?])"
+_LEGACY_SEP_AC_RE = re.compile(
+    rf"{_RATCHET_ID_L}(?:sep_ac|sep_cast_ac){_RATCHET_ID_R}"
+    rf"|{_RATCHET_ID_L}sep_cast{_RATCHET_ID_R}[^\n]*?{_RATCHET_ID_L}ac_rfl{_RATCHET_ID_R}"
+)
+_LEGACY_WP_STEPPER_RE = re.compile(
+    rf"{_RATCHET_ID_L}(?:t_wp_unfold|c0_hstraight){_RATCHET_ID_R}"
+)
+_HIGH_HB_REC_RE = re.compile(
+    rf"{_RATCHET_ID_L}set_option\s+(maxHeartbeats|maxRecDepth)\s+([0-9][0-9_]*){_RATCHET_ID_R}"
+)
+_ALLOW_MAXHB_COMMENT_RE = re.compile(r"--\s*preflight:\s*allow-maxhb:(.*)$")
+_AD_HOC_PEEL_MACRO_RE = re.compile(
+    r"^[ \t]*(?:@\[[^\]]*\]\s*)*(?:(?:local|scoped|private|public|meta)\s+)*"
+    r"(?:macro|elab)\b(?:\s+(?:\([^)\n]*\)|\[[^\]\n]*\]))*\s+\"peel[^\"\n]*\"",
+    re.MULTILINE,
+)
+_MACRO_DECL_LINE_RE = re.compile(
+    r"^([ \t]*)(?:@\[[^\]]*\]\s*)*(?:(?:local|scoped|private|public|meta)\s+)*(macro)\b"
+)
+_TACTIC_CAT_TAIL_RE = re.compile(r":\s*tactic\s*$")
+
+
+def is_legacy_ratchet_allowlisted_path(rel_path: str) -> bool:
+    """Return True if `rel_path` is an allowlisted tactic definition or FrameCalc test module."""
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    return (
+        norm in LEGACY_RATCHET_ALLOWLIST_EXACT
+        or norm.startswith(LEGACY_RATCHET_ALLOWLIST_PREFIXES)
+    )
+
+
+def _is_legacy_ratchet_skipped_path(rel_path: str) -> bool:
+    """Return True if `rel_path` is outside caller-ratchet scope or allowlisted."""
+    norm = rel_path.replace("\\", "/").lstrip("./")
+    if not norm.endswith(".lean"):
+        return True
+    if (
+        norm.startswith("archive/")
+        or norm.startswith(_HYGIENE_CHANGED_EXCLUDES)
+        or is_kraken_path(norm)
+        or is_bedrock2_frozen_path(norm)
+    ):
+        return True
+    return is_legacy_ratchet_allowlisted_path(norm)
+
+
+def _extract_raw_line_comment(raw_line: str, start_in_block_or_lit: bool) -> str | None:
+    """Extract a trailing `-- ...` line comment from `raw_line` when outside strings/block cmts."""
+    if start_in_block_or_lit or "--" not in raw_line:
+        return None
+    i = 0
+    n = len(raw_line)
+    depth = 0
+    in_str = False
+    while i < n:
+        ch = raw_line[i]
+        if depth > 0:
+            if ch == "/" and i + 1 < n and raw_line[i + 1] == "-":
+                depth += 1
+                i += 2
+                continue
+            if ch == "-" and i + 1 < n and raw_line[i + 1] == "/":
+                depth -= 1
+                i += 2
+                continue
+            i += 1
+            continue
+        if in_str:
+            if ch == "\\":
+                i += 2
+                continue
+            if ch == '"':
+                in_str = False
+            i += 1
+            continue
+        if ch == '"':
+            in_str = True
+            i += 1
+            continue
+        if ch == "«":
+            end_g = raw_line.find("»", i + 1)
+            i = (end_g + 1) if end_g != -1 else (i + 1)
+            continue
+        if ch == "/" and i + 1 < n and raw_line[i + 1] == "-":
+            depth = 1
+            i += 2
+            continue
+        if ch == "-" and i + 1 < n and raw_line[i + 1] == "-":
+            return raw_line[i:]
+        i += 1
+    return None
+
+
+def _has_allow_maxhb_escape(
+    raw_lines: Sequence[str],
+    line_states: Sequence[tuple[int, bool]],
+    lineno: int,
+) -> bool:
+    """Return True iff `lineno` or `lineno - 1` has `-- preflight: allow-maxhb: <reason>`."""
+    for check_ln in (lineno, lineno - 1):
+        if check_ln < 1 or check_ln > len(raw_lines):
+            continue
+        in_blk_or_lit = False
+        if check_ln - 1 < len(line_states):
+            b_depth, in_lit = line_states[check_ln - 1]
+            in_blk_or_lit = (b_depth > 0) or in_lit
+        cmt = _extract_raw_line_comment(raw_lines[check_ln - 1], in_blk_or_lit)
+        if cmt is None:
+            continue
+        m = _ALLOW_MAXHB_COMMENT_RE.match(cmt)
+        if m is not None and m.group(1).strip():
+            return True
+    return False
+
+
+def _scan_giant_tactic_macros(no_cmts: str) -> list[tuple[int, str]]:
+    """Return `(1-based_line, summary)` for tactic `macro` declarations `>= 600` non-cmt chars."""
+    if "macro" not in no_cmts or "tactic" not in no_cmts or "=>" not in no_cmts:
+        return []
+    lines = no_cmts.splitlines(keepends=True)
+    line_offsets: list[int] = []
+    pos = 0
+    for ln in lines:
+        line_offsets.append(pos)
+        pos += len(ln)
+    n_lines = len(lines)
+    total_len = pos
+    hits: list[tuple[int, str]] = []
+    ln_idx = 0
+
+    while ln_idx < n_lines:
+        m_hdr = _MACRO_DECL_LINE_RE.match(lines[ln_idx])
+        if m_hdr is None:
+            ln_idx += 1
+            continue
+        decl_indent = len(m_hdr.group(1).expandtabs(2))
+        macro_start = line_offsets[ln_idx] + m_hdr.start(2)
+        start_lineno = ln_idx + 1
+
+        bracket_depth = 0
+        in_str = False
+        arrow_pos: int | None = None
+        last_nonws_end = macro_start
+        cur_ln = ln_idx
+        while cur_ln < n_lines:
+            raw_ln = lines[cur_ln]
+            stripped_ln = raw_ln.lstrip(" \t")
+            has_content = bool(stripped_ln and stripped_ln not in ("\n", "\r\n"))
+            if cur_ln > ln_idx and has_content and not in_str and bracket_depth == 0:
+                cur_indent = len((raw_ln[: len(raw_ln) - len(stripped_ln)]).expandtabs(2))
+                if cur_indent <= decl_indent:
+                    break
+
+            base_off = line_offsets[cur_ln]
+            j = m_hdr.start(2) if cur_ln == ln_idx else 0
+            ln_len = len(raw_ln)
+            while j < ln_len:
+                ch = raw_ln[j]
+                if in_str:
+                    last_nonws_end = base_off + j + 1
+                    if ch == "\\":
+                        if j + 1 < ln_len:
+                            last_nonws_end = base_off + j + 2
+                        j += 2
+                        continue
+                    if ch == '"':
+                        in_str = False
+                    j += 1
+                    continue
+                if ch.isspace():
+                    j += 1
+                    continue
+                if ch == '"':
+                    in_str = True
+                    last_nonws_end = base_off + j + 1
+                    j += 1
+                    continue
+                if ch == "«":
+                    eg = raw_ln.find("»", j + 1)
+                    if eg != -1:
+                        last_nonws_end = base_off + eg + 1
+                        j = eg + 1
+                        continue
+                if ch == "'" and (base_off + j == 0 or not raw_ln[j - 1].isalnum()):
+                    if j + 2 < ln_len and raw_ln[j + 1] != "\\" and raw_ln[j + 2] == "'":
+                        last_nonws_end = base_off + j + 3
+                        j += 3
+                        continue
+                    if j + 3 < ln_len and raw_ln[j + 1] == "\\":
+                        end_c = raw_ln.find("'", j + 3)
+                        if end_c != -1 and end_c - j < 12:
+                            last_nonws_end = base_off + end_c + 1
+                            j = end_c + 1
+                            continue
+                if (
+                    arrow_pos is None
+                    and bracket_depth == 0
+                    and ch == "="
+                    and j + 1 < ln_len
+                    and raw_ln[j + 1] == ">"
+                ):
+                    arrow_pos = base_off + j
+                    last_nonws_end = base_off + j + 2
+                    j += 2
+                    continue
+                if ch in "([{":
+                    bracket_depth += 1
+                elif ch in ")]}" and bracket_depth > 0:
+                    bracket_depth -= 1
+                last_nonws_end = base_off + j + 1
+                j += 1
+            cur_ln += 1
+
+        decl_end = min(total_len, max(macro_start, last_nonws_end))
+        if arrow_pos is not None and _TACTIC_CAT_TAIL_RE.search(no_cmts[macro_start:arrow_pos]):
+            span_len = decl_end - macro_start
+            if span_len >= GIANT_TACTIC_MACRO_CHAR_LIMIT:
+                head_preview = " ".join(no_cmts[macro_start : arrow_pos + 2].split())[:72]
+                hits.append((start_lineno, f"{head_preview} ({span_len} chars)"))
+        ln_idx = max(ln_idx + 1, cur_ln)
+
+    return hits
+
+
+_FAST_HB_NUM_RE = re.compile(r"\b(maxHeartbeats|maxRecDepth)\b[^0-9\n]{0,32}([0-9][0-9_]*)")
+
+
+def _has_high_hb_or_rec_candidate(text: str) -> bool:
+    """Fast pre-check: True only if `text` contains a `>= 800k` HB or `>= 100k` RecDepth literal."""
+    if "maxHeartbeats" not in text and "maxRecDepth" not in text:
+        return False
+    for m in _FAST_HB_NUM_RE.finditer(text):
+        val = int(m.group(2).replace("_", ""))
+        limit = (
+            MAX_HEARTBEATS_RATCHET_LIMIT
+            if m.group(1) == "maxHeartbeats"
+            else MAX_REC_DEPTH_RATCHET_LIMIT
+        )
+        if val >= limit:
+            return True
+    return False
+
+
+def scan_legacy_proof_ratchet_file(
+    rel_path: str, text: str
+) -> dict[str, list[tuple[int, str]]]:
+    """Scan a single `.lean` source string for all 5 C191 legacy proof ratchet categories."""
+    hits: dict[str, list[tuple[int, str]]] = {cat: [] for cat in LEGACY_RATCHET_CATEGORIES}
+    if _is_legacy_ratchet_skipped_path(rel_path):
+        return hits
+
+    cand_sep = ("sep_ac" in text) or ("sep_cast_ac" in text) or (
+        ("sep_cast" in text) and ("ac_rfl" in text)
+    )
+    cand_wp = ("t_wp_unfold" in text) or ("c0_hstraight" in text)
+    cand_hb = _has_high_hb_or_rec_candidate(text)
+    need_code = cand_sep or cand_wp or cand_hb
+    need_peel = ('"peel' in text) and (("macro" in text) or ("elab" in text))
+    need_giant_macro = (
+        ("macro" in text)
+        and ("tactic" in text)
+        and ("=>" in text)
+        and bool(_RATCHET_MACRO_DECL_PRE_RE.search(text))
+    )
+    if not (need_code or need_peel or need_giant_macro):
+        return hits
+
+    if need_code:
+        cleaned = strip_lean_code(text)
+        if "sep_ac" in cleaned or "sep_cast" in cleaned:
+            for m in _LEGACY_SEP_AC_RE.finditer(cleaned):
+                lineno = cleaned.count("\n", 0, m.start()) + 1
+                snippet = " ".join(m.group(0).split())[:80]
+                hits["legacy-sep-ac"].append((lineno, snippet))
+
+        if "t_wp_unfold" in cleaned or "c0_hstraight" in cleaned:
+            for m in _LEGACY_WP_STEPPER_RE.finditer(cleaned):
+                lineno = cleaned.count("\n", 0, m.start()) + 1
+                hits["legacy-wp-stepper"].append((lineno, m.group(0)))
+
+        if "maxHeartbeats" in cleaned or "maxRecDepth" in cleaned:
+            raw_lines: list[str] | None = None
+            states: list[tuple[int, bool]] | None = None
+            for m in _HIGH_HB_REC_RE.finditer(cleaned):
+                opt_name = m.group(1)
+                val = int(m.group(2).replace("_", ""))
+                limit = (
+                    MAX_HEARTBEATS_RATCHET_LIMIT
+                    if opt_name == "maxHeartbeats"
+                    else MAX_REC_DEPTH_RATCHET_LIMIT
+                )
+                if val < limit:
+                    continue
+                lineno = cleaned.count("\n", 0, m.start()) + 1
+                if raw_lines is None:
+                    raw_lines = text.splitlines()
+                    states = line_start_states(text)
+                assert states is not None
+                if _has_allow_maxhb_escape(raw_lines, states, lineno):
+                    continue
+                hits["high-heartbeats-recdepth"].append(
+                    (lineno, f"set_option {opt_name} {m.group(2)}")
+                )
+
+    if need_peel or need_giant_macro:
+        no_cmts = strip_comments_only(text)
+        if need_peel and "peel" in no_cmts and ("macro" in no_cmts or "elab" in no_cmts):
+            for m in _AD_HOC_PEEL_MACRO_RE.finditer(no_cmts):
+                lineno = no_cmts.count("\n", 0, m.start()) + 1
+                snippet = " ".join(m.group(0).split())[:80]
+                hits["ad-hoc-peel-macro"].append((lineno, snippet))
+        if need_giant_macro and "macro" in no_cmts and "tactic" in no_cmts:
+            hits["giant-tactic-macro-quotation"].extend(_scan_giant_tactic_macros(no_cmts))
+
+    return hits
+
+
+def count_legacy_proof_ratchet(rel_path: str, text: str) -> dict[str, int]:
+    """Return per-category occurrence counts for a single `.lean` source string."""
+    file_hits = scan_legacy_proof_ratchet_file(rel_path, text)
+    return {cat: len(file_hits[cat]) for cat in LEGACY_RATCHET_CATEGORIES}
+
+
+def _batch_read_git_blob_shas(root: Path, shas: Sequence[str]) -> dict[str, str]:
+    """Read unique git blob objects by raw SHA in one `git cat-file --batch` invocation."""
+    out: dict[str, str] = {}
+    unique_shas = [s for s in dict.fromkeys(shas) if s and set(s) != {"0"}]
+    if not unique_shas:
+        return out
+    payload = "".join(f"{s}\n" for s in unique_shas).encode("ascii")
+    proc = subprocess.run(
+        ["git", "-C", str(root), "cat-file", "--batch"],
+        input=payload,
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        return out
+    buf = proc.stdout
+    pos = 0
+    for sha in unique_shas:
+        nl = buf.find(b"\n", pos)
+        if nl == -1:
+            break
+        hdr = buf[pos:nl].decode("utf-8", errors="replace")
+        pos = nl + 1
+        if hdr.endswith(" missing") or hdr.endswith(" ambiguous"):
+            continue
+        parts = hdr.rsplit(" ", 2)
+        if len(parts) != 3:
+            continue
+        obj_type, size = parts[1], int(parts[2])
+        raw_blob = buf[pos : pos + size]
+        pos += size + 1
+        if obj_type == "blob":
+            out[sha] = raw_blob.decode("utf-8")
+    return out
+
+
+def _parse_raw_diff_z(
+    raw: bytes,
+) -> tuple[dict[str, str], dict[str, str], set[str]]:
+    """Parse `git diff-tree / diff-index -z` into `(before_shas, after_shas, after_paths)`."""
+    before_sha_by_rel: dict[str, str] = {}
+    after_sha_by_rel: dict[str, str] = {}
+    after_paths: set[str] = set()
+    tokens = raw.split(b"\0")
+    idx = 0
+    n = len(tokens)
+    while idx + 1 < n:
+        meta_b = tokens[idx]
+        if not meta_b:
+            idx += 1
+            continue
+        if not meta_b.startswith(b":"):
+            idx += 1
+            continue
+        meta = meta_b[1:].decode("utf-8", errors="replace")
+        rel = tokens[idx + 1].decode("utf-8", errors="surrogateescape")
+        idx += 2
+        if _is_legacy_ratchet_skipped_path(rel):
+            continue
+        parts = meta.split()
+        if len(parts) < 5:
+            continue
+        old_sha, new_sha, status = parts[2], parts[3], parts[4]
+        kind = status[0]
+        if kind == "D":
+            before_sha_by_rel[rel] = old_sha
+        elif kind == "A":
+            after_sha_by_rel[rel] = new_sha
+            after_paths.add(rel)
+        elif kind in ("M", "T"):
+            before_sha_by_rel[rel] = old_sha
+            after_sha_by_rel[rel] = new_sha
+            after_paths.add(rel)
+    return before_sha_by_rel, after_sha_by_rel, after_paths
+
+
+def check_legacy_proof_ratchet(
+    root: Path,
+    base_ref: str | None,
+    *,
+    head_ref: str | None = None,
+    untracked_lean: Iterable[str] | None = None,
+) -> list[str]:
+    """Enforce move/coalesce-safe `net_delta <= 0` across all 5 legacy proof ratchet categories."""
+    if not base_ref:
+        return []
+    if head_ref is not None:
+        diff_res = run_git(
+            root, "-c", "core.quotepath=false",
+            "diff-tree", "-r", "-z", "--no-renames", base_ref, head_ref,
+            text=False,
+        )
+    else:
+        diff_res = run_git(
+            root, "-c", "core.quotepath=false",
+            "diff-index", "-z", "--no-renames", base_ref,
+            text=False,
+        )
+    if diff_res.returncode != 0:
+        return []
+
+    before_sha_by_rel, after_sha_by_rel, after_paths = _parse_raw_diff_z(diff_res.stdout)
+    if head_ref is None:
+        if untracked_lean is None:
+            untr_res = run_git(
+                root, "ls-files", "-z", "--others", "--exclude-standard", "--", "*.lean",
+                text=False,
+            )
+            extra_untr = (
+                [
+                    b.decode("utf-8", errors="surrogateescape")
+                    for b in untr_res.stdout.split(b"\0")
+                    if b and b.endswith(b".lean")
+                ]
+                if untr_res.returncode == 0
+                else []
+            )
+        else:
+            extra_untr = list(untracked_lean)
+        for rel in extra_untr:
+            if not _is_legacy_ratchet_skipped_path(rel):
+                after_paths.add(rel)
+
+    if not before_sha_by_rel and not after_paths:
+        return []
+
+    shas_to_fetch = list(before_sha_by_rel.values())
+    if head_ref is not None:
+        shas_to_fetch.extend(after_sha_by_rel.values())
+    blob_by_sha = _batch_read_git_blob_shas(root, shas_to_fetch)
+
+    hits_by_sha: dict[str, dict[str, list[tuple[int, str]]]] = {}
+    before_by_file: dict[str, dict[str, list[tuple[int, str]]]] = {}
+    for rel, sha in before_sha_by_rel.items():
+        txt = blob_by_sha.get(sha)
+        if txt is None:
+            continue
+        cached = hits_by_sha.get(sha)
+        if cached is None:
+            cached = scan_legacy_proof_ratchet_file(rel, txt)
+            hits_by_sha[sha] = cached
+        before_by_file[rel] = cached
+
+    after_by_file: dict[str, dict[str, list[tuple[int, str]]]] = {}
+    if head_ref is not None:
+        for rel, sha in after_sha_by_rel.items():
+            txt = blob_by_sha.get(sha)
+            if txt is None:
+                continue
+            cached = hits_by_sha.get(sha)
+            if cached is None:
+                cached = scan_legacy_proof_ratchet_file(rel, txt)
+                hits_by_sha[sha] = cached
+            after_by_file[rel] = cached
+    else:
+        root_str = os.fspath(root)
+        for rel in sorted(after_paths):
+            full_str = os.path.join(root_str, rel)
+            if os.path.isfile(full_str):
+                with open(full_str, "r", encoding="utf-8") as fh:
+                    after_by_file[rel] = scan_legacy_proof_ratchet_file(rel, fh.read())
+
+    errs: list[str] = []
+    for cat in LEGACY_RATCHET_CATEGORIES:
+        sum_before = sum(len(h[cat]) for h in before_by_file.values())
+        sum_after = sum(len(h[cat]) for h in after_by_file.values())
+        net_delta = sum_after - sum_before
+        if net_delta <= 0:
+            continue
+
+        added_sites: list[tuple[str, int, str]] = []
+        fallback_sites: list[tuple[str, int, str]] = []
+        for rel in sorted(after_by_file):
+            a_hits = after_by_file[rel][cat]
+            if not a_hits:
+                continue
+            prev_snips = collections.Counter(
+                snip for _, snip in before_by_file.get(rel, {}).get(cat, ())
+            )
+            for lineno, snip in a_hits:
+                fallback_sites.append((rel, lineno, snip))
+                if prev_snips[snip] > 0:
+                    prev_snips[snip] -= 1
+                else:
+                    added_sites.append((rel, lineno, snip))
+
+        sites = added_sites if added_sites else fallback_sites
+        hint = LEGACY_RATCHET_HINTS[cat]
+        for rel, lineno, snip in sites[: min(max(1, net_delta), 5)]:
+            errs.append(
+                f"{rel}:{lineno}: [{cat}] legacy proof ratchet net_delta=+{net_delta} "
+                f"(before={sum_before}, after={sum_after}) at `{snip}` — {hint}"
+            )
+    return errs
+
 
 def _deleted_lean_module_scope(rel_path: str) -> tuple[str, str | None] | None:
     """Map a deleted `.lean` path under guarded roots to `(module_name, scope_dir)`."""
@@ -1786,6 +2360,11 @@ def run_preflight_lean_hygiene(root: Path, base: str) -> tuple[int, list[str]]:
             )
         )
         errs.extend(imp_errs)
+    errs.extend(
+        check_legacy_proof_ratchet(
+            root, base_tree_ref, untracked_lean=untracked_lean
+        )
+    )
     return len(changed), errs
 
 
@@ -1962,7 +2541,9 @@ def run_preflight_tcb_c0_guards(root: Path, base: str) -> tuple[int, list[str]]:
     finally:
         _FORK_CFN_CACHE = prev_cache
 
-    errs.extend(c0_layout.check_legacy_ratchet(changed_lines_map, base_ref, root, cfn_cache=cfn_cache))
+    errs.extend(
+        c0_layout.check_legacy_ratchet(changed_lines_map, base_ref, root, cfn_cache=cfn_cache)
+    )
     return len(changed_lines_map), errs
 
 
@@ -1977,8 +2558,62 @@ def _cli_main(argv: list[str] | None = None) -> int:
         return 2
     cmd = args[0]
     if cmd == "preflight-hygiene":
-        base = args[1] if len(args) > 1 else "HEAD~1"
-        root = Path(args[2]).resolve() if len(args) > 2 else Path.cwd()
+        base_opt: str | None = None
+        head_opt: str | None = None
+        root_opt: str | None = None
+        pos_hyg: list[str] = []
+        rest_hyg = args[1:]
+        i_hyg = 0
+        while i_hyg < len(rest_hyg):
+            tok = rest_hyg[i_hyg]
+            if tok == "--base":
+                if i_hyg + 1 >= len(rest_hyg):
+                    print("preflight-hygiene: --base requires a git ref", file=sys.stderr)
+                    return 2
+                base_opt = rest_hyg[i_hyg + 1]
+                i_hyg += 2
+            elif tok.startswith("--base="):
+                base_opt = tok.split("=", 1)[1]
+                i_hyg += 1
+            elif tok == "--head":
+                if i_hyg + 1 >= len(rest_hyg):
+                    print("preflight-hygiene: --head requires a git ref", file=sys.stderr)
+                    return 2
+                head_opt = rest_hyg[i_hyg + 1]
+                i_hyg += 2
+            elif tok.startswith("--head="):
+                head_opt = tok.split("=", 1)[1]
+                i_hyg += 1
+            elif tok == "--root":
+                if i_hyg + 1 >= len(rest_hyg):
+                    print("preflight-hygiene: --root requires a directory", file=sys.stderr)
+                    return 2
+                root_opt = rest_hyg[i_hyg + 1]
+                i_hyg += 2
+            elif tok.startswith("--root="):
+                root_opt = tok.split("=", 1)[1]
+                i_hyg += 1
+            else:
+                pos_hyg.append(tok)
+                i_hyg += 1
+        if base_opt is not None:
+            base = base_opt
+            raw_root = root_opt if root_opt is not None else (pos_hyg[0] if pos_hyg else None)
+        else:
+            base = pos_hyg[0] if pos_hyg else "HEAD~1"
+            raw_root = (
+                root_opt
+                if root_opt is not None
+                else (pos_hyg[1] if len(pos_hyg) > 1 else None)
+            )
+        root = Path(raw_root).resolve() if raw_root is not None else Path.cwd()
+        if head_opt is not None:
+            errs = check_legacy_proof_ratchet(root, base, head_ref=head_opt)
+            if errs:
+                print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)
+                return 1
+            print(f"preflight legacy proof ratchet ({base}..{head_opt}): OK")
+            return 0
         count, errs = run_preflight_lean_hygiene(root, base)
         if errs:
             print("\n".join(f"FAIL: {e}" for e in errs[:40]), file=sys.stderr)
