@@ -194,7 +194,7 @@ public theorem bvp_none_lt_absurd {bs : List UInt8}
   rw [show (0xFFFFFFFF#64).toNat = 2 ^ 32 - 1 from rfl] at h
   dsimp only [u32Bound] at hu; omega
 
-public theorem u16_of_toNat_eq {u want : UInt16} (h : u.toNat = want.toNat) : u = want :=
+private theorem u16_of_toNat_eq {u want : UInt16} (h : u.toNat = want.toNat) : u = want :=
   UInt16.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq h)
 
 public theorem op_u16_toNat_eq {u : UInt16} {raw : BitVec 32}
@@ -253,17 +253,17 @@ public theorem wp_vmap_rd32 {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} 
     by rw [Nat.zero_add, haOff, hmul]; omega, hm, ?_⟩
   rwa [Nat.zero_add, haOff, hmul]
 
-public theorem bv_ofInt_neg_nat (w n : Nat) :
+private theorem bv_ofInt_neg_nat (w n : Nat) :
     BitVec.ofInt w (-(n : Int)) = -(BitVec.ofNat w n) := by
   rw [BitVec.ofInt_neg, BitVec.ofInt_natCast]
 
-public theorem bv_extract_zero_eq_ofInt_ubv {w xw : Nat} (hle : w ≤ xw) (x : BitVec xw) :
+private theorem bv_extract_zero_eq_ofInt_ubv {w xw : Nat} (hle : w ≤ xw) (x : BitVec xw) :
     BitVec.extractLsb' 0 w x = BitVec.ofInt w (x.toNat : Int) := by
   rw [bv_ofInt_ubvToInt]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp [BitVec.zeroExtend, hi, show i < xw by omega]
 
-public theorem bv_extract_zero_eq_ofInt_sbv {w xw : Nat} (hle : w ≤ xw) (x : BitVec xw) :
+private theorem bv_extract_zero_eq_ofInt_sbv {w xw : Nat} (hle : w ≤ xw) (x : BitVec xw) :
     BitVec.extractLsb' 0 w x = BitVec.ofInt w x.toInt := by
   rw [bv_ofInt_sbvToInt]
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -805,7 +805,7 @@ public theorem cpc_bvp_check_fold_wp (Γ : Env)
 
 /-! ## 3. Shared Literal-Limbs Helper & `cpc_bvp_check_int_proj` (`15`) -/
 
-public theorem wp_bvp_limbs_const {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+private theorem wp_bvp_limbs_const {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hLimbs : Γ.Has "cpc_bvp_check_limbs_const" cpcBvpCheckLimbsConstSpec)
     {wfMode : WfMode} {in0Ptr certPtr progPtr : BitVec 64} {in0 cert progBytes : List UInt8}
     {d : DagView} {rom : List UInt8}
@@ -845,8 +845,8 @@ public theorem wp_bvp_limbs_const {Γ : Env} {Q : Post [i64]} {X : XPost} {m : M
     cases d; exact hex
   have hmBs : ∃ R₁, (bytes base bs ⋆ R₁) m := by
     rcases hbsOr with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
-    · exact ⟨bytes certPtr cert ⋆ Rdag, sep_cast hmDag (by ac_rfl)⟩
-    · exact ⟨bytes in0Ptr in0 ⋆ Rdag, sep_cast hmDag (by ac_rfl)⟩
+    · exact ⟨bytes certPtr cert ⋆ Rdag, (by fperm hmDag)⟩
+    · exact ⟨bytes in0Ptr in0 ⋆ Rdag, (by fperm hmDag)⟩
   apply wp_call_of_spec; dsimp only [vals]; rw [hLbase, hCnt, hProg]
   exact hLimbs _ m _ X ⟨base, bs, byteOff, limbs, progBytes, vars, cwords, nodes, prog,
     hlbEq, hlen.trans (by rw [bv32_setWidth64_toNat, UInt32.toNat_toBitVec]),

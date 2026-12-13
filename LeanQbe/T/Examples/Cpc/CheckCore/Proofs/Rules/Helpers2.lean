@@ -255,7 +255,7 @@ private theorem wp_call_find_pair_ctx (hFindPair : Γ.Has "cpc_dt_find_pair" cpc
       (aIn0, aSid, aC1, aC2, ()) k) m := by
   apply wp_call_of_spec; dsimp only [vals]; rw [haIn0]; apply hFindPair
   exact ⟨in0, p, rom, bytes certPtr cert ⋆ R, hctx.1.1, hctx.1.2.1, hctx.2.1,
-    (hctx.2.2.2.2.2 rfl).1, sep_cast hm (by ac_rfl), hk⟩
+    (hctx.2.2.2.2.2 rfl).1, (by fperm hm), hk⟩
 
 private theorem wp_call_find_ctor_ctx (hFindCtor : Γ.Has "cpc_dt_find_ctor" cpcDtFindCtorSpec)
     {aIn0 : Arg Val i64} {aSid aCsym : Arg Val i32} {k : Tup Val [i64] → Expr Val Cont rs}
@@ -269,7 +269,7 @@ private theorem wp_call_find_ctor_ctx (hFindCtor : Γ.Has "cpc_dt_find_ctor" cpc
       (aIn0, aSid, aCsym, ()) k) m := by
   apply wp_call_of_spec; dsimp only [vals]; rw [haIn0]; apply hFindCtor
   exact ⟨in0, p, rom, bytes certPtr cert ⋆ R, hctx.1.1, hctx.1.2.1, hctx.2.1,
-    (hctx.2.2.2.2.2 rfl).1, sep_cast hm (by ac_rfl), hk⟩
+    (hctx.2.2.2.2.2 rfl).1, (by fperm hm), hk⟩
 
 end DagCtxSteppers
 
@@ -530,7 +530,7 @@ public theorem cpc_dt_term_ctor_wp (Γ : Env)
   rcases rawDagCtx_inv hctx with ⟨_, _, hpHdr, _, hsP, hsyP, _⟩
   let ph := probHdrAt in0
   have hin0Le : in0.length ≤ 2 ^ 64 := by have := hctx.1.2.1; omega
-  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   have hmPh := bytes_focus_probHdr hctx.1.1.1 hin0Le hmIn0
   unfold Func.wp cpc_dt_term_ctor_body
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl htid rfl fun wnr _ hwnr hmNode => ?_
@@ -762,7 +762,7 @@ public theorem cpc_check_dt_split_wp (Γ : Env)
   rcases prob_dt_setup (in0Ptr := in0Ptr) hctx.2.1 with ⟨_, h64, hdtSz, _, _, _, _⟩
   let ph := probHdrAt in0
   have hin0Fit : in0Ptr.toNat + in0.length < 2 ^ 64 := hctx.1.2.1
-  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   have hmPh := bytes_focus_probHdr h64 (by omega) hmIn0
   have hnDtVal : (BitVec.setWidth 64 ph.n_dt).toNat = p.dt.size := by
     rw [bv32_setWidth64_toNat, hdtSz]
@@ -1370,7 +1370,7 @@ private theorem cpc_check_dt_core_sel (hopc : opc = 0x00D3#32) :
     wpDtCoreBranch Γ Q X m 2
       (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc; have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   dsimp (config := { zeta := false }) only
     [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_node_addr_ctx hAddr hctx hm rfl rfl hconcl rfl fun wenr _ hwenr hmEnr => ?_
@@ -1625,7 +1625,7 @@ private theorem cpc_check_dt_core_cons_eq (hopc : opc = 0x00D8#32) :
     wpDtCoreBranch Γ Q X m 4
       (cpc_check_dt_core_body Val Cont (in0Ptr, certPtr, opc, concl, ())) := by
   subst hopc; have hret0 : Q (0#64, ()) m := hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
-  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+  have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
   dsimp (config := { zeta := false }) only
     [cpc_check_dt_core_body, wpDtCoreBranch, Op.wp, OpCode.wp, vals]
   refine wp_call_bin_children_or_ctx hBin hctx hm rfl rfl hconcl rfl rfl fun l01W hl01Ok => ?_
@@ -1909,9 +1909,9 @@ public theorem cpc_check_dt_cycle_wp (Γ : Env)
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   let Rbuf : Mem 64 → Prop := CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F
   have hmBuf : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ Rbuf) m :=
-    sep_cast hm (by dsimp only [Rbuf, wl]; ac_rfl)
+    sep_cast hm (by dsimp only [Rbuf, wl]; sep_perm)
   have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ Rbuf)) m :=
-    sep_cast hm (by dsimp only [Rbuf, wl]; ac_rfl)
+    sep_cast hm (by dsimp only [Rbuf, wl]; sep_perm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) hshEnd (by omega) hmCert
   rcases cpcWork_focus_state hm with ⟨_, hmSt⟩
   have hshAddr : stepBase + (pos <<< (2 : BitVec 64)) =

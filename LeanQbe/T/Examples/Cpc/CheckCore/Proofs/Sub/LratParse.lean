@@ -327,9 +327,9 @@ public theorem cpc_lrat_parse_nat_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcR
   subst hptr0; subst hend; have hret0 : Q (0#64, ()) m :=
     hQ 0#64 o0 o1 m (Or.inl rfl) hm (fun h => absurd h (by decide))
   have hbsMem : (bytes basePtr bs ⋆ (array (t := i64) outPtr [o0, o1] ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have houtMem : (array (t := i64) outPtr [o0, o1] ⋆ (bytes basePtr bs ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   unfold Func.wp cpc_lrat_parse_nat_body; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact hret0) (fun hlt0B => ?_)
   have hlt0 : (basePtr + BitVec.ofNat 64 i).toNat < (basePtr + BitVec.ofNat 64 bs.length).toNat :=
@@ -414,7 +414,7 @@ public theorem cpc_lrat_parse_nat_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcR
         c0_hstraight; refine lrat_wp_store_array_u64 outPtr 1 (by simp) hm1
           (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
         c0_hfast_nogrp_nobound; exact hQ 1#64 accBv (basePtr + BitVec.ofNat 64 k) m2 (Or.inr rfl)
-          (sep_cast hm2 (by ac_rfl)) fun _ => ⟨accBv.toNat, k, hik, hkLe, haccB,
+          (by fperm hm2) fun _ => ⟨accBv.toNat, k, hik, hkLe, haccB,
             by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl,
             by rw [hpEq, hdropK, parseDigitsAux_cons_ws hbWs, ← hdropK]⟩)
       (fun Jnd hJnd => ?_)
@@ -473,7 +473,7 @@ public theorem cpc_lrat_parse_nat_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcR
       (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
     c0_hfast_nogrp_nobound
     exact hQ 1#64 accBv (basePtr + BitVec.ofNat 64 bs.length) m2 (Or.inr rfl)
-      (sep_cast hm2 (by ac_rfl)) fun _ => ⟨accBv.toNat, bs.length, hik, Nat.le_refl _, haccB,
+      (by fperm hm2) fun _ => ⟨accBv.toNat, bs.length, hik, Nat.le_refl _, haccB,
         by rw [BitVec.ofNat_toNat, BitVec.setWidth_eq], rfl,
         by rw [hpEq, List.drop_length]; rfl⟩
 public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" cpcRdU8Spec) (hSkip :
@@ -515,7 +515,7 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
   c0_hstraight
   refine wp_jnz_split' (fun _ => ?_) (fun _ => by c0_hfast_nogrp_nobound; exact hret0L)
   have hbsL : (bytes basePtr bs ⋆ (array (t := i64) clBuf clWsC ⋆
-      array (t := i64) outPtr [o0c, o1c] ⋆ R)) ml := sep_cast hmL (by ac_rfl)
+      array (t := i64) outPtr [o0c, o1c] ⋆ R)) ml := by fperm hmL
   try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSkip
   refine ⟨basePtr, bs, k, _, hfit, hkLe, rfl, rfl, hbsL, fun k1 hk1Ge hk1Le hskip1 => ?_⟩
   c0_hstraight
@@ -541,12 +541,12 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
       have hk2Le : k2 ≤ bs.length := by
         rcases hcase with ⟨rfl, _, _⟩ | ⟨rfl, _, _⟩ <;> simp [k2] <;> omega
       have hmNat : (bytes basePtr bs ⋆ array (t := i64) outPtr [o0c, o1c] ⋆
-          (array (t := i64) clBuf clWsC ⋆ R)) ml := sep_cast hmL (by ac_rfl)
+          (array (t := i64) clBuf clWsC ⋆ R)) ml := by fperm hmL
       try c0_hstraight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNat
       refine ⟨basePtr, bs, k2, o0c, o1c, _, hfit, hk2Le, hptr2, rfl, houtFit, hmNat,
         fun rcN o0n o1n m1 h01N hm1 hnatOk => ?_⟩
       have hm1' : (bytes basePtr bs ⋆ array (t := i64) clBuf clWsC ⋆
-          array (t := i64) outPtr [o0n, o1n] ⋆ R) m1 := sep_cast hm1 (by ac_rfl)
+          array (t := i64) outPtr [o0n, o1n] ⋆ R) m1 := by fperm hm1
       c0_hstraight; refine wp_jnz_split'
         (fun _ => by c0_hfast_nogrp_nobound; exact hret0 o0n o1n clWsC m1 hclL hm1')
         (fun hrcNNeB => ?_)
@@ -554,7 +554,7 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
       obtain ⟨vNat, k3, hk3Gt, hk3Le, hvB, ho0n, ho1n, hparseN⟩ :=
         hnatOk (h01N.resolve_left hrcNNe)
       have hout1 : (array (t := i64) outPtr [o0n, o1n] ⋆ (bytes basePtr bs ⋆ array (t := i64) clBuf
-        clWsC ⋆ R)) m1 := sep_cast hm1' (by ac_rfl)
+        clWsC ⋆ R)) m1 := by fperm hm1'
       c0_hstraight
       refine lrat_wp_load_array_u64 outPtr 0 (by simp) hout1 (by dsimp [Arg.val]; simp) ?_
       c0_hstraight; refine lrat_wp_load_array_u64 outPtr 1 (by simp) hout1 (by dsimp [Arg.val]; rfl)
@@ -589,7 +589,7 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
               dsimp only [Arg.val] at hnLtCapB; simpa [BitVec.ule] using hnLtCapB
             rwa [hclL, ← hcap]
           have hclM1 : (array (t := i64) clBuf clWsC ⋆ (bytes basePtr bs ⋆ array (t := i64) outPtr
-            [o0n, o1n] ⋆ R)) m1 := sep_cast hm1' (by ac_rfl); c0_hstraight
+            [o0n, o1n] ⋆ R)) m1 := (by fperm hm1'); c0_hstraight
           have hmulN8 : nBv * 8#64 = BitVec.ofNat 64 (8 * nBv.toNat) := by
             apply BitVec.eq_of_toNat_eq
             rw [bv64_mul8_toNat_of_lt (by omega), bv64_ofNat_toNat_of_lt (by omega)]
@@ -605,7 +605,9 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
           refine ih (o1n, nBv + 1#64, ()) m2
             (by dsimp only; rw [ho1n]; exact hmeas k3 hk3GtK hk3Le)
             ⟨k3, clWsN, o0n, o1n, by omega, hk3Le, ho1n, by omega, hclNL,
-              sep_cast hm2 (by ac_rfl), fun res hres => ?_⟩
+              (by dsimp only [Arg.val, clWsN, code] at hm2 ⊢
+                  rw [BitVec.or_comm] at hm2; fperm hm2),
+              fun res hres => ?_⟩
           have hcodeEq : code = (BitVec.ofNat 64 vNat <<< (1 : Nat)) ||| isNeg := by
             dsimp only [code]; rw [ho0n, BitVec.or_comm]
           have hdec : decodeLratClCode code = (vNat, isNeg == 0#64) := by
@@ -658,7 +660,7 @@ public theorem cpc_lrat_parse_clause_wp (Γ : Env) (hRdU8 : Γ.Has "cpc_rd_u8" c
       c0_hstraight; refine lrat_wp_store_array_u64 outPtr 1 (by simp) hm2
         (by dsimp [Arg.val]; rfl) fun m3 hm3 => ?_
       c0_hfast_nogrp_nobound
-      refine hQ 1#64 nBv o1n clWsC m3 (Or.inr rfl) hclL (sep_cast hm3 (by ac_rfl)) fun _ => ?_
+      refine hQ 1#64 nBv o1n clWsC m3 (Or.inr rfl) hclL (by fperm hm3) fun _ => ?_
       have hbNe45 : b ≠ 45 := by
         rcases hcase with ⟨_, _, hne⟩ | ⟨h1, _, _⟩
         · exact hne
@@ -813,7 +815,7 @@ public theorem lrat_wp_call_pool_elem {rs : List Ty} {Γ : Env} {Q : Post rs} {X
     have hidxP : idx < p.pool.size := (by rwa [← hpoolEq])
     rcases prob_pool_eq_u32AtBytes hsp hidxP with ⟨hmod4, hbndP, hvalP⟩
     apply wp_call_of_spec; dsimp only [vals]; apply hRd32
-    have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hmIn0 : (bytes in0Ptr in0 ⋆ (bytes certPtr cert ⋆ R)) m := by fperm hm
     refine ⟨in0Ptr, in0, p.header.layout.poolOff / 4, _, ?_, hin0Fit, ?_, hmIn0, ?_⟩
     · rw [hbase, hnotGe]; unfold rawLocalPoolBase; simp only [Bool.false_eq_true, ↓reduceIte]
       rw [← hpHdr]; congr 1; congr 1; omega
@@ -832,7 +834,7 @@ public theorem lrat_wp_call_pool_elem {rs : List Ty} {Γ : Env} {Q : Post rs} {X
     have hidxC : idx < c.poolX.size := (by rwa [← hpoolEq])
     rcases cert_poolX_eq_u32AtBytes hdc hidxC with ⟨hmod4, hbndC, hvalC⟩
     apply wp_call_of_spec; dsimp only [vals]; apply hRd32
-    have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := sep_cast hm (by ac_rfl)
+    have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by fperm hm
     refine ⟨certPtr, cert, c.header.layout.poolXOff / 4, _, ?_, hcertFit, ?_, hmCert, ?_⟩
     · rw [hbase, hGe]; unfold rawLocalPoolBase; simp only [↓reduceIte]
       rw [← hcHdr]; congr 1; congr 1; omega
@@ -861,15 +863,15 @@ public theorem cpc_lrat_lit_in_clause_wp (Γ : Env) (hUnwrap : Γ.Has "cpc_unwra
   rcases cert_aux_eq_drop_take hdc with ⟨hauxLen, _, hauxEq⟩
   rcases decodeLitMap?_inv hdecLm with ⟨hlmAuxBnd, hlmSz, hlmGet⟩
   have hmSt : (bytes workPtr st.toBytes ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ array (t := i64)
-    clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := sep_cast hm (by ac_rfl)
+    clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := by fperm hm
   have hmInfo : (array (t := i64) clInfo [clBuf, nCl, w2] ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert
-    ⋆ bytes workPtr st.toBytes ⋆ array (t := i64) clBuf clWs ⋆ F)) m := sep_cast hm (by ac_rfl)
+    ⋆ bytes workPtr st.toBytes ⋆ array (t := i64) clBuf clWs ⋆ F)) m := by fperm hm
   have hmCl : (array (t := i64) clBuf clWs ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr
-    st.toBytes ⋆ array (t := i64) clInfo [clBuf, nCl, w2] ⋆ F)) m := sep_cast hm (by ac_rfl)
+    st.toBytes ⋆ array (t := i64) clInfo [clBuf, nCl, w2] ⋆ F)) m := by fperm hm
   have hmDag : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (bytes workPtr st.toBytes ⋆ array (t :=
-    i64) clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := sep_cast hm (by ac_rfl)
+    i64) clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := by fperm hm
   have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆ array (t :=
-    i64) clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := sep_cast hm (by ac_rfl)
+    i64) clInfo [clBuf, nCl, w2] ⋆ array (t := i64) clBuf clWs ⋆ F)) m := by fperm hm
   have hstIn0 : st.in0_ptr = in0Ptr := (by rw [hstEq]; rfl)
   have hstCert : st.cert_ptr = certPtr := (by rw [hstEq]; rfl)
   unfold Func.wp cpc_lrat_lit_in_clause_body; try c0_hstraight
@@ -1678,7 +1680,7 @@ public theorem lrat_carve_mark_scratch {scr : BitVec 64} {remScr swLen mv totNod
           (by rw [bv64_add_toNat (by simp [BitVec.toNat_ofNat]; omega)]; simp; omega),
         bv64_add_toNat (by simp; omega), bv64_add_toNat (by simp; omega)]
       simp only [BitVec.toNat_ofNat]; omega
-    rw [hptr] at hm; exact sep_cast hm (by ac_rfl)
+    rw [hptr] at hm; fperm hm
   obtain ⟨outWs, houtL, hm2⟩ := region_carve_array64_frame (p := scr + 80#64) (cnt := 2)
     (rem := swLen - 80) (by omega) (by omega) hm1
   rw [lrat_array64_eq_array] at hm2
@@ -1692,11 +1694,11 @@ public theorem lrat_carve_mark_scratch {scr : BitVec 64} {remScr swLen mv totNod
       (by omega) (by omega)] at hm2
     have h128 : (scr + 96#64) + BitVec.ofNat 64 32 = scr + 128#64 := by
       apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_ofNat]
-    rw [h128] at hm2; exact sep_cast hm2 (by ac_rfl)
+    rw [h128] at hm2; fperm hm2
   have hm3' : (region v2tPtr (swLen - 128) ⋆ (region (scr + 96#64) 32 ⋆
       array (t := i64) (scr + 80#64) outWs ⋆
       region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m := by
-    dsimp only [v2tPtr]; exact sep_cast hm3 (by ac_rfl)
+    dsimp only [v2tPtr]; fperm hm3
   obtain ⟨v2tWs, hv2tL, hm4⟩ := region_carve_array32_frame (p := v2tPtr) (cnt := 2 * ((mv + 2) / 2))
     (rem := swLen - 128) (by omega) (by omega) hm3'
   have h4eq : 4 * (2 * ((mv + 2) / 2)) = v2tBytes := by dsimp [v2tBytes]; omega
@@ -1713,7 +1715,7 @@ public theorem lrat_carve_mark_scratch {scr : BitVec 64} {remScr swLen mv totNod
   rw [show (swLen - 128) - v2tBytes - 8 * totNodes - 8 * clCap = 0 by omega,
     region_zero, Std.ExtHashMap.emp_sep] at hm6
   exact ⟨outWs, v2tWs, markWs, clWs, houtL, hv2tL, hmarkL, hclL, hcap1, hdiv8,
-    sep_cast hm6 (by ac_rfl)⟩
+    (by fperm hm6)⟩
 
 private theorem lrat_reassemble_mark_scratch
     {scr : BitVec 64} {remScr swLen mv totNodes clCap : Nat}
@@ -1745,7 +1747,7 @@ private theorem lrat_reassemble_mark_scratch
       (lrat_arr32_reg (a := v2tPtr) hv2tL (by omega)))
       (lrat_arr64_reg (a := markPtr) hmarkL (by omega)))
       (lrat_arr64_reg (a := clBuf) hclL (by omega)))) hm
-    rw [h4eq] at hm1; exact sep_cast hm1 (by ac_rfl)
+    rw [h4eq] at hm1; fperm hm1
   have hclPtr : clBuf = v2tPtr + BitVec.ofNat 64 (v2tBytes + 8 * totNodes) := by
     dsimp [clBuf, markPtr, v2tPtr, v2tBytes]; apply BitVec.eq_of_toNat_eq
     simp [BitVec.toNat_ofNat]; omega
@@ -1753,18 +1755,18 @@ private theorem lrat_reassemble_mark_scratch
   have hmG : ((region scr 96 ⋆ region (scr + 96#64) 32) ⋆
       ((region v2tPtr v2tBytes ⋆ region markPtr (8 * totNodes)) ⋆
       region clBuf (8 * clCap) ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R)) m :=
-    sep_cast hmR (by ac_rfl)
+    (by fperm hmR)
   rw [region_merge_of_sum (a := v2tPtr) (n := v2tBytes + 8 * totNodes) rfl rfl (by omega)] at hmG
   rw [region_merge_of_sum (n := 128) rfl rfl (by omega)] at hmG
   have hmG' : (region scr 128 ⋆ ((region v2tPtr (v2tBytes + 8 * totNodes) ⋆
       region clBuf (8 * clCap)) ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R))
-      m := sep_cast hmG (by ac_rfl)
+      m := by fperm hmG
   rw [region_merge_of_sum (a := v2tPtr) (n := swLen - 128) hclPtr (by omega) (by omega)] at hmG'
   have hmH : ((region scr 128 ⋆ region v2tPtr (swLen - 128)) ⋆
-      region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R) m := sep_cast hmG' (by ac_rfl)
+      region (scr + BitVec.ofNat 64 swLen) (remScr - swLen) ⋆ R) m := by fperm hmG'
   rw [region_merge_of_sum (a := scr) (n := swLen) rfl (by omega) (by omega)] at hmH
   have hmI : ((region scr swLen ⋆ region (scr + BitVec.ofNat 64 swLen) (remScr - swLen)) ⋆ R)
-      m := sep_cast hmH (by ac_rfl)
+      m := by fperm hmH
   rwa [region_merge_of_sum (a := scr) (n := remScr) rfl (by omega) (by omega)] at hmI
 
 
@@ -1811,34 +1813,6 @@ public theorem word8Array_eq_array64_loc : ∀ (a : BitVec 64) (xs : List (BitVe
     change LeanQbe.Bedrock2.Test.word8 a x ⋆ LeanQbe.Bedrock2.Test.word8Array (a + 8#64) xs =
       cell (t := i64) a x ⋆ array (t := i64) (a + 8#64) xs
     rw [hcell, word8Array_eq_array64_loc (a + 8#64) xs]
-private theorem bytes_split_ordered_loc (a : BitVec 64) (bs : List UInt8) (o1 l1 o2 l2 : Nat) (h12
-    : o1 + l1 ≤ o2) (h2 : o2 + l2 ≤ bs.length) (hfit : bs.length ≤ 2 ^ 64) : ∃ F : Mem 64 → Prop,
-    bytes a bs = (bytes (a + BitVec.ofNat 64 o1) (sliceBytes bs o1 l1) ⋆ bytes (a + BitVec.ofNat 64
-    o2) (sliceBytes bs o2 l2) ⋆ F) := by
-  have hs1 := bytes_slice a bs o1 l1 (by omega) hfit
-  have hs2 := bytes_slice (a + BitVec.ofNat 64 (o1 + l1)) (bs.drop (o1 + l1)) (o2 - (o1 + l1)) l2
-    (by simp only [List.length_drop]; omega) (by simp only [List.length_drop]; omega)
-  have hptr2 : a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1)) = a + BitVec.ofNat
-      64 o2 := by
-    rw [ptr_add_ofNat_assoc]; congr 1; congr 1; omega
-  have hsl2 : ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1))).take l2 = sliceBytes bs o2 l2 := by
-    unfold sliceBytes; rw [List.drop_drop, show o1 + l1 + (o2 - (o1 + l1)) = o2 by omega]
-  rw [hptr2, hsl2] at hs2
-  refine ⟨bytes a (bs.take o1) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1)) ((bs.drop (o1 + l1)).take
-    (o2 - (o1 + l1))) ⋆ bytes (a + BitVec.ofNat 64 (o1 + l1) + BitVec.ofNat 64 (o2 - (o1 + l1) +
-    l2)) ((bs.drop (o1 + l1)).drop (o2 - (o1 + l1) + l2)), ?_⟩
-  rw [hs1, hs2]; unfold sliceBytes
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
-private theorem bytes_split_two_disjoint_loc (a : BitVec 64) (bs : List UInt8) (o1 l1 o2 l2 : Nat)
-    (h1 : o1 + l1 ≤ bs.length) (h2 : o2 + l2 ≤ bs.length) (hdisj : o1 + l1 ≤ o2 ∨ o2 + l2 ≤ o1)
-    (hfit : bs.length ≤ 2 ^ 64) : ∃ F : Mem 64 → Prop, bytes a bs = (bytes (a + BitVec.ofNat 64 o1)
-    (sliceBytes bs o1 l1) ⋆ bytes (a + BitVec.ofNat 64 o2) (sliceBytes bs o2 l2) ⋆ F) := by
-  rcases hdisj with h12 | h21
-  · exact bytes_split_ordered_loc a bs o1 l1 o2 l2 h12 h2 hfit
-  · rcases bytes_split_ordered_loc a bs o2 l2 o1 l1 h21 h1 hfit with ⟨F, hF⟩; refine ⟨F, ?_⟩
-    rw [hF]; funext m; apply propext
-    exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
 public theorem cnf_add_clauses_toList (cnf : CNF Nat) (cl : CNF.Clause Nat) : (cnf.add
     cl).clauses.toList = cnf.clauses.toList ++ [cl] := by
   simp [CNF.add]
@@ -1853,12 +1827,6 @@ private theorem parseClauses_zero_of_empty {mv : Nat} {cnf : CNF Nat} {bs : List
   have h' : (Dimacs.skipWsComments bs).isEmpty = true := by
     change (skipWsComments bs).isEmpty = true; simp [h]
   simp [h']
-public theorem cpcWorkAt_eq (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat) (ws : CpcWork)
-    : CpcWork.At workPtr wl remScr ws = (bytes workPtr ws.state.toBytes ⋆ array (t := i32) (workPtr
-    + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ array (t := i32) (workPtr + BitVec.ofNat 64
-    wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-    region (workPtr + BitVec.ofNat 64 wl.scratchOff) remScr) :=
-  cpcWork_at_eq workPtr wl remScr ws
 public theorem wp_lrat_tail_check {Γ : Env} {Q : Post [i64]} {X : XPost} {mL : Mem 64} (hSkip :
     Γ.Has "cpc_lrat_skip_ws_comments" cpcLratSkipWsCommentsSpec) (hLrat : Γ.Has "lrat_check_bytes"
     lratCheckBytesExactSpec) {in0Ptr certPtr workPtr dimPtr dimEnd dimLenBv lratPtr lratLenBv scr
@@ -1917,18 +1885,19 @@ public theorem wp_lrat_tail_check {Γ : Env} {Q : Post [i64]} {X : XPost} {mL : 
       wl.scopeOff) ws.scope ⋆ array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
       bytes in0Ptr in0 ⋆ F
   have hmUnpL : (region scr remScr ⋆ bytes certPtr cert ⋆ RworkRest) mL := by
-    have h1 := hmWorkL; rw [cpcWorkAt_eq, ← hscrEq] at h1
-    exact sep_cast h1 (by dsimp [RworkRest]; ac_rfl)
+    have h1 := hmWorkL; rw [cpcWork_at_eq, ← hscrEq] at h1
+    exact sep_cast h1 (by dsimp [RworkRest]; sep_perm)
   have hspSw := region_split_eq (a := scr) (n1 := swBv.toNat) (n2 := remScr - swBv.toNat)
     (n := remScr) (by omega) (by omega)
-  obtain ⟨Fdl, hsplitDL⟩ := bytes_split_two_disjoint_loc certPtr cert (c.header.layout.auxOff +
+  obtain ⟨Fdl, hsplitDL⟩ := cpc_bytes_split_two_disjoint certPtr cert (c.header.layout.auxOff +
     dimOff) dimLen (c.header.layout.auxOff + lratOff) lratLen hdimBnd hlratBnd
     (by rcases hdisjDL with h | h <;> first | (left; omega) | (right; omega)) (by omega)
+  unfold sliceBytes at hdimBytesDef hlratBytesDef
   rw [← hdimPtrEq, ← hlratPtrEq, ← hdimBytesDef, ← hlratBytesDef] at hsplitDL
   have hmLratCall : ((Eq (dimBytes.At dimPtr) ⋆ Eq (lratBytes.At lratPtr) ⋆ region scr swBv.toNat)
       ⋆ (Fdl ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr - swBv.toNat) ⋆ RworkRest)) mL :=
       by
-    rw [hspSw, hsplitDL] at hmUnpL; exact sep_cast hmUnpL (by dsimp [bytes]; ac_rfl)
+    rw [hspSw, hsplitDL] at hmUnpL; exact sep_cast hmUnpL (by dsimp [bytes]; sep_perm)
   have hargsLrat : (dimPtr, dimLenBv, lratPtr, lratLenBv, scr, swBv, ()) = (dimPtr, BitVec.ofNat 64
       dimBytes.length, lratPtr, BitVec.ofNat 64 lratBytes.length, scr, BitVec.ofNat 64 swBv.toNat,
       ()) := by
@@ -1940,9 +1909,9 @@ public theorem wp_lrat_tail_check {Γ : Env} {Q : Post [i64]} {X : XPost} {mL : 
     by
       have h1 : ((region scr swBv.toNat ⋆ region (scr + BitVec.ofNat 64 swBv.toNat) (remScr -
           swBv.toNat)) ⋆ (bytes dimPtr dimBytes ⋆ bytes lratPtr lratBytes ⋆ Fdl) ⋆ RworkRest) mF :=
-        sep_cast hmF (by dsimp [bytes]; ac_rfl)
-      rw [← hspSw, ← hsplitDL] at h1; rw [cpcWorkAt_eq, ← hscrEq]
-      exact sep_cast h1 (by dsimp [RworkRest]; ac_rfl)
+        sep_cast hmF (by dsimp [bytes]; sep_perm)
+      rw [← hspSw, ← hsplitDL] at h1; rw [cpcWork_at_eq, ← hscrEq]
+      exact sep_cast h1 (by dsimp [RworkRest]; sep_perm)
   dsimp only; c0_hstraight; refine wp_join_state (fun rc : BitVec 64 => (rc, ()))
     (fun rc m' => m' = mF ∧ (rc = 0#64 ∨ rc = 1#64) ∧
       (rc = 1#64 → RawSubLratStepOk p c s premTerms)) (fun _ rc m' ⟨hm', h01, hok⟩ => by
@@ -2212,8 +2181,8 @@ public theorem lrat_focus_hdrs_after_zero {in0Ptr certPtr workPtr : BitVec 64}
       (A ⋆ Rmid ⋆ bytes workPtr wsSt ⋆ Rws1 ⋆ Rws2 ⋆ Rws3 ⋆ bytes in0Ptr in0 ⋆ F))) m ∧
     (bytes workPtr wsSt ⋆ (A ⋆ Rmid ⋆ bytes certPtr cert ⋆ Rws1 ⋆ Rws2 ⋆ Rws3 ⋆
       bytes in0Ptr in0 ⋆ F)) m := by
-  refine ⟨bytes_focus_probHdr hin0Len hin0Fit (sep_cast hm (by ac_rfl)),
-    bytes_focus_certHdr hcertLen hcertFit (sep_cast hm (by ac_rfl)), sep_cast hm (by ac_rfl)⟩
+  refine ⟨bytes_focus_probHdr hin0Len hin0Fit (by fperm hm),
+    bytes_focus_certHdr hcertLen hcertFit (by fperm hm), (by fperm hm)⟩
 
 public theorem lrat_mark_prem_mem_split {in0Ptr certPtr factPtr workPtr : BitVec 64}
     {in0 cert wsSt : List UInt8} {wsFact : List (BitVec 32)}
@@ -2227,7 +2196,7 @@ public theorem lrat_mark_prem_mem_split {in0Ptr certPtr factPtr workPtr : BitVec
       array (t := i32) factPtr wsFact ⋆ Rsc ⋆ Rmk ⋆ bytes in0Ptr in0 ⋆ F)) m ∧
     (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ (array (t := i32) factPtr wsFact ⋆ Cl ⋆ V2t ⋆ Mk ⋆
       Rmid ⋆ bytes workPtr wsSt ⋆ Rsc ⋆ Rmk ⋆ F)) m :=
-  ⟨sep_cast hm (by ac_rfl), sep_cast hm (by ac_rfl), sep_cast hm (by ac_rfl)⟩
+  ⟨(by fperm hm), (by fperm hm), (by fperm hm)⟩
 
 public theorem lrat_hdr_carve_mem {scr certPtr workPtr in0Ptr : BitVec 64}
     {hdrWs : List (BitVec 64)} {cert in0 wsSt : List UInt8}
@@ -2247,21 +2216,14 @@ public theorem lrat_hdr_carve_mem {scr certPtr workPtr in0Ptr : BitVec 64}
     rw [lrat_array64_eq_array]; exact hm
   have hB := sep_mono (fun _ h => array64_to_region_len (n := 10) hHdrL (by decide) h) hA
   change (region scr 80 ⋆ _) mH at hB
-  exact ⟨sep_cast hB (by ac_rfl), sep_cast hm (by ac_rfl), sep_cast hm (by ac_rfl)⟩
+  exact ⟨(by fperm hB), (by fperm hm), (by fperm hm)⟩
 
 public theorem lrat_init_v2t_to_lm_mem {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8}
     {V2t Out Reg Mk Cl Tail Hdr St Fct Scp Mrk F : Mem 64 → Prop} {m1 : Mem 64}
     (hm1 : (V2t ⋆ (Out ⋆ Reg ⋆ Mk ⋆ Cl ⋆ Tail ⋆ Hdr ⋆ bytes certPtr cert ⋆
       (((((St ⋆ Fct) ⋆ Scp) ⋆ Mrk) ⋆ bytes in0Ptr in0) ⋆ F))) m1) :
     (V2t ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ (Mk ⋆ Out ⋆ Reg ⋆ Cl ⋆ Tail ⋆ Hdr ⋆
-      St ⋆ Fct ⋆ Scp ⋆ Mrk ⋆ F))) m1 := sep_cast hm1 (by ac_rfl)
-
-public theorem lrat_lm_to_zero_mark_mem {in0Ptr certPtr : BitVec 64} {in0 cert : List UInt8}
-    {V2t Mk Out Reg Cl Tail Hdr St Fct Scp Mrk F : Mem 64 → Prop} {m2 : Mem 64}
-    (hm2 : (V2t ⋆ (bytes certPtr cert ⋆ bytes in0Ptr in0 ⋆ (Mk ⋆ Out ⋆ Reg ⋆ Cl ⋆ Tail ⋆ Hdr ⋆
-      St ⋆ Fct ⋆ Scp ⋆ Mrk ⋆ F))) m2) :
-    (Mk ⋆ (V2t ⋆ Out ⋆ Reg ⋆ Cl ⋆ Tail ⋆ Hdr ⋆ bytes certPtr cert ⋆
-      (((((St ⋆ Fct) ⋆ Scp) ⋆ Mrk) ⋆ bytes in0Ptr in0) ⋆ F))) m2 := sep_cast hm2 (by ac_rfl)
+      St ⋆ Fct ⋆ Scp ⋆ Mrk ⋆ F))) m1 := by fperm hm1
 
 public theorem lrat_clbuf_arith_bounds {scr markPtr clBuf swBv : BitVec 64}
     {mv totNodes clLen remScr : Nat}
@@ -2334,7 +2296,7 @@ public theorem lrat_uncarve_mark_scratch {scr markPtr clBuf certPtr : BitVec 64}
     (region scr remScr ⋆ (bytes certPtr cert ⋆ Rfix)) m' := by
   subst hmp hcb
   exact lrat_reassemble_mark_scratch hswLe hswGe hscrFit hhL hoL hvL hmL hcL hmLe hdiv8
-    (sep_cast hm' (by ac_rfl))
+    (by fperm hm')
 
 public theorem lrat_wp_read_step_arg {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec) {certPtr stepPtr : BitVec 64} {cert : List UInt8}

@@ -69,34 +69,20 @@ local macro "jzr " e:term:max "," h:ident : tactic =>
 
 /-! ## 1. Signed Division, Tail Slicing, & Premise Helpers (`<= std3`) -/
 
-public theorem cpcWorkAt_art_eq (workPtr : BitVec 64) (wl : WorkLayout) (remScr : Nat)
-    (ws : CpcWork) :
-    CpcWork.At workPtr wl remScr ws =
-      (bytes workPtr ws.state.toBytes ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
-        array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
-        region (workPtr + BitVec.ofNat 64 wl.scratchOff) remScr) := by
-  funext m; apply propext
-  dsimp only [CpcWork.At, Ws.Schema.At, Ws.At, Ws.Schema.toSetLens, SetLens.toStateLens,
-    cpcWorkSchema, List.map, Ws.sepL, Ws.Store.get, CpcWork.state, CpcWork.fact,
-    CpcWork.scope, CpcWork.mark]
-  constructor <;> intro hm <;> framecalc using hm
-
 public theorem cpcWork_state_sep_art {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
     {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
     ∃ R : Mem 64 → Prop, (bytes workPtr ws.state.toBytes ⋆ R) m := by
-  rw [cpcWorkAt_art_eq] at hm; exact ⟨_, by framecalc using hm⟩
+  rw [cpcWorkAt_eq] at hm; exact ⟨_, by framecalc using hm⟩
 
-public theorem cpcWork_fact_sep_art {in0Ptr certPtr workPtr : BitVec 64}
+private theorem cpcWork_fact_sep_art {in0Ptr certPtr workPtr : BitVec 64}
     {in0 cert : List UInt8} {wl : WorkLayout} {rem : Nat}
     {ws : CpcWork} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ CpcWork.At workPtr wl rem ws ⋆ F) m) :
     ∃ R : Mem 64 → Prop,
       (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆ R) m := by
-  rw [cpcWorkAt_art_eq] at hm; exact ⟨_, by framecalc using hm⟩
+  rw [cpcWorkAt_eq] at hm; exact ⟨_, by framecalc using hm⟩
 
 private theorem wp_load_u32_arr_art {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
     (base : BitVec 64) (i : Nat) {xs : List (BitVec 32)} {R : Mem 64 → Prop}
@@ -1137,7 +1123,7 @@ public theorem cpc_bvp_justify_conj_wp (Γ : Env)
   obtain ⟨Rfact0, hmFact0⟩ := cpcWork_fact_sep_art hm
   have hmCert0 : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert0
   obtain ⟨hvLen, htmapLen, hvFit, htmapFit, ⟨Rv, hmVmap⟩, ⟨Rtm, hmTmap⟩⟩ :=
     tail_split_vmap_tmap_art htailLen htail60 htailFit hmTail

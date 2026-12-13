@@ -114,12 +114,12 @@ private theorem unpack_workReady_mem
         CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws0 ⋆ R) m := by
   dsimp only
   have hm1 : (CpcWorkReady in0Ptr in0Len certPtr certLen workPtr workLen p c ⋆
-      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m := sep_cast hm (by ac_rfl)
+      (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m := by fperm hm
   rcases sep_iff.mp hm1 with ⟨mW, mRest, hun, hdisj, hW, hRest⟩
   unfold CpcWorkReady at hW
   rcases hW with ⟨hfit, hle, ws0, hst, hfL, hfT, hscL, hmL, hmT, hAt⟩
   exact ⟨hfit, hle, ws0, hst, hfL, hfT, hscL, hmL, hmT,
-    sep_cast (sep_iff.mpr ⟨mW, mRest, hun, hdisj, hAt, hRest⟩) (by ac_rfl)⟩
+    (by fperm (sep_iff.mpr ⟨mW, mRest, hun, hdisj, hAt, hRest⟩))⟩
 
 public theorem cpc_validate_steps_wp (Γ : Env)
     (hOneStep : Γ.Has "cpc_validate_one_step" cpcValidateOneStepSpec)
@@ -169,9 +169,9 @@ public theorem cpc_validate_steps_wp (Γ : Env)
     rcases hinv with ⟨_, _, _, hfL, hscL, hmL', _, _, _, _, _, _⟩
     have hmFront : (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
         (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆
-        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mL := sep_cast hmL (by ac_rfl)
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mL := by fperm hmL
     have hmReg := cpcWork_collapse_region htotN32 hworkFit hwlLe hfL hscL hmL' hmFront
-    exact hQ 0#64 mL (Or.inl rfl) (fun _ => sep_cast hmReg (by ac_rfl))
+    exact hQ 0#64 mL (Or.inl rfl) (fun _ => (by fperm hmReg))
       (fun h => absurd h (by decide))
   -- Initial `RawStepLoopInv` at `(stepIdx = 0, pos = 0, ws0)`
   have hinv0 : RawStepLoopInv in0Ptr in0Len certPtr certLen workPtr workLen cert
@@ -194,7 +194,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
           (workLen.toNat -
             (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff)).toSetLens.toStateLens
         ws0 [.state] ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) m :=
-    sep_cast hmWs0 (by ac_rfl)
+    (by fperm hmWs0)
   let ch := certHdrAt cert
   have hmCh : (bytes certPtr ch.toBytes ⋆
       (bytes (certPtr + 64#64) (cert.drop 64) ⋆
@@ -202,7 +202,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
         CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
           (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws0 ⋆
         R))) m :=
-    bytes_focus_certHdr hcf.1 (by omega) (sep_cast hm0 (by ac_rfl))
+    bytes_focus_certHdr hcf.1 (by omega) (by fperm hm0)
   have hst0Cert : ws0.state.cert_ptr = certPtr := by rw [hst0]; rfl
   unfold Func.wp cpc_validate_steps_body
   try c0_hstraight
@@ -248,7 +248,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
     have hmStL : (bytes workPtr ws.state.toBytes ⋆
         (Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
            ws [.state] ⋆ bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R)) mL :=
-      sep_cast hmWsL (by ac_rfl)
+      (by fperm hmWsL)
     have hstNSteps : ws.state.n_steps = c.header.nSteps.toBitVec := by rw [hstEq]; rfl
     try c0_hstraight
     refine wp_load_state_u32 112 hmStL (congrArg (_ + ·) rfl) (by decide)
@@ -310,7 +310,7 @@ public theorem cpc_validate_steps_wp (Γ : Env)
       have hmFactFront : (array (t := i32) (workPtr + BitVec.ofNat 64 wl.factOff) ws.fact ⋆
           (Ws.Rest (cpcWorkSchema workPtr wl (workLen.toNat - wl.scratchOff)).toSetLens.toStateLens
              ws [.fact] ⋆ (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ R))) mL :=
-        sep_cast hmFactL (by ac_rfl)
+        (by fperm hmFactL)
       have hfactBaseFit :
           (workPtr + BitVec.ofNat 64 wl.factOff).toNat + 4 * ws.fact.length < 2 ^ 64 := by
         rcases hwp with ⟨hfOff, _, _, _, _, _, _, _, _, _, _, _, _⟩
@@ -344,6 +344,6 @@ public theorem cpc_validate_steps_wp (Γ : Env)
           by show ws.state = _; rw [← hcd0]; exact hstEq,
           by show (clearFactsRange _ _ _).length = _; rwa [hfLen],
           hfTake, hscopeLen, hmarkLen, hmarkTake, hAt⟩) hmWsFin
-      exact ⟨hloopDone, sep_cast hmReadyOut (by ac_rfl)⟩
+      exact ⟨hloopDone, (by fperm hmReadyOut)⟩
 
 end LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate

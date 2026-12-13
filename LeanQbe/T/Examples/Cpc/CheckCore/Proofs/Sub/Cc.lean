@@ -816,13 +816,13 @@ public theorem cpc_justify_eq_wp (Γ : Env)
       (CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
          (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆
        F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmCert : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆
        CpcWork.At workPtr (computeWorkLayout p.header.nNodes.toNat c.header)
          (workLen.toNat - (computeWorkLayout p.header.nNodes.toNat c.header).scratchOff) ws ⋆
        F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh0 := bytes_focus_stepHdr (off := stepOff + 4 * pos) (by omega) (by omega) hmCert
   rw [← hstepPtr] at hmSh0; have hmWs := hm
   focus_slice .state at hmWs
@@ -1304,26 +1304,26 @@ private theorem cpcWork_focus_cc_solve {in0Ptr certPtr workPtr workLen ccPtr : B
        bytes in0Ptr in0 ⋆ Fcert ⋆ F)) m := by
     have h1 := hm; rw [hcertSplit, ← hccPtr] at h1
     dsimp only [Fcert]
-    exact sep_cast h1 (by ac_rfl)
+    fperm h1
   obtain ⟨wb, Rws, hwbLen, hmWb, hWorkUnf⟩ :=
     cpcWork_carve_sub_work_bytes hscrFit hswLe hmWorkIn
   let Fcc := Rws ⋆ bytes in0Ptr in0 ⋆ Fcert ⋆ F
   refine ⟨wb, Fcc, hccLenEq, hwbLen, ?_, fun wb' m' hwb'Len hm' => ?_⟩
-  · rw [bytes_nil]; exact sep_cast hmWb (by dsimp [Fcc]; ac_rfl)
+  · rw [bytes_nil]; exact sep_cast hmWb (by dsimp [Fcc]; sep_perm)
   · rw [bytes_nil] at hm'
     have hm1 : (bytes (workPtr + BitVec.ofNat 64 wl.scratchOff) wb' ⋆ Rws ⋆
         (bytes ccPtr (cert.drop ccByteOff |>.take ccLen) ⋆
          bytes in0Ptr in0 ⋆ Fcert ⋆ F)) m' := by
       dsimp only [wl]
-      exact sep_cast hm' (by dsimp only [Fcc]; ac_rfl)
+      exact sep_cast hm' (by dsimp only [Fcc]; sep_perm)
     have hmWork' := hWorkUnf wb' m' (hwb'Len.trans hwbLen) hm1
     have h1 : (bytes in0Ptr in0 ⋆
         (bytes ccPtr ((cert.drop ccByteOff).take ccLen) ⋆ Fcert) ⋆
-        CpcWork.At workPtr wl remScr ws ⋆ F) m' := sep_cast hmWork' (by ac_rfl)
+        CpcWork.At workPtr wl remScr ws ⋆ F) m' := by fperm hmWork'
     rw [hccPtr] at h1
     dsimp only [Fcert] at h1
     rw [hcertSplit]
-    exact sep_cast h1 (by ac_rfl)
+    fperm h1
 
 private theorem subCc_close_witness {p : Prob} {c : Cert} {s : StepRec} {premTerms : List TermId}
     {cert : List UInt8} {args : SubCcArgs} {ps : List (BitVec 32)} {nEqs nDiseqs glhs grhs : Nat}

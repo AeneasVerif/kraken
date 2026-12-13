@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.RulesSubMeta
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.WorkCarve
 public import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate.StepInv
 import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
 meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.CpcWpKit
@@ -92,7 +93,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
   let wl := computeWorkLayout p.header.nNodes.toNat c.header
   have hmCertOnly : (bytes certPtr cert ⋆
       (bytes in0Ptr in0 ⋆ CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m :=
-    sep_cast hm (by ac_rfl)
+    (by fperm hm)
   have hmSh := bytes_focus_stepHdr (off := stepOff + 4 * pos.toNat) (by omega) (by omega) hmCertOnly
   obtain ⟨Rst, hmSt⟩ := cpcWork_focus_state hm
   have hstIn0 : ws.state.in0_ptr = in0Ptr := by rw [hstEq]; rfl
@@ -131,7 +132,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
   rw [hstIn0, hstCert]; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
   have hmBufs : (cpcBufs true in0Ptr in0 certPtr cert ⋆
       (CpcWork.At workPtr wl (workLen.toNat - wl.scratchOff) ws ⋆ F)) m := by
-    unfold cpcBufs; simp only [↓reduceIte]; exact sep_cast hm (by ac_rfl)
+    unfold cpcBufs; simp only [↓reduceIte]; fperm hm
   refine ⟨true, in0, cert, _, hdag, hconclRaw, hconclSid, hmBufs, ?_⟩
   c0_hstraight; refine cpc_wp_jnz_err herr0 fun _ => ?_
   refine wp_load_bytes_off 8 rfl (by decide) hmSh (congrArg (· + 8#64) hshAddr)
@@ -155,7 +156,7 @@ public theorem cpc_dispatch_rule_wp (Γ : Env)
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.scopeOff) ws.scope ⋆
         array (t := i32) (workPtr + BitVec.ofNat 64 wl.markOff) ws.mark ⋆
         region (workPtr + BitVec.ofNat 64 wl.scratchOff) (workLen.toNat - wl.scratchOff) ⋆ F)) m :=
-    sep_cast hm (by dsimp only [wl]; rw [cpcWork_at_eq]; ac_rfl)
+    sep_cast hm (by dsimp only [wl]; rw [cpcWork_at_eq]; sep_perm)
   refine ⟨certPtr, cert, stepOff / 4, ws.fact, _,
     by rw [hstepBase]; have := (certLayout_bounds hdagC.1).2.2.2.2.2.2.2.2.1
        rw [← hinv.2.2.2.1] at this; congr 1; congr 1; omega,

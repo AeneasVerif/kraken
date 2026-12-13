@@ -952,7 +952,7 @@ public theorem cpc_check_sym_table_mode_wp (Γ : Env)
       have hcb := certLayout_bounds hcf; dsimp only at hcb
       let ch := certHdrAt cert
       have hmCert : (bytes certPtr cert ⋆ (bytes in0Ptr in0 ⋆ R)) m := by
-        unfold cpcBufs at hm; simp only [hdecT, ↓reduceIte] at hm; exact sep_cast hm (by ac_rfl)
+        unfold cpcBufs at hm; simp only [hdecT, ↓reduceIte] at hm; fperm hm
       have hmCh := bytes_focus_certHdr hcf.1 (by omega) hmCert
       iterate 6
         ((try c0_hstraight)
