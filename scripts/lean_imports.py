@@ -504,9 +504,11 @@ CEC_ARM_PFX: tuple[str, ...] = (
 )
 LEANKERNEL_AMD64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.LeanKernel.Accel.JitX64.",
+    "LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.",
 )
 LEANKERNEL_ARM_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.LeanKernel.Accel.JitA64.",
+    "LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.",
 )
 NUMOPT_X64_PFX: tuple[str, ...] = (
     "LeanQbe.T.Examples.NumOpt.Amd64.",
@@ -545,7 +547,7 @@ X64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Amd64/.*"
     r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Amd64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Amd64(?:/.*)?"
-    r"|LeanQbe/T/Examples/LeanKernel/Accel/JitX64/.*"
+    r"|LeanQbe/T/Examples/LeanKernel/Accel/Jit(?:Wp)?X64/.*"
     r"|LeanQbe/T/Examples/NumOpt/Amd64/.*"
     r"|LeanQbe/T/Examples/Flint/Amd64/.*"
     r"|LeanQbeTest/T/[^/]*(?:X64|Amd64)[^/]*)\.lean$"
@@ -554,7 +556,7 @@ ARM64_LEAN_RE = re.compile(
     r"^(?:LeanQbe/T/Arm64/.*"
     r"|LeanQbe/T/Examples/(?:Kissat|Bitblast|Arisca|Cec)/Build/(?:Oracle/)?Arm64/.*"
     r"|LeanQbe/T/Examples/Vibesat/Link/Arm64(?:/.*)?"
-    r"|LeanQbe/T/Examples/LeanKernel/Accel/JitA64/.*"
+    r"|LeanQbe/T/Examples/LeanKernel/Accel/Jit(?:Wp)?A64/.*"
     r"|LeanQbe/T/Examples/Flint/Arm64/.*"
     r"|LeanQbeTest/T/[^/]*(?:Arm64|A64)[^/]*)\.lean$"
 )

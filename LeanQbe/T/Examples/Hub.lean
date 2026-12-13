@@ -1413,8 +1413,15 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.FromRB64Lemmas
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Codec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpCert
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWpProofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.EnvPinned
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.HookElab
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGate
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateCoreProofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateProofs
+public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofGateSpec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsBase
 public import LeanQbe.T.Examples.LeanKernel.Accel.Hook.ProofsDispatch
@@ -1429,6 +1436,8 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Cert
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Layout
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.MemLemmas
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitCommon.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Cert
+public import LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Spec
 public import LeanQbe.T.Examples.LeanKernel.Accel.Lqb0
 public import LeanQbe.T.Examples.LeanKernel.Accel.Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrap
@@ -1436,6 +1445,7 @@ public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Program
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Proofs
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.ProofsBase
 public import LeanQbe.T.Examples.LeanKernel.Accel.SfiWrapC0.Spec
+public import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger
 public import LeanQbe.T.Examples.LeanKernel.Core.Abstract
 public import LeanQbe.T.Examples.LeanKernel.Core.Cert
 public import LeanQbe.T.Examples.LeanKernel.Core.Expr
@@ -1473,6 +1483,11 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.ProofsMpzBridge
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RbMap
 public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Proofs
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 public import LeanQbe.T.Examples.LeanKernelPrep.Ast
 public import LeanQbe.T.Examples.LeanKernelPrep.Proofs
 public import LeanQbe.T.Examples.LeanKernelPrep.ProofsBase
