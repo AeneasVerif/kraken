@@ -58,14 +58,14 @@ private theorem addNatFastOk_boxNat {aVal bVal : Nat} (hlt : aVal + bVal < 2 ^ 6
     addNatFastOk (boxNat aVal) (boxNat bVal) = true ∧
       (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
   have hsumEq : (boxNat aVal - 1#64) + boxNat bVal = boxNat (aVal + bVal) := by
-    unfold boxNat; bv_omega
+    unfold boxNat; open _root_.FC.Wnf in wnf_omega
   refine ⟨?_, hsumEq⟩
   have hlsb : (boxNat aVal &&& boxNat bVal &&& 1#64) = 1#64 := by
     rw [BitVec.and_assoc, rt_boxNat_and_one bVal (by omega), rt_boxNat_and_one aVal (by omega)]
   have hbit : ((boxNat aVal &&& boxNat bVal &&& 1#64) != 0#64) = true := by
     rw [hlsb]; decide
   have hult : ((boxNat aVal - 1#64 + boxNat bVal).ult (boxNat bVal)) = false := by
-    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; bv_omega
+    rw [BitVec.ult, decide_eq_false_iff_not]; unfold boxNat; open _root_.FC.Wnf in wnf_omega
   unfold addNatFastOk
   simp [hbit, hult]
 
@@ -88,7 +88,7 @@ private theorem rt_lcnfObj_header_setWidth32 (o : LcnfObj) (_hwf : o.Wf) :
   unfold LcnfObj.header
   simp only [BitVec.setWidth_or, hsh 32 (by omega), hsh 48 (by omega), hsh 56 (by omega),
     BitVec.or_zero]
-  bv_omega
+  open _root_.FC.Wnf in wnf_omega
 
 private theorem rt_str_load_rc {o : LcnfObj} {objs : List LcnfObj} {R : Mem 64 → Prop}
     {m : Mem 64} (hwf : o.Wf) (hmem : o ∈ objs)
@@ -253,18 +253,18 @@ private theorem rt_mkStrObj_rc_eq {rObj : LcnfObj} {objs' : List LcnfObj}
         Q (tag, ()) m'
 
 /-- Specification table for the three functions in `demoNatStrProgMod`. -/
-@[expose] def demoNatStrSpecEntries : List SpecEntry :=
+private def demoNatStrSpecEntries : List SpecEntry :=
   [ SpecEntry.ofFn demoNatStrTfs.tf_0.toFn addNatSpec false
   , SpecEntry.ofFn demoNatStrTfs.tf_1.toFn addToStrSpec false
   , SpecEntry.ofFn demoNatStrTfs.tf_2.toFn fmtSumTaggedSpec false ]
 
 /-- Source-level specification environment for `demoNatStrProgMod`. -/
-@[expose] def demoNatStrEnv : Env :=
+def demoNatStrEnv : Env :=
   Env.ofTable demoNatStrSpecEntries
 
 /-- Combined linked environment (`rtC0CoreEnv` on runtime, `demoNatStrEnv` on `demoNatStrProgMod`).
 -/
-@[expose] def demoNatStrLinkedEnv : Env :=
+def demoNatStrLinkedEnv : Env :=
   linkRtC0Env demoNatStrEnv
 
 private theorem demoNatStrSpecEntries_nodup :
@@ -772,7 +772,7 @@ private theorem demoTagBytes_ok :
   simp only [array64, BitVec.add_assoc, sep_emp,
     show (demoTagAddr + 8 : BitVec 64) = demoTagAddr + 8#64 from rfl] at hAll
   dsimp only [demoTagObj, mkStrObj] at hAll ⊢
-  fperm hAll
+  dsimp only [demoTagBytes]; fperm hAll
 
 theorem demoTagMem_ok :
     (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap demoTagObjs) demoTagMem := by
@@ -782,9 +782,7 @@ theorem demoTagMem_ok :
     (Q := lcnfObjMem demoTagObj)
     demo_prefix_len demoTagBytes_ok.1 (by decide) nvDagMem_ok (haddr ▸ demoTagBytes_ok.2)
   change (rtC0Inv nvRtBase nvRtState ⋆ lcnfHeap (demoTagObj :: nvDagObjs)) demoTagMem
-  simp only [lcnfHeap]
-  rw [sep_comm (lcnfObjMem demoTagObj), ← sep_assoc]
-  exact hpref
+  dsimp only [demoTagMem]; fperm [lcnfHeap] hpref
 
 theorem demoTagObj_canon : StrCanon demoTagObj :=
   mkStrObj_canon (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)

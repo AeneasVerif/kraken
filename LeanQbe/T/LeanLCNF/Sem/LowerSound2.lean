@@ -27,6 +27,23 @@ open Std.ExtHashMap
 
 /-! ## 1. Argument Evaluation Bridges & Pure Bitvector Lemmas -/
 
+public theorem ite_parse_str1 {α : Type} {P : α → Prop} {op s : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s) = true
+  · rw [ite_eq_left hs] at h; cases h; exact hv (beq_iff_eq.mp hs)
+  · rw [ite_eq_right hs] at h; exact hr h
+
+public theorem ite_parse_str2 {α : Type} {P : α → Prop} {op s1 s2 : String} {v : α}
+    {rest : Option α} {tag : α} (hv : op = s1 ∨ op = s2 → P v) (hr : rest = some tag → P tag)
+    (h : (if op == s1 || op == s2 then some v else rest) = some tag) : P tag := by
+  by_cases hs : (op == s1 || op == s2) = true
+  · rw [ite_eq_left hs] at h; cases h
+    rcases Bool.or_eq_true _ _ |>.mp hs with h1 | h2
+    · exact hv (Or.inl (beq_iff_eq.mp h1))
+    · exact hv (Or.inr (beq_iff_eq.mp h2))
+  · rw [ite_eq_right hs] at h; exact hr h
+
 /-- Zero-extend a `Word` bitvector payload to 64 bits. -/
 @[expose] public def Word.zext64 : Word → BitVec 64
   | ⟨.bits _, v⟩ => v.setWidth 64

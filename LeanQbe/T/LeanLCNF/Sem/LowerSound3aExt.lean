@@ -26,13 +26,6 @@ open LeanQbe.T.LeanLCNF
 open LeanQbe.T.LeanLCNF.Runtime.Spec Runtime.Spec.Rt Runtime.Spec.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers Runtime.Spec.Strings
 
-private theorem hNatBitsSlowWp_mono_ext {rt : BitVec 64} {op : Nat} {a b : BitVec 64} {resW : Nat}
-    {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
-    (h : HNatBitsSlowWp rt op a b resW K₁ σ) : HNatBitsSlowWp rt op a b resW K₂ σ := by
-  rcases h with ⟨aVal, ha, hok, hk⟩
-  exact ⟨aVal, ha, hok, fun res st' scr' objs' h1 h2 h3 h4 =>
-    hK _ _ (hk res st' scr' objs' h1 h2 h3 h4)⟩
-
 private theorem hUintToNatWp_mono_ext {rt : BitVec 64} {w : Nat} {wa : Word}
     {K₁ K₂ : HPost} (hK : ∀ r σ, K₁ r σ → K₂ r σ) {σ : HState}
     (h : HUintPrimWp rt w "toNat" [wa] K₁ σ) :
@@ -58,7 +51,7 @@ private theorem hUintToNatWp_mono_ext {rt : BitVec 64} {w : Nat} {wa : Word}
     rw [ha] at h; dsimp only at h ⊢
     by_cases hc : (w < 64 || (av.setWidth 64 >>> 63) == 0#64) = true
     · rw [ite_eq_left hc] at h ⊢; exact hK _ _ h
-    · rw [ite_eq_right hc] at h ⊢; exact hNatBitsSlowWp_mono_ext hK h
+    · rw [ite_eq_right hc] at h ⊢; exact HNatBitsSlowWp_mono hK h
 
 /-! ## 1. `Char.*`, `Int64.*`, `Int.*` Return-Width Refinement -/
 

@@ -325,11 +325,6 @@ end MutHelpers
 
 section MutObjWf
 
-private theorem tag_le_244_ne_special {t : Nat} (ht : t ≤ 244) :
-    t ≠ closureTag ∧ t ≠ arrayTag ∧ t ≠ sarrayTag ∧ t ≠ stringTag ∧ t ≠ mpzTag := by
-  simp only [closureTag, arrayTag, sarrayTag, stringTag, mpzTag]
-  omega
-
 public theorem lcnfObj_wf_set_fields {o : LcnfObj} (hwf : o.Wf) (ht : o.tag ≤ 244)
     {i : Nat} (_hi : i < o.fields.length) (yv : BitVec 64) :
     ({ o with fields := o.fields.set i yv } : LcnfObj).Wf := by
