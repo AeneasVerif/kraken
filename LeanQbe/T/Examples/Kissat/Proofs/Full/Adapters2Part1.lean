@@ -39,6 +39,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Watch.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.SweepClauseHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shard-2 `Spec.Le` Callee Adapters (`Proofs.Full.Adapters2Part1`)
@@ -75,7 +76,7 @@ public theorem arrSet_merge_wrap {hp : BitVec 64} {h h' : FullHdr} {sup sub : Li
     (Eq (h'.At hp) ⋆ ArrSet h' sup vs' ⋆ R) m := by
   rw [ArrSet.congr_hdr hc, ← ArrSet.congr_vals heq] at hm
   rw [← ArrSet.merge sub hsub hnd_sup hnd_sub]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 private theorem arrSet_watchPush (h : FullHdr) (vs : ArrVals) :
     ArrSet h Spec.Watch.watchPushArrs vs =
@@ -111,14 +112,14 @@ public theorem dense_pushWatch_le :
   let vs : ArrVals := { ArrVals.empty with watch_vec := wvec, watch_stk := wstk, wsort := wsort }
   refine Proofs.Watch.pushWatchC_le (hp, lit, w0, w1, cnt, ()) m Q X
     ⟨(), h, vs, R, ⟨⟨hmv, hwc, hcv, hwl⟩, by arr_lens_ok, hlay, h1, h2⟩,
-      by dsimp [Proofs.Watch.pushWatchC]; rw [arrSet_watchPush]; exact sep_cast hm (by ac_rfl),
+      by dsimp [Proofs.Watch.pushWatchC]; rw [arrSet_watchPush]; fperm hm,
       fun _ hf => False.elim hf, ?_⟩
   rintro ⟨ok, ⟨⟩⟩ h' vs' m' ⟨_, ⟨wlen', wu', rfl⟩, hb', hlen', hlay', hoth, hok1, hok0⟩ hm'
   dsimp only [Proofs.Watch.pushWatchC] at hm'; rw [arrSet_watchPush] at hm'
   exact hQ ok wlen' wu' vs'.watch_vec vs'.watch_stk vs'.wsort m'
     ⟨hb'.wlen_le, hlen' .watch_vec (by decide), hlen' .watch_stk (by decide),
       hlen' .wsort (by decide), hlay', hoth, hok1, fun hf => (hok0 hf).1⟩
-    (sep_cast hm' (by ac_rfl))
+    (sep_cast hm' (by fperm))
 
 /-! ## 2. Forward & Eliminate Adapters (`Watch` & `Collect`) -/
 

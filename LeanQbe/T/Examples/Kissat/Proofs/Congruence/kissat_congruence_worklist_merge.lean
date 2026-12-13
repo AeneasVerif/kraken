@@ -4,24 +4,26 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
+public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_gate
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_worklist_merge
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistInit
-public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.GateTheory
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.EvalGateHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistPhases
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.WorklistInit
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.TailrecLoop
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 set_option autoImplicit false
 set_option framecalc.check true
@@ -46,7 +48,7 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 
 /-- QBE IR subexpression for the `for (u32 flip = 0; flip < 2; flip++)` loop (`G06`) plus
 post-flip grow/rehash check inside `kissat_congruence_worklist_merge_body`. -/
-@[expose] public noncomputable def wl_mrg_flipLoopExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def wl_mrg_flipLoopExpr {V : Ty → Type} {L : List Ty → Type}
     (hp scrPtr valPtr gLen ctrlOff tlim htOffBv htSzIn rcntIn tkIn bktOff64 tailOff64 : V i64)
     (occBkt32 lit32 rep32 ep : V i32) (isUnit : V .bool)
     (kDone : Tup V [i64, i64, i64] → Expr V L [i64]) : Expr V L [i64] :=
@@ -131,7 +133,7 @@ post-flip grow/rehash check inside `kissat_congruence_worklist_merge_body`. -/
   .jump Js.fst (.var tkIn, (.imm 0, ()))
 
 /-- WP lemma for `wl_mrg_flipLoopExpr`. -/
-public theorem wl_mrg_flipLoop_wp (Γ : Env)
+private theorem wl_mrg_flipLoop_wp (Γ : Env)
     (hEval : Γ.Has "kissat_congruence_eval_gate" congEvalGateSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)}
     {occ_bkt bkt_off tail_off inq_off q_off ht_off occ_end : Nat}
@@ -386,7 +388,7 @@ public theorem wl_mrg_flipLoop_wp (Γ : Env)
                           vsc.scratch_buf[bkt_off + b32.toNat]?.getD 0xFFFFFFFF#32 := by
                         dsimp only [bktHead]
                         rw [List.getElem?_eq_getElem hbkt_idx_lt, Option.getD_some]
-                      have hht_sz_of : BitVec.ofNat 64 ht_sz_in.toNat = ht_sz_in := by bv_omega
+                      have hht_sz_of : BitVec.ofNat 64 ht_sz_in.toNat = ht_sz_in := by bv_alg
                       rw [← hscr_ptr, ← hht_sz_of]
                       refine wl_mrg_bktLoop_wp Γ hEval hg_pos hg_le hht_pos hht_ub hht_ge hht_hi
                         hctrl_lt htlim_ub (by omega) hb_lt hr_lt (by rw [hsb_p]; exact hmode_p)
@@ -398,7 +400,7 @@ public theorem wl_mrg_flipLoop_wp (Γ : Env)
                       intro p28 hd vsd md htk_lo_d htk_hi_d htk_eq_d hd4 hd8 _ _ hcd hclrd
                         hseqd hlayd hhtd hocc_eq hocc_ne hmd
                       dsimp only at htk_lo_d htk_hi_d htk_eq_d
-                      have hfl1 : (flip + 1).toNat = flip.toNat + 1 := by bv_omega
+                      have hfl1 : (flip + 1).toNat = flip.toNat + 1 := by bv_alg
                       sym =>
                         fsteps_nogrp
                         · ftactic => omega
@@ -944,7 +946,7 @@ public theorem kissat_congruence_worklist_merge_wp (Γ : Env)
                             have hu1 : (u + 1).toNat = u.toNat + 1 := by
                               have : hb.max_vars.toNat < 2 * dimacsBound :=
                                 hcb.core.bounds.max_vars_lt
-                              unfold dimacsBound at this; bv_omega
+                              unfold dimacsBound at this; bv_alg
                             have hcv_pos : 0 < 2 * hb.cur_vars.toNat := by omega
                             sym =>
                               fsteps_nogrp

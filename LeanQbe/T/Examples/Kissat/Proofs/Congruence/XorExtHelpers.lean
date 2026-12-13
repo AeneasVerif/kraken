@@ -165,7 +165,7 @@ public theorem tryXorIte_tmp3_ok {h : FullHdr} {vs : ArrVals}
   | 0, _ => 0
   | n + 1, m => xorKBitParity n m ^^^ ((m >>> n) &&& 1)
 
-public theorem xorKBitParity_lt2 : ∀ n m : Nat, xorKBitParity n m < 2
+private theorem xorKBitParity_lt2 : ∀ n m : Nat, xorKBitParity n m < 2
   | 0, _ => by simp [xorKBitParity]
   | n + 1, m => by
     have ih := xorKBitParity_lt2 n m
@@ -304,7 +304,7 @@ public theorem xorK_eval_odd_of_even_clauses {ws : List (BitVec 32)} {k : Nat}
       change evalLitVal α (litNeg (ws[j]?.getD 0#32).toNat) = true at hl_true
       rw [evalLitVal_litNeg, hb] at hl_true; cases hl_true
 
-public theorem xorK_gate4_defs {F_cur : List (List Nat)} {l0 l1 l2 l3 : Nat}
+private theorem xorK_gate4_defs {F_cur : List (List Nat)} {l0 l1 l2 l3 : Nat}
     (hodd : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
       xorEvalList α [l0, l1, l2, l3] = true) :
     XorListGateDef (cnfOfClauses F_cur) (litNeg l0) [l1, l2, l3] ∧
@@ -344,7 +344,7 @@ private theorem xorK_foldl_parity_step (zs : List (BitVec 32)) :
     simp only [List.foldl_cons, Nat.zero_xor]
     rw [he1, he2, Nat.xor_assoc]
 
-public theorem xorK_gateK_def {F_cur : List (List Nat)} {ws : List (BitVec 32)} {k i : Nat}
+private theorem xorK_gateK_def {F_cur : List (List Nat)} {ws : List (BitVec 32)} {k i : Nat}
     {neg_p : BitVec 32} {rhs_s : List (BitVec 32)}
     (hik : i < k)
     (hodd : ∀ α : Nat → Bool, (cnfOfClauses F_cur).Sat α →
@@ -546,7 +546,7 @@ private theorem xorK_scr_drop_take_eq (scr tmps : List (BitVec 32)) (g k1 : Nat)
       ← List.getElem?_eq_getElem (by omega), ← List.getElem?_eq_getElem (by omega)]
     exact hcov q hq
 
-public theorem xorK_cap_ok {k : BitVec 32} {g_len g_cap : BitVec 64} {scratch_cap : Nat}
+private theorem xorK_cap_ok {k : BitVec 32} {g_len g_cap : BitVec 64} {scratch_cap : Nat}
     (hk3 : 3 ≤ k.toNat) (hk5 : k.toNat ≤ 5)
     (hg_le : g_len.toNat ≤ g_cap.toNat) (hg_cap : g_cap.toNat ≤ scratch_cap)
     (hsc : scratch_cap < 2 ^ 28)
@@ -618,7 +618,7 @@ public theorem xorK_tmp_bounds {tmp ws2 : List (BitVec 32)} {k cur_vars : Nat}
   · rw [hcov a (by omega), hcov b hbk, hdiv _ _ (hbit a), hdiv _ _ (hbit b)]
     exact hnodup a b hab hbk
 
-public theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
+private theorem xorK_emit_gate_post {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {ws2 scr0 scr5 scr_q tmp_s : List (BitVec 32)} {g_len g_cap k i scratch_cap tmp_len : Nat}
     {cur_g : BitVec 64} {kv neg_p lhs mword : BitVec 32}
     (hmax4 : 4 ≤ maxA) (hk3 : 3 ≤ k) (hk5 : k ≤ 5) (hkcv : k ≤ cur_vars) (hkv : kv.toNat = k)
@@ -906,7 +906,7 @@ public theorem xorK_k35_post_ok {maxA cur_vars g_cap_n scratch_cap tmp_len : Nat
     (fun r hr => hcov_q r (by omega)) hperm_all
   exact ⟨hcgr_eq, hpres_next, hpres_hi_next, by rwa [hcgr_eq]⟩
 
-public theorem xorK_k4_pre_steps {maxA cur_vars : Nat} {F_cur : List (List Nat)}
+private theorem xorK_k4_pre_steps {maxA cur_vars : Nat} {F_cur : List (List Nat)}
     {g_len g_cap : BitVec 64} {scr0 scr1 scr2 scr3 scr4 : List (BitVec 32)}
     (hl1' : scr1.length = scr0.length)
     (hl2' : scr2.length = scr1.length) (hl3' : scr3.length = scr2.length)

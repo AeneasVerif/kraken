@@ -15,6 +15,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Top-Level Worklist Setup Proof (`Proofs.Congruence.CongTopWorklist`)
@@ -42,16 +43,13 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Congruence
 
-private theorem cg_bv64_shl_nat1 (x : BitVec 64) : (x <<< (1 : Nat)) = x <<< 1#64 := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
-
 private theorem cg_inq_words_toNat (cv : BitVec 64) (hcv : cv.toNat < 2 * dimacsBound) :
     let w0 := (cv + 31#64) >>> BitVec.signExtend 64 5#32
     w0.toNat = (cv.toNat + 31) / 32 ∧
       (w0 = 0#64 → (1#64 : BitVec 64).toNat = congInqWords cv.toNat) ∧
       (w0 ≠ 0#64 → w0.toNat = congInqWords cv.toNat) := by
   unfold dimacsBound at hcv
-  have hadd : (cv + 31#64).toNat = cv.toNat + 31 := by bv_omega
+  have hadd : (cv + 31#64).toNat = cv.toNat + 31 := by bv_alg
   have hse : BitVec.signExtend 64 5#32 = 5#64 := by decide
   have hw0 : ((cv + 31#64) >>> BitVec.signExtend 64 5#32).toNat = (cv.toNat + 31) / 32 := by
     rw [hse, show (cv + 31#64) >>> 5#64 = (cv + 31#64) >>> (5#64 : BitVec 64).toNat from rfl,
@@ -457,7 +455,7 @@ private theorem cg_worklist_ctrl_exit_wp (Γ : Env)
       let vs_r := vsa.set .scratch_buf scr_c
       let h_r := ha.set_res_sz 0#64
       have hst_r0 := cg_coreState_with_ant_res hsta ha.ant_sz 0#64
-      have hhdr_r : h_r = (ha.set_ant_sz ha.ant_sz).set_res_sz 0#64 := by cases ha; rfl
+      have hhdr_r : h_r = (ha.set_ant_sz ha.ant_sz).set_res_sz 0#64 := rfl
       rw [← hhdr_r] at hst_r0
       have hst_r := cg_coreState_set_arr hst_r0 (a := .scratch_buf) (by decide)
         (show vs_r.scratch_buf.length = expectedArrLen h_r .scratch_buf from hbd.1)
@@ -555,7 +553,7 @@ private theorem cg_worklist_ctrl_wp (Γ : Env)
             fun _ ht => by simp at ht, hm_scr⟩)
     fun J8 (k, ()) m7 ⟨scr7, hk_le, hlen7, hpref7, hclr7, hm7⟩ _ih8 => by
       by_cases hk_lt : k.toNat < ht_sz.toNat
-      · have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+      · have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_alg
         have hidx_lt : ht_off.toNat + k.toNat < scr7.length := by rw [hlen7, hht_o]; omega
         sym =>
           fsteps_nogrp
@@ -639,15 +637,16 @@ private theorem cg_ht_sz_wp (Γ : Env)
             · have hsh_se : (ht_sz <<< BitVec.signExtend 64 1#32).toNat ≤ ht_max.toNat := by
                 rw [cg_bv64_sext_one]; exact hsh_le
               have hsh_n : (ht_sz <<< (1 : Nat)).toNat ≤ ht_max.toNat := by
-                rw [cg_bv64_shl_nat1]; exact hsh_le
+                rw [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact hsh_le
               have hs := cg_ht_sz_step hpos hlt_g hle_sz hle hsh_se
               sym =>
                 fsteps_nogrp
-                · ftactic => rw [cg_bv64_shl_nat1]; exact hs.1
+                · ftactic => rw [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact hs.1
                 · ftactic =>
-                    simp only [cg_bv64_shl_nat1]; exact ⟨hm5, hs.2.1, hs.2.2.1, hs.2.2.2⟩
+                    simp only [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact ⟨hm5, hs.2.1, hs.2.2.1,
+                      hs.2.2.2⟩
             · have hsh_n : ¬(ht_sz <<< (1 : Nat)).toNat ≤ ht_max.toNat := by
-                rw [cg_bv64_shl_nat1]; exact hsh_le
+                rw [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact hsh_le
               sym => fsteps_nogrp; ftactic => exact hm5
           · sym => fsteps_nogrp; ftactic => exact hm5
 
@@ -851,7 +850,7 @@ public theorem cg_worklist_setup_wp (Γ : Env)
                               unfold dimacsBound at hmx
                               have : congInqWords ha.cur_vars.toNat < 2 ^ 30 := by
                                 unfold congInqWords; omega
-                              bv_omega
+                              bv_alg
                             by_cases hlt_rem :
                                 (ha.scratch_cap - ht_max - g_len).toNat <
                                   congInqWords ha.cur_vars.toNat + 60
@@ -876,7 +875,7 @@ public theorem cg_worklist_setup_wp (Γ : Env)
                         · sym => fsteps_nogrp; ftactic => exact ⟨rfl, hiw0 hz⟩
                         · sym => fsteps_nogrp; ftactic => exact ⟨rfl, hiwnz hz⟩)
               fun J2 _ => by
-                have hm4_eq : (ht_max * 4#64).toNat = 4 * ht_max.toNat := by bv_omega
+                have hm4_eq : (ht_max * 4#64).toNat = 4 * ht_max.toNat := by bv_alg
                 by_cases h4 : 4 * ht_max.toNat ≤ (ha.scratch_cap - g_len).toNat
                 · have h4' : 4 * ht_max.toNat ≤ ha.scratch_cap.toNat - g_len.toNat := by
                     rw [← hfree_n]; exact h4
@@ -884,8 +883,9 @@ public theorem cg_worklist_setup_wp (Γ : Env)
                   · have hstep := cg_ht_step hp6 hp23 hvp hv_ge hv_le hsc_64 hgl_le_sc hlt h4'
                     sym =>
                       fsteps_nogrp
-                      · ftactic => rw [cg_bv64_shl_nat1]; exact hstep.1
-                      · ftactic => simp only [cg_bv64_shl_nat1]; exact ⟨hm1, hstep.2⟩
+                      · ftactic => rw [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact hstep.1
+                      · ftactic => simp only [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact ⟨hm1,
+                        hstep.2⟩
                   · sym => fsteps_nogrp; ftactic => exact ⟨hm1, hv_top, hv_ge, hv_le⟩
                 · sym => fsteps_nogrp; ftactic => exact ⟨hm1, hv_top, hv_ge, hv_le⟩
   · have hhw_f : has_wl = false := Bool.eq_false_iff.mpr hhw

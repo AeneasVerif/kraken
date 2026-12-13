@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_zero_tables_part2` (`Proofs.Internal.kissat_zero_tables_part2`)
@@ -23,6 +24,8 @@ set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
+
+open LeanQbe.T.Examples.Kissat.Proofs
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Internal
@@ -93,10 +96,6 @@ private theorem zt2_c2_unfocus_ft {A1 A2 A3 A4 A5 Rest : Mem 64 → Prop} {m : M
     (hm : (A2 ⋆ (A3 ⋆ (A1 ⋆ A4 ⋆ A5 ⋆ Rest))) m) :
     ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5) ⋆ Rest) m := by
   framecalc
-
-private theorem bv64_add1_eq {v : BitVec 64} (hlt : v.toNat + 1 < 2 ^ 64) :
-    (v + 1#64).toNat = v.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hlt
 
 private c0_subexpr_slice! zt2Entry from kissat_zero_tables_part2_body at []
   cut [kLoop at [to_group]]
@@ -392,7 +391,7 @@ private theorem zt2Group_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
         c3_5 c3_6 c2_2 c2_3 c2_4 c2_5 (J, ()) v) m'
       rw [zt2St1_eq]
       have hv1 : (v + 1#64).toNat = v.toNat + 1 :=
-        bv64_add1_eq (Nat.lt_trans (Nat.add_lt_add_right hvlt 1)
+        Common.bv64_add1_toNat (Nat.lt_trans (Nat.add_lt_add_right hvlt 1)
           (Nat.lt_trans (Nat.add_lt_add_right hmx_lt 1) (by decide)))
       have hstep := zt2_step_all hlen hall hvlt hv1
       rcases hlen with ⟨hm1, hm2, hm3, hm4, hm5, hm6, hm7, hm8, hm9, hm10, hm11, hm12,

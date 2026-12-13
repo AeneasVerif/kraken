@@ -864,14 +864,14 @@ public theorem fac_touch_carve_swap {P1 P2 P3 P4 P5 R1 : Mem 64 → Prop} {m : M
     (h : (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) m) :
     (P2 ⋆ (P4 ⋆ (P3 ⋆ (P5 ⋆ (P1 ⋆ R1))))) m := by
   have h1 : (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) =
-      (P2 ⋆ (P4 ⋆ (P3 ⋆ (P5 ⋆ (P1 ⋆ R1))))) := by ac_rfl
+      (P2 ⋆ (P4 ⋆ (P3 ⋆ (P5 ⋆ (P1 ⋆ R1))))) := by fperm
   exact h1 ▸ h
 
 public theorem fac_touch_uncarve_swap {P1 P2 P3 P4 P5 R1 : Mem 64 → Prop} {m : Mem 64}
     (h : (P2 ⋆ (P4 ⋆ (P3 ⋆ (P5 ⋆ (P1 ⋆ R1))))) m) :
     (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) m := by
   have h1 : (P2 ⋆ (P4 ⋆ (P3 ⋆ (P5 ⋆ (P1 ⋆ R1))))) =
-      (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) := by ac_rfl
+      (P1 ⋆ (P2 ⋆ (P3 ⋆ (P4 ⋆ (P5 ⋆ R1))))) := by fperm
   exact h1 ▸ h
 
 @[expose] public def facFilterArrs : List ArrayFieldTag := [.values, .flags, .repr]

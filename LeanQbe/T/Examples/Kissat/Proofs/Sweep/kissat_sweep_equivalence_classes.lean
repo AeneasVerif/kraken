@@ -282,7 +282,7 @@ private theorem classes_compact_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
       (sweepKExt (kittenLayoutOfCap h.scratch_cap.toNat) vs_base.scratch_buf) ks0_nv.toNat,
     h, scr, array (t := i32) h.sim_sig part ⋆ R_rem,
     ⟨hscr_ge, hcap_lt, hc.scr_len, hc.scr_inv, hc.nv_eq ▸ hlit⟩,
-    sep_cast hm (by ac_rfl), fun ok scr' m' hpost hm' => ?_⟩
+    sep_cast hm (by fperm), fun ok scr' m' hpost hm' => ?_⟩
   have hc' : ClassesCompactState F_cur h vs_base ks0_nv ks0_mv neq scr' part :=
     { scr_len := hpost.scr_len
       scr_inv := hpost.inv
@@ -292,7 +292,7 @@ private theorem classes_compact_flip_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
       scr_pre := fun i hi => (hpost.prefix_eq i hi).trans (hc.scr_pre i hi)
       hwm := sweepHwmOk_of_tailEq hc.hwm rfl hpost.tail_eq hpost.nv_eq
       part_len := hc.part_len }
-  exact hk ok scr' m' hc' (sep_cast hm' (by ac_rfl))
+  exact hk ok scr' m' hc' (sep_cast hm' (by fperm))
 
 private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F_cur h hp vs_base} {ks0_nv ks0_mv neq : BitVec 32} {part0 scr0 part_in : List (BitVec 32)}
@@ -438,7 +438,7 @@ private theorem classes_compact_inner_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                         hq1_eq ▸ hstep.2.2.2.2.2.2.2.1,
                         fun i hi j hj => hstep.2.2.2.2.2.2.2.2 i
                           (by rw [hq1_eq] at hi; omega) j (by rw [hq1_eq] at hj; omega),
-                        sep_cast hm3 (by ac_rfl)⟩
+                        sep_cast hm3 (by fperm)⟩
                 · have hsz_pos : 1 ≤ sz.toNat := by omega
                   have hsz1 : (sz - 1).toNat = sz.toNat - 1 := by grind
                   sym =>
@@ -564,7 +564,7 @@ private theorem classes_compact_seg_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     exact ⟨scr', part'.set q_e.toNat 0xFFFFFFFF#32, { hc' with part_len := hcl.1 },
                       hq1_eq ▸ hcl.2.2.2.2.1, Or.inr (hq1_eq ▸ hcl.2.2.1),
                       by rw [hq1_eq]; exact hcl.2.1, hcl.2.2.2.1, hq1_eq ▸ hcl.2.2.2.2.2,
-                      sep_cast hm3 (by ac_rfl)⟩
+                      sep_cast hm3 (by fperm)⟩
             · ftactic =>
                 have hp_dst' := sweepPartU32Ok_prefix_eq hp_dst hpre'
                 have h_or : ∀ i < dst, part'[i]?.getD 0#32 ≠ 0xFFFFFFFF#32 →

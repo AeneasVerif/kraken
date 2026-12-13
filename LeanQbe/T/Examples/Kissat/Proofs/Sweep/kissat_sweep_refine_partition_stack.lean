@@ -65,19 +65,19 @@ private theorem refPart_set_wsort_sim (h : FullHdr) (vs : ArrVals) (ws' : List (
 private theorem refPart_perm10_pre (a b c d e f g h1 i1 j1 : Mem 64 → Prop) :
     a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ h1 ⋆ i1 ⋆ j1 =
       a ⋆ h1 ⋆ d ⋆ e ⋆ b ⋆ c ⋆ g ⋆ j1 ⋆ f ⋆ i1 := by
-  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e) = (a ⋆ d ⋆ e ⋆ b ⋆ c) := by ac_rfl
+  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e) = (a ⋆ d ⋆ e ⋆ b ⋆ c) := by fperm
   rw [p1]; simp only [sep_assoc]
-  rw [show f ⋆ (g ⋆ (h1 ⋆ (i1 ⋆ j1))) = h1 ⋆ (g ⋆ (j1 ⋆ (f ⋆ i1))) by ac_rfl]
+  rw [show f ⋆ (g ⋆ (h1 ⋆ (i1 ⋆ j1))) = h1 ⋆ (g ⋆ (j1 ⋆ (f ⋆ i1))) by fperm]
   simp only [← sep_assoc]
-  have p3 : (a ⋆ d ⋆ e ⋆ b ⋆ c ⋆ h1) = (a ⋆ h1 ⋆ d ⋆ e ⋆ b ⋆ c) := by ac_rfl
+  have p3 : (a ⋆ d ⋆ e ⋆ b ⋆ c ⋆ h1) = (a ⋆ h1 ⋆ d ⋆ e ⋆ b ⋆ c) := by fperm
   rw [p3]
 
 private theorem refPart_perm10_post (a b c d e f g h1 i1 j1 : Mem 64 → Prop) :
     a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g ⋆ h1 ⋆ i1 ⋆ j1 =
       g ⋆ c ⋆ d ⋆ b ⋆ a ⋆ i1 ⋆ e ⋆ h1 ⋆ j1 ⋆ f := by
-  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g) = (g ⋆ c ⋆ d ⋆ b ⋆ a ⋆ e ⋆ f) := by ac_rfl
+  have p1 : (a ⋆ b ⋆ c ⋆ d ⋆ e ⋆ f ⋆ g) = (g ⋆ c ⋆ d ⋆ b ⋆ a ⋆ e ⋆ f) := by fperm
   rw [p1]; simp only [sep_assoc]; congr 5
-  exact show (e ⋆ (f ⋆ (h1 ⋆ (i1 ⋆ j1)))) = (i1 ⋆ (e ⋆ (h1 ⋆ (j1 ⋆ f)))) by ac_rfl
+  exact show (e ⋆ (f ⋆ (h1 ⋆ (i1 ⋆ j1)))) = (i1 ⋆ (e ⋆ (h1 ⋆ (j1 ⋆ f)))) by fperm
 
 private theorem refPart_lit_toNat (a b : BitVec 32) (ha : a.toNat < 2 ^ 31) :
     ((a <<< (1 : Nat)) ||| (b &&& 1#32)).toNat = 2 * a.toNat + b.toNat % 2 := by
@@ -608,7 +608,7 @@ private theorem refPart_pre_to_loop0 {H1 H2 W S V M K KV Ri : Mem 64 → Prop} {
     (W ⋆ S ⋆ ((V ⋆ M ⋆ K ⋆ KV) ⋆ (H1 ⋆ H2) ⋆ Ri)) m := by
   have h1 : ((H1 ⋆ H2) ⋆ W ⋆ S ⋆ (V ⋆ M ⋆ K ⋆ KV) ⋆ Ri) m :=
     sep_cast hm (by simp only [sep_assoc])
-  exact sep_cast h1 (by ac_rfl)
+  fperm h1
 
 /-- Repack split scratch/Kitten/partition memory back to `ArrSet h sweepRefinePartStackArrs`. -/
 private theorem refPart_repack_post {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
@@ -761,7 +761,7 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       ftactic =>
         exact ⟨Nat.zero_le _, part0, hpart0_len, fun _ h => absurd h (Nat.not_lt_zero _),
-          sep_cast hml (by ac_rfl)⟩
+          sep_cast hml (by fperm)⟩
   · rintro _ ⟨ci, ⟨⟩⟩ mc ⟨hci_le, pt, hpt_len, hpt_eq, hmc⟩ hJc
     rw [Blocks.get_here]; dsimp only
     sym =>
@@ -779,7 +779,7 @@ private theorem refPart_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           have hci1 : (ci + 1).toNat = ci.toNat + 1 :=
             Common.bv32_add1_bv_toNat (by omega)
           refine ⟨by rw [hci1]; omega, pt', by rw [hpt', List.length_set, hpt_len],
-            fun i hi => ?_, sep_cast hmc' (by ac_rfl)⟩
+            fun i hi => ?_, sep_cast hmc' (by fperm)⟩
           rw [hci1] at hi; rw [hpt']
           by_cases hie : i = ci.toNat
           · subst hie
@@ -1418,7 +1418,7 @@ private theorem refPart_head_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 
 private theorem refPart_perm_setup (A B C D E1 F G H1 I : Mem 64 → Prop) :
     (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I) = (A ⋆ B ⋆ (C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1 ⋆ I)) := by
-  ac_rfl
+  fperm
 
 private theorem refPart_setup_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {hp pVals : BitVec 64} {mv kmv : BitVec 32} {h : FullHdr}
@@ -1536,7 +1536,7 @@ public theorem kissat_sweep_refine_partition_stack_wp (Γ : Env)
           refine refPart_endc_wp (array (t := i32) h.wsort p2 ⋆ Rro) hp_lt
             (by rw [hpart0_len]; exact hpart0_ok.1)
             (by have := hpart0_ok.1; omega) (hpart0_ok.2.2.1 (by omega))
-            (sep_cast hml (by ac_rfl)) ?_
+            (sep_cast hml (by fperm)) ?_
           intro ec hec_inb hpec hec_lt hec_sent hne_ec
           exact refPart_pass1_wp hmv_30 hcv_le hval_len hmcl_len hpart0_len hpart0_ok
             hpart_ns_le hknv_mv hknv_le_L hkext_len hkvals_ge hkext_get hkext_lt

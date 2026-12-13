@@ -13,6 +13,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_cong_restore_bins`
@@ -441,7 +442,7 @@ private theorem rb_dec_nb_body_wp {rs : List Ty} {Γ : Env} {h : FullHdr} {vs : 
     · ftactic =>
         rename_i hm'
         rw [ArrSet.congr_hdr (h := h) (h' := h.set_num_binary (h.num_binary - 1#64)) rfl] at hm'
-        exact hJs (h.num_binary - 1#64) _ (sep_cast hm' (by ac_rfl))
+        exact hJs (h.num_binary - 1#64) _ (sep_cast hm' (by fperm))
     · ftactic =>
         have hself : h.set_num_binary h.num_binary = h := by cases h; rfl
         exact hJs h.num_binary m (by simpa only [hself] using hm)
@@ -548,7 +549,7 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
           trail_ok := hs1d.trail_ok }
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hAddUnit
       refine ⟨F0, F_cur, h1d, vs1, ArrSet h1d (rbArrs.filter (· ∉ assignUnitArrs)) vs1 ⋆ R',
-        hok_au, fun _ => hent, sep_cast hm2 (by ac_rfl), ?_⟩
+        hok_au, fun _ => hent, sep_cast hm2 (by fperm), ?_⟩
       dsimp only
       intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs2 m3
         hpost hm3
@@ -565,7 +566,7 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
                   exact (hpost.unowned_eq a hna).symm
       rw [hun_eq] at hm3
       have hm3' : (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m3 := by
-        rw [rb_carve_assignUnit]; dsimp only [h2] at hm3 ⊢; exact sep_cast hm3 (by ac_rfl)
+        rw [rb_carve_assignUnit]; dsimp only [h2] at hm3 ⊢; fperm hm3
       have hs2 := hs1d.of_assignUnit hpost
       cases ok with
       | false =>
@@ -579,7 +580,7 @@ private theorem rb_assign_unit_step_wp {Γ : Env}
             rename_i hm4
             rw [ArrSet.congr_hdr (h := h2) (h' := h2.set_inconsistent 1#64) rfl] at hm4
             have hm4' : (Eq ((h2.set_inconsistent 1#64).At hp) ⋆
-                ArrSet (h2.set_inconsistent 1#64) rbArrs vs2 ⋆ R') _ := sep_cast hm4 (by ac_rfl)
+                ArrSet (h2.set_inconsistent 1#64) rbArrs vs2 ⋆ R') _ := sep_cast hm4 (by fperm)
             exact ⟨h2.set_inconsistent 1#64, vs2, hs2.set_inconsistent_1 hu hcf, hm4'⟩
       | true =>
         sym =>
@@ -636,7 +637,7 @@ private theorem rb_push_bins_wp {Γ : Env}
       ftactic =>
         rename_i hm3
         rw [ArrSet.congr_hdr (h := h2) (h' := h2.set_oom 1#64) rfl] at hm3
-        exact hOom (h2.set_oom 1#64) vs2 _ hs2.set_oom_1 (sep_cast hm3 (by ac_rfl))
+        exact hOom (h2.set_oom 1#64) vs2 _ hs2.set_oom_1 (sep_cast hm3 (by fperm))
   · rintro Js_oom hJs_oom
     have hwb := rb_bin_watch_props hs1.bounds hb_lt
     have hwa := rb_bin_watch_props hs1.bounds ha_lt
@@ -650,7 +651,7 @@ private theorem rb_push_bins_wp {Γ : Env}
       cg_watchHdrBounds_of_denseHdr hs1.bounds,
       fun t ht => hs1.arr_lens t (watchPushArrs_sub_rb ht),
       hlay1, fun _ => hwb.2.1, fun h2 => absurd h2 (by decide),
-      sep_cast hm1p (by ac_rfl), ?_⟩
+      sep_cast hm1p (by fperm), ?_⟩
     dsimp only
     intro ok1 wvec1 wstk1 wsort1 wlen1 wu1 m2 hwb2 hlen2 hlay2 hoth1 hok1 hno1 hm2
     let h2 := pushWatchHdr h1 wlen1 wu1
@@ -680,7 +681,7 @@ private theorem rb_push_bins_wp {Γ : Env}
     cases ok1 with
     | false =>
       have hm2' : (Eq (h2.At hp) ⋆ ArrSet h2 rbArrs vs2 ⋆ R') m2 := by
-        rw [rb_carve_watchPush]; dsimp only [h2, vs2] at hm2 ⊢; exact sep_cast hm2 (by ac_rfl)
+        rw [rb_carve_watchPush]; dsimp only [h2, vs2] at hm2 ⊢; fperm hm2
       exact wp_jnz_false rfl (hJs_oom () m2 ⟨h2, vs2, hs2, hm2'⟩)
     | true =>
       refine wp_jnz_true rfl ?_
@@ -688,7 +689,7 @@ private theorem rb_push_bins_wp {Γ : Env}
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hPush
       refine ⟨h2, vs2, ArrSet h2 (rbArrs.filter (· ∉ watchPushArrs)) vs2 ⋆ R',
         hwb2, hlen2, hlay2, fun _ => hwa.2.1, fun h2 => absurd h2 (by decide),
-        by dsimp only [h2, vs2] at hm2; exact sep_cast hm2 (by ac_rfl), ?_⟩
+        by dsimp only [h2, vs2] at hm2; fperm hm2, ?_⟩
       dsimp only
       intro ok2 wvec2 wstk2 wsort2 wlen2 wu2 m3 hwb3 hlen3 hlay3 hoth2 hok2 hno2 hm3
       let h3 := pushWatchHdr h2 wlen2 wu2
@@ -710,7 +711,7 @@ private theorem rb_push_bins_wp {Γ : Env}
                     ArrVals.get_set_ne _ h1n wvec2]
       rw [hun2] at hm3
       have hm3' : (Eq (h3.At hp) ⋆ ArrSet h3 rbArrs vs3 ⋆ R') m3 := by
-        rw [rb_carve_watchPush]; dsimp only [h3, vs3] at hm3 ⊢; exact sep_cast hm3 (by ac_rfl)
+        rw [rb_carve_watchPush]; dsimp only [h3, vs3] at hm3 ⊢; fperm hm3
       have hent_ba : (cnfOfClauses F_cur).EntailsClause (cnfClause [b.toNat, a.toNat]) :=
         cg_entails_perm_clause (fun _ hl => by simp at hl ⊢; rcases hl with rfl | rfl <;> simp)
           hent
@@ -935,7 +936,7 @@ private theorem rb_step_wp {Γ : Env}
                         (h' := (h1.set_num_binary nb').set_inconsistent 1#64) rfl] at hm3
                       have hm3' : (Eq (((h1.set_num_binary nb').set_inconsistent 1#64).At hp) ⋆
                           ArrSet ((h1.set_num_binary nb').set_inconsistent 1#64) rbArrs vs1 ⋆
-                          R') _ := sep_cast hm3 (by ac_rfl)
+                          R') _ := sep_cast hm3 (by fperm)
                       exact ⟨(h1.set_num_binary nb').set_inconsistent 1#64, vs1,
                         (hs1.set_num_binary nb').set_inconsistent_1 hu hcf, hm3'⟩
                 · rintro Js_inc hJs_inc
@@ -991,10 +992,10 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
           have hbi_lt : bi.toNat < nb_words.toNat := by assumption
           have hbi_2 : (bi + 2#64).toNat = bi.toNat + 2 := by
             have : nb_words.toNat < 2 ^ 61 := by omega
-            bv_omega
+            bv_alg
           have hbi_1 : (bi + 1#64).toNat = bi.toNat + 1 := by
             have : nb_words.toNat < 2 ^ 61 := by omega
-            bv_omega
+            bv_alg
           have hbi_buf : bi.toNat < buf.length := by omega
           have hbi1_buf : bi.toNat + 1 < buf.length := by omega
           have ha_get : buf[bi.toNat]? = some (buf[bi.toNat]'hbi_buf) :=
@@ -1031,13 +1032,13 @@ public theorem kissat_cong_restore_bins_wp (Γ : Env)
                 rw [← hv_eq, ← rb_carve_values] at hm1_v
                 exact rb_step_wp hAddUnit hPush hs1 ha_lt hb_lt ha_bd hb_bd hent_ab
                   (hp := hp) (bi2 := bi + 2#64) (a := buf[bi.toNat]) (b := buf[bi.toNat + 1])
-                  (R' := array (t := i32) buf_p buf ⋆ R) (sep_cast hm1_v (by ac_rfl))
+                  (R' := array (t := i32) buf_p buf ⋆ R) (sep_cast hm1_v (by fperm))
                   (fun h2 vs2 m2 hs2 hm2 =>
                     hcont m2 ⟨by rw [hbi_2]; omega, by rw [hbi_2]; omega,
-                      h2, vs2, hs2, sep_cast hm2 (by ac_rfl)⟩)
+                      h2, vs2, hs2, sep_cast hm2 (by fperm)⟩)
                   (fun h2 vs2 m2 hs2 hm2 =>
                     hJs (bi + 2#64, ()) m2 ⟨by rw [hbi_2]; omega, by rw [hbi_2]; omega,
-                      h2, vs2, hs2, sep_cast hm2 (by ac_rfl)⟩)
+                      h2, vs2, hs2, sep_cast hm2 (by fperm)⟩)
             }
           · fsteps
 

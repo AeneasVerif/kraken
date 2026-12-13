@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_dense_propagate` (`Proofs.Dense.kissat_dense_propagate`)
@@ -21,6 +22,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -41,11 +44,6 @@ private theorem dp_inv_set_prop {F0 : CNF Nat} {F_cur : List (List Nat)}
     (hw : Level0WitnessInv F0 F_cur hL vsL) :
     Level0WitnessInv F0 F_cur (hL.set_propagated pr) vsL :=
   { hw with cur_level_zero := hw.cur_level_zero }
-
-private theorem dp_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
-    (p * 4#64).toNat / 4 = p.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
 
 /-- Framed WP soundness proof for `kissat_dense_propagate`. -/
 public theorem kissat_dense_propagate_wp_framed (Γ : Env)
@@ -103,7 +101,7 @@ public theorem kissat_dense_propagate_wp_framed (Γ : Env)
                     have hte_le := hbL.trail_end_le; have hcv_le := hbL.cur_vars_le
                     have htr_len : vsL.trail.length = hL.max_vars.toNat := hlenL .trail (by decide)
                     have htr_ptr : hL.trail = h.trail := congrArg FullHdrCfg.trail (hPFr.cfg hfrL)
-                    have hidx := dp_idx_mul4 hL.propagated (by omega)
+                    have hidx := Lib.KissatBvKit.bv64_mul4_div4_lt61 hL.propagated (by omega)
                     have hpr_inc : (hL.propagated + 1#64).toNat = hL.propagated.toNat + 1 := by
                       rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
                         Nat.mod_eq_of_lt (by omega)]

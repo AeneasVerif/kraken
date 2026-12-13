@@ -126,7 +126,7 @@ public theorem kittenMem_eq_init (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        kittenInitRest E kPtr ks) := by
   unfold kittenMem kittenInitRest
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 /-- Split `array (t := i32) p scr` at an arbitrary valid target sub-layout `E` (`E.cap = L`),
 even when the previous header's `max_v` differs from `E.effV`. -/

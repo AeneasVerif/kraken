@@ -19,6 +19,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Framed Callee Interfaces & `ParseExtraFrame` Bundles (`Proofs.Parse.Deps`)
@@ -592,7 +593,7 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
     Spec.Le (activateLiteralCallSpecWith F strict) activateLiteralSpec := by
   rintro ⟨hp, v, ⟨⟩⟩ m Q X ⟨h, vs, R, hb, hl, hm, hQ⟩
   have hm_c := parseClauseMem_carve_sub activateArrs activateArrs_sub_parseClause activateArrs_nodup
-    hp h vs (F hp h ⋆ R) m (sep_cast hm (by ac_rfl))
+    hp h vs (F hp h ⋆ R) m (sep_cast hm (by fperm))
   have hab : ActivateBounds h :=
     ⟨hb.dense.max_vars_lt, hb.dense.cur_vars_le⟩
   have hl_act : ArrLensOk h activateArrs vs := fun a ha =>
@@ -600,7 +601,7 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
   have hm_act : (ActivateMem hp h vs ⋆
       (ArrSet h (parseClauseArrs.filter (· ∉ activateArrs)) vs ⋆ F hp h ⋆ R)) m := by
     dsimp only [ActivateMem]
-    exact sep_cast hm_c (by ac_rfl)
+    fperm hm_c
   refine ⟨h, vs, ArrSet h (parseClauseArrs.filter (· ∉ activateArrs)) vs ⋆ F hp h ⋆ R,
     hab, hl_act, hm_act, ?_⟩
   intro unass' ql' qf' qcs' qsi' qss' hl' vs_act' m' h' hl_act' hgu23 hm'
@@ -608,13 +609,13 @@ public theorem activateLiteralCallSpec_of_unframed {F : ParseExtraFrame} (hF : P
   have hm'1 : (Eq (h'.At hp) ⋆ ArrSet h' activateArrs vs_act' ⋆
       (ArrSet h (parseClauseArrs.filter (· ∉ activateArrs)) vs ⋆ (F hp h ⋆ R))) m' := by
     dsimp only [ActivateMem] at hm'
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm_mrg := parseClauseMem_merge_sub activateArrs activateArrs_sub_parseClause
     activateArrs_nodup hp (h' := h') rfl (vs := vs) (vs' := vs_act')
     (Rest := F hp h ⋆ R) hm'1
   have hm_out : (ParseClauseMem hp h' vs' ⋆ F hp h' ⋆ R) m' := by
     rw [← hF hp h h' rfl rfl]
-    exact sep_cast hm_mrg (by ac_rfl)
+    fperm hm_mrg
   have hbh : ParseClauseBodyHdrPres h h' := by
     dsimp only [h', activateHdr]
     exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
@@ -651,7 +652,7 @@ public theorem tumbleFinishBodySpec_of_unframed {F : ParseExtraFrame} (hF : Pars
     Spec.Le (tumbleFinishBodySpecWith F) tumbleFinishSpec := by
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨h, ext, vs, R, hb, _, hl, hm, hQ⟩
   have hm_c := parseM6Mem_carve_sub tumbleFinishArrs tumbleFinishArrs_sub_parse
-    tumbleFinishArrs_nodup hp h ext vs (F hp h ⋆ R) m (sep_cast hm (by ac_rfl))
+    tumbleFinishArrs_nodup hp h ext vs (F hp h ⋆ R) m (sep_cast hm (by fperm))
   have htb : TumbleFinishBounds h :=
     ⟨hb.dense.max_vars_lt, hb.mv_lt, hb.mv_le_max, hb.extend_cap_lt⟩
   have hl_tf : ArrLensOk h tumbleFinishArrs vs := fun a ha =>
@@ -660,7 +661,7 @@ public theorem tumbleFinishBodySpec_of_unframed {F : ParseExtraFrame} (hF : Pars
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h (parseArrs.filter (· ∉ tumbleFinishArrs)) vs ⋆ F hp h ⋆ R)) m := by
     dsimp only [TumbleFinishMem]
-    exact sep_cast hm_c (by ac_rfl)
+    fperm hm_c
   refine ⟨h, vs, array64 (hp - 2304#64) ext ⋆
       ArrSet h (parseArrs.filter (· ∉ tumbleFinishArrs)) vs ⋆ F hp h ⋆ R,
     htb, hl_tf, hm_c', ?_⟩
@@ -669,13 +670,13 @@ public theorem tumbleFinishBodySpec_of_unframed {F : ParseExtraFrame} (hF : Pars
   have hm'1 : (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h' tumbleFinishArrs vs_tf' ⋆
       (ArrSet h (parseArrs.filter (· ∉ tumbleFinishArrs)) vs ⋆ (F hp h ⋆ R))) m' := by
     dsimp only [TumbleFinishMem] at hm'
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm_mrg := parseM6Mem_merge_sub tumbleFinishArrs tumbleFinishArrs_sub_parse
     tumbleFinishArrs_nodup hp (h' := h') rfl (vs := vs) (vs' := vs_tf')
     (Rest := F hp h ⋆ R) hm'1
   have hm_out : (ParseM6Mem hp h' ext vs' ⋆ F hp h' ⋆ R) m' := by
     rw [← hF hp h h' rfl rfl]
-    exact sep_cast hm_mrg (by ac_rfl)
+    fperm hm_mrg
   have hge' : ¬ h.d.mv.toNat < h.extend_cap.toNat → elen' = h.extend_len ∧ vs' = vs := by
     intro hnot
     obtain ⟨he, hv⟩ := hge hnot
@@ -826,14 +827,14 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
     ⟨accCnf, F_cur, h, ext, vs, cnf_ptr, cnfBytes, i0, R,
       hb, hl, hcend, hfit, hi0, hcv, hdcur, hcl0, hti, htc, hvb, hsp, hent, hm, hQ⟩
   have hm_c := parseM6Mem_carve_sub parseClauseArrs parseClauseArrs_sub_parse parseClauseArrs_nodup
-    hp h ext vs (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m (sep_cast hm (by ac_rfl))
+    hp h ext vs (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) m (sep_cast hm (by fperm))
   have hl_cl : ArrLensOk h parseClauseArrs vs := fun a ha =>
     hl a (parseClauseArrs_sub_parse ha)
   have hm_cl : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h vs ⋆
       (array64 (hp - 2304#64) ext ⋆
         ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆ F hp h ⋆ R)) m := by
     dsimp only [ParseClauseMem]
-    exact sep_cast hm_c (by ac_rfl)
+    fperm hm_c
   refine ⟨accCnf, F_cur, h, vs, cnf_ptr, cnfBytes, i0,
     array64 (hp - 2304#64) ext ⋆
       ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆ F hp h ⋆ R,
@@ -846,13 +847,13 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
         (ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆
           (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R))) m' := by
       dsimp only [ParseClauseMem] at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     have hm_mrg := parseM6Mem_merge_sub parseClauseArrs parseClauseArrs_sub_parse
       parseClauseArrs_nodup hp hpres.cfg (vs := vs) (vs' := vs_cl')
       (Rest := bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) hm'1
     have hm_out : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs' ⋆ F hp h' ⋆ R) m' := by
       rw [← hF hp h h' hpres.cfg hpres.min_clr_len]
-      exact sep_cast hm_mrg (by ac_rfl)
+      fperm hm_mrg
     exact hQ h' vs' m' (parseClauseMinPres_of_pres hpres) (fun _ => hpres)
       (parseHdrBounds_to_soft strict hb') (arrLensOk_merge_sub hpres.cfg hl_cl' hl)
       (by
@@ -869,13 +870,13 @@ public theorem parseClauseBodySpec_of_unframed {F : ParseExtraFrame} (hF : Parse
         (ArrSet h (parseArrs.filter (· ∉ parseClauseArrs)) vs ⋆
           (bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R))) m' := by
       dsimp only [ParseClauseMem] at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     have hm_mrg := parseM6Mem_merge_sub parseClauseArrs parseClauseArrs_sub_parse
       parseClauseArrs_nodup hp hpres.cfg (vs := vs) (vs' := vs_cl')
       (Rest := bytes cnf_ptr cnfBytes ⋆ F hp h ⋆ R) hm'1
     have hm_out : (bytes cnf_ptr cnfBytes ⋆ ParseM6Mem hp h' ext vs' ⋆ F hp h' ⋆ R) m' := by
       rw [← hF hp h h' hpres.cfg hpres.min_clr_len]
-      exact sep_cast hm_mrg (by ac_rfl)
+      fperm hm_mrg
     have hfd_eq : vs'.frame_dec = vs_cl'.frame_dec := by
       change (mergeArrVals parseClauseArrs vs_cl' vs).get .frame_dec = vs_cl'.get .frame_dec
       exact mergeArrVals_mem (by decide)

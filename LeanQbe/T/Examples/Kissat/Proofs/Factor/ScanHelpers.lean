@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Helpers for `kissat_factor_scan_candidates` (`Proofs.Factor.ScanHelpers`)
@@ -24,6 +25,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Factor
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat
 open LeanQbe.T
@@ -46,18 +49,6 @@ public theorem scan_bv8_or4 (x : BitVec 8) :
 public theorem scan_bv8_and_fb (x : BitVec 8) :
     BitVec.setWidth 8 (BitVec.setWidth 32 x &&& 251#32) = x &&& ~~~4#8 := by
   revert x; decide
-
-private theorem scan_bv32_bvaq_zero_of_and_0248 {w : BitVec 32}
-    (h : (w &&& 0x02480000#32) = 0#32) : (w &&& 0x02000000#32) = 0#32 := by
-  have h1 := congrArg (· &&& 0x02000000#32) h
-  rwa [BitVec.and_assoc, show (0x02480000#32 &&& 0x02000000#32) = 0x02000000#32 from rfl,
-    BitVec.zero_and] at h1
-
-private theorem scan_bv32_garb_zero_of_and_0248 {w : BitVec 32}
-    (h : (w &&& 0x02480000#32) = 0#32) : (w &&& 0x00080000#32) = 0#32 := by
-  have h1 := congrArg (· &&& 0x00080000#32) h
-  rwa [BitVec.and_assoc, show (0x02480000#32 &&& 0x00080000#32) = 0x00080000#32 from rfl,
-    BitVec.zero_and] at h1
 
 private theorem scan_bv32_or_bvaq_garb (w : BitVec 32) :
     ((w ||| 0x02000000#32) &&& 0x00080000#32) = (w &&& 0x00080000#32) :=
@@ -904,14 +895,14 @@ public theorem scanArState_garb_false_of_and_0248 {F_cur : List (List Nat)} {h :
   have hwf := ha.refs_wf dr hdr_ref
   have hcap : dr < h.arena_cap.toNat := by omega
   have hvs_b0 : (vs.arena[dr]?.getD 0#32 &&& 0x00080000#32) = 0#32 := by
-    have hg := scan_bv32_garb_zero_of_and_0248 hand0
+    have hg := Lib.KissatBvKit.bv32_garb_zero_of_and_0248 hand0
     rcases hinv.2.2.2.2 dr hcap with heq | ⟨_, _, har_eq⟩
     · rwa [← heq]
     · rwa [har_eq, Option.getD_some, scan_bv32_or_bvaq_garb] at hg
   unfold arenaClauseGarb arenaHdr
   rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some] at hvs_b0
   rw [List.getElem?_eq_getElem (by rw [har_len]; exact hcap), Option.getD_some, hvs_b0]
-  exact ⟨rfl, scan_bv32_bvaq_zero_of_and_0248 hand0⟩
+  exact ⟨rfl, Lib.KissatBvKit.bv32_bvaq_zero_of_and_0248 hand0⟩
 
 private theorem scan_bv32_and_not_bvaq_or (x : BitVec 32) :
     (x ||| 0x02000000#32) &&& ~~~0x02000000#32 = x &&& ~~~0x02000000#32 := by
@@ -921,11 +912,6 @@ private theorem scan_bv32_and_not_bvaq_or (x : BitVec 32) :
 private theorem scan_bv32_and_not_bvaq_idem (x : BitVec 32) :
     (x &&& ~~~0x02000000#32) &&& ~~~0x02000000#32 = x &&& ~~~0x02000000#32 := by
   rw [BitVec.and_assoc, show (~~~0x02000000#32 &&& ~~~0x02000000#32) = ~~~0x02000000#32 from rfl]
-
-private theorem scan_bv32_shrk_preserve_not (x : BitVec 32) :
-    ((x &&& ~~~0x02000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) := by
-  rw [BitVec.and_assoc,
-    show (~~~0x02000000#32 &&& 0x00800000#32) = 0x00800000#32 from rfl]
 
 @[expose] public def ScanBvaqSweepInv (h : FullHdr) (vs : ArrVals) (cp : Nat)
     (ar : List (BitVec 32)) : Prop :=
@@ -1001,7 +987,7 @@ public theorem scanBvaqSweepInv_step {F_cur : List (List Nat)} {h : FullHdr} {vs
         (vs.arena[cp]?.getD 0#32 &&& 0x00800000#32) := by
       rcases har1_pt cp hcp_cap with he | ⟨_, he⟩ | ⟨_, hlt, _⟩
       · rw [he]
-      · rw [he, Option.getD_some, scan_bv32_shrk_preserve_not]
+      · rw [he, Option.getD_some, Lib.KissatBvKit.bv32_clr_bvaq_shrk]
       · exact absurd hlt (Nat.lt_irrefl _)
     have hb_vs := arenaNextOff_bounds (ar := vs.arena) (alen := h.arena_len.toNat) (cref := cp)
       hwf.1

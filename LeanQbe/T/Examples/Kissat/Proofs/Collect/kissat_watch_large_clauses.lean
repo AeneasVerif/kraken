@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Proof for `kissat_watch_large_clauses` (`Proofs.Collect.kissat_watch_large_clauses`)
@@ -29,6 +30,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -428,22 +431,6 @@ private theorem wl_mem_from_arrSet
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.wsort wsort ⋆ R) m := by
   rw [← ArrSet.congr_hdr hcfg, wl_arrSet_eq] at hm; simpa only [sep_assoc] using hm
 
-private theorem idx_add_mul4 (p : BitVec 64) (k : Nat) (hp : p.toNat + k < 2 ^ 61) :
-    ((p + BitVec.ofNat 64 k) * 4#64).toNat / 4 = p.toNat + k := by
-  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_ofNat,
-    show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem idx_add3_zext_mul4 (p : BitVec 64) (i : BitVec 32)
-    (hp : p.toNat + 3 + i.toNat < 2 ^ 61) :
-    ((p + 3#64 + i.setWidth 64) * 4#64).toNat / 4 = p.toNat + 3 + i.toNat := by
-  have hi := FC.bv32_setWidth64_toNat i
-  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_add, hi,
-    show (3#64 : BitVec 64).toNat = 3 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
-
 private theorem wl_lit_lt_of_idx {F_cur : List (List Nat)} {h : FullHdr} {ar : List (BitVec 32)}
     {p k : Nat} (ha : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat ar)
     (hp : p ∈ arenaClauseRefs ar h.arena_len.toNat) (hng : arenaClauseGarb ar p = false)
@@ -715,9 +702,12 @@ private theorem wl_push_clause_wp (Γ : Env)
   have hac_lt := hokR.arena_cap_lt; have hal_le := hokR.arena_len_le
   rw [hL_ac] at hac_lt; rw [hL_al, hL_ac] at hal_le
   have hwf := haR.refs_wf p.toNat hpR; have hac := hac_lt; unfold dimacsBound at hac
-  have hidx1 : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 := idx_add_mul4 p 1 (by omega)
-  have hidx3 : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := idx_add_mul4 p 3 (by omega)
-  have hidx4 : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 := idx_add_mul4 p 4 (by omega)
+  have hidx1 : ((p + 1#64) * 4#64).toNat / 4 = p.toNat + 1 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 1 (by omega)
+  have hidx3 : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 3 (by omega)
+  have hidx4 : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 4 (by omega)
   have harR_len : arR.length = h.arena_cap.toNat := by rw [← hL_ac]; exact hokR.ar_len
   have hp32 : (p.setWidth 32).toNat = p.toNat := bv64_setWidth32_toNat (by omega)
   unfold WLWatchInv at hwiR; rw [hL_al, hL_cv, hL_dm, hL_oom] at hwiR
@@ -1100,8 +1090,10 @@ private theorem wl_rank1_core_wp (Γ : Env)
         array (t := i32) lvlPtr lvl ⋆ Rf) m' →
       wp Γ Q X tail m') :
     wp Γ Q X (wlRank1Ast arPtr valsPtr lvlPtr p szv ii tail) m2 := by
-  have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := idx_add_mul4 p 3 (by omega)
-  have hp4_idx : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 := idx_add_mul4 p 4 (by omega)
+  have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 3 (by omega)
+  have hp4_idx : ((p + 4#64) * 4#64).toNat / 4 = p.toNat + 4 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 4 (by omega)
   have hp3_lt : ((p + 3#64) * 4#64).toNat / 4 < ar1.length := by rw [hp3_idx]; omega
   have hp4_lt : ((p + 4#64) * 4#64).toNat / 4 < ar1.length := by rw [hp4_idx]; omega
   have hl0_vlt : ((ar1[((p + 3#64) * 4#64).toNat / 4]'hp3_lt).setWidth 64).toNat <
@@ -1129,7 +1121,7 @@ private theorem wl_rank1_core_wp (Γ : Env)
         · sym =>
             fsteps_nogrp
             · ftactic =>
-                have h3i1 := idx_add3_zext_mul4 p i1 (by omega)
+                have h3i1 := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p i1 (by omega)
                 refine ⟨_, Or.inr ⟨i1.toNat, hi1_lt, by omega, by omega, rfl⟩, ?_⟩
                 simp only [hp4_idx, h3i1] at *; framecalc
             · ftactic => exact ⟨ar1, Or.inl rfl, hm1⟩
@@ -1155,7 +1147,7 @@ private theorem wl_rank1_core_wp (Γ : Env)
                     fsteps_nogrp
                     · ftactic =>
                         have hjj_lt : jj.toNat < szv.toNat := by assumption
-                        have hp3j := idx_add3_zext_mul4 p jj (by omega)
+                        have hp3j := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p jj (by omega)
                         have hp3j_lt :
                             ((p + 3#64 + jj.setWidth 64) * 4#64).toNat / 4 < ar1.length := by
                           rw [hp3j]; omega
@@ -1432,7 +1424,8 @@ private theorem wl_rank0_core_wp (Γ : Env)
         array (t := i32) lvlPtr lvl ⋆ Rf) m' →
       wp Γ Q X (tail ii) m') :
     wp Γ Q X (wlRank0Ast arPtr valsPtr lvlPtr p szv tail) ml := by
-  have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 := idx_add_mul4 p 3 (by omega)
+  have hp3_idx : ((p + 3#64) * 4#64).toNat / 4 = p.toNat + 3 :=
+    Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 3 (by omega)
   have hp3_lt : ((p + 3#64) * 4#64).toNat / 4 < arL.length := by rw [hp3_idx]; omega
   have hl0_vlt : ((arL[((p + 3#64) * 4#64).toNat / 4]'hp3_lt).setWidth 64).toNat <
       vals.length := by
@@ -1466,7 +1459,7 @@ private theorem wl_rank0_core_wp (Γ : Env)
             · sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have h3i0 := idx_add3_zext_mul4 p i0 (by omega)
+                    have h3i0 := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p i0 (by omega)
                     refine ⟨_, Or.inr ⟨i0.toNat, hi0_lt, by omega, by omega, rfl⟩, ?_⟩
                     simp only [hp3_idx, h3i0] at *; framecalc
                 · ftactic => exact ⟨arL, Or.inl rfl, hmL⟩
@@ -1482,7 +1475,7 @@ private theorem wl_rank0_core_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic =>
                     have hii_lt : ii.toNat < szv.toNat := by assumption
-                    have hp3i := idx_add3_zext_mul4 p ii (by omega)
+                    have hp3i := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p ii (by omega)
                     have hp3i_lt :
                         ((p + 3#64 + ii.setWidth 64) * 4#64).toNat / 4 < arL.length := by
                       rw [hp3i]; omega
@@ -1660,9 +1653,9 @@ public theorem kissat_watch_large_clauses_wp (Γ : Env)
                 have hp_ar : p.toNat < arL.length := by omega
                 have hp2_ar : p.toNat + 2 < arL.length := by omega
                 have hidxp : (p * 4#64).toNat / 4 = p.toNat := by
-                  simpa using idx_add_mul4 p 0 (by omega)
+                  simpa using Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 0 (by omega)
                 have hidxp2 : ((p + 2#64) * 4#64).toNat / 4 = p.toNat + 2 :=
-                  idx_add_mul4 p 2 (by omega)
+                  Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 2 (by omega)
                 have hp32 : (p.setWidth 32).toNat = p.toNat := bv64_setWidth32_toNat (by omega)
                 sym =>
                   fsteps_nogrp

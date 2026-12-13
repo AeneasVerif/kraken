@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_forward_collect_and_sort`
@@ -44,38 +45,37 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast.Tup
 
 /-! ## 1. Lightweight Stepping Combinators & Pure Helpers -/
 
-private theorem sep_2of2 {A B : Mem 64 → Prop} : (A ⋆ B) = (B ⋆ A) := by ac_rfl
-private theorem sep_1of3 {A B C : Mem 64 → Prop} : (A ⋆ B ⋆ C) = (A ⋆ (B ⋆ C)) := by ac_rfl
-private theorem sep_2of3 {A B C : Mem 64 → Prop} : (A ⋆ B ⋆ C) = (B ⋆ (A ⋆ C)) := by ac_rfl
+private theorem sep_1of3 {A B C : Mem 64 → Prop} : (A ⋆ B ⋆ C) = (A ⋆ (B ⋆ C)) := by fperm
+private theorem sep_2of3 {A B C : Mem 64 → Prop} : (A ⋆ B ⋆ C) = (B ⋆ (A ⋆ C)) := by fperm
 private theorem sep_1of4 {A B C D : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D) = (A ⋆ (B ⋆ C ⋆ D)) := by fperm
 private theorem sep_2of4 {A B C D : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D) = (B ⋆ (A ⋆ C ⋆ D)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D) = (B ⋆ (A ⋆ C ⋆ D)) := by fperm
 private theorem sep_3of4 {A B C D : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D) = (C ⋆ (A ⋆ B ⋆ D)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D) = (C ⋆ (A ⋆ B ⋆ D)) := by fperm
 private theorem sep_1of8 {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ (B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H)) := by fperm
 private theorem sep8_4 {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ F ⋆ G ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ (A ⋆ B ⋆ C ⋆ E ⋆ F ⋆ G ⋆ H)) := by fperm
 private theorem sep8_5 {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F ⋆ G ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (E ⋆ (A ⋆ B ⋆ C ⋆ D ⋆ F ⋆ G ⋆ H)) := by fperm
 private theorem sep8_next {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ D ⋆ G ⋆ (B ⋆ C ⋆ E ⋆ F ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ D ⋆ G ⋆ (B ⋆ C ⋆ E ⋆ F ⋆ H)) := by fperm
 private theorem sep8_mark {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ D ⋆ B ⋆ C ⋆ G ⋆ (E ⋆ F ⋆ H)) := by ac_rfl
-private theorem sep_rot2_r {A B C : Mem 64 → Prop} : (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (A ⋆ D ⋆ B ⋆ C ⋆ G ⋆ (E ⋆ F ⋆ H)) := by fperm
+private theorem sep_rot2_r {A B C : Mem 64 → Prop} : (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by fperm
 private theorem sep8_dec {A D B C' G E F H : Mem 64 → Prop} :
-    (A ⋆ D ⋆ B ⋆ C' ⋆ G ⋆ (E ⋆ F ⋆ H)) = (A ⋆ G ⋆ (B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ H)) := by ac_rfl
+    (A ⋆ D ⋆ B ⋆ C' ⋆ G ⋆ (E ⋆ F ⋆ H)) = (A ⋆ G ⋆ (B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ H)) := by fperm
 private theorem sep8_ret {A G B C' D E F H : Mem 64 → Prop} :
-    (A ⋆ G ⋆ (B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ H)) = (D ⋆ (A ⋆ (B ⋆ C' ⋆ E ⋆ F ⋆ G ⋆ H))) := by ac_rfl
+    (A ⋆ G ⋆ (B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ H)) = (D ⋆ (A ⋆ (B ⋆ C' ⋆ E ⋆ F ⋆ G ⋆ H))) := by fperm
 private theorem sep8_unret {D A B C' E F G H : Mem 64 → Prop} :
-    (A ⋆ (D ⋆ (B ⋆ C' ⋆ E ⋆ F ⋆ G ⋆ H))) = (A ⋆ B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) := by ac_rfl
+    (A ⋆ (D ⋆ (B ⋆ C' ⋆ E ⋆ F ⋆ G ⋆ H))) = (A ⋆ B ⋆ C' ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) := by fperm
 private theorem sep8_scan {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ B ⋆ C ⋆ (A ⋆ E ⋆ F ⋆ G ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ B ⋆ C ⋆ (A ⋆ E ⋆ F ⋆ G ⋆ H)) := by fperm
 private theorem sep8_p2 {A B C D E F G H : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ C ⋆ G ⋆ H)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) = (D ⋆ E ⋆ F ⋆ (A ⋆ B ⋆ C ⋆ G ⋆ H)) := by fperm
 private theorem sep_2_to_4 {A B C D : Mem 64 → Prop} :
-    (A ⋆ B ⋆ C ⋆ D) = (B ⋆ C ⋆ (A ⋆ D)) := by ac_rfl
+    (A ⋆ B ⋆ C ⋆ D) = (B ⋆ C ⋆ (A ⋆ D)) := by fperm
 
 private theorem bv64_add1_lt32 {i : BitVec 64} (h : i.toNat < 2 ^ 32) :
     (i + 1#64).toNat = i.toNat + 1 := by
@@ -86,8 +86,6 @@ private theorem bv32_add1_lt {k sz : BitVec 32} (h : k.toNat < sz.toNat) :
   have := sz.isLt; rw [BitVec.toNat_add]; change (k.toNat + 1) % 2 ^ 32 = _; omega
 
 private theorem nat_sub_succ_lt {n i : Nat} (h : i < n) : n - (i + 1) < n - i := by omega
-private theorem nat_sub_lt_of_gt {n a b : Nat} (h1 : a < b) (h2 : b ≤ n) : n - b < n - a := by
-  omega
 private theorem half_add_lt {len i : Nat} (h : i < len / 2) : len / 2 + i < len := by omega
 private theorem lt60_of_lt32 {n : Nat} (h : n < 2 ^ 32) : n < 2 ^ 60 :=
   Nat.lt_trans h (by decide)
@@ -1668,7 +1666,7 @@ private theorem cs_phase1_loop_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameO
           hLoop (ncj, np32.setWidth 64, agj, nij, nrj, flj, arj, rrj) mj
             (by
               dsimp only; rw [hnp_toNat]
-              exact nat_sub_lt_of_gt
+              exact Lib.KissatBvKit.nat_sub_lt_sub_of_lt
                 (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right (by decide)) hnb.1) hnb.2)
             ⟨by rw [hnp_toNat]; exact hnb.2, by rw [hnp_toNat]; exact hnp_mem,
              hflj, harj, hrrj, haj, hndj, hrefsj, hsrchj, hncj, hrrj_ok, hmj⟩)

@@ -50,7 +50,7 @@ public theorem prepCompactSpecWith_of_spec
   have hm_carved : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h compactArrs vs ⋆
       swpSchedRegion h ⋆
       (ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R)) m :=
-    sep_cast hm (by ac_rfl)
+    sep_cast hm (by fperm)
   refine ⟨h, F0, ext, vs, ArrSet h (preprocessArrs.filter (· ∉ compactArrs)) vs ⋆ F hp h ⋆ R,
     hm6, hb.toCompactHdrBounds hw.extend_len_le,
     arrLensOk_subset compactArrs_subset_preprocessArrs hl, ⟨F_cur, hw.witness⟩, hw.watch_ok,
@@ -74,10 +74,10 @@ public theorem prepCompactSpecWith_of_spec
       unfold SearchPrepMem
       rw [← ArrSet.merge compactArrs compactArrs_subset_preprocessArrs preprocessArrs_nodup
         compactArrs_nodup, ← hset_in, ← hset_rest]
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact sep_cast (sep_mono_r (P := SearchPrepMem hp h' ext' vs'') (Q := F hp h ⋆ R)
       (Q' := F hp h' ⋆ R) (fun _ hx => sep_mono (fun _ hy => hF hp h h' hcomp _ hy) hx) hm1)
-      (by ac_rfl)
+      (by fperm)
   have hl'' : ArrLensOk h' preprocessArrs vs'' :=
     arrLensOk_compat_merge hcomp (fun a ha => by rw [heq_sub a ha]; exact hl' a ha) hl heq_out
   have hb' : SearchHdrBounds h' := searchHdrBounds_of_compact hb hfrm hcb

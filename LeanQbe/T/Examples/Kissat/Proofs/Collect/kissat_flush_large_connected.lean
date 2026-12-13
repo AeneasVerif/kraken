@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_factor_flush_large
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_flush_large_connected`
@@ -24,6 +25,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
@@ -32,22 +35,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Watch
 open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
-
-private theorem bv32_and_msb_zero {x : BitVec 32} (hx : x.toNat < 0x80000000) :
-    (x &&& 0x80000000#32) = 0#32 := by
-  apply BitVec.eq_of_getElem_eq
-  intro i hi
-  simp only [BitVec.getElem_and, BitVec.getElem_zero]
-  by_cases h31 : i = 31
-  · subst h31
-    simp only [BitVec.getElem_eq_testBit_toNat, Nat.testBit_eq_decide_div_mod_eq,
-      Nat.div_eq_of_lt hx]
-    rfl
-  · have hf : (0x80000000#32 : BitVec 32)[i] = false := by
-      have h : ∀ j : Fin 32, j.val ≠ 31 →
-          (0x80000000#32 : BitVec 32)[j.val]'j.isLt = false := by decide
-      exact h ⟨i, hi⟩ h31
-    simp [hf]
 
 private theorem watchSliceOk_bin_mem {F_cur : List (List Nat)} {cv alen : Nat}
     {ar wstk : List (BitVec 32)} {lit off sz k0 : Nat} {w0 : BitVec 32}
@@ -74,7 +61,7 @@ private theorem watchSliceOk_bin_mem {F_cur : List (List Nat)} {cv alen : Nat}
       subst heq; exact absurd hnb1 hbin
     | 1 =>
       have heq := Option.some.inj (hw0.symm.trans hp2)
-      have hnb2 : (cref &&& 0x80000000#32) = 0#32 := bv32_and_msb_zero hcref_lt
+      have hnb2 : (cref &&& 0x80000000#32) = 0#32 := Common.bv32_msb_zero_of_lt hcref_lt
       rw [heq] at hbin; exact absurd hnb2 hbin
     | k + 2 =>
       exact ih (k0 := k) (by omega)
@@ -105,7 +92,7 @@ private theorem denseWatchSliceOk_bin_mem {F_cur : List (List Nat)} {cv alen : N
       subst heq; exact absurd hnb1 hbin
     | 1 =>
       have heq := Option.some.inj (hw0.symm.trans hp2)
-      have hnb2 : (cref &&& 0x80000000#32) = 0#32 := bv32_and_msb_zero hcref_lt
+      have hnb2 : (cref &&& 0x80000000#32) = 0#32 := Common.bv32_msb_zero_of_lt hcref_lt
       rw [heq] at hbin; exact absurd hnb2 hbin
     | k + 2 =>
       exact ih (k0 := k) (by omega)

@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_elim_heap_down`
@@ -26,6 +27,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -36,15 +39,11 @@ open LeanQbe.T.Examples.Kissat.Src.Gates
 
 /-! ## Pure Arithmetic & Abstract Frame Helpers -/
 
-private theorem bv32_zext64_eq (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
 private theorem bv64_add_zext32_eq {mv : BitVec 64} {v : BitVec 32}
     (hmv : mv.toNat < 2 * 2 ^ 28) :
     (mv + BitVec.setWidth 64 v).toNat = mv.toNat + v.toNat := by
   have hv := v.isLt
-  rw [BitVec.toNat_add, bv32_zext64_eq]
+  rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat]
   exact Nat.mod_eq_of_lt (by omega)
 
 private theorem bv64_shl1_add1_eq {pi : BitVec 64} (hpi : pi.toNat < 2 * 2 ^ 28) :
@@ -128,7 +127,7 @@ private theorem ehdInit_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
   have hz_ws : (mv + BitVec.setWidth 64 v).toNat < ws1.length := by
     rw [bv64_add_zext32_eq hmv]; exact hmv_v
   have hz_ss : (BitVec.setWidth 64 v).toNat < ss.length := by
-    rw [bv32_zext64_eq]; exact hv_ss
+    rw [Common.bv32_setWidth64_toNat]; exact hv_ss
   have _ := hz_ws; have _ := hz_ss; have _ := hmv_v; have _ := hv_ss
   unfold ehdInit
   sym =>
@@ -143,7 +142,7 @@ private theorem ehdInit_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
             at hc
           exact Nat.lt_of_not_le hc
         have hp0_64 : (BitVec.setWidth 64 (ws1[mv.toNat + v.toNat]'hmv_v)).toNat < hlen.toNat := by
-          rw [bv32_zext64_eq]; exact hp0_lt
+          rw [Common.bv32_setWidth64_toNat]; exact hp0_lt
         have hm_ss := ehd_perm2 hm
         clear hm
         sym =>
@@ -211,7 +210,7 @@ private theorem ehdLeft_wp {Γ : Env} {Q : Post []} {X : XPost} {mi : Mem 64}
                 exact Nat.lt_of_not_le hc
               have hbv0_ss :
                   (BitVec.setWidth 64 (ws1i[2 * pi.toNat + 1]'hl_ws')).toNat < ss.length := by
-                rw [bv32_zext64_eq]; exact Nat.lt_of_lt_of_le hbv0_lt hcv_ss
+                rw [Common.bv32_setWidth64_toNat]; exact Nat.lt_of_lt_of_le hbv0_lt hcv_ss
               have hbv0_ss' : (ws1i[2 * pi.toNat + 1]'hl_ws').toNat < ss.length :=
                 Nat.lt_of_lt_of_le hbv0_lt hcv_ss
               have hmi_ss := ehd_perm2 hmi
@@ -266,7 +265,7 @@ private theorem ehdRight_wp {Γ : Env} {Q : Post []} {X : XPost} {mi : Mem 64}
                         (Nat.lt_trans (ws1i[l.toNat + 1]'hr_ws').isLt (by decide))] at hc
                     have hrv_ss :
                         (BitVec.setWidth 64 (ws1i[l.toNat + 1]'hr_ws')).toNat < ss.length := by
-                      rw [bv32_zext64_eq]; exact Nat.lt_of_lt_of_le hrv_lt hcv_ss
+                      rw [Common.bv32_setWidth64_toNat]; exact Nat.lt_of_lt_of_le hrv_lt hcv_ss
                     have hrv_ss' : (ws1i[l.toNat + 1]'hr_ws').toNat < ss.length :=
                       Nat.lt_of_lt_of_le hrv_lt hcv_ss
                     have hmi_ss := ehd_perm2 hmi

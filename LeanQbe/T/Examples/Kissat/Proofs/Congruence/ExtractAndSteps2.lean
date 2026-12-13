@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Subsequent-Candidate Step Proof (`Proofs.Congruence.ExtractAndSteps2`)
@@ -236,7 +237,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
           have hw_wstk : w_idx.toNat < vs.watch_stk.length := by omega
           have hw0_eq : vs.watch_stk[w_idx.toNat]'hw_wstk = w0 :=
             Option.some.inj (by rw [← List.getElem?_eq_getElem]; exact hw0_some)
-          have hidx_4 : (w_idx * 4#64).toNat / 4 = w_idx.toNat := by bv_omega
+          have hidx_4 : (w_idx * 4#64).toNat / 4 = w_idx.toNat := by bv_alg
           have hidx_4' : w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = w_idx.toNat := by omega
           have hw_wstk4 :
               w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.watch_stk.length := by omega
@@ -262,7 +263,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                   have hbin : (w0 &&& 0x80000000#32) ≠ 0#32 := by
                     rw [← hw0_4]; intro h0; exact absurd h0 (by assumption)
                   rcases hw0_cases with ⟨_, hent_bin, hslice_nx⟩ | ⟨hzero, _⟩
-                  · have hwi1 : (w_idx + 1#64).toNat = w_idx.toNat + 1 := by bv_omega
+                  · have hwi1 : (w_idx + 1#64).toNat = w_idx.toNat + 1 := by bv_alg
                     have hst := ae_watch_step Nat.zero_lt_one hwi1 (by omega) hslice_nx
                     refine wp_join_group (ts := [i32]) (fun (mc_nx, ()) mm =>
                         ∃ lmv wsortv, aeScanKInv hp F_cur h vs usz.toNat isel not_lhs tmpi
@@ -304,7 +305,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                                   (by rw [hidx_4]; exact hw_wstk) &&& 2147483647#32 = other := by
                               dsimp only [other, ot_load]
                               rw [aeListGetElemCongr (show (w_idx * 4#64).toNat / 4 =
-                                  w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 by bv_omega)
+                                  w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 by bv_alg)
                                 (by rw [hidx_4]; exact hw_wstk) hw_wstk4]
                             have hv8_eq : BitVec.setWidth 8
                                 (BitVec.setWidth 32 (lmw[other.toNat]'hot_lm) ||| 4#32) =
@@ -343,7 +344,7 @@ private theorem ae_cinz_scan_k_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (Lis
                     rw [← hw0_4]; exact by assumption
                   rcases hw0_cases with ⟨hne0, _⟩ | ⟨_, _, _, _, _, hslice_nx⟩
                   · exact absurd hnb hne0
-                  · have hw2 : (w_idx + 1#64 + 1#64).toNat = w_idx.toNat + 2 := by bv_omega
+                  · have hw2 : (w_idx + 1#64 + 1#64).toNat = w_idx.toNat + 2 := by bv_alg
                     have hst := ae_watch_step (by decide) hw2 (by omega) hslice_nx
                     have hmw' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclri wsortw scri lmw ⋆ R)
                         mw := by
@@ -496,7 +497,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                         have := ae_not_lt (hws2_lt k hk)
                         rw [cg_bv32_xor1_eq_litNeg] at this
                         rw [hsk, hlmf]; omega
-                      have hsr1 : (sr + 1 : BitVec 32).toNat = sr.toNat + 1 := by bv_omega
+                      have hsr1 : (sr + 1 : BitVec 32).toNat = sr.toNat + 1 := by bv_alg
                       refine wp_join_group (ts := [i32]) (fun (sw', ()) mk' =>
                           sw'.toNat ≤ sr.toNat + 1 ∧ ∃ lmf' mclrf',
                             lmf'.length = 2 * h.max_vars.toNat ∧
@@ -526,7 +527,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                           · ftactic =>
                               rename_i m_pk pk1 pk1_h _ hm_pk
                               have hsw_mc : sw.toNat < mclrf.length := by rw [hmcf]; omega
-                              have hsw1 : (sw + 1 : BitVec 32).toNat = sw.toNat + 1 := by bv_omega
+                              have hsw1 : (sw + 1 : BitVec 32).toNat = sw.toNat + 1 := by bv_alg
                               let sl := mclrf[sr.toNat]'hsr_mc
                               let mclrf' := mclrf.set sw.toNat sl
                               rw [pk1_h] at hm_pk
@@ -602,7 +603,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                                 have := ae_not_lt (hws2_lt k hk)
                                 rw [cg_bv32_xor1_eq_litNeg] at this
                                 rw [hsk, hlmc]; omega
-                              have hsc1 : (sc + 1 : BitVec 32).toNat = sc.toNat + 1 := by bv_omega
+                              have hsc1 : (sc + 1 : BitVec 32).toNat = sc.toNat + 1 := by bv_alg
                               obtain ⟨hmkc', hb0c', hb4c'⟩ := ae_seen_clr_step hlmc hmkc hb0c
                                 hb4c hsl_seen hsl_lm (by
                                   rw [List.getElem?_eq_getElem hsc_ws, Option.getD_some])
@@ -642,7 +643,7 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hsn_eq : seen_n.toNat = usz.toNat - 1 := by bv_omega
+                    have hsn_eq : seen_n.toNat = usz.toNat - 1 := by bv_alg
                     rw [hsn_eq] at hcntw
                     have hnl_nat : not_lhs.toNat =
                         litNeg (vs.work_stk2[isel]?.getD 0#32).toNat := by
@@ -657,12 +658,12 @@ public theorem ae_cinz_step_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                     exact ⟨hg_c1, hg_c2, scri, hscri, hprei, hhii, hseqi, hmw⟩
           · intro Jw hJw
             have hidx_s0 : (not_lhs.setWidth 64 <<< 1 * 4#64).toNat / 4 = 2 * not_lhs.toNat := by
-              rw [← hnl_i0]; bv_omega
+              rw [← hnl_i0]; bv_alg
             have hidx_s1 :
                 ((not_lhs.setWidth 64 <<< 1 + 1#64) * 4#64).toNat / 4 =
                 2 * not_lhs.toNat + 1 := by
               have : (not_lhs.setWidth 64 <<< 1 + 1#64).toNat = 2 * not_lhs.toNat + 1 := hnl_i1
-              bv_omega
+              bv_alg
             have hw_s0 : (not_lhs.setWidth 64 <<< 1 * 4#64).toNat / 4 < vs.watch_vec.length := by
               rw [hidx_s0, hwvl]; omega
             have hw_s1 : ((not_lhs.setWidth 64 <<< 1 + 1#64) * 4#64).toNat / 4 <

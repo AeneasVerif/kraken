@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_walk_flip_literal`
@@ -28,6 +29,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Walk
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -37,13 +40,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Walk
 open LeanQbe.T.Examples.Kissat.Src.Walk
-
-private theorem bv32_xor1_lt {x : BitVec 32} {cv : Nat} (hx : x.toNat < 2 * cv) :
-    (x ^^^ 1#32).toNat < 2 * cv := by
-  rw [BitVec.toNat_xor, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  have h : x.toNat ^^^ 1 = if x.toNat % 2 = 0 then x.toNat + 1 else x.toNat - 1 := by
-    change litNeg x.toNat = _; rw [litNeg_eq]
-  rw [h]; split <;> omega
 
 private def FlipScrFrame (h : FullHdr) (hp : BitVec 64) (vs : ArrVals) (R : Mem 64 → Prop)
     (wv : List (BitVec 8)) : Mem 64 → Prop :=
@@ -886,7 +882,7 @@ public theorem kissat_walk_flip_literal_wp (Γ : Env) :
                 rwa [BitVec.toNat_setWidth,
                   Nat.mod_eq_of_lt (by have := flip_lit.isLt; omega)] at hflip64
               have hnot_lt : (flip_lit ^^^ 1#32).toNat < 2 * h.cur_vars.toNat :=
-                bv32_xor1_lt hflip_lt
+                Common.bv32_xor1_lt hflip_lt
               have hncl_le : ncl.toNat ≤ h.scratch_cap.toNat := by omega
               have h5ncl : 2200 + 5 * ncl.toNat ≤ h.scratch_cap.toNat := by assumption
               have hwv_f : flip_lit.toNat < vs.walk_vals.length := by omega

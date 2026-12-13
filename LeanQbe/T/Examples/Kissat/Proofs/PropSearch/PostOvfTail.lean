@@ -19,6 +19,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Post-Scan Delayed-Watch Flush & Combined `J1` Tail (`Proofs.PropSearch.PostOvfTail`)
@@ -264,11 +265,6 @@ private theorem tailFastMem_to_cfg {ctx : PropStaticCtx} {wstkPtr : BitVec 64}
   rw [hctx_wv, hwstk, hctx_del] at hm
   exact t_perm_fast_to_flush hm
 
-private theorem t_mul3_lt_pow64 {idx dcap : Nat} (hi : idx ≤ dcap) (hc : dcap < 2 ^ 31) :
-    3 * idx < 2 ^ 64 :=
-  Nat.lt_of_le_of_lt (Nat.mul_le_mul_left 3 hi)
-    (Nat.lt_trans (Nat.mul_lt_mul_of_pos_left hc (by decide : 0 < 3)) (by decide))
-
 private theorem t_bv64_add1_eq_lt {w : BitVec 64} {n : Nat}
     (h1 : w.toNat + 1 < n) (hn : n < 2 ^ 61) :
     (w + 1#64).toNat = w.toNat + 1 ∧ (w + 1#64).toNat < n := by
@@ -284,55 +280,6 @@ private theorem t_bv64_u32_add_eq {a b : BitVec 32} :
     Nat.lt_trans (Nat.add_lt_add a.isLt b.isLt) (by decide)
   simp only [BitVec.toNat_add, BitVec.toNat_setWidth,
     Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb, Nat.mod_eq_of_lt hab]
-
-private theorem t_del_idx3_bounds {idx dcap len : Nat}
-    (hlen : len = 3 * dcap) (hdc : dcap < 2 ^ 31) (hidx : idx < dcap) :
-    3 * idx < len ∧ 3 * idx + 1 < len ∧ 3 * idx + 2 < len ∧ len < 2 ^ 61 ∧
-      (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx ∧
-      (BitVec.ofNat 64 (3 * idx) + 1#64).toNat = 3 * idx + 1 ∧
-      (BitVec.ofNat 64 (3 * idx) + 2#64).toNat = 3 * idx + 2 := by
-  have h3 : 3 * idx + 3 ≤ len :=
-    hlen ▸ (Nat.mul_succ 3 idx ▸ Nat.mul_le_mul_left 3 (Nat.succ_le_of_lt hidx))
-  have h2 : 3 * idx + 2 < len := h3
-  have h1 : 3 * idx + 1 < len := Nat.lt_trans (Nat.lt_succ_self _) h2
-  have h0 : 3 * idx < len := Nat.lt_trans (Nat.lt_succ_self _) h1
-  have hlt61 : len < 2 ^ 61 :=
-    Nat.lt_trans (hlen ▸ Nat.mul_lt_mul_of_pos_left hdc (by decide : 0 < 3)) (by decide)
-  have h3i : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-    bv64_ofNat_toNat (Nat.lt_trans h0 (Nat.lt_trans hlt61 (by decide)))
-  have h3i_1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat = 3 * idx + 1 := by
-    rw [(t_bv64_add1_eq_lt (w := BitVec.ofNat 64 (3 * idx)) (h3i.symm ▸ h1) hlt61).1, h3i]
-  have h3i_2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat = 3 * idx + 2 := by
-    rw [BitVec.toNat_add, h3i]
-    exact Nat.mod_eq_of_lt (Nat.lt_trans h2 (Nat.lt_trans hlt61 (by decide)))
-  exact ⟨h0, h1, h2, hlt61, h3i, h3i_1, h3i_2⟩
-
-private theorem t_wvec_idx2_bounds {rw mv len : Nat}
-    (hlen : len = 4 * mv) (hmv : 2 * mv < 2 ^ 32) (hrw : rw < 2 * mv) :
-    2 * rw < len ∧ 2 * rw + 1 < len ∧ len < 2 ^ 61 := by
-  have hwv4 : 4 * mv = 2 * (2 * mv) := Nat.mul_assoc 2 2 mv
-  have h2 : 2 * rw + 2 ≤ len :=
-    (hlen.trans hwv4) ▸ (Nat.mul_succ 2 rw ▸ Nat.mul_le_mul_left 2 (Nat.succ_le_of_lt hrw))
-  have h1 : 2 * rw + 1 < len := h2
-  have h0 : 2 * rw < len := Nat.lt_trans (Nat.lt_succ_self _) h1
-  have hlt61 : len < 2 ^ 61 :=
-    Nat.lt_trans ((hlen.trans hwv4) ▸ Nat.mul_lt_mul_of_pos_left hmv (by decide : 0 < 2))
-      (by decide)
-  exact ⟨h0, h1, hlt61⟩
-
-private theorem t_wstk_len_lt61 {len wcap : Nat} (hlen : len = wcap) (hwc : wcap < 2 ^ 31) :
-    len < 2 ^ 61 :=
-  Nat.lt_trans (hlen ▸ hwc) (by decide)
-
-private theorem t_bv64_add3_idx {idx dcap : Nat} (hlt : idx < dcap) (hcap : dcap < 2 ^ 31) :
-    BitVec.ofNat 64 (3 * idx) + 3 = BitVec.ofNat 64 (3 * (idx + 1)) := by
-  apply BitVec.eq_of_toNat_eq
-  have h1 : 3 * (idx + 1) < 2 ^ 64 := t_mul3_lt_pow64 (Nat.succ_le_of_lt hlt) hcap
-  have h0 : 3 * idx < 2 ^ 64 := t_mul3_lt_pow64 (Nat.le_of_lt hlt) hcap
-  have hbv : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx := bv64_ofNat_toNat h0
-  change (BitVec.ofNat 64 (3 * idx) + 3#64).toNat = _
-  rw [bv64_add3_toNat (hbv.symm ▸ (Nat.mul_succ 3 idx ▸ h1)), hbv, bv64_ofNat_toNat h1]
-  exact (Nat.mul_succ 3 idx).symm
 
 private c0_subexpr_slice! tHead from flushDelayedTailExpr at []
   cut [kPos at [to_jnz, jnzT], kZero at [to_jnz, jnzF]]
@@ -646,7 +593,7 @@ private theorem tLoadDel_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64
       wp Γ Q X (kWv (del[3 * idx]'h3i0) (del[3 * idx + 1]'h3i1) (del[3 * idx + 2]'h3i2)) ml) :
     wp Γ Q X (tLoadDel ctx (BitVec.ofNat 64 (3 * idx)) kWv) ml := by
   obtain ⟨h3i0, h3i1, h3i2, hdl_lt61, h3i, h3i_1, h3i_2⟩ :=
-    t_del_idx3_bounds hdl_len hdcap_lt hidx_lt
+    Lib.KissatBvKit.del_idx3_bounds hdl_len hdcap_lt hidx_lt
   have h3i_bd0 : (BitVec.ofNat 64 (3 * idx)).toNat < del.length := h3i.symm ▸ h3i0
   have h3i_bd1 : (BitVec.ofNat 64 (3 * idx) + 1#64).toNat < del.length := h3i_1.symm ▸ h3i1
   have h3i_bd2 : (BitVec.ofNat 64 (3 * idx) + 2#64).toNat < del.length := h3i_2.symm ▸ h3i2
@@ -669,7 +616,7 @@ private theorem tLoadWvec_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
         (BitVec.setWidth 64 (wvec[2 * rw.toNat]'hwv_b0))
         (BitVec.setWidth 64 (wvec[2 * rw.toNat + 1]'hwv_b1))) ml) :
     wp Γ Q X (tLoadWvec ctx kDisp rw ow cr) ml := by
-  obtain ⟨hwv_b0, hwv_b1, hwv_lt61⟩ := t_wvec_idx2_bounds hwv_len hmv_lt hrw_lt
+  obtain ⟨hwv_b0, hwv_b1, hwv_lt61⟩ := Lib.KissatBvKit.wvec_idx2_bounds hwv_len hmv_lt hrw_lt
   have hrw64 := bv64_shl1_u32 rw
   have hrw64_1 := bv64_shl1_u32_add1 rw
   have hrw64_bd : (BitVec.setWidth 64 rw <<< 1#64).toNat < wvec.length := hrw64.symm ▸ hwv_b0
@@ -756,7 +703,7 @@ private theorem tSlow_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
   let j := BitVec.ofNat 64 (3 * idx)
   have hlt_cap := Nat.lt_of_lt_of_le hidx_lt hdlen_cap
   have hj_lt_di : j.toNat < di.toNat := by
-    rw [bv64_ofNat_toNat (t_mul3_lt_pow64 (Nat.le_of_lt hlt_cap) hdc_lt32), hdi]
+    rw [bv64_ofNat_toNat (Lib.KissatBvKit.nat_mul3_lt_pow64 (Nat.le_of_lt hlt_cap) hdc_lt32), hdi]
     exact Nat.mul_lt_mul_of_pos_left hidx_lt (by decide : 0 < 3)
   refine tSlowStore_wp (kAfter := tSlowJoin ctx di confl (kJ5, ()) j) hm_cfg fun ms hms => ?_
   unfold tSlowJoin
@@ -862,7 +809,7 @@ private theorem tDisp_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
   · intro J7 st m' hst
     rw [Blocks.get_here]
     change kJ6 (st.1.wlen, st.1.wusable, BitVec.ofNat 64 (3 * idx) + 3, ()) m'
-    rw [t_bv64_add3_idx (Nat.lt_of_lt_of_le hidx_lt hdlen_cap) hdc_lt32]
+    rw [Lib.KissatBvKit.bv64_add3_idx (Nat.lt_of_lt_of_le hidx_lt hdlen_cap) hdc_lt32]
     exact hNext st m' hst
   · intro J7 hJ7
     refine wp_join0 (fun m'' => m'' = ml) ?_ ?_
@@ -983,7 +930,7 @@ private theorem tLoopHead_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
     (hOut : idx = dlen → BitVec.ofNat 64 (3 * idx) = di → wp Γ Q X kOut ml) :
     wp Γ Q X (tLoopHead di (BitVec.ofNat 64 (3 * idx)) kIn kOut) ml := by
   have h3i : (BitVec.ofNat 64 (3 * idx)).toNat = 3 * idx :=
-    bv64_ofNat_toNat (t_mul3_lt_pow64 (Nat.le_trans hidx_le hdlen_cap) hdc_lt32)
+    bv64_ofNat_toNat (Lib.KissatBvKit.nat_mul3_lt_pow64 (Nat.le_trans hidx_le hdlen_cap) hdc_lt32)
   have _ := h3i
   unfold tLoopHead
   sym =>
@@ -1035,7 +982,7 @@ private theorem tLoop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 64}
       have hrw_mv : (vs0.delayed[3 * idx]?.getD 0#32).toNat < 2 * h0.max_vars.toNat :=
         Nat.lt_of_lt_of_le (hdok idx hidx_lt).1
           (Nat.mul_le_mul_left 2 hb0.dense.cur_vars_le)
-      have hws_lt61 : wstk.length < 2 ^ 61 := t_wstk_len_lt61 hws_len hwc_lt32
+      have hws_lt61 : wstk.length < 2 ^ 61 := Lib.KissatBvKit.nat_eq_lt61_of_lt31 hws_len hwc_lt32
       tLoadDel_wp (kWv := tLoadWvec ctx kd)
         hdl_len hdc_lt32 (Nat.lt_of_lt_of_le hidx_lt hdlen_cap) (t_perm3 hm_l)
         fun h3i0 h3i1 h3i2 =>

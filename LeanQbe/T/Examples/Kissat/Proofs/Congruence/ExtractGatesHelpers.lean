@@ -20,6 +20,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Arena.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Helpers & Callee Wrappers for `kissat_congruence_extract_gates`
@@ -56,7 +57,7 @@ private theorem eg_arrLensOk_congr_hdr {h h' : FullHdr} {as : List ArrayFieldTag
 
 /-! ## 1. Pure `BitVec`, Nodup, Parity, Packing & Hash-Table Arithmetic Helpers -/
 
-public theorem eg_nodup_getElem_inj {α : Type _} :
+private theorem eg_nodup_getElem_inj {α : Type _} :
     ∀ {l : List α}, l.Nodup → ∀ i j : Nat, (hi : i < l.length) → (hj : j < l.length) →
       l[i]'hi = l[j]'hj → i = j
   | [], _, i, _, hi, _, _ => absurd hi (Nat.not_lt_zero i)
@@ -76,7 +77,7 @@ public theorem eg_nodup_getElem_inj {α : Type _} :
     exact congrArg Nat.succ (eg_nodup_getElem_inj hcons.2 i j (by simp at hi; omega)
       (by simp at hj; omega) heq)
 
-public theorem eg_nodup_map_on {α β : Type _} {f : α → β} :
+private theorem eg_nodup_map_on {α β : Type _} {f : α → β} :
     ∀ {l : List α}, l.Nodup → (∀ a ∈ l, ∀ b ∈ l, f a = f b → a = b) → (l.map f).Nodup
   | [], _, _ => .nil
   | a :: xs, hnd, hinj => by
@@ -88,7 +89,7 @@ public theorem eg_nodup_map_on {α β : Type _} {f : α → β} :
     have hba := hinj b (List.mem_cons_of_mem _ hb) a List.mem_cons_self hfb
     exact hcons.1 (hba ▸ hb)
 
-public theorem eg_list_nodup_filter_map (f : Nat → Nat) {idxs : List Nat}
+private theorem eg_list_nodup_filter_map (f : Nat → Nat) {idxs : List Nat}
     {ar : List (BitVec 32)} {sz p : Nat}
     (hnd : ((List.range sz).map fun q => (ar[p + 3 + q]?.getD 0#32).toNat / 2).Nodup)
     (hid_nd : idxs.Nodup) (hid_lt : ∀ q ∈ idxs, q < sz)
@@ -100,7 +101,7 @@ public theorem eg_list_nodup_filter_map (f : Nat → Nat) {idxs : List Nat}
   exact eg_nodup_getElem_inj hnd a b (by simp; omega) (by simp; omega)
     (by simpa [List.getElem_map] using hab)
 
-public theorem eg_nat_xor1_mod2 (n : Nat) : (n ^^^ 1) % 2 = (n % 2) ^^^ 1 := by
+private theorem eg_nat_xor1_mod2 (n : Nat) : (n ^^^ 1) % 2 = (n % 2) ^^^ 1 := by
   apply Nat.eq_of_testBit_eq; intro k
   cases k with
   | zero => simp [Nat.testBit_zero]
@@ -109,7 +110,7 @@ public theorem eg_nat_xor1_mod2 (n : Nat) : (n ^^^ 1) % 2 = (n % 2) ^^^ 1 := by
       rcases Nat.mod_two_eq_zero_or_one n with h | h <;> simp [h]
     simp [Nat.testBit_succ, Nat.div_eq_of_lt hlt]
 
-public theorem eg_bv32_bit1_ne0_mod2 {l neg_p : BitVec 32} :
+private theorem eg_bv32_bit1_ne0_mod2 {l neg_p : BitVec 32} :
     ((if (l &&& 1#32) != 0#32 then neg_p ^^^ 1#32 else neg_p) &&& 1#32).toNat =
       (neg_p &&& 1#32).toNat ^^^ (l.toNat % 2) := by
   have hl1 : (l &&& 1#32).toNat = l.toNat % 2 := by
@@ -125,17 +126,17 @@ public theorem eg_bv32_bit1_ne0_mod2 {l neg_p : BitVec 32} :
       show (1#32 : BitVec 32).toNat = 1 from rfl,
       Nat.and_one_is_mod, Nat.and_one_is_mod, hm, eg_nat_xor1_mod2]
 
-public theorem eg_pack32_lo (a b : BitVec 32) :
+private theorem eg_pack32_lo (a b : BitVec 32) :
     (a.setWidth 64 ||| (b.setWidth 64 <<< 32)).setWidth 32 = a := by
   ext i hi; simp
 
-public theorem eg_pack32_hi (a b : BitVec 32) :
+private theorem eg_pack32_hi (a b : BitVec 32) :
     ((a.setWidth 64 ||| (b.setWidth 64 <<< 32)) >>> 32).setWidth 32 = b := by
   ext i hi
   simp [show 32 + i < 64 by omega, show ¬(32 + i < 32) by omega, show i < 64 by omega,
     BitVec.getLsbD_eq_getElem, hi]
 
-public theorem eg_pack64_lo {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) :
+private theorem eg_pack64_lo {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) :
     (a ||| (b <<< 32)) &&& 0xFFFFFFFF#64 = a := by
   have hm : ∀ j, j < 64 → Nat.testBit 4294967295 j = decide (j < 32) := by decide
   ext i hi
@@ -149,7 +150,7 @@ public theorem eg_pack64_lo {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) :
       Nat.testBit_lt_two_pow (show a.toNat < 2 ^ i from
         Nat.lt_of_lt_of_le ha (Nat.pow_le_pow_right (by omega) (by omega)))]
 
-public theorem eg_pack64_hi {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
+private theorem eg_pack64_hi {a b : BitVec 64} (ha : a.toNat < 2 ^ 32) (hb : b.toNat < 2 ^ 32) :
     (a ||| (b <<< 32)) >>> 32 = b := by
   ext i hi
   by_cases h32 : 32 + i < 64
@@ -182,7 +183,7 @@ public theorem eg_list_getElem_congr {α : Type _} {l : List α} {i j : Nat}
   subst hij; rfl
 
 public theorem eg_p0_gt4_of_ne {u : BitVec 32} (h0 : u ≠ 0#32) (h1 : u ≠ 1#32)
-    (h2 : u ≠ 2#32) (h3 : u ≠ 3#32) (h4 : u ≠ 4#32) : 4 < u.toNat := by bv_omega
+    (h2 : u ≠ 2#32) (h3 : u ≠ 3#32) (h4 : u ≠ 4#32) : 4 < u.toNat := by bv_alg
 
 @[expose] public noncomputable def egHtEmptyCnt (scr : List (BitVec 32)) (ht_off ht_sz : Nat) :
     Nat :=
@@ -307,19 +308,19 @@ public theorem eg_ht_slot_lt {ht_sz hv : BitVec 64} {p : Nat}
 @[expose] public noncomputable def egCas2 (a b : BitVec 32) : BitVec 32 × BitVec 32 :=
   if b < a then (b, a) else (a, b)
 
-public theorem eg_cas2_perm (a b : BitVec 32) :
+private theorem eg_cas2_perm (a b : BitVec 32) :
     [(egCas2 a b).1, (egCas2 a b).2].Perm [a, b] := by
   unfold egCas2; split
   · exact List.Perm.swap a b []
   · exact List.Perm.refl _
 
-public theorem eg_cas2_max_right {a b : BitVec 32} (hb : b = 0xFFFFFFFF#32) :
+private theorem eg_cas2_max_right {a b : BitVec 32} (hb : b = 0xFFFFFFFF#32) :
     (egCas2 a b).2 = 0xFFFFFFFF#32 := by
   subst hb; unfold egCas2
-  have hnl : ¬ (0xFFFFFFFF#32 : BitVec 32) < a := by bv_omega
+  have hnl : ¬ (0xFFFFFFFF#32 : BitVec 32) < a := by bv_alg
   simp [hnl]
 
-public theorem eg_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
+private theorem eg_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
     (hb : b = 0xFFFFFFFF#32) : egCas2 a b = (0xFFFFFFFF#32, 0xFFFFFFFF#32) := by
   subst ha; subst hb; unfold egCas2; simp
 
@@ -336,7 +337,7 @@ public theorem eg_cas2_max_both {a b : BitVec 32} (ha : a = 0xFFFFFFFF#32)
   let (i1, i2) := egCas2 h1 g2
   (g0, i1, i2, h3, e4)
 
-public theorem eg_cas9_perm_max (x0 x1 x2 x3 x4 : BitVec 32) :
+private theorem eg_cas9_perm_max (x0 x1 x2 x3 x4 : BitVec 32) :
     let r := egCas9 x0 x1 x2 x3 x4
     [r.1, r.2.1, r.2.2.1, r.2.2.2.1, r.2.2.2.2].Perm [x0, x1, x2, x3, x4] ∧
     (x3 = 0xFFFFFFFF#32 → x4 = 0xFFFFFFFF#32 →
@@ -523,7 +524,7 @@ public theorem eg_pass0_c5_step_upd {cv : Nat} {usz lk c0 c1 c2 c3 c4 : BitVec 3
       · exact h0 3 (by decide)
       · exact hlk,
       fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
-  · intro hgt _ hle; have : (usz + 1#32).toNat = usz.toNat + 1 := by bv_omega
+  · intro hgt _ hle; have : (usz + 1#32).toNat = usz.toNat + 1 := by bv_alg
     omega
 
 /-! ## 3. Small-Footprint Extract-Gates State & Arena Collection Helpers -/
@@ -544,7 +545,7 @@ public structure EgInv (F0 : CNF Nat) (F_cur : List (List Nat))
   lvl0 : h.cur_level = 0#64
   dense_nz : h.dense_mode ≠ 0#64
 
-public theorem egInv_with_ws1 {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem egInv_with_ws1 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (inv : EgInv F0 F_cur h vs)
     {ws1' : List (BitVec 32)} (hws1 : ws1'.length = 2 * h.max_vars.toNat) :
     EgInv F0 F_cur h (vs.set .work_stk1 ws1') :=
@@ -891,7 +892,7 @@ public theorem eg_rr_push_ok {ar : List (BitVec 32)} {alen : Nat} {rr : List (Bi
   · rw [hidx_w, List.getElem?_set_self hwn_rr, Option.getD_some, hp_tr]; exact hp_ref
   · rw [List.getElem?_set_ne (Ne.symm hidx_w)]; exact hrr_p idx (by omega)
 
-public theorem eg_clht_frame_scr {h : FullHdr} {vs : ArrVals} {scr' : List (BitVec 32)}
+private theorem eg_clht_frame_scr {h : FullHdr} {vs : ArrVals} {scr' : List (BitVec 32)}
     {ht_off ht_sz : Nat} (hht : CongClHtInv h vs ht_off ht_sz)
     (hscr : ∀ idx, ht_off ≤ idx → scr'[idx]? = vs.scratch_buf[idx]?) :
     CongClHtInv h (vs.set .scratch_buf scr') ht_off ht_sz := by
@@ -944,7 +945,7 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
   simp only [sub, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   ac_rfl
 
-@[expose] public def egPass0Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
+private def egPass0Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (ar_init : List (BitVec 32)) (g_start g_cap ht_sz ht_lim rsz : BitVec 64)
     (R : Mem 64 → Prop) (ht_cnt p0 : BitVec 64) (mp : Mem 64) : Prop :=
   p0.toNat ≤ h.arena_len.toNat ∧
@@ -959,7 +960,7 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
     CongGateSeqOk 64 F_cur h.cur_vars.toNat vs0.scratch_buf g_start.toNat 0 ∧
     (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vs0 ⋆ R) mp
 
-@[expose] public def egPass0Inv' (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
+private def egPass0Inv' (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs1 : ArrVals) (g_start g_cap ht_sz ht_lim rsz : BitVec 64)
     (R : Mem 64 → Prop) (ht_cnt p0 : BitVec 64) (mp : Mem 64) : Prop :=
   p0.toNat ≤ h.arena_len.toNat ∧
@@ -993,7 +994,7 @@ public theorem eg_mem_eq_scan (h : FullHdr) (vs : ArrVals) :
     CongGateSeqOk 64 F_cur h.cur_vars.toNat vp.scratch_buf gl.toNat 0 ∧
     (Eq ((h.set_res_sz rsz).At hp) ⋆ ArrSet h congExtractGatesArrs vp ⋆ R) mp
 
-@[expose] public def egPass2Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
+private def egPass2Inv (hp : BitVec 64) (F0 : CNF Nat) (F_cur : List (List Nat))
     (h : FullHdr) (vs1 vp1 : ArrVals) (g_start g_cap wn : BitVec 64)
     (R : Mem 64 → Prop) (gl wi rsz : BitVec 64) (mp : Mem 64) : Prop :=
   ∃ vp : ArrVals,
@@ -1101,7 +1102,7 @@ public theorem eg_call_countBins {Γ : Env}
     · exact Nat.le_trans (hwt.layout.bounds l hl) inv.bounds.wlen_le
   have hm_cb : (Eq (h.At hp) ⋆ ArrSet h congCountBinsArrs vs ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congCountBinsArrs)) vs ⋆ R)) m := by
-    rw [eg_carve_countBins] at hm; exact sep_cast hm (by ac_rfl)
+    rw [eg_carve_countBins] at hm; fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hCountBins
   refine ⟨h, vs, _, hwb, arrLensOk_mono congCountBinsArrs_sub_extractGates inv.arr_lens,
     hwt_bd, hm_cb, ?_⟩
@@ -1119,7 +1120,7 @@ public theorem eg_call_countBins {Γ : Env}
           | exact absurd (by decide : ArrayFieldTag.work_stk1 ∈ congCountBinsArrs) hf
           | rfl
     rw [eg_carve_countBins, ← hcb_eq, ← hrest]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   exact hcont ws1' m' hws1' (egInv_with_ws1 inv hws1') hm_pack
 
 public theorem eg_call_arenaNext {Γ : Env}
@@ -1143,7 +1144,7 @@ public theorem eg_call_arenaNext {Γ : Env}
   have hm_ar : (Eq (h_cur.At hp) ⋆ array (t := i32) h_cur.arena vs.arena ⋆
       (ArrSet h (congExtractGatesArrs.filter (· ∉ [.arena])) vs ⋆ R)) m := by
     rw [eg_carve_arena] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hNext
   exact ⟨h_cur, vs.arena, _, hok, hm_ar, by cases h; exact hcont⟩
 
@@ -1190,7 +1191,7 @@ public theorem eg_call_extractAnd {Γ : Env}
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractAndArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractAnd] at hm
     rw [ArrSet.congr_hdr hcfg]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtAnd
   refine ⟨maxA, F_cur, h_cur, h.arena_len.toNat, vs.arena, vs, _,
     hmaxA, hwb, hcb, hlen_ea, inv.watches, inv.marks_clr, husz3, husz_maxA, husz_cv,
@@ -1200,7 +1201,7 @@ public theorem eg_call_extractAnd {Γ : Env}
   let vs_sub := ((((vs.set .tmp_lits tmp').set .lit_mark lm').set .min_clr mclr').set
     .wsort wsort').set .scratch_buf scr'
   let vs' := cgOverlay congExtractAndArrs vs_sub vs
-  have hhrs : h_cur.set_res_sz rsz' = h.set_res_sz rsz' := by cases h; rfl
+  have hhrs : h_cur.set_res_sz rsz' = h.set_res_sz rsz' := rfl
   change ArrLensOk (h.set_res_sz rsz') congExtractAndArrs vs_sub at hlen'
   change CongLitMarksClear (h.set_res_sz rsz').max_vars.toNat lm' at hmk'
   change (Eq ((h.set_res_sz rsz').At hp) ⋆ ArrSet (h.set_res_sz rsz') congExtractAndArrs
@@ -1229,7 +1230,7 @@ public theorem eg_call_extractAnd {Γ : Env}
     change vs' .scratch_buf = scr'; rw [heq_sub .scratch_buf (by decide)]; rfl
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
     eg_arrLensOk_congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)
-      (cgOverlay_arrLensOk (by cases h; rfl) hlen' inv.arr_lens)
+      (cgOverlay_arrLensOk rfl hlen' inv.arr_lens)
   have inv' : EgInv F0 F_cur h vs' :=
     { bounds := inv.bounds
       caps := inv.caps
@@ -1254,7 +1255,7 @@ public theorem eg_call_extractAnd {Γ : Env}
       rw [ArrSet.congr_hdr (by cases h; rfl : (h.set_res_sz rsz').CfgEq h)]
       exact ArrSet.congr_vals fun a ha => (cgOverlay_mem ha).symm
     rw [eg_carve_extractAnd, ← hcarve_sub, ← hrest]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   exact hcont ret rsz' vs' m' inv' har' hva' hwv' hws' hws1' hws2' hrr' hlo hhi
     (fun idx hidx => by rw [hscr']; exact hpre idx hidx)
     (fun idx hidx => by rw [hscr']; exact hpost idx hidx)
@@ -1305,7 +1306,7 @@ public theorem eg_call_tryXorIte {Γ : Env}
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congHasClauseKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_hasClauseK] at hm
     rw [ArrSet.congr_hdr hcfg]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hTryXorIte
   dsimp only [congTryXorIteSpec]
   rw [eg_pack32_lo, eg_pack32_hi, eg_pack64_lo (by omega), eg_pack64_hi (by omega) (by omega)]
@@ -1324,8 +1325,8 @@ public theorem eg_call_tryXorIte {Γ : Env}
       | (change scr'.length = _; exact hscrl')
       | exact hlen_hk _ hx
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    eg_arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
-      (cgOverlay_arrLensOk (by cases h; rfl) hlen_sub inv.arr_lens)
+    eg_arrLensOk_congr_hdr rfl
+      (cgOverlay_arrLensOk rfl hlen_sub inv.arr_lens)
   have har' : vs'.arena = vs.arena := by
     change vs' .arena = vs .arena; rw [heq_sub .arena (by decide)]; rfl
   have hva' : vs'.values = vs.values := by
@@ -1370,10 +1371,10 @@ public theorem eg_call_tryXorIte {Γ : Env}
         exact (cgOverlay_not_mem hf).symm
     have hcarve_sub : ArrSet h_cur congHasClauseKArrs vs_sub =
         ArrSet h congHasClauseKArrs vs' := by
-      rw [ArrSet.congr_hdr (by cases h; rfl : h_cur.CfgEq h)]
+      rw [ArrSet.congr_hdr rfl]
       exact ArrSet.congr_vals fun x hx => (cgOverlay_mem hx).symm
     rw [eg_carve_hasClauseK, ← hcarve_sub, ← hrest]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   exact hcont ret vs' m' inv' har' hva' hwv' hws' hws1' hws2' hrr' htr' hlo hhi
     (fun idx hidx => by rw [hscr']; exact hpre idx hidx)
     (fun idx hidx => by rw [hscr']; exact hpost idx hidx)
@@ -1423,7 +1424,7 @@ public theorem eg_call_extractXorK {Γ : Env}
       (ArrSet h (congExtractGatesArrs.filter (· ∉ congExtractXorKArrs)) vs ⋆ R)) m := by
     rw [eg_carve_extractXorK] at hm
     rw [ArrSet.congr_hdr hcfg]
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hExtractXorK
   dsimp only [congExtractXorKSpec]
   rw [eg_pack32_lo, eg_pack32_hi]
@@ -1442,8 +1443,8 @@ public theorem eg_call_extractXorK {Γ : Env}
       | (change scr'.length = _; exact hscrl')
       | exact hlen_xk _ hx
   have hlen_full : ArrLensOk h congExtractGatesArrs vs' :=
-    eg_arrLensOk_congr_hdr (by cases h; rfl : h_cur.CfgEq h)
-      (cgOverlay_arrLensOk (by cases h; rfl) hlen_sub inv.arr_lens)
+    eg_arrLensOk_congr_hdr rfl
+      (cgOverlay_arrLensOk rfl hlen_sub inv.arr_lens)
   have har' : vs'.arena = vs.arena := by
     change vs' .arena = vs .arena; rw [heq_sub .arena (by decide)]; rfl
   have hva' : vs'.values = vs.values := by
@@ -1488,10 +1489,10 @@ public theorem eg_call_extractXorK {Γ : Env}
         exact (cgOverlay_not_mem hf).symm
     have hcarve_sub : ArrSet h_cur congExtractXorKArrs vs_sub =
         ArrSet h congExtractXorKArrs vs' := by
-      rw [ArrSet.congr_hdr (by cases h; rfl : h_cur.CfgEq h)]
+      rw [ArrSet.congr_hdr rfl]
       exact ArrSet.congr_vals fun x hx => (cgOverlay_mem hx).symm
     rw [eg_carve_extractXorK, ← hcarve_sub, ← hrest]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   exact hcont ret vs' m' inv' har' hva' hwv' hws' hws1' hws2' hrr' hlo hhi
     (fun idx hidx => by rw [hscr']; exact hpre idx hidx)
     (fun idx hidx => by rw [hscr']; exact hpost idx hidx)

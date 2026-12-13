@@ -41,12 +41,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex hiding
   bv32_lshr1_toNat bv32_zext64_toNat bv64_shl1_toNat bv64_shl1_add1_toNat
   bv32_add1_toNat bv32_sub1_toNat bv32_shl1_toNat
 
-private theorem bb_round_nat_idx4 {n : Nat} (hn : 4 * n < 2 ^ 64) :
-    n * (4 % 2 ^ 64) % 2 ^ 64 / 4 = n := by
-  change n * 4 % 2 ^ 64 / 4 = n
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hn]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
-
 private theorem bb_int8_eq_zero_of_not_pos_neg {v : BitVec 8}
     (h1 : (0#32).slt (BitVec.signExtend 32 v) = false)
     (h2 : (BitVec.signExtend 32 v).slt 0#32 = false) : v = 0#8 := by
@@ -1423,7 +1417,7 @@ public theorem kissat_backbone_round_wp_framed (Γ : Env) (F : BackboneExtraFram
                       have hpr_eq : vs_cur.work_stk1[(ci * 4#64).toNat / 4]?.getD 0#32 = probe := by
                         simp only [probe, List.getElem?_eq_getElem hci_wlen, Option.getD_some]
                       have hci_mul' : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = ci.toNat :=
-                        bb_round_nat_idx4 (by pruned_omega)
+                        Common.idx_mul4_div4 (by pruned_omega)
                       have hci_lt' : ci.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 <
                           vs_cur.work_stk1.length := by
                         rw [hci_mul']; pruned_omega

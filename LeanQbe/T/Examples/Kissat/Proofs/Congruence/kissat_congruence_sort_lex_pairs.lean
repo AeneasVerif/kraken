@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_sift_pairs
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_sort_lex_pairs`
@@ -118,7 +119,7 @@ public theorem kissat_congruence_sort_lex_pairs_wp (Γ : Env)
           fstep
           · ftactic =>
               have hpi_lt : pi.toNat < np.toNat := by assumption
-              have hpi1 : (pi + 1#64).toNat = pi.toNat + 1 := by bv_omega
+              have hpi1 : (pi + 1#64).toNat = pi.toNat + 1 := by bv_alg
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -154,7 +155,7 @@ public theorem kissat_congruence_sort_lex_pairs_wp (Γ : Env)
                 fsteps_nogrp
                 · ftactic => exact hQ ap_ mp hlen_p hpp hsuf_p hmp
                 · ftactic =>
-                    have hnp_gt1 : 1 < np.toNat := by bv_omega
+                    have hnp_gt1 : 1 < np.toNat := by bv_alg
                     refine wp_loop_inv (ts := [i64])
                       (fun (st, ()) ms => ∃ as_ : List (BitVec 32),
                         st.toNat ≤ np.toNat / 2 ∧ as_.length = a0.length ∧
@@ -176,13 +177,13 @@ public theorem kissat_congruence_sort_lex_pairs_wp (Γ : Env)
                           refine wp_call_of_spec _ _ ?_
                           dsimp only [vals, Arg.val]
                           apply hSift
-                          refine ⟨P, as_, R, by bv_omega, by omega, by omega, hps, hms,
+                          refine ⟨P, as_, R, by bv_alg, by omega, by omega, hps, hms,
                             fun as1 m1 hlen1 hp1 hsuf1 hm1 => by
                               sym =>
                                 fsteps
-                                · ftactic => bv_omega
+                                · ftactic => bv_alg
                                 · ftactic =>
-                                    exact ⟨as1, by bv_omega, hlen1.trans hlen_s, hp1,
+                                    exact ⟨as1, by bv_alg, hlen1.trans hlen_s, hp1,
                                       fun idx hidx => (hsuf1 idx hidx).trans (hsuf_s idx hidx),
                                       hm1⟩⟩
                       · ftactic =>
@@ -203,7 +204,7 @@ public theorem kissat_congruence_sort_lex_pairs_wp (Γ : Env)
                             fsteps_nogrp
                             · ftactic =>
                                 have he_gt1 : 1 < en.toNat := by assumption
-                                have he1_n : (en - 1#64).toNat = en.toNat - 1 := by bv_omega
+                                have he1_n : (en - 1#64).toNat = en.toNat - 1 := by bv_alg
                                 have h2n_ae : 2 * np.toNat ≤ ae.length := by rw [hlen_e]; omega
                                 obtain ⟨hlen_sw, hp_sw, hsuf_sw⟩ :=
                                   sort_lex_swap4_ok he_gt1 hen he1_n h2n_ae hpe hsuf_e
@@ -215,20 +216,20 @@ public theorem kissat_congruence_sort_lex_pairs_wp (Γ : Env)
                                 refine wp_call_of_spec _ _ ?_
                                 dsimp only [vals, Arg.val]
                                 apply hSift
-                                exact ⟨P, _, R, by bv_omega,
-                                  by rw [hlen_sw, hlen_e]; bv_omega,
+                                exact ⟨P, _, R, by bv_alg,
+                                  by rw [hlen_sw, hlen_e]; bv_alg,
                                   by rw [hlen_sw, hlen_e]; exact halen,
-                                  fun k hk => hp_sw k (by bv_omega), hm_sw,
+                                  fun k hk => hp_sw k (by bv_alg), hm_sw,
                                   fun ae2 m2 hlen2 hp2 hsuf2 hm2 => by
                                     sym =>
                                       fsteps
-                                      · ftactic => bv_omega
+                                      · ftactic => bv_alg
                                       · ftactic =>
-                                          exact ⟨ae2, by bv_omega, by bv_omega,
+                                          exact ⟨ae2, by bv_alg, by bv_alg,
                                             hlen2.trans (hlen_sw.trans hlen_e),
                                             congPairsOk_of_prefix hp2 hp_sw hsuf2,
                                             fun idx hidx =>
-                                              (hsuf2 idx (by bv_omega)).trans (hsuf_sw idx hidx),
+                                              (hsuf2 idx (by bv_alg)).trans (hsuf_sw idx hidx),
                                             hm2⟩⟩
                             · ftactic =>
                                 exact hQ ae me hlen_e hpe hsuf_e hme

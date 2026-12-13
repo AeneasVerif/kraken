@@ -36,9 +36,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Limits
 open LeanQbe.T.Examples.Kissat.Spec.Decide
 open LeanQbe.T.Examples.Kissat.Spec.Restart
 
-private theorem u32_setWidth64_toNat (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  grind
-
 private theorem mul8_div8_lt {x : BitVec 64} {n m : Nat}
     (hx : ¬ n ≤ x.toNat) (hn : n ≤ m) (hm : m < 2 ^ 30) :
     (x * 8#64).toNat / 8 < m := by

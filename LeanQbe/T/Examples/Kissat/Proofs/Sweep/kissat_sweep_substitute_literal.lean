@@ -421,7 +421,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
       rcases hdef with ⟨hc1, _⟩ | ⟨_, _, hne, _, _, hne1, _⟩
       · rw [hc1] at h2; cases h2
       · exact ⟨hne, hne1⟩),
-    sep_cast hm (by ac_rfl), ?_⟩
+    sep_cast hm (by fperm), ?_⟩
   intro ok wlen' wusable' wvec' wstk' wsort' m'
   dsimp only; intro hpost hm'
   let h' := (h.set_wlen wlen').set_wusable wusable'
@@ -473,7 +473,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
       ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
     rw [ArrSet.congr_hdr (h' := h) rfl]; arr_congr
   refine hk ok h' vs' m' st' rfl rfl ?_
-  rw [hcarve', hrest_eq]; exact sep_cast hm' (by ac_rfl)
+  rw [hcarve', hrest_eq]; fperm hm'
 
 private c0_subexpr_slice! elsLitTopSub from kissat_sweep_substitute_literal_body at []
   cut [cont at [to_group, entry, to_jnz 5, jnzF, to_group, body 0, to_group]]

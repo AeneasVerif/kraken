@@ -21,6 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Widened `ArrContract` Definitions for `Kissat.Spec.Limits` (`Proofs.Limits.Contracts`)
@@ -219,7 +220,7 @@ public theorem extGet64C_le : extGet64C.toSpec.Le extGet64Spec := by
   rintro ⟨hp, idx, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, hNoop, _⟩
   dsimp [extGet64C] at hm hNoop
   rw [guArrSet_eq] at hm
-  exact ⟨h, vs.glue_used, R, hgu, sep_cast hm (by ac_rfl), hNoop _ rfl⟩
+  exact ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), hNoop _ rfl⟩
 
 arr_contract_bundle! extGet64C for extGet64Spec
 
@@ -238,11 +239,11 @@ public theorem extSet64C_le : extSet64C.toSpec.Le extSet64Spec := by
   rintro ⟨hp, idx, val, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
   dsimp [extSet64C] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by ac_rfl), ?_⟩
+  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
   intro m' gu' hm'
   refine hPost () h (vs.set .glue_used gu') m' ⟨rfl, rfl, rfl⟩ ?_
   rw [guArrSet_eq]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 arr_contract_bundle! extSet64C for extSet64Spec
 
@@ -258,11 +259,11 @@ public theorem modeStateInitC_le : modeStateInitC.toSpec.Le modeStateInitSpec :=
   rintro ⟨hp, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
   dsimp [modeStateInitC] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by ac_rfl), ?_⟩
+  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
   intro gu' m' hpre hok hm'
   refine hPost () h (vs.set .glue_used gu') m' ⟨rfl, rfl, hpre, hok⟩ ?_
   rw [guArrSet_eq]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 arr_contract_bundle! modeStateInitC for modeStateInitSpec
 
@@ -284,12 +285,12 @@ public theorem swapAveragesC_le : swapAveragesC.toSpec.Le swapAveragesSpec := by
   rintro ⟨hp, old_m, new_m, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, hgu, hm, _, hPost⟩
   dsimp [swapAveragesC] at hm hPost
   rw [guArrSet_eq] at hm
-  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by ac_rfl), ?_⟩
+  refine ⟨h, vs.glue_used, R, hgu, sep_cast hm (by fperm), ?_⟩
   intro fb fe sb se gu' m' st' h' hpre hok hm'
   refine hPost () h' (vs.set .glue_used gu') m'
     ⟨rfl, ⟨fb, fe, sb, se, rfl⟩, hpre, hok⟩ ?_
   rw [guArrSet_eq]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 arr_contract_bundle! swapAveragesC for swapAveragesSpec
 
@@ -317,7 +318,7 @@ public theorem markAddedLiteralC_le : markAddedLiteralC.toSpec.Le markAddedLiter
   rintro ⟨hp, lit, ⟨⟩⟩ m Q X ⟨⟨⟩, h, vs, R, ⟨hcv, hfl, hgu⟩, hm, hNoop, hPost⟩
   dsimp [markAddedLiteralC] at hm hNoop hPost
   rw [markAddedArrSet_eq] at hm
-  refine ⟨h, vs.flags, vs.glue_used, R, hcv, hfl, hgu, sep_cast hm (by ac_rfl), ?_⟩
+  refine ⟨h, vs.flags, vs.glue_used, R, hcv, hfl, hgu, sep_cast hm (by fperm), ?_⟩
   by_cases hle : h.cur_vars.toNat ≤ lit.toNat / 2
   · simp only [hle, ↓reduceIte]
     exact hNoop () hle

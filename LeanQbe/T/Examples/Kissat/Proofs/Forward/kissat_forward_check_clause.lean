@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_forward_check_clause`
@@ -116,11 +117,6 @@ private theorem list_nodup_of_map {α β : Type _} (f : α → β) {l : List α}
   | cons a t ih =>
     rw [List.map_cons, List.nodup_cons] at h
     exact List.nodup_cons.mpr ⟨fun ha => h.1 (List.mem_map.mpr ⟨a, ha, rfl⟩), ih h.2⟩
-
-private theorem bv8_sext32_eq0 {v : BitVec 8} (h : v.signExtend 32 = 0#32) : v = 0#8 := by
-  apply BitVec.eq_of_toInt_eq
-  have hi := congrArg BitVec.toInt h
-  rwa [BitVec.toInt_signExtend_of_le (by decide)] at hi
 
 private theorem cc_xor_pair_other {a b : Nat} {d rem : BitVec 32}
     (ha : a < 2 ^ 32) (hb : b < 2 ^ 32)
@@ -1239,7 +1235,7 @@ private theorem cc_v2_filter_loop_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
                     have hz0 : vals[l_i.toNat]?.getD 0#8 = 0#8 := by
                       have heq : (vals[l_i.toNat]'hli_v).signExtend 32 = 0#32 := by assumption
                       rw [List.getElem?_eq_getElem hli_v, Option.getD_some]
-                      exact bv8_sext32_eq0 heq
+                      exact Common.bv8_sext32_eq0_of_eq0 heq
                     have hzt : (vals[l_i.toNat]?.getD 0#8 == 0#8) = true := by simp [hz0]
                     exact hJ52 (nsz + 1#32, tmp'.set nsz.toNat l_i) _
                       ⟨by simp [htl'], by rw [hnsz1]; omega, by
@@ -1568,13 +1564,13 @@ private theorem cc_non_false_step {ar : List (BitVec 32)} {vals lm : List (BitVe
     simp [hz]
   refine ⟨hun', ?_, ?_, ?_⟩
   · intro hnf1'
-    have hnf0 : nf = 0#32 := by dsimp only [nf'] at hnf1'; bv_omega
+    have hnf0 : nf = 0#32 := by dsimp only [nf'] at hnf1'; bv_alg
     have hlen0 : unass.length = 0 := by rw [hunass_len, hnf0]; rfl
     rw [List.length_eq_zero_iff] at hlen0
     refine ⟨l.toNat, by simp [unass', hlen0], ?_⟩
     simp [unit', hnf0, BitVec.ofNat_toNat]
   · intro hnf2'
-    have hnf1_eq : nf = 1#32 := by dsimp only [nf'] at hnf2'; bv_omega
+    have hnf1_eq : nf = 1#32 := by dsimp only [nf'] at hnf2'; bv_alg
     obtain ⟨u, hu_eq, hunit_u⟩ := hnf1 hnf1_eq
     have hne0 : nf ≠ 0#32 := by rw [hnf1_eq]; decide
     refine ⟨u, l.toNat, by simp [unass', hu_eq], ?_⟩
@@ -1782,7 +1778,7 @@ private theorem cc_non_false_lit_step_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XP
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hz0 : ldv = 0#8 := bv8_sext32_eq0 (by assumption)
+        have hz0 : ldv = 0#8 := Common.bv8_sext32_eq0_of_eq0 (by assumption)
         refine wp_join_state1 (t := i32) (α := BitVec 32) (fun x => x)
           (fun u' mj => u' = (if nf = 0#32 then l_i else unit ^^^ l_i) ∧
             (array (t := i8) lmPtr (lm.set l_i.toNat 1#8) ⋆ R_nf) mj)
@@ -2236,7 +2232,7 @@ private theorem cc_body_slice_wp {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
       wp Γ Q X (brkGroupSub h0.arena h0.lit_mark h0.values h0.flags h0.tmp_lits hdr0 sz0) m0) :
     wp Γ Q X (ccBodySlice hp cref brkGroupSub) m0 := by
   have _ := hac_lt; unfold ccBodySlice
-  sym => fsteps_nogrp; ftactic => exact hBrkGrp (by assumption) (by bv_omega)
+  sym => fsteps_nogrp; ftactic => exact hBrkGrp (by assumption) (by bv_alg)
 
 private theorem cc_post_brk_wp (Γ : Env) (F : FwdExtraFrame) (hF : FwdFrameOk F)
     (hScan : Γ.Has "kissat_forward_scan_literal" (forwardScanLiteralSpecWith F))

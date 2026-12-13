@@ -20,6 +20,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Congruence Gate Re-Evaluation AND-Gate WP (`EvalGateTag0`)
@@ -400,7 +401,7 @@ private theorem ev_pack_scr_tmp {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
           ArrVals.get_set_ne (a := .scratch_buf) (b := a) vs (fun h' => ha (by subst h'; simp)) s]
   rwa [heq] at hm2
 
-public theorem ev_write_pad_scr_wp (Γ : Env)
+private theorem ev_write_pad_scr_wp (Γ : Env)
     {maxA : Nat} {F0 : CNF Nat} {F_cur : List (List Nat)}
     {g_len g_n ctrl_off o b t i q ht_off ht_sz : Nat} {scr0 scr_in : List (BitVec 32)}
     {h0 hi0 : FullHdr} {vs0 vsi : ArrVals} {hp g : BitVec 64} {m0 : Mem 64}
@@ -490,10 +491,10 @@ public theorem ev_write_pad_scr_wp (Γ : Env)
       dsimp only [Blocks.get]
       sym =>
         fsteps_nogrp
-        · ftactic => bv_omega
+        · ftactic => bv_alg
         · ftactic =>
             have hk_lt : k.toNat < ua.toNat := by simpa using hc
-            have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_omega
+            have hk1 : (k + 1).toNat = k.toNat + 1 := by bv_alg
             rename_i m_new _pk hpk_eq _hpk_len hm_new
             rw [hpk_eq] at hm_new
             refine ⟨by rw [hk1]; omega,
@@ -538,10 +539,10 @@ public theorem ev_write_pad_scr_wp (Γ : Env)
                 dsimp only [Blocks.get]
                 sym =>
                   fsteps_nogrp
-                  · ftactic => bv_omega
+                  · ftactic => bv_alg
                   · ftactic =>
                       have hj_lt : j.toNat < p16_0.toNat := by simpa using hc
-                      have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                      have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                       rename_i m_new _pk hpk_eq _hpk_len hm_new
                       rw [hpk_eq] at hm_new
                       refine ⟨by rw [hj1]; omega, by rw [hj1]; omega,
@@ -916,8 +917,8 @@ private theorem ev_tag0_dedup_wp (Γ : Env)
             have h1 := (htail_d si.toNat (Nat.le_refl _) hsi_lt).trans
               (List.getElem?_eq_getElem hsi_ts)
             rw [List.getElem?_eq_getElem hsi_tl] at h1; exact Option.some.inj h1
-          have hsi1 : (si + 1).toNat = si.toNat + 1 := by bv_omega
-          have hua1 : (ua + 1).toNat = ua.toNat + 1 := by bv_omega
+          have hsi1 : (si + 1).toNat = si.toNat + 1 := by bv_alg
+          have hua1 : (ua + 1).toNat = ua.toNat + 1 := by bv_alg
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -1264,8 +1265,8 @@ public theorem ev_tag0_wp (Γ : Env)
             simpa [List.getElem?_eq_getElem hil_rawS] using hrawS_lt il.toNat hil_lt
           have hr_vals' : (rawS[il.toNat]'hil_rawS).toNat < vsi0.values.length := by omega
           have hrv_dom := (hcv ▸ hvs0).domain (rawS[il.toNat]'hil_rawS).toNat hr_lt
-          have hil1 : (il + 1).toNat = il.toNat + 1 := by bv_omega
-          have hna1 : (na + 1).toNat = na.toNat + 1 := by bv_omega
+          have hil1 : (il + 1).toNat = il.toNat + 1 := by bv_alg
+          have hna1 : (na + 1).toNat = na.toNat + 1 := by bv_alg
           have hil1_32 : (il + 1#32).toNat = il.toNat + 1 := hil1
           sym =>
             fsteps_nogrp

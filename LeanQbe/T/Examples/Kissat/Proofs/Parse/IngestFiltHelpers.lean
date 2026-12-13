@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.IngestHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Filter, Clearing & Exit Helpers for `kissat_parse_clause` (`Proofs.Parse.IngestFiltHelpers`)
@@ -19,6 +20,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat
 open LeanQbe.T
@@ -88,16 +91,6 @@ public theorem ingest_mrk_zero_of_done {cnt mx : Nat} {tmp : List (BitVec 32)}
     exact hcl.hcleared k hk
 
 /-! ## 2. Loop-2 (Level-0 False-Literal Filter) Invariants -/
-
-private theorem list_take_succ_set_kept {α : Type} {xs : List α} {n : Nat} {v : α}
-    (hn : n < xs.length) :
-    (xs.set n v).take (n + 1) = xs.take n ++ [v] := by
-  induction xs generalizing n with
-  | nil => simp at hn
-  | cons x xs ih =>
-    cases n with
-    | zero => simp
-    | succ k => simp [List.take_succ_cons, ih (by simp at hn; omega)]
 
 /-- State invariant for Loop 2 filtering false literals from `vs0_tmp[0..cnt)`. -/
 public structure IngestFiltState (h : FullHdr) (vs0_tmp : List (BitVec 32))
@@ -244,7 +237,7 @@ public theorem ingest_filt_step_keep {h : FullHdr} {vs0_tmp : List (BitVec 32)}
       hkept_nd := by
         dsimp only [vs']
         change (((vs.tmp_lits.set kept lit).take (kept + 1)).map fun x => x.toNat / 2).Nodup
-        rw [list_take_succ_set_kept hkept_lt_len, List.map_append, List.map_singleton,
+        rw [Lib.KissatBvKit.list_take_succ_set_eq hkept_lt_len, List.map_append, List.map_singleton,
           List.nodup_append]
         refine ⟨hfs.hkept_nd, List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩, ?_⟩
         intro a ha b hb heq

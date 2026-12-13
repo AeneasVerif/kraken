@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_factor_unwatch_large`
@@ -292,7 +293,7 @@ public theorem kissat_factor_unwatch_large_wp (Γ : Env) :
     · ftactic => exact funw_noop hlen hlay hmem0 hQ
     · ftactic => exact funw_noop hlen hlay hmem0 hQ
     · ftactic =>
-        have hlit : lit.toNat < 2 * h.cur_vars.toNat := by bv_omega
+        have hlit : lit.toNat < 2 * h.cur_vars.toNat := by bv_alg
         have hwv0 : 2 * lit.toNat < vs.watch_vec.length := by omega
         have hwv1 : 2 * lit.toNat + 1 < vs.watch_vec.length := by omega
         have hbd := hlay.bounds lit.toNat hlit

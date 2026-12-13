@@ -28,6 +28,7 @@ Certifies `Src.Congruence.kissat_congruence_eval_equiv` against canonical
 set_option autoImplicit false
 set_option framecalc.check true
 
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std.Sat
@@ -291,24 +292,24 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
       refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
       refine ⟨F_cur, 2 * h0.cur_vars.toNat, vs0.repr,
         Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
-        hrepr0, ha_lt, sep_cast hm0 (by ac_rfl), ?_⟩
+        hrepr0, ha_lt, sep_cast hm0 (by fperm), ?_⟩
       intro ra repr1 m1 hrl1 hrepr1 hra_le hra_lt _ hm1
       have hm1' : (Eq (h0.At hp) ⋆ array (t := i32) h0.repr repr1 ⋆
           ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R) m1 :=
-        sep_cast hm1 (by ac_rfl)
+        sep_cast hm1 (by fperm)
       sym =>
         fsteps_nogrp
         ftactic =>
           refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hFind
           refine ⟨F_cur, 2 * h0.cur_vars.toNat, repr1,
             Eq (h0.At hp) ⋆ ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.repr])) vs0 ⋆ R,
-            hrepr1, hb_lt, sep_cast hm1' (by ac_rfl), ?_⟩
+            hrepr1, hb_lt, sep_cast hm1' (by fperm), ?_⟩
           intro rb repr2 m2 hrl2 hrepr2 hrb_le hrb_lt _ hm2
           have hrl2' : repr2.length = 2 * h0.max_vars.toNat := hrl2.trans (hrl1.trans hrepr_len0)
           let vs2 := vs0.set .repr repr2
           have hst2 := ee_state_set_repr hst0 hrl2' hrepr2
           have hm2_pack : (Eq (h0.At hp) ⋆ ArrSet h0 congEvalEquivArrs vs2 ⋆ R) m2 := by
-            rw [← ee_merge_repr]; exact sep_cast hm2 (by ac_rfl)
+            rw [← ee_merge_repr]; fperm hm2
           have hscr2 : vs2.scratch_buf = vs0.scratch_buf :=
             ArrVals.get_set_ne (b := .scratch_buf) (a := .repr) vs0 (by decide) repr2
           have hctx2 : CongQueueCtx h0 vs2.scratch_buf g_len ctrl_off.toNat ht_off ht_sz := by
@@ -322,7 +323,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
             · subst ml
               have hm2_ef : (Eq (h0.At hp) ⋆ ArrSet h0 congEquivFoldArrs vs2 ⋆
                   (ArrSet h0 (congEvalEquivArrs.filter (· ∉ congEquivFoldArrs)) vs2 ⋆ R)) m2 := by
-                rw [ee_carve_equivFold] at hm2_pack; exact sep_cast hm2_pack (by ac_rfl)
+                rw [ee_carve_equivFold] at hm2_pack; fperm hm2_pack
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -350,7 +351,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
                       ArrSet.congr_hdr hcfg3
                     rw [cgOverlay_arrSet congEquivFoldArrs_sub_evalEquiv
                       congEvalEquivArrs_nodup (by decide), ← hrest]
-                    exact sep_cast hm3 (by ac_rfl)
+                    fperm hm3
                   clear hm3
                   let EePost : Mem 64 → Prop := fun m' =>
                     ∃ vs' : ArrVals,
@@ -419,7 +420,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
                                     (ArrSet h3 (congEvalEquivArrs.filter (· ∉ congEnqVarArrs))
                                       vs3 ⋆ R)) m3 := by
                                   rw [ee_carve_enqVar] at hm3_pack
-                                  exact sep_cast hm3_pack (by ac_rfl)
+                                  fperm hm3_pack
                                 refine wp_call_of_spec _ _ ?_
                                 dsimp only [vals, Arg.val]; apply hEnq
                                 refine ⟨h3, vs3, g_len, ht_off, ht_sz,
@@ -450,7 +451,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
                                   change (Eq (h3.At hp) ⋆ ArrSet h3 congEnqVarArrs vs4 ⋆
                                     (ArrSet h3 (congEvalEquivArrs.filter (· ∉ congEnqVarArrs))
                                       vs3 ⋆ R)) m4 at hm4
-                                  exact sep_cast hm4 (by ac_rfl)
+                                  fperm hm4
                                 have hvs4_scr : vs4.scratch_buf = scr' :=
                                   ArrVals.get_set_self vs3 .scratch_buf scr'
                                 have hzero4' : (ctrl_off.toNat = 0 ∨
@@ -505,7 +506,7 @@ public theorem kissat_congruence_eval_equiv_wp (Γ : Env)
                 · ftactic => exact ⟨rfl, hrb_lt⟩
           · have hm2_val : (Eq (h0.At hp) ⋆ array (t := i8) h0.values vs2.values ⋆
                 (ArrSet h0 (congEvalEquivArrs.filter (· ∉ [.values])) vs2 ⋆ R)) m2 := by
-              rw [ee_carve_values] at hm2_pack; exact sep_cast hm2_pack (by ac_rfl)
+              rw [ee_carve_values] at hm2_pack; fperm hm2_pack
             clear hm2_pack
             have hvals_len : vs2.values.length = 2 * h0.max_vars.toNat :=
               hst2.arr_lens .values (by decide)

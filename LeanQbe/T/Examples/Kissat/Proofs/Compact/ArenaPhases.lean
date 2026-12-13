@@ -20,6 +20,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 meta import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc Phase Helpers for `kissat_compact_arena` (`Proofs.Compact.ArenaPhases`)
@@ -37,6 +38,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std Std.Sat Std.ExtHashMap LeanQbe.T
 open LeanQbe.T.FC hiding bv32_shr1_toNat
 open LeanQbe.T.FC.Ext hiding bv64_mul4_div4
@@ -47,20 +50,13 @@ open LeanQbe.T.Examples.Kissat.Spec.Arena LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Compact LeanQbe.T.Examples.Kissat.Src.Compact
 open LeanQbe.T.Examples.Kissat.Proofs.Common
 /-! ## 1. Loop-Header, `ArrVals`, Arithmetic & Polymorphic `sep` Helpers -/
-private theorem bv64_add_toNat {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-private theorem bv32_add1_toNat {a : BitVec 32} (h : a.toNat + 1 < 2 ^ 32) :
-    (a + 1#32).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-private theorem bv32_sw64_toNat (a : BitVec 32) : (a.setWidth 64).toNat = a.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := a.isLt; omega)]
 private theorem bv64_add3_sw_toNat {a : BitVec 64} {b : BitVec 32}
     (h : a.toNat + 3 + b.toNat < 2 ^ 64) :
     (a + 3#64 + b.setWidth 64).toNat = a.toNat + 3 + b.toNat := by
   have h3 : (3#64 : BitVec 64).toNat = 3 := rfl
-  have ha3 : (a + 3#64).toNat = a.toNat + 3 := by rw [bv64_add_toNat (by omega), h3]
-  rw [bv64_add_toNat (by rw [ha3, bv32_sw64_toNat]; exact h), ha3, bv32_sw64_toNat]
+  have ha3 : (a + 3#64).toNat = a.toNat + 3 := by rw [Common.bv64_add_toNat (by omega), h3]
+  rw [Common.bv64_add_toNat (by rw [ha3, Common.bv32_setWidth64_toNat]; exact h), ha3,
+    Common.bv32_setWidth64_toNat]
 private theorem bv64_sw32_eq_ofNat (a : BitVec 64) : a.setWidth 32 = BitVec.ofNat 32 a.toNat := by
   apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
@@ -323,8 +319,6 @@ private theorem wp_jnz_bool {Γ : Env} {Q : Post [i64]} {X : XPost}
   cases b
   · sym => fsteps_nogrp; ftactic => exact hf rfl
   · sym => fstep; ftactic => exact ht rfl
-private theorem sub_lt_sub_of_lt {a b c : Nat} (h1 : b < c) (h2 : c ≤ a) :
-    a - c < a - b := by omega
 private theorem arena_keep_bin_oom_raw_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {hp src dst fred irred redd : BitVec 64} {hO : FullHdr} {R_oom : Mem 64 → Prop}
     {mO : Mem 64} {J1 : Cont [i64, i64, i64, i64, i64, i64]} (hmO : (Eq (hO.At hp) ⋆ R_oom) mO)
@@ -357,7 +351,8 @@ private theorem arena_keep_bin_rsn_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic =>
           have ho_ne : other_old ≠ 0xFFFFFFFF#32 := hc; have hfv_lt := hfv_bound hfn ho_ne
           have hfv_m4 : (forced_v.setWidth 64 * 4#64).toNat / 4 < rsnsL.length := by
-            rw [Common.bv64_mul4_div4 (by rw [bv32_sw64_toNat]; omega), bv32_sw64_toNat]
+            rw [Common.bv64_mul4_div4 (by rw [Common.bv32_setWidth64_toNat]; omega),
+              Common.bv32_setWidth64_toNat]
             omega
         fsteps
         ftactic =>
@@ -759,7 +754,8 @@ private theorem arena_keep_large_rsn_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     · ftactic =>
         have hfn : forced_v ≠ 0xFFFFFFFF#32 := hc; have hfv_lt := hfv_bound hfn
         have hfv_m4 : (forced_v.setWidth 64 * 4#64).toNat / 4 < rsnsL.length := by
-          rw [Common.bv64_mul4_div4 (by rw [bv32_sw64_toNat]; omega), bv32_sw64_toNat]
+          rw [Common.bv64_mul4_div4 (by rw [Common.bv32_setWidth64_toNat]; omega),
+            Common.bv32_setWidth64_toNat]
           omega
       fsteps
       ftactic =>
@@ -861,7 +857,7 @@ private theorem arena_keep_large_bds
       (Nat.le_add_right _ _)) hnsrc1
   exact ⟨hd3_ar, hd_ar, Nat.le_trans (Nat.le_add_right _ _) hd3_ar, hd_cap,
     Nat.lt_trans (Nat.lt_of_le_of_lt hd_cap hcap31) (by decide),
-    sub_lt_sub_of_lt hs_lt_ns hnsrc2, hd_ns, hal31, hrsns_len.symm ▸ hcv_le,
+    Lib.KissatBvKit.nat_sub_lt_sub_of_lt hs_lt_ns hnsrc2, hd_ns, hal31, hrsns_len.symm ▸ hcv_le,
     Nat.lt_of_le_of_lt (Nat.le_trans (Nat.le_add_right _ _)
       (Nat.le_trans (Nat.le_add_right _ _) hd_al)) hal31⟩
 private theorem arena_next_off_unchanged {arW : List (BitVec 32)} {r dst nsz : Nat}
@@ -1204,7 +1200,9 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
   unfold arenaKeepExpr; refine arena_keep_dispatch_raw_wp
     (fun hsk =>
       hLoopL (nsrc, dst, fred, irred, redd, ()) mI
-        (by dsimp only; rw [hnsrc64, hnsrc_to]; exact sub_lt_sub_of_lt hsrc_lt_ns hnsrc2)
+        (by
+          dsimp only; rw [hnsrc64, hnsrc_to]
+          exact Lib.KissatBvKit.nat_sub_lt_sub_of_lt hsrc_lt_ns hnsrc2)
         ⟨by dsimp only; rw [hnsrc64, hnsrc_to]; exact hdst_ns,
          by dsimp only; rw [hnsrc64, hnsrc_to]; exact hnsrc2,
          by dsimp only; rw [hnsrc64, hnsrc_to]; exact hnsrc_mem,
@@ -1275,7 +1273,9 @@ public theorem kissat_compact_arena_keep {Γ : Env} {Q : Post [i64]} {X : XPost}
         (fun wl1 wu1 wvec1 wstk1 ws1_new rsnsB m' ⟨hwl1, hwv1, hws1_l, hws1_n, hbin1'⟩
             hrsnsB_len hrsnsB_eq hm' =>
           hLoopL _ m'
-            (by dsimp only; rw [hnsrc64, hnsrc_to]; exact sub_lt_sub_of_lt hsrc_lt_ns hnsrc2)
+            (by
+              dsimp only; rw [hnsrc64, hnsrc_to]
+              exact Lib.KissatBvKit.nat_sub_lt_sub_of_lt hsrc_lt_ns hnsrc2)
             ⟨by dsimp only; rw [hnsrc64, hnsrc_to]; exact hdst_ns,
              by dsimp only; rw [hnsrc64, hnsrc_to]; exact hnsrc2,
              by dsimp only; rw [hnsrc64, hnsrc_to]; exact hnsrc_mem,
@@ -1698,7 +1698,7 @@ private theorem arena_inner_kept_rsn_raw_wp {Γ : Env} {Q : Post [i64]} {X : XPo
     wp Γ Q X
       (arenaInnerKeptRsnSub rsnsP src hdr forced_v other_old lit ld_7 ld_8 (Js, ())) mI := by
   have hlit_s1_eq : ((lit >>> (1 : Nat)).setWidth 64).toNat = lit.toNat / 2 := by
-    rw [bv32_sw64_toNat, bv32_shr1_toNat]
+    rw [Common.bv32_setWidth64_toNat, bv32_shr1_toNat]
   have hlit_s1_m4 : ((lit >>> (1 : Nat)).setWidth 64 * 4#64).toNat / 4 < rsnsL.length := by
     rw [Common.bv64_mul4_div4 (by have := lit.isLt; omega)]; omega
   have hrs_get : rsnsL[lit.toNat / 2]'hlit_rsns = rsnsL[lit.toNat / 2]?.getD 0xFFFFFFFF#32 := by
@@ -1983,7 +1983,7 @@ private theorem arena_inner_step_bds
   have hd_si : dst + 3 + new_sz.toNat ≤ src + 3 + i.toNat :=
     Nat.add_le_add (Nat.add_le_add_right hd_le 3) hns_le
   have hi1 : (i + 1#32).toNat = i.toNat + 1 :=
-    bv32_add1_toNat (Nat.lt_of_le_of_lt hi_lt old_sz.isLt)
+    Common.bv32_add1_toNat (Nat.lt_of_le_of_lt hi_lt old_sz.isLt)
   have hsrc_le : src ≤ src + 3 + i.toNat :=
     Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _)
   exact ⟨hal31, Nat.lt_of_le_of_lt hsrc_le hsi_al,
@@ -2014,9 +2014,9 @@ private theorem arena_inner_kept_bds
   have hd_si : dst + 3 + new_sz.toNat ≤ src + 3 + i.toNat :=
     Nat.add_le_add (Nat.add_le_add_right hd_le 3) hns_le
   have hi1 : (i + 1#32).toNat = i.toNat + 1 :=
-    bv32_add1_toNat (Nat.lt_of_le_of_lt hi_lt old_sz.isLt)
+    Common.bv32_add1_toNat (Nat.lt_of_le_of_lt hi_lt old_sz.isLt)
   have hns1 : (new_sz + 1#32).toNat = new_sz.toNat + 1 :=
-    bv32_add1_toNat
+    Common.bv32_add1_toNat
       (Nat.lt_of_le_of_lt (Nat.add_le_add_right hns_le 1) (Nat.lt_of_le_of_lt hi_lt old_sz.isLt))
   have hdiv_cv : lit.toNat / 2 < old_cv := Nat.div_lt_of_lt_mul hlit_lt
   have hsrc_le : src ≤ src + 3 + i.toNat :=
@@ -2125,8 +2125,9 @@ private theorem arena_inner_kept_facts {F_cur : List (List Nat)}
               (Nat.mod_lt _ (by decide))
               (by rw [Nat.div_add_mod]; exact hv1) hl1
             refine ⟨fun heq64 => hiff0.mp ?_, fun horig => ?_⟩
-            · have h64 := congrArg BitVec.toNat heq64; rw [bv32_sw64_toNat] at h64; exact h64
-            · apply BitVec.eq_of_toNat_eq; rw [bv32_sw64_toNat]; exact hiff0.mpr horig
+            · have h64 := congrArg BitVec.toNat heq64; rw [Common.bv32_setWidth64_toNat] at h64;
+              exact h64
+            · apply BitVec.eq_of_toNat_eq; rw [Common.bv32_setWidth64_toNat]; exact hiff0.mpr horig
         have hcond_eq :
             ((0#32).slt ((vals[lit.toNat]?.getD 0#8).signExtend 32) = true ∧
               0 < (lvl[lit.toNat / 2]?.getD 0#32).toNat ∧
@@ -2278,7 +2279,9 @@ private theorem arena_inner_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have hent_neg := hfent lit.toNat hlit_lt_cv hl0 hff
       obtain ⟨hjl, hndK, hcovK, hsubK, hri⟩ := hsatI
       refine hLoopI (new_sz, forced_v, other_old, i + 1#32, ()) mI
-        (by dsimp only; rw [hi1_val]; exact sub_lt_sub_of_lt (Nat.lt_succ_self _) hi_lt)
+        (by
+          dsimp only; rw [hi1_val]
+          exact Lib.KissatBvKit.nat_sub_lt_sub_of_lt (Nat.lt_succ_self _) hi_lt)
         ⟨hi1_le, hns_le_i1, arI, harI_len, hpresI, ?_, hmI⟩
       dsimp only; rw [hi1_val, htake_succ]
       refine ⟨hjl, hndK, fun x hx => ?_, fun l hl => ?_,
@@ -2324,7 +2327,9 @@ private theorem arena_inner_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         harI_len hbij hdom_l hd_le hfit_src hol_eq hhdr_eq hol_nd hpreL hpre_r hr_invL
         hi_lt hns_le hlit_lt_cv htake_succ hpresI hsatI hlit_ws1 hnskip hws_ne hbr
       exact hLoopI (new_sz + 1#32, fv', oo', i + 1#32, ()) mJ
-        (by dsimp only; rw [hi1_val]; exact sub_lt_sub_of_lt (Nat.lt_succ_self _) hi_lt)
+        (by
+          dsimp only; rw [hi1_val]
+          exact Lib.KissatBvKit.nat_sub_lt_sub_of_lt (Nat.lt_succ_self _) hi_lt)
         ⟨h1, h2, _, h3, h4, h5, hmJ5⟩)
 private theorem arena_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {Ji : Cont [.bool, i32, i32, i32, i32]} {F_cur : List (List Nat)}

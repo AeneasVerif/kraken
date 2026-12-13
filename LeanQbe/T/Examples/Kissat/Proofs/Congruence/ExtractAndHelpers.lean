@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Helpers for `kissat_congruence_extract_and_clause` (`Proofs.Congruence.ExtractAndHelpers`)
@@ -61,7 +62,7 @@ public theorem ae_wvec_add_toNat {wvec : List (BitVec 32)} {l i0 i1 : Nat}
   subst h0 h1
   simp [watchOff, watchSize, List.getElem?_eq_getElem hlt0, List.getElem?_eq_getElem hlt1]
 
-public theorem ae_litNeg_invol (x : Nat) : litNeg (litNeg x) = x := by
+private theorem ae_litNeg_invol (x : Nat) : litNeg (litNeg x) = x := by
   unfold litNeg; rw [Nat.xor_assoc, show 1 ^^^ 1 = 0 from rfl, Nat.xor_zero]
 
 public theorem ae_not_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
@@ -76,7 +77,7 @@ private theorem ae_list_getElem_congr {α : Type _} {l : List α} {i j : Nat}
     (hij : i = j) (hi : i < l.length) (hj : j < l.length) : l[i] = l[j] := by
   subst hij; rfl
 
-public theorem ae_countP_inc {n i k : Nat} {f g : Nat → Bool}
+private theorem ae_countP_inc {n i k : Nat} {f g : Nat → Bool}
     (hk : k < n) (hki : k ≠ i) (hf : f k = false) (hg : g k = true)
     (hother : ∀ j, j < n → j ≠ k → g j = f j) :
     (List.range n).countP (fun j => decide (j ≠ i) && g j) =
@@ -127,7 +128,7 @@ public theorem ae_countP_le_excl (n i : Nat) (f : Nat → Bool) :
           split <;> omega
         omega
 
-public theorem ae_countP_full {n i : Nat} {f : Nat → Bool}
+private theorem ae_countP_full {n i : Nat} {f : Nat → Bool}
     (hi : i < n) (hcnt : (List.range n).countP (fun j => decide (j ≠ i) && f j) = n - 1) :
     ∀ k, k < n → k ≠ i → f k = true := by
   induction n generalizing i with
@@ -220,7 +221,7 @@ public theorem ae_mword_ok {usz : BitVec 32} (h3 : 3 ≤ usz.toNat)
       ((mword >>> 28).toNat = 0 ∧ 2 ≤ congGateArity mword ∧ congGateArity mword ≤ 64 ∨
        (mword >>> 28).toNat = 3 ∧ 65 ≤ congGateArity mword) := by
   intro rhs mword
-  have h1 : rhs.toNat = usz.toNat - 1 := by dsimp only [rhs]; bv_omega
+  have h1 : rhs.toNat = usz.toNat - 1 := by dsimp only [rhs]; bv_alg
   have hbd : rhs.toNat ≤ 1000000 := by
     have : congAndArityMax = 1000000 := rfl
     omega
@@ -287,7 +288,7 @@ public theorem ae_mword_no_flag {usz : BitVec 32} (h3 : 3 ≤ usz.toNat)
     (mword &&& 0x08000000#32) = 0#32 := by
   intro rhs mword
   rw [show congAndArityMax = 1000000 from rfl] at hmax
-  have h1 : rhs.toNat = usz.toNat - 1 := by dsimp only [rhs]; bv_omega
+  have h1 : rhs.toNat = usz.toNat - 1 := by dsimp only [rhs]; bv_alg
   have hbit : rhs.getLsbD 27 = false := Nat.testBit_lt_two_pow (by omega : rhs.toNat < 2 ^ 27)
   have hk_m : ∀ k < 32, k ≠ 27 → (0x08000000#32 : BitVec 32).getLsbD k = false := by decide
   have hm : mword = rhs ∨ mword = (3#32 <<< 28) ||| rhs := by
@@ -307,13 +308,13 @@ public theorem ae_mword_no_flag {usz : BitVec 32} (h3 : 3 ≤ usz.toNat)
 
 public theorem ae_mword_le (u : BitVec 32) (h : (u - 1#32).toNat ≤ 64) :
     u - 1#32 = if (u - 1#32).ule 64#32 = true then u - 1#32 else 3#32 <<< 28 ||| u - 1#32 := by
-  have hu : (u - 1#32).ule 64#32 = true := by simp [BitVec.ule]; bv_omega
+  have hu : (u - 1#32).ule 64#32 = true := by simp [BitVec.ule]; bv_alg
   rw [hu]; rfl
 
 public theorem ae_mword_gt (u : BitVec 32) (h : ¬ (u - 1#32).toNat ≤ 64) :
     3#32 <<< 28 ||| u - 1#32 =
       if (u - 1#32).ule 64#32 = true then u - 1#32 else 3#32 <<< 28 ||| u - 1#32 := by
-  have hu : (u - 1#32).ule 64#32 = false := by simp [BitVec.ule]; bv_omega
+  have hu : (u - 1#32).ule 64#32 = false := by simp [BitVec.ule]; bv_alg
   rw [hu]; rfl
 
 /-! ## 3. Mark, Candidate, Survivor & Gate-Write Invariants & Lemmas -/
@@ -347,7 +348,7 @@ public abbrev aeSurvOk (ws2 surv : List (BitVec 32)) (usz sn : Nat) : Prop :=
     (k : Nat) : Bool :=
   (lm[litNeg (ws2[k]?.getD 0#32).toNat]?.getD 0#8 &&& 4#8) != 0#8
 
-public theorem ae_andGateDef {F_cur : List (List Nat)} {ws2 : List (BitVec 32)} {usz isel : Nat}
+private theorem ae_andGateDef {F_cur : List (List Nat)} {ws2 : List (BitVec 32)} {usz isel : Nat}
     (hisel : isel < usz)
     (hent : (cnfOfClauses F_cur).EntailsClause
       (cnfClause (List.map (fun j => (ws2[j]?.getD 0#32).toNat) (List.range usz))))
@@ -368,7 +369,7 @@ public theorem ae_andGateDef {F_cur : List (List Nat)} {ws2 : List (BitVec 32)} 
           ae_litNeg_invol _⟩)
   · intro x hx; rcases (hrhs_mem x).mp hx with ⟨k, hk, hki, rfl⟩; exact hm2 k hk hki
 
-public theorem ae_markInv_set {mv : Nat} {ws2 : List (BitVec 32)} {usz idx k : Nat}
+private theorem ae_markInv_set {mv : Nat} {ws2 : List (BitVec 32)} {usz idx k : Nat}
     {lm : List (BitVec 8)} (hinv : aeMarkInv mv ws2 usz lm) (hk_usz : k < usz)
     (hidx : idx = litNeg (ws2[k]?.getD 0#32).toNat) (v : BitVec 8) :
     aeMarkInv mv ws2 usz (lm.set idx v) := by
@@ -512,7 +513,7 @@ private theorem ae_bit5_of_eq1 : ∀ x : BitVec 8, BitVec.setWidth 32 x &&& 5#32
 private theorem ae_bit3_mask : ∀ x : BitVec 8,
     ((x &&& 3#8) &&& 1#8) = (x &&& 1#8) ∧ ((x &&& 3#8) &&& 4#8) = 0#8 := by decide
 
-public theorem ae_scan_step {mv : Nat} {F_cur : List (List Nat)} {ws2 : List (BitVec 32)}
+private theorem ae_scan_step {mv : Nat} {F_cur : List (List Nat)} {ws2 : List (BitVec 32)}
     {usz isel : Nat} (hisel : isel < usz)
     (hnd : ∀ j, j < usz → ∀ j2, j2 < usz → j ≠ j2 →
       (ws2[j]?.getD 0#32).toNat ≠ (ws2[j2]?.getD 0#32).toNat)
@@ -661,7 +662,7 @@ public theorem ae_gateLoop_write_step {scr_cap : Nat} {ws2 : List (BitVec 32)}
       scrk'[g_cur.toNat + 2 + t]? = some (ws2[j]?.getD 0#32 ^^^ 1#32)) := by
   intro wlit scrk'
   have hoi_lt : oi.toNat < usz - 1 := by rw [hoi]; split <;> omega
-  have hoi1 : (oi + 1#32).toNat = oi.toNat + 1 := by bv_omega
+  have hoi1 : (oi + 1#32).toNat = oi.toNat + 1 := by bv_alg
   refine ⟨by rw [hoi1, hoi]; split <;> split <;> omega, by simp [scrk', hscrk],
     fun idx hi => by rw [List.getElem?_set_ne (by omega)]; exact hpk idx hi,
     fun idx hi => by rw [List.getElem?_set_ne (by omega)]; exact hpre_hi idx hi,
@@ -755,7 +756,7 @@ private theorem ae_congGateAt_ext_len {maxA : Nat} {F_cur : List (List Nat)}
   exact ⟨lhs, mword, eff_a, h0, h1, hlhs, Nat.le_trans hbd hle, hst, hcv, ha, heff, hfl, hsent,
     hrhs, hsem⟩
 
-public theorem ae_congGateSeqOk_append_gate {maxA : Nat} {F_cur : List (List Nat)}
+private theorem ae_congGateSeqOk_append_gate {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len g_len' g : Nat} {scr scr' : List (BitVec 32)}
     (hpref : ∀ idx < g_len, scr'[idx]? = scr[idx]?)
     (hseq : CongGateSeqOk maxA F_cur cv scr g_len g)
@@ -853,7 +854,7 @@ public theorem ae_gateLoop_done {maxA scr_cap cv : Nat} {F_cur : List (List Nat)
     refine ae_congGateSeqOk_append_gate hpk hseq2 ?_ (by omega)
     refine CongGateSeqOk.step hat ?_
     rw [hgk1, Option.getD_some, hstride]; exact CongGateSeqOk.done
-  have hg_fin : g_nx.toNat = g_cur.toNat + 2 + (usz.toNat - 1) := by dsimp only [g_nx]; bv_omega
+  have hg_fin : g_nx.toNat = g_cur.toNat + 2 + (usz.toNat - 1) := by dsimp only [g_nx]; bv_alg
   exact ⟨by omega, by omega, hpre_all, hhi_all, hg_fin ▸ hseq_nx⟩
 
 /-! ## 4. Memory Carve/Merge & Loop Invariant Abbreviations (`ArrSet` Native) -/
@@ -861,7 +862,7 @@ public theorem ae_gateLoop_done {maxA scr_cap cv : Nat} {F_cur : List (List Nat)
 @[expose] public def aeSortTags : List ArrayFieldTag := [.tmp_lits, .min_clr]
 @[expose] public def aeEmitTags : List ArrayFieldTag := [.work_stk2, .scratch_buf]
 @[expose] public def aeClrTags : List ArrayFieldTag := [.work_stk2, .lit_mark]
-@[expose] public def aeMutTags : List ArrayFieldTag :=
+private def aeMutTags : List ArrayFieldTag :=
   [.tmp_lits, .lit_mark, .min_clr, .wsort, .scratch_buf]
 
 @[expose] public def ae_mem (h : FullHdr) (vs : ArrVals) (tmp mclr wsort scr : List (BitVec 32))
@@ -1154,7 +1155,7 @@ public theorem ae_scan_step_ok {hp : BitVec 64} {F_cur : List (List Nat)}
     have hle := ae_countP_le_excl usz isel (aeMarkGood (lmw.set other.toNat 3#8) vs.work_stk2)
     rw [← hscan.2.1] at hle; simp [hisel] at hle; omega
   have hsn_mc : sn.toNat < mclr.length := by rw [hmclrl]; omega
-  have hsn1 : (sn + 1#32).toNat = sn.toNat + 1 := by bv_omega
+  have hsn1 : (sn + 1#32).toNat = sn.toNat + 1 := by bv_alg
   refine ⟨hsn_mc, by simp [hlmw], by simp [hmclrl], ⟨hscan.1, ?_, ?_⟩, ?_,
     by rw [hsn1]; exact hscan.2.1, hscan.2.2, hmw'⟩
   · intro k hk
@@ -1228,7 +1229,7 @@ public theorem ae_scank_step_ok {hp : BitVec 64} {F_cur : List (List Nat)}
     have hle := ae_countP_le_excl usz isel (aeSeenGood lmw' vs.work_stk2)
     rw [hinc, ← hcntw] at hle; simp [hisel] at hle; exact hle
   have hsn_ws : seen_n.toNat < wsortw.length := by rw [hwsl]; omega
-  have hsn1 : (seen_n + 1#32).toNat = seen_n.toNat + 1 := by bv_omega
+  have hsn1 : (seen_n + 1#32).toNat = seen_n.toNat + 1 := by bv_alg
   refine ⟨hsn_ws, by simp [hlmw], by simp [hwsl],
     ae_markInv_set hmk hkw_lt hkw_eq new_v, ?_, ?_, ?_, by rw [hsn1, hcntw, hinc], ?_, hmw'⟩
   · intro k hk

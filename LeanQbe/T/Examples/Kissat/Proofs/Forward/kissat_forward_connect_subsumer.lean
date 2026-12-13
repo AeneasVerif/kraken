@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_forward_connect_subsumer`
@@ -25,6 +26,8 @@ set_option framecalc.canonAddr true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Forward
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -41,28 +44,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## Pure Arithmetic, Header & Abstract Frame Helpers -/
 
-private theorem bv32_zext64_eq (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat :=
-  Common.bv32_setWidth64_toNat x
-
-private theorem bv32_add1_eq {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hx
-
 private theorem zext32_add2_toNat (w : BitVec 32) :
     (BitVec.setWidth 64 w + 2#64).toNat = w.toNat + 2 := by
   have hw := w.isLt
-  rw [BitVec.toNat_add, bv32_zext64_eq]
+  rw [BitVec.toNat_add, Common.bv32_setWidth64_toNat]
   change (w.toNat + 2) % 2 ^ 64 = w.toNat + 2
   exact Nat.mod_eq_of_lt (by omega)
-
-private theorem zext32_add3_add_toNat (w k : BitVec 32) :
-    (BitVec.setWidth 64 w + 3#64 + BitVec.setWidth 64 k).toNat = w.toNat + 3 + k.toNat := by
-  have hw := w.isLt; have hk := k.isLt
-  rw [BitVec.toNat_add, BitVec.toNat_add, bv32_zext64_eq, bv32_zext64_eq]
-  have h1 : (w.toNat + (3#64).toNat) % 2 ^ 64 = w.toNat + 3 := by
-    change (w.toNat + 3) % 2 ^ 64 = w.toNat + 3; exact Nat.mod_eq_of_lt (by omega)
-  rw [h1]; exact Nat.mod_eq_of_lt (by omega)
 
 private theorem getElem_congr_idx {α : Type} {xs : List α} {i j : Nat}
     (h : i = j) (hi : i < xs.length) (hj : j < xs.length) :
@@ -81,14 +68,6 @@ private theorem fullHdr_set_oom_comm (h : FullHdr) (oom wl wu : BitVec 64) :
     (((h.set_oom oom).set_wlen wl).set_wusable wu) =
       (((h.set_wlen wl).set_wusable wu).set_oom oom) := by
   cases h; rfl
-
-private theorem connectSubsumer_hdr_garb_false {x : BitVec 32}
-    (h : (x &&& (524288#32 ||| 4194304#32)) = 0#32) : (x &&& 0x00080000#32) = 0#32 := by
-  have hsub : ((524288#32 ||| 4194304#32) &&& 0x00080000#32) = 0x00080000#32 := by decide
-  calc (x &&& 0x00080000#32)
-      = (x &&& ((524288#32 ||| 4194304#32) &&& 0x00080000#32)) := by rw [hsub]
-    _ = ((x &&& (524288#32 ||| 4194304#32)) &&& 0x00080000#32) := by rw [BitVec.and_assoc]
-    _ = 0#32 := by rw [h]; decide
 
 private theorem connectSubsumer_sz_mask {sz : BitVec 32} (hlt : sz.toNat < 2 ^ 31) :
     ((sz &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
@@ -182,7 +161,7 @@ private theorem fcsEntry_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
   have hcr_lt : cref.toNat < ar.length :=
     Nat.lt_trans (Nat.lt_add_of_pos_right (by decide : 0 < 2)) hcr2_lt
   have hz_cr : (BitVec.setWidth 64 cref).toNat < ar.length := by
-    rw [bv32_zext64_eq]; exact hcr_lt
+    rw [Common.bv32_setWidth64_toNat]; exact hcr_lt
   have hz_cr2 : (BitVec.setWidth 64 cref + 2#64).toNat < ar.length := by
     rw [zext32_add2_toNat]; exact hcr2_lt
   have _ := hz_cr; have _ := hz_cr2; have _ := hcr_lt; have _ := hcr2_lt
@@ -217,7 +196,7 @@ private theorem fcsLoadArFl_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     (hkDisp : ∀ fl_v : BitVec 32,
       wp Γ Q X (kDisp (ar[cref.toNat + 3 + iv.toNat]'hli_idx) fl_v) m) :
     wp Γ Q X (fcsLoadArFl cref pAr pFl iv kDisp) m := by
-  have hz3i := zext32_add3_add_toNat cref iv
+  have hz3i := Lib.KissatBvKit.bv32_zext64_add3_add_toNat cref iv
   have hz_ar : (BitVec.setWidth 64 cref + 3#64 + BitVec.setWidth 64 iv).toNat < ar.length :=
     hz3i.symm ▸ hli_idx
   have hcomm : cref.toNat + iv.toNat + 3 = cref.toNat + 3 + iv.toNat :=
@@ -237,7 +216,7 @@ private theorem fcsLoadArFl_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
         have hz_fl :
             (BitVec.setWidth 64 ((ar[cref.toNat + iv.toNat + 3]'hli_idx') >>> (1 : Nat))).toNat <
             fl.length := by
-          rw [bv32_zext64_eq]; exact hv_fl'
+          rw [Common.bv32_setWidth64_toNat]; exact hv_fl'
         have hm_fl := fcs_perm2 hm
         clear hm
         have hdv : (ar[cref.toNat + iv.toNat + 3]'hli_idx').toNat / 2 < fl.length := by
@@ -267,7 +246,7 @@ private theorem fcsDisp_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
       kLoop (bl', bd', iv + 1#32, ()) m) :
     wp Γ Q X (fcsDisp pOcc (kBrk, ()) (kLoop, ()) bl bd iv lit fl_v) m := by
   have hz_occ : (BitVec.setWidth 64 lit).toNat < occ.length := by
-    rw [bv32_zext64_eq]; exact hlit_occ
+    rw [Common.bv32_setWidth64_toNat]; exact hlit_occ
   unfold fcsDisp
   refine wp_join_state_pure (ts := [i32, i32, .bool])
     (α := BitVec 32 × BitVec 32 × Bool)
@@ -313,7 +292,7 @@ private theorem fcsIncOcc_wp {Γ : Env} {Q : Post []} {X : XPost} {m' : Mem 64}
       kEnd () mFin) :
     wp Γ Q X (fcsIncOcc pOcc bl (kEnd, ())) m' := by
   have hz : (BitVec.setWidth 64 bl).toNat < occ.length := by
-    rw [bv32_zext64_eq]; exact hbl_occ
+    rw [Common.bv32_setWidth64_toNat]; exact hbl_occ
   have _ := hz; have _ := hbl_occ
   unfold fcsIncOcc
   sym =>
@@ -383,7 +362,7 @@ private theorem fcsScan_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
       have hlit_occ : (ar[cref.toNat + 3 + iv.toNat]'hli_idx).toNat < occ.length :=
         Nat.lt_of_lt_of_le hlit_cv hcv_occ
       have hiv1 : (iv + 1#32).toNat = iv.toNat + 1 :=
-        bv32_add1_eq (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hiv_lt) sz.isLt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hiv_lt) sz.isLt)
       refine fcsLoadArFl_wp
         (kDisp := fcsDisp pOcc (kBrk, ()) (L, ()) bl bd iv)
         hli_idx hv_fl hm fun fl_v => ?_
@@ -425,7 +404,7 @@ private theorem kissat_forward_connect_subsumer_wp_framed (Γ : Env)
   have hgarb_f : arenaClauseGarb ar cref.toNat = false := by
     unfold arenaClauseGarb arenaHdr
     rw [List.getElem?_eq_getElem hcr_lt, Option.getD_some,
-      connectSubsumer_hdr_garb_false hmask_z]
+      Lib.KissatBvKit.bv32_garb_zero_of_and_480000 hmask_z]
     decide
   have hlive := ha.lits_lt cref.toNat href hgarb_f
   have hcr_sz : cref.toNat + 3 + sz.toNat ≤ ar.length := by omega

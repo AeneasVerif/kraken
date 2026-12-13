@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_move_redundant_pass2
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Helper Invariants & Step Lemmas for `kissat_move_redundant_buffered`
@@ -19,6 +20,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
+
+open LeanQbe.T.Examples.Kissat.Proofs
 
 open Classical
 open LeanQbe.T
@@ -36,12 +39,8 @@ private theorem val_pair_of_div2 {vals : List (BitVec 8)} {lit v : Nat}
   · exact Or.inl hval
   · exact Or.inr hval
 
-private theorem bv32_ofNat_toNat_id {n : Nat} (hlt : n < 2 ^ 32) :
-    (BitVec.ofNat 32 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
-
 private theorem bv32_eq_ofNat_toNat (x : BitVec 32) : x = BitVec.ofNat 32 x.toNat := by
-  apply BitVec.eq_of_toNat_eq; exact (bv32_ofNat_toNat_id x.isLt).symm
+  apply BitVec.eq_of_toNat_eq; exact (Common.bv32_ofNat_toNat x.isLt).symm
 
 @[expose] public def EndBufInv (h : FullHdr) (arPre : List (BitVec 32)) (vals : List (BitVec 8))
     (rsns : List (BitVec 32)) (hp bufPtr : BitVec 64)
@@ -229,7 +228,7 @@ public theorem end_buf_red_step_inv {h : FullHdr}
         exact hbuf'_tail (3 + j) (by omega) (by omega)
       · obtain ⟨v, hv, hv1, hrs, hml⟩ := hbuf'_live hlive_rp
         have hv1_d : buf'[blen + 1]?.getD 0#32 = BitVec.ofNat 32 v := by rw [hv1, Option.getD_some]
-        rw [hv1_d, bv32_ofNat_toNat_id (by omega)]
+        rw [hv1_d, Common.bv32_ofNat_toNat (by omega)]
         exact ⟨hv, hrs, hml⟩
   · dsimp only
     by_cases hcond : MoveLiveRsn arPre vals rsns first_red dst v ∧
@@ -273,9 +272,9 @@ public theorem end_buf_red_step_inv {h : FullHdr}
         rw [hv2_1, Option.getD_some] at hv2
         have hv2_eq : v2 = v := by
           have := congrArg BitVec.toNat hv2
-          rwa [bv32_ofNat_toNat_id (by omega), bv32_ofNat_toNat_id (by omega)] at this
+          rwa [Common.bv32_ofNat_toNat (by omega), Common.bv32_ofNat_toNat (by omega)] at this
         rw [hv2_eq] at hrs_v2
-        rw [hrs_v2, bv32_ofNat_toNat_id (by omega)] at hr0_lt_r
+        rw [hrs_v2, Common.bv32_ofNat_toNat (by omega)] at hr0_lt_r
         omega
     · have hfl_blen : (buf'[blen]?.getD 0#32 &&& 0x00200000#32) ≠ 0#32 := fun hzero =>
         hbuf'_none hzero v hv hlive h_eq_r
@@ -284,7 +283,7 @@ public theorem end_buf_red_step_inv {h : FullHdr}
         rcases hml_v1.2.2.2.2 with ⟨j1, _, hlit1, hval1⟩
         rcases hlive.2.2.2.2 with ⟨j2, _, hlit2, hval2⟩
         have hrs1_n : (rsns[v1]?.getD 0xFFFFFFFF#32).toNat = r := by
-          rw [hrs_v1, bv32_ofNat_toNat_id (by omega)]
+          rw [hrs_v1, Common.bv32_ofNat_toNat (by omega)]
         exact huniq r (by omega) (by omega) v1 v hv1 hv (val_pair_of_div2 hlit1 hval1)
           (val_pair_of_div2 hlit2 hval2) hrs1_n h_eq_r
       subst hv_eq
@@ -302,9 +301,9 @@ public theorem end_buf_red_step_inv {h : FullHdr}
         have hrp2_fit := (refInChain_of_moveRangeChain hmv_buf hrp2_old).2.2.2
         obtain ⟨_, hrs2, _⟩ := hlive2 (by rw [← hbuf'_pre rp2 (by omega)]; exact hfl2)
         have hv2_eq : (bufCurr[rp2 + 1]?.getD 0#32).toNat = v1 := by
-          rw [← hbuf'_pre (rp2 + 1) (by omega), hv2, bv32_ofNat_toNat_id (by omega)]
+          rw [← hbuf'_pre (rp2 + 1) (by omega), hv2, Common.bv32_ofNat_toNat (by omega)]
         rw [hv2_eq] at hrs2
-        rw [hrs2, bv32_ofNat_toNat_id (by omega)] at h_eq_r
+        rw [hrs2, Common.bv32_ofNat_toNat (by omega)] at h_eq_r
         omega
       · exact refInChain_single (by rw [hbuf'_sz]) hrp2_new
 
@@ -448,7 +447,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
           rcases hrsns'_ok with ⟨v1, _, hrs1, _, rfl⟩ | ⟨rfl, _⟩
           · have hne : v1 ≠ v := by
               rintro rfl
-              rw [hrs1, bv32_ofNat_toNat_id (by omega)] at hr0_lt_r
+              rw [hrs1, Common.bv32_ofNat_toNat (by omega)] at hr0_lt_r
               omega
             exact List.getElem?_set_ne hne
           · rfl
@@ -470,7 +469,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
               rcases hml1.2.2.2.2 with ⟨j1, _, hlit1, hval1⟩
               rcases hcond.1.2.2.2.2 with ⟨j2, _, hlit2, hval2⟩
               have hrs1_n : (rsns[v1]?.getD 0xFFFFFFFF#32).toNat = r := by
-                rw [hrs1, bv32_ofNat_toNat_id (by omega)]
+                rw [hrs1, Common.bv32_ofNat_toNat (by omega)]
               exact huniq r (by omega) (by omega) v1 v hv1 hv (val_pair_of_div2 hlit1 hval1)
                 (val_pair_of_div2 hlit2 hval2) hrs1_n h_eq_r
             subst hv_eq
@@ -481,7 +480,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
             rw [ite_eq_right (fun h => hne h.2.1)] at h1
             rw [h1]; grind
         have hr'_nat : (rsns'[v]?.getD 0xFFFFFFFF#32).toNat = mid := by
-          rw [hrs_eq_mid, bv32_ofNat_toNat_id (by omega)]
+          rw [hrs_eq_mid, Common.bv32_ofNat_toNat (by omega)]
         rw [hr'_nat]
         refine ⟨hfr_mid, by omega, by omega,
           refInChain_append_right har'_pre_m
@@ -501,7 +500,7 @@ public theorem end_buf_irred_step_inv {h : FullHdr}
         · have hne : v1 ≠ v := fun hEq => by
             subst hEq
             have hn : (rsns[v1]?.getD 0xFFFFFFFF#32).toNat = r := by
-              rw [hrs1, bv32_ofNat_toNat_id (by omega)]
+              rw [hrs1, Common.bv32_ofNat_toNat (by omega)]
             exact hcond ⟨hml1, by omega, by rw [hn]; exact hirred_r⟩
           exact List.getElem?_set_ne hne
         · rfl
@@ -642,15 +641,15 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
         have hrs_src : rsns[v]?.getD 0xFFFFFFFF#32 = BitVec.ofNat 32 src_c := by
           have h1 := (hlive_rp hrp_fl).2.1
           have hv_eq : (bufCurr[rp + 1]?.getD 0#32).toNat = v := by
-            rw [hrp_v, bv32_ofNat_toNat_id (by omega)]
+            rw [hrp_v, Common.bv32_ofNat_toNat (by omega)]
           rwa [hv_eq] at h1
         have hsc_lt : src_c < dst := by have := (refInChain_bounds hsrc_c).2; omega
         have hr0_eq_src : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src_c := by
-          rw [hrs_src, bv32_ofNat_toNat_id (by omega)]
+          rw [hrs_src, Common.bv32_ofNat_toNat (by omega)]
         have hrp_b := refInChain_bounds hrp
         have hrp_fit := (refInChain_of_moveRangeChain hmv_buf hrp).2.2.2
         have hr'_nat : (rsnsOut[v]?.getD 0xFFFFFFFF#32).toNat = mid + rp := by
-          rw [hr1, Option.getD_some, bv32_ofNat_toNat_id (by omega)]
+          rw [hr1, Option.getD_some, Common.bv32_ofNat_toNat (by omega)]
         have hrc_out : RefInChain arOut mid dst (mid + rp) := by
           rw [← hmid_blen]
           refine end_buf_refInChain_pass2_shift (mid := mid) (lo := 0) (hi := blen) (rw := blen)
@@ -676,11 +675,11 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
           obtain ⟨_, src_c, hsrc_c, hsrc_red, _, _, hlive_rp⟩ := hbuf_blk rp hrp
           have h1 := (hlive_rp hfl).2.1
           have hv_b : (bufCurr[rp + 1]?.getD 0#32).toNat = v := by
-            rw [hv_eq, bv32_ofNat_toNat_id (by omega)]
+            rw [hv_eq, Common.bv32_ofNat_toNat (by omega)]
           rw [hv_b] at h1
           have hsrc_lt : src_c < dst := by have := (refInChain_bounds hsrc_c).2; omega
           have hrs_eq_src : (rsns[v]?.getD 0xFFFFFFFF#32).toNat = src_c := by
-            rw [h1, bv32_ofNat_toNat_id (by omega)]
+            rw [h1, Common.bv32_ofNat_toNat (by omega)]
           rw [hrs_eq_src] at hirred
           exact hsrc_red hirred
         have h1 := hrsn_map v hv; dsimp only at h1
@@ -699,7 +698,7 @@ public theorem end_buf_exit_to_pass2_post {h : FullHdr}
         obtain ⟨_, _, _, _, _, _, hlive_rp⟩ := hbuf_blk rp hrp
         have hml := (hlive_rp hfl).2.2
         have hv_b : (bufCurr[rp + 1]?.getD 0#32).toNat = v := by
-          rw [hv_eq, bv32_ofNat_toNat_id (by omega)]
+          rw [hv_eq, Common.bv32_ofNat_toNat (by omega)]
         rw [hv_b] at hml; exact hlive hml
       have h1 := hrsn_map v hv; dsimp only at h1
       rw [ite_eq_right (fun h => hlive h.1)] at h1

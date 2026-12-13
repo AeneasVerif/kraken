@@ -19,6 +19,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Shared Infrastructure for Shard 1 Leaf Adapters (`Proofs.Full.Adapters1Base`)
@@ -31,6 +33,8 @@ and header-frame helpers used by `Proofs.Full.Adapters1` and `Adapters3Part1`
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Full
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -46,19 +50,16 @@ private theorem toBytes_ui8 (x : UInt8) :
   cases x with | ofBitVec x => revert x; decide
 private theorem at_singleton_eq_cell8 (a : BitVec 64) (x : UInt8) :
     Eq ([x].At (w := 64) a) = cell (t := i8) a x.toBitVec := by unfold cell; rw [toBytes_ui8 x]
-private theorem take_one_eq {α : Type} (xs : List α) (h : 0 < xs.length) :
-    xs.take 1 = [xs[0]'h] := by cases xs with | nil => contradiction | cons _ _ => rfl
-
 private theorem cell8_self_disjoint_false {a : BitVec 64} {b0 b1 : BitVec 8}
     {R : Mem 64 → Prop} {m : Mem 64}
     (h : (cell (t := i8) a b0 ⋆ cell (t := i8) a b1 ⋆ R) m) : False := by
   rw [sep_assoc] at h
   have h01 : b0 = b1 := Option.some.inj ((loadVal_cell (t := i8) (by decide) h).symm.trans
-    (loadVal_cell (t := i8) (by decide) (sep_cast h (by ac_rfl) :
+    (loadVal_cell (t := i8) (by decide) (sep_cast h (by fperm) :
       (cell (t := i8) a b1 ⋆ (cell (t := i8) a b0 ⋆ R)) m)))
   obtain ⟨_, hs⟩ := store_cell (t := i8) (b0 + 1#8) (by decide) h
   have hs' : (cell (t := i8) a b1 ⋆ (cell (t := i8) a (b0 + 1#8) ⋆ R))
-      (storeMem m i8 a (b0 + 1#8)) := sep_cast hs (by ac_rfl)
+      (storeMem m i8 a (b0 + 1#8)) := sep_cast hs (by fperm)
   have heq : b0 + 1#8 = b1 := Option.some.inj
     ((loadVal_cell (t := i8) (by decide) hs).symm.trans (loadVal_cell (t := i8) (by decide) hs'))
   subst h01; have := congrArg BitVec.toNat heq; have hb := b0.isLt
@@ -67,9 +68,9 @@ private theorem cell8_self_disjoint_false {a : BitVec 64} {b0 b1 : BitVec 8}
 private theorem cell64_self_disjoint_false {a v0 v1 : BitVec 64}
     {R : Mem 64 → Prop} {m : Mem 64} (h : (cell64 a v0 ⋆ cell64 a v1 ⋆ R) m) : False := by
   rw [sep_assoc] at h; obtain ⟨_, h0⟩ := store_cell64 0#64 h
-  have h1 : (cell64 a v1 ⋆ (cell64 a 0#64 ⋆ R)) (storeMem m i64 a 0#64) := sep_cast h0 (by ac_rfl)
+  have h1 : (cell64 a v1 ⋆ (cell64 a 0#64 ⋆ R)) (storeMem m i64 a 0#64) := sep_cast h0 (by fperm)
   obtain ⟨_, h2⟩ := store_cell64 1#64 h
-  have h3 : (cell64 a v1 ⋆ (cell64 a 1#64 ⋆ R)) (storeMem m i64 a 1#64) := sep_cast h2 (by ac_rfl)
+  have h3 : (cell64 a v1 ⋆ (cell64 a 1#64 ⋆ R)) (storeMem m i64 a 1#64) := sep_cast h2 (by fperm)
   exact absurd ((Option.some.inj ((loadVal_cell64 h1).symm.trans (loadVal_cell64 h0))).symm.trans
     (Option.some.inj ((loadVal_cell64 h3).symm.trans (loadVal_cell64 h2)))) (by decide)
 
@@ -84,12 +85,13 @@ private theorem cell64_eq_bytes_take_cell8 {a v : BitVec 64} {d : Nat} (hd : d <
     (a + BitVec.ofNat 64 d) (by simp [hdl]; omega)
   rw [List.take_append_drop, List.length_take, Nat.min_eq_left (by omega)] at hsp2
   have h1 : (bs.drop d).take 1 = [bs[d]'(by omega)] := by
-    rw [take_one_eq (bs.drop d) (by simp [hdl]; omega)]; simp [List.getElem_drop]
+    rw [Lib.KissatBvKit.list_take_one_eq (bs.drop d) (by simp [hdl]; omega)]; simp
+      [List.getElem_drop]
   refine ⟨bs[d].toBitVec, Eq ((bs.take d).At a) ⋆
     Eq (((bs.drop d).drop 1).At (a + BitVec.ofNat 64 d + 1#64)), ?_⟩
   funext m; apply propext; have hc : cell64 a v = Eq (bs.At a) := rfl
   rw [hc, hsp1, hsp2, h1, at_singleton_eq_cell8]
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem hdr_at_cell8 {h : FullHdr} {hp : BitVec 64} :
     ∃ (b : BitVec 8) (R0 : Mem 64 → Prop), Eq (h.At hp) = (cell (t := i8) hp b ⋆ R0) := by
@@ -98,14 +100,16 @@ private theorem hdr_at_cell8 {h : FullHdr} {hp : BitVec 64} :
   have hsp := Mem.At_append_sep (bs.take 1) (bs.drop 1) hp (by simp [hlen])
   rw [List.take_append_drop, List.length_take, Nat.min_eq_left hpos] at hsp
   refine ⟨bs[0].toBitVec, Eq ((bs.drop 1).At (hp + 1#64)), ?_⟩
-  change Eq (bs.At hp) = _; rw [hsp, take_one_eq bs hpos, at_singleton_eq_cell8 hp (bs[0]'hpos)]
+  change Eq (bs.At hp) = _; rw [hsp, Lib.KissatBvKit.list_take_one_eq bs hpos, at_singleton_eq_cell8
+    hp
+    (bs[0]'hpos)]
 
 public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
     {xs : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array64 a xs ⋆ R) m) : xs.length < 2 ^ 61 := by
   have hle : xs.length ≤ 2 ^ 61 := by
     by_cases h1 : xs.length ≤ 2 ^ 61; · exact h1
-    exfalso; have h2 : (array64 a xs ⋆ (Eq (h.At hp) ⋆ R)) m := sep_cast hm (by ac_rfl)
+    exfalso; have h2 : (array64 a xs ⋆ (Eq (h.At hp) ⋆ R)) m := sep_cast hm (by fperm)
     rw [array64_focus a xs (i := 0) (by omega)] at h2
     simp only [List.take_zero, array64_nil, emp_sep, Nat.mul_zero, Nat.zero_add,
       BitVec.add_zero] at h2
@@ -116,7 +120,7 @@ public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
       cell64 a ((xs.drop 1)[2 ^ 61 - 1]'hd) ⋆ (Eq (h.At hp) ⋆
         array64 (a + 8) ((xs.drop 1).take (2 ^ 61 - 1)) ⋆
         array64 (a + 8) ((xs.drop 1).drop (2 ^ 61 - 1 + 1)) ⋆ R)) m from
-      sep_cast h2 (by ac_rfl))
+      sep_cast h2 (by fperm))
   rcases Nat.eq_or_lt_of_le hle with heq | hlt
   · exfalso; let off := (hp - a).toNat; let i := off / 8; let d := off % 8
     have hi : i < xs.length := heq ▸ Nat.div_lt_of_lt_mul (hp - a).isLt
@@ -135,7 +139,7 @@ public theorem array64_length_lt_pow61_of_hdr {h : FullHdr} {hp a : BitVec 64}
     exact cell8_self_disjoint_false (show (cell (t := i8) hp b0 ⋆ cell (t := i8) hp b1 ⋆
       (R0 ⋆ R1 ⋆ array64 a (xs.take i) ⋆
         array64 (a + BitVec.ofNat 64 (8 * i) + 8) (xs.drop (i + 1)) ⋆ R)) m from
-      sep_cast h2 (by ac_rfl))
+      sep_cast h2 (by fperm))
   · exact hlt
 
 /-! ## 2. `Reduce` / `Deduce` ↔ `Dense` Pure Invariant Equivalences -/
@@ -378,15 +382,9 @@ private theorem inj_lt_le : ∀ (t m : Nat) (f : Nat → Nat),
           have := hinj x s (by omega) (Nat.lt_succ_self s) hxy; omega
         · simp only [hfx, hfy, ↓reduceIte] at hxy; exact hinj x y (by omega) (by omega) hxy))
 
-private theorem nodup_of_map {α β : Type} (f : α → β) :
-    ∀ {xs : List α}, (xs.map f).Nodup → xs.Nodup
-  | [], _ => List.nodup_nil
-  | _ :: _, hnd => by
-    simp only [List.map_cons, List.nodup_cons] at hnd ⊢
-    exact ⟨fun hx => hnd.1 (List.mem_map_of_mem hx), nodup_of_map f hnd.2⟩
 private theorem nodup_take_of_map_div2 {xs : List (BitVec 32)} {n : Nat}
     (hnd : ((xs.take n).map fun l : BitVec 32 => l.toNat / 2).Nodup) : (xs.take n).Nodup :=
-  nodup_of_map (fun l : BitVec 32 => l.toNat / 2) hnd
+  Lib.KissatBvKit.list_nodup_of_map (fun l : BitVec 32 => l.toNat / 2) hnd
 
 public structure BtPre (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) : Prop where
   trail_lits_lt : ∀ i, i < h.trail_end.toNat → (vs.trail[i]?.getD 0#32).toNat < 2 * h.cur_vars.toNat

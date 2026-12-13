@@ -205,10 +205,6 @@ private theorem bv64_add1_toNat {x : BitVec 64} (hx : x.toNat < 2 ^ 32) :
   change (x.toNat + 1) % 2 ^ 64 = x.toNat + 1
   exact Nat.mod_eq_of_lt (Nat.lt_trans (Nat.succ_lt_succ hx) (by decide : 2 ^ 32 + 1 < 2 ^ 64))
 
-private theorem bv64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1).toNat = x.toNat - 1 :=
-  BitVec.toNat_sub_of_le (BitVec.le_def.mpr hx)
-
 private theorem bv64_shr1_le (x : BitVec 64) : (x >>> 1#64).toNat ≤ x.toNat := by
   change x.toNat >>> 1 ≤ x.toNat
   rw [Nat.shiftRight_eq_div_pow]
@@ -367,7 +363,7 @@ private theorem queue_link_prev_sub_wp (Γ : Env) {wsp i : BitVec 64}
     · ftactic => rfl
     · ftactic =>
         have hi_pos : 0 < i.toNat := Nat.pos_of_ne_zero fun h0 => hc (BitVec.eq_of_toNat_eq h0)
-        have him1 : (i - 1#64).toNat = i.toNat - 1 := bv64_sub1_toNat hi_pos
+        have him1 : (i - 1#64).toNat = i.toNat - 1 := Common.bv64_sub1_toNat hi_pos
         have him1_ws2 : (i - 1#64).toNat < ws2.length := by
           rw [him1]; exact Nat.lt_trans (Nat.sub_lt hi_pos (by decide)) hi_ws2
         have him1_bd62 : (i - 1#64).toNat < 2 ^ 62 := by
@@ -418,7 +414,7 @@ private theorem queue_post_link_sub_wp (Γ : Env) {hp ncv qlen : BitVec 64}
   have h0_lt : 0 < ws2.length := Nat.lt_of_lt_of_le hqlen_pos hqlen_ws
   have hqm1_lt : qlen.toNat - 1 < ws2.length :=
     Nat.lt_of_lt_of_le (Nat.sub_lt hqlen_pos (by decide)) hqlen_ws
-  have hqm1_eq : (qlen - 1#64).toNat = qlen.toNat - 1 := bv64_sub1_toNat hqlen_pos
+  have hqm1_eq : (qlen - 1#64).toNat = qlen.toNat - 1 := Common.bv64_sub1_toNat hqlen_pos
   have hqm1_bv : (qlen - 1#64).toNat < ws2.length := hqm1_eq.symm ▸ hqm1_lt
   have hqm1_bd62 : (qlen - 1#64).toNat < 2 ^ 62 :=
     lt_pow62_of_lt32 (by rw [hqm1_eq]; exact Nat.sub_lt hqlen_pos (by decide))
@@ -597,7 +593,7 @@ private theorem queue_sort2_sub_wp {Γ : Env}
       · intro J4 hJ4
         have hql_pos : 0 < qlen.toNat := Nat.lt_trans (by decide) hqlen_gt1
         exact hJ4 (qlen - 1#64) m3 ⟨wsH,
-          ⟨by erw [bv64_sub1_toNat hql_pos]; exact Nat.sub_lt hql_pos (by decide),
+          ⟨by erw [Common.bv64_sub1_toNat hql_pos]; exact Nat.sub_lt hql_pos (by decide),
             hwsH_len, hloH⟩, hm3⟩
       · rintro J4 endIdx m4 ⟨wsL, st4, hm4⟩ hstep4
         clear hm3
@@ -647,7 +643,7 @@ private theorem queue_sort2_sub_wp {Γ : Env}
                   · rcases hm' with ⟨ws', hlen', hhi', hlo', hm''⟩
                     have hlo_all' := qsort_lo_of_sift (Nat.le_of_lt st4.hend) hlo_sw hhi' hlo'
                     have hem1_eq : (endIdx - 1#64).toNat = endIdx.toNat - 1 :=
-                      bv64_sub1_toNat he_pos
+                      Common.bv64_sub1_toNat he_pos
                     sym =>
                       fsteps
                       · ftactic => erw [hem1_eq]; exact Nat.sub_lt he_pos (by decide)
@@ -695,7 +691,7 @@ private theorem queue_heapsort_sub_wp {Γ : Env}
       · ftactic =>
           clear hJ2
           have hst_pos : 0 < start.toNat := hc
-          have hstm1_eq : (start - 1#64).toNat = start.toNat - 1 := bv64_sub1_toNat hst_pos
+          have hstm1_eq : (start - 1#64).toNat = start.toNat - 1 := Common.bv64_sub1_toNat hst_pos
           have hstm1_lt : (start - 1#64).toNat < qlen.toNat := by
             rw [hstm1_eq]; exact Nat.lt_of_lt_of_le (Nat.sub_lt hst_pos (by decide)) st3.hst
           sym =>

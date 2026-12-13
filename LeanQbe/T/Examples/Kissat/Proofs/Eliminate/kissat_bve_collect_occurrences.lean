@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_bve_collect_occurrences`
@@ -29,6 +30,8 @@ set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Eliminate
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -85,54 +88,19 @@ private theorem col_sep_rembin_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : 
     (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
     (P0 ⋆ (P4 ⋆ P5) ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12)) m := by
   rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ (P4 ⋆ P5) ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12)) by ac_rfl]
-
-private theorem col_sep_hpush_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P10 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P10 ⋆ P12)) by ac_rfl]
-
-private theorem col_sep_occ_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P0 ⋆ P4 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ P4 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12)) by ac_rfl]
-
-private theorem col_sep_cand_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P0 ⋆ P1 ⋆ P2 ⋆ P10 ⋆ (P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ P1 ⋆ P2 ⋆ P10 ⋆ (P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P12)) by ac_rfl]
-
-private theorem col_sep_tail_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P0 ⋆ P4 ⋆ P5 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P0 ⋆ P4 ⋆ P5 ⋆ P11 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P12)) by ac_rfl]
-
-private theorem col_sep_main_raw {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 : Mem 64 → Prop}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) m ↔
-    (P1 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P10 ⋆ (P0 ⋆ P2 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P12)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12) =
-    (P1 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P10 ⋆ (P0 ⋆ P2 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P11 ⋆ P12)) by ac_rfl]
+    (P0 ⋆ (P4 ⋆ P5) ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12)) by fperm]
 
 private theorem col_sub_lg_raw {A B C D E F : Mem 64 → Prop} {m : Mem 64} :
     (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m ↔ (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F)) by ac_rfl]
+  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (D ⋆ B ⋆ E ⋆ (A ⋆ C ⋆ F)) by fperm]
 
 private theorem col_sub_bin_raw {A B C D E F : Mem 64 → Prop} {m : Mem 64} :
     (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) m ↔ (A ⋆ C ⋆ D ⋆ E ⋆ (B ⋆ F)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (A ⋆ C ⋆ D ⋆ E ⋆ (B ⋆ F)) by ac_rfl]
+  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F) = (A ⋆ C ⋆ D ⋆ E ⋆ (B ⋆ F)) by fperm]
 
 private theorem col_sub_cand_fv_raw {A B C D E : Mem 64 → Prop} {m : Mem 64} :
     (A ⋆ B ⋆ C ⋆ D ⋆ E) m ↔ (C ⋆ B ⋆ (A ⋆ D ⋆ E)) m := by
-  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E) = (C ⋆ B ⋆ (A ⋆ D ⋆ E)) by ac_rfl]
+  rw [show (A ⋆ B ⋆ C ⋆ D ⋆ E) = (C ⋆ B ⋆ (A ⋆ D ⋆ E)) by fperm]
 
 section
 variable {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {R : Mem 64 → Prop} {wu nb : BitVec 64}
@@ -155,7 +123,7 @@ private theorem col_sep_hpush :
      array (t := i32) h.work_stk2 ws2 ⋆
      (array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_hpush_raw
+  unfold ColHeap; fperm
 private theorem col_sep_occ :
     ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
     (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
@@ -165,7 +133,7 @@ private theorem col_sep_occ :
       array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
       array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
       array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_occ_raw
+  unfold ColHeap; fperm
 private theorem col_sep_cand :
     ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
     (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i8) h.values vs.values ⋆
@@ -174,7 +142,7 @@ private theorem col_sep_cand :
       array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
       array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆
       array64 h.sim_sig ss ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_cand_raw
+  unfold ColHeap; fperm
 private theorem col_sep_tail :
     ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
     (Eq ((collectHdr h wu nb).At hp) ⋆ array (t := i32) h.watch_vec wvec ⋆
@@ -183,7 +151,7 @@ private theorem col_sep_tail :
       array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.q_stamp vs.q_stamp ⋆
       array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 ws1 ⋆
       array64 h.sim_sig ss ⋆ array (t := i32) h.scratch_buf scr ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_tail_raw
+  unfold ColHeap; fperm
 private theorem col_sep_main :
     ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
     (array (t := i8) h.values vs.values ⋆ array (t := i32) h.arena vs.arena ⋆
@@ -193,7 +161,7 @@ private theorem col_sep_main :
       array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
       array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
       array (t := i32) h.work_stk2 ws2 ⋆ R)) m := by
-  unfold ColHeap; exact col_sep_main_raw
+  unfold ColHeap; fperm
 private theorem col_sep_lg :
     ColHeap hp h vs R wu nb fl wvec wstk ws1 ws2 ss scr m ↔
     (array (t := i32) h.watch_stk wstk ⋆ array (t := i32) h.arena vs.arena ⋆
@@ -286,17 +254,6 @@ private theorem col_bveFlagsRel_set {vals : List (BitVec 8)} {fl0 fl : List (Bit
       have h0 : fl[i] = (fl0[i]?.getD 0#32) ||| 16#32 := Option.some.inj heq
       rw [h0, BitVec.or_assoc]; rfl
   · rw [List.getElem?_set_ne (Ne.symm hiv)]; exact hrel.2 i hi
-
-private theorem col_i8_eq_zero_of_sext32 {b : BitVec 8} (h : b.signExtend 32 = 0#32) : b = 0#8 := by
-  revert h; revert b; decide
-
-private theorem col_garb_false {x : BitVec 32}
-    (h : (x &&& (524288#32 ||| 4194304#32)) = 0#32) : (x &&& 0x00080000#32) = 0#32 := by
-  have hsub : ((524288#32 ||| 4194304#32) &&& 0x00080000#32) = 0x00080000#32 := by decide
-  calc (x &&& 0x00080000#32)
-      = (x &&& ((524288#32 ||| 4194304#32) &&& 0x00080000#32)) := by rw [hsub]
-    _ = ((x &&& (524288#32 ||| 4194304#32)) &&& 0x00080000#32) := by rw [BitVec.and_assoc]
-    _ = 0#32 := by rw [h]; decide
 
 private theorem col_bveEntryOk_bin {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {lit : Nat} {w0 : BitVec 32}
@@ -929,7 +886,7 @@ private theorem collect_bin_cand_wp {τ : List Ty} {Γ : Env} {Q : Post τ} {X :
         have hval0 : vs.values[2 * uv.toNat]?.getD 0#8 = 0#8 := by
           have h2_lt : 2 * uv.toNat < vs.values.length := by omega
           rw [List.getElem?_eq_getElem h2_lt, Option.getD_some]
-          exact col_i8_eq_zero_of_sext32 (by assumption)
+          exact Common.bv8_sext32_eq0_of_eq0 (by assumption)
         have hfrel3 : BveFlagsRel vs.values vs.flags fl3 := by
           rw [hfl3]; exact col_bveFlagsRel_set hfrel (by omega) hval0
         have hfl3_l : fl3.length = h.max_vars.toNat := by
@@ -1111,7 +1068,7 @@ private theorem collect_bin_sat_wp {τ : List Ty} (Γ : Env)
                               FullHdr.set_num_binary] at hm4
                             have hm4_u : ColHeap hp h vs R wu1 nb1 fl3 wvec1 wstk1 ws1'
                                 ws2_1 ss' scr m4 := by
-                              unfold ColHeap; exact col_sep_hpush_raw.mpr hm4
+                              unfold ColHeap; fperm hm4
                             have hm4_cand := col_sep_cand.mp hm4_u
                             clear hm2 hm3_l hm4 hm4_u
                             sym =>
@@ -1463,7 +1420,7 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hmB_ws : (array (t := i32) h.watch_stk wstkB ⋆
       (Eq ((collectHdr h wuB nbB).At hp) ⋆ array (t := i32) h.watch_vec wvecB ⋆
         array (t := i32) h.work_stk2 ws2B ⋆ R_tl)) mB :=
-    sep_cast hmB (by ac_rfl)
+    sep_cast hmB (by fperm)
   refine collect_tail_t_loop_wp hb hlit hend_n hqB_lo hqB_le hpB_le hwB hmB_ws
     fun _pT qT wsT mT _hpT_eq hqT_eq hwsT hlayT hsliceT hothT hmT_ws => ?_
   clear hmB hmB_ws
@@ -1488,7 +1445,7 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           clear hmT_ws
           have hmZ_u : (Eq ((collectHdr h wuB nbB).At hp) ⋆ array (t := i32) h.watch_vec wvecB ⋆
               (array (t := i32) h.watch_stk wsZ ⋆ array (t := i32) h.work_stk2 ws2B ⋆ R_tl)) mZ :=
-            sep_cast hmZ_ws (by ac_rfl)
+            sep_cast hmZ_ws (by fperm)
           clear hmZ_ws
           sym =>
             fsteps_nogrp
@@ -1527,11 +1484,11 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     array (t := i32) h.work_stk2 ws2B ⋆
                     (array (t := i32) h.watch_vec wvec1 ⋆
                       array (t := i32) h.watch_stk wsZ ⋆ R_tl)) m2 :=
-                  sep_cast hm2 (by ac_rfl)
+                  sep_cast hm2 (by fperm)
                 exact collect_tail_occ_wp
                   (h_cur := collectHdr h (wuB + (endv - qT)) nbB) hcv hlit hws2B hm2_occ
                   fun ws2F mF hws2F hmF_occ =>
-                    hJo ws2F mF ⟨hws2F, by unfold ColTailHeap; exact sep_cast hmF_occ (by ac_rfl)⟩
+                    hJo ws2F mF ⟨hws2F, by unfold ColTailHeap; fperm hmF_occ⟩
       · ftactic =>
           have hqT_eq' : qT.toNat = endv.toNat := congrArg BitVec.toNat (by assumption)
           have hmwT : ModeWatchesInv F_cur h.cur_vars.toNat h.arena_len.toNat
@@ -1542,7 +1499,7 @@ private theorem collect_tail_core_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               simpa only [hqT_eq', hend_n, Nat.add_sub_cancel_left] using hsliceT
             · exact hothT l hl hll
           exact hJf (wuB, wvecB, wsT, ws2B) mT
-            ⟨hwvB, hwsT, hws2B, hmwT, by unfold ColTailHeap; exact sep_cast hmT_ws (by ac_rfl)⟩
+            ⟨hwvB, hwsT, hws2B, hmwT, by unfold ColTailHeap; fperm hmT_ws⟩
 
 private theorem collect_tail_wp (Γ : Env) (Q : Post [i32]) (X : XPost) (hp : BitVec 64)
     (F_cur : List (List Nat)) (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop)
@@ -1955,11 +1912,11 @@ private theorem collect_main_large_core_wp {Γ : Env} {Q : Post [i32]} {X : XPos
                 unfold arenaClauseGarb arenaHdr
                 rw [List.getElem?_eq_getElem hcr_ar, Option.getD_some]
                 have h0 : (vs.arena[cr.toNat] &&& 0x00080000#32) = 0#32 :=
-                  col_garb_false (by
+                  Lib.KissatBvKit.bv32_garb_zero_of_and_480000 (by
                     have hm0' : (vs.arena[wstk[p.toNat + 1].toNat] &&&
-                        (524288#32 ||| 4194304#32)) = 0#32 := by assumption
-                    have heq : vs.arena[wstk[p.toNat + 1].toNat] = vs.arena[cr.toNat] :=
-                      by congr 1; rw [hcr_eq]
+                      (524288#32 ||| 4194304#32)) = 0#32 := by assumption
+                    have heq : vs.arena[wstk[p.toNat + 1].toNat] = vs.arena[cr.toNat] := by
+                      congr 1; rw [hcr_eq]
                     rw [heq] at hm0'; simpa using hm0')
                 rw [h0]; decide
               have hval : BveEntryOk F_cur h.cur_vars.toNat h.arena_len.toNat vs.arena
@@ -2111,7 +2068,7 @@ private theorem collect_main_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
           array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
           array (t := i32) h.work_stk2 ws2 ⋆ R))) mC :=
-    sep_cast (col_sep_main.mp hmC) (by ac_rfl)
+    sep_cast (col_sep_main.mp hmC) (by fperm)
   fsplit_wp (collect_main_iter_slice_wp (by omega) hmC_ws
     (fun _ => hB (p, q, cnt, rem, false, wu, nb, fl, wvec, wstk, ws1, ws2, ss, scr) mC
       ⟨hq_lo, hq_le, hp_le, hflC, hws1C, hws2C, hssC, hfrelC, hwC, hscrC, hmC⟩)
@@ -2195,7 +2152,7 @@ public theorem kissat_bve_collect_occurrences_wp (Γ : Env)
             array64 h.score vs.score ⋆ array (t := i32) h.work_stk1 vs.work_stk1 ⋆
             array64 h.sim_sig vs.sim_sig ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
             R))) m :=
-      sep_cast hm0_tail (by ac_rfl)
+      sep_cast hm0_tail (by fperm)
     clear hm0_tail
     change wp Γ Q X (collectPreLoopSub hp lit (h.scratch_buf + BitVec.ofNat 64 (4 * out_off)) cap
       h.watch_vec h.watch_stk h.arena h.values h.flags h.scratch_buf h.work_stk2 h.cur_vars

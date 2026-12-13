@@ -172,7 +172,7 @@ public theorem cg_modeWatchesInv_of_watchBinExtend {F_cur : List (List Nat)} {h 
   rw [hcv, hal, hdm, har']
   exact modeWatchesInv_of_bin_extend hwt (hcv ▸ hlay') hext
 
-public theorem cg_coreWitnessInv_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem cg_coreWitnessInv_of_denseProp {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (_hw0 : CoreWitnessInv F0 F_cur h vs) (_hfr : DensePropFrame h h' vs vs')
     (hw' : Level0WitnessInv F0 F_cur h' vs') (_hft' : vs'.frame_trail = vs.frame_trail)

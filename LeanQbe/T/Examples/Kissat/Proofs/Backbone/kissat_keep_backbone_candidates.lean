@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_keep_backbone_candidates`
@@ -23,18 +24,14 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
-
-private theorem bb_keep_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     (hcands : ∀ j < cand_n, (ws1[j]?.getD 0#32).toNat / 2 < fl.length)
@@ -52,7 +49,7 @@ private theorem bb_keep_lit_var_lt {ws1 fl : List (BitVec 32)} {cand_n : Nat}
     change ((ws1[i.toNat]?.getD 0#32) >>> (1 : Nat)).toNat = _
     rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
   have hc := hcands i.toNat hi
-  rw [bb_keep_idx4 _ (by rw [hlv]; omega), hlv]
+  rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hlv]; omega), hlv]
   exact hc
 
 /-- FrameCalc WP soundness proof for `kissat_keep_backbone_candidates`. -/
@@ -81,7 +78,7 @@ public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
       · rintro _ ⟨prio, rem, i⟩ m1 ⟨hi_le, hm1⟩ hL1
         rw [Blocks.get_here]
         have hi_idx : i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = i.toNat :=
-          bb_keep_idx4 i (by omega)
+          Lib.KissatBvKit.bv64_raw_mul4_div4 i (by omega)
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -145,7 +142,7 @@ public theorem kissat_keep_backbone_candidates_wp (Γ : Env) :
                   ftactic => exact hL2 (0#64, fl) m1 ⟨rfl, Nat.zero_le _, hm1⟩
               · rintro _ ⟨j, fl'⟩ m2 ⟨hfl'_l, hj_le, hm2⟩ hL2
                 rw [Blocks.get_here]
-                have hj_idx := bb_keep_idx4 j (by omega)
+                have hj_idx := Lib.KissatBvKit.bv64_raw_mul4_div4 j (by omega)
                 sym =>
                   fsteps_nogrp
                   · ftactic =>

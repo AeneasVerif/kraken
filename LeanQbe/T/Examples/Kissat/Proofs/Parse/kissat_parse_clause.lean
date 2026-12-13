@@ -589,13 +589,13 @@ private theorem parse_clause_unit_exit
     rw [htmp_len]; have := hb4.dense.cur_vars_le; omega
   have hm_tmp := parseClauseMem_carve_sub [.tmp_lits]
     (by decide) (by decide) hp h'' vs4 (bytes cnf_ptr cnfBytes ⋆ F hp h'' ⋆ R) m4
-    (sep_cast hm4 (by ac_rfl))
+    (sep_cast hm4 (by fperm))
   rw [Spec.ArrSet.cons, Spec.ArrSet.nil, Spec.arrAtom_eq_array, Std.ExtHashMap.sep_emp] at hm_tmp
   dsimp only [Spec.ArrayFieldTag.ptr, Spec.ArrVals.get] at hm_tmp
   have hm_tmp' : (array (t := i32) h''.tmp_lits vs4.tmp_lits ⋆
       (Eq (h''.At hp) ⋆ ArrSet h'' (List.filter
         (fun x => decide ¬x ∈ [ArrayFieldTag.tmp_lits]) parseClauseArrs) vs4 ⋆
-        (bytes cnf_ptr cnfBytes ⋆ F hp h'' ⋆ R))) m4 := sep_cast hm_tmp (by ac_rfl)
+        (bytes cnf_ptr cnfBytes ⋆ F hp h'' ⋆ R))) m4 := sep_cast hm_tmp (by fperm)
   have hload0 := loadVal_array (t := i32) (i := 0) (by decide) hmax_pos hm_tmp'
   have hzero : h''.tmp_lits + BitVec.ofNat 64 0 * 4#64 =
       h''.tmp_lits + BitVec.ofNat 64 (i32.bytes * 0) := by grind
@@ -616,7 +616,7 @@ private theorem parse_clause_unit_exit
   have hte_lt_max : h''.trail_end.toNat < h''.max_vars.toNat :=
     Nat.lt_of_lt_of_le hte_lt_cv hb4.dense.cur_vars_le
   have hm_call : (ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m4 :=
-    sep_cast hm4 (by ac_rfl)
+    sep_cast hm4 (by fperm)
   have hnot_guard : ¬ (h''.cur_vars.toNat ≤ lit0.toNat / 2 ∨
       h''.max_vars.toNat ≤ h''.trail_end.toNat ∨
       vs4.values[lit0.toNat]?.getD 0#8 ≠ 0#8) :=
@@ -705,7 +705,7 @@ private theorem parse_clause_unit_exit
     hlit0_lt hval0 hadd.2.2.2.2 hfl_len hph_len hqp_len hqn_len hhp_len hps_len
     unass' (h''.unflushed + 1#64) qsi' qss' qf' ql' hl'
   have hm5' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h5 vs5 ⋆ F hp h5 ⋆ R) m5 :=
-    sep_cast hm5 (by ac_rfl)
+    sep_cast hm5 (by fperm)
   refine hPost 1#64 h5 vs5 j m5 hhar.hlits_ge1 hhar.hi0_lt hhar.hj_le hhar.hdrop
     hbh05 hth05 hass_sp.1 hass_sp.2.1 hcv5 hdcur5 htm5 hcov5 hcomm.2.2.1
     (Or.inl rfl) (fun _ => ⟨[lit0.toNat] :: F_cur, ?_⟩)
@@ -829,7 +829,7 @@ private theorem parse_clause_ge2_exit
     rw [← hcv_eq] at hcnt
     omega
   have hm_call : (ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ (bytes cnf_ptr cnfBytes ⋆ R)) m4 :=
-    sep_cast hm4 (by ac_rfl)
+    sep_cast hm4 (by fperm)
   refine wp_call_of_spec _ _ (hNew _ m4 _ _ ?_)
   dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val, newClauseSpecWith]
   rw [hkept_bv]
@@ -885,7 +885,7 @@ private theorem parse_clause_ge2_exit
         vs5.frame_dec (shiftDownCnf (accCnf.add cl)) := by
       rw [hfd5]; exact hcomm.2.1
     have hm5' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h5 vs5 ⋆ F hp h5 ⋆ R) m5 :=
-      sep_cast hm5 (by ac_rfl)
+      sep_cast hm5 (by fperm)
     sym =>
       fsteps
       · ftactic =>
@@ -947,7 +947,7 @@ private theorem parse_clause_ge2_exit
         vs5.frame_dec (shiftDownCnf (accCnf.add cl)) := by
       rw [hfd5]; exact hcomm.2.1
     have hm5' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h5 vs5 ⋆ F hp h5 ⋆ R) m5 :=
-      sep_cast hm5 (by ac_rfl)
+      sep_cast hm5 (by fperm)
     sym =>
       fsteps
       · ftactic =>
@@ -1010,13 +1010,13 @@ private theorem parse_clause_after_filt
     have := hfilt.hcnt_le; grind
   rw [hF hp h0 h' hhar.hcs.pres.cfg hhar.hcs.pres.min_clr_len] at hm3
   refine ingest_loop3_wp (F := F) (strict := strict) (Rest := bytes cnf_ptr cnfBytes ⋆ R)
-    htptr hAct hb1 hfilt.lens hsp3 hkept_le_cv (sep_cast hm3 (by ac_rfl)) ?_
+    htptr hAct hb1 hfilt.lens hsp3 hkept_le_cv (sep_cast hm3 (by fperm)) ?_
   intro h'' vs4 m4 hcfg3 hbh3 hth3 hb4 hlens4 hsp4 htmp4 hvals4 hfd4 htptr4 hcv4 hd4 helen4
     hte4 hgu23_4 hm4
   have hgu23_0 : vs4.glue_used[23]? = vs0.glue_used[23]? :=
     hgu23_4.trans (by rw [hgu3])
   have hm4' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h'' vs4 ⋆ F hp h'' ⋆ R) m4 :=
-    sep_cast hm4 (by ac_rfl)
+    sep_cast hm4 (by fperm)
   by_cases hk0 : kept = 0
   · have hbv0 : (kept_bv == 0#32) = true := by grind
     sym =>
@@ -1096,7 +1096,7 @@ private theorem parse_clause_after_loop0
   rcases hCommon with ⟨hpres, hb1, hlens1, hcnt_le, htmp_div, hm1⟩
   have hm_carve := parseClauseMem_carve_sub [.tmp_lits, .mark]
     (by decide) (by decide) hp h' vs' (bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R) m1
-    (sep_cast hm1 (by ac_rfl))
+    (sep_cast hm1 (by fperm))
   rw [Spec.ArrSet.cons, Spec.ArrSet.cons, Spec.ArrSet.nil,
       Spec.arrAtom_eq_array, Spec.arrAtom_eq_array, Std.ExtHashMap.sep_emp] at hm_carve
   dsimp only [Spec.ArrayFieldTag.ptr, Spec.ArrayFieldTag.elemTy] at hm_carve
@@ -1110,7 +1110,7 @@ private theorem parse_clause_after_loop0
       array (t := i8) markPtr (vs'.get ArrayFieldTag.mark) ⋆ rest1) m1 := by
     dsimp only [rest1]
     rw [htptr', hmptr']
-    exact sep_cast hm_carve (by ac_rfl)
+    fperm hm_carve
   refine ingest_loop1_wp (Rest := rest1)
     htptr' hmptr' hcnt_le hb1.mv_le_max
     (parseHdrBounds_max_vars_lt32 hb1) (hlens1 .tmp_lits (by decide))
@@ -1125,14 +1125,14 @@ private theorem parse_clause_after_loop0
       dsimp only [Spec.ArrayFieldTag.ptr, Spec.ArrayFieldTag.elemTy, Spec.ArrVals.get, vs2]
       dsimp only [Spec.ArrVals.get] at hm2
       rw [← htptr', ← hmptr']
-      exact sep_cast hm2 (by ac_rfl)
+      fperm hm2
     have hm2_merge := parseClauseMem_merge_sub [.tmp_lits, .mark]
       (by decide) (by decide) hp (FullHdr.CfgEq.refl h') (vs := vs') (vs' := vs2)
       (Rest := bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R)
       (by dsimp only [rest1] at hm2_sub; exact hm2_sub)
     have hmerge_eq : mergeArrVals [.tmp_lits, .mark] vs2 vs' = vs2 := rfl
     rw [hmerge_eq] at hm2_merge
-    exact sep_cast hm2_merge (by ac_rfl)
+    fperm hm2_merge
   cases err
   · obtain ⟨j, cl, rest, acc', har, hdcur1, _⟩ := hokBranch rfl
     have hcs := har.hcs
@@ -1171,7 +1171,7 @@ private theorem parse_clause_after_loop0
         grind
       have hcarve2 := parseClauseMem_carve_sub [.tmp_lits, .values]
         (by decide) (by decide) hp h' vs2 (bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R) m2
-        (sep_cast hm2_pcm (by ac_rfl))
+        (sep_cast hm2_pcm (by fperm))
       rw [Spec.ArrSet.cons, Spec.ArrSet.cons, Spec.ArrSet.nil,
           Spec.arrAtom_eq_array, Spec.arrAtom_eq_array, Std.ExtHashMap.sep_emp] at hcarve2
       dsimp only [Spec.ArrayFieldTag.ptr, Spec.ArrayFieldTag.elemTy, Spec.ArrVals.get] at hcarve2
@@ -1182,7 +1182,7 @@ private theorem parse_clause_after_loop0
           array (t := i8) valsPtr vs2.values ⋆ rest2) m2 := by
         dsimp only [rest2, vs2]
         rw [htptr', hvptr']
-        exact sep_cast hcarve2 (by ac_rfl)
+        fperm hcarve2
       sym =>
         fsteps
         · ftactic =>
@@ -1206,13 +1206,13 @@ private theorem parse_clause_after_loop0
                   vs3, vs2]
                 dsimp only [rest2, vs2] at hm3
                 rw [← htptr', ← hvptr']
-                exact sep_cast hm3 (by ac_rfl)
+                fperm hm3
               have hm3_merge := parseClauseMem_merge_sub [.tmp_lits, .values]
                 (by decide) (by decide) hp (FullHdr.CfgEq.refl h') (vs := vs2) (vs' := vs3)
                 (Rest := bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R) hm3_sub
               have hmerge_eq : mergeArrVals [.tmp_lits, .values] vs3 vs2 = vs3 := rfl
               rw [hmerge_eq] at hm3_merge
-              exact sep_cast hm3_merge (by ac_rfl)
+              fperm hm3_merge
             exact parse_clause_sat_exit hF har hdcur1 hcvb0 hent0 hsp2
               hfilt hval1 hi_lt hm3_pcm hPost
           · intro kept tmp' m3 hle_cnt hfilt hm3
@@ -1230,13 +1230,13 @@ private theorem parse_clause_after_loop0
                   vs3, vs2]
                 dsimp only [rest2, vs2] at hm3
                 rw [← htptr', ← hvptr']
-                exact sep_cast hm3 (by ac_rfl)
+                fperm hm3
               have hm3_merge := parseClauseMem_merge_sub [.tmp_lits, .values]
                 (by decide) (by decide) hp (FullHdr.CfgEq.refl h') (vs := vs2) (vs' := vs3)
                 (Rest := bytes cnf_ptr cnfBytes ⋆ F hp h0 ⋆ R) hm3_sub
               have hmerge_eq : mergeArrVals [.tmp_lits, .values] vs3 vs2 = vs3 := rfl
               rw [hmerge_eq] at hm3_merge
-              exact sep_cast hm3_merge (by ac_rfl)
+              fperm hm3_merge
             have hsp3 : ParseSparseInvW (CNF.relabel (tumblePi (decide (h0.d.mv.toNat <
                 h0.extend_cap.toNat)) vs'.frame_dec) (shiftDownCnf accCnf)) F_cur h' vs3 :=
               parseSparseInvW_with_tmp hsp2 tmp'
@@ -1307,7 +1307,7 @@ private theorem kissat_parse_clause_wp_aux
     · ftactic => {
         have hm' : (bytes cnf_ptr cnfBytes ⋆ ParseClauseMem hp h0 vs0 ⋆ (F hp h0 ⋆ R)) m := by
           unfold ParseClauseMem
-          exact sep_cast hm (by ac_rfl)
+          fperm hm
         refine ingest_loop0_wp rfl rfl rfl rfl rfl hcend hcfit hi0_le hdcur0
           (ingest_cs_init hb0 hlens0 hcv0 hcl0 htm0 hcov0 hsp0) hcvb0 hent0 hNextLit hm' ?_
         intro cnt' taut' err h' vs' m1 herrBranch hokBranch
@@ -1320,10 +1320,10 @@ private theorem kissat_parse_clause_wp_aux
               (hp := hp) (cnf_ptr := cnf_ptr) (R := R) rfl rfl rfl hcvb0 hent0
               (fun h => by
                 obtain ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hgu1, hm1⟩ := herrBranch h
-                exact ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hgu1, sep_cast hm1 (by ac_rfl)⟩)
+                exact ⟨hp1, hb1, hl1, hcl1, htd1, hn1, hgu1, sep_cast hm1 (by fperm)⟩)
               (fun h => by
                 obtain ⟨j, cl, rest, acc', har, hd1, hm1⟩ := hokBranch h
-                exact ⟨j, cl, rest, acc', har, hd1, sep_cast hm1 (by ac_rfl)⟩)
+                exact ⟨j, cl, rest, acc', har, hd1, sep_cast hm1 (by fperm)⟩)
               (by
                 cases hpc_0 : parseClause h0.d.mv.toNat (List.drop i0 cnfBytes) with
                 | none =>

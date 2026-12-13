@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Step Proofs for `kissat_congruence_extract_and_clause` (`Proofs.Congruence.ExtractAndSteps`)
@@ -192,7 +193,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
   have hws2_l : vs.work_stk2.length = 2 * h.max_vars.toNat := hlen .work_stk2 (by decide)
   have husz_u31 : usz.toNat < 2 ^ 31 := by have : congAndArityMax = 1000000 := rfl; omega
   have hg_lt_scr : g_cur.toNat < scr2.length := by omega
-  have hg1_n : (g_cur + 1#64).toNat = g_cur.toNat + 1 := by bv_omega
+  have hg1_n : (g_cur + 1#64).toNat = g_cur.toNat + 1 := by bv_alg
   have hg1_lt_scr : (g_cur + 1#64).toNat < scr2.length := by rw [hg1_n]; omega
   let rhs := usz - 1#32
   let mword := if rhs.ule 64#32 then rhs else (3#32 <<< 28) ||| rhs
@@ -225,7 +226,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
             let scrm1 := scrm.set (g_cur + 1#64).toNat mword
             have hpk_eq : pk = scrm1 := by
               rw [pk_h, show (((g_cur + 1#64) * 4#64).toNat / 4) = (g_cur + 1#64).toNat from by
-                bv_omega]
+                bv_alg]
             rw [hpk_eq] at hm_pk
             have hscrm1_len : scrm1.length = h.scratch_cap.toNat := by simp [scrm1, hm_pre.1]
             have hscrm1_pre : ∀ idx, idx < g_cur.toNat → scrm1[idx]? = scr2[idx]? :=
@@ -262,7 +263,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                 · ftactic =>
                     have hk5_lt : k5.toNat < usz.toNat := by assumption
                     have hk5_ws2 : k5.toNat < vs.work_stk2.length := by omega
-                    have hk51_n : (k5 + 1#32).toNat = k5.toNat + 1 := by bv_omega
+                    have hk51_n : (k5 + 1#32).toNat = k5.toNat + 1 := by bv_alg
                     refine wp_join_group (ts := [i32]) (fun (oi', ()) mk' =>
                       aeGateWriteInv h vs usz.toNat isel g_cur g_cap lhs mword scr2 tmp lmw mclr
                         wsort hp R oi' (k5 + 1#32) mk') ?_ ?_
@@ -270,7 +271,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                       rw [Blocks.get_here]
                       sym =>
                         fsteps_nogrp
-                        · ftactic => bv_omega
+                        · ftactic => bv_alg
                         · ftactic => exact hnext
                     · intro Jo hJo
                       sym =>
@@ -292,7 +293,7 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
                             have hpk_eq : pk = scrk' := by
                               rw [pk_h,
                                 show (((g_cur + 2#64 + BitVec.setWidth 64 oi) * 4#64).toNat / 4) =
-                                  g_cur.toNat + 2 + oi.toNat from by bv_omega]
+                                  g_cur.toNat + 2 + oi.toNat from by bv_alg]
                             rw [hpk_eq] at hm_pk
                             have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmp mclr wsort scrk' lmw ⋆ R)
                                 m_pk := by
@@ -342,18 +343,18 @@ public theorem ae_emit_gate_wp {Γ : Env} {maxA : Nat} {hp : BitVec 64} {F_cur :
           fsteps_nogrp
           · ftactic =>
               rename_i m_m pk pk_h _ hm_m
-              have hle : (usz - 1#32).toNat ≤ 64 := by bv_omega
+              have hle : (usz - 1#32).toNat ≤ 64 := by bv_alg
               have hpk_eq : pk = scrm := by
-                rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_omega]
+                rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_alg]
               rw [hpk_eq] at hm_m
               have hmm' : (Eq (h.At hp) ⋆ ae_emit_mem h vs tmp lmw mclr wsort scrm ⋆ R) m_m := by
                 unfold ae_emit_mem; simpa only [sep_assoc] using hm_m
               exact ⟨ae_mword_le usz hle, hmm'⟩
           · ftactic =>
               rename_i m_m pk pk_h _ hm_m
-              have hgt : ¬ (usz - 1#32).toNat ≤ 64 := by bv_omega
+              have hgt : ¬ (usz - 1#32).toNat ≤ 64 := by bv_alg
               have hpk_eq : pk = scrm := by
-                rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_omega]
+                rw [pk_h, show ((g_cur * 4#64).toNat / 4) = g_cur.toNat from by bv_alg]
               rw [hpk_eq] at hm_m
               have hmm' : (Eq (h.At hp) ⋆ ae_emit_mem h vs tmp lmw mclr wsort scrm ⋆ R) m_m := by
                 unfold ae_emit_mem; simpa only [sep_assoc] using hm_m
@@ -454,8 +455,8 @@ private theorem ae_shell_inner_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs 
             rw [ae_carve_sort]; unfold ae_sort_mem; simpa only [sep_assoc] using hm6
           exact ⟨hsj_lt, tmpj, mclrj, htj, hmcj, hcaj, hm6'⟩
       · ftactic =>
-          have hsj_ge : gap'.toNat ≤ sj.toNat := by bv_omega
-          have hpj_n : (sj - gap').toNat = sj.toNat - gap'.toNat := by bv_omega
+          have hsj_ge : gap'.toNat ≤ sj.toNat := by bv_alg
+          have hpj_n : (sj - gap').toNat = sj.toNat - gap'.toNat := by bv_alg
           have hpj_mj : (sj - gap').toNat < mclrj.length := by rw [hpj_n]; omega
           have hpj_tj : (sj - gap').toNat < tmpj.length := by rw [hpj_n]; omega
           let pd := mclrj[(sj - gap').toNat]'hpj_mj
@@ -531,18 +532,18 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
       · intro Jg hJg
         sym =>
           fsteps
-          ftactic => exact ⟨by bv_omega, rfl⟩
+          ftactic => exact ⟨by bv_alg, rfl⟩
       · rintro Jg ⟨gap, ⟨⟩⟩ mg ⟨hgp1, hgp_le, rfl⟩ ihg
         rw [Blocks.get_here]
         sym =>
           fsteps_nogrp
           · ftactic =>
               have hlt : gap.toNat < ncand.toNat / 3 := by rw [← hnc_3]; assumption
-              have hg31 : (3 * gap + 1).toNat = 3 * gap.toNat + 1 := by bv_omega
+              have hg31 : (3 * gap + 1).toNat = 3 * gap.toNat + 1 := by bv_alg
               rw [hg31, hnc_3]; omega
           · ftactic =>
               have hlt : gap.toNat < ncand.toNat / 3 := by rw [← hnc_3]; assumption
-              have hg31 : (3 * gap + 1).toNat = 3 * gap.toNat + 1 := by bv_omega
+              have hg31 : (3 * gap + 1).toNat = 3 * gap.toNat + 1 := by bv_alg
               exact ⟨by rw [hg31]; omega, by rw [hg31]; omega, rfl⟩
           · ftactic =>
               refine wp_loop_inv (ts := [i32])
@@ -558,7 +559,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                 sym =>
                   fsteps_nogrp
                   · ftactic =>
-                      have hgp_pos : 0 < gap'.toNat := by bv_omega
+                      have hgp_pos : 0 < gap'.toNat := by bv_alg
                       refine wp_loop_inv (ts := [i32])
                         (fun (si, _) m => gap'.toNat ≤ si.toNat ∧ si.toNat ≤ ncand.toNat ∧
                           aeShellInv hp h vs usz.toNat ncand.toNat lm1 R m)
@@ -587,7 +588,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                 obtain ⟨i, hi, heq⟩ := hcai si.toNat hsi_lt
                                 refine ⟨i, hi, Option.some.inj ?_⟩
                                 rw [← heq, List.getElem?_eq_getElem hsi_ti]
-                              have hsi1 : (si + 1#32).toNat = si.toNat + 1 := by bv_omega
+                              have hsi1 : (si + 1#32).toNat = si.toNat + 1 := by bv_alg
                               refine wp_join_group (ts := [i32]) (fun (sj, _) mj =>
                                   sj.toNat < ncand.toNat ∧
                                   aeShellInv hp h vs usz.toNat ncand.toNat lm1 R mj) ?_ ?_
@@ -601,7 +602,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
-                                      have hsi1' : (si + 1).toNat = si.toNat + 1 := by bv_omega
+                                      have hsi1' : (si + 1).toNat = si.toNat + 1 := by bv_alg
                                       rw [hsi1']; omega
                                   · ftactic =>
                                       rename_i _ pk1_h _ _ m_pk _ pk2_h _ hm_pk
@@ -611,7 +612,7 @@ public theorem ae_shell_sort_wp {Γ : Env} {hp : BitVec 64} {h : FullHdr} {vs : 
                                           vs.scratch_buf lm1 ⋆ R) m_pk := by
                                         rw [ae_carve_sort]; unfold ae_sort_mem
                                         simpa only [sep_assoc] using hm_pk
-                                      have hsi1' : (si + 1).toNat = si.toNat + 1 := by bv_omega
+                                      have hsi1' : (si + 1).toNat = si.toNat + 1 := by bv_alg
                                       exact ⟨by rw [hsi1']; omega, by rw [hsi1']; omega,
                                         tmps'.set sj.toNat vc, mclrs'.set sj.toNat vd,
                                         by simp [hts'], by simp [hmcs'],
@@ -814,7 +815,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
           have hw_wstk : w_idx.toNat < vs.watch_stk.length := by omega
           have hw0_eq : vs.watch_stk[w_idx.toNat]'hw_wstk = w0 :=
             Option.some.inj (by rw [← List.getElem?_eq_getElem]; exact hw0_some)
-          have hidx_4 : (w_idx * 4#64).toNat / 4 = w_idx.toNat := by bv_omega
+          have hidx_4 : (w_idx * 4#64).toNat / 4 = w_idx.toNat := by bv_alg
           have hidx_4' : w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = w_idx.toNat := by omega
           have hw_wstk4 : w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.watch_stk.length := by
             omega
@@ -840,7 +841,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                   have hbin : (w0 &&& 0x80000000#32) ≠ 0#32 := by
                     rw [← hw0_4]; intro h0; exact absurd h0 (by assumption)
                   rcases hw0_cases with ⟨_, hent_bin, hslice_nx⟩ | ⟨hzero, _⟩
-                  · have hwi1 : (w_idx + 1#64).toNat = w_idx.toNat + 1 := by bv_omega
+                  · have hwi1 : (w_idx + 1#64).toNat = w_idx.toNat + 1 := by bv_alg
                     have hst := ae_watch_step Nat.zero_lt_one hwi1 (by omega) hslice_nx
                     refine wp_join_group (ts := [i32]) (fun (mc_nx, ()) mm => ∃ lmv mclrv,
                         aeScanInv hp F_cur h vs usz.toNat isel not_lhs tmpi mclrv wsorti scri R
@@ -889,7 +890,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                                   (by rw [hidx_4]; exact hw_wstk) &&& 2147483647#32 = other := by
                               dsimp only [other, ot_load]
                               rw [aeListGetElemCongr (show (w_idx * 4#64).toNat / 4 =
-                                  w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 by bv_omega)
+                                  w_idx.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 by bv_alg)
                                 (by rw [hidx_4]; exact hw_wstk) hw_wstk4]
                             have hm_pk' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi
                                 (mclrw.set mcnt.toNat other) wsorti scri (lmw.set other.toNat 3#8) ⋆
@@ -926,7 +927,7 @@ public theorem ae_ciz_scan_wp {Γ : Env} {hp : BitVec 64} {F_cur : List (List Na
                     rw [← hw0_4]; exact by assumption
                   rcases hw0_cases with ⟨hne0, _⟩ | ⟨_, hrem2, _, _, _, hslice_nx⟩
                   · exact absurd hnb hne0
-                  · have hw2 : (w_idx + 1#64 + 1#64).toNat = w_idx.toNat + 2 := by bv_omega
+                  · have hw2 : (w_idx + 1#64 + 1#64).toNat = w_idx.toNat + 2 := by bv_alg
                     have hst := ae_watch_step (by decide) hw2 (by omega) hslice_nx
                     have hmw' : (Eq (h.At hp) ⋆ ae_mem h vs tmpi mclrw wsorti scri lmw ⋆ R) mw := by
                       rw [ae_mem_eq_scan]; unfold ae_scan_mem

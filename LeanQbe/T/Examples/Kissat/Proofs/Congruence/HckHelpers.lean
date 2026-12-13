@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 public import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Clause Hash-Table & Watch-Scan Helpers (`Proofs.Congruence.HckHelpers`)
@@ -58,12 +59,12 @@ public abbrev HckHtMem (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) : Mem 
 
 fc_unfold HckHtMem
 
-public abbrev HckClMem (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
+private abbrev HckClMem (h : FullHdr) (vs : ArrVals) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆ R
 
 fc_unfold HckClMem
 
-public abbrev HckWsMem (h : FullHdr) (vs : ArrVals) (lm : List (BitVec 8))
+private abbrev HckWsMem (h : FullHdr) (vs : ArrVals) (lm : List (BitVec 8))
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.lit_mark lm ⋆
     array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
@@ -295,7 +296,7 @@ public noncomputable abbrev hckCmp32 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i32) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   .let_ ⟨.cmp op i32 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
-public noncomputable abbrev hckCmp64 {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev hckCmp64 {V : Ty → Type} {L : List Ty → Type}
     (op : CmpOp) (x y : Arg V i64) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   .let_ ⟨.cmp op i64 .bool rfl, (x, (y, ()))⟩ fun (z, ()) => k z
 
@@ -314,7 +315,7 @@ public noncomputable abbrev hckLd32Off {V : Ty → Type} {L : List Ty → Type}
   hckL1 (.zext 32 64) (.var idx) fun a =>
   hckL2 (.add i64) (.var a) (.imm off) fun b => hckLd32Idx arr b k
 
-public noncomputable abbrev hckLdWvec {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev hckLdWvec {V : Ty → Type} {L : List Ty → Type}
     (wvec : V i64) (sl : V i32) (isLen : Bool)
     (k : V i64 → Expr V L [.bool]) : Expr V L [.bool] :=
   hckL1 (.zext 32 64) (.var sl) fun a =>
@@ -335,7 +336,7 @@ public noncomputable abbrev hckSgn0 {V : Ty → Type} {L : List Ty → Type}
   hckL1 (.sext 8 32) (.var a) fun c =>
   hckCmp32 op (.var b) (.var c) k
 
-public noncomputable abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
     (lm : V i64) (idx : V i32) (k : V .bool → Expr V L [.bool]) : Expr V L [.bool] :=
   hckLd8 lm idx fun x =>
   hckL1 (.trunc 32 8) (.imm (0 : BitVec 32)) fun a =>
@@ -363,7 +364,7 @@ public noncomputable abbrev hckLmNe0 {V : Ty → Type} {L : List Ty → Type}
   hckCasHead sw7 e1 f3 fun sw8 h1 h3 =>
   hckCasHead sw8 h1 g2 fun sw9 i1 i2 => k sw9 g0 i1 i2 h3 e4
 
-public noncomputable abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
     (sw : Arg V i32) (x y : V i32)
     (k : V i32 → V i32 → V i32 → Expr V L [.bool]) : Expr V L [.bool] :=
   .group (sig := [[i32, i32, i32]]) (fun (_J, ()) =>
@@ -371,7 +372,7 @@ public noncomputable abbrev hckCasTail {V : Ty → Type} {L : List Ty → Type}
   hckCmp32 .ugt (.var x) (.var y) fun c => .jnz (.var c)
     (.jump J (.var y, (.var x, (.var x, ())))) (.jump J (.var x, (.var y, (sw, ()))))
 
-public noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
+private noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Type}
     (sw0 : Arg V i32) (x0 x1 x2 x3 x4 : V i32)
     (k : V i32 → V i32 → V i32 → V i32 → V i32 → V i32 → Expr V L [.bool]) :
     Expr V L [.bool] :=
@@ -508,7 +509,7 @@ public noncomputable abbrev hckCasSortTail {V : Ty → Type} {L : List Ty → Ty
     ) (.jump J17 (.var sw_a, (.var slot, ())))) .nil) fun (J18, ()) =>
   .jump J18 (.var sw0, (.var slot0, ()))
 
-@[expose] public noncomputable def hck_watchScanExpr {V : Ty → Type} {L : List Ty → Type}
+private noncomputable def hck_watchScanExpr {V : Ty → Type} {L : List Ty → Type}
     (i : V i32) (res : V .bool) (nlits tmp lm wvec wstk vals : V i64)
     (J3 : L [.bool]) : Expr V L [.bool] :=
   hckLd32 tmp i fun sl =>
@@ -657,10 +658,10 @@ private theorem hck_ht_push_lit_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 �
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hc0 : cn.toNat = 0 := by bv_omega
+        have hc0 : cn.toNat = 0 := by bv_alg
         exact ⟨rfl, by simp [hc0]⟩
     · ftactic =>
-        have hne0 : cn.toNat ≠ 0 := by bv_omega
+        have hne0 : cn.toNat ≠ 0 := by bv_alg
         refine wp_join_group (ts := [i32, i32, i32, i32])
           (fun (c1', c2', c3', c4', ()) mp => mp = mj ∧
             (c1', c2', c3', c4') = match cn.toNat with
@@ -676,10 +677,10 @@ private theorem hck_ht_push_lit_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 �
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hc1 : cn.toNat = 1 := by bv_omega
+              have hc1 : cn.toNat = 1 := by bv_alg
               exact ⟨rfl, by simp [hc1]⟩
           · ftactic =>
-              have hne1 : cn.toNat ≠ 1 := by bv_omega
+              have hne1 : cn.toNat ≠ 1 := by bv_alg
               refine wp_join_group (ts := [i32, i32, i32])
                 (fun (c2', c3', c4', ()) mp => mp = mj ∧
                   (c2', c3', c4') = match cn.toNat with
@@ -694,10 +695,10 @@ private theorem hck_ht_push_lit_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 �
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hc2 : cn.toNat = 2 := by bv_omega
+                    have hc2 : cn.toNat = 2 := by bv_alg
                     exact ⟨rfl, by simp [hc2]⟩
                 · ftactic =>
-                    have hne2 : cn.toNat ≠ 2 := by bv_omega
+                    have hne2 : cn.toNat ≠ 2 := by bv_alg
                     refine wp_join_group (ts := [i32, i32])
                       (fun (c3', c4', ()) mp => mp = mj ∧
                         (c3', c4') = match cn.toNat with
@@ -712,10 +713,10 @@ private theorem hck_ht_push_lit_wp {Γ : Env} {Q : Tup Val [.bool] → Mem 64 �
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
-                          have hc3 : cn.toNat = 3 := by bv_omega
+                          have hc3 : cn.toNat = 3 := by bv_alg
                           exact ⟨rfl, by simp [hc3]⟩
                       · ftactic =>
-                          have hne3 : cn.toNat ≠ 3 := by bv_omega
+                          have hne3 : cn.toNat ≠ 3 := by bv_alg
                           have h4 : cn.toNat = 4 := by omega
                           exact ⟨rfl, by simp [h4]⟩
 
@@ -771,12 +772,12 @@ private theorem hck_ht_match_body_wp {Γ : Env} {F_cur : List (List Nat)}
                     fsteps_nogrp
                     · ftactic =>
                         have he4_fn : 5 ≤ k.toNat → e4 = s4 :=
-                          fun _ => by exfalso; bv_omega
-                        have hg0' : (hckCas9 c0 c1 c2 c3 c4).1 = s0 := hg0.symm.trans (by bv_omega)
+                          fun _ => by exfalso; bv_alg
+                        have hg0' : (hckCas9 c0 c1 c2 c3 c4).1 = s0 := hg0.symm.trans (by bv_alg)
                         have hi1' : (hckCas9 c0 c1 c2 c3 c4).2.1 = s1 :=
-                          hi1.symm.trans (by bv_omega)
+                          hi1.symm.trans (by bv_alg)
                         have hi2' : (hckCas9 c0 c1 c2 c3 c4).2.2.1 = s2 :=
-                          hi2.symm.trans (by bv_omega)
+                          hi2.symm.trans (by bv_alg)
                         exact hRetTrue (hck_match_arena_false_entails har hvf hk3 hk5 hs_mem
                           hcr hng hsz_nat hbd hcov_c hcbd_c hcas_c.1
                           (fun hk3' => hcas_c.2.1 (hc3m hk3').1 (hc3m hk3').2)
@@ -786,12 +787,12 @@ private theorem hck_ht_match_body_wp {Γ : Env} {F_cur : List (List Nat)}
                           (fun hk5' => he4.symm.trans (he4_fn hk5'))
                           hmaxv hcv_le)
                     · ftactic =>
-                        have he4_eq : 5 ≤ k.toNat → e4 = s4 := fun _ => by bv_omega
-                        have hg0' : (hckCas9 c0 c1 c2 c3 c4).1 = s0 := hg0.symm.trans (by bv_omega)
+                        have he4_eq : 5 ≤ k.toNat → e4 = s4 := fun _ => by bv_alg
+                        have hg0' : (hckCas9 c0 c1 c2 c3 c4).1 = s0 := hg0.symm.trans (by bv_alg)
                         have hi1' : (hckCas9 c0 c1 c2 c3 c4).2.1 = s1 :=
-                          hi1.symm.trans (by bv_omega)
+                          hi1.symm.trans (by bv_alg)
                         have hi2' : (hckCas9 c0 c1 c2 c3 c4).2.2.1 = s2 :=
-                          hi2.symm.trans (by bv_omega)
+                          hi2.symm.trans (by bv_alg)
                         exact hRetTrue (hck_match_arena_false_entails har hvf hk3 hk5 hs_mem
                           hcr hng hsz_nat hbd hcov_c hcbd_c hcas_c.1
                           (fun hk3' => hcas_c.2.1 (hc3m hk3').1 (hc3m hk3').2)
@@ -804,8 +805,8 @@ private theorem hck_ht_match_body_wp {Γ : Env} {F_cur : List (List Nat)}
                 (fun J31 hJ31 => by
                   sym =>
                     fsteps_nogrp
-                    · ftactic => exact ⟨rfl, fun _ => by exfalso; bv_omega⟩
-                    · ftactic => exact ⟨rfl, fun _ => by bv_omega⟩
+                    · ftactic => exact ⟨rfl, fun _ => by exfalso; bv_alg⟩
+                    · ftactic => exact ⟨rfl, fun _ => by bv_alg⟩
                     · ftactic => rfl)
           · ftactic => rfl
           · ftactic => rfl
@@ -880,7 +881,7 @@ private theorem hck_ht_collect_lits_wp {Γ : Env} {F_cur : List (List Nat)}
           have hcl_nat_eq : cl.toNat = (vs.arena[cr.toNat + 3 + j.toNat]?.getD 0#32).toNat :=
             congrArg BitVec.toNat hcl_eq
           have hcl_lt : cl.toNat < 2 * h.cur_vars.toNat := hcl_nat_eq ▸ hcl_lt'
-          have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+          have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
           sym =>
             fsteps_nogrp
             · ftactic =>
@@ -913,8 +914,8 @@ private theorem hck_ht_collect_lits_wp {Γ : Env} {F_cur : List (List Nat)}
                   · ftactic =>
                       exact hJ20 c0 c1 c2 c3 c4 cn false j (fun hf => absurd hf (by decide))
                   · ftactic =>
-                      have hcn_lt : cn.toNat < k.toNat := by bv_omega
-                      have hcn1 : (cn + 1#32).toNat = cn.toNat + 1 := by bv_omega
+                      have hcn_lt : cn.toNat < k.toNat := by bv_alg
+                      have hcn1 : (cn + 1#32).toNat = cn.toNat + 1 := by bv_alg
                       refine hck_ht_push_lit_wp (by omega) fun c0' c1' c2' c3' c4' htup => ?_
                       sym =>
                         fsteps_nogrp
@@ -944,7 +945,7 @@ private theorem hck_ht_collect_lits_wp {Γ : Env} {F_cur : List (List Nat)}
                           Option.getD_some] at hdom ⊢
                         have hne0 : ¬ BitVec.signExtend 32
                             (vs.values[cl.toNat]'(hcl_nat_eq ▸ hcl_v)) = 0#32 := by
-                          dsimp only [cl]; bv_omega
+                          dsimp only [cl]; bv_alg
                         exact hck_bv8_ne0_not_sext_sgt0_eqff hdom hnsgt hne0
                       refine ⟨rfl, hcn_le, fun q hq => ?_, hcbd_j, hc3_j, hc4_j⟩
                       by_cases hqj : q = j.toNat
@@ -1003,7 +1004,7 @@ public theorem hck_ht_probe_loop_wp {Γ : Env} {F_cur : List (List Nat)}
     rw [Blocks.get_here]; exact hRet false (fun hf => absurd hf (by decide))
   · rintro Bs Ls rem ⟨sw_a, slot, ⟨⟩⟩ ms hBs hLs ⟨hms, rfl, hslot_lt⟩
     subst ms
-    have hidx_eq : (ht_off + slot).toNat = ht_off.toNat + slot.toNat := by bv_omega
+    have hidx_eq : (ht_off + slot).toNat = ht_off.toNat + slot.toNat := by bv_alg
     have hidx_arr : (ht_off + slot).toNat < vs.scratch_buf.length := by omega
     rw [Blocks.get_here]
     sym =>
@@ -1011,7 +1012,7 @@ public theorem hck_ht_probe_loop_wp {Γ : Env} {F_cur : List (List Nat)}
       · ftactic => rfl
       · ftactic =>
           let cr := vs.scratch_buf[ht_off.toNat + slot.toNat]'(by omega)
-          have hcr_ne : cr ≠ 0xFFFFFFFF#32 := by dsimp only [cr]; bv_omega
+          have hcr_ne : cr ≠ 0xFFFFFFFF#32 := by dsimp only [cr]; bv_alg
           have hslot_ne : slot.toNat ≠ e := fun hse => by
             apply hcr_ne
             have h1 : vs.scratch_buf[ht_off.toNat + slot.toNat]? = some cr :=
@@ -1184,7 +1185,7 @@ private theorem hck_watch_scan_wp {Γ : Env} {F_cur : List (List Nat)}
                 have hp_w : p.toNat < vs.watch_stk.length := by omega
                 have hw0_eq : vs.watch_stk[p.toNat]'hp_w = w0 := by
                   rw [List.getElem?_eq_getElem hp_w] at hw0_get; exact Option.some.inj hw0_get
-                have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_omega
+                have hp1 : (p + 1).toNat = p.toNat + 1 := by bv_alg
                 refine wp_join_group (ts := [.bool, i64])
                   (fun (_, p_nx, ()) mn => mn = mj ∧ p.toNat < p_nx.toNat ∧
                     p_nx.toNat ≤ (off + wsz).toNat ∧

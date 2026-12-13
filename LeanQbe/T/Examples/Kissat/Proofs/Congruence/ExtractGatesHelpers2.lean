@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Init & Pass-0 Step Proofs for `kissat_congruence_extract_gates`
@@ -232,11 +233,11 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by bv_omega
+          have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by bv_alg
           have hli1 : (li + 1 : BitVec 64).toNat = li.toNat + 1 := eg_bv64_add1_lt (by omega)
           rw [hli1]; omega
       · ftactic =>
-          have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by bv_omega
+          have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by bv_alg
           have hli1 : (li + 1 : BitVec 64).toNat = li.toNat + 1 := eg_bv64_add1_lt (by omega)
           rename_i m_pk pk1 pk1_h _ hm_pk
           rw [pk1_h] at hm_pk
@@ -247,7 +248,7 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
           simpa only [sep_assoc, hset_eq] using hm_pk
       · ftactic =>
           clear hml_s
-          have hli_ge : ¬ li.toNat < 2 * h.cur_vars.toNat := by bv_omega
+          have hli_ge : ¬ li.toNat < 2 * h.cur_vars.toNat := by bv_alg
           let vs_tr := vs1.set .tarjan_reach tr'
           have inv_tr : EgInv F0 F_cur h vs_tr := egInv_with_tr inv1 htrl'
           refine wp_join_group (ts := [i64])
@@ -362,7 +363,7 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                                         simpa only [sep_assoc, hset_eq] using hm_pk
                                     · ftactic =>
                                         clear hmh_s
-                                        have hhi_eq : hi.toNat = ht_sz.toNat := by bv_omega
+                                        have hhi_eq : hi.toNat = ht_sz.toNat := by bv_alg
                                         have hfill_all : ∀ idx < ht_sz.toNat,
                                             scr_h[g_cap.toNat + idx]? = some 0xFFFFFFFF#32 :=
                                           fun idx hidx => hfill_h idx (hhi_eq ▸ hidx)
@@ -421,7 +422,7 @@ public theorem eg_init_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (List Nat)}
                     rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hgcap)]
                   exact ⟨rfl, hdf⟩
               · ftactic =>
-                  have hle : h.scratch_cap.toNat ≤ g_cap.toNat := by bv_omega
+                  have hle : h.scratch_cap.toNat ≤ g_cap.toNat := by bv_alg
                   exact ⟨rfl, by change 0 = _; omega⟩
 
 /-! ## 3. Hash-Table Insert, CAS-9 Sort & Pass-0 Step (`eg_pass0_ht_wp`, `eg_pass0_cas9_ht_wp`) -/
@@ -588,7 +589,7 @@ private theorem eg_cas2_wp {Γ : Env} {x y : BitVec 32} {sw : Arg Val i32} {m : 
             have hlt : y < x := by assumption
             exact ⟨rfl, by simp [egCas2, hlt], Or.inr rfl, Or.inl rfl⟩
         · ftactic =>
-            have hnlt : ¬ y < x := by bv_omega
+            have hnlt : ¬ y < x := by bv_alg
             exact ⟨rfl, by simp [egCas2, hnlt], Or.inl rfl, Or.inr rfl⟩
 
 @[expose] public noncomputable def egTrIncExpr {V : Ty → Type} {L : List Ty → Type}
@@ -981,7 +982,7 @@ private theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (
       fsteps_nogrp
       · ftactic =>
           have hkk_lt : kk.toNat < sz_bv.toNat := by assumption
-          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_omega
+          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_alg
           have hp3k_n : (p + 3#64 + kk.setWidth 64).toNat = p.toNat + 3 + kk.toNat :=
             eg_bv64_add_zext32 (k := 3) (by omega)
           have hp3k_arr : (p + 3#64 + kk.setWidth 64).toNat < vs0.arena.length := by omega
@@ -1036,7 +1037,7 @@ private theorem eg_pass0_c5_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (
                                 · ftactic =>
                                     exact ⟨rfl, fun _ => hc5'⟩
                                 · ftactic =>
-                                    exact ⟨rfl, by bv_omega, by bv_omega, hc5'⟩)
+                                    exact ⟨rfl, by bv_alg, by bv_alg, hc5'⟩)
                             fun J5 hJ5 => by
                               dsimp only
                               sym =>
@@ -1250,7 +1251,7 @@ public theorem eg_pass0_wp {Γ : Env}
               have := hp0_mem.resolve_left (by omega); rwa [ha0]
             have hp0_wf := inv0.arena_inv.refs_wf p0.toNat hp0_ref
             have hp0_arr : p0.toNat < vs0.arena.length := by omega
-            have hp02_n : (p0 + 2#64).toNat = p0.toNat + 2 := by bv_omega
+            have hp02_n : (p0 + 2#64).toNat = p0.toNat + 2 := by bv_alg
             have hp02_arr : (p0 + 2#64).toNat < vs0.arena.length := by omega
             obtain ⟨hp0_tr, hnp0_le, hnp0_mem, _⟩ :=
               eg_arena_next_ok inv0 (by omega) (by rwa [ha0])
@@ -1360,7 +1361,7 @@ public theorem eg_pass0_wp {Γ : Env}
                                       · ftactic =>
                                           have hsat_f : sat = false := by assumption
                                           have hu3 : 3 ≤ usz.toNat := by assumption
-                                          have hu5 : usz.toNat ≤ 5 := by bv_omega
+                                          have hu5 : usz.toNat ≤ 5 := by bv_alg
                                           have hucv_mod :
                                               usz.toNat % 2 ^ 64 ≤ h.cur_vars.toNat := by
                                             assumption

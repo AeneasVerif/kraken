@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Phase 4 WP Helper for `kissat_congruence_extract_ites`
@@ -208,7 +209,7 @@ private theorem phase4Fill_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           sym =>
             fsteps_nogrp
             ftactic =>
-              have hpk1 : (pk + 1#64).toNat = pk.toNat + 1 := by bv_omega
+              have hpk1 : (pk + 1#64).toNat = pk.toNat + 1 := by bv_alg
               refine ihp (pk + 1#64, ws.set pk.toNat 4294967295#32) _
                 (by dsimp only; rw [hpk1]; omega)
                 ⟨by rw [hpk1]; omega, by rw [hpk1]; omega, by simp [hlen], ?_, by framecalc⟩
@@ -324,8 +325,8 @@ private theorem phase4Inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     rename_i rem' _ hbin hns hlt_v hent hget hsl_next
                     rw [hw_cur] at hget; injection hget with hw_eq; subst hw_eq
                     have hwq_len : wq_p.toNat < ws.length := by omega
-                    have hwp1 : (wp_p + 1#64).toNat = wp_p.toNat + 1 := by bv_omega
-                    have hwq1 : (wq_p + 1#64).toNat = wq_p.toNat + 1 := by bv_omega
+                    have hwp1 : (wp_p + 1#64).toNat = wp_p.toNat + 1 := by bv_alg
+                    have hwq1 : (wq_p + 1#64).toNat = wq_p.toNat + 1 := by bv_alg
                     sym =>
                       fsteps_nogrp
                       ftactic =>
@@ -359,7 +360,7 @@ private theorem phase4Inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                     exact absurd hw_occ hbin
                 | occ =>
                     rename_i rem' _ _ _ _ _ _ _ _ hsl_next
-                    have hwp2 : (wp_p + 2#64).toNat = wp_p.toNat + 2 := by bv_omega
+                    have hwp2 : (wp_p + 2#64).toNat = wp_p.toNat + 2 := by bv_alg
                     exact hJs_wc (wp_p + 2#64, wq_p, ws) m
                       ⟨by omega, hwq_lo, by omega, by omega, hlen, hsl_q,
                         by rw [hwp2, show wend.toNat - (wp_p.toNat + 2) = rem' from by omega]
@@ -368,13 +369,13 @@ private theorem phase4Inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       · ftactic =>
           have hwv_idx : (2 * li.toNat + 1) < wv_cur.length := by
             have := hdb1.cur_vars_le; omega
-          have hli_wv : ((li <<< 1 + 1#64) * 4#64).toNat / 4 = 2 * li.toNat + 1 := by bv_omega
+          have hli_wv : ((li <<< 1 + 1#64) * 4#64).toNat / 4 = 2 * li.toNat + 1 := by bv_alg
           have hli_wv2 : (BitVec.mul (li <<< 1 + 1#64) 4#64).toNat / 4 = 2 * li.toNat + 1 := hli_wv
-          have hwv_idx' : ((li <<< 1 + 1#64)).toNat < wv_cur.length := by bv_omega
+          have hwv_idx' : ((li <<< 1 + 1#64)).toNat < wv_cur.length := by bv_alg
           let nsz32 := BitVec.truncate 32 (wq_p - woff)
           let wv_next := wv_cur.set (2 * li.toNat + 1) nsz32
           have hnsz_nat : nsz32.toNat = wq_p.toNat - woff.toNat := by
-            dsimp only [nsz32]; bv_omega
+            dsimp only [nsz32]; bv_alg
           refine wp_join_state (ts := [i64])
             (α := BitVec 64 × BitVec 64 × List (BitVec 32)) (fun (pk', _, _) => (pk', ()))
             (fun (_, wu_next, ws_next) m' =>
@@ -504,7 +505,7 @@ public theorem phase4_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           fsteps_nogrp
           · ftactic =>
               have hli_lt : li.toNat < 2 * h.cur_vars.toNat := by omega
-              have hli1 : (li + 1#64).toNat = li.toNat + 1 := by bv_omega
+              have hli1 : (li + 1#64).toNat = li.toNat + 1 := by bv_alg
               refine wp_join_state (ts := ([] : List Ty))
                 (α := BitVec 64 × List (BitVec 32) × List (BitVec 32)) (fun _ => ())
                 (fun (wu_next, wv_next, ws_next) m' =>

@@ -136,10 +136,6 @@ private theorem addImp_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 
     (a + b).toNat = a.toNat + b.toNat := by
   rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
 
-private theorem addImp_shr1_toNat (x : BitVec 32) :
-    (x >>> (1 : Nat)).toNat = x.toNat / 2 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]
-
 private theorem addImp_pack_lit_toNat {ki lin : BitVec 32} (hki : ki.toNat < 2 ^ 30) :
     ((ki <<< (1 : Nat)) ||| (lin &&& 1#32)).toNat = 2 * ki.toNat + lin.toNat % 2 := by
   have hsh : (ki <<< (1 : Nat)).toNat = 2 * ki.toNat := by
@@ -494,7 +490,7 @@ private theorem addImp_inv_step_alloc {h : FullHdr} {L : KittenLayout} {vs : Arr
       have h1 := hinv.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
       rw [List.getElem?_eq_getElem hxi_inb] at h1
       have h2 := hxs_b xi.toNat hxi_lt; rw [← h1, Option.getD_some] at h2
-      have h3 : ci = lin.toNat / 2 := addImp_shr1_toNat lin
+      have h3 : ci = lin.toNat / 2 := Common.bv32_shr1_toNat lin
       dsimp only [lin] at h3 ⊢; omega
     let k_imp'' := k_imp'.set ci n_imp
     let k_ext'' := k_ext'.set n_imp.toNat (vs.work_stk1[ci]'hci_ws)
@@ -506,7 +502,7 @@ private theorem addImp_inv_step_alloc {h : FullHdr} {L : KittenLayout} {vs : Arr
   have hlin_eq : xs[xi.toNat]?.getD 0#32 = lin := by
     have h1 := hinv.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
     rw [List.getElem?_eq_getElem hxi_inb] at h1; rw [← h1]; rfl
-  have hci_eq : ci = lin.toNat / 2 := addImp_shr1_toNat lin
+  have hci_eq : ci = lin.toNat / 2 := Common.bv32_shr1_toNat lin
   have hci_nv : ci < nv_cone := by
     have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this; omega
   have hff_get : k_imp'[ci]?.getD 0xFFFFFFFF#32 = 0xFFFFFFFF#32 := by
@@ -655,7 +651,7 @@ private theorem addImp_inv_step_reuse {h : FullHdr} {L : KittenLayout} {vs : Arr
   have hlin_eq : xs[xi.toNat]?.getD 0#32 = lin := by
     have h1 := hinv.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
     rw [List.getElem?_eq_getElem hxi_inb] at h1; rw [← h1]; rfl
-  have hci_eq : (lin >>> (1 : Nat)).toNat = lin.toNat / 2 := addImp_shr1_toNat lin
+  have hci_eq : (lin >>> (1 : Nat)).toNat = lin.toNat / 2 := Common.bv32_shr1_toNat lin
   have hci_nv : (lin >>> (1 : Nat)).toNat < nv_cone := by
     have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this; omega
   have hki_get : k_imp'[(lin >>> (1 : Nat)).toNat]?.getD 0xFFFFFFFF#32 = ki := by
@@ -813,10 +809,10 @@ private theorem addImp_mem_focus_pre {hp lits_ptr : BitVec 64} {h : FullHdr} {vs
       (A ⋆ ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) ⋆ I ⋆ J) =
       (A ⋆ G ⋆ C ⋆ B ⋆ E1 ⋆ F ⋆ I ⋆ (D ⋆ H1 ⋆ J)) := fun A B C D E1 F G H1 I J => by
     have h1' : ((B ⋆ C) ⋆ ((D ⋆ E1) ⋆ F) ⋆ (G ⋆ H1)) =
-        (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1) := by ac_rfl
+        (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1) := by fperm
     rw [h1']
     have h2' : A ⋆ ((G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ (D ⋆ H1)) ⋆ I ⋆ J =
-        A ⋆ (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ I ⋆ ((D ⋆ H1) ⋆ J) := by ac_rfl
+        A ⋆ (G ⋆ C ⋆ B) ⋆ (E1 ⋆ F) ⋆ I ⋆ ((D ⋆ H1) ⋆ J) := by fperm
     rw [h2']; simp only [sep_assoc]
   exact sep_cast ha (hb _ _ _ _ _ _ _ _ _ _)
 
@@ -938,7 +934,7 @@ private theorem addImp_post_loop_spec
           = (E1 ⋆ F ⋆ (H1 ⋆ A ⋆ B ⋆ (G ⋆ I)) ⋆ C ⋆ (D ⋆ J)) := by
       intro A B C D E1 F G H1 I J
       have h1 : (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) =
-          (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := by ac_rfl
+          (E1 ⋆ F) ⋆ (H1 ⋆ A ⋆ B ⋆ G ⋆ I) ⋆ C ⋆ (D ⋆ J) := by fperm
       calc
         (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E1 ⋆ (F ⋆ (G ⋆ (H1 ⋆ (I ⋆ J)))))))))
           = (A ⋆ B ⋆ C ⋆ D) ⋆ (E1 ⋆ F ⋆ G) ⋆ (H1 ⋆ I ⋆ J) := by simp only [sep_assoc]
@@ -1032,7 +1028,7 @@ private theorem addImp_post_loop_spec
   have hm_fin : (Eq (h.At hp) ⋆ ArrSet h sweepAddImportedArrs
       ((vs.set .glue_used gu').set .scratch_buf scr') ⋆
       array (t := i32) lits_ptr xs' ⋆ R) m' := by
-    rw [addImp_arr_set_eq]; exact sep_cast hm' (by ac_rfl)
+    rw [addImp_arr_set_eq]; fperm hm'
   refine hQret ok m' (hQ ok gu' scr' xs' m' hpost.gu_len hpost.scr_len hli.xs'_len
     (fun i hi h5 h33 h35 => by
       unfold swpGuImported at h35
@@ -1174,7 +1170,7 @@ private theorem addImp_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     have h1 := hli.xs'_suf xi.toNat (Nat.le_refl _) hxi_lt
     rw [List.getElem?_eq_getElem hxi_inb] at h1; rw [← h1]; rfl
   have hci_nv : (lin >>> (1 : Nat)).toNat < nv_cone := by
-    have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this; rw [addImp_shr1_toNat]; omega
+    have := hxs_b xi.toNat hxi_lt; rw [hlin_eq] at this; rw [Common.bv32_shr1_toNat]; omega
   let ci32 := lin >>> (1#32 : BitVec 32)
   have hci_inb : (lin >>> (1 : Nat)).toNat < k_imp'.length := by rw [hli.kimp_len]; omega
   have hci_inb64 := addImp_zext64_lt (x := ci32) hci_inb
@@ -1221,7 +1217,7 @@ private theorem addImp_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rename_i _ k_ext1 hk2 _ hm_al
                   have hki1_eq : k_imp1 =
                       k_imp'.set (xs'[xi.toNat] >>> (1 : Nat)).toNat n_imp := by
-                    rw [hk1, addImp_shr1_toNat]
+                    rw [hk1, Common.bv32_shr1_toNat]
                   have hke1_eq : k_ext1 =
                       k_ext'.set n_imp.toNat
                         (vs.work_stk1[(xs'[xi.toNat] >>> (1 : Nat)).toNat]'hci_ws) := by
@@ -1312,29 +1308,29 @@ private theorem addImp_tail_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
 
 private theorem addImp_perm_scr (A B C D E1 F G H1 : Mem 64 → Prop) :
     (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ (B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  ac_rfl
+  fperm
 
 private theorem addImp_perm_cap (A B C D E1 F G H1 : Mem 64 → Prop) :
     (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (B ⋆ (A ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  ac_rfl
+  fperm
 
 private theorem addImp_perm_setup (A B C D E1 F G H1 : Mem 64 → Prop) :
     (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (A ⋆ C ⋆ (B ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1)) := by
-  ac_rfl
+  fperm
 
 private theorem addImp_perm_loop_in (A B C D E1 F G H1 : Mem 64 → Prop) :
     (A ⋆ B ⋆ C ⋆ D ⋆ E1 ⋆ F ⋆ G ⋆ H1) = (E1 ⋆ F ⋆ G ⋆ (D ⋆ (A ⋆ C ⋆ B ⋆ H1))) := by
-  ac_rfl
+  fperm
 
 private theorem addImp_perm_tail_in (I E1 Xs W H G KH SP : Mem 64 → Prop) :
     (I ⋆ E1 ⋆ Xs ⋆ (W ⋆ (H ⋆ G ⋆ KH ⋆ SP))) =
       (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ SP))))))) := by
-  ac_rfl
+  fperm
 
 private theorem addImp_perm_tail_out (G I E1 Xs W H KH SP1 SP2 R : Mem 64 → Prop) :
     (G ⋆ (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (KH ⋆ (SP1 ⋆ SP2 ⋆ R)))))))) =
       (I ⋆ (E1 ⋆ (Xs ⋆ (W ⋆ (H ⋆ (G ⋆ (KH ⋆ (SP1 ⋆ (SP2 ⋆ R))))))))) := by
-  ac_rfl
+  fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_add_imported_clause`. -/
 public theorem kissat_sweep_add_imported_clause_wp (Γ : Env)

@@ -393,7 +393,7 @@ private theorem kittenMem_eq_k3ShuffleMem (E : KittenSub) (kPtr : BitVec 64) (ks
     (kittenMem E kPtr ks ⋆ R) = K3ShuffleMem E kPtr ks R := by
   unfold kittenMem K3ShuffleMem k3ShuffleRest
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 /-! ## 2. Memory Packing & Permutation / Header Helpers -/
 
@@ -484,23 +484,23 @@ public theorem k3sh_post_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp 
 
 public theorem k3sh_sep_qprev_out (A1 A0 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A1 ⋆ (A0 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
 
 public theorem k3sh_sep_qnext_out (A2 A0 A1 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A2 ⋆ (A0 ⋆ (A1 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
 
 public theorem k3sh_sep_whead_out (A4 A0 A1 A2 A3 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
 
 public theorem k3sh_pull_arena_wlink (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by ac_rfl
+      (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by fperm
 
 public theorem k3sh_sep_arena_wlink_out (A8 A5 A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop) :
     (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by ac_rfl
+      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
 
 public theorem k3sh_hdr_set_qfirst (ks : KittenState) (qf' : BitVec 32) :
     (kittenHdrWords ks).set 7 qf' = kittenHdrWords { ks with qfirst := qf' } := rfl

@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_enter_dense_mode_opts`
@@ -28,6 +29,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -219,15 +222,6 @@ private theorem ed_flushDedupSpecWith_of_spec :
   simp only [denseEmpFrame, sep_emp, sep_assoc]
   rw [hfilt] at hm'
   framecalc using hm'
-
-private theorem ed_idx_add3_zext_mul4 (p : BitVec 64) (i : BitVec 32)
-    (hp : p.toNat + 3 + i.toNat < 2 ^ 61) :
-    ((p + 3#64 + i.setWidth 64) * 4#64).toNat / 4 = p.toNat + 3 + i.toNat := by
-  have hi := bv32_setWidth64_toNat i
-  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_add, hi,
-    show (3#64 : BitVec 64).toNat = 3 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
 
 private theorem ed_m6cap_of_cfg {h1 h2 : FullHdr}
     (hm6 : DenseM6CapBounds h1) (hcfg : h1.CfgEq h2) : DenseM6CapBounds h2 :=
@@ -494,8 +488,8 @@ private theorem ed_sat_scan_wp (Γ : Env) (Q : Post [Ty.bool]) (X : XPost)
   · rintro _ ⟨kk, ⟨⟩⟩ m1 ⟨rfl, hkk_le⟩ hIn
     rw [Blocks.get_here]
     by_cases hkk_lt : kk.toNat < sz.toNat
-    · have hidx_k := ed_idx_add3_zext_mul4 p kk (by omega)
-      have hnk : (kk + 1).toNat = kk.toNat + 1 := by have := sz.isLt; bv_omega
+    · have hidx_k := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p kk (by omega)
+      have hnk : (kk + 1).toNat = kk.toNat + 1 := by have := sz.isLt; bv_alg
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -623,13 +617,13 @@ private theorem ed_push_loop_wp (Γ : Env)
         halP, hacP, hcvP, hmvP, hvpP, hapP, harP⟩ hPLoop
     rw [Blocks.get_here]
     by_cases hkk_lt : kk.toNat < sz.toNat
-    · have hidx_k := ed_idx_add3_zext_mul4 p kk (by omega)
+    · have hidx_k := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p kk (by omega)
       have hp32 : (p.setWidth 32).toNat = p.toNat := bv64_setWidth32_toNat (by omega)
       have hp32_ne : p.setWidth 32 ≠ 0xFFFFFFFF#32 := by
         intro he
         have : (p.setWidth 32).toNat = 0xFFFFFFFF := by rw [he]; rfl
         rw [hp32] at this; omega
-      have hnk : (kk + 1).toNat = kk.toNat + 1 := by have := sz.isLt; bv_omega
+      have hnk : (kk + 1).toNat = kk.toNat + 1 := by have := sz.isLt; bv_alg
       have hmP_a : (Eq (hP.At hp) ⋆ array64 (hp - 2304#64) ext3 ⋆
           array (t := i32) h4.arena vsP.arena ⋆ ArrSet hP EdArenaRest vsP ⋆ F hp hP ⋆ R) mP := by
         rw [arrSet_carve_enterDense_arena, hapP] at hmP
@@ -1151,7 +1145,9 @@ private theorem ed_connect_loop_wp (Γ : Env)
                                   fsteps_nogrp
                                   · ftactic =>
                                       have hmk_lt : mk.toNat < sz.toNat := by assumption
-                                      have hidx_mk := ed_idx_add3_zext_mul4 p mk (by omega)
+                                      have hidx_mk := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 p mk
+                                        (by
+                                        omega)
                                       have hmk_ar : p.toNat + 3 + mk.toNat < vsL.arena.length := by
                                         omega
                                       have hmk1_lt : (mk + 1#32).toNat = mk.toNat + 1 := by

@@ -51,15 +51,6 @@ private c0_subexpr_slice! sortCopySub from kissat_sort_deduced_clause_body at
   [to_jnz, jnzF, to_jnz, jnzF, to_jnz, jnzF, to_group]
   cut [raw kTail at [body 0, to_jnz, jnzF]]
 
-private theorem sort_bv32_lshr1_mul4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x >>> (1 : Nat) * 4#64).toNat / 4 = x.toNat / 2 :=
-  Common.bv32_zext64_lshr1_mul4_div4 x
-
-private theorem sort_bv32_lshr1_mul4_nat2 (x : BitVec 32) :
-    (BitVec.setWidth 64 x >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      x.toNat / 2 :=
-  Common.bv32_zext64_lshr1_mul4_nat_div4 x
-
 private theorem nat_mul8_mod_div8 {n : Nat} (h : 8 * n < 2 ^ 64) :
     n * (8 % 2 ^ 64) % 2 ^ 64 / 8 = n := by
   change n * 8 % 2 ^ 64 / 8 = n
@@ -79,7 +70,7 @@ private theorem sort_lvl_get_bv {xs lvl : List (BitVec 32)} {k : Nat}
     (lvl[(BitVec.setWidth 64 (xs[k]'hk) >>> (1 : Nat) * 4#64).toNat / 4]'hl).toNat =
       sortLvlAt lvl xs k := by
   have hi : (BitVec.setWidth 64 (xs[k]'hk) >>> (1 : Nat) * 4#64).toNat / 4 =
-      (xs[k]'hk).toNat / 2 := sort_bv32_lshr1_mul4 (xs[k]'hk)
+      (xs[k]'hk).toNat / 2 := Common.bv32_zext64_lshr1_mul4_div4 (xs[k]'hk)
   simp only [sortLvlAt, List.getElem?_eq_getElem hk, Option.getD_some]
   rw [List.getElem?_eq_getElem (hi ▸ hl), Option.getD_some]
   congr 2
@@ -98,7 +89,7 @@ private theorem sort_lvl_get_nat {xs lvl : List (BitVec 32)} {k : Nat}
         (4 % 2 ^ 64) % 2 ^ 64 / 4]'hl).toNat =
       sortLvlAt lvl xs k := by
   have hi : (BitVec.setWidth 64 (xs[k]'hk) >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      (xs[k]'hk).toNat / 2 := sort_bv32_lshr1_mul4_nat2 (xs[k]'hk)
+      (xs[k]'hk).toNat / 2 := Common.bv32_zext64_lshr1_mul4_nat_div4 (xs[k]'hk)
   simp only [sortLvlAt, List.getElem?_eq_getElem hk, Option.getD_some]
   rw [List.getElem?_eq_getElem (hi ▸ hl), Option.getD_some]
   congr 2
@@ -116,7 +107,7 @@ private theorem sort_bv32_lvl_get {xs lvl : List (BitVec 32)} {k : Nat}
     (lvl[(BitVec.setWidth 64 (xs[k]'hk) >>> (1 : Nat) * 4#64).toNat / 4]'hl).toNat =
       (lvl[(xs[k]'hk).toNat / 2]?.getD 0#32).toNat := by
   have hi : (BitVec.setWidth 64 (xs[k]'hk) >>> (1 : Nat) * 4#64).toNat / 4 =
-      (xs[k]'hk).toNat / 2 := sort_bv32_lshr1_mul4 (xs[k]'hk)
+      (xs[k]'hk).toNat / 2 := Common.bv32_zext64_lshr1_mul4_div4 (xs[k]'hk)
   rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
   congr 1; simp only [hi]
 
@@ -130,7 +121,7 @@ private theorem sort_lvl_idx_norm {xs lvl : List (BitVec 32)} {k k' : Nat}
       (lvl[(xs[k']'hk2).toNat / 2]?.getD 0#32).toNat := by
   subst hk
   have hi : (BitVec.setWidth 64 (xs[k]'hk1) >>> (1 : Nat)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      (xs[k]'hk2).toNat / 2 := sort_bv32_lshr1_mul4_nat2 (xs[k]'hk1)
+      (xs[k]'hk2).toNat / 2 := Common.bv32_zext64_lshr1_mul4_nat_div4 (xs[k]'hk1)
   rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
   congr 1; simp only [hi]
 
@@ -676,16 +667,16 @@ private theorem sort_ins_pack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
                 lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by
                   rw [hk4]; pruned_omega)) >>>
                   (1 : Nat)) * 4#64).toNat / 4]'(by
-                    rw [sort_bv32_lshr1_mul4]; exact hlvl_k) = lx := by
+                    rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_k) = lx := by
               dsimp only [lx, x]
               congr 1
-              rw [hget_x, sort_bv32_lshr1_mul4]
+              rw [hget_x, Common.bv32_zext64_lshr1_mul4_div4]
             have hpack_val :
                 ((BitVec.setWidth 64
                     (lvl[((BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by
                       rw [hk4]; pruned_omega)) >>>
                       (1 : Nat)) * 4#64).toNat / 4]'(by
-                        rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
+                        rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_k))) <<<
                   BitVec.signExtend 64 32#32) |||
                   BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) =
                 u32PairToU64 x lx := by
@@ -714,7 +705,7 @@ private theorem sort_ins_pack_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
                         (lvl[((BitVec.setWidth 64
                             (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega)) >>>
                           (1 : Nat)) * 4#64).toNat / 4]'(by
-                            rw [sort_bv32_lshr1_mul4]; exact hlvl_k))) <<<
+                            rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_k))) <<<
                       BitVec.signExtend 64 32#32) |||
                       BitVec.setWidth 64 (tmp[(k * 4#64).toNat / 4]'(by rw [hk4]; pruned_omega))) =
                   shK.set k.toNat (u32PairToU64 x lx) := by
@@ -1052,7 +1043,7 @@ private theorem sort_copy_to_tail_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
         unfold hdrR; framecalc
       have hl1_nat :
           (lvl[(BitVec.setWidth 64 (tmp[4 / 4]'(by omega)) >>> (1 : Nat) * 4#64).toNat / 4]'(by
-            rw [sort_bv32_lshr1_mul4]; exact hl1_lt)).toNat = sortLvlAt lvl tmp 1 :=
+            rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hl1_lt)).toNat = sortLvlAt lvl tmp 1 :=
         sort_lvl_get_bv_eq (hk := by omega) rfl
       refine sort_copy_loop_wp Γ hp h tmp lvl wsort R _ Q X _ _ hpre hgt32 hl1_nat hm0 ?_
       intro minL maxL _ sh mC hlenC hsl hmin_eq hmax_eq hmC
@@ -1365,7 +1356,7 @@ private theorem sort_hist_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
             (Nat.le_trans htlen_le htmp_len)
           rw [hminL0_eq, hspan0_eq] at hmm
           have hbi_eq := sort_bkt_bv_toNat hsh_eq_k hmin_eq hmm.1
-            (hl := by rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_H)
+            (hl := by rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_lt_H)
           let b0 := m7Bkt lvl minL0 (tmp[kH.toNat]'(by pruned_omega))
           have hb0_lt : b0 < span0 := hmm.2
           have hidx_eq := sort_bkt_idx_eq h.max_vars hbi_eq hmv hspan_mv hb0_lt
@@ -1574,7 +1565,7 @@ private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
           have hmm := m7Bkt_lt_span (lvl := lvl) hgt2 hS_k1 hltS htlen_tmp
           rw [hminL0_eq, hspan0_eq] at hmm
           have hbi_eq := sort_bkt_bv_toNat hsh_eq_k hmin_eq hmm.1
-            (hl := by rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_S)
+            (hl := by rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_lt_S)
           let b0 := m7Bkt lvl minL0 (tmp[kS.toNat]'hk_tmp)
           have hb0_lt : b0 < span0 := hmm.2
           have hb0_sh : h.max_vars.toNat + b0 < shS.length :=
@@ -1617,7 +1608,7 @@ private theorem sort_scat_wp (Γ : Env) (hp : Val i64) (h : FullHdr)
             have hk4_sh : (kS * 4#64).toNat / 4 < shS.length := by rw [hk4]; exact hk_sh
             have hlvl_kS : ((BitVec.setWidth 64 (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>>
                 (1 : Nat)) * 4#64).toNat / 4 < lvl.length := by
-              rw [sort_bv32_lshr1_mul4]; exact hlvl_lt_S
+              rw [Common.bv32_zext64_lshr1_mul4_div4]; exact hlvl_lt_S
             have hget_sh : shS[((h.max_vars + (BitVec.setWidth 64 (lvl[((BitVec.setWidth 64
                 (shS[(kS * 4#64).toNat / 4]'hk4_sh) >>> (1 : Nat)) * 4#64).toNat / 4]'hlvl_kS)
                 - BitVec.setWidth 64 minL)) * 4#64).toNat / 4]'hidx_lt =

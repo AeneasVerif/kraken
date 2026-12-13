@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Transitive.ReduceLitInv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Post-Loop Compaction & Unit-Assignment Proof for `kissat_transitive_reduce_literal`
@@ -408,7 +409,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                                 have htomb : w = 0xFFFFFFFF#32 :=
                                   (hw_is_ld _).symm.trans (by assumption)
                                 have hp1 : BitVec.ofNat 64 p_c + (1 : BitVec 64) =
-                                    BitVec.ofNat 64 (p_c + 1) := by bv_omega
+                                    BitVec.ofNat 64 (p_c + 1) := by bv_alg
                                 rw [hp1]
                                 exact hJc1 (p_c + 1, q_c, h_ci, vs_ci) mc
                                   ⟨by omega, hci.step_tomb hp_lt hw_get htomb, hcx_ci, hmc⟩
@@ -443,15 +444,15 @@ public theorem tr_lit_post_wp {Γ : Env}
                                         have hcx' := hCtx.set_watch_stk
                                           (ws' := vs_ci.watch_stk.set q_c w) List.length_set hcx_ci
                                         have hp1 : BitVec.ofNat 64 p_c + (1 : BitVec 64) =
-                                            BitVec.ofNat 64 (p_c + 1) := by bv_omega
+                                            BitVec.ofNat 64 (p_c + 1) := by bv_alg
                                         have hq1 : BitVec.ofNat 64 q_c + (1 : BitVec 64) =
-                                            BitVec.ofNat 64 (q_c + 1) := by bv_omega
+                                            BitVec.ofNat 64 (q_c + 1) := by bv_alg
                                         have hq_idx :
                                             (BitVec.ofNat 64 q_c * 4#64).toNat / 4 = q_c := by
-                                          bv_omega
+                                          bv_alg
                                         have hp_idx :
                                             (BitVec.ofNat 64 p_c * 4#64).toNat / 4 = p_c := by
-                                          bv_omega
+                                          bv_alg
                                         have hpk_fin : pk = vs_ci.watch_stk.set q_c w := by
                                           rw [hpk, hq_idx]; congr 1; dsimp only [w]
                                           exact Option.some.inj
@@ -502,21 +503,21 @@ public theorem tr_lit_post_wp {Γ : Env}
                                                   (by rw [List.length_set, List.length_set])
                                                   hcx_ci
                                                 have hp2 : BitVec.ofNat 64 p_c + (2 : BitVec 64) =
-                                                    BitVec.ofNat 64 (p_c + 2) := by bv_omega
+                                                    BitVec.ofNat 64 (p_c + 2) := by bv_alg
                                                 have hq2 : BitVec.ofNat 64 q_c + (2 : BitVec 64) =
-                                                    BitVec.ofNat 64 (q_c + 2) := by bv_omega
+                                                    BitVec.ofNat 64 (q_c + 2) := by bv_alg
                                                 have hq_idx :
                                                     (BitVec.ofNat 64 q_c * 4#64).toNat / 4 =
-                                                      q_c := by bv_omega
+                                                      q_c := by bv_alg
                                                 have hp_idx :
                                                     (BitVec.ofNat 64 p_c * 4#64).toNat / 4 =
-                                                      p_c := by bv_omega
+                                                      p_c := by bv_alg
                                                 have hq1_idx :
                                                     ((BitVec.ofNat 64 q_c + 1#64) * 4#64).toNat /
-                                                      4 = q_c + 1 := by bv_omega
+                                                      4 = q_c + 1 := by bv_alg
                                                 have hp1_idx :
                                                     ((BitVec.ofNat 64 p_c + 1#64) * 4#64).toNat /
-                                                      4 = p_c + 1 := by bv_omega
+                                                      4 = p_c + 1 := by bv_alg
                                                 have hpk1_eq : pk1 = vs_ci.watch_stk.set q_c w := by
                                                   rw [hpk1, hq_idx]; congr 1; dsimp only [w]
                                                   exact Option.some.inj
@@ -591,9 +592,9 @@ public theorem tr_lit_post_wp {Γ : Env}
                               (ws' := vs_s.watch_stk.set q_s 0xFFFFFFFF#32)
                               List.length_set hcx_s
                             have hq1_bv : BitVec.ofNat 64 q_s + (1 : BitVec 64) =
-                                BitVec.ofNat 64 (q_s + 1) := by bv_omega
+                                BitVec.ofNat 64 (q_s + 1) := by bv_alg
                             have hq_idx :
-                                (BitVec.ofNat 64 q_s * 4#64).toNat / 4 = q_s := by bv_omega
+                                (BitVec.ofNat 64 q_s * 4#64).toNat / 4 = q_s := by bv_alg
                             have hq_idx_lt : (BitVec.ofNat 64 q_s * 4#64).toNat / 4 <
                                 vs_s.watch_stk.length := by rw [hq_idx]; exact hq_wlen
                             rw [h_s_stk] at hms
@@ -629,7 +630,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                         · ftactic =>
                             rw [← h_s_stk] at hms
                             have hws1_idx : ((BitVec.setWidth 64 src <<< (1 : Nat) + 1#64).toNat) =
-                                2 * src.toNat + 1 := by bv_omega
+                                2 * src.toNat + 1 := by bv_alg
                             have hwv_len_s : 2 * src.toNat + 1 < vs_s.watch_vec.length := by
                               have : vs_s.watch_vec.length = 4 * h_s.max_vars.toNat :=
                                 hb_s.lens .watch_vec (by decide)
@@ -647,7 +648,7 @@ public theorem tr_lit_post_wp {Γ : Env}
                                 rename_i pk hpk _ _ _ _
                                 have hidx4 :
                                     ((BitVec.setWidth 64 src <<< 1 + 1#64) * 4#64).toNat / 4 =
-                                      2 * src.toNat + 1 := by bv_omega
+                                      2 * src.toNat + 1 := by bv_alg
                                 have hpk_fin : pk = vs_s.watch_vec.set (2 * src.toNat + 1)
                                     (BitVec.ofNat 32 (end_v - off - red)) := by
                                   rw [hpk, hidx4, hsz_fin]

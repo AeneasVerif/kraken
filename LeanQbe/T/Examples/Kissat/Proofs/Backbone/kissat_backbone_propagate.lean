@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Backbone.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_backbone_propagate`
@@ -44,12 +45,6 @@ private c0_subexpr! bbPropInnerSub from kissat_backbone_propagate_body at
   [to_group, body 0, to_jnz, jnzT, to_group]
 private c0_subexpr! bbPropBinBodySub from bbPropInnerSub at
   [entry, body 0, to_jnz, jnzT, to_jnz, jnzF, to_group, entry]
-
-private theorem bb_prop_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
-  have h4 : 4 % 2 ^ 64 = 4 := rfl
-  rw [h4, Nat.mul_comm, Nat.mod_eq_of_lt hx]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_prop_hdr_congr_te {h : FullHdr} {te : BitVec 64} :
     h.CfgEq (h.set_trail_end te) := by
@@ -311,7 +306,7 @@ private theorem bb_prop_end_eq {vs_cur : ArrVals} {h : FullHdr}
   have hi0 : ((BitVec.setWidth 64 (vs_cur.trail[
       prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat *
       (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-    rw [bb_prop_idx4 _ (by rw [hsh_raw]; pruned_omega), hsh_raw]
+    rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hsh_raw]; pruned_omega), hsh_raw]
   have hi1 : (((BitVec.setWidth 64 (vs_cur.trail[
       prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'htp ^^^ 1#32)) <<< 1#64).toNat + 1) %
       2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
@@ -708,11 +703,12 @@ private theorem bb_prop_bin_push_grp
   have hrsns_len : vs_i.reason.length = h.max_vars.toNat := hinv_i.arrs_ok .reason (by decide)
   have htrl_len : vs_i.trail.length = h.max_vars.toNat := hinv_i.arrs_ok .trail (by decide)
   have hte_idx : te_i.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = te_i.toNat :=
-    bb_prop_idx4 te_i (by omega)
+    Lib.KissatBvKit.bv64_raw_mul4_div4 te_i (by omega)
   have hot_sh :
       ((BitVec.setWidth 64 (ot_raw >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) =
         ot_raw.toNat / 2 := by
-    rw [bb_prop_idx4 _ (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]; pruned_omega),
+    rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _
+        (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]; pruned_omega),
       bv32_setWidth64_toNat, bv32_lshr1_toNat]
   have hot_mv : ot_raw.toNat < 2 * h.max_vars.toNat := Nat.lt_of_lt_of_le hot_lt (by omega)
   have hot1_mv : (ot_raw.toNat ^^^ 1) < 2 * h.max_vars.toNat :=
@@ -914,7 +910,7 @@ private theorem bb_prop_inner_wp
     rcases s with ⟨q, te_i, vs_i⟩
     rcases hIn with ⟨hq_ge, hq_le, hprop_lt_i, hlit_i, hws_i, hslice_i, hinv_i, hmi⟩
     have hq_idx : q.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = q.toNat :=
-      bb_prop_idx4 q (by pruned_omega)
+      Lib.KissatBvKit.bv64_raw_mul4_div4 q (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -1046,7 +1042,7 @@ public theorem kissat_backbone_propagate_wp (Γ : Env)
         have hwv_len : vs_cur.watch_vec.length = 4 * h.max_vars.toNat :=
           hinv.arrs_ok .watch_vec (by decide)
         have hprop_idx : prop.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = prop.toNat :=
-          bb_prop_idx4 prop (by omega)
+          Lib.KissatBvKit.bv64_raw_mul4_div4 prop (by omega)
         rw [arrSet_bbProp] at hm1
         dsimp only at *
         sym =>
@@ -1081,14 +1077,14 @@ public theorem kissat_backbone_propagate_wp (Γ : Env)
               have hnl0_idx :
                   ((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32).toNat *
                     (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat := by
-                rw [bb_prop_idx4 _ (by rw [hsh1]; omega), hsh1]
+                rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hsh1]; omega), hsh1]
               have hnl1_idx :
                   (((BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32) +
                     1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = 2 * not_lit.toNat + 1 := by
                 have hadd1 := Lib.BvIndex.bv64_add1_toNat
                   (a := (BitVec.setWidth 64 not_lit) <<< BitVec.signExtend 64 1#32)
                   (by rw [hsh1]; omega)
-                rw [bb_prop_idx4 _ (by rw [hadd1, hsh1]; omega), hadd1, hsh1]
+                rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _ (by rw [hadd1, hsh1]; omega), hadd1, hsh1]
               have hnl0_idx' := hnl0_idx
               have hnl1_idx' := hnl1_idx
               dsimp only [not_lit, lit] at hnl0_idx' hnl1_idx'

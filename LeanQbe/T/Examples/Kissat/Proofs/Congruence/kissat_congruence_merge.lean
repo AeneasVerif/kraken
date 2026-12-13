@@ -14,6 +14,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_merge` (`Proofs.Congruence.kissat_congruence_merge`)
@@ -25,6 +26,7 @@ Certifies `Src.Congruence.kissat_congruence_merge` against canonical
 set_option autoImplicit false
 set_option framecalc.check true
 
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std.Sat
@@ -52,32 +54,10 @@ private theorem cg_litEquiv_neg {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
 private theorem cg_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = litNeg x.toNat := by
   simp [litNeg]
 
-private theorem cg_nat_xor1_eq (n : Nat) :
-    n ^^^ 1 = if n % 2 = 0 then n + 1 else n - 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  rw [Nat.testBit_xor]
-  cases k with
-  | zero =>
-    rcases Nat.mod_two_eq_zero_or_one n with h0 | h1
-    · have hmod : (n + 1) % 2 = 1 := by omega
-      simp [h0, hmod, Nat.testBit_zero]
-    · have hmod : (n - 1) % 2 = 0 := by omega
-      simp [h1, hmod, Nat.testBit_zero]
-  | succ k =>
-    have h1k : Nat.testBit 1 (k + 1) = false := by
-      rw [Nat.testBit_succ]; simp
-    rw [h1k, Bool.xor_false]
-    rcases Nat.mod_two_eq_zero_or_one n with h0 | h1
-    · have hdiv : (n + 1) / 2 = n / 2 := by omega
-      simp [h0, Nat.testBit_succ, hdiv]
-    · have hdiv : (n - 1) / 2 = n / 2 := by omega
-      simp [h1, Nat.testBit_succ, hdiv]
-
 private theorem cg_xor1_le_of_lt_ne {a b : Nat} (hlt : a < b) (hne : a ≠ b ^^^ 1) :
     (a ^^^ 1) ≤ (b ^^^ 1) := by
-  rw [cg_nat_xor1_eq b] at hne
-  rw [cg_nat_xor1_eq a, cg_nat_xor1_eq b]
+  rw [Lib.KissatBvKit.nat_xor1_ite b] at hne
+  rw [Lib.KissatBvKit.nat_xor1_ite a, Lib.KissatBvKit.nat_xor1_ite b]
   by_cases ha : a % 2 = 0 <;> by_cases hb : b % 2 = 0 <;> simp [ha, hb] at hne ⊢ <;> omega
 
 private theorem cg_bv32_ne_xor1_symm {a b : BitVec 32} (h : a ≠ b ^^^ 1#32) :
@@ -85,8 +65,8 @@ private theorem cg_bv32_ne_xor1_symm {a b : BitVec 32} (h : a ≠ b ^^^ 1#32) :
   intro heq
   apply h
   apply BitVec.eq_of_toNat_eq
-  rw [cg_xor1_toNat, litNeg, cg_nat_xor1_eq]
-  rw [cg_nat_xor1_eq] at heq
+  rw [cg_xor1_toNat, litNeg, Lib.KissatBvKit.nat_xor1_ite]
+  rw [Lib.KissatBvKit.nat_xor1_ite] at heq
   by_cases ha : a.toNat % 2 = 0 <;> by_cases hb : b.toNat % 2 = 0 <;>
     simp [ha, hb] at heq ⊢ <;> omega
 
@@ -102,9 +82,9 @@ private theorem cg_repr_union_inv {F_cur : List (List Nat)} {nlits : Nat}
   let repr1 := repr.set r_hi.toNat r_lo
   let repr2 := repr1.set (r_hi.toNat ^^^ 1) (r_lo ^^^ 1#32)
   have hrhi1_ne : r_hi.toNat ^^^ 1 ≠ r_hi.toNat := by
-    rw [cg_nat_xor1_eq]; split <;> omega
+    rw [Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
   have hrhi1_lt : r_hi.toNat ^^^ 1 < nlits := by
-    rw [cg_nat_xor1_eq]; split <;> omega
+    rw [Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
   have hget2 : ∀ x < nlits, (repr2[x]?.getD 0#32).toNat =
       if x = r_hi.toNat ^^^ 1 then (r_lo ^^^ 1#32).toNat
       else if x = r_hi.toNat then r_lo.toNat
@@ -421,7 +401,7 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                     hlen2.trans (hst1.arr_lens .repr (by decide))
                   have hrhi_len : r_hi.toNat < repr2.length := by omega
                   have hrhi1_len : (r_hi ^^^ 1#32).toNat < repr2.length := by
-                    rw [cg_xor1_toNat, litNeg, cg_nat_xor1_eq]; split <;> omega
+                    rw [cg_xor1_toNat, litNeg, Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
                   rw [mg_carve_repr, show vs2.repr = repr2 from rfl] at hm2_pack
                   sym =>
                     fsteps_nogrp
@@ -450,9 +430,9 @@ public theorem kissat_congruence_merge_wp (Γ : Env)
                         framecalc
                       clear hm3
                       have hr_lo1_lt : (r_lo ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-                        rw [cg_xor1_toNat, litNeg, cg_nat_xor1_eq]; split <;> omega
+                        rw [cg_xor1_toNat, litNeg, Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
                       have hr_hi1_lt : (r_hi ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-                        rw [cg_xor1_toNat, litNeg, cg_nat_xor1_eq]; split <;> omega
+                        rw [cg_xor1_toNat, litNeg, Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
                       have hr_lo_lt : r_lo.toNat < 2 * h.cur_vars.toNat := by omega
                       have hm3_bin : (Eq (hc.At hp) ⋆ ArrSet hc addBinArrs (vs3.set .arena ar) ⋆
                           (array (t := i32) hc.repr repr3 ⋆ R)) m3 := by

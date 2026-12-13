@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_unwatch_large` (`Proofs.Watch.kissat_unwatch_large`)
@@ -67,7 +68,7 @@ private theorem unwatchShiftInv_init_bv (wstk0 : List (BitVec 32)) {off sz : Nat
     (hq0 : off ≤ q0.toNat) (hq2 : q0.toNat + 2 ≤ off + sz) (hsz : off + sz ≤ wstk0.length)
     (hwc : wstk0.length < 2 ^ 64) :
     UnwatchShiftInv wstk0 off sz q0.toNat q0 (q0 + 2#64) wstk0 := by
-  have hp_b : (q0 + 2#64).toNat = q0.toNat + 2 := by bv_omega
+  have hp_b : (q0 + 2#64).toNat = q0.toNat + 2 := by bv_alg
   exact ⟨hq0, Nat.le_refl _, hp_b, by omega, rfl, fun _ _ => rfl, fun _ h1 h2 => by omega,
     fun _ _ _ => rfl⟩
 
@@ -77,8 +78,8 @@ private theorem unwatchShiftInv_step1 {wstk0 wstk : List (BitVec 32)} {off sz q0
     UnwatchShiftInv wstk0 off sz q0 (q + 1#64) (p + 1#64)
       (wstk.set q.toNat (wstk[p.toNat]'(by have := hinv.2.2.2.2.1; omega))) := by
   rcases hinv with ⟨h0, h1, h2, h3, hlen, hpre, hsh, hpost⟩
-  have hq1 : (q + 1#64).toNat = q.toNat + 1 := by bv_omega
-  have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_omega
+  have hq1 : (q + 1#64).toNat = q.toNat + 1 := by bv_alg
+  have hp1 : (p + 1#64).toNat = p.toNat + 1 := by bv_alg
   have hql : q.toNat < wstk.length := by omega
   have hpl : p.toNat < wstk.length := by omega
   have hwp : wstk[p.toNat]? = wstk0[p.toNat]? := hpost p.toNat (Nat.le_refl _) (by omega)
@@ -102,8 +103,8 @@ private theorem unwatchShiftInv_step2 {wstk0 wstk : List (BitVec 32)} {off sz q0
       ((wstk.set q.toNat (u64ToU32Lo v0)).set (q.toNat + 1) (u64ToU32Hi v0)) := by
   intro hpl0 hpl1 v0
   rcases hinv with ⟨h0, h1, h2, h3, hlen, hpre, hsh, hpost⟩
-  have hq2 : (q + 2#64).toNat = q.toNat + 2 := by bv_omega
-  have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+  have hq2 : (q + 2#64).toNat = q.toNat + 2 := by bv_alg
+  have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_alg
   have hlo_eq : u64ToU32Lo v0 = wstk[p.toNat]'hpl0 := u64ToU32Lo_u32PairToU64 _ _
   have hhi_eq : u64ToU32Hi v0 = wstk[p.toNat + 1]'hpl1 := u64ToU32Hi_u32PairToU64 _ _
   have hw0 : wstk[p.toNat]? = wstk0[p.toNat]? := hpost p.toNat (Nat.le_refl _) (by omega)
@@ -145,12 +146,12 @@ private theorem unwatchShiftInv_step4 {wstk0 wstk : List (BitVec 32)} {off sz q0
   have hqp : p.toNat = q.toNat + 2 := hinv.2.2.1
   let wstk1 := (wstk.set q.toNat (u64ToU32Lo v0)).set (q.toNat + 1) (u64ToU32Hi v0)
   have h2 := unwatchShiftInv_step2 (wstk := wstk1) h1 (by
-    have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
+    have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_alg
     omega) hsz hwc
-  have hq2 : (q + 2#64).toNat = q.toNat + 2 := by bv_omega
-  have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_omega
-  have hq4 : (q + 2#64) + 2#64 = q + 4#64 := by bv_omega
-  have hp4 : (p + 2#64) + 2#64 = p + 4#64 := by bv_omega
+  have hq2 : (q + 2#64).toNat = q.toNat + 2 := by bv_alg
+  have hp2 : (p + 2#64).toNat = p.toNat + 2 := by bv_alg
+  have hq4 : (q + 2#64) + 2#64 = q + 4#64 := by bv_alg
+  have hp4 : (p + 2#64) + 2#64 = p + 4#64 := by bv_alg
   have hw_s2 : wstk1[p.toNat + 2]'(by simp [wstk1, hlen]; omega) =
       wstk[p.toNat + 2]'hpl2 := by
     simp only [wstk1, List.getElem_set_ne (by omega : q.toNat + 1 ≠ p.toNat + 2),
@@ -233,7 +234,7 @@ private theorem unwatchLarge_scan_occ_hit {cv wlen : Nat} {dm : BitVec 64}
     (hw0 : ((wstk[pf.toNat - 1]'(by omega)) &&& 0xC0000000#32) = 0x40000000#32)
     (hw1 : wstk[pf.toNat]'(by omega) = (cref &&& 0x3FFFFFFF#32)) :
     UnwatchQInv cv wlen dm wvec wstk lit cref off sz m (pf - 1#64) m := by
-  have hpf1 : (pf - 1#64).toNat = pf.toNat - 1 := by bv_omega
+  have hpf1 : (pf - 1#64).toNat = pf.toNat - 1 := by bv_alg
   have hw0_at : wstk[(pf - 1#64).toNat]? = some (wstk[pf.toNat - 1]'(by omega)) := by
     rw [hpf1, List.getElem?_eq_getElem (by omega)]
   refine ⟨rfl, by omega, by omega, fun _ => ⟨by omega, fun F_cur alen ar hmw => ⟨?_, ?_⟩⟩,
@@ -256,7 +257,7 @@ private theorem unwatchLarge_scan_bwd_hit {cv wlen : Nat} {dm : BitVec 64}
     (hbd : ∀ (F_cur : List (List Nat)) (alen : Nat) (ar : List (BitVec 32)),
       ModeWatchesInv F_cur cv alen wlen dm ar wvec wstk → WatchBoundary wstk off sz pb.toNat) :
     UnwatchQInv cv wlen dm wvec wstk lit cref off sz m (pb - 2#64) m := by
-  have hpb2 : (pb - 2#64).toNat = pb.toNat - 2 := by bv_omega
+  have hpb2 : (pb - 2#64).toNat = pb.toNat - 2 := by bv_alg
   have hq1 : wstk[(pb - 2#64).toNat + 1]? = some cref := by
     rw [hpb2, show pb.toNat - 2 + 1 = pb.toNat - 1 by omega,
       List.getElem?_eq_getElem (by omega), hw1]
@@ -673,7 +674,7 @@ private theorem unwatchLarge_tail_end_post {h : FullHdr} {vs : ArrVals}
     have hlt32 : sz - 2 < 2 ^ 32 := by
       have := (vs.watch_vec[2 * lit.toNat + 1]'h2l1).isLt; omega
     have hv_ge2 : 2 ≤ (vs.watch_vec[2 * lit.toNat + 1]'h2l1).toNat := by omega
-    rw [wt_bv32_ofNat hlt32, ← hsz_eq]; bv_omega
+    rw [wt_bv32_ofNat hlt32, ← hsz_eq]; bv_alg
   have hpk2_eq : pk2 = (wstkF.set ((qF + 2#64).toNat - 2) 0xFFFFFFFF#32).set
       ((qF + 2#64).toNat - 1) 0xFFFFFFFF#32 := by rw [hpk2, hpk1, hidx2, hidx1]
   have hpk3_eq : pk3 = vs.watch_vec.set (2 * lit.toNat + 1) (BitVec.ofNat 32 (sz - 2)) := by
@@ -743,7 +744,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
               BitVec.ofNat 64 (off + 1) := by
           apply BitVec.eq_of_toNat_eq
           rw [BitVec.toNat_add, wt_bv32_setWidth64, hoff_eq, wt_bv64_ofNat (by omega)]
-          bv_omega
+          bv_alg
         refine wp_join_state1 (fun q : BitVec 64 => q)
           (UnwatchQInv h.cur_vars.toNat h.wlen.toNat h.dense_mode
             vs.watch_vec vs.watch_stk lit cref off sz m)
@@ -760,11 +761,11 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                     rw [BitVec.and_assoc,
                       show (0xC0000000#32 &&& 0x40000000#32) = 0x40000000#32 by decide] at h1
                     simpa using h1
-                  have hq0_eq : q0.toNat = off + sz := by bv_omega
+                  have hq0_eq : q0.toNat = off + sz := by bv_alg
                   exact (hq0_cr hcr40 hdm hlit_lt).2 hq0_eq F_cur alen ar hw) hm hQ
             · ftactic =>
                 rename_i hq0_lt_bv
-                have hq0_lt : q0.toNat < off + sz := by bv_omega
+                have hq0_lt : q0.toNat < off + sz := by bv_alg
                 have hq0_2 : q0.toNat + 2 ≤ off + sz := (hq0_fn hq0_lt).1
                 have hinv0 := unwatchShiftInv_init_bv vs.watch_stk hq0_ge hq0_2 (by omega)
                   (by omega)
@@ -796,10 +797,10 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                     · have hql_len : qL.toNat + 5 < wstkL.length := by omega
                       have ha0 : h.watch_stk + BitVec.ofNat 64 (4 * qL.toNat) =
                           h.watch_stk + qL * 4#64 := by
-                        congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_omega
+                        congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_alg
                       have ha1 : h.watch_stk + BitVec.ofNat 64 (4 * (qL.toNat + 2)) =
                           h.watch_stk + (qL + 2#64) * 4#64 := by
-                        congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_omega
+                        congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_alg
                       have ha2 : h.watch_stk + BitVec.ofNat 64 (4 * (qL.toNat + 4)) =
                           h.watch_stk + ((qL + 2#64) * 4#64 + 8#64) := by
                         refine congrArg (h.watch_stk + ·) ?_
@@ -833,12 +834,12 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                               wstkL[qL.toNat + 4]'(by omega) := by congr 1; omega
                           have hw5 : wstkL[(qL + 2#64).toNat + 3]'(by omega) =
                               wstkL[qL.toNat + 5]'(by omega) := by congr 1; omega
-                          have hqp4' : (qL + 2#64) + 4#64 = (qL + 4#64) + 2#64 := by bv_omega
+                          have hqp4' : (qL + 2#64) + 4#64 = (qL + 4#64) + 2#64 := by bv_alg
                           dsimp only at hstep
                           rw [hw2, hw3, hw4, hw5, hqp4'] at hstep
-                          have hqp4 : (qL + 4#64) + 2#64 = qL + 2#64 + 4 := by bv_omega
+                          have hqp4 : (qL + 4#64) + 2#64 = qL + 2#64 + 4 := by bv_alg
                           rw [← hqp4]
-                          refine hL (qL + 4#64, wstkNext) m' (by bv_omega) ?_
+                          refine hL (qL + 4#64, wstkNext) m' (by bv_alg) ?_
                           dsimp only
                           exact ⟨hstep, hm''⟩
                     · sym =>
@@ -893,7 +894,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                       have hstep := unwatchShiftInv_step1 hinv₂ hp_lt_w
                                         (by omega) (by omega)
                                       have hp1 : (q₂ + 1#64) + 2#64 = (q₂ + 2#64) + 1#64 := by
-                                        bv_omega
+                                        bv_alg
                                       rw [← hp1] at hstep
                                       have hstep' : UnwatchShiftInv vs.watch_stk off sz q0.toNat
                                           (q₂ + 1#64) ((q₂ + 1#64) + 2#64)
@@ -903,7 +904,7 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                       refine ⟨q₂ + 1#64, pk, hpk ▸ hstep', ?_,
                                         by simpa only [sep_assoc] using hm'⟩
                                       have hp_add : ((q₂ + 1#64) + 2#64).toNat =
-                                          (q₂ + 2#64).toNat + 1 := by bv_omega
+                                          (q₂ + 2#64).toNat + 1 := by bv_alg
                                       omega
                                   · ftactic =>
                                       have hge_w : off + sz ≤ (q₂ + 2#64).toNat := by
@@ -917,10 +918,10 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                               · have hql_len : qL.toNat + 3 < wstkL.length := by omega
                                 have ha0 : h.watch_stk + BitVec.ofNat 64 (4 * qL.toNat) =
                                     h.watch_stk + qL * 4#64 := by
-                                  congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_omega
+                                  congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_alg
                                 have ha1 : h.watch_stk + BitVec.ofNat 64 (4 * (qL.toNat + 2)) =
                                     h.watch_stk + (qL + 2#64) * 4#64 := by
-                                  congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_omega
+                                  congr 1; apply BitVec.eq_of_toNat_eq; simp; bv_alg
                                 rw [wt_array32_focus_2pairs h.watch_stk wstkL hql_len,
                                   ha0, ha1] at hmL
                                 sym =>
@@ -947,12 +948,12 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                     rw [← hqp2]
                                     refine hJ₃ (qL + 2#64, wstkNext) m' ?_
                                     dsimp only
-                                    exact ⟨hstep', by bv_omega, hm''⟩
+                                    exact ⟨hstep', by bv_alg, hm''⟩
                               · sym =>
                                   fsteps_nogrp
                                   ftactic =>
                                       exact hJ₃ (qL, wstkL) mL
-                                        (by dsimp only; exact ⟨hinvL, by bv_omega, hmL⟩)
+                                        (by dsimp only; exact ⟨hinvL, by bv_alg, hmL⟩)
                 · intro Js₂ hJ₂
                   have hm_sh : (array (t := i32) h.watch_stk vs.watch_stk ⋆
                       UnwShiftTail hp h vs R) m := by
@@ -965,12 +966,12 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                         have hp_lt_w : (q0 + 2#64).toNat < off + sz := by
                           have hc : q0.toNat + 2 < vs.watch_vec[2 * lit.toNat].toNat +
                               vs.watch_vec[2 * lit.toNat + 1].toNat := by assumption
-                          rw [hoff_eq, hsz_eq] at hc; bv_omega
+                          rw [hoff_eq, hsz_eq] at hc; bv_alg
                         have hstep := unwatchShiftInv_step1 hinv0 hp_lt_w (by omega)
                           (by omega)
-                        have hp1 : (q0 + 1#64) + 2#64 = (q0 + 2#64) + 1#64 := by bv_omega
-                        have hp1' : (q0 + 1#64) + 2#64 = q0 + 2 + 1 := by bv_omega
-                        have hq0_p : (q0 + 2#64).toNat = q0.toNat + 2 := by bv_omega
+                        have hp1 : (q0 + 1#64) + 2#64 = (q0 + 2#64) + 1#64 := by bv_alg
+                        have hp1' : (q0 + 1#64) + 2#64 = q0 + 2 + 1 := by bv_alg
+                        have hq0_p : (q0 + 2#64).toNat = q0.toNat + 2 := by bv_alg
                         rw [← hp1] at hstep
                         have hstep' : UnwatchShiftInv vs.watch_stk off sz q0.toNat
                             (q0 + 1#64) ((q0 + 1#64) + 2#64)
@@ -1021,13 +1022,13 @@ public theorem kissat_unwatch_large_wp (Γ : Env) :
                                   have hc : pf.toNat < vs.watch_vec[2 * lit.toNat].toNat +
                                       vs.watch_vec[2 * lit.toNat + 1].toNat := by assumption
                                   rw [hoff_eq, hsz_eq] at hc; exact hc
-                                bv_omega
+                                bv_alg
                             · ftactic =>
                                 have hpf_lt : pf.toNat < off + sz := by
                                   have hc : pf.toNat < vs.watch_vec[2 * lit.toNat].toNat +
                                       vs.watch_vec[2 * lit.toNat + 1].toNat := by assumption
                                   rw [hoff_eq, hsz_eq] at hc; exact hc
-                                exact ⟨rfl, by bv_omega, by bv_omega⟩
+                                exact ⟨rfl, by bv_alg, by bv_alg⟩
                         · intro Js₂ hJ₂
                           sym =>
                             fsteps_nogrp

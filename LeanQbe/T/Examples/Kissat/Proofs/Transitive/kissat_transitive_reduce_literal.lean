@@ -12,6 +12,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Soundness Proof for `kissat_transitive_reduce_literal`
@@ -48,7 +49,7 @@ private theorem litMem_folded_to_arrSet {hp : BitVec 64} {h : FullHdr} {ext : Li
   rwa [show (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h transLitArrs vs ⋆
       R_ctx ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h transLitArrs vs ⋆ R_ctx ⋆
-      (array64 (hp - 2304#64) ext ⋆ R)) from by ac_rfl]
+      (array64 (hp - 2304#64) ext ⋆ R)) from by fperm]
 
 private theorem litMem_hdr_ant_sz (hp : BitVec 64) (h : FullHdr) (as' : BitVec 64)
     (vs : ArrVals) (R_ctx R : Mem 64 → Prop) :
@@ -153,7 +154,7 @@ private theorem tr_lit_unroll_step_eq {F0 : CNF Nat} {F_cur : List (List Nat)}
         (vs_r.set .values ((vs_r.values.set ul.toNat 0#8).set (ul.toNat ^^^ 1) 0#8)) := by
   have hmv_lt := hu.bounds.max_vars_lt; unfold dimacsBound at hmv_lt
   have hte_le := hu.bounds.trail_end_le; have hcv_le := hu.bounds.cur_vars_le
-  have hte1 : (h_r.trail_end - 1#64).toNat = h_r.trail_end.toNat - 1 := by bv_omega
+  have hte1 : (h_r.trail_end - 1#64).toNat = h_r.trail_end.toNat - 1 := by bv_alg
   obtain ⟨ul, hget, hult, hu'⟩ := hu.unroll_step hw0 hpre_vals hpre_cv hb_pre hgt
   have hcv : h_r.cur_vars = h_pre.cur_vars := by rw [hu.hdr_eq]; rfl
   have hmv : h_r.max_vars = h_pre.max_vars := by rw [hu.hdr_eq]; rfl
@@ -591,15 +592,15 @@ private theorem tr_lit_del_phase_wp {Γ : Env}
             have h_dst_sh : (dst >>> 1#32).toNat < vs_del.flags.length := by
               rw [h_flg_len]; rw [← h_r_cv] at hdst_lt; grind (instances := 0)
             have h_s_idx : (BitVec.setWidth 64 (src >>> 1#32) * 4#64).toNat / 4 =
-                (src >>> 1#32).toNat := by bv_omega
+                (src >>> 1#32).toNat := by bv_alg
             have h_d_idx : (BitVec.setWidth 64 (dst >>> 1#32) * 4#64).toNat / 4 =
-                (dst >>> 1#32).toNat := by bv_omega
+                (dst >>> 1#32).toNat := by bv_alg
             have hp_lt_wcap0 : p_v < h0.wcap.toNat := by
               have h1 := hto_r.base.end_le_wlen
               have h2 := hto_r.base.bounds.wlen_le
               rw [h_r_wc] at h2; omega
             have hp_idx_del : (p_bv * 4#64).toNat / 4 = p_v := by
-              have : p_bv.toNat = p_v := hp_bv_eq; bv_omega
+              have : p_bv.toNat = p_v := hp_bv_eq; bv_alg
             have hp_wlen_del : p_v < vs_del.watch_stk.length := by
               rw [h_wstk_len]; exact hp_lt_wcap0
             rw [← litMem_eq_arrSet] at hm_del
@@ -841,7 +842,7 @@ private theorem tr_lit_unroll_del_wp {Γ : Env}
                       have := hu_r.bounds.trail_end_le; have := hu_r.bounds.cur_vars_le
                       have hmv_r : h_r.max_vars.toNat = h0.max_vars.toNat := by
                         rw [hu_r.hdr_eq]; exact congrArg BitVec.toNat h_l'_mv
-                      bv_omega
+                      bv_alg
                     rw [litMem_eq_unroll hp hu_r.hdr_eq, h_l'_val, h_l'_trl] at hmr
                     dsimp only
                     sym =>
@@ -1153,7 +1154,7 @@ private theorem tr_lit_bin_step_wp {Γ : Env}
   have hmv0 : h0.max_vars.toNat < 2 * 2 ^ 28 := hmv_l ▸ hmv
   have hcv_le0 : h0.cur_vars.toNat ≤ h0.max_vars.toNat := by
     have := hb_l.bounds.cur_vars_le; rwa [hcv_l, hmv_l] at this
-  have h_nlits_u64 : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by bv_omega
+  have h_nlits_u64 : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h0.cur_vars.toNat := by bv_alg
   let dst := w0 &&& 0x7FFFFFFF#32
   obtain ⟨_, hdst_lt, _, hto_skip⟩ := hto_l.skip_bin hp_lt hw0_get hw0_fl
   have hdst_lt0 : dst.toNat < 2 * h0.cur_vars.toNat := by rw [← hcv_l]; exact hdst_lt
@@ -1218,7 +1219,7 @@ private theorem tr_lit_bin_step_wp {Γ : Env}
             have : vs_l.trail.length = h_l.max_vars.toNat := hb_l.lens .trail (by decide)
             have := hb_l.bounds.cur_vars_le; omega
           have htrl_mul : (h_l.trail_end * 4#64).toNat / 4 = h_l.trail_end.toNat := by
-            have := hb_l.bounds.trail_end_le; have := hb_l.bounds.cur_vars_le; bv_omega
+            have := hb_l.bounds.trail_end_le; have := hb_l.bounds.cur_vars_le; bv_alg
           have hte1_bv : h_l.trail_end + 1#64 = h_l.trail_end + 1#64 := rfl
           have hsrc_bv : (BitVec.setWidth 64 src).toNat = src.toNat := tr_bv32_setWidth64 src
           have hnot_bv : (BitVec.setWidth 64 (src ^^^ 1#32)).toNat = src.toNat ^^^ 1 := by
@@ -1364,7 +1365,7 @@ private theorem tr_lit_outer_step_wp {Γ : Env}
   have hst_l := hb_l.hdr_step
   unfold dimacsBound at hmv hwc
   have h_nlits_u64 : (h0.cur_vars <<< (1 : Nat)).toNat = 2 * h_init.cur_vars.toNat := by
-    rw [h_init_cv]; bv_omega
+    rw [h_init_cv]; bv_alg
   have h_wcap_l : h_l.wcap.toNat = h_init.wcap.toNat := by
     rw [TransLitHdrStep] at hst_l; rw [hst_l]; rfl
   have h_wstk_len_l : vs_l.watch_stk.length = h_init.wcap.toNat := by
@@ -1392,10 +1393,10 @@ private theorem tr_lit_outer_step_wp {Γ : Env}
           rw [h_wstk_len_l, ← h_wcap_l]; omega
         have hp_idx : (p * 4#64).toNat / 4 = p.toNat := by
           have := hb_l.end_le_wlen; have := hb_l.bounds.wlen_le
-          rw [← h_wcap_l] at hwc_i; bv_omega
+          rw [← h_wcap_l] at hwc_i; bv_alg
         have hp_idx' : p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = p.toNat := by
           have := hb_l.end_le_wlen; have := hb_l.bounds.wlen_le
-          rw [← h_wcap_l] at hwc_i; bv_omega
+          rw [← h_wcap_l] at hwc_i; bv_alg
         have hp_idx_wc : p.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs_l.watch_stk.length := by
           rw [hp_idx']; exact hp_wc
         let w0 := vs_l.watch_stk[p.toNat]'hp_wc
@@ -1425,7 +1426,7 @@ private theorem tr_lit_outer_step_wp {Γ : Env}
               obtain ⟨hp2_le, hto_lg⟩ := hto_l.skip_large hp_lt hw0_get hfl_0
               have hp2_bv : (p + 2#64).toNat = p.toNat + 2 := by
                 have := hb_l.end_le_wlen; have := hb_l.bounds.wlen_le
-                rw [← h_wcap_l] at hwc_i; bv_omega
+                rw [← h_wcap_l] at hwc_i; bv_alg
               exact hL (p + 2#64) red h_l ext_l vs_l R_ctx_l failed ml (by rw [hp2_bv]; omega)
                 hm6_l (m6ExtW2aRel_refl ext_l) (by rw [hp2_bv]; exact hto_lg) hfail_l hcx_l hml
           · ftactic =>
@@ -1439,7 +1440,7 @@ private theorem tr_lit_outer_step_wp {Γ : Env}
                 rw [hw0_ld']; exact h
               have hp1_bv : (p + 1#64).toNat = p.toNat + 1 := by
                 have := hb_l.end_le_wlen; have := hb_l.bounds.wlen_le
-                rw [← h_wcap_l] at hwc_i; bv_omega
+                rw [← h_wcap_l] at hwc_i; bv_alg
               rw [hw0_ld]
               have hw_idx_c : (h0.cur_vars <<< 1#64) = (h_init.cur_vars <<< 1#64) := by
                 rw [h_init_cv]
@@ -1511,7 +1512,7 @@ private theorem tr_lit_post_wrap_wp {Γ : Env}
           rwa [show (Eq (h'.At hp) ⋆ array64 (hp - 2304#64) ext_c ⋆
               ArrSet h' transLitArrs vs' ⋆ R' ⋆ R) =
             (Eq (h'.At hp) ⋆ ArrSet h' transLitArrs vs' ⋆ R' ⋆
-              (array64 (hp - 2304#64) ext_c ⋆ R)) from by ac_rfl]))
+              (array64 (hp - 2304#64) ext_c ⋆ R)) from by fperm]))
 
 private theorem tr_lit_post_zero_wp {Γ : Env}
     {Ctx : BitVec 64 → FullHdr → ArrVals → (Mem 64 → Prop) → Prop}
@@ -1593,7 +1594,7 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
   have hsrc_vlen : src.toNat < vs0.values.length := by
     have : vs0.values.length = 2 * h0.max_vars.toNat := hl0 .values (by decide)
     omega
-  have hshl_eq : (BitVec.setWidth 64 src <<< (1 : Nat)).toNat = 2 * src.toNat := by bv_omega
+  have hshl_eq : (BitVec.setWidth 64 src <<< (1 : Nat)).toNat = 2 * src.toNat := by bv_alg
   have hwv_len0 : vs0.watch_vec.length = 4 * h0.max_vars.toNat := hl0 .watch_vec (by decide)
   have hw0_b : (BitVec.setWidth 64 src <<< (1 : Nat)).toNat < vs0.watch_vec.length := by
     rw [hshl_eq, hwv_len0]; omega
@@ -1620,10 +1621,10 @@ public theorem kissat_transitive_reduce_literal_wp_ctx {Γ : Env}
           have hdom := hw0.vals_domain src.toNat hsrc_lt
           exact hg ▸ tr_vals_zero_of_domain (hg ▸ hdom) rfl (by assumption)
         have hidx0 : (BitVec.setWidth 64 src <<< (1 : Nat) * 4#64).toNat / 4 =
-            (BitVec.setWidth 64 src <<< (1 : Nat)).toNat := by bv_omega
+            (BitVec.setWidth 64 src <<< (1 : Nat)).toNat := by bv_alg
         have hidx1_mul :
             ((BitVec.setWidth 64 src <<< (1 : Nat) + 1#64) * 4#64).toNat / 4 =
-              2 * src.toNat + 1 := by bv_omega
+              2 * src.toNat + 1 := by bv_alg
         have hw0_b' : (BitVec.setWidth 64 src <<< (1 : Nat) * 4#64).toNat / 4 <
             vs0.watch_vec.length := by rw [hidx0]; exact hw0_b
         have hw1_b' : ((BitVec.setWidth 64 src <<< (1 : Nat) + 1#64) * 4#64).toNat / 4 <

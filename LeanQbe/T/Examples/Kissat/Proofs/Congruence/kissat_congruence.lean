@@ -34,6 +34,7 @@ public import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Proof of `kissat_congruence` (`Proofs.Congruence.kissat_congruence`)
@@ -75,7 +76,7 @@ private theorem cg_gcap_bounds (scr_cap : BitVec 64) (hsc_ge : 256 ≤ scr_cap.t
         (0x03FFFFFF#64 : BitVec 64).toNat ≤ 67108863) ∧
       (¬0x03FFFFFF#64 < g_cap0 → g_cap0.toNat ≤ 67108863) := by
   unfold dimacsBound at hsc_lt
-  have h3 : (scr_cap * 3#64).toNat = 3 * scr_cap.toNat := by bv_omega
+  have h3 : (scr_cap * 3#64).toNat = 3 * scr_cap.toNat := by bv_alg
   have hse : BitVec.signExtend 64 3#32 = 3#64 := by decide
   have hr : ((scr_cap * 3#64) >>> BitVec.signExtend 64 3#32).toNat = 3 * scr_cap.toNat / 8 := by
     rw [hse, show (scr_cap * 3#64) >>> 3#64 = (scr_cap * 3#64) >>> (3#64 : BitVec 64).toNat
@@ -86,9 +87,6 @@ private theorem cg_gcap_bounds (scr_cap : BitVec 64) (hsc_ge : 256 ≤ scr_cap.t
     fun hle => ?_⟩
   · have h1 := BitVec.lt_def.mp hlt; rw [hmax, hr] at h1; omega
   · have h1 := BitVec.not_lt.mp hle; have h2 := BitVec.le_def.mp h1; rw [hmax] at h2; exact h2
-
-private theorem cg_bv64_shl_nat1_top (x : BitVec 64) : (x <<< (1 : Nat)) = x <<< 1#64 := by
-  apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_shiftLeft]
 
 private theorem cg_dense_prop_core (Γ : Env)
     (hDenseProp : Γ.Has "kissat_dense_propagate" densePropagateSpec)
@@ -933,7 +931,7 @@ public theorem kissat_congruence_wp (Γ : Env)
               · have hcv_le1 := hcore_1.bounds.cur_vars_le
                 have hmx1 := hcore_1.bounds.max_vars_lt; unfold dimacsBound at hmx1
                 have hnlits1 : (h1.cur_vars <<< (1 : Nat)).toNat = 2 * h1.cur_vars.toNat := by
-                  rw [cg_bv64_shl_nat1_top]; exact cg_bv64_shl1_lt (by omega)
+                  rw [Lib.KissatBvKit.bv64_shl_nat1_eq]; exact cg_bv64_shl1_lt (by omega)
                 have hrep_len0 : vs_1.repr.length = 2 * h1.max_vars.toNat :=
                   hlen_1 .repr (by decide)
                 have hm_rep0 : (Eq (h1.At hp) ⋆ array (t := i32) h1.repr vs_1.repr ⋆
@@ -958,7 +956,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                               hm_rep0⟩)
                       fun Jr (i, ()) mr ⟨rep, hi_le, hr_len, hid, hmr⟩ _ihr => by
                         by_cases hi_lt : i.toNat < 2 * h1.cur_vars.toNat
-                        · have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_omega
+                        · have hi1 : (i + 1).toNat = i.toNat + 1 := by bv_alg
                           have hi_arr : i.toNat < rep.length := by rw [hr_len]; omega
                           sym =>
                             fsteps_nogrp
@@ -1013,7 +1011,7 @@ public theorem kissat_congruence_wp (Γ : Env)
                                       exact ⟨vs_2.tarjan_mark, Nat.zero_le _, htmk_len0, hm_tmk0⟩)
                                 fun Jt (j, ()) mt ⟨tmk, hj_le, ht_len, hmt⟩ _iht => by
                                   by_cases hj_lt : j.toNat < h1.cur_vars.toNat
-                                  · have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                                  · have hj1 : (j + 1).toNat = j.toNat + 1 := by bv_alg
                                     have hj_arr : j.toNat < tmk.length := by rw [ht_len]; omega
                                     sym =>
                                       fsteps_nogrp

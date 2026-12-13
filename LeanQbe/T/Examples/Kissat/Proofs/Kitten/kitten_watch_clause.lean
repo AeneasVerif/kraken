@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof for `kitten_watch_clause` (`Proofs.Kitten.kitten_watch_clause`)
@@ -25,6 +26,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -40,18 +43,6 @@ private theorem k1_wc_ptr_clsz {E : KittenSub} (hE : E.Valid) (kPtr : BitVec 64)
       kPtr + BitVec.ofNat 64 (4 * E.oClSz) := by
   rw [k1_ptr_cloff_step kPtr hE, k1_ptr_clsz_step kPtr hE]
 
-private theorem k1_wc_w0_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
-    ((cid <<< 1) <<< 1).toNat = 2 * (cid <<< 1).toNat ∧
-    ((cid <<< 1) <<< 1 + 1#32).toNat = 2 * (cid <<< 1).toNat + 1 ∧
-    ((cid <<< 1) <<< 1 + 1#32).toNat < 4 * nc := by
-  have := k1_bv32_cid_w0 h hnc; grind
-
-private theorem k1_wc_w1_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
-    (((cid <<< 1) ||| 1#32) <<< 1).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat ∧
-    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat + 1 ∧
-    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat < 4 * nc := by
-  have := k1_bv32_cid_w1 h hnc; grind
-
 private theorem k1_wc_ptr_wtail {E : KittenSub} (hE : E.Valid) (kPtr : BitVec 64) :
     (((kPtr + BitVec.ofNat 64 (4 * E.oWLink)) +
         BitVec.setWidth 64 (E.mc32 <<< (2 : Nat)) * 4) +
@@ -59,19 +50,6 @@ private theorem k1_wc_ptr_wtail {E : KittenSub} (hE : E.Valid) (kPtr : BitVec 64
       BitVec.setWidth 64 E.mc32 * 4 =
       kPtr + BitVec.ofNat 64 (4 * E.oWTail) := by
   rw [k1_wc_ptr_clsz hE kPtr, k1_ptr_wtail_step kPtr hE]
-
-private theorem k1_wc_step0_shl {w : BitVec 32} {mc : Nat}
-    (hw : w.toNat < 2 * mc) (hmc : mc ≤ 32768) :
-    (w <<< 1).toNat = 2 * w.toNat ∧
-    (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 ∧
-    (w <<< 1 + 1#32).toNat < 4 * mc := by
-  grind
-
-private theorem k1_wc_w0_ne_w1 (cid : BitVec 32) (hcid : cid.toNat < 32768) :
-    cid <<< 1 ≠ (cid <<< 1) ||| 1#32 := by
-  have h0 := (k1_bv32_cid_w0 hcid (by omega)).1
-  have h1 := (k1_bv32_cid_w1 hcid (by omega)).1
-  intro h; rw [h] at h0; omega
 
 private theorem k1_wc_step0_wl_even_odd {wn wb : List (BitVec 32)} {w vo : BitVec 32} {mc : Nat}
     (hwn_eq : wn.length = wb.length) (hwn_mc : wn.length = 2 * mc)
@@ -208,7 +186,7 @@ private theorem k1_wc_tail_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
         have htl_b := htl_bd.resolve_left htl_ne
         have htl_lt : (wt[l.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl := htl_b.1
         have htl_shl : ((wt[l.toNat]'(by omega)) <<< 1).toNat < 4 * E.maxCl := by
-          rw [htl_get]; have := (k1_wc_step0_shl htl_lt hmc).1; omega
+          rw [htl_get]; have := (Lib.KissatBvKit.bv32_step0_shl htl_lt hmc).1; omega
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -240,8 +218,8 @@ public theorem kitten_watch_clause_wp (Γ : Env) :
     rw [kittenInterleave_length hwl_eq, hsh.wnext_len]; omega
   have hw0 := k1_bv32_cid_w0 hcid hmc_b.2
   have hw1 := k1_bv32_cid_w1 hcid hmc_b.2
-  have hw0p := k1_wc_w0_shl1 hcid hmc_b.2
-  have hw1p := k1_wc_w1_shl1 hcid hmc_b.2
+  have hw0p := Lib.KissatBvKit.bv32_w0_shl1 hcid hmc_b.2
+  have hw1p := Lib.KissatBvKit.bv32_w1_shl1 hcid hmc_b.2
   have hcsz_len := hsh.clSz_len
   have hwh_len := hsh.whead_len
   have hwt_len := hsh.wtail_len
@@ -312,7 +290,7 @@ public theorem kitten_watch_clause_wp (Γ : Env) :
                     Option.getD_some]
                   right
                   refine ⟨hw0.2, ?_⟩
-                  exact k1_wc_w0_ne_w1 cid (Nat.lt_of_lt_of_le hcid hmc_b.2)
+                  exact Lib.KissatBvKit.bv32_w0_ne_w1 cid (Nat.lt_of_lt_of_le hcid hmc_b.2)
                 · rw [List.getElem?_set_ne hl01]; exact htl1
               sym =>
                 fsteps_nogrp

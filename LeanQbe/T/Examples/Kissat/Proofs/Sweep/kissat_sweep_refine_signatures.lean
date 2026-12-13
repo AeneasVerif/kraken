@@ -75,17 +75,17 @@ private theorem refSig_arr_set_eq (h : FullHdr) (vs : ArrVals) (sig' : List (Bit
 private theorem refSig_perm_setup (H W S G ST KH KF KV KR R : Mem 64 → Prop) :
     (H ⋆ (W ⋆ S ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) =
       (H ⋆ KH ⋆ (W ⋆ S ⋆ G ⋆ ST ⋆ KF ⋆ KV ⋆ KR ⋆ R)) := by
-  ac_rfl
+  fperm
 
 private theorem refSig_perm_in (H W S G S1 S2 KH KF KV KR R : Mem 64 → Prop) :
     (H ⋆ (W ⋆ S ⋆ G ⋆ ((S1 ⋆ S2) ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) =
       (S ⋆ (W ⋆ S2 ⋆ KV ⋆ (H ⋆ G ⋆ S1 ⋆ KH ⋆ KF ⋆ KR ⋆ R))) := by
-  ac_rfl
+  fperm
 
 private theorem refSig_perm_out (H W S G S1 S2 KH KF KV KR R : Mem 64 → Prop) :
     (S ⋆ (W ⋆ S2 ⋆ KV ⋆ (H ⋆ G ⋆ S1 ⋆ KH ⋆ KF ⋆ KR ⋆ R))) =
       (H ⋆ (W ⋆ S ⋆ G ⋆ ((S1 ⋆ S2) ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) := by
-  ac_rfl
+  fperm
 
 private theorem refSig_head_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {nv : BitVec 32} {h : FullHdr}

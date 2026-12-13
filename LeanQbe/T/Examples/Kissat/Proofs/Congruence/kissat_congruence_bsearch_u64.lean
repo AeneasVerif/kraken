@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_bsearch_u64`
@@ -87,7 +88,7 @@ public theorem kissat_congruence_bsearch_u64_wp (Γ : Env) :
                   have hlt_key : xs[lo'.toNat + (hi'.toNat - lo'.toNat) / 2]'(by omega) < key :=
                     BitVec.lt_def.mpr ‹_›
                   have hmid1 : (lo' + (hi' - lo') >>> (1 : Nat) + 1#64).toNat =
-                      lo'.toNat + (hi'.toNat - lo'.toNat) / 2 + 1 := by bv_omega
+                      lo'.toNat + (hi'.toNat - lo'.toNat) / 2 + 1 := by bv_alg
                   refine hJs (lo' + (hi' - lo') >>> (1 : Nat) + 1#64, hi')
                     ⟨by omega, by omega, by omega, h3, fun idx hi1 hi2 hkey => ?_⟩
                   have ⟨_, hh⟩ := hcontain idx hi1 hi2 hkey

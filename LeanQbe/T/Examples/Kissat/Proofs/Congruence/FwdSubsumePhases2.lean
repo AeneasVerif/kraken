@@ -120,7 +120,7 @@ private theorem fs_flush_set_sz {maxv lit new_sz : Nat} {wvec : List (BitVec 32)
             (.jump Jdo.1 (.imm true, ()))))
       (.jump Jdj_ex (.imm true, (.var dj.1, ())))) .nil) fun Jdj => .jump Jdj.1 (.imm 0, ())
 
-public theorem fs_sub_dj_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
+private theorem fs_sub_dj_wp (Γ : Env) (hFind : Γ.Has "kissat_congruence_find" congFindSpec)
     {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs vs_d : ArrVals}
     {R' : Mem 64 → Prop} {Q : Post [i64]} {X : XPost} {md_in : Mem 64} {hp : BitVec 64}
     {dref dsz : Val i32} {Jdj_ex : Cont [.bool, i32]}

@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_congruence_merge_condeq`
@@ -182,7 +183,7 @@ private theorem merge_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jc : Con
           exact hJc g' j scr1 mp hj_le hgl hgh hls hpf hsq hmp
       · ftactic =>
           have hj_lt : j.toNat < neg_n.toNat := by assumption
-          have hj1 : (j + 1#64).toNat = j.toNat + 1 := by bv_omega
+          have hj1 : (j + 1#64).toNat = j.toNat + 1 := by bv_alg
           have hg_le5 : g'.toNat + 5 ≤ g_cap.toNat := by assumption
           have ha2_eq : BitVec.setWidth 32 (wk2[j.toNat]'(by omega) >>> 32#64) = a1 := by
             first | exact (by assumption) | exact not_not.mp (by assumption)
@@ -236,7 +237,7 @@ private theorem merge_inner_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jc : Con
                       fsteps_nogrp
                       ftactic =>
                         have htag : ((2#32 <<< 28#32) ||| 3#32) = 536870915#32 := by decide
-                        have hg5 : (g' + 5#32).toNat = g'.toNat + 5 := by bv_omega
+                        have hg5 : (g' + 5#32).toNat = g'.toNat + 5 := by bv_alg
                         let scr2 := ((((scr1.set g'.toNat op0).set (g'.toNat + 1)
                           ((2#32 <<< 28#32) ||| 3#32)).set (g'.toNat + 2) cond).set
                             (g'.toNat + 3) op1).set (g'.toNat + 4) op2
@@ -360,8 +361,8 @@ public theorem kissat_congruence_merge_condeq_wp (Γ : Env) :
             · ftactic =>
                 have hi1_lt : i1.toNat < pos_n.toNat := by assumption
                 have hi2_lt : i2.toNat < neg_n.toNat := by assumption
-                have hi1_1 : (i1 + 1#64).toNat = i1.toNat + 1 := by bv_omega
-                have hi2_1 : (i2 + 1#64).toNat = i2.toNat + 1 := by bv_omega
+                have hi1_1 : (i1 + 1#64).toNat = i1.toNat + 1 := by bv_alg
+                have hi2_1 : (i2 + 1#64).toNat = i2.toNat + 1 := by bv_alg
                 refine wp_join_state (ts := [i32, i64, i64])
                   (α := BitVec 32 × BitVec 64 × BitVec 64 × List (BitVec 32))
                   (fun (g', i1', i2', _) => (g', i1', i2', ()))

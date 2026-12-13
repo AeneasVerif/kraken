@@ -717,7 +717,7 @@ public theorem sweep_expose_kvals {L : KittenLayout} {P : (Nat → Bool) → Pro
   intro ks E kp off; dsimp only [kp, off]; rw [array_scratch_eq_kitten hL hlen]
   change (array (t := i32) p (scr.take L.k6Base) ⋆ kittenMem E (L.kPtr p) ks) = _
   unfold kittenMem; funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 public theorem sweep_expose_kvals_lvl {L : KittenLayout} {P : (Nat → Bool) → Prop} {p : BitVec 64}
     {scr : List (BitVec 32)} (hL : L.Valid) (hlen : scr.length = L.scrLen)
@@ -740,7 +740,7 @@ public theorem sweep_expose_kvals_lvl {L : KittenLayout} {P : (Nat → Bool) →
   intro ks E kp off; dsimp only [kp, off]; rw [array_scratch_eq_kitten hL hlen]
   change (array (t := i32) p (scr.take L.k6Base) ⋆ kittenMem E (L.kPtr p) ks) = _
   unfold kittenMem; funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 public theorem sweepEqBufOk_push {F_cur : List (List Nat)} {cv neq : Nat}
     {ws2 : List (BitVec 32)} {la lc : BitVec 32}

@@ -11,6 +11,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_dec_clause_count` (`Proofs.Limits.kissat_dec_clause_count`)
@@ -39,33 +40,33 @@ public theorem kissat_dec_clause_count_wp (_Γ : Env) :
     fsteps
     · ftactic =>
         dsimp only [decClauseCountHdr, FullHdr.At]
-        have h1 : (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_omega
+        have h1 : (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_alg
         simp only [eq_true h1, ↓reduceIte]; exact hm
     · ftactic =>
         dsimp only [decClauseCountHdr, FullHdr.At]
-        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_omega
-        have h2 : (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_omega
-        have h3 : 0#64 < h.num_redundant := by bv_omega
+        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_alg
+        have h2 : (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_alg
+        have h3 : 0#64 < h.num_redundant := by bv_alg
         simp only [eq_false h1, eq_true h2, eq_true h3, ↓reduceIte]
         exact ‹(Eq _ ⋆ R) _›
     · ftactic =>
         dsimp only [decClauseCountHdr, FullHdr.At]
-        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_omega
-        have h2 : (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_omega
-        have h3 : ¬ 0#64 < h.num_redundant := by bv_omega
+        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_alg
+        have h2 : (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_alg
+        have h3 : ¬ 0#64 < h.num_redundant := by bv_alg
         simp only [eq_false h1, eq_true h2, eq_false h3, ↓reduceIte]; exact hm
     · ftactic =>
         dsimp only [decClauseCountHdr, FullHdr.At]
-        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_omega
-        have h2 : ¬ (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_omega
-        have h3 : 0#64 < h.num_irred := by bv_omega
+        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_alg
+        have h2 : ¬ (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_alg
+        have h3 : 0#64 < h.num_irred := by bv_alg
         simp only [eq_false h1, eq_false h2, eq_true h3, ↓reduceIte]
         exact ‹(Eq _ ⋆ R) _›
     · ftactic =>
         dsimp only [decClauseCountHdr, FullHdr.At]
-        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_omega
-        have h2 : ¬ (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_omega
-        have h3 : ¬ 0#64 < h.num_irred := by bv_omega
+        have h1 : ¬ (hdr &&& 0x00080000#32) ≠ 0#32 := by bv_alg
+        have h2 : ¬ (hdr &&& 0x00400000#32) ≠ 0#32 := by bv_alg
+        have h3 : ¬ 0#64 < h.num_irred := by bv_alg
         simp only [eq_false h1, eq_false h2, eq_false h3, ↓reduceIte]; exact hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Limits

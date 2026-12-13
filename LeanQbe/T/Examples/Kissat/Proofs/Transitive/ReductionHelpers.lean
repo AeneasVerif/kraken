@@ -772,7 +772,7 @@ private theorem tr_red_step2_wp {Γ : Env}
                 (ArrSet h_l transLitArrs vs_l ⋆ ArrSet h_l transRedExtraArrs vs_f) ⋆ R_f ⋆ R) =
               (Eq (h_l.At hp) ⋆ array64 (hp - 2304#64) ext_l ⋆ ArrSet h_l transLitArrs vs_l ⋆
                 (ArrSet h_l transRedExtraArrs vs_f ⋆ R_f) ⋆ R) := by
-            ac_rfl
+            fperm
           rw [heq_m]
           exact hm_l
         sym =>
@@ -1018,7 +1018,7 @@ private theorem tr_red_step1_wp {Γ : Env}
                 (ArrSet h_l transLitArrs vs_l ⋆ ArrSet h_l transRedExtraArrs vs_f) ⋆ R_f ⋆ R) =
               (Eq (h_l.At hp) ⋆ array64 (hp - 2304#64) ext_l ⋆ ArrSet h_l transLitArrs vs_l ⋆
                 (ArrSet h_l transRedExtraArrs vs_f ⋆ R_f) ⋆ R) := by
-            ac_rfl
+            fperm
           rw [heq_m]
           exact hm_l
         sym =>

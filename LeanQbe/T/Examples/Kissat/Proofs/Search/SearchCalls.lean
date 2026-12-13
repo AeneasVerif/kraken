@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Search.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # `SearchMem` Call Wrappers & Termination Measure (`Proofs.Search.SearchCalls`)
@@ -195,7 +196,7 @@ private theorem learnConflictOkW_congr {F_cur : List (List Nat)} {h : FullHdr}
 private theorem lift_search_sep {A F F' R : Mem 64 → Prop} (hF : ∀ x, F x → F' x) {m : Mem 64}
     (hm : (A ⋆ (F ⋆ R)) m) : (A ⋆ F' ⋆ R) m :=
   sep_cast (sep_mono_r (P := A) (Q := F ⋆ R) (Q' := F' ⋆ R)
-    (fun _ hx => sep_mono hF hx) hm) (by ac_rfl)
+    (fun _ hx => sep_mono hF hx) hm) (by fperm)
 
 /-- Refines `prepLuckySpecWith F` into `Spec.Lucky.luckySpec` for any `CompactCfgFrame F`. -/
 public theorem prepLuckySpecWith_of_spec
@@ -211,7 +212,7 @@ public theorem prepLuckySpecWith_of_spec
     unfold SearchPrepMem at hm
     rw [ArrSet.carve luckyArrays luckyArrays_subset_preprocessArrs preprocessArrs_nodup
       luckyArrays_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   refine ⟨F0, h, ext, vs,
     ArrSet h (preprocessArrs.filter (· ∉ luckyArrays)) vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R,
     searchSparseInv_toLucky hm6 hb hl hsp, hm_carved,
@@ -233,7 +234,7 @@ public theorem prepLuckySpecWith_of_spec
       rw [← ArrSet.merge luckyArrays luckyArrays_subset_preprocessArrs preprocessArrs_nodup
         luckyArrays_nodup, ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
       unfold LuckyMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq post.cfg_eq)) hm1
   have hb' := searchHdrBounds_of_cfgEq_lucky post.cfg_eq post.cur_vars_eq hb post.lengths
   have hl' : ArrLensOk h' preprocessArrs vs'' := fun a ha => by
@@ -263,7 +264,7 @@ public theorem searchLuckySpecWith_of_spec
     unfold SearchMem at hm
     rw [ArrSet.carve luckyArrays luckyArrays_subset_searchArrs searchArrs_nodup
       luckyArrays_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, h, ext, vs,
     ArrSet h (searchArrs.filter (· ∉ luckyArrays)) vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R,
@@ -286,7 +287,7 @@ public theorem searchLuckySpecWith_of_spec
       rw [← ArrSet.merge luckyArrays luckyArrays_subset_searchArrs searchArrs_nodup
         luckyArrays_nodup, ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
       unfold LuckyMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq post.cfg_eq)) hm1
   have hb' := searchHdrBounds_of_cfgEq_lucky post.cfg_eq post.cur_vars_eq hb post.lengths
   have hl_lk : ArrLensOk h' luckyArrays vs'' := fun a ha => by
@@ -312,7 +313,7 @@ public theorem searchPropagateSrchSpecWith_of_spec
     unfold SearchPrepMem
     unfold SearchMem at hm
     rw [searchArrs_carve_preprocess] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (searchArrs.filter (· ∉ preprocessArrs)) vs ⋆ F hp h ⋆ R,
@@ -335,7 +336,7 @@ public theorem searchPropagateSrchSpecWith_of_spec
       rw [← ArrSet.merge preprocessArrs preprocessArrs_subset_searchArrs searchArrs_nodup
         preprocessArrs_nodup, ← hset_in, ← hset_rest]
       unfold SearchPrepMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq hc')) hm1
   have hl'' : ArrLensOk h' searchArrs vs'' :=
     arrLensOk_compat_merge (.of_cfgEq hc')
@@ -358,7 +359,7 @@ public theorem searchAnalyzeSpecWith_of_spec
     unfold SearchMem at hm
     rw [ArrSet.carve analyzeArrays analyzeArrays_subset_searchArrs searchArrs_nodup
       analyzeArrays_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (searchArrs.filter (· ∉ analyzeArrays)) vs ⋆ swpSchedRegion h ⋆ F hp h ⋆ R,
@@ -381,7 +382,7 @@ public theorem searchAnalyzeSpecWith_of_spec
       rw [← ArrSet.merge analyzeArrays analyzeArrays_subset_searchArrs searchArrs_nodup
         analyzeArrays_nodup, ← hset_in, ← hset_rest, swpSchedRegion_cfgEq post.cfg_eq]
       unfold AnalyzeMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq post.cfg_eq)) hm1
   have hotfs := post.otfsInvW
   have hb' := searchHdrBounds_of_analyze post.cfg_eq post.cur_vars_eq hb hotfs.lengths
@@ -427,7 +428,7 @@ public theorem searchReduceSpecWith_of_spec
     unfold SearchMem at hm
     rw [ArrSet.carve reduceArrays reduceArrays_subset_searchArrs searchArrs_nodup
       reduceArrays_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, F_cur, h, ext, vs, ArrSet h (searchArrs.filter (· ∉ reduceArrays)) vs ⋆ F hp h ⋆ R,
     searchSparseInvW_toReduceInvW hm6 hb hl_prep hw, fun _ => hb.delayed_cap_lt, hm_carved,
@@ -455,7 +456,7 @@ public theorem searchReduceSpecWith_of_spec
         reduceArrays_nodup, ← hset_in, ← hset_rest]
       simp only [Bool.false_eq_true, ↓reduceIte] at hm'
       unfold ReduceMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' hcomp) hm1
   have hb' := searchHdrBounds_of_reduce hrc hb hw'.lengths htl' hmc'
   have hl_rd : ArrLensOk h' reduceArrays vs'' := fun a ha => by
@@ -500,7 +501,7 @@ public theorem searchFlushTrailSpecWith_of_spec
     unfold SearchMem at hm
     rw [ArrSet.carve Spec.PropSearch.flushTrailArrs flushTrailArrs_subset_searchArrs
       searchArrs_nodup Spec.PropSearch.flushTrailArrs_nodup] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hpb : Spec.PropSearch.PropSearchHdrBounds h :=
     { dense := hb.dense
       delayed_cap_lt := by have := hb.delayed_cap_lt; unfold Ref.dimacsBound at *; omega }
@@ -534,7 +535,7 @@ public theorem searchFlushTrailSpecWith_of_spec
         searchArrs_nodup Spec.PropSearch.flushTrailArrs_nodup, ← hset_in, ← hset_rest,
         swpSchedRegion_cfgEq hce']
       unfold Spec.PropSearch.FlushTrailM6Mem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' (.of_cfgEq hce')) hm1
   have hb' : SearchHdrBounds h' :=
     { dense := hpb'.dense
@@ -597,7 +598,7 @@ public theorem searchSimplifySpecWith_of_spec
     unfold SearchPrepMem
     unfold SearchMem at hm
     rw [searchArrs_carve_preprocess] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   have hl_prep := arrLensOk_subset preprocessArrs_subset_searchArrs hl
   refine ⟨F0, h, ext, vs, ArrSet h (searchArrs.filter (· ∉ preprocessArrs)) vs ⋆ F hp h ⋆ R,
     hm6, hb, hl_prep, hsp, hm_carved,
@@ -619,7 +620,7 @@ public theorem searchSimplifySpecWith_of_spec
       rw [← ArrSet.merge preprocessArrs preprocessArrs_subset_searchArrs searchArrs_nodup
         preprocessArrs_nodup, ← hset_in, ← hset_rest]
       unfold SearchPrepMem at hm'
-      exact sep_cast hm' (by ac_rfl)
+      fperm hm'
     exact lift_search_sep (hF hp h h' hc') hm1
   have hl'' : ArrLensOk h' searchArrs vs'' :=
     arrLensOk_compat_merge hc' (fun a ha => by rw [heq_sub a ha]; exact hl' a ha) hl heq_out

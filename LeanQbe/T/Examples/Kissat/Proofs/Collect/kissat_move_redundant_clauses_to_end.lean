@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_move_redundant_clauses_to_end`
@@ -39,13 +40,11 @@ open LeanQbe.T.Examples.Kissat.Src.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
 
-private theorem me_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem me_add_m4 {a b : Nat} (h : a + b < 2 ^ 29) :
     ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
   rw [← BitVec.ofNat_add (n := 64) a b]
-  have hn : (BitVec.ofNat 64 (a + b)).toNat = a + b := me_ofNat64 (Nat.lt_trans h (by decide))
+  have hn : (BitVec.ofNat 64 (a + b)).toNat = a + b := Common.bv64_ofNat_toNat (Nat.lt_trans h
+      (by decide))
   rw [bv64_mul4_div4 (by rw [hn]; pruned_omega), hn]
 
 private def MoveEndArFrame (h : FullHdr) (hp : BitVec 64) (scr rsns : List (BitVec 32))
@@ -216,7 +215,7 @@ private theorem moveEnd_count_wp {Γ : Env} {Q : Post []} {X : XPost}
     (fun (p, _) => dst.toNat - p) CountInv ?_ ?_
   · intro JL hLoop
     have hfr64 : BitVec.ofNat 64 first_red.toNat = first_red :=
-      BitVec.eq_of_toNat_eq (me_ofNat64 first_red.isLt)
+      BitVec.eq_of_toNat_eq (Common.bv64_ofNat_toNat first_red.isLt)
     sym =>
       fsteps_nogrp
       ftactic =>
@@ -226,7 +225,7 @@ private theorem moveEnd_count_wp {Γ : Env} {Q : Post []} {X : XPost}
   · intro JL ⟨p, rwc⟩ mL ⟨hmL_eq, hfr_p, hp_dst, hrwc_le, hmv_pre, hmv_rem⟩ hLoop
     subst mL
     rw [Blocks.get_here]; dsimp only
-    have hp64 : (BitVec.ofNat 64 p).toNat = p := me_ofNat64 (by pruned_omega)
+    have hp64 : (BitVec.ofNat 64 p).toNat = p := Common.bv64_ofNat_toNat (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -265,7 +264,7 @@ private theorem moveEnd_count_wp {Γ : Env} {Q : Post []} {X : XPost}
                         BitVec.ofNat 64 (p + 3 + sz.toNat) := by
                       apply BitVec.eq_of_toNat_eq
                       rw [bv64_add_toNat (by rw [hp64, hcl_sz]; pruned_omega), hp64, hcl_sz,
-                        me_ofNat64 (by pruned_omega)]; pruned_omega
+                        Common.bv64_ofNat_toNat (by pruned_omega)]; pruned_omega
                     rw [hp_next_64]
                     refine hLoop (p + 3 + sz.toNat, rwc') m (by dsimp only; omega)
                       ⟨rfl, by omega, by omega, hrwc'_le, ?_, ?_⟩
@@ -289,7 +288,7 @@ private theorem moveEnd_count_wp {Γ : Env} {Q : Post []} {X : XPost}
                       rw [har_2]
                       have hsz_add : (BitVec.ofNat 64 rwc).toNat +
                           (3 + BitVec.setWidth 64 sz).toNat = rwc + (3 + sz.toNat) := by
-                        rw [me_ofNat64 (by pruned_omega), hcl_sz]
+                        rw [Common.bv64_ofNat_toNat (by pruned_omega), hcl_sz]
                       rw [hsz_add, ite_eq_left hred]
                       exact ⟨rfl, rfl, hadd_le⟩
                   · ftactic =>
@@ -345,7 +344,7 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
   refine wp_while_state1 (fun q => BitVec.ofNat 64 q) (fun q => dst.toNat - q) FbInv ?_ ?_
   · intro Jf hFb
     have hfr64 : BitVec.ofNat 64 first_red.toNat = first_red :=
-      BitVec.eq_of_toNat_eq (me_ofNat64 first_red.isLt)
+      BitVec.eq_of_toNat_eq (Common.bv64_ofNat_toNat first_red.isLt)
     sym =>
       fsteps_nogrp
       ftactic =>
@@ -359,7 +358,7 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
   · intro Jf q mF ⟨hfr_q, hq_dst, arCurr, harC_len, harC_pre, harC_suf,
         rwPre, rwRem, hrw_sum, hmv_p, hmv_r, hmvC_p, hrc_fwd, hblkC, hmF⟩ hFb
     rw [Blocks.get_here]; dsimp only
-    have hq64 : (BitVec.ofNat 64 q).toNat = q := me_ofNat64 (by pruned_omega)
+    have hq64 : (BitVec.ofNat 64 q).toNat = q := Common.bv64_ofNat_toNat (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -468,7 +467,7 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
               q + 3 + sz.toNat := by
             rw [show (BitVec.ofNat 64 q + 3) = BitVec.ofNat 64 (q + 3) from
                 (BitVec.ofNat_add (n := 64) q 3).symm,
-              me_ofNat64 (by pruned_omega), bv32_zext64_toNat]
+              Common.bv64_ofNat_toNat (by pruned_omega), bv32_zext64_toNat]
           sym =>
             fsteps_nogrp
             · ftactic => rw [harC_2, hq_next_eq]; omega
@@ -534,7 +533,7 @@ public theorem kissat_move_redundant_clauses_to_end_wp (Γ : Env)
       rw [moveEndCountSlice_eq]
       refine moveEnd_count_wp hfr_dst (by omega) (by omega) hmv_orig (moveEnd_box_ar hm)
         fun hmv_take => ?_
-      have hrw64 : (BitVec.ofNat 64 rw0).toNat = rw0 := me_ofNat64 (by pruned_omega)
+      have hrw64 : (BitVec.ofNat 64 rw0).toNat = rw0 := Common.bv64_ofNat_toNat (by pruned_omega)
       sym =>
         fsteps_nogrp
         · ftactic =>

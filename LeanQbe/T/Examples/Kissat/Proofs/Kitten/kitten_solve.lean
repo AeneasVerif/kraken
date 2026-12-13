@@ -24,6 +24,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SolvePrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc `Func.wp` Proof for `kitten_solve` (`Proofs.Kitten.kitten_solve`)
@@ -39,6 +40,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -84,16 +87,6 @@ private theorem k2s_wp_store_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
   rw [← haddr] at h1 h2
   exact ⟨h1, hk _ h2⟩
 
-private theorem k2s_addr_i32 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx * 4#64 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt; simp [BitVec.toNat_mul, BitVec.toNat_setWidth]; omega
-
-private theorem k2s_addr_i8 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx = base + BitVec.ofNat 64 (1 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt; simp [BitVec.toNat_setWidth]
-
 private theorem k2_assign_lvl_inc_pre {E : KittenSub} {P : (Nat → Bool) → Prop}
     {ks : KittenState} (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
     (hsync : KittenTrailSynced ks) (hup : K2LvlUpper ks) :
@@ -107,7 +100,7 @@ private theorem k2_assign_lvl_inc_pre {E : KittenSub} {P : (Nat → Bool) → Pr
   have hmE := (kittenSub_effV_bounds hE).2.1
   have hle_te := k2_lvl_le_nassump_add_trl_end hinv hup
   have hnv := hcl.nv_le; have hna := hcl.nassump_le; have hte := hinv.assign.trl_end_le
-  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_omega
+  have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_alg
   have hne0 : ks.lvl + 1#32 ≠ 0#32 := by grind
   have hinv_l := k2_inv_set_lvl hinv (ks.lvl + 1#32) fun w hw => by
     change (ks.lvlArr[w]?.getD 0#32).toNat ≤ (ks.lvl + 1#32).toNat
@@ -208,10 +201,11 @@ private theorem k2_solve_qlist_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hshl_v : (c' <<< (1 : BitVec 32)).toNat < km.vals.length := by
           rw [hsh_m.vals_len]; exact hc_2e
         have hqp_l : c'.toNat < km.qprev.length := by rw [hsh_m.qprev_len]; exact hc_e
-        have hs_1 : (s' + 1).toNat = s'.toNat + 1 := by bv_omega
+        have hs_1 : (s' + 1).toNat = s'.toNat + 1 := by bv_alg
         have hm_vl := hm_v; dsimp only [K2SolveMem] at hm_vl; rw [k1f_pull4] at hm_vl
         c0_hstraight
-        refine k2s_wp_load_i8 (k2s_addr_i8 _ (c' <<< (1 : BitVec 32))) hshl_v hm_vl ?_
+        refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ (c' <<< (1 : BitVec 32))) hshl_v hm_vl
+          ?_
         clear hm_vl
         c0_hstraight; c0_hstep_np
         · have hv0 : km.vals[(c' <<< (1 : BitVec 32)).toNat]'hshl_v = 0#8 :=
@@ -224,7 +218,7 @@ private theorem k2_solve_qlist_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           exact hB (c', c', s') m_v ⟨Or.inr ⟨hc_lt, hv0'⟩, hm_v⟩
         · have hm_qp := hm_v; dsimp only [K2SolveMem] at hm_qp; rw [k1f_pull1] at hm_qp
           c0_hstraight
-          refine k2s_wp_load_i32 (k2s_addr_i32 _ c') hqp_l hm_qp ?_
+          refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ c') hqp_l hm_qp ?_
           clear hm_qp; c0_hstraight
           exact hL (km.qprev[c'.toNat]'hqp_l, s' + 1) m_v
             (by dsimp only; rw [hs_1]; omega) ⟨by dsimp only; rw [hs_1]; omega, hm_v⟩
@@ -308,10 +302,11 @@ private theorem k2_solve_linear_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨hc3_shl, hc3_2e, _⟩ := k2_solve_pick_bounds hmE2 hnv_m hc3_lt
       have hshl_v : (c3 <<< (1 : BitVec 32)).toNat < km.vals.length := by
         rw [hsh_m.vals_len]; exact hc3_2e
-      have hc3_1 : (c3 + 1).toNat = c3.toNat + 1 := by bv_omega
+      have hc3_1 : (c3 + 1).toNat = c3.toNat + 1 := by bv_alg
       have hm_vl := hm_v3; dsimp only [K2SolveMem] at hm_vl; rw [k1f_pull4] at hm_vl
       c0_hstraight
-      refine k2s_wp_load_i8 (k2s_addr_i8 _ (c3 <<< (1 : BitVec 32))) hshl_v hm_vl ?_
+      refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ (c3 <<< (1 : BitVec 32))) hshl_v hm_vl
+        ?_
       clear hm_vl
       c0_hstraight; c0_hstep_np
       · have hv0 : km.vals[(c3 <<< (1 : BitVec 32)).toNat]'hshl_v = 0#8 :=
@@ -497,7 +492,7 @@ private theorem k2_solve_confl_analyze_wp {Γ : Env} {Q : Post [i64]} {X : XPost
                 args := (Arg.var kPtr, Arg.var p.fst, ()) } fun p =>
             Expr.store (t := i32) (Arg.imm 0) (Arg.var p.fst)
               (Expr.ret (Arg.imm 0, ()))))) m_l := by
-  have hlvl_pos : 0 < km.lvl.toNat := by bv_omega
+  have hlvl_pos : 0 < km.lvl.toNat := by bv_alg
   obtain ⟨hc_lt, hc_fals⟩ := hsi_m.confl_ok hconfl_ne
   obtain ⟨iw, hiw, hiw_lvl⟩ := hsi_m.topne hconfl_ne hlvl_pos
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAna
@@ -710,17 +705,17 @@ private theorem k2_solve_assump_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have halit_lt : alit.toNat < 2 * ks.nv.toNat := by
         rw [← halit_eq]; exact hcl.assump_ok ks.lvl.toNat hlvl_lt
       have halit_vl : alit.toNat < ks.vals.length := by rw [hsh.vals_len]; omega
-      have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_omega
+      have hlvl1 : (ks.lvl + 1#32).toNat = ks.lvl.toNat + 1 := by bv_alg
       c0_hstraight
       refine k2s_wp_load_i32 (i := 2) rfl (by rw [hkh]; decide) hm_a ?_
       rw [h2]
       have hm_as := hm_a; rw [k1f_pull3] at hm_as
       c0_hstraight
-      refine k2s_wp_load_i32 (k2s_addr_i32 _ ks.lvl) hlvl_as hm_as ?_
+      refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ks.lvl) hlvl_as hm_as ?_
       clear hm_as
       have hm_vl := hm_a; rw [k1f_pull4] at hm_vl
       c0_hstraight
-      refine k2s_wp_load_i8 (k2s_addr_i8 _ alit) halit_vl hm_vl ?_
+      refine k2s_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ alit) halit_vl hm_vl ?_
       clear hm_vl
       c0_hstraight; c0_hstep_np
       · have hav2 : ks.vals[alit.toNat]'halit_vl = 2#8 :=
@@ -940,7 +935,7 @@ private theorem k2_solve_decide_step_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     change K2SolveMem E kPtr ks_q h hp Rtail m_qs at hm_qs
     have hm_fl := hm_qs; dsimp only [K2SolveMem] at hm_fl; rw [k1f_pull2] at hm_fl
     c0_hstraight
-    refine k2s_wp_load_i32 (k2s_addr_i32 _ pick3) hpk_fl hm_fl ?_
+    refine k2s_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ pick3) hpk_fl hm_fl ?_
     clear hm_fl
     have hkh_q : (kittenHdrWords ks_q).length = 32 := kittenHdrWords_length hsh_m.hdrTail_len
     c0_hstraight
@@ -1386,7 +1381,7 @@ private theorem k2s_loop_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         · have hfuel_pos : 0 < fuel_m.toNat := by
             have h0 : BitVec.toNat (0 : BitVec 64) < fuel_m.toNat := by assumption
             simpa using h0
-          have hfuel_sub : (fuel_m - 1#64).toNat = fuel_m.toNat - 1 := by bv_omega
+          have hfuel_sub : (fuel_m - 1#64).toNat = fuel_m.toNat - 1 := by bv_alg
           have hfuel_le1 : (fuel_m - 1#64).toNat ≤ h.fuel.toNat := by omega
           c0_hstraight; c0_hstep_np
           · have hconfl_ne : confl_m ≠ 0xFFFFFFFF#32 := by assumption
@@ -1521,7 +1516,7 @@ private theorem kitten_solve_workMem_in (h : FullHdr) (hp : BitVec 64) (avail : 
             ((hp.toNat + avail) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat)) ⋆ R)) := by
   unfold kittenWorkMem
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 /-- Public `kittenSolveSpec` `Func.wp` theorem derived directly from `kitten_solve_full_wp`. -/
 private theorem kitten_solve_wp (Γ : Env)

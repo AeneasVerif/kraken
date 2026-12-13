@@ -26,6 +26,7 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrContractLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Dense` (`Proofs.Dense.Deps`)
@@ -211,7 +212,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
     ArrSet h (as.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R,
     hmv, hwc, hcv, hwl,
     hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-    hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by ac_rfl), ?_⟩
+    hlen .wsort (hsub (by decide)), hlay, hc1, hc2, sep_cast hm1 (by fperm), ?_⟩
   intro ok wlen' wusable' wvec' wstk' wsort' m' _ hpost hm'
   let h' := (h.set_wlen wlen').set_wusable wusable'
   let vs' := ((vs.set .watch_vec wvec').set .watch_stk wstk').set .wsort wsort'
@@ -219,7 +220,7 @@ public theorem pushWatchSpecWith_of_spec {as : List ArrayFieldTag}
       (ArrSet h (as.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs ⋆ R)) m' := by
     rw [ArrSet.congr_hdr (h := h') (h' := h) (rfl : h'.CfgEq h)]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have hm_out := ArrSet.merge_eq_mem hsub hnd (by decide) hp (rfl : h.CfgEq h')
     (fun _ hn =>
       (ArrVals.get_set_of_not_mem (a := .wsort) (by decide) hn).trans <|
@@ -598,13 +599,13 @@ public theorem searchPropagateL0SpecWith_of_spec :
       (Eq (h.At hp) ⋆ ArrSet h resumeSparseArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m)
   refine ⟨h, F0, F_cur, ext, vs, ArrSet h (resumeSparseArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
     hm6g, hb, hm6c, ArrLensOk.subset propSearchArrs_sub_resume hlen, hw, hwat, hnd, hdm,
-    sep_cast hm1 (by ac_rfl), ?_⟩
+    sep_cast hm1 (by fperm), ?_⟩
   intro r h' ext' vs' m' hm6g' hm6r' hfr hb' hlen' hw' hwat' hdm' halen' hfred' hperm' hfl' hr hr1
     hgu hm'
   let vs'' : ArrVals := ArrVals.patch propSearchArrs vs vs'
   have hm_out := ArrSet.merge_patch_mem propSearchArrs_sub_resume resumeSparseArrs_nodup
     propSearchArrs_nodup hp hfr.cfg
-    (sep_cast hm' (by ac_rfl) :
+    (sep_cast hm' (by fperm) :
       (Eq (h'.At hp) ⋆ ArrSet h' propSearchArrs vs' ⋆
         (ArrSet h (resumeSparseArrs.filter (· ∉ propSearchArrs)) vs ⋆
           (array64 (hp - 2304#64) ext' ⋆ R))) m')
@@ -947,14 +948,14 @@ public theorem dense_flushTrail_le_propSearch :
     hm6g, Spec.PropSearch.PropSearchHdrBounds.ofDenseCaps hb hm6c,
     ArrLensOk.subset hsub hlen, hw, fun _ => hwat, hnd, hdm, ?_, ?_⟩
   · unfold Spec.PropSearch.FlushTrailM6Mem
-    exact sep_cast hm1 (by ac_rfl)
+    fperm hm1
   · intro r h' ext' vs' m' hm6g' hm6s' hfp' hb' hlen' _ hgu' hcw_ex _ _ hwat' hnd' hperm'
       hfr_cases _ hfl' _ _ _ h20 h0 h1 hm'
     let vs'' : ArrVals := ArrVals.patch Spec.PropSearch.flushTrailArrs vs vs'
     have hm_out := ArrSet.merge_patch_mem hsub enterDenseArrs_nodup (by decide) hp hfp'.cfg
       (by
         unfold Spec.PropSearch.FlushTrailM6Mem at hm'
-        exact sep_cast hm' (by ac_rfl) :
+        fperm hm' :
         (Eq (h'.At hp) ⋆ ArrSet h' Spec.PropSearch.flushTrailArrs vs' ⋆
           (ArrSet h (enterDenseArrs.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆
             (array64 (hp - 2304#64) ext' ⋆ R))) m')

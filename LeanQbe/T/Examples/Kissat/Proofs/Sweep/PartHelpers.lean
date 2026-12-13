@@ -10,6 +10,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared `u64`↔`u32` Partition-Stack & Acyclic Schedule Helpers (`Proofs.Sweep.PartHelpers`)
@@ -26,6 +27,8 @@ set_option framecalc.check true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -314,21 +317,6 @@ private theorem swp_nodup_nat_length_le :
           have := ih hnd.2; omega
     omega
 
-private theorem swp_nodup_getElem_ne {α : Type _} :
-    ∀ {xs : List α}, xs.Nodup → ∀ {i j : Nat} (hi : i < xs.length) (hj : j < xs.length),
-      i ≠ j → xs[i]'hi ≠ xs[j]'hj
-  | [], _, _, _, hi, _, _ => absurd hi (Nat.not_lt_zero _)
-  | _ :: xs, hnd, 0, j + 1, _, hj, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, 0, hi, _, _ => fun heq => by
-    simp only [List.nodup_cons, List.getElem_cons_zero, List.getElem_cons_succ] at hnd heq
-    exact hnd.1 (heq.symm ▸ List.getElem_mem _)
-  | _ :: xs, hnd, i + 1, j + 1, hi, hj, hne => by
-    simp only [List.nodup_cons] at hnd
-    exact swp_nodup_getElem_ne hnd.2 (by simp at hi; exact hi) (by simp at hj; exact hj) (by omega)
-  | _ :: _, _, 0, 0, _, _, hne => absurd rfl hne
-
 private theorem swp_list_split_last {α : Type _} :
     ∀ (xs : List α), xs = [] ∨ ∃ init last, xs = init ++ [last]
   | [] => Or.inl rfl
@@ -355,7 +343,9 @@ public theorem swpPartNonSent_le_ks_nv {ks_nv max_vars part_n : Nat} {part : Lis
     obtain ⟨ha_r, ha_ne⟩ := List.mem_filter.mp ha_m
     obtain ⟨hb_r, hb_ne⟩ := List.mem_filter.mp hb_m
     rw [List.mem_range] at ha_r hb_r
-    have hne_ab : idxs[a]'ha ≠ idxs[b]'hb := swp_nodup_getElem_ne hnd_idxs ha hb (by omega)
+    have hne_ab : idxs[a]'ha ≠ idxs[b]'hb := Lib.KissatBvKit.list_nodup_getElem_ne hnd_idxs ha hb
+      (by
+      omega)
     exact hp.2.2.2.2 _ ha_r _ hb_r hne_ab (bne_iff_ne.mp ha_ne) (bne_iff_ne.mp hb_ne)
   refine swp_nodup_nat_length_le hnd_vars fun v hv => ?_
   obtain ⟨i, hi, rfl⟩ := List.mem_map.mp hv
@@ -583,7 +573,7 @@ public theorem sweepSchedList_prepend {cv : Nat} {gu trc : List (BitVec 32)} {no
             have hne_a : nodes[k + 1]'hj ≠ a := by
               have h0_eq : nodes[0]'(by omega) = a := by simp [hcons]
               rw [← h0_eq]
-              exact swp_nodup_getElem_ne hs.1 hj (by omega) (by omega)
+              exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hj (by omega) (by omega)
             dsimp only [trc1]
             simp only [hne_ff, ↓reduceIte, hf_nat]
             rw [List.getElem?_set_ne (Ne.symm hne_a)]
@@ -744,7 +734,7 @@ public theorem sweepSchedList_popLast {cv : Nat} {gu trc : List (BitVec 32)}
       · simp only [h0, ↓reduceDIte] at h1 ⊢; exact h1
     · by_cases hlt : i + 1 < init.length
       · have hne_last : init[i]'hi ≠ prev.toNat := by
-          rw [hp_nat]; exact swp_nodup_getElem_ne hnd_init hi (by omega) (by omega)
+          rw [hp_nat]; exact Lib.KissatBvKit.list_nodup_getElem_ne hnd_init hi (by omega) (by omega)
         rw [List.getElem?_set_ne (by omega), List.getElem?_set_ne (by omega)]
         have h2 := hslot.2
         simp only [show i + 1 < (init ++ [res.toNat]).length by simp; omega, ↓reduceDIte] at h2
@@ -845,7 +835,7 @@ public theorem sweepSchedList_append_new {cv : Nat} {gu trc : List (BitVec 32)}
               simp [happ]
             have hne_a : nodes[i]'hilt ≠ a := by
               rw [← hlast_idx]
-              exact swp_nodup_getElem_ne hs.1 hilt (by omega) (by omega)
+              exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hilt (by omega) (by omega)
             dsimp only [trc1]
             simp only [hne_ff, ↓reduceIte, hl_nat]
             rw [List.getElem?_set_ne (by omega : cv + a ≠ cv + nodes[i]'hilt)]
@@ -940,7 +930,7 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
     have hv_not_tk : v.toNat ∉ nodes.take k := fun hm => by
       obtain ⟨j, hj, hje⟩ := List.getElem_of_mem hm
       rw [List.length_take] at hj; rw [List.getElem_take] at hje
-      exact swp_nodup_getElem_ne hs.1 (by omega : j < nodes.length) hk (by omega)
+      exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 (by omega : j < nodes.length) hk (by omega)
         (hje.trans hnk.symm)
     rw [show nodes.erase v.toNat = (nodes.take k ++ v.toNat :: nodes.drop (k + 1)).erase v.toNat
       from congrArg (·.erase v.toNat) hsplit]
@@ -954,11 +944,12 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
     rcases hm with h1 | h2
     · obtain ⟨j, hj, hje⟩ := List.getElem_of_mem h1
       rw [List.length_take] at hj; rw [List.getElem_take] at hje
-      exact swp_nodup_getElem_ne hs.1 (by omega : j < nodes.length) hk (by omega)
+      exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 (by omega : j < nodes.length) hk (by omega)
         (hje.trans hnk.symm)
     · obtain ⟨j, hj, hje⟩ := List.getElem_of_mem h2
       rw [List.length_drop] at hj; rw [List.getElem_drop] at hje
-      exact swp_nodup_getElem_ne hs.1 (by omega : k + 1 + j < nodes.length) hk (by omega)
+      exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 (by omega : k + 1 + j < nodes.length) hk
+          (by omega)
         (hje.trans hnk.symm)
   have hlen_er : (nodes.erase v.toNat).length = nodes.length - 1 := by
     rw [herase, List.length_append, List.length_take, List.length_drop]; omega
@@ -1069,7 +1060,7 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
       have hslot_i := hs.2.2.2.2.2 i hi_nodes
       have hne_next : nodes[i]'hi_nodes ≠ next.toNat := by
         rw [hnext_nat]
-        exact swp_nodup_getElem_ne hs.1 hi_nodes hk1 (by omega)
+        exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hi_nodes hk1 (by omega)
       constructor
       · rw [hprev_set _ (hs.2.1 _ (List.getElem_mem hi_nodes))]
         dsimp only [trc1]; rw [List.getElem?_set_ne (Ne.symm hne_next)]
@@ -1114,7 +1105,7 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
                     (by omega))
               have hne_p : nodes[i]'hi_nodes ≠ prev.toNat := by
                 rw [hp_nat]
-                exact swp_nodup_getElem_ne hs.1 hi_nodes (by omega) (by omega)
+                exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hi_nodes (by omega) (by omega)
               simp only [hpne, ↓reduceIte]
               rw [List.getElem?_set_ne (by omega : cv + prev.toNat ≠ cv + nodes[i]'hi_nodes),
                 List.getElem?_set_ne (by omega : next.toNat ≠ cv + nodes[i]'hi_nodes)]
@@ -1141,7 +1132,7 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
           · simp [h0]
         · have hne_next : nodes[i + 1]'hi1_nodes ≠ next.toNat := by
             rw [hnext_nat]
-            exact swp_nodup_getElem_ne hs.1 hi1_nodes hk1 (by omega)
+            exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hi1_nodes hk1 (by omega)
           dsimp only [trc1]; rw [List.getElem?_set_ne (Ne.symm hne_next)]
           have h1 := hslot_i.1
           simp only [show 0 < i + 1 by omega, ↓reduceDIte, show i + 1 - 1 = i by omega] at h1
@@ -1164,7 +1155,7 @@ public theorem sweepSchedList_unlink_nonLast {cv : Nat} {gu trc : List (BitVec 3
                   (by omega))
             have hne_p : nodes[i + 1]'hi1_nodes ≠ prev.toNat := by
               rw [hp_nat]
-              exact swp_nodup_getElem_ne hs.1 hi1_nodes (by omega) (by omega)
+              exact Lib.KissatBvKit.list_nodup_getElem_ne hs.1 hi1_nodes (by omega) (by omega)
             simp only [hpne, ↓reduceIte]
             rw [List.getElem?_set_ne (by omega : cv + prev.toNat ≠ cv + nodes[i + 1]'hi1_nodes),
               List.getElem?_set_ne (by omega : next.toNat ≠ cv + nodes[i + 1]'hi1_nodes)]

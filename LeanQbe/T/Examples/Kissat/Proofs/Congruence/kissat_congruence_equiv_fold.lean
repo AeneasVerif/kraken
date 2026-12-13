@@ -18,6 +18,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Clause.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_congruence_equiv_fold`
@@ -30,6 +31,7 @@ Certifies `Src.Congruence.kissat_congruence_equiv_fold` against canonical
 set_option autoImplicit false
 set_option framecalc.check true
 
+set_option framecalc.foldPk true
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
 open Std.Sat
@@ -98,28 +100,6 @@ private theorem ef_carve_markTrail (h : FullHdr) (vs : ArrVals) :
 
 private theorem ef_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = litNeg x.toNat := by
   simp [litNeg]
-
-private theorem ef_nat_xor1_eq (n : Nat) :
-    n ^^^ 1 = if n % 2 = 0 then n + 1 else n - 1 := by
-  apply Nat.eq_of_testBit_eq
-  intro k
-  rw [Nat.testBit_xor]
-  cases k with
-  | zero =>
-    rcases Nat.mod_two_eq_zero_or_one n with h0 | h1
-    · have hmod : (n + 1) % 2 = 1 := by omega
-      simp [h0, hmod, Nat.testBit_zero]
-    · have hmod : (n - 1) % 2 = 0 := by omega
-      simp [h1, hmod, Nat.testBit_zero]
-  | succ k =>
-    have h1k : Nat.testBit 1 (k + 1) = false := by
-      rw [Nat.testBit_succ]; simp
-    rw [h1k, Bool.xor_false]
-    rcases Nat.mod_two_eq_zero_or_one n with h0 | h1
-    · have hdiv : (n + 1) / 2 = n / 2 := by omega
-      simp [h0, Nat.testBit_succ, hdiv]
-    · have hdiv : (n - 1) / 2 = n / 2 := by omega
-      simp [h1, Nat.testBit_succ, hdiv]
 
 private theorem ef_litNeg_invol (x : Nat) : litNeg (litNeg x) = x := by
   simp [litNeg, Nat.xor_assoc]
@@ -471,7 +451,7 @@ private theorem ef_implied_neg {F0 : CNF Nat} {F_cur : List (List Nat)}
     (r_set ^^^ 1#32).toNat < 2 * h.cur_vars.toNat ∧
     (cnfOfClauses F_cur).EntailsClause (cnfClause [(r_set ^^^ 1#32).toNat]) := by
   have h1_lt : (r_set ^^^ 1#32).toNat < 2 * h.cur_vars.toNat := by
-    rw [ef_xor1_toNat, litNeg, ef_nat_xor1_eq]; split <;> omega
+    rw [ef_xor1_toNat, litNeg, Lib.KissatBvKit.nat_xor1_ite]; split <;> omega
   rcases ef_val_entails_of_ne hst hchk_lt hchk_vlen hne with ⟨h1, _⟩ | ⟨_, hent1⟩
   · have hbad : BitVec.slt 0#32 (BitVec.signExtend 32 1#8) = true := by decide
     rw [h1, hbad] at hnsgt

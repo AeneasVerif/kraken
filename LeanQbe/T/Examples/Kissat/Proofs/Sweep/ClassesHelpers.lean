@@ -25,6 +25,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared State Invariants & Helpers for `kissat_sweep_equivalence_classes`
@@ -1189,18 +1190,6 @@ private theorem swFilterCoreSub_decomp (hp pK pExt : Val i64) (c_cnt c_off : Val
         (fun pAr pVals learned sz32 off32 Jex =>
           swFilterInnerSub pExt pAr pVals learned sz32 off32 Jex) := rfl
 
-private theorem swf_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem swf_zext64_lt {x : BitVec 32} {n : Nat} (h : x.toNat < n) :
-    (x.setWidth 64).toNat < n := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans (BitVec.isLt x) (by decide))]; exact h
-
-private theorem swf_shr1_lt {x : BitVec 32} {n : Nat} (h : x.toNat < 2 * n) :
-    (x >>> (1 : Nat)).toNat < n := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; omega
-
 private theorem swf_gl_step {L : KittenLayout} {scr k_ext_sl : List (BitVec 32)}
     {cv mv nv : Nat} {il : BitVec 32}
     (hnv : nv ≤ L.maxV) (hcv : cv ≤ mv) (hmv30 : mv < 2 ^ 30)
@@ -1263,21 +1252,21 @@ private theorem swf_il_mem_lits {ks : KittenState} {cid off_nat j : Nat}
 private theorem swf_split_core_mem {H0 V0 Kp Kx Hd Co Cs Ar Cr R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ ((Kp ⋆ Kx) ⋆ (Hd ⋆ Co ⋆ Cs ⋆ Ar ⋆ Cr)) ⋆ V0 ⋆ R0) m) :
     (H0 ⋆ V0 ⋆ Kx ⋆ Co ⋆ Cs ⋆ Ar ⋆ (Kp ⋆ Hd ⋆ Cr ⋆ R0)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem swf_join_core_mem {H0 V0 Kp Kx Hd Co Cs Ar Cr R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ V0 ⋆ Kx ⋆ Co ⋆ Cs ⋆ Ar ⋆ (Kp ⋆ Hd ⋆ Cr ⋆ R0)) m) :
     ((Kp ⋆ Kx) ⋆ (Hd ⋆ Co ⋆ Cs ⋆ Ar ⋆ Cr) ⋆ (H0 ⋆ V0 ⋆ R0)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem swf_inner_mem_cast {H0 V0 Kx C1 C2 Ar R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ V0 ⋆ Kx ⋆ C1 ⋆ C2 ⋆ Ar ⋆ R0) m) :
     (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ C1 ⋆ C2 ⋆ R0)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem swf_repack_arr {H0 S0 V0 R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (S0 ⋆ (H0 ⋆ V0 ⋆ R0)) m) : (H0 ⋆ S0 ⋆ V0 ⋆ R0) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem swf_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {F_cur : List (List Nat)} {L : KittenLayout} {E : KittenSub} {ks : KittenState}
@@ -1319,11 +1308,11 @@ private theorem swf_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       · ftactic =>
           have hfj_lt : fj.toNat < sz32.toNat := by assumption
           have hoffj_eq : (off32 + fj).toNat = off32.toNat + fj.toNat :=
-            swf_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
           have hoffj_al : off32.toNat + fj.toNat < ks.alen.toNat := by omega
           have hoffj_ar : off32.toNat + fj.toNat < ar.length := by rw [har_len]; omega
           have hoffj_lt : (off32 + fj).toNat < ar.length := by rw [hoffj_eq]; exact hoffj_ar
-          have hoffj_64 := swf_zext64_lt hoffj_lt
+          have hoffj_64 := Lib.KissatBvKit.bv32_zext64_lt hoffj_lt
           have har_eq_ks : ar[off32.toNat + fj.toNat]'hoffj_ar =
               ks.arena[off32.toNat + fj.toNat]'(by rw [harena_len]; omega) := by
             have h := har_old _ hoffj_al
@@ -1336,18 +1325,18 @@ private theorem swf_inner_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               (by rw [harena_len]; omega))
           have hki_inb :
               ((ar[off32.toNat + fj.toNat]'hoffj_ar) >>> (1 : Nat)).toNat < k_ext_sl.length := by
-            rw [hkext_len]; exact swf_shr1_lt (by omega)
-          have hki_64 := swf_zext64_lt hki_inb
+            rw [hkext_len]; exact Lib.KissatBvKit.bv32_shr1_nat_lt (by omega)
+          have hki_64 := Lib.KissatBvKit.bv32_zext64_lt hki_inb
           have hgl_mv := swf_gl_step hknv_le hcv_le hmv_30 hkext_len hkext_get hkext_lt hil_lt
           have hgl_inb :
               ((k_ext_sl[((ar[off32.toNat + fj.toNat]'hoffj_ar) >>> (1#32 : BitVec 32)).toNat]'
                 hki_inb <<< (1#32 : BitVec 32)) |||
                 ((ar[off32.toNat + fj.toNat]'hoffj_ar) &&& 1#32)).toNat < vals.length := by
             rw [hval_len]; exact hgl_mv
-          have hgl_64 := swf_zext64_lt hgl_inb
+          have hgl_64 := Lib.KissatBvKit.bv32_zext64_lt hgl_inb
           have hfj1 : (fj + 1).toNat = fj.toNat + 1 :=
-            swf_add_toNat (by
-              change fj.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat
+                (by change fj.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
           sym =>
             fsteps_nogrp
             · ftactic => exact hJex true nz fj
@@ -1537,13 +1526,13 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 · ftactic =>
                     have hfi_lt : fi.toNat < c_cnt.toNat := by assumption
                     have hfi1 : (fi + 1).toNat = fi.toNat + 1 :=
-                      swf_add_toNat (by
-                        change fi.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+                      Common.bv32_add_toNat
+                          (by change fi.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
                     have hpos_eq : (c_off + fi).toNat = c_off.toNat + fi.toNat :=
-                      swf_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
+                      Common.bv32_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
                     have hpos_lt : (c_off + fi).toNat < ar.length := by
                       rw [har_len, hpos_eq]; omega
-                    have hpos_inb64 := swf_zext64_lt hpos_lt
+                    have hpos_inb64 := Lib.KissatBvKit.bv32_zext64_lt hpos_lt
                     refine wp_join_state (fun _ : Unit => ())
                       (fun _ m1 => ∃ ar1 : List (BitVec 32), ar1.length = E.acap ∧
                         (∀ i < ks.alen.toNat, ar1[i]? = ks.arena[i]?) ∧
@@ -1576,10 +1565,10 @@ private theorem swf_core_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                               rw [hclOff_len]; exact Nat.lt_of_lt_of_le hcid_lt hnc_le
                             have hcid_s64 :
                                 ((ar[c_off.toNat + fi.toNat]'hpos_nat).setWidth 64).toNat <
-                                  ks.clSz.length := swf_zext64_lt hcid_clSz
+                                  ks.clSz.length := Lib.KissatBvKit.bv32_zext64_lt hcid_clSz
                             have hcid_o64 :
                                 ((ar[c_off.toNat + fi.toNat]'hpos_nat).setWidth 64).toNat <
-                                  ks.clOff.length := swf_zext64_lt hcid_clOff
+                                  ks.clOff.length := Lib.KissatBvKit.bv32_zext64_lt hcid_clOff
                             have hcsz_eq : ((ks.clSz[cid.toNat]'hcid_clSz) &&& 0x3FFF#32).toNat =
                                 kittenClauseSize ks cid.toNat := by
                               unfold kittenClauseSize

@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared Conflict-Analysis (`KittenAnaInv` / `k1AnaLit` / `k1AnaPrefix`) Lemmas
@@ -18,6 +19,8 @@ Pure `FullMem`-free conflict-analysis helpers for `kitten_analyze_clause` and le
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -314,27 +317,6 @@ public theorem k1a_inv_of_ana_clean {E : KittenSub} {P : (Nat → Bool) → Prop
   | n + 1 =>
     let st := k1AnaPrefix E skip ks0 off n
     k1AnaLit E skip st (st.arena[off + n]?.getD 0#32)
-
-private theorem k1_ana_nodup_subset_length {n : Nat} :
-    ∀ {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n := by
-  induction n with
-  | zero =>
-    intro xs _ hlt; cases xs with
-    | nil => simp
-    | cons x _ => exact absurd (hlt x List.mem_cons_self) (by omega)
-  | succ k ih =>
-    intro xs hnd hlt
-    by_cases hmem : k ∈ xs
-    · have hnd' := hnd.erase k
-      have hlt' : ∀ x ∈ xs.erase k, x < k := fun x hx => by
-        have hne : x ≠ k := fun h => by subst h; exact List.Nodup.not_mem_erase hnd hx
-        have := hlt x (List.mem_of_mem_erase hx); omega
-      have hle := ih hnd' hlt'
-      have hlen := List.length_erase_of_mem hmem
-      omega
-    · have hle := ih hnd (fun x hx => by
-        have := hlt x hx; have : x ≠ k := fun h => hmem (h ▸ hx); omega)
-      omega
 
 private theorem k1Ana_ant_push_ok {E : KittenSub} {ks : KittenState} {ante : BitVec 32}
     (hE : E.Valid) (hsh : ks.ShapesOk E)
@@ -729,7 +711,7 @@ private theorem k1AnaLit_preserves_anaInv {E : KittenSub} {P : (Nat → Bool) �
           have ha := hinv.ana_lt i (by omega)
           rwa [List.getElem?_eq_getElem (by omega : i < ks.ana.length), Option.getD_some,
             hget] at ha
-      have hle := k1_ana_nodup_subset_length hnd hlt_all
+      have hle := Lib.KissatBvKit.list_nodup_subset_length hnd hlt_all
       simp only [List.length_cons, hana_take_len] at hle; omega
     have hnana_mv : ks.nana.toNat < E.effV := by omega
     have hnana1 : (ks.nana + 1#32).toNat = ks.nana.toNat + 1 := by
@@ -909,7 +891,7 @@ private theorem k1AnaLit_preserves_anaInv {E : KittenSub} {P : (Nat → Bool) �
           · rcases List.mem_cons.mp hx1 with rfl | hx2
             · exact hvdec_lt
             · exact (hklVars_prop x hx2).1
-        have hle := k1_ana_nodup_subset_length hnd hlt_all
+        have hle := Lib.KissatBvKit.list_nodup_subset_length hnd hlt_all
         simp only [List.length_cons, hklVars_len] at hle; have := hinv.nkl_pos; omega
       have hnkl_mv : ks.nkl.toNat < E.effV := by omega
       have hnkl1 : (ks.nkl + 1#32).toNat = ks.nkl.toNat + 1 := by

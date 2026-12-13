@@ -9,6 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_ht_rem
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_ht_remove`
@@ -56,7 +57,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
       array (t := i32) h.scratch_buf vs.scratch_buf ⋆ R) m0 := by
     have hm := hm0
     simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp] at hm
-    exact sep_cast hm (by ac_rfl)
+    fperm hm
   clear hm0
   dsimp only [Func.wp, kissat_congruence_ht_remove_body]
   sym =>
@@ -80,7 +81,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
                 rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans i.isLt (by decide))]
                 omega
               subst mi
-              have hi1 : (i + 1 : BitVec 32).toNat = i.toNat + 1 := by bv_omega
+              have hi1 : (i + 1 : BitVec 32).toNat = i.toNat + 1 := by bv_alg
               sym =>
                 fsteps
                 · ftactic => rw [hi1]; omega
@@ -120,7 +121,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
                       have hmf' : (Eq (h.At hp) ⋆ ArrSet h congHtRemoveArrs
                           (vs.set .scratch_buf scr') ⋆ R) mf := by
                         simp only [congHtRemoveArrs, ArrSet, ArrSet.sepL, List.map, arrset_simp]
-                        exact sep_cast hmf (by ac_rfl)
+                        fperm hmf
                       exact hmf'
                   · intro Bp Lp rem ⟨slot, probes, ⟨⟩⟩ mp hBp hLp
                       ⟨hslot_lt, hpr_le, hrem, scr', hlen', hout, hin, hmp⟩
@@ -130,12 +131,12 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
                       fstep
                       · ftactic =>
                           have hpr_lt : probes.toNat < ht_sz.toNat := by assumption
-                          have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by bv_omega
+                          have hpr1 : (probes + 1#64).toNat = probes.toNat + 1 := by bv_alg
                           have hslot_nx :
                               (((slot + 1#64) &&& (ht_sz - 1#64))).toNat < ht_sz.toNat :=
                             bv64_and_sub_lt hsz_pos
                           have hidx_eq : (ht_off + slot).toNat = ht_off.toNat + slot.toNat := by
-                            bv_omega
+                            bv_alg
                           have hidx_scr : (ht_off + slot).toNat < scr'.length := by omega
                           sym =>
                             fsteps_nogrp
@@ -154,7 +155,7 @@ public theorem kissat_congruence_ht_remove_wp (Γ : Env) :
                                     · rw [List.getElem?_set_ne (by omega)]; exact hin k hk,
                                   ?_⟩
                                 rw [← hidx_eq] at hmp'
-                                exact sep_cast hmp' (by ac_rfl)
+                                fperm hmp'
                             · ftactic =>
                                 exact hLp (ht_sz.toNat - (probes.toNat + 1))
                                   (((slot + 1#64) &&& (ht_sz - 1#64)), probes + 1#64, ()) mp

@@ -112,12 +112,6 @@ private theorem bv64_pack_hi_lo {hi : BitVec 64} {lo : BitVec 32} (hhi : hi.toNa
     rw [Nat.and_two_pow_sub_one_eq_mod]
     have := lo.isLt; omega
 
-private theorem bv32_and_7fffffff_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32) = x := by
-  apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_and]
-  change (x.toNat &&& (2 ^ 31 - 1)) = x.toNat
-  rw [Nat.and_two_pow_sub_one_eq_mod, Nat.mod_eq_of_lt hx]
-
 private structure ElsTmpOk (mv cv : Nat) (tmp : List (BitVec 32)) (nsz : Nat) : Prop where
   tmp_len : tmp.length = mv
   cv_le : cv ≤ mv
@@ -886,7 +880,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
   refine wp_call_of_spec _ k (hMarkAdd (hp, lit, ()) m _ X ?_)
   refine ⟨h, vs.flags, vs.glue_used,
     ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R,
-    hcv32, hcv_fl, hgu64, sep_cast hm (by ac_rfl), ?_⟩
+    hcv32, hcv_fl, hgu64, sep_cast hm (by fperm), ?_⟩
   split
   · refine hk vs.flags vs.glue_used m rfl hgu64 hgu_oth0 ?_
     rw [hcarve]; exact hm
@@ -919,7 +913,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
     have hsep : (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆ array (t := i32) h.glue_used gu' ⋆
         (ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) =
         (Eq (h.At hp) ⋆ (array (t := i32) h.flags fl' ⋆ (array (t := i32) h.glue_used gu' ⋆
-          ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs)) ⋆ R) := by ac_rfl
+          ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs)) ⋆ R) := by fperm
     exact hsep ▸ hm'
 
 /-! ## 4. Sub-AST Slices & `rfl` Decompositions -/
@@ -1173,7 +1167,7 @@ private theorem elsAr_shrink_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           BitVec.setWidth 64 (nsz1 &&& 2147483647)) &&& 0xFFFFFFFF#64).toNat = nsz1.toNat :=
         hand'.trans (by
           rw [show (2147483647#32 : BitVec 32) = 0x7FFFFFFF#32 from rfl,
-            bv32_and_7fffffff_of_lt hnsz31])
+            Common.bv32_and_7fffffff_of_lt hnsz31])
       sym =>
         fsteps_nogrp
         ftactic =>

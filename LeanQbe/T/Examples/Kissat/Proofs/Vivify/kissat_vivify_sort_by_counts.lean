@@ -16,6 +16,7 @@ import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_vivify_sort_by_counts`
@@ -102,26 +103,6 @@ private theorem sb_load_key {Γ : Env} {Q : Post []} {X : XPost}
   rw [wp_let_or_eq]; dsimp only [Arg.val]
   exact hk _
 
-private theorem sort_cons_set_perm {α : Type} (x : α) :
-    ∀ (xs : List α) {b : Nat} (hb : b < xs.length),
-      List.Perm (xs[b]'hb :: xs.set b x) (x :: xs)
-  | [], _, hb => absurd hb (Nat.not_lt_zero _)
-  | y :: ys, 0, _ => List.Perm.swap x y ys
-  | y :: ys, b + 1, hb =>
-    (List.Perm.swap y (ys[b]'(Nat.lt_of_succ_lt_succ hb)) _).trans
-      (((sort_cons_set_perm x ys (Nat.lt_of_succ_lt_succ hb)).cons y).trans
-        (List.Perm.swap x y ys))
-
-private theorem sort_swap_perm_lt {α : Type} :
-    ∀ (xs : List α) {a b : Nat} (hab : a < b) (hb : b < xs.length),
-      List.Perm ((xs.set a (xs[b]'hb)).set b (xs[a]'(Nat.lt_trans hab hb))) xs
-  | [], _, _, _, hb => absurd hb (Nat.not_lt_zero _)
-  | _ :: _, 0, 0, hab, _ => absurd hab (Nat.lt_irrefl _)
-  | x :: xs, 0, _ + 1, _, hb => sort_cons_set_perm x xs (Nat.lt_of_succ_lt_succ hb)
-  | _ :: _, _ + 1, 0, hab, _ => absurd hab (Nat.not_lt_zero _)
-  | x :: xs, _ + 1, _ + 1, hab, hb =>
-    (sort_swap_perm_lt xs (Nat.lt_of_succ_lt_succ hab) (Nat.lt_of_succ_lt_succ hb)).cons x
-
 private theorem sort_swap0_take_perm {α : Type} {xs : List α} {n b : Nat}
     {v0 vb : α} (hb0 : 0 < b) (hb : b < n) (hn : n ≤ xs.length)
     (hv0 : xs[0]? = some v0) (hvb : xs[b]? = some vb) :
@@ -135,7 +116,7 @@ private theorem sort_swap0_take_perm {α : Type} {xs : List α} {n b : Nat}
       ((xs.take n).set 0 ((xs.take n)[b]'hb_t)).set b
         ((xs.take n)[0]'(Nat.lt_trans hb0 hb_t)) := by
     simp only [List.take_set, List.getElem_take, hv0, hvb]
-  rw [h1]; exact sort_swap_perm_lt (xs.take n) hb0 hb_t
+  rw [h1]; exact Lib.KissatBvKit.list_swap_perm_lt (xs.take n) hb0 hb_t
 
 private theorem sort_swap0_lt_bound {xs : List (BitVec 32)} {n b m : Nat}
     {v1 v2 : BitVec 32} (hn : n ≤ xs.length)
@@ -171,30 +152,6 @@ private theorem sort_perm_lt_bound {tmp' tmpL : List (BitVec 32)} {sz mv : Nat}
   have hget0 : tmpL[j0]?.getD 0#32 = tmp'[j]?.getD 0#32 := by
     rw [List.getElem?_eq_getElem (by pruned_omega), Option.getD_some, ← heq0]
   rw [← hget0]; exact hbd j0 hj0'
-
-private theorem sort_shift_hole_take_perm {xs orig : List (BitVec 32)} {sz j : Nat}
-    {x prev : BitVec 32} (hlen : xs.length = orig.length) (hsz : sz ≤ orig.length)
-    (hj0 : 0 < j) (hjsz : j < sz) (hprev : xs[j - 1]? = some prev)
-    (hperm : ((xs.set j x).take sz).Perm (orig.take sz)) :
-    (((xs.set j prev).set (j - 1) x).take sz).Perm (orig.take sz) := by
-  obtain ⟨m, rfl⟩ := Nat.exists_eq_succ_of_ne_zero (Nat.ne_of_gt hj0)
-  rw [Nat.succ_sub_one] at hprev ⊢
-  let ys := (xs.set (m + 1) x).take sz
-  have hylen : ys.length = sz := by simp [ys, hlen]; pruned_omega
-  have hm1_y : m + 1 < ys.length := by rw [hylen]; exact hjsz
-  have hm_y : m < ys.length := Nat.lt_trans (Nat.lt_succ_self m) hm1_y
-  have hm_xs : m < xs.length := by pruned_omega
-  have hm1_xs : m + 1 < xs.length := by pruned_omega
-  rw [List.getElem?_eq_getElem hm_xs, Option.some.injEq] at hprev
-  have hys_m : ys[m]'hm_y = prev := by
-    dsimp only [ys]; rw [List.getElem_take, List.getElem_set_ne (by pruned_omega), hprev]
-  have hys_m1 : ys[m + 1]'hm1_y = x := by
-    dsimp only [ys]; rw [List.getElem_take, List.getElem_set_self]
-  have heq : ((xs.set (m + 1) prev).set m x).take sz =
-      (ys.set m (ys[m + 1]'hm1_y)).set (m + 1) (ys[m]'hm_y) := by
-    rw [hys_m, hys_m1]; simp only [ys, ← List.take_set]
-    rw [List.set_comm _ _ (Nat.ne_of_lt (Nat.lt_succ_self m)), List.set_set]
-  rw [heq]; exact (sort_swap_perm_lt ys (Nat.lt_succ_self m) hm1_y).trans hperm
 
 private theorem sort_ins_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {sz : BitVec 32} {h : FullHdr} {vs : ArrVals}
@@ -272,7 +229,8 @@ private theorem sort_ins_wp {Γ : Env} {Q : Post []} {X : XPost}
         fun k hk1 hk2 => by rw [List.getElem?_set_ne (by pruned_omega)]; exact htailJ k hk1 hk2,
         sb_of_tmp hm'⟩
     rw [hjm1]
-    exact sort_shift_hole_take_perm (htmpJ_len.trans htl.symm) (htl.symm ▸ hsz_le) hj_pos
+    exact Lib.KissatBvKit.list_shift_hole_take_perm (htmpJ_len.trans htl.symm) (htl.symm ▸ hsz_le)
+      hj_pos
       (by pruned_omega) (by rw [← hjm1]; exact List.getElem?_eq_getElem hjm1_len) hpermJ
   · intro _ _ _ hLj; rw [wp_jump]
     have hself : tmpI.set i.toNat x = tmpI := List.set_getElem_self hi_len

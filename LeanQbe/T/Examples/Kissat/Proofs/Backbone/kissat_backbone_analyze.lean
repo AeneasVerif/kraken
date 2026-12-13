@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_backbone_analyze`
@@ -23,6 +24,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Backbone
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std.Sat
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
@@ -32,25 +35,6 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Backbone
 open LeanQbe.T.Examples.Kissat.Src.Backbone
 open LeanQbe.T.Examples.Kissat.Proofs.Common
-
-private theorem bb_analyze_add1 {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
-  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl, Nat.mod_eq_of_lt h]
-
-private theorem bb_analyze_sub1 {a : BitVec 64} (h : 0 < a.toNat) :
-    (a - 1#64).toNat = a.toNat - 1 := by
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by change 1 ≤ a.toNat; exact h))]; rfl
-
-private theorem bb_analyze_mul4_div4 {a : BitVec 64} (h : 4 * a.toNat < 2 ^ 64) :
-    (a * 4#64).toNat / 4 = a.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mul_comm,
-    Nat.mod_eq_of_lt h, Nat.mul_div_right _ (by decide : 0 < 4)]
-
-private theorem bb_analyze_idx4 (x : BitVec 64) (hx : 4 * x.toNat < 2 ^ 64) :
-    (x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4) = x.toNat := by
-  change x.toNat * 4 % 2 ^ 64 / 4 = x.toNat
-  rw [Nat.mul_comm, Nat.mod_eq_of_lt hx]
-  exact Nat.mul_div_right _ (by decide : 0 < 4)
 
 private theorem bb_analyze_sub1_idx4 {t : Nat} (ht1 : 0 < t) (ht4 : 4 * t < 2 ^ 64) :
     (2 ^ 64 - 1 % 2 ^ 64 + t) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = t - 1 := by
@@ -389,7 +373,7 @@ private theorem bb_analyze_clear_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
           · ftactic =>
               have hk_lt : k.toNat < h.trail_end.toNat := by omega
               have hk_idx : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = k.toNat :=
-                bb_analyze_idx4 k (by omega)
+                Lib.KissatBvKit.bv64_raw_mul4_div4 k (by omega)
               have hzk_lt := hpre.trail_ok.trl_lits_lt k.toNat hk_lt
               have hk_trl : k.toNat < vs.trail.length := by omega
               have hzk_trl : k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.trail.length := by
@@ -407,7 +391,7 @@ private theorem bb_analyze_clear_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 fsteps_nogrp
                 ftactic =>
                   have hk1 : (k + 1#64).toNat = k.toNat + 1 :=
-                    bb_analyze_add1 (by omega)
+                    Common.bv64_add1_toNat (by omega)
                   have hzk_eq :
                       vs.trail[k.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'hzk_trl =
                         vs.trail[k.toNat]?.getD 0#32 := by
@@ -494,7 +478,7 @@ private theorem bb_analyze_trace_res_grp {Γ : Env} {Q : Post [i32]} {X : XPost}
   have hte := hpre.hdr_ok.trail_end_le
   have ht_gt : h.res_sz.toNat < t.toNat := by omega
   have htsub : (t - 1#64).toNat = t.toNat - 1 :=
-    bb_analyze_sub1 (by omega)
+    Common.bv64_sub1_toNat (by omega)
   obtain ⟨hm1_len, hm1_iff⟩ := bb_analyze_clear_mrk1_dom hpre hmt_len hi12 (by omega) hdom
   have hm1_eq :
       mrk_t.set (z.toNat / 2) 0#8 = mrk_t.set ((vs.trail[i2]?.getD 0#32).toNat / 2) 0#8 := by
@@ -584,9 +568,13 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
   have hc1v : (BitVec.setWidth 64 (c1 >>> 1#32)).toNat = c1.toNat / 2 := by
     rw [bv32_setWidth64_toNat, bv32_lshr1_toNat]
   have hc0_idx : (BitVec.setWidth 64 (c0 >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      c0.toNat / 2 := by rw [hc0v]; exact bb_analyze_idx4 ⟨c0.toNat / 2, by omega⟩ (by simp; omega)
+      c0.toNat / 2 := by
+    rw [hc0v]
+    exact Lib.KissatBvKit.bv64_raw_mul4_div4 ⟨c0.toNat / 2, by omega⟩ (by simp; omega)
   have hc1_idx : (BitVec.setWidth 64 (c1 >>> 1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
-      c1.toNat / 2 := by rw [hc1v]; exact bb_analyze_idx4 ⟨c1.toNat / 2, by omega⟩ (by simp; omega)
+      c1.toNat / 2 := by
+    rw [hc1v]
+    exact Lib.KissatBvKit.bv64_raw_mul4_div4 ⟨c1.toNat / 2, by omega⟩ (by simp; omega)
   obtain ⟨idx0, hidx0_ge, hidx0_lt, hidx0_eq⟩ := hpre.idx0_ex
   unfold Func.wp kissat_backbone_analyze_body
   sym =>
@@ -677,10 +665,10 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
             · ftactic =>
                 have ht_gt : h.res_sz.toNat < t.toNat := by omega
                 have ht_sub : (t - 1#64).toNat = t.toNat - 1 :=
-                  bb_analyze_sub1 (by omega)
+                  Common.bv64_sub1_toNat (by omega)
                 have ht1_trl_n : t.toNat - 1 < vs.trail.length := by omega
                 have ht1_idx : (t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = t.toNat - 1 := by
-                  rw [bb_analyze_idx4 (t - 1#64) (by omega), ht_sub]
+                  rw [Lib.KissatBvKit.bv64_raw_mul4_div4 (t - 1#64) (by omega), ht_sub]
                 have ht1_trl : (t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 < vs.trail.length := by
                   rw [ht1_idx]; exact ht1_trl_n
                 have hz_get : vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl =
@@ -702,7 +690,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                     (BitVec.setWidth 64
                       (vs.trail[(t - 1#64).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4]'ht1_trl >>>
                         1#32)).toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = z.toNat / 2 := by
-                  rw [bb_analyze_idx4 _
+                  rw [Lib.KissatBvKit.bv64_raw_mul4_div4 _
                       (by rw [bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]; omega),
                     bv32_setWidth64_toNat, bv32_lshr1_toNat, hz_get]
                 have hzv_rsn :
@@ -836,7 +824,7 @@ public theorem kissat_backbone_analyze_wp (Γ : Env) :
                                           4294967295#32 := by assumption
                                     exact h1 (hrsn_hc.trans h0)
                                   have hmul_raw : ((t - 1#64) * 4#64).toNat / 4 = t.toNat - 1 := by
-                                    rw [bb_analyze_mul4_div4 (by rw [ht_sub]; omega),
+                                    rw [Common.bv64_mul4_div4_mul (by rw [ht_sub]; omega),
                                       ht_sub]
                                   have hz_raw :
                                       vs.trail[((t - 1#64) * 4#64).toNat / 4]'(

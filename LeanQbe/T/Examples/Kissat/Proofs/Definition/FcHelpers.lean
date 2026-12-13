@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure & Frame Helpers for Definition DFc (`Proofs.Definition.FcHelpers`)
@@ -27,6 +28,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Definition
+
+open LeanQbe.T.Examples.Kissat.Proofs
 
 open Std.ExtHashMap
 open LeanQbe.T
@@ -616,26 +619,6 @@ public theorem dk6_origMapped_of_origSubset {ar scr0 scr scr' : List (BitVec 32)
     · obtain ⟨k', hk', hkl⟩ := hperm k hk
       exact Or.inr ⟨k', hk', by rw [hkl]; exact hval⟩
 
-private theorem fc_nat_xor1_lt {x n : Nat} (hx : x < 2 * n) : x ^^^ 1 < 2 * n := by
-  have hx1 : x ^^^ 1 = if x % 2 = 0 then x + 1 else x - 1 := by
-    apply Nat.eq_of_testBit_eq; intro b
-    cases b with
-    | zero =>
-      rw [Nat.testBit_xor, Nat.testBit_zero]
-      by_cases hp : x % 2 = 0
-      · rw [ite_eq_left hp, Nat.testBit_zero, Nat.testBit_zero]
-        have h1 : (x + 1) % 2 = 1 := by omega
-        simp [hp, h1]
-      · rw [ite_eq_right hp, Nat.testBit_zero, Nat.testBit_zero]
-        have h1 : x % 2 = 1 := by omega
-        have h2 : (x - 1) % 2 = 0 := by omega
-        simp [h1, h2]
-    | succ b' =>
-      rw [Nat.testBit_xor, Nat.testBit_succ, Nat.testBit_succ,
-        show (1 : Nat) / 2 = 0 from rfl, Nat.zero_testBit, Bool.xor_false]
-      split <;> (rw [Nat.testBit_succ]; congr 1; omega)
-  rw [hx1]; split <;> omega
-
 /-- Assemble `DefK6Inv`, initial empty watch chains, and `DefK6OrigMapped` right after
 `fcScalarsExpr`, `fcInitVarsExpr`, and `fcInitLitsExpr`. -/
 public theorem fc_defK6_of_init {ar scr0 exp scr : List (BitVec 32)}
@@ -722,7 +705,7 @@ public theorem fc_defK6_of_init {ar scr0 exp scr : List (BitVec 32)}
     refine ⟨by omega, by omega,
       fun l hl => Or.inl (hlits l hl).1,
       fun l hl => ⟨fun h1 => absurd (hlits l hl).1 (by rw [h1]; decide),
-        fun h2 => absurd (hlits (l ^^^ 1) (fc_nat_xor1_lt hl)).1 (by rw [h2]; decide)⟩,
+        fun h2 => absurd (hlits (l ^^^ 1) (Common.nat_xor1_lt hl)).1 (by rw [h2]; decide)⟩,
       fun l hl => ⟨fun hne => absurd (hlits l hl).1 hne, fun ⟨i, hi, _⟩ => by omega⟩,
       fun _ hi => by omega, fun _ _ _ hi => by omega,
       fun u hu _ => ⟨(hvars u hu).1, (hvars u hu).2.1⟩,
@@ -842,7 +825,7 @@ public theorem dk6_watch_pres_nonwatch {ar scr0 scr scr' : List (BitVec 32)}
     refine ⟨htrl.1, htrl.2.1,
       fun l hl => by rw [hmv_eq, h4224 _ (by omega), ← hmv_eq]; exact htrl.2.2.1 l hl,
       fun l hl => by
-        have hxl := fc_nat_xor1_lt hl
+        have hxl := Common.nat_xor1_lt hl
         rw [hmv_eq, h4224 _ (by omega), h4224 _ (by omega), ← hmv_eq]; exact htrl.2.2.2.1 l hl,
       fun l hl => by
         rw [hmv_eq, h4224 _ (by omega), ← hmv_eq]
@@ -856,7 +839,7 @@ public theorem dk6_watch_pres_nonwatch {ar scr0 scr scr' : List (BitVec 32)}
       fun i hi => by
         rw [hmv_eq, h4224 (4224 + 5 * mv + i) (by omega), ← hmv_eq]
         obtain ⟨h1, h2, h3, h4, h5⟩ := htrl.2.2.2.2.2.1 i hi
-        have h1x := fc_nat_xor1_lt h1
+        have h1x := Common.nat_xor1_lt h1
         refine ⟨h1, by rw [hmv_eq, h4224 _ (by rw [← hmv_eq]; omega), ← hmv_eq]; exact h2,
           by rw [hmv_eq, h4224 _ (by rw [← hmv_eq]; omega), ← hmv_eq]; exact h3,
           by rw [h4224 _ (by omega)]; exact h4,

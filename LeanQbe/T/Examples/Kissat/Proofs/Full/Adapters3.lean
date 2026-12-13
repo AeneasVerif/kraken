@@ -75,11 +75,11 @@ open scoped LeanQbe.T.FC
 
 private theorem sep_prep_swp_in {A B C D R : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m) : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem sep_prep_swp_out {A B C D R : Mem 64 → Prop} {m : Mem 64}
     (h : ((A ⋆ C) ⋆ (B ⋆ (D ⋆ R))) m) : ((A ⋆ B ⋆ C ⋆ D) ⋆ R) m :=
-  sep_cast h (by ac_rfl)
+  by fperm h
 
 private theorem search_carve_m6 {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -89,7 +89,7 @@ private theorem search_carve_m6 {big sub : List ArrayFieldTag}
       swpSchedRegion h) ⋆ R) m) :
     ((Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h sub vs) ⋆
       (ArrSet h (big.filter (· ∉ sub)) vs ⋆ (swpSchedRegion h ⋆ R))) m :=
-  sep_cast (arrSet_carve_mem hsub hbnd hsnd hp h vs (sep_prep_swp_in hm)) (by ac_rfl)
+  sep_cast (arrSet_carve_mem hsub hbnd hsnd hp h vs (sep_prep_swp_in hm)) (by fperm)
 
 private theorem search_merge_m6 {big sub : List ArrayFieldTag}
     (hbnd : big.Nodup) (hsnd : sub.Nodup) (hsub : sub ⊆ big)
@@ -101,7 +101,7 @@ private theorem search_merge_m6 {big sub : List ArrayFieldTag}
       swpSchedRegion h') ⋆ R) m' := by
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' sub vs') ⋆
       (ArrSet h (big.filter (· ∉ sub)) vs ⋆
-        (array64 (hp - 2304#64) ext' ⋆ (swpSchedRegion h ⋆ R)))) m' := sep_cast hm' (by ac_rfl)
+        (array64 (hp - 2304#64) ext' ⋆ (swpSchedRegion h ⋆ R)))) m' := sep_cast hm' (by fperm)
   have hm2 := arrSet_merge_mem hsub hbnd hsnd hp (h := h) (h' := h') hcf hm1
   rw [← swpSchedRegion_cfgEq hcf] at hm2
   exact sep_prep_swp_out hm2
@@ -650,12 +650,12 @@ public theorem search_parseDimacsBody_le :
   have hpnd : Spec.Parse.parseArrs.Nodup := by decide
   have hm00 : ((Eq (h.At hp) ⋆ ArrSet h Spec.Search.preprocessArrs vs) ⋆
       (array64 (hp - 2304#64) ext ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R))) m := by
-    dsimp only [Spec.Search.SearchPrepMem] at hm; exact sep_cast hm (by ac_rfl)
+    dsimp only [Spec.Search.SearchPrepMem] at hm; fperm hm
   have hm0 := arrSet_carve_mem hsub Spec.Search.preprocessArrs_nodup hpnd hp h vs hm00
   have hm_in : (bytes cnf_ptr cnfBytes ⋆ Spec.Parse.ParseM6Mem hp h ext vs ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
         (swpSchedRegion h ⋆ R))) m := by
-    dsimp only [Spec.Parse.ParseM6Mem]; exact sep_cast hm0 (by ac_rfl)
+    dsimp only [Spec.Parse.ParseM6Mem]; fperm hm0
   have hpre : Spec.Parse.ParseBodyPre hp cend cnf_ptr cnfBytes i0 h ext vs :=
     { m6 := hm6
       bounds :=
@@ -680,13 +680,13 @@ public theorem search_parseDimacsBody_le :
   have hm1 : ((Eq (h'.At hp) ⋆ ArrSet h' Spec.Parse.parseArrs vs') ⋆
       (ArrSet h (Spec.Search.preprocessArrs.filter (· ∉ Spec.Parse.parseArrs)) vs ⋆
         (array64 (hp - 2304#64) ext' ⋆ (bytes cnf_ptr cnfBytes ⋆ swpSchedRegion h ⋆ R)))) m' := by
-    dsimp only [Spec.Parse.ParseM6Mem] at hm'; exact sep_cast hm' (by ac_rfl)
+    dsimp only [Spec.Parse.ParseM6Mem] at hm'; fperm hm'
   have hm2 := arrSet_merge_mem hsub Spec.Search.preprocessArrs_nodup hpnd hp
     (h := h) (h' := h') hpst.cfg hm1
   have hm_out : (bytes cnf_ptr cnfBytes ⋆ Spec.Search.SearchPrepMem hp h' ext' vs'' ⋆ R) m' := by
     dsimp only [Spec.Search.SearchPrepMem]
     rw [← swpSchedRegion_cfgEq hpst.cfg] at hm2
-    exact sep_cast hm2 (by ac_rfl)
+    fperm hm2
   have hmv : h'.max_vars = h.max_vars := congrArg Spec.FullHdrCfg.max_vars hpst.cfg
   have hsb' := searchHdrBounds_of_cfg hpst.cfg hsb hpst.bounds.dense hpst.bounds.tmp_len_le
     (by rw [hpst.min_clr_len, hmv]; exact hsb.min_clr_len_le)

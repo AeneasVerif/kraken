@@ -12,14 +12,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases2
-public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePass2
-public import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.CoreHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumeHelpers
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePhases2
+import LeanQbe.T.Examples.Kissat.Proofs.Congruence.FwdSubsumePass2
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas

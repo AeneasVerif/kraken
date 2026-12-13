@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Eliminate.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Core Invariant & First-Half Callee Bridges for `kissat_eliminate_variable`
@@ -78,30 +79,30 @@ private theorem evDeactArrs_nodup : evDeactArrs.Nodup := by decide
 
 private theorem ev_sep_carve_sub {H A1 A2 F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ (A1 ⋆ A2) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ F ⋆ (A2 ⋆ R)) m := by
-  have h : (H ⋆ (A1 ⋆ A2) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ F ⋆ (A2 ⋆ R)) := by ac_rfl
+  have h : (H ⋆ (A1 ⋆ A2) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ F ⋆ (A2 ⋆ R)) := by fperm
   rw [h]
 
 public theorem ev_sep_lr4 {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} :
     (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) m ↔ (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := by
-  have h : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3) := by ac_rfl
+  have h : (P0 ⋆ (P1 ⋆ (P2 ⋆ P3))) = (P0 ⋆ P1 ⋆ P2 ⋆ P3) := by fperm
   rw [h]
 
 public theorem ev_sep_carve1 {H A1 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ emp) ⋆ Rest) ⋆ F ⋆ R) m ↔ (H ⋆ (A1 ⋆ (Rest ⋆ (F ⋆ R)))) m := by
   simp only [sep_emp]
-  have h : (H ⋆ (A1 ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ (A1 ⋆ (Rest ⋆ (F ⋆ R)))) := by ac_rfl
+  have h : (H ⋆ (A1 ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ (A1 ⋆ (Rest ⋆ (F ⋆ R)))) := by fperm
   rw [h]
 
 private theorem ev_sep_carve2_spec {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ emp)) ⋆ Rest) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ A2 ⋆ (Rest ⋆ F ⋆ R)) m := by
   simp only [sep_emp]
-  have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ (Rest ⋆ F ⋆ R)) := by ac_rfl
+  have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ (Rest ⋆ F ⋆ R)) := by fperm
   rw [h]
 
 private theorem ev_sep_carve2_f {H A1 A2 Rest F R : Mem 64 → Prop} {m : Mem 64} :
     (H ⋆ ((A1 ⋆ (A2 ⋆ emp)) ⋆ Rest) ⋆ F ⋆ R) m ↔ (H ⋆ A1 ⋆ A2 ⋆ F ⋆ (Rest ⋆ R)) m := by
   simp only [sep_emp]
-  have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ F ⋆ (Rest ⋆ R)) := by ac_rfl
+  have h : (H ⋆ ((A1 ⋆ A2) ⋆ Rest) ⋆ F ⋆ R) = (H ⋆ A1 ⋆ A2 ⋆ F ⋆ (Rest ⋆ R)) := by fperm
   rw [h]
 
 private theorem ev_sep_carve3 {H A1 A2 A3 Rest F R : Mem 64 → Prop} {m : Mem 64} :
@@ -109,7 +110,7 @@ private theorem ev_sep_carve3 {H A1 A2 A3 Rest F R : Mem 64 → Prop} {m : Mem 6
       (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (Rest ⋆ (F ⋆ R)))))) m := by
   simp only [sep_emp]
   have h : (H ⋆ ((A1 ⋆ (A2 ⋆ A3)) ⋆ Rest) ⋆ F ⋆ R) =
-      (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (Rest ⋆ (F ⋆ R)))))) := by ac_rfl
+      (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (Rest ⋆ (F ⋆ R)))))) := by fperm
   rw [h]
 
 private theorem ev_sep_carve8_deact {H A1 A2 A3 A4 A5 A6 A7 A8 Rest F R : Mem 64 → Prop}
@@ -118,7 +119,7 @@ private theorem ev_sep_carve8_deact {H A1 A2 A3 A4 A5 A6 A7 A8 Rest F R : Mem 64
       ((H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ F ⋆ (Rest ⋆ R)) m := by
   simp only [sep_emp]
   have h : (H ⋆ ((A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ A8))))))) ⋆ Rest) ⋆ F ⋆ R) =
-      ((H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ F ⋆ (Rest ⋆ R)) := by ac_rfl
+      ((H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8) ⋆ F ⋆ (Rest ⋆ R)) := by fperm
   rw [h]
 
 private theorem ev_rest_congr {h : FullHdr} {sub : List ArrayFieldTag}
@@ -456,7 +457,7 @@ public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
     by rw [show (Eq (h.At hp) ⋆ ArrSet h bveCollectArrs vs ⋆
       (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) =
       (Eq (h.At hp) ⋆ (ArrSet h bveCollectArrs vs ⋆
-        ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs) ⋆ F hp h ⋆ R) by ac_rfl]; exact hm_c,
+        ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs) ⋆ F hp h ⋆ R) by fperm]; exact hm_c,
     fun r wu' nb' vs' m' hl' hval' har' _ _ _ hmw' hpres' hhi' hent hm' => ?_⟩
   let h' : FullHdr := (h.set_wusable wu').set_num_binary nb'
   have hcfg : h.CfgEq h' := rfl
@@ -521,7 +522,7 @@ public theorem elimVar_call_collect {Γ : Env} {F : ElimExtraFrame} (hF : ElimFr
     rw [show (Eq (h'.At hp) ⋆ (ArrSet h' bveCollectArrs vs' ⋆
       ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs) ⋆ F hp h ⋆ R) =
       (Eq (h'.At hp) ⋆ ArrSet h' bveCollectArrs vs' ⋆
-        (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) by ac_rfl]
+        (ArrSet h (elimVarArrs.filter (· ∉ bveCollectArrs)) vs ⋆ F hp h ⋆ R)) by fperm]
     exact hm'
   have hguU : vsU.glue_used = vs.glue_used := evMergeArrVals_not_mem (a := .glue_used) (by decide)
   exact hK r h' vsU m'

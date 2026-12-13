@@ -17,6 +17,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Witness
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_dense_propagate_literal`
@@ -28,6 +29,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Dense
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -43,27 +46,6 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common hiding bv32_setWidth64_toNat
 private abbrev DplRest : List ArrayFieldTag :=
   [.flags, .level, .reason, .trail, .trail_pos, .phases,
    .q_prev, .q_next, .q_stamp, .heap, .pos, .score]
-
-private theorem dpl_idx_mul4 (p : BitVec 64) (hp : p.toNat < 2 ^ 61) :
-    (p * 4#64).toNat / 4 = p.toNat := by
-  rw [BitVec.toNat_mul, show (4#64 : BitVec 64).toNat = 4 from rfl, Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem dpl_idx_add_mul4 (p : BitVec 64) (k : Nat) (hp : p.toNat + k < 2 ^ 61) :
-    ((p + BitVec.ofNat 64 k) * 4#64).toNat / 4 = p.toNat + k := by
-  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_ofNat,
-    show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
-
-private theorem dpl_idx_add3_zext_mul4 (p : BitVec 64) (i : BitVec 32)
-    (hp : p.toNat + 3 + i.toNat < 2 ^ 61) :
-    ((p + 3#64 + i.setWidth 64) * 4#64).toNat / 4 = p.toNat + 3 + i.toNat := by
-  have hi := bv32_setWidth64_toNat i
-  rw [BitVec.toNat_mul, BitVec.toNat_add, BitVec.toNat_add, hi,
-    show (3#64 : BitVec 64).toNat = 3 from rfl, show (4#64 : BitVec 64).toNat = 4 from rfl,
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-  omega
 
 private theorem dpl_mem_carve {F : BitVec 64 → FullHdr → Mem 64 → Prop}
     {hp : BitVec 64} {h hL : FullHdr} {vsL : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
@@ -263,9 +245,11 @@ private theorem dpl_bin_prep {F_cur : List (List Nat)} {cv al : Nat}
     (hslice : DenseWatchSliceOk F_cur cv al ar wstk nl.toNat p.toNat (end64.toNat - p.toNat))
     (hnl_ent : (cnfOfClauses F_cur).EntailsClause (cnfClause [nl.toNat ^^^ 1]))
     (hp_lt : p.toNat < end64.toNat)
-    (hbin : (wstkL[(p * 4#64).toNat / 4]'(by rw [dpl_idx_mul4 p (by omega), hwstk_eq]; omega) &&&
+    (hbin : (wstkL[(p * 4#64).toNat / 4]'(by
+      rw [Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega), hwstk_eq]; omega) &&&
       0x80000000#32) ≠ 0#32) :
-    let w0 := wstkL[(p * 4#64).toNat / 4]'(by rw [dpl_idx_mul4 p (by omega), hwstk_eq]; omega)
+    let w0 := wstkL[(p * 4#64).toNat / 4]'(by
+      rw [Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega), hwstk_eq]; omega)
     (p + 1#64).toNat = p.toNat + 1 ∧
     end64.toNat - (p + 1#64).toNat < end64.toNat - p.toNat ∧
     (w0 &&& 0x7FFFFFFF#32).toNat < 2 * cv ∧
@@ -273,7 +257,7 @@ private theorem dpl_bin_prep {F_cur : List (List Nat)} {cv al : Nat}
     DenseWatchSliceOk F_cur cv al ar wstk nl.toNat (p + 1#64).toNat
       (end64.toNat - (p + 1#64).toNat) := by
   have hp_stk : p.toNat < wstkL.length := by rw [hwstk_eq]; omega
-  have hidx_p := dpl_idx_mul4 p (by omega)
+  have hidx_p := Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega)
   let w0 := wstkL[(p * 4#64).toNat / 4]'(by rw [hidx_p]; exact hp_stk)
   have hw0_at : wstk[p.toNat]? = some w0 := by
     rw [← hwstk_eq, List.getElem?_eq_getElem hp_stk]; simp only [w0, hidx_p]
@@ -291,14 +275,15 @@ private theorem dpl_occ_skip {F_cur : List (List Nat)} {cv al : Nat}
     (hwstk_bd : wstk.length < 2 ^ 61)
     (hslice : DenseWatchSliceOk F_cur cv al ar wstk nl.toNat p.toNat (end64.toNat - p.toNat))
     (hp_lt : p.toNat < end64.toNat)
-    (hocc : (wstkL[(p * 4#64).toNat / 4]'(by rw [dpl_idx_mul4 p (by omega), hwstk_eq]; omega) &&&
+    (hocc : (wstkL[(p * 4#64).toNat / 4]'(by
+      rw [Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega), hwstk_eq]; omega) &&&
       0x80000000#32) = 0#32) :
     (p + 1#64 + 1#64).toNat ≤ end64.toNat ∧
     end64.toNat - (p + 1#64 + 1#64).toNat < end64.toNat - p.toNat ∧
     DenseWatchSliceOk F_cur cv al ar wstk nl.toNat (p + 1#64 + 1#64).toNat
       (end64.toNat - (p + 1#64 + 1#64).toNat) := by
   have hp_stk : p.toNat < wstkL.length := by rw [hwstk_eq]; omega
-  have hidx_p := dpl_idx_mul4 p (by omega)
+  have hidx_p := Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega)
   have hw0_at : wstk[p.toNat]? = some (wstkL[(p * 4#64).toNat / 4]'(by
       rw [hidx_p]; exact hp_stk)) := by
     rw [← hwstk_eq, List.getElem?_eq_getElem hp_stk]; simp only [hidx_p]
@@ -435,7 +420,7 @@ private theorem dpl_scan_loop_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
           have hii_lt : ii.toNat < csz.toNat := by assumption
           have hii_ar : cr.toNat + 3 + ii.toNat < ar.length :=
             Nat.lt_of_lt_of_le (Nat.add_lt_add_left hii_lt _) hbd_cr
-          have hidx_i := dpl_idx_add3_zext_mul4 (cr.setWidth 64) ii (by omega)
+          have hidx_i := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 (cr.setWidth 64) ii (by omega)
           have hcl_lt := hlits_lt ii.toNat hii_lt
           let cl := ar[((cr.setWidth 64 + 3#64 + ii.setWidth 64) * 4#64).toNat / 4]'(by
             rw [hidx_i, hcr_n]; exact hii_ar)
@@ -446,7 +431,7 @@ private theorem dpl_scan_loop_wp (Γ : Env) (Q : Post [.bool]) (X : XPost)
           have hcl_lt' : cl.toNat < 2 * cv := by rw [hcl_eq]; exact hcl_lt
           have hcl_bd : cl.toNat < vals.length := Nat.lt_of_lt_of_le hcl_lt' hvals_le
           have hcl_n : (cl.setWidth 64).toNat = cl.toNat := bv32_setWidth64_toNat cl
-          have hni : (ii + 1).toNat = ii.toNat + 1 := by have := csz.isLt; bv_omega
+          have hni : (ii + 1).toNat = ii.toNat + 1 := by have := csz.isLt; bv_alg
           have hidx_raw : (cr.toNat + 3 + ii.toNat) % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 =
               cr.toNat + 3 + ii.toNat := by
             rw [Nat.mod_eq_of_lt (by omega), show (4 : Nat) % 2 ^ 64 = 4 from rfl,
@@ -694,9 +679,10 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
           have hmi_lt : mi.toNat < csz.toNat := by assumption
           have hmi_ar : cr.toNat + 3 + mi.toNat < vsL.arena.length := by omega
           have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
-          have hidx_k := dpl_idx_add3_zext_mul4 (cr.setWidth 64) mi (by rw [hcr_n]; omega)
+          have hidx_k := Lib.KissatBvKit.bv64_add3_zext_mul4_div4 (cr.setWidth 64) mi
+              (by rw [hcr_n]; omega)
           have hmi_inc : (mi + 1#32).toNat = mi.toNat + 1 := by
-            have := csz.isLt; bv_omega
+            have := csz.isLt; bv_alg
           have hlt_dec : csz.toNat - (mi + 1#32).toNat < csz.toNat - mi.toNat := by
             rw [hmi_inc]; omega
           refine wp_join_group (ts := []) (fun _ mN => ∃ vsN, Inv (mi + 1#32, vsN) mN) ?_ ?_
@@ -745,7 +731,7 @@ private theorem dpl_mark_elim_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
                   have hmv2_bd : 2 * mv.toNat < vsL.values.length := by
                     rw [hvals_len]; omega
                   have hmv_fl : mv.toNat < vsS.flags.length := by rw [hflS_len]; omega
-                  have hidx_fl := dpl_idx_mul4 (mv.setWidth 64) (by omega)
+                  have hidx_fl := Lib.KissatBvKit.bv64_mul4_div4_lt61 (mv.setWidth 64) (by omega)
                   sym =>
                     fsteps_nogrp
                     · ftactic =>
@@ -851,7 +837,7 @@ private theorem dpl_post_scan_sat_wp (Γ : Env) (F : BitVec 64 → FullHdr → M
   have harD_len : vsL.arena.length = h.arena_cap.toNat := by
     rw [← hacD]; exact hlenD .arena (by decide)
   have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
-  have hidx_cr := dpl_idx_mul4 (cr.setWidth 64) (by omega)
+  have hidx_cr := Lib.KissatBvKit.bv64_mul4_div4_lt61 (cr.setWidth 64) (by omega)
   refine wp_join_group (ts := []) (fun _ mE => ∃ vsE,
     vsE.arena = vsL.arena ∧ DensePropFrame h hD vs vsE ∧ ArrLensOk hD densePropArrs vsE ∧
     Level0WitnessInv F0 F_cur hD vsE ∧ ArenaVarsNodup hD.arena_len.toNat vsE.arena ∧
@@ -935,7 +921,7 @@ private theorem dpl_post_scan_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 6
   have hcr_wf := hwL.arena.refs_wf cr.toNat (by rw [halL]; exact hcr_mem)
   rw [halL] at hcr_wf
   have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
-  have hidx_cr := dpl_idx_mul4 (cr.setWidth 64) (by omega)
+  have hidx_cr := Lib.KissatBvKit.bv64_mul4_div4_lt61 (cr.setWidth 64) (by omega)
   have hskip2 : DplStateOk F F0 F_cur hp h vs R hL vsL ml :=
     ⟨hfrL, hbL, hlenL, hwL, hndL, hprL, hteL, hincL, hmL⟩
   unfold dplPostScanAst
@@ -1139,7 +1125,7 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
-          have hidx_p := dpl_idx_mul4 p (by omega)
+          have hidx_p := Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega)
           let w0 := vsL.watch_stk[(p * 4#64).toNat / 4]'(by rw [hidx_p]; exact hp_stk)
           obtain ⟨_, _, hot_lt, hot_ent, _⟩ := dpl_bin_prep hwstkL_eq (by omega)
             (by omega) hsliceL hnl_ent hp_lt (by assumption)
@@ -1168,7 +1154,7 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
-          have hidx_p := dpl_idx_mul4 p (by omega)
+          have hidx_p := Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega)
           let w0 := vsL.watch_stk[(p * 4#64).toNat / 4]'(by rw [hidx_p]; exact hp_stk)
           obtain ⟨hp1, hlt1, hot_lt, hot_ent, hslice1⟩ := dpl_bin_prep hwstkL_eq (by omega)
             (by omega) hsliceL hnl_ent hp_lt (by assumption)
@@ -1255,7 +1241,7 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
       · ftactic =>
           have hp_lt : p.toNat < end64.toNat := by assumption
           have hp_stk : p.toNat < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
-          have hidx_p := dpl_idx_mul4 p (by omega)
+          have hidx_p := Lib.KissatBvKit.bv64_mul4_div4_lt61 p (by omega)
           let w0 := vsL.watch_stk[(p * 4#64).toNat / 4]'(by rw [hidx_p]; exact hp_stk)
           have hw0_at : vs.watch_stk[p.toNat]? = some w0 := by
             rw [← hwstkL_eq, List.getElem?_eq_getElem hp_stk]; simp only [w0, hidx_p]
@@ -1264,7 +1250,7 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
           have hp2_eq : (p + 1#64 + 1#64).toNat = p.toNat + 2 := by
             rw [BitVec.toNat_add, BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl,
               Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
-          have hidx_p1 := dpl_idx_add_mul4 p 1 (by omega)
+          have hidx_p1 := Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 p 1 (by omega)
           have hp1_stk : p.toNat + 1 < vsL.watch_stk.length := by rw [hwstkL_eq]; omega
           have hcr_eq : vsL.watch_stk[((p + 1#64) * 4#64).toNat / 4]'(by
               rw [hidx_p1]; exact hp1_stk) = cr := by
@@ -1273,8 +1259,9 @@ private theorem dpl_while_wp (Γ : Env) (F : BitVec 64 → FullHdr → Mem 64 �
           have hcr_wf := hwL.arena.refs_wf cr.toNat (by rw [halL]; exact hcr_mem)
           rw [halL] at hcr_wf
           have hcr_n : (cr.setWidth 64).toNat = cr.toNat := bv32_setWidth64_toNat cr
-          have hidx_cr := dpl_idx_mul4 (cr.setWidth 64) (by omega)
-          have hidx_cr2 := dpl_idx_add_mul4 (cr.setWidth 64) 2 (by omega)
+          have hidx_cr := Lib.KissatBvKit.bv64_mul4_div4_lt61 (cr.setWidth 64) (by omega)
+          have hidx_cr2 := Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 (cr.setWidth 64) 2
+              (by omega)
           have hcr_ar : cr.toNat < vsL.arena.length := by omega
           have hcr2_ar : cr.toNat + 2 < vsL.arena.length := by omega
           have hslice2' : DenseWatchSliceOk F_cur h.cur_vars.toNat h.arena_len.toNat
@@ -1377,10 +1364,10 @@ public theorem kissat_dense_propagate_literal_wp_framed (Γ : Env)
         have hshl_nl : ((nl32.setWidth 64) <<< 1#64).toNat = 2 * nl32.toNat := by
           rw [bv64_shl1_bv_toNat (by rw [bv32_setWidth64_toNat]; omega), bv32_setWidth64_toNat]
         have hidx_off : (((nl32.setWidth 64) <<< 1#64) * 4#64).toNat / 4 = 2 * nl32.toNat := by
-          rw [dpl_idx_mul4 _ (by omega), hshl_nl]
+          rw [Lib.KissatBvKit.bv64_mul4_div4_lt61 _ (by omega), hshl_nl]
         have hidx_sz : ((((nl32.setWidth 64) <<< 1#64) + 1#64) * 4#64).toNat / 4 =
             2 * nl32.toNat + 1 := by
-          rw [dpl_idx_add_mul4 _ 1 (by omega), hshl_nl]
+          rw [Lib.KissatBvKit.bv64_add_ofNat_mul4_div4_lt61 _ 1 (by omega), hshl_nl]
         let off64 := (vs.watch_vec[(((nl32.setWidth 64) <<< 1#64) * 4#64).toNat / 4]'(by
           rw [hidx_off]; omega)).setWidth 64
         let sz64 := (vs.watch_vec[((((nl32.setWidth 64) <<< 1#64) + 1#64) * 4#64).toNat / 4]'(by

@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Phase 1 AST and WP Helpers for `kissat_congruence_extract_ites`
@@ -197,7 +198,7 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
                         have : k.toNat + 1 < 2 ^ 32 := by
                           have : sz.toNat < 2 ^ 31 := by omega
                           omega
-                        bv_omega
+                        bv_alg
                       exact ih (a, b, c, d, k + 1#32) mk (by dsimp only; rw [hk1]; omega)
                         ⟨rfl, by rw [hk1]; omega, hd, ha, hb, hc⟩
                 · intro Jnext hJnext
@@ -205,7 +206,7 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
                     fsteps_nogrp
                     · ftactic =>
                         have hcnt1_bd : cnt.toNat + 1 < 2 ^ 32 := by omega
-                        have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_omega
+                        have hcnt1 : (cnt + 1#32).toNat = cnt.toNat + 1 := by bv_alg
                         refine wp_join_state_pure (ts := [i32, i32, i32])
                           (α := BitVec 32 × BitVec 32 × BitVec 32)
                           (fun (a, b, c) => (a, b, c, ()))
@@ -218,24 +219,24 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
-                                exact ⟨fun h => ha (by bv_omega),
-                                  fun h => hb (by bv_omega),
-                                  fun h => hcb (by bv_omega)⟩
+                                exact ⟨fun h => ha (by bv_alg),
+                                  fun h => hb (by bv_alg),
+                                  fun h => hcb (by bv_alg)⟩
                             · ftactic =>
-                                have hle3 : cnt.toNat + 1 ≤ 3 := by bv_omega
+                                have hle3 : cnt.toNat + 1 ≤ 3 := by bv_alg
                                 exact hJnext (a, b, c, cnt + 1#32)
-                                  ⟨by bv_omega,
-                                   fun h => ha (by bv_omega),
-                                   fun h => hb (by bv_omega),
-                                   fun h => hcb (by bv_omega)⟩
+                                  ⟨by bv_alg,
+                                   fun h => ha (by bv_alg),
+                                   fun h => hb (by bv_alg),
+                                   fun h => hcb (by bv_alg)⟩
                         · intro J0 hJ0
                           sym =>
                             fsteps_nogrp
                             · ftactic =>
                                 exact hJ0 (lit32, u1, u2)
                                   ⟨fun _ => hlit_w,
-                                   fun h => False.elim (by bv_omega),
-                                   fun h => False.elim (by bv_omega)⟩
+                                   fun h => False.elim (by bv_alg),
+                                   fun h => False.elim (by bv_alg)⟩
                             · ftactic =>
                                 have hne0 : cnt ≠ 0#32 := by assumption
                                 refine wp_join_state_pure (ts := [i32, i32])
@@ -246,13 +247,13 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
                                     (3 ≤ cnt.toNat + 1 → c.toNat < 2 * cv))
                                   (fun _ ⟨b, c⟩ ⟨hb, hcb⟩ => by
                                     rw [Blocks.get_here]; dsimp only
-                                    exact hJ0 (u0, b, c) ⟨fun _ => hu0 (by bv_omega), hb, hcb⟩) ?_
+                                    exact hJ0 (u0, b, c) ⟨fun _ => hu0 (by bv_alg), hb, hcb⟩) ?_
                                 intro J1 hJ1
                                 sym =>
                                   fsteps_nogrp
                                   · ftactic =>
                                       exact hJ1 (lit32, u2)
-                                        ⟨fun _ => hlit_w, fun h => False.elim (by bv_omega)⟩
+                                        ⟨fun _ => hlit_w, fun h => False.elim (by bv_alg)⟩
                                   · ftactic =>
                                       have hne1 : cnt ≠ 1#32 := by assumption
                                       refine wp_join_state_pure (ts := [i32])
@@ -261,14 +262,14 @@ private theorem phase1Scan_wp {Γ : Env} {Q : Tup Val [i32] → Mem 64 → Prop}
                                         (fun c => 3 ≤ cnt.toNat + 1 → c.toNat < 2 * cv)
                                         (fun _ c hcb => by
                                           rw [Blocks.get_here]; dsimp only
-                                          exact hJ1 (u1, c) ⟨fun _ => hu1 (by bv_omega), hcb⟩) ?_
+                                          exact hJ1 (u1, c) ⟨fun _ => hu1 (by bv_alg), hcb⟩) ?_
                                       intro J2 hJ2
                                       sym =>
                                         fsteps_nogrp
                                         · ftactic => exact fun _ => hlit_w
                                         · ftactic =>
                                             have hne2 : cnt ≠ 2#32 := by assumption
-                                            exact fun h => hu2 (by bv_omega)
+                                            exact fun h => hu2 (by bv_alg)
                     · ftactic => exact hJnext (u0, u1, u2, cnt) ⟨hcnt_le, hu0, hu1, hu2⟩
       · ftactic =>
           exact ⟨fun h => hu0 h.2, fun h => hu1 h.2, fun h => hu2 h.2⟩
@@ -336,9 +337,9 @@ private theorem phase1WriteCand_wp {Γ : Env} {Q : Post [i32]} {X : XPost} {Jnc 
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hnc_lt : nc.toNat < sc_cap.toNat - g_cap.toNat := by bv_omega
-        have hnc1 : (nc + 1#64).toNat = nc.toNat + 1 := by bv_omega
-        have hcr32_nat : (BitVec.setWidth 32 cr).toNat = cr.toNat := by bv_omega
+        have hnc_lt : nc.toNat < sc_cap.toNat - g_cap.toNat := by bv_alg
+        have hnc1 : (nc + 1#64).toNat = nc.toNat + 1 := by bv_alg
+        have hcr32_nat : (BitVec.setWidth 32 cr).toNat = cr.toNat := by bv_alg
         have hcand' := candListOk_push hcand (cr := BitVec.setWidth 32 cr) (by omega)
           (by rwa [hcr32_nat]) (by rwa [hcr32_nat])
         have hpref' : ∀ idx < g_len.toNat,
@@ -522,7 +523,7 @@ private theorem phase1Post_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hmask0 : (hdrWord &&& (524288#32 ||| 4194304#32)) = 0#32 := by bv_omega
+            have hmask0 : (hdrWord &&& (524288#32 ||| 4194304#32)) = 0#32 := by bv_alg
             rw [hhdr_eq] at hmask0
             have hng : arenaClauseGarb vs.arena cr.toNat = false :=
               ite_arena_not_garb_of_mask hmask0
@@ -676,7 +677,7 @@ public theorem phase1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                   (hNext (hp, cr.truncate 32, ()) m2 _ X
                     ⟨h, vs.arena, _, h_arOk, by framecalc, ?_⟩)
                 dsimp only
-                have hcr32 : (BitVec.setWidth 32 cr).toNat = cr.toNat := by bv_omega
+                have hcr32 : (BitVec.setWidth 32 cr).toNat = cr.toNat := by bv_alg
                 have hnext_mem :
                     arenaNextOff vs.arena h.arena_len.toNat cr.toNat = h.arena_len.toNat ∨
                     arenaNextOff vs.arena h.arena_len.toNat cr.toNat ∈
@@ -694,7 +695,7 @@ public theorem phase1_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       (arenaNextOff vs.arena h.arena_len.toNat
                         (BitVec.setWidth 32 cr).toNat))).toNat =
                       arenaNextOff vs.arena h.arena_len.toNat cr.toNat := by
-                    rw [hcr32]; bv_omega
+                    rw [hcr32]; bv_alg
                   refine ihp (nc', tk + 1#64, _, tr2, scr2) m3 (by dsimp only; rw [hnext64]; omega)
                     ⟨?_, htr2, hscr2, hnc2, hcand2, hpref2, hseq2, by framecalc⟩
                   rw [hnext64]; exact hnext_mem

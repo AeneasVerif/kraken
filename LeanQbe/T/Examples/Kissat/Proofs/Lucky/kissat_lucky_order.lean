@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_lucky_order` (`Proofs.Lucky.kissat_lucky_order`)
@@ -79,7 +80,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                   fsteps_nogrp
                   · ftactic =>
                       have he_lt : e.toNat < orig_mv.toNat := by assumption
-                      bv_omega
+                      bv_alg
                   · ftactic =>
                       refine ⟨_, tmk1, ?_, htmk1, by assumption⟩
                       omega
@@ -124,7 +125,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                           rw [Blocks.get_here]; dsimp only
                                           sym =>
                                             fsteps_nogrp
-                                            ftactic => exact ⟨by bv_omega, hst_x⟩
+                                            ftactic => exact ⟨by bv_alg, hst_x⟩
                                         · intro _ hPBad
                                           sym =>
                                             fsteps_nogrp
@@ -160,7 +161,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                   rw [Blocks.get_here]; dsimp only
                                                   sym =>
                                                     fsteps_nogrp
-                                                    · ftactic => bv_omega
+                                                    · ftactic => bv_alg
                                                     · ftactic =>
                                                         refine ⟨ord3, _, hord3, ?_, by assumption⟩
                                                         omega
@@ -196,7 +197,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                                   rw [Blocks.get_here]
                                                                   sym =>
                                                                     fsteps_nogrp
-                                                                    ftactic => bv_omega
+                                                                    ftactic => bv_alg
                                                                 · intro _ hKNext
                                                                   sym =>
                                                                     fsteps_nogrp
@@ -240,7 +241,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                                           dsimp only
                                                                           sym =>
                                                                             fsteps_nogrp
-                                                                            · ftactic => bv_omega
+                                                                            · ftactic => bv_alg
                                                                             · ftactic =>
                                                                                 refine ⟨_, tmk6,
                                                                                   ?_, htmk6,
@@ -253,7 +254,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                                               exact ⟨ord5, tmk5,
                                                                                 hord5, htmk5, hm5⟩
                                                                     · ftactic =>
-                                                                        exact ⟨by bv_omega, ord5,
+                                                                        exact ⟨by bv_alg, ord5,
                                                                           tmk5, hord5, htmk5, hm5⟩
                                             all_goals ftactic =>
                                               exact ⟨ord2, tmk2, hord2, htmk2, hm2⟩
@@ -265,15 +266,15 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                         sym =>
                                           fsteps_nogrp
                                           ftactic =>
-                                            exact ⟨by bv_omega, ord2, tmk2, hord2, htmk2, hm2⟩
+                                            exact ⟨by bv_alg, ord2, tmk2, hord2, htmk2, hm2⟩
                                       · rintro _ ⟨p1, ⟨⟩⟩ ms
                                           ⟨hp_lt1, ord_s, tmk_s, hord_s, htmk_s, hm_s⟩ hSkLoop
                                         rw [Blocks.get_here]; dsimp only
                                         sym =>
                                           fsteps_nogrp
-                                          · ftactic => bv_omega
+                                          · ftactic => bv_alg
                                           · ftactic =>
-                                              exact ⟨by bv_omega, ord_s, tmk_s, hord_s, htmk_s,
+                                              exact ⟨by bv_alg, ord_s, tmk_s, hord_s, htmk_s,
                                                 hm_s⟩
                                           · ftactic =>
                                               exact ⟨hp_lt1, ord_s, tmk_s, hord_s, htmk_s, hm_s⟩
@@ -291,7 +292,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                 rw [Blocks.get_here]; dsimp only
                                 sym =>
                                   fsteps_nogrp
-                                  · ftactic => bv_omega
+                                  · ftactic => bv_alg
                                   · ftactic =>
                                       refine ⟨ord3, _, hord3, ?_, by assumption⟩
                                       omega
@@ -320,7 +321,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                 rw [Blocks.get_here]; dsimp only
                                                 sym =>
                                                   fsteps_nogrp
-                                                  · ftactic => bv_omega
+                                                  · ftactic => bv_alg
                                                   · ftactic => exact hst_n
                                               · intro _ hDNext
                                                 sym =>
@@ -328,7 +329,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                   · ftactic =>
                                                       have hn_lt : n.toNat < h.cur_vars.toNat := by
                                                         assumption
-                                                      refine ⟨by bv_omega, _, _, ?_, ?_,
+                                                      refine ⟨by bv_alg, _, _, ?_, ?_,
                                                         by assumption⟩ <;> omega
                                                   all_goals ftactic =>
                                                     exact ⟨hn_le, ord4, tmk4, hord4, htmk4, hm4⟩
@@ -359,7 +360,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                         rw [Blocks.get_here]; dsimp only
                                                         sym =>
                                                           fsteps_nogrp
-                                                          · ftactic => bv_omega
+                                                          · ftactic => bv_alg
                                                           · ftactic => exact hst_n
                                                       · intro _ hVNext
                                                         sym =>
@@ -368,7 +369,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                                                               have hn2_lt :
                                                                   n2.toNat < h.cur_vars.toNat := by
                                                                 assumption
-                                                              refine ⟨by bv_omega, _, tmk5, ?_,
+                                                              refine ⟨by bv_alg, _, tmk5, ?_,
                                                                 htmk5, by assumption⟩
                                                               omega
                                                           all_goals ftactic =>
@@ -395,7 +396,7 @@ public theorem kissat_lucky_order_wp (Γ : Env) :
                   fsteps_nogrp
                   · ftactic =>
                       have hv_lt : v.toNat < h.cur_vars.toNat := by assumption
-                      bv_omega
+                      bv_alg
                   · ftactic =>
                       refine ⟨_, ?_, by assumption⟩
                       omega

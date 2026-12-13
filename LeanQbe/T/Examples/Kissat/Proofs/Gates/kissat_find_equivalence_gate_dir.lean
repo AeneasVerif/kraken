@@ -13,6 +13,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # FrameCalc WP Soundness Proof for `kissat_find_equivalence_gate_dir`
@@ -26,6 +27,8 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Gates
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -34,14 +37,6 @@ open LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
-
-private theorem bv32_zext64_toNat (x : BitVec 32) :
-    (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt h
 
 private theorem bv32_off_add_toNat (off idx : BitVec 32)
     (hsum : off.toNat + idx.toNat ≤ 4002) :
@@ -197,7 +192,7 @@ private theorem eqLoadScr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 
     wp Γ Q X (eqLoadScr off pScr idx kW) m := by
   have hadd := bv32_off_add_toNat off idx hsum
   have hz : (BitVec.setWidth 64 (off + idx)).toNat = off.toNat + idx.toNat := by
-    rw [bv32_zext64_toNat, hadd]
+    rw [Common.bv32_setWidth64_toNat, hadd]
   have hz_bd : (BitVec.setWidth 64 (off + idx)).toNat < scr.length := hz.symm ▸ hbd
   have _ := hz_bd
   unfold eqLoadScr
@@ -230,7 +225,7 @@ private theorem eqL1Val_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64
     (hFail : kFail (bin_p, ()) m) :
     wp Γ Q X (eqL1Val pVals bin_p ot (kFail, ()) kSt) m := by
   have hz : (BitVec.setWidth 64 ot).toNat < vals.length := by
-    rw [bv32_zext64_toNat]; exact hot_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hot_bd
   have _ := hz
   unfold eqL1Val
   sym =>
@@ -246,14 +241,14 @@ private theorem eqL1St_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
       kOk (bin_p + 1#32, ()) m') :
     wp Γ Q X (eqL1St pLm bin_p ot (kOk, ())) m := by
   have hz : (BitVec.setWidth 64 ot).toNat < lm1.length := by
-    rw [bv32_zext64_toNat]; exact hot_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hot_bd
   have _ := hz
   unfold eqL1St
   sym =>
     fsteps_nogrp
     · ftactic =>
         rename_i pk hpk _ _
-        try rw [bv32_zext64_toNat] at hpk
+        try rw [Common.bv32_setWidth64_toNat] at hpk
         rw [hpk] at *
         assumption
 
@@ -266,7 +261,7 @@ private theorem eqL2Val_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64
     (hFail : kFail (0xFFFFFFFF#32, 0#32, ()) m) :
     wp Γ Q X (eqL2Val pVals wn (kFail, ()) kLm) m := by
   have hz : (BitVec.setWidth 64 (wn &&& 0x7FFFFFFF#32)).toNat < vals.length := by
-    rw [bv32_zext64_toNat]; exact hot_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hot_bd
   have _ := hz
   unfold eqL2Val
   sym =>
@@ -282,7 +277,7 @@ private theorem eqL2Lm_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
     (hCont : kCont (0xFFFFFFFF#32, 0#32, ()) m) :
     wp Γ Q X (eqL2Lm pLm (kBrk, ()) j (kCont, ()) ot) m := by
   have hz : (BitVec.setWidth 64 (ot ^^^ 1#32)).toNat < lm1.length := by
-    rw [bv32_zext64_toNat]; exact hotx_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hotx_bd
   have _ := hz
   unfold eqL2Lm
   sym =>
@@ -298,7 +293,7 @@ private theorem eqL3St_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
       kOk () m') :
     wp Γ Q X (eqL3St pLm wc (kOk, ())) m := by
   have hz : (BitVec.setWidth 64 (wc &&& 0x7FFFFFFF#32)).toNat < lm3.length := by
-    rw [bv32_zext64_toNat]; exact hot_bd
+    rw [Common.bv32_setWidth64_toNat]; exact hot_bd
   have _ := hz
   unfold eqL3St
   sym =>
@@ -309,7 +304,7 @@ private theorem eqL3St_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 64}
           rw [BitVec.toNat_and]
           exact (Nat.and_two_pow_sub_one_eq_mod wc.toNat 31).symm
         rw [← hmod]
-        try rw [bv32_zext64_toNat] at hpk
+        try rw [Common.bv32_setWidth64_toNat] at hpk
         rw [hpk] at hm'
         exact hm'
 
@@ -330,14 +325,14 @@ private theorem eqSetMaskBit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : M
   have hoff_lt : (base + (idx >>> (5 : Nat))).toNat < scr.length :=
     hfr0.1.symm ▸ Nat.lt_trans hm_idx.2.2 (Nat.lt_of_lt_of_le (by decide) hsc16)
   have hz_bd : (BitVec.setWidth 64 (base + (idx >>> (5 : Nat)))).toNat < scr.length := by
-    rw [bv32_zext64_toNat]; exact hoff_lt
+    rw [Common.bv32_setWidth64_toNat]; exact hoff_lt
   have _ := hz_bd
   unfold eqSetMaskBit
   sym =>
     fsteps_nogrp
     · ftactic =>
         rename_i m' scr' hscr' _ hm'
-        try rw [bv32_zext64_toNat] at hscr'
+        try rw [Common.bv32_setWidth64_toNat] at hscr'
         have hlo : 4002 ≤ base.toNat + idx.toNat / 32 := hm_idx.1 ▸ hm_idx.2.1
         have hhi : base.toNat + idx.toNat / 32 < 4132 :=
           Nat.lt_trans (hm_idx.1 ▸ hm_idx.2.2) (by decide : 4130 < 4132)
@@ -399,7 +394,7 @@ private theorem eqL4_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m3 : Mem 64}
       have him_sc : off0.toNat + im.toNat < scr.length :=
         Nat.lt_of_le_of_lt him_sum (Nat.lt_of_lt_of_le (by decide) hscr)
       have him1 : (im + 1#32).toNat = im.toNat + 1 :=
-        bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt him_lt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt him_lt)
           (Nat.lt_of_le_of_lt hn0 (by decide)))
       refine eqLoadScr_wp (kW := eqL4Disp m0b m1b pScr ml_b mj_b (L4, ()) im)
         him_sum him_sc hm3 ?_
@@ -475,7 +470,7 @@ private theorem eqClear_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m0 : Mem 6
       have hic_sc : off0.toNat + ic.toNat < scr.length :=
         Nat.lt_of_le_of_lt hic_sum (Nat.lt_of_lt_of_le (by decide) hscr)
       have hic1 : (ic + 1#32).toNat = ic.toNat + 1 :=
-        bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hic_lt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hic_lt)
           (Nat.lt_of_le_of_lt hn0 (by decide)))
       refine eqLoadScr_wp (kW := eqL3Disp pLm (L3, ()) ic) hic_sum hic_sc hm3 ?_
       let wc := scr[off0.toNat + ic.toNat]'hic_sc
@@ -570,7 +565,7 @@ private theorem eqL2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m1 : Mem 64}
       have hj_sc : off1.toNat + j.toNat < scr.length :=
         Nat.lt_of_le_of_lt hj_sum (Nat.lt_of_lt_of_le (by decide) hscr)
       have hj1 : (j + 1#32).toNat = j.toNat + 1 :=
-        bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hj_lt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hj_lt)
           (Nat.lt_of_le_of_lt hn1 (by decide)))
       refine eqLoadScr_wp (kW := eqL2Disp pLm pVals (kB2, ()) (L2, ()) j)
         hj_sum hj_sc hm1 ?_
@@ -658,7 +653,7 @@ private theorem eqMain_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m0 : Mem 64
       have hi_sc : off0.toNat + i.toNat < scr.length :=
         Nat.lt_of_le_of_lt hi_sum (Nat.lt_of_lt_of_le (by decide) hscr)
       have hi1 : (i + 1#32).toNat = i.toNat + 1 :=
-        bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi_lt)
+        Common.bv32_add1_toNat (Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi_lt)
           (Nat.lt_of_le_of_lt hn0 (by decide)))
       refine eqLoadScr_wp (kW := eqL1Disp pLm pVals (L1, ()) bin_p i)
         hi_sum hi_sc hm1 ?_
@@ -701,7 +696,7 @@ private theorem eqMain_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m0 : Mem 64
             have hot_lm1 : ot.toNat < lm1.length :=
               hlm1.symm ▸ Nat.lt_of_lt_of_le hot_lt hlm
             have hbp1 : (bin_p + 1#32).toNat = bin_p.toNat + 1 :=
-              bv32_add1_toNat (Nat.lt_of_le_of_lt
+              Common.bv32_add1_toNat (Nat.lt_of_le_of_lt
                 (Nat.succ_le_of_lt (Nat.lt_of_le_of_lt hbp_le hi_lt))
                 (Nat.lt_of_le_of_lt hn0 (by decide)))
             refine wp_join_state (ts := [i32]) (α := BitVec 32 × List (BitVec 8))

@@ -222,7 +222,7 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
           · ftactic =>
               have hm_dp : (Eq (h.At hp) ⋆ ArrSet h densePropArrs vs ⋆
                   (ArrSet h (congFwdSubsumeArrs.filter (· ∉ densePropArrs)) vs ⋆ R)) m := by
-                rw [fs_carve_denseProp] at hm; exact sep_cast hm (by ac_rfl)
+                rw [fs_carve_denseProp] at hm; fperm hm
               refine wp_call_of_spec _ _ ?_; dsimp only [vals, Arg.val]; apply hDenseProp
               refine ⟨h, F0, F_cur, vs, _, hst.core.bounds,
                 fun a ha => hst.arr_lens a (densePropArrs_sub_fwdSubsume ha),
@@ -250,7 +250,7 @@ public theorem fs_finish_dense_prop_wp (Γ : Env)
                   ArrSet.congr_hdr hd_frame.hdr.cfg
                 rw [cgOverlay_arrSet densePropArrs_sub_fwdSubsume congFwdSubsumeArrs_nodup
                   (by decide), ← hrest]
-                exact sep_cast hmd (by ac_rfl)
+                fperm hmd
               clear hm hm_dp hmd
               sym =>
                 fsteps_nogrp

@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.SimHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_sweep_apply_core` (`Proofs.Sweep.kissat_sweep_apply_core`)
@@ -29,6 +30,8 @@ set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -82,9 +85,9 @@ private theorem applyCore_au_congr_hdr {h h' : FullHdr} (hcfg : h.CfgEq h') (vs 
 private theorem applyCore_perm_pre {H0 A0 P0 Kx Kh C1 C2 C3 Cr R0 : Mem 64 → Prop} :
     (H0 ⋆ A0 ⋆ P0 ⋆ Kx ⋆ Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr ⋆ R0) =
       (H0 ⋆ Kh ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Cr ⋆ R0)) := by
-  have ha : (H0 ⋆ A0 ⋆ P0) ⋆ (Kx ⋆ Kh) = (H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx) := by ac_rfl
+  have ha : (H0 ⋆ A0 ⋆ P0) ⋆ (Kx ⋆ Kh) = (H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx) := by fperm
   have hb : ((H0 ⋆ Kh ⋆ A0) ⋆ (P0 ⋆ Kx)) ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ (Cr ⋆ R0) =
-      (H0 ⋆ Kh ⋆ A0) ⋆ (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ (Cr ⋆ R0)) := by ac_rfl
+      (H0 ⋆ Kh ⋆ A0) ⋆ (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ (Cr ⋆ R0)) := by fperm
   calc
     (H0 ⋆ A0 ⋆ P0 ⋆ Kx ⋆ Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr ⋆ R0)
       = ((H0 ⋆ A0 ⋆ P0) ⋆ (Kx ⋆ Kh)) ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ (Cr ⋆ R0) := by simp only [sep_assoc]
@@ -96,7 +99,7 @@ private theorem applyCore_perm_post {H0 A0 P0 Kx Kh C1 C2 C3 Cr R0 : Mem 64 → 
     (H0 ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Kh ⋆ Cr ⋆ R0)) =
       (H0 ⋆ A0 ⋆ ((P0 ⋆ Kx) ⋆ (Kh ⋆ C1 ⋆ C2 ⋆ C3 ⋆ Cr)) ⋆ R0) := by
   have h1 : (Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ Kh ⋆ (Cr ⋆ R0)) =
-      ((P0 ⋆ Kx) ⋆ (Kh ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ Cr)) ⋆ R0 := by ac_rfl
+      ((P0 ⋆ Kx) ⋆ (Kh ⋆ (C1 ⋆ C2 ⋆ C3) ⋆ Cr)) ⋆ R0 := by fperm
   calc
     (H0 ⋆ A0 ⋆ (Kx ⋆ C1 ⋆ C2 ⋆ C3) ⋆ (P0 ⋆ Kh ⋆ Cr ⋆ R0))
       = (H0 ⋆ A0) ⋆ ((Kx ⋆ (C1 ⋆ C2 ⋆ C3)) ⋆ (P0 ⋆ Kh ⋆ (Cr ⋆ R0))) := by simp only [sep_assoc]
@@ -346,7 +349,7 @@ private theorem applyCore_unpack_scr {h : FullHdr} {hp : BitVec 64} {vs : ArrVal
 private theorem applyCore_pre_to_loop {H0 K0 A0 Kc0 P0 Cr0 R0 : Mem 64 → Prop} {m : Mem 64}
     (hm : (H0 ⋆ K0 ⋆ A0 ⋆ Kc0 ⋆ (P0 ⋆ Cr0 ⋆ R0)) m) :
     (H0 ⋆ A0 ⋆ Kc0 ⋆ (P0 ⋆ K0 ⋆ Cr0 ⋆ R0)) m :=
-  sep_cast hm (by ac_rfl)
+  by fperm hm
 
 private theorem applyCore_assignUnit_ok {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h' : FullHdr} {vs' : ArrVals}
@@ -442,22 +445,10 @@ private theorem applyCore_gl_step {L : KittenLayout} {scr k_ext_sl : List (BitVe
         simp [Nat.testBit_succ, hd, hd2]
   refine ⟨hki_eq, by rw [hgl_nat, hget], by omega⟩
 
-private theorem applyCore_zext64_lt {x : BitVec 32} {n : Nat} (h : x.toNat < n) :
-    (x.setWidth 64).toNat < n := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]; exact h
-
 private theorem applyCore_sub1_toNat {x : BitVec 32} (h : 0 < x.toNat) :
     (x - 1).toNat = x.toNat - 1 := by
   have h1 : (1 : BitVec 32).toNat = 1 := rfl
   rw [BitVec.toNat_sub_of_le (by rw [BitVec.le_def, h1]; omega), h1]
-
-private theorem applyCore_add_toNat {a b : BitVec 32} (h : a.toNat + b.toNat < 2 ^ 32) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem applyCore_shr1_lt {x : BitVec 32} {n : Nat} (h : x.toNat < 2 * n) :
-    (x >>> (1 : Nat)).toNat < n := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]; omega
 
 private theorem applyCore_il_mem_lits {ks : KittenState} {cid : Nat} {off32 j : BitVec 32}
     {hoffj_nat : off32.toNat + j.toNat < ks.arena.length}
@@ -683,8 +674,8 @@ private theorem applyCore_inner_load1_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
     (hNext : wp Γ Q X (k_ld2 (arena[(off32 + j).toNat]'hoffj_lt)
       (k_ext_sl[((arena[(off32 + j).toNat]'hoffj_lt) >>> (1#32 : BitVec 32)).toNat]'hki_lt)) ml) :
     wp Γ Q X (applyCoreInnerLoad1Slice pArena pExt off32 j k_ld2) ml := by
-  have hoffj_inb64 := applyCore_zext64_lt hoffj_lt
-  have hki_inb64 := applyCore_zext64_lt hki_lt
+  have hoffj_inb64 := Lib.KissatBvKit.bv32_zext64_lt hoffj_lt
+  have hki_inb64 := Lib.KissatBvKit.bv32_zext64_lt hki_lt
   have hN : True ∧ _ := ⟨trivial, hNext⟩; clear hNext
   unfold applyCoreInnerLoad1Slice
   sym =>
@@ -704,7 +695,7 @@ private theorem applyCore_inner_load2_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
       BitVec.slt 0#32 (BitVec.signExtend 32 (vals[gl32.toNat]'hgl)) = false →
       wp Γ Q X (k_rem gl32 (vals[gl32.toNat]'hgl)) ml) :
     wp Γ Q X (applyCoreInnerLoad2Slice pVals Jexit nz u j il32 gv32 k_rem) ml := by
-  have hgl_inb64 := applyCore_zext64_lt hgl_lt
+  have hgl_inb64 := Lib.KissatBvKit.bv32_zext64_lt hgl_lt
   unfold applyCoreInnerLoad2Slice
   sym =>
     fsteps_nogrp
@@ -764,7 +755,7 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           rw [applyCoreInnerStepSub_decomp]
           have hj_lt : j.toNat < sz32.toNat := by assumption
           have hoffj_eq : (off32 + j).toNat = off32.toNat + j.toNat :=
-            applyCore_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat (by unfold dimacsBound at hE_acap_lt; omega)
           have hoffj_nat : off32.toNat + j.toNat < ks.arena.length := by rw [harena_len]; omega
           have hoffj_lt : (off32 + j).toNat < ks.arena.length := by rw [hoffj_eq]; exact hoffj_nat
           have hil_eq : ks.arena[(off32 + j).toNat]'hoffj_lt =
@@ -776,7 +767,7 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hki_lt :
               ((ks.arena[(off32 + j).toNat]'hoffj_lt) >>> (1#32 : BitVec 32)).toNat <
                 k_ext_sl.length := by
-            rw [hkext_len]; exact applyCore_shr1_lt (by omega)
+            rw [hkext_len]; exact Lib.KissatBvKit.bv32_shr1_nat_lt (by omega)
           obtain ⟨_, hgl_nat, hgl_cv⟩ :=
             applyCore_gl_step hknv_le hcv_le hmv_30 hkext_len hkext_get hkext_lt hil_lt
           have hgl_lt :
@@ -787,11 +778,11 @@ private theorem applyCore_inner_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               <<< (1 : Nat)) ||| ((ks.arena[(off32 + j).toNat]'hoffj_lt) &&& 1#32)).toNat < _
             rw [hval_len]; omega
           have hj1 : (j + 1).toNat = j.toNat + 1 :=
-            applyCore_add_toNat (by
-              change j.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat
+                (by change j.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
           have hnz1 : (nz + 1).toNat = nz.toNat + 1 :=
-            applyCore_add_toNat (by
-              change nz.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
+            Common.bv32_add_toNat
+                (by change nz.toNat + 1 < 2 ^ 32; unfold dimacsBound at hE_acap_lt; omega)
           have hil_get : (ks.arena[off32.toNat + j.toNat]?.getD 0#32).toNat =
               (ks.arena[(off32 + j).toNat]'hoffj_lt).toNat := by
             rw [hil_eq, List.getElem?_eq_getElem hoffj_nat, Option.getD_some]
@@ -830,7 +821,7 @@ private theorem applyCore_inner_mem_cast {H0 V0 T0 Kx C1 C2 Ar R0 : Mem 64 → P
     (hm : (H0 ⋆ (V0 ⋆ T0) ⋆ ((Kx ⋆ C1 ⋆ C2) ⋆ Ar) ⋆ R0) m) :
     (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ T0 ⋆ C1 ⋆ C2 ⋆ R0)) m := by
   have h1 : (H0 ⋆ (V0 ⋆ T0)) ⋆ ((Kx ⋆ (C1 ⋆ C2)) ⋆ Ar) ⋆ R0 =
-      (Ar ⋆ Kx ⋆ V0) ⋆ ((H0 ⋆ T0) ⋆ (C1 ⋆ C2) ⋆ R0) := by ac_rfl
+      (Ar ⋆ Kx ⋆ V0) ⋆ ((H0 ⋆ T0) ⋆ (C1 ⋆ C2) ⋆ R0) := by fperm
   have heq : (H0 ⋆ (V0 ⋆ T0) ⋆ ((Kx ⋆ C1 ⋆ C2) ⋆ Ar) ⋆ R0) =
       (Ar ⋆ Kx ⋆ V0 ⋆ (H0 ⋆ T0 ⋆ C1 ⋆ C2 ⋆ R0)) := by
     calc
@@ -1064,11 +1055,11 @@ private theorem applyCore_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           have hidx_pos : 0 < idx.toNat := by assumption
           have hidx1 := applyCore_sub1_toNat hidx_pos
           have hpos_eq : (start_off + (idx - 1)).toNat = start_off.toNat + (idx.toNat - 1) := by
-            rw [applyCore_add_toNat (by
-              unfold dimacsBound at hE_acap_lt; rw [hidx1]; omega), hidx1]
+            rw [Common.bv32_add_toNat
+                (by unfold dimacsBound at hE_acap_lt; rw [hidx1]; omega), hidx1]
           have hpos_lt : (start_off + (idx - 1)).toNat < ks.arena.length := by
             rw [harena_len, hpos_eq]; omega
-          have hpos_inb64 := applyCore_zext64_lt hpos_lt
+          have hpos_inb64 := Lib.KissatBvKit.bv32_zext64_lt hpos_lt
           dsimp only [Rkc] at hml
           sym =>
             fsteps_nogrp
@@ -1088,10 +1079,10 @@ private theorem applyCore_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   rw [hclOff_len]; exact Nat.lt_of_lt_of_le hcid_lt hnc_le
                 have hcid_inb64_s : ((ks.arena[start_off.toNat +
                     (idx.toNat - 1)]'hpos_nat).setWidth 64).toNat < ks.clSz.length :=
-                  applyCore_zext64_lt hcid_clSz
+                  Lib.KissatBvKit.bv32_zext64_lt hcid_clSz
                 have hcid_inb64_o : ((ks.arena[start_off.toNat +
                     (idx.toNat - 1)]'hpos_nat).setWidth 64).toNat < ks.clOff.length :=
-                  applyCore_zext64_lt hcid_clOff
+                  Lib.KissatBvKit.bv32_zext64_lt hcid_clOff
                 have hcsz_eq :
                     ((ks.clSz[cid.toNat]'hcid_clSz) &&& 0x3FFF#32).toNat =
                       kittenClauseSize ks cid.toNat := by

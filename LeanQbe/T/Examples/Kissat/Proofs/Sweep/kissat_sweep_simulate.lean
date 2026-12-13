@@ -218,7 +218,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                 (array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                   array (t := i64) h.sim_sig sig ⋆
                                   array (t := i32) h.glue_used vs.glue_used ⋆ R)) m1 :=
-                              sep_cast hm1_k (by ac_rfl)
+                              sep_cast hm1_k (by fperm)
                             have hsh1 : ks1.ShapesOk E := { hsh_ks with }
                             have hinv1 := kittenInv_set_nassump0 hinv
                             have htl1 := kittenTailEq_set_nassump (L := L) ks 0#32
@@ -235,7 +235,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                   array (t := i64) h.sim_sig sig ⋆
                                   array (t := i32) h.glue_used vs.glue_used ⋆ R)
                                 hL_scr hscr_len hE (kittenSubOf_cap L ks.max_v.toNat) hsh1 hE_mv
-                                (sep_cast hm1 (by ac_rfl))
+                                (sep_cast hm1 (by fperm))
                               dsimp only at hj1
                               rcases hj1 with ⟨hscr1_len, hpre1, hof1, hm1_arr⟩
                               let scr1 := vs.scratch_buf.take L.k6Base ++ kittenToSlab ks1
@@ -244,7 +244,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                 array (t := i32) h.work_stk1 vs.work_stk1 ⋆
                                   array (t := i64) h.sim_sig sig ⋆ R,
                                 hcap_lt, hgu_len, hscr1_len, hof1 ▸ hinv1, hcone.nv_le_maxV,
-                                sep_cast hm1_arr (by ac_rfl), ?_⟩
+                                sep_cast hm1_arr (by fperm), ?_⟩
                               intro st0 fuel' gu2 scr2 m2
                               dsimp only
                               intro hgu2_len hscr2_len hfuel' hgu2_other hpre2_1 hinv2 _ hnv2 htl2
@@ -285,7 +285,7 @@ public theorem kissat_sweep_simulate_wp (Γ : Env)
                                       glue_used := gu2
                                       scratch_buf := scr2 } ⋆ R) m2 := by
                                 rw [sim_arr_eq]
-                                exact sep_cast hm2 (by ac_rfl)
+                                fperm hm2
                               sym =>
                                 fsteps_nogrp
                                 · ftactic =>

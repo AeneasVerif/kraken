@@ -16,6 +16,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Watch
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kitten_flip_literal` (`Proofs.Kitten.kitten_flip_literal`)
@@ -29,6 +30,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -53,16 +56,6 @@ private theorem k1f_wp_load_i8 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
     (hm : (array (t := i8) base xs ⋆ R) m) (hk : wp Γ Q X (k xs[i]) m) :
     wp Γ Q X (Expr.load i8 a k) m :=
   ⟨xs[i], haddr ▸ loadVal_array (t := i8) (by decide) hi hm, hk⟩
-
-private theorem k1f_addr_i32 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx * 4#64 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt; simp [BitVec.toNat_mul, BitVec.toNat_setWidth]; omega
-
-private theorem k1f_addr_i8 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx = base + BitVec.ofNat 64 (1 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt; simp [BitVec.toNat_setWidth]
 
 private theorem k1_flip_bv_skip {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {vals : List (BitVec 8)}
@@ -96,7 +89,7 @@ private theorem k1_flip_bv_skip {Γ : Env} {Q : Post [.bool]} {X : XPost}
          (Expr.jump Js ())) m := by
   c0_hstraight; c0_hstep_np
   · c0_hstraight
-    refine k1f_wp_load_i8 (k1f_addr_i8 _ bv) hbv_lt hm ?_
+    refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ bv) hbv_lt hm ?_
     c0_hstraight; c0_hstep_np
     · c0_hstraight; exact hskip
     · c0_hstraight; exact hnext
@@ -132,7 +125,7 @@ private theorem k1_flip_lit_norm {Γ : Env} {Q : Post [.bool]} {X : XPost}
             fun p => Expr.jump Jlit (Arg.var p.fst, ()))
          (Expr.jump Jlit (Arg.var lit, ()))) m := by
   c0_hstraight
-  refine k1f_wp_load_i8 (k1f_addr_i8 _ lit) hlit_mv2 hm ?_
+  refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2 hm ?_
   c0_hstraight; c0_hstep_np
   · have hc2 : BitVec.setWidth 32 (ks.vals[lit.toNat]'hlit_mv2) = BitVec.ofNat 32 2 := by
       assumption
@@ -281,7 +274,7 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     · rw [h21, h23, k1_ptr_vals kPtr hE]
       have hm_v := sep_cast hmF0 (k1f_pull2 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
       c0_hstraight
-      refine k1f_wp_load_i8 (k1f_addr_i8 _ lit) hlit_mv2 hm_v ?_
+      refine k1f_wp_load_i8 (Lib.KissatBvKit.bv64_addr_i8 _ lit) hlit_mv2 hm_v ?_
       c0_hstraight; c0_hstep_np
       · c0_hstraight; exact hret_f hmF0
       · have hval_ne0 : ks.vals[lit.toNat]? ≠ some 0#8 := fun h0 => by
@@ -291,7 +284,9 @@ private theorem k1f_guards_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           exact hc0 (by rw [Option.some.inj h0]; decide)
         have hm_l := sep_cast hmF0 (k1f_pull1 (A0 := array (t := i32) kPtr (kittenHdrWords ks)))
         c0_hstraight
-        refine k1f_wp_load_i32 (k1f_addr_i32 _ (lit >>> (1 : BitVec 32))) hlit_v hm_l ?_
+        refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (lit >>> (1 : BitVec 32))) hlit_v
+          hm_l
+          ?_
         c0_hstraight; c0_hstep_np
         · c0_hstraight; exact hret_f hmF0
         · have hlvl_nz0 : ks.lvlArr[(lit >>> (1 : Nat)).toNat]?.getD 0#32 ≠ 0#32 := by
@@ -335,7 +330,7 @@ private theorem k1f_ptrs_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   c0_hstraight
   rw [k1_ptr_whead kPtr hE, k1_ptr_wlink_step kPtr hE, k1_ptr_cloff_step kPtr hE,
     k1_ptr_clsz_step kPtr hE, k1_ptr_arena_step kPtr hE, k1_ptr_wtail_step kPtr hE]
-  refine k1f_wp_load_i32 (k1f_addr_i32 _ lit1) hlit1_wh hm_wh ?_
+  refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ lit1) hlit1_wh hm_wh ?_
   exact hCont hlit1_wh
 
 private c0_subexpr_slice! k1fLoopShellSub from k1fLoopSub at []
@@ -480,9 +475,12 @@ private theorem k1f_loop_shell_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         rw [hshW.vals_len]; omega
       have hmW_wl := hmW; dsimp only [K1FlipMem] at hmW_wl; rw [k1f_pull4] at hmW_wl
       c0_hstraight
-      refine k1f_wp_load_i32 (k1f_addr_i32 _ (w0b <<< (1 : BitVec 32))) hw_wl_ev hmW_wl ?_
+      refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (w0b <<< (1 : BitVec 32))) hw_wl_ev
+        hmW_wl
+        ?_
       c0_hstraight
-      refine k1f_wp_load_i32 (k1f_addr_i32 _ ((w0b <<< (1 : BitVec 32)) + 1#32)) hw_wl_od hmW_wl ?_
+      refine k1f_wp_load_i32 (Lib.KissatBvKit.bv64_addr_i32 _ ((w0b <<< (1 : BitVec 32)) + 1#32))
+        hw_wl_od hmW_wl ?_
       clear hmW_wl
       c0_hstraight
       rw [hnxt_eq, hwb_eq]

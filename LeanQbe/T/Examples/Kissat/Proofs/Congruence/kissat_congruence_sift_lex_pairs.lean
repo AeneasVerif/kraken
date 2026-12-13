@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Congruence.kissat_congruence_sift_pairs
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness of `kissat_congruence_sift_lex_pairs`
@@ -65,7 +66,7 @@ public theorem kissat_congruence_sift_lex_pairs_wp (Γ : Env) :
           · ftactic =>
               have hcl : 2 * i.toNat + 1 < n.toNat := by assumption
               let c : BitVec 64 := (i <<< 1#64) + 1#64
-              have hc_eq : c.toNat = 2 * i.toNat + 1 := by simp [c]; bv_omega
+              have hc_eq : c.toNat = 2 * i.toNat + 1 := by simp [c]; bv_alg
               let Pbest : Tup Val [i64, i32, i32] → Mem 64 → Prop :=
                 fun (best, b0, b1, ()) mb => mb = mi ∧ i.toNat ≤ best.toNat ∧ best.toNat < n.toNat ∧
                   b0 = ai[2 * best.toNat]?.getD 0#32 ∧ b1 = ai[2 * best.toNat + 1]?.getD 0#32
@@ -111,7 +112,7 @@ public theorem kissat_congruence_sift_lex_pairs_wp (Γ : Env) :
                                 (fun _ ⟨b', ⟨⟩⟩ mn h => by sym => fsteps) ?_
                               intro J4 hJ4
                               have hr_eq : ((i <<< (1 : Nat) + 1#64 + 1#64 : BitVec 64)).toNat =
-                                  2 * i.toNat + 2 := by bv_omega
+                                  2 * i.toNat + 2 := by bv_alg
                               refine wp_join_group (ts := [])
                                 (fun _ mn => mn = mb)
                                 (fun _ ⟨⟩ mn hm => by

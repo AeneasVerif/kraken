@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Helpers & Post-Loop Cleanup/Learn WP for `kitten_compute_failing_cid` (`Proofs.Kitten.K2FailCid`)
@@ -27,6 +28,8 @@ set_option framecalc.check true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
@@ -866,36 +869,6 @@ private theorem kcf_learn_clause_preserves {E : KittenSub} {P : (Nat → Bool) �
           (Arg.var kPtr, Arg.imm 1, ()) fun _ =>
         kcfConnectTailExpr E kPtr nkl nc)))
 
-private theorem kcf_step0_shl {w : BitVec 32} {mc : Nat}
-    (hw : w.toNat < 2 * mc) (hmc : mc ≤ 32768) :
-    (w <<< 1).toNat = 2 * w.toNat ∧
-    (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 ∧
-    (w <<< 1 + 1#32).toNat < 4 * mc := by
-  have h1 : (w <<< 1).toNat = 2 * w.toNat := by
-    rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (by omega)]; omega
-  have h2 : (w <<< 1 + 1#32).toNat = 2 * w.toNat + 1 := by
-    rw [BitVec.toNat_add, h1, show (1#32 : BitVec 32).toNat = 1 from rfl,
-      Nat.mod_eq_of_lt (by omega)]
-  exact ⟨h1, h2, by omega⟩
-
-private theorem kcf_w0_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
-    ((cid <<< 1) <<< 1).toNat = 2 * (cid <<< 1).toNat ∧
-    ((cid <<< 1) <<< 1 + 1#32).toNat = 2 * (cid <<< 1).toNat + 1 ∧
-    ((cid <<< 1) <<< 1 + 1#32).toNat < 4 * nc :=
-  kcf_step0_shl (k1_bv32_cid_w0 h hnc).2 hnc
-
-private theorem kcf_w1_shl1 {nc : Nat} {cid : BitVec 32} (h : cid.toNat < nc) (hnc : nc ≤ 32768) :
-    (((cid <<< 1) ||| 1#32) <<< 1).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat ∧
-    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat = 2 * ((cid <<< 1) ||| 1#32).toNat + 1 ∧
-    (((cid <<< 1) ||| 1#32) <<< 1 + 1#32).toNat < 4 * nc :=
-  kcf_step0_shl (k1_bv32_cid_w1 h hnc).2 hnc
-
-private theorem kcf_w0_ne_w1 (cid : BitVec 32) (hcid : cid.toNat < 32768) :
-    cid <<< 1 ≠ (cid <<< 1) ||| 1#32 := by
-  have h0 := (k1_bv32_cid_w0 hcid (by omega)).1
-  have h1 := (k1_bv32_cid_w1 hcid (by omega)).1
-  intro h; rw [h] at h0; omega
-
 private theorem kcf_step0_wl_even_odd {wn wb : List (BitVec 32)} {w vo : BitVec 32} {mc : Nat}
     (hwn_eq : wn.length = wb.length) (hwn_mc : wn.length = 2 * mc)
     (hw : w.toNat < 2 * mc) (hmc : mc ≤ 32768)
@@ -907,8 +880,8 @@ private theorem kcf_step0_wl_even_odd {wn wb : List (BitVec 32)} {w vo : BitVec 
         (wb.set w.toNat vo) := by
   have hw_len : w.toNat < wn.length := by omega
   have htl_wn : tl.toNat < wn.length := by omega
-  have hwp := kcf_step0_shl hw hmc
-  have htp := (kcf_step0_shl htl_bd hmc).1
+  have hwp := Lib.KissatBvKit.bv32_step0_shl hw hmc
+  have htp := (Lib.KissatBvKit.bv32_step0_shl htl_bd hmc).1
   have hev1 : (kittenInterleave wn wb).set (w <<< 1).toNat 0xFFFFFFFF#32 =
       kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) wb := by
     rw [hwp.1]; exact kittenInterleave_set_even _ hwn_eq hw_len
@@ -930,7 +903,7 @@ private theorem kcf_step0_wl_nil {wn wb : List (BitVec 32)} {w vo : BitVec 32} {
       (w <<< 1 + 1#32).toNat vo =
       kittenInterleave (wn.set w.toNat 0xFFFFFFFF#32) (wb.set w.toNat vo) := by
   have hw_len : w.toNat < wn.length := by omega
-  have hwp := kcf_step0_shl hw hmc
+  have hwp := Lib.KissatBvKit.bv32_step0_shl hw hmc
   rw [hwp.1, kittenInterleave_set_even _ hwn_eq hw_len, hwp.2.1,
     kittenInterleave_set_odd _ (by simp [hwn_eq]) (by simp [hw_len])]
 
@@ -989,7 +962,7 @@ private theorem kcf_watch_tail_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have htl_b := htl_bd.resolve_left htl_ne
         have htl_lt : (wt[l.toNat]?.getD 0xFFFFFFFF#32).toNat < 2 * E.maxCl := htl_b.1
         have htl_shl : ((wt[l.toNat]'(by omega)) <<< 1).toNat < 4 * E.maxCl := by
-          rw [htl_get]; have := (kcf_step0_shl htl_lt hmc).1; omega
+          rw [htl_get]; have := (Lib.KissatBvKit.bv32_step0_shl htl_lt hmc).1; omega
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -1153,8 +1126,8 @@ private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     rw [kittenInterleave_length hwl_eq, hsh.wnext_len]; omega
   have hw0 := k1_bv32_cid_w0 hcid hmc_b.2
   have hw1 := k1_bv32_cid_w1 hcid hmc_b.2
-  have hw0p := kcf_w0_shl1 hcid hmc_b.2
-  have hw1p := kcf_w1_shl1 hcid hmc_b.2
+  have hw0p := Lib.KissatBvKit.bv32_w0_shl1 hcid hmc_b.2
+  have hw1p := Lib.KissatBvKit.bv32_w1_shl1 hcid hmc_b.2
   have hwh_len := hsh.whead_len
   have hwt_len := hsh.wtail_len
   let w0 : BitVec 32 := cid <<< 1
@@ -1199,7 +1172,8 @@ private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
               by_cases hl01 : l0.toNat = l1.toNat
               · rw [← hl01, List.getElem?_set_self (by rw [hsh.wtail_len]; exact hl0),
                   Option.getD_some]
-                right; exact ⟨hw0.2, kcf_w0_ne_w1 cid (Nat.lt_of_lt_of_le hcid hmc_b.2)⟩
+                right; exact ⟨hw0.2, Lib.KissatBvKit.bv32_w0_ne_w1 cid (Nat.lt_of_lt_of_le hcid
+                  hmc_b.2)⟩
               · rw [List.getElem?_set_ne hl01]; exact htl1
             sym =>
               fsteps_nogrp
@@ -1637,7 +1611,7 @@ private theorem kcf_copy_kl_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         have hoff_ar : (alen + nant + i7).toNat < ar7.length := by rw [hoff_i, har7_len]; omega
         have hi7_1 : (i7 + 1#32).toNat = i7.toNat + 1 := by
           have : nkl.toNat ≤ 8192 := by omega
-          bv_omega
+          bv_alg
         sym =>
           fsteps_nogrp
           ftactic =>
@@ -1672,13 +1646,13 @@ private theorem kcf_swap_kl_arena (A0 A1 A2 A3 A4 A5 KL A7 A8 A9 A10 AR REST : M
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (KL ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (AR ⋆ REST)))))))))))) =
     (KL ⋆ (AR ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ REST)))))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem kcf_swap_cloff (A0 A1 A2 A3 A4 A5 A6 A7 A8 CO REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (CO ⋆ REST)))))))))) =
     (CO ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ REST)))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 @[reducible, expose] public noncomputable def kcfClOffEncExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl nc nant off32 : BitVec 32) : Expr Val Cont [i32] :=
@@ -1920,7 +1894,7 @@ public theorem kcf_cleanup_learn_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           omega
         have hai1 : (ai + 1#32).toNat = ai.toNat + 1 := by
           have : nana.toNat ≤ 8192 := by omega
-          bv_omega
+          bv_alg
         sym =>
           fsteps_nogrp
           ftactic =>

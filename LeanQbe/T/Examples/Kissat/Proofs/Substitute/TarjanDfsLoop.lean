@@ -105,19 +105,9 @@ public theorem tarjan_u64_ushr1_toNat (x : BitVec 64) : (x >>> 1#64).toNat = x.t
 public theorem tarjan_u32_ushr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
   simp [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
-private theorem tarjan_u64_sub1_toNat {x : BitVec 64} (hx : 0 < x.toNat) :
-    (x - 1#64).toNat = x.toNat - 1 := by grind
-
 private theorem tarjan_list_set_self {α : Type} {xs : List α} {i : Nat} {v : α}
     (hi : i < xs.length) (hv : xs[i]'hi = v) : xs.set i v = xs := by
   subst hv; exact List.set_getElem_self hi
-
-private theorem tarjan_xor1_lt {l n : Nat} (hl : l < 2 * n) : l ^^^ 1 < 2 * n := by
-  have h : (l ^^^ 1) / 2 = l / 2 := by apply Nat.eq_of_testBit_eq; intro k; grind
-  omega
-
-private theorem tarjan_zext_mul4_div4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x * 4#64).toNat / 4 = x.toNat := by grind
 
 private structure TarjanDfsPure (F_cur : List (List Nat)) (ar : List (BitVec 32))
     (h0 h : FullHdr) (vs0 vs : ArrVals) (root reached : Nat)
@@ -344,10 +334,12 @@ private theorem tarjan_dfs_nb_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have htop_le : h3.tmp_cnt.toNat ≤ 2 * h0.cur_vars.toNat :=
     Nat.le_trans hctx.hd3.top_le hctx.hd3.reached_le
   have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat := Nat.le_trans hctx.hd3.dsp_le htop_le
-  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat := tarjan_zext_mul4_div4 lit
-  have hot_i : (BitVec.setWidth 64 ot * 4#64).toNat / 4 = ot.toNat := tarjan_zext_mul4_div4 ot
+  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat :=
+    Common.bv32_zext64_mul4_div4 lit
+  have hot_i : (BitVec.setWidth 64 ot * 4#64).toNat / 4 = ot.toNat := Common.bv32_zext64_mul4_div4
+    ot
   have hot_d2 : (BitVec.setWidth 64 (ot >>> 1#32) * 4#64).toNat / 4 = ot.toNat / 2 := by
-    rw [tarjan_zext_mul4_div4, tarjan_u32_ushr1_toNat]
+    rw [Common.bv32_zext64_mul4_div4, tarjan_u32_ushr1_toNat]
   let vs3a : ArrVals := { vs3 with wsort := vs3.wsort.set (dsp.toNat - 1) (pos32 + 1#32) }
   unfold tarjanDfsNbAst
   refine wp_join_group (ts := [i32, i64])
@@ -525,7 +517,8 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [← hmv3]; exact hctx.hd3.len_ok .work_stk2 (by decide)
   have hlit_lt : lit.toNat < 2 * h0.cur_vars.toNat := by
     have := hctx.hd3.dv_lt (i := dsp.toNat - 1) (by omega); rwa [← hctx.hlit_get] at this
-  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat := tarjan_zext_mul4_div4 lit
+  have hlit_i : (BitVec.setWidth 64 lit * 4#64).toNat / 4 = lit.toNat :=
+    Common.bv32_zext64_mul4_div4 lit
   unfold tarjanDfsPopAst
   refine wp_join_group (ts := [Ty.bool])
     (fun (_failb', ()) mj => ∃ h4 vs4,
@@ -570,7 +563,7 @@ private theorem tarjan_dfs_pop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           rw [Blocks.get_here]; dsimp only; exact hJs (failb, ()) mj hpost
         intro Js2 hJs2
         have hdsp2 : (dsp1 - 1#64).toNat = dsp.toNat - 2 := by
-          rw [tarjan_u64_sub1_toNat (by omega), hdsp1]; omega
+          rw [Common.bv64_sub1_toNat (by omega), hdsp1]; omega
         have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
           Nat.le_trans hctx.hd3.dsp_le (Nat.le_trans hctx.hd3.top_le hctx.hd3.reached_le)
         sym =>
@@ -736,7 +729,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hdsp_pos : 0 < dsp.toNat := BitVec.lt_def.mp (by assumption : 0#64 < dsp)
           have hinc30 : h3.inconsistent = 0#64 := by assumption
           obtain ⟨rfl, hd3, _⟩ := hpd.dfs hinc30
-          have hdsp_sub : (dsp - 1#64).toNat = dsp.toNat - 1 := tarjan_u64_sub1_toNat hdsp_pos
+          have hdsp_sub : (dsp - 1#64).toNat = dsp.toNat - 1 := Common.bv64_sub1_toNat hdsp_pos
           have hdsp_le : dsp.toNat ≤ 2 * h0.cur_vars.toNat :=
             Nat.le_trans hd3.dsp_le (Nat.le_trans hd3.top_le hd3.reached_le)
           have hdsp_i : ((dsp - 1#64) * 4#64).toNat / 4 = dsp.toNat - 1 := by
@@ -749,7 +742,7 @@ public theorem tarjan_dfs_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             have := hd3.dv_lt (i := dsp.toNat - 1) (by omega); rwa [← hlit_get] at this
           have hnl_nat : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by
             rw [BitVec.toNat_xor]; rfl
-          have hnl_lt : lit.toNat ^^^ 1 < 2 * h0.cur_vars.toNat := tarjan_xor1_lt hlit_lt
+          have hnl_lt : lit.toNat ^^^ 1 < 2 * h0.cur_vars.toNat := Common.nat_xor1_lt hlit_lt
           have hshl : (BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32).toNat =
               2 * (lit.toNat ^^^ 1) := by grind
           have hshl1 : ((BitVec.setWidth 64 (lit ^^^ 1#32) <<< BitVec.signExtend 64 1#32) +

@@ -60,7 +60,7 @@ private theorem k3sh_wchain_next {wn : List (BitVec 32)} :
 
 private theorem k3sh_pull4 (A0 A1 A2 A3 A4 R : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  ac_rfl
+  fperm
 
 private theorem k3sh_collect_if_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
@@ -332,16 +332,16 @@ private theorem k3sh_watches_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             a6.trans hac, a7.trans hal, a8.trans hht, a9⟩
 
 private theorem k3sh_pull12 (A0 A1 A2 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) := by ac_rfl
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) := by fperm
 
 private theorem k3sh_sep12_out (A1 A2 A0 R : Mem 64 → Prop) :
-    (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) := by ac_rfl
+    (A1 ⋆ (A2 ⋆ (A0 ⋆ R))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) := by fperm
 
 private theorem k3sh_pull3_hdr (A0 A1 A2 A3 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by ac_rfl
+    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by fperm
 
 private theorem k3sh_sep3_hdr_out (A0 A3 A1 A2 R : Mem 64 → Prop) :
-    (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) := by ac_rfl
+    (A0 ⋆ (A3 ⋆ (A1 ⋆ (A2 ⋆ R)))) = (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) := by fperm
 
 private theorem k3sh_qlink_next_wp {Γ : Env} {Q : Post []} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState} {c val nv : BitVec 32}

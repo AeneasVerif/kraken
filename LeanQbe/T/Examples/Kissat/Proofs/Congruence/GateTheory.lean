@@ -59,7 +59,7 @@ public theorem xorEvalList_perm (α : Nat → Bool) {xs ys : List Nat} (hp : Lis
     cases evalLitVal α a <;> cases evalLitVal α b <;> cases xorEvalList α l <;> rfl
   | trans _ _ ih1 ih2 => exact ih1.trans ih2
 
-public theorem xorEvalList_of_litEquiv {f : CNF Nat} {α : Nat → Bool} (hα : f.Sat α) :
+private theorem xorEvalList_of_litEquiv {f : CNF Nat} {α : Nat → Bool} (hα : f.Sat α) :
     ∀ {xs ys : List Nat}, xs.length = ys.length →
       (∀ i < xs.length, LitEquiv f (xs[i]?.getD 0) (ys[i]?.getD 0)) →
       xorEvalList α xs = xorEvalList α ys
@@ -163,14 +163,14 @@ public theorem congGateStride_of_flag {mword : BitVec 32}
     congGateStride mword = 3 := by
   simp [congGateStride, h]
 
-public theorem congGateAt_mono {maxA maxB : Nat} (hle : maxA ≤ maxB)
+private theorem congGateAt_mono {maxA maxB : Nat} (hle : maxA ≤ maxB)
     {F_cur : List (List Nat)} {cv : Nat} {scr : List (BitVec 32)} {g_len g : Nat}
     (h : CongGateAt maxA F_cur cv scr g_len g) : CongGateAt maxB F_cur cv scr g_len g := by
   obtain ⟨lhs, mword, eff_a, h0, h1, hlhs, hbd, hst, hcv, ha, heff, hfl, hsent, hrhs, hsem⟩ := h
   exact ⟨lhs, mword, eff_a, h0, h1, hlhs, hbd, hst, hcv, Nat.le_trans ha hle, heff, hfl, hsent,
     hrhs, hsem⟩
 
-public theorem congGateAt_frame_span {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
+private theorem congGateAt_frame_span {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
     {scr scr' : List (BitVec 32)}
     (hpref : ∀ idx, g ≤ idx → idx < g + 2 + congGateStride (scr[g + 1]?.getD 0#32) →
       scr'[idx]? = scr[idx]?)
@@ -230,7 +230,7 @@ public theorem congGateAt_frame {maxA : Nat} {F_cur : List (List Nat)} {cv g_len
     obtain ⟨_, mword, _, _, h1, _, hbd, _⟩ := h
     rw [h1, Option.getD_some] at hi; exact hpref idx (by omega)) h
 
-public theorem congGateAt_ext_len {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g_len' g : Nat}
+private theorem congGateAt_ext_len {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g_len' g : Nat}
     {scr : List (BitVec 32)} (hle : g_len ≤ g_len')
     (h : CongGateAt maxA F_cur cv scr g_len g) : CongGateAt maxA F_cur cv scr g_len' g := by
   obtain ⟨lhs, mword, eff_a, h0, h1, hlhs, hbd, hst, hcv, ha, heff, hfl, hsent, hrhs, hsem⟩ := h
@@ -261,7 +261,7 @@ public theorem congGateSeqOk_append_gate {maxA : Nat} {F_cur : List (List Nat)}
       rw [hpref (g0 + 1) (by omega)]
     exact .step hg' (by rw [hm_eq]; exact ih)
 
-public theorem congGateSeqOk_inv_lt {maxA : Nat} {F_cur : List (List Nat)} {cur_vars : Nat}
+private theorem congGateSeqOk_inv_lt {maxA : Nat} {F_cur : List (List Nat)} {cur_vars : Nat}
     {scr : List (BitVec 32)} {g_len g : Nat}
     (hs : CongGateSeqOk maxA F_cur cur_vars scr g_len g) (hlt : g < g_len) :
     CongGateAt maxA F_cur cur_vars scr g_len g ∧
@@ -278,7 +278,7 @@ public theorem congGateAt_end_le {maxA : Nat} {F_cur : List (List Nat)} {cv g_le
   have hm : scr[g + 1]?.getD 0#32 = mword := by rw [h1, Option.getD_some]
   rw [hm]; exact hbd
 
-public theorem congGateAt_min_step {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
+private theorem congGateAt_min_step {maxA : Nat} {F_cur : List (List Nat)} {cv g_len g : Nat}
     {scr : List (BitVec 32)} (hg : CongGateAt maxA F_cur cv scr g_len g)
     (hng : (scr[g + 1]?.getD 0#32 &&& congGarbFlag) = 0#32) :
     2 ≤ congGateStride (scr[g + 1]?.getD 0#32) ∧
@@ -305,7 +305,7 @@ public theorem congGateSeqOk_frame_slice {maxA : Nat} {F_cur : List (List Nat)}
     rw [hm_eq]
     exact ih fun idx h1 h2 => hpref idx (by omega) h2
 
-public theorem congGateInSeq_frame_slice {scr scr' : List (BitVec 32)} {g_len t k : Nat}
+private theorem congGateInSeq_frame_slice {scr scr' : List (BitVec 32)} {g_len t k : Nat}
     (hpref : ∀ idx, k ≤ idx → idx < g_len → scr'[idx]? = scr[idx]?)
     (hin : CongGateInSeq scr g_len t k) : CongGateInSeq scr' g_len t k := by
   induction hin with
@@ -330,7 +330,7 @@ public theorem congGateSeqOk_at_of_inSeq {maxA : Nat} {F_cur : List (List Nat)}
   | here hlt => exact (congGateSeqOk_inv_lt hseq hlt).1
   | @step g hlt _ ih => exact ih (congGateSeqOk_inv_lt hseq (by omega)).2
 
-public theorem congGateSeqOk_inSeq_le {maxA : Nat} {F_cur : List (List Nat)} {cv g_len t k : Nat}
+private theorem congGateSeqOk_inSeq_le {maxA : Nat} {F_cur : List (List Nat)} {cv g_len t k : Nat}
     {scr : List (BitVec 32)}
     (hseq : CongGateSeqOk maxA F_cur cv scr g_len k) (hin : CongGateInSeq scr g_len t k) :
     k ≤ t ∧ t < g_len := by
@@ -340,7 +340,7 @@ public theorem congGateSeqOk_inSeq_le {maxA : Nat} {F_cur : List (List Nat)} {cv
     have hle := ih (congGateSeqOk_inv_lt hseq (by omega)).2
     omega
 
-public theorem congGateSeqOk_inSeq_step_of_lt {maxA : Nat} {F_cur : List (List Nat)}
+private theorem congGateSeqOk_inSeq_step_of_lt {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len g k : Nat} {scr : List (BitVec 32)}
     (hseq : CongGateSeqOk maxA F_cur cv scr g_len k) (hin : CongGateInSeq scr g_len g k)
     (hlt : k < g) :
@@ -437,7 +437,7 @@ public theorem congHtInv_replace_gate {maxA : Nat} {F_cur : List (List Nat)}
   · have hin_e' := congGateInSeq_replace_gate hseq hin_g hfr hstride hin_e
     exact Or.inr (Or.inr ⟨congGateSeqOk_at_of_inSeq hseq' hin_e', hin_e'⟩)
 
-public theorem congHtInv_mono {maxA maxB : Nat} (hle : maxA ≤ maxB)
+private theorem congHtInv_mono {maxA maxB : Nat} (hle : maxA ≤ maxB)
     {F_cur : List (List Nat)} {cv : Nat} {scr0 scr : List (BitVec 32)}
     {g_len ht_off ht_sz : Nat}
     (h : CongHtInv maxA F_cur cv scr0 scr g_len ht_off ht_sz) :
@@ -466,7 +466,7 @@ public theorem congHtInv_set_gate {maxA : Nat} {F_cur : List (List Nat)}
     rw [List.getElem?_set_self harr, Option.getD_some]; exact ⟨hg, hin⟩
   · rw [List.getElem?_set_ne (by omega)]; exact hinv k hk
 
-public theorem congHtInv_set_tomb {maxA : Nat} {F_cur : List (List Nat)}
+private theorem congHtInv_set_tomb {maxA : Nat} {F_cur : List (List Nat)}
     {cv g_len ht_off ht_sz : Nat} {scr0 scr : List (BitVec 32)} {slot : Nat}
     (hinv : CongHtInv maxA F_cur cv scr0 scr g_len ht_off ht_sz)
     (hslot : slot < ht_sz) (harr : ht_off + slot < scr.length) :
@@ -479,7 +479,7 @@ public theorem congHtInv_set_tomb {maxA : Nat} {F_cur : List (List Nat)}
 
 /-! ## 3. `CongCtrlLayout` Helpers -/
 
-public theorem cong_pow2_sub1_and_eq_mod {n p : Nat} (_hp : 1 ≤ p) (hp22 : p ≤ 22)
+private theorem cong_pow2_sub1_and_eq_mod {n p : Nat} (_hp : 1 ≤ p) (hp22 : p ≤ 22)
     (x : BitVec 32) (hn : n = 2 ^ p) :
     (x &&& (BitVec.ofNat 32 n - 1#32)).toNat = x.toNat % n := by
   have hlt : 2 ^ p ≤ 4194304 := Nat.pow_le_pow_right (by omega) hp22
@@ -495,7 +495,7 @@ public theorem cong_and_sub1_u32_eq_mod {occ_bkt : Nat}
     (x &&& (BitVec.ofNat 32 occ_bkt - 1#32)).toNat = x.toNat % occ_bkt := by
   obtain ⟨p, h1, h2, rfl⟩ := hp; exact cong_pow2_sub1_and_eq_mod h1 h2 x rfl
 
-public theorem congCtrlLayout_set_q {h : FullHdr} {scr : List (BitVec 32)}
+private theorem congCtrlLayout_set_q {h : FullHdr} {scr : List (BitVec 32)}
     {g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz : Nat}
     (hc : CongCtrlLayout h scr g_len ctrl_off occ_bkt bkt_off tail_off inq_off q_off ht_off ht_sz)
     {scr' : List (BitVec 32)} (_hlen' : scr'.length = scr.length)

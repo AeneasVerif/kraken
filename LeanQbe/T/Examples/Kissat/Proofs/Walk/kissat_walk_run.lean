@@ -10,6 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Src.Walk
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_walk_run` (`Proofs.Walk.kissat_walk_run`)
@@ -584,7 +585,7 @@ private theorem walk_run_rebuild_best_body_wp {Γ : Env} {rs : List Ty} {Q : Pos
   sym =>
    fsteps_nogrp
    · ftactic =>
-     have hk_lt : k.toNat < hX1.cur_vars.toNat := by rw [hcv1]; bv_omega
+     have hk_lt : k.toNat < hX1.cur_vars.toNat := by rw [hcv1]; bv_alg
      obtain ⟨_hk_wb, _h2k_wv, hk1⟩ := walk_run_wb_k_bounds
        hcv1 hmx1 hcv_le0 hmx0 hk_lt invL.lens
      have h2k_eq : (k <<< (1 : Nat)) = BitVec.ofNat 64 (2 * k.toNat) := by
@@ -679,7 +680,7 @@ private theorem walk_run_flush_k2_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
   sym =>
    fsteps_nogrp
    · ftactic =>
-     have hk2_lt : k2.toNat < (tl - bp).toNat := by bv_omega
+     have hk2_lt : k2.toNat < (tl - bp).toNat := by bv_alg
      obtain ⟨_hk2_ws, _hbk_ws, hk2'⟩ :=
        walk_run_k2_ws_bounds hmx1 hmx0 hwcap hbp_tl htl_lim hk2_lt invS.lens
      have _hws_bd : vsS.wsort.length < 2 ^ 30 := by
@@ -809,7 +810,7 @@ private theorem walk_run_flush_k1_body_wp {Γ : Env} {rs : List Ty} {Q : Post rs
   sym =>
    fsteps_nogrp
    · ftactic =>
-     have hk_lt : k.toNat < bp.toNat := by bv_omega
+     have hk_lt : k.toNat < bp.toNat := by bv_alg
      have hws_len : vsK.wsort.length = 2 * hX1.max_vars.toNat := invK.lens .wsort (by decide)
      have hk_ws : k.toNat < vsK.wsort.length := by
        rw [hws_len, hmx1]
@@ -986,7 +987,7 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
           fsteps_nogrp
           · ftactic =>
             have htok2 : tok2 = true := by assumption
-            have htl2_lt : tl2.toNat < limit.toNat := by bv_omega
+            have htl2_lt : tl2.toNat < limit.toNat := by bv_alg
             have hws_len : vs2.wsort.length = 2 * hX1.max_vars.toNat :=
               invG2.lens .wsort (by decide)
             have htl_ws : tl2.toNat < vs2.wsort.length := by
@@ -1029,9 +1030,9 @@ private theorem walk_run_if_trail_ok_wp {Γ : Env} {rs : List Ty} {Q : Post rs} 
             sym =>
              fsteps_nogrp
              · ftactic =>
-               have _hbp_pos : 0 < bp.toNat := by bv_omega
-               have hbp_tl : bp.toNat ≤ tl.toNat := by bv_omega
-               have htl_lim : tl.toNat ≤ limit.toNat := by bv_omega
+               have _hbp_pos : 0 < bp.toNat := by bv_alg
+               have hbp_tl : bp.toNat ≤ tl.toNat := by bv_alg
+               have htl_lim : tl.toNat ≤ limit.toNat := by bv_alg
                refine wp_while_state1 (α := WalkKSt) WalkKSt.k
                  (fun st => bp.toNat - st.k.toNat)
                  (WalkKInv F_cur h0 hW hX1 vs0 vs4 hp R bp.toNat) ?_ ?_
@@ -1388,14 +1389,14 @@ public theorem kissat_walk_run_wp (Γ : Env)
                         sym =>
                          fsteps_nogrp
                          · ftactic =>
-                           have huc_pos : 0 < uc.toNat := by bv_omega
-                           have huc_ne : uc ≠ 0#64 := by bv_omega
+                           have huc_pos : 0 < uc.toNat := by bv_alg
+                           have huc_ne : uc ≠ 0#64 := by bv_alg
                            have huc_le : uc.toNat ≤ ncl.toNat := by
                              have hc : uc.toNat ≤ rcol.toNat / 2 ^ 32 := by assumption
-                             change uc.toNat ≤ (rcol >>> 32).toNat; bv_omega
-                           have hfu_pos : 0 < hX.fuel.toNat := by bv_omega
+                             change uc.toNat ≤ (rcol >>> 32).toNat; bv_alg
+                           have hfu_pos : 0 < hX.fuel.toNat := by bv_alg
                            let hX1 := hX.set_fuel (hX.fuel - 1#64)
-                           have hfu1 : (hX.fuel - 1#64).toNat = hX.fuel.toNat - 1 := by bv_omega
+                           have hfu1 : (hX.fuel - 1#64).toNat = hX.fuel.toNat - 1 := by bv_alg
                            have inv1 := walkRunInv_step_scratch invX (fl' := hX.fuel - 1#64)
                              (by change (hX.fuel - 1#64).toNat ≤ hX.fuel.toNat; omega)
                              (Proofs.Dense.arrLensOk_congr_hdr (FullHdr.CfgEq.refl hX) invX.lens)

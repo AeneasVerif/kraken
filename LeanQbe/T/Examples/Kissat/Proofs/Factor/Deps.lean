@@ -94,7 +94,7 @@ public theorem arrSet_carve_sep {h : FullHdr} {sub parent : List ArrayFieldTag} 
     (hm : (P ⋆ ArrSet h parent vs ⋆ R) m) :
     (P ⋆ ArrSet h sub vs ⋆ (ArrSet h (parent.filter fun x => decide ¬x ∈ sub) vs ⋆ R)) m := by
   rw [ArrSet.carve sub hsub hnd_p hnd_s] at hm
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 public theorem arrSet_uncarve_sep {h h' : FullHdr} {sub parent : List ArrayFieldTag}
     {vs vs' : ArrVals} {P R : Mem 64 → Prop} {m' : Mem 64}
@@ -110,7 +110,7 @@ public theorem arrSet_uncarve_sep {h h' : FullHdr} {sub parent : List ArrayField
       let ⟨hp, hns⟩ := List.mem_filter.mp ha; (hout a hp (of_decide_eq_true hns)).symm
   rw [hkeep] at hm'
   rw [ArrSet.carve (h := h') (vs := vs') sub hsub hnd_p hnd_s]
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 /-! ## 3. Framed `Limits.kissat_fill_u64` Wrapper for `i32` Arrays -/
 
@@ -331,7 +331,7 @@ public theorem initFreshVarCommit_of_spec {Γ : Env}
     (hlen .q_stamp (by decide)).symm ▸ hcv, (hlen .heap (by decide)).symm ▸ hcv,
     (hlen .pos (by decide)).symm ▸ hcv, hlen .glue_used (by decide),
     (hlen .score (by decide)).symm ▸ hcv,
-    by rw [initFreshVarMem_eq_arrSet]; exact sep_cast hm1 (by ac_rfl), ?_⟩
+    by rw [initFreshVarMem_eq_arrSet]; fperm hm1, ?_⟩
   intro ua' hl' qf' ql' vals' mrk' ph' ptgt' pbst' wbst' fl' lvl' rsn' wvec'
     qp' qn' qs' hp' ps' gu' sc' m'
   dsimp only
@@ -376,7 +376,7 @@ public theorem initFreshVarCommit_of_spec {Γ : Env}
   have hm1' : (Eq (hdr'.At hp) ⋆ ArrSet hdr' factorInitFreshArrs vs' ⋆
       (ArrSet hdr (factorCommitArrs.filter (· ∉ factorInitFreshArrs)) vs ⋆ R)) m' := by
     rw [ArrSet.congr_vals hin, ← sep_assoc, ← initFreshVarMem_eq_arrSet]
-    exact sep_cast hm' (by ac_rfl)
+    fperm hm'
   have e_va : vs'.values = vals' := hin .values (by decide)
   have e_mk : vs'.mark = mrk' := hin .mark (by decide)
   have e_lv : vs'.level = lvl' := hin .level (by decide)

@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 import LeanQbe.T.Logic.Arith
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Shared `KittenInv` / Trail / Semantic-Entailment / `kittenTailEq` Lemmas (`Proofs.Kitten.K1Trail`)
@@ -19,6 +20,8 @@ for K1 (`0` `Proof.*` imports, `0` `public section`).
 set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -59,47 +62,14 @@ private theorem k1_count_set_eq {α : Type} [BEq α] [LawfulBEq α] (xs : List �
       have h := ih (by simp at hi; omega)
       omega
 
-private theorem k1_nodup_not_mem_erase {α : Type} [DecidableEq α] :
-    ∀ {xs : List α} {m : α}, xs.Nodup → m ∉ xs.erase m
-  | [], _, _ => by simp
-  | x :: xs, m, hnd => by
-    rw [List.nodup_cons] at hnd
-    rw [List.erase_cons]; split
-    · next he => have : x = m := beq_iff_eq.mp he; subst this; exact hnd.1
-    · next hne =>
-      rw [List.mem_cons]; rintro (rfl | hm)
-      · simp at hne
-      · exact k1_nodup_not_mem_erase hnd.2 hm
-
-private theorem k1_nodup_subset_length {n : Nat} :
-    ∀ {xs : List Nat}, xs.Nodup → (∀ x ∈ xs, x < n) → xs.length ≤ n := by
-  induction n with
-  | zero =>
-    intro xs _ hlt; cases xs with
-    | nil => exact Nat.zero_le 0
-    | cons x _ => exfalso; exact Nat.not_lt_zero x (hlt x List.mem_cons_self)
-  | succ m ih =>
-    intro xs hnd hlt
-    by_cases hm : m ∈ xs
-    · have hnd' : (xs.erase m).Nodup := hnd.erase m
-      have hlt' : ∀ x ∈ xs.erase m, x < m := fun x hx => by
-        have hne : x ≠ m := fun heq => by subst heq; exact k1_nodup_not_mem_erase hnd hx
-        have hx_xs := List.mem_of_mem_erase hx
-        have hxm := hlt x hx_xs
-        omega
-      have hlen := ih hnd' hlt'
-      have hle : xs.length ≤ (xs.erase m).length + 1 := by
-        rw [List.length_erase_of_mem hm]; cases xs <;> simp_all <;> omega
-      omega
-    · exact Nat.le_trans (ih hnd fun x hx => by
-        have h1 := hlt x hx; have hne : x ≠ m := fun heq => hm (heq ▸ hx); omega) (Nat.le_succ m)
-
 public theorem k1_nodup_mem_of_length_ge {n : Nat} {xs : List Nat} (hnd : xs.Nodup)
     (hlt : ∀ x ∈ xs, x < n) (hlen : n ≤ xs.length) {v : Nat} (hv : v < n) : v ∈ xs := by
   by_cases hmem : v ∈ xs
   · exact hmem
   · exfalso
-    have hle := k1_nodup_subset_length (List.nodup_cons.mpr ⟨hmem, hnd⟩) fun x hx => by
+    have hle := Lib.KissatBvKit.list_nodup_subset_length (List.nodup_cons.mpr ⟨hmem, hnd⟩) fun x hx
+      =>
+      by
       rcases List.mem_cons.mp hx with rfl | hx'
       · exact hv
       · exact hlt x hx'
@@ -415,9 +385,9 @@ public theorem kittenAssignStep_preserves_inv {L : KittenLayout} {P : (Nat → B
   have hte_lt := kitten_trl_end_lt_of_unassigned hinv.shapes hnv hinv.assign hlit (by simp [hun])
   have hun_pos : 0 < ks.unass.toNat := by have := hinv.assign.unass_eq; omega
   have e_te : ks'.trl_end.toNat = ks.trl_end.toNat + 1 := by
-    dsimp only [ks', kittenAssignStep]; bv_omega
+    dsimp only [ks', kittenAssignStep]; bv_alg
   have e_un : ks'.unass.toNat = ks.unass.toNat - 1 := by
-    dsimp only [ks', kittenAssignStep]; simp only [hun_pos, ite_true]; bv_omega
+    dsimp only [ks', kittenAssignStep]; simp only [hun_pos, ite_true]; bv_alg
   have hnl_eq : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by simp
   have hv_eq : (lit >>> 1).toNat = lit.toNat / 2 := (k1_bv32_div2_lt hlit).1
   have hxor_l := k1_nat_xor1_cases lit.toNat

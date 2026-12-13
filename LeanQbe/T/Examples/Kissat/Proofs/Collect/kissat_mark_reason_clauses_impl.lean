@@ -12,6 +12,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # WP Soundness Proof for `kissat_mark_reason_clauses_impl`
@@ -82,10 +83,6 @@ private theorem mark_loop_step_ar {set_flag : Bool} {cv alen : Nat}
 private c0_subexpr! markRsnStepSub from kissat_mark_reason_clauses_impl_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzT, to_group]
 
-private theorem mark_v32_m4 (x : BitVec 32) :
-    (BitVec.setWidth 64 x * 4#64).toNat / 4 = x.toNat := by
-  rw [bv64_mul4_div4 (by rw [bv32_zext64_toNat]; have := x.isLt; pruned_omega), bv32_zext64_toNat]
-
 private theorem mark_v32_mod64 (x : BitVec 32) :
     x.toNat * (4 % 2 ^ 64) % 2 ^ 64 / 4 = x.toNat := by
   have := x.isLt; pruned_omega
@@ -139,7 +136,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
         change J (BitVec.ofNat 64 i + 1, ()) mJ
         rw [hinc]; exact hNext mJ hmJ
   · intro J2 hJ2
-    have hv_m4 := mark_v32_m4 v32
+    have hv_m4 := Common.bv32_zext64_mul4_div4 v32
     have hv_mod := mark_v32_mod64 v32
     sym =>
       fsteps
@@ -159,7 +156,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hr_a : (rsns[v32.toNat]'hv_rs).toNat < arL.length := by
             rw [List.getElem?_eq_getElem hv_rs, Option.getD_some] at hr3
             rw [harL_len]; omega
-          have hr_m4 := mark_v32_m4 (rsns[v32.toNat]'hv_rs)
+          have hr_m4 := Common.bv32_zext64_mul4_div4 (rsns[v32.toNat]'hv_rs)
           have hr_mod := mark_v32_mod64 (rsns[v32.toNat]'hv_rs)
           try simp only [hr_m4, hr_mod] at *
           have har'_eq :
@@ -187,7 +184,7 @@ private theorem mark_rsn_step_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hr_a : (rsns[v32.toNat]'hv_rs).toNat < arL.length := by
             rw [List.getElem?_eq_getElem hv_rs, Option.getD_some] at hr3
             rw [harL_len]; omega
-          have hr_m4 := mark_v32_m4 (rsns[v32.toNat]'hv_rs)
+          have hr_m4 := Common.bv32_zext64_mul4_div4 (rsns[v32.toNat]'hv_rs)
           have hr_mod := mark_v32_mod64 (rsns[v32.toNat]'hv_rs)
           try simp only [hr_m4, hr_mod] at *
           have har'_eq :

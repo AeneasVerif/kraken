@@ -43,18 +43,12 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Gates
 
-private theorem bv8_eq_zero_of_sext32 {x : BitVec 8} (h : x.signExtend 32 = 0#32) : x = 0#8 :=
-  BitVec.eq_of_toInt_eq (by rw [← BitVec.toInt_signExtend_of_le (by decide : 8 ≤ 32), h]; rfl)
-
-private theorem bv32_zext64_eq (x : BitVec 32) : (BitVec.setWidth 64 x).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
-
 private theorem bv64_shl1_eq (x : BitVec 32) :
     (BitVec.setWidth 64 x <<< 1#64).toNat = 2 * x.toNat := by
   have hx : x.toNat * 2 < 2 ^ 64 :=
     Nat.lt_trans (Nat.mul_lt_mul_of_pos_right x.isLt (by decide : 0 < 2)) (by decide)
   change (BitVec.setWidth 64 x <<< (1 : Nat)).toNat = 2 * x.toNat
-  rw [BitVec.toNat_shiftLeft, bv32_zext64_eq, Nat.shiftLeft_eq, Nat.pow_one,
+  rw [BitVec.toNat_shiftLeft, Common.bv32_setWidth64_toNat, Nat.shiftLeft_eq, Nat.pow_one,
     Nat.mod_eq_of_lt hx, Nat.mul_comm]
 
 private theorem decClauseCountHdr_rel (h : FullHdr) (hdr : BitVec 32) :
@@ -109,7 +103,7 @@ private theorem bve_elim_scr_upd {scr0 scri : List (BitVec 32)} {hidx : Nat}
     ScrFrame scr0 (scri.set hidxv.toNat (hlen'.setWidth 32)) hidx (hidx + 1) ∧
     ((scri.set hidxv.toNat (hlen'.setWidth 32))[hidx]?.getD 0#32).toNat ≤ cv.toNat := by
   have hhidx_in : (BitVec.setWidth 64 (scri[hidxv.toNat]'hidx_lt_scr)).toNat ≤ cv.toNat := by
-    rw [bv32_zext64_eq]
+    rw [Common.bv32_setWidth64_toNat]
     rw [← hhidxv_eq, List.getElem?_eq_getElem hidx_lt_scr, Option.getD_some] at hhidx_le
     exact hhidx_le
   have hhlen_lt := hhlen' hhidx_in
@@ -366,7 +360,7 @@ private theorem bveEntryAr_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     (hRet : Q () m)
     (hk : wp Γ Q X (kZero (ar[cr.toNat]'hcr_bd)) m) :
     wp Γ Q X (bveEntryAr cr arPtr kZero) m := by
-  have hz : (BitVec.setWidth 64 cr).toNat = cr.toNat := bv32_zext64_eq cr
+  have hz : (BitVec.setWidth 64 cr).toNat = cr.toNat := Common.bv32_setWidth64_toNat cr
   have hz_bd : (BitVec.setWidth 64 cr).toNat < ar.length := hz.symm ▸ hcr_bd
   have _ := har_lt61; have _ := hz_bd
   unfold bveEntryAr
@@ -396,7 +390,7 @@ private theorem bveMarkGarb_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
       (array (t := i32) arPtr (ar.set cr.toNat (hdr ||| 0x00080000#32)) ⋆ R_ar) m' →
       wp Γ Q X (kHdr2 (ar[cr.toNat + 2]'hcr2_lt)) m') :
     wp Γ Q X (bveMarkGarb cr arPtr hdr kHdr2) m := by
-  have hz : (BitVec.setWidth 64 cr).toNat = cr.toNat := bv32_zext64_eq cr
+  have hz : (BitVec.setWidth 64 cr).toNat = cr.toNat := Common.bv32_setWidth64_toNat cr
   have hz2 : (BitVec.setWidth 64 cr + 2#64).toNat = cr.toNat + 2 := by
     rw [BitVec.toNat_add, hz]
     exact Nat.mod_eq_of_lt (Nat.lt_trans hcr2_lt (Nat.lt_trans har_lt61 (by decide)))
@@ -479,8 +473,8 @@ private theorem bveLoadLit_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     (hm : (array (t := i32) arPtr ar1 ⋆ R_ar) m)
     (hk : wp Γ Q X (kLit (ar1[cr.toNat + ii.toNat + 3]'hidx_lt)) m) :
     wp Γ Q X (bveLoadLit cr arPtr ii kLit) m := by
-  have hz_cr := bv32_zext64_eq cr
-  have hz_ii := bv32_zext64_eq ii
+  have hz_cr := Common.bv32_setWidth64_toNat cr
+  have hz_ii := Common.bv32_setWidth64_toNat ii
   have hcomm : cr.toNat + 3 + ii.toNat = cr.toNat + ii.toNat + 3 := Nat.add_right_comm _ 3 _
   have hz_cr3 : (BitVec.setWidth 64 cr + 3#64).toNat = cr.toNat + 3 := by
     rw [BitVec.toNat_add, hz_cr]
@@ -518,7 +512,7 @@ private theorem bveCheckUvFl_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
     (hOk : uv.toNat < cv.toNat → (huv_fl : uv.toNat < fli.length) → wp Γ Q X kVal m)
     (hFail : kFail () m) :
     wp Γ Q X (bveCheckUvFl flPtr cv uv (kFail, ()) kVal) m := by
-  have hz := bv32_zext64_eq uv
+  have hz := Common.bv32_setWidth64_toNat uv
   have _ := hfl_lt61; have _ := hcv_fl; have _ := hz
   unfold bveCheckUvFl
   sym =>
@@ -547,7 +541,7 @@ private theorem bveCheckUvVal_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 6
     · ftactic =>
         have hv0 : vals[2 * uv.toNat]?.getD 0#8 = 0#8 := by
           rw [List.getElem?_eq_getElem huv2_lt, Option.getD_some]
-          exact bv8_eq_zero_of_sext32 (by assumption)
+          exact Common.bv8_sext32_eq0_of_eq0 (by assumption)
         exact hOk hv0
 
 private theorem bveFlagOr_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
@@ -563,7 +557,7 @@ private theorem bveFlagOr_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
       (array (t := i32) flPtr fl' ⋆ R_fl) m' →
       kJ2 () m') :
     wp Γ Q X (bveFlagOr hdr flPtr uv (kJ2, ())) m := by
-  have hz := bv32_zext64_eq uv
+  have hz := Common.bv32_setWidth64_toNat uv
   have hz_bd : (BitVec.setWidth 64 uv).toNat < fli.length := hz.symm ▸ huv_fli
   have _ := hfl_lt61; have _ := hz_bd
   unfold bveFlagOr
@@ -582,7 +576,7 @@ private theorem bveLoadHlen_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64}
     (hk : wp Γ Q X (kPush (scrPtr + BitVec.setWidth 64 hidxv * 4#64)
       (BitVec.setWidth 64 (scri[hidxv.toNat]'hidx_lt))) m) :
     wp Γ Q X (bveLoadHlen scrPtr hidxv kPush) m := by
-  have hz := bv32_zext64_eq hidxv
+  have hz := Common.bv32_setWidth64_toNat hidxv
   have hz_bd : (BitVec.setWidth 64 hidxv).toNat < scri.length := hz.symm ▸ hidx_lt
   have _ := hscr_lt61; have _ := hz_bd
   unfold bveLoadHlen
@@ -599,7 +593,7 @@ private theorem bveStoreHlen_wp {Γ : Env} {Q : Post []} {X : XPost} {m : Mem 64
       (array (t := i32) scrPtr (scri.set hidxv.toNat (hlen'.setWidth 32)) ⋆ R_scr) m' →
       kDone () m') :
     wp Γ Q X (bveStoreHlen (kDone, ()) (scrPtr + BitVec.setWidth 64 hidxv * 4#64) hlen') m := by
-  have hz := bv32_zext64_eq hidxv
+  have hz := Common.bv32_setWidth64_toNat hidxv
   have hz_bd : (BitVec.setWidth 64 hidxv).toNat < scri.length := hz.symm ▸ hidx_lt
   have _ := hscr_lt61; have _ := hz_bd
   unfold bveStoreHlen

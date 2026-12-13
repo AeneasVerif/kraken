@@ -54,11 +54,11 @@ public theorem bv32_and1_ne0_iff (x : BitVec 32) :
   · exact absurd (h.mpr h0) hne
   · exact h1
 
-public theorem bv32_even_of_and1_eq0 {x : BitVec 32} (h : x &&& 1#32 = 0#32) :
+private theorem bv32_even_of_and1_eq0 {x : BitVec 32} (h : x &&& 1#32 = 0#32) :
     x.toNat % 2 = 0 :=
   (bv32_and1_eq0_iff x).mp h
 
-public theorem bv32_xor1_cmp (x : BitVec 32) :
+private theorem bv32_xor1_cmp (x : BitVec 32) :
     ((x &&& 1#32) ≠ 0#32 → (x ^^^ 1#32).toNat < x.toNat) ∧
     (x &&& 1#32 = 0#32 → (x ^^^ 1#32).toNat = x.toNat + 1) := by
   refine ⟨fun h => ?_, fun h => ?_⟩
@@ -70,26 +70,26 @@ public theorem bv32_xor1_cmp (x : BitVec 32) :
     rw [cg_bv32_xor1_eq_litNeg, litNeg_eq]
     simp [hmod]
 
-public theorem bv32_xor1_ne (x : BitVec 32) : x ^^^ 1#32 ≠ x := by
+private theorem bv32_xor1_ne (x : BitVec 32) : x ^^^ 1#32 ≠ x := by
   intro heq
   have h := congrArg BitVec.toNat heq
   rw [cg_bv32_xor1_eq_litNeg, litNeg_eq] at h
   split at h <;> omega
 
-public theorem bv64_pack32_hi_shr (a b : BitVec 32) :
+private theorem bv64_pack32_hi_shr (a b : BitVec 32) :
     BitVec.setWidth 32
       (((BitVec.setWidth 64 a <<< 32) ||| BitVec.setWidth 64 b) >>> 32#64) = a := by
   apply BitVec.eq_of_toNat_eq
   rw [u64_trunc_shr32]
   exact u64_pack32_hi a b
 
-public theorem bv64_pack32_lo_trunc (a b : BitVec 32) :
+private theorem bv64_pack32_lo_trunc (a b : BitVec 32) :
     BitVec.setWidth 32 ((BitVec.setWidth 64 a <<< 32) ||| BitVec.setWidth 64 b) = b := by
   apply BitVec.eq_of_toNat_eq
   rw [u64_trunc_toNat]
   exact u64_pack32_lo a b
 
-public theorem bv64_pack32_inj {a1 b1 a2 b2 : BitVec 32}
+private theorem bv64_pack32_inj {a1 b1 a2 b2 : BitVec 32}
     (h : (BitVec.setWidth 64 a1 <<< 32 ||| BitVec.setWidth 64 b1) =
          (BitVec.setWidth 64 a2 <<< 32 ||| BitVec.setWidth 64 b2)) :
     a1 = a2 ∧ b1 = b2 := by
@@ -161,7 +161,7 @@ public theorem iteGateDef_of_condEq {F_cur : List (List Nat)} {cv cond g t e : N
   rw [hg2, he] at hn1 hn2
   exact ⟨entails_perm_213 hp1, entails_perm_213 hn1, entails_perm_213 hp2, entails_perm_213 hn2⟩
 
-public theorem iteGateDef_of_condEq_neg {F_cur : List (List Nat)} {cv cond g t e : Nat}
+private theorem iteGateDef_of_condEq_neg {F_cur : List (List Nat)} {cv cond g t e : Nat}
     {w1 w2 : BitVec 64}
     (hpos : CondEqElemOk F_cur cv (litNeg cond) w1)
     (hneg : CondEqElemOk F_cur cv cond w2)
@@ -220,7 +220,7 @@ public theorem congGateSeqOk_push_ite {maxA : Nat} {F_cur : List (List Nat)}
     exact CongGateSeqOk.done
   exact congGateSeqOk_append_gate hpref hseq htail (by omega)
 
-public theorem condBin_of_clause_cov {F_cur : List (List Nat)} {cv alen cr lit : Nat}
+private theorem condBin_of_clause_cov {F_cur : List (List Nat)} {cv alen cr lit : Nat}
     {ar : List (BitVec 32)} {vals : List (BitVec 8)}
     (har : ArenaClausesInv F_cur cv alen ar)
     (hvs : CongValsSound F_cur cv vals)

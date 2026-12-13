@@ -15,6 +15,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Init
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kitten_init` (`Proofs.Kitten.kitten_init`)
@@ -33,6 +34,8 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
+
 open Std.ExtHashMap
 open scoped LeanQbe.T.FC
 open LeanQbe.T LeanQbe.T.FC.Ext FC.HeadCore
@@ -45,12 +48,12 @@ private theorem k2i_sep_work_in (H G S R1 R2 R3 R : Mem 64 → Prop) :
     ((H ⋆ (R1 ⋆ G ⋆ R2 ⋆ S ⋆ R3) ⋆ R) =
       (H ⋆ G ⋆ S ⋆ (R1 ⋆ R2 ⋆ R3 ⋆ R))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem k2i_sep_scr_to_front (H G A K R : Mem 64 → Prop) :
     ((H ⋆ G ⋆ (A ⋆ K) ⋆ R) = (K ⋆ (H ⋆ G ⋆ A ⋆ R))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem k2i_hdr_hp_sep (H A1 A2 A3 A4 A5 A6 A7 A8 A9 K HP G S R : Mem 64 → Prop) :
     (H ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆
@@ -58,7 +61,7 @@ private theorem k2i_hdr_hp_sep (H A1 A2 A3 A4 A5 A6 A7 A8 A9 K HP G S R : Mem 64
     (H ⋆ (HP ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆
       (A9 ⋆ (K ⋆ (G ⋆ (S ⋆ R)))))))))))))) := by
   funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by ac_rfl), fun hm => sep_cast hm (by ac_rfl)⟩
+  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
 
 private theorem k2i_with_rest {A R : Mem 64 → Prop} {m : Mem 64} {G : Prop}
     (hm : (A ⋆ R) m)
@@ -214,13 +217,13 @@ private theorem k2i_finish_pack {h : FullHdr} {hp : BitVec 64} {E : KittenSub}
     have hjoin := kitten_append_eq_array_scratch (p := h.scratch_buf) hE htk_len hsh'
     have hm_j : (array (t := i32) h.glue_used gu ⋆ (Eq (h.At hp) ⋆
         (array (t := i32) h.scratch_buf (scr.take E.cap.k6Base) ⋆
-          kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m_w := sep_cast hm_k (by ac_rfl)
+          kittenMem E (E.cap.kPtr h.scratch_buf) ks') ⋆ R)) m_w := sep_cast hm_k (by fperm)
     rwa [hjoin] at hm_j
   exact ⟨hm_pack, fun gu' mF hlen_g hoth h5z h33e hmF =>
     hcont gu' scr' mF
       (k2i_build_full_post hE hEcap hge hscr_len hsh' hinvF hsyncF hhwmF
         rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hlen_g hoth h5z h33e)
-      (sep_cast hmF (by ac_rfl))⟩
+      (sep_cast hmF (by fperm))⟩
 
 private theorem k2i_wp_load_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {base : BitVec 64} {xs : List (BitVec 32)} {i : Nat} {a : Arg Val i64}
@@ -243,12 +246,6 @@ private theorem k2i_wp_store_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XP
     (storeMem m i32 (base + BitVec.ofNat 64 (4 * i)) v.val) at h2
   rw [← haddr] at h1 h2
   exact ⟨h1, hk _ h2⟩
-
-private theorem k2i_addr_i32 (base : BitVec 64) (idx : BitVec 32) :
-    base + BitVec.setWidth 64 idx * 4#64 = base + BitVec.ofNat 64 (4 * idx.toNat) := by
-  congr 1; apply BitVec.eq_of_toNat_eq
-  have := idx.isLt
-  simp [BitVec.toNat_mul, BitVec.toNat_setWidth]; omega
 
 private c0_subexpr_slice! k2iEntrySub from kitten_init_body at []
   cut [cont at [to_jnz, jnzF, to_jnz, jnzF, to_group]]
@@ -737,10 +734,10 @@ private theorem k2i_entry_wp {Γ : Env} {Q : Post []} {X : XPost}
         have := k2i_maxV_pos hmin; have := k2i_maxV_le h.scratch_cap.toNat
         have hz : (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 = 0#32 :=
           by assumption
-        bv_omega
+        bv_alg
       · c0_hstraight; c0_hstep_np
         · c0_hstraight
-          exact hbad (Or.inr (by have := k2i_maxV_le h.scratch_cap.toNat; bv_omega))
+          exact hbad (Or.inr (by have := k2i_maxV_le h.scratch_cap.toNat; bv_alg))
         · have hmv_nz :
               (BitVec.ofNat 64 (kittenMaxVars h.scratch_cap.toNat)).setWidth 32 ≠ 0#32 :=
             by assumption
@@ -748,7 +745,7 @@ private theorem k2i_entry_wp {Γ : Env} {Q : Post []} {X : XPost}
             hmv_nz (BitVec.eq_of_toNat_eq (by simp [h0]))
           have hge := k2i_minScr_of_maxV_pos hm_pos
           have _ := k2i_maxV_le h.scratch_cap.toNat
-          have hnv_le : nv.toNat ≤ kittenMaxVars h.scratch_cap.toNat := by bv_omega
+          have hnv_le : nv.toNat ≤ kittenMaxVars h.scratch_cap.toNat := by bv_alg
           rw [kittenHdr_mv32_eq hge]
           exact hCont hge hnv_le (kittenLayoutOfCap_valid hge hscr_lt)
 
@@ -940,7 +937,9 @@ private theorem k2i_vars_init_wp {Γ : Env} {Q : Post []} {X : XPost}
             have hc : (nv - 1#32).toNat < lim0.toNat := by assumption
             omega
           c0_hstraight
-          refine k2i_wp_store_i32 (k2i_addr_i32 _ (nv - 1#32)) hnv1_lt hm_n fun m_n1 hm_n1 => ?_
+          refine k2i_wp_store_i32 (Lib.KissatBvKit.bv64_addr_i32 _ (nv - 1#32)) hnv1_lt hm_n fun
+            m_n1
+            hm_n1 => ?_
           dsimp only [Arg.val] at hm_n1
           rw [← k2i_pull4] at hm_n1
           c0_hstraight

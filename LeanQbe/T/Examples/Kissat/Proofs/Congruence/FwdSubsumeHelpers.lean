@@ -694,7 +694,7 @@ public theorem fs_bv8_sext32_slt0_true {x : BitVec 8}
     rw [show ((2 ^ 8 : Nat) : Int) = 256 from rfl]; split <;> omega
   simpa [BitVec.slt, hi] using h
 
-public theorem fs_bv8_sext32_sgt0_true {x : BitVec 8}
+private theorem fs_bv8_sext32_sgt0_true {x : BitVec 8}
     (h : (0#32 : BitVec 32).slt (x.signExtend 32) = true) : (0#8 : BitVec 8).slt x = true := by
   have hi : (x.signExtend 32).toInt = x.toInt := by
     rw [BitVec.toInt_signExtend, show min 32 8 = 8 from rfl, Int.bmod_def]
@@ -702,7 +702,7 @@ public theorem fs_bv8_sext32_sgt0_true {x : BitVec 8}
     rw [show ((2 ^ 8 : Nat) : Int) = 256 from rfl]; split <;> omega
   simpa [BitVec.slt, hi] using h
 
-public theorem fs_lit_false_of_vals_slt0 {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem fs_lit_false_of_vals_slt0 {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hdc : CongDenseCore F0 F_cur h vs)
     {l : Nat} (hl : l < 2 * h.cur_vars.toNat)
     (hslt : (vs.values[l]?.getD 0#8).slt 0#8 = true) :
@@ -713,7 +713,7 @@ public theorem fs_lit_false_of_vals_slt0 {F0 : CNF Nat} {F_cur : List (List Nat)
   have hvs := cg_congValsSound_of_core hdc.witness hdc.cur_level_zero
   exact cg_entails_neg_eval_false (hvs.false_sound l hl hff) hα
 
-public theorem fs_litEquiv_eval {F : CNF Nat} {l1 l2 : Nat}
+private theorem fs_litEquiv_eval {F : CNF Nat} {l1 l2 : Nat}
     (heqv : LitEquiv F l1 l2) {α : Nat → Bool} (hα : F.Sat α) :
     evalLitVal α l1 = evalLitVal α l2 :=
   litEquiv_eval hα heqv

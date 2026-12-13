@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Phase-1 Reason & Unwind Helpers for `kissat_bump_analyzed` (`Proofs.Bump.BumpPhase1`)
@@ -201,8 +202,8 @@ private theorem bump_analyzed_push_ov_wp {Γ : Env} {Q : Post []} {X : XPost}
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hov_cv : ov.toNat < hcur.cur_vars.toNat := by bv_omega
-        have hmcl_cv : hcur.min_clr_len.toNat < hcur.cur_vars.toNat := by bv_omega
+        have hov_cv : ov.toNat < hcur.cur_vars.toNat := by bv_alg
+        have hmcl_cv : hcur.min_clr_len.toNat < hcur.cur_vars.toNat := by bv_alg
         have hov_mrk : ov.toNat < mrk.length := by rw [hmrk_len]; omega
         have hmrk0 : mrk[ov.toNat]? = some 0#8 := by
           rw [List.getElem?_eq_getElem hov_mrk]
@@ -347,24 +348,24 @@ private theorem bump_analyzed_unwind_wp {Γ : Env} {Q : Post []} {X : XPost}
               rw [← hcv1]; exact hcov1.1
             have hmcl_m1_ws1 : 0 < h1.min_clr_len.toNat →
                 (h1.min_clr_len - 1#64).toNat < ws1.length := by
-              intro hgt; rw [hws1_len]; bv_omega
+              intro hgt; rw [hws1_len]; bv_alg
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hgt : 0 < h1.min_clr_len.toNat := by bv_omega
+                  have hgt : 0 < h1.min_clr_len.toNat := by bv_alg
                   have hpop := bumpMarksCov_pop (by rw [hmrk1_len, hmv1])
                     (by rw [hws1_len, hmv1]) (by rw [hmv1, hcv1]; exact hcv_le) hcov1 hgt
                   have hmcl_m1_toNat : (h1.min_clr_len - 1#64).toNat =
                       h1.min_clr_len.toNat - 1 := bv64_sub1_toNat_of_pos hgt
                   have hidx_eq : ((h1.min_clr_len - 1#64) * 4#64).toNat / 4 =
-                      h1.min_clr_len.toNat - 1 := by bv_omega
+                      h1.min_clr_len.toNat - 1 := by bv_alg
                   have hws_idx :
                       ws1[((h1.min_clr_len - 1#64) * 4#64).toNat / 4]'(by
-                        have := hmcl_m1_ws1 hgt; bv_omega) =
+                        have := hmcl_m1_ws1 hgt; bv_alg) =
                       ws1[h1.min_clr_len.toNat - 1]'(by rw [hws1_len]; omega) :=
                     list_getElem_idx_eq ws1 hidx_eq _ _
                   have hrv_lt : (ws1[((h1.min_clr_len - 1#64) * 4#64).toNat / 4]'(by
-                      have := hmcl_m1_ws1 hgt; bv_omega)).toNat < h.cur_vars.toNat := by
+                      have := hmcl_m1_ws1 hgt; bv_alg)).toNat < h.cur_vars.toNat := by
                     rw [hws_idx, ← hcv1]; exact hpop.1
                   refine wp_join_group (ts := [])
                     (fun _ m2 => ∃ (h2 : FullHdr) (mrk2 : List (BitVec 8)),
@@ -664,7 +665,7 @@ private theorem bump_analyzed_clause_loop_wp {Γ : Env} {Q : Post []} {X : XPost
     intro hj
     have h1 := hrsn_bnd; have h2 := hal_le; have h3 := har_len; have h4 := hac_lt
     have : dimacsBound = 2 ^ 28 := rfl
-    bv_omega
+    bv_alg
   sym =>
     fsteps_nogrp
     · ftactic =>
@@ -677,12 +678,12 @@ private theorem bump_analyzed_clause_loop_wp {Γ : Env} {Q : Post []} {X : XPost
               array (t := i32) h.work_stk1 ws2 ⋆ Rem) m2) ?_ ?_
         · intro _ _ m2 ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, hm2⟩
           rw [Blocks.get_here]
-          have hj_lt : j.toNat < sz.toNat := by bv_omega
+          have hj_lt : j.toNat < sz.toNat := by bv_alg
           sym =>
             fsteps_nogrp
-            · ftactic => bv_omega
+            · ftactic => bv_alg
             · ftactic =>
-                exact ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, by bv_omega, hm2⟩
+                exact ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, by bv_alg, hm2⟩
         · intro Js hJs_in
           have hm1' : (Eq (h1.At hp) ⋆ array (t := i32) h.level arrs.level ⋆
               array (t := i8) h.mark mrk1 ⋆ array (t := i32) h.work_stk1 ws1' ⋆
@@ -969,7 +970,7 @@ private theorem bump_analyzed_reason_step_wp {Γ : Env} {Q : Post []} {X : XPost
           ((rsn.setWidth 64 + 2#64) * 4#64).toNat / 4 < arrs.arena.length := by
         intro hle; rw [hal1] at hle
         have : dimacsBound = 2 ^ 28 := rfl
-        bv_omega
+        bv_alg
       sym =>
         fsteps_nogrp
         · ftactic =>
@@ -988,22 +989,22 @@ private theorem bump_analyzed_reason_step_wp {Γ : Env} {Q : Post []} {X : XPost
                 fsteps_nogrp
                 · ftactic =>
                     have har_r2 : rsn.toNat + 2 < arrs.arena.length := by
-                      rw [har_len]; have := hal1; bv_omega
+                      rw [har_len]; have := hal1; bv_alg
                     refine bump_analyzed_clause_loop_wp hl0
                       (BumpHdrFrame.trans hfr1
                         (bumpHdrFrame_set_search_ticks h1 (h1.search_ticks + 1#64)))
                       ?_ hmrk1 hws1' hcov1 (by framecalc)
                       (fun h2 mrk2 ws2 m2 hfr2 hmrk2 hws2 hcov2 hm2' =>
                         hJs_mid () m2 ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, hm2'⟩)
-                    rw [list_getElem_idx_eq arrs.arena (by bv_omega) _ har_r2]
+                    rw [list_getElem_idx_eq arrs.arena (by bv_alg) _ har_r2]
                     have hle : (rsn.toNat + (3#64).toNat +
                         (arrs.arena[(rsn.toNat + (2#64).toNat) % 2 ^ 64 *
-                          (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by bv_omega)).toNat) % 2 ^ 64 ≤
+                          (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by bv_alg)).toNat) % 2 ^ 64 ≤
                         h1.arena_len.toNat := by assumption
-                    rw [list_getElem_idx_eq arrs.arena (by bv_omega) _ har_r2] at hle
+                    rw [list_getElem_idx_eq arrs.arena (by bv_alg) _ har_r2] at hle
                     have := rsn.isLt; have := (arrs.arena[rsn.toNat + 2]'har_r2).isLt
                     have := hal1
-                    bv_omega
+                    bv_alg
                 · ftactic => exact ⟨h1, mrk1, ws1', hfr1, hmrk1, hws1', hcov1, hm1⟩
                 · ftactic => exact ⟨h1, mrk1, ws1', hfr1, hmrk1, hws1', hcov1, hm1⟩
         · ftactic => exact ⟨h1, mrk1, ws1', hfr1, hmrk1, hws1', hcov1, hm1⟩
@@ -1340,12 +1341,12 @@ public theorem bump_analyzed_reason_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
           hJs h2 ext2 arrs2 R2 m2 hfr2 hm62 hext2 hl2 hva hfl hlv hrs htp har hcov2 hP2 hm2)
     · intro Js_done hJs_done
       have htl_idx : i.toNat < tlen.toNat → (i * 4#64).toNat / 4 < arrs.tmp_lits.length := by
-        intro hi; rw [hl0.tmp_lits_len]; bv_omega
+        intro hi; rw [hl0.tmp_lits_len]; bv_alg
       sym =>
         fsteps_nogrp
         · ftactic =>
             let uv := (arrs.tmp_lits[(i * 4#64).toNat / 4]'(by
-              apply htl_idx; bv_omega)) >>> 1#32
+              apply htl_idx; bv_alg)) >>> 1#32
             refine wp_join_group (ts := [i32])
               (fun _ m_r => m_r = m1) ?_ ?_
             · intro _ (rsn, ()) m_r hm_r
@@ -1362,12 +1363,12 @@ public theorem bump_analyzed_reason_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                     array (t := i32) h.arena arrs.arena ⋆ Phase1Rem h arrs R) m2) ?_ ?_
               · intro _ _ m2 ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, hm2⟩
                 rw [Blocks.get_here]
-                have hi_lt : i.toNat < tlen.toNat := by bv_omega
+                have hi_lt : i.toNat < tlen.toNat := by bv_alg
                 sym =>
                   fsteps_nogrp
-                  · ftactic => bv_omega
+                  · ftactic => bv_alg
                   · ftactic =>
-                      exact ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, by bv_omega, hm2⟩
+                      exact ⟨h2, mrk2, ws2, hfr2, hmrk2, hws2, hcov2, by bv_alg, hm2⟩
               · intro Js_inc hJs_inc
                 have hm1' : (Eq (h1.At hp) ⋆ array (t := i32) h.arena arrs.arena ⋆
                     array (t := i32) h.level arrs.level ⋆ array (t := i8) h.mark mrk1 ⋆
@@ -1381,7 +1382,7 @@ public theorem bump_analyzed_reason_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
             · intro Js_rsn hJs_rsn
               have huv_len : uv.toNat < h.cur_vars.toNat →
                   (uv.setWidth 64 * 4#64).toNat / 4 < arrs.reason.length := by
-                intro huv; rw [hl0.reason_len]; bv_omega
+                intro huv; rw [hl0.reason_len]; bv_alg
               sym =>
                 fsteps_nogrp
                 · ftactic => rfl
@@ -1392,6 +1393,6 @@ public theorem bump_analyzed_reason_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic => exact ⟨Nat.le_refl _, rfl⟩
-      · ftactic => exact ⟨by bv_omega, rfl⟩
+      · ftactic => exact ⟨by bv_alg, rfl⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Bump

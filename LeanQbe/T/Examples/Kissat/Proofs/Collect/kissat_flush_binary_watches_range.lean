@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.Join
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_flush_binary_watches_range`
@@ -27,6 +28,8 @@ set_option framecalc.normIdx true
 set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -60,53 +63,6 @@ private theorem flushBoxMem_eq (hp : BitVec 64) (h : FullHdr) (wu nb : BitVec 64
     (R : Mem 64 → Prop) :
     FlushBoxMem hp h wu nb vals lvl fl wvec wstk wsort R =
       FlushMem hp h wu nb vals lvl fl wvec wstk wsort R := rfl
-
-private theorem bv64_shl1_toNat {x : BitVec 64} (hx : 2 * x.toNat < 2 ^ 64) :
-    (x <<< (1 : BitVec 64)).toNat = 2 * x.toNat := by
-  change (x <<< (1 : Nat)).toNat = 2 * x.toNat
-  rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm, Nat.mod_eq_of_lt hx]
-
-private theorem bv64_shl1_add1_toNat {l : Nat} (hl : 2 * l + 1 < 2 ^ 64) :
-    (BitVec.ofNat 64 l <<< 1 + 1).toNat = 2 * l + 1 := by
-  have hl64 : (BitVec.ofNat 64 l).toNat = l := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hsh : (BitVec.ofNat 64 l <<< 1).toNat = 2 * l := by
-    change (BitVec.ofNat 64 l <<< (1 : Nat)).toNat = 2 * l
-    rw [BitVec.toNat_shiftLeft, hl64, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-      Nat.mod_eq_of_lt (by omega)]
-  rw [BitVec.toNat_add, hsh]
-  change (2 * l + 1) % 2 ^ 64 = 2 * l + 1
-  exact Nat.mod_eq_of_lt hl
-
-private theorem bv32_ofNat_sub_setWidth {q off : Nat} {x : BitVec 32}
-    (hx : x.toNat = off) (hq : q < 2 ^ 64) (hoq : off ≤ q) (hs : q - off < 2 ^ 32) :
-    BitVec.setWidth 32 (BitVec.ofNat 64 q - BitVec.setWidth 64 x) =
-      BitVec.ofNat 32 (q - off) := by
-  apply BitVec.eq_of_toNat_eq
-  have hxw : (BitVec.setWidth 64 x).toNat = off := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega), hx]
-  have hsub : (BitVec.ofNat 64 q - BitVec.setWidth 64 x).toNat = q - off := by
-    rw [BitVec.toNat_sub, hxw, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hq]
-    have : (2 ^ 64 - off + q) % 2 ^ 64 = q - off := by omega
-    exact this
-  rw [BitVec.toNat_setWidth, hsub, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hs]
-
-private theorem bv64_add_sub_cancel_q {off sz q : Nat} {x y : BitVec 32}
-    (hx : x.toNat = off) (hy : y.toNat = sz) (_hoq : off ≤ q) (hqp : q ≤ off + sz)
-    (hs : off + sz < 2 ^ 64) :
-    BitVec.setWidth 64 x + BitVec.setWidth 64 y - BitVec.ofNat 64 q =
-      BitVec.ofNat 64 (off + sz - q) := by
-  have hx64 : (BitVec.setWidth 64 x).toNat = off := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := x.isLt; omega), hx]
-  have hy64 : (BitVec.setWidth 64 y).toNat = sz := by
-    rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by have := y.isLt; omega), hy]
-  have hos : (BitVec.setWidth 64 x + BitVec.setWidth 64 y).toNat = off + sz := by
-    rw [BitVec.toNat_add, hx64, hy64, Nat.mod_eq_of_lt hs]
-  have hq64 : (BitVec.ofNat 64 q).toNat = q := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hos, hq64]; exact hqp)),
-    hos, hq64, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
 
 private theorem modeWatchSliceOk_relocate {dense : Bool} {F_cur : List (List Nat)}
     {cv al : Nat} {ar wstk wstk' : List (BitVec 32)} {lit p p' rem : Nat}
@@ -245,13 +201,13 @@ private theorem flush_range_l_keep_wp {Γ : Env} {Q : Post []} {X : XPost}
   have hsz32 : q - off < 2 ^ 32 := by have := (wvec[2 * l + 1]'h2l1_lt).isLt; omega
   have hqbv : BitVec.setWidth 32
       (BitVec.ofNat 64 q - BitVec.setWidth 64 (wvec[2 * l]'h2l_lt)) = BitVec.ofNat 32 (q - off) :=
-    bv32_ofNat_sub_setWidth hoff_eq.symm (by omega) hoq hsz32
+    Lib.KissatBvKit.bv32_ofNat_sub_setWidth hoff_eq.symm (by omega) hoq hsz32
   have hwu_bv : wu + (BitVec.setWidth 64 (wvec[2 * l]'h2l_lt) +
       BitVec.setWidth 64 (wvec[2 * l + 1]'h2l1_lt) - BitVec.ofNat 64 q) =
       wu + BitVec.ofNat 64 (off + sz - q) := by
-    rw [bv64_add_sub_cancel_q hoff_eq.symm hsz_eq.symm hoq hqp (by omega)]
+    rw [Lib.KissatBvKit.bv64_add_sub_cancel_ofNat hoff_eq.symm hsz_eq.symm hoq hqp (by omega)]
   have h2l1_idx : (BitVec.ofNat 64 l <<< 1 + 1).toNat = 2 * l + 1 :=
-    bv64_shl1_add1_toNat (by omega)
+    Lib.KissatBvKit.bv64_ofNat_shl1_add1_toNat (by omega)
   have h2l1_lt' : (BitVec.ofNat 64 l <<< 1 + 1).toNat < wvec.length := by
     rw [h2l1_idx]; exact h2l1_lt
   sym =>
@@ -814,7 +770,7 @@ private theorem flush_range_large_inner_wp {Γ : Env} {Q : Post []} {X : XPost}
             ⟨hoq, by omega, hlen1, fun i hi => hout1 i (by omega), hpre1, hsub_skip, hm1⟩
       · ftactic =>
           have hkp : cr.toNat < keep_before.toNat := by
-            rw [← hcr_eq]; first | omega | bv_omega
+            rw [← hcr_eq]; first | omega | bv_alg
           let wstk2 := (wstk1.set q (wstk1[p]'hp_w)).set (q + 1) cr
           have hw0_eq : wstk1[p]'hp_w = w0 := by
             have h1 := List.getElem?_eq_getElem hp_w
@@ -936,7 +892,7 @@ private theorem flush_range_k_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hk_lt : k < off + sz := by first | omega | bv_omega
+          have hk_lt : k < off + sz := by first | omega | bv_alg
           have hk_w : k < wstk2.length := by omega
           sym =>
             fsteps
@@ -1053,7 +1009,7 @@ private theorem flush_range_p_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hp_lt : p < off + sz := by
-            rw [hoff_eq, hsz_eq] at *; first | omega | bv_omega
+            rw [hoff_eq, hsz_eq] at *; first | omega | bv_alg
           have hp_w : p < wstk1.length := by omega
           have hq_w : q < wstk1.length := by omega
           let w0 := wstk1[p]'hp_w
@@ -1161,7 +1117,7 @@ private theorem flush_range_p_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
                                 hm1 hJq
       · ftactic =>
           have hp_eq : p = off + sz := by
-            rw [hoff_eq, hsz_eq] at *; first | omega | bv_omega
+            rw [hoff_eq, hsz_eq] at *; first | omega | bv_alg
           subst hp_eq
           have hend_eq :
               (BitVec.setWidth 64 (wvec[2 * l]'h2l_lt) +
@@ -1214,9 +1170,9 @@ public theorem kissat_flush_binary_watches_range_wp (Γ : Env)
   have hDefragF := defragVectorsImplFlushSpec_of_spec hDefrag
   dsimp only [Func.wp, kissat_flush_binary_watches_range_body]
   have hnlits : (h.cur_vars <<< (1 : BitVec 64)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    Common.bv64_shl1_toNat (by omega)
   have hnlits_n : (h.cur_vars <<< (1 : Nat)).toNat = 2 * h.cur_vars.toNat :=
-    bv64_shl1_toNat (by omega)
+    Common.bv64_shl1_toNat (by omega)
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1252,12 +1208,12 @@ public theorem kissat_flush_binary_watches_range_wp (Γ : Env)
               sym =>
                 fsteps_nogrp
                 · ftactic =>
-                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_omega
+                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_alg
                     have h2l1_lt : 2 * l + 1 < wvec.length := by omega
                     have hsz_eq : watchSize wvec l = wvec[2 * l + 1].toNat := by
                       unfold watchSize
                       rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
-                    have hsz0 : watchSize wvec l = 0 := by rw [hsz_eq]; first | omega | bv_omega
+                    have hsz0 : watchSize wvec l = 0 := by rw [hsz_eq]; first | omega | bv_alg
                     rw [show BitVec.ofNat 64 l + 1 = BitVec.ofNat 64 (l + 1) from
                       (BitVec.ofNat_add _ _).symm]
                     refine ihL (l + 1, fl, wvec, wstk, wu, nb, wsort) ml (by omega)
@@ -1266,7 +1222,7 @@ public theorem kissat_flush_binary_watches_range_wp (Γ : Env)
                     · subst hjl; rw [hsz0]; exact .empty
                     · exact hlt_l j (by omega)
                 · ftactic =>
-                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_omega
+                    have hl_lt : l < 2 * h.cur_vars.toNat := by first | omega | bv_alg
                     have h2l_lt : 2 * l < wvec.length := by omega
                     have h2l1_lt : 2 * l + 1 < wvec.length := by omega
                     have hlay_l := fb_modeWatchesInv_layout hwat_l
@@ -1280,7 +1236,7 @@ public theorem kissat_flush_binary_watches_range_wp (Γ : Env)
                       unfold sz watchSize
                       rw [List.getElem?_eq_getElem h2l1_lt, Option.getD_some]
                     have hbd_le : off + sz ≤ h.wlen.toNat := hbd
-                    have hsz_pos : 0 < sz := by rw [hsz_eq]; first | omega | bv_omega
+                    have hsz_pos : 0 < sz := by rw [hsz_eq]; first | omega | bv_alg
                     have hl_v : l < vs.values.length := by omega
                     have hl_lvl' : (BitVec.ofNat 64 l >>> (1 : Nat)).toNat <
                         vs.level.length := by

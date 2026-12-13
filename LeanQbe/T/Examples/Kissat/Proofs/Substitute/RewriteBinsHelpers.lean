@@ -11,6 +11,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 
 /-!
 # Pure Helpers, Spatial Carvers & Loop Invariants for `kissat_substitute_binaries`
@@ -720,18 +721,6 @@ public theorem rb_bin_unit_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     fun idx hidx => hin.tail_eq idx (by omega), hin.out_eq, hrem_p1, hin.kept, hin.kept_bin,
     hin.dbuf_ok, hustk2, hlm2⟩
 
-private theorem bv32_mask31_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
-    (x &&& 0x7FFFFFFF#32) = x := by
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_and]
-  exact (Nat.and_two_pow_sub_one_eq_mod x.toNat 31).trans (Nat.mod_eq_of_lt hx)
-
-private theorem bv32_set31_mask31 {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
-    ((x ||| 0x80000000#32) &&& 0x7FFFFFFF#32) = x := by
-  rw [BitVec.and_or_distrib_right, bv32_mask31_of_lt hx]
-  have hz : (0x80000000#32 &&& 0x7FFFFFFF#32) = 0#32 := by decide
-  rw [hz, BitVec.or_zero]
-
 public theorem rb_bin_keep_same_step {F_cur : List (List Nat)} {h_out h1 : FullHdr}
     {vs_out vs1 : ArrVals} {l off sz dn un p q : Nat} {dst rot : BitVec 32}
     (hb_out : SubstHdrBounds h_out)
@@ -751,9 +740,9 @@ public theorem rb_bin_keep_same_step {F_cur : List (List Nat)} {h_out h1 : FullH
     rw [← hwc1]; exact hin.len .watch_stk (by decide)
   have hcv_le := hb_out.dense.cur_vars_le
   have hmx := hb_out.dense.max_vars_lt; unfold dimacsBound at hmx
-  have hrot_mask : (rot &&& 0x7FFFFFFF#32) = rot := bv32_mask31_of_lt (by omega)
+  have hrot_mask : (rot &&& 0x7FFFFFFF#32) = rot := Common.bv32_and_7fffffff_of_lt (by omega)
   have hdst_lit : (dst &&& 0x7FFFFFFF#32) = rot := by
-    rw [hdst_def, hrot_mask]; exact bv32_set31_mask31 (by omega)
+    rw [hdst_def, hrot_mask]; exact Common.bv32_or_highbit_and_7fffffff (by omega)
   have hdst_fl : (dst &&& 0x80000000#32) ≠ 0#32 := by
     rw [hdst_def]; intro h; have := congrArg (·.getLsbD 31) h; simp at this
   have hdst_ne : dst ≠ 0xFFFFFFFF#32 := by
@@ -814,9 +803,9 @@ public theorem rb_bin_keep_buf_step {F_cur : List (List Nat)} {h_out h1 : FullHd
     rw [← hsc1]; exact hin.len .scratch_buf (by decide)
   have hmx := hb_out.dense.max_vars_lt; have hcv_le := hb_out.dense.cur_vars_le
   unfold dimacsBound at hmx
-  have hrot_mask : (rot &&& 0x7FFFFFFF#32) = rot := bv32_mask31_of_lt (by omega)
+  have hrot_mask : (rot &&& 0x7FFFFFFF#32) = rot := Common.bv32_and_7fffffff_of_lt (by omega)
   have hdst_lit : (dst &&& 0x7FFFFFFF#32) = rot := by
-    rw [hdst_def, hrot_mask]; exact bv32_set31_mask31 (by omega)
+    rw [hdst_def, hrot_mask]; exact Common.bv32_or_highbit_and_7fffffff (by omega)
   have hdst_fl : (dst &&& 0x80000000#32) ≠ 0#32 := by
     rw [hdst_def]; intro h; have := congrArg (·.getLsbD 31) h; simp at this
   have hdst_ne : dst ≠ 0xFFFFFFFF#32 := by

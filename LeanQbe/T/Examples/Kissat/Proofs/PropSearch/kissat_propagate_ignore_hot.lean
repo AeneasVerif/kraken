@@ -815,7 +815,7 @@ private theorem wp_ne32 {a b : Arg Val i32} {kS kR : Tup Val [Ty.bool] → Expr 
   CmpOp.ne i32 Ty.bool (by decide)) (a, b, ()) kR) m := hk h
 end
 private theorem prop_sep4_extract {P0 A Rest R : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (A ⋆ Rest)
-  ⋆ R) m) : (A ⋆ (P0 ⋆ Rest ⋆ R)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ R) m) : (A ⋆ (P0 ⋆ Rest ⋆ R)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem wvec_load_of_arrSet {hMem h : FullHdr} {hp wvecPtr : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64} {lit : BitVec 32} (hwv_ptr : wvecPtr = h.watch_vec) (hl :
     ArrLensOk h propSearchArrs vs) (hmv_lt : h.max_vars.toNat < 2 * dimacsBound) (hcv_le :
@@ -1247,21 +1247,21 @@ private def TailMem (hp wstkP wvecP delP : BitVec 64) (wcap mv : Nat) (del : Lis
   (hM.At hp) ⋆ array (t := i32) wstkP wstk ⋆ array (t := i32) wvecP wvec ⋆ array (t := i32) delP del
   ⋆ R') m
 private theorem tail_sep5_to_1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3 ⋆ P4) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_from_1 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P1 ⋆ (P0 ⋆ P2
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_to_2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P2 ⋆ (P0 ⋆ P1 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3 ⋆ P4) m) : (P2 ⋆ (P0 ⋆ P1 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_from_2 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P2 ⋆ (P0 ⋆ P1
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_to_3 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P3 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P4)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3 ⋆ P4) m) : (P3 ⋆ (P0 ⋆ P1 ⋆ P2 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_to_0 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P1 ⋆ P2 ⋆
-  P3 ⋆ P4) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3 ⋆ P4) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep5_from_0 {P0 P1 P2 P3 P4 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (P1 ⋆ P2
-  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ P3 ⋆ P4)) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tail_sep_carve3 {P0 A B C Rest R : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ ((A ⋆ (B
-  ⋆ C)) ⋆ Rest) ⋆ R) m) : (P0 ⋆ A ⋆ B ⋆ C ⋆ (Rest ⋆ R)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ C)) ⋆ Rest) ⋆ R) m) : (P0 ⋆ A ⋆ B ⋆ C ⋆ (Rest ⋆ R)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem tailMem_store_wstk {idx : BitVec 64} {v : BitVec 32} (ht : TailMem hp wstkP wvecP
     delP wcap mv del m) (hidx : idx.toNat < wcap) : TailMem hp wstkP wvecP delP wcap mv del
     (storeMem m i32 (wstkP + idx * 4#64) v) := by
@@ -1818,17 +1818,17 @@ private theorem outer_step_cont_inv {te1 ua1 uf1 tk1 wp' : BitVec 64} {hMem' h' 
     by dsimp only [PropOuterState.measure, st']; rw [hf1]
        exact Nat.sub_lt (bv64_toNat_pos_of_ne_zero hfuel_nz) (by decide)⟩
 private theorem prop_sep_m6_to_wm {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2) ⋆
-  P3) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3) m) : (P1 ⋆ (P0 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_wm_to_hdr {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : (P1 ⋆ (P0 ⋆ P2 ⋆
-  P3)) m) : (P0 ⋆ (P2 ⋆ (P1 ⋆ P3))) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  P3)) m) : (P0 ⋆ (P2 ⋆ (P1 ⋆ P3))) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_m6_to_hdr {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2)
-  ⋆ P3) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ P3) m) : (P0 ⋆ (P1 ⋆ P2 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_m6_to_inv {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : ((P0 ⋆ P1 ⋆ P2)
-  ⋆ P3) m) : (P0 ⋆ P2 ⋆ (P1 ⋆ P3)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  ⋆ P3) m) : (P0 ⋆ P2 ⋆ (P1 ⋆ P3)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_inv_to_hdr {P0 P2 P13 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ P2 ⋆ P13)
-  m) : (P0 ⋆ (P2 ⋆ P13)) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  m) : (P0 ⋆ (P2 ⋆ P13)) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_hdr_to_exit {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (P2 ⋆
-  (P1 ⋆ P3))) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := Eq.mp (congrFun (by ac_rfl) m) hm
+  (P1 ⋆ P3))) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_carve3 {P0 A B C Rest ExtR : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ ((A ⋆
   (B ⋆ (C ⋆ emp))) ⋆ Rest) ⋆ ExtR) m) : (A ⋆ B ⋆ C ⋆ (P0 ⋆ Rest ⋆ ExtR)) m := Eq.mp (congrFun
   (by simp only [sep_emp]; ac_rfl) m) hm

@@ -14,6 +14,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Parse
 public import LeanQbe.T.Logic.CanonicalEnv
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Invariant & Read-Loop Helpers for `kissat_parse_clause` (`Proofs.Parse.IngestHelpers`)
@@ -27,6 +28,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std Std.Sat
 open LeanQbe.T
@@ -734,16 +737,6 @@ private theorem nodup_lt_length_le : ∀ {n : Nat} {xs : List Nat},
         omega
       exact Nat.le_trans (ih hnd hsub') (Nat.le_succ k)
 
-private theorem list_take_succ_set_eq {α : Type} {xs : List α} {n : Nat} {v : α}
-    (hn : n < xs.length) :
-    (xs.set n v).take (n + 1) = xs.take n ++ [v] := by
-  induction xs generalizing n with
-  | nil => simp at hn
-  | cons x xs ih =>
-    cases n with
-    | zero => simp
-    | succ k => simp [List.take_succ_cons, ih (by simp at hn; omega)]
-
 public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {acc : List Nat} {cnt : BitVec 32} {taut : Bool}
     {l : Nat} {ilit ivar : BitVec 32}
@@ -877,7 +870,7 @@ public theorem ingest_cs_mark_new {accCnf : CNF Nat} {F_cur : List (List Nat)}
         rw [hcnt1]
         change (((vs.tmp_lits.set cnt.toNat ilit).take (cnt.toNat + 1)).map
           fun x => x.toNat / 2).Nodup
-        rw [list_take_succ_set_eq (by omega), List.map_append, List.map_singleton]
+        rw [Lib.KissatBvKit.list_take_succ_set_eq (by omega), List.map_append, List.map_singleton]
         rw [List.nodup_append]
         refine ⟨hcs.htmp_nd, List.nodup_cons.mpr ⟨List.not_mem_nil, List.nodup_nil⟩, ?_⟩
         intro a ha b hb heq

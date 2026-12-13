@@ -91,7 +91,7 @@ private theorem k1_prop_reloc_unlink {Γ : Env} {Q : Post [i32]} {X : XPost}
           ftactic =>
             rename_i m' _ hp _ hm'
             rw [hp] at hm'
-            simp only [hne, ↓reduceIte]; exact sep_cast hm' (by ac_rfl)
+            simp only [hne, ↓reduceIte]; fperm hm'
 
 private theorem k1_prop_reloc_unlink_tail {Γ : Env} {Q : Post [i32]} {X : XPost}
     {E : KittenSub} {kPtr : BitVec 64} {prev nl nxt : BitVec 32}
@@ -270,7 +270,7 @@ private theorem k1_prop_reloc_wsteps {Γ : Env} {Q : Post [i32]} {X : XPost}
               rw [hp3, hp3b] at hm3
               simp only [hteq, ↓reduceIte]
               dsimp only [wl1]
-              exact sep_cast hm3 (by ac_rfl)
+              fperm hm3
           · ftactic =>
               have htne : tl ≠ 0xFFFFFFFF#32 := by assumption
               have htl_wl1 : (tl <<< (1 : Nat)).toNat < wl1.length := by
@@ -286,7 +286,7 @@ private theorem k1_prop_reloc_wsteps {Γ : Env} {Q : Post [i32]} {X : XPost}
                       rw [hp3] at hm3
                       simp only [htne, ↓reduceIte]
                       dsimp only [wl1, tl]
-                      exact sep_cast hm3 (by ac_rfl)
+                      fperm hm3
 
 c0_subexpr! k1PropNonbinLoadSub from kitten_propagate_body at
   [to_jnz, jnzF, to_group, body 0, to_jnz, jnzF, to_group, body 0, to_jnz, jnzT,

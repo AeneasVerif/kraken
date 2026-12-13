@@ -14,6 +14,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_on_the_fly_subsume`
@@ -24,6 +25,8 @@ set_option autoImplicit false
 set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Deduce
+
+open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
 open Std.Sat Std.ExtHashMap
 open LeanQbe.T
@@ -89,15 +92,6 @@ private theorem clearRed_preserves_cutCore {F0 : CNF Nat} {F_cur : List (List Na
     hbits.2.1 (Or.inl hbits.1) hoom
   exact ⟨hres.1, hres.2.1, fun r hr =>
     ⟨(hres.2.2 r hr).1, (hres.2.2 r hr).2.1, (hres.2.2 r hr).2.2.2 hbits.1⟩⟩
-
-private theorem list_idx_congr {α : Type _} {xs : List α} {i j : Nat}
-    (hi : i < xs.length) (hj : j < xs.length) (h : i = j) :
-    xs[i]'hi = xs[j]'hj := by
-  subst h; rfl
-
-private theorem list_set_congr {α : Type _} {xs : List α} {i j : Nat} {a b : α}
-    (hij : i = j) (hab : a = b) : xs.set i a = xs.set j b := by
-  subst hij; subst hab; rfl
 
 private theorem otfsSubsumeOk_upd {h : FullHdr} {vs : ArrVals} {ag nr ni : BitVec 64}
     {ar' : List (BitVec 32)} (hok : OtfsSubsumeOk h vs) (har : ar'.length = h.arena_cap.toNat) :
@@ -184,13 +178,13 @@ public theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                   rw [List.length_set, har_len]; omega) =
                 vs.arena[old_cref.toNat + 2]'(by omega) := by
               rw [List.getElem_set_ne hpk_ne (by rw [List.length_set, har_len]; omega)]
-              exact list_idx_congr (by rw [har_len]; omega) (by omega) hcr2_mul4
+              exact Lib.KissatBvKit.list_idx_congr (by rw [har_len]; omega) (by omega) hcr2_mul4
             have har_pk : vs.arena.set ((old_cref * 4#64).toNat / 4)
                 (vs.arena[(old_cref * 4#64).toNat / 4]'(by rw [har_len]; omega) ||| 524288#32) =
                 ar1 := by
               dsimp only [ar1, dhdr, phGarb]
-              exact list_set_congr hcr_mul4 (congrArg (· ||| 524288#32)
-                (list_idx_congr (by rw [har_len]; omega) (by omega) hcr_mul4))
+              exact Lib.KissatBvKit.list_set_congr_eq hcr_mul4 (congrArg (· ||| 524288#32)
+                (Lib.KissatBvKit.list_idx_congr (by rw [har_len]; omega) (by omega) hcr_mul4))
             rw [hval_ag, har_pk] at hmem_ag
           fjoin0 (fun mj => Q () mj)
           · fsteps_nogrp
@@ -268,7 +262,8 @@ public theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                               rw [otfsSubsume_arrSet_eq]
                               have hdhdr_c : vs.arena[(old_cref * 4#64).toNat / 4]'
                                   (by rw [hcr_mul4]; omega) = dhdr :=
-                                list_idx_congr (by rw [hcr_mul4]; omega) (by omega) hcr_mul4
+                                Lib.KissatBvKit.list_idx_congr (by rw [hcr_mul4]; omega) (by omega)
+                                  hcr_mul4
                               rw [hdhdr_c] at hmem_gl
                               dsimp only [ar2, hdr2, chdr, dg, phGlueMask]
                               framecalc
@@ -335,7 +330,8 @@ public theorem kissat_on_the_fly_subsume_wp (Γ : Env) :
                         have hchdr_c :
                             ar1[(new_confl.setWidth 64 * 4#64).toNat / 4]'
                               (by rw [hnc_mul4]; exact hnc_bd) = chdr :=
-                          list_idx_congr (by rw [hnc_mul4]; exact hnc_bd) hnc_bd hnc_mul4
+                          Lib.KissatBvKit.list_idx_congr (by rw [hnc_mul4]; exact hnc_bd) hnc_bd
+                            hnc_mul4
                         have hstep_red (ni2 nr2 : BitVec 64) (ml : Mem 64)
                             (hml : (Eq ((otfsSubsumeHdr h ag1 nr2 ni2).At hp) ⋆
                               array (t := i32) h.arena ar2 ⋆ R) ml) : Q () ml := by

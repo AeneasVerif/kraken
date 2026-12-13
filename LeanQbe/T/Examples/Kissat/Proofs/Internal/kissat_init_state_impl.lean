@@ -31,6 +31,8 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Internal
 
+open LeanQbe.T.Examples.Kissat.Proofs
+
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
@@ -222,22 +224,17 @@ private theorem dimacs_region_to_fullHdr {hdr_addr : BitVec 64} {d' : KissatDima
 
 /-! ## 3. Post-Header Arithmetic & `InitStateHdrOk` Builder -/
 
-private theorem bv64_ofNat_u64 {x : Nat} (hx : x < 2 ^ 64) :
-    (BitVec.ofNat 64 x).toNat = x := by
-  rw [BitVec.toNat_ofNat]
-  exact Nat.mod_eq_of_lt hx
-
 private theorem bv64_ofNat_dim2 {x : Nat} (hx : x < 2 * dimacsBound) :
     (BitVec.ofNat 64 x).toNat = x :=
-  bv64_ofNat_u64 (Nat.lt_trans hx (by unfold dimacsBound; decide))
+  Common.bv64_ofNat_toNat (Nat.lt_trans hx (by unfold dimacsBound; decide))
 
 private theorem bv64_ofNat_dim {x : Nat} (hx : x < dimacsBound) :
     (BitVec.ofNat 64 x).toNat = x :=
-  bv64_ofNat_u64 (Nat.lt_trans hx (by unfold dimacsBound; decide))
+  Common.bv64_ofNat_toNat (Nat.lt_trans hx (by unfold dimacsBound; decide))
 
 private theorem bv64_sub_ofNat_toNat {a : BitVec 64} {b : Nat} (hb : b ≤ a.toNat) :
     (a - BitVec.ofNat 64 b).toNat = a.toNat - b := by
-  have hbv : (BitVec.ofNat 64 b).toNat = b := bv64_ofNat_u64 (Nat.lt_of_le_of_lt hb a.isLt)
+  have hbv : (BitVec.ofNat 64 b).toNat = b := Common.bv64_ofNat_toNat (Nat.lt_of_le_of_lt hb a.isLt)
   rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr (by rw [hbv]; exact hb)), hbv]
 
 private theorem adyn_bv_toNat {avail dn : BitVec 64} {fx : Nat}
@@ -824,7 +821,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
       have hf0_lt : fullFixedBytes mv < 2 ^ 64 :=
         Nat.lt_trans (fullFixedBytes_lt hmv_lt2) (by decide)
       have hf0_bv : (BitVec.ofNat 64 (fullFixedBytes mv)).toNat = fullFixedBytes mv :=
-        bv64_ofNat_u64 hf0_lt
+        Common.bv64_ofNat_toNat hf0_lt
       have hmv_mod : mv % 2 ^ 64 = mv :=
         Nat.mod_eq_of_lt (Nat.lt_trans hmv_lt (by unfold dimacsBound; decide))
       have hnc_mod : nc % 2 ^ 64 = nc :=

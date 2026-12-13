@@ -14,6 +14,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_move_redundant_buffered`
@@ -43,9 +45,6 @@ private def MbufHdr (h : FullHdr) (hp : BitVec 64) : Mem 64 → Prop := Eq (h.At
 private theorem mbufHdr_eq (h : FullHdr) (hp : BitVec 64) : MbufHdr h hp = Eq (h.At hp) := rfl
 
 private theorem mbuf_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem mbuf_ofNat32 {n : Nat} (h : n < 2 ^ 32) : (BitVec.ofNat 32 n).toNat = n := by
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
 
 private theorem mbuf_idx_lshr1_mod_lt {x lit : BitVec 32} {cv : Nat}
@@ -80,7 +79,7 @@ private theorem mbuf_add3_zext32_m4 {a j : Nat} (hj : j < 2 ^ 32) (h : a + 3 + j
       a + 3 + j := by
   have hz : BitVec.setWidth 64 (BitVec.ofNat 32 j) = BitVec.ofNat 64 j := by
     apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat, mbuf_ofNat32 hj, mbuf_ofNat64 (Nat.lt_trans hj (by decide))]
+    rw [bv32_zext64_toNat, Common.bv32_ofNat_toNat hj, mbuf_ofNat64 (Nat.lt_trans hj (by decide))]
   rw [hz, ← BitVec.ofNat_add (n := 64) a 3, ← BitVec.ofNat_add (n := 64) (a + 3) j, mbuf_m4 h]
 
 private theorem mbuf_add_sz3_64 {a : Nat} (sz : BitVec 32) :
@@ -312,7 +311,7 @@ private theorem end_buf_red_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
       · intro Jsc j mS ⟨hmS, hj_le, hno_k⟩ hSc
         subst mS
         have hj32 : (BitVec.ofNat 32 j).toNat = j :=
-          mbuf_ofNat32 (Nat.lt_of_le_of_lt hj_le sz.isLt)
+          Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hj_le sz.isLt)
         sym =>
           fsteps_nogrp
           · ftactic =>
@@ -763,7 +762,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
   · intro Jsc j2 mS ⟨hmS, hj_le2, hno_k⟩ hSc
     subst mS
     have hj32 : (BitVec.ofNat 32 j2).toNat = j2 :=
-      mbuf_ofNat32 (Nat.lt_of_le_of_lt hj_le2 sz.isLt)
+      Common.bv32_ofNat_toNat (Nat.lt_of_le_of_lt hj_le2 sz.isLt)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -1284,7 +1283,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
           · ftactic =>
               have hr_lt : r < dst.toNat := by
                 have := mbuf_ofNat64 (n := r) (by pruned_omega)
-                first | omega | bv_omega
+                first | omega | bv_alg
               obtain ⟨rwRem, hclean_r, hsz3_r, hfit_r, hrw_step, hmv_rem'⟩ :=
                 moveRangeChain_uncons hmv_rem hr_lt
               have hr_lt_ar : r < arCurr.length := by rw [har_len]; omega
@@ -1375,7 +1374,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
           · ftactic =>
               have hr_eq : r = dst.toNat := by
                 have := mbuf_ofNat64 (n := r) (by pruned_omega)
-                first | omega | bv_omega
+                first | omega | bv_alg
               subst hr_eq
               have hrw_rem : redWords - blen = 0 := moveRangeChain_empty_rw hmv_rem
               have hmid_64 : (BitVec.ofNat 64 mid).toNat = mid :=

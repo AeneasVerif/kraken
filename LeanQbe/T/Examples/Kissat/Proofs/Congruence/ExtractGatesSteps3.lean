@@ -22,6 +22,7 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # Pass-3 XOR/ITE Step Proofs for `kissat_congruence_extract_gates`
@@ -172,8 +173,8 @@ private theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
     sym =>
       fsteps_nogrp
       · ftactic =>
-          have hkk_lt : kk.toNat < sz_bv.toNat := by bv_omega
-          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_omega
+          have hkk_lt : kk.toNat < sz_bv.toNat := by bv_alg
+          have hkk1_n : (kk + 1#32).toNat = kk.toNat + 1 := by bv_alg
           have hp3k_n : (p + 3#64 + kk.setWidth 64).toNat = p.toNat + 3 + kk.toNat :=
             eg_bv64_add_zext32 (k := 3) (by omega)
           have hp3k_arr : (p + 3#64 + kk.setWidth 64).toNat < vs.arena.length := by omega
@@ -238,11 +239,11 @@ private theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
                   · ftactic =>
                       exact ⟨ws2, hws2_l, (fun _ h => absurd h (by decide)), hmk_arr⟩
                   · ftactic =>
-                      have hu_lt5 : usz.toNat < 5 := by bv_omega
+                      have hu_lt5 : usz.toNat < 5 := by bv_alg
                       have hu_lt_cv : usz.toNat < h.cur_vars.toNat := by
                         have hnot : ¬ h.cur_vars.toNat ≤ usz.toNat % 2 ^ 64 := by assumption
                         rw [Nat.mod_eq_of_lt (by omega)] at hnot; omega
-                      have hu1_n : (usz + 1#32).toNat = usz.toNat + 1 := by bv_omega
+                      have hu1_n : (usz + 1#32).toNat = usz.toNat + 1 := by bv_alg
                       have hu_ws2 : usz.toNat < ws2.length := by omega
                       have hu_ws2_64 : (usz.setWidth 64).toNat < vsb.work_stk2.length := by
                         change (usz.setWidth 64).toNat < ws2.length
@@ -310,7 +311,7 @@ private theorem eg_pass3_collect_wp {Γ : Env} {F0 : CNF Nat} {F_cur : List (Lis
                                hcov_k⟩⟩,
                         hmk_arr⟩
       · ftactic =>
-          have hkk_e : kk.toNat = sz_bv.toNat := by bv_omega
+          have hkk_e : kk.toNat = sz_bv.toNat := by bv_alg
           obtain ⟨hdiff_u, hent_u⟩ := eg_clause_collect_done inv hp_ref hng hsz_eq hbd_sz
             (by omega) hid_len hid_nd (hkk_e ▸ hid_lt) hws2_map (hkk_e ▸ hcov_k)
           exact ⟨ws2, hws2_l, fun _ _ => ⟨hneg_u, hu_max, hu_cv, hlt_u, hdiff_u, hent_u⟩, by
@@ -452,8 +453,8 @@ private theorem eg_pass3_narrow_wp {Γ : Env}
       · ftactic => exact hjx4_same
       · ftactic =>
           have hsat_f : sat = false := by assumption
-          have hu4 : 4 ≤ usz.toNat := by bv_omega
-          have hu5 : usz.toNat ≤ 5 := by bv_omega
+          have hu4 : 4 ≤ usz.toNat := by bv_alg
+          have hu5 : usz.toNat ≤ 5 := by bv_alg
           obtain ⟨hneg, _, hucv, hlt_u, _, hent_u⟩ := hdone hsat_f hu5
           dsimp only
           refine eg_call_extractXorK hExtractXorK (maxA := congAndArityMax)
@@ -482,8 +483,8 @@ private theorem eg_pass3_narrow_wp {Γ : Env}
       · ftactic => exact rfl
       · ftactic =>
           have hsat_f : sat = false := by assumption
-          have hu3_eq : usz.toNat = 3 := by bv_omega
-          have hgl12 : gl3.toNat + 12 ≤ g_cap.toNat := by bv_omega
+          have hu3_eq : usz.toNat = 3 := by bv_alg
+          have hgl12 : gl3.toNat + 12 ≤ g_cap.toNat := by bv_alg
           obtain ⟨_, _, hucv, hlt_u, hdiff_u, hent_u⟩ := hdone hsat_f (by omega)
           have hcv3 : 3 ≤ h.cur_vars.toNat := by omega
           have h0_lt : 0 < vs.work_stk2.length := by rw [hws2l]; omega
@@ -670,7 +671,7 @@ public theorem eg_pass3_wp {Γ : Env}
           have h4_p3 : (p3 * 4#64).toNat / 4 = p3.toNat := idx_mul4_div4 (by omega)
           have hp3_4_arr : (p3 * 4#64).toNat / 4 < vp.arena.length := by
             rw [h4_p3]; exact hp3_arr
-          have hp32_n : (p3 + 2#64).toNat = p3.toNat + 2 := by bv_omega
+          have hp32_n : (p3 + 2#64).toNat = p3.toNat + 2 := by bv_alg
           have hp32_arr : (p3 + 2#64).toNat < vp.arena.length := by omega
           have h4_p2 : ((p3 + 2#64) * 4#64).toNat / 4 = (p3 + 2#64).toNat :=
             idx_mul4_div4 (by omega)

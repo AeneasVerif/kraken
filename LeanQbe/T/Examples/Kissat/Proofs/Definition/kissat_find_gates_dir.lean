@@ -18,6 +18,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPreludeSyntax
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # FrameCalc WP Proof of `kissat_find_gates_dir` (`Proofs.Definition.kissat_find_gates_dir`)
@@ -538,7 +539,7 @@ public theorem kissat_find_gates_dir_wp (Γ : Env)
           · ftactic =>
               have hk_lt : k.toNat < 130 := by assumption
               have hk1 : (k + 1#32).toNat = k.toNat + 1 := fc_add1_toNat hk_lt (by decide)
-              have h4002 : (4002#32 + k).toNat = 4002 + k.toNat := by bv_omega
+              have h4002 : (4002#32 + k).toNat = 4002 + k.toNat := by bv_alg
               have hidx : ((BitVec.setWidth 64 (4002#32 + k)) * 4#64).toNat / 4 =
                   4002 + k.toNat := by
                 rw [fc_mul4_div4 _ (by rw [fc_zext32_toNat, h4002]; omega),
