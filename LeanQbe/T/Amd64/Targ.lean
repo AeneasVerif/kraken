@@ -585,6 +585,8 @@ theorem x64SupportsOp_checks :
     x64LegalTarget.isLegalOp (.fsub v4f64) false = true ∧
     x64LegalTarget.isLegalOp (.fmul v4f64) false = true ∧
     x64LegalTarget.isLegalOp (.ffma v4f64) false = true ∧
+    x64LegalTarget.isLegalOp (.vfcvt v4f32 v4f64) false = true ∧
+    x64Target.toIsa.supportsOp (.vfcvt v4f32 v4f64) (.var (), ()) = true ∧
     x64LegalTarget.isLegalOp (.fabs v4f64) false = true ∧
     x64LegalTarget.isLegalOp (.fneg v4f64) false = true ∧
     x64LegalTarget.isLegalOp (.and v4f64) false = true ∧

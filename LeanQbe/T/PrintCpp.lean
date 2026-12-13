@@ -132,6 +132,18 @@ def ppCppPcmpMaskAux (op : CmpOp) : Ty → String → String → String → Stri
     let s2 := ppCppPcmpMaskAux op y s!"{dst}.second" s!"{a}.second" s!"{b}.second"
     s!"{s1} {s2}"
 
+def ppCppVfcvtAux : Ty → Ty → String → String → String
+  | .float f, .float g, dst, a =>
+    s!"{dst} = ::tqbe::op_fcvt<::tqbe::Fmt::{ppFmt f}, ::tqbe::Fmt::{ppFmt g}>({a});"
+  | .pair s1 s2, .pair d1 d2, dst, a =>
+    let r1 := ppCppVfcvtAux s1 d1 s!"{dst}.first" s!"{a}.first"
+    let r2 := ppCppVfcvtAux s2 d2 s!"{dst}.second" s!"{a}.second"
+    s!"{r1} {r2}"
+  | _, d, dst, a => s!"(void)({a}); {dst} = {ppTy d}" ++ "{};"
+
+def ppCppVfcvt (s d : Ty) (dst a : String) : String :=
+  wrapCppDo s!"auto _vfa = {a}; {ppCppVfcvtAux s d dst "_vfa"}"
+
 /-- Emit C++20 `pcmpMask` assignment inside a scoped `do { ... } while (0);` block. -/
 def ppCppPcmpMask (op : CmpOp) (t : Ty) (dst a b : String) : String :=
   wrapCppDo
@@ -214,6 +226,7 @@ def cppOpCfg : PrintCKit.OpCfg Id where
     s!"  {v} = ::tqbe::op_{if s then "s" else "u"}itofp<{n}, ::tqbe::Fmt::{ppFmt f}>({a});\n"
   fcvt := fun src dst v a =>
     s!"  {v} = ::tqbe::op_fcvt<::tqbe::Fmt::{ppFmt src}, ::tqbe::Fmt::{ppFmt dst}>({a});\n"
+  vfcvt := ppCppVfcvt
 
 /-- Totally render any `OpCode sig rs` statement binding `outs` from `args`. -/
 def ppOpCode : {sig rs : List Ty} → OpCode sig rs → Tup SV rs → Tup (Arg SV) sig → String :=

@@ -69,6 +69,7 @@ mutual
     | .int _ bits =>
       let b := (bits + 7) / 8
       pure (b, b)
+    | .f32 => pure (4, 4)
     | .f64 => pure (8, 8)
     | .v4f64 => pure (32, 32)
     | .v8f64 => pure (64, 64)
@@ -388,7 +389,7 @@ partial def inferExprType (env : LayoutEnv) (lookupVar : String → Except Strin
     | "c0_f64_to_bits" | "c0_f64_to_u64_sat" => pure .u64
     | "c0_bits_to_f64" | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
     | "c0_f64_min" | "c0_f64_max" | "c0_v4f64_hsum" | "c0_v8f64_hsum" => pure .f64
-    | "c0_v4f64_zero" | "c0_v4f64_splat" | "c0_v4f64_loadu"
+    | "c0_v4f64_zero" | "c0_v4f64_splat" | "c0_v4f64_loadu" | "c0_v4f64_loadu_f32"
     | "c0_v4f64_add" | "c0_v4f64_sub" | "c0_v4f64_mul"
     | "c0_v4f64_fma" | "c0_v4f64_abs" => pure .v4f64
     | "c0_v8f64_zero" | "c0_v8f64_splat" | "c0_v8f64_loadu"

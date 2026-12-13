@@ -38,7 +38,7 @@ inductive VarOpKind where
   | fadd (t : Ty) | fsub (t : Ty) | fmul (t : Ty) | fdiv (t : Ty)
   | ffma (t : Ty) | fsqrt (t : Ty) | fcmp (o : FCmpOp) (t : Ty)
   | fptoui (f : Fmt) (n : Nat) | fptosi (f : Fmt) (n : Nat)
-  | uitofp (n : Nat) (f : Fmt) | sitofp (n : Nat) (f : Fmt) | fcvt (f g : Fmt)
+  | uitofp (n : Nat) (f : Fmt) | sitofp (n : Nat) (f : Fmt) | fcvt (f g : Fmt) | vfcvt (s d : Ty)
   deriving DecidableEq, Repr, Inhabited
 
 @[inline] instance instDecidableEqSizedBitVec : DecidableEq ((n : Nat) × BitVec n)
@@ -123,6 +123,7 @@ def OpCode.leakEvents (prof : DoitProfile) :
   | _, _, .uitofp n f, (a, ()) => [.varOp (.uitofp n f) [⟨n, a⟩]]
   | _, _, .sitofp n f, (a, ()) => [.varOp (.sitofp n f) [⟨n, a⟩]]
   | _, _, .fcvt f g, (a, ()) => [.varOp (.fcvt f g) [⟨f.width, a⟩]]
+  | _, _, .vfcvt s d, (a, ()) => [.varOp (.vfcvt s d) [⟨s.size, toBits s a⟩]]
   | _, _, _, _ => []
 
 /-- Static zero-leakage predicate: `true` iff `code.leakEvents prof args = []` for all `args`. -/
@@ -133,7 +134,8 @@ def OpCode.isZeroLeak (prof : DoitProfile) {sig rs : List Ty} (code : OpCode sig
   | .udiv0 _ | .sdiv0 _ | .urem0 _ | .srem0 _
   | .popcnt _
   | .fadd _ | .fsub _ | .fmul _ | .fdiv _ | .ffma _ | .fsqrt _
-  | .fcmp _ _ _ _ | .fptoui _ _ | .fptosi _ _ | .uitofp _ _ | .sitofp _ _ | .fcvt _ _ => false
+  | .fcmp _ _ _ _ | .fptoui _ _ | .fptosi _ _ | .uitofp _ _ | .sitofp _ _
+  | .fcvt _ _ | .vfcvt _ _ => false
   | .clz _ | .cls _ | .ctz _ => prof == .arm64Dit
   | _ => true
 
@@ -204,7 +206,7 @@ theorem OpCode.leakEvents_eq_nil_of_isZeroLeak {prof : DoitProfile} {sig rs : Li
   | udiv0 _ | sdiv0 _ | urem0 _ | srem0 _
   | popcnt _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _
-  | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
     cases hz
   | clz _ | cls _ | ctz _ =>
     rcases args with ⟨_, ⟨⟩⟩
@@ -218,7 +220,7 @@ theorem OpCode.isZeroLeak_iff (prof : DoitProfile) {sig rs : List Ty} (code : Op
     code.isZeroLeak prof = true ↔ ∀ args : Tup Val sig, code.leakEvents prof args = [] := by
   refine ⟨fun hz => OpCode.leakEvents_eq_nil_of_isZeroLeak hz, fun hall => ?_⟩
   cases code with
-  | declassify t | fsqrt t =>
+  | declassify t | fsqrt t | vfcvt t _ =>
     nomatch hall (zeroVal t, ())
   | prefetch _ =>
     nomatch hall (0#64, ())
@@ -252,7 +254,7 @@ theorem OpCode.leakEvents_no_call_ret (prof : DoitProfile) {sig rs : List Ty}
   intro e he
   cases code with
   | declassify _ | prefetch _ | popcnt _ | fsqrt _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
     rcases args with ⟨_, ⟨⟩⟩
     cases List.mem_singleton.mp he
     exact ⟨(fun _ h => nomatch h), fun h => nomatch h⟩
@@ -283,7 +285,7 @@ theorem OpCode.leakEvents_no_callInd (prof : DoitProfile) {sig rs : List Ty}
   intro e he p
   cases code with
   | declassify _ | prefetch _ | popcnt _ | fsqrt _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
     rcases args with ⟨_, ⟨⟩⟩
     cases List.mem_singleton.mp he; exact fun h => nomatch h
   | clz _ | cls _ | ctz _ =>

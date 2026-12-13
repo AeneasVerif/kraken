@@ -2041,6 +2041,7 @@ public theorem x64Vop_spec {h : Host} {k : Nat} {sig rs : List Ty} {code : OpCod
     | h | s | q => absurd_none hc
   | mkpair _ _ => exact x64Vop_mkpair_spec hc _hpaG hpaV hdV hhold hwp
   | unpair _ _ => exact x64Vop_unpair_spec hc hpaV hdG hdV hhold hwp
+  | vfcvt _ _ => exact x64EmitVfcvt_spec hc hhold hwp
   | _ => absurd_none hc
 
 end OpSpecs
@@ -2058,6 +2059,11 @@ public theorem x64Vop_noLab {sig rs : List Ty} {code : OpCode sig rs}
 public theorem x64EmitFmaMem_noLab {t : Ty} {vd : RegMm} {pa : PArg Reg64 RegMm CondCode t}
     {addrB : AddrArg Reg64} {pc : PArg Reg64 RegMm CondCode t} {c : List Directive}
     {clob : FlagMask} (h : x64EmitFmaMem t vd pa addrB pc = some (c, clob)) (l : Sym) :
+    Kraken.Directive.label l ∉ c := by nolab_auto
+
+public theorem x64EmitVfcvtMem_noLab {s d : Ty} {vd : RegMm}
+    {addr : AddrArg Reg64} {c : List Directive}
+    {clob : FlagMask} (h : x64EmitVfcvtMem s d vd addr = some (c, clob)) (l : Sym) :
     Kraken.Directive.label l ∉ c := by nolab_auto
 
 end NoLab
@@ -2080,6 +2086,9 @@ public theorem x64VecSpec :
   vffmaMem_spec :=
     fun {_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _} hfn hc haR _ hvd hpaV hha hload hhc hwp => by
     cases hfn; exact x64EmitFmaMem_spec hc haR hvd hpaV hha hload hhc hwp
+  vfcvtMem_spec :=
+    fun {_ _ _ _ _ _ _ _ _ _ _ _ _} hfn hc haR _ hload hwp => by
+    cases hfn; exact x64EmitVfcvtMem_spec hc haR hload hwp
 
 /-! ## 5. Kernel `rfl` `ParserChecks` (`Kraken.X64.Parser`) -/
 

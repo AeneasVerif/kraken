@@ -1549,7 +1549,7 @@ def loadSextNext {rs : List Ty} (I : Isa) (h : I.Hints) (nv ip : Nat) (st : SymS
               (jumpAvoids h nv ee && sextAt (ip + 4) (nv + 2) tt))
         | _ => false
     | _ => false)) ||
-  ((vecWidth? I t).isSome && I.vec.vffmaMem?.isSome &&
+  ((vecWidth? I t).isSome && (I.vec.vffmaMem?.isSome || I.vec.vfcvtMem?.isSome) &&
     match e with
     | .let_ (ts := ts) op k =>
       let stv := { st' with vecWidths := match vecWidth? I t with

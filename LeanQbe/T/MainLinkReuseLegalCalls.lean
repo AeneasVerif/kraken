@@ -314,6 +314,30 @@ private theorem legalCollectMsbs_callsOk (target : LegalTarget)
     · exact legalCollectMsbs_callsOk target h64 u1 _ _ fun _ =>
         legalCollectMsbs_callsOk target h64 u2 _ _ fun _ => hk _
 
+private theorem legalVfcvt_callsOk (target : LegalTarget) :
+    ∀ (s d : Ty) (xs : Tup UArg (target.legalTys s))
+      (k : Tup UArg (target.legalTys d) → UExpr rs),
+    (∀ res, (k res).callsOk allowed exits) →
+    (legalVfcvt target s d xs k).callsOk allowed exits
+  | .float _, .float _, _, _, hk => by dsimp only [legalVfcvt, Expr.callsOk]; exact hk _
+  | .pair s1 s2, .pair d1 d2, xs, k, hk => by
+    dsimp only [legalVfcvt]
+    have hrec : (splitLegalPair target s1 s2 xs fun a1 a2 =>
+        legalVfcvt target s1 d1 a1 fun r1 =>
+        legalVfcvt target s2 d2 a2 fun r2 =>
+        combineLegalPair target d1 d2 r1 r2 k).callsOk allowed exits :=
+      splitLegalPair_callsOk target s1 s2 xs _ fun _ _ =>
+        legalVfcvt_callsOk target s1 d1 _ _ fun _ =>
+          legalVfcvt_callsOk target s2 d2 _ _ fun _ =>
+            combineLegalPair_callsOk target d1 d2 _ _ _ hk
+    refine callsOk_dite (fun _ => callsOk_dite (fun _ => callsOk_ite
+      (fun _ => by dsimp only [Expr.callsOk]; exact hk _)
+      (fun _ => hrec)) (fun _ => hrec)) (fun _ => hrec)
+  | .bool, _, _, _, hk | .bits _, _, _, _, hk
+  | .float _, .bool, _, _, hk | .float _, .bits _, _, _, hk | .float _, .pair _ _, _, _, hk
+  | .pair _ _, .bool, _, _, hk | .pair _ _, .bits _, _, _, hk | .pair _ _, .float _, _, _, hk =>
+    hk _
+
 private theorem legalSplat_callsOk (target : LegalTarget) (s : Ty)
     (xs : Tup UArg (target.legalTys s)) :
     ∀ (v : Ty) (k : Tup UArg (target.legalTys v) → UExpr rs),
@@ -1352,6 +1376,9 @@ private theorem legalOp_callsOk (target : LegalTarget) {allowed : List SigEntry}
     dsimp only [legalOp]; solve_op_cps hk
   | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
     dsimp only [legalOp]; solve_op_cps hk
+  | vfcvt s d =>
+    dsimp only [legalOp, legalOpVfcvt]
+    exact legalVfcvt_callsOk target s d _ _ fun _ => hk _
   | bitcast s d _ =>
     dsimp only [legalOp]
     have hslow : ∀ la,

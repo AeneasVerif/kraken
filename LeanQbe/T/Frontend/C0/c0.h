@@ -24,6 +24,7 @@ typedef int8_t   i8;
 typedef int16_t  i16;
 typedef int32_t  i32;
 typedef int64_t  i64;
+typedef float    f32;
 typedef double   f64;
 typedef u32      ref;
 
@@ -263,6 +264,10 @@ static inline v4f64 c0_v4f64_loadu(const f64 *p) {
   return _mm256_loadu_pd(p);
 }
 
+static inline v4f64 c0_v4f64_loadu_f32(const f32 *p) {
+  return _mm256_cvtps_pd(_mm_loadu_ps(p));
+}
+
 static inline void c0_v4f64_storeu(f64 *p, v4f64 v) {
   _mm256_storeu_pd(p, v);
 }
@@ -330,6 +335,11 @@ static inline v4f64 c0_v4f64_splat(f64 x) {
 
 static inline v4f64 c0_v4f64_loadu(const f64 *p) {
   v4f64 r = { p[0], p[1], p[2], p[3] };
+  return r;
+}
+
+static inline v4f64 c0_v4f64_loadu_f32(const f32 *p) {
+  v4f64 r = { (f64)p[0], (f64)p[1], (f64)p[2], (f64)p[3] };
   return r;
 }
 

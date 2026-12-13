@@ -111,6 +111,7 @@ private theorem opCode_wp_mono {as rs : List Ty} (c : OpCode as rs) (args : Tup 
       | exact liftFloatRel2_mono _ _ _ _ _ _ (fun _ => h _) hp
       | exact liftFloatRel3_mono _ _ _ _ _ _ _ (fun _ => h _) hp
       | exact convertFloat_mono _ _ _ (fun _ => h _) hp
+      | exact convertFloatTree_mono _ _ _ (fun _ => h _) hp
 
 mutual
 theorem wp_env_agree_of_callsOk {Γ Γ' : Env} {allowed : List SigEntry} {exits : List Sym}

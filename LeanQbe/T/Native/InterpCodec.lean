@@ -117,6 +117,7 @@ public inductive OpPayloadKind where
   | .extractLane v e i => (73, .ty2Nat v e i)
   | .perm128 t imm => (74, .tyImm t imm)
   | .permd idxTy t => (75, .ty2 idxTy t)
+  | .vfcvt s d => (76, .ty2 s d)
 
 @[expose] public def tagPayloadKind : Nat → Option OpPayloadKind
   | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 10 | 11 | 12 | 13 | 14
@@ -125,7 +126,7 @@ public inductive OpPayloadKind where
   | 15 | 16 | 18 | 19 | 20 | 21 | 22 | 29 | 30 | 31
   | 32 | 33 | 34 | 35 | 36 | 37 | 38 | 39 | 66 | 67 => some .nat1
   | 26 | 27 | 28 => some .nat2
-  | 40 | 41 | 42 | 71 | 75 => some .ty2
+  | 40 | 41 | 42 | 71 | 75 | 76 => some .ty2
   | 23 | 69 => some .cmp
   | 58 => some .fcmp
   | 59 | 60 => some .fpNat
@@ -212,6 +213,7 @@ public inductive OpPayloadKind where
   | 73, .ty2Nat v e i => some ⟨[v], [e], .extractLane v e i⟩
   | 74, .tyImm t imm => some ⟨[t, t], [t], .perm128 t imm⟩
   | 75, .ty2 idxTy t => some ⟨[idxTy, t], [t], .permd idxTy t⟩
+  | 76, .ty2 s d => some ⟨[s], [d], .vfcvt s d⟩
   | _, _ => none
 
 @[expose] public def OpPayload.kind : OpPayload → OpPayloadKind
@@ -433,7 +435,7 @@ public def opCodeBytes {as rs : List Ty} (c : OpCode as rs) : List UInt8 :=
   emitOpPayload payload (w.emitRawByte tag)
 
 private theorem opTagAndPayload_bounds {as rs : List Ty} (c : OpCode as rs) :
-    (opTagAndPayload c).1 < 76 ∧
+    (opTagAndPayload c).1 < 77 ∧
     tagPayloadKind (opTagAndPayload c).1 = some (opTagAndPayload c).2.kind ∧
     buildOpFromPayload (opTagAndPayload c).1 (opTagAndPayload c).2 = some ⟨as, rs, c⟩ := by
   cases c with

@@ -546,6 +546,41 @@ private theorem legalOp_wp_fptosi (target : LegalTarget) (hv : target.valid = tr
           · rw [ite_eq_left hzw]; exact hAny hw _
           · rw [ite_eq_right hzw]; exact hAny hw
 
+private theorem legalOp_fcvt_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
+    {X : XPost} {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (fmt g : Fmt)
+    {args₁ : Tup (Arg Val) [.float fmt]} {args₂ : Tup (Arg (LVar target Val)) [.float fmt]}
+    (hargs : TRel (ArgRel G) args₁ args₂) {k : Tup (LVar target Val) [.float g] → Expr Val Cont rs}
+    {m : Mem 64} {P : Tup Val [.float g] → Prop}
+    (hw : Op.wp (Op.mk (.fcvt fmt g) args₁) P)
+    (hk : ∀ x₁ x₂, TRel (fun t v ls => valsTup ls = encodeVal target t v) x₁ x₂ → P x₁ →
+      wp Γ Q X (k x₂) m) :
+    wp Γ Q X (legalOp target (Op.mk (.fcvt fmt g) args₂) k) m := by
+  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
+  dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_fcvt] at hw; dsimp only [legalOp, legalOpFcvt]
+  have ha_val := valsTup_legalArg target hG ha
+  rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
+  have haeq : a'.val = a₁.val := (Prod.mk.inj ha_val).1
+  rw [wp_let, op1_wp_eq, OpCode.wp_fcvt, haeq]
+  exact convertFloat_mono fmt g a₁.val (fun r hr => hk _ _ (TRel.cons (by rfl) TRel.nil) hr) hw
+
+private theorem legalOp_vfcvt_wp (target : LegalTarget) {Γ : Env} {rs : List Ty} {Q : Post rs}
+    {X : XPost} {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G) (s d : Ty)
+    (hsupp : target.supportsOpCode (.vfcvt s d) = true)
+    {args₁ : Tup (Arg Val) [s]} {args₂ : Tup (Arg (LVar target Val)) [s]}
+    (hargs : TRel (ArgRel G) args₁ args₂) {k : Tup (LVar target Val) [d] → Expr Val Cont rs}
+    {m : Mem 64} {P : Tup Val [d] → Prop}
+    (hw : Op.wp (Op.mk (.vfcvt s d) args₁) P)
+    (hk : ∀ x₁ x₂, TRel (fun t v ls => valsTup ls = encodeVal target t v) x₁ x₂ → P x₁ →
+      wp Γ Q X (k x₂) m) :
+    wp Γ Q X (legalOp target (Op.mk (.vfcvt s d) args₂) k) m := by
+  rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
+  dsimp only [LegalTarget.supportsOpCode] at hsupp; rw [Bool.and_eq_true] at hsupp
+  dsimp only [Op.wp, vals] at hw; rw [OpCode.wp_vfcvt] at hw; dsimp only [legalOp, legalOpVfcvt]
+  exact legalVfcvt_wp target s d hsupp.1 hsupp.2 (legalArg target a₂) a₁.val
+    (valsTup_legalArg target hG ha) (fun res => k (res, ())) m
+    (convertFloatTree_mono s d a₁.val
+      (fun r hr => fun res hres => hk _ _ (TRel.cons hres TRel.nil) hr) hw)
+
 public theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true)
     {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {G : Ctx Val (LVar target Val)} (hG : CGoodWp target G)
@@ -1070,23 +1105,8 @@ public theorem legalOp_wp_part2 (target : LegalTarget) (hv : target.valid = true
       rw [wp_let, op1_wp_eq, OpCode.wp_sitofp]; dsimp only
       rw [hsa, opWp_signExtend_toInt hs.2.1]
       exact hk _ _ (TRel.cons (by rfl) TRel.nil) hw
-  | fcvt fmt g =>
-    rcases args₁ with ⟨a₁, ⟨⟩⟩; rcases args₂ with ⟨a₂, ⟨⟩⟩; have ha := trel1 hargs
-    dsimp only [Op.wp, vals] at hw
-    rw [OpCode.wp_fcvt] at hw
-    dsimp only [legalOp]
-    have ha_val := valsTup_legalArg target hG ha
-    rcases hpa : legalArg target a₂ with ⟨a', ⟨⟩⟩; rw [hpa] at ha_val
-    have haeq : a'.val = a₁.val := (Prod.mk.inj ha_val).1
-    rw [wp_let, op1_wp_eq, OpCode.wp_fcvt, haeq]
-    have hmono : ∀ (src dst : Fmt) (b : BitVec src.width) {p q : BitVec dst.width → Prop},
-        (∀ r, p r → q r) → convertFloat src dst b p → convertFloat src dst b q := by
-      intro src dst b p q hpq hcf
-      dsimp only [convertFloat] at hcf ⊢
-      cases huf : unpackFloat src b with
-      | notANumber => simp only [huf] at hcf; exact fun r hr => hpq r (hcf r hr)
-      | _ => simp only [huf] at hcf; exact hpq _ hcf
-    exact hmono fmt g a₁.val (fun r hr => hk _ _ (TRel.cons (by rfl) TRel.nil) hr) hw
+  | fcvt fmt g => exact legalOp_fcvt_wp target hG fmt g hargs hw hk
+  | vfcvt s d => exact legalOp_vfcvt_wp target hG s d hsupp hargs hw hk
   | prefetch h => exact legalOp_prefetch_wp target h hargs hw hk
   | pcmpMask o t =>
     rcases hargs with _ | @⟨_, _, a₁, a₂, _, _, ha, hargs⟩

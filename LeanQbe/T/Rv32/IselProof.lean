@@ -1009,7 +1009,7 @@ theorem emitOp_wp {sig rs : List Ty} (code : OpCode sig rs)
       | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _ | extractLane _ _ _
       | perm128 _ _ | permd _ _
       | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _
-      | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
+      | fcmp _ _ _ _ | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _
       | prefetch _ =>
         cases hemit
 

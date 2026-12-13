@@ -491,7 +491,7 @@ theorem isLegal_let_op3_2res (target : LegalTarget) {Γ : List (Ty × VarKind)}
   | _, _, .fmul _ | _, _, .fdiv _ | _, _, .ffma _ | _, _, .fsqrt _
   | _, _, .fneg _ | _, _, .fabs _ | _, _, .fcmp _ _ _ _
   | _, _, .fptoui _ _ | _, _, .fptosi _ _ | _, _, .uitofp _ _
-  | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .prefetch _ => true
+  | _, _, .sitofp _ _ | _, _, .fcvt _ _ | _, _, .vfcvt _ _ | _, _, .prefetch _ => true
   | _, _, _ => false
 
 theorem supportsTy_mask (target : LegalTarget) : ∀ (t : Ty), target.supportsTy t.mask = true

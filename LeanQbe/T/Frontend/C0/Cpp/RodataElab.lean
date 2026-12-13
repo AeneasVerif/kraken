@@ -288,7 +288,7 @@ private def builtinScalarKeywords : Std.HashSet String :=
   Std.HashSet.ofList
     [ "u8", "u16", "u32", "u64", "i8", "i16", "i32", "i64"
     , "char", "short", "int", "long", "signed", "unsigned"
-    , "bool", "_Bool", "void", "f64", "double", "v4f64", "v8f64"
+    , "bool", "_Bool", "void", "f32", "float", "f64", "double", "v4f64", "v8f64"
     , "size_t", "ssize_t", "ptrdiff_t", "intptr_t", "uintptr_t"
     , "uint8_t", "uint16_t", "uint32_t", "uint64_t"
     , "int8_t", "int16_t", "int32_t", "int64_t"

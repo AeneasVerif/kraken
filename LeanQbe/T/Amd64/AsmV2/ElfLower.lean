@@ -145,7 +145,8 @@ tracking the exact byte offset `pc` and branch counter `brIdx`. -/
     | .vfmadd231sd _ _ s | .vucomisd _ s | .vcvttsd2si _ _ s
     | .vpand _ _ s | .vpxor _ _ s | .vpcmpeqd _ _ s
     | .vaddpd _ _ s | .vsubpd _ _ s | .vmulpd _ _ s | .vfmadd231pd _ _ s
-    | .vbroadcastsd _ s | .vunpcklpd _ _ s | .vunpckhpd _ _ s | .vinsertf128 _ _ s _
+    | .vbroadcastsd _ s | .vcvtps2pd _ s | .vunpcklpd _ _ s | .vunpckhpd _ _ s
+    | .vinsertf128 _ _ s _
     | .vpandq _ _ s | .vpxorq _ _ s | .vinsertf64x4 _ _ s _ => ripAddrOfAvxRm s
     | .vcvtsi2sd _ _ _ s => ripAddrOfRm s
     | .vextractf128 d _ _ | .vextractf64x4 d _ _ => ripAddrOfAvxRm d
@@ -1950,7 +1951,7 @@ public theorem ripAddrOfInstr?_base_rip {ins : Instr} {a : AddrExpr}
       | vfmadd231sd _ _ s | vucomisd _ s | vcvttsd2si _ _ s
       | vpand _ _ s | vpxor _ _ s | vpcmpeqd _ _ s
       | vaddpd _ _ s | vsubpd _ _ s | vmulpd _ _ s | vfmadd231pd _ _ s
-      | vbroadcastsd _ s | vunpcklpd _ _ s | vunpckhpd _ _ s | vinsertf128 _ _ s _
+      | vbroadcastsd _ s | vcvtps2pd _ s | vunpcklpd _ _ s | vunpckhpd _ _ s | vinsertf128 _ _ s _
       | vpandq _ _ s | vpxorq _ _ s | vinsertf64x4 _ _ s _ => exact ripAddrOfAvxRm_base_rip h
       | vextractf128 d _ _ | vextractf64x4 d _ _ => exact ripAddrOfAvxRm_base_rip h
       | vmovq _ _ | vzeroupper | vpsrlq _ _ _ | vpsllq _ _ _ => cases h

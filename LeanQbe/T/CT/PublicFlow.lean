@@ -36,7 +36,7 @@ namespace LeanQbe.T
 (excludes the 7 IEEE-754 NaN-payload-nondeterministic floating-point opcodes and
 out-of-range-unspecified `fptoui`/`fptosi`). -/
 def OpCode.isDeterministic {sig ts : List Ty} : OpCode sig ts → Bool
-  | .fadd _ | .fsub _ | .fmul _ | .fdiv _ | .ffma _ | .fsqrt _ | .fcvt _ _
+  | .fadd _ | .fsub _ | .fmul _ | .fdiv _ | .ffma _ | .fsqrt _ | .fcvt _ _ | .vfcvt _ _
   | .fptoui _ _ | .fptosi _ _ => false
   | _ => true
 /-- Total deterministic value evaluator for `OpCode.isDeterministic = true` opcodes.
@@ -147,6 +147,7 @@ def OpCode.evalDet : {sig ts : List Ty} → OpCode sig ts → Tup Val sig → Tu
   | _, _, .ffma t, _ => ((Val.inhabited t).default, ())
   | _, _, .fsqrt t, _ => ((Val.inhabited t).default, ())
   | _, _, .fcvt _ g, _ => (0#(g.width), ())
+  | _, _, .vfcvt _ d, _ => ((Val.inhabited d).default, ())
 
 end LeanQbe.T
 
@@ -1055,7 +1056,7 @@ theorem OpCode.wp_evalDet_of_isDeterministic {sig ts : List Ty}
     (hw : code.wp args P) :
     code.wp args (fun xs => xs = code.evalDet args ∧ P xs) := by
   cases code with
-  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fcvt _ _
+  | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fcvt _ _ | vfcvt _ _
   | fptoui _ _ | fptosi _ _ =>
     cases hdet
   | copy _ | declassify _ | neg _ | not _ | bswap _ | clz _ | cls _ | rbit _ | ctz _ | popcnt _
@@ -1090,7 +1091,7 @@ theorem OpCode.leakEvents_singleton_of_not_isZeroLeak {prof : DoitProfile} {sig 
     ∃ ev : LeakEvent, code.leakEvents prof args = [ev] := by
   cases code with
   | declassify _ | prefetch _ | popcnt _ | fsqrt _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
     rcases args with ⟨_, ⟨⟩⟩
     exact ⟨_, rfl⟩
   | clz _ | cls _ | ctz _ =>

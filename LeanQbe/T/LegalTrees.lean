@@ -1043,6 +1043,46 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
     (code : OpCode as rs) : Bool :=
   target.keepsPacked v4i32 && target.vecIntOpSupported code v4i32 false
 
+/-- Legalize `vfcvt s d`: keep native packed `vfcvt` when both `s` and `d` are kept packed pairs
+and `target.vecFloatOpSupported (.vfcvt s d) d = true`; otherwise recurse across matching pair
+trees down to scalar `fcvt`, or emit encoded `default` on mismatched/non-float leaves. -/
+@[expose] def legalVfcvt (target : LegalTarget) {V : Ty → Type} {L : List Ty → Type}
+    {rs : List Ty} : (s d : Ty) →
+    Tup (Arg V) (target.legalTys s) →
+    (Tup (Arg V) (target.legalTys d) → Expr V L rs) → Expr V L rs
+  | .float f, .float g, a, cont =>
+    .let_ (op1 (.fcvt f g) a.1) fun (r, ()) => cont (.var r, ())
+  | .pair s1 s2, .pair d1 d2, a, cont =>
+    let fallback :=
+      splitLegalPair target s1 s2 a fun a1 a2 =>
+      legalVfcvt target s1 d1 a1 fun r1 =>
+      legalVfcvt target s2 d2 a2 fun r2 =>
+      combineLegalPair target d1 d2 r1 r2 cont
+    if hks : target.keepsPacked (.pair s1 s2) then
+      if hkd : target.keepsPacked (.pair d1 d2) then
+        if target.vecFloatOpSupported (.vfcvt (.pair s1 s2) (.pair d1 d2)) (.pair d1 d2) then
+          .let_ (op1 (.vfcvt (.pair s1 s2) (.pair d1 d2)) (packedToTup hks a).1) fun (r, ()) =>
+            cont (tupToPacked hkd (.var r, ()))
+        else fallback
+      else fallback
+    else fallback
+  | _, d, _, cont =>
+    cont (encodeImm target d (Val.inhabited d).default)
+
+/-- Legalize `fcvt f g` for `legalOp`. -/
+@[expose, reducible] def legalOpFcvt (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (f g : Fmt)
+    (args : Tup (Arg (LVar target V)) [.float f])
+    (k : Tup (LVar target V) [.float g] → Expr V L outRs) : Expr V L outRs :=
+  .let_ (op1 (.fcvt f g) (legalArg target args.1).1) fun (r, ()) => k ((.var r, ()), ())
+
+/-- Legalize `vfcvt s d` for `legalOp`. -/
+@[expose, reducible] def legalOpVfcvt (target : LegalTarget) {V : Ty → Type}
+    {L : List Ty → Type} {outRs : List Ty} (s d : Ty)
+    (args : Tup (Arg (LVar target V)) [s])
+    (k : Tup (LVar target V) [d] → Expr V L outRs) : Expr V L outRs :=
+  legalVfcvt target s d (legalArg target args.1) fun r => k (r, ())
+
 /-- Legalize a non-faulting `prefetch` op: emit directly when 64-bit is native, else drop. -/
 @[expose, reducible] def legalOpPrefetch (target : LegalTarget) {V : Ty → Type}
     {L : List Ty → Type} {outRs : List Ty} (h : PrefetchHint)
@@ -1709,8 +1749,8 @@ theorem LegalTarget.nativeTy_legalTys {target : LegalTarget} {u : Ty}
     else
       emitSextToW n w a' fun sa =>
       .let_ (op1 (.sitofp w f) sa) fun (r, ()) => k ((.var r, ()), ())
-  | .fcvt f g =>
-    .let_ (op1 (.fcvt f g) (legalArg target args.1).1) fun (r, ()) => k ((.var r, ()), ())
+  | .fcvt f g => legalOpFcvt target f g args k
+  | .vfcvt s d => legalOpVfcvt target s d args k
   | .prefetch h => legalOpPrefetch target h args k
   | .declassify t => legalOpDeclassify target t args k
   | .pcmpMask o t => legalOpPcmpMask target o t args k

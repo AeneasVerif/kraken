@@ -1249,6 +1249,10 @@ private theorem encodeAvxPacket_patchRipRel (sym : String) (d32 : BitVec 32)
       cases rd with | ymm rd =>
       unfold encodeAvxPacket encodeVbroadcastsd at h ⊢; ec xmmToReg64? rd at h
       match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
+    | vcvtps2pd rd s =>
+      cases rd with | ymm rd =>
+      unfold encodeAvxPacket encodeVcvtps2pd at h ⊢; ec xmmToReg64? rd at h
+      match s with | .avx (.xmm rs) => exmm rs at h | .mem _ => exact pmMem (h := h)
     | vinsertf128 rd r1 s2 imm =>
       cases rd with | ymm rd => cases r1 with | ymm r1 =>
       unfold encodeAvxPacket encodeVinsertf128 at h ⊢

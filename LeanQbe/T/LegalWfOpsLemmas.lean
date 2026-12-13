@@ -646,6 +646,34 @@ private theorem perm128HalfTup_rel {a : Ty}
   · exact hz
   · split <;> assumption
 
+private theorem legalVfcvt_wf : ∀ (s d : Ty) {G : List ((t : Ty) × V₁ t × V₂ t)}
+    {xs₁ : Tup (Arg V₁) (target.legalTys s)} {xs₂ : Tup (Arg V₂) (target.legalTys s)},
+    TRel (ArgRel G) xs₁ xs₂ →
+    {k₁ : Tup (Arg V₁) (target.legalTys d) → Expr V₁ L₁ outRs} →
+    {k₂ : Tup (Arg V₂) (target.legalTys d) → Expr V₂ L₂ outRs} →
+    (∀ {G'}, (∀ p ∈ G, p ∈ G') → ∀ y₁ y₂, TRel (ArgRel G') y₁ y₂ → Wf G' D (k₁ y₁) (k₂ y₂)) →
+    Wf G D (legalVfcvt target s d xs₁ k₁) (legalVfcvt target s d xs₂ k₂)
+  | .float f, .float g, _, (a₁, ()), (a₂, ()), ha, _, _, hk => by
+    dsimp only [legalVfcvt]
+    exact Wf.let1M _ (trel1 ha) fun p _ _ hr => hk p _ _ (TRel.single hr)
+  | .pair s1 s2, .pair d1 d2, _, xs₁, xs₂, hxs, _, _, hk => by
+    dsimp only [legalVfcvt]
+    have hrec := splitLegalPair_wf target hxs fun p1 _ _ _ _ ha1 ha2 =>
+      legalVfcvt_wf s1 d1 ha1 fun p2 _ _ hr1 =>
+        legalVfcvt_wf s2 d2 (TRel_argRel_weaken' p2 ha2) fun p3 _ _ hr2 =>
+          combineLegalPair_wf target (TRel_argRel_weaken' p3 hr1) hr2 fun p4 _ _ hres =>
+            hk (sub_trans p1 (sub_trans p2 (sub_trans p3 p4))) _ _ hres
+    exact wf_dite (fun hks => wf_dite (fun hkd => wf_ite
+      (Wf.let1M _ (trel1 (packedToTup_rel hks hxs)) fun p1 _ _ hr =>
+        hk p1 _ _ (tupToPacked_rel hkd (TRel.single hr)))
+      hrec) (fun _ => hrec)) (fun _ => hrec)
+  | .bool, _, _, _, _, _, _, _, hk | .bits _, _, _, _, _, _, _, _, hk
+  | .float _, .bool, _, _, _, _, _, _, hk | .float _, .bits _, _, _, _, _, _, _, hk
+  | .float _, .pair _ _, _, _, _, _, _, _, hk
+  | .pair _ _, .bool, _, _, _, _, _, _, hk | .pair _ _, .bits _, _, _, _, _, _, _, hk
+  | .pair _ _, .float _, _, _, _, _, _, _, hk =>
+    hk (fun _ q => q) _ _ (encodeImm_rel target _ (Val.inhabited _).default)
+
 private theorem legalPerm128_step (hc : CGood target G LG) (t : Ty) (imm : BitVec 8)
     {args₁ : Tup (Arg (LVar target V₁)) [t, t]} {args₂ : Tup (Arg (LVar target V₂)) [t, t]}
     (hargs : TRel (ArgRel LG) args₁ args₂)
@@ -1205,6 +1233,10 @@ private theorem legalOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
   | fcvt f g =>
     dsimp only [legalOp]
     exact let1FloatRet_wf target g (legalArg_float target hc (trel1 hargs)) hk
+  | vfcvt s d =>
+    dsimp only [legalOp, legalOpVfcvt]
+    exact legalVfcvt_wf target s d (legalArg_rel target hc (trel1 hargs))
+      fun p _ _ hr => hk p _ _ (TRel.singleL target hr)
   | prefetch h => exact legalOp_prefetch_wf target hc h hargs hk
   | pcmpMask o t => exact legalPcmpMask_step target hc o t hargs hk
   | vmovemask t => exact legalVmovemask_step target hc t hargs hk

@@ -426,7 +426,11 @@ private def stepJnzGoalCore? (g : Meta.Grind.Goal) (wpArgs : Array Expr) (e : Ex
           return none
         if let some inner := hcTy1.not? then
           if let some (_, la, ra) := inner.eq? then
-            if la == ra then
+            let isSame ← if la == ra then pure true
+              else if !la.hasFVar && !ra.hasFVar && !la.hasMVar && !ra.hasMVar then
+                withNewMCtxDepth (withDefault (isDefEq la ra))
+              else pure false
+            if isSame then
               let pfFalse := mkApp pfHc1 (← mkEqRefl la)
               let tgt ← instantiateMVars (← arm0.getType)
               arm0.assign (mkApp2 (mkConst ``False.elim [Level.zero]) tgt pfFalse)

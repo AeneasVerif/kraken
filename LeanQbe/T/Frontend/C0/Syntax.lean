@@ -23,6 +23,7 @@ mutual
     | void
     | bool
     | int (signed : Bool) (bits : Nat)
+    | f32
     | f64
     | v4f64
     | v8f64

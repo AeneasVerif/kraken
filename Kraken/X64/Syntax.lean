@@ -507,6 +507,7 @@ inductive AvxOperation (w : AvxWidth)
   | vmulpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vfmadd231pd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vbroadcastsd (dst : AvxReg w) (src : AvxRegOrMem .W128)
+  | vcvtps2pd (dst : AvxReg w) (src : AvxRegOrMem .W128)
   | vunpcklpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vunpckhpd (dst src1 : AvxReg w) (src2 : AvxRegOrMem w)
   | vinsertf128 (dst src1 : AvxReg w) (src2 : AvxRegOrMem .W128) (imm : ConstExpr)
@@ -590,6 +591,7 @@ end
   | .vpxorq a b c => (58, [.reg a, .reg b, .rm c])
   | .vinsertf64x4 a b c d => (59, [.reg a, .reg b, .rm256 c, .const d])
   | .vextractf64x4 a b c => (60, [.rm256 a, .reg b, .const c])
+  | .vcvtps2pd a b => (61, [.reg a, .rm128 b])
 
 private noncomputable def AvxOperation.decoders {w : AvxWidth} :
     List (List (AvxField w) → Option (AvxOperation w)) := [
@@ -653,7 +655,8 @@ private noncomputable def AvxOperation.decoders {w : AvxWidth} :
   fun | [.reg a, .reg b, .rm c] => some (.vpandq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm c] => some (.vpxorq a b c) | _ => none,
   fun | [.reg a, .reg b, .rm256 c, .const d] => some (.vinsertf64x4 a b c d) | _ => none,
-  fun | [.rm256 a, .reg b, .const c] => some (.vextractf64x4 a b c) | _ => none
+  fun | [.rm256 a, .reg b, .const c] => some (.vextractf64x4 a b c) | _ => none,
+  fun | [.reg a, .rm128 b] => some (.vcvtps2pd a b) | _ => none
 ]
 
 private noncomputable def AvxOperation.decode {w : AvxWidth} (p : Nat × List (AvxField w)) :

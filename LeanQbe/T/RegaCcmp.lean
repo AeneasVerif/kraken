@@ -297,25 +297,33 @@ def blocksFreeOfVarL {I : Isa} (h : I.Hints) (x : Nat) {rs : List Ty} :
 end
 
 /-- Fuse single-use vector/scalar `load` (`memDefs`) into `I.vec.vffmaMem?` (`vfmadd231sd`/
-`vfmadd231pd` memory operand on `b`). -/
+`vfmadd231pd` memory operand on `b`) or `I.vec.vfcvtMem?` (`vcvtps2pd` memory operand). -/
 def tryFuseVecFma (I : Isa) (st : SymState I) (vh : VariantHint) {sig ts : List Ty}
     (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
     (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts) : Option (List I.Directive × FlagMask) :=
-  match I.vec.vffmaMem?, sig, ts, code, args, dsts with
-  | some fn, _, _, .ffma t, (a, .var xb, c, ()), (.vec vd, ()) =>
-    match st.memDefs.find? xb with
-    | some (tb, addrArg) =>
+  match sig, ts, code, args, dsts with
+  | _, _, .ffma t, (a, .var xb, c, ()), (.vec vd, ()) =>
+    match I.vec.vffmaMem?, st.memDefs.find? xb with
+    | some fn, some (tb, addrArg) =>
       if _htb : tb = t then
         tryArg I st [] t a fun pa =>
           tryArg I st [] t c fun pc =>
             tryAddr I st vh addrArg fun addrB =>
               fn t vd pa addrB pc
       else none
-    | none => none
-  | _, _, _, _, _, _ => none
+    | _, _ => none
+  | _, _, .vfcvt sTy dTy, (.var x, ()), (.vec vd, ()) =>
+    match I.vec.vfcvtMem?, st.memDefs.find? x with
+    | some fn, some (tx, addrArg) =>
+      if _htx : tx = sTy then
+        tryAddr I st vh addrArg fun addr =>
+          fn sTy dTy vd addr
+      else none
+    | _, _ => none
+  | _, _, _, _, _ => none
 
-/-- `true` when `op` is `.ffma t` with 2nd arg `.var nv` (and `a`/`c` free of `nv`),
-eligible for memory-operand FMA fusion at `(ip', nv')` in `st'`. -/
+/-- `true` when `op` is `.ffma t` with 2nd arg `.var nv` (and `a`/`c` free of `nv`), or
+`.vfcvt sTy dTy` with arg `.var nv`, eligible for memory-operand vector fusion at `(ip', nv')`. -/
 def ffmaLoadOp? {ts : List Ty} (I : Isa) (h : I.Hints) (st' : SymState I) (nv nv' ip' : Nat)
     (op : Op VNat ts) : Bool :=
   (h.pre.find? ip').isNone && !(h.elide.getD ip' false) &&
@@ -327,6 +335,14 @@ def ffmaLoadOp? {ts : List Ty} (I : Isa) (h : I.Hints) (st' : SymState I) (nv nv
         | some (.vec vd) =>
           isAllocVec I vd &&
             (tryFuseVecFma I st' (h.variant.getD ip' .default) (.ffma t) (a, .var xb, c, ())
+              (.vec vd, ())).isSome
+        | _ => false
+    | _, .vfcvt sTy dTy, (.var x, ()) =>
+      Nat.beq x nv &&
+        match h.dest.find? nv' with
+        | some (.vec vd) =>
+          isAllocVec I vd &&
+            (tryFuseVecFma I st' (h.variant.getD ip' .default) (.vfcvt sTy dTy) (.var x, ())
               (.vec vd, ())).isSome
         | _ => false
     | _, _, _ => false

@@ -44,6 +44,7 @@ open LeanQbe.T.FC.Index64
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Src.BitSet
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
+local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.u64ToLeBytes)
 open LeanQbe.T.Std.Containers.Spec.BitSet
 open LeanQbe.T.Std.Containers.Proofs.ExecKit
 open LeanQbe.T.Std.Containers.Proofs.ExecDispatchKit

@@ -116,7 +116,8 @@ local macro "op_wp_mono_tac" h:ident "," hp:ident : tactic => `(tactic| (
        | exact liftFloatRel1_mono _ _ _ _ _ (fun _ => $h _) $hp
        | exact liftFloatRel2_mono _ _ _ _ _ _ (fun _ => $h _) $hp
        | exact liftFloatRel3_mono _ _ _ _ _ _ _ (fun _ => $h _) $hp
-       | exact convertFloat_mono _ _ _ (fun _ => $h _) $hp)))
+       | exact convertFloat_mono _ _ _ (fun _ => $h _) $hp
+       | exact convertFloatTree_mono _ _ _ (fun _ => $h _) $hp)))
 
 theorem OpCode.wp_mono : {as rs : List Ty} → (c : OpCode as rs) → (args : Tup Val as) →
     {p q : Tup Val rs → Prop} → (∀ r, p r → q r) → c.wp args p → c.wp args q := by
@@ -535,6 +536,10 @@ theorem OpCode.permd_wp_total (idxTy t : Ty) (idx : Val idxTy) (src : Val t) :
     (post : Tup Val [.float g] → Prop) :
     OpCode.wp (.fcvt f g) args post = convertFloat f g args.1 fun r => post (r, ()) := rfl
 
+@[simp] theorem OpCode.wp_vfcvt (s d : Ty) (args : Tup Val [s])
+    (post : Tup Val [d] → Prop) :
+    OpCode.wp (.vfcvt s d) args post = convertFloatTree s d args.1 fun r => post (r, ()) := rfl
+
 /-! ## Multi-result arithmetic lemmas -/
 
 theorem addc_toNat {n : Nat} (a b : BitVec n) (c : Bool) :
@@ -928,6 +933,20 @@ private theorem convertFloat_exists (src dst : Fmt) (a : BitVec src.width)
   | infinity _ => simp only [hu] at hw; exact ⟨_, hw⟩
   | zero _ => simp only [hu] at hw; exact ⟨_, hw⟩
 
+private theorem convertFloatTree_exists : ∀ (s d : Ty) (a : Val s)
+    (P : Val d → Prop), convertFloatTree s d a P → ∃ r : Val d, P r
+  | .float f, .float g, a, P, hw => convertFloat_exists f g a P hw
+  | .pair s1 s2, .pair d1 d2, (a1, a2), P, hw => by
+    have hw1 := convertFloatTree_mono s1 d1 a1
+      (fun r1 hr1 => convertFloatTree_exists s2 d2 a2 _ hr1) hw
+    obtain ⟨r1, r2, hr2⟩ := convertFloatTree_exists s1 d1 a1 _ hw1
+    exact ⟨(r1, r2), hr2⟩
+  | .bool, _, _, _, hw | .bits _, _, _, _, hw
+  | .float _, .bool, _, _, hw | .float _, .bits _, _, _, hw
+  | .float _, .pair _ _, _, _, hw
+  | .pair _ _, .bool, _, _, hw | .pair _ _, .bits _, _, _, hw
+  | .pair _ _, .float _, _, _, hw => ⟨_, hw⟩
+
 /-- Any satisfied `OpCode.wp` witnesses an output tuple satisfying `P` (using a canonical
 quiet NaN or `0#n` when results quantify universally, and `False.elim` only on div/rem UB). -/
 theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args : Tup Val sig) →
@@ -977,6 +996,10 @@ theorem OpCode.wp_exists : {sig rs : List Ty} → (c : OpCode sig rs) → (args 
   | _, _, .fcvt f g, (a, ()), P, hw => by
     simp only [OpCode.wp_fcvt] at hw
     obtain ⟨r, hr⟩ := convertFloat_exists f g a (fun x => P (x, ())) hw
+    exact ⟨(r, ()), hr⟩
+  | _, _, .vfcvt s d, (a, ()), P, hw => by
+    simp only [OpCode.wp_vfcvt] at hw
+    obtain ⟨r, hr⟩ := convertFloatTree_exists s d a (fun x => P (x, ())) hw
     exact ⟨(r, ()), hr⟩
   | _, _, .copy _, (_, ()), _, hw | _, _, .add _, (_, _, ()), _, hw
   | _, _, .sub _, (_, _, ()), _, hw | _, _, .mul _, (_, _, ()), _, hw

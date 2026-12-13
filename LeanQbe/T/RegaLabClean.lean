@@ -1174,22 +1174,45 @@ private theorem tryFuseVecFma_clean {st : SymState I} {vh : VariantHint} {sig ts
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {cl : FlagMask}
     (h : tryFuseVecFma I st vh code args dsts = some (c, cl)) : NoLab I c := by
   dsimp only [tryFuseVecFma] at h
-  cases hfn : I.vec.vffmaMem? with | none => rw [hfn] at h; exact none_some_elim h | some fn =>
-    rw [hfn] at h; cases code with
-    | ffma t =>
-      rcases args with ⟨_, b, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
-      cases b with | imm _ => exact none_some_elim h | var xb =>
-        cases d0 with
-        | vec vd =>
-          dsimp only at h; cases hm : st.memDefs.find? xb with
-          | none => rw [hm] at h; exact none_some_elim h | some p =>
+  cases code with
+  | ffma t =>
+    rcases args with ⟨_, b, _, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases b with | imm _ => exact none_some_elim h | var xb =>
+      cases d0 with
+      | vec vd =>
+        dsimp only at h
+        cases hfn : I.vec.vffmaMem? with
+        | none => rw [hfn] at h; exact none_some_elim h
+        | some fn =>
+          rw [hfn] at h
+          cases hm : st.memDefs.find? xb with
+          | none => rw [hm] at h; exact none_some_elim h
+          | some p =>
             rcases p with ⟨tb, _⟩; rw [hm] at h; dsimp only at h; by_cases htb : tb = t
             · rw [dite_eq_left htb] at h; obtain ⟨_, h1⟩ := tryArg_some h
               obtain ⟨_, h2⟩ := tryArg_some h1; obtain ⟨_, h3⟩ := tryAddr_some h2
               exact hcl.vffmaMem fn t vd _ _ _ c cl hfn h3
             · rw [dite_eq_right htb] at h; exact none_some_elim h
-        | _ => exact none_some_elim h
-    | _ => exact none_some_elim h
+      | _ => exact none_some_elim h
+  | vfcvt sTy dTy =>
+    rcases args with ⟨a, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
+    cases a with | imm _ => exact none_some_elim h | var x =>
+      cases d0 with
+      | vec vd =>
+        dsimp only at h
+        cases hfn : I.vec.vfcvtMem? with
+        | none => rw [hfn] at h; exact none_some_elim h
+        | some fn =>
+          rw [hfn] at h
+          cases hm : st.memDefs.find? x with
+          | none => rw [hm] at h; exact none_some_elim h
+          | some p =>
+            rcases p with ⟨tx, _⟩; rw [hm] at h; dsimp only at h; by_cases htx : tx = sTy
+            · rw [dite_eq_left htx] at h; obtain ⟨_, h1⟩ := tryAddr_some h
+              exact hcl.vfcvtMem fn sTy dTy vd _ c cl hfn h1
+            · rw [dite_eq_right htx] at h; exact none_some_elim h
+      | _ => exact none_some_elim h
+  | _ => exact none_some_elim h
 
 private theorem tryAluMemVar_clean {st : SymState I} {sig ts : List Ty}
     {code : OpCode sig ts} {args : Tup (Arg VNat) sig}

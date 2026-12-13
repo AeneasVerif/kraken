@@ -134,6 +134,7 @@ private def scrubAvx {w : AvxWidth} (fn : Sym) (nonLocal : HashSet Sym) :
   | .vaddpd d s1 s2 => .vaddpd d s1 (sa s2) | .vsubpd d s1 s2 => .vsubpd d s1 (sa s2)
   | .vmulpd d s1 s2 => .vmulpd d s1 (sa s2) | .vfmadd231pd d s1 s2 => .vfmadd231pd d s1 (sa s2)
   | .vbroadcastsd d s => .vbroadcastsd d (scrubAvxRM fn nonLocal s)
+  | .vcvtps2pd d s => .vcvtps2pd d (scrubAvxRM fn nonLocal s)
   | .vunpcklpd d s1 s2 => .vunpcklpd d s1 (sa s2)
   | .vunpckhpd d s1 s2 => .vunpckhpd d s1 (sa s2)
   | .vinsertf128 d s1 s2 c => .vinsertf128 d s1 (scrubAvxRM fn nonLocal s2) (kc c)
@@ -221,7 +222,8 @@ private def isNonLeafOrFrameDir : Directive → Bool
   | .instr (.avx _ _ (.vsubpd _ _ s)) | .instr (.avx _ _ (.vmulpd _ _ s))
   | .instr (.avx _ _ (.vfmadd231pd _ _ s)) | .instr (.avx _ _ (.vunpcklpd _ _ s))
   | .instr (.avx _ _ (.vunpckhpd _ _ s)) => avxRmUsesRsp s
-  | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vinsertf128 _ _ s _))
+  | .instr (.avx _ _ (.vbroadcastsd _ s)) | .instr (.avx _ _ (.vcvtps2pd _ s))
+  | .instr (.avx _ _ (.vinsertf128 _ _ s _))
   | .instr (.avx _ _ (.vextractf128 s _ _))
   | .instr (.avx _ _ (.vpandq _ _ s)) | .instr (.avx _ _ (.vpxorq _ _ s))
   | .instr (.avx _ _ (.vinsertf64x4 _ _ s _))

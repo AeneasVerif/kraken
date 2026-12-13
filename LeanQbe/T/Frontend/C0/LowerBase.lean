@@ -245,6 +245,7 @@ def emitJumpTarget (env : LocalEnv) (tgt : JumpTarget) : Except String LExpr :=
 def zeroImmForTy : Ty → LArg
   | .bool => .imm .bool false
   | .bits n => .imm (.bits n) (0#n)
+  | .float .s => .imm f32 0#32
   | .float .d => .imm f64 0#64
   | _ => .imm i64 0#64
 
@@ -292,6 +293,7 @@ def lowerScalarTy (env : LayoutEnv) (ty : C0Type) : Except String Ty := do
   match ← resolveType env ty with
   | .bool => pure .bool
   | .int _ n => pure (.bits n)
+  | .f32 => pure f32
   | .f64 => pure f64
   | .v4f64 => pure (Ty.vec 2 f64)
   | .v8f64 => pure (Ty.vec 3 f64)
@@ -351,8 +353,9 @@ def lowerRetTys (env : LayoutEnv) (ty : C0Type) : Except String (List Ty) := do
   | .tuple ts =>
     let flat ← ts.flatMapM fun t => do
       let rt ← resolveType env t
-      if rt == .f64 || rt == .v4f64 || rt == .v8f64 then
-        throw "f64/v4f64/v8f64 is not supported in multi-return tuples (unsupported by target ABIs)"
+      if rt == .f32 || rt == .f64 || rt == .v4f64 || rt == .v8f64 then
+        throw
+          "f32/f64/v4f64/v8f64 is not supported in multi-return tuples (unsupported by target ABIs)"
       lowerParamTys env rt
     if flat.length > 7 then
       throw s!"multi-return arity {flat.length} exceeds dual-arch ABI limit of 7 return registers"
@@ -385,9 +388,9 @@ def checkMultiRetAbi (env : LayoutEnv) (fnName : String)
       throw (s!"multi-return function '{fnName}' has {flatAs.length} arguments, " ++
         "exceeding dual-arch ABI limit of 6")
     for pt in paramTys do
-      if (← resolveType env pt) == .f64 || (← resolveType env pt) == .v4f64 ||
-          (← resolveType env pt) == .v8f64 then
-        throw (s!"f64/v4f64/v8f64 param is not supported in multi-return function '{fnName}' " ++
+      if (← resolveType env pt) == .f32 || (← resolveType env pt) == .f64 ||
+          (← resolveType env pt) == .v4f64 || (← resolveType env pt) == .v8f64 then
+        throw (s!"f32/f64/v4f64/v8f64 param is not supported in multi-return fn '{fnName}' " ++
           "(unsupported by target ABIs)")
 
 def emitOp (rs sig : List Ty) (code : OpCode sig rs) (args : List LArg) (nm : String)
@@ -802,7 +805,7 @@ argument. -/
   | "c0_f64_to_bits" | "c0_bits_to_f64"
   | "c0_f64_abs" | "c0_f64_sqrt" | "c0_f64_fma"
   | "c0_f64_min" | "c0_f64_max" | "c0_f64_to_u64_sat"
-  | "c0_v4f64_splat" | "c0_v4f64_loadu"
+  | "c0_v4f64_splat" | "c0_v4f64_loadu" | "c0_v4f64_loadu_f32"
   | "c0_v4f64_add" | "c0_v4f64_sub" | "c0_v4f64_mul" | "c0_v4f64_fma"
   | "c0_v4f64_abs" | "c0_v4f64_hsum"
   | "c0_v8f64_splat" | "c0_v8f64_loadu"

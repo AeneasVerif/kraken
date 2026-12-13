@@ -640,7 +640,7 @@ theorem opSim {as rs : List Ty} (c : OpCode as rs) (hs : c.wordSupported = true)
   | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
   | extractLane _ _ _ | perm128 _ _ | permd _ _
   | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _
+  | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _
   | urem0 _ | srem0 _ =>
     dsimp only [OpCode.wordSupported] at hs
     cases hs

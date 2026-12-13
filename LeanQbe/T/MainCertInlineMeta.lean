@@ -211,6 +211,7 @@ def opCodeToExpr {sig rs : List Ty} : OpCode sig rs → Lean.Expr
   | .uitofp n f => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.uitofp) (mkNatLit n) (Lean.toExpr f)
   | .sitofp n f => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.sitofp) (mkNatLit n) (Lean.toExpr f)
   | .fcvt f g => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.fcvt) (Lean.toExpr f) (Lean.toExpr g)
+  | .vfcvt s d => mkApp2 (Lean.mkConst ``LeanQbe.T.OpCode.vfcvt) (Lean.toExpr s) (Lean.toExpr d)
   | .prefetch h =>
     let hc := match h with
       | .t0 => ``LeanQbe.T.PrefetchHint.t0

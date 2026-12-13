@@ -853,6 +853,23 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
             spine := .vexAvx (regHi1 r64d) x b 2#5 false 0#4 true 1#2,
             opcodes := [0x19], modrm? := some (regLo3 r64d, .mem ma) }) resRip
 
+@[expose] def encodeVcvtps2pd (resRip : Nat → ConstExpr → Except String (BitVec 32))
+    (rd : RegMm) (s : AvxRegOrMem .W128) : Except String EncPacket := do
+  let some r64d := xmmToReg64? rd | throw "vcvtps2pd requires YMM0..YMM15"
+  match s with
+  | .avx (.xmm rs) => do
+    let some r64s := xmmToReg64? rs | throw "vcvtps2pd requires XMM0..XMM15"
+    .ok { iclass := "VCVTPS2PD",
+          spine := .vexAvx (regHi1 r64d) false (regHi1 r64s) 1#5 false 0#4 true 0#2,
+          opcodes := [0x5A], modrm? := some (regLo3 r64d, .reg r64s) }
+  | .mem a =>
+    withRipEst (fun rr => do
+      let ma ← resolveMemAddr rr 0 a
+      let (x, b) := addrRexXB ma
+      .ok { iclass := "VCVTPS2PD",
+            spine := .vexAvx (regHi1 r64d) x b 1#5 false 0#4 true 0#2,
+            opcodes := [0x5A], modrm? := some (regLo3 r64d, .mem ma) }) resRip
+
 @[expose] def encodeVinsertf128 (resRip : Nat → ConstExpr → Except String (BitVec 32))
     (rd r1 : RegMm) (s2 : AvxRegOrMem .W128) (imm : ConstExpr) : Except String EncPacket := do
   let some r64d := xmmToReg64? rd | throw "vinsertf128 requires YMM0..YMM15"
@@ -1164,6 +1181,7 @@ inductive AluKind where | add | or | adc | sbb | and | sub | xor | cmp
   | aw, .vmulpd rd r1 s2 => encodeVexPd3 "VMULPD" 1#5 false 0x59 aw resRip rd r1 s2
   | aw, .vfmadd231pd rd r1 s2 => encodeVexPd3 "VFMADD231PD" 2#5 true 0xB8 aw resRip rd r1 s2
   | .W256, .vbroadcastsd (.ymm rd) s => encodeVbroadcastsd resRip rd s
+  | .W256, .vcvtps2pd (.ymm rd) s => encodeVcvtps2pd resRip rd s
   | aw, .vunpcklpd rd r1 s2 => encodeVexPd3 "VUNPCKLPD" 1#5 false 0x14 aw resRip rd r1 s2
   | aw, .vunpckhpd rd r1 s2 => encodeVexPd3 "VUNPCKHPD" 1#5 false 0x15 aw resRip rd r1 s2
   | .W256, .vinsertf128 (.ymm rd) (.ymm r1) s2 imm => encodeVinsertf128 resRip rd r1 s2 imm

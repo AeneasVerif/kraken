@@ -714,15 +714,16 @@ structure VecIsa (Reg VReg Cond Directive : Type) where
   vstore : Ty → VReg → AddrArg Reg → Option (List Directive × FlagMask)
   supportsVecOp : {sig rs : List Ty} → (c : OpCode sig rs) →
     Tup (Arg (fun _ => Unit)) sig → Bool
-  /-- Optional fused memory-operand vector/scalar FMA: `vd := pa * (load t addrB) + pc`
-  (`vfmadd231pd` / `vfmadd231sd` with memory operand on `b`). -/
+  /-- Optional fused memory-operand vector/scalar FMA (`vfmadd231pd`/`vfmadd231sd`). -/
   vffmaMem? : Option ((t : Ty) → VReg → PArg Reg VReg Cond t → AddrArg Reg →
     PArg Reg VReg Cond t → Option (List Directive × FlagMask)) := none
+  /-- Optional fused memory-operand packed float conversion (`vcvtps2pd ymm, [mem]`). -/
+  vfcvtMem? : Option ((s d : Ty) → VReg → AddrArg Reg → Option (List Directive × FlagMask)) := none
 
 def VecIsa.empty (Reg Cond Directive : Type) : VecIsa Reg Empty Cond Directive :=
   ⟨[], [], [], [], fun _ => false, fun _ => none, fun _ r => r.elim, fun _ r _ => r.elim,
    fun _ _ r => r.elim, fun _ r => r.elim, fun _ _ _ _ => none, fun _ r _ => r.elim,
-   fun _ r _ => r.elim, fun _ _ => false, none⟩
+   fun _ r _ => r.elim, fun _ _ => false, none, none⟩
 
 structure FrameIsa (Reg Directive : Type) where
   label : Sym → Directive
@@ -1977,15 +1978,20 @@ structure VecTarget {R V C D : Type} (M : Machine R V C D) (v : VecIsa R V C D)
       (fun s' => M.mem s' = storeMem (M.mem s) t (a.eval (M.getGpr s)) val) post
   vffmaMem_spec : ∀ {fn h k t vd pa addrB pc c clob a vB cv P s post},
     v.vffmaMem? = some fn → fn t vd pa addrB pc = some (c, clob) →
-    (∀ r ∈ addrB.regs, r ∉ scratch) →
-    (∀ r ∈ pa.gprs ++ pc.gprs, r ∉ scratch) →
+    (∀ r ∈ addrB.regs, r ∉ scratch) → (∀ r ∈ pa.gprs ++ pc.gprs, r ∉ scratch) →
     vd ∉ v.vecScratch → (∀ vr ∈ pa.vecs ++ pc.vecs, vr ∉ v.vecScratch) →
-    M.PArgHolds s t pa a →
-    loadVal (M.mem s) t (addrB.eval (M.getGpr s)) = some vB →
-    M.PArgHolds s t pc cv →
-    OpCode.wp (.ffma t) (a, vB, cv, ()) P →
+    M.PArgHolds s t pa a → loadVal (M.mem s) t (addrB.eval (M.getGpr s)) = some vB →
+    M.PArgHolds s t pc cv → OpCode.wp (.ffma t) (a, vB, cv, ()) P →
     M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
       (fun s' => (∃ r, P r ∧ M.PDstHolds s' t (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
+    by intros; contradiction
+  vfcvtMem_spec : ∀ {fn h k sTy dTy vd addr c clob vSrc P s post},
+    v.vfcvtMem? = some fn → fn sTy dTy vd addr = some (c, clob) →
+    (∀ r ∈ addr.regs, r ∉ scratch) → vd ∉ v.vecScratch →
+    loadVal (M.mem s) sTy (addr.eval (M.getGpr s)) = some vSrc →
+    OpCode.wp (.vfcvt sTy dTy) (vSrc, ()) P →
+    M.FallsTo condReads h k c scratch (vd :: v.vecScratch) clob s
+      (fun s' => (∃ r, P r ∧ M.PDstHolds s' dTy (.vec vd) r.1) ∧ M.mem s' = M.mem s) post :=
     by intros; contradiction
 
 theorem VecTarget.empty {R C D : Type} (M : Machine R Empty C D) (condReads : C → FlagMask)
@@ -2457,30 +2463,24 @@ resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
 theorem RoAddrOk_empty (h : T.mach.Host) : T.RoAddrOk h RoState.empty :=
   fun _ _ hp => by cases hp
 
-/-- Host-level Harvard code-address agreement: every symbol mapped by `ro.codeAddr`
-resolves to the same 64-bit address as `T.mach.labelAddr h sym`. -/
+/-- Host-level Harvard code-address agreement (`ro.codeAddr sym = some p`). -/
 @[expose] def CodeAddrOk (h : T.mach.Host) (ro : RoState) : Prop :=
   ∀ sym p, ro.codeAddr sym = some p → T.mach.addrBits (T.mach.labelAddr h sym) = p
-
 /-- Host-level open-world indirect-call contract table over raw 64-bit code pointers `p`. -/
 @[expose] def CodeSpecOk (h : T.mach.Host) (ro : RoState) (Ψ : CodeSpecEnv)
     (indBound nX : Nat) : Prop :=
   ∀ (p : BitVec 64) (as bs : List Ty),
     T.FnSpecGen h (some ro) (T.mach.ofBits p) (Ψ p as bs) indBound nX
-
 /-- SLRO sibling of `Target.FnSpec` fixing immutable `Eq ro.mem` in the caller frame `R`. -/
 @[expose, reducible] def FnSpecRo (h : T.mach.Host) (ro : RoState) (sym : Sym) {as bs : List Ty}
     (spec : Spec as bs) (n nX : Nat) : Prop :=
   T.FnSpecGen h (some ro) (T.mach.labelAddr h sym) spec n nX
-
 theorem FnSpecRo.of_fnSpec {h : T.mach.Host} {ro : RoState} {sym : Sym} {as bs : List Ty}
     {spec : Spec as bs} {n nX : Nat} (hf : T.FnSpec h sym spec n nX) :
     T.FnSpecRo h ro sym spec n nX :=
   fun args m Q X hspec s ra R hargs hra hsp hmem =>
     hf args m Q X hspec s ra (Eq ro.mem ⋆ R) hargs hra hsp hmem
-
 end Target
-
 theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)
     (u1 : Tup (Arg (fun _ => Unit)) [.bits n])
     (uf : Tup (Arg (fun _ => Unit)) [.float f, .float f]) :
@@ -2491,7 +2491,5 @@ theorem core_bitcount_and_fp_gates (n : Nat) (f : Fmt)
     defaultSupportsScalarOp [32, 64] true false false (.popcnt n) u1 = false ∧
     defaultSupportsScalarOp [8, 16, 32, 64] false false false (.fadd (.float f)) uf = false :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
-
 end LeanQbe.T
-
 end

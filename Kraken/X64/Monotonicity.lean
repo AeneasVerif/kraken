@@ -327,6 +327,11 @@ theorem AvxOperation.interp_mono [address_size : AddressSize] {w} (i : AvxOperat
   | vpandq _ _ src | vpxorq _ _ src =>
     unfold_op at hb
     exact AvxRegOrMem.interp_mono hL src hb s p _ _
+  | vcvtps2pd _ src =>
+    unfold_op at hb
+    cases w with
+    | W128 => exact AvxRegOrMem.interp64_mono hL src hb s p _
+    | W256 | W512 => exact AvxRegOrMem.interp_mono hL src hb s p _ _
   | _ =>
     unfold_op at hb
     simp (config := { zeta := false }) (disch := first

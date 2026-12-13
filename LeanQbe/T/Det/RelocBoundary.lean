@@ -338,7 +338,7 @@ private theorem evalOp_some_of_checkOp {cfg : RelocCfg} {ρ₁ ρ₂ : Placement
     | pcmpMask _ _ | vmovemask _ | splat _ _ | insertLane _ _ _
     | extractLane _ _ _ | perm128 _ _ | permd _ _
     | fadd _ | fsub _ | fmul _ | fdiv _ | ffma _ | fsqrt _ | fneg _ | fabs _ | fcmp _ _ _ _
-    | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ =>
+    | fptoui _ _ | fptosi _ _ | uitofp _ _ | sitofp _ _ | fcvt _ _ | vfcvt _ _ =>
       dsimp only [checkOpCode] at hchk; exact hfallChk hchk
 
 /-! ## 3. Structural `TFlat` Entry-Wrapper Soundness (ZERO `GoodPair`) -/

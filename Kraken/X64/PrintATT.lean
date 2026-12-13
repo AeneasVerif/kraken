@@ -196,6 +196,7 @@ def avxOperation {w} (aw : Width) (op : AvxOperation w) : String :=
   | .vmulpd d a b => s!"vmulpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vfmadd231pd d a b => s!"vfmadd231pd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vbroadcastsd d a => s!"vbroadcastsd {avxRm aw a}, {avxReg d}"
+  | .vcvtps2pd d a => s!"vcvtps2pd {avxRm aw a}, {avxReg d}"
   | .vunpcklpd d a b => s!"vunpcklpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vunpckhpd d a b => s!"vunpckhpd {avxRm aw b}, {avxReg a}, {avxReg d}"
   | .vinsertf128 d a b i => s!"vinsertf128 ${const i}, {avxRm aw b}, {avxReg a}, {avxReg d}"

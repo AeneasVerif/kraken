@@ -112,6 +112,11 @@ private theorem roleOp_avxRegN {aw : AvxWidth} {reg : AvxReg aw} {r64 : Reg64}
       some false, 1, .none⟩,
     2, false, false, true, [.ymmR, if isReg then .xmmB else .mem]⟩
 
+@[expose] def vcvtps2pdDesc (isReg : Bool) : XedFormDesc :=
+  ⟨⟨"VCVTPS2PD", true, [0x5A], none, some isReg, none, none, false,
+      none, 0, .none⟩,
+    1, false, false, true, [.ymmR, if isReg then .xmmB else .mem]⟩
+
 @[expose] def vinsertf128Desc (isReg : Bool) : XedFormDesc :=
   ⟨⟨"VINSERTF128", true, [0x18], none, some isReg, none, none, false,
       some false, 1, .uimm8⟩,
@@ -135,6 +140,7 @@ private theorem avx2PdDescs_ok :
      ([3, 4, 5, 6, 7, 8].all fun k => [false, true].all fun y => [false, true].all fun r =>
        hasFormInChunks c (vexPd3Desc k y r)) &&
      ([false, true].all fun r => hasFormInChunks c (vbroadcastsdDesc r)) &&
+     ([false, true].all fun r => hasFormInChunks c (vcvtps2pdDesc r)) &&
      ([false, true].all fun r => hasFormInChunks c (vinsertf128Desc r)) &&
      ([false, true].all fun r => hasFormInChunks c (vextractf128Desc r))) = true := by
   decide
@@ -167,6 +173,10 @@ private theorem hasFormSpec_vexShiftQ (l y : Bool) :
 
 private theorem hasFormSpec_vbroadcastsd (r : Bool) :
     hasFormSpec (vbroadcastsdDesc r) = true := by
+  has_form_spec_auto avx2PdDescs_ok [ruleChunkVecAvx2Pd]
+
+private theorem hasFormSpec_vcvtps2pd (r : Bool) :
+    hasFormSpec (vcvtps2pdDesc r) = true := by
   has_form_spec_auto avx2PdDescs_ok [ruleChunkVecAvx2Pd]
 
 private theorem hasFormSpec_vinsertf128 (r : Bool) :
@@ -220,6 +230,18 @@ theorem encodeVbroadcastsd_len_eq {rr1 rr2 : Nat → ConstExpr → Except String
   | .mem a =>
     exact withRipEst_ok_len_inv
       (vexAvx_mem_body_len_eq "VBROADCASTSD" 2#5 false 0#4 true 1#2 0x19 _ a) h1 h2
+
+theorem encodeVcvtps2pd_len_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
+    {rd : RegMm} {s : AvxRegOrMem .W128} {p1 p2 : EncPacket}
+    (h1 : encodeVcvtps2pd rr1 rd s = .ok p1) (h2 : encodeVcvtps2pd rr2 rd s = .ok p2) :
+    (encodePacket p1).length = (encodePacket p2).length := by
+  unfold encodeVcvtps2pd at h1 h2
+  cases hd : xmmToReg64? rd <;> simp [hd] at h1 h2
+  match s with
+  | .avx (.xmm _) => rw [h1] at h2; cases h2; rfl
+  | .mem a =>
+    exact withRipEst_ok_len_inv
+      (vexAvx_mem_body_len_eq "VCVTPS2PD" 1#5 false 0#4 true 0#2 0x5A _ a) h1 h2
 
 theorem encodeVinsertf128_len_eq {rr1 rr2 : Nat → ConstExpr → Except String (BitVec 32)}
     {rd r1 : RegMm} {s2 : AvxRegOrMem .W128} {imm : ConstExpr} {p1 p2 : EncPacket}
@@ -276,6 +298,16 @@ theorem encodeVbroadcastsd_ok_zero {rr : Nat → ConstExpr → Except String (Bi
     (h : encodeVbroadcastsd rr rd s = .ok p) :
     ∃ p0, encodeVbroadcastsd (fun _ _ => .ok 0#32) rd s = .ok p0 := by
   unfold encodeVbroadcastsd at h ⊢
+  cases hd : xmmToReg64? rd <;> simp [hd] at h ⊢
+  match s with
+  | .avx (.xmm _) => exact ⟨p, h⟩
+  | .mem _ => exact withRipEst_ok_zero h
+
+theorem encodeVcvtps2pd_ok_zero {rr : Nat → ConstExpr → Except String (BitVec 32)}
+    {rd : RegMm} {s : AvxRegOrMem .W128} {p : EncPacket}
+    (h : encodeVcvtps2pd rr rd s = .ok p) :
+    ∃ p0, encodeVcvtps2pd (fun _ _ => .ok 0#32) rd s = .ok p0 := by
+  unfold encodeVcvtps2pd at h ⊢
   cases hd : xmmToReg64? rd <;> simp [hd] at h ⊢
   match s with
   | .avx (.xmm _) => exact ⟨p, h⟩
@@ -590,6 +622,86 @@ theorem encodeVbroadcastsd_sound
         obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
           ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
         have hmw : o1.width = "q" :=
+          (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans (by decide)
+        exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,
+          rfl, hpre.2.2.2.1, o0, o1, hopsEq,
+          ⟨_, ho0, by rw [hvf.2.2.1, hreg.2.1]; exact ymmToReg64_matches hd⟩,
+          ⟨mem, hmem, hmw, hxm⟩⟩
+
+theorem encodeVcvtps2pd_sound
+    {resRip : Nat → ConstExpr → Except String (BitVec 32)}
+    {rd : RegMm} {s : AvxRegOrMem .W128} {p : EncPacket}
+    {pc : Int64} {labels : Kraken.Label → Int64} (tail : List UInt8)
+    (h : encodeVcvtps2pd resRip rd s = .ok p)
+    (hrip : RipResInv resRip pc (encodePacket p).length labels) :
+    XedKrakenDecodeRel (encodePacket p ++ tail) (encodePacket p).length
+      (.avx .W64 .W256 (.vcvtps2pd (.ymm rd) s)) pc labels := by
+  unfold encodeVcvtps2pd at h
+  cases hd : xmmToReg64? rd with
+  | none => simp [hd] at h
+  | some r64d =>
+    simp only [hd] at h
+    match s with
+    | .avx (.xmm rs) =>
+      cases hs : xmmToReg64? rs with
+      | none => simp [hs] at h
+      | some r64s =>
+        simp only [hs, Except.ok.injEq] at h
+        have hpkt := h.symm
+        have hlen := encodePacket_len_bounds_vexAvx p (by rw [hpkt]) (by simp [hpkt])
+          (by rw [hpkt]) (by simp [hpkt, encodeImm])
+        have hval := validPacket_vexAvx_std (p := p) ⟨_, _, _, _, _, _, _, _, by rw [hpkt]⟩
+          (by simp [hpkt]) (by rw [hpkt])
+          (fun _ rm0 hm => by simp [hpkt] at hm; rw [← hm.2]; rfl) hlen
+        have hmat : PacketMatchesDesc p false false (vcvtps2pdDesc true) = true :=
+          packetMatchesDesc_vexAvx (p := p) (by rw [hpkt]; rfl) (by rw [hpkt]; rfl) rfl rfl rfl
+            rfl rfl rfl rfl (Or.inr rfl) rfl (by rw [hpkt]; rfl) (by rw [hpkt]; rfl)
+            (by rw [hpkt]; rfl) (by rw [hpkt]; rfl)
+        obtain ⟨form, env₂, hxd, hfin, hroles⟩ :=
+          encodePacket_decodes_of_desc tail (hasFormSpec_vcvtps2pd true) hval hmat
+            (fun hc => by cases hc)
+        have hroles2 : collectOpRoles form.operands = some [.ymmR, .xmmB] := by
+          simpa [vcvtps2pdDesc] using hroles
+        obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+        have hvf := vexAvx_fields_of_final hfin rfl rfl (by rw [hpkt])
+        have hreg := modrm_fields_of_final hfin (by rw [hpkt])
+        have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
+        exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,
+          rfl, hpre.2.2.2.1, o0, o1, hopsEq,
+          ⟨_, ho0, by rw [hvf.2.2.1, hreg.2.1]; exact ymmToReg64_matches hd⟩,
+          ⟨_, ho1, by rw [hvf.2.2.2.2.1, hreg.2.2]; exact xmmToReg64_matches hs⟩⟩
+    | .mem a =>
+      obtain ⟨_, _, hk'⟩ :=
+        withRipEst_spec h (vexAvx_mem_body_len_eq "VCVTPS2PD" 1#5 false 0#4 true 0#2 0x5A r64d a)
+      try dsimp only [bind, Bind.bind, Except.bind] at hk'
+      cases ha : resolveMemAddr (fun _ disp => resRip (encodePacket p).length disp) 0 a with
+      | error _ => rw [ha] at hk'; cases hk'
+      | ok ma =>
+        rw [ha] at hk'; simp only [Except.ok.injEq] at hk'
+        have hpkt := hk'.symm
+        have hva : validMemAddr ma = true := validMemAddr_of_resolveMemAddr ha
+        have hlen := encodePacket_len_bounds_vexAvx p (by rw [hpkt]) (by simp [hpkt])
+          (by rw [hpkt]) (by simp [hpkt, encodeImm])
+        have hval := validPacket_vexAvx_std (p := p) ⟨_, _, _, _, _, _, _, _, by rw [hpkt]⟩
+          (by simp [hpkt]) (by rw [hpkt])
+          (fun _ rm0 hm => by simp [hpkt] at hm; rw [← hm.2]; exact hva) hlen
+        have hmat : PacketMatchesDesc p false false (vcvtps2pdDesc false) = true :=
+          packetMatchesDesc_vexAvx (p := p) (by rw [hpkt]; rfl) (by rw [hpkt]; rfl) rfl rfl rfl
+            rfl rfl rfl rfl (Or.inr rfl) rfl (by rw [hpkt]; rfl) (by rw [hpkt]; rfl)
+            (by rw [hpkt]; rfl) (by rw [hpkt]; rfl)
+        obtain ⟨form, env₂, hxd, hfin, hroles, hfw⟩ :=
+          encodePacket_decodes_of_desc_w tail (hasFormSpec_vcvtps2pd false) hval hmat
+            (fun hc => by cases hc)
+        have hroles2 : collectOpRoles form.operands = some [.ymmR, .mem] := by
+          simpa [vcvtps2pdDesc] using hroles
+        obtain ⟨o0, o1, hopsEq, ho0, ho1⟩ := nonSuppOps_2 hroles2
+        have hvf := vexAvx_fields_of_final hfin rfl rfl (by rw [hpkt])
+        have hreg := hfin.2.2.2.1
+        rw [show p.modrm? = some (regLo3 r64d, .mem ma) by rw [hpkt]] at hreg
+        have hpre := prefix_fields_of_final_vexAvx hfin (by rw [hpkt])
+        obtain ⟨mem, hmem, hxm⟩ := roleOp_mem_matches hfin (by rw [hpkt]) ha
+          ⟨hvf.2.2.2.1, hvf.2.2.2.2.1⟩ (fun c d32 _ _ hrr => hrip c d32 hrr) ho1
+        have hmw : o1.width = "dq" :=
           (mem_width_of_evalForm hfw (by rw [hopsEq]; simp) hmem).trans (by decide)
         exact ⟨_, hxd, rfl, ⟨hpre.1, hpre.2.1, hpre.2.2.1, hpre.2.2.2.2⟩,
           rfl, hpre.2.2.2.1, o0, o1, hopsEq,

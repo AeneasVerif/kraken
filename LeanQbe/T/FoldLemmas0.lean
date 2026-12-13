@@ -138,6 +138,9 @@ theorem OpCode.eval?_sound : {sig rs : List Ty} → (c : OpCode sig rs) → (arg
   | _, _, .fcvt f g, (a, ()), _, _, h, hw => by
     dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
     exact evalConvertFloat_sound f g a hw
+  | _, _, .vfcvt s d, (a, ()), _, _, h, hw => by
+    dsimp only [OpCode.eval?] at h; simp only [Option.some.injEq] at h; subst h
+    exact evalConvertFloatTree_core s d a hw
   | _, _, .prefetch _, (_, ()), (), _, _, hw => hw
 
 theorem isZeroVal_eq : ∀ (t : Ty) (v : Val t), isZeroVal t v = true → v = zeroVal t

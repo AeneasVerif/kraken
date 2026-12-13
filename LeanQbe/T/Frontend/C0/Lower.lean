@@ -907,6 +907,15 @@ mutual
           propagateRoOnly vp r
           k [(.v4f64, r)]
         | _ => pure .hlt
+    | "c0_v4f64_loadu_f32", [p] =>
+      lowerCallArgs ctx env [.ptr .f32] [p] fun
+        | [(_, vp)] =>
+          emitLoad (Ty.vec 2 f32) vp "v4f32ld" fun x =>
+            emitOp1 (Ty.vec 2 f64) [Ty.vec 2 f32] (.vfcvt (Ty.vec 2 f32) (Ty.vec 2 f64))
+              [x] "v4cvt" fun r => do
+                propagateRoOnly vp r
+                k [(.v4f64, r)]
+        | _ => pure .hlt
     | "c0_v4f64_storeu", [p, v] =>
       lowerCallArgs ctx env [.ptr .f64, .v4f64] [p, v] fun
         | [(_, vp), (_, vv)] => do

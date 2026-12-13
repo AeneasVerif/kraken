@@ -45,6 +45,7 @@ open LeanQbe.T.FC.RegionBytes
 open LeanQbe.T.FC.Index64
 open LeanQbe.T.Native
 open LeanQbe.T.Std.Containers.Spec.ExecCommon
+local macro "u64ToLeBytes" : term => `(LeanQbe.T.Std.Containers.Spec.ExecCommon.u64ToLeBytes)
 
 private theorem ek_swap12 (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
     (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
@@ -175,7 +176,7 @@ public theorem loadBytes_of_byteArr_sep {a : BitVec 64} {bs : List UInt8}
   exact Mem.loadBytes_sep bs a bs.length R m hm rfl (by omega)
 
 private theorem u64ToLeBytes_length (x : BitVec 64) : (u64ToLeBytes x).length = 8 := by
-  simp only [u64ToLeBytes, List.length_map, List.length_range]
+  simp only [Spec.ExecCommon.u64ToLeBytes, List.length_map, List.length_range]
 
 private theorem int_toBytes_nat_eq (k : Nat) :
     ∀ n : Nat,
@@ -297,7 +298,7 @@ private theorem bytesToU64At_zero_cons8 (x : BitVec 64) (rest : List UInt8) :
     rw [Nat.zero_add, List.getD_eq_getElem?_getD,
       List.getElem?_append_left (hlen ▸ hk), List.getElem?_eq_getElem (hlen ▸ hk),
       Option.getD_some]
-    simp only [u64ToLeBytes, List.getElem_map, List.getElem_range]
+    simp only [Spec.ExecCommon.u64ToLeBytes, List.getElem_map, List.getElem_range]
     have hbv : UInt8.ofNat ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256) =
         UInt8.ofBitVec (BitVec.ofNat 8 ((x >>> BitVec.ofNat 64 (8 * k)).toNat % 256)) := rfl
     rw [hbv, UInt8.toNat_ofBitVec, BitVec.toNat_ofNat,
