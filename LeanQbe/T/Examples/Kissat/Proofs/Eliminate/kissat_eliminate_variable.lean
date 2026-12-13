@@ -612,8 +612,8 @@ private theorem ev_entry_tern_slice_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have h_sc_load : loadVal m i64 (hp + 928#64) = some h0.scratch_cap := by
     have hm_sc : (bytes hp h0.toBytes ⋆ R_hdr) m := hm
     rw [FC.bytes_slice hp h0.toBytes 928 8 (by rw [FullHdr.toBytes_length]; decide)
-      (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_scratch_cap, sep_assoc] at hm_sc
-    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64) hm_sc (by decide)
+      (by rw [FullHdr.toBytes_length]; decide), FullHdr.slice_scratch_cap] at hm_sc
+    exact FC.C0Stepper.loadVal_toBytes_bv_of_sep (n := 64) (by framecalc using hm_sc) (by decide)
   refine ev_wp_let_add64 ?_
   refine wp_load_of (v := h0.scratch_cap) (by dsimp only [Arg.val]; exact h_sc_load) ?_
   refine wp_let_cmp _ _ _ _ _ _ rfl ?_
@@ -1151,7 +1151,7 @@ private theorem kissat_eliminate_variable_wp_framed {Γ : Env} {F : ElimExtraFra
     · have := h1.mpr h1v; rw [hval0] at this; cases this
     · have := h2.mp hfv; rw [hval0] at this; cases this
   have hm_hdr0 : (Eq (h0.At hp) ⋆ (ArrSet h0 elimVarArrs vs0 ⋆ (F hp h0 ⋆ R))) m := by
-    simpa only [sep_assoc] using hm0
+    fperm hm0
   unfold Func.wp
   fsplit_wp (ev_entry_tern_slice_wp hm_hdr0
     (fun _ => ev_finish_hhi hQ hs0 hhi0 1#64 (Or.inl rfl) (fun h => by cases h))

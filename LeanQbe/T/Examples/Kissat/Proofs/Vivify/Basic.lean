@@ -59,30 +59,6 @@ public theorem viv_bv32_bit_disj (x mask target : BitVec 32)
     ((x &&& ~~~target) &&& mask) = (x &&& mask) := by
   refine ⟨?_, ?_⟩ <;> (ext i; have := congrArg (·[i]) hm; grind)
 
-public theorem viv_bit24_or_pres (x : BitVec 32) :
-    ((x ||| 0x01000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) ∧
-    ((x ||| 0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) ∧
-    ((x ||| 0x01000000#32) &&& 0x00400000#32) = (x &&& 0x00400000#32) ∧
-    ((x ||| 0x01000000#32) &&& 0x00200000#32) = (x &&& 0x00200000#32) ∧
-    ((x ||| 0x01000000#32) &&& 0x0007FFFF#32) = (x &&& 0x0007FFFF#32) :=
-  ⟨(viv_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by decide)).1,
-   (viv_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).1,
-   (viv_bv32_bit_disj x 0x00400000#32 0x01000000#32 (by decide)).1,
-   (viv_bv32_bit_disj x 0x00200000#32 0x01000000#32 (by decide)).1,
-   (viv_bv32_bit_disj x 0x0007FFFF#32 0x01000000#32 (by decide)).1⟩
-
-public theorem viv_bit24_clear_pres (x : BitVec 32) :
-    ((x &&& ~~~0x01000000#32) &&& 0x00080000#32) = (x &&& 0x00080000#32) ∧
-    ((x &&& ~~~0x01000000#32) &&& 0x00800000#32) = (x &&& 0x00800000#32) ∧
-    ((x &&& ~~~0x01000000#32) &&& 0x00400000#32) = (x &&& 0x00400000#32) ∧
-    ((x &&& ~~~0x01000000#32) &&& 0x00200000#32) = (x &&& 0x00200000#32) ∧
-    ((x &&& ~~~0x01000000#32) &&& 0x0007FFFF#32) = (x &&& 0x0007FFFF#32) :=
-  ⟨(viv_bv32_bit_disj x 0x00080000#32 0x01000000#32 (by decide)).2,
-   (viv_bv32_bit_disj x 0x00800000#32 0x01000000#32 (by decide)).2,
-   (viv_bv32_bit_disj x 0x00400000#32 0x01000000#32 (by decide)).2,
-   (viv_bv32_bit_disj x 0x00200000#32 0x01000000#32 (by decide)).2,
-   (viv_bv32_bit_disj x 0x0007FFFF#32 0x01000000#32 (by decide)).2⟩
-
 public theorem viv_bv32_set_glue_pres {hdr ng : BitVec 32} (hng : ng.toNat < 2 ^ 19) :
     let v := (hdr &&& ~~~0x0007FFFF#32) ||| ng
     (v &&& 0x00080000#32) = (hdr &&& 0x00080000#32) ∧
@@ -109,20 +85,12 @@ public theorem viv_bv32_or_and_cancel {x : BitVec 32} (h : (x &&& 0x80000000#32)
     BitVec.or_zero]
   grind
 
-public theorem viv_bv32_bit31_clr_of_lt {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
-    (x &&& 0x80000000#32) = 0#32 := by
-  grind
-
 public theorem viv_bv32_bit31_set_nz {x : BitVec 32} :
     ((x ||| 0x80000000#32) &&& 0x80000000#32) ≠ 0#32 := by
   intro h
   have h31 := congrArg (·[31]) h
   revert h31
   simp [show (0x80000000#32 : BitVec 32)[31] = true by decide]
-
-public theorem viv_bv32_ne_sent_of_lt {x : BitVec 32} (hlt : x.toNat < 2 ^ 31) :
-    x ≠ 0xFFFFFFFF#32 := by
-  grind
 
 public theorem viv_bv32_garb_bits (x : BitVec 32) :
     ((x ||| 0x00080000#32) &&& 0x00080000#32) ≠ 0#32 ∧
@@ -234,19 +202,6 @@ public theorem viv_arena_hdr_update_viv_pres {F_cur : List (List Nat)} {cv al : 
     · subst hrc; rw [List.getElem?_set_self hcr, Option.getD_some]; exact hg
     · rw [List.getElem?_set_ne (Ne.symm hrc)]
   · dsimp only [ar']; rw [List.getElem?_set_ne hne1]
-
-public theorem viv_arenaVivPres_refl (al : Nat) (ar : List (BitVec 32)) :
-    VivArenaVivPres al ar ar :=
-  ⟨rfl, fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩⟩
-
-public theorem viv_arenaVivPres_trans {al : Nat} {ar0 ar1 ar2 : List (BitVec 32)}
-    (h01 : VivArenaVivPres al ar0 ar1) (h12 : VivArenaVivPres al ar1 ar2) :
-    VivArenaVivPres al ar0 ar2 := by
-  refine ⟨h12.1.trans h01.1, fun r hr => ?_⟩
-  obtain ⟨a1, b1, c1, d1, e1, f1, g1, s1⟩ := h01.2 r hr
-  obtain ⟨a2, b2, c2, d2, e2, f2, g2, s2⟩ := h12.2 r (h01.1.symm ▸ hr)
-  exact ⟨a2.trans a1, b2.trans b1, c2.trans c1, d2.trans d1, e2.trans e1,
-    f2.trans f1, g2.trans g1, s2.trans s1⟩
 
 public theorem viv_arenaGluePres_refl (al : Nat) (ar : List (BitVec 32)) :
     VivArenaGluePres al ar ar :=
@@ -1198,5 +1153,18 @@ public theorem viv_frameDecOk_of_backtrack {h h' : FullHdr} {vs vs' : ArrVals}
   · rw [hval_p _ hdl_lt, ite_eq_left hle_tl]; exact hval
   · rw [hlvl_p _ hdl_v hle_tl]; exact hlvl
   · rw [hrsn_p _ hdl_v hle_tl]; exact hrsn
+
+public theorem viv_nodup_len_le {α : Type} [DecidableEq α] :
+    ∀ {xs ys : List α}, xs.Nodup → (∀ x ∈ xs, x ∈ ys) → xs.length ≤ ys.length
+  | [], _, _, _ => Nat.zero_le _
+  | a :: xs, ys, hnd, hsub => by
+    rw [List.nodup_cons] at hnd
+    have ha : a ∈ ys := hsub a (List.mem_cons_self ..)
+    have ih := viv_nodup_len_le hnd.2 (ys := ys.erase a) fun x hx =>
+      (List.mem_erase_of_ne (fun h => hnd.1 (by rw [← h]; exact hx))).mpr
+        (hsub x (List.mem_cons_of_mem a hx))
+    have hpos : 0 < ys.length := List.length_pos_of_mem ha
+    rw [List.length_erase_of_mem ha] at ih
+    simp only [List.length_cons]; omega
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

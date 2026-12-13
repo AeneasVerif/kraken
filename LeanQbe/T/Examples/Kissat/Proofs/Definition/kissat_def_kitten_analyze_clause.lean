@@ -958,10 +958,6 @@ private theorem anaCl_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
         rw [hnc_def] at h1
         exact hret_noop (Or.inl h1)
     · ftactic =>
-        have h1 : ((scr[16856 / 4]) <<< 2#32).toNat < (scr[16772 / 4]).toNat := by assumption
-        change ((scr[4214]'h4214) <<< 2#32).toNat < (scr[4193]'h4193).toNat at h1
-        rw [hmv_def, hnc_def, fa1_bv32_shl2 (by omega)] at h1; omega
-    · ftactic =>
         have h1 : (scr[16856 / 4]).toNat < (scr[16768 / 4]).toNat := by assumption
         change (scr[4214]'h4214).toNat < (scr[4192]'h4192).toNat at h1
         rw [hmv_def, hnv_def] at h1
@@ -977,16 +973,14 @@ private theorem anaCl_prologue_wp {Γ : Env} {Q : Post []} {X : XPost}
         have hi33 := scr_reg_lt_ac 33 4 (Nat.lt_of_lt_of_le hcid_lt hnc_le) hfit
         rw [← scr_getElem_getD hi29, ← scr_getElem_getD hi33] at hcl_buf
         have hgt : (scr[4207]'h4207).toNat <
-            (scr[4224 + 29 * (scr[4214]'h4214).toNat + cid.toNat]'(by
-              simpa only [hmv_def] using hi29) +
+            ((scr[4224 + 29 * (scr[4214]'h4214).toNat + cid.toNat]'(by
+              simpa only [hmv_def] using hi29)).toNat +
             (scr[4224 + 33 * (scr[4214]'h4214).toNat + cid.toNat]'(by
-              simpa only [hmv_def] using hi33) &&& 65535#32)).toNat := by assumption
-        have hgt' : acap.toNat < (scr[4224 + 29 * mv.toNat + cid.toNat]'hi29 +
-            (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 &&& 65535#32)).toNat := by
+              simpa only [hmv_def] using hi33) &&& 65535#32).toNat) % 2 ^ 32 := by assumption
+        have hgt' : acap.toNat < ((scr[4224 + 29 * mv.toNat + cid.toNat]'hi29).toNat +
+            (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33 &&& 65535#32).toNat) % 2 ^ 32 := by
           simpa only [hmv_def, hac_def] using hgt
-        rw [scr_bv32_add
-          (by have := scr_bv32_and_ffff_le (scr[4224 + 33 * mv.toNat + cid.toNat]'hi33); omega)]
-          at hgt'; omega
+        omega
     · ftactic =>
         have hcid_lt : cid.toNat < nc.toNat := by
           have hnot : ¬ (scr[16772 / 4]).toNat ≤ cid.toNat := by assumption

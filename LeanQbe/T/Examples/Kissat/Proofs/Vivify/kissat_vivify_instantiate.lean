@@ -25,6 +25,8 @@ import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_vivify_instantiate` (`Proofs.Vivify.kissat_vivify_instantiate`)
@@ -61,16 +63,14 @@ private theorem instArTail_box {hp ar_ptr : BitVec 64} {h : FullHdr} {ar : List 
     (hm : (Eq (h.At hp) ⋆ array (t := i32) ar_ptr ar ⋆
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m) :
     (array (t := i32) ar_ptr ar ⋆ InstArTailBox hp h e vs R) m := by
-  unfold InstArTailBox
-  rwa [sep_comm (Eq _), sep_assoc] at hm
+  fperm [InstArTailBox] hm
 
 private theorem instArTail_unbox {hp ar_ptr : BitVec 64} {h : FullHdr} {ar : List (BitVec 32)}
     {e : List (BitVec 64)} {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i32) ar_ptr ar ⋆ InstArTailBox hp h e vs R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) ar_ptr ar ⋆
       (array64 (hp - 2304#64) e ⋆ ArrSet h instRestAr vs ⋆ R)) m := by
-  unfold InstArTailBox at hm
-  rwa [← sep_assoc, sep_comm (array _ _)] at hm
+  fperm [InstArTailBox] hm
 
 private theorem inst_vs_watch3_unowned (vs : ArrVals) (wv ws wso : List (BitVec 32)) :
     ∀ a, a ∉ vivFullArrs →
@@ -444,7 +444,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                 ftactic =>
                   have hsub_af : ([.arena, .flags] : List ArrayFieldTag) ⊆ vivFullArrs := by decide
                   have hhm_c := viv_carve_x hsub_af vivFullArrs_nodup (by decide) hmg
-                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hhm_c
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hhm_c
                   have har_eq_pt : (hag.set_num_irred ni').arena = h3c.arena := by cases h3c; rfl
                   have hfl_eq_pt : (hag.set_num_irred ni').flags = h3c.flags := by cases h3c; rfl
                   rw [har_eq_pt, hfl_eq_pt] at hhm_c
@@ -477,7 +477,7 @@ private theorem inst_bin_decr_garb_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPos
                         { vs_g with flags := fl' } ⋆ R) m' := by
                     rw [ArrSet.carve [ArrayFieldTag.arena, .flags] hsub_af vivFullArrs_nodup
                       (by decide)]
-                    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+                    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
                     rw [har_eq_pt, hfl_eq_pt, ← hvs_rem]; framecalc using hmo
                   have hc : (hag.set_num_irred ni').set_num_redundant hag.num_redundant =
                       hag.set_num_irred ni' := by cases h3c; rfl
@@ -925,7 +925,7 @@ private theorem inst_shrink_post_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 
             exact ha5.lits_lt cref.toNat href5 hgarb5 _
               ((arenaClauseLits_mem_iff hbd5).mpr ⟨k, by rw [hsz5_eq]; exact hk, rfl⟩)
           have hmv5 : h5.max_vars = h_uw.max_vars := congrArg FullHdrCfg.max_vars hcfg_uw5
-          have har5_ptr : h5.arena = h_uw.arena := by cases h_uw; simp_all [FullHdr.CfgEq]
+          have har5_ptr : h5.arena = h_uw.arena := congrArg FullHdrCfg.arena hcfg_uw5
           sym =>
             fsteps_nogrp
             ftactic =>
@@ -1785,7 +1785,7 @@ private theorem inst_post_prop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           (lit := lit) (hdr0 := vs3.arena[cref.toNat]'hcref_lt3)
           (old_sz := vs3.arena[cref.toNat + 2]'hcref2_lt3) (m3 := m')
           rfl rfl hbd_c hkept htm0 hcl3_3 ?_
-        unfold instRestAr; simp only [sep_assoc] at hm3 ⊢; exact hm3
+        fperm [instRestAr, FullHdr.At] hm3
     · ftactic =>
         rename_i m' hm3
         have hcl3c_ne3 : ¬(h3.set_viv_cnt (h3.viv_cnt + 1#64)).cur_level = 3#64 := by assumption
@@ -1801,7 +1801,7 @@ private theorem inst_post_prop_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           (l0 := vs3.arena[cref.toNat + 3]'hcref3_lt3) (m3 := m')
           rfl rfl rfl hbd_c ⟨hkept.1, hkept.2.1, hkept.2.2.1, hkept.2.2.2.1, hkept.2.2.2.2.1⟩
           hcl3_ge4 r3.dm hcl3_le ?_
-        unfold instRestAr; simp only [sep_assoc] at hm3 ⊢; exact hm3
+        fperm [instRestAr, FullHdr.At] hm3
 
 private noncomputable def instPropTailExpr (hp vals_ptr lvl_ptr : BitVec 64)
     (cref lit : BitVec 32) (cref64 : Val i64) : Expr Val Cont [i64] :=
@@ -1874,7 +1874,7 @@ private theorem inst_prop_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : 
           · ftactic =>
               refine ⟨?_, hm3⟩
               have : (2#64 : BitVec 64) ≤ h3.cur_level := by assumption
-              bv_omega
+              wnf_omega
     · ftactic =>
         have hpr1 : pr = 1#64 := by assumption
         have hon1 := hvp.on_1 hpr1

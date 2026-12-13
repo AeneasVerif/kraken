@@ -759,7 +759,7 @@ private theorem viv_commit_copy_core_wp {Γ : Env}
               rw [List.getElem?_set_self hidx_ar_lt, List.getElem?_eq_getElem hidx_ws_lt]
             · rw [List.getElem?_set_ne (by omega)]; exact hpref q (by omega)
           refine ⟨ar_nxt, by change (idx + 1#32).toNat ≤ olen.toNat; rw [hsucc]; omega,
-            hnxt_len, hout_nxt, hpref_nxt, by simpa only [sep_assoc] using hm'⟩
+            hnxt_len, hout_nxt, hpref_nxt, by fperm hm'⟩
       · ftactic =>
           have hnlt : ¬(idx < olen) := by assumption
           have heq : idx.toNat = olen.toNat := by rw [BitVec.lt_def] at hnlt; omega
@@ -831,14 +831,14 @@ public theorem viv_commit_elim_c_if_wp {Γ : Env}
     exact hK fl' m' hfl' hm'
   · intro Js hJs
     have hms : (Eq (h.At hp) ⋆ (ArrSet h vivCommitArrs vs ⋆ R)) m := by
-      simpa only [sep_assoc] using hm
+      fperm hm
     clear hm
     sym =>
       fsteps_nogrp
       · ftactic =>
           have hmc : (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.flags vs.flags ⋆
               (Eq (h.At hp) ⋆ ArrSet h vivCommitArenaFlagsRem vs ⋆ R)) m := by
-            have h1 := viv_commit_carve_arena_flags (by simpa only [sep_assoc] using hms)
+            have h1 := viv_commit_carve_arena_flags (by fperm hms)
             framecalc using h1
           clear hms
           refine viv_commit_elim_c_loop_wp hfl_len hb.max_vars_lt hbd_ar hbd_sz hlits hmc ?_
@@ -858,7 +858,7 @@ public theorem viv_commit_elim_c_if_wp {Γ : Env}
           exact hJs m' ⟨fl', hfl', hm_m⟩
       · ftactic =>
           have hvs_id : { vs with flags := vs.flags } = vs := by cases vs; rfl
-          exact ⟨vs.flags, rfl, by rw [hvs_id]; simpa only [sep_assoc] using hms⟩
+          exact ⟨vs.flags, rfl, by rw [hvs_id]; fperm hms⟩
 
 private theorem viv_commit_mark_added_if_wp {Γ : Env}
     (hMarkAdded : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec)
@@ -1049,14 +1049,16 @@ private theorem viv_commit_push_two_wp {Γ : Env}
   have hm3_w : (Eq (h3.At hp) ⋆ array (t := i32) h3.work_stk2 vs3.work_stk2 ⋆
       ArrSet h3 (vivCommitArrs.filter (· ∉ [.work_stk2])) vs3 ⋆ R) m3 := by
     rw [hcarve_w] at hm3
-    simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm3
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm3
+    fperm hm3
   clear hm3
   sym =>
     fsteps_nogrp
     ftactic =>
       have hm3_m : (Eq (h3.At hp) ⋆ ArrSet h3 vivCommitArrs vs3 ⋆ R) m3 := by
         rw [hcarve_w]
-        simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hm3_w
+        simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+        fperm hm3_w
       clear hm3_w
       have hw3 : WatchesInv F_cur h3.cur_vars.toNat h3.arena_len.toNat h3.wlen.toNat
           vs3.arena vs3.watch_vec vs3.watch_stk := by
@@ -1108,7 +1110,7 @@ private theorem viv_commit_push_two_wp {Γ : Env}
                 hcw_o.watches
             rw [ArrSet.congr_hdr (h := h_o) (h' := h_oom) rfl] at hm_oom
             have hm_oom' : (Eq (h_oom.At hp) ⋆ ArrSet h_oom vivCommitArrs vs_o ⋆ R) m_oom := by
-              simpa only [sep_assoc] using hm_oom
+              fperm hm_oom
             clear hm_oom
             refine wp_join0 (fun m_fin =>
               ∃ h_fin vs_fin,
@@ -1768,6 +1770,6 @@ public theorem viv_commit_shrink_wp {Γ : Env}
         hcv2 hal2 hfr2 hpr2 hfl2 hcl2 htl2 hmcl2 hext2 hoom2 hdw_base habs2
         rfl hws2_ptr hrefs2 hun_base (hgu23_ma.trans hgu2) hcref_lt hcref_bd href2 hgarb2
         hhdr0 hszo holen3 holen_lt holen_mv harL_len houtL hprefL rfl
-        hlits_lt hlits_nd hlits_ent hQ (by simpa only [sep_assoc] using hmL2)
+        hlits_lt hlits_nd hlits_ent hQ (by fperm hmL2)
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

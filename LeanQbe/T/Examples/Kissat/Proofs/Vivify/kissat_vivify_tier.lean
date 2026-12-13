@@ -199,7 +199,7 @@ private theorem tier_clauseLoop_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
                   rw [Lib.BvIndex.bv64_sub_toNat (by rw [hb1]; omega), hb1]; omega
                 have hm2_rr := viv_carve_x (sub := [.red_refs]) (by decide)
                   vivFullArrs_nodup (by decide) hm2
-                simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm2_rr
+                simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm2_rr
                 rw [hrr_eq] at hm2_rr
                 sym =>
                   fsteps_nogrp

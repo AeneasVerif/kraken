@@ -71,7 +71,7 @@ private theorem bws_list_swap_perm {xs : List (BitVec 32)} {i j : Nat}
     have hget : (xs.set j xs[i])[i]'(by simp [hi]) = xs[i] := by
       simp [List.getElem_set_ne (Ne.symm hij)]
     rw [hget] at h1
-    by_cases h1v : xs[i] = v <;> by_cases h2v : xs[j] = v <;> simp_all <;> omega
+    rw [h2] at h1; exact Nat.add_right_cancel h1
 
 private theorem bws_list_set_take {α : Type} (l : List α) (m n : Nat) (a : α) :
     (l.set m a).take n = (l.take n).set m a := by
@@ -114,7 +114,7 @@ public theorem kissat_vivify_best_watch_slice_wp (Γ : Env) :
     have : (lits[start.toNat]'hst_lits).toNat < 2 * h.max_vars.toNat := by omega
     grind (instances := 0)
   have hst1_eq : (start + 1#32).toNat = start.toNat + 1 := by grind (instances := 0)
-  rw [bws_arrSet_eq] at hm0; simp only [sep_assoc] at hm0
+  rw [bws_arrSet_eq] at hm0
   unfold Func.wp kissat_vivify_best_watch_slice_body
   sym =>
     fsteps_nogrp

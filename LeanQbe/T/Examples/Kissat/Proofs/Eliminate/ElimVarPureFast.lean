@@ -433,7 +433,7 @@ private theorem ev_pure_mark_push_wp {Γ : Env} {F : ElimExtraFrame} {F0 : CNF N
       fsteps_nogrp
       · ftactic =>
           rename_i mF pkF _ hpkF_len hmF
-          have hsF := hback_fl pkF mF hpkF_len (by simpa only [sep_assoc] using hmF)
+          have hsF := hback_fl pkF mF hpkF_len (by fperm hmF)
           clear hm hmF hback_fl R_fvs
           have hhlenF : ((vs.scratch_buf[hidx.toNat]'(by
               rw [hscr_len]; exact hhidx_lt)).setWidth 64).toNat ≤ h.cur_vars.toNat := by
@@ -728,7 +728,7 @@ private theorem ev_pure_bin_branch_wp {Γ : Env} {F : ElimExtraFrame} (hF : Elim
                                 rename_i mD ws2' _ hpk_l hmD
                                 exact hJdec ws2' mD ⟨hpk_l.trans hws2_R,
                                   hback_occ ws2' mD (hpk_l.trans hws2_R)
-                                    (by simpa only [sep_assoc] using hmD)⟩
+                                    (by fperm hmD)⟩
                             · ftactic => exact hJdec vsR.work_stk2 mR ⟨hws2_R, hsR⟩
                       · ftactic => exact hJocc vsR.work_stk2 mR ⟨hws2_R, hsR⟩
                       · ftactic => exact hJocc vsR.work_stk2 mR ⟨hws2_R, hsR⟩
@@ -944,7 +944,7 @@ private theorem ev_pure_clear_occ_wp {Γ : Env} {F : ElimExtraFrame}
     · ftactic =>
         rename_i mO ws2' _ hpk_l hmO'
         exact hJ0 ws2' mO ⟨hpk_l.trans hws2_l,
-          hback_ws2 ws2' mO (hpk_l.trans hws2_l) (by simpa only [sep_assoc] using hmO')⟩
+          hback_ws2 ws2' mO (hpk_l.trans hws2_l) (by fperm hmO')⟩
     · ftactic => exact hJ0 vsClr.work_stk2 mClr ⟨hws2_l, hsClr⟩
 
 private theorem ev_pure_clear_deact_wp {Γ : Env} {F : ElimExtraFrame} (hF : ElimFrameOk F)

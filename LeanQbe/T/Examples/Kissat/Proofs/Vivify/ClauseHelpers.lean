@@ -531,20 +531,6 @@ public theorem viv_clause_perm_pres {tmp tmp' : List (BitVec 32)} {lits : List N
     fun l hl => htmp_sub l (hp_map.mem_iff.mp hl),
     fun l hl => (har_sub l hl).imp (fun h => hp_map.mem_iff.mpr h) id⟩
 
-public theorem viv_clause_ar_perm_pres {ar ar' tmp : List (BitVec 32)}
-    {vals : List (BitVec 8)} {lvl : List (BitVec 32)} {cref nsz : Nat}
-    (hperm : (arenaClauseLits ar' cref).Perm (arenaClauseLits ar cref))
-    (htmp_sub : ∀ l ∈ (tmp.take nsz).map BitVec.toNat, l ∈ arenaClauseLits ar cref)
-    (har_sub : ∀ l ∈ arenaClauseLits ar cref,
-      l ∈ (tmp.take nsz).map BitVec.toNat ∨
-      (vals[l]?.getD 0#8 = 0xFF#8 ∧ (lvl[l / 2]?.getD 0#32).toNat = 0)) :
-    (∀ l ∈ (tmp.take nsz).map BitVec.toNat, l ∈ arenaClauseLits ar' cref) ∧
-    (∀ l ∈ arenaClauseLits ar' cref,
-      l ∈ (tmp.take nsz).map BitVec.toNat ∨
-      (vals[l]?.getD 0#8 = 0xFF#8 ∧ (lvl[l / 2]?.getD 0#32).toNat = 0)) :=
-  ⟨fun l hl => hperm.mem_iff.mpr (htmp_sub l hl),
-   fun l hl => har_sub l (hperm.mem_iff.mp hl)⟩
-
 public theorem viv_clause_fdec_to_trail_dec {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} {cref : Nat}
     (hw : CoreWitnessInv F0 F_cur h vs) (hfd : VivFrameDecOk h vs)
@@ -642,7 +628,7 @@ public theorem viv_clause_decide_pres {F0 : CNF Nat} {F_cur : List (List Nat)}
 
 /-! ## 3. `ArrSet` Carving & `VivRel` Call Lifting Helpers -/
 
-public theorem viv_rel_carve_tags {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
+private theorem viv_rel_carve_tags {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} (sub : List ArrayFieldTag) (hsub : sub ⊆ vivFullArrs) (hnd : sub.Nodup)
     (R : Mem 64 → Prop) :
     (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) =
@@ -1097,15 +1083,6 @@ public theorem viv_tmp_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 
   rw [viv_rel_carve_tags [ArrayFieldTag.tmp_lits] (by decide) (by decide), viv_arrSet_1] at hm
   exact hm
 
-public theorem viv_tmp_uncarve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-      (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (vivFullArrs.filter (· ∉ [ArrayFieldTag.tmp_lits])) vs ⋆ R)) m) :
-    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m := by
-  rw [viv_rel_carve_tags [ArrayFieldTag.tmp_lits] (by decide) (by decide), viv_arrSet_1]
-  exact hm
-
 public theorem viv_filter_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
@@ -1151,20 +1128,6 @@ public theorem viv_unit_chk_carve {hp : BitVec 64} {h : FullHdr} {ext : List (Bi
   dsimp only [arrAtom] at hm
   framecalc using hm
 
-public theorem viv_unit_chk_uncarve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆
-      array (t := i8) h.values vs.values ⋆ array (t := i32) h.level vs.level ⋆
-      array (t := i32) h.reason vs.reason ⋆
-      (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (vivFullArrs.filter
-          (· ∉ [ArrayFieldTag.arena, .values, .level, .reason])) vs ⋆ R)) m) :
-    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m := by
-  rw [viv_rel_carve_tags [ArrayFieldTag.arena, .values, .level, .reason]
-    (by decide) (by decide), viv_arrSet_4]
-  dsimp only [arrAtom]
-  framecalc using hm
-
 public theorem viv_loop_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
     {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m) :
@@ -1202,19 +1165,6 @@ public theorem viv_mi_carve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 6
   rw [viv_rel_carve_tags [ArrayFieldTag.tmp_lits, .values, .trail_pos]
     (by decide) (by decide), viv_arrSet_3] at hm
   dsimp only [arrAtom] at hm
-  framecalc using hm
-
-public theorem viv_mi_uncarve {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)}
-    {vs : ArrVals} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
-      array (t := i8) h.values vs.values ⋆ array (t := i32) h.trail_pos vs.trail_pos ⋆
-      (array64 (hp - 2304#64) ext ⋆
-        ArrSet h (vivFullArrs.filter
-          (· ∉ [ArrayFieldTag.tmp_lits, .values, .trail_pos])) vs ⋆ R)) m) :
-    (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ ArrSet h vivFullArrs vs ⋆ R) m := by
-  rw [viv_rel_carve_tags [ArrayFieldTag.tmp_lits, .values, .trail_pos]
-    (by decide) (by decide), viv_arrSet_3]
-  dsimp only [arrAtom]
   framecalc using hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

@@ -682,6 +682,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
   sym =>
     fsteps_nogrp
     ftactic =>
+      rename_i pk pk_h _ _; (try rw [hp1_idx] at pk_h); subst pk_h
       refine wp_join0 (fun mO => ∃ wvecO wstkO wsortO wlO wuO,
         WatchArenaBounds (collectRewatchHdr h wlO wuO h.oom) ∧
         wvecO.length = 4 * h.max_vars.toNat ∧ wstkO.length = h.wcap.toNat ∧
@@ -768,9 +769,7 @@ private theorem rewatch_push_pair_wp {Γ : Env}
                 fun ok1 wvec1 wstk1 wsort1 wl1 wu1 m1 hb1 hlen1 hlay1 hoth1 hok1 hfail1 hm1 => ?_⟩
             · refine rewatchMem_to_push_pre (?_ : RwRankMem hp h wl wu h.oom ar1 vs.values
                   vs.level wvec wstk wsort R _)
-              have har1_eq : ar.set (BitVec.ofNat 64 p + 1).toNat 2#32 = ar1 := by
-                simp only [ar1, hp1_idx]
-              rw [← har1_eq]; framecalc
+              framecalc
             have hwv1 : wvec1.length = 4 * h.max_vars.toNat := by
               have := hlen1 .watch_vec (by decide); exact this
             have hwl1 : wstk1.length = h.wcap.toNat := by

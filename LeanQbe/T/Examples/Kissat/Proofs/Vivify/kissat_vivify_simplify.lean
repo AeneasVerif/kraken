@@ -393,11 +393,11 @@ private theorem viv_simplify_shrink_wp {Γ : Env}
         fsteps_nogrp
         ftactic =>
           rename_i m3 ar_fin har_fin hlen_fin hm3
-          rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm3
           exact viv_simplify_shrink_fin hb2 hlen2 hcw2 hnd0 hcfg02 hl2 hdm2 hcv2 hal2 hfr2
             hpr2 hfl2 htl2 hmcl2 hext2 hoom2 hbin2 har2 hun2 hgu2 href2 hgarb2 hcref2_lt
             hhdr0 hold_bv hold_bd har2_bd hnsz3 hnsz_lt har_in_eq harL_len hin hout
-            hkept_len hlits_lt h_ent h_nodup hnh0 hnhdr har_s har_s_len har_fin hQ hm3
+            hkept_len hlits_lt h_ent h_nodup hnh0 hnhdr har_s har_s_len har_fin hQ
+            (by fperm [FullHdr.At] hm3)
     · intro Js2 hJs2
       dsimp only
       have hsw : hdr0 &&& 8388608#32 = 0#32 ↔ nh0 &&& 8388608#32 = 0#32 := by
@@ -421,7 +421,7 @@ private theorem viv_simplify_shrink_wp {Γ : Env}
             refine ⟨pk3, rfl, ?_, ?_, ?_⟩
             · rw [pk3_h]; congr 1; omega
             · rw [pk3_h, List.length_set, har_in_len]
-            · rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm2; exact hm2
+            · fperm [FullHdr.At] hm2
         · ftactic =>
             have h8_1 : nh0 &&& 8388608#32 ≠ 0#32 := by assumption
             have h1_eq : hdr0 &&& 8388608#32 ≠ 0#32 := fun h => h8_1 (hsw.mp h)
@@ -643,7 +643,7 @@ private theorem viv_simplify_loop2_step_wp {Γ : Env}
                 rw [hnsz1_eq] at hq
                 rw [pk_h, List.getElem?_set_ne (by omega)]
                 exact hout q (by omega)
-              · rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm1; exact hm1
+              · fperm [FullHdr.At] hm1
           · ftactic =>
               have hc_nz : BitVec.signExtend 32
                   (vs2.values[(arL[cref.toNat + i2.toNat + 3]'har_i2_len).toNat]'hval_bd) ≠
@@ -1062,7 +1062,7 @@ private theorem viv_simp_flag_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hmf : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆
       array (t := i8) h0.values vs0.values ⋆ array (t := i32) h0.flags vs0.flags ⋆
       ArrSet h0 vivSimpRemArrs.tail vs0 ⋆ R) m := by
-    rw [viv_simp_rem_carve] at hm; simpa only [sep_assoc] using hm
+    rw [viv_simp_rem_carve] at hm; fperm hm
   clear hm
   refine wp_join_group (ts := []) (fun _ m_f => ∃ fl1, fl1.length = vs0.flags.length ∧
     (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆ array (t := i8) h0.values vs0.values ⋆
@@ -1073,7 +1073,7 @@ private theorem viv_simp_flag_branch_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     have hm_f2 : (Eq (h0.At hp) ⋆ array (t := i32) h0.arena ar ⋆
         array (t := i8) h0.values vs0.values ⋆
         ArrSet h0 vivSimpRemArrs { vs0 with flags := fl1 } ⋆ R) m_f := by
-      rw [hrem2]; simpa only [sep_assoc] using hm_f
+      rw [hrem2]; fperm hm_f
     exact hAfter fl1 m_f hlen2 hcw2 hun2 hm_f2
   · intro J hJ
     exact hBody J (fun fl1 m_f hfl1 hm_f => hJ () m_f ⟨fl1, hfl1, hm_f⟩) hmf
@@ -1249,8 +1249,7 @@ private theorem viv_simplify_nsz0_branch
   have hm_fin : (Eq ((h0.set_inconsistent 1#64).At hp) ⋆
       ArrSet (h0.set_inconsistent 1#64) vivSimplifyArrs { vs0 with arena := arL } ⋆ R) m' := by
     apply viv_simplify_merge_of_carved
-    rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
-    rw [← hvs_rem]; exact hm'
+    rw [← hvs_rem]; fperm [FullHdr.set_inconsistent] hm'
   exact viv_simplify_nsz0_post (h0 := h0) (vs0 := vs0)
     hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl rfl rfl rfl rfl
     id rfl (fun _ _ => rfl) rfl harL_len hout0 (hkp.2.2.2.2 hnil) hQ hm_fin
@@ -1618,7 +1617,6 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                               fsteps_nogrp
                               ftactic =>
                                 rename_i m_ar pk pk_h hpk_len hm_ar m' hm'
-                                rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
                                 exact viv_simplify_nsz1_prep_wp hUnit (h0 := h0) (h2 := h0)
                                   (vs0 := vs0) (vs2 := { vs0 with flags := fl1 })
                                   (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
@@ -1634,7 +1632,7 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                                     rcases hq with h | h; exact Or.inl h
                                     rw [hnsz1]; exact Or.inr h))
                                   (by rw [← hi2_eq, ← hnsz_len, hnsz1]; rfl)
-                                  hkp.2.2.2.1 hkp.1 rfl pk_h hQ hm'
+                                  hkp.2.2.2.1 hkp.1 rfl pk_h hQ (by fperm [FullHdr.At] hm')
                       · ftactic =>
                           have hi2_nlt : ¬ i2.toNat < vs0.arena[cref.toNat + 2].toNat := by
                             assumption
@@ -1687,11 +1685,11 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                               hi2_le (by assumption) hnsz_len
                               (by assumption) (by assumption) (by assumption)
                           have hkp := vivSimpKept_props hcw0 hnd0 hl0 hal_len0 href0 hgarb0 hne1_all
-                          rw [← sep_assoc, ← sep_assoc, ← sep_assoc] at hm'
                           exact viv_simplify_shrink_wp (h0 := h0) (h2 := h0)
                             (vs0 := vs0) (vs2 := vs0) (hdr0 := vs0.arena[cref.toNat]'hcref_lt)
                             (old_sz_bv := vs0.arena[cref.toNat + 2]'hcref2_lt)
-                            (arL := arL) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0 rfl rfl rfl rfl
+                            (arL := arL) (ar_in := pk2) hb0 hlen0 hcw0 hnd0 rfl hl0 hdm0
+                            rfl rfl rfl rfl
                             rfl rfl rfl rfl rfl id rfl (fun _ _ => rfl) rfl
                             href0 hgarb0 hcref_lt hcref2_lt hhdr0_eq rfl hold_bd hal_len0
                             hbd2 hnsz3 hnsz_lt
@@ -1699,6 +1697,6 @@ public theorem kissat_vivify_simplify_wp (Γ : Env)
                             (by rw [pk2_h, pk1_h]) harL_len
                             (fun j hj => by rw [hold32, ← hi2_eq]; exact hin j hj) hout
                             hkept_len (hold32 ▸ hkp.2.2.2.1) (hold32 ▸ hkp.1) (hold32 ▸ hkp.2.1)
-                            rfl hQ hm'))
+                            rfl hQ (by fperm [FullHdr.At] hm')))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

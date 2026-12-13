@@ -601,7 +601,7 @@ private theorem bb_prop_after_step
     fjoin_same
     · fsteps_nogrp
       ftactic =>
-        rename_i _ ticks'
+        rename_i ticks'
         have hte_cv_b := BbTrailInv.te_le_cur_vars hinv_b.trail_inv
         have hp1 : (prop + 1#64).toNat = prop.toNat + 1 :=
           Lib.BvIndex.bv64_add1_toNat (by pruned_omega)

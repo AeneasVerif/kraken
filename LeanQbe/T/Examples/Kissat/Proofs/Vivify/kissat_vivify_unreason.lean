@@ -40,7 +40,7 @@ private theorem unr_arrSet_carve (h : FullHdr) (vs : ArrVals) :
         ArrSet h (vivUnreasonArrs.filter (· ∉ [.trail, .reason])) vs) := by
   have hc := ArrSet.carve (h := h) (as := vivUnreasonArrs) (vs := vs) [.trail, .reason]
     (by decide) vivUnreasonArrs_nodup (by decide)
-  simpa only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] using hc
+  rw [hc]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem unr_backtrackOk {h : FullHdr} {vs : ArrVals}
     (hmv : h.max_vars.toNat < 2 * dimacsBound) (hcv : h.cur_vars.toNat ≤ h.max_vars.toNat)
@@ -237,7 +237,6 @@ public theorem kissat_vivify_unreason_wp (Γ : Env)
           Classical.byContradiction fun h0 =>
             hcl_ne0 (BitVec.eq_of_toNat_eq (by rw [show (0#64).toNat = 0 from rfl]; omega))
         rw [unr_arrSet_carve] at hm0
-        simp only [sep_assoc] at hm0
         refine wp_while_state_pure (ts := [i64]) (α := BitVec 64) (fun i => (i, ()))
           (fun i => h.trail_end.toNat - i.toNat)
           (fun i => i.toNat ≤ h.trail_end.toNat ∧
@@ -314,7 +313,7 @@ public theorem kissat_vivify_unreason_wp (Γ : Env)
                         fsteps_nogrp
                         · ftactic =>
                             have hm_back : (Eq (h.At hp) ⋆ ArrSet h vivUnreasonArrs vs ⋆ R) m0 := by
-                              rw [unr_arrSet_carve]; simpa only [sep_assoc] using hm0
+                              rw [unr_arrSet_carve]; fperm hm0
                             refine wp_call_of_spec _ _ (hBtArr _ m0 _ X ?_)
                             dsimp only [backtrackArrSetSpec, vals, Arg.val]
                             refine ⟨h, vs, R, unr_backtrackOk hmv hcv hte hcl hlen0, hm_back, ?_⟩
@@ -360,7 +359,7 @@ public theorem kissat_vivify_unreason_wp (Γ : Env)
             · ftactic =>
                 have hi_eq : i.toNat = h.trail_end.toNat := by omega
                 have hm_back : (Eq (h.At hp) ⋆ ArrSet h vivUnreasonArrs vs ⋆ R) m0 := by
-                  rw [unr_arrSet_carve]; simpa only [sep_assoc] using hm0
+                  rw [unr_arrSet_carve]; fperm hm0
                 exact hQ h vs m0 (VivMetaPres.refl h) hlen0
                   (fun idx hidx => hpre idx (hi_eq ▸ hidx)) (Nat.le_refl _)
                   (fun _ => ⟨rfl, rfl⟩) rfl (fun _ _ => rfl) (Or.inl ⟨rfl, rfl⟩) hm_back

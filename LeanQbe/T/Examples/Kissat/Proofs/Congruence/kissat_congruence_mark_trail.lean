@@ -139,9 +139,6 @@ public theorem kissat_congruence_mark_trail_wp (Γ : Env)
                                     rename_i _ m2 tmk2 _ htmk2_len hm2
                                     refine ⟨repr_f, tmk2, by omega, by omega, hinv_f, ?_⟩
                                     framecalc
-                                · ftactic =>
-                                    refine ⟨repr_f, tmk1, by omega, by omega, hinv_f, ?_⟩
-                                    framecalc
                     · ftactic =>
                         exact ⟨repr_i, tmk_i, hrli, htmki, hrepri, hmi⟩
             · ftactic =>

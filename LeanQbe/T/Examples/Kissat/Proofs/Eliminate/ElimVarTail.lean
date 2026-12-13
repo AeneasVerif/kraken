@@ -128,16 +128,16 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 public theorem bveWeakItemOk_of_entry {F_cur : List (List Nat)} {cv al : Nat}
     {ar : List (BitVec 32)} {lit : Nat} {w : BitVec 32}
     (h : BveEntryOk F_cur cv al ar lit w) : BveWeakItemOk cv al ar w := by
-  unfold BveEntryOk at h
-  unfold BveWeakItemOk
-  split at h <;> simp_all
+  unfold BveEntryOk at h; unfold BveWeakItemOk
+  by_cases hc : (w &&& 0x80000000#32) ≠ 0#32
+  · simp only [eq_true hc, ↓reduceIte] at h ⊢; exact h.1
+  · simp only [eq_false hc, ↓reduceIte] at h ⊢; exact h.1
 
 public theorem bveWeakItemOk_congr_refs {cv al al' : Nat} {ar ar' : List (BitVec 32)}
     {w : BitVec 32} (h : BveWeakItemOk cv al ar w)
     (hrefs : arenaClauseRefs ar' al' = arenaClauseRefs ar al) :
     BveWeakItemOk cv al' ar' w := by
-  unfold BveWeakItemOk at h ⊢
-  split at h <;> simp_all
+  unfold BveWeakItemOk; rwa [hrefs]
 
 private theorem bveWeakItemOk_mono_refs {cv al al' : Nat} {ar ar' : List (BitVec 32)}
     {w : BitVec 32} (h : BveWeakItemOk cv al ar w)

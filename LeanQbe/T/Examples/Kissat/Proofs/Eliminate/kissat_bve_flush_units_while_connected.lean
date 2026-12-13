@@ -109,8 +109,8 @@ private theorem flush_arrSet_unpack (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.q_prev vs.q_prev ⋆ array (t := i32) h.q_next vs.q_next ⋆
         array (t := i32) h.heap vs.heap ⋆ array (t := i32) h.pos vs.pos)) := by
   simp only [bveFlushArrs, densePropArrs, List.cons_append, List.nil_append,
-    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-  sep_perm
+    ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 
 private def FlushScrOk (has_heap : Bool) (h : FullHdr) (scr0 scr : List (BitVec 32)) : Prop :=
   scr.length = h.scratch_cap.toNat ∧
@@ -166,91 +166,14 @@ private noncomputable def flushFixFrame (h1 : FullHdr) (vs1 : ArrVals)
 private noncomputable def FlushHeap (hp : BitVec 64) (h1 : FullHdr) (vs1 : ArrVals)
     (R_fix : Mem 64 → Prop) (ni nr ag wu : BitVec 64)
     (fl wvec ar wstk ws1 ws2 : List (BitVec 32)) (ss : List (BitVec 64))
-    (scr : List (BitVec 32)) (mC : Mem 64) : Prop :=
-  (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i8) h1.values vs1.values ⋆
+    (scr : List (BitVec 32)) : Mem 64 → Prop :=
+  Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i8) h1.values vs1.values ⋆
    array (t := i32) h1.flags fl ⋆ array (t := i32) h1.watch_vec wvec ⋆
    array (t := i32) h1.arena ar ⋆ array (t := i32) h1.watch_stk wstk ⋆
    array (t := i32) h1.trail vs1.trail ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
    array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆
    array64 h1.sim_sig ss ⋆ array (t := i32) h1.scratch_buf scr ⋆
-   array (t := i32) h1.work_stk2 ws2 ⋆ R_fix) mC
-
-section
-variable {hp : BitVec 64} {h1 : FullHdr} {vs1 : ArrVals} {R_fix : Mem 64 → Prop}
-  {ni nr ag wu : BitVec 64} {fl wvec ar wstk ws1 ws2 : List (BitVec 32)} {ss : List (BitVec 64)}
-  {scr : List (BitVec 32)} {m : Mem 64}
-private theorem flush_sep_hpush :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i32) h1.watch_vec wvec ⋆
-     array (t := i32) h1.watch_stk wstk ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-     array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆ array64 h1.sim_sig ss ⋆
-     array (t := i32) h1.work_stk2 ws2 ⋆
-     (array (t := i8) h1.values vs1.values ⋆ array (t := i32) h1.flags fl ⋆
-      array (t := i32) h1.arena ar ⋆ array (t := i32) h1.trail vs1.trail ⋆
-      array (t := i32) h1.scratch_buf scr ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_z :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i32) h1.watch_vec wvec ⋆
-     array (t := i32) h1.watch_stk wstk ⋆ array (t := i32) h1.work_stk2 ws2 ⋆
-     (array (t := i8) h1.values vs1.values ⋆ array (t := i32) h1.flags fl ⋆
-      array (t := i32) h1.arena ar ⋆ array (t := i32) h1.trail vs1.trail ⋆
-      array (t := i32) h1.q_stamp vs1.q_stamp ⋆ array64 h1.score vs1.score ⋆
-      array (t := i32) h1.work_stk1 ws1 ⋆ array64 h1.sim_sig ss ⋆
-      array (t := i32) h1.scratch_buf scr ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_scr :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (array (t := i32) h1.scratch_buf scr ⋆
-     (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i8) h1.values vs1.values ⋆
-      array (t := i32) h1.flags fl ⋆ array (t := i32) h1.watch_vec wvec ⋆
-      array (t := i32) h1.arena ar ⋆ array (t := i32) h1.watch_stk wstk ⋆
-      array (t := i32) h1.trail vs1.trail ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-      array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆
-      array64 h1.sim_sig ss ⋆ array (t := i32) h1.work_stk2 ws2 ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_bin :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i8) h1.values vs1.values ⋆
-     array (t := i32) h1.flags fl ⋆
-     (array (t := i32) h1.watch_vec wvec ⋆ array (t := i32) h1.arena ar ⋆
-      array (t := i32) h1.watch_stk wstk ⋆ array (t := i32) h1.trail vs1.trail ⋆
-      array (t := i32) h1.q_stamp vs1.q_stamp ⋆ array64 h1.score vs1.score ⋆
-      array (t := i32) h1.work_stk1 ws1 ⋆ array64 h1.sim_sig ss ⋆
-      array (t := i32) h1.scratch_buf scr ⋆ array (t := i32) h1.work_stk2 ws2 ⋆
-      R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_k :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i8) h1.values vs1.values ⋆
-     array (t := i32) h1.flags fl ⋆ array (t := i32) h1.arena ar ⋆
-     (array (t := i32) h1.watch_vec wvec ⋆ array (t := i32) h1.watch_stk wstk ⋆
-      array (t := i32) h1.trail vs1.trail ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-      array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆
-      array64 h1.sim_sig ss ⋆ array (t := i32) h1.scratch_buf scr ⋆
-      array (t := i32) h1.work_stk2 ws2 ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_ha :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i32) h1.arena ar ⋆
-     (array (t := i8) h1.values vs1.values ⋆ array (t := i32) h1.flags fl ⋆
-      array (t := i32) h1.watch_vec wvec ⋆ array (t := i32) h1.watch_stk wstk ⋆
-      array (t := i32) h1.trail vs1.trail ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-      array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆
-      array64 h1.sim_sig ss ⋆ array (t := i32) h1.scratch_buf scr ⋆
-      array (t := i32) h1.work_stk2 ws2 ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-private theorem flush_sep_main :
-    FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar wstk ws1 ws2 ss scr m ↔
-    (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆ array (t := i32) h1.watch_vec wvec ⋆
-     array (t := i32) h1.watch_stk wstk ⋆ array (t := i32) h1.trail vs1.trail ⋆
-     (array (t := i8) h1.values vs1.values ⋆ array (t := i32) h1.flags fl ⋆
-      array (t := i32) h1.arena ar ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-      array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1 ⋆
-      array64 h1.sim_sig ss ⋆ array (t := i32) h1.scratch_buf scr ⋆
-      array (t := i32) h1.work_stk2 ws2 ⋆ R_fix)) m := by
-  unfold FlushHeap; fperm
-end
+   array (t := i32) h1.work_stk2 ws2 ⋆ R_fix
 
 private theorem flush_heap_push_arrs {h : FullHdr} {ni nr ag wu : BitVec 64}
     {wvec wstk qs ws1 : List (BitVec 32)} {sc ss : List (BitVec 64)} (hb : DenseHdrBounds h)
@@ -464,7 +387,7 @@ private theorem flush_after_dprop {F0 : CNF Nat} {F_cur : List (List Nat)} {has_
       exact (ArrSet.congr_vals fun a ha => by
         cases a <;> first | rfl | exact absurd ha (by decide)).symm
   have hm1_full : (Eq (h1.At hp) ⋆ ArrSet h1 bveFlushArrs (flushDpVs1 vs1_dp vs0) ⋆ R) m1 := by
-    rw [bveFlushArrs_split, ← hdp_set1, ← hex_set1]; simpa only [sep_assoc] using hm1
+    rw [bveFlushArrs_split, ← hdp_set1, ← hex_set1]; fperm hm1
   have hl1_arr : ArrLensOk h1 bveFlushArrs (flushDpVs1 vs1_dp vs0) := fun a ha => by
     by_cases hd : a ∈ densePropArrs
     · have heq : (flushDpVs1 vs1_dp vs0) a = vs1_dp a := by
@@ -618,9 +541,7 @@ private theorem flush_finish_post {F0 : CNF Nat} {F_cur : List (List Nat)} {has_
       ArrSet (flushHdr h1 ni nr ag wu) bveFlushArrs
         (flushFinVs vs1 fl wvec ar wstk ws1 ws2 ss scr) ⋆ R) mC := by
     rw [← ArrSet.congr_hdr (h := h1) (h' := flushHdr h1 ni nr ag wu) rfl, flush_arrSet_unpack]
-    unfold FlushHeap flushFixFrame at hmC
-    dsimp only [flushFinVs]
-    simpa only [sep_assoc] using hmC
+    fperm [FlushHeap, flushFixFrame, flushFinVs] hmC
   refine hQ (h1.inconsistent == 0#64) (flushHdr h1 ni nr ag wu)
     (flushFinVs vs1 fl wvec ar wstk ws1 ws2 ss scr) mC
     (flushHdr_frame hfr1 hcl1 ni nr ag wu) (flushHdr_bounds hb1 ni nr ag wu)
@@ -764,7 +685,7 @@ private theorem flush_mid_break_wp {τ : List Ty} (Γ : Env) (Q : Post τ) (X : 
           · intro _ hZ; rw [wp_jump]
             exact hZ (qB, wsB) mB ⟨Nat.le_refl _, hqB_end, hwsB, fun _ _ => rfl, hmB⟩
           · rintro _ ⟨z, wsZ⟩ mZ ⟨hz_lo, hz_le, hwsZ, hpresZ, hmZ⟩ hZ
-            rw [Blocks.get_here]; dsimp only; have hmZ_z := flush_sep_z.mp hmZ
+            rw [Blocks.get_here]; dsimp only; have hmZ_z := hmZ; unfold FlushHeap at hmZ_z
             sym =>
               fsteps_nogrp
               · ftactic =>
@@ -777,7 +698,7 @@ private theorem flush_mid_break_wp {τ : List Ty} (Γ : Env) (Q : Post τ) (X : 
                      by rw [hws1Z, List.length_set]; exact hwsZ,
                      fun idx hi => by
                        rw [hws1Z, List.getElem?_set_ne (by omega)]; exact hpresZ idx hi,
-                     flush_sep_z.mpr (by simpa only [sep_assoc] using hm1Z)⟩
+                     by fperm [FlushHeap, flushHdr, FullHdr.At] hm1Z⟩
               · ftactic =>
                   rename_i _ wvec1 hwvec1 _ _ m2 hm2
                   have hw_eq := flushHdr_set_wu h1 niB nrB agB wu (wu + (endv - qB))
@@ -799,11 +720,11 @@ private theorem flush_mid_break_wp {τ : List Ty} (Γ : Env) (Q : Post τ) (X : 
                           rename_i m3 ws2F hws2F _ hm3
                           refine hJocc ws2F m3 ⟨by rw [hws2F, List.length_set]; exact hws2_l, ?_⟩
                           rw [hw_eq, hwvec1] at hm3
-                          exact flush_sep_z.mpr (by simpa only [sep_assoc] using hm3)
+                          fperm [FlushHeap, flushHdr, FullHdr.At] hm3
                       · ftactic =>
                           refine hJocc ws2 m2 ⟨hws2_l, ?_⟩
                           rw [hw_eq, hwvec1] at hm2
-                          exact flush_sep_z.mpr (by simpa only [sep_assoc] using hm2)
+                          fperm [FlushHeap, flushHdr, FullHdr.At] hm2
       · ftactic =>
           have hqB_eq : qB.toNat = endv.toNat := congrArg BitVec.toNat (by assumption)
           exact hJq (wu, wvec, wsB, ws2) mB ⟨hwv_l, hwsB, hws2_l,
@@ -854,7 +775,7 @@ private theorem flush_heap_push_call_wp {τ : List Ty} (Γ : Env)
   unfold dimacsBound at hmx1 hsc1
   have hidx_lt : hidx.toNat < scr.length := by
     rw [hscr.1, hhidx]; unfold bveHeapIdx; split <;> omega
-  have hm0_s := flush_sep_scr.mp hm0; unfold flushHeapPushCallExpr
+  have hm0_s := hm0; unfold FlushHeap at hm0_s; unfold flushHeapPushCallExpr
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -867,7 +788,7 @@ private theorem flush_heap_push_call_wp {τ : List Ty} (Γ : Env)
         array (t := i32) h1.arena ar ⋆ array (t := i32) h1.trail vs1.trail ⋆
         array (t := i32) h1.scratch_buf scr ⋆ R_fix,
         flush_heap_push_arrs hb1 hwv_l hws hqs_l hws1 hsc_l hss, hws2, hlay,
-        by dsimp only [bveOccFrame]; exact flush_sep_hpush.mp hm0,
+        by fperm [FlushHeap, bveOccFrame] hm0,
         fun hlen' ws1' ss' m2 hws1' hss' hbd hm2 => ?_⟩
       have hbd' : hlen'.toNat ≤ h1.cur_vars.toNat := by
         apply hbd; rw [Common.bv32_setWidth64_toNat]
@@ -875,17 +796,14 @@ private theorem flush_heap_push_call_wp {τ : List Ty} (Γ : Env)
         rw [← hhidx, List.getElem?_eq_getElem hidx_lt, Option.getD_some] at hok0; exact hok0
       dsimp only [bveOccFrame, flushHdr, FullHdr.set_num_irred, FullHdr.set_num_redundant,
         FullHdr.set_arena_garbage, FullHdr.set_wusable] at hm2
-      have hm2_f : FlushHeap hp h1 vs1 R_fix ni nr ag wu fl wvec ar ws ws1' ws2 ss' scr m2 := by
-        dsimp only [FlushHeap, flushHdr, FullHdr.set_num_irred, FullHdr.set_num_redundant,
-          FullHdr.set_arena_garbage, FullHdr.set_wusable]
-        fperm hm2
-      have hm2_s := flush_sep_scr.mp hm2_f; clear hm0 hm2 hm2_f
+      clear hm0
       sym =>
         fsteps_nogrp
         ftactic =>
           rename_i m3 scr' hscr' _ hm3
           refine hCont ws1' ss' scr' m3 hws1' hss' ?_
-            (flush_sep_scr.mpr (by simpa only [sep_assoc] using hm3))
+            (by fperm [FlushHeap, flushHdr, FullHdr.At, FullHdr.set_num_irred,
+              FullHdr.set_num_redundant, FullHdr.set_arena_garbage, FullHdr.set_wusable] hm3)
           rw [hscr', hhidx]; exact flushScrOk_set_heap hscr hhh h2048 (by omega) hbd'
 
 private noncomputable def flushCheckActiveExpr {τ : List Ty}
@@ -978,7 +896,7 @@ private theorem flush_bin_push_wp {τ : List Ty} (Γ : Env)
   have hmx1 := hb1.max_vars_lt; have hwc1 := hb1.wcap_lt
   unfold dimacsBound at hmx1 hwc1 hsc1
   have hcv1 := hb1.cur_vars_le
-  have hm1_bin := flush_sep_bin.mp hm1
+  have hm1_bin := hm1; unfold FlushHeap at hm1_bin
   unfold flushBinPushExpr flushCheckActiveExpr
   sym =>
     fsteps_nogrp
@@ -1120,7 +1038,7 @@ private theorem flush_k_loop_wp {τ : List Ty} (Γ : Env)
       fsteps_nogrp
       ftactic => exact hK (0#32, flM, ws1M, ssM, scrM) m2 ⟨by simp, hflM, hws1M, hssM, hscrM, hm2⟩
   · rintro _ ⟨k, flK, ws1K, ssK, scrK⟩ mK ⟨hk_le, hflK, hws1K, hssK, hscrK, hmK⟩ hK
-    rw [Blocks.get_here]; dsimp only; have hmK_k := flush_sep_k.mp hmK
+    rw [Blocks.get_here]; dsimp only; have hmK_k := hmK; unfold FlushHeap at hmK_k
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -1153,7 +1071,8 @@ private theorem flush_k_loop_wp {τ : List Ty} (Γ : Env)
                             (FlushKFlagInv hp h1 vs1 R_fix ni1 nr1 ag1 wu wvec ar1 wsM ws1K ws2
                               ssK scrK) ?_ ?_
                           · rintro _ flF mF ⟨hflF, hmF⟩
-                            rw [Blocks.get_here]; dsimp only; have hmF_k := flush_sep_k.mp hmF
+                            rw [Blocks.get_here]; dsimp only
+                            have hmF_k := hmF; unfold FlushHeap at hmF_k
                             refine wp_join_state (ts := []) (α := FlushKSSt) (fun _ => ())
                               (FlushKStepInv hp has_heap h1 vs1 R_fix ni1 nr1 ag1 wu wvec ar1
                                 wsM ws2) ?_ ?_
@@ -1184,7 +1103,7 @@ private theorem flush_k_loop_wp {τ : List Ty} (Γ : Env)
                               · ftactic =>
                                   rename_i mF flF hflF _ hmF
                                   exact hJf flF mF ⟨by rw [hflF, List.length_set]; exact hflK,
-                                    flush_sep_k.mpr (by simpa only [sep_assoc] using hmF)⟩
+                                    by fperm [FlushHeap, flushHdr, FullHdr.At] hmF⟩
                               · ftactic => exact hJf flK mK ⟨hflK, hmK⟩
                       · ftactic => exact hJu (flK, ws1K, ssK, scrK) mK hS0
                       · ftactic => exact hJu (flK, ws1K, ssK, scrK) mK hS0
@@ -1279,7 +1198,7 @@ private theorem flush_large_garb_wp {τ : List Ty} (Γ : Env)
     have hsz0 : arenaClauseSize arM cr.toNat = (arM[cr.toNat + 2]).toNat := by
       unfold arenaClauseSize; rw [List.getElem?_eq_getElem hcr2_ar, Option.getD_some]
     omega
-  have hmM_ha := flush_sep_ha.mp hmM; unfold flushLargeGarbExpr
+  have hmM_ha := hmM; unfold FlushHeap at hmM_ha; unfold flushLargeGarbExpr
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -1296,17 +1215,12 @@ private theorem flush_large_garb_wp {τ : List Ty} (Γ : Env)
               clear hmM_ha
               refine wp_call_of_spec _ _ (hDec _ _ _ X ?_)
               dsimp only [decClauseCountSpec, vals, Arg.val]
-              refine ⟨flushHdr h1 niM nrM agM wu, _,
-                by unfold FlushHeap at hmM; simpa only [sep_assoc] using hmM,
+              refine ⟨flushHdr h1 niM nrM agM wu, _, by fperm [FlushHeap] hmM,
                 fun m1 hm1 => ?_⟩
               obtain ⟨ni1, nr1, hdec_eq⟩ :=
                 flushHdr_decClauseCount h1 niM nrM agM wu (arM[cr.toNat])
               rw [hdec_eq] at hm1
-              have hm1_f : FlushHeap hp h1 vs1 R_fix ni1 nr1 agM wu flM wvec arM wsM ws1M ws2 ssM
-                  scrM m1 := by
-                unfold FlushHeap; simpa only [sep_assoc] using hm1
-              have hm1_ha := flush_sep_ha.mp hm1_f
-              clear hmM hm1 hm1_f
+              clear hmM
               sym =>
                 fsteps_nogrp
                 ftactic =>
@@ -1321,8 +1235,8 @@ private theorem flush_large_garb_wp {τ : List Ty} (Γ : Env)
                       (agM + 3#64 + (arM[cr.toNat + 2]).setWidth 64) wu flM wvec ar1 wsM ws1M ws2
                       ssM scrM m2 := by
                     rw [flushHdr_set_ag] at hm2
-                    exact flush_sep_ha.mpr (by simpa only [sep_assoc] using hm2)
-                  clear hm1_ha hm2
+                    fperm [FlushHeap, flushHdr, FullHdr.At] hm2
+                  clear hm1 hm2
                   exact flush_k_loop_wp Γ hHPush Q X hp has_heap h1 vs1 R_fix ni1 nr1
                     (agM + 3#64 + (arM[cr.toNat + 2]).setWidth 64) wu hidx cr
                     (arM[cr.toNat + 2]) unit (arM[cr.toNat]) flM wvec ar1 wsM ws1M ws2 ssM scrM
@@ -1336,14 +1250,6 @@ private theorem flush_large_garb_wp {τ : List Ty} (Γ : Env)
           · ftactic =>
               exact hJl (niM, nrM, agM, flM, arM, ws1M, ssM, scrM) mM
                 ⟨⟨hflM, harM, hws1M, hssM, haM, hndM, hsrchM, hrefsM, hscrM⟩, hprefM, hsufM, hmM⟩
-
-private theorem flush_mid_p_lt {wvec : List (BitVec 32)} {unit : Nat} {offv szv endv p : BitVec 64}
-    (h2u : 2 * unit < wvec.length) (h2u1 : 2 * unit + 1 < wvec.length)
-    (hoff : offv.toNat = watchOff wvec unit) (hsz : szv.toNat = watchSize wvec unit)
-    (hend : endv.toNat = offv.toNat + szv.toNat)
-    (hc : p.toNat < wvec[2 * unit].toNat + wvec[2 * unit + 1].toNat) : p.toNat < endv.toNat := by
-  rw [hend, hoff, hsz]; unfold watchOff watchSize
-  rw [List.getElem?_eq_getElem h2u, List.getElem?_eq_getElem h2u1]; simpa using hc
 
 private theorem flush_mid_occ_inv {F_cur : List (List Nat)} {cv al unit p endN : Nat}
     {ar ws : List (BitVec 32)}
@@ -1608,15 +1514,7 @@ private theorem flush_mid_large_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   unfold flushMidLargeSub
   have hwc1 := hb1.wcap_lt; unfold dimacsBound at hwc1
   have hwl1 := hb1.wlen_le
-  have hm_ws : (array (t := i32) h1.watch_stk wsM ⋆
-      (Eq ((flushHdr h1 niM nrM agM wu).At hp) ⋆ array (t := i32) h1.watch_vec wvec ⋆
-        array (t := i32) h1.trail vs1.trail ⋆
-        (array (t := i8) h1.values vs1.values ⋆ array (t := i32) h1.flags flM ⋆
-          array (t := i32) h1.arena arM ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
-          array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1M ⋆
-          array64 h1.sim_sig ssM ⋆ array (t := i32) h1.scratch_buf scrM ⋆
-          array (t := i32) h1.work_stk2 ws2 ⋆ R_fix))) mM :=
-    sep_cast (flush_sep_main.mp hmM) (by fperm)
+  have hm_ws := hmM; unfold FlushHeap at hm_ws
   obtain ⟨cr, hp2_le, hp1, href, hrest2'⟩ := flush_mid_occ_inv hp_lt hp_ws hnb0 hsufM
   have hp1_n : (p + 1#64).toNat = p.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
   have hp1_ws : p.toNat + 1 < wsM.length := by omega
@@ -1688,8 +1586,8 @@ private theorem flush_mid_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           array (t := i32) h1.arena arM ⋆ array (t := i32) h1.q_stamp vs1.q_stamp ⋆
           array64 h1.score vs1.score ⋆ array (t := i32) h1.work_stk1 ws1M ⋆
           array64 h1.sim_sig ssM ⋆ array (t := i32) h1.scratch_buf scrM ⋆
-          array (t := i32) h1.work_stk2 ws2 ⋆ R_fix))) mM :=
-    sep_cast (flush_sep_main.mp hmM) (by fperm)
+          array (t := i32) h1.work_stk2 ws2 ⋆ R_fix))) mM := by
+    fperm [FlushHeap] hmM
   fsplit_wp (flush_mid_iter_slice_wp hq_le hend_ws hws_ub hm_ws ?_ ?_ ?_)
   · intro hp_ge
     exact hB (p, q, niM, nrM, agM, flM, arM, wsM, ws1M, ssM, scrM) mM
@@ -1734,8 +1632,8 @@ private theorem flush_mid_iter_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
            by rw [hp1_n, hws1_b]; exact hsuf1, h4'⟩
       · intro _ hJb
         have hm1_fh : FlushHeap hp h1 vs1 R_fix niM nrM agM wu flM wvec arM ws1_b ws1M ws2
-            ssM scrM m1 :=
-          flush_sep_main.mpr (sep_cast hm1_ws (by fperm))
+            ssM scrM m1 := by
+          fperm [FlushHeap] hm1_ws
         clear hm1_ws
         exact flush_bin_push_wp (τ := [.bool]) Γ hHPush Q X hp
           has_heap h1 vs1 R_fix niM nrM agM wu hidx wsM[p.toNat] flM wvec arM ws1_b ws1M ws2
@@ -1780,7 +1678,6 @@ private theorem flush_outer_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hmx1 := hb1.max_vars_lt; have hwc1 := hb1.wcap_lt; unfold dimacsBound at hmx1 hwc1
   have hcv1 := hb1.cur_vars_le; have hwl1 := hb1.wlen_le
   rcases hinvO with ⟨hui_le, hwv_l, hws_l, hws2_l, hcoreC, hdwC, hmC⟩
-  have hmC_oi := flush_sep_main.mp hmC
   have hmC_oi' : (Eq ((flushHdr h1 ni nr ag wu).At hp) ⋆
       array (t := i32) h1.watch_vec wvec ⋆
       array (t := i32) h1.trail vs1.trail ⋆
@@ -1791,9 +1688,8 @@ private theorem flush_outer_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           array64 h1.score vs1.score ⋆
           array (t := i32) h1.work_stk1 ws1 ⋆ array64 h1.sim_sig ss ⋆
           array (t := i32) h1.scratch_buf scr ⋆
-          array (t := i32) h1.work_stk2 ws2 ⋆ R_fix))) mC :=
-    sep_cast hmC_oi (by fperm)
-  clear hmC_oi
+          array (t := i32) h1.work_stk2 ws2 ⋆ R_fix))) mC := by
+    fperm [FlushHeap] hmC
   fsplit_wp (flush_outer_iter_wp hb1 htr_l1 hwv_l hui_le hdwC.layout.bounds hmC_oi'
     (fun _hui_lt => by
       have hui1_n : (ui + 1#64).toNat = ui.toNat + 1 := by
@@ -1870,7 +1766,7 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
     ⟨h0, F0, F_cur, vs0, R, hb0, hsc0, hl0_arr, hw0, hnd0, hcl0, hdm0, hhi0, hm0, hQ⟩
   unfold Func.wp
   have hm0_hdr : (Eq (h0.At hp) ⋆ (ArrSet h0 bveFlushArrs vs0 ⋆ R)) m := by
-    simpa only [sep_assoc] using hm0
+    fperm hm0
   fsplit_wp (flush_entry_wp hm0_hdr
     (fun _ => hQ (h0.inconsistent == 0#64) h0 vs0 m
       ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hcl0, rfl⟩
@@ -1886,12 +1782,12 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
   have hdp_len : ArrLensOk h0 densePropArrs vs0 := fun a ha =>
     hl0_arr a (by unfold bveFlushArrs; exact List.mem_append_left _ ha)
   refine ⟨h0, F0, F_cur, vs0, ArrSet h0 flushExtraArrs vs0 ⋆ R,
-    hb0, hdp_len, hw0.toLevel0 hcl0, hnd0, hdm0, by simpa only [sep_assoc] using hm0,
+    hb0, hdp_len, hw0.toLevel0 hcl0, hnd0, hdm0, by fperm hm0,
     fun ok1 h1 vs1_dp m1 hfr1 hb1 hdp_len1 hlw1 hnd1 hte1 _ huns1 hm1 => ?_⟩
   obtain ⟨hl1_arr, hcw1, hdm1, hsc1_eq, hbhi_eq, hhi1, hm1_full⟩ :=
     flush_after_dprop hfr1 hl0_arr hw0 hdm0 hhi0 hdp_len1 hlw1 hte1 hm1
   have hm1_hdr : (Eq (h1.At hp) ⋆ (ArrSet h1 bveFlushArrs (flushDpVs1 vs1_dp vs0) ⋆ R)) m1 := by
-    simpa only [sep_assoc] using hm1_full
+    fperm hm1_full
   change wp Γ Q X (flushAfterDpropSub hp has_heap h0.propagated ok1) m1
   fsplit_wp (flush_hdr_loads_wp hm1_hdr
     (fun hokf => hQ false h1 (flushDpVs1 vs1_dp vs0) m1
@@ -1946,7 +1842,7 @@ public theorem kissat_bve_flush_units_while_connected_wp (Γ : Env)
       (flushDpVs1 vs1_dp vs0).sim_sig (flushDpVs1 vs1_dp vs0).scratch_buf m1 := by
     unfold FlushHeap flushFixFrame; rw [flushHdr_self]
     rw [flush_arrSet_unpack] at hm1_full
-    simpa only [sep_assoc] using hm1_full
+    fperm hm1_full
   clear hm1 hm1_full
   refine wp_join_state1 (t := i32) (α := BitVec 32) (fun s => s)
     (fun hidx m' => hidx.toNat = bveHeapIdx h1 ∧ m1 = m') ?_ ?_

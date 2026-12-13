@@ -808,13 +808,6 @@ public theorem fl_rsn_large_wp {Γ Q X}
                                 · ftactic =>
                                     exact ⟨hj, vsj, hokj, htmpj, fun _ hd => by simp at hd, hm3⟩
                                 · ftactic =>
-                                    rename_i hc
-                                    have hlshr : (ot32 >>> (1 : BitVec 32)).toNat =
-                                        ot32.toNat / 2 := fl_bv32_lshr1 ot32
-                                    change h.cur_vars.toNat ≤
-                                      (ot32 >>> (1 : BitVec 32)).toNat % 2 ^ 64 at hc
-                                    rw [hlshr, Nat.mod_eq_of_lt (by omega)] at hc; omega
-                                · ftactic =>
                                     have hot_ne : ot32.toNat ≠ lit'.toNat := fun he =>
                                       (by assumption : ot32 ≠ lit') (BitVec.eq_of_toNat_eq he)
                                     have hot_src := (hall ot32.toNat hot_mem).resolve_left hot_ne

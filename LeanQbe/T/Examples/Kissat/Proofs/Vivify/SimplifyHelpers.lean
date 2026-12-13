@@ -56,22 +56,18 @@ open LeanQbe.T.Examples.Kissat.Proofs.Dense
 
 /-! ## 1. Pure BitVec, Entailment & Bounds Helpers -/
 
-public theorem viv_bv8_sgt0_iff {v : BitVec 8}
+private theorem viv_bv8_sgt0_iff {v : BitVec 8}
     (hv : v = 0#8 ∨ v = 1#8 ∨ v = 255#8) :
     BitVec.slt 0#8 v ↔ v = 1#8 := by
   rcases hv with rfl | rfl | rfl <;> decide
 
-public theorem viv_bv8_ne_one_of_not_sgt0 {v : BitVec 8}
+private theorem viv_bv8_ne_one_of_not_sgt0 {v : BitVec 8}
     (hv : v = 0#8 ∨ v = 1#8 ∨ v = 255#8) (hns : ¬BitVec.slt 0#8 v) :
     v = 0#8 ∨ v = 255#8 := by
   rcases hv with rfl | rfl | rfl
   · left; rfl
   · exact False.elim (hns (by decide))
   · right; rfl
-
-public theorem viv_bv32_garb_pres_shrk (hdr : BitVec 32) :
-    (hdr ||| 524288#32) &&& 8388608#32 = hdr &&& 8388608#32 :=
-  (viv_bv32_garb_bits hdr).2
 
 private theorem viv_bv32_or_and_self (x b : BitVec 32) :
     ((x ||| b) &&& b) = b := by
@@ -195,7 +191,7 @@ public theorem viv_arena_clause_bounds {F_cur : List (List Nat)} {cv al cref : N
   exact ⟨hnxt, hsz3, by unfold dimacsBound at *; omega, hsz_eq, hcref32, hcref_ne, hlits_lt,
     hlits_ne, ha.entails cref href hgarb⟩
 
-public theorem viv_val_false_entails_neg {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_val_false_entails_neg {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs : ArrVals} (hcw : CoreWitnessInv F0 F_cur h vs)
     (hl0 : h.cur_level = 0#64) {q : Nat} (hq : q < 2 * h.cur_vars.toNat)
     (hvf : vs.values[q]?.getD 0#8 = 255#8) :
@@ -310,7 +306,7 @@ private theorem viv_binOnlySlice_of_ext {F_cur : List (List Nat)} {cv l : Nat}
             hn (k + 1) (Nat.succ_le_succ hk1) (Nat.succ_lt_succ hk2)
   exact hgo hs hsz_le hpre hnew
 
-public theorem viv_binOnlyWatchesInv_of_bin_extend {F_cur : List (List Nat)}
+private theorem viv_binOnlyWatchesInv_of_bin_extend {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals}
     (hbin : BinOnlyWatchesInv F_cur h.cur_vars.toNat h.wlen.toNat vs.watch_vec vs.watch_stk)
     (hcv : h'.cur_vars = h.cur_vars)
@@ -327,29 +323,6 @@ public theorem viv_sublist_vars_nodup {xs ys : List Nat} (hsub : xs.Sublist ys)
   (hsub.map (· / 2)).nodup hnd
 
 /-! ## 2. Arena Compaction+MarkGarb, Shrink+Glue & Witness Preservation -/
-
-public theorem viv_arena_compact_refs_eq {F_cur : List (List Nat)} {cv al cref : Nat}
-    {ar0 ar1 : List (BitVec 32)}
-    (ha : ArenaClausesInv F_cur cv al ar0) (href : cref ∈ arenaClauseRefs ar0 al)
-    (hout1 : ∀ i, i < cref + 3 ∨ cref + 3 + arenaClauseSize ar0 cref ≤ i → ar1[i]? = ar0[i]?) :
-    arenaClauseRefs ar1 al = arenaClauseRefs ar0 al := by
-  refine arenaClauseRefs_congr fun r hr => ?_
-  by_cases hrc : r = cref
-  · subst hrc
-    refine arenaNextOff_congr_block (hout1 r (Or.inl (by omega)))
-      (hout1 (r + 2) (Or.inl (by omega))) fun k hk1 _ => hout1 k (Or.inr hk1)
-  · have hwf_c := ha.refs_wf cref href
-    have hwf_r := ha.refs_wf r hr
-    have hdj := Forward.arenaRefs_disjoint href hr (Ne.symm hrc)
-    refine arenaNextOff_congr_block
-      (hout1 r (by rcases hdj with h1 | h2; exact Or.inr (by omega); exact Or.inl (by omega)))
-      (hout1 (r + 2)
-        (by rcases hdj with h1 | h2; exact Or.inr (by omega); exact Or.inl (by omega)))
-      fun k hk1 hk2 =>
-        hout1 k (by
-          rcases hdj with h1 | h2
-          · exact Or.inr (by omega)
-          · exact Or.inl (by omega))
 
 public theorem viv_arena_compact_mark_garb {F_cur : List (List Nat)} {cv al cref : Nat}
     {ar0 ar1 : List (BitVec 32)}
@@ -679,11 +652,6 @@ public theorem viv_shrink_glue_inv {F_cur : List (List Nat)} {cv al cref nsz : N
 
 /-! ## 3. Generic Witness Updates, Unwatch & Push-Watch WP Call Helpers -/
 
-public theorem viv_bv8_sext32_sgt0_iff {v : BitVec 8}
-    (hv : v = 0#8 ∨ v = 1#8 ∨ v = 255#8) :
-    BitVec.slt 0#32 (BitVec.signExtend 32 v) ↔ v = 1#8 := by
-  rcases hv with rfl | rfl | rfl <;> decide
-
 public theorem viv_bv8_ne_one_of_not_sext32_sgt0 {v : BitVec 8}
     (hv : v = 0#8 ∨ v = 1#8 ∨ v = 255#8)
     (hns : ¬BitVec.slt 0#32 (BitVec.signExtend 32 v)) :
@@ -692,17 +660,6 @@ public theorem viv_bv8_ne_one_of_not_sext32_sgt0 {v : BitVec 8}
   · left; rfl
   · exact False.elim (hns (by decide))
   · right; rfl
-
-public theorem viv_nonactive_of_lvl0 {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} {cref : Nat}
-    (hcw : CoreWitnessInv F0 F_cur h vs) (hl0 : h.cur_level = 0#64) :
-    NonActiveReason h vs cref := by
-  intro idx hidx rsn hne _
-  have hle := hcw.lvl_le idx hidx
-  have h0 : h.cur_level.toNat = 0 := by rw [hl0]; rfl
-  have hlv0 : (vs.level[(vs.trail[idx]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 := by omega
-  have hrn := hcw.level0_rsn_none idx hidx hlv0
-  exact False.elim (hne hrn)
 
 public theorem viv_cw_update_arena_watches {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h h' : FullHdr} {vs vs' : ArrVals} {cref : Nat}
@@ -951,28 +908,6 @@ public theorem viv_arrLensOk_set_arena {h : FullHdr} {as : List ArrayFieldTag} {
     arenaClauseGarb vs'.arena cref.toNat = false) →
   (Eq (h'.At hp) ⋆ ArrSet h' vivSimplifyArrs vs' ⋆ R) m' →
   Q (r, PUnit.unit) m'
-
-public theorem viv_clauseTrailOk_set_arena {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (ht : ClauseTrailOk F0 F_cur h vs) (ar : List (BitVec 32)) :
-    ClauseTrailOk F0 F_cur h { vs with arena := ar } :=
-  { ext_sound := ht.ext_sound
-    inconsistent_sound := ht.inconsistent_sound
-    cur_level_le := ht.cur_level_le
-    trail_lits_lt := ht.trail_lits_lt
-    trail_vars_nodup := ht.trail_vars_nodup
-    vals_domain := ht.vals_domain
-    vals_neg_iff := ht.vals_neg_iff
-    trail_vals_true := ht.trail_vals_true
-    vals_pos_on_trail := ht.vals_pos_on_trail
-    vals_lvl_le := ht.vals_lvl_le
-    dec_earliest := ht.dec_earliest
-    levels_inhabited := ht.levels_inhabited
-    vals_level0_sound := ht.vals_level0_sound
-    trail_pos_inv := ht.trail_pos_inv
-    vals_level0_rsn_none := ht.vals_level0_rsn_none
-    frame_trail_lt := ht.frame_trail_lt
-    frame_trail_mono := ht.frame_trail_mono
-    frame_trail_before_lt := ht.frame_trail_before_lt }
 
 public theorem viv_modeWatchesInv_with_refs {F_cur : List (List Nat)} {cv al wl : Nat}
     {dm : BitVec 64} {ar ar' wvec wstk : List (BitVec 32)}

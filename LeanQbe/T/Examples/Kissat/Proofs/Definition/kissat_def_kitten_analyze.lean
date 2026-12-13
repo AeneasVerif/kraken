@@ -1210,6 +1210,7 @@ private theorem kissat_def_kitten_analyze_wp_framed (Γ : Env) (Fr : Fa1Frame)
                               hopen_gd hslit_gd hpv_lt hfl_nz hlv_eq
                               (hi_step ▸ hsem1) hlvl1 (Or.inr (hscrd_def ▸ hrsn_inv))
                         · ftactic =>
+                            rename_i pk pk_h _ _ _ _; subst pk_h
                             obtain ⟨hsub_mod, hmod1, hmod2, hslit_c1, hslit_c2, hslit_c3,
                               hslit_shr⟩ :=
                               ana_slit_facts hmv_hi hi_pos hi_le hi1 hana_lt hslit_def.symm

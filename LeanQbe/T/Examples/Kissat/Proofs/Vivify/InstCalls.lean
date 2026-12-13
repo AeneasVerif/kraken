@@ -27,6 +27,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Call Wrappers & State-Transition Helpers for `kissat_vivify_instantiate`
@@ -72,7 +74,7 @@ private theorem inst_sub4 (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.tmp_lits, .values, .level, .reason] vs =
       (array (t := i32) h.tmp_lits vs.tmp_lits ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level ⋆ array (t := i32) h.reason vs.reason) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 public theorem inst_view4 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -103,7 +105,7 @@ private theorem inst_sub3 (h : FullHdr) (vs : ArrVals) :
     ArrSet h [ArrayFieldTag.arena, .values, .level] vs =
       (array (t := i32) h.arena vs.arena ⋆ array (t := i8) h.values vs.values ⋆
         array (t := i32) h.level vs.level) := by
-  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet, List.map, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 public theorem inst_view3 {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
     {e : List (BitVec 64)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -165,33 +167,6 @@ public theorem inst_fold_ar {hp : BitVec 64} {hA h : FullHdr} {vs : ArrVals}
   simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
   fperm hm
 
-private theorem inst_nodup_len_le {α : Type} [DecidableEq α] {xs ys : List α}
-    (hnd : xs.Nodup) (hsub : ∀ x ∈ xs, x ∈ ys) : xs.length ≤ ys.length := by
-  induction xs generalizing ys with
-  | nil => simp
-  | cons a xs ih =>
-    rw [List.nodup_cons] at hnd
-    have ha : a ∈ ys := hsub a List.mem_cons_self
-    have hle := ih hnd.2 (ys := ys.erase a) fun z hz =>
-      (List.mem_erase_of_ne (a := z) (b := a) (fun heq => hnd.1 (heq ▸ hz))).mpr
-        (hsub z (List.mem_cons_of_mem _ hz))
-    rw [List.length_erase_of_mem ha] at hle
-    have hy_pos : 0 < ys.length := List.length_pos_of_mem ha
-    simp only [List.length_cons]
-    omega
-
-public theorem inst_nodup_div2_len_le {xs : List (BitVec 32)} {cv : Nat}
-    (hnd : ((xs.map BitVec.toNat).map (· / 2)).Nodup)
-    (hlt : ∀ l ∈ xs.map BitVec.toNat, l < 2 * cv) :
-    xs.length ≤ cv := by
-  have hsub : ∀ v ∈ (xs.map BitVec.toNat).map (· / 2), v ∈ List.range cv := by
-    intro v hv
-    obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hv
-    exact List.mem_range.mpr (by have := hlt l hl; omega)
-  have hle := inst_nodup_len_le hnd hsub
-  simp only [List.length_map, List.length_range] at hle
-  exact hle
-
 public theorem inst_bv32_lt_2_31_bits {x : BitVec 32} (hx : x.toNat < 2 ^ 31) :
     (x &&& 0x7FFFFFFF#32) = x ∧ ((x &&& 0x7FFFFFFF#32) &&& 0x80000000#32) = 0#32 ∧
       (x &&& 0x7FFFFFFF#32) ≠ 0xFFFFFFFF#32 := by
@@ -222,7 +197,7 @@ public theorem viv_rel_viv_cnt {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : Bi
   have h1 : h.CfgEq (h.set_viv_cnt vc) := by cases h; rfl
   exact r.hdr h1 rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
 
-public theorem inst_rel_oom_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+private theorem inst_rel_oom_hdr {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {e0 e : List (BitVec 64)}
     (r : VivRel F0 F_cur hp h0 vs0 e0 h vs e) :
     VivRel F0 F_cur hp h0 vs0 e0 (h.set_oom 1#64) vs e := by
@@ -564,7 +539,7 @@ public theorem inst_unreason_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs}
     hmp.extend_len hmp.oom hmp.inconsistent hun
     (viv_merge_x hsub vivFullArrs_nodup vivUnreasonArrs_nodup hcfg hun hm')
 
-public theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem inst_mark_added_raw_call_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hMarkAdded : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec)
     {hp : BitVec 64} {h : FullHdr} {vs : ArrVals} {e : List (BitVec 64)} {R : Mem 64 → Prop}
     {m : Mem 64} (larg : Arg Val i32)
@@ -1393,7 +1368,7 @@ public theorem inst_flags_loop_i32_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         have hv_lt : (ar[cref.toNat + 3 + k.toNat]'hk_ar >>> 1#32).toNat < fl'.length := by
           change (ar[cref.toNat + 3 + k.toNat]'hk_ar >>> (1#32).toNat).toNat < _
           rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]; change _ / 2 ^ 1 < _; omega
-        have hadd : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
+        have hadd : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
         sym =>
           fsteps_nogrp
           · ftactic => simp [hadd]; omega
@@ -1472,7 +1447,7 @@ public theorem inst_mark_added_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   (hgu'.trans (hlen .glue_used (by decide)).symm)
               refine inst_mark_added_raw_call_wp hMarkAdded _ hb hlen_m (inst_fold_ar hm_ar) _
                 fun fl'' gu'' m' hfl'' hgu'' hgu23'' hm' => ?_
-              have hk1 : (k + 1#32).toNat = k.toNat + 1 := by bv_omega
+              have hk1 : (k + 1#32).toNat = k.toNat + 1 := by wnf_omega
               sym =>
                 fsteps_nogrp
                 · ftactic => simp [hk1]; omega

@@ -56,7 +56,7 @@ private theorem rec_arrSet_eq (h : FullHdr) (vs : ArrVals) :
       (array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.level vs.level ⋆
        array (t := i32) h.frame_trail vs.frame_trail ⋆
        array (t := i32) h.min_clr vs.min_clr) := by
-  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet, vivRecomputeArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 private def RecMarkOk (h : FullHdr) (vs : ArrVals) (ng : Nat)
     (ftrl' mclr' : List (BitVec 32)) : Prop :=
@@ -326,7 +326,6 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
       (viv_arenaGluePres_refl h.arena_len.toNat vs.arena) hm0
   unfold Func.wp kissat_recompute_and_promote_body
   rw [rec_arrSet_eq] at hm0
-  simp only [sep_assoc] at hm0
   sym =>
     fsteps_nogrp
     · ftactic => exact hEarly
@@ -406,7 +405,7 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                       fsteps_nogrp
                       ftactic =>
                         exact hQ ar' st.mclr mf har' hmrk.2.2.1 ha' hnd' hgp'
-                          (by rw [rec_arrSet_eq]; simpa only [sep_assoc] using hmf)
+                          (by rw [rec_arrSet_eq]; fperm [FullHdr.At] hmf)
                   · intro Jg0 hJg0
                     sym =>
                       fsteps_nogrp
@@ -460,7 +459,7 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                 · intro J2 hJ2
                   sym =>
                     fsteps_nogrp
-                    · ftactic =>
+                    ftactic =>
                         refine wp_join_state1 (t := i64) (α := RecStepSt)
                           (fun s => s.ng)
                           (fun s mk' => s.ng.toNat ≤ st.k.toNat + 1 ∧
@@ -535,9 +534,6 @@ public theorem kissat_recompute_and_promote_wp (Γ : Env) :
                             · ftactic =>
                                 exact hJ3 ⟨st.ng, st.ftrl, st.mclr⟩ mk
                                   ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩
-                    · ftactic =>
-                        exact hJ2 ⟨st.ng, st.ftrl, st.mclr⟩ mk
-                          ⟨Nat.le_succ_of_le hng_le, hmrk, hmk⟩
             · ftactic => exact ⟨Nat.le_trans hng_le hk_le, hmrk, hmk⟩
         · intro B L _ hL
           sym =>

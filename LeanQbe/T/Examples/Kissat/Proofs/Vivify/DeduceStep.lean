@@ -10,6 +10,8 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Binary-Reason & Dispatch BFS Steps for `kissat_vivify_deduce` (`Proofs.Vivify.DeduceStep`)
@@ -165,7 +167,7 @@ private theorem ded_p2_bin_wp (Γ : Env)
           (by rw [hq_eq ws1' heq]; exact htrl0) (by rw [hq_eq ws1' heq, hrsn_eq]; exact hrsn_ne)
           (by rw [hq_eq ws1' heq, hrsn_eq]; exact hbin) ?_
         rw [hq_eq ws1' heq, ← hov]; exact hcov
-  · simp only [DedMem, sep_assoc] at hm
+  · dsimp only [DedMem] at hm
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -331,7 +333,7 @@ public theorem ded_p2_step_wp (Γ : Env)
   have hrsn_eqv : vs.reason[(ws1[qi.toNat]'hqi_ws1).toNat]?.getD 0xFFFFFFFF#32 =
       vs.reason[(ws1[qi.toNat]'hqi_ws1).toNat]'hv_rsn := by
     rw [List.getElem?_eq_getElem hv_rsn, Option.getD_some]
-  simp only [DedMem, sep_assoc] at hm
+  dsimp only [DedMem] at hm
   dsimp only [dedP2StepExpr, dedP2BinExpr, dfv]
   sym =>
     fsteps_nogrp
@@ -378,7 +380,7 @@ public theorem ded_p2_step_wp (Γ : Env)
               · ftactic =>
                   exact ⟨ws2, hws2_len, fun h => Bool.noConfusion h,
                     ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                    by simp only [sep_assoc]; exact hm⟩
+                    by fperm [DedMem, FullHdr.At] hm⟩
               · ftactic =>
                   have hne0 : ¬vs.trail[idx0]?.getD 0#32 = implied := by assumption
                   have hne_imp : implied ≠ 0xFFFFFFFF#32 → vs.trail[idx0]?.getD 0#32 ≠ implied :=
@@ -402,24 +404,24 @@ public theorem ded_p2_step_wp (Γ : Env)
                           exact ⟨ws2.set olen.toNat (vs.trail[idx0]?.getD 0#32 ^^^ 1#32),
                             by simp [hws2_len], fun h => Bool.noConfusion h,
                             ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                            by simp only [sep_assoc]; framecalc⟩
+                            by framecalc⟩
                         · have ht' : taut = false := by simpa using ht
                           subst ht'
                           obtain ⟨hol_cv, _, ho', hcl', hpre⟩ := ded_out_push_step hw hq hqi hout
                             hclo himp hidx0 htrl0' hrsn_ff hne_imp hws2_len hmx
                           have hol1 : (olen + (1 : BitVec 32)).toNat = olen.toNat + 1 := by
-                            bv_omega
+                            wnf_omega
                           simp only [hol1]
                           exact ⟨ws2.set olen.toNat (vs.trail[idx0]?.getD 0#32 ^^^ 1#32),
                             by simp [hws2_len], ho', hcl',
                             ded_seed_mono_ws2 hsd (by omega) (by omega) (by simp; omega) hpre,
-                            by simp only [sep_assoc]; framecalc⟩
+                            by framecalc⟩
                     · ftactic =>
                         by_cases ht : taut = true
                         · subst ht
                           exact ⟨ws2, hws2_len, fun h => Bool.noConfusion h,
                             ded_closed_taut hclo hrsn_ff, fun h => Bool.noConfusion h,
-                            by simp only [sep_assoc]; exact hm⟩
+                            by fperm [DedMem, FullHdr.At] hm⟩
                         · have ht' : taut = false := by simpa using ht
                           subst ht'
                           have hlt := (ded_out_push_lt hw hq hqi hout himp hidx0 htrl0' hne_imp
@@ -454,7 +456,7 @@ public theorem ded_p2_step_wp (Γ : Env)
                       0#32 := by assumption
                   exact ded_p2_bin_wp Γ hSubBin (idx0 := idx0) hbd hlen hw hlm_len hlm_dom hq hqi
                     hidx0 htrl0 hrsn_eq hrsn_ne hbin hlit_raw rfl hclo hout hsd
-                    (by simp only [DedMem, sep_assoc]; exact hm)
+                    (by fperm [DedMem, FullHdr.At] hm)
                     (fun m' hsw hm' => hJ30 ar mclr _ rsz m' har hmclr (dedSubOk_bin h vs)
                       (by decide) hsw hm')
                     (fun q' mrk' ws1' m' h1 h2 h3 h4 h5 h6 hm' => hJ50 (q', ()) m'
@@ -474,7 +476,7 @@ public theorem ded_p2_step_wp (Γ : Env)
                     (Or.inr (Or.inr hrsn_ne'))
                   refine ded_large_rsn_wp Γ hPromote hSubCl hbd hlen hw har hmclr hlm_len hlm_dom
                     href hng hrsn_ne hidx0 htrl0v hrsn_eqv hlits_r hq
-                    (by simp only [DedMem, sep_assoc]; exact hm)
+                    (by fperm [DedMem, FullHdr.At] hm)
                     (fun ar' mclr' rsz' m' h1 h2 h3 h4 hm' =>
                       hJ30 ar' mclr' _ rsz' m' h1 h2 h3 hasz_ne h4 hm')
                     (fun ar' mclr' q' mrk' ws1' rsz' m' h1 h2 h3 h4 h5 hcov hm' => hJ50 (q', ()) m'

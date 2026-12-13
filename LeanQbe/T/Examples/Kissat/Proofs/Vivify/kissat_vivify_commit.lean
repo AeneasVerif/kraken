@@ -79,7 +79,7 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
   clear hm0
   have hm0c : (Eq (h0.At hp) ⋆ (array (t := i32) h0.arena vs0.arena ⋆
       (ArrSet h0 vivCommitArenaRem vs0 ⋆ R_ext))) m := by
-    simpa only [sep_assoc] using viv_commit_carve_arena hm0_e
+    have h1 := viv_commit_carve_arena hm0_e; fperm h1
   clear hm0_e
   have har0_cap : vs0.arena.length = h0.arena_cap.toNat := hlen0 .arena (by decide)
   have hal_len0 : h0.arena_len.toNat ≤ vs0.arena.length := by
@@ -102,9 +102,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hm1_m : (Eq (h0.At hp) ⋆ ArrSet h0 vivCommitArrs vs0 ⋆ R_ext) m := by
-          simpa only [sep_assoc] using viv_commit_merge_arena (h := h0) (vs := vs0)
-            (by simpa only [sep_assoc] using hm0c)
+        have hm1_m : (Eq (h0.At hp) ⋆ ArrSet h0 vivCommitArrs vs0 ⋆ R_ext) m :=
+          viv_commit_merge_arena (h := h0) (vs := vs0) (by fperm hm0c)
         exact hQ_noext 1#64 h0 vs0 m (by rfl) hb0 hlen0 hcw0 id hnd0 hdm0
           rfl rfl rfl rfl (Nat.le_refl _) (Nat.le_refl _) rfl rfl rfl id rfl (fun _ _ => rfl) rfl
           (Or.inl rfl) (fun h20 => False.elim (by cases h20)) hm1_m
@@ -121,9 +120,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
         rw [ArrSet.congr_hdr (h := h0) (h' := h1) rfl] at hm1
         change (Eq (h1.At hp) ⋆ (array (t := i32) h1.arena vs0.arena ⋆
             (ArrSet h1 vivCommitArenaRem vs0 ⋆ R_ext))) m1 at hm1
-        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 := by
-          simpa only [sep_assoc] using viv_commit_merge_arena (h := h1) (vs := vs0)
-            (by simpa only [sep_assoc] using hm1)
+        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 :=
+          viv_commit_merge_arena (h := h1) (vs := vs0) (by fperm hm1)
         have ho0 : olen.toNat = 0 := by rw [hc]; rfl
         have hlt_sz : olen.toNat < arenaClauseSize vs0.arena cref.toNat := by
           rw [ho0]; have := hcb0.2.1; omega
@@ -150,9 +148,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
         rw [ArrSet.congr_hdr (h := h0) (h' := h1) rfl] at hm1
         change (Eq (h1.At hp) ⋆ (array (t := i32) h1.arena vs0.arena ⋆
             (ArrSet h1 vivCommitArenaRem vs0 ⋆ R_ext))) m1 at hm1
-        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 := by
-          simpa only [sep_assoc] using viv_commit_merge_arena (h := h1) (vs := vs0)
-            (by simpa only [sep_assoc] using hm1)
+        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 :=
+          viv_commit_merge_arena (h := h1) (vs := vs0) (by fperm hm1)
         have hm1_ext : (Eq (h1.At hp) ⋆ array64 (hp - 2304#64) ext0 ⋆
             ArrSet h1 vivCommitArrs vs0 ⋆ R) m1 := by
           dsimp only [R_ext] at hm1_m; framecalc using hm1_m
@@ -195,9 +192,8 @@ public theorem kissat_vivify_commit_wp (Γ : Env)
         rw [ArrSet.congr_hdr (h := h0) (h' := h1) rfl] at hm1
         change (Eq (h1.At hp) ⋆ (array (t := i32) h1.arena vs0.arena ⋆
             (ArrSet h1 vivCommitArenaRem vs0 ⋆ R_ext))) m1 at hm1
-        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 := by
-          simpa only [sep_assoc] using viv_commit_merge_arena (h := h1) (vs := vs0)
-            (by simpa only [sep_assoc] using hm1)
+        have hm1_m : (Eq (h1.At hp) ⋆ ArrSet h1 vivCommitArrs vs0 ⋆ R_ext) m1 :=
+          viv_commit_merge_arena (h := h1) (vs := vs0) (by fperm hm1)
         have hlt_sz : olen.toNat < arenaClauseSize vs0.arena cref.toNat := by
           unfold arenaClauseSize
           rw [List.getElem?_eq_getElem hcref2_lt0, Option.getD_some]

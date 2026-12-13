@@ -51,7 +51,7 @@ public abbrev RedMem (h : FullHdr) (vs : ArrVals) : Mem 64 → Prop :=
 
 private theorem red_arrset_redmem (h : FullHdr) (vs : ArrVals) :
     ArrSet h vivSortSiftArrs vs = RedMem h vs := by
-  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [vivSortSiftArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem vivSiftCounts_sub : vivSiftCountsArrs ⊆ vivSortSiftArrs := by decide
 

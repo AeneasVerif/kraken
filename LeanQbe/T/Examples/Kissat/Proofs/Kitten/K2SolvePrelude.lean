@@ -487,9 +487,6 @@ private theorem k2_pre_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       · ftactic =>
                           exact ih (bv, bs, ti + 1#32, _, _, _) m_u
                             (by dsimp only; rw [hti1]; omega) ⟨hl1', hm_u⟩
-                · ftactic =>
-                    exfalso
-                    exact hvl_ne (k1_u8_of_sw32 (by decide) (by assumption))
       · ftactic =>
           have hge : ¬ (ti.toNat < ks0.trl_end.toNat) := by assumption
           have hti_eq : ti = ks0.trl_end := BitVec.eq_of_toNat_eq (by have := hl1.hti_le; omega)

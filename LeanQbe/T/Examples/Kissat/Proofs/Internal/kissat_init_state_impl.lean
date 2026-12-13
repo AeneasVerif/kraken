@@ -794,14 +794,14 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
   cases hparse : parseHeader cnfBytes with
   | none =>
     intro d' m' hm'
-    c0_hsteps_nogrp
+    c0_hfast_nogrp
     · cases hc
     · exact hFail m' (dimacs_tail_to_region h1152 hav64 d' hm') (fun mv nc rest hp => by
         rw [hparse] at hp; cases hp)
   | some val =>
     rcases val with ⟨mv, nc, rest⟩
     intro j m' hmv_lt hnc_lt hj hdrop hm'
-    c0_hsteps_nogrp
+    c0_hfast_nogrp
     · clear hc
       have hmv_bv : (BitVec.ofNat 64 mv).toNat = mv := bv64_ofNat_dim hmv_lt
       have hnc_bv : (BitVec.ofNat 64 nc).toNat = nc := bv64_ofNat_dim hnc_lt
@@ -829,7 +829,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
       have hnc_u64 : nc * 40 + 136 < 2 ^ 64 := by
         have h := dn_add_nc_lt_u64 (dn := 0) (Nat.zero_le _) hnc_lt
         rwa [Nat.zero_add] at h
-      c0_hsteps_nogrp
+      c0_hfast_nogrp
       · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
           (fun mv' nc' rest' hp => by
             rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩
@@ -887,7 +887,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
           rw [hrem_to]; exact Nat.le_sub_of_add_le' hmax_sz
         obtain ⟨hd0, hd_eq, hm_hd⟩ :=
           sep_st_dimacs_to_full_hdr (sep_st_unfocus_hdr hm'_f)
-        c0_hsteps_nogrp
+        c0_hfast_nogrp
         refine wp_join_group (ts := [i64]) (fun (dc, ()) md =>
             md = m' ∧ (dc = 4096#64 ∨ dc = 8#64) ∧
             (dc = 4096#64 → 524288 ≤ rem.toNat) ∧ (dc = 8#64 → rem.toNat < 524288))
@@ -902,17 +902,17 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
             rcases hdc_or with rfl | rfl
             · exact Nat.le_trans (by decide) (hdc1 rfl)
             · exact Nat.le_trans (Nat.le_add_left 136 (nc * 40)) hnc_rem
-          c0_hsteps_nogrp
+          c0_hfast_nogrp
           apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hExt
           refine fun ext_cap hec_bnd _ hec_sz => ?_
           have hec_lt : ext_cap.toNat < dimacsBound :=
             Nat.lt_of_le_of_lt hec_bnd (by unfold dimacsBound; decide)
-          c0_hsteps_nogrp
+          c0_hfast_nogrp
           apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hScr
           refine fun scr_cap hsc_bnd _ hsc_sz => ?_
           have hsc_lt : scr_cap.toNat < dimacsBound :=
             Nat.lt_of_le_of_lt hsc_bnd (by unfold dimacsBound; decide)
-          c0_hsteps_nogrp
+          c0_hfast_nogrp
           refine wp_join_group (ts := [i64, i64, i64])
             (fun (ec, sc, dn, ()) md =>
               md = m' ∧ ec.toNat < dimacsBound ∧ sc.toNat < dimacsBound ∧
@@ -937,7 +937,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
             have hdyn_nat : ((dc * 12#64 + ext_cap <<< 2) + scr_cap <<< 2).toNat =
                 12 * dc.toNat + 4 * ext_cap.toNat + 4 * scr_cap.toNat :=
               dyn_bytes_bv_toNat hdc_lt hec_lt hsc_lt
-            c0_hsteps_nogrp
+            c0_hfast_nogrp
             · rename_i hlt_rem
               refine wp_join_group (ts := [i64, i64])
                 (fun (sc', dn', ()) md =>
@@ -947,7 +947,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
               · rintro _ ⟨sc', dn', ⟨⟩⟩ md ⟨hm_dc2, hsc', hdn', hdn_max⟩
                 rw [hm_dc2]
                 rw [Blocks.get_here]; dsimp only
-                c0_hsteps_nogrp
+                c0_hfast_nogrp
                 refine wp_join_group (ts := [i64, i64, i64])
                   (fun (ec, sc, dn, ()) md =>
                     md = m' ∧ ec.toNat < dimacsBound ∧ sc.toNat < dimacsBound ∧
@@ -957,10 +957,10 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                   rcases hinv2 with ⟨hm_dc3, hrest⟩
                   rw [hm_dc3]
                   rw [Blocks.get_here]; dsimp only
-                  c0_hsteps_nogrp
+                  c0_hfast_nogrp
                   exact hJ_out (ec2, sc2, dn2, PUnit.unit) m' ⟨rfl, hrest⟩
                 · intro J_in hJ_in
-                  c0_hsteps_nogrp
+                  c0_hfast_nogrp
                   · rename_i hlt_rem2
                     have hrem_ge := hc
                     exact init_state_oom_ret_wp h1152 hav64 hm_hd fun m_f hm_f =>
@@ -1002,7 +1002,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                   Nat.le_min.mpr ⟨hec_sz,
                     show 4 * ext_cap.toNat ≤ 4 * 4194304 from Nat.mul_le_mul_left 4 hec_bnd⟩
                 have hsc_sz' : 4 * scr_cap.toNat ≤ rem.toNat / 4 := hsc_sz
-                c0_hsteps_nogrp
+                c0_hfast_nogrp
                 · have h8m_lt : (8388608#64 : BitVec 64).toNat < dimacsBound := by
                     unfold dimacsBound; decide
                   have hdn8 : ((dc * 12#64 + ext_cap <<< 2) + (8388608#64 <<< 2)).toNat =
@@ -1040,7 +1040,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
                 m' ⟨rfl, hec_lt, hsc_lt, hdyn_nat,
                   dn_add40_le_of_not_lt hrem_exp hdn_lt_u64 hnc_lt hc'⟩
         · intro J_dc hJ_dc
-          c0_hsteps_nogrp
+          c0_hfast_nogrp
           · exact hJ_dc (4096#64, PUnit.unit) m'
               ⟨rfl, Or.inl rfl,
                 (fun _ => by

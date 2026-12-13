@@ -81,8 +81,6 @@ public theorem hdr_ag (h : FullHdr) (ag ag' ni nr tl : B64) :
     (resHdr h ag ni nr tl).set_arena_garbage ag' = resHdr h ag' ni nr tl := by cases h; rfl
 public theorem hdr_tl (h : FullHdr) (ag ni nr tl tl' : B64) :
     (resHdr h ag ni nr tl).set_tmp_len tl' = resHdr h ag ni nr tl' := by cases h; rfl
-public theorem fhdr_tl_idem (h : FullHdr) (a b : B64) :
-    (h.set_tmp_len a).set_tmp_len b = h.set_tmp_len b := by cases h; rfl
 public theorem resHdr_dec (h : FullHdr) (ag ni nr tl : B64) (hdr : B32) :
     ∃ ni' nr', decClauseCountHdr (resHdr h ag ni nr tl) hdr = resHdr h ag ni' nr' tl := by
   unfold decClauseCountHdr; split; · exact ⟨ni, nr, rfl⟩
@@ -100,16 +98,17 @@ public theorem arrSet_unp (h : FullHdr) (vs : ArrVals) : ArrSet h bveResolvePair
      array (t := i32) h.scratch_buf vs.scratch_buf ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
      array (t := i32) h.work_stk2 vs.work_stk2) := by
   simp only [bveResolvePairArrs, bveGateM8Arrs, bveElimClauseArrs, List.cons_append,
-    List.nil_append, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+    List.nil_append, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
+  fperm
 @[expose] public noncomputable def ResHeap (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
-    (ag ni nr tl : B64) (lm : L8) (fl ar ws1 : L32) (ss : L64) (scr tmp : L32) (m : Mem 64) :
-    Prop := (Eq ((resHdr h ag ni nr tl).At hp) ⋆ array (t := i8) h.lit_mark lm ⋆
+    (ag ni nr tl : B64) (lm : L8) (fl ar ws1 : L32) (ss : L64) (scr tmp : L32) : M64 :=
+  Eq ((resHdr h ag ni nr tl).At hp) ⋆ array (t := i8) h.lit_mark lm ⋆
   array (t := i8) h.values vs.values ⋆ array (t := i32) h.flags fl ⋆ array (t := i32) h.arena ar ⋆
   array (t := i32) h.watch_vec vs.watch_vec ⋆ array (t := i32) h.watch_stk vs.watch_stk ⋆
   array (t := i32) h.q_stamp vs.q_stamp ⋆ array64 h.score vs.score ⋆
   array (t := i32) h.work_stk1 ws1 ⋆ array64 h.sim_sig ss ⋆
   array (t := i32) h.scratch_buf scr ⋆ array (t := i32) h.tmp_lits tmp ⋆
-  array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R) m
+  array (t := i32) h.work_stk2 vs.work_stk2 ⋆ R
 public structure ResCtx (F_cur : LLN) (h : FullHdr) (vs : ArrVals) : Prop where
   hb : DenseHdrBounds h
   h1060 : 1060 ≤ h.scratch_cap.toNat
@@ -190,19 +189,13 @@ public structure GOk (h : FullHdr) (vs : ArrVals) (nc : B32) (g : GOut) : Prop w
   ⟨h.arena_garbage, h.num_irred, h.num_redundant,
     vs.flags, vs.arena, vs.work_stk1, vs.sim_sig, vs.scratch_buf⟩
 public noncomputable abbrev RH (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
-    (g : GOut) (lm : L8) (tmp : L32) (m : Mem 64) : Prop :=
-  ResHeap hp h vs R g.ag g.ni g.nr h.tmp_len lm g.fl g.ar g.ws1 g.ss g.scr tmp m
+    (g : GOut) (lm : L8) (tmp : L32) : M64 :=
+  ResHeap hp h vs R g.ag g.ni g.nr h.tmp_len lm g.fl g.ar g.ws1 g.ss g.scr tmp
 public noncomputable abbrev RH0 (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64)
-    (lm : L8) (tmp : L32) (m : Mem 64) : Prop := ResHeap hp h vs R h.arena_garbage h.num_irred
-  h.num_redundant h.tmp_len lm vs.flags vs.arena vs.work_stk1 vs.sim_sig vs.scratch_buf tmp m
+    (lm : L8) (tmp : L32) : M64 := ResHeap hp h vs R h.arena_garbage h.num_irred
+  h.num_redundant h.tmp_len lm vs.flags vs.arena vs.work_stk1 vs.sim_sig vs.scratch_buf tmp
 @[expose] public def GInv (hp : B64) (h : FullHdr) (vs : ArrVals) (R : M64) (nc : B32) (lm : L8)
     (tmp : L32) (s : GOut) (m : Mem 64) : Prop := GOk h vs nc s ∧ RH hp h vs R s lm tmp m
-public theorem sep_hpush {P0 P1 P2 P3 P4 P5 P6 P7 P8 P9 P10 P11 P12 P13 P14 : M64}
-    {m : Mem 64} :
-    (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) m ↔
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) m := by
-  rw [show (P0 ⋆ P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P11 ⋆ P12 ⋆ P13 ⋆ P14) =
-    (P0 ⋆ P5 ⋆ P6 ⋆ P7 ⋆ P8 ⋆ P9 ⋆ P10 ⋆ P13 ⋆ (P1 ⋆ P2 ⋆ P3 ⋆ P4 ⋆ P11 ⋆ P12 ⋆ P14)) by fperm]
 public theorem hp_arrs {F_cur : LLN} {h : FullHdr} {vs : ArrVals} {ag ni nr tl : B64}
     {ws1 : L32} {ss : L64} (ctx : ResCtx F_cur h vs) (hws1 : ws1.length = 2 * h.max_vars.toNat)
     (hss : ss.length = h.max_vars.toNat) :
@@ -456,7 +449,9 @@ public theorem rls_pnc {l : B32} (hst : RLSt mv cv ar l0 pc pcLits n lm tmp) (hc
   have hnm : l.toNat / 2 ∉ ((tmp.take n).map fun x => x.toNat / 2) := fun hmem => by
     obtain ⟨y, hy_mem, _⟩ := List.mem_map.mp hmem
     have hnz : lm[y.toNat]?.getD 0#8 ≠ 0#8 := by
-      rcases hst.lm_tmp_nz y.toNat (List.mem_map.mpr ⟨y, hy_mem, rfl⟩) with h2 | h3 <;> simp_all
+      rcases hst.lm_tmp_nz y.toNat (List.mem_map.mpr ⟨y, hy_mem, rfl⟩) with h2 | h3
+      · rw [h2]; decide
+      · rw [h3]; decide
     rcases (by omega : y.toNat = l.toNat ∨ y.toNat = l.toNat ^^^ 1) with h0 | h1
     · exact hnz (h0 ▸ hmk0)
     · exact hnz (h1 ▸ hmk1)

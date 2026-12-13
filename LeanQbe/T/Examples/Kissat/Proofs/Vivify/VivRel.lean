@@ -237,7 +237,7 @@ public theorem viv_coreWitnessInv_arenaKeep {F0 : CNF Nat} {F_cur : List (List N
       srch_ok := hsrch' }
 
 /-- `CoreWitnessInv` transport across a `VivArenaGluePres` arena update. -/
-public theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (List Nat)}
+private theorem viv_coreWitnessInv_arenaGluePres {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h : FullHdr} {vs vs' : ArrVals}
     (hw : CoreWitnessInv F0 F_cur h vs)
     (ha' : ArenaClausesInv F_cur h.cur_vars.toNat h.arena_len.toNat vs'.arena)

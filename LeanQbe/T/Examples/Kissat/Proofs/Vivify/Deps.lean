@@ -59,10 +59,6 @@ public abbrev VivExtraFrame := BitVec 64 → FullHdr → Mem 64 → Prop
 /-- Trivial empty extra frame for canonical `Spec.Vivify` proofs. -/
 @[expose] public def vivEmpFrame : VivExtraFrame := fun _ _ => emp
 
-/-- Extra-frame invariance under `FullHdr.CfgEq`. -/
-@[expose] public def VivFrameOk (F : VivExtraFrame) : Prop :=
-  ∀ hp h1 h2, h1.CfgEq h2 → F hp h1 = F hp h2
-
 /-! ## 2. Small-Footprint External `Watch` Callee Spec (`unwatch_large`) -/
 
 /-- Small-footprint `2`-array framed contract for `kissat_unwatch_large(h, lit, cref)`. -/
@@ -162,7 +158,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
     ⟨hdr, vs.watch_vec, vs.watch_stk,
       ArrSet hdr (as.filter (· ∉ [.watch_vec, .watch_stk])) vs ⋆ R,
       hmv, hwc, hcv, hwl, hlen .watch_vec (hsub (by decide)), hlen .watch_stk (hsub (by decide)),
-      hlay, by dsimp only [vivEmpFrame]; simpa only [sep_emp, sep_assoc] using hm1,
+      hlay, by fperm [vivEmpFrame] hm1,
       fun wu' wvec' wstk' m' hwv' hws' hlay' hmode hsublist hne hm' => ?_⟩
   let hdr' := hdr.set_wusable wu'
   let vs' := (vs.set .watch_vec wvec').set .watch_stk wstk'
@@ -355,6 +351,6 @@ public theorem vivTierMatchArrSetSpec_of_spec {Γ : Env} (as : List ArrayFieldTa
     Γ.Has "kissat_vivify_tier_match" (vivTierMatchArrSetSpec as) := by
   rintro ⟨hp, hdr32, tm, ⟨⟩⟩ m Q X ⟨hdr, vs, R, hm, hQ⟩
   exact h (hp, hdr32, tm, ()) m Q X
-    ⟨hdr, ArrSet hdr as vs ⋆ R, by simpa only [sep_assoc] using hm, hQ⟩
+    ⟨hdr, ArrSet hdr as vs ⋆ R, by fperm hm, hQ⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Vivify

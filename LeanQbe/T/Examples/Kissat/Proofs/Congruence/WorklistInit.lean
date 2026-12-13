@@ -1404,7 +1404,7 @@ private theorem wl_mrg_reappend_wp (Γ : Env)
                     · intro Js_in hJ_in
                       have hbkt_lt_2 : bkt_off + bdst32.toNat < scr2_n.length := by
                         simp [scr2_n, hlen1]; omega
-                      rw [hpk2] at hm'
+                      subst hpk2
                       sym =>
                         fsteps_nogrp
                         · ftactic =>
@@ -1674,7 +1674,7 @@ private theorem wl_mrg_bktStale_wp (Γ : Env)
               hpack
       · intro Js_in hJ_in
         have hbkt_lt_1 : bkt_off + bkt32.toNat < scr1.length := by simp [scr1, hscr_len]; omega
-        rw [hpk1] at hm1
+        subst hpk1
         sym =>
           fsteps_nogrp
           · ftactic =>

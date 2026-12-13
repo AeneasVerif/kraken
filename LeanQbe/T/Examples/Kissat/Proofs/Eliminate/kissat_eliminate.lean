@@ -578,7 +578,7 @@ private theorem elimTop_call_set_wm {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
       (Arg.var hp, Arg.imm kind, Arg.var val, PUnit.unit) k) m := by
   have hm_wm : (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆
       (ArrSet h eliminateArrs vs ⋆ F hp h ⋆ R)) m := by
-    have h0 := hs.mem; simpa only [sep_assoc] using h0
+    fperm hs.mem
   rw [Proofs.Tiers.hdr_ext_to_wmMem_false h hp ext
     (ArrSet h eliminateArrs vs ⋆ F hp h ⋆ R)] at hm_wm
   refine wp_call_of_spec _ _ (by
@@ -597,7 +597,7 @@ private theorem elimTop_call_set_wm {Γ : Env} {F : ElimExtraFrame} {F0 : CNF Na
           ⟨hmg', m6ExtW2aRel_trans hs.extRel hrel', hs.cfg, hs.cur_vars, hs.min_clr_len,
            hs.delayed_len, hs.d_cur, hs.d_val, hs.fuel_le, hs.cur_level_zero, hs.bounds,
            hs.cap, hs.lens, hs.wit, hs.lm, hs.nodup, hs.ll, hs.frok, hs.gu23,
-           by simpa only [sep_assoc] using hm'⟩⟩)
+           by fperm hm'⟩⟩)
 
 private theorem elimTop_zero_tmk_inv {F : ElimExtraFrame} {F0 : CNF Nat} {hp : BitVec 64}
     {h0 h : FullHdr} {ext0 ext : List (BitVec 64)} {vs0 vs : ArrVals} {R : Mem 64 → Prop}
@@ -749,7 +749,7 @@ private theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF :
                                       exact hJ (0#64, vs3.tarjan_mark) m3'
                                         ⟨Nat.zero_le _, htlen3, fun _ hk => by
                                           simp only [BitVec.toNat_ofNat] at hk; omega,
-                                         by simp only [sep_assoc] at hm_t ⊢; exact hm_t⟩
+                                         by fperm hm_t⟩
                                     · rintro _ ⟨ti, tmk⟩ mL ⟨hti_le, htlen, htzero, hmL⟩ hJ
                                       rw [Blocks.get_here]; dsimp only
                                       sym =>
@@ -773,7 +773,7 @@ private theorem kissat_eliminate_wp_framed (Γ : Env) (F : ElimExtraFrame) (hF :
                                             rename_i hti_ge
                                             have hti_eq : ti.toNat = h3.cur_vars.toNat := by omega
                                             have hs3t := elimTop_zero_tmk_inv hs3' htlen
-                                              (by simp only [sep_assoc] at hmL ⊢; exact hmL)
+                                              (by fperm hmL)
                                             have htmk_z : TmkZeroArr tmk h3.cur_vars.toNat :=
                                               fun k hk => htzero k (by omega)
                                             clear hmL hm_t

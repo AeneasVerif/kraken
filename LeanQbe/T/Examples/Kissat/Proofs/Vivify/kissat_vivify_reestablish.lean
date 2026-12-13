@@ -162,7 +162,7 @@ private theorem reest_carve_eq (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
   have hc := ArrSet.carve (h := h) (as := vivReestablishArrs) (vs := vs)
     [.arena, .values, .level] (by decide) vivReestablishArrs_nodup (by decide)
   rw [hc]
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem reest_uncarve {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}

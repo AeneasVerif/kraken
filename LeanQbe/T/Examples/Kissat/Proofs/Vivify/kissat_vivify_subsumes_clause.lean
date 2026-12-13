@@ -103,7 +103,7 @@ public theorem kissat_vivify_subsumes_clause_wp (Γ : Env) :
   have hrsz_eq : rsz.toNat = arenaClauseSize vs.arena rcr.toNat := by
     unfold arenaClauseSize; dsimp only [rsz]
     rw [List.getElem?_eq_getElem hrcr2_lt, Option.getD_some]
-  simp only [vivSubsumesClArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hm
+  simp only [vivSubsumesClArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hm
   unfold Func.wp kissat_vivify_subsumes_clause_body
   sym =>
     fsteps_nogrp

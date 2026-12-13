@@ -36,16 +36,16 @@ open LeanQbe.T.Examples.Kissat.Spec.Vivify
 
 public theorem ded_xor1_div2 (l : Nat) : (l ^^^ 1) / 2 = l / 2 := litVar_litNeg l
 
-public theorem ded_bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
+private theorem ded_bv32_xor1_toNat (x : BitVec 32) : (x ^^^ 1#32).toNat = x.toNat ^^^ 1 := by
   simp [BitVec.toNat_xor]
 
-public theorem ded_bv32_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
+private theorem ded_bv32_xor1_lt {x : BitVec 32} {n : Nat} (hx : x.toNat < 2 * n) :
     (x ^^^ 1#32).toNat < 2 * n := by
   rw [ded_bv32_xor1_toNat]
   have h1 := ded_xor1_div2 x.toNat
   omega
 
-public theorem ded_bv32_xor1_div2 (x : BitVec 32) : (x ^^^ 1#32).toNat / 2 = x.toNat / 2 := by
+private theorem ded_bv32_xor1_div2 (x : BitVec 32) : (x ^^^ 1#32).toNat / 2 = x.toNat / 2 := by
   rw [ded_bv32_xor1_toNat]; exact litVar_litNeg x.toNat
 
 public theorem ded_bv32_lshr1_toNat (x : BitVec 32) : (x >>> 1#32).toNat = x.toNat / 2 := by
@@ -72,46 +72,7 @@ public theorem ded_mem_map_take_iff {xs : List (BitVec 32)} {n x : Nat} (hn : n 
       exact ⟨i, by rw [List.length_take]; omega, by simp [List.getElem_take]⟩
     · rwa [List.getElem?_eq_getElem (by omega), Option.getD_some] at heq
 
-public theorem ded_nodup_map_inj_on {α β : Type} {f : α → β} :
-    ∀ l : List α, l.Nodup → (∀ x ∈ l, ∀ y ∈ l, f x = f y → x = y) → (l.map f).Nodup
-  | [], _, _ => .nil
-  | a :: l, hnd, hinj => by
-    have ⟨han, hndl⟩ := List.nodup_cons.mp hnd
-    refine List.nodup_cons.mpr ⟨fun hm => ?_,
-      ded_nodup_map_inj_on l hndl fun x hx y hy => hinj x (by simp [hx]) y (by simp [hy])⟩
-    obtain ⟨b, hb, hfb⟩ := List.mem_map.mp hm
-    exact han ((hinj b (by simp [hb]) a (by simp) hfb) ▸ hb)
-
-public theorem ded_nodup_lt_length_le :
-    ∀ (l : List Nat) (n : Nat), l.Nodup → (∀ x ∈ l, x < n) → l.length ≤ n
-  | [], _, _, _ => Nat.zero_le _
-  | a :: _, 0, _, h => absurd (h a (by simp)) (by omega)
-  | a :: l, n + 1, hnd, h => by
-    have ha := h a (by simp)
-    have ⟨han, hndl⟩ := List.nodup_cons.mp hnd
-    by_cases htop : a = n
-    · have hl := ded_nodup_lt_length_le l n hndl fun x hx => by
-        have := h x (by simp [hx]); have : x ≠ a := fun e => han (e ▸ hx); omega
-      simp [hl]
-    · let l' := l.map fun x => if x = n then a else x
-      have hnd' : l'.Nodup := by
-        refine ded_nodup_map_inj_on l hndl fun x hx y hy heq => ?_
-        by_cases hxn : x = n <;> by_cases hyn : y = n <;>
-          simp only [hxn, hyn, ↓reduceIte] at heq
-        · rw [hxn, hyn]
-        · exact absurd (heq ▸ hy) han
-        · exact absurd (heq.symm ▸ hx) han
-        · exact heq
-      have hlt' : ∀ y ∈ l', y < n := by
-        intro y hy; obtain ⟨x, hx, rfl⟩ := List.mem_map.mp hy
-        by_cases hxn : x = n
-        · simp only [hxn, ↓reduceIte]; omega
-        · simp only [hxn, ↓reduceIte]; have := h x (by simp [hx]); omega
-      have hl' := ded_nodup_lt_length_le l' n hnd' hlt'
-      simp only [l', List.length_map] at hl'
-      simp only [List.length_cons]; omega
-
-public theorem ded_queue_missing_lt {n m x : Nat} {xs : List (BitVec 32)}
+private theorem ded_queue_missing_lt {n m x : Nat} {xs : List (BitVec 32)}
     (hm : m ≤ xs.length) (hlt : ∀ i < m, (xs[i]?.getD 0#32).toNat < n)
     (hnd : ((xs.take m).map BitVec.toNat).Nodup) (hx : x < n)
     (hmiss : ∀ i < m, (xs[i]?.getD 0#32).toNat ≠ x) : m < n := by
@@ -413,8 +374,9 @@ public theorem ded_out_push_lt {F0 : CNF Nat} {F_cur : List (List Nat)}
       have hbi : (ws2[i]'(by omega)).toNat = (ws2[i]?.getD 0#32).toNat := by
         rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
       omega
-  have hlen_le := ded_nodup_lt_length_le _ _ hnd' hlt'
-  simp only [List.length_cons, List.length_map, List.length_take] at hlen_le
+  have hlen_le := viv_nodup_len_le hnd' (ys := List.range h.cur_vars.toNat)
+    fun x hx => List.mem_range.mpr (hlt' x hx)
+  simp only [List.length_cons, List.length_map, List.length_take, List.length_range] at hlen_le
   exact ⟨by omega, hv_lt, hv_ne_imp, hv_not⟩
 
 public theorem ded_out_push_step {F0 : CNF Nat} {F_cur : List (List Nat)}
