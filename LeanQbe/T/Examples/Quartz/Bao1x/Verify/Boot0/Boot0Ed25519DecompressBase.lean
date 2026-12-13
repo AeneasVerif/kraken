@@ -190,13 +190,16 @@ theorem ext40_glue (b : BitVec 32) (xW yW zW tW : Nat → BitVec 32) :
         dsimp only [w]; simp [show ¬(30 + i < 10) by omega, show ¬(30 + i < 20) by omega,
           show ¬(30 + i < 30) by omega])]
 
-private theorem split_step (b : BitVec 32) (n1 n2 : Nat) (w : Nat → BitVec 32)
-    (h : 4 * (n1 + n2) ≤ 2 ^ 32) :
+private theorem split_off (spF : BitVec 32) (o1 n1 o2 n2 n12 : Nat) (w : Nat → BitVec 32)
+    (ho : o1 + 4 * n1 = o2 := by rfl) (hn : n1 + n2 = n12 := by rfl)
+    (h : 4 * n12 ≤ 2 ^ 32 := by decide) :
     ∃ w1 w2 : Nat → BitVec 32,
-      (CryptoRegionV2.word b (n1 + n2) w).asSep =
-        (CryptoRegionV2.word b n1 w1).asSep ⋆
-        (CryptoRegionV2.word (b + BitVec.ofNat 32 (4 * n1)) n2 w2).asSep :=
-  ⟨w, fun i => w (n1 + i), wordRegionV2_split_at b n1 n2 w h⟩
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n12 w).asSep =
+        (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n1 w1).asSep ⋆
+        (CryptoRegionV2.word (spF + BitVec.ofNat 32 o2) n2 w2).asSep := by
+  subst ho; subst hn
+  exact ⟨w, fun i => w (n1 + i), by
+    rw [wordRegionV2_split_at _ n1 n2 w h, BitVec.add_assoc, ← BitVec.ofNat_add]⟩
 
 /-- Splits the 184-word local frame `[spF .. spF + 736)` into its exact 20 disjoint slots. -/
 theorem frame184_split (spF : BitVec 32) (w : Nat → BitVec 32) :
@@ -223,49 +226,42 @@ theorem frame184_split (spF : BitVec 32) (w : Nat → BitVec 32) :
         (CryptoRegionV2.word (spF + 612#32) 10 w612).asSep ⋆
         (CryptoRegionV2.word (spF + 652#32) 10 w652).asSep ⋆
         (CryptoRegionV2.word (spF + 692#32) 11 w692).asSep := by
-  have hAdd : ∀ (a b : BitVec 32), spF + a + b = spF + (a + b) := fun a b => BitVec.add_assoc ..
-  obtain ⟨p2, r1, e1⟩ := split_step spF 2 182 w (by decide)
-  obtain ⟨w8, r2, e2⟩ := split_step (spF + 8#32) 10 172 r1 (by decide)
-  obtain ⟨w48, r3, e3⟩ := split_step (spF + 48#32) 10 162 r2 (by decide)
-  obtain ⟨w88, r4, e4⟩ := split_step (spF + 88#32) 10 152 r3 (by decide)
-  obtain ⟨w128, r5, e5⟩ := split_step (spF + 128#32) 10 142 r4 (by decide)
-  obtain ⟨w168, r6, e6⟩ := split_step (spF + 168#32) 10 132 r5 (by decide)
-  obtain ⟨w208, r7, e7⟩ := split_step (spF + 208#32) 10 122 r6 (by decide)
-  obtain ⟨w248, r8, e8⟩ := split_step (spF + 248#32) 10 112 r7 (by decide)
-  obtain ⟨w288, r9, e9⟩ := split_step (spF + 288#32) 10 102 r8 (by decide)
-  obtain ⟨w328, r10, e10⟩ := split_step (spF + 328#32) 10 92 r9 (by decide)
-  obtain ⟨w368, r11, e11⟩ := split_step (spF + 368#32) 1 91 r10 (by decide)
-  obtain ⟨w372, r12, e12⟩ := split_step (spF + 372#32) 10 81 r11 (by decide)
-  obtain ⟨w412, r13, e13⟩ := split_step (spF + 412#32) 10 71 r12 (by decide)
-  obtain ⟨w452, r14, e14⟩ := split_step (spF + 452#32) 10 61 r13 (by decide)
-  obtain ⟨w492, r15, e15⟩ := split_step (spF + 492#32) 10 51 r14 (by decide)
-  obtain ⟨w532, r16, e16⟩ := split_step (spF + 532#32) 10 41 r15 (by decide)
-  obtain ⟨w572, r17, e17⟩ := split_step (spF + 572#32) 10 31 r16 (by decide)
-  obtain ⟨w612, r18, e18⟩ := split_step (spF + 612#32) 10 21 r17 (by decide)
-  obtain ⟨w652, w692, e19⟩ := split_step (spF + 652#32) 10 11 r18 (by decide)
+  obtain ⟨p2, r1, e1⟩ := split_off spF 0 2 8 182 184 w
+  rw [BitVec.add_zero] at e1
+  obtain ⟨w8, r2, e2⟩ := split_off spF 8 10 48 172 182 r1
+  obtain ⟨w48, r3, e3⟩ := split_off spF 48 10 88 162 172 r2
+  obtain ⟨w88, r4, e4⟩ := split_off spF 88 10 128 152 162 r3
+  obtain ⟨w128, r5, e5⟩ := split_off spF 128 10 168 142 152 r4
+  obtain ⟨w168, r6, e6⟩ := split_off spF 168 10 208 132 142 r5
+  obtain ⟨w208, r7, e7⟩ := split_off spF 208 10 248 122 132 r6
+  obtain ⟨w248, r8, e8⟩ := split_off spF 248 10 288 112 122 r7
+  obtain ⟨w288, r9, e9⟩ := split_off spF 288 10 328 102 112 r8
+  obtain ⟨w328, r10, e10⟩ := split_off spF 328 10 368 92 102 r9
+  obtain ⟨w368, r11, e11⟩ := split_off spF 368 1 372 91 92 r10
+  obtain ⟨w372, r12, e12⟩ := split_off spF 372 10 412 81 91 r11
+  obtain ⟨w412, r13, e13⟩ := split_off spF 412 10 452 71 81 r12
+  obtain ⟨w452, r14, e14⟩ := split_off spF 452 10 492 61 71 r13
+  obtain ⟨w492, r15, e15⟩ := split_off spF 492 10 532 51 61 r14
+  obtain ⟨w532, r16, e16⟩ := split_off spF 532 10 572 41 51 r15
+  obtain ⟨w572, r17, e17⟩ := split_off spF 572 10 612 31 41 r16
+  obtain ⟨w612, r18, e18⟩ := split_off spF 612 10 652 21 31 r17
+  obtain ⟨w652, w692, e19⟩ := split_off spF 652 10 692 11 21 r18
   refine ⟨p2, w8, w48, w88, w128, w168, w208, w248, w288, w328, w368, w372, w412, w452, w492,
     w532, w572, w612, w652, w692, ?_⟩
-  change (CryptoRegionV2.word spF (2 + 182) w).asSep = _
-  rw [e1, show BitVec.ofNat 32 (4 * 2) = 8#32 from rfl, e2, hAdd,
-      show (8#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 48#32 from rfl, e3, hAdd,
-      show (48#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 88#32 from rfl, e4, hAdd,
-      show (88#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 128#32 from rfl, e5, hAdd,
-      show (128#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 168#32 from rfl, e6, hAdd,
-      show (168#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 208#32 from rfl, e7, hAdd,
-      show (208#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 248#32 from rfl, e8, hAdd,
-      show (248#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 288#32 from rfl, e9, hAdd,
-      show (288#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 328#32 from rfl, e10, hAdd,
-      show (328#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 368#32 from rfl, e11, hAdd,
-      show (368#32 + BitVec.ofNat 32 (4 * 1) : BitVec 32) = 372#32 from rfl, e12, hAdd,
-      show (372#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 412#32 from rfl, e13, hAdd,
-      show (412#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 452#32 from rfl, e14, hAdd,
-      show (452#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 492#32 from rfl, e15, hAdd,
-      show (492#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 532#32 from rfl, e16, hAdd,
-      show (532#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 572#32 from rfl, e17, hAdd,
-      show (572#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 612#32 from rfl, e18, hAdd,
-      show (612#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 652#32 from rfl, e19, hAdd,
-      show (652#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 692#32 from rfl]
-  simp only [Std.ExtHashMap.sep_assoc]
+  rw [e1, e2, e3, e4, e5, e6, e7, e8, e9, e10, e11, e12, e13, e14, e15, e16, e17, e18, e19]
+  sep_perm
+
+private theorem glue_off (spF : BitVec 32) (o1 n1 o2 n2 n12 : Nat) (a b : Nat → BitVec 32)
+    (ho : o1 + 4 * n1 = o2 := by rfl) (hn : n1 + n2 = n12 := by rfl)
+    (h : 4 * n12 ≤ 2 ^ 32 := by decide) :
+    ∃ w : Nat → BitVec 32,
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n1 a).asSep ⋆
+      (CryptoRegionV2.word (spF + BitVec.ofNat 32 o2) n2 b).asSep =
+        (CryptoRegionV2.word (spF + BitVec.ofNat 32 o1) n12 w).asSep := by
+  subst ho; subst hn
+  obtain ⟨w, hw⟩ := glue2 (b := spF + BitVec.ofNat 32 o1) (n1 := n1) (n2 := n2) a b h
+  rw [BitVec.add_assoc, ← BitVec.ofNat_add] at hw
+  exact ⟨w, hw⟩
 
 /-- Glues the 20 disjoint slots back into a single 184-word region `[spF .. spF + 736)`. -/
 theorem frame184_glue (spF : BitVec 32)
@@ -293,47 +289,26 @@ theorem frame184_glue (spF : BitVec 32)
       (CryptoRegionV2.word (spF + 652#32) 10 w652).asSep ⋆
       (CryptoRegionV2.word (spF + 692#32) 11 w692).asSep =
         (CryptoRegionV2.word spF 184 w).asSep := by
-  have g := fun (off : BitVec 32) (n1 n2 : Nat) (a b : Nat → BitVec 32) (h : 4 * (n1 + n2) ≤ 2 ^ 32)
-    => glue2 (b := spF + off) (n1 := n1) (n2 := n2) a b h
-  obtain ⟨r18, h18⟩ := g 652#32 10 11 w652 w692 (by decide)
-  obtain ⟨r17, h17⟩ := g 612#32 10 21 w612 r18 (by decide)
-  obtain ⟨r16, h16⟩ := g 572#32 10 31 w572 r17 (by decide)
-  obtain ⟨r15, h15⟩ := g 532#32 10 41 w532 r16 (by decide)
-  obtain ⟨r14, h14⟩ := g 492#32 10 51 w492 r15 (by decide)
-  obtain ⟨r13, h13⟩ := g 452#32 10 61 w452 r14 (by decide)
-  obtain ⟨r12, h12⟩ := g 412#32 10 71 w412 r13 (by decide)
-  obtain ⟨r11, h11⟩ := g 372#32 10 81 w372 r12 (by decide)
-  obtain ⟨r10, h10⟩ := g 368#32 1 91 w368 r11 (by decide)
-  obtain ⟨r9, h9⟩ := g 328#32 10 92 w328 r10 (by decide)
-  obtain ⟨r8, h8⟩ := g 288#32 10 102 w288 r9 (by decide)
-  obtain ⟨r7, h7⟩ := g 248#32 10 112 w248 r8 (by decide)
-  obtain ⟨r6, h6⟩ := g 208#32 10 122 w208 r7 (by decide)
-  obtain ⟨r5, h5⟩ := g 168#32 10 132 w168 r6 (by decide)
-  obtain ⟨r4, h4⟩ := g 128#32 10 142 w128 r5 (by decide)
-  obtain ⟨r3, h3⟩ := g 88#32 10 152 w88 r4 (by decide)
-  obtain ⟨r2, h2⟩ := g 48#32 10 162 w48 r3 (by decide)
-  obtain ⟨r1, h1⟩ := g 8#32 10 172 w8 r2 (by decide)
-  obtain ⟨w, h0⟩ := glue2 (b := spF) (n1 := 2) (n2 := 182) p2 r1 (by decide)
-  have hA : ∀ (a b : BitVec 32), spF + a + b = spF + (a + b) := fun a b => BitVec.add_assoc ..
-  rw [hA, show (652#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 692#32 from rfl] at h18
-  rw [hA, show (612#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 652#32 from rfl] at h17
-  rw [hA, show (572#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 612#32 from rfl] at h16
-  rw [hA, show (532#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 572#32 from rfl] at h15
-  rw [hA, show (492#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 532#32 from rfl] at h14
-  rw [hA, show (452#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 492#32 from rfl] at h13
-  rw [hA, show (412#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 452#32 from rfl] at h12
-  rw [hA, show (372#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 412#32 from rfl] at h11
-  rw [hA, show (368#32 + BitVec.ofNat 32 (4 * 1) : BitVec 32) = 372#32 from rfl] at h10
-  rw [hA, show (328#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 368#32 from rfl] at h9
-  rw [hA, show (288#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 328#32 from rfl] at h8
-  rw [hA, show (248#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 288#32 from rfl] at h7
-  rw [hA, show (208#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 248#32 from rfl] at h6
-  rw [hA, show (168#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 208#32 from rfl] at h5
-  rw [hA, show (128#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 168#32 from rfl] at h4
-  rw [hA, show (88#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 128#32 from rfl] at h3
-  rw [hA, show (48#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 88#32 from rfl] at h2
-  rw [hA, show (8#32 + BitVec.ofNat 32 (4 * 10) : BitVec 32) = 48#32 from rfl] at h1
-  rw [show BitVec.ofNat 32 (4 * 2) = 8#32 from rfl] at h0
+  obtain ⟨r18, h18⟩ := glue_off spF 652 10 692 11 21 w652 w692
+  obtain ⟨r17, h17⟩ := glue_off spF 612 10 652 21 31 w612 r18
+  obtain ⟨r16, h16⟩ := glue_off spF 572 10 612 31 41 w572 r17
+  obtain ⟨r15, h15⟩ := glue_off spF 532 10 572 41 51 w532 r16
+  obtain ⟨r14, h14⟩ := glue_off spF 492 10 532 51 61 w492 r15
+  obtain ⟨r13, h13⟩ := glue_off spF 452 10 492 61 71 w452 r14
+  obtain ⟨r12, h12⟩ := glue_off spF 412 10 452 71 81 w412 r13
+  obtain ⟨r11, h11⟩ := glue_off spF 372 10 412 81 91 w372 r12
+  obtain ⟨r10, h10⟩ := glue_off spF 368 1 372 91 92 w368 r11
+  obtain ⟨r9, h9⟩ := glue_off spF 328 10 368 92 102 w328 r10
+  obtain ⟨r8, h8⟩ := glue_off spF 288 10 328 102 112 w288 r9
+  obtain ⟨r7, h7⟩ := glue_off spF 248 10 288 112 122 w248 r8
+  obtain ⟨r6, h6⟩ := glue_off spF 208 10 248 122 132 w208 r7
+  obtain ⟨r5, h5⟩ := glue_off spF 168 10 208 132 142 w168 r6
+  obtain ⟨r4, h4⟩ := glue_off spF 128 10 168 142 152 w128 r5
+  obtain ⟨r3, h3⟩ := glue_off spF 88 10 128 152 162 w88 r4
+  obtain ⟨r2, h2⟩ := glue_off spF 48 10 88 162 172 w48 r3
+  obtain ⟨r1, h1⟩ := glue_off spF 8 10 48 172 182 w8 r2
+  obtain ⟨w, h0⟩ := glue_off spF 0 2 8 182 184 p2 r1
+  rw [BitVec.add_zero] at h0
   refine ⟨w, ?_⟩
   simp only [Std.ExtHashMap.sep_assoc]
   rw [h18, h17, h16, h15, h14, h13, h12, h11, h10, h9, h8, h7, h6, h5, h4, h3, h2, h1, h0]
@@ -493,7 +468,7 @@ private theorem aluStepA0_curveAt {α : Type} {env : MmioEnv 32} {st0 s : MmioSt
 
 theorem dc_mul {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pOut pA pB pc0 a0V : BitVec 32} {calW outInit aW bW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e a2e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hVO : (CryptoRegionV2.word pOut 10 outInit).Valid)
@@ -519,23 +494,23 @@ theorem dc_mul {env : MmioEnv 32} {st0 s : MmioState 32}
     aluStepA0_curveAt n _ PC_FE2625_MUL _ c1 _ (hAt.reframe hMF) hA0 hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ :=
     carve_top_stack (N := 428) (k := 224) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq, sep_rot4] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨s2, tW', outW, hB2, hL2, hPc2, hSp2, hC2, hM2, hMod, hT⟩ :=
     fe2625_mul_wide env s1 ((CryptoRegionV2.word spBase (428 - 224) calW).asSep ⋆ fr)
       _ pOut pA pB _ outInit aW bW raC hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       (((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO)).trans hA2e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVO hVA hVB hBA hBB hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVO hVA hVB hBA hBB (by fperm hM1)
   let calW' := fun i => if i < 428 - 224 then calW i else tW' (i - (428 - 224))
   refine ⟨s2, calW', outW, ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hMod, hT⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 224) (by decide) (by have := hVC.2; omega),
-      sep_rot4]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 224) (by decide) (by have := hVC.2; omega)]
+  fperm hM2
 
 theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pOut pIn pScr pc0 : BitVec 32} {calW outInit inW scr0 scr1 : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (nSq nRed : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (nSq nRed : Nat)
     (raSq raRed a0Sq a1Sq a0Red a1Red : BitVec 32) (c1 c2 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hVO : (CryptoRegionV2.word pOut 10 outInit).Valid)
@@ -574,7 +549,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
     dcAluRun_curveAt nSq _ 0x6001_05d2#32 _ c1 _ (hAt.reframe hMF1) hRunSq
   obtain ⟨_, hVT1, hSpT1, hSpEq1⟩ :=
     carve_top_stack (N := 428) (k := 68) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq1, sep_rot3] at hM1
+  rw [hSpEq1] at hM1
   obtain ⟨s2, tW1', sqW, hB2, hL2, hPc2, hSp2, hC2, hM2, hLo, hHi, hLt63, hSqMod⟩ :=
     bao1xBoot0_fe2625_square_internal_correct env s1
       ((CryptoRegionV2.word spBase (428 - 68) calW).asSep ⋆
@@ -582,7 +557,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
       _ pScr pIn _ scrW inW raSq hPc1 (hSp1.trans hSpT1.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO1)).trans hA0Sq)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2) hO1)).trans hA1Sq)
-      ((hR1 .ra).trans (congrArg Prod.fst hO1)) hAlSq hVT1 ⟨hVS.1, hVS.2⟩ hVI hBI hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO1)) hAlSq hVT1 ⟨hVS.1, hVS.2⟩ hVI hBI (by fperm hM1)
   let calW1 := fun i => if i < 428 - 68 then calW i else tW1' (i - (428 - 68))
   have hAt2 : CurveAt env st0 s2 raSq (spBase + 1712#32) c1
       ((CryptoRegionV2.word spBase 428 calW1).asSep ⋆
@@ -598,7 +573,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
   have hVC1 : (CryptoRegionV2.word spBase 428 calW1).Valid := ⟨hVC.1, hVC.2⟩
   obtain ⟨_, hVT2, hSpT2, hSpEq2⟩ :=
     carve_top_stack (N := 428) (k := 8) (calW := calW1) (by decide) (by decide) hVC1
-  rw [hSpEq2, sep_rot3] at hM3
+  rw [hSpEq2] at hM3
   obtain ⟨s4, tW2', outW, sqW', hB4, hL4, hPc4, hSp4, hC4, hM4, hRedMod, hTight⟩ :=
     fe2625_reduce_tight_v2 env s3
       ((CryptoRegionV2.word spBase (428 - 8) calW1).asSep ⋆
@@ -608,7 +583,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
       (((hR3 .a0).trans (congrArg (fun x => x.2.1) hO3)).trans hA0Red)
       (((hR3 .a1).trans (congrArg (fun x => x.2.2) hO3)).trans hA1Red)
       ((hR3 .ra).trans (congrArg Prod.fst hO3)) hAlRed hVT2 hVO ⟨hVS.1, hVS.2⟩
-      hLo hHi hLt63 hM3
+      hLo hHi hLt63 (by fperm hM3)
   let calW' := fun i => if i < 428 - 8 then calW1 i else tW2' (i - (428 - 8))
   refine ⟨s4, calW', outW, sqW', fun i => sqW' (10 + i),
     ⟨⟨_, hB3.trans hB4⟩, hL4.trans hL3, hPc4, hSp4.trans hSpT2,
@@ -620,7 +595,7 @@ theorem dc_sq_red {env : MmioEnv 32} {st0 s : MmioState 32}
 
 theorem dc_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pDst pSrc pc0 a0V : BitVec 32} {calW dstInit srcW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 1712 < 2 ^ 32)
     (hDstAl : pDst.toNat % 4 = 0) (hDstWrap : pDst.toNat + 40 < 2 ^ 32)
@@ -646,7 +621,7 @@ theorem dc_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
   have hTopWrap : (spBase + BitVec.ofNat 32 (4 * (428 - 4))).toNat + 16 < 2 ^ 32 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 4 * (428 - 4) < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', hB2, hL2, hPc2, _, hSp2, hC2, hM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env s1
       ((CryptoRegionV2.word spBase (428 - 4) calW).asSep ⋆ fr)
@@ -655,15 +630,15 @@ theorem dc_memcpy {env : MmioEnv 32} {st0 s : MmioState 32}
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       ((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO))
       ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl (by decide)
-      hVT.1 hTopWrap hDstAl hDstWrap hSrcAl hSrcWrap hM1
+      hVT.1 hTopWrap hDstAl hDstWrap hSrcAl hSrcWrap (by fperm hM1)
   let calW' := fun i => if i < 428 - 4 then calW i else tW' (i - (428 - 4))
   refine ⟨s2, calW', ⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by omega), sep_rot3]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by omega)]; fperm hM2
 
 theorem dc_memcpy40 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pDst pSrc pc0 : BitVec 32} {calW dstInit srcW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 1712 < 2 ^ 32)
     (hDstAl : pDst.toNat % 4 = 0) (hDstWrap : pDst.toNat + 160 < 2 ^ 32)
@@ -689,7 +664,7 @@ theorem dc_memcpy40 {env : MmioEnv 32} {st0 s : MmioState 32}
   have hTopWrap : (spBase + BitVec.ofNat 32 (4 * (428 - 4))).toNat + 16 < 2 ^ 32 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by decide : 4 * (428 - 4) < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', hB2, hL2, hPc2, _, hSp2, hC2, hM2⟩ :=
     bao1xBoot0_memcpy_aligned_correct env s1
       ((CryptoRegionV2.word spBase (428 - 4) calW).asSep ⋆ fr)
@@ -698,15 +673,15 @@ theorem dc_memcpy40 {env : MmioEnv 32} {st0 s : MmioState 32}
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       ((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO))
       ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl (by decide)
-      hVT.1 hTopWrap hDstAl hDstWrap hSrcAl hSrcWrap hM1
+      hVT.1 hTopWrap hDstAl hDstWrap hSrcAl hSrcWrap (by fperm hM1)
   let calW' := fun i => if i < 428 - 4 then calW i else tW' (i - (428 - 4))
   refine ⟨s2, calW', ⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by omega), sep_rot3]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 4) (by decide) (by omega)]; fperm hM2
 
 theorem dc_sub_assign {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pA pB pc0 : BitVec 32} {calW aW bW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 1712 < 2 ^ 32)
     (hVA : (CryptoRegionV2.word pA 10 aW).Valid) (hANoWrap : pA.toNat + 40 < 2 ^ 32)
@@ -734,21 +709,22 @@ theorem dc_sub_assign {env : MmioEnv 32} {st0 s : MmioState 32}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 4 * (428 - 44) < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', outW, hB2, hL2, hPc2, hSp2, hC2, hM2, hMod, hT⟩ :=
     fe2625_sub_assign_v2 env s1 ((CryptoRegionV2.word spBase (428 - 44) calW).asSep ⋆ fr)
       _ pA pB raC _ aW bW hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2) hO)).trans hA1e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hVB hANoWrap hTopWrap hBA hBB hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hVB hANoWrap hTopWrap hBA hBB
+      (by fperm hM1)
   let calW' := fun i => if i < 428 - 44 then calW i else tW' (i - (428 - 44))
   refine ⟨s2, calW', outW, ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hMod, hT⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 44) (by decide) (by omega), sep_rot3]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 44) (by decide) (by omega)]; fperm hM2
 
 theorem dc_neg {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pA pc0 a0V : BitVec 32} {calW aW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e : BitVec 32) (c1 : CurveCal12)
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 1712 < 2 ^ 32)
     (hVA : (CryptoRegionV2.word pA 10 aW).Valid) (hANoWrap : pA.toNat + 40 < 2 ^ 32)
@@ -773,20 +749,20 @@ theorem dc_neg {env : MmioEnv 32} {st0 s : MmioState 32}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 4 * (428 - 40) < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega)]; omega
-  rw [hSpEq, sep_rot2] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', outW, hB2, hL2, hPc2, hSp2, hC2, hM2, hMod, hT⟩ :=
     fe2625_neg_v2 env s1 ((CryptoRegionV2.word spBase (428 - 40) calW).asSep ⋆ fr)
       _ pA raC _ aW hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg Prod.snd hO)).trans hA0e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hANoWrap hTopWrap hBA hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hANoWrap hTopWrap hBA (by fperm hM1)
   let calW' := fun i => if i < 428 - 40 then calW i else tW' (i - (428 - 40))
   refine ⟨s2, calW', outW, ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hMod, hT⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 40) (by decide) (by omega), sep_rot2]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 40) (by decide) (by omega)]; fperm hM2
 
 theorem dc_ct_assign {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pDst pSrc pc0 a0V choice : BitVec 32} {calW dstW srcW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e a2e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hVD : (CryptoRegionV2.word pDst 10 dstW).Valid)
@@ -808,23 +784,23 @@ theorem dc_ct_assign {env : MmioEnv 32} {st0 s : MmioState 32}
     aluStepA0_curveAt n _ PC_FE2625_CT_ASSIGN _ c1 _ (hAt.reframe hMF) hA0 hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ :=
     carve_top_stack (N := 428) (k := 12) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨s2, tW', hB2, hL2, hPc2, hSp2, hC2, hM2⟩ :=
     fe2625_ct_assign_v2 env s1 ((CryptoRegionV2.word spBase (428 - 12) calW).asSep ⋆ fr)
       _ pDst pSrc choice raC _ dstW srcW hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       (((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO)).trans hA2e)
-      hChoice ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVD hVS hM1
+      hChoice ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVD hVS (by fperm hM1)
   let calW' := fun i => if i < 428 - 12 then calW i else tW' (i - (428 - 12))
   refine ⟨s2, calW', ⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 12) (by decide) (by have := hVC.2; omega),
-      sep_rot3]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 12) (by decide) (by have := hVC.2; omega)]
+  fperm hM2
 
 theorem dc_ct_eq {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pA pB pc0 : BitVec 32} {calW aW bW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hVA : (CryptoRegionV2.word pA 10 aW).Valid) (hVB : (CryptoRegionV2.word pB 10 bW).Valid)
@@ -846,24 +822,25 @@ theorem dc_ct_eq {env : MmioEnv 32} {st0 s : MmioState 32}
     dcAluRun_curveAt n _ PC_FE2625_CT_EQ _ c1 _ (hAt.reframe hMF) hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ :=
     carve_top_stack (N := 428) (k := 64) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨s2, tB', hB2, hL2, hPc2, hSp2, hA0_2, hC2, hM2⟩ :=
     bao1xBoot0_fe2625_ct_eq_correct env s1
       ((CryptoRegionV2.word spBase (428 - 64) calW).asSep ⋆ fr)
       _ pA pB raC _ aW bW hPc1 (hSp1.trans hSpT.symm)
       (((hR1 .a0).trans (congrArg (fun x => x.2.1) hO)).trans hA0e)
       (((hR1 .a1).trans (congrArg (fun x => x.2.2) hO)).trans hA1e)
-      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hVB hM1
+      ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl hVT hVA hVB (by fperm hM1)
   rw [byteRegionV2_eq_wordRegionV2 _ 64 tB'] at hM2
   let calW' := fun i => if i < 428 - 64 then calW i else bytesWord tB' (i - (428 - 64))
   refine ⟨s2, calW', ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hA0_2⟩
   rw [← glue_top_stack calW (bytesWord tB') (N := 428) (k := 64) (by decide)
-      (by have := hVC.2; omega), sep_rot3]; exact hM2
+      (by have := hVC.2; omega)]
+  fperm hM2
 
 theorem dc_pow22501 {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pOut pIn pc0 : BitVec 32} {calW out0Init out1Init inW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hOutAl : pOut.toNat % 4 = 0) (hOutNoWrap : pOut.toNat + 80 < 2 ^ 32)
@@ -899,7 +876,7 @@ theorem dc_pow22501 {env : MmioEnv 32} {st0 s : MmioState 32}
 
 theorem dc_pow2k {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pOut pIn pc0 : BitVec 32} {calW outInit inW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e a1e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid)
     (hOutAl : pOut.toNat % 4 = 0) (hOutNoWrap : pOut.toNat + 40 < 2 ^ 32)
@@ -922,7 +899,7 @@ theorem dc_pow2k {env : MmioEnv 32} {st0 s : MmioState 32}
     dcAluRun_curveAt n _ PC_FE2625_POW2K _ c1 _ (hAt.reframe hMF) hRun
   obtain ⟨_, hVT, hSpT, hSpEq⟩ :=
     carve_top_stack (N := 428) (k := 104) (calW := calW) (by decide) (by decide) hVC
-  rw [hSpEq, sep_rot3] at hM1
+  rw [hSpEq] at hM1
   obtain ⟨_, s2, tW', outW, hB2, hL2, hPc2, hSp2, hC2, hM2, hMod, hT⟩ :=
     bao1xBoot0_fe2625_pow2k_correct env s1
       ((CryptoRegionV2.word spBase (428 - 104) calW).asSep ⋆ fr)
@@ -931,16 +908,16 @@ theorem dc_pow2k {env : MmioEnv 32} {st0 s : MmioState 32}
       (((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO)).trans hA1e)
       ((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO))
       ((hR1 .ra).trans (congrArg Prod.fst hO)) hAl (by decide) (by decide)
-      hVT hOutAl hOutNoWrap hVI hInT hM1
+      hVT hOutAl hOutNoWrap hVI hInT (by fperm hM1)
   let calW' := fun i => if i < 428 - 104 then calW i else tW' (i - (428 - 104))
   refine ⟨s2, calW', outW, ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT,
     (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩, hMod, hT⟩
-  rw [← glue_top_stack calW tW' (N := 428) (k := 104) (by decide) (by have := hVC.2; omega),
-      sep_rot3]; exact hM2
+  rw [← glue_top_stack calW tW' (N := 428) (k := 104) (by decide) (by have := hVC.2; omega)]
+  fperm hM2
 
 theorem dc_subtle_bb {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase pc0 x : BitVec 32} {calW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop) (n : Nat)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop} (n : Nat)
     (raC a0e : BitVec 32) (c1 : CurveCal12)
     (hVC : (CryptoRegionV2.word spBase 428 calW).Valid) (hAl : raC.toNat % 2 = 0)
     (hAt : CurveAt env st0 s pc0 (spBase + 1712#32) c0 M)
@@ -977,7 +954,7 @@ theorem dc_subtle_bb {env : MmioEnv 32} {st0 s : MmioState 32}
 (`0x6001_1572..0x6001_158c`), returning `a0 = if (feVal rW % p25519) % 2 = 1 then 1#32 else 0`. -/
 theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase : BitVec 32} {calW s88Init rW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop}
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 2448 < 2 ^ 32)
     (hAt : CurveAt env st0 s 0x60011572#32 (spBase + 1712#32) c0 M)
     (hMF : M = (CryptoRegionV2.word spBase 428 calW).asSep ⋆
@@ -1005,32 +982,23 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
     dsimp only [CryptoRegionV2.Valid, spF]; have := hV88.2; omega
   rw [hSpEq1, word10_split_b32_2 (spF + 88#32) s88Init] at hM1
   let pC0 := (CryptoRegionV2.word spBase (428 - 40) calW).asSep
-  let pT1 := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 40))) 40
-    (fun i => calW (428 - 40 + i))).asSep
-  let pB32i := (CryptoRegionV2.byte (spF + 88#32) 32 (wordBytes s88Init)).asSep
   let pW2 := (CryptoRegionV2.word (spF + 88#32 + 32#32) 2 (fun i => s88Init (8 + i))).asSep
   let pR := (CryptoRegionV2.word (spF + 532#32) 10 rW).asSep
-  have hM1' : s1.mach.data.dmem =⋆ pT1 ⋆ pB32i ⋆ pR ⋆ (pC0 ⋆ pW2 ⋆ fr) := by
-    change s1.mach.data.dmem =⋆ (pC0 ⋆ pT1) ⋆ (pB32i ⋆ pW2) ⋆ pR ⋆ fr at hM1
-    fperm hM1
   obtain ⟨s2, tW1', outB, hB2, hL2, hPc2, hSp2, hC2, hM2, hLeB, _⟩ :=
     bao1xBoot0_fe2625_to_bytes_correct env s1 (pC0 ⋆ pW2 ⋆ fr)
       _ (spF + 88#32) (spF + 532#32) 0x6001157e#32 _ rW (wordBytes s88Init)
       hPc1 (hSp1.trans hSpT1.symm)
       ((hR1 .a0).trans (congrArg (fun x => x.2.1) hO1))
       ((hR1 .a1).trans (congrArg (fun x => x.2.2) hO1))
-      ((hR1 .ra).trans (congrArg Prod.fst hO1)) (by decide) hVT1 hVB32 hV532 hM1'
+      ((hR1 .ra).trans (congrArg Prod.fst hO1)) (by decide) hVT1 hVB32 hV532
+      (by fperm [pC0, pW2, pR] hM1)
   let calW1 := fun i => if i < 428 - 40 then calW i else tW1' (i - (428 - 40))
   let pCal1 := (CryptoRegionV2.word spBase 428 calW1).asSep
   let pOutB := (CryptoRegionV2.byte (spF + 88#32) 32 outB).asSep
   have hM2' : s2.mach.data.dmem =⋆ pOutB ⋆ (pCal1 ⋆ pW2 ⋆ pR ⋆ fr) := by
-    have hG :=
-      glue_top_stack (spCal := spBase) calW tW1' (N := 428) (k := 40) (by decide) (by omega)
-    dsimp only [pCal1]; rw [← hG]
-    let pT1' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 40))) 40 tW1').asSep
-    change s2.mach.data.dmem =⋆ pT1' ⋆ pOutB ⋆ pR ⋆ (pC0 ⋆ pW2 ⋆ fr) at hM2
-    change s2.mach.data.dmem =⋆ pOutB ⋆ ((pC0 ⋆ pT1') ⋆ pW2 ⋆ pR ⋆ fr)
-    fperm hM2
+    dsimp only [pCal1]
+    rw [← glue_top_stack (spCal := spBase) calW tW1' (N := 428) (k := 40) (by decide) (by omega)]
+    fperm [pC0, pW2, pR, pOutB] hM2
   let mPar : CryptoMemV2 :=
     ⟨.byte (spF + 88#32) 32 outB, .empty, .empty, .empty, .empty, .empty⟩
   let rPar : CryptoRegsV2 := mkCryptoRegsV2 s2.mach.data.regs
@@ -1056,11 +1024,6 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
   have hM3Sep := (cryptoMemV2_mk1_unmatch hM3).2
   dsimp only [pCal1] at hM3Sep; rw [hSpEq2, wordRegionV2_eq_byteRegionV2 _ 4] at hM3Sep
   let pC1 := (CryptoRegionV2.word spBase (428 - 4) calW1).asSep
-  let pT2 := (CryptoRegionV2.byte (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 16
-    (wordBytes (fun i => calW1 (428 - 4 + i)))).asSep
-  have hM3B : s3.mach.data.dmem =⋆ pT2 ⋆ (pC1 ⋆ pOutB ⋆ pW2 ⋆ pR ⋆ fr) := by
-    change s3.mach.data.dmem =⋆ pOutB ⋆ ((pC1 ⋆ pT2) ⋆ pW2 ⋆ pR ⋆ fr) at hM3Sep
-    fperm hM3Sep
   have hSp3 : s3.mach.data.regs.get .sp = spF :=
     (evAg hR3 .sp (v := (spF + 88#32) + (-88#32)) (by rw [← hEq3]; try rfl)).trans
       (by rw [BitVec.add_assoc]; simp)
@@ -1070,7 +1033,8 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
       hPc3 (hSp3.trans hSpT2.symm)
       ((evAg hR3 .a0 (v := (outB 0).toBitVec.zeroExtend 32 &&& 1#32)
         (by rw [← hEq3]; try rfl)).trans hParEq)
-      (evAg hR3 .ra (by rw [← hEq3]; try rfl)) (by decide) hVT2.2 hM3B
+      (evAg hR3 .ra (by rw [← hEq3]; try rfl)) (by decide) hVT2.2
+      (by fperm [pC1, pOutB, pW2, pR, CryptoRegionV2.asSep] hM3Sep)
   obtain ⟨tW2', hTB2⟩ := byte16_to_word4 _ tB2'
   obtain ⟨s88', hGlue88⟩ := word10_glue_b32_2 (spF + 88#32) outB (fun i => s88Init (8 + i))
   let calW' := fun i => if i < 428 - 4 then calW1 i else tW2' (i - (428 - 4))
@@ -1081,16 +1045,13 @@ theorem dc_to_bytes_parity {env : MmioEnv 32} {st0 s : MmioState 32}
     hA0_4.trans (by split <;> rfl)⟩
   rw [hTB2] at hM4
   rw [← glue_top_stack calW1 tW2' (N := 428) (k := 4) (by decide) (by omega), ← hGlue88]
-  let pT2' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 4 tW2').asSep
-  change s4.mach.data.dmem =⋆ pT2' ⋆ (pC1 ⋆ pOutB ⋆ pW2 ⋆ pR ⋆ fr) at hM4
-  change s4.mach.data.dmem =⋆ (pC1 ⋆ pT2') ⋆ (pOutB ⋆ pW2) ⋆ pR ⋆ fr
-  fperm hM4
+  fperm [pC1, pOutB, pW2, pR, spF] hM4
 
 /-- Unaligned 40-byte `memcpy` round-trip `sp+532 → sp+331 → sp+88` (`0x6001_15c8..0x6001_15f0`),
 setting `s1 = a0 &&& 255#32`, `s0 = spF + 331#32`, and copying exact `rW` into `spF + 88#32`. -/
 theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
     {spBase a0V : BitVec 32} {calW s88Init s328Init s368Init rW : Nat → BitVec 32}
-    {c0 : CurveCal12} {M : Mem 32 → Prop} (fr : Mem 32 → Prop)
+    {c0 : CurveCal12} {M fr : Mem 32 → Prop}
     (hSpAl : spBase.toNat % 4 = 0) (hSpWrap : spBase.toNat + 2448 < 2 ^ 32)
     (hAt : CurveAt env st0 s 0x600115c8#32 (spBase + 1712#32) c0 M)
     (hA0 : s.mach.data.regs.get .a0 = a0V)
@@ -1120,11 +1081,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
   let pSt11 := (CryptoRegionV2.word (spF + 328#32) 11 st11).asSep
   let pR := (CryptoRegionV2.word (spF + 532#32) 10 rW).asSep
   have hMF1 : M = pCal0 ⋆ pSt11 ⋆ pR ⋆ (p88i ⋆ fr) := by
-    rw [hMF]; dsimp only [pCal0, p88i, pSt11, pR]; rw [← hG11]
-    let p328i := (CryptoRegionV2.word (spF + 328#32) 10 s328Init).asSep
-    let p368i := (CryptoRegionV2.word (spF + 368#32) 1 s368Init).asSep
-    change pCal0 ⋆ p88i ⋆ p328i ⋆ p368i ⋆ pR ⋆ fr = pCal0 ⋆ (p328i ⋆ p368i) ⋆ pR ⋆ (p88i ⋆ fr)
-    sep_perm
+    rw [hMF]; dsimp only [pCal0, p88i, pSt11, pR, spF] at hG11 ⊢; rw [← hG11]; sep_perm
   obtain ⟨s1, _, ⟨⟨_, hB1⟩, hL1, hPc1, hSp1, hC1, hM1⟩, hR1, hO1⟩ :=
     aluStepA0_curveAt 7
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
@@ -1136,7 +1093,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
     rw [BitVec.toNat_add, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt (by decide : 4 * (428 - 4) < 2 ^ 32),
         Nat.mod_eq_of_lt (by omega)]; omega
-  dsimp only [pCal0] at hM1; rw [hSpEq1, sep_rot3] at hM1
+  dsimp only [pCal0] at hM1; rw [hSpEq1] at hM1
   obtain ⟨_, s2, tW1', stageW, hB2, hL2, hPc2, hSp2, hC2, hM2, hSh⟩ :=
     bao1xBoot0_memcpy_unaligned_40_to3 env s1
       ((CryptoRegionV2.word spBase (428 - 4) calW).asSep ⋆ (p88i ⋆ fr))
@@ -1147,20 +1104,16 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
       ((hR1 .a1).trans (congrArg (fun x => x.2.2.1) hO1))
       ((hR1 .a2).trans (congrArg (fun x => x.2.2.2) hO1))
       ((hR1 .ra).trans (congrArg Prod.fst hO1)) (by decide)
-      hVT1.1 hTopWrap hS328.2.1 hS328.2.2 hS532.2.1 hS532.2.2 hM1
+      hVT1.1 hTopWrap hS328.2.1 hS328.2.2 hS532.2.1 hS532.2.2 (by fperm hM1)
   let calW1 := fun i => if i < 428 - 4 then calW i else tW1' (i - (428 - 4))
   let pCal1 := (CryptoRegionV2.word spBase 428 calW1).asSep
   let pStg := (CryptoRegionV2.word (spF + 328#32) 11 stageW).asSep
   have hAt2 : CurveAt env st0 s2 0x600115e0#32 spF c1 (pCal1 ⋆ p88i ⋆ pStg ⋆ (pR ⋆ fr)) := by
     refine ⟨⟨_, hB1.trans hB2⟩, hL2.trans hL1, hPc2, hSp2.trans hSpT1,
       (cal12_eq_of_curveCalleeRegs hC2).trans hC1, ?_⟩
-    have hG := glue_top_stack (spCal := spBase) calW tW1' (N := 428) (k := 4) (by decide) (by omega)
-    dsimp only [pCal1]; rw [← hG]
-    let pC0 := (CryptoRegionV2.word spBase (428 - 4) calW).asSep
-    let pT1' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 4 tW1').asSep
-    change s2.mach.data.dmem =⋆ pT1' ⋆ pStg ⋆ pR ⋆ (pC0 ⋆ (p88i ⋆ fr)) at hM2
-    change s2.mach.data.dmem =⋆ (pC0 ⋆ pT1') ⋆ p88i ⋆ pStg ⋆ (pR ⋆ fr)
-    fperm hM2
+    dsimp only [pCal1]
+    rw [← glue_top_stack (spCal := spBase) calW tW1' (N := 428) (k := 4) (by decide) (by omega)]
+    fperm [pStg, pR, p88i] hM2
   obtain ⟨s3, _, ⟨⟨_, hB3⟩, hL3, hPc3, hSp3, hC3, hM3⟩, hR3, hO3⟩ :=
     dcAluRun_curveAt 5
       (fun r => ((r.get .ra).eval, (r.get .a0).eval, (r.get .a1).eval, (r.get .a2).eval))
@@ -1168,7 +1121,7 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
   have hVC1 : (CryptoRegionV2.word spBase 428 calW1).Valid := ⟨hSpAl, by omega⟩
   obtain ⟨_, hVT2, hSpT2, hSpEq2⟩ :=
     carve_top_stack (N := 428) (k := 4) (calW := calW1) (by decide) (by decide) hVC1
-  dsimp only [pCal1] at hM3; rw [hSpEq2, sep_rot3] at hM3
+  dsimp only [pCal1] at hM3; rw [hSpEq2] at hM3
   obtain ⟨_, s4, tW2', hB4, hL4, hPc4, hSp4, hC4, hM4⟩ :=
     bao1xBoot0_memcpy_unaligned_40_from3 env s3
       ((CryptoRegionV2.word spBase (428 - 4) calW1).asSep ⋆ (pR ⋆ fr))
@@ -1179,23 +1132,15 @@ theorem dc_unaligned_rt {env : MmioEnv 32} {st0 s : MmioState 32}
         (by rw [BitVec.zero_add, BitVec.add_assoc spF]; rfl))
       ((hR3 .a2).trans (congrArg (fun x => x.2.2.2) hO3))
       ((hR3 .ra).trans (congrArg Prod.fst hO3)) (by decide)
-      hVT2.1 hTopWrap hS88.2.1 hS88.2.2 hS328.2.1 hS328.2.2 hM3
+      hVT2.1 hTopWrap hS88.2.1 hS88.2.2 hS328.2.1 hS328.2.2 (by fperm hM3)
   let calW' := fun i => if i < 428 - 4 then calW1 i else tW2' (i - (428 - 4))
   refine ⟨s4, calW', stageW, fun i => stageW (10 + i),
     ⟨_, hB3.trans hB4⟩, hL4.trans hL3, hPc4, hSp4.trans hSpT2,
     (cal12_eq_of_curveCalleeRegs hC4).trans hC3, ?_⟩
-  have hG2 := glue_top_stack (spCal := spBase) calW1 tW2' (N := 428) (k := 4) (by decide) (by omega)
-  rw [← hG2]
+  rw [← glue_top_stack (spCal := spBase) calW1 tW2' (N := 428) (k := 4) (by decide) (by omega)]
   rw [word11_split_10_1 (spF + 328#32) stageW,
       show spF + 328#32 + 40#32 = spF + 368#32 by rw [BitVec.add_assoc]; rfl] at hM4
-  let pC1 := (CryptoRegionV2.word spBase (428 - 4) calW1).asSep
-  let pT2' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 4))) 4 tW2').asSep
-  let p88' := (CryptoRegionV2.word (spF + 88#32) 10 rW).asSep
-  let p328' := (CryptoRegionV2.word (spF + 328#32) 10 stageW).asSep
-  let p368' := (CryptoRegionV2.word (spF + 368#32) 1 (fun i => stageW (10 + i))).asSep
-  change s4.mach.data.dmem =⋆ pT2' ⋆ p88' ⋆ (p328' ⋆ p368') ⋆ (pC1 ⋆ (pR ⋆ fr)) at hM4
-  change s4.mach.data.dmem =⋆ (pC1 ⋆ pT2') ⋆ p88' ⋆ p328' ⋆ p368' ⋆ pR ⋆ fr
-  fperm hM4
+  fperm [pR] hM4
 
 
 /-! ## 3. Prologue + `from_bytes` + Initial `reduce` (`0x6001_1232..0x6001_13a8`) -/
@@ -1757,15 +1702,8 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
           p248i ⋆ (CryptoRegionV2.word (spF + 88#32) 20 w20).asSep ⋆
           ((CryptoRegionV2.word spBase (428 - 8) calW).asSep ⋆ p692' ⋆ pPk ⋆ fr) := by
         have hSep := (cryptoMemV2_mk1_unmatch hM3b).2
-        let pW20 := (CryptoRegionV2.word (spF + 88#32) 20 w20).asSep
-        change s3b.mach.data.dmem =⋆ pW20 ⋆ fr3b at hSep
         dsimp only [fr3b, pCal0] at hSep; rw [hSpEq] at hSep
-        let pC0 := (CryptoRegionV2.word spBase (428 - 8) calW).asSep
-        let pT0 := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 8))) 8
-          (fun i => calW (428 - 8 + i))).asSep
-        change s3b.mach.data.dmem =⋆ pW20 ⋆ ((pC0 ⋆ pT0) ⋆ p248i ⋆ p692' ⋆ pPk ⋆ fr) at hSep
-        change s3b.mach.data.dmem =⋆ pT0 ⋆ p248i ⋆ pW20 ⋆ (pC0 ⋆ p692' ⋆ pPk ⋆ fr)
-        fperm hSep
+        fperm [w20, p248i, p692', pPk, CryptoRegionV2.asSep] hSep
       have hSp3b : s3b.mach.data.regs.get .sp = spF :=
         ((hR3b .sp).1.trans (congrArg Fb3bCkpt.sp hC3b)).trans
           (by dsimp only [ck3b]; rw [BitVec.add_assoc spF]; simp)
@@ -1789,19 +1727,10 @@ theorem dc_from_bytes_reduce (env : MmioEnv 32) (st : MmioState 32) (fr : Mem 32
          (cal12_eq_of_curveCalleeRegs hC4).trans
            ((cal12_of_agrees hR3b).trans (congrArg Fb3bCkpt.cal hC3b)), ?_⟩,
         rfl, rfl, rfl, rfl, hMod.trans (by rw [hFbVal.1]), hTight⟩
-      have hG :=
-        glue_top_stack (spCal := spBase) calW tW' (N := 428) (k := 8) (by decide) (by omega)
-      rw [← hG]
+      rw [← glue_top_stack (spCal := spBase) calW tW' (N := 428) (k := 8) (by decide) (by omega)]
       rw [word20_split10 (spF + 88#32) w20',
           show spF + 88#32 + 40#32 = spF + 128#32 by rw [BitVec.add_assoc]; rfl] at hM4
-      let pC0 := (CryptoRegionV2.word spBase (428 - 8) calW).asSep
-      let pT' := (CryptoRegionV2.word (spBase + BitVec.ofNat 32 (4 * (428 - 8))) 8 tW').asSep
-      let p88' := (CryptoRegionV2.word (spF + 88#32) 10 w20').asSep
-      let p128' := (CryptoRegionV2.word (spF + 128#32) 10 (fun i => w20' (10 + i))).asSep
-      let pY := (CryptoRegionV2.word (spF + 248#32) 10 yW).asSep
-      change s4.mach.data.dmem =⋆ pT' ⋆ pY ⋆ (p88' ⋆ p128') ⋆ (pC0 ⋆ p692' ⋆ pPk ⋆ fr) at hM4
-      change s4.mach.data.dmem =⋆ (pC0 ⋆ pT') ⋆ p88' ⋆ p128' ⋆ pY ⋆ p692' ⋆ pPk ⋆ fr
-      fperm hM4
+      fperm [p692', pPk] hM4
 
 end
 
