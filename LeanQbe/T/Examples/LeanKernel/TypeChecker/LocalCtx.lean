@@ -545,7 +545,7 @@ extern \"C\" u64 lk_lctx_find_decl(LkLocalCtx *lctx, u64 fvar_name) {
   u64 h = lk_name_hash(fvar_name);
   BiPool *pool = lctx->pool;
   u64 cur = lctx->head;
-  while (lk_is_scalar(cur) == 0u) {
+  while (cur != 0ULL && lk_is_scalar(cur) == 0u) {
     if (lk_ctor_get_uint64(cur, LK_LCTX_HASH_OFF) == h) {
       u64 d = lk_ctor_get(cur, 0u);
       if (lk_name_eq(pool, lk_ctor_get(d, 1u), fvar_name) != 0u) {
@@ -614,6 +614,16 @@ extern \"C\" u64 lk_lctx_mk_binding(
   }
   if (num != 0ULL && (u64)fvars == 0ULL) {
     return 0ULL;
+  }
+  /* Pre-validate every `fvars[0..num-1]` before invoking `lk_expr_abstract` so malformed
+     null/scalar/non-`FVar` entries fail closed without dereferencing inside `abstract`. */
+  u64 k = 0ULL;
+  while (k < num) {
+    u64 fv = fvars[k];
+    if (fv == 0ULL || lk_is_scalar(fv) != 0u || lk_obj_tag(fv) != LK_EXPR_FVAR) {
+      return 0ULL;
+    }
+    k = k + 1ULL;
   }
   u32 is_lambda = flags & LK_LCTX_BIND_LAMBDA;
   u32 remove_dead_let = flags & LK_LCTX_BIND_REMOVE_DEAD_LET;

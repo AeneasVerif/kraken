@@ -571,6 +571,20 @@ extern \"C\" u64 lk3a_test_mk_binding(u64 arena, u64 arena_len) {
   }
   lk_dec(rt, id0);
 
+  /* Case 4: malformed `fvars` (null / scalar / non-FVar) rejected BEFORE `lk_expr_abstract` */
+  fvs[0ULL] = 0ULL;
+  if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
+    return 110ULL;
+  }
+  fvs[0ULL] = lk_box(0ULL);
+  if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
+    return 111ULL;
+  }
+  fvs[0ULL] = s0;
+  if (lk_lctx_mk_lambda(rt, lctx, 1ULL, fvs, fvX, 1u) != 0ULL) {
+    return 112ULL;
+  }
+
   lk_dec(rt, fvB); lk_dec(rt, fOfA); lk_dec(rt, fvA);
   lk_dec(rt, bodyXZ); lk_dec(rt, fvZ); lk_dec(rt, fvD); lk_dec(rt, fvX);
   lk_dec(rt, nB); lk_dec(rt, nA); lk_dec(rt, nZ);

@@ -593,13 +593,14 @@ constant `nm` (walking `Expr.const`, `Expr.proj.typeName`, `defn.{type,value,all
   ∀ nm : LkName, LkExprReachesConst env e nm → LkConstSafeStd3 env nm
 
 /-- Honest well-typed 4-lambda body
-`fun p i s f => @Eq.{1} Bool (Res.isOk (runSafeLqb0 p i s f)) Bool.true`
+`fun p i s f => @Eq.{1} Bool (@Res.isOk (Prod.{0, 0} Nat Nat) (runSafeLqb0 p i s f)) Bool.true`
 representing `Accel.CallSafeWithin` in `LkEnv`. -/
 @[expose] def lkCallSafeWithinBody (ns : LkAccelNames) : LkExpr :=
   let natTy := LkExpr.const ns.natName []
   let boolTy := LkExpr.const (lkStrName1 "Bool") []
+  let prodNatNat := .app (.app (.const ns.prodName [.zero, .zero]) natTy) natTy
   let call := lkMkAppSpine (.const ns.runSafeLqb0Name []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
-  let isOk := .app (.const (lkStrName2 "Res" "isOk") []) call
+  let isOk := .app (.app (.const (lkStrName2 "Res" "isOk") []) prodNatNat) call
   let eqApp :=
     .app (.app (.app (.const (lkStrName1 "Eq") [.succ .zero]) boolTy) isOk)
       (.const (lkStrName2 "Bool" "true") [])
