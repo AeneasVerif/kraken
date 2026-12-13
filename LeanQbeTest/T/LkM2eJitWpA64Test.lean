@@ -39,6 +39,7 @@ open Std Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Arm64 LeanQbe.T.Arm64.AsmV2 LeanQbe.T.Arm64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Cert
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64
 
@@ -252,7 +253,7 @@ private theorem test_copyXor_runSafe :
 private theorem test_copyXor_safe : CallSafe (encodeMod0 progCopyXor) sampleInBuf 8 :=
   (runSafeLqb0_complete test_copyXor_runSafe).toSafe
 
-private theorem test_copyXor_dom : jitWpA64Backend.Dom (encodeMod0 progCopyXor) sampleInBuf 8 :=
+private theorem test_copyXor_dom : JitWpA64Dom (encodeMod0 progCopyXor) sampleInBuf 8 :=
   ⟨progCopyXor, rfl, show wpTotalArmInstrs progCopyXor < wpMaxInstrs by decide⟩
 
 private theorem test_copyXor_compile_ok :
@@ -262,7 +263,9 @@ private theorem test_copyXor_compile_ok :
 private theorem test_copyXor_wp_interp :
     jitWpA64Interp.run (encodeMod0 progCopyXor) sampleInBuf 8 test_copyXor_safe test_copyXor_dom =
       (4, sampleOutBuf) := by
-  rw [jitWpA64Interp_eq_evalFuelFree]
+  have heq := (jitWpA64Interp_eq_evalFuelFree (encodeMod0 progCopyXor) sampleInBuf 8
+    test_copyXor_safe test_copyXor_dom).symm
+  rw [heq]
   exact evalFuelFree_eq_of_runSafe test_copyXor_runSafe _
 
 private theorem test_copyXor_returns_eq_evalFuelFree {img : CodeImage} {obs : NativeObs}
