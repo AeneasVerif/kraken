@@ -127,7 +127,7 @@ private theorem sat_cons_or_left_qr {Γ : Env} {nm : Sym} {as rs : List Ty} {S1 
   · exact (Env.Sat.has_of_noExit_false h (List.mem_cons_self ..) rfl).of_le Spec.le_or_left
   · exact htl (fun b hb => h b (List.mem_cons_of_mem _ hb)) a ha'
 
-private theorem sat_fmpqMat_of_qrBigNum {Γ : Env} (h : Γ.Sat qqbarRootsBigNumSpecs) :
+public theorem sat_fmpqMat_of_qrBigNum {Γ : Env} (h : Γ.Sat qqbarRootsBigNumSpecs) :
     Γ.Sat fmpqMatBigNumOomSpecs := by
   have h12 := h.left
   have hBr := h.right
@@ -167,10 +167,10 @@ private theorem bi_from_i64_inline_oom_wp (Γ : Env)
       ⟨st, R, hwf, hm, fun res st' m' hwf' hExt hres hm' =>
         hQ res st' m' hwf' hExt (fun h => absurd h hi) hres hm'⟩
 
-private theorem qqbarRootsBigNumSpecs_sigs :
+public theorem qqbarRootsBigNumSpecs_sigs :
     qqbarRootsBigNumSpecs.map SpecEntry.sig = bigNumMod.fns.map Fn.sig := rfl
 
-private theorem qqbarRootsBigNumSegCert :
+public theorem qqbarRootsBigNumSegCert :
     SegCert [] bigNumMod.fns qqbarRootsBigNumSpecs := by
   intro Γ hDeps hOwn
   have hMat : Γ.Sat fmpqMatBigNumOomSpecs := sat_fmpqMat_of_qrBigNum hOwn

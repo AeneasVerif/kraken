@@ -34,6 +34,8 @@ from lean_imports import (
     BITBLAST_X64_PFX,
     CEC_ARM_PFX,
     CEC_X64_PFX,
+    FLINT_ARM_PFX,
+    FLINT_X64_PFX,
     IMPORT_LINE_RE,
     KISSAT_ARM_PFX,
     KISSAT_X64_PFX,
@@ -491,12 +493,12 @@ def classify_module(mod: str) -> str | None:
         return "LeanQbe.T.Examples.Hub"
     if mod.startswith((
         "LeanQbe.T.Amd64.", *KISSAT_X64_PFX, *BITBLAST_X64_PFX, *ARISCA_X64_PFX,
-        *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX,
+        *VIBESAT_X64_PFX, *CEC_X64_PFX, *LEANKERNEL_AMD64_PFX, *NUMOPT_X64_PFX, *FLINT_X64_PFX,
     )):
         return "LeanQbeAmd64"
     if mod.startswith((
         "LeanQbe.T.Arm64.", *KISSAT_ARM_PFX, *BITBLAST_ARM_PFX, *ARISCA_ARM_PFX,
-        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX,
+        *VIBESAT_ARM_PFX, *CEC_ARM_PFX, *LEANKERNEL_ARM_PFX, *FLINT_ARM_PFX,
     )):
         return "LeanQbeArm64"
     if mod.startswith("LeanQbe.T.Wasm."):

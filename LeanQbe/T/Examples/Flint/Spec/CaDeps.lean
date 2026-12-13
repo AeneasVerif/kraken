@@ -16,6 +16,7 @@ public import LeanQbe.T.Examples.Flint.Spec.Arb
 public import LeanQbe.T.Examples.Flint.Spec.Poly
 public import LeanQbe.T.Examples.Flint.Spec.BigNumOom
 public import LeanQbe.T.Examples.Flint.Spec.Qqbar
+public import LeanQbe.T.Examples.Flint.Spec.QqbarRootsFull
 public import LeanQbe.T.Examples.Flint.Spec.Ca
 
 /-!
@@ -57,14 +58,10 @@ def CaCtxLayout.Wf (L : CaCtxLayout) : Prop :=
   L.scrCap < 2 ^ 58 ∧ 0 < L.scrPtr.toNat ∧ L.scrPtr.toNat + L.scrCap < 2 ^ 64 ∧
   1 ≤ L.extCap ∧ L.extCap < 2 ^ 24 ∧ 1 ≤ L.fieldCap ∧ L.fieldCap < 2 ^ 24 ∧ L.argCap < 2 ^ 24
 def caCNeg (z : CComplex) : CComplex := (-z.1, -z.2)
-def caDistGt (d x y : CReal) : Prop := d < x - y ∨ d < y - x
 
-/-- Quarter-separated `qqbar` enclosure (`4 * max(rr, ri) < L∞ dist` to every other root). -/
+/-- Isolating `qqbar` enclosure (`z ∈ b` and `z` is the unique root of `P` in `b`). -/
 def CaQqbarQSep (P : FmpzPoly) (z : CComplex) (b : AcbVal) : Prop :=
-  ∃ br bi : RatBall,
-    b = (.ball br, .ball bi) ∧ b.contains z ∧ ∀ w : CComplex, evalZPolyC P w = (0, 0) → w ≠ z →
-      caDistGt (CReal.ofRat (4 * max br.rad bi.rad)) z.1 w.1 ∨
-      caDistGt (CReal.ofRat (4 * max br.rad bi.rad)) z.2 w.2
+  b.contains z ∧ ∀ w : CComplex, b.contains w → evalZPolyC P w = (0, 0) → w = z
 def caAcbOverlaps (a b : AcbVal) : Prop := ∃ u : CComplex, a.contains u ∧ b.contains u
 def caArbIsExactZero : ArbVal → Bool
   | .ball b => decide (b.mid = 0 ∧ b.rad = 0)
@@ -467,7 +464,7 @@ def CaReadPairPre (L : CaCtxLayout) (st : PoolState) (cs : CaCtxState)
     (xPtr yPtr : BitVec 64) (x y : CaElemRef) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   fun mR => CaReadable L st cs mR xPtr x ∧ CaReadable L st cs mR yPtr y ∧ R mR
 
-/-! ## 3. Decoupled Upstream Dependency Contracts (`CaDeps`, All 93 Externs) -/
+/-! ## 3. Decoupled Upstream Dependency Contracts (`CaDeps`, All 91 Externs) -/
 
 namespace CaDeps
 
@@ -494,11 +491,6 @@ def brFromI64OomSpec : Spec [i64, i64, i64] [i64] := fun (pool, out, x, ()) m Q 
       (rc = 1#64 → (BiPool.At pool st' ⋆ BigRat.AtRat st' out (x.toInt : Rat) ⋆ R) m' →
         Q (1#64, ()) m') ∧
       (rc = 0#64 → (BiPool.At pool st' ⋆ BigRat.Slot out ⋆ R) m' → Q (0#64, ()) m')
-def brCmpReadsSpec : Spec [i64, i64, i64] [i64] := fun (pool, a, b, ()) m Q _ =>
-  ∃ (st : PoolState) (qa qb : Rat) (R : Mem 64 → Prop),
-    st.Wf ∧
-    (BiPool.At pool st ⋆ (fun mR => BigRatReads st mR a qa ∧ BigRatReads st mR b qb ∧ R mR)) m ∧
-    ∀ rc : BitVec 64, (rc = 0#64 ↔ qa = qb) → (BitVec.slt rc 0#64 = true ↔ qa < qb) → Q (rc, ()) m
 def brAddOomSpec := brBinOomSpec (fun _ _ => True) (· + ·)
 def brSubOomSpec := brBinOomSpec (fun _ _ => True) (· - ·)
 def brMulOomSpec := brBinOomSpec (fun _ _ => True) (· * ·)
@@ -528,20 +520,6 @@ def fmpzPolyDerivCtxSpec : Spec [i64, i64, i64] [i64] := fun (ctx, res, p, ()) m
         WithDom (FmpzPolyAt st' res (zPolyDeriv P)) dRes' ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaPolyCtxPtrs ctx pool arena st' ar' ⋆
         WithDom (FmpzPolySlot res) dRes' ⋆ R) m' → Q (0#64, ()) m')
-def fmpzPolyCycCtxSpec : Spec [i64, i64, i64] [i64] := fun (ctx, res, n, ()) m Q _ =>
-  ∃ (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ 1 ≤ n.toNat ∧
-    (CaPolyCtxPtrs ctx pool arena st ar ⋆ FmpzPolyEmptySlot res ⋆ R) m ∧
-    ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (P : FmpzPoly) (m' : Mem 64),
-      (rc = 0#64 ∨ rc = 1#64) → CaPolyStep st st' ar ar' →
-      (rc = 1#64 → 2 ≤ P.length → zPolyIsNormal P → (∀ p : Nat, Nat.gcd p n.toNat = 1 →
-          evalZPolyC P (caComplexExp (0, CReal.ofRat (2 * (p : Rat) / (n.toNat : Rat)) * cPi)) =
-            (0, 0)) →
-        (∀ w : CComplex, evalZPolyC P w = (0, 0) → ∃ k : Nat, k < n.toNat ∧ Nat.gcd k n.toNat = 1 ∧
-          w = caComplexExp (0, CReal.ofRat (2 * (k : Rat) / (n.toNat : Rat)) * cPi)) →
-        (CaPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzPolyAt st' res P ⋆ R) m' → Q (1#64, ()) m') ∧
-      (rc = 0#64 → (CaPolyCtxPtrs ctx pool arena st' ar' ⋆ FmpzPolySlot res ⋆ R) m' →
-        Q (0#64, ()) m')
 def fmpqPolyCanonSpec : Spec [i64, i64] [i64] := fun (pool, p, ()) m Q _ =>
   ∃ (st : PoolState) (cs : FmpzPoly) (den : Nat) (R : Mem 64 → Prop),
     st.Wf ∧ 0 < den ∧ (BiPool.At pool st ⋆ FmpqPolyRawAt st p cs (den : Int) ⋆ R) m ∧
@@ -685,7 +663,7 @@ def fmpzMpolyOneSpec : Spec [i64, i64] [i64] := fun (arena, p, ()) m Q _ =>
       (rc = 0#64 → (FlintArenaAt arena ar' ⋆ FmpzMpolySlot p ⋆ R) m' → Q (0#64, ()) m')
 def fmpzMpolySetReadsSpec : Spec [i64, i64, i64] [i64] := fun (arena, res, a, ()) m Q _ =>
   ∃ (st : PoolState) (ar : ArenaState) (A : FmpzMpoly) (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ (FlintArenaAt arena ar ⋆ FmpzMpolySlot res ⋆
+    st.Wf ∧ ar.Wf ∧ A.nvars < 2 ^ 64 ∧ (FlintArenaAt arena ar ⋆ FmpzMpolySlot res ⋆
       (fun mR => FmpzMpolyReads st mR a A ∧ R mR)) m ∧
     ∀ (rc : BitVec 64) (ar' : ArenaState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → ar'.Wf → ar.Extends ar' →
@@ -697,7 +675,7 @@ def fmpzMpolyIsOneReadsSpec : Spec [i64, i64] [i64] := fun (pool, p, ()) m Q _ =
     Q (if P.terms = [⟨1, List.replicate P.nvars 0⟩] then 1#64 else 0#64, ()) m
 def fmpzMpolyEqualReadsSpec : Spec [i64, i64, i64] [i64] := fun (pool, a, b, ()) m Q _ =>
   ∃ (st : PoolState) (A B : FmpzMpoly) (R : Mem 64 → Prop),
-    st.Wf ∧ (BiPool.At pool st ⋆
+    st.Wf ∧ A.nvars < 2 ^ 64 ∧ B.nvars < 2 ^ 64 ∧ (BiPool.At pool st ⋆
       (fun mR => FmpzMpolyReads st mR a A ∧ FmpzMpolyReads st mR b B ∧ R mR)) m ∧
     Q (if A = B then 1#64 else 0#64, ()) m
 def FmpzMpolyRawAt (st : PoolState) (p : BitVec 64) (P : FmpzMpoly) : Mem 64 → Prop :=
@@ -725,7 +703,7 @@ def fmpzMpolySortCombineSpec : Spec [i64, i64] [i64] := fun (ctx, p, ()) m Q _ =
 def fmpzMpolyNegSpec : Spec [i64, i64, i64] [i64] := fun (ctx, res, a, ()) m Q _ =>
   ∃ (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (A : FmpzMpoly)
     (R : Mem 64 → Prop),
-    st.Wf ∧ ar.Wf ∧ (CaPolyCtxPtrs ctx pool arena st ar ⋆
+    st.Wf ∧ ar.Wf ∧ A.nvars < 2 ^ 64 ∧ (CaPolyCtxPtrs ctx pool arena st ar ⋆
      (if res = a then FmpzMpolyAt st res A else FmpzMpolySlot res) ⋆
      (fun mR => (res ≠ a → FmpzMpolyReads st mR a A) ∧ R mR)) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (resP : FmpzMpoly) (m' : Mem 64),
@@ -739,7 +717,7 @@ def fmpzMpolyBinSpec (op : CComplex → CComplex → CComplex) : Spec [i64, i64,
   fun (ctx, res, a, b, ()) m Q _ =>
     ∃ (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (A B : FmpzMpoly)
       (dRes : BitVec 64 → Prop) (R : Mem 64 → Prop),
-      st.Wf ∧ ar.Wf ∧ A.nvars = B.nvars ∧ (CaPolyCtxPtrs ctx pool arena st ar ⋆
+      st.Wf ∧ ar.Wf ∧ A.nvars < 2 ^ 64 ∧ A.nvars = B.nvars ∧ (CaPolyCtxPtrs ctx pool arena st ar ⋆
        WithDom (if res = a then FmpzMpolyAt st res A else FmpzMpolySlot res) dRes ⋆
        (fun mR => (res ≠ a → FmpzMpolyReads st mR a A) ∧ FmpzMpolyReads st mR b B ∧ R mR)) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dRes' : BitVec 64 → Prop)
@@ -775,7 +753,7 @@ def fmpzMpolyDivremIdealSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (ctx, qPtr, rPtr, fPtr, gensPtr, ngens, ()) m Q _ =>
     ∃ (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (F : FmpzMpoly)
       (gs : List FmpzMpoly) (R : Mem 64 → Prop),
-      qPtr = 0#64 ∧ rPtr = fPtr ∧ st.Wf ∧ ar.Wf ∧ gs.length = ngens.toNat ∧
+      qPtr = 0#64 ∧ rPtr = fPtr ∧ st.Wf ∧ ar.Wf ∧ F.nvars < 2 ^ 64 ∧ gs.length = ngens.toNat ∧
       (∀ g ∈ gs, g.nvars = F.nvars) ∧ (CaPolyCtxPtrs ctx pool arena st ar ⋆
        FmpzMpolyAt st rPtr F ⋆ FmpzMpolyArrayAt st gensPtr gs ⋆ R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (rem : FmpzMpoly) (m' : Mem 64),
@@ -885,12 +863,18 @@ def arbSetSiSpec : Spec [i64, i64, i64] [i64] := fun (pool, res, v, ()) m Q _ =>
 def arbIsZeroSpec : Spec [i64] [i64] := fun (x, ()) m Q _ =>
   ∃ (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
     st.Wf ∧ (ArbAt st x vx ⋆ R) m ∧ Q (if caArbIsExactZero vx then 1#64 else 0#64, ()) m
+def arbIsPositiveSpec : Spec [i64, i64] [i64] := fun (pool, x, ()) m Q _ =>
+  ∃ (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
+    st.Wf ∧ (BiPool.At pool st ⋆ ArbAt st x vx ⋆ R) m ∧
+    ∀ rc : BitVec 64, (rc = 0#64 ∨ rc = 1#64) →
+      (rc = 1#64 → ∀ r : CReal, vx.contains r → (0 : CReal) < r) → Q (rc, ()) m
 def arbAbsSpec : Spec [i64, i64, i64] [i64] := fun (pool, res, x, ()) m Q _ =>
   ∃ (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
     st.Wf ∧ (BiPool.At pool st ⋆ ArbSlot res ⋆ ArbAt st x vx ⋆ R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (vr : ArbVal) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
-      (rc = 1#64 → (∀ r : CReal, vx.contains r → vr.contains r ∧ vr.contains (-r)) →
+      (rc = 1#64 → (∀ r : CReal, vx.contains r →
+          (0 ≤ r → vr.contains r) ∧ (r ≤ 0 → vr.contains (-r))) →
         (BiPool.At pool st' ⋆ ArbAt st' res vr ⋆ ArbAt st' x vx ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (BiPool.At pool st' ⋆ ArbSlot res ⋆ ArbAt st' x vx ⋆ R) m' → Q (0#64, ()) m')
 def arbLtSpec : Spec [i64, i64, i64] [i64] := fun (ctx, x, y, ()) m Q _ =>
@@ -902,22 +886,19 @@ def arbLtSpec : Spec [i64, i64, i64] [i64] := fun (ctx, x, y, ()) m Q _ =>
       (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbAt st' x vx ⋆ ArbAt st' y vy ⋆ R) m' → Q (rc, ()) m'
 def arbConstCtxSpec (c : CReal) : Spec [i64, i64, i64] [i64] := fun (ctx, res, p, ()) m Q _ =>
   ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (R : Mem 64 → Prop),
-    st.Wf ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆ ArbSlot res ⋆ R) m ∧
+    st.Wf ∧ p.toNat ≤ 2 ^ 27 ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆ ArbSlot res ⋆ R) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (vr : ArbVal) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' → (rc = 1#64 → vr.contains c →
-        (128 ≤ p.toNat → ∃ br : RatBall, vr = .ball br ∧ br.rad ≤ 1 / 2 ^ 120) →
         (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbAt st' res vr ⋆ R) m' → Q (1#64, ()) m') ∧
       (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbSlot res ⋆ R) m' → Q (0#64, ()) m')
 def arbUnaryCtxSpec (P : CReal → Prop) (f : CReal → CReal) : Spec [i64, i64, i64, i64] [i64] :=
-  fun (ctx, res, x, p, ()) m Q _ =>
+  fun (ctx, res, x, _p, ()) m Q _ =>
     ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
       st.Wf ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆
         (if res = x then ArbAt st res vx else ArbSlot res ⋆ ArbAt st x vx) ⋆ R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (vr : ArbVal) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
         (rc = 1#64 → (∀ r, vx.contains r → P r → vr.contains (f r)) →
-          (∀ b : RatBall, 128 ≤ p.toNat → vx = .ball b → b.rad = 0 → 1 ≤ b.mid →
-            P (CReal.ofRat b.mid) → ∃ br : RatBall, vr = .ball br ∧ br.rad ≤ 1 / 4) →
           (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbAt st' res vr ⋆
             (if res = x then emp else ArbAt st' x vx) ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbSlot res ⋆
@@ -935,35 +916,19 @@ def arbBinCtxSpec (P : CReal → CReal → Prop) (f : CReal → CReal → CReal)
             (if res = x then emp else ArbAt st' x vx) ⋆ ArbAt st' y vy ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbSlot res ⋆
             (if res = x then emp else ArbAt st' x vx) ⋆ ArbAt st' y vy ⋆ R) m' → Q (0#64, ()) m')
-def arbScalarCtxSpec (P : Int → Prop) (f : CReal → Int → CReal) (RB : Rat → Int → Rat → Prop) :
+def arbScalarCtxSpec (P : Int → Prop) (f : CReal → Int → CReal) :
     Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (ctx, res, x, c, p, ()) m Q _ =>
+  fun (ctx, res, x, c, _p, ()) m Q _ =>
     ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
       st.Wf ∧ P c.toInt ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆
         (if res = x then ArbAt st res vx else ArbSlot res ⋆ ArbAt st x vx) ⋆ R) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (vr : ArbVal) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
         (rc = 1#64 → (∀ r, vx.contains r → vr.contains (f r c.toInt)) →
-          (∀ b : RatBall, 128 ≤ p.toNat → vx = .ball b →
-            ∃ br : RatBall, vr = .ball br ∧ RB b.rad c.toInt br.rad) →
           (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbAt st' res vr ⋆
             (if res = x then emp else ArbAt st' x vx) ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbSlot res ⋆
             (if res = x then emp else ArbAt st' x vx) ⋆ R) m' → Q (0#64, ()) m')
-def arbSinCosCtxSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (ctx, sOut, cOut, x, p, ()) m Q _ =>
-    ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (vx : ArbVal) (R : Mem 64 → Prop),
-      st.Wf ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆ ArbSlot sOut ⋆ ArbSlot cOut ⋆
-        ArbAt st x vx ⋆ R) m ∧ ∀ (rc : BitVec 64) (st' : PoolState) (vs vc : ArbVal) (m' : Mem 64),
-        (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
-        (rc = 1#64 → (∀ r, vx.contains r → vs.contains (cSin r) ∧ vc.contains (cCos r)) →
-          (∀ b : RatBall, 128 ≤ p.toNat → vx = .ball b → b.rad ≤ 1 / 2 ^ 100 →
-            ∃ bs bc : RatBall, vs = .ball bs ∧ vc = .ball bc ∧
-              bs.rad ≤ 1 / 2 ^ 90 ∧ bc.rad ≤ 1 / 2 ^ 90) →
-          (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbAt st' sOut vs ⋆ ArbAt st' cOut vc ⋆
-            ArbAt st' x vx ⋆ R) m' → Q (1#64, ()) m') ∧
-        (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ ArbSlot sOut ⋆ ArbSlot cOut ⋆
-            ArbAt st' x vx ⋆ R) m' → Q (0#64, ()) m')
 def arbGetUniqueFmpzCtxSpec : Spec [i64, i64, i64] [i64] := fun (ctx, zOut, x, ()) m Q _ =>
   ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (vx : ArbVal) (wOld : BitVec 64)
     (R : Mem 64 → Prop),
@@ -980,9 +945,6 @@ def arbSqrtSpec := arbUnaryCtxSpec (fun r => 0 ≤ r) cSqrt
 def arbSubSpec := arbBinCtxSpec (fun _ _ => True) (· - ·)
 def arbDivSpec := arbBinCtxSpec (fun _ ry => ry ≠ 0) (· / ·)
 def arbMulSiSpec := arbScalarCtxSpec (fun _ => True) (fun r c => r * CReal.ofRat (c : Rat))
-  (fun r0 c r1 => r1 ≤ (c.natAbs : Rat) * r0 + (max 1 c.natAbs : Rat) / 2 ^ 116)
-def arbDivSiSpec := arbScalarCtxSpec (fun c => c ≠ 0) (fun r c => r / CReal.ofRat (c : Rat))
-  (fun r0 c r1 => r1 ≤ r0 / (c.natAbs : Rat) + 1 / 2 ^ 116)
 def acbConstSpec (v : AcbVal) : Spec [i64] [] := fun (z, ()) m Q _ =>
   ∃ (st : PoolState) (R : Mem 64 → Prop),
     st.Wf ∧ (AcbSlot z ⋆ R) m ∧ ∀ m', (AcbAt st z v ⋆ R) m' → Q () m'
@@ -1016,7 +978,7 @@ def acbOverlapsReadsSpec : Spec [i64, i64, i64] [i64] := fun (ctx, x, y, ()) m Q
       (fun mR => AcbReads st mR x vx ∧ AcbReads st mR y vy ∧ R mR)) m ∧
     ∀ (rc : BitVec 64) (st' : PoolState) (m' : Mem 64),
       (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
-      (rc = 0#64 → ¬ caAcbOverlaps vx vy) → (rc = 1#64 → caAcbOverlaps vx vy) →
+      (rc = 0#64 → ¬ caAcbOverlaps vx vy) →
       (CaArbCtxPtrs ctx pool scr cap st' ⋆ R) m' → Q (rc, ()) m'
 def acbNegExactSpec : Spec [i64, i64, i64] [i64] := fun (pool, res, z, ()) m Q _ =>
   ∃ (st : PoolState) (vz : AcbVal) (R : Mem 64 → Prop),
@@ -1026,11 +988,12 @@ def acbNegExactSpec : Spec [i64, i64, i64] [i64] := fun (pool, res, z, ()) m Q _
       (rc = 1#64 → (BiPool.At pool st' ⋆ AcbAt st' res (caAcbNeg vz) ⋆ AcbAt st' z vz ⋆ R) m' →
         Q (1#64, ()) m') ∧
       (rc = 0#64 → (BiPool.At pool st' ⋆ AcbSlot res ⋆ AcbAt st' z vz ⋆ R) m' → Q (0#64, ()) m')
-def acbUnaryCtxSpec (P : CComplex → Prop) (f : CComplex → CComplex) :
+def acbUnaryCtxSpec (precBound : Option Nat) (P : CComplex → Prop) (f : CComplex → CComplex) :
     Spec [i64, i64, i64, i64] [i64] :=
-  fun (ctx, res, z, _p, ()) m Q _ =>
+  fun (ctx, res, z, p, ()) m Q _ =>
     ∃ (pool scr : BitVec 64) (cap : Nat) (st : PoolState) (vz : AcbVal) (R : Mem 64 → Prop),
-      st.Wf ∧ (CaArbCtxPtrs ctx pool scr cap st ⋆ AcbSlot res ⋆
+      st.Wf ∧ (∀ pb, precBound = some pb → p.toNat ≤ pb) ∧
+      (CaArbCtxPtrs ctx pool scr cap st ⋆ AcbSlot res ⋆
         (fun mR => AcbReads st mR z vz ∧ R mR)) m ∧
       ∀ (rc : BitVec 64) (st' : PoolState) (vr : AcbVal) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
@@ -1047,7 +1010,6 @@ def acbBinCtxSpec (P : CComplex → CComplex → Prop) (f : CComplex → CComple
       ∀ (rc : BitVec 64) (st' : PoolState) (vr : AcbVal) (m' : Mem 64),
         (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' →
         (rc = 1#64 → (∀ ux uy, vx.contains ux → vy.contains uy → P ux uy → vr.contains (f ux uy)) →
-          (caAcbIsReal vx = true → caAcbIsReal vy = true → caAcbIsReal vr = true) →
           (CaArbCtxPtrs ctx pool scr cap st' ⋆ AcbAt st' res vr ⋆ R) m' → Q (1#64, ()) m') ∧
         (rc = 0#64 → (CaArbCtxPtrs ctx pool scr cap st' ⋆ AcbSlot res ⋆ R) m' → Q (0#64, ()) m')
 def acbMulArbCtxSpec : Spec [i64, i64, i64, i64, i64] [i64] :=
@@ -1077,9 +1039,9 @@ def acbAddSpec := acbBinCtxSpec (fun _ _ => True) CComplex.cAdd
 def acbSubSpec := acbBinCtxSpec (fun _ _ => True) CComplex.cSub
 def acbMulSpec := acbBinCtxSpec (fun _ _ => True) CComplex.cMul
 def acbDivSpec := acbBinCtxSpec (fun _ uy => uy ≠ (0, 0)) cComplexDiv
-def acbSqrtSpec := acbUnaryCtxSpec (fun _ => True) caComplexSqrt
-def acbExpSpec := acbUnaryCtxSpec (fun _ => True) caComplexExp
-def acbLogSpec := acbUnaryCtxSpec (fun _ => True) caComplexLog
+def acbSqrtSpec := acbUnaryCtxSpec none (fun _ => True) caComplexSqrt
+def acbExpSpec := acbUnaryCtxSpec (some (2 ^ 27)) (fun _ => True) caComplexExp
+def acbLogSpec := acbUnaryCtxSpec (some (2 ^ 25)) (fun _ => True) caComplexLog
 def QqbarQSepAt (st : PoolState) (p : BitVec 64) (P : FmpzPoly) (z : CComplex) : Mem 64 → Prop :=
   fun m => ∃ enc : AcbVal,
     2 ≤ P.length ∧ evalZPolyC P z = (0, 0) ∧ CaQqbarQSep P z enc ∧
@@ -1090,6 +1052,20 @@ def QqbarQSepArrayAt (st : PoolState) (p : BitVec 64) :
   | (P, z) :: rest => QqbarQSepAt st p P z ⋆ QqbarQSepArrayAt st (p + 104#64) rest
 def qqbarInitHdrSpec : Spec [i64] [] := fun (x, ()) m Q _ =>
   ∃ R : Mem 64 → Prop, (QqbarHdrSlot x ⋆ R) m ∧ ∀ m', (QqbarEmptySlot x ⋆ R) m' → Q () m'
+def qqbarEqualCtxSpec : Spec [i64, i64, i64] [i64] := fun (qctx, x, y, ()) m Q _ =>
+  ∃ (poly arb pool arena scr : BitVec 64) (cap : Nat) (st : PoolState) (ar : ArenaState)
+    (Px Py : FmpzPoly) (encX encY : AcbVal) (zx zy : CComplex) (R : Mem 64 → Prop),
+    st.Wf ∧ ar.Wf ∧ 2 ≤ Px.length ∧ 2 ≤ Py.length ∧
+    evalZPolyC Px zx = (0, 0) ∧ evalZPolyC Py zy = (0, 0) ∧
+    CaQqbarQSep Px zx encX ∧ CaQqbarQSep Py zy encY ∧
+    (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st ar ⋆
+     FmpzPolyAt st x Px ⋆ AcbAt st (x + 24#64) encX ⋆
+     FmpzPolyAt st y Py ⋆ AcbAt st (y + 24#64) encY ⋆ R) m ∧
+    ∀ (rc : BitVec 64) (st' : PoolState) (m' : Mem 64),
+      (rc = 0#64 ∨ rc = 1#64) → CaPoolStep st st' → (rc = 1#64 → zx = zy) →
+      (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar ⋆
+       FmpzPolyAt st' x Px ⋆ AcbAt st' (x + 24#64) encX ⋆
+       FmpzPolyAt st' y Py ⋆ AcbAt st' (y + 24#64) encY ⋆ R) m' → Q (rc, ()) m'
 def qqbarRootOfUnityCtxSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (qctx, res, p, q, ()) m Q _ =>
     ∃ (poly arb pool arena scr : BitVec 64) (cap : Nat) (st : PoolState) (ar : ArenaState)
@@ -1107,13 +1083,14 @@ def qqbarRootsRealCertCtxSpec : Spec [i64, i64, i64, i64] [i64] :=
   fun (qctx, rootsOut, ivalsOut, pPtr, ()) m Q _ =>
     ∃ (poly arb pool arena scr : BitVec 64) (cap : Nat) (st : PoolState) (ar : ArenaState)
       (P : FmpqPoly) (n : Nat) (R : Mem 64 → Prop),
-      st.Wf ∧ ar.Wf ∧ P.length = n + 1 ∧ 1 ≤ n ∧
+      st.Wf ∧ ar.Wf ∧ P.length = n + 1 ∧ 1 ≤ n ∧ n < 2 ^ 50 ∧
+      rootsOut ≠ 0#64 ∧ ivalsOut ≠ 0#64 ∧
       (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st ar ⋆ QqbarEmptySlotsAt rootsOut n ⋆
        QqbarIsoIntervalSlotsAt ivalsOut n ⋆ FmpqPolyAt st pPtr P ⋆ R) m ∧
       ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState)
         (rs : List (FmpzPoly × CComplex)) (ivs : List (Rat × Rat)) (m' : Mem 64),
         CaPolyStep st st' ar ar' → ((cnt = 0xFFFFFFFFFFFFFFFF#64 ∧
-          (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆ QqbarSlotsAt rootsOut n ⋆
+          (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆ QqbarAnySlotsAt rootsOut n ⋆
            QqbarIsoIntervalSlotsAt ivalsOut n ⋆ FmpqPolyAt st' pPtr P ⋆ R) m') ∨
          (cnt.toNat ≤ n ∧ rs.length = cnt.toNat ∧ ivs.length = cnt.toNat ∧
           (∀ rz ∈ rs, evalQPolyC P rz.2 = (0, 0) ∧ rz.2.2 = 0) ∧
@@ -1121,7 +1098,7 @@ def qqbarRootsRealCertCtxSpec : Spec [i64, i64, i64, i64] [i64] :=
             (rs[i]'hi).2.1 ≠ (rs[j]'hj).2.1) ∧
           (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆
            QqbarQSepArrayAt st' rootsOut rs ⋆
-           QqbarSlotsAt (rootsOut + BitVec.ofNat 64 (104 * cnt.toNat)) (n - cnt.toNat) ⋆
+           QqbarAnySlotsAt (rootsOut + BitVec.ofNat 64 (104 * cnt.toNat)) (n - cnt.toNat) ⋆
            QqbarIsoIntervalArrayAt st' ivalsOut ivs ⋆
            QqbarIsoIntervalSlotsAt (ivalsOut + BitVec.ofNat 64 (32 * cnt.toNat)) (n - cnt.toNat) ⋆
            FmpqPolyAt st' pPtr P ⋆ R) m')) → Q (cnt, ()) m'
@@ -1129,22 +1106,22 @@ def qqbarRootsFmpqPolyCtxSpec : Spec [i64, i64, i64] [i64] :=
   fun (qctx, rootsOut, pPtr, ()) m Q _ =>
     ∃ (poly arb pool arena scr : BitVec 64) (cap : Nat) (st : PoolState) (ar : ArenaState)
       (P : FmpqPoly) (n : Nat) (R : Mem 64 → Prop),
-      st.Wf ∧ ar.Wf ∧ P.length = n + 1 ∧ 1 ≤ n ∧
-      (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st ar ⋆ QqbarSlotsAt rootsOut n ⋆
+      st.Wf ∧ ar.Wf ∧ P.length = n + 1 ∧ 1 ≤ n ∧ n < 2 ^ 50 ∧ rootsOut ≠ 0#64 ∧
+      (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st ar ⋆ QqbarAnySlotsAt rootsOut n ⋆
        FmpqPolyAt st pPtr P ⋆ R) m ∧ ∀ (cnt : BitVec 64) (st' : PoolState) (ar' : ArenaState)
         (rs : List (FmpzPoly × CComplex)) (m' : Mem 64),
         CaPolyStep st st' ar ar' → ((cnt = 0xFFFFFFFFFFFFFFFF#64 ∧
-          (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆ QqbarSlotsAt rootsOut n ⋆
+          (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆ QqbarAnySlotsAt rootsOut n ⋆
            FmpqPolyAt st' pPtr P ⋆ R) m') ∨
          (cnt.toNat ≤ n ∧ rs.length = cnt.toNat ∧ (∀ rz ∈ rs, evalQPolyC P rz.2 = (0, 0)) ∧
           (∀ (i j : Nat) (hi : i < rs.length) (hj : j < rs.length), i < j →
             (rs[i]'hi).2 ≠ (rs[j]'hj).2) ∧
           (CaQqbarCtxPtrs qctx poly arb pool arena scr cap st' ar' ⋆
            QqbarQSepArrayAt st' rootsOut rs ⋆
-           QqbarSlotsAt (rootsOut + BitVec.ofNat 64 (104 * cnt.toNat)) (n - cnt.toNat) ⋆
+           QqbarAnySlotsAt (rootsOut + BitVec.ofNat 64 (104 * cnt.toNat)) (n - cnt.toNat) ⋆
            FmpqPolyAt st' pPtr P ⋆ R) m')) → Q (cnt, ()) m'
 
-/-- Complete `93`-row upstream dependency table for `CaField ++ Ca ++ CaPoly ++ CaMat`. -/
+/-- Complete `91`-row upstream dependency table for `CaField ++ Ca ++ CaPoly ++ CaMat`. -/
 abbrev dSE {ps rs : List Ty} (nm : String) (S : Spec ps rs) : SpecEntry := ⟨nm, ps, rs, S, false⟩
 def caDepsSpecs : List SpecEntry :=
   [ dSE "bi_is_neg" biIsNegSpec, dSE "bi_from_i64" biFromI64OomSpec, dSE "bi_cmp" biCmpSpec
@@ -1152,9 +1129,9 @@ def caDepsSpecs : List SpecEntry :=
   , dSE "bi_mul" biMulOomSpec, dSE "bi_divmod" biDivModOomSpec, dSE "bi_gcd" biGcdOomSpec
   , dSE "br_normalize" brNormalizeOomSpec, dSE "br_from_i64" brFromI64OomSpec
   , dSE "br_add" brAddOomSpec, dSE "br_sub" brSubOomSpec, dSE "br_mul" brMulOomSpec
-  , dSE "br_div" brDivOomSpec, dSE "br_cmp" brCmpReadsSpec
+  , dSE "br_div" brDivOomSpec
   , dSE "fmpz_poly_set" fmpzPolySetFromReadsSpec, dSE "fmpz_poly_equal" fmpzPolyEqualReadsSpec
-  , dSE "fmpz_poly_derivative" fmpzPolyDerivCtxSpec, dSE "fmpz_poly_cyclotomic" fmpzPolyCycCtxSpec
+  , dSE "fmpz_poly_derivative" fmpzPolyDerivCtxSpec
   , dSE "fmpq_poly_canonicalise" fmpqPolyCanonSpec, dSE "fmpq_poly_zero" fmpqPolyZeroSpec
   , dSE "fmpq_poly_one" fmpqPolyOneSpec, dSE "fmpq_poly_equal" fmpqPolyEqualReadsSpec
   , dSE "fmpq_poly_set" fmpqPolySetReadsSpec, dSE "fmpq_poly_make_monic" fmpqPolyMakeMonicRawSpec
@@ -1177,9 +1154,9 @@ def caDepsSpecs : List SpecEntry :=
   , dSE "fmpz_mpoly_q_div" fmpzMpolyQDivSpec, dSE "mag_zero" magZeroSpec
   , dSE "arb_zero" arbZeroSpec, dSE "arb_one" arbOneSpec, dSE "arb_set_si" arbSetSiSpec
   , dSE "arb_set_fmpz" arbSetFmpzSpec, dSE "arb_abs" arbAbsSpec, dSE "arb_is_zero" arbIsZeroSpec
-  , dSE "arb_lt" arbLtSpec, dSE "arb_mul_si" arbMulSiSpec, dSE "arb_div_si" arbDivSiSpec
-  , dSE "arb_sqrt" arbSqrtSpec, dSE "arb_const_pi" arbConstPiSpec
-  , dSE "arb_const_log2" arbConstLog2Spec, dSE "arb_sin_cos" arbSinCosCtxSpec
+  , dSE "arb_is_positive" arbIsPositiveSpec, dSE "arb_lt" arbLtSpec
+  , dSE "arb_mul_si" arbMulSiSpec, dSE "arb_sqrt" arbSqrtSpec
+  , dSE "arb_const_pi" arbConstPiSpec, dSE "arb_const_log2" arbConstLog2Spec
   , dSE "arb_sub" arbSubSpec, dSE "arb_div" arbDivSpec
   , dSE "arb_get_unique_fmpz" arbGetUniqueFmpzCtxSpec, dSE "acb_zero" acbZeroSpec
   , dSE "acb_one" acbOneSpec, dSE "acb_onei" acbOneiSpec, dSE "acb_indeterminate" acbIndetSpec
@@ -1189,7 +1166,7 @@ def caDepsSpecs : List SpecEntry :=
   , dSE "acb_sub" acbSubSpec, dSE "acb_mul" acbMulSpec, dSE "acb_mul_arb" acbMulArbCtxSpec
   , dSE "acb_div" acbDivSpec, dSE "acb_pow_ui" acbPowUiCtxSpec, dSE "acb_sqrt" acbSqrtSpec
   , dSE "acb_exp" acbExpSpec, dSE "acb_log" acbLogSpec, dSE "qqbar_init" qqbarInitHdrSpec
-  , dSE "qqbar_root_of_unity" qqbarRootOfUnityCtxSpec
+  , dSE "qqbar_equal" qqbarEqualCtxSpec, dSE "qqbar_root_of_unity" qqbarRootOfUnityCtxSpec
   , dSE "qqbar_roots_fmpq_poly_real_cert" qqbarRootsRealCertCtxSpec
   , dSE "qqbar_roots_fmpq_poly" qqbarRootsFmpqPolyCtxSpec ]
 

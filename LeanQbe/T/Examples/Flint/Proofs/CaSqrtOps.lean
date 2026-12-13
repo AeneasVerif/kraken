@@ -237,7 +237,7 @@ theorem ca_sqrt_rat_wp (Γ : Env)
         refine wp_call_spec hDiv ?_; dsimp only [vals, Arg.val]
         refine ⟨L, stS, arZ, csS, srE, .rat (q.den : Rat), _, hStep0Z.1, hStep0Z.2.2.1,
           hwfSr, trivial, hDivPre, fun rcD stD arD csD sr1 mD hrcD hStepD => ?_⟩
-        dsimp only; refine ⟨fun h1D hwfSr1 hscSr1 hDenSr1 _ hmD => ?_, fun h0D hmD => ?_⟩
+        dsimp only; refine ⟨fun h1D hwfSr1 hscSr1 hDenSr1 _ _ _ hmD => ?_, fun h0D hmD => ?_⟩
         · subst h1D; fbranch hbadD _hokD; · exact absurd hbadD (by decide)
           have hStep0D := CaStep.trans hStep0Z hStepD
           have hcsDWf : csD.Wf L :=
@@ -246,10 +246,7 @@ theorem ca_sqrt_rat_wp (Γ : Env)
                                                               Rat.natCast_inj.mp h; exact q.den_nz
                                                                 this
           have hSr1Den : caDen csD.toRef sr1 = some (cSqrt (CReal.ofRat q.abs), 0) := by
-            have h1 :=
-              (hDenSr1 (caFieldCompatible_of_scale_one hscSr (caFieldScale_zero hcsSWf))
-                (caFieldScale_zero hcsSWf)).1
-              _ (q.den : Rat) hDenSr rfl hDenRatNe
+            have h1 := hDenSr1 _ (q.den : Rat) hDenSr rfl hDenRatNe
             rw [h1]; congr 1
             have hdPosR : (0 : CReal) < CReal.ofRat (q.den : Rat) :=
               (cReal_ofRat_lt_iff 0 _).mpr (Rat.natCast_pos.mpr q.den_pos)
@@ -382,14 +379,14 @@ theorem ca_sqrt_rat_wp (Γ : Env)
               refine ⟨L, stI, arI, csI, sr1, icE, _, hStep0I.1, hStep0I.2.2.1,
                 caElemWf_mono_ctx hStepI.2.2.2.2.1 hwfSr1, hwfI, hMulPre,
                   fun rcM stM arM csM sr2 mM hrcM hStepM => ?_⟩
-              dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ hmM => ?_, fun h0M hmM => ?_⟩
+              dsimp only; refine ⟨fun h1M hwfM hscM hDenM _ _ hmM => ?_, fun h0M hmM => ?_⟩
               · subst h1M; fbranch hbadM _hokM; · exact absurd hbadM (by decide)
                 have hmM1 := sep_mono (P' := CaFullSlot ic) (fun _ h => caFullAt_to_caFullSlot h)
                   (by framecalc using hmM : (CaFullAt stI ic icE ⋆ _) mM)
                 refine hJcp mM
                   ⟨stM, arM, csM, sr2, CaStep.trans hStep0I hStepM, hwfM, hscM hscSrI hscI, ?_, by
                       framecalc using hmM1⟩
-                rw [(hDenM (caFieldCompatible_of_scale_one hscSrI hscI)).1 _ _
+                rw [hDenM _ _
                   (caDen_mono_ctx hcsDWf hStepI.2.2.2.2.1 hSr1Den) hDenI]
                 have hqNegR : CReal.ofRat q < 0 :=
                   by simpa [CReal.ofRat_zero] using (cReal_ofRat_lt_iff q 0).mpr hqNeg
@@ -540,6 +537,24 @@ private theorem caCert_unary_self {L : CaCtxLayout} {ctx p : BitVec 64}
     unfold CaUnaryPre; simp only [↓reduceIte]
     exact sep_iff.mpr ⟨mA, mR, hu2, hd2, hA, fun h => absurd rfl h, by framecalc using hR⟩⟩
 
+private theorem caArbNeg_contains_so {v : ArbVal} {x : CReal} (h : v.contains x) :
+    (caArbNeg v).contains (-x) := by
+  cases v with
+  | indet => trivial
+  | ball b =>
+    obtain ⟨hlo, hhi⟩ := h
+    refine ⟨?_, ?_⟩
+    · have : CReal.ofRat (-b.mid - b.rad) = -CReal.ofRat (b.mid + b.rad) := by
+        rw [← CReal.ofRat_neg]; congr 1; grind
+      rw [this]; grind
+    · have : CReal.ofRat (-b.mid + b.rad) = -CReal.ofRat (b.mid - b.rad) := by
+        rw [← CReal.ofRat_neg]; congr 1; grind
+      rw [this]; grind
+
+private theorem caAcbNeg_contains_so {v : AcbVal} {z : CComplex} (h : v.contains z) :
+    (caAcbNeg v).contains (CComplex.cNeg z) :=
+  ⟨caArbNeg_contains_so h.1, caArbNeg_contains_so h.2⟩
+
 theorem ca_certify_sqrt_sign_wp (Γ : Env)
     (hAlloc : Γ.Has "ca_field_arena_alloc" caFieldArenaAllocSpec)
     (hEvalAcb : Γ.Has "ca_eval_acb" caEvalAcbFullSpec)
@@ -568,9 +583,11 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
   have hRetKeep : ∀ (st' : PoolState) (ar' : ArenaState) (cs' : CaCtxState) (P : Mem 64 → Prop)
     (m' : Mem 64),
       CaStep st st' ar ar' cs cs' →
+      (∀ z w : CComplex, caDen cs.toRef x = some z → caDen cs.toRef cand = some w →
+        CComplex.cMul w w = z → caDen cs'.toRef cand = some (caComplexSqrt z)) →
       (CaCtxFullAt L ctx st' ar' cs' ⋆ P ⋆ CaFullAt st' candPtr cand ⋆ CaReadPre L st' cs' xPtr x R)
         m' →
-      Q (1#64, ()) m' := fun st' ar' cs' P m' hSt' hm' => by
+      Q (1#64, ()) m' := fun st' ar' cs' P m' hSt' hCert hm' => by
     obtain ⟨arF, harF, hExtF, hmF⟩ :=
       caCtxFullAt_retire_any (m := m') (P := P) hSt'.2.2.1 (by framecalc using hm')
     obtain ⟨mL, mR0, hu, hd, hL, ⟨_, hR0⟩⟩ := sep_iff.mp
@@ -582,7 +599,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
       (caElemWf_mono_ctx hSt'.2.2.2.2.1 hwfC)
       (fun h => by rw [caFieldScale_elem_mono hcsWf hSt'.2.2.2.2.1 hwfC]; exact h)
       (fun w hw => Or.inl (caDen_mono_ctx hcsWf hSt'.2.2.2.2.1 hw))
-      (fun z _ hcz => caDen_mono_ctx hcsWf hSt'.2.2.2.2.1 hcz)
+      hCert
       id (by have ht := sep_iff.mpr ⟨mL, mR0, hu, hd, hL, hR0⟩; framecalc using ht)
   dsimp only [Func.wp, ca_certify_sqrt_sign, ca_certify_sqrt_sign_body]
   wp_unfold
@@ -708,7 +725,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
         framecalc using ht
       refine wp_call_spec hAcbSqrt ?_; dsimp only [vals, Arg.val]
       refine
-        ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vx, _, hStep01.1, hSqPre,
+        ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vx, _, hStep01.1, (fun _ h => by cases h), hSqPre,
           fun rc2 st2 vt m2 hrc2 hPS2 => ?_⟩
       dsimp only; refine ⟨fun h12 hContT hm2 => ?_, fun h02 hm2 => ?_⟩
       · subst h12; fbranch hbad2 _hok2; · exact absurd hbad2 (by decide)
@@ -812,7 +829,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
               (by framecalc using hSpA4)
             refine wp_call_spec hAcbOv ?_; dsimp only [vals, Arg.val]
             refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st4, vc, vt, _, hPS4.1, hOv1Pre,
-              fun ovPos st5 m5 hrc5 hPS5 hDisjPos _ hm5 => ?_⟩
+              fun ovPos st5 m5 hrc5 hPS5 hDisjPos hm5 => ?_⟩
             dsimp only; wp_unfold
             have hStep05 := CaStep.trans hStep04' (CaStep.of_pool hPS5 har4)
             have hm5Ctx := caCert_mono_ov1 (tb := tb) (cb := cb) (ncb := ncb) (m := m5) hPS5.2
@@ -827,7 +844,7 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
               (by framecalc using hSpA5)
             refine wp_call_spec hAcbOv ?_; dsimp only [vals, Arg.val]
             refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st5, caAcbNeg vc, vt, _, hPS5.1, hOv2Pre,
-              fun ovNeg st6 m6 hrc6 hPS6 _ _ hm6 => ?_⟩
+              fun ovNeg st6 m6 hrc6 hPS6 hDisjNeg hm6 => ?_⟩
             dsimp only
             have hStep06 := CaStep.trans hStep05 (CaStep.of_pool hPS6 har4)
             have hm6Ctx := caCert_mono_ov2 (tb := tb) (cb := cb) (ncb := ncb) (m := m6) hPS6.2
@@ -883,13 +900,15 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
                                   [caFieldScale_elem_mono hcsWf hStep06.2.2.2.2.1 hwfC]; exact h))
                           (fun w hw =>
                             Or.inr (hDenN w (caDen_mono_ctx hcsWf hStep06.2.2.2.2.1 hw) trivial))
-                          (fun z hz hcz => by
-                            exfalso; apply hDisjPos hPosZ
-                            exact
-                              ⟨caComplexSqrt z,
-                                hContC _ (caDen_mono_ctx hcsWf hStep03.2.2.2.2.1 hcz),
-                              hContT z
-                                (hContX z (caDen_mono_ctx hcsWf hStep01.2.2.2.2.1 hz)) trivial⟩)
+                          (fun z w hz hw hsq => by
+                            rw [hDenN w (caDen_mono_ctx hcsWf hStep06.2.2.2.2.1 hw) trivial]
+                            have hNegEq : CComplex.cNeg w = caComplexSqrt z :=
+                              caCertifySqrtSign_neg hsq
+                                (hContT z (hContX z (caDen_mono_ctx hcsWf hStep01.2.2.2.2.1 hz))
+                                  trivial)
+                                (hContC w (caDen_mono_ctx hcsWf hStep03.2.2.2.2.1 hw))
+                                (hDisjPos hPosZ)
+                            exact congrArg some hNegEq)
                           hSpN
                             (by have ht :=
                               sep_iff.mpr ⟨mL, mR0, hu, hd, hL, hR0⟩; framecalc using ht)
@@ -903,8 +922,17 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
                   · exact hJ2 m6 rfl))
               (fun J1 hJ1 => by
                 wp_unfold; fbranch _hPosNz _hPosZ
-                · fbranch _hNegZ _hNegNz
-                  · exact hRetKeep st6 ar4 cs3 _ m6 hStep06 (by framecalc using hm6Ctx)
+                · fbranch hNegZ _hNegNz
+                  · refine hRetKeep st6 ar4 cs3 _ m6 hStep06 (fun z w hz hw hsq => ?_)
+                      (by framecalc using hm6Ctx)
+                    have hwEq : w = caComplexSqrt z :=
+                      caCertifySqrtSign_pos hsq
+                        (hContT z (hContX z (caDen_mono_ctx hcsWf hStep01.2.2.2.2.1 hz)) trivial)
+                        (caAcbNeg_contains_so
+                          (hContC w (caDen_mono_ctx hcsWf hStep03.2.2.2.2.1 hw)))
+                        (hDisjNeg hNegZ)
+                    rw [← hwEq]
+                    exact caDen_mono_ctx hcsWf hStep06.2.2.2.2.1 hw
                   · exact hJ1 m6 rfl
                 · exact hJ1 m6 rfl)
           · subst h04; fbranch _hok4 hbad4
@@ -962,7 +990,9 @@ theorem ca_certify_sqrt_sign_wp (Γ : Env)
           (by framecalc using s1 : (CaReadPre L stP csP xPtr x R ⋆ _) m1)
         exact hFail st1 ar4 cs1 _ m1 (CaStep.trans hStepP hStep1) (by framecalc using s2)
       · exact absurd rfl hbad1
-  · exact hRetKeep stP ar4 csP _ mlP hStepP (by framecalc using hmlP)
+  · have s1 := sep_mono (P' := CaFullSlot candPtr) (fun _ h => caFullAt_to_caFullSlot h)
+      (by framecalc using hmlP : (CaFullAt stP candPtr cand ⋆ _) mlP)
+    exact hFail stP ar4 csP _ mlP hStepP (by framecalc using s1)
 
 #assert_std3 ca_bi_isqrt_exact_wp
 #assert_std3 ca_br_sqrt_exact_wp

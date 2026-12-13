@@ -2379,6 +2379,7 @@ theorem fmpq_poly_rem_cap_wp (Γ : Env)
   rintro ⟨ctx, r, a, b, ⟨⟩⟩ m Q X
     ⟨pool, arena, st, ar, A, B, allocR, allocA, allocB, dR, dA, dB, R, hwf, harWf, hrNe, hm, hQ⟩
   dsimp only [Func.wp, fmpq_poly_rem, fmpq_poly_rem_body]
+  wp_unfold; fbranch hr0 _hrNz; · exact absurd hr0 hrNe
   refine wp_call_spec hDivrem ?_; dsimp only [vals, Arg.val]
   refine ⟨pool, arena, st, ar, A, B, 0, allocR, allocA, allocB, fun _ => False, dR, dA, dB, R,
     hwf, harWf, ?_, ?_⟩

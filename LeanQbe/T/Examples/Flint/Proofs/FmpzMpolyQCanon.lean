@@ -7,6 +7,7 @@ module
 
 public import LeanQbe.T.Examples.Flint.Src.FmpzMpoly
 public import LeanQbe.T.Examples.Flint.Spec.FmpzMpolyFull
+public import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCanonBody
 import LeanQbe.T.Examples.Flint.Proofs.FrameCalcKit
 import LeanQbe.T.Examples.Flint.Proofs.PolyHeap
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyMath
@@ -19,7 +20,6 @@ import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyIdealHelpers
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCore
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQBin
 import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCanonHelpers
-import LeanQbe.T.Examples.Flint.Proofs.FmpzMpolyQCanonBody
 import LeanQbe.T.Std.BigNum.Proofs.BigIntMath
 import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 
@@ -101,9 +101,52 @@ private theorem q_canon_ok_now {ctx pool arena xPtr : BitVec 64}
     intro k; rw [hdXSp k]; exact hConsF k
   exact hQ1 (fun k => dNF k ∨ dDF k) hConsX (by framecalc using hAtF)
 
+private theorem q_canon_rew_ok_rel {Rel : FmpzMpolyQ → FmpzMpolyQ → Prop}
+    {ctx pool arena xPtr : BitVec 64}
+    {st stF : PoolState} {ar arF' : ArenaState} {X0 XF : FmpzMpolyQ} {alN alD : Nat}
+    {dN dD dDead : BitVec 64 → Prop} {R : Mem 64 → Prop} {mF : Mem 64} {Q : Post [i64]}
+    (hwfAr : ar.Wf) (hwfF : stF.Wf) (hExtF : st.Extends stF) (hwfArF : arF'.Wf)
+    (hExtArF : ar.clearRetired.Extends arF')
+    (hCanF : mpolyQIsCanonical XF) (hEqF : Rel XF X0)
+    (hConsF : ar.clearRetired.Conserves arF' (fun _ => False) dDead)
+    (hmF : (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
+      cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
+      WithDom (FmpzMpolyAtCap stF xPtr XF.num alN) dN ⋆
+      WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alD) dD ⋆ R) mF)
+    (hOkNow : ∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
+      (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
+      mpolyQIsCanonical XF → Rel XF X0 →
+      ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
+       WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
+       WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alDF) dDF ⋆ R) mF → Q (1#64, ()) mF) :
+    storeOk mF i64 (arena + 8#64) ∧
+    Q (1#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top)) := by
+  have hcov : ∀ k, (dDead k ∨ arF'.retired k) ↔
+      inRange (ar.bufPtr + BitVec.ofNat 64 ar.top) (arF'.top - ar.top) k := by
+    intro k; have hc := hConsF k
+    dsimp only [ArenaState.clearRetired, ArenaState.Delta] at hc
+    simp only [false_or] at hc ⊢; exact hc
+  obtain ⟨hstTop, hmRel⟩ := arena_release_frame (arenaPtr := arena) (ar0 := ar)
+    (arF := arF') (m := mF) hwfArF hExtArF.1 hExtArF.2.1 hExtArF.2.2.1 hcov (by framecalc using hmF)
+  exact ⟨hstTop, hOkNow stF ar XF alN alD dN dD _ hwfF hExtF hwfAr
+    (ArenaState.Extends.refl ar) hCanF hEqF (ArenaState.Conserves.refl ar _)
+      (by framecalc using hmRel)⟩
+
 set_option maxHeartbeats 1200000 in
 set_option maxRecDepth 2048 in
 private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {Rel : FmpzMpolyQ → FmpzMpolyQ → Prop}
+    (hRelTrans : ∀ X2 X1 X0, mpolyQIsCanonical X1 → mpolyQIsCanonical X2 →
+      mpolyExpLenOk X0.num → mpolyExpLenOk X0.den → X0.num.nvars = X0.den.nvars →
+      Rel X2 X1 → Rel X1 X0 → Rel X2 X0)
+    (hRelNeg : ∀ N D, mpolyIsCanonical N → mpolyIsCanonical D → N.nvars = D.nvars →
+      Rel ⟨mpolyNeg N, mpolyNeg D⟩ ⟨N, D⟩)
+    (hRelTrans3 : ∀ X2 X1 X0, mpolyIsCanonical X2.num → mpolyIsCanonical X2.den →
+      X2.num.nvars = X2.den.nvars → mpolyIsCanonical X1.num → mpolyIsCanonical X1.den →
+      X1.num.nvars = X1.den.nvars → X1.den.terms ≠ [] →
+      mpolyQIsCanonical X0 → Rel X2 X1 → Rel X1 X0 → Rel X2 X0)
     (hSet : Γ.Has "fmpz_mpoly_set" fmpzMpolySetSpec)
     (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
     (hNeg : Γ.Has "fmpz_mpoly_neg" fmpzMpolyNegSpec)
@@ -115,10 +158,10 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     (_hwfAr : ar.Wf) (hX0nv : X0.num.nvars = X0.den.nvars)
     (_hX3nv : X3.num.nvars = X0.num.nvars) (_hnvEq1 : X0.num.nvars = 1)
     (hX3can : mpolyQIsCanonical X3)
-    (hX0NL : mpolyExpLenOk X0.num) (hX0DL : mpolyExpLenOk X0.den) (hX3eq : mpolyQEquiv X3 X0)
+    (hX0NL : mpolyExpLenOk X0.num) (hX0DL : mpolyExpLenOk X0.den) (hX3eq : Rel X3 X0)
     (_hGnv : G.nvars = 1) (hQnnv : Qn.nvars = X3.num.nvars) (hQdnv : Qd.nvars = X3.den.nvars)
     (hcanQn : mpolyIsCanonical Qn) (hcanQd : mpolyIsCanonical Qd)
-    (hQnNe : Qn.terms ≠ []) (hQdNe : Qd.terms ≠ []) (hEq5c : mpolyQEquiv ⟨Qn, Qd⟩ X3)
+    (hQnNe : Qn.terms ≠ []) (hQdNe : Qd.terms ≠ []) (hEq5c : Rel ⟨Qn, Qd⟩ X3)
     (hwf12 : st12.Wf) (hExt012 : st.Extends st12) (hwf13a : ar13.Wf)
     (hExt013a : ar.clearRetired.Extends ar13)
     (hCons013a : ar.clearRetired.Conserves ar13 (fun _ => False)
@@ -149,7 +192,7 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     (hOkNow : ∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
       (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
        WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
@@ -157,7 +200,7 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
     (hRewOk : ∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
       (XF : FmpzMpolyQ) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.clearRetired.Conserves arF' (fun _ => False) dDead →
       (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
        cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
@@ -278,7 +321,7 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
           simpa [hQdH, List.getElem_map] using h
         refine wp_join0 (fun m24 =>
             ∃ (stF : PoolState) (XF : FmpzMpolyQ),
-              stF.Wf ∧ st.Extends stF ∧ mpolyQIsCanonical XF ∧ mpolyQEquiv XF X0 ∧
+              stF.Wf ∧ st.Extends stF ∧ mpolyQIsCanonical XF ∧ Rel XF X0 ∧
               (FlintArenaAt arena ar15 ⋆ MemDom (fun k => dG11 k ∨ dBase k) ⋆ MemDom ar.retired ⋆
                cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
                WithDom (FmpzMpolyAtCap stF xPtr XF.num alN14) dN14 ⋆
@@ -378,16 +421,12 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
                       _) mN2)
               have hCanNeg := mpolyQIsCanonical_neg_of_neg_lead hQnQdNv
                 hcanQn hcanQd hQnNe hQdNe (by rw [hQdH]; exact hnegQ)
-              have hEqNeg := mpolyQEquiv_neg_both (fun t ht => (hcanQn.1 t ht).2)
-                (fun t ht => (hcanQd.1 t ht).2) hQnQdNv
-              have hEqAll := mpolyQEquiv_trans
-                (fun t ht => (hCanNeg.2.1.1 t ht).2) (fun t ht =>
-                      (hCanNeg.2.2.1.1 t ht).2) hCanNeg.1
-                (fun t ht => (hcanQn.1 t ht).2) hcanQd hQnQdNv hQdNe
-                (fun t ht => (hX3can.2.1.1 t ht).2) (fun t ht => (hX3can.2.2.1.1 t ht).2) hX3can.1
-                hEqNeg hEq5c
+              have hEqNeg := hRelNeg Qn Qd hcanQn hcanQd hQnQdNv
+              have hEqAll := hRelTrans3 ⟨mpolyNeg Qn, mpolyNeg Qd⟩ ⟨Qn, Qd⟩ X3
+                hCanNeg.2.1 hCanNeg.2.2.1 hCanNeg.1 hcanQn hcanQd hQnQdNv hQdNe
+                hX3can hEqNeg hEq5c
               exact hJng mN2 ⟨stN2, ⟨mpolyNeg Qn, mpolyNeg Qd⟩, hwfN2, hExt0N2, hCanNeg,
-                mpolyQCanon_equiv_step hX3can hCanNeg hX0NL hX0DL hX0nv hEqAll hX3eq,
+                hRelTrans _ X3 X0 hX3can hCanNeg hX0NL hX0DL hX0nv hEqAll hX3eq,
                 by framecalc using hQd'⟩
             · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
               have hmN2p := fmpzMpolyUnaryCapFail_self_q (m := mN2) (by framecalc using hmN2)
@@ -431,7 +470,7 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
           have hCanPos := mpolyQIsCanonical_of_pos_lead hQnQdNv hcanQn hcanQd
             hQnNe hQdNe (by rw [hQdH]; exact hposQ)
           exact hJng m23 ⟨st12, ⟨Qn, Qd⟩, hwf12, hExt012, hCanPos,
-            mpolyQCanon_equiv_step hX3can hCanPos hX0NL hX0DL hX0nv hEq5c hX3eq,
+            hRelTrans _ X3 X0 hX3can hCanPos hX0NL hX0DL hX0nv hEq5c hX3eq,
               by framecalc using hm23a⟩
       · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
         have hm23a := fmpzMpolyUnaryCapFail_disj_q (m := m23) hNeDQd' (by framecalc using hm23)
@@ -461,6 +500,19 @@ private theorem q_canon_branch5c_write_wp {Γ : Env} {Q : Post [i64]} {X : XPost
 set_option maxHeartbeats 1200000 in
 set_option maxRecDepth 2048 in
 private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {Rel : FmpzMpolyQ → FmpzMpolyQ → Prop}
+    (hRelTrans : ∀ X2 X1 X0, mpolyQIsCanonical X1 → mpolyQIsCanonical X2 →
+      mpolyExpLenOk X0.num → mpolyExpLenOk X0.den → X0.num.nvars = X0.den.nvars →
+      Rel X2 X1 → Rel X1 X0 → Rel X2 X0)
+    (hRelNeg : ∀ N D, mpolyIsCanonical N → mpolyIsCanonical D → N.nvars = D.nvars →
+      Rel ⟨mpolyNeg N, mpolyNeg D⟩ ⟨N, D⟩)
+    (hRelTrans3 : ∀ X2 X1 X0, mpolyIsCanonical X2.num → mpolyIsCanonical X2.den →
+      X2.num.nvars = X2.den.nvars → mpolyIsCanonical X1.num → mpolyIsCanonical X1.den →
+      X1.num.nvars = X1.den.nvars → X1.den.terms ≠ [] →
+      mpolyQIsCanonical X0 → Rel X2 X1 → Rel X1 X0 → Rel X2 X0)
+    (hRelFactor : ∀ Qn Qd G X3, mpolyIsCanonical Qn → mpolyIsCanonical Qd → mpolyIsCanonical G →
+      Qn.nvars = G.nvars → Qd.nvars = G.nvars →
+      mpolyMul Qn G = X3.num → mpolyMul Qd G = X3.den → Rel ⟨Qn, Qd⟩ X3)
     (hAllocTemp : Γ.Has "fmpz_mpoly_alloc_temp" fmpzMpolyAllocTempSpec)
     (hGcdUnivar : Γ.Has "fmpz_mpoly_gcd_univar" fmpzMpolyGcdUnivarSpec)
     (hIsOne : Γ.Has "fmpz_mpoly_is_one" fmpzMpolyIsOneSpec)
@@ -474,7 +526,7 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hwfAr : ar.Wf) (hX0nv : X0.num.nvars = X0.den.nvars) (hnvLt : X0.num.nvars < 2 ^ 64)
     (hX3nv : X3.num.nvars = X0.num.nvars) (hX3can : mpolyQIsCanonical X3)
     (hX3ne : X3.num.terms ≠ []) (hX0NL : mpolyExpLenOk X0.num) (hX0DL : mpolyExpLenOk X0.den)
-    (hX3eq : mpolyQEquiv X3 X0)
+    (hX3eq : Rel X3 X0)
     (hwf9 : st9.Wf) (hExt09 : st.Extends st9) (hwf7a : ar7.Wf)
     (hExt07a : ar.clearRetired.Extends ar7)
     (hCons07a : ar.clearRetired.Conserves ar7 (fun _ => False) dBase)
@@ -501,7 +553,7 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hOkNow : ∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
       (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
        WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
@@ -509,7 +561,7 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hRewOk : ∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
       (XF : FmpzMpolyQ) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.clearRetired.Conserves arF' (fun _ => False) dDead →
       (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
        cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
@@ -766,10 +818,9 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       rw [hQdnv, ← hX3can.1, hX3nv, hnvEq1, hGnv]; rfl
                     rw [hQz, mpolyZero_mul (fun t ht => (hcanG.1 t ht).2)] at hMulD
                     exact hX3can.2.2.2.1 (by rw [← hMulD]; rfl)
-                  have hEq5c : mpolyQEquiv ⟨Qn, Qd⟩ X3 :=
-                    mpolyQEquiv_cancel_factor (fun t ht => (hcanQn.1 t ht).2) (fun t ht =>
-                      (hcanQd.1 t ht).2)
-                      (fun t ht => (hcanG.1 t ht).2) (by rw [hQnnv, hX3nv, hnvEq1, hGnv])
+                  have hEq5c : Rel ⟨Qn, Qd⟩ X3 :=
+                    hRelFactor Qn Qd G X3 hcanQn hcanQd hcanG
+                      (by rw [hQnnv, hX3nv, hnvEq1, hGnv])
                       (by rw [hQdnv, ← hX3can.1, hX3nv, hnvEq1, hGnv]) hMulN hMulD
                   obtain ⟨_, _, _, _, _, _, _, _, _, _, hltN_, _, _, _, _, hflN21⟩ :=
                     fmpzMpolyRawAtCap_withDom_unpack (withDom_mono_pred (fun _ ha => ha.2)
@@ -807,11 +858,11 @@ private theorem q_canon_branch5c_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   have hldLQd : loadVal m21 i64 (qdPtr + 16#64) =
                     some (BitVec.ofNat 64 Qd.terms.length) :=
                       loadVal_cell64 (by framecalc using hflQd21)
-                  exact q_canon_branch5c_write_wp hSet hIsNeg hNeg hwfAr hX0nv hX3nv hnvEq1 hX3can
-                    hX0NL hX0DL hX3eq hGnv hQnnv hQdnv hcanQn hcanQd hQnNe hQdNe hEq5c hwf12 hExt012
-                      hwf13a hExt013a hCons013a halNNat halDNat hQnLenNat hQdLenNat hldAlN hldAlD
-                        hldLQn hldLQd hNeQnN hNeQdD'.symm
-                          (by framecalc using hQn21) hFailNow hOkNow hRewOk
+                  exact q_canon_branch5c_write_wp hRelTrans hRelNeg hRelTrans3 hSet hIsNeg hNeg
+                    hwfAr hX0nv hX3nv hnvEq1 hX3can hX0NL hX0DL hX3eq hGnv hQnnv hQdnv hcanQn
+                    hcanQd hQnNe hQdNe hEq5c hwf12 hExt012 hwf13a hExt013a hCons013a halNNat
+                    halDNat hQnLenNat hQdLenNat hldAlN hldAlD hldLQn hldLQd hNeQnN hNeQdD'.symm
+                    (by framecalc using hQn21) hFailNow hOkNow hRewOk
                 · subst h0; wp_unfold; refine ⟨fun h => absurd rfl h, fun _ => ?_⟩
                   have hm21p :=
                     fmpzMpolyBinCapFail_disj_q (m :=
@@ -958,9 +1009,170 @@ private theorem q_canon_p45_opt3_unwrap {p1 p2 p3 : BitVec 64} {P1 P2 P3 : Mem 6
   have hc := optDom_unwrap h3 (by framecalc using hb : (OptDom p3 P3 d3 ⋆ _) m)
   framecalc using hc
 
-set_option maxHeartbeats 1600000 in
+/-- Relation & sub-phase WP bundle parameterizing `fmpz_mpoly_q_canonicalise_rel_wp`. -/
+structure QCanonRelHooks (Γ : Env) (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop) : Prop where
+  refl : ∀ X, Rel X X
+  trans : ∀ X2 X1 X0, mpolyQIsCanonical X1 → mpolyQIsCanonical X2 →
+    mpolyExpLenOk X0.num → mpolyExpLenOk X0.den → X0.num.nvars = X0.den.nvars →
+    Rel X2 X1 → Rel X1 X0 → Rel X2 X0
+  zero : ∀ X, X.num.nvars = X.den.nvars → mpolyIsCanonical X.den → X.num.terms = [] →
+    Rel ⟨mpolyZero X.num.nvars, mpolyOne X.num.nvars⟩ X
+  neg : ∀ N D, mpolyIsCanonical N → mpolyIsCanonical D → N.nvars = D.nvars →
+    Rel ⟨mpolyNeg N, mpolyNeg D⟩ ⟨N, D⟩
+  trans3 : ∀ X2 X1 X0, mpolyIsCanonical X2.num → mpolyIsCanonical X2.den →
+    X2.num.nvars = X2.den.nvars → mpolyIsCanonical X1.num → mpolyIsCanonical X1.den →
+    X1.num.nvars = X1.den.nvars → X1.den.terms ≠ [] →
+    mpolyQIsCanonical X0 → Rel X2 X1 → Rel X1 X0 → Rel X2 X0
+  div : ∀ X cg, mpolyQIsCanonical X → X.num.terms ≠ [] → 0 < cg →
+    (∀ t ∈ X.num.terms, cg ∣ t.coeff) → (∀ t ∈ X.den.terms, cg ∣ t.coeff) →
+    cg ∣ (mpolyContentSpec X.num : Int) → cg ∣ (mpolyContentSpec X.den : Int) →
+    Rel ⟨mpolyScalarDivSpec X.num cg, mpolyScalarDivSpec X.den cg⟩ X
+  factor : ∀ Qn Qd G X3, mpolyIsCanonical Qn → mpolyIsCanonical Qd → mpolyIsCanonical G →
+    Qn.nvars = G.nvars → Qd.nvars = G.nvars →
+    mpolyMul Qn G = X3.num → mpolyMul Qd G = X3.den → Rel ⟨Qn, Qd⟩ X3
+  phase3 : ∀ {Q : Post [i64]} {X : XPost} {ctx pool arena xPtr : Val i64} {Jsh : Cont []}
+    {st5 : PoolState} {ar : ArenaState} {X0 X2 : FmpzMpolyQ}
+    {rnVal rdVal : Int} {alN alD : Nat} {dN dD : BitVec 64 → Prop}
+    {R : Mem 64 → Prop} {m5 : Mem 64},
+    X0.num.nvars = X0.den.nvars → X0.num.nvars < 2 ^ 64 →
+    mpolyExpLenOk X0.num → mpolyExpLenOk X0.den →
+    X2.num.nvars = X0.num.nvars → mpolyQIsCanonical X2 →
+    X2.num.terms ≠ [] → Rel X2 X0 →
+    (∀ t ∈ X2.num.terms, rnVal ∣ t.coeff) → (∀ t ∈ X2.den.terms, rdVal ∣ t.coeff) →
+    (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st5 ⋆
+      FlintArenaAt arena ar ⋆
+      WithDom (FmpzMpolyAtCap st5 xPtr X2.num alN) dN ⋆
+      WithDom (FmpzMpolyAtCap st5 (xPtr + 40#64) X2.den alD) dD ⋆ R) m5 →
+    (∀ m6, (∃ X3 : FmpzMpolyQ,
+      X3.num.nvars = X0.num.nvars ∧ mpolyQIsCanonical X3 ∧ X3.num.terms ≠ [] ∧ Rel X3 X0 ∧
+      (∀ t ∈ X3.num.terms, rnVal ∣ t.coeff) ∧ (∀ t ∈ X3.den.terms, rdVal ∣ t.coeff) ∧
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st5 ⋆ FlintArenaAt arena ar ⋆
+       WithDom (FmpzMpolyAtCap st5 xPtr X3.num alN) dN ⋆
+       WithDom (FmpzMpolyAtCap st5 (xPtr + 40#64) X3.den alD) dD ⋆ R) m6) → Jsh () m6) →
+    wp Γ Q X (qcPhase3Expr xPtr (BitVec.ofNat 64 X0.num.nvars) Jsh) m5
+  branch5a : ∀ {Q : Post [i64]} {X : XPost} {ctx pool arena xPtr pn pd qPtr rn rd : Val i64}
+    {st st5 st7 st8 : PoolState} {ar ar6 : ArenaState}
+    {X0 X3 : FmpzMpolyQ} {PN PD Q1 : FmpzMpoly}
+    {rnVal rdVal : Int} {alN alD alPn4 alPd5 alQ6 : Nat}
+    {dN dD dPn4 dPd5 dQ6 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m14 : Mem 64},
+    st.Wf → ar.Wf → X0.num.nvars = X0.den.nvars → X0.den.terms ≠ [] → X0.num.nvars < 2 ^ 64 →
+    X3.num.nvars = X0.num.nvars → mpolyQIsCanonical X3 → X3.num.terms ≠ [] →
+    0 < rnVal → 0 < rdVal → BigInt.Denotes st5 rn rnVal → BigInt.Denotes st5 rd rdVal →
+    mpolyIsCanonical PN → mpolyIsCanonical PD →
+    PN.nvars = X3.num.nvars → PD.nvars = X3.den.nvars →
+    mpolyScaleSpec rnVal PN = X3.num → mpolyScaleSpec rdVal PD = X3.den →
+    Q1.nvars = PN.nvars → mpolyMul Q1 PD = PN →
+    mpolyExpLenOk X0.num → mpolyExpLenOk X0.den → Rel X3 X0 →
+    st8.Wf → st5.Extends st7 → st7.Extends st8 → st.Extends st8 →
+    ar6.Wf → ar.clearRetired.Extends ar6 →
+    ar.clearRetired.Conserves ar6 (fun _ => False) (fun k => dQ6 k ∨ dPd5 k ∨ dPn4 k) →
+    qPtr ≠ pn → qPtr ≠ pd → pn ≠ pd →
+    (MpolyCtxPtrs ctx pool arena st8 ar6 ⋆
+      FmpzMpolyBinCapPost st8 qPtr pn pd PN PD Q1 alQ6 alPn4 alPd5 dQ6 dPn4 dPd5 ⋆
+      (MemDom ar.retired ⋆ WithDom (FmpzMpolyAtCap st7 xPtr X3.num alN) dN ⋆
+       WithDom (FmpzMpolyAtCap st7 (xPtr + 40#64) X3.den alD) dD ⋆ R)) m14 →
+    (∀ (stF : PoolState) (arF : ArenaState) (alNF alDF : Nat)
+      (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
+      ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
+       WithDom (FmpzMpolySlotCap xPtr alNF) dNF ⋆
+       WithDom (FmpzMpolySlotCap (xPtr + 40#64) alDF) dDF ⋆ R) mF → Q (0#64, ()) mF) →
+    (∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
+      (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
+      mpolyQIsCanonical XF → Rel XF X0 →
+      ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
+       WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
+       WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alDF) dDF ⋆ R) mF → Q (1#64, ()) mF) →
+    (∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
+      (alNF alDF : Nat) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
+      ar.clearRetired.Conserves arF' (fun _ => False) dDead →
+      (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
+       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
+       WithDom (FmpzMpolySlotCap xPtr alNF) dN ⋆
+       WithDom (FmpzMpolySlotCap (xPtr + 40#64) alDF) dD ⋆ R) mF →
+      storeOk mF i64 (arena + 8#64) ∧
+      Q (0#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) →
+    (∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
+      (XF : FmpzMpolyQ) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
+      mpolyQIsCanonical XF → Rel XF X0 →
+      ar.clearRetired.Conserves arF' (fun _ => False) dDead →
+      (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
+       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
+       WithDom (FmpzMpolyAtCap stF xPtr XF.num alN) dN ⋆
+       WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alD) dD ⋆ R) mF →
+      storeOk mF i64 (arena + 8#64) ∧
+      Q (1#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) →
+    wp Γ Q X (qcBranch5aExpr xPtr arena pool (BitVec.ofNat 64 X0.num.nvars) rn rd
+      (BitVec.ofNat 64 ar.top) qPtr) m14
+  branch5b : ∀ {Q : Post [i64]} {X : XPost} {ctx pool arena xPtr pn pd qPtr rn rd : Val i64}
+    {st st5 st7 st8 st9 : PoolState} {ar ar7 : ArenaState}
+    {X0 X3 : FmpzMpolyQ} {PN PD Q2 : FmpzMpoly}
+    {rnVal rdVal : Int} {alN alD alPn4 alPd5 alQ7 : Nat}
+    {dN dD dPn4 dPd5 dQ7 : BitVec 64 → Prop} {R : Mem 64 → Prop} {m15 : Mem 64},
+    st.Wf → ar.Wf → X0.num.nvars = X0.den.nvars → X0.den.terms ≠ [] → X0.num.nvars < 2 ^ 64 →
+    X3.num.nvars = X0.num.nvars → mpolyQIsCanonical X3 → X3.num.terms ≠ [] →
+    0 < rnVal → 0 < rdVal → BigInt.Denotes st5 rn rnVal → BigInt.Denotes st5 rd rdVal →
+    mpolyIsCanonical PN → mpolyIsCanonical PD →
+    PN.nvars = X3.num.nvars → PD.nvars = X3.den.nvars →
+    mpolyScaleSpec rnVal PN = X3.num → mpolyScaleSpec rdVal PD = X3.den →
+    Q2.nvars = PD.nvars → mpolyMul Q2 PN = PD →
+    mpolyExpLenOk X0.num → mpolyExpLenOk X0.den → Rel X3 X0 →
+    st9.Wf → st5.Extends st7 → st7.Extends st8 → st8.Extends st9 → st.Extends st9 →
+    ar7.Wf → ar.clearRetired.Extends ar7 →
+    ar.clearRetired.Conserves ar7 (fun _ => False) (fun k => dQ7 k ∨ dPd5 k ∨ dPn4 k) →
+    qPtr ≠ pn → qPtr ≠ pd → pn ≠ pd →
+    (MpolyCtxPtrs ctx pool arena st9 ar7 ⋆
+      FmpzMpolyBinCapPost st9 qPtr pd pn PD PN Q2 alQ7 alPd5 alPn4 dQ7 dPd5 dPn4 ⋆
+      (MemDom ar.retired ⋆ WithDom (FmpzMpolyAtCap st8 xPtr X3.num alN) dN ⋆
+       WithDom (FmpzMpolyAtCap st8 (xPtr + 40#64) X3.den alD) dD ⋆ R)) m15 →
+    (∀ (stF : PoolState) (arF : ArenaState) (alNF alDF : Nat)
+      (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
+      ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
+       WithDom (FmpzMpolySlotCap xPtr alNF) dNF ⋆
+       WithDom (FmpzMpolySlotCap (xPtr + 40#64) alDF) dDF ⋆ R) mF → Q (0#64, ()) mF) →
+    (∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
+      (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
+      mpolyQIsCanonical XF → Rel XF X0 →
+      ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
+      (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
+       WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
+       WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alDF) dDF ⋆ R) mF → Q (1#64, ()) mF) →
+    (∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
+      (alNF alDF : Nat) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
+      ar.clearRetired.Conserves arF' (fun _ => False) dDead →
+      (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
+       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
+       WithDom (FmpzMpolySlotCap xPtr alNF) dN ⋆
+       WithDom (FmpzMpolySlotCap (xPtr + 40#64) alDF) dD ⋆ R) mF →
+      storeOk mF i64 (arena + 8#64) ∧
+      Q (0#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) →
+    (∀ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop)
+      (XF : FmpzMpolyQ) (mF : Mem 64),
+      stF.Wf → st.Extends stF → arF'.Wf → ar.clearRetired.Extends arF' →
+      mpolyQIsCanonical XF → Rel XF X0 →
+      ar.clearRetired.Conserves arF' (fun _ => False) dDead →
+      (FlintArenaAt arena arF' ⋆ MemDom dDead ⋆ MemDom ar.retired ⋆
+       cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆
+       WithDom (FmpzMpolyAtCap stF xPtr XF.num alN) dN ⋆
+       WithDom (FmpzMpolyAtCap stF (xPtr + 40#64) XF.den alD) dD ⋆ R) mF →
+      storeOk mF i64 (arena + 8#64) ∧
+      Q (1#64, ()) (storeMem mF i64 (arena + 8#64) (BitVec.ofNat 64 ar.top))) →
+    wp Γ Q X (qcBranch5bExpr ctx xPtr arena pool (BitVec.ofNat 64 X0.num.nvars) rn rd
+      (BitVec.ofNat 64 ar.top) qPtr) m15
+
+set_option maxHeartbeats 3200000 in
 set_option maxRecDepth 2048 in
 private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {Rel : FmpzMpolyQ → FmpzMpolyQ → Prop} (hHooks : QCanonRelHooks Γ Rel)
     (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
     (hNeg : Γ.Has "fmpz_mpoly_neg" fmpzMpolyNegSpec)
     (hScDiv : Γ.Has "fmpz_mpoly_scalar_divexact_fmpz" fmpzMpolyScalarDivexactFmpzSpec)
@@ -969,9 +1181,6 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hAllocTemp : Γ.Has "fmpz_mpoly_alloc_temp" fmpzMpolyAllocTempSpec)
     (hSet : Γ.Has "fmpz_mpoly_set" fmpzMpolySetSpec)
     (hDivexact : Γ.Has "fmpz_mpoly_divexact" fmpzMpolyDivexactSpec)
-    (hMulOom : Γ.Has "bi_mul" biMulOomSpec)
-    (hFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
-    (hExpZero : Γ.Has "mpoly_exp_zero" mpolyExpZeroSpec)
     (hGcdUnivar : Γ.Has "fmpz_mpoly_gcd_univar" fmpzMpolyGcdUnivarSpec)
     {ctx pool arena xPtr rn rd : Val i64}
     {st st5 : PoolState} {ar : ArenaState} {X0 : FmpzMpolyQ}
@@ -984,7 +1193,7 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hdrn : BigInt.Denotes st5 rn rnVal) (hdrd : BigInt.Denotes st5 rd rdVal)
     (h3Inv : ∃ X3 : FmpzMpolyQ,
       X3.num.nvars = X0.num.nvars ∧ mpolyQIsCanonical X3 ∧ X3.num.terms ≠ [] ∧
-      mpolyQEquiv X3 X0 ∧
+      Rel X3 X0 ∧
       (∀ t ∈ X3.num.terms, rnVal ∣ t.coeff) ∧ (∀ t ∈ X3.den.terms, rdVal ∣ t.coeff) ∧
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st5 ⋆ FlintArenaAt arena ar ⋆
        WithDom (FmpzMpolyAtCap st5 xPtr X3.num alN) dN ⋆
@@ -999,7 +1208,7 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hOkNow : ∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
       (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
        WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
@@ -1092,10 +1301,10 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           (st := st) (stF := stF) (ar := ar) (arF' := arF') (dDead := dDead) (alNF := alNF)
           (alDF := alDF) (dN := dN) (dD := dD) (R := R) (mF := mF) hwfAr h1 h2 h3 h4 h5 h6 hFailNow
       have hRewOk := fun stF arF' dDead XF mF h1 h2 h3 h4 h5 h6 h7 h8 =>
-        q_canon_rew_ok (Q := Q) (ctx := ctx) (pool := pool) (arena := arena) (xPtr := xPtr)
-          (st := st) (stF := stF) (ar := ar) (arF' := arF') (dDead := dDead) (X0 := X0) (XF := XF)
-          (alN := alN) (alD := alD) (dN := dN) (dD := dD) (R := R) (mF := mF)
-          hwfAr h1 h2 h3 h4 h5 h6 h7 h8 hOkNow
+        q_canon_rew_ok_rel (Rel := Rel) (Q := Q) (ctx := ctx) (pool := pool) (arena := arena)
+          (xPtr := xPtr) (st := st) (stF := stF) (ar := ar) (arF' := arF') (dDead := dDead)
+          (X0 := X0) (XF := XF) (alN := alN) (alD := alD) (dN := dN) (dD := dD) (R := R)
+          (mF := mF) hwfAr h1 h2 h3 h4 h5 h6 h7 h8 hOkNow
       -- Join for init failures (L1202-1208)
       refine wp_join0 (fun mF =>
           ∃ (stF : PoolState) (arF' : ArenaState) (dDead : BitVec 64 → Prop),
@@ -1233,11 +1442,10 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               refine ⟨fun h1 Q1 _ hQ1nv hMul1 hm14 => ?_, fun h0 hm14 => ?_⟩
               · -- Branch 5a succeeded (`Q1 * PD = PN`)!
                 subst h1; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
-                exact q_canon_branch5a_wp hMulOom hSet hFit hExpZero (alQ6 := alQ6)
-                  (alPn4 := alPn4) (alPd5 := alPd5) hwfSt hwfAr hX0nv hX0Dne hnvLt hX3nv hX3can
-                  hX3ne hrnPos hrdPos hdrn hdrd hcanPN hcanPD rfl rfl hScN hScD hQ1nv hMul1 hX0NL
-                  hX0DL hX3eq hwf8 hExt57 hExt78 hExt08 hwf6a hExt06a hCons06a hNeQPn hNeQPd
-                  hNePnPd (by framecalc using hm14) hFailNow hOkNow hRewFail hRewOk
+                exact hHooks.branch5a hwfSt hwfAr hX0nv hX0Dne hnvLt hX3nv hX3can hX3ne hrnPos
+                  hrdPos hdrn hdrd hcanPN hcanPD rfl rfl hScN hScD hQ1nv hMul1 hX0NL hX0DL hX3eq
+                  hwf8 hExt57 hExt78 hExt08 hwf6a hExt06a hCons06a hNeQPn hNeQPd hNePnPd
+                  (by framecalc using hm14) hFailNow hOkNow hRewFail hRewOk
               -- Branch 5a returned 0 -> try Branch 5b: `if (fmpz_mpoly_divexact(ctx, q, pd, pn) !=
               -- 0ULL)`
               ·
@@ -1273,11 +1481,10 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 refine ⟨fun h1 Q2 _ hQ2nv hMul2 hm15 => ?_, fun h0 hm15 => ?_⟩
                 · -- Branch 5b succeeded (`Q2 * PN = PD`)!
                   subst h1; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd h (by decide)⟩
-                  exact q_canon_branch5b_wp hMulOom hFit hExpZero hSet hIsNeg hNeg (alQ7 := alQ7)
-                    (alPd5 := alPd5) (alPn4 := alPn4) hwfSt hwfAr hX0nv hX0Dne hnvLt hX3nv hX3can
-                    hX3ne hrnPos hrdPos hdrn hdrd hcanPN hcanPD rfl rfl hScN hScD hQ2nv hMul2 hX0NL
-                    hX0DL hX3eq hwf9 hExt57 hExt78 hExt89 hExt09 hwf7a hExt07a hCons07a hNeQPn
-                    hNeQPd hNePnPd (by framecalc using hm15) hFailNow hOkNow hRewFail hRewOk
+                  exact hHooks.branch5b hwfSt hwfAr hX0nv hX0Dne hnvLt hX3nv hX3can hX3ne hrnPos
+                    hrdPos hdrn hdrd hcanPN hcanPD rfl rfl hScN hScD hQ2nv hMul2 hX0NL hX0DL hX3eq
+                    hwf9 hExt57 hExt78 hExt89 hExt09 hwf7a hExt07a hCons07a hNeQPn hNeQPd hNePnPd
+                    (by framecalc using hm15) hFailNow hOkNow hRewFail hRewOk
                 -- Branch 5b returned 0 -> try Branch 5c (`if (nv == 1ULL)`) then fall-through
                 -- rewind!
                 ·
@@ -1315,10 +1522,11 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                       wp_unfold;
                       exact hRewOk stF arF' dDead X3 mFall h1 h2 h3 h4 hX3can hX3eq h5 hmF)
                     (fun Jft hJft => ?_)
-                  exact q_canon_branch5c_wp hAllocTemp hGcdUnivar hIsOne hDivexact hSet hIsNeg hNeg
-                    (ctx := ctx) (pool := pool) (arena := arena) (xPtr := xPtr) (alN := alN)
-                    (alD := alD) (dN := dN) (dD := dD) (R := R) (m15 := m15) hwfAr hX0nv hnvLt
-                    hX3nv hX3can hX3ne hX0NL hX0DL hX3eq hwf9 hExt09 hwf7a hExt07a hCons07a
+                  exact q_canon_branch5c_wp hHooks.trans hHooks.neg hHooks.trans3 hHooks.factor
+                    hAllocTemp hGcdUnivar hIsOne hDivexact hSet hIsNeg hNeg (ctx := ctx)
+                    (pool := pool) (arena := arena) (xPtr := xPtr) (alN := alN) (alD := alD)
+                    (dN := dN) (dD := dD) (R := R) (m15 := m15) hwfAr hX0nv hnvLt hX3nv hX3can
+                    hX3ne hX0NL hX0DL hX3eq hwf9 hExt09 hwf7a hExt07a hCons07a
                     (by framecalc using hmBase) hJft hFailNow hOkNow hRewOk
             · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
               have h7 := q_canon_p45_retire3_fail (m := m13) (st5 := st5) (xPtr := xPtr)
@@ -1396,8 +1604,10 @@ private theorem q_canon_phase45_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
 
 set_option maxHeartbeats 6400000 in
 set_option maxRecDepth 4096 in
-/-- `MpolyCtxPtrs` mode WP proof for `fmpz_mpoly_q_canonicalise(ctx, x) -> {0, 1}`. -/
-theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
+/-- Relation-parametric `MpolyCtxPtrs` WP proof for `fmpz_mpoly_q_canonicalise(ctx, x) -> {0, 1}`
+supporting both `mpolyQEquiv` and pole-preserving `CComplex` evaluation relations. -/
+theorem fmpz_mpoly_q_canonicalise_rel_wp (Γ : Env)
+    (Rel : FmpzMpolyQ → FmpzMpolyQ → Prop) (hHooks : QCanonRelHooks Γ Rel)
     (hOne : Γ.Has "fmpz_mpoly_one" fmpzMpolyOneSpec)
     (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
     (hNeg : Γ.Has "fmpz_mpoly_neg" fmpzMpolyNegSpec)
@@ -1410,16 +1620,27 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
     (hAllocTemp : Γ.Has "fmpz_mpoly_alloc_temp" fmpzMpolyAllocTempSpec)
     (hSet : Γ.Has "fmpz_mpoly_set" fmpzMpolySetSpec)
     (hDivexact : Γ.Has "fmpz_mpoly_divexact" fmpzMpolyDivexactSpec)
-    (hMulOom : Γ.Has "bi_mul" biMulOomSpec)
-    (hFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
-    (hExpZero : Γ.Has "mpoly_exp_zero" mpolyExpZeroSpec)
     (hGcdUnivar : Γ.Has "fmpz_mpoly_gcd_univar" fmpzMpolyGcdUnivarSpec) :
-    ∀ xs m Q X, fmpzMpolyQCanonicalisePtrsSpec xs m Q X →
-      Func.wp Γ fmpz_mpoly_q_canonicalise.body xs m Q X := by
-  rintro ⟨ctx, xPtr, ⟨⟩⟩ m Q X ⟨pool, arena, st, ar, X0, dX, R, hwfSt, hwfAr, hm, hQ⟩
+    ∀ (ctx xPtr : Val i64) (m : Mem 64) (Q : Post [i64]) (X : XPost)
+      (pool arena : BitVec 64) (st : PoolState) (ar : ArenaState) (X0 : FmpzMpolyQ)
+      (dX : BitVec 64 → Prop) (R : Mem 64 → Prop),
+      st.Wf → ar.Wf →
+      (MpolyCtxPtrs ctx pool arena st ar ⋆ WithDom (FmpzMpolyQRawAt st xPtr X0) dX ⋆ R) m →
+      (∀ (rc : BitVec 64) (st' : PoolState) (ar' : ArenaState) (dX' : BitVec 64 → Prop)
+        (m' : Mem 64),
+        (rc = 0#64 ∨ rc = 1#64) → st'.Wf → st.Extends st' →
+        ar'.Wf → ar.Extends ar' → ar.Conserves ar' dX dX' →
+        (rc = 1#64 → ∀ X' : FmpzMpolyQ, Rel X' X0 →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+           WithDom (FmpzMpolyQAt st' xPtr X') dX' ⋆ R) m' → Q (1#64, ()) m') ∧
+        (rc = 0#64 →
+          (MpolyCtxPtrs ctx pool arena st' ar' ⋆
+           WithDom (FmpzMpolyQSlot xPtr) dX' ⋆ R) m' → Q (0#64, ()) m')) →
+      Func.wp Γ fmpz_mpoly_q_canonicalise.body (ctx, xPtr, ()) m Q X := by
+  intro ctx xPtr m Q X pool arena st ar X0 dX R hwfSt hwfAr hm hQ
   have hUnpCtx :=
     mpolyCtxPtrs_unpack (by framecalc using hm : (MpolyCtxPtrs ctx pool arena st ar ⋆ _) m)
-  obtain ⟨hX0nv, hX0Dne, hnvLt, h4nvLt, alN, alD, dN, dD, hdXSp, hm0⟩ :=
+  obtain ⟨hX0nv, hX0Dne, hnvLt, _h4nvLt, alN, alD, dN, dD, hdXSp, hm0⟩ :=
     fmpzMpolyQRawAt_to_caps (by framecalc using hUnpCtx : (WithDom (FmpzMpolyQRawAt st xPtr X0) dX ⋆
           _) m)
   have hcanN0 : mpolyIsCanonical X0.num := by
@@ -1445,7 +1666,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
   have hOkNow : ∀ (stF : PoolState) (arF : ArenaState) (XF : FmpzMpolyQ) (alNF alDF : Nat)
       (dNF dDF : BitVec 64 → Prop) (mF : Mem 64),
       stF.Wf → st.Extends stF → arF.Wf → ar.Extends arF →
-      mpolyQIsCanonical XF → mpolyQEquiv XF X0 →
+      mpolyQIsCanonical XF → Rel XF X0 →
       ar.Conserves arF (fun k => dN k ∨ dD k) (fun k => dNF k ∨ dDF k) →
       (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool stF ⋆ FlintArenaAt arena arF ⋆
        WithDom (FmpzMpolyAtCap stF xPtr XF.num alNF) dNF ⋆
@@ -1506,7 +1727,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
     · subst h1
       exact hOkNow st arO ⟨mpolyZero X0.num.nvars, mpolyOne X0.num.nvars⟩ alN alDO dN dDO mO
         hwfSt (PoolState.Extends.refl st) hwfArO hExtArO (mpolyQIsCanonical_zero X0.num.nvars)
-        (mpolyQEquiv_zero_of_nil hX0nv hcanD0 hN0Nil) hConsPair
+        (hHooks.zero X0 hX0nv hcanD0 hN0Nil) hConsPair
           (by rw [hN0Eq] at hmO; framecalc using hmO)
     · subst h0
       have hN1 :=
@@ -1536,7 +1757,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
     refine wp_join0 (fun m1 =>
         ∃ (st1 : PoolState) (X1 : FmpzMpolyQ),
           st1.Wf ∧ st.Extends st1 ∧ X1.num.nvars = X0.num.nvars ∧
-          mpolyQIsCanonical X1 ∧ X1.num.terms ≠ [] ∧ mpolyQEquiv X1 X0 ∧
+          mpolyQIsCanonical X1 ∧ X1.num.terms ≠ [] ∧ Rel X1 X0 ∧
           (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st1 ⋆
             FlintArenaAt arena ar ⋆
            WithDom (FmpzMpolyAtCap st1 xPtr X1.num alN) dN ⋆
@@ -1597,7 +1818,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
         fjoin_vars (inv := fun rn rd m5 =>
           ∃ (st5 : PoolState) (X2 : FmpzMpolyQ) (rnVal rdVal : Int),
             st5.Wf ∧ st.Extends st5 ∧ X2.num.nvars = X0.num.nvars ∧
-            mpolyQIsCanonical X2 ∧ X2.num.terms ≠ [] ∧ mpolyQEquiv X2 X0 ∧
+            mpolyQIsCanonical X2 ∧ X2.num.terms ≠ [] ∧ Rel X2 X0 ∧
             0 < rnVal ∧ 0 < rdVal ∧ BigInt.Denotes st5 rn rnVal ∧ BigInt.Denotes st5 rd rdVal ∧
             (∀ t ∈ X2.num.terms, rnVal ∣ t.coeff) ∧ (∀ t ∈ X2.den.terms, rdVal ∣ t.coeff) ∧
             (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st5 ⋆
@@ -1610,7 +1831,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
           refine wp_join0 (fun m6 =>
               ∃ X3 : FmpzMpolyQ,
                 X3.num.nvars = X0.num.nvars ∧ mpolyQIsCanonical X3 ∧ X3.num.terms ≠ [] ∧
-                mpolyQEquiv X3 X0 ∧
+                Rel X3 X0 ∧
                 (∀ t ∈ X3.num.terms, rnVal ∣ t.coeff) ∧ (∀ t ∈ X3.den.terms, rdVal ∣ t.coeff) ∧
                 (cell64 ctx pool ⋆ cell64 (ctx + 8#64) arena ⋆ BiPool.At pool st5 ⋆
                   FlintArenaAt arena ar ⋆
@@ -1619,10 +1840,10 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
             (fun _ m6 h3Inv => ?_)
             (fun Jsh hJsh => ?_)
           · simp only [Blocks.get]
-            exact q_canon_phase45_wp hIsNeg hNeg hScDiv hIsOne hExpZeroQ hAllocTemp hSet
-              hDivexact hMulOom hFit hExpZero hGcdUnivar hwfSt hwfAr hX0nv hX0Dne hnvLt
-              hX0NL hX0DL hwf5 hExt05 hrnPos hrdPos hdrn hdrd h3Inv hFailNow hOkNow
-          · exact q_canon_phase3_wp hX0nv hnvLt hX0NL hX0DL hX2nv hX2can hX2ne hX2eq
+            exact q_canon_phase45_wp hHooks hIsNeg hNeg hScDiv hIsOne hExpZeroQ hAllocTemp hSet
+              hDivexact hGcdUnivar hwfSt hwfAr hX0nv hX0Dne hnvLt hX0NL hX0DL hwf5 hExt05 hrnPos
+              hrdPos hdrn hdrd h3Inv hFailNow hOkNow
+          · exact hHooks.phase3 hX0nv hnvLt hX0NL hX0DL hX2nv hX2can hX2ne hX2eq
               hdvdN2 hdvdD2 hm5 hJsh
         · -- Evaluate `if (cg != BI_ONE)`
           fbranch hcgNe1 hcgEq1
@@ -1634,7 +1855,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
               fun t ht => Int.dvd_trans hdvdCN (mpolyContent_dvd ht)
             have hdvdD1 : ∀ t ∈ X1.den.terms, (cgNat : Int) ∣ t.coeff :=
               fun t ht => Int.dvd_trans hdvdCD (mpolyContent_dvd ht)
-            obtain ⟨hCan2, hNe2, hEq21, hdvdN2, hdvdD2⟩ := mpolyQCanon_div_step hX1can hX1ne
+            obtain ⟨hCan2, hNe2, _hEq21, hdvdN2, hdvdD2⟩ := mpolyQCanon_div_step hX1can hX1ne
               (by omega) hdvdN1 hdvdD1 hdvdCN hdvdCD
             refine wp_call_spec hScDiv ?_; dsimp only [vals, Arg.val]
             refine ⟨st4, X1.num, (cgNat : Int), alN, dN, _, hwf4, hdcg, fun _ => hdvdN1,
@@ -1719,7 +1940,8 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
                 exact hJ rn rd m8 ⟨st8,
                       ⟨mpolyScalarDivSpec X1.num cgNat, mpolyScalarDivSpec X1.den cgNat⟩,
                   _, _, hwf8, hExt08, hX1nv, hCan2, hNe2,
-                  mpolyQCanon_equiv_step hX1can hCan2 hX0NL hX0DL hX0nv hEq21 hX1eq,
+                  hHooks.trans _ X1 X0 hX1can hCan2 hX0NL hX0DL hX0nv
+                    (hHooks.div X1 cgNat hX1can hX1ne (by omega) hdvdN1 hdvdD1 hdvdCN hdvdCD) hX1eq,
                   hrnPos, hrdPos, hdrn8, hdrd8, hdvdN2, hdvdD2, by framecalc using hD8⟩
               · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
                 have hN6 :=
@@ -1796,7 +2018,7 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
               rw [mpolyNeg_direct hcanN0]; simpa using hX0Nne
             exact hJ1 m2 ⟨st2, ⟨mpolyNeg X0.num, mpolyNeg X0.den⟩, hwf2, hExt02,
               by dsimp [mpolyNeg, mpolyCanon], hCan1, hNe1,
-              mpolyQEquiv_neg_both hX0NL hX0DL hX0nv, by framecalc using hN2⟩
+              hHooks.neg X0.num X0.den hcanN0 hcanD0 hX0nv, by framecalc using hN2⟩
           · subst h0; wp_unfold; refine ⟨fun _ => ?_, fun h => absurd rfl h⟩
             have hm2p := fmpzMpolyUnaryCapFail_self_q (m := m2) (by framecalc using hm2)
             have hm2a :=
@@ -1823,7 +2045,52 @@ theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
         exact hJ1 m ⟨st, X0, hwfSt, PoolState.Extends.refl st, rfl,
           mpolyQIsCanonical_of_pos_lead hX0nv hcanN0 hcanD0 hX0Nne hX0Dne
             (by rw [hD0Head]; exact hd0Pos),
-          hX0Nne, mpolyQEquiv_refl X0, by framecalc using hm0⟩
+          hX0Nne, hHooks.refl X0, by framecalc using hm0⟩
+
+/-- `MpolyCtxPtrs` mode WP proof for `fmpz_mpoly_q_canonicalise(ctx, x) -> {0, 1}`. -/
+theorem fmpz_mpoly_q_canonicalise_ptrs_wp (Γ : Env)
+    (hOne : Γ.Has "fmpz_mpoly_one" fmpzMpolyOneSpec)
+    (hIsNeg : Γ.Has "bi_is_neg" biIsNegSpec)
+    (hNeg : Γ.Has "fmpz_mpoly_neg" fmpzMpolyNegSpec)
+    (hContent : Γ.Has "fmpz_mpoly_content" fmpzMpolyContentSpec)
+    (hGcdBi : Γ.Has "bi_gcd" biGcdOomSpec)
+    (hScDiv : Γ.Has "fmpz_mpoly_scalar_divexact_fmpz" fmpzMpolyScalarDivexactFmpzSpec)
+    (hDivMod : Γ.Has "bi_divmod" biDivModOomSpec)
+    (hIsOne : Γ.Has "fmpz_mpoly_is_one" fmpzMpolyIsOneSpec)
+    (hExpZeroQ : Γ.Has "mpoly_exp_is_zero" mpolyExpIsZeroSpec)
+    (hAllocTemp : Γ.Has "fmpz_mpoly_alloc_temp" fmpzMpolyAllocTempSpec)
+    (hSet : Γ.Has "fmpz_mpoly_set" fmpzMpolySetSpec)
+    (hDivexact : Γ.Has "fmpz_mpoly_divexact" fmpzMpolyDivexactSpec)
+    (hMulOom : Γ.Has "bi_mul" biMulOomSpec)
+    (hFit : Γ.Has "fmpz_mpoly_fit_length" fmpzMpolyFitLengthSpec)
+    (hExpZero : Γ.Has "mpoly_exp_zero" mpolyExpZeroSpec)
+    (hGcdUnivar : Γ.Has "fmpz_mpoly_gcd_univar" fmpzMpolyGcdUnivarSpec) :
+    ∀ xs m Q X, fmpzMpolyQCanonicalisePtrsSpec xs m Q X →
+      Func.wp Γ fmpz_mpoly_q_canonicalise.body xs m Q X := by
+  rintro ⟨ctx, xPtr, ⟨⟩⟩ m Q X ⟨pool, arena, st, ar, X0, dX, R, hwfSt, hwfAr, hm, hQ⟩
+  have hHooks : QCanonRelHooks Γ mpolyQEquiv := {
+    refl := mpolyQEquiv_refl
+    trans := fun _ _ _ h1 h2 h0N h0D h0nv h21 h10 =>
+      mpolyQCanon_equiv_step h1 h2 h0N h0D h0nv h21 h10
+    zero := fun _ hnv hcanD hnil => mpolyQEquiv_zero_of_nil hnv hcanD hnil
+    neg := fun _ _ hN hD hnv =>
+      mpolyQEquiv_neg_both (fun t ht => (hN.1 t ht).2) (fun t ht => (hD.1 t ht).2) hnv
+    trans3 := fun _ _ _ h2N h2D h2nv h1N h1D h1nv h1Dne h0can h21 h10 =>
+      mpolyQEquiv_trans (fun t ht => (h2N.1 t ht).2) (fun t ht => (h2D.1 t ht).2) h2nv
+        (fun t ht => (h1N.1 t ht).2) h1D h1nv h1Dne
+        (fun t ht => (h0can.2.1.1 t ht).2) (fun t ht => (h0can.2.2.1.1 t ht).2) h0can.1 h21 h10
+    div := fun _ _ hX hXne hcg hdN hdD hdCN hdCD =>
+      (mpolyQCanon_div_step hX hXne hcg hdN hdD hdCN hdCD).2.2.1
+    factor := fun _ _ _ _ hQn hQd hG hn1 hn2 hMN hMD =>
+      mpolyQEquiv_cancel_factor (fun t ht => (hQn.1 t ht).2) (fun t ht => (hQd.1 t ht).2)
+        (fun t ht => (hG.1 t ht).2) hn1 hn2 hMN hMD
+    phase3 := @q_canon_phase3_wp Γ
+    branch5a := fun {Q X} => @q_canon_branch5a_wp Γ Q X hMulOom hSet hFit hExpZero
+    branch5b := fun {Q X} => @q_canon_branch5b_wp Γ Q X hMulOom hFit hExpZero hSet hIsNeg hNeg
+  }
+  exact fmpz_mpoly_q_canonicalise_rel_wp Γ mpolyQEquiv hHooks
+    hOne hIsNeg hNeg hContent hGcdBi hScDiv hDivMod hIsOne hExpZeroQ hAllocTemp hSet hDivexact
+    hGcdUnivar ctx xPtr m Q X pool arena st ar X0 dX R hwfSt hwfAr hm hQ
 
 /-- Dual-mode `fmpz_mpoly_q_canonicalise(ctx, x) -> {0, 1}` WP proof
 (`Spec/Poly.lean` ∨ `MpolyCtxPtrs`). -/

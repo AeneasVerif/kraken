@@ -59,6 +59,7 @@ def _arch_prefixes(arch: str, jit: str, krk: str) -> tuple[str, ...]:
         f"LeanQbe.T.Examples.Vibesat.Link.{arch}",
         f"LeanQbe.T.Examples.LeanKernel.Accel.{jit}.",
         f"LeanQbe.T.Examples.NumOpt.{arch}.",
+        f"LeanQbe.T.Examples.Flint.{arch}.",
         f"Kraken.{krk}",
     )
 

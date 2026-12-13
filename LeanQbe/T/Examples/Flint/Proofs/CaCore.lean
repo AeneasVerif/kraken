@@ -1194,11 +1194,21 @@ theorem ca_i_wp (Γ : Env)
               apply Prod.ext <;> grind
             have hSepI : CaQqbarQSep [1, 0, 1] (0, 1)
                 (.ball (RatBall.point 0), .ball (RatBall.point 1)) := by
-              obtain ⟨br, bi, hb, hc, hsep⟩ := qqbarQSep_of_point (P := [1, 0, 1]) 0 1
-              refine ⟨br, bi, hb, by simpa only [CReal.ofRat_zero, CReal.ofRat_one] using hc,
-                fun w hw hne => ?_⟩
-              have hs := hsep w hw hne
-              simpa only [CReal.ofRat_zero, CReal.ofRat_one, cRealDistGt, caDistGt] using hs
+              have h0s : (0 : Rat) - 0 = 0 := by grind
+              have h0a : (0 : Rat) + 0 = 0 := by grind
+              have h1s : (1 : Rat) - 0 = 1 := by grind
+              have h1a : (1 : Rat) + 0 = 1 := by grind
+              refine ⟨⟨by simp only [ArbVal.contains, RatBall.point, CReal.inBall, h0s, h0a,
+                  CReal.ofRat_zero]; exact ⟨CReal.le_refl _, CReal.le_refl _⟩,
+                by simp only [ArbVal.contains, RatBall.point, CReal.inBall, h1s, h1a,
+                  CReal.ofRat_one]; exact ⟨CReal.le_refl _, CReal.le_refl _⟩⟩, fun w hw _ => ?_⟩
+              have hw1 : w.1 = 0 := by
+                have := hw.1; simp only [ArbVal.contains, RatBall.point, CReal.inBall, h0s, h0a,
+                  CReal.ofRat_zero] at this; exact CReal.le_antisymm this.2 this.1
+              have hw2 : w.2 = 1 := by
+                have := hw.2; simp only [ArbVal.contains, RatBall.point, CReal.inBall, h1s, h1a,
+                  CReal.ofRat_one] at this; exact CReal.le_antisymm this.2 this.1
+              exact Prod.ext hw1 hw2
             have hPair : ((FmpzPolyAt st qi [1, 0, 1] ⋆
                 AcbAt st (qi + 24#64) (.ball (RatBall.point 0), .ball (RatBall.point 1))) ⋆
                 (FlintArenaAt L.arenaPtr ((ar.bump 104).bump 24) ⋆ FA ⋆

@@ -1133,6 +1133,15 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
   fbranch hOob hInb
   · exact (hQ 0#64 st cs (.indet, .indet) m (Or.inl rfl) (CaStep.refl cs hst har)).2 rfl hm
   · rw [hExtLenNat] at hInb
+    fbranch hPrecHi hPrecOk
+    · exact (hQ 0#64 st cs (.indet, .indet) m (Or.inl rfl) (CaStep.refl cs hst har)).2 rfl hm
+    have hWpLe25 : (prec + 24#64).toNat ≤ 2 ^ 25 := by
+      have h1 : prec.toNat ≤ 16777216 := by
+        have hlt := hPrecOk
+        rw [show (16777216 : BitVec 64).toNat = 16777216 from rfl] at hlt; omega
+      rw [BitVec.toNat_add, show (24#64 : BitVec 64).toNat = 24 from rfl,
+        Nat.mod_eq_of_lt (by omega)]; omega
+    have hWpLe27 : (prec + 24#64).toNat ≤ 2 ^ 27 := by omega
     have hldPoly :=
       caCtxFullAt_load_poly (by framecalc using hm : (CaCtxFullAt L ctx st ar cs ⋆ _) m)
     have hldArena := caCtxFullAt_load_arena (by framecalc using hm :
@@ -1219,9 +1228,9 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                 refine ⟨L.arbPtr, hldArb, ?_⟩
                 refine wp_call_spec hArbPi ?_; dsimp only [vals, Arg.val, CaDeps.arbConstPiSpec,
                   CaDeps.arbConstCtxSpec]
-                refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stl, _, hStepL.1,
+                refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stl, _, hStepL.1, hWpLe27,
                   by framecalc using hTmpU,
-                  fun rc1 st1 vr m2 _ hStep1 => ⟨fun _ hPiC _ hm2 => ?_, fun _ hm2 => ?_⟩⟩
+                  fun rc1 st1 vr m2 _ hStep1 => ⟨fun _ hPiC hm2 => ?_, fun _ hm2 => ?_⟩⟩
                 · wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
                   refine wp_call_spec hArbZero ?_; dsimp only [vals, Arg.val]
                   refine ⟨st1, _, hStep1.1, by framecalc using hm2, fun m3 hm3 => ?_⟩
@@ -1259,9 +1268,9 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                 refine ⟨L.arbPtr, hldArb, ?_⟩
                 refine wp_call_spec hArbLog2 ?_; dsimp only [vals, Arg.val, CaDeps.arbConstLog2Spec,
                   CaDeps.arbConstCtxSpec]
-                refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stl, _, hStepL.1,
+                refine ⟨L.poolPtr, L.scrPtr, L.scrCap, stl, _, hStepL.1, hWpLe27,
                   by framecalc using hTmpU,
-                  fun rc1 st1 vr m2 _ hStep1 => ⟨fun _ hL2C _ hm2 => ?_, fun _ hm2 => ?_⟩⟩
+                  fun rc1 st1 vr m2 _ hStep1 => ⟨fun _ hL2C hm2 => ?_, fun _ hm2 => ?_⟩⟩
                 · wp_unfold; fbranch hbad _h; · exact absurd hbad (by decide)
                   refine wp_call_spec hArbZero ?_; dsimp only [vals, Arg.val]
                   refine ⟨st1, _, hStep1.1, by framecalc using hm2, fun m3 hm3 => ?_⟩
@@ -1460,7 +1469,8 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                     · refine ⟨L.arbPtr, hldArb2, ?_⟩
                       refine wp_call_spec hAcbExp ?_; dsimp only [vals, Arg.val, CaDeps.acbExpSpec,
                         CaDeps.acbUnaryCtxSpec]
-                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1, hPreUn,
+                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1,
+                        fun pb hpb => by cases hpb; exact hWpLe27, hPreUn,
                         fun rc2 st2 vTmp m3 _ hS => ⟨fun _ hC hm3 => by
                           wp_unfold; exact hJOk (1#64, ()) m3 (hMkOk st2 vTmp m3 hS
                             (by rw [hk]; exact hC arg hvArgCont trivial) hm3),
@@ -1477,7 +1487,8 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                     · refine ⟨L.arbPtr, hldArb2, ?_⟩
                       refine wp_call_spec hAcbLog ?_; dsimp only [vals, Arg.val, CaDeps.acbLogSpec,
                         CaDeps.acbUnaryCtxSpec]
-                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1, hPreUn,
+                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1,
+                        fun pb hpb => by cases hpb; exact hWpLe25, hPreUn,
                         fun rc2 st2 vTmp m3 _ hS => ⟨fun _ hC hm3 => by
                           wp_unfold; exact hJOk (1#64, ()) m3 (hMkOk st2 vTmp m3 hS
                             (by rw [hk]; exact hC arg hvArgCont trivial) hm3),
@@ -1498,7 +1509,8 @@ theorem ca_field_eval_ext_acb_wp (Γ : Env)
                       refine wp_call_spec hAcbSqrt ?_
                       dsimp only [vals, Arg.val, CaDeps.acbSqrtSpec,
                         CaDeps.acbUnaryCtxSpec]
-                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1, hPreUn,
+                      refine ⟨L.poolPtr, L.scrPtr, L.scrCap, st1, vArg, _, hStep1.1,
+                        (fun _ h => by cases h), hPreUn,
                         fun rc2 st2 vTmp m3 _ hS => ⟨fun _ hC hm3 => by
                           wp_unfold; exact hJOk (1#64, ()) m3 (hMkOk st2 vTmp m3 hS
                             (by rw [hk]; exact hC arg hvArgCont trivial) hm3),

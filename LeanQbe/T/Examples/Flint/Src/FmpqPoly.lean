@@ -675,6 +675,9 @@ u64 fmpq_poly_divrem(FlintPolyCtx *ctx, fmpq_poly_t *q, fmpq_poly_t *r,
 /* Upstream src/fmpq_poly/rem.c: r = a mod b over Q[x]. */
 u64 fmpq_poly_rem(FlintPolyCtx *ctx, fmpq_poly_t *r,
                   const fmpq_poly_t *a, const fmpq_poly_t *b) {
+  if ((u64)r == 0ULL) {
+    return 0ULL;
+  }
   return fmpq_poly_divrem(ctx, (fmpq_poly_t *)0ULL, r, a, b);
 }
 

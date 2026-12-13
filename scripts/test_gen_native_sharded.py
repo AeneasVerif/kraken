@@ -52,7 +52,7 @@ class TestGenNativeSharded(unittest.TestCase):
 
         for tid, expected_fns in [
             ("FlintQqbarRoots", 326),
-            ("FlintCalcium", 488),
+            ("FlintCalcium", 491),
         ]:
             t = by_id[tid]
             self.assertFalse(t.enabled)
@@ -92,14 +92,14 @@ class TestGenNativeSharded(unittest.TestCase):
             "NativeFlintQqbarRoots",
             "NativeFlintCalcium",
         ):
-            self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}.lean", paths)
-            self.assertIn(f"LeanQbe/T/Arm64/Examples/{name}.lean", paths)
-            self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}/Bounds.lean", paths)
-            self.assertIn(f"LeanQbe/T/Arm64/Examples/{name}/Bounds.lean", paths)
-            self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}/Cert.lean", paths)
-            self.assertIn(f"LeanQbe/T/Arm64/Examples/{name}/Cert.lean", paths)
-            self.assertIn(f"LeanQbe/T/Amd64/Examples/{name}/Sort0.lean", paths)
-            self.assertNotIn(f"LeanQbe/T/Arm64/Examples/{name}/Sort0.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Bounds.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/Bounds.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Cert.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/Cert.lean", paths)
+            self.assertIn(f"LeanQbe/T/Examples/Flint/Amd64/{name}/Sort0.lean", paths)
+            self.assertNotIn(f"LeanQbe/T/Examples/Flint/Arm64/{name}/Sort0.lean", paths)
 
     def test_determinism_and_idempotent_write_check(self) -> None:
         _, files1 = gns.build_plan(self.manifest_path, _REPO_ROOT, include_disabled=True)
@@ -124,7 +124,7 @@ class TestGenNativeSharded(unittest.TestCase):
             self.assertEqual(diffs, [])
 
             # Mutating one generated file makes `--check` fail.
-            probe = tmp_root / "LeanQbe/T/Amd64/Examples/NativeFlintArf.lean"
+            probe = tmp_root / "LeanQbe/T/Examples/Flint/Amd64/NativeFlintArf.lean"
             probe.write_text(probe.read_text(encoding="utf-8") + "\n", encoding="utf-8")
             rc_chk2 = gns.main(
                 ["--manifest", str(self.manifest_path), "--root", str(tmp_root), "--check"]
