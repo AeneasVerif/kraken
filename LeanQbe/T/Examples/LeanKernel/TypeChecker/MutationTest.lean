@@ -69,7 +69,7 @@ theorem badProg_not_callSafe : ¬ CallSafe badProg badInBuf badScrLen :=
 
 /-- Zero-axiom proof that `badProg` is NOT `CallSafeWithin` at `badFuel`. -/
 theorem badProg_not_callSafeWithin : ¬ CallSafeWithin badProg badInBuf badScrLen badFuel :=
-  fun hw => badProg_not_callSafe hw.toCallSafe
+  fun hw => badProg_not_callSafe (callSafeWithin_to_callSafe hw)
 
 /-! ## 2. Scoped Environment Pinning & Concrete `LkEnv` Builders -/
 
@@ -181,6 +181,29 @@ private theorem lkStrName1_ne_str2 (a b c : String) : lkStrName1 a ≠ lkStrName
 
 private theorem lkStrName2_ne_str1 (a b c : String) : lkStrName2 a b ≠ lkStrName1 c :=
   fun h => lkStrName1_ne_str2 c a b h.symm
+
+private theorem lkStrName1_ne_of_str {a b : String} (h : a ≠ b) :
+    lkStrName1 a ≠ lkStrName1 b := by
+  intro heq
+  unfold lkStrName1 at heq
+  injection heq with _ h2
+  have hba : a.toByteArray = b.toByteArray := by
+    have hto : a.toByteArray.data.toList = b.toByteArray.data.toList := by
+      rw [← byteArray_toList_eq_data_toList, ← byteArray_toList_eq_data_toList]
+      exact h2
+    cases ha : a.toByteArray with
+    | mk da =>
+      cases hb : b.toByteArray with
+      | mk db =>
+        rw [ha, hb] at hto
+        exact congrArg ByteArray.mk (Array.ext' hto)
+  exact h (String.toByteArray_inj.mp hba)
+
+private theorem sorryAx_not_std3 : ¬ lkNameIsStd3Axiom (lkStrName1 "sorryAx") := by
+  rintro (h1 | h2 | h3)
+  · exact lkStrName1_ne_of_str (by decide) h1
+  · exact lkStrName1_ne_str2 _ _ _ h2
+  · exact lkStrName1_ne_str2 _ _ _ h3
 
 private theorem lkStrName2_ne_of_snd {a b c d : String} (h : b ≠ d) :
     lkStrName2 a b ≠ lkStrName2 c d := by
@@ -318,15 +341,16 @@ theorem envPinnedWithSorry_pinnedOn :
 /-! ## 3. Formal Mutation 1: Axioms-Only Gate (Omits Closedness / Empty-`lctx` Check) -/
 
 /-- **Mutated Kernel 1 (Axioms-Only, Missing Closedness / Empty-`lctx` Gate):**
-Checks `EnvPinned` (`envPin env`) and `LkExprConstsStd3 env h` (`axioms ⊆ std3`), and types `h`
-under the caller's arbitrary `lctx` (OMITTING `lkExprIsGround h = true` and empty-`lctx` typing)! -/
+Checks `EnvPinned` (`envPin env`) and transitive `std3` hygiene
+(`∀ nm, LkExprReachesConst env h nm → LkConstSafeStd3 env nm`), and types `h` under the caller's
+arbitrary `lctx` (OMITTING `lkExprIsGround h = true` and empty-`lctx` typing)! -/
 @[expose] def mutatedAxiomsOnlyKernel (ns : LkAccelNames)
     (envPin : LkEnv → Prop) (ext : LkEnv → LkExpr → LkExpr → Prop) : LkAccelKernelModel where
   dispatchesNative env lctx e prog inBuf scrLen :=
     ∃ (fuel : Nat) (h : LkExpr),
       e = lkMkRunSafeLqb0WpApp ns prog inBuf scrLen fuel h ∧
       envPin env ∧
-      LkExprConstsStd3 env h ∧
+      (∀ nm, LkExprReachesConst env h nm → LkConstSafeStd3 env nm) ∧
       LkHasType ext env lctx h (lkMkCallSafeWithinType ns prog inBuf scrLen fuel)
   reducesTo _ _ _ _ := False
 
@@ -351,20 +375,27 @@ theorem falseElimApp_not_ground (ns : LkAccelNames := {}) :
   rfl
 
 /-- **Mutation 1 Refutation (General Pinned `LkEnv`, `<= std3`):**
-For ANY `envPin` satisfied by an environment containing safe `False.elim` and `CallSafeWithin`,
-the axioms-only mutated kernel (omitting closedness / empty-`lctx`) triggers zero-SFI native
-execution on `progOobLoad` under `contraLctx = [(x, False)]`, REFUTING `LkWhnfAccelTopSpec`! -/
+For ANY `envPin` satisfied by an environment where all constants transitively reachable from
+`False.elim` and `CallSafeWithin` are `LkConstSafeStd3`, the axioms-only mutated kernel
+(omitting closedness / empty-`lctx`) triggers zero-SFI native execution on `progOobLoad` under
+`contraLctx = [(x, False)]`, REFUTING `LkWhnfAccelTopSpec`! -/
 theorem mutation_axioms_only_refuted (ns : LkAccelNames) (envPin : LkEnv → Prop)
     (ext : LkEnv → LkExpr → LkExpr → Prop)
     (env : LkEnv) (hpin : envPin env)
-    (hFE : LkConstStd3Safe env (lkStrName2 "False" "elim"))
-    (hCsw : LkConstStd3Safe env ns.callSafeWithinName) :
+    (hFE : ∀ nm, LkConstReach env (lkStrName2 "False" "elim") nm → LkConstSafeStd3 env nm)
+    (hCsw : ∀ nm, LkConstReach env ns.callSafeWithinName nm → LkConstSafeStd3 env nm) :
     ¬ LkWhnfAccelTopSpec (mutatedAxiomsOnlyKernel ns envPin ext) := by
   intro htop
   let h := falseElimProof ns
   let e := lkMkRunSafeLqb0WpApp ns badProg badInBuf badScrLen badFuel h
-  have hstd3 : LkExprConstsStd3 env h :=
-    ⟨⟨hFE, ⟨⟨⟨⟨hCsw, trivial⟩, trivial⟩, trivial⟩, trivial⟩⟩, trivial⟩
+  have hstd3 : ∀ nm, LkExprReachesConst env h nm → LkConstSafeStd3 env nm := by
+    intro nm ⟨nm0, hmem, hreach⟩
+    have hconsts : lkExprConsts h = [lkStrName2 "False" "elim", ns.callSafeWithinName] := rfl
+    rw [hconsts] at hmem
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+    rcases hmem with rfl | rfl
+    · exact hFE nm hreach
+    · exact hCsw nm hreach
   have hty : LkHasType ext env contraLctx h
       (lkMkCallSafeWithinType ns badProg badInBuf badScrLen badFuel) :=
     .falseElim (.fvar List.mem_cons_self)
@@ -379,20 +410,56 @@ Instantiates `mutation_axioms_only_refuted` on the concrete pinned environment
 theorem mutation_axioms_only_refuted_concrete (ext : LkEnv → LkExpr → LkExpr → Prop) :
     ¬ LkWhnfAccelTopSpec
         (mutatedAxiomsOnlyKernel {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext) := by
-  have hFE : LkConstStd3Safe (envPinnedConcrete {}) (lkStrName2 "False" "elim") := by
-    refine ⟨.recInfo (mkSafeRecVal (lkStrName2 "False" "elim")), ?_, rfl, rfl,
-      fun _ hc => nomatch hc⟩
+  have hFindFE : (envPinnedConcrete {}).find? (lkStrName2 "False" "elim") =
+      some (.recInfo (mkSafeRecVal (lkStrName2 "False" "elim"))) := by
     unfold envPinnedConcrete
     rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _), lkEnv_find?_cons_self]
-  have hCsw : LkConstStd3Safe (envPinnedConcrete {}) ({} : LkAccelNames).callSafeWithinName := by
-    refine ⟨.defnInfo (mkSafeDefnVal ({} : LkAccelNames).callSafeWithinName (.sort .zero)),
-      ?_, rfl, rfl, fun _ hc => nomatch hc⟩
+  have hFindCsw : (envPinnedConcrete {}).find? ({} : LkAccelNames).callSafeWithinName =
+      some (.defnInfo (mkSafeDefnVal ({} : LkAccelNames).callSafeWithinName (.sort .zero))) := by
     unfold envPinnedConcrete
     rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
         lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
         lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
         lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
         lkEnv_find?_cons_self]
+  have hFE : ∀ nm, LkConstReach (envPinnedConcrete {}) (lkStrName2 "False" "elim") nm →
+      LkConstSafeStd3 (envPinnedConcrete {}) nm := by
+    intro nm hreach
+    cases hreach with
+    | refl =>
+      refine ⟨.recInfo (mkSafeRecVal (lkStrName2 "False" "elim")), hFindFE, rfl, ?_⟩
+      intro e he
+      simp only [lkConstInfoDeclExprs, mkSafeRecVal, List.map_nil, List.mem_singleton] at he
+      subst he; rfl
+    | step hst _ =>
+      rcases hst with ⟨ci, hfi, hmem⟩
+      rw [hFindFE] at hfi; cases hfi
+      simp [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeRecVal, lkExprConsts] at hmem
+  have hCswEq : ∀ {a nm}, a = ({} : LkAccelNames).callSafeWithinName →
+      LkConstReach (envPinnedConcrete {}) a nm → nm = ({} : LkAccelNames).callSafeWithinName := by
+    intro a nm ha hreach
+    induction hreach with
+    | refl => exact ha
+    | step hst _ ih =>
+      subst ha
+      rcases hst with ⟨ci, hfi, hmem⟩
+      rw [hFindCsw] at hfi; cases hfi
+      simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeDefnVal,
+        List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | ⟨_, (rfl | rfl), hbot⟩
+      · exact ih rfl
+      · simp [lkExprConsts] at hbot
+      · simp [lkExprConsts] at hbot
+  have hCsw : ∀ nm, LkConstReach (envPinnedConcrete {}) ({} : LkAccelNames).callSafeWithinName nm →
+      LkConstSafeStd3 (envPinnedConcrete {}) nm := by
+    intro nm hreach
+    rw [hCswEq rfl hreach]
+    refine ⟨.defnInfo (mkSafeDefnVal ({} : LkAccelNames).callSafeWithinName (.sort .zero)),
+      hFindCsw, rfl, ?_⟩
+    intro e he
+    simp only [lkConstInfoDeclExprs, mkSafeDefnVal, List.mem_cons, List.not_mem_nil,
+      or_false] at he
+    rcases he with rfl | rfl <;> rfl
   exact mutation_axioms_only_refuted {} (fun env => LkEnvPinnedOn {} env mutationCallDomain) ext
     (envPinnedConcrete {}) envPinnedConcrete_pinnedOn hFE hCsw
 
@@ -436,7 +503,7 @@ theorem mutation_closed_no_std3_refuted (ns : LkAccelNames) (envPin : LkEnv → 
   have heg : lkExprIsGround e = true := lkMkRunSafeLqb0WpApp_isGround ns _ _ _ _ hhg
   have hty : LkHasType ext env [] h
       (lkMkCallSafeWithinType ns badProg badInBuf badScrLen badFuel) :=
-    .unverifiedAx hSorry
+    .unverifiedAx sorryAx_not_std3 hSorry
   have hdisp : (mutatedClosedNoStd3Kernel ns envPin ext).dispatchesNative
       env [] e badProg badInBuf badScrLen :=
     ⟨badFuel, h, rfl, heg, hhg, hpin, hty⟩
@@ -483,12 +550,50 @@ theorem mutation_no_env_pin_refuted (ext : LkEnv → LkExpr → LkExpr → Prop)
   let e := lkMkRunSafeLqb0WpApp {} badProg badInBuf badScrLen badFuel h
   have hhg : lkExprIsGround h = true := lkExprIsGround_const_nil _
   have heg : lkExprIsGround e = true := lkMkRunSafeLqb0WpApp_isGround {} _ _ _ _ hhg
-  have hTI : LkConstStd3Safe env (lkStrName2 "True" "intro") := by
-    refine ⟨.ctorInfo (mkSafeCtorVal (lkStrName2 "True" "intro") (lkStrName1 "True")),
-      ?_, rfl, rfl, fun _ hc => nomatch hc⟩
+  have hFindT : env.find? (lkStrName1 "True") =
+      some (.inductInfo (mkSafeInductVal (lkStrName1 "True"))) := by
+    unfold env envShadowedCallSafe; exact lkEnv_find?_cons_self _ _ _
+  have hFindTI : env.find? (lkStrName2 "True" "intro") =
+      some (.ctorInfo (mkSafeCtorVal (lkStrName2 "True" "intro") (lkStrName1 "True"))) := by
     unfold env envShadowedCallSafe
     rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _), lkEnv_find?_cons_self]
-  have hstd3 : LkExprClosedStd3 env h := ⟨hhg, hTI⟩
+  have hReachClosed : ∀ {a nm},
+      (a = lkStrName2 "True" "intro" ∨ a = lkStrName1 "True") →
+      LkConstReach env a nm →
+      nm = lkStrName2 "True" "intro" ∨ nm = lkStrName1 "True" := by
+    intro a nm ha hreach
+    induction hreach with
+    | refl => exact ha
+    | step hst _ ih =>
+      rcases ha with rfl | rfl
+      · rcases hst with ⟨ci, hfi, hmem⟩
+        rw [hFindTI] at hfi; cases hfi
+        simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeCtorVal,
+          List.mem_singleton] at hmem
+        rcases hmem with rfl | ⟨_, rfl, hcn⟩
+        · exact ih (Or.inr rfl)
+        · simp only [lkExprConsts, List.mem_singleton] at hcn
+          exact ih (Or.inr hcn)
+      · rcases hst with ⟨ci, hfi, hmem⟩
+        rw [hFindT] at hfi; cases hfi
+        simp only [lkConstInfoDirectNames, lkConstInfoDeclExprs, mkSafeInductVal,
+          List.nil_append, List.mem_singleton] at hmem
+        rcases hmem with rfl | ⟨_, rfl, hcn⟩
+        · exact ih (Or.inr rfl)
+        · simp [lkExprConsts] at hcn
+  have hstd3 : LkExprClosedStd3 env h := by
+    refine ⟨hhg, fun nm ⟨nm0, hmem0, hreach⟩ => ?_⟩
+    simp only [h, lkExprConsts, List.mem_singleton] at hmem0
+    rcases hReachClosed (Or.inl hmem0) hreach with rfl | rfl
+    · refine ⟨.ctorInfo (mkSafeCtorVal (lkStrName2 "True" "intro") (lkStrName1 "True")),
+        hFindTI, rfl, ?_⟩
+      intro ex hex
+      simp only [lkConstInfoDeclExprs, mkSafeCtorVal, List.mem_singleton] at hex
+      subst hex; rfl
+    · refine ⟨.inductInfo (mkSafeInductVal (lkStrName1 "True")), hFindT, rfl, ?_⟩
+      intro ex hex
+      simp only [lkConstInfoDeclExprs, mkSafeInductVal, List.mem_singleton] at hex
+      subst hex; rfl
   let args : List LkExpr :=
     [.lit (.natVal badProg), .lit (.natVal badInBuf),
      .lit (.natVal badScrLen), .lit (.natVal badFuel)]
@@ -529,9 +634,84 @@ theorem mutation_no_env_pin_refuted (ext : LkEnv → LkExpr → LkExpr → Prop)
     ⟨badFuel, h, rfl, heg, hstd3, hty⟩
   exact badProg_not_callSafe (htop.native_only_when_callSafe env [] e _ _ _ hdisp)
 
+/-! ## 6. Strengthened Gate Witness Theorems (P0 #2 & P1 #5) -/
+
+/-- **P0 #2 Witness (`<= std3`):** `envShadowedCallSafe {}` (shadowing `CallSafeWithin := True`)
+is **PROVABLY REJECTED** by our strengthened `LkEnvPinnedForLqb0`! -/
+theorem envShadowedCallSafe_not_pinned :
+    ¬ LkEnvPinnedForLqb0 {} (envShadowedCallSafe {}) := by
+  intro hpin
+  let env := envShadowedCallSafe {}
+  let args : List LkExpr :=
+    [.lit (.natVal badProg), .lit (.natVal badInBuf),
+     .lit (.natVal badScrLen), .lit (.natVal badFuel)]
+  have hfindCsw : env.findDefn? ({} : LkAccelNames).callSafeWithinName =
+      some (mkSafeDefnVal ({} : LkAccelNames).callSafeWithinName
+        (shadowedCallSafeWithinBody {})) := by
+    unfold LkEnv.findDefn? env envShadowedCallSafe
+    rw [lkEnv_find?_cons_ne (lkStrName1_ne_str2 _ _ _),
+        lkEnv_find?_cons_ne (lkStrName2_ne_of_snd (by decide)),
+        lkEnv_find?_cons_self]
+  have hsp : lkAppSpine (lkMkCallSafeWithinType {} badProg badInBuf badScrLen badFuel) =
+      (.const ({} : LkAccelNames).callSafeWithinName [], args) := rfl
+  have hdelta : lkUnfoldDefnPure env
+      (lkMkCallSafeWithinType {} badProg badInBuf badScrLen badFuel) =
+      some (lkMkAppSpine (shadowedCallSafeWithinBody {}) args) := by
+    unfold lkUnfoldDefnPure; rw [hsp]; dsimp only; rw [hfindCsw]; rfl
+  have hbeta :
+      LkWhnfStep env (lkMkAppSpine (shadowedCallSafeWithinBody {}) args)
+        (lkMkAppSpine
+          ((LkExpr.const (lkStrName1 "True") []).instantiatePure 0 (args.take 4) true)
+          (args.drop 4)) :=
+    .betaMany (shadowedCallSafeWithinBody {}) _ args 4 (by decide) (Nat.le_refl 4) rfl
+  have hdef : LkDefEqRel env (lkMkCallSafeWithinType {} badProg badInBuf badScrLen badFuel)
+      (.const (lkStrName1 "True") []) :=
+    lkDefEqRel_of_whnf (.step (.delta _ _ hdelta) (.step hbeta (.refl _)))
+  exact hpin.callSafeWithin_not_true_of_unsafe badProg badInBuf badScrLen badFuel
+    badProg_not_callSafeWithin hdef
+
+/-- **P1 #5 Transitivity Witness (`<= std3`):** A theorem `thm bad := sorryAx True` is
+**PROVABLY REJECTED** by transitive `LkExprClosedStd3`! -/
+theorem thm_using_sorryAx_not_closedStd3 (env : LkEnv) (tv : LkTheoremVal) (av : LkAxiomVal)
+    (hBad : env.find? (lkStrName1 "bad") = some (.thmInfo tv))
+    (hVal : tv.value = .app (.const (lkStrName1 "sorryAx") [.zero]) (.const (lkStrName1 "True") []))
+    (hAx : env.find? (lkStrName1 "sorryAx") = some (.axInfo av)) :
+    ¬ LkExprClosedStd3 env (.const (lkStrName1 "bad") []) := by
+  intro ⟨_, hsafe⟩
+  have hstep : LkConstStep env (lkStrName1 "bad") (lkStrName1 "sorryAx") := by
+    refine ⟨.thmInfo tv, hBad, Or.inr ⟨tv.value, ?_, ?_⟩⟩
+    · simp [lkConstInfoDeclExprs]
+    · rw [hVal]; simp [lkExprConsts]
+  have hreach : LkExprReachesConst env (.const (lkStrName1 "bad") []) (lkStrName1 "sorryAx") :=
+    ⟨lkStrName1 "bad", by simp [lkExprConsts], .step hstep (.refl _)⟩
+  obtain ⟨ci, hfi, hdecl, _⟩ := hsafe (lkStrName1 "sorryAx") hreach
+  rw [hAx] at hfi; cases hfi
+  exact sorryAx_not_std3 hdecl.2.2
+
+/-- **P1 #5 Opaque Witness (`<= std3`):** Any `.opaqueInfo` declaration is rejected by
+`LkExprClosedStd3`! -/
+theorem opaque_const_not_closedStd3 (env : LkEnv) (nm : LkName) (ov : LkOpaqueVal)
+    (hFind : env.find? nm = some (.opaqueInfo ov)) :
+    ¬ LkExprClosedStd3 env (.const nm []) := by
+  intro ⟨_, hsafe⟩
+  obtain ⟨ci, hfi, hdecl, _⟩ := hsafe nm ⟨nm, by simp [lkExprConsts], .refl _⟩
+  rw [hFind] at hfi; cases hfi
+  exact hdecl
+
+/-- **P1 #5 Quot-Whitelist Witness (`<= std3`):** Any `.quotInfo` declaration outside
+`{Quot, Quot.mk, Quot.lift, Quot.ind}` is rejected by `LkExprClosedStd3`! -/
+theorem nonprim_quot_not_closedStd3 (env : LkEnv) (nm : LkName) (qv : LkQuotVal)
+    (hNotPrim : ¬ lkNameIsQuotPrimitive nm)
+    (hFind : env.find? nm = some (.quotInfo qv)) :
+    ¬ LkExprClosedStd3 env (.const nm []) := by
+  intro ⟨_, hsafe⟩
+  obtain ⟨ci, hfi, hdecl, _⟩ := hsafe nm ⟨nm, by simp [lkExprConsts], .refl _⟩
+  rw [hFind] at hfi; cases hfi
+  exact hNotPrim hdecl.2
+
 end
 
-/-! ## 6. `<= std3` Axiom Hygiene Audit -/
+/-! ## 7. `<= std3` Axiom Hygiene Audit -/
 
 private theorem mutationTest_std3_bundle : True := by
   let _ := @badProg_not_callSafe
@@ -542,6 +722,10 @@ private theorem mutationTest_std3_bundle : True := by
   let _ := @mutation_closed_no_std3_refuted
   let _ := @mutation_closed_no_std3_refuted_concrete
   let _ := @mutation_no_env_pin_refuted
+  let _ := @envShadowedCallSafe_not_pinned
+  let _ := @thm_using_sorryAx_not_closedStd3
+  let _ := @opaque_const_not_closedStd3
+  let _ := @nonprim_quot_not_closedStd3
   trivial
 
 #assert_std3 mutationTest_std3_bundle

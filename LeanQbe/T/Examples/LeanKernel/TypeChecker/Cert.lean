@@ -54,8 +54,10 @@ namespace LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Rep LeanQbe.T.Native
+open LeanQbe.T.Std.Alloc.Spec LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
+open LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 open LeanQbe.T.Examples.LeanKernel.Core.ProofsExprCtors
@@ -899,6 +901,680 @@ theorem nv_lk_tc_accel_end_to_end :
   rw [show lkIncRcN hdrApp 1 = hdrApp by rfl] at hm4
   exact ⟨rfl, _, by framecalc using hm4⟩
 
+private theorem nv_at_range (a : BitVec 64) (bs : List UInt8)
+    (hfit : a.toNat + bs.length < 2 ^ 64) :
+    ∀ k ∈ bs.At a, a.toNat ≤ k.toNat ∧ k.toNat < a.toNat + bs.length := by
+  intro k hk
+  rw [mem_At_iff] at hk
+  rcases hk with ⟨i, hi, rfl⟩
+  have hsum : (a + BitVec.ofNat 64 i).toNat = a.toNat + i := by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega),
+      Nat.mod_eq_of_lt (by omega)]
+  omega
+
+private theorem nv_at_range_eq (a : BitVec 64) (bs : List UInt8) (lo hi : Nat)
+    (ha : a.toNat = lo) (hlen : bs.length = hi - lo) (hlo : lo ≤ hi) (hfit : hi < 2 ^ 64) :
+    ∀ k ∈ bs.At a, lo ≤ k.toNat ∧ k.toNat < hi := by
+  intro k hk
+  have h := nv_at_range a bs (by omega) k hk
+  omega
+
+private theorem nv_range_cast {m : Mem 64} {a b a' b' : Nat}
+    (h : ∀ k ∈ m, a ≤ k.toNat ∧ k.toNat < b) (ha : a = a') (hb : b = b') :
+    ∀ k ∈ m, a' ≤ k.toNat ∧ k.toNat < b' :=
+  ha ▸ hb ▸ h
+
+private theorem nv_disj_of_range {m1 m2 : Mem 64} {lo1 hi1 lo2 hi2 : Nat}
+    (h1 : ∀ k ∈ m1, lo1 ≤ k.toNat ∧ k.toNat < hi1)
+    (h2 : ∀ k ∈ m2, lo2 ≤ k.toNat ∧ k.toNat < hi2)
+    (hle : hi1 ≤ lo2) : m1.inter m2 = ∅ := by
+  rw [eq_empty_iff_forall_not_mem]
+  intro k hk
+  rw [inter_eq, mem_inter_iff] at hk
+  have := h1 k hk.1; have := h2 k hk.2; omega
+
+private theorem nv_union_range {m1 m2 : Mem 64} {lo1 hi1 lo2 hi2 : Nat}
+    (h1 : ∀ k ∈ m1, lo1 ≤ k.toNat ∧ k.toNat < hi1)
+    (h2 : ∀ k ∈ m2, lo2 ≤ k.toNat ∧ k.toNat < hi2)
+    (hlo : lo1 ≤ lo2) (hhi : hi1 ≤ hi2) :
+    ∀ k ∈ m1.union m2, lo1 ≤ k.toNat ∧ k.toNat < hi2 := by
+  intro k hk
+  rw [union_eq, mem_union_iff] at hk
+  rcases hk with h | h
+  · have := h1 k h; omega
+  · have := h2 k h; omega
+
+private theorem nv_objDataAt_of_sep (off : BitVec 64) {p : BitVec 64} {hdr : LeanObjHdr}
+    {d : BitVec 64} {m : Mem 64} {F : Mem 64 → Prop}
+    (hoff : p + 8#64 + (hdr.other.setWidth 64 <<< 3) = off)
+    (h : (LeanObjHdr.bytesRep.atPtr p hdr ⋆ cell64 off d ⋆ F) m) :
+    lkExprObjDataAt p hdr d m :=
+  ⟨F, hoff.symm ▸ h⟩
+
+/-- Concrete O(1)-depth builder: `n` zero `u64` words at `a` satisfying `array64 a (replicate n 0)`
+and contained strictly within `[a, a + 8 * n)` (zero large-list kernel unfolding!). -/
+private theorem nv_array64_zero_exists :
+    ∀ (n : Nat) (a : BitVec 64), a.toNat + 8 * n < 2 ^ 64 →
+      ∃ m : Mem 64,
+        array64 a (List.replicate n 0#64) m ∧
+        ∀ k ∈ m, a.toNat ≤ k.toNat ∧ k.toNat < a.toNat + 8 * n
+  | 0, a, _ =>
+    ⟨∅, by dsimp only [List.replicate, array64]; exact emp_iff.mpr rfl,
+      fun _ hk => by simp at hk⟩
+  | n + 1, a, hfit => by
+    have ha8 : (a + 8#64).toNat = a.toNat + 8 := by
+      rw [BitVec.toNat_add, show (8#64 : BitVec 64).toNat = 8 from rfl,
+        Nat.mod_eq_of_lt (by omega)]
+    obtain ⟨mRest, hmRest, hrRest⟩ := nv_array64_zero_exists n (a + 8#64) (by omega)
+    let m0 : Mem 64 := (Int.toBytes 8 (0#64 : BitVec 64).toInt).At a
+    have hr0 : ∀ k ∈ m0, a.toNat ≤ k.toNat ∧ k.toNat < a.toNat + 8 := by
+      have hlen : (Int.toBytes 8 (0#64 : BitVec 64).toInt).length = 8 := Int.toBytes_length _ _
+      have h := nv_at_range a (Int.toBytes 8 (0#64 : BitVec 64).toInt) (by rw [hlen]; omega)
+      rw [hlen] at h; exact h
+    have hrRest' : ∀ k ∈ mRest, a.toNat + 8 ≤ k.toNat ∧ k.toNat < a.toNat + 8 * (n + 1) := by
+      intro k hk; have := hrRest k hk; omega
+    refine ⟨m0.union mRest, ?_, nv_union_range hr0 hrRest' (by omega) (by omega)⟩
+    dsimp only [List.replicate_succ, array64]
+    exact sep_iff.mpr ⟨m0, mRest, rfl, nv_disj_of_range hr0 hrRest' (by omega), rfl, hmRest⟩
+
+private theorem nv_expr_realizes_mem_dom {H : LkHeapMap} {P : LkPersistMap}
+    {e : LkExpr} {r : BitVec 64}
+    (hr : e.Realizes H P r) (hH : H = LkHeapMap.empty) :
+    ∃ po, P r = some po := by
+  have hctor : ∀ {tag objs scalars},
+      LkTwoZoneCtor H P r tag objs scalars → ∃ po, P r = some po := by
+    intro _ _ _ ⟨_, _, hor⟩
+    rcases hor with ⟨_, hHe, _⟩ | ⟨po, hP, _⟩
+    · rw [hH] at hHe; cases hHe
+    · exact ⟨po, hP⟩
+  cases e with
+  | bvar _ => obtain ⟨_, hc, _⟩ := hr; exact hctor hc
+  | fvar _ => obtain ⟨_, hc, _⟩ := hr; exact hctor hc
+  | mvar _ => obtain ⟨_, hc, _⟩ := hr; exact hctor hc
+  | sort _ => obtain ⟨_, hc, _⟩ := hr; exact hctor hc
+  | const _ _ => obtain ⟨_, _, hc, _⟩ := hr; exact hctor hc
+  | app _ _ => obtain ⟨_, _, hc, _⟩ := hr; exact hctor hc
+  | lam _ _ _ _ => obtain ⟨_, _, _, hc, _⟩ := hr; exact hctor hc
+  | forallE _ _ _ _ => obtain ⟨_, _, _, hc, _⟩ := hr; exact hctor hc
+  | letE _ _ _ _ _ => obtain ⟨_, _, _, _, hc, _⟩ := hr; exact hctor hc
+  | lit _ => obtain ⟨_, hc, _⟩ := hr; exact hctor hc
+  | mdata _ _ => obtain ⟨_, _, hc, _⟩ := hr; exact hctor hc
+  | proj _ _ _ => obtain ⟨_, _, _, hc, _⟩ := hr; exact hctor hc
+
+private theorem nv_at3 (a v0 v1 v2 : BitVec 64) (_hfit : a.toNat + 24 < 2 ^ 64) :
+    (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2)
+      ((Int.toBytes 8 v0.toInt ++ Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt).At a) := by
+  have h1 := Mem.At_append_sep (Int.toBytes 8 v0.toInt)
+    (Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt) a (by simp [Int.toBytes_length])
+  have h2 := Mem.At_append_sep (Int.toBytes 8 v1.toInt) (Int.toBytes 8 v2.toInt) (a + 8#64)
+    (by simp [Int.toBytes_length])
+  have h16 : a + 8#64 + 8#64 = a + 16#64 := by rw [BitVec.add_assoc]; rfl
+  have h0 : Eq ((Int.toBytes 8 v0.toInt ++
+      (Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt)).At a)
+      ((Int.toBytes 8 v0.toInt ++ Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt).At a) := by
+    rw [List.append_assoc]
+  rw [h1, Int.toBytes_length, h2, Int.toBytes_length, h16] at h0
+  exact sep_cast h0 (by ac_rfl)
+
+private theorem nv_at4 (a v0 v1 v2 v3 : BitVec 64) (hfit : a.toNat + 32 < 2 ^ 64) :
+    (cell64 a v0 ⋆ cell64 (a + 8#64) v1 ⋆ cell64 (a + 16#64) v2 ⋆ cell64 (a + 24#64) v3)
+      ((Int.toBytes 8 v0.toInt ++ Int.toBytes 8 v1.toInt ++
+        Int.toBytes 8 v2.toInt ++ Int.toBytes 8 v3.toInt).At a) := by
+  have h1 := Mem.At_append_sep (Int.toBytes 8 v0.toInt)
+    (Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt ++ Int.toBytes 8 v3.toInt) a
+    (by simp [Int.toBytes_length])
+  have h2 := nv_at3 (a + 8#64) v1 v2 v3 (by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
+  have h0 : Eq ((Int.toBytes 8 v0.toInt ++
+      (Int.toBytes 8 v1.toInt ++ Int.toBytes 8 v2.toInt ++ Int.toBytes 8 v3.toInt)).At a)
+      ((Int.toBytes 8 v0.toInt ++ Int.toBytes 8 v1.toInt ++
+        Int.toBytes 8 v2.toInt ++ Int.toBytes 8 v3.toInt).At a) := by
+    simp only [List.append_assoc]
+  rw [h1, Int.toBytes_length] at h0
+  obtain ⟨m1, m2, hu, hd, hm1, hm2⟩ := sep_iff.mp h0
+  subst hm1; subst hm2
+  have h16 : a + 8#64 + 8#64 = a + 16#64 := by rw [BitVec.add_assoc]; rfl
+  have h24 : a + 8#64 + 16#64 = a + 24#64 := by rw [BitVec.add_assoc]; rfl
+  rw [h16, h24] at h2
+  exact sep_cast (sep_iff.mpr ⟨_, _, hu, hd, rfl, h2⟩) (by ac_rfl)
+
+private theorem nv_rt_heapZone_exists :
+    ∃ mRt : Mem 64,
+      LkHeapZoneInv 0x10000#64 LkHeapMap.empty [] LkHeapMap.empty mRt ∧
+      ∀ k ∈ mRt, 0x10000 ≤ k.toNat ∧ k.toNat < 0x10640 := by
+  let pRt : BitVec 64 := 0x10000#64
+  obtain ⟨mHdr, hmHdr, hrHdr⟩ := nv_array64_zero_exists 2 pRt (by decide)
+  obtain ⟨mH, hmH, hrH⟩ := nv_array64_zero_exists 64 (pRt + 16#64) (by decide)
+  obtain ⟨mB, hmB, hrB⟩ := nv_array64_zero_exists 64 (pRt + 528#64) (by decide)
+  obtain ⟨mE, hmE, hrE⟩ := nv_array64_zero_exists 64 (pRt + 1040#64) (by decide)
+  obtain ⟨mMeta, hmMeta, hrMeta⟩ := nv_array64_zero_exists 6 (pRt + 1552#64) (by decide)
+  have hrHdr' : ∀ k ∈ mHdr, 0x10000 ≤ k.toNat ∧ k.toNat < 0x10010 :=
+    nv_range_cast hrHdr (by simp only [pRt, BitVec.toNat_ofNat])
+      (by simp only [pRt, BitVec.toNat_ofNat])
+  have hrH' : ∀ k ∈ mH, 0x10010 ≤ k.toNat ∧ k.toNat < 0x10210 :=
+    nv_range_cast hrH (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+  have hrB' : ∀ k ∈ mB, 0x10210 ≤ k.toNat ∧ k.toNat < 0x10410 :=
+    nv_range_cast hrB (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+  have hrE' : ∀ k ∈ mE, 0x10410 ≤ k.toNat ∧ k.toNat < 0x10610 :=
+    nv_range_cast hrE (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+  have hrMeta' : ∀ k ∈ mMeta, 0x10610 ≤ k.toNat ∧ k.toNat < 0x10640 :=
+    nv_range_cast hrMeta (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp only [pRt, BitVec.toNat_add, BitVec.toNat_ofNat])
+  let m01 := mHdr.union mH
+  let m02 := m01.union mB
+  let m03 := m02.union mE
+  let mRt := m03.union mMeta
+  have r01 := nv_union_range hrHdr' hrH' (by decide) (by decide)
+  have r02 := nv_union_range r01 hrB' (by decide) (by decide)
+  have r03 := nv_union_range r02 hrE' (by decide) (by decide)
+  have rRt := nv_union_range r03 hrMeta' (by decide) (by decide)
+  let emptySt : MultiHeapState :=
+    { active := 0, heaps := List.replicate mheapMaxRegions 0#64
+      bases := List.replicate mheapMaxRegions 0#64
+      ends := List.replicate mheapMaxRegions 0#64, regs := [] }
+  let rm0 : LkRtMeta :=
+    { delStack := 0#64, delLen := 0, delCap := 0, liveObjs := 0,
+      liveMpzLimbs := 0, oomDrops := 0 }
+  have hmHdr2 : (cell64 pRt 0#64 ⋆ cell64 (pRt + 8#64) 0#64) mHdr := by
+    dsimp only [List.replicate, array64] at hmHdr; rw [sep_emp] at hmHdr; exact hmHdr
+  have hmh : MultiHeapInv pRt [] AllocMap.empty m03 := by
+    refine ⟨emptySt, ⟨by decide, by simp [emptySt], by simp [emptySt], by simp [emptySt],
+      fun _ => rfl, fun h => absurd h (by decide), fun _ _ hi => by simp [emptySt] at hi,
+      fun _ hi => by simp [emptySt] at hi⟩, rfl, rfl, ?_⟩
+    dsimp only [mheapMem, emptySt, regionsMem]; rw [sep_emp]
+    have ha := sep_iff.mpr ⟨mHdr, mH, rfl, nv_disj_of_range hrHdr' hrH' (by decide), hmHdr2, hmH⟩
+    have hb := sep_iff.mpr ⟨m01, mB, rfl, nv_disj_of_range r01 hrB' (by decide), ha, hmB⟩
+    have hc := sep_iff.mpr ⟨m02, mE, rfl, nv_disj_of_range r02 hrE' (by decide), hb, hmE⟩
+    exact sep_cast hc (by ac_rfl)
+  have hrm : lkRtMetaMem pRt rm0 mMeta := by
+    dsimp only [List.replicate, array64] at hmMeta; rw [sep_emp] at hmMeta
+    dsimp only [lkRtMetaMem, rm0]
+    rw [show pRt + 1552#64 + 8 = pRt + 1560#64 by decide,
+        show pRt + 1560#64 + 8 = pRt + 1568#64 by decide,
+        show pRt + 1568#64 + 8 = pRt + 1576#64 by decide,
+        show pRt + 1576#64 + 8 = pRt + 1584#64 by decide,
+        show pRt + 1584#64 + 8 = pRt + 1592#64 by decide] at hmMeta
+    exact sep_cast hmMeta (by ac_rfl)
+  refine ⟨mRt, ⟨[], AllocMap.empty, rm0, [], [], 0, List.nodup_nil, List.nodup_nil,
+    fun _ => Or.inl rfl, (fun _ => by simp [LkHeapMap.empty]),
+    (fun _ => by simp [LkHeapMap.empty]),
+    rfl, Nat.zero_le _, rfl, fun _ => ⟨rfl, rfl, rfl⟩, fun h => absurd h (by decide),
+    (fun _ _ hc => by rcases hc with h | h <;> cases h),
+    (fun _ => by simp [AllocMap.empty, LkHeapMap.empty, rm0]), ?_⟩, rRt⟩
+  simp only [rm0, ↓reduceIte, lkHeapObjsMem, sep_emp]
+  exact sep_iff.mpr ⟨m03, mMeta, rfl, nv_disj_of_range r03 hrMeta' (by decide), hmh, hrm⟩
+
+private theorem nv_hooks_at (pHooks pCb : BitVec 64) (hfit : pHooks.toNat + 48 < 2 ^ 64) :
+    lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64
+      ((Int.toBytes 8 pCb.toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+        Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+        Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+        Int.toBytes 8 (0#64 : BitVec 64).toInt).At pHooks) := by
+  let mHooks : Mem 64 :=
+    (Int.toBytes 8 pCb.toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At pHooks
+  have hs1 := Mem.At_append_sep (Int.toBytes 8 pCb.toInt)
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     (Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+      (Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+       (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+        Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+        Int.toBytes 8 (0#64 : BitVec 64).toInt)))) pHooks
+    (by simp [Int.toBytes_length])
+  have hs2 := Mem.At_append_sep (Int.toBytes 8 (0#64 : BitVec 64).toInt)
+    (Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+     (Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+      (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+       Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+       Int.toBytes 8 (0#64 : BitVec 64).toInt))) (pHooks + 8#64) (by simp [Int.toBytes_length])
+  have hs3 := Mem.At_append_sep (Int.toBytes 4 (0#32 : BitVec 32).toInt)
+    (Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+     (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+      Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+      Int.toBytes 8 (0#64 : BitVec 64).toInt))
+    (pHooks + 16#64) (by simp [Int.toBytes_length])
+  have hs4 := Mem.At_append_sep (Int.toBytes 4 (1#32 : BitVec 32).toInt)
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt) (pHooks + 20#64) (by simp [Int.toBytes_length])
+  have hs5 := nv_at3 (pHooks + 24#64) 0#64 0#64 0#64 (by
+    rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; omega)
+  have h0 : Eq ((Int.toBytes 8 pCb.toInt ++
+      (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+       (Int.toBytes 4 (0#32 : BitVec 32).toInt ++
+        (Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+         (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+          Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+          Int.toBytes 8 (0#64 : BitVec 64).toInt))))).At pHooks) mHooks := by
+    simp [mHooks, List.append_assoc]
+  have h8eq : BitVec.ofNat 64 8 = 8#64 := rfl
+  have h4eq : BitVec.ofNat 64 4 = 4#64 := rfl
+  rw [hs1, Int.toBytes_length, h8eq, hs2, Int.toBytes_length, h8eq,
+    show pHooks + 8#64 + 8#64 = pHooks + 16#64 by rw [BitVec.add_assoc]; rfl,
+    hs3, Int.toBytes_length, h4eq,
+    show pHooks + 16#64 + 4#64 = pHooks + 20#64 by rw [BitVec.add_assoc]; rfl,
+    hs4, Int.toBytes_length, h4eq,
+    show pHooks + 20#64 + 4#64 = pHooks + 24#64 by rw [BitVec.add_assoc]; rfl] at h0
+  have h5' : (cell64 (pHooks + 24#64) 0#64 ⋆ cell64 (pHooks + 32#64) 0#64 ⋆
+      cell64 (pHooks + 40#64) 0#64)
+      ((Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+        Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pHooks + 24#64)) := by
+    simpa [show pHooks + 24#64 + 8#64 = pHooks + 32#64 by rw [BitVec.add_assoc]; rfl,
+      show pHooks + 24#64 + 16#64 = pHooks + 40#64 by rw [BitVec.add_assoc]; rfl] using hs5
+  obtain ⟨m1, m2, hu1, hd1, h1, h2⟩ := sep_iff.mp h0
+  obtain ⟨m21, m22, hu2, hd2, h21, h22⟩ := sep_iff.mp h2
+  obtain ⟨m31, m32, hu3, hd3, h31, h32⟩ := sep_iff.mp h22
+  obtain ⟨m41, m42, hu4, hd4, h41, h42⟩ := sep_iff.mp h32
+  have h4 : (cell64 pHooks pCb ⋆ (cell64 (pHooks + 8#64) 0#64 ⋆
+      (cell (t := i32) (pHooks + 16#64) 0#32 ⋆ (cell (t := i32) (pHooks + 20#64) 1#32 ⋆
+        (cell64 (pHooks + 24#64) 0#64 ⋆ cell64 (pHooks + 32#64) 0#64 ⋆
+          cell64 (pHooks + 40#64) 0#64))))) mHooks :=
+    sep_iff.mpr ⟨m1, m2, hu1, hd1, h1,
+      sep_iff.mpr ⟨m21, m22, hu2, hd2, h21,
+        sep_iff.mpr ⟨m31, m32, hu3, hd3, h31,
+          sep_iff.mpr ⟨m41, m42, hu4, hd4, h41, h42 ▸ h5'⟩⟩⟩⟩
+  unfold lkAccelHooksMem; exact sep_cast h4 (by ac_rfl)
+
+private abbrev nvESort : LkExpr := .sort .zero
+private abbrev nvEApp  : LkExpr := .app nvESort nvESort
+private abbrev nvHdrSort : LeanObjHdr := { rc := 0#32, csSz := 24#16, other := 1#8, tag := 3#8 }
+private abbrev nvHdrApp  : LeanObjHdr := { rc := 0#32, csSz := 32#16, other := 2#8, tag := 5#8 }
+private abbrev nvPoSort : LkPersistObj :=
+  { hdr := nvHdrSort
+    payBytes := scalarToBytes i64 1#64 ++ scalarToBytes i64 nvESort.data }
+private abbrev nvPoApp : LkPersistObj :=
+  { hdr := nvHdrApp
+    payBytes := scalarToBytes i64 0x4100#64 ++ scalarToBytes i64 0x4100#64 ++
+      scalarToBytes i64 nvEApp.data }
+private abbrev nvPersistMap : LkPersistMap := fun p =>
+  if p = 0x4100#64 then some nvPoSort else if p = 0x4140#64 then some nvPoApp else none
+private def nvCbMem : BitVec 64 → BitVec 64 → LkHeapMap → Mem 64 → Prop :=
+  fun _ _ H mC => H = LkHeapMap.empty ∧ emp mC
+private abbrev nvRh : Mem 64 → Prop :=
+  lkWhnfCacheMem (0x4040#64 + 8#64) 0x40A0#64 1#64 0#64 ⋆
+  cell (t := i32) (0x4040#64 + 68#64) 1#32 ⋆
+  lkWhnfEntriesMem 0x40A0#64 [⟨0#64, 0#64, 0#64⟩] ⋆
+  (LeanObjHdr.bytesRep.atPtr 0x4100#64 nvHdrSort ⋆ cell64 (0x4100#64 + 8#64) 1#64 ⋆
+    cell64 (0x4100#64 + 16#64) nvESort.data) ⋆
+  (LeanObjHdr.bytesRep.atPtr 0x4140#64 nvHdrApp ⋆ cell64 (0x4140#64 + 8#64) 0x4100#64 ⋆
+    cell64 (0x4140#64 + 16#64) 0x4100#64 ⋆ cell64 (0x4140#64 + 24#64) nvEApp.data)
+
+private theorem nv_tc_nonvac_mem_exists :
+    ∃ (mTZ m : Mem 64),
+      LkTwoZoneInv 0x10000#64 LkHeapMap.empty nvPersistMap mTZ ∧
+      (lkAccelHooksMem 0x4000#64 0x8000#64 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
+        nvCbMem 0x10000#64 0x4040#64 LkHeapMap.empty ⋆ nvRh) m := by
+  let pRt    : BitVec 64 := 0x10000#64
+  let pHooks : BitVec 64 := 0x4000#64
+  let pCtx   : BitVec 64 := 0x4040#64
+  let pSlot  : BitVec 64 := 0x40A0#64
+  let pSort  : BitVec 64 := 0x4100#64
+  let pApp   : BitVec 64 := 0x4140#64
+  let pCb    : BitVec 64 := 0x8000#64
+  obtain ⟨mRt, hmRt, rRt⟩ := nv_rt_heapZone_exists
+  let mSort : Mem 64 :=
+    (Int.toBytes 8 nvHdrSort.toWord.toInt ++
+     scalarToBytes i64 1#64 ++ scalarToBytes i64 nvESort.data).At pSort
+  let mApp  : Mem 64 :=
+    (Int.toBytes 8 nvHdrApp.toWord.toInt ++
+     scalarToBytes i64 pSort ++ scalarToBytes i64 pSort ++ scalarToBytes i64 nvEApp.data).At pApp
+  let mHooks : Mem 64 :=
+    (Int.toBytes 8 pCb.toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (1#32 : BitVec 32).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At pHooks
+  let mCtx  : Mem 64 :=
+    (Int.toBytes 8 pSlot.toInt ++ Int.toBytes 8 (1#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pCtx + 8#64)
+  let mUc   : Mem 64 := (Int.toBytes 4 (1#32 : BitVec 32).toInt).At (pCtx + 68#64)
+  let mSlot : Mem 64 :=
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At pSlot
+  have hmSortCell : (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
+      cell64 (pSort + 16#64) nvESort.data) mSort :=
+    nv_at3 pSort nvHdrSort.toWord 1#64 nvESort.data (by decide)
+  have hmAppCell : (LeanObjHdr.bytesRep.atPtr pApp nvHdrApp ⋆ cell64 (pApp + 8#64) pSort ⋆
+      cell64 (pApp + 16#64) pSort ⋆ cell64 (pApp + 24#64) nvEApp.data) mApp :=
+    nv_at4 pApp nvHdrApp.toWord pSort pSort nvEApp.data (by decide)
+  have hmSortPo : nvPoSort.atPtr pSort mSort := by
+    dsimp only [LkPersistObj.atPtr, nvPoSort]; rw [sep_emp]
+    have hsep := Mem.At_append_sep (Int.toBytes 8 nvHdrSort.toWord.toInt)
+      (scalarToBytes i64 1#64 ++ scalarToBytes i64 nvESort.data) pSort
+      (by simp [Int.toBytes_length, scalarToBytes]; decide)
+    have h0 : Eq ((Int.toBytes 8 nvHdrSort.toWord.toInt ++
+        (scalarToBytes i64 1#64 ++ scalarToBytes i64 nvESort.data)).At pSort) mSort := by
+      simp [mSort, List.append_assoc]
+    rw [hsep, Int.toBytes_length] at h0; exact h0
+  have hmAppPo : nvPoApp.atPtr pApp mApp := by
+    dsimp only [LkPersistObj.atPtr, nvPoApp]; rw [sep_emp]
+    have hsep := Mem.At_append_sep (Int.toBytes 8 nvHdrApp.toWord.toInt)
+      (scalarToBytes i64 pSort ++ scalarToBytes i64 pSort ++ scalarToBytes i64 nvEApp.data) pApp
+      (by simp [Int.toBytes_length, scalarToBytes]; decide)
+    have h0 : Eq ((Int.toBytes 8 nvHdrApp.toWord.toInt ++
+        (scalarToBytes i64 pSort ++ scalarToBytes i64 pSort ++
+         scalarToBytes i64 nvEApp.data)).At pApp) mApp := by
+      simp [mApp, List.append_assoc]
+    rw [hsep, Int.toBytes_length] at h0; exact h0
+  have rSort : ∀ k ∈ mSort, 0x4100 ≤ k.toNat ∧ k.toNat < 0x4118 :=
+    nv_at_range_eq pSort _ 0x4100 0x4118
+      (by simp only [pSort, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length, scalarToBytes]; decide) (by decide) (by decide)
+  have rApp : ∀ k ∈ mApp, 0x4140 ≤ k.toNat ∧ k.toNat < 0x4160 :=
+    nv_at_range_eq pApp _ 0x4140 0x4160
+      (by simp only [pApp, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length, scalarToBytes]; decide) (by decide) (by decide)
+  have hmPers : LkPersistMem nvPersistMap (mSort.union mApp) := by
+    refine ⟨[pSort, pApp], by decide, fun p => ?_, fun p po hp => ?_, ?_⟩
+    · dsimp only [nvPersistMap, pSort, pApp]
+      by_cases h1 : p = 0x4100#64
+      · subst h1; simp
+      · by_cases h2 : p = 0x4140#64
+        · subst h2; simp [h1]
+        · simp [h1, h2]
+    · dsimp only [nvPersistMap] at hp
+      by_cases h1 : p = 0x4100#64
+      · subst h1; simp at hp; subst hp; exact ⟨by decide, by decide, rfl⟩
+      · by_cases h2 : p = 0x4140#64
+        · subst h2; simp [h1] at hp; subst hp; exact ⟨by decide, by decide, rfl⟩
+        · simp [h1, h2] at hp
+    · dsimp only [lkPersistObjsMem, nvPersistMap, pSort, pApp]; rw [sep_emp]
+      simp only [↓reduceIte, show (0x4140#64 : BitVec 64) ≠ 0x4100#64 by decide]
+      exact sep_iff.mpr ⟨mSort, mApp, rfl, nv_disj_of_range rSort rApp (by decide),
+        hmSortPo, hmAppPo⟩
+  have htz0 : LkTwoZoneInv pRt LkHeapMap.empty nvPersistMap (mRt.union (mSort.union mApp)) := by
+    refine ⟨fun _ => Or.inl rfl, sep_iff.mpr ⟨mRt, mSort.union mApp, rfl, ?_,
+      hmRt, hmPers⟩⟩
+    exact disjoint_symm (nv_disj_of_range
+      (nv_union_range rSort rApp (by decide) (by decide)) rRt (by decide))
+  have hmHooks : lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 mHooks :=
+    nv_hooks_at pHooks pCb (by decide)
+  have hmCtx : lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 mCtx :=
+    nv_at3 (pCtx + 8#64) pSlot 1#64 0#64 (by decide)
+  have hmSlot : lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] mSlot := by
+    dsimp only [lkWhnfEntriesMem, LkWhnfEntryVal.atPtr]; rw [sep_emp]
+    exact nv_at3 pSlot 0#64 0#64 0#64 (by decide)
+  have rHooks : ∀ k ∈ mHooks, 0x4000 ≤ k.toNat ∧ k.toNat < 0x4030 :=
+    nv_at_range_eq pHooks _ 0x4000 0x4030
+      (by simp only [pHooks, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rCtx : ∀ k ∈ mCtx, 0x4048 ≤ k.toNat ∧ k.toNat < 0x4060 :=
+    nv_at_range_eq (pCtx + 8#64) _ 0x4048 0x4060
+      (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rUc : ∀ k ∈ mUc, 0x4084 ≤ k.toNat ∧ k.toNat < 0x4088 :=
+    nv_at_range_eq (pCtx + 68#64) _ 0x4084 0x4088
+      (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rSlot : ∀ k ∈ mSlot, 0x40A0 ≤ k.toNat ∧ k.toNat < 0x40B8 :=
+    nv_at_range_eq pSlot _ 0x40A0 0x40B8
+      (by simp only [pSlot, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
+  let m01 := mHooks.union mCtx
+  let m02 := m01.union mUc
+  let m03 := m02.union mSlot
+  let m04 := m03.union mSort
+  let m0 := m04.union mApp
+  have r01 := nv_union_range rHooks rCtx (by decide) (by decide)
+  have r02 := nv_union_range r01 rUc (by decide) (by decide)
+  have r03 := nv_union_range r02 rSlot (by decide) (by decide)
+  have r04 := nv_union_range r03 rSort (by decide) (by decide)
+  have hmFull0 : (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
+      nvCbMem pRt pCtx LkHeapMap.empty ⋆ nvRh) m0 := by
+    have h1 : (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆ nvRh) m0 := by
+      have ha := sep_iff.mpr ⟨mHooks, mCtx, rfl, nv_disj_of_range rHooks rCtx (by decide),
+        hmHooks, hmCtx⟩
+      have hb : ((lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
+          lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64) ⋆
+          cell (t := i32) (pCtx + 68#64) 1#32) m02 :=
+        sep_iff.mpr ⟨m01, mUc, rfl, nv_disj_of_range r01 rUc (by decide), ha, rfl⟩
+      have hc := sep_iff.mpr ⟨m02, mSlot, rfl, nv_disj_of_range r02 rSlot (by decide), hb, hmSlot⟩
+      have hd := sep_iff.mpr ⟨m03, mSort, rfl, nv_disj_of_range r03 rSort (by decide),
+        hc, hmSortCell⟩
+      have he := sep_iff.mpr ⟨m04, mApp, rfl, nv_disj_of_range r04 rApp (by decide), hd, hmAppCell⟩
+      dsimp only [nvRh, pRt, pHooks, pCtx, pSlot, pSort, pApp, pCb] at he ⊢
+      exact sep_cast he (by ac_rfl)
+    have hcbEq : nvCbMem pRt pCtx LkHeapMap.empty = emp :=
+      funext fun _ => propext ⟨fun h => h.2, fun h => ⟨rfl, h⟩⟩
+    rw [hcbEq, sep_emp]
+    exact h1
+  exact ⟨mRt.union (mSort.union mApp), m0, htz0, hmFull0⟩
+
+/-- **Concrete `Mem 64` Non-Vacuity Instantiation of `lk_cpp0_whnf_core_accel_sound` (`<= std3`):**
+Proves mathematically that ALL hypotheses of `lk_cpp0_whnf_core_accel_sound` (including non-null
+active `ctx` with `useCache = 1#32`, non-null active `hooks` with `cb ≠ 0#64`, contradictory
+`lctx = [(x, False)]`, real `LkTwoZoneInv`, real `WhnfCacheInv`, real `LkWpAccelCallbackSound`,
+AND real non-vacuous `hputSafe` executing `lkCpp0WhnfCachePutGroundSpec`!) are simultaneously
+satisfiable on a concrete `Mem 64`! -/
+theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
+    let env : LkEnv := { constants := [] }
+    let e : LkExpr := .app (.sort .zero) (.sort .zero)
+    let pRt    : BitVec 64 := 0x10000#64
+    let pHooks : BitVec 64 := 0x4000#64
+    let pCtx   : BitVec 64 := 0x4040#64
+    let pApp   : BitVec 64 := 0x4140#64
+    let pCb    : BitVec 64 := 0x8000#64
+    ∃ (P : LkPersistMap) (Ψ : CodeSpecEnv) (m : Mem 64),
+      Func.wpRoInd RoState.empty (lkTcFullEnv Ψ) Ψ lk_cpp0_whnf_core_accel.body
+        (pRt, pCtx, pHooks, pApp, 0#64, 0#64, ()) m
+        (fun (r, ()) m' =>
+          (r = 0#64 ∨
+           ∃ (H_out : LkHeapMap) (e' : LkExpr),
+             e'.Realizes H_out P r ∧ LkWhnfRel env e e' ∧ LkDefEqRel env e e') ∧
+          (∃ (h' mi' rj' : BitVec 64) (Fh : Mem 64 → Prop),
+            (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 h' mi' rj' ⋆ Fh) m') ∧
+          (∃ (H_c : LkHeapMap) (slots' : List LkWhnfEntryVal),
+            WhnfCacheInv env LkHeapMap.empty H_c P slots'))
+        (fun _ _ _ _ => False) := by
+  let env : LkEnv := { constants := [] }
+  let lctx : LkLocalCtx := [(lkStrName1 "x", .const (lkStrName1 "False") [])]
+  let pRt    : BitVec 64 := 0x10000#64
+  let pHooks : BitVec 64 := 0x4000#64
+  let pCtx   : BitVec 64 := 0x4040#64
+  let pSlot  : BitVec 64 := 0x40A0#64
+  let pSort  : BitVec 64 := 0x4100#64
+  let pApp   : BitVec 64 := 0x4140#64
+  let pCb    : BitVec 64 := 0x8000#64
+  let Ψ : CodeSpecEnv := fun fn as bs xs m Q _ =>
+    ∃ h : fn = pCb ∧ as = [i64, i64, i64, i64] ∧ bs = [i64],
+      let ePtr' := (h.2.1 ▸ xs).2.2.1
+      ((ePtr' = pApp ∧ lkExprObjDataAt pApp nvHdrApp nvEApp.data m) ∧
+        (h.2.2 ▸ Q) (pApp, ()) m) ∨
+      (¬ (ePtr' = pApp ∧ lkExprObjDataAt pApp nvHdrApp nvEApp.data m) ∧
+        (h.2.2 ▸ Q) (0#64, ()) m)
+  obtain ⟨mTZ, m, htz, hmFull⟩ := nv_tc_nonvac_mem_exists
+  have hgdSort : lkDataIsGround nvESort.data = true := by decide
+  have hgdE : lkDataIsGround nvEApp.data = true := by decide
+  have hrealSort : nvESort.Realizes LkHeapMap.empty nvPersistMap pSort :=
+    ⟨1#64, ⟨by decide, by decide, Or.inr ⟨nvPoSort, by simp [nvPersistMap, pSort], rfl, rfl, [],
+        by dsimp only [nvPoSort, List.flatMap, List.append_nil]; rfl⟩⟩,
+      rfl, by unfold LkLevel.DepthBounded LkLevel.structDepth; decide⟩
+  have hreal : nvEApp.Realizes LkHeapMap.empty nvPersistMap pApp :=
+    ⟨pSort, pSort,
+      ⟨by decide, by decide,
+        Or.inr ⟨nvPoApp, by simp [nvPersistMap, pApp], rfl, rfl, [],
+          by dsimp only [nvPoApp, List.flatMap, List.append_nil]
+             simp only [List.append_assoc, List.append_nil]; rfl⟩⟩,
+      hrealSort, hrealSort⟩
+  have hinv0 : WhnfCacheInv env LkHeapMap.empty LkHeapMap.empty nvPersistMap
+      [⟨0#64, 0#64, 0#64⟩] := by
+    intro ent hmem hst; simp at hmem; subst hmem; simp at hst
+  have hcbSound : pCb ≠ 0#64 → LkWpAccelCallbackSound env nvPersistMap Ψ pCb 0#64 nvCbMem := by
+    intro _ rt' ctx' hooks' ePtr' H0 e0 wpM' h0 m0 r0 F mS Q heg hre hmS hQ
+    refine ⟨⟨rfl, rfl, rfl⟩, ?_⟩
+    dsimp only
+    by_cases hcond : ePtr' = pApp ∧ lkExprObjDataAt pApp nvHdrApp nvEApp.data mS
+    · refine Or.inl ⟨hcond, ?_⟩
+      rcases hcond with ⟨rfl, hobj⟩
+      exact hQ pApp mS (Or.inr ⟨by decide, by decide, H0, e0, nvHdrApp, nvEApp.data,
+        fun _ _ h => ⟨_, h, rfl, rfl, rfl⟩, hmS, heg, hre, hobj, hgdE, .refl e0, .refl e0⟩)
+    · exact Or.inr ⟨hcond, hQ 0#64 mS (Or.inl ⟨rfl, hmS⟩)⟩
+  have hHasLookup : (lkTcFullEnv Ψ).Has "lk_whnf_cache_lookup" lkWhnfCacheLookupSpec :=
+    full_has_helper Ψ (by
+      dsimp only [lkTcHelpersSpecs, lkTcWhnfBridgeSpecs]
+      refine List.mem_append_left _ (List.mem_append_right _ ?_)
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHasInc : (lkTcFullEnv Ψ).Has "lk_inc" lkIncSpec :=
+    full_has_helper Ψ (by
+      dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
+      refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+        (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHasTry : (lkTcFullEnv Ψ).Has "lk_cpp0_try_reduce_accel" (lkCpp0TryReduceAccelSpec Ψ) :=
+    full_has_entry Ψ (by
+      dsimp only [lkTcEntrySpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hHasPut : (lkTcFullEnv Ψ).Has "lk_cpp0_whnf_cache_put_ground"
+      lkCpp0WhnfCachePutGroundSpec :=
+    full_has_helper Ψ (by
+      dsimp only [lkTcHelpersSpecs, lkTcHelpersOwnSpecs]
+      refine List.mem_append_right _ ?_
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hbvE : nvEApp.BVarRangeBounded :=
+    ⟨by unfold LkExpr.BVarRangeBounded LkLevel.DepthBounded LkLevel.structDepth; decide,
+     by unfold LkExpr.BVarRangeBounded LkLevel.DepthBounded LkLevel.structDepth; decide⟩
+  have hObjApp : lkExprObjDataAt pApp nvHdrApp nvEApp.data m :=
+    nv_objDataAt_of_sep (pApp + 24#64) (by decide)
+      (by dsimp only [nvRh, pApp] at hmFull ⊢; framecalc using hmFull)
+  have hObjSort : lkExprObjDataAt pSort nvHdrSort nvESort.data m :=
+    nv_objDataAt_of_sep (pSort + 16#64) (by decide)
+      (by dsimp only [nvRh, pSort] at hmFull ⊢; framecalc using hmFull)
+  have hHash0 : (lkHashU64 pApp &&& (1#64 - 1#64)).toNat = 0 := by
+    rw [show (1#64 : BitVec 64) - 1#64 = 0#64 from rfl, BitVec.and_zero]; rfl
+  have hSound :=
+    lk_cpp0_whnf_core_accel_sound RoState.empty (lkTcFullEnv Ψ) Ψ
+      hHasLookup hHasInc hHasTry hHasPut lctx
+      (fbCb := 0#64) (fbCtx := 0#64)
+      (CbMem := nvCbMem) (FbMem := nvCbMem) (Rc := _) (Rwc := _) (Rh := nvRh) (Re := _)
+      (m := m) (m_in := mTZ)
+      htz hinv0 (by decide : pApp ≠ 0#64) (by decide : isTaggedScalar pApp = false)
+      hreal hbvE
+      hcbSound (fun h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
+      (Or.inr ⟨by dsimp only [nvRh, pCtx] at hmFull ⊢; framecalc using hmFull, fun _ =>
+        ⟨hObjApp, rfl, by decide,
+         by dsimp only [nvRh, pCtx, pSlot] at hmFull ⊢; framecalc using hmFull,
+         fun hit hne hlk => by
+           have h0 : lkWhnfProbeLookup [⟨0#64, 0#64, 0#64⟩] (1#64 - 1#64).toNat pApp
+               (lkHashU64 pApp &&& (1#64 - 1#64)).toNat
+                 ([⟨0#64, 0#64, 0#64⟩] : List LkWhnfEntryVal).length = 0#64 := by
+             rw [hHash0]; rfl
+           rw [h0] at hlk; exact absurd hlk hne⟩⟩)
+      (Or.inr ⟨hmFull, fun _ _ _ =>
+        ⟨by dsimp only [nvRh, pApp] at hmFull ⊢; framecalc using hmFull,
+         fun _ => hObjApp,
+         fun _ _ => ⟨nvESort, nvESort, pSort, nvHdrSort,
+           lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
+             nvCbMem pRt pCtx LkHeapMap.empty ⋆ lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
+             cell (t := i32) (pCtx + 68#64) 1#32 ⋆ lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆
+             (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
+               cell64 (pSort + 16#64) nvESort.data) ⋆
+             LeanObjHdr.bytesRep.atPtr pApp nvHdrApp ⋆ cell64 (pApp + 8#64) pSort ⋆
+             cell64 (pApp + 24#64) nvEApp.data,
+           rfl, by decide, by decide,
+           by dsimp only [nvRh, pRt, pHooks, pCtx, pSlot, pSort, pApp, pCb] at hmFull ⊢
+              framecalc using hmFull, hObjSort⟩⟩⟩)
+      (fun r H_out e' mB _ hrNe hrNs _ _ hrealR hwhnf _ hmB => by
+        obtain ⟨mH1, m2, hu1, hd1, hH1, h2⟩ := sep_iff.mp (sep_cast hmB (by ac_rfl) :
+          (nvCbMem pRt pCtx H_out ⋆ (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 (0#64 + 1#64)
+            0#64 0#64 ⋆ nvRh)) mB)
+        rcases hH1 with ⟨hHout, _⟩
+        subst hHout
+        have hdom : ∃ po, nvPersistMap r = some po := nv_expr_realizes_mem_dom hrealR rfl
+        have hrCase : r = pSort ∨ r = pApp := by
+          obtain ⟨po, hpo⟩ := hdom
+          dsimp only [nvPersistMap] at hpo
+          dsimp only [pSort, pApp]
+          by_cases h1 : r = 0x4100#64
+          · exact Or.inl h1
+          · by_cases h2 : r = 0x4140#64
+            · exact Or.inr h2
+            · simp [h1, h2] at hpo
+        refine ⟨1#32, _, by dsimp only [nvRh, pCtx] at hmB ⊢; framecalc using hmB, fun _ => ?_⟩
+        have hputCore : ∀ (rHdr : LeanObjHdr) (rData : BitVec 64),
+            lkExprObjDataAt r rHdr rData mB → lkDataIsGround rData = true →
+            lkCpp0WhnfCachePutGroundSpec (pCtx + 8#64, pApp, r, ()) mB
+              (fun _ mC =>
+                (∃ Fh, (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 (0#64 + 1#64) 0#64 0#64 ⋆
+                  Fh) mC) ∧
+                (∃ H_c slots', WhnfCacheInv env LkHeapMap.empty H_c nvPersistMap slots'))
+              (fun _ _ _ _ => False) := fun rHdr rData hobjR hgdR => by
+          dsimp only [lkCpp0WhnfCachePutGroundSpec]
+          rw [ite_eq_right (by intro hc; rcases hc with h1 | h2 | h3 | h4 | h5
+                               · exact absurd h1 (by decide)
+                               · exact absurd h2 (by decide)
+                               · exact hrNe h3
+                               · exact absurd h4 (by decide)
+                               · rw [hrNs] at h5; cases h5)]
+          have hObjAppB : lkExprObjDataAt pApp nvHdrApp nvEApp.data mB :=
+            nv_objDataAt_of_sep (pApp + 24#64) (by decide)
+              (by dsimp only [nvRh, pApp] at hmB ⊢; framecalc using hmB)
+          refine ⟨nvHdrApp, rHdr, nvEApp.data, rData, hObjAppB, hobjR, ?_⟩
+          rw [ite_eq_right (by simp [hgdE, hgdR])]
+          refine ⟨pSlot, 1#64, 0#64,
+            lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 (0#64 + 1#64) 0#64 0#64 ⋆
+              nvCbMem pRt pCtx LkHeapMap.empty ⋆ cell (t := i32) (pCtx + 68#64) 1#32 ⋆
+              (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
+                cell64 (pSort + 16#64) nvESort.data) ⋆
+              (LeanObjHdr.bytesRep.atPtr pApp nvHdrApp ⋆ cell64 (pApp + 8#64) pSort ⋆
+                cell64 (pApp + 16#64) pSort ⋆ cell64 (pApp + 24#64) nvEApp.data), ?_⟩
+          rw [ite_eq_right (by decide)]
+          refine ⟨[⟨0#64, 0#64, 0#64⟩], rfl, by decide, by decide,
+            by dsimp only [nvRh, pRt, pHooks, pCtx, pSlot, pSort, pApp, pCb] at hmB ⊢
+               framecalc using hmB, ?_⟩
+          have hputEq : lkWhnfProbePut [⟨0#64, 0#64, 0#64⟩] (1#64 - 1#64).toNat pApp r
+              (lkHashU64 pApp &&& (1#64 - 1#64)).toNat
+                ([⟨0#64, 0#64, 0#64⟩] : List LkWhnfEntryVal).length =
+              ([⟨pApp, r, 1#64⟩], true) := by
+            rw [hHash0]; rfl
+          have hinvPut : WhnfCacheInv env LkHeapMap.empty LkHeapMap.empty nvPersistMap
+              [⟨pApp, r, 1#64⟩] := by
+            have h := lkWhnfProbePut_preserves_inv hinv0 (by decide : lkExprIsGround nvEApp = true)
+              hreal hrealR hwhnf (1#64 - 1#64).toNat (lkHashU64 pApp &&& (1#64 - 1#64)).toNat
+              ([⟨0#64, 0#64, 0#64⟩] : List LkWhnfEntryVal).length
+            rw [hputEq] at h; exact h
+          rw [hputEq]
+          simp only [Bool.true_eq_false, ↓reduceIte]
+          dsimp only [lkIncSpec]
+          rw [ite_eq_right (by decide)]
+          refine ⟨nvHdrApp, _, by dsimp only [nvRh, pApp] at hmB ⊢; framecalc using hmB,
+            fun mC1 hmC1 => ?_⟩
+          rw [show lkIncRcN nvHdrApp 1 = nvHdrApp by rfl] at hmC1
+          rw [ite_eq_right (by
+            intro hc; rcases hc with h0 | hs; exact hrNe h0; rw [hrNs] at hs; cases hs)]
+          rcases hrCase with rfl | rfl
+          · refine ⟨nvHdrSort, _, by dsimp only [pSort] at hmC1 ⊢; framecalc using hmC1,
+              fun mC2 hmC2 => ?_⟩
+            rw [show lkIncRcN nvHdrSort 1 = nvHdrSort by rfl] at hmC2
+            refine ⟨_, by dsimp only [pCtx, pSlot] at hmC2 ⊢; framecalc using hmC2,
+              fun mC3 hmC3 => ?_⟩
+            refine ⟨?_, LkHeapMap.empty, [⟨pApp, pSort, 1#64⟩], hinvPut⟩
+            dsimp only [pHooks, pCb] at hmC3 ⊢
+            exact ⟨_, by framecalc using hmC3⟩
+          · refine ⟨nvHdrApp, _, by dsimp only [pApp] at hmC1 ⊢; framecalc using hmC1,
+              fun mC2 hmC2 => ?_⟩
+            rw [show lkIncRcN nvHdrApp 1 = nvHdrApp by rfl] at hmC2
+            refine ⟨_, by dsimp only [pCtx, pSlot] at hmC2 ⊢; framecalc using hmC2,
+              fun mC3 hmC3 => ?_⟩
+            refine ⟨?_, LkHeapMap.empty, [⟨pApp, pApp, 1#64⟩], hinvPut⟩
+            dsimp only [pHooks, pCb] at hmC3 ⊢
+            exact ⟨_, by framecalc using hmC3⟩
+        rcases hrCase with rfl | rfl
+        · exact hputCore nvHdrSort nvESort.data
+            (nv_objDataAt_of_sep (pSort + 16#64) (by decide)
+              (by dsimp only [nvRh, pSort] at hmB ⊢; framecalc using hmB))
+            hgdSort
+        · exact hputCore nvHdrApp nvEApp.data
+            (nv_objDataAt_of_sep (pApp + 24#64) (by decide)
+              (by dsimp only [nvRh, pApp] at hmB ⊢; framecalc using hmB))
+            hgdE)
+  refine ⟨nvPersistMap, Ψ, m, wpRoInd_conseq (RoState.CodeExtends.refl RoState.empty)
+    (fun _ _ _ _ _ _ _ h => h) (fun _ _ _ _ _ _ _ h => h)
+    (fun _ _ ⟨h1, h2, h3⟩ => ⟨h1, h2 (by decide) rfl, h3⟩)
+    (fun _ _ _ _ h => h) _ m hSound⟩
+
 /-! ## 4. Closed End-to-End Certificate Bundle (`LkTypeCheckerAccelCert`) & `#assert_std3` -/
 
 /-- Closed certificate bundle aggregating all C++0 TypeChecker acceleration proofs, arbitrary-`lctx`
@@ -942,7 +1618,9 @@ private theorem lkTypeCheckerCert_std3_bundle : True := by
   let _ := @lk_cpp0_try_reduce_accel_sound
   let _ := @lk_cpp0_whnf_core_accel_sound
   let _ := @lkWp_callbackSound_of_jitWpBackend
+  let _ := @lkWp_callbackSound_of_topSpecKernel
   let _ := @lk_cpp0_whnf_core_accel_with_jitWpBackend
+  let _ := @lk_cpp0_whnf_core_accel_of_verifiedKernel
   let _ := @lkWp_soundInterp_whnfRel
   let _ := @lkWp_accel_result_det
   let _ := @lkWp_jitBackend_returns_whnfRel
@@ -951,7 +1629,12 @@ private theorem lkTypeCheckerCert_std3_bundle : True := by
   let _ := @mutation_axioms_only_refuted_concrete
   let _ := @mutation_closed_no_std3_refuted_concrete
   let _ := @mutation_no_env_pin_refuted
+  let _ := @envShadowedCallSafe_not_pinned
+  let _ := @thm_using_sorryAx_not_closedStd3
+  let _ := @opaque_const_not_closedStd3
+  let _ := @nonprim_quot_not_closedStd3
   let _ := @nv_lk_tc_accel_end_to_end
+  let _ := @nv_lk_cpp0_whnf_core_accel_sound_nonvacuous
   let _ := @lkTypeCheckerAccelCert
   trivial
 

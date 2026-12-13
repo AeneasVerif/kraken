@@ -15,6 +15,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ProofsTwoZone
 public import LeanQbe.T.Examples.LeanKernel.Env.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 public import LeanQbe.T.Examples.LeanKernel.Accel.Det
+public import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger
 public import LeanQbe.T.Examples.LeanKernel.Accel.JitWp.Cert
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 
@@ -293,7 +294,26 @@ theorem lkMkCallSafeWithinType_isGround (ns : LkAccelNames) (prog inBuf scrLen f
       (lkExprIsGround_lit _))
     (lkExprIsGround_lit _)
 
-/-! ## 2. Local Contexts `lctx`, `CallSafeWithin`, `LkExprClosedStd3`, & `LkEnvPinnedForLqb0` -/
+/-! ## 2. Local Contexts `lctx`, `LkHasType`, Transitive `LkExprClosedStd3`, & `LkEnvPinnedForLqb0`
+-/
+
+/-- The three standard Lean axioms (`<= std3`): `propext`, `Classical.choice`, `Quot.sound`. -/
+@[expose] def lkStd3Axioms : List LkName :=
+  [lkStrName1 "propext", lkStrName2 "Classical" "choice", lkStrName2 "Quot" "sound"]
+
+/-- Pure predicate characterizing the exact three Lean 4 standard axioms (`<= std3`). -/
+@[expose] def lkNameIsStd3Axiom (nm : LkName) : Prop :=
+  nm = lkStrName1 "propext" ∨
+  nm = lkStrName2 "Quot" "sound" ∨
+  nm = lkStrName2 "Classical" "choice"
+
+/-- Pure whitelist of the four Lean 4 quotient primitives (`Quot`, `Quot.mk`, `Quot.lift`,
+`Quot.ind`). -/
+@[expose] def lkNameIsQuotPrimitive (nm : LkName) : Prop :=
+  nm = lkStrName1 "Quot" ∨
+  nm = lkStrName2 "Quot" "mk" ∨
+  nm = lkStrName2 "Quot" "lift" ∨
+  nm = lkStrName2 "Quot" "ind"
 
 /-- Arbitrary kernel local context mapping free-variable IDs to their assumed types
 (explicitly including contradictory local contexts such as `[(x, False)]`). -/
@@ -303,7 +323,8 @@ abbrev LkLocalCtx : Type := List (LkName × LkExpr)
 and arbitrary local context `lctx`, capturing:
 - local hypotheses (`fvar`),
 - pure `False.elim` (0 axioms, `<= std3`, usable under contradictory `lctx = [(x, False)]`!),
-- `sorryAx` (closed, empty `lctx`, non-`std3` axiom!),
+- unverified non-`std3` axioms (restricted strictly to `¬ lkNameIsStd3Axiom axName`, NEVER
+  firing on `propext`, `Quot.sound`, or `Classical.choice`!),
 - `True.intro` (closed, empty `lctx`, `0` axioms!),
 - definitional-equality conversion (`Env.Spec.LkDefEqRel env`),
 - and pluggable sound ground derivations (`ext`). -/
@@ -317,6 +338,7 @@ inductive LkHasType (ext : LkEnv → LkExpr → LkExpr → Prop) (env : LkEnv) (
       LkHasType ext env lctx
         (.app (.app (.const (lkStrName2 "False" "elim") [.zero]) target) p) target
   | unverifiedAx {axName : LkName} {target : LkExpr} {av : LkAxiomVal} :
+      ¬ lkNameIsStd3Axiom axName →
       env.find? axName = some (.axInfo av) →
       LkHasType ext env lctx (.app (.const axName [.zero]) target) target
   | trueIntro :
@@ -329,56 +351,136 @@ inductive LkHasType (ext : LkEnv → LkExpr → LkExpr → Prop) (env : LkEnv) (
       ext env tm ty →
       LkHasType ext env lctx tm ty
 
-/-- Fuel-bounded safety witness: `runSafeLqb0 prog inBuf scrLen fuel` halts cleanly with `.ok`. -/
-@[expose] def CallSafeWithin (prog inBuf scrLen fuel : Nat) : Prop :=
-  ∃ res : Nat × Nat, runSafeLqb0 prog inBuf scrLen fuel = .ok res
-
-theorem CallSafeWithin.toCallSafe {prog inBuf scrLen fuel : Nat}
-    (hw : CallSafeWithin prog inBuf scrLen fuel) : CallSafe prog inBuf scrLen := by
-  obtain ⟨_, hrun⟩ := hw
-  exact (runSafeLqb0_complete hrun).toSafe
-
+/-- Single-source-of-truth equivalence between `Accel.CallSafe` and `Accel.CallSafeWithin`
+(reused directly from `Accel/WpTrigger.lean`). -/
 theorem callSafe_iff_exists_within (prog inBuf scrLen : Nat) :
     CallSafe prog inBuf scrLen ↔ ∃ fuel, CallSafeWithin prog inBuf scrLen fuel := by
   constructor
   · intro hsafe
     obtain ⟨out, _, fuel0, hok⟩ := runSafeLqb0_total hsafe
-    exact ⟨fuel0, out, hok fuel0 (Nat.le_refl fuel0)⟩
+    refine ⟨fuel0, ?_⟩
+    unfold CallSafeWithin
+    rw [hok fuel0 (Nat.le_refl fuel0)]
+    rfl
   · rintro ⟨_, hw⟩
-    exact hw.toCallSafe
+    exact callSafeWithin_to_callSafe hw
 
-/-- The three standard Lean axioms (`<= std3`): `propext`, `Classical.choice`, `Quot.sound`. -/
-@[expose] def lkStd3Axioms : List LkName :=
-  [lkStrName1 "propext", lkStrName2 "Classical" "choice", lkStrName2 "Quot" "sound"]
+/-- Single-declaration safety predicate matching `ProofGateSpec.roConstInfoIsSafeDecl`:
+- `.axInfo`: non-unsafe AND both `cval.name` and key `nm` satisfy `lkNameIsStd3Axiom`,
+- `.defnInfo`: `safety = .safeDef` (forbids `partial` and `unsafe`),
+- `.thmInfo`: safe (body walked transitively below!),
+- `.opaqueInfo`: **REJECTED** (`False`!),
+- `.quotInfo`: whitelisted strictly to `{Quot, Quot.mk, Quot.lift, Quot.ind}`,
+- `.inductInfo`/`.ctorInfo`/`.recInfo`: `isUnsafe = false`. -/
+@[expose] def lkConstInfoIsSafeDecl (nm : LkName) : LkConstInfo → Prop
+  | .axInfo av =>
+      av.isUnsafe = false ∧ lkNameIsStd3Axiom av.toConstantVal.name ∧ lkNameIsStd3Axiom nm
+  | .defnInfo dv => dv.safety = .safeDef
+  | .thmInfo _ => True
+  | .opaqueInfo _ => False
+  | .quotInfo qv =>
+      lkNameIsQuotPrimitive qv.toConstantVal.name ∧ lkNameIsQuotPrimitive nm
+  | .inductInfo iv => iv.isUnsafe = false
+  | .ctorInfo cv => cv.isUnsafe = false
+  | .recInfo rv => rv.isUnsafe = false
 
-/-- A constant in `env` is `<= std3`-safe: present, non-unsafe, non-partial, and if axiomatic
-then strictly within `lkStd3Axioms`. -/
-@[expose] def LkConstStd3Safe (env : LkEnv) (nm : LkName) : Prop :=
+/-- All constant names syntactically referenced in `e` (including `Expr.proj.typeName`!). -/
+@[expose] def lkExprConsts : LkExpr → List LkName
+  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .lit _ => []
+  | .const nm _ => [nm]
+  | .app f a => lkExprConsts f ++ lkExprConsts a
+  | .lam _ ty body _ | .forallE _ ty body _ => lkExprConsts ty ++ lkExprConsts body
+  | .letE _ ty val body _ => lkExprConsts ty ++ lkExprConsts val ++ lkExprConsts body
+  | .mdata _ inner => lkExprConsts inner
+  | .proj typeName _ inner => typeName :: lkExprConsts inner
+
+/-- All child expressions stored inside a declaration `ci` (type, value, and recursor rule RHSs). -/
+@[expose] def lkConstInfoDeclExprs : LkConstInfo → List LkExpr
+  | .axInfo av => [av.toConstantVal.type]
+  | .defnInfo dv => [dv.toConstantVal.type, dv.value]
+  | .thmInfo tv => [tv.toConstantVal.type, tv.value]
+  | .opaqueInfo ov => [ov.toConstantVal.type, ov.value]
+  | .quotInfo qv => [qv.toConstantVal.type]
+  | .inductInfo iv => [iv.toConstantVal.type]
+  | .ctorInfo cv => [cv.toConstantVal.type]
+  | .recInfo rv => rv.toConstantVal.type :: rv.rules.map LkRecursorRule.rhs
+
+/-- All direct constant-name dependencies stored inside a declaration `ci` (`all`, `ctors`,
+`induct`, `rules[].ctor`). -/
+@[expose] def lkConstInfoDirectNames : LkConstInfo → List LkName
+  | .axInfo _ => []
+  | .defnInfo dv => dv.all
+  | .thmInfo tv => tv.all
+  | .opaqueInfo ov => ov.all
+  | .quotInfo _ => []
+  | .inductInfo iv => iv.ctors ++ iv.all
+  | .ctorInfo cv => [cv.induct]
+  | .recInfo rv => rv.all ++ rv.rules.map LkRecursorRule.ctor
+
+/-- Single-step constant dependency in `LkEnv`. -/
+@[expose] def LkConstStep (env : LkEnv) (nm nm' : LkName) : Prop :=
   ∃ ci : LkConstInfo,
     env.find? nm = some ci ∧
-    ci.isUnsafe = false ∧
-    ci.isPartial = false ∧
-    (∀ av, ci = .axInfo av → nm ∈ lkStd3Axioms)
+    (nm' ∈ lkConstInfoDirectNames ci ∨
+     ∃ e ∈ lkConstInfoDeclExprs ci, nm' ∈ lkExprConsts e)
 
-/-- Every constant referenced anywhere in `e` satisfies `LkConstStd3Safe env`. -/
-@[expose] def LkExprConstsStd3 (env : LkEnv) : LkExpr → Prop
-  | .bvar _ | .fvar _ | .mvar _ | .sort _ | .lit _ => True
-  | .const nm _ => LkConstStd3Safe env nm
-  | .app f a => LkExprConstsStd3 env f ∧ LkExprConstsStd3 env a
-  | .lam _ ty body _ | .forallE _ ty body _ =>
-      LkExprConstsStd3 env ty ∧ LkExprConstsStd3 env body
-  | .letE _ ty val body _ =>
-      LkExprConstsStd3 env ty ∧ LkExprConstsStd3 env val ∧ LkExprConstsStd3 env body
-  | .mdata _ inner | .proj _ _ inner => LkExprConstsStd3 env inner
+/-- Reflexive-transitive closure of constant dependencies in `LkEnv`. -/
+inductive LkConstReach (env : LkEnv) : LkName → LkName → Prop where
+  | refl (nm : LkName) : LkConstReach env nm nm
+  | step {a b c : LkName} :
+      LkConstStep env a b → LkConstReach env b c → LkConstReach env a c
 
-/-- Closed, ground, `<= std3`-clean proof term in `LkEnv`. -/
+/-- Constant `nm` is transitively reachable from `e` in `env`. -/
+@[expose] def LkExprReachesConst (env : LkEnv) (e : LkExpr) (nm : LkName) : Prop :=
+  ∃ nm0 ∈ lkExprConsts e, LkConstReach env nm0 nm
+
+/-- Declaration `nm` exists in `env`, satisfies `lkConstInfoIsSafeDecl nm ci` (rejecting
+`.opaqueInfo`, `partial`, `unsafe`, non-`std3` axioms, and non-primitive `.quotInfo`), and has
+ground child expressions (`type`, `value`, `rules[].rhs`). -/
+@[expose] def LkConstSafeStd3 (env : LkEnv) (nm : LkName) : Prop :=
+  ∃ ci : LkConstInfo,
+    env.find? nm = some ci ∧
+    lkConstInfoIsSafeDecl nm ci ∧
+    (∀ e ∈ lkConstInfoDeclExprs ci, lkExprIsGround e = true)
+
+/-- **Master Transitive Proof-Gate Closedness & `<= std3` Hygiene Predicate (`LkExprClosedStd3`):**
+`e` is ground (no loose bvars, `fvar`, `mvar`, or level params) AND every transitively reachable
+constant `nm` (walking `Expr.const`, `Expr.proj.typeName`, `defn.{type,value,all}`,
+`thm.{type,value,all}`, `induct.{type,ctors,all}`, `ctor.{type,induct}`, and
+`rec.{type,all,rules[].{ctor,rhs}}`) satisfies `LkConstSafeStd3 env nm`! -/
 @[expose] def LkExprClosedStd3 (env : LkEnv) (e : LkExpr) : Prop :=
-  lkExprIsGround e = true ∧ LkExprConstsStd3 env e
+  lkExprIsGround e = true ∧
+  ∀ nm : LkName, LkExprReachesConst env e nm → LkConstSafeStd3 env nm
+
+/-- Honest 4-lambda body `fun p i s f => Eq (Res.isOk (runSafeLqb0 p i s f)) Bool.true`
+representing `Accel.CallSafeWithin` in `LkEnv`. -/
+@[expose] def lkCallSafeWithinBody (ns : LkAccelNames) : LkExpr :=
+  let natTy := LkExpr.const ns.natName []
+  let call := lkMkAppSpine (.const ns.runSafeLqb0Name []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
+  let isOk := .app (.const (lkStrName2 "Res" "isOk") []) call
+  let eqApp := .app (.app (.const (lkStrName1 "Eq") [.zero]) isOk)
+    (.const (lkStrName2 "Bool" "true") [])
+  .lam (lkStrName1 "p") natTy
+    (.lam (lkStrName1 "i") natTy
+      (.lam (lkStrName1 "s") natTy
+        (.lam (lkStrName1 "f") natTy eqApp .default) .default) .default) .default
+
+/-- Honest 3-lambda body `fun p i s => Exists (fun f => CallSafeWithin p i s f)`
+representing `Accel.CallSafe` in `LkEnv`. -/
+@[expose] def lkCallSafeBody (ns : LkAccelNames) : LkExpr :=
+  let natTy := LkExpr.const ns.natName []
+  let within := lkMkAppSpine (.const ns.callSafeWithinName []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
+  let exBody := .app (.const (lkStrName1 "Exists") [.zero])
+    (.lam (lkStrName1 "f") natTy within .default)
+  .lam (lkStrName1 "p") natTy
+    (.lam (lkStrName1 "i") natTy
+      (.lam (lkStrName1 "s") natTy exBody .default) .default) .default
 
 /-- High-fidelity `Env/Spec.lean` environment-pinning contract (`LkEnvPinnedForLqb0`):
-`env` defines `runSafeLqb0`, `runSafeLqb0Wp`, `evalWpLqb0`, `Res.ok`, `Prod.mk`, and `Nat`
-consistently with `Accel.runSafeLqb0` and `Accel.evalFuelFree` under exact unmodified
-`Env.Spec.LkWhnfRel env` and `Env.Spec.LkDefEqRel env`! -/
+`env` pins `runSafeLqb0`, `runSafeLqb0Wp`, `evalWpLqb0`, **`CallSafeWithin`**, **`CallSafe`**,
+`Res.ok`, `Prod.mk`, and `Nat` consistently with `Accel.runSafeLqb0`, `Accel.CallSafeWithin`,
+`Accel.CallSafe`, and `Accel.evalFuelFree` under exact unmodified `Env.Spec.LkWhnfRel env` and
+`Env.Spec.LkDefEqRel env` (forbidding shadowed `CallSafeWithin := fun _ _ _ _ => True`!). -/
 structure LkEnvPinnedForLqb0 (ns : LkAccelNames) (env : LkEnv) : Prop where
   runSafeLqb0_reduces :
     ∀ (prog inBuf scrLen fuel rc outBuf : Nat),
@@ -398,6 +500,28 @@ structure LkEnvPinnedForLqb0 (ns : LkAccelNames) (env : LkEnv) : Prop where
       LkDefEqRel env (lkMkEvalWpLqb0App ns prog inBuf scrLen h)
         (lkMkPairNatExpr ns (evalFuelFree prog inBuf scrLen hPow).1
           (evalFuelFree prog inBuf scrLen hPow).2)
+  callSafeWithin_pinned :
+    ∃ dv : LkDefinitionVal,
+      env.findDefn? ns.callSafeWithinName = some dv ∧
+      dv.safety = .safeDef ∧
+      dv.toConstantVal.levelParams = [] ∧
+      dv.value = lkCallSafeWithinBody ns
+  callSafeWithin_not_true_of_unsafe :
+    ∀ (prog inBuf scrLen fuel : Nat),
+      ¬ CallSafeWithin prog inBuf scrLen fuel →
+      ¬ LkDefEqRel env (lkMkCallSafeWithinType ns prog inBuf scrLen fuel)
+          (.const (lkStrName1 "True") [])
+  callSafe_pinned :
+    ∃ dv : LkDefinitionVal,
+      env.findDefn? ns.callSafeName = some dv ∧
+      dv.safety = .safeDef ∧
+      dv.toConstantVal.levelParams = [] ∧
+      dv.value = lkCallSafeBody ns
+  callSafe_not_true_of_unsafe :
+    ∀ (prog inBuf scrLen : Nat),
+      ¬ CallSafe prog inBuf scrLen →
+      ¬ LkDefEqRel env (lkMkCallSafeType ns prog inBuf scrLen)
+          (.const (lkStrName1 "True") [])
 
 /-- Transparent 5-lambda body `fun p i s f _ => runSafeLqb0 p i s f` for `runSafeLqb0Wp`. -/
 @[expose] def lkRunSafeLqb0WpWrapperBody (ns : LkAccelNames) : LkExpr :=
@@ -507,7 +631,7 @@ theorem lkWp_soundInterp_whnfRel {ns : LkAccelNames} {env : LkEnv}
     (hgate : gate h (lkMkCallSafeWithinType ns prog inBuf scrLen fuel))
     (hdom : I.Dom prog inBuf scrLen) :
     let hSafe : CallSafe prog inBuf scrLen :=
-      (hsound.sound_within prog inBuf scrLen fuel h hgate).toCallSafe
+      callSafeWithin_to_callSafe (hsound.sound_within prog inBuf scrLen fuel h hgate)
     let res := I.run prog inBuf scrLen hSafe hdom
     let e := lkMkRunSafeLqb0WpApp ns prog inBuf scrLen fuel h
     let e' := lkMkResOkPairExpr ns res.1 res.2
@@ -517,14 +641,13 @@ theorem lkWp_soundInterp_whnfRel {ns : LkAccelNames} {env : LkEnv}
     lkExprIsGround e' = true := by
   dsimp only
   have hwithin := hsound.sound_within prog inBuf scrLen fuel h hgate
-  have hSafe := hwithin.toCallSafe
-  obtain ⟨out, hrun⟩ := hwithin
-  have heq : out = I.run prog inBuf scrLen hSafe hdom :=
-    refRun_ok_eq_soundInterp I hrun hSafe hdom
-  rw [heq] at hrun
+  have hrun : runSafeLqb0 prog inBuf scrLen fuel =
+      .ok (I.run prog inBuf scrLen (callSafeWithin_to_callSafe hwithin) hdom) :=
+    runSafeLqb0Wp_eq_ok_of_soundInterp I hwithin hdom
   have hhg : lkExprIsGround h = true := (hsound.gate_closedStd3 _ _ hgate).1
   have hwhnf := hpin.runSafeLqb0Wp_reduces prog inBuf scrLen fuel
-    (I.run prog inBuf scrLen hSafe hdom).1 (I.run prog inBuf scrLen hSafe hdom).2 h hhg hrun
+    (I.run prog inBuf scrLen (callSafeWithin_to_callSafe hwithin) hdom).1
+    (I.run prog inBuf scrLen (callSafeWithin_to_callSafe hwithin) hdom).2 h hhg hrun
   exact ⟨hwhnf, lkDefEqRel_of_whnf hwhnf,
     lkMkRunSafeLqb0WpApp_isGround ns prog inBuf scrLen fuel hhg,
     lkMkResOkPairExpr_isGround ns _ _⟩
@@ -540,13 +663,13 @@ theorem lkWp_accel_result_det {ns : LkAccelNames} {env : LkEnv}
     (hg₁ : gate h₁ (lkMkCallSafeWithinType ns prog inBuf scrLen fuel₁))
     (hg₂ : gate h₂ (lkMkCallSafeWithinType ns prog inBuf scrLen fuel₂))
     (hd₁ : I₁.Dom prog inBuf scrLen) (hd₂ : I₂.Dom prog inBuf scrLen) :
-    let hSafe₁ := (hsound.sound_within prog inBuf scrLen fuel₁ h₁ hg₁).toCallSafe
-    let hSafe₂ := (hsound.sound_within prog inBuf scrLen fuel₂ h₂ hg₂).toCallSafe
+    let hSafe₁ := callSafeWithin_to_callSafe (hsound.sound_within prog inBuf scrLen fuel₁ h₁ hg₁)
+    let hSafe₂ := callSafeWithin_to_callSafe (hsound.sound_within prog inBuf scrLen fuel₂ h₂ hg₂)
     let r₁ := I₁.run prog inBuf scrLen hSafe₁ hd₁
     let r₂ := I₂.run prog inBuf scrLen hSafe₂ hd₂
     lkMkResOkPairExpr ns r₁.1 r₁.2 = lkMkResOkPairExpr ns r₂.1 r₂.2 := by
   dsimp only
-  have hSafe := (hsound.sound_within prog inBuf scrLen fuel₁ h₁ hg₁).toCallSafe
+  have hSafe := callSafeWithin_to_callSafe (hsound.sound_within prog inBuf scrLen fuel₁ h₁ hg₁)
   have hdet : I₁.run prog inBuf scrLen hSafe hd₁ = I₂.run prog inBuf scrLen hSafe hd₂ :=
     soundInterp_det I₁ I₂ prog inBuf scrLen hSafe hd₁ hd₂ hSafe.toSingleton
   rw [hdet]
@@ -576,20 +699,24 @@ theorem lkWp_jitBackend_returns_whnfRel {ns : LkAccelNames} {env : LkEnv}
     lkExprIsGround e' = true := by
   dsimp only
   have hwithin := hsound.sound_within prog (encodeBytesU8 inBs) scrLen fuel h hgate
-  have hSafe := hwithin.toCallSafe
-  obtain ⟨out, hrun⟩ := hwithin
+  have hSafe := callSafeWithin_to_callSafe hwithin
+  have hrun0 : runSafeLqb0 prog (encodeBytesU8 inBs) scrLen fuel =
+      .ok ((runSafeLqb0 prog (encodeBytesU8 inBs) scrLen fuel).getOk hwithin) :=
+    Res.eq_ok_getOk _ hwithin
   have hpow := (callSafe_iff_exists_pow2_ok prog (encodeBytesU8 inBs) scrLen).mp hSafe
   have heq1 : decodeJitWpOk inBs.length m.outLen obs =
       evalFuelFree prog (encodeBytesU8 inBs) scrLen hpow :=
     B.returns_eq_evalFuelFree hdec hcomp hSafe hret
-  have heq2 : out = evalFuelFree prog (encodeBytesU8 inBs) scrLen hpow :=
-    evalFuelFree_eq_soundOutcome hpow (fun _ hQ => runSafeLqb0_sound hQ hrun)
-  have heq : out = decodeJitWpOk inBs.length m.outLen obs := heq2.trans heq1.symm
-  rw [heq] at hrun
+  have heq2 : (runSafeLqb0 prog (encodeBytesU8 inBs) scrLen fuel).getOk hwithin =
+      evalFuelFree prog (encodeBytesU8 inBs) scrLen hpow :=
+    evalFuelFree_eq_soundOutcome hpow (fun _ hQ => runSafeLqb0_sound hQ hrun0)
+  have heq : (runSafeLqb0 prog (encodeBytesU8 inBs) scrLen fuel).getOk hwithin =
+      decodeJitWpOk inBs.length m.outLen obs := heq2.trans heq1.symm
+  rw [heq] at hrun0
   have hhg : lkExprIsGround h = true := (hsound.gate_closedStd3 _ _ hgate).1
   have hwhnf := hpin.runSafeLqb0Wp_reduces prog (encodeBytesU8 inBs) scrLen fuel
     (decodeJitWpOk inBs.length m.outLen obs).1 (decodeJitWpOk inBs.length m.outLen obs).2
-    h hhg hrun
+    h hhg hrun0
   exact ⟨hwhnf, lkDefEqRel_of_whnf hwhnf,
     lkMkRunSafeLqb0WpApp_isGround ns prog (encodeBytesU8 inBs) scrLen fuel hhg,
     lkMkResOkPairExpr_isGround ns _ _⟩
@@ -671,12 +798,21 @@ theorem lkVerifiedAccelKernel_satisfies_topSpec (ns : LkAccelNames)
     LkWhnfAccelTopSpec (lkVerifiedAccelKernel ns gate I) where
   native_only_when_callSafe := by
     intro env _lctx e prog inBuf scrLen ⟨fuel, h, _, _, _, hpin, _, hgate, _⟩
-    exact ((hsound env hpin).sound_within prog inBuf scrLen fuel h hgate).toCallSafe
+    exact callSafeWithin_to_callSafe ((hsound env hpin).sound_within prog inBuf scrLen fuel h hgate)
   reduces_sound := by
     intro env _lctx e e' ⟨prog, inBuf, scrLen, fuel, h, hSafe, hDom, he, _, _, hpin, _, hgate, he'⟩
     subst he he'
     have hres := lkWp_soundInterp_whnfRel hpin (hsound env hpin) I hgate hDom
     exact hres
+
+/-- Monotonicity of `Env.Spec.WhnfCacheInv` in the output heap `H_out`. -/
+theorem whnfCacheInv_mono_out {env : LkEnv} {H_in H_out H_out' : LkHeapMap} {P : LkPersistMap}
+    {slots : List LkWhnfEntryVal} (hm : LkHeapMono H_out H_out')
+    (hinv : WhnfCacheInv env H_in H_out P slots) :
+    WhnfCacheInv env H_in H_out' P slots := by
+  intro ent hmem hst
+  obtain ⟨e, e', hg, hr1, hr2, hrel⟩ := hinv ent hmem hst
+  exact ⟨e, e', hg, hr1, lkExpr_realizes_mono hm hr2, hrel⟩
 
 /-- Recording a ground Mode-V accelerated reduct `(e, e')` into `LkWhnfCache` preserves
 **`Env.Spec.WhnfCacheInv env H_in H_out P`**! -/
@@ -1115,29 +1251,33 @@ failure and constructing `res_ok_head (prod_mk_head (lit rc) (lit out))` on succ
 /-! ### High-Fidelity Semantic Soundness Contracts for Plugged-In Callbacks -/
 
 /-- Exact high-fidelity soundness contract for a plugged-in Mode-V native-acceleration callback
-`cb : AccelReduceCb` in `Ψ` (explicitly valid under ANY caller local context `lctx`, including
+`cb : AccelReduceCb` in `Ψ` (explicitly parameterized by the callback's heap/context memory
+invariant `CbMem rt ctx H`, and valid under ANY caller local context `lctx`, including
 contradictory `lctx`!):
 When invoked on a ground `LkExpr.app` `e` realized at `ePtr` under `(H_in, P)` with
-`hooks->in_accel_hook = 1#32`, `cb` terminates (`XPost := False`), preserves `hooks` and the
-outer frame `F`, and returns EITHER:
-- `0#64` (fail-closed miss), OR
+`hooks->in_accel_hook = 1#32` and `CbMem rt ctx H_in ⋆ F`, `cb` terminates (`XPost := False`),
+preserves `hooks` and outer frame `F`, and returns EITHER:
+- `0#64` (fail-closed miss, preserving `CbMem rt ctx H_in ⋆ F`), OR
 - a non-null non-scalar `rawR` realizing a ground reduct **`e' : LkExpr`** under some monotone
-  extension `H_out` (`LkHeapMono H_in H_out`) with **`Env.Spec.LkWhnfRel env e e'`** and
-  **`Env.Spec.LkDefEqRel env e e'`** (and cached `lkDataIsGround rData = true`)! -/
+  extension `H_out` (`LkHeapMono H_in H_out`) with `CbMem rt ctx H_out ⋆ F`,
+  **`Env.Spec.LkWhnfRel env e e'`**, **`Env.Spec.LkDefEqRel env e e'`**, and cached
+  `lkDataIsGround rData = true`! -/
 @[expose] def LkWpAccelCallbackSound (env : LkEnv) (P : LkPersistMap) (Ψ : CodeSpecEnv)
-    (cb cbCtx : BitVec 64) : Prop :=
+    (cb cbCtx : BitVec 64) (CbMem : BitVec 64 → BitVec 64 → LkHeapMap → Mem 64 → Prop) : Prop :=
   ∀ (rt ctx hooks ePtr : BitVec 64) (H_in : LkHeapMap) (e : LkExpr)
     (wpMode : BitVec 32) (hits misses rej : BitVec 64)
     (F : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64]),
     lkExprIsGround e = true →
     e.Realizes H_in P ePtr →
-    (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆ F) m →
+    (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆ CbMem rt ctx H_in ⋆ F) m →
     (∀ rawR m',
-      (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆ F) m' →
-      (rawR = 0#64 ∨
+      ((rawR = 0#64 ∧
+        (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆ CbMem rt ctx H_in ⋆ F) m') ∨
        (rawR ≠ 0#64 ∧ isTaggedScalar rawR = false ∧
         ∃ (H_out : LkHeapMap) (e' : LkExpr) (rHdr : LeanObjHdr) (rData : BitVec 64),
           LkHeapMono H_in H_out ∧
+          (lkAccelHooksMem hooks cb cbCtx 1#32 wpMode hits misses rej ⋆
+            CbMem rt ctx H_out ⋆ F) m' ∧
           lkExprIsGround e' = true ∧
           e'.Realizes H_out P rawR ∧
           lkExprObjDataAt rawR rHdr rData m' ∧
@@ -1147,18 +1287,22 @@ outer frame `F`, and returns EITHER:
       Q (rawR, ()) m') →
     Ψ cb [i64, i64, i64, i64] [i64] (rt, ctx, ePtr, cbCtx, ()) m Q (fun _ _ _ _ => False)
 
-/-- High-fidelity soundness contract for the fallback `whnf_core` callback `fb : FallbackWhnfCb`:
-any non-null return `r` realizes a reduct `e'` with **`Env.Spec.LkWhnfRel env e e'`** and
+/-- High-fidelity soundness contract for the fallback `whnf_core` callback `fb : FallbackWhnfCb`,
+explicitly parameterized by its heap/context invariant `FbMem rt ctx H` and preserving any outer
+frame `F` (including `hooks` and `whnf_cache`): any non-null return `r` realizes a reduct `e'`
+under a monotone extension `H_out` with **`Env.Spec.LkWhnfRel env e e'`** and
 **`Env.Spec.LkDefEqRel env e e'`**. -/
 @[expose] def LkFallbackWhnfSound (env : LkEnv) (P : LkPersistMap) (Ψ : CodeSpecEnv)
-    (fb fbCtx : BitVec 64) : Prop :=
+    (fb fbCtx : BitVec 64) (FbMem : BitVec 64 → BitVec 64 → LkHeapMap → Mem 64 → Prop) : Prop :=
   ∀ (rt ctx ePtr : BitVec 64) (H_in : LkHeapMap) (e : LkExpr)
-    (m : Mem 64) (Q : Post [i64]),
+    (F : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64]),
     e.Realizes H_in P ePtr →
+    (FbMem rt ctx H_in ⋆ F) m →
     (∀ r m',
-      (r = 0#64 ∨
+      ((r = 0#64 ∧ (FbMem rt ctx H_in ⋆ F) m') ∨
        ∃ (H_out : LkHeapMap) (e' : LkExpr),
          LkHeapMono H_in H_out ∧
+         (FbMem rt ctx H_out ⋆ F) m' ∧
          e'.Realizes H_out P r ∧
          LkWhnfRel env e e' ∧
          LkDefEqRel env e e') →
