@@ -11,7 +11,7 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS12
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS02
 
 /-! # `arisca_certgen_cpp.wasm` Amd64 Staged Certificate Slice S12 -/
 
@@ -27,7 +27,7 @@ open scoped LeanQbe.T
 
 seg_cert! cert x64Target x64Layout x64LegalTarget x64LabelClean
   GuestFlatS12.fns
-  (hints := WasmGuestS12.hints) (ext := WasmGuestS12.ext)
+  (hints := WasmGuestS02.hintsS12) (ext := WasmGuestS02.extS12)
   (chunkSize := 4) (maxDirs := 600) (maxBound := 30720) (pruneExt := true)
   (staged := true)
   (exclude := ["wasm_fn_149", "wasm_fn_158", "wasm_fn_157", "wasm_fn_154", "wasm_fn_152",

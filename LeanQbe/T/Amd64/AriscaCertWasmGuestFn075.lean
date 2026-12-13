@@ -11,7 +11,7 @@ import LeanQbe.T.MainCertFlat
 import LeanQbe.T.MainCertSegElab
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
-meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS06
+meta import LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS01
 
 /-! # Isolated Amd64 `fn_cert!` for `wasm_fn_28` (`topo[75]`, `667` dirs) -/
 
@@ -22,7 +22,7 @@ public section
 namespace LeanQbe.T.Amd64.AriscaCertWasmGuestFn075
 
 open LeanQbe.T LeanQbe.T.Amd64 LeanQbe.T.Examples.Arisca.Build
-open LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS06
+open LeanQbe.T.Examples.Arisca.Build.Oracle.Amd64.WasmGuestS01
 open scoped LeanQbe.T
 
 set_option maxRecDepth 2048 in
