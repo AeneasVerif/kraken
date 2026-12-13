@@ -1719,6 +1719,115 @@ private def r131PosSiblingSrc : String := "
     return (uint64_t)s.arr[0] + (uint64_t)s.arr[1] + (uint64_t)s.ok[1] + (uint64_t)(*(s.ro));
   }"
 
+private def r134NegCases : List (String × Bool) := [
+  ("R134 P0/P1 <64-bit p[2]/p[3] OOB from locS.arr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct S { uint32_t arr[2]; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct S locS = { 0 };
+      locS.q = &loc;
+      uint32_t * p = locS.arr;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = p[2];
+          uint32_t hi = p[3];
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        locS.q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R134 P0/P1 <64-bit *(p+2)/*(p+3) OOB from locS.arr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct S { uint32_t arr[2]; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct S locS = { 0 };
+      locS.q = &loc;
+      uint32_t * p = locS.arr;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = *(p + 2);
+          uint32_t hi = *(p + 3);
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        locS.q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R134 P0/P1 <64-bit r[1]/r[2] via p+1 from locS.arr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct S { uint32_t arr[2]; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct S locS = { 0 };
+      locS.q = &loc;
+      uint32_t * p = locS.arr;
+      uint32_t * r = p + 1;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = r[1];
+          uint32_t hi = r[2];
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        locS.q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only"),
+  ("R134 P0/P1 <64-bit p[i]/p[i+1] non-const from locS.arr in loop", c0LowerRejectsWith "
+    #include <stdint.h>
+    struct S { uint32_t arr[2]; uint32_t * q; };
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(uint32_t n) {
+      uint32_t loc = 0u;
+      struct S locS = { 0 };
+      locS.q = &loc;
+      uint32_t * p = locS.arr;
+      for (uint32_t i = 0u; i < n; i = i + 1u) {
+        if (i > 0u) {
+          uint32_t lo = p[i];
+          uint32_t hi = p[i + 1u];
+          uint64_t re = (uint64_t)lo | ((uint64_t)hi << 32);
+          *(uint32_t *)re = 99u;
+        }
+        locS.q = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }" "read-only")
+]
+
+private def r134PosInBoundsSrc : String := "
+  #include <stdint.h>
+  struct S { uint32_t arr[2]; uint32_t * q; };
+  static const uint32_t kArr[2] = { 10u, 20u };
+  uint64_t test_r134_pos_inbounds(uint64_t n) {
+    uint32_t loc = 0u;
+    struct S locS = { 0 };
+    locS.arr[0] = 5u;
+    locS.arr[1] = 7u;
+    locS.q = &loc;
+    uint32_t * p = locS.arr;
+    uint64_t acc = 0ULL;
+    for (uint32_t i = 0u; i < (uint32_t)n; i = i + 1u) {
+      if (i > 0u) {
+        uint32_t a = p[0];
+        uint32_t b = p[1];
+        uint64_t c = (uint64_t)a + (uint64_t)b;
+        p[1] = (uint32_t)c;
+        acc = acc + c;
+      }
+      locS.q = (uint32_t *)kArr;
+    }
+    return acc + (uint64_t)(*(locS.q));
+  }"
+
 #eval show IO Unit from do
   for (lbl, ok) in r123NegCases do
     if !ok then
@@ -1741,6 +1850,9 @@ private def r131PosSiblingSrc : String := "
   for (lbl, ok) in r133NegCases do
     if !ok then
       throw <| IO.userError s!"R133 expected rejection failed: {lbl}"
+  for (lbl, ok) in r134NegCases do
+    if !ok then
+      throw <| IO.userError s!"R134 expected rejection failed: {lbl}"
   match runC0Flat1 r123PosSrc "test_r123_pos" 4#64 with
   | .ok r =>
     -- *p = 10, loc1 = 15, loc2 = 20, loc3 = 25, n1.val = 15, n2.val = 9 => 94
@@ -1790,6 +1902,13 @@ private def r131PosSiblingSrc : String := "
       throw <| IO.userError s!"R131 positive sibling mismatch: got {r}, expected 107"
   | .error e =>
     throw <| IO.userError s!"R131 positive sibling failed: {e}"
+  match runC0Flat1 r134PosInBoundsSrc "test_r134_pos_inbounds" 2#64 with
+  | .ok r =>
+    -- a = 5, b = 7, c = 12, *(locS.q) = 10 => 22
+    if r != 22#64 then
+      throw <| IO.userError s!"R134 positive in-bounds mismatch: got {r}, expected 22"
+  | .error e =>
+    throw <| IO.userError s!"R134 positive in-bounds failed: {e}"
 
 end
 

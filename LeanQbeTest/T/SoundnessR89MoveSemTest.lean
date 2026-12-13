@@ -1722,12 +1722,10 @@ private def r133ArrowFieldAm : MoveAliasMap := {
   | some (_, w) => w
   | none => false
 
-private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
+private def r133ArrowFieldSym : SymbolTable :=
   let upTy := QualType.plain (.structTag ["Up"] false)
   let l8Ty := QualType.plain (.structTag ["L8"] false)
   let ptrL8Ty := QualType.plain (.ptr l8Ty)
-  let boxTy := QualType.plain (.structTag ["Box"] false)
-  let ptrBoxTy := QualType.plain (.ptr boxTy)
   let clsMap : Std.HashMap String ClassInfo :=
     ({} : Std.HashMap String ClassInfo)
       |>.insert "Up" { canonName := "Up", isMoveOnly := true, hasMoveCtor := true }
@@ -1762,8 +1760,14 @@ private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
         fields := [{ name := "f1", ty := QualType.plain (.structTag ["L1"] false) }]
       }
       |>.insert "Box" { canonName := "Box", fields := [{ name := "p", ty := ptrL8Ty }] }
+  { classes := clsMap }
+
+private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
+  let upTy := QualType.plain (.structTag ["Up"] false)
+  let l8Ty := QualType.plain (.structTag ["L8"] false)
+  let boxTy := QualType.plain (.structTag ["Box"] false)
+  let ptrBoxTy := QualType.plain (.ptr boxTy)
   let rootTy := QualType.plain (.structTag ["Root"] false)
-  let sym : SymbolTable := { classes := clsMap }
   let qChain : CppExpr :=
     .field (.field (.field (.field (.field (.field (.field (.field
       (.var "q") "f1") "f2") "f3") "f4") "f5") "f6") "f7") "f8"
@@ -1777,9 +1781,38 @@ private def r133ArrowFieldWidenedMoveBody : Except String Unit :=
     .decl upTy "y" (.expr (.stdMove (.field (.cast l8Ty (.arrow (.var "pbp") "p")) "m_p"))),
     .retStmt [.var "z"]
   ]
-  checkMoveBody sym [] body none upTy
+  checkMoveBody r133ArrowFieldSym [] body none upTy
 
 #guard errHas r133ArrowFieldWidenedMoveBody "moved-from"
+
+-- [R134 P3] `.field` plain read path also checks `expandArrowFieldDerefKeys` when
+-- `exprAccessKey?` returns `none`
+private def r134ArrowFieldReadWidenedBody (moveZ : Bool) : Except String Unit :=
+  let upTy := QualType.plain (.structTag ["Up"] false)
+  let l8Ty := QualType.plain (.structTag ["L8"] false)
+  let boxTy := QualType.plain (.structTag ["Box"] false)
+  let ptrBoxTy := QualType.plain (.ptr boxTy)
+  let rootTy := QualType.plain (.structTag ["Root"] false)
+  let qChain : CppExpr :=
+    .field (.field (.field (.field (.field (.field (.field (.field
+      (.var "q") "f1") "f2") "f3") "f4") "f5") "f6") "f7") "f8"
+  let moveStmts : List CppStmt :=
+    if moveZ then [.decl upTy "mz" (.expr (.stdMove (.var "z")))] else []
+  let body : List CppStmt := [
+    .decl rootTy "q" .zeroInit,
+    .decl upTy "z" .zeroInit,
+    .decl (QualType.plain (.ptr upTy)) "pz" (.expr (.unary .addrOf (.var "z"))),
+    .decl boxTy "b" .zeroInit,
+    .assign (.dot (.var "b") "p") none (.unary .addrOf qChain),
+    .decl ptrBoxTy "pbp" (.expr (.unary .addrOf (.var "b")))
+  ] ++ moveStmts ++ [
+    .decl upTy "y" (.expr (.field (.cast l8Ty (.arrow (.var "pbp") "p")) "m_p")),
+    .retStmt [.var "y"]
+  ]
+  checkMoveBody r133ArrowFieldSym [] body none upTy
+
+#guard errHas (r134ArrowFieldReadWidenedBody true) "moved-from"
+#guard (r134ArrowFieldReadWidenedBody false).isOk
 
 end NegativeGuards
 
