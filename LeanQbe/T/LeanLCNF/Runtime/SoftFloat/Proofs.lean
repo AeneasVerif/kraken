@@ -128,59 +128,35 @@ private theorem sf_bv_le_eq {w : Nat} (a b : BitVec w) :
 private theorem sf_not_or_eq (p q : Prop) : (¬(p ∨ q)) = (¬p ∧ ¬q) := propext not_or
 private theorem sf_not_false_eq : (¬False) = True := propext not_false_iff
 
-private meta partial def sfStripInfo : Lean.Syntax → Lean.Syntax
-  | .node _ k args => .node .none k (args.map sfStripInfo)
-  | .ident _ raw val pre => .ident .none raw val pre
-  | .atom _ val => .atom .none val
-  | .missing => .missing
+local fc_simp_set! sfLeaf
+    (maxSteps := 12000) (decide := false) (zeta := false) (zetaDelta := false)
+    (failIfUnchanged := false) (dsimpAll := true)
+    (dsimp := [ofNat_double])
+    (dsimp := [sext32_neg3, sext_neg3, sext_neg1022, sext_neg1074, ofInt64_neg3, ofInt64_neg1022,
+      ofInt64_neg1074, bv64_lit_to_ofNat, bv32_lit_to_ofNat, bv64_zero_toNat, bv64_one_toNat,
+      bool_false_toNat, nat_add_zero])
+    (unfold := [sfPureSpec1, sfPureSpec2, sfPureSpec3, sfPureSpec4, sfAbsMask, sfPosInf, sfQNaN,
+      sfFracMask, sfSignMask]) := [
+  ↓reduceIte, ↓BitVec.reduceLT, ↓BitVec.reduceLE, ite_pair_fst, ite_pair_snd, bv64_sle_2047_1,
+  BitVec.reduceNeg, BitVec.reduceSignExtend, sext32_neg3, sext_neg3, sext_neg1022, sext_neg1074,
+  ofInt64_neg3, ofInt64_neg1022, ofInt64_neg1074, bv64_lit_to_ofNat, bv32_lit_to_ofNat,
+  BitVec.add_zero, BitVec.zero_add, bv64_add_zero, bv64_zero_add, bool_false_toNat, Nat.add_zero,
+  nat_lt_irrefl_eq, nat_lt_zero_eq, nat_le_refl_eq, nat_zero_le_eq, bv64_1075_le_1022,
+  Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', sf_or_false_eq, sf_and_false_eq,
+  Bool.false_eq_true, Bool.true_eq_false, Bool.or_true, Bool.true_or, Bool.or_false,
+  Bool.false_or, Bool.and_true, Bool.true_and, Bool.and_false, Bool.false_and, Bool.not_true,
+  Bool.not_false, sf_beq_true_eq, beq_self_eq_true, sf_beq_false_eq, sf_bne_true_eq,
+  bne_self_eq_false, sf_bne_false_bv_eq, decide_eq_true_eq, sf_decide_false_eq, decide_true,
+  decide_false, BitVec.reduceEq, sf_bv_lt_eq, sf_bv_le_eq, BitVec.toNat_add, BitVec.toNat_sub,
+  BitVec.toNat_ofNat, Nat.add_mod_mod, Nat.mod_add_mod, bv64_zero_toNat, bv64_one_toNat,
+  Nat.reduceAdd, Nat.reduceSub, Nat.reduceMod, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceEqDiff,
+  or_true, true_or, or_false, false_or, and_true, true_and, and_false, false_and,
+  not_true_eq_false, not_false_eq_true, sf_not_or_eq, sf_not_false_eq, eq_self, ne_eq,
+  iff_self, true_iff, iff_true, false_iff, iff_false
+]
 
-private meta def sfRunTacticStr (code : String) : Lean.Elab.Tactic.TacticM Unit := do
-  match Lean.Parser.runParserCategory (← Lean.getEnv) `tactic code with
-  | .ok stx => Lean.Elab.Tactic.evalTactic (sfStripInfo stx)
-  | .error err => Lean.throwError err
-
-private meta def sfLeafCode (loc : String) : String :=
-  "((try dsimp only [ofNat_double] at *); " ++
-  "(try dsimp only [sext32_neg3, sext_neg3, sext_neg1022, sext_neg1074, " ++
-  "ofInt64_neg3, ofInt64_neg1022, ofInt64_neg1074, bv64_lit_to_ofNat, bv32_lit_to_ofNat, " ++
-  "bv64_zero_toNat, bv64_one_toNat, bool_false_toNat, nat_add_zero] at *); " ++
-  "(simp (config := { decide := false, zeta := false, zetaDelta := false, " ++
-  "failIfUnchanged := false, maxSteps := 12000 }) only [" ++
-  "↓reduceIte, ↓BitVec.reduceLT, ↓BitVec.reduceLE, ite_pair_fst, ite_pair_snd, bv64_sle_2047_1, " ++
-  "BitVec.reduceNeg, BitVec.reduceSignExtend, sext32_neg3, sext_neg3, sext_neg1022, " ++
-  "sext_neg1074, ofInt64_neg3, ofInt64_neg1022, ofInt64_neg1074, bv64_lit_to_ofNat, " ++
-  "bv32_lit_to_ofNat, BitVec.add_zero, BitVec.zero_add, bv64_add_zero, bv64_zero_add, " ++
-  "bool_false_toNat, Nat.add_zero, nat_lt_irrefl_eq, nat_lt_zero_eq, nat_le_refl_eq, " ++
-  "nat_zero_le_eq, bv64_1075_le_1022, Bool.or_eq_true, Bool.and_eq_true, Bool.not_eq_true', " ++
-  "sf_or_false_eq, sf_and_false_eq, Bool.false_eq_true, Bool.true_eq_false, " ++
-  "Bool.or_true, Bool.true_or, Bool.or_false, Bool.false_or, Bool.and_true, Bool.true_and, " ++
-  "Bool.and_false, Bool.false_and, Bool.not_true, Bool.not_false, sf_beq_true_eq, " ++
-  "beq_self_eq_true, sf_beq_false_eq, sf_bne_true_eq, bne_self_eq_false, sf_bne_false_bv_eq, " ++
-  "decide_eq_true_eq, sf_decide_false_eq, decide_true, decide_false, BitVec.reduceEq, " ++
-  "sf_bv_lt_eq, sf_bv_le_eq, BitVec.toNat_add, BitVec.toNat_sub, BitVec.toNat_ofNat, " ++
-  "Nat.add_mod_mod, Nat.mod_add_mod, bv64_zero_toNat, bv64_one_toNat, Nat.reduceAdd, " ++
-  "Nat.reduceSub, Nat.reduceMod, Nat.reduceLT, Nat.reduceLeDiff, Nat.reduceEqDiff, " ++
-  "or_true, true_or, or_false, false_or, and_true, true_and, and_false, false_and, " ++
-  "not_true_eq_false, not_false_eq_true, sf_not_or_eq, sf_not_false_eq, " ++
-  "eq_self, ne_eq, iff_self, true_iff, iff_true, false_iff, iff_false, *]" ++ loc ++ "); " ++
-  "(first | done | (with_reducible_and_instances assumption) " ++
-  "| (with_reducible_and_instances rfl) " ++
-  "| ((repeat' refine And.intro ?_ ?_); all_goals (with_reducible_and_instances rfl))))"
-
-local elab "sf_leaf" : tactic => sfRunTacticStr (sfLeafCode "")
-local elab "sf_leaf " hq:ident : tactic =>
-  sfRunTacticStr (sfLeafCode (" at " ++ hq.getId.toString ++ " ⊢"))
-local elab "sf_leaf_for " q:ident hq:ident s1:ident s2:ident : tactic =>
-  let hqS := hq.getId.toString
-  sfRunTacticStr ("try (guard_target = " ++ q.getId.toString ++ " _ _; " ++
-    "dsimp only [sfPureSpec1, sfPureSpec2, sfPureSpec3, sfPureSpec4, " ++
-    "sfAbsMask, sfPosInf, sfQNaN, sfFracMask, sfSignMask, " ++
-    s1.getId.toString ++ ", " ++ s2.getId.toString ++ "] at " ++ hqS ++ "; " ++
-    sfLeafCode (" at " ++ hqS ++ " ⊢") ++ ")")
-local macro "sf_leaf" : grind => `(grind| tactic => sf_leaf)
-local macro "sf_leaf " hq:ident : grind => `(grind| tactic => sf_leaf $hq:ident)
-local macro "sf_leaves " q:ident hq:ident " [" s1:ident "," s2:ident "]" : grind =>
-  `(grind| all_goals ftactic => sf_leaf_for $q $hq $s1 $s2)
+local fc_grind_recipe! sf_leaves (q hq s1 s2) :=
+  "all_goals try fleaf (guard := $q _ _) (unfold := [$s1, $s2]) [sfLeaf, *] at $hq ⊢"
 
 /-! ## 2. Core Helpers (`sf_shr_sticky`, `sf_round_pack`, `sf_sub`) -/
 
@@ -190,7 +166,7 @@ public theorem sf_shr_sticky_wp (Γ : Env) :
   dsimp only [Func.wp, sf_shr_sticky, sf_shr_sticky_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfShrStickySpec, sfShrSticky]
+    frecipe sf_leaves Q hQ sfShrStickySpec sfShrSticky
 
 private theorem sfRoundPack_step1_underflow {sign exp sig56 : BitVec 64}
     (hsigNe : ¬(sig56 = 0#64)) (hle : exp.sle 0#64 = true)
@@ -242,7 +218,7 @@ public theorem sf_round_pack_wp (Γ : Env) (hShr : Γ.Has "sf_shr_sticky" sfShrS
     fsteps_nogrp
     · ftactic =>
         dsimp only [sfRoundPackSpec, sfPureSpec3, sfRoundPack] at hQ
-        sf_leaf hQ
+        fleaf [sfLeaf, *] at hQ ⊢
     · fjoin_same (fun (e1, s1, ()) =>
         (exp.sle 0#64 && decide (56#64 < 1#64 - exp)) = false ∧
         e1 = (if exp.sle 0#64 then 1#64 else exp) ∧
@@ -273,19 +249,19 @@ public theorem sf_round_pack_wp (Γ : Env) (hShr : Γ.Has "sf_shr_sticky" sfShrS
               with_reducible_and_instances rw [← he2, ← hm2] at hQ
               clear he2 hm2
             fsteps
-            all_goals sf_leaf hQ
+            all_goals fleaf [sfLeaf, *] at hQ ⊢
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
         · fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
       · fsteps_nogrp
         · ftactic =>
             dsimp only [sfRoundPackSpec, sfPureSpec3] at hQ
             rwa [sfRoundPack_step1_underflow ‹_› ‹_› ‹_›] at hQ
         · fcall hShr
           fsteps
-          sf_leaf
-        · sf_leaf
+          fleaf [sfLeaf, *]
+        · fleaf [sfLeaf, *]
 
 public theorem sf_sub_wp (Γ : Env) (hAdd : Γ.Has "sf_add" sfAddSpec) :
     ∀ xs m Q X, sfSubSpec xs m Q X → Func.wp Γ sf_sub.body xs m Q X := by
@@ -304,7 +280,7 @@ public theorem sf_beq_wp (Γ : Env) :
   dsimp only [Func.wp, sf_beq, sf_beq_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfBeqSpec, sfBeq]
+    frecipe sf_leaves Q hQ sfBeqSpec sfBeq
 
 public theorem sf_lt_wp (Γ : Env) :
     ∀ xs m Q X, sfLtSpec xs m Q X → Func.wp Γ sf_lt.body xs m Q X := by
@@ -312,7 +288,7 @@ public theorem sf_lt_wp (Γ : Env) :
   dsimp only [Func.wp, sf_lt, sf_lt_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfLtSpec, sfLt]
+    frecipe sf_leaves Q hQ sfLtSpec sfLt
     fjoin0_same (¬((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∧ (b &&& 0x7FFFFFFFFFFFFFFF) = 0))
     · fsteps
       all_goals ftactic => try (
@@ -323,10 +299,10 @@ public theorem sf_lt_wp (Γ : Env) :
           ↓reduceIte] at hQ; clear hEq)
         try (rename_i hEq; simp only [← hEq, bne_self_eq_false, Bool.false_eq_true,
           ↓reduceIte] at hQ; clear hEq)
-        sf_leaf hQ)
+        fleaf [sfLeaf, *] at hQ ⊢)
     · fsteps
-      sf_leaves Q hQ [sfLtSpec, sfLt]
-      try all_goals sf_leaf
+      frecipe sf_leaves Q hQ sfLtSpec sfLt
+      try all_goals fleaf [sfLeaf, *]
 
 public theorem sf_le_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
     ∀ xs m Q X, sfLeSpec xs m Q X → Func.wp Γ sf_le.body xs m Q X := by
@@ -334,14 +310,14 @@ public theorem sf_le_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
   dsimp only [Func.wp, sf_le, sf_le_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfLeSpec, sfLe]
+    frecipe sf_leaves Q hQ sfLeSpec sfLe
     fjoin0_same (¬(a = b) ∧ ¬((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∧ (b &&& 0x7FFFFFFFFFFFFFFF) = 0))
     · fcall hLt
       fsteps
-      sf_leaves Q hQ [sfLeSpec, sfLe]
+      frecipe sf_leaves Q hQ sfLeSpec sfLe
     · fsteps
-      sf_leaves Q hQ [sfLeSpec, sfLe]
-      try all_goals sf_leaf
+      frecipe sf_leaves Q hQ sfLeSpec sfLe
+      try all_goals fleaf [sfLeaf, *]
 
 public theorem sf_fmin_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
     ∀ xs m Q X, sfFminSpec xs m Q X → Func.wp Γ sf_fmin.body xs m Q X := by
@@ -350,18 +326,18 @@ public theorem sf_fmin_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
   sym =>
     fsteps_nogrp
     · fsteps
-      sf_leaves Q hQ [sfFminSpec, sfFmin]
-    · sf_leaves Q hQ [sfFminSpec, sfFmin]
+      frecipe sf_leaves Q hQ sfFminSpec sfFmin
+    · frecipe sf_leaves Q hQ sfFminSpec sfFmin
     · fjoin0_same (¬((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∧ (b &&& 0x7FFFFFFFFFFFFFFF) = 0))
       · fjoin_same (fun v : BitVec 64 => v = if sfLt a b != 0#64 then a else b)
         · fsteps
-          sf_leaves Q hQ [sfFminSpec, sfFmin]
+          frecipe sf_leaves Q hQ sfFminSpec sfFmin
         · fcall hLt
           fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
       · fsteps
-        sf_leaves Q hQ [sfFminSpec, sfFmin]
-        try all_goals sf_leaf
+        frecipe sf_leaves Q hQ sfFminSpec sfFmin
+        try all_goals fleaf [sfLeaf, *]
 
 public theorem sf_fmax_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
     ∀ xs m Q X, sfFmaxSpec xs m Q X → Func.wp Γ sf_fmax.body xs m Q X := by
@@ -370,18 +346,18 @@ public theorem sf_fmax_wp (Γ : Env) (hLt : Γ.Has "sf_lt" sfLtSpec) :
   sym =>
     fsteps_nogrp
     · fsteps
-      sf_leaves Q hQ [sfFmaxSpec, sfFmax]
-    · sf_leaves Q hQ [sfFmaxSpec, sfFmax]
+      frecipe sf_leaves Q hQ sfFmaxSpec sfFmax
+    · frecipe sf_leaves Q hQ sfFmaxSpec sfFmax
     · fjoin0_same (¬((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∧ (b &&& 0x7FFFFFFFFFFFFFFF) = 0))
       · fjoin_same (fun v : BitVec 64 => v = if sfLt a b != 0#64 then b else a)
         · fsteps
-          sf_leaves Q hQ [sfFmaxSpec, sfFmax]
+          frecipe sf_leaves Q hQ sfFmaxSpec sfFmax
         · fcall hLt
           fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
       · fsteps
-        sf_leaves Q hQ [sfFmaxSpec, sfFmax]
-        try all_goals sf_leaf
+        frecipe sf_leaves Q hQ sfFmaxSpec sfFmax
+        try all_goals fleaf [sfLeaf, *]
 
 public theorem sf_floor_wp (Γ : Env) :
     ∀ xs m Q X, sfFloorSpec xs m Q X → Func.wp Γ sf_floor.body xs m Q X := by
@@ -389,7 +365,7 @@ public theorem sf_floor_wp (Γ : Env) :
   dsimp only [Func.wp, sf_floor, sf_floor_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfFloorSpec, sfFloor]
+    frecipe sf_leaves Q hQ sfFloorSpec sfFloor
 
 public theorem sf_ceil_wp (Γ : Env) (hFl : Γ.Has "sf_floor" sfFloorSpec) :
     ∀ xs m Q X, sfCeilSpec xs m Q X → Func.wp Γ sf_ceil.body xs m Q X := by
@@ -397,10 +373,10 @@ public theorem sf_ceil_wp (Γ : Env) (hFl : Γ.Has "sf_floor" sfFloorSpec) :
   dsimp only [Func.wp, sf_ceil, sf_ceil_body]
   sym =>
     fsteps
-    · sf_leaves Q hQ [sfCeilSpec, sfCeil]
+    · frecipe sf_leaves Q hQ sfCeilSpec sfCeil
     · fcall hFl
       fsteps
-      sf_leaves Q hQ [sfCeilSpec, sfCeil]
+      frecipe sf_leaves Q hQ sfCeilSpec sfCeil
 
 public theorem sf_round_wp (Γ : Env) :
     ∀ xs m Q X, sfRoundSpec xs m Q X → Func.wp Γ sf_round.body xs m Q X := by
@@ -408,7 +384,7 @@ public theorem sf_round_wp (Γ : Env) :
   dsimp only [Func.wp, sf_round, sf_round_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfRoundSpec, sfRound]
+    frecipe sf_leaves Q hQ sfRoundSpec sfRound
 
 /-! ## 4. Integer Conversions & 128-Bit Multiply Helpers -/
 
@@ -418,7 +394,7 @@ public theorem sf_to_u64_wp (Γ : Env) :
   dsimp only [Func.wp, sf_to_u64, sf_to_u64_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfToU64Spec, sfToU64]
+    frecipe sf_leaves Q hQ sfToU64Spec sfToU64
 
 public theorem sf_to_i64_wp (Γ : Env) :
     ∀ xs m Q X, sfToI64Spec xs m Q X → Func.wp Γ sf_to_i64.body xs m Q X := by
@@ -426,7 +402,7 @@ public theorem sf_to_i64_wp (Γ : Env) :
   dsimp only [Func.wp, sf_to_i64, sf_to_i64_body]
   sym =>
     fsteps
-    sf_leaves Q hQ [sfToI64Spec, sfToI64]
+    frecipe sf_leaves Q hQ sfToI64Spec sfToI64
 
 public theorem sf_of_u64_wp (Γ : Env)
     (hShr : Γ.Has "sf_shr_sticky" sfShrStickySpec)
@@ -439,7 +415,7 @@ public theorem sf_of_u64_wp (Γ : Env)
     if msb ≤ 55#64 then a <<< ((55#64 - msb).toNat % 64) else sfShrSticky a (msb - 55#64)
   sym =>
     fsteps_nogrp
-    · sf_leaves Q hQ [sfOfU64Spec, sfOfU64]
+    · frecipe sf_leaves Q hQ sfOfU64Spec sfOfU64
     · fjoin_same (fun v : BitVec 64 => v = sig56)
       · fsteps_nogrp
         fcall hRp
@@ -447,12 +423,12 @@ public theorem sf_of_u64_wp (Γ : Env)
         tactic =>
           dsimp only [sfOfU64Spec, sfPureSpec1, sfOfU64] at hQ
           dsimp only [msb, sig56] at *
-          sf_leaf hQ
+          fleaf [sfLeaf, *] at hQ ⊢
       · fsteps_nogrp
-        · tactic => dsimp only [msb, sig56]; sf_leaf
+        · tactic => dsimp only [msb, sig56]; fleaf [sfLeaf, *]
         · fcall hShr
           fsteps
-          tactic => dsimp only [msb, sig56]; sf_leaf
+          tactic => dsimp only [msb, sig56]; fleaf [sfLeaf, *]
 
 public theorem sf_mul192x64_wp (Γ : Env) :
     ∀ xs m Q X, sfMul192x64Spec xs m Q X → Func.wp Γ sf_mul192x64.body xs m Q X := by
@@ -482,7 +458,7 @@ public theorem sf_mul192_norm_wp (Γ : Env)
       generalize sfMul192x64 a2 a1 a0 b2 = w at hQ ⊢
       dsimp only [sfAddc64] at hQ
     fsteps
-    all_goals sf_leaf hQ
+    all_goals fleaf [sfLeaf, *] at hQ ⊢
 
 /-! ## 5. Arithmetic (`sf_add`, `sf_mul`, `sf_div`) & Dispatchers (`lcnf_float_*`) -/
 
@@ -547,12 +523,12 @@ public theorem sf_add_wp (Γ : Env)
   dsimp only [Func.wp, sf_add, sf_add_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfAddSpec, sfAdd]
+    frecipe sf_leaves Q hQ sfAddSpec sfAdd
     fjoin0_same (¬((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∧ (b &&& 0x7FFFFFFFFFFFFFFF) = 0))
     · fsteps_nogrp
       all_goals ftactic => try (
         have : ¬((b &&& 0x7FFFFFFFFFFFFFFF) = 0) := fun hb => ‹¬(_ ∧ _)› ⟨‹_›, hb⟩)
-      sf_leaves Q hQ [sfAddSpec, sfAdd]
+      frecipe sf_leaves Q hQ sfAddSpec sfAdd
       fjoin_same (fun (a1, b1, sa, sb, ()) =>
         a1 = (if (a &&& 0x7FFFFFFFFFFFFFFF#64) < (b &&& 0x7FFFFFFFFFFFFFFF#64) then b else a) ∧
         b1 = (if (a &&& 0x7FFFFFFFFFFFFFFF#64) < (b &&& 0x7FFFFFFFFFFFFFFF#64) then a else b) ∧
@@ -602,32 +578,32 @@ public theorem sf_add_wp (Γ : Env)
                       clear hsum1 hexp1
                     fcall hRp
                     fsteps
-                    sf_leaf hQ
+                    fleaf [sfLeaf, *] at hQ ⊢
                   · fsteps
-                    all_goals tactic => clear hQ; sf_leaf
-                · sf_leaf hQ
+                    all_goals tactic => clear hQ; fleaf [sfLeaf, *]
+                · fleaf [sfLeaf, *] at hQ ⊢
                 · fcall hRp
                   fsteps
-                  sf_leaf hQ
+                  fleaf [sfLeaf, *] at hQ ⊢
                 · fcall hRp
                   fsteps
-                  sf_leaf hQ
+                  fleaf [sfLeaf, *] at hQ ⊢
                 · fcall hRp
                   fsteps
-                  sf_leaf hQ
+                  fleaf [sfLeaf, *] at hQ ⊢
               · fsteps
-                all_goals sf_leaf
+                all_goals fleaf [sfLeaf, *]
             · fsteps
-              all_goals sf_leaf
+              all_goals fleaf [sfLeaf, *]
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
         · fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
       · fsteps
-        try all_goals sf_leaf
+        try all_goals fleaf [sfLeaf, *]
     · fsteps
-      sf_leaves Q hQ [sfAddSpec, sfAdd]
-      all_goals sf_leaf
+      frecipe sf_leaves Q hQ sfAddSpec sfAdd
+      all_goals fleaf [sfLeaf, *]
 
 private theorem sfMul_body_eq {a b : BitVec 64}
     (hfa : ¬((0x7FF0000000000000#64 : BitVec 64).toNat < (a &&& 0x7FFFFFFFFFFFFFFF#64).toNat))
@@ -674,13 +650,13 @@ public theorem sf_mul_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRoundPackSpe
   dsimp only [Func.wp, sf_mul, sf_mul_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfMulSpec, sfMul]
+    frecipe sf_leaves Q hQ sfMulSpec sfMul
     fjoin0_same ((a &&& 0x7FFFFFFFFFFFFFFF) = 0 ∨ (b &&& 0x7FFFFFFFFFFFFFFF) = 0)
     · fsteps
-      sf_leaves Q hQ [sfMulSpec, sfMul]
+      frecipe sf_leaves Q hQ sfMulSpec sfMul
     · fsteps_nogrp
-      · sf_leaf
-      · sf_leaf
+      · fleaf [sfLeaf, *]
+      · fleaf [sfLeaf, *]
       · fjoin_same (fun (ea, ma, ()) =>
           ea = (if ((a >>> 52) &&& 0x7FF#64) == 0#64 then
                   BitVec.ofInt 64 (-1022) - ((a &&& 0x000FFFFFFFFFFFFF#64).clz - 11#64)
@@ -731,11 +707,11 @@ public theorem sf_mul_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRoundPackSpe
               fcall hRp
               fsteps
             · fsteps
-              all_goals sf_leaf
+              all_goals fleaf [sfLeaf, *]
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
         · fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
 
 public theorem sf_div_wp (Γ : Env) (hDivEx : Γ.Has "sf_div_u64_exact" sfDivU64ExactSpec) :
     ∀ xs m Q X, sfDivSpec xs m Q X → Func.wp Γ sf_div.body xs m Q X := by
@@ -743,7 +719,7 @@ public theorem sf_div_wp (Γ : Env) (hDivEx : Γ.Has "sf_div_u64_exact" sfDivU64
   dsimp only [Func.wp, sf_div, sf_div_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfDivSpec, sfDiv]
+    frecipe sf_leaves Q hQ sfDivSpec sfDiv
     fjoin_same (fun num : BitVec 64 =>
       num = if ((a >>> 52) &&& 0x7FF#64) == 0#64 then a &&& 0x000FFFFFFFFFFFFF#64
             else (1#64 <<< 52) ||| (a &&& 0x000FFFFFFFFFFFFF#64))
@@ -759,15 +735,15 @@ public theorem sf_div_wp (Γ : Env) (hDivEx : Γ.Has "sf_div_u64_exact" sfDivU64
           · fsteps_nogrp
             fcall hDivEx
             fsteps
-            sf_leaves Q hQ [sfDivSpec, sfDiv]
+            frecipe sf_leaves Q hQ sfDivSpec sfDiv
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
         · fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
       · fsteps
-        try all_goals sf_leaf
+        try all_goals fleaf [sfLeaf, *]
     · fsteps
-      all_goals sf_leaf
+      all_goals fleaf [sfLeaf, *]
 
 public theorem sf_of_sci_u64_wp (Γ : Env)
     (hSm : Γ.Has "sf_of_sci_small" sfOfSciSmallSpec)
@@ -777,7 +753,7 @@ public theorem sf_of_sci_u64_wp (Γ : Env)
   dsimp only [Func.wp, sf_of_sci_u64, sf_of_sci_u64_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfOfSciU64Spec, sfOfSciU64]
+    frecipe sf_leaves Q hQ sfOfSciU64Spec sfOfSciU64
     fjoin0_same (¬(neg = 0 ∧ (310 : BitVec 64).toNat < ev.toNat))
     · fjoin0_same (¬(¬(neg = 0) ∧ (345 : BitVec 64).toNat < ev.toNat))
       · fsteps_nogrp
@@ -786,16 +762,16 @@ public theorem sf_of_sci_u64_wp (Γ : Env)
             have : ¬((345 : BitVec 64).toNat < ev.toNat) := by wnf_omega
           fcall hSm
           fsteps
-          sf_leaves Q hQ [sfOfSciU64Spec, sfOfSciU64]
+          frecipe sf_leaves Q hQ sfOfSciU64Spec sfOfSciU64
         · fcall hLg
           fsteps
-          sf_leaves Q hQ [sfOfSciU64Spec, sfOfSciU64]
+          frecipe sf_leaves Q hQ sfOfSciU64Spec sfOfSciU64
       · fsteps
-        sf_leaves Q hQ [sfOfSciU64Spec, sfOfSciU64]
-        all_goals sf_leaf
+        frecipe sf_leaves Q hQ sfOfSciU64Spec sfOfSciU64
+        all_goals fleaf [sfLeaf, *]
     · fsteps
-      sf_leaves Q hQ [sfOfSciU64Spec, sfOfSciU64]
-      all_goals sf_leaf
+      frecipe sf_leaves Q hQ sfOfSciU64Spec sfOfSciU64
+      all_goals fleaf [sfLeaf, *]
 
 public theorem lcnf_float_bin_wp (Γ : Env)
     (hAdd : Γ.Has "sf_add" sfAddSpec) (hSub : Γ.Has "sf_sub" sfSubSpec)
@@ -811,7 +787,7 @@ public theorem lcnf_float_bin_wp (Γ : Env)
     all_goals try (fcall; fsteps; ftactic => try (subst op; exact hPre))
     tactic =>
       dsimp only [lcnfFloatBinSpec, sfBinOpSupported, sfPanicCode] at hPre
-      sf_leaf hPre
+      fleaf [sfLeaf, *] at hPre ⊢
 
 public theorem lcnf_float_un_wp (Γ : Env)
     (hSqrt : Γ.Has "sf_sqrt" sfSqrtSpec) (hFl : Γ.Has "sf_floor" sfFloorSpec)
@@ -834,10 +810,10 @@ public theorem lcnf_float_un_wp (Γ : Env)
       unfold sfFloatUn at hPre
       dsimp only [sfNeg, sfAbs, sfIsNaN, sfIsInf, sfIsFinite,
         sfAbsMask, sfPosInf, sfSignMask] at hPre
-      sf_leaf hPre)
+      fleaf [sfLeaf, *] at hPre ⊢)
     tactic =>
       dsimp only [lcnfFloatUnSpec, sfUnOpSupported, sfPanicCode] at hPre
-      sf_leaf hPre
+      fleaf [sfLeaf, *] at hPre ⊢
 
 public theorem lcnf_float_of_sci_wp (Γ : Env) (hSci : Γ.Has "sf_of_sci_u64" sfOfSciU64Spec) :
     ∀ xs m Q X, lcnfFloatOfSciSpec xs m Q X → Func.wp Γ lcnf_float_of_sci.body xs m Q X := by
@@ -848,7 +824,7 @@ public theorem lcnf_float_of_sci_wp (Γ : Env) (hSci : Γ.Has "sf_of_sci_u64" sf
     all_goals try (fcall hSci; fsteps)
     all_goals tactic =>
       dsimp only [lcnfFloatOfSciSpec, sfFloatOfSci, sfPanicCode] at hPre
-      sf_leaf hPre
+      fleaf [sfLeaf, *] at hPre ⊢
 
 /-! ## 6. Loop Proofs (`sf_div_u64_exact`, `sf_sqrt`, `sf_of_sci_small`, `sf_of_sci_large`) -/
 
@@ -910,7 +886,7 @@ public theorem sf_div_u64_exact_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRo
                  rw [hsub] at hinv
                  exact hinv)
           · fsteps
-            all_goals tactic => dsimp only [sfDivStep, d, lzd]; sf_leaf
+            all_goals tactic => dsimp only [sfDivStep, d, lzd]; fleaf [sfLeaf, *]
         · ftactic =>
             have h0 : 54 - i.toNat = 0 := by wnf_omega
             have hinv := ‹sfDivLoop d (54 - i.toNat) rem q = _›
@@ -921,11 +897,11 @@ public theorem sf_div_u64_exact_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRo
           · fsteps_nogrp
             fcall hRp
             fsteps
-            sf_leaf hQ
+            fleaf [sfLeaf, *] at hQ ⊢
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
     · fsteps
-      all_goals tactic => dsimp only [exp1, rem0, exp0, n, d, lzn, lzd]; sf_leaf
+      all_goals tactic => dsimp only [exp1, rem0, exp0, n, d, lzn, lzd]; fleaf [sfLeaf, *]
 
 private theorem sfSqrt_body_eq {a : BitVec 64}
     (hfa : ¬((0x7FF0000000000000#64 : BitVec 64).toNat < (a &&& 0x7FFFFFFFFFFFFFFF#64).toNat))
@@ -959,7 +935,7 @@ public theorem sf_sqrt_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRoundPackSp
   dsimp only [Func.wp, sf_sqrt, sf_sqrt_body]
   sym =>
     fsteps_nogrp
-    sf_leaves Q hQ [sfSqrtSpec, sfSqrt]
+    frecipe sf_leaves Q hQ sfSqrtSpec sfSqrt
     fjoin_same (fun (ea, ma0, ()) =>
       ea = (if ((a >>> 52) &&& 0x7FF#64) == 0#64 then
               BitVec.ofInt 64 (-1022) - ((a &&& 0x000FFFFFFFFFFFFF#64).clz - 11#64)
@@ -1021,9 +997,9 @@ public theorem sf_sqrt_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRoundPackSp
                   simp only [sf_bv_lt_eq] at hb2
                   rw [← hb2]
                   clear hb2
-                  sf_leaf
+                  fleaf [sfLeaf, *]
             · fsteps
-              all_goals sf_leaf
+              all_goals fleaf [sfLeaf, *]
           · ftactic =>
               have h0 : 55 - i.toNat = 0 := by wnf_omega
               have hinv := ‹sfSqrtLoop ma1 i.toNat (55 - i.toNat) q rem = sqrtRes›
@@ -1040,11 +1016,11 @@ public theorem sf_sqrt_wp (Γ : Env) (hRp : Γ.Has "sf_round_pack" sfRoundPackSp
                 rw [‹st = _›]
                 exact hQ
             · fsteps
-              all_goals sf_leaf
+              all_goals fleaf [sfLeaf, *]
       · fsteps
-        all_goals sf_leaf
+        all_goals fleaf [sfLeaf, *]
     · fsteps
-      all_goals sf_leaf
+      all_goals fleaf [sfLeaf, *]
 
 private theorem sfOfSciSmall_pos_eq {mv neg ev : BitVec 64} (hpos : neg = 0#64) :
     let p5 := sfPow5Loop ev.toNat 1#64
@@ -1103,7 +1079,7 @@ public theorem sf_of_sci_small_wp (Γ : Env)
           dsimp only [sfOfSciSmallSpec, sfPureSpec3, sfOfSciSmall] at hQ
           rw [← hinv] at hQ
           clear hinv h0
-          sf_leaf hQ
+          fleaf [sfLeaf, *] at hQ ⊢
       · fjoin_same (fun (lo1, hi1, exp1, ()) =>
           lo1 = (if BitVec.ofNat 64 (mv.toNat * p5.toNat / 2 ^ 64) != 0#64 then
                    if (BitVec.ofNat 64 (mv.toNat * p5.toNat / 2 ^ 64)).clz != 0#64 then
@@ -1145,9 +1121,9 @@ public theorem sf_of_sci_small_wp (Γ : Env)
             fcall hRp
             fsteps
           · fsteps
-            all_goals sf_leaf
+            all_goals fleaf [sfLeaf, *]
         · fsteps
-          all_goals sf_leaf
+          all_goals fleaf [sfLeaf, *]
 
 private theorem sfOfSciLargeLoop_unfold {k : Nat}
     {remE a2 a1 a0 ea b2 b1 b0 eb : BitVec 64} (hne : ¬(remE = 0#64)) :
@@ -1304,20 +1280,20 @@ public theorem sf_of_sci_large_wp (Γ : Env)
                         try dsimp only [ofNat_double] at hpos1
                         have : ¬(remE >>> 1 = 0) := bv64_ne_zero_of_pos hpos1
                         dsimp only [sfFp192MulNorm]
-                        sf_leaf
+                        fleaf [sfLeaf, *]
                     · fsteps
                       tactic =>
                         try dsimp only [ofNat_double] at hle1
                         have : remE >>> 1 = 0 :=
                           BitVec.eq_of_toNat_eq (Nat.eq_zero_of_le_zero hle1)
-                        sf_leaf
+                        fleaf [sfLeaf, *]
                 · fsteps_nogrp
                   · fcall hMulNorm
                     fsteps
                     tactic =>
                       dsimp only [sfFp192MulNorm]
-                      sf_leaf
-                  · sf_leaf
+                      fleaf [sfLeaf, *]
+                  · fleaf [sfLeaf, *]
               · ftactic =>
                   have h0 : remE = 0#64 := bv64_eq_zero_of_not_pos ‹_›
                   subst h0
@@ -1341,16 +1317,16 @@ public theorem sf_of_sci_large_wp (Γ : Env)
                     fcall hRp
                     fsteps
                   · fsteps
-                    all_goals sf_leaf
+                    all_goals fleaf [sfLeaf, *]
                 · fsteps
-                  all_goals sf_leaf
+                  all_goals fleaf [sfLeaf, *]
           · fsteps
-            all_goals tactic => dsimp only [eb32]; sf_leaf
+            all_goals tactic => dsimp only [eb32]; fleaf [sfLeaf, *]
         · fsteps
-          all_goals tactic => dsimp only [b0_0]; sf_leaf
+          all_goals tactic => dsimp only [b0_0]; fleaf [sfLeaf, *]
       · fsteps
-        all_goals tactic => dsimp only [b1_0]; sf_leaf
+        all_goals tactic => dsimp only [b1_0]; fleaf [sfLeaf, *]
     · fsteps
-      all_goals tactic => dsimp only [b2_0]; sf_leaf
+      all_goals tactic => dsimp only [b2_0]; fleaf [sfLeaf, *]
 
 end LeanQbe.T.LeanLCNF.Runtime.SoftFloat

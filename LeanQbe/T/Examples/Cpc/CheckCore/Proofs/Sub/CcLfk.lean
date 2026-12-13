@@ -186,57 +186,52 @@ private theorem lfk_eff_neg_true {negBv : BitVec 64} (h01 : negBv = 0#64 ∨ neg
     (hne : negBv ≠ 0#64) : (negBv != 0#64) = true := by
   rcases h01 with rfl | rfl; exact absurd rfl hne; rfl
 
-local macro "step_lin_accum_norm_op" aS:ident "," ml:ident "," d:ident "," in0:ident ","
-    cert:ident "," tid:ident "," nr:ident "," hJnorm:ident "," hnodePack:ident ","
-    haNodesSz:ident "," htL:ident "," hSpack:ident "," hstIn0:ident "," hstCert:ident ","
-    hmDL:ident "," hnbEq:ident "," htS:ident "," hfNr:ident "," hret0_L:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun hasNeB => ?_) (fun has0B => ?_)
-    · have hasNe : $aS ≠ 0 := fun hz => (bne_iff_ne.mp hasNeB) (BitVec.eq_of_toNat_eq hz)
-      refine wp_fwd_P1 (fun o m' => m' = $ml ∧ NormOpOk $d $in0 $cert $aS ($tid).toNat $nr o)
-        (fun x _ ⟨hm', hx⟩ => hm' ▸ $hJnorm (x, ()) hx) fun _ hJsp => ?_
-      have hnp := $hnodePack ($tid).toNat (by rw [$haNodesSz:ident]; exact $htL)
-      refine wp_call_node_spack $hSpack
-        (by dsimp only [Arg.val]; rwa [$hstIn0:ident, $hstCert:ident])
-        (by dsimp only [Arg.val]; rw [$hstIn0:ident, $hstCert:ident]; exact $hmDL)
-        (by dsimp only [Arg.val]; rw [$hnbEq:ident]; exact $htL)
-        (by dsimp only [Arg.val]; exact hnp.1) ?_
-      have hspMatch : SortPackMatches (($d).nodeSortExt ($tid).toNat)
-          (rawNodeSpack $in0 $cert ($tid).toNat) := hnp.2.2
-      c0_hstraight; refine wp_jnz_split' (fun hspNeB => ?_) (fun hspIB => ?_)
-      · have hneI : ($d).nodeSortExt ($tid).toNat ≠ .int :=
-          fun hI => (bne_iff_ne.mp hspNeB) (hspMatch.2.1.mpr hI)
-        have htIR : ($d).nodeSortExt ($tid).toNat = .int ∨
-            ($d).nodeSortExt ($tid).toNat = .real := by
-          have h1 := ($htS).2; simp only [hasNe, ↓reduceIte] at h1; exact h1
-        have htR : ($d).nodeSortExt ($tid).toNat = .real := htIR.resolve_left hneI
-        refine wp_fwd_P1 _ hJsp fun _ hJr1 => ?_
-        c0_hstraight; refine wp_jnz_split' (fun hRA => ?_) (fun _ => ?_)
-        · c0_hstraight; exact hJr1 _ _
-            ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inl ⟨lfk_norm_op_eq ($hfNr).2.2.1 _ hRA rfl,
-              rfl⟩)⟩⟩
-        · refine wp_fwd_P1 _ hJr1 fun _ hJr2 => ?_
-          c0_hstraight; refine wp_jnz_split' (fun hRS => ?_) (fun _ => ?_)
-          · c0_hstraight; exact hJr2 _ _
-              ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inr (Or.inl
-                ⟨lfk_norm_op_eq ($hfNr).2.2.1 _ hRS rfl, rfl⟩))⟩⟩
-          · refine wp_fwd_P1 _ hJr2 fun _ hJr3 => ?_
-            c0_hstraight; refine wp_jnz_split' (fun hRM => ?_) (fun _ => ?_)
-            · c0_hstraight; exact hJr3 _ _
-                ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inr (Or.inr
-                  ⟨lfk_norm_op_eq ($hfNr).2.2.1 _ hRM rfl, rfl⟩))⟩⟩
-            · c0_hstraight; refine wp_jnz_split' (fun hRN => ?_) (fun _ => $hret0_L)
-              c0_hstraight; exact hJr3 _ _
-                ⟨rfl, Or.inr ⟨hasNe, htR, Or.inl ⟨lfk_norm_op_eq ($hfNr).2.2.1 _ hRN rfl,
-                  rfl⟩⟩⟩
-      · have hspI : rawNodeSpack $in0 $cert ($tid).toNat = 0x0000000100000000#64 :=
-          bne_eq_false_iff_eq.mp hspIB
-        c0_hstraight; exact hJsp _ _ ⟨rfl, Or.inl ⟨hspMatch.2.1.mp hspI, rfl⟩⟩
-    · have has0 : $aS = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp has0B)
-      have htI : ($d).nodeSortExt ($tid).toNat = .int := by
-        have h1 := ($htS).2; simp only [has0, ↓reduceIte] at h1; exact h1
-      c0_hstraight; exact $hJnorm _ (Or.inl ⟨htI, rfl⟩)
-  ))
+local fc_recipe! step_lin_accum_norm_op := "
+  c0_hstraight; refine wp_jnz_split' (fun hasNeB => ?_) (fun has0B => ?_)
+  · have hasNe : aS ≠ 0 := fun hz => (bne_iff_ne.mp hasNeB) (BitVec.eq_of_toNat_eq hz)
+    refine wp_fwd_P1 (fun o m' => m' = ml ∧ NormOpOk d in0 cert aS (tid).toNat nr o)
+      (fun x _ ⟨hm', hx⟩ => hm' ▸ hJnorm (x, ()) hx) fun _ hJsp => ?_
+    have hnp := hnodePack (tid).toNat (by rw [haNodesSz]; exact htL)
+    refine wp_call_node_spack hSpack
+      (by dsimp only [Arg.val]; rwa [hstIn0, hstCert])
+      (by dsimp only [Arg.val]; rw [hstIn0, hstCert]; exact hmDL)
+      (by dsimp only [Arg.val]; rw [hnbEq]; exact htL)
+      (by dsimp only [Arg.val]; exact hnp.1) ?_
+    have hspMatch : SortPackMatches ((d).nodeSortExt (tid).toNat)
+        (rawNodeSpack in0 cert (tid).toNat) := hnp.2.2
+    c0_hstraight; refine wp_jnz_split' (fun hspNeB => ?_) (fun hspIB => ?_)
+    · have hneI : (d).nodeSortExt (tid).toNat ≠ .int :=
+        fun hI => (bne_iff_ne.mp hspNeB) (hspMatch.2.1.mpr hI)
+      have htIR : (d).nodeSortExt (tid).toNat = .int ∨
+          (d).nodeSortExt (tid).toNat = .real := by
+        have h1 := (htS).2; simp only [hasNe, ↓reduceIte] at h1; exact h1
+      have htR : (d).nodeSortExt (tid).toNat = .real := htIR.resolve_left hneI
+      refine wp_fwd_P1 _ hJsp fun _ hJr1 => ?_
+      c0_hstraight; refine wp_jnz_split' (fun hRA => ?_) (fun _ => ?_)
+      · c0_hstraight; exact hJr1 _ _
+          ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inl ⟨lfk_norm_op_eq (hfNr).2.2.1 _ hRA rfl,
+            rfl⟩)⟩⟩
+      · refine wp_fwd_P1 _ hJr1 fun _ hJr2 => ?_
+        c0_hstraight; refine wp_jnz_split' (fun hRS => ?_) (fun _ => ?_)
+        · c0_hstraight; exact hJr2 _ _
+            ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inr (Or.inl
+              ⟨lfk_norm_op_eq (hfNr).2.2.1 _ hRS rfl, rfl⟩))⟩⟩
+        · refine wp_fwd_P1 _ hJr2 fun _ hJr3 => ?_
+          c0_hstraight; refine wp_jnz_split' (fun hRM => ?_) (fun _ => ?_)
+          · c0_hstraight; exact hJr3 _ _
+              ⟨rfl, Or.inr ⟨hasNe, htR, Or.inr (Or.inr (Or.inr
+                ⟨lfk_norm_op_eq (hfNr).2.2.1 _ hRM rfl, rfl⟩))⟩⟩
+          · c0_hstraight; refine wp_jnz_split' (fun hRN => ?_) (fun _ => hret0_L)
+            c0_hstraight; exact hJr3 _ _
+              ⟨rfl, Or.inr ⟨hasNe, htR, Or.inl ⟨lfk_norm_op_eq (hfNr).2.2.1 _ hRN rfl,
+                rfl⟩⟩⟩
+    · have hspI : rawNodeSpack in0 cert (tid).toNat = 0x0000000100000000#64 :=
+        bne_eq_false_iff_eq.mp hspIB
+      c0_hstraight; exact hJsp _ _ ⟨rfl, Or.inl ⟨hspMatch.2.1.mp hspI, rfl⟩⟩
+  · have has0 : aS = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp has0B)
+    have htI : (d).nodeSortExt (tid).toNat = .int := by
+      have h1 := (htS).2; simp only [has0, ↓reduceIte] at h1; exact h1
+    c0_hstraight; exact hJnorm _ (Or.inl ⟨htI, rfl⟩)"
 
 private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32" cpcAuxRd32Spec)
     (hAddr : Γ.Has "cpc_node_addr" cpcNodeAddrSpec) (hSpack : Γ.Has "cpc_node_spack"
@@ -601,8 +596,7 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
                     dsimp only [Arg.val] at hmN2; c0_hstraight; apply hJs1; rw [hsp1_1]
                     exact lstate_unary false hctx htL hnr har1 hsp1Lt haL hsL (by fperm hmN2)
                       haccB hstkK1 hpop ⟨hnegSc, hopNeg⟩
-                · step_lin_accum_norm_op aS, ml, d, in0, cert, tid, nr, hJnorm, hnodePack,
-                    haNodesSz, htL, hSpack, hstIn0, hstCert, hmDL, hnbEq, htS, hfNr, hret0_L
+                · frecipe step_lin_accum_norm_op
               · c0_hstraight; refine wp_jnz_split' (fun hasNeB => ?_) (fun _ => hJtrF () trivial)
                 c0_hstraight; refine wp_jnz_split' (fun har1B => ?_) (fun _ => hJtrF () trivial)
                 c0_hstraight; refine wp_jnz_split' (fun hopTRB => ?_) (fun _ => hJtrF () trivial)
@@ -652,202 +646,193 @@ private theorem cpc_lin_accum_expr_wp (Γ : Env) (hAux32 : Γ.Has "cpc_aux_rd32"
       c0_hfast_nogrp_nobound
       exact hJfm _ ⟨hpSEq.symm, hhtM.symm⟩
 #assert_std3 cpc_lin_accum_expr_wp
+section
+end
 
-local macro "step_match_lfk_zero_init" in0Ptr:ident "," certPtr:ident "," workPtr:ident ","
-    scratchPtr:ident "," in0:ident "," cert:ident "," st:ident "," nVars:ident ","
-    scrLen:ident "," R_hyp:ident "," F:ident "," hscrMin:ident "," hscrFit:ident ","
-    hmS:ident "," mS:ident "," accZ:ident "," haZL:ident "," hmZ:ident "," hzZ:ident ","
-    mlZ:ident : tactic =>
-  `(tactic| (
-    obtain ⟨accWs0, ha0L, hmAcc0⟩ := match_mem_of_reg $hscrMin $hscrFit $hmS
-    refine wp_loop_inv (ts := [i64])
-      (fun (v, ()) ml => v.toNat ≤ $nVars ∧ ∃ accZ : List (BitVec 64),
-        accZ.length = $nVars ∧
-        MatchAtomAccMem $in0Ptr $certPtr $workPtr $scratchPtr $in0 $cert $st $nVars
-          ($scrLen - 8 * $nVars) accZ $R_hyp none $F ml ∧ ∀ i < v.toNat, accZ.getD i 0#64 = 0#64)
-      (fun (v, ()) _ => $nVars - v.toNat)
-      (fun _ hJv0 => by
-        c0_hfast_nogrp_nobound
-        exact hJv0 (0#64, ()) $mS ⟨Nat.zero_le _, accWs0, ha0L, hmAcc0,
-          fun _ hk => absurd hk (Nat.not_lt_zero _)⟩)
-      (fun _ ⟨v, ⟨⟩⟩ $mlZ ⟨hvLe, $accZ, $haZL, $hmZ, $hzZ⟩ ihZ => ?_)
-    (try dsimp only [Blocks.get]); c0_hstraight
-    refine wp_jnz_split' (fun hvLtB => ?_) (fun hvGeB => ?_)
-    · have hvLt : v.toNat < $nVars := cpc_arg_ult_true hvLtB
-      c0_hstraight
-      refine wp_store_acc64 $scratchPtr v.toNat (by omega) (match_mem_focus_arr.mp $hmZ)
-        (by dsimp only [Arg.val]; rw [cpc_bv64_mul8_eq_ofNat (by omega)]) fun m1 hm1 => ?_
-      dsimp only [Arg.val] at hm1
-      change (array (t := i64) $scratchPtr (($accZ).set v.toNat 0#64) ⋆ _) m1 at hm1
+local fc_recipe! step_match_lfk_zero_init := "
+  obtain ⟨accWs0, ha0L, hmAcc0⟩ := match_mem_of_reg hscrMin hscrFit hmS
+  refine wp_loop_inv (ts := [i64])
+    (fun (v, ()) ml => v.toNat ≤ nVars ∧ ∃ accZ : List (BitVec 64),
+      accZ.length = nVars ∧
+      MatchAtomAccMem in0Ptr certPtr workPtr scratchPtr in0 cert st nVars
+        (scrLen - 8 * nVars) accZ R_hyp none F ml ∧ ∀ i < v.toNat, accZ.getD i 0#64 = 0#64)
+    (fun (v, ()) _ => nVars - v.toNat)
+    (fun _ hJv0 => by
       c0_hfast_nogrp_nobound
-      have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
-      refine ihZ (v + (1 : Val i64), ()) m1 (by dsimp only; rw [hv1]; omega)
-        ⟨by rw [hv1]; omega, ($accZ).set v.toNat 0#64, by rw [List.length_set]; exact $haZL,
-         match_mem_focus_arr.mpr hm1, fun i hi => ?_⟩
-      rw [hv1] at hi; by_cases hie : i = v.toNat
-      · subst hie; exact gd_eq_m2 _ _ _ _ (by omega)
-      · rw [gd_ne_m2 _ _ _ _ _ (Ne.symm hie)]; exact $hzZ i (by omega)
-    have hvEq : v.toNat = $nVars := by
-      have hge := lfk_bv64_ult_false hvGeB; change $nVars ≤ v.toNat at hge; omega
-    rw [hvEq] at $hzZ:ident))
+      exact hJv0 (0#64, ()) mS ⟨Nat.zero_le _, accWs0, ha0L, hmAcc0,
+        fun _ hk => absurd hk (Nat.not_lt_zero _)⟩)
+    (fun _ ⟨v, ⟨⟩⟩ mlZ ⟨hvLe, accZ, haZL, hmZ, hzZ⟩ ihZ => ?_)
+  (try dsimp only [Blocks.get]); c0_hstraight
+  refine wp_jnz_split' (fun hvLtB => ?_) (fun hvGeB => ?_)
+  · have hvLt : v.toNat < nVars := cpc_arg_ult_true hvLtB
+    c0_hstraight
+    refine wp_store_acc64 scratchPtr v.toNat (by omega) (match_mem_focus_arr.mp hmZ)
+      (by dsimp only [Arg.val]; rw [cpc_bv64_mul8_eq_ofNat (by omega)]) fun m1 hm1 => ?_
+    dsimp only [Arg.val] at hm1
+    change (array (t := i64) scratchPtr ((accZ).set v.toNat 0#64) ⋆ _) m1 at hm1
+    c0_hfast_nogrp_nobound
+    have hv1 : (v + (1 : Val i64)).toNat = v.toNat + 1 := cpc_bv64_succ_toNat (by omega)
+    refine ihZ (v + (1 : Val i64), ()) m1 (by dsimp only; rw [hv1]; omega)
+      ⟨by rw [hv1]; omega, (accZ).set v.toNat 0#64, by rw [List.length_set]; exact haZL,
+       match_mem_focus_arr.mpr hm1, fun i hi => ?_⟩
+    rw [hv1] at hi; by_cases hie : i = v.toNat
+    · subst hie; exact gd_eq_m2 _ _ _ _ (by omega)
+    · rw [gd_ne_m2 _ _ _ _ _ (Ne.symm hie)]; exact hzZ i (by omega)
+  have hvEq : v.toNat = nVars := by
+    have hge := lfk_bv64_ult_false hvGeB; change nVars ≤ v.toNat at hge; omega
+  rw [hvEq] at hzZ"
 
-local macro "step_match_lfk_tight" hypBs:ident "," hkDec:ident "," h:ident ","
-    relBv:ident "," isIntAtom:ident "," hJtight:ident "," hret0_m:ident : tactic =>
-  `(tactic| (
-    have hkindNat : (auxRd64 $hypBs 0 &&& (255 : Val i64)).toNat =
-        (auxRd64 $hypBs 0).toNat % 256 := by
-      change (auxRd64 $hypBs 0 &&& 0xFF#64).toNat = _
-      rw [BitVec.toNat_and, show (0xFF#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
-        Nat.and_two_pow_sub_one_eq_mod]
-    c0_hstraight; refine wp_jnz_split' (fun hk0B => ?_) (fun _ => ?_)
-    · have hkLe : ($h).kind = .le := by
-        have h0 : (auxRd64 $hypBs 0).toNat % 256 = 0 := by
-          rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk0B)
-        rw [h0] at $hkDec:ident; exact (Option.some.inj $hkDec).symm
-      refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact $hJtight xs h') fun _ hJt0 => ?_
-      c0_hstraight; refine wp_jnz_split' (fun hr1B => ?_) (fun _ => ?_)
-      · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJt0 xs h') fun _ hJt1 => ?_
-        c0_hstraight; refine wp_jnz_split' (fun hii1B => ?_) (fun _ => ?_)
-        · c0_hfast_nogrp_nobound
-          have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
-          have hii1 : $isIntAtom = true := beq_iff_eq.mpr (of_decide_eq_true hii1B)
-          exact hJt1 (1#32, ()) ⟨Or.inr rfl, Or.inr ⟨rfl, hii1⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
-        · c0_hfast_nogrp_nobound
-          have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
-          exact hJt1 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
-            Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inl hr1), rfl⟩⟩⟩
-      · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hr0B => ?_)
-        · c0_hstraight
-          refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m)
-            (fun hr2B => by
-              c0_hfast_nogrp_nobound
-              have hr2 : ($relBv).toNat = 2 :=
-                congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
-              exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
-                Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inr hr2), rfl⟩⟩⟩)
-        · c0_hfast_nogrp_nobound
-          have hr0 : ($relBv).toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr0B)
-          exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
-            Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩
-    · refine wp_join_grp_mem
-        (fun _ => (($h).kind = .lt ∧ ($relBv).toNat = 1) ∨ (($h).kind = .eq ∧ ($relBv).toNat = 2))
-        (fun _ h' => by
-          c0_hfast_nobound
-          exact $hJtight (0#32, ()) ⟨Or.inl rfl, Or.inl rfl, h'.elim
-            (fun ⟨h1, h2⟩ => Or.inr (Or.inl ⟨h1, h2, rfl⟩))
-            (fun ⟨h1, h2⟩ => Or.inr (Or.inr ⟨h1, h2, rfl⟩))⟩)
-        fun _ hJt2 => ?_
-      c0_hstraight; refine wp_jnz_split' (fun hk1B => ?_) (fun _ => ?_)
-      · have hkLt : ($h).kind = .lt := by
-          have h1 : (auxRd64 $hypBs 0).toNat % 256 = 1 := by
-            rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk1B)
-          rw [h1] at $hkDec:ident; exact (Option.some.inj $hkDec).symm
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m) (fun hr1B => ?_)
-        c0_hfast_nogrp_nobound
-        have hr1 : ($relBv).toNat = 1 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr1B)
-        exact hJt2 () (Or.inl ⟨hkLt, hr1⟩)
+local fc_recipe! step_match_lfk_tight := "
+  have hkindNat : (auxRd64 hypBs 0 &&& (255 : Val i64)).toNat =
+      (auxRd64 hypBs 0).toNat % 256 := by
+    change (auxRd64 hypBs 0 &&& 0xFF#64).toNat = _
+    rw [BitVec.toNat_and, show (0xFF#64 : BitVec 64).toNat = 2 ^ 8 - 1 from rfl,
+      Nat.and_two_pow_sub_one_eq_mod]
+  c0_hstraight; refine wp_jnz_split' (fun hk0B => ?_) (fun _ => ?_)
+  · have hkLe : (h).kind = .le := by
+      have h0 : (auxRd64 hypBs 0).toNat % 256 = 0 := by
+        rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk0B)
+      rw [h0] at hkDec; exact (Option.some.inj hkDec).symm
+    refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJtight xs h') fun _ hJt0 => ?_
+    c0_hstraight; refine wp_jnz_split' (fun hr1B => ?_) (fun _ => ?_)
+    · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJt0 xs h') fun _ hJt1 => ?_
+      c0_hstraight; refine wp_jnz_split' (fun hii1B => ?_) (fun _ => ?_)
+      · c0_hfast_nogrp_nobound
+        have hr1 : (relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
+        have hii1 : isIntAtom = true := beq_iff_eq.mpr (of_decide_eq_true hii1B)
+        exact hJt1 (1#32, ()) ⟨Or.inr rfl, Or.inr ⟨rfl, hii1⟩, Or.inl ⟨hkLe, Or.inl ⟨hr1, rfl⟩⟩⟩
+      · c0_hfast_nogrp_nobound
+        have hr1 : (relBv).toNat = 1 := congrArg BitVec.toNat (of_decide_eq_true hr1B)
+        exact hJt1 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+          Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inl hr1), rfl⟩⟩⟩
+    · c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hr0B => ?_)
       · c0_hstraight
-        refine wp_jnz_split' (fun hk2B => ?_) (fun _ => by c0_hfast_nobound; exact $hret0_m)
-        have hkEq : ($h).kind = .eq := by
-          have h2 : (auxRd64 $hypBs 0).toNat % 256 = 2 := by
-            rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk2B)
-          rw [h2] at $hkDec:ident; exact (Option.some.inj $hkDec).symm
-        c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m) (fun hr2B => ?_)
-        c0_hfast_nogrp_nobound
-        have hr2 : ($relBv).toNat = 2 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
-        exact hJt2 () (Or.inr ⟨hkEq, hr2⟩)))
+        refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_m)
+          (fun hr2B => by
+            c0_hfast_nogrp_nobound
+            have hr2 : (relBv).toNat = 2 :=
+              congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
+            exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+              Or.inl ⟨hkLe, Or.inr ⟨Or.inr (Or.inr hr2), rfl⟩⟩⟩)
+      · c0_hfast_nogrp_nobound
+        have hr0 : (relBv).toNat = 0 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr0B)
+        exact hJt0 (0#32, ()) ⟨Or.inl rfl, Or.inl rfl,
+          Or.inl ⟨hkLe, Or.inr ⟨Or.inl hr0, rfl⟩⟩⟩
+  · refine wp_join_grp_mem
+      (fun _ => ((h).kind = .lt ∧ (relBv).toNat = 1) ∨ ((h).kind = .eq ∧ (relBv).toNat = 2))
+      (fun _ h' => by
+        c0_hfast_nobound
+        exact hJtight (0#32, ()) ⟨Or.inl rfl, Or.inl rfl, h'.elim
+          (fun ⟨h1, h2⟩ => Or.inr (Or.inl ⟨h1, h2, rfl⟩))
+          (fun ⟨h1, h2⟩ => Or.inr (Or.inr ⟨h1, h2, rfl⟩))⟩)
+      fun _ hJt2 => ?_
+    c0_hstraight; refine wp_jnz_split' (fun hk1B => ?_) (fun _ => ?_)
+    · have hkLt : (h).kind = .lt := by
+        have h1 : (auxRd64 hypBs 0).toNat % 256 = 1 := by
+          rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk1B)
+        rw [h1] at hkDec; exact (Option.some.inj hkDec).symm
+      c0_hstraight
+      refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_m) (fun hr1B => ?_)
+      c0_hfast_nogrp_nobound
+      have hr1 : (relBv).toNat = 1 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr1B)
+      exact hJt2 () (Or.inl ⟨hkLt, hr1⟩)
+    · c0_hstraight
+      refine wp_jnz_split' (fun hk2B => ?_) (fun _ => by c0_hfast_nobound; exact hret0_m)
+      have hkEq : (h).kind = .eq := by
+        have h2 : (auxRd64 hypBs 0).toNat % 256 = 2 := by
+          rw [← hkindNat]; exact congrArg BitVec.toNat (of_decide_eq_true hk2B)
+        rw [h2] at hkDec; exact (Option.some.inj hkDec).symm
+      c0_hstraight
+      refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_m) (fun hr2B => ?_)
+      c0_hfast_nogrp_nobound
+      have hr2 : (relBv).toNat = 2 := congrArg BitVec.toNat (bne_eq_false_iff_eq.mp hr2B)
+      exact hJt2 () (Or.inr ⟨hkEq, hr2⟩)"
 
-local macro "step_match_lfk_rel" in0:ident "," cert:ident "," curBv:ident ","
-    nr:ident "," hbNr:ident "," hneg01:term "," hctx:ident "," hcurLt:ident ","
-    hnr:ident "," har2:ident "," ha0S:term "," hopRaw:term "," d:ident ","
-    isIntAtom:ident "," hJrel:ident "," hret0_m:ident : tactic =>
-  `(tactic| (
-    have huA0 : UInt32.ofBitVec (rawNodeRec $in0 $cert ($curBv).toNat).a0 = ($nr).a0 := by
-      rw [($hbNr).2.2.2.2.1, UInt32.ofBitVec_toBitVec]
-    have huA1 : UInt32.ofBitVec (rawNodeRec $in0 $cert ($curBv).toNat).a1 = ($nr).a1 := by
-      rw [($hbNr).2.2.2.2.2.1, UInt32.ofBitVec_toBitVec]
-    c0_hstraight; refine wp_jnz_split' (fun hopLeB => ?_) (fun _ => ?_)
-    · rcases cmp_op_and_rhs_sort $hctx $hcurLt $hnr $har2 $ha0S $hopRaw
-        (opI := .intLe) (opR := .realLe) rfl rfl (Or.inl rfl)
-        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) hopLeB with ⟨ho, ha1S⟩
-      refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact $hJrel xs h') fun _ hJb => ?_
+local fc_recipe! step_match_lfk_rel := "
+  have huA0 : UInt32.ofBitVec (rawNodeRec in0 cert (curBv).toNat).a0 = (nr).a0 := by
+    rw [(hbNr).2.2.2.2.1, UInt32.ofBitVec_toBitVec]
+  have huA1 : UInt32.ofBitVec (rawNodeRec in0 cert (curBv).toNat).a1 = (nr).a1 := by
+    rw [(hbNr).2.2.2.2.2.1, UInt32.ofBitVec_toBitVec]
+  c0_hstraight; refine wp_jnz_split' (fun hopLeB => ?_) (fun _ => ?_)
+  · rcases cmp_op_and_rhs_sort hctx hcurLt hnr har2 ha0S hopRaw
+      (opI := .intLe) (opR := .realLe) rfl rfl (Or.inl rfl)
+      (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))) hopLeB with ⟨ho, ha1S⟩
+    refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJrel xs h') fun _ hJb => ?_
+    c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun hneB => ?_)
+    · c0_hfast_nogrp_nobound
+      exact hJb (0#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
+        Or.inl ⟨ho, Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA0, huA1⟩⟩⟩
+    · c0_hfast_nogrp_nobound
+      exact hJb (1#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
+        Or.inl ⟨ho, Or.inr ⟨lfk_eff_neg_true hneg01 (of_decide_eq_false hneB), rfl,
+          huA1, huA0⟩⟩⟩
+  · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJrel xs h') fun _ hJr1 => ?_
+    c0_hstraight; refine wp_jnz_split' (fun hopLtB => ?_) (fun _ => ?_)
+    · rcases cmp_op_and_rhs_sort hctx hcurLt hnr har2 ha0S hopRaw
+        (opI := .intLt) (opR := .realLt) rfl rfl (Or.inr (Or.inl rfl))
+        (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))) hopLtB with ⟨ho, ha1S⟩
+      refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr1 xs h') fun _ hJb => ?_
       c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun hneB => ?_)
       · c0_hfast_nogrp_nobound
-        exact hJb (0#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
-          Or.inl ⟨ho, Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA0, huA1⟩⟩⟩
+        exact hJb (1#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
+          Or.inr (Or.inl ⟨ho, Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl,
+            huA0, huA1⟩⟩)⟩
       · c0_hfast_nogrp_nobound
-        exact hJb (1#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
-          Or.inl ⟨ho, Or.inr ⟨lfk_eff_neg_true $hneg01 (of_decide_eq_false hneB), rfl,
-            huA1, huA0⟩⟩⟩
-    · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact $hJrel xs h') fun _ hJr1 => ?_
-      c0_hstraight; refine wp_jnz_split' (fun hopLtB => ?_) (fun _ => ?_)
-      · rcases cmp_op_and_rhs_sort $hctx $hcurLt $hnr $har2 $ha0S $hopRaw
-          (opI := .intLt) (opR := .realLt) rfl rfl (Or.inr (Or.inl rfl))
-          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))) hopLtB with ⟨ho, ha1S⟩
-        refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr1 xs h') fun _ hJb => ?_
+        exact hJb (0#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
+          Or.inr (Or.inl ⟨ho, Or.inr ⟨lfk_eff_neg_true hneg01 (of_decide_eq_false hneB), rfl,
+            huA1, huA0⟩⟩)⟩
+    · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr1 xs h') fun _ hJr2 => ?_
+      c0_hstraight; refine wp_jnz_split' (fun hopGeB => ?_) (fun _ => ?_)
+      · rcases cmp_op_and_rhs_sort hctx hcurLt hnr har2 ha0S hopRaw
+          (opI := .intGe) (opR := .realGe) rfl rfl (Or.inr (Or.inr (Or.inl rfl)))
+          (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))) hopGeB with
+          ⟨ho, ha1S⟩
+        refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr2 xs h') fun _ hJb => ?_
         c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun hneB => ?_)
         · c0_hfast_nogrp_nobound
-          exact hJb (1#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
-            Or.inr (Or.inl ⟨ho, Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl,
-              huA0, huA1⟩⟩)⟩
-        · c0_hfast_nogrp_nobound
           exact hJb (0#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
-            Or.inr (Or.inl ⟨ho, Or.inr ⟨lfk_eff_neg_true $hneg01 (of_decide_eq_false hneB), rfl,
-              huA1, huA0⟩⟩)⟩
-      · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr1 xs h') fun _ hJr2 => ?_
-        c0_hstraight; refine wp_jnz_split' (fun hopGeB => ?_) (fun _ => ?_)
-        · rcases cmp_op_and_rhs_sort $hctx $hcurLt $hnr $har2 $ha0S $hopRaw
-            (opI := .intGe) (opR := .realGe) rfl rfl (Or.inr (Or.inr (Or.inl rfl)))
-            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))) hopGeB with
-            ⟨ho, ha1S⟩
-          refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr2 xs h') fun _ hJb => ?_
+            Or.inr (Or.inr (Or.inl ⟨ho,
+              Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA1, huA0⟩⟩))⟩
+        · c0_hfast_nogrp_nobound
+          exact hJb (1#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
+            Or.inr (Or.inr (Or.inl ⟨ho,
+              Or.inr ⟨lfk_eff_neg_true hneg01 (of_decide_eq_false hneB), rfl,
+                huA0, huA1⟩⟩))⟩
+      · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr2 xs h') fun _ hJr3 => ?_
+        c0_hstraight; refine wp_jnz_split' (fun hopGtB => ?_) (fun _ => ?_)
+        · rcases cmp_op_and_rhs_sort hctx hcurLt hnr har2 ha0S hopRaw
+            (opI := .intGt) (opR := .realGt) rfl rfl (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
+            (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))) hopGtB
+            with ⟨ho, ha1S⟩
+          refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr3 xs h')
+            fun _ hJb => ?_
           c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun hneB => ?_)
           · c0_hfast_nogrp_nobound
-            exact hJb (0#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
-              Or.inr (Or.inr (Or.inl ⟨ho,
-                Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA1, huA0⟩⟩))⟩
+            exact hJb (1#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
+              Or.inr (Or.inr (Or.inr (Or.inl ⟨ho,
+                Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA1, huA0⟩⟩)))⟩
           · c0_hfast_nogrp_nobound
-            exact hJb (1#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
-              Or.inr (Or.inr (Or.inl ⟨ho,
-                Or.inr ⟨lfk_eff_neg_true $hneg01 (of_decide_eq_false hneB), rfl,
-                  huA0, huA1⟩⟩))⟩
-        · refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr2 xs h') fun _ hJr3 => ?_
-          c0_hstraight; refine wp_jnz_split' (fun hopGtB => ?_) (fun _ => ?_)
-          · rcases cmp_op_and_rhs_sort $hctx $hcurLt $hnr $har2 $ha0S $hopRaw
-              (opI := .intGt) (opR := .realGt) rfl rfl (Or.inr (Or.inr (Or.inr (Or.inl rfl))))
-              (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))))) hopGtB
-              with ⟨ho, ha1S⟩
-            refine wp_fwd_grp_P (fun xs h' => by c0_hfast_nobound; exact hJr3 xs h')
-              fun _ hJb => ?_
-            c0_hstraight; refine wp_jnz_split' (fun hn0B => ?_) (fun hneB => ?_)
-            · c0_hfast_nogrp_nobound
-              exact hJb (1#32, _, _, ()) ⟨Or.inr huA1, Or.inl huA0, ha1S,
-                Or.inr (Or.inr (Or.inr (Or.inl ⟨ho,
-                  Or.inl ⟨lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA1, huA0⟩⟩)))⟩
-            · c0_hfast_nogrp_nobound
-              exact hJb (0#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
-                Or.inr (Or.inr (Or.inr (Or.inl ⟨ho,
-                  Or.inr ⟨lfk_eff_neg_true $hneg01 (of_decide_eq_false hneB), rfl,
-                    huA0, huA1⟩⟩)))⟩
-          · c0_hstraight
-            refine wp_jnz_split' (fun hopEqB => ?_)
-              (fun _ => by c0_hfast_nobound; exact $hret0_m)
-            c0_hstraight
-            refine wp_jnz_split' (fun hn0B => ?_) (fun _ => by c0_hfast_nobound; exact $hret0_m)
-            have ho : ($nr).op = NodeOp.eq.toUInt16 := by
-              have h1 := congrArg BitVec.toNat (of_decide_eq_true hopEqB); rw [($hopRaw)] at h1
-              exact UInt16.toNat_inj.mp h1
-            have ha1S : ($d).nodeSortExt ($nr).a1.toNat =
-                if $isIntAtom then .int else .real := by
-              rw [cmp_rhs_sort_of_rawDagCtx $hctx $hcurLt $hnr $har2 ho
-                (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))),
-                ($ha0S)]
-            c0_hfast_nogrp_nobound
-            exact hJr3 (2#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
-              Or.inr (Or.inr (Or.inr (Or.inr
-                ⟨ho, lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA0, huA1⟩)))⟩))
+            exact hJb (0#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
+              Or.inr (Or.inr (Or.inr (Or.inl ⟨ho,
+                Or.inr ⟨lfk_eff_neg_true hneg01 (of_decide_eq_false hneB), rfl,
+                  huA0, huA1⟩⟩)))⟩
+        · c0_hstraight
+          refine wp_jnz_split' (fun hopEqB => ?_)
+            (fun _ => by c0_hfast_nobound; exact hret0_m)
+          c0_hstraight
+          refine wp_jnz_split' (fun hn0B => ?_) (fun _ => by c0_hfast_nobound; exact hret0_m)
+          have ho : (nr).op = NodeOp.eq.toUInt16 := by
+            have h1 := congrArg BitVec.toNat (of_decide_eq_true hopEqB); rw [(hopRaw)] at h1
+            exact UInt16.toNat_inj.mp h1
+          have ha1S : (d).nodeSortExt (nr).a1.toNat =
+              if isIntAtom then .int else .real := by
+            rw [cmp_rhs_sort_of_rawDagCtx hctx hcurLt hnr har2 ho
+              (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl)))))))),
+              (ha0S)]
+          c0_hfast_nogrp_nobound
+          exact hJr3 (2#32, _, _, ()) ⟨Or.inl huA0, Or.inr huA1, ha1S,
+            Or.inr (Or.inr (Or.inr (Or.inr
+              ⟨ho, lfk_eff_neg_false (of_decide_eq_true hn0B), rfl, huA0, huA1⟩)))⟩"
 
 private theorem wp_match_lfk_fast_cleanup {Γ : Env} {Q : Post [i64]} {X : XPost} {mIn : Mem 64}
     {fscr accB nvBv okIn : Val i64} {htCap nd ovf remB : Nat}
@@ -1665,177 +1650,151 @@ private theorem match_mem_of_hyp {in0Ptr certPtr workPtr accB : BitVec 64}
           array (t := i64) accB accWs ⋆ region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) m)
     fperm [MatchAtomAccMem] hmB
 
-local macro "step_match_lfk_cleanup" fmBv:ident "," hfm1:ident "," hfm0:ident ","
-    fMode:ident "," scratchPtr:ident "," in0Ptr:ident "," certPtr:ident "," workPtr:ident ","
-    in0:ident "," cert:ident "," st:ident "," R_hyp:ident "," accB:ident "," nVars:ident ","
-    remB:ident "," F:ident "," accF:ident "," haFL:ident "," hmF:ident "," ok3:ident ","
-    hok3_01:ident "," hnvPos:ident "," hnvLe:ident "," hQ:ident "," hFinish:ident ","
-    lcmScr:ident "," lcmLen:ident "," ScrInit:ident "," F_lcm:ident "," scrLen:ident ","
-    hwFit:ident "," hret0_reg:ident "," mlF:ident : tactic =>
-  `(tactic| (
+local fc_recipe! step_match_lfk_cleanup := "
+  c0_hstraight
+  refine wp_jnz_split' (fun hfmNeB => ?_) (fun hfmZB => ?_)
+  · have hfmNe : fmBv ≠ 0#64 := bne_iff_ne.mp (by dsimp only [Arg.val] at hfmNeB; exact hfmNeB)
+    rcases hfm1 hfmNe with ⟨htCap, htWs, hfModeEq, _, _, _, _, haccBEq, _, hScrEq, _, _, _⟩
+    subst fMode; subst hScrEq
+    have hmUnf : (MatchFastF (some (scratchPtr, htCap, htWs)) accF F ⋆
+        (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr (st).toBytes ⋆
+         R_hyp ⋆ array (t := i64) accB accF ⋆
+         region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) mlF :=
+      by fperm [MatchAtomAccMem] hmF
+    rcases sep_mfast_elim hmUnf with ⟨nd, ovf, dirty, hndLe, hovfLe, hdL, hcov, hmF0⟩
+    refine wp_match_lfk_fast_cleanup (remB := remB) (htWs := htWs)
+      (R_fr := bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆
+        bytes workPtr (st).toBytes ⋆ R_hyp ⋆ F)
+      hnvPos hnvLe hndLe hovfLe hdL haFL haccBEq hok3_01 hcov
+      (by fperm hmF0)
+      fun okOut mOut hokOut01 hmReady hokOut =>
+      hQ okOut mOut hokOut01 (by fperm hmReady) fun h1 =>
+        hFinish (hokOut h1).1 (hokOut h1).2
+  · have hfmZ : fmBv = 0#64 :=
+      bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfmZB; exact hfmZB)
+    rcases hfm0 hfmZ with ⟨hfModeEq, haccEq, hlcmEq, hlenEq, hremEq, hscrEq, hflEq, hscrGe,
+      hscrMin, hscrEnd, _⟩
+    subst fMode; subst accB; subst lcmScr; subst lcmLen; subst remB
+    subst ScrInit; subst F_lcm
+    have hscrFit : (scratchPtr).toNat + scrLen < 2 ^ 64 := by rw [hscrEnd]; exact hwFit
+    have hret0_sl := hret0_reg mlF (match_mem_to_reg hscrMin hscrFit haFL hmF)
     c0_hstraight
-    refine wp_jnz_split' (fun hfmNeB => ?_) (fun hfmZB => ?_)
-    · have hfmNe : $fmBv ≠ 0#64 := bne_iff_ne.mp (by dsimp only [Arg.val] at hfmNeB; exact hfmNeB)
-      rcases $hfm1 hfmNe with ⟨htCap, htWs, hfModeEq, _, _, _, _, haccBEq, _, hScrEq, _, _, _⟩
-      subst $fMode; subst hScrEq
-      have hmUnf : (MatchFastF (some ($scratchPtr, htCap, htWs)) $accF $F ⋆
-          (bytes $in0Ptr $in0 ⋆ bytes $certPtr $cert ⋆ bytes $workPtr ($st).toBytes ⋆
-           $R_hyp ⋆ array (t := i64) $accB $accF ⋆
-           region ($accB + BitVec.ofNat 64 (8 * $nVars)) $remB)) $mlF :=
-        by fperm [MatchAtomAccMem] $hmF
-      rcases sep_mfast_elim hmUnf with ⟨nd, ovf, dirty, hndLe, hovfLe, hdL, hcov, hmF0⟩
-      refine wp_match_lfk_fast_cleanup (remB := $remB) (htWs := htWs)
-        (R_fr := bytes $in0Ptr $in0 ⋆ bytes $certPtr $cert ⋆
-          bytes $workPtr ($st).toBytes ⋆ $R_hyp ⋆ $F)
-        $hnvPos $hnvLe hndLe hovfLe hdL $haFL haccBEq $hok3_01 hcov
-        (by fperm hmF0)
-        fun okOut mOut hokOut01 hmReady hokOut =>
-        $hQ okOut mOut hokOut01 (by fperm hmReady) fun h1 =>
-          $hFinish (hokOut h1).1 (hokOut h1).2
-    · have hfmZ : $fmBv = 0#64 :=
-        bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfmZB; exact hfmZB)
-      rcases $hfm0 hfmZ with ⟨hfModeEq, haccEq, hlcmEq, hlenEq, hremEq, hscrEq, hflEq, hscrGe,
-        hscrMin, hscrEnd, _⟩
-      subst $fMode; subst $accB; subst $lcmScr; subst $lcmLen; subst $remB
-      subst $ScrInit; subst $F_lcm
-      have hscrFit : ($scratchPtr).toNat + $scrLen < 2 ^ 64 := by rw [hscrEnd]; exact $hwFit
-      have hret0_sl := $hret0_reg $mlF (match_mem_to_reg hscrMin hscrFit $haFL $hmF)
-      c0_hstraight
-      refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_sl) fun hok3Ne => ?_
-      have hok3_1 : $ok3 = 1#64 := ($hok3_01).resolve_left (of_decide_eq_false hok3Ne)
-      exact wp_match_lfk_zero_check $hnvLe $haFL (match_mem_focus_arr.mp $hmF) hret0_sl fun hzV =>
-        $hQ 1#64 $mlF (Or.inr rfl) (match_mem_to_reg hscrMin hscrFit $haFL $hmF)
-          (fun _ => $hFinish hok3_1 hzV)
-  ))
+    refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_sl) fun hok3Ne => ?_
+    have hok3_1 : ok3 = 1#64 := (hok3_01).resolve_left (of_decide_eq_false hok3Ne)
+    exact wp_match_lfk_zero_check hnvLe haFL (match_mem_focus_arr.mp hmF) hret0_sl fun hzV =>
+      hQ 1#64 mlF (Or.inr rfl) (match_mem_to_reg hscrMin hscrFit haFL hmF)
+        (fun _ => hFinish hok3_1 hzV)"
 
-local macro "step_match_lfk_gcd" ok2:ident "," hok2_01:ident "," hok2Ok:ident "," hGcd64:ident ","
-    hnvLe:ident "," hsc1:ident "," hscHi:ident "," ha3L:ident "," hm3:ident "," in0Ptr:ident ","
-    certPtr:ident "," workPtr:ident "," accB:ident "," in0:ident "," cert:ident "," st:ident ","
-    nVars:ident "," remB:ident "," R_hyp:ident "," fMode:ident "," F:ident "," hJgn:ident ","
-    hscInt:ident "," hscAs0:ident "," hnvPos:ident "," acc3:ident "," m3:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun hok2B => ?_) (fun hok2NB => ?_)
-    · have hok2_1 : $ok2 = 1#64 := of_decide_eq_true hok2B
-      rcases $hok2Ok hok2_1 with ⟨hacc3B, hsum0⟩
-      refine wp_match_lfk_gcd_norm $hGcd64 $hnvLe $hsc1 $hscHi $ha3L hacc3B
-        (match_mem_focus_arr.mp $hm3) fun m3' ⟨gBv, acc3', hg1, hgHi, hg1If, ha3'L, hm3', hacc3'B,
-          hmul⟩ => ?_
-      have hm3'' : MatchAtomAccMem $in0Ptr $certPtr $workPtr $accB $in0 $cert $st
-          $nVars $remB acc3' $R_hyp $fMode $F m3' := by
-        have h1 : (MatchFastF $fMode acc3' $F ⋆
-            (bytes $in0Ptr $in0 ⋆ bytes $certPtr $cert ⋆ bytes $workPtr ($st).toBytes ⋆ $R_hyp ⋆
-             array (t := i64) $accB acc3' ⋆
-             region ($accB + BitVec.ofNat 64 (8 * $nVars)) $remB)) m3' :=
-          mfast_div (ha3'L.trans ($ha3L).symm) hg1 (by rw [$ha3L:ident]; exact hmul)
-            (by fperm hm3')
-        fperm [MatchAtomAccMem] h1
-      exact $hJgn () m3' ⟨gBv, acc3', hg1, hgHi, fun hi => hg1If ($hscInt hi),
-        fun ha0 => hg1If ($hscAs0 ha0), ha3'L, hm3'', fun _ =>
-        ⟨hacc3'B, match_div_eval $hnvPos $ha3L ha3'L (fun ha0 => hg1If ($hscAs0 ha0)) hmul hsum0⟩⟩
-    · have hok2_0 : $ok2 = 0#64 := ($hok2_01).resolve_right (of_decide_eq_false hok2NB)
+local fc_recipe! step_match_lfk_gcd := "
+  c0_hstraight; refine wp_jnz_split' (fun hok2B => ?_) (fun hok2NB => ?_)
+  · have hok2_1 : ok2 = 1#64 := of_decide_eq_true hok2B
+    rcases hok2Ok hok2_1 with ⟨hacc3B, hsum0⟩
+    refine wp_match_lfk_gcd_norm hGcd64 hnvLe hsc1 hscHi ha3L hacc3B
+      (match_mem_focus_arr.mp hm3) fun m3' ⟨gBv, acc3', hg1, hgHi, hg1If, ha3'L, hm3', hacc3'B,
+        hmul⟩ => ?_
+    have hm3'' : MatchAtomAccMem in0Ptr certPtr workPtr accB in0 cert st
+        nVars remB acc3' R_hyp fMode F m3' := by
+      have h1 : (MatchFastF fMode acc3' F ⋆
+          (bytes in0Ptr in0 ⋆ bytes certPtr cert ⋆ bytes workPtr (st).toBytes ⋆ R_hyp ⋆
+           array (t := i64) accB acc3' ⋆
+           region (accB + BitVec.ofNat 64 (8 * nVars)) remB)) m3' :=
+        mfast_div (ha3'L.trans (ha3L).symm) hg1 (by rw [ha3L]; exact hmul)
+          (by fperm hm3')
+      fperm [MatchAtomAccMem] h1
+    exact hJgn () m3' ⟨gBv, acc3', hg1, hgHi, fun hi => hg1If (hscInt hi),
+      fun ha0 => hg1If (hscAs0 ha0), ha3'L, hm3'', fun _ =>
+      ⟨hacc3'B, match_div_eval hnvPos ha3L ha3'L (fun ha0 => hg1If (hscAs0 ha0)) hmul hsum0⟩⟩
+  · have hok2_0 : ok2 = 0#64 := (hok2_01).resolve_right (of_decide_eq_false hok2NB)
+    c0_hfast_nogrp_nobound
+    exact hJgn () m3 ⟨1#64, acc3, by decide, by decide, fun _ => rfl, fun _ => rfl, ha3L,
+      hm3, fun h => absurd (hok2_0.symm.trans h) (by decide)⟩"
+
+local fc_recipe! step_match_lfk_accb := "
+  c0_hstraight; refine wp_jnz_split' (fun hfmNeB => ?_) (fun hfmZB => ?_)
+  · have hfmNe : fmBv ≠ 0#64 := bne_iff_ne.mp (by dsimp only [Arg.val] at hfmNeB; exact hfmNeB)
+    rcases hfm1 hfmNe with ⟨htCap, htWs, _, _, _, _, _, haccBEq, _, _, _, _, dirty0, acc0, _, _,
+      _, hmFh, _⟩
+    c0_hstraight
+    refine wp_load_acc64 scratchPtr 3 (by simp) hmFh (by dsimp only [Arg.val]; rfl) ?_
+    c0_hfast_nogrp_nobound; exact hJab (_, ()) (by rw [haccBEq]; rfl)
+  · have hfmZ : fmBv = 0#64 :=
+      bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfmZB; exact hfmZB)
+    rcases hfm0 hfmZ with ⟨_, haccBEq, _⟩
+    c0_hfast_nogrp_nobound; exact hJab (_, ()) haccBEq.symm"
+
+local fc_recipe! step_match_lfk_ii := "
+  c0_hstraight; refine wp_jnz_split' (fun hspIB => ?_) (fun hspNeIB => ?_)
+  · c0_hfast_nogrp_nobound
+    exact hJii (1#32, ()) (Or.inl ⟨rfl, (hsp0).2.1.mp (of_decide_eq_true hspIB)⟩)
+  · c0_hfast_nogrp_nobound
+    have hneI : (d).nodeSortExt (nr).a0.toNat ≠ .int :=
+      fun hI => (of_decide_eq_false hspNeIB) ((hsp0).2.1.mpr hI)
+    by_cases has0 : arithSort = 0
+    · simp only [has0, ↓reduceIte] at ha0SortOk; exact absurd ha0SortOk hneI
+    · simp only [has0, ↓reduceIte] at ha0SortOk
+      exact hJii (0#32, ()) (Or.inr ⟨rfl, has0, (ha0SortOk).resolve_left hneI⟩)"
+
+local fc_recipe! step_match_lfk_sp := "
+  c0_hstraight; refine wp_jnz_split' (fun has0B => ?_) (fun hasNe0B => ?_)
+  · have has0 : arithSort = 0 := congrArg BitVec.toNat (of_decide_eq_true has0B)
+    c0_hstraight
+    refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_m) (fun hspEqB => ?_)
+    c0_hfast_nogrp_nobound
+    exact hJsp () (by simp [has0, (hsp0).2.1.mp (bne_eq_false_iff_eq.mp hspEqB)])
+  · have hasNe0 : arithSort ≠ 0 :=
+      fun hz => (of_decide_eq_false hasNe0B) (BitVec.eq_of_toNat_eq hz)
+    c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hspIB => ?_)
+    · c0_hstraight
+      refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact hret0_m) (fun hspRB => ?_)
       c0_hfast_nogrp_nobound
-      exact $hJgn () $m3 ⟨1#64, $acc3, by decide, by decide, fun _ => rfl, fun _ => rfl, $ha3L,
-        $hm3, fun h => absurd (hok2_0.symm.trans h) (by decide)⟩
-  ))
-
-local macro "step_match_lfk_accb" fmBv:ident "," hfm1:ident "," hfm0:ident ","
-    scratchPtr:ident "," hJab:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun hfmNeB => ?_) (fun hfmZB => ?_)
-    · have hfmNe : $fmBv ≠ 0#64 := bne_iff_ne.mp (by dsimp only [Arg.val] at hfmNeB; exact hfmNeB)
-      rcases $hfm1 hfmNe with ⟨htCap, htWs, _, _, _, _, _, haccBEq, _, _, _, _, dirty0, acc0, _, _,
-        _, hmFh, _⟩
-      c0_hstraight
-      refine wp_load_acc64 $scratchPtr 3 (by simp) hmFh (by dsimp only [Arg.val]; rfl) ?_
-      c0_hfast_nogrp_nobound; exact $hJab (_, ()) (by rw [haccBEq]; rfl)
-    · have hfmZ : $fmBv = 0#64 :=
-        bne_eq_false_iff_eq.mp (by dsimp only [Arg.val] at hfmZB; exact hfmZB)
-      rcases $hfm0 hfmZ with ⟨_, haccBEq, _⟩
-      c0_hfast_nogrp_nobound; exact $hJab (_, ()) haccBEq.symm
-  ))
-
-local macro "step_match_lfk_ii" hsp0:ident "," nr:ident "," arithSort:ident "," d:ident ","
-    ha0SortOk:ident "," hJii:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun hspIB => ?_) (fun hspNeIB => ?_)
+      exact hJsp () (by simp [hasNe0, (hsp0).2.2.1.mp (bne_eq_false_iff_eq.mp hspRB)])
     · c0_hfast_nogrp_nobound
-      exact $hJii (1#32, ()) (Or.inl ⟨rfl, ($hsp0).2.1.mp (of_decide_eq_true hspIB)⟩)
-    · c0_hfast_nogrp_nobound
-      have hneI : ($d).nodeSortExt ($nr).a0.toNat ≠ .int :=
-        fun hI => (of_decide_eq_false hspNeIB) (($hsp0).2.1.mpr hI)
-      by_cases has0 : $arithSort = 0
-      · simp only [has0, ↓reduceIte] at $ha0SortOk:ident; exact absurd $ha0SortOk hneI
-      · simp only [has0, ↓reduceIte] at $ha0SortOk:ident
-        exact $hJii (0#32, ()) (Or.inr ⟨rfl, has0, ($ha0SortOk).resolve_left hneI⟩)
-  ))
+      exact hJsp () (by simp [hasNe0, (hsp0).2.1.mp (bne_eq_false_iff_eq.mp hspIB)])"
 
-local macro "step_match_lfk_sp" hsp0:ident "," arithSort:ident "," hJsp:ident ","
-    hret0_m:ident : tactic =>
-  `(tactic| (
-    c0_hstraight; refine wp_jnz_split' (fun has0B => ?_) (fun hasNe0B => ?_)
-    · have has0 : $arithSort = 0 := congrArg BitVec.toNat (of_decide_eq_true has0B)
-      c0_hstraight
-      refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m) (fun hspEqB => ?_)
-      c0_hfast_nogrp_nobound
-      exact $hJsp () (by simp [has0, ($hsp0).2.1.mp (bne_eq_false_iff_eq.mp hspEqB)])
-    · have hasNe0 : $arithSort ≠ 0 :=
-        fun hz => (of_decide_eq_false hasNe0B) (BitVec.eq_of_toNat_eq hz)
-      c0_hstraight; refine wp_jnz_split' (fun _ => ?_) (fun hspIB => ?_)
-      · c0_hstraight
-        refine wp_jnz_split' (fun _ => by c0_hfast_nobound; exact $hret0_m) (fun hspRB => ?_)
-        c0_hfast_nogrp_nobound
-        exact $hJsp () (by simp [hasNe0, ($hsp0).2.2.1.mp (bne_eq_false_iff_eq.mp hspRB)])
-      · c0_hfast_nogrp_nobound
-        exact $hJsp () (by simp [hasNe0, ($hsp0).2.1.mp (bne_eq_false_iff_eq.mp hspIB)])
-  ))
-
-local macro "step_match_lfk_unwrap" negAndSort:ident "," d:ident "," atomTid:ident ","
-    hctx:ident "," hatomLt:ident "," hJunw:ident "," neg:ident : tactic =>
-  `(tactic| (
-    have hneg01_init : ($negAndSort &&& 1#64) = 0#64 ∨ ($negAndSort &&& 1#64) = 1#64 := by
-      have hm1 : ($negAndSort &&& 1#64).toNat = ($negAndSort).toNat % 2 := by
-        rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
-          Nat.and_two_pow_sub_one_eq_mod]
-      by_cases h0 : ($negAndSort).toNat % 2 = 0
-      · exact Or.inl (BitVec.eq_of_toNat_eq
-          (by change ($negAndSort &&& 1#64).toNat = 0; rw [hm1]; exact h0))
-      · exact Or.inr (BitVec.eq_of_toNat_eq
-          (by change ($negAndSort &&& 1#64).toNat = 1; rw [hm1]; omega))
-    c0_hstraight; refine wp_jnz_split' (fun hinNeB => ?_) (fun _ => ?_)
-    · c0_hfast_nogrp_nobound; dsimp only [Arg.val] at hinNeB
-      change ((match dagUnwrapNot? $d ($atomTid).toNat with
-        | some a => a.toBitVec | none => 4294967295#32) != 4294967295) = true at hinNeB
-      cases hun : dagUnwrapNot? $d ($atomTid).toNat with
-      | none => rw [hun] at hinNeB; exact absurd rfl (bne_iff_ne.mp hinNeB)
-      | some inner =>
-        rw [hun] at hinNeB
-        have hinNe : inner ≠ noneId := fun hEq => (bne_iff_ne.mp hinNeB) (by rw [hEq]; rfl)
-        have hinLt : inner.toNat < ($d).nNodes := by
-          unfold dagUnwrapNot? at hun
-          cases hnrA : ($d).nodeRec? ($atomTid).toNat with
-          | none => simp [hnrA] at hun
-          | some nrA =>
-            simp only [hnrA, Bool.and_eq_true, beq_iff_eq] at hun
-            split at hun
-            · rename_i harOp
-              have ha0Eq : nrA.a0 = inner := Option.some.inj hun
-              have harA : nrA.ar = .inline1 := by
-                have h1 := harOp.1
-                cases hca : nrA.ar <;> first | rfl | (rw [hca] at h1; cases h1)
-              have ha0Lt := ((nodeRec_bounds_of_rawDagCtx $hctx $hatomLt
-                hnrA).2.2.2.2.2.2.2.2.2.2.2.1 harA).1
-              rw [← ha0Eq]; exact Nat.lt_trans ha0Lt $hatomLt
-            · cases hun
-        refine $hJunw (_, _, ()) ⟨hinLt, ?_, Or.inr ⟨inner, hun, hinNe, rfl, ?_⟩⟩
-        · change (1#64 - ($negAndSort &&& 1#64)) = 0#64 ∨ (1#64 - ($negAndSort &&& 1#64)) = 1#64
-          exact hneg01_init.elim (fun h0 => Or.inr (by rw [h0]; rfl))
-            (fun h1 => Or.inl (by rw [h1]; rfl))
-        · dsimp only [$neg:ident]
-          change ((1#64 - ($negAndSort &&& 1#64)) != 0#64) = !(($negAndSort &&& 1#64) != 0#64)
-          exact hneg01_init.elim (fun h0 => by rw [h0]; rfl) (fun h1 => by rw [h1]; rfl)
-    · c0_hfast_nogrp_nobound
-      exact $hJunw (_, _, ()) ⟨$hatomLt, hneg01_init, Or.inl ⟨rfl, rfl⟩⟩
-  ))
+local fc_recipe! step_match_lfk_unwrap := "
+  have hneg01_init : (negAndSort &&& 1#64) = 0#64 ∨ (negAndSort &&& 1#64) = 1#64 := by
+    have hm1 : (negAndSort &&& 1#64).toNat = (negAndSort).toNat % 2 := by
+      rw [BitVec.toNat_and, show (1#64 : BitVec 64).toNat = 2 ^ 1 - 1 from rfl,
+        Nat.and_two_pow_sub_one_eq_mod]
+    by_cases h0 : (negAndSort).toNat % 2 = 0
+    · exact Or.inl (BitVec.eq_of_toNat_eq
+        (by change (negAndSort &&& 1#64).toNat = 0; rw [hm1]; exact h0))
+    · exact Or.inr (BitVec.eq_of_toNat_eq
+        (by change (negAndSort &&& 1#64).toNat = 1; rw [hm1]; omega))
+  c0_hstraight; refine wp_jnz_split' (fun hinNeB => ?_) (fun _ => ?_)
+  · c0_hfast_nogrp_nobound; dsimp only [Arg.val] at hinNeB
+    change ((match dagUnwrapNot? d (atomTid).toNat with
+      | some a => a.toBitVec | none => 4294967295#32) != 4294967295) = true at hinNeB
+    cases hun : dagUnwrapNot? d (atomTid).toNat with
+    | none => rw [hun] at hinNeB; exact absurd rfl (bne_iff_ne.mp hinNeB)
+    | some inner =>
+      rw [hun] at hinNeB
+      have hinNe : inner ≠ noneId := fun hEq => (bne_iff_ne.mp hinNeB) (by rw [hEq]; rfl)
+      have hinLt : inner.toNat < (d).nNodes := by
+        unfold dagUnwrapNot? at hun
+        cases hnrA : (d).nodeRec? (atomTid).toNat with
+        | none => simp [hnrA] at hun
+        | some nrA =>
+          simp only [hnrA, Bool.and_eq_true, beq_iff_eq] at hun
+          split at hun
+          · rename_i harOp
+            have ha0Eq : nrA.a0 = inner := Option.some.inj hun
+            have harA : nrA.ar = .inline1 := by
+              have h1 := harOp.1
+              cases hca : nrA.ar <;> first | rfl | (rw [hca] at h1; cases h1)
+            have ha0Lt := ((nodeRec_bounds_of_rawDagCtx hctx hatomLt
+              hnrA).2.2.2.2.2.2.2.2.2.2.2.1 harA).1
+            rw [← ha0Eq]; exact Nat.lt_trans ha0Lt hatomLt
+          · cases hun
+      refine hJunw (_, _, ()) ⟨hinLt, ?_, Or.inr ⟨inner, hun, hinNe, rfl, ?_⟩⟩
+      · change (1#64 - (negAndSort &&& 1#64)) = 0#64 ∨ (1#64 - (negAndSort &&& 1#64)) = 1#64
+        exact hneg01_init.elim (fun h0 => Or.inr (by rw [h0]; rfl))
+          (fun h1 => Or.inl (by rw [h1]; rfl))
+      · dsimp only [neg]
+        change ((1#64 - (negAndSort &&& 1#64)) != 0#64) = !((negAndSort &&& 1#64) != 0#64)
+        exact hneg01_init.elim (fun h0 => by rw [h0]; rfl) (fun h1 => by rw [h1]; rfl)
+  · c0_hfast_nogrp_nobound
+    exact hJunw (_, _, ()) ⟨hatomLt, hneg01_init, Or.inl ⟨rfl, rfl⟩⟩"
 
 public theorem cpc_match_lfk_atom_wp (Γ : Env)
     (hUnwrap : Γ.Has "cpc_unwrap_not" cpcUnwrapNotSpec)
@@ -2147,10 +2106,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                                 (fun hi => ⟨by rw [hscInt hi]; rfl, by rw [hgInt hi]; rfl⟩)
                                 hnvPos hvmapLen haFL hzV hvarsAll hunw hcurLt hnr har2 ha0S ha1S
                                 has0_int haEq hbEq hcmp htight01 htightOk hsumAll
-                            step_match_lfk_cleanup fmBv, hfm1, hfm0, fMode, scratchPtr, in0Ptr,
-                              certPtr, workPtr, in0, cert, st, R_hyp, accB, nVars, remB, F, accF,
-                              haFL, hmF, ok3, hok3_01, hnvPos, hnvLe, hQ, hFinish, lcmScr, lcmLen,
-                              ScrInit, F_lcm, scrLen, hwFit, hret0_reg, mlF
+                            frecipe step_match_lfk_cleanup
                           · refine wp_match_lfk_hyp_loop
                               (F_rest := bytes in0Ptr in0 ⋆ bytes workPtr st.toBytes ⋆
                                 region (accB + BitVec.ofNat 64 (8 * nVars)) remB ⋆ F)
@@ -2164,9 +2120,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                               fun ok3 mlF hok3_01 ⟨accF, haFL, hmF, hok3Ok⟩ =>
                                 hJhyp (ok3, ()) mlF
                                   ⟨hok3_01, accF, haFL, match_mem_of_hyp hmF, hok3Ok⟩
-                        · step_match_lfk_gcd ok2, hok2_01, hok2Ok, hGcd64, hnvLe, hsc1, hscHi,
-                            ha3L, hm3, in0Ptr, certPtr, workPtr, accB, in0, cert, st, nVars, remB,
-                            R_hyp, fMode, F, hJgn, hscInt, hscAs0, hnvPos, acc3, m3
+                        · frecipe step_match_lfk_gcd
                       · c0_hstraight
                         refine wp_jnz_split' (fun hok1B => ?_) (fun hok1NB => ?_)
                         · have hok1_1 : ok1 = 1#64 := of_decide_eq_true hok1B
@@ -2249,8 +2203,7 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
                     subst accB; subst lcmScr; subst lcmLen; subst remB; subst ScrInit; subst F_lcm
                     have hscrFit : scratchPtr.toNat + scrLen < 2 ^ 64 := by
                       rw [hscrEnd]; exact hwFit
-                    step_match_lfk_zero_init in0Ptr, certPtr, workPtr, scratchPtr, in0, cert, st,
-                      nVars, scrLen, R_hyp, F, hscrMin, hscrFit, hmS, mS, accZ, haZL, hmZ, hzZ, mlZ
+                    frecipe step_match_lfk_zero_init
                     c0_hfast_nogrp_nobound
                     exact hJzi () mlZ ⟨accZ, haZL, hmZ, hzZ⟩
                   · have hfmNe : fmBv ≠ 0#64 := of_decide_eq_false hfmNeB
@@ -2262,13 +2215,12 @@ public theorem cpc_match_lfk_atom_wp (Γ : Env)
               · exact wp_match_lfk_scale hLcm hGcd64 hctx hwFit hstEq hnvPos hnvLe haLt hbLt
                   hvmPtr hvmBnd hLcmScr hlcmGe hlcmEnd hmLcm hret0_lcm fun scaleBv mS hsc =>
                   hJsc (scaleBv, ()) mS hsc
-            · step_match_lfk_accb fmBv, hfm1, hfm0, scratchPtr, hJab
-          · step_match_lfk_tight hypBs, hkDec, h, relBv, isIntAtom, hJtight, hret0_m
-        · step_match_lfk_rel in0, cert, curBv, nr, hbNr, hneg01, hctx, hcurLt, hnr, har2,
-            ha0S, hopRaw, d, isIntAtom, hJrel, hret0_m
-      · step_match_lfk_ii hsp0, nr, arithSort, d, ha0SortOk, hJii
-    · step_match_lfk_sp hsp0, arithSort, hJsp, hret0_m
-  · step_match_lfk_unwrap negAndSort, d, atomTid, hctx, hatomLt, hJunw, neg
+            · frecipe step_match_lfk_accb
+          · frecipe step_match_lfk_tight
+        · frecipe step_match_lfk_rel
+      · frecipe step_match_lfk_ii
+    · frecipe step_match_lfk_sp
+  · frecipe step_match_lfk_unwrap
 
 
 #assert_std3 cpc_match_lfk_atom_wp

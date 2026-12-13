@@ -483,7 +483,7 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
   c0s; rw [hstCert]
   have hmStk0 : (array (t := i64) sP stk0 ⋆ (bytes wP st.toBytes ⋆ bytes iP in0 ⋆ bytes cP cert ⋆
     array (t := i64) oP [o0, o1, o2] ⋆ F)) m := by fperm [Rmon0, Rmon] hmCarv
-  c0s; refine bvp_wp_st64 sP 0 (by omega) hmStk0 (by dsimp [Arg.val]; simp) fun m0 hm0 => ?_
+  c0s; refine bvp_wp_st64 sP 0 (by omega) hmStk0 (by dsimp [Arg.val]) fun m0 hm0 => ?_
   have hmSt_m0 : (bytes wP st.toBytes ⋆ (array (t := i64) sP (stk0.set 0 (BitVec.setWidth 64 rT)) ⋆
     bytes iP in0 ⋆ bytes cP cert ⋆ array (t := i64) oP [o0, o1, o2] ⋆ F)) m0 := by fperm hm0
   c0s; refine wp_load_state_u32 108 hmSt_m0 (congrArg (_ + ·) rfl) (by decide) st.slice_total_nodes
@@ -518,9 +518,9 @@ public theorem cpc_bv_read_monom_wp (Γ : Env) (hRd64 : Γ.Has "cpc_rd_u64" cpcR
         have h := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hsp0B; exact hsp0B); rw [h]; rfl
       have hmOut : (array (t := i64) oP [o0, o1, o2] ⋆ (array (t := i64) sP sW ⋆ Rmon)) ml :=
         by fperm [Rmon0] hmL
-      c0s; refine bvp_wp_st64 oP 0 (by simp) hmOut (by dsimp [Arg.val]; simp) fun m1 hm1 => ?_
-      c0s; refine bvp_wp_st64 oP 1 (by simp) hm1 (by dsimp [Arg.val]; rfl) fun m2 hm2 => ?_
-      c0s; refine bvp_wp_st64 oP 2 (by simp) hm2 (by dsimp [Arg.val]; rfl) fun m3 hm3 => ?_
+      c0s; refine bvp_wp_st64 oP 0 (by simp) hmOut (by dsimp [Arg.val]) fun m1 hm1 => ?_
+      c0s; refine bvp_wp_st64 oP 1 (by simp) hm1 (by dsimp [Arg.val]) fun m2 hm2 => ?_
+      c0s; refine bvp_wp_st64 oP 2 (by simp) hm2 (by dsimp [Arg.val]) fun m3 hm3 => ?_
       c0fg; refine hQ 1#64 cBv m0Bv m1Bv m3 (Or.inr rfl) (mon_unStk sW cBv m0Bv m1Bv m3 hstkL
         (by fperm [Rmon] hm3)) fun _ => ⟨hval, fun val hHom => ?_⟩
       have h1 := hinv val hHom; rw [hsp0] at h1; simpa [pTids, evProd] using h1)
@@ -1410,7 +1410,7 @@ private theorem acc_wp_leaf1 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
     hrc01.resolve_left (beq_eq_false_iff_ne.mp (by dsimp [Arg.val] at hrcNe0B; exact hrcNe0B))
   have hmTmp1 := acc_hm_tmp1 hm1Full; have hmSoa1 := acc_hm_soa1 hm1Full
   obtain ⟨hidx0, hidx1, hidx2⟩ := acc_idx3 hc30 haLt
-  c0s; refine wp_ld64 (sp0 + 768#64) 0 (by simp) hmTmp1 (by dsimp [Arg.val]; simp) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 0 (by simp) hmTmp1 (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) aB.toNat (by omega) hmSoa1
     (by dsimp only [Arg.val]; exact congrArg (_ + ·) hidx0) fun m2a hm2a => ?_
@@ -1419,7 +1419,7 @@ private theorem acc_wp_leaf1 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
   have hmTmp2a : (array (t := i64) (sp0 + 768#64) [cM, m0M, m1M, tm3] ⋆ (array (t := i64) (sp0 +
     1024#64) soa1a ⋆ array (t := i64) sp0 sW ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
     accRbase sp0 iP cP wP in0 cert st F)) m2a := by fperm hm2a
-  c0s; refine wp_ld64 (sp0 + 768#64) 1 (by simp) hmTmp2a (by dsimp [Arg.val]; rfl) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 1 (by simp) hmTmp2a (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) (cB.toNat + aB.toNat) (by simp [soa1a, hsoaL]; omega)
     hm2a (by dsimp only [Arg.val]; exact congrArg (_ + ·) hidx1) fun m2b hm2b => ?_
@@ -1428,7 +1428,7 @@ private theorem acc_wp_leaf1 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
   have hmTmp2b : (array (t := i64) (sp0 + 768#64) [cM, m0M, m1M, tm3] ⋆ (array (t := i64) (sp0 +
     1024#64) soa1b ⋆ array (t := i64) sp0 sW ⋆ array (t := i64) (sp0 + 800#64) [q0, q1, q2] ⋆
     accRbase sp0 iP cP wP in0 cert st F)) m2b := by fperm hm2b
-  c0s; refine wp_ld64 (sp0 + 768#64) 2 (by simp) hmTmp2b (by dsimp [Arg.val]; rfl) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 2 (by simp) hmTmp2b (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) (2 * cB.toNat + aB.toNat)
     (by simp [soa1b, soa1a, hsoaL]; omega) hm2b
@@ -1558,18 +1558,16 @@ private theorem acc_wp_leaf2 {Γ : Env} {Q : Post [i64]} {X : XPost} {ml : Mem 6
   have hrFL2 : Q (0xFFFFFFFFFFFFFFFF#64, ()) m2 :=
     hrF sW aW c2 r0 r1 tm3 c1 l0 l1 m2 hstkL hsoaL hm2Full
   have hmTmp2 := acc_hm_tmp2 hm2Full; have hmTmp2b := acc_hm_tmp2b hm2Full
-  c0s; refine wp_ld64 (sp0 + 800#64) 1 (by simp) hmTmp2b
-    (by dsimp [Arg.val]; exact congrArg ((sp0 + 800#64) + ·) (by decide)) ?_
-  c0s; refine wp_ld64 (sp0 + 768#64) 1 (by simp) hmTmp2 (by dsimp [Arg.val]; rfl) ?_
-  c0s; refine wp_ld64 (sp0 + 800#64) 2 (by simp) hmTmp2b
-    (by dsimp [Arg.val]; exact congrArg ((sp0 + 800#64) + ·) (by decide)) ?_
-  c0s; refine wp_ld64 (sp0 + 768#64) 2 (by simp) hmTmp2 (by dsimp [Arg.val]; rfl) ?_
+  c0s; refine wp_ld64 (sp0 + 800#64) 1 (by simp) hmTmp2b (by dsimp [Arg.val]) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 1 (by simp) hmTmp2 (by dsimp [Arg.val]) ?_
+  c0s; refine wp_ld64 (sp0 + 800#64) 2 (by simp) hmTmp2b (by dsimp [Arg.val]) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 2 (by simp) hmTmp2 (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]; c0_hstraight
   refine wp_jnz_split' (fun _ => by c0fg; exact hrFL2) (fun _ => ?_)
   have hmSoa2 := acc_hm_soa2 hm2Full
   obtain ⟨hidx0, hidx1, hidx2⟩ := acc_idx3 hc30 haLt
-  c0s; refine wp_ld64 (sp0 + 800#64) 0 (by simp) hmTmp2b (by dsimp [Arg.val]; simp) ?_
-  c0s; refine wp_ld64 (sp0 + 768#64) 0 (by simp) hmTmp2 (by dsimp [Arg.val]; simp) ?_
+  c0s; refine wp_ld64 (sp0 + 800#64) 0 (by simp) hmTmp2b (by dsimp [Arg.val]) ?_
+  c0s; refine wp_ld64 (sp0 + 768#64) 0 (by simp) hmTmp2 (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_zero]
   c0s; refine bvp_wp_st64 (sp0 + 1024#64) aB.toNat (by omega) hmSoa2
     (by dsimp only [Arg.val]; exact congrArg (_ + ·) hidx0) fun m3a hm3a => ?_
@@ -1766,10 +1764,10 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
   unfold Func.wp cpc_bv_accum_expr_body; c0s; refine wp_load_state_0 hmSt0 rfl ?_; c0s; rw [hstIn0]
   refine wp_load_state_u64 16 hmSt0 (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   c0s; rw [hstCert]; c0s
-  refine wp_ld64 (sp0 + 768#64) 3 (by simp) hmTmp0 (by dsimp [Arg.val]; rfl) ?_
+  refine wp_ld64 (sp0 + 768#64) 3 (by simp) hmTmp0 (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]; c0s
-  refine bvp_wp_st64 sp0 0 (by omega) hmStk0 (by dsimp [Arg.val]; simp) fun m0a hm0a => ?_
-  c0s; refine bvp_wp_st64 sp0 1 (by simp [hstk0L]) hm0a (by dsimp [Arg.val]; rfl) fun m0 hm0 => ?_
+  refine bvp_wp_st64 sp0 0 (by omega) hmStk0 (by dsimp [Arg.val]) fun m0a hm0a => ?_
+  c0s; refine bvp_wp_st64 sp0 1 (by simp [hstk0L]) hm0a (by dsimp [Arg.val]) fun m0 hm0 => ?_
   let stkInit := (stk0.set 0 (packTids rT 0xFFFFFFFF#32)).set 1 sign
   change (array (t := i64) sp0 stkInit ⋆ _) m0 at hm0
   have hmSt_m0 := acc_hm_st_m0 hm0
@@ -1805,7 +1803,7 @@ public theorem cpc_bv_accum_expr_wp (Γ : Env) (hAddr : Γ.Has "cpc_node_addr" c
       have hsp0 : spB.toNat = 0 := by
         have h := bne_eq_false_iff_eq.mp (by dsimp [Arg.val] at hsp0B; exact hsp0B); rw [h]; rfl
       have hmTmpL := acc_hm_tmp1 hmL
-      c0s; refine bvp_wp_st64 (sp0 + 768#64) 3 (by simp) hmTmpL (by dsimp [Arg.val]; rfl)
+      c0s; refine bvp_wp_st64 (sp0 + 768#64) 3 (by simp) hmTmpL (by dsimp [Arg.val])
         fun m1 hm1 => ?_
       change (array (t := i64) (sp0 + 768#64) [tm0, tm1, tm2, aB] ⋆ _) m1 at hm1; c0fg
       refine hQ aB tm0 tm1 tm2 aB aW m1 hsoaL (acc_uncarve_all sW aW tm0 tm1 tm2 aB q0 q1 q2 m1

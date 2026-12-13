@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Frontend.Hare.Syntax
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Relational PHOAS Well-Formedness & Simulation (`Hare.Wf`)
@@ -1839,33 +1840,31 @@ end NoRetLemmas
 /-! ## 5. Automated PHOAS Well-Formedness Tactics (`hare_no_ret`, `hare_ctx_mem`, `hare_wf`) -/
 
 /-- Syntax-directed solver for `Expr.NoRet` side-conditions on `defer_` cleanups (§6.7.51.7). -/
-macro "hare_no_ret" : tactic =>
-  `(tactic| (
-    (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged,
-      Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_,
-      Expr.voidLit, Expr.doneLit, Expr.nullLit])
-    repeat first
-      | intro _ _ _ | intro _
-      | refine Expr.tryAssert_noRet _ ?_
-      | exact ExprList.NoRet.nil | refine ExprList.NoRet.cons ?_ ?_
-      | exact ExprFields.NoRet.nil | refine ExprFields.NoRet.cons ?_ ?_
-      | exact MatchArms.NoRet.nil | refine MatchArms.NoRet.cons ?_ ?_
-      | refine SwitchCases.NoRet.default ?_ | refine SwitchCases.NoRet.case _ ?_ ?_
-      | exact Expr.NoRet.var _ | exact Expr.NoRet.const _ | exact Expr.NoRet.abort _
-      | refine Expr.NoRet.unop _ ?_ | refine Expr.NoRet.binop _ ?_ ?_ | refine Expr.NoRet.cast _ ?_
-      | refine Expr.NoRet.isType _ ?_ | refine Expr.NoRet.isNull ?_
-      | refine Expr.NoRet.mkTuple ?_ | refine Expr.NoRet.projTuple _ ?_
-      | refine Expr.NoRet.mkStruct _ _ ?_ | refine Expr.NoRet.projStruct _ ?_
-      | refine Expr.NoRet.mkSlice ?_ ?_ ?_ | refine Expr.NoRet.sliceLen ?_
-      | refine Expr.NoRet.sliceCap ?_ | refine Expr.NoRet.sliceData ?_
-      | refine Expr.NoRet.deref ?_ | refine Expr.NoRet.store ?_ ?_
-      | refine Expr.NoRet.sliceIndex ?_ ?_ | refine Expr.NoRet.sliceStore ?_ ?_ ?_
-      | refine Expr.NoRet.subslice ?_ ?_ ?_ | refine Expr.NoRet.let_ ?_ ?_
-      | refine Expr.NoRet.if_ ?_ ?_ ?_ | refine Expr.NoRet.switch_ ?_ ?_
-      | refine Expr.NoRet.match_ ?_ ?_ | refine Expr.NoRet.matchNull ?_ ?_ ?_
-      | refine Expr.NoRet.block ?_ | refine Expr.NoRet.loop ?_ ?_
-      | refine Expr.NoRet.jump _ ?_ | refine Expr.NoRet.absurd ?_
-      | refine Expr.NoRet.defer_ ?_ ?_ | refine Expr.NoRet.call _ ?_))
+fc_recipe! hareNoRetR := "
+  (try dsimp only [Expr.seq, Expr.and_, Expr.or_, Expr.assert_, Expr.mkTagged, Expr.forWhile,
+    Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_, Expr.continue_, Expr.voidLit,
+    Expr.doneLit, Expr.nullLit])
+  repeat first
+    | intro _ _ _ | intro _ | refine Expr.tryAssert_noRet _ ?_
+    | exact ExprList.NoRet.nil | refine ExprList.NoRet.cons ?_ ?_
+    | exact ExprFields.NoRet.nil | refine ExprFields.NoRet.cons ?_ ?_
+    | exact MatchArms.NoRet.nil | refine MatchArms.NoRet.cons ?_ ?_
+    | refine SwitchCases.NoRet.default ?_ | refine SwitchCases.NoRet.case _ ?_ ?_
+    | exact Expr.NoRet.var _ | exact Expr.NoRet.const _ | exact Expr.NoRet.abort _
+    | refine Expr.NoRet.unop _ ?_ | refine Expr.NoRet.binop _ ?_ ?_ | refine Expr.NoRet.cast _ ?_
+    | refine Expr.NoRet.isType _ ?_ | refine Expr.NoRet.isNull ?_
+    | refine Expr.NoRet.mkTuple ?_ | refine Expr.NoRet.projTuple _ ?_
+    | refine Expr.NoRet.mkStruct _ _ ?_ | refine Expr.NoRet.projStruct _ ?_
+    | refine Expr.NoRet.mkSlice ?_ ?_ ?_ | refine Expr.NoRet.sliceLen ?_
+    | refine Expr.NoRet.sliceCap ?_ | refine Expr.NoRet.sliceData ?_
+    | refine Expr.NoRet.deref ?_ | refine Expr.NoRet.store ?_ ?_
+    | refine Expr.NoRet.sliceIndex ?_ ?_ | refine Expr.NoRet.sliceStore ?_ ?_ ?_
+    | refine Expr.NoRet.subslice ?_ ?_ ?_ | refine Expr.NoRet.let_ ?_ ?_
+    | refine Expr.NoRet.if_ ?_ ?_ ?_ | refine Expr.NoRet.switch_ ?_ ?_
+    | refine Expr.NoRet.match_ ?_ ?_ | refine Expr.NoRet.matchNull ?_ ?_ ?_
+    | refine Expr.NoRet.block ?_ | refine Expr.NoRet.loop ?_ ?_ | refine Expr.NoRet.jump _ ?_
+    | refine Expr.NoRet.absurd ?_ | refine Expr.NoRet.defer_ ?_ ?_ | refine Expr.NoRet.call _ ?_"
+macro "hare_no_ret" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.hareNoRetR)
 
 theorem TRel.nil_wf {α : Type} {f g : α → Type} {R : ∀ a, f a → g a → Prop}
     {xs : Tup f []} {ys : Tup g []} : TRel R xs ys := .nil
@@ -1875,54 +1874,47 @@ theorem TRel.cons_wf {α : Type} {f g : α → Type} {R : ∀ a, f a → g a →
     (hx : R a xs.1 ys.1) (hxs : TRel R xs.2 ys.2) : TRel R xs ys := .cons hx hxs
 
 /-- Fast constructor-only context membership solver avoiding `simp [Tup.zip]` congruence bloat. -/
-macro "hare_ctx_mem" : tactic =>
-  `(tactic|
-    first
-    | ((try dsimp only [Tup.zip, List.cons_append, List.nil_append])
-       repeat (first | exact List.Mem.head _ | assumption | apply List.Mem.tail)
-       done)
-    | ((try dsimp only); simp [Tup.zip]))
+fc_recipe! hareCtxMemR := "
+  first
+  | ((try dsimp only [Tup.zip, List.cons_append, List.nil_append])
+     (repeat (first | exact List.Mem.head _ | assumption | apply List.Mem.tail)); done)
+  | ((try dsimp only); simp [Tup.zip])"
+macro "hare_ctx_mem" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.hareCtxMemR)
 
 /-- Syntax-directed PHOAS parametricity solver for `Expr.Wf`, `Func.Wf`, `Module.Wf`, and
 `ClosedModule.Wf` goals. -/
-macro "hare_wf" : tactic =>
-  `(tactic| (
-    (try unfold Func.Wf)
-    (try unfold ClosedModule.Wf)
-    (try dsimp only [Module.letRec, Module.letRec2, Expr.seq, Expr.and_, Expr.or_, Expr.assert_,
-      Expr.mkTagged, Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_,
-      Expr.continue_, Expr.voidLit, Expr.doneLit, Expr.nullLit])
-    repeat first
-      | intro _ _ _ _ _ _ _ _ | intro _ _ _ _ _ _ | intro _ _
-      | exact TRel.nil_wf | apply TRel.cons_wf
-      | refine Expr.tryProp_wf _ ?_ | refine Expr.tryAssert_wf _ ?_
-      | refine Module.Wf.letFn _ ?_ ?_ | refine Module.Wf.letMutRec _ ?_ ?_
-      | refine Module.Wf.export_ ?_
-      | exact FnBodies.Wf.nil | refine FnBodies.Wf.cons ?_ ?_
-      | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
-      | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
-      | exact MatchArms.Wf.nil | refine MatchArms.Wf.cons ?_ ?_
-      | refine SwitchCases.Wf.default ?_ | refine SwitchCases.Wf.case _ ?_ ?_
-      | exact Expr.Wf.const _ | exact Expr.Wf.abort _
-      | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_ | refine Expr.Wf.cast _ ?_
-      | refine Expr.Wf.isType _ ?_ | refine Expr.Wf.isNull ?_
-      | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
-      | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
-      | refine Expr.Wf.mkSlice ?_ ?_ ?_
-      | refine Expr.Wf.sliceLen ?_ | refine Expr.Wf.sliceCap ?_ | refine Expr.Wf.sliceData ?_
-      | refine Expr.Wf.deref ?_ | refine Expr.Wf.store ?_ ?_
-      | refine Expr.Wf.sliceIndex ?_ ?_ | refine Expr.Wf.sliceStore ?_ ?_ ?_
-      | refine Expr.Wf.subslice ?_ ?_ ?_
-      | refine Expr.Wf.let_ ?_ ?_ | refine Expr.Wf.if_ ?_ ?_ ?_
-      | refine Expr.Wf.switch_ ?_ ?_ | refine Expr.Wf.match_ ?_ ?_
-      | refine Expr.Wf.matchNull ?_ ?_ ?_
-      | refine Expr.Wf.block ?_ | refine Expr.Wf.loop ?_ ?_
-      | refine Expr.Wf.jump (by hare_ctx_mem) ?_ | refine Expr.Wf.ret ?_
-      | refine Expr.Wf.absurd ?_
-      | refine Expr.Wf.defer_ (by hare_no_ret) (by hare_no_ret) ?_ ?_
-      | refine Expr.Wf.call (by hare_ctx_mem) ?_
-      | (refine Expr.Wf.var ?_; hare_ctx_mem)
-      | ((try dsimp only); simp [Tup.zip]; done)))
+fc_recipe! hareWfR := "
+  (try unfold Func.Wf); (try unfold ClosedModule.Wf)
+  (try dsimp only [Module.letRec, Module.letRec2, Expr.seq, Expr.and_, Expr.or_, Expr.assert_,
+    Expr.mkTagged, Expr.forWhile, Expr.forIter, Expr.forSlice, Expr.yield_, Expr.break_,
+    Expr.continue_, Expr.voidLit, Expr.doneLit, Expr.nullLit])
+  repeat first
+    | intro _ _ _ _ _ _ _ _ | intro _ _ _ _ _ _ | intro _ _
+    | exact TRel.nil_wf | apply TRel.cons_wf
+    | refine Expr.tryProp_wf _ ?_ | refine Expr.tryAssert_wf _ ?_
+    | refine Module.Wf.letFn _ ?_ ?_ | refine Module.Wf.letMutRec _ ?_ ?_
+    | refine Module.Wf.export_ ?_ | exact FnBodies.Wf.nil | refine FnBodies.Wf.cons ?_ ?_
+    | exact ExprList.Wf.nil | refine ExprList.Wf.cons ?_ ?_
+    | exact ExprFields.Wf.nil | refine ExprFields.Wf.cons ?_ ?_
+    | exact MatchArms.Wf.nil | refine MatchArms.Wf.cons ?_ ?_
+    | refine SwitchCases.Wf.default ?_ | refine SwitchCases.Wf.case _ ?_ ?_
+    | exact Expr.Wf.const _ | exact Expr.Wf.abort _
+    | refine Expr.Wf.unop _ ?_ | refine Expr.Wf.binop _ ?_ ?_ | refine Expr.Wf.cast _ ?_
+    | refine Expr.Wf.isType _ ?_ | refine Expr.Wf.isNull ?_
+    | refine Expr.Wf.mkTuple ?_ | refine Expr.Wf.projTuple _ ?_
+    | refine Expr.Wf.mkStruct _ _ ?_ | refine Expr.Wf.projStruct _ ?_
+    | refine Expr.Wf.mkSlice ?_ ?_ ?_ | refine Expr.Wf.sliceLen ?_
+    | refine Expr.Wf.sliceCap ?_ | refine Expr.Wf.sliceData ?_
+    | refine Expr.Wf.deref ?_ | refine Expr.Wf.store ?_ ?_
+    | refine Expr.Wf.sliceIndex ?_ ?_ | refine Expr.Wf.sliceStore ?_ ?_ ?_
+    | refine Expr.Wf.subslice ?_ ?_ ?_ | refine Expr.Wf.let_ ?_ ?_ | refine Expr.Wf.if_ ?_ ?_ ?_
+    | refine Expr.Wf.switch_ ?_ ?_ | refine Expr.Wf.match_ ?_ ?_
+    | refine Expr.Wf.matchNull ?_ ?_ ?_ | refine Expr.Wf.block ?_ | refine Expr.Wf.loop ?_ ?_
+    | refine Expr.Wf.jump (by hare_ctx_mem) ?_ | refine Expr.Wf.ret ?_ | refine Expr.Wf.absurd ?_
+    | refine Expr.Wf.defer_ (by hare_no_ret) (by hare_no_ret) ?_ ?_
+    | refine Expr.Wf.call (by hare_ctx_mem) ?_ | (refine Expr.Wf.var ?_; hare_ctx_mem)
+    | ((try dsimp only); simp [Tup.zip]; done)"
+macro "hare_wf" : tactic => `(tactic| frecipe LeanQbe.T.Frontend.Hare.hareWfR)
 
 end
 

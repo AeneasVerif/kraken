@@ -112,7 +112,7 @@ private theorem lrat_opAr_of_decide {raw : CpcNodeRec} {nr : NodeRec}
     {k : BitVec 32} (hB : (Arg.var (V := Val) (t := .bool) (raw.op_ar == k, ()).fst).val = true)
     (opW : NodeOp) (arW : ArityCode)
     (hk : k = BitVec.ofNat 32 (opW.toUInt16.toNat + 65536 * arW.toUInt16.toNat) := by
-      dsimp [NodeOp.toUInt16, ArityCode.toUInt16]; decide) :
+      dsimp [NodeOp.toUInt16, ArityCode.toUInt16]) :
     nr.op = opW.toUInt16 ∧ nr.ar = arW :=
   lrat_opAr_decode_of_raw (opW := opW) (arW := arW) hopEq harEq (hk ▸ cpc_arg_beq_true hB)
 public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpcRdU32Spec)
@@ -159,7 +159,7 @@ public theorem cpc_lrat_formula_entails_cl_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd
   refine wp_load_state_0 hmSt rfl ?_; try c0_hstraight; rw [hstIn0]
   refine wp_load_state_u64 16 hmSt (congrArg (_ + ·) rfl) (by decide) st.slice_cert_ptr ?_
   try c0_hstraight; rw [hstCert]
-  refine lrat_wp_load_array_u64 infoPtr 2 (by simp) hmInfo (by dsimp [Arg.val]; rfl) ?_
+  refine lrat_wp_load_array_u64 infoPtr 2 (by simp) hmInfo (by dsimp [Arg.val]) ?_
   dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]; try c0_hstraight
   refine callLit htidLt fun r0 _ hr0Ok => ?_; c0_hstraight
   refine wp_jnz_split' (fun hr0B => ?_) (fun _ => ?_)
@@ -2195,10 +2195,10 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
     c0_hstraight; refine wp_jnz_split' (fun hzB => by simp [Arg.val] at hzB) (fun _ => ?_)
     try c0_hstraight
     refine lrat_wp_load_array_u64 scr 0 (by simp [hdrWs]) hmH1Full
-      (by dsimp [Arg.val, scr, wl]; simp) ?_; try c0_hstraight
-    refine lrat_wp_load_array_u64 scr 1 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]; rfl) ?_
+      (by dsimp [Arg.val, scr, wl]) ?_; try c0_hstraight
+    refine lrat_wp_load_array_u64 scr 1 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]) ?_
     try c0_hstraight
-    refine lrat_wp_load_array_u64 scr 9 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]; rfl) ?_
+    refine lrat_wp_load_array_u64 scr 9 (by simp [hdrWs]) hmH1Full (by dsimp [Arg.val]) ?_
     dsimp only [hdrWs, List.getElem_cons_zero, List.getElem_cons_succ]
     have hmReg80 : (region scr 80 ⋆ region (scr + 80#64) (remScr - 80) ⋆ bytes certPtr cert ⋆
         Rfix) mH := (lrat_hdr_carve_mem (by simp [hdrWs]) hmH1Full).1
@@ -2359,10 +2359,10 @@ public theorem cpc_check_sub_lrat_wp (Γ : Env) (hRd32 : Γ.Has "cpc_rd_u32" cpc
           array (t := i64) scr hdrWs ⋆ bytes certPtr cert ⋆ Rfix)) mP :=
         (by fperm hmPFull)
       try c0_hstraight
-      refine lrat_wp_load_array_u64 (scr + 80#64) 0 (by simp) hmOutP (by dsimp [Arg.val]; congr 1)
+      refine lrat_wp_load_array_u64 (scr + 80#64) 0 (by simp) hmOutP (by dsimp [Arg.val])
         ?_
       try c0_hstraight
-      refine lrat_wp_load_array_u64 (scr + 80#64) 1 (by simp) hmOutP (by dsimp [Arg.val]; congr 1)
+      refine lrat_wp_load_array_u64 (scr + 80#64) 1 (by simp) hmOutP (by dsimp [Arg.val])
         ?_
       dsimp only [List.getElem_cons_zero, List.getElem_cons_succ]; try c0_hstraight
       have hmStamp : (array (t := i64) clBuf clWsP ⋆ (array (t := i32) (scr + 128#64) v2tWs2 ⋆

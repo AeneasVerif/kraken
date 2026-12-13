@@ -20,6 +20,7 @@ import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 import LeanQbe.T.Logic.FrameCalcExt.StateLens
 import LeanQbe.T.Native.Std3Guard
 meta import Lean
+meta import LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Sub.Art1
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalcExt.LoopTactic
 meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
@@ -56,12 +57,6 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCor
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC
 
-local macro "c0s" : tactic => `(tactic| (try c0_hstraight))
-local macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
-local macro "c0call " h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h))
-local macro "jzr " e:term:max "," h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); refine wp_jnz_split' (fun _ => by c0fg; exact $e) fun $h => ?_))
 local macro "jzr_ " e:term:max : tactic =>
   `(tactic| ((try c0_hstraight); refine wp_jnz_split' (fun _ => by c0fg; exact $e) fun _ => ?_))
 

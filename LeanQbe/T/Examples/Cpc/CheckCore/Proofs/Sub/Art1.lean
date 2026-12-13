@@ -59,14 +59,19 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Spec.Rules LeanQbe.T.Examples.Cpc.CheckCor
 open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Proofs.Validate
 open scoped LeanQbe.T.FC
 
-local macro "c0s" : tactic => `(tactic| (try c0_hstraight))
-local macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
-local macro "c0call " h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h))
-local macro "jzr " e:term:max "," h:ident : tactic =>
-  `(tactic| ((try c0_hstraight); refine wp_jnz_split' (fun _ => by c0fg; exact $e) fun $h => ?_))
-local macro "jzr_ " e:term:max : tactic =>
-  `(tactic| ((try c0_hstraight); refine wp_jnz_split' (fun _ => by c0fg; exact $e) fun _ => ?_))
+scoped fc_recipe! artC0CallR (h) :=
+  "(try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h"
+scoped fc_recipe! artJzrR (e h) := "
+  (try c0_hstraight)
+  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun $h => ?_"
+scoped fc_recipe! artJzrAnonR (e) := "
+  (try c0_hstraight)
+  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun _ => ?_"
+scoped macro "c0s" : tactic => `(tactic| (try c0_hstraight))
+scoped macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
+scoped macro "c0call " h:fcRecipeArg : tactic => `(tactic| frecipe artC0CallR $h)
+scoped macro "jzr " e:term:max "," h:fcRecipeArg : tactic => `(tactic| frecipe artJzrR ($e) $h)
+scoped macro "jzr_ " e:term:max : tactic => `(tactic| frecipe artJzrAnonR ($e))
 
 /-! ## 1. Pure `BVP1` & Branch Helpers (`<= std3`) -/
 
