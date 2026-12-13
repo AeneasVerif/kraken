@@ -28,15 +28,6 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
-private theorem fdc_sep_cmfa_fa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m := by fperm h
-
-private theorem fdc_sep_fa_cmfa {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ (C ⋆ M ⋆ R)) m) : (C ⋆ M ⋆ F ⋆ A ⋆ R) m := by fperm h
-
-private theorem fdc_sep_cmfa_a {C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ R) m) : (A ⋆ (C ⋆ M ⋆ F ⋆ R)) m := by fperm h
-
 /-! ## 4. `lia_dvdcomb_fast_wp` -/
 
 private theorem dvdcomb_accum_step_holds (ctx : Context) (f : Fact) (w dNew q : BitVec 64)
@@ -173,15 +164,15 @@ private theorem lia_dvdcomb_fast_finish_tail {Γ : Env} {Q : Post [i64]} {X : XP
       refine wp_ne_imm_jnz (fun hrf => ?_) (fun hrf => ?_)
       · refine acc128_finish_mod_slot_step hFinMod (fsS := fsF)
           (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
-          hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (fdc_sep_cmfa_fa hmF) ?_
+          hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (by fperm hmF) ?_
         intro ret v' m' hret hm' hok
-        exact hJok (ret, ()) m' ⟨v', hret, fdc_sep_fa_cmfa hm', fun h1 =>
+        exact hJok (ret, ()) m' ⟨v', hret, (by fperm hm'), fun h1 =>
           ⟨fun _ => (hok h1).2.2, fun h0 => absurd h0 hrf⟩⟩
       · refine acc128_finish_slot_jump hFin (fsS := fsF)
           (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
-          hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (fdc_sep_cmfa_fa hmF) ?_
+          hnvLe hstrEq hasJLen hdstEq hdstBnd hsLt (by fperm hmF) ?_
         intro ret v' m' hret hm' hok
-        exact hJok (ret, ()) m' ⟨v', hret, fdc_sep_fa_cmfa hm', fun h1 =>
+        exact hJok (ret, ()) m' ⟨v', hret, (by fperm hm'), fun h1 =>
           ⟨fun hne => absurd hrf hne, fun _ => hok h1⟩⟩
   · intro ms' fsF m' hms'Len hfsFLen hm' hms'Eq hFPres hFk hFd hFvals
     refine hOk ms' fsF m' hms'Len hfsFLen hm' hms'Eq hFPres fun ctx hAll =>
@@ -401,11 +392,11 @@ private theorem lia_dvdcomb_fast_j_step {Γ : Env} {Q : Post [i64]} {X : XPost}
                 rcases hm2 with rfl
                 refine acc128_mul_add_loop hMulAdd (fbaseBv := fbaseBv) (nslotsBv := nslotsBv)
                   (w := w) (R := array64 cert cs ⋆ array64 mPtr ms ⋆ R)
-                  hnvLe hstrEq hasJLen hfbaseEq hfbaseBnd hnslots (fdc_sep_cmfa_fa hmJ)
-                  (fun as' m' hal hm' => hFail as' m' hal (fdc_sep_fa_cmfa hm')) ?_
+                  hnvLe hstrEq hasJLen hfbaseEq hfbaseBnd hnslots (by fperm hmJ)
+                  (fun as' m' hal hm' => hFail as' m' hal (by fperm hm')) ?_
                 intro asS mS hasSLen hmS hSdone
                 change Jj (offJ + 3#64, j + 1#64, ()) mS
-                exact hNext fid w q asS mS hasSLen (fdc_sep_fa_cmfa hmS) hidLt hwNe hOkKind hSdone
+                exact hNext fid w q asS mS hasSLen (by fperm hmS) hidLt hwNe hOkKind hSdone
               · intro Jchk hJchk
                 sym =>
                   fsteps_nogrp
@@ -524,7 +515,7 @@ public theorem lia_dvdcomb_fast_wp (Γ : Env)
           (bv64_add1_toNat (ms[0]'(by omega)) (by rw [hms0]; omega)).trans (by rw [hms0])
         refine acc128_zero_loop (acc := acc) (m := m) (nslotsBv := nslotsBv)
           (R := array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆ R)
-          hnvLe hasLen hnslots (fdc_sep_cmfa_a hm) ?_
+          hnvLe hasLen hnslots (by fperm hm) ?_
         intro asZ mZ hasZLen hmZ0 hz0
         have hmZ : (array64 cert cs ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆
             array64 acc asZ ⋆ R) mZ := (by fperm hmZ0)

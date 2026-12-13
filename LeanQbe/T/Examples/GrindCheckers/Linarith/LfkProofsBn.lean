@@ -408,21 +408,6 @@ public theorem lfk_bn_add_acc_wp (Γ : Env)
         have hge : accLen.toNat ≤ prodLen.toNat := le_of_ult_false hle
         exact (Nat.max_eq_right hge).symm⟩⟩
 
-private theorem sep5_head_swap {A L P Sm RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ L ⋆ P ⋆ Sm ⋆ RF) m) : (L ⋆ (A ⋆ P ⋆ Sm ⋆ RF)) m := by fperm h
-
-private theorem sep10_head {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m) :
-    (C0 ⋆ (C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF)) m := by fperm h
-
-private theorem sep10_cf_in {C0 C1 C2 C3 C4 C5 C6 C7 C8 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C6 ⋆ C7 ⋆ C8 ⋆ RF) m) :
-    (C6 ⋆ (C0 ⋆ C1 ⋆ C2 ⋆ C3 ⋆ C4 ⋆ C5 ⋆ C7 ⋆ C8 ⋆ RF)) m := by fperm h
-
-private theorem sep8_chk_in {P1 P2 P3 N1 N2 N3 L1 L2 RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (((P1 ⋆ P2) ⋆ P3) ⋆ ((N1 ⋆ N2) ⋆ N3) ⋆ L1 ⋆ L2 ⋆ RF) m) :
-    (P2 ⋆ N2 ⋆ (P1 ⋆ P3 ⋆ N1 ⋆ N3 ⋆ L1 ⋆ L2 ⋆ RF)) m := (by fperm h)
-
 /-- Shared helper for updating either the `pos` or `neg` multi-limb accumulator slot `v` in
 `lfk_accum_hyp_bn` via `lfk_bn_add_acc` followed by storing the updated limb length. -/
 private theorem lfk_bn_update_side {Γ : Env}
@@ -542,8 +527,7 @@ private theorem lfk_bn_update_side {Γ : Env}
     refine ⟨fun _ => hFail arr1 sum1 m_add harr1l hsm' hm_add, fun hne => ?_⟩
     obtain ⟨hnl_le, hnl_val⟩ := hnl hne
     have hv_len : v < lenWs.length := hlenl ▸ hv_lt
-    have hm_len := sep5_head_swap hm_add
-    obtain ⟨hst_ok, hst_mem⟩ := store_array64 nl (i := v) hv_len hm_len
+    obtain ⟨hst_ok, hst_mem⟩ := store_array64 nl (i := v) hv_len (Common.sep4_2 hm_add)
     rw [hlenElemPtr]
     have hset_len : (lenWs.set v nl).length = nVars := by rw [List.length_set, hlenl]
     refine ⟨hst_ok, hK arr1 (lenWs.set v nl) sum1 _ harr1l hset_len hsm'
@@ -740,7 +724,7 @@ private theorem lfk_bn_accum_side_step {Γ : Env}
   have hv_len : v < lenWs.length := hlenl ▸ hv_lt
   have hm_ld : (array64 lenPtr lenWs ⋆
       (array64 arrPtr arrWs ⋆ array64 prodPtr prodWs1 ⋆ array64 sumPtr sumWs' ⋆ RF)) m_mul :=
-    sep5_head_swap hm_side
+    Common.sep4_2 hm_side
   have hld_len : loadVal m_mul i64 lenElemPtr = some (lenWs[v]'hv_len) := by
     rw [hlenPtr]; exact loadVal_array64 hv_len hm_ld
   refine ⟨lenWs[v]'hv_len, hld_len, ?_⟩
@@ -805,7 +789,7 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
     dsimp only [Blocks.get_here]; wp_unfold
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
     · obtain ⟨ht_lt_nt, ht1, hld_v, hld_c, htm_eq⟩ :=
-        lfk_term_hdr_loads htsl htfit hlt (sep10_head hml)
+        lfk_term_hdr_loads (termsPtr := termsPtr) (ml := ml) htsl htfit hlt (by framecalc using hml)
       have ht_lt : t.toNat < terms.length := htmLen ▸ ht_lt_nt
       let vW := ts[2 * t.toNat]'(Nat.lt_of_lt_of_le
         (Nat.mul_lt_mul_of_pos_left ht_lt_nt Nat.two_pos) (Nat.le_of_eq htsl.symm))
@@ -887,9 +871,9 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
           have hptr_sm : coeffRaw + (2 : BitVec 64) * 8 + (metaWord >>> (32 : BitVec 64)) * 8 =
               sumPtr := by rw [hptr_pr, ha_sum]
           have hcf_addr := addr_mul8 coeffPtr 0 0 rfl
-          have hml_cf := sep10_cf_in hml
           obtain ⟨hst_ok, hst_mem⟩ :=
-            store_array64 cmag (i := 0) (hcoeffl' ▸ Nat.zero_lt_one) hml_cf
+            store_array64 cmag (a := coeffPtr) (xs := coeffWs') (m := ml) (i := 0)
+              (hcoeffl' ▸ Nat.zero_lt_one) (by framecalc using hml)
           have hcf_all : coeffRaw + 0 * 8 = coeffPtr + BitVec.ofNat 64 (8 * 0) := by
             rw [hptr_cf, hcf_addr]
           refine ⟨by change storeOk ml i64 (coeffRaw + 0 * 8); rw [hcf_all]; exact hst_ok, ?_⟩
@@ -1052,12 +1036,6 @@ public theorem lfk_accum_hyp_bn_wp (Γ : Env)
 
 /-! ## 4. `lfk_check_eq_bn_wp` -/
 
-private theorem sep5_chk_plen {A B C D RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (C ⋆ (A ⋆ B ⋆ D ⋆ RF)) m := by fperm h
-
-private theorem sep5_chk_nlen {A B C D RF : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C ⋆ D ⋆ RF) m) : (D ⋆ (A ⋆ B ⋆ C ⋆ RF)) m := by fperm h
-
 private theorem limbSlot_length (arr : List (BitVec 64)) (v accCap : Nat)
     (h : (v + 1) * accCap ≤ arr.length) : (limbSlot arr v accCap).length = accCap := by
   have hle : accCap ≤ (arr.drop (v * accCap)).length := by
@@ -1110,10 +1088,10 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
       have hv_nl : v.toNat < nlenWs.length := hnlenl ▸ hv_lt
       have hld_pl : loadVal ml i64 (plenPtr + v * 8) = some (plenWs[v.toNat]'hv_pl) := by
         rw [addr_mul8 plenPtr v v.toNat rfl]
-        exact loadVal_array64 hv_pl (sep5_chk_plen hm)
+        exact loadVal_array64 hv_pl (Common.sep4_3 hm)
       have hld_nl : loadVal ml i64 (nlenPtr + v * 8) = some (nlenWs[v.toNat]'hv_nl) := by
         rw [addr_mul8 nlenPtr v v.toNat rfl]
-        exact loadVal_array64 hv_nl (sep5_chk_nlen hm)
+        exact loadVal_array64 hv_nl (Common.sep4_4 hm)
       rw [ha_plen, ha_nlen]
       refine ⟨plenWs[v.toNat]'hv_pl, hld_pl, nlenWs[v.toNat]'hv_nl, hld_nl, ?_⟩
       have hv_cap_le : (v.toNat + 1) * accCap.toNat ≤ nvCap :=
@@ -1155,7 +1133,7 @@ public theorem lfk_check_eq_bn_wp (Γ : Env)
            array64 plenPtr plenWs ⋆ array64 nlenPtr nlenWs ⋆ R)) ml := by
         have hm1 := hm
         rw [hpsl, hnsl] at hm1
-        exact sep8_chk_in hm1
+        fperm hm1
       rw [hptr_p, hptr_n]
       refine ⟨fun r m' => m' = ml ∧
           r.1 = cmpResult64 (bnSlotVal posWs plenWs v.toNat accCap.toNat)

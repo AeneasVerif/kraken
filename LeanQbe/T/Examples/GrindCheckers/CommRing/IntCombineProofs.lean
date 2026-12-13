@@ -42,34 +42,6 @@ public theorem zsmul_neg_eq {α : Type} [CommRing α] (a : Int) (x : α) :
 public theorem zsmul_zero_eq {α : Type} [CommRing α] (x : α) : (0 : Int) • x = 0 := by
   rw [Ring.zsmul_eq_intCast_mul, Ring.intCast_zero, Semiring.zero_mul]
 
-private theorem sep13_to_scan {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A7 ⋆ (A5 ⋆ A6 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
-private theorem sep13_to_sort {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A2 ⋆ A3 ⋆ A7 ⋆ A8 ⋆ (A1 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
-private theorem sep13_to_hdr_tmp {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A5 ⋆ A6 ⋆ (A2 ⋆ A3 ⋆ A4 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
-private theorem sep13_to_copy {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ (A1 ⋆ A2 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
-private theorem sep13_to_tmc {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A3 ⋆ A4 ⋆ (A1 ⋆ A2 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
-private theorem ic_sep_combine_split {B C1 C2 G H R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (C1 ⋆ C2) ⋆ G ⋆ H ⋆ R) m) : (B ⋆ C2 ⋆ G ⋆ H ⋆ (C1 ⋆ R)) m := by fperm h
-
 private theorem intWorkMem_split_scan {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -90,13 +62,17 @@ private theorem intWorkMem_split_scan {work unit : BitVec 64}
           bnPool bnA bnB bnOut ⋆ R) m' := by
   have hs := intWorkMem_to_sep hm
   exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_scan hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
+      array64 (intPtrIx2 work unit) ix2 ⋆ array64 (intPtrBnPool work unit) bnPool ⋆
+      array64 (intPtrBnA work unit) bnA ⋆ array64 (intPtrBnB work unit) bnB ⋆
+      array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
     fun _ _ hh' hm' =>
       intWorkMem_of_sep hh' hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hm')⟩
 
 private theorem intWorkMem_split_sort {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -116,13 +92,17 @@ private theorem intWorkMem_split_sort {work unit : BitVec 64}
           bnPool bnA bnB bnOut ⋆ R) m' := by
   have hs := intWorkMem_to_sep hm
   exact ⟨hs.2.1, hs.2.2.1, hs.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_sort hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 work hdr ⋆ array64 (intPtrTcoef work unit) tcoef ⋆
+      array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
+      array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA ⋆
+      array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
     fun _ _ _ hi' hi2' hm' =>
       intWorkMem_of_sep hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hi' hi2' hs.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hm')⟩
 
 private theorem intWorkMem_split_hdr_tmp {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -141,13 +121,18 @@ private theorem intWorkMem_split_hdr_tmp {work unit : BitVec 64}
           bnPool bnA bnB bnOut ⋆ R) m' := by
   have hs := intWorkMem_to_sep hm
   exact ⟨hs.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_hdr_tmp hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 (intPtrPool work) pool ⋆ array64 (intPtrTmon work unit) tmon ⋆
+      array64 (intPtrTcoef work unit) tcoef ⋆ array64 (intPtrIx work unit) ix ⋆
+      array64 (intPtrIx2 work unit) ix2 ⋆ array64 (intPtrBnPool work unit) bnPool ⋆
+      array64 (intPtrBnA work unit) bnA ⋆ array64 (intPtrBnB work unit) bnB ⋆
+      array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
     fun _ _ _ hm' hc' hsep' =>
       intWorkMem_of_sep hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hm' hc'
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hsep'))⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hsep')⟩
 
 private theorem intWorkMem_split_copy {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -169,13 +154,17 @@ private theorem intWorkMem_split_copy {work unit : BitVec 64}
           bnPool bnA bnB bnOut ⋆ R) m' := by
   have hs := intWorkMem_to_sep hm
   exact ⟨hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.1, hs.2.2.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_copy hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 work hdr ⋆ array64 (intPtrPool work) pool ⋆ array64 (intPtrIx work unit) ix ⋆
+      array64 (intPtrIx2 work unit) ix2 ⋆ array64 (intPtrBnPool work unit) bnPool ⋆
+      array64 (intPtrBnA work unit) bnA ⋆ array64 (intPtrBnB work unit) bnB ⋆
+      array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
     fun _ _ _ htm' htc' hsep' =>
       intWorkMem_of_sep hs.1 hs.2.1 htm' htc' hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hsep'))⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hsep')⟩
 
 public theorem intWorkMem_split_tmc {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
@@ -192,13 +181,50 @@ public theorem intWorkMem_split_tmc {work unit : BitVec 64}
           bnPool bnA bnB bnOut ⋆ R) m' := by
   have hs := intWorkMem_to_sep hm
   exact ⟨hs.2.2.1, hs.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_tmc hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 work hdr ⋆ array64 (intPtrPool work) pool ⋆
+      array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
+      array64 (intPtrIx work unit) ix ⋆ array64 (intPtrIx2 work unit) ix2 ⋆
+      array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA ⋆
+      array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
     fun _ _ _ htm' htc' hsep' =>
       intWorkMem_of_sep hs.1 hs.2.1 htm' htc' hs.2.2.2.2.1 hs.2.2.2.2.2.1
         hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
         hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hsep'))⟩
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hsep')⟩
+
+/-- Targeted split exposing `hdr`, `pool`, `tmon`, `tcoef` from `IntWorkMem`. -/
+public theorem intWorkMem_split_hptc {work unit : BitVec 64}
+    {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
+    {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (IntWorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2
+      bnPool bnA bnB bnOut ⋆ R) m) :
+    hdr.length = 2048 ∧ pool.length = 3 * unit.toNat ∧ tmon.length = unit.toNat ∧
+    tcoef.length = unit.toNat ∧ bnPool.length = 4 * unit.toNat ∧
+    64 ≤ unit.toNat ∧ 2048 + 16 * unit.toNat < 2 ^ 58 ∧
+    ∃ Rrest : Mem 64 → Prop,
+      (array64 work hdr ⋆ array64 (intPtrPool work) pool ⋆
+       array64 (intPtrTmon work unit) tmon ⋆ array64 (intPtrTcoef work unit) tcoef ⋆ Rrest) m ∧
+      ∀ hdr' pool' tmon' tcoef' m', hdr'.length = 2048 → pool'.length = 3 * unit.toNat →
+        tmon'.length = unit.toNat → tcoef'.length = unit.toNat →
+        (array64 work hdr' ⋆ array64 (intPtrPool work) pool' ⋆
+         array64 (intPtrTmon work unit) tmon' ⋆ array64 (intPtrTcoef work unit) tcoef' ⋆ Rrest) m' →
+        (IntWorkMem work unit.toNat hdr' pool' tmon' tcoef' tmpMon tmpCoef ix ix2
+          bnPool bnA bnB bnOut ⋆ R) m' := by
+  have hs := intWorkMem_to_sep hm
+  exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
+    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+    array64 (intPtrTmpMon work unit) tmpMon ⋆ array64 (intPtrTmpCoef work unit) tmpCoef ⋆
+      array64 (intPtrIx work unit) ix ⋆ array64 (intPtrIx2 work unit) ix2 ⋆
+      array64 (intPtrBnPool work unit) bnPool ⋆ array64 (intPtrBnA work unit) bnA ⋆
+      array64 (intPtrBnB work unit) bnB ⋆ array64 (intPtrBnOut work unit) bnOut ⋆ R,
+    (by fperm hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2),
+    fun _ _ _ _ _ hh hp ht hc hm' =>
+      intWorkMem_of_sep hh hp ht hc hs.2.2.2.2.1 hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
+        hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 (by fperm hm')⟩
 
 /-! ## 2. `crp_int_copy_terms_wp`, `crp_int_scan_group_wp`, `crp_int_combine_wp` -/
 
@@ -513,7 +539,7 @@ public theorem crp_int_combine_wp (Γ : Env)
         array64 (intPtrTmon work unit + base * 8) (tmon.drop base.toNat) ⋆
         array64 (intPtrIx work unit) ix0 ⋆ array64 (intPtrIx2 work unit) ix20 ⋆
         (array64 (intPtrTmon work unit) (tmon.take base.toNat) ⋆ Rsort)) mem := by
-      rw [hptrT]; rw [hspT] at hsepS; exact ic_sep_combine_split hsepS
+      rw [hptrT]; rw [hspT] at hsepS; fperm hsepS
     clear hm hsepS
     refine call_step hSort ⟨pool, tmon.drop base.toNat, ix0, ix20, mtop, _,
       hsortM,

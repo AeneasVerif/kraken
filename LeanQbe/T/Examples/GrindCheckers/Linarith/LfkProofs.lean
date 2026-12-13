@@ -140,24 +140,6 @@ private theorem wdesc_pack_limbs (wneg wlimbs : BitVec 64)
     rw [h64, Bool.false_and, ← Nat.mod_eq_of_lt hwl, Nat.testBit_mod_two_pow,
       decide_eq_false hi, Bool.false_and]
 
-private theorem sep12_head0 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    (P ⋆ (C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := by fperm h
-
-private theorem sep12_head1 {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    (C ⋆ (P ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := by fperm h
-
-private theorem sep12_w1_in {P C A0 A1 A2 A3 A4 A5 A6 A7 T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ T ⋆ R) m) :
-    (A5 ⋆ (P ⋆ C ⋆ A0 ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A6 ⋆ A7 ⋆ T ⋆ R)) m := by fperm h
-
-private theorem sep4_hdr0 {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (P ⋆ (C ⋆ W ⋆ R)) m := by fperm h
-
-private theorem sep4_hdr1 {P C W R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ C ⋆ W ⋆ R) m) : (C ⋆ (P ⋆ W ⋆ R)) m := (by fperm h)
-
 /-- Compact memory predicate for the 9-slice `lfk_accum_bn` workspace. -/
 private def LfkBnMem (probPtr certPtr workPtr : BitVec 64)
     (pws cws tail0 : List (BitVec 64)) (R : Mem 64 → Prop) (nVars accCap : Nat)
@@ -315,7 +297,7 @@ private theorem lfk_bn_load_prob {probPtr certPtr workPtr : BitVec 64}
     loadVal ml i64 (probPtr + idx * 8) = some (pws[idx.toNat]'hlt) := by
   rw [addr_mul8 probPtr idx idx.toNat rfl]
   dsimp only [LfkBnMem] at hm
-  exact loadVal_array64 hlt (sep12_head0 hm)
+  exact loadVal_array64 hlt (by framecalc using hm)
 
 private theorem lfk_bn_load_cert {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 s0 s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64)}
@@ -326,7 +308,7 @@ private theorem lfk_bn_load_cert {probPtr certPtr workPtr : BitVec 64}
     loadVal ml i64 (certPtr + idx * 8) = some (cws[idx.toNat]'hlt) := by
   rw [addr_mul8 certPtr idx idx.toNat rfl]
   dsimp only [LfkBnMem] at hm
-  exact loadVal_array64 hlt (sep12_head1 hm)
+  exact loadVal_array64 hlt (by framecalc using hm)
 
 private theorem lfk_bn_store_w1 {probPtr certPtr workPtr : BitVec 64}
     {pws cws tail0 s0 s1 s2 s3 s4 s5 s6 s7 : List (BitVec 64)}
@@ -355,7 +337,9 @@ private theorem lfk_bn_store_w1 {probPtr certPtr workPtr : BitVec 64}
   intro w1Ptr m1 w1Ws1
   dsimp only [LfkBnMem, w1Ptr, m1, w1Ws1] at hm ⊢
   have hlt1 : 0 < s5.length := by rw [hs5]; exact Nat.zero_lt_one
-  obtain ⟨hok, hst⟩ := store_array64 wmag (i := 0) hlt1 (sep12_w1_in hm)
+  obtain ⟨hok, hst⟩ := store_array64 wmag
+    (a := workPtr + BitVec.ofNat 64 (8 * (2 * (nVars * accCap) + 2 * nVars + 1)))
+    (xs := s5) (m := ml) (i := 0) hlt1 (by framecalc using hm)
   exact ⟨hok, (by fperm hst), (by fperm hst)⟩
 
 private theorem lfk_bn_re_w1 {probPtr certPtr workPtr : BitVec 64}
@@ -610,13 +594,13 @@ private theorem lfk_bn_hdr_loads {probPtr certPtr workPtr : BitVec 64}
     loadVal mem i64 (certPtr + 0 * 8) = some (cws[0]'(Nat.lt_of_lt_of_le Nat.zero_lt_two hc2)) ∧
     loadVal mem i64 (certPtr + 1 * 8) = some (cws[1]'(Nat.lt_of_lt_of_le Nat.one_lt_two hc2)) :=
   ⟨by rw [addr_mul8 probPtr 0 0 rfl]
-      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.zero_lt_two hp2) (sep4_hdr0 hm),
+      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.zero_lt_two hp2) (Common.sep3_1 hm),
    by rw [addr_mul8 probPtr 1 1 rfl]
-      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.one_lt_two hp2) (sep4_hdr0 hm),
+      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.one_lt_two hp2) (Common.sep3_1 hm),
    by rw [addr_mul8 certPtr 0 0 rfl]
-      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.zero_lt_two hc2) (sep4_hdr1 hm),
+      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.zero_lt_two hc2) (Common.sep3_2 hm),
    by rw [addr_mul8 certPtr 1 1 rfl]
-      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.one_lt_two hc2) (sep4_hdr1 hm)⟩
+      exact loadVal_array64 (Nat.lt_of_lt_of_le Nat.one_lt_two hc2) (Common.sep3_2 hm)⟩
 
 private theorem lfk_bn_dw_bits (dw : BitVec 64) :
     ((dw &&& 1#64) = 0#64 ∨ (dw &&& 1#64) = 1#64) ∧

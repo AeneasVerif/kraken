@@ -136,7 +136,7 @@ theorem wp_renameCalls (ren : Sym → Sym) (Γ : Env) {rs : List Ty}
           (wp_renameCalls ren Γ Q X (k Js) m)
 
 /-- `Closed` equivalence under `blocksRenameCalls`. -/
-theorem closed_renameCalls (ren : Sym → Sym) (Γ : Env) {rs : List Ty}
+private theorem closed_renameCalls (ren : Sym → Sym) (Γ : Env) {rs : List Ty}
     (Q : Post rs) (X : XPost) :
     {sig : List (List Ty)} → (bs : Blocks Val Cont rs sig) → (Js : Tup Cont sig) →
     Closed Γ Q X (blocksRenameCalls ren bs) Js ↔ Closed (fun f => Γ (ren f)) Q X bs Js
@@ -860,7 +860,7 @@ end CrpRpnKit
 
 public section
 
-theorem kit_wp_step_and1_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
+private theorem kit_wp_step_and1_i64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {a : Arg Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     (hk : wp Γ Q X (k (a.val &&& 1#64, ())) m) :
     wp Γ Q X (.let_ (Op.mk (.and i64) (a, .imm 1, ())) k) m := by
@@ -900,12 +900,6 @@ theorem kit_addr_add_c_mul8 (p : BitVec 64) (c : Nat) (x : BitVec 64)
       Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hc (by decide)),
       Nat.mod_eq_of_lt (Nat.lt_trans (Nat.add_lt_add_of_le_of_lt hc hx) (by decide))]
   exact Common.addr_mul8 p _ _ hadd
-
-theorem kit_ptr_step_succ8 (p x : BitVec 64) (hx : x.toNat + 1 < 2 ^ 64) :
-    p + x * 8#64 + 1#64 * 8#64 = p + BitVec.ofNat 64 (8 * (x.toNat + 1)) := by
-  have h1 : p + x * 8#64 + 1#64 * 8#64 = p + (x + 1#64) * 8#64 := by
-    rw [BitVec.add_assoc, ← BitVec.add_mul]
-  rw [h1, ← bv64_ptr_add_mul8, bv64_add_ofNat_toNat x 1 hx]
 
 end
 

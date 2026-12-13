@@ -102,11 +102,11 @@ public structure GrindWasmHyps (wm : WModule) (checkerMod : Module) (checkerEnv 
     (mkGrindWasmHostMod entryName guestName checkerName)
     (grindWasmHostEnv entryName guestName checkerName PostProp)
 
-public theorem grindWasmLinkedMod_externs (wm : WModule) (checkerMod : Module)
+theorem grindWasmLinkedMod_externs (wm : WModule) (checkerMod : Module)
     (entryName guestName checkerName : Sym) :
     (grindWasmLinkedMod wm checkerMod entryName guestName checkerName).externs = [] := rfl
 
-public theorem grindWasmEntry_mem (wm : WModule) (checkerMod : Module)
+theorem grindWasmEntry_mem (wm : WModule) (checkerMod : Module)
     (entryName guestName checkerName : Sym) :
     mkGrindWasmHostFn entryName guestName checkerName ∈
       (grindWasmLinkedMod wm checkerMod entryName guestName checkerName).fns := by
@@ -183,7 +183,7 @@ private theorem grindWasmLinkedEnv_entry (wm : WModule) (checkerMod : Module) (c
     (by simp only [grindWasmHostEnv, and_self, ↓reduceDIte]; exact hspec)
 
 /-- Entry-point WP lemma extracting `Func.wp` in `grindWasmLinkedEnv` (for `QbeCallSpec`). -/
-public theorem grindWasmEntry_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
+private theorem grindWasmEntry_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
     {entryName guestName checkerName : Sym} {PostProp : List UInt8 → Prop}
     (H : GrindWasmHyps wm checkerMod checkerEnv entryName guestName checkerName PostProp)
     {xs : Tup Val [i64, i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -196,7 +196,7 @@ public theorem grindWasmEntry_wp {wm : WModule} {checkerMod : Module} {checkerEn
       hspec)
 
 /-- Entry-point WP lemma in `Env.ofModule` (for `FastInterp` `Spec6At`). -/
-public theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
+private theorem grindWasmEntry_ofModule_wp {wm : WModule} {checkerMod : Module} {checkerEnv : Env}
     {entryName guestName checkerName : Sym} {PostProp : List UInt8 → Prop}
     (H : GrindWasmHyps wm checkerMod checkerEnv entryName guestName checkerName PostProp)
     {xs : Tup Val [i64, i64, i64, i64, i64, i64]} {m : Mem 64} {Q : Post [i64]} {X : XPost}
@@ -404,7 +404,7 @@ private theorem map_fn_append_split (g : Fn → Fn) :
     exact ⟨x :: pre₀, a₀, post₀, by simp [hl], by simp [h.1, hpre], ha, hpost⟩
 
 /-- AST renormalization (`Fn.renorm`) preserves `ModuleOk Γ` for any acyclic verified module. -/
-public theorem moduleOk_renorm {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
+theorem moduleOk_renorm {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk Γ { M with fns := M.fns.map Fn.renorm } := by
   refine ⟨?_, fun pre fn post hsplit => ?_⟩
   · have hnames : ({ M with fns := M.fns.map Fn.renorm } : Module).names = M.names := by
@@ -421,7 +421,7 @@ public theorem moduleOk_renorm {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
 
 /-- Transport `ModuleOk Γ M` to any materialized `TFlatFn` module `M'` whose functions equal
 `M.fns.map Fn.renorm`. -/
-public theorem moduleOk_of_renorm_eq {Γ : Env} {M M' : Module} (hM : ModuleOk Γ M)
+theorem moduleOk_of_renorm_eq {Γ : Env} {M M' : Module} (hM : ModuleOk Γ M)
     (hfns : M'.fns = M.fns.map Fn.renorm) (hext : M'.externs = M.externs)
     (hex : M'.exits = M.exits) : ModuleOk Γ M' := by
   cases M' with
@@ -453,7 +453,7 @@ public theorem qbeCallSpec_renorm {U : QbeUnit} {M' : Module}
   Fn.renorm (fn.inline [])
 
 /-- `fnRenormNil` preserves `ModuleOk Γ` for any acyclic verified module. -/
-public theorem moduleOk_renormNil {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
+private theorem moduleOk_renormNil {Γ : Env} {M : Module} (hM : ModuleOk Γ M) :
     ModuleOk Γ { M with fns := M.fns.map fnRenormNil } := by
   refine ⟨?_, fun pre fn post hsplit => ?_⟩
   · have hnames : ({ M with fns := M.fns.map fnRenormNil } : Module).names = M.names := by

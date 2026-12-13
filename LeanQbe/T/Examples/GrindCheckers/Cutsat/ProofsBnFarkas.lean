@@ -38,51 +38,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem fk_sep_slice_af {F1 Fpre Fpost A1 Apre Apost R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((F1 ⋆ (Fpre ⋆ Fpost)) ⋆ (A1 ⋆ (Apre ⋆ Apost)) ⋆ R) m) :
-    (A1 ⋆ F1 ⋆ (Apre ⋆ Apost ⋆ Fpre ⋆ Fpost ⋆ R)) m := by fperm h
-private theorem fk_sep_ma_in {F A W T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ W ⋆ T0 ⋆ T1 ⋆ R) m) : (F ⋆ A ⋆ (W ⋆ T0 ⋆ T1 ⋆ R)) m := by fperm h
-private theorem fk_sep_ma_c {A1 F1 Arest W T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A1 ⋆ F1 ⋆ (Arest ⋆ (W ⋆ T0 ⋆ T1 ⋆ R))) m) :
-    (A1 ⋆ W ⋆ F1 ⋆ T0 ⋆ T1 ⋆ (Arest ⋆ R)) m := by fperm h
-private theorem fk_sep_ma_back {A1 W F1 T0 T1 Arest R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A1 ⋆ W ⋆ F1 ⋆ T0 ⋆ T1 ⋆ (Arest ⋆ R)) m) :
-    (A1 ⋆ F1 ⋆ (Arest ⋆ (W ⋆ T0 ⋆ T1 ⋆ R))) m := by fperm h
-private theorem fk_sep_fin_in {F A T0 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ A ⋆ T0 ⋆ R) m) : (F ⋆ A ⋆ (T0 ⋆ R)) m := by fperm h
-private theorem fk_sep_fin_c {A1 F1 Arest T0 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A1 ⋆ F1 ⋆ (Arest ⋆ (T0 ⋆ R))) m) : (A1 ⋆ F1 ⋆ T0 ⋆ (Arest ⋆ R)) m := by fperm h
-private theorem fk_sep_fin_back {A1 F1 T0 Arest R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A1 ⋆ F1 ⋆ T0 ⋆ (Arest ⋆ R)) m) : (A1 ⋆ F1 ⋆ (Arest ⋆ (T0 ⋆ R))) m := by fperm h
-private theorem fk_sep_oj_rd {C M F A T0 T1 W Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (A ⋆ (T0 ⋆ (T1 ⋆ (W ⋆ (Q ⋆ R)))))))) m) :
-    (C ⋆ M ⋆ W ⋆ (F ⋆ A ⋆ T0 ⋆ T1 ⋆ Q ⋆ R)) m := by fperm h
-private theorem fk_sep_ft_in {C M F A T0 T1 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ R) m) :
-    (F ⋆ A ⋆ T0 ⋆ (C ⋆ M ⋆ T1 ⋆ R)) m := by fperm h
-private theorem fk_sep_lf_ma_in {C M F A T0 T1 W Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ W ⋆ Q ⋆ R) m) :
-    (F ⋆ A ⋆ W ⋆ T0 ⋆ T1 ⋆ (C ⋆ M ⋆ Q ⋆ R)) m := by fperm h
-private theorem fk_sep_lf_kc {C M F A T0 T1 W Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ W ⋆ Q ⋆ R) m) :
-    (W ⋆ (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ Q ⋆ R)) m := by fperm h
-private theorem fk_sep_lf_ft_in {C M F A T0 T1 W Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ W ⋆ Q ⋆ R) m) :
-    (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ (W ⋆ Q ⋆ R)) m := by fperm h
-private theorem fk_sep_wp_zero {C M F A T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ (M ⋆ (F ⋆ (A ⋆ (T ⋆ R))))) m) :
-    (A ⋆ (C ⋆ M ⋆ F ⋆ T ⋆ R)) m := by fperm h
-private theorem fk_sep_wp_sp {A C M F T R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (C ⋆ M ⋆ F ⋆ T ⋆ R)) m) :
-    (T ⋆ (C ⋆ M ⋆ F ⋆ A ⋆ R)) m := by fperm h
-private theorem fk_sep_wp_rj {C M F A T0 T1 W Q T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ W ⋆ Q ⋆ (T4 ⋆ T5 ⋆ R)) m) :
-    (T0 ⋆ T1 ⋆ W ⋆ Q ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ A ⋆ R)) m := by fperm h
-private theorem fk_sep_wp_lf {T0 T1 W Q T4 T5 C M F A R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T0 ⋆ T1 ⋆ W ⋆ Q ⋆ T4 ⋆ T5 ⋆ (C ⋆ M ⋆ F ⋆ A ⋆ R)) m) :
-    (C ⋆ M ⋆ F ⋆ A ⋆ T0 ⋆ T1 ⋆ W ⋆ Q ⋆ (T4 ⋆ T5 ⋆ R)) m := by fperm h
-
 /-! ## 1. Pure Semantic, Meta, Address & Slot-Splice Helpers -/
 
 /-- Semantic integer value of an `nVars + 1`-slot Mode 1 BigNum accumulator array under `ctx`. -/
@@ -582,7 +537,7 @@ public theorem bn_slice_acc_fact {facts acc pAcc pFact : BitVec 64} {fs as : Lis
         array64 facts (fs.take fOff) ⋆
         array64 (facts + BitVec.ofNat 64 (8 * (fOff + ss))) (fs.drop (fOff + ss)) ⋆ R)) m := by
   rw [haEq, hfEq]; rw [array64_slice_out acc as accOff astr haBnd,
-    array64_slice_out facts fs fOff ss hfBnd] at hm; exact fk_sep_slice_af hm
+    array64_slice_out facts fs fOff ss hfBnd] at hm; fperm hm
 
 public theorem bn_splice_fact_rejoin_acc {facts acc pAcc pFact : BitVec 64}
     {fs as fSl' : List (BitVec 64)} {accOff astr fOff ss : Nat} {R : Mem 64 → Prop} {m : Mem 64}
@@ -920,7 +875,7 @@ public theorem sbn_mul_acc_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             simp only [aSl, List.length_take, List.length_drop]; wnf_omega
           have hmSplit := bn_slice_acc_fact (m := mS)
             (R := array64 wSlot wXs ⋆ array64 tmp0 t0S ⋆ array64 tmp1 t1S ⋆ R)
-            hsaBnd hfaBnd haccAddr haAddr (fk_sep_ma_in hmS)
+            hsaBnd hfaBnd haccAddr haAddr (by fperm hmS)
           clear hmS
           have hcapBv := cfg.capBvEq
           have hAccSlWf : accBnWf accSl 0 cfg.capBv.toNat := by
@@ -930,14 +885,14 @@ public theorem sbn_mul_acc_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
             hAccSlWf, hwWf, sbnSlotWf_slice_of fs aOff cfg.maxLimbs cfg.ss hssEq hfaBnd
               (hfWf (1 + s.toNat) (by wnf_omega)),
             by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
-            by wnf_omega, fk_sep_ma_c hmSplit, ?_⟩
+            by wnf_omega, (by framecalc using hmSplit), ?_⟩
           intro ret accSl' t0' t1' m' hret haccSl'Len ht0' ht1' hm' hok
           let as' := asS.take accOff ++ accSl' ++ asS.drop (accOff + cfg.astr)
           have has'Len : as'.length = asS.length :=
             list_splice_length asS accSl' accOff cfg.astr hsaBnd (by wnf_omega)
           have hmRe := bn_splice_acc_rejoin_fact (m := m') (accSl' := accSl')
             (R := array64 wSlot wXs ⋆ array64 tmp0 t0' ⋆ array64 tmp1 t1' ⋆ R)
-            hsaBnd hfaBnd (by wnf_omega) haccAddr haAddr (fk_sep_ma_back hm')
+            hsaBnd hfaBnd (by wnf_omega) haccAddr haAddr (by fperm hm')
           clear hm'
           refine wp_eq0_jnz hret
             (fun _ => hFail as' t0' t1' m' (by wnf_omega) (by wnf_omega)
@@ -1023,16 +978,16 @@ public theorem sbn_finish_slot_call {Γ : Env} {Q : Post [i64]} {X : XPost}
         apply wp_call_of_spec; apply hFin
         dsimp only [sbnFinishSpec, vals, Tup.map]; simp only [arg_val_var]
         have hmSplit := bn_slice_acc_fact (m := mF) (R := array64 tmp0 t0F ⋆ R)
-          hsaBnd hfoBnd haccAddr hoAddr (fk_sep_fin_in hmF)
+          hsaBnd hfoBnd haccAddr hoAddr (by fperm hmF)
         clear hmF
         have hAccSlWf : accBnWf accSl 0 cfg.capBv.toNat := by
           rw [hcapBv]; exact accBnWf_slice_of asJ accOff cfg.cap cfg.astr hastrEq hsaBnd hAccWf
         refine ⟨accSl, oSl, t0F, _, by wnf_omega, by wnf_omega, by wnf_omega, hAccSlWf,
           by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
-          fk_sep_fin_c hmSplit, ?_⟩
+          (by framecalc using hmSplit), ?_⟩
         intro ret oSl' t0' m' hret hoSl'Len ht0' hm' hok
         have hmRe := bn_splice_fact_rejoin_acc (m := m') (fSl' := oSl') (R := array64 tmp0 t0' ⋆ R)
-          hsaBnd hfoBnd (by wnf_omega) haccAddr hoAddr (fk_sep_fin_back hm')
+          hsaBnd hfoBnd (by wnf_omega) haccAddr hoAddr (by fperm hm')
         refine hCont ret oSl' t0' m' hret (by wnf_omega) (by wnf_omega)
           ((by fperm hmRe)) fun h1 => ?_
         have ⟨hwf', hval'⟩ := hok h1
@@ -1164,7 +1119,7 @@ public theorem bn_outer_j_loop {Γ : Env} {Q : Post [i64]} {X : XPost}
         refine ⟨cs, ms1, wJ, array64 facts fs ⋆ array64 acc asJ ⋆ array64 tmp0 t0J ⋆
             array64 tmp1 t1J ⋆ array64 qSlot qJ ⋆ R,
           hcw, hcsLt, hms1Len, hoff1Le, by wnf_omega, by wnf_omega, by wnf_omega, by wnf_omega,
-          fk_sep_oj_rd hm1, ?_⟩
+          (by fperm hm1), ?_⟩
         intro ret ms2 wXs' m2 hret hms2Len hw'Len hm2 hReadOk
         refine wp_eq0_jnz hret
           (fun _ => hFail ms2 asJ t0J t1J wXs' qJ m2 hms2Len hasJLen ht0J ht1J (by wnf_omega) hqJ
@@ -1417,7 +1372,7 @@ private theorem lia_farkas_bn_finish_tail {Γ : Env} {Q : Post [i64]} {X : XPost
             (oOff := cfg.nFacts * cfg.fstr + 1 + (1 + s.toNat) * cfg.ss)
             (R := array64 cert cs ⋆ array64 mPtr msJ ⋆ array64 tmp1 t1F ⋆ R)
             hasJLen ht0FLen hfoBnd hsLt hoAddr (hAccWfJ s.toNat hsLt)
-            (fk_sep_ft_in hmF) ?_
+            (by fperm hmF) ?_
           intro ret oSl' t0' m' hret hoSl'Len ht0' hm' hok
           let oOff := cfg.nFacts * cfg.fstr + 1 + (1 + s.toNat) * cfg.ss
           refine wp_eq0_jnz hret (fun _ => hFail _ t0' t1F m'
@@ -1619,7 +1574,7 @@ private theorem lia_farkas_bn_loop_and_finish {Γ : Env} {Q : Post [i64]} {X : X
             refine sbn_mul_acc_loop hMulAcc cfg (fbaseBv := fid * cfg.fstrBv) (m := m2)
               (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆ array64 qSlot qJ ⋆ R)
               (by rw [hasJL, hasZLen]) hfbaseEq hfbaseBnd hfbaseLt hw'L
-              ht0JL ht1JL hwWf' (hfWfAll fid.toNat hidLt) hAccWfJ (fk_sep_lf_ma_in hm2)
+              ht0JL ht1JL hwWf' (hfWfAll fid.toNat hidLt) hAccWfJ (by fperm hm2)
               (fun as' t0' t1' m' hal' ht0' ht1' hm' =>
                 hFail ms2 fs as' t0' t1' wXs' qJ m' hms2L rfl (hal'.trans hasJL) ht0' ht1' hw'L
                   hqJL ((by fperm hm'))) ?_
@@ -1636,7 +1591,7 @@ private theorem lia_farkas_bn_loop_and_finish {Γ : Env} {Q : Post [i64]} {X : X
             refine lia_farkas_bn_kind_check (m := m2) (wSlot := wSlot)
               (R := array64 cert cs ⋆ array64 mPtr ms2 ⋆ array64 facts fs ⋆
                 array64 acc asJ ⋆ array64 tmp0 t0J ⋆ array64 tmp1 t1J ⋆ array64 qSlot qJ ⋆ R)
-              (by rw [hw'L]; wnf_omega) hokLe (fk_sep_lf_kc hm2)
+              (by rw [hw'L]; wnf_omega) hokLe (by fperm hm2)
               (hFail ms2 fs asJ t0J t1J wXs' qJ m2 hms2L rfl hasJL ht0JL ht1JL hw'L hqJL hm2)
               fun h => ?_
             have hfkEq : (fs[fid.toNat * cfg.fstrBv.toNat]'(by wnf_omega)).toNat =
@@ -1649,10 +1604,10 @@ private theorem lia_farkas_bn_loop_and_finish {Γ : Env} {Q : Post [i64]} {X : X
             exact hJchk () m2 ⟨rfl, h⟩
   · intro msJ asJ t0J t1J wJ qJ mJ hmsJLen hasJLen ht0J ht1J hwJ hqJ hmJ
       hmsJPres hoffJGe hoffJLe hAccWfJ hInvJ
-    refine lia_farkas_bn_finish_tail hFin cfg (mJ := mJ)
+    refine lia_farkas_bn_finish_tail hFin (cert := cert) (tmp1 := tmp1) (cs := cs) cfg (mJ := mJ)
       (R := array64 wSlot wJ ⋆ array64 qSlot qJ ⋆ R)
       hokLe hmsJLen hfsLen (by rw [hasJLen, hasZLen]) ht0J ht1J hfWfAll hAccWfJ hInvJ
-      (fk_sep_lf_ft_in hmJ)
+      (by fperm hmJ)
       (fun fs' t0' t1' m' hfl' ht0' ht1' hm' =>
         hFail msJ fs' asJ t0' t1' wJ qJ m' hmsJLen hfl' hasJLen ht0' ht1' hwJ hqJ
           ((by fperm hm'))) ?_
@@ -1728,7 +1683,7 @@ public theorem lia_farkas_bn_wp (Γ : Env)
         have hoff1Le : (ms1.getD 10 0#64).toNat ≤ cs.length := by wnf_omega
         refine accBn_zero_loop (acc := acc) (m := m1) cfg
           (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 facts fs ⋆ array64 tmp ts ⋆ R)
-          hasLen (fk_sep_wp_zero hm1) ?_
+          hasLen (by fperm hm1) ?_
         intro asZ mZ hasZLen hmZ hZAll
         have hEval0 : ∀ ctx, accBnEval ctx asZ cfg.nVars cfg.cap cfg.astr = 0 :=
           fun ctx => accBnEval_zero ctx asZ cfg.nVars cfg.cap cfg.astr (fun u hu => (hZAll u hu).2)
@@ -1736,7 +1691,9 @@ public theorem lia_farkas_bn_wp (Γ : Env)
           fsteps
           · tactic =>
               obtain ⟨t0, t1, w0, t3, t4, t5, ht0L, ht1L, hw0L, ht3L, ht4L, ht5L, hmZSplit⟩ :=
-                bn_tmp_split6_ex cfg htsLen (fk_sep_wp_sp hmZ)
+                bn_tmp_split6_ex (tmp := tmp) cfg
+                  (R := array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 facts fs ⋆ array64 acc asZ ⋆ R)
+                  (m := mZ) htsLen (by fperm hmZ)
               clear hmZ; let tstr := cfg.cap + 2
               let T45 : Mem 64 → Prop := array64 (tmp + (4#64 * (cfg.capBv + 2#64)) * 8#64) t4 ⋆
                 array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5 ⋆ R
@@ -1753,13 +1710,23 @@ public theorem lia_farkas_bn_wp (Γ : Env)
                   obtain ⟨ts', hts', hm''⟩ := bn_tmp_rejoin_of_split6 (tmp := tmp) (m := m') cfg
                     ht0' ht1' hw' hq' ht4L ht5L
                     (R := array64 cert cs ⋆ array64 mPtr ms' ⋆ array64 facts fs' ⋆
-                      array64 acc as' ⋆ R) (by dsimp only [T45] at hm'; exact fk_sep_wp_rj hm')
+                      array64 acc as' ⋆ R) (by dsimp only [T45] at hm'; fperm hm')
                   exact ⟨ts', by rw [hts', htsLen], by clear hm'; fperm hm''⟩
-              refine lia_farkas_bn_loop_and_finish hRead hMulAcc hFin cfg (off0 := off0)
+              refine lia_farkas_bn_loop_and_finish hRead hMulAcc hFin
+                (qSlot := tmp + 3#64 * (cfg.capBv + 2#64) * 8#64) cfg (off0 := off0)
                 (ms := ms) (mZ := mZ) (R := T45)
                 hcw hcsLt hokLe hms1Len' hfsLen (by rw [hasZLen, hasLen]) ht0L ht1L hw0L ht3L
                 hms1Pres hoff1Ge hoff1Le hfWfAll hZAll
-                  (by dsimp only [T45]; exact fk_sep_wp_lf hmZSplit)
+                  (by
+                    dsimp only [T45, tstr]
+                    change (array64 tmp t0 ⋆ array64 (tmp + (cfg.capBv + 2) * 8) t1 ⋆
+                      array64 (tmp + 2 * (cfg.capBv + 2) * 8) w0 ⋆
+                      array64 (tmp + 3#64 * (cfg.capBv + 2#64) * 8#64) t3 ⋆
+                      array64 (tmp + 4#64 * (cfg.capBv + 2#64) * 8#64) t4 ⋆
+                      array64 (tmp + BitVec.ofNat 64 (8 * (5 * (cfg.cap + 2)))) t5 ⋆
+                      (array64 cert cs ⋆ array64 mPtr ms1 ⋆ array64 facts fs ⋆
+                        array64 acc asZ ⋆ R)) mZ at hmZSplit
+                    fperm hmZSplit)
                 (fun ms' fs' as' t0' t1' w' q' m' hml' hfl' hal' ht0' ht1' hw' hq' hm' => by
                   obtain ⟨ts', hts', hm''⟩ := hJoin ms' fs' as' t0' t1' w' q' m' ht0' ht1' hw' hq'
                     hm'

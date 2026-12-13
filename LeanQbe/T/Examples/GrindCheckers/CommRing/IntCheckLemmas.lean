@@ -63,11 +63,6 @@ private theorem u_step1 (c d u : Nat) (h : c + 1 = d) :
 
 private theorem u_step4 (u : Nat) : (2048 + 9 * u) + 4 * u = 2048 + 13 * u := by omega
 
-private theorem take_drop_len {xs : List (BitVec 64)} {a k b : Nat}
-    (hab : a + k = b) (hb : b ≤ xs.length) :
-    ((xs.drop a).take k).length = k := by
-  rw [List.length_take, List.length_drop]; omega
-
 private theorem array64_carve12 {work : BitVec 64} (xs : List (BitVec 64)) {u : Nat}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hu64 : 64 ≤ u) (hfit : 2048 + 16 * u ≤ xs.length) (h58 : xs.length < 2 ^ 58)
@@ -101,17 +96,17 @@ private theorem array64_carve12 {work : BitVec 64} (xs : List (BitVec 64)) {u : 
   rcases sep_iff.mp s11 with ⟨m1, m2, hdisj, hunion, hm1, hm2⟩
   exact sep_iff.mpr ⟨m1, m2, hdisj, hunion,
     ⟨List.length_take_of_le h2048,
-     take_drop_len rfl (u_off_le (by decide : 3 ≤ 16) hfit),
-     take_drop_len (u_step1 3 4 u rfl) (u_off_le (by decide : 4 ≤ 16) hfit),
-     take_drop_len (u_step1 4 5 u rfl) (u_off_le (by decide : 5 ≤ 16) hfit),
-     take_drop_len (u_step1 5 6 u rfl) (u_off_le (by decide : 6 ≤ 16) hfit),
-     take_drop_len (u_step1 6 7 u rfl) (u_off_le (by decide : 7 ≤ 16) hfit),
-     take_drop_len (u_step1 7 8 u rfl) (u_off_le (by decide : 8 ≤ 16) hfit),
-     take_drop_len (u_step1 8 9 u rfl) (u_off_le (by decide : 9 ≤ 16) hfit),
-     take_drop_len (u_step4 u) (u_off_le (by decide : 13 ≤ 16) hfit),
-     take_drop_len (u_step1 13 14 u rfl) (u_off_le (by decide : 14 ≤ 16) hfit),
-     take_drop_len (u_step1 14 15 u rfl) (u_off_le (by decide : 15 ≤ 16) hfit),
-     take_drop_len (u_step1 15 16 u rfl) hfit,
+     Common.take_drop_len (u_off_le (by decide : 3 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 3 4 u rfl ▸ u_off_le (by decide : 4 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 4 5 u rfl ▸ u_off_le (by decide : 5 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 5 6 u rfl ▸ u_off_le (by decide : 6 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 6 7 u rfl ▸ u_off_le (by decide : 7 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 7 8 u rfl ▸ u_off_le (by decide : 8 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 8 9 u rfl ▸ u_off_le (by decide : 9 ≤ 16) hfit),
+     Common.take_drop_len (u_step4 u ▸ u_off_le (by decide : 13 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 13 14 u rfl ▸ u_off_le (by decide : 14 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 14 15 u rfl ▸ u_off_le (by decide : 15 ≤ 16) hfit),
+     Common.take_drop_len (u_step1 15 16 u rfl ▸ hfit),
      hu64, Nat.lt_of_le_of_lt hfit h58, hm1⟩, hm2⟩
 
 private theorem hdr_take2048_getD (xs : List (BitVec 64)) {k : Nat}
@@ -200,7 +195,7 @@ public theorem int_work_init_split {work : BitVec 64} {ws pk8 : List (BitVec 64)
         (hwsGt 7 (by decide)))))))]
   have hp0 : ((pk8.drop 2048).take (3 * unit)).getD 0 0#64 = 0#64 := by
     have h0lt : 0 < ((pk8.drop 2048).take (3 * unit)).length := by
-      rw [take_drop_len rfl (u_off_le (by decide : 3 ≤ 16) hfit')]
+      rw [Common.take_drop_len (u_off_le (by decide : 3 ≤ 16) hfit')]
       exact Nat.lt_of_lt_of_le (by decide : 0 < 3 * 64) (Nat.mul_le_mul_left 3 hu64)
     have h2048lt : 2048 < pk8.length :=
       Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right
@@ -283,11 +278,6 @@ public theorem int_work_rejoin {work : BitVec 64} {unit wlen : Nat}
   rcases uncarve_top hwm.1 (htot.symm ▸ h8w) h11 with ⟨ws', hws'L, hmF⟩
   exact ⟨ws', hws'L.trans htot, hmF⟩
 
-private theorem sep13_to_hptc {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 R : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R) m) :
-    (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ (A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ R)) m := by fperm h
-
 public theorem intWorkMem_split_hptc_ro {work unit : BitVec 64}
     {hdr pool tmon tcoef tmpMon tmpCoef ix ix2 bnPool bnA bnB bnOut : List (BitVec 64)}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -303,14 +293,9 @@ public theorem intWorkMem_split_hptc_ro {work unit : BitVec 64}
           array64 (intPtrTmon work unit) tmon ⋆ array64 (intPtrTcoef work unit) tcoef ⋆ Rrest) m' →
         (IntWorkMem work unit.toNat hdr pool tmon tcoef tmpMon tmpCoef ix ix2
           bnPool bnA bnB bnOut ⋆ R) m' := by
-  have hs := intWorkMem_to_sep hm
-  exact ⟨hs.1, hs.2.1, hs.2.2.1, hs.2.2.2.1, hs.2.2.2.2.2.2.2.2.1,
-    hs.2.2.2.2.2.2.2.2.2.2.2.2.1, hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1, _,
-    sep13_to_hptc hs.2.2.2.2.2.2.2.2.2.2.2.2.2.2,
-    fun _ hm' => intWorkMem_of_sep hs.1 hs.2.1 hs.2.2.1 hs.2.2.2.1 hs.2.2.2.2.1
-      hs.2.2.2.2.2.1 hs.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.1
-      hs.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.1
-      hs.2.2.2.2.2.2.2.2.2.2.2.2.1 hs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ((by fperm hm'))⟩
+  have ⟨h1, h2, h3, h4, h9, h13, h14, Rrest, hsep, hre⟩ := intWorkMem_split_hptc hm
+  exact ⟨h1, h2, h3, h4, h9, h13, h14, Rrest, hsep,
+    fun m' hm' => hre hdr pool tmon tcoef m' h1 h2 h3 h4 hm'⟩
 
 /-! ## 2. Characteristic-0 Refutation Contradiction -/
 

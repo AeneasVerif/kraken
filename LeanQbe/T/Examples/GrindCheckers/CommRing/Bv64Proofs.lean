@@ -38,11 +38,6 @@ private theorem bv64_sep_sort_split {P M1 M2 I1 I2 R : Mem 64 → Prop} {m : Mem
 export Common (bv64_mul8_div8 bv64_add_toNat bv64_add1_toNat
   bv64_add_mul8_div8 bv64_add3_mul8_div8)
 
-private theorem bv64_slot_idx (c k : Nat) (sp : BitVec 64) (hc : c < 2000)
-    (hk : k ≤ sp.toNat) (hsp : sp.toNat ≤ 64) :
-    ((BitVec.ofNat 64 c + sp - BitVec.ofNat 64 k) * 8#64).toNat / 8 = c + (sp.toNat - k) :=
-  bv64_slot_idx_fast c k sp hc hk hsp
-
 public theorem bv64_getElem_getD0 (l : List (BitVec 64)) {i j : Nat}
     (hi : i < l.length) (hij : i = j) : l[i] = l.getD j 0#64 :=
   Common.getElem_eq_getD l 0#64 hi hij

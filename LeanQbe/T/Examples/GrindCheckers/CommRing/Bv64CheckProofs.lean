@@ -198,9 +198,6 @@ private theorem bv64_unit_of_wwords {wwords : BitVec 64} {wlen : Nat}
 
 /-! ## 2. Helper WP Proofs (`eval_diff`, `check_cert_eq`, `check_cert_unsat`) -/
 
-private theorem sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ B) ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
-
 private theorem crp_bv64_eval_diff_wp (Γ : Env)
     (hEval : Γ.Has "crp_bv64_eval_rpn" bv64EvalRpnSpec)
     (hAdd : Γ.Has "crp_bv64_op_addsub" bv64OpAddSubSpec) :
@@ -284,7 +281,7 @@ private theorem crp_bv64_check_cert_unsat_wp (Γ : Env)
     ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, cs, R, hm, hcsL, hcs58, _, hwf0,
       hideal0, hQ⟩
   obtain ⟨_, hp0L, htm0L, htc0L, _⟩ :=
-    bv64WorkMem_split_hptc_ro (sep_assoc_r hm)
+    bv64WorkMem_split_hptc_ro (Common.sep2_1 hm)
   unfold Func.wp crp_bv64_check_cert_unsat_body; dsimp only [op1, op2]
   refine call_step_vs hEval (work, unit, cert, cwords, 1#64, ())
     ⟨hdr0, pool0, tm0, tc0, tmpM0, tmpC0, ix0, ix20, cs, R, hm,
@@ -297,7 +294,7 @@ private theorem crp_bv64_check_cert_unsat_wp (Γ : Env)
   dsimp only [Arg.val] at hrcNe
   obtain ⟨hwf1, hideal1, hext1, _⟩ := hevalC hrcNe
   obtain ⟨hh1L, hp1L, htm1L, htc1L, R1, hsep1⟩ :=
-    bv64WorkMem_split_hptc_ro (sep_assoc_r hm1)
+    bv64WorkMem_split_hptc_ro (Common.sep2_1 hm1)
   clear hevalC hrcNe
   refine wp_mul_add (wp_load_array64 (i := 2) (addr_mul8_imm work 2) (hh1L ▸ by decide)
     (sep4_1 hsep1) ?_)

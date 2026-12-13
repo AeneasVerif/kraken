@@ -63,18 +63,18 @@ public structure Fact where
 
 /-! ## 2. Algebraic Properties of `dotEval` -/
 
-public theorem dotEvalAux_replicate_zero (ctx : Context) :
+private theorem dotEvalAux_replicate_zero (ctx : Context) :
     ∀ (base n : Nat), dotEvalAux ctx base (List.replicate n (0 : Int)) = 0
   | _, 0 => rfl
   | base, n + 1 => by
     simp only [List.replicate_succ, dotEvalAux, Int.zero_mul, Int.zero_add]
     exact dotEvalAux_replicate_zero ctx (base + 1) n
 
-public theorem dotEval_replicate_zero (ctx : Context) (n : Nat) :
+private theorem dotEval_replicate_zero (ctx : Context) (n : Nat) :
     dotEval ctx (List.replicate n (0 : Int)) = 0 :=
   dotEvalAux_replicate_zero ctx 0 n
 
-public theorem dotEvalAux_set (ctx : Context) :
+private theorem dotEvalAux_set (ctx : Context) :
     ∀ (base : Nat) (cs : List Int) (i : Nat) (x : Int),
       i < cs.length →
       dotEvalAux ctx base (cs.set i x) =
@@ -99,7 +99,7 @@ public theorem dotEval_set_add (ctx : Context) (cs : List Int) (v : Nat) (δ : I
   rw [dotEvalAux_set ctx 0 cs v (cs.getD v 0 + δ) hv]
   simp only [Nat.zero_add, show cs.getD v 0 + δ - cs.getD v 0 = δ by omega]
 
-public theorem dotEvalAux_zero_of_forall (ctx : Context) :
+private theorem dotEvalAux_zero_of_forall (ctx : Context) :
     ∀ (base : Nat) (cs : List Int),
       (∀ i (hi : i < cs.length), cs[i]'hi = 0) →
       dotEvalAux ctx base cs = 0
@@ -116,7 +116,7 @@ public theorem dotEval_zero_of_forall (ctx : Context) (cs : List Int)
     dotEval ctx cs = 0 :=
   dotEvalAux_zero_of_forall ctx 0 cs hall
 
-public theorem dotEvalAux_ext (ctx : Context) :
+private theorem dotEvalAux_ext (ctx : Context) :
     ∀ (base : Nat) (cs₁ cs₂ : List Int) (hlen : cs₁.length = cs₂.length),
       (∀ i (hi : i < cs₁.length), cs₁[i]'hi = cs₂[i]'(by omega)) →
       dotEvalAux ctx base cs₁ = dotEvalAux ctx base cs₂
@@ -137,7 +137,7 @@ public theorem dotEval_ext (ctx : Context) (cs₁ cs₂ : List Int)
     dotEval ctx cs₁ = dotEval ctx cs₂ :=
   dotEvalAux_ext ctx 0 cs₁ cs₂ hlen heq
 
-public theorem dotEvalAux_neg (ctx : Context) :
+private theorem dotEvalAux_neg (ctx : Context) :
     ∀ (base : Nat) (cs₁ cs₂ : List Int) (hlen : cs₁.length = cs₂.length),
       (∀ i (hi : i < cs₁.length), cs₂[i]'(by omega) = -cs₁[i]'hi) →
       dotEvalAux ctx base cs₂ = -dotEvalAux ctx base cs₁
@@ -153,13 +153,13 @@ public theorem dotEvalAux_neg (ctx : Context) :
     rw [dotEvalAux_neg ctx (base + 1) r₁ r₂ hlen' hrest]
     omega
 
-public theorem dotEval_neg (ctx : Context) (cs₁ cs₂ : List Int)
+private theorem dotEval_neg (ctx : Context) (cs₁ cs₂ : List Int)
     (hlen : cs₁.length = cs₂.length)
     (hneg : ∀ i (hi : i < cs₁.length), cs₂[i]'(by omega) = -cs₁[i]'hi) :
     dotEval ctx cs₂ = -dotEval ctx cs₁ :=
   dotEvalAux_neg ctx 0 cs₁ cs₂ hlen hneg
 
-public theorem dotEvalAux_scale (ctx : Context) (d : Int) :
+private theorem dotEvalAux_scale (ctx : Context) (d : Int) :
     ∀ (base : Nat) (cs₁ cs₂ : List Int) (hlen : cs₁.length = cs₂.length),
       (∀ i (hi : i < cs₁.length), cs₁[i]'hi = d * cs₂[i]'(by omega)) →
       dotEvalAux ctx base cs₁ = d * dotEvalAux ctx base cs₂
@@ -174,13 +174,13 @@ public theorem dotEvalAux_scale (ctx : Context) (d : Int) :
     simp only [dotEvalAux, hab, Int.mul_add, Int.mul_assoc]
     rw [dotEvalAux_scale ctx d (base + 1) r₁ r₂ hlen' hrest]
 
-public theorem dotEval_scale (ctx : Context) (d : Int) (cs₁ cs₂ : List Int)
+private theorem dotEval_scale (ctx : Context) (d : Int) (cs₁ cs₂ : List Int)
     (hlen : cs₁.length = cs₂.length)
     (hsc : ∀ i (hi : i < cs₁.length), cs₁[i]'hi = d * cs₂[i]'(by omega)) :
     dotEval ctx cs₁ = d * dotEval ctx cs₂ :=
   dotEvalAux_scale ctx d 0 cs₁ cs₂ hlen hsc
 
-public theorem dotEvalAux_add_mul (ctx : Context) (w : Int) :
+private theorem dotEvalAux_add_mul (ctx : Context) (w : Int) :
     ∀ (base : Nat) (acc a out : List Int) (h1 : acc.length = a.length) (h2 : out.length = a.length),
       (∀ i (hi : i < a.length), out[i]'(by omega) = acc[i]'(by omega) + w * a[i]'hi) →
       dotEvalAux ctx base out = dotEvalAux ctx base acc + w * dotEvalAux ctx base a
@@ -227,7 +227,7 @@ private theorem foldl_add_shift {α : Type} (f : α → Int) :
     omega
 
 /-- Any coefficient vector agreeing with `linCombCoeff pairs` evaluates to `linCombEval`. -/
-public theorem dotEval_linComb (ctx : Context) (nVars : Nat) :
+private theorem dotEval_linComb (ctx : Context) (nVars : Nat) :
     ∀ (pairs : List (Int × Fact)),
       (∀ p ∈ pairs, p.2.coeffs.length = nVars) →
       ∀ (cs : List Int) (hlen : cs.length = nVars),
@@ -269,7 +269,7 @@ public theorem dotEval_linComb (ctx : Context) (nVars : Nat) :
     rw [hcEq, hadd, heEq, ← hih, Fact.eval, Int.mul_add]
     omega
 
-public theorem dotEvalAux_dvd_sub (ctx : Context) (g : Int) :
+private theorem dotEvalAux_dvd_sub (ctx : Context) (g : Int) :
     ∀ (base : Nat) (cs₁ cs₂ : List Int) (hlen : cs₁.length = cs₂.length),
       (∀ i (hi : i < cs₁.length), g ∣ (cs₁[i]'hi - cs₂[i]'(by omega))) →
       g ∣ (dotEvalAux ctx base cs₁ - dotEvalAux ctx base cs₂)
@@ -365,7 +365,7 @@ public theorem farkas_sound (ctx : Context) (nVars : Nat)
 @[expose] public def ceilDivInt (c d : Int) : Int :=
   -((-c).ediv d)
 
-public theorem ceilDivInt_spec {S c d : Int} (hd : 0 < d) (h : d * S + c ≤ 0) :
+private theorem ceilDivInt_spec {S c d : Int} (hd : 0 < d) (h : d * S + c ≤ 0) :
     S + ceilDivInt c d ≤ 0 := by
   unfold ceilDivInt
   have hle : d * S ≤ -c := by omega
@@ -797,15 +797,7 @@ public theorem unsat_pop_sound (ctx : Context) (facts facts' : List Fact) (nFact
   | [] => cs
   | (v, k) :: rest => accumTerms (cs.set v (cs.getD v 0 + k)) rest
 
-public theorem accumTerms_length (cs : List Int) (ts : List (Nat × Int)) :
-    (accumTerms cs ts).length = cs.length := by
-  induction ts generalizing cs with
-  | nil => rfl
-  | cons p rest ih =>
-    rcases p with ⟨v, k⟩
-    simp [accumTerms, ih]
-
-public theorem accumTerms_eval (ctx : Context) (c : Int) :
+private theorem accumTerms_eval (ctx : Context) (c : Int) :
     ∀ (cs : List Int) (ts : List (Nat × Int)),
       (∀ p ∈ ts, p.1 < cs.length) →
       c + dotEval ctx (accumTerms cs ts) =
@@ -827,7 +819,7 @@ public theorem accumTerms_eval (ctx : Context) (c : Int) :
 @[expose] public def hypToFact (nVars : Nat) (h : LiaHyp) : Fact :=
   ⟨h.kind, Int.ofNat h.div, h.const, accumTerms (List.replicate nVars 0) h.terms⟩
 
-public theorem hypToFact_eval (ctx : Context) (nVars : Nat) (h : LiaHyp)
+private theorem hypToFact_eval (ctx : Context) (nVars : Nat) (h : LiaHyp)
     (hbound : ∀ p ∈ h.terms, p.1 < nVars) :
     (hypToFact nVars h).eval ctx = evalTermsList ctx h.const h.terms := by
   unfold hypToFact Fact.eval
@@ -835,7 +827,7 @@ public theorem hypToFact_eval (ctx : Context) (nVars : Nat) (h : LiaHyp)
   rw [accumTerms_eval ctx h.const (List.replicate nVars 0) h.terms (by simpa using hbound)]
   rw [dotEval_replicate_zero, Int.zero_add]
 
-public theorem hypToFact_holds (ctx : Context) (nVars : Nat) (h : LiaHyp)
+private theorem hypToFact_holds (ctx : Context) (nVars : Nat) (h : LiaHyp)
     (hkind : h.kind ≤ 2)
     (hdiv : h.kind = 2 → 0 < h.div)
     (hbound : ∀ p ∈ h.terms, p.1 < nVars) :

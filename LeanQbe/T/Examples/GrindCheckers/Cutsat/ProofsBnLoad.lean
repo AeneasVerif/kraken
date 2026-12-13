@@ -32,39 +32,6 @@ open scoped LeanQbe.T.FC
 
 /-! ## 1. Pure Semantic, Separation & Splice Helpers -/
 
-private theorem ld_sep_s1_in {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ (B ⋆ C)) ⋆ R) m) : (A ⋆ (B ⋆ C ⋆ R)) m := by fperm h
-private theorem ld_sep_s1_out {A B C R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ (B ⋆ C ⋆ R)) m) : ((A ⋆ (B ⋆ C)) ⋆ R) m := by fperm h
-private theorem ld_sep_cb_in {V1 V2 T2a T2b R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((V1 ⋆ V2) ⋆ (T2a ⋆ T2b) ⋆ R) m) : (V2 ⋆ T2b ⋆ (V1 ⋆ T2a ⋆ R)) m := by fperm h
-private theorem ld_sep_tl_from {P F T0 T1 T2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R) m) : (T1 ⋆ (P ⋆ F ⋆ T0 ⋆ T2 ⋆ R)) m := by fperm h
-private theorem ld_sep_tl_split1 {T1 P F T0 T2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (T1 ⋆ (P ⋆ F ⋆ T0 ⋆ T2 ⋆ R)) m) : (F ⋆ T1 ⋆ T2 ⋆ T0 ⋆ (P ⋆ R)) m := by fperm h
-private theorem ld_sep_tl_split2 {V Fpre Fpost T1 T2 T0 P R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((V ⋆ (Fpre ⋆ Fpost)) ⋆ T1 ⋆ T2 ⋆ T0 ⋆ (P ⋆ R)) m) :
-    (V ⋆ T1 ⋆ T2 ⋆ T0 ⋆ (P ⋆ Fpre ⋆ Fpost ⋆ R)) m := by fperm h
-private theorem ld_sep_tl_fail2 {V T1 T2 T0 P Fpre Fpost R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T1 ⋆ T2 ⋆ T0 ⋆ (P ⋆ Fpre ⋆ Fpost ⋆ R)) m) :
-    ((V ⋆ (Fpre ⋆ Fpost)) ⋆ (P ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m := by fperm h
-private theorem ld_sep_tl_cb {V T1 T2 T0 FR : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T1 ⋆ T2 ⋆ T0 ⋆ FR) m) : (V ⋆ T2 ⋆ (T1 ⋆ T0 ⋆ FR)) m := by fperm h
-private theorem ld_sep_tl_done {V T2 T1 T0 P Fpre Fpost R : Mem 64 → Prop} {m : Mem 64}
-    (h : (V ⋆ T2 ⋆ (T1 ⋆ T0 ⋆ (P ⋆ Fpre ⋆ Fpost ⋆ R))) m) :
-    ((V ⋆ (Fpre ⋆ Fpost)) ⋆ (P ⋆ T0 ⋆ T1 ⋆ T2 ⋆ R)) m := by fperm h
-private theorem ld_sep_wp_split {P M F T0 T1 T2 T3 T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ M ⋆ F ⋆ (T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ R) m) :
-    (P ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (T3 ⋆ T4 ⋆ T5 ⋆ R)) m := by fperm h
-private theorem ld_sep_wp_rejoin {P M F T0 T1 T2 T3 T4 T5 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ M ⋆ F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (T3 ⋆ T4 ⋆ T5 ⋆ R)) m) :
-    ((T0 ⋆ T1 ⋆ T2 ⋆ T3 ⋆ T4 ⋆ T5) ⋆ (P ⋆ M ⋆ F ⋆ R)) m := by fperm h
-private theorem ld_sep_wp_f_in {P M F T0 T1 T2 RT : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (M ⋆ (F ⋆ (T0 ⋆ (T1 ⋆ (T2 ⋆ RT)))))) m) :
-    (F ⋆ (P ⋆ M ⋆ T0 ⋆ T1 ⋆ T2 ⋆ RT)) m := by fperm h
-private theorem ld_sep_wp_tl_in {F P M T0 T1 T2 RT : Mem 64 → Prop} {m : Mem 64}
-    (h : (F ⋆ (P ⋆ M ⋆ T0 ⋆ T1 ⋆ T2 ⋆ RT)) m) :
-    (P ⋆ F ⋆ T0 ⋆ T1 ⋆ T2 ⋆ (M ⋆ RT)) m := by fperm h
 /-! ## 1. Pure Slot, Splice & Decoder Helpers -/
 
 private theorem bnFact_set_kind_preserves_other (fs : List (BitVec 64))
@@ -320,7 +287,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
             array64 (facts + BitVec.ofNat 64 (8 * (offC + ss))) (fsD.drop (offC + ss)) ⋆ R
           have hmDSplit : (array64 cPtr cSlice ⋆ RC) mD := by
             rw [array64_slice_out facts fsD offC ss hoffCBnd, ← hcAddr] at hmD
-            dsimp only [RC]; exact ld_sep_s1_in hmD
+            dsimp only [RC]; fperm hmD
           clear hmD
           apply wp_call_of_spec; apply hFrom
           dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var]; dsimp only [sbnFromI64Spec]
@@ -336,7 +303,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
                   array64 (facts + BitVec.ofNat 64 (8 * (offC + ss)))
                     (fsD.drop (offC + ss)))) ⋆ R) mC := by
               dsimp only [cPtr] at hcAddr
-              rw [hcAddr] at hmC; dsimp only [RC] at hmC; exact ld_sep_s1_out hmC
+              rw [hcAddr] at hmC; dsimp only [RC] at hmC; fperm hmC
             rw [array64_slice_in facts fsD cSlice' offC ss hoffCBnd (by omega)] at h1
             clear hmC; exact h1
           clear hmC
@@ -378,7 +345,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
       array64 (facts + BitVec.ofNat 64 (8 * (offD + ss))) (fs1.drop (offD + ss)) ⋆ R
     have hm1Split : (array64 dPtr dSlice ⋆ RD) m1 := by
       rw [array64_slice_out facts fs1 offD ss hoffDBnd, ← hdAddr] at hm1
-      dsimp only [RD]; exact ld_sep_s1_in hm1
+      dsimp only [RD]; fperm hm1
     clear hm1
     sym =>
       fsteps
@@ -392,7 +359,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (array64 facts (fs1.take offD) ⋆
                   array64 (facts + BitVec.ofNat 64 (8 * (offD + ss)))
                     (fs1.drop (offD + ss)))) ⋆ R) mD2 := by
-              rw [hdAddr] at hmD2; dsimp only [RD] at hmD2; exact ld_sep_s1_out hmD2
+              rw [hdAddr] at hmD2; dsimp only [RD] at hmD2; fperm hmD2
             rw [array64_slice_in facts fs1 d2 offD ss hoffDBnd (by omega)] at h1
             clear hmD2; exact h1
           have ⟨hd2Wf, hd2Dec⟩ :=
@@ -423,7 +390,7 @@ private theorem lia_load_prob_bn_init_dc {Γ : Env} {Q : Post [i64]} {X : XPost}
                 (array64 facts (fs1.take offD) ⋆
                   array64 (facts + BitVec.ofNat 64 (8 * (offD + ss)))
                     (fs1.drop (offD + ss)))) ⋆ R) mD3 := by
-              rw [hdAddr] at hmD3; dsimp only [RD] at hmD3; exact ld_sep_s1_out hmD3
+              rw [hdAddr] at hmD3; dsimp only [RD] at hmD3; fperm hmD3
             rw [array64_slice_in facts fs1 d3 offD ss hoffDBnd (by omega)] at h1
             clear hmD3; exact h1
           have ⟨hd3Wf, hd3Dec⟩ :=
@@ -599,7 +566,7 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
         (array64 facts (fsV.take offV) ⋆
           array64 (facts + BitVec.ofNat 64 (8 * (offV + ss))) (fsV.drop (offV + ss)) ⋆ R)) mV := by
       rw [array64_slice_out facts fsV offV ss hoffVBnd, ← hvsAddr] at hmV
-      dsimp only [vsPtr] at hmV; exact ld_sep_s1_in hmV
+      dsimp only [vsPtr] at hmV; fperm hmV
     clear hmV
     have hvS2 : 2 ≤ vSlice.length := by omega
     have hmSplit' := hmSplit; clear hmSplit
@@ -616,7 +583,7 @@ private theorem lia_load_prob_bn_zero_loop {Γ : Env} {Q : Post [i64]} {X : XPos
                 (array64 facts (fsV.take offV) ⋆
                   array64 (facts + BitVec.ofNat 64 (8 * (offV + ss))) (fsV.drop (offV + ss)))) ⋆
                 R) m2 := by
-              dsimp only [vsPtr] at hvsAddr; rw [hvsAddr] at hm2; exact ld_sep_s1_out hm2
+              dsimp only [vsPtr] at hvsAddr; rw [hvsAddr] at hm2; fperm hm2
             rw [array64_slice_in facts fsV v2 offV ss hoffVBnd hv2Len] at h1
             clear hm2; exact h1
           have ⟨hv2Wf, hv2Dec⟩ : sbnSlotWf v2 0 maxLimbs ∧ decodeSbnAt v2 0 = 0 :=
@@ -737,7 +704,7 @@ private theorem lia_load_prob_bn_copy_back {Γ : Env} {Q : Post [i64]} {X : XPos
             rw [← hv2Eq]; exact sep_assoc_l3 hm4
           rw [← sbnSlot_join2 vsP h0 h1 (vSlice.drop 2),
             sbnSlot_split2 tmp2 t2' (by omega)] at ha
-          rw [h16]; clear hm4; exact ld_sep_cb_in ha
+          rw [h16]; clear hm4; fperm ha
         clear hm4
         apply wp_call_of_spec; apply hCopy
         dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var, arg_val_var]
@@ -888,7 +855,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
         dsimp only [vals, Tup.map]; rw [arg_val_var, arg_val_var]; dsimp only [sbnFromI64Spec]
         refine ⟨t1, maxLimbs,
           array64 prob ps ⋆ array64 facts fsT ⋆ array64 tmp0 t0 ⋆ array64 tmp2 t2 ⋆ R,
-          hmlPos, hmlLe, by omega, by omega, ld_sep_tl_from hmT, ?_⟩
+          hmlPos, hmlLe, by omega, by omega, (by fperm hmT), ?_⟩
         intro ret1 t1' m1 hret1 ht1'Len hm1 hFromPost
         clear hmT
         sym =>
@@ -927,9 +894,9 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
               have hm1Split : (array64 vsPtr vSlice ⋆ array64 tmp1 t1' ⋆
                   array64 tmp2 t2 ⋆ array64 tmp0 t0 ⋆ FRest) m1 := by
                 have h1 : (array64 facts fsT ⋆ array64 tmp1 t1' ⋆ array64 tmp2 t2 ⋆
-                    array64 tmp0 t0 ⋆ (array64 prob ps ⋆ R)) m1 := ld_sep_tl_split1 hm1
+                    array64 tmp0 t0 ⋆ (array64 prob ps ⋆ R)) m1 := by fperm hm1
                 rw [array64_slice_out facts fsT offV ss hoffVBnd, ← hvsAddr] at h1
-                clear hm1; dsimp only [FRest]; exact ld_sep_tl_split2 h1
+                clear hm1; dsimp only [FRest]; fperm h1
               clear hm1
               have hvSliceWf : sbnSlotWf vSlice 0 maxLimbs :=
                 sbnSlotWf_slice_of fsT offV maxLimbs ss hssEq hoffVBnd
@@ -961,7 +928,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
                           (array64 prob ps ⋆ array64 tmp0 t0' ⋆ array64 tmp1 t1' ⋆
                             array64 tmp2 t2' ⋆ R)) m2 := by
                         dsimp only [vsPtr] at hvsAddr
-                        rw [hvsAddr] at hm2; dsimp only [FRest] at hm2; exact ld_sep_tl_fail2 hm2
+                        rw [hvsAddr] at hm2; dsimp only [FRest] at hm2; fperm hm2
                       rw [array64_slice_in facts fsT vSlice offV ss hoffVBnd hvSliceLen] at h1
                       clear hm2; fperm h1
                     exact hFail _ t0' t1' t2' m2
@@ -976,7 +943,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
                     rw [hmlBv] at ht2Wf
                     refine lia_load_prob_bn_copy_back hCopy
                       (vSlice := vSlice) (R := array64 tmp1 t1' ⋆ array64 tmp0 t0' ⋆ FRest)
-                      hmlLe (by omega) ht2Wf (ld_sep_tl_cb hm2) ?_
+                      hmlLe (by omega) ht2Wf (by fperm hm2) ?_
                     intro vNew m5 hvNewLen hvNewWf hvNewDec hm5
                     have hm5Re : (array64 prob ps ⋆
                         array64 facts (fsT.take offV ++ vNew ++ fsT.drop (offV + ss)) ⋆
@@ -988,7 +955,7 @@ private theorem lia_load_prob_bn_term_step {Γ : Env} {Q : Post [i64]} {X : XPos
                           (array64 prob ps ⋆ array64 tmp0 t0' ⋆ array64 tmp1 t1' ⋆
                             array64 tmp2 t2' ⋆ R)) m5 := by
                         dsimp only [vsPtr] at hvsAddr
-                        rw [hvsAddr] at hm5; dsimp only [FRest] at hm5; exact ld_sep_tl_done hm5
+                        rw [hvsAddr] at hm5; dsimp only [FRest] at hm5; fperm hm5
                       rw [array64_slice_in facts fsT vNew offV ss hoffVBnd (by omega)] at hre2
                       clear hm5; fperm hre2
                     clear hm5
@@ -1232,7 +1199,7 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
         have hmInit : (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fs ⋆
             array64 tmp t0Init ⋆ array64 tmp1Ptr t1Init ⋆ array64 tmp2Ptr t2Init ⋆ R_tmp) m := by
           rw [bn_tmp_split6 tmp ts tstr htsLen, ← htmp1Eq, ← htmp2Eq] at hm
-          dsimp only [R_tmp, t0Init, t1Init, t2Init, t3, t4, t5]; exact ld_sep_wp_split hm
+          dsimp only [R_tmp, t0Init, t1Init, t2Init, t3, t4, t5]; fperm hm
         clear hm
         have hRejoin : ∀ fs' t0' t1' t2' m',
             t0'.length = tstr → t1'.length = tstr → t2'.length = tstr →
@@ -1254,7 +1221,7 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
               array64 (tmp + BitVec.ofNat 64 (8 * (4 * tstr))) t4 ⋆
               array64 (tmp + BitVec.ofNat 64 (8 * (5 * tstr))) t5) ⋆
               (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 facts fs' ⋆ R)) m' := by
-            rw [htmp1Eq, htmp2Eq] at hm'; dsimp only [R_tmp] at hm'; exact ld_sep_wp_rejoin hm'
+            rw [htmp1Eq, htmp2Eq] at hm'; dsimp only [R_tmp] at hm'; fperm hm'
           rw [hjoin] at hpack; fperm hpack
         have hFail : ∀ fs' t0' t1' t2' m',
             fs'.length = fs.length → t0'.length = tstr → t1'.length = tstr → t2'.length = tstr →
@@ -1394,7 +1361,7 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                           (array64 prob ps ⋆ array64 mPtr ms ⋆ array64 tmp t0Cur ⋆
                             array64 tmp1Ptr t1Cur ⋆ array64 tmp2Ptr t2Cur ⋆ R_tmp)) m1 := by
                         have : fs1 = pk1 := hpk1Eq.symm
-                        rw [this]; exact ld_sep_wp_f_in hm1
+                        rw [this]; fperm hm1
                       clear hm1
                       have hfs1Pres : ∀ idx, idx < i.toNat →
                           bnFactSlotsWf fs1 nVars maxLimbs ss fstr idx ∧
@@ -1428,7 +1395,7 @@ public theorem lia_load_prob_bn_wp (Γ : Env)
                         (by dsimp only [tstr]; omega) (by dsimp only [tstr]; omega)
                         ht0C ht1C ht2C hpsLt (bv64_add_k_toNat off 3 (by omega))
                         hntBnd hbaseEq hbaseBnd
-                        hfsVLen (ld_sep_wp_tl_in hmV) hVPres hVk hVwf hVdDec hVcDec hVdot
+                        hfsVLen (by fperm hmV) hVPres hVk hVwf hVdDec hVcDec hVdot
                         (fun fs' t0' t1' t2' m' h1 h2 h3 h4 hm' =>
                           hFail fs' t0' t1' t2' m' (by omega) h2 h3 h4 ((by fperm hm')))
                         ?_

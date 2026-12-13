@@ -26,11 +26,6 @@ open scoped LeanQbe.T.C0Grind
 
 /-! ## 1. Pure Arithmetic & `decodeEdges` Helpers -/
 
-private theorem toInt_add_of_no_ov (a b : BitVec 64)
-    (h : (((a ^^^ (a + b)) &&& (b ^^^ (a + b))) >>> (63 : BitVec 64)) = 0#64) :
-    (a + b).toInt = a.toInt + b.toInt :=
-  Common.bv64_add_no_ovf_toInt a b h
-
 private theorem decodeEdges_length (ws : List (BitVec 64)) :
     ∀ (off n : Nat), (decodeEdges ws off n).length = n
   | _, 0 => rfl
@@ -64,10 +59,6 @@ private theorem mem_take_succ_iff {α : Type} (l : List α) {i : Nat} (hi : i < 
     x ∈ l.take (i + 1) ↔ x ∈ l.take i ∨ x = l[i]'hi := by
   rw [List.take_succ_eq_append_getElem hi, List.mem_append, List.mem_singleton]
 
-private theorem getElem_getD0 (ws : List (BitVec 64)) (i : Nat) (h : i < ws.length) :
-    ws[i] = ws.getD i 0#64 :=
-  Common.getElem_eq_getD ws 0#64 h rfl
-
 private theorem distI_set_eq (ds : List (BitVec 64)) {u : Nat} (hu : u < ds.length)
     (v : BitVec 64) : distI (ds.set u v) u = v.toInt := by
   simp only [distI, Common.getD_set_self ds u v 0#64 hu]
@@ -75,9 +66,6 @@ private theorem distI_set_eq (ds : List (BitVec 64)) {u : Nat} (hu : u < ds.leng
 private theorem distI_set_ne (ds : List (BitVec 64)) {u w : Nat} (hne : w ≠ u)
     (v : BitVec 64) : distI (ds.set u v) w = distI ds w := by
   simp only [distI, Common.getD_set_ne ds u w v 0#64 hne]
-
-private theorem toNat_shr3 (x : BitVec 64) : (x >>> (3 : Nat)).toNat = x.toNat / 8 := by
-  rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
 
 private theorem bv_and_mask32 (w : BitVec 64) :
     (w &&& 4294967295#64).toNat = w.toNat % 2 ^ 32 := by
@@ -128,8 +116,8 @@ private theorem order_relax_edge_info {es ds' ds : List (BitVec 64)} {nVars nEdg
   have hv : (es[2 * e.toNat]'h2e).toNat / 2 ^ 32 < nVars.toNat := by
     rw [bv_shr32] at hc_v; exact Nat.lt_of_not_le hc_v
   have hed := decodeEdges_getElem es 0 nEdges.toNat e.toNat hlt
-  rw [Nat.zero_add, ← getElem_getD0 es (2 * e.toNat) h2e,
-    ← getElem_getD0 es (2 * e.toNat + 1) h2e1] at hed
+  rw [Nat.zero_add, ← Common.getElem_eq_getD es 0#64 h2e rfl,
+    ← Common.getElem_eq_getD es 0#64 h2e1 rfl] at hed
   exact ⟨hu, hv, hdl ▸ Nat.lt_of_lt_of_le hu hnv, hdl ▸ Nat.lt_of_lt_of_le hv hnv, hed⟩
 
 private theorem order_relax_upd_inv {edges : List OrdEdge} {ds ds' : List (BitVec 64)}
@@ -253,15 +241,6 @@ private theorem ord_addr_mul2_add (p e : BitVec 64) (d : Nat)
       Nat.mod_eq_of_lt (Nat.lt_trans h2e (by decide))]
   exact Common.addr_mul8 p (2 * e + BitVec.ofNat 64 d) (2 * e.toNat + d) hdeq
 
-private theorem ord_sep_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ C) m) : (A ⋆ (B ⋆ C)) m := by fperm h
-
-private theorem ord_sep_swap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ R) m) : (B ⋆ (A ⋆ R)) m := by fperm h
-
-private theorem ord_sep_unswap {A B R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B ⋆ (A ⋆ R)) m) : (A ⋆ B ⋆ R) m := (by fperm h)
-
 /-- `order_zero` satisfies `orderZeroSpec`. -/
 theorem order_zero_wp (Γ : Env) :
     ∀ xs m Q X, orderZeroSpec xs m Q X → Func.wp Γ order_zero_body xs m Q X := by
@@ -338,7 +317,7 @@ theorem order_relax_pass_wp (Γ : Env) :
       have he_lt : e.toNat < edges.length := hedLen ▸ hlt_e
       have h2e_58 : 2 * e.toNat + 0 < 2 ^ 58 := Nat.lt_trans h2e hefit
       have h2e1_58 : 2 * e.toNat + 1 < 2 ^ 58 := Nat.lt_trans h2e1 hefit
-      refine ord_load64 h2e (ord_sep_assoc_r hml)
+      refine ord_load64 h2e (Common.sep2_1 hml)
         (by
           have h0 := ord_addr_mul2_add edgesPtr e 0 h2e_58
           rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero, Nat.add_zero] at h0
@@ -356,18 +335,18 @@ theorem order_relax_pass_wp (Γ : Env) :
       let v := uvW.toNat / 2 ^ 32
       have huv_u : (uvW &&& 4294967295#64).toNat = u := bv_and_mask32 uvW
       have huv_v : (uvW >>> (32 : BitVec 64)).toNat = v := bv_shr32 uvW
-      refine ord_load64 h2e1 (ord_sep_assoc_r hml) (ord_addr_mul2_add edgesPtr e 1 h2e1_58) ?_
-      refine ord_load64 hv_ds' (ord_sep_swap hml)
+      refine ord_load64 h2e1 (Common.sep2_1 hml) (ord_addr_mul2_add edgesPtr e 1 h2e1_58) ?_
+      refine ord_load64 hv_ds' (Common.sep2_2 hml)
         (Common.addr_mul8 distPtr (uvW >>> (32 : BitVec 64)) v huv_v) ?_
-      refine ord_load64 hu_ds' (ord_sep_swap hml)
+      refine ord_load64 hu_ds' (Common.sep2_2 hml)
         (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) ?_
       refine ⟨fun _ => hfail2, fun hnov => ?_⟩
       let s := ds'[v]'hv_ds' + kW
       have hnov' : (((ds'[v]'hv_ds' ^^^ s) &&& (kW ^^^ s)) >>> (63 : BitVec 64)) = 0#64 := by
         simpa [s] using hnov
       have hs_toInt : s.toInt = distI ds' v + kW.toInt := by
-        rw [distI, ← getElem_getD0 ds' v hv_ds']
-        exact toInt_add_of_no_ov (ds'[v]'hv_ds') kW hnov'
+        rw [distI, ← Common.getElem_eq_getD ds' 0#64 hv_ds' rfl]
+        exact Common.bv64_add_no_ovf_toInt (ds'[v]'hv_ds') kW hnov'
       refine Common.gc_wp_join_tup (ts := [i64]) _ _
         (fun (ch', ()) m' => ∃ ds'' : List (BitVec 64),
           ds''.length = ds.length ∧
@@ -389,19 +368,19 @@ theorem order_relax_pass_wp (Γ : Env) :
       · have hs_lt : s.toInt < distI ds' u := by
           have hcmp' : s.slt (ds'[u]'hu_ds') = true := by simpa [s] using hcmp
           rw [BitVec.slt, decide_eq_true_eq] at hcmp'
-          rwa [distI, ← getElem_getD0 ds' u hu_ds']
-        refine ord_store64 s hu_ds' (ord_sep_swap hml)
+          rwa [distI, ← Common.getElem_eq_getD ds' 0#64 hu_ds' rfl]
+        refine ord_store64 s hu_ds' (Common.sep2_2 hml)
           (Common.addr_mul8 distPtr (uvW &&& 4294967295#64) u huv_u) fun hm' => ?_
         obtain ⟨hval', hall'', hmono', hrel', hch1'⟩ :=
           order_relax_upd_inv he_lt hu_lt hv_lt hu_ds' hed_eq hs_toInt hs_lt
             hval hall' hmono hrel
         exact hJs (1#64, ()) _
-          ⟨ds'.set u s, (List.length_set ..).trans hdl, ord_sep_unswap hm',
+          ⟨ds'.set u s, (List.length_set ..).trans hdl, Common.sep2_2_back hm',
             he1 ▸ hval', hall'', hmono', he1 ▸ hrel', Or.inr rfl, fun _ => he1 ▸ hch1'⟩
       · have hs_ge : distI ds' u ≤ s.toInt := by
           have hcmp' : s.slt (ds'[u]'hu_ds') = false := by simpa [s] using hcmp
           rw [BitVec.slt, decide_eq_false_iff_not] at hcmp'
-          rw [distI, ← getElem_getD0 ds' u hu_ds']
+          rw [distI, ← Common.getElem_eq_getD ds' 0#64 hu_ds' rfl]
           exact Int.not_lt.mp hcmp'
         obtain ⟨hval', hrel', hch1'⟩ :=
           order_relax_keep_inv he_lt hu_lt hv_lt hed_eq hs_toInt hs_ge
@@ -585,7 +564,7 @@ theorem order_check_words_wp (Γ : Env)
     rw [Common.addr_mul8 probPtr 1 1 rfl]; exact loadVal_array64 h1lt hm_p
   let nVarsBv : BitVec 64 := pws[0]'h0lt >>> (32 : BitVec 64)
   let nEdgesBv : BitVec 64 := pws[1]'h1lt
-  have h1eq : nEdgesBv = pws.getD 1 0#64 := getElem_getD0 pws 1 h1lt
+  have h1eq : nEdgesBv = pws.getD 1 0#64 := Common.getElem_eq_getD pws 0#64 h1lt rfl
   refine ⟨pws[0]'h0lt, hld0, fun _ => hret0, fun _ => ⟨pws[1]'h1lt, hld1,
     fun _ => hret0, fun hne0 => ⟨fun _ => hret0, fun hnv_ok => ⟨fun _ => hret0,
     fun hne_ok => ⟨fun _ => hret0, fun hpl_ok => ⟨fun _ => hret0, fun hwl_ok => ?_⟩⟩⟩⟩⟩⟩
@@ -714,8 +693,8 @@ public theorem order_check_unsat_bytes_wp (Γ : Env)
         (r.1 = 1#64 → OrderUnsatWitness pws),
       X, ?_, ?_, fun _ _ _ _ h => h⟩
     · exact hWords _ mem _ X ⟨pws, wws, _, hm',
-        by dsimp only [Arg.val]; rw [toNat_shr3, hpl, hpws],
-        by dsimp only [Arg.val]; rw [toNat_shr3, hwl, hwws],
+        by dsimp only [Arg.val]; rw [Common.toNat_shr3_nat, hpl, hpws],
+        by dsimp only [Arg.val]; rw [Common.toNat_shr3_nat, hwl, hwws],
         hpws_fit, hwws_fit, fun rc wws' m' hwl' hm_out hrc => ⟨wws', hwl'.trans hwws, hm_out, hrc⟩⟩
     · rintro ⟨rc, ⟨⟩⟩ m' ⟨wws', hwl', hm_out, hrc⟩
       wp_unfold

@@ -31,6 +31,12 @@ open LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0
 open LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum
 open scoped LeanQbe.T.FC
 
+local macro "acc_omega" : tactic =>
+  `(tactic| (
+    dsimp only [Bool.toNat, Nat.add_zero] at *;
+    (try rw [show (9223372036854775808 : BitVec 64) = 0x8000000000000000#64 from rfl] at *);
+    wnf_omega))
+
 /-! ## 1. `lia_acc128_mul_add_wp` -/
 
 private theorem acc128_add_pos_step (a0 a1 a2 a3 plo phi : BitVec 64)
@@ -315,24 +321,26 @@ public theorem lia_acc128_finish_wp (Γ : Env) :
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; bv_omega)
-            (by bv_omega) (by bv_omega))
+          finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
+            (by acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_pos_int a0 a1 a2 a3 (by bv_omega) (by bv_omega) (by bv_omega))
+          finish_pos_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
+            (by acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_neg_int a0 a1 a2 a3 (by bv_omega) (by bv_omega) (by bv_omega))
+          finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
+            (by acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; bv_omega)
-            (by bv_omega) (by bv_omega))
+          finish_neg_int a0 a1 a2 a3 (by have := a0.isLt; have := a2.isLt; acc_omega)
+            (by acc_omega) (by acc_omega))
 
 private theorem finish_mod_pos (a0 a1 a2 a3 d : BitVec 64)
     (hdPos : 0 < d.toNat) (hdLt : d.toNat < 2 ^ 63)
@@ -445,30 +453,30 @@ public theorem lia_acc128_finish_mod_wp (Γ : Env) :
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_pos a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega))
+          finish_mod_pos a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_pos a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by bv_omega) (by bv_omega))
+          finish_mod_pos a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_zero a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by bv_omega) (by bv_omega) (by bv_omega))
+          finish_mod_neg_zero a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_nz a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by bv_omega) (by bv_omega) (by bv_omega))
+          finish_mod_neg_nz a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
     · tactic => exact hQ 0#64 v0 m (Or.inl rfl) hm (fun h => absurd h (by decide))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_zero a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega) (by bv_omega))
+          finish_mod_neg_zero a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
     · tactic =>
         exact hQ 1#64 _ _ (Or.inr rfl) (sep_assoc_l3 (by assumption)) (fun _ =>
-          finish_mod_neg_nz a0 a1 a2 a3 d (by bv_omega) (by bv_omega)
-            (by have := a0.isLt; have := a2.isLt; bv_omega) (by bv_omega) (by bv_omega))
+          finish_mod_neg_nz a0 a1 a2 a3 d (by acc_omega) (by acc_omega)
+            (by have := a0.isLt; have := a2.isLt; acc_omega) (by acc_omega) (by acc_omega))
 
 end LeanQbe.T.Examples.GrindCheckers.Cutsat
