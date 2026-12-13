@@ -2595,6 +2595,59 @@ BWEN_FN bool bwen_active_face_pcg_res(const BwenProb *prob, BwenSolveState *st) 
   return false;
 }
 
+/* 4-column non-contiguous register-blocked dot: out4[k] = <xk, r> (k=0..3) */
+static inline void bwen_fast_dot4_ptrs(const f64 *x0, const f64 *x1,
+                                       const f64 *x2, const f64 *x3,
+                                       u64 n, const f64 *r, f64 *out4) {
+  u64 i = 0ULL;
+  f64 s0 = 0.0;
+  f64 s1 = 0.0;
+  f64 s2 = 0.0;
+  f64 s3 = 0.0;
+#if defined(LEANQBE_C0) || defined(__LEANQBE_C0__) || (defined(__AVX2__) && defined(__FMA__))
+  if (n >= 16ULL) {
+    v4f64 a0 = c0_v4f64_zero();
+    v4f64 a1 = c0_v4f64_zero();
+    v4f64 a2 = c0_v4f64_zero();
+    v4f64 a3 = c0_v4f64_zero();
+    u64 n4 = n & ~3ULL;
+    while (i < n4) {
+      v4f64 vr = c0_v4f64_loadu(r + i);
+      a0 = c0_v4f64_fma(vr, c0_v4f64_loadu(x0 + i), a0);
+      a1 = c0_v4f64_fma(vr, c0_v4f64_loadu(x1 + i), a1);
+      a2 = c0_v4f64_fma(vr, c0_v4f64_loadu(x2 + i), a2);
+      a3 = c0_v4f64_fma(vr, c0_v4f64_loadu(x3 + i), a3);
+      i = i + 4ULL;
+    }
+    s0 = c0_v4f64_hsum(a0);
+    s1 = c0_v4f64_hsum(a1);
+    s2 = c0_v4f64_hsum(a2);
+    s3 = c0_v4f64_hsum(a3);
+  }
+  while (i < n) {
+    f64 ri = r[i];
+    s0 = c0_f64_fma(x0[i], ri, s0);
+    s1 = c0_f64_fma(x1[i], ri, s1);
+    s2 = c0_f64_fma(x2[i], ri, s2);
+    s3 = c0_f64_fma(x3[i], ri, s3);
+    i = i + 1ULL;
+  }
+#else
+  while (i < n) {
+    f64 ri = r[i];
+    s0 = s0 + x0[i] * ri;
+    s1 = s1 + x1[i] * ri;
+    s2 = s2 + x2[i] * ri;
+    s3 = s3 + x3[i] * ri;
+    i = i + 1ULL;
+  }
+#endif
+  out4[0ULL] = s0;
+  out4[1ULL] = s1;
+  out4[2ULL] = s2;
+  out4[3ULL] = s3;
+}
+
 /* Active-face Cholesky subspace polish (with step-to-boundary & PCG fallback for large m) */
 BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *st) {
   u64 n = prob->n;
@@ -2749,6 +2802,31 @@ BWEN_FN bool bwen_active_face_polish_res(const BwenProb *prob, BwenSolveState *s
     rhs[a] = bwen_fast_dot(xa, st->r, n) - prob->rho[ja] * bj - lam_s - elit_g;
     diag[a] = st->col_norm2[ja] + prob->rho[ja] + gw_a;
     u64 b = 0ULL;
+    while (b + 4ULL <= a) {
+      bwen_fast_dot4_ptrs(prob->X + f_idx[b] * n,
+                          prob->X + f_idx[b + 1ULL] * n,
+                          prob->X + f_idx[b + 2ULL] * n,
+                          prob->X + f_idx[b + 3ULL] * n, n, xa, delta);
+      u64 q = 0ULL;
+      while (q < 4ULL) {
+        u64 bq = b + q;
+        f64 g = delta[q];
+        if (ga != 0xFFFFFFFFFFFFFFFFULL && f_grp[bq] == ga) {
+          if (bwen_grp_kind(prob, ga) == BWEN_KIND_GROUP_SGL) {
+            if (sgl_inv > 0.0) {
+              f64 u_b = bwen_unit_coord(st->beta[f_idx[bq]], st->beta_tmp[ga]);
+              g = g - (sgl_inv * sgl_u) * u_b;
+            }
+          } else {
+            f64 s_b = (st->beta[f_idx[bq]] > 0.0) ? 1.0 : -1.0;
+            g = g + gw_a * s_a * s_b;
+          }
+        }
+        H[bq * m + a] = g;
+        q = q + 1ULL;
+      }
+      b = b + 4ULL;
+    }
     while (b < a) {
       f64 g = bwen_fast_dot(xa, prob->X + f_idx[b] * n, n);
       if (ga != 0xFFFFFFFFFFFFFFFFULL && f_grp[b] == ga) {

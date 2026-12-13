@@ -731,6 +731,87 @@ public def bwn1ToBwn2 (bwn1 : ByteArray) : Except String (ByteArray × Nat) := d
   out := out.append (bwn1.extract tailStart bwn1.size)
   return (out, nnz)
 
+/-! ## 5. Verified 1-Pass Fused & Multi-Core `bwenDualShardImg` Codecs + Density Probe -/
+
+def bwenDsFixedWorkBytes : Nat := 400
+def bwenDsFlagColMode : UInt64 := 1
+def bwenDsFlagScreen : UInt64 := 2
+
+def bwenDualShardWorkerWorkBytes (sliceLen : Nat) (flags : UInt64 := 0) : Nat :=
+  bwenDsFixedWorkBytes + if (flags &&& bwenDsFlagScreen) != 0 then align8 sliceLen else 0
+
+def bwenDualShardReduceWorkBytes (n : Nat) : Nat :=
+  bwenDsFixedWorkBytes + 16 * n
+
+def bwenDualShardSingleWorkBytes (n p : Nat) (flags : UInt64 := 1) : Nat :=
+  bwenDsFixedWorkBytes + 16 * n +
+    if (flags &&& bwenDsFlagScreen) != 0 then 24 * p + align8 p else 0
+
+/-- Build `bwen_dual_shard_check_single_bytes` cert buffer (`flags = 1` or `3` with screening)
+from raw `beta[p] ++ theta[n]` bytes. -/
+def encodeBwenDualShardCert (tol : Float) (enableScreen : Bool) (betaThetaBA : ByteArray) :
+    ByteArray :=
+  let flags : UInt64 := if enableScreen then 3 else 1
+  let hdr := pushU64LE (pushF64LE (ByteArray.emptyWithCapacity (16 + betaThetaBA.size)) tol) flags
+  hdr ++ betaThetaBA
+
+/-- Build `bwen_dual_shard_worker_bytes` request `[s_start, s_end, flags, rad_hi, beta, theta]`. -/
+def encodeBwenDualShardReq (sStart sEnd flags : UInt64) (radHi : Float)
+    (betaThetaBA : ByteArray) : ByteArray :=
+  let hdr := ByteArray.emptyWithCapacity (32 + betaThetaBA.size)
+  let hdr := pushU64LE hdr sStart
+  let hdr := pushU64LE hdr sEnd
+  let hdr := pushU64LE hdr flags
+  let hdr := pushF64LE hdr radHi
+  hdr ++ betaThetaBA
+
+/-- Build `bwen_dual_shard_reduce_bytes` buf `[tol, n_shards, mode_flag, hdrs..., beta, theta]`. -/
+def encodeBwenDualShardReduce (tol : Float) (modeFlag : UInt64)
+    (shardHdrs : Array ByteArray) (betaThetaBA : ByteArray) : ByteArray := Id.run do
+  let total := 24 + shardHdrs.size * 64 + betaThetaBA.size
+  let mut buf := ByteArray.emptyWithCapacity total
+  buf := pushF64LE buf tol
+  buf := pushU64LE buf (UInt64.ofNat shardHdrs.size)
+  buf := pushU64LE buf modeFlag
+  for h in shardHdrs do
+    buf := buf ++ h.extract 0 64
+  buf := buf ++ betaThetaBA
+  return buf
+
+/-- Compute contiguous balanced shard ranges `[s_start, s_end)` partitioning `[0, targetN)` into
+`min reqShards targetN` non-empty shards (4-aligned in pure-BWEN col mode when possible). -/
+def dualShardRanges (targetN reqShards : Nat) (colMode : Bool) : Array (Nat × Nat) := Id.run do
+  let t := max 1 (min reqShards targetN)
+  let mut out := Array.emptyWithCapacity t
+  let mut cur := 0
+  for k in [:t] do
+    let remShards := t - k
+    let remItems := targetN - cur
+    let rawLen := (remItems + remShards - 1) / remShards
+    let len :=
+      if k + 1 == t then remItems
+      else if colMode && rawLen >= 4 then
+        let aligned := (rawLen / 4) * 4
+        if aligned > 0 && cur + aligned < targetN then aligned else rawLen
+      else rawLen
+    out := out.push (cur, cur + len)
+    cur := cur + len
+  return out
+
+/-- Exact non-zero density of matrix `X` in a dense `BWN1` buffer (`0.0..1.0`). -/
+def bwn1Density (bwn1 : ByteArray) : Float := Id.run do
+  if bwn1.size < 64 || readU64LE bwn1 0 != bwenWireMagic then return 1.0
+  let n := (readU64LE bwn1 16).toNat
+  let p := (readU64LE bwn1 24).toNat
+  let total := n * p
+  if total == 0 || bwn1.size < 64 + total * 8 then return 1.0
+  let mut nnz : Nat := 0
+  for idx in [:total] do
+    let bits := readU64LE bwn1 (64 + idx * 8)
+    if (bits &&& 0x7FFFFFFFFFFFFFFF) != 0 then
+      nnz := nnz + 1
+  return nnz.toFloat / total.toFloat
+
 end
 
 end Bench.NumOpt.Cases

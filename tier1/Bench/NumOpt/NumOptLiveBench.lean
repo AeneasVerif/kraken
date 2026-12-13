@@ -196,6 +196,12 @@ private def runRefBin (refBin mode : String) (tmpDir : System.FilePath)
   let screened ← parseU64Token "screened" toks[6]!
   return { rc, bestMs, dLoBits, pHiBits, gapHiBits, itersOrErr, screened }
 
+private structure LiveJitEntry where
+  code : LeanQbe.Native.Code
+  fn : Sym
+  entryOff : Nat
+  prog : CompiledProgram
+
 private def runProgOnce (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
     (inputs : Array ByteArray) : IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
   match ← prog.runRaw fn abi inputs none with
@@ -205,6 +211,53 @@ private def runProgOnce (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
     let some hdr := decodeBwenOutHeader outBA
       | throw (IO.userError s!"{fn}: output buffer too short ({outBA.size} B)")
     return (out.rc, outBA, hdr, out.telemetry.execNs.toFloat / 1e6)
+
+/-- Zero-`mmap` execution via `RoBuf` + reusable `WorkBuf` (`Code.runWithRoAndWork`). -/
+private def runLiveWorkOnce (je : LiveJitEntry) (abi : NativeAbi)
+    (probRo : LeanQbe.Native.RoBuf) (in2BA : ByteArray) :
+    IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
+  let wLen := abi.scratch[0]?.getD 64
+  let rLen := (abi.outs[0]?.map Prod.snd).getD 64
+  LeanQbe.Native.WorkBuf.withLoaded in2BA 0 fun in2W =>
+    LeanQbe.Native.WorkBuf.withAlloc wLen fun outW => do
+      let args : Array LeanQbe.Native.WorkArg :=
+        #[.roPtr 0, .roLen 0, .workPtr 0, .imm in2BA.size.toUInt64, .workPtr 1, .imm wLen.toUInt64]
+      let t0 ← IO.monoNanosNow
+      let res ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2W, outW] #[] args #[]
+      let t1 ← IO.monoNanosNow
+      let outBA ← outW.read 0 rLen
+      let some hdr := decodeBwenOutHeader outBA
+        | throw (IO.userError s!"{je.fn}: output buffer too short ({outBA.size} B)")
+      return (res.rc, outBA, hdr, (t1 - t0).toFloat / 1e6)
+
+/-- Zero-`mmap` best-of-`reps` timing over `iters` inner calls using reusable `WorkBuf`s. -/
+private def measureLiveWorkBestMs (je : LiveJitEntry) (abi : NativeAbi)
+    (probRo : LeanQbe.Native.RoBuf) (in2BA : ByteArray) (reps iters : Nat)
+    (expectedRc : UInt64 := 1) : IO Float := do
+  let nReps := max 1 reps
+  let nIters := max 1 iters
+  let wLen := abi.scratch[0]?.getD 64
+  LeanQbe.Native.WorkBuf.withLoaded in2BA 0 fun in2W =>
+    LeanQbe.Native.WorkBuf.withAlloc wLen fun outW => do
+      let args : Array LeanQbe.Native.WorkArg :=
+        #[.roPtr 0, .roLen 0, .workPtr 0, .imm in2BA.size.toUInt64, .workPtr 1, .imm wLen.toUInt64]
+      let warm ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2W, outW] #[] args #[]
+      unless warm.rc == expectedRc do
+        throw (IO.userError s!"{je.fn} warmup rc={warm.rc} (expected {expectedRc})")
+      let mut bestNs : Nat := 10 ^ 18
+      for _ in [0 : nReps] do
+        let t0 ← IO.monoNanosNow
+        let mut acc : UInt64 := 0
+        for _ in [0 : nIters] do
+          let res ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2W, outW] #[] args #[]
+          unless res.rc == expectedRc do
+            throw (IO.userError s!"{je.fn} unexpected rc={res.rc} (expected {expectedRc})")
+          acc := acc + res.rc
+        let t1 ← IO.monoNanosNow
+        if acc == 0 && expectedRc != 0 then IO.eprintln "unreachable"
+        let dt := t1 - t0
+        if dt < bestNs then bestNs := dt
+      return (Float.ofNat bestNs / 1e6) / Float.ofNat nIters
 
 private def headerBitParityCheck (a b : BwenOutHeader) : Bool :=
   a.status == b.status &&
@@ -255,8 +308,8 @@ private def prepareAllCases (solJit : CompiledProgram) : IO (Array PreparedCase)
   return out
 
 private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
-    (chkJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
-  IO.println "## Table 1: Standalone Verified Checker (`bwen_check_bytes`)"
+    (chkJit : LiveJitEntry) (chkInterp? : Option CompiledProgram) : IO Unit := do
+  IO.println "## Table 1: Standalone Verified Checker (`bwen_check_bytes`, Zero-Mmap `WorkBuf`)"
   IO.println ""
   IO.println ("| Case | `n x p` | JIT (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
     "| `InterpVM` (ms) | `gap_hi` | Parity |")
@@ -268,15 +321,16 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
     let c := pc.spec
     let cwLen := c.checkWorkBytes
     let abi := NativeAbi.buf2Out cwLen 64
-    let (jitRc, _, jitHdr, _) ← runProgOnce chkJit "bwen_check_bytes" abi #[pc.probBA, pc.certBA]
-    unless jitRc == 1 && jitHdr.status == 1 do
-      throw (IO.userError s!"Table 1 {c.id}: JIT checker failed (rc={jitRc})")
-    unless jitHdr.dLoBits == pc.solHdr.dLoBits && jitHdr.pHiBits == pc.solHdr.pHiBits &&
-           jitHdr.gapHiBits == pc.solHdr.gapHiBits do
-      throw (IO.userError s!"Table 1 {c.id}: checker/solver header mismatch")
     let reps := opts.repsCheckOverride?.getD c.checkReps
-    let jitMs ← measureProgBestMs chkJit "bwen_check_bytes" abi
-      #[pc.probBA, pc.certBA] reps c.checkIters 1
+    let (jitHdr, jitMs) ← LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
+      let (jitRc, _, jitHdr, _) ← runLiveWorkOnce chkJit abi probRo pc.certBA
+      unless jitRc == 1 && jitHdr.status == 1 do
+        throw (IO.userError s!"Table 1 {c.id}: JIT checker failed (rc={jitRc})")
+      unless jitHdr.dLoBits == pc.solHdr.dLoBits && jitHdr.pHiBits == pc.solHdr.pHiBits &&
+             jitHdr.gapHiBits == pc.solHdr.gapHiBits do
+        throw (IO.userError s!"Table 1 {c.id}: checker/solver header mismatch")
+      let jitMs ← measureLiveWorkBestMs chkJit abi probRo pc.certBA reps c.checkIters 1
+      return (jitHdr, jitMs)
     let mut refMsStr := "—"
     let mut ratioStr := "—"
     let mut parityOk := true
@@ -324,8 +378,9 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
   IO.println ""
 
 private def runTable2Solver (opts : CliOpts) (cases : Array PreparedCase)
-    (solJit : CompiledProgram) (solInterp? : Option CompiledProgram) : IO Unit := do
-  IO.println "## Table 2: Full Multi-Tier Solver + Checker (`bwen_solve_and_check_bytes`)"
+    (solJit : LiveJitEntry) (solInterp? : Option CompiledProgram) : IO Unit := do
+  IO.println ("## Table 2: Full Multi-Tier Solver + Checker " ++
+    "(`bwen_solve_and_check_bytes`, Zero-Mmap `WorkBuf`)")
   IO.println ""
   IO.println ("| Case | `n x p` | AA | JIT (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
     "| `InterpVM` (ms) | Iters | `gap_hi` | Screened | Parity |")
@@ -341,13 +396,13 @@ private def runTable2Solver (opts : CliOpts) (cases : Array PreparedCase)
     let c := pc.spec
     let swLen := c.solverWorkBytes
     let abi := NativeAbi.buf2Out swLen 64
-    let (jitRc, _, jitHdr, _) ←
-      runProgOnce solJit "bwen_solve_and_check_bytes" abi #[pc.probBA, pc.auxBA]
-    unless jitRc == 1 && jitHdr.status == 1 do
-      throw (IO.userError s!"Table 2 {c.id}: JIT solver failed (rc={jitRc})")
     let reps := opts.repsSolveOverride?.getD c.solveReps
-    let jitMs ← measureProgBestMs solJit "bwen_solve_and_check_bytes" abi
-      #[pc.probBA, pc.auxBA] reps 1 1
+    let (jitHdr, jitMs) ← LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
+      let (jitRc, _, jitHdr, _) ← runLiveWorkOnce solJit abi probRo pc.auxBA
+      unless jitRc == 1 && jitHdr.status == 1 do
+        throw (IO.userError s!"Table 2 {c.id}: JIT solver failed (rc={jitRc})")
+      let jitMs ← measureLiveWorkBestMs solJit abi probRo pc.auxBA reps 1 1
+      return (jitHdr, jitMs)
     if c.id == "lasso_c80_aa" then c80AaMs := some jitMs
     if c.id == "lasso_c80_mono" then c80MonoMs := some jitMs
     if c.id == "lasso_c70_aa" then c70AaMs := some jitMs
@@ -410,14 +465,6 @@ private def runTable2Solver (opts : CliOpts) (cases : Array PreparedCase)
         s!"{fmtMs aa} ms vs {fmtMs mono} ms ({fmtRatio2 (mono / aa)} speedup)")
   IO.println ""
 
-private def writeF64At (ba : ByteArray) (off : Nat) (x : Float) : ByteArray := Id.run do
-  let bits := x.toBits
-  let mut out := ba
-  for k in [0 : 8] do
-    let b := ((bits >>> UInt64.ofNat (k * 8)) &&& 0xFF).toUInt8
-    out := out.set! (off + k) b
-  return out
-
 private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
     (chkJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
   let c := smallCase.spec
@@ -452,11 +499,13 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
 
 public def main (args : List String) : IO UInt32 := do
   let opts ← parseCliOpts args
-  let (bwenCheckerImg, _chkCode, _, chkJit) ←
+  let (bwenCheckerImg, chkCode, chkOff, chkJit) ←
     loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod "bwen_check_bytes"
-  let (bwenSolverImg, _solCode, _, solJit) ←
+  let (bwenSolverImg, solCode, solOff, solJit) ←
     loadX64ModuleProgram LeanQbe.T.Examples.NumOpt.Src.Solver.bwenSolverMod
       "bwen_solve_and_check_bytes"
+  let chkEnt : LiveJitEntry := ⟨chkCode, "bwen_check_bytes", chkOff, chkJit⟩
+  let solEnt : LiveJitEntry := ⟨solCode, "bwen_solve_and_check_bytes", solOff, solJit⟩
   let chkInterp? ←
     if opts.enableInterp && (opts.mode == "all" || opts.mode == "check") then
       some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod
@@ -500,13 +549,13 @@ public def main (args : List String) : IO UInt32 := do
       let sw := bwenSolverWorkBytes n p ng 5 + 8 * (8 * n + 10000)
       let abi := NativeAbi.buf2Out sw 64
       let reps := opts.repsSolveOverride?.getD 3
-      let (jitRc, _, jitHdr, ms0) ←
-        runProgOnce solJit "bwen_solve_and_check_bytes" abi #[probBA, auxBA]
-      let mut jitMs := ms0
-      for _ in [1:reps] do
-        let (_, _, _, msi) ←
-          runProgOnce solJit "bwen_solve_and_check_bytes" abi #[probBA, auxBA]
-        if msi < jitMs then jitMs := msi
+      let (jitRc, jitHdr, jitMs) ← LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
+        let (rc0, _, hdr0, ms0) ← runLiveWorkOnce solEnt abi probRo auxBA
+        let mut best := ms0
+        for _ in [1:reps] do
+          let (_, _, _, msi) ← runLiveWorkOnce solEnt abi probRo auxBA
+          if msi < best then best := msi
+        return (rc0, hdr0, best)
       let (refStr, ratioStr) ← match opts.refBin? with
         | none => pure ("—", "—")
         | some rb =>
@@ -529,9 +578,9 @@ public def main (args : List String) : IO UInt32 := do
     return 0
   let prepared ← prepareAllCases solJit
   if opts.mode == "all" || opts.mode == "check" then
-    runTable1Checker opts prepared chkJit chkInterp?
+    runTable1Checker opts prepared chkEnt chkInterp?
   if opts.mode == "all" || opts.mode == "solve" then
-    runTable2Solver opts prepared solJit solInterp?
+    runTable2Solver opts prepared solEnt solInterp?
   if let some smallCase := prepared[0]? then
     runAdversarialChecks opts smallCase chkJit chkInterp?
   return 0

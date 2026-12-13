@@ -6,10 +6,12 @@ module
 
 import LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
 import LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
+import LeanQbe.T.Examples.NumOpt.Amd64.DualShardImg
 import LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
 import LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
 import LeanQbe.T.Examples.NumOpt.Src.Convex.Checker
+import LeanQbe.T.Examples.NumOpt.Src.Convex.DualShard
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.Solver
 import LeanQbe.T.Examples.NumOpt.Src.Stage1Untrusted.CscSolver
 import LeanQbe.T.Examples.NumOpt.Src.Convex.VerifiedSolver
@@ -42,6 +44,7 @@ set_option autoImplicit false
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec
 open LeanQbe.T.Examples.NumOpt.Amd64.CheckerImg
 open LeanQbe.T.Examples.NumOpt.Amd64.CscCheckerImg
+open LeanQbe.T.Examples.NumOpt.Amd64.DualShardImg
 open LeanQbe.T.Examples.NumOpt.Amd64.SolverImg
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1Img
 open LeanQbe.T.Examples.NumOpt.Amd64.Stage1.Stage1CscImg
@@ -68,6 +71,8 @@ private structure CliOpts where
   dumpStage1Path? : Option String := none
   dumpCscPath? : Option String := none
   useCscJit : Bool := false
+  autoCsc : Bool := true
+  dsShardsOverride? : Option Nat := none
   deriving Inhabited
 
 private def parseSciFloat (raw : String) : IO Float := do
@@ -95,9 +100,9 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with refBin? := some p }; rest := tl
     | "--mode" :: m :: tl =>
       unless m == "all" || m == "check" || m == "solve" || m == "vsolv" ||
-          m == "twostage" || m == "csc-twostage" do
+          m == "twostage" || m == "csc-twostage" || m == "dualshard" do
         throw (IO.userError
-          s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage|csc-twostage)")
+          s!"unknown --mode '{m}' (expected all|check|solve|vsolv|twostage|csc-twostage|dualshard)")
       opts := { opts with mode := m }; rest := tl
     | "--interp-check-max" :: nStr :: tl =>
       let some v := nStr.toNat?
@@ -137,6 +142,12 @@ private def parseCliOpts (args : List String) : IO CliOpts := do
       opts := { opts with dumpCscPath? := some outPath }; rest := tl
     | "--csc-jit" :: tl =>
       opts := { opts with useCscJit := true }; rest := tl
+    | "--no-auto-csc" :: tl =>
+      opts := { opts with autoCsc := false }; rest := tl
+    | "--shards" :: sStr :: tl =>
+      let some v := sStr.toNat?
+        | throw (IO.userError s!"invalid --shards '{sStr}'")
+      opts := { opts with dsShardsOverride? := some (max 1 v) }; rest := tl
     | "--cert-beta" :: f :: tl =>
       opts := { opts with certBetaPath? := some f }; rest := tl
     | "--tol" :: tStr :: tl =>
@@ -278,6 +289,34 @@ private structure JitEntry where
   entryOff : Nat
   prog : CompiledProgram
 
+private structure DualShardEntries where
+  code : LeanQbe.Native.Code
+  singleOff : Nat
+  workerOff : Nat
+  reduceOff : Nat
+  loadNs : Nat
+
+private def loadDualShardEntries : IO DualShardEntries := do
+  let some singleOff := bwenDualShardImg.entry? "bwen_dual_shard_check_single_bytes"
+    | throw (IO.userError "missing 'bwen_dual_shard_check_single_bytes' in bwenDualShardImg")
+  let some workerOff := bwenDualShardImg.entry? "bwen_dual_shard_worker_bytes"
+    | throw (IO.userError "missing 'bwen_dual_shard_worker_bytes' in bwenDualShardImg")
+  let some reduceOff := bwenDualShardImg.entry? "bwen_dual_shard_reduce_bytes"
+    | throw (IO.userError "missing 'bwen_dual_shard_reduce_bytes' in bwenDualShardImg")
+  let t0 ← IO.monoNanosNow
+  let code ← LeanQbe.Native.Code.load .x86_64 bwenDualShardImg.text
+  let t1 ← IO.monoNanosNow
+  return { code, singleOff, workerOff, reduceOff, loadNs := t1 - t0 }
+
+private def effectiveShardCount (opts : CliOpts) (n p ng : Nat) : Nat :=
+  let targetN := if ng == 0 then p else ng
+  let req := match opts.dsShardsOverride? with
+    | some t => max 1 t
+    | none =>
+      if n * p < 500_000 then 1
+      else min 16 (max 4 ((n * p) / 250_000))
+  max 1 (min targetN req)
+
 private def runProgOnce (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
     (inputs : Array ByteArray) : IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
   match ← prog.runRaw fn abi inputs none with
@@ -288,17 +327,177 @@ private def runProgOnce (prog : CompiledProgram) (fn : Sym) (abi : NativeAbi)
       | throw (IO.userError s!"{fn}: output buffer too short ({outBA.size} B)")
     return (out.rc, outBA, hdr, out.telemetry.execNs.toFloat / 1e6)
 
-private def runJitRoOnce (je : JitEntry) (abi : NativeAbi) (probRo : LeanQbe.Native.RoBuf)
-    (in2BA : ByteArray) : IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
-  let (res, execNs) ← runCodeWithRo je.code je.entryOff abi #[probRo] #[in2BA] none
-  let outBA := res.outputs[0]?.getD ByteArray.empty
+/-- Zero-`mmap` execution of a 6-arg `(prob, plen, in2, i2len, work, wlen)` JIT entry using
+pre-mapped `probRo` (`RoBuf`) and reusable `in2Work` / `outWork` (`WorkBuf`s). -/
+private def runJitWorkOnce (je : JitEntry) (probRo : LeanQbe.Native.RoBuf)
+    (in2Work : LeanQbe.Native.WorkBuf) (in2Len : Nat)
+    (outWork : LeanQbe.Native.WorkBuf) (outLen readLen : Nat) :
+    IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
+  let args : Array LeanQbe.Native.WorkArg :=
+    #[.roPtr 0, .roLen 0, .workPtr 0, .imm in2Len.toUInt64, .workPtr 1, .imm outLen.toUInt64]
+  let t0 ← IO.monoNanosNow
+  let res ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2Work, outWork] #[] args #[]
+  let t1 ← IO.monoNanosNow
+  let outBA ← outWork.read 0 readLen
   let some hdr := decodeBwenOutHeader outBA
     | throw (IO.userError s!"{je.fn}: output buffer too short ({outBA.size} B)")
-  return (res.rc, outBA, hdr, execNs.toFloat / 1e6)
+  return (res.rc, outBA, hdr, (t1 - t0).toFloat / 1e6)
+
+/-- Zero-`mmap` best-of-`reps` timing over `iters` inner calls on reusable `WorkBuf`s. -/
+private def measureJitWorkBestMs (je : JitEntry) (probRo : LeanQbe.Native.RoBuf)
+    (in2Work : LeanQbe.Native.WorkBuf) (in2Len : Nat)
+    (outWork : LeanQbe.Native.WorkBuf) (outLen reps iters : Nat)
+    (expectedRc : UInt64 := 1) : IO Float := do
+  let nReps := max 1 reps
+  let nIters := max 1 iters
+  let args : Array LeanQbe.Native.WorkArg :=
+    #[.roPtr 0, .roLen 0, .workPtr 0, .imm in2Len.toUInt64, .workPtr 1, .imm outLen.toUInt64]
+  let warm ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2Work, outWork] #[] args #[]
+  unless warm.rc == expectedRc do
+    throw (IO.userError s!"{je.fn} warmup rc={warm.rc} (expected {expectedRc})")
+  let mut bestNs : Nat := 10 ^ 18
+  for _ in [0 : nReps] do
+    let t0 ← IO.monoNanosNow
+    let mut acc : UInt64 := 0
+    for _ in [0 : nIters] do
+      let res ← je.code.runWithRoAndWork je.entryOff #[probRo] #[in2Work, outWork] #[] args #[]
+      unless res.rc == expectedRc do
+        throw (IO.userError s!"{je.fn} unexpected rc={res.rc} (expected {expectedRc})")
+      acc := acc + res.rc
+    let t1 ← IO.monoNanosNow
+    if acc == 0 && expectedRc != 0 then
+      IO.eprintln "unreachable"
+    let dt := t1 - t0
+    if dt < bestNs then bestNs := dt
+  return (Float.ofNat bestNs / 1e6) / Float.ofNat nIters
+
+private def runJitRoOnce (je : JitEntry) (abi : NativeAbi) (probRo : LeanQbe.Native.RoBuf)
+    (in2BA : ByteArray) : IO (UInt64 × ByteArray × BwenOutHeader × Float) := do
+  let wLen := abi.scratch[0]?.getD 64
+  let rLen := (abi.outs[0]?.map Prod.snd).getD 64
+  LeanQbe.Native.WorkBuf.withLoaded in2BA 0 fun in2Work =>
+    LeanQbe.Native.WorkBuf.withAlloc wLen fun outWork =>
+      runJitWorkOnce je probRo in2Work in2BA.size outWork wLen rLen
 
 private def measureJitRoBestMs (je : JitEntry) (abi : NativeAbi) (probRo : LeanQbe.Native.RoBuf)
-    (in2BA : ByteArray) (reps iters : Nat) (expectedRc : UInt64 := 1) : IO Float :=
-  measureCodeWithRoBestMs je.code je.fn je.entryOff abi #[probRo] #[in2BA] reps iters expectedRc
+    (in2BA : ByteArray) (reps iters : Nat) (expectedRc : UInt64 := 1) : IO Float := do
+  let wLen := abi.scratch[0]?.getD 64
+  LeanQbe.Native.WorkBuf.withLoaded in2BA 0 fun in2Work =>
+    LeanQbe.Native.WorkBuf.withAlloc wLen fun outWork =>
+      measureJitWorkBestMs je probRo in2Work in2BA.size outWork wLen reps iters expectedRc
+
+/-- Run verified 1-pass AVX2 `bwenDualShardImg` (`T = 1` single-call fused fast path or
+persistent-`WorkBuf` `IO.asTask` `T`-shard parallel worker + reducer) and measure best-of-`reps`. -/
+private def runAndMeasureDualShard (ds : DualShardEntries) (probRo : LeanQbe.Native.RoBuf)
+    (n p ng : Nat) (tol : Float) (betaThetaBA : ByteArray) (enableScreen : Bool)
+    (reqShards reps iters : Nat) : IO (UInt64 × BwenOutHeader × Float × Nat) := do
+  let targetN := if ng == 0 then p else ng
+  let useShards := max 1 (min targetN reqShards)
+  let nReps := max 1 reps
+  let nIters := max 1 iters
+  if useShards ≤ 1 then
+    let flags : UInt64 := if enableScreen then 3 else 1
+    let certBA := encodeBwenDualShardCert tol enableScreen betaThetaBA
+    let wLen := bwenDualShardSingleWorkBytes n p flags
+    let args : Array LeanQbe.Native.WorkArg :=
+      #[.roPtr 0, .roLen 0, .workPtr 0, .imm certBA.size.toUInt64, .workPtr 1, .imm wLen.toUInt64]
+    LeanQbe.Native.WorkBuf.withLoaded certBA 0 fun certWork =>
+      LeanQbe.Native.WorkBuf.withAlloc wLen fun outWork => do
+        let wRes ← ds.code.runWithRoAndWork ds.singleOff #[probRo] #[certWork, outWork] #[] args #[]
+        let hdrBA ← outWork.read 0 64
+        let some hdr := decodeBwenOutHeader hdrBA
+          | throw (IO.userError "dual_shard single: output header too short")
+        if wRes.rc != 1 then
+          return (wRes.rc, hdr, 0.0, 1)
+        let mut bestNs : Nat := 10 ^ 18
+        for _ in [0 : nReps] do
+          let t0 ← IO.monoNanosNow
+          let mut acc : UInt64 := 0
+          for _ in [0 : nIters] do
+            let r ← ds.code.runWithRoAndWork ds.singleOff
+              #[probRo] #[certWork, outWork] #[] args #[]
+            unless r.rc == 1 do
+              throw (IO.userError s!"dual_shard single unexpected rc={r.rc}")
+            acc := acc + r.rc
+          let t1 ← IO.monoNanosNow
+          if acc == 0 then IO.eprintln "unreachable"
+          let dt := t1 - t0
+          if dt < bestNs then bestNs := dt
+        return (wRes.rc, hdr, (Float.ofNat bestNs / 1e6) / Float.ofNat nIters, 1)
+  else
+    let colMode := (ng == 0)
+    let modeFlag : UInt64 := if colMode then bwenDsFlagColMode else 0
+    let ranges := dualShardRanges targetN useShards colMode
+    let tCount := ranges.size
+    let mut reqWorks : Array (LeanQbe.Native.WorkBuf × Nat × LeanQbe.Native.WorkBuf × Nat) :=
+      Array.emptyWithCapacity tCount
+    let redInLen := 24 + tCount * 64 + betaThetaBA.size
+    let redOutLen := bwenDualShardReduceWorkBytes n
+    let mut redInit := ByteArray.emptyWithCapacity redInLen
+    redInit := pushF64LE redInit tol
+    redInit := pushU64LE redInit (UInt64.ofNat tCount)
+    redInit := pushU64LE redInit modeFlag
+    redInit := pushZeros redInit (tCount * 64)
+    redInit := redInit ++ betaThetaBA
+    let redInWork ← LeanQbe.Native.WorkBuf.load redInit 0
+    let redOutWork ← LeanQbe.Native.WorkBuf.alloc redOutLen
+    try
+      for (s0, s1) in ranges do
+        let reqBA :=
+          encodeBwenDualShardReq (UInt64.ofNat s0) (UInt64.ofNat s1) modeFlag 0.0 betaThetaBA
+        let wLen := bwenDualShardWorkerWorkBytes (s1 - s0) modeFlag
+        let rwBuf ← LeanQbe.Native.WorkBuf.load reqBA 0
+        let owBuf ← LeanQbe.Native.WorkBuf.alloc wLen
+        reqWorks := reqWorks.push (rwBuf, reqBA.size, owBuf, wLen)
+      let redArgs : Array LeanQbe.Native.WorkArg :=
+        #[.roPtr 0, .roLen 0, .workPtr 0, .imm redInLen.toUInt64,
+          .workPtr 1, .imm redOutLen.toUInt64]
+      let execOnce : IO (UInt64 × ByteArray) := do
+        let mut tasks : Array (Task (Except IO.Error (UInt64 × ByteArray))) :=
+          Array.emptyWithCapacity tCount
+        for (rwBuf, rLen, owBuf, wLen) in reqWorks do
+          let wArgs : Array LeanQbe.Native.WorkArg :=
+            #[.roPtr 0, .roLen 0, .workPtr 0, .imm rLen.toUInt64, .workPtr 1, .imm wLen.toUInt64]
+          let t ← IO.asTask (prio := .default) do
+            let r ← ds.code.runWithRoAndWork ds.workerOff #[probRo] #[rwBuf, owBuf] #[] wArgs #[]
+            let h ← owBuf.read 0 64
+            return (r.rc, h)
+          tasks := tasks.push t
+        for k in [:tCount] do
+          let res ← IO.wait tasks[k]!
+          let (wRc, wHdr) ← IO.ofExcept res
+          unless wRc == 1 do
+            return (0, ByteArray.empty)
+          redInWork.write (24 + k * 64) wHdr
+        let rRes ← ds.code.runWithRoAndWork ds.reduceOff
+          #[probRo] #[redInWork, redOutWork] #[] redArgs #[]
+        let outHdr ← redOutWork.read 0 64
+        return (rRes.rc, outHdr)
+      let (wRc, hdrBA) ← execOnce
+      let some hdr := decodeBwenOutHeader hdrBA
+        | return (0, default, 0.0, tCount)
+      if wRc != 1 then
+        return (wRc, hdr, 0.0, tCount)
+      let mut bestNs : Nat := 10 ^ 18
+      for _ in [0 : nReps] do
+        let t0 ← IO.monoNanosNow
+        let mut acc : UInt64 := 0
+        for _ in [0 : nIters] do
+          let (rRc, _) ← execOnce
+          unless rRc == 1 do
+            throw (IO.userError s!"dual_shard {tCount}T unexpected rc={rRc}")
+          acc := acc + rRc
+        let t1 ← IO.monoNanosNow
+        if acc == 0 then IO.eprintln "unreachable"
+        let dt := t1 - t0
+        if dt < bestNs then bestNs := dt
+      return (wRc, hdr, (Float.ofNat bestNs / 1e6) / Float.ofNat nIters, tCount)
+    finally
+      for (rwBuf, _, owBuf, _) in reqWorks do
+        rwBuf.free
+        owBuf.free
+      redInWork.free
+      redOutWork.free
 
 private def headerBitParityCheck (a b : BwenOutHeader) : Bool :=
   a.status == b.status &&
@@ -354,55 +553,87 @@ private def prepareAllCases (s1Jit : CompiledProgram) : IO (Array PreparedCase) 
   return out
 
 private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
-    (chkJit : JitEntry) (chkInterp? : Option CompiledProgram) : IO Unit := do
-  IO.println "## Table 1: Closed Kernel-Verified Checker (`bwenCheckerImg` / `bwen_check_bytes`)"
+    (chkJit : JitEntry) (dsEnts : DualShardEntries)
+    (chkInterp? dsInterp? : Option CompiledProgram) : IO Unit := do
+  IO.println ("## Table 1: Closed Kernel-Verified Checkers " ++
+    "(`bwenCheckerImg` vs 1-Pass AVX2 + Sharded `bwenDualShardImg`, Zero-Mmap `WorkBuf`)")
   IO.println ""
-  IO.println ("| Case | `n x p` | JIT `f=1` (ms) | JIT `f=0` (ms) | `g++ -O3` (ms) | JIT/`g++` " ++
-    "| `InterpVM` (ms) | `gap_hi` | Parity |")
-  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  IO.println ("| Case | `n x p` | `chk` (ms) | `ds` 1P (ms) | `ds`+Scr (ms) | `ds` `T` (ms) | " ++
+    "`g++ ds` (ms) | `ds`/`g++` | `chk`/`ds` | `InterpVM` | `gap_hi` | Parity |")
+  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
   let mut logRatioSum : Float := 0.0
   let mut ratioCount : Nat := 0
+  let mut logSpdSum : Float := 0.0
+  let mut spdCount : Nat := 0
   let mut exactCount : Nat := 0
   for pc in cases do
     let c := pc.spec
     let cwLen := c.checkWorkBytes
     let abi := NativeAbi.buf2Out cwLen 64
     let reps := opts.repsCheckOverride?.getD c.checkReps
-    let (jitHdr, pMsStr, jitMs) ← LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
-      let (jitRc, _, jitHdr, _) ← runJitRoOnce chkJit abi probRo pc.certBA
-      unless jitRc == 1 && jitHdr.status == 1 do
-        throw (IO.userError s!"Table 1 {c.id}: JIT checker failed (rc={jitRc})")
-      unless jitHdr.dLoBits == pc.solHdr.dLoBits && jitHdr.pHiBits == pc.solHdr.pHiBits &&
-             jitHdr.gapHiBits == pc.solHdr.gapHiBits do
-        throw (IO.userError s!"Table 1 {c.id}: checker/solver header mismatch")
-      let (pRc, _, _, pMs) ← runJitRoOnce chkJit abi probRo pc.certPrimalBA
-      let pMsStr := if pRc == 1 then fmtMs pMs else s!"FAIL({pRc})"
-      let jitMs ← measureJitRoBestMs chkJit abi probRo pc.certBA reps c.checkIters 1
-      return (jitHdr, pMsStr, jitMs)
+    let btBA := pc.certBA.extract 16 pc.certBA.size
+    let reqT := effectiveShardCount opts c.n c.p c.nGroups
+    let (jitHdr, chkMs, dsHdr, ds1Ms, dsScrMs, dsTMs, usedT) ←
+      LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
+        let (jitRc, _, jitHdr, _) ← runJitRoOnce chkJit abi probRo pc.certBA
+        unless jitRc == 1 && jitHdr.status == 1 do
+          throw (IO.userError s!"Table 1 {c.id}: JIT checker failed (rc={jitRc})")
+        unless jitHdr.dLoBits == pc.solHdr.dLoBits && jitHdr.pHiBits == pc.solHdr.pHiBits &&
+               jitHdr.gapHiBits == pc.solHdr.gapHiBits do
+          throw (IO.userError s!"Table 1 {c.id}: checker/solver header mismatch")
+        let chkMs ← measureJitRoBestMs chkJit abi probRo pc.certBA reps c.checkIters 1
+        let (dsRc, dsHdr, ds1Ms, _) ← runAndMeasureDualShard dsEnts probRo
+          c.n c.p c.nGroups c.tol btBA false 1 reps c.checkIters
+        unless dsRc == 1 && dsHdr.status == 1 do
+          throw (IO.userError
+            s!"Table 1 {c.id}: DualShard single failed (rc={dsRc}, err={dsHdr.itersOrErr})")
+        let (scrRc, _, dsScrMs, _) ←
+          runAndMeasureDualShard dsEnts probRo c.n c.p c.nGroups c.tol btBA true 1 reps c.checkIters
+        unless scrRc == 1 do
+          throw (IO.userError s!"Table 1 {c.id}: DualShard single+screen failed (rc={scrRc})")
+        let (dsTMs, usedT) ←
+          if reqT > 1 then
+            let (shRc, shHdr, shMs, actT) ← runAndMeasureDualShard dsEnts probRo
+              c.n c.p c.nGroups c.tol btBA false reqT reps c.checkIters
+            unless shRc == 1 && shHdr.status == 1 do
+              throw (IO.userError
+                s!"Table 1 {c.id}: DualShard {reqT}T failed (rc={shRc}, err={shHdr.itersOrErr})")
+            pure (shMs, actT)
+          else
+            pure (ds1Ms, 1)
+        return (jitHdr, chkMs, dsHdr, ds1Ms, dsScrMs, dsTMs, usedT)
     let mut refMsStr := "—"
     let mut ratioStr := "—"
     let mut parityOk := true
     let mut parityNote := "JIT=1"
     if let some refBin := opts.refBin? then
       let refReps := max 10 (reps * 2)
-      let ref ← runRefBin refBin "check" opts.tmpDir pc.probBA pc.certBA refReps
-      unless ref.rc == 1 do
-        throw (IO.userError s!"Table 1 {c.id}: bwen_ref check returned rc={ref.rc}")
-      let okRef := headerRefBitParity jitHdr ref && jitHdr.itersOrErr == ref.itersOrErr
+      let refChk ← runRefBin refBin "check" opts.tmpDir pc.probBA pc.certBA refReps
+      unless refChk.rc == 1 && headerRefBitParity jitHdr refChk do
+        throw (IO.userError s!"Table 1 {c.id}: bwen_ref check mismatch (rc={refChk.rc})")
+      let refDs ← runRefBin refBin "dualshard" opts.tmpDir pc.probBA pc.certBA refReps
+      unless refDs.rc == 1 do
+        throw (IO.userError s!"Table 1 {c.id}: bwen_ref dualshard returned rc={refDs.rc}")
+      let okRef := headerRefBitParity dsHdr refDs && dsHdr.itersOrErr == refDs.itersOrErr
       unless okRef do
         throw (IO.userError
-          (s!"Table 1 {c.id}: bit mismatch JIT vs bwen_ref: " ++
-           s!"D_lo={u64ToHex16 jitHdr.dLoBits}/{u64ToHex16 ref.dLoBits} " ++
-           s!"P_hi={u64ToHex16 jitHdr.pHiBits}/{u64ToHex16 ref.pHiBits} " ++
-           s!"gap={u64ToHex16 jitHdr.gapHiBits}/{u64ToHex16 ref.gapHiBits}"))
-      refMsStr := fmtMs ref.bestMs
-      if ref.bestMs > 0.0 then
-        let r := jitMs / ref.bestMs
+          (s!"Table 1 {c.id}: bit mismatch DualShard JIT vs bwen_ref: " ++
+           s!"D_lo={u64ToHex16 dsHdr.dLoBits}/{u64ToHex16 refDs.dLoBits} " ++
+           s!"P_hi={u64ToHex16 dsHdr.pHiBits}/{u64ToHex16 refDs.pHiBits} " ++
+           s!"gap={u64ToHex16 dsHdr.gapHiBits}/{u64ToHex16 refDs.gapHiBits}"))
+      refMsStr := fmtMs refDs.bestMs
+      if refDs.bestMs > 0.0 then
+        let r := ds1Ms / refDs.bestMs
         ratioStr := fmtRatio2 r
         if r > 0.0 then
           logRatioSum := logRatioSum + Float.log r
           ratioCount := ratioCount + 1
       parityNote := "EXACT"
+    let bestDsMs := if usedT > 1 then dsTMs else ds1Ms
+    let spd := if bestDsMs > 1e-9 then chkMs / bestDsMs else 1.0
+    if spd > 0.0 then
+      logSpdSum := logSpdSum + Float.log spd
+      spdCount := spdCount + 1
     let mut interpStr := "—"
     if let some chkInterp := chkInterp? then
       if c.n * c.p ≤ opts.interpCheckMaxNp then
@@ -412,25 +643,42 @@ private def runTable1Checker (opts : CliOpts) (cases : Array PreparedCase)
                jitHdr.itersOrErr == ivHdr.itersOrErr do
           parityOk := false
           throw (IO.userError s!"Table 1 {c.id}: InterpVM bit mismatch vs JIT (rc={ivRc})")
+        if let some dsInterp := dsInterp? then
+          let dsAbi := NativeAbi.buf2Out (bwenDualShardSingleWorkBytes c.n c.p 1) 64
+          let (dIvRc, _, dIvHdr, _) ←
+            runProgOnce dsInterp "bwen_dual_shard_check_single_bytes" dsAbi #[pc.probBA, pc.certBA]
+          unless dIvRc == 1 && headerBitParityCheck dsHdr dIvHdr &&
+                 dsHdr.itersOrErr == dIvHdr.itersOrErr do
+            parityOk := false
+            throw (IO.userError
+              s!"Table 1 {c.id}: DualShard InterpVM bit mismatch vs JIT (rc={dIvRc})")
         interpStr := fmtMs ivMs
         parityNote := if opts.refBin?.isSome then "EXACT(3)" else "EXACT(2)"
     if parityOk then exactCount := exactCount + 1
+    let dsTStr := if usedT > 1 then s!"{fmtMs dsTMs} ({usedT}T)" else "—"
     IO.println (
-      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs jitMs} | {pMsStr} | {refMsStr} | {ratioStr} " ++
-      s!"| {interpStr} | `{fmtSci2 jitHdr.gapHi}` | {parityNote} |")
-  if ratioCount > 0 then
-    let geo := Float.exp (logRatioSum / ratioCount.toFloat)
-    IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | | " ++
-      s!"**{fmtRatio2 geo}** | | | `{exactCount}/{cases.size}` |")
+      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs chkMs} | {fmtMs ds1Ms} | {fmtMs dsScrMs} | " ++
+      s!"{dsTStr} | {refMsStr} | {ratioStr} | {fmtRatio2 spd} | {interpStr} | " ++
+      s!"`{fmtSci2 dsHdr.gapHi}` | {parityNote} |")
+  if ratioCount > 0 || spdCount > 0 then
+    let geoStr :=
+      if ratioCount > 0 then
+        s!"**{fmtRatio2 (Float.exp (logRatioSum / ratioCount.toFloat))}**"
+      else "—"
+    let spdStr :=
+      if spdCount > 0 then s!"**{fmtRatio2 (Float.exp (logSpdSum / spdCount.toFloat))}**" else "—"
+    IO.println (s!"| **Geomean (`{cases.size}` cases)** | | | | | | | " ++
+      s!"{geoStr} | {spdStr} | | | `{exactCount}/{cases.size}` |")
   IO.println ""
 
 private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
-    (s1Jit vsolvJit chkJit : JitEntry) : IO Unit := do
+    (s1Jit vsolvJit : JitEntry) (dsEnts : DualShardEntries) : IO Unit := do
   IO.println ("## Table 2: Two-Stage Verified Pipeline " ++
-    "(Stage-1 Celer v2 JIT -> Stage-2 Closed `bwenVerifiedSolverImg` `warm_start=2u`)")
+    "(Stage-1 Celer v2 JIT -> Stage-2 `bwenDualShardImg` vs " ++
+    "`bwenVerifiedSolverImg`, Zero-Mmap `WorkBuf`)")
   IO.println ""
-  IO.println ("| Case | `n x p` | Stage-1 (ms) | Stage-2 `vsolv` (ms) | Stage-2 `chk` (ms) | " ++
-    "Total JIT (ms) | `g++ -O3` (ms) | JIT/`g++` | `s1`/`s2` It | `gap_hi` | Screened |")
+  IO.println ("| Case | `n x p` | Stage-1 (ms) | S2 `vsolv` (ms) | S2 `ds` (ms) | " ++
+    "Total `S1+ds` (ms) | `g++ ds` (ms) | JIT/`g++` | `s1` It | `gap_hi` | Screened |")
   IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"
   let mut logRatioSum : Float := 0.0
   let mut ratioCount : Nat := 0
@@ -441,50 +689,42 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
   for pc in cases do
     let c := pc.spec
     let reps := opts.repsSolveOverride?.getD c.solveReps
-    let s1Abi := NativeAbi.buf2Out c.solverWorkBytes c.solverOutSliceBytes
+    let s1WorkLen := c.solverWorkBytes
+    let s1ReadLen := c.solverOutSliceBytes
     let s2Abi := NativeAbi.buf2Out c.vsolvWorkBytes 64
-    let chkAbi := NativeAbi.buf2Out c.checkWorkBytes 64
     let s1Aux :=
       if opts.mode == "solve" then pc.auxBA
       else encodeBwenAuxBytes c.tol c.maxIters c.andersonM (proposalOnly := true)
-    let (s1Hdr, s1Ms, s2Hdr, s2Ms, totMs, chkMs) ←
-      LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo => do
-        let (s1Rc, s1Work, s1Hdr, _) ← runJitRoOnce s1Jit s1Abi probRo s1Aux
-        unless s1Rc == 1 do
-          throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={s1Rc})")
-        let warm2Aux :=
-          if opts.mode == "solve" then pc.warm2AuxBA
-          else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p s1Work
-        let (s2Rc, _, s2Hdr, _) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-        unless s2Rc == 1 && s2Hdr.status == 1 do
-          throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={s2Rc})")
-        unless s2Hdr.itersOrErr == 0 do
-          throw (IO.userError
-            (s!"Table 2 {c.id}: expected 0-cycle Stage-2 warm_start=2u, " ++
-             s!"got iters={s2Hdr.itersOrErr}"))
-        let nReps := max 1 reps
-        let mut bestTotMs : Float := 1e30
-        let mut bestS1Ms : Float := 0.0
-        let mut bestS2Ms : Float := 0.0
-        for _ in [0 : nReps] do
-          let t0 ← IO.monoNanosNow
-          let (r1Rc, r1Work, _, r1Ms) ← runJitRoOnce s1Jit s1Abi probRo s1Aux
-          unless r1Rc == 1 do
-            throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={r1Rc})")
-          let rWarm2 :=
-            if opts.mode == "solve" then pc.warm2AuxBA
-            else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p r1Work
-          let (r2Rc, _, r2Hdr, r2Ms) ← runJitRoOnce vsolvJit s2Abi probRo rWarm2
-          unless r2Rc == 1 && r2Hdr.status == 1 do
-            throw (IO.userError s!"Table 2 {c.id}: Stage-2 verified solver failed (rc={r2Rc})")
-          let t1 ← IO.monoNanosNow
-          let curTotMs := (t1 - t0).toFloat / 1e6
-          if curTotMs < bestTotMs then
-            bestTotMs := curTotMs
-            bestS1Ms := r1Ms
-            bestS2Ms := r2Ms
-        let chkMs ← measureJitRoBestMs chkJit chkAbi probRo pc.certBA (max 3 reps) 1 1
-        return (s1Hdr, bestS1Ms, s2Hdr, bestS2Ms, bestTotMs, chkMs)
+    let reqT := effectiveShardCount opts c.n c.p c.nGroups
+    let (s1Hdr, s1Ms, vsolvMs, dsHdr, dsMs, totMs) ←
+      LeanQbe.Native.RoBuf.withLoaded pc.probBA fun probRo =>
+        LeanQbe.Native.WorkBuf.withLoaded s1Aux 0 fun s1AuxW =>
+          LeanQbe.Native.WorkBuf.withAlloc s1WorkLen fun s1OutW => do
+            let (s1Rc, s1Work, s1Hdr, s1Ms0) ←
+              runJitWorkOnce s1Jit probRo s1AuxW s1Aux.size s1OutW s1WorkLen s1ReadLen
+            unless s1Rc == 1 do
+              throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={s1Rc})")
+            let mut bestS1 := s1Ms0
+            for _ in [1 : max 1 reps] do
+              let (rcI, _, _, msI) ←
+                runJitWorkOnce s1Jit probRo s1AuxW s1Aux.size s1OutW s1WorkLen s1ReadLen
+              unless rcI == 1 do
+                throw (IO.userError s!"Table 2 {c.id}: Stage-1 solver failed (rc={rcI})")
+              if msI < bestS1 then bestS1 := msI
+            let btBA := s1Work.extract bwenOutHdrBytes (bwenOutHdrBytes + (c.p + c.n) * 8)
+            let (dsRc, dsHdr, dsMs, _) ←
+              runAndMeasureDualShard dsEnts probRo c.n c.p c.nGroups c.tol btBA false reqT reps 1
+            unless dsRc == 1 && dsHdr.status == 1 do
+              throw (IO.userError s!"Table 2 {c.id}: Stage-2 DualShard failed (rc={dsRc})")
+            let warm2Aux :=
+              if opts.mode == "solve" then pc.warm2AuxBA
+              else encodeBwenVsolvAuxFromWork c.tol c.maxIters c.n c.p s1Work
+            let (s2Rc, _, s2Hdr, _) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
+            unless s2Rc == 1 && s2Hdr.status == 1 && s2Hdr.itersOrErr == 0 do
+              throw (IO.userError
+                s!"Table 2 {c.id}: Stage-2 vsolv failed (rc={s2Rc}, iters={s2Hdr.itersOrErr})")
+            let vsolvMs ← measureJitRoBestMs vsolvJit s2Abi probRo warm2Aux (max 1 reps) 1 1
+            return (s1Hdr, bestS1, vsolvMs, dsHdr, dsMs, bestS1 + dsMs)
     if c.id == "lasso_c80_aa" then c80AaMs := some totMs
     if c.id == "lasso_c80_mono" then c80MonoMs := some totMs
     if c.id == "lasso_c70_aa" then c70AaMs := some totMs
@@ -492,7 +732,7 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
     let mut refMsStr := "—"
     let mut ratioStr := "—"
     if let some refBin := opts.refBin? then
-      let refMode := if opts.mode == "solve" then "solve" else "twostage"
+      let refMode := if opts.mode == "solve" then "solve" else "twostage-ds"
       let ref ← runRefBin refBin refMode opts.tmpDir pc.probBA s1Aux reps
       unless ref.rc == 1 do
         throw (IO.userError s!"Table 2 {c.id}: bwen_ref {refMode} returned rc={ref.rc}")
@@ -504,11 +744,11 @@ private def runTable2TwoStage (opts : CliOpts) (cases : Array PreparedCase)
         if r > 0.0 then
           logRatioSum := logRatioSum + Float.log r
           ratioCount := ratioCount + 1
-    let scrPct := fmtPct1 s2Hdr.screened.toNat c.p
+    let scrPct := fmtPct1 s1Hdr.screened.toNat c.p
     IO.println (
-      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs s1Ms} | {fmtMs s2Ms} | {fmtMs chkMs} | " ++
-      s!"{fmtMs totMs} | {refMsStr} | {ratioStr} | {s1Hdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
-      s!"`{fmtSci2 s2Hdr.gapHi}` | {scrPct} |")
+      s!"| {c.label} | `{c.n}x{c.p}` | {fmtMs s1Ms} | {fmtMs vsolvMs} | {fmtMs dsMs} | " ++
+      s!"{fmtMs totMs} | {refMsStr} | {ratioStr} | {s1Hdr.itersOrErr} | " ++
+      s!"`{fmtSci2 dsHdr.gapHi}` | {scrPct} |")
   if ratioCount > 0 then
     let geo := Float.exp (logRatioSum / ratioCount.toFloat)
     IO.println (s!"| **Geomean (`{ratioCount}` cases)** | | | | | | | " ++
@@ -612,18 +852,20 @@ private def runExternalBetaCert (opts : CliOpts) (probPath betaPath : String)
   IO.println ""
 
 private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
-    (s1Jit vsolvJit chkJit : JitEntry) : IO Unit := do
+    (s1Jit vsolvJit chkJit : JitEntry) (dsEnts : DualShardEntries)
+    (cscPair? : Option (JitEntry × JitEntry)) : IO Unit := do
   if let some betaPath := opts.certBetaPath? then
     let some p0 := paths[0]?
       | throw (IO.userError "--cert-beta requires at least one --bwn1 <prob.bwn1>")
     runExternalBetaCert opts p0 betaPath chkJit
     return
-  IO.println ("## Table 4: Real Academic & External `.bwn1` Datasets — Two-Stage Verified " ++
-    s!"Pipeline (tol = `{fmtSci2 opts.bwn1Tol}`)")
+  IO.println ("## Table 4: Real Academic & External `.bwn1` Datasets — Track B Auto-Dispatch " ++
+    "(`WorkBuf` + `bwenDualShardImg` 1P/Sharded + Auto-CSC `density ≤ 0.15`, " ++
+    s!"tol = `{fmtSci2 opts.bwn1Tol}`)")
   IO.println ""
-  IO.println ("| Dataset | `n x p` | Stage-1 (ms) | Stage-2 `vsolv` (ms) | `chk` `f=0` (ms) | " ++
-    "Total JIT (ms) | `g++ -O3` (ms) | JIT/`g++` | `s1`/`s2` It | `gap_hi` | Screened | Cert |")
-  IO.println "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
+  IO.println ("| Dataset | `n x p` | Path | Stage-1 (ms) | S2 `ds`/`csc` (ms) | " ++
+    "S2 `vsolv` (ms) | Total JIT (ms) | `g++ -O3` (ms) | JIT/`g++` | `s1` It | `gap_hi` | Cert |")
+  IO.println "|---|---:|:---|---:|---:|---:|---:|---:|---:|---:|---:|:---:|"
   let mut ratios : Array Float := #[]
   let mut certOk : Nat := 0
   for path in paths do
@@ -631,58 +873,119 @@ private def runRealBwn1Bench (opts : CliOpts) (paths : Array String)
     let n := (Bench.NumOpt.Cases.readU64LE probBA 16).toNat
     let p := (Bench.NumOpt.Cases.readU64LE probBA 24).toNat
     let ng := (Bench.NumOpt.Cases.readU64LE probBA 32).toNat
-    let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5 (proposalOnly := true)
-    let sw := bwenSolverWorkBytes n p ng 5
-    let outSlice := bwenOutHdrBytes + (p + n) * 8
-    let s1Abi := NativeAbi.buf2Out sw outSlice
-    let s2Abi := NativeAbi.buf2Out (bwenVsolvWorkBytes n p ng) 64
-    let chkAbi := NativeAbi.buf2Out (bwenCheckWorkBytes n) 64
+    let dens := bwn1Density probBA
     let reps := opts.repsSolveOverride?.getD 3
-    let (s1Rc, s1Hdr, s1Ms, s2Rc, s2Hdr, s2Ms, chk0Str) ←
-      LeanQbe.Native.RoBuf.withLoaded probBA fun probRo => do
-        let (s1Rc, s1Work, s1Hdr, s1Ms0) ← runJitRoOnce s1Jit s1Abi probRo auxBA
-        let mut s1Ms := s1Ms0
-        for _ in [1 : reps] do
-          let (_, _, _, msi) ← runJitRoOnce s1Jit s1Abi probRo auxBA
-          if msi < s1Ms then s1Ms := msi
-        let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p s1Work
-        let (s2Rc, _, s2Hdr, s2Ms0) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-        let mut s2Ms := s2Ms0
-        for _ in [1 : reps] do
-          let (_, _, _, msi) ← runJitRoOnce vsolvJit s2Abi probRo warm2Aux
-          if msi < s2Ms then s2Ms := msi
-        let primalCert := encodeBwenCertPrimalOnlyFromWork opts.bwn1Tol p s1Work
-        let (chk0Rc, _, _, chk0Ms) ← runJitRoOnce chkJit chkAbi probRo primalCert
-        let chk0Str := if chk0Rc == 1 then fmtMs chk0Ms else s!"F({chk0Rc})"
-        return (s1Rc, s1Hdr, s1Ms, s2Rc, s2Hdr, s2Ms, chk0Str)
-    let totMs := s1Ms + s2Ms
-    let (refStr, ratioStr) ← match opts.refBin? with
-      | none => pure ("—", "—")
-      | some rb =>
-        let ref ← runRefBin rb "twostage" opts.tmpDir probBA auxBA reps
-        let ratio := totMs / (if ref.bestMs > 1e-9 then ref.bestMs else 1e-9)
-        ratios := ratios.push ratio
-        pure (fmtMs ref.bestMs, fmtRatio2 ratio)
     let name := (System.FilePath.mk path).fileName.getD path
-    let certTag :=
-      if s1Rc == 1 && s2Rc == 1 && s2Hdr.itersOrErr == 0 then "CERT(0-cyc)"
-      else if s2Rc == 1 then s!"CERT({s2Hdr.itersOrErr})"
-      else s!"FAIL({s1Rc}/{s2Rc})"
-    if s2Rc == 1 then certOk := certOk + 1
-    IO.println (
-      s!"| {name} | `{n}x{p}` | {fmtMs s1Ms} | {fmtMs s2Ms} | {chk0Str} | {fmtMs totMs} | " ++
-      s!"{refStr} | {ratioStr} | {s1Hdr.itersOrErr}/{s2Hdr.itersOrErr} | " ++
-      s!"`{fmtSci2 s2Hdr.gapHi}` | {fmtPct1 s2Hdr.screened.toNat p} | {certTag} |")
+    let useAutoCsc := opts.autoCsc && ng == 0 && dens ≤ 0.15 && cscPair?.isSome
+    if useAutoCsc then
+      let some (cscJit, cscChkJit) := cscPair? | unreachable!
+      let (bwn2BA, _) ← match bwn1ToBwn2 probBA with
+        | .ok r => pure r
+        | .error e => throw (IO.userError s!"{path}: {e}")
+      let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5
+      let sw := bwen2SolverWorkBytes n p ng
+      let outSlice := bwenOutHdrBytes + (p + n) * 8
+      let cscChkW := bwenCscCheckWorkBytes n
+      let (cscRc, cscHdr, s1Ms, s2Rc, s2Hdr, s2Ms) ←
+        LeanQbe.Native.RoBuf.withLoaded bwn2BA fun bwn2Ro =>
+          LeanQbe.Native.WorkBuf.withLoaded auxBA 0 fun auxW =>
+            LeanQbe.Native.WorkBuf.withAlloc sw fun cscOutW => do
+              let (rc0, w0, h0, ms0) ←
+                runJitWorkOnce cscJit bwn2Ro auxW auxBA.size cscOutW sw outSlice
+              let mut bestS1 := ms0
+              for _ in [1 : reps] do
+                let (_, _, _, msi) ←
+                  runJitWorkOnce cscJit bwn2Ro auxW auxBA.size cscOutW sw outSlice
+                if msi < bestS1 then bestS1 := msi
+              let expCert := encodeBwenCertExplicitFromWork opts.bwn1Tol n p w0
+              LeanQbe.Native.WorkBuf.withLoaded expCert 0 fun certW =>
+                LeanQbe.Native.WorkBuf.withAlloc cscChkW fun chkOutW => do
+                  let (cRc, _, cHdr, cMs0) ←
+                    runJitWorkOnce cscChkJit bwn2Ro certW expCert.size chkOutW cscChkW 64
+                  let mut bestS2 := cMs0
+                  for _ in [1 : reps] do
+                    let (_, _, _, msi) ←
+                      runJitWorkOnce cscChkJit bwn2Ro certW expCert.size chkOutW cscChkW 64
+                    if msi < bestS2 then bestS2 := msi
+                  return (rc0, h0, bestS1, cRc, cHdr, bestS2)
+      let totMs := s1Ms + s2Ms
+      let (refStr, ratioStr) ← match opts.refBin? with
+        | none => pure ("—", "—")
+        | some rb =>
+          let ref ← runRefBin rb "csc" opts.tmpDir bwn2BA auxBA reps
+          let ratio := totMs / (if ref.bestMs > 1e-9 then ref.bestMs else 1e-9)
+          ratios := ratios.push ratio
+          pure (fmtMs ref.bestMs, fmtRatio2 ratio)
+      if s2Rc == 1 then certOk := certOk + 1
+      let certTag := if cscRc == 1 && s2Rc == 1 then "CERT(csc)" else s!"FAIL({cscRc}/{s2Rc})"
+      IO.println (
+        s!"| {name} | `{n}x{p}` | `CSC` | {fmtMs s1Ms} | {fmtMs s2Ms} | — | {fmtMs totMs} | " ++
+        s!"{refStr} | {ratioStr} | {cscHdr.itersOrErr} | `{fmtSci2 s2Hdr.gapHi}` | {certTag} |")
+    else
+      let auxBA := encodeBwenAuxBytes opts.bwn1Tol opts.bwn1MaxIters 5 (proposalOnly := true)
+      let sw := bwenSolverWorkBytes n p ng 5
+      let outSlice := bwenOutHdrBytes + (p + n) * 8
+      let s2VsolvLen := bwenVsolvWorkBytes n p ng
+      let reqT := effectiveShardCount opts n p ng
+      let (s1Rc, s1Hdr, s1Ms, dsRc, dsHdr, dsMs, usedT, vsolvMs) ←
+        LeanQbe.Native.RoBuf.withLoaded probBA fun probRo =>
+          LeanQbe.Native.WorkBuf.withLoaded auxBA 0 fun auxW =>
+            LeanQbe.Native.WorkBuf.withAlloc sw fun s1OutW => do
+              let (s1Rc, s1Work, s1Hdr, s1Ms0) ←
+                runJitWorkOnce s1Jit probRo auxW auxBA.size s1OutW sw outSlice
+              let mut bestS1 := s1Ms0
+              for _ in [1 : reps] do
+                let (_, _, _, msi) ← runJitWorkOnce s1Jit probRo auxW auxBA.size s1OutW sw outSlice
+                if msi < bestS1 then bestS1 := msi
+              let btBA := s1Work.extract bwenOutHdrBytes (bwenOutHdrBytes + (p + n) * 8)
+              let (dsRc, dsHdr, dsMs, actT) ←
+                runAndMeasureDualShard dsEnts probRo n p ng opts.bwn1Tol btBA false reqT reps 1
+              let warm2Aux := encodeBwenVsolvAuxFromWork opts.bwn1Tol opts.bwn1MaxIters n p s1Work
+              let (vRc, _, vHdr, vMs) ←
+                LeanQbe.Native.WorkBuf.withLoaded warm2Aux 0 fun w2W =>
+                  LeanQbe.Native.WorkBuf.withAlloc s2VsolvLen fun vOutW => do
+                    let (r0, _, h0, m0) ←
+                      runJitWorkOnce vsolvJit probRo w2W warm2Aux.size vOutW s2VsolvLen 64
+                    let mut bestV := m0
+                    for _ in [1 : reps] do
+                      let (_, _, _, mi) ←
+                        runJitWorkOnce vsolvJit probRo w2W warm2Aux.size vOutW s2VsolvLen 64
+                      if mi < bestV then bestV := mi
+                    return (r0, ByteArray.empty, h0, bestV)
+              if dsRc == 1 then
+                return (s1Rc, s1Hdr, bestS1, dsRc, dsHdr, dsMs, actT, vMs)
+              else
+                return (s1Rc, s1Hdr, bestS1, vRc, vHdr, vMs, 0, vMs)
+      let totMs := s1Ms + dsMs
+      let (refStr, ratioStr) ← match opts.refBin? with
+        | none => pure ("—", "—")
+        | some rb =>
+          let ref ← runRefBin rb "twostage-ds" opts.tmpDir probBA auxBA reps
+          let ratio := totMs / (if ref.bestMs > 1e-9 then ref.bestMs else 1e-9)
+          ratios := ratios.push ratio
+          pure (fmtMs ref.bestMs, fmtRatio2 ratio)
+      let pathTag :=
+        if usedT > 1 then s!"`DS-{usedT}T`" else if usedT == 1 then "`DS-1T`" else "`vsolv`"
+      let certTag :=
+        if s1Rc == 1 && dsRc == 1 && usedT ≥ 1 then s!"CERT({usedT}T)"
+        else if dsRc == 1 then s!"CERT(fb:{dsHdr.itersOrErr})"
+        else s!"FAIL({s1Rc}/{dsRc})"
+      if dsRc == 1 then certOk := certOk + 1
+      IO.println (
+        s!"| {name} | `{n}x{p}` | {pathTag} | {fmtMs s1Ms} | {fmtMs dsMs} | {fmtMs vsolvMs} | " ++
+        s!"{fmtMs totMs} | {refStr} | {ratioStr} | {s1Hdr.itersOrErr} | " ++
+        s!"`{fmtSci2 dsHdr.gapHi}` | {certTag} |")
   if !ratios.isEmpty then
     let mut logSum := 0.0
     for r in ratios do logSum := logSum + Float.log r
     let gm := Float.exp (logSum / ratios.size.toFloat)
-    IO.println (s!"| **Geomean (`{ratios.size}` datasets)** | | | | | | | " ++
-      s!"**{fmtRatio2 gm}** | | | | `{certOk}/{paths.size}` |")
+    IO.println (s!"| **Geomean (`{ratios.size}` datasets)** | | | | | | | | " ++
+      s!"**{fmtRatio2 gm}** | | | `{certOk}/{paths.size}` |")
   IO.println ""
 
 private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
-    (chkJit vsolvJit : CompiledProgram) (chkInterp? : Option CompiledProgram) : IO Unit := do
+    (chkJit vsolvJit : CompiledProgram) (dsEnts : DualShardEntries)
+    (chkInterp? : Option CompiledProgram) : IO Unit := do
   let c := smallCase.spec
   let chkAbi := NativeAbi.buf2Out c.checkWorkBytes 64
   let badMagicProb := smallCase.probBA.set! 0 0x00
@@ -700,6 +1003,23 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
     unless jitRc == 0 && jitHdr.status == 0 && jitHdr.itersOrErr == wantErr do
       throw (IO.userError
         s!"Adversarial {tag}: JIT got rc={jitRc} err={jitHdr.itersOrErr} (expected 0/{wantErr})")
+    -- Also verify bwenDualShardImg rejects the exact same hostile input!
+    let dsWLen := bwenDualShardSingleWorkBytes c.n c.p 1
+    let (dsRc, dsHdr) ← LeanQbe.Native.RoBuf.withLoaded pBA fun pRo =>
+      LeanQbe.Native.WorkBuf.withLoaded cBA 0 fun cW =>
+        LeanQbe.Native.WorkBuf.withAlloc dsWLen fun oW => do
+          let args : Array LeanQbe.Native.WorkArg :=
+            #[.roPtr 0, .roLen 0, .workPtr 0, .imm cBA.size.toUInt64,
+              .workPtr 1, .imm dsWLen.toUInt64]
+          let r ← dsEnts.code.runWithRoAndWork dsEnts.singleOff #[pRo] #[cW, oW] #[] args #[]
+          let hBA ← oW.read 0 64
+          let some h := decodeBwenOutHeader hBA
+            | throw (IO.userError s!"Adversarial {tag}: DualShard header too short")
+          return (r.rc, h)
+    unless dsRc == 0 && dsHdr.status == 0 && dsHdr.itersOrErr == wantErr do
+      throw (IO.userError
+        (s!"Adversarial {tag} (DualShard): got rc={dsRc} err={dsHdr.itersOrErr} " ++
+         s!"(expected 0/{wantErr})"))
     if let some chkInterp := chkInterp? then
       let (ivRc, _, ivHdr, _) ← runProgOnce chkInterp "bwen_check_bytes" chkAbi #[pBA, cBA]
       unless ivRc == 0 && ivHdr.itersOrErr == wantErr do
@@ -711,6 +1031,38 @@ private def runAdversarialChecks (opts : CliOpts) (smallCase : PreparedCase)
         throw (IO.userError
           s!"Adversarial {tag}: bwen_ref got rc={ref.rc} err={ref.itersOrErr}")
     summary := summary.push s!"{tag}(rc=0,err={wantErr})"
+  -- Hostile tampered shard gap rejected by bwen_dual_shard_reduce_bytes (rc=0, err=7 BAD_BUF)
+  let btBA := smallCase.certBA.extract 16 smallCase.certBA.size
+  let mid := c.p / 2
+  let req0 := encodeBwenDualShardReq 0 (UInt64.ofNat mid) bwenDsFlagColMode 0.0 btBA
+  let req1 := encodeBwenDualShardReq (UInt64.ofNat (mid + 1)) (UInt64.ofNat c.p)
+    bwenDsFlagColMode 0.0 btBA
+  let (tamperRc, tamperErr) ← LeanQbe.Native.RoBuf.withLoaded smallCase.probBA fun pRo => do
+    let runW (req : ByteArray) : IO ByteArray :=
+      LeanQbe.Native.WorkBuf.withLoaded req 0 fun rW =>
+        LeanQbe.Native.WorkBuf.withAlloc bwenDsFixedWorkBytes fun oW => do
+          let args : Array LeanQbe.Native.WorkArg :=
+            #[.roPtr 0, .roLen 0, .workPtr 0, .imm req.size.toUInt64,
+              .workPtr 1, .imm bwenDsFixedWorkBytes.toUInt64]
+          let _ ← dsEnts.code.runWithRoAndWork dsEnts.workerOff #[pRo] #[rW, oW] #[] args #[]
+          oW.read 0 64
+    let h0 ← runW req0
+    let h1 ← runW req1
+    let badRed := encodeBwenDualShardReduce c.tol bwenDsFlagColMode #[h0, h1] btBA
+    let rWLen := bwenDualShardReduceWorkBytes c.n
+    LeanQbe.Native.WorkBuf.withLoaded badRed 0 fun rW =>
+      LeanQbe.Native.WorkBuf.withAlloc rWLen fun oW => do
+        let args : Array LeanQbe.Native.WorkArg :=
+          #[.roPtr 0, .roLen 0, .workPtr 0, .imm badRed.size.toUInt64,
+            .workPtr 1, .imm rWLen.toUInt64]
+        let res ← dsEnts.code.runWithRoAndWork dsEnts.reduceOff #[pRo] #[rW, oW] #[] args #[]
+        let hBA ← oW.read 0 64
+        let err := (decodeBwenOutHeader hBA).map (·.itersOrErr) |>.getD 99
+        return (res.rc, err)
+  unless tamperRc == 0 && tamperErr == 7 do
+    throw (IO.userError
+      s!"Adversarial tampered_shard_gap: got rc={tamperRc} err={tamperErr} (expected 0/7)")
+  summary := summary.push "tampered_shard_gap(rc=0,err=7)"
   -- Adversarial warm-start rollback on closed kernel-verified bwenVerifiedSolverImg
   let poisonBeta := Array.ofFn (n := c.p) fun i =>
     if i.val % 3 == 0 then f64QNaN else if i.val % 3 == 1 then 1e200 else -1e200
@@ -858,9 +1210,9 @@ private def writeCodeImageLeanFile (outPath nsName defName docTitle cliFlag : St
     let stop := min bs.size (off + 69)
     rows := rows.push (encodeB64Slice bs off stop)
     off := stop
-  let chunkLines := 400
+  let chunkLines := 342
   let numChunks := max 1 ((rows.size + chunkLines - 1) / chunkLines)
-  let splitCount := if rows.size > 2000 then numChunks / 2 else 0
+  let splitCount := if rows.size > 2000 then (numChunks + 1) / 2 else 0
   let dataNs := nsName ++ "Data"
   if splitCount > 0 then
     let dataPath :=
@@ -1084,6 +1436,7 @@ public def main (args : List String) : IO UInt32 := do
     dumpStage1CscImgFile outPath
     return 0
   let (chkCode, chkEntry, chkJit) ← loadX64CodeImage bwenCheckerImg "bwen_check_bytes"
+  let dsEnts ← loadDualShardEntries
   let (vsolvCode, vsolvEntry, vsolvJit) ←
     loadX64CodeImage bwenVerifiedSolverImg "bwen_vsolv_solve_and_check_bytes"
   let s1Img := bwenStage1Img
@@ -1093,9 +1446,17 @@ public def main (args : List String) : IO UInt32 := do
     ⟨vsolvCode, "bwen_vsolv_solve_and_check_bytes", vsolvEntry, vsolvJit⟩
   let s1Ent : JitEntry := ⟨s1Code, "bwen_solve_and_check_bytes", s1Entry, s1Jit⟩
   let bwn1Paths ← collectBwn1Paths opts
+  let wantChkInterp :=
+    opts.enableInterp && bwn1Paths.isEmpty &&
+    (opts.mode == "all" || opts.mode == "check" || opts.mode == "dualshard")
   let chkInterp? ←
-    if opts.enableInterp && bwn1Paths.isEmpty && (opts.mode == "all" || opts.mode == "check") then
+    if wantChkInterp then
       some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.Checker.bwenCheckerMod
+    else
+      pure none
+  let dsInterp? ←
+    if wantChkInterp then
+      some <$> loadInterpModule LeanQbe.T.Examples.NumOpt.Src.DualShard.bwenDualShardMod
     else
       pure none
   let vsolvInterp? ←
@@ -1104,46 +1465,51 @@ public def main (args : List String) : IO UInt32 := do
     else
       pure none
   let chkIvMs := match chkInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
+  let dsIvMs := match dsInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
   let vsIvMs := match vsolvInterp? with | some p => fmtMs (p.initNs.toFloat / 1e6) | none => "off"
   let refStr := opts.refBin?.getD "none"
   IO.println ("# LeanQbe Two-Stage Verified NumOpt Benchmark " ++
-    "(`bwenCheckerImg`, `bwenVerifiedSolverImg`, & Stage-1 Celer v2 JIT)")
+    "(`bwenDualShardImg`, `bwenCheckerImg`, `bwenVerifiedSolverImg`, & Stage-1 Celer v2 JIT)")
   IO.println ""
+  IO.println (s!"- Closed Verified 1-Pass AVX2 + Sharded Checker (`bwenDualShardImg`, 44 fns): " ++
+    s!"{bwenDualShardImg.text.size} B, load {fmtMs (dsEnts.loadNs.toFloat / 1e6)} ms")
   IO.println (s!"- Closed Verified Checker (`bwenCheckerImg`, 31 fns): " ++
     s!"{bwenCheckerImg.text.size} B, load {fmtMs (chkJit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- Closed Verified Solver (`bwenVerifiedSolverImg`, 47 fns): " ++
     s!"{bwenVerifiedSolverImg.text.size} B, load {fmtMs (vsolvJit.initNs.toFloat / 1e6)} ms")
   IO.println (s!"- Stage-1 Celer v2 JIT (`bwenStage1Img`): " ++
     s!"{s1Img.text.size} B, load {fmtMs (s1Jit.initNs.toFloat / 1e6)} ms")
-  IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, vsolv={vsIvMs} ms " ++
-    "(FastInterp=UNSUPPORTED(f64))")
+  IO.println (s!"- InterpVM reify: checker={chkIvMs} ms, " ++
+    s!"dualshard={dsIvMs} ms, vsolv={vsIvMs} ms (FastInterp=UNSUPPORTED(f64))")
   IO.println s!"- Reference binary (`g++ -O3`): {refStr}"
   IO.println ""
   if !bwn1Paths.isEmpty then
-    if opts.mode == "csc-twostage" || opts.useCscJit then
+    let loadCscPair : IO (JitEntry × JitEntry) := do
       let (cscCode, cscEntry, cscJit) ←
         loadX64CodeImage bwenStage1CscImg "bwen2_solve_and_check_bytes"
       let (cscChkCode, cscChkEntry, cscChkJit) ←
         loadX64CodeImage bwenCscCheckerImg "bwen_csc_check_bytes"
-      let cscEnt : JitEntry := ⟨cscCode, "bwen2_solve_and_check_bytes", cscEntry, cscJit⟩
-      let cscChkEnt : JitEntry :=
-        ⟨cscChkCode, "bwen_csc_check_bytes", cscChkEntry, cscChkJit⟩
       IO.println (s!"- Stage-1 Sparse CSC JIT (`bwenStage1CscImg`): " ++
         s!"{bwenStage1CscImg.text.size} B, load {fmtMs (cscJit.initNs.toFloat / 1e6)} ms")
       IO.println (s!"- Closed Verified Sparse CSC Checker (`bwenCscCheckerImg`, 33 fns): " ++
         s!"{bwenCscCheckerImg.text.size} B, load {fmtMs (cscChkJit.initNs.toFloat / 1e6)} ms")
       IO.println ""
+      return (⟨cscCode, "bwen2_solve_and_check_bytes", cscEntry, cscJit⟩,
+              ⟨cscChkCode, "bwen_csc_check_bytes", cscChkEntry, cscChkJit⟩)
+    if opts.mode == "csc-twostage" || opts.useCscJit then
+      let (cscEnt, cscChkEnt) ← loadCscPair
       runCscTwoStageBench opts bwn1Paths cscEnt cscChkEnt vsolvEnt chkEnt
       return 0
-    runRealBwn1Bench opts bwn1Paths s1Ent vsolvEnt chkEnt
+    let cscPair? ← if opts.autoCsc then some <$> loadCscPair else pure none
+    runRealBwn1Bench opts bwn1Paths s1Ent vsolvEnt chkEnt dsEnts cscPair?
     return 0
   let prepared ← prepareAllCases s1Jit
-  if opts.mode == "all" || opts.mode == "check" then
-    runTable1Checker opts prepared chkEnt chkInterp?
+  if opts.mode == "all" || opts.mode == "check" || opts.mode == "dualshard" then
+    runTable1Checker opts prepared chkEnt dsEnts chkInterp? dsInterp?
   if opts.mode == "all" || opts.mode == "twostage" || opts.mode == "solve" then
-    runTable2TwoStage opts prepared s1Ent vsolvEnt chkEnt
+    runTable2TwoStage opts prepared s1Ent vsolvEnt dsEnts
   if opts.mode == "all" || opts.mode == "vsolv" then
     runTable3VerifiedSolver opts prepared vsolvEnt vsolvInterp?
   if let some smallCase := prepared[0]? then
-    runAdversarialChecks opts smallCase chkJit vsolvJit chkInterp?
+    runAdversarialChecks opts smallCase chkJit vsolvJit dsEnts chkInterp?
   return 0
