@@ -6,8 +6,11 @@ public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbNative
 public import LeanQbe.T.Examples.FiatCrypto.P256.P256AddSubSpec
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Arch-Free `QbeUnit`, `NativeProc`, & Dual-Arch Bundle for P-256 Add/Sub/Opp/Select
@@ -27,6 +30,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bignum
 open LeanQbe.T.Examples.FiatCrypto.Kit
 open LeanQbe.T.Examples.FiatCrypto.Sat
+open scoped LeanQbe.T.FC
 
 @[expose] public section
 
@@ -153,65 +157,67 @@ private theorem p256SelectznzLimbs_wp (Γ : Env)
       Func.wp Γ p256SelectznzLimbsFn.body args m Q X := by
   rintro ⟨out, pcond, pa, alen, pb, blen, ⟨⟩⟩ m Q X
     ⟨in0, in1, in2, R, hlen0, hle1, hle2, hm, rfl, rfl, hQ⟩
-  dsimp only [Func.wp, p256SelectznzLimbsFn]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen1 : in1.length = 32 := (bv64_ofNat_eq_iff hle1 (by decide)).mp hoka
-    refine ⟨fun hokb => ?_, fun hokb => ?_⟩
-    · have hlen2 : in2.length = 32 := (bv64_ofNat_eq_iff hle2 (by decide)).mp hokb
-      have hAtC := eq_At_to_array64_n (p := pcond) 1 (by decide) hlen0
-      have hAtA := eq_At_to_array64_n (p := pa) 4 (by decide) hlen1
-      have hAtB := eq_At_to_array64_n (p := pb) 4 (by decide) hlen2
-      have hdecC_len : (decodeLimbs64 1 in0).length = 1 := decodeLimbs64_length 1 in0
-      rcases hdecC : decodeLimbs64 1 in0 with _ | ⟨c0, _ | _⟩ <;> simp [hdecC] at hdecC_len
-      have hc0_nat : c0.toNat = littleEndian in0 := by
-        have hl := limbsVal_decodeLimbs64 (n := 1) hlen0
-        rw [hdecC] at hl; simpa [limbsVal] using hl
-      obtain ⟨a0, a1, a2, a3, hdecA⟩ := list4_bv_eq (decodeLimbs64_length 4 in1)
-      obtain ⟨b0, b1, b2, b3, hdecB⟩ := list4_bv_eq (decodeLimbs64_length 4 in2)
-      let out0 : List (BitVec 64) := List.replicate 4 0#64
-      have hout0 : out0.length = 4 := List.length_replicate
-      have hAtOut : Eq ((List.replicate 32 0).At out) = array64 out out0 := by
-        rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
-      have hmC : (array64 pcond [c0] ⋆
-          (Eq (in1.At pa) ⋆ Eq (in2.At pb) ⋆ Eq ((List.replicate 32 0).At out) ⋆ R)) m := by
-        rw [← hdecC, ← hAtC]; exact sep_ac hm
-      refine ⟨c0, by simpa using loadVal_array64 (i := 0) (by simp) hmC, ?_⟩
-      have hm' : (array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆
-          array64 pb [b0, b1, b2, b3] ⋆ (Eq (in0.At pcond) ⋆ R)) m := by
-        rw [← hdecA, ← hdecB, ← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      dsimp only [callVoid4K, wp, vals, Arg.val]
-      refine ⟨_, fun _ _ _ _ => False, hSel (out, c0, pa, pb, ()) m _ _
-        (Or.inl ⟨[a0, a1, a2, a3], [b0, b1, b2, b3], out0, Eq (in0.At pcond) ⋆ R,
-          rfl, rfl, hout0, hm', fun rs m' hrs ⟨hif, hbv⟩ hm'' => ?_⟩),
-        fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-        array64_eq_bytes64_At out rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pcond) ⋆ Eq (in1.At pa) ⋆
-          Eq (in2.At pb) ⋆ R) m' := by
-        rw [hAtRs, ← hdecA, ← hdecB, ← hAtA, ← hAtB] at hm''; exact sep_ac hm''
-      have hdecRs : decodeLimbs64 4 (bytes64 rs) = rs := by
-        simpa [hrs] using decodeLimbs64_bytes64 rs
-      have hbytes : bytes64 rs = if littleEndian in0 = 0 then in1 else in2 := by
-        have hzero : (c0 = 0#64) ↔ (littleEndian in0 = 0) := by
-          rw [← hc0_nat]
-          exact ⟨fun h => by rw [h]; rfl, fun h => BitVec.eq_of_toNat_eq h⟩
-        rw [hif, ← hdecA, ← hdecB]
-        by_cases hz : c0 = 0#64
-        · simp [hz, hzero.mp hz, bytes64_decodeLimbs64 4 in1 hlen1]
-        · simp [hz, show littleEndian in0 ≠ 0 from fun h => hz (hzero.mpr h),
-            bytes64_decodeLimbs64 4 in2 hlen2]
-      rw [← hdecA, ← hdecB, hc0_nat] at hbv
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-        (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen1, hlen2⟩, fun _ => rfl⟩
-        (fun _ => ⟨hbytes, by rw [hdecRs]; exact hbv⟩) hmOut
-    · have hne2 : in2.length ≠ 32 := fun h => hokb ((bv64_ofNat_eq_iff hle2 (by decide)).mpr h)
-      exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hne2⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne1 : in1.length ≠ 32 := fun h => hoka ((bv64_ofNat_eq_iff hle1 (by decide)).mpr h)
-    exact hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne1⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+  dsimp only [Func.wp, p256SelectznzLimbsFn]
+  have hrej : ¬ (in1.length = 32 ∧ in2.length = 32) → Q (0#64, ()) m := fun hneg =>
+    hQ 0#64 (List.replicate 32 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
+      ⟨fun h => absurd h (by decide), fun h => absurd h hneg⟩
+      (fun h => absurd h (by decide)) (by fperm hm)
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | (apply hrej; rintro ⟨h1, h2⟩
+         have e1 : BitVec.ofNat 64 in1.length = 32#64 :=
+           (bv64_ofNat_eq_iff hle1 (by decide)).mpr h1
+         have e2 : BitVec.ofNat 64 in2.length = 32#64 :=
+           (bv64_ofNat_eq_iff hle2 (by decide)).mpr h2
+         simp_all)
+      | (have hlen1 : in1.length = 32 :=
+           (bv64_ofNat_eq_iff hle1 (by decide)).mp (by simp_all)
+         have hlen2 : in2.length = 32 :=
+           (bv64_ofNat_eq_iff hle2 (by decide)).mp (by simp_all)
+         have hAtA := eq_At_to_array64_n (p := pa) 4 (by decide) hlen1
+         have hAtB := eq_At_to_array64_n (p := pb) 4 (by decide) hlen2
+         let c0 : BitVec 64 := BitVec.ofInt 64 (Int.ofBytes in0)
+         have htk8 : in0.take 8 = in0 := List.take_of_length_le (Nat.le_of_eq hlen0)
+         have hdecC : decodeLimbs64 1 in0 = [c0] := by simp [decodeLimbs64, c0, htk8]
+         have hc0_nat : c0.toNat = littleEndian in0 := by
+           have hl := limbsVal_decodeLimbs64 (n := 1) hlen0
+           rw [hdecC] at hl; simpa [limbsVal] using hl
+         obtain ⟨a0, a1, a2, a3, hdecA⟩ := list4_bv_eq (decodeLimbs64_length 4 in1)
+         obtain ⟨b0, b1, b2, b3, hdecB⟩ := list4_bv_eq (decodeLimbs64_length 4 in2)
+         let out0 : List (BitVec 64) := List.replicate 4 0#64
+         have hAtOut : Eq ((List.replicate 32 0).At out) = array64 out out0 := by
+           rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
+         have hm' : (array64 out out0 ⋆ array64 pa [a0, a1, a2, a3] ⋆
+             array64 pb [b0, b1, b2, b3] ⋆ (Eq (in0.At pcond) ⋆ R)) m := by
+           rw [← hdecA, ← hdecB, ← hAtA, ← hAtB, ← hAtOut]; fperm hm
+         dsimp only [callVoid4K, wp, vals, Arg.val]
+         try simp only [htk8] at *
+         refine ⟨_, fun _ _ _ _ => False, hSel (out, c0, pa, pb, ()) m _ _
+           (Or.inl ⟨[a0, a1, a2, a3], [b0, b1, b2, b3], out0, Eq (in0.At pcond) ⋆ R,
+             rfl, rfl, List.length_replicate, hm', fun rs m' hrs ⟨hif, hbv⟩ hm'' => ?_⟩),
+           fun _ _ hp => hp, fun _ _ _ _ hx => nomatch hx⟩
+         have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
+           array64_eq_bytes64_At out rs (by omega)
+         have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pcond) ⋆ Eq (in1.At pa) ⋆
+             Eq (in2.At pb) ⋆ R) m' := by
+           rw [hAtRs, ← hdecA, ← hdecB, ← hAtA, ← hAtB] at hm''; fperm hm''
+         have hdecRs : decodeLimbs64 4 (bytes64 rs) = rs := by
+           simpa [hrs] using decodeLimbs64_bytes64 rs
+         have hbytes : bytes64 rs = if littleEndian in0 = 0 then in1 else in2 := by
+           have hzero : (c0 = 0#64) ↔ (littleEndian in0 = 0) := by
+             rw [← hc0_nat]
+             exact ⟨fun h => by rw [h]; rfl, fun h => BitVec.eq_of_toNat_eq h⟩
+           rw [hif, ← hdecA, ← hdecB]
+           by_cases hz : c0 = 0#64
+           · simp [hz, hzero.mp hz, bytes64_decodeLimbs64 4 in1 hlen1]
+           · simp [hz, show littleEndian in0 ≠ 0 from fun h => hz (hzero.mpr h),
+               bytes64_decodeLimbs64 4 in2 hlen2]
+         rw [← hdecA, ← hdecB, hc0_nat] at hbv
+         exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
+           (fun h => absurd h (by decide)) ⟨fun _ => ⟨hlen1, hlen2⟩, fun _ => rfl⟩
+           (fun _ => ⟨hbytes, by rw [hdecRs]; exact hbv⟩) hmOut)
 
 private theorem p256AddLimbs_wf : Fn.Wf p256AddLimbsFn := by t_wf_reify
 private theorem p256SubLimbs_wf : Fn.Wf p256SubLimbsFn := by t_wf_reify
@@ -313,7 +319,7 @@ theorem p256Selectznz_callSpec :
     simp only [evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some] at hmOut
     have hr := Exec.arenaReadsOuts_at (bs := b3) (by rw [hlen]; decide)
-      (sep_ac hmOut : (Eq (outBs.At p3) ⋆
+      (by fperm hmOut : (Eq (outBs.At p3) ⋆
         (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m')
     rwa [hlen] at hr
   refine ⟨#[outBs], by simpa [p256SelectznzAbi, NativeAbi.ofBufArgs, ofBufArgsList,

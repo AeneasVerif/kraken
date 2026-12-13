@@ -361,15 +361,10 @@ private theorem eval_fe44BinCore {Γ : Env} {B : Nat → Nat × Nat} {hi0 hi12 :
   dsimp only [Func.wp, mkFe44BinLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 3 := by simp [rs, hlen, hesLen]
-  have hmatch : ∀ (i : Nat) (hi : i < 3),
-      (rs[i]'(hrsLen ▸ hi)).toNat = (es[i]'(hesLen ▸ hi)).eval (mkBinEnv3 as bs) := by
-    intro i hi
-    have hsi := hslots i (hesLen.symm ▸ hi)
-    simpa [rs] using hsi.2.2
-  exact hQ rs m' hrsLen (hrel as bs rs has hbs hrsLen ha hb hmatch) hm'
+  exact hQ rs m' hrsLen (hrel as bs rs has hbs hrsLen ha hb fun i hi => by
+    simpa [rs] using (hslots i (hesLen.symm ▸ hi)).2.2) hm'
 
 private theorem eval_fe44UnaryCore {Γ : Env} {B : Nat → Nat × Nat} {hi0 hi12 : Nat}
     {es : List E} {Rel : List (BitVec 64) → List (BitVec 64) → Prop}
@@ -397,15 +392,10 @@ private theorem eval_fe44UnaryCore {Γ : Env} {B : Nat → Nat × Nat} {hi0 hi12
   dsimp only [Func.wp, mkFe44UnaryLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 3 := by simp [rs, hlen, hesLen]
-  have hmatch : ∀ (i : Nat) (hi : i < 3),
-      (rs[i]'(hrsLen ▸ hi)).toNat = (es[i]'(hesLen ▸ hi)).eval (mkUnaryEnv3 as) := by
-    intro i hi
-    have hsi := hslots i (hesLen.symm ▸ hi)
-    simpa [rs] using hsi.2.2
-  exact hQ rs m' hrsLen (hrel as rs has hrsLen ha hmatch) hm'
+  exact hQ rs m' hrsLen (hrel as rs has hrsLen ha fun i hi => by
+    simpa [rs] using (hslots i (hesLen.symm ▸ hi)).2.2) hm'
 
 /-! ## 4. Normative Correctness Theorems (`fe44_*_correct`) -/
 
@@ -439,17 +429,12 @@ theorem fe44_mulSched_correct (Γ : Env) (order swap : List Nat) (reload : Bool)
   refine lowerListSchedK_spec order swap reload hB hcs hin (CacheOk.nil _ _)
     fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, fe44MulExprs_len]) hm fun m' hm' => ?_
-  t_wp_unfold
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 3 := by simp [rs, hlen, fe44MulExprs_len]
-  have hmatch : ∀ (i : Nat) (hi : i < 3),
-      (rs[i]'(hrsLen ▸ hi)).toNat = fe44MulExprs[i].eval (mkBinEnv3 as bs) := by
-    intro i hi
-    have hsi := hslots i (fe44MulExprs_len.symm ▸ hi)
-    simp only [rs, List.getElem_map]
-    exact hsi.2.2
   have heq : fe44OfBVList rs = fe44_mul (fe44OfBVList as) (fe44OfBVList bs) :=
-    fe44OfBVList_eq_of_match hrsLen fe44MulExprs_len hmatch (eval_fe44MulExprs as bs)
+    fe44OfBVList_eq_of_match hrsLen fe44MulExprs_len
+      (fun i hi => by simpa [rs] using (hslots i (fe44MulExprs_len.symm ▸ hi)).2.2)
+      (eval_fe44MulExprs as bs)
   have hbd := fe44_mul_bounds_of_loose (fe44OfBVList as) (fe44OfBVList bs) ha hb
   refine hQ rs m' hrsLen ⟨heq, ?_, ?_, ?_⟩ hm'
   · unfold fe44Eval; rw [heq]; exact fe44_mul_eval_mod _ _
