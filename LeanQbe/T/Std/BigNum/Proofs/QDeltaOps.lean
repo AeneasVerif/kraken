@@ -11,9 +11,10 @@ public import LeanQbe.T.Std.BigNum.Proofs.BigRatMath
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
-import LeanQbe.T.Logic.Rep.FrameCalcTactics
-meta import LeanQbe.T.Logic.Rep.FrameCalcTactics
 import Kraken.Separation
+meta import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # WP Soundness Proofs for `QDelta` Infinitesimal Simplex Operations (`Proofs/QDeltaOps.lean`)
@@ -35,39 +36,21 @@ open LeanQbe.T.Std.BigNum
 open LeanQbe.T.Std.BigNum.Src.BigRat
 open scoped LeanQbe.T.FC
 
+private theorem brMono {st st' : PoolState} (h : st.Extends st') {p : BitVec 64} {q : BigRat} :
+    ∀ m, BigRat.At st p q m → BigRat.At st' p q m :=
+  fun _ => BigRat.At.mono h
+
+private theorem qdMono {st st' : PoolState} (h : st.Extends st') {p : BitVec 64} {q : QDelta} :
+    ∀ m, QDelta.At st p q m → QDelta.At st' p q m :=
+  fun _ => QDelta.At.mono h
+
 private theorem br_at_unpack_qd {st : PoolState} {p : BitVec 64} {q : BigRat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (BigRat.At st p q ⋆ R) m) :
-    ∃ hn hd,
-      BigInt.Denotes st hn q.num ∧
-      BigInt.Denotes st hd (q.den : Int) ∧
+    {R : Mem 64 → Prop} {m : Mem 64} (hm : (BigRat.At st p q ⋆ R) m) :
+    ∃ hn hd, BigInt.Denotes st hn q.num ∧ BigInt.Denotes st hd (q.den : Int) ∧
       (cell64 p hn ⋆ cell64 (p + 8#64) hd ⋆ R) m := by
   rcases sep_iff.mp hm with ⟨m1, m2, hunion, hdisj, ⟨hn, hd, hm1, hdn, hdd⟩, hm2⟩
-  exact ⟨hn, hd, hdn, hdd, sep_iff.mpr ⟨m1, m2, hunion, hdisj, hm1, hm2⟩⟩
-
-private theorem br_at_mono_sep_qd {st st' : PoolState} {p : BitVec 64} {q : BigRat}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hExt : st.Extends st') (hm : (BigRat.At st p q ⋆ R) m) :
-    (BigRat.At st' p q ⋆ R) m :=
-  sep_mono (P' := BigRat.At st' p q) (fun _ h => BigRat.At.mono hExt h) hm
-
-private theorem br_at_mono2_qd {st st' : PoolState} {p1 p2 : BitVec 64} {q1 q2 : BigRat}
-    {P : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st')
-    (hm : (BigRat.At st p1 q1 ⋆ (BigRat.At st p2 q2 ⋆ P)) m) :
-    (BigRat.At st' p1 q1 ⋆ (BigRat.At st' p2 q2 ⋆ P)) m :=
-  sep_mono (fun _ h => BigRat.At.mono hExt h) (sep_mono_r (fun _ => br_at_mono_sep_qd hExt) hm)
-
-private theorem br_at_mono3_qd {st st' : PoolState} {p1 p2 p3 : BitVec 64} {q1 q2 q3 : BigRat}
-    {P : Mem 64 → Prop} {m : Mem 64} (hExt : st.Extends st')
-    (hm : (BigRat.At st p1 q1 ⋆ (BigRat.At st p2 q2 ⋆ (BigRat.At st p3 q3 ⋆ P))) m) :
-    (BigRat.At st' p1 q1 ⋆ (BigRat.At st' p2 q2 ⋆ (BigRat.At st' p3 q3 ⋆ P))) m :=
-  sep_mono (fun _ h => BigRat.At.mono hExt h) (sep_mono_r (fun _ => br_at_mono2_qd hExt) hm)
-
-private theorem qd_at_mono_sep {st st' : PoolState} {p : BitVec 64} {qd : QDelta}
-    {R : Mem 64 → Prop} {m : Mem 64}
-    (hExt : st.Extends st') (hm : (QDelta.At st p qd ⋆ R) m) :
-    (QDelta.At st' p qd ⋆ R) m :=
-  sep_mono (P' := QDelta.At st' p qd) (fun _ h => QDelta.At.mono hExt h) hm
+  have h12 := sep_iff.mpr ⟨m1, m2, hunion, hdisj, hm1, hm2⟩
+  exact ⟨hn, hd, hdn, hdd, by fperm h12⟩
 
 private theorem qd_two_call_bounds {k c s sr si cap0 len0 : Nat}
     (hsLim : s ≤ brSizeLimit) (hsr : sr ≤ s) (hsi : si ≤ s)
@@ -81,8 +64,8 @@ private theorem qd_two_call_bounds {k c s sr si cap0 len0 : Nat}
   have hk2 : k * si ≤ k * s := Nat.mul_le_mul_left k hsi
   have h2k : (2 * k) * s = k * s + k * s := by rw [Nat.two_mul, Nat.add_mul]
   rw [h2k] at hfree ⊢
-  exact ⟨Nat.le_trans hsr hsLim, by omega, fun hlen1 =>
-    ⟨by omega, Nat.le_trans hsi hsLim, by omega, fun hlen2 => by omega⟩⟩
+  exact ⟨Nat.le_trans hsr hsLim, by omega, fun _ =>
+    ⟨by omega, Nat.le_trans hsi hsLim, by omega, fun _ => by omega⟩⟩
 
 private theorem qd_scr_bound {m b sr s scr : Nat} (hsr : sr ≤ s) (h : m * s + b ≤ scr) :
     m * sr + b ≤ scr :=
@@ -100,7 +83,7 @@ private noncomputable def qdAddSubBody (brFn : String) : Func [i64, i64, i64, i6
   fun _ _ p =>
     .call brFn (as := [i64, i64, i64, i64]) (bs := [i64])
       (Arg.var p.1, Arg.var p.2.1, Arg.var p.2.2.1, Arg.var p.2.2.2.1, ()) fun p1 =>
-    .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool (by simp), (Arg.var p1.1, Arg.imm 0, ())⟩ fun p2 =>
+    .let_ ⟨OpCode.cmp CmpOp.eq i64 Ty.bool rfl, (Arg.var p1.1, Arg.imm 0, ())⟩ fun p2 =>
     .jnz (Arg.var p2.1) (.ret (Arg.imm 0, ()))
       (.let_ ⟨OpCode.add i64, (Arg.var p.2.1, Arg.imm 16, ())⟩ fun p3 =>
        .let_ ⟨OpCode.add i64, (Arg.var p.2.2.1, Arg.imm 16, ())⟩ fun p4 =>
@@ -112,8 +95,7 @@ private noncomputable def qdAddSubBody (brFn : String) : Func [i64, i64, i64, i6
 private theorem qd_addsub_wp (Γ : Env) (brFn : String)
     (opRat : BigRat → BigRat → BigRat) (opQd : QDelta → QDelta → QDelta)
     (hop : ∀ qa qb : QDelta, opQd qa qb = ⟨opRat qa.rat qb.rat, opRat qa.inf qb.inf⟩)
-    (brSp : Spec [i64, i64, i64, i64] [i64])
-    (hBr : Γ.Has brFn brSp)
+    (brSp : Spec [i64, i64, i64, i64] [i64]) (hBr : Γ.Has brFn brSp)
     (hBrIntro : ∀ {pool out a b : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
       (st : PoolState) (qa qb : BigRat) (R : Mem 64 → Prop),
       let s := max qa.size qb.size
@@ -136,36 +118,33 @@ private theorem qd_addsub_wp (Γ : Env) (brFn : String)
     Func.wp Γ (qdAddSubBody brFn) (pool, out, a, b, ()) m Q X := by
   have ⟨hsr, hsi⟩ := qd_max_rat_inf qa qb
   have ⟨hb1, hb2, hbRest⟩ := qd_two_call_bounds (k := 20) (c := 18) hsLim hsr hsi hfree
-  unfold QDelta.Slot QDelta.At at hm
-  unfold Func.wp qdAddSubBody
+  dsimp only [Func.wp, qdAddSubBody]
   refine wp_call_spec hBr ?_; dsimp only [vals, Arg.val]
   refine hBrIntro st qa.rat qb.rat
     (BigRat.Slot (out + 16#64) ⋆ BigRat.At st (a + 16#64) qa.inf ⋆
      BigRat.At st (b + 16#64) qb.inf ⋆ R)
-    hwf hb1 hb2 (qd_scr_bound hsr hscr) (by sep_perm_rep hm) ?_
+    hwf hb1 hb2 (qd_scr_bound hsr hscr) (by fperm [QDelta.Slot, QDelta.At] hm) ?_
   intro st1 m1 hwf1 hExt1 hlen1 hm1
   have ⟨_, hi1, hi2, hFin⟩ := hbRest hlen1
-  wp_unfold; refine ⟨fun h0 => absurd h0 (by decide), fun _ => ?_⟩
-  have hmb1 := br_at_mono2_qd hExt1
-    (p1 := a + 16#64) (p2 := b + 16#64) (q1 := qa.inf) (q2 := qb.inf)
-    (P := BiPool.At pool st1 ⋆ BigRat.Slot (out + 16#64) ⋆
-      (BigRat.At st1 out (opRat qa.rat qb.rat) ⋆ BigRat.At st1 a qa.rat ⋆
-       BigRat.At st1 b qb.rat ⋆ R)) (by sep_perm_rep hm1)
-  refine wp_call_spec hBr ?_; dsimp only [vals, Arg.val]
-  refine hBrIntro st1 qa.inf qb.inf
-    (BigRat.At st1 out (opRat qa.rat qb.rat) ⋆ BigRat.At st1 a qa.rat ⋆
-     BigRat.At st1 b qb.rat ⋆ R)
-    hwf1 hi1 (by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2)
-    (by rw [hExt1.2.2.2.1]; exact qd_scr_bound hsi hscr) (by sep_perm_rep hmb1) ?_
-  intro st2 m2 hwf2 hExt12 hlen2 hm2
-  have hExt02 := PoolState.Extends.trans hExt1 hExt12
-  have hmb2 := br_at_mono3_qd hExt12 (p1 := out) (p2 := a) (p3 := b)
-    (q1 := opRat qa.rat qb.rat) (q2 := qa.rat) (q3 := qb.rat)
-    (P := BiPool.At pool st2 ⋆ BigRat.At st2 (out + 16#64) (opRat qa.inf qb.inf) ⋆
-      BigRat.At st2 (a + 16#64) qa.inf ⋆ BigRat.At st2 (b + 16#64) qb.inf ⋆ R)
-    (by sep_perm_rep hm2)
-  refine hQ st2 m2 hwf2 hExt02 (hFin hlen2) ?_
-  rw [hop]; unfold QDelta.At; dsimp only; sep_perm_rep hmb2
+  sym =>
+    fsteps_nogrp
+    tactic =>
+      refine wp_call_spec hBr ?_; dsimp only [vals, Arg.val]
+      rw [show (16 : BitVec 64) = 16#64 from rfl]
+      refine hBrIntro st1 qa.inf qb.inf
+        (BigRat.At st1 out (opRat qa.rat qb.rat) ⋆ BigRat.At st1 a qa.rat ⋆
+         BigRat.At st1 b qb.rat ⋆ R)
+        hwf1 hi1 (by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2)
+        (by rw [hExt1.2.2.2.1]; exact qd_scr_bound hsi hscr)
+        (by sep_frame hm1 using [brMono hExt1, brMono hExt1]) ?_
+      intro st2 m2 hwf2 hExt12 hlen2 hm2
+      have hExt02 := PoolState.Extends.trans hExt1 hExt12
+      sym =>
+        fsteps
+        tactic =>
+          refine hQ st2 m2 hwf2 hExt02 (hFin hlen2) ?_
+          rw [hop]; unfold QDelta.At; dsimp only
+          sep_frame hm2 using [brMono hExt12, brMono hExt12, brMono hExt12]
 
 public section
 
@@ -192,41 +171,36 @@ theorem qd_cmp_wp (Γ : Env) (hBrCmp : Γ.Has "br_cmp" brCmpSpec) :
   rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨st, qa, qb, R, hwf, hsLim, hfree, hscr, hm, hQ⟩
   have ⟨hsr, hsi⟩ := qd_max_rat_inf qa qb
   have ⟨hb1, hb2, hbRest⟩ := qd_two_call_bounds (k := 4) (c := 2) hsLim hsr hsi hfree
-  unfold QDelta.At at hm
   dsimp only [Func.wp, qd_cmp, qd_cmp_body]
-  refine wp_call_spec hBrCmp ?_
-  dsimp only [vals, Arg.val]
+  refine wp_call_spec hBrCmp ?_; dsimp only [vals, Arg.val]
   refine ⟨st, qa.rat, qb.rat,
     BigRat.At st (a + 16#64) qa.inf ⋆ BigRat.At st (b + 16#64) qb.inf ⋆ R,
-    hwf, hb1, hb2, qd_scr_bound (b := 0) hsr hscr, by sep_perm_rep hm, ?_⟩
-  dsimp only
+    hwf, hb1, hb2, qd_scr_bound (b := 0) hsr hscr, by fperm [QDelta.At] hm, ?_⟩
   intro st1 m1 hwf1 hExt1 hlen1 hm1
   have ⟨hlen1', hi1, hi2, hFin⟩ := hbRest hlen1
-  have hmb1 := br_at_mono2_qd hExt1 (p1 := a + 16#64) (p2 := b + 16#64)
-    (q1 := qa.inf) (q2 := qb.inf)
-    (P := BiPool.At pool st1 ⋆ BigRat.At st1 a qa.rat ⋆ BigRat.At st1 b qb.rat ⋆ R)
-    (by sep_perm_rep hm1)
-  wp_unfold
-  refine ⟨fun hne => ?_, fun heq => ?_⟩
-  · have hqEq : qa.cmp64 qb = qa.rat.cmp64 qb.rat := by
-      unfold QDelta.cmp64; exact ite_eq_left hne
-    rw [← hqEq]
-    exact hQ st1 m1 hwf1 hExt1 hlen1' (by unfold QDelta.At; sep_perm_rep hmb1)
-  · refine wp_call_spec hBrCmp ?_
-    dsimp only [vals, Arg.val]
-    refine ⟨st1, qa.inf, qb.inf, BigRat.At st1 a qa.rat ⋆ BigRat.At st1 b qb.rat ⋆ R,
-      hwf1, hi1, by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2,
-      by rw [hExt1.2.2.2.1]; exact qd_scr_bound (b := 0) hsi hscr, by sep_perm_rep hmb1, ?_⟩
-    dsimp only
-    intro st2 m2 hwf2 hExt12 hlen2 hm2
-    have hExt02 := PoolState.Extends.trans hExt1 hExt12
-    have hqEq : qa.cmp64 qb = qa.inf.cmp64 qb.inf := by
-      unfold QDelta.cmp64; exact ite_eq_right (fun h => h heq)
-    rw [← hqEq]
-    have hmb2 := br_at_mono2_qd hExt12 (p1 := a) (p2 := b) (q1 := qa.rat) (q2 := qb.rat)
-      (P := BiPool.At pool st2 ⋆ BigRat.At st2 (a + 16#64) qa.inf ⋆
-        BigRat.At st2 (b + 16#64) qb.inf ⋆ R) (by sep_perm_rep hm2)
-    exact hQ st2 m2 hwf2 hExt02 (hFin hlen2) (by unfold QDelta.At; sep_perm_rep hmb2)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        rw [← show qa.cmp64 qb = qa.rat.cmp64 qb.rat from ite_eq_left hc]
+        refine hQ st1 m1 hwf1 hExt1 hlen1' ?_
+        unfold QDelta.At
+        sep_frame hm1 using [brMono hExt1, brMono hExt1]
+    · tactic =>
+        refine wp_call_spec hBrCmp ?_; dsimp only [vals, Arg.val]
+        rw [show (16 : BitVec 64) = 16#64 from rfl]
+        refine ⟨st1, qa.inf, qb.inf, BigRat.At st1 a qa.rat ⋆ BigRat.At st1 b qb.rat ⋆ R,
+          hwf1, hi1, by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2,
+          by rw [hExt1.2.2.2.1]; exact qd_scr_bound (b := 0) hsi hscr,
+          by sep_frame hm1 using [brMono hExt1, brMono hExt1], ?_⟩
+        intro st2 m2 hwf2 hExt12 hlen2 hm2
+        have hExt02 := PoolState.Extends.trans hExt1 hExt12
+        sym =>
+          fsteps
+          tactic =>
+            rw [← show qa.cmp64 qb = qa.inf.cmp64 qb.inf from ite_eq_right fun h => h hc]
+            refine hQ st2 m2 hwf2 hExt02 (hFin hlen2) ?_
+            unfold QDelta.At
+            sep_frame hm2 using [brMono hExt12, brMono hExt12]
 
 /-! ## 4. `qd_mul_rat_wp` -/
 
@@ -240,34 +214,30 @@ theorem qd_mul_rat_wp (Γ : Env) (hBrMul : Γ.Has "br_mul" brMulSpec) :
     Nat.max_le.mpr ⟨Nat.le_trans (BigRat.size_le_qd_inf qa) (Nat.le_max_left _ _),
       Nat.le_max_right _ _⟩
   have ⟨hb1, hb2, hbRest⟩ := qd_two_call_bounds (k := 16) (c := 12) hsLim hsr hsi hfree
-  unfold QDelta.Slot QDelta.At at hm
   dsimp only [Func.wp, qd_mul_rat, qd_mul_rat_body]
-  refine wp_call_spec hBrMul ?_
-  dsimp only [vals, Arg.val]
+  refine wp_call_spec hBrMul ?_; dsimp only [vals, Arg.val]
   refine ⟨st, qa.rat, qk, BigRat.Slot (out + 16#64) ⋆ BigRat.At st (a + 16#64) qa.inf ⋆ R,
-    hwf, hb1, hb2, qd_scr_bound hsr hscr, by sep_perm_rep hm, ?_⟩
-  dsimp only
+    hwf, hb1, hb2, qd_scr_bound hsr hscr, by fperm [QDelta.Slot, QDelta.At] hm, ?_⟩
   intro st1 m1 hwf1 hExt1 hlen1 hm1
   have ⟨_, hi1, hi2, hFin⟩ := hbRest hlen1
-  wp_unfold
-  refine ⟨fun h0 => absurd h0 (by decide), fun _ => ?_⟩
-  have hma1 := br_at_mono_sep_qd hExt1 (p := a + 16#64) (q := qa.inf)
-    (R := BiPool.At pool st1 ⋆ BigRat.Slot (out + 16#64) ⋆ BigRat.At st1 k qk ⋆
-      BigRat.At st1 out (qa.rat.mul qk) ⋆ BigRat.At st1 a qa.rat ⋆ R) (by sep_perm_rep hm1)
-  refine wp_call_spec hBrMul ?_
-  dsimp only [vals, Arg.val]
-  refine ⟨st1, qa.inf, qk,
-    BigRat.At st1 out (qa.rat.mul qk) ⋆ BigRat.At st1 a qa.rat ⋆ R,
-    hwf1, hi1, by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2,
-    by rw [hExt1.2.2.2.1]; exact qd_scr_bound hsi hscr, by sep_perm_rep hma1, ?_⟩
-  dsimp only
-  intro st2 m2 hwf2 hExt12 hlen2 hm2
-  have hExt02 := PoolState.Extends.trans hExt1 hExt12
-  have hma2 := br_at_mono2_qd hExt12 (p1 := out) (p2 := a) (q1 := qa.rat.mul qk) (q2 := qa.rat)
-    (P := BiPool.At pool st2 ⋆ BigRat.At st2 (out + 16#64) (qa.inf.mul qk) ⋆
-      BigRat.At st2 (a + 16#64) qa.inf ⋆ BigRat.At st2 k qk ⋆ R) (by sep_perm_rep hm2)
-  refine hQ st2 m2 hwf2 hExt02 (hFin hlen2) ?_
-  unfold QDelta.At QDelta.mulRat; dsimp only; sep_perm_rep hma2
+  sym =>
+    fsteps_nogrp
+    tactic =>
+      refine wp_call_spec hBrMul ?_; dsimp only [vals, Arg.val]
+      rw [show (16 : BitVec 64) = 16#64 from rfl]
+      refine ⟨st1, qa.inf, qk,
+        BigRat.At st1 out (qa.rat.mul qk) ⋆ BigRat.At st1 a qa.rat ⋆ R,
+        hwf1, hi1, by unfold PoolState.freeLimbs; rw [hExt1.2.2.1]; exact hi2,
+        by rw [hExt1.2.2.2.1]; exact qd_scr_bound hsi hscr,
+        by sep_frame hm1 using [brMono hExt1], ?_⟩
+      intro st2 m2 hwf2 hExt12 hlen2 hm2
+      have hExt02 := PoolState.Extends.trans hExt1 hExt12
+      sym =>
+        fsteps
+        tactic =>
+          refine hQ st2 m2 hwf2 hExt02 (hFin hlen2) ?_
+          unfold QDelta.At QDelta.mulRat; dsimp only
+          sep_frame hm2 using [brMono hExt12, brMono hExt12]
 
 /-! ## 5. `qd_floor_wp` -/
 
@@ -277,74 +247,83 @@ theorem qd_floor_wp (Γ : Env)
     (hBrFloor : Γ.Has "br_floor" brFloorSpec) :
     ∀ xs m Q X, qdFloorSpec xs m Q X → Func.wp Γ qd_floor.body xs m Q X := by
   rintro ⟨pool, a, ⟨⟩⟩ m Q X ⟨st, qa, R, hwf, hsLim, hfree, hscr, hm, hQ⟩
+  have hsLim' : qa.size ≤ brSizeLimit := hsLim
+  have hfree' : 2 * qa.size + 2 ≤ st.limbs.length - st.len := hfree
+  have hscr' : 6 * qa.size + 1 ≤ st.scratch.length := hscr
   have hsPos : 1 ≤ qa.size := qa.size_pos
   have hsr : qa.rat.size ≤ qa.size := BigRat.size_le_qd_rat qa
-  have hmUnf : (BiPool.At pool st ⋆ BigRat.At st a qa.rat ⋆
-      (BigRat.At st (a + 16#64) qa.inf ⋆ R)) m := by sep_perm_rep hm
   obtain ⟨an, ad, hdan, hdad, hma⟩ := br_at_unpack_qd
-    (R := BiPool.At pool st ⋆ BigRat.At st (a + 16#64) qa.inf ⋆ R) (by sep_perm_rep hmUnf)
-  obtain ⟨in_, id_, hdin, _, hmai⟩ := br_at_unpack_qd (p := a + 16#64) (q := qa.inf)
-    (R := cell64 a an ⋆ cell64 (a + 8#64) ad ⋆ BiPool.At pool st ⋆ R) (by sep_perm_rep hma)
+    (R := BiPool.At pool st ⋆ BigRat.At st (a + 16#64) qa.inf ⋆ R) (by fperm [QDelta.At] hm)
+  obtain ⟨in_, _, hdin, _, hmai⟩ := br_at_unpack_qd (p := a + 16#64) (q := qa.inf)
+    (R := cell64 a an ⋆ cell64 (a + 8#64) ad ⋆ BiPool.At pool st ⋆ R) (by fperm hma)
+  have hmSave : Unit → (BiPool.At pool st ⋆ QDelta.At st a qa ⋆ R) m := fun _ => hm
+  clear hm hma
   dsimp only [Func.wp, qd_floor, qd_floor_body]
-  wp_unfold
-  have hLdAd : loadVal m i64 (a + 8#64) = some ad := loadVal_cell64 (by sep_perm_rep hmai)
-  have hLdAn : loadVal m i64 a = some an := loadVal_cell64 (by sep_perm_rep hmai)
-  have hLdIn : loadVal m i64 (a + 16#64) = some in_ := loadVal_cell64 (by sep_perm_rep hmai)
-  refine ⟨ad, hLdAd, fun had1 => ?_, fun hadNe1 => ?_⟩
-  · have hqa1 : qa.rat.den = 1 := by
-      have := (BigInt.Denotes.eq_three_iff hdad).mp had1; omega
-    refine ⟨in_, hLdIn, ?_⟩
-    refine wp_call_spec hIsNeg ?_
-    dsimp only [vals, Arg.val]
-    refine ⟨st, qa.inf.num, QDelta.At st a qa ⋆ R, hwf, hdin, by rwa [sep_assoc] at hm, ?_⟩
-    wp_unfold
-    by_cases hneg : qa.inf.num < 0
-    · simp only [hneg, ↓reduceIte]
-      refine ⟨fun _ => ?_, fun h1 => absurd h1 (by decide)⟩
-      refine ⟨an, hLdAn, ?_⟩
-      have hanL : biLimbs qa.rat.num ≤ qa.size := Nat.le_trans (biLimbs_num_le_size qa.rat) hsr
-      refine wp_call_spec hSub ?_
-      dsimp only [vals, Arg.val]
-      refine ⟨st, qa.rat.num, 1, QDelta.At st a qa ⋆ R, hwf, hdan, BigInt.Denotes.one st,
-        by unfold brSizeLimit at hsLim; unfold biOpLimbLimit; omega,
-        by rw [biLimbs_one]; unfold biOpLimbLimit; omega,
-        by unfold PoolState.freeLimbs at hfree ⊢; rw [biLimbs_one]; omega,
-        by rw [biLimbs_one]; omega, by rwa [sep_assoc] at hm, ?_⟩
-      dsimp only
-      intro res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1
-      have hfl : qa.floor = qa.rat.num - 1 := by
-        unfold QDelta.floor; simp only [hqa1, hneg, ↓reduceIte]
-      rw [← hfl] at hdres
-      have hma1' := qd_at_mono_sep hExt1 (p := a) (qd := qa)
-        (R := BiPool.At pool st1 ⋆ R) (by sep_perm_rep hm1)
-      exact hQ res st1 m1 hwf1 hExt1 (by rw [biLimbs_one] at hlen1; omega) hresNe hdres
-        (by sep_perm_rep hma1')
-    · simp only [hneg, ↓reduceIte]
-      refine ⟨fun h1 => absurd rfl h1, fun _ => ?_⟩
-      refine ⟨an, hLdAn, ?_⟩
-      have hfl : qa.floor = qa.rat.num := by
-        unfold QDelta.floor; simp only [hqa1, hneg, ↓reduceIte]
-      rw [← hfl] at hdan
-      exact hQ an st m hwf (PoolState.Extends.refl st) (by omega)
-        (BigInt.Denotes.ne_zero hdan) hdan hm
-  · have hqaNe1 : qa.rat.den ≠ 1 := fun h =>
-      hadNe1 ((BigInt.Denotes.eq_three_iff hdad).mpr (by omega))
-    refine wp_call_spec hBrFloor ?_
-    dsimp only [vals, Arg.val]
-    refine ⟨st, qa.rat, BigRat.At st (a + 16#64) qa.inf ⋆ R, hwf,
-      Nat.le_trans hsr hsLim,
-      Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hsr) 2) hfree,
-      qd_scr_bound hsr hscr, hmUnf, ?_⟩
-    dsimp only
-    intro res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1
-    have hfl : qa.floor = qa.rat.floor := by
-      unfold QDelta.floor; simp only [hqaNe1, ↓reduceIte]
-    rw [← hfl] at hdres
-    have hmi1 := br_at_mono_sep_qd hExt1 (p := a + 16#64) (q := qa.inf)
-      (R := BiPool.At pool st1 ⋆ BigRat.At st1 a qa.rat ⋆ R) (by sep_perm_rep hm1)
-    exact hQ res st1 m1 hwf1 hExt1
-      (Nat.le_trans hlen1 (by have := Nat.mul_le_mul_left 2 hsr; omega)) hresNe hdres
-      (by unfold QDelta.At; sep_perm_rep hmi1)
+  sym =>
+    fsteps_nogrp
+    · tactic =>
+        have hm := hmSave (); clear hmSave
+        have hqa1 : qa.rat.den = 1 :=
+          Int.ofNat.inj ((BigInt.Denotes.eq_three_iff hdad).mp hc)
+        refine wp_call_spec hIsNeg ?_; dsimp only [vals, Arg.val]
+        refine ⟨st, qa.inf.num, QDelta.At st a qa ⋆ R, hwf, hdin, by fperm hm, ?_⟩
+        have hmSave : Unit → (BiPool.At pool st ⋆ QDelta.At st a qa ⋆ R) m := fun _ => hm
+        clear hm
+        sym =>
+          fsteps_nogrp
+          · tactic =>
+              have hm := hmSave (); clear hmSave
+              have hneg : qa.inf.num < 0 := by
+                by_cases h : qa.inf.num < 0
+                · exact h
+                · simp only [h, ↓reduceIte] at hc; exact absurd rfl hc
+              have hanL : biLimbs qa.rat.num ≤ qa.size :=
+                Nat.le_trans (biLimbs_num_le_size qa.rat) hsr
+              refine wp_call_spec hSub ?_; dsimp only [vals, Arg.val]
+              refine ⟨st, qa.rat.num, 1, QDelta.At st a qa ⋆ R, hwf, hdan, BigInt.Denotes.one st,
+                by unfold brSizeLimit at hsLim'; unfold biOpLimbLimit; omega,
+                by rw [biLimbs_one]; unfold biOpLimbLimit; omega,
+                by unfold PoolState.freeLimbs; rw [biLimbs_one]; omega,
+                by rw [biLimbs_one]; omega, by fperm hm,
+                fun res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1 => ?_⟩
+              have hfl : qa.floor = qa.rat.num - 1 := by
+                unfold QDelta.floor; simp only [hqa1, hneg, ↓reduceIte]
+              rw [← hfl] at hdres
+              sym =>
+                fsteps
+                tactic =>
+                  exact hQ res st1 m1 hwf1 hExt1
+                    (by rw [biLimbs_one] at hlen1; omega) hresNe hdres
+                    (by sep_frame hm1 using [qdMono hExt1])
+          · tactic =>
+              have hm := hmSave (); clear hmSave
+              have hnn : ¬ qa.inf.num < 0 := fun h => by
+                simp only [h, ↓reduceIte] at hc; exact absurd hc (by decide)
+              have hfl : qa.floor = qa.rat.num := by
+                unfold QDelta.floor; simp only [hqa1, hnn, ↓reduceIte]
+              rw [← hfl] at hdan
+              exact hQ an st m hwf (PoolState.Extends.refl st) (by omega)
+                (BigInt.Denotes.ne_zero hdan) hdan hm
+    · tactic =>
+        have hm := hmSave (); clear hmSave
+        have hqaNe1 : qa.rat.den ≠ 1 := fun h =>
+          hc ((BigInt.Denotes.eq_three_iff hdad).mpr (congrArg Nat.cast h))
+        refine wp_call_spec hBrFloor ?_; dsimp only [vals, Arg.val]
+        refine ⟨st, qa.rat, BigRat.At st (a + 16#64) qa.inf ⋆ R, hwf,
+          Nat.le_trans hsr hsLim',
+          Nat.le_trans (Nat.add_le_add_right (Nat.mul_le_mul_left 2 hsr) 2) hfree,
+          qd_scr_bound hsr hscr', by fperm [QDelta.At] hm,
+          fun res st1 m1 hwf1 hExt1 hlen1 hresNe hdres hm1 => ?_⟩
+        have hfl : qa.floor = qa.rat.floor := by
+          unfold QDelta.floor; simp only [hqaNe1, ↓reduceIte]
+        rw [← hfl] at hdres
+        sym =>
+          fsteps
+          tactic =>
+            refine hQ res st1 m1 hwf1 hExt1
+              (Nat.le_trans hlen1 (by have := Nat.mul_le_mul_left 2 hsr; omega)) hresNe hdres ?_
+            unfold QDelta.At
+            sep_frame hm1 using [brMono hExt1]
 
 end
 

@@ -18,7 +18,9 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shl
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.bn_shr
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc
 meta import LeanQbe.T.Native.Std3Guard
 import Kraken.Separation
 
@@ -52,6 +54,7 @@ open LeanQbe.T.Std.BigNum.Src.BigInt
 open LeanQbe.T.Std.BigNum.Proofs
 open LeanQbe.T.Std.BigNum.LeanNat
 open LeanQbe.T.Std.BigNum.LeanNat.Src
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Segment Certificate & Closed `ModuleOk` for `leanNatMod` -/
 
@@ -371,23 +374,28 @@ theorem nv_leanNat_arith_and_sizedBytes :
     have hsrc : pool + BitVec.ofNat 64 120 = src := by decide
     have hdst : src + BitVec.ofNat 64 payload.length = dst := by decide
     rw [hsrc, hdst] at h1
-    exact sep_mono_r (fun _ h =>
-      sep_mono_r (fun _ (hb : bytes dst (List.replicate 3 0) _) => by
-        simpa [List.length_replicate] using bytes_to_region hb) h) h1
+    change (bytes pool (List.replicate 120 0) ⋆
+      (bytes src payload ⋆ bytes dst (List.replicate 3 0))) m0 at h1
+    have hReg3 : ∀ m', bytes dst (List.replicate 3 0) m' → region dst 3 m' :=
+      fun _ hb => by simpa [List.length_replicate] using bytes_to_region hb
+    sep_frame h1 using [hReg3]
   have hm0_arr : ∃ (p0 p1 p2 p3 p4 : BitVec 64) (ws : List (BitVec 64)),
       ws.length = 10 ∧
       (cell64 pool p0 ⋆ cell64 (pool + 8#64) p1 ⋆ cell64 (pool + 16#64) p2 ⋆
        cell64 (pool + 24#64) p3 ⋆ cell64 (pool + 32#64) p4 ⋆
        array64 buf ws ⋆ (bytes src payload ⋆ region dst 3)) m0 := by
-    have hreg : (region pool (8 * 15) ⋆ (bytes src payload ⋆ region dst 3)) m0 :=
-      sep_mono (P' := region pool (8 * 15))
-        (fun _ (h : bytes pool (List.replicate 120 0) _) => ⟨List.replicate 120 0, by simp, h.symm⟩)
-        hm0_sp
-    have hsep := sep_mono (fun _ h => region_to_array64 15 (by decide) h) hreg
-    rw [sep_ex_l] at hsep
-    obtain ⟨xs, hsep⟩ := hsep
-    rw [sep_pure_l] at hsep
-    obtain ⟨hxsL, harr⟩ := hsep
+    have hToReg : ∀ m', bytes pool (List.replicate 120 0) m' → region pool (8 * 15) m' :=
+      fun _ h => ⟨List.replicate 120 0, by simp, h.symm⟩
+    have hreg : (region pool (8 * 15) ⋆ (bytes src payload ⋆ region dst 3)) m0 := by
+      sep_frame hm0_sp using [hToReg]
+    let arrPred : Mem 64 → Prop := fun m' => ∃ xs, xs.length = 15 ∧ array64 pool xs m'
+    have hToArr : ∀ m', region pool (8 * 15) m' → arrPred m' :=
+      fun _ h => region_to_array64 15 (by decide) h
+    have hsep : (arrPred ⋆ (bytes src payload ⋆ region dst 3)) m0 := by
+      sep_frame hreg using [hToArr]
+    dsimp only [arrPred] at hsep
+    rw [sep_ex_l] at hsep; obtain ⟨xs, hsep⟩ := hsep
+    rw [sep_pure_l] at hsep; obtain ⟨hxsL, harr⟩ := hsep
     have h5 : (xs.take 5).length = 5 := List.length_take_of_le (by omega)
     have h10 : (xs.drop 5).length = 10 := by simp [hxsL]
     rw [← List.take_append_drop 5 xs, array64_append, h5] at harr
@@ -401,7 +409,7 @@ theorem nv_leanNat_arith_and_sizedBytes :
     have ha3 : pool + 16#64 + 8 = pool + 24#64 := by decide
     have ha4 : pool + 24#64 + 8 = pool + 32#64 := by decide
     rw [hbuf, ha1, ha2, ha3, ha4] at harr
-    exact ⟨p0, p1, p2, p3, p4, xs.drop 5, h10, by simpa [sep_assoc] using harr⟩
+    exact ⟨p0, p1, p2, p3, p4, xs.drop 5, h10, by fperm harr⟩
   obtain ⟨p0, p1, p2, p3, p4, ws, hwsL, hm0'⟩ := hm0_arr
   refine bi_pool_init_wp leanNatEnv (pool, buf, 10#64, 4#64, ()) m0 _ _
     ⟨p0, p1, p2, p3, p4, ws, bytes src payload ⋆ region dst 3,
@@ -435,7 +443,7 @@ theorem nv_leanNat_arith_and_sizedBytes :
     rw [hExt12.2.2.2.1, hscr1]; decide
   refine ⟨st2, hwf2, hden2, ?_⟩
   have hm2' : (BiPool.At pool st2 ⋆ bytes src payload ⋆ region dst 3 ⋆ emp) m2 := by
-    simpa [sep_assoc, sep_emp] using hm2
+    rw [← sep_emp (region dst 3)] at hm2; fperm hm2
   refine ln_sized_bytes_roundtrip_wp leanNatEnv
     (has_bi_pack_limbs leanNatEnv_sat_bi) (has_ln_sized_bytes_len leanNatEnv_sat)
     (dstCap := 3#64) (R := emp) hwf2 (by decide) (by decide) hfree2 hscr2 hm2' ?_
@@ -443,7 +451,7 @@ theorem nv_leanNat_arith_and_sizedBytes :
   refine ⟨rfl, st4, hwf4, ?_⟩
   simp only [show (3#64 : BitVec 64).toNat - payload.length = 0 from rfl,
     region_zero, sep_emp] at hm4
-  simpa [sep_assoc] using hm4
+  fperm hm4
 
 end
 
