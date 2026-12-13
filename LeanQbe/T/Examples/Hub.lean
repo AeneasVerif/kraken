@@ -1603,6 +1603,8 @@ public import LeanQbe.T.Examples.Native.CecProc
 public import LeanQbe.T.Examples.Native.Collatz
 public import LeanQbe.T.Examples.Native.Curve25519Limbs
 public import LeanQbe.T.Examples.Native.LratBytes
+public import LeanQbe.T.Examples.Native.NativeLratBytesCommon
+public import LeanQbe.T.Examples.Native.NativeRealizationCommon
 public import LeanQbe.T.Examples.NvBridgeKit
 public import LeanQbe.T.Examples.Programs
 public import LeanQbe.T.Examples.Quartz.Backend.AriscaBridge
