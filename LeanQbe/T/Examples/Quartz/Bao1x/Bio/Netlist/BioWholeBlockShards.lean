@@ -91,43 +91,43 @@ public section
 /-! ## 1. `59` Modular `ModWordFn` Definitions (`0..58`) & `bioBdmaModWordPkg` -/
 
 -- Group A (`0..15`): PicoRV32 (`1,202` FF, reused `4×` via `.call 15`)
-private def fn0_wbComb : ModWordFn := flattenModQFnsOpt [] Fsm.wbCombFn
-private def fn1_memComb : ModWordFn := flattenModQFnsOpt [] MemIf.memCombFn
-private def fn2_instrTrap : ModWordFn := flattenModQFnsOpt [] Decode.instrTrapFn
-private def fn3_picoAlu : ModWordFn := flattenModQFnsOpt [] Alu.picoAluFn
-private def fn4_picoRegsBio : ModWordFn := flattenModQFnsOpt [] picoRegsBioStepFn
-private def fn5_picoFastMul : ModWordFn := flattenModQFnsOpt [] picoFastMulStepFn
-private def fn6_fsmFetch : ModWordFn := flattenModQFnsOpt [] Fsm.fsmFetchFn
-private def fn7_fsmLdRs1 : ModWordFn := flattenModQFnsOpt [] Fsm.fsmLdRs1Fn
-private def fn8_fsmExecMem : ModWordFn := flattenModQFnsOpt [] Fsm.fsmExecMemFn
+@[expose] def fn0_wbComb : ModWordFn := flattenModQFnsOpt [] Fsm.wbCombFn
+@[expose] def fn1_memComb : ModWordFn := flattenModQFnsOpt [] MemIf.memCombFn
+@[expose] def fn2_instrTrap : ModWordFn := flattenModQFnsOpt [] Decode.instrTrapFn
+@[expose] def fn3_picoAlu : ModWordFn := flattenModQFnsOpt [] Alu.picoAluFn
+@[expose] def fn4_picoRegsBio : ModWordFn := flattenModQFnsOpt [] picoRegsBioStepFn
+@[expose] def fn5_picoFastMul : ModWordFn := flattenModQFnsOpt [] picoFastMulStepFn
+@[expose] def fn6_fsmFetch : ModWordFn := flattenModQFnsOpt [] Fsm.fsmFetchFn
+@[expose] def fn7_fsmLdRs1 : ModWordFn := flattenModQFnsOpt [] Fsm.fsmLdRs1Fn
+@[expose] def fn8_fsmExecMem : ModWordFn := flattenModQFnsOpt [] Fsm.fsmExecMemFn
 
-private def stepCpuFsmCallees : List (Option Nat) :=
+@[expose] def stepCpuFsmCallees : List (Option Nat) :=
   bindCallee Fsm.fsmFetchFn 6 ++
   bindCallee Fsm.fsmLdRs1Fn 7 ++
   bindCallee Fsm.fsmExecMemFn 8
 
-private def fn9_stepCpuFsm : ModWordFn :=
+@[expose] def fn9_stepCpuFsm : ModWordFn :=
   flattenModQFnsOpt stepCpuFsmCallees Fsm.stepCpuFsmFn
 
-private def fn10_decodeStage1 : ModWordFn := flattenModQFnsOpt [] Decode.decodeStage1Fn
-private def fn11_decodeStage2 : ModWordFn := flattenModQFnsOpt [] Decode.decodeStage2Fn
+@[expose] def fn10_decodeStage1 : ModWordFn := flattenModQFnsOpt [] Decode.decodeStage1Fn
+@[expose] def fn11_decodeStage2 : ModWordFn := flattenModQFnsOpt [] Decode.decodeStage2Fn
 
-private def stepDecodeCallees : List (Option Nat) :=
+@[expose] def stepDecodeCallees : List (Option Nat) :=
   bindCallee Decode.decodeStage1Fn 10 ++
   bindCallee Decode.decodeStage2Fn 11
 
-private def fn12_stepDecode : ModWordFn :=
+@[expose] def fn12_stepDecode : ModWordFn :=
   flattenModQFnsOpt stepDecodeCallees Decode.stepDecodeFn
 
-private def fn13_expandRvcMem : ModWordFn := flattenModQFnsOpt [] Decode.expandRvcMemFn
+@[expose] def fn13_expandRvcMem : ModWordFn := flattenModQFnsOpt [] Decode.expandRvcMemFn
 
-private def stepMemIfCallees : List (Option Nat) :=
+@[expose] def stepMemIfCallees : List (Option Nat) :=
   bindCallee Decode.expandRvcMemFn 13
 
-private def fn14_stepMemIf : ModWordFn :=
+@[expose] def fn14_stepMemIf : ModWordFn :=
   flattenModQFnsOpt stepMemIfCallees MemIf.stepMemIfFn
 
-private def picoRv32Callees : List (Option Nat) :=
+@[expose] def picoRv32Callees : List (Option Nat) :=
   bindCallee Fsm.wbCombFn 0 ++
   bindCallee MemIf.memCombFn 1 ++
   bindCallee Decode.instrTrapFn 2 ++
@@ -138,7 +138,7 @@ private def picoRv32Callees : List (Option Nat) :=
   bindCallee Decode.stepDecodeFn 12 ++
   bindCallee MemIf.stepMemIfFn 14
 
-private def fn15_picoRv32 : ModWordFn := flattenModQSeq picoRv32Callees qPicoRv32
+@[expose] def fn15_picoRv32 : ModWordFn := flattenModQSeq picoRv32Callees qPicoRv32
 
 private def grpAFns : Array ModWordFn :=
   #[ fn0_wbComb, fn1_memComb, fn2_instrTrap, fn3_picoAlu, fn4_picoRegsBio, fn5_picoFastMul
@@ -147,33 +147,33 @@ private def grpAFns : Array ModWordFn :=
    , fn13_expandRvcMem, fn14_stepMemIf, fn15_picoRv32 ]
 
 -- Group B (`16..29`): `BioSfrBank` (`2,278` FF) & `SharedAclkGlue` (`981` FF)
-private def fn16_mainCoreFifo : ModWordFn := flattenModQFnsOpt [] mainGrpCoreFifoFn
-private def fn17_mainQdivIoIrq : ModWordFn := flattenModQFnsOpt [] mainGrpQdivIoIrqFn
-private def fn18_mainDmaFilter : ModWordFn := flattenModQFnsOpt [] mainGrpDmaFilterFn
+@[expose] def fn16_mainCoreFifo : ModWordFn := flattenModQFnsOpt [] mainGrpCoreFifoFn
+@[expose] def fn17_mainQdivIoIrq : ModWordFn := flattenModQFnsOpt [] mainGrpQdivIoIrqFn
+@[expose] def fn18_mainDmaFilter : ModWordFn := flattenModQFnsOpt [] mainGrpDmaFilterFn
 
-private def mainSfrCallees : List (Option Nat) :=
+@[expose] def mainSfrCallees : List (Option Nat) :=
   bindCallee mainGrpCoreFifoFn 16 ++
   bindCallee mainGrpQdivIoIrqFn 17 ++
   bindCallee mainGrpDmaFilterFn 18
 
-private def fn19_mainSfrBank : ModWordFn := flattenModQFnsOpt mainSfrCallees mainSfrBankStepFn
-private def fn20_aliasSfrBank : ModWordFn := flattenModQFnsOpt [] aliasSfrBankStepFn
+@[expose] def fn19_mainSfrBank : ModWordFn := flattenModQFnsOpt mainSfrCallees mainSfrBankStepFn
+@[expose] def fn20_aliasSfrBank : ModWordFn := flattenModQFnsOpt [] aliasSfrBankStepFn
 
-private def bioSfrCallees : List (Option Nat) :=
+@[expose] def bioSfrCallees : List (Option Nat) :=
   bindCallee mainSfrBankStepFn 19 ++
   bindCallee aliasSfrBankStepFn 20
 
-private def fn21_bioSfrBank : ModWordFn := flattenModQSeq bioSfrCallees qBioSfrBank
+@[expose] def fn21_bioSfrBank : ModWordFn := flattenModQSeq bioSfrCallees qBioSfrBank
 
-private def fn22_hostAclkSync : ModWordFn := flattenModQSeq [] qHostAclkSync
-private def fn23_dmaReqEvent : ModWordFn := flattenModQSeq [] qDmaReqEventGlue
-private def fn24_hostMemRdata : ModWordFn := flattenModQSeq [] qHostMemRdataMux
-private def fn25_fifoHub : ModWordFn := flattenModQFnsOpt [] qFifoHub.body
-private def fn26_eventGlue : ModWordFn := flattenModQSeq [] qEventGlue
-private def fn27_gpioGlue : ModWordFn := flattenModQSeq [] qGpioGlue
-private def fn28_dmaArbGlue : ModWordFn := flattenModQSeq [] qDmaArbGlue
+@[expose] def fn22_hostAclkSync : ModWordFn := flattenModQSeq [] qHostAclkSync
+@[expose] def fn23_dmaReqEvent : ModWordFn := flattenModQSeq [] qDmaReqEventGlue
+@[expose] def fn24_hostMemRdata : ModWordFn := flattenModQSeq [] qHostMemRdataMux
+@[expose] def fn25_fifoHub : ModWordFn := flattenModQFnsOpt [] qFifoHub.body
+@[expose] def fn26_eventGlue : ModWordFn := flattenModQSeq [] qEventGlue
+@[expose] def fn27_gpioGlue : ModWordFn := flattenModQSeq [] qGpioGlue
+@[expose] def fn28_dmaArbGlue : ModWordFn := flattenModQSeq [] qDmaArbGlue
 
-private def sharedAclkCallees : List (Option Nat) :=
+@[expose] def sharedAclkCallees : List (Option Nat) :=
   bindCallee qHostAclkSync.step 22 ++
   bindCallee qDmaReqEventGlue.step 23 ++
   bindCallee qHostMemRdataMux.step 24 ++
@@ -182,7 +182,7 @@ private def sharedAclkCallees : List (Option Nat) :=
   bindCallee qGpioGlue.step 27 ++
   bindCallee qDmaArbGlue.step 28
 
-private def fn29_sharedAclkGlue : ModWordFn := flattenModQSeq sharedAclkCallees qSharedAclkGlue
+@[expose] def fn29_sharedAclkGlue : ModWordFn := flattenModQSeq sharedAclkCallees qSharedAclkGlue
 
 private def grpBFns : Array ModWordFn :=
   #[ fn16_mainCoreFifo, fn17_mainQdivIoIrq, fn18_mainDmaFilter
@@ -191,45 +191,45 @@ private def grpBFns : Array ModWordFn :=
    , fn26_eventGlue, fn27_gpioGlue, fn28_dmaArbGlue, fn29_sharedAclkGlue ]
 
 -- Group C (`30..44`): Leaves, async-reset overlays & `4×` array steppers
-private def fn30_dmareqStat : ModWordFn := flattenModQFnsOpt [] bioDmareqStatFn
-private def fn31_cdcL2pBank : ModWordFn := flattenModQSeq [] qCdcL2pBank
-private def fn32_cdcBlinded : ModWordFn := flattenModQSeq [] qCdcBlinded
-private def fn33_pclkGlue : ModWordFn := flattenModQSeq [] qPclkGlue
-private def fn34_pclkAsync : ModWordFn := flattenModQFnsOpt [] pclkGlueAsyncRstFn
-private def fn35_pioDivider : ModWordFn := flattenModQSeq [] qPioDivider
+@[expose] def fn30_dmareqStat : ModWordFn := flattenModQFnsOpt [] bioDmareqStatFn
+@[expose] def fn31_cdcL2pBank : ModWordFn := flattenModQSeq [] qCdcL2pBank
+@[expose] def fn32_cdcBlinded : ModWordFn := flattenModQSeq [] qCdcBlinded
+@[expose] def fn33_pclkGlue : ModWordFn := flattenModQSeq [] qPclkGlue
+@[expose] def fn34_pclkAsync : ModWordFn := flattenModQFnsOpt [] pclkGlueAsyncRstFn
+@[expose] def fn35_pioDivider : ModWordFn := flattenModQSeq [] qPioDivider
 
-private def stepDividers4Callees : List (Option Nat) :=
+@[expose] def stepDividers4Callees : List (Option Nat) :=
   bindCallee qPioDivider.step 35
 
-private def fn36_stepDividers4 : ModWordFn :=
+@[expose] def fn36_stepDividers4 : ModWordFn :=
   flattenModQFnsOpt stepDividers4Callees stepDividers4Fn
 
-private def fn37_coreAsyncRst : ModWordFn := flattenModQFnsOpt [] coreAsyncRstFn
-private def fn38_perCoreGlue : ModWordFn := flattenModQSeq [] qPerCoreGlue
-private def fn39_imemRam : ModWordFn := flattenModQSeq [] qImemRam
+@[expose] def fn37_coreAsyncRst : ModWordFn := flattenModQFnsOpt [] coreAsyncRstFn
+@[expose] def fn38_perCoreGlue : ModWordFn := flattenModQSeq [] qPerCoreGlue
+@[expose] def fn39_imemRam : ModWordFn := flattenModQSeq [] qImemRam
 
-private def stepCoreSliceCallees : List (Option Nat) :=
+@[expose] def stepCoreSliceCallees : List (Option Nat) :=
   bindCallee qPicoRv32.step 15 ++
   bindCallee coreAsyncRstFn 37 ++
   bindCallee qPerCoreGlue.step 38 ++
   bindCallee qImemRam.step 39
 
-private def fn40_stepCoreSlice : ModWordFn :=
+@[expose] def fn40_stepCoreSlice : ModWordFn :=
   flattenModQFnsOpt stepCoreSliceCallees stepCoreSliceFn
 
-private def stepCoresAndGlue4Callees : List (Option Nat) :=
+@[expose] def stepCoresAndGlue4Callees : List (Option Nat) :=
   bindCallee stepCoreSliceFn 40
 
-private def fn41_stepCoresAndGlue4 : ModWordFn :=
+@[expose] def fn41_stepCoresAndGlue4 : ModWordFn :=
   flattenModQFnsOpt stepCoresAndGlue4Callees stepCoresAndGlue4Fn
 
-private def fn42_sharedAsync : ModWordFn := flattenModQFnsOpt [] sharedAclkAsyncRstFn
-private def fn43_regFifo : ModWordFn := flattenModQSeq [] qRegFifo
+@[expose] def fn42_sharedAsync : ModWordFn := flattenModQFnsOpt [] sharedAclkAsyncRstFn
+@[expose] def fn43_regFifo : ModWordFn := flattenModQSeq [] qRegFifo
 
-private def stepFifos4Callees : List (Option Nat) :=
+@[expose] def stepFifos4Callees : List (Option Nat) :=
   bindCallee qRegFifo.step 43
 
-private def fn44_stepFifos4 : ModWordFn :=
+@[expose] def fn44_stepFifos4 : ModWordFn :=
   flattenModQFnsOpt stepFifos4Callees stepFifos4Fn
 
 private def grpCFns : Array ModWordFn :=
@@ -239,37 +239,37 @@ private def grpCFns : Array ModWordFn :=
    , fn44_stepFifos4 ]
 
 -- Group D (`45..58`): AXI-Lite fabric, host tail, `qBioBdma` & `qBioBdmaSiliconWrap`
-private def fn45_crossbarMoore : ModWordFn := flattenModQFnsOpt [] crossbarMooreOutFn
-private def fn46_picoAxilAdapter : ModWordFn := flattenModQSeq [] qPicoAxilAdapter
-private def fn47_crossbarWr : ModWordFn := flattenModQSeq [] qCrossbarWr
-private def fn48_crossbarRd : ModWordFn := flattenModQSeq [] qCrossbarRd
+@[expose] def fn45_crossbarMoore : ModWordFn := flattenModQFnsOpt [] crossbarMooreOutFn
+@[expose] def fn46_picoAxilAdapter : ModWordFn := flattenModQSeq [] qPicoAxilAdapter
+@[expose] def fn47_crossbarWr : ModWordFn := flattenModQSeq [] qCrossbarWr
+@[expose] def fn48_crossbarRd : ModWordFn := flattenModQSeq [] qCrossbarRd
 
-private def crossbarCallees : List (Option Nat) :=
+@[expose] def crossbarCallees : List (Option Nat) :=
   bindCallee qCrossbarWr.step 47 ++
   bindCallee qCrossbarRd.step 48
 
-private def fn49_crossbar : ModWordFn := flattenModQSeq crossbarCallees qCrossbar
-private def fn50_crossbarAsync : ModWordFn := flattenModQFnsOpt [] crossbarAsyncRstFn
-private def fn51_axilCdcWr : ModWordFn := flattenModQSeq [] qAxilCdcWr
-private def fn52_axilCdcRd : ModWordFn := flattenModQSeq [] qAxilCdcRd
+@[expose] def fn49_crossbar : ModWordFn := flattenModQSeq crossbarCallees qCrossbar
+@[expose] def fn50_crossbarAsync : ModWordFn := flattenModQFnsOpt [] crossbarAsyncRstFn
+@[expose] def fn51_axilCdcWr : ModWordFn := flattenModQSeq [] qAxilCdcWr
+@[expose] def fn52_axilCdcRd : ModWordFn := flattenModQSeq [] qAxilCdcRd
 
-private def axilCdcCallees : List (Option Nat) :=
+@[expose] def axilCdcCallees : List (Option Nat) :=
   bindCallee qAxilCdcWr.step 51 ++
   bindCallee qAxilCdcRd.step 52
 
-private def fn53_axilCdc : ModWordFn := flattenModQSeq axilCdcCallees qAxilCdc
-private def fn54_axilFilter : ModWordFn := flattenModQFnsOpt [] qAxilFilter.body
-private def fn55_hclkGlue : ModWordFn := flattenModQFnsOpt [] qHclkGlue.body
+@[expose] def fn53_axilCdc : ModWordFn := flattenModQSeq axilCdcCallees qAxilCdc
+@[expose] def fn54_axilFilter : ModWordFn := flattenModQFnsOpt [] qAxilFilter.body
+@[expose] def fn55_hclkGlue : ModWordFn := flattenModQFnsOpt [] qHclkGlue.body
 
-private def stepHostAxilTailCallees : List (Option Nat) :=
+@[expose] def stepHostAxilTailCallees : List (Option Nat) :=
   bindCallee qAxilCdc.step 53 ++
   bindCallee qAxilFilter.body 54 ++
   bindCallee qHclkGlue.body 55
 
-private def fn56_stepHostAxilTail : ModWordFn :=
+@[expose] def fn56_stepHostAxilTail : ModWordFn :=
   flattenModQFnsOpt stepHostAxilTailCallees stepHostAxilTailFn
 
-def bioBdmaCallees : List (Option Nat) :=
+@[expose] def bioBdmaCallees : List (Option Nat) :=
   bindCallee bioDmareqStatFn 30 ++
   bindCallee qBioSfrBank.step 21 ++
   bindCallee qCdcL2pBank.step 31 ++
@@ -287,12 +287,12 @@ def bioBdmaCallees : List (Option Nat) :=
   bindCallee crossbarAsyncRstFn 50 ++
   bindCallee stepHostAxilTailFn 56
 
-private def fn57_bioBdma : ModWordFn := flattenModQSeq bioBdmaCallees qBioBdma
+@[expose] def fn57_bioBdma : ModWordFn := flattenModQSeq bioBdmaCallees qBioBdma
 
-def bioBdmaSiliconWrapCallees : List (Option Nat) :=
+@[expose] def bioBdmaSiliconWrapCallees : List (Option Nat) :=
   bindCallee qBioBdma.step 57
 
-private def fn58_bioBdmaSiliconWrap : ModWordFn :=
+@[expose] def fn58_bioBdmaSiliconWrap : ModWordFn :=
   flattenModQSeq bioBdmaSiliconWrapCallees qBioBdmaSiliconWrap
 
 private def grpDFns : Array ModWordFn :=
@@ -303,7 +303,7 @@ private def grpDFns : Array ModWordFn :=
 
 /-- **Complete `59`-module `W2AG` v1 `ModWordPkg` for `11,849`-FF `qBioBdmaSiliconWrap`**
 (zero child inlining; index `57` is `qBioBdma`, index `58` is `qBioBdmaSiliconWrap`). -/
-def bioBdmaModWordPkg : ModWordPkg where
+@[expose] def bioBdmaModWordPkg : ModWordPkg where
   fns :=
     #[ fn0_wbComb, fn1_memComb, fn2_instrTrap, fn3_picoAlu, fn4_picoRegsBio, fn5_picoFastMul
      , fn6_fsmFetch, fn7_fsmLdRs1, fn8_fsmExecMem, fn9_stepCpuFsm
@@ -327,7 +327,7 @@ def bioBdmaInnerModWordPkg : ModWordPkg where
   fns := bioBdmaModWordPkg.fns.extract 0 58
 
 /-- Canonical `W2AG` v1 `SizedBytes` encoding of `bioBdmaModWordPkg`. -/
-def bioBdmaQuartzPkgSb : SizedBytes :=
+@[expose] def bioBdmaQuartzPkgSb : SizedBytes :=
   encodeModWordPkgSized bioBdmaModWordPkg
 
 /-! ## 2. Per-Module `u32` Range Proofs, `bioBdmaQuartzPkgSb_valid` & `parseModWordPkg` -/

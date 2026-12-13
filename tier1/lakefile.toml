@@ -419,3 +419,13 @@ roots = ["TinySilicon.Tv0BioV3Gf180Cert"]
 [[lean_lib]]
 name = "TinySiliconTv0BioHarvardIhp"
 roots = ["TinySilicon.Tv0BioHarvardIhpCert"]
+
+# Baochip-1x BIO Wave-3 whole-block live native x86-64 JIT CEC driver (opt-in).
+[[lean_exe]]
+name = "bio_live_whole_block_cec"
+root = "Bao1xBioNetlist.BioLiveWholeBlockCec"
+
+# Baochip-1x BIO Wave-3 whole-block live-silicon zero-gap ground theorem builder (opt-in).
+[[lean_lib]]
+name = "Bao1xBioLiveWholeBlock"
+roots = ["Bao1xBioNetlist.BioLiveWholeBlock"]
