@@ -120,18 +120,45 @@ c0_header! "lk_decl.h" "
 #define LK_QUOT_LIFT               2u
 #define LK_QUOT_IND                3u
 
+/* Lean ABI version toggle: 0 = Lean 4.37.0 (default on main, [J1-d]-safe),
+ * 1 = Lean 4.38.0 (SCALE-1: 7 InductiveVal scalars + 5 InductiveType scalars). */
+#ifndef LK_LEAN_ABI_4_38
+#define LK_LEAN_ABI_4_38           0
+#endif
+
 /* Exact LP64 scalar offsets from m_objs (actual byte offset = o + 8 + off) */
 #define LK_AXVAL_IS_UNSAFE_OFF     8u
 #define LK_DEFVAL_SAFETY_OFF       32u
 #define LK_OPQVAL_IS_UNSAFE_OFF    24u
 #define LK_QUOTVAL_KIND_OFF        8u
-#define LK_INDVAL_IS_REC_OFF       48u
-#define LK_INDVAL_IS_UNSAFE_OFF    49u
-#define LK_INDVAL_IS_REFL_OFF      50u
 #define LK_CTORVAL_IS_UNSAFE_OFF   40u
 #define LK_RECVAL_K_OFF            56u
 #define LK_RECVAL_IS_UNSAFE_OFF    57u
 #define LK_INDDECL_IS_UNSAFE_OFF   24u
+
+#if LK_LEAN_ABI_4_38
+#define LK_INDVAL_SCALAR_SZ          7u
+#define LK_INDVAL_IS_REC_OFF         48u
+#define LK_INDVAL_IS_UNSAFE_OFF      49u
+#define LK_INDVAL_IS_IMPRED_OFF      50u
+#define LK_INDVAL_IS_K_OFF           51u
+#define LK_INDVAL_HAS_PROJS_OFF      52u
+#define LK_INDVAL_HAS_ETA_OFF        53u
+#define LK_INDVAL_HAS_LARGE_ELIM_OFF 54u
+#define LK_INDVAL_IS_REFL_OFF        50u
+#define LK_INDTYPE_SCALAR_SZ         5u
+#define LK_INDTYPE_SCALAR0_OFF       24u
+#define LK_INDTYPE_SCALAR1_OFF       25u
+#define LK_INDTYPE_SCALAR2_OFF       26u
+#define LK_INDTYPE_SCALAR3_OFF       27u
+#define LK_INDTYPE_SCALAR4_OFF       28u
+#else
+#define LK_INDVAL_SCALAR_SZ          3u
+#define LK_INDVAL_IS_REC_OFF         48u
+#define LK_INDVAL_IS_UNSAFE_OFF      49u
+#define LK_INDVAL_IS_REFL_OFF        50u
+#define LK_INDTYPE_SCALAR_SZ         0u
+#endif
 
 #endif
 "
@@ -220,14 +247,18 @@ u32 lk_rh_lt(u64 h1, u64 h2) {
 lk_c0! lkDeclVals "
 #include \"c0_growable_alloc.h\"
 #include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
+#include \"lk_expr.h\"
 #include \"lk_decl.h\"
 
+extern u32 lk_obj_tag(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern u32 lk_ctor_get_uint8(u64 o, u32 off);
 extern void lk_ctor_set_uint8(u64 o, u32 off, u32 v);
+extern u64 lk_nat_to_u64_sat(u64 o);
 
 u64 lk_cval_mk(LkRuntime *rt, u64 name, u64 lparams, u64 ty) {
   u64 o = lk_alloc_ctor(rt, 0u, 3u, 0u);
@@ -368,7 +399,7 @@ u32 lk_quot_val_kind(u64 v) {
 }
 
 u64 lk_induct_val_mk(LkRuntime *rt, u64 cval, u64 nparams, u64 nindices, u64 all, u64 ctors) {
-  u64 o = lk_alloc_ctor(rt, 0u, 6u, 3u);
+  u64 o = lk_alloc_ctor(rt, 0u, 6u, LK_INDVAL_SCALAR_SZ);
   if (o == 0ULL) {
     (void)lk_dec(rt, cval);
     (void)lk_dec(rt, nparams);
@@ -385,7 +416,15 @@ u64 lk_induct_val_mk(LkRuntime *rt, u64 cval, u64 nparams, u64 nindices, u64 all
   lk_ctor_set(o, 5u, 1ULL);
   lk_ctor_set_uint8(o, LK_INDVAL_IS_REC_OFF, 0u);
   lk_ctor_set_uint8(o, LK_INDVAL_IS_UNSAFE_OFF, 0u);
+#if LK_LEAN_ABI_4_38
+  lk_ctor_set_uint8(o, LK_INDVAL_IS_IMPRED_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDVAL_IS_K_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_PROJS_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_ETA_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_LARGE_ELIM_OFF, 0u);
+#else
   lk_ctor_set_uint8(o, LK_INDVAL_IS_REFL_OFF, 0u);
+#endif
   return o;
 }
 
@@ -397,7 +436,15 @@ u64 lk_induct_val_finish(LkRuntime *rt, u64 o, u64 nnested, u32 flags) {
   lk_ctor_set(o, 5u, nnested);
   lk_ctor_set_uint8(o, LK_INDVAL_IS_REC_OFF, flags & 1u);
   lk_ctor_set_uint8(o, LK_INDVAL_IS_UNSAFE_OFF, (flags >> 1u) & 1u);
+#if LK_LEAN_ABI_4_38
+  lk_ctor_set_uint8(o, LK_INDVAL_IS_IMPRED_OFF, (flags >> 2u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDVAL_IS_K_OFF, (flags >> 3u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_PROJS_OFF, (flags >> 4u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_ETA_OFF, (flags >> 5u) & 1u);
+  lk_ctor_set_uint8(o, LK_INDVAL_HAS_LARGE_ELIM_OFF, (flags >> 6u) & 1u);
+#else
   lk_ctor_set_uint8(o, LK_INDVAL_IS_REFL_OFF, (flags >> 2u) & 1u);
+#endif
   return o;
 }
 
@@ -572,20 +619,73 @@ u32 lk_rec_val_k(u64 v) {
 u32 lk_rec_val_is_unsafe(u64 v) {
   return lk_ctor_get_uint8(v, LK_RECVAL_IS_UNSAFE_OFF);
 }
+
+u64 lk_rec_val_get_first_minor_idx(u64 v) {
+  return lk_nat_to_u64_sat(lk_rec_val_nparams(v)) +
+         lk_nat_to_u64_sat(lk_rec_val_nmotives(v));
+}
+
+u64 lk_rec_val_get_first_index_idx(u64 v) {
+  return lk_rec_val_get_first_minor_idx(v) +
+         lk_nat_to_u64_sat(lk_rec_val_nminors(v));
+}
+
+u64 lk_rec_val_get_major_idx(u64 v) {
+  return lk_rec_val_get_first_index_idx(v) +
+         lk_nat_to_u64_sat(lk_rec_val_nindices(v));
+}
+
+u64 lk_rec_val_get_major_induct(u64 v) {
+  u64 idx = lk_rec_val_get_major_idx(v);
+  u64 e = lk_cval_type(lk_ctor_get(v, 0u));
+  u64 i = 0ULL;
+  while (i < idx) {
+    if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
+      return LK_NAME_ANON;
+    }
+    u32 t = lk_obj_tag(e);
+    if (t != LK_EXPR_FORALLE && t != LK_EXPR_LAM) {
+      return LK_NAME_ANON;
+    }
+    e = lk_ctor_get(e, 2u);
+    i = i + 1ULL;
+  }
+  if (e == 0ULL || (e & LK_SCALAR_MASK) != 0ULL) {
+    return LK_NAME_ANON;
+  }
+  u32 t = lk_obj_tag(e);
+  if (t != LK_EXPR_FORALLE && t != LK_EXPR_LAM) {
+    return LK_NAME_ANON;
+  }
+  u64 dom = lk_ctor_get(e, 1u);
+  while (dom != 0ULL && (dom & LK_SCALAR_MASK) == 0ULL &&
+         lk_obj_tag(dom) == LK_EXPR_APP) {
+    dom = lk_ctor_get(dom, 0u);
+  }
+  if (dom != 0ULL && (dom & LK_SCALAR_MASK) == 0ULL &&
+      lk_obj_tag(dom) == LK_EXPR_CONST) {
+    return lk_ctor_get(dom, 0u);
+  }
+  return LK_NAME_ANON;
+}
 "
 
 lk_c0! lkDeclCInfo "
 #include \"c0_growable_alloc.h\"
 #include \"lk_lean_obj.h\"
+#include \"lk_name.h\"
 #include \"lk_decl.h\"
 
 extern u32 lk_obj_tag(u64 o);
+extern void lk_inc(u64 o);
 extern u32 lk_dec(LkRuntime *rt, u64 o);
 extern u64 lk_alloc_ctor(LkRuntime *rt, u32 tag, u32 num_objs, u32 scalar_sz);
+extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
 extern u64 lk_ctor_get(u64 o, u32 i);
 extern void lk_ctor_set(u64 o, u32 i, u64 v);
 extern u32 lk_ctor_get_uint8(u64 o, u32 off);
 extern void lk_ctor_set_uint8(u64 o, u32 off, u32 v);
+extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
 extern u64 lk_cval_name(u64 cv);
 extern u64 lk_cval_lparams(u64 cv);
 extern u64 lk_cval_type(u64 cv);
@@ -596,6 +696,9 @@ extern u32 lk_defn_val_safety(u64 v);
 extern u64 lk_thm_val_value(u64 v);
 extern u64 lk_opaque_val_value(u64 v);
 extern u32 lk_opaque_val_is_unsafe(u64 v);
+extern u64 lk_induct_val_nindices(u64 v);
+extern u64 lk_induct_val_ctors(u64 v);
+extern u32 lk_induct_val_is_rec(u64 v);
 extern u32 lk_induct_val_is_unsafe(u64 v);
 extern u32 lk_ctor_val_is_unsafe(u64 v);
 extern u32 lk_rec_val_is_unsafe(u64 v);
@@ -683,12 +786,14 @@ u64 lk_cinfo_num_lparams(u64 ci) {
   return lk_list_length(lk_cinfo_lparams(ci));
 }
 
+/* Upstream kernel `src/kernel/declaration.h:447-449`:
+ * `is_theorem() || is_definition() || (allow_opaque && is_opaque())`. */
 u32 lk_cinfo_has_value(u64 ci, u32 allow_opaque) {
   u32 k = lk_obj_tag(ci);
-  if (k == LK_CINFO_DEFN) {
+  if (k == LK_CINFO_DEFN || k == LK_CINFO_THM) {
     return 1u;
   }
-  if (k == LK_CINFO_THM || k == LK_CINFO_OPAQUE) {
+  if (k == LK_CINFO_OPAQUE) {
     return (allow_opaque != 0u) ? 1u : 0u;
   }
   return 0u;
@@ -699,13 +804,11 @@ u64 lk_cinfo_value_or_null(u64 ci, u32 allow_opaque) {
   if (k == LK_CINFO_DEFN) {
     return lk_defn_val_value(lk_ctor_get(ci, 0u));
   }
-  if (allow_opaque != 0u) {
-    if (k == LK_CINFO_THM) {
-      return lk_thm_val_value(lk_ctor_get(ci, 0u));
-    }
-    if (k == LK_CINFO_OPAQUE) {
-      return lk_opaque_val_value(lk_ctor_get(ci, 0u));
-    }
+  if (k == LK_CINFO_THM) {
+    return lk_thm_val_value(lk_ctor_get(ci, 0u));
+  }
+  if (k == LK_CINFO_OPAQUE && allow_opaque != 0u) {
+    return lk_opaque_val_value(lk_ctor_get(ci, 0u));
   }
   return 0ULL;
 }
@@ -771,6 +874,14 @@ u32 lk_cinfo_is_rec(u64 ci) {
   return (lk_obj_tag(ci) == LK_CINFO_REC) ? 1u : 0u;
 }
 
+u32 lk_cinfo_is_opaque(u64 ci) {
+  return (lk_obj_tag(ci) == LK_CINFO_OPAQUE) ? 1u : 0u;
+}
+
+u32 lk_cinfo_is_quot(u64 ci) {
+  return (lk_obj_tag(ci) == LK_CINFO_QUOT) ? 1u : 0u;
+}
+
 u64 lk_ctor_decl_mk(LkRuntime *rt, u64 name, u64 ty) {
   u64 o = lk_alloc_ctor(rt, 0u, 2u, 0u);
   if (o == 0ULL) {
@@ -784,7 +895,7 @@ u64 lk_ctor_decl_mk(LkRuntime *rt, u64 name, u64 ty) {
 }
 
 u64 lk_indtype_mk(LkRuntime *rt, u64 name, u64 ty, u64 ctors) {
-  u64 o = lk_alloc_ctor(rt, 0u, 3u, 0u);
+  u64 o = lk_alloc_ctor(rt, 0u, 3u, LK_INDTYPE_SCALAR_SZ);
   if (o == 0ULL) {
     (void)lk_dec(rt, name);
     (void)lk_dec(rt, ty);
@@ -794,6 +905,13 @@ u64 lk_indtype_mk(LkRuntime *rt, u64 name, u64 ty, u64 ctors) {
   lk_ctor_set(o, 0u, name);
   lk_ctor_set(o, 1u, ty);
   lk_ctor_set(o, 2u, ctors);
+#if LK_LEAN_ABI_4_38
+  lk_ctor_set_uint8(o, LK_INDTYPE_SCALAR0_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_SCALAR1_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_SCALAR2_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_SCALAR3_OFF, 0u);
+  lk_ctor_set_uint8(o, LK_INDTYPE_SCALAR4_OFF, 0u);
+#endif
   return o;
 }
 
@@ -896,6 +1014,57 @@ u64 lk_ctor_decl_name(u64 cd) {
 
 u64 lk_ctor_decl_type(u64 cd) {
   return lk_ctor_get(cd, 1u);
+}
+
+/* Full 7-case upstream `declaration.cpp` `is_unsafe` dispatch (incl. `mutualDefnDecl => 1`). */
+u32 lk_decl_is_unsafe(u64 d) {
+  u32 k = lk_obj_tag(d);
+  if (k == LK_DECL_AXIOM) {
+    return (lk_ax_val_is_unsafe(lk_ctor_get(d, 0u)) != 0u) ? 1u : 0u;
+  }
+  if (k == LK_DECL_DEFN) {
+    return (lk_defn_val_safety(lk_ctor_get(d, 0u)) == LK_SAFETY_UNSAFE) ? 1u : 0u;
+  }
+  if (k == LK_DECL_OPAQUE) {
+    return (lk_opaque_val_is_unsafe(lk_ctor_get(d, 0u)) != 0u) ? 1u : 0u;
+  }
+  if (k == LK_DECL_MUTUAL_DEFN) {
+    return 1u;
+  }
+  if (k == LK_DECL_INDUCT) {
+    return (lk_ctor_get_uint8(d, LK_INDDECL_IS_UNSAFE_OFF) != 0u) ? 1u : 0u;
+  }
+  return 0u;
+}
+
+u64 lk_induct_val_num_ctors(u64 v) {
+  return lk_list_length(lk_induct_val_ctors(v));
+}
+
+/* Upstream `is_non_rec_structure`: `!isRec && numIndices == 0 && numCtors == 1`. */
+u32 lk_induct_val_is_non_rec_structure(u64 v) {
+  if (lk_induct_val_is_rec(v) != 0u) {
+    return 0u;
+  }
+  if (lk_induct_val_nindices(v) != 1ULL) {
+    return 0u;
+  }
+  return (lk_induct_val_num_ctors(v) == 1ULL) ? 1u : 0u;
+}
+
+/* Upstream `Lean.mkRecName`: returns owned `Name.str decl_name rec`, or `0` on OOM. */
+u64 lk_mk_rec_name(LkRuntime *rt, u64 decl_name) {
+  u64 s = lk_alloc_string(rt, 4ULL, 4ULL, 3ULL);
+  if (s == 0ULL) {
+    return 0ULL;
+  }
+  u8 *dst = (u8 *)(s + 32ULL);
+  dst[0ULL] = (u8)114u;
+  dst[1ULL] = (u8)101u;
+  dst[2ULL] = (u8)99u;
+  dst[3ULL] = (u8)0u;
+  lk_inc(decl_name);
+  return lk_name_mk_str(rt, decl_name, s);
 }
 "
 
@@ -1030,9 +1199,9 @@ extern \"C\" u64 lk_cpp_decl_upcast_check(u64 raw_ci, u64 raw_rh, u64 raw_decl) 
 end
 
 #guard lkDeclHints_fns.length == 9
-#guard lkDeclVals_fns.length == 51
-#guard lkDeclCInfo_fns.length == 49
-#guard lkDecl_fns.length == 109
+#guard lkDeclVals_fns.length == 55
+#guard lkDeclCInfo_fns.length == 55
+#guard lkDecl_fns.length == 119
 #guard (lkDeclMod.fns.map Fn.name).eraseDups.length == lkDeclMod.fns.length
 #guard lkDeclMod.checkAcyclicTrie == true
 #guard lkDecl_fns.all (fun f => f.as.length <= 6)
@@ -1063,7 +1232,7 @@ theorem lkDeclVals_fns_wf : ∀ f ∈ lkDeclVals_fns, f.Wf := by
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl
   · exact lk_cval_mk_wf
   · exact lk_cval_name_wf
   · exact lk_cval_lparams_wf
@@ -1115,6 +1284,10 @@ theorem lkDeclVals_fns_wf : ∀ f ∈ lkDeclVals_fns, f.Wf := by
   · exact lk_rec_val_rules_wf
   · exact lk_rec_val_k_wf
   · exact lk_rec_val_is_unsafe_wf
+  · exact lk_rec_val_get_first_minor_idx_wf
+  · exact lk_rec_val_get_first_index_idx_wf
+  · exact lk_rec_val_get_major_idx_wf
+  · exact lk_rec_val_get_major_induct_wf
 
 theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   intro f hf
@@ -1123,7 +1296,8 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
     rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl |
+    rfl | rfl | rfl | rfl | rfl
   · exact lk_cinfo_mk_tag_wf
   · exact lk_cinfo_mk_ax_wf
   · exact lk_cinfo_mk_defn_wf
@@ -1152,6 +1326,8 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   · exact lk_cinfo_is_thm_wf
   · exact lk_cinfo_is_ax_wf
   · exact lk_cinfo_is_rec_wf
+  · exact lk_cinfo_is_opaque_wf
+  · exact lk_cinfo_is_quot_wf
   · exact lk_ctor_decl_mk_wf
   · exact lk_indtype_mk_wf
   · exact lk_decl_mk_wrap_wf
@@ -1173,6 +1349,10 @@ theorem lkDeclCInfo_fns_wf : ∀ f ∈ lkDeclCInfo_fns, f.Wf := by
   · exact lk_indtype_ctors_wf
   · exact lk_ctor_decl_name_wf
   · exact lk_ctor_decl_type_wf
+  · exact lk_decl_is_unsafe_wf
+  · exact lk_induct_val_num_ctors_wf
+  · exact lk_induct_val_is_non_rec_structure_wf
+  · exact lk_mk_rec_name_wf
 
 theorem lkDecl_fns_wf : ∀ f ∈ lkDecl_fns, f.Wf := by
   intro f hf

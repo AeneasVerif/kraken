@@ -9,6 +9,7 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 public import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
+public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 import LeanQbe.T.Logic.FrameCalc
@@ -24,6 +25,7 @@ import LeanQbe.T.Std.BigNum.Src.BigInt
 import LeanQbe.T.Examples.LeanKernel.Core.Spec
 import LeanQbe.T.Examples.LeanKernel.Env.Spec
 import LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
+import LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstreamBase
 import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
@@ -38,6 +40,7 @@ meta import LeanQbe.T.Std.BigNum.Src.BigInt
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 meta import LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
+meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 
@@ -68,10 +71,12 @@ open LeanQbe.T.Examples.LeanKernel.Runtime.LeanObj
 open LeanQbe.T.Examples.LeanKernel.Runtime.HashMap
 open LeanQbe.T.Examples.LeanKernel.Core.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
+open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.Env.Spec
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsDecl
+open LeanQbe.T.Examples.LeanKernel.Env.ProofsUpstreamBase
 open LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 open scoped LeanQbe.T.FC
 
@@ -183,7 +188,9 @@ def lk2cDeclHintsNativeMod : LeanQbe.T.Module :=
   { fns := lk2cDeclHintsNativeFns, externs := [], exits := [] }
 
 def lk2cEnvWhnfNativeFns : List Fn :=
-  [ lk_obj_tag, lk_ctor_get, lk_expr_data, lk_hash_u64
+  [ lk_obj_tag, lk_ctor_get, lk_ctor_get_uint8, lk_ctor_get_uint32
+  , lk_expr_data, lk_hash_u64
+  , lk_up_is_ptr, lk_up_env_is_quot_init, lk_up_env_trust_level
   , lk_env_init, lk_env_mark_quot_init, lk_env_is_quot_init, lk_env_trust_level
   , lk_expr_is_ground, lk_is_prop_sort, lk_whnf_cache_init, lk_pset_init
   , lk_whnf_ctx_init, lk_whnf_cache_lookup
@@ -194,7 +201,7 @@ def lk2cEnvWhnfNativeMod : LeanQbe.T.Module :=
 
 #guard lk2cDeclHintsNativeMod.fns.length == 15
 #guard lk2cDeclHintsNativeMod.checkAcyclic == true
-#guard lk2cEnvWhnfNativeMod.fns.length == 15
+#guard lk2cEnvWhnfNativeMod.fns.length == 20
 #guard lk2cEnvWhnfNativeMod.checkAcyclic == true
 
 end
@@ -238,8 +245,13 @@ private def lk2cDeclHintsNativeSpecs : List SpecEntry :=
 private def lk2cEnvWhnfNativeSpecs : List SpecEntry :=
   [ ⟨"lk_obj_tag", [i64], [i32], lkObjTagSpec, false⟩
   , ⟨"lk_ctor_get", [i64, i32], [i64], lkCtorGetSpec, false⟩
+  , ⟨"lk_ctor_get_uint8", [i64, i32], [i32], lkCtorGetU8Spec, false⟩
+  , ⟨"lk_ctor_get_uint32", [i64, i32], [i32], lkCtorGetU32Spec, false⟩
   , ⟨"lk_expr_data", [i64], [i64], lkExprDataSpec, false⟩
   , ⟨"lk_hash_u64", [i64], [i64], lkHashU64Spec, false⟩
+  , ⟨"lk_up_is_ptr", [i64], [i32], lkUpIsPtrSpec, false⟩
+  , ⟨"lk_up_env_is_quot_init", [i64], [i32], lkUpEnvIsQuotInitSpec, false⟩
+  , ⟨"lk_up_env_trust_level", [i64], [i32], lkUpEnvTrustLevelSpec, false⟩
   , ⟨"lk_env_init", [i64, i32], [], lkEnvInitSpec, false⟩
   , ⟨"lk_env_mark_quot_init", [i64], [], lkEnvMarkQuotInitSpec, false⟩
   , ⟨"lk_env_is_quot_init", [i64], [i32], lkEnvIsQuotInitSpec, false⟩
@@ -644,7 +656,7 @@ private theorem lk2c_decl_hints_native_wp (Γ : Env)
                           dsimp only [vals, Arg.val, lkCinfoHasValueSpec, lkObjTagSpec]
                           rw [ite_eq_right (by simp [hCI_ns])]
                           refine ⟨hdrCI, FCiR, hmCi, ?_⟩
-                          rw [ite_eq_left (by decide : hdrCI.tag.setWidth 32 = 1#32)]
+                          rw [ite_eq_left (Or.inl (by decide : hdrCI.tag.setWidth 32 = 1#32))]
                           sym =>
                             fsteps_nogrp
                             ftactic =>
@@ -822,25 +834,32 @@ private theorem lk2c_env_whnf_native_wp (Γ : Env)
                       ftactic =>
                         apply wp_call_of_spec; apply hIsQ
                         dsimp only [vals, Arg.val, lkEnvIsQuotInitSpec]
-                        refine ⟨1#32, cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest,
+                        let FNoQUp := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
+                          cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
+                          cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+                          cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ cell64 (pEnv + 56#64) 0#64 ⋆
+                          FSort ⋆ region pCtx 96 ⋆ FEnts
+                        refine ⟨1#32, 0#64, FNoQUp,
                           by change (cell (t := i32) (pEnv + 32#64) 1#32 ⋆
-                               (cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ FEnvRest)) m4
-                             sep_ac hm4, ?_⟩
+                               cell64 (pEnv + 48#64) 0#64 ⋆ FNoQUp) m4
+                             dsimp only [FNoQUp, FEnvRest, FEnvExt] at hm4 ⊢; sep_ac hm4, ?_⟩
                         rw [ite_eq_left (by decide : (1#32 : BitVec 32) ≠ 0#32)]
                         let FEnvNoTL := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                           cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                           cell (t := i32) (pEnv + 32#64) 1#32 ⋆
-                          cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆
-                          (FEnvExt ⋆ FSort) ⋆ region pCtx 96 ⋆ FEnts
+                          cell64 (pEnv + 40#64) (0#64 + 1#64) ⋆ cell64 (pEnv + 56#64) 0#64 ⋆
+                          FSort ⋆ region pCtx 96 ⋆ FEnts
                         sym =>
                           fsteps_nogrp
                           ftactic =>
                             apply wp_call_of_spec; apply hTL
                             dsimp only [vals, Arg.val, lkEnvTrustLevelSpec]
-                            refine ⟨2#32, FEnvNoTL,
-                              by change (cell (t := i32) (pEnv + 36#64) 2#32 ⋆ FEnvNoTL) m4
-                                 dsimp only [FEnvNoTL, FEnvRest] at hm4 ⊢
+                            refine ⟨2#32, 0#64, FEnvNoTL,
+                              by change (cell (t := i32) (pEnv + 36#64) 2#32 ⋆
+                                   cell64 (pEnv + 48#64) 0#64 ⋆ FEnvNoTL) m4
+                                 dsimp only [FEnvNoTL, FEnvRest, FEnvExt] at hm4 ⊢
                                  framecalc using hm4, ?_⟩
+                            rw [ite_eq_left rfl]
                             let FEnvAll := cell64 pEnv 0#64 ⋆ cell64 (pEnv + 8#64) 0#64 ⋆
                               cell64 (pEnv + 16#64) 0#64 ⋆ cell64 (pEnv + 24#64) 0#64 ⋆
                               cell (t := i32) (pEnv + 32#64) 1#32 ⋆
@@ -1017,7 +1036,9 @@ private theorem lk2cDeclHintsNative_allFns_wf : AllFns Fn.Wf lk2cDeclHintsNative
 
 private theorem lk2cEnvWhnfNative_allFns_wf : AllFns Fn.Wf lk2cEnvWhnfNativeMod.fns := by
   simp only [AllFns, lk2cEnvWhnfNativeMod, lk2cEnvWhnfNativeFns]
-  exact ⟨lk_obj_tag_wf, lk_ctor_get_wf, lk_expr_data_wf, lk_hash_u64_wf,
+  exact ⟨lk_obj_tag_wf, lk_ctor_get_wf, lk_ctor_get_uint8_wf, lk_ctor_get_uint32_wf,
+    lk_expr_data_wf, lk_hash_u64_wf,
+    lk_up_is_ptr_wf, lk_up_env_is_quot_init_wf, lk_up_env_trust_level_wf,
     lk_env_init_wf, lk_env_mark_quot_init_wf, lk_env_is_quot_init_wf, lk_env_trust_level_wf,
     lk_expr_is_ground_wf, lk_is_prop_sort_wf, lk_whnf_cache_init_wf, lk_pset_init_wf,
     lk_whnf_ctx_init_wf, lk_whnf_cache_lookup_wf,
@@ -1095,10 +1116,25 @@ private theorem lk2cEnvWhnfNativeSegCert :
   have hGet : Γ.Has "lk_ctor_get" lkCtorGetSpec :=
     has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
                             repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hU8 : Γ.Has "lk_ctor_get_uint8" lkCtorGetU8Spec :=
+    has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
+                            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hU32 : Γ.Has "lk_ctor_get_uint32" lkCtorGetU32Spec :=
+    has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
+                            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hED : Γ.Has "lk_expr_data" lkExprDataSpec :=
     has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
                             repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hHash : Γ.Has "lk_hash_u64" lkHashU64Spec :=
+    has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
+                            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hUpPtr : Γ.Has "lk_up_is_ptr" lkUpIsPtrSpec :=
+    has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
+                            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hUpQ : Γ.Has "lk_up_env_is_quot_init" lkUpEnvIsQuotInitSpec :=
+    has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
+                            repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hUpTL : Γ.Has "lk_up_env_trust_level" lkUpEnvTrustLevelSpec :=
     has_of_sat_mem hOwn (by dsimp only [lk2cEnvWhnfNativeSpecs]
                             repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hEnvInit : Γ.Has "lk_env_init" lkEnvInitSpec :=
@@ -1134,12 +1170,17 @@ private theorem lk2cEnvWhnfNativeSegCert :
   simp only [TableImpl, lk2cEnvWhnfNativeFns, lk2cEnvWhnfNativeSpecs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, env_lk_obj_tag_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, env_lk_ctor_get_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, env_lk_ctor_get_uint8_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, env_lk_ctor_get_uint32_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, env_lk_expr_data_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_hash_u64_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_up_is_ptr_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_up_env_is_quot_init_wp Γ hUpPtr hU8⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_up_env_trust_level_wp Γ hUpPtr hGet hU32⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_init_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_env_mark_quot_init_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_env_is_quot_init_wp Γ⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_env_trust_level_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_env_is_quot_init_wp Γ hUpQ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_env_trust_level_wp Γ hUpTL⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_expr_is_ground_wp Γ hED⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_is_prop_sort_wp Γ hTag hGet⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_whnf_cache_init_wp Γ⟩,

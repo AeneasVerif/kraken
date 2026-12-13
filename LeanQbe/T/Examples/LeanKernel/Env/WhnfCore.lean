@@ -21,7 +21,9 @@ public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Instantiate
 public import LeanQbe.T.Examples.LeanKernel.Core.Abstract
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
+public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.Elab
 import LeanQbe.T.Frontend.C0.ProjectElab
@@ -42,7 +44,9 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.Replace
 meta import LeanQbe.T.Examples.LeanKernel.Core.Instantiate
 meta import LeanQbe.T.Examples.LeanKernel.Core.Abstract
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
+meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 
 /-!
 # Pure βδιζ `whnf_core`, `unfold_definition`, & `is_def_eq_core` (`LeanKernel/Env/WhnfCore`)
@@ -87,95 +91,11 @@ open LeanQbe.T.Examples.LeanKernel.Core.Replace
 open LeanQbe.T.Examples.LeanKernel.Core.Instantiate
 open LeanQbe.T.Examples.LeanKernel.Core.Abstract
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
+open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 
 public section
-
-c0_header! "lk_whnf.h" "
-#ifndef LK_WHNF_H
-#define LK_WHNF_H
-
-#include \"lk_env.h\"
-
-#define LK_NON_GROUND_MASK      0xFFFFFF0000000000ULL
-#define LK_WHNF_DEFAULT_FUEL    100000ULL
-
-#define LK_WHNF_ERR_OK          0u
-#define LK_WHNF_ERR_OOM         1u
-#define LK_WHNF_ERR_FUEL        2u
-
-#define LK_DEFEQ_FALSE          0u
-#define LK_DEFEQ_TRUE           1u
-#define LK_DEFEQ_OOM            2u
-#define LK_DEFEQ_FUEL           3u
-
-#define LK_NAT_OP_NONE          0u
-#define LK_NAT_OP_SUCC          1u
-#define LK_NAT_OP_ADD           2u
-#define LK_NAT_OP_SUB           3u
-#define LK_NAT_OP_MUL           4u
-#define LK_NAT_OP_DIV           5u
-#define LK_NAT_OP_MOD           6u
-#define LK_NAT_OP_GCD           7u
-#define LK_NAT_OP_POW           8u
-#define LK_NAT_OP_BEQ           9u
-#define LK_NAT_OP_BLE           10u
-#define LK_NAT_OP_LAND          11u
-#define LK_NAT_OP_LOR           12u
-#define LK_NAT_OP_XOR           13u
-#define LK_NAT_OP_SHL           14u
-#define LK_NAT_OP_SHR           15u
-#define LK_NAT_OP_ZERO          16u
-
-typedef struct {
-  u64 key;
-  u64 val;
-  u64 state;
-} LkWhnfCacheEntry;
-
-typedef struct {
-  LkWhnfCacheEntry *entries;
-  u64               cap;
-  u64               len;
-} LkWhnfCache;
-
-typedef struct {
-  LkEnv       *env;
-  LkWhnfCache  whnf_cache;
-  LkPtrPairSet defeq_cache;
-  u64          fuel;
-  u32          last_err;
-  u32          use_cache;
-  u32          proof_irrel_ok;
-  u32          cached_pi;
-  LkEnv       *cached_env;
-  u64          cached_ver;
-} LkWhnfCtx;
-
-_Static_assert(sizeof(LkWhnfCacheEntry) == 24, \"LkWhnfCacheEntry size\");
-_Static_assert(offsetof(LkWhnfCacheEntry, key) == 0, \"LkWhnfCacheEntry.key\");
-_Static_assert(offsetof(LkWhnfCacheEntry, val) == 8, \"LkWhnfCacheEntry.val\");
-_Static_assert(offsetof(LkWhnfCacheEntry, state) == 16, \"LkWhnfCacheEntry.state\");
-
-_Static_assert(sizeof(LkWhnfCache) == 24, \"LkWhnfCache size\");
-_Static_assert(offsetof(LkWhnfCache, entries) == 0, \"LkWhnfCache.entries\");
-_Static_assert(offsetof(LkWhnfCache, cap) == 8, \"LkWhnfCache.cap\");
-_Static_assert(offsetof(LkWhnfCache, len) == 16, \"LkWhnfCache.len\");
-
-_Static_assert(sizeof(LkWhnfCtx) == 96, \"LkWhnfCtx size\");
-_Static_assert(offsetof(LkWhnfCtx, env) == 0, \"LkWhnfCtx.env\");
-_Static_assert(offsetof(LkWhnfCtx, whnf_cache) == 8, \"LkWhnfCtx.whnf_cache\");
-_Static_assert(offsetof(LkWhnfCtx, defeq_cache) == 32, \"LkWhnfCtx.defeq_cache\");
-_Static_assert(offsetof(LkWhnfCtx, fuel) == 56, \"LkWhnfCtx.fuel\");
-_Static_assert(offsetof(LkWhnfCtx, last_err) == 64, \"LkWhnfCtx.last_err\");
-_Static_assert(offsetof(LkWhnfCtx, use_cache) == 68, \"LkWhnfCtx.use_cache\");
-_Static_assert(offsetof(LkWhnfCtx, proof_irrel_ok) == 72, \"LkWhnfCtx.proof_irrel_ok\");
-_Static_assert(offsetof(LkWhnfCtx, cached_pi) == 76, \"LkWhnfCtx.cached_pi\");
-_Static_assert(offsetof(LkWhnfCtx, cached_env) == 80, \"LkWhnfCtx.cached_env\");
-_Static_assert(offsetof(LkWhnfCtx, cached_ver) == 88, \"LkWhnfCtx.cached_ver\");
-
-#endif
-"
 
 lk_c0! lkWhnfCacheCore "
 #include \"c0_growable_alloc.h\"
@@ -213,11 +133,13 @@ u32 lk_is_prop_sort(u64 e) {
   return ((u & LK_SCALAR_MASK) != 0ULL) ? 1u : 0u;
 }
 
+/* Upstream kernel `declaration.h:447`, `type_checker.cpp:548`: unfold `defnInfo` OR `thmInfo`. */
 u32 lk_cinfo_can_unfold(u64 ci, u64 us) {
   if (ci == 0ULL || (ci & LK_SCALAR_MASK) != 0ULL) {
     return 0u;
   }
-  if (lk_cinfo_kind(ci) != LK_CINFO_DEFN) {
+  u32 k = lk_cinfo_kind(ci);
+  if (k != LK_CINFO_DEFN && k != LK_CINFO_THM) {
     return 0u;
   }
   return (lk_cinfo_num_lparams(ci) == lk_list_length(us)) ? 1u : 0u;
@@ -439,498 +361,6 @@ void lk_whnf_ctx_sync(LkRuntime *rt, LkWhnfCtx *ctx, u32 force) {
 }
 "
 
-lk_c0! lkWhnfLitUnfold "
-#include \"c0_growable_alloc.h\"
-#include \"c0_std_bignum.h\"
-#include \"lk_lean_obj.h\"
-#include \"lk_name.h\"
-#include \"lk_level.h\"
-#include \"lk_expr.h\"
-#include \"lk_decl.h\"
-#include \"lk_whnf.h\"
-
-extern u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
-extern void c0_mheap_free(C0MultiHeap *mh, u64 p);
-extern u64 c0_mheap_realloc(C0MultiHeap *mh, u64 p, u64 new_sz);
-extern u64 lk_box(u64 n);
-extern u32 lk_obj_tag(u64 o);
-extern void lk_inc(u64 o);
-extern u32 lk_dec(LkRuntime *rt, u64 o);
-extern u64 lk_ctor_get(u64 o, u32 i);
-extern u64 lk_alloc_string(LkRuntime *rt, u64 sz, u64 cap, u64 utf8_len);
-extern u64 lk_string_size(u64 o);
-extern u32 lk_string_byte_at(u64 o, u64 i);
-extern u64 lk_nat_beq(BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_ble(BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_succ(LkRuntime *rt, BiPool *pool, u64 a);
-extern u64 lk_nat_add(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_sub(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_mul(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_div(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_mod(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_gcd(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_pow(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_land(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_lor(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_lxor(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_shl(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_nat_shr(LkRuntime *rt, BiPool *pool, u64 a, u64 b);
-extern u64 lk_name_anon(void);
-extern u64 lk_name_mk_str(LkRuntime *rt, u64 pre, u64 s);
-extern u64 lk_list_nil(void);
-extern u64 lk_list_cons(LkRuntime *rt, u64 hd, u64 tl);
-extern u64 lk_level_zero(void);
-extern u64 lk_lit_mk_nat(LkRuntime *rt, u64 n);
-extern u64 lk_expr_mk_const(LkRuntime *rt, u64 name, u64 us);
-extern u64 lk_expr_mk_app(LkRuntime *rt, u64 fn, u64 arg);
-extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
-extern u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs);
-extern u32 lk_cinfo_kind(u64 ci);
-extern u64 lk_cinfo_val(u64 ci);
-extern u64 lk_cinfo_lparams(u64 ci);
-extern u64 lk_cinfo_type(u64 ci);
-extern u64 lk_defn_val_value(u64 v);
-extern u64 lk_list_length(u64 xs);
-extern u64 lk_cinfo_num_lparams(u64 ci);
-extern u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
-extern u32 lk_cinfo_can_unfold(u64 ci, u64 us);
-
-u32 lk_str_eq_u64_le(u64 s, u64 len, u64 w0, u64 w1) {
-  if (lk_string_size(s) != len + 1ULL) {
-    return 0u;
-  }
-  u64 i = 0ULL;
-  while (i < len) {
-    u32 want = (i < 8ULL)
-      ? (u32)((w0 >> (i << 3ULL)) & 255ULL)
-      : (u32)((w1 >> ((i - 8ULL) << 3ULL)) & 255ULL);
-    if (lk_string_byte_at(s, i) != want) {
-      return 0u;
-    }
-    i = i + 1ULL;
-  }
-  return 1u;
-}
-
-u32 lk_name_is_str1(u64 nm, u64 len, u64 w0) {
-  if ((nm & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(nm) != LK_NAME_TAG_STR) {
-    return 0u;
-  }
-  if ((lk_ctor_get(nm, 0u) & LK_SCALAR_MASK) == 0ULL) {
-    return 0u;
-  }
-  return lk_str_eq_u64_le(lk_ctor_get(nm, 1u), len, w0, 0ULL);
-}
-
-u32 lk_name_is_nat_op(u64 nm) {
-  if ((nm & LK_SCALAR_MASK) != 0ULL || lk_obj_tag(nm) != LK_NAME_TAG_STR) {
-    return LK_NAT_OP_NONE;
-  }
-  if (lk_name_is_str1(lk_ctor_get(nm, 0u), 3ULL, 0x000000000074614EULL) == 0u) {
-    return LK_NAT_OP_NONE;
-  }
-  u64 s = lk_ctor_get(nm, 1u);
-  if (lk_str_eq_u64_le(s, 4ULL, 0x0000000063637573ULL, 0ULL) != 0u) { return LK_NAT_OP_SUCC; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000646461ULL, 0ULL) != 0u) { return LK_NAT_OP_ADD; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000627573ULL, 0ULL) != 0u) { return LK_NAT_OP_SUB; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x00000000006C756DULL, 0ULL) != 0u) { return LK_NAT_OP_MUL; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000766964ULL, 0ULL) != 0u) { return LK_NAT_OP_DIV; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000646F6DULL, 0ULL) != 0u) { return LK_NAT_OP_MOD; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000646367ULL, 0ULL) != 0u) { return LK_NAT_OP_GCD; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000776F70ULL, 0ULL) != 0u) { return LK_NAT_OP_POW; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000716562ULL, 0ULL) != 0u) { return LK_NAT_OP_BEQ; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000656C62ULL, 0ULL) != 0u) { return LK_NAT_OP_BLE; }
-  if (lk_str_eq_u64_le(s, 4ULL, 0x00000000646E616CULL, 0ULL) != 0u) { return LK_NAT_OP_LAND; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000726F6CULL, 0ULL) != 0u) { return LK_NAT_OP_LOR; }
-  if (lk_str_eq_u64_le(s, 3ULL, 0x0000000000726F78ULL, 0ULL) != 0u) { return LK_NAT_OP_XOR; }
-  if (lk_str_eq_u64_le(s, 9ULL, 0x66654C7466696873ULL, 0x74ULL) != 0u) { return LK_NAT_OP_SHL; }
-  if (lk_str_eq_u64_le(s, 10ULL, 0x6769527466696873ULL, 0x7468ULL) != 0u) {
-    return LK_NAT_OP_SHR;
-  }
-  if (lk_str_eq_u64_le(s, 4ULL, 0x000000006F72657AULL, 0ULL) != 0u) { return LK_NAT_OP_ZERO; }
-  return LK_NAT_OP_NONE;
-}
-
-u64 lk_mk_ascii_str_u64(LkRuntime *rt, u64 len, u64 w) {
-  u64 p = lk_alloc_string(rt, len + 1ULL, len + 1ULL, len);
-  if (p == 0ULL) {
-    return 0ULL;
-  }
-  u8 *dst = (u8 *)(p + 32ULL);
-  u64 i = 0ULL;
-  while (i < len) {
-    dst[i] = (u8)((w >> (i << 3ULL)) & 255ULL);
-    i = i + 1ULL;
-  }
-  dst[len] = (u8)0u;
-  return p;
-}
-
-u64 lk_mk_const_str1(LkRuntime *rt, u64 len, u64 w, u64 us) {
-  u64 s = lk_mk_ascii_str_u64(rt, len, w);
-  if (s == 0ULL) {
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  u64 nm = lk_name_mk_str(rt, lk_name_anon(), s);
-  if (nm == 0ULL) {
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  return lk_expr_mk_const(rt, nm, us);
-}
-
-u64 lk_mk_const_str2(LkRuntime *rt, u64 l1, u64 w1, u64 l2, u64 w2, u64 us) {
-  u64 s1 = lk_mk_ascii_str_u64(rt, l1, w1);
-  if (s1 == 0ULL) {
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  u64 n1 = lk_name_mk_str(rt, lk_name_anon(), s1);
-  if (n1 == 0ULL) {
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  u64 s2 = lk_mk_ascii_str_u64(rt, l2, w2);
-  if (s2 == 0ULL) {
-    (void)lk_dec(rt, n1);
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  u64 n2 = lk_name_mk_str(rt, n1, s2);
-  if (n2 == 0ULL) {
-    (void)lk_dec(rt, us);
-    return 0ULL;
-  }
-  return lk_expr_mk_const(rt, n2, us);
-}
-
-u64 lk_expr_to_nat_val(u64 e) {
-  u32 t = lk_obj_tag(e);
-  if (t == LK_EXPR_LIT) {
-    u64 lit = lk_ctor_get(e, 0u);
-    if (lk_obj_tag(lit) == LK_LIT_NAT) {
-      return lk_ctor_get(lit, 0u);
-    }
-    return 0ULL;
-  }
-  if (t == LK_EXPR_CONST) {
-    if (lk_name_is_nat_op(lk_ctor_get(e, 0u)) == LK_NAT_OP_ZERO &&
-        (lk_ctor_get(e, 1u) & LK_SCALAR_MASK) != 0ULL) {
-      return 1ULL;
-    }
-  }
-  return 0ULL;
-}
-
-u64 lk_nat_lit_to_ctor(LkRuntime *rt, BiPool *pool, u64 lit_expr) {
-  u64 n = lk_expr_to_nat_val(lit_expr);
-  if (n == 0ULL) {
-    return 0ULL;
-  }
-  if (n == 1ULL) {
-    return lk_mk_const_str2(rt, 3ULL, 0x000000000074614EULL,
-      4ULL, 0x000000006F72657AULL, lk_list_nil());
-  }
-  u64 pred = lk_nat_sub(rt, pool, n, 3ULL);
-  if (pred == 0ULL) {
-    return 0ULL;
-  }
-  u64 plit = lk_lit_mk_nat(rt, pred);
-  if (plit == 0ULL) {
-    return 0ULL;
-  }
-  u64 pexpr = lk_expr_mk_lit(rt, plit);
-  if (pexpr == 0ULL) {
-    return 0ULL;
-  }
-  u64 succ_c = lk_mk_const_str2(rt, 3ULL, 0x000000000074614EULL,
-    4ULL, 0x0000000063637573ULL, lk_list_nil());
-  if (succ_c == 0ULL) {
-    (void)lk_dec(rt, pexpr);
-    return 0ULL;
-  }
-  return lk_expr_mk_app(rt, succ_c, pexpr);
-}
-
-u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr) {
-  if (lk_obj_tag(lit_expr) != LK_EXPR_LIT) {
-    return 0ULL;
-  }
-  u64 lit = lk_ctor_get(lit_expr, 0u);
-  if (lk_obj_tag(lit) != LK_LIT_STR) {
-    return 0ULL;
-  }
-  u64 s = lk_ctor_get(lit, 0u);
-  u64 sz = lk_string_size(s);
-  u64 blen = (sz > 0ULL) ? (sz - 1ULL) : 0ULL;
-  u64 *cps = (u64 *)0ULL;
-  u64 ncp = 0ULL;
-  if (blen > 0ULL) {
-    if (blen > 0x01000000ULL) {
-      return 0ULL;
-    }
-    u64 raw = c0_mheap_malloc(&rt->mh, blen << 3ULL);
-    if (raw == 0ULL) {
-      return 0ULL;
-    }
-    cps = (u64 *)raw;
-    u64 i = 0ULL;
-    while (i < blen) {
-      u32 b0 = lk_string_byte_at(s, i);
-      u64 cp = 0ULL;
-      if ((b0 & 0x80u) == 0u) {
-        cp = (u64)b0;
-        i = i + 1ULL;
-      } else if ((b0 & 0xE0u) == 0xC0u && i + 1ULL < blen) {
-        u32 b1 = lk_string_byte_at(s, i + 1ULL);
-        cp = (((u64)(b0 & 0x1Fu)) << 6ULL) | ((u64)(b1 & 0x3Fu));
-        i = i + 2ULL;
-      } else if ((b0 & 0xF0u) == 0xE0u && i + 2ULL < blen) {
-        u32 b1 = lk_string_byte_at(s, i + 1ULL);
-        u32 b2 = lk_string_byte_at(s, i + 2ULL);
-        cp = (((u64)(b0 & 0x0Fu)) << 12ULL) | (((u64)(b1 & 0x3Fu)) << 6ULL) |
-             ((u64)(b2 & 0x3Fu));
-        i = i + 3ULL;
-      } else if ((b0 & 0xF8u) == 0xF0u && i + 3ULL < blen) {
-        u32 b1 = lk_string_byte_at(s, i + 1ULL);
-        u32 b2 = lk_string_byte_at(s, i + 2ULL);
-        u32 b3 = lk_string_byte_at(s, i + 3ULL);
-        cp = (((u64)(b0 & 0x07u)) << 18ULL) | (((u64)(b1 & 0x3Fu)) << 12ULL) |
-             (((u64)(b2 & 0x3Fu)) << 6ULL) | ((u64)(b3 & 0x3Fu));
-        i = i + 4ULL;
-      } else {
-        cp = (u64)b0;
-        i = i + 1ULL;
-      }
-      cps[ncp] = cp;
-      ncp = ncp + 1ULL;
-    }
-  }
-  u64 l0s = lk_list_cons(rt, lk_level_zero(), lk_list_nil());
-  if (l0s == 0ULL) {
-    if ((u64)cps != 0ULL) { c0_mheap_free(&rt->mh, (u64)cps); }
-    return 0ULL;
-  }
-  u64 char_c = lk_mk_const_str1(rt, 4ULL, 0x0000000072616843ULL, lk_list_nil());
-  if (char_c == 0ULL) {
-    (void)lk_dec(rt, l0s);
-    if ((u64)cps != 0ULL) { c0_mheap_free(&rt->mh, (u64)cps); }
-    return 0ULL;
-  }
-  lk_inc(l0s);
-  u64 nil_c = lk_mk_const_str2(rt, 4ULL, 0x000000007473694CULL,
-    3ULL, 0x00000000006C696EULL, l0s);
-  if (nil_c == 0ULL) {
-    (void)lk_dec(rt, char_c);
-    (void)lk_dec(rt, l0s);
-    if ((u64)cps != 0ULL) { c0_mheap_free(&rt->mh, (u64)cps); }
-    return 0ULL;
-  }
-  lk_inc(char_c);
-  u64 acc = lk_expr_mk_app(rt, nil_c, char_c);
-  if (acc == 0ULL) {
-    (void)lk_dec(rt, char_c);
-    (void)lk_dec(rt, l0s);
-    if ((u64)cps != 0ULL) { c0_mheap_free(&rt->mh, (u64)cps); }
-    return 0ULL;
-  }
-  if (ncp > 0ULL) {
-    u64 cons_c = lk_mk_const_str2(rt, 4ULL, 0x000000007473694CULL,
-      4ULL, 0x00000000736E6F63ULL, l0s);
-    if (cons_c == 0ULL) {
-      (void)lk_dec(rt, acc);
-      (void)lk_dec(rt, char_c);
-      c0_mheap_free(&rt->mh, (u64)cps);
-      return 0ULL;
-    }
-    u64 cons_char = lk_expr_mk_app(rt, cons_c, char_c);
-    if (cons_char == 0ULL) {
-      (void)lk_dec(rt, acc);
-      c0_mheap_free(&rt->mh, (u64)cps);
-      return 0ULL;
-    }
-    u64 ofnat_c = lk_mk_const_str2(rt, 4ULL, 0x0000000072616843ULL,
-      5ULL, 0x00000074614E666FULL, lk_list_nil());
-    if (ofnat_c == 0ULL) {
-      (void)lk_dec(rt, cons_char);
-      (void)lk_dec(rt, acc);
-      c0_mheap_free(&rt->mh, (u64)cps);
-      return 0ULL;
-    }
-    u64 k = ncp;
-    u32 oom = 0u;
-    while (k > 0ULL && oom == 0u) {
-      k = k - 1ULL;
-      u64 nlit = lk_lit_mk_nat(rt, lk_box(cps[k]));
-      u64 ne = (nlit != 0ULL) ? lk_expr_mk_lit(rt, nlit) : 0ULL;
-      if (ne == 0ULL) {
-        oom = 1u;
-      } else {
-        lk_inc(ofnat_c);
-        u64 ch = lk_expr_mk_app(rt, ofnat_c, ne);
-        if (ch == 0ULL) {
-          oom = 1u;
-        } else {
-          lk_inc(cons_char);
-          u64 cc = lk_expr_mk_app(rt, cons_char, ch);
-          if (cc == 0ULL) {
-            oom = 1u;
-          } else {
-            acc = lk_expr_mk_app(rt, cc, acc);
-            if (acc == 0ULL) {
-              oom = 1u;
-            }
-          }
-        }
-      }
-    }
-    (void)lk_dec(rt, ofnat_c);
-    (void)lk_dec(rt, cons_char);
-    c0_mheap_free(&rt->mh, (u64)cps);
-    if (oom != 0u) {
-      if (acc != 0ULL) { (void)lk_dec(rt, acc); }
-      return 0ULL;
-    }
-  } else {
-    (void)lk_dec(rt, char_c);
-    (void)lk_dec(rt, l0s);
-    if ((u64)cps != 0ULL) { c0_mheap_free(&rt->mh, (u64)cps); }
-  }
-  u64 oflist = lk_mk_const_str2(rt, 6ULL, 0x0000676E69727453ULL,
-    6ULL, 0x00007473694C666FULL, lk_list_nil());
-  if (oflist == 0ULL) {
-    (void)lk_dec(rt, acc);
-    return 0ULL;
-  }
-  return lk_expr_mk_app(rt, oflist, acc);
-}
-
-u64 lk_reduce_nat_binop(LkRuntime *rt, BiPool *pool, u32 op, u64 na, u64 nb) {
-  if (op == LK_NAT_OP_BEQ || op == LK_NAT_OP_BLE) {
-    u64 b = (op == LK_NAT_OP_BEQ) ? lk_nat_beq(pool, na, nb) : lk_nat_ble(pool, na, nb);
-    if (b != 0ULL) {
-      return lk_mk_const_str2(rt, 4ULL, 0x000000006C6F6F42ULL,
-        4ULL, 0x0000000065757274ULL, lk_list_nil());
-    }
-    return lk_mk_const_str2(rt, 4ULL, 0x000000006C6F6F42ULL,
-      5ULL, 0x00000065736C6166ULL, lk_list_nil());
-  }
-  u64 r = 0ULL;
-  if (op == LK_NAT_OP_ADD) { r = lk_nat_add(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_SUB) { r = lk_nat_sub(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_MUL) { r = lk_nat_mul(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_DIV) { r = lk_nat_div(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_MOD) { r = lk_nat_mod(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_GCD) { r = lk_nat_gcd(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_POW) { r = lk_nat_pow(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_LAND) { r = lk_nat_land(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_LOR) { r = lk_nat_lor(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_XOR) { r = lk_nat_lxor(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_SHL) { r = lk_nat_shl(rt, pool, na, nb); }
-  else if (op == LK_NAT_OP_SHR) { r = lk_nat_shr(rt, pool, na, nb); }
-  else { return 0ULL; }
-  if (r == 0ULL) {
-    return 0ULL;
-  }
-  u64 lit = lk_lit_mk_nat(rt, r);
-  if (lit == 0ULL) {
-    return 0ULL;
-  }
-  return lk_expr_mk_lit(rt, lit);
-}
-
-u64 lk_apply_rev_args(LkRuntime *rt, u64 fn_owned, u64 *rev_args, u64 k) {
-  u64 cur = fn_owned;
-  u64 i = k;
-  while (i > 0ULL) {
-    i = i - 1ULL;
-    u64 arg = rev_args[i];
-    lk_inc(arg);
-    cur = lk_expr_mk_app(rt, cur, arg);
-    if (cur == 0ULL) {
-      return 0ULL;
-    }
-  }
-  return cur;
-}
-
-u64 lk_unfold_definition(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e) {
-  if ((u64)ctx->env == 0ULL) {
-    return 0ULL;
-  }
-  u64 head = e;
-  u64 k = 0ULL;
-  while (lk_obj_tag(head) == LK_EXPR_APP) {
-    k = k + 1ULL;
-    head = lk_ctor_get(head, 0u);
-  }
-  if (lk_obj_tag(head) != LK_EXPR_CONST) {
-    return 0ULL;
-  }
-  u64 ci = lk_env_find(pool, ctx->env, lk_ctor_get(head, 0u));
-  u64 us = lk_ctor_get(head, 1u);
-  if (lk_cinfo_can_unfold(ci, us) == 0u) {
-    return 0ULL;
-  }
-  u64 body = lk_defn_val_value(lk_cinfo_val(ci));
-  u64 lps = lk_cinfo_lparams(ci);
-  u64 inst = lk_expr_instantiate_lparams(rt, pool, body, lps, us);
-  if (inst == 0ULL) {
-    ctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
-  }
-  if (k == 0ULL) {
-    return inst;
-  }
-  if (k > 0x01000000ULL) {
-    (void)lk_dec(rt, inst);
-    ctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
-  }
-  u64 raw = c0_mheap_malloc(&rt->mh, k << 3ULL);
-  if (raw == 0ULL) {
-    (void)lk_dec(rt, inst);
-    ctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
-  }
-  u64 *rev_args = (u64 *)raw;
-  u64 cur = e;
-  u64 i = 0ULL;
-  while (i < k) {
-    rev_args[i] = lk_ctor_get(cur, 1u);
-    cur = lk_ctor_get(cur, 0u);
-    i = i + 1ULL;
-  }
-  u64 out = lk_apply_rev_args(rt, inst, rev_args, k);
-  c0_mheap_free(&rt->mh, raw);
-  if (out == 0ULL) {
-    ctx->last_err = LK_WHNF_ERR_OOM;
-  }
-  return out;
-}
-
-u64 lk_known_proof_type(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e) {
-  if ((u64)ctx->env == 0ULL || lk_obj_tag(e) != LK_EXPR_CONST) {
-    return 0ULL;
-  }
-  u64 ci = lk_env_find(pool, ctx->env, lk_ctor_get(e, 0u));
-  if (ci == 0ULL || lk_cinfo_kind(ci) != LK_CINFO_THM) {
-    return 0ULL;
-  }
-  u64 us = lk_ctor_get(e, 1u);
-  if (lk_cinfo_num_lparams(ci) != lk_list_length(us)) {
-    return 0ULL;
-  }
-  u64 ty = lk_expr_instantiate_lparams(rt, pool, lk_cinfo_type(ci), lk_cinfo_lparams(ci), us);
-  if (ty == 0ULL) {
-    ctx->last_err = LK_WHNF_ERR_OOM;
-    return 0ULL;
-  }
-  return ty;
-}
-"
-
 lk_c0! lkWhnfCoreEngine "
 #include \"c0_growable_alloc.h\"
 #include \"c0_std_bignum.h\"
@@ -953,7 +383,7 @@ extern u64 lk_nat_succ(LkRuntime *rt, BiPool *pool, u64 a);
 extern u64 lk_lit_mk_nat(LkRuntime *rt, u64 n);
 extern u64 lk_expr_mk_app(LkRuntime *rt, u64 fn, u64 arg);
 extern u64 lk_expr_mk_lit(LkRuntime *rt, u64 lit);
-extern u64 lk_expr_update_proj(LkRuntime *rt, u64 orig, u64 ne);
+extern u64 lk_expr_data(u64 o);
 extern u64 lk_expr_instantiate(LkRuntime *rt, u64 e, u64 n, u64 *subst);
 extern u64 lk_expr_instantiate1(LkRuntime *rt, u64 e, u64 v);
 extern u64 lk_expr_instantiate_lparams(LkRuntime *rt, BiPool *pool, u64 e, u64 ps, u64 vs);
@@ -963,8 +393,8 @@ extern u64 lk_ctor_val_nfields(u64 v);
 extern u32 lk_name_eq(BiPool *pool, u64 a, u64 b);
 extern u64 lk_cinfo_val(u64 ci);
 extern u64 lk_cinfo_lparams(u64 ci);
-extern u64 lk_defn_val_value(u64 v);
-extern u64 lk_env_find_defn(BiPool *pool, LkEnv *env, u64 name);
+extern u64 lk_cinfo_value_or_null(u64 ci, u32 allow_opaque);
+extern u64 lk_env_find_delta(BiPool *pool, LkEnv *env, u64 name);
 extern u64 lk_env_find_ctor(BiPool *pool, LkEnv *env, u64 name);
 extern u32 lk_expr_is_ground(u64 e);
 extern u32 lk_cinfo_can_unfold(u64 ci, u64 us);
@@ -973,6 +403,7 @@ extern u64 lk_whnf_cache_insert(LkRuntime *rt, LkWhnfCache *c, u64 key, u64 val)
 extern u32 lk_name_is_nat_op(u64 nm);
 extern u64 lk_expr_to_nat_val(u64 e);
 extern u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr);
+extern u32 lk_nat_op_size_ok(u32 op, u64 na, u64 nb);
 extern u64 lk_reduce_nat_binop(LkRuntime *rt, BiPool *pool, u32 op, u64 na, u64 nb);
 extern u64 lk_apply_rev_args(LkRuntime *rt, u64 fn_owned, u64 *rev_args, u64 k);
 extern u64 lk_unfold_definition(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
@@ -1106,7 +537,6 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         u64 se = lk_ctor_get(cur, 2u);
         lk_inc(se);
         cur = se;
-        cur_delta = 1u;
         continue;
       }
       if (tag == LK_EXPR_APP) {
@@ -1166,7 +596,7 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         top = top + 1ULL;
         lk_inc(head);
         cur = head;
-        cur_delta = 0u;
+        cur_delta = (lk_obj_tag(head) == LK_EXPR_PROJ) ? cur_delta : 0u;
         continue;
       }
       res = cur;
@@ -1205,7 +635,7 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
           stk[f2 + 5ULL] = 0ULL;
           top = top + 1ULL;
           cur = sctor;
-          cur_delta = 1u;
+          cur_delta = pdelta;
           has_res = 0u;
           continue;
         }
@@ -1246,14 +676,8 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
           }
         }
         if (reduced == 0u) {
-          u64 out = lk_expr_update_proj(rt, orig_proj, res);
-          (void)lk_dec(rt, orig_proj);
-          if (out == 0ULL) {
-            res = 0ULL;
-            err = LK_WHNF_ERR_OOM;
-          } else {
-            res = out;
-          }
+          (void)lk_dec(rt, res);
+          res = orig_proj;
         }
       } else if (kind == 2ULL) {
         u64 orig_app = stk[f + 1ULL];
@@ -1287,13 +711,27 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         } else if (htag == LK_EXPR_CONST) {
           u32 nop = ((lk_ctor_get(res, 1u) & LK_SCALAR_MASK) != 0ULL)
             ? lk_name_is_nat_op(lk_ctor_get(res, 0u)) : LK_NAT_OP_NONE;
-          if (nop == LK_NAT_OP_SUCC && nargs == 1ULL) {
+          if (adelta != 0u && nop == LK_NAT_OP_SUCC && nargs == 1ULL &&
+              (lk_expr_data(rev_args[0ULL]) & LK_EXPR_HAS_FVAR_BIT) == 0ULL) {
             u64 arg0 = rev_args[0ULL];
+            u64 base_app = orig_app;
+            if (res != orig_head) {
+              lk_inc(res);
+              base_app = lk_apply_rev_args(rt, res, rev_args, nargs);
+              (void)lk_dec(rt, orig_app);
+              if (base_app == 0ULL) {
+                c0_mheap_free(&rt->mh, (u64)rev_args);
+                (void)lk_dec(rt, res);
+                res = 0ULL;
+                err = LK_WHNF_ERR_OOM;
+                continue;
+              }
+            }
             lk_inc(arg0);
             c0_mheap_free(&rt->mh, (u64)rev_args);
             u64 f2 = top * 6ULL;
             stk[f2] = 3ULL;
-            stk[f2 + 1ULL] = orig_app;
+            stk[f2 + 1ULL] = base_app;
             stk[f2 + 2ULL] = (u64)adelta;
             stk[f2 + 3ULL] = res;
             stk[f2 + 4ULL] = 0ULL;
@@ -1301,19 +739,34 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
             top = top + 1ULL;
             res = 0ULL;
             cur = arg0;
-            cur_delta = 1u;
+            cur_delta = adelta;
             has_res = 0u;
             continue;
           }
-          if (nop >= LK_NAT_OP_ADD && nop <= LK_NAT_OP_SHR && nargs == 2ULL) {
+          if (adelta != 0u && nop >= LK_NAT_OP_ADD && nop <= LK_NAT_OP_SHR && nargs == 2ULL &&
+              ((lk_expr_data(rev_args[1ULL]) | lk_expr_data(rev_args[0ULL])) &
+               LK_EXPR_HAS_FVAR_BIT) == 0ULL) {
             u64 arg0 = rev_args[1ULL];
             u64 arg1 = rev_args[0ULL];
+            u64 base_app = orig_app;
+            if (res != orig_head) {
+              lk_inc(res);
+              base_app = lk_apply_rev_args(rt, res, rev_args, nargs);
+              (void)lk_dec(rt, orig_app);
+              if (base_app == 0ULL) {
+                c0_mheap_free(&rt->mh, (u64)rev_args);
+                (void)lk_dec(rt, res);
+                res = 0ULL;
+                err = LK_WHNF_ERR_OOM;
+                continue;
+              }
+            }
             lk_inc(arg0);
             lk_inc(arg1);
             c0_mheap_free(&rt->mh, (u64)rev_args);
             u64 f2 = top * 6ULL;
             stk[f2] = 4ULL;
-            stk[f2 + 1ULL] = orig_app;
+            stk[f2 + 1ULL] = base_app;
             stk[f2 + 2ULL] = (u64)adelta;
             stk[f2 + 3ULL] = res;
             stk[f2 + 4ULL] = arg1;
@@ -1321,16 +774,16 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
             top = top + 1ULL;
             res = 0ULL;
             cur = arg0;
-            cur_delta = 1u;
+            cur_delta = adelta;
             has_res = 0u;
             continue;
           }
           u32 unfolded = 0u;
           if (adelta != 0u && (u64)ctx->env != 0ULL) {
-            u64 ci = lk_env_find_defn(pool, ctx->env, lk_ctor_get(res, 0u));
+            u64 ci = lk_env_find_delta(pool, ctx->env, lk_ctor_get(res, 0u));
             u64 us = lk_ctor_get(res, 1u);
             if (lk_cinfo_can_unfold(ci, us) != 0u) {
-              u64 val = lk_defn_val_value(lk_cinfo_val(ci));
+              u64 val = lk_cinfo_value_or_null(ci, 0u);
               u64 inst = lk_expr_instantiate_lparams(rt, pool, val, lk_cinfo_lparams(ci), us);
               u64 next = (inst != 0ULL) ? lk_apply_rev_args(rt, inst, rev_args, nargs) : 0ULL;
               c0_mheap_free(&rt->mh, (u64)rev_args);
@@ -1376,6 +829,12 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
             if (out == 0ULL) {
               res = 0ULL;
               err = LK_WHNF_ERR_OOM;
+            } else if (htag == LK_EXPR_APP || htag == LK_EXPR_PROJ ||
+                       htag == LK_EXPR_LETE || htag == LK_EXPR_MDATA) {
+              res = 0ULL;
+              cur = out;
+              cur_delta = adelta;
+              has_res = 0u;
             } else {
               res = out;
             }
@@ -1400,31 +859,51 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
             res = out;
           }
         } else {
-          u64 out = lk_expr_mk_app(rt, head_c, res);
-          (void)lk_dec(rt, orig_app);
-          if (out == 0ULL) {
-            res = 0ULL;
-            err = LK_WHNF_ERR_OOM;
-          } else {
-            res = out;
-          }
+          (void)lk_dec(rt, res);
+          (void)lk_dec(rt, head_c);
+          res = orig_app;
         }
       } else if (kind == 4ULL) {
         u64 orig_app = stk[f + 1ULL];
-        u64 adelta = stk[f + 2ULL];
+        u32 adelta = (u32)stk[f + 2ULL];
         u64 head_c = stk[f + 3ULL];
         u64 arg1 = stk[f + 4ULL];
         u64 nop = stk[f + 5ULL];
-        stk[f] = 5ULL;
-        stk[f + 1ULL] = orig_app;
-        stk[f + 2ULL] = adelta;
-        stk[f + 3ULL] = head_c;
-        stk[f + 4ULL] = res;
-        stk[f + 5ULL] = nop;
-        res = 0ULL;
-        cur = arg1;
-        cur_delta = 1u;
-        has_res = 0u;
+        if (lk_expr_to_nat_val(res) == 0ULL) {
+          top = top - 1ULL;
+          (void)lk_dec(rt, res);
+          (void)lk_dec(rt, arg1);
+          (void)lk_dec(rt, head_c);
+          if (adelta != 0u && (u64)ctx->env != 0ULL) {
+            u64 unf = lk_unfold_definition(rt, pool, ctx, orig_app);
+            if (ctx->last_err != LK_WHNF_ERR_OK) {
+              (void)lk_dec(rt, orig_app);
+              res = 0ULL;
+              err = ctx->last_err;
+            } else if (unf != 0ULL) {
+              (void)lk_dec(rt, orig_app);
+              res = 0ULL;
+              cur = unf;
+              cur_delta = adelta;
+              has_res = 0u;
+            } else {
+              res = orig_app;
+            }
+          } else {
+            res = orig_app;
+          }
+        } else {
+          stk[f] = 5ULL;
+          stk[f + 1ULL] = orig_app;
+          stk[f + 2ULL] = (u64)adelta;
+          stk[f + 3ULL] = head_c;
+          stk[f + 4ULL] = res;
+          stk[f + 5ULL] = nop;
+          res = 0ULL;
+          cur = arg1;
+          cur_delta = adelta;
+          has_res = 0u;
+        }
       } else {
         u64 orig_app = stk[f + 1ULL];
         u32 adelta = (u32)stk[f + 2ULL];
@@ -1434,50 +913,48 @@ u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_
         top = top - 1ULL;
         u64 na = lk_expr_to_nat_val(ra);
         u64 nb = lk_expr_to_nat_val(res);
-        u32 exp_ok = 1u;
-        if (nb != 0ULL && (nop == LK_NAT_OP_POW || nop == LK_NAT_OP_SHL) &&
-            lk_nat_to_u64_sat(nb) > 16777216ULL) {
-          exp_ok = 0u;
-        }
-        if (na != 0ULL && nb != 0ULL && exp_ok != 0u) {
-          u64 out = lk_reduce_nat_binop(rt, pool, nop, na, nb);
+        if (na != 0ULL && nb != 0ULL) {
+          if (lk_nat_op_size_ok(nop, na, nb) == 0u) {
+            (void)lk_dec(rt, res);
+            (void)lk_dec(rt, ra);
+            (void)lk_dec(rt, head_c);
+            (void)lk_dec(rt, orig_app);
+            res = 0ULL;
+            err = LK_WHNF_ERR_NAT_TOO_BIG;
+          } else {
+            u64 out = lk_reduce_nat_binop(rt, pool, nop, na, nb);
+            (void)lk_dec(rt, res);
+            (void)lk_dec(rt, ra);
+            (void)lk_dec(rt, head_c);
+            (void)lk_dec(rt, orig_app);
+            if (out == 0ULL) {
+              res = 0ULL;
+              err = LK_WHNF_ERR_OOM;
+            } else {
+              res = out;
+            }
+          }
+        } else {
           (void)lk_dec(rt, res);
           (void)lk_dec(rt, ra);
           (void)lk_dec(rt, head_c);
-          (void)lk_dec(rt, orig_app);
-          if (out == 0ULL) {
-            res = 0ULL;
-            err = LK_WHNF_ERR_OOM;
-          } else {
-            res = out;
-          }
-        } else {
-          u64 app1 = lk_expr_mk_app(rt, head_c, ra);
-          u64 app2 = (app1 != 0ULL) ? lk_expr_mk_app(rt, app1, res) : 0ULL;
-          if (app1 == 0ULL) {
-            (void)lk_dec(rt, res);
-          }
-          (void)lk_dec(rt, orig_app);
-          if (app2 == 0ULL) {
-            res = 0ULL;
-            err = LK_WHNF_ERR_OOM;
-          } else if (adelta != 0u && (u64)ctx->env != 0ULL) {
-            u64 unf = lk_unfold_definition(rt, pool, ctx, app2);
+          if (adelta != 0u && (u64)ctx->env != 0ULL) {
+            u64 unf = lk_unfold_definition(rt, pool, ctx, orig_app);
             if (ctx->last_err != LK_WHNF_ERR_OK) {
-              (void)lk_dec(rt, app2);
+              (void)lk_dec(rt, orig_app);
               res = 0ULL;
               err = ctx->last_err;
             } else if (unf != 0ULL) {
-              (void)lk_dec(rt, app2);
+              (void)lk_dec(rt, orig_app);
               res = 0ULL;
               cur = unf;
               cur_delta = adelta;
               has_res = 0u;
             } else {
-              res = app2;
+              res = orig_app;
             }
           } else {
-            res = app2;
+            res = orig_app;
           }
         }
       }
@@ -1541,14 +1018,16 @@ extern u32 lk_pset_contains(LkPtrPairSet *s, u64 a, u64 b);
 extern u32 lk_pset_insert(C0MultiHeap *mh, LkPtrPairSet *s, u64 a, u64 b);
 extern u32 lk_rh_compare(u64 h1, u64 h2);
 extern u64 lk_cinfo_hints(u64 ci);
-extern u64 lk_env_find_defn(BiPool *pool, LkEnv *env, u64 name);
+extern u64 lk_env_find_delta(BiPool *pool, LkEnv *env, u64 name);
 extern u32 lk_expr_is_ground(u64 e);
 extern u32 lk_cinfo_can_unfold(u64 ci, u64 us);
 extern u64 lk_nat_lit_to_ctor(LkRuntime *rt, BiPool *pool, u64 lit_expr);
 extern u64 lk_str_lit_to_ctor(LkRuntime *rt, u64 lit_expr);
+extern u32 lk_is_str_oflist_app(u64 e);
 extern u64 lk_unfold_definition(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
 extern u64 lk_known_proof_type(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
 extern u64 lk_whnf_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e, u32 unfold_delta);
+extern u64 lk_whnf(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 e);
 extern u64 lk_expr_instantiate1(LkRuntime *rt, u64 e, u64 v);
 extern u32 lk_is_prop_sort(u64 e);
 extern u64 lk_env_find(BiPool *pool, LkEnv *env, u64 name);
@@ -1738,14 +1217,16 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
     if (pair_ok == 0u) {
       u64 wt = lk_whnf_cheap(rt, pool, ctx, ct);
       if (wt == 0ULL) {
-        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
+        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+          : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
         done = 1u;
         break;
       }
       u64 ws = lk_whnf_cheap(rt, pool, ctx, cs);
       if (ws == 0ULL) {
         (void)lk_dec(rt, wt);
-        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
+        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+          : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
         done = 1u;
         break;
       }
@@ -1807,6 +1288,39 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
           cs = d2;
           continue;
         } else {
+          /* Upstream `type_checker.cpp:1022`: proof irrelevance runs BEFORE lazy delta. */
+          if (ctx->proof_irrel_ok != 0u) {
+            u64 pt = lk_known_proof_type(rt, pool, ctx, ct);
+            if (pt != 0ULL && lk_type_is_prop(rt, pool, ctx, pt) == 0u) {
+              (void)lk_dec(rt, pt);
+              pt = 0ULL;
+            }
+            if (ctx->last_err != LK_WHNF_ERR_OK) {
+              if (pt != 0ULL) { (void)lk_dec(rt, pt); }
+              res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+                : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG)
+                  ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
+              done = 1u;
+              break;
+            }
+            u64 ps2 = (pt != 0ULL) ? lk_known_proof_type(rt, pool, ctx, cs) : 0ULL;
+            if (ctx->last_err != LK_WHNF_ERR_OK) {
+              if (pt != 0ULL) { (void)lk_dec(rt, pt); }
+              res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+                : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG)
+                  ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
+              done = 1u;
+              break;
+            }
+            if (pt != 0ULL && ps2 != 0ULL) {
+              (void)lk_dec(rt, ct);
+              (void)lk_dec(rt, cs);
+              ct = pt;
+              cs = ps2;
+              continue;
+            }
+            if (pt != 0ULL) { (void)lk_dec(rt, pt); }
+          }
           u64 ht = ct;
           u64 kt = 0ULL;
           while (lk_obj_tag(ht) == LK_EXPR_APP) {
@@ -1823,13 +1337,13 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
           u64 cis = 0ULL;
           if ((u64)ctx->env != 0ULL) {
             if (lk_obj_tag(ht) == LK_EXPR_CONST) {
-              u64 c1 = lk_env_find_defn(pool, ctx->env, lk_ctor_get(ht, 0u));
+              u64 c1 = lk_env_find_delta(pool, ctx->env, lk_ctor_get(ht, 0u));
               if (lk_cinfo_can_unfold(c1, lk_ctor_get(ht, 1u)) != 0u) {
                 cit = c1;
               }
             }
             if (lk_obj_tag(hs) == LK_EXPR_CONST) {
-              u64 c2 = lk_env_find_defn(pool, ctx->env, lk_ctor_get(hs, 0u));
+              u64 c2 = lk_env_find_delta(pool, ctx->env, lk_ctor_get(hs, 0u));
               if (lk_cinfo_can_unfold(c2, lk_ctor_get(hs, 1u)) != 0u) {
                 cis = c2;
               }
@@ -2024,73 +1538,81 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
             pair_ok = 1u;
           } else if (tt == LK_EXPR_LIT && ts != LK_EXPR_LIT) {
             u32 lt = lk_obj_tag(lk_ctor_get(ct, 0u));
-            u64 conv = (lt == LK_LIT_NAT)
-              ? lk_nat_lit_to_ctor(rt, pool, ct) : lk_str_lit_to_ctor(rt, ct);
-            if (conv == 0ULL) {
-              ctx->last_err = LK_WHNF_ERR_OOM;
-              res = LK_DEFEQ_OOM;
-              done = 1u;
-              break;
-            }
-            if (lt == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
-              u32 heq2 = (ts == LK_EXPR_APP)
-                ? lk_expr_eqv(rt, pool, lk_ctor_get(conv, 0u), lk_ctor_get(cs, 0u)) : 0u;
-              if (heq2 == LK_RES_OOM) {
-                (void)lk_dec(rt, conv);
+            if (lt == LK_LIT_STR && lk_is_str_oflist_app(cs) == 0u) {
+              pair_fail = 1u;
+            } else {
+              u64 conv = (lt == LK_LIT_NAT)
+                ? lk_nat_lit_to_ctor(rt, pool, ct) : lk_str_lit_to_ctor(rt, ct);
+              if (conv == 0ULL) {
                 ctx->last_err = LK_WHNF_ERR_OOM;
                 res = LK_DEFEQ_OOM;
                 done = 1u;
                 break;
               }
-              if (heq2 == 1u) {
-                u64 np = lk_ctor_get(conv, 1u);
-                u64 na = lk_ctor_get(cs, 1u);
-                lk_inc(np); lk_inc(na);
-                (void)lk_dec(rt, conv); (void)lk_dec(rt, ct); (void)lk_dec(rt, cs);
-                ct = np; cs = na;
+              if (lt == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
+                u32 heq2 = (ts == LK_EXPR_APP)
+                  ? lk_expr_eqv(rt, pool, lk_ctor_get(conv, 0u), lk_ctor_get(cs, 0u)) : 0u;
+                if (heq2 == LK_RES_OOM) {
+                  (void)lk_dec(rt, conv);
+                  ctx->last_err = LK_WHNF_ERR_OOM;
+                  res = LK_DEFEQ_OOM;
+                  done = 1u;
+                  break;
+                }
+                if (heq2 == 1u) {
+                  u64 np = lk_ctor_get(conv, 1u);
+                  u64 na = lk_ctor_get(cs, 1u);
+                  lk_inc(np); lk_inc(na);
+                  (void)lk_dec(rt, conv); (void)lk_dec(rt, ct); (void)lk_dec(rt, cs);
+                  ct = np; cs = na;
+                  continue;
+                }
+                (void)lk_dec(rt, conv);
+                pair_fail = 1u;
+              } else {
+                (void)lk_dec(rt, ct);
+                ct = conv;
                 continue;
               }
-              (void)lk_dec(rt, conv);
-              pair_fail = 1u;
-            } else {
-              (void)lk_dec(rt, ct);
-              ct = conv;
-              continue;
             }
           } else if (ts == LK_EXPR_LIT && tt != LK_EXPR_LIT) {
             u32 ls = lk_obj_tag(lk_ctor_get(cs, 0u));
-            u64 conv = (ls == LK_LIT_NAT)
-              ? lk_nat_lit_to_ctor(rt, pool, cs) : lk_str_lit_to_ctor(rt, cs);
-            if (conv == 0ULL) {
-              ctx->last_err = LK_WHNF_ERR_OOM;
-              res = LK_DEFEQ_OOM;
-              done = 1u;
-              break;
-            }
-            if (ls == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
-              u32 heq2 = (tt == LK_EXPR_APP)
-                ? lk_expr_eqv(rt, pool, lk_ctor_get(ct, 0u), lk_ctor_get(conv, 0u)) : 0u;
-              if (heq2 == LK_RES_OOM) {
-                (void)lk_dec(rt, conv);
+            if (ls == LK_LIT_STR && lk_is_str_oflist_app(ct) == 0u) {
+              pair_fail = 1u;
+            } else {
+              u64 conv = (ls == LK_LIT_NAT)
+                ? lk_nat_lit_to_ctor(rt, pool, cs) : lk_str_lit_to_ctor(rt, cs);
+              if (conv == 0ULL) {
                 ctx->last_err = LK_WHNF_ERR_OOM;
                 res = LK_DEFEQ_OOM;
                 done = 1u;
                 break;
               }
-              if (heq2 == 1u) {
-                u64 na = lk_ctor_get(ct, 1u);
-                u64 np = lk_ctor_get(conv, 1u);
-                lk_inc(na); lk_inc(np);
-                (void)lk_dec(rt, conv); (void)lk_dec(rt, ct); (void)lk_dec(rt, cs);
-                ct = na; cs = np;
+              if (ls == LK_LIT_NAT && lk_obj_tag(conv) == LK_EXPR_APP) {
+                u32 heq2 = (tt == LK_EXPR_APP)
+                  ? lk_expr_eqv(rt, pool, lk_ctor_get(ct, 0u), lk_ctor_get(conv, 0u)) : 0u;
+                if (heq2 == LK_RES_OOM) {
+                  (void)lk_dec(rt, conv);
+                  ctx->last_err = LK_WHNF_ERR_OOM;
+                  res = LK_DEFEQ_OOM;
+                  done = 1u;
+                  break;
+                }
+                if (heq2 == 1u) {
+                  u64 na = lk_ctor_get(ct, 1u);
+                  u64 np = lk_ctor_get(conv, 1u);
+                  lk_inc(na); lk_inc(np);
+                  (void)lk_dec(rt, conv); (void)lk_dec(rt, ct); (void)lk_dec(rt, cs);
+                  ct = na; cs = np;
+                  continue;
+                }
+                (void)lk_dec(rt, conv);
+                pair_fail = 1u;
+              } else {
+                (void)lk_dec(rt, cs);
+                cs = conv;
                 continue;
               }
-              (void)lk_dec(rt, conv);
-              pair_fail = 1u;
-            } else {
-              (void)lk_dec(rt, cs);
-              cs = conv;
-              continue;
             }
           } else if (tt == LK_EXPR_PROJ && ts == LK_EXPR_PROJ) {
             /* Upstream `is_def_eq_core`: struct name, proj idx, and struct expr must match. */
@@ -2108,14 +1630,16 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
             }
             pair_fail = 1u;
           } else if (tt == LK_EXPR_LAM || ts == LK_EXPR_LAM) {
-            /* Lambda-eta under binders: `fun x => f x` == `lower(f, 1, 1)` if `!hasLoose(f, 0)`. */
+            /* Lambda-eta under binders (rejecting non-function Sort/ForallE/Lit heads). */
             u64 lam = (tt == LK_EXPR_LAM) ? ct : cs;
             u64 bd = lk_ctor_get(lam, 2u);
             u32 eta = 0u;
             if (lk_obj_tag(bd) == LK_EXPR_APP) {
               u64 fv = lk_ctor_get(bd, 0u);
               u64 av = lk_ctor_get(bd, 1u);
-              if (lk_obj_tag(av) == LK_EXPR_BVAR && lk_ctor_get(av, 0u) == 1ULL) {
+              u32 fvt = lk_obj_tag(fv);
+              if (lk_obj_tag(av) == LK_EXPR_BVAR && lk_ctor_get(av, 0u) == 1ULL &&
+                  fvt != LK_EXPR_SORT && fvt != LK_EXPR_FORALLE && fvt != LK_EXPR_LIT) {
                 u32 hb = lk_expr_has_loose_bvar(rt, fv, 0ULL);
                 if (hb == LK_RES_OOM) {
                   ctx->last_err = LK_WHNF_ERR_OOM;
@@ -2147,33 +1671,37 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
         }
       }
     }
-    if (pair_fail != 0u && ctx->proof_irrel_ok != 0u) {
-      u64 pt = lk_known_proof_type(rt, pool, ctx, ct);
-      if (pt != 0ULL && lk_type_is_prop(rt, pool, ctx, pt) == 0u) {
-        (void)lk_dec(rt, pt);
-        pt = 0ULL;
+    if (pair_fail != 0u) {
+      /* Try non-cheap WHNF (e.g. Nat.* / Proj-delta) before giving up (`type_checker.cpp:989`). */
+      u32 tt2 = lk_obj_tag(ct);
+      u32 ts2 = lk_obj_tag(cs);
+      if (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ ||
+          ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ) {
+        u32 ft_owned = (tt2 == LK_EXPR_APP || tt2 == LK_EXPR_PROJ) ? 1u : 0u;
+        u32 fs_owned = (ts2 == LK_EXPR_APP || ts2 == LK_EXPR_PROJ) ? 1u : 0u;
+        u64 ft = (ft_owned != 0u) ? lk_whnf(rt, pool, ctx, ct) : ct;
+        if (ft == 0ULL) {
+          res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+            : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
+          done = 1u;
+          break;
+        }
+        u64 fs = (fs_owned != 0u) ? lk_whnf(rt, pool, ctx, cs) : cs;
+        if (fs == 0ULL) {
+          if (ft_owned != 0u) { (void)lk_dec(rt, ft); }
+          res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL
+            : ((ctx->last_err == LK_WHNF_ERR_NAT_TOO_BIG) ? LK_DEFEQ_NAT_TOO_BIG : LK_DEFEQ_OOM);
+          done = 1u;
+          break;
+        }
+        if (ft != ct || fs != cs) {
+          if (ft_owned != 0u) { (void)lk_dec(rt, ct); ct = ft; }
+          if (fs_owned != 0u) { (void)lk_dec(rt, cs); cs = fs; }
+          continue;
+        }
+        if (ft_owned != 0u) { (void)lk_dec(rt, ft); }
+        if (fs_owned != 0u) { (void)lk_dec(rt, fs); }
       }
-      if (ctx->last_err != LK_WHNF_ERR_OK) {
-        if (pt != 0ULL) { (void)lk_dec(rt, pt); }
-        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
-        done = 1u;
-        break;
-      }
-      u64 ps2 = (pt != 0ULL) ? lk_known_proof_type(rt, pool, ctx, cs) : 0ULL;
-      if (ctx->last_err != LK_WHNF_ERR_OK) {
-        if (pt != 0ULL) { (void)lk_dec(rt, pt); }
-        res = (ctx->last_err == LK_WHNF_ERR_FUEL) ? LK_DEFEQ_FUEL : LK_DEFEQ_OOM;
-        done = 1u;
-        break;
-      }
-      if (pt != 0ULL && ps2 != 0ULL) {
-        (void)lk_dec(rt, ct);
-        (void)lk_dec(rt, cs);
-        ct = pt;
-        cs = ps2;
-        continue;
-      }
-      if (pt != 0ULL) { (void)lk_dec(rt, pt); }
     }
     if (pair_fail != 0u) {
       (void)lk_dec(rt, ct);
@@ -2265,23 +1793,23 @@ u32 lk_is_def_eq_core(LkRuntime *rt, BiPool *pool, LkWhnfCtx *ctx, u64 a, u64 b)
 }
 "
 
-/-- All `WhnfCore` C0 functions (`13 + 13 + 3 + 3 = 32` functions). -/
+/-- All `WhnfCore` C0 functions (`13 + 16 + 3 + 3 = 35` functions). -/
 @[expose] def lkWhnfCore_fns : List Fn :=
   lkWhnfCacheCore_fns ++ lkWhnfLitUnfold_fns ++ lkWhnfCoreEngine_fns ++ lkIsDefEqEngine_fns
 
-/-- Closed acyclic `LeanQbe.T.Module` combining the full `LK-2b` Core + `LK-2c` Env/Decl/Whnf. -/
+/-- Closed acyclic `LeanQbe.T.Module` combining `LK-2b` Core + `LK-2c` Env/Decl/UpstreamEnv/Whnf. -/
 @[expose] def lkEnvFullMod : LeanQbe.T.Module :=
-  { fns := lkCoreFullMod.fns ++ lkDecl_fns ++ lkEnv_fns ++ lkWhnfCore_fns
+  { fns := lkCoreFullMod.fns ++ lkDecl_fns ++ lkUpstreamEnv_fns ++ lkEnv_fns ++ lkWhnfCore_fns
     externs := []
     exits := [] }
 
 end
 
 #guard lkWhnfCacheCore_fns.length == 13
-#guard lkWhnfLitUnfold_fns.length == 13
+#guard lkWhnfLitUnfold_fns.length == 15
 #guard lkWhnfCoreEngine_fns.length == 3
 #guard lkIsDefEqEngine_fns.length == 3
-#guard lkWhnfCore_fns.length == 32
+#guard lkWhnfCore_fns.length == 34
 #guard (lkEnvFullMod.fns.map Fn.name).eraseDups.length == lkEnvFullMod.fns.length
 #guard lkEnvFullMod.checkAcyclicTrie == true
 #guard lkWhnfCore_fns.all (fun f => f.as.length <= 6)
@@ -2307,25 +1835,6 @@ theorem lkWhnfCacheCore_fns_wf : ∀ f ∈ lkWhnfCacheCore_fns, f.Wf := by
   · exact lk_whnf_ctx_set_fuel_wf
   · exact lk_whnf_ctx_last_err_wf
   · exact lk_whnf_ctx_sync_wf
-
-theorem lkWhnfLitUnfold_fns_wf : ∀ f ∈ lkWhnfLitUnfold_fns, f.Wf := by
-  intro f hf
-  simp only [lkWhnfLitUnfold_fns, List.mem_cons, List.not_mem_nil, or_false] at hf
-  rcases hf with
-    rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact lk_str_eq_u64_le_wf
-  · exact lk_name_is_str1_wf
-  · exact lk_name_is_nat_op_wf
-  · exact lk_mk_ascii_str_u64_wf
-  · exact lk_mk_const_str1_wf
-  · exact lk_mk_const_str2_wf
-  · exact lk_expr_to_nat_val_wf
-  · exact lk_nat_lit_to_ctor_wf
-  · exact lk_str_lit_to_ctor_wf
-  · exact lk_reduce_nat_binop_wf
-  · exact lk_apply_rev_args_wf
-  · exact lk_unfold_definition_wf
-  · exact lk_known_proof_type_wf
 
 theorem lkWhnfCoreEngine_fns_wf : ∀ f ∈ lkWhnfCoreEngine_fns, f.Wf := by
   intro f hf

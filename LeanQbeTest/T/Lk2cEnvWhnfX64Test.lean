@@ -52,7 +52,7 @@ open LeanQbeTest.T.Lk2cEnvWhnfDualCommon
 
 #guard lk2cDeclHintsNativeMod.fns.length == 15
 #guard lk2cDeclHintsNativeMod.checkAcyclic == true
-#guard lk2cEnvWhnfNativeMod.fns.length == 15
+#guard lk2cEnvWhnfNativeMod.fns.length == 20
 #guard lk2cEnvWhnfNativeMod.checkAcyclic == true
 
 open scoped LeanQbe.T in
