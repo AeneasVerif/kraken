@@ -4,17 +4,22 @@
 # Resolves Lean sysroot (`LEAN_SYSROOT` or `lean --print-prefix`) and toolchain binaries dynamically
 # (zero hardcoded personal paths). Produces an isolated shadow/swapped toolchain copy where
 # `bin/leanchecker` is statically relinked with `ld.lld --wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb`
-# (plus kernel stats wrappers), compiling the verified C0->C99 `lkHookDispatchMod` hook and trusted
+# (plus kernel stats wrappers), compiling the verified C0->C99 `lkWpHookMod` + Mode-V zero-SFI
+# JIT emitter (`jitWpX64Emit_module` on x86-64 / `jitWpA64Emit_module` on AArch64) and trusted
 # `EnvPinned` DAG snapshot with `-fno-strict-aliasing`.
 #
 # Modes:
-#   --mode shadow : Differential shadow-check: runs BOTH `lk_hook_eval_ro` and `__real_whnf_core`
-#                   and verifies exact structural equality (`lk_ro_expr_eq`), aborting on mismatch.
+#   --mode shadow : Differential shadow-check: runs BOTH verified hook (Stage T1 CoreVM for
+#                   `runSafeLqb0`, Stage T2 Mode-V Zero-SFI JIT for `runSafeLqb0Wp`) and
+#                   `__real_whnf_core`, verifying exact structural equality (`lk_ro_expr_eq`) +
+#                   `is_def_eq`, aborting on mismatch.
 #   --mode swap   : Fast swap-in: short-circuits `__real_whnf_core` whenever `lk_hook_eval_ro`
-#                   succeeds (`out.ok == 1`), constructing `Res.ok (Prod.mk rc outBuf)`.
+#                   (Stage T1) or proof-gated Mode-V Zero-SFI JIT (Stage T2) succeeds, constructing
+#                   `Res.ok (Prod.mk rc outBuf)`.
 #   --mode smoke  : Builds `--mode swap` in a temporary directory and runs live kernel replay on
-#                   both `--smoke-module` (`Init.Prelude`) and a live `runSafeLqb0` trigger check,
-#                   verifying `add_decl > 0` and `hook_hits > 0`.
+#                   `--smoke-module` (`Init.Prelude`), a live Stage T1 `runSafeLqb0` trigger check
+#                   (`hook_hits > 0`), and a live Stage T2 `runSafeLqb0Wp` Mode-V JIT check
+#                   (`wp_jit_hits > 0`).
 
 set -euo pipefail
 
@@ -232,22 +237,53 @@ done
 OBJS=()
 
 if [ "$NO_DEFAULT_SHIM" -eq 0 ]; then
-  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/Dispatch.olean" ]; then
-    echo "ERROR: missing Dispatch.olean; build LeanQbe.T.Examples.LeanKernel.Accel.Hook.Cert first" >&2
+  HOST_ARCH="$(uname -m)"
+  case "$HOST_ARCH" in
+    x86_64|amd64)
+      JIT_WP_MOD_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64.EmitC0Program"
+      JIT_WP_MOD_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpX64"
+      JIT_WP_MOD_EXPR="jitWpX64Emit_module"
+      JIT_WP_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpX64/EmitC0Program.olean"
+      ;;
+    aarch64|arm64)
+      JIT_WP_MOD_IMPORT="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64.EmitC0"
+      JIT_WP_MOD_OPEN="LeanQbe.T.Examples.LeanKernel.Accel.JitWpA64"
+      JIT_WP_MOD_EXPR="jitWpA64Emit_module"
+      JIT_WP_OLEAN="$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/JitWpA64/EmitC0.olean"
+      ;;
+    *)
+      echo "ERROR: unsupported host architecture '$HOST_ARCH' (expected x86_64 or aarch64)" >&2
+      exit 1
+      ;;
+  esac
+
+  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/Hook/DispatchWp.olean" ]; then
+    echo "ERROR: missing DispatchWp.olean; build LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp first" >&2
+    exit 1
+  fi
+  if [ ! -f "$REPO_ROOT/.lake/build/lib/lean/LeanQbe/T/Examples/LeanKernel/Accel/WpTrigger.olean" ]; then
+    echo "ERROR: missing WpTrigger.olean; build LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger first" >&2
+    exit 1
+  fi
+  if [ ! -f "$JIT_WP_OLEAN" ]; then
+    echo "ERROR: missing $JIT_WP_OLEAN; build $JIT_WP_MOD_IMPORT first" >&2
     exit 1
   fi
 
   EMIT_ENV_DIR="$WORK_DIR"
   (
     cd "$REPO_ROOT"
-    LK_EMIT_DIR="$EMIT_ENV_DIR" lake env lean --stdin <<'EOF'
-import Lean
-import LeanQbe.T.PrintC
-import LeanQbe.T.Frontend.C0.Elab
-import LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
-import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec
-
-open Lean LeanQbe.T LeanQbe.T.Examples.LeanKernel.Accel.Hook.Dispatch
+    {
+      printf 'import Lean\n'
+      printf 'import LeanQbe.T.PrintC\n'
+      printf 'import LeanQbe.T.Frontend.C0.Elab\n'
+      printf 'import LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp\n'
+      printf 'import LeanQbe.T.Examples.LeanKernel.Accel.InterpSpec\n'
+      printf 'import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger\n'
+      printf 'import %s\n' "$JIT_WP_MOD_IMPORT"
+      printf 'open Lean LeanQbe.T LeanQbe.T.Examples.LeanKernel.Accel.Hook.DispatchWp %s\n' "$JIT_WP_MOD_OPEN"
+      printf 'private abbrev lkSelectedJitWpMod : LeanQbe.T.Module := %s\n' "$JIT_WP_MOD_EXPR"
+      cat <<'EOF'
 
 private structure ExactExpr where
   e : Lean.Expr
@@ -280,50 +316,74 @@ private def escCStr (s : String) : String := Id.run do
   let hdrs := Frontend.C0.getC0Headers env
   IO.FS.writeFile s!"{dir}/c0_growable_alloc.h" (hdrs.getD "c0_growable_alloc.h" "")
   IO.FS.writeFile s!"{dir}/lk_accel_hook.h" (hdrs.getD "lk_accel_hook.h" "")
-  match PrintC.ppTModule lkHookDispatchMod with
+  IO.FS.writeFile s!"{dir}/lk_proof_gate.h" (hdrs.getD "lk_proof_gate.h" "")
+  let wpNames : Std.HashSet String :=
+    lkWpHookMod.fns.foldl (fun s f => s.insert f.name) {}
+  let combinedMod : LeanQbe.T.Module :=
+    { fns := lkWpHookMod.fns ++ (lkSelectedJitWpMod.fns.filter fun f => !wpNames.contains f.name)
+      externs := [], exits := [] }
+  match PrintC.ppTModule combinedMod with
   | .ok s => IO.FS.writeFile s!"{dir}/lk_hook.c" s
-  | .error e => throwError "PrintC lkHookDispatchMod failed: {e}"
-  match PrintC.ppTHeader lkHookDispatchMod with
+  | .error e => throwError "PrintC combinedMod failed: {e}"
+  match PrintC.ppTHeader combinedMod with
   | .ok s => IO.FS.writeFile s!"{dir}/lk_hook.h" s
-  | .error e => throwError "PrintC ppTHeader lkHookDispatchMod failed: {e}"
+  | .error e => throwError "PrintC ppTHeader combinedMod failed: {e}"
 
-  let mut visited : NameHashSet := {}
-  let mut q : List Name := [
+  let pushNm (vis : NameHashSet) (acc : List Name) (n : Name) : List Name :=
+    if vis.contains n then acc else n :: acc
+  let runClosure (seeds : List Name) (vis0 : NameHashSet) (list0 : Array (Name × ConstantInfo)) :
+      CoreM (NameHashSet × Array (Name × ConstantInfo)) := do
+    let mut visited := vis0
+    let mut q : List Name := []
+    for s in seeds do
+      q := pushNm visited q s
+    let mut constList := list0
+    while !q.isEmpty do
+      let nm :: rest := q | break
+      q := rest
+      if visited.contains nm then continue
+      visited := visited.insert nm
+      let some ci := env.find? nm | throwError "missing {nm}"
+      match ci with
+      | .quotInfo _ =>
+        if nm != ``Quot && nm != ``Quot.mk && nm != ``Quot.lift && nm != ``Quot.ind then
+          throwError "refusing unexpected quotInfo {nm}"
+      | _ =>
+        constList := constList.push (nm, ci)
+      for m in ci.getUsedConstantsAsSet do
+        q := pushNm visited q m
+      match ci with
+      | .defnInfo d =>
+        for m in d.all do q := pushNm visited q m
+      | .thmInfo t =>
+        for m in t.all do q := pushNm visited q m
+      | .inductInfo ind =>
+        for m in ind.all do q := pushNm visited q m
+        for m in ind.ctors do q := pushNm visited q m
+      | .ctorInfo c =>
+        q := pushNm visited q c.induct
+      | .recInfo r =>
+        for m in r.all do q := pushNm visited q m
+        for rule in r.rules do
+          q := pushNm visited q rule.ctor
+          for m in rule.rhs.getUsedConstants do
+            q := pushNm visited q m
+      | _ => pure ()
+    return (visited, constList)
+
+  let (visBase, listBase) ← runClosure [
     ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0,
     ``Nat, ``Nat.zero, ``Nat.succ,
     ``Prod, ``Prod.mk,
     ``LeanQbe.T.Examples.LeanKernel.Accel.Res,
-    ``LeanQbe.T.Examples.LeanKernel.Accel.Res.ok
-  ]
-  let mut constList : Array (Name × ConstantInfo) := #[]
-  let pushNm (vis : NameHashSet) (acc : List Name) (n : Name) : List Name :=
-    if vis.contains n then acc else n :: acc
-  while !q.isEmpty do
-    let nm :: rest := q | break
-    q := rest
-    if visited.contains nm then continue
-    visited := visited.insert nm
-    let some ci := env.find? nm | throwError "missing {nm}"
-    constList := constList.push (nm, ci)
-    for m in ci.getUsedConstantsAsSet do
-      q := pushNm visited q m
-    match ci with
-    | .defnInfo d =>
-      for m in d.all do q := pushNm visited q m
-    | .thmInfo t =>
-      for m in t.all do q := pushNm visited q m
-    | .inductInfo ind =>
-      for m in ind.all do q := pushNm visited q m
-      for m in ind.ctors do q := pushNm visited q m
-    | .ctorInfo c =>
-      q := pushNm visited q c.induct
-    | .recInfo r =>
-      for m in r.all do q := pushNm visited q m
-      for rule in r.rules do
-        q := pushNm visited q rule.ctor
-        for m in rule.rhs.getUsedConstants do
-          q := pushNm visited q m
-    | _ => pure ()
+    ``LeanQbe.T.Examples.LeanKernel.Accel.Res.ok,
+    ``propext, ``Quot.sound, ``Classical.choice
+  ] {} #[]
+  let baseNumPins := listBase.size
+  let (_visWp, constList) ← runClosure [
+    ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0Wp,
+    ``LeanQbe.T.Examples.LeanKernel.Accel.CallSafeWithin
+  ] visBase listBase
 
   let mut nameMap : Std.HashMap Name Nat := {}
   let mut nameNodes : Array String := #[]
@@ -474,6 +534,8 @@ private def escCStr (s : String) : String := Id.run do
     match ci with
     | .axiomInfo a =>
       if a.isUnsafe then throwError "refusing to pin unsafe axiom {nm}"
+      if nm != ``propext && nm != ``Classical.choice && nm != ``Quot.sound then
+        throwError "refusing to pin non-std3 axiom {nm}"
       pinLines := pinLines.push s!"  pins[p++] = lk_pin(N[{ni}], lk_mk_axiom({cvExpr}, 0u), LK_PIN_KIND_THM_OR_STUB);"
     | .thmInfo t =>
       let (allC, nm4, narr4) ← emitNameList t.all nameMap nameNodes
@@ -522,7 +584,9 @@ private def escCStr (s : String) : String := Id.run do
     | _ => throwError "unexpected ConstantInfo variant for {nm}"
 
   let (rslIdx, nameMap2, nameNodes2) ← emitName ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0 nameMap nameNodes
-  nameMap := nameMap2; nameNodes := nameNodes2
+  let (rslWpIdx, nameMap3, nameNodes3) ← emitName ``LeanQbe.T.Examples.LeanKernel.Accel.runSafeLqb0Wp nameMap2 nameNodes2
+  let (cswIdx, nameMap4, nameNodes4) ← emitName ``LeanQbe.T.Examples.LeanKernel.Accel.CallSafeWithin nameMap3 nameNodes3
+  nameMap := nameMap4; nameNodes := nameNodes4
 
   let mut lines : Array String := #[
     "#include <stdint.h>",
@@ -536,7 +600,7 @@ private def escCStr (s : String) : String := Id.run do
     "typedef int32_t i32;",
     "typedef int64_t i64;",
     "#include \"c0_growable_alloc.h\"",
-    "#include \"lk_accel_hook.h\"",
+    "#include \"lk_proof_gate.h\"",
     "",
     "extern lean_object* lean_name_mk_string(lean_object*, lean_object*);",
     "extern lean_object* lean_name_mk_numeral(lean_object*, lean_object*);",
@@ -631,7 +695,7 @@ private def escCStr (s : String) : String := Id.run do
     "  e.name_obj = (u64)(uintptr_t)nm; e.expected_cinfo = (u64)(uintptr_t)ci; e.pin_kind = kind; return e;",
     "}",
     "",
-    "void lk_build_trusted_cfg(LkHookConfig* out_cfg) {",
+    "void lk_build_trusted_wp_cfg(LkHookConfig* out_cfg, LkWpHookConfig* out_wp_cfg, u64* out_csw_name) {",
     s!"  lean_object** N = (lean_object**)calloc({nameNodes.size}u, sizeof(lean_object*));",
     s!"  lean_object** L = (lean_object**)calloc({lvlNodes.size}u, sizeof(lean_object*));",
     s!"  lean_object** E = (lean_object**)calloc({exprNodes.size}u, sizeof(lean_object*));",
@@ -649,17 +713,35 @@ private def escCStr (s : String) : String := Id.run do
     lines := lines.push pl
   lines := lines ++ #[
     s!"  lean_object* rsl = N[{rslIdx}]; lean_mark_persistent(rsl);",
-    "  out_cfg->run_safe_lqb0_name = (u64)(uintptr_t)rsl;",
-    "  out_cfg->pins = pins;",
-    "  out_cfg->num_pins = (u64)p;",
+    s!"  lean_object* rsl_wp = N[{rslWpIdx}]; lean_mark_persistent(rsl_wp);",
+    s!"  lean_object* csw = N[{cswIdx}]; lean_mark_persistent(csw);",
+    "  if (out_cfg) {",
+    "    out_cfg->run_safe_lqb0_name = (u64)(uintptr_t)rsl;",
+    "    out_cfg->pins = pins;",
+    s!"    out_cfg->num_pins = (u64){baseNumPins}u;",
+    "  }",
+    "  if (out_wp_cfg) {",
+    "    out_wp_cfg->rsl_wp_name = (u64)(uintptr_t)rsl_wp;",
+    "    out_wp_cfg->eval_wp_name = 0ULL;",
+    "    out_wp_cfg->pins = pins;",
+    "    out_wp_cfg->num_pins = (u64)p;",
+    "  }",
+    "  if (out_csw_name) {",
+    "    *out_csw_name = (u64)(uintptr_t)csw;",
+    "  }",
     "  for (size_t i = 0; i < (size_t)" ++ toString nameNodes.size ++ "u; i++) { lean_mark_persistent(N[i]); }",
     "  for (size_t i = 0; i < (size_t)" ++ toString lvlNodes.size ++ "u; i++) { lean_mark_persistent(L[i]); }",
     "  for (size_t i = 0; i < (size_t)" ++ toString exprNodes.size ++ "u; i++) { lean_mark_persistent(E[i]); }",
     "  free(N); free(L); free(E);",
+    "}",
+    "",
+    "void lk_build_trusted_cfg(LkHookConfig* out_cfg) {",
+    "  lk_build_trusted_wp_cfg(out_cfg, NULL, NULL);",
     "}"
   ]
   IO.FS.writeFile s!"{dir}/lk_trusted_pins.c" (String.intercalate "\n" lines.toList ++ "\n")
 EOF
+    } | LK_EMIT_DIR="$EMIT_ENV_DIR" lake env lean --stdin
   )
 
   # Compile verified C0->C99 lk_hook.c and trusted EnvPinned DAG with -fno-strict-aliasing
@@ -672,7 +754,11 @@ EOF
   # C++17 wrapper around lean::type_checker::whnf_core + kernel instrumentation
   SHIM_CPP="$WORK_DIR/lk_kernel_shim.cpp"
   cat > "$SHIM_CPP" <<'EOF'
-#if !defined(__x86_64__) && !defined(__aarch64__)
+#if defined(__x86_64__)
+#define LK_JIT_WP_EMIT jitwpx64_emit
+#elif defined(__aarch64__)
+#define LK_JIT_WP_EMIT jitwpa64_emit
+#else
 #error "lk_kernel_shim.cpp requires x86-64 SysV or AArch64 AAPCS64 ABI"
 #endif
 
@@ -681,8 +767,11 @@ EOF
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <type_traits>
 #include <pthread.h>
+#include <sys/mman.h>
+#include <unistd.h>
 #include <lean/lean.h>
 
 typedef uint8_t u8;
@@ -694,7 +783,7 @@ typedef int64_t i64;
 #define _Static_assert static_assert
 
 #include "c0_growable_alloc.h"
-#include "lk_accel_hook.h"
+#include "lk_proof_gate.h"
 #include "lk_hook.h"
 
 /* Non-trivial 8-byte RAII return wrapper matching lean::expr (lean::object_ref) ABI on both
@@ -748,6 +837,17 @@ extern LkExprRet lk_real_whnf_core(
 extern LkExprRet lk_tc_whnf(
     void* tc, lean_object* const* e_ptr)
     __asm__("_ZN4lean12type_checker4whnfERKNS_4exprE");
+extern LkExprRet lk_tc_check(
+    void* tc, lean_object* const* e_ptr, lean_object* const* lps_ptr)
+    __asm__("_ZN4lean12type_checker5checkERKNS_4exprERKNS_8list_refINS_4nameEEE");
+extern void lk_tc_ctor(
+    void* tc, lean_object* const* env_ptr, lean_object* const* lctx_ptr,
+    void* diag, uint32_t safety)
+    __asm__("_ZN4lean12type_checkerC1ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE");
+extern void lk_tc_dtor(void* tc)
+    __asm__("_ZN4lean12type_checkerD1Ev");
+extern void lk_local_ctx_ctor(lean_object** lctx_ptr)
+    __asm__("_ZN4lean9local_ctxC1Ev");
 __attribute__((visibility("default")))
 LkExprRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr,
@@ -772,7 +872,8 @@ extern lean_object* lean_environment_find(lean_object* env, lean_object* name);
 extern lean_object* l_Lean_Expr_dbgToString___boxed(lean_object* e);
 extern uint8_t _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
     void* tc, lean_object* const* a, lean_object* const* b);
-extern void lk_build_trusted_cfg(LkHookConfig* out_cfg);
+extern void lk_build_trusted_wp_cfg(
+    LkHookConfig* out_cfg, LkWpHookConfig* out_wp_cfg, u64* out_csw_name);
 
 extern void __gmpz_init(LkRawMpz* z);
 extern void __gmpz_clear(LkRawMpz* z);
@@ -823,6 +924,12 @@ static uint64_t g_lk_hook_reject_cnt = 0;
 static uint64_t g_lk_shadow_match_cnt = 0;
 static uint64_t g_lk_err_env_unpinned_cnt = 0;
 static uint64_t g_lk_buf_grow_cnt = 0;
+static uint64_t g_lk_wp_jit_hit_cnt = 0;
+static uint64_t g_lk_wp_jit_reject_cnt = 0;
+static uint64_t g_lk_wp_shadow_match_cnt = 0;
+static uint64_t g_lk_wp_jit_cache_hit_cnt = 0;
+static uint64_t g_lk_corevm_exec_ns = 0;
+static uint64_t g_lk_wp_jit_exec_ns = 0;
 #ifdef LK_WRAP_LK2B
 static uint64_t g_lk_lvl_eq_cnt = 0;
 static uint64_t g_lk_expr_eq_cnt = 0;
@@ -831,15 +938,29 @@ static uint64_t g_lk_expr_eqv_cnt = 0;
 
 static pthread_once_t g_cfg_once = PTHREAD_ONCE_INIT;
 static LkHookConfig g_cfg;
+static LkWpHookConfig g_wp_cfg;
+static u64 g_nm_CallSafeWithin = 0ULL;
 static lean_object* g_nm_Nat_zero = nullptr;
 [[maybe_unused]] static lean_object* g_nm_Prod_mk = nullptr;
 [[maybe_unused]] static lean_object* g_nm_Res_ok = nullptr;
 static lean_object* g_expr_lit_zero = nullptr;
 static lean_object* g_expr_res_ok_prod_nat_nat = nullptr;
 static lean_object* g_expr_prod_mk_nat_nat = nullptr;
+static lean_object* g_expr_call_safe_within = nullptr;
+
+static inline uint64_t lk_mono_ns(void) noexcept {
+  struct timespec ts;
+  if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0ULL;
+  return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
 
 static void lk_init_once(void) {
-  lk_build_trusted_cfg(&g_cfg);
+  lk_build_trusted_wp_cfg(&g_cfg, &g_wp_cfg, &g_nm_CallSafeWithin);
+
+  lean_object* csw_nm = (lean_object*)(uintptr_t)g_nm_CallSafeWithin;
+  lean_inc(csw_nm);
+  g_expr_call_safe_within = lean_expr_mk_const(csw_nm, lean_box(0));
+  lean_mark_persistent(g_expr_call_safe_within);
 
   lean_object* nm_Nat = lean_name_mk_string(lean_box(0), lean_mk_string("Nat"));
   lean_inc(nm_Nat);
@@ -926,12 +1047,57 @@ struct LkTlsBuffers {
   LkHeapBuf<u8> in_buf;
   LkHeapBuf<u8> work_buf;
   LkHeapBuf<u8> nat_tmp;
+  LkHeapBuf<u64> pg_expr_stk;
+  LkHeapBuf<u64> pg_vis_buf;
+  LkHeapBuf<u8> jit_code_buf;
+  LkHeapBuf<u64> jit_work_buf;
+  LkHeapBuf<u8> jit_arena_buf;
+  LkHeapBuf<u8> jit_frame_buf;
 
   LkTlsBuffers() noexcept {
     if (wl_pairs.resize(4096u * 2u)) {
       memset(wl_pairs.data(), 0, wl_pairs.size() * sizeof(u64));
     }
   }
+};
+
+struct LkFreshTypeChecker {
+  LkExprRet env_ref;
+  LkExprRet empty_lctx;
+  alignas(16) uint8_t tc_buf[128];
+  bool alive = false;
+
+  explicit LkFreshTypeChecker(lean_object* env) {
+    lean_inc(env);
+    env_ref = LkExprRet(env);
+    lean_object* lctx_obj = nullptr;
+    lk_local_ctx_ctor(&lctx_obj);
+    empty_lctx = LkExprRet(lctx_obj);
+    memset(tc_buf, 0, sizeof(tc_buf));
+    lk_tc_ctor(tc_buf, &env_ref.m_obj, &empty_lctx.m_obj, nullptr, 1u /* safe */);
+    alive = true;
+  }
+  ~LkFreshTypeChecker() noexcept {
+    if (alive) {
+      lk_tc_dtor(tc_buf);
+    }
+  }
+  void* ptr() noexcept { return tc_buf; }
+  LkFreshTypeChecker(const LkFreshTypeChecker&) = delete;
+  LkFreshTypeChecker& operator=(const LkFreshTypeChecker&) = delete;
+};
+
+struct LkMmapGuard {
+  void* ptr = nullptr;
+  size_t len = 0u;
+  ~LkMmapGuard() noexcept {
+    if (ptr && len > 0u) {
+      munmap(ptr, len);
+    }
+  }
+  LkMmapGuard() noexcept = default;
+  LkMmapGuard(const LkMmapGuard&) = delete;
+  LkMmapGuard& operator=(const LkMmapGuard&) = delete;
 };
 
 struct LkMutexLock {
@@ -958,12 +1124,29 @@ struct LkEnvCacheEntry {
   u64 iconsts;
   u64 cache_opt;
   u64 tree;
+  u64 verified_pins;
 };
 static constexpr size_t LK_ENV_CACHE_CAP = 8u;
 static pthread_mutex_t g_env_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
 static LkEnvCacheEntry g_env_cache[LK_ENV_CACHE_CAP];
 static size_t g_env_cache_len = 0u;
 static size_t g_env_cache_next = 0u;
+
+/* Append-only W^X compiled Mode-V JIT code cache keyed by exact LQB0 program bytes. */
+struct LkJitCacheEntry {
+  uint8_t* prog_bytes;
+  size_t prog_len;
+  uint64_t prog_hash;
+  void* code_map;
+  size_t map_len;
+  uint64_t code_len;
+  uint64_t eff_out_len;
+  uint64_t eff_max_depth;
+};
+static constexpr size_t LK_JIT_CACHE_CAP = 64u;
+static pthread_mutex_t g_jit_cache_mtx = PTHREAD_MUTEX_INITIALIZER;
+static LkJitCacheEntry g_jit_cache[LK_JIT_CACHE_CAP];
+static size_t g_jit_cache_len = 0u;
 
 static inline bool lk_is_debug(void) {
   const char* dbg = getenv("LK_SWAP_DEBUG");
@@ -985,45 +1168,156 @@ static inline lean_object* lk_extract_tc_env(void* tc) {
   return env;
 }
 
-/* Synchronized forcing of lazy ImportedTree thunks along every pinned name's path (bypassing
- * ImportedConsts.cache? so lazy thunks are always forced with release-acquire ordering). */
-static void lk_force_imported_tree_for_pins(lean_object* iconsts) {
+/* Synchronized forcing of lazy ImportedTree thunks along a single Name's path. */
+static void lk_force_imported_tree_for_name(lean_object* iconsts, u64 name_obj) {
   if (!iconsts || lean_is_scalar(iconsts) || lean_ctor_num_objs(iconsts) < 2u) return;
   lean_object* root_tree = lean_ctor_get(iconsts, 1u);
   if (!root_tree || lean_is_scalar(root_tree)) return;
   u64 path[LK_H_MAX_NAME_DEPTH];
-  for (u64 pi = 0; pi < g_cfg.num_pins; pi++) {
-    u64 cur = g_cfg.pins[pi].name_obj;
-    u64 depth = 0ULL;
-    while (cur != LK_H_NAME_ANON && !lean_is_scalar((lean_object*)(uintptr_t)cur) &&
-           depth < (u64)LK_H_MAX_NAME_DEPTH) {
-      path[depth++] = cur;
-      cur = (u64)(uintptr_t)lean_ctor_get((lean_object*)(uintptr_t)cur, 0u);
+  u64 cur = name_obj;
+  u64 depth = 0ULL;
+  while (cur != LK_H_NAME_ANON && !lean_is_scalar((lean_object*)(uintptr_t)cur) &&
+         depth < (u64)LK_H_MAX_NAME_DEPTH) {
+    path[depth++] = cur;
+    cur = (u64)(uintptr_t)lean_ctor_get((lean_object*)(uintptr_t)cur, 0u);
+  }
+  if (cur != LK_H_NAME_ANON) return;
+  lean_object* tr = root_tree;
+  u64 idx = depth;
+  while (tr && !lean_is_scalar(tr)) {
+    u32 tag = lean_obj_tag(tr);
+    if (tag == LK_H_ITREE_MOD || idx == 0ULL) break;
+    if (tag != LK_H_ITREE_MERGED && tag != LK_H_ITREE_LAZY) break;
+    lean_object* cs = lean_ctor_get(tr, 2u);
+    if (tag == LK_H_ITREE_LAZY) {
+      if (!cs || lean_is_scalar(cs) || lean_obj_tag(cs) != LK_H_TAG_THUNK) break;
+      /* Synchronized acquire/force via Lean's own thunk runtime. */
+      cs = lean_thunk_get(cs);
     }
-    if (cur != LK_H_NAME_ANON) continue;
-    lean_object* tr = root_tree;
-    u64 idx = depth;
-    while (tr && !lean_is_scalar(tr)) {
-      u32 tag = lean_obj_tag(tr);
-      if (tag == LK_H_ITREE_MOD || idx == 0ULL) break;
-      if (tag != LK_H_ITREE_MERGED && tag != LK_H_ITREE_LAZY) break;
-      lean_object* cs = lean_ctor_get(tr, 2u);
-      if (tag == LK_H_ITREE_LAZY) {
-        if (!cs || lean_is_scalar(cs) || lean_obj_tag(cs) != LK_H_TAG_THUNK) break;
-        /* Synchronized acquire/force via Lean's own thunk runtime. */
-        cs = lean_thunk_get(cs);
-      }
-      if (!cs || lean_is_scalar(cs)) break;
-      u64 next_t = lk_ro_trie_find_child((u64)(uintptr_t)cs, path[idx - 1ULL], 1u);
-      if (next_t == 0ULL) break;
-      tr = (lean_object*)(uintptr_t)next_t;
-      idx--;
-    }
+    if (!cs || lean_is_scalar(cs)) break;
+    u64 next_t = lk_ro_trie_find_child((u64)(uintptr_t)cs, path[idx - 1ULL], 1u);
+    if (next_t == 0ULL) break;
+    tr = (lean_object*)(uintptr_t)next_t;
+    idx--;
+  }
+}
+
+static void lk_force_imported_tree_for_pins(
+    lean_object* iconsts, const LkPinEntry* pins, u64 num_pins) {
+  for (u64 pi = 0; pi < num_pins; pi++) {
+    lk_force_imported_tree_for_name(iconsts, pins[pi].name_obj);
   }
   __atomic_thread_fence(__ATOMIC_ACQUIRE);
 }
 
-static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
+/* Pre-force any lazy ImportedTree thunks transitively referenced by proof_o so read-only
+ * lk_ro_check_expr_std3 sees every forced ConstantInfo without mutating refcounts. */
+static void lk_force_imported_tree_for_expr(
+    lean_object* env, lean_object* proof_o, LkTlsBuffers& tls) {
+  if (!env || !proof_o || lean_is_scalar(proof_o)) return;
+  lean_object* cmap = lean_ctor_get(env, LK_H_ENV_CONSTANTS_IDX);
+  if (!cmap || lean_is_scalar(cmap)) return;
+  lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
+  if (!iconsts || lean_is_scalar(iconsts) || lean_ctor_num_objs(iconsts) < 2u) return;
+
+  u64* stk = tls.pg_expr_stk.data();
+  u64 expr_cap = (u64)tls.pg_expr_stk.size();
+  u64* vis = tls.pg_vis_buf.data();
+  u64 vis_cap = (u64)tls.pg_vis_buf.size();
+  u64* path_buf = tls.wl_pairs.data();
+  if (!stk || expr_cap == 0ULL || !vis || vis_cap == 0ULL || !path_buf || tls.wl_pairs.size() < 64u) {
+    return;
+  }
+
+  u64 sp = 1ULL;
+  u64 vis_len = 0ULL;
+  u64 steps = 0ULL;
+  stk[0] = (u64)(uintptr_t)proof_o;
+  while (sp > 0ULL && steps < 5000000ULL) {
+    steps++;
+    u64 e = stk[--sp];
+    if (lk_ro_is_ptr(e) == 0u) return;
+    u32 tag = lk_ro_obj_tag(e);
+    if (tag == LK_H_EXPR_BVAR || tag == LK_H_EXPR_SORT || tag == LK_H_EXPR_LIT) {
+      continue;
+    }
+    if (tag == LK_H_EXPR_FVAR || tag == LK_H_EXPR_MVAR) {
+      return;
+    }
+    if (tag == LK_H_EXPR_CONST) {
+      u64 nm = lk_ro_ctor_get(e, 0u);
+      if (lk_ro_vis_contains((u64)(uintptr_t)vis, vis_len, nm) != 0u) {
+        continue;
+      }
+      u64 ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
+      if (ci == 0ULL) {
+        lk_force_imported_tree_for_name(iconsts, nm);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+        ci = lk_ro_env_find((u64)(uintptr_t)env, nm, (u64)(uintptr_t)path_buf, 64ULL);
+      }
+      if (ci == 0ULL || lk_ro_cinfo_is_safe_decl(ci) == 0u || vis_len >= vis_cap) {
+        return;
+      }
+      vis[vis_len++] = nm;
+      if (lk_ro_push_cinfo_exprs(ci, (u64)(uintptr_t)stk, expr_cap, (u64)(uintptr_t)&sp) == 0u) {
+        return;
+      }
+      if (lk_ro_obj_tag(ci) == LK_CINFO_INDUCT) {
+        u64 iv = lk_ro_ctor_get(ci, 0u);
+        u64 ctors = lk_ro_is_ptr(iv) ? lk_ro_ctor_get(iv, 4u) : LK_H_LIST_NIL;
+        for (u32 cs_i = 0u; cs_i < 256u && ctors != LK_H_LIST_NIL; cs_i++) {
+          if (lk_ro_is_ptr(ctors) == 0u || lk_ro_obj_tag(ctors) != LK_H_LIST_CONS) break;
+          u64 cnm = lk_ro_ctor_get(ctors, 0u);
+          if (lk_ro_env_find((u64)(uintptr_t)env, cnm, (u64)(uintptr_t)path_buf, 64ULL) == 0ULL) {
+            lk_force_imported_tree_for_name(iconsts, cnm);
+            __atomic_thread_fence(__ATOMIC_ACQUIRE);
+          }
+          ctors = lk_ro_ctor_get(ctors, 1u);
+        }
+      }
+      continue;
+    }
+    if (tag == LK_H_EXPR_APP) {
+      if (expr_cap - sp < 2ULL) return;
+      stk[sp++] = lk_ro_ctor_get(e, 0u);
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_LAM || tag == LK_H_EXPR_FORALLE) {
+      if (expr_cap - sp < 2ULL) return;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_LETE) {
+      if (expr_cap - sp < 3ULL) return;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      stk[sp++] = lk_ro_ctor_get(e, 3u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_MDATA) {
+      if (sp >= expr_cap) return;
+      stk[sp++] = lk_ro_ctor_get(e, 1u);
+      continue;
+    }
+    if (tag == LK_H_EXPR_PROJ) {
+      u64 tnm = lk_ro_ctor_get(e, 0u);
+      if (lk_ro_env_find((u64)(uintptr_t)env, tnm, (u64)(uintptr_t)path_buf, 64ULL) == 0ULL) {
+        lk_force_imported_tree_for_name(iconsts, tnm);
+        __atomic_thread_fence(__ATOMIC_ACQUIRE);
+      }
+      if (sp >= expr_cap) return;
+      stk[sp++] = lk_ro_ctor_get(e, 2u);
+      continue;
+    }
+    return;
+  }
+  __atomic_thread_fence(__ATOMIC_ACQUIRE);
+}
+
+static bool lk_verify_pins_cached(
+    lean_object* env, const LkPinEntry* pins, u64 num_pins, LkHookWorklist* wl) {
   lean_object* cmap = lean_ctor_get(env, LK_H_ENV_CONSTANTS_IDX);
   lean_object* local_root = lean_ctor_get(cmap, LK_H_CMAP_LOCAL_IDX);
   lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
@@ -1042,19 +1336,20 @@ static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
           g_env_cache[i].local_root == k_local &&
           g_env_cache[i].iconsts == k_iconsts &&
           g_env_cache[i].cache_opt == k_cache &&
-          g_env_cache[i].tree == k_tree) {
+          g_env_cache[i].tree == k_tree &&
+          g_env_cache[i].verified_pins >= num_pins) {
         return true;
       }
     }
   }
 
   /* 1. Force any lazy ImportedTree thunks along pinned paths with release-acquire fence. */
-  lk_force_imported_tree_for_pins(iconsts);
+  lk_force_imported_tree_for_pins(iconsts, pins, num_pins);
 
   /* 2. Verify EVERY pin via lean_environment_find (checks map2 AND ImportedConsts.cache? so
    *    a tampered LookupCache cannot split-view bypass EnvPinned). */
-  for (u64 pi = 0; pi < g_cfg.num_pins; pi++) {
-    lean_object* nm_obj = (lean_object*)(uintptr_t)g_cfg.pins[pi].name_obj;
+  for (u64 pi = 0; pi < num_pins; pi++) {
+    lean_object* nm_obj = (lean_object*)(uintptr_t)pins[pi].name_obj;
     lean_inc(env);
     lean_inc(nm_obj);
     LkExprRet opt(lean_environment_find(env, nm_obj));
@@ -1063,16 +1358,16 @@ static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
     }
     lean_object* got_ci = lean_ctor_get(opt.m_obj, 0u);
     if (lk_ro_check_pin_entry(
-            (u64)(uintptr_t)got_ci, g_cfg.pins[pi].expected_cinfo,
-            g_cfg.pins[pi].pin_kind, (u64)(uintptr_t)wl) == 0u) {
+            (u64)(uintptr_t)got_ci, pins[pi].expected_cinfo,
+            pins[pi].pin_kind, (u64)(uintptr_t)wl) == 0u) {
       return false;
     }
   }
 
   /* 3. Verify read-only C0 EnvPinned across map2 + map1.tree. */
   if (lk_ro_verify_env_pinned(
-          (u64)(uintptr_t)env, (u64)(uintptr_t)g_cfg.pins,
-          g_cfg.num_pins, (u64)(uintptr_t)wl) == 0u) {
+          (u64)(uintptr_t)env, (u64)(uintptr_t)pins,
+          num_pins, (u64)(uintptr_t)wl) == 0u) {
     return false;
   }
 
@@ -1083,6 +1378,9 @@ static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
         g_env_cache[i].iconsts == k_iconsts &&
         g_env_cache[i].cache_opt == k_cache &&
         g_env_cache[i].tree == k_tree) {
+      if (num_pins > g_env_cache[i].verified_pins) {
+        g_env_cache[i].verified_pins = num_pins;
+      }
       return true;
     }
   }
@@ -1091,9 +1389,13 @@ static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
   if (slot < g_env_cache_len && g_env_cache[slot].cmap != nullptr) {
     lean_dec(g_env_cache[slot].cmap);
   }
-  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree };
+  g_env_cache[slot] = { cmap, k_local, k_iconsts, k_cache, k_tree, num_pins };
   g_env_cache_next = (slot + 1u) % LK_ENV_CACHE_CAP;
   return true;
+}
+
+static bool lk_verify_env_pinned_cached(lean_object* env, LkHookWorklist* wl) {
+  return lk_verify_pins_cached(env, g_cfg.pins, g_cfg.num_pins, wl);
 }
 
 /* Linear O(N) encodeBytesNat -> canonical Lean Nat via scalar (len <= 7) or GMP import (len >= 8). */
@@ -1368,10 +1670,15 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
     sc.out_off = 0ULL;
     memset(&out, 0, sizeof(out));
 
+    uint64_t t_vm0 = lk_mono_ns();
     eval_ok = lk_hook_eval_ro(
         (u64)(uintptr_t)env, (u64)(uintptr_t)norm_app.m_obj,
         (u64)(uintptr_t)&g_cfg, (u64)(uintptr_t)&wl,
         (u64)(uintptr_t)&sc, (u64)(uintptr_t)&out);
+    uint64_t t_vm1 = lk_mono_ns();
+    if (t_vm1 >= t_vm0) {
+      __atomic_fetch_add(&g_lk_corevm_exec_ns, t_vm1 - t_vm0, __ATOMIC_RELAXED);
+    }
     if (eval_ok == 0u && out.err_code == LK_HOOK_ERR_BUF_OVERFLOW && work_cap < max_work_cap) {
       u64 next_cap = (work_cap <= max_work_cap / 2ULL) ? (work_cap * 2ULL) : max_work_cap;
       if (!tls.work_buf.resize((size_t)next_cap)) break;
@@ -1439,6 +1746,372 @@ static void lk_debug_env_unpinned(lean_object* env, LkHookWorklist* wl) {
   return LkExprRet(nullptr);
 }
 
+static uint64_t lk_fnv1a64(const uint8_t* data, size_t len) noexcept {
+  uint64_t h = 14695981039346656037ULL;
+  for (size_t i = 0; i < len; i++) {
+    h ^= (uint64_t)data[i];
+    h *= 1099511628211ULL;
+  }
+  return h;
+}
+
+/* Minimal W^X Mode-V JIT compiler & program-bytes cache (NEVER RWX simultaneously!). */
+static bool lk_jit_wp_get_or_compile(
+    const uint8_t* prog_bytes, size_t prog_len, LkTlsBuffers& tls,
+    void** out_code_map, uint64_t* out_eff_out_len, uint64_t* out_eff_max_depth,
+    LkMmapGuard& transient_guard) {
+  uint64_t h = lk_fnv1a64(prog_bytes, prog_len);
+  {
+    LkMutexLock lk(&g_jit_cache_mtx);
+    for (size_t i = 0; i < g_jit_cache_len; i++) {
+      if (g_jit_cache[i].prog_hash == h &&
+          g_jit_cache[i].prog_len == prog_len &&
+          (prog_len == 0u || memcmp(g_jit_cache[i].prog_bytes, prog_bytes, prog_len) == 0)) {
+        *out_code_map = g_jit_cache[i].code_map;
+        *out_eff_out_len = g_jit_cache[i].eff_out_len;
+        *out_eff_max_depth = g_jit_cache[i].eff_max_depth;
+        __atomic_fetch_add(&g_lk_wp_jit_cache_hit_cnt, 1ULL, __ATOMIC_RELAXED);
+        return true;
+      }
+    }
+  }
+
+  /* Emit native code via verified C0 jitwpx64_emit / jitwpa64_emit (1-retry growth on 2/3). */
+  u64 work_words = ((u64)prog_len >> 3ULL) + 16ULL;
+  if (work_words < 256ULL) work_words = 256ULL;
+  u64 code_cap = (u64)prog_len * 16ULL;
+  if (code_cap < 4096ULL) code_cap = 4096ULL;
+  if (code_cap >= (1ULL << 30)) code_cap = (1ULL << 30) - 1ULL;
+  if (!tls.jit_work_buf.resize((size_t)work_words) || !tls.jit_code_buf.resize((size_t)code_cap)) {
+    return false;
+  }
+
+  u64 st = 4ULL;
+  for (int attempt = 0; attempt < 3; attempt++) {
+    st = LK_JIT_WP_EMIT(
+        (u64)(uintptr_t)prog_bytes, (u64)prog_len,
+        (u64)(uintptr_t)tls.jit_code_buf.data(), code_cap,
+        (u64)(uintptr_t)tls.jit_work_buf.data(), work_words * 8ULL);
+    if (st == 2ULL) {
+      u64 needed = tls.jit_work_buf.data()[0];
+      if (needed == 0ULL || needed >= (1ULL << 30) || !tls.jit_code_buf.resize((size_t)needed)) {
+        return false;
+      }
+      code_cap = needed;
+      continue;
+    }
+    if (st == 3ULL) {
+      u64 next_w = work_words * 2ULL;
+      u64 min_w = ((u64)prog_len >> 3ULL) + 16ULL;
+      if (next_w < min_w) next_w = min_w;
+      if (next_w > (1ULL << 26) || !tls.jit_work_buf.resize((size_t)next_w)) {
+        return false;
+      }
+      work_words = next_w;
+      continue;
+    }
+    break;
+  }
+  if (st != 0ULL) {
+    return false;
+  }
+
+  u64 total_bytes = tls.jit_work_buf.data()[0];
+  u64 eff_out_len = tls.jit_work_buf.data()[1];
+  u64 eff_max_depth = tls.jit_work_buf.data()[2];
+  u64 valid_hdr = tls.jit_work_buf.data()[3];
+  if (valid_hdr != 1ULL || total_bytes == 0ULL || total_bytes > code_cap ||
+      total_bytes >= (1ULL << 30) || eff_out_len > LK_LQB0_MAX_BUF_LEN ||
+      eff_max_depth > LK_LQB0_MAX_DEPTH) {
+    return false;
+  }
+
+  /* Strict W^X: mmap(RW) -> memcpy -> mprotect(RX) (never PROT_WRITE|PROT_EXEC). */
+  long ps = sysconf(_SC_PAGESIZE);
+  size_t page_sz = (ps > 0) ? (size_t)ps : 4096u;
+  size_t map_len = ((size_t)total_bytes + page_sz - 1u) & ~(page_sz - 1u);
+  void* mem = mmap(nullptr, map_len, PROT_READ | PROT_WRITE,
+                   MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+  if (mem == MAP_FAILED) {
+    return false;
+  }
+  memcpy(mem, tls.jit_code_buf.data(), (size_t)total_bytes);
+  if (mprotect(mem, map_len, PROT_READ | PROT_EXEC) != 0) {
+    munmap(mem, map_len);
+    return false;
+  }
+#if defined(__aarch64__)
+  __builtin___clear_cache((char*)mem, (char*)mem + total_bytes);
+#endif
+
+  LkMutexLock lk(&g_jit_cache_mtx);
+  for (size_t i = 0; i < g_jit_cache_len; i++) {
+    if (g_jit_cache[i].prog_hash == h &&
+        g_jit_cache[i].prog_len == prog_len &&
+        (prog_len == 0u || memcmp(g_jit_cache[i].prog_bytes, prog_bytes, prog_len) == 0)) {
+      munmap(mem, map_len);
+      *out_code_map = g_jit_cache[i].code_map;
+      *out_eff_out_len = g_jit_cache[i].eff_out_len;
+      *out_eff_max_depth = g_jit_cache[i].eff_max_depth;
+      return true;
+    }
+  }
+  if (g_jit_cache_len < LK_JIT_CACHE_CAP) {
+    uint8_t* copy = (uint8_t*)malloc(prog_len > 0u ? prog_len : 1u);
+    if (copy) {
+      if (prog_len > 0u) memcpy(copy, prog_bytes, prog_len);
+      g_jit_cache[g_jit_cache_len++] = {
+          copy, prog_len, h, mem, map_len, total_bytes, eff_out_len, eff_max_depth
+      };
+      *out_code_map = mem;
+      *out_eff_out_len = eff_out_len;
+      *out_eff_max_depth = eff_max_depth;
+      return true;
+    }
+  }
+  transient_guard.ptr = mem;
+  transient_guard.len = map_len;
+  *out_code_map = mem;
+  *out_eff_out_len = eff_out_len;
+  *out_eff_max_depth = eff_max_depth;
+  return true;
+}
+
+/* Stage T2 Mode-V Zero-SFI Native JIT slow path for 5-arg `runSafeLqb0Wp prog inBuf scrLen fuel h`.
+ * Enforces:
+ *   1. O(1) groundness on e and h + LkInHookGuard re-entrancy guard.
+ *   2. Verified EnvPinned (incl. runSafeLqb0Wp, CallSafeWithin, std3 axioms) + LookupCache parity.
+ *   3. Verified strictly read-only lk_hook_prepare_wp_ro (trigger + lk_ro_check_expr_std3 + EnvPinned).
+ *   4. Empty-lctx fresh kernel type_checker verification that h : CallSafeWithin prog inBuf scrLen fuel.
+ *   5. Verified jitwpx64_emit / jitwpa64_emit -> W^X mmap/mprotect -> 5-arg native call.
+ * Fail-closed fallback to vanilla whnf_core on any failure. */
+[[gnu::noinline]] static LkExprRet lk_whnf_core_wp_slow(
+    void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj,
+    lean_object* fn, lean_object* a0, lean_object* a1, lean_object* a2, lean_object* a3,
+    lean_object* a4, bool* handled) {
+  (void)cheap_rec;
+  (void)cheap_proj;
+  *handled = false;
+  LkInHookGuard in_hook;
+
+  /* 1. Fast O(1) ground check on both whole application and proof term h. */
+  if (lk_ro_expr_is_ground((u64)(uintptr_t)(*e_ptr)) == 0u ||
+      lk_ro_expr_is_ground((u64)(uintptr_t)a4) == 0u) {
+    return LkExprRet(nullptr);
+  }
+
+  lean_object* env = lk_extract_tc_env(tc);
+  if (!env) {
+    return LkExprRet(nullptr);
+  }
+
+  static thread_local LkTlsBuffers tls;
+  if (!tls.wl_pairs.data() || tls.wl_pairs.size() < 128u) {
+    return LkExprRet(nullptr);
+  }
+  LkHookWorklist wl;
+  wl.pairs = tls.wl_pairs.data();
+  wl.cap_pairs = tls.wl_pairs.size() / 2u;
+  wl.max_steps = 1000000ULL;
+
+  /* 2. Cached EnvPinned + LookupCache parity for full WP pin set (incl. std3 axioms). */
+  if (!lk_verify_pins_cached(env, g_wp_cfg.pins, g_wp_cfg.num_pins, &wl)) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+
+  /* 3. Construct fresh empty-lctx kernel type_checker (immune to caller's lctx = [x : False]!). */
+  LkFreshTypeChecker fresh_tc(env);
+  lean_object* raw_args[4] = { a0, a1, a2, a3 };
+  LkExprRet norm_args[4];
+  try {
+    for (int i = 0; i < 4; i++) {
+      norm_args[i] = lk_normalize_nat_arg(fresh_tc.ptr(), raw_args[i]);
+      if (!norm_args[i].m_obj) {
+        __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+        return LkExprRet(nullptr);
+      }
+    }
+  } catch (...) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+
+  /* Rebuild normalized 5-arg application `runSafeLqb0Wp prog_lit inbuf_lit scr_lit fuel_lit h`. */
+  lean_inc(fn);
+  lean_inc(norm_args[0].m_obj);
+  lean_object* app1 = lean_expr_mk_app(fn, norm_args[0].m_obj);
+  lean_inc(norm_args[1].m_obj);
+  lean_object* app2 = lean_expr_mk_app(app1, norm_args[1].m_obj);
+  lean_inc(norm_args[2].m_obj);
+  lean_object* app3 = lean_expr_mk_app(app2, norm_args[2].m_obj);
+  lean_inc(norm_args[3].m_obj);
+  lean_object* app4 = lean_expr_mk_app(app3, norm_args[3].m_obj);
+  lean_inc(a4);
+  LkExprRet norm_app(lean_expr_mk_app(app4, a4));
+
+  /* 4. Lazily allocate proof-gate DFS scratch, force lazy ImportedTree thunks, run verified
+   *    strictly read-only lk_hook_prepare_wp_ro (trigger + lk_ro_check_expr_std3 + EnvPinned). */
+  if (tls.pg_expr_stk.size() < 131072u && !tls.pg_expr_stk.resize(131072u)) {
+    return LkExprRet(nullptr);
+  }
+  if (tls.pg_vis_buf.size() < 16384u && !tls.pg_vis_buf.resize(16384u)) {
+    return LkExprRet(nullptr);
+  }
+  lk_force_imported_tree_for_expr(env, a4, tls);
+
+  LkProofGateScratch pg;
+  memset(&pg, 0, sizeof(pg));
+  pg.expr_stk = tls.pg_expr_stk.data();
+  pg.expr_cap = (u64)tls.pg_expr_stk.size();
+  pg.vis_buf = tls.pg_vis_buf.data();
+  pg.vis_cap = (u64)tls.pg_vis_buf.size();
+  pg.max_steps = 10000000ULL;
+  pg.wl = wl;
+
+  LkWpTrigger trig;
+  memset(&trig, 0, sizeof(trig));
+  u32 prep_rc = lk_hook_prepare_wp_ro(
+      (u64)(uintptr_t)env, (u64)(uintptr_t)norm_app.m_obj,
+      (u64)(uintptr_t)&g_wp_cfg, (u64)(uintptr_t)&pg, (u64)(uintptr_t)&trig);
+  if (prep_rc != LK_HOOK_ERR_OK || trig.kind != LK_TRIG_RUN_SAFE_LQB0_WP) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    if (prep_rc == LK_HOOK_ERR_ENV_UNPINNED) {
+      __atomic_fetch_add(&g_lk_err_env_unpinned_cnt, 1ULL, __ATOMIC_RELAXED);
+    }
+    if (lk_is_debug()) {
+      fprintf(stderr, "LK_SWAP_DEBUG prepare_wp_ro failed rc=%u kind=%u\n",
+              (unsigned)prep_rc, (unsigned)trig.kind);
+    }
+    return LkExprRet(nullptr);
+  }
+
+  /* 5. Empty-lctx kernel typecheck of h against `CallSafeWithin prog inBuf scrLen fuel`. */
+  lean_inc(g_expr_call_safe_within);
+  lean_object* c1 = lean_expr_mk_app(g_expr_call_safe_within, norm_args[0].release());
+  lean_object* c2 = lean_expr_mk_app(c1, norm_args[1].release());
+  lean_object* c3 = lean_expr_mk_app(c2, norm_args[2].release());
+  LkExprRet expected_ty(lean_expr_mk_app(c3, norm_args[3].release()));
+
+  bool proof_typed = false;
+  try {
+    lean_object* empty_lps = lean_box(0);
+    LkExprRet h_ty = lk_tc_check(fresh_tc.ptr(), &a4, &empty_lps);
+    if (h_ty.m_obj) {
+      uint8_t eq_ok = _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
+          fresh_tc.ptr(), &h_ty.m_obj, &expected_ty.m_obj);
+      proof_typed = (eq_ok != 0u);
+    }
+  } catch (...) {
+    proof_typed = false;
+  }
+  if (!proof_typed) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    if (lk_is_debug()) {
+      fprintf(stderr, "LK_SWAP_DEBUG wp empty-lctx typecheck failed\n");
+    }
+    return LkExprRet(nullptr);
+  }
+
+  /* 6. Decode SizedBytes prog and inBuf strictly read-only. */
+  u64 prog_len = 0ULL, in_len = 0ULL;
+  if (lk_ro_sized_bytes_len(trig.prog_nat, (u64)(uintptr_t)&prog_len) == 0u ||
+      lk_ro_sized_bytes_len(trig.inbuf_nat, (u64)(uintptr_t)&in_len) == 0u ||
+      prog_len > LK_LQB0_MAX_BUF_LEN || in_len > LK_LQB0_MAX_BUF_LEN ||
+      trig.scr_len > LK_LQB0_MAX_ARENA_LEN) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+  u64 prog_cap = (prog_len > 0ULL) ? prog_len : 1ULL;
+  u64 in_cap = (in_len > 0ULL) ? in_len : 1ULL;
+  if (!tls.prog_buf.resize((size_t)prog_cap) || !tls.in_buf.resize((size_t)in_cap)) {
+    return LkExprRet(nullptr);
+  }
+  u64 got_prog_len = 0ULL, got_in_len = 0ULL;
+  if (lk_ro_sized_bytes_copy(trig.prog_nat, (u64)(uintptr_t)tls.prog_buf.data(),
+                             prog_cap, (u64)(uintptr_t)&got_prog_len) == 0u ||
+      lk_ro_sized_bytes_copy(trig.inbuf_nat, (u64)(uintptr_t)tls.in_buf.data(),
+                             in_cap, (u64)(uintptr_t)&got_in_len) == 0u ||
+      got_prog_len != prog_len || got_in_len != in_len) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+
+  /* 7. Compile (or lookup cached) W^X Mode-V native machine code & execute 5-arg ABI. */
+  void* code_map = nullptr;
+  uint64_t eff_out_len = 0ULL;
+  uint64_t eff_max_depth = 0ULL;
+  LkMmapGuard transient_guard;
+  if (!lk_jit_wp_get_or_compile(
+          tls.prog_buf.data(), (size_t)prog_len, tls,
+          &code_map, &eff_out_len, &eff_max_depth, transient_guard)) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+
+  if (eff_out_len > LK_LQB0_MAX_ARENA_LEN - in_len ||
+      trig.scr_len > LK_LQB0_MAX_ARENA_LEN - in_len - eff_out_len) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+  u64 arena_len = in_len + eff_out_len + trig.scr_len;
+  u64 frame_len = (eff_max_depth + 1ULL) * 2048ULL;
+  if (!tls.jit_arena_buf.resize((size_t)(arena_len > 0ULL ? arena_len : 1ULL)) ||
+      !tls.jit_frame_buf.resize((size_t)frame_len)) {
+    return LkExprRet(nullptr);
+  }
+
+  using LkWpJitFn = uint64_t (*)(
+      const uint8_t*, uint64_t, uint8_t*, uint64_t, uint8_t*);
+  LkWpJitFn jit_fn = nullptr;
+  static_assert(sizeof(jit_fn) == sizeof(void*), "function pointer size");
+  memcpy(&jit_fn, &code_map, sizeof(jit_fn));
+
+  uint64_t t_j0 = lk_mono_ns();
+  uint64_t rc = jit_fn(
+      tls.in_buf.data(), in_len,
+      tls.jit_arena_buf.data(), arena_len,
+      tls.jit_frame_buf.data());
+  uint64_t t_j1 = lk_mono_ns();
+  if (t_j1 >= t_j0) {
+    __atomic_fetch_add(&g_lk_wp_jit_exec_ns, t_j1 - t_j0, __ATOMIC_RELAXED);
+  }
+
+  LkExprRet res_expr = lk_mk_res_ok_expr(
+      rc, tls.jit_arena_buf.data() + in_len, eff_out_len, tls.nat_tmp);
+  if (!res_expr.m_obj) {
+    __atomic_fetch_add(&g_lk_wp_jit_reject_cnt, 1ULL, __ATOMIC_RELAXED);
+    return LkExprRet(nullptr);
+  }
+
+#ifdef LK_MODE_SHADOW
+  LkExprRet real_res = lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+  LkExprRet wreal = lk_tc_whnf(tc, &real_res.m_obj);
+  uint8_t def_ok = _ZN4lean12type_checker9is_def_eqERKNS_4exprES3_(
+      tc, &wreal.m_obj, &res_expr.m_obj);
+  LkExprRet norm_real = lk_normalize_res_ok_struct(tc, wreal.m_obj);
+  u32 struct_ok = (norm_real.m_obj != nullptr)
+      ? lk_ro_expr_eq((u64)(uintptr_t)norm_real.m_obj,
+                      (u64)(uintptr_t)res_expr.m_obj, (u64)(uintptr_t)&wl)
+      : 0u;
+  if (!def_ok || struct_ok == 0u) {
+    fprintf(stderr, "LK_SHADOW_MISMATCH runSafeLqb0Wp rc=%llu out_len=%llu def_ok=%u struct_ok=%u\n",
+            (unsigned long long)rc, (unsigned long long)eff_out_len,
+            (unsigned)def_ok, (unsigned)struct_ok);
+    abort();
+  }
+  __atomic_fetch_add(&g_lk_shadow_match_cnt, 1ULL, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_lk_wp_shadow_match_cnt, 1ULL, __ATOMIC_RELAXED);
+  *handled = true;
+  return real_res;
+#else
+  __atomic_fetch_add(&g_lk_wp_jit_hit_cnt, 1ULL, __ATOMIC_RELAXED);
+  *handled = true;
+  return res_expr;
+#endif
+}
+
 LkExprRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr,
     uint8_t cheap_rec, uint8_t cheap_proj) {
@@ -1447,7 +2120,9 @@ LkExprRet lk_wrap_whnf_core(
     return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
   }
 
-  /* Fast O(1) structural pre-filter (stripping MData on spine) for 4-arg runSafeLqb0 []. */
+  /* Fast O(1) structural pre-filter (stripping MData on spine) for:
+   *   - 4-arg runSafeLqb0 [] (Stage T1 CoreVM)
+   *   - 5-arg runSafeLqb0Wp [] (Stage T2 Mode-V Zero-SFI Native JIT) */
   lean_object* e4 = lk_strip_mdata(*e_ptr);
   if (!e4 || lean_is_scalar(e4) || lean_obj_tag(e4) != LK_H_EXPR_APP) {
     return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
@@ -1464,27 +2139,52 @@ LkExprRet lk_wrap_whnf_core(
   if (!e1 || lean_is_scalar(e1) || lean_obj_tag(e1) != LK_H_EXPR_APP) {
     return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
   }
-  lean_object* fn = lk_strip_mdata(lean_ctor_get(e1, 0u));
-  if (!fn || lean_is_scalar(fn) || lean_obj_tag(fn) != LK_H_EXPR_CONST) {
+  lean_object* head4 = lk_strip_mdata(lean_ctor_get(e1, 0u));
+  if (!head4 || lean_is_scalar(head4)) {
     return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
   }
-  if ((u64)(uintptr_t)lean_ctor_get(fn, 1u) != LK_H_LIST_NIL) {
+  u32 h4_tag = lean_obj_tag(head4);
+  if (h4_tag == LK_H_EXPR_CONST) {
+    if ((u64)(uintptr_t)lean_ctor_get(head4, 1u) != LK_H_LIST_NIL) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    }
+    pthread_once(&g_cfg_once, lk_init_once);
+    if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(head4, 0u), g_cfg.run_safe_lqb0_name) == 0u) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    }
+    bool handled = false;
+    LkExprRet res = lk_whnf_core_hook_slow(
+        tc, e_ptr, cheap_rec, cheap_proj, head4,
+        lean_ctor_get(e1, 1u), lean_ctor_get(e2, 1u),
+        lean_ctor_get(e3, 1u), lean_ctor_get(e4, 1u),
+        &handled);
+    if (handled) {
+      return res;
+    }
     return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
   }
-
-  pthread_once(&g_cfg_once, lk_init_once);
-  if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(fn, 0u), g_cfg.run_safe_lqb0_name) == 0u) {
-    return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
-  }
-
-  bool handled = false;
-  LkExprRet res = lk_whnf_core_hook_slow(
-      tc, e_ptr, cheap_rec, cheap_proj, fn,
-      lean_ctor_get(e1, 1u), lean_ctor_get(e2, 1u),
-      lean_ctor_get(e3, 1u), lean_ctor_get(e4, 1u),
-      &handled);
-  if (handled) {
-    return res;
+  if (h4_tag == LK_H_EXPR_APP) {
+    lean_object* fn5 = lk_strip_mdata(lean_ctor_get(head4, 0u));
+    if (!fn5 || lean_is_scalar(fn5) || lean_obj_tag(fn5) != LK_H_EXPR_CONST) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    }
+    if ((u64)(uintptr_t)lean_ctor_get(fn5, 1u) != LK_H_LIST_NIL) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    }
+    pthread_once(&g_cfg_once, lk_init_once);
+    if (lk_ro_name_eq((u64)(uintptr_t)lean_ctor_get(fn5, 0u), g_wp_cfg.rsl_wp_name) == 0u) {
+      return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
+    }
+    bool handled = false;
+    LkExprRet res = lk_whnf_core_wp_slow(
+        tc, e_ptr, cheap_rec, cheap_proj, fn5,
+        lean_ctor_get(head4, 1u), lean_ctor_get(e1, 1u),
+        lean_ctor_get(e2, 1u), lean_ctor_get(e3, 1u),
+        lean_ctor_get(e4, 1u),
+        &handled);
+    if (handled) {
+      return res;
+    }
   }
   return lk_real_whnf_core(tc, e_ptr, cheap_rec, cheap_proj);
 }
@@ -1543,6 +2243,8 @@ __attribute__((destructor)) static void lk_swapped_tc_report(void) {
     fprintf(stderr,
       "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
       "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu "
+      "wp_jit_hits=%llu wp_jit_rejects=%llu wp_shadow_matches=%llu wp_jit_cache_hits=%llu "
+      "corevm_us=%llu wp_jit_us=%llu "
       "lvl_eq=%llu expr_eq=%llu expr_eqv=%llu\n",
       (unsigned long long)g_lk_add_decl_cnt,
       (unsigned long long)g_lk_check_cnt,
@@ -1554,13 +2256,21 @@ __attribute__((destructor)) static void lk_swapped_tc_report(void) {
       (unsigned long long)g_lk_shadow_match_cnt,
       (unsigned long long)g_lk_err_env_unpinned_cnt,
       (unsigned long long)g_lk_buf_grow_cnt,
+      (unsigned long long)g_lk_wp_jit_hit_cnt,
+      (unsigned long long)g_lk_wp_jit_reject_cnt,
+      (unsigned long long)g_lk_wp_shadow_match_cnt,
+      (unsigned long long)g_lk_wp_jit_cache_hit_cnt,
+      (unsigned long long)(g_lk_corevm_exec_ns / 1000ULL),
+      (unsigned long long)(g_lk_wp_jit_exec_ns / 1000ULL),
       (unsigned long long)g_lk_lvl_eq_cnt,
       (unsigned long long)g_lk_expr_eq_cnt,
       (unsigned long long)g_lk_expr_eqv_cnt);
 #else
     fprintf(stderr,
       "LK_SWAP_STATS add_decl=%llu check=%llu whnf=%llu defeq=%llu whnf_core=%llu "
-      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu\n",
+      "hook_hits=%llu hook_rejects=%llu shadow_matches=%llu err_env_unpinned=%llu buf_grows=%llu "
+      "wp_jit_hits=%llu wp_jit_rejects=%llu wp_shadow_matches=%llu wp_jit_cache_hits=%llu "
+      "corevm_us=%llu wp_jit_us=%llu\n",
       (unsigned long long)g_lk_add_decl_cnt,
       (unsigned long long)g_lk_check_cnt,
       (unsigned long long)g_lk_whnf_cnt,
@@ -1570,7 +2280,13 @@ __attribute__((destructor)) static void lk_swapped_tc_report(void) {
       (unsigned long long)g_lk_hook_reject_cnt,
       (unsigned long long)g_lk_shadow_match_cnt,
       (unsigned long long)g_lk_err_env_unpinned_cnt,
-      (unsigned long long)g_lk_buf_grow_cnt);
+      (unsigned long long)g_lk_buf_grow_cnt,
+      (unsigned long long)g_lk_wp_jit_hit_cnt,
+      (unsigned long long)g_lk_wp_jit_reject_cnt,
+      (unsigned long long)g_lk_wp_shadow_match_cnt,
+      (unsigned long long)g_lk_wp_jit_cache_hit_cnt,
+      (unsigned long long)(g_lk_corevm_exec_ns / 1000ULL),
+      (unsigned long long)(g_lk_wp_jit_exec_ns / 1000ULL));
 #endif
   }
 }
@@ -1709,5 +2425,51 @@ EOF
     cat "$TRIG_ERR" >&2
     exit 1
   fi
-  echo "[build_swapped_toolchain] smoke PASS (${SMOKE_MODULE}: $(cat "$SMOKE_ERR"); LkSmokeTrig: $(cat "$TRIG_ERR"))"
+
+  WP_LEAN="$WORK_DIR/LkSmokeWpTrig.lean"
+  WP_OLEAN="$WORK_DIR/LkSmokeWpTrig.olean"
+  WP_ERR="$WORK_DIR/smoke_wp_trig.err"
+  cat > "$WP_LEAN" <<'EOF'
+import LeanQbe.T.Examples.LeanKernel.Accel.WpTrigger
+open LeanQbe.T.Examples.LeanKernel.Accel
+
+private def smokeWpMod0 : FlatMod0 :=
+  { outLen := 4, maxDepth := 1, fns := [{
+      numArgs := 6, numRegs := 8, code := [
+        { op := opConstLo, dst := 6, src1 := 0, src2 := 0, imm := 0x41 },
+        { op := opStore8, dst := 0, src1 := 2, src2 := 6, imm := 0 },
+        { op := opConstLo, dst := 7, src1 := 0, src2 := 0, imm := 99 },
+        { op := opRet, dst := 0, src1 := 7, src2 := 0, imm := 0 }
+      ]
+    }] }
+
+private def smokeWpProg : Nat := encodeMod0 smokeWpMod0
+private def smokeWpIn : Nat := encodeBytesNat [1, 2, 3, 4]
+private def smokeWpOut : Nat := encodeBytesNat [0x41, 0, 0, 0]
+
+private theorem lk_smoke_wp_safe : CallSafeWithin smokeWpProg smokeWpIn 16 (2 ^ 6) := rfl
+
+theorem lk_smoke_wp_trig_ok :
+    runSafeLqb0Wp smokeWpProg smokeWpIn 16 (2 ^ 6) lk_smoke_wp_safe = .ok (99, smokeWpOut) :=
+  rfl
+EOF
+  (
+    cd "$WORK_DIR"
+    LEAN_PATH="$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean" \
+      "$TC/bin/lean" --root="$WORK_DIR" -o "$WP_OLEAN" "$WP_LEAN"
+  )
+  LEAN_PATH="$WORK_DIR:$REPO_ROOT/.lake/build/lib/lean:$TC/lib/lean" \
+    LK_SWAP_REPORT=1 \
+    "$SWAPPED_LC" LkSmokeWpTrig 2>"$WP_ERR" || {
+      echo "ERROR: swapped leanchecker failed on LkSmokeWpTrig" >&2
+      cat "$WP_ERR" >&2
+      exit 1
+    }
+  WP_HITS="$(sed -n 's/.*wp_jit_hits=\([0-9]*\).*/\1/p' "$WP_ERR" | tail -n 1)"
+  if [ -z "$WP_HITS" ] || [ "$WP_HITS" -eq 0 ]; then
+    echo "ERROR: expected wp_jit_hits > 0 during runSafeLqb0Wp trigger smoke check, got '${WP_HITS}'" >&2
+    cat "$WP_ERR" >&2
+    exit 1
+  fi
+  echo "[build_swapped_toolchain] smoke PASS (${SMOKE_MODULE}: $(cat "$SMOKE_ERR"); LkSmokeTrig: $(cat "$TRIG_ERR"); LkSmokeWpTrig: $(cat "$WP_ERR"))"
 fi
