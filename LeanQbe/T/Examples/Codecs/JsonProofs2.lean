@@ -17,7 +17,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -600,7 +599,7 @@ theorem jsonMode_vals :
     jsonKindNull = 1 ∧ jsonKindBool = 2 ∧ jsonKindNum = 3 ∧
     jsonKindStr = 4 ∧ jsonKindArr = 5 ∧ jsonKindObj = 6 := by decide
 
-theorem jsonFinishVal_bounds (st : JsonScanSt) (nextPos kind : Nat)
+private theorem jsonFinishVal_bounds (st : JsonScanSt) (nextPos kind : Nat)
     (emptyCont : Bool) (hstk : st.stk.length ≤ st.pos) (hvc : st.valCount ≤ st.pos)
     (hmd : st.maxDepth ≤ st.pos) (hrk0 : st.rootKind ≤ 6)
     (hpos : st.pos < nextPos) (hk : kind ≤ 6)
@@ -619,7 +618,7 @@ theorem jsonFinishVal_bounds (st : JsonScanSt) (nextPos kind : Nat)
     · omega
   exact ⟨by omega, hmd', hrk⟩
 
-theorem jsonFinishVal_core_inv {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}
+private theorem jsonFinishVal_core_inv {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}
     {nextPos kind : Nat} {emptyCont : Bool}
     (hinv : JsonCoreInv maxCap bs st) (hk : kind ≤ 6)
     (hpos : st.pos < nextPos) (hnextLe : nextPos ≤ bs.length)
@@ -642,7 +641,7 @@ theorem jsonCoreInv_step {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}
     JsonCoreInv maxCap bs ⟨pos', mode', stk', vc', md', rk', st.done⟩ :=
   ⟨hdone, hposLe, hm, hcap, hstk, hvc, hmd, hrk, hfs⟩
 
-theorem jsonPushFrame_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
+private theorem jsonPushFrame_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
     {frm : UInt8} {nextPos nextMode kind : Nat}
     (hinv : JsonCoreInv maxCap bs st) (hfrm : frm = jsonFrmArr ∨ frm = jsonFrmObj)
     (hmode : nextMode = jsonModeVal ∨ nextMode = jsonModeObjKey) (hk : kind ≤ 6)
@@ -665,7 +664,7 @@ theorem jsonPushFrame_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonSc
     · exact hfs f hm
   · cases h
 
-theorem jsonStep_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
+private theorem jsonStep_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
     (hinv : JsonCoreInv maxCap bs st) (hs : jsonStep maxCap bs st = some st') :
     (st'.done = true ∧ st'.valCount = st.valCount ∧ st'.maxDepth = st.maxDepth ∧
       st'.rootKind = st.rootKind) ∨
@@ -773,7 +772,7 @@ theorem jsonStep_core_inv {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
           exact Or.inr ⟨hd, hp23, jsonCoreInv_step hd hp3lt (Or.inl rfl) hcap
             (Nat.le_trans hstk hp23le) (Nat.le_trans hvc hp23le) (Nat.le_trans hmd hp23le) hrk hfs⟩
 
-theorem jsonRun_fuel_irrel {maxCap : Nat} {bs : List UInt8} :
+private theorem jsonRun_fuel_irrel {maxCap : Nat} {bs : List UInt8} :
     ∀ f1 f2 st, JsonCoreInv maxCap bs st →
       bs.length - st.pos + 2 ≤ f1 → bs.length - st.pos + 2 ≤ f2 →
       jsonRun maxCap bs f1 st = jsonRun maxCap bs f2 st
@@ -790,7 +789,7 @@ theorem jsonRun_fuel_irrel {maxCap : Nat} {bs : List UInt8} :
             have hle' := hinv'.2.1
             exact jsonRun_fuel_irrel f1 f2 st' hinv' (by omega) (by omega)
 
-theorem jsonRun_step_none {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}
+private theorem jsonRun_step_none {maxCap : Nat} {bs : List UInt8} {st : JsonScanSt}
     (hnone : jsonStep maxCap bs st = none) :
     jsonRun maxCap bs (bs.length - st.pos + 2) st = none := by unfold jsonRun; rw [hnone]
 
@@ -799,7 +798,7 @@ theorem jsonRun_step_done {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
     jsonRun maxCap bs (bs.length - st.pos + 2) st =
       some (st'.valCount, st'.maxDepth, st'.rootKind) := by unfold jsonRun; simp [hstep, hd]
 
-theorem jsonRun_step_cont {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
+private theorem jsonRun_step_cont {maxCap : Nat} {bs : List UInt8} {st st' : JsonScanSt}
     (hinv : JsonCoreInv maxCap bs st) (hstep : jsonStep maxCap bs st = some st')
     (hd : st'.done = false) (hgt : st.pos < st'.pos) (hinv' : JsonCoreInv maxCap bs st') :
     jsonRun maxCap bs (bs.length - st.pos + 2) st =
@@ -826,7 +825,7 @@ theorem jsonStackMem_pop {frm : UInt8} {rest wb : List UInt8}
   rw [List.take_take, Nat.min_eq_left (by omega)] at this
   exact ⟨by omega, by rw [this, List.take_left' (by simp)]⟩
 
-theorem jsonStackMem_push {stk wb wb' : List UInt8} {frm : UInt8}
+private theorem jsonStackMem_push {stk wb wb' : List UInt8} {frm : UInt8}
     (h : JsonStackMem stk wb) (hlt : stk.length < wb.length)
     (hwb' : wb' = wb.take stk.length ++ [frm] ++ wb.drop (stk.length + 1)) :
     wb'.length = wb.length ∧ JsonStackMem (frm :: stk) wb' := by
@@ -906,14 +905,6 @@ theorem bv64_max_eq {a b : Nat} (ha : a < 2 ^ 64) (hb : b < 2 ^ 64) :
     by_cases heq : b = a
     · subst heq; simp
     · simp [hbv, show b > a by omega]
-
-theorem store_u8_one :
-    Int.toBytes 1 (BitVec.setWidth 8 (1#64 : BitVec 64)).toInt = [jsonFrmObj] := by
-  simpa [jsonMode_vals] using u8_setWidth1_toBytes 1
-
-theorem store_u8_zero :
-    Int.toBytes 1 (BitVec.setWidth 8 (0#64 : BitVec 64)).toInt = [jsonFrmArr] := by
-  simpa [jsonMode_vals] using u8_setWidth1_toBytes 0
 
 @[expose] def jsonAtomKindNat (b : UInt8) : Nat :=
   if b == 0x22 then jsonKindStr

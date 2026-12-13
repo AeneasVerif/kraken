@@ -315,7 +315,7 @@ private theorem assignMem_eq_arrSet (hp : BitVec 64) (h : FullHdr) (vs : ArrVals
     (AssignMem hp h vs.values vs.phases vs.flags vs.level vs.reason vs.trail vs.trail_pos ⋆ R) =
     (Eq (h.At hp) ⋆ ArrSet h vivAssignArrs vs ⋆ R) := by
   simp only [AssignMem, ArrSet, vivAssignArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem assignArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTag}
     (hnd : as.Nodup) (hsub : vivAssignArrs ⊆ as)

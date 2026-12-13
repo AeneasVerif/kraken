@@ -26,6 +26,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.RegFifo
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.ImemRam
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoRegsBio
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlignBatch2
 
 /-!
 # Baochip-1x BIO Per-Module Alignment Specs & `cecProc` Step-Equivalence Bridge (`BioAlign`)
@@ -255,72 +256,20 @@ structure BioModuleAlignSpec where
 @[expose] def lastPathSeg (s : String) : String :=
   String.ofList (s.toList.reverse.takeWhile (· != '/')).reverse
 
-/-- Enumerate all valid Synopsys DC multi-bit index decompositions of trailing numeric tokens
-`nums` into exactly `n` lanes (deduplicated, preserving ranged-before-single order). -/
-@[expose] def decompBitsAll : Nat → List Nat → Nat → List (List Nat)
-  | 0, _, _ => []
-  | _ + 1, [], n => if n == 0 then [[]] else []
-  | fuel + 1, a :: rest, n =>
-    let ranged : List (List Nat) :=
-      match rest with
-      | b :: rest2 =>
-        let cnt := a - b + 1
-        if a > b && cnt ≤ n then
-          (decompBitsAll fuel rest2 (n - cnt)).map fun tl =>
-            ((List.range cnt).map (a - ·)) ++ tl
-        else []
-      | [] => []
-    let single : List (List Nat) :=
-      if n ≥ 1 then (decompBitsAll fuel rest (n - 1)).map (a :: ·) else []
-    (ranged ++ single).eraseDups
+/-- Alias for shared Synopsys DC multi-bit index decomposition
+`BioAlignBatch2.decompBitsAll`. -/
+abbrev decompBitsAll := BioAlignBatch2.decompBitsAll
 
-/-- Disambiguated replacement for `SiliconAlign.reportRegKeys`: resolves ambiguous multi-bit bank
-names (such as `div_counter_reg_23_21_19_` where bit `22` is claimed by a sibling 1-bit flop, so
-the bank must unpack to `[23, 21, 20, 19]` rather than `[23, 22, 21, 19]`) by iteratively
-eliminating candidates that collide with already-claimed `(base, bit)` pairs. -/
-def disambiguateReportRegKeys (report : ClockTraceReport) : Array String := Id.run do
-  let unwrapped := report.flops.toArray.map fun tf => unwrapHarnessFlopInst tf.instName
-  let laneCount : Std.HashMap String Nat := unwrapped.foldl (fun acc (orig, ln) =>
-    acc.insert orig (max (acc.getD orig 0) (ln + 1))) {}
-  let mut uniqOrigs : Array String := #[]
-  let mut seenOrig : Std.HashSet String := {}
-  for (orig, _) in unwrapped do
-    if !seenOrig.contains orig then
-      seenOrig := seenOrig.insert orig
-      uniqOrigs := uniqOrigs.push orig
-  let mut candsByOrig : Std.HashMap String (String × List (List Nat)) := {}
-  let mut resolved : Std.HashMap String (List Nat) := {}
-  let mut claimed : Std.HashSet (String × Nat) := {}
-  for orig in uniqOrigs do
-    let nL := laneCount.getD orig 1
-    let (base, nums) := trailingNums orig
-    let cands :=
-      if nums.isEmpty then (if nL == 1 then [[]] else [])
-      else decompBitsAll (nums.length + 2) nums nL
-    candsByOrig := candsByOrig.insert orig (base, cands)
-    if cands.length == 1 then
-      let bits := cands.head!
-      resolved := resolved.insert orig bits
-      for b in bits do claimed := claimed.insert (base, b)
-  for _ in [0:8] do
-    let mut changed := false
-    for orig in uniqOrigs do
-      if resolved.contains orig then continue
-      let (base, cands) := candsByOrig.getD orig ("", [])
-      let valid := cands.filter fun bits => bits.all fun b => !claimed.contains (base, b)
-      if valid.length == 1 then
-        let bits := valid.head!
-        resolved := resolved.insert orig bits
-        for b in bits do claimed := claimed.insert (base, b)
-        changed := true
-    if !changed then break
-  return unwrapped.map fun (orig, ln) =>
-    let nL := laneCount.getD orig 1
-    let (base, _) := trailingNums orig
-    match resolved.get? orig with
-    | some [] => orig
-    | some bits => s!"{base}[{bits.getD ln 0}]"
-    | none => regKey orig ln nL
+/-- Shared disambiguated `SiliconAlign.reportRegKeys` helper (delegates to solver-free
+`BioAlignBatch2.disambiguateRegKeys`). -/
+def disambiguateRegKeys (report : ClockTraceReport) (splitTriple : Bool := false) :
+    Array String :=
+  BioAlignBatch2.disambiguateRegKeys report splitTriple
+
+/-- Disambiguated replacement for `SiliconAlign.reportRegKeys` delegating to shared
+`BioAlignBatch2.disambiguateRegKeys`. -/
+def disambiguateReportRegKeys (report : ClockTraceReport) : Array String :=
+  BioAlignBatch2.disambiguateRegKeys report false
 
 /-- Split a canonical `SiliconAlign.regKey` (`"base[bit]"` or `"base"`) into `(base, bit?)`. -/
 @[expose] def parseRegKeyBit (rk : String) : String × Option Nat :=
@@ -514,7 +463,7 @@ allowedUnmappedImplPoPorts if intentionally excluded)"
     , implPiLabels := implPiLabels }
 
 /-- Reorder an `ElabNetlist`'s `piIds` and `poSigs` to match Quartz `(In, Out)` bit order
-directly (dropping unmapped clock PIs), enabling zero-gap `elabNetStep` theorems via
+directly (dropping unmapped clock PIs), enabling direct `elabNetStep` theorems via
 `quartzSeq_bvTraceEquiv_elabNetlist_of_cecPost`. Fails if any Gold PI or PO is unmapped. -/
 def reorderElabToGoldIo (In Out : QType) (nl : ElabNetlist) (al : ModuleAlignment) :
     Except String ElabNetlist := do

@@ -15,7 +15,6 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
@@ -38,6 +37,7 @@ Full FrameCalc WP proofs (`<= std3`, `framecalc.check = true`) for:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -136,8 +136,7 @@ theorem take_add1_splice (xs : List UInt8) (k : Nat) (b : UInt8) (hk : k ≤ xs.
     (xs.take k ++ [b] ++ xs.drop (k + 1)).take (k + 1) = xs.take k ++ [b] :=
   ProofKit.take_add1_splice xs k b hk
 
-theorem toBytes1_bv8 (x : BitVec 8) :
-    Int.toBytes 1 x.toInt = [UInt8.ofBitVec x] :=
+theorem toBytes1_bv8 (x : BitVec 8) : Int.toBytes 1 x.toInt = [UInt8.ofBitVec x] :=
   ProofKit.toBytes1_bv8 x
 
 private theorem lz4WriteExt_step_255 {dst dstCur : List UInt8} {pos n p rem : BitVec 64}
@@ -161,9 +160,9 @@ private theorem lz4WriteExt_step_255 {dst dstCur : List UInt8} {pos n p rem : Bi
     conv => lhs; unfold lz4WriteExtLen; simp [show ¬ rem.toNat < 255 by omega]
   have hlenUnf := congrArg List.length hunf; simp only [List.length_cons] at hlenUnf
   refine ⟨by omega, by omega, by rw [h1, hrem]; omega, ?_⟩
-  rw [h1, hrem, toBytes1_bv8, show UInt8.ofBitVec 255#8 = 255 from rfl,
-    take_add1_splice dstCur p.toNat 255 (by omega), List.append_assoc, List.singleton_append,
-    ← hunf, hpref]
+  rw [h1, hrem, ProofKit.toBytes1_bv8, show UInt8.ofBitVec 255#8 = 255 from rfl,
+    ProofKit.take_add1_splice dstCur p.toNat 255 (by omega), List.append_assoc,
+    List.singleton_append, ← hunf, hpref]
 
 private theorem lz4WriteExt_step_end {dst dstCur : List UInt8} {pos n p rem : BitVec 64}
     (hlen : dstCur.length = dst.length)
@@ -188,7 +187,7 @@ private theorem lz4WriteExt_step_end {dst dstCur : List UInt8} {pos n p rem : Bi
         Nat.mod_eq_of_lt (by omega : (lz4WriteExtLen n.toNat).length < 2 ^ 64),
         Nat.mod_eq_of_lt h64]), ?_⟩
   rw [← hlenEnd, ProofKit.u8_setWidth_toBytes, Nat.mod_eq_of_lt (by omega : rem.toNat < 256),
-    take_add1_splice dstCur p.toNat _ (by omega), ← hunf, hpref]
+    ProofKit.take_add1_splice dstCur p.toNat _ (by omega), ← hunf, hpref]
 
 theorem lz4WriteExt_wp (Γ : Env) :
     ∀ xs m Q X, lz4WriteExtSpec xs m Q X → Func.wp Γ lz4_write_ext_body xs m Q X := by
@@ -275,7 +274,7 @@ private theorem lz4EmitFinal_hdr_ge15 {dst lits : List UInt8} {remLen outPos : B
       Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
   refine ⟨hpEq, ?_⟩
   rw [hnat, htake2, ho1, ProofKit.u8_setWidth_toBytes, htokShl,
-    take_add1_splice dst outPos.toNat _ (by omega), List.append_assoc, hr15, ← hhdrEq]
+    ProofKit.take_add1_splice dst outPos.toNat _ (by omega), List.append_assoc, hr15, ← hhdrEq]
 
 private theorem lz4EmitFinal_hdr_lt15 {dst lits : List UInt8} {remLen outPos : BitVec 64}
     (hlitsLen : lits.length = remLen.toNat)
@@ -299,7 +298,8 @@ private theorem lz4EmitFinal_hdr_lt15 {dst lits : List UInt8} {remLen outPos : B
       Nat.mod_eq_of_lt (by omega), hlitsLen]
   refine ⟨by rw [hhdr1]; rfl, ?_⟩
   rw [show (outPos + 1).toNat = outPos.toNat + 1 from bv64_add1_toNat (by omega),
-    ProofKit.u8_setWidth_toBytes, htokShl, take_add1_splice dst outPos.toNat _ (by omega), ← hhdrEq]
+    ProofKit.u8_setWidth_toBytes, htokShl,
+    ProofKit.take_add1_splice dst outPos.toNat _ (by omega), ← hhdrEq]
 
 private theorem lz4EmitFinal_copy_step {src dst dstCur : List UInt8}
     {anchor remLen outPos pCur i : BitVec 64}
@@ -415,7 +415,7 @@ theorem lz4EmitFinal_wp (Γ : Env)
                                 rename_i m_nxt pk pk_h hpk hm_nxt
                                 exact ⟨pk, hpk.trans hlen, (ProofKit.bv64_step1_bv hc).2.1,
                                   pk_h ▸ lz4EmitFinal_copy_step hanc hsrcFit houtLe hout64 hlen
-                                    hpNat hc hpref, by framecalc using hm_nxt⟩
+                                    hpNat hc hpref, by fperm hm_nxt⟩
                             · tactic =>
                                 obtain ⟨hposEnd, htakeEnd⟩ :=
                                   lz4EmitFinal_copy_done hlitsLen hout64 hiLe hc hpNat hpref
@@ -433,11 +433,11 @@ theorem lz4EmitFinal_wp (Γ : Env)
                       fcall hExt; fsteps; tactic =>
                         rename_i dst2 m2 hlen2 htake2
                         obtain ⟨hpEq, htakeEq⟩ := hHdrF dst2 (pk_h ▸ htake2)
-                        exact ⟨dst2, hlen2.trans hpk, hpEq, hpEq ▸ htakeEq, by framecalc using hm⟩
+                        exact ⟨dst2, hlen2.trans hpk, hpEq, hpEq ▸ htakeEq, by fperm hm⟩
                 · tactic =>
                     obtain ⟨hpEq, htakeEq⟩ := lz4EmitFinal_hdr_lt15 hlitsLen houtLe hout64 hc
                     rename_i m_nxt pk pk_h hpk hm_nxt
-                    exact ⟨pk, hpk, hpEq, pk_h.symm ▸ htakeEq, by framecalc using hm_nxt⟩)
+                    exact ⟨pk, hpk, hpEq, pk_h.symm ▸ htakeEq, by fperm hm_nxt⟩)
         (fun B hB => ?_)
       sym =>
         fsteps
@@ -472,8 +472,9 @@ private theorem lz4CopyMatch_body_step {dst dstCur : List UInt8} {dp off ml k : 
   have haddr : (dp + k - off).toNat = dp.toNat + k.toNat - off.toNat := by
     rw [bv64_sub_toNat (by rw [hdpk]; omega), hdpk]
   have hsrcLt : (dp + k - off).toNat < dstCur.length := by omega
-  rw [h1, ← Nat.add_assoc, toBytes1_bv8, hdpk,
-    take_add1_splice dstCur (dp.toNat + k.toNat) _ (by omega), hpref, lz4CopyMatch_step_one]
+  rw [h1, ← Nat.add_assoc, ProofKit.toBytes1_bv8, hdpk,
+    ProofKit.take_add1_splice dstCur (dp.toNat + k.toNat) _ (by omega), hpref,
+    lz4CopyMatch_step_one]
   dsimp only
   have hmidLen : (lz4CopyMatch (dst.take dp.toNat) off.toNat k.toNat).length =
       dp.toNat + k.toNat := by
@@ -834,7 +835,7 @@ private theorem lz4_decomp_copy_match_tail
     fsteps
     ftactic =>
       have hdpNewDst : dp2.toNat + mlVal.toNat ≤ dstCur2.length := hdstLen2.symm ▸ hdpNewLe
-      have hmCall : (bytes dstPtr dstCur2 ⋆ bytes srcPtr src ⋆ R) ml3 := by framecalc using hmc2
+      have hmCall : (bytes dstPtr dstCur2 ⋆ bytes srcPtr src ⋆ R) ml3 := by fperm hmc2
       have hoff1 := hoffOk.1; have hoff2 := hoffOk.2
       clear hmc2
     fcall hCopy
@@ -842,7 +843,7 @@ private theorem lz4_decomp_copy_match_tail
     tactic =>
       rename_i dstCur3 m3 hlen3 hcp3
       rw [hPref] at hcp3
-      exact hStep dstCur3 m3 (hlen3.trans hdstLen2) hcp3 (by framecalc using hm)
+      exact hStep dstCur3 m3 (hlen3.trans hdstLen2) hcp3 (by fperm hm)
 
 private theorem lz4_ext_loop_overflow {src r3 : List UInt8} {initAcc : Nat}
     {srcLen dstCap dp2 spCur mlCur : BitVec 64}
@@ -1755,7 +1756,7 @@ theorem lz4DecompressBlock_wp (Γ : Env)
                                         (ProofKit.bv64_step1_bv hc).2.1,
                                         pk_h ▸ lz4_decomp_lit_copy_step hsrcLe hdstLe hdpLe
                                           hsp1Le hlitLe hlitLeRem hdstLen2 hc hpref2,
-                                        by framecalc using hm_nxt⟩
+                                        by fperm hm_nxt⟩
                                   · tactic =>
                                       exact lz4_decomp_lit_final_post hQ hsrcLe hdstCap64
                                         hdpLe hsp1Le hlitLe hlitLeRem hdstLen2 hpref2 hliLe

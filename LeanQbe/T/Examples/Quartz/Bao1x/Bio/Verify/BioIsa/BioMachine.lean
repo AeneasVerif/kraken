@@ -113,11 +113,13 @@ To obtain exact simulation without exposing PicoRV32's internal cycle counts or 
    `bioWellFormedInstr` additionally excludes `E1`/`E3`/`E4` phantom reads for clean
    Layer-B reasoning; Tier 3 `isPureRv32eBioInstr` restricts to `x0..x15` for
    `Kraken.RISCV.byteStep1` lifting.)
-2. **Illegal / reserved encodings:** illegal instructions do not carry blocking phantom
-   operands in `word[19:15]` or `word[24:20]` (`E5` 17-cycle `pcpi_timeout` window), and
-   programs avoid RV32I/RV32C reserved encodings where `picorv32.v` omits strict legality
-   traps (`JALR` with `funct3 ≠ 0`, `C.LUI`/`C.ADDI16SP` with `nzimm = 0`, `C.LWSP x0`,
-   `C.JR x0`; `bioDecode` conservatively traps these via `Kraken.RISCV.decode32`/`decode16`).
+2. **Illegal / reserved encodings (`E16`):** `PicoDecodeBridge.picoDecode_legality_iff` proves
+   exact agreement between `qPicoRv32`'s decoder (`instrTrapEval` + `decodeMulKind`) and
+   `bioDecode` across all `2^32` 32-bit words (including strict RV32I/RV32C legality traps for
+   `JALR funct3 ≠ 0`, `C.LUI`/`C.ADDI16SP` with `nzimm = 0`, `C.LWSP x0`, `C.JR x0`). Because
+   non-`ECALL`/`EBREAK` illegal encodings wait 16 `pcpi_timeout` cycles in `cpu_state_ld_rs1`
+   with `ren1 = ren2 = 1`, `StepPrecond` requires illegal instructions to avoid blocking/
+   side-effecting phantom operands `decoded_rs1, decoded_rs2 ∈ {16..20, 30}` (`E16`).
 3. **Multi-core contention freedom** (for whole-block interleaving refinement): on any
    single `aclk` edge,
    - no two active writers among `{host, core 0..3}` write the same FIFO (`E9.1`),
@@ -130,6 +132,12 @@ To obtain exact simulation without exposing PicoRV32's internal cycle counts or 
      hold-on-tie).
 4. **Core enable stability** across in-flight BDMA reads (`E12` ECO #13) and host imem
    accesses only while `en_sync[j] = 0`.
+5. **Un-stalled core restart (`E15`):** `picorv32.v` uses strictly synchronous `resetn` clocked
+   by `core_clk[j]` (`ICG.EN = ~stall[j]`), while `SFR_CTRL.restart[j]` is a self-clearing
+   pulse (`bio_bdma.sv:695-702,1867,1931,2360-2376`). Thus `HostAction.setCoreCtrl` with
+   `restart[j] = 1` resets `picorv32` synchronously only when `en[j] = 1` and core `j` is not
+   held in a `x20`/FIFO stall throughout the `a_restart[j]` pulse (while `gpio_mask`,
+   `event_mask`, and `regfifo[j]` reset unconditionally).
 -/
 
 set_option autoImplicit false

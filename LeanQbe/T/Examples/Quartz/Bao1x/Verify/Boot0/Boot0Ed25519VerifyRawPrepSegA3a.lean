@@ -367,7 +367,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           rw [hSp, BitVec.add_assoc]; rfl)
       hA1_1a hA2_1a hRa1a (by decide)
       (inSramSpan_sub_vr hSpSr (off := 3976) (len := 64) (by decide))
-      (by rw [hD1a]; exact sep_rw (by dsimp only [frM1]; sep_perm) hMem)
+      (by rw [hD1a]; dsimp -failIfUnchanged only [frM1] at hMem ⊢; fperm hMem)
   let rf1 := s1.mach.data.regs
   obtain ⟨s2a, hB2a, hL2a, hP2a, hD2a, hLy2a, hA0_2a, hA1_2a, hA2_2a, _, _, _, _, _, _, hRa2a,
     hSp2a, hCal2a⟩ :=
@@ -382,7 +382,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (by rw [hA0_2a]; change rf1.get .sp + 624#32 = _
           rw [hSp1, hSp1a]; change rf0.get .sp + 624#32 = _; rw [hSp])
       hA1_2a hA2_2a hRa2a (by decide) (inSramSpan_sub_vr hSpSr (off := 624) (len := 64) (by decide))
-      (by rw [hD2a]; exact sep_rw (by dsimp only [frM1, frM2]; sep_perm) hM1)
+      (by rw [hD2a]; dsimp -failIfUnchanged only [frM1, frM2] at hM1 ⊢; fperm hM1)
   let rf2 := s2.mach.data.regs
   obtain ⟨s3a, hB3a, hL3a, hP3a, hD3a, hLy3a, hA0_3a, hA1_3a, hA2_3a, _, _, _, _, _, _, hRa3a,
     hSp3a, hCal3a⟩ :=
@@ -398,7 +398,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           rw [hSp2, hSp2a]; change rf1.get .sp + 880#32 = _
           rw [hSp1, hSp1a]; change rf0.get .sp + 880#32 = _; rw [hSp])
       hA1_3a hA2_3a hRa3a (by decide) (inSramSpan_sub_vr hSpSr (off := 880) (len := 64) (by decide))
-      (by rw [hD3a]; exact sep_rw (by dsimp only [frM2, frM3]; sep_perm) hM2)
+      (by rw [hD3a]; dsimp -failIfUnchanged only [frM2, frM3] at hM2 ⊢; fperm hM2)
   have hB03 := ((hB1a.trans hB1).trans (hB2a.trans hB2)).trans (hB3a.trans hB3)
   have hL03 : s3.mmioLog = st.mmioLog := by rw [hL3, hL3a, hL2, hL2a, hL1, hL1a]
   have hSp3' : s3.mach.data.regs.get .sp = spF :=
@@ -430,7 +430,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
           s5 := (UInt8.ofNat posF).toBitVec.zeroExtend 32, s7 := (spF + 2576#32) + (-160#32) } }
       hP3 hAg3 (Nat.le_of_lt (inSramSpan_noWrap hSr2576))
       (by dsimp only [frM3] at hM3; rw [hSha2416 bufF] at hM3
-          exact sep_rw (by dsimp only [frPos, frZero3]; sep_perm) hM3)
+          dsimp -failIfUnchanged only [frPos, frZero3] at hM3 ⊢; fperm hM3)
       hSr2576 hLy3 rfl
   have hPosZext : (UInt8.ofNat posF).toBitVec.zeroExtend 32 = BitVec.ofNat 32 posF := by
     apply BitVec.eq_of_toNat_eq
@@ -461,7 +461,9 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (0x60012f38#32, BitVec.ofNat 32 blocks, 0#32, 0#32, 0#32, rf4.X2,
         { rfCalleeRegs rf4 with s7 := (spF + 2416#32) + 0#32 })
       ⟨hP4, hAg4,
-        cryptoMemV2_mk1_matches hV2416 (sep_rw (by dsimp only [frPos, frBlk]; sep_perm) hM4)⟩
+        cryptoMemV2_mk1_matches hV2416 (by
+          dsimp -failIfUnchanged only [frPos, frBlk] at hM4 ⊢
+          fperm hM4)⟩
       ⟨fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h,
        fun h => Bool.noConfusion h, fun h => Bool.noConfusion h, fun h => Bool.noConfusion h⟩
       hLy4 rfl
@@ -567,7 +569,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       (hP7.trans (congrArg pc64 e7P)) hT3_7 hA6_7
       (inSramSpan_sub_vr hSpSr (off := 2448) (len := 128) (by decide))
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]; exact hPosLt) hLy7
-      (by rw [hD7, hD6, hD5]; exact sep_rw (by dsimp only [frPos, frSb]; sep_perm) hM4)
+      (by rw [hD7, hD6, hD5]; dsimp -failIfUnchanged only [frPos, frSb] at hM4 ⊢; fperm hM4)
   have hB08 := ((((hB03.trans hB4).trans hB5).trans hB6).trans hB7).trans hB8
   have hL08 : s8.mmioLog = st.mmioLog := by rw [hL8, hL7, hL6, hL5, hL4, hL03]
   have hP8' : s8.mach.pc = pc64 0x60012fea#32 := hP8.trans (by decide)
@@ -601,7 +603,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
       dsimp only [buf8, bufPad]; by_cases hje : j = posF
       · subst hje; simp
       · simp [beq_eq_false_iff_ne.mpr hje, show j < posF by omega])] at hM8b
-    rw [hSha2416 bufPad]; exact sep_rw (by dsimp only [frSb, frZero3]; sep_perm) hM8b
+    rw [hSha2416 bufPad]; dsimp -failIfUnchanged only [frSb, frZero3] at hM8b ⊢; fperm hM8b
   · have hBr9 : (s8.mach.data.regs.get .s5 == s8.mach.data.regs.get .a7) = false := by
       rw [hR8, hS5_7, hA7_7]; apply beq_false_of_ne; intro heq
       have hN := congrArg BitVec.toNat heq
@@ -684,7 +686,7 @@ theorem vr_seg_a3_bitlen_pad (env : MmioEnv 32) {st : MmioState 32} {frame : Mem
          (CryptoRegionV2.byte ((spF + 2448#32) + BitVec.ofNat 32 (posF + 1)) (127 - posF)
            (fun _ => 0)).asSep) ⋆ frSb := by fperm hM11
     rw [hGluePad] at hM11'; rw [hSha2416 bufPad]
-    exact sep_rw (by dsimp only [frSb, frZero3]; sep_perm) hM11'
+    dsimp -failIfUnchanged only [frSb, frZero3] at hM11' ⊢; fperm hM11'
 
 end -- public section
 

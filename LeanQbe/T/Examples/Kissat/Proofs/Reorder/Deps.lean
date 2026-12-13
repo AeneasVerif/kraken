@@ -171,12 +171,12 @@ public theorem reorderSiftSpecWith_le_emp :
     array (t := i32) h.q_next qn ⋆ array64 h.tarjan_reach wr ⋆
     array64 h.score sc ⋆ array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ R,
     hok, hwb,
-    by dsimp only [SiftMem]; exact sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl),
+    by dsimp only [SiftMem]; fperm hm,
     fun ws' m' hlen hwb' hpres hm' => ?_⟩
   refine hQ ws' m' hlen hwb' hpres ?_
   dsimp only [SiftMem] at hm'
   dsimp only [ReorderFlatMem, reorderEmpFrame]
-  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  fperm hm'
 
 public theorem moveToFrontSpecWith_le_emp :
     (moveToFrontSpecWith reorderEmpFrame).Le moveToFrontSpec := by
@@ -188,7 +188,7 @@ public theorem moveToFrontSpecWith_le_emp :
     array (t := i32) h.watch_vec vs0.watch_vec ⋆ array (t := i32) h.watch_stk vs0.watch_stk ⋆
     array (t := i32) h.wsort ws ⋆ array64 h.tarjan_mark wl ⋆ array64 h.tarjan_reach wr ⋆
     array64 h.score sc ⋆ array (t := i32) h.heap hpA ⋆ array (t := i32) h.pos psA ⋆ R,
-    hok, sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl),
+    hok, by fperm hm,
     fun qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs hm' => ?_⟩
   refine hQ qp' qn' qs' qf' ql' qcs' qsi' qss' m' hqp hqn hqs ?_
   dsimp only [ReorderFlatMem, reorderEmpFrame]
@@ -212,7 +212,7 @@ public theorem moveToFrontSpecWith_le_emp :
     hpt.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.1,
     hpt.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.1,
     hpt.2.2.2.2.2.2.2.2.2.2.2.2.1, hpt.2.2.2.2.2.2.2.2.2.2.2.2.2]
-  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  fperm hm'
 
 public theorem reorderImplSpec_le_emp :
     reorderImplSpec.Le (reorderImplSpecWith reorderEmpFrame) := by

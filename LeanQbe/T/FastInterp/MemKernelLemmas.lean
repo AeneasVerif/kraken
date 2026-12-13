@@ -94,8 +94,6 @@ private theorem if_true_eq {α : Type _} {p : Prop} [Decidable p] (hp : p) (a b 
     (if p then a else b) = a := by split <;> first | rfl | exact absurd hp ‹_›
 private theorem if_false_eq {α : Type _} {p : Prop} [Decidable p] (hp : ¬ p) (a b : α) :
     (if p then a else b) = b := by split <;> first | rfl | exact absurd ‹_› hp
-private theorem opt_none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) :
-    P := by cases h
 private theorem opt_eq_some_isSome {β : Type} {o : Option β} {y : β} (h : o = some y) :
     o.isSome = true := by rw [h]; rfl
 private theorem bool_false_ne_true (h : false = true) : False := Bool.noConfusion h
@@ -749,30 +747,7 @@ private theorem sc4_mask_step {maskIdx : UInt64} {idx32 : Bool}
     by_cases h64 : (maskIdx == 0xffffffffffffffff) = true; rotate_left; simp [h64] at hm
     simp only [h64, ↓reduceIte, Option.some.injEq] at hm; subst hm
     rw [beq_iff_eq.mp h64, u64_and_all1]; rfl
-private theorem sc4_step_ld4x {P : Prog} {fn : FnInfo} {slice : Array Instr}
-    {off : Nat} {d b i : Slot} {pc : USize} {hi mem : ByteArray} (hwf : Prog.wf P = true)
-    (hcode : ∀ k, k < slice.size → fn.entry.toNat + k < P.code.size ∧
-      P.code[fn.entry.toNat + k]? = slice[k]?)
-    (hins : slice[off]? = some (.ld4x d b i 0 0xffffffff))
-    (hpc : pc.toNat = fn.entry.toNat + off) (hnext : off + 1 < slice.size)
-    (hmem : mem.size < USize.size) (hhi : hi.size < USize.size)
-    (hd : Frame.SlotOk hi d) (hb : Frame.SlotOk hi b) (hiOk : Frame.SlotOk hi i)
-    (hfit : (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize.toNat + 3 < mem.size) :
-    LocalSteps P pc hi mem (pc + 1)
-      (Frame.set hi d (ld4 mem (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize hfit hmem) hd hhi)
-      mem ∧ (pc + 1).toNat = fn.entry.toNat + (off + 1) := by
-  obtain ⟨hlt, hcd⟩ := code_at_pc hcode hpc hins; have h1 := (hcode (off + 1) hnext).1
-  have haEq : (Frame.get hi b hb hhi + (Frame.get hi i hiOk hhi <<< 2) + 0).toUSize =
-      (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize := by
-    rw [← getSlotD_eq hb hhi, ← getSlotD_eq hiOk hhi, UInt64.add_zero]
-  have hmask := loadWidthBA_mask (w := .w4) (mem := mem)
-    (off := (getSlotD hi b + (getSlotD hi i <<< 2)).toUSize)
-    (by simp only [MemWidth.bytes]; exact Nat.succ_le_of_lt hfit) hmem
-  dsimp only [loadWidthBA, MemWidth.loadMask] at hmask
-  refine ⟨.one hlt hmem hhi hcd rfl
-    ⟨hd, hb, hiOk, fun _ _ _ => by dsimp only; rw [haEq]; omega⟩ ?_, ?_⟩
-  · dsimp only [vmStep0, VM.stepSafeAux]; rw [ld4_congr haEq _ hfit hmem, hmask]
-  · rw [pc_add1_toNat hwf (by omega), hpc]; omega
+private abbrev sc4_step_ld4x := @kp_step_ld4x0
 private theorem sc4_step_latch {P : Prog} {fn : FnInfo} {slice : Array Instr}
     {hdr off : Nat} {sIdx sLim : Slot} {maskIdx : UInt64} {backPc : UInt32} {idx32 : Bool}
     {pc : USize} {hi mem : ByteArray} (hwf : Prog.wf P = true)

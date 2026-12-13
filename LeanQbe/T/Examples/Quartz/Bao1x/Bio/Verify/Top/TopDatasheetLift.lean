@@ -32,16 +32,16 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Datasheet.SubsystemData
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopBdmaProj
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiLeaf
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemNiProj
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopImemLoadLift
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopIrqTrace
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 /-!
-# Baochip-1x BIO Wave-3 Top-Level Datasheet Lift onto `qBioBdma` & `stepBioBdmaClosedLoop`
+# Baochip-1x BIO Top-Level Datasheet Lift onto `qBioBdma` & `stepBioBdmaClosedLoop`
 (`LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopDatasheetLift`)
 
-Closes the Layer L4 → Top-Level composition gap documented in `Bio/README.md` by lifting the key
-Layer L4 security and datasheet theorems directly onto the real `11,849`-FF `qBioBdma`,
+Lifts a core subset of Layer L4 security and datasheet theorems onto the `11,849`-FF `qBioBdma`,
 `qBioBdmaSiliconWrap` (at `test_se = 0#1`), and closed-loop `stepBioBdmaClosedLoop`
 (`BioBdmaFullState` with all 4 `bioram1kx32` RAMs closed-loop):
 
@@ -50,32 +50,42 @@ Layer L4 security and datasheet theorems directly onto the real `11,849`-FF `qBi
      and the 32-bit word (`&&& 0xfffffffc#32`), and equals `aw` identically when `w_strb = 0xf#4`.
    - `qBioBdma_bdma_protected_exclusion` & `qBioBdmaSiliconWrap_bdma_protected_exclusion`: over
      arbitrary multi-cycle execution of `11,849`-FF `qBioBdma` / `qBioBdmaSiliconWrap` (at
-     `test_se = 0#1`), whenever `sfr_config[7] = 0#1`, NO read or write emitted on top-level
-     `axim` or `bridge_cut` (`peri_axi2ahb`) ever presents an address in `Protected`.
-     *Audit R99 `P1-9` note:* Post-CDC `axil_filter` exclusion holds **unconditionally** without
-     any `a_restart` or `noEco13` precondition because `mem_filter`/`peri_filter` sit downstream
-     of `mem_cdc`/`peri_cdc` directly on the external bus ports. By contrast, crossbar `DECERR` /
-     1:1 read conservation (`BdmaIsolation.bdma_crossbar_window_and_decerr_trace`) explicitly
-     requires `noEco13Crossbar`, which in `qBioBdma` is preserved only when the host does not
-     assert per-core `a_restart[j]` mid-DMA-read (`a_restart = 0#4`).
+     `test_se = 0#1`), whenever `sfr_config[7] = 0#1`, no read or write emitted on top-level
+     `axim` or `bridge_cut` (`peri_axi2ahb` input boundary; the redacted third-party AXI→AHB
+     bridge itself is black-boxed behind `bridge_cut`) presents an address in `Protected`.
+     Post-CDC `axil_filter` exclusion holds without any `a_restart` or `noEco13` precondition
+     because `mem_filter`/`peri_filter` sit downstream of `mem_cdc`/`peri_cdc` on the external bus
+     ports. By contrast, crossbar `DECERR` / 1:1 read conservation (proved on isolated
+     `stepBdmaSys` in `Datasheet/BdmaIsolation` and `BdmaCoupledDischarge`) requires
+     `noEco13Crossbar` and no mid-DMA core restart (`a_restart[dma_owner] = 0`).
    - `qBioBdma_top_page_always_gutter`: page `0xFFFFF` is unconditionally redirected to `gutter`
      on both `axim` and `bridge_cut`.
    - `qBioBdma_sfr_config_bit6_bit7_quirk`: combines `BioBdmaQuirkProps`'s `sfr_config[6]`
-     invisibility with `sfr_config[7] = 1#1` disabling BOTH `mem_filter` and `peri_filter`.
-2. **Closed-Loop Enabled-Core IMEM Non-Interference on `stepBioBdmaClosedLoop`:**
+     invisibility with `sfr_config[7] = 1#1` disabling both `mem_filter` and `peri_filter`.
+2. **Closed-Loop IMEM Host-APB Integrity & Disabled-Core Program Load/Readback on
+   `stepBioBdmaClosedLoop`:**
    - `stepBioBdmaClosedLoop_enSync_preserved` &
-     `stepBioBdmaClosedLoop_imem_enabled_noninterference`:
-     over arbitrary multi-cycle execution of `runBioBdmaClosedLoop`, while core `j` remains
-     enabled (`en_sync[j] = 1#1`), arbitrary host APB activity on `apbs_imem[j]` never modifies
-     any of the 4 `bioram1kx32` RAMs, never disturbs any of the 4 `qPicoRv32` cores or other
-     functional flops, and produces bit-identical `imem_cmd[0..3]` and non-`apbx_imem` outputs.
-3. **Top-Level `sfr_cfginfo`, Alias-Page Equivalence, Silicon IRQ Spec (+ `bio_bdma.sv:1067` Bug
-   Witness on `qBioBdma`), & Disabled-Core FIFO Isolation:**
+     `stepBioBdmaClosedLoop_imem_enabled_noninterference`: host-to-chip integrity over arbitrary
+     multi-cycle execution of `runBioBdmaClosedLoop` while core `j` remains enabled
+     (`en_sync[j] = 1#1`). Arbitrary host APB activity on `apbs_imem[j]` never modifies any of the
+     4 `bioram1kx32` RAMs, never disturbs any of the 4 `qPicoRv32` cores or other functional
+     flops, and produces bit-identical `imem_cmd[0..3]` and all outputs other than
+     `apbx_imem[*].prdata` (excluded because `PerCoreGlue.host_mem_rdata_capture := ram_rd_data`
+     unconditionally captures the running core's RAM read data and feeds `HostMemRdataMux`).
+   - Re-exported from `TopImemLoadLift`: `stepBioBdmaClosedLoop_sfrCtrl_preserved`,
+     `stepBioBdmaClosedLoop_imem_disabled_load_readback`, and
+     `stepBioBdmaClosedLoop_imem_disabled_load_witness` (disabled-core host APB word write,
+     1,023-word frame preservation, and top-level `apbx_imem[j]` readback on closed-loop).
+3. **Top-Level `sfr_cfginfo`, Alias-Page Equivalence, Silicon IRQ Spec (+ Clocked From-Reset
+   `bio_bdma.sv:1067` Bug Witness on `qBioBdma`), & All-Cores-Disabled FIFO Hold:**
    - `qBioBdma_sfr_cfginfo`, `qBioBdma_alias_page_eq`, `qBioBdma_irq_silicon_spec`,
-     `qBioBdma_irq_silicon_bug_witness`, `qBioBdma_disabled_cores_cannot_op_fifo`.
-4. **Non-Vacuity Witness (`qBioBdma_top_datasheet_nonvacuous`):**
-   Constructively exhibits states and inputs on `qBioBdma` / `stepBioBdmaClosedLoop` satisfying all
-   hypotheses simultaneously.
+     `qBioBdma_irq_silicon_bug_witness`, `qBioBdma_disabled_cores_cannot_op_fifo` (single-step hold
+     when all 4 cores are disabled and host FIFO CDC is quiescent).
+4. **Active-Clock Non-Vacuity Witness (`qBioBdma_top_datasheet_nonvacuous`):**
+   Constructively exhibits states and active-clock inputs (`BioClockTicks.allActive`) on `qBioBdma`
+   and `stepBioBdmaClosedLoop` satisfying all lifted theorem hypotheses simultaneously, including
+   a 4-cycle active-clock enabled-core IMEM integrity trace contrasted against the 9-cycle
+   active-clock disabled-core host IMEM program load & readback trace.
 
 Strictly Tier-0 (`<= std3`, zero `sorry`/`native_decide`/`bv_decide`/`axiom`/`unsafe`).
 -/
@@ -253,8 +263,8 @@ private theorem inAnyRange_of_pageOf_eq {a b : BitVec 32} {cfg : AxilFilterCfg}
 Over ANY multi-cycle execution trace `tr : Nat → BioBdmaIn.qtype.interp` of the real `11,849`-FF
 `qBioBdma` (with arbitrary 4-core programs, arbitrary `pclk`/`aclk`/`hclk`/`aclk↓` interleavings,
 and ZERO `a_restart`/`noEco13` precondition — post-CDC `axil_filter` sits directly at the external
-bus boundary; note Audit R99 `P1-9` applies only to crossbar `DECERR` / 1:1 read conservation,
-which additionally requires `a_restart = 0#4` / `noEco13`):
+bus boundary; crossbar `DECERR` / 1:1 read conservation additionally requires `a_restart = 0#4` /
+`noEco13`):
 At EVERY cycle `t` where `sfr_config[7] = 0#1` (`disable_filter_mem = 0`):
 1. Both `axim.aw.addr` and `axim.ar.addr` lie inside one of the 4 SFR-programmed whitelist ranges
    or equal `mem_gutter`, and NEVER lie in `Protected`.
@@ -381,8 +391,8 @@ theorem qBioBdmaSiliconWrap_trace_test_se_zero
   rfl
 
 /-- **Top-Level BDMA Protected-Region Exclusion on `qBioBdmaSiliconWrap` (`test_se = 0#1`,
-`<= std3`):** Lifts `qBioBdma_bdma_protected_exclusion` directly onto the fabricated silicon-pin
-wrapper `qBioBdmaSiliconWrap` (the exact target of whole-block CEC!). -/
+`<= std3`):** Lifts `qBioBdma_bdma_protected_exclusion` directly onto the silicon-pin wrapper
+`qBioBdmaSiliconWrap` (the target of whole-block equivalence). -/
 theorem qBioBdmaSiliconWrap_bdma_protected_exclusion
     (s0 : BioBdmaState.qtype.interp) (tr : Nat → BioBdmaSiliconWrapIn.qtype.interp)
     (hSe : ∀ k, bioWrapTestSe (tr k) = 0#1)
@@ -617,13 +627,18 @@ theorem stepBioBdmaClosedLoop_imem_enabled_noninterference_step
     else f2.rams)
   rw [hImemCmd, hT, hCm, hCb, hRams]
 
-/-- **Multi-Cycle Closed-Loop IMEM Enabled-Core Non-Interference on `stepBioBdmaClosedLoop`
-(`<= std3`):** Over ANY `n`-cycle execution of `runBioBdmaClosedLoop` (`11,849`-FF `qBioBdma`
-coupled closed-loop with all 4 `bioram1kx32` RAMs!), while core `j` stays enabled
-(`en_sync[j] = 1#1` for all `t < n`), arbitrary host APB activity on `apbs_imem[j]` NEVER modifies
-ANY of the 4 `bioram1kx32` RAMs (`rams`), NEVER interferes with core `j` (or any other core's
-execution or `imem_cmd`), and yields bit-identical chip state outside core `j`'s host-APB sync
-flops & `hostRdata` plus bit-identical non-`apbx_imem` outputs at every cycle! -/
+/-- **Multi-Cycle Closed-Loop Enabled-Core IMEM Host-to-Chip Integrity (`<= std3`):**
+Over any `n`-cycle execution of `runBioBdmaClosedLoop` (`11,849`-FF `qBioBdma` coupled
+closed-loop with all 4 `bioram1kx32` RAMs), while core `j` stays enabled (`en_sync[j] = 1#1` for
+all `t < n`), arbitrary host APB activity on `apbs_imem[j]` never modifies any of the 4
+`bioram1kx32` RAMs (`rams`), never interferes with any core's execution or `imem_cmd`, and yields
+bit-identical chip state outside core `j`'s host-APB sync flops & `hostRdata` plus bit-identical
+outputs outside `apbx_imem[*].prdata`.
+
+*Direction & excluded output:* This is host-to-chip integrity (not chip-to-host confidentiality):
+`BioBdmaOutEqExceptImemPrdata` excludes `apbx_imem[*].prdata` for all 4 ports because
+`PerCoreGlue.host_mem_rdata_capture := inp.ram_rd_data` unconditionally captures the running
+core's RAM read data and feeds `HostMemRdataMux`. -/
 theorem stepBioBdmaClosedLoop_imem_enabled_noninterference
     (j : Fin 4) (f1 f2 : BioBdmaFullState)
     (tr1 tr2 : Nat → BioBdmaClosedLoopIn) (n : Nat)
@@ -772,12 +787,14 @@ theorem qBioBdma_irq_silicon_bug_witness
     (bioOutIrq (qBioBdma.outAt s0 irqBugTraceB 18)).getLsbD 1 = true :=
   qBioBdma_irq_bug_from_reset s0 hCores0
 
-/-- **Top-Level Disabled-Core FIFO Isolation on `11,849`-FF `qBioBdma` (`<= std3`):**
-Lifts `SubsystemDatasheet.bio_disabled_cores_cannot_op_fifo` directly onto `qBioBdma`:
-when all 4 cores are disabled (`en_sync[0..3] = 0#1`), host FIFO CDC pulses are quiescent,
-`reset_n = 1#1`, and `a_restart = 0#4`, EVERY FIFO `k : Fin 4` satisfying `RegFifoInv` preserves
-`RegFifoInv` and leaves its abstract queue `absQueue` **completely unchanged** across
-`qBioBdma.stepFn`, regardless of all 4 `qPicoRv32` core states! -/
+/-- **Single-Step All-Cores-Disabled FIFO Hold on `11,849`-FF `qBioBdma` (`<= std3`):**
+Lifts `SubsystemDatasheet.bio_disabled_cores_cannot_op_fifo` onto `qBioBdma`: in a single step
+where **all four cores** are disabled (`∀ j, en_sync[j] = 0#1`), host FIFO CDC pulses are
+quiescent (`BioHostFifoCdcQuiescent`), `reset_n = 1#1`, and `a_restart = 0#4`, every FIFO
+`k : Fin 4` satisfying `RegFifoInv` preserves `RegFifoInv` and leaves its abstract queue
+`absQueue` unchanged across `qBioBdma.stepFn`, regardless of all four `qPicoRv32` core states.
+(Note: this is a single-step all-cores-disabled hold theorem, not per-core isolation while peer
+cores are active.) -/
 theorem qBioBdma_disabled_cores_cannot_op_fifo
     (st : BioBdmaState.qtype.interp) (inp : BioBdmaIn.qtype.interp) (k : Fin 4)
     (hEn : ∀ j : Fin 4, (bioStatePerCoreGlue st j).en_sync = 0#1)
@@ -966,9 +983,9 @@ theorem cdcL2pBank_default_quiescent :
   rcases dO with ⟨_, _, _, _, _, _, _, _, _, _, ⟨⟩⟩
   exact ⟨ePsh, ePsA, ePul, ePlA, congrArg Prod.fst eFcl⟩
 
-@[expose] def mkTopWitnessClosedIn (tkA tkP : BitVec 1) (apbMain apbImem0 apbFifo0 : ApbSlaveIn) :
-    BioBdmaClosedLoopIn where
-  ticks       := (tkA, tkP, 0#1, 0#1, ())
+@[expose] def mkTopWitnessClosedIn (ticks : BioClockTicks.qtype.interp)
+    (apbMain apbImem0 apbFifo0 : ApbSlaveIn) : BioBdmaClosedLoopIn where
+  ticks       := ticks
   reset_n     := 1#1
   cmatpg      := 0#1
   cmbist      := 0#1
@@ -985,56 +1002,90 @@ theorem cdcL2pBank_default_quiescent :
   ahbm        := QType.default AhbmSlaveIn.qtype
   bridge_cut  := QType.default BridgeCutIn.qtype
 
-/-- **Unified Top-Level Datasheet Non-Vacuity Witness (`qBioBdma_top_datasheet_nonvacuous`,
-`<= std3`):** Constructively witnesses on the real `11,849`-FF `qBioBdma` & `stepBioBdmaClosedLoop`
-that EVERY lifted top-level theorem's hypotheses are simultaneously satisfiable:
+theorem imemLoadWitnessTr_idle_main (m : Nat) :
+    (imemLoadWitnessTr m).reset_n = 1#1 ∧ bioClosedInApbsPsel (imemLoadWitnessTr m) = 0#1 := by
+  dsimp only [imemLoadWitnessTr]; split <;> exact ⟨rfl, rfl⟩
+
+theorem imemLoadWitnessTr_eq_except_imem0 (t : Nat) :
+    BioBdmaClosedLoopInEqExceptImemApb 0 (imemLoadWitnessTr t)
+      (mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec) := by
+  have hMk : ∀ a : ApbSlaveIn,
+      BioBdmaClosedLoopInEqExceptImemApb 0 (mkImemLoadWitnessIn a)
+        (mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec) := by
+    intro a
+    refine ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun k hk => ?_, rfl, rfl, rfl, rfl⟩
+    rcases k with ⟨nk, hnk⟩
+    match nk, hnk with | 0, _ => exact absurd rfl hk | 1, _ | 2, _ | 3, _ => rfl
+  dsimp only [imemLoadWitnessTr]; split <;> exact hMk _
+
+/-- **Active-Clock Top-Level Datasheet Non-Vacuity Witness (`qBioBdma_top_datasheet_nonvacuous`,
+`<= std3`):** Constructively witnesses on the `11,849`-FF `qBioBdma` and `stepBioBdmaClosedLoop`
+with active clocks (`BioClockTicks.allActive`: `tick_aclk = tick_pclk = tick_hclk = tick_aclk_neg
+= 1#1`) that the lifted top-level theorems' hypotheses are simultaneously satisfiable:
 1. BDMA protected-region exclusion (`Protected a := pageOf a = 0x60020#20`, outside whitelist
    `[0x60010, 0x60014)` and distinct from both gutters `0x60000F00` / `0x40000F00`).
-2. 2-cycle closed-loop enabled-core IMEM non-interference (`en_sync[0] = 1#1`, active host APB
-   write on `apbs_imem[0]` vs idle).
-3. `sfr_cfginfo` readback (`0x10000408`) and alias-page-0 `FLEVEL` readback equality.
-4. Silicon `bio_bdma.sv:1067` `irq_agg_q[0]` edge-suppression bug directly on `qBioBdma`.
-5. Disabled-core FIFO isolation preserving `RegFifoInv` and `absQueue` on FIFO 0. -/
+2. 4-cycle active-clock closed-loop enabled-core IMEM host-APB integrity (`en_sync[0] = 1#1`,
+   `sfr_ctrl.en[0] = 1#1` preserved across `BioClockTicks.allActive` while executing the exact
+   host write sequence `imemLoadWitnessTr` vs idle — zero change to `rams`).
+3. Contrast: 9-cycle active-clock disabled-core host IMEM program load & readback under the same
+   `imemLoadWitnessTr` writes `0xDEADBEEF#32` to word `42#10`, preserves word `41#10`, and reads
+   `0xDEADBEEF#32` back on `apbx_imem[0]` at cycle `9`.
+4. `sfr_cfginfo` readback (`0x10000408`) and alias-page-0 `FLEVEL` readback equality.
+5. Clocked from-reset silicon `bio_bdma.sv:1067` `irq_agg_q[0]` edge-suppression bug witness on
+   `qBioBdma` (zero `qupd` splicing).
+6. Single-step all-cores-disabled FIFO hold preserving `RegFifoInv` and `absQueue` on FIFO 0
+   under `BioClockTicks.allActive`. -/
 theorem qBioBdma_top_datasheet_nonvacuous :
     let Protected : BitVec 32 → Prop := fun a => pageOf a = 0x60020#20
     let sEn := mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
     let sDis := mkTopWitnessChip 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
     let fEn : BioBdmaFullState := { chip := sEn, rams := BioRams4.zero }
-    let iCfg := mkTopWitnessClosedIn 0#1 0#1 (apbReadAccessRec 0x004#12) apbIdleRec apbIdleRec
-    let iFlev := mkTopWitnessClosedIn 0#1 0#1 (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
+    let fDisLoad : BioBdmaFullState :=
+      { chip := QType.default BioBdmaState.qtype
+      , rams := fun _ => { mem := fun _ => 0x11223344#32, q := 0#32 } }
+    let iCfg := mkTopWitnessClosedIn BioClockTicks.allActive
+      (apbReadAccessRec 0x004#12) apbIdleRec apbIdleRec
+    let iFlev := mkTopWitnessClosedIn BioClockTicks.allActive
+      (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
       apbIdleRec (apbReadAccessRec (BitVec.ofNat 12 addrFlevel))
-    let iWrImem := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
-      (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec
-    let iIdle := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec
+    let iIdle := mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec
     -- 1. BDMA protected exclusion on `qBioBdma`
     (let out := qBioBdma.outAt sEn (fun _ => feedBioRams4 BioRams4.zero iIdle) 0
      ¬ Protected (bioOutAximAxil out).aw.addr ∧
      ¬ Protected (bioOutAximAxil out).ar.addr ∧
      ¬ Protected (bioOutBridgeCutRec out).awaddr ∧
      ¬ Protected (bioOutBridgeCutRec out).araddr) ∧
-    -- 2. Closed-loop enabled-core IMEM non-interference over 2 cycles
-    ((runBioBdmaClosedLoop fEn (fun _ => iWrImem) 2).rams =
-      (runBioBdmaClosedLoop fEn (fun _ => iIdle) 2).rams) ∧
-    -- 3. `sfr_cfginfo` readback & alias-page 0 `FLEVEL` match
+    -- 2. 4-cycle active-clock (`allActive`) enabled-core IMEM host-APB integrity (same write
+    --    sequence `imemLoadWitnessTr` vs idle leaves all 4 `bioram1kx32` RAMs identical)
+    ((runBioBdmaClosedLoop fEn imemLoadWitnessTr 4).rams =
+      (runBioBdmaClosedLoop fEn (fun _ => iIdle) 4).rams) ∧
+    -- 3. Active-clock (`allActive`) contrast: on disabled core 0, the SAME `imemLoadWitnessTr`
+    --    commits `0xDEADBEEF#32` at word `42#10`, preserves `41#10`, and reads back at cycle 9
+    (((runBioBdmaClosedLoop fDisLoad imemLoadWitnessTr 4).rams 0).mem 42#10 = 0xDEADBEEF#32 ∧
+     ((runBioBdmaClosedLoop fDisLoad imemLoadWitnessTr 4).rams 0).mem 41#10 = 0x11223344#32 ∧
+     bioOutApbxImem
+       (stepBioBdmaClosedLoop (runBioBdmaClosedLoop fDisLoad imemLoadWitnessTr 9)
+         (imemLoadWitnessTr 9)).2 0 =
+       { prdata := 0xDEADBEEF#32, pready := 1#1, pslverr := 0#1 }) ∧
+    -- 4. `sfr_cfginfo` readback & alias-page 0 `FLEVEL` match
     (bioOutApbx (stepBioBdmaClosedLoop fEn iCfg).2 = (0x10000408#32, 1#1, 0#1, ()) ∧
      bioOutApbxFifo (qBioBdma.stepFn sEn (feedBioRams4 BioRams4.zero iFlev)).2 0 =
        ApbSlaveOut.ofQ (bioOutApbx (qBioBdma.stepFn sEn (feedBioRams4 BioRams4.zero iFlev)).2)) ∧
-    -- 4. Genuine clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `11,849`-FF
-    --    `qBioBdma` (zero `qupd` splicing; reaches `event_aggregator = 0x1, 0x3` via `aclk`)
+    -- 5. Clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `11,849`-FF `qBioBdma`
     (let s0 := QType.default BioBdmaState.qtype
      bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 12) = 0x1#32 ∧
      (bioStateIrqGlue (qBioBdma.stateAt s0 irqBugTraceA 13)).irq_agg_q = 1#1 ∧
      bioStateAggEvents (qBioBdma.stateAt s0 irqBugTraceA 17) = 0x3#32 ∧
      (bioOutIrq (qBioBdma.outAt s0 irqBugTraceA 18)).getLsbD 1 = false ∧
      (bioOutIrq (qBioBdma.outAt s0 irqBugTraceB 18)).getLsbD 1 = true) ∧
-    -- 5. Disabled-core FIFO isolation on `qBioBdma`
+    -- 6. Single-step all-cores-disabled FIFO hold on `qBioBdma` under `BioClockTicks.allActive`
     (let sDisNext := (qBioBdma.stepFn sDis (feedBioRams4 BioRams4.zero iIdle)).1
      RegFifoInv (bioStateFifo sDisNext 0) ∧
      absQueue (bioStateFifo sDisNext 0) = absQueue (bioStateFifo sDis 0)) := by
   have hEnF := mkTopWitnessChip_fields 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
   have hDisF := mkTopWitnessChip_fields 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24
   dsimp only at hEnF hDisF
-  refine ⟨?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
+  refine ⟨?_, ?_, ?_, ⟨?_, ?_⟩, ?_, ?_⟩
   · -- 1. BDMA protected exclusion
     have hDisj : ∀ a, InAnyRange a
         (memFilterCfgOfState (bioStateMainSfr (mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32
@@ -1060,46 +1111,56 @@ theorem qBioBdma_top_datasheet_nonvacuous :
     have hEx := qBioBdma_bdma_protected_exclusion
       (mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24)
       (fun _ => feedBioRams4 BioRams4.zero
-        (mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec))
+        (mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec))
       (fun a => pageOf a = 0x60020#20) 0
       (by dsimp only [QSeqModule.stateAt]; rw [hEnF.2.2.2.2.1]; rfl)
       hDisj
       (by dsimp only [QSeqModule.stateAt]; rw [hEnF.2.2.2.2.2.2.2.2.2.1]; decide)
       hPeriW
     exact ⟨hEx.2.2.2.2.1, hEx.2.2.2.2.2.1, hEx.2.2.2.2.2.2.1, hEx.2.2.2.2.2.2.2⟩
-  · -- 2. 2-cycle closed-loop enabled-core IMEM non-interference
+  · -- 2. 4-cycle active-clock (`allActive`) closed-loop enabled-core IMEM host-APB integrity
     let fEn : BioBdmaFullState :=
       { chip := mkTopWitnessChip 1#1 0b0001#4 0x1#32 0x2#32 0b0010#4 0x0#24
       , rams := BioRams4.zero }
-    let iWr := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec
-      (apbWriteAccessRec 0x000#12 0xDEADBEEF#32) apbIdleRec
-    let iId := mkTopWitnessClosedIn 0#1 0#1 apbIdleRec apbIdleRec apbIdleRec
-    have hEn0 : (bioStatePerCoreGlue (runBioBdmaClosedLoop fEn (fun _ => iWr) 0).chip 0).en_sync =
-        1#1 := hEnF.1
-    have hEn1 : (bioStatePerCoreGlue (runBioBdmaClosedLoop fEn (fun _ => iWr) 1).chip 0).en_sync =
-        1#1 :=
-      stepBioBdmaClosedLoop_enSync_preserved fEn iWr 0 hEn0 rfl (Or.inl rfl)
+    let iId := mkTopWitnessClosedIn BioClockTicks.allActive apbIdleRec apbIdleRec apbIdleRec
+    have hCtrl0 : (bioStateMainSfr fEn.chip).coreFifo.ctrl.regularBits.extractLsb' 0 1 = 1#1 := by
+      rw [hEnF.2.2.2.2.2.1]; rfl
+    have hEnAll : ∀ t < 4,
+        let c := (runBioBdmaClosedLoop fEn imemLoadWitnessTr t).chip
+        (bioStatePerCoreGlue c 0).en_sync = 1#1 ∧
+        (bioStateMainSfr c).coreFifo.ctrl.regularBits.extractLsb' 0 1 = 1#1 := by
+      intro t ht
+      induction t with
+      | zero => exact ⟨hEnF.1, hCtrl0⟩
+      | succ m ih =>
+        have ⟨hEm, hCm⟩ := ih (by omega)
+        have ⟨hRstM, hPsM⟩ := imemLoadWitnessTr_idle_main m
+        have hCtrlN := stepBioBdmaClosedLoop_sfrCtrl_preserved
+          (runBioBdmaClosedLoop fEn imemLoadWitnessTr m) (imemLoadWitnessTr m) hRstM (Or.inr hPsM)
+        refine ⟨stepBioBdmaClosedLoop_enSync_preserved
+            (runBioBdmaClosedLoop fEn imemLoadWitnessTr m) (imemLoadWitnessTr m) 0 hEm hRstM
+            (Or.inr hCm), ?_⟩
+        change (bioStateMainSfr
+          (stepBioBdmaClosedLoop (runBioBdmaClosedLoop fEn imemLoadWitnessTr m)
+            (imemLoadWitnessTr m)).1.chip).coreFifo.ctrl.regularBits.extractLsb' 0 1 = 1#1
+        rw [hCtrlN]; exact hCm
     have hNI := stepBioBdmaClosedLoop_imem_enabled_noninterference 0 fEn fEn
-      (fun _ => iWr) (fun _ => iId) 2 (bioBdmaFullEqExceptHostImemApb_refl 0 fEn)
-      (fun _ _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, fun k hk => by
-          rcases k with ⟨nk, hnk⟩; match nk, hnk with
-          | 0, _ => exact absurd rfl hk | 1, _ | 2, _ | 3, _ => rfl,
-        rfl, rfl, rfl, rfl⟩)
-      (fun t ht => by
-        match t, ht with
-        | 0, _ => exact hEn0
-        | 1, _ => exact hEn1)
-    exact hNI.2.1 2 (Nat.le_refl 2)
-  · -- 3a. `sfr_cfginfo` readback
+      imemLoadWitnessTr (fun _ => iId) 4 (bioBdmaFullEqExceptHostImemApb_refl 0 fEn)
+      (fun t _ => imemLoadWitnessTr_eq_except_imem0 t) (fun t ht => (hEnAll t ht).1)
+    exact hNI.2.1 4 (Nat.le_refl 4)
+  · -- 3. Active-clock disabled-core IMEM program load & readback contrast
+    have hW := stepBioBdmaClosedLoop_imem_disabled_load_witness
+    exact ⟨hW.2.1, hW.2.2.1, hW.2.2.2.2.2⟩
+  · -- 4a. `sfr_cfginfo` readback
     exact (qBioBdma_sfr_cfginfo _ _ rfl rfl rfl rfl).2
-  · -- 3b. Alias-page 0 `FLEVEL` readback equality
+  · -- 4b. Alias-page 0 `FLEVEL` readback equality
     exact qBioBdma_alias_page_eq _ _ 0 (BitVec.ofNat 12 addrFlevel) (Or.inl rfl)
       (ApbSlaveIn.ofQ_toQ _) (ApbSlaveIn.ofQ_toQ _)
-  · -- 4. Genuine clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `qBioBdma`
+  · -- 5. Clocked from-reset silicon `bio_bdma.sv:1067` IRQ bug witness on `qBioBdma`
     have hWit := qBioBdma_irq_silicon_bug_witness (QType.default BioBdmaState.qtype)
       default_bioBdma_coreNoEventWr
     exact ⟨hWit.1, hWit.2.1, hWit.2.2.2.1, hWit.2.2.2.2.1, hWit.2.2.2.2.2.2.2.2⟩
-  · -- 5. Disabled-core FIFO isolation on `qBioBdma`
+  · -- 6. Single-step all-cores-disabled FIFO hold on `qBioBdma` under `BioClockTicks.allActive`
     have hAllDis : ∀ j : Fin 4,
         (bioStatePerCoreGlue (mkTopWitnessChip 0#1 0b0000#4 0x1#32 0x2#32 0b0010#4 0x0#24)
           j).en_sync = 0#1 := fun j => by

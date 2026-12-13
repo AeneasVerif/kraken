@@ -109,7 +109,6 @@ abbrev vrCombohashDoneLiveness := CombohashDriver.CombohashDoneLiveness
 
 @[expose] def PC_COMBOHASH_SHA512_COMPRESS_BLOCKS : BitVec 32 := 0x6001_3d22#32
 
-theorem sep_rw {P Q : Mem 32 → Prop} {d : Mem 32} (hEq : P = Q) (h : P d) : Q d := hEq ▸ h
 
 theorem get_eq_of_rf {s1 s2 : MmioState 32} {r : Reg} {v : BitVec 32}
     (hR : s2.mach.data.regs = s1.mach.data.regs) (h : s1.mach.data.regs.get r = v) :
@@ -1062,7 +1061,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
             (h6_5.trans (get_eq_of_rf hR4 hA6_3))
             (hR_5.trans hRa4) (hC_5.trans hCal4)
             (by rw [hD5, hD34]; rw [hSpMem] at hMem
-                exact sep_rw (by dsimp only [frH]; sep_perm) hMem)
+                dsimp -failIfUnchanged only [frH] at hMem ⊢; fperm hMem)
         exact ⟨_, s6, hB5.trans hB6, hL6.trans (hL5.trans (hL4.trans (hL3.trans hL12))),
           hP6, h1_6, h2_6, h4_6, h6_6, hR6, hSp6.trans (hSp_5.trans hSp4), hC6, hLy6, hM6⟩
     obtain ⟨kH, sH, hBH, hLH, hPH, h1H, h2H, h4H, h6H, hRH, hSpH, hCH, hLyH, hMH⟩ := hAfterHead
@@ -1123,7 +1122,7 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
         (h1_9.trans hA1_8) (h2_9.trans (get_eq_of_rf hR8 hA2_7))
         (h3_9.trans (get_eq_of_rf hR8 hA3_7)) (h4_9.trans (get_eq_of_rf hR8 hA4_7))
         hA5_9 hRa9 hCal9
-        (by rw [hD79]; exact sep_rw (by dsimp only [frH, frW]; sep_perm) hMH)
+        (by rw [hD79]; dsimp -failIfUnchanged only [frH, frW] at hMH ⊢; fperm hMH)
     -- Epilogue (`tr_ms_ep` + `BGEU a3, a4` + optional `ms_tail_loop`)
     have hAnd3 : BitVec.ofNat 32 (n - head) &&& 3#32 = BitVec.ofNat 32 tail := by
       apply BitVec.eq_of_toNat_eq
@@ -1170,11 +1169,10 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
     · simp only [hGeT, decide_eq_true ht, ↓reduceIte] at hP12
       have hM12 : s12.mach.data.dmem =⋆
           (CryptoRegionV2.byte dst n (fun _ => 0)).asSep ⋆ frame := by
-        rw [hD1012, ← hGlueMem]
-        have hZT : (CryptoRegionV2.byte pTailAddr tail bTail0).asSep =
-            (CryptoRegionV2.byte pTailAddr tail (fun _ => 0)).asSep :=
-          byteRegionV2_congr pTailAddr tail bTail0 (fun _ => 0) (fun j hj => by omega)
-        exact sep_rw (by dsimp only [frW]; rw [hZT]; sep_perm) hM10
+        dsimp only [frW] at hM10
+        rw [hD1012, ← hGlueMem,
+          byteRegionV2_congr pTailAddr tail bTail0 (fun _ => 0) (fun _ _ => by omega)] at *
+        fperm hM10
       obtain ⟨kF, sF, hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩ :=
         hRet s12 hP12 hLog12 hRa12 hSp12 hCal12 (hD1012 ▸ hLy10) hM12
       exact ⟨_, sF, hPref.trans hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩
@@ -1186,10 +1184,10 @@ theorem bao1xBoot0_memset_zero_any (env : MmioEnv 32) (st : MmioState 32) (frame
           (hD1012 ▸ hLy10) hP12
           (by rw [hR12]; exact h1_11.trans h1_10) (by rw [hR12]; exact hA2_11)
           (by rw [hR12]; exact hA3_11) hRa12 hCal12
-          (by rw [hD1012]; exact sep_rw (by dsimp only [frW, frT]; sep_perm) hM10)
+          (by rw [hD1012]; dsimp -failIfUnchanged only [frW, frT] at hM10 ⊢; fperm hM10)
       have hM13' : s13.mach.data.dmem =⋆
           (CryptoRegionV2.byte dst n (fun _ => 0)).asSep ⋆ frame := by
-        rw [← hGlueMem]; exact sep_rw (by dsimp only [frT]; sep_perm) hM13
+        rw [← hGlueMem]; dsimp -failIfUnchanged only [frT] at hM13 ⊢; fperm hM13
       obtain ⟨kF, sF, hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩ :=
         hRet s13 hP13 (hL13.trans hLog12) hR13 (hSp13.trans hSp12) hC13 hLy13 hM13'
       exact ⟨_, sF, (hPref.trans hB13).trans hBF, hLF, hPF, hSpF, hCF, hLyF, hMF⟩
@@ -1321,7 +1319,9 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
     symV2W_mk1_snap env tr_m0_pre hT.1 (r0 := .word spBase 4 stackW) (r1 := .word spBase 4 stW1)
       (frame := frSp) 0x60013e6e#32
       { rfAluSnap rf0 with a3 := 16#32, sp := spBase + (16#32 + (-16#32)) }
-      hPc hAg0 ⟨hSpAl, Nat.le_of_lt hSpNW⟩ (sep_rw (by dsimp only [frSp]; sep_perm) hMem)
+      hPc hAg0 ⟨hSpAl, Nat.le_of_lt hSpNW⟩ (by
+        dsimp -failIfUnchanged only [frSp] at hMem ⊢
+        fperm hMem)
       hSpSr hLay rfl
   obtain ⟨s2, hS2, hL2, hP2, hR2, hD2⟩ := boot0Step_bltu env hP1 hBr.1 (by decide)
   have hBr2 : (s1.mach.data.regs.get .a2).ult (s1.mach.data.regs.get .a3) = false := by
@@ -1559,7 +1559,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
        hA3_8, hA4_8, hA7_8, by rw [hT6_8]; exact (BitVec.add_zero _).symm,
        hSp8, hRa8, hCal8, hLy8, by
          rw [hD18, wordRegionV2_congr dst 16 _ dstInit (fun j _ => by simp)]
-         exact sep_rw (by dsimp only [frSp, frDst]; sep_perm) hM1s⟩
+         dsimp -failIfUnchanged only [frSp, frDst] at hM1s ⊢; fperm hM1s⟩
   simp only [Nat.zero_add, Nat.lt_irrefl, ↓reduceIte] at hP9
   -- Epilogue (`tr_m0_ep1` + `BLTU a3, a4` not taken + `tr_m0_ep2` + `ret`)
   let rf9 := s9.mach.data.regs
@@ -1588,7 +1588,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
     rw [hD11, hD10]
     rw [wordRegionV2_congr dst 16 (fun j => if j < 16 then w j else dstInit j) w
       (fun j hj => by simp [hj])] at hM9
-    exact sep_rw (by dsimp only [frDst, frW]; sep_perm) hM9
+    dsimp -failIfUnchanged only [frDst, frW] at hM9 ⊢; fperm hM9
   obtain ⟨s12, hB12, hL12, hP12, hM12, hLy12, _, _, _, _, _, _, _, _, _, hR_12, hSp_12, hC_12⟩ :=
     symV2W_mk1_snap env tr_m0_ep2 hT.2.2.2.2.2.2.2
       (r0 := .word spBase 4 stW1) (r1 := .word spBase 4 stW1) (frame := frW) 0x60013ef2#32
@@ -1609,7 +1609,7 @@ theorem bao1xBoot0_memcpy_m0_to_sram_64 (env : MmioEnv 32) (st : MmioState 32)
   exact ⟨_, s13, stW1, w, evs, hAllB, hL13.trans (hL12.trans (hL11.trans (hL10.trans hL9))),
     hEvsEq9, hOrd9, hP13, by rw [hR13, hSp_12]; simp,
     calleeRegs_to_forall (cal_eq_of_rf hR13 hCal12), hD13 ▸ hLy12,
-    by rw [hD13]; exact sep_rw (by dsimp only [frW]; sep_perm) hM12⟩
+    by rw [hD13]; dsimp -failIfUnchanged only [frW] at hM12 ⊢; fperm hM12⟩
 
 end -- public section
 

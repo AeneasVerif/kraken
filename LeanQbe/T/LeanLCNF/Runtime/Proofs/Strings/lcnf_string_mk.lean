@@ -145,8 +145,8 @@ public theorem lcnf_string_mk_wp (Γ : Env)
                          try rw [show (4294967295#64 : BitVec 64) = 4294967295 from rfl] at *
                          try rw [hsumEq] at *
                          first
-                         | exact (by bv_omega : ¬ (268435415#64 : BitVec 64) ≤ _) hcmpT
-                         | exact (by bv_omega : BitVec.ofNat 64 _ < 268435415#64).not_ge hcmpT)
+                         | exact (by wnf_omega : ¬ (268435415#64 : BitVec 64) ≤ _) hcmpT
+                         | exact (by wnf_omega : BitVec.ofNat 64 _ < 268435415#64).not_ge hcmpT)
                 · have hok : (utf8EncodeList (pfx ++ [hd])).length < strMaxCap := by
                     unfold strMaxCap; omega
                   have hcmpF : ¬ (268435415#64 : BitVec 64) ≤

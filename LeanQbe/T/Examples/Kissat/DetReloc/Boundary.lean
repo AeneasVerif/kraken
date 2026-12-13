@@ -103,7 +103,7 @@ private theorem split_work_ext {inPtr workPtr : BitVec 64} {cnfBytes w ext tail 
       ((cnfBytes.At inPtr).union (w.At workPtr)) := by
     rw [← hw_sep]; exact sep_iff.mpr ⟨_, _, rfl, hdj_cw, rfl, rfl⟩
   have hm_re : ((bytes inPtr cnfBytes ⋆ bytes (workPtr + 2304#64) tail) ⋆ bytes workPtr ext)
-      ((cnfBytes.At inPtr).union (w.At workPtr)) := sep_cast hm_w (by ac_rfl)
+      ((cnfBytes.At inPtr).union (w.At workPtr)) := by fperm hm_w
   rcases sep_iff.mp hm_re with ⟨ma, _, hu, hdj_ab, hma, rfl⟩
   rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
   rw [← hu_a] at hu hdj_ab; exact ⟨hu.symm, hdj_ab⟩
@@ -251,7 +251,7 @@ private theorem run_tiers_init_of_hdr
     have hs1 : ((Eq (hd.At hdr_addr) ⋆ Eq m_rest) ⋆ array64 workPtr ew)
         (((hd.At hdr_addr).union m_rest).union m_ext) :=
       sep_iff.mpr ⟨_, _, rfl, hdj_e, hm_full, hew⟩
-    exact sep_cast hs1 (by ac_rfl)
+    fperm hs1
   let rf : Mem 64 → Prop :=
     bytes hdr_addr ((Spec.FullHdr.toBytes hd).take 560) ⋆
     bytes (hdr_addr + 568#64) ((Spec.FullHdr.toBytes hd).drop 568) ⋆ Eq m_rest
@@ -544,7 +544,7 @@ private theorem same_placement_true_iw
   obtain ⟨hd, a, _, _, _, hm_tail'⟩ := hq_t
   have hm_hd : (Eq (hd.At hdr_addr) ⋆
       (bytes inPtr cnfBytes ⋆ Spec.Internal.initStateArrsMem hd (wInit.length - 2304) a))
-      mTail₁' := by rw [sep_emp] at hm_tail'; exact sep_cast hm_tail' (by ac_rfl)
+      mTail₁' := by fperm hm_tail'
   obtain ⟨m_rest, hm_rest_eq, hdj_rest, _⟩ := sep_eq_eq_l hm_hd
   have hm_split : (Eq (hd.At hdr_addr) ⋆ Eq m_rest) mTail₁' :=
     by rw [hm_rest_eq]; exact sep_iff.mpr ⟨_, _, rfl, hdj_rest, rfl, rfl⟩
@@ -1035,7 +1035,7 @@ private theorem initWorkspace_ext0_ne0
     have hm_hd : (Eq (hd.At hdr_addr) ⋆
         (bytes inPtr cnfBytes ⋆ Spec.Internal.initStateArrsMem hd (wInit₁.length - 2304) a))
         mTail' := by
-      rw [sep_emp] at hm_tail'; exact sep_cast hm_tail' (by ac_rfl)
+      fperm hm_tail'
     obtain ⟨m_rest, hm_rest_eq, hdj_rest, _⟩ := sep_eq_eq_l hm_hd
     have hm_tail_split : (Eq (hd.At hdr_addr) ⋆ Eq m_rest) mTail' :=
       hm_rest_eq ▸ sep_iff.mpr ⟨_, _, rfl, hdj_rest, rfl, rfl⟩

@@ -519,7 +519,7 @@ public theorem stackalloc_carve_inv {T : Target} {h : T.toIsa.Hints} {s₀ s2 : 
         (Eq m ⋆ array64 (baseZ T h s₀ false) σ1 ⋆ csSaved T h s₀ ra ⋆
           region (T.mach.getGpr s₀ T.frame.sp - BitVec.ofNat 64 n) (n - frameZ T h false) ⋆
           RfAt T h s₀ false spNext (pad ⋆ Rest))) (T.mach.mem s2) := by
-      dsimp only [tailSA, FrZ] at hbytes; fperm hbytes
+      simp only [tailSA, FrZ, Bool.false_eq_true, ↓reduceIte] at hbytes; fperm hbytes
     obtain ⟨_, _, _, _, hpair, _⟩ := sep_iff.mp hsepRo
     obtain ⟨_, _, _, hd, rfl, rfl⟩ := sep_iff.mp hpair; exact hd
   obtain ⟨m_all, hm_all, hmem_all⟩ :=

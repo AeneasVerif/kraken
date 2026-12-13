@@ -742,8 +742,10 @@ syntax "{" ident+ " : " term "}" : c0LensBinder
 declare_syntax_cat c0LensKind
 syntax ident " at " term : c0LensKind
 syntax "slice " "(" term:max ") " term : c0LensKind
+syntax "const " term : c0LensKind
 declare_syntax_cat c0LensField
 syntax ident " : " c0LensKind : c0LensField
+syntax ident " at " term : c0LensField
 
 end
 

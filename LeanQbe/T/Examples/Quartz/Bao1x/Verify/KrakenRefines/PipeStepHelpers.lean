@@ -9,8 +9,6 @@ import LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-public section
-
 /-!
 # Baochip-1x Pipeline 1-Step Datapath View & Unit Preservation Helpers
 (`LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepHelpers`)
@@ -37,6 +35,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
   CacheSpecs DebugSpecs CsrMmuSpecs PipeArbFetchRegSpecs Rv32DatapathRef
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep
+
+public section
 
 /-! ## 1. Full O(N) DAG-Preserving Datapath + Control View (`PipeFullViewAt`) -/
 
@@ -454,7 +454,7 @@ theorem stepCpuAclk_fullView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
 
 /-! ## 3. Decoder Bypass/Control Invariants & BTFN Branch Prediction Correctness -/
 
-private theorem fin4_cases (w : Fin 4) :
+theorem fin4_cases (w : Fin 4) :
     w = ⟨0, by decide⟩ ∨ w = ⟨1, by decide⟩ ∨ w = ⟨2, by decide⟩ ∨ w = ⟨3, by decide⟩ := by
   rcases w with ⟨n, hn⟩
   rcases (show n = 0 ∨ n = 1 ∨ n = 2 ∨ n = 3 by omega) with rfl | rfl | rfl | rfl
@@ -462,6 +462,75 @@ private theorem fin4_cases (w : Fin 4) :
   · exact Or.inr (Or.inl rfl)
   · exact Or.inr (Or.inr (Or.inl rfl))
   · exact Or.inr (Or.inr (Or.inr rfl))
+
+theorem bv32_f3_lo2 (inst : BitVec 32) :
+    (inst.extractLsb' 12 3).extractLsb' 0 2 = inst.extractLsb' 12 2 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]
+
+theorem bv32_lo12_lo2 (addr : BitVec 32) :
+    (addr.extractLsb' 0 12).extractLsb' 0 2 = addr.extractLsb' 0 2 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+
+theorem bv32_lo12_hi10 (addr : BitVec 32) :
+    (addr.extractLsb' 0 12).extractLsb' 2 10 = addr.extractLsb' 2 10 := by
+  apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+
+theorem bv32_wordAlign_extract (x : BitVec 32) (lo len : Nat) (hlo : 2 ≤ lo)
+    (hhi : lo + len ≤ 32) : (wordAlign32 x).extractLsb' lo len = x.extractLsb' lo len := by
+  unfold wordAlign32; apply BitVec.eq_of_getLsbD_eq; intro i hi
+  simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and, BitVec.getLsbD_and]
+  have hM : (4294967292#32 : BitVec 32).getLsbD (lo + i) = true := by
+    have hEq : (4294967292#32 : BitVec 32) = ~~~3#32 := by decide
+    simp only [hEq, BitVec.getLsbD_not, show lo + i < 32 by omega, decide_true, Bool.true_and]
+    have h3 : (3#32 : BitVec 32).getLsbD (lo + i) = false := by
+      simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
+      exact Nat.testBit_lt_two_pow (by
+        have : 2 ^ 2 ≤ 2 ^ (lo + i) := Nat.pow_le_pow_right (by omega) (by omega); omega)
+    rw [h3]; rfl
+  rw [hM, Bool.and_true]
+
+theorem inM2Addr_wordAlign32 (a : BitVec 32) (hM2 : InM2Addr a) :
+    InM2Addr (wordAlign32 a) := by
+  unfold InM2Addr at hM2 ⊢; rw [wordAlign32_toNat]; omega
+
+theorem mkDecExCtrl_zero_projs (d : Decode.DecodedCtrlRec.qtype.interp) :
+    let e := StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
+      (fn := QType.interpFn) (.const d) (.const 0#1)).interp
+    let c := Decode.DecodedCtrlRec.ofQ d
+    e.doEbreak = 0#1 ∧
+    (c.envCtrl = .none → e.mem.wb.envCtrl = EnvCtrl.none.toQ) ∧
+    e.src1Ctrl = c.src1Ctrl.toQ ∧ e.src2Ctrl = c.src2Ctrl.toQ ∧
+    e.src2ForceZero = c.src2ForceZero ∧ e.srcLessUns = c.srcLessUns ∧
+    e.srcUseSubLess = c.srcUseSubLess ∧ e.aluCtrl = c.aluCtrl.toQ ∧
+    e.aluBwCtrl = c.aluBwCtrl.toQ ∧ e.branchCtrl = c.branchCtrl.toQ ∧
+    e.predBranched = c.predBranched ∧ e.mem.shiftCtrl = c.shiftCtrl.toQ := by
+  dsimp only [StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
+    Decode.DecodedCtrlRec.ofQ]
+  refine ⟨rfl, fun h => ?_, ?_, ?_, rfl, rfl, rfl, ?_, ?_, ?_, rfl, ?_⟩
+  · have hRaw : ∀ x : BitVec 3, EnvCtrl.ofQ x = .none → x = EnvCtrl.none.toQ := fun x hx => by
+      rcases bv3_cases x with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+        first | rfl | exact absurd hx (by decide)
+    exact hRaw _ h
+  · have h : ∀ x : BitVec 2, x = (Src1Ctrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+  · have h : ∀ x : BitVec 2, x = (Src2Ctrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+  · have h : ∀ x : BitVec 2, x = (AluCtrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+  · have h : ∀ x : BitVec 2, x = (AluBitwiseCtrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+  · have h : ∀ x : BitVec 2, x = (BranchCtrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+  · have h : ∀ x : BitVec 2, x = (ShiftCtrl.ofQ x).toQ := fun x => by
+      rcases bv2_cases x with rfl | rfl | rfl | rfl <;> rfl
+    exact h _
+
+end
 
 private theorem rv32LegalEval_of_decode_legal (ins : BitVec 32)
     (h : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval ins)).legal = 1#1) :
@@ -543,7 +612,65 @@ private theorem rv32ClassifyEval_op_facts (inst : BitVec 32) :
       · exact hSysLit 0x00100073#32 (by decide) h2
     · exact hSysLit 0x00000073#32 (by decide) h1
 
-set_option maxHeartbeats 600000 in
+private theorem rv32ClassifyEval_bare_zeros (inst : BitVec 32)
+    (hBare : IsBareMModeRv32imInst inst) :
+    let cls := rv32ClassifyEval inst
+    cls.2.2.2.2.2.1 = 0#1 ∧ cls.2.2.2.2.2.2.1 = 0#1 ∧ cls.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.1 = 0#1 ∧ cls.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 ∧
+    cls.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 = 0#1 := by
+  have hEq := rv32Decode_legal_eq_ctrlOf_full inst (rv32LegalEval_of_decode_legal inst hBare.2.1)
+  have hMemLA := hBare.2.2.2.2.1; have hAes0 := hBare.2.2.2.1
+  have hCsr0 := hBare.2.2.1; have hSf0 := hBare.2.2.2.2.2.2.1
+  have hEnv0 := hBare.2.2.2.2.2.2.2.2.1
+  rw [hEq] at hMemLA hAes0 hCsr0 hSf0 hEnv0
+  generalize rv32ClassifyEval inst = cls at hMemLA hAes0 hCsr0 hSf0 hEnv0 ⊢
+  rcases cls with ⟨iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
+    iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ⟨⟩⟩
+  have hLr0 : iLr = 0#1 := by
+    rcases bv1_cases iLr with h0 | h1; exact h0
+    have hL : ((1#1 ||| iSc) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 :=
+      ((h1 ▸ hMemLA) (by
+        change (iLd ||| (iSt ||| ((1#1 ||| iSc) ||| iAmo))) = 1#1
+        simp [bv1_one_or, bv1_or_one])).1
+    simp [bv1_one_or] at hL
+  have hSc0 : iSc = 0#1 := by
+    rcases bv1_cases iSc with h0 | h1; exact h0
+    have hL : ((iLr ||| 1#1) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 :=
+      ((h1 ▸ hMemLA) (by
+        change (iLd ||| (iSt ||| ((iLr ||| 1#1) ||| iAmo))) = 1#1
+        simp [bv1_one_or, bv1_or_one])).1
+    simp [bv1_or_one, bv1_one_or] at hL
+  have hAmo0 : iAmo = 0#1 := by
+    rcases bv1_cases iAmo with h0 | h1; exact h0
+    have hA : (1#1 ||| (((iFnc ||| iFncD) ||| iJal) &&&
+        BitVec.ofBool (inst.extractLsb' 28 1 == 0#1))) = 0#1 :=
+      ((h1 ▸ hMemLA) (by
+        change (iLd ||| (iSt ||| ((iLr ||| iSc) ||| 1#1))) = 1#1
+        simp [bv1_or_one])).2
+    simp [bv1_one_or] at hA
+  have hEnvEq : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
+      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
+       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.envCtrl =
+      EnvCtrl.ofQ (if (iEbk != 0#1) = true then EnvCtrl.ebreak.toQ
+        else if (iEcl != 0#1) = true then EnvCtrl.ecall.toQ
+        else if (iWfi != 0#1) = true then EnvCtrl.wfi.toQ
+        else if (iXrt != 0#1) = true then EnvCtrl.xret.toQ
+        else EnvCtrl.none.toQ) := rfl
+  rw [hEnvEq] at hEnv0
+  have hSys0 : iEcl = 0#1 ∧ iEbk = 0#1 ∧ iXrt = 0#1 ∧ iWfi = 0#1 := by
+    rcases bv1_cases iEbk with rfl | rfl <;> rcases bv1_cases iEcl with rfl | rfl <;>
+      rcases bv1_cases iWfi with rfl | rfl <;> rcases bv1_cases iXrt with rfl | rfl <;>
+      first | exact ⟨rfl, rfl, rfl, rfl⟩ | exact absurd hEnv0 (by decide)
+  exact ⟨hAes0, hLr0, hSc0, hAmo0, hCsr0, hSf0, hSys0.1, hSys0.2.1, hSys0.2.2.1,
+    hSys0.2.2.2⟩
+
+public section
+
+set_option maxHeartbeats 400000 in
 /-- Exact bare-M-mode RV32IM control-signal invariants on live `DecodeSpecs.rv32DecodeEval`. -/
 theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32imInst inst) :
     let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
@@ -560,96 +687,15 @@ theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32im
   refine ⟨(rv32Decode_ctrl_invariants inst hLeg).1, ?_⟩
   have hEq := rv32Decode_legal_eq_ctrlOf_full inst hLeg
   have hOps := rv32ClassifyEval_op_facts inst
-  have hMemLA := hBare.2.2.2.2.1
-  have hAes0 := hBare.2.2.2.1
-  have hCsr0 := hBare.2.2.1
-  have hSf0 := hBare.2.2.2.2.2.2.1
-  have hEnv0 := hBare.2.2.2.2.2.2.2.2.1
-  rw [hEq] at hMemLA hAes0 hCsr0 hSf0 hEnv0 ⊢
-  generalize hCls : rv32ClassifyEval inst = cls at hOps hMemLA hAes0 hCsr0 hSf0 hEnv0 ⊢
+  have hZ := rv32ClassifyEval_bare_zeros inst hBare
+  rw [hEq]
+  generalize rv32ClassifyEval inst = cls at hOps hZ ⊢
   rcases cls with ⟨iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
     iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ⟨⟩⟩
-  dsimp only [Decode.Rv32ClassRec.ofQ] at hOps
+  dsimp only [Decode.Rv32ClassRec.ofQ] at hOps hZ
   obtain ⟨hOp_Lui, hOp_Aui, hOp_Jal, hOp_Jlr, hOp_Br, hOp_Ld, hOp_St, hOp_Opi,
     hOp_Opr, hOp_M, _⟩ := hOps
-  -- Eliminate the 10 zeroed bare-M-mode class bits FIRST (prevents any term blowup!)
-  have hAes0' : iAes = 0#1 := hAes0
-  have hCsr0' : iCsr = 0#1 := hCsr0
-  have hSf0' : iSf = 0#1 := hSf0
-  have hLr0 : iLr = 0#1 := by
-    rcases bv1_cases iLr with h0 | h1; exact h0
-    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, 1#1, iSc, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
-      change (iLd ||| (iSt ||| ((1#1 ||| iSc) ||| iAmo))) = 1#1
-      simp [bv1_one_or, bv1_or_one]
-    have hL : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, 1#1, iSc, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 :=
-      ((h1 ▸ hMemLA) hME1).1
-    change ((1#1 ||| iSc) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 at hL
-    simp [bv1_one_or] at hL
-  have hSc0 : iSc = 0#1 := by
-    rcases bv1_cases iSc with h0 | h1; exact h0
-    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, 1#1, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
-      change (iLd ||| (iSt ||| ((iLr ||| 1#1) ||| iAmo))) = 1#1
-      simp [bv1_one_or, bv1_or_one]
-    have hL : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, 1#1, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memLrsc = 0#1 :=
-      ((h1 ▸ hMemLA) hME1).1
-    change ((iLr ||| 1#1) ||| (((iFnc ||| iFncD) ||| iJal) &&& inst.extractLsb' 28 1)) = 0#1 at hL
-    simp [bv1_or_one, bv1_one_or] at hL
-  have hAmo0' : iAmo = 0#1 := by
-    rcases bv1_cases iAmo with h0 | h1; exact h0
-    have hME1 : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, 1#1, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memEn = 1#1 := by
-      change (iLd ||| (iSt ||| ((iLr ||| iSc) ||| 1#1))) = 1#1
-      simp [bv1_or_one]
-    have hA : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, 1#1, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.memAmo = 0#1 :=
-      ((h1 ▸ hMemLA) hME1).2
-    change (1#1 ||| (((iFnc ||| iFncD) ||| iJal) &&&
-      BitVec.ofBool (inst.extractLsb' 28 1 == 0#1))) = 0#1 at hA
-    simp [bv1_one_or] at hA
-  have hEnvEq : (Decode.Rv32DecodedRec.ofQ (ctrlOfEval inst
-      (iLd, iSt, iOpi, iOpr, iM, iAes, iLr, iSc, iAmo, iCsr, iSf, iLui, iAui,
-       iJal, iJlr, iBr, iEcl, iEbk, iXrt, iWfi, iFnc, iFncD, ()))).ctrl.envCtrl =
-      EnvCtrl.ofQ (if (iEbk != 0#1) = true then EnvCtrl.ebreak.toQ
-        else if (iEcl != 0#1) = true then EnvCtrl.ecall.toQ
-        else if (iWfi != 0#1) = true then EnvCtrl.wfi.toQ
-        else if (iXrt != 0#1) = true then EnvCtrl.xret.toQ
-        else EnvCtrl.none.toQ) := rfl
-  rw [hEnvEq] at hEnv0
-  have hEbk0 : iEbk = 0#1 := by
-    rcases bv1_cases iEbk with h0 | h1; exact h0
-    rw [h1] at hEnv0
-    simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte] at hEnv0
-    exact absurd hEnv0 (by decide)
-  have hEcl0 : iEcl = 0#1 := by
-    rcases bv1_cases iEcl with h0 | h1; exact h0
-    rw [hEbk0, h1] at hEnv0
-    simp only [show (1#1 != 0#1) = true by decide, show (0#1 != 0#1) = false by decide,
-      Bool.false_eq_true, ↓reduceIte] at hEnv0
-    exact absurd hEnv0 (by decide)
-  have hWfi0 : iWfi = 0#1 := by
-    rcases bv1_cases iWfi with h0 | h1; exact h0
-    rw [hEbk0, hEcl0, h1] at hEnv0
-    simp only [show (1#1 != 0#1) = true by decide, show (0#1 != 0#1) = false by decide,
-      Bool.false_eq_true, ↓reduceIte] at hEnv0
-    exact absurd hEnv0 (by decide)
-  have hXrt0 : iXrt = 0#1 := by
-    rcases bv1_cases iXrt with h0 | h1; exact h0
-    rw [hEbk0, hEcl0, hWfi0, h1] at hEnv0
-    simp only [show (1#1 != 0#1) = true by decide, show (0#1 != 0#1) = false by decide,
-      Bool.false_eq_true, ↓reduceIte] at hEnv0
-    exact absurd hEnv0 (by decide)
-  subst hAes0'; subst hCsr0'; subst hSf0'; subst hLr0; subst hSc0; subst hAmo0'
-  subst hEbk0; subst hEcl0; subst hWfi0; subst hXrt0
+  obtain ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ := hZ
   have hDisj : ∀ {a b : BitVec 1} {op1 op2 : BitVec 7},
       (a = 1#1 → inst.extractLsb' 0 7 = op1) → (b = 1#1 → inst.extractLsb' 0 7 = op2) →
       op1 ≠ op2 → a = 1#1 → b = 0#1 := by
@@ -906,6 +952,8 @@ theorem rv32Decode_bareMMode_props (inst : BitVec 32) (hBare : IsBareMModeRv32im
       exact ⟨by rw [hMemEn, hDisj hOp_Jal hOp_Ld (by decide) hJal1,
         hDisj hOp_Jal hOp_St (by decide) hJal1]; decide, Or.inl hBC⟩
 
+end
+
 private theorem bv32_lo1_zero_of_even (x : BitVec 32) (h : x.getLsbD 0 = false) :
     BitVec.cast (by decide : 31 + 1 = 32) (x.extractLsb' 1 31 ++ 0#1) = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
@@ -945,6 +993,8 @@ private theorem bv32_add_even (a b : BitVec 32) (ha : a.getLsbD 0 = false)
     have : 2 ∣ 2 ^ 32 := by decide
     rw [Nat.mod_mod_of_dvd _ this]; omega
   simp [hMod]
+
+public section
 
 /-- **BTFN Branch Prediction Exactness (`branchUnit_pred_spec`):**
 Links `branchUnitFn` with `pred := c.predBranched` to `InstExecMatchesDatapath`'s `nextPc`
@@ -1096,12 +1146,6 @@ theorem qMulDiv_step_projs (md : MulDiv.MulDivState.qtype.interp)
       (.var dIn.2.1) (.var md.2.1) (.var md.2.2.1)).interp :=
   ⟨rfl, rfl, rfl⟩
 
-/-- `MulDiv.mulStage1Next` holds when `memStuck = 1#1`. -/
-private theorem mulStage1Next_hold (op : BitVec 2) (a b : BitVec 32)
-    (cur : MulDiv.MulStage1State.qtype.interp) :
-    (MulDiv.mulStage1Next (var := QType.interp) (fn := QType.interpFn)
-      (.const 1#1) (.const op) (.const a) (.const b) (.const cur)).interp = cur := rfl
-
 /-- `MulDiv.mulStage2Next` holds when `wbStuck = 1#1`. -/
 theorem mulStage2Next_hold (s1 : MulDiv.MulStage1State.qtype.interp)
     (cur : MulDiv.MulWbState.qtype.interp) :
@@ -1180,10 +1224,14 @@ theorem stepDivRegs_cases (d : MulDiv.DivRegsState.qtype.interp)
 
 /-! ## 5. `RegFile` `wbBuf` Coherence & 4-Tier `resolveOperand` Bypass Lemma -/
 
+end
+
 private theorem qvecGet_eq_getD {α : Type} (d : α) :
     ∀ {n : Nat} (v : QVec α n) (i : Fin n), qvecGet v i = v.getD d i.val
   | _ + 1, .cons _ _, ⟨0, _⟩ => rfl
   | _ + 1, .cons _ tl, ⟨i + 1, h⟩ => qvecGet_eq_getD d tl ⟨i, Nat.lt_of_succ_lt_succ h⟩
+
+public section
 
 /-- Coherence invariant for `RegFile`'s 1-cycle WriteBack bypass buffer (`wbBuf`). -/
 @[expose] def WbBufCoherent (rf : RegFile.RegFileState.interp) : Prop :=
@@ -1507,81 +1555,63 @@ theorem dcacheNext_stageAB_projs (inp : DataCache.DCacheNextIn.interp)
           BitVec.ofBool ((wbV &&& p2Ab) == 0#1))) &&& _) = 0#1; rw [hTW0]; simp)
   · intro w; rcases fin4_cases w with rfl | rfl | rfl | rfl <;> exact ⟨rfl, rfl, rfl, rfl⟩
 
+end
+
+private theorem bv4_concat1_extract (b3 b2 b1 b0 : BitVec 1) :
+    let v := BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
+      (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
+        (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))
+    v.extractLsb' 0 1 = b0 ∧ v.extractLsb' 1 1 = b1 ∧
+    v.extractLsb' 2 1 = b2 ∧ v.extractLsb' 3 1 = b3 := by
+  rcases bv1_cases b3 with rfl | rfl <;> rcases bv1_cases b2 with rfl | rfl <;>
+  rcases bv1_cases b1 with rfl | rfl <;> rcases bv1_cases b0 with rfl | rfl <;> decide
+
+public section
+
 /-- `wayHits4` bit-level characterization: bit `w` of `wayHits4 tags tag` is `1#1` iff
 `tagWordValid (tags w) = 1#1 ∧ tagWordAddr (tags w) = tag`. -/
 theorem wayHits4_bit_iff (tags : QVec (BitVec 22) 4) (tag : BitVec 20) (w : Fin 4) :
     ((CacheCommon.wayHits4 (var := QType.interp) (fn := QType.interpFn)
       (.const tags) (.const tag)).interp).extractLsb' w.val 1 = 1#1 ↔
     tagWordValid (qvecGet tags w) = 1#1 ∧ tagWordAddr (qvecGet tags w) = tag := by
-  have hBv : ∀ (b3 b2 b1 b0 : BitVec 1),
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 0 1 = b0 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 1 1 = b1 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 2 1 = b2 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 3 1 = b3 := by
-    intro b3 b2 b1 b0
-    rcases bv1_cases b3 with rfl | rfl <;> rcases bv1_cases b2 with rfl | rfl <;>
-    rcases bv1_cases b1 with rfl | rfl <;> rcases bv1_cases b0 with rfl | rfl <;> decide
   rcases fin4_cases w with rfl | rfl | rfl | rfl
   · dsimp only [CacheCommon.wayHits4, CacheCommon.tagHit, tagWordValid, tagWordAddr,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).1, show (0#2).toNat = 0 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).1, show (0#2).toNat = 0 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨0, by decide⟩, bv1_and_eq_one_iff]; simp [bv1_ofBool_eq_one_iff]
   · dsimp only [CacheCommon.wayHits4, CacheCommon.tagHit, tagWordValid, tagWordAddr,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.1, show (1#2).toNat = 1 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.1, show (1#2).toNat = 1 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨1, by decide⟩, bv1_and_eq_one_iff]; simp [bv1_ofBool_eq_one_iff]
   · dsimp only [CacheCommon.wayHits4, CacheCommon.tagHit, tagWordValid, tagWordAddr,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.2.1, show (2#2).toNat = 2 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.2.1, show (2#2).toNat = 2 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨2, by decide⟩, bv1_and_eq_one_iff]; simp [bv1_ofBool_eq_one_iff]
   · dsimp only [CacheCommon.wayHits4, CacheCommon.tagHit, tagWordValid, tagWordAddr,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.2.2, show (3#2).toNat = 3 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.2.2, show (3#2).toNat = 3 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨3, by decide⟩, bv1_and_eq_one_iff]; simp [bv1_ofBool_eq_one_iff]
 
 /-- `wayTagErrors4` bit-level characterization: bit `w` is `tagWordError (tags w)`. -/
 theorem wayTagErrors4_bit_eq (tags : QVec (BitVec 22) 4) (w : Fin 4) :
     ((CacheCommon.wayTagErrors4 (var := QType.interp) (fn := QType.interpFn)
       (.const tags)).interp).extractLsb' w.val 1 = tagWordError (qvecGet tags w) := by
-  have hBv : ∀ (b3 b2 b1 b0 : BitVec 1),
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 0 1 = b0 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 1 1 = b1 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 2 1 = b2 ∧
-      (BitVec.cast (by decide : 1 + (1 + (1 + 1)) = 4)
-        (b3 ++ BitVec.cast (by decide : 1 + (1 + 1) = 3)
-          (b2 ++ BitVec.cast (by decide : 1 + 1 = 2) (b1 ++ b0)))).extractLsb' 3 1 = b3 := by
-    intro b3 b2 b1 b0
-    rcases bv1_cases b3 with rfl | rfl <;> rcases bv1_cases b2 with rfl | rfl <;>
-    rcases bv1_cases b1 with rfl | rfl <;> rcases bv1_cases b0 with rfl | rfl <;> decide
   rcases fin4_cases w with rfl | rfl | rfl | rfl
   · dsimp only [CacheCommon.wayTagErrors4, tagWordError,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).1, show (0#2).toNat = 0 by decide, ← qvecGet_eq_getD 0#22 tags ⟨0, by decide⟩]
+    rw [(bv4_concat1_extract _ _ _ _).1, show (0#2).toNat = 0 by decide,
+      ← qvecGet_eq_getD 0#22 tags ⟨0, by decide⟩]
   · dsimp only [CacheCommon.wayTagErrors4, tagWordError,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.1, show (1#2).toNat = 1 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.1, show (1#2).toNat = 1 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨1, by decide⟩]
   · dsimp only [CacheCommon.wayTagErrors4, tagWordError,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.2.1, show (2#2).toNat = 2 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.2.1, show (2#2).toNat = 2 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨2, by decide⟩]
   · dsimp only [CacheCommon.wayTagErrors4, tagWordError,
       QExpr.interp, QUnop.interp, QBinop.interp, QPath.get, QPath.plug, QType.default]
-    rw [(hBv _ _ _ _).2.2.2, show (3#2).toNat = 3 by decide,
+    rw [(bv4_concat1_extract _ _ _ _).2.2.2, show (3#2).toNat = 3 by decide,
       ← qvecGet_eq_getD 0#22 tags ⟨3, by decide⟩]
 
 /-- `oneHotSelect4` on a 1-hot 4-bit mask returns the unique selected way's data. -/
@@ -1701,6 +1731,6 @@ theorem dcacheNext_collisions_and_loader_projs (inp : DataCache.DCacheNextIn.int
       (p2Ldr ||| 0#1)) = p2Ldr
     simp [bv1_one_and]
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
-
 end
+
+end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines

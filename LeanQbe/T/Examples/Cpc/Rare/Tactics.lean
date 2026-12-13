@@ -128,20 +128,6 @@ theorem appvSemOp_bool_false_iff {tm : TheoryModel} {sop : NodeOp}
 
 end
 
-private theorem isBvVariadicOp_elim {op : NodeOp} (h : isBvVariadicOp op = true) :
-    op = .bvand ∨ op = .bvor ∨ op = .bvxor ∨ op = .bvadd ∨ op = .bvmul := by
-  cases op <;> first
-    | exact .inl rfl
-    | exact .inr (.inl rfl)
-    | exact .inr (.inr (.inl rfl))
-    | exact .inr (.inr (.inr (.inl rfl)))
-    | exact .inr (.inr (.inr (.inr rfl)))
-    | cases h
-
-private theorem isIntVariadicOp_elim {op : NodeOp} (h : isIntVariadicOp op = true) :
-    op = .intAdd ∨ op = .intMul := by
-  cases op <;> first | exact .inl rfl | exact .inr rfl | cases h
-
 public section
 
 theorem appvSemOp_bv_false_iff {tm : TheoryModel} {sop : NodeOp}
@@ -154,11 +140,11 @@ theorem appvSemOp_bv_false_iff {tm : TheoryModel} {sop : NodeOp}
   have hsort : AppvSemOp tm sop false dvs ⟨σv, valV⟩ → ∃ w, σv = .bv w := by
     intro h
     rcases h with ⟨_, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
-    · rcases isBvVariadicOp_elim hsop with rfl | rfl | rfl | rfl | rfl <;>
+    · rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;>
         · rcases hnil with ⟨w', _, hv⟩; exact ⟨w', (Sigma.mk.inj hv).1⟩
     · cases hf
     · have hvar : isVariadicOp sop = true := by
-        rcases isBvVariadicOp_elim hsop with rfl | rfl | rfl | rfl | rfl <;> rfl
+        rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;> rfl
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_bv_nary_iff hsop] at hev
       rcases hev with ⟨w', _, _, _, hv⟩
@@ -182,11 +168,11 @@ theorem appvSemOp_int_false_iff {tm : TheoryModel} {sop : NodeOp}
   have hsort : AppvSemOp tm sop false dvs ⟨σv, valV⟩ → σv = .int := by
     intro h
     rcases h with ⟨_, hnil⟩ | ⟨hf, _⟩ | ⟨_, hev⟩
-    · rcases isIntVariadicOp_elim hsop with rfl | rfl <;>
+    · rcases isIntVariadicOp_cases hsop with rfl | rfl <;>
         · dsimp only [IsVariadicNil] at hnil; exact (Sigma.mk.inj hnil).1
     · cases hf
     · have hvar : isVariadicOp sop = true := by
-        rcases isIntVariadicOp_elim hsop with rfl | rfl <;> rfl
+        rcases isIntVariadicOp_cases hsop with rfl | rfl <;> rfl
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_int_nary_iff hsop] at hev
       rcases hev with ⟨_, _, hv⟩
@@ -1409,7 +1395,7 @@ private def getUnpackCtx (kind : Nat) : MetaM Simp.Context := do
     let t2 ← getCachedSimpThms `_unpack_arith unpackArithNames
     mkCtxFromThms #[t0, t1, t2]
 
-private partial def tryOrReflProof (prop : Expr) (depth : Nat := 5) : MetaM (Option Expr) := do
+private partial def tryOrReflProof (prop : Expr) (depth : Nat := 32) : MetaM (Option Expr) := do
   let prop ← whnf prop
   if prop.isAppOfArity ``Eq 3 then
     let lhs := prop.getArg! 1
@@ -1872,10 +1858,6 @@ private def stepElimSortEqHyps : TacticM Unit := do
     if (← getGoals).isEmpty then return
     let _ ← tryTac do
       let ok ← tryTac do
-        liftMetaTactic fun g => do
-          let sgs ← g.cases fv
-          return sgs.toList.map (·.mvarId)
-      if !ok then
         liftMetaTactic fun g => g.withContext do
           let (res?, _) ← Meta.dsimpGoal g emptyCtx (simprocs := #[])
             (simplifyTarget := false) (fvarIdsToSimp := #[fv])
@@ -1883,8 +1865,35 @@ private def stepElimSortEqHyps : TacticM Unit := do
           g1.withContext do
             let pf ← mkAppM ``SmtSort.bv.inj #[mkFVar fv]
             let (fvW, g2) ← g1.note `_hw pf
-            try return [← Meta.subst g2 fvW]
-            catch _ => return [g2]
+            let g3 ← g2.tryClear fv
+            return [← Meta.subst g3 fvW]
+      if !ok then
+        liftMetaTactic fun g => do
+          let sgs ← g.cases fv
+          return sgs.toList.map (·.mvarId)
+
+private def clearDeadUnpackHyps : TacticM Unit := do
+  let gs ← getGoals
+  let mut out : List MVarId := []
+  for g in gs do
+    let fvs ← g.withContext do
+      let mut acc : Array FVarId := #[]
+      for ldecl in ← getLCtx do
+        if ldecl.isImplementationDetail then continue
+        let ty := (← instantiateMVars ldecl.type).consumeMData
+        if ty.isConstOf ``True then
+          acc := acc.push ldecl.fvarId
+        else if ty.isAppOfArity ``Eq 3 then
+          let lhs := (ty.getArg! 1).consumeMData
+          let rhs := (ty.getArg! 2).consumeMData
+          if isSemInstApp lhs || isSemInstApp rhs then
+            acc := acc.push ldecl.fvarId
+      return acc
+    let mut cur := g
+    for fv in fvs.reverse do
+      cur ← cur.tryClear fv
+    out := out ++ [cur]
+  replaceMainGoal out
 
 private def unpackLoop (kind : Nat) : TacticM Unit := do
   let unpackSp ← liftMetaM getUnpackSimprocs
@@ -2032,6 +2041,7 @@ private def runRareBool : TacticM Unit := do
     simpAllGoalsCtx (← getCachedSimpCtx `_bool_fold boolFoldNames)
     if (← getGoals).isEmpty then return
   let boolCtx ← getCachedSimpCtx `_bool_simp boolSimpNames
+  clearDeadUnpackHyps
   let mut out : List MVarId := []
   for g in ← getGoals do
     out := out ++ (← finishBoolGoal boolCtx #[] g)
@@ -2054,6 +2064,7 @@ private def runRareBv : TacticM Unit := do
   if needsFold then
     simpAllGoalsCtx (← getCachedSimpCtx `_bv_fold bvFoldNames)
     if (← getGoals).isEmpty then return
+  clearDeadUnpackHyps
   let ctx1 ← getCachedSimpCtx `_bv_b1 bvBranch1Names
   let ctx2 ← getCachedSimpCtx `_bv_b2 bvBranch2Names
   let ctx3 ← getCachedSimpCtx `_bv_b3 bvBranch3Names
@@ -2074,6 +2085,7 @@ private def runRareArith : TacticM Unit := do
   if needsFold then
     simpAllGoalsCtx (← getCachedSimpCtx `_arith_fold arithFoldNames)
     if (← getGoals).isEmpty then return
+  clearDeadUnpackHyps
   let arithCtx ← getCachedSimpCtx `_arith_simp arithSimpNames
   let mut out : List MVarId := []
   for g in ← getGoals do
@@ -2092,17 +2104,6 @@ private def dslNs : Name := `LeanQbe.T.Examples.Cpc.Rare.Dsl
 private def addW (pfx : Name) (s : String) : Array Name :=
   ((s.splitOn " ").filter (!·.isEmpty)).toArray.map (pfx ++ Name.mkSimple ·)
 private def ark (s : String) : Name := arkNs ++ Name.mkSimple s
-
-private def kitWfNames : Array Name :=
-  #[``RewriteRule.theoryWf, ``Rule.theoryWf, ``List.all_cons, ``List.all_nil, ``iff_self, ``eq_self
-  ] ++ addW dslNs (
-  "mkRule mkRewriteRule pvar pwild plist pnum pnumx pbvlit pbvx pguard withBvWidth withNumv " ++
-  "bvxVal bvxZero bvxOnes papp pappv pTrue pFalse pNot pImp pAnd2 pOr2 pEq pIte pBvNeg pBvAdd2 " ++
-  "pBvMul2 pBvSub pBvAddV pBvMulV pIntNeg pIntAbs pIntPow2 pIntLog2 pIntAdd2 pIntSub pIntMul2 " ++
-  "pIntDivTotal pIntModTotal pIntLe pIntLt pIntGe pIntGt pIntAddV pIntMulV pat_theoryWf_var " ++
-  "pat_theoryWf_wild pat_theoryWf_list pat_theoryWf_num pat_theoryWf_numx pat_theoryWf_bvlit " ++
-  "pat_theoryWf_bvx pat_theoryWf_withGuard pat_theoryWf_const_op pat_theoryWf_app_op " ++
-  "pat_theoryWf_appv_op")
 
 private def kitTreeNames : Array Name := #[``iff_self, ``eq_self] ++ addW dslNs (
   "mkRule mkRewriteRule pNot pImp pAnd2 pOr2 pXor2 pEq pDistinct pIte pguard withBvWidth " ++
@@ -2152,8 +2153,7 @@ private def kitCoreNames : Array Name := #[
   ark "castDynList?", ark "foldLeft1", ``Bind.bind]
 
 private def kitNamesByTag (tag : Name) : MetaM (Array Name) := do
-  if tag == `wf then return kitWfNames
-  else if tag == `tree then return kitTreeNames
+  if tag == `tree then return kitTreeNames
   else if tag == `opt_none then return kitOptNoneNames
   else if tag == `opt then return kitOptNames
   else if tag == `collapse then return kitCollapseNames

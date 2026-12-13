@@ -739,15 +739,7 @@ public theorem conn_elig_mem_of_prune {h h1 : FullHdr} {hp : BitVec 64}
     (@array (Ty.bits 32) h.arena ar ⋆ @array (Ty.bits 8) h.values vl ⋆
       @array (Ty.bits 32) h.tarjan_mark tm ⋆ @array (Ty.bits 32) h.work_stk1 ws1 ⋆
       (Eq (h1.At hp) ⋆ array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk)) m := by
-  rw [show (@array (Ty.bits 32) h.arena ar ⋆ @array (Ty.bits 8) h.values vl ⋆
-      @array (Ty.bits 32) h.tarjan_mark tm ⋆ @array (Ty.bits 32) h.work_stk1 ws1 ⋆
-      (Eq (h1.At hp) ⋆ array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk)) =
-      (Eq (h1.At hp) ⋆ array (t := Ty.bits 32) h.arena ar ⋆
-        array (t := Ty.bits 8) h.values vl ⋆ array (t := Ty.bits 32) h.tarjan_mark tm ⋆
-        array (t := Ty.bits 32) h.work_stk1 ws1 ⋆
-        array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk)
-    by ac_rfl]
-  exact hm
+  fperm hm
 
 public theorem conn_bump_mem_of_prune {h h1 : FullHdr} {hp : BitVec 64}
     {ar tm ws1 ws2 : List (BitVec 32)} {vl : List (BitVec 8)} {Rk : Mem 64 → Prop} {m : Mem 64}
@@ -759,16 +751,7 @@ public theorem conn_bump_mem_of_prune {h h1 : FullHdr} {hp : BitVec 64}
       (Eq (h1.At hp) ⋆ array (t := Ty.bits 8) h.values vl ⋆
         array (t := Ty.bits 32) h.tarjan_mark tm ⋆
         array (t := Ty.bits 32) h.work_stk1 ws1 ⋆ Rk)) m := by
-  rw [show (array (t := Ty.bits 32) h.arena ar ⋆ array (t := Ty.bits 32) h.work_stk2 ws2 ⋆
-      (Eq (h1.At hp) ⋆ array (t := Ty.bits 8) h.values vl ⋆
-        array (t := Ty.bits 32) h.tarjan_mark tm ⋆
-        array (t := Ty.bits 32) h.work_stk1 ws1 ⋆ Rk)) =
-      (Eq (h1.At hp) ⋆ array (t := Ty.bits 32) h.arena ar ⋆
-        array (t := Ty.bits 8) h.values vl ⋆ array (t := Ty.bits 32) h.tarjan_mark tm ⋆
-        array (t := Ty.bits 32) h.work_stk1 ws1 ⋆
-        array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk)
-    by ac_rfl]
-  exact hm
+  fperm hm
 
 public theorem conn_prune_of_bump_mem {h h1 : FullHdr} {hp : BitVec 64}
     {ar tm ws1 ws2 : List (BitVec 32)} {vl : List (BitVec 8)} {Rk : Mem 64 → Prop} {m : Mem 64}
@@ -780,15 +763,6 @@ public theorem conn_prune_of_bump_mem {h h1 : FullHdr} {hp : BitVec 64}
       array (t := Ty.bits 8) h.values vl ⋆ array (t := Ty.bits 32) h.tarjan_mark tm ⋆
       array (t := Ty.bits 32) h.work_stk1 ws1 ⋆
       array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk) m := by
-  rw [show (Eq (h1.At hp) ⋆ array (t := Ty.bits 32) h.arena ar ⋆
-      array (t := Ty.bits 8) h.values vl ⋆ array (t := Ty.bits 32) h.tarjan_mark tm ⋆
-      array (t := Ty.bits 32) h.work_stk1 ws1 ⋆
-      array (t := Ty.bits 32) h.work_stk2 ws2 ⋆ Rk) =
-      (array (t := Ty.bits 32) h.arena ar ⋆ array (t := Ty.bits 32) h.work_stk2 ws2 ⋆
-        (Eq (h1.At hp) ⋆ array (t := Ty.bits 8) h.values vl ⋆
-          array (t := Ty.bits 32) h.tarjan_mark tm ⋆
-          array (t := Ty.bits 32) h.work_stk1 ws1 ⋆ Rk))
-    by ac_rfl]
-  exact hm
+  fperm hm
 
 end LeanQbe.T.Examples.Kissat.Proofs.Factor

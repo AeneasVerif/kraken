@@ -8,26 +8,27 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.WfLemmas
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+import LeanQbe.T.Logic.FrameCalc.HeadOpRules
+import LeanQbe.T.Logic.C0StepRules
+import LeanQbe.T.Logic.FrameCalc.Std.ArrayView
+import LeanQbe.T.Logic.FrameCalc.Std.Loop
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 
-/-!
-# Arch-Free Verified Curve25519 Limb Kernels (`LeanQbe.T.Examples.Native.Curve25519Limbs`)
-
+/-! # Arch-Free Verified Curve25519 Limb Kernels (`LeanQbe.T.Examples.Native.Curve25519Limbs`)
 Portable, ISA-free (`0` x86-64 / AArch64 imports, `<= std3`) QBE-IR Curve25519 limb arithmetic
-kernels (`mul4x4`, `addMod25519`, `subMod25519`) packaged as a single `QbeUnit` (`curve25519Unit`)
-and three `NativeProc` entry points (`mul4x4Proc`, `addMod25519Proc`, `subMod25519Proc`) rebased
-onto `LeanQbe.T.Exec.Abi` and `FiatCrypto.Kit.LimbNative`:
-- `mul4x4_limbs(out, pa, alen, pb, blen) -> l`: `4×4 -> 8` exact `u64` limb multiply (`64` B out).
-- `addMod25519_limbs(out, pa, alen, pb, blen) -> l`: `(a + b) mod (2^255 - 19)` (`32` B out).
-- `subMod25519_limbs(out, pa, alen, pb, blen) -> l`: `(a - b) mod (2^255 - 19)` (`32` B out).
--/
-
+kernels (`mul4x4`, `addMod25519`, `subMod25519`) packaged as `curve25519Unit` and
+`{mul4x4,addMod25519,subMod25519}Proc`. -/
 set_option autoImplicit false
+set_option framecalc.check true
+set_option framecalc.compactSteps true
 
 namespace LeanQbe.T.Examples.Native.Curve25519Limbs
 
-open Std.ExtHashMap
-open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum
-open LeanQbe.T.Examples.FiatCrypto.Kit
+open Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Native LeanQbe.T.ProofUtil
+open LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.FiatCrypto.Kit
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Little-Endian `u64` Limb Marshaling Bridge & QBE Wrapper Module -/
 
@@ -169,41 +170,40 @@ littleEndian ins[1]`. -/
 
 private theorem mul4x4Limbs_wp (Γ : Env)
     (hMul : ∀ args m Q X, mul4x4Spec args m Q X → Γ "mul4x4" [i64, i64, i64] [] args m Q X) :
-    ∀ args m Q X, mul4x4LimbsEnvSpec args m Q X →
-      Func.wp Γ mul4x4LimbsFn.body args m Q X := by
+    ∀ args m Q X, mul4x4LimbsEnvSpec args m Q X → Func.wp Γ mul4x4LimbsFn.body args m Q X := by
   rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, rfl, rfl, hQ⟩
-  dsimp only [Func.wp, mul4x4LimbsFn]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => ?_⟩
-  · have hlen0 : in0.length = 32 := (bv64_ofNat_eq_iff hle0 (by decide)).mp hoka
-    refine ⟨fun hokb => ?_, fun hokb => ?_⟩
-    · have hlen1 : in1.length = 32 := (bv64_ofNat_eq_iff hle1 (by decide)).mp hokb
-      obtain ⟨as, has, hvalA, hAtA⟩ := eq_At_to_array64 (p := pa) 4 (by decide) hlen0
-      obtain ⟨bs, hbs, hvalB, hAtB⟩ := eq_At_to_array64 (p := pb) 4 (by decide) hlen1
-      let out0 : List (BitVec 64) := List.replicate 8 0#64
-      have hout0 : out0.length = 8 := List.length_replicate
-      have hAtOut : Eq ((List.replicate 64 0).At out) = array64 out out0 := by
-        rw [array64_eq_bytes64_At out out0 (by simp [out0]), bytes64_replicate_zero]
-      have hm' : (array64 out out0 ⋆ array64 pa as ⋆ array64 pb bs ⋆ R) m := by
-        rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-      dsimp only [wp, vals, Arg.val]
-      refine ⟨_, fun _ _ _ _ => False, hMul (out, pa, pb, ()) m _ _
-        ⟨as, bs, out0, R, has, hbs, hout0, hm', fun rs m' hrs hmul hm'' => ?_⟩,
-        fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
-      have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
-        array64_eq_bytes64_At out rs (by omega)
-      have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
-        rw [← hAtRs, hAtA, hAtB]; exact sep_ac hm''
-      exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
-        ⟨fun _ => ⟨hlen0, hlen1⟩, fun _ => rfl⟩
-        (fun _ => by rw [littleEndian_bytes64, hmul, hvalA, hvalB]) hmOut
-    · have hne1 : in1.length ≠ 32 := fun h => hokb ((bv64_ofNat_eq_iff hle1 (by decide)).mpr h)
-      exact hQ 0#64 (List.replicate 64 0) m List.length_replicate (Or.inl rfl)
-        ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hne1⟩
-        (fun h => absurd h (by decide)) (sep_ac hm)
-  · have hne0 : in0.length ≠ 32 := fun h => hoka ((bv64_ofNat_eq_iff hle0 (by decide)).mpr h)
-    exact hQ 0#64 (List.replicate 64 0) m List.length_replicate (Or.inl rfl)
-      ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
-      (fun h => absurd h (by decide)) (sep_ac hm)
+  dsimp only [Func.wp, mul4x4LimbsFn]
+  sym =>
+    fsteps
+    · tactic =>
+        rename_i hoka
+        have hlen0 : in0.length = 32 := (bv64_ofNat_eq_iff hle0 (by decide)).mp hoka
+        have hlen1 : in1.length = 32 := (bv64_ofNat_eq_iff hle1 (by decide)).mp hc
+        obtain ⟨as, has, hvalA, hAtA⟩ := eq_At_to_array64 (p := pa) 4 (by decide) hlen0
+        obtain ⟨bs, hbs, hvalB, hAtB⟩ := eq_At_to_array64 (p := pb) 4 (by decide) hlen1
+        let out0 : List (BitVec 64) := List.replicate 8 0#64
+        have hAtOut : Eq ((List.replicate 64 0).At out) = array64 out out0 := by
+          rw [array64_eq_bytes64_At out out0 (by decide), bytes64_replicate_zero]
+        have hm' : (array64 out out0 ⋆ array64 pa as ⋆ array64 pb bs ⋆ R) m := by
+          rw [← hAtA, ← hAtB, ← hAtOut]; fperm hm
+        dsimp only [wp, vals, Arg.val]
+        refine ⟨_, fun _ _ _ _ => False, hMul (out, pa, pb, ()) m _ _
+          ⟨as, bs, out0, R, has, hbs, List.length_replicate, hm',
+            fun rs m' hrs hmul hm'' => ?_⟩, fun _ m' hp => hp, fun _ _ _ _ hx => nomatch hx⟩
+        rw [array64_eq_bytes64_At out rs (by omega), ← hAtA, ← hAtB] at hm''
+        exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
+          ⟨fun _ => ⟨hlen0, hlen1⟩, fun _ => rfl⟩
+          (fun _ => by rw [littleEndian_bytes64, hmul, hvalA, hvalB]) (by fperm hm'')
+    · tactic =>
+        have hne1 : in1.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_iff hle1 (by decide)).mpr h)
+        exact hQ 0#64 (List.replicate 64 0) m List.length_replicate (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨_, h⟩ => absurd h hne1⟩
+          (fun h => absurd h (by decide)) (by fperm hm)
+    · tactic =>
+        have hne0 : in0.length ≠ 32 := fun h => hc ((bv64_ofNat_eq_iff hle0 (by decide)).mpr h)
+        exact hQ 0#64 (List.replicate 64 0) m List.length_replicate (Or.inl rfl)
+          ⟨fun h => absurd h (by decide), fun ⟨h, _⟩ => absurd h hne0⟩
+          (fun h => absurd h (by decide)) (by fperm hm)
 
 private theorem mod25519Limbs_wp (Γ : Env) (callee : Sym) (op : Nat → Nat → Nat)
     (hCallee : ∀ args m Q X,
@@ -244,7 +244,7 @@ private theorem curve25519Mod_acyclic : curve25519Mod.checkAcyclic = true := by 
 public theorem curve25519Mod_ok : ModuleOk curve25519Env curve25519Mod :=
   Module.moduleOk_of_checkAcyclic curve25519Mod_acyclic
     (fun _ h => by
-      simp only [curve25519Mod, List.mem_cons, List.not_mem_nil, or_false] at h
+      dsimp only [curve25519Mod] at h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl | rfl | rfl | rfl | rfl
       · exact mul4x4_wf
       · exact addMod25519_wf
@@ -253,16 +253,16 @@ public theorem curve25519Mod_ok : ModuleOk curve25519Env curve25519Mod :=
       · exact addMod25519Limbs_wf
       · exact subMod25519Limbs_wf)
     (fun _ h xs m Q X hc => by
-      simp only [curve25519Mod, List.mem_cons, List.not_mem_nil, or_false] at h
+      dsimp only [curve25519Mod] at h; simp only [List.mem_cons, List.not_mem_nil, or_false] at h
       rcases h with rfl | rfl | rfl | rfl | rfl | rfl
       · exact mul4x4_correct curve25519Env xs m Q X hc
       · exact addMod25519_correct curve25519Env xs m Q X hc
       · exact subMod25519_correct curve25519Env xs m Q X hc
       · exact mul4x4Limbs_wp curve25519Env (fun _ _ _ _ h => h) xs m Q X hc
-      · exact mod25519Limbs_wp curve25519Env "addMod25519" addMod25519Op
-          (fun _ _ _ _ h => h) xs m Q X hc
-      · exact mod25519Limbs_wp curve25519Env "subMod25519" subMod25519Op
-          (fun _ _ _ _ h => h) xs m Q X hc)
+      · exact mod25519Limbs_wp curve25519Env "addMod25519" addMod25519Op (fun _ _ _ _ h => h)
+          xs m Q X hc
+      · exact mod25519Limbs_wp curve25519Env "subMod25519" subMod25519Op (fun _ _ _ _ h => h)
+          xs m Q X hc)
 
 /-- Verified QBE unit containing all three Curve25519 limb kernels (`mul4x4`, `addMod25519`,
 `subMod25519`) and their byte-buffer `NativeProc` wrappers. -/
@@ -275,7 +275,8 @@ public theorem curve25519Mod_ok : ModuleOk curve25519Env curve25519Mod :=
 public theorem mul4x4_callSpec :
     QbeCallSpec curve25519Unit "mul4x4_limbs" (curve25519Abi 64) (curve25519Dom 64) mul4x4Post :=
   fiatBinCallSpec (body := mul4x4LimbsFn.body)
-    (by simp [curve25519Unit, curve25519Mod, mul4x4LimbsFn])
+    (by dsimp only [curve25519Unit, curve25519Mod]
+        repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_))
     fun _ _ _ _ R m hle0 hle1 hm =>
       mul4x4Limbs_wp curve25519Env (fun _ _ _ _ h => h) _ m _ _
         ⟨_, _, R, hle0, hle1, hm, rfl, rfl, fun _ outBs _ hlen h01 hiff hval hmOut =>
@@ -311,15 +312,17 @@ private theorem mod25519_callSpec (callee innerCallee : Sym) (fn : Fn) (op : Nat
 public theorem addMod25519_callSpec :
     QbeCallSpec curve25519Unit "addMod25519_limbs" (curve25519Abi 32) (curve25519Dom 32)
       addMod25519Post :=
-  mod25519_callSpec "addMod25519_limbs" "addMod25519" addMod25519LimbsFn addMod25519Op
-    rfl (by simp [curve25519Mod]) (fun _ _ _ _ h => h)
+  mod25519_callSpec "addMod25519_limbs" "addMod25519" addMod25519LimbsFn addMod25519Op rfl
+    (by dsimp only [curve25519Mod]
+        repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_)) (fun _ _ _ _ h => h)
 
 /-- Arch-free `QbeCallSpec` proof for `subMod25519_limbs`. -/
 public theorem subMod25519_callSpec :
     QbeCallSpec curve25519Unit "subMod25519_limbs" (curve25519Abi 32) (curve25519Dom 32)
       subMod25519Post :=
-  mod25519_callSpec "subMod25519_limbs" "subMod25519" subMod25519LimbsFn subMod25519Op
-    rfl (by simp [curve25519Mod]) (fun _ _ _ _ h => h)
+  mod25519_callSpec "subMod25519_limbs" "subMod25519" subMod25519LimbsFn subMod25519Op rfl
+    (by dsimp only [curve25519Mod]
+        repeat (first | exact List.Mem.head _ | refine List.Mem.tail _ ?_)) (fun _ _ _ _ h => h)
 
 /-- Arch-free `NativeProc` for exact `4×4 -> 8` Curve25519 limb multiply (`64`-byte `outs[0]`). -/
 @[expose] public def mul4x4Proc : NativeProc where
@@ -350,20 +353,23 @@ public theorem subMod25519_callSpec :
 
 /-! ## 5. Pure `Nat` `SizedBytes` Helper Theorems (`<= std3`) -/
 
+private theorem sizedInputs2_lt (x y : SizedBytes) : 1 < (sizedInputs #[x, y]).size := by
+  dsimp only [sizedInputs]; rw [Array.size_map]; exact Nat.lt_succ_self 1
 private theorem sizedInputs2_get0 (x y : SizedBytes) :
-    (sizedInputs #[x, y])[0]'(by simp [sizedInputs]) = x.toList := by simp [sizedInputs]
+    (sizedInputs #[x, y])[0]'(Nat.lt_trans Nat.zero_lt_one (sizedInputs2_lt x y)) = x.toList :=
+  Array.getElem_map ..
 private theorem sizedInputs2_get1 (x y : SizedBytes) :
-    (sizedInputs #[x, y])[1]'(by simp [sizedInputs]) = y.toList := by simp [sizedInputs]
-private theorem sizedOutputs1_get0 (x : SizedBytes) :
-    (sizedOutputs #[x])[0]! = x.toList := by simp [sizedOutputs]
+    (sizedInputs #[x, y])[1]'(sizedInputs2_lt x y) = y.toList :=
+  Array.getElem_map ..
+private theorem sizedOutputs1_get0 (x : SizedBytes) : (sizedOutputs #[x])[0]! = x.toList := by
+  dsimp only [sizedOutputs]
+  rw [getElem!_pos _ 0 (by rw [Array.size_map]; exact Nat.zero_lt_one), Array.getElem_map]; rfl
 
 /-- Domain admission for any two `32`-byte `SizedBytes` inputs (`curve25519Dom outBytes`). -/
-public theorem curve25519Dom_sized32 (outBytes : Nat) (a b : Nat)
-    (hw : outBytes ≤ 1024) :
-    curve25519Dom outBytes (sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]) =
-      true :=
+public theorem curve25519Dom_sized32 (outBytes : Nat) (a b : Nat) (hw : outBytes ≤ 1024) :
+    curve25519Dom outBytes (sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b]) = true :=
   fiatBinDom_sized outBytes 32 (SizedBytes.ofNat 32 a) (SizedBytes.ofNat 32 b) rfl rfl
-    (by unfold maxNativeArenaBytes; omega)
+    (by dsimp only [maxNativeArenaBytes]; omega)
 
 /-- Extract exact `Nat` multiplication identity from `mul4x4Post` over `SizedBytes` wire terms. -/
 public theorem mul4x4_of_post {a b : Nat} (ha : a < 2 ^ 256) (hb : b < 2 ^ 256)
@@ -371,13 +377,12 @@ public theorem mul4x4_of_post {a b : Nat} (ha : a < 2 ^ 256) (hb : b < 2 ^ 256)
       (sizedInputs #[SizedBytes.ofNat 32 a, SizedBytes.ofNat 32 b])
       { rc := 1#64, outs := sizedOutputs #[outSb] }) :
     outSb.toNat = a * b := by
-  have hval := (hpost.2.2.2.2 rfl (by simp [sizedInputs])).2.2
+  have hval := (hpost.2.2.2.2 rfl (sizedInputs2_lt _ _)).2.2
   dsimp only [] at hval
   rw [sizedOutputs1_get0, sizedInputs2_get0, sizedInputs2_get1,
     SizedBytes.littleEndian_toList, SizedBytes.littleEndian_toList,
     SizedBytes.littleEndian_toList, SizedBytes.toNat_ofNat, SizedBytes.toNat_ofNat] at hval
-  have h8 : 8 * 32 = 256 := rfl
-  rwa [h8, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hval
+  rwa [show 8 * 32 = 256 from rfl, Nat.mod_eq_of_lt ha, Nat.mod_eq_of_lt hb] at hval
 
 /-- Extract exact `Nat` modular identity from `mod25519Post op` over `SizedBytes` wire terms. -/
 public theorem mod25519_of_post {op : Nat → Nat → Nat} {a b : Nat}
@@ -388,14 +393,13 @@ public theorem mod25519_of_post {op : Nat → Nat → Nat} {a b : Nat}
     outSb.toNat = op a b ∧ outSb.toNat < p25519 := by
   have ha256 : a < 2 ^ 256 := by have := two_p25519_lt; omega
   have hb256 : b < 2 ^ 256 := by have := two_p25519_lt; omega
-  have ⟨hval, hlt⟩ := (hpost.2.2.2.2 rfl (by simp [sizedInputs])).2.2.2.2
+  have ⟨hval, hlt⟩ := (hpost.2.2.2.2 rfl (sizedInputs2_lt _ _)).2.2.2.2
   dsimp only [] at hval hlt
   rw [sizedOutputs1_get0, SizedBytes.littleEndian_toList] at hlt
   rw [sizedOutputs1_get0, sizedInputs2_get0, sizedInputs2_get1,
     SizedBytes.littleEndian_toList, SizedBytes.littleEndian_toList,
     SizedBytes.littleEndian_toList, SizedBytes.toNat_ofNat, SizedBytes.toNat_ofNat] at hval
-  have h8 : 8 * 32 = 256 := rfl
-  rw [h8, Nat.mod_eq_of_lt ha256, Nat.mod_eq_of_lt hb256] at hval
+  rw [show 8 * 32 = 256 from rfl, Nat.mod_eq_of_lt ha256, Nat.mod_eq_of_lt hb256] at hval
   exact ⟨hval, hlt⟩
 
 end LeanQbe.T.Examples.Native.Curve25519Limbs

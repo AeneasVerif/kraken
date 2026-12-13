@@ -26,7 +26,7 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 section BitAndValRepHelpers
 
-public theorem readNatLE_congr :
+private theorem readNatLE_congr :
     ∀ {k : Nat} {bs1 bs2 : List UInt8} {off : Nat},
       (∀ d < k, bs1[off + d]? = bs2[off + d]?) →
       readNatLE bs1 off k = readNatLE bs2 off k := by
@@ -56,133 +56,6 @@ public theorem readBitsLE_congr {w : Nat} {bs1 bs2 : List UInt8} {off : Nat}
     readBitsLE w bs1 off = readBitsLE w bs2 off := by
   simp only [readBitsLE]
   rw [readNatLE_congr h]
-
-public theorem word_toWidth_of_valRep {ty : LcTy} {pv : PVal} {rw : Word}
-    {objs : List LcnfObj} (hrep : ValRep ty pv rw objs) :
-    Word.toWidth ty.width rw = some rw := by
-  by_cases hsc : ty.isScalar = true
-  · simp only [ValRep, hsc, ↓reduceIte, ScalarRep] at hrep
-    rcases hrep with ⟨bv, _, rfl⟩ | ⟨c, _, _, rfl⟩ | ⟨_, rfl⟩ <;>
-      simp [Word.toWidth, BitVec.setWidth_eq]
-  · simp only [ValRep, hsc, Bool.false_eq_true, ↓reduceIte] at hrep
-    obtain ⟨bv, rfl, _⟩ := hrep
-    have hw : ty.width = 64 := by cases ty <;> simp_all [LcTy.isScalar, LcTy.width]
-    rw [hw]
-    simp [Word.toWidth, Word.i64]
-
-public theorem bv64_setWidth_shl1_or1 {w : Nat} (v : BitVec w) (hw : w < 64)
-    (tw : Nat) :
-    BitVec.setWidth tw ((BitVec.setWidth 64 v <<< 1 ||| 1#64) >>> 1) =
-      BitVec.setWidth tw v := by
-  have hinner : ((BitVec.setWidth 64 v <<< 1 ||| 1#64) >>> 1) = BitVec.setWidth 64 v := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_ushiftRight, BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft,
-      BitVec.getLsbD_setWidth]
-    by_cases hi0 : i = 63
-    · subst hi0
-      have hge : w ≤ 63 := by omega
-      simp only [show ¬(63 + 1 < 64) by omega, decide_false, Bool.false_and, Bool.false_or,
-        show 63 < 64 by omega, decide_true, Bool.true_and]
-      rw [BitVec.getLsbD_of_ge (x := v) 63 hge, BitVec.getLsbD_of_ge (x := 1#64) 64 (by omega)]
-    · have hlt64 : 1 + i < 64 := by omega
-      have hge1 : ¬(1 + i < 1) := by omega
-      have hsub : 1 + i - 1 = i := by omega
-      have hb1 : (1#64).getLsbD (1 + i) = false := by simp [BitVec.getLsbD_one]
-      rw [hb1, decide_eq_true hlt64, decide_eq_false hge1, hsub, decide_eq_true hi]
-      simp
-  rw [hinner]
-  apply BitVec.eq_of_getLsbD_eq
-  intro j hj
-  simp only [BitVec.getLsbD_setWidth, hj, decide_true, Bool.true_and]
-  by_cases hlt : j < 64
-  · simp [hlt]
-  · simp [hlt, BitVec.getLsbD_of_ge (x := v) j (by omega : w ≤ j)]
-
-public theorem bv64_ofNat_2n1_ushr1 {n : Nat} (hn : n < 2 ^ 63) :
-    (BitVec.ofNat 64 (2 * n + 1) >>> 1) = BitVec.ofNat 64 n := by
-  apply BitVec.eq_of_toNat_eq
-  have hlt64 : 2 * n + 1 < 2 ^ 64 := by omega
-  simp [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-  omega
-
-public theorem odd_of_2n_add_1 (n : Nat) :
-    BitVec.ofNat 64 (2 * n + 1) &&& 1#64 ≠ 0#64 := by
-  intro h
-  have h0 := congrArg (fun x => x.getLsbD 0) h
-  simp only [BitVec.getLsbD_and, BitVec.getLsbD_ofNat,
-    Nat.zero_lt_succ, decide_true, Bool.true_and, Nat.testBit_zero, Bool.and_true] at h0
-  have hmod : (2 * n + 1) % 2 = 1 := by omega
-  simp [hmod] at h0
-
-public theorem odd_of_shl1_or1 (x : BitVec 64) :
-    (x <<< 1 ||| 1#64) &&& 1#64 ≠ 0#64 := by
-  rw [bv64_tagged_ofNat64]
-  exact odd_of_2n_add_1 x.toNat
-
-public theorem isTaggedPVal_shadow_eq {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
-    {ρP envP : PValEnv} (hshd : ShadowOk sm ctx ρP envP)
-    {v : RcVar} (hv : v ∈ ctx.vars) (hlive : v.isLive = true)
-    {pv1 pv2 : PVal} (h1 : ρP v.id = some pv1) (h2 : envP v.id = some pv2) :
-    isTaggedPVal pv1 = isTaggedPVal pv2 := by
-  have hspec := hshd v hv hlive
-  by_cases hi : isVarScalarInit sm v.id = true
-  · simp only [hi, ↓reduceIte] at hspec
-    rw [hspec, h2] at h1
-    injection h1 with h1'
-    rw [h1']
-  · simp only [hi, Bool.false_eq_true, ↓reduceIte] at hspec
-    obtain ⟨sz, m, _, cidx, fs, pscal, hscal, hρ, hE, hpl, hhl, _⟩ := hspec
-    rw [hρ] at h1; injection h1 with h1'; subst h1'
-    rw [hE] at h2; injection h2 with h2'; subst h2'
-    have hlen_eq : pscal.length = hscal.length := hpl.trans hhl.symm
-    cases fs with
-    | nil =>
-      cases pscal <;> cases hscal <;> simp at hlen_eq <;> simp [isTaggedPVal]
-    | cons _ _ => simp [isTaggedPVal]
-
-public theorem even_mem_of_not_isTaggedPVal_objRep {pv : PVal} {bv : BitVec 64}
-    {objs : List LcnfObj} (htag : isTaggedPVal pv = false) (hrep : ObjRep pv bv objs)
-    (hwf_all : ∀ o ∈ objs, o.Wf) :
-    (∃ o, o ∈ objs ∧ o.addr = bv) ∧ bv &&& 1#64 = 0#64 := by
-  have hmem : ∃ o, o ∈ objs ∧ o.addr = bv := by
-    cases pv with
-    | erased => simp [isTaggedPVal] at htag
-    | bits w v =>
-      simp only [isTaggedPVal, decide_eq_false_iff_not, Nat.not_lt] at htag
-      rw [ObjRep.eq_2] at hrep
-      rcases hrep with ⟨hlt, _⟩ | ⟨_, o, ho, hoa, _⟩
-      · omega
-      · exact ⟨o, ho, hoa⟩
-    | nat n =>
-      simp only [isTaggedPVal, decide_eq_false_iff_not, Nat.not_lt] at htag
-      rw [ObjRep.eq_3, natRep] at hrep
-      split at hrep
-      · omega
-      · obtain ⟨_, o, ho, hoa, _⟩ := hrep
-        exact ⟨o, ho, hoa⟩
-    | ctor c fs sc =>
-      rw [ObjRep.eq_4] at hrep
-      rcases hrep with ⟨rfl, rfl, hlt, _⟩ | ⟨_, o, ho, hoa, _⟩
-      · simp [isTaggedPVal, hlt] at htag
-      · exact ⟨o, ho, hoa⟩
-    | str s =>
-      rw [ObjRep.eq_5] at hrep
-      obtain ⟨o, ho, hoa, _⟩ := hrep
-      exact ⟨o, ho, hoa⟩
-    | arr xs =>
-      rw [ObjRep.eq_6] at hrep
-      obtain ⟨o, ho, hoa, _⟩ := hrep
-      exact ⟨o, ho, hoa⟩
-    | barr bs =>
-      rw [ObjRep.eq_7] at hrep
-      obtain ⟨o, ho, hoa, _⟩ := hrep
-      exact ⟨o, ho, hoa⟩
-    | int z => rw [ObjRep.eq_8] at hrep; exact False.elim hrep
-    | clo f a args => simp [ObjRep] at hrep
-  obtain ⟨o, ho, hoa⟩ := hmem
-  have howf := hwf_all o ho
-  exact ⟨⟨o, ho, hoa⟩, bv64_and1_eq_zero_of_mod8 (hoa ▸ howf.2.1)⟩
 
 end BitAndValRepHelpers
 
@@ -274,19 +147,8 @@ public theorem consumeVar_ctx_props {ctx ctx1 : RcCtx} {x n : Nat}
               exact hp.1
             have hinv_get : ∀ z, (ctxMid.invalidateChildren x).get? z =
                 Option.map (fun v => if (v.parent? == some x) = true then
-                  { v with borrowed := false, parent? := none } else v) (ctxMid.get? z) := by
-              intro z
-              simp only [RcCtx.invalidateChildren, RcCtx.get?]
-              induction ctxMid.vars with
-              | nil => rfl
-              | cons u us ihu =>
-                simp only [List.map_cons, List.find?_cons]
-                by_cases hp : (u.parent? == some x) = true <;>
-                  by_cases hid : (u.id == z) = true
-                · simp only [hp, ↓reduceIte, hid, Option.map_some]
-                · simp only [hp, ↓reduceIte, hid, ihu]
-                · simp only [hp, Bool.false_eq_true, ↓reduceIte, hid, Option.map_some]
-                · simp only [hp, Bool.false_eq_true, ↓reduceIte, hid, ihu]
+                  { v with borrowed := false, parent? := none } else v) (ctxMid.get? z) :=
+              RcCtx.invalidateChildren_get? ctxMid x
             refine ⟨fun z => ?_, hinv_sp, fun z hz => ?_, fun u hu => ?_⟩
             · rw [hinv_get z, hmid_get z]
               by_cases hzx : z = x
@@ -510,23 +372,7 @@ public theorem applyArgs_unconsumed_var_same {ctx ctx1 : RcCtx}
                           have hvid : vz'.id = z := (RcCtx.get?_mem hgz).2
                           simp [hvid, beq_false_of_ne (Ne.symm hne), hg0]
                         split at hca <;> injection hca with h' <;> subst h'
-                        · have hget_inv : (RcCtx.invalidateChildren (ctx.put vz') z).get? s =
-                              Option.map (fun v => if (v.parent? == some z) = true then
-                                { v with borrowed := false, parent? := none } else v)
-                                ((ctx.put vz').get? s) := by
-                            simp only [RcCtx.invalidateChildren, RcCtx.get?]
-                            induction (ctx.put vz').vars with
-                            | nil => rfl
-                            | cons u us ihu =>
-                              simp only [List.map_cons, List.find?_cons]
-                              by_cases hp : (u.parent? == some z) = true <;>
-                                by_cases hid : (u.id == s) = true
-                              · simp only [hp, ↓reduceIte, hid, Option.map_some]
-                              · simp only [hp, ↓reduceIte, hid, ihu]
-                              · simp only [hp, Bool.false_eq_true, ↓reduceIte, hid,
-                                  Option.map_some]
-                              · simp only [hp, Bool.false_eq_true, ↓reduceIte, hid, ihu]
-                          rw [hget_inv, hmid_ne] at hg_m
+                        · rw [RcCtx.invalidateChildren_get?, hmid_ne] at hg_m
                           simp only [Option.map_some, Option.some.injEq] at hg_m
                           by_cases hp : (v0.parent? == some z) = true <;>
                             simp [hp] at hg_m <;> rw [← hg_m] <;> rfl
@@ -540,27 +386,8 @@ public theorem binderFreshOwned_applyArgs_nodup {ctx ctx1 : RcCtx} {x : Nat}
     (hfr : binderFreshOwned ctx x = true)
     (hnd : (ctx.vars.map RcVar.id).Nodup)
     (ha : ctx.applyArgs as bs = Except.ok ctx1) :
-    binderFreshOwned ctx1 x = true := by
-  have hprops := applyArgs_ctx_props hnd ha
-  simp only [binderFreshOwned, Bool.and_eq_true, List.all_eq_true] at hfr ⊢
-  obtain ⟨⟨hpar, hsp⟩, hgx⟩ := hfr
-  refine ⟨⟨fun u hu => ?_, fun p hp => ?_⟩, ?_⟩
-  · obtain ⟨u0, hu0, _, _, _, _, _, _, hpr⟩ := hprops.2.2.2 u hu
-    rcases hpr with hpr | hpr
-    · rw [hpr]; exact hpar u0 hu0
-    · simp [hpr]
-  · exact hsp p (hprops.2.1 p hp)
-  · cases hg1 : ctx1.get? x with
-    | none => simp
-    | some v1 =>
-      by_cases hl : v1.isLive = true
-      · have h0 := (hprops.1 x).2 (by rw [hg1]; simp [hl])
-        cases hg0 : ctx.get? x with
-        | none => simp [hg0] at h0
-        | some v0 =>
-          simp only [hg0, Bool.not_eq_true'] at hgx
-          simp [hg0, hgx] at h0
-      · simp [hl]
+    binderFreshOwned ctx1 x = true :=
+  binderFreshOwned_applyArgs_noClean hnd ha hfr
 
 public theorem shadowOk_applyArgs {sm : List (Nat × Nat × List Bool)}
     {ctx ctx1 : RcCtx} {ρP envP : PValEnv} {as : List LcArg} {bs : List Bool}

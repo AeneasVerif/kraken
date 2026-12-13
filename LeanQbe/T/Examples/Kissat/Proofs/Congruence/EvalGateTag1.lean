@@ -55,13 +55,6 @@ open LeanQbe.T.Examples.Kissat.Src.Congruence
 
 /-! ## 1. Pure XOR-Fold & BitVec Lemmas -/
 
-private theorem t1_xor_fl_lt {x fl : BitVec 32} {cv : Nat}
-    (hx : x.toNat < 2 * cv) (hfl : fl = 0#32 ∨ fl = 1#32) :
-    (x ^^^ fl).toNat < 2 * cv := by
-  rcases hfl with rfl | rfl
-  · simpa using hx
-  · rw [cg_bv32_xor1_eq_litNeg, litNeg_eq]; split <;> omega
-
 private theorem t1_xor_bit0_flip_decide (fl x : BitVec 32)
     (hfl : fl = 0#32 ∨ fl = 1#32) :
     decide ((fl ^^^ (x &&& 1#32)) = 1#32) =
@@ -1343,7 +1336,7 @@ private theorem ev_tag1_dedup_wp (Γ : Env)
                 · ftactic =>
                     have hua0 : ua.toNat = 0 := by rw [hc]; rfl
                     have hlhs_neg_lt : (lhs1 ^^^ 1#32).toNat < 2 * h0.cur_vars.toNat :=
-                      t1_xor_fl_lt hlhs1_lt (Or.inr rfl)
+                      mh_xorMatch_lit_xor_flip_lt hlhs1_lt (Or.inr rfl)
                     have hlhs_neg_ent :
                         (cnfOfClauses F_cur).EntailsClause (cnfClause [(lhs1 ^^^ 1#32).toNat]) :=
                       cg_entails_of_eval_mem fun α hα => by
@@ -1833,7 +1826,8 @@ public theorem ev_tag1_wp (Γ : Env)
           let lhs1 := lhs ^^^ fl
           let scr_g := vsi1.scratch_buf.set g.toNat lhs1
           let vsi_g := vsi1.set .scratch_buf scr_g
-          have hlhs1_lt : lhs1.toNat < 2 * h0.cur_vars.toNat := t1_xor_fl_lt hlhs_lt hfl
+          have hlhs1_lt : lhs1.toNat < 2 * h0.cur_vars.toNat :=
+            mh_xorMatch_lit_xor_flip_lt hlhs_lt hfl
           have htmp_g : vsi_g.tmp_lits = tmp :=
             (ArrVals.get_set_ne (a := .scratch_buf) (b := .tmp_lits) vsi1
               (by decide) scr_g).trans (ArrVals.get_set_self vsi0 .tmp_lits tmp)

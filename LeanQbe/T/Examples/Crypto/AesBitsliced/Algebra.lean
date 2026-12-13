@@ -5,6 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Crypto.AesBitsliced.Program
+import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.FlatLemmas
 
 /-!
@@ -1186,22 +1187,10 @@ public theorem subWordCtWord_eq_subWord (w : BitVec 64) :
       byteOfU64LE_low32 w 0 (by omega), byteOfU64LE_low32 w 1 (by omega),
       byteOfU64LE_low32 w 2 (by omega), byteOfU64LE_low32 w 3 (by omega)]
 
-private theorem bswapBits_go_getLsbD {w : Nat} (x : BitVec w) :
-    ∀ (n j : Nat), j < 8 * n →
-      (bswapBits.go x n).getLsbD j = x.getLsbD (8 * (n - 1 - j / 8) + j % 8)
-  | 0, _, hj => absurd hj (by omega)
-  | n + 1, j, hj => by
-      simp only [bswapBits.go, BitVec.getLsbD_cast, BitVec.getLsbD_append]
-      by_cases h8 : j < 8
-      · simp only [h8, ↓reduceIte, BitVec.getLsbD_extractLsb', decide_true, Bool.true_and]
-        congr 1; omega
-      · simp only [h8, ↓reduceIte, bswapBits_go_getLsbD x n (j - 8) (by omega)]
-        congr 1; omega
-
 public theorem bswapBits64_eq_bswap64 (x : BitVec 64) : bswapBits x = bswap64 x := by
   apply BitVec.eq_of_getLsbD_eq; intro j hj
   rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
-    bswapBits_go_getLsbD x 8 j hj, bswap64, packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
+    CtKit.bswapBits_go_getLsbD x 8 j hj, bswap64, packU64LE_getLsbD _ _ _ _ _ _ _ _ j hj]
   have hm : j % 8 < 8 := Nat.mod_lt j (by omega)
   have hd : j / 8 < 8 := by omega
   generalize j / 8 = d at hd ⊢

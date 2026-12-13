@@ -10,6 +10,7 @@ public import LeanQbe.T.Frontend.Bare.Vm.ProofsDupKeys
 public import LeanQbe.T.Frontend.Bare.Vm.SpecRefine
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BytesWord
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -29,6 +30,7 @@ Provides reusable separation-logic and pure lemmas for `ProofsExec.lean`:
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
@@ -124,7 +126,7 @@ theorem call_eval_leaf {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
   exact hFn (rom, tid, wire, pos, wireLen, outTn, ()) m _ _
     ⟨r, wbs, t0, t1, t2, R, hm, hwf, hfitR, hwLen, hpos, hfitW, htid, hcont⟩
 
-theorem call_emit_tape {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem call_emit_tape {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {work twpos twlim tk ta tb : Val i64} {k : Tup Val [i64] → Expr Val Cont rs}
     {m : Mem 64} {ws : List (BitVec 64)} {R : Mem 64 → Prop}
     (hFn : Γ.Has "bare_emit_tape" emitTapeSpec)
@@ -495,37 +497,18 @@ theorem work_reassemble {work : BitVec 64}
 
 private theorem toBytes8_bv64_eq_encodeU64 (u : UInt64) :
     Int.toBytes 8 u.toBitVec.toInt = (encodeU64 u).data.toList := by
-  have h1 : Int.toBytes 8 u.toBitVec.toInt = Int.toBytes 8 u.toNat := by
-    rw [← Int.toBytes_emod 8, ← Int.toBytes_emod 8 (x := u.toNat)]
-    congr 1; simp only [Int.take, BitVec.toInt_eq_msb_cond]
-    have htn : u.toBitVec.toNat = u.toNat := rfl
-    rw [htn]
-    cases u.toBitVec.msb
-    · simp
-    · simp only [↓reduceIte]
-      change ((u.toNat : Int) - (2 ^ 64 : Nat)) % (2 ^ 64 : Int) = _
-      rw [show ((2 ^ 64 : Nat) : Int) = (2 ^ 64 : Int) from rfl, Int.sub_emod_right]
-  rw [h1]
-  have h2 : ∀ (k n : Nat), Int.toBytes k (n : Int) = encodeFixedLENat k n := by
-    intro k
-    induction k with
-    | zero => intro _; rfl
-    | succ k ih =>
-      intro n
-      simp only [Int.toBytes, Int.take, encodeFixedLENat]
-      have hmod : ((n : Int) % (2 ^ 8 : Int)).toNat = n % 256 := by omega
-      have hdiv : (n : Int) / 256 = ((n / 256 : Nat) : Int) := by omega
-      rw [hmod, hdiv, ih (n / 256)]
-  simpa [encodeU64, encodeFixedLE] using h2 8 u.toNat
+  rw [BytesWord.int_toBytes8_eq_u64ToBytesLE]
+  simp [BytesWord.u64ToBytesLE, BytesWord.byteOf_eq_ofNat, encodeU64, encodeFixedLE,
+    encodeFixedLENat, Nat.shiftRight_eq_div_pow, Nat.div_div_eq_div_mul]
 
-theorem tapeNodesToBytes_append (xs ys : List TapeNode) :
+private theorem tapeNodesToBytes_append (xs ys : List TapeNode) :
     tapeNodesToBytes (xs ++ ys) = tapeNodesToBytes xs ++ tapeNodesToBytes ys := by
   induction xs with
   | nil => simp [tapeNodesToBytes]
   | cons x rest ih =>
     simp only [List.cons_append, tapeNodesToBytes, ih, ByteArray.append_assoc]
 
-theorem bytesOf64_tapeNodes_append {ws : List (BitVec 64)} {emitted : List TapeNode}
+private theorem bytesOf64_tapeNodes_append {ws : List (BitVec 64)} {emitted : List TapeNode}
     {tn : TapeNode}
     (hbd : 3 * emitted.length + 3 ≤ ws.length)
     (hpre : bytesOf (t := i64) (ws.take (3 * emitted.length)) =
@@ -580,7 +563,7 @@ theorem bytesOf64_tapeNodes_append {ws : List (BitVec 64)} {emitted : List TapeN
 
 /-! ## 4. Abstract VM Step Advancement & Completeness Lemmas (`<= std3`) -/
 
-theorem vmRunFuel_step_some {r : BareRom} {wire : ByteArray} {fuel pos pos' : Nat}
+private theorem vmRunFuel_step_some {r : BareRom} {wire : ByteArray} {fuel pos pos' : Nat}
     {ks ks' : List (Nat × Nat)} {fs fs' : List VmFrame} {tn? : Option TapeNode}
     (hfuel : 0 < fuel) (hne : fs ≠ [])
     (hstep : vmStep r wire pos ks fs = some (pos', ks', fs', tn?)) :
@@ -656,7 +639,7 @@ theorem vm_step_none_decodeExact_none {r : BareRom} {wbs : List UInt8}
   exact (vmRunExact_refines_decodeExact hwf hroot hty (toBA wbs) (by rw [toBA_size]; omega)).2.mp
     hnone
 
-theorem vm_emit_overflow_decodeExact_none {r : BareRom} {wbs : List UInt8}
+private theorem vm_emit_overflow_decodeExact_none {r : BareRom} {wbs : List UInt8}
     {rootTid fuel pos workWords tapeWlim : Nat} {ks : List (Nat × Nat)} {fs : List VmFrame}
     {emitted : List TapeNode} {tn : TapeNode} {ty : ResolvedTy}
     (hwf : r.Wf) (hroot : rootTid < r.nodes.size) (hty : romToResolvedTy? r rootTid = some ty)
@@ -844,7 +827,7 @@ theorem vm_emit_tape_step {Γ : Env} {Q : Post [i64]} {X : XPost}
         (by framecalc using hm1) ?_
       simp only [eq_true hne, ↓reduceIte]
       have htn1 : (tnodes + 1).toNat = (emitted ++ [tn]).length := by
-        simp only [List.length_append, List.length_singleton]; bv_omega
+        simp only [List.length_append, List.length_singleton]; wnf_omega
       have htw1 : (BitVec.ofNat 64 (twpos.toNat + 3)).toNat = 3 * (emitted ++ [tn]).length := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), htwEq]
         simp only [List.length_append, List.length_singleton]; omega

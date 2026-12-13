@@ -127,10 +127,10 @@ public theorem str_payload_lt_max (o : LcnfObj) (hc : StrCanon o) :
   rcases hc with ⟨_, _, _, _, _, _, _, _, hcap, _, _, _⟩
   unfold strMaxCap at *; omega
 
-public theorem str_sz_sub1_eq (o : LcnfObj) (hc : StrCanon o) :
+public theorem str_sz_sub1_eq (o : LcnfObj) (_hc : StrCanon o) :
     BitVec.ofNat 64 ((strPayload o).length + 1) - (1 : BitVec 64) =
       BitVec.ofNat 64 (strPayload o).length := by
-  have := str_payload_lt_max o hc; unfold strMaxCap at this; bv_omega
+  rw [BitVec.ofNat_add]; exact BitVec.add_sub_cancel _ _
 
 @[expose] public def strRest (o : LcnfObj) : Mem 64 → Prop :=
   cell64 o.addr o.header ⋆

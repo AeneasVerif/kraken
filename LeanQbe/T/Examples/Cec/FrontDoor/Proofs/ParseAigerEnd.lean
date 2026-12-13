@@ -24,6 +24,7 @@ Proves `fd_parse_outs_wp` and `fd_emit_ands_wp` (`set_option framecalc.check tru
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.compactSteps true
 set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
@@ -40,24 +41,6 @@ open LeanQbe.T.Examples.Cec.FrontDoor.Src
 open LeanQbe.T.Examples.Cec.FrontDoor.Src.ParseAiger
 open LeanQbe.T.Examples.Cec.FrontDoor.Spec
 
-private theorem bv32_add1_toNat {x : BitVec 32} (h : x.toNat + 1 < 2 ^ 32) :
-    (x + 1).toNat = x.toNat + 1 := by
-  change (x + 1#32).toNat = x.toNat + 1
-  rw [BitVec.toNat_add, show (1#32 : BitVec 32).toNat = 1 from rfl]
-  exact Nat.mod_eq_of_lt h
-
-private theorem bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
-    (2#32 * v + 1#32).toNat = 2 * v.toNat + 1 := by
-  have hv : 2#32 * v + 1#32 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
-    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
-  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
-private theorem bv64_setWidth32_eq_ofNat (j : BitVec 32) :
-    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
-  apply BitVec.eq_of_toNat_eq
-  have := j.isLt
-  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-
 private theorem parseAigOutsAux_step {bs : List UInt8} {M rem pos pos1 pos2 : Nat}
     {acc : Array UInt32} {lit : UInt32}
     (hDec : parseDec bs pos = some (lit, pos1)) (hMax : lit.toNat ≤ 2 * M + 1)
@@ -68,15 +51,10 @@ private theorem parseAigOutsAux_step {bs : List UInt8} {M rem pos pos1 pos2 : Na
   have hN : ¬ 2 * M + 1 < lit.toNat := by omega
   simp only [hDec, hN, ↓reduceIte, hCh]
 
-private theorem nat_sub_add1_lt {a b : Nat} (h : a < b) : b - (a + 1) < b - a := by omega
-
 private theorem nat_sub_eq_succ {a b : Nat} (h : a < b) : b - a = (b - (a + 1)) + 1 := by omega
 
 private theorem fd_ands_j_le {m i l a j : Nat} (hSum : m = i + l + a) (hj : j < a) :
     i + l + 1 + j ≤ m := by omega
-
-private theorem fd_pair_end_le {b j n len : Nat} (hj : j < n) (h : b + 8 * n ≤ len) :
-    b + 8 * j + 8 ≤ len := by omega
 
 private theorem fd_parse_outs_core (Γ : Env)
     (hPch : Γ.Has "fd_pch" fdPchSpec) (hPnum : Γ.Has "fd_pnum" fdPnumSpec)
@@ -115,7 +93,7 @@ private theorem fd_parse_outs_core (Γ : Env)
   have hMaxM : hdr.M ≤ aigerMaxM := hHdrProps.1
   unfold aigerMaxM at hMaxM
   have hMaxLit : (2#32 * vM + 1#32).toNat = 2 * hdr.M + 1 := by
-    rw [← hVM]; exact bv32_two_mul_plus1_toNat (by omega)
+    rw [← hVM]; exact cec_bv32_two_mul_plus1_toNat (by omega)
   unfold Func.wp fd_parse_outs_body
   refine wp_join_group (ts := [i64])
     (fun (b, ()) m' => b = bufPtr ∧
@@ -245,7 +223,7 @@ private theorem fd_parse_outs_core (Γ : Env)
                                               k hk,
                                           by rw [hJAdd]; exact hPNext,
                                           by framecalc⟩,
-                                        by rw [hJAdd]; exact nat_sub_add1_lt hJLt⟩
+                                        by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
                                   · ftactic => apply hRetFalse curOut _ hLen; framecalc
                                 · ftactic => apply hRetFalse curOut _ hLen; framecalc
                               · ftactic =>
@@ -289,9 +267,6 @@ private theorem fd_parse_outs_core (Γ : Env)
                                             simp [beq_false_of_ne ‹isImpl ≠ 0#32›]
                                           rw [hEq]; framecalc
 
-private theorem sep_pull (Q P R : Mem 64 → Prop) : P ⋆ (Q ⋆ R) = Q ⋆ (P ⋆ R) := by
-  rw [← Std.ExtHashMap.sep_assoc, Std.ExtHashMap.sep_comm P Q, Std.ExtHashMap.sep_assoc]
-
 private theorem fdArenaMem_frame_out0 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs cec2Bs : List UInt8)
     (piVal r1Latch lnxt0 _out0 lnxt1 out1 : List (BitVec 32)) (R : Mem 64 → Prop) :
@@ -330,10 +305,7 @@ private theorem fdArenaMem_frame_out0 (s : FdCtxState) (cx : BitVec 64)
   intro s' out0' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, fdCtxMem_eq_At]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.out0 out0')]
-  simp only [sep_pull (bytesMem s.aig0_ptr aig0Bs)]
-  simp only [sep_pull (Eq ((toFdCtx s').At cx))]
+  sep_perm
 
 private theorem fdArenaMem_frame_out1 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs cec2Bs : List UInt8)
@@ -373,10 +345,7 @@ private theorem fdArenaMem_frame_out1 (s : FdCtxState) (cx : BitVec 64)
   intro s' out1' h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14, fdCtxMem_eq_At]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.out1 out1')]
-  simp only [sep_pull (bytesMem s.aig1_ptr aig1Bs)]
-  simp only [sep_pull (Eq ((toFdCtx s').At cx))]
+  sep_perm
 
 /-- Base WP soundness proof for `fd_parse_outs` over `FdInitBase`. -/
 private theorem fd_parse_outs_base_wp (Γ : Env)
@@ -582,7 +551,7 @@ private theorem ands_dst_eq {workPtr relOff : BitVec 64} {j : BitVec 32}
     (_hj : j.toNat < total) :
     workPtr + 20#64 + relOff + 8#64 * BitVec.setWidth 64 j =
       workPtr + BitVec.ofNat 64 (baseOff + 8 * j.toNat) := by
-  rw [hRel, bv64_setWidth32_eq_ofNat j]
+  rw [hRel, cec_bv64_setWidth32_eq_ofNat j]
   simp only [BitVec.add_assoc, ← BitVec.ofNat_mul, ← BitVec.ofNat_add]
   congr 2; omega
 
@@ -889,7 +858,7 @@ private theorem fd_emit_ands_gold (Γ : Env)
                                                  by rw [hJAdd]; exact hEmitNext,
                                                  by rw [hJAdd]; exact hPNext,
                                                  ?_⟩,
-                                                by rw [hJAdd]; exact nat_sub_add1_lt hJLt⟩
+                                                by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
                                               framecalc using hmBack
                                       · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
                                     · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
@@ -1046,7 +1015,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
         fsteps_nogrp
         ftactic =>
           refine ⟨?_, hm6⟩
-          rw [hRelDef, bv64_setWidth32_eq_ofNat s.A0]
+          rw [hRelDef, cec_bv64_setWidth32_eq_ofNat s.A0]
           simp [BitVec.ofNat_mul])
   rintro _ ⟨relInit, ⟨⟩⟩ m7 ⟨hdbI, hm7⟩; subst relInit
   rw [← fdCtxMem_eq_At, hRinit] at hm7
@@ -1225,7 +1194,7 @@ private theorem fd_emit_ands_impl (Γ : Env)
                                                  by rw [hJAdd]; exact hEmitNext,
                                                  by rw [hJAdd]; exact hPNext,
                                                  ?_⟩,
-                                                by rw [hJAdd]; exact nat_sub_add1_lt hJLt⟩
+                                                by rw [hJAdd]; exact cec_sub_succ_lt hJLt⟩
                                               framecalc using hmBack
                                       · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
                                     · ftactic => exact hRetFalse curCec2 _ hCecLen' (by framecalc)
@@ -1304,12 +1273,7 @@ private theorem fdArenaMem_frame_ands0 (s : FdCtxState) (cx : BitVec 64)
   intro s' cec2' hCL h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [hCL, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.remap1_latch r1Latch)]
-  simp only [sep_pull (array (t := i32) s.pi_val piVal)]
-  simp only [sep_pull (bytesMem s.work_ptr cec2')]
-  simp only [sep_pull (bytesMem s.aig0_ptr aig0Bs)]
-  simp only [sep_pull (fdCtxMem cx s')]
+  sep_perm
 
 private theorem fdArenaMem_frame_ands1 (s : FdCtxState) (cx : BitVec 64)
     (aig0Bs aig1Bs : List UInt8)
@@ -1349,12 +1313,7 @@ private theorem fdArenaMem_frame_ands1 (s : FdCtxState) (cx : BitVec 64)
   intro s' cec2' hCL h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14
   unfold fdArenaMem; dsimp only [off, szPi, szR1, szL0, szO0, scrEnd]
   rw [hCL, h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14]
-  simp only [Std.ExtHashMap.sep_assoc]
-  simp only [sep_pull (array (t := i32) s.remap1_latch r1Latch)]
-  simp only [sep_pull (array (t := i32) s.pi_val piVal)]
-  simp only [sep_pull (bytesMem s.work_ptr cec2')]
-  simp only [sep_pull (bytesMem s.aig1_ptr aig1Bs)]
-  simp only [sep_pull (fdCtxMem cx s')]
+  sep_perm
 
 /-- Base WP soundness proof for `fd_emit_ands` over `FdInitBase`. -/
 private theorem fd_emit_ands_base_wp (Γ : Env)

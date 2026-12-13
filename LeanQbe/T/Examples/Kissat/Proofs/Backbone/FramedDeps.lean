@@ -167,8 +167,8 @@ public theorem bbUnwindRoundSpecWith_le (F : BackboneExtraFrame)
   have hm_sub : (Eq (h'.At hp) ⋆ ArrSet h' bbUnwindArrs vs' ⋆
       (ArrSet h tail vs ⋆ (F hp h ⋆ R))) m' := by
     rw [arrSet_bbUnwind]
-    exact sep_cast hm'
-      (by dsimp only [h', vs', FullHdr.set_trail_end, FullHdr.set_cur_level]; ac_rfl)
+    dsimp only [h', vs', FullHdr.set_trail_end, FullHdr.set_cur_level] at hm' ⊢
+    fperm hm'
   have hm_out := ArrSet.merge_eq_mem hsub bbRoundArrs_nodup bbUnwindArrs_nodup hp (rfl : h.CfgEq h')
     (fun _ hn => ArrVals.get_set_of_not_mem (a := .values) (by decide) hn) hm_sub
   rw [hF (⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ : BbHdrFrame h h')] at hm_out
@@ -688,10 +688,10 @@ public theorem bbTopRoundSpecWith_le_emp :
   have hm1 := ArrSet.carve_mem hsub bbTopArrs_nodup bbRoundArrs_nodup hp h vs
     (by
       dsimp only [backboneEmpFrame] at hm
-      exact sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl) :
+      fperm hm :
       (Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m)
   refine ⟨F_cur, h, ext, vs, ArrSet h tail vs ⋆ R, hm6, hpre,
-    sep_cast hm1 (by dsimp only [tail]; ac_rfl),
+    sep_cast hm1 (by dsimp only [tail]; fperm),
     fun kp' h' ext' vs_r' m' hm6' hextr hpost hm' => ?_⟩
   rcases hpost.hdr_rel with ⟨asz', c0', c1', rsz', st', rfl⟩
   let h_n :=
@@ -700,7 +700,7 @@ public theorem bbTopRoundSpecWith_le_emp :
   have hfr_n : BbHdrFrame h h_n := ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
   let vs' : ArrVals := ArrVals.patch bbRoundArrs vs vs_r'
   have hm_out := ArrSet.merge_patch_mem hsub bbTopArrs_nodup bbRoundArrs_nodup hp hfr_n.cfg
-    (sep_cast hm' (by dsimp only [tail]; ac_rfl) :
+    (sep_cast hm' (by dsimp only [tail]; fperm) :
       (Eq (h_n.At hp) ⋆ ArrSet h_n bbRoundArrs vs_r' ⋆
         (ArrSet h (bbTopArrs.filter (· ∉ bbRoundArrs)) vs ⋆
           (array64 (hp - 2304#64) ext' ⋆ R))) m')
@@ -757,34 +757,34 @@ public theorem bbTopRoundSpecWith_le_emp :
       ucnt_ok := by rw [e_w2]; exact hpost.ucnt_ok }
   refine hQ kp' h_n ext' vs' m' hm6' hextr hpr_n ?_
   dsimp only [backboneEmpFrame]
-  exact sep_cast hm_out (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  fperm hm_out
 
 public theorem bbTopWm4GetSpecWith_le_emp :
     (bbTopWm4GetSpecWith backboneEmpFrame).Le getWatermark4Spec := by
   rintro ⟨hp, ⟨⟩⟩ m Q _ ⟨h, ext, vs, R, hmg, _, _, hm, hQ⟩
-  simp only [backboneEmpFrame] at hm
+  dsimp only [backboneEmpFrame] at hm
   refine ⟨ext, Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs ⋆ R, hmg,
-    sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl), fun wm4 _ hm' => ?_⟩
+    by fperm hm, fun wm4 _ hm' => ?_⟩
   refine hQ wm4 m ?_
-  simp only [backboneEmpFrame]
-  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  dsimp only [backboneEmpFrame]
+  fperm hm'
 
 public theorem bbTopWm4SetSpecWith_le_emp :
     (bbTopWm4SetSpecWith backboneEmpFrame).Le setWatermark4Spec := by
   rintro ⟨hp, val, ⟨⟩⟩ m Q _ ⟨h, ext, vs, R, hmg, hb, hl, hm, hQ⟩
-  simp only [backboneEmpFrame] at hm
+  dsimp only [backboneEmpFrame] at hm
   refine ⟨ext, Eq (h.At hp) ⋆ ArrSet h bbTopArrs vs ⋆ R, hmg,
-    sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl),
+    by fperm hm,
     fun ext' m' hex hm' => ?_⟩
   have hvs : ({ vs with
       phases := vs.phases, phases_target := vs.phases_target, phases_best := vs.phases_best,
       heap := vs.heap, pos := vs.pos, q_stamp := vs.q_stamp, score := vs.score,
-      wsort := vs.wsort } : ArrVals) = vs := by cases vs; rfl
+      wsort := vs.wsort } : ArrVals) = vs := rfl
   refine hQ h ext' vs m' (hex ▸ m6Geom_wm4Write hmg val) (hex ▸ m6ExtW2aRel_wm4Write ext val)
     (bbHdrFrame_refl h) hb (by simpa only [hvs] using hl) rfl rfl rfl rfl rfl rfl rfl rfl rfl
     rfl ?_
-  simp only [backboneEmpFrame]
+  dsimp only [backboneEmpFrame]
   rw [hvs]
-  exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  fperm hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Backbone

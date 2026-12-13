@@ -15,8 +15,10 @@ Composes:
    `GuardInv`, zero `sfiWrap`).
 2. `sim_wp_epilogue` (`33..36`): 4-instruction restore (`LDP X19, X22`, `LDP X29, X30`,
    `ADD SP, 32`, `RET`) assembling `ReturnPost` + `JitWpPost`.
-3. `sim_wp_entry` (`0..32` + `sim_wpFnPrologue`): 32-byte stack prologue, input copy, dirty-arena
-   tail zeroing, 6-register ABI init, and `BL fn0`.
+3. Entry stub simulation (`0..32`, composed inside `jitWpCompileMod_spec_wp` via
+   `sim_wp_copy_input`, `sim_wp_zero_tail`, and `sim_wp_init_abi_and_call`): 32-byte stack
+   prologue, input copy, dirty-arena tail zeroing, 6-register ABI init, `BL fn0`, and
+   `sim_wpFnPrologue`.
 4. Top-level Mode-V `Arm64.Native.byteSem` theorem `jitWpCompileMod_spec_wp`.
 -/
 
@@ -59,7 +61,8 @@ theorem sim_wp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {Q : Nat × L
 /-! ## 2. 4-Instruction Mode-V Epilogue (`33..36`) -/
 
 private theorem wp_sp_sub32_align {ctx : WpCtx} (hctx : WpCtxOk ctx) :
-    (UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)).toNat % 16 = 0 := by
+    (UInt64.ofBitVec (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)).toNat % 16 =
+      0 := by
   have hsp := hctx.sp_align
   rw [UInt64.toNat_ofBitVec, BitVec.toNat_sub, BitVec.toNat_ofNat]
   change (2 ^ 64 - 32 % 2 ^ 64 + ctx.sEntry.regs.SP.toNat) % 2 ^ 64 % 16 = 0
@@ -77,7 +80,8 @@ private theorem wpMemInv_load_saved {ctx : WpCtx} {mem : List Nat} {fw : List (B
     ∃ z, Mem.loadInt dmem
         ((ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound) + BitVec.ofNat 64 (8 * idx))
         8 = some z ∧
-      BitVec.ofInt 64 z = (wpSavedStackWords ctx.sEntry)[idx]'(by simp [wpSavedStackWords]; exact hi) := by
+      BitVec.ofInt 64 z =
+        (wpSavedStackWords ctx.sEntry)[idx]'(by simp [wpSavedStackWords]; exact hi) := by
   have h1 : (array64 (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)
       (wpSavedStackWords ctx.sEntry) ⋆
       (Eq (ctx.inBs.At ctx.inPtr) ⋆ Eq ((memToBytes mem).At ctx.arenaBase) ⋆
@@ -316,7 +320,8 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
     have hz : ((ms.data.regs.getXReg .X11).toBitVec == 0#64) = true := by
       change (ms.data.regs.X11.toBitVec == 0#64) = true; rw [hx11]; rfl
     rw [hz] at hstep; simp only [↓reduceIte] at hstep
-    exact wp_ev_step1 hstep (.done _ ⟨buf, hbufLen, hpre, rfl, hx1, hx3, hx10, hx19, hx22, hsp, hu, hmem⟩)
+    exact wp_ev_step1 hstep
+      (.done _ ⟨buf, hbufLen, hpre, rfl, hx1, hx3, hx10, hx19, hx22, hsp, hu, hmem⟩)
   | succ rem' ih =>
     intro idx buf ms hsum hbufLen hpre hpc hx1 hx3 hx9 hx10 hx11 hx19 hx22 hsp hu hmem
     have hinLt : idx < ctx.inBs.length := by omega
@@ -347,8 +352,10 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
     let b := ctx.inBs[idx]'hinLt
     have hsliceIn : (ctx.inBs.drop idx).take 1 = [b] := by
       rw [List.drop_eq_getElem_cons hinLt]; rfl
-    have hinSz : ctx.inBs.length ≤ 2 ^ 64 := by have hi := hctx.in_le; dsimp only [maxBufLen] at hi; omega
-    have hldIn : Mem.loadInt ms.data.dmem (ctx.inPtr + BitVec.ofNat 64 idx) 1 = some (Int.ofBytes [b]) := by
+    have hinSz : ctx.inBs.length ≤ 2 ^ 64 := by
+      have hi := hctx.in_le; dsimp only [maxBufLen] at hi; omega
+    have hldIn : Mem.loadInt ms.data.dmem (ctx.inPtr + BitVec.ofNat 64 idx) 1 =
+        some (Int.ofBytes [b]) := by
       have h1 : (Eq (ctx.inBs.At ctx.inPtr) ⋆
           (Eq (buf.At ctx.arenaBase) ⋆ array64 ctx.frameBase fw ⋆
             array64 (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)
@@ -358,9 +365,11 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
       rwa [hsliceIn] at hl
     have hx9Addr : (ms.data.regs.getXReg .X9).toBitVec + BitVec.ofNat 64 0 =
         ctx.inPtr + BitVec.ofNat 64 idx := by
-      change ms.data.regs.X9.toBitVec + 0#64 = _; rw [hx9, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
+      change ms.data.regs.X9.toBitVec + 0#64 = _
+      rw [hx9, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
     refine wp_ev_step1_bind
-      (wp_step_ldrb_reg hctx hg9 (ms := { data := ms.data, pc := _ }) rfl (by rw [hx9Addr]; exact hldIn))
+      (wp_step_ldrb_reg hctx hg9 (ms := { data := ms.data, pc := _ }) rfl
+        (by rw [hx9Addr]; exact hldIn))
       fun ms1 hms1 => ?_
     have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (4 * 10) := by rw [hms1]
     have hx12_1 : ms1.data.regs.X12 = UInt64.ofBitVec (b.toBitVec.zeroExtend 64) := by
@@ -369,7 +378,8 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
       simp only [Int.ofBytes_cons, BitVec.toNat_ofInt, BitVec.toNat_setWidth]
       have hlt : b.toNat < 256 := b.toFin.isLt
       change ((0 * 256 + (b.toNat : Int)) % 256).toNat % 2 ^ 64 = b.toNat % 2 ^ 64; omega
-    have hbufSz : buf.length ≤ 2 ^ 64 := by have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
+    have hbufSz : buf.length ≤ 2 ^ 64 := by
+      have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
     have hbufSep : (Eq (buf.At ctx.arenaBase) ⋆
         (Eq (ctx.inBs.At ctx.inPtr) ⋆ array64 ctx.frameBase fw ⋆
           array64 (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)
@@ -400,10 +410,13 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
     have hx10_2 : ms2.data.regs.X10 = UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 idx) := by
       rw [hms2, hms1]; exact hx10
     have hx11_2 : ms2.data.regs.X11 = UInt64.ofNat (rem' + 1) := by rw [hms2, hms1]; exact hx11
-    have hx19_2 : ms2.data.regs.X19 = UInt64.ofBitVec ctx.arenaBase := by rw [hms2, hms1]; exact hx19
-    have hx22_2 : ms2.data.regs.X22 = UInt64.ofBitVec ctx.frameBase := by rw [hms2, hms1]; exact hx22
+    have hx19_2 : ms2.data.regs.X19 = UInt64.ofBitVec ctx.arenaBase := by
+      rw [hms2, hms1]; exact hx19
+    have hx22_2 : ms2.data.regs.X22 = UInt64.ofBitVec ctx.frameBase := by
+      rw [hms2, hms1]; exact hx22
     have hsp2 : ms2.data.regs.SP = UInt64.ofBitVec
-        (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound) := by rw [hms2, hms1]; exact hsp
+        (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound) := by
+      rw [hms2, hms1]; exact hsp
     have hu2 : ∀ r ∈ wpUntouchedRegs, ms2.data.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
       rw [hms2, hms1]; exact untouched_setXReg (r := .X12) hu (by simp)
     have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat (4 * 11) := by rw [hms2]
@@ -439,7 +452,8 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
       rw [hms4]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx3_3
     have hx9_4 : ms4.data.regs.X9 = UInt64.ofBitVec (ctx.inPtr + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms4]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx9_3
-    have hx10_4 : ms4.data.regs.X10 = UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
+    have hx10_4 : ms4.data.regs.X10 =
+        UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms4]; change UInt64.ofBitVec (ms3.data.regs.X10.toBitVec + 1#64) = _
       rw [hx10_3, UInt64.toBitVec_ofBitVec, BitVec.add_assoc, ← BitVec.ofNat_add]
     have hx11_4 : ms4.data.regs.X11 = UInt64.ofNat (rem' + 1) := by
@@ -463,7 +477,8 @@ private theorem sim_wp_copy_input {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List 
       rw [hms5]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx3_4
     have hx9_5 : ms5.data.regs.X9 = UInt64.ofBitVec (ctx.inPtr + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms5]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx9_4
-    have hx10_5 : ms5.data.regs.X10 = UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
+    have hx10_5 : ms5.data.regs.X10 =
+        UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms5]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx10_4
     have hx11_5 : ms5.data.regs.X11 = UInt64.ofNat rem' := by
       rw [hms5]; change UInt64.ofBitVec (ms4.data.regs.X11.toBitVec - 1#64) = _
@@ -550,7 +565,8 @@ private theorem sim_wp_zero_tail {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List (
   | succ rem' ih =>
     intro idx buf ms hsum hge hbufLen hpre hzero hpc hx1 hx3 hx10 hx11 hx12 hx19 hx22 hsp hu hmem
     have hbufIdxLt : idx < buf.length := by omega
-    have hremLt : rem' + 1 < 2 ^ 64 := by have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
+    have hremLt : rem' + 1 < 2 ^ 64 := by
+      have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
     have hg17 : (lowerWpMod ctx.m)[17]? = some (iCbz .X11 (relBytes 20)) := by
       rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
     have hg18 : (lowerWpMod ctx.m)[18]? = some (iStrb .X12 (.reg .X10) 0) := by
@@ -569,23 +585,27 @@ private theorem sim_wp_zero_tail {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List (
       change rem' + 1 = 0 at this; omega
     rw [hnz] at hstep17; simp only [Bool.false_eq_true, ↓reduceIte] at hstep17
     refine wp_ev_step1 hstep17 ?_
-    have hbufSz : buf.length ≤ 2 ^ 64 := by have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
+    have hbufSz : buf.length ≤ 2 ^ 64 := by
+      have ha := hctx.arena_le; dsimp only [maxArenaLen] at ha; omega
     have hbufSep : (Eq (buf.At ctx.arenaBase) ⋆
         (Eq (ctx.inBs.At ctx.inPtr) ⋆ array64 ctx.frameBase fw ⋆
           array64 (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound)
             (wpSavedStackWords ctx.sEntry) ⋆ ctx.frameR)) ms.data.dmem := by
       unfold WpCopyMemInv at hmem; sep_ac hmem
     obtain ⟨hldBuf, hstBuf⟩ :=
-      mem_storeInt_bytes_slice (addr := idx) (w := 1) (0 : UInt8).toBitVec.toInt hbufSz (by omega) hbufSep
+      mem_storeInt_bytes_slice (addr := idx) (w := 1) (0 : UInt8).toBitVec.toInt
+        hbufSz (by omega) hbufSep
     rw [memToBytes_set_u8 buf idx (0 : UInt8) hbufIdxLt] at hstBuf
     have hx10Addr : (ms.data.regs.getXReg .X10).toBitVec + BitVec.ofNat 64 0 =
         ctx.arenaBase + BitVec.ofNat 64 idx := by
-      change ms.data.regs.X10.toBitVec + 0#64 = _; rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
+      change ms.data.regs.X10.toBitVec + 0#64 = _
+      rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
     refine wp_ev_step1_bind
       (wp_step_strb_reg hctx hg18 (ms := { data := ms.data, pc := _ }) rfl
         (by rw [hx10Addr]; exact hldBuf)) fun ms1 hms1 => ?_
     have hv12 : (((ms.data.regs.getXReg .X12).toBitVec.take 32).take 8) = (0 : UInt8).toBitVec := by
-      change ((ms.data.regs.X12.toBitVec.take 32).take 8) = _; rw [hx12, UInt64.toBitVec_ofBitVec]; rfl
+      change ((ms.data.regs.X12.toBitVec.take 32).take 8) = _
+      rw [hx12, UInt64.toBitVec_ofBitVec]; rfl
     have hmem1 : WpCopyMemInv ctx (buf.set idx 0) fw ms1.data.dmem := by
       rw [hms1]; dsimp only; rw [hx10Addr, hv12]; unfold WpCopyMemInv; sep_ac hstBuf
     have hregs1 : ms1.data.regs = ms.data.regs := by rw [hms1]
@@ -596,7 +616,8 @@ private theorem sim_wp_zero_tail {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List (
       rw [hms2]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; rw [hregs1]; exact hx1
     have hx3_2 : ms2.data.regs.X3 = UInt64.ofNat ctx.arenaLen := by
       rw [hms2]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; rw [hregs1]; exact hx3
-    have hx10_2 : ms2.data.regs.X10 = UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
+    have hx10_2 : ms2.data.regs.X10 =
+        UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms2]; change UInt64.ofBitVec (ms1.data.regs.X10.toBitVec + 1#64) = _
       rw [hregs1, hx10, UInt64.toBitVec_ofBitVec, BitVec.add_assoc, ← BitVec.ofNat_add]
     have hx11_2 : ms2.data.regs.X11 = UInt64.ofNat (rem' + 1) := by
@@ -620,7 +641,8 @@ private theorem sim_wp_zero_tail {ctx : WpCtx} (hctx : WpCtxOk ctx) {fw : List (
       rw [hms3]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx1_2
     have hx3_3 : ms3.data.regs.X3 = UInt64.ofNat ctx.arenaLen := by
       rw [hms3]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx3_2
-    have hx10_3 : ms3.data.regs.X10 = UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
+    have hx10_3 : ms3.data.regs.X10 =
+        UInt64.ofBitVec (ctx.arenaBase + BitVec.ofNat 64 (idx + 1)) := by
       rw [hms3]; dsimp only [Reg64s.setRegOrSp64, Reg64s.setXReg]; exact hx10_2
     have hx11_3 : ms3.data.regs.X11 = UInt64.ofNat rem' := by
       rw [hms3]; change UInt64.ofBitVec (ms2.data.regs.X11.toBitVec - 1#64) = _
@@ -691,7 +713,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
     rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
   have hg25 : (lowerWpMod ctx.m)[25]? = some (iMovz .X9 (ctx.m.outLen % 65536) .LSL0) := by
     rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
-  have hg26 : (lowerWpMod ctx.m)[26]? = some (iMovk .X9 ((ctx.m.outLen / 65536) % 65536) .LSL16) := by
+  have hg26 : (lowerWpMod ctx.m)[26]? =
+      some (iMovk .X9 ((ctx.m.outLen / 65536) % 65536) .LSL16) := by
     rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
   have hg27 : (lowerWpMod ctx.m)[27]? = some (iStr64 (.reg .X9) (.reg .X22) 24) := by
     rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
@@ -727,7 +750,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
   let fw2 := fw1.set 1 (BitVec.ofNat 64 ctx.inBs.length)
   have hmem2 : WpMemInv ctx st0.mem fw2 ms2.data.dmem := by
     rw [hms2]; dsimp only [fw2, Reg64s.getRegOrZr64, Reg64s.getXReg]
-    change WpMemInv _ _ _ (Mem.storeInt _ (ms1.data.regs.X22.toBitVec + 8#64) 8 ms1.data.regs.X1.toBitVec.toInt)
+    change WpMemInv _ _ _
+      (Mem.storeInt _ (ms1.data.regs.X22.toBitVec + 8#64) 8 ms1.data.regs.X1.toBitVec.toInt)
     rw [hregs1, hx22, hx1, UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofNat']; exact hst1
   have hregs2 : ms2.data.regs = ms.data.regs := by rw [hms2]; exact hregs1
   have hpc2 : ms2.pc = ctx.baseAddr + Int64.ofNat (4 * 24) := by rw [hms2]
@@ -741,7 +765,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
   let fw3 := fw2.set 2 (BitVec.ofNat 64 ctx.inBs.length)
   have hmem3 : WpMemInv ctx st0.mem fw3 ms3.data.dmem := by
     rw [hms3]; dsimp only [fw3, Reg64s.getRegOrZr64, Reg64s.getXReg]
-    change WpMemInv _ _ _ (Mem.storeInt _ (ms2.data.regs.X22.toBitVec + 16#64) 8 ms2.data.regs.X1.toBitVec.toInt)
+    change WpMemInv _ _ _
+      (Mem.storeInt _ (ms2.data.regs.X22.toBitVec + 16#64) 8 ms2.data.regs.X1.toBitVec.toInt)
     rw [hregs2, hx22, hx1, UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofNat']; exact hst2
   have hregs3 : ms3.data.regs = ms.data.regs := by rw [hms3]; exact hregs2
   have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat (4 * 25) := by rw [hms3]
@@ -767,7 +792,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
     rw [hms5, hms4]; dsimp only [Reg64s.setXReg]; rw [hregs3]; exact hsp
   have hu5 : ∀ r ∈ wpUntouchedRegs, ms5.data.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
     rw [hms5, hms4]
-    exact untouched_setXReg (r := .X9) (untouched_setXReg (r := .X9) (by rw [hregs3]; exact hu) (by simp)) (by simp)
+    exact untouched_setXReg (r := .X9)
+      (untouched_setXReg (r := .X9) (by rw [hregs3]; exact hu) (by simp)) (by simp)
   have hmem5 : WpMemInv ctx st0.mem fw3 ms5.data.dmem := by rw [hms5, hms4]; exact hmem3
   have hpc5 : ms5.pc = ctx.baseAddr + Int64.ofNat (4 * 27) := by rw [hms5]
   clear hms5 hms4
@@ -780,14 +806,16 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
   let fw4 := fw3.set 3 (BitVec.ofNat 64 ctx.m.outLen)
   have hmem6 : WpMemInv ctx st0.mem fw4 ms6.data.dmem := by
     rw [hms6]; dsimp only [fw4, Reg64s.getRegOrZr64, Reg64s.getXReg]
-    change WpMemInv _ _ _ (Mem.storeInt _ (ms5.data.regs.X22.toBitVec + 24#64) 8 ms5.data.regs.X9.toBitVec.toInt)
+    change WpMemInv _ _ _
+      (Mem.storeInt _ (ms5.data.regs.X22.toBitVec + 24#64) 8 ms5.data.regs.X9.toBitVec.toInt)
     rw [hx9_5, hx22_5, UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofBitVec]; exact hst3
   have hregs6 : ms6.data.regs = ms5.data.regs := by rw [hms6]
   have hpc6 : ms6.pc = ctx.baseAddr + Int64.ofNat (4 * 28) := by rw [hms6]
   clear hms6
   -- 28: ADD X9, X1, X9
   refine wp_ev_step1_bind (wp_step_addReg hctx hg28 hpc6) fun ms7 hms7 => ?_
-  have hx9_7 : ms7.data.regs.X9 = UInt64.ofBitVec (BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen)) := by
+  have hx9_7 : ms7.data.regs.X9 =
+      UInt64.ofBitVec (BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen)) := by
     rw [hms7]; change UInt64.ofBitVec (ms6.data.regs.X1.toBitVec + ms6.data.regs.X9.toBitVec) = _
     rw [hregs6, hx1_5, hx9_5, UInt64.toBitVec_ofNat', UInt64.toBitVec_ofBitVec, ← BitVec.ofNat_add]
   have hx3_7 : ms7.data.regs.X3 = UInt64.ofNat ctx.arenaLen := by
@@ -814,7 +842,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
   let fw5 := fw4.set 4 (BitVec.ofNat 64 (ctx.inBs.length + ctx.m.outLen))
   have hmem8 : WpMemInv ctx st0.mem fw5 ms8.data.dmem := by
     rw [hms8]; dsimp only [fw5, Reg64s.getRegOrZr64, Reg64s.getXReg]
-    change WpMemInv _ _ _ (Mem.storeInt _ (ms7.data.regs.X22.toBitVec + 32#64) 8 ms7.data.regs.X9.toBitVec.toInt)
+    change WpMemInv _ _ _
+      (Mem.storeInt _ (ms7.data.regs.X22.toBitVec + 32#64) 8 ms7.data.regs.X9.toBitVec.toInt)
     rw [hx9_7, hx22_7, UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofBitVec]; exact hst4
   have hregs8 : ms8.data.regs = ms7.data.regs := by rw [hms8]
   have hpc8 : ms8.pc = ctx.baseAddr + Int64.ofNat (4 * 30) := by rw [hms8]
@@ -846,7 +875,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
   let fw6 := fw5.set 5 (BitVec.ofNat 64 scrLen)
   have hmem10 : WpMemInv ctx st0.mem fw6 ms10.data.dmem := by
     rw [hms10]; dsimp only [fw6, Reg64s.getRegOrZr64, Reg64s.getXReg]
-    change WpMemInv _ _ _ (Mem.storeInt _ (ms9.data.regs.X22.toBitVec + 40#64) 8 ms9.data.regs.X10.toBitVec.toInt)
+    change WpMemInv _ _ _
+      (Mem.storeInt _ (ms9.data.regs.X22.toBitVec + 40#64) 8 ms9.data.regs.X10.toBitVec.toInt)
     rw [hx10_9, hx22_9, UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofBitVec]; exact hst5
   have hregs10 : ms10.data.regs = ms9.data.regs := by rw [hms10]
   have hpc10 : ms10.pc = ctx.baseAddr + Int64.ofNat (4 * 32) := by rw [hms10]
@@ -871,7 +901,8 @@ private theorem sim_wp_init_abi_and_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {scr
     rw [List.take_append_of_le_length (by rw [h6]; exact Nat.le_refl _),
       List.take_of_length_le (by rw [h6]; exact Nat.le_refl _)]
   have hargs : ∀ r < fn0.numArgs,
-      fw6[jitWpFrameWords * st0.frames.length + r]? = some (BitVec.ofNat 64 (nthNat st0.regs r)) := by
+      fw6[jitWpFrameWords * st0.frames.length + r]? =
+        some (BitVec.ofNat 64 (nthNat st0.regs r)) := by
     intro r hr; rw [hna0] at hr; rw [hfr0, hregs0]
     dsimp only [jitWpFrameWords, jitFrameWords, abiNumArgs] at hr ⊢
     simp only [List.length_nil, Nat.mul_zero, Nat.zero_add]
@@ -977,7 +1008,8 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
           have hinLen : inBs.length = inLen := by
             have h1 : sizedBytesLen? (encodeBytesU8 inBs) = some inBs.length := by
               rw [encodeBytesU8_eq_native]
-              refine sizedBytesLen?_iff_native.mpr ⟨?_, LeanQbe.T.Native.isEncodedBytes_encodeBytes inBs, ?_⟩
+              refine sizedBytesLen?_iff_native.mpr
+                ⟨?_, LeanQbe.T.Native.isEncodedBytes_encodeBytes inBs, ?_⟩
               · have hi := (sizedBytesLen?_iff_native.mp hsz).2.2
                 have hlen := (sizedBytesLen?_iff_native.mp hsz).1
                 have h3 : (LeanQbe.T.Native.decodeBytes (encodeBytesU8 inBs)).length = inLen := by
@@ -1043,7 +1075,8 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
             sep_iff.mpr ⟨mStk, mRest, hu, hd, hswArr, hmRest⟩
           have hmd := (headerOk_bounds hh).2.1
           have hfwBytesLt : 8 * jitWpFrameBufWords m.maxDepth ≤ 2 ^ 64 := by
-            unfold jitWpFrameBufWords; dsimp only [jitWpFrameWords, jitFrameWords, maxAllowedDepth] at hmd ⊢
+            unfold jitWpFrameBufWords
+            dsimp only [jitWpFrameWords, jitFrameWords, maxAllowedDepth] at hmd ⊢
             omega
           let fw0 := List.replicate (jitWpFrameBufWords m.maxDepth) 0#64
           have hscr1Arr : Eq (scr1.At frameBase) = array64 frameBase fw0 := by
@@ -1059,7 +1092,9 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
               st0.mem.length = ctx.arenaLen := by
             unfold initState at hinit
             rw [hh, hfs, hsz] at hinit; dsimp only at hinit
-            have hc : (Nat.ble inLen maxBufLen && Nat.ble (inLen + m.outLen + scrLen) maxArenaLen) = true := by
+            have hc :
+                (Nat.ble inLen maxBufLen &&
+                  Nat.ble (inLen + m.outLen + scrLen) maxArenaLen) = true := by
               simp only [Bool.and_eq_true, Nat.ble_eq]; exact ⟨hiLe, harenaLe⟩
             rw [hc] at hinit; simp only [↓reduceIte, Option.some.injEq, Prod.mk.injEq] at hinit
             obtain ⟨hstEq, _⟩ := hinit
@@ -1068,14 +1103,18 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
               have hlen28 : inBs.length < 2 ^ 28 := by dsimp only [maxBufLen] at hiLe; omega
               have hbytes : ∀ x ∈ inBs.map UInt8.toNat, x < 256 := by
                 intro x hx; obtain ⟨b, _, rfl⟩ := List.mem_map.mp hx; exact b.toFin.isLt
-              have hdec := decodeBytesNat?_encodeBytesNat (bs := inBs.map UInt8.toNat) hbytes (by simpa using hlen28)
+              have hdec := decodeBytesNat?_encodeBytesNat (bs := inBs.map UInt8.toNat)
+                hbytes (by simpa using hlen28)
               have hsz' : sizedBytesLen? (encodeBytesU8 inBs) = some inBs.length := by
                 simpa [encodeBytesU8, bytesToNats] using sizedBytesLen?_encodeBytesNat
                   (bs := inBs.map UInt8.toNat) (by simpa using hlen28)
-              unfold decodeBytesNat? at hdec; rw [show encodeBytesNat (inBs.map UInt8.toNat) = encodeBytesU8 inBs from rfl, hsz'] at hdec
+              unfold decodeBytesNat? at hdec
+              rw [show encodeBytesNat (inBs.map UInt8.toNat) = encodeBytesU8 inBs from rfl,
+                hsz'] at hdec
               exact Option.some.inj hdec
             rw [← hstEq, ← hinLen]
-            refine ⟨rfl, rfl, rfl, rfl, rfl, ?_, by rw [hinLen, hdecEq]; simp [bytesToNats, ctx]; omega⟩
+            refine ⟨rfl, rfl, rfl, rfl, rfl, ?_,
+              by rw [hinLen, hdecEq]; simp [bytesToNats, ctx]; omega⟩
             exact memToBytes_init (by dsimp only [maxBufLen] at hiLe; omega)
           -- Step 0..7: prologue (SUB SP, #32; 2 STP; 2 MOV; 3 MOV)
           have hg0 : (lowerWpMod ctx.m)[0]? = some (iSubImm .SP .SP wpStackBound) := by
@@ -1095,17 +1134,21 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
           have hg7 : (lowerWpMod ctx.m)[7]? = some (iMovReg .X11 .X1) := by
             rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
           -- 0: SUB SP, SP, #32
-          refine wp_ev_step1_bind (wp_step_subImm hctx hg0 (ms := ⟨s, baseAddr + Int64.ofNat 0⟩) rfl)
+          refine wp_ev_step1_bind
+            (wp_step_subImm hctx hg0 (ms := ⟨s, baseAddr + Int64.ofNat 0⟩) rfl)
             fun m1 hm1 => ?_
           have hsp1 : m1.data.regs.SP = UInt64.ofBitVec spLow := by rw [hm1]; rfl
           have hspAl1 : m1.data.regs.SP.toNat % 16 = 0 := by rw [hsp1]; exact wp_sp_sub32_align hctx
           have hspBv1 : m1.data.regs.SP.toBitVec = spLow := by rw [hsp1, UInt64.toBitVec_ofBitVec]
           -- 1: STP X19, X22, [SP, #0]
-          obtain ⟨⟨z0, hz0⟩, hst0⟩ := mem_storeInt_array64 s.regs.X19.toBitVec (i := 0) (by omega) hmemArr
-          obtain ⟨⟨z1, hz1⟩, hst1⟩ := mem_storeInt_array64 s.regs.X22.toBitVec (i := 1) (by simp [hswLen]) hst0
+          obtain ⟨⟨z0, hz0⟩, hst0⟩ :=
+            mem_storeInt_array64 s.regs.X19.toBitVec (i := 0) (by omega) hmemArr
+          obtain ⟨⟨z1, hz1⟩, hst1⟩ :=
+            mem_storeInt_array64 s.regs.X22.toBitVec (i := 1) (by simp [hswLen]) hst0
           refine wp_ev_step1_bind (wp_step_stp64_sp hctx hg1 (by rw [hm1]) hspAl1
             (by rw [hspBv1, hm1]; simpa using hz0)
-            (by rw [hspBv1, hm1]; simpa [BitVec.add_zero, Reg64s.setRegOrSp64, Reg64s.getXReg] using hz1))
+            (by rw [hspBv1, hm1]
+                simpa [BitVec.add_zero, Reg64s.setRegOrSp64, Reg64s.getXReg] using hz1))
             fun m2 hm2 => ?_
           have hsp2 : m2.data.regs.SP = UInt64.ofBitVec spLow := by rw [hm2]; exact hsp1
           have hspAl2 : m2.data.regs.SP.toNat % 16 = 0 := by rw [hsp2]; exact wp_sp_sub32_align hctx
@@ -1147,36 +1190,43 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
           have hu8 : ∀ r ∈ wpUntouchedRegs, m8.data.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
             rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
             intro r hr
-            have hne11 : r ≠ .X11 := by rcases (by simpa [wpUntouchedRegs] using hr) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-            have hne10 : r ≠ .X10 := by rcases (by simpa [wpUntouchedRegs] using hr) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-            have hne9 : r ≠ .X9 := by rcases (by simpa [wpUntouchedRegs] using hr) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-            have hne22 : r ≠ .X22 := by rcases (by simpa [wpUntouchedRegs] using hr) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-            have hne19 : r ≠ .X19 := by rcases (by simpa [wpUntouchedRegs] using hr) with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
-            rw [reg_getXReg_setXReg_ne _ hne11.symm, reg_getXReg_setXReg_ne _ hne10.symm,
-              reg_getXReg_setXReg_ne _ hne9.symm, reg_getXReg_setXReg_ne _ hne22.symm,
-              reg_getXReg_setXReg_ne _ hne19.symm]
+            have hne : r ≠ .X11 ∧ r ≠ .X10 ∧ r ≠ .X9 ∧ r ≠ .X22 ∧ r ≠ .X19 := by
+              rcases (by simpa [wpUntouchedRegs] using hr) with
+                rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> decide
+            rw [reg_getXReg_setXReg_ne _ hne.1.symm, reg_getXReg_setXReg_ne _ hne.2.1.symm,
+              reg_getXReg_setXReg_ne _ hne.2.2.1.symm, reg_getXReg_setXReg_ne _ hne.2.2.2.1.symm,
+              reg_getXReg_setXReg_ne _ hne.2.2.2.2.symm]
             cases r <;> rfl
           -- 8..14: copy input bytes
           have hevCopy := sim_wp_copy_input hctx (scrLen := scrLen) rfl ctx.inBs.length 0 scr0 m8
             (by omega) (by rw [hscr0Eq, List.length_replicate]) (fun _ h => by omega)
             (by rw [hm8])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; exact ha1)
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; exact ha3)
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; exact ha1)
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; exact ha3)
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
                 rw [ha0, UInt64.toBitVec_ofBitVec, BitVec.add_zero])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
                 rw [ha2, UInt64.toBitVec_ofBitVec, BitVec.add_zero])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
                 rw [ha1, UInt64.ofBitVec_toBitVec])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
                 rw [ha2, UInt64.ofBitVec_toBitVec])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64, Reg64s.getXReg]
                 rw [ha4, UInt64.ofBitVec_toBitVec])
-            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]; dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; rfl) hu8
+            (by rw [hm8, hm7, hm6, hm5, hm4, hregs3, hm1]
+                dsimp only [Reg64s.setXReg, Reg64s.setRegOrSp64]; rfl) hu8
             (by rw [hm8, hm7, hm6, hm5, hm4]; exact hcm3)
           -- 15..21: zero dirty tail
           refine wp_ev_trans hevCopy fun m15 h15 => ?_
-          obtain ⟨buf', hbuf'Len, hpre', hpc15, hx1_15, hx3_15, hx10_15, hx19_15, hx22_15, hsp15, hu15, hcm15⟩ := h15
+          obtain ⟨buf', hbuf'Len, hpre', hpc15, hx1_15, hx3_15, hx10_15, hx19_15, hx22_15,
+            hsp15, hu15, hcm15⟩ := h15
           have hg15 : (lowerWpMod ctx.m)[15]? = some (iSubReg .X11 .X3 .X1) := by
             rw [lowerWpMod_at_entryStub ctx.m (by decide)]; rfl
           have hg16 : (lowerWpMod ctx.m)[16]? = some (iMovz .X12 0 .LSL0) := by
@@ -1184,11 +1234,13 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
           refine wp_ev_step1_bind (wp_step_subReg hctx hg15 hpc15) fun m16 hm16 => ?_
           refine wp_ev_step1_bind (wp_step_movz hctx hg16 (by rw [hm16])) fun m17 hm17 => ?_
           have hx11_17 : m17.data.regs.X11 = UInt64.ofNat (ctx.m.outLen + scrLen) := by
-            rw [hm17, hm16]; change UInt64.ofBitVec (m15.data.regs.X3.toBitVec - m15.data.regs.X1.toBitVec) = _
+            rw [hm17, hm16]
+            change UInt64.ofBitVec (m15.data.regs.X3.toBitVec - m15.data.regs.X1.toBitVec) = _
             rw [hx3_15, hx1_15, UInt64.toBitVec_ofNat', UInt64.toBitVec_ofNat']
             apply UInt64.toBitVec_inj.mp
             rw [UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofNat']
-            dsimp only [ctx]; rw [Nat.add_assoc, BitVec.ofNat_add, BitVec.add_comm, BitVec.add_sub_cancel]
+            dsimp only [ctx]
+            rw [Nat.add_assoc, BitVec.ofNat_add, BitVec.add_comm, BitVec.add_sub_cancel]
           have hx12_17 : m17.data.regs.X12 = UInt64.ofBitVec 0#64 := by rw [hm17]; rfl
           have hevZero := sim_wp_zero_tail hctx (scrLen := scrLen) rfl (ctx.m.outLen + scrLen)
             ctx.inBs.length buf' m17 (by dsimp only [ctx]; omega) (Nat.le_refl _) hbuf'Len hpre'
@@ -1197,7 +1249,8 @@ theorem jitWpCompileMod_spec_wp {m : FlatMod0} {inBs : List UInt8} {scrLen : Nat
             (by rw [hm17, hm16]; exact hx10_15) hx11_17 hx12_17
             (by rw [hm17, hm16]; exact hx19_15) (by rw [hm17, hm16]; exact hx22_15)
             (by rw [hm17, hm16]; exact hsp15)
-            (by rw [hm17, hm16]; exact untouched_setXReg (untouched_setXReg hu15 (by simp)) (by simp))
+            (by rw [hm17, hm16]
+                exact untouched_setXReg (untouched_setXReg hu15 (by simp)) (by simp))
             (by rw [hm17, hm16]; exact hcm15)
           -- 22..32: ABI init + BL fn0 + fn0 prologue -> WpStateInv ctx st0
           refine wp_ev_trans hevZero fun m22 h22 => ?_

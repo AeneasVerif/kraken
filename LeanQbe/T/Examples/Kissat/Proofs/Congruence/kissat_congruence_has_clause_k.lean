@@ -74,7 +74,7 @@ private theorem hckMem_to_htMem {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     HckHtMem h vs (Eq (h.At hp) ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       array (t := i8) h.lit_mark vs.lit_mark ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ R) m :=
-  sep_cast hm (by dsimp only [HckMem, HckHtMem]; ac_rfl)
+  by dsimp only [HckMem, HckHtMem] at hm ⊢; fperm hm
 
 private theorem hck_cas_step {Γ : Env} {Q : Tup Val [.bool] → Mem 64 → Prop} {X : XPost}
     {sw : Arg Val i32} {x y : BitVec 32} {mj : Mem 64}

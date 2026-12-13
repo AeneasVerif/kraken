@@ -387,6 +387,149 @@ private def expandSrcAppendPrefixFromLCtx? (b xs ys : Expr) :
       return some (← mkCongrArg (mkApp (mkConst ``LeanQbe.T.bytes) b) hEq)
   return none
 
+/-- Try rewriting a `wordsToBytes{32,64}{,BE} ws` slice (`take k` or `(drop off).take k`) to
+`u{32,64}ToBytes{LE,BE} (ws.getD idx 0)`. Returns `(mid, hmid, pMod?)` where `pMod?` caches the
+discharged `off % k = 0` proof for symmetric store repacking. -/
+private def tryRewriteWordsToBytesSlice? (xs off len p1 : Expr) (isZero : Bool) :
+    FC.GrindContextM (Option (Expr × Expr × Option Expr)) := do
+  let env ← getEnv
+  unless env.contains `LeanQbe.T.BytesWord.wordsToBytes32_slice_eq do return none
+  let xs0 := xs.consumeMData
+  let info? : Option (Nat × Expr × Name × Name × Name × Expr) :=
+    if xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes32 1 && FC.natLit? len == some 4 then
+      some (4, xs0.appArg!, `LeanQbe.T.BytesWord.u32ToBytesLE,
+        `LeanQbe.T.BytesWord.wordsToBytes32_prefix_eq, `LeanQbe.T.BytesWord.wordsToBytes32_slice_eq,
+        mkNatLit 32)
+    else if xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes32BE 1 &&
+        FC.natLit? len == some 4 then
+      some (4, xs0.appArg!, `LeanQbe.T.BytesWord.u32ToBytesBE,
+        `LeanQbe.T.BytesWord.wordsToBytes32BE_prefix_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes32BE_slice_eq, mkNatLit 32)
+    else if xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes64 1 && FC.natLit? len == some 8 then
+      some (8, xs0.appArg!, `LeanQbe.T.BytesWord.u64ToBytesLE,
+        `LeanQbe.T.BytesWord.wordsToBytes64_prefix_eq, `LeanQbe.T.BytesWord.wordsToBytes64_slice_eq,
+        mkNatLit 64)
+    else if xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes64BE 1 &&
+        FC.natLit? len == some 8 then
+      some (8, xs0.appArg!, `LeanQbe.T.BytesWord.u64ToBytesBE,
+        `LeanQbe.T.BytesWord.wordsToBytes64BE_prefix_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes64BE_slice_eq, mkNatLit 64)
+    else none
+  let some (k, ws, encFn, pfxThm, sliceThm, wLit) := info? | return none
+  let zeroBv ← FC.withCtx do
+    mkAppOptM ``OfNat.ofNat #[some (mkApp (mkConst ``BitVec) wLit), some (mkNatLit 0), none]
+  if isZero then
+    let elem := mkApp4 (mkConst ``List.getD [.zero])
+      (mkApp (mkConst ``BitVec) wLit) ws (mkNatLit 0) zeroBv
+    let mid := mkApp (mkConst encFn) elem
+    let hmid := mkApp2 (mkConst pfxThm) ws p1
+    return some (mid, hmid, none)
+  let modProp ← FC.withCtx do mkEq (← mkAppM ``HMod.hMod #[off, mkNatLit k]) (mkNatLit 0)
+  let some pMod ← FC.discharge? modProp | return none
+  let idx ← FC.withCtx (mkAppM ``HDiv.hDiv #[off, mkNatLit k])
+  let elem := mkApp4 (mkConst ``List.getD [.zero]) (mkApp (mkConst ``BitVec) wLit) ws idx zeroBv
+  let mid := mkApp (mkConst encFn) elem
+  let hmid := mkApp4 (mkConst sliceThm) ws off pMod p1
+  return some (mid, hmid, some pMod)
+
+/-- Try rewriting a `wordsToBytes{32,64}{,BE}` or (when `useBytesWord`) raw `bytes` multi-byte
+store replacement (`ys' ++ xs.drop k` or `xs.take off ++ ys' ++ xs.drop (off + k)`) to
+`wordsToBytes*(ws.set idx ...)` / `xs.set off (UInt8.ofBitVec v)` / `writeU{16,32,64}{LE,BE}`. -/
+private def tryRewriteBytesWordReplace? (xs ys' off len p1 : Expr) (isZero useBytesWord : Bool)
+    (pMod? : Option Expr) : MetaM (Option (Expr × Expr)) := do
+  let env ← getEnv
+  unless env.contains `LeanQbe.T.BytesWord.replace_toBytes4_eq_writeU32LE do return none
+  let ys0 := ys'.consumeMData
+  unless ys0.isAppOfArity ``Int.toBytes 2 do return none
+  let some k := FC.natLit? (ys0.getArg! 0) | return none
+  unless FC.natLit? len == some k do return none
+  let vInt := (ys0.getArg! 1).consumeMData
+  unless vInt.isAppOfArity ``BitVec.toInt 2 do return none
+  let some w := FC.natLit? (vInt.getArg! 0) | return none
+  unless w == 8 * k do return none
+  let v := vInt.getArg! 1
+  -- 1. `wordsToBytes{32,64}{,BE} ws` update
+  let xs0 := xs.consumeMData
+  let wbInfo? : Option (Expr × Name × Name × Option Name) :=
+    if k == 4 && xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes32 1 then
+      some (xs0.appArg!, `LeanQbe.T.BytesWord.wordsToBytes32_prefix_replace_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes32_replace_eq, none)
+    else if k == 4 && xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes32BE 1 then
+      some (xs0.appArg!, `LeanQbe.T.BytesWord.wordsToBytes32BE_prefix_replace_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes32BE_replace_eq, some `LeanQbe.T.BytesWord.bswap32)
+    else if k == 8 && xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes64 1 then
+      some (xs0.appArg!, `LeanQbe.T.BytesWord.wordsToBytes64_prefix_replace_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes64_replace_eq, none)
+    else if k == 8 && xs0.isAppOfArity `LeanQbe.T.BytesWord.wordsToBytes64BE 1 then
+      some (xs0.appArg!, `LeanQbe.T.BytesWord.wordsToBytes64BE_prefix_replace_eq,
+        `LeanQbe.T.BytesWord.wordsToBytes64BE_replace_eq, some `LeanQbe.T.BytesWord.bswap64)
+    else none
+  if let some (ws, pfxThm, repThm, bswapFn?) := wbInfo? then
+    let vStored := match bswapFn? with | some fn => mkApp (mkConst fn) v | none => v
+    let bvTy := mkApp (mkConst ``BitVec) (mkNatLit w)
+    if isZero then
+      let res := mkApp xs0.appFn! (mkApp4 (mkConst ``List.set [.zero]) bvTy ws (mkNatLit 0) vStored)
+      let pf := mkApp3 (mkConst pfxThm) ws v p1
+      return some (res, pf)
+    if let some pMod := pMod? then
+      let idx ← mkAppM ``HDiv.hDiv #[off, mkNatLit k]
+      let res := mkApp xs0.appFn! (mkApp4 (mkConst ``List.set [.zero]) bvTy ws idx vStored)
+      let pf := mkApp5 (mkConst repThm) ws off v pMod p1
+      return some (res, pf)
+  -- 2. Opt-in `framecalc.bytesWord = true`: raw `bytes` 1/2/4/8-byte store collapse
+  unless useBytesWord do return none
+  let v0 := v.consumeMData
+  if k == 1 then
+    let u8Val := mkApp (mkConst ``UInt8.ofBitVec) v
+    if isZero then
+      let res := mkApp4 (mkConst ``List.set [.zero]) (mkConst ``UInt8) xs (mkNatLit 0) u8Val
+      return some (res, mkApp3 (mkConst `LeanQbe.T.BytesWord.prefix_toBytes1_eq_set) xs v p1)
+    else
+      let res := mkApp4 (mkConst ``List.set [.zero]) (mkConst ``UInt8) xs off u8Val
+      return some (res, mkApp4 (mkConst `LeanQbe.T.BytesWord.replace_toBytes1_eq_set) xs off v p1)
+  let mkWrite (fnNm pfxThm repThm : Name) (argV : Expr) : Option (Expr × Expr) :=
+    if isZero then
+      some (mkApp3 (mkConst fnNm) xs (mkNatLit 0) argV, mkApp3 (mkConst pfxThm) xs argV p1)
+    else
+      some (mkApp3 (mkConst fnNm) xs off argV, mkApp4 (mkConst repThm) xs off argV p1)
+  if k == 2 then
+    if v0.isAppOfArity `LeanQbe.T.BytesWord.bswap16 1 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU16BE
+        `LeanQbe.T.BytesWord.prefix_toBytes2_bswap16_eq_writeU16BE
+        `LeanQbe.T.BytesWord.replace_toBytes2_bswap16_eq_writeU16BE v0.appArg!
+    if v0.isAppOfArity `LeanQbe.T.bswapBits 2 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU16BE
+        `LeanQbe.T.BytesWord.prefix_toBytes2_bswapBits_eq_writeU16BE
+        `LeanQbe.T.BytesWord.replace_toBytes2_bswapBits_eq_writeU16BE v0.appArg!
+    return mkWrite `LeanQbe.T.BytesWord.writeU16LE
+      `LeanQbe.T.BytesWord.prefix_toBytes2_eq_writeU16LE
+      `LeanQbe.T.BytesWord.replace_toBytes2_eq_writeU16LE v
+  if k == 4 then
+    if v0.isAppOfArity `LeanQbe.T.BytesWord.bswap32 1 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU32BE
+        `LeanQbe.T.BytesWord.prefix_toBytes4_bswap32_eq_writeU32BE
+        `LeanQbe.T.BytesWord.replace_toBytes4_bswap32_eq_writeU32BE v0.appArg!
+    if v0.isAppOfArity `LeanQbe.T.bswapBits 2 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU32BE
+        `LeanQbe.T.BytesWord.prefix_toBytes4_bswapBits_eq_writeU32BE
+        `LeanQbe.T.BytesWord.replace_toBytes4_bswapBits_eq_writeU32BE v0.appArg!
+    return mkWrite `LeanQbe.T.BytesWord.writeU32LE
+      `LeanQbe.T.BytesWord.prefix_toBytes4_eq_writeU32LE
+      `LeanQbe.T.BytesWord.replace_toBytes4_eq_writeU32LE v
+  if k == 8 then
+    if v0.isAppOfArity `LeanQbe.T.BytesWord.bswap64 1 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU64BE
+        `LeanQbe.T.BytesWord.prefix_toBytes8_bswap64_eq_writeU64BE
+        `LeanQbe.T.BytesWord.replace_toBytes8_bswap64_eq_writeU64BE v0.appArg!
+    if v0.isAppOfArity `LeanQbe.T.bswapBits 2 then
+      return mkWrite `LeanQbe.T.BytesWord.writeU64BE
+        `LeanQbe.T.BytesWord.prefix_toBytes8_bswapBits_eq_writeU64BE
+        `LeanQbe.T.BytesWord.replace_toBytes8_bswapBits_eq_writeU64BE v0.appArg!
+    return mkWrite `LeanQbe.T.BytesWord.writeU64LE
+      `LeanQbe.T.BytesWord.prefix_toBytes8_eq_writeU64LE
+      `LeanQbe.T.BytesWord.replace_toBytes8_eq_writeU64LE v
+  return none
+
 private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.ProcResult := do
   let off ←
     if b == a then
@@ -435,6 +578,7 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
         return .blocked #[m!"{c2} (refuted)"]
       FC.newPure c2
   let sc ← FC.getSC
+  let useBytesWord := FC.framecalc.bytesWord.get (← getOptions)
   if isZero then
     if let some (sLhs, sRhs) := FC.listAppendView? xs then
       let sLhsLen ← mkAppM ``List.length #[sLhs]
@@ -456,17 +600,21 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
         return .rewrite rhs eq m!"split append {src} at length {len}" fold
     let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
     let sliceE ← mkAppM ``List.take #[len, xs]
-    let eq ← match ← FC.withCtx <|
-        Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
-      | some (mid, hmid) =>
-        let (mid, hmid) ← if isStandIn then
-          match ← FC.withCtx (reduceMidProjProof? mid) with
-          | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
-          | none => pure (mid, hmid)
-        else pure (mid, hmid)
+    let eq ← match ← tryRewriteWordsToBytesSlice? xs off len p1 true with
+      | some (mid, hmid, _) =>
         mkAppM ``LeanQbe.T.FC.bytes_prefix_rw #[b, xs, mid, len, p1, p2, hmid]
       | none =>
-        mkAppM ``LeanQbe.T.FC.bytes_prefix #[b, xs, len, p1, p2]
+        match ← FC.withCtx <|
+            Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
+        | some (mid, hmid) =>
+          let (mid, hmid) ← if isStandIn then
+            match ← FC.withCtx (reduceMidProjProof? mid) with
+            | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
+            | none => pure (mid, hmid)
+          else pure (mid, hmid)
+          mkAppM ``LeanQbe.T.FC.bytes_prefix_rw #[b, xs, mid, len, p1, p2, hmid]
+        | none =>
+          mkAppM ``LeanQbe.T.FC.bytes_prefix #[b, xs, len, p1, p2]
     let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
     let fold : FC.Fold := fun outs => do
       let #[mid, suf] := outs | return none
@@ -476,28 +624,39 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
       unless sufBs == dropE do return none
       let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
       let repE ← mkAppM ``HAppend.hAppend #[ys', dropE]
-      let eq ← match ← rewriteFcBytesSym? xs repE with
+      let eq ← match ← tryRewriteBytesWordReplace? xs ys' off len p1 true useBytesWord none with
         | some (res, hres) =>
           mkAppM ``LeanQbe.T.FC.bytes_prefix_replace_rw #[b, xs, ys', res, len, p1, hy, p2, hres]
         | none =>
-          mkAppM ``LeanQbe.T.FC.bytes_prefix_replace #[b, xs, ys', len, p1, hy, p2]
+          match ← rewriteFcBytesSym? xs repE with
+          | some (res, hres) =>
+            mkAppM ``LeanQbe.T.FC.bytes_prefix_replace_rw #[b, xs, ys', res, len, p1, hy, p2, hres]
+          | none =>
+            mkAppM ``LeanQbe.T.FC.bytes_prefix_replace #[b, xs, ys', len, p1, hy, p2]
       let some (_, lhs, rhs) := (← inferType eq).eq? | return none
       return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
     return .rewrite rhs eq m!"slice {src} at offset 0, length {len}" fold
   let isStandIn := ys.isMVar && (← get).standIns.any (·.2 == ys.mvarId!)
   let sliceE ← mkAppM ``List.take #[len, ← mkAppM ``List.drop #[off, xs]]
-  let eq ← match ← FC.withCtx <|
-      Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
-    | some (mid, hmid) =>
-      let (mid, hmid) ← if isStandIn then
-        match ← FC.withCtx (reduceMidProjProof? mid) with
-        | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
-        | none => pure (mid, hmid)
-      else pure (mid, hmid)
+  let mut pModWords? : Option Expr := none
+  let eq ← match ← tryRewriteWordsToBytesSlice? xs off len p1 false with
+    | some (mid, hmid, pm?) =>
+      pModWords? := pm?
       mkAppM ``LeanQbe.T.FC.bytes_slice_rw #[b, xs, mid, off, len, p1, p2, hmid]
     | none =>
-      mkAppM ``LeanQbe.T.FC.bytes_slice #[b, xs, off, len, p1, p2]
+      match ← FC.withCtx <|
+          Elab.Tactic.Grind.liftGrindM (rewriteFcBytesSym? xs sliceE) with
+      | some (mid, hmid) =>
+        let (mid, hmid) ← if isStandIn then
+          match ← FC.withCtx (reduceMidProjProof? mid) with
+          | some (mid', hm') => pure (mid', ← FC.withCtx (mkEqTrans hmid hm'))
+          | none => pure (mid, hmid)
+        else pure (mid, hmid)
+        mkAppM ``LeanQbe.T.FC.bytes_slice_rw #[b, xs, mid, off, len, p1, p2, hmid]
+      | none =>
+        mkAppM ``LeanQbe.T.FC.bytes_slice #[b, xs, off, len, p1, p2]
   let some (_, _, rhs) := (← inferType eq).eq? | return .noProgress
+  let pModSaved := pModWords?
   let fold : FC.Fold := fun outs => do
     let #[mid, pre, suf] := outs | return none
     let some (_, ys') := bytesView? mid | return none
@@ -509,12 +668,17 @@ private def bytesSliceOffset (src b xs a ys len : Expr) : FC.GrindContextM FC.Pr
     unless sufBs == dropE do return none
     let hy ← mkFreshExprMVar (← mkEq (← mkAppM ``List.length #[ys']) len)
     let repE ← mkAppM ``HAppend.hAppend #[← mkAppM ``HAppend.hAppend #[takeE, ys'], dropE]
-    let eq ← match ← rewriteFcBytesSym? xs repE with
+    let eq ← match ← tryRewriteBytesWordReplace? xs ys' off len p1 false useBytesWord pModSaved with
       | some (res, hres) =>
         mkAppM ``LeanQbe.T.FC.bytes_slice_replace_rw
           #[b, xs, ys', res, off, len, p1, hy, p2, hres]
       | none =>
-        mkAppM ``LeanQbe.T.FC.bytes_slice_replace #[b, xs, ys', off, len, p1, hy, p2]
+        match ← rewriteFcBytesSym? xs repE with
+        | some (res, hres) =>
+          mkAppM ``LeanQbe.T.FC.bytes_slice_replace_rw
+            #[b, xs, ys', res, off, len, p1, hy, p2, hres]
+        | none =>
+          mkAppM ``LeanQbe.T.FC.bytes_slice_replace #[b, xs, ys', off, len, p1, hy, p2]
     let some (_, lhs, rhs) := (← inferType eq).eq? | return none
     return some (lhs, ← FC.eqImp sc.memTy rhs eq, #[hy])
   return .rewrite rhs eq m!"slice {src} at offset {off}, length {len}" fold

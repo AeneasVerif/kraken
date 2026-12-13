@@ -19,6 +19,7 @@ import LeanQbe.T.Examples.Kissat.Proofs.Arena.Contracts
 import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Contracts
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Small-Footprint & Framed Callee Contracts for `Proofs.Vivify` (`Proofs.Vivify.Deps`)
@@ -170,7 +171,7 @@ public theorem unwatchLargeArrSetSpec_of_spec {Γ : Env} {as : List ArrayFieldTa
     rw [ArrSet.congr_hdr (h := hdr') (h' := hdr) (rfl : hdr'.CfgEq hdr)]
     simp only [ArrSet.cons, ArrSet.nil, arrset_simp, vs', sep_emp]
     dsimp only [vivEmpFrame] at hm'
-    exact sep_cast hm' (by simp only [sep_emp, sep_assoc]; ac_rfl)
+    fperm hm'
   have hm'' := ArrSet.merge_eq_mem hsub hnd (by decide) hp (rfl : hdr.CfgEq hdr')
     (fun _ hn =>
       (ArrVals.get_set_of_not_mem (a := .watch_stk) (by decide) hn).trans <|

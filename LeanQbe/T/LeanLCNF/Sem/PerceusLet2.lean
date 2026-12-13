@@ -372,7 +372,7 @@ public theorem box_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
   have hno_self : ¬newObj.addr ∈ newObj.childFields := by
     simp [newObj, LcnfObj.childFields]
   have hty_ns : ¬ty.isScalar = true := by
-    cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+    simp [lcTy_isScalar_false_of_needsRc hty_nrc]
   have hrep : ValRep ty (PVal.bits 64 bv) (Word.i64 p) σ'.objs := by
     simp only [ValRep, hty_ns, Bool.false_eq_true, ↓reduceIte]
     refine ⟨p, rfl, ?_, fun _ => ?_, fun h => absurd h hty_nt⟩
@@ -412,7 +412,7 @@ public theorem box_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     sharedBoolPreds_vars hsbp', hsbp', hexcl',
     shadowOk_put_same hnd hshd (vx := vx) rfl (pv := PVal.bits 64 bv), hfab.2.2.2.1⟩
 
-private theorem nonPersistRefs_eq_zero_of_all {objs : List LcnfObj} {a : BitVec 64}
+public theorem nonPersistRefs_eq_zero_of_all {objs : List LcnfObj} {a : BitVec 64}
     (h : ∀ q ∈ objs, q.rc ≠ 0#32 → ¬a ∈ q.childFields) : nonPersistRefs objs a = 0 := by
   induction objs with
   | nil => simp [nonPersistRefs]
@@ -422,7 +422,7 @@ private theorem nonPersistRefs_eq_zero_of_all {objs : List LcnfObj} {a : BitVec 
     · simp [hq]
     · simp [hq, List.count_eq_zero.mpr (h q List.mem_cons_self hq)]
 
-private theorem mem_frameHandles_put_fresh {ctx : RcCtx} {envH : HValEnv}
+public theorem mem_frameHandles_put_fresh {ctx : RcCtx} {envH : HValEnv}
     {extH ghostH : List (BitVec 64)} {x : Nat} {vx : RcVar} {w : Word}
     (hnd : (ctx.vars.map RcVar.id).Nodup) (hfr : binderFreshOwned ctx x = true)
     (hxid : vx.id = x) {r : BitVec 64}
@@ -680,7 +680,7 @@ private theorem count_fields_le_applyArgsHandles {rt : BitVec 64} {rf : RcFrame}
                     · exact hih.2.2 f hf'
   exact hgen rf.ctx as hnd0 (fun z v1 hg => ⟨v1, hg, rfl, rfl, rfl, id⟩) hns ha hev
 
-private theorem count_localHandlesExcept_put_fresh_ne {ctx : RcCtx}
+public theorem count_localHandlesExcept_put_fresh_ne {ctx : RcCtx}
     (hnd : (ctx.vars.map RcVar.id).Nodup)
     {envH : HValEnv} {x : Nat} (hfr : binderFreshOwned ctx x = true)
     {vx : RcVar} (hxid : vx.id = x)
@@ -951,7 +951,7 @@ public theorem ctor_fresh_alloc_step_invs {rt : BitVec 64} {rf0 rf : RcFrame}
     · have := hres'.2.1; exact Nat.le_trans (Nat.le_add_right _ _) this
     · exact hch_mem
   have hty_ns : ¬ty.isScalar = true := by
-    cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+    simp [lcTy_isScalar_false_of_needsRc hty_nrc]
   have hobj_rep' : objFieldsRep pvs bvs σ'.objs := by
     apply objFieldsRep_mono_pred (P := fun _ => True)
     · intro o ho howf _; exact ⟨o, List.mem_cons_of_mem newObj ho, objDataEq_refl o howf⟩

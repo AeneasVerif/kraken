@@ -915,9 +915,6 @@ theorem dalekMulSpec_mod_p25519 (a b : Fin 10 → BitVec 32)
     ∀ i : Fin 10, (dalekMulSpec a b i).toNat < 2 ^ 26 :=
   dalekMulSpec_mod_p25519_gen a b ⟨by decide, by decide, by decide⟩ hA hB
 
-private theorem sep_ac {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) : m =⋆ Q :=
-  h ▸ hm
-
 /-- **Generalized 1,255-Step Machine-Code Correctness of `FieldElement2625::mul`
 (`0x6000_f630`, `<= std3`, arbitrary `Fe2625MulBoundsOk Ba Bb`):**
 Covers `(2^27, 2^27)`, `(2^27, 3 * 2^26)`, `(3 * 2^26, 2^27)` for direct Wave-2 composition! -/

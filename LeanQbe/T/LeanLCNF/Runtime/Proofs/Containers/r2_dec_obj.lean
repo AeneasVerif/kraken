@@ -119,8 +119,10 @@ public theorem r2_dec_obj_wp (Γ : Env)
           change ¬ 1 < (objs[idx].header &&& 4294967295#64).toNat at hc
           change (objs[idx].header &&& 4294967295#64) ≠ 1#64 at hne
           rw [hmask] at hc
-          have hrcNe1 : objs[idx].rc ≠ 1#32 := by bv_omega
-          have hrc0 : objs[idx].rc = 0#32 := by bv_omega
+          have hne1 : objs[idx].rc.toNat ≠ 1 := fun h =>
+            hne (BitVec.eq_of_toNat_eq (by rw [hmask, h]; rfl))
+          have hrc0 : objs[idx].rc = 0#32 := BitVec.eq_of_toNat_eq (by change _ = 0; omega)
+          have hrcNe1 : objs[idx].rc ≠ 1#32 := by rw [hrc0]; decide
           have hmapEq : (objs.map fun y =>
               if y.addr = o then y.withRc (decNonExclRc y.rc) else y) = objs := by
             apply List.ext_getElem (by simp)

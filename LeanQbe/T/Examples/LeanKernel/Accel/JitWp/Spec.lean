@@ -25,8 +25,9 @@ proven-safe (`CallSafe` / `Lqb0.Wp`) zero-SFI, zero-fuel native execution:
 3. **Direct `ModCallSpec` postcondition (`JitWpPost`, `decodeJitWpOk`):**
    Zero fuel parameter, zero `sfiWrap`, zero `status` decoding.
 4. **Stage-T2 zero-SFI C0 emitter relation (`JitWpEmitMetaRelOf`):**
-   Compiles validated raw `LQBA` modules directly without `SfiWrapC0`, returning `0` (`OK`),
-   `1` (`CODE_TOO_LARGE`), `2` (`OUT_TOO_SMALL`), `3` (`WORK_TOO_SMALL`), or `4` (`INVALID_MOD`).
+   Compiles validated raw `LQBA` modules directly without `SfiWrapC0`, specifying status codes
+   `0` (`OK`), `1` (`CODE_TOO_LARGE`), `2` (`OUT_TOO_SMALL`), and `4` (`INVALID_MOD`), with
+   `3` (`WORK_TOO_SMALL`) handled by the wrapper `JitWpEmitWorkRel`.
 -/
 
 set_option autoImplicit false

@@ -13,7 +13,7 @@ public import LeanQbe.T.WP
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Rules
-import LeanQbe.T.Logic.FrameCalc
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Verified Deterministic CBOR Codec Separation-Logic Proofs (`Codecs.CborProofs`)
@@ -24,8 +24,6 @@ encode/decode round-trip WP theorem (`<= std3`).
 
 set_option autoImplicit false
 set_option linter.unusedVariables true
-set_option framecalc.check true
-set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Codecs
 
@@ -70,7 +68,7 @@ end
 
 public section
 
-theorem cborModule_acyclic : cborModule.checkAcyclic = true := by decide
+private theorem cborModule_acyclic : cborModule.checkAcyclic = true := by decide
 
 private theorem cborTable_names :
     cborTable.map SpecEntry.name = cborModule.fns.map Fn.name := by decide
@@ -174,7 +172,7 @@ theorem cbor_encode_decode_roundtrip_wp
   let r := @cbor_sat_row cborEnv cborEnv_sat
   refine cborEncodeBytes_wp cborEnv (r cbor_utf8_range) (r cbor_head_len) (r cbor_encode_head)
     (r cbor_copy_range) (srcPtr, srcLen, dstPtr, dstCap, isText, ()) m _ X
-    ⟨src, dst, (bytes recPtr rec ⋆ R), hsLe, hsFit, hdstLe, hdstFit, by framecalc using hm,
+    ⟨src, dst, (bytes recPtr rec ⋆ R), hsLe, hsFit, hdstLe, hdstFit, by fperm hm,
       fun outLen dst' m₁ hdst' hpost₁ hm₁ => ?_⟩
   rw [henc] at hpost₁; dsimp only at hpost₁
   rw [ite_eq_left (by omega : enc.length ≤ dstCap.toNat)] at hpost₁
@@ -186,7 +184,7 @@ theorem cbor_encode_decode_roundtrip_wp
     (r cbor_ext_min) (r cbor_bytes_copy)
     (dstPtr, outLen, recPtr, recCap, if isText != 0#64 then 3#64 else 2#64, ()) m₁ _ X
     ⟨dst', rec, (bytes srcPtr src ⋆ R), (by omega), by omega, hrecLe, hrecFit,
-      by framecalc using hm₁, fun decLen rec' m₂ hrec' hpost₂ hm₂ => ?_⟩
+      by fperm hm₁, fun decLen rec' m₂ hrec' hpost₂ hm₂ => ?_⟩
   rw [houtNat, hpost₁.2, hmtEq, hdec] at hpost₂; dsimp only at hpost₂
   have hsliceLen : (src.take srcLen.toNat).length = srcLen.toNat := List.length_take_of_le hsLe
   rw [ite_eq_left (by rw [hsliceLen]; exact hrecCap), hsliceLen] at hpost₂
@@ -194,7 +192,7 @@ theorem cbor_encode_decode_roundtrip_wp
     rw [hpost₂.1]
     exact BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt srcLen.isLt])
   exact hQ decLen outLen dst' rec' m₂ hdst' hrec' (by omega)
-    (by rw [houtNat, hpost₁.2]; exact hvalid) hdecSrc hpost₂.2 (by framecalc using hm₂)
+    (by rw [houtNat, hpost₁.2]; exact hvalid) hdecSrc hpost₂.2 (by fperm hm₂)
 
 end
 

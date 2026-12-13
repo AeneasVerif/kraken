@@ -8,16 +8,13 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepHelpe
 import LeanQbe.T.Examples.Quartz.Elab.Notation
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
-public section
-
 /-!
 # Baochip-1x Live 1-Step `PipeGhostInv` Preservation
-(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepPreserve`)
+(`LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.PipeStepStages`)
 
 100% Kraken-free (`0` `Kraken.*` imports, `<= std3`, `0` `sorry`, `0` `native_decide`,
-`0` `bv_decide`, `0` warnings) 1-step preservation of `PipeGhostInv` (`WbStageSpec`,
-`MemStageSpec`, `ExStageSpec`, `PipePcChainInv`, `wbPresence`, `memPresence`, `exPresence`,
-`archReg0Eq`, `archMem0Eq`, `absPcEq`) and `PipeAuxInv` across live `CoreBusStep`.
+`0` `bv_decide`, `0` warnings) 1-step preservation of `WbStageSpec`, stage presence, and
+`(archReg0, archMem0)` across live `CoreBusStep`.
 -/
 
 set_option autoImplicit false
@@ -35,6 +32,8 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Specs DecodeSpecs DatapathIsaSpecs C
   CacheSpecs DebugSpecs CsrMmuSpecs PipeArbFetchRegSpecs Rv32DatapathRef
 open LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants Rv32IsaSpec CoreInv CoreBridge
   CoreInvConcrete CoreInvPreservation CoreRefinesStep
+
+public section
 
 /-! ## 1. Auxiliary Pipeline Invariant (`PipeAuxInv`) & Step Side-Conditions -/
 
@@ -264,8 +263,7 @@ theorem mkDecodeGhostEntry_execMatch (pc inst : BitVec 32) (regs : Fin 32 → Bi
       simp [BitVec.extractLsb'_toNat]
     rw [hTo, BitVec.toNat_add]; simp only [BitVec.toNat_ofNat]; omega
   have hDecP := rv32Decode_bareMMode_props inst hBare
-  have hF3Lo : (inst.extractLsb' 12 3).extractLsb' 0 2 = inst.extractLsb' 12 2 := by
-    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]
+  have hF3Lo := bv32_f3_lo2 inst
   unfold mkDecodeGhostEntry InstExecMatchesDatapath StageGhostEntry.applyMem
     StageGhostEntry.rd StageGhostEntry.ctrl StageGhostEntry.decoded StageGhostEntry.storeMask
   dsimp only
@@ -330,6 +328,8 @@ to live `PipeFullViewAt` arbitration, flush, commit, and newly decoded instructi
 
 /-! ## 3. Wave-1–3 Bare-M-Mode Arbitration & Flush Summary (`PipeFullWave123`) -/
 
+end
+
 private theorem mmuLookup_bareMMode_dtlb (lIn : Mmu.MmuLookupIn.qtype.interp)
     (hSatp0 : lIn.2.1.1 = 0#1) (hPtw0 : lIn.1.2.2.1.1 = 0#3) (hGod0 : lIn.2.2.2.2.1 = 0#1) :
     let comb := Mmu.mmuLookup.eval lIn
@@ -377,6 +377,8 @@ private theorem isIoRangeHi3_of_inM2 (addr : BitVec 32) (hM2 : InM2Addr addr) :
     unfold InM2Addr at hM2
     rw [h1]; simp only [BitVec.toNat_ofNat]; omega
   rw [hHi]; decide
+
+public section
 
 set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Consolidated Wave-1–3 bare-M-mode facts derived from `PipeGhostInv` + `PipeFullViewAt`. -/
@@ -452,7 +454,6 @@ theorem fourStageArb_props (inp : PipeArb.FourStageArbIn.interp) :
       (o.2.1.2.2.2.1 ||| (o.2.2.1.2.2.2.1 ||| o.2.2.2.1.2.2.2.1)))) :=
   ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-set_option maxHeartbeats 400000 in
 theorem pipeGhostInv_fullWave123 {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
     {inp : Core.CpuAclkIn.interp} {coreO : VexCoreOut.interp} {g : PipeGhost}
@@ -630,26 +631,8 @@ theorem pipeGhostInv_fullWave123 {img : ByteArray} {baseAddr : BitVec 32}
             (.const (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1) (.const 0#1)).interp :=
         (hInv.stageSpec.exSpec e hEG).stageMatch.2.2.2.1
       rw [hCtrlEq]
-      refine ⟨?_, ?_, ?_, ?_⟩
-      · have hMkDb : ∀ d : Decode.DecodedCtrlRec.qtype.interp,
-            (StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
-              (fn := QType.interpFn) (.const d) (.const 0#1)).interp).doEbreak = 0#1 := fun _ => rfl
-        exact hMkDb _
-      · exact hBare.2.2.1
-      · exact hBare.2.2.2.2.2.2.1
-      · have hEq : ∀ (d : Decode.DecodedCtrlRec.qtype.interp),
-            (Decode.DecodedCtrlRec.ofQ d).envCtrl = .none →
-            (StageRegs.ExCtrlRec.ofQ (Core.mkDecExCtrl (var := QType.interp)
-              (fn := QType.interpFn) (.const d) (.const 0#1)).interp).mem.wb.envCtrl =
-              EnvCtrl.none.toQ := fun d h => by
-          dsimp only [StageRegs.ExCtrlRec.ofQ, StageRegs.MemCtrlRec.ofQ, StageRegs.WbCtrlRec.ofQ,
-            Decode.DecodedCtrlRec.ofQ] at h ⊢
-          have hRaw : ∀ (x : BitVec 3), EnvCtrl.ofQ x = .none → x = EnvCtrl.none.toQ :=
-            fun x hx => by
-              rcases bv3_cases x with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
-                first | rfl | exact absurd hx (by decide)
-          exact hRaw _ h
-        exact hEq (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1 hBare.2.2.2.2.2.2.2.2.1
+      have hMk := mkDecExCtrl_zero_projs (DecodeSpecs.rv32DecodeEval e.inst).2.2.2.1
+      exact ⟨hMk.1, hBare.2.2.1, hBare.2.2.2.2.2.2.1, hMk.2.1 hBare.2.2.2.2.2.2.2.2.1⟩
   have hExFl0 := v.hArb.2.2.2.1 hExClean
   have hWbFl1 : v.arbIn.2.2.2.2.1.2.2.2.2.1 = v.wbCommit.2.1 := by
     rw [v.hArb.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hWbBus0, hCsrT0.1, hCsrT0.2]
@@ -726,6 +709,64 @@ theorem pipeGhostInv_fullWave123 {img : ByteArray} {baseAddr : BitVec 32}
     hStiInst, hDecNoE, hExFl0, ⟨hWbFl1, hWbFl2⟩, hExJmp0, hCsrJmp0, hWbStEq, hWbRemEq, hMemRemEq,
     hMemStEq, hMemMovEq, hExRemEq, hExStEq, hExMovEq, hDecRemEq, hDecMovProps⟩
 
+/-- Direct `StageRegs` next-state projections on `cpuStages s'.1` derived from `PipeFullWave123`. -/
+theorem PipeFullWave123.stageRegsNext {s s' : CoreBridge.CoreWithRams}
+    {env : Bao1xBusEnvState} {inp : Core.CpuAclkIn.interp} {coreO : VexCoreOut.interp}
+    {v : PipeFullViewAt s.1 (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)) s'.1 coreO}
+    (hW : PipeFullWave123 v) (hExc0 : (cpuCsrTrap s.1).2.1.2.2.1.1 = 0#4) :
+    let st' := StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)
+    let cur := StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)
+    let dr := StageRegs.StageDatapathInRec.ofQ v.stgDp
+    st'.ex.valid = (if v.arbOut.2.1.2.2.2.1 = 0#1 then
+                      v.stitch.2.2.2.2.2.1 &&& v.arbOut.1.2.2.2.2.1
+                    else BitVec.ofBool (v.arbOut.2.1.2.1 == 0#1) &&& cur.ex.valid) ∧
+    (v.arbOut.2.1.2.2.2.1 = 0#1 →
+      st'.ex.pc = dr.decodePc ∧ st'.ex.inst = dr.decodeInst ∧ st'.ex.isRvc = dr.decodeIsRvc ∧
+      st'.ex.ctrl = dr.decodeCtrl ∧ st'.ex.rs1 = dr.decodeRs1 ∧ st'.ex.rs2 = dr.decodeRs2) ∧
+    (v.arbOut.2.1.2.2.2.1 = 1#1 →
+      st'.ex.pc = cur.ex.pc ∧ st'.ex.inst = cur.ex.inst ∧ st'.ex.isRvc = cur.ex.isRvc ∧
+      st'.ex.ctrl = cur.ex.ctrl ∧ st'.ex.rs1 = cur.ex.rs1 ∧ st'.ex.rs2 = cur.ex.rs2) ∧
+    st'.mem.valid = (if v.arbOut.2.2.1.2.2.2.1 = 0#1 then cur.ex.valid &&& v.arbOut.2.1.2.2.2.2.1
+                     else BitVec.ofBool (v.arbOut.2.2.1.2.1 == 0#1) &&& cur.mem.valid) ∧
+    (v.arbOut.2.2.1.2.2.2.1 = 0#1 →
+      st'.mem.pc = cur.ex.pc ∧ st'.mem.inst.funct3 = cur.ex.inst.extractLsb' 12 3 ∧
+      st'.mem.inst.rd = cur.ex.inst.extractLsb' 7 5 ∧ st'.mem.ctrl = cur.ex.ctrl.mem ∧
+      st'.mem.rs1 = cur.ex.rs1 ∧ st'.mem.branchDo = dr.exBranchDo ∧
+      st'.mem.rfData = dr.exAluOut ∧ st'.mem.storeData = dr.exStoreData ∧
+      st'.mem.shiftRight = dr.exShiftRight ∧ st'.mem.branchCalcHi31 = dr.exBranchCalcHi31) ∧
+    (v.arbOut.2.2.1.2.2.2.1 = 1#1 →
+      st'.mem.pc = cur.mem.pc ∧ st'.mem.inst = cur.mem.inst ∧ st'.mem.ctrl = cur.mem.ctrl ∧
+      st'.mem.rs1 = cur.mem.rs1 ∧ st'.mem.branchDo = cur.mem.branchDo ∧
+      st'.mem.rfData = cur.mem.rfData ∧ st'.mem.storeData = cur.mem.storeData ∧
+      st'.mem.shiftRight = cur.mem.shiftRight ∧ st'.mem.branchCalcHi31 = cur.mem.branchCalcHi31) ∧
+    st'.wb.valid = (if v.arbOut.2.2.2.1.2.2.2.1 = 0#1 then
+                      cur.mem.valid &&& v.arbOut.2.2.1.2.2.2.2.1
+                    else BitVec.ofBool (v.arbOut.2.2.2.1.2.1 == 0#1) &&& cur.wb.valid) ∧
+    (v.arbOut.2.2.2.1.2.2.2.1 = 0#1 →
+      st'.wb.pc = cur.mem.pc ∧ st'.wb.inst.funct3 = cur.mem.inst.funct3 ∧
+      st'.wb.inst.rd = cur.mem.inst.rd ∧ st'.wb.ctrl = cur.mem.ctrl.wb ∧
+      st'.wb.rfData = dr.memRfWriteData ∧ st'.wb.storeData = cur.mem.storeData) ∧
+    (v.arbOut.2.2.2.1.2.2.2.1 = 1#1 →
+      st'.wb.pc = cur.wb.pc ∧ st'.wb.inst = cur.wb.inst ∧ st'.wb.ctrl = cur.wb.ctrl ∧
+      st'.wb.rfData = cur.wb.rfData ∧ st'.wb.storeData = cur.wb.storeData) := by
+  have hWbExc0 : (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
+      ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)) = 0#1 := by
+    rw [hExc0, hW.wbBusExc0]; simp
+  let arbT : StageRegs.StageArbCtrl.interp :=
+    (v.stitch.2.2.2.2.2.1, v.arbOut.1.2.2.2.2.1, v.arbOut.2.1.2.2.2.1,
+     v.arbOut.2.1.2.2.2.2.1, v.arbOut.2.1.2.1, v.arbOut.2.2.1.2.2.2.1,
+     v.arbOut.2.2.1.2.2.2.2.1, v.arbOut.2.2.1.2.1, v.arbOut.2.2.2.1.2.2.2.1,
+     v.arbOut.2.2.2.1.2.1, (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
+       ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)), ())
+  have hStg := stageRegsNext_full_vals (cpuStages s.1) arbT v.stgDp hWbExc0
+    (v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.2 hW.mmuBypass.2)
+  have hEq : cpuStages s'.1 =
+      (StageRegs.qStageRegsStep.stepFn (cpuStages s.1) (0#1, arbT, v.stgDp, ())).1 := by
+    rw [v.hStages.1, hW.effRst0]
+  dsimp only [StageRegs.StageArbCtrlRec.ofQ, arbT] at hStg
+  rw [← hEq] at hStg
+  exact hStg
+
 /-! ## 4. Presence & Architectural/Ghost State Propagation -/
 
 /-- Exact ghost-queue stage-presence and `(archReg_k, archMem_k)` propagation across 1 cycle. -/
@@ -787,31 +828,11 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
           hBare'.hadExcZero hBare'.excValidsZero
         simp only [PipeGhost.archReg1, PipeGhost.archMem1, hWG, Option.elim]
         exact ⟨hCm.2.1.symm, hCm.2.2.1.symm⟩
-  have hWbExc0 : (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-      ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)) = 0#1 := by
-    have hE0 : (cpuCsrTrap s.1).2.1.2.2.1.1 = 0#4 := hInv.bareMMode.excValidsZero
-    rw [hE0, hW.wbBusExc0]; simp
-  have hForce0 := v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.2 hW.mmuBypass.2
-  have hStg := stageRegsNext_full_vals (cpuStages s.1)
-    (v.stitch.2.2.2.2.2.1, v.arbOut.1.2.2.2.2.1, v.arbOut.2.1.2.2.2.1,
-      v.arbOut.2.1.2.2.2.2.1, v.arbOut.2.1.2.1, v.arbOut.2.2.1.2.2.2.1,
-      v.arbOut.2.2.1.2.2.2.2.1, v.arbOut.2.2.1.2.1, v.arbOut.2.2.2.1.2.2.2.1,
-      v.arbOut.2.2.2.1.2.1, (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-        ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)), ())
-    v.stgDp hWbExc0 hForce0
-  have hStgEq : StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1) =
-      StageRegs.PipeStagesStateRec.ofQ (StageRegs.qStageRegsStep.stepFn (cpuStages s.1)
-        (0#1, (v.stitch.2.2.2.2.2.1, v.arbOut.1.2.2.2.2.1, v.arbOut.2.1.2.2.2.1,
-          v.arbOut.2.1.2.2.2.2.1, v.arbOut.2.1.2.1, v.arbOut.2.2.1.2.2.2.1,
-          v.arbOut.2.2.1.2.2.2.2.1, v.arbOut.2.2.1.2.1, v.arbOut.2.2.2.1.2.2.2.1,
-          v.arbOut.2.2.2.1.2.1, (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-            ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)), ()),
-         v.stgDp, ())).1 := by
-    rw [v.hStages.1, hW.effRst0]
+  have hStg := hW.stageRegsNext hInv.bareMMode.excValidsZero
   have hWbPres : (nextPipeGhost v g).wbG.isSome ↔
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).wb.valid = 1#1 := by
-    rw [hStgEq, hStg.2.2.2.2.2.2.1]
-    dsimp only [nextPipeGhost, StageRegs.StageArbCtrlRec.ofQ]
+    rw [hStg.2.2.2.2.2.2.1]
+    dsimp only [nextPipeGhost]
     rcases bv1_cases v.arbOut.2.2.2.1.2.2.2.1 with hS0 | hS1
     · simp only [hS0, ↓reduceIte]
       rcases bv1_cases v.arbOut.2.2.1.2.2.2.2.1 with hM0 | hM1
@@ -824,8 +845,8 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
       · simp [hR1]
   have hMemPres : (nextPipeGhost v g).memG.isSome ↔
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).mem.valid = 1#1 := by
-    rw [hStgEq, hStg.2.2.2.1]
-    dsimp only [nextPipeGhost, StageRegs.StageArbCtrlRec.ofQ]
+    rw [hStg.2.2.2.1]
+    dsimp only [nextPipeGhost]
     rcases bv1_cases v.arbOut.2.2.1.2.2.2.1 with hS0 | hS1
     · simp only [hS0, ↓reduceIte]
       rcases bv1_cases v.arbOut.2.1.2.2.2.2.1 with hM0 | hM1
@@ -838,8 +859,8 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
       · simp [hR1]
   have hExPres : (nextPipeGhost v g).exG.isSome ↔
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.valid = 1#1 := by
-    rw [hStgEq, hStg.1]
-    dsimp only [nextPipeGhost, StageRegs.StageArbCtrlRec.ofQ]
+    rw [hStg.1]
+    dsimp only [nextPipeGhost]
     rcases bv1_cases v.arbOut.2.1.2.2.2.1 with hS0 | hS1
     · simp only [hS0, ↓reduceIte]
       rcases bv1_cases v.stitch.2.2.2.2.2.1 with hD0 | hD1
@@ -960,6 +981,8 @@ theorem pipeGhost_presence_and_arch_preserve {img : ByteArray} {baseAddr : BitVe
     hWbAdvArch, hWbHoldArch, hMemAdvArch, hMemHoldArch, hExAdvArch, hExHoldArch⟩
 
 /-! ## 5. WriteBack Stage Preservation (`wbStageSpec_preserve`) -/
+
+end
 
 private theorem readWord32_writeMasked32_ne (mem : PhysMem) (a b d : BitVec 32) (m : BitVec 4)
     (hNe : wordAlign32 a ≠ wordAlign32 b) :
@@ -1093,40 +1116,193 @@ private theorem dcache_loaderValid_zero_of_memMemEn_adv {img : ByteArray} {baseA
     exact absurd (hR1.symm.trans hRd0) (by decide)
   · exact absurd ((hLI.1 hP1).1 hMemV1 |>.symm.trans hMemEn1) (by decide)
 
-private theorem inM2Addr_wordAlign32 (a : BitVec 32) (hM2 : InM2Addr a) :
-    InM2Addr (wordAlign32 a) := by
-  unfold InM2Addr at hM2 ⊢; unfold wordAlign32
-  have h0 : (a &&& 4294967292#32).toNat = a.toNat - a.toNat % 4 := by
-    have hEq : (a &&& 4294967292#32) =
-        BitVec.cast (by decide : 30 + 2 = 32) (a.extractLsb' 2 30 ++ 0#2) := by
-      apply BitVec.eq_of_getLsbD_eq; intro j hj
-      simp only [BitVec.getLsbD_cast, BitVec.getLsbD_append, BitVec.getLsbD_extractLsb',
-        BitVec.getLsbD_and]
-      by_cases h2 : j < 2
-      · simp only [h2, ↓reduceIte]
-        have hF : (4294967292#32 : BitVec 32).getLsbD j = false := by
-          rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> decide
-        rw [hF, Bool.and_false]
-        rcases (show j = 0 ∨ j = 1 by omega) with rfl | rfl <;> decide
-      · simp only [h2, ↓reduceIte, show j - 2 < 30 by omega, decide_true, Bool.true_and,
-          show 2 + (j - 2) = j by omega]
-        have hT : (4294967292#32 : BitVec 32).getLsbD j = true := by
-          have hEq' : (4294967292#32 : BitVec 32) = ~~~3#32 := by decide
-          simp only [hEq', BitVec.getLsbD_not, hj, decide_true, Bool.true_and]
-          have h3 : (3#32 : BitVec 32).getLsbD j = false := by
-            simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
-            exact Nat.testBit_lt_two_pow (by
-              have : 2 ^ 2 ≤ 2 ^ j := Nat.pow_le_pow_right (by omega) (by omega); omega)
-          rw [h3]; rfl
-        rw [hT, Bool.and_true]
-    rw [hEq]
-    have hLt32 : a.toNat < 2 ^ 32 := a.isLt
-    simp only [BitVec.toNat_cast, BitVec.toNat_append, BitVec.extractLsb'_toNat,
-      Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, Nat.zero_mod, Nat.or_zero, BitVec.toNat_ofNat]
-    omega
-  rw [h0]; omega
+private theorem wbStageSpec_loadData_adv {img : ByteArray} {baseAddr : BitVec 32}
+    {s s' : CoreBridge.CoreWithRams} {env : Bao1xBusEnvState}
+    {inp : Core.CpuAclkIn.interp} {coreO : VexCoreOut.interp} {g : PipeGhost}
+    (hInv : PipeGhostInv img baseAddr s env g) (hAux : PipeAuxInv s g)
+    (hSide : PipeStepSideConds s env g)
+    (v : PipeFullViewAt s.1 (feedRamsToCpuAclk s.2 (feedCoreBusEnv env inp)) s'.1 coreO)
+    (hW : PipeFullWave123 v) (w' : StageGhostEntry) (hWG' : g.memG = some w')
+    (hWS0 : v.arbOut.2.2.2.1.2.2.2.1 = 0#1) (hMem1 : w'.ctrl.memEn = 1#1)
+    (hLdr0 : dcCtrlLoaderValid (dcCtrl (cpuDCache s.1)) = 0#1)
+    (hArchMem : (nextPipeGhost v g).archMem0 = g.archMem1)
+    (hHitsEq : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits =
+      (CacheCommon.wayHits4 (var := QType.interp) (fn := QType.interpFn)
+        (.const v.dcIn.2.2.2.2.2.2.2.1.2.1) (.const (w'.storeAddr.extractLsb' 12 20))).interp)
+    (hWaysEq : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.ways =
+      v.dcIn.2.2.2.2.2.2.2.1.1)
+    (hWr0 : w'.ctrl.memWr = 0#1)
+    (hHitsNe : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits ≠ 0#4)
+    (hCol0 : ((DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.collisions &&&
+      (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits) = 0#4) :
+    (CacheCommon.oneHotSelect4 (var := QType.interp) (fn := QType.interpFn)
+      (.const (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits)
+      (.const (t := QType.array (.bits 32) 4)
+        (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.ways)).interp =
+      (nextPipeGhost v g).archMem0.readWord32 (wordAlign32 w'.storeAddr) := by
+  have hSA := hAux.memStageAInv w' hWG' hMem1
+  have hDcCol := dcacheNext_collisions_and_loader_projs v.dcIn (v.hDc.2.2.1.trans hW.effRst0)
+    (by rw [v.hDc.2.2.2.1]; exact hLdr0)
+  have hTagRdEq : ∀ i : Fin 4, qvecGet v.dcIn.2.2.2.2.2.2.2.1.2.1 i =
+      (s.2.dcacheTags i).rdReg := fun i => by
+    rw [v.hDc.2.2.2.2.2.2.2.2]; rcases fin4_cases i with rfl | rfl | rfl | rfl <;> rfl
+  have hDataRdEq : ∀ i : Fin 4, qvecGet v.dcIn.2.2.2.2.2.2.2.1.1 i =
+      (s.2.dcacheData i).rdReg := fun i => by
+    rw [v.hDc.2.2.2.2.2.2.2.2]; rcases fin4_cases i with rfl | rfl | rfl | rfl <;> rfl
+  have hExHit : ∃ wk : Fin 4,
+      (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
+        wk.val 1 = 1#1 := Classical.byContradiction fun hAll => by
+    apply hHitsNe; apply BitVec.eq_of_getLsbD_eq; intro k hk
+    rw [BitVec.getLsbD_zero]
+    cases hT : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.getLsbD k
+    · rfl
+    · exact False.elim (hAll ⟨⟨k, hk⟩, by rw [bv1_extract_eq_ofBool, hT]; decide⟩)
+  obtain ⟨wk, hWkHit⟩ := hExHit
+  have hWkTag : tagWordValid ((s.2.dcacheTags wk).mem (w'.storeAddr.extractLsb' 5 7)) = 1#1 ∧
+      tagWordAddr ((s.2.dcacheTags wk).mem (w'.storeAddr.extractLsb' 5 7)) =
+        w'.storeAddr.extractLsb' 12 20 := by
+    rw [hHitsEq, wayHits4_bit_iff, hTagRdEq wk, hSA.2.2.2.2.2.2.1 wk] at hWkHit; exact hWkHit
+  have hUniq : ∀ w2 : Fin 4, w2 ≠ wk →
+      (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
+        w2.val 1 = 0#1 := fun w2 hNe => by
+    rcases bv1_cases
+      ((DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
+      w2.val 1) with h0 | h1; exact h0
+    rw [hHitsEq, wayHits4_bit_iff, hTagRdEq w2, hSA.2.2.2.2.2.2.1 w2] at h1
+    exact absurd (hSide.dcacheUniqueTag _ w2 wk h1.1 hWkTag.1 (h1.2.trans hWkTag.2.symm)) hNe
+  rw [oneHotSelect4_eq_of_unique _ _ wk hWkHit
+      (fun w2 h2 => Classical.byContradiction
+        (fun hNe => absurd ((hUniq w2 hNe).symm.trans h2) (by decide))),
+    hWaysEq, hDataRdEq wk]
+  have hColWk0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.collisions.extractLsb'
+      wk.val 1 = 0#1 := by
+    have hAnd0 := congrArg (BitVec.extractLsb' wk.val 1) hCol0
+    have hDist : ∀ (a b : BitVec 4), (a &&& b).extractLsb' wk.val 1 =
+        (a.extractLsb' wk.val 1 &&& b.extractLsb' wk.val 1) := fun a b => by
+      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_and, hi]
+    rw [hDist, hWkHit, bv1_and_one] at hAnd0; simpa using hAnd0
+  have hColEq := hDcCol.2.1 (by rw [v.hDc.2.2.2.2.2.2.2.1]; exact hWS0)
+  rw [v.hDc.1, hColEq, v.hDc.2.2.2.1] at hColWk0
+  have hDistOr : ∀ (a b : BitVec 4), (a ||| b).extractLsb' wk.val 1 =
+      (a.extractLsb' wk.val 1 ||| b.extractLsb' wk.val 1) := fun a b => by
+    apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [BitVec.getLsbD_or, hi]
+  rw [hDistOr] at hColWk0
+  have hSACol0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.collisions.extractLsb'
+      wk.val 1 = 0#1 := by
+    rcases bv1_cases
+      ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.collisions.extractLsb'
+      wk.val 1) with h0 | h1; exact h0
+    rw [h1, bv1_one_or] at hColWk0; exact absurd hColWk0 (by decide)
+  have hDataMem0 := hSA.2.2.2.2.2.2.2 hWr0 wk hSACol0
+    (hSA.2.2.2.2.2.2.1 wk ▸ hWkTag.1) (hSA.2.2.2.2.2.2.1 wk ▸ hWkTag.2)
+  rw [hDataMem0, hArchMem]
+  cases hWbOld : g.wbG with
+  | none => simp [PipeGhost.archMem1, hWbOld]
+  | some wb0 =>
+    simp only [PipeGhost.archMem1, hWbOld, Option.elim, StageGhostEntry.applyMem]
+    cases hStB : wb0.isStore with
+    | false => rfl
+    | true =>
+      by_cases hSameW : wordAlign32 w'.storeAddr = wordAlign32 wb0.storeAddr
+      · exfalso
+        have hWs0 := hInv.stageSpec.wbSpec wb0 hWbOld
+        have hStDef := hWs0.isStoreDef; rw [hStB] at hStDef
+        have hWbEn1 : wb0.ctrl.memEn = 1#1 := by
+          rcases bv1_cases wb0.ctrl.memEn with h0 | h1; · rw [h0] at hStDef; simp at hStDef
+          · exact h1
+        have hWbWr1 : wb0.ctrl.memWr = 1#1 := by
+          rcases bv1_cases wb0.ctrl.memWr with h0 | h1; · rw [h0] at hStDef; simp at hStDef
+          · exact h1
+        have hMaskNe := (hSide.noSubwordStoreLoadAlias wb0 hWbOld hWbEn1 hWbWr1).1
+          w' hWG' hMem1 hWr0 hSameW
+        have hSetEq : wb0.storeAddr.extractLsb' 5 7 = w'.storeAddr.extractLsb' 5 7 := by
+          have h := congrArg (BitVec.extractLsb' 5 7) hSameW
+          rw [bv32_wordAlign_extract _ 5 7 (by omega) (by omega),
+              bv32_wordAlign_extract _ 5 7 (by omega) (by omega)] at h; exact h.symm
+        have hTagEq : wb0.storeAddr.extractLsb' 12 20 = w'.storeAddr.extractLsb' 12 20 := by
+          have h := congrArg (BitVec.extractLsb' 12 20) hSameW
+          rw [bv32_wordAlign_extract _ 12 20 (by omega) (by omega),
+              bv32_wordAlign_extract _ 12 20 (by omega) (by omega)] at h; exact h.symm
+        have hWbHitWk := hAux.wbStageBHitsMatch wb0 hWbOld hWbEn1 hWbWr1 wk
+          (by rw [hSetEq]; exact hWkTag.1) (by rw [hSetEq, hTagEq]; exact hWkTag.2)
+        have hWbMs := hWs0.memStageBMatch hWbEn1
+        have hWbV1 : (cpuStages s.1).2.2.1.1 = 1#1 := hInv.wbPresence.mp (by simp [hWbOld])
+        have hWbEnRaw : (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.1 = 1#1 :=
+          hWs0.ctrlMatch.2.2.2.1.trans hWbEn1
+        have hDcV1 : v.dcWbValid = 1#1 := by
+          rw [v.hW1.2.2.1, hWbV1, hWbEnRaw, hW.ptwWb0]; decide
+        have hHitsNe0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.waysHits ≠
+            0#4 := fun h0 => by
+          have h1 := congrArg (BitVec.extractLsb' wk.val 1) h0
+          have hZ : (0#4 : BitVec 4).extractLsb' wk.val 1 = 0#1 := by
+            apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
+          rw [hWbHitWk, hZ] at h1; exact absurd h1 (by decide)
+        have hP2Props : v.dcComb.2.2.1.2.1 = 0#1 ∧ v.dcComb.2.2.1.2.2.2.1 = 0#1 ∧
+            v.dcComb.2.2.1.2.2.2.2.1 = 0#1 := by
+          have hDcM := dcacheWbComb_m2_spec
+            ((cpuDCache s.1), v.dcWbValid, (cpuStages s.1).2.2.1.2.2.2.2.2.1, v.axiOut.1,
+             v.axiOut.2.1.1, v.axiOut.2.1.2.2.1, v.axiOut.2.1.2.1, ())
+            hDcV1 hWbMs.2.2.2.2.1 hWbMs.2.2.2.2.2.1
+            hWbMs.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.1
+            hWbMs.2.2.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.1
+            hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+            hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
+          rw [v.hW1.2.2.2]
+          refine ⟨hDcM.2.2.2.1, ?_, ?_⟩
+          · change ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.isAmo &&& _) =
+              0#1
+            rw [hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; simp
+          · change ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.isLrsc &&& _) =
+              0#1
+            rw [hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.1]; simp
+        have hCpuWr1 : v.dcIn.2.2.2.2.2.1.1 &&&
+            (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageBMmu.isIoAccess
+              == 0#1) &&&
+            ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.wr &&&
+            (BitVec.ofBool (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
+              (cpuDCache s.1)).stageB.waysHits == 0#4) == 0#1) &&&
+            (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.1 == 0#1) &&&
+            (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.2.1 == 0#1) &&&
+             BitVec.ofBool (v.dcIn.2.2.1.2.1 == 0#1)))))) = 1#1 := by
+          rw [v.hDc.2.2.2.2.2.2.2.1, v.hDc.2.2.2.2.1]; dsimp only
+          rw [hDcV1, hWbMs.2.2.2.2.1, hWbMs.2.2.2.2.2.2.2.2.2.2.1, hWbWr1,
+            hP2Props.1, hP2Props.2.1, hP2Props.2.2, beq_false_of_ne hHitsNe0]; decide
+        have hAddrLo : (DataCache.DataCacheStateRec.ofQ
+            (cpuDCache s.1)).stageBMmu.physicalAddress.extractLsb' 2 10 =
+            v.dcIn.2.2.2.2.1.2.2.1.extractLsb' 2 10 := by
+          have hRfRaw : (cpuStages s.1).2.1.2.2.2.2.2.2.1 = w'.storeAddr := hSA.1.symm
+          rw [hWbMs.2.2.2.1, v.hDc.2.2.2.2.2.2.1]; dsimp only
+          rw [hRfRaw, bv32_lo12_hi10]
+          have h := congrArg (BitVec.extractLsb' 2 10) hSameW
+          rw [bv32_wordAlign_extract _ 2 10 (by omega) (by omega),
+              bv32_wordAlign_extract _ 2 10 (by omega) (by omega)] at h
+          exact h.symm
+        have hCol1 : (Lsu.wrCollides (var := QType.interp) (fn := QType.interpFn)
+            (.const (v.dcIn.2.2.2.2.2.1.1 &&&
+              (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
+                (cpuDCache s.1)).stageBMmu.isIoAccess == 0#1) &&&
+              ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.wr &&&
+              (BitVec.ofBool (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
+                (cpuDCache s.1)).stageB.waysHits == 0#4) == 0#1) &&&
+              (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.1 == 0#1) &&&
+              (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.2.1 == 0#1) &&&
+               BitVec.ofBool (v.dcIn.2.2.1.2.1 == 0#1))))))))
+            (.const ((DataCache.DataCacheStateRec.ofQ
+              (cpuDCache s.1)).stageBMmu.physicalAddress.extractLsb' 2 10))
+            (.const (v.dcIn.2.2.2.2.1.2.2.1.extractLsb' 2 10))
+            (.const (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.mask)
+            (.const (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.mask)).interp =
+            1#1 := by
+          rw [hCpuWr1, hAddrLo, hSA.2.2.2.2.2.1, hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+          dsimp only [Lsu.wrCollides, QExpr.interp, QUnop.interp, QBinop.interp]
+          rw [beq_self_eq_true, beq_false_of_ne hMaskNe]; decide
+        rw [hCol1] at hColWk0
+        simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte, hWbHitWk,
+          bv1_or_one] at hColWk0
+        exact absurd hColWk0 (by decide)
+      · exact (readWord32_writeMasked32_ne g.archMem0 w'.storeAddr wb0.storeAddr
+          wb0.storeData wb0.storeMask hSameW).symm
 
-set_option maxHeartbeats 600000 in
 private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState}
     {inp : Core.CpuAclkIn.interp} {coreO : VexCoreOut.interp} {g : PipeGhost}
@@ -1168,21 +1344,7 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
         (.const (t := QType.array (.bits 32) 4) dc.stageB.ways)).interp =
         g'.archMem0.readWord32 (wordAlign32 w'.storeAddr)) := by
   have hPres := pipeGhost_presence_and_arch_preserve hInv hStep hNoRst hDbgIdle hSide hBare' v hW
-  have hWbExc0 : (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-      ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)) = 0#1 := by
-    have hE0 : (cpuCsrTrap s.1).2.1.2.2.1.1 = 0#4 := hInv.bareMMode.excValidsZero
-    rw [hE0, hW.wbBusExc0]; simp
-  let arbT : StageRegs.StageArbCtrl.interp :=
-    (v.stitch.2.2.2.2.2.1, v.arbOut.1.2.2.2.2.1, v.arbOut.2.1.2.2.2.1,
-      v.arbOut.2.1.2.2.2.2.1, v.arbOut.2.1.2.1, v.arbOut.2.2.1.2.2.2.1,
-      v.arbOut.2.2.1.2.2.2.2.1, v.arbOut.2.2.1.2.1, v.arbOut.2.2.2.1.2.2.2.1,
-      v.arbOut.2.2.2.1.2.1, (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-        ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)), ())
-  have hStg := stageRegsNext_full_vals (cpuStages s.1) arbT v.stgDp hWbExc0
-    (v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.2 hW.mmuBypass.2)
-  have hStgEq : StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1) =
-      StageRegs.PipeStagesStateRec.ofQ (StageRegs.qStageRegsStep.stepFn (cpuStages s.1)
-        (0#1, arbT, v.stgDp, ())).1 := by rw [v.hStages.1, hW.effRst0]
+  have hStg := hW.stageRegsNext hInv.bareMMode.excValidsZero
   have hDcP := dcacheNext_stageAB_projs v.dcIn (v.hDc.2.2.1.trans hW.effRst0)
     (by rw [v.hDc.2.2.2.1]; exact hInv.bareMMode.dcFlushDone)
   have hMS0 : v.arbOut.2.2.1.2.2.2.1 = 0#1 := by
@@ -1230,7 +1392,7 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     · simp [h12]
     · simp [h12, show i - 12 < 20 by omega, show 12 + (i - 12) = i by omega]
   have hWbRf : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).wb.rfData = w'.storeAddr := by
-    rw [hStgEq, hWbNext.2.2.2.2.1,
+    rw [hWbNext.2.2.2.2.1,
       show (StageRegs.StageDatapathInRec.ofQ v.stgDp).memRfWriteData = v.memRfComb from
         v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.1, v.hDp2.2.2.2.2.2]
     have hSM := hMs.stageMatch
@@ -1240,21 +1402,10 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     have hDiv0 : w'.ctrl.isDiv = 0#1 := (hDecP.2.2.2.1 hMem1).2.1
     rw [hM1', hSM.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hShDis, hSM.2.2.2.2.2.2.2.2.2.2.2.2.1,
       hDiv0, hSM.2.2.2.2.2.2.2.2.2.2.2.1]
-    have hMuxEx : ∀ (shR exD dR cR : BitVec 32),
-        evalQFns AluBranchShift.memResultMuxFn
-          (1#1, ShiftCtrl.disable.toQ, 0#1, 0#1, shR, exD, dR, cR, ()) =
-          exD := fun _ _ _ _ => rfl
-    exact (hMuxEx _ _ _ _).trans hSA.1.symm
-  have hDcCol := dcacheNext_collisions_and_loader_projs v.dcIn (v.hDc.2.2.1.trans hW.effRst0)
-    (by rw [v.hDc.2.2.2.1]; exact hLdr0)
+    exact hSA.1.symm
   have hTagRdEq : ∀ i : Fin 4, qvecGet v.dcIn.2.2.2.2.2.2.2.1.2.1 i =
       (s.2.dcacheTags i).rdReg := fun i => by
-    rw [v.hDc.2.2.2.2.2.2.2.2]; rcases i with ⟨k, hk⟩
-    rcases (show k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by omega) with rfl | rfl | rfl | rfl <;> rfl
-  have hDataRdEq : ∀ i : Fin 4, qvecGet v.dcIn.2.2.2.2.2.2.2.1.1 i =
-      (s.2.dcacheData i).rdReg := fun i => by
-    rw [v.hDc.2.2.2.2.2.2.2.2]; rcases i with ⟨k, hk⟩
-    rcases (show k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 by omega) with rfl | rfl | rfl | rfl <;> rfl
+    rw [v.hDc.2.2.2.2.2.2.2.2]; rcases fin4_cases i with rfl | rfl | rfl | rfl <;> rfl
   have hHitsEq : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits =
       (CacheCommon.wayHits4 (var := QType.interp) (fn := QType.interpFn)
         (.const v.dcIn.2.2.2.2.2.2.2.1.2.1) (.const (w'.storeAddr.extractLsb' 12 20))).interp := by
@@ -1346,14 +1497,9 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     have hRfRaw : (cpuStages s.1).2.1.2.2.2.2.2.2.1 = w'.storeAddr := hSA.1.symm
     rw [v.hDc.1, hDcAdv.2.2.2.1, hDcInMs]
     dsimp only
-    rw [hRfRaw, v.hDc.2.2.2.1, hSA.2.2.1]
-    have hLo2 : (w'.storeAddr.extractLsb' 0 12).extractLsb' 0 2 = w'.storeAddr.extractLsb' 0 2 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-    rw [hLo2]
+    rw [hRfRaw, v.hDc.2.2.2.1, hSA.2.2.1, bv32_lo12_lo2]
     have hU := hEx.1; rw [← hMs.rs1Match, ← hMs.rs2Match, ← hStAddr'] at hU
-    have hF3Lo : (w'.inst.extractLsb' 12 3).extractLsb' 0 2 = w'.inst.extractLsb' 12 2 := by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi, show i < 3 by omega]
-    rw [hF3Lo] at hU; exact hU
+    rw [bv32_f3_lo2] at hU; exact hU
   have hM2Addr : InM2Addr w'.storeAddr := by
     have hM2 := hEx.2.1; rw [← hMs.rs1Match, ← hMs.rs2Match, ← hStAddr'] at hM2; exact hM2
   refine ⟨(hDecP.2.2.2.1 hMem1).1, hStAddr, hWbRf,
@@ -1378,191 +1524,16 @@ private theorem wbStageSpec_memStageBMatch_adv {img : ByteArray} {baseAddr : Bit
     hNoTagErr,
     fun hWr1 => ⟨(hDecP.2.2.2.1 hMem1).2.2.2.2.2 hWr1,
       (hAux.storeDataDef w' (Or.inr hWG')).1,
-      by rw [hStgEq, hWbNext.2.2.2.2.2, hMs.stageMatch.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+      by rw [hWbNext.2.2.2.2.2, hMs.stageMatch.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
          exact (hAux.storeDataDef w' (Or.inr hWG')).1.symm,
       by rw [v.hDc.1]
          exact hDcP.2.1 (by rw [v.hDc.2.2.2.1]; exact hLdr0)
            (by rw [v.hDc.2.2.2.2.1]; exact hP2Ldr0)⟩,
-    fun hWr0 hHitsNe hCol0 => ?_⟩
-  · -- Load data: `oneHotSelect4 waysHits ways = g'.archMem0.readWord32 (wordAlign32 w'.storeAddr)`
-    have hExHit : ∃ wk : Fin 4,
-        (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
-          wk.val 1 = 1#1 := Classical.byContradiction fun hAll => by
-      apply hHitsNe; apply BitVec.eq_of_getLsbD_eq; intro k hk
-      rw [BitVec.getLsbD_zero]
-      cases hT : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.getLsbD k
-      · rfl
-      · exact False.elim (hAll ⟨⟨k, hk⟩, by rw [bv1_extract_eq_ofBool, hT]; decide⟩)
-    obtain ⟨wk, hWkHit⟩ := hExHit
-    have hWkTag : tagWordValid ((s.2.dcacheTags wk).mem (w'.storeAddr.extractLsb' 5 7)) = 1#1 ∧
-        tagWordAddr ((s.2.dcacheTags wk).mem (w'.storeAddr.extractLsb' 5 7)) =
-          w'.storeAddr.extractLsb' 12 20 := by
-      rw [hHitsEq, wayHits4_bit_iff, hTagRdEq wk, hSA.2.2.2.2.2.2.1 wk] at hWkHit; exact hWkHit
-    have hUniq : ∀ w2 : Fin 4, w2 ≠ wk →
-        (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
-          w2.val 1 = 0#1 := fun w2 hNe => by
-      rcases bv1_cases
-        ((DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.waysHits.extractLsb'
-        w2.val 1) with h0 | h1; exact h0
-      rw [hHitsEq, wayHits4_bit_iff, hTagRdEq w2, hSA.2.2.2.2.2.2.1 w2] at h1
-      exact absurd (hSide.dcacheUniqueTag _ w2 wk h1.1 hWkTag.1 (h1.2.trans hWkTag.2.symm)) hNe
-    rw [oneHotSelect4_eq_of_unique _ _ wk hWkHit
-        (fun w2 h2 => Classical.byContradiction
-          (fun hNe => absurd ((hUniq w2 hNe).symm.trans h2) (by decide))),
-      v.hDc.1, hDcAdv.1, hDataRdEq wk]
-    have hColWk0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB.collisions.extractLsb'
-        wk.val 1 = 0#1 := by
-      have hAnd0 := congrArg (BitVec.extractLsb' wk.val 1) hCol0
-      have hDist : ∀ (a b : BitVec 4), (a &&& b).extractLsb' wk.val 1 =
-          (a.extractLsb' wk.val 1 &&& b.extractLsb' wk.val 1) := fun a b => by
-        apply BitVec.eq_of_getLsbD_eq; intro i hi
-        simp [BitVec.getLsbD_and, hi]
-      rw [hDist, hWkHit, bv1_and_one] at hAnd0
-      simpa using hAnd0
-    have hColEq := hDcCol.2.1 (by rw [v.hDc.2.2.2.2.2.2.2.1]; exact hWS0)
-    rw [v.hDc.1, hColEq, v.hDc.2.2.2.1] at hColWk0
-    have hDistOr : ∀ (a b : BitVec 4), (a ||| b).extractLsb' wk.val 1 =
-        (a.extractLsb' wk.val 1 ||| b.extractLsb' wk.val 1) := fun a b => by
-      apply BitVec.eq_of_getLsbD_eq; intro i hi
-      simp [BitVec.getLsbD_or, hi]
-    rw [hDistOr] at hColWk0
-    have hSACol0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.collisions.extractLsb'
-        wk.val 1 = 0#1 := by
-      rcases bv1_cases
-        ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.collisions.extractLsb'
-        wk.val 1) with h0 | h1; exact h0
-      rw [h1, bv1_one_or] at hColWk0; exact absurd hColWk0 (by decide)
-    have hDataMem0 := hSA.2.2.2.2.2.2.2 hWr0 wk hSACol0
-      (hSA.2.2.2.2.2.2.1 wk ▸ hWkTag.1) (hSA.2.2.2.2.2.2.1 wk ▸ hWkTag.2)
-    rw [hDataMem0, hArch.2]
-    cases hWbOld : g.wbG with
-    | none => simp [PipeGhost.archMem1, hWbOld]
-    | some wb0 =>
-      simp only [PipeGhost.archMem1, hWbOld, Option.elim, StageGhostEntry.applyMem]
-      cases hStB : wb0.isStore with
-      | false => rfl
-      | true =>
-        by_cases hSameW : wordAlign32 w'.storeAddr = wordAlign32 wb0.storeAddr
-        · exfalso
-          have hWs0 := hInv.stageSpec.wbSpec wb0 hWbOld
-          have hStDef := hWs0.isStoreDef; rw [hStB] at hStDef
-          have hWbEn1 : wb0.ctrl.memEn = 1#1 := by
-            rcases bv1_cases wb0.ctrl.memEn with h0 | h1
-            · rw [h0] at hStDef; simp at hStDef
-            · exact h1
-          have hWbWr1 : wb0.ctrl.memWr = 1#1 := by
-            rcases bv1_cases wb0.ctrl.memWr with h0 | h1
-            · rw [h0] at hStDef; simp at hStDef
-            · exact h1
-          have hMaskNe := (hSide.noSubwordStoreLoadAlias wb0 hWbOld hWbEn1 hWbWr1).1
-            w' hWG' hMem1 hWr0 hSameW
-          have hAlExt : ∀ (x : BitVec 32) (lo len : Nat), 2 ≤ lo → lo + len ≤ 32 →
-              (wordAlign32 x).extractLsb' lo len = x.extractLsb' lo len :=
-                fun x lo len hlo hhi => by
-            unfold wordAlign32; apply BitVec.eq_of_getLsbD_eq; intro i hi
-            simp only [BitVec.getLsbD_extractLsb', hi, decide_true, Bool.true_and,
-              BitVec.getLsbD_and]
-            have hM : (4294967292#32 : BitVec 32).getLsbD (lo + i) = true := by
-              have hEq : (4294967292#32 : BitVec 32) = ~~~3#32 := by decide
-              simp only [hEq, BitVec.getLsbD_not, show lo + i < 32 by omega, decide_true,
-                Bool.true_and]
-              have h3 : (3#32 : BitVec 32).getLsbD (lo + i) = false := by
-                simp only [BitVec.getLsbD, BitVec.toNat_ofNat]
-                exact Nat.testBit_lt_two_pow (by
-                  have : 2 ^ 2 ≤ 2 ^ (lo + i) := Nat.pow_le_pow_right (by omega) (by omega)
-                  omega)
-              rw [h3]; rfl
-            rw [hM, Bool.and_true]
-          have hSetEq : wb0.storeAddr.extractLsb' 5 7 = w'.storeAddr.extractLsb' 5 7 := by
-            have h := congrArg (BitVec.extractLsb' 5 7) hSameW
-            rw [hAlExt _ 5 7 (by omega) (by omega), hAlExt _ 5 7 (by omega) (by omega)] at h
-            exact h.symm
-          have hTagEq : wb0.storeAddr.extractLsb' 12 20 = w'.storeAddr.extractLsb' 12 20 := by
-            have h := congrArg (BitVec.extractLsb' 12 20) hSameW
-            rw [hAlExt _ 12 20 (by omega) (by omega), hAlExt _ 12 20 (by omega) (by omega)] at h
-            exact h.symm
-          have hWbHitWk := hAux.wbStageBHitsMatch wb0 hWbOld hWbEn1 hWbWr1 wk
-            (by rw [hSetEq]; exact hWkTag.1) (by rw [hSetEq, hTagEq]; exact hWkTag.2)
-          have hWbMs := hWs0.memStageBMatch hWbEn1
-          have hWbV1 : (cpuStages s.1).2.2.1.1 = 1#1 := hInv.wbPresence.mp (by simp [hWbOld])
-          have hWbEnRaw : (cpuStages s.1).2.2.1.2.2.2.1.2.2.2.1 = 1#1 :=
-            hWs0.ctrlMatch.2.2.2.1.trans hWbEn1
-          have hDcV1 : v.dcWbValid = 1#1 := by
-            rw [v.hW1.2.2.1, hWbV1, hWbEnRaw, hW.ptwWb0]; decide
-          have hHitsNe0 : (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.waysHits ≠
-              0#4 := fun h0 => by
-            have h1 := congrArg (BitVec.extractLsb' wk.val 1) h0
-            have hZ : (0#4 : BitVec 4).extractLsb' wk.val 1 = 0#1 := by
-              apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-            rw [hWbHitWk, hZ] at h1; exact absurd h1 (by decide)
-          have hP2Props : v.dcComb.2.2.1.2.1 = 0#1 ∧ v.dcComb.2.2.1.2.2.2.1 = 0#1 ∧
-              v.dcComb.2.2.1.2.2.2.2.1 = 0#1 := by
-            have hDcM := dcacheWbComb_m2_spec
-              ((cpuDCache s.1), v.dcWbValid, (cpuStages s.1).2.2.1.2.2.2.2.2.1, v.axiOut.1,
-               v.axiOut.2.1.1, v.axiOut.2.1.2.2.1, v.axiOut.2.1.2.1, ())
-              hDcV1 hWbMs.2.2.2.2.1 hWbMs.2.2.2.2.2.1
-              hWbMs.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.1
-              hWbMs.2.2.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.1
-              hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.1 hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-              hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-            rw [v.hW1.2.2.2]
-            refine ⟨hDcM.2.2.2.1, ?_, ?_⟩
-            · change ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.isAmo &&& _) =
-                0#1
-              rw [hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; simp
-            · change ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.isLrsc &&& _) =
-                0#1
-              rw [hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.1]; simp
-          have hCpuWr1 : v.dcIn.2.2.2.2.2.1.1 &&&
-              (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageBMmu.isIoAccess
-                == 0#1) &&&
-              ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.wr &&&
-              (BitVec.ofBool (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
-                (cpuDCache s.1)).stageB.waysHits == 0#4) == 0#1) &&&
-              (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.1 == 0#1) &&&
-              (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.2.1 == 0#1) &&&
-               BitVec.ofBool (v.dcIn.2.2.1.2.1 == 0#1)))))) = 1#1 := by
-            rw [v.hDc.2.2.2.2.2.2.2.1, v.hDc.2.2.2.2.1]; dsimp only
-            rw [hDcV1, hWbMs.2.2.2.2.1, hWbMs.2.2.2.2.2.2.2.2.2.2.1, hWbWr1,
-              hP2Props.1, hP2Props.2.1, hP2Props.2.2, beq_false_of_ne hHitsNe0]; decide
-          have hAddrLo : (DataCache.DataCacheStateRec.ofQ
-              (cpuDCache s.1)).stageBMmu.physicalAddress.extractLsb' 2 10 =
-              v.dcIn.2.2.2.2.1.2.2.1.extractLsb' 2 10 := by
-            have hRfRaw : (cpuStages s.1).2.1.2.2.2.2.2.2.1 = w'.storeAddr := hSA.1.symm
-            have hLo10 : (w'.storeAddr.extractLsb' 0 12).extractLsb' 2 10 =
-                w'.storeAddr.extractLsb' 2 10 := by
-              apply BitVec.eq_of_getLsbD_eq; intro i hi; simp [hi]
-            rw [hWbMs.2.2.2.1, hDcInMs]; dsimp only; rw [hRfRaw, hLo10]
-            have h := congrArg (BitVec.extractLsb' 2 10) hSameW
-            rw [hAlExt _ 2 10 (by omega) (by omega), hAlExt _ 2 10 (by omega) (by omega)] at h
-            exact h.symm
-          have hCol1 : (Lsu.wrCollides (var := QType.interp) (fn := QType.interpFn)
-              (.const (v.dcIn.2.2.2.2.2.1.1 &&&
-                (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
-                  (cpuDCache s.1)).stageBMmu.isIoAccess == 0#1) &&&
-                ((DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.req.wr &&&
-                (BitVec.ofBool (BitVec.ofBool ((DataCache.DataCacheStateRec.ofQ
-                  (cpuDCache s.1)).stageB.waysHits == 0#4) == 0#1) &&&
-                (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.1 == 0#1) &&&
-                (BitVec.ofBool (v.dcIn.2.2.1.2.2.2.2.1 == 0#1) &&&
-                 BitVec.ofBool (v.dcIn.2.2.1.2.1 == 0#1))))))))
-              (.const ((DataCache.DataCacheStateRec.ofQ
-                (cpuDCache s.1)).stageBMmu.physicalAddress.extractLsb' 2 10))
-              (.const (v.dcIn.2.2.2.2.1.2.2.1.extractLsb' 2 10))
-              (.const (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageA.mask)
-              (.const (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageB.mask)).interp =
-              1#1 := by
-            rw [hCpuWr1, hAddrLo, hSA.2.2.2.2.2.1, hWbMs.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
-            dsimp only [Lsu.wrCollides, QExpr.interp, QUnop.interp, QBinop.interp]
-            rw [beq_self_eq_true, beq_false_of_ne hMaskNe]; decide
-          rw [hCol1] at hColWk0
-          simp only [show (1#1 != 0#1) = true by decide, ↓reduceIte, hWbHitWk,
-            bv1_or_one] at hColWk0
-          exact absurd hColWk0 (by decide)
-        · exact (readWord32_writeMasked32_ne g.archMem0 w'.storeAddr wb0.storeAddr
-            wb0.storeData wb0.storeMask hSameW).symm
+    wbStageSpec_loadData_adv hInv hAux hSide v hW w' hWG' hWS0 hMem1 hLdr0 hArch.2 hHitsEq
+      (by rw [v.hDc.1, hDcAdv.1])⟩
 
-set_option maxHeartbeats 600000 in
+public section
+
 /-- WriteBack stage specification preservation across 1 live `CoreBusStep`. -/
 theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
     {s s' : CoreBridge.CoreWithRams} {env env' : Bao1xBusEnvState}
@@ -1577,21 +1548,7 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
     let g' := nextPipeGhost v g
     ∀ w', g'.wbG = some w' → WbStageSpec s' env' w' g'.archReg0 g'.archMem0 := by
   have hPres := pipeGhost_presence_and_arch_preserve hInv hStep hNoRst hDbgIdle hSide hBare' v hW
-  have hWbExc0 : (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-      ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)) = 0#1 := by
-    have hE0 : (cpuCsrTrap s.1).2.1.2.2.1.1 = 0#4 := hInv.bareMMode.excValidsZero
-    rw [hE0, hW.wbBusExc0]; simp
-  let arbT : StageRegs.StageArbCtrl.interp :=
-    (v.stitch.2.2.2.2.2.1, v.arbOut.1.2.2.2.2.1, v.arbOut.2.1.2.2.2.1,
-      v.arbOut.2.1.2.2.2.2.1, v.arbOut.2.1.2.1, v.arbOut.2.2.1.2.2.2.1,
-      v.arbOut.2.2.1.2.2.2.2.1, v.arbOut.2.2.1.2.1, v.arbOut.2.2.2.1.2.2.2.1,
-      v.arbOut.2.2.2.1.2.1, (BitVec.ofBool (v.wbCommit.2.1 == 0#1) &&&
-        ((cpuCsrTrap s.1).2.1.2.2.1.1.extractLsb' 3 1 ||| v.wbCommit.2.2.1)), ())
-  have hStg := stageRegsNext_full_vals (cpuStages s.1) arbT v.stgDp hWbExc0
-    (v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.2 hW.mmuBypass.2)
-  have hStgEq : StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1) =
-      StageRegs.PipeStagesStateRec.ofQ (StageRegs.qStageRegsStep.stepFn (cpuStages s.1)
-        (0#1, arbT, v.stgDp, ())).1 := by rw [v.hStages.1, hW.effRst0]
+  have hStg := hW.stageRegsNext hInv.bareMMode.excValidsZero
   have hDcP := dcacheNext_stageAB_projs v.dcIn (v.hDc.2.2.1.trans hW.effRst0)
     (by rw [v.hDc.2.2.2.1]; exact hInv.bareMMode.dcFlushDone)
   let divIn : MulDiv.DivRegsIn.qtype.interp :=
@@ -1628,11 +1585,11 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
     refine ⟨hCodeEq.symm ▸ hMs.fetchedCode, hMs.pcAligned, hMs.nextPcAligned,
       hArch.1.symm ▸ hMs.rs1Match, hArch.1.symm ▸ hMs.rs2Match, hMs.isStoreDef,
       hArch.1.symm ▸ hArch.2.symm ▸ hMs.execMatch,
-      by rw [hStgEq, hWbNext.1]; exact hMs.stageMatch.1,
-      by rw [hStgEq, hWbNext.2.1]; exact hMs.stageMatch.2.1,
-      by rw [hStgEq, hWbNext.2.2.1]; exact hMs.stageMatch.2.2.1, ?_, ?_, ?_, ?_⟩
+      by rw [hWbNext.1]; exact hMs.stageMatch.1,
+      by rw [hWbNext.2.1]; exact hMs.stageMatch.2.1,
+      by rw [hWbNext.2.2.1]; exact hMs.stageMatch.2.2.1, ?_, ?_, ?_, ?_⟩
     · -- ctrlMatch
-      rw [hStgEq, hWbNext.2.2.2.1]
+      rw [hWbNext.2.2.2.1]
       exact ⟨hMs.stageMatch.2.2.2.1, hMs.stageMatch.2.2.2.2.1, hMs.stageMatch.2.2.2.2.2.1,
         hMs.stageMatch.2.2.2.2.2.2.1, hMs.stageMatch.2.2.2.2.2.2.2.1,
         hMs.stageMatch.2.2.2.2.2.2.2.2.1, hMs.stageMatch.2.2.2.2.2.2.2.2.2.1⟩
@@ -1660,7 +1617,7 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
       exact hEx.2.1.symm
     · -- aluDataMatch
       intro hMem0 hMul0
-      rw [hStgEq, hWbNext.2.2.2.2.1,
+      rw [hWbNext.2.2.2.2.1,
         show (StageRegs.StageDatapathInRec.ofQ v.stgDp).memRfWriteData = v.memRfComb from
           v.hStages.2.2.2.2.2.2.2.2.2.2.2.2.1, v.hDp2.2.2.2.2.2]
       have hEx := hMs.execMatch.2
@@ -1724,10 +1681,10 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
     refine ⟨hCodeEq.symm ▸ hWs.fetchedCode, hWs.pcAligned, hWs.nextPcAligned,
       hHold.1.symm ▸ hWs.rs1Match, hHold.1.symm ▸ hWs.rs2Match, hWs.isStoreDef,
       hHold.1.symm ▸ hHold.2.1.symm ▸ hWs.execMatch,
-      by rw [hStgEq, hWbNext.1]; exact hWs.pcMatch,
-      by rw [hStgEq, hWbNext.2.1]; exact hWs.funct3Match,
-      by rw [hStgEq, hWbNext.2.1]; exact hWs.rdMatch,
-      by rw [hStgEq, hWbNext.2.2.1]; exact hWs.ctrlMatch,
+      by rw [hWbNext.1]; exact hWs.pcMatch,
+      by rw [hWbNext.2.1]; exact hWs.funct3Match,
+      by rw [hWbNext.2.1]; exact hWs.rdMatch,
+      by rw [hWbNext.2.2.1]; exact hWs.ctrlMatch,
       fun hMul1 => by
         have hMW : (cpuMulDiv s'.1).2.2.1 = (cpuMulDiv s.1).2.2.1 := by
           rw [v.hRfMd.2, hMdP.2.2, hWS1]
@@ -1738,7 +1695,7 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
             (cpuMulDiv s'.1).2.2.1.1, (cpuMulDiv s'.1).2.2.1.2.1, ()) = w'.wbData
           rw [hMW]; exact hM.2⟩,
       fun hMem0 hMul0 => by
-        rw [hStgEq, hWbNext.2.2.2.1]; exact hWs.aluDataMatch hMem0 hMul0,
+        rw [hWbNext.2.2.2.1]; exact hWs.aluDataMatch hMem0 hMul0,
       fun hMem1 => by
         have hM := hWs.memStageBMatch hMem1
         have hDcEqB : (DataCache.DataCacheStateRec.ofQ (cpuDCache s'.1)).stageB =
@@ -1748,7 +1705,7 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
             (DataCache.DataCacheStateRec.ofQ (cpuDCache s.1)).stageBMmu := by
           rw [v.hDc.1, hDcHold.2, v.hDc.2.2.2.1]
         dsimp only
-        rw [hStgEq, hWbNext.2.2.2.1, hWbNext.2.2.2.2, hDcEqB, hDcEqM, hHold.2.1]
+        rw [hWbNext.2.2.2.1, hWbNext.2.2.2.2, hDcEqB, hDcEqM, hHold.2.1]
         refine ⟨hM.1, hM.2.1, hM.2.2.1, hM.2.2.2.1, hM.2.2.2.2.1, hM.2.2.2.2.2.1,
           hM.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2.2.2.1,
           hM.2.2.2.2.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2.2.2.2.2.1, hM.2.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1776,6 +1733,6 @@ theorem wbStageSpec_preserve {img : ByteArray} {baseAddr : BitVec 32}
         exact hDcP.2.1 (by rw [v.hDc.2.2.2.1]; exact hSt.2.2.2)
           (by rw [v.hDc.2.2.2.2.1]; exact hP2Ldr0)⟩
 
-end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
-
 end
+
+end LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines

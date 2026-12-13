@@ -280,7 +280,7 @@ private theorem sim_st_addr_prep {P : Prog} {a : AVM.State} {c : VM.State} {fn :
     dsimp only
     rw [mem_storeInt_def, int_toBytes_natCast']
 
-private theorem sim_st_addr_finish {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
+public theorem sim_st_addr_finish {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
     (hwf : Prog.wf P = true) (hrel : StateRel P a c)
     (hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
     (hle : fn.entry.toNat ≤ a.pc) (hlt : a.pc < fn.entry.toNat + fn.codeLen.toNat)
@@ -306,7 +306,93 @@ private theorem sim_st_addr_finish {P : Prog} {a : AVM.State} {c : VM.State} {fn
       (memRefines_loadBytes href hmem hk hload).1
   exact stateRel_next_store hwf hrel hfn hfr hle hlt hr hget hnot hk hload hsz hlist
 
+private theorem sim_brc {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
+    (hwf : Prog.wf P = true) (hrel : StateRel P a c)
+    (hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
+    (hle : fn.entry.toNat ≤ a.pc) (hlt : a.pc < fn.entry.toNat + fn.codeLen.toNat)
+    (hr : a.retCount = fn.retCount.toNat)
+    {ins : Instr} (hget : P.code[a.pc]? = some ins) (hnot : ins.isTerminator = false)
+    {p : UInt64 → UInt64 → Bool} {sa sb : Slot} {tgt : UInt32}
+    (hsem : ins.sem = .brc p sa sb tgt)
+    (ha : sa.toNat < fn.numSlots.toNat) (hb : sb.toNat < fn.numSlots.toNat)
+    (htgt : tgtInRange fn tgt = true) :
+    ∃ (haOk : Frame.SlotOk c.hi sa) (hbOk : Frame.SlotOk c.hi sb),
+      let cond := p (Frame.get c.hi sa haOk hfr.hi_lt_usize)
+        (Frame.get c.hi sb hbOk hfr.hi_lt_usize)
+      AVM.dstep P ins.sem a = .next { a with pc := if cond then tgt.toNat else a.pc + 1 } ∧
+      StateRel P { a with pc := if cond then tgt.toNat else a.pc + 1 }
+        ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩ := by
+  have haOk := hfr.slotOk ha; have hbOk := hfr.slotOk hb
+  refine ⟨haOk, hbOk, ?_, stateRel_branch hwf hrel hfn hfr hle hlt hr hget hnot _ tgt htgt⟩
+  rw [hsem]; dsimp only [AVM.dstep]
+  rw [hfr.get ha haOk hfr.hi_lt_usize, hfr.get hb hbOk hfr.hi_lt_usize]
+
+private theorem sim_brcI {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
+    (hwf : Prog.wf P = true) (hrel : StateRel P a c)
+    (hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
+    (hle : fn.entry.toNat ≤ a.pc) (hlt : a.pc < fn.entry.toNat + fn.codeLen.toNat)
+    (hr : a.retCount = fn.retCount.toNat)
+    {ins : Instr} (hget : P.code[a.pc]? = some ins) (hnot : ins.isTerminator = false)
+    {p : UInt64 → UInt64 → Bool} {sa : Slot} {imm : UInt64} {tgt : UInt32}
+    (hsem : ins.sem = .brcI p sa imm tgt)
+    (ha : sa.toNat < fn.numSlots.toNat) (htgt : tgtInRange fn tgt = true) :
+    ∃ (haOk : Frame.SlotOk c.hi sa),
+      let cond := p (Frame.get c.hi sa haOk hfr.hi_lt_usize) imm
+      AVM.dstep P ins.sem a = .next { a with pc := if cond then tgt.toNat else a.pc + 1 } ∧
+      StateRel P { a with pc := if cond then tgt.toNat else a.pc + 1 }
+        ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩ := by
+  have haOk := hfr.slotOk ha
+  refine ⟨haOk, ?_, stateRel_branch hwf hrel hfn hfr hle hlt hr hget hnot _ tgt htgt⟩
+  rw [hsem]; dsimp only [AVM.dstep]; rw [hfr.get ha haOk hfr.hi_lt_usize]
+
+private theorem sim_brv {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
+    (hwf : Prog.wf P = true) (hrel : StateRel P a c)
+    (hfn : fn ∈ P.fns.toList) (hfr : FrameRel fn.numSlots a.frame c.hi)
+    (hle : fn.entry.toNat ≤ a.pc) (hlt : a.pc < fn.entry.toNat + fn.codeLen.toNat)
+    (hr : a.retCount = fn.retCount.toNat)
+    {ins : Instr} (hget : P.code[a.pc]? = some ins) (hnot : ins.isTerminator = false)
+    {p : UInt64 → Bool} {sb si : Slot} {tgt : UInt32}
+    (hsem : ins.sem = .brv p sb si tgt)
+    (hb : sb.toNat < fn.numSlots.toNat) (hi : si.toNat < fn.numSlots.toNat)
+    (htgt : tgtInRange fn tgt = true) (hnottrap : AVM.dstep P ins.sem a ≠ .trap) :
+    ∃ (hbOk : Frame.SlotOk c.hi sb) (hiOk : Frame.SlotOk c.hi si)
+      (hfit : (Frame.get c.hi sb hbOk hfr.hi_lt_usize +
+        Frame.get c.hi si hiOk hfr.hi_lt_usize).toUSize.toNat < c.mem.size),
+      let addr := Frame.get c.hi sb hbOk hfr.hi_lt_usize + Frame.get c.hi si hiOk hfr.hi_lt_usize
+      let v := ld1 c.mem addr.toUSize hfit
+      v.toNat < 256 ∧
+      AVM.dstep P ins.sem a = .next { a with pc := if p v then tgt.toNat else a.pc + 1 } ∧
+      StateRel P { a with pc := if p v then tgt.toNat else a.pc + 1 }
+        ⟨if p v then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩ := by
+  have hbOk := hfr.slotOk hb; have hiOk := hfr.slotOk hi
+  have hmem := hrel.2.2.1; have href := hrel.2.2.2.1; have hhi := hfr.hi_lt_usize
+  let addr := Frame.get c.hi sb hbOk hhi + Frame.get c.hi si hiOk hhi
+  rw [hsem] at hnottrap ⊢; dsimp only [AVM.dstep] at hnottrap ⊢
+  rw [← hfr.get hb hbOk hhi, ← hfr.get hi hiOk hhi] at hnottrap ⊢
+  cases hm : AVM.memLoad a.mem 1 false addr 0xff with
+  | none =>
+    rw [show AVM.memLoad a.mem 1 false (Frame.get c.hi sb hbOk hhi +
+      Frame.get c.hi si hiOk hhi) 0xff = none from hm] at hnottrap
+    exact absurd rfl hnottrap
+  | some v =>
+    obtain ⟨bs, hbs, hfit0, hv⟩ := memLoad_bytes_spec (by decide) hmem href hm
+    have hadr := addr_toUSize_toNat (by decide) hfit0 hmem
+    have hld := ld1_of_loadBytes href hmem hbs (by simpa [u64_ofBitVec_toBitVec] using hadr.2)
+    simp only [u64_ofBitVec_toBitVec] at hld
+    have hv_lt : (ld1 c.mem addr.toUSize hadr.2).toNat < 256 := ld1_lt_256 ..
+    have hv_eq : v = ld1 c.mem addr.toUSize hadr.2 := by
+      rw [hv, ← hld, u64_and_ff_of_lt_256 hv_lt]
+    refine ⟨hbOk, hiOk, hadr.2, hv_lt, ?_,
+      stateRel_branch hwf hrel hfn hfr hle hlt hr hget hnot _ tgt htgt⟩
+    dsimp only; rw [hv_eq]
+
 /-! ## 5. Superinstruction Dispatch (`stepSafe_eq_dstep_super`) -/
+
+public section
+macro "inv_instr_wf " h:ident : tactic =>
+  `(tactic| (dsimp only [Instr.wf] at $h:ident
+             simp only [Bool.and_eq_true, decide_eq_true_eq] at $h:ident))
+end
 
 /-- Simulation bridge for all superinstruction constructors. -/
 public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State} {fn : FnInfo}
@@ -332,11 +418,11 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     have := Array.getElem?_eq_some_iff.mp hget
     simpa [Array.uget, ← hrel.2.1] using this.2
   have hmem := hrel.2.2.1; have href := hrel.2.2.2.1; have hhi := hfr.hi_lt_usize
-  cases ins <;> (simp only at hcase hins_wf; try exact False.elim hcase)
-  all_goals unfold Instr.wf at hins_wf; simp only [Bool.and_eq_true, decide_eq_true_eq] at hins_wf
+  cases ins <;> (dsimp only at hcase; try exact False.elim hcase)
+  all_goals inv_instr_wf hins_wf
   case ld4x d sb si disp m =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + (Frame.get c.hi si hiOk hhi <<< 2) + disp
@@ -347,29 +433,29 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1.1
            vv hdOk hhi⟩
   case st4x sv sb si disp =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      by rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]
          simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st4_eq_spec c.mem _ _ hfit hmem)⟩
   case ld1x d sb si disp m =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi, u64_shl_zero] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + Frame.get c.hi si hiOk hhi + disp
@@ -380,30 +466,30 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi, u64_shl_zero]
          exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1.1
            vv hdOk hhi⟩
   case st1x sv sb si disp =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi, u64_shl_zero] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi, u64_shl_zero]
          exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st1_eq_spec ..)⟩
   case ld8d d sb disp m =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + disp
@@ -414,29 +500,29 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1
            vv hdOk hhi⟩
   case st8d sv sb disp =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      by rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]
          simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st8_eq_spec c.mem _ _ hfit hmem)⟩
   case ld8x d sb si disp m =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + (Frame.get c.hi si hiOk hhi <<< 3) + disp
@@ -447,29 +533,29 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1.1
            vv hdOk hhi⟩
   case st8x sv sb si disp =>
     have hbOk := hfr.slotOk hins_wf.1.2; have hiOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, hiOk, fun _ _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.2 hbOk hhi, ← hfr.get hins_wf.2 hiOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      by rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]
          simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st8_eq_spec c.mem _ _ hfit hmem)⟩
   case ld4d d sb disp m =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + disp
@@ -480,29 +566,29 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1
            vv hdOk hhi⟩
   case st4d sv sb disp =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only
+      by rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]
          simp only [Bool.false_eq_true, ↓reduceDIte],
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st4_eq_spec c.mem _ _ hfit hmem)⟩
   case ld1d d sb disp m =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hdOk, bs, hbs, hfit, hstep⟩ := sim_ld_addr_k hrel hfr (by decide) hins_wf.1 hnottrap
     let addr := Frame.get c.hi sb hbOk hhi + disp
@@ -513,175 +599,59 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hdOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, ⟨c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by rw [← hld]; exact stateRel_next_frame hwf hrel hfn hfr hle hlt hr hget rfl hins_wf.1
            vv hdOk hhi⟩
   case st1d sv sb disp =>
     have hbOk := hfr.slotOk hins_wf.2
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
+    dsimp only [Instr.sem, AVM.dstep] at hnottrap
     rw [← hfr.get hins_wf.2 hbOk hhi] at hnottrap
     obtain ⟨hvOk, oldBs, hload, hfit, hstep⟩ :=
       sim_st_addr_prep hrel hfr (by decide) hins_wf.1 hnottrap
     let hs : VM.SafeStep P c :=
       ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hvOk, hbOk, fun _ _ => hfit⟩⟩
     refine ⟨hs, h_uget, _, _,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.2 hbOk hhi]; exact hstep,
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       sim_st_addr_finish hwf hrel hfn hfr hle hlt hr hget rfl (by decide) hload
         (st1_eq_spec ..)⟩
-  case jeq sa sb tgt =>
-    have haOk := hfr.slotOk hins_wf.1.1; have hbOk := hfr.slotOk hins_wf.1.2
-    let cond := Frame.get c.hi sa haOk hhi == Frame.get c.hi sb hbOk hhi
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-         rw [← hfr.get hins_wf.1.1 haOk hhi, ← hfr.get hins_wf.1.2 hbOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jne sa sb tgt =>
-    have haOk := hfr.slotOk hins_wf.1.1; have hbOk := hfr.slotOk hins_wf.1.2
-    let cond := Frame.get c.hi sa haOk hhi != Frame.get c.hi sb hbOk hhi
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-         rw [← hfr.get hins_wf.1.1 haOk hhi, ← hfr.get hins_wf.1.2 hbOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jult sa sb tgt =>
-    have haOk := hfr.slotOk hins_wf.1.1; have hbOk := hfr.slotOk hins_wf.1.2
-    let cond : Bool := decide (Frame.get c.hi sa haOk hhi < Frame.get c.hi sb hbOk hhi)
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-         rw [← hfr.get hins_wf.1.1 haOk hhi, ← hfr.get hins_wf.1.2 hbOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; simp [cond],
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case juge sa sb tgt =>
-    have haOk := hfr.slotOk hins_wf.1.1; have hbOk := hfr.slotOk hins_wf.1.2
-    let cond : Bool := decide (Frame.get c.hi sb hbOk hhi ≤ Frame.get c.hi sa haOk hhi)
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-         rw [← hfr.get hins_wf.1.1 haOk hhi, ← hfr.get hins_wf.1.2 hbOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; simp [cond],
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jeqI sa imm tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := Frame.get c.hi sa haOk hhi == imm
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jneI sa imm tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := Frame.get c.hi sa haOk hhi != imm
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jtst sa imm tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := (Frame.get c.hi sa haOk hhi &&& imm) != 0
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jntst sa imm tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := (Frame.get c.hi sa haOk hhi &&& imm) == 0
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jsgt8 sa tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := isSgt8 (Frame.get c.hi sa haOk hhi)
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; simp [cond, isSgt8],
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jslt8 sa tgt =>
-    have haOk := hfr.slotOk hins_wf.1
-    let cond := isSlt8 (Frame.get c.hi sa haOk hhi)
-    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget,
-      { a with pc := if cond then tgt.toNat else a.pc + 1 },
-      ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only; rw [← hfr.get hins_wf.1 haOk hhi],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-      stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jvgt sb si tgt =>
-    have hbOk := hfr.slotOk hins_wf.1.1; have hiOk := hfr.slotOk hins_wf.1.2
-    let addr := Frame.get c.hi sb hbOk hhi + Frame.get c.hi si hiOk hhi
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
-    rw [← hfr.get hins_wf.1.1 hbOk hhi, ← hfr.get hins_wf.1.2 hiOk hhi] at hnottrap
-    cases hm : AVM.memLoad a.mem 1 false addr 0xff with
-    | none => rw [show AVM.memLoad a.mem 1 false (Frame.get c.hi sb hbOk hhi +
-        Frame.get c.hi si hiOk hhi) 0xff = none from hm] at hnottrap; simp at hnottrap
-    | some v =>
-      obtain ⟨bs, hbs, hfit, hv⟩ := memLoad_bytes_spec (by decide) hmem href hm
-      have hadr := addr_toUSize_toNat (by decide) hfit hmem
-      have hld := ld1_of_loadBytes href hmem hbs (by simpa [u64_ofBitVec_toBitVec] using hadr.2)
-      simp only [u64_ofBitVec_toBitVec] at hld
-      have hv_lt : (ld1 c.mem addr.toUSize hadr.2).toNat < 256 := ld1_lt_256 ..
-      have hv_eq : v = ld1 c.mem addr.toUSize hadr.2 := by
-        rw [hv, ← hld, u64_and_ff_of_lt_256 hv_lt]
-      have hsgt : isSgt8 v = decide (ld1 c.mem addr.toUSize hadr.2 - 1 < 0x7f) := by
-        rw [hv_eq]; exact isSgt8_of_lt_256 hv_lt
-      let cond : Bool := decide (ld1 c.mem addr.toUSize hadr.2 - 1 < 0x7f)
-      let hs : VM.SafeStep P c :=
-        ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hbOk, hiOk, fun _ _ _ => hadr.2⟩⟩
-      refine ⟨hs, h_uget,
-        { a with pc := if cond then tgt.toNat else a.pc + 1 },
-        ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-        by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-           rw [← hfr.get hins_wf.1.1 hbOk hhi, ← hfr.get hins_wf.1.2 hiOk hhi, hm]
-           dsimp only; rw [hsgt],
-        by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; simp [cond, addr],
-        stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
-  case jvge sb si tgt =>
-    have hbOk := hfr.slotOk hins_wf.1.1; have hiOk := hfr.slotOk hins_wf.1.2
-    let addr := Frame.get c.hi sb hbOk hhi + Frame.get c.hi si hiOk hhi
-    unfold Instr.sem AVM.dstep at hnottrap; dsimp only at hnottrap
-    rw [← hfr.get hins_wf.1.1 hbOk hhi, ← hfr.get hins_wf.1.2 hiOk hhi] at hnottrap
-    cases hm : AVM.memLoad a.mem 1 false addr 0xff with
-    | none => rw [show AVM.memLoad a.mem 1 false (Frame.get c.hi sb hbOk hhi +
-        Frame.get c.hi si hiOk hhi) 0xff = none from hm] at hnottrap; simp at hnottrap
-    | some v =>
-      obtain ⟨bs, hbs, hfit, hv⟩ := memLoad_bytes_spec (by decide) hmem href hm
-      have hadr := addr_toUSize_toNat (by decide) hfit hmem
-      have hld := ld1_of_loadBytes href hmem hbs (by simpa [u64_ofBitVec_toBitVec] using hadr.2)
-      simp only [u64_ofBitVec_toBitVec] at hld
-      have hv_lt : (ld1 c.mem addr.toUSize hadr.2).toNat < 256 := ld1_lt_256 ..
-      have hv_eq : v = ld1 c.mem addr.toUSize hadr.2 := by
-        rw [hv, ← hld, u64_and_ff_of_lt_256 hv_lt]
-      let cond := isSge8 (ld1 c.mem addr.toUSize hadr.2)
-      let hs : VM.SafeStep P c :=
-        ⟨hpc, hmem, hhi, by rw [h_uget]; exact ⟨hbOk, hiOk, fun _ _ _ => hadr.2⟩⟩
-      refine ⟨hs, h_uget,
-        { a with pc := if cond then tgt.toNat else a.pc + 1 },
-        ⟨if cond then tgt.toUSize else c.pc + 1, c.hi, c.mem, c.stk, c.retCount⟩,
-        by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
-           rw [← hfr.get hins_wf.1.1 hbOk hhi, ← hfr.get hins_wf.1.2 hiOk hhi, hm]
-           dsimp only; rw [hv_eq],
-        by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
-        stateRel_branch hwf hrel hfn hfr hle hlt hr hget rfl cond tgt hins_wf.2⟩
+  case jeq | jne =>
+    obtain ⟨haOk, hbOk, hstep, hrel'⟩ :=
+      sim_brc hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1.1 hins_wf.1.2 hins_wf.2
+    exact ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, by rw [stepSafe_at h_uget]; rfl, hrel'⟩
+  case jult | juge =>
+    obtain ⟨haOk, hbOk, hstep, hrel'⟩ :=
+      sim_brc hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1.1 hins_wf.1.2 hins_wf.2
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨haOk, hbOk⟩⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, ?_, hrel'⟩
+    rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]; simp only [decide_eq_true_eq, ge_iff_le]
+  case jeqI | jneI | jtst | jntst | jslt8 =>
+    obtain ⟨haOk, hstep, hrel'⟩ :=
+      sim_brcI hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1 hins_wf.2
+    exact ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, by rw [stepSafe_at h_uget]; rfl, hrel'⟩
+  case jsgt8 =>
+    obtain ⟨haOk, hstep, hrel'⟩ :=
+      sim_brcI hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1 hins_wf.2
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ haOk⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, ?_, hrel'⟩
+    rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux, isSgt8]; simp only [decide_eq_true_eq]
+  case jvgt =>
+    obtain ⟨hbOk, hiOk, hfit, hv_lt, hstep, hrel'⟩ :=
+      sim_brv hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1.1 hins_wf.1.2 hins_wf.2 hnottrap
+    refine ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨hbOk, hiOk, fun _ _ _ => hfit⟩⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, ?_, hrel'⟩
+    rw [stepSafe_at h_uget]; dsimp only [VM.stepSafeAux]
+    simp only [isSgt8_of_lt_256 hv_lt, decide_eq_true_eq]
+  case jvge =>
+    obtain ⟨hbOk, hiOk, hfit, _, hstep, hrel'⟩ :=
+      sim_brv hwf hrel hfn hfr hle hlt hr hget rfl rfl hins_wf.1.1 hins_wf.1.2 hins_wf.2 hnottrap
+    exact ⟨⟨hpc, hmem, hhi, h_uget ▸ ⟨hbOk, hiOk, fun _ _ _ => hfit⟩⟩, h_uget, _, _,
+      by rw [h_uget]; exact hstep, by rw [stepSafe_at h_uget]; rfl, hrel'⟩
   case incjlt si slim tgt =>
     have hiOk := hfr.slotOk hins_wf.1.1; have hlimOk := hfr.slotOk hins_wf.1.2
     let vi := Frame.get c.hi si hiOk hhi + 1
@@ -696,9 +666,9 @@ public theorem stepSafe_eq_dstep_super {P : Prog} {a : AVM.State} {c : VM.State}
         pc := if vi < vlim then tgt.toNat else a.pc + 1
         frame := AVM.frameSet a.frame si vi },
       ⟨if vi < vlim then tgt.toUSize else c.pc + 1, hi', c.mem, c.stk, c.retCount⟩,
-      by rw [h_uget]; unfold Instr.sem AVM.dstep; dsimp only
+      by rw [h_uget]; dsimp only [Instr.sem, AVM.dstep]
          rw [← hfr.get hins_wf.1.1 hiOk hhi, ← hfr'.get hins_wf.1.2 hlimOk' hhi'],
-      by rw [stepSafe_at h_uget]; unfold VM.stepSafeAux; dsimp only; try rfl,
+      by rw [stepSafe_at h_uget]; rfl,
       by have hrel_tmp : StateRel P
              { a with frame := AVM.frameSet a.frame si vi }
              ⟨c.pc, hi', c.mem, c.stk, c.retCount⟩ := by

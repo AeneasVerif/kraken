@@ -1830,8 +1830,7 @@ private theorem prop_sep_inv_to_hdr {P0 P2 P13 : Mem 64 → Prop} {m : Mem 64} (
 private theorem prop_sep_hdr_to_exit {P0 P1 P2 P3 : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ (P2 ⋆
   (P1 ⋆ P3))) m) : (P0 ⋆ P1 ⋆ P2 ⋆ P3) m := Eq.mp (congrFun (by fperm) m) hm
 private theorem prop_sep_carve3 {P0 A B C Rest ExtR : Mem 64 → Prop} {m : Mem 64} (hm : (P0 ⋆ ((A ⋆
-  (B ⋆ (C ⋆ emp))) ⋆ Rest) ⋆ ExtR) m) : (A ⋆ B ⋆ C ⋆ (P0 ⋆ Rest ⋆ ExtR)) m := Eq.mp (congrFun
-  (by simp only [sep_emp]; ac_rfl) m) hm
+  (B ⋆ (C ⋆ emp))) ⋆ Rest) ⋆ ExtR) m) : (A ⋆ B ⋆ C ⋆ (P0 ⋆ Rest ⋆ ExtR)) m := by fperm hm
 private theorem outer_store5_wp {Γ : Env} {Q : Post [i64]} {X : XPost} (fuelArg : Arg Val i64)
     (fuelV : BitVec 64) {hp propV teV uaV ufV : BitVec 64} {hM : FullHdr} {R_hdr : Mem 64 → Prop} (K
     : Expr Val Cont [i64]) {m0 : Mem 64} (hf : fuelArg.val = fuelV) (_hm0 : (Eq (hM.At hp) ⋆ R_hdr)

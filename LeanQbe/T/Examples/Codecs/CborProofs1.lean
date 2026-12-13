@@ -16,7 +16,9 @@ import LeanQbe.T.Logic.Rules
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
-import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Examples.Codecs.ProofKit
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.FrameCalc.Std.Index64
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.RegionBytes
@@ -57,7 +59,7 @@ def cborExtLenSpec : Spec [i64] [i64] :=
 /-- `cbor_ext_min(mt, ai)` spec. -/
 def cborExtMinSpec : Spec [i64, i64] [i64] :=
   fun (mt, ai, ()) m Q _ =>
-    Q (if mt == 7#64 then (if ai == 24#64 then 32#64 else 0xffffffffffffffff#64)
+    Q (if mt = 7#64 then (if ai = 24#64 then 32#64 else 0xffffffffffffffff#64)
        else if 24 ≤ ai.toNat ∧ ai.toNat ≤ 27 then BitVec.ofNat 64 (cborArgMin ai.toNat)
        else 0xffffffffffffffff#64, ()) m
 /-- `cbor_encode_head(dst, dst_cap, mt, val)` spec. -/
@@ -378,12 +380,10 @@ theorem cborFloatOk_wp (Γ : Env) (h16 : Γ.Has "cbor_f16_ok" cborF16OkSpec)
 
 private theorem u8_setWidth_and255_toBytes (x : BitVec 64) :
     Int.toBytes 1 (BitVec.setWidth 8 (x &&& 255#64)).toInt = [UInt8.ofNat x.toNat] := by
-  have hsw : BitVec.setWidth 8 (x &&& 255#64) =
-      BitVec.ofInt 8 ((UInt8.ofNat x.toNat).toNat : Int) := by
-    rw [BitVec.ofInt_natCast]
-    apply BitVec.eq_of_toNat_eq
-    simp [BitVec.toNat_setWidth, BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod _ 8]
-  rw [hsw, FC.toBytes_ofInt_1_eq, toBytes_u8]
+  rw [ProofKit.u8_setWidth_toBytes,
+    show (255#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 8 - 1) from rfl,
+    BvBits.bv_mask_low_bits_toNat x (by decide), Nat.mod_mod]
+  exact congrArg (· :: []) (UInt8.toNat_inj.mp (by simp [UInt8.toNat_ofNat']))
 
 private theorem cborEncHead_fail {dst : List UInt8} {dstPtr : BitVec 64} {dstCap mt val : Nat}
     {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
@@ -528,11 +528,10 @@ theorem cborEncodeHead_wp (Γ : Env) (hArgOk : Γ.Has "cbor_head_arg_ok" cborHea
             all_goals (tactic => grind)
 
 private theorem bv64_add_mod_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
+    (a + b).toNat = a.toNat + b.toNat := FC.Index64.bv64_add_toNat h
 
 theorem bv64_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1#64).toNat = a.toNat + 1 := by
-  simpa [show (1#64).toNat = 1 from rfl] using bv64_add_mod_lt (a := a) (b := 1#64) h
+    (a + 1#64).toNat = a.toNat + 1 := FC.Index64.bv64_add1_toNat h
 
 theorem cborReadBe_wp (Γ : Env) :
     ∀ xs m Q X, cborReadBeSpec xs m Q X → Func.wp Γ cbor_read_be_body xs m Q X := by
@@ -624,7 +623,7 @@ theorem cborCopyRange_wp (Γ : Env) :
                 have hi1 : (i + 1#64).toNat = i.toNat + 1 :=
                   bv64_add1_toNat (by have := len.isLt; omega)
                 rename_i m_nxt pk pk_h hpk hm_nxt
-                refine ⟨pk, by rw [hpk, hCurLen], by rw [hi1]; omega, ?_, by framecalc using hm_nxt⟩
+                refine ⟨pk, by rw [hpk, hCurLen], by rw [hi1]; omega, ?_, by fperm hm_nxt⟩
                 rw [pk_h, hdi]; dsimp +zetaDelta only
                 rw [FC.toBytes_ofInt_ofBytes_eq 1 _
                   (by rw [List.length_take_of_le (by rw [List.length_drop, hsi]; omega)]),
@@ -641,7 +640,9 @@ theorem bv64_ofNat_toNat (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
 
 theorem bv64_and31_toNat (b : UInt8) :
     (BitVec.setWidth 64 b.toBitVec &&& 31#64).toNat = b.toNat % 32 := by
-  have := UInt8.toNat_lt b; simp [BitVec.toNat_and, Nat.and_two_pow_sub_one_eq_mod _ 5]
+  rw [show (31#64 : BitVec 64) = BitVec.ofNat 64 (2 ^ 5 - 1) from rfl,
+    BvBits.bv_mask_low_bits_toNat _ (by decide),
+    BvBits.bv_toNat_setWidth_of_le _ (by decide)]; rfl
 
 private theorem cborArgBytes_pos_le8 {ai : Nat} (h1 : 24 ≤ ai) (h2 : ai ≤ 27) :
     1 ≤ cborArgBytes ai ∧ cborArgBytes ai ≤ 8 := by
@@ -824,7 +825,7 @@ theorem cborDecodeHead_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLen
                 rw [p0_h, List.take_left' (by simp [Int.toBytes_length])]
                 rw [← hmteq, ← haieq, bytesOf_two_i64]
               exact hQ 1#64 p1 m1 (hp1.trans hp0)
-                (by simp [cborDecodeHead, hai, cborHeadLen, htake]) (by framecalc using hm1)
+                (by simp [cborDecodeHead, hai, cborHeadLen, htake]) (by fperm hm1)
           · fcall hExtLen; fsteps_nogrp
             · tactic =>
                 dsimp +zetaDelta only at *; simp only [ofInt_ofBytes_head src (by omega), hb0] at *
@@ -936,7 +937,7 @@ theorem cborDecodeHead_wp (Γ : Env) (hExtLen : Γ.Has "cbor_ext_len" cborExtLen
                             unfold cborDecodeHead; dsimp only
                             rw [ite_eq_right hn1, ite_eq_right h7false, ite_eq_left hle27,
                               ite_eq_right (Nat.not_lt.mpr hge), ite_eq_right hc]
-                          rw [hsome]; exact ⟨hrc, htake⟩) (by framecalc using hm1)
+                          rw [hsome]; exact ⟨hrc, htake⟩) (by fperm hm1)
 
 theorem cborBytesCopy_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec)
     (hCopy : Γ.Has "cbor_copy_range" cborCopyRangeSpec) :
@@ -955,7 +956,7 @@ theorem cborBytesCopy_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8Ra
         have hlen' : dst'.length = dst.length := by rw [hdst']; simp [hsl]; omega
         have htake : dst'.take val.toNat = sliceRange src hlen.toNat (hlen.toNat + val.toNat) := by
           rw [hdst']; simp [List.take_left' (by rw [hsl])]
-        refine hQ val dst' m' hlen' ?_ (by framecalc using hm)
+        refine hQ val dst' m' hlen' ?_ (by fperm hm)
         by_cases h3 : expMt = 3#64
         · simp [h3, htok h3, htake]
         · simp [h3, htake]
@@ -1157,7 +1158,7 @@ private theorem cborEncBytes_ok_arm {isText : Bool} {mtNat : Nat}
   rw [hrc1, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hml] at h2spec
   rcases cborEncodeBytes_ok_match (isText := isText) hsLen hdCap hutf hfit1 hfit2 h1len htk1
     (by simpa using h2spec) with ⟨hd2l, hmat⟩
-  rw [hrc1]; exact hQ _ dst2 m2 hd2l hmat (by framecalc using hm2)
+  rw [hrc1]; exact hQ _ dst2 m2 hd2l hmat (by fperm hm2)
 
 theorem cborEncodeBytes_wp (Γ : Env) (hUtf8 : Γ.Has "cbor_utf8_range" cborUtf8RangeSpec)
     (hHeadLen : Γ.Has "cbor_head_len" cborHeadLenSpec)
@@ -1350,7 +1351,7 @@ theorem cborPushFrame_wp (Γ : Env) :
         (by rw [s4]; exact (bv64_ofNat_toNat cstart).symm)
         ⟨hkind, rem.isLt, Nat.zero_le _, Nat.zero_le _, by change 0 < 2 ^ 64; decide,
           hcstart, cstart.isLt⟩
-      exact hQ w4 m4 hnew (by framecalc using hm4)
+      exact hQ w4 m4 hnew (by fperm hm4)
 
 private theorem cborLexLt_branch {src : List UInt8} {s1 e1 s2 e2 i n : BitVec 64}
     {Q : Post [i64]} {mem : Mem 64} (lt1 : Bool)

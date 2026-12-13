@@ -9,7 +9,11 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.Logic.Rules
 public import LeanQbe.T.WfLemmas
 public import LeanQbe.T.Examples.Bignum
+import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Bernstein-Yang Constant-Time `divstep` Math & Verified LeanQbe IR Kernels (`Divstep`)
@@ -43,6 +47,8 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.FiatCrypto.ByInv
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.Examples.Bignum
+open LeanQbe.T.Examples.FiatCrypto.Kit
+open scoped LeanQbe.T.FC
 
 private theorem pow2_split {w : Nat} (hw : 0 < w) : 2 ^ w = 2 * 2 ^ (w - 1) := by
   calc (2 : Nat) ^ w = 2 ^ ((w - 1) + 1) := by congr 1; omega
@@ -115,17 +121,17 @@ end
 
 public section
 
-theorem DivstepMat.det_mul (A B : DivstepMat) : (A.mul B).det = A.det * B.det := by
+private theorem DivstepMat.det_mul (A B : DivstepMat) : (A.mul B).det = A.det * B.det := by
   unfold DivstepMat.det DivstepMat.mul
   grind
 
-theorem DivstepMat.apply_mul (A B : DivstepMat) (f g : Int) :
+private theorem DivstepMat.apply_mul (A B : DivstepMat) (f g : Int) :
     (A.mul B).apply f g = A.apply (B.apply f g).1 (B.apply f g).2 := by
   unfold DivstepMat.apply DivstepMat.mul
   simp only [Prod.mk.injEq]
   constructor <;> grind
 
-theorem divstep_step_odd {d f g : Int} (hf : f % 2 = 1) :
+private theorem divstep_step_odd {d f g : Int} (hf : f % 2 = 1) :
     (divstepSpec d f g).2.1 % 2 = 1 := by
   unfold divstepSpec
   split
@@ -496,7 +502,7 @@ private theorem evalLimbs_satAddCarry (w : Nat) : ∀ (c : Nat) (xs ys : List Na
         have h1 : r + 2 ^ w * q = (r + 2 ^ w * (q % B)) + (2 ^ w * B) * (q / B) := by
           have : 2 ^ w * q = 2 ^ w * (B * (q / B)) + 2 ^ w * (q % B) := by
             rw [← Nat.mul_add, hq]
-          rw [this]; ac_rfl
+          rw [this]; grind
         rw [h1, Nat.add_mul_mod_self_left]
         apply Nat.mod_eq_of_lt
         have hlt : q % B + 1 ≤ B := Nat.mod_lt q hBpos
@@ -678,7 +684,7 @@ private theorem evalLimbs_satAshr1 (w : Nat) (hw : 0 < w) : ∀ (xs : List Nat),
             = 2 ^ w * (2 * (evalLimbs w (y :: rest) / 2) + y % 2) := by rw [hdm]
           _ = 2 ^ w * (2 * (evalLimbs w (y :: rest) / 2)) + 2 ^ w * (y % 2) := Nat.mul_add _ _ _
           _ = 2 * (2 ^ w * (evalLimbs w (y :: rest) / 2)) + 2 * (2 ^ (w - 1) * (y % 2)) := by
-              rw [hpow]; ac_rfl
+              rw [hpow]; grind
           _ = 2 * (2 ^ w * (evalLimbs w (y :: rest) / 2) + (y % 2) * 2 ^ (w - 1)) := by
               rw [Nat.mul_add, Nat.mul_comm (y % 2)]
       rw [h2e, Nat.add_mul_div_left _ _ (by decide)]
@@ -1176,47 +1182,29 @@ private theorem bv64_fshr1_toNat (hi lo : BitVec 64) :
   simp only [Nat.shiftRight_eq_div_pow, Nat.pow_one, Nat.pow_zero, Nat.div_one, Nat.shiftLeft_eq]
   have hlo : lo.toNat < 2 ^ 64 := lo.isLt
   have h1 : hi.toNat * 2 ^ 64 ||| lo.toNat = hi.toNat * 2 ^ 64 + lo.toNat := by
-    apply Nat.eq_of_testBit_eq
-    intro i
+    apply Nat.eq_of_testBit_eq; intro i
     rw [Nat.testBit_or, ← Nat.shiftLeft_eq, Nat.testBit_shiftLeft, Nat.shiftLeft_eq]
     by_cases hi64 : i < 64
-    · have hnot : ¬ (64 ≤ i) := by omega
-      simp only [hnot, decide_false, Bool.false_and, Bool.false_or]
-      have hmod : (hi.toNat * 2 ^ 64 + lo.toNat) % 2 ^ 64 = lo.toNat := by
-        rw [Nat.mul_comm, Nat.mul_add_mod, Nat.mod_eq_of_lt hlo]
-      have htb1 : (hi.toNat * 2 ^ 64 + lo.toNat).testBit i =
-          ((hi.toNat * 2 ^ 64 + lo.toNat) % 2 ^ 64).testBit i := by
+    · simp only [show ¬ (64 ≤ i) by omega, decide_false, Bool.false_and, Bool.false_or]
+      have hmod : ((lo.toNat + hi.toNat * 2 ^ 64) % 2 ^ 64).testBit i =
+          (lo.toNat + hi.toNat * 2 ^ 64).testBit i := by
         rw [Nat.testBit_mod_two_pow]; simp [hi64]
-      rw [htb1, hmod]
+      rw [Nat.add_comm (hi.toNat * 2 ^ 64) lo.toNat, ← hmod,
+        Nat.add_mul_mod_self_right, Nat.mod_eq_of_lt hlo]
     · have hge : 64 ≤ i := by omega
-      have hlo0 : lo.toNat.testBit i = false := Nat.testBit_lt_two_pow (by
-        calc lo.toNat < 2 ^ 64 := hlo
-          _ ≤ 2 ^ i := Nat.pow_le_pow_right (by decide) hge)
-      simp only [hge, decide_true, Bool.true_and, hlo0, Bool.or_false]
-      rw [Nat.testBit, Nat.testBit, Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow]
-      have hpi : 2 ^ i = 2 ^ 64 * 2 ^ (i - 64) := by
-        rw [← Nat.pow_add]; congr 1; omega
-      rw [hpi, ← Nat.div_div_eq_div_mul, Nat.mul_comm hi.toNat (2 ^ 64),
-        Nat.mul_add_div (by decide : 0 < 2 ^ 64), Nat.div_eq_of_lt hlo, Nat.add_zero]
-  rw [h1]
-  have hdiv : (hi.toNat * 2 ^ 64 + lo.toNat) / 2 =
-      hi.toNat * 2 ^ 63 + lo.toNat / 2 := by
-    have : hi.toNat * 2 ^ 64 = 2 * (hi.toNat * 2 ^ 63) := by
-      have : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by decide
-      rw [this]; ac_rfl
-    rw [this, Nat.mul_add_div (by decide)]
-  rw [hdiv]
-  have hdm := Nat.div_add_mod hi.toNat 2
+      have hlo0 : lo.toNat.testBit i = false :=
+        Nat.testBit_lt_two_pow (Nat.lt_of_lt_of_le hlo (Nat.pow_le_pow_right (by decide) hge))
+      rw [hlo0, Bool.or_false]
+      simp only [hge, decide_true, Bool.true_and, Nat.testBit, Nat.shiftRight_eq_div_pow]
+      rw [show 2 ^ i = 2 ^ 64 * 2 ^ (i - 64) by rw [← Nat.pow_add]; congr 1; omega,
+        ← Nat.div_div_eq_div_mul, Nat.add_comm (hi.toNat * 2 ^ 64) lo.toNat,
+        Nat.add_mul_div_right _ _ (by decide : 0 < 2 ^ 64), Nat.div_eq_of_lt hlo, Nat.zero_add]
+  have h64 : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by decide
+  have hdiv : (hi.toNat * 2 ^ 64 + lo.toNat) / 2 = hi.toNat * 2 ^ 63 + lo.toNat / 2 := by
+    rw [show hi.toNat * 2 ^ 64 = 2 * (hi.toNat * 2 ^ 63) by omega, Nat.mul_add_div (by decide)]
   have h2 : hi.toNat * 2 ^ 63 + lo.toNat / 2 =
-      (lo.toNat / 2 + (hi.toNat % 2) * 2 ^ 63) + 2 ^ 64 * (hi.toNat / 2) := by
-    have h64 : (2 : Nat) ^ 64 = 2 * 2 ^ 63 := by decide
-    calc hi.toNat * 2 ^ 63 + lo.toNat / 2
-        = (2 * (hi.toNat / 2) + hi.toNat % 2) * 2 ^ 63 + lo.toNat / 2 := by rw [hdm]
-      _ = 2 * (hi.toNat / 2) * 2 ^ 63 + (hi.toNat % 2) * 2 ^ 63 + lo.toNat / 2 := by
-          rw [Nat.add_mul]
-      _ = (lo.toNat / 2 + (hi.toNat % 2) * 2 ^ 63) + 2 * 2 ^ 63 * (hi.toNat / 2) := by ac_rfl
-      _ = (lo.toNat / 2 + (hi.toNat % 2) * 2 ^ 63) + 2 ^ 64 * (hi.toNat / 2) := by rw [← h64]
-  rw [h2, Nat.add_mul_mod_self_left]
+      (lo.toNat / 2 + (hi.toNat % 2) * 2 ^ 63) + 2 ^ 64 * (hi.toNat / 2) := by omega
+  rw [h1, hdiv, h2, Nat.add_mul_mod_self_left]
   exact Nat.mod_eq_of_lt (by omega)
 
 private theorem bv64_ashr1_toNat (x : BitVec 64) :
@@ -1274,58 +1262,47 @@ private theorem ashr1_4K_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
       wp Γ Q X (k r0 r1 r2 r3) m) :
     wp Γ Q X (ashr1_4K x0 x1 x2 x3 k) m := by
   unfold ashr1_4K
-  simp only [wp_let_fshr_eq, wp_let_ashr_eq, Arg.val, Ty.hasFloat, Bool.false_eq_true,
-    ↓reduceIte, lift2]
-  have h1m : (1 : BitVec 64).toNat % 64 = 1 := by decide
-  rw [h1m]
-  apply hk
-  let r0 := ((x1 ++ x0) >>> 1).extractLsb' 0 64
-  let r1 := ((x2 ++ x1) >>> 1).extractLsb' 0 64
-  let r2 := ((x3 ++ x2) >>> 1).extractLsb' 0 64
-  let r3 := x3.sshiftRight 1
-  change evalTwosComp4 [r0, r1, r2, r3] = evalTwosComp4 [x0, x1, x2, x3] / 2
-  have hr0 := bv64_fshr1_toNat x1 x0
-  have hr1 := bv64_fshr1_toNat x2 x1
-  have hr2 := bv64_fshr1_toNat x3 x2
-  have hr3 := bv64_ashr1_toNat x3
-  have hsat := evalTwosComp_satAshr1 (w := 64) (by decide)
-    (xs := [x0.toNat, x1.toNat, x2.toNat, x3.toNat]) (by simp)
-    (by intro z hz; simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
-        rcases hz with rfl | rfl | rfl | rfl <;> exact BitVec.isLt _)
-  have hlimbs_eq : limbsVal [x0, x1, x2, x3] =
-      evalLimbs 64 [x0.toNat, x1.toNat, x2.toNat, x3.toNat] := by
-    simp [limbsVal, evalLimbs]
-  have hsat_r : limbsVal [r0, r1, r2, r3] =
-      evalLimbs 64 (satAshr1 64 [x0.toNat, x1.toNat, x2.toNat, x3.toNat]) := by
-    dsimp only [r0, r1, r2, r3]
-    simp only [satAshr1, limbsVal, evalLimbs, hr0, hr1, hr2, hr3]
-    have hsign : (if x3.toNat < 2 ^ 63 then 0 else 2 ^ 63) =
-        (if x3.toNat / 2 ^ 63 = 0 then 0 else 2 ^ 63) := by
-      have hx3 := x3.isLt
-      by_cases hlt : x3.toNat < 2 ^ 63
-      · have : x3.toNat / 2 ^ 63 = 0 := Nat.div_eq_of_lt hlt
-        simp [hlt, this]
-      · have : x3.toNat / 2 ^ 63 ≠ 0 := by
-          intro h0
-          have := (Nat.div_eq_zero_iff_lt (by decide : 0 < 2 ^ 63)).1 h0
-          omega
-        simp [hlt, this]
-    rw [hsign]
-  unfold evalTwosComp4
-  rw [hsat_r, hlimbs_eq]
-  unfold evalTwosComp at hsat
-  rw [satAshr1_len] at hsat
-  simpa using hsat
+  sym =>
+    fsteps
+    tactic =>
+      apply hk
+      let r0 := ((x1 ++ x0) >>> 1).extractLsb' 0 64
+      let r1 := ((x2 ++ x1) >>> 1).extractLsb' 0 64
+      let r2 := ((x3 ++ x2) >>> 1).extractLsb' 0 64
+      let r3 := x3.sshiftRight 1
+      change evalTwosComp4 [r0, r1, r2, r3] = evalTwosComp4 [x0, x1, x2, x3] / 2
+      have hr0 := bv64_fshr1_toNat x1 x0
+      have hr1 := bv64_fshr1_toNat x2 x1
+      have hr2 := bv64_fshr1_toNat x3 x2
+      have hr3 := bv64_ashr1_toNat x3
+      have hsat := evalTwosComp_satAshr1 (w := 64) (by decide)
+        (xs := [x0.toNat, x1.toNat, x2.toNat, x3.toNat]) (by simp)
+        (by intro z hz; simp only [List.mem_cons, List.not_mem_nil, or_false] at hz
+            rcases hz with rfl | rfl | rfl | rfl <;> exact BitVec.isLt _)
+      have hlimbs_eq : limbsVal [x0, x1, x2, x3] =
+          evalLimbs 64 [x0.toNat, x1.toNat, x2.toNat, x3.toNat] := by
+        simp [limbsVal, evalLimbs]
+      have hsat_r : limbsVal [r0, r1, r2, r3] =
+          evalLimbs 64 (satAshr1 64 [x0.toNat, x1.toNat, x2.toNat, x3.toNat]) := by
+        dsimp only [r0, r1, r2, r3]
+        simp only [satAshr1, limbsVal, evalLimbs, hr0, hr1, hr2, hr3]
+        have hsign : (if x3.toNat < 2 ^ 63 then 0 else 2 ^ 63) =
+            (if x3.toNat / 2 ^ 63 = 0 then 0 else 2 ^ 63) := by
+          have hx3 := x3.isLt
+          by_cases hlt : x3.toNat < 2 ^ 63
+          · have : x3.toNat / 2 ^ 63 = 0 := Nat.div_eq_of_lt hlt
+            simp [hlt, this]
+          · have : x3.toNat / 2 ^ 63 ≠ 0 := fun h0 => by
+              have := (Nat.div_eq_zero_iff_lt (by decide : 0 < 2 ^ 63)).1 h0; omega
+            simp [hlt, this]
+        rw [hsign]
+      unfold evalTwosComp4
+      rw [hsat_r, hlimbs_eq]
+      unfold evalTwosComp at hsat
+      rw [satAshr1_len] at hsat
+      simpa using hsat
 
 public section
-
-private theorem sep_swap12 {P Q R : Mem 64 → Prop} {m : Mem 64}
-    (h : (P ⋆ (Q ⋆ R)) m) : (Q ⋆ (P ⋆ R)) m := by
-  rwa [← sep_assoc, sep_comm P Q, sep_assoc] at h
-
-private theorem array64_two {p a b : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
-    (h : (cell64 p a ⋆ (cell64 (p + 8) b ⋆ R)) m) : (array64 p [a, b] ⋆ R) m := by
-  simpa only [array64, BitVec.add_zero, sep_assoc, sep_emp] using h
 
 private theorem bv64_and1_bne0 (x : BitVec 64) :
     (x &&& 1 != 0) = decide (x.toInt % 2 = 1) := by
@@ -1338,6 +1315,27 @@ private theorem bv64_and1_bne0 (x : BitVec 64) :
     rw [decide_eq_true hne] at h
     exact h
 
+private theorem store2_ret_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
+    {out o0 o1 v0 v1 retVal : BitVec 64} {R : Mem 64 → Prop}
+    (hm : (array64 out [o0, o1] ⋆ R) m)
+    (hk : ∀ m', (array64 out [v0, v1] ⋆ R) m' → Q (retVal, ()) m') :
+    wp Γ Q X (.store (t := i64) (.var v0) (.var out)
+      (.let_ (Op.mk (.add i64) (.var out, .imm 8, ())) fun (out8, ()) =>
+        .store (t := i64) (.var v1) (.var out8) (.ret (.var retVal, ())))) m := by
+  have hm0 : (cell64 out o0 ⋆ (cell64 (out + 8) o1 ⋆ R)) m := by
+    simpa only [array64, BitVec.add_zero, sep_assoc, sep_emp] using hm
+  obtain ⟨h1, hm1⟩ := store_cell64 v0 hm0
+  obtain ⟨h2, hm2⟩ := store_cell64 v1
+    (by fperm hm1 : (cell64 (out + 8) o1 ⋆ (cell64 out v0 ⋆ R)) (storeMem m i64 out v0))
+  refine ⟨h1, ?_⟩
+  sym =>
+    fstep
+    tactic =>
+      refine ⟨h2, hk _ ?_⟩
+      simpa only [array64, BitVec.add_zero, sep_assoc, sep_emp, Arg.val, i64] using
+        (by fperm hm2 : (cell64 out v0 ⋆ (cell64 (out + 8) v1 ⋆ R))
+          (storeMem (storeMem m i64 out v0) i64 (out + 8) v1))
+
 /-- Weakest-precondition correctness of branch-free CT `divstep64` (`<= std3`). -/
 theorem divstep64_wp (Γ : Env) :
     ∀ args m Q X, divstep64Spec args m Q X → Func.spec Γ divstep64 args m Q X := by
@@ -1346,68 +1344,49 @@ theorem divstep64_wp (Γ : Env) :
   unfold Func.spec Func.wp divstep64
   have hpos : BitVec.slt 0 d = decide (0 < d.toInt) := bv64_sgt0 d
   have hgodd : (g &&& 1 != 0) = decide (g.toInt % 2 = 1) := bv64_and1_bne0 g
-  have hm' : (cell64 out o0 ⋆ (cell64 (out + 8) o1 ⋆ R)) m := by
-    simpa only [array64, BitVec.add_zero, sep_assoc, sep_emp] using hm
-  have hst1 : storeOk m i64 out := (store_cell64 0 (R := cell64 (out + 8) o1 ⋆ R) hm').1
-  have hst2 : ∀ v0 : BitVec 64, storeOk (storeMem m i64 out v0) i64 (out + 8) := fun v0 =>
-    (store_cell64 0 (R := cell64 out v0 ⋆ R)
-      (sep_swap12 (store_cell64 v0 (R := cell64 (out + 8) o1 ⋆ R) hm').2)).1
-  have hmem : ∀ v0 v1 : BitVec 64,
-      (array64 out [v0, v1] ⋆ R) (storeMem (storeMem m i64 out v0) i64 (out + 8) v1) := fun v0 v1 =>
-    array64_two (sep_swap12 (store_cell64 v1 (R := cell64 out v0 ⋆ R)
-      (sep_swap12 (store_cell64 v0 (R := cell64 (out + 8) o1 ⋆ R) hm').2)).2)
-  wp_unfold
-  refine ⟨hst1, hst2 _, hQ _ _ _ _ ?_ (hmem _ _)⟩
-  rw [hpos, hgodd]
-  unfold divstepSpec
-  by_cases hcond : 0 < d.toInt ∧ g.toInt % 2 = 1
-  · have hcb : (decide (0 < d.toInt) && decide (g.toInt % 2 = 1)) = true := by simp [hcond]
-    rw [hcb, ite_eq_left hcond]
-    simp only [↓reduceIte]
-    have hnf : (-f).toInt = -f.toInt := bv64_toInt_neg (by omega)
-    have hnd : (-d).toInt = -d.toInt := bv64_toInt_neg (by omega)
-    have hgpodd : ¬ ((-f) &&& 1 = 0) := by
-      have hb := bv64_and1_ne0 (-f)
-      rw [hnf] at hb
-      have : (-f.toInt) % 2 = 1 := by omega
-      simp only [this, decide_true, decide_eq_true_eq] at hb
-      exact hb
-    simp only [hgpodd, not_false_eq_true, ↓reduceIte, Prod.mk.injEq]
-    have h1int : (1 : BitVec 64).toInt = 1 := rfl
-    refine ⟨?_, trivial, ?_⟩
-    · rw [bv64_toInt_add (by rw [hnd, h1int]; omega) (by rw [hnd, h1int]; omega), hnd, h1int]
-      omega
-    · rw [bv64_toInt_ashr1, bv64_toInt_add (by rw [hnf]; omega) (by rw [hnf]; omega), hnf,
-        Int.add_comm, show g.toInt + -f.toInt = g.toInt - f.toInt by omega]
-  · have hcb : (decide (0 < d.toInt) && decide (g.toInt % 2 = 1)) = false := by
-      by_cases h1 : 0 < d.toInt
-      · have h2 : g.toInt % 2 ≠ 1 := fun h => hcond ⟨h1, h⟩
-        simp [h1, h2]
-      · simp [h1]
-    rw [hcb, ite_eq_right hcond]
-    simp only [Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq]
-    have h1int : (1 : BitVec 64).toInt = 1 := rfl
-    refine ⟨?_, trivial, ?_⟩
-    · rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]
-      omega
-    · have hm2c : g.toInt % 2 = 0 ∨ g.toInt % 2 = 1 := by omega
-      rcases hm2c with h0 | h1
-      · have hg0 : g &&& 1 = 0 := by
-          have hb := bv64_and1_ne0 g
-          rw [h0] at hb
-          have : ¬ ((0 : Int) = 1) := by decide
-          simp only [this, decide_false, decide_eq_false_iff_not, Classical.not_not] at hb
-          exact hb
-        simp only [hg0, not_true_eq_false, ↓reduceIte, h0, Int.zero_mul, Int.add_zero]
-        rw [show g + 0 = g from BitVec.add_zero g]
-        exact bv64_toInt_ashr1 g
-      · have hg1 : ¬ (g &&& 1 = 0) := by
-          have hb := bv64_and1_ne0 g
-          rw [h1] at hb
-          simp only [decide_true, decide_eq_true_eq] at hb
-          exact hb
-        simp only [hg1, not_false_eq_true, ↓reduceIte, h1, Int.one_mul]
-        rw [bv64_toInt_ashr1, bv64_toInt_add (by omega) (by omega)]
+  sym =>
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+    fstep; fstep; fstep; fstep; fstep; fstep; fstep
+    tactic =>
+      refine store2_ret_wp hm fun m' hm' => hQ _ _ _ m' ?_ hm'
+      rw [hpos, hgodd]
+      unfold divstepSpec
+      have h1int : (1 : BitVec 64).toInt = 1 := rfl
+      by_cases hcond : 0 < d.toInt ∧ g.toInt % 2 = 1
+      · have hcb : (decide (0 < d.toInt) && decide (g.toInt % 2 = 1)) = true := by simp [hcond]
+        rw [hcb, ite_eq_left hcond]
+        simp only [↓reduceIte]
+        have hnf : (-f).toInt = -f.toInt := bv64_toInt_neg (by omega)
+        have hnd : (-d).toInt = -d.toInt := bv64_toInt_neg (by omega)
+        have hgpodd : ((-f) &&& 1 != 0) = true := by
+          rw [bv64_and1_bne0, hnf]
+          have : (-f.toInt) % 2 = 1 := by omega
+          simp [this]
+        simp only [hgpodd, ↓reduceIte, Prod.mk.injEq]
+        refine ⟨?_, trivial, ?_⟩
+        · rw [bv64_toInt_add (by rw [hnd, h1int]; omega) (by rw [hnd, h1int]; omega), hnd, h1int]
+          omega
+        · rw [bv64_toInt_ashr1, bv64_toInt_add (by rw [hnf]; omega) (by rw [hnf]; omega), hnf,
+            Int.add_comm, show g.toInt + -f.toInt = g.toInt - f.toInt by omega]
+      · have hcb : (decide (0 < d.toInt) && decide (g.toInt % 2 = 1)) = false := by
+          by_cases h1 : 0 < d.toInt
+          · have h2 : g.toInt % 2 ≠ 1 := fun h => hcond ⟨h1, h⟩
+            simp [h1, h2]
+          · simp [h1]
+        rw [hcb, ite_eq_right hcond]
+        simp only [Bool.false_eq_true, ↓reduceIte, Prod.mk.injEq]
+        refine ⟨?_, trivial, ?_⟩
+        · rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]
+          omega
+        · have hm2c : g.toInt % 2 = 0 ∨ g.toInt % 2 = 1 := by omega
+          rcases hm2c with h0 | h1
+          · have hg0 : (g &&& 1 != 0) = false := by rw [hgodd]; simp [h0]
+            simp only [hg0, Bool.false_eq_true, ↓reduceIte, h0, Int.zero_mul, Int.add_zero]
+            rw [show g + 0 = g from BitVec.add_zero g]
+            exact bv64_toInt_ashr1 g
+          · have hg1 : (g &&& 1 != 0) = true := by rw [hgodd]; simp [h1]
+            simp only [hg1, ↓reduceIte, h1, Int.one_mul]
+            rw [bv64_toInt_ashr1, bv64_toInt_add (by omega) (by omega)]
 
 private theorem evalTwosComp4_neg {rs xs : List (BitVec 64)}
     (hrs : rs.length = 4) (hxs : xs.length = 4)
@@ -1484,111 +1463,106 @@ theorem divstep4_wp (Γ : Env) :
   rcases gs with _ | ⟨g0, _ | ⟨g1, _ | ⟨g2, _ | ⟨g3, _ | _⟩⟩⟩⟩ <;> try (simp at hgs)
   dsimp only [Func.spec, Func.wp, divstep4]
   refine load4K_spec f0 f1 f2 f3 (R := array64 out out0 ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
-    (sep_ac hm) ?_
+    (by fperm hm) ?_
   refine load4K_spec g0 g1 g2 g3 (R := array64 out out0 ⋆ array64 pf [f0, f1, f2, f3] ⋆ R)
-    (sep_ac hm) ?_
-  wp_unfold
+    (by fperm hm) ?_
   have hpos : BitVec.slt 0 d = decide (0 < d.toInt) := bv64_sgt0 d
   have hgodd : (g0 &&& 1 != 0) = decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1) := by
     rw [bv64_and1_bne0, ← bv64_and1_ne0, evalTwosComp4_mod2 g0 g1 g2 g3]
-  refine neg4K_spec f0 f1 f2 f3 _ fun nf0 nf1 nf2 nf3 hnf_sum => ?_
-  have hnf_eval : evalTwosComp4 [nf0, nf1, nf2, nf3] = -evalTwosComp4 [f0, f1, f2, f3] :=
-    evalTwosComp4_neg rfl rfl hnf_sum (by omega)
-  rw [hpos, hgodd]
-  refine select4K_spec (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1))
-    g0 g1 g2 g3 f0 f1 f2 f3 _ ?_
-  by_cases hcond : 0 < d.toInt ∧ evalTwosComp4 [g0, g1, g2, g3] % 2 = 1
-  · have hcb :
-        (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1)) = true := by
-      simp [hcond]
-    rw [hcb]
-    simp only [↓reduceIte]
-    refine select4K_spec true nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ ?_
-    simp only [↓reduceIte]
-    wp_unfold
-    have hgpodd : (nf0 &&& 1 != 0) = true := by
-      rw [bv64_and1_bne0, ← bv64_and1_ne0, evalTwosComp4_mod2 nf0 nf1 nf2 nf3, hnf_eval]
-      have : (-evalTwosComp4 [f0, f1, f2, f3]) % 2 = 1 := by omega
-      simp [this]
-    refine select4K_spec (nf0 &&& 1 != 0) g0 g1 g2 g3 0 0 0 0 _ ?_
-    simp only [hgpodd, ↓reduceIte]
-    refine add4K_spec nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ fun s0 s1 s2 s3 c3 hadd => ?_
-    refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
-    refine store8K_spec hout
-      (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
-      (sep_ac hm) fun m' hm' => ?_
-    rw [wp_ret]
-    simp only [vals_cons, vals_nil, Arg.val]
-    refine hQ _ [g0, g1, g2, g3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (sep_ac hm')
-    unfold divstepSpec
-    rw [ite_eq_left hcond]
-    simp only [Prod.mk.injEq]
-    have hnd : (-d).toInt = -d.toInt := bv64_toInt_neg (by omega)
-    have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] =
-        evalTwosComp4 [g0, g1, g2, g3] - evalTwosComp4 [f0, f1, f2, f3] := by
-      rw [evalTwosComp4_add rfl rfl rfl hadd (by rw [hnf_eval]; omega) (by rw [hnf_eval]; omega),
-        hnf_eval]
-      omega
-    refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
-    have h1int : (1 : BitVec 64).toInt = 1 := rfl
-    rw [bv64_toInt_add (by rw [hnd, h1int]; omega) (by rw [hnd, h1int]; omega), hnd, h1int]
-    omega
-  · have hcb :
-        (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1)) = false := by
-      by_cases h1 : 0 < d.toInt
-      · have h2 : evalTwosComp4 [g0, g1, g2, g3] % 2 ≠ 1 := fun h => hcond ⟨h1, h⟩
-        simp [h1, h2]
-      · simp [h1]
-    rw [hcb]
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    refine select4K_spec false nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ ?_
-    simp only [Bool.false_eq_true, ↓reduceIte]
-    wp_unfold
-    refine select4K_spec (g0 &&& 1 != 0) f0 f1 f2 f3 0 0 0 0 _ ?_
-    have hmod_cases : evalTwosComp4 [g0, g1, g2, g3] % 2 = 0 ∨
-        evalTwosComp4 [g0, g1, g2, g3] % 2 = 1 := by omega
-    rcases hmod_cases with hg0 | hg1
-    · have hgb : (g0 &&& 1 != 0) = false := by rw [hgodd]; simp [hg0]
-      simp only [hgb, Bool.false_eq_true, ↓reduceIte]
-      refine add4K_spec g0 g1 g2 g3 0 0 0 0 _ fun s0 s1 s2 s3 c3 hadd => ?_
-      refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
-      refine store8K_spec hout
-        (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
-        (sep_ac hm) fun m' hm' => ?_
-      rw [wp_ret]
-      simp only [vals_cons, vals_nil, Arg.val]
-      refine hQ _ [f0, f1, f2, f3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (sep_ac hm')
-      unfold divstepSpec
-      rw [ite_eq_right hcond]
-      simp only [hg0, Int.zero_mul, Int.add_zero, Prod.mk.injEq]
-      have hz0 : evalTwosComp4 [0, 0, 0, 0] = 0 := by decide
-      have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] = evalTwosComp4 [g0, g1, g2, g3] := by
-        rw [evalTwosComp4_add rfl rfl rfl hadd (by rw [hz0]; omega) (by rw [hz0]; omega),
-          hz0, Int.add_zero]
-      refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
-      have h1int : (1 : BitVec 64).toInt = 1 := rfl
-      rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]
-      omega
-    · have hgb : (g0 &&& 1 != 0) = true := by rw [hgodd]; simp [hg1]
-      simp only [hgb, ↓reduceIte]
-      refine add4K_spec g0 g1 g2 g3 f0 f1 f2 f3 _ fun s0 s1 s2 s3 c3 hadd => ?_
-      refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
-      refine store8K_spec hout
-        (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
-        (sep_ac hm) fun m' hm' => ?_
-      rw [wp_ret]
-      simp only [vals_cons, vals_nil, Arg.val]
-      refine hQ _ [f0, f1, f2, f3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (sep_ac hm')
-      unfold divstepSpec
-      rw [ite_eq_right hcond]
-      simp only [hg1, Int.one_mul, Prod.mk.injEq]
-      have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] =
-          evalTwosComp4 [g0, g1, g2, g3] + evalTwosComp4 [f0, f1, f2, f3] :=
-        evalTwosComp4_add rfl rfl rfl hadd (by omega) (by omega)
-      refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
-      have h1int : (1 : BitVec 64).toInt = 1 := rfl
-      rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]
-      omega
+  sym =>
+    fsteps
+    tactic =>
+      refine neg4K_spec f0 f1 f2 f3 _ fun nf0 nf1 nf2 nf3 hnf_sum => ?_
+      have hnf_eval : evalTwosComp4 [nf0, nf1, nf2, nf3] = -evalTwosComp4 [f0, f1, f2, f3] :=
+        evalTwosComp4_neg rfl rfl hnf_sum (by omega)
+      rw [hpos, hgodd]
+      refine select4K_spec (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1))
+        g0 g1 g2 g3 f0 f1 f2 f3 _ ?_
+      by_cases hcond : 0 < d.toInt ∧ evalTwosComp4 [g0, g1, g2, g3] % 2 = 1
+      · have hcb :
+            (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1)) = true := by
+          simp [hcond]
+        rw [hcb]; simp only [↓reduceIte]
+        refine select4K_spec true nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ ?_
+        simp only [↓reduceIte]
+        sym =>
+          fsteps
+          tactic =>
+            have hgpodd : (nf0 &&& 1 != 0) = true := by
+              rw [bv64_and1_bne0, ← bv64_and1_ne0, evalTwosComp4_mod2 nf0 nf1 nf2 nf3, hnf_eval]
+              have : (-evalTwosComp4 [f0, f1, f2, f3]) % 2 = 1 := by omega
+              simp [this]
+            refine select4K_spec (nf0 &&& 1 != 0) g0 g1 g2 g3 0 0 0 0 _ ?_
+            simp only [hgpodd, ↓reduceIte]
+            refine add4K_spec nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ fun s0 s1 s2 s3 c3 hadd => ?_
+            refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
+            refine store8K_spec hout
+              (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
+              (by fperm hm) fun m' hm' => ?_
+            dsimp only [wp, vals, Arg.val]
+            refine hQ _ [g0, g1, g2, g3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (by fperm hm')
+            unfold divstepSpec; rw [ite_eq_left hcond]; simp only [Prod.mk.injEq]
+            have hnd : (-d).toInt = -d.toInt := bv64_toInt_neg (by omega)
+            have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] =
+                evalTwosComp4 [g0, g1, g2, g3] - evalTwosComp4 [f0, f1, f2, f3] := by
+              rw [evalTwosComp4_add rfl rfl rfl hadd (by rw [hnf_eval]; omega)
+                (by rw [hnf_eval]; omega), hnf_eval]
+              omega
+            refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
+            have h1int : (1 : BitVec 64).toInt = 1 := rfl
+            rw [bv64_toInt_add (by rw [hnd, h1int]; omega) (by rw [hnd, h1int]; omega), hnd, h1int]
+            omega
+      · have hcb :
+            (decide (0 < d.toInt) && decide (evalTwosComp4 [g0, g1, g2, g3] % 2 = 1)) = false := by
+          by_cases h1 : 0 < d.toInt
+          · have h2 : evalTwosComp4 [g0, g1, g2, g3] % 2 ≠ 1 := fun h => hcond ⟨h1, h⟩
+            simp [h1, h2]
+          · simp [h1]
+        rw [hcb]; simp only [Bool.false_eq_true, ↓reduceIte]
+        refine select4K_spec false nf0 nf1 nf2 nf3 g0 g1 g2 g3 _ ?_
+        simp only [Bool.false_eq_true, ↓reduceIte]
+        sym =>
+          fsteps
+          tactic =>
+            refine select4K_spec (g0 &&& 1 != 0) f0 f1 f2 f3 0 0 0 0 _ ?_
+            have hmod_cases : evalTwosComp4 [g0, g1, g2, g3] % 2 = 0 ∨
+                evalTwosComp4 [g0, g1, g2, g3] % 2 = 1 := by omega
+            rcases hmod_cases with hg0 | hg1
+            · have hgb : (g0 &&& 1 != 0) = false := by rw [hgodd]; simp [hg0]
+              simp only [hgb, Bool.false_eq_true, ↓reduceIte]
+              refine add4K_spec g0 g1 g2 g3 0 0 0 0 _ fun s0 s1 s2 s3 c3 hadd => ?_
+              refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
+              refine store8K_spec hout
+                (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
+                (by fperm hm) fun m' hm' => ?_
+              dsimp only [wp, vals, Arg.val]
+              refine hQ _ [f0, f1, f2, f3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (by fperm hm')
+              unfold divstepSpec; rw [ite_eq_right hcond]
+              simp only [hg0, Int.zero_mul, Int.add_zero, Prod.mk.injEq]
+              have hz0 : evalTwosComp4 [0, 0, 0, 0] = 0 := by decide
+              have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] = evalTwosComp4 [g0, g1, g2, g3] := by
+                rw [evalTwosComp4_add rfl rfl rfl hadd (by rw [hz0]; omega) (by rw [hz0]; omega),
+                  hz0, Int.add_zero]
+              refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
+              have h1int : (1 : BitVec 64).toInt = 1 := rfl
+              rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]; omega
+            · have hgb : (g0 &&& 1 != 0) = true := by rw [hgodd]; simp [hg1]
+              simp only [hgb, ↓reduceIte]
+              refine add4K_spec g0 g1 g2 g3 f0 f1 f2 f3 _ fun s0 s1 s2 s3 c3 hadd => ?_
+              refine ashr1_4K_spec s0 s1 s2 s3 _ fun rg0 rg1 rg2 rg3 hrsh => ?_
+              refine store8K_spec hout
+                (R := array64 pf [f0, f1, f2, f3] ⋆ array64 pg [g0, g1, g2, g3] ⋆ R)
+                (by fperm hm) fun m' hm' => ?_
+              dsimp only [wp, vals, Arg.val]
+              refine hQ _ [f0, f1, f2, f3] [rg0, rg1, rg2, rg3] m' rfl rfl ?_ (by fperm hm')
+              unfold divstepSpec; rw [ite_eq_right hcond]
+              simp only [hg1, Int.one_mul, Prod.mk.injEq]
+              have hadd_ev : evalTwosComp4 [s0, s1, s2, s3] =
+                  evalTwosComp4 [g0, g1, g2, g3] + evalTwosComp4 [f0, f1, f2, f3] :=
+                evalTwosComp4_add rfl rfl rfl hadd (by omega) (by omega)
+              refine ⟨?_, trivial, by rw [hrsh, hadd_ev]⟩
+              have h1int : (1 : BitVec 64).toInt = 1 := rfl
+              rw [bv64_toInt_add (by rw [h1int]; omega) (by rw [h1int]; omega), h1int]; omega
 
 theorem divstep64_wf : Func.Wf divstep64 := by t_wf_reify
 theorem divstep4_wf : Func.Wf divstep4 := by t_wf_reify

@@ -74,14 +74,14 @@ public theorem lcnf_ba_data_wp (Γ : Env)
       sym =>
         fsteps
         · tactic =>
-            have hcmp : (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by bv_omega
+            have hcmp : (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by wnf_omega
             have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
             rw [BitVec.lt_def, h33, hnTo] at hcmp
             have hgt : arrMaxCap < n := by unfold arrMaxCap; exact hcmp
             rw [ite_eq_left hgt] at hPost
             exact hPost
         · tactic =>
-            have hcmpF : ¬ (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by bv_omega
+            have hcmpF : ¬ (33554428#64 : BitVec 64) < BitVec.ofNat 64 n := by wnf_omega
             have hle : n ≤ arrMaxCap := by
               have h33 : (33554428#64 : BitVec 64).toNat = 33554428 := rfl
               rw [BitVec.lt_def, h33, hnTo] at hcmpF; unfold arrMaxCap; exact Nat.not_lt.mp hcmpF

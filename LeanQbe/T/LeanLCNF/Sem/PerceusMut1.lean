@@ -28,18 +28,18 @@ open LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib
 
 section MutHelpers
 
-public theorem setBytesTrue_length (m : List Bool) (bOff nb : Nat) :
+private theorem setBytesTrue_length (m : List Bool) (bOff nb : Nat) :
     (setBytesTrue m bOff nb).length = m.length := by
   simp [setBytesTrue]
 
-public theorem setBytesTrue_getElem {m : List Bool} {bOff nb k : Nat} (hk : k < m.length) :
+private theorem setBytesTrue_getElem {m : List Bool} {bOff nb k : Nat} (hk : k < m.length) :
     (setBytesTrue m bOff nb)[k]'(by simp [setBytesTrue_length, hk]) =
       if bOff ≤ k ∧ k < bOff + nb then true else m[k] := by
   unfold setBytesTrue
   simp only [List.getElem_ofFn, Bool.and_eq_true, decide_eq_true_eq]
   split <;> rfl
 
-public theorem writeBytesAt_getElem {bs patch : List UInt8} {bOff k : Nat}
+private theorem writeBytesAt_getElem {bs patch : List UInt8} {bOff k : Nat}
     (hbd : bOff + patch.length ≤ bs.length) (hk : k < bs.length) :
     (writeBytesAt bs bOff patch)[k]'(by rw [writeBytesAt_length hbd]; exact hk) =
       if h : bOff ≤ k ∧ k < bOff + patch.length then patch[k - bOff]'(by omega)
@@ -62,7 +62,7 @@ public theorem writeBytesAt_getElem {bs patch : List UInt8} {bOff k : Nat}
         List.getElem_drop]
       congr 1; rw [hlt2]; omega
 
-public theorem initScalarBytes_lookup_ne {sm : List (Nat × Nat × List Bool)}
+private theorem initScalarBytes_lookup_ne {sm : List (Nat × Nat × List Bool)}
     {x y n off nb : Nat} (hne : y ≠ x) :
     (initScalarBytes sm x n off nb).find? (·.1 == y) = sm.find? (·.1 == y) := by
   unfold initScalarBytes
@@ -77,20 +77,19 @@ public theorem initScalarBytes_lookup_ne {sm : List (Nat × Nat × List Bool)}
       simp only [beq_self_eq_true, ite_true]
       by_cases hall : (setBytesTrue m (8 * (n - sz) + off) nb).all id = true
       · simp only [hall, ite_true, List.find?_cons, hky, ih]
-      · have hf : (setBytesTrue m (8 * (n - sz) + off) nb).all id = false := by
-          cases hc : (setBytesTrue m (8 * (n - sz) + off) nb).all id <;> simp_all
+      · have hf := Bool.eq_false_iff.mpr hall
         simp only [hf, Bool.false_eq_true, ite_false, List.find?_cons, hky, ih]
     · have hkx_b : (k == x) = false := beq_false_of_ne hkx
       simp only [hkx_b, Bool.false_eq_true, ite_false, List.find?_cons]
       cases h : (k == y) <;> simp only [ih]
 
-public theorem isVarScalarInit_initScalarBytes_ne {sm : List (Nat × Nat × List Bool)}
+private theorem isVarScalarInit_initScalarBytes_ne {sm : List (Nat × Nat × List Bool)}
     {x y n off nb : Nat} (hne : y ≠ x) :
     isVarScalarInit (initScalarBytes sm x n off nb) y = isVarScalarInit sm y := by
   by_cases h : isVarScalarInit sm y = true
   · rw [h, isVarScalarInit_iff_find_none, initScalarBytes_lookup_ne hne,
       ← isVarScalarInit_iff_find_none]; exact h
-  · have hf : isVarScalarInit sm y = false := by cases hc : isVarScalarInit sm y <;> simp_all
+  · have hf : isVarScalarInit sm y = false := Bool.eq_false_iff.mpr h
     rw [hf]
     cases h' : isVarScalarInit (initScalarBytes sm x n off nb) y
     · rfl
@@ -144,8 +143,8 @@ private theorem initScalarBytes_some_eq {sm : List (Nat × Nat × List Bool)}
         apply hsm.1
         rw [← beq_iff_eq.mp heq]
         exact List.mem_map.mpr ⟨q, hqm, rfl⟩
-      · have hall_f : (setBytesTrue m (8 * (n - sz) + off) nb).all id = false := by
-          cases h : (setBytesTrue m (8 * (n - sz) + off) nb).all id <;> simp_all [m']
+      · have hall_f : (setBytesTrue m (8 * (n - sz) + off) nb).all id = false :=
+          Bool.eq_false_iff.mpr hall
         simp only [m', hall_f, Bool.false_eq_true, ite_false, List.find?_cons, beq_self_eq_true]
 
 public theorem shadowOk_evalArg {sm : List (Nat × Nat × List Bool)} {ctx : RcCtx}
@@ -370,37 +369,6 @@ public theorem lcnfObj_wf_set_tag {o : LcnfObj} (hwf : o.Wf) (ht : o.tag ≤ 244
   simp [hc', ha', hsa', hst', hmp', hcidx, hrest]
   omega
 
-public theorem checkExcl_facts {ctx : RcCtx} {x : Nat} {op : String}
-    (hchk : ctx.checkExcl x op = .ok ()) :
-    ∃ vx, ctx.get? x = some vx ∧ vx.noRc = false ∧ vx.persistent = false ∧
-      vx.resetTok = false ∧ vx.owned = 1 ∧ vx.excl = true ∧ vx.isLive = true := by
-  unfold RcCtx.checkExcl at hchk
-  cases hget : ctx.get? x with
-  | none => rw [hget] at hchk; cases hchk
-  | some vx =>
-    rw [hget] at hchk; dsimp only at hchk
-    cases hno : vx.noRc <;> cases hps : vx.persistent <;> cases hrt : vx.resetTok <;>
-      cases hown : (vx.owned != 1) <;> cases hex : vx.excl <;>
-      simp only [hno, hps, hrt, hown, hex, Bool.not_false, Bool.false_eq_true, ↓reduceIte,
-        pure, Except.pure] at hchk <;> try cases hchk
-    have ho1 : vx.owned = 1 := by simpa [bne] using hown
-    exact ⟨vx, rfl, hno, hps, hrt, ho1, hex, by simp [RcVar.isLive, ho1]⟩
-
-public theorem checkLive_facts {ctx : RcCtx} {x : Nat} (hl : ctx.checkLive x = .ok ()) :
-    ∃ vx, ctx.get? x = some vx ∧ vx.isLive = true := by
-  unfold RcCtx.checkLive at hl
-  cases hget : ctx.get? x with
-  | none => rw [hget] at hl; cases hl
-  | some vx =>
-    rw [hget] at hl; dsimp only at hl
-    cases hlv : vx.isLive
-    · rw [hlv] at hl; simp at hl
-    · exact ⟨vx, rfl, hlv⟩
-
-public theorem not_isScalar_of_check {v : RcVar} (hcv : CleanVar v) (hno : v.noRc = false) :
-    ¬v.ty.isScalar = true :=
-  fun hs => absurd (hcv.1.2 hs) (by simp [hno])
-
 public theorem exclDataTagMut_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 : HState}
     (hinv : RcInv rt rf σ) (hclean : CleanVars rf.ctx) (hpo : ParentsOwned rf.ctx)
     (hnorc : NoRcCorrect rf.ctx) (hpcb : ParentChildBacked rf σ.objs)
@@ -521,7 +489,7 @@ public theorem exclDataTagMut_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 
         intro bvs o_s henvs hspos ho_s ho_sa
         have hslive : vs.isLive = true := by simp [RcVar.isLive, hspos]
         have hnsb_s : !vs.ty.isScalar = true := by
-          have := not_isScalar_of_check (hclean vs (RcCtx.get?_mem hgs).1) hsno; simp_all
+          simp [not_isScalar_of_check (hclean vs (RcCtx.get?_mem hgs).1) hsno]
         have hne_s : bvs ≠ bv := hlive_ne vs (RcCtx.get?_mem hgs).1
           (fun h => hpx2 (((RcCtx.get?_mem hgs).2 ▸ h).trans hxid)) hslive hnsb_s bvs
           (by simpa [(RcCtx.get?_mem hgs).2] using henvs)
@@ -545,7 +513,7 @@ public theorem exclDataTagMut_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 
       obtain ⟨pv, hpv_m, hpv_id, hpv_no, hpv_ps, hpv_pos, _⟩ := hpo u hu q hpar
       have hlive_pv : pv.isLive = true := by simp [RcVar.isLive, hpv_pos]
       have hns_pv := not_isScalar_of_check (hclean pv hpv_m) hpv_no
-      have hnsb_pv : !pv.ty.isScalar = true := by cases h : pv.ty.isScalar <;> simp_all
+      have hnsb_pv : !pv.ty.isScalar = true := by simp [hns_pv]
       obtain ⟨_, wu0, _, hwu0, _, hnon0⟩ := hvars pv hpv_m hlive_pv
       obtain ⟨bvp, hwp0, _⟩ := hnon0 hns_pv
       have hwu0' : rf.envH pv.id = some (pv.ty, Word.i64 bvp) := hwp0 ▸ hwu0
@@ -586,7 +554,7 @@ public theorem exclDataTagMut_rcInv {rt : BitVec 64} {rf rf0 : RcFrame} {σ σ0 
       exact ⟨q, hq_mem' q hq (hbk_ne q.addr hbk_all), objDataEq_refl q hqwf, id, id⟩
     have hne_iso : ∀ a, IsolatedAddr a rf σ.objs → bv ≠ a := fun a hiso heq => by
       have hnsb : !vx.ty.isScalar = true := by
-        have := not_isScalar_of_check (hclean vx hvm) hno; simp_all
+        simp [not_isScalar_of_check (hclean vx hvm) hno]
       exact hiso.1 vx hvm hlive hnsb (Word.i64 bv) henvh_v (by subst heq; rfl)
     exact entryPres_avoid hepres hhs_step rfl rfl hq_mem' (fun a _ => hnpre_eq a)
       (fun _ hiso _ u hu hul huns w hw => hiso.1 u hu hul huns w hw) hne_iso

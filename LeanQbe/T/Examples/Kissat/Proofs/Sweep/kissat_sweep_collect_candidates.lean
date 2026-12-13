@@ -131,14 +131,6 @@ private theorem flagsMaskOk_clear {mv v : Nat} {fl0 fl : List (BitVec 32)}
   · rw [List.getElem?_set_ne (Ne.symm hiv)]
     exact hfl i hi
 
-private theorem bv32_add1_toNat {x : BitVec 32} (hx : x.toNat + 1 < 2 ^ 32) :
-    (x + 1#32).toNat = x.toNat + 1 := by
-  rw [BitVec.toNat_add, BitVec.toNat_ofNat]; simp; omega
-
-private theorem bv32_shl1_toNat {x : BitVec 32} (hx : 2 * x.toNat < 2 ^ 32) :
-    (x <<< (1 : Nat)).toNat = 2 * x.toNat := by
-  rw [BitVec.toNat_shiftLeft]; simp [Nat.shiftLeft_eq]; omega
-
 private theorem bv64_shl1_or1_toNat {v : BitVec 64} (hv : 2 * v.toNat + 1 < 2 ^ 64) :
     (v <<< (1 : Nat) ||| 1#64).toNat = 2 * v.toNat + 1 := by
   have hsh : (v <<< (1 : Nat)).toNat = 2 * v.toNat := by
@@ -152,10 +144,6 @@ private theorem bv64_shl1_or1_toNat {v : BitVec 64} (hv : 2 * v.toNat + 1 < 2 ^ 
     have h1 : (2 * v.toNat + 1) / 2 = v.toNat := by omega
     have h2 : (2 * v.toNat) / 2 = v.toNat := by omega
     simp [Nat.testBit_succ, h1, h2]
-
-private theorem bv32_add_toNat {x y : BitVec 32} (hxy : x.toNat + y.toNat < 2 ^ 32) :
-    (x + y).toNat = x.toNat + y.toNat := by
-  rw [BitVec.toNat_add]; exact Nat.mod_eq_of_lt hxy
 
 private noncomputable def listSlice {α : Type _} (xs : List α) (a b : Nat) : List α :=
   (xs.drop a).take (b - a)
@@ -523,8 +511,8 @@ private theorem msInv_step_left {candsPtr degPtr tmpPtr : BitVec 64}
       tmp' m' := by
   have h1 := hm.li_lo; have h2 := hm.li_mid; have h3 := hm.ri_mid
   have h4 := hm.ri_hi; have h5 := hm.oi_eq; have h6 := hm.tmp_len
-  have hoi1 := bv32_add1_toNat (x := oi) (by omega)
-  have hli1 := bv32_add1_toNat (x := li) (by omega)
+  have hoi1 := Common.bv32_add1_toNat (a := oi) (by omega)
+  have hli1 := Common.bv32_add1_toNat (a := li) (by omega)
   refine ⟨by omega, by omega, h3, h4, by omega,
     by rw [hset, List.length_set]; exact h6,
     by rw [hset, take_set_ge (by omega)]; exact hm.pre_eq, ?_, hm'⟩
@@ -546,8 +534,8 @@ private theorem msInv_step_right {candsPtr degPtr tmpPtr : BitVec 64}
   have h1 := hm.li_lo; have h2 := hm.li_mid; have h3 := hm.ri_mid
   have h4 := hm.ri_hi; have h5 := hm.oi_eq; have h6 := hm.tmp_len
   have _ := harr31
-  have hoi1 := bv32_add1_toNat (x := oi) (by omega)
-  have hri1 := bv32_add1_toNat (x := ri) (by omega)
+  have hoi1 := Common.bv32_add1_toNat (a := oi) (by omega)
+  have hri1 := Common.bv32_add1_toNat (a := ri) (by omega)
   refine ⟨h1, h2, by omega, by omega, by omega,
     by rw [hset, List.length_set]; exact h6,
     by rw [hset, take_set_ge (by omega)]; exact hm.pre_eq, ?_, hm'⟩
@@ -604,7 +592,7 @@ private theorem ms_drain_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       · ftactic =>
           have hlt : idx.toNat < bound.toNat := by assumption
           have hoi_inb : oi.toNat < tmp.length := by rw [htmp_len]; exact hoi_bd hlt
-          have hidx1 := bv32_add1_toNat (x := idx) (by omega)
+          have hidx1 := Common.bv32_add1_toNat (a := idx) (by omega)
           rename_i m_s tmp' tmp'_eq _ hm_s
           exact hJd (idx + 1#32, oi + 1#32, tmp') m_s (by dsimp only; omega)
             (hinv_step idx oi tmp tmp' m m_s hI hlt tmp'_eq (sep_cast hm_s (by fperm)))
@@ -651,13 +639,13 @@ private theorem ms_merge_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         fsteps_nogrp
         · ftactic =>
             rename_i m_s tmp' tmp'_eq _ hm_s
-            have hli1 := bv32_add1_toNat (x := li) (by omega)
+            have hli1 := Common.bv32_add1_toNat (a := li) (by omega)
             exact hJstep (li + 1#32, ri, tmp') m_s
               ⟨by omega, msInv_step_left hM hli_lt (by omega) (by omega) hcW tmp'_eq
                 (sep_cast hm_s (by fperm))⟩
         · ftactic =>
             rename_i m_s tmp' tmp'_eq _ hm_s
-            have hri1 := bv32_add1_toNat (x := ri) (by omega)
+            have hri1 := Common.bv32_add1_toNat (a := ri) (by omega)
             exact hJstep (li, ri + 1#32, tmp') m_s
               ⟨by omega, msInv_step_right hM hri_lt (by omega) (by omega) hcW tmp'_eq
                 (sep_cast hm_s (by fperm))⟩
@@ -769,7 +757,7 @@ private theorem ms_copy_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hci_lt : ci.toNat < nc.toNat := by assumption
-          have hci1 := bv32_add1_toNat (x := ci) (by omega)
+          have hci1 := Common.bv32_add1_toNat (a := ci) (by omega)
           rename_i m_c cands' cands'_eq cands'_h hm_c
           refine hJc (ci + 1#32, cands') m_c (by dsimp only; omega)
             ⟨by omega, by rw [cands'_h]; exact hcC, ?_, sep_cast hm_c (by fperm)⟩
@@ -803,7 +791,7 @@ private theorem ms_lo_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
       JsW (w <<< (1 : Nat), ()) mc) :
     wp Γ Q X (msLoLoopAst candsPtr degPtr tmpPtr nc w JsW) mw := by
   unfold msLoLoopAst
-  have hw2_eq : (w <<< (1 : Nat)).toNat = 2 * w.toNat := bv32_shl1_toNat (by omega)
+  have hw2_eq : (w <<< (1 : Nat)).toNat = 2 * w.toNat := Common.bv32_shl1_nat_toNat (by omega)
   refine wp_while_state1 (t := i32) (α := BitVec 32 × List (BitVec 32))
     (fun s => s.1) (fun s => nc.toNat - s.1.toNat)
     (fun (lo, tmpLo) mlo =>
@@ -835,19 +823,19 @@ private theorem ms_lo_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                 refine ms_merge_loop_wp harr30 hnc_le hcW hdL htLo hlo_mid hmid_hi hhi_nc
                   hbdW hpermLo hmLo fun tmpR mr1 htR hpermHi hmR1 => ?_
                 have hlo_n : (lo + (w <<< (1 : Nat))).toNat = lo.toNat + 2 * w.toNat := by
-                  rw [bv32_add_toNat (by omega), hw2_eq]
+                  rw [Common.bv32_add_toNat (by omega), hw2_eq]
                 have hmin_n : min (lo + (w <<< (1 : Nat))).toNat nc.toNat = hi.toNat := by omega
                 sym => fsteps_nogrp; ftactic =>
                   exact hJlo (lo + (w <<< (1 : Nat)), tmpR) mr1 (by dsimp only; omega)
                     ⟨by omega, htR, by rwa [hmin_n], hmR1⟩
               · intro _ _
-                have hmw := bv32_add_toNat (x := mid) (y := w) (by omega)
+                have hmw := Common.bv32_add_toNat (a := mid) (b := w) (by omega)
                 sym =>
                   fsteps_nogrp
                   · ftactic => exact ⟨rfl, by omega, Nat.le_refl _, by omega⟩
                   · ftactic => exact ⟨rfl, by omega, by omega, by omega⟩
           · intro _ _
-            have hlw := bv32_add_toNat (x := lo) (y := w) (by omega)
+            have hlw := Common.bv32_add_toNat (a := lo) (b := w) (by omega)
             sym =>
               fsteps_nogrp
               · ftactic => exact ⟨rfl, by omega, Nat.le_refl _, by omega⟩
@@ -896,7 +884,8 @@ private theorem cc_mergesort_wp (Γ : Env) {Q : Post [i32]} {X : XPost}
       fsteps_nogrp
       · ftactic =>
           have hw_lt : w.toNat < nc.toNat := by assumption
-          have hw2_eq : (w <<< (1 : Nat)).toNat = 2 * w.toNat := bv32_shl1_toNat (by omega)
+          have hw2_eq : (w <<< (1 : Nat)).toNat = 2 * w.toNat :=
+            Common.bv32_shl1_nat_toNat (by omega)
           have hbdW : ∀ (i : Nat) (hi : i < nc.toNat), (candsW[i]'(by omega)).toNat < arrLen :=
             fun i hi => by
               have hi' : i < (candsW.take nc.toNat).length := by
@@ -963,7 +952,7 @@ private theorem collectInv_push {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     CollectInv hp h vs R (nc + 1#32) (v.toNat + 1) fl ws1' ws2' m' := by
   have hnc_le := hc.nc_le
   have hnc_lt : nc.toNat < ws1.length := by rw [hc.ws1_len]; omega
-  have hnc1 := bv32_add1_toNat (x := nc) (by omega)
+  have hnc1 := Common.bv32_add1_toNat (a := nc) (by omega)
   have hv32 : (v.setWidth 32).toNat = v.toNat := by
     rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
   have htake : ws1'.take (nc + 1#32).toNat = ws1.take nc.toNat ++ [v.setWidth 32] := by
@@ -1158,10 +1147,6 @@ private theorem cc_iter_post_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     · ftactic => exact hJfl () ml rfl
     · ftactic => exact hJfl () ml rfl
 
-private theorem cc_perm_pre_occ (H V F WV WS WR W1 W2 TP TN GU R : Mem 64 → Prop) :
-    (H ⋆ V ⋆ F ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ (TP ⋆ TN) ⋆ GU ⋆ R) =
-      (F ⋆ V ⋆ TP ⋆ TN ⋆ GU ⋆ (H ⋆ WV ⋆ WS ⋆ WR ⋆ W1 ⋆ W2 ⋆ R)) := by fperm
-
 private theorem cc_iter_pre_occ_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     {pGu pPrev pNext pFl pVal : BitVec 64} {inc_flag : Bool}
     {nc : BitVec 32} {v : BitVec 64}
@@ -1262,7 +1247,7 @@ private theorem cc_collect_iter_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
         array (t := i32) h.work_stk1 ws1 ⋆ array (t := i32) h.work_stk2 ws2 ⋆ R)) ml := by
     have hm1 := hmL; dsimp only [ccHeap] at hm1
     rw [htrc_split, ← htrc_ptr] at hm1
-    exact sep_cast hm1 (cc_perm_pre_occ _ _ _ _ _ _ _ _ _ _ _ _)
+    fperm hm1
   refine cc_iter_pre_occ_wp _ (by omega) (by omega) (by omega) (by omega) (by omega) hgu_len
     hm_pre (hNext nc fl ws1 ws2 ml (collectInv_noop hcL hv_lt)) ?_
   clear hm_pre

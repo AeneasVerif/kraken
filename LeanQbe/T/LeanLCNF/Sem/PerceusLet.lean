@@ -335,11 +335,8 @@ private theorem oproj_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
         cases hcv; rfl
       subst hctx'_eq
       have hlive_y : vy.isLive = true := by
-        unfold RcCtx.projBacking at hpb
-        simp only [hgety] at hpb
-        split at hpb
-        · simp at hpb
-        · simp_all
+        obtain ⟨_, hg', hl, _⟩ := projBacking_eq_ok_cases hpb
+        rw [hgety] at hg'; cases hg'; exact hl
       dsimp only [PRValWp] at hpr
       have hpr_env := hpr
       have hobj_eq := shadowOk_getObj?_eq (i := i) hsh hgety hlive_y
@@ -677,11 +674,10 @@ private theorem box_step {rt : BitVec 64} {rf0 rf : RcFrame} {σ0 σ : HState}
           exact ⟨hcv.symm.trans (by simp [hbig0]), rfl⟩
         · have hbig0_f : (t == .uint64 || t == .usize || t == .float) = false :=
             Bool.eq_false_iff.mpr hbig0
-          simp only [hbig0_f, Bool.false_eq_true, ↓reduceIte] at hty_chk
-          have hne_o : (ty == .object) = false := by
-            cases h : ty == .object <;> simp_all
-          simp [hbig0_f, hne_o] at hcv
-          exact ⟨hcv.symm.trans (by simp [hbig0_f]), rfl⟩
+          cases hne_o : (ty == .object)
+          · simp [hbig0_f, hne_o] at hcv
+            exact ⟨hcv.symm.trans (by simp [hbig0_f]), rfl⟩
+          · simp [hbig0_f, hne_o] at hcv
     rcases hctx'_eq with ⟨hctx'_eq, hlive_y⟩
     dsimp only [valScalarWf] at hsv
     dsimp only [PRValWp] at hpr
@@ -1058,8 +1054,8 @@ public theorem letVal_step {m : LcModule} {Δr : PResEnv} {Δh : HEnv}
               ctx' = ctx1.bindOwned x ty := by
             unfold checkVal at hcv
             have hncst : (isConst && as.isEmpty) = false := by
-              dsimp only [perceusValWf] at hpvwf; simp [hfind] at hpvwf
-              cases h : isConst && as.isEmpty <;> simp_all
+              revert hpvwf; dsimp only [perceusValWf]; simp only [hfind]
+              cases isConst && as.isEmpty <;> simp
             simp only [hfind, hncst, Bool.false_eq_true, ↓reduceIte, Bind.bind, Except.bind,
               Pure.pure, Except.pure] at hcv
             cases happ : rf.ctx.applyArgs as borrows with
@@ -1718,8 +1714,6 @@ public theorem prValWp_nondecl_eraseClo {env : RcModEnv} {Δr : PResEnv} {ctx : 
             exact hnc (fun heq => h1 (beq_iff_eq.mpr heq)) h2f
   | pap _ _ | ap _ _ | reset _ _ | reuse _ _ _ _ =>
     exact False.elim (Bool.false_ne_true (Bool.and_eq_true _ _ |>.mp hpvwf).2)
-@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 :=
-  lcTy_beq_iff t1 t2
 private theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PResEnv} {Δh : HEnv}
     {rt : BitVec 64} {rf : RcFrame} {σ : HState} {sm : List (Nat × Nat × List Bool)}
     {ρP : PValEnv} {rem wr rcr x : Nat} {ty : LcTy} {f : String} {as : List LcArg} {ctx' : RcCtx}
@@ -1925,8 +1919,7 @@ private theorem hval_wp_fap_prim_unerase {m : LcModule} {ct : CloTab} {Δr : PRe
                 have hty_nrc : ty.needsRc = true := by
                   simp only [Bool.or_eq_true, beq_iff_eq] at hf_pm
                   rcases hf_pm with (rfl | rfl) | rfl <;> exact hpretw
-                have hty_ns : ty.isScalar = false := by
-                  cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+                have hty_ns : ty.isScalar = false := lcTy_isScalar_false_of_needsRc hty_nrc
                 have hty_nt : ty ≠ .tagged := (ty_needsRc_ne_tagged hty_nrc).1
                 have hans_l : argsNonScalar rf.ctx [a_l] = true := by
                   simp only [Bool.or_eq_true, beq_iff_eq] at hf_pm
@@ -2124,8 +2117,7 @@ public theorem hval_wp_nondecl_unerase {m : LcModule} {ct : CloTab} {Δr : PResE
             simp only [LcCtor.byteSize, hsz0, show 8 * ci.usize = 0 by omega,
               show ci.ssize = 0 by omega, rtMinObjBytes] at hmin
             omega
-          have hty_ns : ty.isScalar = false := by
-            cases ty <;> simp_all [LcTy.isScalar, LcTy.needsRc]
+          have hty_ns : ty.isScalar = false := lcTy_isScalar_false_of_needsRc htynrc
           have hty_nt : ty ≠ .tagged := (ty_needsRc_ne_tagged htynrc).1
           have hvr_h : ValRepWith ct ty (.ctor ci.cidx pvs scal) (Word.i64 p) σ'.objs := by
             rw [valRepWith_iff]; simp only [hty_ns, Bool.false_eq_true, ↓reduceIte]

@@ -113,7 +113,9 @@ theorem wp_step_movReg {ctx : WpCtx} (hctx : WpCtxOk ctx) {k : Nat} {rd rm : XRe
     MachineData.setRegOrZr, Reg64s.setRegOrZr, Reg64s.setRegOrZr64, Reg64s.getRegOrZr,
     Reg64s.getRegOrZr64, RegOrZr.base, RegWidth.bits]
   rw [bv64_take64, bv64_take64]
-  have hz : ((0 : UInt64).toBitVec ||| (ms.data.regs.getXReg rm).toBitVec <<< (0 : Int64).toInt.toNat) =
+  have hz :
+      ((0 : UInt64).toBitVec |||
+        (ms.data.regs.getXReg rm).toBitVec <<< (0 : Int64).toInt.toNat) =
       (ms.data.regs.getXReg rm).toBitVec := by
     change 0#64 ||| ((ms.data.regs.getXReg rm).toBitVec <<< 0) = _; simp
   rw [hz, hpc, wp_pc_next]
@@ -705,7 +707,8 @@ private theorem sim_wp_zero_locals {ctx : WpCtx} (hctx : WpCtxOk ctx)
   induction rem with
   | zero =>
     intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx22 hsp hu hmem
-    have h3 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 3]? = some (iCbz .X11 (relBytes 20)) := by
+    have h3 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 3]? =
+        some (iCbz .X11 (relBytes 20)) := by
       rw [lowerWpMod_at_fnPrologue hf (by decide)]; rfl
     have hstep := wp_step_cbz hctx h3 hpc (toIdx := wpFnStartIdx ctx.m fnIdx + wpFnPrologueLen)
       (by dsimp only [wpFnPrologueLen, jitFnPrologueLen]; omega)
@@ -716,9 +719,11 @@ private theorem sim_wp_zero_locals {ctx : WpCtx} (hctx : WpCtxOk ctx)
       rfl, hx19, hx22, hsp, hu, hmem⟩)
   | succ rem' ih =>
     intro idx fw ms hsum hfwLen hpc hx10 hx11 hx19 hx22 hsp hu hmem
-    have h3 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 3]? = some (iCbz .X11 (relBytes 20)) := by
+    have h3 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 3]? =
+        some (iCbz .X11 (relBytes 20)) := by
       rw [lowerWpMod_at_fnPrologue hf (by decide)]; rfl
-    have h4 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 4]? = some (iStr64 .XZR (.reg .X10) 0) := by
+    have h4 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 4]? =
+        some (iStr64 .XZR (.reg .X10) 0) := by
       rw [lowerWpMod_at_fnPrologue hf (by decide)]; rfl
     have h5 : (lowerWpMod ctx.m)[wpFnStartIdx ctx.m fnIdx + 5]? =
         some (iAddImm (.reg .X10) (.reg .X10) 8) := by
@@ -746,7 +751,8 @@ private theorem sim_wp_zero_locals {ctx : WpCtx} (hctx : WpCtxOk ctx)
     obtain ⟨⟨z, hz⟩, hmem1⟩ := wpMemInv_store_frame (idx := slot) 0#64 hmem hslotLt
     have haddr0 : (ms.data.regs.getXReg .X10).toBitVec + BitVec.ofNat 64 0 =
         ctx.frameBase + BitVec.ofNat 64 (8 * slot) := by
-      change ms.data.regs.X10.toBitVec + 0#64 = _; rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
+      change ms.data.regs.X10.toBitVec + 0#64 = _
+      rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
     have hstep4 := wp_step_str64_reg hctx h4
       (ms := { data := ms.data
                pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 4)) })
@@ -759,19 +765,22 @@ private theorem sim_wp_zero_locals {ctx : WpCtx} (hctx : WpCtxOk ctx)
     have hmem1' : WpMemInv ctx mem (fw.set slot 0#64) data1.dmem := by
       dsimp only [data1]; rw [haddr0]; exact hmem1
     have hstep5 := wp_step_addImm hctx h5
-      (ms := { data := data1, pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 5)) }) rfl
+      (ms := { data := data1
+               pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 5)) }) rfl
     refine wp_ev_step1 hstep5 ?_
     let data2 : MachineData := { data1 with
       regs := data1.regs.setRegOrSp64 (.reg .X10)
         (data1.regs.getRegOrSp64 (.reg .X10) + BitVec.ofNat 64 8) }
     have hstep6 := wp_step_subImm hctx h6
-      (ms := { data := data2, pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 6)) }) rfl
+      (ms := { data := data2
+               pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 6)) }) rfl
     refine wp_ev_step1 hstep6 ?_
     let data3 : MachineData := { data2 with
       regs := data2.regs.setRegOrSp64 (.reg .X11)
         (data2.regs.getRegOrSp64 (.reg .X11) - BitVec.ofNat 64 1) }
     have hstep7 := wp_step_b_relBytes hctx h7
-      (ms := { data := data3, pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 7)) })
+      (ms := { data := data3
+               pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m fnIdx + 7)) })
       rfl (toIdx := wpFnStartIdx ctx.m fnIdx + 3) (by omega)
     refine wp_ev_step1 hstep7 ?_
     have hx10' : data3.regs.X10 = UInt64.ofBitVec
@@ -784,7 +793,8 @@ private theorem sim_wp_zero_locals {ctx : WpCtx} (hctx : WpCtxOk ctx)
       rw [UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofNat', UInt64.toBitVec_ofNat']
       apply BitVec.eq_of_toNat_eq; dsimp only [maxRegs] at hnr
       simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega : rem' + 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : rem' < 2 ^ 64)]
+      rw [Nat.mod_eq_of_lt (by omega : rem' + 1 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : rem' < 2 ^ 64)]
       omega
     have hu' : ∀ r ∈ wpUntouchedRegs, data3.regs.getXReg r = ctx.sEntry.regs.getXReg r :=
       untouched_setXReg (r := .X11) (untouched_setXReg (r := .X10) hu (by simp)) (by simp)
@@ -863,21 +873,24 @@ theorem sim_wpFnPrologue {ctx : WpCtx} (hctx : WpCtxOk ctx)
     rw [hx30, UInt64.toBitVec_ofBitVec]; exact hmem1
   -- Step 1: ADD X10, X22, #(slotOff fn.numArgs)
   have hstep1 := wp_step_addImm hctx h1
-    (ms := { data := data1, pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m st.fnIdx + 1)) }) rfl
+    (ms := { data := data1
+             pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m st.fnIdx + 1)) }) rfl
   refine wp_ev_step1 hstep1 ?_
   let data2 : MachineData := { data1 with
     regs := data1.regs.setRegOrSp64 (.reg .X10)
       (data1.regs.getRegOrSp64 (.reg .X22) + BitVec.ofNat 64 (slotOff fn.numArgs)) }
   -- Step 2: MOVZ X11, #(fn.numRegs - fn.numArgs)
   have hstep2 := wp_step_movz hctx h2
-    (ms := { data := data2, pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m st.fnIdx + 2)) }) rfl
+    (ms := { data := data2
+             pc := ctx.baseAddr + Int64.ofNat (4 * (wpFnStartIdx ctx.m st.fnIdx + 2)) }) rfl
   refine wp_ev_step1 hstep2 ?_
   let data3 : MachineData := { data2 with
     regs := data2.regs.setXReg .X11
       ((BitVec.ofInt 64 (Int64.ofNat ((fn.numRegs - fn.numArgs) % 65536)).toInt &&& 0xFFFF#64) <<<
         (MovShift.LSL0 : MovShift .W64).toNat) }
   have hx10_3 : data3.regs.X10 = UInt64.ofBitVec
-      (ctx.frameBase + BitVec.ofNat 64 (8 * (jitWpFrameWords * st.frames.length + fn.numArgs))) := by
+      (ctx.frameBase +
+        BitVec.ofNat 64 (8 * (jitWpFrameWords * st.frames.length + fn.numArgs))) := by
     change UInt64.ofBitVec (ms.data.regs.X22.toBitVec + BitVec.ofNat 64 (slotOff fn.numArgs)) = _
     rw [hx22, UInt64.toBitVec_ofBitVec, wpSlotOff_eq hnaLt]
     exact congrArg UInt64.ofBitVec (wpFrameSlot_addr ctx.frameBase st.frames.length fn.numArgs)
@@ -929,7 +942,11 @@ theorem sim_wpFnPrologue {ctx : WpCtx} (hctx : WpCtxOk ctx)
       have hnthEq : ∀ (xs : List Nat) (k : Nat) (hk : k < xs.length), nthNat xs k = xs[k] := by
         intro xs; induction xs with
         | nil => intro _ hk; simp at hk
-        | cons x rest ih => intro k hk; cases k with | zero => rfl | succ k' => exact ih k' (Nat.lt_of_succ_lt_succ hk)
+        | cons x rest ih =>
+          intro k hk
+          cases k with
+          | zero => rfl
+          | succ k' => exact ih k' (Nat.lt_of_succ_lt_succ hk)
       rw [hnthEq st.regs r (by omega)]; exact hget
     rw [hnth]
 

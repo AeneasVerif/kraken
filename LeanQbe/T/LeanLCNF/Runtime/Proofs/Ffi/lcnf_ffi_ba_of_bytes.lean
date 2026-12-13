@@ -102,8 +102,8 @@ public theorem lcnf_ffi_ba_of_bytes_wp (Γ : Env)
                     refine hPost p st' m5 hp0 hp8 hpr hremLe hremLo hbaCan ?_
                     framecalc [← fc_mkBaObj, -FC.cell64_eq_bytes, -FC.region_open]
             · ftactic =>
-                have hlen0 : len.toNat = 0 := by bv_omega
-                have hlenz : len = 0#64 := by bv_omega
+                have hlen0 : len.toNat = 0 := by wnf_omega
+                have hlenz : len = 0#64 := by wnf_omega
                 have hnil : srcData = [] := List.eq_nil_of_length_eq_zero (by omega)
                 subst hnil
                 refine hPost p st' _ hp0 hp8 hpr hremLe hremLo hbaCan ?_

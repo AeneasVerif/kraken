@@ -376,4 +376,49 @@ public theorem cec_bv32_two_mul_le128 {w : BitVec 32} (hw : w.toNat ≤ 128) :
     (2#32 * w).toNat = 2 * w.toNat := by
   rw [BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl, Nat.mod_eq_of_lt (by omega)]
 
+public theorem cec_bv64_add1_toNat {x : BitVec 64} (h : x.toNat + 1 < 2 ^ 64) :
+    (x + 1#64).toNat = x.toNat + 1 := by
+  rw [BitVec.toNat_add, show (1#64 : BitVec 64).toNat = 1 from rfl]
+  exact Nat.mod_eq_of_lt h
+
+public theorem cec_bv64_setWidth32_eq_ofNat (j : BitVec 32) :
+    BitVec.setWidth 64 j = BitVec.ofNat 64 j.toNat := by
+  apply BitVec.eq_of_toNat_eq
+  have := j.isLt
+  rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+
+public theorem cec_bv32_two_mul_plus1_toNat {v : BitVec 32} (h : 2 * v.toNat + 1 < 2 ^ 32) :
+    (2#32 * v + 1#32).toNat = 2 * v.toNat + 1 := by
+  have hv : 2#32 * v + 1#32 = BitVec.ofNat 32 (2 * v.toNat + 1) := by
+    simp [BitVec.ofNat_add, BitVec.ofNat_mul]
+  rw [hv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
+
+public theorem cec_nat_two_mul_xor_one (v : Nat) : (2 * v) ^^^ 1 = 2 * v + 1 := by
+  apply Nat.eq_of_testBit_eq; intro k
+  rw [Nat.testBit_xor]
+  cases k with
+  | zero =>
+    simp only [Nat.testBit_zero, show (1 : Nat) % 2 = 1 by decide,
+      show (2 * v) % 2 = 0 by omega, show (2 * v + 1) % 2 = 1 by omega]
+    decide
+  | succ k =>
+    simp only [Nat.testBit_succ, show (1 : Nat) / 2 = 0 by decide, Nat.zero_testBit,
+      Bool.xor_false, show (2 * v + 1) / 2 = v by omega, show (2 * v) / 2 = v by omega]
+
+public theorem cec_rd32_pack4_eq (b0 b1 b2 b3 : UInt8) (rest : List UInt8) :
+    (BitVec.setWidth 32 (BitVec.ofInt 8 (Int.ofBytes (List.take 1 [b0, b1, b2, b3]))) |||
+      BitVec.setWidth 32
+        (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 1 [b0, b1, b2, b3])))) <<< 8#32 |||
+      BitVec.setWidth 32
+        (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 2 [b0, b1, b2, b3])))) <<< 16#32 |||
+      BitVec.setWidth 32
+        (BitVec.ofInt 8 (Int.ofBytes (List.take 1 (List.drop 3 [b0, b1, b2, b3])))) <<< 24#32) =
+      (rd32At (b0 :: b1 :: b2 :: b3 :: rest) 0).toBitVec := by
+  have hu (b : UInt8) : BitVec.setWidth 32 b.toBitVec = BitVec.ofNat 32 b.toNat := by
+    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_setWidth]
+  dsimp only [List.take, List.drop]
+  rw [ofInt_ofBytes_singleton b0, ofInt_ofBytes_singleton b1,
+    ofInt_ofBytes_singleton b2, ofInt_ofBytes_singleton b3, hu, hu, hu, hu]
+  simpa [rd32At, List.getD] using (u32LE_toBitVec_eq b0 b1 b2 b3).symm
+
 end LeanQbe.T.Examples.Cec.Proofs.Common

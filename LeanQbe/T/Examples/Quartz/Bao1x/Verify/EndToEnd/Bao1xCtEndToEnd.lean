@@ -110,6 +110,10 @@ def Bao1xCtAddMulInit (ra sp0 a b c : BitVec 32) (regs0 : Fin 32 → BitVec 32) 
   regs0 ⟨11, by decide⟩ = b ∧
   regs0 ⟨12, by decide⟩ = c
 
+end
+
+public section
+
 /-! ## 2. Exported Whole-System Constant-Time Theorems (All 6, 100% TCB-Free, `<= std3`) -/
 
 /-- **1. VexRiscv Core (`VexCoreBusStep`, 4,625 FF) — `ctMemEqual32` Correctness & Constant-Time:**

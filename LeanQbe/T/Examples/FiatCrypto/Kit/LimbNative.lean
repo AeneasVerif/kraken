@@ -4,8 +4,12 @@ public import LeanQbe.T.Native.Portable
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Examples.Bignum
 public import LeanQbe.T.Examples.FiatCrypto.Kit.LimbMem
+import LeanQbe.T.Logic.BytesWord
+import LeanQbe.T.Logic.FrameCalc
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Rules
+meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
 
 /-!
 # Generic `n`-Limb Native Marshaling & Wrapper Kit (`FiatCrypto.Kit.LimbNative`)
@@ -24,6 +28,7 @@ namespace LeanQbe.T.Examples.FiatCrypto.Kit
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Bignum
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Little-Endian `u64` Limb Marshaling (`8 * n` bytes ↔ `n` `BitVec 64` words) -/
 
@@ -137,28 +142,20 @@ public theorem bytes64_append (xs ys : List (BitVec 64)) :
       (Int.toBytes 8 x.toInt ++ bytes64 rest) ++ bytes64 ys
     rw [ih, List.append_assoc]
 
-private theorem bytesOf_i64_eq_bytes64 (xs : List (BitVec 64)) :
-    bytesOf (t := i64) xs = bytes64 xs := by
+private theorem bytes64_eq_wordsToBytes64 (xs : List (BitVec 64)) :
+    bytes64 xs = BytesWord.wordsToBytes64 xs := by
   induction xs with
   | nil => rfl
   | cons x rest ih =>
-    change Int.toBytes 8 ((toBits i64 x).setWidth 64).toInt ++ bytesOf (t := i64) rest =
-      Int.toBytes 8 x.toInt ++ bytes64 rest
-    rw [ih]; rfl
+    change Int.toBytes 8 x.toInt ++ bytes64 rest =
+      BytesWord.u64ToBytesLE x ++ BytesWord.wordsToBytes64 rest
+    rw [BytesWord.int_toBytes8_eq_u64ToBytesLE, ih]
 
 public theorem array64_eq_bytes64_At (p : BitVec 64) (xs : List (BitVec 64))
     (h : 8 * xs.length ≤ 2 ^ 64) :
     array64 p xs = Eq ((bytes64 xs).At p) := by
-  funext m
-  apply propext
-  constructor
-  · intro hm
-    rw [array64_eq_array] at hm
-    exact ((array_eq_bytesOf (t := i64) p xs h hm).trans
-      (congrArg (·.At p) (bytesOf_i64_eq_bytes64 xs))).symm
-  · intro hm
-    rw [← hm]
-    exact array64_bytes p xs h
+  rw [bytes64_eq_wordsToBytes64, BytesWord.array64_eq_bytes_wordsToBytes64 p xs h]
+  rfl
 
 public theorem eq_At_to_array64_n {p : BitVec 64} {bs : List UInt8} (n : Nat)
     (hn : 8 * n ≤ 2 ^ 64) (hlen : bs.length = 8 * n) :
@@ -173,8 +170,6 @@ public theorem eq_At_to_array64 {p : BitVec 64} {bs : List UInt8} (k : Nat)
   ⟨decodeLimbs64 k bs, decodeLimbs64_length k bs, limbsVal_decodeLimbs64 hlen,
     eq_At_to_array64_n k hk hlen⟩
 
-private theorem toBytes_zero8 : Int.toBytes 8 (0#64).toInt = List.replicate 8 0 := by decide
-
 private theorem replicate_append_eq {α : Type} (x : α) (a b : Nat) :
     List.replicate a x ++ List.replicate b x = List.replicate (a + b) x := by
   induction a with
@@ -188,7 +183,8 @@ public theorem bytes64_replicate_zero (n : Nat) :
   | succ n ih =>
     change Int.toBytes 8 (0#64).toInt ++ bytes64 (List.replicate n 0#64) =
       List.replicate (8 * (n + 1)) 0
-    rw [toBytes_zero8, ih, show 8 * (n + 1) = 8 + 8 * n by omega, replicate_append_eq]
+    rw [show Int.toBytes 8 (0#64).toInt = List.replicate 8 0 by decide, ih,
+      show 8 * (n + 1) = 8 + 8 * n by omega, replicate_append_eq]
 
 private theorem map_toNat_inj :
     ∀ {xs ys : List (BitVec 64)}, xs.map BitVec.toNat = ys.map BitVec.toNat → xs = ys
@@ -201,12 +197,6 @@ private theorem map_toNat_inj :
 public theorem limbs_eq_of_map_toNat {xs ys : List (BitVec 64)}
     (h : xs.map BitVec.toNat = ys.map BitVec.toNat) : xs = ys :=
   map_toNat_inj h
-
-public theorem out_bytes_unique_toNat (n : Nat) {b1 b2 : List UInt8}
-    (h1 : b1.length = 8 * n) (h2 : b2.length = 8 * n)
-    (hv : (decodeLimbs64 n b1).map BitVec.toNat = (decodeLimbs64 n b2).map BitVec.toNat) :
-    b1 = b2 := by
-  rw [← bytes64_decodeLimbs64 n b1 h1, ← bytes64_decodeLimbs64 n b2 h2, map_toNat_inj hv]
 
 private theorem list3_bv_eq {xs : List (BitVec 64)} (h : xs.length = 3) :
     ∃ x0 x1 x2, xs = [x0, x1, x2] := by
@@ -307,19 +297,24 @@ public theorem checkLimbsLeK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
     wp Γ Q X (checkLimbsLeK hi xs k) m := by
   induction xs generalizing k with
   | nil =>
-    unfold checkLimbsLeK; t_wp_unfold
-    exact hk true (by simp)
+    unfold checkLimbsLeK; sym => fsteps; tactic => exact hk true (by simp)
   | cons x rest ih =>
     cases rest with
     | nil =>
-      unfold checkLimbsLeK; t_wp_unfold
-      exact hk (decide (x.toNat ≤ hi.toNat)) (by simp)
+      unfold checkLimbsLeK
+      sym => fsteps; tactic => exact hk (x.ule hi) (by simp [BitVec.ule_eq_decide])
     | cons y ys =>
-      unfold checkLimbsLeK; t_wp_unfold
-      refine ih _ fun b hb => ?_
-      t_wp_unfold
-      refine hk (decide (x.toNat ≤ hi.toNat) && b) ?_
-      simp only [Bool.and_eq_true, decide_eq_true_eq, hb, List.mem_cons, forall_eq_or_imp]
+      unfold checkLimbsLeK
+      sym =>
+        fsteps
+        tactic =>
+          refine ih _ fun b hb => ?_
+          sym =>
+            fsteps
+            tactic =>
+              refine hk (x.ule hi && b) ?_
+              simp only [Bool.and_eq_true, BitVec.ule_eq_decide, decide_eq_true_eq, hb,
+                List.mem_cons, forall_eq_or_imp]
 
 /-- Branch-free check that each limb `xs[i]` satisfies `xs[i].toNat ≤ his[i].toNat`. -/
 @[expose] public def checkLimbsBoundsK {V : Ty → Type} {L : List Ty → Type} {rs : List Ty} :
@@ -335,7 +330,7 @@ public theorem checkLimbsLeK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
   | _, _, k =>
     .let_ (Op.mk (.copy .bool) (.imm false, ())) fun (f, ()) => k f
 
-public theorem checkLimbsBoundsK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+private theorem checkLimbsBoundsK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {m : Mem 64} :
     ∀ (his xs : List (BitVec 64)) (k : Bool → Expr Val Cont rs) (hlen : his.length = xs.length),
       (∀ b : Bool,
@@ -344,24 +339,32 @@ public theorem checkLimbsBoundsK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X
         wp Γ Q X (k b) m) →
       wp Γ Q X (checkLimbsBoundsK his xs k) m
   | [], [], k, _, hk => by
-    unfold checkLimbsBoundsK; t_wp_unfold; exact hk true (by simp)
+    unfold checkLimbsBoundsK; sym => fsteps; tactic => exact hk true (by simp)
   | [hi], [x], k, _, hk => by
-    unfold checkLimbsBoundsK; t_wp_unfold
-    refine hk (decide (x.toNat ≤ hi.toNat))
-      ⟨fun h i hi' => ?_, fun h => decide_eq_true (h 0 (by simp))⟩
-    match i, hi' with | 0, _ => exact of_decide_eq_true h
+    unfold checkLimbsBoundsK
+    sym =>
+      fsteps
+      tactic =>
+        refine hk (x.ule hi) ⟨fun h i hi' => ?_,
+          fun h => by rw [BitVec.ule_eq_decide]; exact decide_eq_true (h 0 (by simp))⟩
+        match i, hi' with | 0, _ => rw [BitVec.ule_eq_decide] at h; exact of_decide_eq_true h
   | hi :: hi' :: his, x :: x' :: rest, k, hlen, hk => by
-    unfold checkLimbsBoundsK; t_wp_unfold
-    refine checkLimbsBoundsK_spec (hi' :: his) (x' :: rest) _
-      (by simp only [List.length_cons] at hlen ⊢; omega) fun b hb => ?_
-    t_wp_unfold
-    refine hk (decide (x.toNat ≤ hi.toNat) && b) ?_
-    rw [Bool.and_eq_true, decide_eq_true_eq, hb]
-    refine ⟨fun ⟨hx, hrest⟩ i hiL => ?_, fun hall => ⟨hall 0 (by simp), fun j hj =>
-      hall (j + 1) (by simp at hj ⊢; omega)⟩⟩
-    cases i with
-    | zero => exact hx
-    | succ j => exact hrest j (by simp at hiL ⊢; omega)
+    unfold checkLimbsBoundsK
+    sym =>
+      fsteps
+      tactic =>
+        refine checkLimbsBoundsK_spec (hi' :: his) (x' :: rest) _
+          (by simp only [List.length_cons] at hlen ⊢; omega) fun b hb => ?_
+        sym =>
+          fsteps
+          tactic =>
+            refine hk (x.ule hi && b) ?_
+            rw [Bool.and_eq_true, BitVec.ule_eq_decide, decide_eq_true_eq, hb]
+            refine ⟨fun ⟨hx, hrest⟩ i hiL => ?_, fun hall => ⟨hall 0 (by simp), fun j hj =>
+              hall (j + 1) (by simp at hj ⊢; omega)⟩⟩
+            cases i with
+            | zero => exact hx
+            | succ j => exact hrest j (by simp at hiL ⊢; omega)
   | [], _ :: _, _, hlen, _ | _ :: _, [], _, hlen, _
   | [_], _ :: _ :: _, _, hlen, _ | _ :: _ :: _, [_], _, hlen, _ => by simp at hlen
 
@@ -441,7 +444,7 @@ rebased definitionally onto `LeanQbe.T.Exec.NativeAbi.ofBufArgs`. -/
 @[expose] public def fiatUnaryDom (outBytes : Nat) : NativeDom :=
   nativeArenaDom (fiatUnaryAbi outBytes) maxNativeArenaBytes
 
-public theorem fiatBinDom_ins_gt1 {outBytes : Nat} {ins : NativeInputs}
+private theorem fiatBinDom_ins_gt1 {outBytes : Nat} {ins : NativeInputs}
     (hdom : fiatBinDom outBytes ins = true) : 1 < ins.size := by
   unfold fiatBinDom nativeArenaDom at hdom
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
@@ -449,7 +452,7 @@ public theorem fiatBinDom_ins_gt1 {outBytes : Nat} {ins : NativeInputs}
     ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs] at hwf
   omega
 
-public theorem fiatUnaryDom_ins_gt0 {outBytes : Nat} {ins : NativeInputs}
+private theorem fiatUnaryDom_ins_gt0 {outBytes : Nat} {ins : NativeInputs}
     (hdom : fiatUnaryDom outBytes ins = true) : 0 < ins.size := by
   unfold fiatUnaryDom nativeArenaDom at hdom
   have hwf := NativeAbi.wellFormed_of_guardDom hdom
@@ -457,7 +460,7 @@ public theorem fiatUnaryDom_ins_gt0 {outBytes : Nat} {ins : NativeInputs}
     ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs] at hwf
   omega
 
-public theorem arena_unpack_2_1 {ins : NativeInputs} {outBytes : Nat}
+private theorem arena_unpack_2_1 {ins : NativeInputs} {outBytes : Nat}
     (hdom : fiatBinDom outBytes ins = true)
     {inBufs scrBufs : List (BitVec 64 × List UInt8)}
     (hin : ArenaMatchesInputs inBufs ins) (hscr : ArenaMatchesScratch scrBufs #[outBytes])
@@ -475,7 +478,7 @@ public theorem arena_unpack_2_1 {ins : NativeInputs} {outBytes : Nat}
       hin hscr hm
   exact ⟨p0, b0, p1, b1, inRest, p2, b2, h1, h2, hl0, hl1, hidx, hb2, hm'⟩
 
-public theorem arena_unpack_1_1 {ins : NativeInputs} {outBytes : Nat}
+private theorem arena_unpack_1_1 {ins : NativeInputs} {outBytes : Nat}
     (hdom : fiatUnaryDom outBytes ins = true)
     {inBufs scrBufs : List (BitVec 64 × List UInt8)}
     (hin : ArenaMatchesInputs inBufs ins) (hscr : ArenaMatchesScratch scrBufs #[outBytes])
@@ -492,7 +495,7 @@ public theorem arena_unpack_1_1 {ins : NativeInputs} {outBytes : Nat}
       hin hscr hm
   exact ⟨p0, b0, inRest, p1, b1, h1, h2, hl0, hidx, hb1, hm'⟩
 
-public theorem arenaReadsOuts_single_at {m' : Mem 64} {p : BitVec 64} {b outBs : List UInt8}
+private theorem arenaReadsOuts_single_at {m' : Mem 64} {p : BitVec 64} {b outBs : List UInt8}
     {R : Mem 64 → Prop} (houtLen : outBs.length ≤ 2 ^ 64)
     (hm' : (Eq (outBs.At p) ⋆ R) m') :
     ArenaReadsOuts m' [(p, b)] #[(0, outBs.length)] #[outBs] :=
@@ -763,7 +766,7 @@ private theorem fiatBinCall_wp_aux {Γ : Env} {n : Nat} (hn : 8 * n < 2 ^ 64) {c
   have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
     array64_eq_bytes64_At out rs (by omega)
   have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' := by
-    rw [← hAtRs, hAtA, hAtB]; exact sep_ac hm''
+    rw [← hAtRs, hAtA, hAtB]; fperm hm''
   have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
     simpa [hrs] using decodeLimbs64_bytes64 rs
   exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
@@ -799,7 +802,7 @@ private theorem fiatUnaryCall_wp_aux {Γ : Env} {n : Nat} (hn : 8 * n < 2 ^ 64) 
   have hAtRs : array64 out rs = Eq ((bytes64 rs).At out) :=
     array64_eq_bytes64_At out rs (by omega)
   have hmOut : (Eq ((bytes64 rs).At out) ⋆ Eq (in0.At pa) ⋆ R) m' := by
-    rw [← hAtRs, hAtA]; exact sep_ac hm''
+    rw [← hAtRs, hAtA]; fperm hm''
   have hdec : decodeLimbs64 n (bytes64 rs) = rs := by
     simpa [hrs] using decodeLimbs64_bytes64 rs
   exact hQ 1#64 (bytes64 rs) m' (by rw [bytes64_length, hrs]) (Or.inr rfl)
@@ -829,7 +832,7 @@ private theorem fiatBin_reject {n : Nat} {out pa pb : BitVec 64} {m : Mem 64} {Q
     Q (0#64, ()) m :=
   hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
     ⟨fun h => absurd h zero_ne_one64, fun h => absurd h hfail⟩
-    (fun h => absurd h zero_ne_one64) (sep_ac hm)
+    (fun h => absurd h zero_ne_one64) (by fperm hm)
 
 private theorem fiatUnary_reject {n : Nat} {out pa : BitVec 64} {m : Mem 64} {Q : Post [i64]}
     {in0 : List UInt8} {R : Mem 64 → Prop} {InPred : List (BitVec 64) → Prop}
@@ -845,7 +848,7 @@ private theorem fiatUnary_reject {n : Nat} {out pa : BitVec 64} {m : Mem 64} {Q 
     Q (0#64, ()) m :=
   hQ 0#64 (List.replicate (8 * n) 0) m List.length_replicate (Or.inl rfl) (fun _ => rfl)
     ⟨fun h => absurd h zero_ne_one64, fun h => absurd h hfail⟩
-    (fun h => absurd h zero_ne_one64) (sep_ac hm)
+    (fun h => absurd h zero_ne_one64) (by fperm hm)
 
 /-- Master WP theorem for any guarded binary `n`-limb wrapper (`fiatBinGuardLimbsBody`) directly
 against `fiatBinLimbsEnvSpec`. -/
@@ -866,37 +869,41 @@ public theorem fiatBinGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (
     ∀ args m Q X, fiatBinLimbsEnvSpec n InPred Rel args m Q X →
       Func.wp Γ (fiatBinGuardLimbsBody n callee guard) args m Q X := by
   rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, rfl, rfl, hQ⟩
-  dsimp only [Func.wp, fiatBinGuardLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => fiatBin_reject hm hQ
-    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
-  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-  refine ⟨fun hokb => ?_, fun hokb => fiatBin_reject hm hQ
-    (fun ⟨_, h, _⟩ => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h))⟩
-  have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
-  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-  have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
-  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
-  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
-      array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
-    rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
-      array64 pb (decodeLimbs64 n in1) ⋆ R) _
-    (decodeLimbs64_length n in0) (sep_ac hm') fun wA hwA => ?_
-  dsimp only [wp]
-  refine ⟨fun hbaT => ?_, fun hbaF => fiatBin_reject hm hQ
-    (fun ⟨_, _, h, _⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩
-  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
-      array64 pa (decodeLimbs64 n in0) ⋆ R) _
-    (decodeLimbs64_length n in1) (sep_ac hm') fun wB hwB => ?_
-  dsimp only [wp]
-  exact ⟨fun hbbT => fiatBinCall_wp_aux hn hCallee hlen0 hlen1 hAtA hAtB hm'
-      (hwA.mp hbaT) (hwB.mp hbbT) hQ,
-    fun hbbF => fiatBin_reject hm hQ
-      (fun ⟨_, _, _, h⟩ => Bool.false_ne_true (hbbF.symm.trans (hwB.mpr h)))⟩
+  dsimp only [Func.wp, fiatBinGuardLimbsBody]
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | (have hlen0 : in0.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle0 hn).mp (by simp_all)
+         have hlen1 : in1.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle1 hn).mp (by simp_all)
+         have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+         have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
+         have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+         have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
+             array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
+           rw [← hAtA, ← hAtB, ← hAtOut]; fperm hm
+         refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
+             array64 pb (decodeLimbs64 n in1) ⋆ R) _
+           (decodeLimbs64_length n in0) (by fperm hm') fun wA hwA => ?_
+         refine ⟨fun hbaT => ?_, fun hbaF => fiatBin_reject hm hQ
+           (fun ⟨_, _, h, _⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩
+         refine hGuard (R := array64 out (List.replicate n 0#64) ⋆
+             array64 pa (decodeLimbs64 n in0) ⋆ R) _
+           (decodeLimbs64_length n in1) (by fperm hm') fun wB hwB => ?_
+         exact ⟨fun hbbT => fiatBinCall_wp_aux hn hCallee hlen0 hlen1 hAtA hAtB hm'
+             (hwA.mp hbaT) (hwB.mp hbbT) hQ,
+           fun hbbF => fiatBin_reject hm hQ
+             (fun ⟨_, _, _, h⟩ => Bool.false_ne_true (hbbF.symm.trans (hwB.mpr h)))⟩)
+      | (refine fiatBin_reject hm hQ fun ⟨h0, h1, _⟩ => ?_
+         have e0 := (bv64_ofNat_eq_iff hle0 hn).mpr h0
+         have e1 := (bv64_ofNat_eq_iff hle1 hn).mpr h1
+         simp_all)
 
 /-- Master WP theorem for any guarded unary `n`-limb wrapper (`fiatUnaryGuardLimbsBody`) directly
 against `fiatUnaryLimbsEnvSpec`. -/
-public theorem fiatUnaryGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
+private theorem fiatUnaryGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
     (guard : ∀ {V : Ty → Type} {L : List Ty → Type} {rs : List Ty},
       V i64 → (Arg V .bool → Expr V L rs) → Expr V L rs)
     (InPred : List (BitVec 64) → Prop)
@@ -913,20 +920,26 @@ public theorem fiatUnaryGuardLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64)
     ∀ args m Q X, fiatUnaryLimbsEnvSpec n InPred Rel args m Q X →
       Func.wp Γ (fiatUnaryGuardLimbsBody n callee guard) args m Q X := by
   rintro ⟨out, pa, alen, ⟨⟩⟩ m Q X ⟨in0, R, hle0, hm, rfl, hQ⟩
-  dsimp only [Func.wp, fiatUnaryGuardLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => fiatUnary_reject hm hQ
-    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
-  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
-  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
-    rw [← hAtA, ← hAtOut]; exact sep_ac hm
-  refine hGuard (R := array64 out (List.replicate n 0#64) ⋆ R) _
-    (decodeLimbs64_length n in0) (sep_ac hm') fun wA hwA => ?_
-  dsimp only [wp]
-  exact ⟨fun hbaT => fiatUnaryCall_wp_aux hn hCallee hlen0 hAtA hm' (hwA.mp hbaT) hQ,
-    fun hbaF => fiatUnary_reject hm hQ
-      (fun ⟨_, h⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩
+  dsimp only [Func.wp, fiatUnaryGuardLimbsBody]
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | (have hlen0 : in0.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle0 hn).mp (by simp_all)
+         have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+         have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+         have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R)
+             m := by
+           rw [← hAtA, ← hAtOut]; fperm hm
+         refine hGuard (R := array64 out (List.replicate n 0#64) ⋆ R) _
+           (decodeLimbs64_length n in0) (by fperm hm') fun wA hwA => ?_
+         exact ⟨fun hbaT => fiatUnaryCall_wp_aux hn hCallee hlen0 hAtA hm' (hwA.mp hbaT) hQ,
+           fun hbaF => fiatUnary_reject hm hQ
+             (fun ⟨_, h⟩ => Bool.false_ne_true (hbaF.symm.trans (hwA.mpr h)))⟩)
+      | (refine fiatUnary_reject hm hQ fun ⟨h0, _⟩ => ?_
+         have e0 := (bv64_ofNat_eq_iff hle0 hn).mpr h0
+         simp_all)
 
 /-- WP theorem for length-only binary `n`-limb wrappers (`fiatBinLenLimbsBody`). -/
 public theorem fiatBinLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
@@ -937,24 +950,29 @@ public theorem fiatBinLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (ca
     ∀ args m Q X, fiatBinLimbsEnvSpec n (fun _ => True) Rel args m Q X →
       Func.wp Γ (fiatBinLenLimbsBody n callee) args m Q X := by
   rintro ⟨out, pa, alen, pb, blen, ⟨⟩⟩ m Q X ⟨in0, in1, R, hle0, hle1, hm, rfl, rfl, hQ⟩
-  dsimp only [Func.wp, fiatBinLenLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => fiatBin_reject (InPred := fun _ => True) hm hQ
-    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
-  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-  refine ⟨fun hokb => ?_, fun hokb => fiatBin_reject (InPred := fun _ => True) hm hQ
-    (fun ⟨_, h, _⟩ => hokb ((bv64_ofNat_eq_iff hle1 hn).mpr h))⟩
-  have hlen1 : in1.length = 8 * n := (bv64_ofNat_eq_iff hle1 hn).mp hokb
-  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-  have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
-  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
-  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
-      array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
-    rw [← hAtA, ← hAtB, ← hAtOut]; exact sep_ac hm
-  exact fiatBinCall_wp_aux (InPred := fun _ => True) hn
-    (by
-      rintro args m Q ⟨as, bs, out0, R, has, hbs, ho, _, hm0, hk⟩
-      exact hCallee args m Q ⟨as, bs, out0, R, has, hbs, ho, trivial, hm0, hk⟩)
-    hlen0 hlen1 hAtA hAtB hm' trivial trivial hQ
+  dsimp only [Func.wp, fiatBinLenLimbsBody]
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | (refine fiatBin_reject (InPred := fun _ => True) hm hQ fun ⟨h0, h1, _⟩ => ?_
+         have e0 := (bv64_ofNat_eq_iff hle0 hn).mpr h0
+         have e1 := (bv64_ofNat_eq_iff hle1 hn).mpr h1
+         simp_all)
+      | (have hlen0 : in0.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle0 hn).mp (by simp_all)
+         have hlen1 : in1.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle1 hn).mp (by simp_all)
+         have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+         have hAtB := eq_At_to_array64_n (p := pb) n (Nat.le_of_lt hn) hlen1
+         have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+         have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆
+             array64 pb (decodeLimbs64 n in1) ⋆ R) m := by
+           rw [← hAtA, ← hAtB, ← hAtOut]; fperm hm
+         exact fiatBinCall_wp_aux (InPred := fun _ => True) hn
+           (fun args m Q ⟨as, bs, out0, R, has, hbs, ho, _, hm0, hk⟩ =>
+             hCallee args m Q ⟨as, bs, out0, R, has, hbs, ho, trivial, hm0, hk⟩)
+           hlen0 hlen1 hAtA hAtB hm' trivial trivial hQ)
 
 /-- WP theorem for length-only unary `n`-limb wrappers (`fiatUnaryLenLimbsBody`). -/
 public theorem fiatUnaryLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
@@ -965,15 +983,22 @@ public theorem fiatUnaryLenLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (
     ∀ args m Q X, fiatUnaryLimbsEnvSpec n (fun _ => True) Rel args m Q X →
       Func.wp Γ (fiatUnaryLenLimbsBody n callee) args m Q X := by
   rintro ⟨out, pa, alen, ⟨⟩⟩ m Q X ⟨in0, R, hle0, hm, rfl, hQ⟩
-  dsimp only [Func.wp, fiatUnaryLenLimbsBody]; t_wp_unfold
-  refine ⟨fun hoka => ?_, fun hoka => fiatUnary_reject (InPred := fun _ => True) hm hQ
-    (fun ⟨h, _⟩ => hoka ((bv64_ofNat_eq_iff hle0 hn).mpr h))⟩
-  have hlen0 : in0.length = 8 * n := (bv64_ofNat_eq_iff hle0 hn).mp hoka
-  have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
-  have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
-  have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R) m := by
-    rw [← hAtA, ← hAtOut]; exact sep_ac hm
-  exact fiatUnaryCall_wp_aux (InPred := fun _ => True) hn hCallee hlen0 hAtA hm' trivial hQ
+  dsimp only [Func.wp, fiatUnaryLenLimbsBody]
+  sym =>
+    fsteps
+    all_goals tactic =>
+      first
+      | (refine fiatUnary_reject (InPred := fun _ => True) hm hQ fun ⟨h0, _⟩ => ?_
+         have e0 := (bv64_ofNat_eq_iff hle0 hn).mpr h0
+         simp_all)
+      | (have hlen0 : in0.length = 8 * n :=
+           (bv64_ofNat_eq_iff hle0 hn).mp (by simp_all)
+         have hAtA := eq_At_to_array64_n (p := pa) n (Nat.le_of_lt hn) hlen0
+         have hAtOut := eq_At_zero_array64 out n (Nat.le_of_lt hn)
+         have hm' : (array64 out (List.replicate n 0#64) ⋆ array64 pa (decodeLimbs64 n in0) ⋆ R)
+             m := by
+           rw [← hAtA, ← hAtOut]; fperm hm
+         exact fiatUnaryCall_wp_aux (InPred := fun _ => True) hn hCallee hlen0 hAtA hm' trivial hQ)
 
 /-- `fiatBinLimbsEnvSpec`-level WP for per-limb bounded binary `n`-limb wrappers. -/
 public theorem fiatBinBoundsLimbs_envWp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
@@ -1072,102 +1097,6 @@ public theorem fiatUnaryLt4Limbs_envWp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P :
         ltLimbs4K_spec hP x0 x1 x2 x3 _ fun w hw => hk (.var w) hw)
     Rel hCallee
 
-public theorem fiatBinBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
-    (his : List (BitVec 64)) (hhisLen : his.length = n)
-    (InPred : List (BitVec 64) → Prop)
-    (hPred : ∀ xs (hlen : xs.length = n),
-      ((∀ (i : Nat) (h : i < xs.length), xs[i].toNat ≤ (his[i]'(by omega)).toNat) ↔ InPred xs))
-    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
-    (hCallee : ∀ args m Q X,
-      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q X →
-      Γ callee [i64, i64, i64] [] args m Q X)
-    {out pa alen pb blen : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    {in0 in1 : List UInt8} {R : Mem 64 → Prop}
-    (hle0 : in0.length ≤ maxNativeArenaBytes) (hle1 : in1.length ≤ maxNativeArenaBytes)
-    (hm : (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
-    (halen : alen = BitVec.ofNat 64 in0.length) (hblen : blen = BitVec.ofNat 64 in1.length)
-    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
-      (rc = 1#64 ↔ in0.length = 8 * n ∧ in1.length = 8 * n ∧
-        InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
-      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
-      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatBinBoundsLimbsBody n callee his) (out, pa, alen, pb, blen, ()) m Q X :=
-  fiatBinBoundsLimbs_envWp Γ n hn callee his hhisLen InPred hPred Rel
-    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
-    ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
-
-public theorem fiatUnaryBoundsLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
-    (his : List (BitVec 64)) (hhisLen : his.length = n)
-    (InPred : List (BitVec 64) → Prop)
-    (hPred : ∀ xs (hlen : xs.length = n),
-      ((∀ (i : Nat) (h : i < xs.length), xs[i].toNat ≤ (his[i]'(by omega)).toNat) ↔ InPred xs))
-    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
-    (hCallee : ∀ args m Q X,
-      unaryDisjointSpec n InPred Rel args m Q X → Γ callee [i64, i64] [] args m Q X)
-    {out pa alen : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    {in0 : List UInt8} {R : Mem 64 → Prop}
-    (hle0 : in0.length ≤ maxNativeArenaBytes)
-    (hm : (Eq (in0.At pa) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
-    (halen : alen = BitVec.ofNat 64 in0.length)
-    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
-      (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
-      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
-      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatUnaryBoundsLimbsBody n callee his) (out, pa, alen, ()) m Q X :=
-  fiatUnaryBoundsLimbs_envWp Γ n hn callee his hhisLen InPred hPred Rel
-    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
-    ⟨in0, R, hle0, hm, halen, hQ⟩
-
-public theorem fiatBinLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
-    (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
-    (hPred : ∀ xs, xs.length = n → ((∀ x ∈ xs, x.toNat ≤ inHiBV.toNat) ↔ InPred xs))
-    (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
-    (hCallee : ∀ args m Q X,
-      binDisjointSpec n (fun as bs => InPred as ∧ InPred bs) Rel args m Q X →
-      Γ callee [i64, i64, i64] [] args m Q X)
-    {out pa alen pb blen : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    {in0 in1 : List UInt8} {R : Mem 64 → Prop}
-    (hle0 : in0.length ≤ maxNativeArenaBytes) (hle1 : in1.length ≤ maxNativeArenaBytes)
-    (hm : (Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
-    (halen : alen = BitVec.ofNat 64 in0.length) (hblen : blen = BitVec.ofNat 64 in1.length)
-    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
-      (rc = 1#64 ↔ in0.length = 8 * n ∧ in1.length = 8 * n ∧
-        InPred (decodeLimbs64 n in0) ∧ InPred (decodeLimbs64 n in1)) →
-      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n in1) (decodeLimbs64 n outBs)) →
-      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ Eq (in1.At pb) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatBinLeLimbsBody n callee inHiBV) (out, pa, alen, pb, blen, ()) m Q X :=
-  fiatBinLeLimbs_envWp Γ n hn callee inHiBV InPred hPred Rel
-    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
-    ⟨in0, in1, R, hle0, hle1, hm, halen, hblen, hQ⟩
-
-public theorem fiatUnaryLeLimbs_wp (Γ : Env) (n : Nat) (hn : 8 * n < 2 ^ 64) (callee : Sym)
-    (inHiBV : BitVec 64) (InPred : List (BitVec 64) → Prop)
-    (hPred : ∀ xs, xs.length = n → ((∀ x ∈ xs, x.toNat ≤ inHiBV.toNat) ↔ InPred xs))
-    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
-    (hCallee : ∀ args m Q X,
-      unaryDisjointSpec n InPred Rel args m Q X → Γ callee [i64, i64] [] args m Q X)
-    {out pa alen : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    {in0 : List UInt8} {R : Mem 64 → Prop}
-    (hle0 : in0.length ≤ maxNativeArenaBytes)
-    (hm : (Eq (in0.At pa) ⋆ Eq ((List.replicate (8 * n) 0).At out) ⋆ R) m)
-    (halen : alen = BitVec.ofNat 64 in0.length)
-    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-      outBs.length = 8 * n → (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 0#64 → outBs = List.replicate (8 * n) 0) →
-      (rc = 1#64 ↔ in0.length = 8 * n ∧ InPred (decodeLimbs64 n in0)) →
-      (rc = 1#64 → Rel (decodeLimbs64 n in0) (decodeLimbs64 n outBs)) →
-      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatUnaryLeLimbsBody n callee inHiBV) (out, pa, alen, ()) m Q X :=
-  fiatUnaryLeLimbs_envWp Γ n hn callee inHiBV InPred hPred Rel
-    (fun args m0 Q0 => hCallee args m0 Q0 _) _ m Q X
-    ⟨in0, R, hle0, hm, halen, hQ⟩
-
 public theorem fiatBinLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
     (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
     (Rel : List (BitVec 64) → List (BitVec 64) → List (BitVec 64) → Prop)
@@ -1206,39 +1135,6 @@ public theorem fiatBinLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
         Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h0).symm) ha,
         Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h1).symm) hb⟩
 
-public theorem fiatUnaryLt4Limbs_wp (Γ : Env) {c0 c1 c2 c3 : BitVec 64} {P : Nat}
-    (hP : limbsVal [c0, c1, c2, c3] = P) (callee : Sym)
-    (Rel : List (BitVec 64) → List (BitVec 64) → Prop)
-    (hCallee : ∀ (as out0 : List (BitVec 64)) (R : Mem 64 → Prop) (out pa : BitVec 64)
-      (m : Mem 64) (Q : Post []),
-      as.length = 4 → out0.length = 4 → limbsVal as < P →
-      (array64 out out0 ⋆ array64 pa as ⋆ R) m →
-      (∀ (rs : List (BitVec 64)) m', rs.length = 4 → Rel as rs →
-        (array64 out rs ⋆ array64 pa as ⋆ R) m' → Q () m') →
-      Γ callee [i64, i64] [] (out, pa, ()) m Q (fun _ _ _ _ => False))
-    {out pa alen : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
-    {in0 : List UInt8} {R : Mem 64 → Prop}
-    (hle0 : in0.length ≤ maxNativeArenaBytes)
-    (hm : (Eq (in0.At pa) ⋆ Eq ((List.replicate 32 0).At out) ⋆ R) m)
-    (halen : alen = BitVec.ofNat 64 in0.length)
-    (hQ : ∀ (rc : BitVec 64) (outBs : List UInt8) (m' : Mem 64),
-      outBs.length = 32 → (rc = 0#64 ∨ rc = 1#64) →
-      (rc = 0#64 → outBs = List.replicate 32 0) →
-      (rc = 1#64 ↔ in0.length = 32 ∧ littleEndian in0 < P) →
-      (rc = 1#64 → Rel (decodeLimbs64 4 in0) (decodeLimbs64 4 outBs)) →
-      (Eq (outBs.At out) ⋆ Eq (in0.At pa) ⋆ R) m' → Q (rc, ()) m') :
-    Func.wp Γ (fiatUnaryLt4LimbsBody c0 c1 c2 c3 callee) (out, pa, alen, ()) m Q X := by
-  refine fiatUnaryLt4Limbs_envWp Γ hP callee Rel ?_ _ m Q X
-    ⟨in0, R, hle0, hm, halen, ?_⟩
-  · rintro ⟨o, a, ⟨⟩⟩ m0 Q0 ⟨as, out0, R0, has, ho, ha, hm0, hk⟩
-    exact hCallee as out0 R0 o a m0 Q0 has ho ha hm0 hk
-  · intro rc outBs m' hlen h01 h0eq hiff hrel hmOut
-    refine hQ rc outBs m' hlen h01 h0eq (hiff.trans ⟨?_, ?_⟩) hrel hmOut
-    · rintro ⟨h0, ha⟩
-      exact ⟨h0, limbsVal_decodeLimbs64 (n := 4) h0 ▸ ha⟩
-    · rintro ⟨h0, ha⟩
-      exact ⟨h0, Eq.mp (congrArg (· < P) (limbsVal_decodeLimbs64 (n := 4) h0).symm) ha⟩
-
 /-- Build `QbeCallSpec` for any binary `fiatBinAbi outBytes` wrapper via
 `Exec.QbeCallSpec.ofOutBuf2`. -/
 public theorem fiatBinCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post : NativePost}
@@ -1258,14 +1154,14 @@ public theorem fiatBinCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post :
         (fun _ _ _ _ => False)) :
     QbeCallSpec U fn (fiatBinAbi outBytes) (fiatBinDom outBytes) post :=
   Exec.QbeCallSpec.ofOutBuf2 (Nat.le_refl outBytes) hmem (fun _ h => h)
-    fun _ hi p0 p1 ps R m hl0 hl1 _ hm =>
+    fun {ins} _ hi p0 p1 ps R m hl0 hl1 _ hm =>
       wp_mono (fun _ _ ⟨outBs, hlen, hmOut, hp⟩ =>
-        ⟨outBs, Eq ((_ : List UInt8).At p0) ⋆ Eq ((_ : List UInt8).At p1) ⋆ R, hlen,
-          sep_ac hmOut, hp⟩)
+        ⟨outBs, Eq ((ins[0]).At p0) ⋆ Eq ((ins[1]).At p1) ⋆ R, hlen,
+          by fperm hmOut, hp⟩)
         (fun _ _ _ _ h => h) _ m (hwp hi p0 p1 ps R m hl0 hl1 hm)
 
 /-- Build `QbeCallSpec` for any unary `fiatUnaryAbi outBytes` wrapper via `arena_unpack_1_1`. -/
-public theorem fiatUnaryCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post : NativePost}
+private theorem fiatUnaryCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post : NativePost}
     (hout : outBytes ≤ 2 ^ 64)
     {body : Func [i64, i64, i64] [i64]}
     (hmem : (⟨fn, [i64, i64, i64], [i64], body⟩ : Fn) ∈ U.mod.fns)
@@ -1292,7 +1188,7 @@ public theorem fiatUnaryCallSpec {U : QbeUnit} {fn : Sym} {outBytes : Nat} {post
     (fun _ _ _ _ h => h) _ m htriple
   have hro : ArenaReadsOuts m' [(ps, bs)] (fiatUnaryAbi outBytes).outs #[outBs] := by
     have hr := arenaReadsOuts_single_at (b := bs) (houtLen ▸ hout)
-      (sep_ac hmOut : (Eq (outBs.At ps) ⋆ (Eq (ins[0].At p0) ⋆ arenaMem inRest)) m')
+      (by fperm hmOut : (Eq (outBs.At ps) ⋆ (Eq (ins[0].At p0) ⋆ arenaMem inRest)) m')
     simpa [fiatUnaryAbi, NativeAbi.ofBufArgs, ofBufArgsList, pushScratchSpec, NativeAbi.ofArgs,
       houtLen] using hr
   exact ⟨#[outBs], hro, hpost⟩

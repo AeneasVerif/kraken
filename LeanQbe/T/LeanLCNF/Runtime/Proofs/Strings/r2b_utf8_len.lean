@@ -31,20 +31,9 @@ public theorem r2b_utf8_len_wp (Γ : Env) :
   change LeanQbe.T.wp _ _ _ _ _
   sym =>
     fsteps
-    all_goals tactic =>
-      first
-      | (have h1 : cp.toNat ≤ 127 := by bv_omega
-         rw [ite_eq_left h1] at hPre; exact hPre)
-      | (have h1 : ¬ cp.toNat ≤ 127 := by bv_omega
-         have h2 : cp.toNat ≤ 2047 := by bv_omega
-         rw [ite_eq_right h1, ite_eq_left h2] at hPre; exact hPre)
-      | (have h1 : ¬ cp.toNat ≤ 127 := by bv_omega
-         have h2 : ¬ cp.toNat ≤ 2047 := by bv_omega
-         have h3 : cp.toNat ≤ 65535 := by bv_omega
-         rw [ite_eq_right h1, ite_eq_right h2, ite_eq_left h3] at hPre; exact hPre)
-      | (have h1 : ¬ cp.toNat ≤ 127 := by bv_omega
-         have h2 : ¬ cp.toNat ≤ 2047 := by bv_omega
-         have h3 : ¬ cp.toNat ≤ 65535 := by bv_omega
-         rw [ite_eq_right h1, ite_eq_right h2, ite_eq_right h3] at hPre; exact hPre)
+    · tactic => rwa [ite_eq_left ‹_›] at hPre
+    · tactic => rwa [ite_eq_right ‹_›, ite_eq_left ‹_›] at hPre
+    · tactic => rwa [ite_eq_right ‹_›, ite_eq_right ‹_›, ite_eq_left ‹_›] at hPre
+    · tactic => rwa [ite_eq_right ‹_›, ite_eq_right ‹_›, ite_eq_right ‹_›] at hPre
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.Strings

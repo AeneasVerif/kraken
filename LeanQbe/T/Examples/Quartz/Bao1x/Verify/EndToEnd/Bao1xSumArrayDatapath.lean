@@ -21,7 +21,7 @@ Internal helper module for `Bao1xEndToEndSumArray.lean` (NOT publicly imported b
 set_option autoImplicit false
 set_option maxRecDepth 200000
 
-@[expose] public section
+public section
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd
 
@@ -39,10 +39,10 @@ open LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines
 
 /-! ## 1. Static Kernel-Checked Properties of `sumArray32Bytes` -/
 
-def sumArrayWord (i : Nat) : BitVec 32 :=
+@[expose] def sumArrayWord (i : Nat) : BitVec 32 :=
   readU32LE sumArray32Bytes (4 * i)
 
-def sumArrayPadded : ByteArray :=
+@[expose] def sumArrayPadded : ByteArray :=
   sumArray32Bytes ++ nopPad16
 
 theorem sumArrayPadded_size : sumArrayPadded.size = 264 := rfl
@@ -69,12 +69,12 @@ theorem sumArrayWord_23 : sumArrayWord 23 = 0x00812283#32 := rfl
 theorem sumArrayWord_24 : sumArrayWord 24 = 0x00200313#32 := rfl
 theorem sumArrayWord_61 : sumArrayWord 61 = 0xf41ff06f#32 := rfl
 
-def isBrInc : BranchCtrl → Bool | .inc => true | _ => false
-def isBrJal : BranchCtrl → Bool | .jal => true | _ => false
-def isBrB   : BranchCtrl → Bool | .b   => true | _ => false
-def isBrJalr : BranchCtrl → Bool | .jalr => true | _ => false
-def isSrc1Rs1 : Src1Ctrl → Bool | .rs1 => true | _ => false
-def isSrc2Ims : Src2Ctrl → Bool | .ims => true | _ => false
+@[expose] def isBrInc : BranchCtrl → Bool | .inc => true | _ => false
+@[expose] def isBrJal : BranchCtrl → Bool | .jal => true | _ => false
+@[expose] def isBrB   : BranchCtrl → Bool | .b   => true | _ => false
+@[expose] def isBrJalr : BranchCtrl → Bool | .jalr => true | _ => false
+@[expose] def isSrc1Rs1 : Src1Ctrl → Bool | .rs1 => true | _ => false
+@[expose] def isSrc2Ims : Src2Ctrl → Bool | .ims => true | _ => false
 
 theorem eq_inc_of_isBrInc {bc : BranchCtrl} (h : isBrInc bc = true) : bc = .inc := by
   cases bc <;> simp [isBrInc] at h ⊢
@@ -85,7 +85,7 @@ theorem eq_rs1_of_isSrc1Rs1 {s : Src1Ctrl} (h : isSrc1Rs1 s = true) : s = .rs1 :
 theorem eq_ims_of_isSrc2Ims {s : Src2Ctrl} (h : isSrc2Ims s = true) : s = .ims := by
   cases s <;> simp [isSrc2Ims] at h ⊢
 
-def sumArrayInstOkBool (i : Nat) : Bool :=
+private def sumArrayInstOkBool (i : Nat) : Bool :=
   let w := sumArrayWord i
   let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
   let brOk :=
@@ -140,12 +140,12 @@ private theorem sumArrayInstOk_c3 : checkRange sumArrayInstOkBool 34 10 = true :
 private theorem sumArrayInstOk_c4 : checkRange sumArrayInstOkBool 44 9 = true := by decide
 private theorem sumArrayInstOk_c5 : checkRange sumArrayInstOkBool 53 9 = true := by decide
 
-theorem sumArrayInstOk_all :
+private theorem sumArrayInstOk_all :
     ∀ i < 62, sumArrayInstOkBool i = true :=
   checkAll62_of_chunks sumArrayInstOk_c0 sumArrayInstOk_c1 sumArrayInstOk_c2
     sumArrayInstOk_c3 sumArrayInstOk_c4 sumArrayInstOk_c5
 
-def noUnbypPairBool (wi wj : BitVec 32) : Bool :=
+@[expose] def noUnbypPairBool (wi wj : BitVec 32) : Bool :=
   let di := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wi)
   let dj := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval wj)
   let ci := di.ctrl
@@ -280,32 +280,32 @@ theorem readWord32_sumArrayWord {codeMem : PhysMem} {baseAddr pc : BitVec 32}
 
 /-! ## 2. BTFN, Branch-Unit, and Datapath Effect Lemmas -/
 
-private theorem srcPlugin_addOut_rs1_imi (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+theorem srcPlugin_addOut_rs1_imi (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
     (slu : BitVec 1) :
     (evalQFns AluBranchShift.srcPluginFn
       (0#1, rs1, rs2, pc, instHi, Src1Ctrl.rs1.toQ, Src2Ctrl.imi.toQ, 0#1, slu, 0#1, ())).2.2.1 =
     rs1 + (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
       (.var instHi)).interp := rfl
 
-private theorem srcPlugin_addOut_rs1_ims (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
+theorem srcPlugin_addOut_rs1_ims (rs1 rs2 pc : BitVec 32) (instHi : BitVec 25)
     (slu : BitVec 1) :
     (evalQFns AluBranchShift.srcPluginFn
       (0#1, rs1, rs2, pc, instHi, Src1Ctrl.rs1.toQ, Src2Ctrl.ims.toQ, 0#1, slu, 0#1, ())).2.2.1 =
     rs1 + (AluBranchShift.immS (var := QType.interp) (fn := QType.interpFn)
       (.var instHi)).interp := rfl
 
-private theorem intAlu_addSub_eq (bw : AluBitwiseCtrl)
+theorem intAlu_addSub_eq (bw : AluBitwiseCtrl)
     (srcOut : AluBranchShift.SrcOut.qtype.interp) :
     evalQFns AluBranchShift.intAluFn (AluCtrl.addSub.toQ, bw.toQ, srcOut, ()) = srcOut.2.2.1 := by
   cases bw <;> rfl
 
-private theorem memResultMux_alu_eq (sh1 exRf divR : BitVec 32) :
+theorem memResultMux_alu_eq (sh1 exRf divR : BitVec 32) :
     evalQFns AluBranchShift.memResultMuxFn
       (({ memValid := 1#1, shCtrl := ShiftCtrl.disable, isDiv := 0#1, isCsr := 0#1,
           shiftRight := sh1, exRfData := exRf, divResult := divR, csrRead := 0#32 } :
           AluBranchShift.MemResultMuxIn)).toQ = exRf := rfl
 
-private theorem wordAlign32_of_mod4 (x : BitVec 32) (hx : x.toNat % 4 = 0) :
+theorem wordAlign32_of_mod4 (x : BitVec 32) (hx : x.toNat % 4 = 0) :
     wordAlign32 x = x := by
   apply BitVec.eq_of_getLsbD_eq; intro i hi
   simp only [wordAlign32, BitVec.getLsbD_and]
@@ -328,11 +328,11 @@ private theorem wordAlign32_of_mod4 (x : BitVec 32) (hx : x.toNat % 4 = 0) :
           rfl | rfl | rfl | rfl <;> decide
       simp [hMask]
 
-private theorem lsuStoreAlign_word (v : BitVec 32) :
+theorem lsuStoreAlign_word (v : BitVec 32) :
     Lsu.lsuStoreAlignMod.eval (2#2, v, ()) = v := by
   rw [Rv32DatapathRef.lsuStoreAlign_spec]; rfl
 
-private theorem lsuLoadFormat_word (w : BitVec 32) :
+theorem lsuLoadFormat_word (w : BitVec 32) :
     Lsu.lsuLoadFormatMod.eval (w, 0#2, 2#3, ()) = w := by
   rw [Rv32DatapathRef.lsuLoadFormat_spec w 0#2 2#3 (Or.inr (Or.inr (Or.inl rfl))) rfl]; rfl
 
@@ -617,6 +617,43 @@ theorem exec_nextPc_range
         exact h1.trans hExec.2.2.2.1.symm
     exact ⟨fun _ => hEqBtfn.symm, fun h => absurd h h18, hEqBtfn ▸ hBtCl.2.2⟩
 
+theorem decAccessOk_spec_lw_sp
+    {pc : BitVec 32} (inst off : BitVec 32) {regs : Fin 32 → BitVec 32}
+    (hDec :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      c.memEn = 1#1 ∧ c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .imi ∧ c.src2ForceZero = 0#1 ∧
+      c.srcUseSubLess = 0#1 ∧ inst.extractLsb' 15 5 = 2#5 ∧ inst.extractLsb' 12 2 = 2#2 ∧
+      (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
+        (.var (inst.extractLsb' 7 25))).interp = off ∧ off.toNat % 4 = 0)
+    (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
+    (hAddrM2 : InM2Addr (regs ⟨2, by decide⟩ + off)) :
+    let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+    let rs1 := regs ⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩
+    let rs2 := regs ⟨(inst.extractLsb' 20 5).toNat, (inst.extractLsb' 20 5).isLt⟩
+    let srcOut := evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1, rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+       c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ())
+    let brOut := AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
+      (c.branchCtrl.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31, inst.extractLsb' 7 25, srcOut, ()))
+    (c.memEn = 1#1 →
+      Lsu.lsuIsMisalignedMod.eval
+        (srcOut.2.2.1.extractLsb' 0 2, inst.extractLsb' 12 2, ()) = 0#1 ∧
+      InM2Addr srcOut.2.2.1) ∧
+    (c.memEn = 0#1 → brOut.branchDo = 1#1 →
+      (BitVec.cast (by decide : 31 + 1 = 32)
+        (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) := by
+  rcases hDec with ⟨hMem1, hS1, hS2, hS2Z, hSUS, hRs1, hSz2, hImm, hOffMod4⟩
+  have hRs1Fin : (⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩ : Fin 32) =
+      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs1
+  dsimp only
+  refine ⟨fun _ => ?_, fun h0 => absurd (hMem1.symm.trans h0) (by decide)⟩
+  rw [hRs1Fin, hS1, hS2, hS2Z, hSUS, srcPlugin_addOut_rs1_imi, hImm, hSz2]
+  have hAl2 : (regs ⟨2, by decide⟩ + off).extractLsb' 0 2 = 0#2 := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
+    have := (regs ⟨2, by decide⟩).isLt; omega
+  exact ⟨by rw [hAl2]; decide, hAddrM2⟩
+
 theorem decAccessOk_spec_lw
     {pc : BitVec 32} (inst : BitVec 32) (off : BitVec 32)
     {regs : Fin 32 → BitVec 32}
@@ -639,27 +676,38 @@ theorem decAccessOk_spec_lw
       InM2Addr srcOut.2.2.1) ∧
     (c.memEn = 0#1 → brOut.branchDo = 1#1 →
       (BitVec.cast (by decide : 31 + 1 = 32)
+        (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) :=
+  decAccessOk_spec_lw_sp inst off
+    (by rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide) hSpMod4 hAddrM2
+
+theorem decAccessOk_spec_inc_noMem (pc inst : BitVec 32) (regs : Fin 32 → BitVec 32)
+    (hDec :
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.memEn = 0#1 ∧
+      (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl.branchCtrl = .inc) :
+    let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+    let rs1 := regs ⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩
+    let rs2 := regs ⟨(inst.extractLsb' 20 5).toNat, (inst.extractLsb' 20 5).isLt⟩
+    let srcOut := evalQFns AluBranchShift.srcPluginFn
+      (0#1, rs1, rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+       c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ())
+    let brOut := AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
+      (c.branchCtrl.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31, inst.extractLsb' 7 25, srcOut, ()))
+    (c.memEn = 1#1 →
+      Lsu.lsuIsMisalignedMod.eval
+        (srcOut.2.2.1.extractLsb' 0 2, inst.extractLsb' 12 2, ()) = 0#1 ∧
+      InM2Addr srcOut.2.2.1) ∧
+    (c.memEn = 0#1 → brOut.branchDo = 1#1 →
+      (BitVec.cast (by decide : 31 + 1 = 32)
         (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) := by
-  have hDec :
-      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
-      c.memEn = 1#1 ∧ c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .imi ∧ c.src2ForceZero = 0#1 ∧
-      c.srcUseSubLess = 0#1 ∧ inst.extractLsb' 15 5 = 2#5 ∧ inst.extractLsb' 12 2 = 2#2 ∧
-      (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
-        (.var (inst.extractLsb' 7 25))).interp = off := by
-    rcases hCase with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩ <;> decide
-  rcases hDec with ⟨hMem1, hS1, hS2, hS2Z, hSUS, hRs1, hSz2, hImm⟩
-  have hRs1Fin : (⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩ : Fin 32) =
-      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs1
   dsimp only
-  refine ⟨fun _ => ?_, fun h0 => absurd (hMem1.symm.trans h0) (by decide)⟩
-  rw [hRs1Fin, hS1, hS2, hS2Z, hSUS, srcPlugin_addOut_rs1_imi, hImm, hSz2]
-  have hOffMod4 : off.toNat % 4 = 0 := by
-    rcases hCase with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;> decide
-  have hAl2 : (regs ⟨2, by decide⟩ + off).extractLsb' 0 2 = 0#2 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
-    have := (regs ⟨2, by decide⟩).isLt; omega
-  exact ⟨by rw [hAl2]; decide, hAddrM2⟩
+  refine ⟨fun h1 => absurd (hDec.1.symm.trans h1) (by decide), fun _ hDo => ?_⟩
+  rw [hDec.2] at hDo
+  have hDo0 : ∀ (rs1 : BitVec 32) (srcOut : AluBranchShift.SrcOut.qtype.interp),
+      (AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
+        (BranchCtrl.inc.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31,
+         inst.extractLsb' 7 25, srcOut, ()))).branchDo = 0#1 := fun _ _ => by
+    change (0#1 ^^^ 0#1) = 0#1; decide
+  exact absurd (hDo.symm.trans (hDo0 _ _)) (by decide)
 
 theorem decAccessOk_spec_addi2 (pc : BitVec 32) (regs : Fin 32 → BitVec 32) :
     let inst := 0x00200313#32
@@ -677,175 +725,142 @@ theorem decAccessOk_spec_addi2 (pc : BitVec 32) (regs : Fin 32 → BitVec 32) :
       InM2Addr srcOut.2.2.1) ∧
     (c.memEn = 0#1 → brOut.branchDo = 1#1 →
       (BitVec.cast (by decide : 31 + 1 = 32)
-        (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) := by
-  have hMem0 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x00200313#32)).ctrl.memEn
-      = 0#1 := by decide
-  have hBr : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x00200313#32)).ctrl.branchCtrl
-      = .inc := by decide
-  have hPr : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x00200313#32)).ctrl.predBranched = 0#1 := by decide
-  dsimp only
-  refine ⟨fun h1 => absurd (hMem0.symm.trans h1) (by decide), fun _ hDo => ?_⟩
-  rw [hBr] at hDo
-  have hDo0 : ∀ (rs1 : BitVec 32) (srcOut : AluBranchShift.SrcOut.qtype.interp),
-      (AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
-        (BranchCtrl.inc.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31,
-         (0x00200313#32).extractLsb' 7 25, srcOut, ()))).branchDo = 0#1 := fun _ _ => by
-    change (0#1 ^^^ 0#1) = 0#1; decide
-  exact absurd (hDo.symm.trans (hDo0 _ _)) (by decide)
+        (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2) :=
+  decAccessOk_spec_inc_noMem pc 0x00200313#32 regs (by decide)
+
+theorem exec_addi_sp_effect (inst imm : BitVec 32)
+    (hDec :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      c.memEn = 0#1 ∧ c.rfWe = 1#1 ∧ c.isMul = 0#1 ∧ c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .imi ∧
+      c.src2ForceZero = 0#1 ∧ c.srcUseSubLess = 0#1 ∧ c.aluCtrl = .addSub ∧
+      c.shiftCtrl = .disable ∧ c.isDiv = 0#1 ∧ inst.extractLsb' 7 5 = 2#5 ∧
+      inst.extractLsb' 15 5 = 2#5 ∧
+      (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
+        (.var (inst.extractLsb' 7 25))).interp = imm)
+    {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
+    {rd : Fin 32} {wbData nextPc : BitVec 32}
+    (hExec : InstExecMatchesDatapath pc inst regs mem rd wbData nextPc mem') :
+    rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ + imm ∧ mem' = mem := by
+  unfold InstExecMatchesDatapath at hExec
+  rcases hDec with ⟨hM0, hWe, hMul, hS1, hS2, hS2Z, hSUS, hAlu, hSh, hDiv, hRd5, hRs15, hImm⟩
+  have hRdFin : (⟨(inst.extractLsb' 7 5).toNat, (inst.extractLsb' 7 5).isLt⟩ : Fin 32) =
+      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRd5
+  have hRs1Fin : (⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩ : Fin 32) =
+      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs15
+  dsimp only at hExec
+  simp only [hM0, hWe, hMul, hS1, hS2, hS2Z, hSUS, hAlu, hSh, hDiv,
+    show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
+  rcases hExec with ⟨_, hRd, hWb, _, hMem⟩
+  refine ⟨hRd.trans hRdFin, ?_, hMem⟩
+  rw [hWb, memResultMux_alu_eq, intAlu_addSub_eq, hRs1Fin, srcPlugin_addOut_rs1_imi, hImm]
 
 theorem exec_word0_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
     (hExec : InstExecMatchesDatapath pc 0xfc010113#32 regs mem rd wbData nextPc mem') :
     rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ - 64#32 ∧ mem' = mem := by
-  unfold InstExecMatchesDatapath at hExec
-  have hM0 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.memEn
-      = 0#1 := by decide
-  have hWe : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.rfWe
-      = 1#1 := by decide
-  have hMul : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.isMul
-      = 0#1 := by decide
-  have hS1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.src1Ctrl
-      = .rs1 := by decide
-  have hS2 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.src2Ctrl
-      = .imi := by decide
-  have hS2Z : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.src2ForceZero = 0#1 := by decide
-  have hSUS : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.srcUseSubLess = 0#1 := by decide
-  have hAlu : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.aluCtrl
-      = .addSub := by decide
-  have hSh : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.shiftCtrl
-      = .disable := by decide
-  have hDiv : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0xfc010113#32)).ctrl.isDiv
-      = 0#1 := by decide
-  have hImm : (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
-      (.var ((0xfc010113#32).extractLsb' 7 25))).interp = (-64#32) := by decide
-  dsimp only at hExec
-  simp only [hM0, hWe, hMul, hS1, hS2, hS2Z, hSUS, hAlu, hSh, hDiv,
-    show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
-  rcases hExec with ⟨_, hRd, hWb, _, hMem⟩
-  refine ⟨by simpa using hRd, ?_, hMem⟩
-  rw [hWb, memResultMux_alu_eq, intAlu_addSub_eq, srcPlugin_addOut_rs1_imi, hImm]
-  change regs ⟨2, by decide⟩ + (-64#32) = regs ⟨2, by decide⟩ - 64#32; bv_omega
+  obtain ⟨hRd, hWb, hMem⟩ := exec_addi_sp_effect 0xfc010113#32 (-64#32) (by decide) hExec
+  exact ⟨hRd, hWb.trans (by bv_omega), hMem⟩
 
 theorem exec_word21_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
     (hExec : InstExecMatchesDatapath pc 0x04010113#32 regs mem rd wbData nextPc mem') :
-    rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ + 64#32 ∧ mem' = mem := by
+    rd = ⟨2, by decide⟩ ∧ wbData = regs ⟨2, by decide⟩ + 64#32 ∧ mem' = mem :=
+  exec_addi_sp_effect 0x04010113#32 64#32 (by decide) hExec
+
+theorem exec_sw_ra_sp_effect (inst off : BitVec 32)
+    (hDec :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      c.memEn = 1#1 ∧ c.memWr = 1#1 ∧ c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .ims ∧
+      c.src2ForceZero = 0#1 ∧ c.srcUseSubLess = 0#1 ∧ inst.extractLsb' 15 5 = 2#5 ∧
+      inst.extractLsb' 20 5 = 1#5 ∧ (inst.extractLsb' 12 3).extractLsb' 0 2 = 2#2 ∧
+      (AluBranchShift.immS (var := QType.interp) (fn := QType.interpFn)
+        (.var (inst.extractLsb' 7 25))).interp = off ∧ off.toNat % 4 = 0)
+    {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
+    {rd : Fin 32} {wbData nextPc : BitVec 32}
+    (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
+    (hExec : InstExecMatchesDatapath pc inst regs mem rd wbData nextPc mem') :
+    rd = ⟨0, by decide⟩ ∧
+    mem'.readWord32 (regs ⟨2, by decide⟩ + off) = regs ⟨1, by decide⟩ := by
   unfold InstExecMatchesDatapath at hExec
-  have hM0 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.memEn
-      = 0#1 := by decide
-  have hWe : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.rfWe
-      = 1#1 := by decide
-  have hMul : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.isMul
-      = 0#1 := by decide
-  have hS1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.src1Ctrl
-      = .rs1 := by decide
-  have hS2 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.src2Ctrl
-      = .imi := by decide
-  have hS2Z : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.src2ForceZero = 0#1 := by decide
-  have hSUS : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.srcUseSubLess = 0#1 := by decide
-  have hAlu : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.aluCtrl
-      = .addSub := by decide
-  have hSh : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.shiftCtrl
-      = .disable := by decide
-  have hDiv : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x04010113#32)).ctrl.isDiv
-      = 0#1 := by decide
-  have hImm : (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
-      (.var ((0x04010113#32).extractLsb' 7 25))).interp = 64#32 := by decide
+  rcases hDec with ⟨hM1, hWr, hS1, hS2, hS2Z, hSUS, hRs15, hRs25, hSz2, hImm, hOff4⟩
+  have hRs1Fin : (⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩ : Fin 32) =
+      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs15
+  have hRs2Fin : (⟨(inst.extractLsb' 20 5).toNat, (inst.extractLsb' 20 5).isLt⟩ : Fin 32) =
+      ⟨1, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs25
   dsimp only at hExec
-  simp only [hM0, hWe, hMul, hS1, hS2, hS2Z, hSUS, hAlu, hSh, hDiv,
-    show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
-  rcases hExec with ⟨_, hRd, hWb, _, hMem⟩
-  refine ⟨by simpa using hRd, ?_, hMem⟩
-  rw [hWb, memResultMux_alu_eq, intAlu_addSub_eq, srcPlugin_addOut_rs1_imi, hImm]; rfl
+  simp only [hM1, hWr, hS1, hS2, hS2Z, hSUS, ↓reduceIte] at hExec
+  rcases hExec with ⟨_, _, _, _, hRd, hMem⟩
+  rw [hRs1Fin, hRs2Fin, srcPlugin_addOut_rs1_ims, hImm, hSz2] at hMem
+  have hAl2 : (regs ⟨2, by decide⟩ + off).extractLsb' 0 2 = 0#2 := by
+    apply BitVec.eq_of_toNat_eq
+    simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
+    have := (regs ⟨2, by decide⟩).isLt; omega
+  have hWa : wordAlign32 (regs ⟨2, by decide⟩ + off) = regs ⟨2, by decide⟩ + off :=
+    wordAlign32_of_mod4 _ (by simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat hAl2)
+  have hMask : Lsu.lsuByteMaskMod.eval
+      ((regs ⟨2, by decide⟩ + off).extractLsb' 0 2, 2#2, ()) = 0xF#4 := by
+    rw [hAl2]; decide
+  refine ⟨hRd, ?_⟩
+  rw [hMem]
+  change (mem.writeMasked32 (wordAlign32 (regs ⟨2, by decide⟩ + off))
+    (Lsu.lsuStoreAlignMod.eval (2#2, regs ⟨1, by decide⟩, ()))
+    (Lsu.lsuByteMaskMod.eval ((regs ⟨2, by decide⟩ + off).extractLsb' 0 2, 2#2, ()))).readWord32
+    (regs ⟨2, by decide⟩ + off) = _
+  rw [hWa, hMask, lsuStoreAlign_word]
+  exact readWord32_writeMasked32_full mem (regs ⟨2, by decide⟩ + off) (regs ⟨1, by decide⟩)
 
 theorem exec_word1_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
     (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
     (hExec : InstExecMatchesDatapath pc 0x02112a23#32 regs mem rd wbData nextPc mem') :
     rd = ⟨0, by decide⟩ ∧
-    mem'.readWord32 (regs ⟨2, by decide⟩ + 52#32) = regs ⟨1, by decide⟩ := by
+    mem'.readWord32 (regs ⟨2, by decide⟩ + 52#32) = regs ⟨1, by decide⟩ :=
+  exec_sw_ra_sp_effect 0x02112a23#32 52#32 (by decide) hSpMod4 hExec
+
+theorem exec_lw_ra_sp_effect (inst off : BitVec 32)
+    (hDec :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      c.memEn = 1#1 ∧ c.memWr = 0#1 ∧ c.rfWe = 1#1 ∧ c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .imi ∧
+      c.src2ForceZero = 0#1 ∧ c.srcUseSubLess = 0#1 ∧ inst.extractLsb' 7 5 = 1#5 ∧
+      inst.extractLsb' 15 5 = 2#5 ∧ inst.extractLsb' 12 3 = 2#3 ∧
+      (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
+        (.var (inst.extractLsb' 7 25))).interp = off ∧ off.toNat % 4 = 0)
+    {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
+    {rd : Fin 32} {wbData nextPc : BitVec 32}
+    (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
+    (hExec : InstExecMatchesDatapath pc inst regs mem rd wbData nextPc mem') :
+    rd = ⟨1, by decide⟩ ∧
+    wbData = mem.readWord32 (regs ⟨2, by decide⟩ + off) ∧ mem' = mem := by
   unfold InstExecMatchesDatapath at hExec
-  have hM1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.memEn
-      = 1#1 := by decide
-  have hWr : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.memWr
-      = 1#1 := by decide
-  have hS1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.src1Ctrl
-      = .rs1 := by decide
-  have hS2 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.src2Ctrl
-      = .ims := by decide
-  have hS2Z : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.src2ForceZero = 0#1 := by decide
-  have hSUS : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x02112a23#32)).ctrl.srcUseSubLess = 0#1 := by decide
-  have hImm : (AluBranchShift.immS (var := QType.interp) (fn := QType.interpFn)
-      (.var ((0x02112a23#32).extractLsb' 7 25))).interp = 52#32 := by decide
+  rcases hDec with ⟨hM1, hWr, hWe, hS1, hS2, hS2Z, hSUS, hRd5, hRs15, hF3, hImm, hOff4⟩
+  have hRdFin : (⟨(inst.extractLsb' 7 5).toNat, (inst.extractLsb' 7 5).isLt⟩ : Fin 32) =
+      ⟨1, by decide⟩ := by ext; exact congrArg BitVec.toNat hRd5
+  have hRs1Fin : (⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩ : Fin 32) =
+      ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs15
   dsimp only at hExec
-  simp only [hM1, hWr, hS1, hS2, hS2Z, hSUS, ↓reduceIte] at hExec
-  rcases hExec with ⟨_, _, _, _, hRd, hMem⟩
-  rw [srcPlugin_addOut_rs1_ims, hImm] at hMem
-  have hAl2 : (regs ⟨2, by decide⟩ + 52#32).extractLsb' 0 2 = 0#2 := by
+  simp only [hM1, hWr, hWe, hS1, hS2, hS2Z, hSUS, ↓reduceIte,
+    show (0#1 = 1#1) = False by decide] at hExec
+  rcases hExec with ⟨_, _, _, _, hRd, hWb, hMem⟩
+  rw [hRs1Fin, hF3, srcPlugin_addOut_rs1_imi, hImm] at hWb
+  have hAl2 : (regs ⟨2, by decide⟩ + off).extractLsb' 0 2 = 0#2 := by
     apply BitVec.eq_of_toNat_eq
     simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
     have := (regs ⟨2, by decide⟩).isLt; omega
-  have hWa : wordAlign32 (regs ⟨2, by decide⟩ + 52#32) = regs ⟨2, by decide⟩ + 52#32 :=
+  have hWa : wordAlign32 (regs ⟨2, by decide⟩ + off) = regs ⟨2, by decide⟩ + off :=
     wordAlign32_of_mod4 _ (by simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat hAl2)
-  have hMask : Lsu.lsuByteMaskMod.eval
-      ((regs ⟨2, by decide⟩ + 52#32).extractLsb' 0 2, 2#2, ()) = 0xF#4 := by
-    rw [hAl2]; decide
-  refine ⟨hRd, ?_⟩
-  rw [hMem]
-  change (mem.writeMasked32 (wordAlign32 (regs ⟨2, by decide⟩ + 52#32))
-    (Lsu.lsuStoreAlignMod.eval (2#2, regs ⟨1, by decide⟩, ()))
-    (Lsu.lsuByteMaskMod.eval ((regs ⟨2, by decide⟩ + 52#32).extractLsb' 0 2, 2#2, ()))).readWord32
-    (regs ⟨2, by decide⟩ + 52#32) = _
-  rw [hWa, hMask, lsuStoreAlign_word]
-  exact readWord32_writeMasked32_full mem (regs ⟨2, by decide⟩ + 52#32)
-    (regs ⟨1, by decide⟩)
+  refine ⟨hRd.trans hRdFin, ?_, hMem⟩
+  rw [hWb]
+  change Lsu.lsuLoadFormatMod.eval (mem.readWord32 (wordAlign32 (regs ⟨2, by decide⟩ + off)),
+    (regs ⟨2, by decide⟩ + off).extractLsb' 0 2, 2#3, ()) = _
+  rw [hWa, hAl2, lsuLoadFormat_word]
 
 theorem exec_word20_effect {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
     (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
     (hExec : InstExecMatchesDatapath pc 0x03412083#32 regs mem rd wbData nextPc mem') :
     rd = ⟨1, by decide⟩ ∧
-    wbData = mem.readWord32 (regs ⟨2, by decide⟩ + 52#32) ∧ mem' = mem := by
-  unfold InstExecMatchesDatapath at hExec
-  have hM1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.memEn
-      = 1#1 := by decide
-  have hWr : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.memWr
-      = 0#1 := by decide
-  have hWe : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.rfWe
-      = 1#1 := by decide
-  have hS1 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.src1Ctrl
-      = .rs1 := by decide
-  have hS2 : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.src2Ctrl
-      = .imi := by decide
-  have hS2Z : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.src2ForceZero = 0#1 := by decide
-  have hSUS : (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval 0x03412083#32)).ctrl.srcUseSubLess = 0#1 := by decide
-  have hImm : (AluBranchShift.immI (var := QType.interp) (fn := QType.interpFn)
-      (.var ((0x03412083#32).extractLsb' 7 25))).interp = 52#32 := by decide
-  dsimp only at hExec
-  simp only [hM1, hWr, hWe, hS1, hS2, hS2Z, hSUS, ↓reduceIte,
-    show (0#1 = 1#1) = False by decide] at hExec
-  rcases hExec with ⟨_, _, _, _, hRd, hWb, hMem⟩
-  rw [srcPlugin_addOut_rs1_imi, hImm] at hWb
-  have hAl2 : (regs ⟨2, by decide⟩ + 52#32).extractLsb' 0 2 = 0#2 := by
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_ofNat]
-    have := (regs ⟨2, by decide⟩).isLt; omega
-  have hWa : wordAlign32 (regs ⟨2, by decide⟩ + 52#32) = regs ⟨2, by decide⟩ + 52#32 :=
-    wordAlign32_of_mod4 _ (by simpa [BitVec.extractLsb'_toNat] using congrArg BitVec.toNat hAl2)
-  refine ⟨by simpa using hRd, ?_, hMem⟩
-  rw [hWb]
-  change Lsu.lsuLoadFormatMod.eval (mem.readWord32 (wordAlign32 (regs ⟨2, by decide⟩ + 52#32)),
-    (regs ⟨2, by decide⟩ + 52#32).extractLsb' 0 2, 2#3, ()) = _
-  rw [hWa, hAl2, lsuLoadFormat_word]
+    wbData = mem.readWord32 (regs ⟨2, by decide⟩ + 52#32) ∧ mem' = mem :=
+  exec_lw_ra_sp_effect 0x03412083#32 52#32 (by decide) hSpMod4 hExec
 
 theorem exec_word22_nextPc {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
@@ -891,123 +906,102 @@ theorem exec_word22_nextPc {pc : BitVec 32} {regs : Fin 32 → BitVec 32} {mem m
     have := x.isLt; omega
   exact hEv _ hRaAl
 
-theorem exec_body_preserves_sp_and_raSlot
-    {pc : BitVec 32} {i : Nat} (hi : i < 62) (hNe0 : i ≠ 0) (hNe1 : i ≠ 1) (hNe21 : i ≠ 21)
+theorem exec_body_preserves_sp_and_raSlot_gen
+    {pc : BitVec 32} (w : BitVec 32) (raSlotNat maxImm : Nat)
+    (hBound : maxImm + 4 ≤ raSlotNat ∧ raSlotNat + 4 < 2048)
+    (hSpOk : (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.rfWe = 1#1 →
+             w.extractLsb' 7 5 ≠ 2#5)
+    (hStOk :
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl
+      c.memEn = 1#1 → c.memWr = 1#1 →
+      c.src1Ctrl = .rs1 ∧ c.src2Ctrl = .ims ∧ c.src2ForceZero = 0#1 ∧
+      c.srcUseSubLess = 0#1 ∧ w.extractLsb' 15 5 = 2#5 ∧
+      (w.extractLsb' 25 7 ++ w.extractLsb' 7 5).toNat ≤ maxImm ∧
+      (w.extractLsb' 25 7 ++ w.extractLsb' 7 5).toNat % 4 = 0)
     {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
     {rd : Fin 32} {wbData nextPc : BitVec 32}
     (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
-    (hExec : InstExecMatchesDatapath pc (sumArrayWord i) regs mem rd wbData nextPc mem') :
+    (hExec : InstExecMatchesDatapath pc w regs mem rd wbData nextPc mem') :
     rd ≠ ⟨2, by decide⟩ ∧
-    mem'.readWord32 (regs ⟨2, by decide⟩ + 52#32) =
-      mem.readWord32 (regs ⟨2, by decide⟩ + 52#32) := by
-  have hOk := sumArrayInstOk_all i hi
-  simp only [sumArrayInstOkBool, Bool.and_eq_true] at hOk
-  have hSpOk := hOk.1.2
-  have hStOk := hOk.2
-  have h021 : (i == 0 || i == 21) = false := by simp [hNe0, hNe21]
-  rw [h021] at hSpOk; simp only [Bool.false_or] at hSpOk
+    mem'.readWord32 (regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat) =
+      mem.readWord32 (regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat) := by
   have hRdNe2 : rd ≠ ⟨2, by decide⟩ := by
     unfold InstExecMatchesDatapath at hExec; dsimp only at hExec
     rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-        (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.memEn with hMe0 | hMe1
+        (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn with hMe0 | hMe1
     · simp only [hMe0, show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
       rw [hExec.2.1]
       rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-          (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.rfWe with hW0 | hW1
+          (DecodeSpecs.rv32DecodeEval w)).ctrl.rfWe with hW0 | hW1
       · simp [hW0]
       · simp only [hW1, ↓reduceIte]
-        simp only [hW1, beq_self_eq_true, Bool.not_true, Bool.false_or, bne_iff_ne, ne_eq] at hSpOk
-        intro heq; apply hSpOk; apply BitVec.eq_of_toNat_eq
+        intro heq; apply hSpOk hW1; apply BitVec.eq_of_toNat_eq
         have := congrArg Fin.val heq; simpa using this
     · simp only [hMe1, ↓reduceIte] at hExec
       rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-          (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.memWr with hWr0 | hWr1
+          (DecodeSpecs.rv32DecodeEval w)).ctrl.memWr with hWr0 | hWr1
       · simp only [hWr0, show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
         rw [hExec.2.2.2.2.1]
         rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-            (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.rfWe with hW0 | hW1
+            (DecodeSpecs.rv32DecodeEval w)).ctrl.rfWe with hW0 | hW1
         · simp [hW0]
         · simp only [hW1, ↓reduceIte]
-          simp only [hW1, beq_self_eq_true, Bool.not_true, Bool.false_or, bne_iff_ne,
-            ne_eq] at hSpOk
-          intro heq; apply hSpOk; apply BitVec.eq_of_toNat_eq
+          intro heq; apply hSpOk hW1; apply BitVec.eq_of_toNat_eq
           have := congrArg Fin.val heq; simpa using this
       · simp only [hWr1, ↓reduceIte] at hExec
         rw [hExec.2.2.2.2.1]; decide
   refine ⟨hRdNe2, ?_⟩
   unfold InstExecMatchesDatapath at hExec; dsimp only at hExec
   rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-      (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.memEn with hMe0 | hMe1
+      (DecodeSpecs.rv32DecodeEval w)).ctrl.memEn with hMe0 | hMe1
   · simp only [hMe0, show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
     rw [hExec.2.2.2.2]
   · simp only [hMe1, ↓reduceIte] at hExec
     rcases bv1_cases (Decode.Rv32DecodedRec.ofQ
-        (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.memWr with hWr0 | hWr1
+        (DecodeSpecs.rv32DecodeEval w)).ctrl.memWr with hWr0 | hWr1
     · simp only [hWr0, show (0#1 = 1#1) = False by decide, ↓reduceIte] at hExec
       rw [hExec.2.2.2.2.2.2]
     · simp only [hWr1, ↓reduceIte] at hExec
-      simp only [hMe1, hWr1, beq_self_eq_true, Bool.and_true, Bool.not_true, Bool.false_or,
-        show (i == 1) = false by simp [hNe1], Bool.and_eq_true] at hStOk
-      have hS1 := eq_rs1_of_isSrc1Rs1 hStOk.1.1.1.1.1
-      have hS2 := eq_ims_of_isSrc2Ims hStOk.1.1.1.1.2
-      have hS2Z : (Decode.Rv32DecodedRec.ofQ
-          (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.src2ForceZero = 0#1 :=
-        beq_iff_eq.mp hStOk.1.1.1.2
-      have hSUS : (Decode.Rv32DecodedRec.ofQ
-          (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.srcUseSubLess = 0#1 :=
-        beq_iff_eq.mp hStOk.1.1.2
-      have hRs1 : (sumArrayWord i).extractLsb' 15 5 = 2#5 := beq_iff_eq.mp hStOk.1.2
-      have hLe48 : ((sumArrayWord i).extractLsb' 25 7 ++
-          (sumArrayWord i).extractLsb' 7 5).toNat ≤ 48 := of_decide_eq_true hStOk.2.1
-      have hMod4 : ((sumArrayWord i).extractLsb' 25 7 ++
-          (sumArrayWord i).extractLsb' 7 5).toNat % 4 = 0 := beq_iff_eq.mp hStOk.2.2
-      let immNat := ((sumArrayWord i).extractLsb' 25 7 ++
-        (sumArrayWord i).extractLsb' 7 5).toNat
+      rcases hStOk hMe1 hWr1 with ⟨hS1, hS2, hS2Z, hSUS, hRs1, hLeMax, hMod4⟩
+      let immNat := (w.extractLsb' 25 7 ++ w.extractLsb' 7 5).toNat
       have hImmS : (AluBranchShift.immS (var := QType.interp) (fn := QType.interpFn)
-          (.var ((sumArrayWord i).extractLsb' 7 25))).interp = BitVec.ofNat 32 immNat := by
+          (.var (w.extractLsb' 7 25))).interp = BitVec.ofNat 32 immNat := by
         have hMsb : immNat < 2048 := by omega
         dsimp only [AluBranchShift.immS, QExpr.interp, QUnop.interp, QBinop.interp]
         apply BitVec.eq_of_toNat_eq
         simp only [BitVec.toNat_signExtend, BitVec.toNat_ofNat, BitVec.toNat_setWidth,
           BitVec.toNat_cast]
-        have hEq12 : (BitVec.extractLsb' 18 7 ((sumArrayWord i).extractLsb' 7 25) ++
-            BitVec.extractLsb' 0 5 ((sumArrayWord i).extractLsb' 7 25)).toNat = immNat := by
-          have hBv : BitVec.extractLsb' 18 7 ((sumArrayWord i).extractLsb' 7 25) ++
-              BitVec.extractLsb' 0 5 ((sumArrayWord i).extractLsb' 7 25) =
-              (sumArrayWord i).extractLsb' 25 7 ++ (sumArrayWord i).extractLsb' 7 5 := by
+        have hEq12 : (BitVec.extractLsb' 18 7 (w.extractLsb' 7 25) ++
+            BitVec.extractLsb' 0 5 (w.extractLsb' 7 25)).toNat = immNat := by
+          have hBv : BitVec.extractLsb' 18 7 (w.extractLsb' 7 25) ++
+              BitVec.extractLsb' 0 5 (w.extractLsb' 7 25) =
+              w.extractLsb' 25 7 ++ w.extractLsb' 7 5 := by
             apply BitVec.eq_of_getLsbD_eq; intro b hb
             simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']; grind
           exact congrArg BitVec.toNat hBv
         have hMsbF : (BitVec.cast (by decide : 7 + 5 = 12)
-            (BitVec.extractLsb' 18 7 ((sumArrayWord i).extractLsb' 7 25) ++
-              BitVec.extractLsb' 0 5 ((sumArrayWord i).extractLsb' 7 25))).msb = false := by
+            (BitVec.extractLsb' 18 7 (w.extractLsb' 7 25) ++
+              BitVec.extractLsb' 0 5 (w.extractLsb' 7 25))).msb = false := by
           rw [BitVec.msb_eq_decide]
           simp only [BitVec.toNat_cast, hEq12]
           exact decide_eq_false (by omega)
         rw [hEq12, hMsbF]; simp only [Bool.false_eq_true, ↓reduceIte, Nat.add_zero]
       have hEff : (evalQFns AluBranchShift.srcPluginFn
-          (0#1, regs ⟨((sumArrayWord i).extractLsb' 15 5).toNat,
-                      ((sumArrayWord i).extractLsb' 15 5).isLt⟩,
-           regs ⟨((sumArrayWord i).extractLsb' 20 5).toNat,
-                 ((sumArrayWord i).extractLsb' 20 5).isLt⟩, pc,
-           (sumArrayWord i).extractLsb' 7 25,
-           (Decode.Rv32DecodedRec.ofQ
-             (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.src1Ctrl.toQ,
-           (Decode.Rv32DecodedRec.ofQ
-             (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.src2Ctrl.toQ,
-           (Decode.Rv32DecodedRec.ofQ
-             (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.src2ForceZero,
-           (Decode.Rv32DecodedRec.ofQ
-             (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.srcLessUns,
-           (Decode.Rv32DecodedRec.ofQ
-             (DecodeSpecs.rv32DecodeEval (sumArrayWord i))).ctrl.srcUseSubLess,
+          (0#1, regs ⟨(w.extractLsb' 15 5).toNat, (w.extractLsb' 15 5).isLt⟩,
+           regs ⟨(w.extractLsb' 20 5).toNat, (w.extractLsb' 20 5).isLt⟩, pc,
+           w.extractLsb' 7 25,
+           (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.src1Ctrl.toQ,
+           (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.src2Ctrl.toQ,
+           (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.src2ForceZero,
+           (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.srcLessUns,
+           (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval w)).ctrl.srcUseSubLess,
            ())).2.2.1 = regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat := by
-        have hR1 : (⟨((sumArrayWord i).extractLsb' 15 5).toNat,
-            ((sumArrayWord i).extractLsb' 15 5).isLt⟩ : Fin 32) = ⟨2, by decide⟩ := by
-          ext; exact congrArg BitVec.toNat hRs1
+        have hR1 : (⟨(w.extractLsb' 15 5).toNat, (w.extractLsb' 15 5).isLt⟩ : Fin 32) =
+            ⟨2, by decide⟩ := by ext; exact congrArg BitVec.toNat hRs1
         rw [hR1, hS1, hS2, hS2Z, hSUS, srcPlugin_addOut_rs1_ims, hImmS]
       rw [hExec.2.2.2.2.2]
-      change (mem.writeMasked32 (wordAlign32 _) _ _).readWord32 (regs ⟨2, by decide⟩ + 52#32) = _
+      change (mem.writeMasked32 (wordAlign32 _) _ _).readWord32
+        (regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat) = _
       rw [hEff]
       have hWa : wordAlign32 (regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat) =
           regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat :=
@@ -1015,12 +1009,12 @@ theorem exec_body_preserves_sp_and_raSlot
       rw [hWa]
       apply readWord32_congr
       intro k hk
-      have hNe : ∀ j < 4, regs ⟨2, by decide⟩ + 52#32 + BitVec.ofNat 32 k ≠
+      have hNe : ∀ j < 4, regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat + BitVec.ofNat 32 k ≠
           regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat + BitVec.ofNat 32 j := by
         intro j hj heq
         have hSub := congrArg (· - regs ⟨2, by decide⟩) heq
-        have h1 : regs ⟨2, by decide⟩ + 52#32 + BitVec.ofNat 32 k - regs ⟨2, by decide⟩ =
-            BitVec.ofNat 32 (52 + k) := by
+        have h1 : regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat + BitVec.ofNat 32 k -
+            regs ⟨2, by decide⟩ = BitVec.ofNat 32 (raSlotNat + k) := by
           rw [BitVec.add_assoc, BitVec.add_comm (regs ⟨2, by decide⟩), BitVec.add_sub_cancel]
           apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
         have h2 : regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat + BitVec.ofNat 32 j -
@@ -1030,7 +1024,7 @@ theorem exec_body_preserves_sp_and_raSlot
         rw [h1, h2] at hSub
         have hN := congrArg BitVec.toNat hSub
         simp only [BitVec.toNat_ofNat] at hN; omega
-      have hNe0 : regs ⟨2, by decide⟩ + 52#32 + BitVec.ofNat 32 k ≠
+      have hNe0 : regs ⟨2, by decide⟩ + BitVec.ofNat 32 raSlotNat + BitVec.ofNat 32 k ≠
           regs ⟨2, by decide⟩ + BitVec.ofNat 32 immNat := by
         simpa using hNe 0 (by decide)
       have hWrNe : ∀ (base data : BitVec 32) (mask : BitVec 4) (a : BitVec 32),
@@ -1046,9 +1040,36 @@ theorem exec_body_preserves_sp_and_raSlot
           simp [hB, h0, h1, h2, h3]
       exact hWrNe _ _ _ _ hNe0 (hNe 1 (by decide)) (hNe 2 (by decide)) (hNe 3 (by decide))
 
+theorem exec_body_preserves_sp_and_raSlot
+    {pc : BitVec 32} {i : Nat} (hi : i < 62) (hNe0 : i ≠ 0) (hNe1 : i ≠ 1) (hNe21 : i ≠ 21)
+    {regs : Fin 32 → BitVec 32} {mem mem' : PhysMem}
+    {rd : Fin 32} {wbData nextPc : BitVec 32}
+    (hSpMod4 : (regs ⟨2, by decide⟩).toNat % 4 = 0)
+    (hExec : InstExecMatchesDatapath pc (sumArrayWord i) regs mem rd wbData nextPc mem') :
+    rd ≠ ⟨2, by decide⟩ ∧
+    mem'.readWord32 (regs ⟨2, by decide⟩ + 52#32) =
+      mem.readWord32 (regs ⟨2, by decide⟩ + 52#32) := by
+  have hOk := sumArrayInstOk_all i hi
+  simp only [sumArrayInstOkBool, Bool.and_eq_true] at hOk
+  have hSpOk := hOk.1.2
+  have hStOk := hOk.2
+  have h021 : (i == 0 || i == 21) = false := by simp [hNe0, hNe21]
+  have h1 : (i == 1) = false := by simp [hNe1]
+  rw [h021, Bool.false_or] at hSpOk
+  rw [h1, Bool.or_false] at hStOk
+  refine exec_body_preserves_sp_and_raSlot_gen (sumArrayWord i) 52 48 (by decide)
+    (fun hW1 => ?_) (fun hMe1 hWr1 => ?_) hSpMod4 hExec
+  · simp only [hW1, beq_self_eq_true, Bool.not_true, Bool.false_or, bne_iff_ne] at hSpOk
+    exact hSpOk
+  · simp only [hMe1, hWr1, beq_self_eq_true, Bool.and_true, Bool.not_true, Bool.false_or,
+      Bool.and_eq_true] at hStOk
+    exact ⟨eq_rs1_of_isSrc1Rs1 hStOk.1.1.1.1.1, eq_ims_of_isSrc2Ims hStOk.1.1.1.1.2,
+      beq_iff_eq.mp hStOk.1.1.1.2, beq_iff_eq.mp hStOk.1.1.2, beq_iff_eq.mp hStOk.1.2,
+      of_decide_eq_true hStOk.2.1, beq_iff_eq.mp hStOk.2.2⟩
+
 /-! ## 5. `SumArrayExtraInv` & Pipeline `sp` Tracking Helpers -/
 
-def SumArrayExtraInv (baseAddr sp0 ra : BitVec 32)
+@[expose] def SumArrayExtraInv (baseAddr sp0 ra : BitVec 32)
     (s : CoreBridge.CoreWithRams) (_env : Bao1xBusEnvState) (g : PipeGhost) : Prop :=
   (∀ w, g.wbG = some w → AddrInRange baseAddr 248 w.pc) ∧
   (∀ m, g.memG = some m → AddrInRange baseAddr 248 m.pc) ∧

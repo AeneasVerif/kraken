@@ -350,3 +350,68 @@ The `BioMachine` specification follows the RTL truth recorded here.
   `BioMachine` abstracts quantum generation into `BioEvent.quantumTick` without
   exposing `aclk` cycle counts per divider step, this microarchitectural difference
   is transparently hidden above the quantum-tick abstraction boundary.
+
+---
+
+## E15. `SFR_CTRL.restart[j]` / `reset_n` vs. ICG clock-gated `core_clk[j]` (synchronous `picorv32` reset)
+
+- **RTL:** `bio_bdma.sv:447-449,502,695-702,1842-1868,1930-1931,1969,2086-2098,2360-2376`;
+  `picorv32.v` (all `always @(posedge clk)` blocks use synchronous `if (!resetn)`, zero
+  asynchronous `negedge resetn` blocks).
+- **Behaviour (verified directly against public RTL & `qBioBdma`):**
+  1. Each core's clock is gated by `ICG(.CK(aclk), .EN(~stall[j]), .SE(cmatpg), .CKG(core_clk[j]))`
+     (`bio_bdma.sv:1867`), where `stall[j]` (`bio_bdma.sv:695-702`) combines `quanta_halt & ~quantum`,
+     empty-FIFO read stall, full-FIFO write stall, `stalling_for_event`, and `~en_sync[j]`.
+     **Neither `a_restart[j]` nor `~reset_n` clears `stall[j]` or overrides `ICG.EN`.**
+  2. Each core's reset pin is `.resetn(reset_n & (~a_restart[j] | cmatpg))` (`bio_bdma.sv:1931`).
+     Inside `picorv32_regs_bio` (`bio_bdma.sv:2086-2098`), ONLY `gpio_mask` (`0xFFFF_FFFF`) and
+     `event_mask` (`0x0`) use asynchronous `negedge reset_n`; all other `picorv32` and
+     `picorv32_pcpi_fast_mul` flops (`reg_pc`, `reg_next_pc`, `cpu_state`, `mem_state`,
+     `mem_valid`, `latched_*`, `trap`, `active`) reset **synchronously** on `posedge core_clk[j]`.
+  3. Furthermore, `SFR_CTRL.restart[3:0]` lives in `apb_ac2r`'s `self_clear_bits`
+     (`bio_bdma.sv:2360-2376`) and auto-clears once `ctl_action_sync_ack` returns, so
+     `a_restart[j]` is a **finite-width pulse** synchronized with `en_sync[j] <= en[j]`
+     (`bio_bdma.sv:1846-1848`). Consequently (when `cmatpg = 0`):
+     - **Chip reset (`reset_n = 0`):** `en_sync[j]` resets to `0` (`bio_bdma.sv:1845`), gating
+       `core_clk[j]` off; `picorv32` synchronous flops do NOT reset on `reset_n = 0` alone.
+       Host software must assert `SFR_CTRL(en[j]=1, restart[j]=1)` after releasing `reset_n`.
+     - **Disabled restart (`en[j] = 0, restart[j] = 1`):** `en_sync[j]` becomes `0`, so
+       `core_clk[j]` stays gated off during the `a_restart[j]` pulse; `picorv32` keeps its
+       prior `pc`/`cpu_state`/`trap`, while `gpio_mask`, `event_mask`, and `regfifo[j]` reset.
+     - **Quantum- or FIFO-stalled restart (`en[j] = 1, restart[j] = 1`):** If core `j` is
+       stalled on `x20` (with no `quantum[j]` pulse during the `a_restart[j]` window), an empty
+       FIFO, or a full FIFO `k ≠ j`, `stall[j]` stays `1` and `picorv32` silently ignores the
+       restart (only `gpio_mask`, `event_mask`, and `regfifo[j]` reset).
+     - **Unblocked / self-rescuing restarts (`en[j] = 1, restart[j] = 1`):** An active,
+       trapped (under `FetchNoQuantaRd`), `x30`-stalled (async reset of `event_mask <= 0`
+       immediately clears `stalling_for_event[j]`), or full-FIFO-`j`-stalled (`a_restart[j]`
+       clears `regfifo[j]`, making `writable[j] = 1`) core has `stall[j] = 0` during the pulse,
+       receives `posedge core_clk[j]` with `resetn = 0`, and synchronously resets cleanly.
+- **`BioMachine`:** `applyHostAction (.setCoreCtrl en restart)` (`System.lean`) models the
+  clean un-stalled restart transition (`c.reset`). Whole-block refinement therefore requires
+  either restarting only enabled, non-`x20`/FIFO-stalled cores (`stall[j] = 0` during
+  `a_restart[j]`), or unblocking the stall (clearing FIFOs / pulsing quantum) while holding
+  restart.
+
+---
+
+## E16. Non-`ECALL`/`EBREAK` illegal instructions with phantom `x16..x20`/`x30` operands
+
+- **RTL:** `picorv32.v:1505-1565` (`cpu_state_ld_rs1` PCPI timeout), `bio_bdma.sv:2128-2215`.
+- **Behaviour:** Any illegal/unsupported instruction other than `ECALL`/`EBREAK`/`C.EBREAK`
+  enters `cpu_state_ld_rs1` with `instr_trap = 1` and waits `16` cycles for
+  `pcpi_timeout_counter` (`0xf → 0x0`) before asserting `cpu_state_trap`. Throughout those
+  `16` cycles, `ren1 = ren2 = 1` remain asserted with `raddr1 = decoded_rs1` and
+  `raddr2 = decoded_rs2` (extracted unconditionally from raw instruction bits `[19:15]` and
+  `[24:20]`, or RVC expander fields):
+  - If either raw field is in `16..19` and that FIFO is non-empty, the illegal instruction
+    drains up to 9 FIFO words from `shared.fifos` before trapping.
+  - If either raw field hits an empty FIFO (`16..19`), `x20` (`quanta_halt` with `quantum = 0`),
+    or `x30` (`stalling_for_event = 1`), `stall[j] = 1` gates off `core_clk[j]`, so
+    `pcpi_timeout_counter` never decrements and the core permanently deadlocks with `trap = 0`
+    instead of trapping.
+- **`BioMachine`:** `BioIsa.stepCore` (Layer A) immediately traps on `bioDecode = none` with
+  zero shared-state mutation. Layer L3 refinement (`CoreRefinesRel.StepPrecond`) therefore
+  explicitly scopes illegal instructions to `DeviceSafeIllegal` encodings (`decoded_rs1,
+  decoded_rs2 ∉ {16..20, 30}`, which includes `ECALL`, `EBREAK`, `C.EBREAK`, and all-zero
+  `0x0000_0000`).

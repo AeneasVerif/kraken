@@ -42,10 +42,6 @@ open LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
     | some bv => if (bv &&& 1#64 == 0#64) = true then [bv] else []
     | none => []
 
-private theorem lcTy_isScalar_false_of_needsRc {ty : LcTy} (h : ty.needsRc = true) :
-    ty.isScalar = false := by
-  cases ty <;> first | rfl | cases h
-
 private theorem cleanVar_paramRcVar (p : LcParam) : CleanVar (paramRcVar p) := by
   by_cases hb : p.borrow = true <;>
     (cases hty : p.ty <;>
@@ -73,7 +69,7 @@ private theorem owned_varHandles_eq (envH : HValEnv) (v : RcVar) {w : Word}
   dsimp only; rw [hcond]
   cases w.toBV64? <;> rfl
 
-public theorem localHandles_bindParams_perm (ps : List LcParam) (ws : List Word)
+private theorem localHandles_bindParams_perm (ps : List LcParam) (ws : List Word)
     (hlen : ws.length = ps.length) (hndP : (ps.map (·.id)).Nodup) :
     ∀ (ctx : RcCtx) (envH : HValEnv),
       (ctx.vars.map RcVar.id).Nodup →
@@ -136,7 +132,7 @@ public theorem localHandles_bindParams_perm (ps : List LcParam) (ws : List Word)
       refine hih.trans ((hput_perm.append_right _).trans ?_)
       exact List.perm_iff_count.mpr fun a => by simp only [List.count_append]; omega
 
-private theorem bindParams_bindAll_mem_iff (ps : List LcParam) (pvs : List PVal) (ws : List Word)
+public theorem bindParams_bindAll_mem_iff (ps : List LcParam) (pvs : List PVal) (ws : List Word)
     (hpv : pvs.length = ps.length) (hws : ws.length = ps.length) (hndP : (ps.map (·.id)).Nodup) :
     ∀ (ctx : RcCtx) (envP : PValEnv) (envH : HValEnv),
       (ctx.vars.map RcVar.id).Nodup →
@@ -264,15 +260,16 @@ public theorem applyArgs_var_live {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).N
                 rw [hgz] at hcarg; dsimp only at hcarg
                 by_cases hnp : (v.noRc || v.persistent) = true
                 · refine Or.inr ⟨z, v, rfl, hgz, ?_⟩
-                  cases h1 : v.noRc <;> cases h2 : v.persistent <;> simp_all [RcVar.isLive]
+                  rcases (Bool.or_eq_true _ _).mp hnp with h1 | h2
+                  · simp [RcVar.isLive, h1]
+                  · simp [RcVar.isLive, h2]
                 · have hnpf : (v.noRc || v.persistent) = false :=
                     Bool.eq_false_iff.mpr hnp
                   simp only [hnpf, Bool.false_eq_true, ↓reduceIte] at hcarg
                   by_cases hlt : v.owned < 1
                   · simp [hlt] at hcarg
                   · have hown : 0 < v.owned := by omega
-                    refine Or.inr ⟨z, v, rfl, hgz, ?_⟩
-                    cases h1 : v.noRc <;> cases h2 : v.persistent <;> simp_all [RcVar.isLive]
+                    exact Or.inr ⟨z, v, rfl, hgz, by simp [RcVar.isLive, hown]⟩
             · rcases ih hnd1 hc1 ha u hus with rfl | ⟨w, vw1, rfl, hgw1, hlw1⟩
               · exact Or.inl rfl
               · obtain ⟨vw0, hgw0, hlw0, _⟩ := consumeVar_get?_live_back hnd hc hcarg w hgw1 hlw1
@@ -581,7 +578,7 @@ private theorem entryRcFrame_arg_inv {rt : BitVec 64} {rf : RcFrame} {σ : HStat
       simpa [HValEnv.evalArgOwn] using h_evh.symm
     rw [hpv_eq, hw_eq]
     have hns_p : (d.params[i].ty).isScalar = false := by
-      cases h : (d.params[i].ty).isScalar <;> simp_all
+      revert hmt; cases (d.params[i].ty).isScalar <;> simp
     have hno_o : d.params[i].ty ≠ .object := fun h => by rw [h] at hmt; revert hmt; decide
     have hno_t : d.params[i].ty ≠ .tagged := fun h => by rw [h] at hmt; revert hmt; decide
     refine ⟨?_, fun _ => ⟨1#64, rfl, fun _ => by decide, fun _ h => by cases h⟩⟩
@@ -845,7 +842,8 @@ private theorem rcInv_after_call_sharedPredInv {rt : BitVec 64} {rf : RcFrame} {
         Bool.and_eq_true] at hcall_p
       exact hcall_p
     have hcv_t0 := hclean vt0 (RcCtx.get?_mem hgt0).1
-    have ht0_nb : vt0.borrowed = false := by cases hb : vt0.borrowed <;> simp_all [CleanVar]
+    have ht0_nb : vt0.borrowed = false := Bool.eq_false_iff.mpr fun hb => by
+      have := (hcv_t0.2.2.1 hb).2.2; rw [hvte.1] at this; cases this
     have hgt'_0 := applyArgs_get?_eq_of_not_mem hinv.2.1 hclean ha hgt0
       (hcv_t0.2.2.2.1 ht0_nb) hvte.2
     rw [hgt'] at hgt'_0; cases hgt'_0
@@ -924,7 +922,7 @@ private theorem rcInv_after_call_hhs {rt : BitVec 64} {rf : RcFrame} {σ σ' : H
     have hgf : ctx'.get? x = some v := hvid ▸ (RcCtx.mem_get?_iff hinv'.2.1).mpr hv
     have hnl : v.isLive = false := by
       have hf := hfr'; simp only [binderFreshOwned, Bool.and_eq_true, hgf] at hf
-      cases hl : v.isLive <;> simp_all
+      exact (Bool.not_eq_true' _).mp hf.2
     rw [varHandles_eq_nil_of_not_live _ hnl, varHandles_eq_nil_of_not_live _ hnl]
   have hloc_ex_perm : (localHandlesExcept ctx' (rf.envH.set x ty rw) x).Perm
       (localHandles ctx' rf.envH) :=

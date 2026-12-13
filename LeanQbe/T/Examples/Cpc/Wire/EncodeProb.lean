@@ -223,6 +223,10 @@ def ScriptProblem.Holds (sp : ScriptProblem) (M : Model sp.sig) : Prop :=
 def ScriptProblem.Unsat (sp : ScriptProblem) : Prop :=
   ∀ M : Model sp.sig, ¬ sp.Holds M
 
+end
+
+public section
+
 /-! ## 2. Fail-Closed SMT-LIB 2.6 `Script` Elaborator (`elabScript`) -/
 
 /-- Mutable state of the `Script.Script → ScriptProblem` elaborator. -/
@@ -1018,7 +1022,7 @@ def elabScript (sc : Script.Script) : Except String ScriptProblem := do
 
 /-- Top-level semantic unsatisfiability of a parsed `Script.Script`: the script elaborates as a
 valid first-order SMT-LIB 2.6 problem and no `SmtLib2.Model` satisfies its assertions. -/
-def ScriptUnsat (sc : Script.Script) : Prop :=
+@[expose] def ScriptUnsat (sc : Script.Script) : Prop :=
   ∃ sp : ScriptProblem, elabScript sc = .ok sp ∧ sp.Unsat
 
 /-- Elaborate a mutual block of monomorphic `Script.DatatypeDecl`s into canonical `PROB.DT`
@@ -1393,10 +1397,12 @@ def encodeProbFromSmt2Bytes (smt2 : ByteArray) : Except String ByteArray := do
   | .error e => .error (toString e)
   | .ok sc => encodeProb sc
 
+end
+
 /-! ## 4. Monotonic Arena Invariants & `encodeProb_spec` (`<= std3`) -/
 
 /-- Correspondence between top-level compiled `defTids` in `p` and `defVals` in `M`. -/
-def DefRel {spSig : Sig} (p : Prob)
+private def DefRel {spSig : Sig} (p : Prob)
     (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
     (M : Model spSig) (b : ProbBuilder)
     (defTids : Array TermId) (defVals : Array (DynVal M.R M.U M.D))
@@ -1407,7 +1413,7 @@ def DefRel {spSig : Sig} (p : Prob)
     defVals[d]? = some (p.evalNode (liftModel hPfx M) defTids[d].toNat dagEnv)
 
 /-- Correspondence between active AST lexical bindings (`bmap`, `astEnv`) and `PROB` (`dagEnv`). -/
-def BMapRel {spSig : Sig} (p : Prob)
+private def BMapRel {spSig : Sig} (p : Prob)
     (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs)
     (M : Model spSig) (b : ProbBuilder)
     (bmap : List (Nat × BindTarget))
@@ -1424,8 +1430,6 @@ def BMapRel {spSig : Sig} (p : Prob)
       p.varBinderAt? varTid.toNat = some (symNat, varSort) ∧
       p.evalNode (liftModel hPfx M) varTid.toNat dagEnv =
         (astEnv vid).getD ⟨varSort, M.defaultVal varSort⟩
-
-end
 
 public section
 
@@ -1900,6 +1904,18 @@ private theorem quant_eval_step {spSig : Sig} {defTids : Array TermId}
 
 /-! ### Mutual `CoreTerm` Compilation Soundness Theorem (`<= std3`) -/
 
+private theorem evalNode_of_litRec {spSig : Sig} {p : Prob}
+    (hPfx : p.sig.funs.take spSig.funs.length = spSig.funs) (M : Model spSig)
+    {tid : TermId} {r : NodeRec} {op : NodeOp} {limbs : List UInt64}
+    (hr : p.nodes[tid.toNat]? = some r) (hop : r.op = op.toUInt16)
+    (har : r.ar = .literal) (hextr : extractLitLimbs? p.lits r.a0.toNat r.a1.toNat = some limbs)
+    (dagEnv : VarEnv M.R M.U M.D) :
+    p.evalNode (liftModel hPfx M) tid.toNat dagEnv =
+      (evalLitOp? M.realField op (p.nodeSort tid.toNat) limbs).getD
+        ⟨p.nodeSort tid.toNat, M.defaultVal (p.nodeSort tid.toNat)⟩ := by
+  rw [Prob.evalNode_eq]; dsimp only [evalNodeStep, bind, Option.bind]
+  rw [hr]; dsimp only; rw [hop, NodeOp.ofUInt16?_toUInt16, har]; dsimp only; rw [hextr]; rfl
+
 mutual
 
 private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
@@ -1936,8 +1952,9 @@ private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
       ⟨hext2, hsb2, hlt, hnode⟩
     refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
     rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
-    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep evalCoreTerm
-    simp [hrNode, hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToRat?_ratToLimbsLE? hr]
+    rw [evalNode_of_litRec hPfx M hrNode hop har hextr dagEnv]
+    dsimp only [evalLitOp?, NodeOp.casesLit, bind, Option.bind, evalCoreTerm]
+    rw [limbsToRat?_ratToLimbsLE? hr]; rfl
   | .bvLit w val, b, _, tid, _, hsb, hc => by
     unfold compileCoreTerm at hc; peel1 hc => _ hwv; peel1 hc => ⟨b1, bvSid⟩ hs
     simp only [Bool.and_eq_true, decide_eq_true_eq] at hwv
@@ -1947,11 +1964,11 @@ private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
     refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
     rcases hnode p hmf with ⟨r, hrNode, har, hop, hsid, _, hextr⟩
     have hpSort : p.nodeSort tid.toNat = .bv w := by
-      unfold Prob.nodeSort; rw [hrNode]; dsimp only; rw [hsid]
+      dsimp only [Prob.nodeSort]; rw [hrNode]; dsimp only; rw [hsid]
       rw [sortOf_eq_of_matchesFinal (matchesFinal_of_extends hext2 hmf) hsidLt1, hsidVal1]
-    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-    dsimp only; rw [hpSort, hrNode]; unfold evalCoreTerm
-    simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToNat_bvNatToLimbsLE hwv.2]
+    rw [evalNode_of_litRec hPfx M hrNode hop har hextr dagEnv, hpSort]
+    dsimp only [evalLitOp?, NodeOp.casesLit, evalCoreTerm]
+    rw [limbsToNat_bvNatToLimbsLE hwv.2]; rfl
   | .strLit cs, b, _, tid, _, hsb, hc => by
     unfold compileCoreTerm at hc; peel1 hc => ⟨b1, strSid⟩ hs
     rcases internSort_spec (.seq .char) b hs with ⟨hext1, hsym1, hnod1, _, _⟩
@@ -1959,9 +1976,9 @@ private theorem compileCoreTerm_sound (spSig : Sig) (defTids : Array TermId) :
       ⟨hext2, hsb2, hlt, hnode⟩
     refine ⟨builderExtends_trans hext1 hext2, hsb2, hlt, fun p _ hPfx M _ _ dagEnv hmf _ _ => ?_⟩
     rcases hnode p hmf with ⟨r, hrNode, har, hop, _, _, hextr⟩
-    rw [Prob.evalNode_eq p (liftModel hPfx M) tid.toNat dagEnv]; unfold evalNodeStep
-    dsimp only; rw [hrNode]; unfold evalCoreTerm
-    simp [hop, NodeOp.ofUInt16?_toUInt16, har, hextr, limbsToSmtString?_strToLimbsLE]
+    rw [evalNode_of_litRec hPfx M hrNode hop har hextr dagEnv]
+    dsimp only [evalLitOp?, NodeOp.casesLit, bind, Option.bind, evalCoreTerm]
+    rw [limbsToSmtString?_strToLimbsLE]; rfl
   | .boundVar vid σ, b, _, _, bmap, hsb, hc => by
     unfold compileCoreTerm at hc; peel1 hc => tgt hlk
     cases tgt with

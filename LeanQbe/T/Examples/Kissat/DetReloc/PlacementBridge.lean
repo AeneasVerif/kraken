@@ -601,8 +601,8 @@ public theorem kissat_solve_bytes_ext0_same_placement
       have hm1_b : (bytes inPtr cnfBytes ⋆ bytes workPtr wInit₁) m₁ :=
         sep_iff.mpr ⟨_, _, rfl, hdj_cw₁, rfl, rfl⟩
       rw [hwe1_sep] at hm1_b
-      have hm1_re : ((bytes inPtr cnfBytes ⋆ bytes hdr_addr tail) ⋆ bytes workPtr ext₁) m₁ :=
-        sep_cast hm1_b (by ac_rfl)
+      have hm1_re : ((bytes inPtr cnfBytes ⋆ bytes hdr_addr tail) ⋆ bytes workPtr ext₁) m₁ := by
+        fperm hm1_b
       rw [sep_iff] at hm1_re
       obtain ⟨fa, fb, hu, hdj_ab, hfa, rfl⟩ := hm1_re
       rw [sep_iff] at hfa
@@ -613,8 +613,8 @@ public theorem kissat_solve_bytes_ext0_same_placement
       have hm2_b : (bytes inPtr cnfBytes ⋆ bytes workPtr wInit₂) m₂ :=
         sep_iff.mpr ⟨_, _, rfl, hdj_cw₂, rfl, rfl⟩
       rw [hwe2_sep] at hm2_b
-      have hm2_re : ((bytes inPtr cnfBytes ⋆ bytes hdr_addr tail) ⋆ bytes workPtr ext₂) m₂ :=
-        sep_cast hm2_b (by ac_rfl)
+      have hm2_re : ((bytes inPtr cnfBytes ⋆ bytes hdr_addr tail) ⋆ bytes workPtr ext₂) m₂ := by
+        fperm hm2_b
       rw [sep_iff] at hm2_re
       obtain ⟨fa, fb, hu, hdj_ab, hfa, rfl⟩ := hm2_re
       rw [sep_iff] at hfa
@@ -779,7 +779,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
         have happ : bytes workPtr (ext₁ ++ tail') = (bytes workPtr ext₁ ⋆ bytes hdr_addr tail') :=
           bytes_append_sep_mem he1_len rfl (by omega)
         have hre : (bytes inPtr cnfBytes ⋆ (bytes workPtr ext₁ ⋆ bytes hdr_addr tail'))
-            (mTail'.union (ext₁.At workPtr)) := sep_cast hsep_all (by ac_rfl)
+            (mTail'.union (ext₁.At workPtr)) := by fperm hsep_all
         rwa [happ]
       have hm2_out : (bytes inPtr cnfBytes ⋆ bytes workPtr (ext₂ ++ tail'))
           (mTail'.union (ext₂.At workPtr)) := by
@@ -789,7 +789,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
         have happ : bytes workPtr (ext₂ ++ tail') = (bytes workPtr ext₂ ⋆ bytes hdr_addr tail') :=
           bytes_append_sep_mem he2_len rfl (by omega)
         have hre : (bytes inPtr cnfBytes ⋆ (bytes workPtr ext₂ ⋆ bytes hdr_addr tail'))
-            (mTail'.union (ext₂.At workPtr)) := sep_cast hsep_all (by ac_rfl)
+            (mTail'.union (ext₂.At workPtr)) := by fperm hsep_all
         rwa [happ]
       refine ⟨by rw [hres1, hres2], fun ⟨_, hne⟩ => absurd hne0 hne,
         ext₁ ++ tail', ext₂ ++ tail', by simp [he1_len, htail'_len]; omega,
@@ -810,8 +810,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
       obtain ⟨hd, a, j, rest, _, hm_tail'⟩ := hq_t
       have hm_hd : (Eq (hd.At hdr_addr) ⋆
           (bytes inPtr cnfBytes ⋆ Spec.Internal.initStateArrsMem hd (wInit₁.length - 2304) a))
-          mTail' := by
-        rw [sep_emp] at hm_tail'; exact sep_cast hm_tail' (by ac_rfl)
+          mTail' := by fperm hm_tail'
       obtain ⟨m_rest, hm_rest_eq, hdj_rest, _⟩ := sep_eq_eq_l hm_hd
       have hm_tail_split : (Eq (hd.At hdr_addr) ⋆ Eq m_rest) mTail' :=
         hm_rest_eq ▸ sep_iff.mpr ⟨_, _, rfl, hdj_rest, rfl, rfl⟩
@@ -838,7 +837,7 @@ public theorem kissat_solve_bytes_ext0_same_placement
           have hs1 : ((Eq (hd.At hdr_addr) ⋆ Eq m_rest) ⋆ array64 workPtr ew)
               (mTail'.union ext_w) :=
             sep_iff.mpr ⟨_, _, rfl, hdj_ew, hm_tail_split, hew⟩
-          exact sep_cast hs1 (by ac_rfl)
+          fperm hs1
         let rf : Mem 64 → Prop :=
           bytes hdr_addr ((Spec.FullHdr.toBytes hd).take 560) ⋆
           bytes (hdr_addr + 568#64) ((Spec.FullHdr.toBytes hd).drop 568) ⋆ Eq m_rest
@@ -986,12 +985,6 @@ public theorem dimacs_At_cells (d : KissatDimacs) (p : BitVec 64) :
   rw [show p + BitVec.ofNat 64 (8 + 8) = p + 16#64 from rfl,
     show p + BitVec.ofNat 64 (8 + 8 + 8) = p + 24#64 from rfl]
   simp only [eq_At_cell64]
-
-private theorem sep_eq_uniq2 {a b m₁ m₂ : Mem 64}
-    (h1 : (Eq a ⋆ Eq b) m₁) (h2 : (Eq a ⋆ Eq b) m₂) : m₁ = m₂ := by
-  obtain ⟨_, hm1, _, rfl⟩ := sep_eq_eq_l (a := a) h1
-  obtain ⟨_, hm2, _, rfl⟩ := sep_eq_eq_l (a := a) h2
-  rw [hm1, hm2]
 
 private theorem sep_eq_uniq5 {a b c d e m₁ m₂ : Mem 64}
     (h1 : (Eq a ⋆ (Eq b ⋆ (Eq c ⋆ (Eq d ⋆ Eq e)))) m₁)
@@ -1148,12 +1141,12 @@ public theorem parseHeader_cur_lockstep
       have hm1_cells : (cell64 (hdr_addr + 16#64) d₁.cur ⋆
           (bytes inPtr cnfBytes ⋆ cell64 hdr_addr d₁.mv ⋆
             cell64 (hdr_addr + 8#64) d₁.nc ⋆ cell64 (hdr_addr + 24#64) d₁.val)) m₁ := by
-        rw [dimacs_At_cells] at hm1_sep; exact sep_cast hm1_sep (by ac_rfl)
+        rw [dimacs_At_cells] at hm1_sep; fperm hm1_sep
       have hm2_cells : (cell64 (hdr_addr + 16#64) d₂.cur ⋆
           (bytes inPtr cnfBytes ⋆ cell64 hdr_addr d₁.mv ⋆
             cell64 (hdr_addr + 8#64) d₁.nc ⋆ cell64 (hdr_addr + 24#64) d₁.val)) m₂ := by
         rw [dimacs_At_cells, ← hmv, ← hnc, ← hval] at hm2_sep
-        exact sep_cast hm2_sep (by ac_rfl)
+        fperm hm2_sep
       have hst1 := store_cell64 (p + 1#64) hm1_cells
       have hst2 := store_cell64 (p + 1#64) hm2_cells
       have hm_mid_eq : storeMem m₁ i64 (hdr_addr + 16#64) (p + 1#64) =
@@ -1163,17 +1156,19 @@ public theorem parseHeader_cur_lockstep
             (Eq ((Int.toBytes 8 (p + 1#64).toInt).At (hdr_addr + 16#64)) ⋆
             Eq ((Int.toBytes 8 d₁.val.toInt).At (hdr_addr + 24#64))))))
             (storeMem m₁ i64 (hdr_addr + 16#64) (p + 1#64)) := by
-          have hs := sep_cast hst1.2 (by ac_rfl)
+          have hs := hst1.2
           dsimp only [bytes] at hs
-          simpa only [← eq_At_cell64] using hs
+          simp only [← eq_At_cell64] at hs
+          fperm hs
         have h2 : (Eq (cnfBytes.At inPtr) ⋆ (Eq ((Int.toBytes 8 d₁.mv.toInt).At hdr_addr) ⋆
             (Eq ((Int.toBytes 8 d₁.nc.toInt).At (hdr_addr + 8#64)) ⋆
             (Eq ((Int.toBytes 8 (p + 1#64).toInt).At (hdr_addr + 16#64)) ⋆
             Eq ((Int.toBytes 8 d₁.val.toInt).At (hdr_addr + 24#64))))))
             (storeMem m₂ i64 (hdr_addr + 16#64) (p + 1#64)) := by
-          have hs := sep_cast hst2.2 (by ac_rfl)
+          have hs := hst2.2
           dsimp only [bytes] at hs
-          simpa only [← eq_At_cell64] using hs
+          simp only [← eq_At_cell64] at hs
+          fperm hs
         exact sep_eq_uniq5 h1 h2
       change Func.wp (Env.ofModule kissatModule (runEnv kissatModule))
           Src.Dimacs.kissat_parse_header_body (inPtr, cnf_end, hdr_addr, ()) m₁

@@ -496,9 +496,8 @@ theorem assocEval_map_mul (a x : Nat) (p : WPoly) :
   | nil => simp [assocEval]
   | cons hd tl ih =>
     rcases hd with ⟨w, v⟩
-    simp only [List.map_cons, assocEval, ih, Nat.mul_add]
-    have hmul : a * w * (x * v) = a * x * (w * v) := by ac_rfl
-    rw [hmul]
+    simp only [List.map_cons, assocEval, ih]
+    grind
 
 theorem assocEval_map_mul_snd (x : Nat) (p : WPoly) :
     assocEval (p.map fun (w, v) => (w, v * x)) = x * assocEval p := by
@@ -506,9 +505,8 @@ theorem assocEval_map_mul_snd (x : Nat) (p : WPoly) :
   | nil => simp [assocEval]
   | cons hd tl ih =>
     rcases hd with ⟨w, v⟩
-    simp only [List.map_cons, assocEval, ih, Nat.mul_add]
-    have hmul : w * (v * x) = x * (w * v) := by ac_rfl
-    rw [hmul]
+    simp only [List.map_cons, assocEval, ih]
+    grind
 
 theorem assocEval_mul (p q : WPoly) :
     assocEval (assocMul p q) = assocEval p * assocEval q := by
@@ -531,13 +529,7 @@ theorem assocEval_square (p : WPoly) :
     have hmap : assocEval (tl.map fun (w', v') => (w * w', 2 * v * v')) =
         w * (2 * v) * assocEval tl := assocEval_map_mul w (2 * v) tl
     rw [hmap]
-    have h1 : (w * v + assocEval tl) * (w * v + assocEval tl) =
-        (w * v) * (w * v) + 2 * ((w * v) * assocEval tl) + assocEval tl * assocEval tl := by
-      rw [Nat.add_mul, Nat.mul_add, Nat.mul_add, Nat.two_mul]
-      ac_rfl
-    have h2 : w * w * (v * v) = (w * v) * (w * v) := by ac_rfl
-    have h3 : w * (2 * v) * assocEval tl = 2 * ((w * v) * assocEval tl) := by ac_rfl
-    omega
+    grind
 
 theorem natEq_iff (a b : Nat) : natEq a b = true ↔ a = b := by
   unfold natEq
@@ -614,7 +606,7 @@ theorem assocEval_borrow (w fw : Nat) (p : WPoly) (hdiv : w % fw = 0) :
     · have heq : wt = w := (natEq_iff wt w).mp h
       subst heq
       simp only [natEq_self, ↓reduceIte, assocEval, Nat.add_zero]
-      have h1 : (wt / fw) * (vt * fw) = ((wt / fw) * fw) * vt := by ac_rfl
+      have h1 : (wt / fw) * (vt * fw) = ((wt / fw) * fw) * vt := by grind
       rw [h1, hmul]
     · simp [h, assocEval]
 
@@ -658,9 +650,8 @@ theorem assocEval_reduceOne (s w fw : Nat) (c p : WPoly)
       assocEval (splitOne w fw p).1 + s * ((fw / s) * assocEval (splitOne w fw p).2) := by
     rw [← Nat.mul_assoc, hfw]
   rw [hrhs, reduction_rule_nat _ _ s (assocEval c) hcs]
-  have hcomm : assocEval (splitOne w fw p).2 * (fw / s * assocEval c) =
-      assocEval c * (fw / s * assocEval (splitOne w fw p).2) := by ac_rfl
-  rw [hcomm]
+  congr 2
+  grind
 
 /-! ### Positional Evaluation & `fromAssoc` / `simpleEncode` -/
 

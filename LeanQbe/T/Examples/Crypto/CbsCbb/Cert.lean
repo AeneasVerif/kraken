@@ -9,7 +9,9 @@ public import LeanQbe.T.Native.Interp
 public import LeanQbe.T.Examples.Crypto.CbsCbb.Proofs
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Examples.Crypto.CtKit
 import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Native.Std3Guard
 
 /-!
@@ -33,6 +35,7 @@ namespace LeanQbe.T.Examples.Crypto.CbsCbb
 
 open Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
+open scoped LeanQbe.T.FC
 
 /-! ## 1. Verified `QbeUnit` & Exported Symbols -/
 
@@ -44,28 +47,7 @@ open LeanQbe.T LeanQbe.T.Native LeanQbe.T.ProofUtil
 @[expose] public def cbsCbbExports : List Sym :=
   ["cbs_cbb_roundtrip_entry"]
 
-/-! ## 2. Arena Unpacking & Output Read-Back Helpers -/
-
-private theorem maxArena_lt_pow64 : maxNativeArenaBytes < 2 ^ 64 := by
-  unfold maxNativeArenaBytes
-  exact Nat.pow_lt_pow_right (by decide : 1 < 2) (by decide : 40 < 64)
-
-private theorem arenaReadsOuts_prefix_at {m' : Mem 64} {p : BitVec 64}
-    {scrInit outBs tailBs : List UInt8} {R : Mem 64 → Prop}
-    (hlen : outBs.length + tailBs.length ≤ 2 ^ 64)
-    (hm' : (Eq ((outBs ++ tailBs).At p) ⋆ R) m') :
-    ArenaReadsOuts m' [(p, scrInit)] #[(0, outBs.length)] #[outBs] := by
-  rw [eq_append_At p outBs tailBs hlen] at hm'
-  have hmOut : (Eq (outBs.At p) ⋆ (Eq (tailBs.At (p + BitVec.ofNat 64 outBs.length)) ⋆ R)) m' :=
-    sep_ac hm'
-  exact ArenaReadsOuts.singleton (by
-    simpa [List.getD] using loadBytes_sep_At (by omega : outBs.length ≤ 2 ^ 64) hmOut)
-
-private theorem list_sum2_le {xs : List (List UInt8)} (h : 2 ≤ xs.length) :
-    (xs[0]'(by omega)).length + (xs[1]'(by omega)).length ≤ (xs.map List.length).sum := by
-  rcases xs with _ | ⟨x0, _ | ⟨x1, _⟩⟩ <;> simp at h ⊢
-
-/-! ## 3. `cbs_cbb_roundtrip_entry` `NativeAbi`, `NativeDom`, `NativePost`, `QbeCallSpec` -/
+/-! ## 2. `cbs_cbb_roundtrip_entry` `NativeAbi`, `NativeDom`, `NativePost`, `QbeCallSpec` -/
 
 @[expose] public def cbsCbbRoundtripAbi : NativeAbi :=
   NativeAbi.ofArgs #[.scratchPtr 0, .ptr 0, .len 0, .ptr 1, .len 1] #[688] #[(0, 520)]
@@ -95,7 +77,7 @@ public theorem cbsCbbRoundtrip_callSpec :
     by decide,
     fun _ h => h, ?_⟩
   intro ins hdom inBufs scrBufs hin hscr _ hscrNW m hm
-  have hmaxLt := maxArena_lt_pow64
+  have hmaxLt : maxNativeArenaBytes < 2 ^ 64 := CtKit.pow40_lt_pow64
   have hdom' : cbsCbbRoundtripAbi.guardDom (fun ins =>
       decide ((ins.toList.map List.length).sum +
         cbsCbbRoundtripAbi.scratch.toList.sum ≤ maxNativeArenaBytes)) ins = true := hdom
@@ -124,7 +106,7 @@ public theorem cbsCbbRoundtrip_callSpec :
       have hscrNoWrap : ps.toNat + 688 < 2 ^ 64 := by
         simpa [hws0Len] using hscrNW (ps, ws0) (by simp)
       have htl : 2 ≤ ins.toList.length := by simpa using hins2
-      have hpair := list_sum2_le (xs := ins.toList) htl
+      have hpair := CtKit.list_sum2_le (xs := ins.toList) htl
       have hlen0 : b0.length = (BitVec.ofNat 64 b0.length).toNat := by
         have hlt : b0.length < 2 ^ 64 := by
           rw [hb0]; change (ins.toList[0]'(by omega)).length < 2 ^ 64; omega
@@ -134,7 +116,7 @@ public theorem cbsCbbRoundtrip_callSpec :
           rw [hb1]; change (ins.toList[1]'(by omega)).length < 2 ^ 64; omega
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hlt]
       have hm' : (Eq (ws0.At ps) ⋆ Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest) m := by
-        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; exact sep_ac hm
+        dsimp only [arenaMem] at hm; rw [sep_emp] at hm; fperm hm
       simp only [cbsCbbUnit, nativeArgs, evalNativeArg, cbsCbbRoundtripAbi, NativeAbi.ofArgs,
         List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_some]
       refine cbs_cbb_roundtrip_entry_wp cbsCbbEnv cbsCbbEnv_sat _ m _ _
@@ -163,9 +145,10 @@ public theorem cbsCbbRoundtrip_callSpec :
           simp only [out520, tail168, List.append_assoc, List.take_append_drop]
         have hmOut' : (Eq ((out520 ++ tail168).At ps) ⋆
             (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m' := by
-          rw [← hcat]; exact sep_ac hmOut
-        have hro := arenaReadsOuts_prefix_at (scrInit := ws0)
-          (by rw [← List.length_append, ← hcat, List.length_append, houtTailL]; omega) hmOut'
+          rw [← hcat]; fperm hmOut
+        have hro : ArenaReadsOuts m' [(ps, ws0)] #[(0, out520.length)] #[out520] :=
+          ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At
+            (by rw [← List.length_append, ← hcat, List.length_append, houtTailL]; omega) hmOut')
         rw [hout520L] at hro
         refine ⟨#[out520], hro, ?_⟩
         dsimp only [cbsCbbRoundtripPost]
@@ -178,9 +161,10 @@ public theorem cbsCbbRoundtrip_callSpec :
         have hout520L : out520.length = 520 := by simp [out520, hws0Len]
         have hmOut' : (Eq ((out520 ++ tail168).At ps) ⋆
             (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
-          rw [List.take_append_drop]; exact sep_ac hm'
-        have hro := arenaReadsOuts_prefix_at (scrInit := ws0)
-          (by rw [← List.length_append, List.take_append_drop, hws0Len]; decide) hmOut'
+          rw [List.take_append_drop]; fperm hm'
+        have hro : ArenaReadsOuts m [(ps, ws0)] #[(0, out520.length)] #[out520] :=
+          ArenaReadsOuts.singleton (CtKit.loadBytes_sep_append_At
+            (by rw [← List.length_append, List.take_append_drop, hws0Len]; decide) hmOut')
         rw [hout520L] at hro
         refine ⟨#[out520], hro, ?_⟩
         dsimp only [cbsCbbRoundtripPost]

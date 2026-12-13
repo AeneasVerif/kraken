@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Frontend.Bare.Vm.ProofsVmOpcs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
+import LeanQbe.T.Logic.BvBits
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Std.C0
@@ -36,14 +37,6 @@ public section
 
 /-! ## 1. Bit-Packing Arithmetic Lemmas for `cfg` & `tid_wlen` (`<= std3`) -/
 
-private theorem bv64_and_mask_toNat (x : BitVec 64) {k : Nat} (hk : k ≤ 64) :
-    (x &&& BitVec.ofNat 64 (2 ^ k - 1)).toNat = x.toNat % 2 ^ k := by
-  have hkLt : 2 ^ k - 1 < 2 ^ 64 :=
-    Nat.lt_of_lt_of_le (Nat.sub_one_lt_of_le (Nat.pow_pos (by decide)) (Nat.le_refl _))
-      (Nat.pow_le_pow_right (by decide : 1 ≤ 2) hk)
-  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hkLt]
-  exact Nat.and_two_pow_sub_one_eq_mod x.toNat k
-
 private theorem bv64_or_disjoint_toNat {a b : BitVec 64} (h : a &&& b = 0)
     (hlt : a.toNat + b.toNat < 2 ^ 64) : (a ||| b).toNat = a.toNat + b.toNat := by
   rw [(BitVec.add_eq_or_of_and_eq_zero a b h).symm, BitVec.toNat_add, Nat.mod_eq_of_lt hlt]
@@ -51,18 +44,6 @@ private theorem bv64_or_disjoint_toNat {a b : BitVec 64} (h : a &&& b = 0)
 private theorem bv64_ushiftRight_toNat (x : BitVec 64) (s : Nat) :
     (x >>> s).toNat = x.toNat / 2 ^ s := by
   rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
-
-private theorem bv64_add_toNat_of_lt {a b : BitVec 64} (h : a.toNat + b.toNat < 2 ^ 64) :
-    (a + b).toNat = a.toNat + b.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt h]
-
-private theorem bv64_add1_toNat {a : BitVec 64} (h : a.toNat + 1 < 2 ^ 64) :
-    (a + 1).toNat = a.toNat + 1 :=
-  bv64_add_toNat_of_lt h
-
-private theorem bv64_sub1_toNat {a : BitVec 64} (h : 0 < a.toNat) :
-    (a - 1).toNat = a.toNat - 1 :=
-  BitVec.toNat_sub_of_le h
 
 private theorem bv64_shl_toNat_of_lt {x : BitVec 64} {s : Nat} (h : x.toNat * 2 ^ s < 2 ^ 64) :
     (x <<< s).toNat = x.toNat * 2 ^ s := by
@@ -80,7 +61,7 @@ private theorem bv64_node_off_toNat {tid : Nat} (htid : tid < 2 ^ 32) :
   have h24 : (24 : BitVec 64).toNat = 24 := rfl
   have hadd : 24 + 16 * tid < 2 ^ 64 :=
     Nat.lt_trans (Nat.add_lt_add_left (Nat.mul_lt_mul_of_pos_left htid (by decide)) 24) (by decide)
-  rw [bv64_add_toNat_of_lt (by rw [h24, hsh]; exact hadd), h24, hsh]
+  rw [bv64_add_bv_toNat (by rw [h24, hsh]; exact hadd), h24, hsh]
 
 private theorem bv64_stk_slot_addr (base top : BitVec 64) {n : Nat} (k : Nat)
     (htop : top.toNat = 4 * n) (hbd : 4 * n + k < 2 ^ 32) :
@@ -97,7 +78,7 @@ private theorem bv64_stk_slot_addr (base top : BitVec 64) {n : Nat} (k : Nat)
   congr 1; apply BitVec.eq_of_toNat_eq
   rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h864,
     BitVec.toNat_mul, show (8 : BitVec 64).toNat = 8 from rfl,
-    bv64_add_toNat_of_lt hadd64, htop, hk, Nat.mod_eq_of_lt hm64, Nat.mul_comm 8]
+    bv64_add_bv_toNat hadd64, htop, hk, Nat.mod_eq_of_lt hm64, Nat.mul_comm 8]
 
 private theorem bv64_stk_slot_addr0 (base top : BitVec 64) {n : Nat}
     (htop : top.toNat = 4 * n) (hbd : 4 * n < 2 ^ 32) :
@@ -117,10 +98,10 @@ private theorem bv64_cfg_fields (cfg : BitVec 64) :
     ((cfg >>> (32 : Nat)) &&& 0x7FFFFFFF).toNat = (cfg.toNat / 2 ^ 32) % 2 ^ 31 ∧
     (cfg >>> (63 : Nat)).toNat = cfg.toNat / 2 ^ 63 := by
   have h1 : (cfg &&& 0xFFFFFFFF).toNat = cfg.toNat % 2 ^ 32 :=
-    bv64_and_mask_toNat cfg (k := 32) (by decide)
+    BvBits.bv_mask_low_bits_toNat cfg (k := 32) (by decide)
   have h2 : ((cfg >>> (32 : Nat)) &&& 0x7FFFFFFF).toNat = (cfg.toNat / 2 ^ 32) % 2 ^ 31 := by
     change ((cfg >>> (32 : Nat)) &&& BitVec.ofNat 64 (2 ^ 31 - 1)).toNat = _
-    rw [bv64_and_mask_toNat (cfg >>> (32 : Nat)) (k := 31) (by decide),
+    rw [BvBits.bv_mask_low_bits_toNat (cfg >>> (32 : Nat)) (k := 31) (by decide),
       bv64_ushiftRight_toNat]
   exact ⟨h1, h2, bv64_ushiftRight_toNat cfg 63⟩
 
@@ -197,9 +178,6 @@ private theorem bv64_pack_decode_tape {ww : BitVec 64} (hww : ww.toNat ≤ 0xFFF
   · simp only [show (BitVec.ofNat 64 (2 ^ 31 + 0x7FFFFFFF)).toNat / 2 ^ 31 = 1 from by decide]
       at h2
     exact h2 ▸ Nat.one_ne_zero
-
-private theorem bv64_ofNat_toNat_id (x : BitVec 64) : BitVec.ofNat 64 x.toNat = x :=
-  BitVec.eq_of_toNat_eq (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt x.isLt])
 
 /-! ## 2. WP Proofs for Top-Level Wrappers (`bare_validate_exact`, `_tid`, `bare_decode_tape`) -/
 
@@ -326,7 +304,7 @@ theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec)
   have htidEq : (tidWlen >>> (32 : Nat)).toNat = tidWlen.toNat / 2 ^ 32 :=
     bv64_ushiftRight_toNat tidWlen 32
   have hwlenEq : (tidWlen &&& 0xFFFFFFFF).toNat = tidWlen.toNat % 2 ^ 32 :=
-    bv64_and_mask_toNat tidWlen (k := 32) (by decide)
+    BvBits.bv_mask_low_bits_toNat tidWlen (k := 32) (by decide)
   have hc7f : (0x7FFFFFFF : BitVec 64).toNat = 0x7FFFFFFF := rfl
   refine ⟨fun hge => ?_, fun hlt => ?_⟩
   · have hge' : 0x7FFFFFFF ≤ tidWlen.toNat / 2 ^ 32 := by
@@ -772,7 +750,7 @@ private theorem vm_exec_hdr_arith {r : BareRom} (hwf : r.Wf) :
         16 * r.nodes.size := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 from rfl, hnTBv,
         Nat.mul_comm, Nat.mod_eq_of_lt h16N]
-    rw [bv64_add_toNat_of_lt (by rw [show (24 : BitVec 64).toNat = 24 from rfl, hsh]; exact h24N),
+    rw [bv64_add_bv_toNat (by rw [show (24 : BitVec 64).toNat = 24 from rfl, hsh]; exact h24N),
       show (24 : BitVec 64).toNat = 24 from rfl, hsh]
   have hfbEq : ((24 + (BitVec.ofNat 64 (UInt32.ofNat r.nodes.size).toNat <<< (4 : Nat))) +
       (BitVec.ofNat 64 (UInt32.ofNat r.tags.size).toNat <<< (3 : Nat))).toNat =
@@ -781,7 +759,7 @@ private theorem vm_exec_hdr_arith {r : BareRom} (hwf : r.Wf) :
         8 * r.tags.size := by
       rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 3 = 8 from rfl, hnGBv,
         Nat.mul_comm, Nat.mod_eq_of_lt h8T]
-    rw [bv64_add_toNat_of_lt (by rw [htbEq, hsh]; exact hsum64), htbEq, hsh]
+    rw [bv64_add_bv_toNat (by rw [htbEq, hsh]; exact hsum64), htbEq, hsh]
   exact ⟨hnTBv, hmDBv, hnGBv, htbEq, hfbEq⟩
 
 private theorem vm_exec_scratch_arith {r : BareRom} {wbs : List UInt8} {wireLen : Val i64}
@@ -809,9 +787,9 @@ private theorem vm_exec_scratch_arith {r : BareRom} {wbs : List UInt8} {wireLen 
     unfold vmScratchWords
     have ha1 : (4 + ((BitVec.ofNat 64 r.maxDepth.toNat + 1) <<< (2 : Nat))).toNat =
         4 + 4 * (r.maxDepth.toNat + 1) := by
-      rw [bv64_add_toNat_of_lt (by rw [show (4 : BitVec 64).toNat = 4 from rfl, hsh1]; exact ha64),
+      rw [bv64_add_bv_toNat (by rw [show (4 : BitVec 64).toNat = 4 from rfl, hsh1]; exact ha64),
         show (4 : BitVec 64).toNat = 4 from rfl, hsh1]
-    rw [bv64_add_toNat_of_lt (by rw [ha1, hsh2]; exact hsn64), ha1, hsh2]
+    rw [bv64_add_bv_toNat (by rw [ha1, hsh2]; exact hsn64), ha1, hsh2]
   exact ⟨hscEq, hsh1, hsh2, hsnEq⟩
 
 private theorem vm_exec_ptr_eqs (c : VmConst)
@@ -1041,7 +1019,7 @@ private theorem vm_exec_opc8_some {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hget : (toBA c.wbs)[pos.toNat]'(by rw [toBA_size]; exact hposLt) = 1 := hb1
   have hoff : ((24 + (BitVec.ofNat 64 tid <<< (4 : Nat))) + 4).toNat = 24 + 16 * tid + 4 := by
     have hno := bv64_node_off_toNat htid32
-    rw [bv64_add_toNat_of_lt (by rw [hno, show (4 : BitVec 64).toNat = 4 from rfl]; exact hoff64),
+    rw [bv64_add_bv_toNat (by rw [hno, show (4 : BitVec 64).toNat = 4 from rfl]; exact hoff64),
       hno]; rfl
   refine call_rd_u32 hRD32 (R := bytes c.wire c.wbs ⋆ array64 c.work wsTape ⋆
       array64 c.tmp4 wsTmp4 ⋆ array64 c.stk wsStk ⋆ array64 c.kdescs wsKdescs ⋆
@@ -1283,7 +1261,7 @@ private theorem vm_exec_carve_setup {r : BareRom} {wbs : List UInt8} {ws ws0 : L
       VmConst.tail]
     framecalc using hmCarve
   obtain ⟨hTmp4Eq, hStkEq, hKdEq, hStmpEq⟩ := vm_exec_ptr_eqs c hmd30 hwl30 rfl rfl hwLen
-  have hRtEq : rootTidVal = BitVec.ofNat 64 c.rootTid := (bv64_ofNat_toNat_id rootTidVal).symm
+  have hRtEq : rootTidVal = BitVec.ofNat 64 c.rootTid := (bv64_ofNat_toNat rootTidVal).symm
   obtain ⟨hs0, hs1, hs2, hs3, hInv0⟩ := vm_exec_init_inv hcOk hHeap0
   rw [← hStkEq] at hs0 hs1 hs2 hs3 hInv0
   rw [← hRtEq] at hs2 hs3 hInv0

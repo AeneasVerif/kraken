@@ -126,13 +126,17 @@ public theorem ptr_add_nat_r2b (a : BitVec 64) (m n : Nat) :
     a + BitVec.ofNat 64 m + BitVec.ofNat 64 n = a + BitVec.ofNat 64 (m + n) := by
   rw [BitVec.add_assoc, ← BitVec.ofNat_add]
 
-public theorem bv64_add8_add8 (p : BitVec 64) : p + 8#64 + 8#64 = p + 16#64 := by bv_omega
+public theorem bv64_add8_add8 (p : BitVec 64) : p + 8#64 + 8#64 = p + 16#64 := by
+  rw [BitVec.add_assoc]; rfl
 
-public theorem bv64_add8_add8_raw (p : BitVec 64) : p + 8#64 + 8 = p + 16#64 := by bv_omega
+public theorem bv64_add8_add8_raw (p : BitVec 64) : p + 8#64 + 8 = p + 16#64 := by
+  rw [BitVec.add_assoc]; rfl
 
-public theorem bv64_add16_add8 (p : BitVec 64) : p + 16#64 + 8#64 = p + 24#64 := by bv_omega
+public theorem bv64_add16_add8 (p : BitVec 64) : p + 16#64 + 8#64 = p + 24#64 := by
+  rw [BitVec.add_assoc]; rfl
 
-public theorem bv64_add24_add8 (p : BitVec 64) : p + 24#64 + 8#64 = p + 32#64 := by bv_omega
+public theorem bv64_add24_add8 (p : BitVec 64) : p + 24#64 + 8#64 = p + 32#64 := by
+  rw [BitVec.add_assoc]; rfl
 
 public theorem region_pop_bytes {a : BitVec 64} {rem k : Nat} (hk : k ≤ rem)
     (hfit : rem ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64} (hm : (region a rem ⋆ R) m) :

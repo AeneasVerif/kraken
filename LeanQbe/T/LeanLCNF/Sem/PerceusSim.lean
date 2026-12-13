@@ -78,19 +78,6 @@ public theorem checkCode_cases_branch {env : RcModEnv} {retTy : LcTy} {jps : Lis
           · cases hhead; exact ⟨j1, h1, fun jc hjc => List.mem_append.mpr (Or.inl hjc)⟩
           · obtain ⟨jb, hjb_ok, hjb_sub⟩ := ih hrest h2
             exact ⟨jb, hjb_ok, fun jc hjc => List.mem_append.mpr (Or.inr (hjb_sub jc hjc))⟩
-public theorem sharedBoolVars_put_eq_noRc {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
-    (hsbv : SharedBoolVars ctx) {v v' : RcVar}
-    (hmem : v ∈ ctx.vars) (hid : v'.id = v.id) (hno : v'.noRc = v.noRc) :
-    SharedBoolVars (ctx.put v') := by
-  intro p hp vb hgb
-  by_cases hpid : p.1 = v.id
-  · rw [hpid, ← hid, get?_put_self ctx hnd v'] at hgb
-    cases hgb
-    have hvg := (RcCtx.mem_get?_iff hnd).mpr hmem
-    rw [hno]
-    exact hsbv p hp v (by simpa [hpid] using hvg)
-  · rw [get?_put_ne ctx hnd (by simpa [hid] using hpid)] at hgb
-    exact hsbv p hp vb hgb
 public theorem sharedBoolPreds_put_eq_noRc {ctx : RcCtx} (hnd : (ctx.vars.map RcVar.id).Nodup)
     (hsbp : SharedBoolPreds ctx) {v v' : RcVar}
     (hmem : v ∈ ctx.vars) (hid : v'.id = v.id) (hno : v'.noRc = v.noRc) :
@@ -231,8 +218,7 @@ private theorem markScalarBranch_ctx_props {ctx : RcCtx} (hnd : (ctx.vars.map Rc
       · have hty_z := (hinv_c id).2.1
         have h1 : (((ctx.put v').invalidateChildren x).get? id).isSome =
             ((ctx.put v').get? id).isSome := by
-          cases h : ((ctx.put v').invalidateChildren x).get? id <;>
-            cases h' : (ctx.put v').get? id <;> simp_all
+          rw [RcCtx.invalidateChildren_get?]; cases (ctx.put v').get? id <;> rfl
         rw [h1]
         exact get?_isSome_put ctx v' id hid
     · simp only [hty, Bool.false_eq_true, ↓reduceIte]
@@ -467,8 +453,7 @@ private theorem ret_step_var {m : LcModule} {env : RcModEnv} {retTy : LcTy} {Δr
           cases hnl : ctx1.checkNoLeaks [] with
           | error e => simp [hnl] at hcc
           | ok _ =>
-            have hret_ns : retTy.isScalar = false := by
-              cases retTy <;> simp_all [LcTy.needsRc, LcTy.isScalar]
+            have hret_ns : retTy.isScalar = false := lcTy_isScalar_false_of_needsRc hnr
             have hvy_ns : ¬vy.ty.isScalar = true := by rw [hsc_eq]; simp [hret_ns]
             obtain ⟨bv, hw_bv, hno_bv, hpers_bv, _, _⟩ := hnorc_y hvy_ns
             have hev_y_bv : rf.envH y = some (vy.ty, Word.i64 bv) := by
@@ -630,11 +615,11 @@ public theorem exclCtorHeap_init (ps : List LcParam) (envP : PValEnv) (envH : HV
       rcases (RcCtx.put_mem_iff hnd).mp hu with rfl | ⟨hm, _⟩
       · dsimp only [RcCtx.bindOwned]; split <;> rfl
       · exact hctx u hm
-public theorem jpsScopeIn_consumeVar {jps : List RcJpInfo} {ctx ctx' : RcCtx}
+private theorem jpsScopeIn_consumeVar {jps : List RcJpInfo} {ctx ctx' : RcCtx}
     (hnd : (ctx.vars.map RcVar.id).Nodup) {x n : Nat}
     (hc : ctx.consumeVar x n = .ok ctx') (hs : JpsScopeIn jps ctx) : JpsScopeIn jps ctx' :=
   jpsScopeIn_mono hs (consumeVar_ctx_props hnd hc).2.2.1
-public theorem jpsScopeIn_consumeArg {jps : List RcJpInfo} {ctx ctx' : RcCtx}
+private theorem jpsScopeIn_consumeArg {jps : List RcJpInfo} {ctx ctx' : RcCtx}
     (hnd : (ctx.vars.map RcVar.id).Nodup) {a : LcArg}
     (hc : ctx.consumeArg a = .ok ctx') (hs : JpsScopeIn jps ctx) : JpsScopeIn jps ctx' := by
   cases a with
@@ -910,7 +895,7 @@ public theorem perceus_code_sim {m : LcModule} {retTy : LcTy} {Δr : PResEnv} {�
       rw [hv] at hg0; cases hg0; exact hl0)
       ((rf.ctx.sharedPreds.find? (·.1 == x)).map Prod.snd) pat
     have hlt_b : sizeOf b < 1 + x + sizeOf alts := by
-      have := List.sizeOf_lt_of_mem hmem'; simp_all; omega
+      have := List.sizeOf_lt_of_mem hmem'; simp only [Prod.mk.sizeOf_spec] at this; omega
     exact perceus_code_sim hmwf hcompat b (rf := rf') (by simpa only [← hctx_eq] using hjb_ok)
       hbw hbp
       ⟨⟨⟨hrc', hcl', hpo', hno', hpcb', hsth', hhih', hep'⟩, hsbp', hex', hsmwf', hsh'⟩, hres'⟩
@@ -1667,7 +1652,7 @@ private theorem jpsOkWith_mut_step {ct : CloTab} {rt : BitVec 64} {rf0 : RcFrame
     obtain ⟨hp0, heH, hty⟩ := hlive.2 p hpm h1 hnot'
     obtain ⟨_, hnH2, _⟩ := henv p.2 hne2
     exact ⟨hp0, hnH2.trans heH, (hstep.1 p.2 hne2).1.trans hty⟩
-public theorem jpsOkWith_mut_step_sameEnvH {ct : CloTab} {rt : BitVec 64} {rf0 : RcFrame}
+private theorem jpsOkWith_mut_step_sameEnvH {ct : CloTab} {rt : BitVec 64} {rf0 : RcFrame}
     {σ0 : HState} {Jp : PResJEnv} {Jh : HJEnv} {jpsOk : List JpEntry} {rf : RcFrame}
     {ρP ρP' : PValEnv} {jumps jumps' : List (Nat × RcCtx)} {ctx' : RcCtx}
     {envP' : PValEnv} {envH' : HValEnv} {ghostH' : List (BitVec 64)} {x : Nat}
@@ -1939,8 +1924,6 @@ public theorem PRWpHo_jp_congr_of_check {m : LcModule} {env : RcModEnv} {ct : Cl
         · simp only [hct, ↓reduceIte] at hpr ⊢
           exact htl.2 pv tag F₁ F₂ hF hpr
   · intro _ _ ih; exact ih
-@[simp] private theorem lcTy_beq_eq {t1 t2 : LcTy} : (t1 == t2) = true ↔ t1 = t2 := by
-  cases t1 <;> cases t2 <;> decide
 
 set_option genSizeOf false in
 set_option genInjectivity false in

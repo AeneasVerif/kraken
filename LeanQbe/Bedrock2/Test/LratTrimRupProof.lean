@@ -8,8 +8,10 @@ meta import Std.Tactic.BVDecide.Reflect
 import all Std.Tactic.BVDecide.LRAT.Internal.Assignment
 import all Std.Tactic.BVDecide.LRAT.Internal.Basic
 import all Std.Tactic.BVDecide.LRAT.Internal.Rup
+import LeanQbe.T.Logic.FrameCalc.Lemmas
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
-@[expose] public section
+public section
 
 open Std Std.ExtHashMap Std.Sat
 open Std.Tactic.BVDecide.LRAT
@@ -46,18 +48,18 @@ namespace LeanQbe.Bedrock2.Test
 @[simp] private theorem ite_one_zero_eq_zero_prop (P : Prop) [Decidable P] :
     ((if P then 1#64 else 0#64) = (0 : BitVec 64)) ↔ ¬ P := by by_cases P <;> simp
 
-private theorem sep_cast {P Q : Mem 64 → Prop} {m : Mem 64} (h : m =⋆ P) (heq : P = Q) : m =⋆ Q :=
-  heq ▸ h
-
-private theorem sep_1_to_front {A B C : Mem 64 → Prop} : ((A ⋆ B) ⋆ C) = (A ⋆ (B ⋆ C)) := by ac_rfl
-private theorem sep_2_to_front {A B C : Mem 64 → Prop} : ((A ⋆ B) ⋆ C) = (B ⋆ (A ⋆ C)) := by ac_rfl
+private theorem sep_1_to_front {A B C : Mem 64 → Prop} : ((A ⋆ B) ⋆ C) = (A ⋆ (B ⋆ C)) := by
+  sep_perm
+private theorem sep_2_to_front {A B C : Mem 64 → Prop} : ((A ⋆ B) ⋆ C) = (B ⋆ (A ⋆ C)) := by
+  sep_perm
 private theorem sep_3_to_front {A B C D : Mem 64 → Prop} :
-    ((A ⋆ B) ⋆ (C ⋆ D)) = (C ⋆ ((A ⋆ B) ⋆ D)) := by ac_rfl
+    ((A ⋆ B) ⋆ (C ⋆ D)) = (C ⋆ ((A ⋆ B) ⋆ D)) := by sep_perm
 private theorem sep_4_to_front {A B C D E : Mem 64 → Prop} :
-    ((A ⋆ B) ⋆ (C ⋆ (D ⋆ E))) = (D ⋆ ((A ⋆ B) ⋆ (C ⋆ E))) := by ac_rfl
+    ((A ⋆ B) ⋆ (C ⋆ (D ⋆ E))) = (D ⋆ ((A ⋆ B) ⋆ (C ⋆ E))) := by sep_perm
 private theorem sep_last4_to_front {A B C D : Mem 64 → Prop} :
-    ((A ⋆ B) ⋆ (C ⋆ D)) = (D ⋆ ((A ⋆ B) ⋆ C)) := by ac_rfl
-private theorem sep_2nd_to_front {A B C : Mem 64 → Prop} : (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by ac_rfl
+    ((A ⋆ B) ⋆ (C ⋆ D)) = (D ⋆ ((A ⋆ B) ⋆ C)) := by sep_perm
+private theorem sep_2nd_to_front {A B C : Mem 64 → Prop} : (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
+  sep_perm
 
 private theorem exec_if_cps {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
     {ec : Expr} {c1 c2 : Cmd} {post : Trace 64 → Mem 64 → Locals 64 → Prop} {v : BitVec 64}
@@ -132,7 +134,7 @@ theorem entails_insert_of_unit_prop {f : CNF Nat} {initAssign curAssign : Assign
   exact Assignment.unit_propagation ha.2 (CNF.sat_of_mem ha.1 hc) hall
 
 /-- Lookup in `State.formula` at `aid - 1` yields membership in `s.toCNF`. -/
-theorem mem_toCNF_of_formula_getElem? {s : State} {aid : Nat} {c : CNF.Clause Nat}
+private theorem mem_toCNF_of_formula_getElem? {s : State} {aid : Nat} {c : CNF.Clause Nat}
     (hget : s.formula[aid - 1]? = some (some c)) :
     c ∈ s.toCNF :=
   State.mem_toCNF_of_eq_some (idx := aid) (by simp [State.get?, Array.getD_eq_getD_getElem?, hget])
@@ -151,26 +153,27 @@ theorem ofNat_bvAbs_toNat (lit : BitVec 64) :
     BitVec.ofNat 64 (bvAbs lit).toNat = bvAbs lit :=
   BitVec.eq_of_toNat_eq (by simp)
 
-theorem eval_ite_abs {m : Mem 64} {l : Locals 64} {vname : String} {lit : BitVec 64}
+private theorem eval_ite_abs {m : Mem 64} {l : Locals 64} {vname : String} {lit : BitVec 64}
     (hl : l[vname]? = some lit) :
     (Expr.ite (.op .lts (.var vname) (.literal 0))
       (.op .sub (.literal 0) (.var vname)) (.var vname)).eval m l = some (bvAbs lit) := by
   simp [Expr.eval, hl, interpBinop, bvAbs]
   cases lit.slt 0 <;> rfl
 
-theorem eval_sign_byte_expr {m : Mem 64} {l : Locals 64} {e : Expr} {lit : BitVec 64}
+private theorem eval_sign_byte_expr {m : Mem 64} {l : Locals 64} {e : Expr} {lit : BitVec 64}
     (he : e.eval m l = some lit) :
     (Expr.op .or (.op .srs e (.literal 63)) (.literal 1)).eval m l = some (bvSignByte lit) := by
   simp [Expr.eval, he, interpBinop, bvSignByte]
 
-theorem eval_neg_var {m : Mem 64} {l : Locals 64} {vname : String} {lit : BitVec 64}
+private theorem eval_neg_var {m : Mem 64} {l : Locals 64} {vname : String} {lit : BitVec 64}
     (hl : l[vname]? = some lit) :
     (Expr.op .sub (.literal 0) (.var vname)).eval m l = some (-lit) := by
   simp [Expr.eval, hl, interpBinop]
 
 /-! ## 3. Step Lemmas for Inline Helpers (`inline_assigned_literal`, `inline_assign_literal`, `flush_prop_state`) -/
 
-theorem exec_inline_assigned_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_inline_assigned_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var : Nat} {values_begin lit : BitVec 64} {assign : Assignment} {R : Mem 64 → Prop}
     (hlit_var : l["lit"]? = some lit)
@@ -206,7 +209,8 @@ theorem exec_inline_assigned_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem
   · simp only [ite_one_zero_eq_zero] at hz
     exact Exec.skip _ _ _ _ _ (by simpa [evalAssignedLit, hz] using hpost)
 
-theorem exec_inline_assign_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_inline_assign_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {elit eval_expr : Expr} {max_var : Nat}
     {values_begin trail_begin trail_end stat_lit_assigned wlit : BitVec 64}
@@ -249,9 +253,10 @@ theorem exec_inline_assign_literal {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
   have hte_next : trail_end + 4 = trail_begin + BitVec.ofNat 64 (4 * (trail ++ [wlit]).length) := by
     rw [hte_eq, List.length_append, List.length_singleton]
     exact BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add]; omega)
-  exact hpost m2 hte_next (trailCoversAssign_insert wlit hcov) (sep_cast hm2 (by ac_rfl))
+  exact hpost m2 hte_next (trailCoversAssign_insert wlit hcov) (by fperm hm2)
 
-theorem exec_flush_prop_state {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_flush_prop_state {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {st trail_end stat_resolved stat_lit_assigned : BitVec 64}
     {k : KernelFields} {R : Mem 64 → Prop}
@@ -274,7 +279,7 @@ theorem exec_flush_prop_state {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l
     (by simp [Expr.eval, hst, interpBinop]) hsla hm2 fun m3 hm3 => ?_
   exact hpost m3 hm3
 
-theorem exec_flush_and_fail {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_flush_and_fail {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {arges : List Expr} {args : List (BitVec 64)}
     {st trail_end stat_resolved stat_lit_assigned : BitVec 64}
@@ -291,10 +296,10 @@ theorem exec_flush_and_fail {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l :
 /-! ## 4. Zero-Terminated Array Access (`zeroTermGet`) & `inline_backtrack` (Loop 3) -/
 
 /-- Element at index `i` of a 0-terminated array `xs ++ [0]`, for `i ≤ xs.length`. -/
-def zeroTermGet (xs : List (BitVec 64)) (i : Nat) : BitVec 64 :=
+private def zeroTermGet (xs : List (BitVec 64)) (i : Nat) : BitVec 64 :=
   if h : i < xs.length then xs[i] else 0
 
-theorem eval_load4_zeroTermGet {m : Mem 64} {l : Locals 64} {ea : Expr}
+private theorem eval_load4_zeroTermGet {m : Mem 64} {l : Locals 64} {ea : Expr}
     {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
     (hi : i ≤ xs.length)
     (ha : ea.eval m l = some (p + BitVec.ofNat 64 (4 * i)))
@@ -307,21 +312,21 @@ theorem eval_load4_zeroTermGet {m : Mem 64} {l : Locals 64} {ea : Expr}
   · obtain rfl : i = xs.length := by omega
     exact eval_load4_zeroTermInts_end ha hsep
 
-theorem zeroTermGet_ne_zero_iff {xs : List (BitVec 64)} {i : Nat}
+private theorem zeroTermGet_ne_zero_iff {xs : List (BitVec 64)} {i : Nat}
     (_hi : i ≤ xs.length) (hne0 : ∀ x ∈ xs, x ≠ 0) :
     zeroTermGet xs i ≠ 0 ↔ i < xs.length := by
   unfold zeroTermGet; split <;> simp_all
 
-theorem zeroTermGet_eq_zero_iff {xs : List (BitVec 64)} {i : Nat}
+private theorem zeroTermGet_eq_zero_iff {xs : List (BitVec 64)} {i : Nat}
     (hi : i ≤ xs.length) (hne0 : ∀ x ∈ xs, x ≠ 0) :
     zeroTermGet xs i = 0 ↔ i = xs.length := by
   unfold zeroTermGet; split <;> simp_all <;> omega
 
-theorem ptr_step_4 (p : BitVec 64) (i : Nat) :
+private theorem ptr_step_4 (p : BitVec 64) (i : Nat) :
     p + BitVec.ofNat 64 (4 * i) + 4#64 = p + BitVec.ofNat 64 (4 * (i + 1)) :=
   BitVec.eq_of_toNat_eq (by simp [BitVec.toNat_add]; omega)
 
-theorem clearTrailBytes_append (bs : List (BitVec 64)) (t1 t2 : List (BitVec 64)) :
+private theorem clearTrailBytes_append (bs : List (BitVec 64)) (t1 t2 : List (BitVec 64)) :
     clearTrailBytes bs (t1 ++ t2) = clearTrailBytes (clearTrailBytes bs t1) t2 :=
   List.foldl_append
 
@@ -332,7 +337,8 @@ theorem clearTrailBytes_take_succ (bs : List (BitVec 64)) (trail : List (BitVec 
   rw [List.take_add_one, List.getElem?_eq_getElem hi, Option.toList_some,
     clearTrailBytes_append, clearTrailBytes_cons, clearTrailBytes_nil]
 
-theorem exec_inline_backtrack {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_inline_backtrack {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var : Nat} {values_begin trail_begin trail_end : BitVec 64}
     {assign : Assignment} {trail trail_free : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -391,7 +397,8 @@ theorem exec_inline_backtrack {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l
       rw [clearTrailBytes_take_succ bs0 trail hlt] at hm1
       refine Exec.set_cps (v := t_val + 4) (by simp [Expr.eval, ht_var, interpBinop, t_val]) ?_
       refine ⟨trail.length - (i + 1), ⟨i + 1, Nat.succ_le_of_lt hlt, rfl, rfl, ?_,
-        fun _ h1 h2 h3 => by simp [h1.symm, h2.symm, h3.symm, hlocals _ h1 h2 h3], sep_cast hm1 (by ac_rfl)⟩, by dsimp only [WellFoundedRelation.rel]; omega⟩
+        fun _ h1 h2 h3 => by simp [h1.symm, h2.symm, h3.symm, hlocals _ h1 h2 h3],
+        by fperm hm1⟩, by dsimp only [WellFoundedRelation.rel]; omega⟩
       simp [t_val, ptr_step_4]
     · simp only [ite_zero_one_eq_zero_prop] at hz
       have hi_eq : i = trail.length := by
@@ -466,7 +473,8 @@ theorem phase1_step_insert {max_var : Nat} {lits : List (BitVec 64)} {i : Nat} {
     have : x ≠ toLiteral lits[i] := fun heq => h_atom (congrArg Prod.fst heq).symm
     simp [this]
 
-theorem exec_advance_zeroTerm {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_advance_zeroTerm {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {pvar xvar : String} {p : BitVec 64} {xs : List (BitVec 64)} {i : Nat} {R : Mem 64 → Prop}
     (hlt : i < xs.length)
@@ -482,7 +490,7 @@ theorem exec_advance_zeroTerm {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l
   refine Exec.seq_cps (Exec.set_cps (by simp [Expr.eval, hpvar, interpBinop, ptr_step_4]; rfl) ?_)
   exact Exec.set_cps (eval_load4_zeroTermGet (Nat.succ_le_of_lt hlt) (by simp [Expr.eval]) hsep h32) hpost
 
-def rup_phase1_loop : Cmd := bedrock2_cmd:(
+private def rup_phase1_loop : Cmd := bedrock2_cmd:(
   while lit {
     %❰inline_assigned_literal❱;
     if val .< 0 {
@@ -501,7 +509,8 @@ def rup_phase1_loop : Cmd := bedrock2_cmd:(
   }
 )
 
-theorem exec_rup_phase1_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_rup_phase1_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var reserve : Nat} {literals values_begin trail_begin stat_lit_assigned0 : BitVec 64}
     {lits trail_free0 : List (BitVec 64)} {R : Mem 64 → Prop}
@@ -629,14 +638,6 @@ theorem exec_rup_phase1_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l 
 
 /-! ## 6. Loop 2: Antecedent Propagation (`while aid` and `while lit` on `als`) -/
 
-theorem sep_pull_3rd (A B C D : Mem 64 → Prop) :
-    (A ⋆ (B ⋆ (C ⋆ D))) = (C ⋆ (A ⋆ (B ⋆ D))) := by
-  ac_rfl
-
-theorem sep_pull_4th (A B C D E : Mem 64 → Prop) :
-    (A ⋆ (B ⋆ (C ⋆ (D ⋆ E)))) = (D ⋆ (A ⋆ (B ⋆ (C ⋆ E)))) := by
-  ac_rfl
-
 theorem phase2_inner_falsified_unit0 {clits : List (BitVec 64)} {curAssign : Assignment} {i : Nat}
     (hlt : i < clits.length)
     (hinv : ∀ x : Literal Nat, x ∈ (clits.take i).map toLiteral → curAssign.get? x.1 = some !x.2)
@@ -694,7 +695,7 @@ theorem phase2_inner_dup_unit {clits : List (BitVec 64)} {curAssign : Assignment
   grind
 
 /-- The Phase 2 inner `while lit` loop of `br_check_clause_non_strictly_by_propagation`. -/
-def rup_phase2_inner_loop : Cmd := bedrock2_cmd:(
+private def rup_phase2_inner_loop : Cmd := bedrock2_cmd:(
   while lit {
     %❰inline_assigned_literal❱;
     if val .< 0 {
@@ -719,7 +720,8 @@ def rup_phase2_inner_loop : Cmd := bedrock2_cmd:(
   }
 )
 
-theorem exec_rup_phase2_inner_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_rup_phase2_inner_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var reserve : Nat}
     {st id aid values_begin trail_begin trail_end0 stat_resolved stat_lit_assigned0 als : BitVec 64}
@@ -923,12 +925,12 @@ theorem exec_rup_phase2_inner_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
         exact hpost m' l' unit trail_end stat_lit_assigned assign trail trail_free
           hunit_cur hte hsla hlocals hte_eq hcov htrail_valid hlen_sum hm' (Or.inr ⟨hunit_nz, hcap_i, hent'⟩)
 
-@[simp] theorem shamt_3_mul_8 (aid : BitVec 64) :
+@[simp] private theorem shamt_3_mul_8 (aid : BitVec 64) :
     aid <<< shamt 3#64 = BitVec.ofNat 64 (8 * aid.toNat) := by
   rw [shamt_3]; grind
 
 /-- The Phase 2 outer `while aid` loop of `br_check_clause_non_strictly_by_propagation`. -/
-def rup_phase2_outer_loop : Cmd := bedrock2_cmd:(
+private def rup_phase2_outer_loop : Cmd := bedrock2_cmd:(
   while aid {
     if aid .< 0 {
       %❰flush_prop_state❱;
@@ -953,7 +955,8 @@ def rup_phase2_outer_loop : Cmd := bedrock2_cmd:(
 private theorem bv64_slu3 (x : BitVec 64) : x <<< 3 = BitVec.ofNat 64 (8 * x.toNat) := by
   grind
 
-theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var : Nat}
     {st id literals_begin values_begin trail_begin trail_end0 stat_resolved0 stat_lit_assigned0 antecedents : BitVec 64}
@@ -1069,7 +1072,7 @@ theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
           have hm_inner : m' =⋆ (byte1Array values_begin (assignBytes max_var assign) ⋆
               int4Array trail_begin (trail ++ trail_free)) ⋆
             (ZeroTermInts lit_ptrs[aids[j].toNat] clits ⋆ (kernelState st k ⋆ R1)) := by
-            have h := hm'; rw [hP] at h; exact sep_cast h (by ac_rfl)
+            have h := hm'; rw [hP] at h; fperm h
           refine Exec.seq_cps (Exec.set_cps
             (eval_load4_zeroTermGet (Nat.zero_le _) (by simp [Expr.eval])
               (sep_3_to_front ▸ hm_inner) (fun x hx => (hclits_valid x hx).1)) ?_)
@@ -1082,9 +1085,7 @@ theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
             hunit_mid hte_mid hsla_mid hlocals_mid hte_eq' hcov' htrail_valid' hlen_sum' hm_mid hres_mid
           have hm_restored : m_mid =⋆ (byte1Array values_begin (assignBytes max_var assign') ⋆
               int4Array trail_begin (trail' ++ trail_free')) ⋆ (kernelState st k ⋆ P_ro) := by
-            have h := sep_cast hm_mid (by ac_rfl : _ = ((byte1Array values_begin (assignBytes max_var assign') ⋆
-              int4Array trail_begin (trail' ++ trail_free')) ⋆ (kernelState st k ⋆ (ZeroTermInts lit_ptrs[aids[j].toNat] clits ⋆ R1))))
-            rwa [← hP] at h
+            rw [hP]; fperm hm_mid
           have hst_mid : l_mid["st"]? = some st := local_pres (hlocals_mid "st" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hst])
           have hid_mid : l_mid["id"]? = some id := local_pres (hlocals_mid "id" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hid])
           have hlb_mid : l_mid["literals_begin"]? = some literals_begin := local_pres (hlocals_mid "literals_begin" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hlb])
@@ -1110,7 +1111,7 @@ theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
             · have hm_aids : m_mid =⋆ ZeroTermInts antecedents aids ⋆
                   ((byte1Array values_begin (assignBytes max_var assign') ⋆
                     int4Array trail_begin (trail' ++ trail_free')) ⋆ (kernelState st k ⋆ R_aids)) := by
-                have h := hm_restored; rw [hP_aids] at h; exact sep_cast h (by ac_rfl)
+                have h := hm_restored; rw [hP_aids] at h; fperm h
               refine exec_advance_zeroTerm hlt ha_mid hm_aids haids_32 ?_
               exact ⟨_, ⟨0, trail_end', stat_resolved + 1, stat_lit_assigned', assign', trail', trail_free',
                 rfl, by simp [hst_mid], by simp [hid_mid], by simp [hlb_mid], by simp [hvb_mid],
@@ -1125,7 +1126,7 @@ theorem exec_rup_phase2_outer_loop {e : Env} {B : Nat} {t : Trace 64} {m : Mem 6
 
 /-! ## 7. Main Theorem: `br_check_clause_non_strictly_by_propagation` -/
 
-theorem eval_load_kernelField {m : Mem 64} {l : Locals 64} {ea : Expr}
+private theorem eval_load_kernelField {m : Mem 64} {l : Locals 64} {ea : Expr}
     {st : BitVec 64} {k : KernelFields} {R : Mem 64 → Prop}
     (i : Nat) (hi : i < 20)
     (ha : ea.eval m l = some (st + BitVec.ofNat 64 (8 * i)))
@@ -1141,7 +1142,8 @@ private theorem eval_load_st {m : Mem 64} {l : Locals 64} {st : BitVec 64} {k : 
       some (k.toList[i]'(by simpa [KernelFields.toList] using hi)) :=
   eval_load_kernelField i hi (by simp [Expr.eval, hst, interpBinop, hoff]) hsep
 
-theorem exec_backtrack_and_flush {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
+private theorem exec_backtrack_and_flush {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
+    {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var : Nat} {st trail_end stat_resolved stat_lit_assigned : BitVec 64}
     {k : KernelFields} {assign : Assignment} {trail trail_free : List (BitVec 64)}
@@ -1175,14 +1177,9 @@ theorem exec_backtrack_and_flush {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64}
   have hsr1 := local_pres (hlocals1 _ (by decide) (by decide) (by decide) (by decide)) hsr
   have hsla1 := local_pres (hlocals1 _ (by decide) (by decide) (by decide) (by decide)) hsla
   exact exec_flush_prop_state hst1 hte1 hsr1 hsla1 (sep_3_to_front ▸ hm1)
-    fun m2 hm2 => hpost m2 l1 (sep_cast hm2 (by ac_rfl))
+    fun m2 hm2 => hpost m2 l1 (by fperm hm2)
 
-/-- Complete `Exec` specification for `br_check_clause_non_strictly_by_propagation.2.body`:
-Starting with all variables unassigned (`Assignment.empty`) and empty trail (`k.trail_end = k.trail_begin`),
-if `br_check_clause_non_strictly_by_propagation` completes without calling `lrat_fail`, then:
-1. `CNF.EntailsClause s.toCNF (toClause lits)` holds, and
-2. `values_begin` is restored to `assignBytes max_var Assignment.empty` and `k.trail_end` is restored to `k.trail_begin`. -/
-theorem exec_br_check_clause_non_strictly_by_propagation
+private theorem exec_br_check_clause_non_strictly_by_propagation
     {e : Env} {B : Nat} {t : Trace 64} {m : Mem 64} {l : Locals 64}
     {post : Trace 64 → Mem 64 → Locals 64 → Prop}
     {max_var : Nat} {st id literals antecedents : BitVec 64}
@@ -1218,8 +1215,9 @@ theorem exec_br_check_clause_non_strictly_by_propagation
       post t m' l') :
     Exec lratFailExt e B br_check_clause_non_strictly_by_propagation.2.body t m l post := by
   dsimp only [br_check_clause_non_strictly_by_propagation, Func.body]
-  have hm_ks := sep_cast hsep (by ac_rfl : _ = kernelState st k ⋆
-    ((byte1Array k.values_begin (assignBytes max_var Assignment.empty) ⋆ int4Array k.trail_begin trail_free0) ⋆ P_ro))
+  have hm_ks : m =⋆ kernelState st k ⋆ ((byte1Array k.values_begin
+      (assignBytes max_var Assignment.empty) ⋆ int4Array k.trail_begin trail_free0) ⋆ P_ro) := by
+    fperm hsep
   refine Exec.seq_cps (Exec.set_cps (by simpa [KernelFields.toList] using eval_load_st 2 (by decide) 16 rfl hst_var hm_ks) ?_)
   refine Exec.seq_cps (Exec.set_cps (by simpa [KernelFields.toList] using eval_load_st 3 (by decide) 24 rfl (by simp [hst_var]) hm_ks) ?_)
   refine Exec.seq_cps (Exec.set_cps (by simpa [KernelFields.toList] using eval_load_st 5 (by decide) 40 rfl (by simp [hst_var]) hm_ks) ?_)
@@ -1236,7 +1234,7 @@ theorem exec_br_check_clause_non_strictly_by_propagation
   obtain ⟨R_lits, hP_lits⟩ := hlits_ro
   have hm_p1 : m =⋆ (byte1Array k.values_begin (assignBytes max_var Assignment.empty) ⋆
       int4Array k.trail_begin trail_free0) ⋆ (ZeroTermInts literals lits ⋆ (kernelState st k ⋆ R_lits)) := by
-    have h := hsep; rw [hP_lits] at h; exact sep_cast h (by ac_rfl)
+    have h := hsep; rw [hP_lits] at h; fperm h
   refine Exec.seq_cps (Exec.set_cps (eval_load4_zeroTermGet (Nat.zero_le _) (by simp [Expr.eval])
     (sep_3_to_front ▸ hm_p1) (fun x hx => (hlits_valid x hx).1)) ?_)
   refine Exec.seq_cps (exec_rup_phase1_loop (reserve := aids.length) (stat_lit_assigned0 := k.stat_lit_assigned)
@@ -1245,9 +1243,7 @@ theorem exec_br_check_clause_non_strictly_by_propagation
     hchk1 hte1 hsla1 hlocals1 hte_eq1 hcov1 htrail_valid1 hlen_sum1 hcap1 hm1 hres1
   have hm1_restored : m1 =⋆ (byte1Array k.values_begin (assignBytes max_var assign1) ⋆
       int4Array k.trail_begin (trail1 ++ trail_free1)) ⋆ (kernelState st k ⋆ P_ro) := by
-    have h := sep_cast hm1 (by ac_rfl : _ = ((byte1Array k.values_begin (assignBytes max_var assign1) ⋆
-      int4Array k.trail_begin (trail1 ++ trail_free1)) ⋆ (kernelState st k ⋆ (ZeroTermInts literals lits ⋆ R_lits))))
-    rwa [← hP_lits] at h
+    rw [hP_lits]; fperm hm1
   have hst1 : l1["st"]? = some st := local_pres (hlocals1 "st" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hst_var])
   have hid1 : l1["id"]? = some id := local_pres (hlocals1 "id" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hid_var])
   have hante1 : l1["antecedents"]? = some antecedents := local_pres (hlocals1 "antecedents" (by decide) (by decide) (by decide) (by decide) (by decide) (by decide) (by decide)) (by simp [hante_var])
@@ -1263,7 +1259,7 @@ theorem exec_br_check_clause_non_strictly_by_propagation
     have hm1_aids_front : m1 =⋆ ZeroTermInts antecedents aids ⋆
         ((byte1Array k.values_begin (assignBytes max_var assign1) ⋆
           int4Array k.trail_begin (trail1 ++ trail_free1)) ⋆ (kernelState st k ⋆ R_aids)) := by
-      have h := hm1_restored; rw [hP_aids] at h; exact sep_cast h (by ac_rfl)
+      have h := hm1_restored; rw [hP_aids] at h; fperm h
     refine Exec.seq_cps (Exec.set_cps (eval_load4_zeroTermGet (Nat.zero_le _) (by simp [Expr.eval])
       hm1_aids_front (fun x hx => (haids_valid x hx).1)) ?_)
     refine exec_rup_phase2_outer_loop (id := id) (initAssign := assign1)

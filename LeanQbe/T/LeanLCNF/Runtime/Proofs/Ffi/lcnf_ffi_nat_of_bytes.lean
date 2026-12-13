@@ -199,7 +199,7 @@ private theorem ffi_pad_init_mem {p len : BitVec 64} {totalB : Nat}
     (bytes (p + 16#64) (srcData ++ [1] ++ List.replicate ((len + 1#64).toNat - len.toNat - 1) 0) ⋆
       region (p + 16#64 + (len + 1#64)) (totalB - (len + 1#64).toNat) ⋆
       cell64 p hdr ⋆ cell64 (p + 8#64) metaW ⋆ RT ⋆ bytes srcPtr srcData ⋆ R) m := by
-  have hlenBv : BitVec.ofNat 64 srcData.length = len := by rw [hlen]; bv_omega
+  have hlenBv : BitVec.ofNat 64 srcData.length = len := by rw [hlen]; wnf_omega
   rw [h1, show len.toNat + 1 - len.toNat - 1 = 0 by omega, List.replicate_zero, List.append_nil]
   rw [← hlenBv] at hm
   framecalc [-FC.cell_i8_eq_bytes, cell_i8_1_eq, ← FC.bytes_append_imp,
@@ -241,7 +241,7 @@ private theorem ffi_pad_step_mem {p pad : BitVec 64} {totalB : Nat} {bs : List U
     (bytes (p + 16#64) (bs ++ [0]) ⋆
       region (p + 16#64 + (pad + 1#64)) (totalB - (pad + 1#64).toNat) ⋆
       cell64 p hdr ⋆ cell64 (p + 8#64) metaW ⋆ RT ⋆ bytes srcPtr srcData ⋆ R) m := by
-  have hpadBv : BitVec.ofNat 64 bs.length = pad := by rw [hbsLen]; bv_omega
+  have hpadBv : BitVec.ofNat 64 bs.length = pad := by rw [hbsLen]; wnf_omega
   rw [← hpadBv] at hm
   change (bytes (p + 16#64) (bs ++ [0]) ⋆
       region (p + 16#64 + (pad + 1)) (totalB - (pad + 1 : BitVec 64).toNat) ⋆
@@ -326,7 +326,7 @@ private theorem ffi_nat_of_bytes_small_wp (Γ : Env)
                         rw [hshEqk, bv64_or_byte_shift (by omega) hvLt srcData[k].toNat_lt,
                           ← hbytesSum,
                           show (BitVec.ofNat 64 k + 1 : BitVec 64) =
-                            BitVec.ofNat 64 (k + 1) by bv_omega]
+                            BitVec.ofNat 64 (k + 1) from (BitVec.ofNat_add k 1).symm]
                         exact ih (k + 1) _ (by omega) ⟨rfl, by omega⟩)
              · have hkEq : k = len.toNat := by omega
                subst hkEq
@@ -436,8 +436,8 @@ public theorem lcnf_ffi_nat_of_bytes_wp (Γ : Env)
                      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt htotalB64]
                    have htotalBv : 8 * ((len >>> (OfNat.ofNat 3 : Nat)) + 1) =
                        BitVec.ofNat 64 totalB := by
-                     dsimp only [totalB]; rw [hnlimbsEq]; bv_omega
-                   have hlenBv : BitVec.ofNat 64 srcData.length = len := by bv_omega
+                     dsimp only [totalB]; rw [hnlimbsEq]; wnf_omega
+                   have hlenBv : BitVec.ofNat 64 srcData.length = len := by wnf_omega
                    have hremSent : 0 < totalB - len.toNat := by
                      dsimp only [totalB]; unfold natSLimbCount; omega
                    have hmetaEq : (len >>> 3 + 1#64 ||| (len >>> 3 + 1#64) <<< 32) = metaW := by

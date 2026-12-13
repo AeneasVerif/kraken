@@ -333,7 +333,7 @@ public theorem markAddedLiteralC_le : markAddedLiteralC.toSpec.Le markAddedLiter
     refine hPost () h ((vs.set .flags fl').set .glue_used gu') m'
       ⟨rfl, hle, rfl, rfl, rfl⟩ ?_
     rw [markAddedArrSet_eq]
-    exact sep_cast hm' (by simp only [v, fv, fbit, fl', gu']; ac_rfl)
+    exact sep_cast hm' (by simp only [v, fv, fbit, fl', gu']; fperm)
 
 arr_contract_bundle! markAddedLiteralC for markAddedLiteralSpec
 

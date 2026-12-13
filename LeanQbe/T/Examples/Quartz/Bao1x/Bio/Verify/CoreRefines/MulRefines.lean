@@ -1040,8 +1040,9 @@ private theorem mul_cycles_234_unaligned_stream (cid : CoreId) (q1 : PicoRv32Sta
 /-- Stream single-instruction refinement for all 4 `Zmmul` instructions (`MUL`, `MULH`, `MULHSU`,
 `MULHU`) from `CleanBoundary.readyLdRs1` over arbitrary `(envs, readys)` (`tRd = t0`,
 `tWb = t0 + 4`). -/
-theorem mul_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
-    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+theorem mul_refines_stepCore_stream_explicit (cid : CoreId) (q : PicoRv32State)
+    (core : BioCoreState) (shared : BioSharedState)
+    (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
     {d : DecodedBioInstr} {k : MulKind} {rd rs1 rs2 : Reg}
     (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
     (hrm : RegsAndMulInv q core)
@@ -1086,10 +1087,10 @@ theorem mul_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (core : B
     (hmul : decodeMulKind (picoExpandRvc (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) =
       some k) :
     ∃ k' tRd tWb, ∃ q',
-      k' ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k' ∧
       let stepEnv : BioCoreEnv :=
         { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
-      let (core', shared', _) := stepCore cid core shared stepEnv
+      let (core', shared', status) := stepCore cid core shared stepEnv
+      StreamStepContract q q' core status t0 k' tRd tWb ∧
       runPicoCoreStream cid q shared envs readys t0 k' = (q', shared') ∧
       CoreBoundaryRel cid q' core' shared' := by
   let env := envs t0
@@ -1223,11 +1224,72 @@ theorem mul_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (core : B
     dsimp only [execBioDatapath]
     rw [hrdEq, datapath_mul cid sh' _ pc32 d.size hop, hnpcMask, hget1, hget2, ← hrdEq, hrdS]
     rfl
-  obtain ⟨k', q', hk', htLo, htMid, htHi, hrun, hrel⟩ :=
-    writeback_dispatch_stream cid q q4 core shared shared envs readys t0 t0
+  obtain ⟨k', q', hk', _, htMid, htHi, hbp, hrun, hrel⟩ :=
+    writeback_dispatch_stream_explicit cid q q4 core shared shared envs readys t0 t0
       (by decide) (Nat.le_refl _) (by omega) htrap hpwb hdec href hcrb hsh1Eq.symm hrun4
       hrm4 hcs4 hnqr4 hwb4 hdpNow hrdMatch (fun _ => rfl) hnqrNext hpureDp
-  exact ⟨k', t0, t0 + 4, q', hk', htLo, htMid, htHi, hrun, hrel⟩
+  exact ⟨k', t0, t0 + 4, q',
+    streamStepContract_of_ldRs1 htrap hcs (by omega) htMid htHi hbp (fun _ => by omega), hrun, hrel⟩
+
+/-- Stream refinement for `Zmmul` (backwards-compatible projection of
+`mul_refines_stepCore_stream_explicit`). -/
+theorem mul_refines_stepCore_stream (cid : CoreId) (q : PicoRv32State) (core : BioCoreState)
+    (shared : BioSharedState) (envs : Nat → BioCoreEnv) (readys : Nat → Bool) (t0 : Nat)
+    {d : DecodedBioInstr} {k : MulKind} {rd rs1 rs2 : Reg}
+    (htrap : core.trapped = false) (hpwb : core.pendingWb = none)
+    (hrm : RegsAndMulInv q core)
+    (hcs : q.core.exec.cpu_state = cpuStateLdRs1)
+    (hst : q.core.exec.latched_store = 0#1)
+    (hsa : q.core.exec.latched_stalu = 0#1)
+    (hbr : q.core.exec.latched_branch = 0#1)
+    (hnpc : q.core.exec.reg_next_pc_hi =
+      ((core.pc &&& ~~~1#32) +
+        (if q.core.dec.compressed_instr != 0#1 then 2#32 else 4#32)).extractLsb' 1 31)
+    (hrd : q.core.exec.latched_rd = q.core.dec.decoded_rd)
+    (hnoj : q.core.dec.flow.instr_jal = 0#1)
+    (hs2 : DecStage2Agrees q.core.dec (picoLatchedWord cid shared (core.pc &&& ~~~1#32)))
+    (hpcpi : q.core.exec.pcpi_insn =
+      picoExpandRvc (picoLatchedWord cid shared (core.pc &&& ~~~1#32)))
+    (hmst : q.core.mem.mem_state = 0#2) (hmval : q.core.mem.mem_valid = 0#1)
+    (hpr : q.core.mem.mem_do_prefetch = BitVec.ofBool (!(q.core.dec.flow.instr_jalr != 0#1)))
+    (hri : q.core.mem.mem_do_rinst = 0#1)
+    (hmrd : q.core.mem.mem_do_rdata = 0#1) (hmwr : q.core.mem.mem_do_wdata = 0#1)
+    (hsec : q.core.mem.mem_la_secondword = 0#1) (hlmv : q.core.mem.last_mem_valid = 0#1)
+    (hdt : q.core.dec.decoder_trigger = 0#1)
+    (hphw : PhwInvNext cid shared (core.pc &&& ~~~1#32) q.core.mem)
+    (hdec : bioDecode (bioFetchHalf cid shared (core.pc &&& ~~~1#32))
+      (bioFetchWord32 cid shared (core.pc &&& ~~~1#32)) = some d)
+    (href : bioRefinableInstr d = true)
+    (hnqrNext : NoQuantaRdAt cid shared ((core.pc &&& ~~~1#32) + BitVec.ofNat 32 d.size))
+    (hcrb : checkReadBlock core shared (envs t0) d = none)
+    (hop : d.instr.op = mulKindToOp k rd rs1 rs2)
+    (hrdDec : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rd
+      = rd.toBitVec5)
+    (hrs1 : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rs1
+      = rs1.toBitVec5)
+    (hrs2 : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).decoded_rs2
+      = rs2.toBitVec5)
+    (htrap1 : instrTrapEval (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) =
+      1#1)
+    (hecall0 :
+      (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).flow.instr_ecall_ebreak =
+        0#1)
+    (hjalr0 : (picoDecodeAll (picoLatchedWord cid shared (core.pc &&& ~~~1#32))).flow.instr_jalr =
+      0#1)
+    (hmul : decodeMulKind (picoExpandRvc (picoLatchedWord cid shared (core.pc &&& ~~~1#32))) =
+      some k) :
+    ∃ k' tRd tWb, ∃ q',
+      k' ≥ 1 ∧ t0 ≤ tRd ∧ tRd ≤ tWb ∧ tWb < t0 + k' ∧
+      let stepEnv : BioCoreEnv :=
+        { clkCount := (envs tRd).clkCount, quantum := (envs tWb).quantum }
+      let (core', shared', _) := stepCore cid core shared stepEnv
+      runPicoCoreStream cid q shared envs readys t0 k' = (q', shared') ∧
+      CoreBoundaryRel cid q' core' shared' := by
+  obtain ⟨k', tRd, tWb, q', hc, hrun, hrel⟩ :=
+    mul_refines_stepCore_stream_explicit cid q core shared envs readys t0 htrap hpwb hrm hcs hst
+      hsa hbr hnpc hrd hnoj hs2 hpcpi hmst hmval hpr hri hmrd hmwr hsec hlmv hdt hphw hdec href
+      hnqrNext hcrb hop hrdDec hrs1 hrs2 htrap1 hecall0 hjalr0 hmul
+  exact ⟨k', tRd, tWb, q', hc.1, hc.2.1, hc.2.2.1, hc.2.2.2.1, hrun, hrel⟩
 
 /-- Single-instruction refinement for all 4 `Zmmul` instructions (`MUL`, `MULH`, `MULHSU`,
 `MULHU`) from `CleanBoundary.readyLdRs1` (constant `env`, `mem_ready = true` corollary of

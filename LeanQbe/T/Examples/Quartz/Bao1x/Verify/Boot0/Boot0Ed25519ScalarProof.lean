@@ -1846,8 +1846,6 @@ private theorem scalar29_mmul_epil_ret (env : MmioEnv 32) (st0 : MmioState 32)
   · rw [hR2]; exact ((hAg1 .s11).1.trans (congrArg MmulCal12.s11 hCal)).trans
       (congrArg ScalarSaved13.w_107 hSav)
 
-private theorem sep_ac_sp {m : Mem 32} {P Q : Mem 32 → Prop} (h : P = Q) (hm : m =⋆ P) :
-    m =⋆ Q := h ▸ hm
 
 /-- **Universal End-to-End Machine-Code Correctness of `Scalar29::montgomery_mul`
 (`0x6000_e164` in `bao1x-boot0.img`, `<= std3`):**
@@ -1916,9 +1914,9 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word mulSp 120 (fun i => stackW (24 + i))).asSep ⋆
       (CryptoRegionV2.word pA 9 aW).asSep ⋆ (CryptoRegionV2.word pB 9 bW).asSep ⋆ frame1 := by
     rw [wordRegionV2_split_at spBase 24 120 stackW (by decide)] at hMem
-    exact sep_ac_sp (by
-      dsimp only [frame1, mulSp]
-      rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; sep_perm) hMem
+    dsimp -failIfUnchanged only [frame1, mulSp] at hMem ⊢
+    rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]
+    fperm hMem
   obtain ⟨st303, hB1, hL1, hM303⟩ := scalar29_mmul_phase1_correct env st frame1
     mulSp pOut pA pB ra (fun i => stackW (24 + i)) aW bW
     hPc (hSp.trans hSpEq) hA0 hA1 hA2 hRa hV120 hAV hBV hMem1
@@ -1993,7 +1991,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word (mulSp + 392#32) 9 (fun i => w1240 (98 + i))).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frameSub := by
     rw [hSwEq] at hMem1240
-    exact sep_ac_sp (by dsimp only [frameP, frame1, frameSub]; sep_perm) hMem1240
+    dsimp -failIfUnchanged only [frameP, frame1, frameSub] at hMem1240 ⊢; fperm hMem1240
   obtain ⟨kSub, stSub, sw24', outW, hBSub, hLSub, hPcSub, hSpSub, _, hMemSub', hOutSub, _, _⟩ :=
     bao1xBoot0_scalar29_sub_l_correct env st1240 frameSub spBase pOut (mulSp + 392#32)
       0x6000_f074#32 stackW outInit (fun i => w1240 (98 + i))
@@ -2006,7 +2004,7 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
     (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame
   have hMemEp : stSub.mach.data.dmem =⋆
       (CryptoRegionV2.word mulSp 120 w1240).asSep ⋆ frameEp := by
-    rw [hSwEq]; exact sep_ac_sp (by dsimp only [frameSub, frameEp]; sep_perm) hMemSub'
+    rw [hSwEq]; dsimp -failIfUnchanged only [frameSub, frameEp] at hMemSub' ⊢; fperm hMemSub'
   obtain ⟨stFin, hBEp, hLEp, hPcFin, hSpFin, hCalFin, hMemFin⟩ :=
     scalar29_mmul_epil_ret env stSub frameEp mulSp ra w1240 st.mach.data.regs
       hPcSub hSpSub hRaAl hWV717 hMemEp hSav717
@@ -2017,9 +2015,9 @@ theorem bao1xBoot0_scalar29_montgomery_mul_mod_L (env : MmioEnv 32)
       (CryptoRegionV2.word pA 9 aW).asSep ⋆ (CryptoRegionV2.word pB 9 bW).asSep ⋆
       (CryptoRegionV2.rodata RODATA_BASEPOINT_L_OFF 36).asSep ⋆ frame := by
     rw [← wordRegionV2_merge spBase 24 120 sw24' w1240 (by decide)]
-    exact sep_ac_sp (by
-      dsimp only [frameEp, mulSp]; rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]; sep_perm)
-      hMemFin
+    dsimp -failIfUnchanged only [frameEp, mulSp] at hMemFin ⊢
+    rw [show BitVec.ofNat 32 (4 * 24) = 96#32 from rfl]
+    fperm hMemFin
   have hOutSpec : ∀ i : Fin 9, outW i.val = dalekScalarMontMulSpec a b i := by
     intro i
     have hInEq : (fun j : Fin 9 => w1240 (98 + j.val)) =

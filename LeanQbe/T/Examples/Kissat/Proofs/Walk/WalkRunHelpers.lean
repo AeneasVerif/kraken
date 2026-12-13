@@ -81,7 +81,7 @@ private theorem walkRunLoopArrs_eq (h : FullHdr) (vs : ArrVals) :
         array (t := i32) h.work_stk2 vs.work_stk2 ⋆
         array (t := i32) h.scratch_buf vs.scratch_buf ⋆ emp) := by
   simp only [ArrSet, walkRunLoopArrs, List.map, ArrSet.sepL, arrset_simp, sep_emp]
-  ac_rfl
+  sep_perm
 
 public theorem walk_run_enter_loop {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}

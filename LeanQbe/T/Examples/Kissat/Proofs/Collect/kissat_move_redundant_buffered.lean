@@ -44,9 +44,6 @@ private def MbufHdr (h : FullHdr) (hp : BitVec 64) : Mem 64 → Prop := Eq (h.At
 
 private theorem mbufHdr_eq (h : FullHdr) (hp : BitVec 64) : MbufHdr h hp = Eq (h.At hp) := rfl
 
-private theorem mbuf_ofNat64 {n : Nat} (h : n < 2 ^ 64) : (BitVec.ofNat 64 n).toNat = n := by
-  rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h]
-
 private theorem mbuf_idx_lshr1_mod_lt {x lit : BitVec 32} {cv : Nat}
     (hx : x = lit) (h : (x >>> (1 : BitVec 32)).toNat % 2 ^ 64 < cv) :
     (lit >>> 1#32).toNat < cv := by
@@ -65,28 +62,21 @@ private theorem mbuf_lshr1_mod_ge {lit : BitVec 32} {cv : Nat}
   change ¬ (lit >>> 1#32).toNat % 2 ^ 64 < cv at h
   rwa [Nat.mod_eq_of_lt (Nat.lt_trans (lit >>> 1#32).isLt (by decide))] at h
 
-private theorem mbuf_m4 {n : Nat} (h : n < 2 ^ 29) :
-    (BitVec.ofNat 64 n * 4#64).toNat / 4 = n := by
-  have hn := mbuf_ofNat64 (Nat.lt_trans h (by decide))
-  rw [bv64_mul4_div4 (by rw [hn]; pruned_omega), hn]
-
-private theorem mbuf_add_m4 {a b : Nat} (h : a + b < 2 ^ 29) :
-    ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
-  rw [← BitVec.ofNat_add (n := 64) a b, mbuf_m4 h]
-
 private theorem mbuf_add3_zext32_m4 {a j : Nat} (hj : j < 2 ^ 32) (h : a + 3 + j < 2 ^ 29) :
     ((BitVec.ofNat 64 a + 3#64 + BitVec.setWidth 64 (BitVec.ofNat 32 j)) * 4#64).toNat / 4 =
       a + 3 + j := by
   have hz : BitVec.setWidth 64 (BitVec.ofNat 32 j) = BitVec.ofNat 64 j := by
     apply BitVec.eq_of_toNat_eq
-    rw [bv32_zext64_toNat, Common.bv32_ofNat_toNat hj, mbuf_ofNat64 (Nat.lt_trans hj (by decide))]
-  rw [hz, ← BitVec.ofNat_add (n := 64) a 3, ← BitVec.ofNat_add (n := 64) (a + 3) j, mbuf_m4 h]
+    rw [bv32_zext64_toNat, Common.bv32_ofNat_toNat hj,
+      Common.bv64_ofNat_toNat (Nat.lt_trans hj (by decide))]
+  rw [hz, ← BitVec.ofNat_add (n := 64) a 3, ← BitVec.ofNat_add (n := 64) (a + 3) j,
+    Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 h]
 
 private theorem mbuf_add_sz3_64 {a : Nat} (sz : BitVec 32) :
     BitVec.ofNat 64 a + (3 + BitVec.setWidth 64 sz) = BitVec.ofNat 64 (a + (3 + sz.toNat)) := by
   rw [show (3 : BitVec 64) + BitVec.setWidth 64 sz = BitVec.ofNat 64 (3 + sz.toNat) by
     apply BitVec.eq_of_toNat_eq
-    rw [bv64_add3_zext_toNat, mbuf_ofNat64 (by have := sz.isLt; omega)]]
+    rw [bv64_add3_zext_toNat, Common.bv64_ofNat_toNat (by have := sz.isLt; omega)]]
   exact (BitVec.ofNat_add (n := 64) a (3 + sz.toNat)).symm
 
 private noncomputable abbrev scanAstCore (h : FullHdr) (base r : Nat)
@@ -359,7 +349,8 @@ private theorem end_buf_red_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                       fun hi => hlit_any _ hi hm4_rj
                     have hbl1_idx :
                         ((BitVec.ofNat 64 blen + 1#64) * 4#64).toNat / 4 = blen + 1 :=
-                      mbuf_add_m4 (a := blen) (b := 1) (by pruned_omega)
+                      Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := blen) (b := 1)
+                        (by pruned_omega)
                     sym =>
                       fsteps_nogrp
                       · ftactic =>
@@ -509,7 +500,7 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
       fun _ hk => absurd hk (Nat.not_lt_zero _), hmL_rc⟩
   · intro Jc k mJ ⟨hk_le, bufC, hbufC_len, hbufC_pre, hbufC_cp, hmJ⟩ ihC
     dsimp only
-    have hk64 : (BitVec.ofNat 64 k).toNat = k := mbuf_ofNat64 (by pruned_omega)
+    have hk64 : (BitVec.ofNat 64 k).toNat = k := Common.bv64_ofNat_toNat (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -528,8 +519,8 @@ private theorem end_buf_red_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
             exact List.getElem?_eq_getElem hrj_lt
           obtain ⟨hl1, hp1, hc1⟩ := end_buf_red_copy_step hbufC_len rfl hbj_lt hv_eq hbufC_pre
             hbufC_cp
-          have h1 := mbuf_add_m4 (a := blen) (b := k) (by pruned_omega)
-          have h2 := mbuf_add_m4 (a := r) (b := k) (by pruned_omega)
+          have h1 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := blen) (b := k) (by pruned_omega)
+          have h2 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := r) (b := k) (by pruned_omega)
           have hset_eq : bufC.set (((BitVec.ofNat 64 blen + BitVec.ofNat 64 k) * 4#64).toNat / 4)
               (arCurr[((BitVec.ofNat 64 r + BitVec.ofNat 64 k) * 4#64).toNat / 4]'(by
                 rw [h2]; exact hrj_lt)) =
@@ -629,7 +620,7 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
       fun i hi _ hi3 => hsuf i (by omega) hi3, fun _ hk => absurd hk (Nat.not_lt_zero _), hmL_ic⟩
   · intro Jc k mJ ⟨hk_le, arC, harC_len, harC_pre, harC_suf, harC_rem, harC_cp, hmJ⟩ ihC
     dsimp only
-    have hk64 : (BitVec.ofNat 64 k).toNat = k := mbuf_ofNat64 (by pruned_omega)
+    have hk64 : (BitVec.ofNat 64 k).toNat = k := Common.bv64_ofNat_toNat (by pruned_omega)
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -648,8 +639,8 @@ private theorem end_buf_irred_copy_wp (Γ : Env) (Q : Post []) (X : XPost)
             exact List.getElem?_eq_getElem hrj_lt
           obtain ⟨hl1, hp1, hs1, hmr1, hcp1⟩ := end_buf_irred_copy_step_r harC_len hmj_lt
             hmid_lt_r hk_lt harj_val harC_pre harC_suf harC_rem harC_cp
-          have h1 := mbuf_add_m4 (a := mid) (b := k) (by pruned_omega)
-          have h2 := mbuf_add_m4 (a := r) (b := k) (by pruned_omega)
+          have h1 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := mid) (b := k) (by pruned_omega)
+          have h2 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := r) (b := k) (by pruned_omega)
           have hset_eq : arC.set (((BitVec.ofNat 64 mid + BitVec.ofNat 64 k) * 4#64).toNat / 4)
               (arC[((BitVec.ofNat 64 r + BitVec.ofNat 64 k) * 4#64).toNat / 4]'(by
                 rw [h2]; exact hrj_lt)) =
@@ -838,7 +829,7 @@ private theorem end_buf_irred_scan_wp (Γ : Env) (Q : Post []) (X : XPost)
                       have h_val_eq : BitVec.setWidth 32 (BitVec.ofNat 64 mid) =
                           BitVec.ofNat 32 mid := by
                         apply BitVec.eq_of_toNat_eq
-                        rw [BitVec.toNat_setWidth, mbuf_ofNat64 (by pruned_omega),
+                        rw [BitVec.toNat_setWidth, Common.bv64_ofNat_toNat (by pruned_omega),
                           BitVec.toNat_ofNat]
                       refine end_buf_irred_hit_rsn hmv_pre hhdr_ar hsz_ar hclean
                         hfl_ne hsz3 hfit (Nat.le_trans hfr_mid hmid_le)
@@ -1044,7 +1035,8 @@ private theorem end_buf_red_clause_wp (Γ : Env) {Q : Post []} {X : XPost}
                       sym =>
                         fsteps
                         ftactic =>
-                          have hbl_idx := mbuf_m4 (n := blen) (by pruned_omega)
+                          have hbl_idx := Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 (n := blen)
+                            (by pruned_omega)
                           have hset_eq :
                               bufF.set ((BitVec.ofNat 64 blen * 4#64).toNat / 4)
                                 (hdr &&& ~~~0x00200000#32) =
@@ -1162,7 +1154,7 @@ private theorem end_buf_irred_clause_wp (Γ : Env) {Q : Post []} {X : XPost}
     sym =>
       fsteps_nogrp
       ftactic =>
-        have hmid_idx := mbuf_m4 (n := mid) (by pruned_omega)
+        have hmid_idx := Lib.KissatBvKit.bv64_ofNat_mul4_div4_lt29 (n := mid) (by pruned_omega)
         have hset_eq :
             ar'.set ((BitVec.ofNat 64 mid * 4#64).toNat / 4) (hdr &&& ~~~0x00200000#32) =
             ar'.set mid (hdr &&& ~~~0x00200000#32) := by
@@ -1229,7 +1221,8 @@ private theorem end_buf_irred_clause_wp (Γ : Env) {Q : Post []} {X : XPost}
           have hmid_eq_bv : BitVec.ofNat 64 mid = BitVec.ofNat 64 r := by assumption
           have hmid_n : mid = r := by
             have h1 := congrArg BitVec.toNat hmid_eq_bv
-            rwa [mbuf_ofNat64 (by pruned_omega), mbuf_ofNat64 (by pruned_omega)] at h1
+            rwa [Common.bv64_ofNat_toNat (by pruned_omega),
+              Common.bv64_ofNat_toNat (by pruned_omega)] at h1
           exact end_buf_irred_id_post har_len hrsns_len hr_lt hfit hmid_n hhdr_ar hsuf
             (by rwa [mbufHdr_eq] at hmL)
 
@@ -1256,7 +1249,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
         ?_ ?_
       · intro J hJ
         have hfr64 : BitVec.ofNat 64 first_red.toNat = first_red := by
-          apply BitVec.eq_of_toNat_eq; exact mbuf_ofNat64 first_red.isLt
+          apply BitVec.eq_of_toNat_eq; exact Common.bv64_ofNat_toNat first_red.isLt
         rw [← mbufHdr_eq] at hm
         sym =>
           fsteps_nogrp
@@ -1282,7 +1275,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
           fsteps_nogrp
           · ftactic =>
               have hr_lt : r < dst.toNat := by
-                have := mbuf_ofNat64 (n := r) (by pruned_omega)
+                have := Common.bv64_ofNat_toNat (n := r) (by pruned_omega)
                 first | omega | bv_alg
               obtain ⟨rwRem, hclean_r, hsz3_r, hfit_r, hrw_step, hmv_rem'⟩ :=
                 moveRangeChain_uncons hmv_rem hr_lt
@@ -1311,7 +1304,7 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                   arCurr[(BitVec.ofNat 64 r * 4#64).toNat / 4]'hi = hdr := by
                 intro _; dsimp [hdr]; congr 1
               have hidx_r2 : ((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4 = r + 2 :=
-                mbuf_add_m4 (a := r) (b := 2) (by pruned_omega)
+                Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := r) (b := 2) (by pruned_omega)
               have har_2 : ∀ (hi : ((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4 < arCurr.length),
                   arCurr[((BitVec.ofNat 64 r + 2#64) * 4#64).toNat / 4]'hi = sz := by
                 intro _; dsimp [sz]; congr 1
@@ -1373,14 +1366,14 @@ public theorem kissat_move_redundant_buffered_wp (Γ : Env)
                             hclean hirred hsz3 hfit hrw_eq rfl hmL hJs_next
           · ftactic =>
               have hr_eq : r = dst.toNat := by
-                have := mbuf_ofNat64 (n := r) (by pruned_omega)
+                have := Common.bv64_ofNat_toNat (n := r) (by pruned_omega)
                 first | omega | bv_alg
               subst hr_eq
               have hrw_rem : redWords - blen = 0 := moveRangeChain_empty_rw hmv_rem
               have hmid_64 : (BitVec.ofNat 64 mid).toNat = mid :=
-                mbuf_ofNat64 (by pruned_omega)
+                Common.bv64_ofNat_toNat (by pruned_omega)
               have hbl_64 : (BitVec.ofNat 64 blen).toNat = blen :=
-                mbuf_ofNat64 (by pruned_omega)
+                Common.bv64_ofNat_toNat (by pruned_omega)
               have hm_p2 : MovePass2Pre h arCurr bufCurr rsnsCurr (BitVec.ofNat 64 mid).toNat
                   (BitVec.ofNat 64 blen).toNat dst.toNat := by
                 rw [hmid_64, hbl_64]

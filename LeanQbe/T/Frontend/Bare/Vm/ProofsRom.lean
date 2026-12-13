@@ -23,27 +23,23 @@ functions of `barevm_module` directly against `Bare.Rom` (`encodeRom`/`decodeRom
 
 set_option autoImplicit false
 set_option framecalc.check true
+set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Frontend.Bare.Vm
 
 open Std Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.Frontend.C0 LeanQbe.T.Frontend.Bare
 open scoped LeanQbe.T.FC
 
-public section
-
 /-! ## 1. `"BAR1"` ROM Byte-Layout & Accessor Lemmas (`<= std3`) -/
 
-theorem toBA_encodeRom (r : BareRom) : toBA (encodeRom r).data.toList = encodeRom r := by
+public theorem toBA_encodeRom (r : BareRom) : toBA (encodeRom r).data.toList = encodeRom r := by
   cases h : encodeRom r with
-  | mk arr =>
-    cases arr with
-    | mk l => rfl
+  | mk arr => cases arr with | mk l => rfl
 
-theorem encodeRom_toList_length (r : BareRom) :
+public theorem encodeRom_toList_length (r : BareRom) :
     (encodeRom r).data.toList.length =
       24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := by
-  change (encodeRom r).size = _
-  rw [encodeRom_size]; rfl
+  change (encodeRom r).size = _; rw [encodeRom_size]; rfl
 
 private theorem ba_append_assoc (a b c : ByteArray) : a ++ b ++ c = a ++ (b ++ c) :=
   ByteArray.append_assoc
@@ -95,41 +91,35 @@ private theorem decodeU8At_getElem {bs : ByteArray} {p : Nat} {x : UInt8}
       exact h1⟩
   · simp [hp] at h
 
-theorem encodeRom_header_maxDepth (r : BareRom) :
+public theorem encodeRom_header_maxDepth (r : BareRom) :
     decodeU32At (encodeRom r) 8 = some (r.maxDepth, 12) := by
   unfold encodeRom encodeRomHeader romHeaderOf
-  let pre := encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size)
-  have hsz : pre.size = 8 := by simp [pre, ByteArray.size_append, encodeU32_size]
-  have h := decodeU32At_append_exact r.maxDepth pre
-    (encodeU32 (UInt32.ofNat r.fields.size) ++ encodeU32 (UInt32.ofNat r.tags.size) ++
-      encodeU32 (UInt32.ofNat (romByteSize r)) ++ encodeSeq encodeRomNode r.nodes.toList ++
-      encodeSeq encodeU64 r.tags.toList ++ encodeSeq encodeU32 r.fields.toList)
-  rw [hsz] at h
-  simpa [pre, ba_append_assoc] using h
+  simpa [ByteArray.size_append, encodeU32_size, ba_append_assoc] using
+    decodeU32At_append_exact r.maxDepth
+      (encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size))
+      (encodeU32 (UInt32.ofNat r.fields.size) ++ encodeU32 (UInt32.ofNat r.tags.size) ++
+        encodeU32 (UInt32.ofNat (romByteSize r)) ++ encodeSeq encodeRomNode r.nodes.toList ++
+        encodeSeq encodeU64 r.tags.toList ++ encodeSeq encodeU32 r.fields.toList)
 
-theorem encodeRom_header_nFields (r : BareRom) :
+public theorem encodeRom_header_nFields (r : BareRom) :
     decodeU32At (encodeRom r) 12 = some (UInt32.ofNat r.fields.size, 16) := by
   unfold encodeRom encodeRomHeader romHeaderOf
-  let pre := encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size) ++ encodeU32 r.maxDepth
-  have hsz : pre.size = 12 := by simp [pre, ByteArray.size_append, encodeU32_size]
-  have h := decodeU32At_append_exact (UInt32.ofNat r.fields.size) pre
-    (encodeU32 (UInt32.ofNat r.tags.size) ++ encodeU32 (UInt32.ofNat (romByteSize r)) ++
-      encodeSeq encodeRomNode r.nodes.toList ++ encodeSeq encodeU64 r.tags.toList ++
-      encodeSeq encodeU32 r.fields.toList)
-  rw [hsz] at h
-  simpa [pre, ba_append_assoc] using h
+  simpa [ByteArray.size_append, encodeU32_size, ba_append_assoc] using
+    decodeU32At_append_exact (UInt32.ofNat r.fields.size)
+      (encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size) ++ encodeU32 r.maxDepth)
+      (encodeU32 (UInt32.ofNat r.tags.size) ++ encodeU32 (UInt32.ofNat (romByteSize r)) ++
+        encodeSeq encodeRomNode r.nodes.toList ++ encodeSeq encodeU64 r.tags.toList ++
+        encodeSeq encodeU32 r.fields.toList)
 
-theorem encodeRom_header_nTags (r : BareRom) :
+public theorem encodeRom_header_nTags (r : BareRom) :
     decodeU32At (encodeRom r) 16 = some (UInt32.ofNat r.tags.size, 20) := by
   unfold encodeRom encodeRomHeader romHeaderOf
-  let pre := encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size) ++
-    encodeU32 r.maxDepth ++ encodeU32 (UInt32.ofNat r.fields.size)
-  have hsz : pre.size = 20 - 4 := by simp [pre, ByteArray.size_append, encodeU32_size]
-  have h := decodeU32At_append_exact (UInt32.ofNat r.tags.size) pre
-    (encodeU32 (UInt32.ofNat (romByteSize r)) ++ encodeSeq encodeRomNode r.nodes.toList ++
-      encodeSeq encodeU64 r.tags.toList ++ encodeSeq encodeU32 r.fields.toList)
-  rw [hsz] at h
-  simpa [pre, ba_append_assoc] using h
+  simpa [ByteArray.size_append, encodeU32_size, ba_append_assoc] using
+    decodeU32At_append_exact (UInt32.ofNat r.tags.size)
+      (encodeU32 bareRomMagic ++ encodeU32 (UInt32.ofNat r.nodes.size) ++
+        encodeU32 r.maxDepth ++ encodeU32 (UInt32.ofNat r.fields.size))
+      (encodeU32 (UInt32.ofNat (romByteSize r)) ++ encodeSeq encodeRomNode r.nodes.toList ++
+        encodeSeq encodeU64 r.tags.toList ++ encodeSeq encodeU32 r.fields.toList)
 
 private theorem encodeRom_node_split (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     ∃ pre post : ByteArray,
@@ -147,20 +137,17 @@ private theorem encodeRom_node_split (r : BareRom) {tid : Nat} (htid : tid < r.n
       Nat.min_eq_left (by omega)]
   · unfold encodeRom; rw [hsp]; simp only [ba_append_assoc]
 
-theorem encodeRom_node_opc (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
+public theorem encodeRom_node_opc (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     (encodeRom r).data.toList[24 + 16 * tid]'(by rw [encodeRom_toList_length]; omega) =
       (r.nodes[tid]'htid).opc := by
   obtain ⟨pre, post, hsz, heq⟩ := encodeRom_node_split r htid
   have h := decodeU8At_append_exact (r.nodes[tid]'htid).opc pre
     (encodeU8 (r.nodes[tid]'htid).flags ++ encodeU16 (r.nodes[tid]'htid).minBytes ++
       encodeU32 (r.nodes[tid]'htid).a ++ encodeU64 (r.nodes[tid]'htid).b ++ post)
-  have h' : decodeU8At (encodeRom r) (24 + 16 * tid) =
-      some ((r.nodes[tid]'htid).opc, 24 + 16 * tid + 1) := by
-    rw [heq, ← hsz]; unfold encodeRomNode; simpa [ba_append_assoc] using h
-  obtain ⟨_, hg⟩ := decodeU8At_getElem h'
-  exact hg
+  exact (decodeU8At_getElem (p := 24 + 16 * tid) (by
+    rw [heq, ← hsz]; unfold encodeRomNode; simpa [ba_append_assoc] using h)).2
 
-theorem encodeRom_node_flags (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
+public theorem encodeRom_node_flags (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     (encodeRom r).data.toList[24 + 16 * tid + 1]'(by rw [encodeRom_toList_length]; omega) =
       (r.nodes[tid]'htid).flags := by
   obtain ⟨pre, post, hsz, heq⟩ := encodeRom_node_split r htid
@@ -170,13 +157,10 @@ theorem encodeRom_node_flags (r : BareRom) {tid : Nat} (htid : tid < r.nodes.siz
   have h := decodeU8At_append_exact (r.nodes[tid]'htid).flags pre1
     (encodeU16 (r.nodes[tid]'htid).minBytes ++ encodeU32 (r.nodes[tid]'htid).a ++
       encodeU64 (r.nodes[tid]'htid).b ++ post)
-  have h' : decodeU8At (encodeRom r) (24 + 16 * tid + 1) =
-      some ((r.nodes[tid]'htid).flags, 24 + 16 * tid + 1 + 1) := by
-    rw [heq, ← hsz1]; unfold encodeRomNode; simpa [pre1, ba_append_assoc] using h
-  obtain ⟨_, hg⟩ := decodeU8At_getElem h'
-  exact hg
+  exact (decodeU8At_getElem (bs := encodeRom r) (p := 24 + 16 * tid + 1) (by
+    rw [heq, ← hsz1]; unfold encodeRomNode; simpa [pre1, ba_append_assoc] using h)).2
 
-theorem encodeRom_node_minBytes (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
+public theorem encodeRom_node_minBytes (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     decodeU16At (encodeRom r) (24 + 16 * tid + 2) =
       some ((r.nodes[tid]'htid).minBytes, 24 + 16 * tid + 2 + 2) := by
   obtain ⟨pre, post, hsz, heq⟩ := encodeRom_node_split r htid
@@ -187,7 +171,7 @@ theorem encodeRom_node_minBytes (r : BareRom) {tid : Nat} (htid : tid < r.nodes.
     (encodeU32 (r.nodes[tid]'htid).a ++ encodeU64 (r.nodes[tid]'htid).b ++ post)
   rw [heq, ← hsz2]; unfold encodeRomNode; simpa [pre2, ba_append_assoc] using h
 
-theorem encodeRom_node_a (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
+public theorem encodeRom_node_a (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     decodeU32At (encodeRom r) (24 + 16 * tid + 4) =
       some ((r.nodes[tid]'htid).a, 24 + 16 * tid + 4 + 4) := by
   obtain ⟨pre, post, hsz, heq⟩ := encodeRom_node_split r htid
@@ -199,7 +183,7 @@ theorem encodeRom_node_a (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     (encodeU64 (r.nodes[tid]'htid).b ++ post)
   rw [heq, ← hsz4]; unfold encodeRomNode; simpa [pre4, ba_append_assoc] using h
 
-theorem encodeRom_node_b (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
+public theorem encodeRom_node_b (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
     decodeU64At (encodeRom r) (24 + 16 * tid + 8) =
       some ((r.nodes[tid]'htid).b, 24 + 16 * tid + 8 + 8) := by
   obtain ⟨pre, post, hsz, heq⟩ := encodeRom_node_split r htid
@@ -210,7 +194,7 @@ theorem encodeRom_node_b (r : BareRom) {tid : Nat} (htid : tid < r.nodes.size) :
   have h := decodeU64At_append_exact (r.nodes[tid]'htid).b pre8 post
   rw [heq, ← hsz8]; unfold encodeRomNode; simpa [pre8, ba_append_assoc] using h
 
-theorem encodeRom_tag_u64 (r : BareRom) {idx : Nat} (hidx : idx < r.tags.size) :
+private theorem encodeRom_tag_u64 (r : BareRom) {idx : Nat} (hidx : idx < r.tags.size) :
     decodeU64At (encodeRom r) (24 + 16 * r.nodes.size + 8 * idx) =
       some (r.tags[idx]'hidx, 24 + 16 * r.nodes.size + 8 * idx + 8) := by
   have hlt : idx < r.tags.toList.length := by simpa using hidx
@@ -228,7 +212,7 @@ theorem encodeRom_tag_u64 (r : BareRom) {idx : Nat} (hidx : idx < r.tags.size) :
     (encodeSeq encodeU64 (r.tags.toList.drop (idx + 1)) ++ encodeSeq encodeU32 r.fields.toList)
   rw [← hsz]; unfold encodeRom; rw [hsp]; simpa [pre, ba_append_assoc] using h
 
-theorem encodeRom_field_u32 (r : BareRom) {idx : Nat} (hidx : idx < r.fields.size) :
+public theorem encodeRom_field_u32 (r : BareRom) {idx : Nat} (hidx : idx < r.fields.size) :
     decodeU32At (encodeRom r) (24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * idx) =
       some (r.fields[idx]'hidx, 24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * idx + 4) := by
   have hlt : idx < r.fields.toList.length := by simpa using hidx
@@ -298,7 +282,7 @@ private theorem decodeRomNodeAt_exists (bs : ByteArray) (pos : Nat) (h : pos + 1
   unfold decodeRomNodeAt
   simp only [hU8_0, hU8_1, h2, h3, h4]
 
-theorem rawRom_of_header {bs : List UInt8}
+public theorem rawRom_of_header {bs : List UInt8}
     {nTypes maxDepth nFields nTags romBytes : UInt32}
     (h0 : decodeU32At (toBA bs) 0 = some (bareRomMagic, 4))
     (h4 : decodeU32At (toBA bs) 4 = some (nTypes, 8))
@@ -381,7 +365,7 @@ theorem rawRom_of_header {bs : List UInt8}
 
 /-! ## 2. Call Helpers for `bare_rd_u16`, `bare_rd_u32`, `bare_rd_u64` -/
 
-theorem call_rd_u16 {Γ : Env} {rs : List Ty} (hRD16 : Γ.Has "bare_rd_u16" rdU16Spec)
+public theorem call_rd_u16 {Γ : Env} {rs : List Ty} (hRD16 : Γ.Has "bare_rd_u16" rdU16Spec)
     {buf off : Val i64} {n : Nat} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     {v : UInt16} {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
     (hm : (bytes buf bs ⋆ R) m) (hoff : off.toNat = n)
@@ -397,7 +381,7 @@ theorem call_rd_u16 {Γ : Env} {rs : List Ty} (hRD16 : Γ.Has "bare_rd_u16" rdU1
       rw [hoff, hv, Option.some.injEq, Prod.mk.injEq] at hv'
       rcases hv' with ⟨rfl, _⟩; exact hk⟩
 
-theorem call_rd_u32 {Γ : Env} {rs : List Ty} (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
+public theorem call_rd_u32 {Γ : Env} {rs : List Ty} (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
     {buf off : Val i64} {n : Nat} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     {v : UInt32} {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
     (hm : (bytes buf bs ⋆ R) m) (hoff : off.toNat = n)
@@ -413,7 +397,7 @@ theorem call_rd_u32 {Γ : Env} {rs : List Ty} (hRD32 : Γ.Has "bare_rd_u32" rdU3
       rw [hoff, hv, Option.some.injEq, Prod.mk.injEq] at hv'
       rcases hv' with ⟨rfl, _⟩; exact hk⟩
 
-theorem call_rd_u64 {Γ : Env} {rs : List Ty} (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
+public theorem call_rd_u64 {Γ : Env} {rs : List Ty} (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
     {buf off : Val i64} {n : Nat} {bs : List UInt8} {R : Mem 64 → Prop} {m : Mem 64}
     {v : UInt64} {k : Tup Val [i64] → Expr Val Cont rs} {Q : Post rs} {X : XPost}
     (hm : (bytes buf bs ⋆ R) m) (hoff : off.toNat = n)
@@ -431,11 +415,18 @@ theorem call_rd_u64 {Γ : Env} {rs : List Ty} (hRD64 : Γ.Has "bare_rd_u64" rdU6
 
 /-! ## 3. Binary Search & Key-Node Predicates -/
 
-theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
+private theorem bv64_mid_toNat {lo hi : BitVec 64} (h : lo.toNat < hi.toNat) :
+    (lo + ((hi - lo) >>> (1 : Nat))).toNat = lo.toNat + (hi.toNat - lo.toNat) / 2 := by
+  wnf_omega
+
+private theorem bv64_add_shl1_toNat {a b : BitVec 64} (h : a.toNat + 2 * b.toNat < 2 ^ 64) :
+    (a + (b <<< (1 : Nat))).toNat = a.toNat + 2 * b.toNat := by
+  wnf_omega
+
+public theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, enumHasTagSpec xs m Q X → Func.wp Γ bare_enum_has_tag_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tag, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   unfold Func.wp bare_enum_has_tag_body
   wp_unfold
@@ -450,24 +441,14 @@ theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
   · rcases hinv with ⟨rfl, hloHi, hhiCnt, hEq⟩
     wp_unfold
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hloLt : lo.toNat < hi.toNat := by
-        simp only [BitVec.ult] at hlt; exact of_decide_eq_true hlt
-      have hmidEq : (lo + ((hi - lo) >>> (1 : Nat))).toNat =
-          lo.toNat + (hi.toNat - lo.toNat) / 2 := by
-        have hsub : (hi - lo).toNat = hi.toNat - lo.toNat := by bv_omega
-        have hshr : ((hi - lo) >>> (1 : Nat)).toNat = (hi.toNat - lo.toNat) / 2 := by
-          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hsub]
-        rw [BitVec.toNat_add, hshr, Nat.mod_eq_of_lt (by omega)]
+    · have hloLt := nat_lt_of_bv64_ult hlt
       let mid := lo + ((hi - lo) >>> (1 : Nat))
-      have hmidB : lo.toNat ≤ mid.toNat ∧ mid.toNat < hi.toNat := by
-        dsimp only [mid]; rw [hmidEq]; omega
+      have hmidEq : mid.toNat = lo.toNat + (hi.toNat - lo.toNat) / 2 := bv64_mid_toNat hloLt
+      have hmidB : lo.toNat ≤ mid.toNat ∧ mid.toNat < hi.toNat := by rw [hmidEq]; omega
       have hidxLt : off.toNat + mid.toNat < r.tags.size := by omega
       refine call_rd_u64 hRD64 hm
         (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + mid.toNat))
-        (by
-          have hsum : (off + mid).toNat = off.toNat + mid.toNat := by bv_omega
-          rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat, hsum,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+        (by wnf_omega)
         (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidxLt) ?_
       wp_unfold
       have hunf : romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat =
@@ -477,11 +458,11 @@ theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
             romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat mid.toNat
           else romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) (mid.toNat + 1) hi.toNat := by
         conv => lhs; unfold romEnumSearch
-        simp only [hloLt, ↓reduceDIte, show lo.toNat + (hi.toNat - lo.toNat) / 2 = mid.toNat by
-          exact hmidEq.symm, hidxLt]
+        simp only [hloLt, ↓reduceDIte,
+          show lo.toNat + (hi.toNat - lo.toNat) / 2 = mid.toNat from hmidEq.symm, hidxLt]
       refine ⟨fun heq => ?_, fun hne => ?_⟩
-      · have htv : UInt64.ofBitVec tag = r.tags[off.toNat + mid.toNat]'hidxLt := by
-          apply UInt64.eq_of_toBitVec_eq; exact heq
+      · have htv : UInt64.ofBitVec tag = r.tags[off.toNat + mid.toNat]'hidxLt :=
+          UInt64.eq_of_toBitVec_eq heq
         have ht : romEnumSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat = true := by
           rw [hEq, hunf]; simp [htv]
         simpa [ht] using hQ
@@ -490,14 +471,14 @@ theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
         rintro ⟨J0, ⟨⟩⟩ ⟨hJ0, ⟨⟩⟩
         wp_unfold
         refine ⟨fun hltv => ?_, fun hgev => ?_⟩
-        · have hlt' : UInt64.ofBitVec tag < r.tags[off.toNat + mid.toNat]'hidxLt := by
-            simp only [BitVec.ult] at hltv; exact of_decide_eq_true hltv
+        · have hlt' : UInt64.ofBitVec tag < r.tags[off.toNat + mid.toNat]'hidxLt :=
+            nat_lt_of_bv64_ult hltv
           refine hJ0 (lo, mid, ()) ml ?_; wp_unfold
           refine ih (lo, mid, ()) ml (by dsimp only; omega) ⟨rfl, hmidB.1, by omega, ?_⟩
           rw [hEq, hunf]; simp [beq_false_of_ne htv, hlt']
         · have hge' : ¬ (UInt64.ofBitVec tag < r.tags[off.toNat + mid.toNat]'hidxLt) := by
             simp only [BitVec.ult] at hgev; exact of_decide_eq_false hgev
-          have hm1 : (mid + 1).toNat = mid.toNat + 1 := by bv_omega
+          have hm1 : (mid + 1).toNat = mid.toNat + 1 := bv64_add1_toNat (by omega)
           refine hJ0 (mid + 1, hi, ()) ml ?_; wp_unfold
           refine ih (mid + 1, hi, ()) ml (by dsimp only; rw [hm1]; omega)
             ⟨rfl, by rw [hm1]; omega, hhiCnt, ?_⟩
@@ -508,11 +489,10 @@ theorem bare_enum_has_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
         rw [hEq]; unfold romEnumSearch; simp [hle]
       simpa [hf] using hQ
 
-theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
+public theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, unionFindTagSpec xs m Q X → Func.wp Γ bare_union_find_tag_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tag, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   unfold Func.wp bare_union_find_tag_body
   wp_unfold
@@ -527,31 +507,17 @@ theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spe
   · rcases hinv with ⟨rfl, hloHi, hhiCnt, hEq⟩
     wp_unfold
     refine ⟨fun hlt => ?_, fun hge => ?_⟩
-    · have hloLt : lo.toNat < hi.toNat := by
-        simp only [BitVec.ult] at hlt; exact of_decide_eq_true hlt
-      have hmidEq : (lo + ((hi - lo) >>> (1 : Nat))).toNat =
-          lo.toNat + (hi.toNat - lo.toNat) / 2 := by
-        have hsub : (hi - lo).toNat = hi.toNat - lo.toNat := by bv_omega
-        have hshr : ((hi - lo) >>> (1 : Nat)).toNat = (hi.toNat - lo.toNat) / 2 := by
-          rw [BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, hsub]
-        rw [BitVec.toNat_add, hshr, Nat.mod_eq_of_lt (by omega)]
+    · have hloLt := nat_lt_of_bv64_ult hlt
       let mid := lo + ((hi - lo) >>> (1 : Nat))
-      have hmidB : lo.toNat ≤ mid.toNat ∧ mid.toNat < hi.toNat := by
-        dsimp only [mid]; rw [hmidEq]; omega
+      have hmidEq : mid.toNat = lo.toNat + (hi.toNat - lo.toNat) / 2 := bv64_mid_toNat hloLt
+      have hmidB : lo.toNat ≤ mid.toNat ∧ mid.toNat < hi.toNat := by rw [hmidEq]; omega
       let idx := off + (mid <<< (1 : Nat))
-      have hidxEq : idx.toNat = off.toNat + 2 * mid.toNat := by
-        dsimp only [idx]
-        have hsh : (mid <<< (1 : Nat)).toNat = 2 * mid.toNat := by
-          rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-            Nat.mod_eq_of_lt (by omega)]
-        rw [BitVec.toNat_add, hsh, Nat.mod_eq_of_lt (by omega)]
+      have hidxEq : idx.toNat = off.toNat + 2 * mid.toNat :=
+        bv64_add_shl1_toNat (by omega)
       have hidx1 : idx.toNat + 1 < r.tags.size := by omega
       refine call_rd_u64 hRD64 hm
         (n := 24 + 16 * r.nodes.size + 8 * idx.toNat)
-        (by
-          rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-            show (off + mid <<< 1).toNat = idx.toNat from rfl,
-            Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+        (by dsimp only [idx]; wnf_omega)
         (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r (by omega)) ?_
       wp_unfold
       have hunf : romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat hi.toNat =
@@ -562,18 +528,15 @@ theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spe
             romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) lo.toNat mid.toNat
           else romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) (mid.toNat + 1) hi.toNat := by
         conv => lhs; unfold romUnionSearch
-        simp only [hloLt, ↓reduceDIte, show lo.toNat + (hi.toNat - lo.toNat) / 2 = mid.toNat by
-          exact hmidEq.symm, show off.toNat + 2 * mid.toNat = idx.toNat from hidxEq.symm, hidx1]
+        simp only [hloLt, ↓reduceDIte,
+          show lo.toNat + (hi.toNat - lo.toNat) / 2 = mid.toNat from hmidEq.symm,
+          show off.toNat + 2 * mid.toNat = idx.toNat from hidxEq.symm, hidx1]
       refine ⟨fun heq => ?_, fun hne => ?_⟩
       · have htv : UInt64.ofBitVec tag = r.tags[idx.toNat]'(by omega) :=
           UInt64.eq_of_toBitVec_eq heq
         refine call_rd_u64 hRD64 hm
           (n := 24 + 16 * r.nodes.size + 8 * (idx.toNat + 1))
-          (by
-            have hi1 : (idx + 1).toNat = idx.toNat + 1 := by bv_omega
-            rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-              show (off + mid <<< 1 + 1).toNat = (idx + 1).toNat from rfl, hi1,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+          (by dsimp only [idx]; wnf_omega)
           (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidx1) ?_
         wp_unfold
         have hsome : romUnionSearch r.tags off.toNat (UInt64.ofBitVec tag) 0 cnt.toNat =
@@ -590,14 +553,14 @@ theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spe
         rintro ⟨J0, ⟨⟩⟩ ⟨hJ0, ⟨⟩⟩
         wp_unfold
         refine ⟨fun hltv => ?_, fun hgev => ?_⟩
-        · have hlt' : UInt64.ofBitVec tag < r.tags[idx.toNat]'(by omega) := by
-            simp only [BitVec.ult] at hltv; exact of_decide_eq_true hltv
+        · have hlt' : UInt64.ofBitVec tag < r.tags[idx.toNat]'(by omega) :=
+            nat_lt_of_bv64_ult hltv
           refine hJ0 (lo, mid, ()) ml ?_; wp_unfold
           refine ih (lo, mid, ()) ml (by dsimp only; omega) ⟨rfl, hmidB.1, by omega, ?_⟩
           rw [hEq, hunf]; simp [beq_false_of_ne htv, hlt']
         · have hge' : ¬ (UInt64.ofBitVec tag < r.tags[idx.toNat]'(by omega)) := by
             simp only [BitVec.ult] at hgev; exact of_decide_eq_false hgev
-          have hm1 : (mid + 1).toNat = mid.toNat + 1 := by bv_omega
+          have hm1 : (mid + 1).toNat = mid.toNat + 1 := bv64_add1_toNat (by omega)
           refine hJ0 (mid + 1, hi, ()) ml ?_; wp_unfold
           refine ih (mid + 1, hi, ()) ml (by dsimp only; rw [hm1]; omega)
             ⟨rfl, by rw [hm1]; omega, hhiCnt, ?_⟩
@@ -608,34 +571,17 @@ theorem bare_union_find_tag_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spe
         rw [hEq]; unfold romUnionSearch; simp [hle]
       rw [hnone] at hQ; exact hQ
 
-theorem bv64_eq_iff_u8_toNat {b : UInt8} {k : Nat} (hk : k < 256) :
+public theorem bv64_eq_iff_u8_toNat {b : UInt8} {k : Nat} (hk : k < 256) :
     (BitVec.setWidth 64 (BitVec.ofNat 8 b.toNat) = BitVec.ofNat 64 k) ↔ b.toNat = k := by
-  constructor
-  · intro h
-    have hn := congrArg BitVec.toNat h
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt b.toNat_lt, Nat.mod_eq_of_lt (by have := b.toNat_lt; omega),
-      Nat.mod_eq_of_lt (by omega)] at hn
-    exact hn
-  · intro h
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat, BitVec.toNat_ofNat,
-      Nat.mod_eq_of_lt b.toNat_lt, Nat.mod_eq_of_lt (by have := b.toNat_lt; omega),
-      Nat.mod_eq_of_lt (by omega), h]
+  constructor <;> intro h <;> wnf_omega
 
-theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
+public theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, nodeIsKeySpec xs m Q X → Func.wp Γ bare_node_is_key_body xs m Q X := by
   rintro ⟨rom, tid, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htid, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   have h64 : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by omega
-  have hno : (24 + (tid <<< (4 : Nat))).toNat = 24 + 16 * tid.toNat := by
-    have hsh : (tid <<< (4 : Nat)).toNat = 16 * tid.toNat := by
-      rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, show (2 : Nat) ^ 4 = 16 by decide,
-        Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-    rw [BitVec.toNat_add, hsh, show (24 : BitVec 64).toNat = 24 by decide,
-      Nat.mod_eq_of_lt (by omega)]
+  have hno : (24 + (tid <<< (4 : Nat))).toNat = 24 + 16 * tid.toNat := by wnf_omega
   let nd := r.nodes[tid.toNat]'htid
   have hopcByte : (encodeRom r).data.toList[24 + 16 * tid.toNat]'(by omega) = nd.opc :=
     encodeRom_node_opc r htid
@@ -643,22 +589,17 @@ theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) 
   have hret0 : nodeIsKeyB nd = false → Q (0#64, ()) mem := fun h => by simpa [nd, h] using hQ
   unfold Func.wp bare_node_is_key_body
   wp_unfold
-  refine load_bytes_step rom (24 + 16 * tid.toNat) (by omega) h64 hm (by bv_omega) ?_
+  refine load_bytes_step rom (24 + 16 * tid.toNat) (by omega) h64 hm (by wnf_omega) ?_
   rw [hopcByte]
   have hKeyOf : (nd.opc.toNat = 0 ∨ nd.opc.toNat = 1 ∨ nd.opc.toNat = 3 ∨
       nd.opc.toNat = 5 ∨ nd.opc.toNat = 7) → Q (1#64, ()) mem := fun h => by
-    apply hret1; unfold nodeIsKeyB opUint opInt opBool opStr opEnum
+    apply hret1; unfold nodeIsKeyB
     rcases h with h | h | h | h | h
-    · have : nd.opc = 0 := UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp [this]
-    · have : nd.opc = 1 := UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp [this]
-    · have : nd.opc = 3 := UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp [this]
-    · have : nd.opc = 5 := UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp [this]
-    · have : nd.opc = 7 := UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by simpa using h))
-      simp [this]
+    · simp [u8_eq_of_toNat (b := opUint) h]
+    · simp [u8_eq_of_toNat (b := opInt) h]
+    · simp [u8_eq_of_toNat (b := opBool) h]
+    · simp [u8_eq_of_toNat (b := opStr) h]
+    · simp [u8_eq_of_toNat (b := opEnum) h]
   refine ⟨fun h => hKeyOf (Or.inl ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp h)),
     fun h0' => ⟨fun h =>
       hKeyOf (Or.inr (Or.inl ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp h))),
@@ -677,14 +618,13 @@ theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) 
   rintro ⟨J2, ⟨⟩⟩ ⟨hJ2, ⟨⟩⟩
   wp_unfold
   refine ⟨fun h2 => ?_, fun hn2 => ?_⟩
-  · have hopc2 : nd.opc = opFixed := by
-      have := (bv64_eq_iff_u8_toNat (k := 2) (by decide)).mp h2
-      exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by change nd.opc.toNat = 2; exact this))
+  · have hopc2 : nd.opc = opFixed :=
+      u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 2) (by decide)).mp h2)
     have hflByte : (encodeRom r).data.toList[24 + 16 * tid.toNat + 1]'(by omega) = nd.flags :=
       encodeRom_node_flags r htid
-    refine load_bytes_step rom (24 + 16 * tid.toNat + 1) (by omega) h64 hm (by bv_omega) ?_
+    refine load_bytes_step rom (24 + 16 * tid.toNat + 1) (by omega) h64 hm (by wnf_omega) ?_
     rw [hflByte]
-    refine call_rd_u64 hRD64 hm (n := 24 + 16 * tid.toNat + 8) (by bv_omega)
+    refine call_rd_u64 hRD64 hm (n := 24 + 16 * tid.toNat + 8) (by wnf_omega)
       (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_node_b r htid) ?_
     wp_unfold
     have hFl01 : (nd.flags = fixedFlagUint ∨ nd.flags = fixedFlagSint) →
@@ -715,19 +655,11 @@ theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) 
     rintro ⟨Jf, ⟨⟩⟩ ⟨hJf, ⟨⟩⟩
     wp_unfold
     refine ⟨fun hf0 => hJf () mem (by
-      wp_unfold
-      have hfl : nd.flags = fixedFlagUint := by
-        have := (bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hf0
-        exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq
-          (by change nd.flags.toNat = 0; exact this))
-      exact hFl01 (Or.inl hfl)),
+        wp_unfold
+        exact hFl01 (Or.inl (u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hf0)))),
       fun hnf0 => ⟨fun hf1 => hJf () mem (by
         wp_unfold
-        have hfl : nd.flags = fixedFlagSint := by
-          have := (bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hf1
-          exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq
-            (by change nd.flags.toNat = 1; exact this))
-        exact hFl01 (Or.inr hfl)),
+        exact hFl01 (Or.inr (u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hf1)))),
       fun hnf1 => hJ2 () mem (by
         wp_unfold; exact hret0 (by
           have hne0 : nd.flags ≠ fixedFlagUint := fun h =>
@@ -749,11 +681,10 @@ theorem bare_node_is_key_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) 
 
 /-! ## 4. Enum Tag, Union Arm, & Struct Field Validators -/
 
-theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
+public theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, checkEnumTagsSpec xs m Q X → Func.wp Γ bare_check_enum_tags_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, ⟨⟩⟩ mem Q X ⟨r, R, hm, hfit, htb, hbd, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   unfold Func.wp bare_check_enum_tags_body
   wp_unfold
@@ -763,12 +694,10 @@ theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Sp
       rw [hc0]; rfl
     simpa [hf] using hQ
   · have hcPos : 1 ≤ cnt.toNat := by
-      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h)
-      omega
+      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h); omega
     have h0Lt : off.toNat < r.tags.size := by omega
     refine call_rd_u64 hRD64 hm (n := 24 + 16 * r.nodes.size + 8 * off.toNat)
-      (by rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+      (by wnf_omega)
       (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h0Lt) ?_
     wp_unfold
     have hUnf0 : strictlySortedU64SliceB r.tags off.toNat cnt.toNat =
@@ -792,14 +721,10 @@ theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Sp
     · rcases hinv with ⟨rfl, hj1, hjLe, hEq⟩
       wp_unfold
       refine ⟨fun hjLt' => ?_, fun hjGe' => ?_⟩
-      · have hjLt : j.toNat < cnt.toNat := by
-          simp only [BitVec.ult] at hjLt'; exact of_decide_eq_true hjLt'
+      · have hjLt := nat_lt_of_bv64_ult hjLt'
         have hjIdx : off.toNat + j.toNat < r.tags.size := by omega
         refine call_rd_u64 hRD64 hm (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + j.toNat))
-          (by
-            have hs : (off + j).toNat = off.toNat + j.toNat := by bv_omega
-            rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat, hs,
-              Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+          (by wnf_omega)
           (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hjIdx) ?_
         wp_unfold
         have hStep : strictlySortedU64SliceAux r.tags off.toNat (cnt.toNat - j.toNat)
@@ -812,31 +737,27 @@ theorem bare_check_enum_tags_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Sp
           simp only [hjIdx, ↓reduceDIte]
         refine ⟨fun hge' => ?_, fun hlt' => ?_⟩
         · have hnotLt : ¬ (UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx) := by
-            simp only [BitVec.ule] at hge'
-            have := of_decide_eq_true hge'; change ¬ (prev.toNat < _); omega
+            have := nat_le_of_bv64_ule hge'; change ¬ (prev.toNat < _); omega
           have hf : strictlySortedU64SliceB r.tags off.toNat cnt.toNat = false := by
             rw [hEq, hStep]; simp [hnotLt]
           simpa [hf] using hQ
-        · have hlt : UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx := by
-            simp only [BitVec.ule] at hlt'
-            have := of_decide_eq_false hlt'; change prev.toNat < _; omega
-          have hj1' : (j + 1).toNat = j.toNat + 1 := by bv_omega
+        · have hlt : UInt64.ofBitVec prev < r.tags[off.toNat + j.toNat]'hjIdx :=
+            nat_lt_of_bv64_ule_false hlt'
+          have hj1' : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat (by omega)
           refine ih _ ml (by dsimp only; rw [hj1']; omega)
             ⟨rfl, by rw [hj1']; omega, by rw [hj1']; omega, ?_⟩
           rw [hEq, hStep, hj1', show off.toNat + (j.toNat + 1) = off.toNat + j.toNat + 1 by omega]
           simp [hlt]
-      · have hjeq : j.toNat = cnt.toNat := by
-          simp only [BitVec.ult] at hjGe'; have := of_decide_eq_false hjGe'; omega
+      · have hjeq : j.toNat = cnt.toNat := by have := nat_le_of_bv64_ult_false hjGe'; omega
         have ht : strictlySortedU64SliceB r.tags off.toNat cnt.toNat = true := by
           rw [hEq, hjeq, Nat.sub_self]; rfl
         simpa [ht] using hQ
 
-theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
+public theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec) :
     ∀ xs m Q X, checkUnionArmsSpec xs m Q X → Func.wp Γ bare_check_union_arms_body xs m Q X := by
   rintro ⟨rom, tagsBoff, off, cnt, tid, depths, ⟨⟩⟩ mem Q X
     ⟨r, ds, R, hm, hfit, htb, hbd, htidDs, hdsLen, hdsEq, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   have hmR : (bytes rom (encodeRom r).data.toList ⋆ (array64 depths ds ⋆ R)) mem := by
     framecalc using hm
@@ -849,20 +770,15 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
     have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by rw [hc0]; rfl
     simpa [hf] using hQ
   · have hcPos : 1 ≤ cnt.toNat := by
-      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h)
-      omega
+      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h); omega
     have h0Lt : off.toNat < r.tags.size := by omega
     have h1Lt : off.toNat + 1 < r.tags.size := by omega
     refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * off.toNat)
-      (by rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-        Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+      (by wnf_omega)
       (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h0Lt) ?_
     wp_unfold
     refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * (off.toNat + 1))
-      (by
-        have ho1 : (off + 1).toNat = off.toNat + 1 := by bv_omega
-        rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat, ho1,
-          Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+      (by wnf_omega)
       (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r h1Lt) ?_
     wp_unfold
     have hUnf0 : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat =
@@ -888,21 +804,15 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
           ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat := rfl
       refine ⟨fun hgeTid => ?_, fun hltTid => ?_⟩
       · have hnotLt : ¬ (((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < tid.toNat) := by
-          simp only [BitVec.ule, hat0Eq] at hgeTid
-          have := of_decide_eq_true hgeTid; omega
+          have := nat_le_of_bv64_ule hgeTid; rw [hat0Eq] at this; omega
         have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
           rw [hUnf0, hhi0]; simp only [hnotLt, decide_false, Bool.false_and, Bool.true_and]
         simpa [hf] using hQ
       · have hat0Lt : ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < tid.toNat := by
-          simp only [BitVec.ule, hat0Eq] at hltTid
-          have := of_decide_eq_false hltTid; omega
+          have := nat_lt_of_bv64_ule_false hltTid; rwa [hat0Eq] at this
         have hat0Ds : ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat < ds.length := by omega
         refine load_array64_step depths ((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat
-          hat0Ds hmD (by
-            congr 1; apply BitVec.eq_of_toNat_eq
-            rw [BitVec.toNat_mul, hat0Eq, BitVec.toNat_ofNat,
-              show (8 : BitVec 64).toNat = 8 by decide, Nat.mul_comm,
-              Nat.mod_eq_of_lt (by omega)]) ?_
+          hat0Ds hmD (by congr 1; wnf_omega) ?_
         have hmd0 : (ds[((r.tags[off.toNat + 1]'h1Lt) &&& 0xFFFFFFFF).toNat]'hat0Ds).toNat =
             maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat 1 ∧
             maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat 1 < 2 ^ 32 := by
@@ -913,8 +823,7 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
             conv => lhs; unfold maxUnionDepth
             simp only [show off.toNat + 2 * 0 + 1 = off.toNat + 1 by omega, h1Lt, ↓reduceDIte,
               hat0Lt, maxUnionDepth]
-            change max (nodeDepth r _) 0 = nodeDepth r _
-            omega
+            change max (nodeDepth r _) 0 = nodeDepth r _; omega
           rw [hmax1]; exact h1
         refine wp_loop_inv (ts := [i64, i64, i64])
           (fun (prev, md, j, ()) ml =>
@@ -932,28 +841,17 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
         · rcases hinv with ⟨rfl, hj1, hjLe, hmdEq, hmdLt, hEq⟩
           wp_unfold
           refine ⟨fun hjLt' => ?_, fun hjGe' => ?_⟩
-          · have hjLt : j.toNat < cnt.toNat := by
-              simp only [BitVec.ult] at hjLt'; exact of_decide_eq_true hjLt'
+          · have hjLt := nat_lt_of_bv64_ult hjLt'
             let idx := off + (j <<< (1 : Nat))
-            have hidxEq : idx.toNat = off.toNat + 2 * j.toNat := by
-              dsimp only [idx]
-              have hsh : (j <<< (1 : Nat)).toNat = 2 * j.toNat := by
-                rw [BitVec.toNat_shiftLeft, Nat.shiftLeft_eq, Nat.pow_one, Nat.mul_comm,
-                  Nat.mod_eq_of_lt (by omega)]
-              rw [BitVec.toNat_add, hsh, Nat.mod_eq_of_lt (by omega)]
+            have hidxEq : idx.toNat = off.toNat + 2 * j.toNat :=
+              bv64_add_shl1_toNat (by omega)
             have hidx1 : idx.toNat + 1 < r.tags.size := by omega
             refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * idx.toNat)
-              (by rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-                show (off + j <<< 1).toNat = idx.toNat from rfl,
-                Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+              (by dsimp only [idx]; wnf_omega)
               (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r (by omega)) ?_
             wp_unfold
             refine call_rd_u64 hRD64 hmR (n := 24 + 16 * r.nodes.size + 8 * (idx.toNat + 1))
-              (by
-                have hi1 : (idx + 1).toNat = idx.toNat + 1 := by bv_omega
-                rw [BitVec.toNat_add, htb, BitVec.toNat_ofNat,
-                  show (off + j <<< 1 + 1).toNat = (idx + 1).toNat from rfl, hi1,
-                  Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)])
+              (by dsimp only [idx]; wnf_omega)
               (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_tag_u64 r hidx1) ?_
             wp_unfold
             have hStep : unionArmsSliceAux r.tags tid.toNat (cnt.toNat - j.toNat)
@@ -966,24 +864,20 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
               conv => lhs; rw [show cnt.toNat - j.toNat = (cnt.toNat - (j.toNat + 1)) + 1 by omega]
               conv => lhs; unfold unionArmsSliceAux
               have hget0 : r.tags[off.toNat + 2 * j.toNat]'(by omega) =
-                  r.tags[idx.toNat]'(by omega) := by
-                simp [hidxEq]
+                  r.tags[idx.toNat]'(by omega) := by simp [hidxEq]
               have hget1 : r.tags[off.toNat + 2 * j.toNat + 1]'(by omega) =
-                  r.tags[idx.toNat + 1]'hidx1 := by
-                simp [hidxEq]
+                  r.tags[idx.toNat + 1]'hidx1 := by simp [hidxEq]
               simp only [show off.toNat + 2 * j.toNat + 1 < r.tags.size by omega, ↓reduceDIte,
                 hget0, hget1, Bool.and_assoc,
                 show off.toNat + 2 * j.toNat + 2 = off.toNat + 2 * (j.toNat + 1) by omega]
             refine ⟨fun hgeTag => ?_, fun hltTag => ?_⟩
             · have hnotLt : ¬ (UInt64.ofBitVec prev < r.tags[idx.toNat]'(by omega)) := by
-                simp only [BitVec.ule] at hgeTag
-                have := of_decide_eq_true hgeTag; change ¬ (prev.toNat < _); omega
+                have := nat_le_of_bv64_ule hgeTag; change ¬ (prev.toNat < _); omega
               have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
                 rw [hEq, hStep]; simp [hnotLt]
               simpa [hf] using hQ
-            · have hltT : UInt64.ofBitVec prev < r.tags[idx.toNat]'(by omega) := by
-                simp only [BitVec.ule] at hltTag
-                have := of_decide_eq_false hltTag; change prev.toNat < _; omega
+            · have hltT : UInt64.ofBitVec prev < r.tags[idx.toNat]'(by omega) :=
+                nat_lt_of_bv64_ule_false hltTag
               refine ⟨fun hhiNe' => ?_, fun hhiEq' => ?_⟩
               · have hne0 : (r.tags[idx.toNat + 1]'hidx1 >>> 32 == 0) = false :=
                   beq_false_of_ne (fun h => hhiNe' (congrArg UInt64.toBitVec h))
@@ -997,8 +891,7 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
                 refine ⟨fun hgeTid' => ?_, fun hltTid' => ?_⟩
                 · have hnotLt : ¬ (((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat <
                       tid.toNat) := by
-                    simp only [BitVec.ule, hatEq] at hgeTid'
-                    have := of_decide_eq_true hgeTid'; omega
+                    have := nat_le_of_bv64_ule hgeTid'; rw [hatEq] at this; omega
                   have hf : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = false := by
                     rw [hEq, hStep, hhi0']
                     simp only [hltT, decide_true, hnotLt, decide_false,
@@ -1006,18 +899,12 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
                   simpa [hf] using hQ
                 · have hatLt :
                       ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat < tid.toNat := by
-                    simp only [BitVec.ule, hatEq] at hltTid'
-                    have := of_decide_eq_false hltTid'; omega
+                    have := nat_lt_of_bv64_ule_false hltTid'; rwa [hatEq] at this
                   have hatDs :
-                      ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat < ds.length := by
-                    omega
+                      ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat < ds.length := by omega
                   refine load_array64_step depths
                     ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat
-                    hatDs hmD (by
-                      congr 1; apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_mul, hatEq, BitVec.toNat_ofNat,
-                        show (8 : BitVec 64).toNat = 8 by decide, Nat.mul_comm,
-                        Nat.mod_eq_of_lt (by omega)]) ?_
+                    hatDs hmD (by congr 1; wnf_omega) ?_
                   have hdSpec :
                       (ds[((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat]'hatDs).toNat =
                       nodeDepth r ((r.tags[idx.toNat + 1]'hidx1) &&& 0xFFFFFFFF).toNat ∧
@@ -1037,7 +924,7 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
                     simp only [show off.toNat + 2 * j.toNat + 1 < r.tags.size by omega,
                       ↓reduceDIte, hgetEq, hatLt, ← hmdEq]
                     rw [hdSpec.1]; rfl
-                  have hj1' : (j + 1).toNat = j.toNat + 1 := by bv_omega
+                  have hj1' : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat (by omega)
                   rintro ⟨Jm, ⟨⟩⟩ ⟨hJm, ⟨⟩⟩
                   have hCont : ∀ md' : BitVec 64,
                       md'.toNat = max
@@ -1050,30 +937,22 @@ theorem bare_check_union_arms_wp (Γ : Env) (hRD64 : Γ.Has "bare_rd_u64" rdU64S
                     rw [hEq, hStep, hj1']
                     simp only [hltT, decide_true, hhi0', hatLt, Bool.true_and]
                   wp_unfold
-                  refine ⟨fun hgt => hCont _ (by
-                    simp only [BitVec.ult] at hgt
-                    have := of_decide_eq_true hgt; omega),
-                    fun hle => hCont md (by
-                      simp only [BitVec.ult] at hle
-                      have := of_decide_eq_false hle; omega)⟩
-          · have hjeq : j.toNat = cnt.toNat := by
-              simp only [BitVec.ult] at hjGe'; have := of_decide_eq_false hjGe'; omega
+                  refine ⟨fun hgt => hCont _ (by have := nat_lt_of_bv64_ult hgt; omega),
+                    fun hle => hCont md (by have := nat_le_of_bv64_ult_false hle; omega)⟩
+          · have hjeq : j.toNat = cnt.toNat := by have := nat_le_of_bv64_ult_false hjGe'; omega
             have ht : unionArmsSliceB r.tags off.toNat cnt.toNat tid.toNat = true := by
               rw [hEq, hjeq, Nat.sub_self]; rfl
             have hret : 1 + md = BitVec.ofNat 64
                 (1 + maxUnionDepth r.nodes r.tags r.fields tid.toNat off.toNat cnt.toNat) := by
-              apply BitVec.eq_of_toNat_eq
-              rw [← hjeq, ← hmdEq, BitVec.toNat_add, BitVec.toNat_ofNat,
-                show (1 : BitVec 64).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]
+              rw [← hjeq, ← hmdEq]; wnf_omega
             rw [hret]; simpa [ht] using hQ
 
-theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec) :
+public theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec) :
     ∀ xs m Q X, checkStructFieldsSpec xs m Q X →
       Func.wp Γ bare_check_struct_fields_body xs m Q X := by
   rintro ⟨rom, fieldsBoff, off, cnt, tid, depths, ⟨⟩⟩ mem Q X
     ⟨r, ds, R, hm, hfit, hfb, hbd, htidN, htidDs, hdsLen, hdsEq, hQ⟩
-  have hlen : (encodeRom r).data.toList.length =
-      24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * r.fields.size := encodeRom_toList_length r
+  have hlen := encodeRom_toList_length r
   have hfitL : (encodeRom r).data.toList.length < 2 ^ 60 := hfit
   have h64 : (encodeRom r).data.toList.length ≤ 2 ^ 64 := by omega
   have hmR : (bytes rom (encodeRom r).data.toList ⋆ (array64 depths ds ⋆ R)) mem := by
@@ -1088,8 +967,7 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
       unfold structFieldsSliceB; simp [hc0]
     simpa [hf] using hQ
   · have hcPos : 1 ≤ cnt.toNat := by
-      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h)
-      omega
+      have : cnt.toNat ≠ 0 := fun h => hcntNe (BitVec.eq_of_toNat_eq h); omega
     have hUnf0 : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat =
         structFieldsSliceAux r.fields r.nodes tid.toNat cnt.toNat off.toNat := by
       unfold structFieldsSliceB; simp [hcPos, hbd]
@@ -1107,23 +985,15 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
     · rcases hinv with ⟨rfl, hjLe, hmdEq, hmdLt, hEq⟩
       wp_unfold
       refine ⟨fun hjLt' => ?_, fun hjGe' => ?_⟩
-      · have hjLt : j.toNat < cnt.toNat := by
-          simp only [BitVec.ult] at hjLt'; exact of_decide_eq_true hjLt'
+      · have hjLt := nat_lt_of_bv64_ult hjLt'
         have hjIdx : off.toNat + j.toNat < r.fields.size := by omega
         refine call_rd_u32 hRD32 hmR
           (n := 24 + 16 * r.nodes.size + 8 * r.tags.size + 4 * (off.toNat + j.toNat))
-          (by
-            have hs : (off + j).toNat = off.toNat + j.toNat := by bv_omega
-            have hsh : ((off + j) <<< (2 : Nat)).toNat = 4 * (off.toNat + j.toNat) := by
-              rw [BitVec.toNat_shiftLeft, hs, Nat.shiftLeft_eq,
-                show (2 : Nat) ^ 2 = 4 by decide, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-            rw [BitVec.toNat_add, hfb, hsh, Nat.mod_eq_of_lt (by omega)])
+          (by wnf_omega)
           (by omega) hfitL (by rw [toBA_encodeRom]; exact encodeRom_field_u32 r hjIdx) ?_
         wp_unfold
         have hftBv : (BitVec.ofNat 64 (r.fields[off.toNat + j.toNat]'hjIdx).toNat).toNat =
-            (r.fields[off.toNat + j.toNat]'hjIdx).toNat := by
-          have := (r.fields[off.toNat + j.toNat]'hjIdx).toNat_lt
-          rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+            (r.fields[off.toNat + j.toNat]'hjIdx).toNat := by wnf_omega
         have hStep : structFieldsSliceAux r.fields r.nodes tid.toNat (cnt.toNat - j.toNat)
               (off.toNat + j.toNat) =
             if h1 : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < tid.toNat then
@@ -1138,33 +1008,20 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
           simp only [hjIdx, ↓reduceDIte]
         refine ⟨fun hgeTid => ?_, fun hltTid => ?_⟩
         · have hnotLt : ¬ ((r.fields[off.toNat + j.toNat]'hjIdx).toNat < tid.toNat) := by
-            simp only [BitVec.ule, hftBv] at hgeTid
-            have := of_decide_eq_true hgeTid; omega
+            have := nat_le_of_bv64_ule hgeTid; rw [hftBv] at this; omega
           have hf : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat = false := by
             rw [hEq, hStep]; simp [hnotLt]
           simpa [hf] using hQ
         · have hftLt : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < tid.toNat := by
-            simp only [BitVec.ule, hftBv] at hltTid
-            have := of_decide_eq_false hltTid; omega
+            have := nat_lt_of_bv64_ule_false hltTid; rwa [hftBv] at this
           have hftN : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < r.nodes.size := by omega
           have hftDs : (r.fields[off.toNat + j.toNat]'hjIdx).toNat < ds.length := by omega
-          have hno : (24 + (BitVec.ofNat 64 (r.fields[off.toNat + j.toNat]'hjIdx).toNat <<<
-              (4 : Nat))).toNat = 24 + 16 * (r.fields[off.toNat + j.toNat]'hjIdx).toNat := by
-            have hsh : (BitVec.ofNat 64 (r.fields[off.toNat + j.toNat]'hjIdx).toNat <<<
-                (4 : Nat)).toNat = 16 * (r.fields[off.toNat + j.toNat]'hjIdx).toNat := by
-              rw [BitVec.toNat_shiftLeft, hftBv, Nat.shiftLeft_eq,
-                show (2 : Nat) ^ 4 = 16 by decide, Nat.mul_comm, Nat.mod_eq_of_lt (by omega)]
-            rw [BitVec.toNat_add, hsh, show (24 : BitVec 64).toNat = 24 by decide,
-              Nat.mod_eq_of_lt (by omega)]
           refine load_bytes_step rom (24 + 16 * (r.fields[off.toNat + j.toNat]'hjIdx).toNat)
-            (by omega) h64 hmR (by bv_omega) ?_
+            (by omega) h64 hmR (by congr 1; wnf_omega) ?_
           rw [encodeRom_node_opc r hftN]
           refine ⟨fun hvoid => ?_, fun hnvoid => ?_⟩
-          · have hv : (r.nodes[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftN).opc = opVoid := by
-              have := (bv64_eq_iff_u8_toNat (k := 4) (by decide)).mp hvoid
-              exact UInt8.eq_of_toBitVec_eq (BitVec.eq_of_toNat_eq (by
-                change (r.nodes[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftN).opc.toNat = 4
-                exact this))
+          · have hv : (r.nodes[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftN).opc = opVoid :=
+              u8_eq_of_toNat ((bv64_eq_iff_u8_toNat (k := 4) (by decide)).mp hvoid)
             have hf : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat =
                 false := by
               rw [hEq, hStep]; simp [hftLt, hftN, hv]
@@ -1174,11 +1031,7 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
               bne_iff_ne.mpr (fun h =>
                 hnvoid ((bv64_eq_iff_u8_toNat (k := 4) (by decide)).mpr (by rw [h]; rfl)))
             refine load_array64_step depths (r.fields[off.toNat + j.toNat]'hjIdx).toNat
-              hftDs hmD (by
-                congr 1; apply BitVec.eq_of_toNat_eq
-                rw [BitVec.toNat_mul, hftBv, BitVec.toNat_ofNat,
-                  show (8 : BitVec 64).toNat = 8 by decide, Nat.mul_comm,
-                  Nat.mod_eq_of_lt (by omega)]) ?_
+              hftDs hmD (by congr 1; wnf_omega) ?_
             have hdSpec : (ds[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftDs).toNat =
                 nodeDepth r (r.fields[off.toNat + j.toNat]'hjIdx).toNat ∧
                 nodeDepth r (r.fields[off.toNat + j.toNat]'hjIdx).toNat < 2 ^ 32 := by
@@ -1191,7 +1044,7 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
               conv => lhs; unfold maxStructDepth
               simp only [hjIdx, ↓reduceDIte, hftLt, ← hmdEq]
               rw [hdSpec.1]; rfl
-            have hj1' : (j + 1).toNat = j.toNat + 1 := by bv_omega
+            have hj1' : (j + 1).toNat = j.toNat + 1 := bv64_add1_toNat (by omega)
             rintro ⟨Jm, ⟨⟩⟩ ⟨hJm, ⟨⟩⟩
             have hCont : ∀ md' : BitVec 64,
                 md'.toNat = max (ds[(r.fields[off.toNat + j.toNat]'hjIdx).toNat]'hftDs).toNat
@@ -1203,22 +1056,17 @@ theorem bare_check_struct_fields_wp (Γ : Env) (hRD32 : Γ.Has "bare_rd_u32" rdU
                 show off.toNat + (j.toNat + 1) = off.toNat + j.toNat + 1 by omega]
               simp [hftLt, hftN, hnv]
             wp_unfold
-            refine ⟨fun hgt => hCont _ (by
-              simp only [BitVec.ult] at hgt; have := of_decide_eq_true hgt; omega),
-              fun hle => hCont md (by
-                simp only [BitVec.ult] at hle; have := of_decide_eq_false hle; omega)⟩
-      · have hjeq : j.toNat = cnt.toNat := by
-          simp only [BitVec.ult] at hjGe'; have := of_decide_eq_false hjGe'; omega
+            refine ⟨fun hgt => hCont _ (by have := nat_lt_of_bv64_ult hgt; omega),
+              fun hle => hCont md (by have := nat_le_of_bv64_ult_false hle; omega)⟩
+      · have hjeq : j.toNat = cnt.toNat := by have := nat_le_of_bv64_ult_false hjGe'; omega
         have ht : structFieldsSliceB r.fields r.nodes off.toNat cnt.toNat tid.toNat = true := by
           rw [hEq, hjeq, Nat.sub_self]; rfl
         have hret : 1 + md = BitVec.ofNat 64
             (1 + maxStructDepth r.nodes r.tags r.fields tid.toNat off.toNat cnt.toNat) := by
-          apply BitVec.eq_of_toNat_eq
-          rw [← hjeq, ← hmdEq, BitVec.toNat_add, BitVec.toNat_ofNat,
-            show (1 : BitVec 64).toNat = 1 by decide, Nat.mod_eq_of_lt (by omega)]
+          rw [← hjeq, ← hmdEq]; wnf_omega
         rw [hret]; simpa [ht] using hQ
 
-theorem romNodeDepth_eq_zero_of_leaf {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
+public theorem romNodeDepth_eq_zero_of_leaf {r : BareRom} {tid : Nat} (htid : tid < r.nodes.size)
     (h : (r.nodes[tid]'htid).opc = opUint ∨ (r.nodes[tid]'htid).opc = opInt ∨
       (r.nodes[tid]'htid).opc = opFixed ∨ (r.nodes[tid]'htid).opc = opBool ∨
       (r.nodes[tid]'htid).opc = opVoid ∨ (r.nodes[tid]'htid).opc = opStr ∨
@@ -1229,7 +1077,7 @@ theorem romNodeDepth_eq_zero_of_leaf {r : BareRom} {tid : Nat} (htid : tid < r.n
   rcases h with h | h | h | h | h | h | h | h <;> simp [h, opUint, opInt, opFixed, opBool, opVoid,
     opStr, opDataVar, opEnum, opOpt, opListVar, opListFixed, opMap, opUnion, opStruct]
 
-theorem maxUnionDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
+public theorem maxUnionDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     (h : ∀ k, k < tid → nodeDepth r k ≤ lim) :
     maxUnionDepth r.nodes r.tags r.fields tid off cnt ≤ lim := by
   induction cnt with
@@ -1239,13 +1087,11 @@ theorem maxUnionDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     by_cases hidx : off + 2 * k + 1 < r.tags.size
     · simp only [hidx, ↓reduceDIte]
       by_cases hlt : ((r.tags[off + 2 * k + 1]'hidx) &&& 0xFFFFFFFF).toNat < tid
-      · simp only [hlt, ↓reduceDIte]
-        have := h _ hlt
-        exact Nat.max_le.mpr ⟨this, ih⟩
+      · simp only [hlt, ↓reduceDIte]; exact Nat.max_le.mpr ⟨h _ hlt, ih⟩
       · simp only [hlt, ↓reduceDIte]; exact Nat.max_le.mpr ⟨Nat.zero_le _, ih⟩
     · simp only [hidx, ↓reduceDIte]; exact Nat.max_le.mpr ⟨Nat.zero_le _, ih⟩
 
-theorem maxStructDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
+public theorem maxStructDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     (h : ∀ k, k < tid → nodeDepth r k ≤ lim) :
     maxStructDepth r.nodes r.tags r.fields tid off cnt ≤ lim := by
   induction cnt with
@@ -1255,12 +1101,8 @@ theorem maxStructDepth_le_of_lt {r : BareRom} {tid off cnt lim : Nat}
     by_cases hidx : off + k < r.fields.size
     · simp only [hidx, ↓reduceDIte]
       by_cases hlt : (r.fields[off + k]'hidx).toNat < tid
-      · simp only [hlt, ↓reduceDIte]
-        have := h _ hlt
-        exact Nat.max_le.mpr ⟨this, ih⟩
+      · simp only [hlt, ↓reduceDIte]; exact Nat.max_le.mpr ⟨h _ hlt, ih⟩
       · simp only [hlt, ↓reduceDIte]; exact Nat.max_le.mpr ⟨Nat.zero_le _, ih⟩
     · simp only [hidx, ↓reduceDIte]; exact Nat.max_le.mpr ⟨Nat.zero_le _, ih⟩
-
-end
 
 end LeanQbe.T.Frontend.Bare.Vm

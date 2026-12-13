@@ -12,6 +12,7 @@ import LeanQbe.T.Det.DetTactics
 import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Kissat Callee Boundary Relocation Proofs (`Kissat.DetReloc.BoundaryCallees`)
@@ -84,27 +85,22 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
     mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal] [kScal]) ::
     tblSolveBytesSeeded
 
-@[expose] public def kissatBoundaryTbl : SigTable :=
-  ("kissat_solve_bytes",
-    mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal] [kScal]) ::
-    tblSolveBytes
-
-public theorem bnd_init_state_impl_chk :
+private theorem bnd_init_state_impl_chk :
     fnInitStateImpl.relocCheckEntry kissatRelocCfg tblInitStateImpl.lookup .empty
       (mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]) = true := by
   t_kernel_rfl
 
-public theorem bnd_init_state_chk :
+private theorem bnd_init_state_chk :
     fnInitState.relocCheckEntry kissatRelocCfg tblInitState.lookup .empty
       (mkSig [kInPtr, kInPtr, kHdr, kScal, kScal] [kScal]) = true := by
   t_kernel_rfl
 
-public theorem bnd_init_workspace_chk :
+private theorem bnd_init_workspace_chk :
     fnInitWorkspace.relocCheckEntry kissatRelocCfg tblInitWorkspace.lookup .empty
       (mkSig [kInPtr, kInPtr, kWork, .scal (.baseCap 1 0), kScal] [.optHdr 1 2304]) = true := by
   t_kernel_rfl
 
-public theorem bnd_solve_bytes_seeded_chk :
+private theorem bnd_solve_bytes_seeded_chk :
     fnSolveBytesSeeded.relocCheckEntry kissatRelocCfg tblSolveBytesSeeded.lookup .empty
       (mkSig [kInBase, .scal (.regCap 0 0), kWork, .scal (.baseCap 1 0), kScal, kScal]
         [kScal]) = true := by
@@ -344,8 +340,7 @@ private theorem cal_parse_header {ρ₁ ρ₂ : Placement}
   rcases hspec with ⟨dm, cbs, R, he_eq, hc_fit, hm1, _⟩
   obtain ⟨hin, hc_sh, he_sh, hc_fit2⟩ :=
     kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he he_eq hc_fit
-  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ R)) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ R)) m₁ := by fperm hm1
   obtain ⟨_, rf2a, hr_a, hm2a, hmrel⟩ :=
     memRel_bytes_in_strip ⟨hV₁, hV, hsz'⟩ hm hin.1 hin.2 hm1'
   rw [← hc_sh] at hm2a
@@ -353,7 +348,7 @@ private theorem cal_parse_header {ρ₁ ρ₂ : Placement}
     memRel_dimacs_strip ⟨hV₁, hV, hsz'⟩ hmrel (d₁ := dm) hr_a
   refine ⟨fun _ _ => True, fullEnv_has_parse_header _ _ _ _
     ⟨{ dm with cur := dm.cur + ρ₁.delta ρ 0 }, cbs, Eq rf2b, he_sh, hc_fit2, ?_, ?_⟩⟩
-  · exact sep_cast (sep_eq_subst_b hm2a hm2b) (by ac_rfl)
+  · fperm (sep_eq_subst_b hm2a hm2b)
   · cases parseHeader cbs with
     | none => intro _ _ _; trivial
     | some _ => intro _ _ _ _ _ _ _; trivial
@@ -483,8 +478,9 @@ private theorem cal_zt1 {ρ₁ ρ₂ : Placement}
       (array (t := i32) h.watch_vec wvec ⋆ (array (t := i32) h.repr repr ⋆
       (array (t := i32) h.tarjan_mark tmk ⋆ (array (t := i32) h.tarjan_reach trc ⋆
       (array (t := i32) h.watch_stk wstk ⋆ (array (t := i32) h.min_stk mstk ⋆
-      (array (t := i32) h.glue_used gu ⋆ (array (t := i32) h.last_learned ll ⋆ R)))))))))))) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+      (array (t := i32) h.glue_used gu ⋆
+        (array (t := i32) h.last_learned ll ⋆ R)))))))))))) m₁ := by
+    fperm hm1
   obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
   let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
   obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ := strip_arr_tag hvp hrel0 .values (hAll .values) rfl vals
@@ -526,8 +522,8 @@ private theorem cal_zt1 {ρ₁ ρ₂ : Placement}
     have h2' := sep_eq_subst_b hm2_2 h3'
     have h1' := sep_eq_subst_b hm2_1 h2'
     have h0' := sep_eq_subst_b hm2_0 h1'
-    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy] at h0'
-    exact sep_cast h0' (by dsimp only [h']; ac_rfl)
+    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, h'] at h0' ⊢
+    fperm h0'
   refine ⟨fun _ _ => True, fullEnv_has_zt1 _ _ _ _
     ⟨h', vals, wvals, lmrk, wvec, repr, tmk, trc, wstk, mstk, gu, ll, Eq s11,
       hmx, hmd, hwc, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, hm_out, fun _ _ => trivial⟩⟩
@@ -560,8 +556,8 @@ private theorem cal_zt2 {ρ₁ ρ₂ : Placement}
       (array (t := i32) h.pos pos ⋆ (array (t := i32) h.q_prev qp ⋆
       (array (t := i32) h.q_next qn ⋆ (array (t := i32) h.q_stamp qs ⋆
       (array (t := i32) h.frame_trail ftrl ⋆ (array (t := i32) h.frame_dec fdec ⋆
-      (array64 h.score sc ⋆ (array64 h.sim_sig sig ⋆ R)))))))))))))))))) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+      (array64 h.score sc ⋆ (array64 h.sim_sig sig ⋆ R)))))))))))))))))) m₁ := by
+    fperm hm1
   obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
   let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
   obtain ⟨r2, s1, hr2, hm2_1, hrel1⟩ := strip_arr_tag hvp hrel0 .mark (hAll .mark) rfl mrk
@@ -628,8 +624,8 @@ private theorem cal_zt2 {ρ₁ ρ₂ : Placement}
     have k2 := sep_eq_subst_b hm2_2 k3
     have k1 := sep_eq_subst_b hm2_1 k2
     have k0 := sep_eq_subst_b hm2_0 k1
-    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy] at k0
-    exact sep_cast k0 (by dsimp only [h']; ac_rfl)
+    dsimp only [ArrayFieldTag.ptr, ArrayFieldTag.elemTy, h'] at k0 ⊢
+    fperm k0
   refine ⟨fun _ _ => True, fullEnv_has_zt2 _ _ _ _
     ⟨h', mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl, fdec, sc, sig,
       Eq s17, hmx, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13, l14, l15, l16, l17,
@@ -675,8 +671,8 @@ private theorem cal_parse_dimacs_body {ρ₁ ρ₂ : Placement}
     rw [← hcp_eq] at hsh; exact hsh.symm
   obtain ⟨_, _, hce_eq, hc_fit2⟩ :=
     kInPtr_rel hV₁ hV hs0 hcp_rel hce hpre.cend_eq hpre.cnf_fit
-  have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+  have hm1' : (bytes cp₁ cbs ⋆ (ParseM6Mem (ρ₁.base 1 + 2304#64) h ext vs ⋆ R)) m₁ := by
+    fperm hm1
   obtain ⟨r_a, rf2a, hr_a, hm2a, hrel_a⟩ :=
     memRel_bytes_in_strip hvp hm hInCnf.1 hInCnf.2 hm1'
   have hm1_m6 : ((Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆
@@ -689,8 +685,9 @@ private theorem cal_parse_dimacs_body {ρ₁ ρ₂ : Placement}
   let δ₂ := ρ₁.delta ρ 2
   let h' := relocateFullHdr h δ₀ δ₂
   have hm_m6' : (ParseM6Mem (ρ.base 1 + 2304#64) h' ext vs ⋆ Eq rf2b) rf2a := hm2b
-  have hm_full : (bytes (cp₁ + δ₀) cbs ⋆ ParseM6Mem (ρ.base 1 + 2304#64) h' ext vs ⋆ Eq rf2b) m :=
-    sep_cast (sep_eq_subst_b hm2a hm_m6') (by ac_rfl)
+  have hm_full :
+      (bytes (cp₁ + δ₀) cbs ⋆ ParseM6Mem (ρ.base 1 + 2304#64) h' ext vs ⋆ Eq rf2b) m := by
+    fperm (sep_eq_subst_b hm2a hm_m6')
   have hpre' : ParseBodyPre (ρ.base 1 + 2304#64) ce (cp₁ + δ₀) cbs i0 h' ext vs :=
     { m6 := m6Geom_relocate hV rfl hpre.m6.2
       bounds := parseHdrBounds_relocate h δ₀ δ₂ hpre.bounds
@@ -792,8 +789,8 @@ private theorem cal_extend {ρ₁ ρ₂ : Placement}
   rcases hdet with ⟨h, vals, fl, ext, R, hAll, hok, hm1, _⟩
   have hvp : ValidPair kissatRelocCfg ρ₁ ρ := ⟨hV₁, hV, hsz'⟩
   have hm1' : (Eq (h.At (ρ₁.base 1 + 2304#64)) ⋆ (array (t := i8) h.values vals ⋆
-      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+      (array (t := i32) h.flags fl ⋆ (array (t := i32) h.extend_stk ext ⋆ R)))) m₁ := by
+    fperm hm1
   obtain ⟨_, r1, s0, hr1, hm2_0, hrel0⟩ := memRel_fullHdr_strip hvp hm (hd₁ := h) hm1'
   let h' := relocateFullHdr h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2)
   have hlen_vals : i8.bytes * vals.length = ArrayFieldTag.values.elemTy.bytes *
@@ -815,7 +812,7 @@ private theorem cal_extend {ρ₁ ρ₂ : Placement}
       array (t := i32) h'.flags fl ⋆ array (t := i32) h'.extend_stk ext ⋆ Eq s3) m := by
     have k2 := sep_eq_subst_b hm2_2 hm2_3
     have k1 := sep_eq_subst_b hm2_1 k2
-    exact sep_cast (sep_eq_subst_b hm2_0 k1) (by ac_rfl)
+    fperm (sep_eq_subst_b hm2_0 k1)
   exact ⟨fun _ _ => True, fullEnv_has_extend _ _ _ _
     ⟨h', vals, fl, ext, Eq s3, extendStackOk_relocate h (ρ₁.delta ρ 0) (ρ₁.delta ρ 2) hok,
       hm_out, fun _ _ _ _ => trivial⟩⟩
@@ -845,8 +842,8 @@ private theorem cal_check_model {ρ₁ ρ₂ : Placement}
     kInPtr_rel hV₁ hV (hsz' 0 (by decide)) hc he he_eq hc_fit
   dsimp only [kDataPtr, ValRel] at hv
   rcases hv with ⟨_, hv_sh⟩
-  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ (bytes v₁ vbs ⋆ R))) m₁ :=
-    sep_cast hm1 (by ac_rfl)
+  have hm1' : (bytes c₁ cbs ⋆ (Eq (dm.At (ρ₁.base 1 + 2304#64)) ⋆ (bytes v₁ vbs ⋆ R))) m₁ := by
+    fperm hm1
   obtain ⟨r1, _, hr1, hm2_0, hrel0⟩ :=
     memRel_bytes_in_strip hvp hm hin.1 hin.2 hm1'
   rw [← hc_sh] at hm2_0
@@ -854,8 +851,8 @@ private theorem cal_check_model {ρ₁ ρ₂ : Placement}
   obtain ⟨_, s2, _, hm2_2, _⟩ := memRel_bytes_rdata_strip hvp hrel1 hInV hr2
   rw [← hv_sh] at hm2_2
   have hm_out : (bytes c cbs ⋆ Eq ({ dm with cur := dm.cur + ρ₁.delta ρ 0 }.At
-      (ρ.base 1 + 2304#64)) ⋆ bytes v vbs ⋆ Eq s2) m :=
-    sep_cast (sep_eq_subst_b hm2_0 (sep_eq_subst_b hm2_1 hm2_2)) (by ac_rfl)
+      (ρ.base 1 + 2304#64)) ⋆ bytes v vbs ⋆ Eq s2) m := by
+    fperm (sep_eq_subst_b hm2_0 (sep_eq_subst_b hm2_1 hm2_2))
   exact ⟨fun _ _ => True, fullEnv_has_check_model _ _ _ _
     ⟨_, cbs, vbs, Eq s2, he_sh, hc_fit2, hmv_le, hv_le, hm_out, fun _ _ _ _ _ => trivial⟩⟩
 

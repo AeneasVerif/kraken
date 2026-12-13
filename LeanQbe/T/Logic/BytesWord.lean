@@ -7,10 +7,13 @@ module
 public import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 public import LeanQbe.T.Logic.FrameCalc.Std.BytesU32
 public import LeanQbe.T.Logic.FrameCalc.Std.Index64
+public import LeanQbe.T.Logic.Cells
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.BytesUnaligned
 import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.FrameCalc.C0StepperLemmas
 meta import LeanQbe.T.Logic.BvBitsTactics
+meta import LeanQbe.T.Logic.FrameCalc.Registry
 
 /-!
 # Canonical LE/BE Multi-Byte Word Codecs, `bswap`, & Store Fusion (`LeanQbe.T.Logic.BytesWord`)
@@ -1364,6 +1367,566 @@ theorem bytes_store_u32_le_chain {bs pk1 pk2 pk3 pk4 : List UInt8} {off : Nat} {
     rw [h4, show (24 : Nat) = 8 * 3 from rfl, toBytes1_byteOf v 3,
       list_take_cons_drop_eq_set _ _ _ (by simp [hp3, hp2, hp1]; omega)]
   rw [hp4, hp3, hp2, hp1]; rfl
+
+/-! ## 7. Native `C0Stepper` / `BytesTactics` Codec, `bswapBits`, & `wordsToBytes` Bridges -/
+
+@[framecalc norm]
+theorem word8Array_eq_array64 (a : BitVec 64) (xs : List (BitVec 64)) :
+    LeanQbe.Bedrock2.Test.word8Array a xs = array64 a xs :=
+  (array64_eq_word8Array a xs).symm
+
+theorem u16ToBytesBE_eq_u16ToBytesLE_bswap16 (w : BitVec 16) :
+    u16ToBytesBE w = u16ToBytesLE (bswap16 w) := by
+  obtain ⟨h1, h0⟩ := byteOf_packU16BE (byteOf w 0) (byteOf w 1)
+  simp only [u16ToBytesBE, u16ToBytesLE, bswap16, h0, h1]
+
+private theorem bswapBits_go_getLsbD_bw {w : Nat} (x : BitVec w) :
+    ∀ (n j : Nat), j < 8 * n →
+      (bswapBits.go x n).getLsbD j = x.getLsbD (8 * (n - 1 - j / 8) + j % 8)
+  | 0, _, hj => absurd hj (by omega)
+  | n + 1, j, hj => by
+    simp only [bswapBits.go, BitVec.getLsbD_cast, BitVec.getLsbD_append]
+    by_cases h8 : j < 8
+    · simp only [h8, ↓reduceIte, BitVec.getLsbD_extractLsb', decide_true, Bool.true_and]
+      congr 1; omega
+    · simp only [h8, ↓reduceIte, bswapBits_go_getLsbD_bw x n (j - 8) (by omega)]
+      congr 1; omega
+
+private theorem u8Bv_shl_getLsbD {w : Nat} (b : UInt8) (s j : Nat) (hj : j < w) :
+    (u8Bv w b <<< s).getLsbD j =
+      if s ≤ j ∧ j < s + 8 then b.toBitVec.getLsbD (j - s) else false := by
+  dsimp only [u8Bv]
+  simp only [BitVec.getLsbD_shiftLeft, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and]
+  by_cases hs : s ≤ j
+  · by_cases h8 : j < s + 8
+    · simp only [hs, h8, and_self, ↓reduceIte, show ¬(j < s) by omega, decide_false, Bool.not_false,
+        Bool.true_and, show j - s < w by omega, decide_true]
+    · simp only [hs, h8, and_false, ↓reduceIte,
+        BitVec.getLsbD_of_ge _ _ (show 8 ≤ j - s by omega), Bool.and_false]
+  · simp [hs]
+
+private theorem u8Bv_getLsbD {w : Nat} (b : UInt8) (j : Nat) (hj : j < w) :
+    (u8Bv w b).getLsbD j = if j < 8 then b.toBitVec.getLsbD j else false := by
+  simpa only [BitVec.shiftLeft_zero, Nat.zero_le, true_and, Nat.zero_add, Nat.sub_zero] using
+    u8Bv_shl_getLsbD (w := w) b 0 j hj
+
+private theorem byteOf_getLsbD_bw {w : Nat} (x : BitVec w) (k i : Nat) (hi : i < 8) :
+    (byteOf x k).toBitVec.getLsbD i = x.getLsbD (8 * k + i) := by
+  simp only [byteOf_toBitVec, BitVec.getLsbD_setWidth, hi, decide_true, Bool.true_and,
+    BitVec.getLsbD_ushiftRight, Nat.add_comm]
+
+@[scoped grind hom]
+theorem bswapBits16_eq_bswap16 (w : BitVec 16) : bswapBits w = bswap16 w := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
+    bswapBits_go_getLsbD_bw w 2 j hj]
+  dsimp only [bswap16, packU16BE]
+  rw [BitVec.getLsbD_or, u8Bv_shl_getLsbD _ 8 j hj, u8Bv_getLsbD _ j hj]
+  by_cases h8 : j < 8
+  · simp only [h8, ↓reduceIte, show ¬(8 ≤ j ∧ j < 8 + 8) by omega, Bool.false_or,
+      byteOf_getLsbD_bw _ _ _ h8]
+    congr 1; omega
+  · simp only [h8, ↓reduceIte, show 8 ≤ j ∧ j < 8 + 8 by omega, Bool.or_false,
+      byteOf_getLsbD_bw _ _ (j - 8) (by omega)]
+    congr 1; omega
+
+@[scoped grind hom]
+theorem bswapBits32_eq_bswap32 (w : BitVec 32) : bswapBits w = bswap32 w := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
+    bswapBits_go_getLsbD_bw w 4 j hj]
+  dsimp only [bswap32, packU32BE]
+  simp only [BitVec.getLsbD_or, u8Bv_shl_getLsbD _ _ j hj, u8Bv_getLsbD _ j hj]
+  rcases (by omega : j < 8 ∨ (8 ≤ j ∧ j < 16) ∨ (16 ≤ j ∧ j < 24) ∨ (24 ≤ j ∧ j < 32)) with
+    h0 | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · simp only [h0, show ¬(24 ≤ j ∧ j < 32) by omega, show ¬(16 ≤ j ∧ j < 24) by omega,
+      show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte, Bool.false_or, byteOf_getLsbD_bw _ _ _ h0]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show 8 ≤ j ∧ j < 16 by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 8) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show 16 ≤ j ∧ j < 24 by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 16) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show 24 ≤ j ∧ j < 32 by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.or_false, byteOf_getLsbD_bw _ _ (j - 24) (by omega)]
+    congr 1; omega
+
+@[scoped grind hom]
+theorem bswapBits64_eq_bswap64 (w : BitVec 64) : bswapBits w = bswap64 w := by
+  apply BitVec.eq_of_getLsbD_eq; intro j hj
+  rw [bswapBits, BitVec.getLsbD_setWidth, decide_eq_true hj, Bool.true_and,
+    bswapBits_go_getLsbD_bw w 8 j hj]
+  dsimp only [bswap64, packU64BE]
+  simp only [BitVec.getLsbD_or, u8Bv_shl_getLsbD _ _ j hj, u8Bv_getLsbD _ j hj]
+  rcases (by omega : j < 8 ∨ (8 ≤ j ∧ j < 16) ∨ (16 ≤ j ∧ j < 24) ∨ (24 ≤ j ∧ j < 32) ∨
+      (32 ≤ j ∧ j < 40) ∨ (40 ≤ j ∧ j < 48) ∨ (48 ≤ j ∧ j < 56) ∨ (56 ≤ j ∧ j < 64)) with
+    h0 | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩ | ⟨h1, h2⟩
+  · simp only [h0, show ¬(56 ≤ j ∧ j < 64) by omega, show ¬(48 ≤ j ∧ j < 56) by omega,
+      show ¬(40 ≤ j ∧ j < 48) by omega, show ¬(32 ≤ j ∧ j < 40) by omega,
+      show ¬(24 ≤ j ∧ j < 32) by omega, show ¬(16 ≤ j ∧ j < 24) by omega,
+      show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte, Bool.false_or, byteOf_getLsbD_bw _ _ _ h0]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show 8 ≤ j ∧ j < 16 by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 8) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show 16 ≤ j ∧ j < 24 by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 16) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show 24 ≤ j ∧ j < 32 by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 24) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show 32 ≤ j ∧ j < 40 by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 32) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show 40 ≤ j ∧ j < 48 by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 40) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show ¬(56 ≤ j ∧ j < 64) by omega,
+      show 48 ≤ j ∧ j < 56 by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.false_or, Bool.or_false, byteOf_getLsbD_bw _ _ (j - 48) (by omega)]
+    congr 1; omega
+  · simp only [show ¬(j < 8) by omega, show 56 ≤ j ∧ j < 64 by omega,
+      show ¬(48 ≤ j ∧ j < 56) by omega, show ¬(40 ≤ j ∧ j < 48) by omega,
+      show ¬(32 ≤ j ∧ j < 40) by omega, show ¬(24 ≤ j ∧ j < 32) by omega,
+      show ¬(16 ≤ j ∧ j < 24) by omega, show ¬(8 ≤ j ∧ j < 16) by omega, ↓reduceIte,
+      Bool.or_false, byteOf_getLsbD_bw _ _ (j - 56) (by omega)]
+    congr 1; omega
+
+/-! ### Unconditional `[scoped grind hom]` LE slice decode bridges -/
+
+@[scoped grind hom]
+theorem ofInt16_ofBytes_take2_zero_eq (bs : List UInt8) :
+    BitVec.ofInt 16 (Int.ofBytes (bs.take 2)) = readU16LE bs 0 := by
+  unfold readU16LE packU16LE
+  rcases bs with _ | ⟨b0, _ | ⟨b1, rest⟩⟩ <;>
+    simp only [List.take_nil, List.take_succ_cons, List.take_zero, List.getD_eq_getElem?_getD,
+      List.getElem?_nil, List.getElem?_cons_zero, List.getElem?_cons_succ, Option.getD_none,
+      Option.getD_some, u8Bv_eq_ofNat]
+  · rfl
+  · simp [Int.ofBytes, BitVec.ofInt_natCast]
+  · exact bv16_ofInt_ofBytes b0 b1
+
+@[scoped grind hom]
+theorem ofInt16_ofBytes_take2_eq (bs : List UInt8) (off : Nat) :
+    BitVec.ofInt 16 (Int.ofBytes ((bs.drop off).take 2)) = readU16LE bs off := by
+  rw [ofInt16_ofBytes_take2_zero_eq (bs.drop off), readU16LE_drop, Nat.add_zero]
+
+@[scoped grind hom]
+theorem ofInt32_ofBytes_take4_zero_eq (bs : List UInt8) :
+    BitVec.ofInt 32 (Int.ofBytes (bs.take 4)) = readU32LE bs 0 := by
+  rw [FC.BytesU32.ofInt32_ofBytes_take4_zero_eq, ← readU32LE_mul4_eq_u32AtBytes bs 0]
+
+@[scoped grind hom]
+theorem ofInt32_ofBytes_take4_eq (bs : List UInt8) (off : Nat) :
+    BitVec.ofInt 32 (Int.ofBytes ((bs.drop off).take 4)) = readU32LE bs off := by
+  rw [ofInt32_ofBytes_take4_zero_eq (bs.drop off), readU32LE_drop, Nat.add_zero]
+
+private theorem ofInt64_ofBytes_append_zeros (bs : List UInt8) (n : Nat) :
+    Int.ofBytes (bs ++ List.replicate n 0) = Int.ofBytes bs := by
+  induction bs with
+  | nil =>
+    simp only [List.nil_append]
+    induction n with
+    | zero => rfl
+    | succ k ih =>
+      rw [List.replicate_succ, Int.ofBytes_cons, ih]; rfl
+  | cons b rest ih =>
+    rw [List.cons_append, Int.ofBytes_cons, Int.ofBytes_cons, ih]
+
+@[scoped grind hom]
+theorem ofInt64_ofBytes_take8_zero_eq (bs : List UInt8) :
+    BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) = readU64LE bs 0 := by
+  have hpad : BitVec.ofInt 64 (Int.ofBytes ((bs ++ List.replicate 8 0).take 8)) =
+      BitVec.ofInt 64 (Int.ofBytes (bs.take 8)) := by
+    by_cases h8 : 8 ≤ bs.length
+    · rw [List.take_append_of_le_length h8]
+    · rw [List.take_append, List.take_of_length_le (by omega), List.take_replicate,
+        Nat.min_eq_left (by omega), ofInt64_ofBytes_append_zeros]
+  have hget : ∀ k < 8, (bs ++ List.replicate 8 0).getD k 0 = bs.getD k 0 := by
+    intro k hk
+    by_cases hlt : k < bs.length
+    · simp only [List.getD_eq_getElem?_getD, List.getElem?_append_left hlt]
+    · simp only [List.getD_eq_getElem?_getD, List.getElem?_append_right (by omega : bs.length ≤ k),
+        List.getElem?_replicate, show k - bs.length < 8 by omega, ↓reduceIte, Option.getD_some,
+        List.getElem?_eq_none (by omega : bs.length ≤ k), Option.getD_none]
+  rw [← hpad]
+  have h8 : 0 + 8 ≤ (bs ++ List.replicate 8 0).length := by simp
+  have hmain := ofInt64_ofBytes_take8 (bs ++ List.replicate 8 0) 0 h8
+  simp only [List.drop_zero] at hmain
+  rw [hmain]
+  unfold readU64LE
+  rw [hget 0 (by decide), hget 1 (by decide), hget 2 (by decide), hget 3 (by decide),
+    hget 4 (by decide), hget 5 (by decide), hget 6 (by decide), hget 7 (by decide)]
+
+@[scoped grind hom]
+theorem ofInt64_ofBytes_take8_eq (bs : List UInt8) (off : Nat) :
+    BitVec.ofInt 64 (Int.ofBytes ((bs.drop off).take 8)) = readU64LE bs off := by
+  rw [ofInt64_ofBytes_take8_zero_eq (bs.drop off), readU64LE_drop, Nat.add_zero]
+
+/-! ### Direct `loadVal` lemmas for `C0StepperTactics.stepLoad` -/
+
+theorem loadVal_bytes_u16ToBytesLE {m : Mem 64} {a : BitVec 64} {v : BitVec 16}
+    {R : Mem 64 → Prop} (h : (bytes a (u16ToBytesLE v) ⋆ R) m) :
+    loadVal m i16 a = some v := by
+  rw [← int_toBytes2_eq_u16ToBytesLE] at h
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_bytes (n := 16) h FC.C0Stepper.ty_bytes_le_u64_2
+
+theorem loadVal_bytes_u16ToBytesBE {m : Mem 64} {a : BitVec 64} {v : BitVec 16}
+    {R : Mem 64 → Prop} (h : (bytes a (u16ToBytesBE v) ⋆ R) m) :
+    loadVal m i16 a = some (bswap16 v) := by
+  rw [u16ToBytesBE_eq_u16ToBytesLE_bswap16] at h
+  exact loadVal_bytes_u16ToBytesLE h
+
+theorem loadVal_bytes_u32ToBytesLE {m : Mem 64} {a : BitVec 64} {v : BitVec 32}
+    {R : Mem 64 → Prop} (h : (bytes a (u32ToBytesLE v) ⋆ R) m) :
+    loadVal m i32 a = some v := by
+  rw [← int_toBytes4_eq_u32ToBytesLE] at h
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_bytes (n := 32) h FC.C0Stepper.ty_bytes_le_u64_4
+
+theorem loadVal_bytes_u32ToBytesBE {m : Mem 64} {a : BitVec 64} {v : BitVec 32}
+    {R : Mem 64 → Prop} (h : (bytes a (u32ToBytesBE v) ⋆ R) m) :
+    loadVal m i32 a = some (bswap32 v) := by
+  rw [u32ToBytesBE_eq_u32ToBytesLE_bswap32] at h
+  exact loadVal_bytes_u32ToBytesLE h
+
+theorem loadVal_bytes_u64ToBytesLE {m : Mem 64} {a : BitVec 64} {v : BitVec 64}
+    {R : Mem 64 → Prop} (h : (bytes a (u64ToBytesLE v) ⋆ R) m) :
+    loadVal m i64 a = some v := by
+  rw [← int_toBytes8_eq_u64ToBytesLE] at h
+  exact FC.C0Stepper.loadVal_toBytes_bv_of_bytes (n := 64) h FC.C0Stepper.ty_bytes_le_u64_8
+
+theorem loadVal_bytes_u64ToBytesBE {m : Mem 64} {a : BitVec 64} {v : BitVec 64}
+    {R : Mem 64 → Prop} (h : (bytes a (u64ToBytesBE v) ⋆ R) m) :
+    loadVal m i64 a = some (bswap64 v) := by
+  rw [u64ToBytesBE_eq_u64ToBytesLE_bswap64] at h
+  exact loadVal_bytes_u64ToBytesLE h
+
+theorem loadVal_bytes_readU16LE {m : Mem 64} {a : BitVec 64} {bs : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} (h : (bytes a ((bs.drop off).take 2) ⋆ R) m)
+    (hl : ((bs.drop off).take 2).length = 2) :
+    loadVal m i16 a = some (readU16LE bs off) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 16) h hl FC.C0Stepper.ty_bytes_le_u64_2,
+    ofInt16_ofBytes_take2_eq]
+
+theorem loadVal_bytes_readU16LE_zero {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a (bs.take 2) ⋆ R) m)
+    (hl : (bs.take 2).length = 2) :
+    loadVal m i16 a = some (readU16LE bs 0) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 16) h hl FC.C0Stepper.ty_bytes_le_u64_2,
+    ofInt16_ofBytes_take2_zero_eq]
+
+theorem loadVal_bytes_readU32LE {m : Mem 64} {a : BitVec 64} {bs : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} (h : (bytes a ((bs.drop off).take 4) ⋆ R) m)
+    (hl : ((bs.drop off).take 4).length = 4) :
+    loadVal m i32 a = some (readU32LE bs off) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 32) h hl FC.C0Stepper.ty_bytes_le_u64_4,
+    ofInt32_ofBytes_take4_eq]
+
+theorem loadVal_bytes_readU32LE_zero {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a (bs.take 4) ⋆ R) m)
+    (hl : (bs.take 4).length = 4) :
+    loadVal m i32 a = some (readU32LE bs 0) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 32) h hl FC.C0Stepper.ty_bytes_le_u64_4,
+    ofInt32_ofBytes_take4_zero_eq]
+
+theorem loadVal_bytes_readU64LE {m : Mem 64} {a : BitVec 64} {bs : List UInt8} {off : Nat}
+    {R : Mem 64 → Prop} (h : (bytes a ((bs.drop off).take 8) ⋆ R) m)
+    (hl : ((bs.drop off).take 8).length = 8) :
+    loadVal m i64 a = some (readU64LE bs off) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 64) h hl FC.C0Stepper.ty_bytes_le_u64_8,
+    ofInt64_ofBytes_take8_eq]
+
+theorem loadVal_bytes_readU64LE_zero {m : Mem 64} {a : BitVec 64} {bs : List UInt8}
+    {R : Mem 64 → Prop} (h : (bytes a (bs.take 8) ⋆ R) m)
+    (hl : (bs.take 8).length = 8) :
+    loadVal m i64 a = some (readU64LE bs 0) := by
+  rw [FC.C0Stepper.loadVal_bits_of_bytes (n := 64) h hl FC.C0Stepper.ty_bytes_le_u64_8,
+    ofInt64_ofBytes_take8_zero_eq]
+
+/-! ### Direct `bytes` store-collapse equalities for `BytesTactics` (`framecalc.bytesWord`) -/
+
+private theorem int_toBytes1_bv8 (v : BitVec 8) :
+    Int.toBytes 1 v.toInt = [UInt8.ofBitVec v] := by
+  rw [toBytes_bv_eq_toNat 1 v]
+  have h1 : v.toNat = (UInt8.ofBitVec v).toNat := by simp [UInt8.toNat_ofBitVec]
+  rw [h1]; exact toBytes_u8 (UInt8.ofBitVec v)
+
+theorem replace_toBytes1_eq_set (bs : List UInt8) (off : Nat) (v : BitVec 8)
+    (hbnd : off + 1 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 1 v.toInt ++ bs.drop (off + 1) = bs.set off (UInt8.ofBitVec v) := by
+  rw [int_toBytes1_bv8]; exact list_take_cons_drop_eq_set bs off _ (by omega)
+
+theorem prefix_toBytes1_eq_set (bs : List UInt8) (v : BitVec 8) (hbnd : 1 ≤ bs.length) :
+    Int.toBytes 1 v.toInt ++ bs.drop 1 = bs.set 0 (UInt8.ofBitVec v) := by
+  simpa using replace_toBytes1_eq_set bs 0 v hbnd
+
+theorem replace_toBytes2_eq_writeU16LE (bs : List UInt8) (off : Nat) (v : BitVec 16)
+    (hbnd : off + 2 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 2 v.toInt ++ bs.drop (off + 2) = writeU16LE bs off v :=
+  bytes_store_i16_cell hbnd rfl
+
+theorem prefix_toBytes2_eq_writeU16LE (bs : List UInt8) (v : BitVec 16) (hbnd : 2 ≤ bs.length) :
+    Int.toBytes 2 v.toInt ++ bs.drop 2 = writeU16LE bs 0 v := by
+  simpa using replace_toBytes2_eq_writeU16LE bs 0 v hbnd
+
+theorem replace_toBytes4_eq_writeU32LE (bs : List UInt8) (off : Nat) (v : BitVec 32)
+    (hbnd : off + 4 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 4 v.toInt ++ bs.drop (off + 4) = writeU32LE bs off v :=
+  bytes_store_i32_cell hbnd rfl
+
+theorem prefix_toBytes4_eq_writeU32LE (bs : List UInt8) (v : BitVec 32) (hbnd : 4 ≤ bs.length) :
+    Int.toBytes 4 v.toInt ++ bs.drop 4 = writeU32LE bs 0 v := by
+  simpa using replace_toBytes4_eq_writeU32LE bs 0 v hbnd
+
+theorem replace_toBytes8_eq_writeU64LE (bs : List UInt8) (off : Nat) (v : BitVec 64)
+    (hbnd : off + 8 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 8 v.toInt ++ bs.drop (off + 8) = writeU64LE bs off v :=
+  bytes_store_i64_cell hbnd rfl
+
+theorem prefix_toBytes8_eq_writeU64LE (bs : List UInt8) (v : BitVec 64) (hbnd : 8 ≤ bs.length) :
+    Int.toBytes 8 v.toInt ++ bs.drop 8 = writeU64LE bs 0 v := by
+  simpa using replace_toBytes8_eq_writeU64LE bs 0 v hbnd
+
+theorem replace_toBytes2_bswap16_eq_writeU16BE (bs : List UInt8) (off : Nat) (v : BitVec 16)
+    (hbnd : off + 2 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 2 (bswap16 v).toInt ++ bs.drop (off + 2) = writeU16BE bs off v := by
+  rw [int_toBytes2_eq_u16ToBytesLE, ← u16ToBytesBE_eq_u16ToBytesLE_bswap16]
+  exact list_take_2_drop_eq_set2 bs off _ _ hbnd
+
+theorem prefix_toBytes2_bswap16_eq_writeU16BE (bs : List UInt8) (v : BitVec 16)
+    (hbnd : 2 ≤ bs.length) :
+    Int.toBytes 2 (bswap16 v).toInt ++ bs.drop 2 = writeU16BE bs 0 v := by
+  simpa using replace_toBytes2_bswap16_eq_writeU16BE bs 0 v hbnd
+
+theorem replace_toBytes2_bswapBits_eq_writeU16BE (bs : List UInt8) (off : Nat) (v : BitVec 16)
+    (hbnd : off + 2 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 2 (bswapBits v).toInt ++ bs.drop (off + 2) =
+      writeU16BE bs off v := by
+  rw [bswapBits16_eq_bswap16]; exact replace_toBytes2_bswap16_eq_writeU16BE bs off v hbnd
+
+theorem prefix_toBytes2_bswapBits_eq_writeU16BE (bs : List UInt8) (v : BitVec 16)
+    (hbnd : 2 ≤ bs.length) :
+    Int.toBytes 2 (bswapBits v).toInt ++ bs.drop 2 = writeU16BE bs 0 v := by
+  simpa using replace_toBytes2_bswapBits_eq_writeU16BE bs 0 v hbnd
+
+theorem replace_toBytes4_bswap32_eq_writeU32BE (bs : List UInt8) (off : Nat) (v : BitVec 32)
+    (hbnd : off + 4 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 4 (bswap32 v).toInt ++ bs.drop (off + 4) = writeU32BE bs off v :=
+  bytes_store_i32_bswap_cell hbnd rfl
+
+theorem prefix_toBytes4_bswap32_eq_writeU32BE (bs : List UInt8) (v : BitVec 32)
+    (hbnd : 4 ≤ bs.length) :
+    Int.toBytes 4 (bswap32 v).toInt ++ bs.drop 4 = writeU32BE bs 0 v := by
+  simpa using replace_toBytes4_bswap32_eq_writeU32BE bs 0 v hbnd
+
+theorem replace_toBytes4_bswapBits_eq_writeU32BE (bs : List UInt8) (off : Nat) (v : BitVec 32)
+    (hbnd : off + 4 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 4 (bswapBits v).toInt ++ bs.drop (off + 4) =
+      writeU32BE bs off v := by
+  rw [bswapBits32_eq_bswap32]; exact replace_toBytes4_bswap32_eq_writeU32BE bs off v hbnd
+
+theorem prefix_toBytes4_bswapBits_eq_writeU32BE (bs : List UInt8) (v : BitVec 32)
+    (hbnd : 4 ≤ bs.length) :
+    Int.toBytes 4 (bswapBits v).toInt ++ bs.drop 4 = writeU32BE bs 0 v := by
+  simpa using replace_toBytes4_bswapBits_eq_writeU32BE bs 0 v hbnd
+
+theorem replace_toBytes8_bswap64_eq_writeU64BE (bs : List UInt8) (off : Nat) (v : BitVec 64)
+    (hbnd : off + 8 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 8 (bswap64 v).toInt ++ bs.drop (off + 8) = writeU64BE bs off v :=
+  bytes_store_i64_bswap_cell hbnd rfl
+
+theorem prefix_toBytes8_bswap64_eq_writeU64BE (bs : List UInt8) (v : BitVec 64)
+    (hbnd : 8 ≤ bs.length) :
+    Int.toBytes 8 (bswap64 v).toInt ++ bs.drop 8 = writeU64BE bs 0 v := by
+  simpa using replace_toBytes8_bswap64_eq_writeU64BE bs 0 v hbnd
+
+theorem replace_toBytes8_bswapBits_eq_writeU64BE (bs : List UInt8) (off : Nat) (v : BitVec 64)
+    (hbnd : off + 8 ≤ bs.length) :
+    bs.take off ++ Int.toBytes 8 (bswapBits v).toInt ++ bs.drop (off + 8) =
+      writeU64BE bs off v := by
+  rw [bswapBits64_eq_bswap64]; exact replace_toBytes8_bswap64_eq_writeU64BE bs off v hbnd
+
+theorem prefix_toBytes8_bswapBits_eq_writeU64BE (bs : List UInt8) (v : BitVec 64)
+    (hbnd : 8 ≤ bs.length) :
+    Int.toBytes 8 (bswapBits v).toInt ++ bs.drop 8 = writeU64BE bs 0 v := by
+  simpa using replace_toBytes8_bswapBits_eq_writeU64BE bs 0 v hbnd
+
+/-! ### `wordsToBytes{32,64}{,BE}` word-stride slice & replace equalities -/
+
+private theorem replace_flatMap_fixed {α β : Type _} (f : α → List β) (k : Nat)
+    (hfk : ∀ x, (f x).length = k) (ws : List α) (i : Nat) (v : α) (hi : i < ws.length) :
+    (ws.flatMap f).take (k * i) ++ f v ++ (ws.flatMap f).drop (k * i + k) =
+      (ws.set i v).flatMap f := by
+  induction ws generalizing i with
+  | nil => cases hi
+  | cons w rest ih =>
+    cases i with
+    | zero =>
+      simp only [Nat.mul_zero, Nat.zero_add, List.take_zero, List.nil_append, List.flatMap_cons,
+        List.set_cons_zero]
+      rw [List.drop_append, List.drop_of_length_le (by rw [hfk]; exact Nat.le_refl _),
+        List.nil_append, hfk w, Nat.sub_self, List.drop_zero]
+    | succ i' =>
+      simp only [List.flatMap_cons, List.set_cons_succ, List.length_cons] at hi ⊢
+      have hlen : (f w).length ≤ k * (i' + 1) := by rw [hfk, Nat.mul_succ]; omega
+      have hsub1 : k * (i' + 1) - (f w).length = k * i' := by rw [hfk, Nat.mul_succ]; omega
+      have hsub2 : k * (i' + 1) + k - (f w).length = k * i' + k := by
+        rw [hfk, Nat.mul_succ]; omega
+      rw [List.take_append, List.take_of_length_le hlen, hsub1,
+        List.drop_append, List.drop_of_length_le (by omega : (f w).length ≤ k * (i' + 1) + k),
+        List.nil_append, hsub2, List.append_assoc, List.append_assoc,
+        ← List.append_assoc ((rest.flatMap f).take (k * i')), ih i' (by omega)]
+
+theorem wordsToBytes32_slice_eq (ws : List (BitVec 32)) (off : Nat) (hmod : off % 4 = 0)
+    (hbnd : off + 4 ≤ (wordsToBytes32 ws).length) :
+    ((wordsToBytes32 ws).drop off).take 4 = u32ToBytesLE (ws.getD (off / 4) 0#32) := by
+  have hi : off / 4 < ws.length := by rw [wordsToBytes32_length] at hbnd; omega
+  have hoff : 4 * (off / 4) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [list_getD_eq_getElem ws 0#32 hi]
+  unfold wordsToBytes32
+  exact drop_flatMap_fixed u32ToBytesLE 4 u32ToBytesLE_length ws (off / 4) hi
+
+theorem wordsToBytes32_prefix_eq (ws : List (BitVec 32))
+    (hbnd : 4 ≤ (wordsToBytes32 ws).length) :
+    (wordsToBytes32 ws).take 4 = u32ToBytesLE (ws.getD 0 0#32) := by
+  simpa using wordsToBytes32_slice_eq ws 0 rfl hbnd
+
+theorem wordsToBytes32BE_slice_eq (ws : List (BitVec 32)) (off : Nat) (hmod : off % 4 = 0)
+    (hbnd : off + 4 ≤ (wordsToBytes32BE ws).length) :
+    ((wordsToBytes32BE ws).drop off).take 4 = u32ToBytesBE (ws.getD (off / 4) 0#32) := by
+  have hi : off / 4 < ws.length := by rw [wordsToBytes32BE_length] at hbnd; omega
+  have hoff : 4 * (off / 4) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [list_getD_eq_getElem ws 0#32 hi]
+  unfold wordsToBytes32BE
+  exact drop_flatMap_fixed u32ToBytesBE 4 u32ToBytesBE_length ws (off / 4) hi
+
+theorem wordsToBytes32BE_prefix_eq (ws : List (BitVec 32))
+    (hbnd : 4 ≤ (wordsToBytes32BE ws).length) :
+    (wordsToBytes32BE ws).take 4 = u32ToBytesBE (ws.getD 0 0#32) := by
+  simpa using wordsToBytes32BE_slice_eq ws 0 rfl hbnd
+
+theorem wordsToBytes64_slice_eq (ws : List (BitVec 64)) (off : Nat) (hmod : off % 8 = 0)
+    (hbnd : off + 8 ≤ (wordsToBytes64 ws).length) :
+    ((wordsToBytes64 ws).drop off).take 8 = u64ToBytesLE (ws.getD (off / 8) 0#64) := by
+  have hi : off / 8 < ws.length := by rw [wordsToBytes64_length] at hbnd; omega
+  have hoff : 8 * (off / 8) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [list_getD_eq_getElem ws 0#64 hi]
+  unfold wordsToBytes64
+  exact drop_flatMap_fixed u64ToBytesLE 8 u64ToBytesLE_length ws (off / 8) hi
+
+theorem wordsToBytes64_prefix_eq (ws : List (BitVec 64))
+    (hbnd : 8 ≤ (wordsToBytes64 ws).length) :
+    (wordsToBytes64 ws).take 8 = u64ToBytesLE (ws.getD 0 0#64) := by
+  simpa using wordsToBytes64_slice_eq ws 0 rfl hbnd
+
+theorem wordsToBytes64BE_slice_eq (ws : List (BitVec 64)) (off : Nat) (hmod : off % 8 = 0)
+    (hbnd : off + 8 ≤ (wordsToBytes64BE ws).length) :
+    ((wordsToBytes64BE ws).drop off).take 8 = u64ToBytesBE (ws.getD (off / 8) 0#64) := by
+  have hi : off / 8 < ws.length := by rw [wordsToBytes64BE_length] at hbnd; omega
+  have hoff : 8 * (off / 8) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [list_getD_eq_getElem ws 0#64 hi]
+  unfold wordsToBytes64BE
+  exact drop_flatMap_fixed u64ToBytesBE 8 u64ToBytesBE_length ws (off / 8) hi
+
+theorem wordsToBytes64BE_prefix_eq (ws : List (BitVec 64))
+    (hbnd : 8 ≤ (wordsToBytes64BE ws).length) :
+    (wordsToBytes64BE ws).take 8 = u64ToBytesBE (ws.getD 0 0#64) := by
+  simpa using wordsToBytes64BE_slice_eq ws 0 rfl hbnd
+
+theorem wordsToBytes32_replace_eq (ws : List (BitVec 32)) (off : Nat) (v : BitVec 32)
+    (hmod : off % 4 = 0) (hbnd : off + 4 ≤ (wordsToBytes32 ws).length) :
+    (wordsToBytes32 ws).take off ++ Int.toBytes 4 v.toInt ++ (wordsToBytes32 ws).drop (off + 4) =
+      wordsToBytes32 (ws.set (off / 4) v) := by
+  have hi : off / 4 < ws.length := by rw [wordsToBytes32_length] at hbnd; omega
+  have hoff : 4 * (off / 4) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [int_toBytes4_eq_u32ToBytesLE]
+  unfold wordsToBytes32
+  exact replace_flatMap_fixed u32ToBytesLE 4 u32ToBytesLE_length ws (off / 4) v hi
+
+theorem wordsToBytes32_prefix_replace_eq (ws : List (BitVec 32)) (v : BitVec 32)
+    (hbnd : 4 ≤ (wordsToBytes32 ws).length) :
+    Int.toBytes 4 v.toInt ++ (wordsToBytes32 ws).drop 4 = wordsToBytes32 (ws.set 0 v) := by
+  simpa using wordsToBytes32_replace_eq ws 0 v rfl hbnd
+
+theorem wordsToBytes32BE_replace_eq (ws : List (BitVec 32)) (off : Nat) (v : BitVec 32)
+    (hmod : off % 4 = 0) (hbnd : off + 4 ≤ (wordsToBytes32BE ws).length) :
+    (wordsToBytes32BE ws).take off ++ Int.toBytes 4 v.toInt ++
+        (wordsToBytes32BE ws).drop (off + 4) =
+      wordsToBytes32BE (ws.set (off / 4) (bswap32 v)) := by
+  have hi : off / 4 < ws.length := by rw [wordsToBytes32BE_length] at hbnd; omega
+  have hoff : 4 * (off / 4) = off := by omega
+  have hbytes : Int.toBytes 4 v.toInt = u32ToBytesBE (bswap32 v) := by
+    rw [int_toBytes4_eq_u32ToBytesLE, u32ToBytesBE_eq_u32ToBytesLE_bswap32, bswap32_bswap32]
+  conv => lhs; rw [← hoff, hbytes]
+  unfold wordsToBytes32BE
+  exact replace_flatMap_fixed u32ToBytesBE 4 u32ToBytesBE_length ws (off / 4) (bswap32 v) hi
+
+theorem wordsToBytes32BE_prefix_replace_eq (ws : List (BitVec 32)) (v : BitVec 32)
+    (hbnd : 4 ≤ (wordsToBytes32BE ws).length) :
+    Int.toBytes 4 v.toInt ++ (wordsToBytes32BE ws).drop 4 =
+      wordsToBytes32BE (ws.set 0 (bswap32 v)) := by
+  simpa using wordsToBytes32BE_replace_eq ws 0 v rfl hbnd
+
+theorem wordsToBytes64_replace_eq (ws : List (BitVec 64)) (off : Nat) (v : BitVec 64)
+    (hmod : off % 8 = 0) (hbnd : off + 8 ≤ (wordsToBytes64 ws).length) :
+    (wordsToBytes64 ws).take off ++ Int.toBytes 8 v.toInt ++ (wordsToBytes64 ws).drop (off + 8) =
+      wordsToBytes64 (ws.set (off / 8) v) := by
+  have hi : off / 8 < ws.length := by rw [wordsToBytes64_length] at hbnd; omega
+  have hoff : 8 * (off / 8) = off := by omega
+  conv => lhs; rw [← hoff]
+  rw [int_toBytes8_eq_u64ToBytesLE]
+  unfold wordsToBytes64
+  exact replace_flatMap_fixed u64ToBytesLE 8 u64ToBytesLE_length ws (off / 8) v hi
+
+theorem wordsToBytes64_prefix_replace_eq (ws : List (BitVec 64)) (v : BitVec 64)
+    (hbnd : 8 ≤ (wordsToBytes64 ws).length) :
+    Int.toBytes 8 v.toInt ++ (wordsToBytes64 ws).drop 8 = wordsToBytes64 (ws.set 0 v) := by
+  simpa using wordsToBytes64_replace_eq ws 0 v rfl hbnd
+
+theorem wordsToBytes64BE_replace_eq (ws : List (BitVec 64)) (off : Nat) (v : BitVec 64)
+    (hmod : off % 8 = 0) (hbnd : off + 8 ≤ (wordsToBytes64BE ws).length) :
+    (wordsToBytes64BE ws).take off ++ Int.toBytes 8 v.toInt ++
+        (wordsToBytes64BE ws).drop (off + 8) =
+      wordsToBytes64BE (ws.set (off / 8) (bswap64 v)) := by
+  have hi : off / 8 < ws.length := by rw [wordsToBytes64BE_length] at hbnd; omega
+  have hoff : 8 * (off / 8) = off := by omega
+  have hbytes : Int.toBytes 8 v.toInt = u64ToBytesBE (bswap64 v) := by
+    rw [int_toBytes8_eq_u64ToBytesLE, u64ToBytesBE_eq_u64ToBytesLE_bswap64, bswap64_bswap64]
+  conv => lhs; rw [← hoff, hbytes]
+  unfold wordsToBytes64BE
+  exact replace_flatMap_fixed u64ToBytesBE 8 u64ToBytesBE_length ws (off / 8) (bswap64 v) hi
+
+theorem wordsToBytes64BE_prefix_replace_eq (ws : List (BitVec 64)) (v : BitVec 64)
+    (hbnd : 8 ≤ (wordsToBytes64BE ws).length) :
+    Int.toBytes 8 v.toInt ++ (wordsToBytes64BE ws).drop 8 =
+      wordsToBytes64BE (ws.set 0 (bswap64 v)) := by
+  simpa using wordsToBytes64BE_replace_eq ws 0 v rfl hbnd
 
 end
 

@@ -1139,7 +1139,8 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
     unfold connRestArrs
     rw [show ArrSet h_in connDegArrs vs_in =
         (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr vs_in.repr) by
-      simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]; ac_rfl]
+      simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]
+      sep_perm]
       at hc6_carve
     simpa only [sep_assoc] using hc6_carve
   clear hc6_carve
@@ -1165,7 +1166,7 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [show ArrSet h_in factorCountDegArrs vs_in =
                 array (t := i32) h.watch_vec vs_in.watch_vec by
               simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
-              ac_rfl]
+              sep_perm]
             simpa only [sep_assoc] using hmx
           clear hmx
           fcall hDeg
@@ -1174,7 +1175,7 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
               rw [show ArrSet h_in factorCountDegArrs vs_in =
                   array (t := i32) h.watch_vec vs_in.watch_vec by
                 simp only [factorCountDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr]
-                ac_rfl] at hmx_deg
+                sep_perm] at hmx_deg
               simpa only [sep_assoc] using hmx_deg
             clear hmx_deg
             have hi_rp : i.toNat < rp.length := by
@@ -1199,7 +1200,7 @@ private theorem conn_loop6_wp {Γ : Env} {Q : Post []} {X : XPost}
             rw [show ArrSet h_in connDegArrs (vs_in.set .repr rp) =
                 (array (t := i32) h.watch_vec vs_in.watch_vec ⋆ array (t := i32) h.repr rp) by
               simp only [connDegArrs, ArrSet, List.map, ArrSet.sepL, arrset_simp, hwv_ptr, hrp_ptr]
-              ac_rfl]
+              sep_perm]
             simpa only [sep_assoc] using hmx
           have hc6' := hc6.after_rp (by decide) (by decide) (by decide) hrp_len hmx_pk
           exact hCont (vs_in.set .repr rp) mx hc6'

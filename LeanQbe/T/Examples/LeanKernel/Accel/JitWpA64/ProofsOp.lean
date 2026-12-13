@@ -97,7 +97,8 @@ theorem wp_sim_store_dst {ctx : WpCtx} (hctx : WpCtxOk ctx) {k : Nat} {rt : XReg
     dsimp only [slot, jitWpFrameWords, jitFrameWords, maxRegs] at *
     have := Nat.mul_le_mul_left 256 (show st.frames.length ≤ ctx.m.maxDepth by omega)
     omega
-  obtain ⟨⟨z, hz⟩, hmem'⟩ := wpMemInv_store_frame (idx := slot) (BitVec.ofNat 64 newVal) hmem hslotLt
+  obtain ⟨⟨z, hz⟩, hmem'⟩ := wpMemInv_store_frame (idx := slot)
+    (BitVec.ofNat 64 newVal) hmem hslotLt
   have haddr : (ms.data.regs.getXReg .X22).toBitVec + BitVec.ofNat 64 (slotOff dst) =
       ctx.frameBase + BitVec.ofNat 64 (8 * slot) := by
     change ms.data.regs.X22.toBitVec + BitVec.ofNat 64 (slotOff dst) = _
@@ -157,7 +158,8 @@ private theorem wp_sim_binOp_prefix {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : Exe
     Eventually (byteStep1 ctx.img ctx.baseAddr) P ms := by
   refine wp_ev_step1_bind (wp_step_load_vreg hctx hs1 (by simpa using hg0) hinv.pc_eq hinv.x22
     hfw1 hmem) fun ms1 hms1 => ?_
-  have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (4 * (wpInstrStartIdx ctx.m st.fnIdx st.pc + 1)) := by
+  have hpc1 : ms1.pc =
+      ctx.baseAddr + Int64.ofNat (4 * (wpInstrStartIdx ctx.m st.fnIdx st.pc + 1)) := by
     rw [hms1]
   have hx9_1 : ms1.data.regs.X9 = UInt64.ofBitVec (BitVec.ofNat 64 (nthNat st.regs src1)) := by
     rw [hms1]; rfl
@@ -338,7 +340,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iAddReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_addReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec + ms2.data.regs.X10.toBitVec = _
@@ -347,7 +350,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iSubReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_subReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec - ms2.data.regs.X10.toBitVec = _
@@ -356,7 +360,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iMulReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_mulReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec * ms2.data.regs.X10.toBitVec + 0#64 = _
@@ -365,7 +370,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iUdivReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_udivReg hctx hg2 hpc2) ?_
     change (if ms2.data.regs.X10.toBitVec == 0#64 then 0#64
@@ -378,7 +384,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
     have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iMsubReg .X9 .X11 .X10 .X9) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
-    have hg4 : (lowerWpMod ctx.m)[cur + 4]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg4 : (lowerWpMod ctx.m)[cur + 4]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 4 (by omega)]; simp [lowerWpBinOp, h]
     refine wp_ev_step1 (wp_step_udivReg hctx hg2 hpc2) ?_
     refine wp_ev_step1 (wp_step_msubReg hctx hg3 rfl) ?_
@@ -400,7 +407,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iAndReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_andReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec &&& ms2.data.regs.X10.toBitVec = _
@@ -409,7 +417,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iOrrReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_orrReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec ||| ms2.data.regs.X10.toBitVec = _
@@ -418,7 +427,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iEorReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_eorReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec ^^^ ms2.data.regs.X10.toBitVec = _
@@ -427,7 +437,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iLslvReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_lslvReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec <<< (ms2.data.regs.X10.toBitVec.toNat % 64) = _
@@ -436,7 +447,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iLsrvReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_lsrvReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec.ushiftRight (ms2.data.regs.X10.toBitVec.toNat % 64) = _
@@ -445,7 +457,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
   · have hl := hlen4 (by omega)
     have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iAsrvReg .X9 .X9 .X10) := by
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
-    have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
     refine hfinish4 hl hg2 hg3 (wp_step_asrvReg hctx hg2 hpc2) ?_
     change ms2.data.regs.X9.toBitVec.sshiftRight (ms2.data.regs.X10.toBitVec.toNat % 64) = _
@@ -456,7 +469,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
     have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iCset .X9 .NE) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
-    have hg4 : (lowerWpMod ctx.m)[cur + 4]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg4 : (lowerWpMod ctx.m)[cur + 4]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 4 (by omega)]; simp [lowerWpBinOp, h]
     exact hcmp5 (invCond := .NE) hl hg2 hg3 hg4
       (by simpa [res, evalBinOp, h, Nat.mod_mod] using bv64_subs_ceq_eq a b)
@@ -465,7 +479,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
     have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iCset .X9 .CS) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
-    have hg4 : (lowerWpMod ctx.m)[cur + 4]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg4 : (lowerWpMod ctx.m)[cur + 4]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 4 (by omega)]; simp [lowerWpBinOp, h]
     exact hcmp5 (invCond := .CS) hl hg2 hg3 hg4
       (by simpa [res, evalBinOp, h, Nat.mod_mod] using bv64_subs_cult_eq a b)
@@ -474,7 +489,8 @@ private theorem sim_wp_binOp {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [hg 2 (by omega)]; simp [lowerWpBinOp, h]
     have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iCset .X9 .GE) := by
       rw [hg 3 (by omega)]; simp [lowerWpBinOp, h]
-    have hg4 : (lowerWpMod ctx.m)[cur + 4]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+    have hg4 : (lowerWpMod ctx.m)[cur + 4]? =
+        some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
       rw [hg 4 (by omega)]; simp [lowerWpBinOp, h]
     exact hcmp5 (invCond := .GE) hl hg2 hg3 hg4
       (by dsimp only [res, evalBinOp]; rw [h]; exact bv64_subs_cslt_eq a b)
@@ -507,7 +523,8 @@ private theorem sim_wp_load {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
     rw [lowerWpMod_at_instr hf hi (by omega)]; simp [lowerWpInstrAt, hk]
   have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iAddReg .X9 .X19 .X9) := by
     rw [lowerWpMod_at_instr hf hi (by omega)]; simp [lowerWpInstrAt, hk]
-  have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X10) (.reg .X22) (slotOff ins.dst)) := by
+  have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+      some (iStr64 (.reg .X10) (.reg .X22) (slotOff ins.dst)) := by
     rw [lowerWpMod_at_instr hf hi (by omega)]; simp [lowerWpInstrAt, hk]
   refine wp_ev_step1_bind (wp_step_load_vreg hctx hs1' (by simpa using hg0) hinv.pc_eq hinv.x22
     (hfwRegs ins.src1 (by omega)) hmem) fun ms1 hms1 => ?_
@@ -548,7 +565,8 @@ private theorem sim_wp_load {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
       rw [lowerWpMod_at_instr hf hi (by rw [hlen4]; omega)]; unfold lowerWpInstrAt; rw [hk]
       simp [hop]
     refine wp_ev_step1 (wp_step_ldrb_reg hctx hg2 hpc2 (by rw [hx9_2]; exact hld)) ?_
-    have hval : (BitVec.ofInt 8 (Int.ofBytes (((memToBytes st.mem).drop addr).take 1))).zeroExtend 64 =
+    have hval :
+        (BitVec.ofInt 8 (Int.ofBytes (((memToBytes st.mem).drop addr).take 1))).zeroExtend 64 =
         BitVec.ofNat 64 (loadLE st.mem addr w) := by
       rw [hw1]; exact bv_ofBytes_memToBytes_eq_loadLE (w := 1) (by decide) (by omega)
     exact wp_sim_store_dst hctx hf hrl hnr hdst hg3 rfl (by rw [hnext, hlen4]) hinv.mem_len
@@ -560,7 +578,8 @@ private theorem sim_wp_load {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
       rw [lowerWpMod_at_instr hf hi (by rw [hlen4]; omega)]; unfold lowerWpInstrAt; rw [hk]
       simp [hop, opLoad32, opLoad8]
     refine wp_ev_step1 (wp_step_ldr32_reg hctx hg2 hpc2 (by rw [hx9_2]; exact hld)) ?_
-    have hval : (BitVec.ofInt 32 (Int.ofBytes (((memToBytes st.mem).drop addr).take 4))).zeroExtend 64 =
+    have hval :
+        (BitVec.ofInt 32 (Int.ofBytes (((memToBytes st.mem).drop addr).take 4))).zeroExtend 64 =
         BitVec.ofNat 64 (loadLE st.mem addr w) := by
       rw [hw4]; exact bv_ofBytes_memToBytes_eq_loadLE (w := 4) (by decide) (by omega)
     exact wp_sim_store_dst hctx hf hrl hnr hdst hg3 rfl (by rw [hnext, hlen4]) hinv.mem_len
@@ -647,7 +666,8 @@ private theorem sim_wp_store {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide) : val < 2 ^ 64)]
     obtain ⟨⟨z, hz⟩, hstMem⟩ := wpMemInv_store_arena hctx hmem3 hinv.mem_len (hw1 ▸ hbd) htb
     refine wp_ev_step1 (wp_step_strb_reg hctx hg3 hpc3 (by rw [hx9_3]; exact hz)) (.done _ ?_)
-    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4], by rw [storeLE_length, hinv.mem_len],
+    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4],
+      by rw [storeLE_length, hinv.mem_len],
       hx19_3, hx22_3, hsp3, hu3, hinv.depth_eq, fw, curLr, hfwLen, hfwRegs, hfwLr, hcs,
       by dsimp only; rw [hx9_3, show memOpWidth ins.op = 1 from hw1]; exact hstMem⟩
   · have hw4 : w = 4 := by simp [w, memOpWidth, hop, opStore32]
@@ -661,7 +681,8 @@ private theorem sim_wp_store {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide) : val < 2 ^ 64)]
     obtain ⟨⟨z, hz⟩, hstMem⟩ := wpMemInv_store_arena hctx hmem3 hinv.mem_len (hw4 ▸ hbd) htb
     refine wp_ev_step1 (wp_step_str32_reg hctx hg3 hpc3 (by rw [hx9_3]; exact hz)) (.done _ ?_)
-    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4], by rw [storeLE_length, hinv.mem_len],
+    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4],
+      by rw [storeLE_length, hinv.mem_len],
       hx19_3, hx22_3, hsp3, hu3, hinv.depth_eq, fw, curLr, hfwLen, hfwRegs, hfwLr, hcs,
       by dsimp only; rw [hx9_3, show memOpWidth ins.op = 4 from hw4]; exact hstMem⟩
   · have hw8 : w = 8 := by simp [w, memOpWidth, hop, opStore64]
@@ -675,7 +696,8 @@ private theorem sim_wp_store {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
         BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.mod_lt _ (by decide) : val < 2 ^ 64)]
     obtain ⟨⟨z, hz⟩, hstMem⟩ := wpMemInv_store_arena hctx hmem3 hinv.mem_len (hw8 ▸ hbd) htb
     refine wp_ev_step1 (wp_step_str64_reg hctx hg3 hpc3 (by rw [hx9_3]; exact hz)) (.done _ ?_)
-    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4], by rw [storeLE_length, hinv.mem_len],
+    exact ⟨⟨fn, hf, hrl, hnr⟩, by dsimp only; rw [hnext, hlen4],
+      by rw [storeLE_length, hinv.mem_len],
       hx19_3, hx22_3, hsp3, hu3, hinv.depth_eq, fw, curLr, hfwLen, hfwRegs, hfwLr, hcs,
       by dsimp only; rw [hx9_3, show memOpWidth ins.op = 8 from hw8]; exact hstMem⟩
 
@@ -712,7 +734,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
               some (BitVec.ofNat 64 (nthNat regs (srcIdx + i)))) ∧
           ms'.pc = ctx.baseAddr + Int64.ofNat (4 * (wpInstrStartIdx ctx.m fnIdx pc + 10)) ∧
           ms'.data.regs.X19 = UInt64.ofBitVec ctx.arenaBase ∧
-          ms'.data.regs.X22 = UInt64.ofBitVec (ctx.frameBase + BitVec.ofNat 64 (jitWpFrameBytes * d)) ∧
+          ms'.data.regs.X22 =
+            UInt64.ofBitVec (ctx.frameBase + BitVec.ofNat 64 (jitWpFrameBytes * d)) ∧
           ms'.data.regs.SP = UInt64.ofBitVec
             (ctx.sEntry.regs.SP.toBitVec - BitVec.ofNat 64 wpStackBound) ∧
           (∀ r ∈ wpUntouchedRegs, ms'.data.regs.getXReg r = ctx.sEntry.regs.getXReg r) ∧
@@ -762,7 +785,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
     obtain ⟨zSrc, hzSrc, hbvSrc⟩ := wpMemInv_load_frame hmem hsrcLt
     have hsrcAddr : (ms.data.regs.getXReg .X9).toBitVec + BitVec.ofNat 64 0 =
         ctx.frameBase + BitVec.ofNat 64 (8 * srcSlot) := by
-      change ms.data.regs.X9.toBitVec + 0#64 = _; rw [hx9, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
+      change ms.data.regs.X9.toBitVec + 0#64 = _
+      rw [hx9, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
     have hstep4 := wp_step_ldr64_reg hctx hg4
       (ms := { data := ms.data, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 4)) })
       rfl (by rw [hsrcAddr]; exact hzSrc)
@@ -779,7 +803,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
       wpMemInv_store_frame (idx := dstSlot) (BitVec.ofNat 64 (nthNat regs srcIdx)) hmem hdstLt
     have hdstAddr : (d1.regs.getXReg .X10).toBitVec + BitVec.ofNat 64 0 =
         ctx.frameBase + BitVec.ofNat 64 (8 * dstSlot) := by
-      change ms.data.regs.X10.toBitVec + 0#64 = _; rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
+      change ms.data.regs.X10.toBitVec + 0#64 = _
+      rw [hx10, UInt64.toBitVec_ofBitVec, BitVec.add_zero]
     have hstep5 := wp_step_str64_reg hctx hg5
       (ms := { data := d1, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 5)) })
       rfl (by rw [hdstAddr]; exact hzDst)
@@ -787,7 +812,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
     let d2 : MachineData := { d1 with
       dmem := Mem.storeInt d1.dmem ((d1.regs.getXReg .X10).toBitVec + BitVec.ofNat 64 0) 8
         (d1.regs.getRegOrZr64 (.reg .X12)).toInt }
-    have hmem2 : WpMemInv ctx mem (fw.set dstSlot (BitVec.ofNat 64 (nthNat regs srcIdx))) d2.dmem := by
+    have hmem2 :
+        WpMemInv ctx mem (fw.set dstSlot (BitVec.ofNat 64 (nthNat regs srcIdx))) d2.dmem := by
       dsimp only [d2]
       rw [hdstAddr]
       dsimp only [d1, Reg64s.getRegOrZr64, Reg64s.getXReg]
@@ -795,15 +821,18 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
     refine wp_ev_step1 (wp_step_addImm hctx hg6
       (ms := { data := d2, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 6)) }) rfl) ?_
     let d3 : MachineData := { d2 with
-      regs := d2.regs.setRegOrSp64 (.reg .X9) (d2.regs.getRegOrSp64 (.reg .X9) + BitVec.ofNat 64 8) }
+      regs := d2.regs.setRegOrSp64 (.reg .X9)
+        (d2.regs.getRegOrSp64 (.reg .X9) + BitVec.ofNat 64 8) }
     refine wp_ev_step1 (wp_step_addImm hctx hg7
       (ms := { data := d3, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 7)) }) rfl) ?_
     let d4 : MachineData := { d3 with
-      regs := d3.regs.setRegOrSp64 (.reg .X10) (d3.regs.getRegOrSp64 (.reg .X10) + BitVec.ofNat 64 8) }
+      regs := d3.regs.setRegOrSp64 (.reg .X10)
+        (d3.regs.getRegOrSp64 (.reg .X10) + BitVec.ofNat 64 8) }
     refine wp_ev_step1 (wp_step_subImm hctx hg8
       (ms := { data := d4, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 8)) }) rfl) ?_
     let d5 : MachineData := { d4 with
-      regs := d4.regs.setRegOrSp64 (.reg .X11) (d4.regs.getRegOrSp64 (.reg .X11) - BitVec.ofNat 64 1) }
+      regs := d4.regs.setRegOrSp64 (.reg .X11)
+        (d4.regs.getRegOrSp64 (.reg .X11) - BitVec.ofNat 64 1) }
     refine wp_ev_step1 (wp_step_b_relBytes hctx hg9
       (ms := { data := d5, pc := ctx.baseAddr + Int64.ofNat (4 * (cur + 9)) }) rfl
       (toIdx := cur + 3) (by omega)) ?_
@@ -827,7 +856,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
       rw [UInt64.toBitVec_ofBitVec, UInt64.toBitVec_ofNat', UInt64.toBitVec_ofNat']
       apply BitVec.eq_of_toNat_eq; dsimp only [maxRegs] at hnr
       simp only [BitVec.toNat_sub, BitVec.toNat_ofNat]
-      rw [Nat.mod_eq_of_lt (by omega : rem' + 1 < 2 ^ 64), Nat.mod_eq_of_lt (by omega : rem' < 2 ^ 64)]
+      rw [Nat.mod_eq_of_lt (by omega : rem' + 1 < 2 ^ 64),
+        Nat.mod_eq_of_lt (by omega : rem' < 2 ^ 64)]
       omega
     have hu5 : ∀ r ∈ wpUntouchedRegs, d5.regs.getXReg r = ctx.sEntry.regs.getXReg r :=
       untouched_setXReg (r := .X11) (untouched_setXReg (r := .X10) (untouched_setXReg (r := .X9)
@@ -848,7 +878,8 @@ private theorem sim_wp_copy_args {ctx : WpCtx} (hctx : WpCtxOk ctx)
       | succ i' =>
         simpa [Nat.add_assoc, Nat.add_comm 1 i'] using hcopied' i' (by omega)
 
-private theorem sim_wp_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {fn callee : FlatFn0}
+private theorem sim_wp_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState}
+    {fn callee : FlatFn0}
     {ins : Instr0} {ms : MachineState}
     (hinv : WpStateInv ctx st ms)
     (hf : getFn? ctx.m.fns st.fnIdx = some fn)
@@ -875,17 +906,24 @@ private theorem sim_wp_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
     have aux : ∀ (fns : List FlatFn0) (k : Nat), getFn? fns k = some callee → k < fns.length := by
       intro fns; induction fns with
       | nil => intro _ h; cases h
-      | cons _ rest ih => intro k h; cases k with | zero => simp | succ j => exact Nat.succ_lt_succ (ih j h)
+      | cons _ rest ih =>
+        intro k h
+        cases k with
+        | zero => simp
+        | succ j => exact Nat.succ_lt_succ (ih j h)
     exact aux ctx.m.fns ins.imm hcal
   obtain ⟨fw, curLr, hfwLen, hfwRegs, hfwLr, hcs, hmem⟩ := hinv.fw_ex
   let cur := wpInstrStartIdx ctx.m st.fnIdx st.pc
-  have hg0 : (lowerWpMod ctx.m)[cur + 0]? = some (iAddImm (.reg .X9) (.reg .X22) (slotOff ins.src1)) := by
+  have hg0 : (lowerWpMod ctx.m)[cur + 0]? =
+      some (iAddImm (.reg .X9) (.reg .X22) (slotOff ins.src1)) := by
     rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-  have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iAddImm (.reg .X10) (.reg .X22) jitWpFrameBytes) := by
+  have hg1 : (lowerWpMod ctx.m)[cur + 1]? =
+      some (iAddImm (.reg .X10) (.reg .X22) jitWpFrameBytes) := by
     rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
   have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iMovz .X11 (ins.src2 % 256) .LSL0) := by
     rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-  have hg10 : (lowerWpMod ctx.m)[cur + 10]? = some (iAddImm (.reg .X22) (.reg .X22) jitWpFrameBytes) := by
+  have hg10 : (lowerWpMod ctx.m)[cur + 10]? =
+      some (iAddImm (.reg .X22) (.reg .X22) jitWpFrameBytes) := by
     rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
   have hg11 : (lowerWpMod ctx.m)[cur + 11]? =
       some (iBl (relDelta (cur + 11) (wpFnStartIdx ctx.m ins.imm))) := by
@@ -897,12 +935,14 @@ private theorem sim_wp_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
   have hpc3 : ms3.pc = ctx.baseAddr + Int64.ofNat (4 * (cur + 3)) := by rw [hms3]
   have hx9_3 : ms3.data.regs.X9 = UInt64.ofBitVec (ctx.frameBase +
       BitVec.ofNat 64 (8 * (jitWpFrameWords * st.frames.length + ins.src1))) := by
-    rw [hms3, hms2, hms1]; change UInt64.ofBitVec (ms.data.regs.X22.toBitVec + BitVec.ofNat 64 (slotOff ins.src1)) = _
+    rw [hms3, hms2, hms1]
+    change UInt64.ofBitVec (ms.data.regs.X22.toBitVec + BitVec.ofNat 64 (slotOff ins.src1)) = _
     rw [hinv.x22, UInt64.toBitVec_ofBitVec, wpSlotOff_eq hs1Lt]
     exact congrArg UInt64.ofBitVec (wpFrameSlot_addr ctx.frameBase st.frames.length ins.src1)
   have hx10_3 : ms3.data.regs.X10 = UInt64.ofBitVec (ctx.frameBase +
       BitVec.ofNat 64 (8 * (jitWpFrameWords * (st.frames.length + 1) + 0))) := by
-    rw [hms3, hms2, hms1]; change UInt64.ofBitVec (ms.data.regs.X22.toBitVec + BitVec.ofNat 64 jitWpFrameBytes) = _
+    rw [hms3, hms2, hms1]
+    change UInt64.ofBitVec (ms.data.regs.X22.toBitVec + BitVec.ofNat 64 jitWpFrameBytes) = _
     rw [hinv.x22, UInt64.toBitVec_ofBitVec, BitVec.add_assoc, ← BitVec.ofNat_add]
     have hmul : jitWpFrameBytes * st.frames.length + jitWpFrameBytes =
         8 * (jitWpFrameWords * (st.frames.length + 1) + 0) := by
@@ -933,7 +973,8 @@ private theorem sim_wp_call {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} 
   have hpc11 : ms11.pc = ctx.baseAddr + Int64.ofNat (4 * (cur + 11)) := by rw [hms11]
   have hx22_11 : ms11.data.regs.X22 = UInt64.ofBitVec
       (ctx.frameBase + BitVec.ofNat 64 (jitWpFrameBytes * (st.frames.length + 1))) := by
-    rw [hms11]; change UInt64.ofBitVec (ms10.data.regs.X22.toBitVec + BitVec.ofNat 64 jitWpFrameBytes) = _
+    rw [hms11]
+    change UInt64.ofBitVec (ms10.data.regs.X22.toBitVec + BitVec.ofNat 64 jitWpFrameBytes) = _
     rw [hx22_10, UInt64.toBitVec_ofBitVec, BitVec.add_assoc, ← BitVec.ofNat_add]
     have hmul : jitWpFrameBytes * st.frames.length + jitWpFrameBytes =
         jitWpFrameBytes * (st.frames.length + 1) := by
@@ -1044,7 +1085,8 @@ private theorem sim_wp_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {
     have hcs0 : WpCallStackRel ctx.m ctx.baseAddr fw [] 0 curLr := by simpa [hframes] using hcs
     cases hcs0
     refine wp_ev_step1 hstep0 (wp_ev_step1 hstep1 (wp_ev_step1 hstep2 (.done _ ?_)))
-    have hpcOk : Int64.ofInt d2.regs.X30.toBitVec.signed = ctx.baseAddr + Int64.ofNat (4 * wpOkIdx) := by
+    have hpcOk :
+        Int64.ofInt d2.regs.X30.toBitVec.signed = ctx.baseAddr + Int64.ofNat (4 * wpOkIdx) := by
       change Int64.ofInt (ctx.baseAddr + Int64.ofNat (4 * wpOkIdx)).toBitVec.signed = _
       exact int64_ofInt_signed _
     exact ⟨hpcOk, hx0, Nat.mod_lt _ (by decide), hinv.mem_len, hinv.sp, hu2, fw, hfwLen, hmem⟩
@@ -1063,7 +1105,8 @@ private theorem sim_wp_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {
       refine wp_ev_step1 hstep0 (wp_ev_step1 hstep1 (wp_ev_step1 hstep2 ?_))
       have hg12 : (lowerWpMod ctx.m)[callCur + 12]? =
           some (iSubImm (.reg .X22) (.reg .X22) jitWpFrameBytes) := by
-        rw [lowerWpMod_at_instr hcfn hcpc (by simp [wpInstrArmLen, hck])]; simp [lowerWpInstrAt, hck]
+        rw [lowerWpMod_at_instr hcfn hcpc (by simp [wpInstrArmLen, hck])]
+        simp [lowerWpInstrAt, hck]
       have hg13 : (lowerWpMod ctx.m)[callCur + 13]? =
           some (iStr64 (.reg .X0) (.reg .X22) (slotOff fr.dstReg)) := by
         rw [lowerWpMod_at_instr hcfn hcpc (by simp [wpInstrArmLen, hck])]
@@ -1074,7 +1117,8 @@ private theorem sim_wp_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {
         rw [hms3]; change d2.regs.X0 = _; rw [hx0, u64_ofNat_eq_ofBitVec]
       have hx22_3 : ms3.data.regs.X22 = UInt64.ofBitVec
           (ctx.frameBase + BitVec.ofNat 64 (jitWpFrameBytes * rest.length)) := by
-        rw [hms3]; change UInt64.ofBitVec (ms.data.regs.X22.toBitVec - BitVec.ofNat 64 jitWpFrameBytes) = _
+        rw [hms3]
+        change UInt64.ofBitVec (ms.data.regs.X22.toBitVec - BitVec.ofNat 64 jitWpFrameBytes) = _
         rw [hinv.x22, hframes, List.length_cons, UInt64.toBitVec_ofBitVec]
         apply congrArg UInt64.ofBitVec
         have hsum : jitWpFrameBytes * (rest.length + 1) =
@@ -1095,7 +1139,8 @@ private theorem sim_wp_ret {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {
       rw [hstFr]
       exact wp_sim_store_dst hctx hcfn hfrLen hcfnNr hfrDst hg13 hpc3
         (by dsimp only [stBase]; rw [← hfrpc]; exact hpcNextCall) hinv.mem_len
-        (by have := hinv.depth_eq; rw [hframes, List.length_cons] at this; dsimp only [stBase]; omega)
+        (by have := hinv.depth_eq; rw [hframes, List.length_cons] at this
+            dsimp only [stBase]; omega)
         hx0_3 (by rw [hms3]; exact hinv.x19) hx22_3 (by rw [hms3]; exact hinv.sp)
         (by rw [hms3]; exact untouched_setXReg hu2 (by simp))
         hfwLen hfrRegs hfrLr hcsRest (by rw [hms3]; exact hmem)
@@ -1127,16 +1172,19 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
         have hdst : ins.dst < fn.numRegs := by rw [Nat.ble_eq] at hd; omega
         have hg0 : (lowerWpMod ctx.m)[cur + 0]? = some (iMovz .X9 (ins.imm % 65536) .LSL0) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-        have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iMovk .X9 ((ins.imm / 65536) % 65536) .LSL16) := by
+        have hg1 : (lowerWpMod ctx.m)[cur + 1]? =
+            some (iMovk .X9 ((ins.imm / 65536) % 65536) .LSL16) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-        have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+        have hg2 : (lowerWpMod ctx.m)[cur + 2]? =
+            some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
         refine wp_ev_step1 (wp_step_movz hctx (by simpa using hg0) hinv.pc_eq) ?_
         refine wp_ev_step1 (wp_step_movk hctx hg1 rfl) ?_
         have hx9 : UInt64.ofBitVec
             ((((BitVec.ofInt 64 (Int64.ofNat (ins.imm % 65536)).toInt &&& 0xFFFF#64) <<< 0) &&&
               ~~~(0xFFFF#64 <<< 16)) |||
-              ((BitVec.ofInt 64 (Int64.ofNat ((ins.imm / 65536) % 65536)).toInt &&& 0xFFFF#64) <<< 16)) =
+              ((BitVec.ofInt 64 (Int64.ofNat ((ins.imm / 65536) % 65536)).toInt &&&
+                0xFFFF#64) <<< 16)) =
             UInt64.ofBitVec (BitVec.ofNat 64 (ins.imm % u32Mod)) :=
           congrArg UInt64.ofBitVec (bv64_constLo_eq ins.imm)
         exact wp_sim_store_dst hctx hf hrl hnr hdst hg2 rfl
@@ -1151,13 +1199,16 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
       · simp only [hd, ↓reduceIte]
         have hdst : ins.dst < fn.numRegs := by rw [Nat.ble_eq] at hd; omega
         have hdst256 : ins.dst < 256 := by dsimp only [maxRegs] at hnr; omega
-        have hg0 : (lowerWpMod ctx.m)[cur + 0]? = some (iLdr64 .X9 (.reg .X22) (slotOff ins.dst)) := by
+        have hg0 : (lowerWpMod ctx.m)[cur + 0]? =
+            some (iLdr64 .X9 (.reg .X22) (slotOff ins.dst)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
         have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iMovk .X9 (ins.imm % 65536) .LSL32) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-        have hg2 : (lowerWpMod ctx.m)[cur + 2]? = some (iMovk .X9 ((ins.imm / 65536) % 65536) .LSL48) := by
+        have hg2 : (lowerWpMod ctx.m)[cur + 2]? =
+            some (iMovk .X9 ((ins.imm / 65536) % 65536) .LSL48) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-        have hg3 : (lowerWpMod ctx.m)[cur + 3]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+        have hg3 : (lowerWpMod ctx.m)[cur + 3]? =
+            some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
         refine wp_ev_step1 (wp_step_load_vreg hctx hdst256 (by simpa using hg0) hinv.pc_eq hinv.x22
           (hfwRegs ins.dst (by omega)) hmem) ?_
@@ -1168,7 +1219,8 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
             let v1 := (oldVal &&& ~~~(0xFFFF#64 <<< 32)) |||
               ((BitVec.ofInt 64 (Int64.ofNat (ins.imm % 65536)).toInt &&& 0xFFFF#64) <<< 32)
             UInt64.ofBitVec ((v1 &&& ~~~(0xFFFF#64 <<< 48)) |||
-              ((BitVec.ofInt 64 (Int64.ofNat ((ins.imm / 65536) % 65536)).toInt &&& 0xFFFF#64) <<< 48)) =
+              ((BitVec.ofInt 64 (Int64.ofNat ((ins.imm / 65536) % 65536)).toInt &&&
+                0xFFFF#64) <<< 48)) =
             UInt64.ofBitVec (BitVec.ofNat 64
               (nthNat st.regs ins.dst % u32Mod + (ins.imm % u32Mod) * u32Mod)) := by
           dsimp only; rw [bv64_constHi_eq]
@@ -1189,9 +1241,11 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
       · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.ble_eq] at hc
         have hs1' : ins.src1 < 256 := by dsimp only [maxRegs] at hnr; omega
-        have hg0 : (lowerWpMod ctx.m)[cur + 0]? = some (iLdr64 .X9 (.reg .X22) (slotOff ins.src1)) := by
+        have hg0 : (lowerWpMod ctx.m)[cur + 0]? =
+            some (iLdr64 .X9 (.reg .X22) (slotOff ins.src1)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
-        have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
+        have hg1 : (lowerWpMod ctx.m)[cur + 1]? =
+            some (iStr64 (.reg .X9) (.reg .X22) (slotOff ins.dst)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
         refine wp_ev_step1 (wp_step_load_vreg hctx hs1' (by simpa using hg0) hinv.pc_eq hinv.x22
           (hfwRegs ins.src1 (by omega)) hmem) ?_
@@ -1216,7 +1270,8 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
       by_cases hc : (Nat.ble (ins.dst + 1) fn.numRegs && Nat.ble (ins.src1 + 1) fn.numRegs) = true
       · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.ble_eq] at hc
-        by_cases hb : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) = true
+        by_cases hb :
+            inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) = true
         · simp only [hb, ↓reduceIte]
           exact sim_wp_load hctx hinv hf hi hk (by omega) (by omega) hb
         · simp [hb]
@@ -1226,7 +1281,8 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
       by_cases hc : (Nat.ble (ins.src1 + 1) fn.numRegs && Nat.ble (ins.src2 + 1) fn.numRegs) = true
       · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.ble_eq] at hc
-        by_cases hb : inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) = true
+        by_cases hb :
+            inBounds st.mem.length (nthNat st.regs ins.src1 % u64Mod) (memOpWidth ins.op) = true
         · simp only [hb, ↓reduceIte]
           exact sim_wp_store hctx hinv hf hi hk (by omega) (by omega) hb
         · simp [hb]
@@ -1246,12 +1302,14 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
       · simp [hc]
     | jnz =>
       dsimp only
-      by_cases hc : (Nat.ble (ins.src1 + 1) fn.numRegs && Nat.ble (ins.imm + 1) fn.code.length) = true
+      by_cases hc :
+          (Nat.ble (ins.src1 + 1) fn.numRegs && Nat.ble (ins.imm + 1) fn.code.length) = true
       · simp only [hc, ↓reduceIte]
         simp only [Bool.and_eq_true, Nat.ble_eq] at hc
         have hs1' : ins.src1 < 256 := by dsimp only [maxRegs] at hnr; omega
         have hlt : ins.imm < fn.code.length := by omega
-        have hg0 : (lowerWpMod ctx.m)[cur + 0]? = some (iLdr64 .X9 (.reg .X22) (slotOff ins.src1)) := by
+        have hg0 : (lowerWpMod ctx.m)[cur + 0]? =
+            some (iLdr64 .X9 (.reg .X22) (slotOff ins.src1)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
         have hg1 : (lowerWpMod ctx.m)[cur + 1]? = some (iCbz .X9 (relBytes 8)) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]; simp [lowerWpInstrAt, hk]
@@ -1259,10 +1317,12 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
             some (iB (relDelta (cur + 2) (wpInstrStartIdx ctx.m st.fnIdx ins.imm))) := by
           rw [lowerWpMod_at_instr hf hi (by simp [wpInstrArmLen, hk])]
           simp [lowerWpInstrAt, hk, wpJmpTarget, hf, hlt, cur]
-        refine wp_ev_step1_bind (wp_step_load_vreg hctx hs1' (by simpa using hg0) hinv.pc_eq hinv.x22
+        refine wp_ev_step1_bind
+          (wp_step_load_vreg hctx hs1' (by simpa using hg0) hinv.pc_eq hinv.x22
           (hfwRegs ins.src1 (by omega)) hmem) fun ms1 hms1 => ?_
         have hpc1 : ms1.pc = ctx.baseAddr + Int64.ofNat (4 * (cur + 1)) := by rw [hms1]
-        have hx9_1 : ms1.data.regs.X9 = UInt64.ofBitVec (BitVec.ofNat 64 (nthNat st.regs ins.src1)) := by
+        have hx9_1 : ms1.data.regs.X9 =
+            UInt64.ofBitVec (BitVec.ofNat 64 (nthNat st.regs ins.src1)) := by
           rw [hms1]; rfl
         have hu1 : ∀ r ∈ wpUntouchedRegs, ms1.data.regs.getXReg r = ctx.sEntry.regs.getXReg r := by
           rw [hms1]; exact untouched_setXReg hinv.callee_untouched (by simp)
@@ -1275,7 +1335,8 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
             apply BitVec.eq_of_toNat_eq; simpa [u64Mod] using hz
           rw [hbv0] at hstep1; simp only [↓reduceIte] at hstep1
           refine wp_ev_step1 hstep1 (.done _ ?_)
-          exact ⟨⟨fn, hf, hrl, hnr⟩, by simp only [hbeq, ↓reduceIte, hnext]; simp [wpInstrArmLen, hk, cur],
+          exact ⟨⟨fn, hf, hrl, hnr⟩,
+            by simp only [hbeq, ↓reduceIte, hnext]; simp [wpInstrArmLen, hk, cur],
             hinv.mem_len, by rw [hms1]; exact hinv.x19, by rw [hms1]; exact hinv.x22,
             by rw [hms1]; exact hinv.sp, hu1, hinv.depth_eq, fw, curLr, hfwLen, hfwRegs, hfwLr, hcs,
             by rw [hms1]; exact hmem⟩
@@ -1302,7 +1363,8 @@ theorem sim_wp_step {ctx : WpCtx} (hctx : WpCtxOk ctx) {st : ExecState} {ms : Ma
         | none => trivial
         | some callee =>
           dsimp only
-          by_cases ha : (Nat.beq ins.src2 callee.numArgs && Nat.ble (ins.src1 + ins.src2) fn.numRegs) = true
+          by_cases ha :
+              (Nat.beq ins.src2 callee.numArgs && Nat.ble (ins.src1 + ins.src2) fn.numRegs) = true
           · simp only [ha, ↓reduceIte]
             by_cases hdep : Nat.ble 1 st.remDepth = true
             · simp only [hdep, ↓reduceIte]

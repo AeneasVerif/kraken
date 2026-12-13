@@ -553,8 +553,7 @@ private theorem vr_seg_a_readonly_msg (env : MmioEnv 32)
       ((CryptoRegionV2.word spCal 1856 wAll0).asSep ⋆ Eq mOutRest) st.mach.data.dmem := by
     dsimp only at hMem; rw [hWAll0] at hMem
     have hm : ((CryptoRegionV2.word spCal 1856 wAll0).asSep ⋆
-        ((CryptoRegionV2.word pOut 8 outInit).asSep ⋆ Eq mRest)) st.mach.data.dmem :=
-      sep_ac (by sep_perm) hMem
+        ((CryptoRegionV2.word pOut 8 outInit).asSep ⋆ Eq mRest)) st.mach.data.dmem := by fperm hMem
     rw [LeanQbe.T.sep_iff] at hm
     rcases hm with ⟨mW, mOR, hu, hi, hW, hOR⟩
     exact ⟨mOR, hOR, by rw [LeanQbe.T.sep_iff]; exact ⟨mW, mOR, hu, hi, hW, rfl⟩⟩
@@ -1127,8 +1126,7 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
     have h1 : (((CryptoRegionV2.word spBase 1856 stackW).asSep ⋆
         (CryptoRegionV2.word pOut 8 outInit).asSep) ⋆
         (VerifyingKeyRegion vkPtr pkB axW ayW azW atW ⋆
-          (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame)) st.mach.data.dmem :=
-      sep_ac (by sep_perm) hMem
+          (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame)) st.mach.data.dmem := by fperm hMem
     rw [LeanQbe.T.sep_iff] at h1
     rcases h1 with ⟨mW, mR, hu, hi, hW, hR⟩
     have h2 : (((CryptoRegionV2.word spBase 1856 stackW).asSep ⋆
@@ -1164,8 +1162,8 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
     have hOffTo : (BOOT0_START + BitVec.ofNat 32 off).toNat = 0x6000_0000 + off :=
       bv32_add_ofNat_toNat_vr (by omega)
     have h0' : ((CryptoRegionV2.word spBase 1856 stackW).asSep ⋆
-        ((CryptoRegionV2.word pOut 8 outInit).asSep ⋆ Eq mRest)) st.mach.data.dmem :=
-      sep_ac (by sep_perm) hMemRest
+        ((CryptoRegionV2.word pOut 8 outInit).asSep ⋆ Eq mRest)) st.mach.data.dmem := by
+      fperm hMemRest
     rw [LeanQbe.T.sep_iff] at h0'
     rcases h0' with ⟨mW0, mR0, hu0, hi0, hW0, hR0⟩
     have hg0 : st.mach.data.dmem.get?
@@ -1209,8 +1207,8 @@ theorem bao1xBoot0_verify_raw_correct (env : MmioEnv 32)
       (CryptoRegionV2.word spBase 1856 stackW').asSep ⋆
       (CryptoRegionV2.byte pOut 32 rCalcB).asSep ⋆
       VerifyingKeyRegion vkPtr pkB axW ayW azW atW ⋆
-      (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame :=
-    sep_ac (by sep_perm) (sep_reattach_rest
+      (CryptoRegionV2.byte sigPtr 64 sigB).asSep ⋆ frame := by
+    fperm (sep_reattach_rest
       (W := (CryptoRegionV2.word spBase 1856 stackW').asSep ⋆
         (CryptoRegionV2.byte pOut 32 rCalcB).asSep) hMFRest hRest)
   refine ⟨kA + kBCSt, stF, pfxRd, pfxWr, hW, stackW', rCalcB, hBA.trans hBBCSt,

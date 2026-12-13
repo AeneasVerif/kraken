@@ -44,19 +44,19 @@ meta import LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0Cert
 meta import LeanQbeTest.T.Common.AxiomAudit
 
 /-!
-# Arch-Isolated SysV x86-64 Test Suite for `JitX64.EmitC0` (`LkM2dJitX64EmitC0X64Test`)
+# Arch-Isolated SysV x86-64 Stage T2 Test Suite (`LkM2dJitX64EmitC0X64Test`)
 
 Single-architecture x86-64 leaf test (`0` Arm64 / AArch64 / JitA64 / Vll imports, `<= std3`):
 1. Symbolic `Lqb0.lqb0Magic` (`0x4142514C`, `"LQBA"`) wire-header and fail-closed `trapMod0` checks.
-2. Dual `Amd64.Native.stepB` execution: runs the realized SysV x86-64 C0 emitter `emitC0X64Img`
-   (`jit_x64_emit_lqb0`) on encoded `LQB0` wire bytes, checks XED + `dirClean`, verifies
-   byte-for-byte equality with `JitX64.jitCompileLqb0`, and executes the C0-emitted x86-64 machine
-   code under `stepB` on `progCopyXor`, 30-opcode `progAll30Ops`, SFI-trapping programs,
-   `progMalformed` (`headerOk = false`), bad magic / truncated bytes (`decodeMod0 = none`),
-   and small-buffer / zero-work status returns.
-3. Kernel instantiations of `emitC0X64_compiled_jit_spec_fuel`,
-   `emitC0X64_compiled_jit_returns_ok_eq_evalFuelFree`, `emitC0X64_decode_none_trapMod0`,
-   `emitC0X64_header_false_trapMod0`, and `emitC0X64_exists_returns` guarded with `#assert_std3`.
+2. Dual `Amd64.Native.stepB` execution of the unified 6-arg Stage T2 C0 emitter `emitC0X64Img`
+   (`jit_x64_emit_lqb0` with `work_cap_bytes = 8 * workWords` and 32B `JitEmitMeta` readback),
+   XED + `dirClean` decoding, byte-for-byte equality with `JitX64.jitCompileLqb0`, and live `stepB`
+   execution of the C0-emitted x86-64 code with runtime `fuel` in `R9` and dirty `0xAA` arena tail
+   (including `status = 2` out-of-fuel, `status = 2` `OUT_TOO_SMALL`, `status = 3`
+   `WORK_TOO_SMALL`, already-`ModuleOk` fast path, 30-opcode `progAll30Ops`, and SFI traps).
+3. Closed hypothesis-free `jitEmitX64_copyXor_closed_e2e` and unconditional
+   `jitEmitX64_twoStage_reflect` mirroring `LkM2cJitA64EmitC0Arm64Test`, guarded with
+   `#assert_std3`.
 -/
 
 set_option autoImplicit false
@@ -67,6 +67,7 @@ open LeanQbe.T LeanQbe.T.Native
 open LeanQbe.T.Amd64 LeanQbe.T.Amd64.AsmV2 LeanQbe.T.Amd64.Native
 open LeanQbe.T.Examples.LeanKernel.Accel
 open LeanQbe.T.Examples.LeanKernel.Accel.Cert
+open LeanQbe.T.Examples.LeanKernel.Accel.JitCommon
 open LeanQbe.T.Examples.LeanKernel.Accel.JitX64
 open LeanQbe.T.Examples.LeanKernel.Accel.JitX64.EmitC0
 
@@ -150,8 +151,6 @@ private def progAll30Ops : FlatMod0 :=
 private def all30InBs : List UInt8 :=
   [0x78, 0x56, 0x34, 0x12, 0xEF, 0xBE, 0xAD, 0xDE]
 
-private def all30InBuf : Nat := EmitC0.encodeBytesU8 all30InBs
-
 private def all30ExpectedRc : Nat := 0x123456F3
 
 private def all30ExpectedOut : Nat :=
@@ -207,10 +206,11 @@ meta def runStepBLoop (img : CodeImage) (baseAddr ra : Int64) (seed : UInt64) :
       let st' ← (stepB img baseAddr st .done).run seed
       runStepBLoop img baseAddr ra seed n st'
 
-/-- Execute the realized C0 emitter `emitC0X64Img` (`jit_x64_emit_lqb0`) directly via host-free
-`Amd64.Native.stepB` with SysV callee-saved canary registers, returning `(rc, emittedBs)`. -/
+/-- Execute the realized Stage T2 C0 emitter `emitC0X64Img` (`jit_x64_emit_lqb0`) directly via
+host-free `Amd64.Native.stepB` with `work_cap_bytes = 8 * workWords` in `R9`, returning
+`(rc, meta_, emittedBs)` (reading back the 32-byte 4-word `JitEmitMeta` from `work_ptr[0..3]`). -/
 meta def execEmitC0StepB (progBs : List UInt8) (outCap workWords : Nat)
-    (maxSteps : Nat := 200000) : Except String (Nat × List UInt8) := do
+    (maxSteps : Nat := 200000) : Except String (Nat × JitEmitMeta × List UInt8) := do
   let off ← match emitC0X64Img.entry? "jit_x64_emit_lqb0" with
     | some o => pure o
     | none => throw "missing entry jit_x64_emit_lqb0 in emitC0X64Img"
@@ -233,7 +233,7 @@ meta def execEmitC0StepB (progBs : List UInt8) (outCap workWords : Nat)
       rdx := UInt64.ofBitVec outPtr
       rcx := UInt64.ofNat outCap
       r8 := UInt64.ofBitVec workPtr
-      r9 := UInt64.ofNat workWords
+      r9 := UInt64.ofNat (8 * workWords)
       rbx := 0x1111111111111111
       rbp := 0x2222222222222222
       r12 := 0x1212121212121212
@@ -250,24 +250,28 @@ meta def execEmitC0StepB (progBs : List UInt8) (outCap workWords : Nat)
     if stEnd.data.regs.get64 r != regs0.get64 r then
       throw s!"C0 emitter clobbered callee-saved {repr r}"
   let rc := (stEnd.data.regs.get64 .rax).toNat
+  let meta_ ←
+    if workWords >= 4 then
+      match stEnd.data.dmem.loadBytes workPtr 32 with
+      | some bs => pure (decodeJitEmitMeta bs)
+      | none => throw "failed to read 32-byte JitEmitMeta from work_ptr[0..3]"
+    else
+      pure ⟨0, 0, 0, false⟩
   if rc != 0 then
-    pure (rc, [])
+    pure (rc, meta_, [])
   else
-    let lenBs ← match stEnd.data.dmem.loadBytes workPtr 8 with
-      | some bs => pure bs
-      | none => throw "failed to read work_ptr[0]"
-    let outLen := EmitC0.decodeU64LE lenBs
-    if outLen > outCap then
-      throw s!"C0 emitter outLen={outLen} > outCap={outCap}"
-    let codeBs ← match stEnd.data.dmem.loadBytes outPtr outLen with
+    if meta_.totalBytes > outCap then
+      throw s!"C0 emitter totalBytes={meta_.totalBytes} > outCap={outCap}"
+    let codeBs ← match stEnd.data.dmem.loadBytes outPtr meta_.totalBytes with
       | some bs => pure bs
       | none => throw "failed to read emitted machine bytes"
-    pure (rc, codeBs)
+    pure (rc, meta_, codeBs)
 
-/-- Execute a `CodeImage` directly via host-free `Amd64.Native.stepB`, returning
+/-- Execute a `CodeImage` directly via host-free `Amd64.Native.stepB` with runtime `fuel` in `R9`
+and a dirty `0xAA`-filled arena (testing dirty-arena tail zeroing), returning
 `(status, rc, outBuf)`. -/
-meta def execJitImgStepB (img : CodeImage) (m : FlatMod0) (inBs : List UInt8) (scrLen : Nat)
-    (maxSteps : Nat := 10000) : Except String (Nat × Nat × Nat) := do
+meta def execJitImgStepB (img : CodeImage) (outLen maxDepth : Nat) (inBs : List UInt8)
+    (scrLen fuel : Nat) (maxSteps : Nat := 10000) : Except String (Nat × Nat × Nat) := do
   checkAllX64Instrs img.text img.text.size 0
   let baseAddr : Int64 := Int64.ofNat 0x10000000
   let ra : Int64 := Int64.ofNat 0x20000000
@@ -275,14 +279,14 @@ meta def execJitImgStepB (img : CodeImage) (m : FlatMod0) (inBs : List UInt8) (s
   let inPtr : BitVec 64 := BitVec.ofNat 64 0x40000000
   let arenaBase : BitVec 64 := BitVec.ofNat 64 0x50000000
   let frameBase : BitVec 64 := BitVec.ofNat 64 0x60000000
-  let arenaLen := inBs.length + m.outLen + scrLen
-  let frameBytes := jitFrameBufBytes m.maxDepth
-  let stkBound := jitStackBound m.maxDepth
+  let arenaLen := inBs.length + outLen + scrLen
+  let frameBytes := jitFrameBufBytes maxDepth
+  let stkBound := jitStackBound maxDepth
   let dmem0 : Mem 64 := ∅
   let dmem1 := writeMemBytes dmem0 (sp0 - BitVec.ofNat 64 stkBound) (List.replicate stkBound 0)
   let dmem2 := writeMemBytes dmem1 sp0 (Int.toBytes 8 ra.toBitVec.toInt)
   let dmem3 := writeMemBytes dmem2 inPtr inBs
-  let dmem4 := writeMemBytes dmem3 arenaBase (List.replicate arenaLen 0)
+  let dmem4 := writeMemBytes dmem3 arenaBase (List.replicate arenaLen 0xAA)
   let dmem5 := writeMemBytes dmem4 frameBase (List.replicate frameBytes 0)
   let regs0 : Reg64s :=
     { rdi := UInt64.ofBitVec inPtr
@@ -290,7 +294,7 @@ meta def execJitImgStepB (img : CodeImage) (m : FlatMod0) (inBs : List UInt8) (s
       rdx := UInt64.ofBitVec arenaBase
       rcx := UInt64.ofNat arenaLen
       r8 := UInt64.ofBitVec frameBase
-      r9 := UInt64.ofNat m.outLen
+      r9 := UInt64.ofNat fuel
       rbx := 0x1111111111111111
       rbp := 0x2222222222222222
       r12 := 0x1212121212121212
@@ -312,22 +316,27 @@ meta def execJitImgStepB (img : CodeImage) (m : FlatMod0) (inBs : List UInt8) (s
     | some bs => pure bs
     | none => throw "failed to read JIT arena"
   pure (EmitC0.decodeU64LE statusBs, (stEnd.data.regs.get64 .rax).toNat,
-    EmitC0.encodeBytesU8 ((arenaBs.drop inBs.length).take m.outLen))
+    EmitC0.encodeBytesU8 ((arenaBs.drop inBs.length).take outLen))
 
 meta def runC0AndVerifyJit (name : String) (progBs : List UInt8) (inBs : List UInt8)
-    (scrLen : Nat) : Except String (Nat × Nat × Nat) := do
-  let workWords := requiredEmitWorkWords progBs.length
+    (scrLen : Nat) (fuel : Nat := 1000) : Except String (JitEmitMeta × Nat × Nat × Nat) := do
+  let workWords := jitX64EmitWsWords progBs.length
   let outCap := 8192
-  let (rc, codeBs) ← execEmitC0StepB progBs outCap workWords
+  let (rc, meta_, codeBs) ← execEmitC0StepB progBs outCap workWords
   if rc != 0 then
     throw s!"{name}: C0 emitter returned non-zero status {rc}"
   let jitImg ← jitCompileLqb0 (EmitC0.encodeBytesU8 progBs)
   if codeBs != jitImg.text.data.toList then
     throw s!"{name}: C0 emitted bytes ({codeBs.length}B) != jitCompileLqb0 ({jitImg.text.size}B)"
-  let tgt := targetModOfBytes progBs
+  let tgt := emitMod progBs
   if codeBs != specLowerModBytes tgt then
     throw s!"{name}: C0 emitted bytes != specLowerModBytes"
-  execJitImgStepB (emitC0CodeImage codeBs) tgt inBs scrLen
+  if meta_.effOutLen != tgt.outLen || meta_.effMaxDepth != tgt.maxDepth ||
+      meta_.validHeader != wireHeaderOk progBs then
+    throw s!"{name}: JitEmitMeta mismatch: {repr meta_}"
+  let (st, jrc, out) ← execJitImgStepB (emitC0CodeImage codeBs)
+    meta_.effOutLen meta_.effMaxDepth inBs scrLen fuel
+  pure (meta_, st, jrc, out)
 
 #eval show Lean.CoreM Unit from do
   -- 1. Confirm `progAll30Ops` exercises all 30 numeric opcodes `0..29` and wire magic matches
@@ -339,17 +348,29 @@ meta def runC0AndVerifyJit (name : String) (progBs : List UInt8) (inBs : List UI
   let copyBs := modWireBytes progCopyXor
   if EmitC0.decodeU64LE (copyBs.take 4) != lqb0Magic then
     throwError "progCopyXor wire header does not match lqb0Magic"
-  -- 2. Positive C0 -> JIT x86-64 `stepB` runs (`progCopyXor` & 30-opcode `progAll30Ops`).
-  match runC0AndVerifyJit "progCopyXor" copyBs sampleInBs 8 with
+  -- 2. Positive C0 -> JIT x86-64 `stepB` runs (`progCopyXor`, already-`ModuleOk` fast path,
+  --    & 30-opcode `progAll30Ops`), plus runtime out-of-fuel (`status = 2`).
+  match runC0AndVerifyJit "progCopyXor" copyBs sampleInBs 8 256 with
   | .error e => throwError "{e}"
-  | .ok (st, rc, out) =>
-    if st != 0 || rc != 4 || out != sampleOutBuf then
-      throwError "progCopyXor mismatch: ({st}, {rc}, {out})"
-  match runC0AndVerifyJit "progAll30Ops" (modWireBytes progAll30Ops) all30InBs 16 with
+  | .ok (m, st, rc, out) =>
+    if !m.validHeader || st != 0 || rc != 4 || out != sampleOutBuf then
+      throwError "progCopyXor mismatch: ({repr m}, {st}, {rc}, {out})"
+  match runC0AndVerifyJit "progCopyXor_oof" copyBs sampleInBs 8 2 with
   | .error e => throwError "{e}"
-  | .ok (st, rc, out) =>
-    if st != 0 || rc != all30ExpectedRc || out != all30ExpectedOut then
-      throwError "progAll30Ops mismatch: ({st}, {rc}, {out})"
+  | .ok (_, st, rc, _) =>
+    if st != 2 || rc != 0 then
+      throwError "progCopyXor OOF expected (2, 0), got ({st}, {rc})"
+  let wrappedCopyBs := modWireBytes (sfiWrap progCopyXor)
+  match runC0AndVerifyJit "progCopyXor_fastpath" wrappedCopyBs sampleInBs 8 256 with
+  | .error e => throwError "{e}"
+  | .ok (m, st, rc, out) =>
+    if !m.validHeader || st != 0 || rc != 4 || out != sampleOutBuf then
+      throwError "progCopyXor fastpath mismatch: ({repr m}, {st}, {rc}, {out})"
+  match runC0AndVerifyJit "progAll30Ops" (modWireBytes progAll30Ops) all30InBs 16 1000 with
+  | .error e => throwError "{e}"
+  | .ok (m, st, rc, out) =>
+    if !m.validHeader || st != 0 || rc != all30ExpectedRc || out != all30ExpectedOut then
+      throwError "progAll30Ops mismatch: ({repr m}, {st}, {rc}, {out})"
   -- 3. Adversarial SFI & fail-closed wire/header cases.
   let traps : List (String × List UInt8 × List UInt8 × Nat) :=
     [ ("progOobLoad", modWireBytes progOobLoad, [1, 2], 0)
@@ -361,22 +382,39 @@ meta def runC0AndVerifyJit (name : String) (progBs : List UInt8) (inBs : List UI
     , ("badMagicWireBytes", badMagicWireBytes, [], 0)
     , ("truncMagicWireBytes", truncMagicWireBytes, [], 0) ]
   for (nm, wbs, inBs, scrLen) in traps do
-    match runC0AndVerifyJit nm wbs inBs scrLen with
+    match runC0AndVerifyJit nm wbs inBs scrLen 500 with
     | .error e => throwError "{nm}: {e}"
-    | .ok (st, rc, _) =>
+    | .ok (_, st, rc, _) =>
       if st != 1 || rc != 0 then
         throwError "{nm} expected trap (1, 0), got ({st}, {rc})"
-  -- 4. Status error checks: tiny outCap & zero workWords -> `emitC0StatusBufTooSmall` (2).
-  match execEmitC0StepB copyBs 64 (requiredEmitWorkWords copyBs.length) with
-  | .error e => throwError "small outCap check failed: {e}"
-  | .ok (rc, _) =>
-    if rc != 2 then throwError "expected status=2 for outCap=64, got {rc}"
-  match execEmitC0StepB copyBs 8192 0 with
-  | .error e => throwError "zero workWords check failed: {e}"
-  | .ok (rc, _) =>
-    if rc != 2 then throwError "expected status=2 for workWords=0, got {rc}"
+  -- 4. Stage T2 status error checks: `OUT_TOO_SMALL` (2) with 1-retry `totalBytes` &
+  --    `WORK_TOO_SMALL` (3) with zeroed `JitEmitMeta`.
+  match execEmitC0StepB copyBs 64 (jitX64EmitWsWords copyBs.length) with
+  | .error e => throwError "OUT_TOO_SMALL check failed: {e}"
+  | .ok (rc, m, _) =>
+    match jitCompileLqb0 (encodeMod0 progCopyXor) with
+    | .ok img =>
+      if rc != 2 || m.totalBytes != img.text.size || m.effOutLen != 4 || !m.validHeader then
+        throwError "OUT_TOO_SMALL mismatch: rc={rc} meta={repr m} need={img.text.size}"
+    | .error e => throwError "jitCompileLqb0 failed: {e}"
+  match execEmitC0StepB copyBs 8192 4 with
+  | .error e => throwError "WORK_TOO_SMALL check failed: {e}"
+  | .ok (rc, m, _) =>
+    if rc != 3 || m != ⟨0, 0, 0, false⟩ then
+      throwError "WORK_TOO_SMALL mismatch: rc={rc} meta={repr m}"
+  -- 5. Computable machine-free `runJitX64EmitQbeBA` parity check.
+  match runJitX64EmitQbeBA copyBs 4096 128 200000 with
+  | .ok obs =>
+    let m := decodeJitEmitMeta obs.outs[1]!
+    match jitCompileLqb0 (encodeMod0 progCopyXor) with
+    | .ok img =>
+      if obs.rc.toNat != 0 || m.totalBytes != img.text.size ||
+          obs.outs[0]!.take m.totalBytes != img.text.toList then
+        throwError "runJitX64EmitQbeBA mismatch: rc={obs.rc.toNat} meta={repr m}"
+    | .error e => throwError "jitCompileLqb0 failed: {e}"
+  | r => throwError "runJitX64EmitQbeBA failed: {repr r}"
 
-/-! ## 3. Formal Kernel Instantiations & Single-Pass `#assert_std3` Audit -/
+/-! ## 3. Closed Hypothesis-Free Stage T2 E2E & Reflection Witnesses (`#assert_std3`) -/
 
 private theorem modWireBytes_enc {n len : Nat} (h : sizedBytesLen? n = some len) :
     EmitC0.encodeBytesU8 (LeanQbe.T.Native.decodeBytes n) = n :=
@@ -397,16 +435,10 @@ private theorem test_copyXor_len :
 
 private theorem test_copyXor_dec :
     decodeMod0 (EmitC0.encodeBytesU8 (modWireBytes progCopyXor)) = some progCopyXor := by
-  rw [test_copyXor_enc]
-  rfl
-
-private theorem test_copyXor_runSafe :
-    runSafeMod0 progCopyXor (EmitC0.encodeBytesU8 sampleInBs) 8 (2 ^ 6) = .ok (4, sampleOutBuf) :=
-  rfl
+  rw [test_copyXor_enc]; rfl
 
 private theorem test_badMagic_dec_none :
     decodeMod0 (EmitC0.encodeBytesU8 badMagicWireBytes) = none := by
-  have hm : (lqb0Magic + 1) % u32Mod ≠ lqb0Magic := by decide
   have h1 : readWord64 (EmitC0.encodeBytesU8 badMagicWireBytes) 0 % u32Mod =
       (lqb0Magic + 1) % u32Mod := rfl
   have hsz : sizedBytesLen? (EmitC0.encodeBytesU8 badMagicWireBytes) = some 16 :=
@@ -419,13 +451,6 @@ private theorem test_badMagic_dec_none :
   simp only [show Nat.beq (16 % 8) 0 = true from rfl, ↓reduceIte,
     show Nat.ble 2 (16 / 8) = true from rfl, hne, Bool.false_eq_true]
 
-private theorem test_truncMagic_dec_none :
-    decodeMod0 (EmitC0.encodeBytesU8 truncMagicWireBytes) = none := by
-  have hsz : sizedBytesLen? (EmitC0.encodeBytesU8 truncMagicWireBytes) = some 3 :=
-    sizedBytesLen?_encodeBytesNat (by decide)
-  unfold decodeMod0
-  rw [hsz]; simp
-
 private theorem test_malformed_enc :
     EmitC0.encodeBytesU8 (modWireBytes progMalformed) = encodeMod0 progMalformed :=
   modWireBytes_enc (len := 16) rfl
@@ -436,113 +461,152 @@ private theorem test_malformed_len :
 
 private theorem test_malformed_dec :
     decodeMod0 (EmitC0.encodeBytesU8 (modWireBytes progMalformed)) = some progMalformed := by
-  rw [test_malformed_enc]
-  rfl
+  rw [test_malformed_enc]; rfl
 
 private theorem test_malformed_header_false :
     headerOk progMalformed = false := by decide
 
-private theorem test_copyXor_emitC0X64_spec_fuel
-    {outCap workWords : Nat} {obs : NativeObs}
-    (hw1 : 1 ≤ workWords)
-    (hdom : emitC0ExecDom outCap workWords #[modWireBytes progCopyXor] = true)
-    (hr : emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
-      (emitC0ExecAbi outCap workWords) #[modWireBytes progCopyXor] obs)
-    (hrc : obs.rc = emitC0StatusOk) :
-    let jitImg := emitC0CodeImage (emitC0EmittedBytes obs)
-    JitX64.jitCompileLqb0 (encodeMod0 progCopyXor) = .ok jitImg ∧
-    jitImg.text.data.toList = specLowerModBytes (sfiWrap progCopyXor) ∧
-    jitImg.Spec Amd64.Native.byteSem (JitX64.jitFuelDom progCopyXor 4 8 (2 ^ 7))
-      JitX64.jitEntrySym
-      (JitX64.jitAbi 4 (sfiWrap progCopyXor).outLen 8 (sfiWrap progCopyXor).maxDepth)
-      (JitX64.jitFuelPost progCopyXor 8 (2 ^ 7)) := by
-  have hmax : (modWireBytes progCopyXor).length < maxArenaLen := by
-    rw [test_copyXor_len]; decide
-  have ht := emitC0X64_compiled_jit_spec_fuel 4 8 (2 ^ 7) hw1 hdom hr hrc
-    test_copyXor_dec hmax
-  simpa [test_copyXor_enc] using ht
+/-- Closed two-stage Stage-T2 end-to-end reflection witness: native x86-64 `jit_x64_emit_lqb0`
+returning `rc = 0` + native x86-64 execution of the emitted bytes under `(meta.effOutLen,
+meta.effMaxDepth)` returning `status = 0` unconditionally reflects into `runSafeLqb0` /
+`Det.CallSpec` / `Det.evalFuelFree` with ZERO `decodeMod0` or termination assumptions! -/
+theorem jitEmitX64_twoStage_reflect {progBs inBs : List UInt8}
+    {outCap workWords scrLen fuel : Nat} {emitObs jitObs : NativeObs} {out : Nat × Nat}
+    (hlen : progBs.length < maxArenaLen) (hws : jitX64EmitWsWords progBs.length ≤ workWords)
+    (hfit : progBs.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
+    (hEmit : emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
+      (emitC0ExecAbi outCap workWords) #[progBs] emitObs)
+    (hrc0 : emitObs.rc.toNat = emitStatusOk)
+    (hdom : jitFuelDomTotal
+      (match decodeMod0 (EmitC0.encodeBytesU8 progBs) with | none => trapMod0 | some p => p)
+      inBs.length scrLen fuel #[inBs] = true)
+    (hJit :
+      let meta_ := decodeJitEmitMeta emitObs.outs[1]!
+      (emitC0CodeImage (emitC0EmittedBytes emitObs)).Returns Amd64.Native.byteSem
+        JitX64.jitEntrySym
+        (jitAbiFuel inBs.length meta_.effOutLen scrLen meta_.effMaxDepth fuel) #[inBs] jitObs)
+    (hok : decodeJitOk inBs.length (decodeJitEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      some out) :
+    (decodeJitEmitMeta emitObs.outs[1]!).validHeader = true ∧
+    runSafeLqb0 (EmitC0.encodeBytesU8 progBs) (EmitC0.encodeBytesU8 inBs) scrLen fuel = .ok out ∧
+    CallSpec (EmitC0.encodeBytesU8 progBs) (EmitC0.encodeBytesU8 inBs) scrLen (Eq out) ∧
+    (∀ h : ∃ e, (runSafeLqb0 (EmitC0.encodeBytesU8 progBs) (EmitC0.encodeBytesU8 inBs)
+        scrLen (2 ^ e)).isOk,
+      evalFuelFree (EmitC0.encodeBytesU8 progBs) (EmitC0.encodeBytesU8 inBs) scrLen h = out) :=
+  emitC0X64_twoStage_reflect hlen hws hfit hEmit hrc0 hdom hJit hok
 
-private theorem test_copyXor_emitC0X64_evalFuelFree
-    {outCap workWords : Nat} {obs jitObs : NativeObs}
-    (hw1 : 1 ≤ workWords)
-    (hdomEmit : emitC0ExecDom outCap workWords #[modWireBytes progCopyXor] = true)
-    (hrEmit : emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
-      (emitC0ExecAbi outCap workWords) #[modWireBytes progCopyXor] obs)
-    (hrc : obs.rc = emitC0StatusOk)
-    (hdomJit : JitX64.jitFuelDom progCopyXor sampleInBs.length 8 (2 * 2 ^ 6) #[sampleInBs] = true)
-    (hrJit : (emitC0CodeImage (emitC0EmittedBytes obs)).Returns Amd64.Native.byteSem
-      JitX64.jitEntrySym
-      (JitX64.jitAbi sampleInBs.length (sfiWrap progCopyXor).outLen 8
-        (sfiWrap progCopyXor).maxDepth)
-      #[sampleInBs] jitObs) :
-    JitX64.decodeJitOk sampleInBs.length (sfiWrap progCopyXor).outLen jitObs =
-      some (4, sampleOutBuf) := by
-  have hmax : (modWireBytes progCopyXor).length < maxArenaLen := by
+/-- Closed hypothesis-free Stage-T2 existence witness on `progCopyXor`: proves there exist
+conforming native x86-64 `byteSem` observations `emitObs` and `jitObs` such that
+`jit_x64_emit_lqb0` succeeds with `rc = 0`, writes verified metadata `(effOutLen = 4,
+effMaxDepth = 4, validHeader = true)`, and running the emitted bytes returns `status = 0` with
+`(4, sampleOutBuf)`. -/
+theorem jitEmitX64_copyXor_closed_e2e :
+    ∃ (emitObs jitObs : NativeObs),
+      emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
+        (emitC0ExecAbi 4096 128) #[modWireBytes progCopyXor] emitObs ∧
+      emitObs.rc.toNat = emitStatusOk ∧
+      let meta_ := decodeJitEmitMeta emitObs.outs[1]!
+      meta_.effOutLen = 4 ∧ meta_.effMaxDepth = 4 ∧ meta_.validHeader = true ∧
+      (emitC0CodeImage (emitC0EmittedBytes emitObs)).Returns Amd64.Native.byteSem
+        JitX64.jitEntrySym
+        (jitAbiFuel 4 meta_.effOutLen 8 meta_.effMaxDepth 128)
+        #[sampleInBs] jitObs ∧
+      decodeJitOk 4 meta_.effOutLen jitObs = some (4, sampleOutBuf) := by
+  have hlen : (modWireBytes progCopyXor).length < maxArenaLen := by rw [test_copyXor_len]; decide
+  have hws : jitX64EmitWsWords (modWireBytes progCopyXor).length ≤ 128 := by
     rw [test_copyXor_len]; decide
-  have hrun : runSafeLqb0 (EmitC0.encodeBytesU8 (modWireBytes progCopyXor))
-      (EmitC0.encodeBytesU8 sampleInBs) 8 (2 ^ 6) = .ok (4, sampleOutBuf) := by
-    unfold runSafeLqb0
-    rw [test_copyXor_dec]
-    exact test_copyXor_runSafe
-  have hsafe : ∃ e,
-      (runSafeLqb0 (EmitC0.encodeBytesU8 (modWireBytes progCopyXor))
-        (EmitC0.encodeBytesU8 sampleInBs) 8 (2 ^ e)).isOk :=
-    ⟨6, by rw [hrun]; rfl⟩
-  have h1 := emitC0X64_compiled_jit_returns_ok_eq_evalFuelFree hw1 hdomEmit hrEmit hrc
-    test_copyXor_dec hmax test_copyXor_runSafe hdomJit hrJit hsafe
-  rw [evalFuelFree_eq_of_runSafe (e := 6) hrun hsafe] at h1
-  exact h1
+  have hfit : (modWireBytes progCopyXor).length + 4096 + 8 * 128 ≤ maxNativeArenaBytes := by
+    rw [test_copyXor_len]; decide
+  obtain ⟨emitObs, hEmit, _, _⟩ := emitC0X64_exists_returns
+    (progBs := modWireBytes progCopyXor) (outCap := 4096) (workWords := 128) hlen (by decide) hfit
+  have hmeta := emitC0X64_metaRel hlen hws hfit hEmit
+  have hcompEx : ∃ img, JitX64.jitCompileLqb0 (EmitC0.encodeBytesU8 (modWireBytes progCopyXor)) =
+      .ok img := by
+    rw [test_copyXor_enc]
+    exact JitX64.jitCompileLqb0_ok (p := progCopyXor) rfl (by decide)
+  obtain ⟨img, hcomp⟩ := hcompEx
+  have hszLe : img.text.size ≤ 4096 := by
+    have hcomp' : JitX64.jitCompileMod progCopyXor = .ok img := by
+      rw [test_copyXor_enc] at hcomp; unfold JitX64.jitCompileLqb0 at hcomp
+      have hd : decodeMod0 (encodeMod0 progCopyXor) = some progCopyXor := rfl
+      rwa [hd] at hcomp
+    have hcode := JitX64.jitCompileMod_codeOk hcomp'
+    have hle : JitX64.totalX64Bytes (sfiWrap progCopyXor) ≤ 4096 := by decide
+    have hsz := hcode.2.2.1
+    omega
+  have ⟨hrc0, _, _⟩ := emitC0X64_complete hlen hws hfit hEmit hcomp hszLe
+  obtain ⟨img', hcomp', _, hImgEq, hSpec⟩ :=
+    emitC0X64_meta_exec_sound hlen hws hfit hEmit hrc0
+  have hdom : jitFuelDomTotal progCopyXor 4 8 128 #[sampleInBs] = true := by decide
+  have hSpec' := hSpec 4 8 128
+  simp only [test_copyXor_dec] at hSpec'
+  obtain ⟨jitObs, hJit, hRel⟩ := CodeImage.exists_returns_of_spec hSpec' hdom
+  have hrun : runSafeMod0 (sfiWrap progCopyXor) (EmitC0.encodeBytesU8 sampleInBs) 8 128 =
+      .ok (4, sampleOutBuf) := rfl
+  have hmatch : match runSafeMod0 (sfiWrap progCopyXor)
+        (EmitC0.encodeBytesU8 sampleInBs) 8 128 with
+      | .ok (rc, outBuf) =>
+        JitCommon.decodeU64LE jitObs.outs[1]! = 0 ∧ jitObs.rc.toNat = rc ∧
+          JitCommon.encodeBytesU8 ((jitObs.outs[0]!.drop 4).take (sfiWrap progCopyXor).outLen) =
+            outBuf
+      | .stuck => JitCommon.decodeU64LE jitObs.outs[1]! = 1 ∧ jitObs.rc = 0#64
+      | .outOfFuel => JitCommon.decodeU64LE jitObs.outs[1]! = 2 ∧ jitObs.rc = 0#64 :=
+    hRel.2.2.2
+  rw [hrun] at hmatch
+  obtain ⟨hst0, hrcJ, houtJ⟩ := hmatch
+  have houtEq : (decodeJitEmitMeta emitObs.outs[1]!).effOutLen = 4 := by
+    rw [hmeta.1]; unfold emitMod; rw [test_copyXor_dec]; decide
+  have hdepEq : (decodeJitEmitMeta emitObs.outs[1]!).effMaxDepth = 4 := by
+    rw [hmeta.2.1]; unfold emitMod; rw [test_copyXor_dec]; decide
+  have hvalEq : (decodeJitEmitMeta emitObs.outs[1]!).validHeader = true := by
+    rw [hmeta.2.2.1]; unfold wireHeaderOk; rw [test_copyXor_dec]; decide
+  have hdecOk : decodeJitOk 4 (decodeJitEmitMeta emitObs.outs[1]!).effOutLen jitObs =
+      some (4, sampleOutBuf) := by
+    rw [houtEq]
+    unfold decodeJitOk
+    simp only [hRel.1, hst0, beq_self_eq_true, Bool.and_self, ↓reduceIte, hrcJ]
+    exact congrArg some (Prod.ext rfl houtJ)
+  exact ⟨emitObs, jitObs, hEmit, hrc0, houtEq, hdepEq, hvalEq, hJit, hdecOk⟩
 
 private theorem test_badMagic_emitC0X64_trapMod0
     {outCap workWords : Nat} {obs : NativeObs}
-    (hw1 : 1 ≤ workWords)
-    (hdom : emitC0ExecDom outCap workWords #[badMagicWireBytes] = true)
+    (hws : jitX64EmitWsWords badMagicWireBytes.length ≤ workWords)
+    (hfit : badMagicWireBytes.length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
     (hr : emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
       (emitC0ExecAbi outCap workWords) #[badMagicWireBytes] obs)
-    (hrc : obs.rc = emitC0StatusOk) :
+    (hrc0 : obs.rc.toNat = emitStatusOk) :
+    let meta_ := decodeJitEmitMeta obs.outs[1]!
     let jitImg := emitC0CodeImage (emitC0EmittedBytes obs)
+    meta_.effOutLen = 0 ∧ meta_.effMaxDepth = 0 ∧ meta_.validHeader = false ∧
     JitX64.jitCompileLqb0 (EmitC0.encodeBytesU8 badMagicWireBytes) = .ok jitImg ∧
-    JitX64.jitCompileMod trapMod0 = .ok jitImg ∧
-    jitImg.text.data.toList = specLowerModBytes trapMod0 := by
-  obtain ⟨h1, h2, h3, -⟩ := emitC0X64_decode_none_trapMod0 0 0 1 hw1 hdom hr hrc
-    test_badMagic_dec_none
-  exact ⟨h1, h2, h3⟩
+    JitX64.jitCompileMod trapMod0 = .ok jitImg := by
+  obtain ⟨h1, h2, h3, h4, h5, -⟩ := emitC0X64_decode_none_trapMod0 0 0 1
+    (by decide) hws hfit hr hrc0 test_badMagic_dec_none
+  exact ⟨h1, h2, h3, h4, h5⟩
 
 private theorem test_malformed_emitC0X64_trapMod0
     {outCap workWords : Nat} {obs : NativeObs}
-    (hw1 : 1 ≤ workWords)
-    (hdom : emitC0ExecDom outCap workWords #[modWireBytes progMalformed] = true)
+    (hws : jitX64EmitWsWords (modWireBytes progMalformed).length ≤ workWords)
+    (hfit : (modWireBytes progMalformed).length + outCap + 8 * workWords ≤ maxNativeArenaBytes)
     (hr : emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
       (emitC0ExecAbi outCap workWords) #[modWireBytes progMalformed] obs)
-    (hrc : obs.rc = emitC0StatusOk) :
+    (hrc0 : obs.rc.toNat = emitStatusOk) :
+    let meta_ := decodeJitEmitMeta obs.outs[1]!
     let jitImg := emitC0CodeImage (emitC0EmittedBytes obs)
+    meta_.effOutLen = 0 ∧ meta_.effMaxDepth = 0 ∧ meta_.validHeader = false ∧
     JitX64.jitCompileLqb0 (EmitC0.encodeBytesU8 (modWireBytes progMalformed)) = .ok jitImg ∧
-    JitX64.jitCompileMod trapMod0 = .ok jitImg ∧
-    jitImg.text.data.toList = specLowerModBytes trapMod0 := by
-  have hmax : (modWireBytes progMalformed).length < maxArenaLen := by
+    JitX64.jitCompileMod trapMod0 = .ok jitImg := by
+  have hlen : (modWireBytes progMalformed).length < maxArenaLen := by
     rw [test_malformed_len]; decide
-  obtain ⟨h1, h2, h3, -⟩ := emitC0X64_header_false_trapMod0 0 0 1 hw1 hdom hr hrc
-    test_malformed_dec hmax test_malformed_header_false
-  exact ⟨h1, h2, h3⟩
-
-private theorem test_copyXor_emitC0X64_exists_returns :
-    ∃ obs : NativeObs,
-      emitC0X64Img.Returns Amd64.Native.byteSem "jit_x64_emit_lqb0"
-        (emitC0ExecAbi 8192 (requiredEmitWorkWords (modWireBytes progCopyXor).length))
-        #[modWireBytes progCopyXor] obs ∧
-      obs.outs.size = 2 ∧
-      EmitC0Rel (modWireBytes progCopyXor) 8192
-        (requiredEmitWorkWords (modWireBytes progCopyXor).length)
-        obs.rc obs.outs[0]! obs.outs[1]! :=
-  emitC0X64_exists_returns (by unfold requiredEmitWorkWords; omega)
-    (by rw [test_copyXor_len]; decide)
+  obtain ⟨h1, h2, h3, h4, h5, -⟩ := emitC0X64_header_false_trapMod0 0 0 1
+    hlen hws hfit hr hrc0 test_malformed_dec test_malformed_header_false
+  exact ⟨h1, h2, h3, h4, h5⟩
 
 private theorem test_std3_bundle : True :=
-  let _ := @test_copyXor_emitC0X64_spec_fuel
-  let _ := @test_copyXor_emitC0X64_evalFuelFree
+  let _ := @jitEmitX64_twoStage_reflect
+  let _ := @jitEmitX64_copyXor_closed_e2e
   let _ := @test_badMagic_emitC0X64_trapMod0
   let _ := @test_malformed_emitC0X64_trapMod0
-  let _ := @test_copyXor_emitC0X64_exists_returns
   True.intro
 
 #assert_std3 test_std3_bundle

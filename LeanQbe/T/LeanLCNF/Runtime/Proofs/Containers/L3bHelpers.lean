@@ -14,6 +14,7 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
 meta import LeanQbe.T.Logic.C0Grind
 import LeanQbe.T.Logic.FrameCalc.Tactic
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared Array (`tag 246`) Helpers for `Runtime.Proofs.Containers` (`L3bHelpers`)
@@ -187,7 +188,7 @@ public theorem incChildrenObjs_nil (childObjs : List LcnfObj)
           have h0 := (hwf y (List.mem_cons_self ..)).2.2.1
           rw [BitVec.toInt_eq_toNat_cond] at hpos h0
           split at hpos <;> omega
-        have hbv : BitVec.ofNat 32 y.rc.toNat = y.rc := by bv_omega
+        have hbv : BitVec.ofNat 32 y.rc.toNat = y.rc := by wnf_omega
         rw [hbv, withRc_self]
       · simp only [hpos, ↓reduceIte]
     · exact ih (fun z hz => hwf z (List.mem_cons_of_mem y hz))
@@ -310,12 +311,12 @@ public theorem incChildrenObjs_step_hit {fields : List (BitVec 64)} {childObjs :
           split <;> omega
         dsimp only [incRcVal, LcnfObj.withRc]
         rw [ite_eq_left_of_eq_true _ _ (eq_true ⟨hbvPos, hbvLt⟩)]
-        congr 1; bv_omega
+        congr 1; wnf_omega
       · have h0 : childObjs[j].rc.toInt = 0 := by have := hyWf.2.2.1; omega
         have hrc0 : childObjs[j].rc = 0#32 := by
           have hlt32 := childObjs[j].rc.isLt
           rw [BitVec.toInt_eq_toNat_cond] at h0
-          split at h0 <;> bv_omega
+          split at h0 <;> wnf_omega
         simp only [hpos, false_and, ↓reduceIte, incRcVal, withRc_self]
     · rename_i hne
       have had : childObjs[m].addr ≠ childObjs[j].addr := by

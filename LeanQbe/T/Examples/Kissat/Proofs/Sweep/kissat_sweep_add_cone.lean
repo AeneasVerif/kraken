@@ -346,7 +346,7 @@ attribute [irreducible] coneOccScanVarSub coneOccScanNonposSub coneOccScanIterSu
 
 private theorem cone_ws_perm {h : FullHdr} {hp : BitVec 64} {A R : Mem 64 → Prop} {m : Mem 64}
     (hm : (A ⋆ (Eq (h.toBytes.At hp) ⋆ R)) m) : (Eq (h.At hp) ⋆ A ⋆ R) m :=
-  sep_cast hm (by dsimp only [FullHdr.At]; ac_rfl)
+  sep_cast hm (by dsimp only [FullHdr.At]; fperm)
 
 private theorem cone_hdr_assoc {H A R : Mem 64 → Prop} {m : Mem 64}
     (hm : (H ⋆ (A ⋆ R)) m) : (H ⋆ A ⋆ R) m :=

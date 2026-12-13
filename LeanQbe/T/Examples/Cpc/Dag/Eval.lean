@@ -90,21 +90,7 @@ noncomputable def evalDagStep? (d : DagView) (M : Model d.sig) (i : Nat)
     else none
   | .literal => do
     let limbs ← extractLitLimbs? localLits r.a0.toNat r.a1.toNat
-    match op with
-    | .intPos => some ⟨.int, (limbsToNat limbs : Int)⟩
-    | .intNeg => some ⟨.int, -(limbsToNat limbs : Int)⟩
-    | .realLit => do
-      let q ← limbsToRat? limbs
-      letI : RealField M.R := M.realField
-      some ⟨.real, RealField.ofRat (R := M.R) q⟩
-    | .bvLit =>
-      match declSort with
-      | .bv w => some ⟨.bv w, BitVec.ofNat w (limbsToNat limbs)⟩
-      | _ => none
-    | .strLit => do
-      let cs ← limbsToSmtString? limbs
-      some ⟨.seq .char, cs⟩
-    | _ => none
+    evalLitOp? M.realField op declSort limbs
   | .inline0 =>
     evalDagPureOp? d M op declSort [] []
   | .inline1 =>
@@ -200,21 +186,7 @@ noncomputable def evalDagStepStrict? (d : DagView) (M : Model d.sig) (i : Nat)
     else none
   | .literal => do
     let limbs ← extractLitLimbs? localLits r.a0.toNat r.a1.toNat
-    match op with
-    | .intPos => some ⟨.int, (limbsToNat limbs : Int)⟩
-    | .intNeg => some ⟨.int, -(limbsToNat limbs : Int)⟩
-    | .realLit => do
-      let q ← limbsToRat? limbs
-      letI : RealField M.R := M.realField
-      some ⟨.real, RealField.ofRat (R := M.R) q⟩
-    | .bvLit =>
-      match declSort with
-      | .bv w => some ⟨.bv w, BitVec.ofNat w (limbsToNat limbs)⟩
-      | _ => none
-    | .strLit => do
-      let cs ← limbsToSmtString? limbs
-      some ⟨.seq .char, cs⟩
-    | _ => none
+    evalLitOp? M.realField op declSort limbs
   | .inline0 =>
     evalDagPureOp? d M op declSort [] []
   | .inline1 =>
@@ -600,51 +572,35 @@ theorem DagView.evalDagNode_env_agree {d : DagView} {M : Model d.sig} {nodeLim s
           | none => rfl
           | some bChildren =>
             dsimp only
+            have hbind (q : List (Nat × SmtSort) → (VarEnv M.R M.U M.D → Prop) →
+                VarEnv M.R M.U M.D → Prop)
+                (hc : ∀ vars {k₁ k₂ e₁ e₂}, EnvAgreeBelow symLim e₁ e₂ →
+                  (∀ a b, EnvAgreeBelow symLim a b → (k₁ a ↔ k₂ b)) → q vars k₁ e₁ = q vars k₂ e₂) :
+                (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                    let vars ← d.resolveBinderVars? (bVars.map Subtype.val)
+                    some (⟨.bool, q vars (fun e => dynHolds (d.evalDagNode M bBody.1 e)) env₁⟩ :
+                      DynVal M.R M.U M.D)) =
+                (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                    let vars ← d.resolveBinderVars? (bVars.map Subtype.val)
+                    some (⟨.bool, q vars (fun e => dynHolds (d.evalDagNode M bBody.1 e)) env₂⟩ :
+                      DynVal M.R M.U M.D)) := by
+              rcases splitBoundedInitLast? bChildren with _ | ⟨bVars, bBody⟩; · rfl
+              dsimp only [bind, Option.bind]
+              rcases d.resolveBinderVars? (bVars.map Subtype.val) with _ | vars; · rfl
+              dsimp only
+              rw [hc vars hag fun _ _ he => by
+                rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hiLim) he]]
             by_cases hfa : op == .forallOp
-            · simp only [hfa, ↓reduceIte]
-              cases hsp : splitBoundedInitLast? bChildren with
-              | none => rfl
-              | some sp =>
-                rcases sp with ⟨bVars, bBody⟩
-                dsimp only
-                cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-                | none => rfl
-                | some vars =>
-                  dsimp only
-                  have hbodyEq : evalForallVars vars
-                      (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) env₁ =
-                      evalForallVars vars
-                        (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) env₂ := by
-                    apply evalForallVars_congr vars hag
-                    intro e₁ e₂ he
-                    rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hiLim) he]
-                  rw [hbodyEq]
+            · simp only [hfa, ↓reduceIte]; dsimp only [bind, Option.bind] at hbind ⊢
+              rw [hbind evalForallVars fun v {_ _ _ _} ha hk => evalForallVars_congr v ha hk]
             · simp only [hfa, Bool.false_eq_true, ↓reduceIte]
               by_cases hex : op == .existsOp
-              · simp only [hex, ↓reduceIte]
-                cases hsp : splitBoundedInitLast? bChildren with
-                | none => rfl
-                | some sp =>
-                  rcases sp with ⟨bVars, bBody⟩
-                  dsimp only
-                  cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-                  | none => rfl
-                  | some vars =>
-                    dsimp only
-                    have hbodyEq : evalExistsVars vars
-                        (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) env₁ =
-                        evalExistsVars vars
-                          (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) env₂ := by
-                      apply evalExistsVars_congr vars hag
-                      intro e₁ e₂ he
-                      rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hiLim) he]
-                    rw [hbodyEq]
+              · simp only [hex, ↓reduceIte]; dsimp only [bind, Option.bind] at hbind ⊢
+                rw [hbind evalExistsVars fun v {_ _ _ _} ha hk => evalExistsVars_congr v ha hk]
               · simp only [hex, Bool.false_eq_true, ↓reduceIte]
                 have hmap : (bChildren.map fun ⟨c, hc⟩ => d.evalDagNode M c env₁) =
-                    (bChildren.map fun ⟨c, hc⟩ => d.evalDagNode M c env₂) := by
-                  apply List.map_congr_left
-                  rintro ⟨c, hc⟩ _
-                  exact ih c hc (Nat.lt_trans hc hiLim) hag
+                    (bChildren.map fun ⟨c, hc⟩ => d.evalDagNode M c env₂) :=
+                  List.map_congr_left fun ⟨c, hc⟩ _ => ih c hc (Nat.lt_trans hc hiLim) hag
                 rw [hmap]
 
 /-! ### Exact Agreement Between `DagView.evalDagNode` and `Wire.Prob.evalNode` on `PROB` Nodes -/
@@ -814,70 +770,41 @@ theorem DagView.evalDagNode_eq_prob_restrict {d : DagView} (hpwf : d.prob.Wf)
         | none => rfl
         | some bChildren =>
           dsimp only
+          have hbind (q : List (Nat × SmtSort) → (VarEnv M.R M.U M.D → Prop) →
+              VarEnv M.R M.U M.D → Prop) :
+              (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                  let vars ← d.resolveBinderVars? (bVars.map Subtype.val)
+                  some (⟨.bool, q vars (fun e => dynHolds (d.evalDagNode M bBody.1 e)) env⟩ :
+                    DynVal M.R M.U M.D)) =
+              (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                  let vars ← d.prob.resolveBinderVars? (bVars.map Subtype.val)
+                  some (⟨.bool,
+                    q vars (fun e => dynHolds (d.prob.evalNode (d.restrictModel M) bBody.1 e))
+                      env⟩ : DynVal M.R M.U M.D)) := by
+            rcases splitBoundedInitLast? bChildren with _ | ⟨bVars, bBody⟩; · rfl
+            dsimp only [bind, Option.bind]
+            rw [d.resolveBinderVars?_prob fun c hc => by
+              rcases List.mem_map.mp hc with ⟨⟨v, hv⟩, _, rfl⟩
+              have hvP : v < d.prob.nodes.size := Nat.lt_trans hv hi
+              exact ⟨hvP, fun _ => ⟨(d.prob_closure_of_probWf hpwf hvP).1,
+                (d.prob_closure_of_probWf hpwf hvP).2.1⟩⟩]
+            rcases d.prob.resolveBinderVars? (bVars.map Subtype.val) with _ | vars; · rfl
+            dsimp only
+            rw [show (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) =
+              (fun env' => dynHolds (d.prob.evalNode (d.restrictModel M) bBody.1 env')) by
+                funext env'; rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hi) env']]
           by_cases hfa : op == .forallOp
-          · simp only [hfa, ↓reduceIte]
-            cases hsp : splitBoundedInitLast? bChildren with
-            | none => rfl
-            | some sp =>
-              rcases sp with ⟨bVars, bBody⟩
-              dsimp only
-              have hvarsEq : d.resolveBinderVars? (bVars.map Subtype.val) =
-                  d.prob.resolveBinderVars? (bVars.map Subtype.val) := by
-                apply d.resolveBinderVars?_prob
-                intro c hc
-                rcases List.mem_map.mp hc with ⟨⟨v, hv⟩, _, rfl⟩
-                have hvP : v < d.prob.nodes.size := Nat.lt_trans hv hi
-                refine ⟨hvP, fun _ => ?_⟩
-                rcases d.prob_closure_of_probWf hpwf hvP with ⟨hs, hsr, _, _, _, _⟩
-                exact ⟨hs, hsr⟩
-              rw [hvarsEq]
-              cases hrv : d.prob.resolveBinderVars? (bVars.map Subtype.val) with
-              | none => rfl
-              | some vars =>
-                dsimp only
-                have hbody : (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) =
-                    (fun env' => dynHolds (d.prob.evalNode (d.restrictModel M) bBody.1 env')) := by
-                  funext env'
-                  rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hi) env']
-                rw [hbody]
+          · simp only [hfa, ↓reduceIte]; exact hbind evalForallVars
           · simp only [hfa, Bool.false_eq_true, ↓reduceIte]
             by_cases hex : op == .existsOp
-            · simp only [hex, ↓reduceIte]
-              cases hsp : splitBoundedInitLast? bChildren with
-              | none => rfl
-              | some sp =>
-                rcases sp with ⟨bVars, bBody⟩
-                dsimp only
-                have hvarsEq : d.resolveBinderVars? (bVars.map Subtype.val) =
-                    d.prob.resolveBinderVars? (bVars.map Subtype.val) := by
-                  apply d.resolveBinderVars?_prob
-                  intro c hc
-                  rcases List.mem_map.mp hc with ⟨⟨v, hv⟩, _, rfl⟩
-                  have hvP : v < d.prob.nodes.size := Nat.lt_trans hv hi
-                  refine ⟨hvP, fun _ => ?_⟩
-                  rcases d.prob_closure_of_probWf hpwf hvP with ⟨hs, hsr, _, _, _, _⟩
-                  exact ⟨hs, hsr⟩
-                rw [hvarsEq]
-                cases hrv : d.prob.resolveBinderVars? (bVars.map Subtype.val) with
-                | none => rfl
-                | some vars =>
-                  dsimp only
-                  have hbody : (fun env' => dynHolds (d.evalDagNode M bBody.1 env')) =
-                      (fun env' =>
-                        dynHolds (d.prob.evalNode (d.restrictModel M) bBody.1 env')) := by
-                    funext env'
-                    rw [ih bBody.1 bBody.2 (Nat.lt_trans bBody.2 hi) env']
-                  rw [hbody]
+            · simp only [hex, ↓reduceIte]; exact hbind evalExistsVars
             · simp only [hex, Bool.false_eq_true, ↓reduceIte]
               have hmap : (bChildren.map fun ⟨c, _⟩ => d.evalDagNode M c env) =
-                  (bChildren.map fun ⟨c, _⟩ => d.prob.evalNode (d.restrictModel M) c env) := by
-                apply List.map_congr_left
-                rintro ⟨c, hc⟩ _
-                exact ih c hc (Nat.lt_trans hc hi) env
+                  (bChildren.map fun ⟨c, _⟩ => d.prob.evalNode (d.restrictModel M) c env) :=
+                List.map_congr_left fun ⟨c, hc⟩ _ => ih c hc (Nat.lt_trans hc hi) env
               rw [hmap]
               apply evalDagPureOp?_eq_evalPureOp?
-              intro c hc
-              rcases List.mem_map.mp hc with ⟨⟨v, hv⟩, _, rfl⟩
+              intro c hc; rcases List.mem_map.mp hc with ⟨⟨v, hv⟩, _, rfl⟩
               exact (d.prob_closure_of_probWf hpwf (Nat.lt_trans hv hi)).2.2.2.2.1
 
 private theorem prob_evalNode_withSym {p : Prob} (Mp : Model p.sig)

@@ -13,10 +13,12 @@ import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Strings
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Containers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.Cow
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.GrindAttr
+import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.Std.C0
 meta import LeanQbe.T.Logic.FrameCalc.C0Stepper
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import Kraken.Separation
 
 /-!
@@ -100,7 +102,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro Jfill remCnt xsL mL hJfill hInvL
     rcases hInvL with ⟨filled, rfl, hrepl, hleL, rfl, hmL⟩
     by_cases hltNat : filled.length < cntBv.toNat
-    · have hcmpT : BitVec.ofNat 64 filled.length < cntBv := by bv_omega
+    · have hcmpT : BitVec.ofNat 64 filled.length < cntBv := by wnf_omega
       have hleReg : 8 * (cntBv.toNat - filled.length) ≤ 2 ^ 64 := by omega
       obtain ⟨hstOk, hmStored⟩ := store_array64_snoc_step
         (arr := arr) (len := cntBv.toNat) (filled := filled)
@@ -113,7 +115,9 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
             (cell64 arr arrHeaderWord ⋆ cell64 (arr + 8#64) cntBv ⋆
               cell64 (arr + 16#64) cntBv ⋆ R')) mL)
       have hptrEq : arr + 24 + 8 * BitVec.ofNat 64 filled.length =
-          (arr + 24#64) + BitVec.ofNat 64 (8 * filled.length) := by bv_omega
+          (arr + 24#64) + BitVec.ofNat 64 (8 * filled.length) := by
+        change (arr + 24#64) + 8#64 * BitVec.ofNat 64 filled.length = _
+        rw [RtCommon.bv64_8_mul]
       rw [← hptrEq] at hstOk hmStored
       clear hmL
       sym =>
@@ -132,7 +136,8 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               · refine ⟨filled ++ [v], ?_, ?_, by simp; omega, rfl,
                   by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩
                 · apply congrArg (·, ())
-                  simp only [List.length_append, List.length_singleton]; bv_omega
+                  simp only [List.length_append, List.length_singleton]
+                  exact RtCommon.u64_ofNat_add1 filled.length
                 · rw [List.length_append, List.length_singleton, ← list_replicate_snoc, ← hrepl]
     · have hcmpF : ¬ BitVec.ofNat 64 filled.length < cntBv := by
         rw [BitVec.lt_def, bv64_toNat_ofNat_lt (by omega)]; exact hltNat
@@ -144,8 +149,7 @@ private theorem array_replicate_fill_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           array64 (arr + 24#64) (List.replicate cntBv.toNat v) ⋆
           region ((arr + 24#64) + BitVec.ofNat 64 (8 * (List.replicate cntBv.toNat v).length))
             (8 * (cntBv.toNat - (List.replicate cntBv.toNat v).length)) ⋆ R') mL := by
-        have hbvCnt : BitVec.ofNat 64 cntBv.toNat = cntBv := by bv_omega
-        rw [← hfilledEq, hbvCnt]
+        rw [← hfilledEq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
         framecalc [-FC.cell64_eq_bytes, -FC.region_open]
       sym =>
         fsteps
@@ -263,7 +267,7 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨hstOk, hmSt1⟩ := lcnfObjMem_store_rc
         (o.rc + BitVec.ofNat 32 (cntBv.toNat - 1)) hmLdHdr
       obtain ⟨hdrEq, _⟩ := lcnfObjHeader_add_nat o hoWf (cntBv.toNat - 1) hleAdd
-      have hdeltaBv : cntBv - 1#64 = BitVec.ofNat 64 (cntBv.toNat - 1) := by bv_omega
+      have hdeltaBv : cntBv - 1#64 = BitVec.ofNat 64 (cntBv.toNat - 1) := by wnf_omega
       have hvalEq : o.header + (cntBv - 1#64) =
           (o.withRc (o.rc + BitVec.ofNat 32 (cntBv.toNat - 1))).header := by
         rw [hdeltaBv]; exact hdrEq
@@ -318,9 +322,7 @@ private theorem array_replicate_rc_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       have h1 : (o.header &&& 4294967295#64 != 0#64) = false := by simpa using hrcIs0B
       simpa [bne_iff_ne] using h1
     rw [lcnfObjHeader_and_mask] at hrcIs0
-    have hoRc0 : o.rc = 0#32 := by
-      have h1 : (BitVec.ofNat 64 o.rc.toNat).toNat = 0 := by rw [hrcIs0]; rfl
-      have := hoRcLt; bv_omega
+    have hoRc0 : o.rc = 0#32 := by wnf_omega
     have hadd0 := addRcObjList_of_rc_zero hnodup ho hoa hoRc0 (cntBv.toNat - 1)
     rw [wp_jump]; apply hJs; change wp Γ Q X (Expr.jump J ()) _
     apply hJ
@@ -343,30 +345,18 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
   sym =>
     fsteps
     · tactic =>
-        have hn0 : n &&& 1#64 = 0#64 := by bv_omega
-        rw [ite_eq_left (Or.inl hn0)] at hspec
-        exact hspec
+        have hn0 : n &&& 1#64 = 0#64 := by wnf_omega
+        rw [ite_eq_left (Or.inl hn0)] at hspec; exact hspec
     · tactic =>
-        have hbig : (33554428#64).toNat < (n >>> (1 : Nat)).toNat := by bv_omega
-        have hbigNat : arrMaxCap < (n >>> (1 : Nat)).toNat := by
-          have h33 : (33554428#64).toNat = 33554428 := rfl
-          rw [h33] at hbig
-          exact hbig
-        rw [ite_eq_left (Or.inr hbigNat)] at hspec
-        exact hspec
+        have hbigNat : arrMaxCap < (n >>> (1 : Nat)).toNat := by dsimp [arrMaxCap]; wnf_omega
+        rw [ite_eq_left (Or.inr hbigNat)] at hspec; exact hspec
     · tactic => {
-        have hn0 : ¬ (n &&& 1#64 = 0#64) := by bv_omega
+        have hn0 : ¬ (n &&& 1#64 = 0#64) := by wnf_omega
         let cntBv : BitVec 64 := n >>> (1 : Nat)
         let cnt : Nat := cntBv.toNat
-        have hnotBig : ¬ (33554428 < cnt) := by
-          have h1 : ¬ ((33554428#64).toNat < (n >>> (1 : Nat)).toNat) := by bv_omega
-          simpa [cnt, cntBv, BitVec.toNat_ofNat] using h1
-        have hleCap : cnt ≤ arrMaxCap := by simp only [arrMaxCap]; omega
-        have hbadFalse : ¬ (n &&& 1#64 = 0#64 ∨ arrMaxCap < cnt) := by
-          intro h
-          rcases h with h0 | hgt
-          · exact hn0 h0
-          · simp only [arrMaxCap] at hleCap hgt; omega
+        have hleCap : cnt ≤ arrMaxCap := by dsimp [arrMaxCap, cnt, cntBv]; wnf_omega
+        have hbadFalse : ¬ (n &&& 1#64 = 0#64 ∨ arrMaxCap < cnt) :=
+          fun h => h.elim hn0 (Nat.not_lt.mpr hleCap)
         rw [show (n >>> 1).toNat = cnt from rfl] at hspec
         rw [ite_eq_right hbadFalse] at hspec
         rcases hspec with ⟨st, objs, R, hfree, hwf, h0pre, hgtpre, hm0, hpostSpec⟩
@@ -389,7 +379,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · tactic => {
-              have hzeroBv : cntBv = 0#64 := by dsimp [cntBv]; bv_omega
+              have hzeroBv : cntBv = 0#64 := by dsimp [cntBv]; wnf_omega
               have hcnt0 : cnt = 0 := by simp [cnt, hzeroBv]
               have hmArr0 : (rtC0Inv rt st1 ⋆ lcnfHeap objs ⋆
                   (lcnfObjMem (mkArrObj arr (1#32) cnt (List.replicate cnt v)) ⋆ R)) m1 := by
@@ -431,8 +421,9 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                         (fun _ => hdec') (fun h1 => by omega) (fun hgt => by omega)
                         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open]) } }
           · tactic => {
-              have hnzBv : cntBv ≠ 0#64 := by dsimp [cntBv]; bv_omega
-              have hcntPos : 1 ≤ cnt := by dsimp [cnt]; bv_omega
+              have hnzBv : cntBv ≠ 0#64 := by dsimp [cntBv]; wnf_omega
+              have hcntPos : 1 ≤ cnt :=
+                Nat.pos_of_ne_zero fun h0 => hnzBv (BitVec.eq_of_toNat_eq h0)
               let P_repl : Tup Val [] → Mem 64 → Prop := fun _ mJ =>
                 ∃ stJ objsJ,
                   stJ.PreservesMeta st ∧ stJ.rem ≤ st.rem ∧
@@ -463,11 +454,9 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                 sym =>
                   fsteps
                   · tactic => {
-                      have hcntGt1 : 1 < cnt := by
-                        have hgt1 : (1#64).toNat < (n >>> (1 : Nat)).toNat := by bv_omega
-                        simpa [cnt, cntBv, BitVec.toNat_ofNat] using hgt1
-                      have hvNe0 : v ≠ 0#64 := by bv_omega
-                      have hve : v &&& 1#64 = 0#64 := by bv_omega
+                      have hcntGt1 : 1 < cnt := by dsimp [cnt, cntBv]; wnf_omega
+                      have hvNe0 : v ≠ 0#64 := by wnf_omega
+                      have hve : v &&& 1#64 = 0#64 := by wnf_omega
                       obtain ⟨o, ho, hoa, hclsO⟩ := hgtpre ⟨hcntGt1, hvNe0, hve⟩
                       have hnodup : (objs.map LcnfObj.addr).Nodup := lcnfHeap_nodup_addrs
                         (by framecalc [-FC.cell64_eq_bytes, -FC.region_open] :
@@ -499,14 +488,14 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                               fsteps)
                         dsimp only [cntBv] }
                   · tactic =>
-                      have hoddV : ¬ (v &&& 1#64 = 0#64) := by bv_omega
-                      have hcntGt1 : 1 < cnt := by dsimp [cnt, cntBv]; bv_omega
+                      have hoddV : ¬ (v &&& 1#64 = 0#64) := by wnf_omega
+                      have hcntGt1 : 1 < cnt := by dsimp [cnt, cntBv]; wnf_omega
                       exact ⟨st1, objs, hpr1, hrem1, fun h1 => by omega,
                         fun _ => by rw [ite_eq_left (Or.inr hoddV)],
                         by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩
                   · tactic =>
-                      have hv0 : v = 0#64 := by bv_omega
-                      have hcntGt1 : 1 < cnt := by dsimp [cnt, cntBv]; bv_omega
+                      have hv0 : v = 0#64 := by wnf_omega
+                      have hcntGt1 : 1 < cnt := by dsimp [cnt, cntBv]; wnf_omega
                       exact ⟨st1, objs, hpr1, hrem1, fun h1 => by omega,
                         fun _ => by simp [hv0],
                         by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩
@@ -516,7 +505,7 @@ public theorem lcnf_array_replicate_wp (Γ : Env)
                         have h1 : ¬ (1 : BitVec 64).toNat < (n >>> (1 : BitVec 64)).toNat := by
                           simpa using hc
                         have h2 : (n >>> (1 : BitVec 64)) ≠ 0#64 := by assumption
-                        bv_omega
+                        wnf_omega
                       exact ⟨st1, objs, hpr1, hrem1, fun _ => rfl,
                         fun hgt => by omega,
                         by framecalc [-FC.cell64_eq_bytes, -FC.region_open]⟩ } }⟩ }

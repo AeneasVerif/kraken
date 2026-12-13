@@ -298,6 +298,9 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
       return ← doUnaryBits ``head_wp_popcnt ``head_wp_op1_popcnt (code.getArg! 0) a
     | some ``LeanQbe.T.OpCode.rbit, 1 =>
       return ← doUnaryBits ``head_wp_rbit ``head_wp_op1_rbit (code.getArg! 0) a
+    | some ``LeanQbe.T.OpCode.bswap, 1 =>
+      if let some (nE, _) := tyBitsWidthExpr? (code.getArg! 0) then
+        return ← doUnaryBits ``head_wp_bswap ``head_wp_op1_bswap nE a
     | some ``LeanQbe.T.OpCode.zext, 2 =>
       return ← doCast ``head_wp_zext ``head_wp_op1_zext ``head_wp_zext_lit ``head_wp_op1_zext_lit
         false false (code.getArg! 0) (code.getArg! 1) a
@@ -476,10 +479,12 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
             ``head_wp_ashr ``head_wp_op2_ashr nE a b
       | some ``LeanQbe.T.OpCode.rotl =>
         if let some (nE, _) := tyBitsWidthExpr? arg0 then
-          return ← doBinBits ``head_wp_rotl ``head_wp_op2_rotl nE a b
+          return ← doShift ``head_wp_rotl_imm ``head_wp_op2_rotl_imm
+            ``head_wp_rotl ``head_wp_op2_rotl nE a b
       | some ``LeanQbe.T.OpCode.rotr =>
         if let some (nE, _) := tyBitsWidthExpr? arg0 then
-          return ← doBinBits ``head_wp_rotr ``head_wp_op2_rotr nE a b
+          return ← doShift ``head_wp_rotr_imm ``head_wp_op2_rotr_imm
+            ``head_wp_rotr ``head_wp_op2_rotr nE a b
       | some ``LeanQbe.T.OpCode.udiv => return ← doDiv ``head_wp_udiv ``head_wp_op2_udiv arg0 a b
       | some ``LeanQbe.T.OpCode.urem => return ← doDiv ``head_wp_urem ``head_wp_op2_urem arg0 a b
       | some ``LeanQbe.T.OpCode.sdiv => return ← doDiv ``head_wp_sdiv ``head_wp_op2_sdiv arg0 a b
@@ -515,6 +520,16 @@ def stepLetHead (g : MVarId) (wpArgs : Array Lean.Expr) (op k : Lean.Expr) :
   if (form == .op3 || isMk) && opArgs.size == 3 && code.getAppNumArgs == 1 then
     let a := opArgs[0]!; let b := opArgs[1]!; let c := opArgs[2]!; let arg0 := code.getArg! 0
     match codeNm with
+    | some ``LeanQbe.T.OpCode.fshl | some ``LeanQbe.T.OpCode.fshr =>
+      let bvTy := mkBvTy arg0; let tBits := Lean.mkApp (Lean.mkConst ``LeanQbe.T.Ty.bits) arg0
+      let va := reduceArgVal tBits a; let vb := reduceArgVal tBits b; let vc := reduceArgVal tBits c
+      let lem := match codeNm with
+        | some ``LeanQbe.T.OpCode.fshl => if isMk then ``head_wp_fshl else ``head_wp_op3_fshl
+        | _ => if isMk then ``head_wp_fshr else ``head_wp_op3_fshr
+      let hk ← assignHead1 g lem
+        #[Γ, rs, Q, X, m, arg0, a, b, c, va, vb, vc, k,
+          mkRefl0 bvTy va, mkRefl0 bvTy vb, mkRefl0 bvTy vc]
+      return some [hk]
     | some ``LeanQbe.T.OpCode.select =>
       let valTy := mkValTy arg0
       let vc := reduceArgVal tyBool a; let va := reduceArgVal arg0 b; let vb := reduceArgVal arg0 c

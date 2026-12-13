@@ -32,27 +32,22 @@ private theorem has_at {Γ : Env} {specs : List SpecEntry} (h : Γ.Sat specs)
     (hxf : sp.XFree) : Γ.Has nm sp :=
   h.has (List.mem_of_getElem? hget) hxf
 
+private theorem cpcArrOrHasLitSpec_xfree : cpcArrOrHasLitSpec.XFree := by xfree
+private theorem cpcArrJustifyEqSpec_xfree : cpcArrJustifyEqSpec.XFree := by xfree
+private theorem cpcArrEqOrJustSpec_xfree : cpcArrEqOrJustSpec.XFree := by xfree
+private theorem cpcArrFindPosEqSpec_xfree : cpcArrFindPosEqSpec.XFree := by xfree
+private theorem cpcArrVerifyRow1DirSpec_xfree : cpcArrVerifyRow1DirSpec.XFree := by xfree
+private theorem cpcArrCheckRow1Spec_xfree : cpcArrCheckRow1Spec.XFree := by xfree
+private theorem cpcArrMatchRow2DirSpec_xfree : cpcArrMatchRow2DirSpec.XFree := by xfree
+private theorem cpcArrTryRow2LitSpec_xfree : cpcArrTryRow2LitSpec.XFree := by xfree
+private theorem cpcArrFindRow2CandSpec_xfree : cpcArrFindRow2CandSpec.XFree := by xfree
+private theorem cpcArrVerifyRow2Spec_xfree : cpcArrVerifyRow2Spec.XFree := by xfree
+private theorem cpcArrTryExtLitSpec_xfree : cpcArrTryExtLitSpec.XFree := by xfree
+private theorem cpcArrFindExtCandSpec_xfree : cpcArrFindExtCandSpec.XFree := by xfree
+private theorem cpcArrVerifyExtSpec_xfree : cpcArrVerifyExtSpec.XFree := by xfree
+private theorem cpcCheckArraySpec_xfree : cpcCheckArraySpec.XFree := by xfree
+
 public section
-
-theorem cpcArrOrHasLitSpec_xfree : cpcArrOrHasLitSpec.XFree := by xfree
-theorem cpcArrJustifyEqSpec_xfree : cpcArrJustifyEqSpec.XFree := by xfree
-theorem cpcArrEqOrJustSpec_xfree : cpcArrEqOrJustSpec.XFree := by xfree
-theorem cpcArrFindPosEqSpec_xfree : cpcArrFindPosEqSpec.XFree := by xfree
-theorem cpcArrVerifyRow1DirSpec_xfree : cpcArrVerifyRow1DirSpec.XFree := by xfree
-theorem cpcArrCheckRow1Spec_xfree : cpcArrCheckRow1Spec.XFree := by xfree
-theorem cpcArrMatchRow2DirSpec_xfree : cpcArrMatchRow2DirSpec.XFree := by xfree
-theorem cpcArrTryRow2LitSpec_xfree : cpcArrTryRow2LitSpec.XFree := by xfree
-theorem cpcArrFindRow2CandSpec_xfree : cpcArrFindRow2CandSpec.XFree := by xfree
-theorem cpcArrVerifyRow2Spec_xfree : cpcArrVerifyRow2Spec.XFree := by xfree
-theorem cpcArrTryExtLitSpec_xfree : cpcArrTryExtLitSpec.XFree := by xfree
-theorem cpcArrFindExtCandSpec_xfree : cpcArrFindExtCandSpec.XFree := by xfree
-theorem cpcArrVerifyExtSpec_xfree : cpcArrVerifyExtSpec.XFree := by xfree
-theorem cpcCheckArraySpec_xfree : cpcCheckArraySpec.XFree := by xfree
-
-theorem rulesArraySpecs_sigs :
-    rulesArraySpecs.map SpecEntry.sig = cpc_rules_array_fns.map Fn.sig := rfl
-
-theorem rulesArraySpecs_nodup : (rulesArraySpecs.map SpecEntry.name).Nodup := by decide
 
 theorem has_cpc_arr_or_has_lit {Γ : Env} (h : Γ.Sat rulesArraySpecs) :
     Γ.Has "cpc_arr_or_has_lit" cpcArrOrHasLitSpec := has_at h 0 rfl cpcArrOrHasLitSpec_xfree

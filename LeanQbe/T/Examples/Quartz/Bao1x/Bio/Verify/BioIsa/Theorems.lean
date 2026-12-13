@@ -418,6 +418,18 @@ theorem applyDeviceWrite_x25_frame (core : BioCoreState) (shared : BioSharedStat
   cases core.gpioMask.getLsbD i <;> cases shared.gpio.dir.getLsbD i <;>
     cases wdata.getLsbD i <;> rfl
 
+/-- Complete shared-state frame for GPIO device writes (`x21..x25`): leaves `fifos`, `eventBits`,
+`fifoEvents`, `imems`, `extMem`, `filter`, and `irqCfg` completely unchanged. -/
+theorem applyDeviceWrite_gpio_full_frame (core : BioCoreState) (shared : BioSharedState)
+    (rd : Reg) (wdata : BitVec 32)
+    (hgpio : rd = .x21 ∨ rd = .x22 ∨ rd = .x23 ∨ rd = .x24 ∨ rd = .x25) :
+    let (c', sh') := applyDeviceWrite core shared rd wdata
+    c' = core ∧ sh'.fifos = shared.fifos ∧ sh'.eventBits = shared.eventBits ∧
+    sh'.fifoEvents = shared.fifoEvents ∧ sh'.imems = shared.imems ∧
+    sh'.extMem = shared.extMem ∧ sh'.filter = shared.filter ∧ sh'.irqCfg = shared.irqCfg := by
+  rcases hgpio with rfl | rfl | rfl | rfl | rfl <;>
+    exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
 /-- Writing `x26` updates ONLY `core.gpioMask`. -/
 theorem applyDeviceWrite_x26_frame (core : BioCoreState) (shared : BioSharedState)
     (wdata : BitVec 32) :
@@ -573,6 +585,25 @@ theorem bioWriteMasked_unmapped_noop (cid : CoreId) (shared : BioSharedState) (a
     bioWriteMasked cid shared addr wdata wstrb = shared := by
   simp [bioWriteMasked, hu]
 
+/-- **Unmapped BDMA `DECERR` Theorem (`routeAddr_unmapped_decerr`, E11):**
+Any address outside local RAM (`addr[31:28] ≠ 0`) and outside both crossbar windows
+(`[0x4000_0000, 0x8000_0000)`, i.e. `addr[31:29] ∉ {0b010, 0b011}`) routes to `.bdmaUnmapped`,
+returning `0#32` on reads and silently dropping writes. -/
+theorem routeAddr_unmapped_decerr (cid : CoreId) (shared : BioSharedState) (addr : BitVec 32)
+    (wdata : BitVec 32) (wstrb : BitVec 4)
+    (hnotLoc : (addr &&& ~~~3#32).extractLsb' 28 4 ≠ 0#4)
+    (hnotPeri : (addr &&& ~~~3#32).extractLsb' 29 3 ≠ 0b010#3)
+    (hnotMem : (addr &&& ~~~3#32).extractLsb' 29 3 ≠ 0b011#3) :
+    routeAddr shared.filter addr = .bdmaUnmapped ∧
+    bioReadWord32 cid shared addr = 0#32 ∧
+    bioWriteMasked cid shared addr wdata wstrb = shared := by
+  have hu : routeAddr shared.filter addr = .bdmaUnmapped := by
+    unfold routeAddr; dsimp only
+    rw [beq_false_of_ne hnotLoc, beq_false_of_ne hnotPeri, beq_false_of_ne hnotMem]
+    rfl
+  exact ⟨hu, bioReadWord32_unmapped_zero cid shared addr hu,
+    bioWriteMasked_unmapped_noop cid shared addr wdata wstrb hu⟩
+
 /-! ## 5. Quantum Timing Theorems ("One Quantum Per `x20` Access") -/
 
 /-- A `BioEvent.coreStep` (non-quantum step) can NEVER advance past `mv x20, x0`
@@ -636,6 +667,96 @@ theorem stepSystem_quantumTick_epoch (sys : BioSystem) (mask : BitVec 4)
   match n, hn with
   | 0, _ | 1, _ | 2, _ | 3, _ => simp
   | _ + 4, hn => omega
+
+/-- Alias matching module header: `quantumTick` increments `quantumEpoch cid` by 1 when
+`mask[cid] = 1`. -/
+theorem stepSystem_quantumTick_increments_epoch (sys : BioSystem) (mask : BitVec 4)
+    (clkCounts : Vec4 (BitVec 30)) (cid : CoreId)
+    (hbit : mask.getLsbD cid.val = true) :
+    (stepSystem sys (.quantumTick mask clkCounts)).1.quantumEpoch.get cid =
+      sys.quantumEpoch.get cid + 1 := by
+  rw [stepSystem_quantumTick_epoch, hbit]; rfl
+
+/-- Single-core `quantumTick` (`mask = 1#4 <<< cid.val`) updates only core `cid` (after latching
+snapped GPIO), leaving the other three cores untouched. -/
+theorem stepSystem_quantumTick_single (sys : BioSystem) (cid : CoreId)
+    (clkCounts : Vec4 (BitVec 30)) :
+    let mask : BitVec 4 := 1#4 <<< cid.val
+    let sys0 : BioSystem := { sys with shared :=
+      { sys.shared with gpio := updateGpioSnap sys.shared.gpio mask } }
+    stepSystem sys (.quantumTick mask clkCounts) =
+      (releaseQuantumCore sys0 mask clkCounts cid, none) := by
+  dsimp only [stepSystem]
+  rcases cid with ⟨n, hn⟩
+  match n, hn with
+  | 0, _ =>
+    have h1 : ((1#4 <<< 0 : BitVec 4).getLsbD 1) = false := rfl
+    have h2 : ((1#4 <<< 0 : BitVec 4).getLsbD 2) = false := rfl
+    have h3 : ((1#4 <<< 0 : BitVec 4).getLsbD 3) = false := rfl
+    simp only [releaseQuantumCore, h1, h2, h3, Bool.not_false, ↓reduceIte]
+  | 1, _ =>
+    have h0 : ((1#4 <<< 1 : BitVec 4).getLsbD 0) = false := rfl
+    have h2 : ((1#4 <<< 1 : BitVec 4).getLsbD 2) = false := rfl
+    have h3 : ((1#4 <<< 1 : BitVec 4).getLsbD 3) = false := rfl
+    simp only [releaseQuantumCore, h0, h2, h3, Bool.not_false, ↓reduceIte]
+  | 2, _ =>
+    have h0 : ((1#4 <<< 2 : BitVec 4).getLsbD 0) = false := rfl
+    have h1 : ((1#4 <<< 2 : BitVec 4).getLsbD 1) = false := rfl
+    have h3 : ((1#4 <<< 2 : BitVec 4).getLsbD 3) = false := rfl
+    simp only [releaseQuantumCore, h0, h1, h3, Bool.not_false, ↓reduceIte]
+  | 3, _ =>
+    have h0 : ((1#4 <<< 3 : BitVec 4).getLsbD 0) = false := rfl
+    have h1 : ((1#4 <<< 3 : BitVec 4).getLsbD 1) = false := rfl
+    have h2 : ((1#4 <<< 3 : BitVec 4).getLsbD 2) = false := rfl
+    simp only [releaseQuantumCore, h0, h1, h2, Bool.not_false, ↓reduceIte]
+  | _ + 4, hn => omega
+
+/-- **Quantum Release Theorem (`stepSystem_quantumTick_releases_waitQuantum`):**
+A single-core `BioEvent.quantumTick (1#4 <<< cid.val)` releases an enabled core `cid` parked on
+`mv x20, x0` (`wait_quantum()`), advancing `pc` by `d.size` and incrementing `quantumEpoch cid`. -/
+theorem stepSystem_quantumTick_releases_waitQuantum (sys : BioSystem) (cid : CoreId)
+    (clkCounts : Vec4 (BitVec 30)) {d : DecodedBioInstr}
+    (hen : sys.coreEnabled.get cid = true)
+    (hnt : (sys.cores.get cid).trapped = false)
+    (hnp : (sys.cores.get cid).pendingWb = none)
+    (hdec : bioDecode (bioFetchHalf cid sys.shared ((sys.cores.get cid).pc &&& ~~~1#32))
+                      (bioFetchWord32 cid sys.shared ((sys.cores.get cid).pc &&& ~~~1#32)) = some d)
+    (hwf : bioWellFormedInstr d = true)
+    (hop : d.instr.op = .ADDI .x20 .x0 (.int64 0)) :
+    let mask : BitVec 4 := 1#4 <<< cid.val
+    let sys' := (stepSystem sys (.quantumTick mask clkCounts)).1
+    (sys'.cores.get cid).pc =
+      (((sys.cores.get cid).pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 ∧
+    sys'.quantumEpoch.get cid = sys.quantumEpoch.get cid + 1 := by
+  have hbit : ((1#4 <<< cid.val : BitVec 4).getLsbD cid.val) = true := by
+    rcases cid with ⟨n, hn⟩
+    match n, hn with
+    | 0, _ | 1, _ | 2, _ | 3, _ => simp
+    | _ + 4, hn => omega
+  have hsing := stepSystem_quantumTick_single sys cid clkCounts
+  dsimp only
+  rw [hsing]; dsimp only
+  let sh0 : BioSharedState :=
+    { sys.shared with gpio := updateGpioSnap sys.shared.gpio (1#4 <<< cid.val) }
+  have hdec0 : bioDecode (bioFetchHalf cid sh0 ((sys.cores.get cid).pc &&& ~~~1#32))
+      (bioFetchWord32 cid sh0 ((sys.cores.get cid).pc &&& ~~~1#32)) = some d := hdec
+  have hstep0 : stepCore cid (sys.cores.get cid) sh0 { quantum := false, clkCount := 0#30 } =
+      (sys.cores.get cid, sh0, .blocked .quantum) := by
+    rw [stepCore_eq_clean_of_wellFormed cid _ _ _ hnt hnp hdec0 hwf, hop]
+    exact stepCoreCleanOp_waitQuantum_block cid _ _ _ d.size rfl
+  have hwait : isWaitingQuantum cid (sys.cores.get cid) sh0 = true := by
+    unfold isWaitingQuantum; rw [hstep0]
+  have hstep1 : stepCore cid (sys.cores.get cid) sh0
+      { quantum := true, clkCount := clkCounts.get cid } =
+      ({ sys.cores.get cid with
+          pc := (((sys.cores.get cid).pc &&& ~~~1#32) + BitVec.ofNat 32 d.size) &&& ~~~1#32 },
+       sh0, .stepped) := by
+    rw [stepCore_eq_clean_of_wellFormed cid _ _ _ hnt hnp hdec0 hwf, hop]
+    exact stepCoreCleanOp_waitQuantum_release cid _ _ _ d.size rfl
+  dsimp only [sh0] at hwait hstep1
+  unfold releaseQuantumCore
+  simp only [hbit, Bool.not_true, Bool.false_eq_true, ↓reduceIte, hen, hwait, hstep1,
+    Vec4.get_set_same, and_self]
 
 /-! ## 6. Architectural & RTL Errata Kernel Witnesses (`rfl` / `decide`) -/
 

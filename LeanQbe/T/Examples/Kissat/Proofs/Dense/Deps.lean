@@ -595,7 +595,7 @@ public theorem searchPropagateL0SpecWith_of_spec :
     propSearchArrs_nodup hp h vs
     (by
       dsimp only [denseEmpFrame] at hm
-      exact sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl) :
+      fperm hm :
       (Eq (h.At hp) ⋆ ArrSet h resumeSparseArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m)
   refine ⟨h, F0, F_cur, ext, vs, ArrSet h (resumeSparseArrs.filter (· ∉ propSearchArrs)) vs ⋆ R,
     hm6g, hb, hm6c, ArrLensOk.subset propSearchArrs_sub_resume hlen, hw, hwat, hnd, hdm,
@@ -651,7 +651,7 @@ public theorem searchPropagateL0SpecWith_of_spec :
       ArrVals.patch_get_of_mem (a := .glue_used) (by decide)]; exact hgu)
     (ArrVals.patch_get_of_not_mem (a := .frame_trail) (by decide)) ?_
   dsimp only [denseEmpFrame]
-  exact sep_cast hm_out (by simp only [sep_emp, sep_assoc]; ac_rfl)
+  fperm hm_out
 
 /-! ## 5. Framed `Dense` Internal & Entry Specifications (`*SpecWith F`) -/
 
@@ -941,7 +941,7 @@ public theorem dense_flushTrail_le_propSearch :
   have hm1 := ArrSet.carve_mem hsub enterDenseArrs_nodup (by decide) hp h vs
     (by
       dsimp only [denseEmpFrame] at hm
-      exact sep_cast hm (by simp only [sep_emp, sep_assoc]; ac_rfl) :
+      fperm hm :
       (Eq (h.At hp) ⋆ ArrSet h enterDenseArrs vs ⋆ (array64 (hp - 2304#64) ext ⋆ R)) m)
   refine ⟨F0, F_cur, h, ext, vs,
     ArrSet h (enterDenseArrs.filter (· ∉ Spec.PropSearch.flushTrailArrs)) vs ⋆ R,
@@ -1014,6 +1014,6 @@ public theorem dense_flushTrail_le_propSearch :
         ArrVals.patch_get_of_mem (a := .glue_used) (by decide)]; exact hgu')
       (ArrVals.patch_get_of_not_mem (a := .lit_mark) (by decide)) ?_
     dsimp only [denseEmpFrame]
-    exact sep_cast hm_out (by simp only [sep_emp, sep_assoc]; ac_rfl)
+    fperm hm_out
 
 end LeanQbe.T.Examples.Kissat.Proofs.Dense

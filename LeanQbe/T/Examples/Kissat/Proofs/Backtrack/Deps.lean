@@ -11,6 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_without_
 public import LeanQbe.T.Examples.Kissat.Proofs.Backtrack.Basic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Frame Packing & Loop Invariants for `Proofs.Backtrack`
@@ -35,16 +36,16 @@ open LeanQbe.T.Examples.Kissat.Proofs.Common
 /-! ## 1. `FullHdr` Config Preservation & Backtrack Setter Identities -/
 
 public theorem FullHdr.cfg_set_probing (h : FullHdr) (x : BitVec 64) :
-    (h.set_probing x).cfg = h.cfg := by cases h; rfl
+    (h.set_probing x).cfg = h.cfg := rfl
 
 public theorem FullHdr.cfg_set_target_assigned (h : FullHdr) (x : BitVec 64) :
-    (h.set_target_assigned x).cfg = h.cfg := by cases h; rfl
+    (h.set_target_assigned x).cfg = h.cfg := rfl
 
 public theorem FullHdr.cfg_set_best_assigned (h : FullHdr) (x : BitVec 64) :
-    (h.set_best_assigned x).cfg = h.cfg := by cases h; rfl
+    (h.set_best_assigned x).cfg = h.cfg := rfl
 
 public theorem FullHdr.cfg_set_heap_len (h : FullHdr) (x : BitVec 64) :
-    (h.set_heap_len x).cfg = h.cfg := by cases h; rfl
+    (h.set_heap_len x).cfg = h.cfg := rfl
 
 public theorem FullHdr.cfg_savePhasesHdrSet (h : FullHdr) :
     (savePhasesHdrSet h).cfg = h.cfg := by
@@ -57,12 +58,10 @@ public theorem FullHdr.cfg_savePhasesHdrSet (h : FullHdr) :
 
 public theorem FullHdr.cfg_backtrackRawHdrSet (h : FullHdr)
     (hl' unass' qsi' qss' te' prop' cl' : BitVec 64) :
-    (backtrackRawHdrSet h hl' unass' qsi' qss' te' prop' cl').cfg = h.cfg := by
-  cases h; rfl
+    (backtrackRawHdrSet h hl' unass' qsi' qss' te' prop' cl').cfg = h.cfg := rfl
 
 public theorem FullHdr.set_heap_len_idem (h : FullHdr) (a b : BitVec 64) :
-    (h.set_heap_len a).set_heap_len b = h.set_heap_len b := by
-  cases h; rfl
+    (h.set_heap_len a).set_heap_len b = h.set_heap_len b := rfl
 
 /-! ## 3. Spatial Memory Carving & Re-framing Lemmas -/
 
@@ -95,10 +94,10 @@ public theorem btRawMem_eq_heap (p : BitVec 64) (h : FullHdr) (vals : List (BitV
     (BacktrackRawMem p h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) =
       (HeapMem p h hp ps sc ⋆ (btRawFixedHeap h vals fl lvl rsns trl tpos qs ftrl ⋆ R)) := by
   unfold BacktrackRawMem HeapMem btRawFixedHeap
-  ac_rfl
+  sep_perm
 
 /-- Arrays of `BacktrackMem` outside `SavePhasesMem`. -/
-@[expose] public def btSaveFixed (h : FullHdr)
+private def btSaveFixed (h : FullHdr)
     (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64)) :
     Mem 64 → Prop :=
   array (t := i32) h.flags fl ⋆ array (t := i32) h.level lvl ⋆
@@ -107,7 +106,7 @@ public theorem btRawMem_eq_heap (p : BitVec 64) (h : FullHdr) (vals : List (BitV
     array (t := i32) h.frame_trail ftrl ⋆ array (t := i32) h.heap hp ⋆
     array (t := i32) h.pos ps ⋆ array64 h.score sc
 
-public theorem btSaveFixed_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+private theorem btSaveFixed_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64)) :
     btSaveFixed h1 fl lvl rsns trl tpos qs ftrl hp ps sc =
       btSaveFixed h2 fl lvl rsns trl tpos qs ftrl hp ps sc := by
@@ -124,7 +123,7 @@ public theorem btSaveFixed_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
   simp only [btSaveFixed, FullHdr.cfg] at *
   rw [hfl, hlv, hrs, htr, htp, hqs, hft, hhp, hps, hsc]
 
-public theorem btMem_eq_savePhases (p : BitVec 64) (h : FullHdr)
+private theorem btMem_eq_savePhases (p : BitVec 64) (h : FullHdr)
     (vals ptgt pbst : List (BitVec 8))
     (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64))
     (R : Mem 64 → Prop) :
@@ -132,7 +131,7 @@ public theorem btMem_eq_savePhases (p : BitVec 64) (h : FullHdr)
       (SavePhasesMem p h vals ptgt pbst ⋆
         (btSaveFixed h fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R)) := by
   unfold BacktrackMem SavePhasesMem btSaveFixed
-  ac_rfl
+  sep_perm
 
 public theorem btOk_to_savePhasesOk {h : FullHdr} {vals ptgt pbst : List (BitVec 8)}
     {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
@@ -142,11 +141,11 @@ public theorem btOk_to_savePhasesOk {h : FullHdr} {vals ptgt pbst : List (BitVec
   ⟨Nat.lt_of_le_of_lt hok.cur_vars_le hok.max_vars_lt, hok.vals_len, hok.ptgt_len, hok.pbst_len⟩
 
 /-- Phase arrays of `BacktrackMem` outside `BacktrackRawMem`. -/
-@[expose] public def btPhaseFrame (h : FullHdr) (ptgt pbst : List (BitVec 8)) :
+private def btPhaseFrame (h : FullHdr) (ptgt pbst : List (BitVec 8)) :
     Mem 64 → Prop :=
   array (t := i8) h.phases_target ptgt ⋆ array (t := i8) h.phases_best pbst
 
-public theorem btPhaseFrame_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
+private theorem btPhaseFrame_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
     (ptgt pbst : List (BitVec 8)) :
     btPhaseFrame h1 ptgt pbst = btPhaseFrame h2 ptgt pbst := by
   have ht := congrArg FullHdrCfg.phases_target hcfg
@@ -154,25 +153,14 @@ public theorem btPhaseFrame_congr {h1 h2 : FullHdr} (hcfg : h1.cfg = h2.cfg)
   simp only [btPhaseFrame, FullHdr.cfg] at *
   rw [ht, hb]
 
-public theorem btMem_eq_raw (p : BitVec 64) (h : FullHdr) (vals ptgt pbst : List (BitVec 8))
+private theorem btMem_eq_raw (p : BitVec 64) (h : FullHdr) (vals ptgt pbst : List (BitVec 8))
     (fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)) (sc : List (BitVec 64))
     (R : Mem 64 → Prop) :
     (BacktrackMem p h vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc ⋆ R) =
       (BacktrackRawMem p h vals fl lvl rsns trl tpos qs ftrl hp ps sc ⋆
         (btPhaseFrame h ptgt pbst ⋆ R)) := by
   unfold BacktrackMem BacktrackRawMem btPhaseFrame
-  ac_rfl
-
-public theorem btOk_to_rawOk {h : FullHdr} {vals ptgt pbst : List (BitVec 8)}
-    {fl lvl rsns trl tpos qs ftrl hp ps : List (BitVec 32)} {sc : List (BitVec 64)}
-    {target_lvl : BitVec 64}
-    (hok : BacktrackOk h vals ptgt pbst fl lvl rsns trl tpos qs ftrl hp ps sc target_lvl) :
-    BacktrackRawOk h vals fl lvl rsns trl tpos qs ftrl hp ps sc target_lvl :=
-  ⟨hok.cur_vars_le, hok.max_vars_lt, hok.trail_end_le,
-    fun hlt => ⟨hok.target_lvl_lt hlt,
-      Nat.lt_of_lt_of_le (Nat.add_lt_add_right (hok.target_lvl_lt hlt) 1) hok.ftrl_len⟩,
-    hok.vals_len, hok.fl_len, hok.lvl_len, hok.rsns_len, hok.trl_len, hok.tpos_len,
-    hok.qs_len, hok.hp_len, hok.ps_len, hok.sc_len⟩
+  sep_perm
 
 /-! ## 4. Loop Invariant & Step Lemmas for `kissat_backtrack_without_updating_phases` -/
 
@@ -283,7 +271,7 @@ public theorem btRaw_inv_base {h0 : FullHdr} {vals0 : List (BitVec 8)}
     { q_start_le := Nat.le_refl _
       qp := Nat.le_refl _
       p_le := hq0_le
-      hcur_eq := ⟨h0.heap_len, by cases h0; rfl⟩
+      hcur_eq := ⟨h0.heap_len, rfl⟩
       stable_unch := fun _ => ⟨rfl, rfl⟩
       nstable_hl := fun _ => rfl
       vals_len := rfl
@@ -776,7 +764,7 @@ public theorem btRaw_inv_finish {h0 hcur : FullHdr} {vals0 vals : List (BitVec 8
     rw [hveq]; exact h2
   have hbt := btKept_preserves_BacktrackTrailInv (h := h0)
     (h' := backtrackRawHdrSet h0 hcur.heap_len unass' q_idx q_stamp q prop' target_lvl)
-    inv hlt hcv_lt htrl_len htrl'_len (by cases h0; rfl) (by cases h0; rfl)
+    inv hlt hcv_lt htrl_len htrl'_len rfl rfl
     hte_eq htrl_eq hvals_eq hi.lvl_kept hlvl_eq htp_inv
   exact ⟨hbt, hte_eq, htrl_eq, hvals_eq, hlvl_eq, hrsns_eq⟩
 
@@ -883,12 +871,12 @@ private theorem savePhasesHdrSet_eq_ta_ba (h : FullHdr) :
       (h.set_target_assigned (savePhasesHdrSet h).target_assigned).set_best_assigned
         (savePhasesHdrSet h).best_assigned := by
   by_cases h1 : h.probing ≠ 0#64 ∨ h.stable = 0#64
-  · simp only [savePhasesHdrSet, h1, ↓reduceIte]; cases h; rfl
+  · simp only [savePhasesHdrSet, h1, ↓reduceIte]; rfl
   · simp only [savePhasesHdrSet, h1, ↓reduceIte]
     by_cases h2 : h.target_assigned.toNat < (savePhasesAssigned h).toNat <;>
       by_cases h3 : h.best_assigned.toNat < (savePhasesAssigned h).toNat <;>
       simp only [h2, h3, ↓reduceIte, FullHdr.set_target_assigned, FullHdr.set_best_assigned] <;>
-      cases h <;> rfl
+      rfl
 
 public theorem btSaveCall_of_spec {Γ : Env} {p : BitVec 64}
     {fl qs ftrl : List (BitVec 32)} {sc : List (BitVec 64)}
@@ -921,8 +909,7 @@ public theorem btRawCall_of_spec {Γ : Env} {p : BitVec 64}
   intro hl' unass' qsi' qss' te' prop' vals' lvl' rsns' trl' tpos' hp' ps' m' hpost hm'
   let h' := backtrackRawHdrSet sn.h hl' unass' qsi' qss' te' prop' target_lvl
   have hkeq : ((h'.set_target_assigned sn.h.target_assigned).set_best_assigned
-      sn.h.best_assigned) = h' := by
-    dsimp only [h']; cases sn.h; rfl
+      sn.h.best_assigned) = h' := rfl
   rw [btPhaseFrame_congr (FullHdr.cfg_backtrackRawHdrSet sn.h _ _ _ _ _ _ _).symm,
     ← btMem_eq_raw] at hm'
   change (BacktrackMem p h' vals' sn.ptgt sn.pbst fl lvl' rsns' trl' tpos' qs ftrl hp' ps' sc ⋆

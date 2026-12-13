@@ -389,7 +389,7 @@ private theorem fs_pass1_post_wp (Γ : Env)
                 · rw [show (Eq (h_d.At hp) ⋆ ArrSet h_d assignUnitArrs vsm ⋆
                       (ArrSet h_d (congFwdSubsumeArrs.filter (· ∉ assignUnitArrs)) vsm ⋆ R)) =
                       (Eq (h_d.At hp) ⋆ ArrSet h_d congFwdSubsumeArrs vsm ⋆ R) by
-                    rw [fs_carve_assignUnit]; ac_rfl]
+                    rw [fs_carve_assignUnit]; sep_perm]
                   exact hm_d
                 intro ok te' prop' cl' unass' unfl' inc' ta' ba' hl' qsi' qss' qf' ql' vs1 m1 _h1
                   hpost1 hm1

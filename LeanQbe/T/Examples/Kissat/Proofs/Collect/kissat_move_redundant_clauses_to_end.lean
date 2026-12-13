@@ -15,6 +15,7 @@ import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalcExt.SubExpr
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
+import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
 # WP Soundness Proof for `kissat_move_redundant_clauses_to_end`
@@ -39,13 +40,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Collect
 open LeanQbe.T.Examples.Kissat.Src.Collect
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex
 open LeanQbe.T.Examples.Kissat.Proofs.Lib.SortKit
-
-private theorem me_add_m4 {a b : Nat} (h : a + b < 2 ^ 29) :
-    ((BitVec.ofNat 64 a + BitVec.ofNat 64 b) * 4#64).toNat / 4 = a + b := by
-  rw [← BitVec.ofNat_add (n := 64) a b]
-  have hn : (BitVec.ofNat 64 (a + b)).toNat = a + b := Common.bv64_ofNat_toNat (Nat.lt_trans h
-      (by decide))
-  rw [bv64_mul4_div4 (by rw [hn]; pruned_omega), hn]
 
 private def MoveEndArFrame (h : FullHdr) (hp : BitVec 64) (scr rsns : List (BitVec 32))
     (vals : List (BitVec 8)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -239,7 +233,8 @@ private theorem moveEnd_count_wp {Γ : Env} {Q : Post []} {X : XPost}
           have hhdr_ar : ar[p]? = some hdr := List.getElem?_eq_getElem hp0_lt
           have hsz_ar : ar[p + 2]? = some sz := List.getElem?_eq_getElem hp2_lt
           have hfit : p + 3 + sz.toNat ≤ dst.toNat := by rwa [hsz_ar, Option.getD_some] at hfit_p
-          have hp2_m4 := me_add_m4 (a := p) (b := 2) (by pruned_omega)
+          have hp2_m4 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := p) (b := 2)
+            (by pruned_omega)
           have har_0 : ar[p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4]'(by
               have : p % 2 ^ 64 * (4 % 2 ^ 64) % 2 ^ 64 / 4 = p := by pruned_omega
               omega) = hdr := by dsimp [hdr]; congr 1; pruned_omega
@@ -460,7 +455,8 @@ private theorem moveEnd_fb_wp {Γ : Env} {Q : Post []} {X : XPost}
               | tail _ _ _ _ hr_tl =>
                 exfalso; have h1 := refInChain_bounds hr_tl
                 rw [harC'_2, Option.getD_some] at h1; omega
-          have hq2_m4 := me_add_m4 (a := q) (b := 2) (by pruned_omega)
+          have hq2_m4 := Lib.KissatBvKit.bv64_ofNat_add_mul4_div4 (a := q) (b := 2)
+            (by pruned_omega)
           have harC_2 : arCurr[((BitVec.ofNat 64 q + 2#64) * 4#64).toNat / 4]'(by
               rw [hq2_m4]; exact hq2_lt) = sz := by dsimp [sz]; congr 1
           have hq_next_eq : (BitVec.ofNat 64 q + 3).toNat + (BitVec.setWidth 64 sz).toNat =

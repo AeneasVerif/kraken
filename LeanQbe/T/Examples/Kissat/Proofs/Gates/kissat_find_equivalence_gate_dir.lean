@@ -38,42 +38,18 @@ open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Src.Gates
 
-private theorem bv32_off_add_toNat (off idx : BitVec 32)
-    (hsum : off.toNat + idx.toNat ≤ 4002) :
-    (off + idx).toNat = off.toNat + idx.toNat := by
-  rw [BitVec.toNat_add, Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hsum (by decide))]
-
-private theorem bv32_xor1_lt_even (x : BitVec 32) {nv : Nat} (hx : x.toNat < 2 * nv) :
-    (x ^^^ 1#32).toNat < 2 * nv := by
-  have hsh : (x ^^^ 1#32) >>> (1 : Nat) = x >>> (1 : Nat) := by
-    ext i hi
-    simp [Nat.add_comm]
-  have hdiv : ((x ^^^ 1#32) >>> (1 : Nat)).toNat = (x >>> (1 : Nat)).toNat :=
-    congrArg BitVec.toNat hsh
-  rw [BitVec.toNat_ushiftRight, BitVec.toNat_ushiftRight,
-    Nat.shiftRight_eq_div_pow, Nat.shiftRight_eq_div_pow] at hdiv
-  omega
-
 private theorem eq_perm2 {A B C : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by framecalc
+    (hm : (A ⋆ (B ⋆ C)) m) : (B ⋆ (A ⋆ C)) m := by fperm hm
 
 private theorem eq_perm3 {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by framecalc
+    (hm : (A ⋆ (B ⋆ (C ⋆ D))) m) : (C ⋆ (A ⋆ (B ⋆ D))) m := by fperm hm
 
 private theorem eq_perm3_un {A B C D : Mem 64 → Prop} {m : Mem 64}
-    (hm : (C ⋆ (A ⋆ (B ⋆ D))) m) : (A ⋆ (B ⋆ (C ⋆ D))) m := by framecalc
-
-private theorem eq_perm_in {Hd Vl Lm Sc R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Hd ⋆ Vl ⋆ Lm ⋆ Sc ⋆ R) m) :
-    (Hd ⋆ (Sc ⋆ (Vl ⋆ (Lm ⋆ R)))) m := by framecalc
+    (hm : (C ⋆ (A ⋆ (B ⋆ D))) m) : (A ⋆ (B ⋆ (C ⋆ D))) m := by fperm hm
 
 private theorem eq_perm_main {Hd Sc Vl Lm R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Hd ⋆ (Sc ⋆ (Vl ⋆ (Lm ⋆ R)))) m) :
-    (Sc ⋆ (Vl ⋆ (Lm ⋆ (Hd ⋆ R)))) m := by framecalc
-
-private theorem eq_perm_out {Sc Vl Lm Hd R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Sc ⋆ (Vl ⋆ (Lm ⋆ (Hd ⋆ R)))) m) :
-    (Hd ⋆ Vl ⋆ Lm ⋆ Sc ⋆ R) m := by framecalc
+    (Sc ⋆ (Vl ⋆ (Lm ⋆ (Hd ⋆ R)))) m := by fperm hm
 
 /-! ## Subexpression Slices -/
 
@@ -190,7 +166,7 @@ private theorem eqLoadScr_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m : Mem 
     (hm : (array (t := i32) pScr scr ⋆ R_scr) m)
     (hk : wp Γ Q X (kW (scr[off.toNat + idx.toNat]'hbd)) m) :
     wp Γ Q X (eqLoadScr off pScr idx kW) m := by
-  have hadd := bv32_off_add_toNat off idx hsum
+  have hadd := Common.bv32_add_toNat (Nat.lt_of_le_of_lt hsum (by decide))
   have hz : (BitVec.setWidth 64 (off + idx)).toNat = off.toNat + idx.toNat := by
     rw [Common.bv32_setWidth64_toNat, hadd]
   have hz_bd : (BitVec.setWidth 64 (off + idx)).toNat < scr.length := hz.symm ▸ hbd
@@ -589,7 +565,7 @@ private theorem eqL2_wp {Γ : Env} {Q : Post [.bool]} {X : XPost} {m1 : Mem 64}
             have hot_vals : (wn &&& 0x7FFFFFFF#32).toNat < vals.length :=
               Nat.lt_of_lt_of_le hot_lt hvals
             have hotx_lm : ((wn &&& 0x7FFFFFFF#32) ^^^ 1#32).toNat < lm1.length :=
-              Nat.lt_of_lt_of_le (bv32_xor1_lt_even (wn &&& 0x7FFFFFFF#32) hot_lt) hlm1_nv
+              Nat.lt_of_lt_of_le (Common.bv32_xor1_lt hot_lt) hlm1_nv
             exact eqL2Val_wp (kLm := eqL2Lm pLm (kB2, ()) j (J2, ()))
               hot_vals (eq_perm2 hm1)
               (eqL2Lm_wp hotx_lm (eq_perm3 hm1)
@@ -756,7 +732,8 @@ public theorem kissat_find_equivalence_gate_dir_wp (Γ : Env) :
   rintro ⟨hp, np, nn, swap, ⟨⟩⟩ m0 Q X
     ⟨h, vals, lm, scr, nv, R, hvals, hlm, hlm_clr, hscr, hnp, hnn, hp_ok, hn_ok, hm0, hQ⟩
   dsimp only [gatesM8] at hp_ok hn_ok
-  have hm_in := eq_perm_in hm0
+  have hm_in : (Eq (h.At hp) ⋆ (array (t := i32) h.scratch_buf scr ⋆
+      (array (t := i8) h.values vals ⋆ (array (t := i8) h.lit_mark lm ⋆ R)))) m0 := by fperm hm0
   let off0 : BitVec 32 := if swap then 2001#32 else 0#32
   let n0 : BitVec 32 := if swap then nn else np
   let m0b : BitVec 32 := if swap then 4066#32 else 4002#32
@@ -786,6 +763,6 @@ public theorem kissat_find_equivalence_gate_dir_wp (Γ : Env) :
   exact eqLoadHdr_wp (kMain := eqMain off0 n0 m0b off1 n1 m1b) hm_in
     (eqMain_wp hvals hlm hlm_clr hscr hoff0 hoff1 hm0b hm1b hn0 hn1 hp0 hn1_ok
       (eq_perm_main hm_in)
-      fun ok lm' scr' m' h1 h2 h3 hm' => hQ ok lm' scr' m' h1 h2 h3 (eq_perm_out hm'))
+      fun ok lm' scr' m' h1 h2 h3 hm' => hQ ok lm' scr' m' h1 h2 h3 (by fperm hm'))
 
 end LeanQbe.T.Examples.Kissat.Proofs.Gates
