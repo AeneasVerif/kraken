@@ -528,6 +528,7 @@ private theorem ds_elitist_kpure_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                    fun v hv1 hv2 =>
                      (ds_soft_hi_bounds hv1 hv2 hsp hsn hspF hsnF rfl (by grind)).2.2⟩))
 
+set_option maxHeartbeats 400000 in
 private theorem ds_elitist_kloop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {J2 : Cont [i64, f64, f64, f64]}
     {probPtr betaPtr thetaPtr outPtr g0Bv g1Bv cap j2 mHi uMax h2Hi cnt : BitVec 64}

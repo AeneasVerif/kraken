@@ -15,7 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Sparse Propagation & Flush Footprints, Bounds, and Invariants (`Spec.PropSearch.Base`)
@@ -32,7 +32,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Spec.PropSearch
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

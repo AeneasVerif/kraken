@@ -41,7 +41,7 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -633,16 +633,12 @@ public theorem ev_hash_wp (Γ : Env)
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hnh : need_hash = true := hc
-        clear hc
+        have hnh : need_hash = true := by assumption
         obtain ⟨hlhs'_lt, hhar_cv, _, _, htmp_lt, _, hgat0, hgat1, hgat2, _⟩ := hgate0 hnh
         have hhar_tmp : harity.toNat ≤ vsi0.tmp_lits.length := by
           rw [htmp_len0]; exact Nat.le_trans (hcv ▸ hhar_cv) hcv_le
-        sym =>
-          fsteps_nogrp
-          · ftactic =>
-              clear hc
-              refine wp_loop_inv (ts := [i64, i32])
+        clear hc
+        refine wp_loop_inv (ts := [i64, i32])
                 (fun (_hv, ih_v, ()) mhv => mhv = m0 ∧ ih_v.toNat ≤ harity.toNat)
                 (fun (_hv, ih_v, ()) _ => harity.toNat - ih_v.toNat)
                 (fun _ _ => by sym => fsteps_nogrp; ftactic => exact ⟨rfl, Nat.zero_le _⟩)
@@ -1016,7 +1012,7 @@ public theorem ev_hash_wp (Γ : Env)
                               exact hL (ht_sz64.toNat - (0#64 : BitVec 64).toNat) _ m0
                                 ⟨hi0, vsi0, ev_ht_slot_lt hht_pos, Nat.zero_le _,
                                   rfl, (fun h => absurd rfl h), rfl, rfl, hok0, hm0⟩)
-          · ftactic => exact hJ437 changed' false hi0 vsi0 m0 rfl hok0 hm0
+    · ftactic => exact hJ437 changed' false hi0 vsi0 m0 rfl hok0 hm0
     · ftactic => exact hJ437 changed' false hi0 vsi0 m0 rfl hok0 hm0
 
 end LeanQbe.T.Examples.Kissat.Proofs.Congruence

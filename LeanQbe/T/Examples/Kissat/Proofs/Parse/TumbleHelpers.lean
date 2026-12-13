@@ -7,7 +7,7 @@ module
 public import LeanQbe.T.Examples.Kissat.Spec.Parse.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
-import Std.Sat.CNF.Relabel
+import Std.Internal.Sat.CNF.Relabel
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.KissatBvKit
 
 /-!
@@ -26,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

@@ -25,7 +25,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Lucky
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC hiding bv32_setWidth64_toNat
 open scoped LeanQbe.T.FC

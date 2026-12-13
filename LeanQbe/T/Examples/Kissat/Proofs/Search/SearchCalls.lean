@@ -29,7 +29,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Search
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Lib

@@ -6,7 +6,7 @@ import LeanQbe.T.Arm64.TargLemmas
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.BenchmarkCertKit
 import LeanQbeTest.T.Common.Fixtures
-import Std.Sat.CNF
+import Std.Internal.Sat.CNF
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.MainCertSegApi
 import LeanQbe.T.MainCertSegElab
@@ -37,7 +37,7 @@ section
 
 namespace LeanQbeTest.T.MainCertInlineArm64Test
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.Arm64
 open Kraken (Labels)
 open LeanQbeTest.T.Common.Fixtures

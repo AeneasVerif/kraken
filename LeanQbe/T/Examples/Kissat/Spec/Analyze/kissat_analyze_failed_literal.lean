@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Analyze
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 

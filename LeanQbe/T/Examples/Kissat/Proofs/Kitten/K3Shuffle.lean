@@ -38,7 +38,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 open LeanQbe.T
 open LeanQbe.T.FC.Ext hiding bv64_mul4_div4 bv64_add1_toNat

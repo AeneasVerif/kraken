@@ -27,7 +27,7 @@ public section
 
 namespace LeanQbe.T.Examples.BenchmarkCertKit
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T LeanQbe.T.ProofUtil LeanQbe.T.BenchmarkCertKit LeanQbe.T.LinkRec Kraken
 
 /-! ## 1. ChaCha20 (`chacha20Module`) -/

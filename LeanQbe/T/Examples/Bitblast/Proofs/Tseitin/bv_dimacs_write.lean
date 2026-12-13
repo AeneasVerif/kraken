@@ -31,7 +31,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Tseitin
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Bitblast.Ref LeanQbe.T.Examples.Bitblast.Ref.Tseitin
@@ -239,7 +239,7 @@ private theorem wp_root0 {Γ : Env} {Q : Post [Ty.bool]} {X : XPost}
             have hvalid0 : ValidDimacsCnf (tseitin g marks (UInt32.ofBitVec 0#32)) := by
               apply validDimacs_tseitin_of_counts marks
               · rw [cnfMaxVar_root0]; decide
-              · simp [tseitin, Std.Sat.CNF.add, Std.Sat.CNF.empty]; decide
+              · simp [tseitin, Std.Internal.Sat.CNF.add, Std.Internal.Sat.CNF.empty]; decide
             have hbytes_eq : hdrBytes ++ [asciiZero, asciiNewline] =
                 encodeDimacs (tseitin g marks (UInt32.ofBitVec 0#32)) := by
               rw [henc0]; simp [hdrBytes, List.append_assoc]

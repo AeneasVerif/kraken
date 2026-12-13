@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 
 /-!
 # Pure Canonical ASCII DIMACS CNF Format (`Dimacs.Format`)
@@ -25,7 +25,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Dimacs
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. Pure specification of ASCII DIMACS CNF (`parseDimacs`) -/
 

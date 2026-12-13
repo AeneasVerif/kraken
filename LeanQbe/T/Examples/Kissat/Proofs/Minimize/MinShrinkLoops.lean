@@ -64,7 +64,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Minimize
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC

@@ -13,7 +13,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.UnsatPkg
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Relabel
+public import Std.Internal.Sat.CNF.Relabel
 
 /-!
 # Shared Parse Footprints, Bounds, Invariants & Tumble Map (`Spec.Parse.Base`)
@@ -32,7 +32,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Parse
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

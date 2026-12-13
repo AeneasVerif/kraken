@@ -28,7 +28,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Clause
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC
@@ -1680,9 +1680,9 @@ public theorem newClauseBinCase
   have hent_ba : (cnfOfClauses F_cur).EntailsClause
       (cnfClause [(vs.tmp_lits[1]?.getD 0#32).toNat,
         (vs.tmp_lits[0]?.getD 0#32).toNat]) :=
-    Std.Sat.CNF.entails_clause_def.mpr fun τ hτ =>
+    Std.Internal.Sat.CNF.entails_clause_def.mpr fun τ hτ =>
       (sat_cnfClause_congr (by intro x; simp [or_comm])).mp
-        (Std.Sat.CNF.entails_clause_def.mp hent_ab τ hτ)
+        (Std.Internal.Sat.CNF.entails_clause_def.mp hent_ab τ hτ)
   have hm_bin : (Eq (h.At hp) ⋆ ArrSet h newClauseArrs vs ⋆ F hp h ⋆ R) m := hm
   have hbin := newClauseBin_wp Γ F hF W hPush hPop hMark (hp := hp) (sz := sz) (glue := glue)
     (red := red) (Q := Q) (X := X) hok.max_vars_lt hok.wcap_lt hok.cur_vars_le hok.wlen_le

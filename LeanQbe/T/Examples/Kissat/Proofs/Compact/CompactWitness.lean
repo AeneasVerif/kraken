@@ -26,7 +26,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Compact
 
 open LeanQbe.T.Examples.Kissat.Proofs
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

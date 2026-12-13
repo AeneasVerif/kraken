@@ -22,6 +22,7 @@ end
 
 public section
 
+set_option maxHeartbeats 400000 in
 emit_postkit_x64_auto_test postkit_addMod25519_auto_ok
 
 end

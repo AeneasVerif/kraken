@@ -31,7 +31,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Kitten
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open scoped LeanQbe.T.FC
 open LeanQbe.T LeanQbe.T.FC.Ext
 open LeanQbe.T.Examples.Kissat.Ref

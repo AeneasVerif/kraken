@@ -35,7 +35,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.FastInterp.Pack64.LratArisca
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FastInterp

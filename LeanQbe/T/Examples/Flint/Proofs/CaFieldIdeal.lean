@@ -711,7 +711,7 @@ private theorem ca_nf_prep_from_poly {L : CaCtxLayout} {ctx out argPtr dstF zp :
         have hhsEq : hs'[k]'(by omega) = hs[k]'(by omega) := Option.some.inj (hl1.symm.trans hl2)
         have hd1' := (bigIntListDenotes_getElem_id hDenZs' hk1).2
         have hd2' := (bigIntListDenotes_getElem_id hDenZs hk2).2
-        rw [hhsEq] at hd1'; exact BigInt.Denotes.eq_unique hd1' hd2'
+        dsimp only at hd1' hd2'; rw [hhsEq] at hd1'; exact BigInt.Denotes.eq_unique hd1' hd2'
       subst hzsEq; subst hEqC
       exact Or.inl ⟨cP', hs', alloc, hNormZ, hhsLen', by dsimp only [alloc]; omega, hAl58, hDenZs',
         hldZ0, hldZ8, hldZ16, fun k hk => by
@@ -776,7 +776,7 @@ private theorem ca_nf_prep_from_poly {L : CaCtxLayout} {ctx out argPtr dstF zp :
         have hhsEq : hs'[k]'(by omega) = hs[k]'(by omega) := Option.some.inj (hl1.symm.trans hl2)
         have hd1' := (bigIntListDenotes_getElem_id hDenZs' hk1).2
         have hd2' := (bigIntListDenotes_getElem_id hDenZs hk2).2
-        rw [hhsEq] at hd1'; exact BigInt.Denotes.eq_unique hd1' hd2'
+        dsimp only at hd1' hd2'; rw [hhsEq] at hd1'; exact BigInt.Denotes.eq_unique hd1' hd2'
       subst hzsEq; subst hEqC
       refine Or.inr (Or.inr ⟨ai, fi, poly, halt, hgetA, hDisjSnapNR,
         cP', hs', alloc, hNormZ, hhsLen', by dsimp only [alloc]; omega, hAl58, hDenZs',

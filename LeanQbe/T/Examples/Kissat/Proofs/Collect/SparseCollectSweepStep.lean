@@ -27,7 +27,7 @@ set_option autoImplicit false
 namespace LeanQbe.T.Examples.Kissat.Proofs.Collect
 
 open Classical
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

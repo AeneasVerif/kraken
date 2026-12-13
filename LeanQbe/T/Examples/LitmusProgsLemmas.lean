@@ -174,8 +174,10 @@ theorem nested_spec (Γ : Env) :
       refine jnz_ofNat (by omega) (fun oj' hoj' => ?_) (fun hj0 => ?_)
       · subst hoj'; rw [bv64_sub]
         exact hltI oj' _ (by omega) (by dsimp only; rw [← hu, bv64_succ oj']; grind)
-      · subst hj0; rw [bv64_sub]; exact hltO oi' _ (by omega) (by dsimp only; rw [show u = t +
-          m * (k + BitVec.ofNat 64 (oi' + 1)) by simpa using hu, ← ht, bv64_succ oi', tri]; grind)
+      · subst hj0; rw [bv64_sub]; exact hltO oi' _ (by omega) (by
+          dsimp only
+          rw [show u = t + m * (k + BitVec.ofNat 64 (oi' + 1)) by simpa using hu, ← ht, tri]
+          simp only [bv64_succ oi', BitVec.mul_add, BitVec.add_mul, BitVec.add_assoc]; ac_rfl)
   · subst h0; rwa [show t = m * (n * k + tri n.toNat) by simpa [tri] using ht]
 theorem swap_spec (Γ : Env) :
     ∀ args m Q X, swapContract args m Q X → Func.spec Γ swap.body args m Q X := by

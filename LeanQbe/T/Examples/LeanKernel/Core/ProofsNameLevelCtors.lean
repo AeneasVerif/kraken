@@ -168,8 +168,10 @@ theorem bytes_get_cell {base : BitVec 64} {bs : List UInt8} {i : Nat} {F : Mem 6
   have hcell : bytes (base + BitVec.ofNat 64 i) [bs[i]] =
       cell (t := i8) (base + BitVec.ofNat 64 i) bs[i].toBitVec := by
     funext m'; unfold bytes cell; dsimp only [Ty.size, Ty.bytes, toBits, scalarToBytes]
-    have hto : Int.toBytes 1 (BitVec.setWidth 8 bs[i].toBitVec).toInt = [bs[i]] :=
-      (by decide : ∀ x : UInt8, Int.toBytes 1 (BitVec.setWidth 8 x.toBitVec).toInt = [x]) bs[i]
+    have hto : Int.toBytes 1 (BitVec.setWidth 8 bs[i].toBitVec).toInt = [bs[i]] := by
+      have : ∀ x : BitVec 8, Int.toBytes 1 (BitVec.setWidth 8 x).toInt = [UInt8.ofBitVec x] := by
+        decide
+      simpa using this bs[i].toBitVec
     rw [hto]
   rw [hcell] at hm
   exact ⟨(bytes base (bs.take i) ⋆ bytes (base + BitVec.ofNat 64 (i + 1)) (bs.drop (i + 1))) ⋆ F,
@@ -1685,10 +1687,10 @@ theorem lk_substring_repair_pos_wp (Γ : Env)
                         ((bs[(posNat >>> (1 : Nat)).toNat].toBitVec.setWidth 32 &&& 0xC0#32) !=
                           0x80#32) =
                         ((bs[(posNat >>> (1 : Nat)).toNat] &&& 0xC0) != 0x80) := by
-                      have : ∀ x : UInt8,
-                          ((x.toBitVec.setWidth 32 &&& 0xC0#32) != 0x80#32) =
-                          ((x &&& 0xC0) != 0x80) := by decide
-                      exact this _
+                      have : ∀ x : BitVec 8,
+                          ((x.setWidth 32 &&& 0xC0#32) != 0x80#32) =
+                          ((UInt8.ofBitVec x &&& 0xC0) != 0x80) := by decide
+                      simpa using this bs[(posNat >>> (1 : Nat)).toNat].toBitVec
                     by_cases hfirst : ((bs[(posNat >>> (1 : Nat)).toNat] &&& 0xC0) != 0x80) = true
                     · rw [ite_eq_left hfirst] at hQ
                       have hne :

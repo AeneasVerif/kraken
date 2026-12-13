@@ -40,7 +40,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.PropSearch
 
-open Std.ExtHashMap Std.Sat LeanQbe.T LeanQbe.T.FC
+open Std.ExtHashMap Std.Internal.Sat LeanQbe.T LeanQbe.T.FC
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.Kissat.Spec LeanQbe.T.Examples.Kissat.Spec.Dense
 open LeanQbe.T.Examples.Kissat.Spec.Float64 LeanQbe.T.Examples.Kissat.Spec.Limits

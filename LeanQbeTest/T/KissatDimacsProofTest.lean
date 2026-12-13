@@ -25,7 +25,7 @@ section
 
 namespace LeanQbeTest.T.KissatDimacsProofTest
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.LratBytes

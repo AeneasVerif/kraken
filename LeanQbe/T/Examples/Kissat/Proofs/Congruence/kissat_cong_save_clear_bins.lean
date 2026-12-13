@@ -24,7 +24,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

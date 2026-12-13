@@ -50,7 +50,7 @@ set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Vivify
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
@@ -294,7 +294,7 @@ public theorem viv_commit_perm_props {F_cur : List (List Nat)} {cv mv n : Nat}
     (hperm.map (fun x => x.toNat / 2)).nodup_iff.mpr hnd
   have hent' : (cnfOfClauses F_cur).EntailsClause
       (cnfClause ((ws'.take n).map BitVec.toNat)) := by
-    rw [Std.Sat.CNF.entails_clause_def] at hent ⊢
+    rw [Std.Internal.Sat.CNF.entails_clause_def] at hent ⊢
     intro τ hτ
     have hperm_nat : ((ws'.take n).map BitVec.toNat).Perm ((ws.take n).map BitVec.toNat) :=
       hperm.map BitVec.toNat

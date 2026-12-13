@@ -31,7 +31,7 @@ namespace LeanQbe.T.Examples.Kissat.Proofs.Parse
 
 open LeanQbe.T.Examples.Kissat.Proofs.Lib
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

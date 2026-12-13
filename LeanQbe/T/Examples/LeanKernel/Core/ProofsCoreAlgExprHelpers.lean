@@ -122,8 +122,10 @@ private theorem lkExprMkBinderSpec_mono {tag : Nat} {seed : BitVec 32}
 private theorem cell8_eq_bytes (p : BitVec 64) (b : UInt8) :
     cell (t := i8) p b.toBitVec = bytes p [b] := by
   funext m'; unfold bytes cell; dsimp only [Ty.size, Ty.bytes, toBits, scalarToBytes]
-  have hto : Int.toBytes 1 (BitVec.setWidth 8 b.toBitVec).toInt = [b] :=
-    (by decide : ∀ x : UInt8, Int.toBytes 1 (BitVec.setWidth 8 x.toBitVec).toInt = [x]) b
+  have hto : Int.toBytes 1 (BitVec.setWidth 8 b.toBitVec).toInt = [b] := by
+    have : ∀ x : BitVec 8, Int.toBytes 1 (BitVec.setWidth 8 x).toInt = [UInt8.ofBitVec x] := by
+      decide
+    simpa using this b.toBitVec
   rw [hto]
 
 private theorem bytes_cons_cell8 (p : BitVec 64) (b : UInt8) (rest : List UInt8)

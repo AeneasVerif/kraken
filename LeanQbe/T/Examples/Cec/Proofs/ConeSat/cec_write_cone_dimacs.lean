@@ -37,7 +37,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open scoped LeanQbe.T.FC
 open LeanQbe.T.Examples.LratBytes

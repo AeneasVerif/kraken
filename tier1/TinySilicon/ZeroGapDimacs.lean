@@ -47,7 +47,7 @@ set_option autoImplicit false
 
 namespace ZeroGapCert
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref

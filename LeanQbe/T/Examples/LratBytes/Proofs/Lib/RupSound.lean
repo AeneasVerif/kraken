@@ -17,7 +17,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.LratBytes
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT.Internal
 open LeanQbe.Bedrock2.Test
 open scoped LeanQbe.T.FC.Wnf

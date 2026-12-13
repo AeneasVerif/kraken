@@ -30,7 +30,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref

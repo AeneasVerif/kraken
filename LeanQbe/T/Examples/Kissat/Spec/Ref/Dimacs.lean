@@ -20,7 +20,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Ref
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. Semantic entailment bridges on top of `Spec.Ref.Base` -/
 

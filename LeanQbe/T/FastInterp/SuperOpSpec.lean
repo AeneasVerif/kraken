@@ -933,6 +933,6 @@ public theorem superOp_baseOp_disjoint :
 /-- Array-free `superFirstKind?` agrees with `(superDescOfOp? op).map (·.shape.firstKind)`. -/
 public theorem superFirstKind?_eq (op : UInt8) :
     superFirstKind? op = (superDescOfOp? op).map (fun d => d.shape.firstKind) := by
-  revert op; decide
+  cases op with | ofBitVec op => revert op; decide
 
 end LeanQbe.T.FastInterp

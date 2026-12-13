@@ -46,7 +46,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfFmt
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.ByteArrayDecimal

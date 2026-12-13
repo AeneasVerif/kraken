@@ -38,7 +38,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.LratBytes
@@ -315,7 +315,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC
 open LeanQbe.T.ProofUtil

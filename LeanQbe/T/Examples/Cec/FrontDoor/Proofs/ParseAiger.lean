@@ -395,7 +395,7 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                                 (remap_two_mul_lt32
                                   (Nat.le_trans hNdLe
                                     (Nat.le_trans (Nat.le_add_right _ _) hPiM)) hPiMax)
-                                (by wnf; simp only [Nat.pow_one])
+                                (by wnf; simp only)
                           · ftactic =>
                               have hGet := fdPiValList_get rm s.I0.toNat (l.toNat / 2 - 1) hIdxI
                               have hPVNe : (fdPiValList rm s.I0.toNat)[l.toNat / 2 - 1] ≠
@@ -428,7 +428,7 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                           simp only [remapGoldNode, hNdNe, hNdGtI, hNdLeIL, beq_iff_eq, ↓reduceIte]
                           exact u32_ofNat_bv_eq _ _
                             (remap_two_mul_lt32 (Nat.le_trans hNdLeIL hPiM) hPiMax)
-                            (by wnf; simp only [Nat.pow_one])
+                            (by wnf; simp only)
                       · ftactic =>
                           have hNdNe : (l >>> 1#32).toNat ≠ 0 := fun h0 =>
                             ‹¬ l >>> 1#32 = 0#32› (BitVec.eq_of_toNat_eq h0)
@@ -446,7 +446,7 @@ public theorem fd_remap_gold_lit_wp (Γ : Env) :
                           refine ⟨rfl, ?_⟩
                           simp only [remapGoldNode, hNdNe, hNdGtI, hNdGtIL, beq_iff_eq, ↓reduceIte]
                           apply u32_ofNat_bv_eq _ _ hOutLt
-                          wnf; simp only [Nat.pow_one]
+                          wnf; simp only
 
 /-- WP soundness proof for `fd_remap_impl_lit` against `fdRemapImplLitSpec`. -/
 public theorem fd_remap_impl_lit_wp (Γ : Env) :
@@ -532,7 +532,7 @@ public theorem fd_remap_impl_lit_wp (Γ : Env) :
                                     (Nat.le_trans (Nat.le_add_right _ _)
                                       (Nat.le_trans (Nat.le_add_right _ _)
                                         (Nat.le_of_eq hPiM.symm)))) hPiMax)
-                                (by wnf; simp only [Nat.pow_one])
+                                (by wnf; simp only)
                           · ftactic =>
                               have hGet := fdPiValList_get rm s.I0.toNat (l.toNat / 2 - 1) hIdxI
                               have hPVNe : (fdPiValList rm s.I0.toNat)[l.toNat / 2 - 1] ≠
@@ -630,7 +630,7 @@ public theorem fd_remap_impl_lit_wp (Γ : Env) :
                           simp only [remapImplNode, hNdNe, hNdGtI, hNdGtIR, beq_iff_eq, ↓reduceIte]
                           apply u32_ofNat_bv_eq _ _ hOutLt
                           rw [hWf.entries_sz]
-                          wnf; simp only [Nat.pow_one]
+                          wnf; simp only
 
 public theorem latch_prefix_push {curLnxt : List (BitVec 32)} {accNxt : Array UInt32}
     {idx : Nat} {nxt : BitVec 32} (hIdx : idx < curLnxt.length) (hAcc : accNxt.size = idx)

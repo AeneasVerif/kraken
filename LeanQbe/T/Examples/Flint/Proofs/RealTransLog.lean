@@ -1315,6 +1315,7 @@ public theorem rt_cAtanh_neg (hR : RealRefSpec) (x : CReal) : cAtanh (-x) = -cAt
   · have hneg : ¬ (-(1 : CReal) < -x ∧ -x < 1) := fun ⟨a, b⟩ => h ⟨by grind, by grind⟩
     rw [hR.cAtanh_of_not_mem hneg, hR.cAtanh_of_not_mem h, CReal.neg_zero]
 
+set_option maxHeartbeats 400000 in
 public theorem rt_cAtanh_lipschitz (hR : RealRefSpec) {x y : CReal} {B r : Rat}
     (hB0 : 0 ≤ B) (hB1 : B < 1) (hr : 0 ≤ r)
     (hx : CReal.ofRat (-B) ≤ x ∧ x ≤ CReal.ofRat B)
@@ -1620,12 +1621,23 @@ public theorem rt_cAtanh_lipschitz (hR : RealRefSpec) {x y : CReal} {B r : Rat}
     exact ⟨by grind, CReal.le_trans h2 h3⟩
   · have h1 := (hord x y hx.1 hge hy.2).1
     have h2 := hcreal_lip x y hx.1 hge hy.2
-    have h3 := CReal.mul_le_mul_of_nonneg_left (show y - x ≤ CReal.ofRat r by grind) h1mB2_cr
+    have hyx : y - x ≤ CReal.ofRat r := by
+      have := CReal.neg_le_neg hxy.1; rw [← CReal.ofRat_neg, Rat.neg_neg] at this; grind
+    have h3 := CReal.mul_le_mul_of_nonneg_left hyx h1mB2_cr
     rw [hmul_r] at h3
     have h4 : (0 : CReal) ≤ CReal.ofRat (r / (1 - B * B)) :=
       (CReal.ofRat_le_iff 0 _).mpr (by
         rw [Rat.div_def]; exact Rat.mul_nonneg hr (Rat.le_of_lt (Rat.inv_pos.mpr h1mB2)))
-    exact ⟨by have := CReal.le_trans h2 h3; grind, by grind⟩
+    exact ⟨by
+        have := CReal.neg_le_neg (CReal.le_trans h2 h3)
+        rwa [← CReal.ofRat_neg, show -(cAtanh y - cAtanh x) = cAtanh x - cAtanh y by
+          clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind] at this,
+      CReal.le_trans (by
+        have := CReal.neg_le_neg h1
+        rwa [show -(cAtanh y - cAtanh x) = cAtanh x - cAtanh y by
+          clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind,
+          show -(0 : CReal) = 0 by
+            clear hord hcreal_lip h1 h2 h3 h4 hyx hxy h1mB2_cr hmul_r; grind] at this) h4⟩
 
 #assert_std3 rt_cAtanhHalf_ofRat_tail
 #assert_std3 rt_pow_diff_quad_err

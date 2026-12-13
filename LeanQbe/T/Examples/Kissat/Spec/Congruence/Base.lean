@@ -15,7 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Congruence Invariants, Footprints & Frame Helpers (`Spec.Congruence.Base`)
@@ -37,7 +37,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

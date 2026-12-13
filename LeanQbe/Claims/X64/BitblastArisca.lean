@@ -28,7 +28,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.X64.BitblastArisca
 
-open Std.Sat Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64
+open Std.Internal.Sat Std.Tactic.BVDecide Std.ExtHashMap LeanQbe.T LeanQbe.T.Amd64
 open Kraken (Labels)
 open LeanQbe.T.BenchmarkCertKit LeanQbe.T.Amd64.AriscaCertWasmFull
 open LeanQbe.T.Amd64.BitblastAriscaCert

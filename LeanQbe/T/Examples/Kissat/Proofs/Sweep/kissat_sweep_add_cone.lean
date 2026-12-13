@@ -38,7 +38,7 @@ set_option framecalc.normIdx true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Sweep
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.FC LeanQbe.T.FC.Ext
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
   LeanQbe.T.Examples.Kissat.Proofs.Common
   LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
@@ -1144,19 +1144,15 @@ private theorem cone_occ_clause_wp {Γ : Env}
           change cr.toNat + 3 + i < vsW.arena.length; omega
         simpa [ar0, List.getElem?_eq_getElem hbi, Option.getD_some] using hsbE.hcov i (hik_eq ▸ hi)
       refine cone_occ_add_clause_block_wp
+        (aSwMax := Arg.var aSwMax) (aSwN := Arg.var aSwN) (aSwOvf := Arg.var aSwOvf)
+        (aCr := Arg.var aCr) (aSz := Arg.var cntE) (aSavedNv := Arg.var aNvW)
         (aNv := Arg.var nvE) (aNc := Arg.var (ncW : Val i32))
         (aMvC := Arg.var aMvC) (aLim := Arg.var limE)
         (k_done := fun swN' swOvf' nv' nc' lim' =>
           Expr.jump (ts := [i64, .bool, i32, i32, .bool, i64]) Jc.1
             (Arg.var swN', Arg.var swOvf', Arg.var nv', Arg.var nc', Arg.var lim',
              Arg.var p2, ()))
-        hAddImp hb hmin hpK
-        (show (Arg.var aSwMax).val = h0.max_vars from haSwMax)
-        (show (Arg.var aSwN).val = sw_n from haSwN)
-        (show (Arg.var aSwOvf).val = sw_ovf from haSwOvf)
-        (show (Arg.var aCr).val = cr from haCr)
-        (show (Arg.var cntE).val = cntE from rfl)
-        (show (Arg.var aNvW).val = nvW from haNvW)
+        hAddImp hb hmin hpK haSwMax haSwN haSwOvf haCr rfl haNvW
         rfl rfl rfl hcr_ref0 hsbE.toSaved hqi_nv hsav_ge1 hcnt28 hcnt_tmp hsbE.hlts hent hlim_f hmE
         fun swN' swOvf' nv' nc' lim' vs' m' hsav_le' hb' hm' =>
           hk_add _ swN' swOvf' nv' nc' lim' vs' m' hsav_le' hb' hm'

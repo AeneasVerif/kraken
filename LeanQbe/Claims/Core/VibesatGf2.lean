@@ -48,7 +48,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.Claims.Core.VibesatGf2
 
-open Std.Sat
+open Std.Internal.Sat
 open Kraken
 open LeanQbe.T
 open LeanQbe.T.Wasm

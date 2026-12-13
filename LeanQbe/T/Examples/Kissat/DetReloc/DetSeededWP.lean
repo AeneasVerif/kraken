@@ -33,7 +33,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Kissat.DetReloc
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T LeanQbe.T.Det.BoundaryKit
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC
@@ -1120,7 +1120,7 @@ private theorem det_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {avail
     { ext_sound := ⟨fun _ h => by simp at h,
         fun hu =>
           absurd ((Ref.cnf_sat_cnfOfClauses_iff (fun _ => true) []).mpr fun _ hc => nomatch hc)
-            ((Std.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
+            ((Std.Internal.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
       inconsistent_sound := fun h => absurd hinc h
       arena :=
         { len_ok := Or.inl hal0

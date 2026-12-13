@@ -33,7 +33,7 @@ set_option framecalc.foldPk true
 
 namespace LeanQbe.T.Examples.Vibesat.DetReloc
 
-open Std Std.Sat Std.ExtHashMap Kraken.Bedrock2.Test
+open Std Std.Internal.Sat Std.ExtHashMap Kraken.Bedrock2.Test
 open LeanQbe.T LeanQbe.T.Wasm
 open LeanQbe.T.FC LeanQbe.T.ProofUtil
 open scoped LeanQbe.T.FC ProofUtil
@@ -206,7 +206,7 @@ public theorem vibesat_init_sparse_inv_empty {h0 : FullHdr} {hp : BitVec 64} {av
     { ext_sound := ⟨fun _ h => by simp at h,
         fun hu =>
           absurd ((Ref.cnf_sat_cnfOfClauses_iff (fun _ => true) []).mpr fun _ hc => nomatch hc)
-            ((Std.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
+            ((Std.Internal.Sat.CNF.unsat_iff_not_sat.mp hu) (fun _ => true))⟩
       inconsistent_sound := fun h => absurd hinc h
       arena :=
         { len_ok := Or.inl hal0

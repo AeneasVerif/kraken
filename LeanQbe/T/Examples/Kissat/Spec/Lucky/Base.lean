@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Ref.Base
 public import LeanQbe.T.Examples.Kissat.Ref.Dimacs
 public import LeanQbe.T.Examples.Kissat.Ref.Sweep
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Lucky Phase-Satisfying Assignment Invariants & Footprints (`Spec.Lucky.Base`)
@@ -31,7 +31,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Lucky
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

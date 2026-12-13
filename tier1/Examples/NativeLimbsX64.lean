@@ -14,6 +14,7 @@ namespace Examples.NativeLimbsX64
 
 open LeanQbe.T.Examples.Bignum LeanQbe.T.Examples.Native.Curve25519Limbs LimbsDemo
 
+set_option maxHeartbeats 400000 in
 emit_native_limbs_demo
 
 end Examples.NativeLimbsX64

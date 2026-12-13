@@ -30,7 +30,7 @@ public section
 
 namespace LeanQbe.T.Examples.Vibesat.Sls.Spec
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Wasm
 open LeanQbe.T.Examples.Kissat.Ref

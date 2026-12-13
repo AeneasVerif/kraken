@@ -688,13 +688,9 @@ public theorem ar_munion_wp (Γ : T.Env)
               have hkl : k.toNat ≤ la + lb := by
                 have hif : idx0 < i.toNat := by omega
                 simp only [hif, ↓reduceIte] at hk_bd; omega
-              refine wp_store_arr32_abs (base := outPtr) (idx := 0#64) (val := k - 1#32)
-                (R := array (t := i32) aBase aArr ⋆ array (t := i32) bBase bArr ⋆ R)
-                rfl (by simp) h0_lt (by framecalc) fun m1 hm1 => ?_
-              refine FC.Head.head_wp_ret rfl ?_
               exact munion_exit_post (outPtr := outPtr) (aBase := aBase) (bBase := bBase)
                 (R := R) hk1 hkl h0_lt hout_cur_len hi_done hj_done hpres
-                hmem_inv hsig_inv hsort_inv (by framecalc using hm1) hQ
+                hmem_inv hsig_inv hsort_inv (by framecalc) hQ
       · intro J hJ
         sym =>
           fsteps_nogrp

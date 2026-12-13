@@ -47,7 +47,7 @@ private instance : MonadEnv AuditReadM where
   modifyEnv _ := pure ()
 
 @[noinline] private def collectAxiomsEnv (env : Environment) (c : Name) : Array Name :=
-  (Lean.collectAxioms c : AuditReadM (Array Name)).run env
+  ((Lean.collectAxiomsCore c : AuditReadM Lean.CollectedAxioms).run env).axioms
 
 private def hexChar (n : Nat) : Char :=
   if n < 10 then Char.ofNat ('0'.toNat + n) else Char.ofNat ('a'.toNat + (n - 10))

@@ -12,7 +12,7 @@ meta import Std.Tactic.BVDecide.Reflect
 
 @[expose] public section
 
-open Std Std.ExtHashMap Std.Sat
+open Std Std.ExtHashMap Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT
 open Std.Tactic.BVDecide.LRAT.Internal
 

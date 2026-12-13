@@ -18,7 +18,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Ref
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. Kissat-compatible literal encoding -/
 

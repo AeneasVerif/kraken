@@ -22,7 +22,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Vibesat.Xor
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Kissat.Ref
 
 @[expose] public section

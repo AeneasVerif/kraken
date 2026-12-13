@@ -50,7 +50,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Clause
       .jnz (.var c1) (.jump J.1 (.imm true, ())) (.jump J.1 (.var defr_in, ())))
 
 private theorem bin_push_step1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp wl_prev : Val i64} {l other tag : Val i32}
     {defr_in : Val Ty.bool} {R : Mem 64 → Prop} (hPushArr : Γ.Has "kissat_push_watch"
       (pushWatchArrSpec factorCommitArrs))
@@ -98,7 +98,7 @@ private theorem bin_push_step1 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
   if xor1 then cwB (.xor i32) (.var fl_lit1) (.imm 1#32) k else k fl_lit1
 
 private theorem mark_added_commit_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {hp : Val i64} {lit : Val i32} {R : Mem 64 → Prop}
     {k : Expr Val Cont rs}
     (hMarkArr : Γ.Has "kissat_mark_added_literal" markAddedLiteralCommitSpec)
@@ -185,7 +185,7 @@ private theorem bin_push_inc_nb_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
     ftactic => framecalc
 
 private theorem bin_push_flags_mark_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {hp : Val i64} {fl_lit1 l2 : Val i32}
     {xor1 : Bool} {cv al rsz : Val i64} {ar sb : List (BitVec 32)} {R : Mem 64 → Prop}
     (J10 : Cont [i64]) (hMarkArr : Γ.Has "kissat_mark_added_literal" markAddedLiteralCommitSpec)
@@ -244,7 +244,7 @@ private theorem bin_push_flags_mark_ok {Γ : Env} {rs : List Ty} {Q : Post rs} {
         (binPushFlagsMarkExpr hp fl_ptr fl_lit1 l2 xor1 J10.1) (.jump J11.1 ())) (.jump J11.1 ())))
 
 private theorem bin_push_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h2 : FullHdr} {vs0 vs2 : ArrVals} {hp cv al rsz fl_ptr : Val i64} {ar sb : List (BitVec 32)}
     {fl_lit1 l2 : Val i32} {xor1 : Bool} {r1 q1 q2 : Val Ty.bool} {R : Mem 64 → Prop}
     (hMarkArr : Γ.Has "kissat_mark_added_literal" markAddedLiteralCommitSpec)
@@ -301,7 +301,7 @@ private theorem bin_push_tail {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost
     (fun r1 d3 => binPushMidExpr hp fl_ptr fl_lit1 tag1 l2 xor1 r1 d3 cont)
 
 private theorem bin_commit_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m : Mem 64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+    {m : Mem 64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp : Val i64} {fl_lit1 l1 l2 : Val i32}
     {xor1 : Bool} {defr_b : Val Ty.bool} {R : Mem 64 → Prop}
     (hMarkArr : Γ.Has "kissat_mark_added_literal" markAddedLiteralCommitSpec)
@@ -376,7 +376,7 @@ private theorem bin_commit_clause {Γ : Env} {rs : List Ty} {Q : Post rs} {X : X
         (fun Js => .jump Js.1 (.imm 0#32, .var defr0, ())))
 
 public theorem phase2a_tup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0_cnf : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)}
+    {F0_cnf : Std.Internal.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)}
     {h0 h1 h_p : FullHdr} {vs0 vs1 : ArrVals} {hp : Val i64}
     {bk1 fvLit0 : Val i32} {defr0 : Val Ty.bool} {bk bump : Nat} {R : Mem 64 → Prop}
     (hMark : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec)
@@ -486,7 +486,7 @@ public theorem phase2a_tup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {
     fun J15 => .jump J15.1 (.imm 0#32, ())
 
 private theorem large_rollback {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {hp cv rsz ncr gd : Val i64} {j new_len : Val i32} {defr' : Val Ty.bool}
     {R : Mem 64 → Prop} (j12 : Cont [Ty.bool, Ty.bool, i64, i32])
     (hUwArr : Γ.Has "kissat_factor_unwatch_large" (factorUnwatchLargeArrSpec factorCommitArrs))
@@ -588,7 +588,7 @@ private theorem large_rollback {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPos
         (.jump J12.1 (.var st.1, .var ok_in, .var gd, .var st.2.1, ()))) .nil)
       fun J13 => .jump J13.1 (.var d1, .imm 0#32, ()))
 
-private theorem large_push_flag_finish {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+private theorem large_push_flag_finish {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp : Val i64} {R : Mem 64 → Prop}
     {P : Mem 64 → Prop} {m' : Mem 64} {fl' : List (BitVec 32)}
     (hc : CommitState F0 F_cur h0 vs0 h vs)
@@ -603,7 +603,7 @@ private theorem large_push_flag_finish {F0 : Std.Sat.CNF Nat} {F_cur : List (Lis
         fl') hm'))
 
 private theorem large_push_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
+    {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr} {vs0 vs : ArrVals}
     {hp cv rsz ncr gd id : Val i64} {new_len : Val i32} {d1 ok_in : Val Ty.bool}
     {R : Mem 64 → Prop} (j8 : Cont [Ty.bool, Ty.bool, i64, i64])
     (hMarkArr : Γ.Has "kissat_mark_added_literal" markAddedLiteralCommitSpec)
@@ -785,7 +785,7 @@ private theorem large_push_loop {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
       fun J7 => .jump J7.1 (.imm 0#32, .var defr0, .var ok0, .imm 0#64, .imm 0#64, ())
 
 private theorem phase2b_large_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {m' : Mem 64} {F0_cnf : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)}
+    {m' : Mem 64} {F0_cnf : Std.Internal.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)}
     {h0 h1 h' : FullHdr} {vs0 vs' : ArrVals} {hp gd id : Val i64}
     {fvLit0 x len f_bk idx : Val i32} {defr ok : Val Ty.bool} {bk bump : Nat}
     {R : Mem 64 → Prop}
@@ -949,7 +949,7 @@ private theorem phase2b_large_step {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       fun defr' ok' gd' id' h2 vs2 m4 pkg2 => hJ8 (defr', ok', gd', id', h2, vs2) m4 pkg2
 
 public theorem phase2b_tup {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {F0_cnf : Std.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h1 h_p : FullHdr}
+    {F0_cnf : Std.Internal.Sat.CNF Nat} {F0_cur F1_cur : List (List Nat)} {h0 h1 h_p : FullHdr}
     {vs0 vs1 : ArrVals} {hp : Val i64} {mn qoff bk2 fvLit0 : Val i32}
     {defr0 ok0 : Val Ty.bool} {bk bump : Nat} {R : Mem 64 → Prop}
     (hMark : Γ.Has "kissat_mark_added_literal" Limits.markAddedLiteralSpec)

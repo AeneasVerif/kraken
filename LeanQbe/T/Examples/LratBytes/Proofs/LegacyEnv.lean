@@ -35,7 +35,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.LratBytes
 
-open Std.ExtHashMap Std.Sat LeanQbe.T
+open Std.ExtHashMap Std.Internal.Sat LeanQbe.T
 open LeanQbe.T.Examples.LratBytes.Proofs.Prog
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf
 

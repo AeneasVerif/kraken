@@ -10,7 +10,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.Base
 public import LeanQbe.T.Logic.CanonicalEnv
-public import Std.Sat.CNF.Basic
+public import Std.Internal.Sat.CNF.Basic
 
 /-!
 # Shared Restart & Mode-Switch Footprints, Bounds & Invariants (`Spec.Restart.Base`)
@@ -26,7 +26,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Restart
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Dense

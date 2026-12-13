@@ -19,7 +19,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Factor
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Spec
 open LeanQbe.T.Examples.Kissat.Spec.Arena

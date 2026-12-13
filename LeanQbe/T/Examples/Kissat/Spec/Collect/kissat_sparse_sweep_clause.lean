@@ -17,7 +17,7 @@ public section
 
 namespace LeanQbe.T.Examples.Kissat.Spec.Collect
 
-open Std.Sat Std.ExtHashMap
+open Std.Internal.Sat Std.ExtHashMap
 open LeanQbe.T
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Kissat.Spec

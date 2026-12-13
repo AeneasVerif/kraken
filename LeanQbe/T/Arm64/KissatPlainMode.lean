@@ -36,7 +36,7 @@ public section
 
 namespace LeanQbe.T.Arm64.KissatPlainMode
 
-open Std Std.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
+open Std Std.Internal.Sat Std.ExtHashMap LeanQbe.T LeanQbe.T.Arm64 LeanQbe.T.Examples.Kissat
 open Kraken (Labels)
 open Ref Src.PlainMode Spec Spec.Config Spec.PlainMode Proofs.PlainMode
 open Build.Arm64.PlainMode Build.Common.CertParamCommon Build.Common.CertParamDual

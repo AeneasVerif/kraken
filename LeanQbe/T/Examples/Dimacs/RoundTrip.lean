@@ -26,7 +26,7 @@ public section
 
 namespace LeanQbe.T.Examples.Dimacs
 
-open Std.Sat
+open Std.Internal.Sat
 
 /-! ## 1. ASCII digit/whitespace classification & decimal encoding (`natToBytes*`) -/
 

@@ -1043,7 +1043,11 @@ private theorem byte_step_append {dst : BitVec 64} {bs : List UInt8} {i : BitVec
       bytes (dst + BitVec.ofNat 64 (bs.take i.toNat).length) [bs[i.toNat]'hi] := by
     rw [List.length_take_of_le (by omega), show BitVec.ofNat 64 i.toNat = i by simp]
     funext m'; unfold cell bytes; dsimp only [Ty.bytes, Ty.size, toBits, scalarToBytes]
-    rw [(by decide : ∀ x : UInt8, Int.toBytes 1 (BitVec.setWidth 8 x.toBitVec).toInt = [x])]
+    have hto : ∀ x : BitVec 8,
+        Int.toBytes 1 (BitVec.setWidth 8 x).toInt = [UInt8.ofBitVec x] := by decide
+    have hto' : Int.toBytes 1 (BitVec.setWidth 8 bs[i.toNat].toBitVec).toInt = [bs[i.toNat]] := by
+      simpa using hto bs[i.toNat].toBitVec
+    rw [hto']
   rw [hcell]; unfold bytes
   rw [htake, eq_append_At dst (bs.take i.toNat) [bs[i.toNat]'hi]
     (by rw [List.length_take_of_le (by omega), List.length_singleton]; omega)]
@@ -1449,7 +1453,11 @@ private theorem byte_step_prepend {a : BitVec 64} {b : UInt8} {bs : List UInt8}
     (cell (t := i8) a b.toBitVec ⋆ bytes (a + 1#64) bs) = bytes a (b :: bs) := by
   have hcell : cell (t := i8) a b.toBitVec = bytes a [b] := by
     funext m'; unfold cell bytes; dsimp only [Ty.bytes, Ty.size, toBits, scalarToBytes]
-    rw [(by decide : ∀ x : UInt8, Int.toBytes 1 (BitVec.setWidth 8 x.toBitVec).toInt = [x]) b]
+    have hto : ∀ x : BitVec 8,
+        Int.toBytes 1 (BitVec.setWidth 8 x).toInt = [UInt8.ofBitVec x] := by decide
+    have hto' : Int.toBytes 1 (BitVec.setWidth 8 b.toBitVec).toInt = [b] := by
+      simpa using hto b.toBitVec
+    rw [hto']
   rw [hcell]; unfold bytes
   rw [show b :: bs = [b] ++ bs from rfl, eq_append_At a [b] bs (by simp; omega)]; rfl
 private theorem bv64_digit_trunc (v : BitVec 64) :

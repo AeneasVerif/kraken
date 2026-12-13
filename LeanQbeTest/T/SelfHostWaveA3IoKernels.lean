@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Std.Data.HashMap
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import Std.Tactic.BVDecide.LRAT.Checker
 public import Std.Tactic.BVDecide.LRAT.Parser
 public import LeanQbe.T.Examples.Dimacs.Format
@@ -43,7 +43,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.SelfHostWaveA3IoKernels
 
-open Std.Sat
+open Std.Internal.Sat
 open Std.Tactic.BVDecide.LRAT
 open LeanQbe.T.Examples.Dimacs
 open LeanQbe.T.Examples.Bitblast.Ref

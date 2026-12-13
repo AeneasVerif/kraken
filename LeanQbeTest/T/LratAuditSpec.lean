@@ -52,7 +52,7 @@ section
 
 namespace LratAuditSpec
 
-open Std.ExtHashMap Std.Sat
+open Std.ExtHashMap Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.Examples.LratBytes
 

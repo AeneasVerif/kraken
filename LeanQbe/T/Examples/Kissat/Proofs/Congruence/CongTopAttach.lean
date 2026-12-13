@@ -38,7 +38,7 @@ set_option framecalc.fcall.v2 true
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Congruence
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T
 open LeanQbe.T.FC
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
@@ -938,10 +938,6 @@ public theorem cg_flush_defrag_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · ftactic =>
-              sym =>
-                fstep
-                fsteps_nogrp
-                ftactic =>
                   refine wp_join_group (ts := [])
                     (fun () mf' => ∃ hf' vsf', hf'.CfgEq h5 ∧
                       (li + 1).toNat ≤ 2 * h5.cur_vars.toNat ∧

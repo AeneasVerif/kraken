@@ -44,7 +44,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Bitblast.Proofs.Full
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.ProofUtil

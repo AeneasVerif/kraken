@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import Std.Sat.CNF
+public import Std.Internal.Sat.CNF
 public import LeanQbe.T.Examples.Bitblast.Ref.Aig
 public import LeanQbe.T.Examples.Bitblast.Ref.Tseitin
 public import LeanQbe.T.Examples.Cec.Spec.Core
@@ -33,7 +33,7 @@ set_option framecalc.check true
 
 namespace LeanQbe.T.Examples.Cec.Proofs.ConeSat
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Kissat.Ref
 open LeanQbe.T.Examples.Cec.Spec

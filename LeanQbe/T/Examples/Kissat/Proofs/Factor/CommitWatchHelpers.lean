@@ -78,7 +78,7 @@ private theorem factorWatchesInv_push_occ {F_cur : List (List Nat)} {cv al wl wl
 /-! ## 2. Bundled `CommitState` Invariant and Transitions -/
 
 /-- Full invariant bundle matching every postcondition of `factorCommitSpec`. -/
-public structure CommitState (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+public structure CommitState (F0 : Std.Internal.Sat.CNF Nat) (F_cur : List (List Nat))
     (h0 : FullHdr) (vs0 : ArrVals) (h : FullHdr) (vs : ArrVals) : Prop where
   rel : CommitHdrRel h0 h
   bounds : FactorHdrBounds h
@@ -94,7 +94,7 @@ public structure CommitState (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
   te_le : h0.trail_end.toNat ≤ h.trail_end.toNat
   gu23 : vs.glue_used[23]? = vs0.glue_used[23]?
 
-private theorem commitState_arr_pres {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+private theorem commitState_arr_pres {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs vs' : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (hl' : ArrLensOk h factorCommitArrs vs')
     (har : vs'.arena = vs.arena) (hwv : vs'.watch_vec = vs.watch_vec)
@@ -113,45 +113,45 @@ private theorem commitState_arr_pres {F0 : Std.Sat.CNF Nat} {F_cur : List (List 
     by rw [har]; exact st.nodup, mrkZero_of_rel (commitHdrRel_refl h) st.mrk hmrk,
     st.dense, st.cv_le, st.al_le, by rw [har]; exact st.refs_mono, st.te_le, hgu.trans st.gu23⟩
 
-public theorem commitState_set_wsort {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_wsort {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.wsort.length) :
     CommitState F0 F_cur h0 vs0 h (vs.set .wsort xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl fun _ _ => rfl
-public theorem commitState_set_flags {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_flags {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.flags.length) :
     CommitState F0 F_cur h0 vs0 h (vs.set .flags xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl fun _ _ => rfl
-public theorem commitState_set_glue_used {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_glue_used {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.glue_used.length)
     (h23 : xs[23]? = vs.glue_used[23]?) :
     CommitState F0 F_cur h0 vs0 h (vs.set .glue_used xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl h23 fun _ _ => rfl
-public theorem commitState_set_repr {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_repr {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.repr.length) :
     CommitState F0 F_cur h0 vs0 h (vs.set .repr xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl fun _ _ => rfl
-public theorem commitState_set_tmp_lits {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_tmp_lits {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.tmp_lits.length) :
     CommitState F0 F_cur h0 vs0 h (vs.set .tmp_lits xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl fun _ _ => rfl
-public theorem commitState_set_scratch_buf {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_scratch_buf {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {xs : List (BitVec 32)} (hlen : xs.length = vs.scratch_buf.length) :
     CommitState F0 F_cur h0 vs0 h (vs.set .scratch_buf xs) :=
   commitState_arr_pres st (arrLensOk_set_same_len st.lens hlen)
     rfl rfl rfl rfl rfl rfl rfl rfl rfl fun _ _ => rfl
 
-private theorem commitState_hdr_simple {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+private theorem commitState_hdr_simple {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h h' : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (hr' : CommitHdrRel h h') (hb' : FactorHdrBounds h')
     (hcl : h'.cur_level = 0#64) (hcv : h'.cur_vars = h.cur_vars)
@@ -165,33 +165,34 @@ private theorem commitState_hdr_simple {F0 : Std.Sat.CNF Nat} {F_cur : List (Lis
     by rw [hal]; exact st.al_le, by rw [hal]; exact st.refs_mono, by rw [hte]; exact st.te_le,
     st.gu23⟩
 
-public theorem commitState_set_oom {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_oom {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (v : BitVec 64) : CommitState F0 F_cur h0 vs0 (h.set_oom v) vs :=
   commitState_hdr_simple st (commitHdrRel_set_oom (commitHdrRel_refl h) v)
     (factorHdrBounds_set_oom st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
-public theorem commitState_set_num_binary {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_num_binary {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (v : BitVec 64) : CommitState F0 F_cur h0 vs0 (h.set_num_binary v) vs :=
   commitState_hdr_simple st (commitHdrRel_set_num_binary (commitHdrRel_refl h) v)
     (factorHdrBounds_set_num_binary st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
-public theorem commitState_set_arena_garbage {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_arena_garbage {F0 : Std.Internal.Sat.CNF Nat}
+    {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (v : BitVec 64) : CommitState F0 F_cur h0 vs0 (h.set_arena_garbage v) vs :=
   commitState_hdr_simple st (commitHdrRel_set_arena_garbage (commitHdrRel_refl h) v)
     (factorHdrBounds_set_arena_garbage st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
-public theorem commitState_set_num_irred {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_num_irred {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (v : BitVec 64) : CommitState F0 F_cur h0 vs0 (h.set_num_irred v) vs :=
   commitState_hdr_simple st (commitHdrRel_set_num_irred (commitHdrRel_refl h) v)
     (factorHdrBounds_set_num_irred st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
-public theorem commitState_set_bva_cnt {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_set_bva_cnt {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (v : BitVec 64) : CommitState F0 F_cur h0 vs0 (h.set_bva_cnt v) vs :=
   commitState_hdr_simple st (commitHdrRel_set_bva_cnt (commitHdrRel_refl h) v)
     (factorHdrBounds_set_bva_cnt st.bounds v) st.wit.cur_level_zero rfl rfl rfl rfl rfl rfl
 
-public theorem commitState_defrag {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_defrag {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' : BitVec 64}
     (hw : WatchHdrBounds (defragHdr h wlen'))
@@ -218,7 +219,8 @@ private theorem getD0_of_getD1_8 {xs : List (BitVec 8)} {i : Nat}
 
 private theorem dimacsBound_val : Ref.dimacsBound = 268435456 := rfl
 
-public theorem commitState_init_fresh {F0 : Std.Sat.CNF Nat} {F_cur F_cur' : List (List Nat)}
+public theorem commitState_init_fresh {F0 : Std.Internal.Sat.CNF Nat}
+    {F_cur F_cur' : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs vs' : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     (hcv_lt : h.cur_vars.toNat < h.max_vars.toNat) {unass' hl' qf' ql' : BitVec 64}
     (hlens' : ArrLensOk
@@ -300,7 +302,7 @@ public theorem commitState_init_fresh {F0 : Std.Sat.CNF Nat} {F_cur F_cur' : Lis
     st.dense, by have := st.cv_le; change h0.cur_vars.toNat ≤ h'.cur_vars.toNat; rw [hcv']; omega,
     st.al_le, by rw [har]; exact st.refs_mono, st.te_le, hgu23.trans st.gu23⟩
 
-private theorem commitState_of_watches {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+private theorem commitState_of_watches {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
     (hw : WatchHdrBounds (pushWatchHdr h wlen' wu'))
@@ -320,7 +322,7 @@ private theorem commitState_of_watches {F0 : Std.Sat.CNF Nat} {F_cur : List (Lis
     (by cases h; exact st.bounds.propagated_le), hl, hwt, st.nodup, mrkZero_hdr hr' st.mrk,
     st.dense, st.cv_le, st.al_le, st.refs_mono, st.te_le, st.gu23⟩
 
-public theorem commitState_push_bin {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_push_bin {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {lit w0 : BitVec 32} {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
     (hw : WatchHdrBounds (pushWatchHdr h wlen' wu'))
@@ -346,7 +348,7 @@ public theorem commitState_push_bin {F0 : Std.Sat.CNF Nat} {F_cur : List (List N
     have hstk : vs.watch_stk.length = h.wcap.toNat := st.lens .watch_stk (by decide); omega)
     (by cases h; exact hlay) hlit hother hsz' hold hnew hbin hne hlt hent)
 
-public theorem commitState_push_occ {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_push_occ {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {lit cr : BitVec 32} {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
     (hw : WatchHdrBounds (pushWatchHdr h wlen' wu'))
@@ -370,7 +372,7 @@ public theorem commitState_push_occ {F0 : Std.Sat.CNF Nat} {F_cur : List (List N
     have hstk : vs.watch_stk.length = h.wcap.toNat := st.lens .watch_stk (by decide); omega)
     (by cases h; exact hlay) hlit hother hsz' hold hnew hnb hlt href)
 
-public theorem commitState_push_fail {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_push_fail {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {lit : BitVec 32} {wvec' wstk' wsort' : List (BitVec 32)} {wlen' wu' : BitVec 64}
     (hw : WatchHdrBounds (pushWatchHdr h wlen' wu'))
@@ -393,7 +395,7 @@ public theorem commitState_push_fail {F0 : Std.Sat.CNF Nat} {F_cur : List (List 
       · subst hle; exact hsame hl_lt
       · exact hother l hl_lt hle)
 
-public theorem commitState_append_clause {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_append_clause {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {len : Nat} (hlen3 : 3 ≤ len) {ar' : List (BitVec 32)} {al' : BitVec 64}
     (hal_le_cap : al'.toNat ≤ h.arena_cap.toNat)
@@ -427,7 +429,7 @@ public theorem commitState_append_clause {F0 : Std.Sat.CNF Nat} {F_cur : List (L
       arenaClauseRefs_mono_trans st.refs_mono hrefs_ext, st.te_le, st.gu23⟩,
     by rw [ha.1]; exact List.mem_append_right _ (List.mem_singleton_self _), hrefs_ext⟩
 
-public theorem commitState_unwatch {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_unwatch {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {wvec' wstk' : List (BitVec 32)} {wu' : BitVec 64}
     (hl : ArrLensOk (h.set_wusable wu') factorCommitArrs
@@ -446,7 +448,7 @@ public theorem commitState_unwatch {F0 : Std.Sat.CNF Nat} {F_cur : List (List Na
     st.nodup, mrkZero_hdr hr' st.mrk, st.dense, st.cv_le, st.al_le, st.refs_mono, st.te_le,
     st.gu23⟩
 
-public theorem commitState_mark_garb {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_mark_garb {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} (st : CommitState F0 F_cur h0 vs0 h vs)
     {cref : Nat} (hcref : cref ∈ arenaClauseRefs vs.arena h.arena_len.toNat) (ag' : BitVec 64) :
     let ar' := vs.arena.set cref (arenaHdr vs.arena cref ||| 524288#32)
@@ -465,7 +467,7 @@ public theorem commitState_mark_garb {F0 : Std.Sat.CNF Nat} {F_cur : List (List 
       simp only [FullHdr.set_arena_garbage, arrset_simp]; rw [hm.1]; exact st.refs_mono r hr,
     st.te_le, st.gu23⟩, hm.1⟩
 
-public theorem commitState_to_Q {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)}
+public theorem commitState_to_Q {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)}
     {h0 h : FullHdr} {vs0 vs : ArrVals} {hp : BitVec 64} {best_k : BitVec 32}
     {m : Mem 64} {R : Mem 64 → Prop} {Q : (Bool × PUnit) → Mem 64 → Prop}
     (st : CommitState F0 F_cur h0 vs0 h vs) (ok : Bool) (hok : ok = true →
@@ -1283,7 +1285,7 @@ private theorem cw_lshr1_lt {x : BitVec 32} {cv mv : Nat}
   rw [hsh, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, Nat.pow_one]; omega
 
 private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {hp : Val i64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {hp : Val i64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs1 : ArrVals} {R : Mem 64 → Prop} {wu_cur : BitVec 64} {lit cref : BitVec 32}
     {fl' : List (BitVec 32)} {k : Expr Val Cont rs}
     (st1 : CommitState F0 F_cur h0 vs0 (h.set_wusable wu_cur) vs1)
@@ -1320,7 +1322,7 @@ private theorem cw_unwatch_call {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
   have heq : (h.set_wusable wu_cur).set_wusable wu' = h.set_wusable wu' := (by cases h; rfl)
   dsimp only [h_u, vs_u, vs1'] at hm2; rw [heq] at st2 hm2; exact hk wu' _ m2 st2 rfl rfl rfl hm2
 
-private noncomputable def Phase4UnwatchInv (F0 : Std.Sat.CNF Nat) (F_cur : List (List Nat))
+private noncomputable def Phase4UnwatchInv (F0 : Std.Internal.Sat.CNF Nat) (F_cur : List (List Nat))
     (hp : Val i64) (h0 h : FullHdr) (vs0 vs : ArrVals) (len : Val i32)
     (R : Mem 64 → Prop) : BitVec 32 × FullHdr × ArrVals → Mem 64 → Prop :=
   fun (j, h1, vs1) m1 =>
@@ -1330,7 +1332,7 @@ private noncomputable def Phase4UnwatchInv (F0 : Std.Sat.CNF Nat) (F_cur : List 
     (Eq (h1.At hp) ⋆ ArrSet h1 factorCommitArrs vs1 ⋆ R) m1
 
 public theorem phase4_unwatch_large {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {hp : Val i64} {F0 : Std.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
+    {hp : Val i64} {F0 : Std.Internal.Sat.CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {R : Mem 64 → Prop} {cref len : Val i32}
     (st : CommitState F0 F_cur h0 vs0 h vs)
     (hm : (Eq (h.At hp) ⋆ ArrSet h factorCommitArrs vs ⋆ R) m)

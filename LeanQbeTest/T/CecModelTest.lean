@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-import Std.Sat.CNF
+import Std.Internal.Sat.CNF
 import LeanQbe.T.Examples.Bitblast.Ref.Aig
 import LeanQbe.T.Examples.LratBytes.Ref.Format
 import LeanQbe.T.Examples.Cec.Ref.Miter
@@ -13,7 +13,7 @@ import LeanQbe.T.Examples.Cec.Model.Strash
 import LeanQbe.T.Examples.Cec.Model.ConeTseitin
 import LeanQbe.T.Examples.Cec.Model.Checker
 import LeanQbe.T.Native.Std3Guard
-meta import Std.Sat.CNF
+meta import Std.Internal.Sat.CNF
 meta import LeanQbe.T.Examples.Bitblast.Ref.Aig
 meta import LeanQbe.T.Examples.LratBytes.Ref.Format
 meta import LeanQbe.T.Examples.Cec.Ref.Miter
@@ -42,7 +42,7 @@ set_option autoImplicit false
 
 namespace LeanQbeTest.T.CecModelTest
 
-open Std.Sat
+open Std.Internal.Sat
 open LeanQbe.T.Examples.Bitblast.Ref
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Model

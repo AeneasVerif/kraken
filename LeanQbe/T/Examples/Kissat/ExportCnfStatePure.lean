@@ -33,7 +33,7 @@ set_option autoImplicit false
 
 namespace LeanQbe.T.Examples.Kissat.ExportCnfState
 
-open Std Std.Sat
+open Std Std.Internal.Sat
 open LeanQbe.T.Examples.LratBytes
 open LeanQbe.T.Examples.Kissat
 open LeanQbe.T.Examples.Kissat.Ref hiding dimacsBound parseDimacs

@@ -412,8 +412,8 @@ private def scanClosure (roots : Array Name) (cfg : Std3Config) (vI : Vis := {})
       if cI == 0 && (pe.getModuleIdxFor? c).isNone then locs := locs.push (c, ci)
       if !isInitM iI cE c && (IR.findEnvDecl cE c).isSome then irs := irs.push (cI, cE, cC, c)
       let (op, dS, tS) := (isOp cE c ci, isStub .defn cE c ci, isStub .thm cE c ci)
-      if roots.contains c || op || dS || tS then axs := ((collectAxioms c : ReaderT _ Id _).run
-          (if (pe.find? c).isSome then pe else cE)).run.foldl (·.insert ·) axs
+      if roots.contains c || op || dS || tS then let r := ((collectAxiomsCore c : ReaderT _ Id _)
+        |>.run (if (pe.find? c).isSome then pe else cE)).run; axs := r.axioms.foldl (·.insert ·) axs
       if isMarkedMeta cE c && !isTrustedMetaName% (modOf? cE) (roots.contains c) ci.isUnsafe
           (ci.type == .const ``Lean.Syntax []) c then met := pU met c
       let gIB := getImplementedBy? cE c; if ci.isUnsafe then uns := pU uns c

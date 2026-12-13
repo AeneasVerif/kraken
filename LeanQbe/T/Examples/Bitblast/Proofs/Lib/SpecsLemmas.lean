@@ -18,7 +18,7 @@ import LeanQbe.T.Logic.MemLemmas
 
 set_option autoImplicit false
 
-open Std Std.Sat Std.ExtHashMap
+open Std Std.Internal.Sat Std.ExtHashMap
 open Std.Tactic.BVDecide
 open LeanQbe.T
 open LeanQbe.T.ProofUtil
