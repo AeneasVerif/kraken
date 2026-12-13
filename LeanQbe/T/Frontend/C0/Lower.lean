@@ -574,16 +574,16 @@ mutual
           convertVal ctx.layout rt1 p1 a1 fun ca1 =>
             convertVal ctx.layout rt2 p2 a2 fun ca2 =>
               convertVal ctx.layout p2 p1 ca2 fun shiftAmt => do
-                propagateRoOnly a1 ca1
-                propagateRoOnly a2 ca2
-                propagateRoOnly ca2 shiftAmt
+                propagateRo a1 ca1
+                propagateRo a2 ca2
+                propagateRo ca2 shiftAmt
                 let lt ← MonadExcept.ofExcept (lowerScalarTy ctx.layout p1)
                 let code := if op == .shl then OpCode.shl lt
                             else if isSignedInt p1 then OpCode.ashr lt else OpCode.lshr lt
                 emitOp1 lt [lt, lt] code [ca1, shiftAmt] "sh" fun res => do
                   if roPreservingBinOp op then
-                    propagateRoOnly ca1 res
-                    propagateRoOnly shiftAmt res
+                    propagateRoDynOffset ca1 res
+                    propagateRoDynOffset shiftAmt res
                   k p1 res
         | _, _, _ =>
           let cty ← MonadExcept.ofExcept (usualArithType rt1 rt2)
@@ -608,10 +608,10 @@ mutual
                 let lt := Ty.bits n
                 let propIntRo (res : LArg) : LowerM LExpr := do
                   if roPreservingBinOp op then
-                    propagateRoOnly a1 res
-                    propagateRoOnly a2 res
-                    propagateRoOnly ca1 res
-                    propagateRoOnly ca2 res
+                    propagateRoDynOffset a1 res
+                    propagateRoDynOffset a2 res
+                    propagateRoDynOffset ca1 res
+                    propagateRoDynOffset ca2 res
                   k cty res
                 match op with
                 | .add => emitOp1 lt [lt, lt] (.add lt) [ca1, ca2] "add" propIntRo
@@ -792,7 +792,7 @@ mutual
     let propRo (srcs dsts : List LArg) : LowerM Unit := do
       for s in srcs do
         for d in dsts do
-          propagateRoOnly s d
+          propagateRoDynOffset s d
     let checkStorePtr (vp : LArg) : LowerM Unit := do
       let st ← get
       if isRoLArg st vp then
@@ -805,7 +805,7 @@ mutual
       let ty := Ty.bits w
       lowerCallArgs ctx env [cty] [x] fun
         | [(_, vx)] => emitOp1 ty [ty] mkOp [vx] nm fun r => do
-          propagateRoOnly vx r
+          propagateRoDynOffset vx r
           k [(cty, r)]
         | _ => pure .hlt
     let binBit (w : Nat) (mkOp : OpCode [.bits w, .bits w] [.bits w]) (nm : String) (x y : Expr) :=
@@ -858,14 +858,14 @@ mutual
       lowerCallArgs ctx env [.f64] [d] fun
         | [(_, vd)] =>
           emitOp1 i64 [f64] (.bitcast f64 i64 rfl) [vd] "f2b" fun r => do
-            propagateRoOnly vd r
+            propagateRoDynOffset vd r
             k [(.u64, r)]
         | _ => pure .hlt
     | "c0_bits_to_f64", [u] =>
       lowerCallArgs ctx env [.u64] [u] fun
         | [(_, vu)] =>
           emitOp1 f64 [i64] (.bitcast i64 f64 rfl) [vu] "b2f" fun r => do
-            propagateRoOnly vu r
+            propagateRoDynOffset vu r
             k [(.f64, r)]
         | _ => pure .hlt
     | "c0_f64_abs", [d] =>
@@ -908,7 +908,7 @@ mutual
     | "c0_f64_to_u64_sat", [d] =>
       lowerCallArgs ctx env [.f64] [d] fun
         | [(_, vd)] => emitF64ToU64Sat vd fun r => do
-          propagateRoOnly vd r
+          propagateRoDynOffset vd r
           k [(.u64, r)]
         | _ => pure .hlt
     | "c0_prefetch0", [p] =>
@@ -1519,8 +1519,10 @@ mutual
             evalSimpleRhs fun rty ra => do
               let rd ← MonadExcept.ofExcept (resolveType ctx.layout dty)
               convertVal ctx.layout rty rd ra
-                  (isNullConst := rhsExpr?.any isNullPtrConst) fun cv =>
+                  (isNullConst := rhsExpr?.any isNullPtrConst) fun cv => do
+                propagateRoOnly ra cv
                 scalarValToBits ctx.layout rd 64 cv fun uval => do
+                  propagateRoOnly cv uval
                   if width == 64 && bitOff == 0 then
                     finishWord uval
                   else
@@ -1538,11 +1540,15 @@ mutual
                       if bitOff == 0 then shiftStep mv
                       else
                         emitOp1 i64 [i64, i64] (.shl i64)
-                          [mv, .imm i64 (BitVec.ofNat 64 bitOff)] "rshl" shiftStep
+                          [mv, .imm i64 (BitVec.ofNat 64 bitOff)] "rshl" fun sh => do
+                            propagateRoOnly mv sh
+                            shiftStep sh
                     if width == 64 then maskStep uval
                     else
                       emitOp1 i64 [i64, i64] (.and i64) [uval, .imm i64 valMask] "rmsk"
-                        maskStep
+                        fun mk => do
+                          propagateRoOnly uval mk
+                          maskStep mk
         | some { val := .scalar aggTy regVal, .. } =>
           let (off', loc) ← MonadExcept.ofExcept (resolveFieldChain ctx.layout aggTy chain)
           let (aggSz, _) ← MonadExcept.ofExcept (typeSizeAlign ctx.layout aggTy)
@@ -1558,8 +1564,10 @@ mutual
           evalSimpleRhs fun rty ra => do
             let rd ← MonadExcept.ofExcept (resolveType ctx.layout dty)
             convertVal ctx.layout rty rd ra
-                (isNullConst := rhsExpr?.any isNullPtrConst) fun cv =>
+                (isNullConst := rhsExpr?.any isNullPtrConst) fun cv => do
+              propagateRoOnly ra cv
               scalarValToBits ctx.layout rd regBits cv fun uval => do
+                propagateRoOnly cv uval
                 let valMask : BitVec regBits := BitVec.ofNat regBits ((1 <<< width) - 1)
                 let maskStep := fun mv => do
                   let shiftStep := fun sv => do
@@ -1578,11 +1586,15 @@ mutual
                   if bitOff == 0 then shiftStep mv
                   else
                     emitOp1 regTy [regTy, regTy] (.shl regTy)
-                      [mv, .imm regTy (BitVec.ofNat regBits bitOff)] "rshl" shiftStep
+                      [mv, .imm regTy (BitVec.ofNat regBits bitOff)] "rshl" fun sh => do
+                        propagateRoOnly mv sh
+                        shiftStep sh
                 if width == regBits then maskStep uval
                 else
                   emitOp1 regTy [regTy, regTy] (.and regTy) [uval, .imm regTy valMask] "rmsk"
-                    maskStep
+                    fun mk => do
+                      propagateRoOnly uval mk
+                      maskStep mk
         | _ => throw s!"unbound local '{nm}' in field assignment"
       | .dot _ _ => throw "unreachable"
 
