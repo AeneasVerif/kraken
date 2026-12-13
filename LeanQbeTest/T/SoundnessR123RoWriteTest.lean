@@ -50,13 +50,16 @@ open Lean LeanQbeTest.T.Common.AxiomAudit in
   checkEnvNoArm "SoundnessR123RoWriteTest"
   checkEnvNoX64 "SoundnessR123RoWriteTest"
 
-private def c0LowerRejects (src : String) : Bool :=
+private def c0LowerRejectsWith (src needle : String) : Bool :=
   match parseC0 src {} with
   | .error _ => false
   | .ok tu =>
     match lowerTranslationUnit tu (rodataTables := true) with
-    | .error _ => true
+    | .error msg => needle.isEmpty || (msg.splitOn needle).length > 1
     | .ok _ => false
+
+private def c0LowerRejects (src : String) : Bool :=
+  c0LowerRejectsWith src ""
 
 private def runC0Flat1 (src fn : String) (x : BitVec 64) : Except String (BitVec 64) := do
   let tu ← parseC0 src {}
@@ -232,7 +235,64 @@ private def r123NegCases : List (String × Bool) := [
       f3((uint32_t *)kArr, &r);
       *r = 99u;
       return kArr[0];
-    }")
+    }"),
+  ("R124 P0-1 18-step reverse chain inside for loop", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t * p01 = 0; uint32_t * p02 = 0; uint32_t * p03 = 0;
+      uint32_t * p04 = 0; uint32_t * p05 = 0; uint32_t * p06 = 0;
+      uint32_t * p07 = 0; uint32_t * p08 = 0; uint32_t * p09 = 0;
+      uint32_t * p10 = 0; uint32_t * p11 = 0; uint32_t * p12 = 0;
+      uint32_t * p13 = 0; uint32_t * p14 = 0; uint32_t * p15 = 0;
+      uint32_t * p16 = 0; uint32_t * p17 = 0; uint32_t * p18 = 0;
+      for (uint32_t i = 0u; i < 20u; i = i + 1u) {
+        if (p18 != 0) { *p18 = 99u; }
+        p18 = p17; p17 = p16; p16 = p15; p15 = p14; p14 = p13; p13 = p12;
+        p12 = p11; p11 = p10; p10 = p09; p09 = p08; p08 = p07; p07 = p06;
+        p06 = p05; p05 = p04; p04 = p03; p03 = p02; p02 = p01;
+        p01 = (uint32_t *)kArr;
+      }
+      return kArr[0];
+    }"),
+  ("R124 P0-1 18-step reverse chain inside while loop", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    uint32_t bad(void) {
+      uint32_t * p01 = 0; uint32_t * p02 = 0; uint32_t * p03 = 0;
+      uint32_t * p04 = 0; uint32_t * p05 = 0; uint32_t * p06 = 0;
+      uint32_t * p07 = 0; uint32_t * p08 = 0; uint32_t * p09 = 0;
+      uint32_t * p10 = 0; uint32_t * p11 = 0; uint32_t * p12 = 0;
+      uint32_t * p13 = 0; uint32_t * p14 = 0; uint32_t * p15 = 0;
+      uint32_t * p16 = 0; uint32_t * p17 = 0; uint32_t * p18 = 0;
+      uint32_t i = 0u;
+      while (i < 20u) {
+        if (p18 != 0) { *p18 = 99u; }
+        p18 = p17; p17 = p16; p16 = p15; p15 = p14; p14 = p13; p13 = p12;
+        p12 = p11; p11 = p10; p10 = p09; p09 = p08; p08 = p07; p07 = p06;
+        p06 = p05; p05 = p04; p04 = p03; p03 = p02; p02 = p01;
+        p01 = (uint32_t *)kArr;
+        i = i + 1u;
+      }
+      return kArr[0];
+    }"),
+  ("R124 P2-1 5-level nested by-value struct arg", c0LowerRejectsWith "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct L5 { uint32_t * p; };
+    struct L4 { struct L5 d; };
+    struct L3 { struct L4 c; };
+    struct L2 { struct L3 b; };
+    struct L1 { struct L2 a; };
+    static void write_deep(struct L1 s) {
+      *(s.a.b.c.d.p) = 99u;
+    }
+    uint32_t bad(void) {
+      struct L1 s = { 0 };
+      s.a.b.c.d.p = (uint32_t *)kArr;
+      write_deep(s);
+      return kArr[0];
+    }" "to mutating call 'write_deep'")
 ]
 
 private def r123PosSrc : String := "
