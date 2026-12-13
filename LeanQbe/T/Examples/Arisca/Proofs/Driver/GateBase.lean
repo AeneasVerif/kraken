@@ -383,7 +383,7 @@ public inductive GateStep
     | _ => .ret (Arg.imm false, ())
   | _ => .ret (Arg.imm false, ())
 
-@[expose] public def gateAfterKind (cx : Val i64) (kraw : Val i32) :
+@[expose] public noncomputable def gateAfterKind (cx : Val i64) (kraw : Val i32) :
     Expr Val Cont [.bool] :=
   match ar_do_gate_body Val Cont (cx, ()) with
   | @Expr.call _ _ _ _ _ [.bool, .bits 32] _ k1 _ =>
