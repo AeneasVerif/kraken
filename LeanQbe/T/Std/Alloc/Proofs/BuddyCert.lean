@@ -18,6 +18,7 @@ import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.MemLemmas
 meta import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import Kraken.Separation
 
 /-!
@@ -69,23 +70,19 @@ public theorem c0BuddyCert : SegCert [] c0BuddyMod.fns Spec.Buddy.specs := by
 public abbrev c0BuddyEnv : Env := Env.ofTable Spec.Buddy.specs
 
 /-- `c0BuddyEnv` satisfies every row of `Spec.Buddy.specs`. -/
-public theorem c0BuddyEnv_sat : c0BuddyEnv.Sat Spec.Buddy.specs :=
+private theorem c0BuddyEnv_sat : c0BuddyEnv.Sat Spec.Buddy.specs :=
   Env.Sat.ofTable_self Spec.Buddy.specs_nodup
 
+public theorem allFns_of_mem {P : Fn → Prop} : ∀ {fns : List Fn}, (∀ f ∈ fns, P f) → AllFns P fns
+  | [], _ => trivial
+  | _ :: _, h => ⟨h _ List.mem_cons_self, allFns_of_mem fun _ hf => h _ (List.mem_cons_of_mem _ hf)⟩
+
 /-- Every function in `c0BuddyMod` is well-formed. -/
-public theorem c0BuddyMod_allFns_wf : AllFns Fn.Wf c0BuddyMod.fns := by
-  have hmem : ∀ f ∈ c0_buddy_fns, f.Wf := fun f hf => c0BuddyMod_wf f hf
-  have step : ∀ {x : Fn} {xs : List Fn},
-      (∀ f ∈ x :: xs, f.Wf) → x.Wf ∧ ∀ f ∈ xs, f.Wf :=
-    fun h => ⟨h _ List.mem_cons_self, fun _ hf => h _ (List.mem_cons_of_mem _ hf)⟩
-  dsimp only [AllFns, c0BuddyMod, c0_buddy_fns] at hmem ⊢
-  obtain ⟨w0, hmem⟩ := step hmem; obtain ⟨w1, hmem⟩ := step hmem
-  obtain ⟨w2, hmem⟩ := step hmem; obtain ⟨w3, hmem⟩ := step hmem
-  obtain ⟨w4, hmem⟩ := step hmem; obtain ⟨w5, _⟩ := step hmem
-  exact ⟨w0, w1, w2, w3, w4, w5, trivial⟩
+public theorem c0BuddyMod_allFns_wf : AllFns Fn.Wf c0BuddyMod.fns :=
+  allFns_of_mem c0BuddyMod_wf
 
 /-- Table implementation witness for `c0BuddyMod` under `c0BuddyEnv`. -/
-public theorem c0BuddyMod_tableImpl : TableImpl c0BuddyEnv c0BuddyMod.fns Spec.Buddy.specs :=
+private theorem c0BuddyMod_tableImpl : TableImpl c0BuddyEnv c0BuddyMod.fns Spec.Buddy.specs :=
   c0BuddyCert c0BuddyEnv (Env.Sat.nil c0BuddyEnv) c0BuddyEnv_sat
 
 /-- Whole-module soundness proof for `c0BuddyMod` under canonical `c0BuddyEnv`. -/
@@ -102,14 +99,6 @@ public theorem c0BuddyMod_fn_sound {fn : Fn} (hfn : fn ∈ c0BuddyMod.fns)
     c0BuddyMod_tableImpl fn hfn xs m Q X hspec
 
 /-! ## 2. Closed Per-Function Soundness Theorems -/
-
-public theorem c0_buddy_push_sound :
-    ∀ xs m Q X, c0BuddyPushSpec xs m Q X → Func.wp c0BuddyEnv c0_buddy_push.body xs m Q X :=
-  c0_buddy_push_wp c0BuddyEnv
-
-public theorem c0_buddy_unlink_sound :
-    ∀ xs m Q X, c0BuddyUnlinkSpec xs m Q X → Func.wp c0BuddyEnv c0_buddy_unlink.body xs m Q X :=
-  c0_buddy_unlink_wp c0BuddyEnv
 
 public theorem c0_buddy_alloc_sound :
     ∀ xs m Q X, c0BuddyAllocSpec xs m Q X → Func.wp c0BuddyEnv c0_buddy_alloc.body xs m Q X :=
@@ -553,9 +542,8 @@ public theorem nv_buddy_lifecycle_nonzero :
   -- Step 2: `alloc` order 2 -> `p2`
   apply c0_buddy_alloc_sound
   refine ⟨0x10000#64, 33500, st1, region (st0.pageAddr p1.toNat) pageSize ⋆ emp, hwf1,
-    sep_cast hm2 (by
-      rw [show (1 <<< (0#32 : BitVec 32).toNat) * pageSize = pageSize from Nat.one_mul _,
-        sep_assoc]), ?_⟩
+    by rw [show (1 <<< (0#32 : BitVec 32).toNat) * pageSize = pageSize from Nat.one_mul _] at hm2
+       fperm hm2, ?_⟩
   intro p2 m3 hres2
   rcases hres2 with ⟨_, hfail2, _⟩ |
       ⟨st2, hp2_ne, _, hp2_lt, hp2_al, _, hwf2, hsame2, hfp2, _, _, _, hp2_none, hlive2, hm3⟩
@@ -575,8 +563,7 @@ public theorem nv_buddy_lifecycle_nonzero :
   apply c0_buddy_alloc_sound
   refine ⟨0x10000#64, 33500, st2,
     region (st1.pageAddr p2.toNat) (4 * pageSize) ⋆ region (st0.pageAddr p1.toNat) pageSize ⋆ emp,
-    hwf2, sep_cast hm3 (by
-      rw [show (1 <<< (2#32 : BitVec 32).toNat) = 4 from rfl]; ac_rfl), ?_⟩
+    hwf2, by rw [show (1 <<< (2#32 : BitVec 32).toNat) = 4 from rfl] at hm3; fperm hm3, ?_⟩
   intro p3 m4 hres3
   rcases hres3 with ⟨_, hfail3, _⟩ |
       ⟨st3, hp3_ne, _, hp3_lt, hp3_al, _, hwf3, hsame3, hfp3, _, _, _, hp3_none, hlive3, hm4⟩
@@ -610,10 +597,10 @@ public theorem nv_buddy_lifecycle_nonzero :
   refine c0_buddy_free_large_sound
     (R := region (st2.pageAddr p3.toNat) pageSize ⋆ region (st0.pageAddr p1.toNat) pageSize ⋆ emp)
     hwf3 (by unfold numOrders; decide) hp2_al (by omega) hlive3_p2
-    (sep_cast hm4 (by
-      rw [hpa3_p2, show (1 <<< (2#32 : BitVec 32).toNat) = 4 from rfl,
-        show (1 <<< (0#32 : BitVec 32).toNat) = 1 from rfl, Nat.one_mul]
-      ac_rfl)) ?_
+    (by rw [← hpa3_p2, show (1 <<< (0#32 : BitVec 32).toNat) * pageSize = pageSize from
+          Nat.one_mul _, show 4 * pageSize = (1 <<< (2#32 : BitVec 32).toNat) * pageSize from rfl]
+          at hm4
+        fperm hm4) ?_
   intro st4 m5 hwf4 hsame4 _ hlive4 hm5
   have hnp4 : st4.numPages = 8 := by
     unfold HeapState.numPages; rw [(sameLayout_symm hsame4).2.2.2.2.2.2.2.2.2.2.1]; exact hnp3
@@ -629,8 +616,8 @@ public theorem nv_buddy_lifecycle_nonzero :
   refine c0_buddy_free_large_sound
     (R := region (st2.pageAddr p3.toNat) pageSize ⋆ emp)
     hwf4 (by unfold numOrders; decide) hp1_al (by omega) hlive4_p1
-    (sep_cast hm5 (by
-      rw [hpa4_p1, show (1 <<< (0#32 : BitVec 32).toNat) = 1 from rfl, Nat.one_mul]; ac_rfl)) ?_
+    (by rw [hpa4_p1, show (1 <<< (0#32 : BitVec 32).toNat) * pageSize = pageSize from
+          Nat.one_mul _]; fperm hm5) ?_
   intro st5 m6 hwf5 hsame5 _ hlive5 hm6
   have hnp5 : st5.numPages = 8 := by
     unfold HeapState.numPages; rw [(sameLayout_symm hsame5).2.2.2.2.2.2.2.2.2.2.1]; exact hnp4
@@ -644,8 +631,8 @@ public theorem nv_buddy_lifecycle_nonzero :
       hlive4, hpa3_p2, AllocMap.erase_ne _ hp2_ne_p3, hlive3, AllocMap.insert_self]
   refine c0_buddy_free_large_sound (R := emp)
     hwf5 (by unfold numOrders; decide) hp3_al (by omega) hlive5_p3
-    (sep_cast hm6 (by
-      rw [hpa5_p3, show (1 <<< (0#32 : BitVec 32).toNat) = 1 from rfl, Nat.one_mul]; ac_rfl)) ?_
+    (by rw [hpa5_p3, show (1 <<< (0#32 : BitVec 32).toNat) * pageSize = pageSize from
+          Nat.one_mul _]; fperm hm6) ?_
   intro st6 m7 hwf6 hsame6 _ hlive6 hm7
   have hnp6 : st6.numPages = 8 := by
     unfold HeapState.numPages; rw [(sameLayout_symm hsame6).2.2.2.2.2.2.2.2.2.2.1]; exact hnp5

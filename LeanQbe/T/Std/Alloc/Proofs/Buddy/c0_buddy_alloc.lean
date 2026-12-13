@@ -32,26 +32,10 @@ open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-private theorem sep_swap12_ba (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
 private theorem ba_split_hdr_bh {Pre Hdr BH SH Flg PM Data Slack R : Mem 64 → Prop} {m : Mem 64} :
     ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ PM ⋆ Data ⋆ Slack) ⋆ R) m ↔
     (Hdr ⋆ BH ⋆ (Pre ⋆ SH ⋆ Flg ⋆ PM ⋆ Data ⋆ Slack ⋆ R)) m := by
-  simp only [sep_assoc]
-  rw [sep_swap12_ba Pre Hdr, sep_swap12_ba Pre BH]
-
-private theorem ba_repack_end {Hdr PM Pre BH SH Flg Take Drop Data Slack Reg R : Mem 64 → Prop}
-    {m : Mem 64}
-    (hm : (Hdr ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ (Reg ⋆ R)))) m) :
-    ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ Reg ⋆ R) m := by
-  have h0 :
-      (Hdr ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ (Reg ⋆ R)))))))))))
-        m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_ba PM Pre, sep_swap12_ba PM BH, sep_swap12_ba PM SH, sep_swap12_ba PM Flg,
-    sep_swap12_ba Hdr Pre] at h0
-  simpa only [sep_assoc] using h0
+  sep_perm
 
 private theorem add_half_xor_half {pidx k : Nat} (hk : k + 1 < numOrders)
     (halign : pidx % (1 <<< (k + 1)) = 0) :
@@ -641,13 +625,7 @@ public theorem c0_buddy_alloc_wp (Γ : Env)
                     (heapMem stC ⋆
                      region (stC.pageAddr (p0 + (1 <<< kN))) ((1 <<< kN) * pageSize) ⋆
                      (region (st.pageAddr p0) ((1 <<< kN) * pageSize) ⋆ R)) ml := by
-                  rw [hreg_sp] at hml
-                  have h0 : (heapMem stC ⋆ (region (st.pageAddr p0) ((1 <<< kN) * pageSize) ⋆
-                      (region (stC.pageAddr (p0 + (1 <<< kN))) ((1 <<< kN) * pageSize) ⋆ R))) ml :=
-                    by simpa only [sep_assoc] using hml
-                  rw [sep_swap12_ba (region (st.pageAddr p0) _)
-                    (region (stC.pageAddr (p0 + (1 <<< kN))) _)] at h0
-                  simpa only [sep_assoc] using h0
+                  rw [hreg_sp] at hml; fperm hml
                 have ⟨hright_al, hright_xor⟩ :=
                   add_half_xor_half (pidx := p0) (k := kN) (by omega) (hkC_eq ▸ hp0_alC)
                 have hunc_right : RangeUnclaimed stC.pages (p0 + (1 <<< kN)) (1 <<< kN) :=
@@ -680,7 +658,7 @@ public theorem c0_buddy_alloc_wp (Γ : Env)
                           ⟨by omega, hkN_lt, hpa_alN, by omega, hlayN, hbmN,
                             sameLayout_trans hsameN hsameC, hfpN_hdr.trans hfpC_hdr,
                             by omega, huncN, hcovN, hnobN, hliveN.trans hliveC⟩
-                          (by dsimp only; rwa [← sep_assoc] at hmN)
+                          (by dsimp only; fperm hmN)
               · -- Loop exit: `kC = ord.toNat`, mark `meta[p0]` as `PAGE_LARGE` and return `pidx`!
                 have hkC_eq_ord : kC = ord.toNat := by omega
                 subst hkC_eq_ord
@@ -744,13 +722,6 @@ public theorem c0_buddy_alloc_wp (Γ : Env)
                     let hdr' := C0HeapHdr.set_free_pages stC.hdr
                       (stC.hdr.free_pages - BitVec.ofNat 32 (1 <<< ord.toNat))
                     let st' : HeapState := { stC with hdr := hdr', pages := pages' }
-                    have hsh32 : (1#32 <<< (ord.toNat % 32)) =
-                        BitVec.ofNat 32 (1 <<< ord.toNat) := by
-                      apply BitVec.eq_of_toNat_eq
-                      rw [Nat.mod_eq_of_lt (by omega), BitVec.toNat_shiftLeft,
-                        show (1#32 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat]
-                    have hsw8 : BitVec.setWidth 8 ord = BitVec.ofNat 8 ord.toNat := by
-                      apply BitVec.eq_of_toNat_eq; rw [BitVec.toNat_setWidth, BitVec.toNat_ofNat]
                     refine Or.inr ⟨st', hpidx_ne_nil, hord,
                       by rw [hpidx_toNat, ← hplen]; exact hp0_lt,
                       by rw [hpidx_toNat]; exact hp0_alC,
@@ -771,14 +742,12 @@ public theorem c0_buddy_alloc_wp (Γ : Env)
                     rw [Nat.add_sub_cancel_left, C0PageMeta.set_state_toBytes] at pk2_h
                     rw [pk2_h, Nat.add_sub_cancel_left, C0PageMeta.set_sc_or_ord_toBytes] at pk1_h
                     rw [pk1_h, Nat.add_sub_cancel_left, C0PageMeta.set_run_pages_toBytes] at pk0_h
-                    rw [pk0_h, hsh32, hsw8] at hm_end
+                    rw [pk0_h, bv32_shl_mod32_eq (by omega), bv8_setWidth_eq ord] at hm_end
                     dsimp only [pmLg', pageLarge, pidx0]
                     unfold pageMetaCell
                     unfold HeapState.metaAddr at hm_end ⊢
-                    have hpa_eq0 : st.pageAddr pidx0.toNat = st.pageAddr p0 := by rw [hpidx_toNat]
-                    rw [hpa_eq0]
-                    try rw [sep_assoc (bytes h _)] at hm_end
-                    exact ba_repack_end hm_end)
+                    rw [show st.pageAddr pidx0.toNat = st.pageAddr p0 by rw [hpidx_toNat]]
+                    fperm hm_end)
   · -- `ord ≥ 24`: return `nilPage` immediately without touching memory!
     have hge : 24 ≤ ord.toNat := by unfold numOrders at hord; omega
     sym =>

@@ -9,6 +9,7 @@ public import LeanQbe.T.Module
 public import LeanQbe.T.InlineLemmas
 import LeanQbe.T.Wasm.WasmTactics
 meta import LeanQbe.T.Wasm.WasmTactics
+import LeanQbe.T.Logic.BvBits
 
 /-!
 # Bulk-Memory & VM-Context Separation Invariants & WP Proofs (`LeanQbe.T.Wasm.BulkSafety`)
@@ -31,7 +32,7 @@ public section
 
 namespace LeanQbe.T.Wasm
 
-open LeanQbe.T LeanQbe.T.LinkScc
+open LeanQbe.T LeanQbe.T.BvBits LeanQbe.T.LinkScc
 open scoped LeanQbe.T.FC
 
 /-! ## Equational `wp` & `Closed` Helpers -/
@@ -130,7 +131,7 @@ private theorem region_focus_eq (base : BitVec 64) (len ea k : Nat) (hlen : len 
   have h1 := region_split (a := base) (n1 := ea) (n2 := len - ea) (by omega)
   rw [show ea + (len - ea) = len by omega] at h1
   have h2 := region_split (a := base + BitVec.ofNat 64 ea) (n1 := k) (n2 := len - ea - k) (by omega)
-  rw [show k + (len - ea - k) = len - ea by omega] at h2; rw [h1, h2]; ac_rfl
+  rw [show k + (len - ea - k) = len - ea by omega] at h2; rw [h1, h2]; sep_perm
 
 private theorem toBytes_ofBytes_w (w : WMemWidth) {bs : List UInt8} (hl : bs.length = w.bytes) :
     Int.toBytes w.memTy.bytes (Int.ofBytes bs) = bs := by
@@ -140,7 +141,7 @@ private theorem region_focus_bytes {base : BitVec 64} {len ea k : Nat} (hlen : l
     (hbnd : ea + k ≤ len) {R : Mem 64 → Prop} {mem : Mem 64} (hm : (region base len ⋆ R) mem) :
     (region (base + BitVec.ofNat 64 ea) k ⋆ (region base ea ⋆
       region (base + BitVec.ofNat 64 ea + BitVec.ofNat 64 k) (len - ea - k) ⋆ R)) mem := by
-  rw [region_focus_eq base len ea k hlen hbnd] at hm; exact sep_cast hm (by ac_rfl)
+  rw [region_focus_eq base len ea k hlen hbnd] at hm; fperm hm
 
 private theorem region_load_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat}
     (hlen : len ≤ 2 ^ 64) (hbnd : ea + w.bytes ≤ len) {R : Mem 64 → Prop} {mem : Mem 64}
@@ -162,8 +163,9 @@ private theorem region_store_bits {n : Nat} (hn : n = 8 * (Ty.bits n).bytes)
   rw [← hbytes bs hbsLen] at hbs
   have hst := store_toBytes_bits (n := n) v hn hb64 hbs
   refine ⟨hst.1, ?_⟩; rw [region_focus_eq base len ea (Ty.bits n).bytes hlen hbnd]
-  exact sep_cast (sep_mono (P' := region (base + BitVec.ofNat 64 ea) (Ty.bits n).bytes)
-    (fun _ h => ⟨_, Int.toBytes_length _ _, h.symm⟩) hst.2) (by ac_rfl)
+  have hm' := sep_mono (P' := region (base + BitVec.ofNat 64 ea) (Ty.bits n).bytes)
+    (fun _ h => ⟨_, Int.toBytes_length _ _, h.symm⟩) hst.2
+  fperm hm'
 
 private theorem region_store_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat}
     (hlen : len ≤ 2 ^ 64) (hbnd : ea + w.bytes ≤ len) (v : Val w.memTy) {R : Mem 64 → Prop}
@@ -179,22 +181,22 @@ private theorem region_store_w (w : WMemWidth) {base : BitVec 64} {len ea : Nat}
 theorem WasmMemInv.focus_base {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (cell64 vmCtx memBase ⋆ (cell64 (vmCtx + 8#64) curLen ⋆ cell64 (vmCtx + 16#64) memCap ⋆
-      region memBase memCap.toNat ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
+      region memBase memCap.toNat ⋆ R)) mem := by fperm hm.2
 
 theorem WasmMemInv.focus_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (cell64 (vmCtx + 8#64) curLen ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 16#64) memCap ⋆
-      region memBase memCap.toNat ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
+      region memBase memCap.toNat ⋆ R)) mem := by fperm hm.2
 
 private theorem WasmMemInv.focus_cap {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (cell64 (vmCtx + 16#64) memCap ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
-      region memBase memCap.toNat ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
+      region memBase memCap.toNat ⋆ R)) mem := by fperm hm.2
 
 private theorem WasmMemInv.focus_region {vmCtx memBase curLen memCap : BitVec 64}
     {R : Mem 64 → Prop} {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem) :
     (region memBase memCap.toNat ⋆ (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) curLen ⋆
-      cell64 (vmCtx + 16#64) memCap ⋆ R)) mem := sep_cast hm.2 (by ac_rfl)
+      cell64 (vmCtx + 16#64) memCap ⋆ R)) mem := by fperm hm.2
 
 theorem WasmMemInv.load_w {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
@@ -209,7 +211,7 @@ theorem WasmMemInv.store_w {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64
       WasmMemInv true vmCtx memBase curLen memCap R
         (storeMem mem w.memTy (memBase + BitVec.ofNat 64 ea) v) := by
   rcases region_store_w w (Nat.le_of_lt memCap.isLt) hbnd v hm.focus_region with ⟨hsok, hreg⟩
-  exact ⟨hsok, hm.1, sep_cast hreg (by ac_rfl)⟩
+  exact ⟨hsok, hm.1, by fperm hreg⟩
 
 theorem WasmMemInv.store_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 64 → Prop}
     {mem : Mem 64} (hm : WasmMemInv true vmCtx memBase curLen memCap R mem)
@@ -217,7 +219,7 @@ theorem WasmMemInv.store_len {vmCtx memBase curLen memCap : BitVec 64} {R : Mem 
     storeOk mem T.i64 (vmCtx + 8#64) ∧
       WasmMemInv true vmCtx memBase newLen memCap R (storeMem mem T.i64 (vmCtx + 8#64) newLen) := by
   rcases store_cell64 newLen hm.focus_len with ⟨hsok, h8⟩
-  exact ⟨hsok, hle, sep_cast h8 (by ac_rfl)⟩
+  exact ⟨hsok, hle, by fperm h8⟩
 
 private theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
@@ -231,8 +233,8 @@ private theorem WasmStateMemInv.focus_auxPtr {hasMem : Bool}
       else region auxBase auxBytes ⋆ R)) mem := by
   cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
       Bool.false_eq_true] at hm ⊢
-  · exact sep_cast hm (by ac_rfl)
-  · exact sep_cast hm.2 (by ac_rfl)
+  · fperm hm
+  · fperm hm.2
 
 private theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
@@ -246,8 +248,8 @@ private theorem WasmStateMemInv.focus_auxRegion {hasMem : Bool}
       else cell64 (vmCtx + 24#64) auxBase ⋆ R)) mem := by
   cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
       Bool.false_eq_true] at hm ⊢
-  · exact sep_cast hm (by ac_rfl)
-  · exact sep_cast hm.2 (by ac_rfl)
+  · fperm hm
+  · fperm hm.2
 
 private theorem WasmStateMemInv.load_valTy {hasMem : Bool}
     {vmCtx memBase curLen memCap auxBase : BitVec 64} {auxBytes : Nat}
@@ -279,14 +281,14 @@ private theorem WasmStateMemInv.store_valTy {hasMem : Bool}
       WasmStateMemInv hasMem true vmCtx memBase curLen memCap auxBase auxBytes R m' := by
     cases hasMem <;> simp only [WasmStateMemInv, WasmMemInv, wasmStateFrame, ↓reduceIte,
       Bool.false_eq_true] at hm hreg ⊢
-    · exact sep_cast hreg (by ac_rfl)
-    · exact ⟨hm.1, sep_cast hreg (by ac_rfl)⟩
+    · fperm hreg
+    · exact ⟨hm.1, by fperm hreg⟩
   cases w
   · rcases region_store_w .w32 hle hbnd v hfoc with ⟨hsok, hreg⟩; exact ⟨hsok, finish hreg⟩
   · rcases region_store_w .w64 hle hbnd v hfoc with ⟨hsok, hreg⟩; exact ⟨hsok, finish hreg⟩
 
-theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat := by
-  rw [BitVec.toNat_setWidth, Nat.mod_eq_of_lt (Nat.lt_trans x.isLt (by decide))]
+theorem bv32_toNat_setWidth64 (x : BitVec 32) : (x.setWidth 64).toNat = x.toNat :=
+  bv_toNat_setWidth_of_le x (by decide)
 
 theorem bv32_setWidth64_eq_ofNat (x : BitVec 32) :
     x.setWidth 64 = BitVec.ofNat 64 x.toNat := by
@@ -1143,12 +1145,6 @@ theorem emitLoadMemLen_callsOk (allowed : List SigEntry) (exits : List Sym) {rs 
     (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
     (hk : ∀ ml, (k ml).callsOk allowed exits) :
     (emitLoadMemLen vc k).callsOk allowed exits := hk _
-
-private theorem emitLoadAuxBase_callsOk (allowed : List SigEntry) (exits : List Sym) {rs : List Ty}
-    (vc : Arg (fun _ => Unit) T.i64)
-    (k : Arg (fun _ => Unit) T.i64 → Expr (fun _ => Unit) (fun _ => Unit) rs)
-    (hk : ∀ ab, (k ab).callsOk allowed exits) :
-    (emitLoadAuxBase vc k).callsOk allowed exits := hk _
 
 theorem withAuxBase_callsOk (ctx : WLowerCtx) (allowed : List SigEntry) (exits : List Sym)
     {rs : List Ty} (vc : Arg (fun _ => Unit) T.i64)

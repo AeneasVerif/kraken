@@ -109,10 +109,8 @@ private theorem list_take_succ_chunk {α : Type} (xs : List α) {k step : Nat} :
     Nat.min_eq_left (Nat.le_add_right k step), List.drop_take,
     Nat.add_sub_cancel_left]
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_zero_words`. -/
-theorem c0_zero_words_wp (Γ : Env) :
+public theorem c0_zero_words_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_zero_words.as) (m : Mem 64) (Q : Post c0_zero_words.rs) (X : XPost),
     c0ZeroWordsSpec xs m Q X → Func.wp Γ c0_zero_words.body xs m Q X := by
   dsimp [c0_zero_words]
@@ -158,7 +156,7 @@ theorem c0_zero_words_wp (Γ : Env) :
             have hml_reg : (region (dst + BitVec.ofNat 64 (8 * i)) 8 ⋆
                 (bytes dst (List.replicate (8 * i) 0) ⋆
                  region (dst + BitVec.ofNat 64 (8 * i + 8)) (nbytes.toNat - (8 * i + 8)) ⋆ R)) ml :=
-              sep_cast hml (by ac_rfl)
+              by fperm hml
             have hml_cell := sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx) hml_reg
             rw [sep_ex_l] at hml_cell
             obtain ⟨v0, hml_c⟩ := hml_cell
@@ -187,10 +185,10 @@ theorem c0_zero_words_wp (Γ : Env) :
               fsteps
               tactic =>
                 rw [hnw_mul, Nat.sub_self, region_zero] at hml
-                exact sep_cast hml (by rw [sep_emp]) )
+                fperm hml )
 
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_copy_bytes`. -/
-theorem c0_copy_bytes_wp (Γ : Env) :
+public theorem c0_copy_bytes_wp (Γ : Env) :
     ∀ (xs : Tup Val c0_copy_bytes.as) (m : Mem 64) (Q : Post c0_copy_bytes.rs) (X : XPost),
     c0CopyBytesSpec xs m Q X → Func.wp Γ c0_copy_bytes.body xs m Q X := by
   dsimp [c0_copy_bytes]
@@ -247,7 +245,7 @@ theorem c0_copy_bytes_wp (Γ : Env) :
                  bytes (src + BitVec.ofNat 64 (8 * i + 8)) (bsSrc.drop (8 * i + 8)) ⋆
                  bytes dst (bsSrc.take (8 * i)) ⋆
                  region (dst + BitVec.ofNat 64 (8 * i + 8)) (capDst - (8 * i + 8)) ⋆ R)) ml :=
-              sep_cast hml (by ac_rfl)
+              by fperm hml
             have hml_cell := sep_mono (fun _ hx => region_to_cell_bits (b := 8) hx) hml_reg
             rw [sep_ex_l] at hml_cell
             obtain ⟨vDst0, hml_c⟩ := hml_cell
@@ -318,7 +316,7 @@ theorem c0_copy_bytes_wp (Γ : Env) :
                            bytes (src + BitVec.ofNat 64 (b + 1)) (bsSrc.drop (b + 1)) ⋆
                            bytes dst (bsSrc.take b) ⋆
                            region (dst + BitVec.ofNat 64 (b + 1)) (capDst - (b + 1)) ⋆ R)) m2 :=
-                        sep_cast hm2 (by ac_rfl)
+                        by fperm hm2
                       have hm2_cell :=
                         sep_mono (fun _ hx => region_to_cell_bits (b := 1) hx) hm2_reg
                       rw [sep_ex_l] at hm2_cell
@@ -350,7 +348,7 @@ theorem c0_copy_bytes_wp (Γ : Env) :
                           have htail :
                               (region (dst + BitVec.ofNat 64 nbytes.toNat) (capDst - nbytes.toNat) ⋆
                                (bytes src bsSrc ⋆ bytes dst (bsSrc.take nbytes.toNat) ⋆ R)) m2 :=
-                            sep_cast hm2 (by ac_rfl)
+                            by fperm hm2
                           obtain ⟨bsTail, htail_len, hm_t⟩ := region_sep_elim htail
                           let bsDst := bsSrc.take nbytes.toNat ++ bsTail
                           have htake_len : (bsSrc.take nbytes.toNat).length = nbytes.toNat :=
@@ -364,7 +362,5 @@ theorem c0_copy_bytes_wp (Γ : Env) :
                           refine hQ bsDst m2 hdst_len hdst_take ?_
                           rw [bytes_append_eq (by rw [htake_len, htail_len]; omega), htake_len]
                           framecalc using hm_t) )
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

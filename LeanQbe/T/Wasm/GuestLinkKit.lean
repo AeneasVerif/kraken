@@ -10,6 +10,9 @@ import LeanQbe.T.MainCertBinaryHost
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.BvBits
+meta import LeanQbe.T.Logic.BvBitsTactics
 
 /-!
 # Shared Wasm-Guest Topological Link & Sandbox Proof Kit (`LeanQbe.T.Wasm.GuestLinkKit`)
@@ -27,6 +30,7 @@ namespace LeanQbe.T.Wasm.GuestLinkKit
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.BvBits
 open LeanQbe.T.Wasm
 open LeanQbe.T.Wasm.HostGuestLink
 open LeanQbe.T.LinkScc
@@ -151,7 +155,7 @@ public theorem env_ofTable_inv {tbl : List SpecEntry} {e : SpecEntry}
       · exact ih hmem hnd.2 hrest
 
 /-- Invert `Env.ofTable tbl` at a unique entry `e ∈ tbl` directly into `e.eff`. -/
-public theorem env_ofTable_elim_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
+private theorem env_ofTable_elim_of_nodup {tbl : List SpecEntry} {e : SpecEntry}
     {as bs : List Ty} {xs : Tup Val as} {m : Mem 64} {Q : Post bs} {X : XPost}
     (hnd : (tbl.map SpecEntry.name).Nodup) (he : e ∈ tbl)
     (h : Env.ofTable tbl e.name as bs xs m Q X) :
@@ -544,30 +548,24 @@ public theorem region_split3 {a : BitVec 64} {n1 n2 n3 : Nat}
       region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆ R) m := by
   have h1 := region_split (a := a) (n1 := n1) (n2 := n2 + n3) (by omega)
   have h2 := region_split (a := a + BitVec.ofNat 64 n1) (n1 := n2) (n2 := n3) (by omega)
-  rw [show n1 + n2 + n3 = n1 + (n2 + n3) by omega, h1, h2] at hm
-  have hadd : a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 = a + BitVec.ofNat 64 (n1 + n2) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
-  exact sep_cast hm (by ac_rfl)
+  rw [show n1 + n2 + n3 = n1 + (n2 + n3) by omega, h1, h2,
+    show a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 = a + BitVec.ofNat 64 (n1 + n2) by
+      rw [BitVec.add_assoc, ← BitVec.ofNat_add]] at hm
+  fperm hm
 
-public theorem region_merge3 {a : BitVec 64} {n1 n2 n3 tot : Nat}
+private theorem region_merge3 {a : BitVec 64} {n1 n2 n3 tot : Nat}
     (htot : n1 + n2 + n3 = tot) (h : tot ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
       region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆ R) m) :
     (region a tot ⋆ R) m := by
-  have hadd : a + BitVec.ofNat 64 (n1 + n2) = a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
+  rw [show a + BitVec.ofNat 64 (n1 + n2) = a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2 by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]] at hm
   have h2 := region_split (a := a + BitVec.ofNat 64 n1) (n1 := n2) (n2 := n3) (by omega)
   have h1 := region_split (a := a) (n1 := n1) (n2 := n2 + n3) (by omega)
   have hm1 : (region a n1 ⋆ (region (a + BitVec.ofNat 64 n1) n2 ⋆
-      region (a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2) n3) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+      region (a + BitVec.ofNat 64 n1 + BitVec.ofNat 64 n2) n3) ⋆ R) m := by fperm hm
   rw [← h2] at hm1
-  have hm2 : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) (n2 + n3)) ⋆ R) m :=
-    sep_cast hm1 (by ac_rfl)
+  have hm2 : ((region a n1 ⋆ region (a + BitVec.ofNat 64 n1) (n2 + n3)) ⋆ R) m := by fperm hm1
   rw [← h1, show n1 + (n2 + n3) = tot by omega] at hm2
   exact hm2
 
@@ -580,13 +578,9 @@ public theorem region_split4 {a : BitVec 64} {n1 n2 n3 n4 : Nat}
   have hm3 := region_split3 (a := a) (n1 := n1) (n2 := n2) (n3 := n3 + n4) (by omega)
     (by simpa [Nat.add_assoc] using hm)
   have h3 := region_split (a := a + BitVec.ofNat 64 (n1 + n2)) (n1 := n3) (n2 := n4) (by omega)
-  rw [h3] at hm3
-  have hadd : a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 =
-      a + BitVec.ofNat 64 (n1 + n2 + n3) := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm3
-  exact sep_cast hm3 (by ac_rfl)
+  rw [h3, show a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 =
+      a + BitVec.ofNat 64 (n1 + n2 + n3) by rw [BitVec.add_assoc, ← BitVec.ofNat_add]] at hm3
+  fperm hm3
 
 public theorem region_merge4 {a : BitVec 64} {n1 n2 n3 n4 tot : Nat}
     (htot : n1 + n2 + n3 + n4 = tot) (h : tot ≤ 2 ^ 64) {R : Mem 64 → Prop} {m : Mem 64}
@@ -594,16 +588,13 @@ public theorem region_merge4 {a : BitVec 64} {n1 n2 n3 n4 tot : Nat}
       region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
       region (a + BitVec.ofNat 64 (n1 + n2 + n3)) n4 ⋆ R) m) :
     (region a tot ⋆ R) m := by
-  have hadd : a + BitVec.ofNat 64 (n1 + n2 + n3) =
-      a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 := by
-    rw [BitVec.add_assoc]; congr 1
-    apply BitVec.eq_of_toNat_eq; simp [BitVec.toNat_add]
-  rw [hadd] at hm
+  rw [show a + BitVec.ofNat 64 (n1 + n2 + n3) =
+      a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3 by
+    rw [BitVec.add_assoc, ← BitVec.ofNat_add]] at hm
   have h3 := region_split (a := a + BitVec.ofNat 64 (n1 + n2)) (n1 := n3) (n2 := n4) (by omega)
   have hm1 : (region a n1 ⋆ region (a + BitVec.ofNat 64 n1) n2 ⋆
       (region (a + BitVec.ofNat 64 (n1 + n2)) n3 ⋆
-        region (a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3) n4) ⋆ R) m :=
-    sep_cast hm (by ac_rfl)
+        region (a + BitVec.ofNat 64 (n1 + n2) + BitVec.ofNat 64 n3) n4) ⋆ R) m := by fperm hm
   rw [← h3] at hm1
   exact region_merge3 (a := a) (n1 := n1) (n2 := n2) (n3 := n3 + n4) (tot := tot)
     (by omega) h hm1
@@ -632,7 +623,7 @@ public theorem wasm_region_slice_bytes {memBase : BitVec 64} (off len cap : Nat)
     (a := memBase + BitVec.ofNat 64 off) (n := len)
     (F := region memBase off ⋆
       region (memBase + BitVec.ofNat 64 (off + len)) (cap - off - len) ⋆ F)
-    (sep_cast hmS (by ac_rfl))
+    (by fperm hmS)
   exact ⟨bs, hlen, hmB⟩
 
 public theorem wasm_region_unslice_bytes {memBase : BitVec 64} (off cap : Nat)
@@ -649,30 +640,14 @@ public theorem wasm_region_unslice_bytes {memBase : BitVec 64} (off cap : Nat)
         region (memBase + BitVec.ofNat 64 (off + bs.length)) (cap - off - bs.length) ⋆ F)) m :=
     sep_mono (P := bytes (memBase + BitVec.ofNat 64 off) bs)
       (fun _ hx => bytes_to_region hx) hm
-  exact region_merge3 htot hcap (sep_cast hmR (by ac_rfl))
+  exact region_merge3 htot hcap (by fperm hmR)
 
 public theorem align8_bv64_toNat {x : BitVec 64} (hx : x.toNat + 7 < 2 ^ 64) :
     ((x + 7) &&& ~~~(7 : BitVec 64)).toNat = ((x.toNat + 7) / 8) * 8 := by
   let y : BitVec 64 := x + 7
   have hy : y.toNat = x.toNat + 7 := by
     dsimp only [y]; rw [BitVec.toNat_add]; change (x.toNat + 7) % 2 ^ 64 = _; omega
-  have hsh : (y &&& ~~~(7 : BitVec 64)) = (y >>> 3) <<< 3 := by
-    apply BitVec.eq_of_getLsbD_eq
-    intro i hi
-    simp only [BitVec.getLsbD_and, BitVec.getLsbD_not, hi, decide_true, Bool.true_and,
-      BitVec.getLsbD_shiftLeft, BitVec.getLsbD_ushiftRight]
-    by_cases hi3 : i < 3
-    · have h7 : (7 : BitVec 64).getLsbD i = true := by
-        have hcases : i = 0 ∨ i = 1 ∨ i = 2 := by omega
-        rcases hcases with rfl | rfl | rfl <;> decide
-      rw [h7, decide_eq_true hi3, Bool.not_true, Bool.and_false, Bool.false_and]
-    · have h7 : (7 : BitVec 64).getLsbD i = false := by
-        rw [BitVec.getLsbD, Nat.testBit, Nat.shiftRight_eq_div_pow]
-        have hge : 8 ≤ 2 ^ i :=
-          Nat.le_trans (by decide : 8 ≤ 2 ^ 3) (Nat.pow_le_pow_right (by decide) (by omega))
-        rw [Nat.div_eq_of_lt (by show 7 < 2 ^ i; omega)]; rfl
-      have hadd : 3 + (i - 3) = i := by omega
-      rw [h7, decide_eq_false hi3, Bool.not_false, Bool.and_true, Bool.true_and, hadd]
+  have hsh : (y &&& ~~~(7 : BitVec 64)) = (y >>> 3) <<< 3 := by c0_bv_bits
   rw [show x + 7 = y from rfl, hsh, BitVec.toNat_shiftLeft, BitVec.toNat_ushiftRight,
     Nat.shiftRight_eq_div_pow, Nat.shiftLeft_eq, hy]
   change (((x.toNat + 7) / 8) * 8) % 2 ^ 64 = ((x.toNat + 7) / 8) * 8

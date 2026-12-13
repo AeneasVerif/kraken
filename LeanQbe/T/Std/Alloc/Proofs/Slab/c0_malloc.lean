@@ -35,10 +35,8 @@ open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_malloc`. -/
-theorem c0_malloc_wp (Γ : Env)
+public theorem c0_malloc_wp (Γ : Env)
     (hSizeToClass : Γ.Has "c0_size_to_class" c0SizeToClassSpec)
     (hSlabAlloc : Γ.Has "c0_slab_alloc" c0SlabAllocSpec)
     (hPagesToOrder : Γ.Has "c0_pages_to_order" c0PagesToOrderSpec)
@@ -202,10 +200,8 @@ theorem c0_malloc_wp (Γ : Env)
                         ((1 <<< ord.toNat) * Spec.pageSize) ⋆ R) m2 := by
                     have hupd := heapMem_update_hdr (st := st1) (hdr' := hdr2)
                       hha1 ⟨rfl, rfl, rfl, rfl⟩ hm2
-                    rwa [← sep_assoc] at hupd
+                    fperm hupd
                   exact sep_mono (fun _ => sep_mono (fun _ hx =>
                     ⟨st2, hawf2, hlive2.trans hlive1, hx⟩)) hm2_st
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

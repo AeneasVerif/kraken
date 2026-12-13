@@ -130,9 +130,6 @@ section MetaTactics
 
 open Lean Meta Elab Tactic
 
-private meta def isNamedApp (e : Lean.Expr) (nm : Name) : Bool :=
-  e.consumeMData.isAppOf nm
-
 private meta def findLocalPred (p : Lean.Expr → MetaM Bool) : MetaM (Option FVarId) := do
   let lctx ← getLCtx
   for ldecl in lctx do
@@ -166,9 +163,6 @@ private meta def extractPrimaryExpr (tgt : Lean.Expr) : Option (Name × Lean.Exp
     some (``LeanQbe.T.Expr.callsOk, args[args.size - 1]!)
   else
     none
-
-private meta def runTrap : TacticM Unit := do
-  evalTactic (← `(tactic| wasm_trap))
 
 private meta def findStkRel (stk : Lean.Expr) : MetaM (Option FVarId) := do
   let stk := (← instantiateMVars stk).consumeMData
@@ -402,7 +396,7 @@ private meta def runWasmDispatch (instr : Lean.TSyntax `Lean.Parser.Tactic.elimT
     | none => `(tactic| try wasm_pop_all)
     | some t => `(tactic| try (wasm_pop_all; ($t); done))
   Lean.Elab.Tactic.evalTactic (← `(tactic| (
-    cases $instr <;> simp only [$fnId:ident] <;> (try wasm_trap) <;> $tail)))
+    cases $instr <;> dsimp only [$fnId:ident] <;> (try wasm_trap) <;> $tail)))
 
 elab "wasm_dispatch!" instr:Lean.Parser.Tactic.elimTarget : tactic =>
   runWasmDispatch instr none

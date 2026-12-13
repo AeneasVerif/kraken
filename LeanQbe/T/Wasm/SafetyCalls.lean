@@ -13,8 +13,6 @@ Defines `wasmInstrCallsPred` / `wasmSeqCallsPred` and proves `lowerFn_callsOk_pr
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T LeanQbe.T.LinkScc
@@ -50,7 +48,7 @@ private theorem emitMemAccess_callsOk (allowed : List SigEntry) (exits : List Sy
 
 mutual
 /-- Check that all `.call` targets inside `i` satisfy predicate `p`. -/
-@[expose] def wasmInstrCallsPred (p : Nat → Bool) : WInstr → Bool
+@[expose] public def wasmInstrCallsPred (p : Nat → Bool) : WInstr → Bool
   | .block _ body => wasmSeqCallsPred p body
   | .loop _ body => wasmSeqCallsPred p body
   | .if_ _ t e => wasmSeqCallsPred p t && wasmSeqCallsPred p e
@@ -58,7 +56,7 @@ mutual
   | _ => true
 
 /-- Check that all `.call` targets in an instruction sequence satisfy predicate `p`. -/
-@[expose] def wasmSeqCallsPred (p : Nat → Bool) : List WInstr → Bool
+@[expose] public def wasmSeqCallsPred (p : Nat → Bool) : List WInstr → Bool
   | [] => true
   | i :: rest => wasmInstrCallsPred p i && wasmSeqCallsPred p rest
 end
@@ -336,7 +334,7 @@ private theorem lowerFuncBodyCore_callsOk (ctx : WLowerCtx) (allowed : List SigE
 
 /-- Every lowered function whose syntactic `.call` targets satisfy `p` only invokes callees
 matching `p` at their lowered ABI signatures. -/
-theorem lowerFn_callsOk_pred (m : WModule) (f : WFunc) (p : Nat → Bool)
+public theorem lowerFn_callsOk_pred (m : WModule) (f : WFunc) (p : Nat → Bool)
     (allowed : List SigEntry) (exits : List Sym) (hp : wasmSeqCallsPred p f.body = true)
     (hcal : ∀ (fnIdx : Nat) (callee : WFunc) (ft : WFuncTy), p fnIdx = true →
       m.funcs[fnIdx]? = some callee → m.types[callee.typeIdx]? = some ft →
@@ -356,7 +354,7 @@ theorem lowerFn_callsOk_pred (m : WModule) (f : WFunc) (p : Nat → Bool)
   · exact lowerFuncBodyCore_callsOk ctx _ _ p hcal _ _ _ ab _ _ f.body hp
 
 /-- Every lowered function only invokes intra-module functions at their lowered ABI signatures. -/
-theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
+public theorem lowerFn_callsOk (m : WModule) (f : WFunc) :
     (lowerFn m f).callsOk (lowerModule m).sigs (lowerModule m).exits := by
   refine lowerFn_callsOk_pred m f (fun _ => true) _ _ (wasmSeqCallsPred_true f.body) ?_
   intro _ callee cft _ hc hft

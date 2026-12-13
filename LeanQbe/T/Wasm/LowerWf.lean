@@ -49,7 +49,7 @@ theorem emitPopcnt_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {
     Wf G D (emitPopcnt w x₁ k₁) (emitPopcnt w x₂ k₂) := by
   cases w <;> exact emitPopcntCore_wf _ _ _ _ _ _ hx hk
 
-public theorem emitUnOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+theorem emitUnOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
     (hf : ArgRel G T.i64 f₁ f₂) (w : WValTy) (op : WUnOp)
     {x₁ : Arg V₁ w.toTy} {x₂ : Arg V₂ w.toTy} (hx : ArgRel G w.toTy x₁ x₂)
@@ -74,7 +74,7 @@ theorem emitDivRemCore_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
   cases signed <;> cases trapOvf <;>
     dsimp only [emitDivRemCore] <;> wasm_wf! <;> try wasm_ret hk
 
-public theorem emitBinOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
+theorem emitBinOp_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} {G : Ctx V₁ V₂}
     {D : Ctx L₁ L₂} (retTys : List WValTy) {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
     (hf : ArgRel G T.i64 f₁ f₂) (w : WValTy) (op : WBinOp)
     {a₁ b₁ : Arg V₁ w.toTy} {a₂ b₂ : Arg V₂ w.toTy}
@@ -432,6 +432,20 @@ theorem lowerGroupJoin_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Typ
         exact .jump (hDD'' _ (by wasm_mem))
           (.cons hfe (tupAppend_rel (tupMaskProject_rel modMask ctx.locTys hle) ‹_›))
 
+private abbrev IfBranchWf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
+    (G : Ctx V₁ V₂) (D : Ctx L₁ L₂) (ft : WFuncTy) (modMask : List Bool)
+    (b₁ : WLabel V₁ L₁ ctx.locTys → List (SVal V₁) → WCont V₁ L₁ ctx.locTys ctx.retTys →
+      Expr V₁ L₁ (wasmRetSig ctx.retTys))
+    (b₂ : WLabel V₂ L₂ ctx.locTys → List (SVal V₂) → WCont V₂ L₂ ctx.locTys ctx.retTys →
+      Expr V₂ L₂ (wasmRetSig ctx.retTys)) : Prop :=
+  ∀ {G' D'} (j₁ : L₁ (labelSig (maskedLocTys modMask ctx.locTys) ft.results))
+    (j₂ : L₂ (labelSig (maskedLocTys modMask ctx.locTys) ft.results)),
+    (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') → ⟨_, j₁, j₂⟩ ∈ D' →
+    ∀ init₁ init₂ fall₁ fall₂, StkRel G' init₁ init₂ →
+      ContWf ctx.locTys ctx.retTys G' D' fall₁ fall₂ →
+      Wf G' D' (b₁ ⟨ft.results, modMask, j₁⟩ init₁ fall₁)
+               (b₂ ⟨ft.results, modMask, j₂⟩ init₂ fall₂)
+
 theorem lowerResolvedIf_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Type} (ctx : WLowerCtx)
     {G : Ctx V₁ V₂} {D : Ctx L₁ L₂} {f₁ : Arg V₁ T.i64} {f₂ : Arg V₂ T.i64}
     (hf : ArgRel G T.i64 f₁ f₂)
@@ -453,30 +467,10 @@ theorem lowerResolvedIf_wf {V₁ V₂ : Ty → Type} {L₁ L₂ : List Ty → Ty
       Expr V₁ L₁ (wasmRetSig ctx.retTys)}
     {bt₂ be₂ : WLabel V₂ L₂ ctx.locTys → List (SVal V₂) → WCont V₂ L₂ ctx.locTys ctx.retTys →
       Expr V₂ L₂ (wasmRetSig ctx.retTys)}
-    (hbt : ∀ {G' D'} (j₁ : L₁ (labelSig (maskedLocTys (writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody) ctx.locTys) ft.results))
-      (j₂ : L₂ (labelSig (maskedLocTys (writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody) ctx.locTys) ft.results)),
-      (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') →
-      ⟨_, j₁, j₂⟩ ∈ D' →
-      ∀ init₁ init₂ fall₁ fall₂, StkRel G' init₁ init₂ →
-      ContWf ctx.locTys ctx.retTys G' D' fall₁ fall₂ →
-      let modMask := writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody
-      Wf G' D' (bt₁ ⟨ft.results, modMask, j₁⟩ init₁ fall₁)
-               (bt₂ ⟨ft.results, modMask, j₂⟩ init₂ fall₂))
-    (hbe : ∀ {G' D'} (j₁ : L₁ (labelSig (maskedLocTys (writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody) ctx.locTys) ft.results))
-      (j₂ : L₂ (labelSig (maskedLocTys (writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody) ctx.locTys) ft.results)),
-      (∀ p ∈ G, p ∈ G') → (∀ p ∈ D, p ∈ D') →
-      ⟨_, j₁, j₂⟩ ∈ D' →
-      ∀ init₁ init₂ fall₁ fall₂, StkRel G' init₁ init₂ →
-      ContWf ctx.locTys ctx.retTys G' D' fall₁ fall₂ →
-      let modMask := writtenSeq ctx.locTys.length
-        (writtenLocals ctx.locTys.length thenBody) elseBody
-      Wf G' D' (be₁ ⟨ft.results, modMask, j₁⟩ init₁ fall₁)
-               (be₂ ⟨ft.results, modMask, j₂⟩ init₂ fall₂))
+    (hbt : IfBranchWf ctx G D ft
+      (writtenSeq ctx.locTys.length (writtenLocals ctx.locTys.length thenBody) elseBody) bt₁ bt₂)
+    (hbe : IfBranchWf ctx G D ft
+      (writtenSeq ctx.locTys.length (writtenLocals ctx.locTys.length thenBody) elseBody) be₁ be₂)
     {after₁ : WCont V₁ L₁ ctx.locTys ctx.retTys} {after₂ : WCont V₂ L₂ ctx.locTys ctx.retTys}
     (hafter : ContWf ctx.locTys ctx.retTys G D after₁ after₂) :
     Wf G D (lowerResolvedIf ctx f₁ locs₁ stk₁ checked ft thenBody elseBody mc₁ bt₁ be₁ after₁)

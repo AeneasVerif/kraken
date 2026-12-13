@@ -8,6 +8,7 @@ public import LeanQbe.T.Wasm.Safety
 public import LeanQbe.T.Main
 public import LeanQbe.T.MainCertProof
 public import LeanQbe.T.MainLinkScc
+import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Target-Abstract Wasm Bulk-Memory & Growth Audit Fixture (`LeanQbe.T.Wasm.BulkAudit`)
@@ -122,7 +123,7 @@ theorem wasm_of_returns_void {T : Target} {State : Type}
     sep_mono (fun _ => sep_mono fun _ e => e ▸ hsep) hmem'
   have hdmem : ∃ ml', memLen.toNat ≤ ml'.toNat ∧
       WasmMemInv true vmCtx memBase ml' memCap (exitFrame ⋆ R) (mem st) :=
-    ⟨ml', hlen', hcap', sep_cast hmem'' (by ac_rfl)⟩
+    ⟨ml', hlen', hcap', by fperm hmem''⟩
   rw [hassignRets] at hlocR; injection hlocR with h1; subst h1
   cases hrelR; rename_i hr0 h1; cases h1; rename_i hr1 _
   exact ⟨hpc, hcal, hsp, hdmem, st0, rf, hst, hrf,

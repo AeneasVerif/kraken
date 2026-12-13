@@ -8,6 +8,9 @@ public import LeanQbe.T.Std.Alloc.Spec.Base
 public import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import Kraken.Separation
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+import LeanQbe.T.Logic.BvBits
+import LeanQbe.T.Logic.FcFieldsExt
 
 /-!
 # Dyadic Partition, `dataPagesMem`, & `HeapInv.destroy` Library (`Proofs/Lib/Dyadic.lean`)
@@ -27,6 +30,8 @@ namespace LeanQbe.T.Std.Alloc.Proofs.Lib
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.BvBits
+open LeanQbe.T.FC.Fields
 open LeanQbe.T.Std.Alloc.Spec
 
 public section
@@ -62,6 +67,12 @@ theorem bv32_shl_one_eq (x : BitVec 32) : 1#32 <<< x = BitVec.ofNat 32 (1 <<< x.
     rw [BitVec.shiftLeft_eq', BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl,
       BitVec.toNat_ofNat])
 
+theorem bv32_shl_mod32_eq {k : Nat} (hk : k < 32) :
+    (1#32 : BitVec 32) <<< (k % 32) = BitVec.ofNat 32 (1 <<< k) := by
+  rw [Nat.mod_eq_of_lt hk]
+  exact BitVec.eq_of_toNat_eq (by
+    rw [BitVec.toNat_shiftLeft, show (1#32 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat])
+
 theorem heapMem_update_hdr {st : HeapState} {h : BitVec 64} {hdr' : C0HeapHdr}
     {P : Mem 64 → Prop} {m : Mem 64} (hha : h = st.hdrAddr)
     (hgeom : hdr'.meta_ptr = st.hdr.meta_ptr ∧ hdr'.data_base = st.hdr.data_base ∧
@@ -79,19 +90,11 @@ theorem heapMem_update_hdr {st : HeapState} {h : BitVec 64} {hdr' : C0HeapHdr}
   have hts' : st'.tailSlack = st.tailSlack := by
     unfold HeapState.tailSlack HeapState.numPages; dsimp only [st']; rw [hgeom.2.2.2]; rfl
   change (heapMem st' ⋆ P) m; unfold heapMem
-  have hma' : st'.metaAddr = st.metaAddr := hgeom.1
-  have hdb' : st'.dataBase = st.dataBase := hgeom.2.1
-  have hde' : st'.dataEnd = st.dataEnd := hgeom.2.2.1
   rw [show st'.hdrAddr = h from hha.symm, show st'.prefixPad = st.prefixPad from rfl,
-    hma', hdb', hde', hts']
-  dsimp only [st']
-  simp only [sep_assoc] at hm ⊢
-  rw [← sep_assoc (bytes h hdr'.toBytes), sep_comm (bytes h hdr'.toBytes), sep_assoc] at hm
-  exact hm
-
-private theorem sep_swap12_dy (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
+    show st'.metaAddr = st.metaAddr from hgeom.1,
+    show st'.dataBase = st.dataBase from hgeom.2.1,
+    show st'.dataEnd = st.dataEnd from hgeom.2.2.1, hts']
+  dsimp only [st']; fperm hm
 
 private theorem bv64_add_ofNat_toNat {a : BitVec 64} {k : Nat} (h : a.toNat + k < 2 ^ 64) :
     (a + BitVec.ofNat 64 k).toNat = a.toNat + k := by
@@ -104,9 +107,6 @@ private theorem pageState_eq_free_of_ne {s : BitVec 8} (hle : s.toNat ≤ 3)
   have hn2 : s.toNat ≠ 2 := fun h => h2 (BitVec.eq_of_toNat_eq h)
   have hn3 : s.toNat ≠ 3 := fun h => h3 (BitVec.eq_of_toNat_eq h)
   exact BitVec.eq_of_toNat_eq (show s.toNat = 1 by omega)
-
-private theorem layoutWf_cap_lt {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
-    (hw : st.LayoutWf h poolBase poolCap) : poolBase.toNat + poolCap < 2 ^ 64 := hw.2.2.1
 
 theorem layoutWf_numPages_le_max {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) : st.numPages ≤ maxPages :=
@@ -124,21 +124,15 @@ theorem layoutWf_slabHeads_len {st : HeapState} {h poolBase : BitVec 64} {poolCa
     (hw : st.LayoutWf h poolBase poolCap) : st.slabHeads.length = numClasses :=
   hw.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
 
-theorem sameLayout_refl (st : HeapState) : st.SameLayout st :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem sameLayout_refl (st : HeapState) : st.SameLayout st := by
+  fc_same
 
 theorem sameLayout_symm {st st' : HeapState} (h : st.SameLayout st') : st'.SameLayout st := by
-  rcases h with ⟨h1, h2, h3, h4, h5, h6, h7, h8, h9, h10, h11, h12, h13, h14⟩
-  exact ⟨h1.symm, h2.symm, h3.symm, h4.symm, h5.symm, h6.symm, h7.symm,
-    h8.symm, h9.symm, h10.symm, h11.symm, h12.symm, h13.symm, h14.symm⟩
+  fc_same [h]
 
 theorem sameLayout_trans {a b c : HeapState} (h1 : a.SameLayout b) (h2 : b.SameLayout c) :
     a.SameLayout c := by
-  rcases h1 with ⟨a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14⟩
-  rcases h2 with ⟨b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14⟩
-  exact ⟨b1.trans a1, b2.trans a2, b3.trans a3, b4.trans a4, b5.trans a5, b6.trans a6, b7.trans a7,
-    b8.trans a8, b9.trans a9, b10.trans a10, b11.trans a11,
-    b12.trans a12, b13.trans a13, b14.trans a14⟩
+  fc_same [h1, h2]
 
 theorem initPad_le (poolBase : BitVec 64) : initPad poolBase ≤ 16 := by
   unfold initPad; split <;> omega
@@ -218,15 +212,6 @@ theorem layoutWf_total_le_cap {st : HeapState} {h poolBase : BitVec 64} {poolCap
     st.prefixPad + heapBytes + pageStride * st.numPages ≤ poolCap := by
   have hpb := hw.1; have hmin := hw.2.2.2.1; have hnp := hw.2.2.2.2.2.2.2.1
   unfold HeapState.prefixPad; rw [hpb, hnp]; exact calcNumPages_mul_le hmin
-
-private theorem layoutWf_metaAddr_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
-    (hw : st.LayoutWf h poolBase poolCap) :
-    st.metaAddr.toNat = h.toNat + heapBytes := by
-  have hhdr := layoutWf_hdrAddr_toNat hw
-  have htot := layoutWf_total_le_cap hw
-  have hcap := hw.2.2.1
-  unfold HeapState.metaAddr; rw [hw.2.2.2.2.2.2.2.2.2.2.1]
-  exact bv64_add_ofNat_toNat (by omega)
 
 theorem layoutWf_dataBase_toNat {st : HeapState} {h poolBase : BitVec 64} {poolCap : Nat}
     (hw : st.LayoutWf h poolBase poolCap) :
@@ -1025,13 +1010,6 @@ private theorem nat_shiftLeft_xor (a b k : Nat) :
   apply Nat.eq_of_testBit_eq
   intro i
   simp only [Nat.testBit_xor, Nat.testBit_shiftLeft]
-  by_cases hi : k ≤ i <;> simp [hi]
-
-private theorem nat_shiftLeft_and (a b k : Nat) :
-    (a <<< k) &&& (b <<< k) = (a &&& b) <<< k := by
-  apply Nat.eq_of_testBit_eq
-  intro i
-  simp only [Nat.testBit_and, Nat.testBit_shiftLeft]
   by_cases hi : k ≤ i <;> simp [hi]
 
 /-- Core XOR buddy identity for aligned dyadic index `pidx` (`2^ord ∣ pidx`, `ord < 23`). -/
@@ -1918,23 +1896,6 @@ theorem heapState_decode_ptr {st : HeapState} {h poolBase p : BitVec 64} {poolCa
   unfold Spec.pageSize at *; have := p.isLt
   rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]; omega
 
-private theorem split_hdr_sep {A B C D E F G H P : Mem 64 → Prop} {m : Mem 64}
-    (hm : ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H) ⋆ P) m) :
-    (B ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F ⋆ G ⋆ H ⋆ P)) m := by
-  have h0 : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F ⋆ (G ⋆ (H ⋆ P)))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_dy A B] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem split_pm_sep {A B C D E F1 F2 F3 G H P : Mem 64 → Prop} {m : Mem 64}
-    (hm : ((A ⋆ B ⋆ C ⋆ D ⋆ E ⋆ (F1 ⋆ (F2 ⋆ F3)) ⋆ G ⋆ H) ⋆ P) m) :
-    (B ⋆ F1 ⋆ (A ⋆ C ⋆ D ⋆ E ⋆ F2 ⋆ F3 ⋆ G ⋆ H ⋆ P)) m := by
-  have h0 : (A ⋆ (B ⋆ (C ⋆ (D ⋆ (E ⋆ (F1 ⋆ (F2 ⋆ (F3 ⋆ (G ⋆ (H ⋆ P)))))))))) m := by
-    simpa only [sep_assoc] using hm
-  rw [sep_swap12_dy A B, sep_swap12_dy E F1, sep_swap12_dy D F1, sep_swap12_dy C F1,
-    sep_swap12_dy A F1] at h0
-  simpa only [sep_assoc] using h0
-
 /-- Split `(heapMem st ⋆ P) m` to expose `bytes h st.hdr.toBytes` at the front. -/
 theorem heapMem_split_hdr {st : HeapState} {h : BitVec 64} {P : Mem 64 → Prop} {m : Mem 64}
     (hha : h = st.hdrAddr) (hm : (heapMem st ⋆ P) m) :
@@ -1943,7 +1904,7 @@ theorem heapMem_split_hdr {st : HeapState} {h : BitVec 64} {P : Mem 64 → Prop}
       array (t := i32) (h + 176#64) st.slabHeads ⋆ cell (t := i32) (h + 268#64) st.flags ⋆
       pageMetaArray st.metaAddr st.pages ⋆ dataPagesMem st.dataBase st.pages st.pages.length ⋆
       region st.dataEnd st.tailSlack ⋆ P)) m := by
-  unfold heapMem at hm; rw [← hha] at hm; exact split_hdr_sep hm
+  unfold heapMem at hm; rw [← hha] at hm; fperm hm
 
 /-- Split `(heapMem st ⋆ P) m` to focus `bytes h st.hdr.toBytes` and `meta[pidx]`. -/
 theorem heapMem_split_pageMeta {st : HeapState} {h : BitVec 64} {pidx : BitVec 32}
@@ -1967,7 +1928,7 @@ theorem heapMem_split_pageMeta {st : HeapState} {h : BitVec 64} {pidx : BitVec 3
   rw [bv32_sw64_mul48 pidx]
   unfold pageMetaCell HeapState.metaAddr at hm
   unfold HeapState.metaAddr
-  exact split_pm_sep hm
+  fperm hm
 
 end
 

@@ -126,12 +126,6 @@ auxiliary state. -/
         WasmStatePost hasMem hasAux xs.1 memBase memLen memCap auxBase xs.2.1 auxBytes
           ft.results R ys mem' → Q ys mem'
 
-theorem WasmStateFnSpec_false_iff {hasMem : Bool} {ft : WFuncTy} {i : Nat}
-    {xs : Tup Val (wasmAbiParams ft)} {mem : Mem 64} {Q : Post (wasmAbiResults ft)} {X : XPost} :
-    WasmStateFnSpec hasMem false 0 ft i xs mem Q X ↔ WasmFnSpec hasMem ft i xs mem Q X :=
-  ⟨fun ⟨hf, mb, ml, mc, _, R, hm, hp⟩ => ⟨hf, mb, ml, mc, R, hm, hp⟩,
-   fun ⟨hf, mb, ml, mc, R, hm, hp⟩ => ⟨hf, mb, ml, mc, 0#64, R, hm, hp⟩⟩
-
 /-- Parameterized state sandbox environment mapping each lowered Wasm function at fuel bound `i`
 to `WasmStateFnSpec`. -/
 @[expose] def WasmSandboxStateEnv (m : WModule) (i : Nat) : Env :=

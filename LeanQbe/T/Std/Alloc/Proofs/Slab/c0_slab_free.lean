@@ -565,40 +565,6 @@ private theorem slab_free_reclaim_allocWf {h poolBase : BitVec 64}
       · rw [ite_eq_right hsl0] at hlive4_i; nomatch hlive4_i
   exact ⟨hwf4, hsfb4, hldy4⟩
 
-private theorem slab_free_slot_arith {po : BitVec 32} {scNat : Nat}
-    (hpo_lt : po.toNat < Spec.pageSize) (hmod0 : po.toNat % 16 = 0)
-    (hvalid_mul : (((po.toNat >>> 4) * slabRecip scNat) >>> 16) * slabStride scNat = po.toNat) :
-    po &&& 15#32 = 0#32 ∧
-    (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
-      ((po.toNat >>> 4) * slabRecip scNat) >>> 16 ∧
-    (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat ∧
-    (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat ∧
-    BitVec.setWidth 64 (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16) *
-      BitVec.ofNat 64 (slabStride scNat) = BitVec.setWidth 64 po := by
-  have hpo_and15 : (po &&& 15#32).toNat = po.toNat % 16 := by
-    rw [BitVec.toNat_and, show (15#32 : BitVec 32).toNat = 2 ^ 4 - 1 from rfl,
-      Nat.and_two_pow_sub_one_eq_mod]
-  have hrec_eq : (((po >>> 4) * BitVec.ofNat 32 (slabRecip scNat)) >>> 16).toNat =
-      ((po.toNat >>> 4) * slabRecip scNat) >>> 16 := by
-    have hq : (po >>> 4).toNat = po.toNat >>> 4 := BitVec.toNat_ushiftRight po 4
-    have hq_lt : po.toNat >>> 4 < 256 := by
-      rw [Nat.shiftRight_eq_div_pow]; unfold Spec.pageSize at hpo_lt; omega
-    have hr_le := slabRecip_le_65536 scNat
-    have hr_toNat : (BitVec.ofNat 32 (slabRecip scNat)).toNat = slabRecip scNat := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-    have hmul_lt : (po.toNat >>> 4) * slabRecip scNat < 2 ^ 32 := by
-      have := Nat.mul_le_mul (show po.toNat >>> 4 ≤ 255 by omega) hr_le; omega
-    rw [BitVec.toNat_ushiftRight, BitVec.toNat_mul, hq, hr_toNat, Nat.mod_eq_of_lt hmul_lt]
-  have hcnt_le := slabCount_le_256 scNat
-  have hcnt_toNat : (BitVec.ofNat 32 (slabCount scNat)).toNat = slabCount scNat := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  have hstr_toNat : (BitVec.ofNat 64 (slabStride scNat)).toNat = slabStride scNat := by
-    have := slabStride_le_2048 scNat; rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-  refine ⟨BitVec.eq_of_toNat_eq (hpo_and15.trans hmod0), hrec_eq, hcnt_toNat, hstr_toNat, ?_⟩
-  apply BitVec.eq_of_toNat_eq
-  rw [BitVec.toNat_mul, bv32_setWidth64_toNat, bv32_setWidth64_toNat, hrec_eq, hstr_toNat,
-    hvalid_mul, Nat.mod_eq_of_lt (by have := po.isLt; omega)]
-
 private theorem slab_free_hit_zero {pm : C0PageMeta} {slotNat : Nat}
     (hs256 : slotNat < 256) (hlive : pm.isSlotFree slotNat = false) :
     (((pm.bm.get 0 &&& bmBitMaskVal slotNat 0) ||| (pm.bm.get 1 &&& bmBitMaskVal slotNat 1) |||
@@ -631,34 +597,17 @@ private theorem slab_free_popcnt_set {pm : C0PageMeta} {slotNat : Nat} (hs256 : 
     Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
     ← hbm_set]; rfl
 
-private theorem sep_swap12_sf (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem sf_assoc_r {A B C : Mem 64 → Prop} {m : Mem 64} (h : (A ⋆ B ⋆ C) m) :
-    (A ⋆ (B ⋆ C)) m := by rwa [sep_assoc] at h
-
 private theorem sf_unsplit_pm {Hdr PM Pre BH SH Flg Take Drop Data Slack R' : Mem 64 → Prop}
     {m : Mem 64}
     (hm : (Hdr ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ R'))) m) :
     (Hdr ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack ⋆ R')) m := by
-  have h0 :
-      (Hdr ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ R')))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM BH, sep_swap12_sf PM SH, sep_swap12_sf PM Flg] at h0
-  simpa only [sep_assoc] using h0
+  fperm hm
 
 private theorem sf_focus_pm_only {Pre Hdr BH SH Flg PM Take Drop Data Slack Reg R : Mem 64 → Prop}
     {m : Mem 64}
     (hm : ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ (Reg ⋆ R)) m) :
     (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ (Reg ⋆ R))) m := by
-  have h0 :
-      (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (PM ⋆ (Take ⋆ (Drop ⋆
-        (Data ⋆ (Slack ⋆ (Reg ⋆ R))))))))))) m :=
-    by simpa only [sep_assoc] using hm
-  rw [sep_swap12_sf Flg PM, sep_swap12_sf SH PM, sep_swap12_sf BH PM,
-    sep_swap12_sf Hdr PM, sep_swap12_sf Pre PM] at h0
-  simpa only [sep_assoc] using h0
+  fperm hm
 
 private theorem sf_repack_reclaim
     {PM Pre Hdr BH SH Flg Take Drop Data2 Data3 Slack RegSlot RegPage R : Mem 64 → Prop}
@@ -666,29 +615,16 @@ private theorem sf_repack_reclaim
     (hdata : (RegSlot ⋆ Data2) = (RegPage ⋆ Data3))
     (hm : (PM ⋆ (Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data2 ⋆ Slack ⋆ (RegSlot ⋆ R))) m) :
     ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data3 ⋆ Slack) ⋆ RegPage ⋆ R) m := by
-  have h0 :
-      (PM ⋆ (Pre ⋆ (Hdr ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆
-        (Data2 ⋆ (Slack ⋆ (RegSlot ⋆ R)))))))))))
-        m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM Hdr, sep_swap12_sf PM BH,
-    sep_swap12_sf PM SH, sep_swap12_sf PM Flg,
-    sep_swap12_sf Slack RegSlot, sep_swap12_sf Data2 RegSlot, ← sep_assoc RegSlot Data2,
-    hdata, sep_assoc RegPage Data3, sep_swap12_sf RegPage Data3, sep_swap12_sf RegPage Slack] at h0
-  simpa only [sep_assoc] using h0
+  have h0 : ((RegSlot ⋆ Data2) ⋆ (PM ⋆ Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Slack ⋆ R)) m :=
+    by fperm hm
+  rw [hdata] at h0; fperm h0
 
 private theorem sf_repack_partial
     {Hdr1 PM Pre BH SH Flg Take Drop Data0 Data2 Slack RegSlot R : Mem 64 → Prop} {m : Mem 64}
     (hdata : (RegSlot ⋆ Data0) = Data2)
     (hm : (Hdr1 ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data0 ⋆ Slack ⋆ (RegSlot ⋆ R)))) m) :
     (Hdr1 ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data2 ⋆ Slack ⋆ R)) m := by
-  have h0 :
-      (Hdr1 ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆
-        (Data0 ⋆ (Slack ⋆ (RegSlot ⋆ R)))))))))))
-        m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_sf PM Pre, sep_swap12_sf PM BH, sep_swap12_sf PM SH, sep_swap12_sf PM Flg,
-    sep_swap12_sf Slack RegSlot, sep_swap12_sf Data0 RegSlot,
-    ← sep_assoc RegSlot Data0, hdata] at h0
-  simpa only [sep_assoc] using h0
+  rw [← hdata]; fperm hm
 
 private theorem sf_split_pm {h : BitVec 64} {st : HeapState} {pidx : BitVec 32}
     {R' : Mem 64 → Prop} {m : Mem 64}
@@ -727,7 +663,16 @@ private theorem sf_restore_heapMem {h : BitVec 64} {st : HeapState} {pidx : BitV
        dataPagesMem st.dataBase st.pages st.pages.length ⋆
        region st.dataEnd st.tailSlack ⋆ R)) m) :
     (heapMem st ⋆ R) m := by
-  have h1 := sf_unsplit_pm (sf_assoc_r hm_f)
+  have h1 : (bytes h st.hdr.toBytes ⋆
+      (region st.poolBase st.prefixPad ⋆ array (t := i32) (h + 80#64) st.buddyHeads ⋆
+       array (t := i32) (h + 176#64) st.slabHeads ⋆ cell (t := i32) (h + 268#64) st.flags ⋆
+       (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
+          (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
+        (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
+         pageMetaArray (st.metaAddr + BitVec.ofNat 64 (48 * pidx.toNat + 48))
+           (st.pages.drop (pidx.toNat + 1)))) ⋆
+       dataPagesMem st.dataBase st.pages st.pages.length ⋆
+       region st.dataEnd st.tailSlack ⋆ R)) m := by fperm hm_f
   have hpm : (bytes (st.hdr.meta_ptr + BitVec.ofNat 64 (48 * pidx.toNat))
       (st.pages[pidx.toNat]'hp_lt).toBytes ⋆
       (pageMetaArray st.metaAddr (st.pages.take pidx.toNat) ⋆
@@ -1223,8 +1168,8 @@ private theorem c0_slab_free_masks_wp {Γ : Env}
       cases hc : (st.pages.getD pidx.toNat default).isSlotFree slotNat <;> simp_all
     rw [hlive_slot_eq, ite_eq_right (by rw [hlive_f]; decide)] at hmatch
     rcases hmatch with ⟨hm, hQ⟩
-    obtain ⟨Fl, hFl_eq, hm_f⟩ := sf_split_pm (R' := region p (slabStride scNat) ⋆ R)
-      hha hp_lt (sf_assoc_r hm); clear hm
+    obtain ⟨Fl, hFl_eq, hm_f⟩ := sf_split_pm (R' := region p (slabStride scNat) ⋆ R) (m := m)
+      hha hp_lt (by fperm hm); clear hm
     rw [← hpm0Def] at hm_f
     have hhit_z := slab_free_hit_zero (pm := pm0) hs256 (by rw [← hgd]; exact hlive_f)
     obtain ⟨nw0, hnw0⟩ : ∃ w, w = pm0.bm.get 0 ||| bmBitMaskVal slotNat 0 := ⟨_, rfl⟩
@@ -1320,10 +1265,8 @@ private theorem c0_slab_free_masks_wp {Γ : Env}
             (by dsimp only; rw [← hnw0, ← hnw1, ← hnw2, ← hnw3, hrem_toNat, ← hbm_set])
             hpeq_p hmul_pidx hm2 hQ
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_slab_free`. -/
-theorem c0_slab_free_wp (Γ : Env)
+public theorem c0_slab_free_wp (Γ : Env)
     (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
     (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
     (hRecip : Γ.Has "c0_slab_recip" c0SlabRecipSpec)
@@ -1413,9 +1356,9 @@ theorem c0_slab_free_wp (Γ : Env)
       have hpeq_p : st.pageAddr pidx.toNat + BitVec.ofNat 64 (slotNat * slabStride scNat) = p := by
         rw [hpDef, hvalid.2]
       have hm_hdr : ∃ R_all, (heapMem st ⋆ R_all) m := by
-        cases hlp : st.liveAt p
-        · rw [hlp] at hmatch; exact ⟨_, hmatch.1⟩
-        · rw [hlp] at hmatch; exact ⟨_, sf_assoc_r hmatch.1⟩
+        cases hlp : st.liveAt p with
+        | none => rw [hlp] at hmatch; exact ⟨_, hmatch.1⟩
+        | some cap => rw [hlp] at hmatch; exact ⟨region p cap ⋆ R, by fperm hmatch.1⟩
       rcases hm_hdr with ⟨R_all, hm_all⟩
       obtain ⟨Fl0, hFl0_eq, hm_f0⟩ := sf_split_pm hha hp_lt hm_all; clear hm_all hFl0_eq
       unfold Func.wp c0_slab_free_body
@@ -1487,7 +1430,5 @@ theorem c0_slab_free_wp (Γ : Env)
                     (slabStride_le_2048 scNat)
                   omega
                 rwa [Nat.mod_eq_of_lt hlt64] at h1
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

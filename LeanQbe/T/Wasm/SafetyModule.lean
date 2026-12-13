@@ -13,8 +13,6 @@ Derives universal module-level safety and host-memory preservation (`lowerModule
 
 set_option autoImplicit false
 
-public section
-
 namespace LeanQbe.T.Wasm
 
 open LeanQbe.T LeanQbe.T.LinkScc
@@ -98,10 +96,21 @@ private theorem wasmSandboxEnv_wp {m : WModule} (hnd : (m.funcs.map WFunc.name).
   exact wp_mono hpost (fun _ _ _ _ h => h) _ mem
     (lowerFuncBody_wp m f _ haux hm (hcal memBase curLen memCap R hfuel hm) (X := X))
 
+private theorem callee_sig_mem (m : WModule) {fnIdx : Nat} {callee : WFunc} {ft : WFuncTy}
+    (hc : m.funcs[fnIdx]? = some callee) (hft : m.types[callee.typeIdx]? = some ft) :
+    callee ∈ m.funcs ∧
+      (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ (lowerModule m).fns.map Fn.sig := by
+  have hcmem := List.mem_of_getElem? hc
+  have hm2 : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
+    List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, hcmem, rfl⟩, rfl⟩
+  simp only [Fn.sig, lowerFn, hft, Option.getD_some] at hm2
+  exact ⟨hcmem, hm2⟩
+
 /-- Universal state-general `ModuleSccOk` theorem under depth-decoupled `wasmLexRecIdx`: works
 for ALL validated Wasm modules (both `auxBytes = 0` and isolated auxiliary buffer `auxBytes > 0`).
 -/
-theorem lowerModule_state_moduleSccOk {m : WModule} (hv : validateModule m = true) (Γext : Env) :
+private theorem lowerModule_state_moduleSccOk {m : WModule} (hv : validateModule m = true)
+    (Γext : Env) :
     ModuleSccOk wasmLexRecIdx (WasmSandboxStateLexEnv m) Γext false (lowerModule m) := by
   have hnd := lowerModule_namesNodup hv
   have hauxLe := (validateModule_elim hv).2.2.2.2.1
@@ -111,23 +120,18 @@ theorem lowerModule_state_moduleSccOk {m : WModule} (hv : validateModule m = tru
   refine ⟨lowerFuncBody_wf m f _, lowerFn_callsOk m f, fun i xs mem Q X hspec =>
     wasmSandboxStateEnv_wp hfnd hauxLe hf hspec
       fun _ _ _ _ _ hfuel _ _ callee ft hc hft _ f' _ m' hlt hm' => ?_⟩
-  have hcmem := List.mem_of_getElem? hc
-  have hsig :
-      (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ (lowerModule m).fns.map Fn.sig := by
-    have hm2 : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
-      List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, hcmem, rfl⟩, rfl⟩
-    simp only [Fn.sig, lowerFn, hft, Option.getD_some] at hm2; exact hm2
+  obtain ⟨hcmem, hsig⟩ := callee_sig_mem m hc hft
   exact Or.inl ⟨hsig, (i.1, f'.toNat), Prod.Lex.right _ (Nat.lt_of_lt_of_le hlt hfuel), Or.inl rfl,
     wasmSandboxStateEnv_callee m callee hcmem ft hft hm'⟩
 
 /-- Universal state-general `Env.semScc` soundness theorem. -/
-theorem lowerModule_state_semScc {m : WModule} (hv : validateModule m = true) (Γext : Env) :
+public theorem lowerModule_state_semScc {m : WModule} (hv : validateModule m = true) (Γext : Env) :
     ∀ i, Env.le (Env.restrict (WasmSandboxStateEnv m i) ((lowerModule m).fns.map Fn.sig))
       (Env.semScc (lowerModule m) Γext) :=
   fun i => moduleSccOk_le_semScc (lowerModule_state_moduleSccOk hv Γext) (0, i)
 
 /-- Universal state-general acyclic `ModuleOk` theorem. -/
-theorem lowerModule_state_moduleOk {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_state_moduleOk {m : WModule} (hv : validateModule m = true)
     (hacyc : (lowerModule m).checkAcyclic = true) :
     ModuleOk (WasmSandboxStateEnvAny m) (lowerModule m) := by
   have hfnd := (validateModule_elim hv).1
@@ -141,7 +145,7 @@ theorem lowerModule_state_moduleOk {m : WModule} (hv : validateModule m = true)
 /-- Universal `wasm_preserves_host_mem_state`: preserves arbitrary host frame `R` (outside
 `vmCtx`, linear memory `[memBase, memBase + memCap)`, and isolated auxiliary buffer
 `[auxBase, auxBase + auxBytes)` when `0 < m.auxBytes`) for EVERY validated Wasm module. -/
-theorem wasm_preserves_host_mem_state {m : WModule} (hv : validateModule m = true)
+public theorem wasm_preserves_host_mem_state {m : WModule} (hv : validateModule m = true)
     (Γext : Env) {f : WFunc} (hf : f ∈ m.funcs)
     (vmCtx memBase memLen memCap auxBase fuel : BitVec 64)
     (args : Tup Val (((m.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
@@ -162,7 +166,7 @@ theorem wasm_preserves_host_mem_state {m : WModule} (hv : validateModule m = tru
 /-- Universal `ModuleSccOk` theorem (`auxBytes = 0`): EVERY validated Wasm module with
 `m.auxBytes = 0` satisfies `ModuleSccOk` under depth-decoupled `wasmLexRecIdx` and
 `WasmSandboxLexEnv m`. -/
-theorem lowerModule_moduleSccOk {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_moduleSccOk {m : WModule} (hv : validateModule m = true)
     (haux : m.auxBytes = 0) (Γext : Env) :
     ModuleSccOk wasmLexRecIdx (WasmSandboxLexEnv m) Γext false (lowerModule m) := by
   have hnd := lowerModule_namesNodup hv
@@ -172,25 +176,20 @@ theorem lowerModule_moduleSccOk {m : WModule} (hv : validateModule m = true)
   refine ⟨lowerFuncBody_wf m f _, lowerFn_callsOk m f, fun i xs mem Q X hspec =>
     wasmSandboxEnv_wp hfnd haux hf hspec
       fun _ _ _ _ hfuel _ _ callee ft hc hft _ f' _ m' hlt hm' => ?_⟩
-  have hcmem := List.mem_of_getElem? hc
-  have hsig :
-      (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ (lowerModule m).fns.map Fn.sig := by
-    have hm2 : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
-      List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, hcmem, rfl⟩, rfl⟩
-    simp only [Fn.sig, lowerFn, hft, Option.getD_some] at hm2; exact hm2
+  obtain ⟨hcmem, hsig⟩ := callee_sig_mem m hc hft
   exact Or.inl ⟨hsig, (i.1, f'.toNat), Prod.Lex.right _ (Nat.lt_of_lt_of_le hlt hfuel), Or.inl rfl,
     wasmSandboxEnv_callee m callee hcmem ft hft hm'⟩
 
 /-- Universal `Env.semScc` soundness theorem (`auxBytes = 0`): ANY validated Wasm module `m`
 with `m.auxBytes = 0` embeds `WasmSandboxEnv m` into `Env.semScc (lowerModule m) Γext`. -/
-theorem lowerModule_semScc {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_semScc {m : WModule} (hv : validateModule m = true)
     (haux : m.auxBytes = 0) (Γext : Env) :
     ∀ i, Env.le (Env.restrict (WasmSandboxEnv m i) ((lowerModule m).fns.map Fn.sig))
       (Env.semScc (lowerModule m) Γext) :=
   fun i => moduleSccOk_le_semScc (lowerModule_moduleSccOk hv haux Γext) (0, i)
 
 /-- Acyclic `ModuleOk` theorem (`auxBytes = 0`). -/
-theorem lowerModule_moduleOk {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_moduleOk {m : WModule} (hv : validateModule m = true)
     (haux : m.auxBytes = 0) (hacyc : (lowerModule m).checkAcyclic = true) :
     ModuleOk (WasmSandboxEnvAny m) (lowerModule m) := by
   have hfnd := (validateModule_elim hv).1
@@ -201,7 +200,7 @@ theorem lowerModule_moduleOk {m : WModule} (hv : validateModule m = true)
 
 /-- Primary user-facing theorem (`auxBytes = 0`): ANY validated Wasm module with `m.auxBytes = 0`
 preserves arbitrary host memory `R` outside the 24-byte `vmCtx` + backing guest region. -/
-theorem wasm_preserves_host_mem {m : WModule} (hv : validateModule m = true)
+public theorem wasm_preserves_host_mem {m : WModule} (hv : validateModule m = true)
     (haux : m.auxBytes = 0) (Γext : Env) {f : WFunc} (hf : f ∈ m.funcs)
     (vmCtx memBase memLen memCap fuel : BitVec 64)
     (args : Tup Val (((m.types[f.typeIdx]?).getD {}).params.map WValTy.toTy))
@@ -218,12 +217,12 @@ theorem wasm_preserves_host_mem {m : WModule} (hv : validateModule m = true)
      ⟨f, hf, rfl, rfl, rfl, Nat.le_refl _, memBase, memLen, memCap, R, hmem, hpost⟩⟩
 
 /-- Positional index of function `nm` in `fs` (0-based; `0` if absent). -/
-@[expose] def wasmFnIdxAux (nm : Sym) : List WFunc → Nat
+@[expose] public def wasmFnIdxAux (nm : Sym) : List WFunc → Nat
   | [] => 0
   | f :: rest => if f.name == nm then 0 else 1 + wasmFnIdxAux nm rest
 
 /-- Positional index of function `nm` in `m.funcs` (0-based; `0` if absent). -/
-@[expose] def wasmFnIdx (m : WModule) (nm : Sym) : Nat :=
+@[expose] public def wasmFnIdx (m : WModule) (nm : Sym) : Nat :=
   wasmFnIdxAux nm m.funcs
 
 private theorem wasmFnIdxAux_getElem? :
@@ -243,7 +242,7 @@ private theorem wasmFnIdxAux_getElem? :
 /-- Depth-decoupled `strict = true` `ModuleSccOk` theorem for callee-first acyclic modules
 (`wasmAcyclic m = true`): stacks `idx.depth (k, fuel) = k` are bounded by `#funcs` rather than
 execution `fuel` (`Prod.snd`). Works for arbitrary `m.auxBytes ≤ 2^32`. -/
-theorem lowerModule_state_acyclic_moduleSccOk_strict {m : WModule}
+private theorem lowerModule_state_acyclic_moduleSccOk_strict {m : WModule}
     (hv : validateModule m = true) (hacyc : wasmAcyclic m = true) (Γext : Env) :
     ModuleSccOk wasmLexRecIdx (WasmStateDepthLexEnv (wasmFnIdx m) m) Γext true
       (lowerModule m) := by
@@ -274,13 +273,8 @@ theorem lowerModule_state_acyclic_moduleSccOk_strict {m : WModule}
   by_cases hjlt : j < k
   · have hmGet : m.funcs[j]? = some callee := by
       simpa [List.getElem?_take_of_lt hjlt] using hj
-    have hcmem := List.mem_of_getElem? hmGet
+    obtain ⟨hcmem, hsig⟩ := callee_sig_mem m hmGet hft
     have hcmIdx : wasmFnIdx m callee.name = j := wasmFnIdxAux_getElem? m.funcs hfnd hmGet
-    have hsig :
-        (callee.name, wasmAbiParams ft, wasmAbiResults ft) ∈ (lowerModule m).fns.map Fn.sig := by
-      have hm2 : (lowerFn m callee).sig ∈ (lowerModule m).fns.map Fn.sig :=
-        List.mem_map.mpr ⟨_, List.mem_map.mpr ⟨_, hcmem, rfl⟩, rfl⟩
-      simp only [Fn.sig, lowerFn, hft, Option.getD_some] at hm2; exact hm2
     have hdepLt : j < i.1 := Nat.lt_of_lt_of_le hjlt hkRank
     exact Or.inl ⟨hsig, (j, f'.toNat), Prod.Lex.left _ _ hdepLt,
       Or.inr (hcmIdx.symm ▸ hdepLt), hcmIdx ▸ Nat.le_refl _,
@@ -290,7 +284,7 @@ theorem lowerModule_state_acyclic_moduleSccOk_strict {m : WModule}
 
 /-- Depth-decoupled `strict = true` `ModuleSccOk` theorem (`auxBytes = 0`) for callee-first acyclic
 modules (`wasmAcyclic m = true`), plugging directly into `LinkLfp.link_scc_static_of_scc`. -/
-theorem lowerModule_acyclic_moduleSccOk_strict {m : WModule} (hv : validateModule m = true)
+public theorem lowerModule_acyclic_moduleSccOk_strict {m : WModule} (hv : validateModule m = true)
     (haux : m.auxBytes = 0) (hacyc : wasmAcyclic m = true) (Γext : Env) :
     ModuleSccOk wasmLexRecIdx (WasmDepthLexEnv (wasmFnIdx m) m) Γext true
       (lowerModule m) := by

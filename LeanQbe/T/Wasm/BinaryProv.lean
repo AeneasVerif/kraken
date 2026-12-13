@@ -54,7 +54,7 @@ public structure WasmCoreBinaryProv (bs : ByteArray) (wm : WModule) : Prop where
   decode_ok : decodeWasmBytes bs = .ok wm
   valid_ok : validateModule wm = true
 
-public theorem WasmCoreBinaryProv.auxBytes_zero {bs : ByteArray} {wm : WModule}
+private theorem WasmCoreBinaryProv.auxBytes_zero {bs : ByteArray} {wm : WModule}
     (h : WasmCoreBinaryProv bs wm) : wm.auxBytes = 0 := decodeWasmBytes_auxBytes h.decode_ok
 
 public theorem WasmCoreBinaryProv.decodeAndLower_ok {bs : ByteArray} {wm : WModule}
@@ -85,10 +85,6 @@ public theorem WasmBinaryGuestProv.decodeNormalizeAndLower_ok {cfg : WNormConfig
   dsimp only [decodeNormalizeAndLowerWasm, Bind.bind, Except.bind]
   rw [h.decodeNorm_ok]; dsimp only [Except.bind]; rw [h.valid_ok]; rfl
 
-public theorem WasmBinaryGuestProv.auxBytes_of_false {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} (h : WasmBinaryGuestProv cfg bs wm) (hiso : cfg.isolatedState = false) :
-    wm.auxBytes = 0 := decodeNormalizeWasm_auxBytes_of_false hiso h.decodeNorm_ok
-
 public theorem WasmBinaryGuestProv.state_semScc {cfg : WNormConfig} {bs : ByteArray} {wm : WModule}
     (h : WasmBinaryGuestProv cfg bs wm) (Γext : Env) :
     ∀ i, Env.le (Env.restrict (WasmSandboxStateEnv wm i) ((lowerModule wm).fns.map Fn.sig))
@@ -113,12 +109,6 @@ public theorem WasmBinaryGuestProv.moduleOk {cfg : WNormConfig} {bs : ByteArray}
     ModuleOk (WasmSandboxEnvAny wm) (lowerModule wm) :=
   lowerModule_moduleOk h.valid_ok haux hacyc
 
-public theorem WasmBinaryGuestProv.state_moduleOk {cfg : WNormConfig} {bs : ByteArray}
-    {wm : WModule} (h : WasmBinaryGuestProv cfg bs wm)
-    (hacyc : (lowerModule wm).checkAcyclic = true) :
-    ModuleOk (WasmSandboxStateEnvAny wm) (lowerModule wm) :=
-  lowerModule_state_moduleOk h.valid_ok hacyc
-
 public theorem WasmBinaryGuestProv.order_checkAcyclic {cfg : WNormConfig} {bs : ByteArray}
     {wm : WModule} (h : WasmBinaryGuestProv cfg bs wm) {order : List Nat} (hnd : order.Nodup)
     (hord : wasmOrderAcyclic wm order = true) :
@@ -134,7 +124,7 @@ public theorem WasmBinaryGuestProv.order_checkAcyclic {cfg : WNormConfig} {bs : 
   | k + 1, w => UInt8.ofNat (w &&& 0xFF) :: unpackWord k (w >>> 8)
 
 @[simp, scoped grind hom, scoped grind =]
-public theorem unpackWord_length (k w : Nat) : (unpackWord k w).length = k := by
+private theorem unpackWord_length (k w : Nat) : (unpackWord k w).length = k := by
   induction k generalizing w with
   | zero => rfl
   | succ k ih => dsimp only [unpackWord]; rw [List.length_cons, ih]

@@ -197,10 +197,11 @@ public theorem c0_buddy_unlink_wp (Γ : Env) :
             { st with hdr := hdr', buddyHeads := bh', pages := pages3, buddyLists := bl' }
           refine hQ st' m3 hlay' hbm' hsame hfp_hdr hfp3 hunc3 hmeta3 hp3_int hlive' ?_
           rw [hpmClr_eq] at hm3
-          refine sep_cast (heapMem_finish_unlink (st := st) (st' := st') (Rrest := R) hp_lt2
+          have hm_fin := heapMem_finish_unlink (st := st) (st' := st') (Rrest := R) hp_lt2
             hha.symm hsame.2.2.2.2.1.symm hsame.2.2.2.2.2.1.symm hsame.2.2.2.2.2.2.1.symm rfl
             rfl hsame.2.2.2.2.2.2.2.2.2.2.1.symm rfl rfl rfl rfl rfl
             (by dsimp only [st', pages3]; rw [List.length_set, unlinkPages2_len])
-            hdata3 hm3) (by ac_rfl)
+            hdata3 hm3
+          fperm hm_fin
 
 end LeanQbe.T.Std.Alloc.Proofs.Buddy

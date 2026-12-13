@@ -35,10 +35,8 @@ open LeanQbe.T.Std.Alloc.Spec.Slab
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
 
-public section
-
 /-- Canonical `Γ`-parametric WP soundness proof for `c0_malloc_usable_size`. -/
-theorem c0_malloc_usable_size_wp (Γ : Env)
+public theorem c0_malloc_usable_size_wp (Γ : Env)
     (hStride : Γ.Has "c0_slab_stride" c0SlabStrideSpec)
     (hCount : Γ.Has "c0_slab_count" c0SlabCountSpec)
     (hRecip : Γ.Has "c0_slab_recip" c0SlabRecipSpec)
@@ -287,7 +285,5 @@ theorem c0_malloc_usable_size_wp (Γ : Env)
           fsteps
           tactic =>
             rw [ite_eq_right hp0]; unfold HeapState.liveAt; rw [ite_eq_right hin]; rfl
-
-end
 
 end LeanQbe.T.Std.Alloc.Proofs.Slab

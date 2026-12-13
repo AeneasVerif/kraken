@@ -10,6 +10,7 @@ import LeanQbe.T.Std.Alloc.Proofs.Lib.PageDll
 import LeanQbe.T.Std.Alloc.Proofs.Lib.Dyadic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.BvBits
 
 /-!
 # WP Soundness Proof for `c0_buddy_free` (`Proofs/Buddy/c0_buddy_free.lean`)
@@ -26,36 +27,13 @@ namespace LeanQbe.T.Std.Alloc.Proofs.Buddy
 
 open Std.ExtHashMap
 open LeanQbe.T
+open LeanQbe.T.BvBits
 open LeanQbe.T.FC
 open LeanQbe.T.Std.Alloc.Src.PageBuddy
 open LeanQbe.T.Std.Alloc.Spec
 open LeanQbe.T.Std.Alloc.Spec.Buddy
 open LeanQbe.T.Std.Alloc.Proofs.Lib
 open scoped LeanQbe.T.FC
-
-private theorem sep_swap12_bf (A B : Mem 64 → Prop) {C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem bf_repack_st0
-    {Hdr PM Pre BH SH Flg Take Drop Data Slack Reg R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (Hdr ⋆ (PM ⋆ (Pre ⋆ BH ⋆ SH ⋆ Flg ⋆ Take ⋆ Drop ⋆ Data ⋆ Slack ⋆ (Reg ⋆ R)))) m) :
-    ((Pre ⋆ Hdr ⋆ BH ⋆ SH ⋆ Flg ⋆ (PM ⋆ (Take ⋆ Drop)) ⋆ Data ⋆ Slack) ⋆ Reg ⋆ R) m := by
-  have h0 :
-      (Hdr ⋆ (PM ⋆ (Pre ⋆ (BH ⋆ (SH ⋆ (Flg ⋆ (Take ⋆ (Drop ⋆ (Data ⋆ (Slack ⋆ (Reg ⋆ R)))))))))))
-        m := by simpa only [sep_assoc] using hm
-  rw [sep_swap12_bf PM Pre, sep_swap12_bf PM BH, sep_swap12_bf PM SH, sep_swap12_bf PM Flg,
-    sep_swap12_bf Hdr Pre] at h0
-  simpa only [sep_assoc] using h0
-
-private theorem bf_merge_reg {H RegBud RegCur RegRoot R : Mem 64 → Prop} {m : Mem 64}
-    (hreg : (RegCur ⋆ RegBud) = RegRoot)
-    (hm : (H ⋆ RegBud ⋆ (RegCur ⋆ R)) m) :
-    (H ⋆ RegRoot ⋆ R) m := by
-  rw [sep_comm RegCur RegBud] at hreg
-  have h0 : (H ⋆ ((RegBud ⋆ RegCur) ⋆ R)) m := by simpa only [sep_assoc] using hm
-  rw [hreg] at h0
-  rwa [← sep_assoc] at h0
 
 /-- Structured loop invariant for `c0_buddy_free`'s XOR coalescing loop. -/
 private def FreeLoopInv (h poolBase : BitVec 64) (poolCap : Nat)
@@ -525,10 +503,6 @@ public theorem c0_buddy_free_wp (Γ : Env)
       rw [← hF0_eq] at hm0
       have ⟨hinv0, hdata0⟩ :=
         free_entry_state hlay hbm hnob hfp hord halign hbound hfp_le hpm_kind hunc0 hcov0
-      have hsh32 : (1#32 <<< (ord.toNat % 32)) = BitVec.ofNat 32 (1 <<< ord.toNat) := by
-        apply BitVec.eq_of_toNat_eq
-        rw [Nat.mod_eq_of_lt (by unfold numOrders at hord; omega), BitVec.toNat_shiftLeft,
-          show (1#32 : BitVec 32).toNat = 1 from rfl, BitVec.toNat_ofNat]
       have hm_st0 :
           (heapMem st0 ⋆
             region (st.pageAddr pidx.toNat) ((1 <<< ord.toNat) * pageSize) ⋆ R) m0 := by
@@ -543,13 +517,12 @@ public theorem c0_buddy_free_wp (Γ : Env)
         dsimp only [st0]
         rw [show pages0.length = st.pages.length by simp [pages0], hdata0,
           pageMetaArray_split_replace_mul st.metaAddr st.pages _ pidx.toNat hp_lt]
-        rw [hsh32] at hm0
+        rw [bv32_shl_mod32_eq (by unfold numOrders at hord; omega)] at hm0
         dsimp only [hdr0, pageInterior]
         rw [getD_eq_getElem_pm st.pages hp_lt]
         unfold pageMetaCell
         unfold HeapState.metaAddr at hm0 ⊢
-        try rw [sep_assoc (bytes h _)] at hm0
-        exact bf_repack_st0 hm0
+        fperm hm0
       clear hm0 hF0_eq
       refine wp_while_record_break (brkTs := [i32, i32]) (lpTs := [i32, i32])
         (β := Nat × Nat × HeapState) (α := Nat × Nat × HeapState)
@@ -715,7 +688,7 @@ public theorem c0_buddy_free_wp (Γ : Env)
                       by rw [hbud_1_eq]; exact hbud_lt,
                       by rw [hbud_1_eq]; exact hcan_st,
                       by rw [hbud_1_eq, hordC_toNat]; exact hcan_sc,
-                      by have h0 := hml_box.2; rwa [sep_assoc] at h0, ?_⟩
+                      by fperm hml_box.2, ?_⟩
                     intro stN mN hlayN hbmN hsameN hfpN_hdr hfpN_cnt hunc_b hmetaN
                       hb_intN hliveN hmN
                     rw [hbud_1_eq] at hunc_b hmetaN hb_intN hmN
@@ -736,19 +709,13 @@ public theorem c0_buddy_free_wp (Γ : Env)
                         BitVec.toNat_ofNat,
                         Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt Nat.and_le_left
                           (by unfold maxPages at hnp_max; omega))]
-                    have hord1_bv : BitVec.ofNat 32 curOrd + (1 : BitVec 32) =
-                        BitVec.ofNat 32 (curOrd + 1) := by
-                      apply BitVec.eq_of_toNat_eq
-                      rw [BitVec.toNat_add, hordC_toNat,
-                        show ((1 : BitVec 32) : BitVec 32).toNat = 1 from rfl,
-                        BitVec.toNat_ofNat]
                     sym =>
                       fsteps
                       tactic =>
-                        rw [hroot_bv, hord1_bv]
+                        rw [hroot_bv, bv_ofNat_add_one curOrd]
                         exact ih (cur &&& (2 ^ 32 - 1 - (1 <<< curOrd)), curOrd + 1, stN) mN
                           (by dsimp only; unfold numOrders at hlt24 ⊢; omega) hinvN
-                          (bf_merge_reg hreg_m hmN)
+                          (by dsimp only; rw [← hreg_m]; fperm hmN)
             · -- Buddy OOB -> `break`!
               have hoob_cond : st.numPages ≤ cur ^^^ (1 <<< curOrd) ∨
                   (2 ^ 32 - (cur ^^^ (1 <<< curOrd)) + st.numPages) % 2 ^ 32 < 1 <<< curOrd := by

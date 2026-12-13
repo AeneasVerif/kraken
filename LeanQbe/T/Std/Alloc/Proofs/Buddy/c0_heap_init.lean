@@ -659,17 +659,7 @@ public theorem c0_heap_init_wp (Γ : Env)
                                                 region (h + 272#64 +
                                                   BitVec.ofNat 64 (48 * (k.toNat + 1)))
                                                   (48 * (np - (k.toNat + 1))) ⋆ F3)) m3 := by
-                                            have h0 : (pageMetaArray (h + 272#64)
-                                                  (List.replicate k.toNat initPageMeta) ⋆
-                                                (region (h + 272#64 +
-                                                  BitVec.ofNat 64 (48 * k.toNat)) 48 ⋆
-                                                 (region (h + 272#64 +
-                                                   BitVec.ofNat 64 (48 * (k.toNat + 1)))
-                                                   (48 * (np - (k.toNat + 1))) ⋆ F3))) m3 := by
-                                              simpa only [sep_assoc] using hm3
-                                            rw [← sep_assoc (pageMetaArray _ _),
-                                              sep_comm (pageMetaArray _ _), sep_assoc] at h0
-                                            simpa only [sep_assoc] using h0
+                                            fperm hm3
                                           obtain ⟨pm0, hm3_pm⟩ :=
                                             C0PageMeta.of_region_frame hm3_reg
                                           clear hm3 hm3_reg
