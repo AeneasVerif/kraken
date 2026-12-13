@@ -53,11 +53,20 @@ private def roIsUnionOrArrayType (layout : LayoutEnv) (ty : C0Type) : Bool :=
   | .ok (.array _ _) => true
   | _ => false
 
+private def roDedup (xs : List String) : List String :=
+  (xs.foldl (fun (acc : Std.HashSet String × List String) s =>
+    if acc.1.contains s then acc else (acc.1.insert s, s :: acc.2)) ({}, [])).2.reverse
+
 private def roAppendFieldKey (layout : LayoutEnv) (varTys : Std.HashMap String C0Type)
     (baseKey fld : String) : String :=
-  match varTys.get? baseKey with
-  | some ty => if roIsUnionOrArrayType layout ty then baseKey else s!"{baseKey}.{fld}"
-  | none => s!"{baseKey}.{fld}"
+  if baseKey.startsWith "*" then
+    let stars := if baseKey.startsWith "**" then "**" else "*"
+    let core := baseKey.drop stars.length
+    if core.contains '.' then s!"{stars}sym.{fld}" else s!"{stars}{core}.{fld}"
+  else
+    match varTys.get? baseKey with
+    | some ty => if roIsUnionOrArrayType layout ty then baseKey else s!"{baseKey}.{fld}"
+    | none => s!"{baseKey}.{fld}"
 
 private def roAppendFieldSuffix (layout : LayoutEnv) (varTys : Std.HashMap String C0Type)
     (baseKey : String) (flds : List String) : String :=
@@ -138,6 +147,38 @@ private def roCallIndReturnsRo (ctx : RoCheckCtx) (st : RoCheckFnState)
   ctx.addrTaken.toList.any fun tgt =>
     roCallIndTargetMatches ctx st callee arity tgt && roRet.contains tgt
 
+private def roPtrSymTarget (v : String) : String :=
+  if v.startsWith "**" then v else s!"*{v}"
+
+private def roExprIsPtrLike (ctx : RoCheckCtx) (st : RoCheckFnState) (e : Expr) : Bool :=
+  match roInferExprType? ctx st e (decayArray := false) with
+  | some ty =>
+    match resolveType ctx.layout ty with
+    | .ok (.ptr _) | .ok (.array _ _) => true
+    | _ => false
+  | none => true
+
+private def roDerefAddrTargets (st : RoCheckFnState)
+    (tgts : List String) (isPtrLike : Bool) : List String :=
+  let direct := roDedup <| tgts.flatMap fun v => (st.addrOfLocal.getD v {}).toList
+  if direct.isEmpty && isPtrLike then roDedup (tgts.map roPtrSymTarget) else direct
+
+private def roFieldAddrTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
+    (e : Expr) (keys structKeys : List String) : List String :=
+  match roInferExprType? ctx st e (decayArray := false) with
+  | some ty =>
+    match resolveType ctx.layout ty with
+    | .ok (.array _ _) => roDedup keys
+    | .ok (.ptr _) =>
+      let direct := roDedup <| (keys ++ structKeys).flatMap fun k =>
+        (st.addrOfLocal.getD k {}).toList
+      if direct.isEmpty then roDedup (keys.map roPtrSymTarget) else direct
+    | _ => roDedup <| (keys ++ structKeys).flatMap fun k => (st.addrOfLocal.getD k {}).toList
+  | none =>
+    let direct := roDedup <| (keys ++ structKeys).flatMap fun k =>
+      (st.addrOfLocal.getD k {}).toList
+    if direct.isEmpty then roDedup (keys.map roPtrSymTarget) else direct
+
 mutual
   private partial def roAddrOfBaseTargets (ctx : RoCheckCtx) (st : RoCheckFnState) :
       Expr → List String
@@ -161,26 +202,52 @@ mutual
 
   private partial def roExprAddrTargets (ctx : RoCheckCtx) (st : RoCheckFnState) :
       Expr → List String
-    | .var nm => (st.addrOfLocal.getD nm {}).toList
-    | .field base fld =>
-      match roFieldKeyOfExpr ctx.layout st.varTys (.field base fld) with
-      | some key => (st.addrOfLocal.getD key {}).toList
-      | none => []
-    | .arrow base fld =>
-      match roInferExprType? ctx st (.arrow base fld) (decayArray := false) with
+    | .var nm =>
+      match roInferExprType? ctx st (.var nm) (decayArray := false) with
       | some ty =>
         match resolveType ctx.layout ty with
-        | .ok (.array _ _) =>
-          (roExprAddrTargets ctx st base).map (roAppendFieldKey ctx.layout st.varTys · fld)
-        | _ => []
-      | none => []
-    | .unary .addrOf sub => roAddrOfBaseTargets ctx st sub
-    | .unary .deref sub =>
-      (roExprAddrTargets ctx st sub).flatMap fun v => (st.addrOfLocal.getD v {}).toList
+        | .ok (.array _ _) => [nm]
+        | .ok (.ptr _) =>
+          let direct := (st.addrOfLocal.getD nm {}).toList
+          if direct.isEmpty then [roPtrSymTarget nm] else direct
+        | _ => (st.addrOfLocal.getD nm {}).toList
+      | none =>
+        let direct := (st.addrOfLocal.getD nm {}).toList
+        if direct.isEmpty then [roPtrSymTarget nm] else direct
+    | e@(.field base _) =>
+      let keys := roAddrOfBaseTargets ctx st e
+      let structKeys := roAddrOfBaseTargets ctx st base
+      roFieldAddrTargets ctx st e keys structKeys
+    | e@(.arrow base fld) =>
+      let structKeys := roExprAddrTargets ctx st base
+      let keys := structKeys.map (roAppendFieldKey ctx.layout st.varTys · fld)
+      roFieldAddrTargets ctx st e keys structKeys
+    | e@(.index base _) =>
+      match roInferExprType? ctx st base (decayArray := false) with
+      | some ty =>
+        match resolveType ctx.layout ty with
+        | .ok (.array elemTy _) =>
+          let keys := roAddrOfBaseTargets ctx st base
+          match resolveType ctx.layout elemTy with
+          | .ok (.array _ _) => roDedup keys
+          | .ok (.ptr _) =>
+            let vals := roDedup <| keys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+            if vals.isEmpty then roDedup (keys.map roPtrSymTarget) else vals
+          | _ => roDedup <| keys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
+        | _ => roDerefAddrTargets st (roExprAddrTargets ctx st base) (roExprIsPtrLike ctx st e)
+      | none => roDerefAddrTargets st (roExprAddrTargets ctx st base) (roExprIsPtrLike ctx st e)
+    | .unary .addrOf sub => roDedup (roAddrOfBaseTargets ctx st sub)
+    | e@(.unary .deref sub) =>
+      roDerefAddrTargets st (roExprAddrTargets ctx st sub) (roExprIsPtrLike ctx st e)
     | .cast _ e => roExprAddrTargets ctx st e
-    | .ternary _ t e => roExprAddrTargets ctx st t ++ roExprAddrTargets ctx st e
+    | .ternary _ t e => roDedup (roExprAddrTargets ctx st t ++ roExprAddrTargets ctx st e)
     | .binary op l r =>
-      if roPreservingBinOp op then roExprAddrTargets ctx st l ++ roExprAddrTargets ctx st r
+      if roPreservingBinOp op then
+        roDedup (roExprAddrTargets ctx st l ++ roExprAddrTargets ctx st r)
+      else []
+    | .call fn args =>
+      if !st.varTys.contains fn && roPreservingIntrinsic fn then
+        roDedup (args.flatMap (roExprAddrTargets ctx st))
       else []
     | _ => []
 end
@@ -246,16 +313,31 @@ mutual
            ctx.roSyms.contains nm ||
            ((st.varTys.get? nm).any (roIsUnionOrArrayType ctx.layout) && st.roVars.contains nm)
          | _ => roExprIsRo ctx roRet st base)
-      | none => roExprIsRo ctx roRet st base
+      | none =>
+        let keys := roAddrOfBaseTargets ctx st (.field base fld)
+        let baseKeys := roAddrOfBaseTargets ctx st base
+        roExprIsRo ctx roRet st base ||
+        keys.any (fun k => ctx.roSyms.contains k || st.roVars.contains k) ||
+        baseKeys.any (fun bk =>
+          ctx.roSyms.contains bk ||
+          ((st.varTys.get? bk).any (roIsUnionOrArrayType ctx.layout) && st.roVars.contains bk))
     | .arrow base fld =>
       roExprIsRo ctx roRet st base ||
       (roExprAddrTargets ctx st base).any fun v =>
         let key := roAppendFieldKey ctx.layout st.varTys v fld
         st.roVars.contains key ||
         ((st.varTys.get? v).any (roIsUnionOrArrayType ctx.layout) && st.roVars.contains v)
-    | .index arr _ => roExprIsRo ctx roRet st arr
+    | .index arr _ =>
+      roExprIsRo ctx roRet st arr ||
+      (match roInferExprType? ctx st arr (decayArray := false) with
+       | some ty =>
+         match resolveType ctx.layout ty with
+         | .ok (.ptr _) => (roExprAddrTargets ctx st arr).any st.roVars.contains
+         | _ => (roAddrOfBaseTargets ctx st arr).any st.roVars.contains
+       | none => (roExprAddrTargets ctx st arr).any st.roVars.contains)
     | .call fn args =>
       if st.varTys.contains fn then roCallIndReturnsRo ctx st roRet (.var fn) args.length
+      else if roPreservingIntrinsic fn then args.any (roExprIsRo ctx roRet st)
       else roCallReturnsRo ctx roRet fn
     | .callInd callee args => roCallIndReturnsRo ctx st roRet callee args.length
     | _ => false
@@ -297,7 +379,11 @@ private partial def roExprParamDirect (ctx : RoCheckCtx) (st : RoCheckFnState) :
       | some ty =>
         match resolveType ctx.layout ty with
         | .ok (.array _ _) => roExprParamDirect ctx st (.unary .addrOf base)
-        | _ => {}
+        | _ =>
+          let keys := roAddrOfBaseTargets ctx st (.field base fld)
+          let acc0 := roExprParamDirect ctx st (.unary .addrOf base)
+          keys.foldl (fun acc k =>
+            (st.paramAliases.getD k {}).fold (fun a i => a.insert i) acc) acc0
       | none => {}
   | .arrow base fld =>
     match roInferExprType? ctx st (.arrow base fld) (decayArray := false) with
@@ -305,10 +391,28 @@ private partial def roExprParamDirect (ctx : RoCheckCtx) (st : RoCheckFnState) :
       match resolveType ctx.layout ty with
       | .ok (.array _ _) => roExprParamDirect ctx st base
       | _ =>
+        let acc0 := roExprParamDirect ctx st base
         (roExprAddrTargets ctx st base).foldl (fun acc v =>
           let key := roAppendFieldKey ctx.layout st.varTys v fld
-          (st.paramAliases.getD key {}).fold (fun a i => a.insert i) acc) {}
-    | none => {}
+          (st.paramAliases.getD key {}).fold (fun a i => a.insert i) acc) acc0
+    | none => roExprParamDirect ctx st base
+  | .index arr _ =>
+    match roInferExprType? ctx st arr (decayArray := false) with
+    | some ty =>
+      match resolveType ctx.layout ty with
+      | .ok (.ptr _) =>
+        let acc0 := roExprParamDirect ctx st arr
+        (roExprAddrTargets ctx st arr).foldl (fun acc v =>
+          (st.paramAliases.getD v {}).fold (fun a i => a.insert i) acc) acc0
+      | _ =>
+        (roAddrOfBaseTargets ctx st arr).foldl (fun acc v =>
+          (st.paramAliases.getD v {}).fold (fun a i => a.insert i) acc) {}
+    | none => roExprParamDirect ctx st arr
+  | .call fn args =>
+    if !st.varTys.contains fn && roPreservingIntrinsic fn then
+      args.foldl (fun acc a =>
+        (roExprParamDirect ctx st a).fold (fun s i => s.insert i) acc) {}
+    else {}
   | _ => {}
 
 private partial def roLValStorePtr? (ctx : RoCheckCtx) (st : RoCheckFnState) :
@@ -385,6 +489,13 @@ private partial def roCheckExprCalls (ctx : RoCheckCtx) (st : RoCheckFnState)
             for pIdx in (roExprParamDirect ctx cur a).toList do
               if pIdx < cur.mutFlags.size then
                 cur := { cur with mutFlags := cur.mutFlags.set! pIdx true }
+      if (fn == "c0_v4f64_storeu" || fn == "c0_v8f64_storeu") && args.length == 2 then
+        let p := args[0]!
+        if roExprIsRo ctx roRet cur p then
+          throw s!"cannot pass read-only .rodata pointer to mutating call '{fn}'"
+        for pIdx in (roExprParamDirect ctx cur p).toList do
+          if pIdx < cur.mutFlags.size then
+            cur := { cur with mutFlags := cur.mutFlags.set! pIdx true }
       pure cur
   | .callInd callee args =>
     let mut cur ← roCheckExprCalls ctx st fnMut roRet callee
@@ -454,6 +565,9 @@ private def roCheckStoreThroughLVal (ctx : RoCheckCtx) (st0 : RoCheckFnState)
       throw s!"cannot write to read-only .rodata object '{key}'"
     if rhsIsRo then
       cur := { cur with roVars := cur.roVars.insert key }
+    if let some rhs := rhs? then
+      cur := roRecordKeyAliases cur key (roExprParamDirect ctx cur rhs)
+        (roExprAddrTargets ctx cur rhs)
   pure cur
 
 private partial def roWalkStmts (ctx : RoCheckCtx) (st0 : RoCheckFnState)
@@ -480,15 +594,19 @@ private partial def roWalkStmts (ctx : RoCheckCtx) (st0 : RoCheckFnState)
         cur ← roWalkStmts ctx cur fnMut roRet [.callIndStmt lhs (.var fn) args]
       else
         cur ← roCheckExprCalls ctx cur fnMut roRet (.call fn args)
-        let callIsRo := roCallReturnsRo ctx roRet fn
+        let callExpr := Expr.call fn args
+        let callIsRo := roExprIsRo ctx roRet cur callExpr
+        let pSet := roExprParamDirect ctx cur callExpr
+        let addrs := roExprAddrTargets ctx cur callExpr
         for tgt in lhs do
           match tgt with
           | .decl ty nm =>
             cur := { cur with varTys := cur.varTys.insert nm ty }
             if callIsRo then cur := { cur with roVars := cur.roVars.insert nm }
+            cur := roRecordKeyAliases cur nm pSet addrs
           | .lval lv =>
             cur ← roCheckStoreThroughLVal ctx cur roRet lv
-              (if callIsRo then some (.call fn args) else none)
+              (if callIsRo || !pSet.isEmpty || !addrs.isEmpty then some callExpr else none)
           | .discard => pure ()
     | .callIndStmt lhs callee args =>
       cur ← roCheckExprCalls ctx cur fnMut roRet (.callInd callee args)
