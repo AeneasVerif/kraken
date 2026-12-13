@@ -348,8 +348,7 @@ private theorem elsLit_carve (h : FullHdr) (vs : ArrVals) :
        ArrSet h elsLitRest vs) := by
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsLitArrs (by decide) sweepElsArArrs_nodup (by decide)
-  rw [hc]; simp only [elsLitArrs, elsLitRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-    sep_assoc]
+  rw [hc]; simp only [elsLitArrs, elsLitRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private theorem elsLit_unpack {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -357,7 +356,7 @@ private theorem elsLit_unpack {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     (Eq (h.At hp) ⋆ array (t := i8) h.values vs.values ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ array (t := i32) h.scratch_buf vs.scratch_buf ⋆
       ArrSet h elsLitRest vs ⋆ R) m := by
-  rw [elsLit_carve h vs] at hm; simpa only [sep_assoc] using hm
+  rw [elsLit_carve h vs] at hm; fperm hm
 
 private theorem elsLit_pack {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
     {wvec wstk scr : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h.CfgEq h')
@@ -374,7 +373,7 @@ private theorem elsLit_pack {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
   have h4 : h'.scratch_buf = h.scratch_buf := congrArg FullHdrCfg.scratch_buf hcfg
   have hrest : ArrSet h' elsLitRest vs' = ArrSet h elsLitRest vs := by
     rw [ArrSet.congr_hdr hcfg.symm]; arr_congr
-  rw [h1, h2, h3, h4, hrest]; simpa only [vs', sep_assoc] using hm
+  rw [h1, h2, h3, h4, hrest]; fperm [vs'] hm
 
 /-! ## 2. Factored Tail-Compaction & Deferred-Flush Sub-Proof (`elsLit_tail_flush_wp`) -/
 
@@ -403,7 +402,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
   have hsub : [.watch_vec, .watch_stk, .wsort] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hcarve
   rw [hcarve] at hm
   have hne_skip : rl.toNat ≠ 2 * h0.cur_vars.toNat := by omega
   refine wp_call_of_spec _ k (hPush (hp, rl, d0, d1, cnt, ()) m _ X ?_)
@@ -420,7 +419,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
       rcases hdef with ⟨hc1, _⟩ | ⟨_, _, hne, _, _, hne1, _⟩
       · rw [hc1] at h2; cases h2
       · exact ⟨hne, hne1⟩),
-    sep_cast hm (by fperm), ?_⟩
+    by fperm hm, ?_⟩
   intro ok wlen' wusable' wvec' wstk' wsort' m'
   dsimp only; intro hpost hm'
   let h' := (h.set_wlen wlen').set_wusable wusable'
@@ -467,7 +466,7 @@ private theorem elsLit_call_push_watch_def {Γ : Env} {rs : List Ty} {Q : Post r
       repr_eq := st.repr_eq, lm_eq := st.lm_eq, gu_other := st.gu_other, refs := st.refs }
   have hcarve' := ArrSet.carve (h := h') (as := sweepElsArArrs) (vs := vs')
     [.watch_vec, .watch_stk, .wsort] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hcarve'
   have hrest_eq : ArrSet h' (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs' =
       ArrSet h (sweepElsArArrs.filter (· ∉ [.watch_vec, .watch_stk, .wsort])) vs := by
     rw [ArrSet.congr_hdr (h' := h) rfl]; arr_congr
@@ -662,7 +661,7 @@ private theorem elsLit_tail_copy_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           exact Option.some.inj hq
         refine hJcp (piC + 1, qiC + 1, wstkS) mS (by dsimp only; omega)
           ⟨by omega, by omega, by omega, by rw [hwstkS_len, hwsC_len], ?_, ?_,
-           by simpa only [ElsLitUnpackedMem, FullHdr.At, sep_assoc] using hmS⟩
+           by fperm [ElsLitUnpackedMem] hmS⟩
         · intro idx hidx
           rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact houtC idx (by omega)
         · intro j hj
@@ -719,7 +718,7 @@ private theorem elsLit_tail_fill_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         rename_i mS wstkS hwstkS_eq hwstkS_len hmS
         refine hJf (kF + 1, wstkS) mS (by dsimp only; omega)
           ⟨by omega, by omega, by rw [hwstkS_len, hwsF_len], ?_,
-           by simpa only [ElsLitUnpackedMem, FullHdr.At, sep_assoc] using hmS⟩
+           by fperm [ElsLitUnpackedMem] hmS⟩
         intro idx hidx
         rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact houtF idx (by omega)
       · ftactic =>
@@ -777,7 +776,7 @@ private theorem elsLit_tail_flush_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPo
           (hL.wusable + (sz - qiC))
       have hmU_pk : (Eq (hU.At hp) ⋆ ArrSet hU sweepElsArArrs vsU ⋆ R) mU :=
         elsLit_pack (h := hL) (h' := hU) (vs := vsL) rfl
-          (by rw [hptr_wv, hptr_ws, hptr_sc]; simpa only [FullHdr.At, sep_assoc] using hmU)
+          (by rw [hptr_wv, hptr_ws, hptr_sc]; fperm hmU)
       refine wp_join_state1 (t := i64)
         (fun s : BitVec 64 × FullHdr × ArrVals => s.1)
         (fun (_, hD, vsD) mD =>
@@ -852,7 +851,7 @@ private theorem elsLit_tail_flush_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPo
                       ⟨elsState_set_oom stP 1#64,
                        fun idx hidx => by rw [hscrP, hscrD]; exact hscr_tail idx hidx, ?_⟩
                     rw [ArrSet.congr_hdr (h := hP.set_oom 1#64) (h' := hP) rfl]
-                    simpa only [FullHdr.At, sep_assoc] using hmO
+                    fperm hmO
               · intro _ _
                 sym =>
                   fsteps_nogrp
@@ -1400,7 +1399,7 @@ private theorem elsLit_defer_push_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
         rw [hs2_eq, hs1_eq]
       exact hJcont h0.watch_stk (dn + 2) off hL { vsL with scratch_buf := s2 } mS
         (elsLit_defer_bin stL hoffL hszL hqp hps hpre hsuf hdef hscrT hdn_ok hpay_lt hent hs2_eq'
-          (by simpa only [FullHdr.At, sep_assoc] using hmS))
+          (by fperm hmS))
     · ftactic =>
       obtain ⟨hbw, hne_w, hmk_w⟩ := els_bv32_bin_word_props (x := pay) (by omega)
       have hmL_pk := elsLit_pack_cfg hcfgL hmL_u
@@ -1443,7 +1442,7 @@ private theorem elsLit_defer_push_bin_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
               ArrSet (hP.set_oom 1#64) sweepElsArArrs vsP ⋆ R) mO :=
             elsLit_pack_cfg (hL := hP.set_oom 1#64) hcfgP (by
               rw [ArrSet.congr_hdr (h := hP.set_oom 1#64) (h' := hP) rfl]
-              simpa only [FullHdr.At, sep_assoc] using hmO)
+              fperm hmO)
           exact hJout h0.watch_stk dn off (hP.set_oom 1#64) vsP mO
             ⟨rfl, elsState_set_oom stP 1#64, hszP', hqp, hps, hoffP ▸ hpreP, hoffP ▸ hsufP,
              hdefP, hscrTP, hmO_pk⟩
@@ -1508,7 +1507,7 @@ private theorem elsLit_defer_push_occ_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
           (dn.toNat + 1) cr := by rw [hs2_eq, hs1_eq]
       exact hJcont h0.watch_stk (dn + 2) off hL { vsL with scratch_buf := s2 } mS
         (elsLit_defer_occ stL hoffL hszL hqp hps hpre hsuf hdef hscrT hdn_ok hpay3 hpay_lt hcr_lt
-          hcr_ref hs2_eq' (by simpa only [FullHdr.At, sep_assoc] using hmS))
+          hcr_ref hs2_eq' (by fperm hmS))
     · ftactic =>
       have hmk : pay &&& 0x7FFFFFFF#32 = pay := bv32_and_7fffffff_of_lt_31 hpay_lt
       have hmL_pk := elsLit_pack_cfg hcfgL hmL_u
@@ -1551,7 +1550,7 @@ private theorem elsLit_defer_push_occ_wp {Γ : Env} {Q : Post [.bool]} {X : XPos
               ArrSet (hP.set_oom 1#64) sweepElsArArrs vsP ⋆ R) mO :=
             elsLit_pack_cfg (hL := hP.set_oom 1#64) hcfgP (by
               rw [ArrSet.congr_hdr (h := hP.set_oom 1#64) (h' := hP) rfl]
-              simpa only [FullHdr.At, sep_assoc] using hmO)
+              fperm hmO)
           exact hJout h0.watch_stk dn off (hP.set_oom 1#64) vsP mO
             ⟨rfl, elsState_set_oom stP 1#64, hszP', hqp, hps, hoffP ▸ hpreP, hoffP ▸ hsufP,
              hdefP, hscrTP, hmO_pk⟩
@@ -1675,7 +1674,7 @@ private theorem elsLit_op_scan_push_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 exact hJop_out (op, { vsL with watch_stk := wstkR }) mR
                   ⟨by rw [hwR_eq]; exact stR, rfl, rfl, rfl, by rw [hwR_eq]; exact hpreR,
                    by rw [hwR_eq]; exact hsufR,
-                   by dsimp only; rw [hrestR]; simpa only [FullHdr.At, sep_assoc] using hmR⟩
+                   by dsimp only; rw [hrestR]; fperm hmR⟩
               · ftactic =>
                 have hop1 : (op + 1).toNat = op.toNat + 1 := by rw [BitVec.toNat_add]; simp; omega
                 exact ⟨by omega, by omega, rfl⟩
@@ -1784,7 +1783,7 @@ private theorem elsLit_occ_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       exact hJout h0.watch_stk dn offA (qi + 2) hA { vsA with watch_stk := w2 } mS
         (elsLit_copy2 stA hl_lt hoffA hszA' hqp hpi2_le hpreA hsufA2
           hnb0 hsz30 hcr_lt0 hcr_refA hdefA hscrTA hw2_eq'
-          (by simpa only [FullHdr.At, sep_assoc] using hmS)).toExit
+          (by fperm hmS)).toExit
     · ftactic =>
       rw [hptrA_ws]
       rename_i w1 hw1_eq _ _ mS w2 hw2_eq _ hmS
@@ -1795,7 +1794,7 @@ private theorem elsLit_occ_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       exact hJloop h0.watch_stk dn offA (qi + 2) hA { vsA with watch_stk := w2 } mS
         (elsLit_copy2 stA hl_lt hoffA hszA' hqp hpi2_le hpreA hsufA2
           hnb0 hsz30 hcr_lt0 hcr_refA hdefA hscrTA hw2_eq'
-          (by simpa only [FullHdr.At, sep_assoc] using hmS))
+          (by fperm hmS))
     · ftactic =>
       refine wp_join_state (ts := [i64, i64, i64])
         (proj := fun s : BitVec 64 × BitVec 64 × BitVec 64 × FullHdr × ArrVals =>
@@ -1941,7 +1940,7 @@ private theorem elsLit_bin_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         rename_i mS wstkS hwS_eq _ hmS
         exact hJloop h0.watch_stk dn off (qi + 1) hL { vsL with watch_stk := wstkS } mS
           (elsLit_copy1 stL hl_lt hoffL hszL hqp hpi_lt hpre hrest hbin0 hne_s0 hpay0 hent0 hdef
-            hscrT hwS_eq (by simpa only [FullHdr.At, sep_assoc] using hmS))
+            hscrT hwS_eq (by fperm hmS))
   · intro _ hJskip
     sym =>
       fsteps_nogrp
@@ -1951,17 +1950,17 @@ private theorem elsLit_bin_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         rename_i mS wstkS hwS_eq _ hmS
         exact hJout h0.watch_stk dn off (qi + 1) hL { vsL with watch_stk := wstkS } mS
           (elsLit_copy1 stL hl_lt hoffL hszL hqp hpi_lt hpre hrest hbin0 hne_s0 hpay0 hent0 hdef
-            hscrT hwS_eq (by simpa only [FullHdr.At, sep_assoc] using hmS)).toExit
+            hscrT hwS_eq (by fperm hmS)).toExit
       · ftactic =>
         rename_i mS wstkS hwS_eq _ hmS
         exact hJloop h0.watch_stk dn off (qi + 1) hL { vsL with watch_stk := wstkS } mS
           (elsLit_copy1 stL hl_lt hoffL hszL hqp hpi_lt hpre hrest hbin0 hne_s0 hpay0 hent0 hdef
-            hscrT hwS_eq (by simpa only [FullHdr.At, sep_assoc] using hmS))
+            hscrT hwS_eq (by fperm hmS))
       · ftactic =>
         have hot_rl : ot = rl := by assumption
         rename_i mS wstkS hwS_eq _ hmS
         have inv1 := elsLit_copy1 stL hl_lt hoffL hszL hqp hpi_lt hpre hrest hbin0 hne_s0 hpay0
-          hent0 hdef hscrT hwS_eq (by simpa only [FullHdr.At, sep_assoc] using hmS)
+          hent0 hdef hscrT hwS_eq (by fperm hmS)
         have hent_u : (cnfOfClauses F_cur).EntailsClause (cnfClause [l.toNat]) :=
           els_entails_unit_of_dup (els_entails_bin_subst (litEquiv_refl _ _) heqv_l_rl.symm
             (by rw [← hot_rl]; exact hent0))

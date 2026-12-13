@@ -61,19 +61,7 @@ private theorem siHeap_eq_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
       (Eq (h.At hp) ⋆ ArrSet h sweepScheduleArrs
         ((vs.set .tarjan_reach trc).set .glue_used gu) ⋆ R) := by
   unfold sweepScheduleArrs ArrSet
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
-
-private theorem si_perm_in (H F T G R : Mem 64 → Prop) :
-    (H ⋆ F ⋆ T ⋆ G ⋆ R) = (T ⋆ G ⋆ (H ⋆ F ⋆ R)) := by
-  fperm
-
-private theorem si_perm_out (H F T G R : Mem 64 → Prop) :
-    (T ⋆ G ⋆ (H ⋆ F ⋆ R)) = (H ⋆ F ⋆ T ⋆ G ⋆ R) := by
-  fperm
-
-private theorem si_perm_gu (T G R : Mem 64 → Prop) :
-    (T ⋆ G ⋆ R) = (G ⋆ (T ⋆ R)) := by
-  fperm
+  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 private theorem swp_not_mem_of_next_ff_ne_last {cv : Nat} {gu trc : List (BitVec 32)}
     {nodes : List Nat} {v : BitVec 32} (hcv : cv < 2 ^ 31)
@@ -199,7 +187,7 @@ private theorem si_unlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
                 rename_i m_end gu1' hgu1' _ hm_end
                 have hpf : prev = 0xFFFFFFFF#32 := by
                   dsimp only [prev]; simpa only [Common.bv32_setWidth64_toNat] using (by assumption)
-                refine hJ1 (trc1, gu1') m_end ⟨by simp [hpf], ?_, sep_cast hm_end (by fperm)⟩
+                refine hJ1 (trc1, gu1') m_end ⟨by simp [hpf], ?_, by fperm hm_end⟩
                 simp only [hpf, ↓reduceIte]; rw [hgu1']; rfl
             · ftactic =>
                 have hpne : prev ≠ 0xFFFFFFFF#32 := by
@@ -215,7 +203,7 @@ private theorem si_unlink_prev_wp {Γ : Env} {Q : Post []} {X : XPost}
                   ftactic =>
                     rename_i m_end trc2' htrc2' _ hm_end
                     refine hJ1 (trc2', gu) m_end
-                      ⟨?_, by simp [hpne], sep_cast hm_end (by fperm)⟩
+                      ⟨?_, by simp [hpne], by fperm hm_end⟩
                     simp only [hpne, ↓reduceIte]
                     rw [htrc2'])
 
@@ -263,7 +251,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
             fsteps_nogrp
             ftactic =>
               rename_i _ trcB htrcB _ _ _ trcC htrcC _ _ m_end guB hguB _ hm_end
-              refine hDone trcC guB m_end ?_ ?_ (sep_cast hm_end (by fperm))
+              refine hDone trcC guB m_end ?_ ?_ (by fperm hm_end)
               · rw [htrcC, htrcB, htrcA]; rfl
               · rw [hguB, hguA]; rfl)
         (fun J2 hJ2 => by
@@ -272,7 +260,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
             · ftactic =>
                 rename_i m_end guA' hguA' _ hm_end
                 have hlf : last = 0xFFFFFFFF#32 := by assumption
-                refine hJ2 (trc, guA') m_end ⟨by simp [hlf], ?_, sep_cast hm_end (by fperm)⟩
+                refine hJ2 (trc, guA') m_end ⟨by simp [hlf], ?_, by fperm hm_end⟩
                 simp only [hlf, ↓reduceIte]; rw [hguA']; rfl
             · ftactic =>
                 have hlne : last ≠ 0xFFFFFFFF#32 := by assumption
@@ -286,7 +274,7 @@ private theorem si_append_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                   fsteps_nogrp
                   ftactic =>
                     rename_i m_end trcA' htrcA' _ hm_end
-                    refine hJ2 (trcA', gu) m_end ⟨?_, by simp [hlne], sep_cast hm_end (by fperm)⟩
+                    refine hJ2 (trcA', gu) m_end ⟨?_, by simp [hlne], by fperm hm_end⟩
                     simp only [hlne, ↓reduceIte]
                     rw [htrcA'])
 
@@ -334,12 +322,12 @@ public theorem kissat_sweep_schedule_inner_wp (Γ : Env) :
   clear hm
   let Ridle := Eq (h.At hp) ⋆ array (t := i32) h.flags vs.flags ⋆ R
   have hm_tg : (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆
-      array (t := i32) h.glue_used vs.glue_used ⋆ Ridle) m :=
-    sep_cast hm0 (si_perm_in _ _ _ _ _)
+      array (t := i32) h.glue_used vs.glue_used ⋆ Ridle) m := by
+    fperm [Ridle] hm0
   refine func_wp_eq (siProlSlice_eq hp v) ?_
   refine si_prol_wp (array (t := i32) h.glue_used vs.glue_used ⋆ R)
     (by rw [hfl_len]; exact hcv_le) (by rw [htrc_len]; omega)
-    (sep_cast hm0 (by simp only [sep_assoc])) hRet0 ?_ ?_
+    (by fperm hm0) hRet0 ?_ ?_
   · intro Js hv_lt hnext_ne hJs
     let next := vs.tarjan_reach[h.cur_vars.toNat + v.toNat]'(by omega)
     have hnext_get : next =
@@ -396,7 +384,7 @@ public theorem kissat_sweep_schedule_inner_wp (Γ : Env) :
       (by rw [htrc4]; simp only [List.length_set]; split <;> simp [htrc2_len])
       (by rw [hgu3]; simp only [List.length_set]; split <;> simp [hgu1_len]) hgu_other
       ⟨nodes.erase v.toNat ++ [v.toNat], ?_⟩
-      (siHeap_eq_arrSet (vs := vs) ▸ sep_cast hm_end (si_perm_out _ _ _ _ _)))
+      (siHeap_eq_arrSet (vs := vs) ▸ (by fperm [Ridle] hm_end)))
     rw [htrc4, hgu3, hlast1_get, htrc2, hgu1_eq, hprev_get, hnext_get]
     exact hmv
   · intro Js hv_lt hnext_ff hJs
@@ -405,7 +393,7 @@ public theorem kissat_sweep_schedule_inner_wp (Γ : Env) :
     rw [siElseCheckSlice_eq v h.glue_used h.tarjan_reach (h.tarjan_reach + h.cur_vars * 4)
       (Js, ())]
     refine si_else_check_wp (array (t := i32) h.tarjan_reach vs.tarjan_reach ⋆ Ridle) hgu_len
-      (sep_cast hm_tg (si_perm_gu _ _ _)) (hJs m hRet0) ?_
+      (by fperm hm_tg) (hJs m hRet0) ?_
     intro Js' hlne_v hJs'
     have hnext_get : vs.tarjan_reach[h.cur_vars.toNat + v.toNat]'(by omega) =
         vs.tarjan_reach[h.cur_vars.toNat + v.toNat]?.getD 0xFFFFFFFF#32 := by
@@ -436,7 +424,7 @@ public theorem kissat_sweep_schedule_inner_wp (Γ : Env) :
       (by rw [htrc2]; simp only [List.length_set]; split <;> simp [htrc_len])
       (by rw [hgu2]; simp only [List.length_set]; split <;> simp [hgu_len]) hgu_other
       ⟨nodes ++ [v.toNat], ?_⟩
-      (siHeap_eq_arrSet (vs := vs) ▸ sep_cast hm_end (si_perm_out _ _ _ _ _))))
+      (siHeap_eq_arrSet (vs := vs) ▸ (by fperm [Ridle] hm_end))))
     rw [htrc2, hgu2, hlast_get]
     exact happ
 

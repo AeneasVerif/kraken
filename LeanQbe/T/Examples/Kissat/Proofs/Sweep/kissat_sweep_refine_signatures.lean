@@ -60,8 +60,8 @@ private theorem refSig_arr_eq (h : FullHdr) (vs : ArrVals) :
        array (t := i64) h.sim_sig vs.sim_sig ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrset_simp, array64_eq_array, sep_emp,
-    sep_assoc]
+  simp only [sweepSimArrs, ArrSet.cons, ArrSet.nil, arrset_simp, array64_eq_array, sep_emp]
+  fperm
 
 private theorem refSig_arr_set_eq (h : FullHdr) (vs : ArrVals) (sig' : List (BitVec 64)) :
     ArrSet h sweepSimArrs { vs with sim_sig := sig' } =
@@ -70,21 +70,6 @@ private theorem refSig_arr_set_eq (h : FullHdr) (vs : ArrVals) (sig' : List (Bit
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) :=
   refSig_arr_eq h _
-
-private theorem refSig_perm_setup (H W S G ST KH KF KV KR R : Mem 64 → Prop) :
-    (H ⋆ (W ⋆ S ⋆ G ⋆ (ST ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) =
-      (H ⋆ KH ⋆ (W ⋆ S ⋆ G ⋆ ST ⋆ KF ⋆ KV ⋆ KR ⋆ R)) := by
-  fperm
-
-private theorem refSig_perm_in (H W S G S1 S2 KH KF KV KR R : Mem 64 → Prop) :
-    (H ⋆ (W ⋆ S ⋆ G ⋆ ((S1 ⋆ S2) ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) =
-      (S ⋆ (W ⋆ S2 ⋆ KV ⋆ (H ⋆ G ⋆ S1 ⋆ KH ⋆ KF ⋆ KR ⋆ R))) := by
-  fperm
-
-private theorem refSig_perm_out (H W S G S1 S2 KH KF KV KR R : Mem 64 → Prop) :
-    (S ⋆ (W ⋆ S2 ⋆ KV ⋆ (H ⋆ G ⋆ S1 ⋆ KH ⋆ KF ⋆ KR ⋆ R))) =
-      (H ⋆ (W ⋆ S ⋆ G ⋆ ((S1 ⋆ S2) ⋆ (KH ⋆ KF ⋆ KV ⋆ KR))) ⋆ R) := by
-  fperm
 
 private theorem refSig_head_wp {Γ : Env} {Q : Post []} {X : XPost}
     {hp : BitVec 64} {nv : BitVec 32} {h : FullHdr}
@@ -180,15 +165,13 @@ private theorem refSig_iter_wp {Γ : Env} {Q : Post []} {X : XPost}
                 fsteps_nogrp
                 ftactic =>
                   rename_i _ pk _ hpk hm_next
-                  exact hJif pk _ ⟨hpk,
-                    sep_cast hm_next (by dsimp only [Rloop]; simp only [sep_assoc])⟩)
+                  exact hJif pk _ ⟨hpk, by fperm [Rloop] hm_next⟩)
             (fun Jelse hJelse => by
               sym =>
                 fsteps_nogrp
                 · ftactic =>
                     rename_i _ pk _ hpk hm_next
-                    exact hJif pk _ ⟨hpk,
-                      sep_cast hm_next (by dsimp only [Rloop]; simp only [sep_assoc])⟩
+                    exact hJif pk _ ⟨hpk, by fperm [Rloop] hm_next⟩
                 · ftactic => exact hJelse () ml rfl
                 · ftactic => exact hJelse () ml rfl))
 
@@ -304,7 +287,7 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
     kittenSimRest E (L.kPtr h.scratch_buf) ks ⋆ R
   refine refSig_setup_wp Rsetup (kmv := E.mv32) (knv := ks.nv) (khdr := kittenHdrWords ks)
     hkh_len (fun _ => hE_mv) (fun _ => rfl) hpVals
-    (by rw [hkPtr]; exact sep_cast hm (refSig_perm_setup _ _ _ _ _ _ _ _ _ _)) ?_
+    (by rw [hkPtr]; fperm [Rsetup] hm) ?_
   intro mask
   let Ridle := Eq (h.At hp) ⋆ array (t := i32) h.glue_used vs.glue_used ⋆
     array (t := i32) h.scratch_buf (scr_tk.take 1280) ⋆
@@ -321,11 +304,11 @@ public theorem kissat_sweep_refine_signatures_wp (Γ : Env)
     (fun i hi => by rw [hsig_len]; exact Nat.lt_of_lt_of_le (hcone i hi) hcv_le)
     (by dsimp only [scr_tk] at hm himp_split
         rw [himp_split, hfl_addr, hvl_addr] at hm
-        exact sep_cast hm (refSig_perm_in _ _ _ _ _ _ _ _ _ _ _)) ?_
+        fperm [Ridle, scr_tk] hm) ?_
   intro sig' m' hsig' hm'
   refine hQ sig' m' (hsig'.trans hsig_len) ?_
   rw [refSig_arr_set_eq, array_scratch_eq_kitten hL hscr_L, hE_eq, kittenMem_eq_sim, himp_split,
     hfl_addr, hvl_addr]
-  exact sep_cast hm' (refSig_perm_out _ _ _ _ _ _ _ _ _ _ _)
+  fperm [Ridle, scr_tk] hm'
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

@@ -23,6 +23,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared Cone Sub-Block C0 Expressions & FrameCalc WP Proofs (`Proofs.Sweep.ConeHelpers`)
@@ -95,7 +97,7 @@ private theorem cone_kPtr_add24 {L : KittenLayout} (hL : L.Valid) (pScr : BitVec
   have := kittenLayout_scr_lt hL
   unfold KittenLayout.kPtr dimacsBound KittenLayout.scrLen KittenLayout.k6Base
     KittenLayout.k6Fixed at *
-  bv_omega
+  wnf_omega
 
 public theorem cone_kImpPtr_add {L : KittenLayout} (hL : L.Valid) (pScr : BitVec 64)
     {nv : BitVec 32} (_hnv : nv.toNat < L.maxV) :
@@ -103,7 +105,7 @@ public theorem cone_kImpPtr_add {L : KittenLayout} (hL : L.Valid) (pScr : BitVec
       pScr + BitVec.ofNat 64 (4 * (1280 + nv.toNat)) := by
   have := kittenLayout_scr_lt hL
   unfold KittenLayout.scrLen KittenLayout.k6Base KittenLayout.k6Fixed dimacsBound at *
-  bv_omega
+  wnf_omega
 
 public theorem ConeBase.toLimTrue {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : FullHdr}
     {vs0 vs : ArrVals} {cv qi_l : BitVec 32} {nv : Nat} {sw_n : BitVec 64} {lim : Bool}
@@ -183,7 +185,7 @@ private theorem cone_call_add_imp_wp {Γ : Env}
     by rw [hsc_eq]; exact hgu.hwm_clean,
     hgu.hwm_ge,
     haSz ▸ hsz_tmp, htmp_lt61, haSz ▸ hsz28, haSz ▸ hlts, haSz ▸ hent,
-    sep_cast hm (by simp only [sep_assoc]), ?_⟩
+    by fperm hm, ?_⟩
   intro ok gu' scr' xs' m'; dsimp only
   intro hgu_l hscr_l hxs_l hgu_o hcnt' hsurj' hknv' hkimp' hkext_lt' hkext_nd' hkpost hm'
   let vs' : ArrVals := ((vs.set .glue_used gu').set .scratch_buf scr').set .tmp_lits xs'
@@ -191,7 +193,7 @@ private theorem cone_call_add_imp_wp {Γ : Env}
   have hrest_eq := cone_arrSet_rest_addImp h vs gu' scr' xs'
   have hm'' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs' ⋆ R) m' := by
     rw [cone_arrSet_carve_addImp h vs', hrest_eq, ← hsub_eq]
-    exact sep_cast hm' (by dsimp only [vs', ArrVals.set]; simp only [sep_assoc])
+    fperm hm'
   rw [hsc_eq] at hscr_l hknv' hkimp' hkext_lt' hkext_nd' hkpost
   rw [hcv_eq] at hkext_lt'
   obtain ⟨hlen', hro', hgu', hcone'⟩ := cone_addImp_post_step hlen hro hgu hcone hgu_l hscr_l hxs_l
@@ -258,7 +260,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
     have hcarve := ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs_r)
       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide)
     rw [hcarve] at hmr
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hmr
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hmr
     sym =>
       fsteps_nogrp
       · ftactic =>
@@ -302,7 +304,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
                   rw [ArrSet.carve (h := h) (as := sweepConeArrs) (vs := vs')
                       [.work_stk1, .tarjan_mark] (by decide) sweepConeArrs_nodup (by decide),
                     hrest]
-                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+                  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
                   rw [← hpk_eq]; fperm hm_st
                 have hnv1' : (nv_r - 1 : BitVec 32).toNat = nv_r.toNat - 1 := hnv1
                 exact ⟨by rw [hnv1']; omega, by rw [hnv1']; omega, vs',
@@ -315,8 +317,7 @@ public theorem cone_rollback_loop_wp {Γ : Env}
           have hnv_eq : nv_r = savedNv := BitVec.eq_of_toNat_eq (by omega)
           have hnv_to : nv_r.toNat = savedNv.toNat := congrArg BitVec.toNat hnv_eq
           have hmr' : (Eq (h.At hp64) ⋆ ArrSet h sweepConeArrs vs_r ⋆ R) mr := by
-            rw [hcarve]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
-            exact hmr
+            rw [hcarve]; simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm hmr
           change wp Γ Q X (k_done nv_r) mr
           rw [hnv_eq]
           exact hDone vs_r mr (hnv_to ▸ hsb_r) hmr'
@@ -1037,7 +1038,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
   have hpol_lt : pol.toNat < 2 := by rcases hpol with rfl | rfl <;> decide
   have htm_len := cone_len_tmk hlen_w
   have hov_tm : ov.toNat < vs_w.tarjan_mark.length := by rw [htm_len]; omega
-  have hct : curTmk = qi_l := by rw [hcurTmk_w, hb_w.htmk]; bv_omega
+  have hct : curTmk = qi_l := by rw [hcurTmk_w, hb_w.htmk]; wnf_omega
   have hmap_lt : curTmk.toNat < nv_w.toNat := by rw [hct]; exact Nat.lt_of_lt_of_le hqi_le hle_nv
   let ws0 := vs_w.work_stk1
   have hsb0 : ConeSavedBase F0 F_cur h0 vs0 h vs_w cv qi_l nv_w ws0 nv_w.toNat sw_n false :=
@@ -1131,7 +1132,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
               dsimp only [vs_t, ArrVals.set, l0, l1, idx_ov]
               rw [hpk1, hpk0, hact, hap, hcongr]
             rw [cone_arrSet_unfold, ← hpk_eq]; dsimp only [FullHdr.At, vs_t, ArrVals.set]
-            exact sep_cast hm_t (by simp only [sep_assoc])
+            fperm hm_t
           have hqi_w : qi_l.toNat < nv_w.toNat := Nat.lt_of_lt_of_le hqi_le hle_nv
           rw [hptrs.2.2.1, hptrs.2.2.2.2.2.2.2.2.1, hptrs.2.2.2.2.2.2.2.2.2.1]
           refine cone_add_clause_block_wp hAddImp hb hmin hpK rfl rfl rfl rfl rfl
@@ -1184,12 +1185,12 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
                     have hm_p' : (Eq (h.At hp) ⋆ ArrSet h sweepConeArrs vs_p ⋆ R) m_p := by
                       rw [cone_arrSet_unfold]; dsimp only [FullHdr.At, vs_p]
                       rw [Nat.add_comm 1280 nv_w.toNat, ← hpk_w, ← hpk_k, ← hpk_t]
-                      exact sep_cast hm_p (by simp only [sep_assoc])
+                      fperm hm_p
                     have htmk'_ov : vs_p.tarjan_mark[ov.toNat]?.getD 0#32 = nv_w + 1#32 := by
                       have h1 : ov.toNat < vs_p.tarjan_mark.length := by simp [vs_p, hov_tm]
                       rw [List.getElem?_eq_getElem h1, Option.getD_some]; simp [vs_p]
                     have hidx_eq : (vs_p.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat =
-                        nv_w.toNat := by rw [htmk'_ov]; bv_omega
+                        nv_w.toNat := by rw [htmk'_ov]; wnf_omega
                     have hnv1' : (nv_w + 1 : BitVec 32).toNat = nv_w.toNat + 1 := hnv1_to
                     refine ⟨vs_p, rfl, by omega, by omega, ?_,
                       by rw [hidx_eq, hnv1']; omega, by rw [hidx_eq]; exact hpush_wk,
@@ -1206,7 +1207,7 @@ private theorem cone_bin_watch_add2_wp {Γ : Env}
                 vs_w.tarjan_mark[ov.toNat]?.getD 0#32 = BitVec.ofNat 32 (i + 1) :=
               (hcone_w.rev ov.toNat hov_lt_cv).elim (fun h0 => absurd h0 htmk_nz) id
             have hi_eq : (vs_w.tarjan_mark[ov.toNat]?.getD 0#32 - 1#32).toNat = i_ov := by
-              rw [hi_tmk]; have := hcone_w.nv_le_cv; bv_omega
+              rw [hi_tmk]; have := hcone_w.nv_le_cv; wnf_omega
             exact ⟨vs_w, rfl, hle_nv, le_refl _, htmk_nz,
               by rw [hi_eq]; exact hi_lt, by rw [hi_eq]; exact hi_wk, hsb0, hmw0⟩
   · intro Ja hJa
@@ -1323,7 +1324,7 @@ public theorem cone_bin_watch_body_wp {Γ : Env}
     rw [bv_c0_zext32_64]; exact hov_rep
   have hot_vl64 : (BitVec.setWidth 64 ot).toNat < vs_w.values.length := by
     rw [bv_c0_zext32_64]; exact hot_vl
-  have hct : curTmk = qi_l := by rw [hcurTmk_w, hb_w.htmk]; bv_omega
+  have hct : curTmk = qi_l := by rw [hcurTmk_w, hb_w.htmk]; wnf_omega
   have hmap_cv : (vs_w.work_stk1[curTmk.toNat]?.getD 0#32).toNat = cv.toNat := by
     rw [hct]; exact hb_w.hwk
   have hmap_lt : curTmk.toNat < nv_w.toNat := by rw [hct]; exact Nat.lt_of_lt_of_le hqi_le hle_nv
@@ -1635,8 +1636,8 @@ public theorem cone_occ_clause_entails_filtered {F0 : CNF Nat} {F_cur : List (Li
       (hw.witness.arena.lits_lt cr.toNat hcr' hng l hl_mem) (hvl.symm ▸ hf)
     have hnsat := (clauseEvalVal_iff α _).mpr (CNF.entails_clause_def.mp hfent α hα)
     simp only [clauseEvalVal, List.any_cons, List.any_nil, Bool.or_false,
-      show l ^^^ 1 = litNeg l from rfl, evalLitVal_litNeg] at hnsat
-    cases hs : evalLitVal α l <;> simp_all
+      show l ^^^ 1 = litNeg l from rfl, evalLitVal_litNeg, hl_sat] at hnsat
+    cases hnsat
   · exact ⟨l, hl_in, hl_sat⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

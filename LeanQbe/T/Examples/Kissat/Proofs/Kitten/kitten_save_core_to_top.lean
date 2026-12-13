@@ -14,6 +14,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2FailCid
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2SaveCore
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Logic.ControlComb
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc WP Proof of `kitten_save_core_to_top` (`Proofs.Kitten.kitten_save_core_to_top`)
@@ -318,7 +320,7 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
           simpa [Arg.val, liftCmp, CmpOp.evalBits, BitVec.ult] using hsp_t
         have hsp_sub : (sp - 1#32).toNat = sp.toNat - 1 := by
           have : sp.toNat ≤ top_end.toNat := by have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
-          unfold dimacsBound at hac; bv_omega
+          unfold dimacsBound at hac; wnf_omega
         have hsp'_ar : (sp - 1#32).toNat < ar.length := by
           rw [hdi.har_len]; have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
         sym =>
@@ -365,7 +367,7 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                           unfold dimacsBound at hac
                           have : sp.toNat ≤ top_end.toNat := by
                             have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
-                          bv_omega
+                          wnf_omega
                         have hsp''_ar : (sp - 1#32 - 1#32).toNat < ar.length := by
                           rw [hdi.har_len]; have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
                         have hdc_lt : (ar[(sp - 1#32 - 1#32).toNat]'hsp''_ar).toNat <
@@ -443,7 +445,7 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                     unfold dimacsBound at hac
                                     have : sp.toNat ≤ top_end.toNat := by
                                       have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
-                                    bv_omega
+                                    wnf_omega
                                   sym =>
                                     fstep; fstep
                                     ftactic =>
@@ -458,13 +460,13 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                           unfold dimacsBound at hac
                                           have : wr.toNat ≤ top_end.toNat := by
                                             have := hdi.hwr_add; omega
-                                          bv_omega
+                                          wnf_omega
                                         have hcc1 :
                                             (core_cnt + 1#32).toNat = core_cnt.toNat + 1 := by
                                           unfold dimacsBound at hac
                                           have : core_cnt.toNat < top_end.toNat := by
                                             have := hdi.hwr_add; omega
-                                          bv_omega
+                                          wnf_omega
                                         have hwr'_ar : (wr - 1#32).toNat < ar.length := by
                                           rw [hdi.har_len]; have := hdi.hwr_add; omega
                                         sym =>
@@ -567,7 +569,7 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                           unfold dimacsBound at hac
                           have : sp.toNat ≤ top_end.toNat := by
                             have := hdi.hwr_add; have := hdi.hsp_le_wr; omega
-                          bv_omega
+                          wnf_omega
                         sym =>
                           fstep; fstep
                           ftactic =>
@@ -586,10 +588,10 @@ private theorem ksc_dfs_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                                 omega
                               have hsp1_add :
                                   ((sp - 1#32) + 1#32).toNat = (sp - 1#32).toNat + 1 := by
-                                unfold dimacsBound at hac; have := hdi.hwr_add; bv_omega
+                                unfold dimacsBound at hac; have := hdi.hwr_add; wnf_omega
                               have hsp1_1_add : (((sp - 1#32) + 1#32) + 1#32).toNat =
                                   (sp - 1#32).toNat + 2 := by
-                                unfold dimacsBound at hac; have := hdi.hwr_add; bv_omega
+                                unfold dimacsBound at hac; have := hdi.hwr_add; wnf_omega
                               have hsp'1_ar : ((sp - 1#32) + 1#32).toNat < ar.length := by
                                 rw [hdi.har_len, hsp1_add]; have := hdi.hwr_add; omega
                               sym =>

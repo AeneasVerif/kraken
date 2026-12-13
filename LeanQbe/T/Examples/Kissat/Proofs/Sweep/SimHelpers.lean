@@ -16,6 +16,8 @@ import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Shared FrameCalc & Domain Helpers for Sweep Simulation & Cone (`Proofs.Sweep.SimHelpers`)
@@ -119,9 +121,18 @@ public theorem kittenMem_eq_sim (E : KittenSub) (kPtr : BitVec 64) (ks : KittenS
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
        array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
        kittenSimRest E kPtr ks) := by
-  unfold kittenMem kittenSimRest
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, kittenSimRest]
+
+public theorem kittenTailEq_trans {L : KittenLayout} {ks0 ks1 ks2 : KittenState}
+    (h01 : kittenTailEq L ks0 ks1) (h12 : kittenTailEq L ks1 ks2) :
+    kittenTailEq L ks0 ks2 :=
+  ⟨h12.1.trans h01.1, h12.2.1.trans h01.2.1, fun v hv1 hv2 => by
+    have a := h01.2.2 v hv1 hv2
+    have b := h12.2.2 v (h01.1 ▸ hv1) (h01.2.1 ▸ hv2)
+    exact ⟨b.1.trans a.1, b.2.1.trans a.2.1, b.2.2.1.trans a.2.2.1,
+      b.2.2.2.1.trans a.2.2.2.1, b.2.2.2.2.1.trans a.2.2.2.2.1,
+      b.2.2.2.2.2.1.trans a.2.2.2.2.2.1, b.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.1,
+      b.2.2.2.2.2.2.2.1.trans a.2.2.2.2.2.2.2.1, b.2.2.2.2.2.2.2.2.trans a.2.2.2.2.2.2.2.2⟩⟩
 
 @[expose] public def kittenCoreRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
     Mem 64 → Prop :=
@@ -149,9 +160,7 @@ public theorem kittenMem_eq_core (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
        kittenCoreRest E kPtr ks) := by
-  unfold kittenMem kittenCoreRest
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, kittenCoreRest]
 
 public theorem sim_join_scratch {h : FullHdr} {L : KittenLayout} {E : KittenSub}
     {scr : List (BitVec 32)} {ks' : KittenState} {R0 : Mem 64 → Prop} {m : Mem 64}
@@ -476,7 +485,7 @@ public theorem cone_nodup_subset_length {n : Nat} :
         omega
       have hlen := ih (hnd.erase m) hlt'
       have hle : xs.length ≤ (xs.erase m).length + 1 := by
-        rw [List.length_erase_of_mem hm]; cases xs <;> simp_all <;> omega
+        have := List.length_pos_of_mem hm; rw [List.length_erase_of_mem hm]; omega
       omega
     · exact Nat.le_trans (ih hnd fun x hx => by
         have h1 := hlt x hx; have hne : x ≠ m := fun heq => hm (heq ▸ hx); omega) (Nat.le_succ m)
@@ -855,7 +864,7 @@ public theorem cone_scr_shrink_exit0 {L : KittenLayout} {scr : List (BitVec 32)}
 public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Bool) → Prop}
     {ks : KittenState} {mvC nv : BitVec 32}
     (hinv : KittenInv L P ks) (hsync : KittenTrailSynced ks)
-    (hnv1 : 1 ≤ nv.toNat) (hnv_le : nv.toNat ≤ mvC.toNat) (_hmvC : mvC.toNat ≤ L.maxV)
+    (_hnv1 : 1 ≤ nv.toNat) (hnv_le : nv.toNat ≤ mvC.toNat) (_hmvC : mvC.toNat ≤ L.maxV)
     (hknv : ks.nv = mvC) (_hklvl : ks.lvl = 0#32) (hkna : ks.nassump = 0#32)
     (hbdd : KittenLitsBounded nv.toNat ks)
     (htrl_bdd : ∀ l ∈ kittenTrailLits ks, l < 2 * nv.toNat) :
@@ -873,7 +882,7 @@ public theorem cone_shrink_nv_preserves_inv {L : KittenLayout} {P : (Nat → Boo
       obtain ⟨l, hl, rfl⟩ := List.mem_map.mp hv; exact Nat.div_lt_of_lt_mul (htrl_bdd l hl)
     have hle := cone_nodup_subset_length hinv.assign.trl_nodup hlt_map
     simpa [kittenTrailLits, List.length_take, htrl_len] using hle
-  have hunass_eq : (nv - ks.trl_end).toNat + ks.trl_end.toNat = nv.toNat := by bv_omega
+  have hunass_eq : (nv - ks.trl_end).toNat + ks.trl_end.toNat = nv.toNat := by wnf_omega
   have hsh' : ks'.ShapesOk (kittenSubOf L ks.max_v.toNat) :=
     { hinv.shapes with qnext_len := by simp [ks', hinv.shapes.qnext_len] }
   have hcl' : KittenClausesOk (kittenSubOf L ks.max_v.toNat) P ks' :=
@@ -974,16 +983,6 @@ public theorem cone_shrink_nv0_preserves_inv {L : KittenLayout} {P : (Nat → Bo
   exact ⟨hte0, ⟨hinv.heff, { hinv.shapes with }, hcl', hw', hba', hinv.reasons⟩, hsync, rfl⟩
 
 /-! ## 5. Pure Cone Model-Set & BitVec Helpers -/
-
-private theorem cone_cnfClause_sat_congr {cl : List Nat} {β β' : Nat → Bool} {nv : Nat}
-    (hlt : ∀ l ∈ cl, l < 2 * nv) (hag : ∀ i < nv, β i = β' i) :
-    (cnfClause cl).Sat β ↔ (cnfClause cl).Sat β' := by
-  simp only [clause_sat_cnfClause_iff]
-  constructor
-  · rintro ⟨l, hl, hs⟩; refine ⟨l, hl, ?_⟩
-    have := hlt l hl; rw [show litVar l = l / 2 from rfl, ← hag (l / 2) (by omega)]; exact hs
-  · rintro ⟨l, hl, hs⟩; refine ⟨l, hl, ?_⟩
-    have := hlt l hl; rw [show litVar l = l / 2 from rfl, hag (l / 2) (by omega)]; exact hs
 
 public theorem cone_getElem_congr {α : Type} {xs : List α} {i j : Nat}
     (h : i = j) (hi : i < xs.length) (hj : j < xs.length) : xs[i]'hi = xs[j]'hj := by

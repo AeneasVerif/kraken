@@ -11,6 +11,8 @@ import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 import LeanQbe.T.Logic.Arith
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # Pure Invariant & Compaction Helpers for `kitten_shrink_to_clausal_core` (`Proofs.Kitten.K3Shrink`)
@@ -178,7 +180,7 @@ public theorem kittenShrinkStep_sz0 {E : KittenSub} (hE : E.Valid) {P : (Nat →
   have := kittenSub_effV_bounds hE; have := kittenSub_maxCl_bounds hE
   have := kittenSub_acap_bounds hE
   have hsh := kittenInv_shapes_at hE hinv hmv; have hcl := kittenInv_clauses_at hE hinv hmv
-  have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by bv_omega
+  have hnc1 : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by wnf_omega
   have hsh' : ks'.ShapesOk E :=
     { hsh with
       clOff_len := by simp [ks', hsh.clOff_len]
@@ -294,7 +296,7 @@ public theorem kittenShrinkStep_sz1 {E : KittenSub} (hE : E.Valid) {P : (Nat →
   obtain ⟨hinv0, hsync0, _⟩ := kittenAddClause_sz1_preserves hE hinv hmv hsync hnc_lt hfit
     hlit_nv hent (tk' := ks.ticks)
   have hal1 : (ks.alen + 1#32).toNat = ks.alen.toNat + 1 := by
-    unfold dimacsBound at hac; bv_omega
+    unfold dimacsBound at hac; wnf_omega
   have hstF_eq : stF = {
       (if nu.toNat < E.effV then
         { ks with

@@ -214,27 +214,24 @@ public theorem region_split_kittenWorkMem {h : FullHdr} {hp : BitVec 64} {avail 
         region (h.scratch_buf + BitVec.ofNat 64 d3) d4) := by
     rw [htot, region_split (by omega), hp1_eq, region_split (by omega),
       region_split (by omega), hg2_eq, region_split (by omega)]
-    funext x; apply propext
-    exact ⟨fun hx => sep_cast hx (by dsimp only [d1, d2, d3, d4]; fperm),
-      fun hx => sep_cast hx (by dsimp only [d1, d2, d3, d4]; fperm)⟩
+    fperm [d1, d2, d3, d4]
   rw [hr_eq] at hm
   have hm_gu : (region h.glue_used 256 ⋆ (region (hp + 1152#64) d1 ⋆
       region (h.glue_used + 256#64) d2 ⋆ region h.scratch_buf d3 ⋆
-      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m :=
-    sep_cast hm (by dsimp only [d1, d2, d3, d4]; fperm)
+      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := by
+    fperm [d1, d2, d3, d4] hm
   have hm_gu1 := sep_mono (fun _ hg => region_to_array_i32_local 64 (by decide) hg) hm_gu
   simp only [sep_ex_l, sep_pure_l] at hm_gu1
   obtain ⟨gu, hgu, hm_scr0⟩ := hm_gu1
   have hm_scr1 : (region h.scratch_buf d3 ⋆ (region (hp + 1152#64) d1 ⋆
       array (t := i32) h.glue_used gu ⋆ region (h.glue_used + 256#64) d2 ⋆
-      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m :=
-    sep_cast hm_scr0 (by dsimp only [d1, d2, d3, d4]; fperm)
+      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := by
+    fperm [d1, d2, d3, d4] hm_scr0
   have hm_scr2 := sep_mono
     (fun _ hs => region_to_array_i32_local h.scratch_cap.toNat hd3 hs) hm_scr1
   simp only [sep_ex_l, sep_pure_l] at hm_scr2
   obtain ⟨scr, hscr, hm_out⟩ := hm_scr2
-  exact ⟨gu, scr, hgu, hscr,
-    sep_cast hm_out (by unfold kittenWorkMem; dsimp only [d1, d2, d3, d4]; fperm)⟩
+  exact ⟨gu, scr, hgu, hscr, by fperm [kittenWorkMem, d1, d2, d3, d4] hm_out⟩
 
 /-- Collapse `kittenWorkMem h hp avail gu scr` back into `region (hp + 1152#64) (avail - 1152)`. -/
 public theorem kittenWorkMem_to_region {h : FullHdr} {hp : BitVec 64} {avail maxV : Nat}
@@ -259,19 +256,10 @@ public theorem kittenWorkMem_to_region {h : FullHdr} {hp : BitVec 64} {avail max
         (by change 4 * scr.length ≤ 2 ^ 64; rw [hscr]; exact hd3) hm'
       simpa only [show (i32 : Ty).bytes * scr.length = d3 by
         change 4 * scr.length = 4 * h.scratch_cap.toNat; rw [hscr]] using h'
-  have hm_gu0 : (array (t := i32) h.glue_used gu ⋆ (region (hp + 1152#64) d1 ⋆
-      region (h.glue_used + 256#64) d2 ⋆ array (t := i32) h.scratch_buf scr ⋆
-      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := by
-    unfold kittenWorkMem at hm
-    exact sep_cast hm (by dsimp only [d1, d2, d3, d4]; fperm)
-  have hm_gu1 := sep_mono hgu_reg hm_gu0
-  have hm_scr0 : (array (t := i32) h.scratch_buf scr ⋆ (region (hp + 1152#64) d1 ⋆
-      region h.glue_used 256 ⋆ region (h.glue_used + 256#64) d2 ⋆
-      region (h.scratch_buf + BitVec.ofNat 64 d3) d4 ⋆ R)) m := sep_cast hm_gu1 (by fperm)
-  have hm_scr1 := sep_mono hscr_reg hm_scr0
   have hm_ord : ((region (hp + 1152#64) d1 ⋆ (region h.glue_used 256 ⋆
       (region (h.glue_used + 256#64) d2 ⋆ (region h.scratch_buf d3 ⋆
-        region (h.scratch_buf + BitVec.ofNat 64 d3) d4)))) ⋆ R) m := sep_cast hm_scr1 (by fperm)
+        region (h.scratch_buf + BitVec.ofNat 64 d3) d4)))) ⋆ R) m := by
+    sep_frame [kittenWorkMem, d1, d2, d3, d4] hm using [hgu_reg, hscr_reg]
   have hr4 : (region h.scratch_buf d3 ⋆ region (h.scratch_buf + BitVec.ofNat 64 d3) d4) =
       region h.scratch_buf (d3 + d4) := (region_split (by omega)).symm
   have hr3 : (region (h.glue_used + 256#64) d2 ⋆ region h.scratch_buf (d3 + d4)) =

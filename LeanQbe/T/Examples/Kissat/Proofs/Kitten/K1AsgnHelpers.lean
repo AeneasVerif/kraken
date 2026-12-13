@@ -11,6 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc Helpers for `kitten_assign` (`Proofs.Kitten.K1AsgnHelpers`)
@@ -564,7 +566,6 @@ private theorem k1_asgn_tail_fold {E : KittenSub} {P : (Nat → Bool) → Prop} 
     ∃ ks', KittenAssignPost E P ks ks' lit rsn ∧ (kittenMem E kPtr ks' ⋆ R) m := by
   let ksF := kittenAssignStep ksB lit stored_rsn
   refine ⟨ksF, k1_asgn_post_of_step hE hlit hte hun hmvB hmid, ?_⟩
-  rw [kittenMem_eq_assign]; simp only [sep_assoc]
   have hrest_eq : kittenAssignRest E kPtr ksF = kittenAssignRest E kPtr ks := by
     rw [← hmid.rest_eq]; rfl
   have hlvl_eq : ksF.lvlArr = lvl0 := by
@@ -579,9 +580,9 @@ private theorem k1_asgn_tail_fold {E : KittenSub} {P : (Nat → Bool) → Prop} 
   have hcs_eq : ksF.clSz = ksB.clSz := rfl
   have hun_eq : ksF.units = ksB.units := rfl
   have har_eq : ksF.arena = ksB.arena := rfl
-  rw [← hhdr_eq, hlvl_eq, hrsn_eq, htrl_eq, ← hflags_eq, hvals_eq,
+  rw [kittenMem_eq_assign, ← hhdr_eq, hlvl_eq, hrsn_eq, htrl_eq, ← hflags_eq, hvals_eq,
     hco_eq, hcs_eq, hun_eq, har_eq, hrest_eq]
-  exact hm
+  fperm [k1AsgnTailMem] hm
 
 set_option framecalc.foldPk false in
 public theorem k1_asgn_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
@@ -922,34 +923,11 @@ public theorem k1_asgn_orsn_ok {E : KittenSub} {P : (Nat → Bool) → Prop} {ks
 
 public theorem k1_asgn_p1 {X Y Z : Mem 64 → Prop} :
     (X ⋆ (Y ⋆ Z)) = (Y ⋆ (X ⋆ Z)) := by
-  rw [← sep_assoc, sep_comm X Y, sep_assoc]
-
-private theorem k1_asgn_p2 {X0 X1 X2 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ Z))) = (X2 ⋆ (X0 ⋆ (X1 ⋆ Z))) := by
-  rw [k1_asgn_p1 (X := X1), k1_asgn_p1]
+  fperm
 
 public theorem k1_asgn_p3 {X0 X1 X2 X3 Z : Mem 64 → Prop} :
     (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ Z)))) = (X3 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ Z)))) := by
-  rw [k1_asgn_p1 (X := X2), k1_asgn_p1 (X := X1), k1_asgn_p1]
-
-private theorem k1_asgn_p4 {X0 X1 X2 X3 X4 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ Z))))) = (X4 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ Z))))) := by
-  rw [k1_asgn_p3 (X0 := X1), k1_asgn_p1]
-
-private theorem k1_asgn_p5 {X0 X1 X2 X3 X4 X5 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ Z)))))) =
-      (X5 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ Z)))))) := by
-  rw [k1_asgn_p1 (X := X4), k1_asgn_p3 (X0 := X1), k1_asgn_p1]
-
-private theorem k1_asgn_p6 {X0 X1 X2 X3 X4 X5 X6 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ Z))))))) =
-      (X6 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ Z))))))) := by
-  rw [k1_asgn_p5 (X0 := X1), k1_asgn_p1]
-
-private theorem k1_asgn_learn_perm {X0 X1 X2 X3 X4 X5 X6 X7 X8 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ (X8 ⋆ Z))))))))) =
-      (X5 ⋆ (X6 ⋆ (X8 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X7 ⋆ Z))))))))) := by
-  rw [k1_asgn_p5]; congr 1; rw [k1_asgn_p5]; congr 1; exact k1_asgn_p6
+  fperm
 
 @[expose] public def k1AsgnLearnRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (lvl0 : List (BitVec 32)) (vals0 : List (BitVec 8)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -975,33 +953,7 @@ public theorem k1_asgn_to_learn {E : KittenSub} {kPtr : BitVec 64} {ks : KittenS
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
           (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
             k1AsgnLearnRest E kPtr ks lvl0 vals0 R)))) m := by
-  dsimp only [k1AsgnTailMem] at hm
-  dsimp only [k1AsgnLearnRest]
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl0 ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-                          (kittenAssignRest E kPtr ks ⋆ R))))))))))) =
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl0 ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
-                          (kittenAssignRest E kPtr ks ⋆ R))))))))))) := by
-    congr 1; exact k1_asgn_learn_perm
-  exact heq ▸ hm
+  fperm [k1AsgnTailMem, k1AsgnLearnRest] hm
 
 @[expose] public def k1AsgnWhileRest (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (lvl0 : List (BitVec 32)) (vals0 : List (BitVec 8)) (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -1026,11 +978,7 @@ private theorem k1_asgn_learn_while_eq {E : KittenSub} {kPtr : BitVec 64} {ks : 
     (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ar ⋆
         k1AsgnWhileRest E kPtr ks lvl0 vals0 R)) := by
-  dsimp only [k1AsgnLearnRest, k1AsgnWhileRest]
-  rw [k1_asgn_p1 (X := array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl0)]
-  rw [k1_asgn_p4 (X0 := array (t := i32) kPtr (kittenHdrWords ks))]
-  congr 1
-  exact k1_asgn_p3 (X0 := array (t := i32) kPtr (kittenHdrWords ks))
+  fperm [k1AsgnLearnRest, k1AsgnWhileRest]
 
 public theorem k1_asgn_learn_to_while {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {lvl0 : List (BitVec 32)} {vals0 : List (BitVec 8)} {ar : List (BitVec 32)}
@@ -1072,34 +1020,7 @@ public theorem k1_asgn_mem_to_pre {E : KittenSub} {kPtr : BitVec 64} {ks : Kitte
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
         (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
           k1AsgnPreRest E kPtr ks R))) m := by
-  simp only [kittenMem_eq_assign, sep_assoc] at hm
-  dsimp only [k1AsgnPreRest, k1AsgnTailMem]
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-                          (kittenAssignRest E kPtr ks ⋆ R))))))))))) =
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
-          (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
-                          (kittenAssignRest E kPtr ks ⋆ R))))))))))) := by
-    congr 1; congr 1
-    exact k1_asgn_p3 (X0 := array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn)
-  exact heq ▸ hm
+  fperm [kittenMem, kittenAssignRest, k1AsgnPreRest, k1AsgnTailMem] hm
 
 public theorem k1_asgn_pre_to_mid {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {lvl0 : List (BitVec 32)} {vals0 : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1114,30 +1035,7 @@ public theorem k1_asgn_pre_to_mid {E : KittenSub} {kPtr : BitVec 64} {ks : Kitte
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
               (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
                 k1AsgnTailMem E kPtr ks ks R)))))) m := by
-  dsimp only [k1AsgnPreRest] at hm
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl0 ⋆
-          (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                  k1AsgnTailMem E kPtr ks ks R)))))) =
-      (array (t := i32) kPtr (kittenHdrWords ks) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) lvl0 ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
-                  k1AsgnTailMem E kPtr ks ks R)))))) := by
-    congr 1; congr 1
-    exact (k1_asgn_p3 (X0 := array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn)).symm
-  exact heq ▸ hm
-
-private theorem k1_asgn_p7 {X0 X1 X2 X3 X4 X5 X6 X7 Z : Mem 64 → Prop} :
-    (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ (X7 ⋆ Z)))))))) =
-      (X7 ⋆ (X0 ⋆ (X1 ⋆ (X2 ⋆ (X3 ⋆ (X4 ⋆ (X5 ⋆ (X6 ⋆ Z)))))))) := by
-  rw [k1_asgn_p6 (X0 := X1), k1_asgn_p1]
+  fperm [k1AsgnPreRest] hm
 
 public theorem k1_asgn_learn_to_mem {E : KittenSub} {kPtr : BitVec 64} {ks ksBT : KittenState}
     {lvl0 : List (BitVec 32)} {vals0 : List (BitVec 8)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -1152,32 +1050,7 @@ public theorem k1_asgn_learn_to_mem {E : KittenSub} {kPtr : BitVec 64} {ks ksBT 
     (kittenMem E kPtr ksBT ⋆ R) m := by
   dsimp only [k1AsgnLearnRest] at hm
   rw [← hlvl, ← hrsn, ← htrl, ← hfl, ← hvals, ← hun, ← hrest] at hm
-  simp only [kittenMem_eq_assign, sep_assoc]
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ksBT) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ksBT.rsn ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ksBT.trl ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ksBT.flags ⋆
-                      (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ksBT.units ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) =
-      (array (t := i32) kPtr (kittenHdrWords ksBT) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ksBT.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ksBT.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ksBT.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ksBT.units ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) := by
-    congr 1; exact k1_asgn_learn_perm.symm
-  exact heq ▸ hm
+  fperm [kittenMem, kittenAssignRest] hm
 
 @[expose] public def k1AsgnUnitsRest (E : KittenSub) (kPtr : BitVec 64) (ks ksBT : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -1198,34 +1071,8 @@ public theorem k1_asgn_mem_to_units {E : KittenSub} {kPtr : BitVec 64} {ks ksBT 
     (array (t := i32) kPtr (kittenHdrWords ksBT) ⋆
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ksBT.units ⋆
         k1AsgnUnitsRest E kPtr ks ksBT R)) m := by
-  simp only [kittenMem_eq_assign, sep_assoc] at hm
-  rw [hrsn, htrl, hfl] at hm
-  dsimp only [k1AsgnUnitsRest]
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ksBT) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ksBT.units ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) =
-      (array (t := i32) kPtr (kittenHdrWords ksBT) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ksBT.units ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                  (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) := by
-    congr 1; exact k1_asgn_p7
-  exact heq ▸ hm
+  rw [kittenMem_eq_assign, hrsn, htrl, hfl] at hm
+  fperm [k1AsgnUnitsRest] hm
 
 public theorem k1_asgn_units_to_mid {E : KittenSub} {kPtr : BitVec 64}
     {ks ksBT ksL : KittenState} {units' : List (BitVec 32)}
@@ -1244,34 +1091,9 @@ public theorem k1_asgn_units_to_mid {E : KittenSub} {kPtr : BitVec 64}
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
               (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) vals0 ⋆
                 k1AsgnTailMem E kPtr ks ksL R)))))) m := by
-  dsimp only [k1AsgnUnitsRest] at hm
   dsimp only [k1AsgnTailMem]
   rw [← hlvl, ← hvals, ← hun, ← hco, ← hcs, ← har, ← hrest]
-  have heq :
-      (array (t := i32) kPtr (kittenHdrWords ksL) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) units' ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                  (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) =
-      (array (t := i32) kPtr (kittenHdrWords ksL) ⋆
-        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ksBT.lvlArr ⋆
-          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
-            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oTrl)) ks.trl ⋆
-              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
-                (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ksBT.vals ⋆
-                  (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ksBT.clOff ⋆
-                    (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ksBT.clSz ⋆
-                      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) units' ⋆
-                        (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ksBT.arena ⋆
-                          (kittenAssignRest E kPtr ksBT ⋆ R))))))))))) := by
-    congr 1; exact k1_asgn_p7.symm
-  exact heq ▸ hm
+  fperm [k1AsgnUnitsRest] hm
 
 public theorem k1_asgn_mid_of_learn {E : KittenSub} {P : (Nat → Bool) → Prop} {kPtr : BitVec 64}
     {ks : KittenState} {lit rsn tk' : BitVec 32} {nant : Nat}
@@ -1351,7 +1173,7 @@ public theorem k1_asgn_mid_of_learn {E : KittenSub} {P : (Nat → Bool) → Prop
         rcases hnu_case with ⟨hnu_lt, _, rfl⟩ | ⟨_, _, rfl⟩
         · have h4 : 4 < ks.hdrTail.length := by rw [hsh.hdrTail_len]; decide
           rw [List.getElem?_set_self h4, Option.getD_some]
-          have hmE := (kittenSub_effV_bounds hE).2.1; bv_omega
+          have hmE := (kittenSub_effV_bounds hE).2.1; wnf_omega
         · exact Nat.le_refl _ }
   have hncL : (ks.nc + 1#32).toNat = ks.nc.toNat + 1 := by
     rw [BitVec.toNat_add, BitVec.toNat_ofNat, Nat.mod_eq_of_lt hnc_lt32]
@@ -1381,7 +1203,7 @@ public theorem k1_asgn_mid_of_learn {E : KittenSub} {P : (Nat → Bool) → Prop
       apply List.ext_getElem?; intro j
       rcases j with _ | j
       · simp [har_lit]
-      · simp only [List.getElem?_take]; split <;> simp_all
+      · rw [List.getElem?_take]; simp
     rw [htake]; rfl
   refine ⟨by rw [hncL]; omega, ?_, fun x hx hne => ?_⟩
   · change lit.toNat ∈ kittenClauseLits _ ks.nc.toNat; rw [hlits_new]; simp

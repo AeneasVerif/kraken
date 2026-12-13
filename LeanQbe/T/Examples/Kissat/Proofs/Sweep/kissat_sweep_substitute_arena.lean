@@ -745,7 +745,7 @@ private theorem elsAr_carve_scan (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArScanArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArScanArrs, elsArScanRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [elsArScanArrs, elsArScanRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 private abbrev ElsArScanMem (hp : BitVec 64) (h : FullHdr) (vs : ArrVals)
     (tmp : List (BitVec 32)) (R : Mem 64 → Prop) (m : Mem 64) : Prop :=
@@ -756,7 +756,7 @@ private theorem elsAr_unpack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m) :
     ElsArScanMem hp h vs vs.tmp_lits R m := by
-  rw [elsAr_carve_scan h vs] at hm; dsimp only [ElsArScanMem]; simpa only [sep_assoc] using hm
+  rw [elsAr_carve_scan h vs] at hm; dsimp only [ElsArScanMem]; fperm hm
 
 private theorem elsAr_pack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {tmp : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -765,7 +765,7 @@ private theorem elsAr_pack_scan {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [elsAr_carve_scan h { vs with tmp_lits := tmp }]
   have hrest : ArrSet h elsArScanRest { vs with tmp_lits := tmp } = ArrSet h elsArScanRest vs := by
     arr_congr
-  dsimp only [ElsArScanMem] at hm; rw [hrest]; simpa only [sep_assoc] using hm
+  rw [hrest]; dsimp only [ElsArScanMem] at hm; fperm hm
 
 private def elsArOneArr : List ArrayFieldTag := [.arena]
 private def elsArOneRest : List ArrayFieldTag := sweepElsArArrs.filter (· ∉ elsArOneArr)
@@ -781,7 +781,7 @@ private theorem elsAr_unpack_one {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ ArrSet h elsArOneRest vs ⋆ R) m := by
-  rw [elsAr_carve_one h vs] at hm; simpa only [sep_assoc] using hm
+  rw [elsAr_carve_one h vs] at hm; fperm hm
 
 private theorem elsAr_pack_one {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
     {ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h.CfgEq h')
@@ -791,7 +791,7 @@ private theorem elsAr_pack_one {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
   have h1 : h'.arena = h.arena := congrArg FullHdrCfg.arena hcfg
   have hrest : ArrSet h' elsArOneRest { vs with arena := ar } = ArrSet h elsArOneRest vs := by
     rw [ArrSet.congr_hdr hcfg.symm]; arr_congr
-  rw [h1, hrest]; simpa only [sep_assoc] using hm
+  rw [h1, hrest]; fperm hm
 
 private def elsArWatArrs : List ArrayFieldTag := [.watch_vec, .watch_stk]
 private def elsArWatRest : List ArrayFieldTag := sweepElsArArrs.filter (· ∉ elsArWatArrs)
@@ -803,14 +803,14 @@ private theorem elsAr_carve_wat (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArWatArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArWatArrs, elsArWatRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [elsArWatArrs, elsArWatRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem elsAr_unpack_wat {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.watch_vec vs.watch_vec ⋆
       array (t := i32) h.watch_stk vs.watch_stk ⋆ ArrSet h elsArWatRest vs ⋆ R) m := by
-  rw [elsAr_carve_wat h vs] at hm; simpa only [sep_assoc] using hm
+  rw [elsAr_carve_wat h vs] at hm; fperm hm
 
 private theorem elsAr_pack_wat {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
     {wvec wstk : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64} (hcfg : h.CfgEq h')
@@ -824,7 +824,7 @@ private theorem elsAr_pack_wat {hp : BitVec 64} {h h' : FullHdr} {vs : ArrVals}
   have hrest : ArrSet h' elsArWatRest { vs with watch_vec := wvec, watch_stk := wstk } =
       ArrSet h elsArWatRest vs := by
     rw [ArrSet.congr_hdr hcfg.symm]; arr_congr
-  rw [h1, h2, hrest]; simpa only [sep_assoc] using hm
+  rw [h1, h2, hrest]; fperm hm
 
 private def elsArRwArrs : List ArrayFieldTag := [.arena, .tmp_lits]
 private def elsArRwRest : List ArrayFieldTag := sweepElsArArrs.filter (· ∉ elsArRwArrs)
@@ -836,14 +836,14 @@ private theorem elsAr_carve_rw (h : FullHdr) (vs : ArrVals) :
   have hc := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     elsArRwArrs (by decide) sweepElsArArrs_nodup (by decide)
   rw [hc]
-  simp only [elsArRwArrs, elsArRwRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [elsArRwArrs, elsArRwRest, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]
 
 private theorem elsAr_unpack_rw {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (h.At hp) ⋆ ArrSet h sweepElsArArrs vs ⋆ R) m) :
     (Eq (h.At hp) ⋆ array (t := i32) h.arena vs.arena ⋆ array (t := i32) h.tmp_lits vs.tmp_lits ⋆
       ArrSet h elsArRwRest vs ⋆ R) m := by
-  rw [elsAr_carve_rw h vs] at hm; simpa only [sep_assoc] using hm
+  rw [elsAr_carve_rw h vs] at hm; fperm hm
 
 private theorem elsAr_pack_rw {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
     {ar : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -853,7 +853,7 @@ private theorem elsAr_pack_rw {hp : BitVec 64} {h : FullHdr} {vs : ArrVals}
   rw [elsAr_carve_rw h { vs with arena := ar }]
   have hrest : ArrSet h elsArRwRest { vs with arena := ar } = ArrSet h elsArRwRest vs := by
     arr_congr
-  rw [hrest]; simpa only [sep_assoc] using hm
+  rw [hrest]; fperm hm
 
 private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
@@ -874,12 +874,12 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
   have hsub : [.flags, .glue_used] ⊆ sweepElsArArrs := by decide
   have hcarve := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs)
     [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve
+  simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hcarve
   rw [hcarve] at hm
   refine wp_call_of_spec _ k (hMarkAdd (hp, lit, ()) m _ X ?_)
   refine ⟨h, vs.flags, vs.glue_used,
     ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R,
-    hcv32, hcv_fl, hgu64, sep_cast hm (by fperm), ?_⟩
+    hcv32, hcv_fl, hgu64, by fperm hm, ?_⟩
   split
   · refine hk vs.flags vs.glue_used m rfl hgu64 hgu_oth0 ?_
     rw [hcarve]; exact hm
@@ -903,7 +903,7 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
       exact heq.trans (hgu_oth0 i hi h24 h25)
     have hcarve' := ArrSet.carve (h := h) (as := sweepElsArArrs) (vs := vs')
       [.flags, .glue_used] hsub sweepElsArArrs_nodup (by decide)
-    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc] at hcarve'
+    simp only [ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp] at hcarve'
     have hrest_eq : ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs' =
         ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs := by
       arr_congr
@@ -911,8 +911,8 @@ private theorem elsAr_call_mark_added_raw {Γ : Env} {rs : List Ty} {Q : Post rs
     rw [hcarve', hrest_eq]
     have hsep : (Eq (h.At hp) ⋆ array (t := i32) h.flags fl' ⋆ array (t := i32) h.glue_used gu' ⋆
         (ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs ⋆ R)) =
-        (Eq (h.At hp) ⋆ (array (t := i32) h.flags fl' ⋆ (array (t := i32) h.glue_used gu' ⋆
-          ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs)) ⋆ R) := by fperm
+        (Eq (h.At hp) ⋆ (array (t := i32) h.flags fl' ⋆ array (t := i32) h.glue_used gu' ⋆
+          ArrSet h (sweepElsArArrs.filter (· ∉ [.flags, .glue_used])) vs) ⋆ R) := by fperm
     exact hsep ▸ hm'
 
 /-! ## 4. Sub-AST Slices & `rfl` Decompositions -/
@@ -1050,8 +1050,8 @@ attribute [irreducible] elsArRewritePostCpSub elsArRewriteSub elsArBinOpIterSub 
   elsArBinPreSub elsArPostScanSub elsArScanIterSub elsArScanGroupSub
 
 private theorem elsAr_rw_perm {H A T R1 R2 : Mem 64 → Prop} {m : Mem 64}
-    (hm : (H ⋆ (A ⋆ (T ⋆ (R1 ⋆ R2)))) m) : (H ⋆ A ⋆ T ⋆ R1 ⋆ R2) m :=
-  sep_cast hm (by simp only [sep_assoc])
+    (hm : (H ⋆ (A ⋆ (T ⋆ (R1 ⋆ R2)))) m) : (H ⋆ A ⋆ T ⋆ R1 ⋆ R2) m := by
+  fperm hm
 
 private theorem elsAr_mark_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMarkAdd : Γ.Has "kissat_mark_added_literal" markAddedLiteralSpec)
@@ -1406,7 +1406,7 @@ private theorem elsAr_bin_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           have hand2_eq : ((((2 : BitVec 64) <<< (OfNat.ofNat 32 : Nat)) |||
               BitVec.setWidth 64 ot) &&& 0xFFFFFFFF#64).toNat = ot.toNat := hand2
           have hmG_pk := elsAr_pack_one (h := hC) (h' := hC2) (vs := vsC)
-            (by rfl) (by simpa only [FullHdr.At, sep_assoc] using hmG)
+            (by rfl) (by fperm hmG)
           exact elsAr_ret stG hscrC hszlC hcpylC
             (by rw [hshr2_eq]; exact Or.inr (Or.inr (Or.inl rfl)))
             (fun _ => by rw [hand2_eq, stG.cur_vars]; exact ⟨hot_lt, hent_rl_ot⟩)
@@ -1430,7 +1430,7 @@ private theorem elsAr_bin_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   ⟨elsState_set_num_redundant stB _, ?_⟩
                 rw [ArrSet.congr_hdr (h := hB.set_num_redundant (hB.num_redundant - 1#64))
                   (h' := hB) rfl]
-                simpa only [FullHdr.At, sep_assoc] using hmR
+                fperm hmR
               · ftactic => exact hJr hB mB ⟨stB, hmB⟩
         · ftactic =>
           refine wp_join_state0
@@ -1454,7 +1454,7 @@ private theorem elsAr_bin_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                   ⟨elsState_set_num_irred stB _, ?_⟩
                 rw [ArrSet.congr_hdr (h := hB.set_num_irred (hB.num_irred - 1#64))
                   (h' := hB) rfl]
-                simpa only [FullHdr.At, sep_assoc] using hmI
+                fperm hmI
               · ftactic => exact hJi hB mB ⟨stB, hmB⟩
   · intro _ hJpu
     sym =>
@@ -1481,7 +1481,7 @@ private theorem elsAr_bin_tail_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               ⟨elsState_set_oom stP 1#64, harP.trans harA, hscrP.trans hscrA,
                hszlP.trans hszlA, fun k hk => (hcpylP k (by omega)).trans (hcpylA k hk), ?_⟩
             rw [ArrSet.congr_hdr (h := hP.set_oom 1#64) (h' := hP) rfl]
-            simpa only [FullHdr.At, sep_assoc] using hmO
+            fperm hmO
 
 private theorem elsAr_bin_shift_finish
     {F0 : CNF Nat} {F_cur : List (List Nat)} {hp ooff osz op mvi : BitVec 64}
@@ -1632,7 +1632,7 @@ private theorem elsAr_bin_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         sym => fsteps_nogrp; ftactic =>
           refine hJmv (op + 1#64, wstk0) mW
             ⟨by omega, by omega, by rw [hwstk0_len, hws_len], ?_, ?_, ?_,
-             by simpa only [FullHdr.At, sep_assoc] using hmW⟩
+             by fperm hmW⟩
           · intro i hi; rw [hwstk0_eq, List.getElem?_set_ne (by omega)]
           · rw [hwstk0_eq, List.getElem?_set_self (by omega)]
           · intro _ hj; omega
@@ -1654,7 +1654,7 @@ private theorem elsAr_bin_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               exact Option.some.inj hq
             refine hJmv (mvi + 1#64, wstkS) mS (by dsimp only; omega)
               ⟨by omega, by omega, by rw [hwstkS_len, hwsM_len], ?_, ?_, ?_,
-               by simpa only [FullHdr.At, sep_assoc] using hmS⟩
+               by fperm hmS⟩
             · intro i hi; rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact houtM i (by omega)
             · rw [hwstkS_eq, List.getElem?_set_ne (by omega)]; exact hnewM
             · intro j hj
@@ -1680,7 +1680,7 @@ private theorem elsAr_bin_shift_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                 hrem hsl_pre hrest2 hmv_lo hmv_eq hwsM_len houtM hnewM hshM
                 (fun i hi => by rw [hwstkF_eq, List.getElem?_set_ne (by omega)])
                 hwstkF_len hwvecF_eq
-                (by simpa only [FullHdr.At, sep_assoc] using hmF))
+                (by fperm hmF))
 
 set_option allowUnsafeReducibility true in
 attribute [irreducible] elsArBinShiftSub
@@ -1857,8 +1857,8 @@ private theorem elsAr_bin_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           ⟨st1, rfl, hscr1, hszl1, hcpyl1, elsAr_pack_wat rfl hm1⟩
 
 private theorem elsAr_scan_perm {H A V T R1 R2 : Mem 64 → Prop} {m : Mem 64}
-    (hm : (H ⋆ (A ⋆ (V ⋆ (T ⋆ (R1 ⋆ R2))))) m) : (H ⋆ A ⋆ V ⋆ T ⋆ R1 ⋆ R2) m :=
-  sep_cast hm (by simp only [sep_assoc])
+    (hm : (H ⋆ (A ⋆ (V ⋆ (T ⋆ (R1 ⋆ R2))))) m) : (H ⋆ A ⋆ V ⋆ T ⋆ R1 ⋆ R2) m := by
+  fperm hm
 
 private theorem elsAr_sat_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hMarkRem : Γ.Has "kissat_forward_mark_removed_clause" forwardMarkRemovedClauseSpec)
@@ -1916,9 +1916,9 @@ private theorem elsAr_sat_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rename_i mR hmR
                     exact hJr (hG.set_num_redundant (h0.num_redundant - 1#64)) mR
                       ⟨elsState_set_num_redundant hmg_st _,
-                       by simpa only [FullHdr.At, sep_assoc] using hmR⟩
+                       by fperm hmR⟩
                   · ftactic =>
-                    exact hJr hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩
+                    exact hJr hG mG ⟨hmg_st, by fperm hmG⟩
           · ftactic =>
             refine wp_join_state0 satP
               (fun _ hF mF h => by rw [Blocks.get_here]; exact hJsat hF mF h) fun _ hJi => by
@@ -1928,9 +1928,9 @@ private theorem elsAr_sat_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                     rename_i mI hmI
                     exact hJi (hG.set_num_irred (h0.num_irred - 1#64)) mI
                       ⟨elsState_set_num_irred hmg_st _,
-                       by simpa only [FullHdr.At, sep_assoc] using hmI⟩
+                       by fperm hmI⟩
                   · ftactic =>
-                    exact hJi hG mG ⟨hmg_st, by simpa only [FullHdr.At, sep_assoc] using hmG⟩
+                    exact hJi hG mG ⟨hmg_st, by fperm hmG⟩
 
 set_option allowUnsafeReducibility true in
 attribute [irreducible] elsArSatSub

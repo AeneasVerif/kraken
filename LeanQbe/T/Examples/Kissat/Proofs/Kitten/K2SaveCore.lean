@@ -43,14 +43,16 @@ private theorem ksc_or_core_and_not (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#3
   ext i
   have hi := congrArg (·[i]) h
   simp only [BitVec.getElem_and, BitVec.getElem_or, BitVec.getElem_not, BitVec.getElem_zero] at hi ⊢
-  cases hx : x[i] <;> cases hy : (0x8000#32 : BitVec 32)[i] <;> simp_all
+  revert hi; generalize x[i] = a; generalize (0x8000#32 : BitVec 32)[i] = b
+  cases a <;> cases b <;> decide
 
 private theorem ksc_and_not_core (x : BitVec 32) (h : (x &&& 0x8000#32) = 0#32) :
     (x &&& ~~~0x8000#32) = x := by
   ext i
   have hi := congrArg (·[i]) h
   simp only [BitVec.getElem_and, BitVec.getElem_not, BitVec.getElem_zero] at hi ⊢
-  cases hx : x[i] <;> cases hy : (0x8000#32 : BitVec 32)[i] <;> simp_all
+  revert hi; generalize x[i] = a; generalize (0x8000#32 : BitVec 32)[i] = b
+  cases a <;> cases b <;> decide
 
 public theorem ksc_or_core_nz (x : BitVec 32) :
     ((x ||| 0x8000#32) &&& 0x8000#32) ≠ 0#32 := by

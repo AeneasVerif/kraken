@@ -182,7 +182,8 @@ private theorem k3_wchain_of_list_aux {wn : List (BitVec 32)} (hwn : wn.length <
       (∀ w ∈ ys, w < wn.length) →
       (∀ t, (ht : t + 1 < ys.length) →
         wn[ys[t]'(by omega)]? = some (BitVec.ofNat 32 (ys[t + 1]'ht))) →
-      wn[ys[ys.length - 1]'(by cases ys <;> simp_all)]? = some 0xFFFFFFFF#32 →
+      wn[ys[ys.length - 1]'(Nat.sub_lt (List.length_pos_iff.mpr hne) Nat.one_pos)]? =
+        some 0xFFFFFFFF#32 →
       KittenWChain wn (BitVec.ofNat 32 (ys.head hne)) ys
   | [], hne, _, _, _ => absurd rfl hne
   | [w], _, hw_lt, _, hlast => by
@@ -211,7 +212,8 @@ private theorem k3_wchain_of_list {wn : List (BitVec 32)} (hwn : wn.length < 2 ^
     {ys : List Nat} (hne : ys ≠ []) (hw_lt : ∀ w ∈ ys, w < wn.length)
     (hstep : ∀ t, (ht : t + 1 < ys.length) →
       wn[ys[t]'(by omega)]? = some (BitVec.ofNat 32 (ys[t + 1]'ht)))
-    (hlast : wn[ys[ys.length - 1]'(by cases ys <;> simp_all)]? = some 0xFFFFFFFF#32) :
+    (hlast : wn[ys[ys.length - 1]'(Nat.sub_lt (List.length_pos_iff.mpr hne) Nat.one_pos)]? =
+      some 0xFFFFFFFF#32) :
     KittenWChain wn (BitVec.ofNat 32 (ys.head hne)) ys :=
   k3_wchain_of_list_aux hwn ys hne hw_lt hstep hlast
 
@@ -390,9 +392,7 @@ public theorem k3_queue_preserves_inv {E : KittenSub} {P : (Nat → Bool) → Pr
 private theorem kittenMem_eq_k3ShuffleMem (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ R) = K3ShuffleMem E kPtr ks R := by
-  unfold kittenMem K3ShuffleMem k3ShuffleRest
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, K3ShuffleMem, k3ShuffleRest]
 
 /-! ## 2. Memory Packing & Permutation / Header Helpers -/
 
@@ -481,26 +481,6 @@ public theorem k3sh_post_finish {P : (Nat → Bool) → Prop} {h : FullHdr} {hp 
      by rw [hof, hmv', ← hmv0]⟩
     hm1
 
-public theorem k3sh_sep_qprev_out (A1 A0 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A1 ⋆ (A0 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
-
-public theorem k3sh_sep_qnext_out (A2 A0 A1 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A2 ⋆ (A0 ⋆ (A1 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
-
-public theorem k3sh_sep_whead_out (A4 A0 A1 A2 A3 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
-
-public theorem k3sh_pull_arena_wlink (A0 A1 A2 A3 A4 A5 A6 A7 A8 R : Mem 64 → Prop) :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) =
-      (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) := by fperm
-
-public theorem k3sh_sep_arena_wlink_out (A8 A5 A0 A1 A2 A3 A4 A6 A7 R : Mem 64 → Prop) :
-    (A8 ⋆ (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A6 ⋆ (A7 ⋆ R))))))))) =
-      (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R))))))))) := by fperm
-
 public theorem k3sh_hdr_set_qfirst (ks : KittenState) (qf' : BitVec 32) :
     (kittenHdrWords ks).set 7 qf' = kittenHdrWords { ks with qfirst := qf' } := rfl
 
@@ -515,11 +495,10 @@ public theorem k3sh_hdr_set_qstamp (ks : KittenState) (qst' : BitVec 32) :
 
 public theorem k3sh_hdr_29 (ks : KittenState) (hlen : ks.hdrTail.length = 7) :
     (kittenHdrWords ks)[29]? = some (ks.hdrTail[4]?.getD 0#32) := by
-  rcases ks with ⟨nv, nc, lvl, prop, te, un, inc, qf, ql, qs, qst, tk, tl, al, ac, na, nkl,
-    nana, st, ph, op, mv, mo, mc, neq, ht, la, rs, qp, qn, qsa, tr, fl, an, kl, as, vl, wh,
-    wn, wb, co, cs, wt, un_, ar⟩
-  rcases ht with _ | ⟨t0, _ | ⟨t1, _ | ⟨t2, _ | ⟨t3, _ | ⟨t4, _ | ⟨t5, _ | ⟨t6, _ | _⟩⟩⟩⟩⟩⟩⟩ <;>
-    simp_all [kittenHdrWords]
+  unfold kittenHdrWords
+  rw [List.getElem?_append_right (by simp)]
+  simp only [List.length_cons, List.length_nil, Nat.reduceAdd, Nat.reduceSub]
+  rw [List.getElem?_eq_getElem (by omega), Option.getD_some]
 
 /-! ## 2b. `StateLens` Workspace over `K3ShuffleMem` -/
 
@@ -557,7 +536,7 @@ private theorem k3ShuffleMem_eq_ws (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
     (R : Mem 64 → Prop) :
     K3ShuffleMem E kPtr ks R =
       (K3ShWs.At E kPtr (k3ShWsOf ks) ⋆ (k3ShuffleRest E kPtr ks ⋆ R)) := by
-  simp only [K3ShuffleMem, K3ShWs.At_eq, k3ShWsOf, sep_assoc]
+  simp only [K3ShuffleMem, K3ShWs.At_eq, k3ShWsOf]; fperm
 
 /-! ## 3. Extracted Loop Sub-Expressions -/
 
@@ -981,7 +960,7 @@ private theorem k3sh_relink_loop_wp {Γ : Env} {Q : Post []} {X : XPost}
               (by
                 dsimp only [wnext']
                 have hidx : ws'.length - 1 = kk.toNat - 1 := by rw [hws'_len, hkk_eq]
-                have hlast_idx : ws'[ws'.length - 1]'(by cases ws' <;> simp_all) =
+                have hlast_idx : ws'[ws'.length - 1]'(by omega) =
                     ws'[kk.toNat - 1]'hkm1_lt := by simp only [hidx]
                 rw [hlast_idx, List.getElem?_set_self (by rw [hwn_len]; exact hpm1_lt)])
           have hfr' : ∀ w, w ∉ ws → wnext'[w]? = ks0.wnext[w]? := fun w hw => by

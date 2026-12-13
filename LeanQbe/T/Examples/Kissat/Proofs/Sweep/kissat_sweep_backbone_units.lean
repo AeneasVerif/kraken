@@ -455,20 +455,6 @@ private theorem units_d20_entails {F_cur : List (List Nat)} {h : FullHdr} {scr :
     rw [hgl_eq, bv32_shl1_or_bit gv (blit &&& 1#32) hgv_lt (by rw [hbit]; omega), hbit]
   rwa [hxor, hext, ← hgl_nat] at hent
 
-private theorem units_bb_compact_step {n bq bp ks_nv : Nat} {bb : List (BitVec 32)} {bl : BitVec 32}
-    (hbq : bq ≤ bp) (hbp : bp < n) (hlen : n ≤ bb.length)
-    (hlo : ∀ idx < bq, (bb[idx]?.getD 0#32).toNat < 2 * ks_nv)
-    (hhi : ∀ idx, bp + 1 ≤ idx → idx < n → (bb[idx]?.getD 0#32).toNat < 2 * ks_nv)
-    (hbl : bl.toNat < 2 * ks_nv) :
-    (∀ idx < bq + 1, ((bb.set bq bl)[idx]?.getD 0#32).toNat < 2 * ks_nv) ∧
-    (∀ idx, bp + 1 ≤ idx → idx < n → ((bb.set bq bl)[idx]?.getD 0#32).toNat < 2 * ks_nv) := by
-  have hbd : bq < bb.length := by omega
-  refine ⟨fun idx hidx => ?_, fun idx h1 h2 => ?_⟩
-  · by_cases he : idx = bq
-    · subst he; rw [List.getElem?_set_self hbd, Option.getD_some]; exact hbl
-    · rw [List.getElem?_set_ne (Ne.symm he)]; exact hlo idx (by omega)
-  · rw [List.getElem?_set_ne (by omega)]; exact hhi idx h1 h2
-
 private theorem units_prep_solve1_inv {F0 : CNF Nat} {F_cur : List (List Nat)}
     {h₀ h : FullHdr} {hp : BitVec 64} {nv bb_n part_n blit : BitVec 32} {vs₀ vs : ArrVals}
     (hu : UnitsStateInv F0 F_cur h₀ hp nv vs₀ h vs bb_n part_n)
@@ -960,7 +946,7 @@ private theorem units_init_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
            fun _ h => absurd h (Nat.not_lt_zero _),
            fun _ h => absurd h (Nat.not_lt_zero _),
            fun _ h => absurd h (Nat.not_lt_zero _),
-           sep_cast hm₀ (by dsimp only [FullHdr.At, rest₀, L, ks₀, E₀]; fperm)⟩
+           by fperm [rest₀, L, ks₀, E₀] hm₀⟩
   · rintro _ ⟨bn, pn, ii, ce, bb, part⟩ ml
       ⟨hii_le, hbn_le, hpn_le, hce_len, hbb_len, hpt_len, hbb_ok, hpt_ok, hpt_nd, hml⟩ hLp
     rw [Blocks.get_here]; dsimp only
@@ -1363,7 +1349,7 @@ private theorem units_filter_loop_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   · intro _ hLp
     sym => (fsteps_nogrp; ftactic =>
       exact hLp (0#32, 0#32, vs.shrink_stk) m ⟨Nat.zero_le _, Nat.zero_le _, hbb_len, hu.bb_ok,
-        sep_cast hm (by dsimp only [FullHdr.At, rest, L, ks, E]; fperm)⟩)
+        by fperm [rest, L, ks, E] hm⟩)
   · rintro _ ⟨bq, bp, bb⟩ ml ⟨hbq_le, hbp_le, hblen, hbok, hml⟩ hLp
     rw [Blocks.get_here]; dsimp only
     sym =>

@@ -44,7 +44,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Kitten
 
 public theorem k2i_pull1 {A0 A1 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
+  fperm
 
 public theorem k2i_pull2 {A0 A1 A2 R : Mem 64 → Prop} :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
@@ -123,9 +123,7 @@ public theorem kittenMem_eq_init (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) ks.whead ⋆
        array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
        kittenInitRest E kPtr ks) := by
-  unfold kittenMem kittenInitRest
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, kittenInitRest]
 
 /-- Split `array (t := i32) p scr` at an arbitrary valid target sub-layout `E` (`E.cap = L`),
 even when the previous header's `max_v` differs from `E.effV`. -/
@@ -153,7 +151,10 @@ public theorem array_scratch_eq_kittenAt {E : KittenSub} {p : BitVec 64}
 
 public theorem k2i_minScr_of_maxV_pos {cap : Nat} (hpos : kittenMaxVars cap ≠ 0) :
     kittenMinScr ≤ cap := by
-  unfold kittenMaxVars kittenMinScr at *; split at hpos <;> simp_all
+  unfold kittenMaxVars kittenMinScr at *
+  split at hpos
+  · exact absurd rfl hpos
+  · omega
 
 public theorem k2i_maxV_pos {cap : Nat} (hge : kittenMinScr ≤ cap) :
     0 < kittenMaxVars cap := by

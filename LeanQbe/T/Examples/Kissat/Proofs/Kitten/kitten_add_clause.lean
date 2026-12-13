@@ -76,31 +76,12 @@ private def K2AddMem (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
 private theorem kittenMem_eq_add_fr (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (Rfr : Mem 64 → Prop) :
     (kittenMem E kPtr ks ⋆ Rfr) = K2AddMem E kPtr ks Rfr := by
-  unfold kittenMem K2AddMem kittenAddRest
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm [kittenMem, K2AddMem, kittenAddRest]
 
 private theorem k2_rebox {P : Mem 64 → Prop} {E : KittenSub} {kPtr : BitVec 64}
     {ks : KittenState} {Rfr : Mem 64 → Prop} {m : Mem 64}
     (heq : K2AddMem E kPtr ks Rfr = P) (hm : P m) : K2AddMem E kPtr ks Rfr m := by
   rw [heq]; exact hm
-
-private theorem k2_p1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-private theorem k2_p2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [k2_p1 (A0 := A1), k2_p1]
-private theorem k2_p3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-  rw [k2_p2 (A0 := A1), k2_p1]
-private theorem k2_p4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [k2_p2 (A0 := A2), k2_p2]
-private theorem k2_p6 {A0 A1 A2 A3 A4 A5 A6 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R))))))) =
-      (A6 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R))))))) := by
-  rw [k2_p3 (A0 := A3), k2_p3]
 
 private def k2AddHdrTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (Rfr : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -143,7 +124,7 @@ private theorem k2_add_box_copy (E : KittenSub) (kPtr lits_ptr : BitVec 64)
       (array (t := i32) lits_ptr xs ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
           k2AddCopyTail E kPtr ks Rother)) := by
-  unfold K2AddMem k2AddCopyTail; rw [k2_p6]; congr 1; exact k2_p4
+  fperm [K2AddMem, k2AddCopyTail]
 
 private def k2AddCommitTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (Rfr : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -158,7 +139,7 @@ private theorem k2_add_box_commit (E : KittenSub) (kPtr : BitVec 64)
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
           (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
             k2AddCommitTail E kPtr ks Rfr))) := by
-  unfold K2AddMem k2AddCommitTail; congr 1; rw [k2_p1]; congr 1; exact k2_p1
+  fperm [K2AddMem, k2AddCommitTail]
 
 private def k2AddSz1StoreTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (Rother : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -174,8 +155,7 @@ private theorem k2_add_box_sz1_store (E : KittenSub) (kPtr lits_ptr : BitVec 64)
             (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
               (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
                 k2AddSz1StoreTail E kPtr ks Rother))))) := by
-  rw [k2_add_box_copy]; congr 1; congr 1
-  unfold k2AddCopyTail k2AddSz1StoreTail; congr 1; rw [k2_p1]; congr 1; exact k2_p1
+  fperm [K2AddMem, k2AddSz1StoreTail]
 
 private theorem k2_add_ptr_clOff_c0 (kPtr : BitVec 64) {E : KittenSub} (hE : E.Valid) :
     kPtr + BitVec.setWidth 64
@@ -199,24 +179,11 @@ private theorem k2_hdr_set_alen_nc_add (ks : KittenState) (al' nc' : BitVec 32)
     (h2 : pk2 = pk1.set (4 / 4) nc') :
     pk2 = kittenHdrWords { ks with alen := al', nc := nc' } := by subst h2 h1; rfl
 
-private theorem k2_list_set_append_right {α : Type} (xs ys : List α) (i : Nat) (v : α)
-    (h : xs.length ≤ i) : (xs ++ ys).set i v = xs ++ ys.set (i - xs.length) v := by
-  induction xs generalizing i with
-  | nil => rfl
-  | cons _ tl ih =>
-    cases i with
-    | zero => dsimp only [List.length_cons] at h; wnf_omega
-    | succ j =>
-      dsimp only [List.cons_append, List.set_cons_succ, List.length_cons] at h ⊢
-      rw [ih j (by wnf_omega), Nat.succ_sub_succ]
-
 private theorem k2_hdr_set_nunits (ks : KittenState) (nu' : BitVec 32)
     (_hlen : ks.hdrTail.length = 7) {pk : List (BitVec 32)}
     (h1 : pk = (kittenHdrWords ks).set (116 / 4) nu') :
     pk = kittenHdrWords { ks with hdrTail := ks.hdrTail.set 4 nu' } := by
-  subst h1; unfold kittenHdrWords
-  exact k2_list_set_append_right _ ks.hdrTail 29 nu'
-    (by simp only [List.length_cons, List.length_nil]; decide)
+  subst h1; cases ks; rfl
 
 private theorem k2_hdr_116 (ks : KittenState) (hlen : ks.hdrTail.length = 7)
     (hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hlen) :
@@ -793,8 +760,8 @@ private theorem k2_add_finish {P : (Nat → Bool) → Prop} {hp cap pScr pGu lit
       array (t := i32) pGu gu' ⋆ array (t := i32) lits_ptr xs ⋆ R) m' := by
     have hm1 : ((array (t := i32) pScr (scr.take L.k6Base) ⋆ kittenMem E (E.cap.kPtr pScr) ks') ⋆
         (array (t := i64) (hp + 32#64) hdrTail ⋆
-          (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆ R)))) m' :=
-      sep_cast hm' (by rw [hEcap]; dsimp only [Rfr]; fperm)
+          (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆ R)))) m' := by
+      rw [hEcap]; fperm [Rfr] hm'
     rw [kitten_append_eq_array_scratch hE (by rw [hEcap]; exact htk_len) hsh'] at hm1
     fperm hm1
   have hgu_len33 : 33 < gu.length := by rw [hpre.gu_len]; decide
@@ -825,12 +792,6 @@ private theorem k2_add_finish {P : (Nat → Bool) → Prop} {hp cap pScr pGu lit
       by unfold kittenAssumpLits; rw [hof, hna', hass'],
       fun hok => by rw [hof, hne' hok], fun h2 => by rw [hof]; exact hge2' h2,
       fun M h1 h2 h3 => by rw [hof]; exact hbnd M h1 h2 h3, hhwm_post⟩ hm_arr
-
-private theorem k2_hdr_tail_addr (hp : BitVec 64) :
-    hp + 432#64 = (hp + 32#64) + BitVec.ofNat 64 (8 * 50) ∧
-    hp + 920#64 = (hp + 32#64) + BitVec.ofNat 64 (8 * 111) ∧
-    hp + 928#64 = (hp + 32#64) + BitVec.ofNat 64 (8 * 112) := by
-  refine ⟨?_, ?_, ?_⟩ <;> bv_alg
 
 /-! ## 2. `sz ≥ 2` Clause Insertion Loop Helper & `kitten_add_clause_full_wp` -/
 
@@ -1054,8 +1015,8 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 fun tk' m3 hm3 => ?_⟩
               dsimp only
               have hm3_xs : (array (t := i32) lits_ptr xs ⋆
-                  (kittenMem E kPtr { stM with ticks := tk' } ⋆ Rother)) m3 :=
-                sep_cast hm3 (by dsimp only [Rfr]; fperm)
+                  (kittenMem E kPtr { stM with ticks := tk' } ⋆ Rother)) m3 := by
+                fperm [Rfr] hm3
               clear hm3
               sym =>
                 fsteps_nogrp
@@ -1077,7 +1038,7 @@ private theorem k2_add_clause_ge2 {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hWatch
                   refine ⟨E, { stM with ticks := tk' }, Rfr, hE, { hstM_sh with }, hmv, hmc,
                     hnc_lt, hxl0, hxl1, hwt0, hwt1,
-                    sep_cast hm3_xs (by dsimp only [Rfr]; fperm),
+                    by fperm [Rfr] hm3_xs,
                     fun m4 hm4 => ?_⟩
                   dsimp only
                   have hpost := k2_add_clause_ge2_post (L := E.cap) (P := P) (tk' := tk')
@@ -1371,7 +1332,7 @@ private theorem k2_gu_upd_ne {hp pGu lits_ptr pScr : BitVec 64} {hdrTail : List 
     fun i _ h5 h33 => by
       rw [List.getElem?_set_ne (Ne.symm h33), List.getElem?_set_ne (Ne.symm h5)],
     List.getElem?_set_self (by rw [List.length_set, hgu_len]; decide),
-    sep_cast hmGu33 (by fperm)⟩
+    by fperm hmGu33⟩
 
 private theorem k2_gu_upd_ff {E : KittenSub} (hE : E.Valid)
     {hp pGu lits_ptr pScr : BitVec 64} {hdrTail : List (BitVec 64)}
@@ -1394,7 +1355,7 @@ private theorem k2_gu_upd_ff {E : KittenSub} (hE : E.Valid)
     rw [List.getElem?_set_ne (by decide), List.getElem?_eq_getElem hgu33_lt, ← hhw0_def]
   exact ⟨gu.set 5 miv, List.length_set.trans hgu_len,
     fun i _ h5 _ => List.getElem?_set_ne (Ne.symm h5),
-    by rw [hgu5_33, hhw0_ff, hff], sep_cast hmGu5 (by fperm)⟩
+    by rw [hgu5_33, hhw0_ff, hff], by fperm hmGu5⟩
 
 private theorem k2_add_sz1_pre_bounds {E : KittenSub} (hE : E.Valid) {P : (Nat → Bool) → Prop}
     {ks : KittenState} {xs : List (BitVec 32)} {sz : BitVec 32}
@@ -1468,8 +1429,8 @@ private theorem k2_add_scratch_mem {pScr hp pGu lits_ptr kPtr : BitVec 64}
     exact array_scratch_eq_kitten (p := pScr) hL hscr_len'
   have hm1' : (array (t := i32) pScr scr ⋆
       (array (t := i64) (hp + 32#64) hdrTail ⋆
-        (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆ R)))) m1 :=
-    sep_cast hm1 (by fperm)
+        (array (t := i32) pGu gu' ⋆ (array (t := i32) lits_ptr xs ⋆ R)))) m1 := by
+    fperm hm1
   rw [h_scr] at hm1'
   fperm hm1'
 
@@ -1670,8 +1631,8 @@ private theorem k2_add_dispatch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               k2_add_scratch_mem hL hscr_len' hks_def hE_def hkPtr_def hm1
             let Rother := array (t := i32) pScr (scr.take L.k6Base) ⋆
               (array (t := i64) (hp + 32#64) hdrTail ⋆ (array (t := i32) pGu gu' ⋆ R))
-            have hmK' : (kittenMem E kPtr ks ⋆ (array (t := i32) lits_ptr xs ⋆ Rother)) m1 :=
-              sep_cast hmK0 (by dsimp only [Rfr, Rother]; fperm)
+            have hmK' : (kittenMem E kPtr ks ⋆ (array (t := i32) lits_ptr xs ⋆ Rother)) m1 := by
+              fperm [Rfr, Rother] hmK0
             have hmAdd : K2AddMem E kPtr ks (array (t := i32) lits_ptr xs ⋆ Rother) m1 :=
               Eq.mp (congrFun (kittenMem_eq_add_fr E kPtr ks _) m1) hmK'
             have hkh : (kittenHdrWords ks).length = 32 := kittenHdrWords_length hsh.hdrTail_len
@@ -1705,7 +1666,7 @@ private theorem k2_add_dispatch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     fsteps_nogrp
                     ftactic =>
                       exact hfinish true { ks with incons := 1#32, ticks := tk' }
-                        (sep_cast hm2 (by dsimp only [Rfr, Rother]; fperm))
+                        (by fperm [Rfr, Rother] hm2)
                         (kittenAddTicks_preserves_inv
                           (kittenSetIncons_preserves_inv hinvL hunsat) tk')
                         hmv_ks hsync hlvl0 rfl rfl rfl
@@ -1824,7 +1785,7 @@ private theorem k2_add_post_gu {Γ : Env} {Q : Post [.bool]} {X : XPost}
       { hsh1 with } rfl ⟨rfl, rfl, hlvl0, rfl, rfl, rfl, rfl,
         rfl, rfl, rfl, rfl, rfl, rfl⟩ hsz1 h0_xs hgu'_33
       hhwm0' hhwm_rel' hinv1 hsync1 hbnd1
-      (sep_cast hm2 (by dsimp only [Rfr, Rother]; fperm)) hfinish
+      (by fperm [Rfr, Rother] hm2) hfinish
   · rw [← hkPtr_def] at hmK' hfinish ⊢
     clear hm1
     sym =>
@@ -1835,7 +1796,7 @@ private theorem k2_add_post_gu {Γ : Env} {Q : Post [.bool]} {X : XPost}
           hsz_max hpre.sz_le hfit hxlits hpre.entails hgu'_33 (by rw [hEcap]; exact hhwm0')
           hhwm_rel' hmK'
           (fun ok ks' m' hm' hi' hmv' hsy' hlv' hnv' hna' has' hne' hge' hhw' =>
-            hfinish ok ks' (sep_cast hm' (by fperm))
+            hfinish ok ks' (by fperm hm')
               (hEcap ▸ hi') hmv' hsy' hlv' hnv' hna' has' hne' hge' (hEcap ▸ hhw'))
 
 private theorem k2_add_gu_scan_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
@@ -1868,7 +1829,7 @@ private theorem k2_add_gu_scan_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     rwa [hhw0_def, hks_def, hL_def]
   have hm_top : (array (t := i64) (hp + 32#64) hdrTail ⋆
       (array (t := i32) pGu gu ⋆ (array (t := i32) lits_ptr xs ⋆
-        (array (t := i32) pScr scr ⋆ R)))) m := sep_cast hm (by fperm)
+        (array (t := i32) pScr scr ⋆ R)))) m := by fperm hm
   clear hm
   have hhw0_le : hw0 ≠ 0xFFFFFFFF#32 → hw0.toNat ≤ E.effV := fun hne => by
     rcases hhwm0' with hff | ⟨_, _, _, hle, _⟩
@@ -1895,7 +1856,7 @@ private theorem k2_add_gu_scan_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hm_xs : (array (t := i32) lits_ptr xs ⋆
                 (array (t := i64) (hp + 32#64) hdrTail ⋆
                   (array (t := i32) pGu gu ⋆ (array (t := i32) pScr scr ⋆ R)))) m_lp :=
-              hm_lp.symm ▸ sep_cast hm_top (by fperm)
+              hm_lp.symm ▸ (by fperm hm_top)
             sym =>
               fsteps_nogrp
               · ftactic =>

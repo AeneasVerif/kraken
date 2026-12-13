@@ -15,6 +15,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.Array
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # WP Soundness Proof for `kissat_sweep_schedule_outer`
@@ -52,7 +54,7 @@ private theorem schedHeap_eq_arrSet {hp : BitVec 64} {h : FullHdr} {vs : ArrVals
         ((vs.set .tarjan_reach trc).set .glue_used gu) ⋆ R) := by
   dsimp only [schedHeap]
   unfold sweepScheduleArrs ArrSet
-  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp, sep_assoc]
+  simp only [List.map_cons, List.map_nil, ArrSet.sepL, arrset_simp, sep_emp]; fperm
 
 /-- FrameCalc WP soundness proof for `kissat_sweep_schedule_outer`. -/
 public theorem kissat_sweep_schedule_outer_wp (Γ : Env) :
@@ -95,7 +97,7 @@ public theorem kissat_sweep_schedule_outer_wp (Γ : Env) :
         have hsw_next_addr : ∀ idx : BitVec 32, idx.toNat < h.cur_vars.toNat →
             h.tarjan_reach + h.cur_vars * 4#64 + BitVec.zeroExtend 64 idx * 4#64 =
               h.tarjan_reach + BitVec.ofNat 64 (h.cur_vars.toNat + idx.toNat) * 4#64 := by
-          intro idx hidx; bv_omega
+          intro idx hidx; wnf_omega
         refine wp_join_state (fun _ : List (BitVec 32) × List (BitVec 32) => ())
           (fun st mj =>
             st.1 = (if first = 0xFFFFFFFF#32 then vs.tarjan_reach

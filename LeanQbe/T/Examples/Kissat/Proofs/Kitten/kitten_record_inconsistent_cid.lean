@@ -49,31 +49,6 @@ private theorem kric_rebox {P : Mem 64 → Prop} {E : KittenSub} {kPtr : BitVec 
     (heq : KricBox E kPtr ks R = P) (hm : P m) : KricBox E kPtr ks R m := by
   rw [heq]; exact hm
 
-private theorem kric_p1 {A0 A1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ R)) = (A1 ⋆ (A0 ⋆ R)) := by
-  rw [← sep_assoc, sep_comm A0 A1, sep_assoc]
-private theorem kric_p2 {A0 A1 A2 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ R))) = (A2 ⋆ (A0 ⋆ (A1 ⋆ R))) := by
-  rw [kric_p1 (A0 := A1), kric_p1]
-private theorem kric_p3 {A0 A1 A2 A3 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R)))) = (A3 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-  rw [kric_p2 (A0 := A1), kric_p1]
-private theorem kric_p4 {A0 A1 A2 A3 A4 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R))))) = (A4 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ R))))) := by
-  rw [kric_p2 (A0 := A2), kric_p2]
-private theorem kric_p5 {A0 A1 A2 A3 A4 A5 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ R)))))) =
-      (A5 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ R)))))) := by
-  rw [kric_p3 (A0 := A2), kric_p2]
-private theorem kric_p7 {A0 A1 A2 A3 A4 A5 A6 A7 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ R)))))))) =
-      (A7 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ R)))))))) := by
-  rw [kric_p4 (A0 := A3), kric_p3]
-private theorem kric_p9 {A0 A1 A2 A3 A4 A5 A6 A7 A8 A9 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ R)))))))))) =
-      (A9 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ R)))))))))) := by
-  rw [kric_p5 (A0 := A4), kric_p4]
-
 private def kricHdrTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oLvl)) ks.lvlArr ⋆
@@ -110,7 +85,7 @@ private theorem kric_box_clear (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSt
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
           kricClearTail E kPtr ks R)) := by
-  unfold KricBox K2AnalyzeMem kricClearTail; rw [kric_p4]; congr 1; exact kric_p4
+  fperm [KricBox, K2AnalyzeMem, kricClearTail]
 
 private def kricClTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -130,7 +105,7 @@ private theorem kric_box_cl (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClOff)) ks.clOff ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
           kricClTail E kPtr ks R)) := by
-  unfold KricBox K2AnalyzeMem kricClTail; rw [kric_p7]; congr 1; exact kric_p7
+  fperm [KricBox, K2AnalyzeMem, kricClTail]
 
 private def kricCleanupHdrTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -150,7 +125,7 @@ private theorem kric_box_cleanup_hdr (E : KittenSub) (kPtr : BitVec 64) (ks : Ki
       (array (t := i32) kPtr (kittenHdrWords ks) ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) ks.clSz ⋆
           kricCleanupHdrTail E kPtr ks R)) := by
-  unfold KricBox K2AnalyzeMem kricCleanupHdrTail; congr 1; exact kric_p7
+  fperm [KricBox, K2AnalyzeMem, kricCleanupHdrTail]
 
 private def kricPushTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -170,8 +145,7 @@ private theorem kric_box_push (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSta
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oFlags)) ks.flags ⋆
           (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
             kricPushTail E kPtr ks R))) := by
-  unfold KricBox K2AnalyzeMem kricPushTail
-  rw [kric_p1]; congr 1; rw [kric_p3]; congr 1; exact kric_p3
+  fperm [KricBox, K2AnalyzeMem, kricPushTail]
 
 private def kricArenaTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -191,7 +165,7 @@ private theorem kric_box_arena (E : KittenSub) (kPtr : BitVec 64) (ks : KittenSt
     KricBox E kPtr ks R =
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oArena)) ks.arena ⋆
         kricArenaTail E kPtr ks R) := by
-  unfold KricBox K2AnalyzeMem kricArenaTail; exact kric_p9
+  fperm [KricBox, K2AnalyzeMem, kricArenaTail]
 
 private def kricAnaRsnTail (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState)
     (R : Mem 64 → Prop) : Mem 64 → Prop :=
@@ -211,7 +185,7 @@ private theorem kric_box_ana_rsn (E : KittenSub) (kPtr : BitVec 64) (ks : Kitten
       (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAna)) ks.ana ⋆
         (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oRsn)) ks.rsn ⋆
           kricAnaRsnTail E kPtr ks R)) := by
-  unfold KricBox K2AnalyzeMem kricAnaRsnTail; rw [kric_p5]; congr 1; exact kric_p2
+  fperm [KricBox, K2AnalyzeMem, kricAnaRsnTail]
 
 private theorem kric_confl_unsat {E : KittenSub} {P : (Nat → Bool) → Prop} {ks : KittenState}
     {confl : BitVec 32} (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)

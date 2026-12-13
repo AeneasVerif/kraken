@@ -1502,61 +1502,7 @@ public theorem kitten_solve_full_wp (Γ : Env)
           hfuel_sub hfuel_pos hsi_a hmv_a hsh_a hcl_a.nv_le hge_a hpick3 hm_v3 ih_m
       · exact absurd hdec_ff hne
 
-/-! ## 3. Public `kittenSolveSpec` Wrapper -/
-
-private theorem kitten_solve_workMem_in (h : FullHdr) (hp : BitVec 64) (avail : Nat)
-    (gu scr : List (BitVec 32)) (R : Mem 64 → Prop) :
-    (Eq (h.At hp) ⋆ kittenWorkMem h hp avail gu scr ⋆ R) =
-      (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆
-        (region (hp + 1152#64) (h.glue_used.toNat - (hp.toNat + 1152)) ⋆
-          array (t := i32) h.glue_used gu ⋆
-          region (h.glue_used + 256#64) (h.scratch_buf.toNat - (h.glue_used.toNat + 256)) ⋆
-          region (h.scratch_buf + BitVec.ofNat 64 (4 * h.scratch_cap.toNat))
-            ((hp.toNat + avail) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat)) ⋆ R)) := by
-  unfold kittenWorkMem
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
-
-/-- Public `kittenSolveSpec` `Func.wp` theorem derived directly from `kitten_solve_full_wp`. -/
-private theorem kitten_solve_wp (Γ : Env)
-    (hMaxV : Γ.Has "kitten_max_vars" kittenMaxVarsSpec)
-    (hRecIncons : Γ.Has "kitten_record_inconsistent_cid" kittenRecordInconsistentCidSpec)
-    (hAssign : Γ.Has "kitten_assign" kittenAssignSpec)
-    (hProp : Γ.Has "kitten_propagate" kittenPropagateSpec)
-    (hAna : Γ.Has "kitten_analyze" kittenAnalyzeSpec)
-    (hCompFail : Γ.Has "kitten_compute_failing_cid" kittenComputeFailingCidSpec) :
-    ∀ args m Q X, kittenSolveSpec args m Q X → Func.wp Γ kitten_solve_body args m Q X := by
-  rintro ⟨hp, tick_lim, ⟨⟩⟩ m Q X ⟨h, avail, maxV, nv, P, gu, scr, R, hlive, hm, hQ⟩
-  let Rwork :=
-    region (hp + 1152#64) (h.glue_used.toNat - (hp.toNat + 1152)) ⋆
-    array (t := i32) h.glue_used gu ⋆
-    region (h.glue_used + 256#64) (h.scratch_buf.toNat - (h.glue_used.toNat + 256)) ⋆
-    region (h.scratch_buf + BitVec.ofNat 64 (4 * h.scratch_cap.toNat))
-      ((hp.toNat + avail) - (h.scratch_buf.toNat + 4 * h.scratch_cap.toNat)) ⋆ R
-  have hm1 : (Eq (h.At hp) ⋆ array (t := i32) h.scratch_buf scr ⋆ Rwork) m := by
-    rwa [kitten_solve_workMem_in] at hm
-  refine kitten_solve_full_wp Γ hMaxV hRecIncons hAssign hProp hAna hCompFail hp tick_lim P h scr
-    Rwork m Q X ⟨hlive.hdrOk.scr_ge, hlive.hdrOk.scratch_cap_lt, hlive.scr_len, hlive.inv⟩ hm1 ?_
-  intro r fuel' scr' m' hpost hm'
-  have hm_out : (Eq ({ h with fuel := fuel' }.At hp) ⋆
-      kittenWorkMem { h with fuel := fuel' } hp avail gu scr' ⋆ R) m' := by
-    rw [kitten_solve_workMem_in]
-    exact hm'
-  refine hQ r fuel' scr' m' (kittenHdrOk_with_fuel hlive.hdrOk fuel')
-    hpost.scr_len hpost.fuel_le hpost.res_dom ?_ ?_ hm_out
-  · intro h20 β hP
-    apply hpost.unsat_ok h20 β hP
-    have hna0 :
-        (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr').nassump = 0#32 :=
-      hpost.nassump_eq.trans hlive.nassump_zero
-    have heq_nil :
-        kittenAssumpLits (kittenStateOfScratch (kittenLayoutOfCap h.scratch_cap.toNat) scr') =
-          [] := by
-      unfold kittenAssumpLits; rw [hna0]; rfl
-    rw [heq_nil]
-    simp [unitsCnf]
-  · intro hinc
-    exact hpost.incons_det ⟨hlive.lvl_zero, hinc⟩
+/-! ## 3. Public `kittenSolveFullSpec` Wrapper -/
 
 /-- Public `kittenSolveFullSpec` `Func.wp` theorem derived directly from `kitten_solve_full_wp`. -/
 public theorem kitten_solve_full_wp_spec (Γ : Env)

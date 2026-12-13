@@ -316,12 +316,14 @@ public theorem litEquiv_refl (f : CNF Nat) (l : Nat) : LitEquiv f l l := by
     simp only [clause_sat_cnfClause_iff, List.mem_cons, List.not_mem_nil, or_false]
   · by_cases h : α (litVar l) = !(litSign l)
     · exact ⟨l, Or.inr rfl, h⟩
-    · exact ⟨litNeg l, Or.inl rfl, by
-        cases ha : α (litVar l) <;> cases hs : litSign l <;> simp_all⟩
+    · refine ⟨litNeg l, Or.inl rfl, ?_⟩
+      rw [litVar_litNeg, litSign_litNeg, Bool.not_not]
+      revert h; cases α (litVar l) <;> cases litSign l <;> decide
   · by_cases h : α (litVar l) = !(litSign l)
     · exact ⟨l, Or.inl rfl, h⟩
-    · exact ⟨litNeg l, Or.inr rfl, by
-        cases ha : α (litVar l) <;> cases hs : litSign l <;> simp_all⟩
+    · refine ⟨litNeg l, Or.inr rfl, ?_⟩
+      rw [litVar_litNeg, litSign_litNeg, Bool.not_not]
+      revert h; cases α (litVar l) <;> cases litSign l <;> decide
 
 private theorem evalLitVal_eq_of_litEquiv {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b)
     (α : Nat → Bool) (hα : f.Sat α) : evalLitVal α a = evalLitVal α b := by
@@ -332,14 +334,14 @@ private theorem evalLitVal_eq_of_litEquiv {f : CNF Nat} {a b : Nat} (h : LitEqui
   rcases hl1 with h1e | h1e <;> rcases hl2 with h2e | h2e
   · rw [h1e, litVar_litNeg, litSign_litNeg, Bool.not_not] at ha
     rw [h2e] at hb
-    exfalso; cases hv : α (litVar a) <;> cases hs : litSign a <;> simp_all
+    exfalso; revert ha hb; cases α (litVar a) <;> cases litSign a <;> decide
   · rw [h1e, litVar_litNeg, litSign_litNeg, Bool.not_not] at ha
     rw [h2e, litVar_litNeg, litSign_litNeg, Bool.not_not] at hb
     simp only [evalLitVal]; rw [ha, hb]; cases litSign a <;> cases litSign b <;> rfl
   · rw [h1e] at ha; rw [h2e] at hb
     simp only [evalLitVal]; rw [ha, hb]; cases litSign b <;> cases litSign a <;> rfl
   · rw [h1e] at ha; rw [h2e, litVar_litNeg, litSign_litNeg, Bool.not_not] at hb
-    exfalso; cases hv : α (litVar b) <;> cases hs : litSign b <;> simp_all
+    exfalso; revert ha hb; cases α (litVar b) <;> cases litSign b <;> decide
 
 public theorem litEquiv_iff_eval {f : CNF Nat} {a b : Nat} :
     LitEquiv f a b ↔ ∀ α : Nat → Bool, f.Sat α → evalLitVal α a = evalLitVal α b := by
@@ -353,15 +355,17 @@ public theorem litEquiv_iff_eval {f : CNF Nat} {a b : Nat} :
       · exact ⟨b, Or.inr rfl, hb⟩
       · refine ⟨litNeg a, Or.inl rfl, ?_⟩
         rw [litVar_litNeg, litSign_litNeg, Bool.not_not]
-        cases hvb : α (litVar b) <;> cases hsb : litSign b <;>
-          cases hva : α (litVar a) <;> cases hsa : litSign a <;> simp_all
+        revert hEq hb
+        cases α (litVar b) <;> cases litSign b <;>
+          cases α (litVar a) <;> cases litSign a <;> decide
     · have hEq := h α hα; simp only [evalLitVal] at hEq
       by_cases ha : α (litVar a) = !(litSign a)
       · exact ⟨a, Or.inl rfl, ha⟩
       · refine ⟨litNeg b, Or.inr rfl, ?_⟩
         rw [litVar_litNeg, litSign_litNeg, Bool.not_not]
-        cases hva : α (litVar a) <;> cases hsa : litSign a <;>
-          cases hvb : α (litVar b) <;> cases hsb : litSign b <;> simp_all
+        revert hEq ha
+        cases α (litVar a) <;> cases litSign a <;>
+          cases α (litVar b) <;> cases litSign b <;> decide
 
 public theorem litEquiv_symm {f : CNF Nat} {a b : Nat} (h : LitEquiv f a b) :
     LitEquiv f b a :=
@@ -378,7 +382,7 @@ public theorem litEquiv_contra_unsat {f : CNF Nat} {a : Nat}
   rw [CNF.unsat_iff_not_sat]; intro α hα
   have heq := litEquiv_iff_eval.mp h α hα
   rw [show a ^^^ 1 = litNeg a from rfl, evalLitVal_litNeg] at heq
-  cases hval : evalLitVal α a <;> simp_all
+  revert heq; cases evalLitVal α a <;> decide
 
 public theorem congReprInv_init_id (F_cur : List (List Nat)) (nlits : Nat)
     (repr : List (BitVec 32)) (hlen : nlits ≤ repr.length) (hnl : nlits < 2 ^ 32)

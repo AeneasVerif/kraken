@@ -308,9 +308,7 @@ private theorem sweepVar_carve2 (h : FullHdr) (vs : ArrVals) : ArrSet h sweepVar
       ArrSet h ((sweepVarArrs.erase .work_stk1).erase .tarjan_mark) vs) := by
   rw [ArrSet.extract (a := .work_stk1) (by decide),
     ArrSet.extract (a := .tarjan_mark) (by decide)]
-  dsimp only [arrAtom]
-  refine funext fun m => propext
-    ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  dsimp only [arrAtom]; fperm
 
 private theorem sweepVar_set_tmk_mem {h : FullHdr} {hp : BitVec 64} {vs : ArrVals}
     {tmk' : List (BitVec 32)} {R : Mem 64 → Prop} {m : Mem 64}
@@ -424,7 +422,7 @@ private theorem var_arr_tmk_clear_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {h�
         ArrSet h ((sweepVarArrs.erase .work_stk1).erase .tarjan_mark) vs ⋆ R)) m := by framecalc
   exact var_tmk_clear_wp hb.dense.cur_vars_le hb.dense.max_vars_lt hws_len htmk_len hnv_mx hcone
     (hcv ▸ htmk_sub) hm_c fun tmk' m' ht_len ht_z hm' =>
-    hcont tmk' m' ht_len ht_z (sweepVar_set_tmk_mem (sep_cast hm' (by fperm)))
+    hcont tmk' m' ht_len ht_z (sweepVar_set_tmk_mem (by fperm hm'))
 
 private theorem var_set_tmk_q {F0 : CNF Nat} {F_cur : List (List Nat)} {h₀ h : FullHdr}
     {hp : BitVec 64} {vs₀ vs : ArrVals} {R : Mem 64 → Prop} {Q : Post [i64]} {m' : Mem 64}
@@ -916,7 +914,7 @@ private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
       rw [← List.getElem?_eq_getElem hk14_bd', hk32', List.getElem?_eq_getElem hk14_bd])).trans h1
   rw [sweepVar_carve_scr h2 vs2] at hm2
   refine var_sim_unsat_load_wp (Eq (h2.At hp) ⋆ ArrSet h2 (sweepVarArrs.erase .scratch_buf) vs2 ⋆ R)
-    (by rw [hmv_n]; exact hmv_le) hk14_bd' (sep_cast hm2 (by fperm)) ?_
+    (by rw [hmv_n]; exact hmv_le) hk14_bd' (by fperm hm2) ?_
   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSaveCore
   refine ⟨ConeModelSet F_cur (sweepKExt L vs2.scratch_buf)
       (kittenStateOfScratch L vs2.scratch_buf).nv.toNat,
@@ -928,7 +926,7 @@ private theorem var_sim_unsat_wp {Γ : Env} {Q : Post [i64]} {X : XPost} {F0 : C
   have hvs3_ne : ∀ a : ArrayFieldTag, a ≠ .scratch_buf → vs3.get a = vs2.get a :=
     fun a ha => @ArrVals.get_set_ne vs2 .scratch_buf a ha scr3
   have hm3' : (Eq (h2.At hp) ⋆ ArrSet h2 sweepVarArrs vs3 ⋆ R) m3 :=
-    sweepVar_set_scr_mem (sep_cast hm3 (by fperm))
+    sweepVar_set_scr_mem (by fperm hm3)
   have hlens3 : ArrLensOk h2 sweepVarArrs vs3 :=
     arrLensOk_set hlens2 .scratch_buf scr3 hpost3.scr_len
   have hd3 : SweepDenseInvW F0 F_cur h2 vs3 := sweepDenseInvW_congr hd2 rfl rfl rfl rfl
@@ -1214,7 +1212,7 @@ private theorem var_ticks_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     fsteps_nogrp
     ftactic =>
       rename_i m_t scr_t hscr_t _ hm_t
-      refine hk m_t scr_t ?_ (sep_cast hm_t (by fperm))
+      refine hk m_t scr_t ?_ (by fperm hm_t)
       rw [hscr_t]
 
 private theorem var_check_find_shell_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
@@ -1293,7 +1291,7 @@ public theorem kissat_sweep_variable_wp (Γ : Env)
   rw [hp_t'] at hm_t
   let vs_t := vs.set .scratch_buf scr_t
   have hm_t' : (Eq (h.At hp) ⋆ ArrSet h sweepVarArrs vs_t ⋆ R) m_t :=
-    sweepVar_set_scr_mem (sep_cast hm_t (by fperm))
+    sweepVar_set_scr_mem (by fperm hm_t)
   clear hm_t
   have hlens_t : ArrLensOk h sweepVarArrs vs_t :=
     arrLensOk_set hlens .scratch_buf scr_t (List.length_set.trans hscr_len)

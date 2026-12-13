@@ -50,28 +50,6 @@ open LeanQbe.T.Examples.Kissat.Src.Kitten
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) ks.wtail ⋆
   array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oUnits)) ks.units
 
-private theorem kcf_swap12 {A B C : Mem 64 → Prop} :
-    (A ⋆ (B ⋆ C)) = (B ⋆ (A ⋆ C)) := by
-  rw [← sep_assoc, sep_comm A B, sep_assoc]
-
-private theorem kcf_swap3_mid {A0 A1 A2 B0 B1 R : Mem 64 → Prop} :
-    (A0 ⋆ (A1 ⋆ (A2 ⋆ (B0 ⋆ (B1 ⋆ R))))) =
-      (B0 ⋆ (B1 ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ R))))) := by
-  have h1 : (A2 ⋆ (B0 ⋆ (B1 ⋆ R))) = (B0 ⋆ (B1 ⋆ (A2 ⋆ R))) := by
-    rw [kcf_swap12 (A := A2), kcf_swap12 (A := A2)]
-  have h2 : (A1 ⋆ (B0 ⋆ (B1 ⋆ (A2 ⋆ R)))) = (B0 ⋆ (B1 ⋆ (A1 ⋆ (A2 ⋆ R)))) := by
-    rw [kcf_swap12 (A := A1), kcf_swap12 (A := A1)]
-  rw [h1, h2, kcf_swap12 (A := A0), kcf_swap12 (A := A0)]
-
-private theorem kcf_analyzeRest_eq (E : KittenSub) (kPtr : BitVec 64) (ks : KittenState) :
-    kittenAnalyzeRest E kPtr ks =
-      (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oAssump)) ks.assump ⋆
-        (array (t := i8) (kPtr + BitVec.ofNat 64 (4 * E.oVals)) ks.vals ⋆
-          kittenCfRest E kPtr ks)) := by
-  unfold kittenAnalyzeRest kittenCfRest
-  simp only [sep_assoc]
-  exact kcf_swap3_mid
-
 @[reducible, expose] public def K2CfMem (E : KittenSub) (kPtr : BitVec 64)
     (ks : KittenState) (R : Mem 64 → Prop) : Mem 64 → Prop :=
   array (t := i32) kPtr (kittenHdrWords ks) ⋆
@@ -91,10 +69,7 @@ private theorem kcf_analyzeRest_eq (E : KittenSub) (kPtr : BitVec 64) (ks : Kitt
 private theorem kcf_eq_k2Analyze (E : KittenSub) (kPtr : BitVec 64)
     (ks : KittenState) (R : Mem 64 → Prop) :
     K2AnalyzeMem E kPtr ks R = K2CfMem E kPtr ks R := by
-  dsimp only [K2AnalyzeMem, K2CfMem]
-  rw [kcf_analyzeRest_eq, sep_assoc, sep_assoc]
-  congr 1; congr 1; congr 1; congr 1; congr 1; congr 1; congr 1
-  exact kcf_swap3_mid
+  fperm [K2AnalyzeMem, K2CfMem, kittenAnalyzeRest, kittenCfRest]
 
 public theorem k2Analyze_to_k2Cf {E : KittenSub} {kPtr : BitVec 64} {ks : KittenState}
     {R : Mem 64 → Prop} {m : Mem 64} (hm : K2AnalyzeMem E kPtr ks R m) :
@@ -194,7 +169,7 @@ public theorem kcf_nodup_subset_length {n : Nat} :
         omega
       have hlen := ih hnd' hlt'
       have hle : xs.length ≤ (xs.erase m).length + 1 := by
-        rw [List.length_erase_of_mem hm]; cases xs <;> simp_all <;> omega
+        have := List.length_pos_of_mem hm; rw [List.length_erase_of_mem hm]; omega
       omega
     · exact Nat.le_trans (ih hnd fun x hx => by
         have h1 := hlt x hx; have hne : x ≠ m := fun heq => hm (heq ▸ hx); omega) (Nat.le_succ m)
@@ -250,16 +225,6 @@ private theorem kcf_countP_range_flip_at {n i : Nat} {p1 p2 : Nat → Bool}
     · rw [ih (by omega) (fun j hj hne => hoth j (by omega) hne)]
       simp only [List.countP_cons, List.countP_nil, hoth m (Nat.lt_succ_self m) (Ne.symm him)]
       omega
-
-private theorem kcf_exists_of_countP_pos {n : Nat} {p : Nat → Bool}
-    (hpos : 0 < (List.range n).countP p) : ∃ j < n, p j = true := by
-  by_cases hnone : ∃ j < n, p j = true
-  · exact hnone
-  · exfalso
-    have hz : (List.range n).countP p = 0 := by
-      rw [List.countP_eq_zero]; intro j hj; rw [List.mem_range] at hj
-      exact fun hc => hnone ⟨j, hj, hc⟩
-    omega
 
 public theorem kcf_countP_pos_init {E : KittenSub} {P : (Nat → Bool) → Prop} {ks : KittenState}
     (hE : E.Valid) (hinv : KittenInv E.cap P ks) (hmv : ks.max_v = E.mv32)
@@ -983,7 +948,7 @@ private theorem kcf_hdr29_eq (ks : KittenState) (h : ks.hdrTail.length = 7) :
   rw [List.getElem_append_right (by simp), List.getElem?_eq_getElem (by omega), Option.getD_some]
   simp
 
-@[reducible, expose] public noncomputable def kcfWatchBodyExpr (E : KittenSub) (kPtr : BitVec 64)
+@[reducible] private noncomputable def kcfWatchBodyExpr (E : KittenSub) (kPtr : BitVec 64)
     (nc bf : BitVec 32) (Js_c : Cont []) : Expr Val Cont [i32] :=
   let p_wh := kPtr + BitVec.ofNat 64 (4 * E.oWHead)
   let p_wl := kPtr + BitVec.ofNat 64 (4 * E.oWLink)
@@ -1150,7 +1115,14 @@ private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
     ftactic =>
       clear hmA
       rw [hkl0_get, hkl1_get]
-      rw [kittenMem_eq_watch, sep_assoc] at hm
+      have hm : (array (t := i32) kPtr (kittenHdrWords stL) ⋆
+          (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWHead)) stL.whead ⋆
+            (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWLink))
+              (kittenInterleave stL.wnext stL.wblit) ⋆
+              (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oClSz)) stL.clSz ⋆
+                (array (t := i32) (kPtr + BitVec.ofNat 64 (4 * E.oWTail)) stL.wtail ⋆
+                  (kittenWatchRest E kPtr stL ⋆ R)))))) m := by
+        rw [kittenMem_eq_watch] at hm; fperm hm
       sym =>
         fsteps_nogrp
         ftactic =>
@@ -1200,9 +1172,8 @@ private theorem kcf_connect_watch_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                       have hcsz_eq : ks2.clSz = stL.clSz := by rw [hks2_def]; rfl
                       have hrest_eq : kittenWatchRest E kPtr ks2 = kittenWatchRest E kPtr stL := by
                         rw [hks2_def]; rfl
-                      simp only [← hks2_def, kittenMem_eq_watch, sep_assoc, hhdr_eq, ← hwt_eq,
-                        hcsz_eq, hrest_eq]
-                      exact hm3
+                      rw [← hks2_def, kittenMem_eq_watch, hhdr_eq, ← hwt_eq, hcsz_eq, hrest_eq]
+                      fperm hm3
                 · intro _J2 hJ2
                   refine kcf_watch_tail_wp hmc_b.2 hl1 hwl_eq1 hw1.2 hsh1.whead_len hsh1.wtail_len
                     htl1_bd hsh1.wnext_len (by rw [pwl1_h, pwl0_h]) _J2 hm1' ?_
@@ -1337,8 +1308,7 @@ private theorem kcf_connect_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
                         (pk := (kittenHdrWords stL).set (116 / 4) (nu + 1#32)) rfl
                       rw [hhdr_u] at hmU
                       have hmU' : K2AnalyzeMem E kPtr stU R mU := by
-                        rw [hstU_eq]; dsimp only [K2AnalyzeMem]
-                        rw [k2a_units_to_front]; simp only [sep_assoc]; exact hmU
+                        rw [hstU_eq]; fperm [K2AnalyzeMem, kittenAnalyzeRest] hmU
                       exact hQ stF.nc stU mU hinvU hsyncU htlU
                         (hu_nv.trans (hL_nv.trans hpresF.nv))
                         (hu_lvl.trans (hL_lvl.trans hpresF.lvl))
@@ -1644,14 +1614,12 @@ private theorem kcf_copy_kl_loop_wp {Γ : Env} {Q : Post [i32]} {X : XPost}
 private theorem kcf_swap_kl_arena (A0 A1 A2 A3 A4 A5 KL A7 A8 A9 A10 AR REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (KL ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ (AR ⋆ REST)))))))))))) =
     (KL ⋆ (AR ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A7 ⋆ (A8 ⋆ (A9 ⋆ (A10 ⋆ REST)))))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 private theorem kcf_swap_cloff (A0 A1 A2 A3 A4 A5 A6 A7 A8 CO REST : Mem 64 → Prop) :
     (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ (CO ⋆ REST)))))))))) =
     (CO ⋆ (A0 ⋆ (A1 ⋆ (A2 ⋆ (A3 ⋆ (A4 ⋆ (A5 ⋆ (A6 ⋆ (A7 ⋆ (A8 ⋆ REST)))))))))) := by
-  funext m; apply propext
-  exact ⟨fun hm => sep_cast hm (by fperm), fun hm => sep_cast hm (by fperm)⟩
+  fperm
 
 @[reducible, expose] public noncomputable def kcfClOffEncExpr (E : KittenSub) (kPtr : BitVec 64)
     (nkl nc nant off32 : BitVec 32) : Expr Val Cont [i32] :=

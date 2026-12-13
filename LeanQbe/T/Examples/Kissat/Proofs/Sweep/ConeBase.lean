@@ -24,6 +24,8 @@ import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # V2 Cone Extraction Invariants & Pure Transitions (`Proofs.Sweep.ConeBase`)
@@ -212,7 +214,7 @@ public theorem cone_arrSet_unfold (h : FullHdr) (vs : ArrVals) :
        array (t := i32) h.work_stk1 vs.work_stk1 ⋆ array (t := i32) h.tarjan_mark vs.tarjan_mark ⋆
        array (t := i32) h.glue_used vs.glue_used ⋆
        array (t := i32) h.scratch_buf vs.scratch_buf) := by
-  simp only [sweepConeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp, sep_assoc]
+  simp only [sweepConeArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 public theorem cone_arrSet_carve_addImp (h : FullHdr) (vs : ArrVals) :
     ArrSet h sweepConeArrs vs =
@@ -225,8 +227,7 @@ public theorem cone_arrSet_carve_addImp (h : FullHdr) (vs : ArrVals) :
       [.values, .flags, .watch_vec, .repr, .arena, .watch_stk, .shrink_stk, .tarjan_mark] := by
     decide
   rw [hf] at h1
-  simpa only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp,
-    sep_assoc] using h1
+  rw [h1]; simp only [sweepAddImportedArrs, ArrSet.cons, ArrSet.nil, arrset_simp, sep_emp]; fperm
 
 /-! ## 2. V2 Cone Invariants (`ConeSwRefsOk`, `ConeGuOk`, `ConeInv`, `ConeBase`, `ConeSavedBase`) -/
 
@@ -247,7 +248,7 @@ public theorem coneSwRefsOk_push {h0 : FullHdr} {vs0 vs : ArrVals} {sw_n : BitVe
     (sw_n + 1#64).toNat = sw_n.toNat + 1 ∧
     ConeSwRefsOk h0 vs0 (vs.set .shrink_stk (vs.shrink_stk.set sw_n.toNat cr)) (sw_n + 1#64) := by
   have hmv := hb.dense.max_vars_lt; unfold dimacsBound at hmv
-  have h1 : (sw_n + 1#64).toNat = sw_n.toNat + 1 := by bv_omega
+  have h1 : (sw_n + 1#64).toNat = sw_n.toNat + 1 := by wnf_omega
   have hsl := cone_len_shrk hlen
   refine ⟨h1, by omega, fun i hi => ?_⟩
   rw [h1] at hi
@@ -944,7 +945,7 @@ public theorem cone_push_var_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h :
   have hscr_L : vs.scratch_buf.length = L.scrLen := hsb.hcone.scr_len.trans hL_scr.symm
   obtain ⟨h1280_lt, hscr'_len, hks_eq, hkext_eq, hkext_at⟩ :=
     cone_scr_set_kimp hL hscr_L hnv_lt_maxV 0xFFFFFFFF#32
-  have hnv1 : (nv + 1#32).toNat = nv.toNat + 1 := by bv_omega
+  have hnv1 : (nv + 1#32).toNat = nv.toNat + 1 := by wnf_omega
   have hne_ov : ∀ i < nv.toNat, (vs.work_stk1[i]?.getD 0#32).toNat ≠ ov.toNat :=
     fun i hi heq => by
       have hti := (hsb.hcone.fwd i hi).2; rw [heq, hmiss] at hti
@@ -959,7 +960,7 @@ public theorem cone_push_var_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h :
         simp only [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega : i + 1 < 2 ^ 32),
           Nat.mod_eq_of_lt (by omega : j + 1 < 2 ^ 32)] at htn; omega)
       (fun i hi => (hsb.hcone.fwd i hi).1) hov hne_ov
-  have hbv : nv + 1#32 = BitVec.ofNat 32 (nv.toNat + 1) := by bv_omega
+  have hbv : nv + 1#32 = BitVec.ofNat 32 (nv.toNat + 1) := by wnf_omega
   have hcv_ne_ov : cv.toNat ≠ ov.toNat := fun heq => by
     have ht := hsb.htmk; rw [heq, hmiss] at ht
     have htn := congrArg BitVec.toNat ht
@@ -1092,7 +1093,7 @@ public theorem cone_pop_var_ok {F0 : CNF Nat} {F_cur : List (List Nat)} {h0 h : 
     nv'.toNat = nv.toNat - 1 ∧ vr.toNat < vs.tarjan_mark.length ∧
     ConeSavedBase F0 F_cur h0 vs0 h vs' cv qi_l savedNv ws0 nv'.toNat sw_n lim := by
   intro nv' vr tmk' vs'
-  have hnv1 : nv'.toNat = nv.toNat - 1 := by dsimp only [nv']; bv_omega
+  have hnv1 : nv'.toNat = nv.toNat - 1 := by dsimp only [nv']; wnf_omega
   have hcv_le := hb.dense.cur_vars_le
   have hmv_ub := (kittenMaxVars_bounds hmin).2.1
   have htm_len := cone_len_tmk hsb.hlen

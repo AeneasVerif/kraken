@@ -10,6 +10,8 @@ public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
+import LeanQbe.T.Logic.FrameCalc.WnfLemmas
+meta import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
 # FrameCalc WP Proof for `kitten_max_vars` (`Proofs.Kitten.kitten_max_vars`)
@@ -58,6 +60,6 @@ public theorem kitten_max_vars_wp (Γ : Env) :
     fsteps
     all_goals ftactic =>
       exact Eq.mp (congrArg (fun v => Q (v, ()) m) (by
-        repeat (first | rfl | bv_omega | split))) hQ
+        repeat (first | rfl | wnf_omega | split))) hQ
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten
