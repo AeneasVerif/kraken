@@ -585,13 +585,16 @@ private theorem evalDagStep?_sound_literal {d : DagView} (M : Model d.sig)
   · have hdsR : SmtSort.real = d.nodeSort i := by rw [← hds, hok]
     rcases eq_some_of_isSome hq with ⟨q, hqEq⟩
     letI : RealField M.R := M.realField
+    dsimp only [evalLitOp?, NodeOp.casesLit, bind, Option.bind]
     rw [hqEq]; exact ⟨hdsR ▸ RealField.ofRat (R := M.R) q, congrArg some (dynVal_eq_cast hdsR _)⟩
   · have hdsB : SmtSort.bv w = d.nodeSort i := by rw [← hds, hbv]
     refine ⟨hdsB ▸ BitVec.ofNat w (limbsToNat limbs), ?_⟩
+    dsimp only [evalLitOp?, NodeOp.casesLit]
     conv => lhs; rw [← hdsB]
     exact congrArg some (dynVal_eq_cast hdsB _)
   · have hdsS : SmtSort.seq .char = d.nodeSort i := by rw [← hds, hok]
     rcases eq_some_of_isSome hcs with ⟨cs, hcsEq⟩
+    dsimp only [evalLitOp?, NodeOp.casesLit, bind, Option.bind]
     rw [hcsEq]; exact ⟨hdsS ▸ cs, congrArg some (dynVal_eq_cast hdsS _)⟩
 
 private theorem inv_binder_typing {acc : Array ValidNodeInfo} {op : NodeOp}
@@ -603,9 +606,8 @@ private theorem inv_binder_typing {acc : Array ValidNodeInfo} {op : NodeOp}
       allVarSymNodesB acc varNodes = true ∧
       (if h : bodyNode < acc.size then acc[bodyNode].sort == .bool else false) = true ∧
       declSort = .bool := by
-  unfold checkOpTypingB at hty
-  rcases hb with rfl | rfl <;>
-  · dsimp only at hty
+  rcases hb with rfl | rfl <;> (
+    dsimp only [checkOpTypingB] at hty
     rcases ite_false_elim hty with ⟨_, hty⟩
     cases hsp : splitInitLast? children with
     | none => rw [hsp] at hty; cases hty
@@ -613,7 +615,7 @@ private theorem inv_binder_typing {acc : Array ValidNodeInfo} {op : NodeOp}
       rcases pair with ⟨varNodes, bodyNode⟩
       rw [hsp] at hty; dsimp only at hty
       simp only [Bool.and_eq_true, beq_iff_eq] at hty
-      exact ⟨varNodes, bodyNode, rfl, hty.1.1.2, hty.1.2, hty.2⟩
+      exact ⟨varNodes, bodyNode, rfl, hty.1.1.2, hty.1.2, hty.2⟩)
 
 private theorem evalDagStep?_sound_pooled {d : DagView} {allSorts : Array SmtSort}
     {allSyms : Array (SymKind × FunSig)} {allNodes : Array ValidNodeInfo}
@@ -643,10 +645,8 @@ private theorem evalDagStep?_sound_pooled {d : DagView} {allSorts : Array SmtSor
   rcases extractBoundedPoolChildren?_of_extractPoolChildren?
     (d.poolForNode i) i r.a0.toNat r.a1.toNat children hpcI with
     ⟨bChildren, hbChildren, hbMap⟩
-  by_cases hfa : op == .forallOp
-  · have hopEq : op = .forallOp := nodeOp_eq_of_beq_binder (Or.inl rfl) hfa
-    subst hopEq
-    rcases inv_binder_typing (Or.inl rfl) hty with ⟨varNodes, bodyNode, hsp, hallV, _, hdsB⟩
+  by_cases hbind : op = .forallOp ∨ op = .existsOp
+  · rcases inv_binder_typing hbind hty with ⟨varNodes, bodyNode, hsp, hallV, _, hdsB⟩
     rw [← hbMap] at hsp
     rcases splitBoundedInitLast?_of_splitInitLast? bChildren varNodes bodyNode
       hsp with ⟨bVars, bBody, hbSp, hbVMap, _⟩
@@ -656,105 +656,56 @@ private theorem evalDagStep?_sound_pooled {d : DagView} {allSorts : Array SmtSor
       rw [hr] at hdv; dsimp only [bind, Option.bind] at hdv
       rw [hop] at hdv; dsimp only [bind, Option.bind] at hdv
       rw [har] at hdv; dsimp only [bind, Option.bind] at hdv
-      rw [hbChildren] at hdv; dsimp only at hdv
-      rw [hbSp] at hdv; dsimp only at hdv
-      cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-      | none => rw [hrv] at hdv; cases hdv
-      | some vars => rw [hrv] at hdv; cases hdv; exact hdsB.symm
+      rw [hbChildren] at hdv; rcases hbind with rfl | rfl <;> (
+        dsimp only at hdv; rw [hbSp] at hdv; dsimp only at hdv
+        cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) <;> rw [hrv] at hdv <;>
+          cases hdv <;> exact hdsB.symm)
     · intro op' hop' hnb'
       unfold DagView.nodeOp? at hop'
-      rw [hr] at hop'; dsimp only [bind, Option.bind] at hop'
-      rw [hop] at hop'
-      rcases Option.some.inj hop' with rfl
-      cases hnb'
+      rw [hr] at hop'; dsimp only [bind, Option.bind] at hop'; rw [hop] at hop'
+      rcases Option.some.inj hop' with rfl; rcases hbind with rfl | rfl <;> cases hnb'
     · intro hsb
       rcases d.resolveBinderVars?_of_strictBinders hvt hsb hppfx hallV with ⟨vars, hvars⟩
-      have hvars' : d.resolveBinderVars? (bVars.map Subtype.val) = some vars := by
-        rwa [hbVMap]
-      refine ⟨hdsB.symm ▸ evalForallVars vars
-        (fun env' => dynHolds (ih bBody.1 bBody.2 env')) env, ?_⟩
+      have hvars' : d.resolveBinderVars? (bVars.map Subtype.val) = some vars := by rwa [hbVMap]
+      let qFn : List (Nat × SmtSort) → (VarEnv M.R M.U M.D → Prop) →
+          VarEnv M.R M.U M.D → Prop :=
+        if op == .forallOp then evalForallVars else evalExistsVars
+      refine ⟨hdsB.symm ▸ qFn vars (fun env' => dynHolds (ih bBody.1 bBody.2 env')) env, ?_⟩
       unfold evalDagStep?
-      rw [hr]; dsimp only [bind, Option.bind]
-      rw [hop]; dsimp only [bind, Option.bind]
-      rw [har]; dsimp only [bind, Option.bind]
-      rw [hbChildren]; dsimp only
-      rw [hbSp]; dsimp only
-      rw [hvars']; dsimp only
-      exact congrArg some (dynVal_eq_cast hdsB.symm _)
-  · by_cases hex : op == .existsOp
-    · have hopEq : op = .existsOp := nodeOp_eq_of_beq_binder (Or.inr rfl) hex
-      subst hopEq
-      rcases inv_binder_typing (Or.inr rfl) hty with ⟨varNodes, bodyNode, hsp, hallV, _, hdsB⟩
-      rw [← hbMap] at hsp
-      rcases splitBoundedInitLast?_of_splitInitLast? bChildren varNodes bodyNode
-        hsp with ⟨bVars, bBody, hbSp, hbVMap, _⟩
-      refine ⟨?_, ?_, ?_⟩
-      · intro dv hdv
-        unfold evalDagStep? at hdv
-        rw [hr] at hdv; dsimp only [bind, Option.bind] at hdv
-        rw [hop] at hdv; dsimp only [bind, Option.bind] at hdv
-        rw [har] at hdv; dsimp only [bind, Option.bind] at hdv
-        rw [hbChildren] at hdv; dsimp only at hdv
-        rw [hbSp] at hdv; dsimp only at hdv
-        cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-        | none => rw [hrv] at hdv; cases hdv
-        | some vars => rw [hrv] at hdv; cases hdv; exact hdsB.symm
-      · intro op' hop' hnb'
-        unfold DagView.nodeOp? at hop'
-        rw [hr] at hop'; dsimp only [bind, Option.bind] at hop'
-        rw [hop] at hop'
-        rcases Option.some.inj hop' with rfl
-        cases hnb'
-      · intro hsb
-        rcases d.resolveBinderVars?_of_strictBinders hvt hsb hppfx hallV with ⟨vars, hvars⟩
-        have hvars' : d.resolveBinderVars? (bVars.map Subtype.val) = some vars := by
-          rwa [hbVMap]
-        refine ⟨hdsB.symm ▸ evalExistsVars vars
-          (fun env' => dynHolds (ih bBody.1 bBody.2 env')) env, ?_⟩
-        unfold evalDagStep?
-        rw [hr]; dsimp only [bind, Option.bind]
-        rw [hop]; dsimp only [bind, Option.bind]
-        rw [har]; dsimp only [bind, Option.bind]
-        rw [hbChildren]; dsimp only
-        rw [hbSp]; dsimp only
-        rw [hvars']; dsimp only
-        exact congrArg some (dynVal_eq_cast hdsB.symm _)
-    · have hnb : isBinderNodeOp op = false := by
-        apply Bool.eq_false_iff.mpr; intro hb
-        rcases (Wire.isBinderNodeOp_eq_true_iff op).mp hb with rfl | rfl | rfl
-        · exact hfa rfl
-        · exact hex rfl
-        · unfold checkOpTypingB at hty; cases hty
-      have hms : (bChildren.map fun ⟨c, hc⟩ => ih c hc env).map Sigma.fst =
-          (bChildren.map Subtype.val).map
-            (fun c => if h : c < pref.size then pref[c].sort else .bool) := by
-        rw [List.map_map, List.map_map]
-        apply List.map_congr_left
-        rintro ⟨c, hc⟩ _
-        have hcp : c < pref.size := by omega
-        dsimp only [Function.comp]
-        rw [hih c hc env, dite_eq_left hcp]
-        exact (hprefSort c hcp).symm
-      have hnat : ∀ c ∈ bChildren.map Subtype.val,
-          (if h : c < pref.size then pref[c].natLit? else none) = d.natLitAt? c := by
-        intro c hc
-        rcases List.mem_map.mp hc with ⟨⟨c', hc'⟩, _, rfl⟩
-        have hcp : c' < pref.size := by omega
-        rw [dite_eq_left hcp]
-        exact hprefNat c' hcp
-      rw [← hbMap] at hty
-      rcases evalDagPureOp?_sound M hnb hty hms hnat with ⟨v, hv⟩
-      have hstep : evalDagStep? d M i ih env = some ⟨d.nodeSort i, v⟩ := by
-        unfold evalDagStep?
-        rw [hr]; dsimp only [bind, Option.bind]
-        rw [hop]; dsimp only [bind, Option.bind]
-        rw [har]; dsimp only [bind, Option.bind]
-        rw [hbChildren]; dsimp only
-        rw [ite_eq_right hfa, ite_eq_right hex]
-        exact hv
-      exact ⟨fun dv hdv => by
-        have := Option.some.inj (hstep.symm.trans hdv); rw [← this],
-        fun _ _ _ => ⟨v, hstep⟩, fun _ => ⟨v, hstep⟩⟩
+      rw [hr]; dsimp only [bind, Option.bind]; rw [hop]; dsimp only [bind, Option.bind]
+      rw [har]; dsimp only [bind, Option.bind]; rw [hbChildren]
+      rcases hbind with rfl | rfl <;> (
+        dsimp only [qFn]; rw [hbSp]; dsimp only; rw [hvars']; dsimp only
+        exact congrArg some (dynVal_eq_cast hdsB.symm _))
+  · have hfa : ¬ (op == .forallOp) = true := fun h => hbind (.inl ((NodeOp.beq_iff _ _).mp h))
+    have hex : ¬ (op == .existsOp) = true := fun h => hbind (.inr ((NodeOp.beq_iff _ _).mp h))
+    have hnb : isBinderNodeOp op = false := by
+      apply Bool.eq_false_iff.mpr; intro hb
+      rcases (Wire.isBinderNodeOp_eq_true_iff op).mp hb with rfl | rfl | rfl
+      · exact hbind (.inl rfl)
+      · exact hbind (.inr rfl)
+      · dsimp only [checkOpTypingB] at hty; cases hty
+    have hms : (bChildren.map fun ⟨c, hc⟩ => ih c hc env).map Sigma.fst =
+        (bChildren.map Subtype.val).map
+          (fun c => if h : c < pref.size then pref[c].sort else .bool) := by
+      rw [List.map_map, List.map_map]; apply List.map_congr_left
+      rintro ⟨c, hc⟩ _; have hcp : c < pref.size := by omega
+      dsimp only [Function.comp]; rw [hih c hc env, dite_eq_left hcp]
+      exact (hprefSort c hcp).symm
+    have hnat : ∀ c ∈ bChildren.map Subtype.val,
+        (if h : c < pref.size then pref[c].natLit? else none) = d.natLitAt? c := by
+      intro c hc; rcases List.mem_map.mp hc with ⟨⟨c', hc'⟩, _, rfl⟩
+      have hcp : c' < pref.size := by omega
+      rw [dite_eq_left hcp]; exact hprefNat c' hcp
+    rw [← hbMap] at hty
+    rcases evalDagPureOp?_sound M hnb hty hms hnat with ⟨v, hv⟩
+    have hstep : evalDagStep? d M i ih env = some ⟨d.nodeSort i, v⟩ := by
+      unfold evalDagStep?
+      rw [hr]; dsimp only [bind, Option.bind]; rw [hop]; dsimp only [bind, Option.bind]
+      rw [har]; dsimp only [bind, Option.bind]; rw [hbChildren]; dsimp only
+      rw [ite_eq_right hfa, ite_eq_right hex]; exact hv
+    exact ⟨fun dv hdv => by have := Option.some.inj (hstep.symm.trans hdv); rw [← this],
+      fun _ _ _ => ⟨v, hstep⟩, fun _ => ⟨v, hstep⟩⟩
 
 /-- Single-step typing soundness for `evalDagStep?`. -/
 private theorem evalDagStep?_sound_step {d : DagView} {allSorts : Array SmtSort}
@@ -1027,60 +978,45 @@ private theorem evalDagNode?_eq_of_step {d : DagView} {allSorts : Array SmtSort}
       | none => rw [hb] at hstep; cases hstep
       | some bChildren =>
         rw [hb] at hstep; dsimp only at hstep ⊢
-        by_cases hfa : op == .forallOp
-        · rw [ite_eq_left hfa] at hstep ⊢
+        have hbindStep (qFn : List (Nat × SmtSort) → (VarEnv M.R M.U M.D → Prop) →
+            VarEnv M.R M.U M.D → Prop)
+            (hbind : op = .forallOp ∨ op = .existsOp)
+            (hs : (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                      let vars ← d.resolveBinderVars? (bVars.map Subtype.val)
+                      some (⟨.bool, qFn vars (fun env' => dynHolds (d.evalDagNode M bBody.1 env'))
+                        env⟩ : DynVal M.R M.U M.D)) = some dv) :
+            (do let (bVars, bBody) ← splitBoundedInitLast? bChildren
+                let vars ← d.resolveBinderVars? (bVars.map Subtype.val)
+                if @ite Bool (∀ env', ∃ P : Prop, d.evalDagNode? M bBody.1 env' = some ⟨.bool, P⟩)
+                    (Classical.propDecidable _) true false then
+                  some ⟨.bool, qFn vars
+                    (fun env' => match d.evalDagNode? M bBody.1 env' with
+                      | some dv => dynHolds dv | none => False) env⟩
+                else none) = some dv := by
           cases hsp : splitBoundedInitLast? bChildren with
-          | none => rw [hsp] at hstep; cases hstep
+          | none => rw [hsp] at hs; cases hs
           | some pair =>
-            rcases pair with ⟨bVars, bBody⟩
-            rw [hsp] at hstep; dsimp only at hstep ⊢
+            rcases pair with ⟨bVars, bBody⟩; rw [hsp] at hs; dsimp only [bind, Option.bind] at hs ⊢
             cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-            | none => rw [hrv] at hstep; cases hstep
+            | none => rw [hrv] at hs; cases hs
             | some vars =>
-              rw [hrv] at hstep; dsimp only at hstep ⊢
-              have hopEq : op = .forallOp := nodeOp_eq_of_beq_binder (Or.inl rfl) hfa
-              have hbodySort := binder_body_sort_bool hvt hi hop (Or.inl hopEq) har hpsz hppfx
-                hrec hb hsp
+              rw [hrv] at hs; dsimp only at hs ⊢
+              have hbodySort := binder_body_sort_bool hvt hi hop hbind har hpsz hppfx hrec hb hsp
               have hall : ∀ env', ∃ P : Prop, d.evalDagNode? M bBody.1 env' = some ⟨.bool, P⟩ := by
                 intro env'; rcases hih bBody.1 bBody.2 env' with ⟨v, hv⟩
                 exact ⟨(hbodySort ▸ v : Value M.R M.U M.D .bool),
                   by rw [hv, dynVal_eq_cast hbodySort v]⟩
-              have hite : (@ite Bool
-                  (∀ env', ∃ P : Prop, d.evalDagNode? M bBody.1 env' = some ⟨.bool, P⟩)
-                  (Classical.propDecidable _) true false) = true := ite_eq_left hall
-              rw [ite_eq_left hite]
-              rw [← hstep]
-              congr 1; congr 1
-              apply congrArg (fun k => evalForallVars vars k env)
+              rw [ite_eq_left (ite_eq_left hall : (@ite Bool _ (Classical.propDecidable _)
+                true false) = true), ← hs]
+              congr 1; congr 1; apply congrArg (fun k => qFn vars k env)
               funext env'; rw [hihEq bBody.1 bBody.2 env']
+        by_cases hfa : op == .forallOp
+        · rw [ite_eq_left hfa] at hstep ⊢
+          exact hbindStep evalForallVars (.inl (nodeOp_eq_of_beq_binder (.inl rfl) hfa)) hstep
         · rw [ite_eq_right hfa] at hstep ⊢
           by_cases hex : op == .existsOp
           · rw [ite_eq_left hex] at hstep ⊢
-            cases hsp : splitBoundedInitLast? bChildren with
-            | none => rw [hsp] at hstep; cases hstep
-            | some pair =>
-              rcases pair with ⟨bVars, bBody⟩
-              rw [hsp] at hstep; dsimp only at hstep ⊢
-              cases hrv : d.resolveBinderVars? (bVars.map Subtype.val) with
-              | none => rw [hrv] at hstep; cases hstep
-              | some vars =>
-                rw [hrv] at hstep; dsimp only at hstep ⊢
-                have hopEq : op = .existsOp := nodeOp_eq_of_beq_binder (Or.inr rfl) hex
-                have hbodySort := binder_body_sort_bool hvt hi hop (Or.inr hopEq) har hpsz hppfx
-                  hrec hb hsp
-                have hall : ∀ env', ∃ P : Prop,
-                    d.evalDagNode? M bBody.1 env' = some ⟨.bool, P⟩ := by
-                  intro env'; rcases hih bBody.1 bBody.2 env' with ⟨v, hv⟩
-                  exact ⟨(hbodySort ▸ v : Value M.R M.U M.D .bool),
-                    by rw [hv, dynVal_eq_cast hbodySort v]⟩
-                have hite : (@ite Bool
-                    (∀ env', ∃ P : Prop, d.evalDagNode? M bBody.1 env' = some ⟨.bool, P⟩)
-                    (Classical.propDecidable _) true false) = true := ite_eq_left hall
-                rw [ite_eq_left hite]
-                rw [← hstep]
-                congr 1; congr 1
-                apply congrArg (fun k => evalExistsVars vars k env)
-                funext env'; rw [hihEq bBody.1 bBody.2 env']
+            exact hbindStep evalExistsVars (.inr (nodeOp_eq_of_beq_binder (.inr rfl) hex)) hstep
           · rw [ite_eq_right hex] at hstep ⊢
             have hel : evalBoundedList? (fun y _ => d.evalDagNode? M y env) bChildren =
                 some (bChildren.map fun ⟨c, _⟩ => d.evalDagNode M c env) :=
@@ -1317,8 +1253,7 @@ public theorem DagView.evalDagNode_isImpliesNodeB {d : DagView} (hwf : d.Wf) (M 
   rcases hin2 har with ⟨_, hc0P, hc1P, hty⟩
   have hc0 : r'.a0.toNat < concl.toNat := by omega
   have hc1 : r'.a1.toNat < concl.toNat := by omega
-  unfold checkOpTypingB at hty
-  dsimp only [List.map] at hty
+  dsimp only [checkOpTypingB, List.map] at hty
   rw [dite_eq_left hc0P, dite_eq_left hc1P] at hty
   simp only [Bool.and_eq_true, beq_iff_eq, List.cons.injEq, and_true] at hty
   have hsortOf : ∀ c (hc : c < pref.size), pref[c].sort = d.nodeSort c := by
@@ -1427,7 +1362,7 @@ public theorem DagView.evalDagNode_bvLit {d : DagView} (M : Model d.sig) {i w : 
   unfold evalDagStep evalDagStep?
   rw [hr]; dsimp only [bind, Option.bind]
   rw [hop, NodeOp.ofUInt16?_toUInt16, har]; dsimp only [bind, Option.bind]
-  rw [hl]; dsimp only
+  rw [hl]; dsimp only [evalLitOp?, NodeOp.casesLit]
   rw [hsort]; rfl
 
 /-- Semantic equation for `.varSym` `symRef` nodes. -/

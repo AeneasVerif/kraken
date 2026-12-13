@@ -34,6 +34,23 @@ open LeanQbe.T.Examples.Cpc.SmtLib2
 
 @[expose] public section
 
+/-- Dispatch over the 5 literal `NodeOp` constructors without generating `_sparseCasesOn`. -/
+abbrev NodeOp.casesLit {α : Sort _} (op : NodeOp) (iP iN bL sL rL d : α) : α :=
+  NodeOp.casesOn op
+    d d d d iP iN bL sL d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+    rL
+    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+    d d d
+
+/-- Dispatch over the 4 control `StepOp` constructors without generating `_sparseCasesOn`. -/
+abbrev StepOp.casesCtrl {α : Sort _} (opc : StepOp) (a l pu po d : α) : α :=
+  StepOp.casesOn opc
+    a l pu po
+    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+    d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+
 /-! ## 1. Validation Mode & Canonical `STR_LIT` `u64` Limb Codec -/
 
 /-- Pass-1 DAG validation profile (`qfBasic` = CPC Phase 0–2; `fullDtQuant` = Sundance/Phase 3). -/
@@ -434,28 +451,24 @@ def validateNodeRec? (localPool : Array UInt32) (localLits : Array UInt64)
       if r.a0.toNat + r.a1.toNat > localLits.size then none
       else do
         let limbs ← extractLitLimbs? localLits r.a0.toNat r.a1.toNat
-        match op with
-        | .intPos =>
-          if declSort == .int && nonZeroTopLimbB limbs then
-            some { sort := .int, natLit? := some (limbsToNat limbs) }
-          else none
-        | .intNeg =>
-          if declSort == .int && !limbs.isEmpty && nonZeroTopLimbB limbs then
-            some { sort := .int }
-          else none
-        | .realLit =>
-          if declSort == .real && (limbsToRat? limbs).isSome then
-            some { sort := .real }
-          else none
-        | .bvLit =>
-          match declSort with
-          | .bv w => if bvLitCanonicalB w limbs then some { sort := .bv w } else none
-          | _ => none
-        | .strLit =>
-          if declSort == .seq .char && (limbsToSmtString? limbs).isSome then
-            some { sort := .seq .char }
-          else none
-        | _ => none
+        let d : Unit → Option ValidNodeInfo := fun _ => none
+        (NodeOp.casesOn (motive := fun _ => Unit → Option ValidNodeInfo) op
+          d d d d
+          (fun _ => if declSort == .int && nonZeroTopLimbB limbs then
+            some { sort := .int, natLit? := some (limbsToNat limbs) } else none)
+          (fun _ => if declSort == .int && !limbs.isEmpty && nonZeroTopLimbB limbs then
+            some { sort := .int } else none)
+          (fun _ => match declSort with
+           | .bv w => if bvLitCanonicalB w limbs then some { sort := .bv w } else none
+           | _ => none)
+          (fun _ => if declSort == .seq .char && (limbsToSmtString? limbs).isSome then
+            some { sort := .seq .char } else none)
+          d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+          (fun _ => if declSort == .real && (limbsToRat? limbs).isSome then
+            some { sort := .real } else none)
+          d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+          d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+          d d d d d d d d d) ()
     | .inline0 =>
       if isNonOpNodeTag op || isBinderNodeOp op || r.a0 != 0 || r.a1 != 0 then none
       else if checkOpTypingB acc op [] declSort then some { sort := declSort }
@@ -715,49 +728,44 @@ def validateCertStepsLoop (p : Prob) (c : Cert) (allNodes : Array ValidNodeInfo)
           if !premsOk then false
           else
             let concl := s.header.concl
-            match opc with
-            | .assume =>
-              if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
-              else
-                let slot := s.args[0]!.toNat
-                if hSlot : slot < p.asserts.size then
-                  p.asserts[slot] == concl &&
-                  validateCertStepsLoop p c allNodes (stepIdx + 1)
-                    (facts.push (some concl)) scopes rest
-                else false
-            | .lemma =>
-              if s.prems.size != 0 || s.args.size != 1 then false
-              else
-                let slot := s.args[0]!.toNat
-                if hSlot : slot < p.lemmas.size then
-                  p.lemmas[slot] == concl &&
-                  validateCertStepsLoop p c allNodes (stepIdx + 1)
-                    (facts.push (some concl)) scopes rest
-                else false
-            | .push =>
-              if s.prems.size != 0 || s.args.size != 0 then false
-              else
-                let scopes' := (stepIdx, concl) :: scopes
-                scopes'.length ≤ c.header.maxDepth.toNat &&
-                validateCertStepsLoop p c allNodes (stepIdx + 1)
-                  (facts.push (some concl)) scopes' rest
-            | .pop =>
-              match scopes with
-              | [] => false
-              | (pushIdx, asmTid) :: scopesTail =>
-                if s.prems.size != 1 || s.args.size != 0 then false
+            let d : Unit → Bool := fun _ =>
+              validateCertStepsLoop p c allNodes (stepIdx + 1) (facts.push (some concl)) scopes rest
+            (StepOp.casesOn (motive := fun _ => Unit → Bool) opc
+              (fun _ =>
+                if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
                 else
-                  let bodyFact := s.prems[0]!.toNat
-                  match facts[bodyFact]? with
-                  | some (some bodyTid) =>
-                    isImpliesNodeB p c concl asmTid bodyTid &&
-                    let cleared := clearPoppedFacts facts pushIdx
-                    validateCertStepsLoop p c allNodes (stepIdx + 1)
-                      (cleared.push (some concl)) scopesTail rest
-                  | _ => false
-            | _ =>
-              validateCertStepsLoop p c allNodes (stepIdx + 1)
-                (facts.push (some concl)) scopes rest
+                  let slot := s.args[0]!.toNat
+                  if hSlot : slot < p.asserts.size then p.asserts[slot] == concl && d ()
+                  else false)
+              (fun _ =>
+                if s.prems.size != 0 || s.args.size != 1 then false
+                else
+                  let slot := s.args[0]!.toNat
+                  if hSlot : slot < p.lemmas.size then p.lemmas[slot] == concl && d ()
+                  else false)
+              (fun _ =>
+                if s.prems.size != 0 || s.args.size != 0 then false
+                else
+                  let scopes' := (stepIdx, concl) :: scopes
+                  scopes'.length ≤ c.header.maxDepth.toNat &&
+                  validateCertStepsLoop p c allNodes (stepIdx + 1)
+                    (facts.push (some concl)) scopes' rest)
+              (fun _ =>
+                match scopes with
+                | [] => false
+                | (pushIdx, asmTid) :: scopesTail =>
+                  if s.prems.size != 1 || s.args.size != 0 then false
+                  else
+                    match facts[s.prems[0]!.toNat]? with
+                    | some (some bodyTid) =>
+                      isImpliesNodeB p c concl asmTid bodyTid &&
+                      validateCertStepsLoop p c allNodes (stepIdx + 1)
+                        ((clearPoppedFacts facts pushIdx).push (some concl)) scopesTail rest
+                    | _ => false)
+              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+              d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d d
+              d d d d d d d d d d d d) ()
       else false
 
 /-- Computable Boolean decision procedure for full `(Prob, Cert)` Ruling 2 `DagWf` (`qfBasic`). -/

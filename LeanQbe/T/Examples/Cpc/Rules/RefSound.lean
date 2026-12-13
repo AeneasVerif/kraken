@@ -401,6 +401,43 @@ theorem noExtraRuleChecker_refines : ExtraRuleRefines noExtraRuleChecker noExtra
   intro _ _ _ _ h
   simp [noExtraRuleChecker] at h
 
+private theorem replayStep_nonCtrl_eq (checkExtra : ExtraRuleChecker) (vd : ValidatedDag)
+    (st : RefState) (step : StepRec) (opc : StepOp) (premTerms : List TermId)
+    (hop : StepOp.ofUInt16? step.header.opc = some opc)
+    (hFrm : (step.header.flags != stepFlagNone || !step.frameValidB) = false)
+    (hConcl : step.header.concl.toNat < vd.allNodes.size)
+    (hSort : (vd.allNodes[step.header.concl.toNat].sort != .bool) = false)
+    (hPrems : resolveRefPrems? st step.prems.toList = some premTerms)
+    (hCtrl : ∀ (a l pu po dflt : Bool), opc.casesCtrl a l pu po dflt = dflt) :
+    replayStep checkExtra vd st step =
+      if checkExtra vd step premTerms then some (st.pushFact step.header.concl st.scopes)
+      else none := by
+  have hf : opc.casesCtrl true true true true false = false := hCtrl true true true true false
+  unfold replayStep; rw [hop]
+  simp only [hFrm, Bool.false_eq_true, ↓reduceIte, hConcl, ↓reduceDIte, hSort, hPrems]
+  cases opc <;> first | (cases hf; done) | dsimp only
+
+private theorem replaySlot_inv {tbl : Array TermId} {args : Array UInt32} {concl : TermId}
+    {st st' : RefState}
+    (hStep : (match args.toList with
+      | [slot] => if hSlot : slot.toNat < tbl.size then
+          if tbl[slot.toNat] == concl then some (st.pushFact concl st.scopes) else none
+        else none
+      | _ => none) = some st') :
+    (∃ slot : UInt32, args.toList = [slot] ∧
+      ∃ hSlot : slot.toNat < tbl.size, tbl[slot.toNat] = concl) ∧
+    st' = st.pushFact concl st.scopes := by
+  rcases hArgs : args.toList with _ | ⟨slot, _ | _⟩ <;> rw [hArgs] at hStep <;>
+    try (cases hStep; done)
+  dsimp only at hStep
+  by_cases hSlot : slot.toNat < tbl.size
+  · simp only [hSlot, ↓reduceDIte] at hStep
+    by_cases hEq : tbl[slot.toNat] == concl
+    · simp only [hEq, ↓reduceIte, Option.some.injEq] at hStep
+      exact ⟨⟨slot, rfl, hSlot, beq_iff_eq.mp hEq⟩, hStep.symm⟩
+    · simp [hEq] at hStep
+  · simp [hSlot] at hStep
+
 theorem replayStep_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}
     (hRef : ExtraRuleRefines checkExtra R) {vd : ValidatedDag}
     (hdag : DagTablesWf vd.prob vd.cert vd.allSorts vd.allSyms vd.allNodes)
@@ -410,6 +447,7 @@ theorem replayStep_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}
     RefStateInv st' ∧
     StepOk R vd.prob vd.cert vd.allNodes (refStateToReplay st) step (refStateToReplay st') := by
   rcases hInv with ⟨hLive, hScWf⟩
+  have hStep0 := hStep
   unfold replayStep at hStep
   cases hop : StepOp.ofUInt16? step.header.opc with
   | none => simp [hop] at hStep
@@ -436,71 +474,30 @@ theorem replayStep_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}
             have hPremsRep : resolvePrems? (refStateToReplay st) step.prems.toList =
                 some premTerms := by
               rw [← resolveRefPrems?_eq]; exact hPrems
-            cases opc with
-            | assume =>
-              dsimp only at hStep
+            rcases StepOp.casesCtrl_elim opc with rfl | rfl | rfl | rfl | hother
+            · dsimp only at hStep
               by_cases hCond : !st.scopes.isEmpty || step.prems.size != 0
               · simp [hCond] at hStep
               · simp only [hCond, Bool.false_eq_true, ↓reduceIte] at hStep
                 have hCond' := Bool.eq_false_iff.mpr hCond
                 simp only [Bool.or_eq_false_iff, Bool.not_eq_false', bne_eq_false_iff_eq] at hCond'
                 have hScNil : st.scopes = [] := by
-                  cases hs : st.scopes with
-                  | nil => rfl
-                  | cons _ _ => simp [hs] at hCond'
-                cases hArgs : step.args.toList with
-                | nil => simp [hArgs] at hStep
-                | cons slot tail =>
-                  cases tail with
-                  | cons _ _ => simp [hArgs] at hStep
-                  | nil =>
-                    simp only [hArgs] at hStep
-                    by_cases hSlot : slot.toNat < vd.prob.asserts.size
-                    · simp only [hSlot, ↓reduceDIte] at hStep
-                      by_cases hEq : vd.prob.asserts[slot.toNat] == step.header.concl
-                      · simp only [hEq, ↓reduceIte, Option.some.injEq] at hStep
-                        subst hStep
-                        have hSlotEq : vd.prob.asserts[slot.toNat] = step.header.concl :=
-                          beq_iff_eq.mp hEq
-                        refine ⟨⟨liveFactsInv_push hLive _,
-                          scopeStackWf_mono hScWf (Nat.le_succ _)⟩, ?_⟩
-                        refine ⟨hFlags, hFrame, ⟨hConcl, hConclBool⟩, .assume, premTerms,
-                          hop, hPremsRep, ?_⟩
-                        refine ⟨by simp [refStateToReplay, hScNil], hCond'.2,
-                          ⟨slot, hArgs, hSlot, hSlotEq⟩, rfl⟩
-                      · simp [hEq] at hStep
-                    · simp [hSlot] at hStep
-            | lemma =>
-              dsimp only at hStep
+                  cases hs : st.scopes with | nil => rfl | cons _ _ => simp [hs] at hCond'
+                rcases replaySlot_inv hStep with ⟨hSlot, rfl⟩
+                exact ⟨⟨liveFactsInv_push hLive _, scopeStackWf_mono hScWf (Nat.le_succ _)⟩,
+                  hFlags, hFrame, ⟨hConcl, hConclBool⟩, .assume, premTerms, hop, hPremsRep,
+                  by simp [refStateToReplay, hScNil], hCond'.2, hSlot, rfl⟩
+            · dsimp only at hStep
               by_cases hPrems0 : step.prems.size != 0
               · simp [hPrems0] at hStep
               · simp only [hPrems0, Bool.false_eq_true, ↓reduceIte] at hStep
                 have hP0 : step.prems.size = 0 := by
-                  have h' := Bool.eq_false_iff.mpr hPrems0
-                  simpa [bne_eq_false_iff_eq] using h'
-                cases hArgs : step.args.toList with
-                | nil => simp [hArgs] at hStep
-                | cons slot tail =>
-                  cases tail with
-                  | cons _ _ => simp [hArgs] at hStep
-                  | nil =>
-                    simp only [hArgs] at hStep
-                    by_cases hSlot : slot.toNat < vd.prob.lemmas.size
-                    · simp only [hSlot, ↓reduceDIte] at hStep
-                      by_cases hEq : vd.prob.lemmas[slot.toNat] == step.header.concl
-                      · simp only [hEq, ↓reduceIte, Option.some.injEq] at hStep
-                        subst hStep
-                        have hSlotEq : vd.prob.lemmas[slot.toNat] = step.header.concl :=
-                          beq_iff_eq.mp hEq
-                        refine ⟨⟨liveFactsInv_push hLive _,
-                          scopeStackWf_mono hScWf (Nat.le_succ _)⟩, ?_⟩
-                        refine ⟨hFlags, hFrame, ⟨hConcl, hConclBool⟩, .lemma, premTerms,
-                          hop, hPremsRep, ?_⟩
-                        exact ⟨hP0, ⟨slot, hArgs, hSlot, hSlotEq⟩, rfl⟩
-                      · simp [hEq] at hStep
-                    · simp [hSlot] at hStep
-            | push =>
-              dsimp only at hStep
+                  simpa [bne_eq_false_iff_eq] using Bool.eq_false_iff.mpr hPrems0
+                rcases replaySlot_inv hStep with ⟨hSlot, rfl⟩
+                exact ⟨⟨liveFactsInv_push hLive _, scopeStackWf_mono hScWf (Nat.le_succ _)⟩,
+                  hFlags, hFrame, ⟨hConcl, hConclBool⟩, .lemma, premTerms, hop, hPremsRep,
+                  hP0, hSlot, rfl⟩
+            · dsimp only at hStep
               by_cases hBad : step.prems.size != 0 || step.args.size != 0
               · simp [hBad] at hStep
               · simp only [hBad, Bool.false_eq_true, ↓reduceIte] at hStep
@@ -516,8 +513,7 @@ theorem replayStep_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}
                   refine ⟨hBad'.1, hBad'.2, by simpa [refStateToReplay] using hDep, ?_⟩
                   rfl
                 · simp [hDep] at hStep
-            | pop =>
-              dsimp only at hStep
+            · dsimp only at hStep
               cases hSc : st.scopes with
               | nil => simp [hSc] at hStep
               | cons sc rest =>
@@ -571,17 +567,19 @@ theorem replayStep_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}
                           by simp [refStateToReplay, hSc], hBad'.1, hBad'.2, rfl, hImpB,
                           rfl, rfl, hPopUpd⟩
                       · simp [hImp] at hStep
-            | _ =>
-              dsimp only at hStep
+            · rw [replayStep_nonCtrl_eq checkExtra vd st step opc premTerms hop
+                (Bool.eq_false_iff.mpr hFrm) hConcl (Bool.eq_false_iff.mpr hSort) hPrems
+                (fun a l pu po dflt => hother a l pu po dflt)] at hStep0
               by_cases hEx : checkExtra vd step premTerms = true
-              · simp only [hEx, ↓reduceIte, Option.some.injEq] at hStep
-                subst hStep
+              · simp only [hEx, ↓reduceIte, Option.some.injEq] at hStep0
+                subst hStep0
                 refine ⟨⟨liveFactsInv_push hLive _,
                   scopeStackWf_mono hScWf (Nat.le_succ _)⟩, ?_⟩
-                refine ⟨hFlags, hFrame, ⟨hConcl, hConclBool⟩, _, premTerms,
+                refine ⟨hFlags, hFrame, ⟨hConcl, hConclBool⟩, opc, premTerms,
                   hop, hPremsRep, ?_⟩
+                rw [hother]
                 exact ⟨hRef vd step premTerms hdag hEx, rfl⟩
-              · simp [hEx] at hStep
+              · simp [hEx] at hStep0
       · simp [hConcl] at hStep
 
 theorem replayStepsLoop_sound {checkExtra : ExtraRuleChecker} {R : StepRulePred}

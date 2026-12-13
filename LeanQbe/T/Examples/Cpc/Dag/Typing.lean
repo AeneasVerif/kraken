@@ -587,72 +587,6 @@ public theorem allBoolNodeIdsB_spec {nodeInfos : Array ValidNodeInfo} {ids : Lis
   rcases dite_false_elim h1 with ⟨hlt, h1⟩
   exact ⟨hlt, beq_iff_eq.mp h1⟩
 
-private theorem validateCertStepsLoop_cons_eq (p : Prob) (c : Cert)
-    (allNodes : Array ValidNodeInfo) (stepIdx : Nat)
-    (facts : Array (Option TermId)) (scopes : List (Nat × TermId))
-    (s : StepRec) (rest : List StepRec) :
-    validateCertStepsLoop p c allNodes stepIdx facts scopes (s :: rest) =
-      match StepOp.ofUInt16? s.header.opc with
-      | none => false
-      | some opc =>
-        if s.header.flags != stepFlagNone then false
-        else if !s.frameValidB then false
-        else if hConcl : s.header.concl.toNat < allNodes.size then
-          if allNodes[s.header.concl.toNat].sort != .bool then false
-          else
-            let premsOk := s.prems.toList.all fun pf =>
-              pf.toNat < stepIdx &&
-              match facts[pf.toNat]? with
-              | some (some _) => true
-              | _ => false
-            if !premsOk then false
-            else
-              let concl := s.header.concl
-              match opc with
-              | .assume =>
-                if !scopes.isEmpty || s.prems.size != 0 || s.args.size != 1 then false
-                else
-                  let slot := s.args[0]!.toNat
-                  if hSlot : slot < p.asserts.size then
-                    p.asserts[slot] == concl &&
-                    validateCertStepsLoop p c allNodes (stepIdx + 1)
-                      (facts.push (some concl)) scopes rest
-                  else false
-              | .lemma =>
-                if s.prems.size != 0 || s.args.size != 1 then false
-                else
-                  let slot := s.args[0]!.toNat
-                  if hSlot : slot < p.lemmas.size then
-                    p.lemmas[slot] == concl &&
-                    validateCertStepsLoop p c allNodes (stepIdx + 1)
-                      (facts.push (some concl)) scopes rest
-                  else false
-              | .push =>
-                if s.prems.size != 0 || s.args.size != 0 then false
-                else
-                  let scopes' := (stepIdx, concl) :: scopes
-                  scopes'.length ≤ c.header.maxDepth.toNat &&
-                  validateCertStepsLoop p c allNodes (stepIdx + 1)
-                    (facts.push (some concl)) scopes' rest
-              | .pop =>
-                match scopes with
-                | [] => false
-                | (pushIdx, asmTid) :: scopesTail =>
-                  if s.prems.size != 1 || s.args.size != 0 then false
-                  else
-                    let bodyFact := s.prems[0]!.toNat
-                    match facts[bodyFact]? with
-                    | some (some bodyTid) =>
-                      isImpliesNodeB p c concl asmTid bodyTid &&
-                      let cleared := clearPoppedFacts facts pushIdx
-                      validateCertStepsLoop p c allNodes (stepIdx + 1)
-                        (cleared.push (some concl)) scopesTail rest
-                    | _ => false
-              | _ =>
-                validateCertStepsLoop p c allNodes (stepIdx + 1)
-                  (facts.push (some concl)) scopes rest
-        else false := rfl
-
 public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
     (allNodes : Array ValidNodeInfo) :
     ∀ (steps : List StepRec) (stepIdx : Nat) (facts : Array (Option TermId))
@@ -669,7 +603,7 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
   | nil => intro _ _ _ _ _ hs; simp at hs
   | cons s rest ih =>
     intro stepIdx facts scopes h t ht
-    rw [validateCertStepsLoop_cons_eq] at h
+    dsimp only [validateCertStepsLoop] at h
     cases hopc : StepOp.ofUInt16? s.header.opc with
     | none => rw [hopc] at h; cases h
     | some opc =>
@@ -681,53 +615,32 @@ public theorem validateCertStepsLoop_concl_bool (p : Prob) (c : Cert)
       rcases ite_false_elim h with ⟨_, h⟩
       rcases List.mem_cons.mp ht with hts | hmem
       · subst hts
-        have hflEq : t.header.flags = stepFlagNone := by simpa [bne_iff_ne] using hfl
-        have hfrEq : t.frameValidB = true := by simpa using hfr
-        have hboolEq : allNodes[t.header.concl.toNat].sort = .bool := by
-          simpa [bne_iff_ne] using hbool
-        exact ⟨by simp [hopc], hflEq, hfrEq, hConcl, hboolEq⟩
-      · have hopcCases : opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop ∨
-            validateCertStepsLoop p c allNodes (stepIdx + 1)
-              (facts.push (some s.header.concl)) scopes rest = true := by
-          cases opc with
-          | assume => exact Or.inl rfl
-          | lemma  => exact Or.inr (Or.inl rfl)
-          | push   => exact Or.inr (Or.inr (Or.inl rfl))
-          | pop    => exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-          | _      => exact Or.inr (Or.inr (Or.inr (Or.inr h)))
-        rcases hopcCases with rfl | rfl | rfl | rfl | hother
-        · dsimp only at h
+        exact ⟨by simp [hopc], by simpa [bne_iff_ne] using hfl,
+          by simpa using hfr, hConcl, by simpa [bne_iff_ne] using hbool⟩
+      · rcases StepOp.casesCtrl_elim opc with rfl | rfl | rfl | rfl | hother
+        · dsimp only [StepOp.casesCtrl] at h
+          rcases ite_false_elim h with ⟨_, h⟩; rcases dite_false_elim h with ⟨_, h⟩
+          exact ih _ _ _ (Bool.and_eq_true _ _ |>.mp h).2 t hmem
+        · dsimp only [StepOp.casesCtrl] at h
+          rcases ite_false_elim h with ⟨_, h⟩; rcases dite_false_elim h with ⟨_, h⟩
+          exact ih _ _ _ (Bool.and_eq_true _ _ |>.mp h).2 t hmem
+        · dsimp only [StepOp.casesCtrl] at h
           rcases ite_false_elim h with ⟨_, h⟩
-          rcases dite_false_elim h with ⟨_, h⟩
-          rw [Bool.and_eq_true] at h
-          exact ih _ _ _ h.2 t hmem
-        · dsimp only at h
-          rcases ite_false_elim h with ⟨_, h⟩
-          rcases dite_false_elim h with ⟨_, h⟩
-          rw [Bool.and_eq_true] at h
-          exact ih _ _ _ h.2 t hmem
-        · dsimp only at h
-          rcases ite_false_elim h with ⟨_, h⟩
-          rw [Bool.and_eq_true] at h
-          exact ih _ _ _ h.2 t hmem
-        · dsimp only at h
+          exact ih _ _ _ (Bool.and_eq_true _ _ |>.mp h).2 t hmem
+        · dsimp only [StepOp.casesCtrl] at h
           cases scopes with
           | nil => cases h
           | cons sc scopesTail =>
-            rcases sc with ⟨pushIdx, asmTid⟩
-            dsimp only at h
+            rcases sc with ⟨pushIdx, asmTid⟩; dsimp only at h
             rcases ite_false_elim h with ⟨_, h⟩
             cases hbf : facts[s.prems[0]!.toNat]? with
             | none => rw [hbf] at h; cases h
             | some opt =>
-              rw [hbf] at h
-              cases opt with
+              rw [hbf] at h; cases opt with
               | none => cases h
-              | some bodyTid =>
-                dsimp only at h
-                rw [Bool.and_eq_true] at h
-                exact ih _ _ _ h.2 t hmem
-        · exact ih _ _ _ hother t hmem
+              | some _ => exact ih _ _ _ (Bool.and_eq_true _ _ |>.mp h).2 t hmem
+        · dsimp only [StepOp.casesCtrl, StepOp.casesOn] at hother
+          rw [hother] at h; exact ih _ _ _ h t hmem
 
 /-! ## 3. Master `DagView.Wf` & `Prob.Wf` Decomposition Theorems (`<= std3`) -/
 

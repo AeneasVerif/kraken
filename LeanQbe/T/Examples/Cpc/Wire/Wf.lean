@@ -460,6 +460,18 @@ noncomputable def evalPureOpWith? (tm : TheoryModel) (natAt? : Nat → Option Na
     t t t t t
     t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t t
 
+/-- Evaluate a `.literal` node's decoded limb list for `op` at `declSort`, shared by `Prob` and
+`DagView` without generating a 146-arm `_sparseCasesOn` matcher. -/
+noncomputable def evalLitOp? {R : Type} {U D : Nat → Type} (rf : RealField R)
+    (op : NodeOp) (declSort : SmtSort) (limbs : List UInt64) : Option (DynVal R U D) :=
+  op.casesLit
+    (some ⟨.int, (limbsToNat limbs : Int)⟩)
+    (some ⟨.int, -(limbsToNat limbs : Int)⟩)
+    (match declSort with | .bv w => some ⟨.bv w, BitVec.ofNat w (limbsToNat limbs)⟩ | _ => none)
+    (do let cs ← limbsToSmtString? limbs; some ⟨.seq .char, cs⟩)
+    (do let q ← limbsToRat? limbs; letI : RealField R := rf; some ⟨.real, RealField.ofRat q⟩)
+    none
+
 /-- Evaluate a non-binder operator `op` at declared sort `declSort` given static child ids
 `children` (for numeral indices) and evaluated child `DynVal`s `vals`. -/
 noncomputable def evalPureOp? {sig : Sig} (p : Prob) (M : Model sig)
@@ -511,21 +523,7 @@ noncomputable def evalNodeStep (p : Prob) (M : Model p.sig) (i : Nat)
       else none
     | .literal => do
       let limbs ← extractLitLimbs? p.lits r.a0.toNat r.a1.toNat
-      match op with
-      | .intPos => some ⟨.int, (limbsToNat limbs : Int)⟩
-      | .intNeg => some ⟨.int, -(limbsToNat limbs : Int)⟩
-      | .realLit => do
-        let q ← limbsToRat? limbs
-        letI : RealField M.R := M.realField
-        some ⟨.real, RealField.ofRat (R := M.R) q⟩
-      | .bvLit =>
-        match declSort with
-        | .bv w => some ⟨.bv w, BitVec.ofNat w (limbsToNat limbs)⟩
-        | _ => none
-      | .strLit => do
-        let cs ← limbsToSmtString? limbs
-        some ⟨.seq .char, cs⟩
-      | _ => none
+      evalLitOp? M.realField op declSort limbs
     | .inline0 =>
       evalPureOp? p M op declSort [] []
     | .inline1 =>
@@ -1534,7 +1532,7 @@ theorem emitIntConstant_spec {b b' : ProbBuilder} {z : Int} {tid : TermId}
       rw [hr]; dsimp only [bind, Option.bind]
       rw [hop, NodeOp.ofUInt16?_toUInt16]; dsimp only
       rw [har]; dsimp only [bind, Option.bind]
-      rw [hextr]; dsimp only
+      rw [hextr]; dsimp only [evalLitOp?, NodeOp.casesLit]
       rw [limbsToNat_natToLimbsLE]; rfl
     · obtain rfl : n' = n := Int.ofNat.inj hn'.symm
       unfold Prob.natLitAt?; rw [hr]
@@ -1550,7 +1548,7 @@ theorem emitIntConstant_spec {b b' : ProbBuilder} {z : Int} {tid : TermId}
     rw [hr]; dsimp only [bind, Option.bind]
     rw [hop, NodeOp.ofUInt16?_toUInt16]; dsimp only
     rw [har]; dsimp only [bind, Option.bind]
-    rw [hextr]; dsimp only
+    rw [hextr]; dsimp only [evalLitOp?, NodeOp.casesLit]
     rw [limbsToNat_natToLimbsLE]; dsimp only [Option.getD_some]
     exact congrArg (fun x => (⟨.int, x⟩ : DynVal M.R M.U M.D))
       (rfl : -((k + 1 : Nat) : Int) = Int.negSucc k)
@@ -1781,43 +1779,62 @@ theorem dtDeclsWf_inhabited {p : Prob} (h : Wire.DtDeclsWf p) :
 
 /-! ## 6. Shared Table, Literal, Cast, and Operator Typing Soundness Helpers (`<= std3`) -/
 
+theorem NodeOp.eq_of_bne_false {a b : NodeOp} (h : (a != b) = false) : a = b :=
+  (NodeOp.beq_iff a b).mp (by cases hb : a == b <;> simp [bne, hb] at h; rfl)
+
+theorem NodeOp.lit_cases (op : NodeOp) :
+    op = .intPos ∨ op = .intNeg ∨ op = .bvLit ∨ op = .strLit ∨ op = .realLit ∨
+    ∀ {α : Sort _} (iP iN bL sL rL dflt : α), op.casesLit iP iN bL sL rL dflt = dflt := by
+  let D (o : NodeOp) : Prop :=
+    ∀ {α : Sort _} (iP iN bL sL rL dflt : α), o.casesLit iP iN bL sL rL dflt = dflt
+  change op = .intPos ∨ op = .intNeg ∨ op = .bvLit ∨ op = .strLit ∨ op = .realLit ∨ D op
+  cases op with
+  | intPos  => exact .inl rfl
+  | intNeg  => exact .inr (.inl rfl)
+  | bvLit   => exact .inr (.inr (.inl rfl))
+  | strLit  => exact .inr (.inr (.inr (.inl rfl)))
+  | realLit => exact .inr (.inr (.inr (.inr (.inl rfl))))
+  | _       => exact .inr (.inr (.inr (.inr (.inr fun _ _ _ _ _ _ => rfl))))
+
+theorem StepOp.casesCtrl_elim (opc : StepOp) :
+    opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop ∨
+    ∀ {α : Sort _} (a l pu po dflt : α), opc.casesCtrl a l pu po dflt = dflt := by
+  let D (o : StepOp) : Prop :=
+    ∀ {α : Sort _} (a l pu po dflt : α), o.casesCtrl a l pu po dflt = dflt
+  change opc = .assume ∨ opc = .lemma ∨ opc = .push ∨ opc = .pop ∨ D opc
+  cases opc with
+  | assume => exact .inl rfl
+  | lemma  => exact .inr (.inl rfl)
+  | push   => exact .inr (.inr (.inl rfl))
+  | pop    => exact .inr (.inr (.inr (.inl rfl)))
+  | _      => exact .inr (.inr (.inr (.inr fun _ _ _ _ _ => rfl)))
+
 protected theorem ite_false_elim {P : Prop} [Decidable P] {b : Bool}
     (h : (if P then false else b) = true) : ¬ P ∧ b = true := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; cases h
-  · rw [ite_eq_right hp] at h; exact ⟨hp, h⟩
+  by_cases hp : P <;> simp [hp] at h; exact ⟨hp, h⟩
 
 protected theorem ite_none_elim {P : Prop} [Decidable P] {α : Type} {x : Option α} {y : α}
     (h : (if P then none else x) = some y) : ¬ P ∧ x = some y := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; cases h
-  · rw [ite_eq_right hp] at h; exact ⟨hp, h⟩
+  by_cases hp : P <;> simp [hp] at h; exact ⟨hp, h⟩
 
 protected theorem ite_some_elim {P : Prop} [Decidable P] {α : Type} {a y : α}
     (h : (if P then some a else none) = some y) : P ∧ a = y := by
-  by_cases hp : P
-  · rw [ite_eq_left hp] at h; exact ⟨hp, Option.some.inj h⟩
-  · rw [ite_eq_right hp] at h; cases h
+  by_cases hp : P <;> simp [hp] at h; exact ⟨hp, h⟩
 
 protected theorem dite_none_elim {P : Prop} [Decidable P] {α : Type} {f : P → Option α} {y : α}
     (h : (if hp : P then f hp else none) = some y) : ∃ hp : P, f hp = some y := by
-  by_cases hp : P
-  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [dite_eq_right hp] at h; cases h
+  by_cases hp : P <;> simp [hp] at h; exact ⟨hp, h⟩
 
 protected theorem dite_false_elim {P : Prop} [Decidable P] {f : P → Bool}
     (h : (if hp : P then f hp else false) = true) : ∃ hp : P, f hp = true := by
-  by_cases hp : P
-  · rw [dite_eq_left hp] at h; exact ⟨hp, h⟩
-  · rw [dite_eq_right hp] at h; cases h
+  by_cases hp : P <;> simp [hp] at h; exact ⟨hp, h⟩
 
 protected theorem isBinderNodeOp_eq_true_iff (op : NodeOp) :
     isBinderNodeOp op = true ↔ op = .forallOp ∨ op = .existsOp ∨ op = .lambdaOp := by
   refine ⟨?_, fun h => by rcases h with rfl | rfl | rfl <;> rfl⟩
   cases op with
-  | forallOp => exact fun _ => Or.inl rfl
-  | existsOp => exact fun _ => Or.inr (Or.inl rfl)
-  | lambdaOp => exact fun _ => Or.inr (Or.inr rfl)
+  | forallOp => exact fun _ => .inl rfl | existsOp => exact fun _ => .inr (.inl rfl)
+  | lambdaOp => exact fun _ => .inr (.inr rfl)
   | _ => exact fun h => False.elim (Bool.false_ne_true h)
 
 protected theorem tableFold_inv {R E : Type} (step : Array E → R → Option E)
@@ -1894,25 +1911,14 @@ protected theorem validateNodeRec?_lit_inv {localPool : Array UInt32} {localLits
     | none => rw [hl] at hrec; cases hrec
     | some limbs =>
       rw [hl] at hrec; dsimp only at hrec
-      have hcases : op = .intPos ∨ op = .intNeg ∨ op = .realLit ∨ op = .bvLit ∨ op = .strLit := by
-        cases op <;> first
-          | exact Or.inl rfl
-          | exact Or.inr (Or.inl rfl)
-          | exact Or.inr (Or.inr (Or.inl rfl))
-          | exact Or.inr (Or.inr (Or.inr (Or.inl rfl)))
-          | exact Or.inr (Or.inr (Or.inr (Or.inr rfl)))
-          | exact False.elim (Option.some_ne_none _ hrec.symm)
       refine ⟨hs, op, limbs, rfl, Nat.le_of_not_lt hlim, rfl, ?_⟩
-      rcases hcases with rfl | rfl | rfl | rfl | rfl
+      rcases NodeOp.lit_cases op with rfl | rfl | rfl | rfl | rfl | hother
       · rcases Wire.ite_some_elim hrec with ⟨hok, rfl⟩
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
         exact ⟨hok.1.symm, rfl, Or.inl ⟨rfl, hok.1, hok.2, rfl⟩⟩
       · rcases Wire.ite_some_elim hrec with ⟨hok, rfl⟩
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
         exact ⟨hok.1.1.symm, rfl, Or.inr (Or.inl ⟨rfl, hok.1.1, hok.1.2, hok.2, rfl⟩)⟩
-      · rcases Wire.ite_some_elim hrec with ⟨hok, rfl⟩
-        simp only [Bool.and_eq_true, beq_iff_eq] at hok
-        exact ⟨hok.1.symm, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, hok.1, hok.2, rfl⟩))⟩
       · dsimp only at hrec
         cases hsB : sorts[r.sortId.toNat] with
         | bv w =>
@@ -1924,6 +1930,11 @@ protected theorem validateNodeRec?_lit_inv {localPool : Array UInt32} {localLits
       · rcases Wire.ite_some_elim hrec with ⟨hok, rfl⟩
         simp only [Bool.and_eq_true, beq_iff_eq] at hok
         exact ⟨hok.1.symm, rfl, Or.inr (Or.inr (Or.inr (Or.inr ⟨rfl, hok.1, hok.2, rfl⟩)))⟩
+      · rcases Wire.ite_some_elim hrec with ⟨hok, rfl⟩
+        simp only [Bool.and_eq_true, beq_iff_eq] at hok
+        exact ⟨hok.1.symm, rfl, Or.inr (Or.inr (Or.inl ⟨rfl, hok.1, hok.2, rfl⟩))⟩
+      · change (op.casesLit _ _ _ _ _ (fun _ : Unit => none)) () = some info at hrec
+        rw [hother] at hrec; cases hrec
 
 private theorem evalPureOpWith?_cases (op : NodeOp) :
     op = .bvextract ∨
@@ -1932,15 +1943,20 @@ private theorem evalPureOpWith?_cases (op : NodeOp) :
     ∀ (tm : TheoryModel) (n1 n2 : Nat → Option Nat) (ds : SmtSort)
       (cs : List Nat) (vs : List (DynVal tm.R tm.U tm.D)),
       evalPureOpWith? tm n1 op ds cs vs = evalPureOpWith? tm n2 op ds cs vs := by
+  let D (o : NodeOp) : Prop := ∀ (tm : TheoryModel) (n1 n2 : Nat → Option Nat) (ds : SmtSort)
+    (cs : List Nat) (vs : List (DynVal tm.R tm.U tm.D)),
+    evalPureOpWith? tm n1 o ds cs vs = evalPureOpWith? tm n2 o ds cs vs
+  change op = .bvextract ∨ (op = .bvZeroExtend ∨ op = .bvSignExtend ∨ op = .bvRepeat ∨
+    op = .bvRotateLeft ∨ op = .bvRotateRight ∨ op = .intToBv) ∨ D op
   cases op with
-  | bvextract     => exact Or.inl rfl
-  | bvZeroExtend  => exact Or.inr (Or.inl (Or.inl rfl))
-  | bvSignExtend  => exact Or.inr (Or.inl (Or.inr (Or.inl rfl)))
-  | bvRepeat      => exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inl rfl))))
-  | bvRotateLeft  => exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inl rfl)))))
-  | bvRotateRight => exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inl rfl))))))
-  | intToBv       => exact Or.inr (Or.inl (Or.inr (Or.inr (Or.inr (Or.inr (Or.inr rfl))))))
-  | _             => exact Or.inr (Or.inr fun _ _ _ _ _ _ => rfl)
+  | bvextract     => exact .inl rfl
+  | bvZeroExtend  => exact .inr (.inl (.inl rfl))
+  | bvSignExtend  => exact .inr (.inl (.inr (.inl rfl)))
+  | bvRepeat      => exact .inr (.inl (.inr (.inr (.inl rfl))))
+  | bvRotateLeft  => exact .inr (.inl (.inr (.inr (.inr (.inl rfl)))))
+  | bvRotateRight => exact .inr (.inl (.inr (.inr (.inr (.inr (.inl rfl))))))
+  | intToBv       => exact .inr (.inl (.inr (.inr (.inr (.inr (.inr rfl))))))
+  | _             => exact .inr (.inr fun _ _ _ _ _ _ => rfl)
 
 /-- Congruence of `evalPureOpWith?` when `natLitAt?` agrees on `children`. -/
 protected theorem evalPureOpWith?_congr (tm : TheoryModel) (n1 n2 : Nat → Option Nat)
@@ -2197,6 +2213,44 @@ private theorem sound_bv_binary {tm : TheoryModel} {natAt? : Nat → Option Nat}
     | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases htype
   | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases htype
 
+private theorem sound_bv_idx1 {tm : TheoryModel} {natAt? : Nat → Option Nat}
+    {acc : Array ValidNodeInfo} {op : NodeOp} {declSort : SmtSort}
+    {children : List Nat} {vals : List (DynVal tm.R tm.U tm.D)}
+    {outW : Nat → Nat → Nat} {chkBody : Nat → Option Nat → SmtSort → Bool}
+    {f : ∀ k w, BitVec w → BitVec (outW w k)}
+    (hlen : vals.length = children.length)
+    (hsort : vals.map Sigma.fst =
+      children.map fun c => if h : c < acc.size then acc[c].sort else .bool)
+    (hnat : ∀ c ∈ children,
+      (if h : c < acc.size then acc[c].natLit? else none) = natAt? c)
+    (hchk : checkOpTypingB acc op children declSort =
+      match children, children.map fun c => if h : c < acc.size then acc[c].sort else .bool with
+      | [cK, _], [.int, .bv w] =>
+        chkBody w (if h : cK < acc.size then acc[cK].natLit? else none) declSort
+      | _, _ => false)
+    (hbody : ∀ w kOpt ds, chkBody w kOpt ds = true → ∃ k, kOpt = some k ∧ ds = .bv (outW w k))
+    (hev : ∀ cK cX v0 w (x : BitVec w),
+      evalPureOpWith? tm natAt? op (.bv (outW w 0)) [cK, cX] [v0, ⟨.bv w, x⟩] =
+        do let k ← natAt? cK; some ⟨.bv (outW w k), f k w x⟩)
+    (htype : checkOpTypingB acc op children declSort = true) :
+    ∃ v : Value tm.R tm.U tm.D declSort,
+      evalPureOpWith? tm natAt? op declSort children vals = some ⟨declSort, v⟩ := by
+  rw [hchk, ← hsort] at htype
+  rcases children with _ | ⟨cK, _ | ⟨cX, _ | _⟩⟩ <;> try (cases htype; done)
+  rcases vals with _ | ⟨⟨s0, v0⟩, _ | ⟨⟨s1, x⟩, _ | _⟩⟩ <;>
+    try (first | (cases hlen; done) | (cases htype; done))
+  cases s0 <;> try (cases htype; done)
+  cases s1 with
+  | bv w =>
+    dsimp only [List.map] at htype; rw [hnat cK (List.mem_cons_self ..)] at htype
+    rcases hbody w (natAt? cK) declSort htype with ⟨k, hK, rfl⟩
+    have hev' := hev cK cX ⟨.int, v0⟩ w x
+    have hign : evalPureOpWith? tm natAt? op (.bv (outW w k)) [cK, cX] [⟨.int, v0⟩, ⟨.bv w, x⟩] =
+        evalPureOpWith? tm natAt? op (.bv (outW w 0)) [cK, cX] [⟨.int, v0⟩, ⟨.bv w, x⟩] := by
+      cases op <;> rfl
+    rw [hign, hev']; dsimp only [bind, Option.bind]; rw [hK]; exact ⟨f k w x, rfl⟩
+  | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases htype
+
 private theorem sound_poly_chain {tm : TheoryModel} {declSort : SmtSort}
     {vals : List (DynVal tm.R tm.U tm.D)}
     (htype : (match vals.map Sigma.fst with
@@ -2245,12 +2299,12 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
   | and | or | xor | intAdd | intMul | realAdd | realMul =>
     exact sound_nary_fixed rfl rfl hsort htype
   | eq | distinct =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases sound_poly_chain htype with ⟨σ, x0, rest, xs, rfl, hxs, rfl⟩
     dsimp only [evalPureOpWith?, evalTheoryOp?, bind, Option.bind]; rw [hxs]
     first | exact ⟨_, rfl⟩ | (rcases xs with _ | ⟨_, _ | ⟨_, _ | _⟩⟩ <;> exact ⟨_, rfl⟩)
   | ite =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, c⟩, t1⟩; · cases htype
     cases s0 <;> try (cases htype; done)
     rcases t1 with _ | ⟨⟨s1, t⟩, _ | ⟨⟨s2, e⟩, _ | _⟩⟩ <;> try (cases htype; done)
@@ -2275,7 +2329,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
   | bvuaddo | bvsaddo | bvumulo | bvsmulo | bvusubo | bvssubo | bvsdivo =>
     exact sound_bv_binary (retFn := fun _ => .bool) rfl (fun _ _ _ => rfl) hsort htype
   | bvconcat =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases Wire.ite_false_elim htype with ⟨_, htype⟩
     cases hsum : sumBvWidths? (vals.map Sigma.fst) with
     | none => rw [hsum] at htype; cases htype
@@ -2285,7 +2339,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rcases Wire.evalBvConcat?_of_sumBvWidths? hsum with ⟨x, hx⟩
       dsimp only [evalPureOpWith?, evalTheoryOp?, bind, Option.bind]; rw [hx]; exact ⟨x, rfl⟩
   | bvextract =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases children with _ | ⟨cHi, _ | ⟨cLo, _ | ⟨_, _ | _⟩⟩⟩ <;> try (cases htype; done)
     rcases vals with _ | ⟨⟨s0, _⟩, _ | ⟨⟨s1, _⟩, _ | ⟨⟨s2, x⟩, _ | _⟩⟩⟩ <;>
       try (first | (cases hlen; done) | (cases htype; done))
@@ -2306,24 +2360,38 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
           rcases htype with ⟨_, rfl⟩
           dsimp only [evalPureOpWith?, bind, Option.bind]; rw [h1, h2]; exact ⟨_, rfl⟩
     | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases htype
-  | bvZeroExtend | bvSignExtend | bvRepeat | bvRotateLeft | bvRotateRight =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
-    rcases children with _ | ⟨cK, _ | ⟨_, _ | _⟩⟩ <;> try (cases htype; done)
-    rcases vals with _ | ⟨⟨s0, _⟩, _ | ⟨⟨s1, x⟩, _ | _⟩⟩ <;>
-      try (first | (cases hlen; done) | (cases htype; done))
-    cases s0 <;> try (cases htype; done)
-    cases s1 with
-    | bv w =>
-      dsimp only [List.map] at htype; rw [hnat cK (List.mem_cons_self ..)] at htype
-      cases hK : natAt? cK with
-      | none => rw [hK] at htype; cases htype
-      | some k =>
-        rw [hK] at htype; dsimp only [Option.isSome] at htype; try dsimp only at htype
-        rw [Bool.and_eq_true, beq_iff_eq] at htype; rcases htype with ⟨_, rfl⟩
-        dsimp only [evalPureOpWith?, bind, Option.bind]; rw [hK]; exact ⟨_, rfl⟩
-    | bool | int | real | array _ _ | usort _ | seq _ | char | regLan | dt _ => cases htype
+  | bvZeroExtend | bvSignExtend =>
+    exact sound_bv_idx1 (outW := (· + ·))
+      (chkBody := fun w o ds => match o with
+        | some k => decide (w + k < maxBvWidth) && (ds == .bv (w + k)) | none => false)
+      hlen hsort hnat rfl
+      (fun _ o _ h => by
+        cases o with
+        | none => cases h
+        | some k => rw [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨k, rfl, h.2⟩)
+      (fun _ _ _ _ _ => rfl) htype
+  | bvRepeat =>
+    exact sound_bv_idx1 (outW := (· * ·))
+      (chkBody := fun w o ds => match o with
+        | some k => (decide (1 ≤ k) && decide (w * k < maxBvWidth)) && (ds == .bv (w * k))
+        | none => false)
+      hlen hsort hnat rfl
+      (fun _ o _ h => by
+        cases o with
+        | none => cases h
+        | some k => rw [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨k, rfl, h.2⟩)
+      (fun _ _ _ _ _ => rfl) htype
+  | bvRotateLeft | bvRotateRight =>
+    exact sound_bv_idx1 (outW := fun w _ => w)
+      (chkBody := fun w o ds => o.isSome && (ds == .bv w))
+      hlen hsort hnat rfl
+      (fun _ o _ h => by
+        cases o with
+        | none => cases h
+        | some k => rw [Bool.and_eq_true, beq_iff_eq] at h; exact ⟨k, rfl, h.2⟩)
+      (fun _ _ _ _ _ => rfl) htype
   | intToBv =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases children with _ | ⟨cW, _ | ⟨_, _ | _⟩⟩ <;> try (cases htype; done)
     rcases vals with _ | ⟨⟨s0, _⟩, _ | ⟨⟨s1, n⟩, _ | _⟩⟩ <;>
       try (first | (cases hlen; done) | (cases htype; done))
@@ -2337,7 +2405,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rcases htype with ⟨_, rfl⟩
       dsimp only [evalPureOpWith?, bind, Option.bind]; rw [hW]; exact ⟨_, rfl⟩
   | arraySelect =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, arr⟩, t1⟩; · cases htype
     cases s0 with
     | array idx elem =>
@@ -2348,7 +2416,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rw [Wire.castDynVal?_self]; exact ⟨_, rfl⟩
     | bool | int | real | bv _ | usort _ | seq _ | char | regLan | dt _ => cases htype
   | arrayStore =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, arr⟩, t1⟩; · cases htype
     cases s0 with
     | array idx elem =>
@@ -2360,7 +2428,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rw [Wire.castDynVal?_self, Wire.castDynVal?_self]; exact ⟨_, rfl⟩
     | bool | int | real | bv _ | usort _ | seq _ | char | regLan | dt _ => cases htype
   | arrayConst =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, e⟩, _ | _⟩ <;> try (cases declSort <;> cases htype; done)
     cases declSort with
     | array idx elem =>
@@ -2369,11 +2437,11 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rw [Wire.castDynVal?_self]; exact ⟨_, rfl⟩
     | bool | int | real | bv _ | usort _ | seq _ | char | regLan | dt _ => cases htype
   | purify | seqUnit =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, x⟩, _ | _⟩ <;> try (cases htype; done)
     dsimp only [List.map] at htype; rcases beq_iff_eq.mp htype with rfl; exact ⟨_, rfl⟩
   | arrayDeqDiff =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, a⟩, t1⟩; · cases htype
     cases s0 with
     | array i1 e1 =>
@@ -2394,7 +2462,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
     | seq elem => exact ⟨([] : List (Value tm.R tm.U tm.D elem)), rfl⟩
     | bool | int | real | bv _ | array _ _ | usort _ | char | regLan | dt _ => cases htype.2
   | seqConcat =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, xs0⟩, _ | ⟨dv1, r2⟩⟩ <;>
       try (first | (cases htype; done) | (cases s0 <;> cases htype; done))
     cases s0 with
@@ -2411,7 +2479,7 @@ protected theorem evalPureOpWith?_sound (tm : TheoryModel) (natAt? : Nat → Opt
       rw [hcxss]; exact ⟨xss.flatten, rfl⟩
     | bool | int | real | bv _ | array _ _ | usort _ | char | regLan | dt _ => cases htype
   | seqLen =>
-    unfold checkOpTypingB at htype; dsimp only at htype; rw [← hsort] at htype
+    dsimp only [checkOpTypingB] at htype; rw [← hsort] at htype
     rcases vals with _ | ⟨⟨s0, xs⟩, _ | _⟩ <;>
       try (first | (cases htype; done) | (cases s0 <;> cases htype; done))
     cases s0 with

@@ -330,70 +330,78 @@ public theorem encodeVerifiedRom_sound {vrs : List VerifiedRule} {rom : ByteArra
   · rw [List.getElem_map]; exact vr.theoryWf
   · rw [List.getElem_map]; exact vr.sound
 
-public theorem pat_theoryWf_var (r : Nat) : Pat.theoryWf (.var r) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_wild (w : Nat) : Pat.theoryWf (.wild w) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_list (l : Nat) : Pat.theoryWf (.list l) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_num (r : Nat) : Pat.theoryWf (.num r) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_numx (e : List ExprOp) : Pat.theoryWf (.numx e) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_bvlit (rv rw : Nat) : Pat.theoryWf (.bvlit rv rw) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_bvx (k : BvxKind) (e1 e2 : List ExprOp) :
-    Pat.theoryWf (.bvx k e1 e2) = true := by
-  conv => lhs; unfold Pat.theoryWf
-public theorem pat_theoryWf_withGuard (g : Guard) (body : Pat) :
-    Pat.theoryWf (.withGuard g body) = body.theoryWf := by
-  conv => lhs; unfold Pat.theoryWf
+@[expose] public section
 
-public theorem pat_theoryWf_const_op (op : NodeOp) :
-    Pat.theoryWf (.const op.toUInt16) = isRareConstOp op := by
-  conv => lhs; unfold Pat.theoryWf
-  rw [NodeOp.ofUInt16?_toUInt16]
+/-- Structural (non-`WellFounded.fix`) `Pat.theoryWf` mirror for `O(1)` kernel `rfl`/`decide`
+discharge of `Rule.theoryWf` and `RewriteRule.theoryWf`. -/
+def patTheoryWfFast : Pat → Bool
+  | .var _ | .wild _ | .num _ | .numx _ | .bvlit _ _ | .bvx _ _ _ | .list _ => true
+  | .withGuard _ body => patTheoryWfFast body
+  | .const c => match NodeOp.ofUInt16? c with | some sop => isRareConstOp sop | none => false
+  | .app op args =>
+    (match NodeOp.ofUInt16? op with | some sop => isRarePureOp sop | none => false) &&
+      listWf args
+  | .appv op _ items =>
+    (match NodeOp.ofUInt16? op with | some sop => isVariadicOp sop | none => false) &&
+      listWf items
+where
+  listWf : List Pat → Bool
+    | [] => true
+    | p :: ps => patTheoryWfFast p && listWf ps
 
-public theorem pat_theoryWf_app_op (op : NodeOp) (args : List Pat) :
-    Pat.theoryWf (.app op.toUInt16 args) = (isRarePureOp op && args.all Pat.theoryWf) := by
-  conv => lhs; unfold Pat.theoryWf
-  rw [NodeOp.ofUInt16?_toUInt16]
+def ruleTheoryWfFast (r : Rule) : Bool :=
+  patTheoryWfFast r.concl && patTheoryWfFast.listWf r.prems
 
-public theorem pat_theoryWf_appv_op (op : NodeOp) (se : Bool) (items : List Pat) :
-    Pat.theoryWf (.appv op.toUInt16 se items) =
-      (isVariadicOp op && items.all Pat.theoryWf) := by
-  conv => lhs; unfold Pat.theoryWf
-  rw [NodeOp.ofUInt16?_toUInt16]
+def rewriteTheoryWfFast (rw : RewriteRule) : Bool :=
+  patTheoryWfFast rw.lhs && patTheoryWfFast rw.rhs && patTheoryWfFast.listWf rw.prems
+
+end
+
+private theorem patTheoryWfFast_list_eq :
+    ∀ (ps : List Pat), (∀ p ∈ ps, p.theoryWf = patTheoryWfFast p) →
+      ps.all Pat.theoryWf = patTheoryWfFast.listWf ps
+  | [], _ => rfl
+  | p :: ps, ih => by
+    dsimp only [List.all_cons, patTheoryWfFast.listWf]
+    rw [ih p (List.mem_cons_self ..),
+        patTheoryWfFast_list_eq ps (fun q hq => ih q (List.mem_cons_of_mem _ hq))]
+
+private theorem patTheoryWfFast_pat_eq : ∀ (p : Pat), p.theoryWf = patTheoryWfFast p
+  | .var _ | .wild _ | .num _ | .numx _ | .bvlit _ _ | .bvx _ _ _ | .list _ | .const _ => by
+    unfold Pat.theoryWf patTheoryWfFast; rfl
+  | .withGuard _ body => by
+    conv => lhs; unfold Pat.theoryWf
+    conv => rhs; unfold patTheoryWfFast
+    exact patTheoryWfFast_pat_eq body
+  | .app _ args => by
+    conv => lhs; unfold Pat.theoryWf
+    conv => rhs; unfold patTheoryWfFast
+    rw [patTheoryWfFast_list_eq args (fun q _ => patTheoryWfFast_pat_eq q)]; rfl
+  | .appv _ _ items => by
+    conv => lhs; unfold Pat.theoryWf
+    conv => rhs; unfold patTheoryWfFast
+    rw [patTheoryWfFast_list_eq items (fun q _ => patTheoryWfFast_pat_eq q)]; rfl
+
+public theorem rule_theoryWf_of_fast {r : Rule} (h : ruleTheoryWfFast r = true) :
+    r.theoryWf = true := by
+  unfold Rule.theoryWf
+  rw [patTheoryWfFast_pat_eq, patTheoryWfFast_list_eq _ (fun q _ => patTheoryWfFast_pat_eq q)]
+  exact h
+
+public theorem rewrite_theoryWf_of_fast {rw : RewriteRule} (h : rewriteTheoryWfFast rw = true) :
+    rw.theoryWf = true := by
+  unfold RewriteRule.theoryWf
+  rw [patTheoryWfFast_pat_eq, patTheoryWfFast_pat_eq,
+      patTheoryWfFast_list_eq _ (fun q _ => patTheoryWfFast_pat_eq q)]
+  exact h
 
 public section
 
-/-- Discharge `.theoryWf = true` without kernel-reducing `NodeOp.ofUInt16?`. -/
+/-- Discharge `.theoryWf = true` in `O(1)` proof objects via structural `patTheoryWfFast`. -/
 macro "rare_theory_wf" : tactic =>
-  `(tactic| (
-    simp only [
-      RewriteRule.theoryWf, Rule.theoryWf,
-      mkRule, mkRewriteRule,
-      pvar, pwild, plist, pnum, pnumx, pbvlit, pbvx, pguard, withBvWidth, withNumv,
-      bvxVal, bvxZero, bvxOnes, bvxPow2, bvxNegPow2, papp, pappv,
-      pTrue, pFalse, pNot, pImp, pAnd2, pOr2, pXor2, pEq, pDistinct, pIte, pAndV, pOrV, pXorV,
-      pBvNot, pBvNeg, pBvNego, pBvAnd2, pBvOr2, pBvXor2, pBvAdd2, pBvMul2,
-      pBvNand, pBvNor, pBvXnor, pBvSub, pBvUdiv, pBvUrem, pBvSdiv, pBvSrem, pBvSmod,
-      pBvShl, pBvLshr, pBvAshr, pBvComp, pBvConcat, pBvExtract,
-      pBvZeroExt, pBvSignExt, pBvRepeat, pBvRotL, pBvRotR,
-      pIntToBv, pUbvToInt, pSbvToInt,
-      pBvUlt, pBvUle, pBvUgt, pBvUge, pBvSlt, pBvSle, pBvSgt, pBvSge,
-      pBvAndV, pBvOrV, pBvXorV, pBvAddV, pBvMulV,
-      pIntNeg, pIntAbs, pIntPow2, pIntLog2, pIntIsPow2,
-      pIntAdd2, pIntSub, pIntMul2, pIntDivTotal, pIntModTotal,
-      pIntLe, pIntLt, pIntGe, pIntGt, pIntAddV, pIntMulV,
-      pat_theoryWf_var, pat_theoryWf_wild, pat_theoryWf_list, pat_theoryWf_num,
-      pat_theoryWf_numx, pat_theoryWf_bvlit, pat_theoryWf_bvx, pat_theoryWf_withGuard,
-      pat_theoryWf_const_op, pat_theoryWf_app_op, pat_theoryWf_appv_op,
-      List.all_cons, List.all_nil, Bool.and_true, Bool.true_and
-    ]
-    try dsimp only [isRareConstOp, isRarePureOp, isVariadicOp]
-    try simp only [Bool.and_true, Bool.true_and]
-    try rfl))
+  `(tactic| first
+    | exact rewrite_theoryWf_of_fast (by decide)
+    | exact rule_theoryWf_of_fast (by decide))
 
 /-- Declare and kernel-verify an equational RARE `VerifiedRewriteRule` (`lhs ↦ rhs`). -/
 macro "rare_rewrite" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
@@ -583,7 +591,7 @@ private theorem bool_appv_const_mid_sound {sop opC : NodeOp} {u : Prop}
   rw [hmidEq]
   exact dyn_congr (hins ps0 ps1)
 
-public section
+@[expose] public section
 
 rare_rewrite ruleBoolNotNot :
   pNot (pNot (pvar 0)) ↦ pvar 0 with [gBool 0]
@@ -870,7 +878,7 @@ rare_rewrite ruleIntNegNeg :
     exact dyn_congr (Int.neg_neg a0)
 
 /-- Pre-verified starter ROM bundling all 14 sample rules across Bool, Eq, ITE, BV, and Int. -/
-@[expose] def sampleVerifiedRules : List VerifiedRule :=
+def sampleVerifiedRules : List VerifiedRule :=
   [ toVerifiedRule ruleBoolNotNot
   , toVerifiedRule ruleBoolAndTrue
   , toVerifiedRule ruleBoolOrFalse
@@ -887,12 +895,12 @@ rare_rewrite ruleIntNegNeg :
   , toVerifiedRule ruleIntNegNeg
   ]
 
+end
+
 /-- Compile `sampleVerifiedRules` into a `"CPCR"` ROM and certify `SemRomSound`. -/
-theorem sampleVerifiedRules_encode_sound {rom : ByteArray}
+public theorem sampleVerifiedRules_encode_sound {rom : ByteArray}
     (h : encodeVerifiedRom sampleVerifiedRules = some rom) :
     SemRomSound rom :=
   encodeVerifiedRom_sound h
-
-end
 
 end LeanQbe.T.Examples.Cpc.Rare.Dsl

@@ -459,48 +459,6 @@ private theorem wordsToByteListLE_length (ws : List UInt32) :
       ih]
     omega
 
-private theorem pack4_bytes_roundtrip (b0 b1 b2 b3 : UInt8) :
-    Wire.u32ToBytesLE
-        (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) ||| (b3.toUInt32 <<< 24)) =
-      [b0, b1, b2, b3] := by
-  unfold Wire.u32ToBytesLE
-  have h0 :
-      (b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
-        (b3.toUInt32 <<< 24)).toUInt8 = b0 := by
-    apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [UInt32.toBitVec_toUInt8, UInt32.toBitVec_or, UInt32.toBitVec_shiftLeft,
-      UInt8.toBitVec_toUInt32, BitVec.shiftLeft_eq', BitVec.getLsbD_setWidth,
-      BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-    dsimp; grind
-  have h1 :
-      (((b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
-        (b3.toUInt32 <<< 24)) >>> 8)).toUInt8 = b1 := by
-    apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [UInt32.toBitVec_toUInt8, UInt32.toBitVec_shiftRight, UInt32.toBitVec_or,
-      UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32, BitVec.shiftLeft_eq',
-      BitVec.ushiftRight_eq', BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-    dsimp; grind
-  have h2 :
-      (((b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
-        (b3.toUInt32 <<< 24)) >>> 16)).toUInt8 = b2 := by
-    apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [UInt32.toBitVec_toUInt8, UInt32.toBitVec_shiftRight, UInt32.toBitVec_or,
-      UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32, BitVec.shiftLeft_eq',
-      BitVec.ushiftRight_eq', BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-    dsimp; grind
-  have h3 :
-      (((b0.toUInt32 ||| (b1.toUInt32 <<< 8) ||| (b2.toUInt32 <<< 16) |||
-        (b3.toUInt32 <<< 24)) >>> 24)).toUInt8 = b3 := by
-    apply UInt8.toBitVec_inj.mp; apply BitVec.eq_of_getLsbD_eq; intro i hi
-    simp only [UInt32.toBitVec_toUInt8, UInt32.toBitVec_shiftRight, UInt32.toBitVec_or,
-      UInt32.toBitVec_shiftLeft, UInt8.toBitVec_toUInt32, BitVec.shiftLeft_eq',
-      BitVec.ushiftRight_eq', BitVec.getLsbD_setWidth, BitVec.getLsbD_ushiftRight,
-      BitVec.getLsbD_or, BitVec.getLsbD_shiftLeft]
-    dsimp; grind
-  rw [h0, h1, h2, h3]
-
 private theorem wordsToByteListLE_of_byteListToWordsLE :
     ∀ {bs : List UInt8} {ws : List UInt32},
       byteListToWordsLE bs = some ws → wordsToByteListLE ws = bs
@@ -517,7 +475,8 @@ private theorem wordsToByteListLE_of_byteListToWordsLE :
       rw [hrest] at h
       rcases Option.some.inj h with rfl
       dsimp only [wordsToByteListLE]
-      rw [pack4_bytes_roundtrip, wordsToByteListLE_of_byteListToWordsLE hrest]
+      rw [Wire.toBytesLE_of_u32OfBytesLE? (bs := [b0, b1, b2, b3]) rfl,
+          wordsToByteListLE_of_byteListToWordsLE hrest]
       rfl
 
 private theorem byteListToWordsLE_of_len_mul4 :
@@ -539,7 +498,7 @@ private theorem byteListToWordsLE_of_len_mul4 :
     · dsimp only [byteListToWordsLE, Wire.u32OfBytesLE?, Bind.bind, Option.bind]
       rw [hdec]
     · dsimp only [wordsToByteListLE]
-      rw [pack4_bytes_roundtrip, hbytes]; rfl
+      rw [Wire.toBytesLE_of_u32OfBytesLE? (bs := [b0, b1, b2, b3]) rfl, hbytes]; rfl
 
 private theorem shiftRight_words_drop (ws : List UInt32) (tail : List UInt8)
     {k : Nat} (hk : k ≤ ws.length) :
@@ -1649,32 +1608,7 @@ public section
 
 /-- Declarative macros building `#assert_std3`-clean `CertifiedRewriteRule` & `CertifiedRule`s. -/
 macro "rare_pure_theory_wf" : tactic =>
-  `(tactic| (
-    dsimp only [
-      rewriteTheoryWfPure, ruleTheoryWfPure, patTheoryWfPure, patTheoryWfPure.listTheoryWfPure,
-      Dsl.mkRule, Dsl.mkRewriteRule,
-      Dsl.pvar, Dsl.pwild, Dsl.plist, Dsl.pnum, Dsl.pnumx, Dsl.pbvlit, Dsl.pbvx,
-      Dsl.pguard, Dsl.withBvWidth, Dsl.withNumv,
-      Dsl.bvxVal, Dsl.bvxZero, Dsl.bvxOnes, Dsl.bvxPow2, Dsl.bvxNegPow2, Dsl.papp, Dsl.pappv,
-      Dsl.pTrue, Dsl.pFalse, Dsl.pNot, Dsl.pImp, Dsl.pAnd2, Dsl.pOr2, Dsl.pXor2,
-      Dsl.pEq, Dsl.pDistinct, Dsl.pIte, Dsl.pAndV, Dsl.pOrV, Dsl.pXorV,
-      Dsl.pBvNot, Dsl.pBvNeg, Dsl.pBvNego, Dsl.pBvAnd2, Dsl.pBvOr2, Dsl.pBvXor2,
-      Dsl.pBvAdd2, Dsl.pBvMul2, Dsl.pBvNand, Dsl.pBvNor, Dsl.pBvXnor, Dsl.pBvSub,
-      Dsl.pBvUdiv, Dsl.pBvUrem, Dsl.pBvSdiv, Dsl.pBvSrem, Dsl.pBvSmod,
-      Dsl.pBvShl, Dsl.pBvLshr, Dsl.pBvAshr, Dsl.pBvComp, Dsl.pBvConcat, Dsl.pBvExtract,
-      Dsl.pBvZeroExt, Dsl.pBvSignExt, Dsl.pBvRepeat, Dsl.pBvRotL, Dsl.pBvRotR,
-      Dsl.pIntToBv, Dsl.pUbvToInt, Dsl.pSbvToInt,
-      Dsl.pBvUlt, Dsl.pBvUle, Dsl.pBvUgt, Dsl.pBvUge,
-      Dsl.pBvSlt, Dsl.pBvSle, Dsl.pBvSgt, Dsl.pBvSge,
-      Dsl.pBvAndV, Dsl.pBvOrV, Dsl.pBvXorV, Dsl.pBvAddV, Dsl.pBvMulV,
-      Dsl.pIntNeg, Dsl.pIntAbs, Dsl.pIntPow2, Dsl.pIntLog2, Dsl.pIntIsPow2,
-      Dsl.pIntAdd2, Dsl.pIntSub, Dsl.pIntMul2, Dsl.pIntDivTotal, Dsl.pIntModTotal,
-      Dsl.pIntLe, Dsl.pIntLt, Dsl.pIntGe, Dsl.pIntGt, Dsl.pIntAddV, Dsl.pIntMulV
-    ]
-    try simp only [NodeOp.ofUInt16?_toUInt16]
-    dsimp only [isRareConstOp, isRarePureOp, isVariadicOp]
-    try rfl
-    try simp only [Bool.and_true, Bool.true_and]))
+  `(tactic| decide)
 
 macro "rare_rule" n:ident ":" pLhs:term "↦" pRhs:term "by" tac:tacticSeq : command =>
   `(def $n : CertifiedRewriteRule :=
@@ -2208,50 +2142,36 @@ open LeanQbe.T.Examples.Cpc.Rare.Dsl
 @[expose] public def sRw13 : RewriteRule :=
   mkRewriteRule (pIntNeg (pIntNeg (pvar 0))) (pvar 0) [] [gInt 0]
 
-public theorem sRw00_s : sRw00.Sound := by unfold sRw00; rare_bool
-public theorem sRw01_s : sRw01.Sound := by unfold sRw01; rare_bool
-public theorem sRw02_s : sRw02.Sound := by unfold sRw02; rare_bool
-public theorem sRw03_s : sRw03.Sound := by unfold sRw03; rare_bool
-public theorem sRw04_s : sRw04.Sound := by unfold sRw04; rare_bool
-public theorem sRw05_s : sRw05.Sound := by unfold sRw05; rare_bool
-public theorem sRw06_s : sRw06.Sound := by unfold sRw06; rare_bool
-public theorem sRw07_s : sRw07.Sound := by unfold sRw07; rare_bool
-public theorem sRw08_s : sRw08.Sound := by unfold sRw08; rare_bv
-public theorem sRw09_s : sRw09.Sound := by unfold sRw09; rare_bv
-public theorem sRw10_s : sRw10.Sound := by unfold sRw10; rare_bv
-public theorem sRw11_s : sRw11.Sound := by unfold sRw11; rare_arith
-public theorem sRw12_s : sRw12.Sound := by unfold sRw12; rare_arith
-public theorem sRw13_s : sRw13.Sound := by unfold sRw13; rare_arith
+public theorem sRw00_s : sRw00.Sound := ruleBoolNotNot.sound
+public theorem sRw01_s : sRw01.Sound := ruleBoolAndTrue.sound
+public theorem sRw02_s : sRw02.Sound := ruleBoolOrFalse.sound
+public theorem sRw03_s : sRw03.Sound := ruleEqRefl.sound
+public theorem sRw04_s : sRw04.Sound := ruleEqSymm.sound
+public theorem sRw05_s : sRw05.Sound := ruleIteTrue.sound
+public theorem sRw06_s : sRw06.Sound := ruleIteSame.sound
+public theorem sRw07_s : sRw07.Sound := ruleIteNot.sound
+public theorem sRw08_s : sRw08.Sound := ruleBvAddZero.sound
+public theorem sRw09_s : sRw09.Sound := ruleBvAndNotSelf.sound
+public theorem sRw10_s : sRw10.Sound := ruleBvXorSelf.sound
+public theorem sRw11_s : sRw11.Sound := ruleIntAddZero.sound
+public theorem sRw12_s : sRw12.Sound := ruleIntSubSelf.sound
+public theorem sRw13_s : sRw13.Sound := ruleIntNegNeg.sound
 
 @[expose] public def starterCertifiedRules : List CertifiedRule :=
-  [ toCertifiedRule
-      (certifyRewriteRule sRw00 (by decide) (by unfold sRw00; rare_pure_theory_wf) sRw00_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw01 (by decide) (by unfold sRw01; rare_pure_theory_wf) sRw01_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw02 (by decide) (by unfold sRw02; rare_pure_theory_wf) sRw02_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw03 (by decide) (by unfold sRw03; rare_pure_theory_wf) sRw03_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw04 (by decide) (by unfold sRw04; rare_pure_theory_wf) sRw04_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw05 (by decide) (by unfold sRw05; rare_pure_theory_wf) sRw05_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw06 (by decide) (by unfold sRw06; rare_pure_theory_wf) sRw06_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw07 (by decide) (by unfold sRw07; rare_pure_theory_wf) sRw07_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw08 (by decide) (by unfold sRw08; rare_pure_theory_wf) sRw08_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw09 (by decide) (by unfold sRw09; rare_pure_theory_wf) sRw09_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw10 (by decide) (by unfold sRw10; rare_pure_theory_wf) sRw10_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw11 (by decide) (by unfold sRw11; rare_pure_theory_wf) sRw11_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw12 (by decide) (by unfold sRw12; rare_pure_theory_wf) sRw12_s)
-  , toCertifiedRule
-      (certifyRewriteRule sRw13 (by decide) (by unfold sRw13; rare_pure_theory_wf) sRw13_s)
+  [ toCertifiedRule (certifyRewriteRule sRw00 (by decide) (by decide) sRw00_s)
+  , toCertifiedRule (certifyRewriteRule sRw01 (by decide) (by decide) sRw01_s)
+  , toCertifiedRule (certifyRewriteRule sRw02 (by decide) (by decide) sRw02_s)
+  , toCertifiedRule (certifyRewriteRule sRw03 (by decide) (by decide) sRw03_s)
+  , toCertifiedRule (certifyRewriteRule sRw04 (by decide) (by decide) sRw04_s)
+  , toCertifiedRule (certifyRewriteRule sRw05 (by decide) (by decide) sRw05_s)
+  , toCertifiedRule (certifyRewriteRule sRw06 (by decide) (by decide) sRw06_s)
+  , toCertifiedRule (certifyRewriteRule sRw07 (by decide) (by decide) sRw07_s)
+  , toCertifiedRule (certifyRewriteRule sRw08 (by decide) (by decide) sRw08_s)
+  , toCertifiedRule (certifyRewriteRule sRw09 (by decide) (by decide) sRw09_s)
+  , toCertifiedRule (certifyRewriteRule sRw10 (by decide) (by decide) sRw10_s)
+  , toCertifiedRule (certifyRewriteRule sRw11 (by decide) (by decide) sRw11_s)
+  , toCertifiedRule (certifyRewriteRule sRw12 (by decide) (by decide) sRw12_s)
+  , toCertifiedRule (certifyRewriteRule sRw13 (by decide) (by decide) sRw13_s)
   ]
 
 -- Emit `Rare.rom : SizedBytes` (concrete `⟨len, n⟩` `Nat` literal!), `Rare.rom_valid`,

@@ -585,39 +585,150 @@ public theorem limbsToNat_lt_of_bvLitCanonicalB :
         rw [← Nat.pow_add]; congr 1; omega
       omega
 
+private theorem false_ne_true_elim {P : Prop} (h : false = true) : P := Bool.noConfusion h
+
+public theorem isBvVariadicOp_cases {op : NodeOp} (h : isBvVariadicOp op = true) :
+    op = .bvand ∨ op = .bvor ∨ op = .bvxor ∨ op = .bvadd ∨ op = .bvmul := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f (fun _ => .inl rfl) (fun _ => .inr (.inl rfl)) (fun _ => .inr (.inr (.inl rfl)))
+      f f f (fun _ => .inr (.inr (.inr (.inl rfl)))) f (fun _ => .inr (.inr (.inr (.inr rfl))))
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+
+public theorem isIntVariadicOp_cases {op : NodeOp} (h : isIntVariadicOp op = true) :
+    op = .intAdd ∨ op = .intMul := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f f f (fun _ => .inl rfl) f (fun _ => .inr rfl)
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+
+public theorem isVariadicOp_cases {op : NodeOp} (h : isVariadicOp op = true) :
+    (op = .and ∨ op = .or ∨ op = .xor) ∨ isIntVariadicOp op = true ∨ isBvVariadicOp op = true := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    let tI {P Q : Prop} (h : true = true) : P ∨ true = true ∨ Q := Or.inr (Or.inl h)
+    let tB {P Q : Prop} (h : true = true) : P ∨ Q ∨ true = true := Or.inr (Or.inr h)
+    NodeOp.casesOn op
+      f f f f f f f f f (fun _ => .inl (.inl rfl)) (fun _ => .inl (.inr (.inl rfl)))
+      (fun _ => .inl (.inr (.inr rfl))) f f f f f f tI f tI f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f tB tB tB f f f tB f tB f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f
+
+public theorem isIndexedBvOp_cases {op : NodeOp} (h : isIndexedBvOp op = true) :
+    op = .bvextract ∨
+    (op = .bvZeroExtend ∨ op = .bvSignExtend ∨ op = .bvRepeat ∨
+      op = .bvRotateLeft ∨ op = .bvRotateRight) ∨
+    op = .intToBv := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f
+      (fun _ => .inl rfl)
+      (fun _ => .inr (.inl (.inl rfl)))
+      (fun _ => .inr (.inl (.inr (.inl rfl))))
+      (fun _ => .inr (.inl (.inr (.inr (.inl rfl)))))
+      (fun _ => .inr (.inl (.inr (.inr (.inr (.inl rfl))))))
+      (fun _ => .inr (.inl (.inr (.inr (.inr (.inr rfl))))))
+      f f f f f f f f f f f f f f f
+      (fun _ => .inr (.inr rfl))
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f
+
+public theorem isIntUnOp_cases {op : NodeOp} (h : isIntUnOp op = true) :
+    op = .intNegOp ∨ op = .intAbs ∨ op = .intPow2 ∨ op = .intLog2 := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f
+      (fun _ => .inl rfl) (fun _ => .inr (.inl rfl))
+      f f f f f f f f f f f
+      (fun _ => .inr (.inr (.inl rfl))) (fun _ => .inr (.inr (.inr rfl)))
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f
+
+public theorem isIntBinTotalOp_cases {op : NodeOp} (h : isIntBinTotalOp op = true) :
+    op = .intSub ∨ op = .intDivTotal ∨ op = .intModTotal := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f f f f (fun _ => .inl rfl) f f f
+      (fun _ => .inr (.inl rfl)) (fun _ => .inr (.inr rfl))
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f
+
+public theorem isIntCmpOp_cases {op : NodeOp} (h : isIntCmpOp op = true) :
+    op = .intLe ∨ op = .intLt ∨ op = .intGe ∨ op = .intGt := by
+  revert h
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f f f f f f f f f f f f f f f f f f f f f f f f
+      (fun _ => .inl rfl) (fun _ => .inr (.inl rfl))
+      (fun _ => .inr (.inr (.inl rfl))) (fun _ => .inr (.inr (.inr rfl)))
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f
+
 public theorem isBinderNodeOp_eq_false_of_isRarePureOp {op : NodeOp}
     (hpure : isRarePureOp op = true) : isBinderNodeOp op = false := by
-  cases op <;> first | rfl | cases hpure
+  apply Bool.eq_false_iff.mpr; intro hb
+  rcases (Wire.isBinderNodeOp_eq_true_iff op).mp hb with rfl | rfl | rfl <;> cases hpure
 
 public theorem isRarePureOp_of_isVariadicOp {op : NodeOp}
     (hv : isVariadicOp op = true) : isRarePureOp op = true := by
-  cases op <;> first | rfl | cases hv
+  rcases isVariadicOp_cases hv with (rfl | rfl | rfl) | hI | hB
+  any_goals rfl
+  · rcases isIntVariadicOp_cases hI with rfl | rfl <;> rfl
+  · rcases isBvVariadicOp_cases hB with rfl | rfl | rfl | rfl | rfl <;> rfl
 
 public theorem isRarePureOp_of_isRareConstOp {op : NodeOp}
     (hc : isRareConstOp op = true) : isRarePureOp op = true := by
-  cases op <;> first | rfl | cases hc
+  revert hc
+  exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+    NodeOp.casesOn op
+      f f id id f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+      f f f f f f f f
 
 public theorem isIndexedBvOp_false_of_isVariadicOp {op : NodeOp}
     (hv : isVariadicOp op = true) : isIndexedBvOp op = false := by
-  cases op <;> first | rfl | cases hv
+  rcases isVariadicOp_cases hv with (rfl | rfl | rfl) | hI | hB
+  any_goals rfl
+  · rcases isIntVariadicOp_cases hI with rfl | rfl <;> rfl
+  · rcases isBvVariadicOp_cases hB with rfl | rfl | rfl | rfl | rfl <;> rfl
 
 public theorem evalTheoryOp?_ignore_declSort_of_pure {tm : TheoryModel} {op : NodeOp}
     (hpure : isRarePureOp op = true) (declSort : SmtSort)
     (vals : List (DynVal tm.R tm.U tm.D)) :
     evalTheoryOp? tm op declSort vals = evalTheoryOp? tm op .bool vals := by
-  cases op <;> first
-    | (cases hpure; done)
-    | (dsimp only [evalTheoryOp?]; try rfl)
+  by_cases hbad : op = .arrayConst ∨ op = .seqEmpty
+  · rcases hbad with rfl | rfl <;> cases hpure
+  · cases op with
+    | arrayConst => exact (hbad (.inl rfl)).elim
+    | seqEmpty   => exact (hbad (.inr rfl)).elim
+    | _          => rfl
 
 public theorem evalPatPureOp?_eq_evalTheoryOp? {tm : TheoryModel} {op : NodeOp}
     (hnon : isIndexedBvOp op = false) (declSort : SmtSort) (hpure : isRarePureOp op = true)
     (vals : List (DynVal tm.R tm.U tm.D)) :
     evalPatPureOp? tm op vals = evalTheoryOp? tm op declSort vals := by
   rw [evalTheoryOp?_ignore_declSort_of_pure hpure declSort vals]
-  cases op <;> first
-    | rfl
-    | (cases hnon; done)
-    | (cases hpure; done)
+  by_cases hidx : isIndexedBvOp op = true
+  · rw [hnon] at hidx; cases hidx
+  · cases op with
+    | bvextract | bvZeroExtend | bvSignExtend | bvRepeat
+    | bvRotateLeft | bvRotateRight | intToBv => exact (hidx rfl).elim
+    | _ => rfl
 
 /-! ## 4. Supporting Combinators & Lemma Library for `Cpc.Rare.Tactics` -/
 
@@ -1081,9 +1192,10 @@ public theorem evalPatPureOp?_bv_un_iff {tm : TheoryModel} {op : NodeOp}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm op dvs = some v ↔
       ∃ (w : Nat) (x : BitVec w), dvs = [⟨.bv w, x⟩] ∧
-        v = ⟨.bv w, match op with | .bvnot => Ops.Bv.bvnot x | _ => Ops.Bv.bvneg x⟩ := by
-  rcases hop with rfl | rfl <;> dsimp only [evalPatPureOp?, evalTheoryOp?] <;>
-    exact unBvMatch_iff .bv _
+        v = ⟨.bv w, if op == .bvnot then Ops.Bv.bvnot x else Ops.Bv.bvneg x⟩ := by
+  rcases hop with rfl | rfl
+  · exact unBvMatch_iff .bv Ops.Bv.bvnot
+  · exact unBvMatch_iff .bv Ops.Bv.bvneg
 
 public theorem evalPatPureOp?_bv_bin_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isBvBinOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
@@ -1091,9 +1203,19 @@ public theorem evalPatPureOp?_bv_bin_iff {tm : TheoryModel} {op : NodeOp}
     evalPatPureOp? tm op dvs = some v ↔
       ∃ (w : Nat) (x y : BitVec w), dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧
         v = ⟨.bv w, bvBinSem op x y⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    (dsimp only [evalPatPureOp?, evalTheoryOp?, bvBinSem]; exact binBvMatch_iff .bv _)
+  have heq : evalPatPureOp? tm op dvs =
+      (match dvs with
+       | [⟨.bv w, x⟩, dv2] => castDynVal? (.bv w) dv2 >>= fun y => some ⟨.bv w, bvBinSem op x y⟩
+       | _ => none) := by
+    revert hop
+    exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+      let t {P : Prop} (p : P) (_ : true = true) : P := p
+      NodeOp.casesOn op
+        f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+        f f f f f f f f (t rfl) (t rfl) (t rfl) f (t rfl) f (t rfl) (t rfl) (t rfl) (t rfl) (t rfl)
+        (t rfl) (t rfl) (t rfl) f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+        f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+  rw [heq]; exact binBvMatch_iff .bv (bvBinSem op)
 
 public theorem evalPatPureOp?_bv_cmp_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isBvCmpOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
@@ -1101,10 +1223,21 @@ public theorem evalPatPureOp?_bv_cmp_iff {tm : TheoryModel} {op : NodeOp}
     evalPatPureOp? tm op dvs = some v ↔
       ∃ (w : Nat) (x y : BitVec w), dvs = [⟨.bv w, x⟩, ⟨.bv w, y⟩] ∧
         v = ⟨.bool, bvCmpSem op x y⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    (dsimp only [evalPatPureOp?, evalTheoryOp?, bvCmpSem]
-     exact binBvMatch_iff (fun _ => .bool) _)
+  have heq : evalPatPureOp? tm op dvs =
+      (match dvs with
+       | [⟨.bv w, x⟩, dv2] => castDynVal? (.bv w) dv2 >>= fun y => some ⟨.bool, bvCmpSem op x y⟩
+       | _ => none) := by
+    revert hop
+    exact let f {P : Prop} (h : false = true) : P := false_ne_true_elim h
+      let t {P : Prop} (p : P) (_ : true = true) : P := p
+      NodeOp.casesOn op
+        f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+        f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+        (t rfl) (t rfl) (t rfl) (t rfl) (t rfl) (t rfl) (t rfl) (t rfl)
+        (t rfl) (t rfl) (t rfl) (t rfl) (t rfl) (t rfl) (t rfl)
+        f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f f
+        f f f f f f f f f f
+  rw [heq]; exact binBvMatch_iff (fun _ => .bool) (bvCmpSem op)
 
 public theorem evalPatPureOp?_bv_nary_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isBvVariadicOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
@@ -1113,9 +1246,8 @@ public theorem evalPatPureOp?_bv_nary_iff {tm : TheoryModel} {op : NodeOp}
       ∃ (w : Nat) (x0 : BitVec w) (xs : List (BitVec w)),
         dvs = (x0 :: xs).map (fun x => ⟨.bv w, x⟩) ∧
         v = ⟨.bv w, bvVariadicFold op (x0 :: xs)⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    (dsimp only [evalPatPureOp?, evalTheoryOp?, bvVariadicFold]; exact naryBvMatch_iff _ _)
+  rcases isBvVariadicOp_cases hop with rfl | rfl | rfl | rfl | rfl <;>
+    exact naryBvMatch_iff _ _
 
 public theorem appvSemOp_bv_iff {tm : TheoryModel} {sop : NodeOp}
     (hsop : isBvVariadicOp sop = true) {se : Bool}
@@ -1123,21 +1255,19 @@ public theorem appvSemOp_bv_iff {tm : TheoryModel} {sop : NodeOp}
     AppvSemOp tm sop se dvs ⟨.bv w, x⟩ ↔
       ∃ xs : List (BitVec w), dvs = xs.map (fun b => ⟨.bv w, b⟩) ∧
         (xs = [] → 0 < w) ∧ x = bvVariadicFold sop xs := by
-  have hvar : isVariadicOp sop = true := by cases sop <;> first | exact rfl | cases hsop
+  have hvar : isVariadicOp sop = true := by
+    rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;> rfl
   constructor
   · intro h
     rcases h with ⟨rfl, hnil⟩ | ⟨_, rfl⟩ | ⟨_, hev⟩
     · have hnilSpec : 0 < w ∧ x = bvVariadicFold sop [] := by
-        cases sop <;> try (cases hsop; done)
-        all_goals
-          (dsimp only [IsVariadicNil] at hnil
-           rcases hnil with ⟨w', hw', hv⟩; cases (Sigma.mk.inj hv).1
-           dsimp only [bvVariadicFold]; rw [foldLeft1_nil]
-           exact ⟨hw', dynVal_bv_inj hv⟩)
+        rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;> (
+          rcases hnil with ⟨w', hw', hv⟩; cases (Sigma.mk.inj hv).1
+          dsimp only [bvVariadicFold]; rw [foldLeft1_nil]; exact ⟨hw', dynVal_bv_inj hv⟩)
       exact ⟨[], rfl, (fun _ => hnilSpec.1), hnilSpec.2⟩
     · refine ⟨[x], rfl, (fun hc => by cases hc), ?_⟩
-      cases sop <;> try (cases hsop; done)
-      all_goals (dsimp only [bvVariadicFold]; rw [foldLeft1_singleton])
+      rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;>
+        (dsimp only [bvVariadicFold]; rw [foldLeft1_singleton])
     · rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar), evalPatPureOp?_bv_nary_iff hsop] at hev
       rcases hev with ⟨w', y0, ys, rfl, hv⟩
@@ -1147,10 +1277,8 @@ public theorem appvSemOp_bv_iff {tm : TheoryModel} {sop : NodeOp}
     cases xs with
     | nil =>
       refine Or.inl ⟨rfl, ?_⟩
-      cases sop <;> try (cases hsop; done)
-      all_goals
-        (dsimp only [IsVariadicNil, bvVariadicFold]; rw [foldLeft1_nil]
-         exact ⟨w, hpos rfl, rfl⟩)
+      rcases isBvVariadicOp_cases hsop with rfl | rfl | rfl | rfl | rfl <;>
+        (dsimp only [IsVariadicNil, bvVariadicFold]; rw [foldLeft1_nil]; exact ⟨w, hpos rfl, rfl⟩)
     | cons x0 xs' =>
       refine Or.inr (Or.inr ⟨by simp only [List.length_map, List.length_cons]; omega, ?_⟩)
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
@@ -1216,18 +1344,21 @@ public theorem evalPatPureOp?_bv_indexed1_iff {tm : TheoryModel} {op : NodeOp}
     evalPatPureOp? tm op dvs = some v ↔ ∃ (k w : Nat) (x : BitVec w),
       dvs = [⟨.int, Int.ofNat k⟩, ⟨.bv w, x⟩] ∧
       v = ⟨.bv (bvIndexed1Width op k w), bvIndexed1Sem op k x⟩ := by
-  constructor
+  have heq : evalPatPureOp? tm op dvs =
+      (match dvs with
+       | [⟨.int, .ofNat k⟩, ⟨.bv w, x⟩] =>
+         some ⟨.bv (bvIndexed1Width op k w), bvIndexed1Sem op k x⟩
+       | _ => none) := by rcases hop with rfl | rfl | rfl | rfl | rfl <;> rfl
+  rw [heq]; constructor
   · intro h
-    rcases hop with rfl | rfl | rfl | rfl | rfl <;> (
-      dsimp only [evalPatPureOp?] at h
-      rcases dvs with _ | ⟨⟨s1, z1⟩, t1⟩; · cases h
-      cases s1 <;> try (cases h; done)
-      cases z1 <;> try (cases h; done)
-      rcases t1 with _ | ⟨⟨s2, x⟩, t2⟩; · cases h
-      cases s2 <;> try (cases h; done)
-      cases t2 <;> try (cases h; done)
-      exact ⟨_, _, _, rfl, (Option.some.inj h).symm⟩)
-  · rintro ⟨k, w, x, rfl, rfl⟩; rcases hop with rfl | rfl | rfl | rfl | rfl <;> rfl
+    rcases dvs with _ | ⟨⟨s1, z1⟩, t1⟩; · cases h
+    cases s1 <;> try (cases h; done)
+    cases z1 <;> try (cases h; done)
+    rcases t1 with _ | ⟨⟨s2, x⟩, t2⟩; · cases h
+    cases s2 <;> try (cases h; done)
+    cases t2 <;> try (cases h; done)
+    exact ⟨_, _, _, rfl, (Option.some.inj h).symm⟩
+  · rintro ⟨k, w, x, rfl, rfl⟩; rfl
 
 public theorem evalPatPureOp?_bvconcat_pair_iff {tm : TheoryModel}
     {d1 d2 v : DynVal tm.R tm.U tm.D} :
@@ -1251,40 +1382,28 @@ public theorem evalPatPureOp?_int_un_iff {tm : TheoryModel} {op : NodeOp}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm op dvs = some v ↔
       ∃ a : Int, dvs = [⟨.int, a⟩] ∧ v = ⟨.int, intUnSem op a⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    dsimp only [evalPatPureOp?, evalTheoryOp?, intUnSem]
-    exact castDynList?_int_un_iff _
+  rcases isIntUnOp_cases hop with rfl | rfl | rfl | rfl <;> exact castDynList?_int_un_iff _
 
 public theorem evalPatPureOp?_int_bin_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntBinTotalOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm op dvs = some v ↔
       ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.int, intBinTotalSem op a b⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    dsimp only [evalPatPureOp?, evalTheoryOp?, intBinTotalSem]
-    exact castDynList?_int_bin_iff _
+  rcases isIntBinTotalOp_cases hop with rfl | rfl | rfl <;> exact castDynList?_int_bin_iff _
 
 public theorem evalPatPureOp?_int_cmp_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntCmpOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm op dvs = some v ↔
       ∃ a b : Int, dvs = [⟨.int, a⟩, ⟨.int, b⟩] ∧ v = ⟨.bool, intCmpSem op a b⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    dsimp only [evalPatPureOp?, evalTheoryOp?, intCmpSem]
-    exact castDynList?_int_bin_iff _
+  rcases isIntCmpOp_cases hop with rfl | rfl | rfl | rfl <;> exact castDynList?_int_bin_iff _
 
 public theorem evalPatPureOp?_int_nary_iff {tm : TheoryModel} {op : NodeOp}
     (hop : isIntVariadicOp op = true) {dvs : List (DynVal tm.R tm.U tm.D)}
     {v : DynVal tm.R tm.U tm.D} :
     evalPatPureOp? tm op dvs = some v ↔ ∃ ns : List Int,
       dvs = ns.map (fun z => ⟨.int, z⟩) ∧ v = ⟨.int, intVariadicFold op ns⟩ := by
-  cases op <;> try (cases hop; done)
-  all_goals
-    (dsimp only [evalPatPureOp?, evalTheoryOp?, intVariadicFold]
-     exact narySortMatch_iff .int _ _)
+  rcases isIntVariadicOp_cases hop with rfl | rfl <;> exact narySortMatch_iff .int _ _
 
 public theorem appvSemOp_int_iff {tm : TheoryModel} {sop : NodeOp}
     (hsop : isIntVariadicOp sop = true) {se : Bool}
@@ -1292,18 +1411,17 @@ public theorem appvSemOp_int_iff {tm : TheoryModel} {sop : NodeOp}
     AppvSemOp tm sop se dvs ⟨.int, n⟩ ↔ ∃ ns : List Int,
       dvs = ns.map (fun z => ⟨.int, z⟩) ∧
       (⟨.int, n⟩ : DynVal tm.R tm.U tm.D) = ⟨.int, intVariadicFold sop ns⟩ := by
-  have hvar : isVariadicOp sop = true := by cases sop <;> first | exact rfl | cases hsop
+  have hvar : isVariadicOp sop = true := by rcases isIntVariadicOp_cases hsop with rfl | rfl <;> rfl
   constructor
   · intro h
     rcases h with ⟨rfl, hnil⟩ | ⟨_, rfl⟩ | ⟨_, hev⟩
     · refine ⟨[], rfl, ?_⟩
-      cases sop <;> try (cases hsop; done)
-      all_goals
-        (dsimp only [IsVariadicNil] at hnil
-         dsimp only [intVariadicFold]; rw [foldLeft1_nil]; exact hnil)
+      rcases isIntVariadicOp_cases hsop with rfl | rfl <;>
+        (dsimp only [IsVariadicNil] at hnil; dsimp only [intVariadicFold]
+         rw [foldLeft1_nil]; exact hnil)
     · refine ⟨[n], rfl, ?_⟩
-      cases sop <;> try (cases hsop; done)
-      all_goals (dsimp only [intVariadicFold]; rw [foldLeft1_singleton])
+      rcases isIntVariadicOp_cases hsop with rfl | rfl <;>
+        (dsimp only [intVariadicFold]; rw [foldLeft1_singleton])
     · rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
         .bool (isRarePureOp_of_isVariadicOp hvar)] at hev
       exact (evalPatPureOp?_int_nary_iff hsop).mp hev
@@ -1311,8 +1429,8 @@ public theorem appvSemOp_int_iff {tm : TheoryModel} {sop : NodeOp}
     cases ns with
     | nil =>
       refine Or.inl ⟨rfl, ?_⟩
-      cases sop <;> try (cases hsop; done)
-      all_goals (dsimp only [intVariadicFold] at hv; rw [foldLeft1_nil] at hv; exact hv)
+      rcases isIntVariadicOp_cases hsop with rfl | rfl <;>
+        (dsimp only [intVariadicFold] at hv; rw [foldLeft1_nil] at hv; exact hv)
     | cons n0 ns' =>
       refine Or.inr (Or.inr ⟨by simp only [List.length_map, List.length_cons]; omega, ?_⟩)
       rw [← evalPatPureOp?_eq_evalTheoryOp? (isIndexedBvOp_false_of_isVariadicOp hvar)
