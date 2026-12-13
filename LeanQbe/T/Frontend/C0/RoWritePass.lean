@@ -236,10 +236,26 @@ private def roExprIsPtrLike (ctx : RoCheckCtx) (st : RoCheckFnState) (e : Expr) 
     | _ => false
   | none => true
 
+private def roExprIsStructVal (ctx : RoCheckCtx) (st : RoCheckFnState) (e : Expr) : Bool :=
+  match roInferExprType? ctx st e (decayArray := false) with
+  | some ty =>
+    match resolveType ctx.layout ty with
+    | .ok (.structRef _) | .ok (.anonAggregate false _) => true
+    | _ => false
+  | none => false
+
 private def roDerefAddrTargets (st : RoCheckFnState)
-    (tgts : List String) (isPtrLike : Bool) : List String :=
+    (tgts : List String) (isPtrLike : Bool) (allowSubfield : Bool := false) : List String :=
   let direct := roDedup <| tgts.flatMap fun v => (st.addrOfLocal.getD v {}).toList
-  if direct.isEmpty && isPtrLike then roDedup (tgts.map roPtrSymTarget) else direct
+  let found :=
+    if !direct.isEmpty then direct
+    else if isPtrLike || allowSubfield then
+      roDedup <| tgts.flatMap fun v =>
+        let pfx := v ++ "."
+        st.addrOfLocal.toList.flatMap fun (k, s) =>
+          if k.startsWith pfx then s.toList else []
+    else []
+  if found.isEmpty && isPtrLike then roDedup (tgts.map roPtrSymTarget) else found
 
 private def roFieldAddrTargets (ctx : RoCheckCtx) (st : RoCheckFnState)
     (e : Expr) (keys structKeys : List String) : List String :=
@@ -381,12 +397,15 @@ mutual
             if vals.isEmpty then roDedup (keys.map roPtrSymTarget) else vals
           | _ => roDedup <| keys.flatMap fun k => (st.addrOfLocal.getD k {}).toList
         | _ =>
-          roDerefAddrTargets st (roExprAddrTargets ctx st fnSums base) (roExprIsPtrLike ctx st e)
+          roDerefAddrTargets st (roExprAddrTargets ctx st fnSums base)
+            (roExprIsPtrLike ctx st e) (!roExprIsStructVal ctx st e)
       | none =>
-        roDerefAddrTargets st (roExprAddrTargets ctx st fnSums base) (roExprIsPtrLike ctx st e)
+        roDerefAddrTargets st (roExprAddrTargets ctx st fnSums base)
+          (roExprIsPtrLike ctx st e) (!roExprIsStructVal ctx st e)
     | .unary .addrOf sub => roDedup (roAddrOfBaseTargets ctx st fnSums sub)
     | e@(.unary .deref sub) =>
-      roDerefAddrTargets st (roExprAddrTargets ctx st fnSums sub) (roExprIsPtrLike ctx st e)
+      roDerefAddrTargets st (roExprAddrTargets ctx st fnSums sub)
+        (roExprIsPtrLike ctx st e) (!roExprIsStructVal ctx st e)
     | .cast _ e | .unary .pos e | .unary .neg e | .unary .bitnot e =>
       roExprAddrTargets ctx st fnSums e
     | .ternary _ t e =>
@@ -478,7 +497,7 @@ mutual
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState) (e : Expr) : Bool :=
     roExprIsRo ctx roRet fnSums st e ||
     (roExprAddrTargets ctx st fnSums e).any fun k =>
-      ctx.roSyms.contains k || st.roVars.contains k
+      ctx.roSyms.contains k || roKeySubfieldIsRo st k
 
   private partial def roExprAddrFieldContentIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState)
@@ -486,7 +505,7 @@ mutual
     roExprIsRo ctx roRet fnSums st ptrE ||
     (roExprAddrTargets ctx st fnSums ptrE).any fun tgt =>
       let k := roAppendFieldSuffix ctx st.varTys tgt flds
-      ctx.roSyms.contains k || st.roVars.contains k
+      ctx.roSyms.contains k || roKeySubfieldIsRo st k
 
   private partial def roExprIsRo (ctx : RoCheckCtx) (roRet : Std.HashSet String)
       (fnSums : Std.HashMap String RoFnSummary) (st : RoCheckFnState) : Expr → Bool
@@ -494,10 +513,12 @@ mutual
       ctx.roSyms.contains nm || (!roIsLocalArrayVar ctx st nm && st.roVars.contains nm)
     | .cast _ e => roExprIsRo ctx roRet fnSums st e
     | .unary .addrOf sub => roAddrOfIsRo ctx roRet fnSums st sub
-    | .unary .deref sub =>
+    | e@(.unary .deref sub) =>
+      let checkKey (v : String) : Bool :=
+        ctx.roSyms.contains v ||
+        (if roExprIsStructVal ctx st e then st.roVars.contains v else roKeySubfieldIsRo st v)
       roExprIsRo ctx roRet fnSums st sub ||
-      (roExprAddrTargets ctx st fnSums sub).any fun v =>
-        ctx.roSyms.contains v || st.roVars.contains v
+      (roExprAddrTargets ctx st fnSums sub).any checkKey
     | .unary _ e => roExprIsRo ctx roRet fnSums st e
     | .binary op l r =>
       if roPreservingBinOp op then
@@ -524,14 +545,17 @@ mutual
       (roExprAddrTargets ctx st fnSums base).any fun v =>
         let key := roAppendFieldKey ctx st.varTys v fld isUA
         ctx.roSyms.contains v || st.roVars.contains v || st.roVars.contains key
-    | .index arr _ =>
+    | e@(.index arr _) =>
+      let checkKey (k : String) : Bool :=
+        ctx.roSyms.contains k ||
+        (if roExprIsStructVal ctx st e then st.roVars.contains k else roKeySubfieldIsRo st k)
       roExprIsRo ctx roRet fnSums st arr ||
       (match roInferExprType? ctx st arr (decayArray := false) with
        | some ty =>
          match resolveType ctx.layout ty with
-         | .ok (.ptr _) => (roExprAddrTargets ctx st fnSums arr).any st.roVars.contains
-         | _ => (roAddrOfBaseTargets ctx st fnSums arr).any st.roVars.contains
-       | none => (roExprAddrTargets ctx st fnSums arr).any st.roVars.contains)
+         | .ok (.ptr _) => (roExprAddrTargets ctx st fnSums arr).any checkKey
+         | _ => (roAddrOfBaseTargets ctx st fnSums arr).any checkKey
+       | none => (roExprAddrTargets ctx st fnSums arr).any checkKey)
     | c@(.call fn args) =>
       if !roIsFnPtrVar ctx st fn &&
           (fn == "c0_v4f64_loadu" || fn == "c0_v4f64_loadu_f32" || fn == "c0_v8f64_loadu") then
@@ -574,7 +598,12 @@ mutual
         roUnionPSet acc (st.paramFieldAliases.getD v {})) {}
     | .unary .addrOf sub =>
       match sub with
-      | .unary .deref p | .arrow p _ => roExprParamFields ctx st fnSums p
+      | .unary .deref p => roExprParamFields ctx st fnSums p
+      | .arrow p fld =>
+        let isUA := roBaseExprIsUnionOrArr ctx st p true
+        if isUA then roExprParamFields ctx st fnSums p
+        else (roExprParamFields ctx st fnSums p).fold (fun acc (i, fs) =>
+          acc.insert (i, roCapFlds (fs ++ [fld]))) {}
       | .index arr _ =>
         match roInferExprType? ctx st arr (decayArray := false) with
         | some ty =>
@@ -598,7 +627,10 @@ mutual
         keys.foldl (fun acc k => roUnionPSet acc (st.paramFieldAliases.getD k {})) acc0
     | .arrow base fld =>
       let isUA := roBaseExprIsUnionOrArr ctx st base true
-      let acc0 := roExprParamFields ctx st fnSums base
+      let acc0 : Std.HashSet (Nat × List String) :=
+        if isUA then roExprParamFields ctx st fnSums base
+        else (roExprParamFields ctx st fnSums base).fold (fun acc (i, fs) =>
+          acc.insert (i, roCapFlds (fs ++ [fld]))) {}
       (roExprAddrTargets ctx st fnSums base).foldl (fun acc v =>
         let key := roAppendFieldKey ctx st.varTys v fld isUA
         roUnionPSet acc (st.paramFieldAliases.getD key {})) acc0

@@ -1995,6 +1995,165 @@ private def checkR118RegressionChecks : IO Unit := do
       throw <| IO.userError s!"R118 P1 positive mismatch: got {r}, expected 45"
   | .error e => throw <| IO.userError s!"R118 P1 positive failed: {e}"
 
+private def r119NegCases : List (String × Bool) := [
+  ("R119 P1 C0 ((uint64_t)&b + 0ULL) struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b + 0ULL);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b - 0ULL) struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b - 0ULL);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b | 0ULL) struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b | 0ULL);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b << 0) struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b << 0);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b >> 0) struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b >> 0);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b + off) dynamic struct ptr punning", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(uint64_t off) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b + off);
+      uint32_t * q = *pp;
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b + 0ULL) pp[0] indexed deref", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      uint32_t ** pp = (uint32_t **)((uint64_t)&b + 0ULL);
+      uint32_t * q = pp[0];
+      *q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&box + 0ULL) nested ptr-to-ptr subfield", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct PtrBox { uint32_t ** pp; uint32_t * out; };
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      uint32_t * p = (uint32_t *)kArr;
+      struct PtrBox box = { 0 };
+      box.pp = &p;
+      box.out = &loc;
+      uint32_t *** ppp = (uint32_t ***)((uint64_t)&box + 0ULL);
+      uint32_t ** q = *ppp;
+      **q = 99u;
+      return kArr[0];
+    }"),
+  ("R119 P1 C0 ((uint64_t)&b + 0ULL) helper derefMut", c0LowerRejects "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    static void mut_pp(uint32_t ** pp) {
+      uint32_t * q = *pp;
+      *q = 99u;
+    }
+    uint32_t bad(void) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      mut_pp((uint32_t **)((uint64_t)&b + 0ULL));
+      return kArr[0];
+    }")
+]
+
+private def checkR119RegressionChecks : IO Unit := do
+  for (lbl, ok) in r119NegCases do
+    if !ok then
+      throw <| IO.userError s!"R119 expected rejection failed: {lbl}"
+  -- R119 P1 positive: sibling non-.rodata field writes must still lower and execute cleanly
+  let r119PosSrc := "
+    #include <stdint.h>
+    static const uint32_t kArr[2] = { 10u, 20u };
+    struct Box { uint32_t * p; uint32_t * out; };
+    uint64_t test_r119_pos(uint64_t x) {
+      uint32_t loc = 1u;
+      struct Box b = { 0 };
+      b.p = (uint32_t *)kArr;
+      b.out = &loc;
+      *b.out = 2u;
+      struct Box * bp = &b;
+      *((*bp).out) = *((*bp).out) + 3u;
+      struct Box b2 = *bp;
+      *(b2.out) = *(b2.out) + (uint32_t)x;
+      return (uint64_t)loc + (uint64_t)(b.p[0]);
+    }"
+  match runC0Flat1 r119PosSrc "test_r119_pos" 4#64 with
+  | .ok r =>
+    if r != 19#64 then
+      throw <| IO.userError s!"R119 P1 positive mismatch: got {r}, expected 19"
+  | .error e => throw <| IO.userError s!"R119 P1 positive failed: {e}"
+
 -- W4-P0-4 + R112 P2-1 negative: RodataElab rejects out-of-bounds byte-cast pointer offset
 #eval show Lean.Elab.Command.CommandElabM Unit from do
   match Cpp.preprocessCpp0Rodata "
@@ -2016,6 +2175,7 @@ private def checkR118RegressionChecks : IO Unit := do
   checkWave4RegressionChecks
   checkR116RegressionChecks
   checkR118RegressionChecks
+  checkR119RegressionChecks
   -- 1. FlatInterpRo + FastInterp RB64 parity
   checkFlatRoParity
   checkRB64Parity
