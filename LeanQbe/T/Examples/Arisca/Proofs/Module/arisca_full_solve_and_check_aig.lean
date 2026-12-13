@@ -321,13 +321,14 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
       obtain ⟨artBytes, hartBytes_len, hm2_bytes⟩ : ∃ artBytes : List UInt8,
           artBytes.length = artLen.toNat ∧
           (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ Rhost)) m2 :=
-        region_sep_elim (sep_cast hm2_2 (by dsimp only [R_vm_rest, Rhost]; sep_perm))
+        region_sep_elim (by fperm [R_vm_rest, Rhost] hm2_2)
       have collapse_wasm {m' : Mem 64} {R' : Mem 64 → Prop}
           (h' : (bytes artPtr artBytes ⋆ (R_vm_rest ⋆ R')) m') :
           WasmMemInv true vmCtx memBase memLen' memCap R' m' := by
-        have hr := sep_mono (fun _ hb => hartBytes_len ▸ bytes_to_region hb) h'
-        refine ⟨hm2.1, ?_⟩; rw [hreg_sp]; dsimp only [R_vm_rest] at hr
-        fperm hr
+        have hb2r : ∀ m0, bytes artPtr artBytes m0 → region artPtr artLen.toNat m0 :=
+          fun _ hb => hartBytes_len ▸ bytes_to_region hb
+        refine ⟨hm2.1, ?_⟩; rw [hreg_sp]
+        sep_frame [R_vm_rest] h' using [hb2r]
       have hfail_rd : Q (0#64, ()) m2 :=
         hQ 0#64 m2 (fun h => absurd h zero_ne_20_64)
           ⟨memLen', hle_len, collapse_wasm hm2_bytes⟩
@@ -383,8 +384,7 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                         s1.toArCtx := by
                     rw [← haigW_nat]; rfl
                   rw [hs1_ctx] at hm_s1
-                  exact sep_mono (fun _ hb =>
-                    arCtxMem_of_bytes_rule workBase s1 hs1_len _ hb) hm_s1
+                  sep_frame hm_s1 using [arCtxMem_of_bytes_rule workBase s1 hs1_len]
                 intro mL1 hmL_s1
                 have hs1_ol_alt : workBase + 776#64 + BitVec.ofNat 64 (8 * aigW) =
                     workBase + BitVec.ofNat 64 (776 + 8 * aigW) := by
@@ -414,21 +414,29 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                   dsimp only [RwRest, R_aig] at hmL_s1 ⊢; rw [htail_sp] at hmL_s1
                   rw [show workBase + 776#64 = s1.aig from rfl] at hmL_s1
                   fperm hmL_s1
-                obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp
-                  (sep_mono (fun _ hr => region_to_array_u64 aigW (by fast_omega) hr) hmL_sp)
+                obtain ⟨cxAig, hmL_ca1⟩ := sep_ex_l.mp (by
+                  have hr64 : ∀ m0, region s1.aig (8 * aigW) m0 →
+                      (fun f => ∃ xs, xs.length = aigW ∧ array64 s1.aig xs f) m0 :=
+                    fun _ hr => region_to_array_u64 aigW (by fast_omega) hr
+                  exact (by sep_frame hmL_sp using [hr64] :
+                    ((fun f => ∃ xs, xs.length = aigW ∧ array64 s1.aig xs f) ⋆
+                      (region s1.olit (4 * O.toNat) ⋆ R_aig)) mL1))
                 obtain ⟨hcxAig_len, hmL_ca⟩ := sep_pure_l.mp hmL_ca1
-                have hmL_ca' : (region s1.olit (4 * O.toNat) ⋆
-                    (array64 s1.aig cxAig ⋆ R_aig)) mL1 := by fperm hmL_ca
-                obtain ⟨cxOlit, hmL_co1⟩ := sep_ex_l.mp
-                  (sep_mono (fun _ hr => region_to_array_u32 O.toNat (by fast_omega) hr) hmL_ca')
+                obtain ⟨cxOlit, hmL_co1⟩ := sep_ex_l.mp (by
+                  have hr32 : ∀ m0, region s1.olit (4 * O.toNat) m0 →
+                      (fun f => ∃ xs, xs.length = O.toNat ∧ array (t := i32) s1.olit xs f) m0 :=
+                    fun _ hr => region_to_array_u32 O.toNat (by fast_omega) hr
+                  exact (by sep_frame hmL_ca using [hr32] :
+                    ((fun f => ∃ xs, xs.length = O.toNat ∧ array (t := i32) s1.olit xs f) ⋆
+                      (array64 s1.aig cxAig ⋆ R_aig)) mL1))
                 obtain ⟨hcxOlit_len, hmL_co⟩ := sep_pure_l.mp hmL_co1
                 let Rchk : Mem 64 → Prop :=
                   region (workBase + s1.top) (avail - top0Nat) ⋆
                   region workPtr padNat ⋆ Rtail
                 have hmL_copy : (arCtxMem workBase s1 ⋆ array64 s1.aig cxAig ⋆
                     array (t := i32) s1.olit cxOlit ⋆ array64 hostAigPtr aigArr ⋆
-                    array (t := i32) hostOlitPtr olit ⋆ Rchk) mL1 :=
-                  sep_cast hmL_co (by dsimp only [R_aig, Rchk]; sep_perm)
+                    array (t := i32) hostOlitPtr olit ⋆ Rchk) mL1 := by
+                  fperm [R_aig, Rchk] hmL_co
                 refine full_copy_to_ctx_loops hs1_aig hs1_ol
                   (haigLen.trans (by rw [haigW_nat]))
                   (hcxAig_len.trans (by rw [haigW_nat]))
@@ -469,19 +477,12 @@ private theorem aig_post_wasm_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost}
                            exact hartBytes_len.symm,
                         by rw [hartPtr_toNat]; fast_omega, hm3_chk, fun ok m4 hok ⟨s', hm4⟩ => ?_⟩
                     have hm4_all : WasmMemInv true vmCtx memBase memLen' memCap Rhost m4 := by
-                      have hm4_reg := sep_mono (P := arCtxMem workBase s')
-                        (P' := region workBase 776) (fun _ h => arCtxMem_to_region h)
-                        ((by fperm hm4) :
-                          (arCtxMem workBase s' ⋆
-                            (region (s1.w + 776#64) (s1.wlen.toNat - 776) ⋆
-                              bytes artPtr artBytes ⋆ region workPtr padNat ⋆ R_vm_rest ⋆
-                              arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
-                              array64 hostAigPtr aigArr ⋆
-                              array (t := i32) hostOlitPtr olit ⋆ R)) m4)
                       refine collapse_wasm (by
+                        have hc2r : ∀ m0, arCtxMem workBase s' m0 → region workBase 776 m0 :=
+                          fun _ h => arCtxMem_to_region h
+                        rw [show s1.w = workBase from rfl, hav64] at hm4
                         dsimp only [Rhost]; rw [hwork_sp]
-                        rw [show s1.w = workBase from rfl, hav64] at hm4_reg
-                        fperm hm4_reg)
+                        sep_frame hm4 using [hc2r])
                     cases ok
                     · sym =>
                         fsteps_nogrp
@@ -561,7 +562,7 @@ private theorem aig_copy_and_call_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost
           (array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
             (arAigDescMem descPtr hostAigPtr hostOlitPtr M I A O ⋆
               region workPtr workLen.toNat ⋆ R)) _ :=
-        ⟨hm_hdr.1, sep_cast hm_hdr.2 (by dsimp only [Rhost]; sep_perm)⟩
+        ⟨hm_hdr.1, by fperm [Rhost] hm_hdr.2⟩
       refine full_copy_to_wasm_loops (haigLen.trans (by rw [haigW_nat])) holLen
         (by rw [← haigW_nat]; exact haig_cap) hol_cap hm_sub fun m1 hm1 => ?_
       sym =>
@@ -569,7 +570,7 @@ private theorem aig_copy_and_call_phase {Γ : T.Env} {Q : Post [i64]} {X : XPost
         ftactic =>
           apply wp_call_of_spec
           have hm1_restored : WasmMemInv true vmCtx memBase memLen memCap Rhost m1 :=
-            ⟨hm1.1, sep_cast hm1.2 (by dsimp only [Rhost]; sep_perm)⟩
+            ⟨hm1.1, by fperm [Rhost] hm1.2⟩
           refine hWasm (vmCtx, fuel, (0x110000#64 : BitVec 64).setWidth 32,
               artOffBv.setWidth 32, maxArtBv.setWidth 32, ()) _ _ _
             ⟨memBase, memLen, memCap, Rhost, hm1_restored,
@@ -842,8 +843,8 @@ private theorem arisca_full_solve_and_check_aig_wp_core (Γ : T.Env)
       (cell64 vmCtx memBase ⋆ cell64 (vmCtx + 8#64) memLen ⋆
         cell64 (vmCtx + 16#64) memCap ⋆ region memBase memCap.toNat ⋆
         array64 hostAigPtr aigArr ⋆ array (t := i32) hostOlitPtr olit ⋆
-        region workPtr workLen.toNat ⋆ R)) m :=
-    sep_cast hm0.2 (by dsimp only [Rhost]; sep_perm)
+        region workPtr workLen.toNat ⋆ R)) m := by
+    fperm [Rhost] hm0.2
   have hQ0 : ∀ m', WasmMemInv true vmCtx memBase memLen memCap Rhost m' → Q (0#64, ()) m' :=
     fun m' hm' => hQ 0#64 m' (fun h => absurd h zero_ne_20_64) ⟨memLen, Nat.le_refl _, hm'⟩
   have hfail0 : Q (0#64, ()) m := hQ0 m hm0

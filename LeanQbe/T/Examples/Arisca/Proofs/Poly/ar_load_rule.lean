@@ -70,47 +70,14 @@ public theorem tMem_focus_cur (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
            array64 (s.ts.getD s.tc.toNat 0#64) ts' ⋆
            array64 (s.tl.getD s.tc.toNat 0#64) tl' ⋆
            array64 (s.th.getD s.tc.toNat 0#64) th' ⋆ rest)) := by
-  have hu := arrayPad_u32_unfold
-  rcases bv32_lt2_cases hpc with h0 | h1 <;> rcases bv32_lt2_cases htc with ht0 | ht1
-  · have hpc0 : s.pc.toNat = 0 := by rw [h0]; rfl
-    have htc0 : s.tc.toNat = 0 := by rw [ht0]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
-      arrayPad i32 (s.pool.getD 1 0#64) pool1,
-      by simp only [tMem, hpc0, htc0, ↓reduceIte, hu]; sep_perm,
-      fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
-        simp only [tMem, hpc0, htc0, ↓reduceIte, hu, htm, hts, htl, hth, hpool, h1, h5]; sep_perm⟩
-  · have hpc0 : s.pc.toNat = 0 := by rw [h0]; rfl
-    have htc1 : s.tc.toNat = 1 := by rw [ht1]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
-      arrayPad i32 (s.pool.getD 1 0#64) pool1,
-      by simp only [tMem, hpc0, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
-      fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
-        simp only [tMem, hpc0, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; sep_perm⟩
-  · have hpc1 : s.pc.toNat = 1 := by rw [h1]; rfl
-    have htc0 : s.tc.toNat = 0 := by rw [ht0]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0,
-      by simp only [tMem, hpc1, htc0, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
-      fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
-        simp only [tMem, hpc1, htc0, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; sep_perm⟩
-  · have hpc1 : s.pc.toNat = 1 := by rw [h1]; rfl
-    have htc1 : s.tc.toNat = 1 := by rw [ht1]; rfl
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0,
-      by simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu]; sep_perm,
-      fun s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5 => by
-        simp only [tMem, hpc1, htc1, show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, hu, htm, hts,
-          htl, hth, hpool, h1, h5]; sep_perm⟩
+  refine ⟨_, by rw [tMem_pingpong s hpc htc]; fperm, ?_⟩
+  intro s' tm' ts' tl' th' pool' htm hts htl hth hpool h1 _ _ _ h5
+  simp only [tMem, htm, hts, htl, hth, hpool]
+  change tMem s _ _ _ _ _ _ _ _ _ _ = _
+  rw [tMem_pingpong s hpc htc, ite_zero_self, ite_zero_other, ite_zero_self, ite_zero_other,
+    ite_zero_self, ite_zero_other, ite_zero_self, ite_zero_other, ite_zero_self, ite_zero_other,
+    h1, h5]
+  fperm
 
 public theorem polyEvalRange_congr_prefix (nOut : Nat) (σ : Nat → Bool)
     {pool1 pool2 mOff1 mOff2 : List (BitVec 32)} {cl1 ch1 cl2 ch2 : List (BitVec 64)}
@@ -701,7 +668,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
         array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
         array (t := i32) s.rs_pool rsPool ⋆
         array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆ Rro) m := by
-    rw [rsMem_unfold, htEq] at hm; dsimp only [Rro]; framecalc using hm
+    rw [rsMem_unfold, htEq] at hm; dsimp only [Rro]; fperm hm
   clear hm htEq
   have packMem : ∀ {s' : ArCtxState} {tmC poolC : List (BitVec 32)}
       {tsC tlC thC : List (BitVec 64)} {m' : Mem 64},
@@ -732,7 +699,7 @@ public theorem ar_load_rule_wp (Γ : T.Env)
         rw [hs']; exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
       rw [htC, rsMem_unfold, hptr.1, hptr.2.1, hptr.2.2.1, hptr.2.2.2.1,
         hptr.2.2.2.2.1, hptr.2.2.2.2.2]
-      dsimp only [Rro] at hmF; framecalc using hmF
+      dsimp only [Rro] at hmF; fperm hmF
   have failExit : ∀ {pt : BitVec 64} {tmC poolC : List (BitVec 32)}
       {tsC tlC thC : List (BitVec 64)} {m' : Mem 64},
       pt.toNat ≤ s.pcap.toNat →

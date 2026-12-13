@@ -223,7 +223,7 @@ private theorem apply_post_vq_wp (Γ : T.Env)
         have hback := htqBack1 s' pool' qm' qs' ql' qh' bxL vqOff' vq' vqSkip'
           htm' hts' htl' hth' hpool' hqm' hqs' hql' hqh' hix' hix2' hbx' hvqo' hvq'' hvqs'
           lpool lqm lqs lql lqh rfl rfl rfl rfl
-        rw [hback]; sep_perm }
+        rw [hback]; fperm }
   exact apply_outer_loop_wp (iEnd := iEnd) (qEnd := qEnd) Γ hMhas hMun hCmul hMerge hFocTQ1 hCtx
     hmV hOk
 
@@ -437,7 +437,7 @@ public theorem ar_apply_wp (Γ : T.Env)
   have hm0_cx : (arCtxMem cx s ⋆ (array (t := i32) s.partner partnerArr ⋆
       array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
       array (t := i32) s.cur_rp curRp ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-      qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R)) m0 := by framecalc using hm0
+      qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R)) m0 := by fperm hm0
   have hl_ok : ArCtxLengthsOk s := arCtxMem_lengths hm0_cx
   obtain ⟨σ₀, hV₀⟩ := hNonEmpty
   have hcurR0 := hCurR σ₀ hV₀
@@ -467,14 +467,10 @@ public theorem ar_apply_wp (Γ : T.Env)
       array (t := i32) (s.tm.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then tm0 else tm1) ⋆
       array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
       array (t := i32) s.bx bx ⋆ restBx ⋆ R) m0 := fun _ => by
-    have hm' : (arCtxMem cx s ⋆
-        (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-         qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip) ⋆
-        array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
-        array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆
-        R) m0 := by framecalc using hm0
-    rw [hFocTQ0] at hm'
-    dsimp only [restBx]; framecalc using hm'
+    have hm' := hm0; simp only [Std.ExtHashMap.sep_assoc] at hm'
+    rw [← Std.ExtHashMap.sep_assoc (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1),
+      hFocTQ0] at hm'
+    fperm [restBx] hm'
   have repackBx : ∀ (bxL : List (BitVec 32)) (mL : Mem 64),
       bxL.length = bx.length →
       (arCtxMem cx s ⋆
@@ -485,26 +481,18 @@ public theorem ar_apply_wp (Γ : T.Env)
       (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
         array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
         array (t := i32) s.cur_rp curRp ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        qMem s qm qs ql qh ix ix2 bxL vqOff vq vqSkip ⋆ R) mL := by
-    intro bxL mL hbxL hmL
-    have hm1 : (arCtxMem cx s ⋆
-        (array (t := i32) (s.pool.getD s.pc.toNat 0#64)
-           (if s.pc.toNat = 0 then pool0 else pool1) ⋆
-         array (t := i32) (s.tm.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then tm0 else tm1) ⋆
-         array64 (s.ts.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then ts0 else ts1) ⋆
-         array64 (s.tl.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then tl0 else tl1) ⋆
-         array64 (s.th.getD s.tc.toNat 0#64) (if s.tc.toNat = 0 then th0 else th1) ⋆
-         array (t := i32) s.qm qm ⋆ array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆
-         array (t := i32) s.bx bxL ⋆ array (t := i32) s.vq_off vqOff ⋆
-         array (t := i32) s.vq vq ⋆ array (t := i8) s.vq_skip vqSkip ⋆ restTQ0) ⋆
-        array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.cur_rm curRm ⋆
-        array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
-        array (t := i32) s.cur_rp curRp ⋆ R) mL := by
-      dsimp only [restBx] at hmL; framecalc using hmL
-    rw [← htqBack0 s (if s.pc.toNat = 0 then pool0 else pool1) qm qs ql qh bxL vqOff vq vqSkip
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl rfl hbxL rfl rfl rfl] at hm1
-    rcases bv32_lt2_cases hpc with h0 | h0 <;> (simp only [h0] at hm1; framecalc using hm1)
+        qMem s qm qs ql qh ix ix2 bxL vqOff vq vqSkip ⋆ R) mL := fun bxL mL hbxL hmL => by
+    have hEq := htqBack0 s (if s.pc.toNat = 0 then pool0 else pool1) qm qs ql qh bxL vqOff vq
+      vqSkip rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+      hbxL rfl rfl rfl
+    have hp0_id : (if s.pc.toNat = 0 then (if s.pc.toNat = 0 then pool0 else pool1) else pool0) =
+        pool0 := by split <;> rfl
+    have hp1_id : (if s.pc.toNat = 0 then pool1 else (if s.pc.toNat = 0 then pool0 else pool1)) =
+        pool1 := by split <;> rfl
+    rw [hp0_id, hp1_id] at hEq
+    simp only [Std.ExtHashMap.sep_assoc]
+    rw [← Std.ExtHashMap.sep_assoc (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1), hEq]
+    fperm [restBx] hmL
   obtain ⟨R0_opq, hm0_only⟩ : ∃ R0_opq : Mem 64 → Prop, (arCtxMem cx s ⋆ R0_opq) m0 :=
     ⟨_, hm0_cx⟩
   have mkHm0Only : True → (arCtxMem cx s ⋆ R0_opq) m0 := fun _ => hm0_only

@@ -124,14 +124,6 @@ public theorem ar_wp_jnz_false {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs}
     wp Γ Q X (.jnz c t f) m :=
   ⟨fun ht => (by cases hc.symm.trans ht), fun _ => hf⟩
 
-private theorem ar_wp_jnz_bool {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {t f : Expr Val Cont rs} {m : Mem 64} (ok : Bool)
-    (hF : ok = false → wp Γ Q X f m) (hT : ok = true → wp Γ Q X t m) :
-    wp Γ Q X (.jnz (Arg.var ok) t f) m := by
-  cases ok
-  · exact ar_wp_jnz_false rfl (hF rfl)
-  · exact ar_wp_jnz_true rfl (hT rfl)
-
 public theorem ar_wp_ult_branch {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {a b : Arg Val i32} {va vb : BitVec 32} {t f : Expr Val Cont rs} {m : Mem 64}
     (ha : a.val = va) (hb : b.val = vb)
@@ -410,7 +402,7 @@ public theorem bytes_to_arCtxMem_of_eq {cx : BitVec 64} {r : ArCtx} {s : ArCtxSt
     (hm : (bytes cx r.toBytes ⋆ R) m) (hr : r = s.toArCtx) (hl : ArCtxLengthsOk s) :
     (arCtxMem cx s ⋆ R) m := by
   rw [hr] at hm
-  exact sep_mono (fun m0 h0 => arCtxMem_of_bytes_rule cx s hl m0 h0) hm
+  sep_frame hm using [arCtxMem_of_bytes_rule cx s hl]
 
 public theorem arCtx_pool_slice (r : ArCtx) (i : Nat) (hi : i < 2) :
     BitVec.ofInt 64 (Int.ofBytes (List.take 8 (List.drop (8 * i + 408) r.toBytes))) =
@@ -463,18 +455,20 @@ private theorem c0Arr32_zero_toBytes :
 public theorem array_zero776_to_arCtxMem {cx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) ⋆ R) m) :
     (arCtxMem cx zeroArCtxState ⋆ R) m := by
-  refine sep_mono (fun m0 hm0 => ?_) hm
-  have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
-    (by rw [List.length_replicate]; decide) hm0
-  have hbytes : bytesOf (t := i8) (List.replicate 776 (0#8 : Val i8)) =
-      zeroArCtxState.toArCtx.toBytes := by
-    rw [bytesOf_i8_replicate_zero]
-    have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := rfl
-    have h4 : Int.toBytes 4 (0#32 : BitVec 32).toInt = List.replicate 4 (0 : UInt8) := rfl
-    simp only [ArCtx.toBytes, ArCtxState.toArCtx, zeroArCtxState,
-      h8, h4, c0Arr64_zero_toBytes, c0Arr32_zero_toBytes, rep_u8_add]
-  rw [hbytes] at hm_eq
-  exact arCtxMem_of_bytes_rule cx zeroArCtxState (by ar_ctx_lengths) m0 hm_eq.symm
+  have hconv : ∀ m0, array (t := i8) cx (List.replicate 776 (0#8 : BitVec 8)) m0 →
+      arCtxMem cx zeroArCtxState m0 := fun m0 hm0 => by
+    have hm_eq := array_eq_bytesOf (t := i8) cx (List.replicate 776 (0#8 : Val i8))
+      (by rw [List.length_replicate]; decide) hm0
+    have hbytes : bytesOf (t := i8) (List.replicate 776 (0#8 : Val i8)) =
+        zeroArCtxState.toArCtx.toBytes := by
+      rw [bytesOf_i8_replicate_zero]
+      have h8 : Int.toBytes 8 (0#64 : BitVec 64).toInt = List.replicate 8 (0 : UInt8) := rfl
+      have h4 : Int.toBytes 4 (0#32 : BitVec 32).toInt = List.replicate 4 (0 : UInt8) := rfl
+      simp only [ArCtx.toBytes, ArCtxState.toArCtx, zeroArCtxState,
+        h8, h4, c0Arr64_zero_toBytes, c0Arr32_zero_toBytes, rep_u8_add]
+    rw [hbytes] at hm_eq
+    exact arCtxMem_of_bytes_rule cx zeroArCtxState (by ar_ctx_lengths) m0 hm_eq.symm
+  sep_frame hm using [hconv]
 
 public theorem region776_to_array_u8 {a : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (region a 776 ⋆ R) m) :
@@ -495,12 +489,6 @@ public theorem wp_assert_mem {Γ : LeanQbe.T.Env} {rs : List Ty} {Q : Post rs} {
     {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
     (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m :=
   hk hP
-
-private theorem ar_wp_call {Γ : LeanQbe.T.Env} {rs as bs : List Ty} {Q : Post rs} {X : XPost}
-    {f : Sym} {args : Tup (Arg Val) as} {k : Tup Val bs → Expr Val Cont rs} {m : Mem 64}
-    (h : Γ f as bs (vals args) m (fun r m' => wp Γ Q X (k r) m') X) :
-    wp Γ Q X (.call f args k) m :=
-  ⟨_, X, h, fun _ _ hp => hp, fun _ _ _ _ he => he⟩
 
 public theorem wp_ugt64_ret {Γ : LeanQbe.T.Env} {Q : Post [i64]}
     {X : XPost} {a b : Arg Val i64} {va vb : BitVec 64} {f : Expr Val Cont [i64]} {m : Mem 64}

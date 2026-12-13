@@ -494,7 +494,7 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep
       · ftactic =>
-          have hj_ml : jV.toNat ≤ mlen.toNat := by c0_grind
+          have hj_ml : jV.toNat ≤ mlen.toNat := by fast_bv_omega
           have hj_src : mOff + jV.toNat < srcPool.length := by omega
           have hj_dst : pt + jV.toNat < rsPJ.length := by omega
           have hjp1 : (jV + 1#32).toNat = jV.toNat + 1 := bv32_succ_toNat (by omega)
@@ -515,7 +515,7 @@ private theorem storeRule_copy_loop_wp (Γ : T.Env)
             · rw [ite_eq_right (by omega)]; exact hCopied r (by rw [hjp1] at hr; omega)
           · rw [hptj_toNat] at *; framecalc
       · ftactic =>
-          have hj_done : jV.toNat = mlen.toNat + 1 := by c0_grind
+          have hj_done : jV.toNat = mlen.toNat + 1 := by fast_bv_omega
         fsteps_nogrp
         ftactic =>
           have hCopied' : ∀ r ≤ mlen.toNat,
@@ -665,7 +665,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
     sym =>
       peel_blocks; fstep; fstep; fstep; fstep
       · ftactic =>
-          have hi_lt : iV.toNat < s.tn.toNat := by c0_grind
+          have hi_lt : iV.toNat < s.tn.toNat := by fast_bv_omega
           have hi_tm : iV.toNat < srcTm.length := by omega
           have hi_tl : iV.toNat < srcTl.length := by omega
           have hi_th : iV.toNat < srcTh.length := by omega
@@ -690,10 +690,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
             exact hFail rsN pt rsMC rsPoolC rsLC rsHC _ hrsN_le hpt_le hrsmC_len hrslC_len
               hrshC_len hrspC_len (by framecalc)
         · ftactic =>
-            have hrsN_lt : rsN < s.rs_cap.toNat := by
-              have : ¬ (BitVec.ofNat 32 rsN).ult s.rs_cap = false := by c0_grind
-              rw [Bool.not_eq_false, BitVec.ult_iff_toNat_lt, hrsN_toNat] at this
-              exact this
+            have hrsN_lt : rsN < s.rs_cap.toNat := by fast_bv_omega
             have hpt_add : pt + mlen.toNat + 1 ≤ s.rs_pcap.toNat := by
               dsimp only [mlen, mOff32]; c0_grind
             clear hmL
@@ -742,7 +739,7 @@ private theorem storeRule_outer_loop_wp (Γ : T.Env)
                   by rw [hip1]; exact hstep.2.2.2.2, ?_⟩
               fperm hm'
       · ftactic =>
-          have hi_done : iV.toNat = s.tn.toNat := by c0_grind
+          have hi_done : iV.toNat = s.tn.toNat := by fast_bv_omega
           have hrsN_done : rsN = s.rs_n.toNat + s.tn.toNat := by rw [hrsN_eq, hi_done]
         fsteps_nogrp
         ftactic =>
@@ -793,7 +790,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
           array (t := i32) s.rule_off ruleOff ⋆ array (t := i32) s.rule_n ruleN ⋆ Rro) ∧
         (arCtxMem cx s ⋆ R0_opq) m :=
     ⟨_, rfl, by
-      have hm0 := hm; rw [rsMem_unfold, htEq] at hm0; dsimp only [Rro]; framecalc using hm0⟩
+      have hm0 := hm; rw [rsMem_unfold, htEq] at hm0; dsimp only [Rro]; fperm hm0⟩
   clear hm htEq
   sym =>
     fsteps_nogrp
@@ -816,7 +813,7 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
         hrspcap32 htm_len htl_len hth_len hroff_len hrn_len hrsn_le hrspt_le
         hrsm_len hrsl_len hrsh_len hrsp_len hrsSlices hrsOk32 hrsWords
         (fun i hi => ⟨⟨(htSlices i hi).1.1, (htSlices i hi).1.2⟩, (htSlices i hi).2⟩)
-        (by framecalc using hm0_only) ?_ ?_
+        (by fperm hm0_only) ?_ ?_
       · intro rsN pt rsMC rsPoolC rsLC rsHC mF hrsN_le hpt_le
           hrsmC_len hrslC_len hrshC_len hrspC_len hmF
         exact hQ false { s with rs_n := BitVec.ofNat 32 rsN, rs_ptop := BitVec.ofNat 64 pt }
@@ -827,13 +824,13 @@ public theorem ar_store_rule_wp (Γ : T.Env) :
               exact hpt_le)
           rfl rfl rfl hrsmC_len hrslC_len hrshC_len hrspC_len (fun h => by cases h)
           (storeRule_pack_mem rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
-            hrsmC_len hrspC_len htBack (by framecalc using hmF))
+            hrsmC_len hrspC_len htBack (by fperm hmF))
       · intro rsN pt iV rsMC rsPoolC rsLC rsHC mE hi_done hrsN_eq hrsN_le hpt_le
           hrsmC_len hrslC_len hrshC_len hrspC_len hPrefIdx hPrefPool hSlices hWords hCorr hmE
         exact storeRule_true_exit hv_lt htcap30 htn_le hrspcap32 hi_done hrsN_eq
           hrsN_le hpt_le hrsmC_len hrslC_len hrshC_len hrspC_len hRules hrsSorted
           htSorted htEval hrsSlices hPrefIdx hPrefPool hSlices hWords hCorr htBack
-          (by dsimp only [srcPool, srcTm, srcTl, srcTh, Rro] at *; framecalc using hmE)
+          (by dsimp only [srcPool, srcTm, srcTl, srcTh, Rro] at *; fperm hmE)
           hQ
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

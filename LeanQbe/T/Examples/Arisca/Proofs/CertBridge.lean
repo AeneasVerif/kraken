@@ -108,16 +108,12 @@ private theorem ariscaNvPayload_sep :
   have hself : Eq ((nvAigBytes ++ nvArtBytes ++ List.replicate 0x1000 (0 : UInt8)).At
       ariscaNvAigPtr) (ariscaNvPayload.At 0x1000#64) := rfl
   rw [List.append_assoc, hsep1, hadr1, hsep2, hadr2] at hself
-  have h0 : (Eq ((List.replicate 0x1000 (0 : UInt8)).At ariscaNvWorkPtr) ⋆
-      (Eq (nvAigBytes.At ariscaNvAigPtr) ⋆ Eq (nvArtBytes.At ariscaNvArtPtr)))
-      (ariscaNvPayload.At 0x1000#64) :=
-    by fperm hself
-  have h1 := sep_mono (P := Eq ((List.replicate 0x1000 (0 : UInt8)).At ariscaNvWorkPtr))
-    (P' := region ariscaNvWorkPtr ariscaNvWorkCap.toNat)
-    (fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩) h0
   have h2 : (bytes ariscaNvAigPtr nvAigBytes ⋆ bytes ariscaNvArtPtr nvArtBytes ⋆
-      region ariscaNvWorkPtr ariscaNvWorkCap.toNat) (ariscaNvPayload.At 0x1000#64) :=
-    by fperm h1
+      region ariscaNvWorkPtr ariscaNvWorkCap.toNat) (ariscaNvPayload.At 0x1000#64) := by
+    have hreg : ∀ m0, Eq ((List.replicate 0x1000 (0 : UInt8)).At ariscaNvWorkPtr) m0 →
+        region ariscaNvWorkPtr ariscaNvWorkCap.toNat m0 :=
+      fun _ h => ⟨List.replicate 0x1000 (0 : UInt8), hl_rep, h.symm⟩
+    sep_frame [bytes] hself using [hreg]
   simpa [sep_emp] using h2
 
 /-! ## 3. Arch-Agnostic End-to-End `BenchAbi` Soundness & Non-Vacuity Combinators -/
@@ -190,7 +186,10 @@ public theorem arisca_check_bytes_correct_abi
       ariscaEnv_inlNoExit k₀ hc hu aig_ptr aig_len art_ptr art_len work_ptr work_len
       hspec s ra R h0 h1 h2 h3 h4 h5 hsp hmEq)
   rintro st ⟨hpc, hcs, hsp', m', ⟨h20, hm'⟩, hdmem⟩
-  exact ⟨hpc, h20, hcs, hsp', sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem⟩
+  have hpost : ∀ m0, Eq m' m0 →
+      (bytes aig_ptr aigBytes ⋆ bytes art_ptr artBytes ⋆ region work_ptr work_len.toNat) m0 :=
+    fun _ e => e ▸ hm'
+  exact ⟨hpc, h20, hcs, hsp', by sep_frame hdmem using [hpost]⟩
 
 /-- Concise soundness corollary of `arisca_check_bytes_correct_abi`. -/
 public theorem arisca_check_bytes_sound_abi
@@ -263,9 +262,13 @@ public theorem arisca_check_bytes_nv_abi
     (A.assignArgs_i64 6 (by decide)) hspec ?_ A.maxStack_ge
   rintro st (⟨hpc, ⟨r, ⟨⟩⟩, m', ⟨h20, hm'⟩, hrets, hdmem⟩ | ⟨_, _, _, _, hx, _⟩)
   · rw [← A.retGpr_eq_of_retsIn hrets] at h20
-    exact ⟨hpc, h20,
-      sep_mono_mid (fun _ hex => A.initExitFrame_of_exit hex)
-        (sep_mono (fun _ => sep_mono (fun _ e => e ▸ hm')) hdmem)⟩
+    have hpost : ∀ m0, Eq m' m0 → (bytes ariscaNvAigPtr nvAigBytes ⋆
+        bytes ariscaNvArtPtr nvArtBytes ⋆ region ariscaNvWorkPtr ariscaNvWorkCap.toNat) m0 :=
+      fun _ e => e ▸ hm'
+    have hexit : ∀ m0, A.T.Exit A.init.sp0 (cert.bound "arisca_check_bytes") m0 →
+        A.initExitFrame (cert.bound "arisca_check_bytes") m0 :=
+      fun _ hex => A.initExitFrame_of_exit hex
+    exact ⟨hpc, h20, by sep_frame hdmem using [hpost, hexit]⟩
   · exact hx.elim
 
 end AbiCompose

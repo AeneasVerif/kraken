@@ -147,11 +147,6 @@ public theorem moduleOk_append2 {t t1 : List SpecEntry} {m1 M : T.Module}
           exact hw2 xs m Q X (hx2 xs m Q _ X hwp)
         · exact absurd ⟨rfl, rfl, rfl⟩ hbad
 
-/-- Expose the concrete memory state `m` of a `wp` goal to a framing side condition `P m`. -/
-public theorem wp_with_mem {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XPost}
-    {e : Expr Val Cont rs} {m : Mem 64} (P : Mem 64 → Prop)
-    (hP : P m) (hk : P m → wp Γ Q X e m) : wp Γ Q X e m := wp_assert_mem P hP hk
-
 /-! ## 2. `ArAigDesc` & `ArBytesDesc` `@[scoped framecalc]` Bridges, `BitVec`, & Region Helpers -/
 
 @[scoped framecalc] public theorem arAigDescMem_eq_At
@@ -408,18 +403,18 @@ public theorem zero_arctx_loop {Γ : T.Env} {rs : List Ty} {Q : Post rs} {X : XP
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hlt : zi.toNat < 776 := by bv_omega
-        have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by bv_omega
+        have hlt : zi.toNat < 776 := by wnf_omega
+        have hzi1 : (zi + 1#64).toNat = zi.toNat + 1 := by wnf_omega
         have htake1 : (zs.set (zi.toNat / 1) 0#8).take (zi + 1#64).toNat =
             (List.replicate 776 0#8).take (zi + 1#64).toNat := by
           rw [hzi1, Nat.div_one]
           exact take_set_succ (hzs_len.trans (List.length_replicate ..).symm)
             (by rw [List.length_replicate]; omega) hzs_take (List.getElem_replicate ..).symm
-        refine hrec (zi + 1#64, zs.set (zi.toNat / 1) 0#8) _ (by bv_omega)
-          ⟨by bv_omega, by simp only [List.length_set, hzs_len], htake1, ?_⟩
+        refine hrec (zi + 1#64, zs.set (zi.toNat / 1) 0#8) _ (by dsimp only; wnf_omega)
+          ⟨by wnf_omega, by simp only [List.length_set, hzs_len], htake1, ?_⟩
         clear hm hm_arr hmL; framecalc
     · ftactic =>
-        have hzi_eq : zi.toNat = 776 := by bv_omega
+        have hzi_eq : zi.toNat = 776 := by wnf_omega
         have hzs_rep : zs = List.replicate 776 0#8 := by
           rw [← List.take_of_length_le (Nat.le_of_eq hzs_len), ← hzi_eq, hzs_take, hzi_eq,
             List.take_of_length_le (Nat.le_of_eq (List.length_replicate ..))]
@@ -477,7 +472,7 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
             Blocks.nil)
           (fun Js => .jump Js.1 (Arg.imm 0#64, ()))) m := by
   let aigW := M.toNat + 1
-  have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by bv_omega
+  have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by wnf_omega
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -489,20 +484,20 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
       sym =>
         fsteps_nogrp
         · ftactic =>
-            have hki_lt : ki.toNat < M.toNat + 1 := by bv_omega
+            have hki_lt : ki.toNat < M.toNat + 1 := by wnf_omega
             have hmA : mL =*> array64 hostAigPtr aig := by have := hmL.2; framecalc
           fsteps_nogrp
           ftactic =>
-            have hea : (aigOffBv + ki * 8#64).toNat + 8 ≤ memCap.toNat := by bv_omega
-            have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
+            have hea : (aigOffBv + ki * 8#64).toNat + 8 ≤ memCap.toNat := by wnf_omega
+            have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by wnf_omega
             have hmL_st :=
               wasmMemInv_store64_at hmL hea (aig[ki.toNat]'(by omega))
             rw [← BitVec.add_assoc] at hmL_st
             refine FC.C0Stepper.wp_store_of Γ Q X i64 _ _ _ _ hmL_st.1 ?_
             sym =>
               fsteps
-              · ftactic => bv_omega
-              · ftactic => exact ⟨by bv_omega, hmL_st.2⟩
+              · ftactic => wnf_omega
+              · ftactic => exact ⟨by wnf_omega, hmL_st.2⟩
         · ftactic =>
             refine wp_while_record_mem (fun kj : BitVec 32 => (kj, ()))
               (fun kj => O.toNat - kj.toNat)
@@ -513,14 +508,14 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
             sym =>
               fsteps_nogrp
               · ftactic =>
-                  have hkj_lt : kj.toNat < O.toNat := by bv_omega
+                  have hkj_lt : kj.toNat < O.toNat := by wnf_omega
                   have hmO : mL2 =*> array (t := i32) hostOlitPtr olit := by
                     have := hmL2.2; framecalc
                 fsteps_nogrp
                 ftactic =>
                   let off2 : BitVec 64 := olitOffBv + kj.setWidth 64 * 4#64
                   have hea2 : off2.toNat + 4 ≤ memCap.toNat := by
-                    dsimp only [off2]; bv_omega
+                    dsimp only [off2]; wnf_omega
                   have hmL2_st :=
                     wasmMemInv_store32_at hmL2 (off := off2) hea2 (olit[kj.toNat]'(by omega))
                   rw [show memBase + off2 = memBase + olitOffBv + kj.setWidth 64 * 4#64 by
@@ -528,8 +523,8 @@ public theorem full_copy_to_wasm_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs}
                   refine FC.C0Stepper.wp_store_of Γ Q X i32 _ _ _ _ hmL2_st.1 ?_
                   sym =>
                     fsteps
-                    · ftactic => bv_omega
-                    · ftactic => exact ⟨by bv_omega, hmL2_st.2⟩
+                    · ftactic => wnf_omega
+                    · ftactic => exact ⟨by wnf_omega, hmL2_st.2⟩
               · ftactic => exact hk mL2 hmL2
 
 /-- Copy untouched host `aig` and `olit` into fresh `ArCtx` buffers `cx->aig` and `cx->olit`. -/
@@ -588,7 +583,7 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
         (fun Js => .jump Js.1 (Arg.imm 0#64, ()))) m := by
   have hlen_s : ArCtxLengthsOk s := by ar_ctx_lengths
   let aigW := M.toNat + 1
-  have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by bv_omega
+  have haigW_toNat : (BitVec.ofNat 64 aigW).toNat = aigW := by wnf_omega
   refine wp_while_record_mem (fun st : BitVec 64 × List (BitVec 64) => (st.1, ()))
     (fun st => aigW - st.1.toNat)
     (fun (ki, curA) mL => ki.toNat ≤ aigW ∧ curA.length = aigW ∧
@@ -600,19 +595,19 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
   sym =>
     fsteps_nogrp
     · ftactic =>
-        have hki_lt : ki.toNat < M.toNat + 1 := by bv_omega
+        have hki_lt : ki.toNat < M.toNat + 1 := by wnf_omega
       fsteps
       ftactic =>
-        have hki1 : (ki + 1#64).toNat = ki.toNat + 1 := by bv_omega
-        have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by bv_omega
+        have hki1 : (ki + 1#64).toNat = ki.toNat + 1 := by wnf_omega
+        have hdiv : (ki * 8#64).toNat / 8 = ki.toNat := by wnf_omega
         let vSet := aig[(ki * 8#64).toNat / 8]'(by omega)
-        refine hrec (ki + 1#64, curA.set ((ki * 8#64).toNat / 8) vSet) _ (by bv_omega)
-          ⟨by bv_omega, by simp only [List.length_set, hlenCA], ?_, ?_⟩
+        refine hrec (ki + 1#64, curA.set ((ki * 8#64).toNat / 8) vSet) _ (by dsimp only; wnf_omega)
+          ⟨by wnf_omega, by simp only [List.length_set, hlenCA], ?_, ?_⟩
         · rw [hki1, ← hdiv]
           exact take_set_succ (hlenCA.trans hLenA.symm) (by omega) (hdiv ▸ hpreA) rfl
         · clear hm hmL; framecalc
     · ftactic =>
-        have hki_eq : ki.toNat = aigW := by bv_omega
+        have hki_eq : ki.toNat = aigW := by wnf_omega
         have hcur_eq : curA = aig := by
           rw [← List.take_of_length_le (Nat.le_of_eq hlenCA), ← hki_eq, hpreA, hki_eq,
             List.take_of_length_le (by omega)]
@@ -628,18 +623,18 @@ public theorem full_copy_to_ctx_loops {Γ : T.Env} {rs : List Ty} {Q : Post rs} 
         sym =>
           fsteps_nogrp
           · ftactic =>
-              have hkj_lt : kj.toNat < O.toNat := by bv_omega
+              have hkj_lt : kj.toNat < O.toNat := by wnf_omega
             fsteps
             ftactic =>
-              have hkj1 : (kj + 1#32).toNat = kj.toNat + 1 := by bv_omega
+              have hkj1 : (kj + 1#32).toNat = kj.toNat + 1 := by wnf_omega
               let vSetO := olit[kj.toNat]'(by omega)
-              refine hrec2 (kj + 1#32, curO.set kj.toNat vSetO) _ (by bv_omega)
-                ⟨by bv_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
+              refine hrec2 (kj + 1#32, curO.set kj.toNat vSetO) _ (by dsimp only; wnf_omega)
+                ⟨by wnf_omega, by simp only [List.length_set, hlenCO'], ?_, ?_⟩
               · rw [hkj1]
                 exact take_set_succ (hlenCO'.trans hLenO.symm) (by omega) hpreO rfl
               · clear hm hmL hmL2; framecalc
           · ftactic =>
-              have hkj_eq : kj.toNat = O.toNat := by bv_omega
+              have hkj_eq : kj.toNat = O.toNat := by wnf_omega
               have hcurO_eq : curO = olit := by
                 rw [← List.take_of_length_le (Nat.le_of_eq hlenCO'), ← hkj_eq, hpreO, hkj_eq,
                   List.take_of_length_le (by omega)]

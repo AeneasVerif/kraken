@@ -8,7 +8,9 @@ public import LeanQbe.T.Examples.Arisca.Spec.Poly.ar_mvanish
 public import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.Poly
 import LeanQbe.T.Examples.Arisca.Proofs.Lib.TacticsPrelude
+import LeanQbe.T.Logic.FrameCalcExt.StateLens
 meta import LeanQbe.T.Examples.Arisca.Proofs.Poly.ApplyPhases
+meta import LeanQbe.T.Logic.FrameCalcExt.StateLens
 
 /-!
 # ARiSCA `ar_apply` Loop 3 WP Phase (`Arisca.Proofs.Poly.ApplyVq`)
@@ -188,13 +190,51 @@ private theorem vq_k_step_inv {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState
     · rw [getD_set_eq vqI 0#32 (2#32 * pBv) hqk_vq, ite_eq_right hpqk]
       exact hvqI_new p hp1 (by omega)
 
+@[reducible] private def qVqVal : Fin 4 → Type
+  | ⟨2, _⟩ => List (BitVec 8)
+  | ⟨3, _⟩ => Unit
+  | _ => List (BitVec 32)
+
+@[reducible] private def qVqSchema (pVqo pVq pVqs : BitVec 64) (qRest : Mem 64 → Prop) :
+    FC.Ext.Ws.Schema (Fin 4) where
+  tags := [0, 1, 2, 3]
+  nodup := by decide
+  Val := qVqVal
+  atom
+    | ⟨0, _⟩, v => array (t := i32) pVqo v
+    | ⟨1, _⟩, v => array (t := i32) pVq v
+    | ⟨2, _⟩, v => array (t := i8) pVqs v
+    | ⟨3, _⟩, _ => qRest
+
+@[reducible] private def qVqStore (pVqo pVq pVqs : BitVec 64) (qRest : Mem 64 → Prop)
+    (vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8)) :
+    FC.Ext.Ws.Store (qVqSchema pVqo pVq pVqs qRest)
+  | ⟨0, _⟩ => vqOff
+  | ⟨1, _⟩ => vq
+  | ⟨2, _⟩ => vqSkip
+  | ⟨3, _⟩ => ()
+
+private theorem qMem_eq_qvq (s : ArCtxState) (qm : List (BitVec 32))
+    (qs ql qh : List (BitVec 64)) (ix ix2 bx vqOff vq : List (BitVec 32))
+    (vqSkip : List (BitVec 8)) :
+    let qRest := arrayPad i32 s.qm qm ⋆ array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆
+      arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ arrayPad i32 s.bx bx ⋆
+      u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
+      region (s.vq_skip + BitVec.ofNat 64 vqSkip.length)
+        (align8 vqSkip.length - vqSkip.length)
+    qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip =
+      (qVqSchema s.vq_off s.vq s.vq_skip qRest).At
+        (qVqStore s.vq_off s.vq s.vq_skip qRest vqOff vq vqSkip) := by
+  dsimp only [FC.Ext.Ws.Schema.At, FC.Ext.Ws.At, FC.Ext.Ws.Schema.toSetLens,
+    FC.Ext.SetLens.toStateLens, qVqSchema, List.map, FC.Ext.Ws.sepL, qVqStore]
+  rw [Std.ExtHashMap.sep_emp]; simp only [qMem, arrayPad_u32_unfold, u8PadTail_unfold]; fperm
+
 private theorem apply_vq_tq_focus {cx : BitVec 64} (s : ArCtxState)
     (tm0 tm1 : List (BitVec 32)) (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64))
     (pool0 pool1 qm : List (BitVec 32)) (qs ql qh : List (BitVec 64))
     (ix ix2 bx vqOff vq : List (BitVec 32)) (vqSkip : List (BitVec 8))
     (curRm : List (BitVec 32)) (curRl curRh : List (BitVec 64)) (curRp : List (BitVec 32))
     (partnerArr : List (BitVec 32)) (R : Mem 64 → Prop) {m0 : Mem 64}
-    (hpc : s.pc.toNat < 2) (htc : s.tc.toNat < 2)
     (hm0 : (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
       array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
       array (t := i32) s.cur_rp curRp ⋆
@@ -213,43 +253,33 @@ private theorem apply_vq_tq_focus {cx : BitVec 64} (s : ArCtxState)
           array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆
           tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
           qMem s qm qs ql qh ix ix2 bx vqOff' vq' vqSkip' ⋆ R) m') := by
-  obtain ⟨rest, hFoc0, hRe⟩ := tqMem_apply_focus s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1
-    qm qs ql qh ix ix2 bx vqOff vq vqSkip hpc htc
-  let srcPool := if s.pc.toNat = 0 then pool0 else pool1
-  let srcTm := if s.tc.toNat = 0 then tm0 else tm1
-  let srcTs := if s.tc.toNat = 0 then ts0 else ts1
-  let srcTl := if s.tc.toNat = 0 then tl0 else tl1
-  let srcTh := if s.tc.toNat = 0 then th0 else th1
-  have hp_id0 : (if s.pc.toNat = 0 then srcPool else pool0) = pool0 := by
-    dsimp only [srcPool]; rcases bv32_lt2_cases hpc with h | h <;> simp [h]
-  have hp_id1 : (if s.pc.toNat = 0 then pool1 else srcPool) = pool1 := by
-    dsimp only [srcPool]; rcases bv32_lt2_cases hpc with h | h <;> simp [h]
-  let Rtq : Mem 64 → Prop := array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
-    array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
-    array (t := i32) (s.tm.getD s.tc.toNat 0#64) srcTm ⋆
-    array64 (s.ts.getD s.tc.toNat 0#64) srcTs ⋆ array64 (s.tl.getD s.tc.toNat 0#64) srcTl ⋆
-    array64 (s.th.getD s.tc.toNat 0#64) srcTh ⋆ array (t := i32) s.qm qm ⋆
-    array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ array (t := i32) s.bx bx ⋆ rest ⋆ R
-  refine ⟨Rtq, ?_, ?_⟩
-  · have hm0_tq : ((tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-        qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip) ⋆
-        (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
-          array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
-          array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆ R)) m0 := by
-      framecalc using hm0
-    rw [hFoc0] at hm0_tq
-    dsimp only [Rtq]; framecalc using hm0_tq
-  · intro vqOff' vq' vqSkip' m' hl1 hl2 hl3 hm'
-    have hEq := hRe s srcPool qm qs ql qh bx vqOff' vq' vqSkip' rfl rfl rfl rfl rfl rfl rfl rfl
-      rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl hl1 hl2 hl3
-    rw [hp_id0, hp_id1] at hEq
-    have hm1 : (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
-        array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
-        array64 s.cur_rh curRh ⋆ array (t := i32) s.cur_rp curRp ⋆
-        (tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
-          qMem s qm qs ql qh ix ix2 bx vqOff' vq' vqSkip') ⋆ R) m' := by
-      rw [hEq]; dsimp only [Rtq] at hm'; framecalc using hm'
-    framecalc using hm1
+  let qRest := arrayPad i32 s.qm qm ⋆ array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆
+    arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆ arrayPad i32 s.bx bx ⋆
+    u32PadTail s.vq_off vqOff.length ⋆ u32PadTail s.vq vq.length ⋆
+    region (s.vq_skip + BitVec.ofNat 64 vqSkip.length) (align8 vqSkip.length - vqSkip.length)
+  rw [qMem_eq_qvq] at hm0
+  focus_slice [(0 : Fin 4), 1, 2] at hm0
+  refine ⟨_, by fperm hm0, fun vqOff' vq' vqSkip' m' hl1 hl2 hl3 hm' => ?_⟩
+  have hu : ((array (t := i32) s.vq_off vqOff' ⋆ (array (t := i32) s.vq vq' ⋆
+      (array (t := i8) s.vq_skip vqSkip' ⋆
+        FC.Ext.Ws.Rest (qVqSchema s.vq_off s.vq s.vq_skip qRest).toSetLens.toStateLens
+          (qVqStore s.vq_off s.vq s.vq_skip qRest vqOff vq vqSkip) [0, 1, 2]))) ⋆
+      (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
+        array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
+        array (t := i32) s.cur_rp curRp ⋆
+        tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ R)) m' := by fperm hm'
+  unfocus_slice at hu
+  have hst :
+      ((((qVqStore s.vq_off s.vq s.vq_skip qRest vqOff vq vqSkip).set 0 vqOff').set 1 vq').set
+        2 vqSkip') =
+      qVqStore s.vq_off s.vq s.vq_skip qRest vqOff' vq' vqSkip' := by
+    funext i; rcases i with ⟨_ | _ | _ | _ | n, hi⟩ <;> first | rfl | omega
+  change ((qVqSchema s.vq_off s.vq s.vq_skip qRest).At
+    ((((qVqStore s.vq_off s.vq s.vq_skip qRest vqOff vq vqSkip).set 0 vqOff').set 1 vq').set
+      2 vqSkip') ⋆ _) m' at hu
+  rw [hst] at hu; dsimp only [qRest] at hu
+  rw [← hl1, ← hl2, ← hl3, ← qMem_eq_qvq] at hu
+  fperm hu
 
 private theorem apply_vq_k_loop_wp (Γ : T.Env)
     {cx : BitVec 64} {sym : BitVec 32} {s : ArCtxState}
@@ -436,13 +466,13 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
     wp Γ Q X (applyLoop3Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp s.cur_nr
       s.bx nb) m0 := by
   delta applyLoop3Expr
-  have hl_ok : ArCtxLengthsOk s := arCtxMem_lengths (by framecalc using hm0 :
+  have hl_ok : ArCtxLengthsOk s := arCtxMem_lengths (by fperm hm0 :
     (arCtxMem cx s ⋆ (array (t := i32) s.partner partnerArr ⋆
       array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
       array (t := i32) s.cur_rp curRp ⋆ tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆
       qMem s qm qs ql qh ix ix2 bx vqOff vq vqSkip ⋆ R)) m0)
   obtain ⟨Rtq, hm0', mkFull⟩ := apply_vq_tq_focus s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1
-    qm qs ql qh ix ix2 bx vqOff vq vqSkip curRm curRl curRh curRp partnerArr R hpc htc hm0
+    qm qs ql qh ix ix2 bx vqOff vq vqSkip curRm curRl curRh curRp partnerArr R hm0
   clear hm0
   have hpart_len : s.n_nets.toNat ≤ partnerArr.length := by
     obtain ⟨σ₀, hV₀⟩ := hNonEmpty; exact (hPart σ₀ hV₀).1
@@ -611,7 +641,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
             array (t := i32) s.cur_rm curRm ⋆ array (t := i32) s.cur_rp curRp ⋆
             array (t := i32) s.vq vqL ⋆ array (t := i8) s.vq_skip vqSkipL ⋆ Rtq
           refine wp_replace_mem (arCtxMem cx s ⋆ (array (t := i32) s.vq_off vqOffL ⋆ Rex))
-            (by dsimp only [Rex]; framecalc using hmL) fun m1 hm1_cx => ?_
+            (by dsimp only [Rex]; fperm hmL) fun m1 hm1_cx => ?_
           rw [arCtxMem_iff_tables] at hm1_cx
           obtain ⟨hl_s, hm_tbl⟩ := hm1_cx
           dsimp only [ArCtxState.u32Blk, ArCtxState.blk2, arCtxTablesMem, arCtxNonTablesEval]
@@ -646,7 +676,7 @@ public theorem apply_vq_loop_wp (Γ : T.Env)
                     dsimp only [vqOffFin, ArCtxState.u32Blk, ArCtxState.blk2,
                       arCtxTablesMem, arCtxNonTablesEval]
                     framecalc⟩
-                dsimp only [Rex] at h1; framecalc using h1
+                dsimp only [Rex] at h1; fperm h1
   · intro J hJ
     exact FC.Head.head_wp_jump rfl rfl
       (hJ s.cur_nr.toNat (0#32, 0#64, ⟨⟩) m0 ⟨vqOff, vq, vqSkip, rfl, rfl, rfl,

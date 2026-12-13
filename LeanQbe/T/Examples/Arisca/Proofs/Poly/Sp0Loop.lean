@@ -773,7 +773,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
   have hnout_eq : s.n_out.toNat = g.outs.length := hBind.out_eq
   have mkHm0 : True → _ := fun _ => hm
   obtain ⟨Rt0_opq, hm0_fast⟩ : ∃ Rt0_opq : Mem 64 → Prop,
-      (arCtxMem cx (Sp0LoopState s 0 0) ⋆ Rt0_opq) m := ⟨_, by framecalc using hm⟩
+      (arCtxMem cx (Sp0LoopState s 0 0) ⋆ Rt0_opq) m := by fperm hm
   clear hm; delta sp0MiterEntryExpr
   sym => fsteps_nogrp; ftactic =>
       refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
@@ -811,8 +811,8 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
         have mkHmL : True → _ := fun _ => hmL
         obtain ⟨RtL_opq, hmL_fast⟩ : ∃ RtL_opq : Mem 64 → Prop,
             (arCtxMem cx (Sp0LoopState s pt qn) ⋆ array (t := i32) s.out_ref outRefArr ⋆
-             array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ RtL_opq) mL :=
-          ⟨_, by dsimp only [R0] at hmL; framecalc using hmL⟩
+             array (t := i32) s.olit olit ⋆ array (t := i32) s.rule_n ruleN ⋆ RtL_opq) mL := by
+          dsimp only [R0] at hmL; fperm hmL
         clear hmL
         sym =>
           fsteps_nogrp
@@ -830,7 +830,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 array64 s.qh qhC ⋆ restQ ⋆ R0
               refine wp_call_of_spec _ _ (hCpow2 _ _ _ _
                 ⟨Sp0LoopState s pt qn, Rcp, hMasks,
-                  by have hm := mkHmL trivial; dsimp only [Arg.val, Rcp]; framecalc using hm,
+                  by have hm := mkHmL trivial; dsimp only [Arg.val, Rcp]; fperm hm,
                   fun l0 h0 hlh0 => ?_⟩)
               have hlh0' : coeff128 w l0 h0 = BitVec.ofNat w (2 ^ jV.toNat) := by
                 change coeff128 s.modW l0 h0 =
@@ -840,7 +840,7 @@ public theorem sp0_miter_loop_wp (Γ : T.Env)
                 rw [hw]; exact hlh0
               refine wp_call_of_spec _ _ (hCneg _ _ _ _
                 ⟨Sp0LoopState s pt qn, Rcp, hMasks,
-                  by have hm := mkHmL trivial; dsimp only [Arg.val, Rcp]; framecalc using hm,
+                  by have hm := mkHmL trivial; dsimp only [Arg.val, Rcp]; fperm hm,
                   fun nl nh hnlnh => ?_⟩)
               have hnlnh' : coeff128 w nl nh = -BitVec.ofNat w (2 ^ jV.toNat) := by
                 change coeff128 s.modW nl nh = -coeff128 s.modW l0 h0 at hnlnh

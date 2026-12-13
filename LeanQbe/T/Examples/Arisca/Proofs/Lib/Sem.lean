@@ -153,10 +153,10 @@ public theorem BindRep.out_sig {s : ArCtxState} {g : Aig} {bindArr inNetArr outR
         (g.nodeVal ρ ((b ^^^ (r32 &&& 1#32)).toNat / 2) ^^
           ((b ^^^ (r32 &&& 1#32)).toNat % 2 == 1))
       rw [hxb.1, hxb.2]
-      rcases Nat.mod_two_eq_zero_or_one b.toNat with hb0 | hb1 <;>
-        rcases Nat.mod_two_eq_zero_or_one r32.toNat with hr0 | hr1 <;>
-        cases g.nodeVal ρ (b.toNat / 2)
-      all_goals simp_all
+      rcases Nat.mod_two_eq_zero_or_one b.toNat with hb | hb <;>
+        rcases Nat.mod_two_eq_zero_or_one r32.toNat with hr | hr <;>
+        cases g.nodeVal ρ (b.toNat / 2) <;>
+        simp [hb, hr]
     rw [hlit_xor, hout.2.2]
 
 /-- Word-level output identity connecting C0 `out_ref` polynomial to `outWord g ρ` (`spec ≠ 2`). -/

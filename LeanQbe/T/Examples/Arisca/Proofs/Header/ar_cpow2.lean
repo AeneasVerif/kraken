@@ -60,19 +60,19 @@ public theorem ar_cpow2_wp (Γ : Env) :
   sym =>
     fsteps
     · ftactic =>
-        have hlt : e.toNat < 64 := by c0_grind
+        have hlt : e.toNat < 64 := by fast_bv_omega
         have hlt128 : e.toNat < 128 := by omega
         rw [coeff128_mask hmasks]
         simp only [hlt128, ↓reduceIte]
         exact coeff128_pow2_lo s.modW e hlt
     · ftactic =>
-        have hge64 : 64 ≤ e.toNat := by c0_grind
-        have hlt128 : e.toNat < 128 := by c0_grind
+        have hge64 : 64 ≤ e.toNat := by fast_bv_omega
+        have hlt128 : e.toNat < 128 := by fast_bv_omega
         rw [coeff128_mask hmasks]
         simp only [hlt128, ↓reduceIte]
         exact coeff128_pow2_hi s.modW e hge64 hlt128
     · ftactic =>
-        have hge128 : ¬ e.toNat < 128 := by c0_grind
+        have hge128 : ¬ e.toNat < 128 := by fast_bv_omega
         rw [coeff128_mask hmasks]
         simp only [hge128, ↓reduceIte]
         exact coeff128_zero _

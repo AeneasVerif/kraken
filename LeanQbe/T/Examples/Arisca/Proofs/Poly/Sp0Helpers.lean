@@ -56,13 +56,10 @@ public theorem qMem_focus_q (s : ArCtxState) (qm : List (BitVec 32))
         qMem s' qm' qs' ql' qh' ix ix2 bx vqOff vq vqSkip =
           (array (t := i32) s'.qm qm' ⋆ array64 s'.qs qs' ⋆ array64 s'.ql ql' ⋆
             array64 s'.qh qh' ⋆ rest)) :=
-  ⟨u32PadTail s.qm qm.length ⋆ arrayPad i32 s.ix ix ⋆ arrayPad i32 s.ix2 ix2 ⋆
-    arrayPad i32 s.bx bx ⋆ arrayPad i32 s.vq_off vqOff ⋆ arrayPad i32 s.vq vq ⋆
-    arrayPad i8 s.vq_skip vqSkip,
-    by simp only [qMem, arrayPad_u32_unfold]; sep_perm,
+  ⟨_, by simp only [qMem, arrayPad_u32_unfold]; fperm,
     fun s' qm' qs' ql' qh' hqm hqs hql hqh hix hix2 hbx hvqo hvq hvqs hlen => by
       simp only [qMem, arrayPad_u32_unfold, hqm, hqs, hql, hqh, hix, hix2, hbx, hvqo, hvq,
-        hvqs, hlen]; sep_perm⟩
+        hvqs, hlen]; fperm⟩
 
 private theorem sp0_outSum_append (w : Nat) (σ : Nat → Bool) :
     ∀ (xs : List Nat) (r j0 : Nat),
@@ -250,10 +247,9 @@ private theorem sp0_prod_term_lt {w i k n : Nat} (hik : i + k < w) (hw128 : w �
   dsimp only [inTerm]
   have hmul : BitVec.ofNat w (2 ^ i) * BitVec.ofNat w (2 ^ k) = BitVec.ofNat w (2 ^ (i + k)) := by
     rw [← BitVec.ofNat_mul, ← Nat.pow_add]
-  cases signed <;> cases hi1 : decide (i + 1 = n) <;> cases hk1 : decide (k + 1 = n) <;>
-    cases σ (2 * va) <;> cases σ (2 * vb) <;>
-    simp [bv, hmul] <;>
-    try simp_all [of_decide_eq_true, of_decide_eq_false]
+  by_cases hi1 : i + 1 = n <;> by_cases hk1 : k + 1 = n <;>
+    cases signed <;> cases σ (2 * va) <;> cases σ (2 * vb) <;>
+    simp [hi1, hk1, bv, hmul]
 
 /-! ## 2. Loop State, Calls & K-Body Helpers -/
 
@@ -388,7 +384,7 @@ public theorem sp0_call_addQ_wp (Γ : T.Env)
       by simpa [hsC, Sp0LoopState, hqn_toNat] using hSig,
       by simpa [halen, has0, has1] using hs01_lt,
       by simpa [hsC, Sp0LoopState, hpt_toNat, hqn_toNat] using hWords,
-      by dsimp only [Arg.val]; simp only [hsC, Sp0LoopState] at hm ⊢; framecalc using hm,
+      by dsimp only [Arg.val]; simp only [hsC, Sp0LoopState] at hm ⊢; fperm [tMem] hm,
       fun ok s' pool0' pool1' qm' qs' ql' qh' m'
         hqn' hpt' hs' hp0' hp1' hqm' hqs' hql' hqh' _ _ _ hOkPost hm' => ?_⟩)
   have hpt_bv : BitVec.ofNat 64 s'.ptop.toNat = s'.ptop := BitVec.eq_of_toNat_eq (by simp)
@@ -410,7 +406,7 @@ public theorem sp0_call_addQ_wp (Γ : T.Env)
     have hs'_qh : s'.qh = s.qh := by rw [hs', hsC]; rfl
     rw [hs'_pt, hs'_qm, hs'_qs, hs'_ql, hs'_qh, hs'_eq] at hm'
     dsimp only [Arg.val] at hm'
-    framecalc using hm'
+    fperm hm'
   cases ok
   · refine FC.Head.head_wp_jnz rfl (fun h => by cases h) (fun _ => ?_)
     refine FC.Head.head_wp_ret rfl ?_
@@ -645,7 +641,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
         exact hSorted3 i (by rw [hqn3_nat] at hi; exact hi),
       sigOk_empty _ _ _,
       by rw [show (Sp0LoopState s pt3 qn3).pc.toNat = s.pc.toNat from rfl, hqn3_nat]; exact hSig3,
-      by rw [hq3_back]; dsimp only [Arg.val, Rmg]; framecalc using hm3,
+      by rw [hq3_back]; dsimp only [Arg.val, Rmg]; fperm hm3,
       fun s' tm0' tm1' ts0' tl0' th0' ts1' tl1' th1' ql' qh' ix' ix2' m'
         htc' _ htn' hs' htm0' htm1' hts0' htl0' hth0' hts1' htl1' hth1'
         hql' hqh' hix_swap _ _ _ hSl' hSorted' hSig' hW' _ hEv' hm' => by
@@ -675,7 +671,7 @@ public theorem sp0_merge_exit_ok (Γ : T.Env)
             (ts0 := ts0') (tl0 := tl0') (th0 := th0') (ts1 := ts1') (tl1 := tl1') (th1 := th1')
             (pool0 := pool0_3) (pool1 := pool1_3) (qm := qm3) (qs := qs3) (ql := ql') (qh := qh')
             (ix := ix') (ix2 := ix2') (bx := bx) (vqOff := vqOff) (vq := vq) (vqSkip := vqSkip)
-            (R := R) hs'_eq (by dsimp only [Arg.val, Rmg] at hm'; framecalc using hm')
+            (R := R) hs'_eq (by dsimp only [Arg.val, Rmg] at hm'; fperm hm')
         refine hQ true s' tm0' tm1' ts0' tl0' th0' ts1' tl1' th1'
           pool0_3 pool1_3 qm3 qs3 ql' qh' ix' ix2' m'
           (by rw [hs']; simp [Sp0LoopState, hpc])
@@ -820,13 +816,18 @@ private theorem sp0_bool_ofNat_eq_decide {a b : Bool} {p q : Prop} [Decidable p]
     (ha : a = true ↔ p) (hb : b = true ↔ q)
     (h : BitVec.ofNat 32 a.toNat = BitVec.ofNat 32 b.toNat) :
     decide p = decide q := by
-  cases a <;> cases b <;> simp_all
+  rw [← decide_eq_decide.mpr ha, ← decide_eq_decide.mpr hb]
+  cases a <;> cases b <;> first | rfl | cases h
 
 private theorem sp0_bool_ofNat_ne_decide {a b : Bool} {p q : Prop} [Decidable p] [Decidable q]
     (ha : a = true ↔ p) (hb : b = true ↔ q)
     (h : BitVec.ofNat 32 a.toNat ≠ BitVec.ofNat 32 b.toNat) :
     decide p ≠ decide q := by
-  cases a <;> cases b <;> simp_all
+  cases a <;> cases b
+  · exact False.elim (h rfl)
+  · rw [decide_eq_false (mt ha.mpr Bool.noConfusion), decide_eq_true (hb.mp rfl)]; decide
+  · rw [decide_eq_true (ha.mp rfl), decide_eq_false (mt hb.mpr Bool.noConfusion)]; decide
+  · exact False.elim (h rfl)
 
 public theorem sp0_k_body_wp (Γ : T.Env)
     (hAddQ : Γ.Has "ar_add_q" arAddQSpec)
@@ -946,8 +947,8 @@ public theorem sp0_k_body_wp (Γ : T.Env)
   have hnv_k_lt' : ((s.n_in >>> 1) + kV).toNat < inNetArr.length := hnv_k_lt
   have mkHmK : True → _ := fun _ => hmK
   obtain ⟨Rt_opq, hmK_in⟩ : ∃ Rt_opq : Mem 64 → Prop,
-      (arCtxMem cx (Sp0LoopState s ptK qnK) ⋆ array (t := i32) s.in_net inNetArr ⋆ Rt_opq) mK :=
-    ⟨_, by framecalc using hmK⟩
+      (arCtxMem cx (Sp0LoopState s ptK qnK) ⋆ array (t := i32) s.in_net inNetArr ⋆ Rt_opq) mK := by
+    fperm hmK
   clear hmK
   dsimp only [sp0KBodyExpr]
   sym =>
@@ -969,7 +970,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
           array64 s.qh qhK ⋆ restQ ⋆ R
         refine wp_call_of_spec _ _ (hCpow2 _ _ _ _
           ⟨Sp0LoopState s ptK qnK, Rcp2, hMasks,
-            by have hm := mkHmK trivial; dsimp only [Arg.val, Rcp2]; framecalc using hm,
+            by have hm := mkHmK trivial; dsimp only [Arg.val, Rcp2]; fperm hm,
             fun l0 h0 hlh0 => ?_⟩)
         have hlh0' : coeff128 s.modW l0 h0 =
             BitVec.ofNat s.modW (2 ^ (iV.toNat + kV.toNat)) := by
@@ -1117,7 +1118,7 @@ public theorem sp0_k_body_wp (Γ : T.Env)
                         ⟨Sp0LoopState s ptK qnK, Rcp2, hMasks,
                           by
                             have hm := mkHmK trivial; dsimp only [Arg.val, Rcp2]
-                            framecalc using hm,
+                            fperm hm,
                           fun l1 h1 hlh1 => ?_⟩)
                       refine FC.Head.head_wp_jump rfl rfl (hJlh (l1, h1, ⟨⟩) mK ⟨rfl, ?_⟩)
                       have hc_neg : isNeg = false := Bool.eq_false_iff.mpr (by simpa using hc)

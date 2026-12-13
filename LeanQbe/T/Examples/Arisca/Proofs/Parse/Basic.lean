@@ -202,11 +202,6 @@ public theorem region_merge_offset (w : BitVec 64) {a b c : Nat}
   rw [← heq]
   exact region_merge_eq (by omega) (by omega)
 
-public theorem sep_mono_r {A P Q : Mem 64 → Prop} (h : ∀ m, P m → Q m) {m : Mem 64}
-    (hm : (A ⋆ P) m) : (A ⋆ Q) m := by
-  rw [sep_comm] at hm ⊢
-  exact sep_mono h hm
-
 private theorem arrayPad_i32_eq (a : BitVec 64) (xs : List (BitVec 32)) :
     arrayPad i32 a xs = (array (t := i32) a xs ⋆
       region (a + BitVec.ofNat 64 (4 * xs.length)) (align8 (4 * xs.length) - 4 * xs.length)) := by
@@ -411,11 +406,11 @@ public theorem art_tables_pop_alloc {s0 s : ArCtxState} {aigLen O nNets nIn nOut
     · rw [hol_ptr, addr_add_ofNat, ← hs0_top, addr_add_toNat]
     · rw [hg.bind_eq, hs_w, hol_ptr, addr_add_ofNat, addr_add_ofNat, Nat.add_sub_cancel' haO]
   have hm_rs : (array64 s0.aig aig ⋆
-      (array (t := i32) s0.olit olit ⋆ (SlabChain.regionSeq rs ⋆ R))) m :=
-    sep_mono_r (fun _ => sep_mono_r (fun _ => sep_mono
-      (fun m1 (h : region (s0.w + s0.top) (top0 - s0.top.toNat) m1) =>
-        SlabChain.region_to_regionSeq (s0.w + s0.top) rs hcon (by rw [hsum]; omega) m1
-          (hsum ▸ h)))) hm
+      (array (t := i32) s0.olit olit ⋆ (SlabChain.regionSeq rs ⋆ R))) m := by
+    have hseq : ∀ m1, region (s0.w + s0.top) (top0 - s0.top.toNat) m1 →
+        SlabChain.regionSeq rs m1 := fun m1 h =>
+      SlabChain.region_to_regionSeq (s0.w + s0.top) rs hcon (by rw [hsum]; omega) m1 (hsum ▸ h)
+    sep_frame hm using [hseq]
   dsimp only [rs, SlabChain.regionSeq] at hm_rs
   have hregs : (array64 s.aig aig ⋆ arrayPad i32 s.olit olit ⋆
       SlabChain.regPad32 s.bind nNets ⋆ SlabChain.regPad32 s.rule_off nNets ⋆

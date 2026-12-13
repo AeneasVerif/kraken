@@ -75,10 +75,6 @@ public theorem monoTotalWords_congr_prefix
       ih (fun i hi => hSl i (by omega)) (fun i hi => hM i (by omega)),
       hM n (Nat.lt_succ_self n), hP _ (hSl n (Nat.lt_succ_self n)).1]
 
-private theorem arCtx_lengths {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → Prop} {m : Mem 64}
-    (hm : (arCtxMem cx s ⋆ R) m) : ArCtxLengthsOk s :=
-  arCtxMem_lengths hm
-
 private theorem tMem_focus_pool (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
     (ts0 tl0 th0 ts1 tl1 th1 : List (BitVec 64)) (pool0 pool1 : List (BitVec 32))
     (hpc : s.pc.toNat < 2) :
@@ -93,27 +89,11 @@ private theorem tMem_focus_pool (s : ArCtxState) (tm0 tm1 : List (BitVec 32))
             (if s.pc.toNat = 0 then pool' else pool0)
             (if s.pc.toNat = 0 then pool1 else pool') =
           (array (t := i32) (s.pool.getD s.pc.toNat 0#64) pool' ⋆ rest)) := by
-  rcases bv32_lt2_cases hpc with h0 | h1
-  · refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ arrayPad i32 (s.pool.getD 1 0#64) pool1,
-      by simp only [tMem, h0, BitVec.toNat_zero, ↓reduceIte, arrayPad_u32_unfold]; sep_perm,
-      fun s' pool' htm hts htl hth hpool hlen => by
-        simp only [tMem, h0, BitVec.toNat_zero, ↓reduceIte, arrayPad_u32_unfold,
-          htm, hts, htl, hth, hpool, hlen]; sep_perm⟩
-  · refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆ array64 (s.ts.getD 1 0#64) ts1 ⋆
-      array64 (s.tl.getD 1 0#64) tl1 ⋆ array64 (s.th.getD 1 0#64) th1 ⋆
-      arrayPad i32 (s.pool.getD 0 0#64) pool0 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length,
-      by simp only [tMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold]; sep_perm,
-      fun s' pool' htm hts htl hth hpool hlen => by
-        simp only [tMem, h1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-          show ¬ (1 : Nat) = 0 by decide, ↓reduceIte, arrayPad_u32_unfold,
-          htm, hts, htl, hth, hpool, hlen]; sep_perm⟩
+  refine ⟨_, by rw [tMem_pingpong_pool s hpc]; fperm, ?_⟩
+  intro s' pool' htm hts htl hth hpool hlen
+  simp only [tMem, htm, hts, htl, hth, hpool]
+  change tMem s _ _ _ _ _ _ _ _ _ _ = _
+  rw [tMem_pingpong_pool s hpc, ite_zero_self, ite_zero_other, hlen]; fperm
 
 private theorem addQSyms_symListAt (pool : List (BitVec 32)) (ptop : Nat) (len s0 s1 : BitVec 32)
     (hlen : len.toNat ≤ 2) (h0 : pool.getD ptop 0#32 = len)
@@ -354,7 +334,7 @@ public theorem ar_add_q_wp (Γ : T.Env)
         (True → (arCtxMem cx s ⋆ (array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆
           array (t := i32) s.partner partnerArr ⋆ array (t := i32) s.qm qm ⋆
           array64 s.qs qs ⋆ array64 s.ql ql ⋆ array64 s.qh qh ⋆ Rtail)) m) :=
-    ⟨_, rfl, fun _ => by have hm0 := hm; rw [htEq] at hm0; framecalc using hm0⟩
+    ⟨_, rfl, fun _ => by have hm0 := hm; rw [htEq] at hm0; fperm hm0⟩
   refine wp_join_group (fun (_ : Tup Val []) m0 => m0 = m) ?_ ?_
   · rintro _ ⟨⟩ m0 rfl
     clear htEq

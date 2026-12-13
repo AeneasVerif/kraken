@@ -488,7 +488,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
                   array64 (s.ts.getD s.tc.toNat 0#64) srcTs ⋆ restBx ⋆ R
                 have hm_has :
                     (array (t := i32) (s.pool.getD s.pc.toNat 0#64) srcPool ⋆ Rhas) mL := by
-                  dsimp only [Rhas]; dsimp only [R1] at hmL; framecalc using hmL
+                  dsimp only [Rhas]; dsimp only [R1] at hmL; fperm hmL
                 refine FC.Head.head_wp_call rfl (hMhas
                   ⟨s.pool.getD s.pc.toNat 0#64 + BitVec.setWidth 64 mOffBv * 4#64, 1#32, sym, ⟨⟩⟩
                   mL _ X
@@ -560,7 +560,7 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
                 hslB, fun b hb => hmem b hb, hmL⟩
       · ftactic =>
           refine hZero bxL mL hbx_len ?_
-          dsimp only [R1, srcPool, srcTm, srcTs] at hmL; framecalc using hmL
+          dsimp only [R1, srcPool, srcTm, srcTs] at hmL; fperm hmL
       · ftactic =>
           have hi_eq : i.toNat = s.tn.toNat := by
             have : ¬ i.toNat < s.tn.toNat := by wnf_omega
@@ -571,13 +571,13 @@ public theorem apply_bx_loop_wp (Γ : T.Env)
           apply_kernel_wp_change (applyLoop2Expr cx sym s.cur_rm s.cur_rl s.cur_rh s.cur_rp
             s.cur_nr s.tn s.bx nb slB)
           refine hDone nb i slB bxL mL hbx_len hnb_pos (by omega) (hi_eq ▸ hinc) hslB hmem ?_
-          dsimp only [R1, srcPool, srcTm, srcTs] at hmL; framecalc using hmL
+          dsimp only [R1, srcPool, srcTm, srcTs] at hmL; fperm hmL
   · intro J hJ
     refine FC.Head.head_wp_jump rfl rfl (hJ s.tn.toNat (0#32, 0#64, 0#32, ⟨⟩) m0 ?_)
     refine ⟨bx, rfl, Nat.zero_le _, Nat.zero_le _, by simp,
       ⟨fun _ hp => by simp at hp, fun _ hp => by simp at hp⟩,
       rfl, fun _ hb => by simp at hb, ?_⟩
-    dsimp only [R1, srcPool, srcTm, srcTs]; framecalc using hm0
+    dsimp only [R1, srcPool, srcTm, srcTs]; fperm hm0
 
 /-! ## 4. Loop 2, Compact & Bounds: `apply_slR_loop_wp` -/
 
@@ -678,7 +678,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
         (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
           array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
           array (t := i32) s.cur_rp curRp ⋆ Rtq0 ⋆ R) m0 :=
-    ⟨_, rfl, by framecalc using hm0⟩
+    ⟨_, rfl, by fperm hm0⟩
   have mkHm0 : True → (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
       array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆ array64 s.cur_rh curRh ⋆
       array (t := i32) s.cur_rp curRp ⋆
@@ -706,7 +706,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
               (arCtxMem cx s ⋆ array (t := i32) s.partner partnerArr ⋆
                array (t := i32) s.cur_rm curRm ⋆ array64 s.cur_rl curRl ⋆
                array64 s.cur_rh curRh ⋆ Rtq0 ⋆ R)) m0 := by
-            framecalc using hm0_rtq
+            fperm hm0_rtq
           refine wp_load_arr32_idx (base := s.cur_rp) (off := 0) (xs := curRp) (i := mrOff)
             (by simp [BitVec.add_zero]; rfl) (by have := hmr_sl.1; omega) hm_rp ?_
         fsteps_nogrp
@@ -851,8 +851,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
         · ftactic =>
             rintro Jc ⟨⟩ mC ⟨sC, tm0C, tm1C, pool0C, pool1C, hpcC, hptC, hsC, htm0C, htm1C,
               hp0C, hp1C, hroomC, hslBC, hSlC, hSortC, hSigC, hTotC, hbxMC, hSyEqC, hmC⟩
-            obtain ⟨Rc, hmC_cx⟩ : ∃ Rc : Mem 64 → Prop, (arCtxMem cx sC ⋆ Rc) mC :=
-              ⟨_, by framecalc using hmC⟩
+            obtain ⟨Rc, hmC_cx⟩ : ∃ Rc : Mem 64 → Prop, (arCtxMem cx sC ⋆ Rc) mC := by fperm hmC
             have mkHmC : True → _ := fun _ => hmC
             clear hmC
           fsteps_nogrp
@@ -871,7 +870,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
               obtain ⟨σ₀, _⟩ := hNonEmpty
               have hm_cmp : (arCtxMem cx s ⋆
                   tMem s tm0 tm1 ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 ⋆ Rcmpt) m0 := by
-                have hm0 := mkHm0 trivial; dsimp only [Rcmpt]; framecalc using hm0
+                have hm0 := mkHm0 trivial; dsimp only [Rcmpt]; fperm hm0
               have hsrc_len :
                   s.ptop.toNat ≤ (if s.pc.toNat = 0 then pool0 else pool1).length := by
                 by_cases hpc0 : s.pc.toNat = 0 <;> simp [hpc0] <;> omega
@@ -884,8 +883,8 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
                   fun s1 tm0_1 tm1_1 pool0_1 pool1_1 m1 hpc1 hs1 hpt1_tot hpt1_cap
                     htm0_1 htm1_1 hp0_1 hp1_1 hp_eq htm_eq hsy1 hm_tot1 _ hm1 => ?_⟩)
               have hpc1_lt : s1.pc.toNat < 2 := by omega
-              obtain ⟨Rs1, hm1_cx⟩ : ∃ Rs1 : Mem 64 → Prop, (arCtxMem cx s1 ⋆ Rs1) m1 :=
-                ⟨_, by dsimp only [Arg.val] at hm1; framecalc using hm1⟩
+              obtain ⟨Rs1, hm1_cx⟩ : ∃ Rs1 : Mem 64 → Prop, (arCtxMem cx s1 ⋆ Rs1) m1 := by
+                dsimp only [Arg.val] at hm1; fperm hm1
               have mkHs1 : True → (arCtxMem cx s1 ⋆ array (t := i32) s1.partner partnerArr ⋆
                   array (t := i32) s1.cur_rm curRm ⋆ array64 s1.cur_rl curRl ⋆
                   array64 s1.cur_rh curRh ⋆ array (t := i32) s1.cur_rp curRp ⋆
@@ -898,7 +897,7 @@ public theorem apply_slR_loop_wp (Γ : T.Env)
                   show s1.cur_rm = s.cur_rm by rw [hs1], show s1.cur_rl = s.cur_rl by rw [hs1],
                   show s1.cur_rh = s.cur_rh by rw [hs1], show s1.cur_rp = s.cur_rp by rw [hs1],
                   hq1]
-                dsimp only [Rcmpt] at hm1; framecalc using hm1
+                dsimp only [Rcmpt] at hm1; fperm hm1
               clear hm1
             fsteps_nogrp
             · ftactic =>

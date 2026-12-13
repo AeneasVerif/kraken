@@ -82,7 +82,7 @@ private theorem arena_unpack_gate {s0 s : ArCtxState} {top0 : Nat} {t : CmTabArr
     (conv => lhs; rw [hs]); rfl
   rw [h1, h2, h3, show s.w = s0.w by rw [hs], show s.top = s0.top by rw [hs],
     show s.wlen = s0.wlen by rw [hs]]
-  sep_perm
+  fperm
 
 /-- `n_gates` loop of `ar_check_main`. -/
 public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
@@ -181,7 +181,7 @@ public theorem main_gates_loop_wp (Γ : LeanQbe.T.Env)
     sym =>
       fsteps
       · ftactic =>
-          have hi_lt : i.toNat < s0.n_gates.toNat := by c0_grind
+          have hi_lt : i.toNat < s0.n_gates.toNat := by fast_bv_omega
           have hip1 := bv32_add1_lt hi_lt
           let Rgate : Mem 64 → Prop :=
             region (s0.w + BitVec.ofNat 64 top0) (align8 top0 - top0) ⋆
@@ -347,7 +347,7 @@ private theorem arena_unpack_cone {s0 s1 s : ArCtxState} {top0 : Nat}
     show s.out_ref = s1.out_ref by rw [hs], show s.w = s1.w by rw [hs],
     show s.top = s1.top by rw [hs], show s.wlen = s1.wlen by rw [hs],
     show s0.w = s1.w by rw [hs1]]
-  sep_perm
+  fperm
 
 private theorem dyn_lenOk_cone {d1 dL : CmDynArrs} {cap : Nat} (hdL : dL.LenOk cap)
     {rm' rp' tm0' tm1' pool0' pool1' qm' ix' ix2' bx' vqOff' vq' : List (BitVec 32)}
@@ -511,7 +511,7 @@ public theorem main_cones_loop_wp (Γ : LeanQbe.T.Env)
     sym =>
       fsteps
       · ftactic =>
-          have hi_lt : i.toNat < s0.n_cones.toNat := by c0_grind
+          have hi_lt : i.toNat < s0.n_cones.toNat := by fast_bv_omega
           have hip1 := bv32_add1_lt hi_lt
           let Rcone : Mem 64 → Prop :=
             aigArraysMem s1 t1.aig t1.olit ⋆ arrayPad i32 s1.bind t1.bindArr ⋆

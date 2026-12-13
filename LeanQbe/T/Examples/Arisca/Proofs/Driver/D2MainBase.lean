@@ -75,7 +75,7 @@ public theorem arena_unpack_apply {s0 s : ArCtxState} {top0 : Nat}
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.rule_off t.ruleOff,
       arrayPad_u32_unfold s.rule_n t.ruleN]
-  sep_perm
+  fperm
 
 public theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
     {t : CmTabArrs} {d : CmDynArrs} :
@@ -102,7 +102,7 @@ public theorem arena_unpack_buildR {s0 s : ArCtxState} {top0 : Nat}
   conv =>
     rhs
     rw [arrayPad_u32_unfold s.bind t.bindArr, arrayPad_u32_unfold s.partner t.partnerArr]
-  sep_perm
+  fperm
 
 private theorem coeff128_one_and_mask {nOut : Nat} {mlo mhi : BitVec 64}
     (hm : MasksOk nOut mlo mhi) : coeff128 nOut (1#64 &&& mlo) 0#64 = 1#nOut := by

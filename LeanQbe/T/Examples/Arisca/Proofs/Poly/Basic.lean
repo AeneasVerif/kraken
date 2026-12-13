@@ -46,7 +46,7 @@ public theorem rsMem_unfold (s : ArCtxState) (rsM : List (BitVec 32))
       (array (t := i32) s.rs_m rsM ⋆ array64 s.rs_l rsL ⋆ array64 s.rs_h rsH ⋆
        array (t := i32) s.rs_pool rsPool ⋆
        u32PadTail s.rs_m rsM.length ⋆ u32PadTail s.rs_pool rsPool.length) := by
-  simp only [rsMem, arrayPad_u32_unfold]; sep_perm
+  simp only [rsMem, arrayPad_u32_unfold]; fperm
 
 private theorem arr32_idx_addr (base : BitVec 64) (off : Nat) (i : BitVec 32) :
     base + BitVec.ofNat 64 (4 * off) + BitVec.setWidth 64 i * 4 =
@@ -149,42 +149,12 @@ public theorem tMem_focus_eq (s : ArCtxState)
               array (t := i32) (s.pool.getD (1 - s.pc.toNat) 0#64) poolDst' ⋆
               array (t := i32) (s.tm.getD s.tc.toNat 0#64) tmAct' ⋆
               rest)) := by
-  rcases bv32_lt2_cases hpc with hpc0 | hpc1 <;> rcases bv32_lt2_cases htc with htc0 | htc1
-  · simp only [hpc0, htc0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      Nat.sub_zero, ↓reduceIte]
-    refine ⟨array64 (s.ts.getD 0 0#64) ts0 ⋆ array64 (s.tl.getD 0 0#64) tl0 ⋆
-      array64 (s.th.getD 0 0#64) th0 ⋆ arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆
-      array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
-      array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length,
-      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
-  · simp only [hpc0, htc1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      show ¬ (1 : Nat) = 0 by decide, Nat.sub_zero, ↓reduceIte]
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
-      array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆
-      u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length,
-      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
-  · simp only [hpc1, htc0, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      show ¬ (1 : Nat) = 0 by decide, Nat.sub_self, ↓reduceIte]
-    refine ⟨array64 (s.ts.getD 0 0#64) ts0 ⋆ array64 (s.tl.getD 0 0#64) tl0 ⋆
-      array64 (s.th.getD 0 0#64) th0 ⋆ arrayPad i32 (s.tm.getD 1 0#64) tm1 ⋆
-      array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
-      array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 0 0#64) tm0.length,
-      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
-  · simp only [hpc1, htc1, BitVec.toNat_ofNat, Nat.reducePow, Nat.reduceMod,
-      show ¬ (1 : Nat) = 0 by decide, Nat.sub_self, ↓reduceIte]
-    refine ⟨arrayPad i32 (s.tm.getD 0 0#64) tm0 ⋆ array64 (s.ts.getD 0 0#64) ts0 ⋆
-      array64 (s.tl.getD 0 0#64) tl0 ⋆ array64 (s.th.getD 0 0#64) th0 ⋆
-      array64 (s.ts.getD 1 0#64) ts1 ⋆ array64 (s.tl.getD 1 0#64) tl1 ⋆
-      array64 (s.th.getD 1 0#64) th1 ⋆ u32PadTail (s.pool.getD 1 0#64) pool1.length ⋆
-      u32PadTail (s.pool.getD 0 0#64) pool0.length ⋆ u32PadTail (s.tm.getD 1 0#64) tm1.length,
-      by simp only [tMem, arrayPad_u32_unfold]; sep_perm, fun _ hm hs hl hh hp _ _ h1 h2 => by
-        simp only [tMem, hm, hs, hl, hh, hp, arrayPad_u32_unfold]; rw [h1, h2]; sep_perm⟩
+  refine ⟨_, by rw [tMem_pingpong s hpc htc]; fperm, ?_⟩
+  intro s' hm hs hl hh hp tmAct' poolDst' h1 h2
+  simp only [tMem, hm, hs, hl, hh, hp]
+  change tMem s _ _ _ _ _ _ _ _ _ _ = _
+  rw [tMem_pingpong s hpc htc, ite_zero_self, ite_zero_other, ite_zero_self, ite_zero_other,
+    h1, h2]
+  fperm
 
 end LeanQbe.T.Examples.Arisca.Proofs.Poly

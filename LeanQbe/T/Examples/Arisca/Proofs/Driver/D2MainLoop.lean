@@ -601,31 +601,16 @@ private theorem main_odd_flip_branch (Γ : LeanQbe.T.Env)
         rw [hrp_noop, toArCtx_set_cur_rm, toArCtx_set_cur_rl,
           toArCtx_set_cur_rh, toArCtx_set_cur_rp, toArCtx_set_cur_nr] at hm_post
         subst_set_eqs
-        have h1 := sep_mono
-          (fun m0 h0 => arCtxMem_of_bytes_rule cx sF hlensF m0 h0) hm_post
-        rw [← hRtail] at h1
-        have hsF_fl : sF.flipped = s1'.flipped := rfl
-        have hsF_rm : sF.rm = s1'.rm := rfl
-        have hsF_rl : sF.rl = s1'.rl := rfl
-        have hsF_rh : sF.rh = s1'.rh := rfl
-        have hsF_rp : sF.rpool = s1'.rpool := rfl
-        have hsF_pa : sF.partner = s1'.partner := rfl
-        have hsF_tm : tMem sF dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0
-            dL.ts1 dL.tl1 dL.th1 dL.pool0 dL.pool1 =
-          tMem s1' dL.tm0 dL.tm1 dL.ts0 dL.tl0 dL.th0
-            dL.ts1 dL.tl1 dL.th1 dL.pool0 dL.pool1 := rfl
-        have hsF_qm : qMem sF dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx
-            dL.vqOff dL.vq dL.vqSkip =
-          qMem s1' dL.qm dL.qs dL.ql dL.qh dL.ix dL.ix2 dL.bx
-            dL.vqOff dL.vq dL.vqSkip := rfl
-        rw [← hsF_fl, ← hsF_rm, ← hsF_rl, ← hsF_rh, ← hsF_rp,
-          ← hsF_pa, ← hsF_tm, ← hsF_qm] at h1
         dsimp only [Arg.val]
         exact main_odd_flip_apply (aig := aig) (v := v) (nl := nl) (nh := nh)
           (Rflip0 := Rflip0) (R := R) Γ hApply hb htLen hdL lfl
           hrsm_eq hrsl_eq hrsh_eq hrsp_eq hs1_eq hs1'_s1 hixSw1'
           hpcL htcL htnL hptL hs1'_pos hv_fl h2v1_lt hcneg rfl hRep
-          hSlL hSortL hSigL hTotL hEvL (by dsimp only; fperm h1) hFail hkJ
+          hSlL hSortL hSigL hTotL hEvL
+          (by
+            have hpost1 := bytes_to_arCtxMem_of_eq hm_post rfl hlensF
+            rw [← hRtail] at hpost1; dsimp only; fperm [tMem, qMem] hpost1)
+          hFail hkJ
       ftactic => exact hmasks1'
 
 /-- `n_main` loop and final `pos == nw` / `tn == 0` checks of `ar_check_main`. -/
@@ -861,7 +846,7 @@ public theorem main_main_loop_wp (Γ : LeanQbe.T.Env)
                         rMem s1' dL.rm dL.rl dL.rh dL.rm2 dL.rl2 dL.rh2 dL.rpool ⋆
                         array (t := i32) s1'.ix dL.ix ⋆ array (t := i32) s1'.ix2 dL.ix2 ⋆ Rbr) =
                       (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) := by
-                    rw [← hRrn]; sep_perm
+                    rw [← hRrn]; fperm
                   have hm_rn :
                       (arCtxMem cx s1' ⋆ array (t := i32) s1'.rule_n t.ruleN ⋆ Rrn) m1' :=
                     h_eq_br ▸ hm_br0

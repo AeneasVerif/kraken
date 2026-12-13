@@ -606,7 +606,7 @@ private theorem ar_do_gate_partner_wp {Γ : LeanQbe.T.Env}
                 array (t := i32) s.rule_off rO ⋆ array (t := i32) s.rule_n rN ⋆
                 array (t := i32) s.partner pa' ⋆ rsMem sO rM rL rH rP ⋆ F) =
               (arCtxMem cx sO ⋆ (array (t := i32) s.partner pa' ⋆ Rpart)) by
-              subst hRpart; sep_perm]
+              subst hRpart; fperm]
             refine arCtxMem_iff_gate.mpr ⟨hsO_len, ?_⟩
             rw [show s.partner = sO.partner by rw [hsO_eq]]
             dsimp only [arCtxGateMem, pa', o0, o1]

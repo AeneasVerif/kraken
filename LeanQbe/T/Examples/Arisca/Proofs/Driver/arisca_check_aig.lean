@@ -334,10 +334,6 @@ private theorem aigLo32_mask_d2 (e : BitVec 64) :
   rw [aigLo32, BitVec.setWidth_and,
     show (0xFFFFFFFF#64).setWidth 32 = BitVec.allOnes 32 from rfl, BitVec.and_allOnes]
 
-private theorem aigHi32_shr_d2 (e : BitVec 64) :
-    (e >>> ((32#64 : BitVec 64).toNat % 64)).setWidth 32 = aigHi32 e := by
-  rw [show ((32#64 : BitVec 64).toNat % 64) = 32 from rfl]; rfl
-
 private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     {cx art artLen : Val i64} {Q : Post [.bool]} {X : XPost}
     {s : ArCtxState} {g : Aig} {aig : List (BitVec 64)} {olit : List (BitVec 32)}
@@ -371,24 +367,23 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
     exact hFail m ⟨s, by framecalc using hcol⟩
   generalize hRpre : (region (s.w + s.top) (s.wlen.toNat - s.top.toNat) ⋆
     bytes art artBytes ⋆ R) = Rpre
-  have hm_assoc :
-      (arCtxMem cx s ⋆ (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m := by
-    rw [← hRpre]; fperm hm
   have hm_open :
       (bytes cx s.toArCtx.toBytes ⋆
-        (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m :=
-    sep_mono (fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2) hm_assoc
-  clear hm hm_assoc hRpre
+        (array64 s.aig aig ⋆ array (t := i32) s.olit olit ⋆ Rpre)) m := by
+    have hc : ∀ m0, arCtxMem cx s m0 → bytes cx s.toArCtx.toBytes m0 :=
+      fun m0 h0 => (arCtxMem_to_bytes_rule cx s m0 h0).2
+    rw [← hRpre]; sep_frame hm using [hc]
+  clear hm hRpre
   sym =>
     fsteps_nogrp
     · ftactic => exact hFail0
     · ftactic => exact hFail0
     · ftactic =>
-        have hMg : g.M ≤ 0x3FFFFFF0 := by c0_grind
+        have hMg : g.M ≤ 0x3FFFFFF0 := by fast_bv_omega
         have hI32 : s.I.toNat < 2 ^ 32 := s.I.isLt
         have hA32 : s.A.toNat < 2 ^ 32 := s.A.isLt
         have hM32 : s.M.toNat < 2 ^ 32 := s.M.isLt
-        have hmeq : g.M = g.I + g.ands.length := by c0_grind
+        have hmeq : g.M = g.I + g.ands.length := by fast_bv_omega
         have hmax_nat : (2#32 * s.M + 1#32).toNat = 2 * g.M + 1 := by
           rw [BitVec.toNat_add, BitVec.toNat_mul, show (2#32 : BitVec 32).toNat = 2 from rfl,
             show (1#32 : BitVec 32).toNat = 1 from rfl, hM,
@@ -402,7 +397,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
           sym =>
             fsteps_nogrp
             · ftactic =>
-                have hkO : k.toNat < s.O.toNat := by c0_grind
+                have hkO : k.toNat < s.O.toNat := by fast_bv_omega
                 have hk_ol : k.toNat < olit.length := by rw [hAigArr.olit_len, ← hO]; exact hkO
                 have hk_ol64 : (BitVec.setWidth 64 k).toNat < olit.length := by
                   rw [bv64_sw_toNat]; exact hk_ol
@@ -424,7 +419,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                           · exact hk_wf j hlt
                           · have ho := hAigArr.olit_eq k.toNat (by omega); omega⟩
             · ftactic =>
-                have hkO : k.toNat = g.outs.length := by c0_grind
+                have hkO : k.toNat = g.outs.length := by fast_bv_omega
                 have houts_wf : ∀ j < g.outs.length, g.outs.getD j 0 / 2 ≤ g.M := by
                   intro j hj; exact hk_wf j (hkO ▸ hj)
                 refine wp_loop_group (fun (rem : Nat) (args : Tup Val [i32]) (mL : Mem 64) =>
@@ -438,7 +433,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                   sym =>
                     fsteps
                     · ftactic =>
-                        have hkA : k.toNat < s.A.toNat := by c0_grind
+                        have hkA : k.toNat < s.A.toNat := by fast_bv_omega
                         have hnd_nat : (s.I + 1#32 + k).toNat = g.I + 1 + k.toNat := by
                           rw [BitVec.toNat_add, BitVec.toNat_add, hI,
                             show (1#32 : BitVec 32).toNat = 1 from rfl,
@@ -494,7 +489,7 @@ private theorem aig_check_preflight (Γ : LeanQbe.T.Env)
                                   · exact hk_wf j hlt
                                   · exact ⟨hr0_ok, hr1_ok⟩⟩
                     · ftactic =>
-                        have hkA : k.toNat = g.ands.length := by c0_grind
+                        have hkA : k.toNat = g.ands.length := by fast_bv_omega
                         have hAig : AigRep g aig olit :=
                           { i_le_m := by omega,
                             m_eq := hmeq,

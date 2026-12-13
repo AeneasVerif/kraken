@@ -1113,22 +1113,7 @@ public theorem ar_merge_products_wp (Γ : T.Env)
         · by_cases ht : s.tc.toNat = 0
           · simp only [ht, ↓reduceIte, srcTm, srcTl, srcTh, sF] at heval_done ⊢; exact heval_done
           · simp only [ht, ↓reduceIte, srcTm, srcTl, srcTh, sF] at heval_done ⊢; exact heval_done
-        · have hsep_eq : (arCtxMem cx sF ⋆
-              tMem sF (if s.tc.toNat = 0 then tm0 else dTm)
-                (if s.tc.toNat = 0 then dTm else tm1)
-                (if s.tc.toNat = 0 then ts0 else dTs) (if s.tc.toNat = 0 then tl0 else dTl)
-                (if s.tc.toNat = 0 then th0 else dTh) (if s.tc.toNat = 0 then dTs else ts1)
-                (if s.tc.toNat = 0 then dTl else tl1) (if s.tc.toNat = 0 then dTh else th1)
-                pool0 pool1 ⋆
-              qMem sF qm qs qlS qhS ixS ix2S bx vqOff vq vqSkip ⋆ R) =
-            (arCtxMem cx sF ⋆ (tMem sF (if s.tc.toNat = 0 then tm0 else dTm)
-                (if s.tc.toNat = 0 then dTm else tm1)
-                (if s.tc.toNat = 0 then ts0 else dTs) (if s.tc.toNat = 0 then tl0 else dTl)
-                (if s.tc.toNat = 0 then th0 else dTh) (if s.tc.toNat = 0 then dTs else ts1)
-                (if s.tc.toNat = 0 then dTl else tl1) (if s.tc.toNat = 0 then dTh else th1)
-                pool0 pool1 ⋆
-              qMem sF qm qs qlS qhS ixS ix2S bx vqOff vq vqSkip) ⋆ R) := by sep_perm
-          rw [hsep_eq, hfoc']
+        · rw [Std.ExtHashMap.sep_assoc (arCtxMem cx sF), hfoc']
           by_cases ht : s.tc.toNat = 0 <;>
             · simp only [ht, ↓reduceIte, sF, srcPool, srcTm, srcTs, srcTl, srcTh] at hmF ⊢
               fperm hmF

@@ -720,7 +720,7 @@ private theorem sp0_enter_mem {cx : BitVec 64} {s : ArCtxState} {R : Mem 64 → 
       ((s.toArCtx.set_tn 0#32).set_ptop 0#64).set_qn 0#32 = (Sp0LoopState s 0 0).toArCtx := by
     simp only [toArCtx_set_tn, toArCtx_set_ptop, toArCtx_set_qn]; rfl
   rw [heq] at hm
-  exact sep_mono (fun _ hb => arCtxMem_of_bytes_rule cx _ hl0 _ hb) hm
+  sep_frame hm using [arCtxMem_of_bytes_rule cx _ hl0]
 
 private theorem ar_build_sp0_wp_core (Γ : T.Env)
     (hAddQ : Γ.Has "ar_add_q" arAddQSpec)
@@ -887,7 +887,7 @@ private theorem ar_build_sp0_wp_core (Γ : T.Env)
   rw [hqEq] at hm
   have hm_only : (arCtxMem cx s ⋆ Sp0RestMem s bindArr inNetArr outRefArr partnerArr tm0 tm1
       ts0 tl0 th0 ts1 tl1 th1 pool0 pool1 qm qs ql qh restQ R0) m := by
-    dsimp only [Sp0RestMem, Sp0LoopState, R0]; fperm hm
+    dsimp only [Sp0RestMem, Sp0LoopState, R0]; fperm [tMem] hm
   clear hm
   unfold Func.wp; delta ar_build_sp0_body
   sym =>
