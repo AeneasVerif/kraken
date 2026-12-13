@@ -368,18 +368,24 @@ theorem arm64_lk_cpp0_whnf_core_accel_with_jitWpA64 (ro : RoState) (Γ : Env) (�
       ∀ mC, CbMem rt ctx H_in mC → ∃ F1, (FbMem rt ctx H_in ⋆ F1) mC)
     (hctx : ctx = 0#64 ∨
       ((cell (t := i32) (ctx + 68#64) useCache ⋆ Rc) m ∧
+       (hooks = 0#64 → ∃ err0 Re0, (cell (t := i32) (ctx + 64#64) err0 ⋆ Re0) m) ∧
+       (hooks ≠ 0#64 → ∀ mB, (CbMem rt ctx H_in ⋆ Rh) mB →
+         ∃ errB ReB, (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB) ∧
        (useCache ≠ 0#32 →
-         lkExprObjDataAt ePtr eHdr e.data m ∧
-         cap.toNat = slots.length ∧ slots.length < 2 ^ 64 ∧
-         (lkWhnfCacheMem (ctx + 8#64) es cap len ⋆ lkWhnfEntriesMem es slots ⋆ Rwc) m ∧
-         (∀ hit, hit ≠ 0#64 → hit = lkWhnfProbeLookup slots (cap - 1#64).toNat ePtr
-           (lkHashU64 ePtr &&& (cap - 1#64)).toNat slots.length →
-           ∃ (hHdr : LeanObjHdr) (Rinc : Mem 64 → Prop),
-             (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆ Rinc) m ∧
-             (hooks ≠ 0#64 → inHook = 0#32 →
-               ∃ Rinc',
-                 (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆
-                  lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rinc') m)))))
+         ∃ synced : Bool,
+           lkWhnfCtxSyncAt ctx synced m ∧
+           (synced = true →
+             lkExprObjDataAt ePtr eHdr e.data m ∧
+             cap.toNat = slots.length ∧ slots.length < 2 ^ 64 ∧
+             (lkWhnfCacheMem (ctx + 8#64) es cap len ⋆ lkWhnfEntriesMem es slots ⋆ Rwc) m ∧
+             (∀ hit, hit ≠ 0#64 → hit = lkWhnfProbeLookup slots (cap - 1#64).toNat ePtr
+               (lkHashU64 ePtr &&& (cap - 1#64)).toNat slots.length →
+               ∃ (hHdr : LeanObjHdr) (Rinc : Mem 64 → Prop),
+                 (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆ Rinc) m ∧
+                 (hooks ≠ 0#64 → inHook = 0#32 →
+                   ∃ Rinc',
+                     (LeanObjHdr.bytesRep.atPtr hit hHdr ⋆
+                      lkAccelHooksMem hooks cb cbCtx 0#32 wpMode hits misses rej ⋆ Rinc') m))))))
     (hhooks : hooks = 0#64 ∨
       ((lkAccelHooksMem hooks cb cbCtx inHook wpMode hits misses rej ⋆
         CbMem rt ctx H_in ⋆ Rh) m ∧

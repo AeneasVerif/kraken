@@ -709,6 +709,127 @@ theorem nonprim_quot_not_closedStd3 (env : LkEnv) (nm : LkName) (qv : LkQuotVal)
   rw [hFind] at hfi; cases hfi
   exact hNotPrim hdecl.2
 
+/-- Universe-polymorphic `Eq.{u} : {α : Sort u} → α → α → Prop` satisfies `LkConstSafeStd3`! -/
+theorem poly_eq_constSafeStd3 :
+    let u := lkStrName1 "u"
+    let eqTy : LkExpr :=
+      .forallE (lkStrName1 "α") (.sort (.param u))
+        (.forallE (lkStrName1 "a") (.bvar 0)
+          (.forallE (lkStrName1 "b") (.bvar 1) (.sort .zero) .default) .default) .implicit
+    let eqIv : LkInductiveVal :=
+      { toConstantVal := ⟨lkStrName1 "Eq", [u], eqTy⟩
+        numParams := 2, numIndices := 1, all := [lkStrName1 "Eq"]
+        ctors := [lkStrName2 "Eq" "refl"]
+        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+    let env : LkEnv := { constants := [(lkStrName1 "Eq", .inductInfo eqIv)] }
+    LkConstSafeStd3 env (lkStrName1 "Eq") := by
+  dsimp only
+  refine ⟨_, lkEnv_find?_cons_self _ _ _, rfl, fun e he => ?_⟩
+  simp only [lkConstInfoDeclExprs, List.mem_singleton] at he
+  subst he
+  simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+    LkExpr.structHasFVar, LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar,
+    LkExpr.structLooseBVarRange, LkLevel.structHasMVar, LkConstInfo.levelParams,
+    LkConstInfo.toConstantVal]
+
+/-- Universe-polymorphic `Exists.{u} : {α : Sort u} → (α → Prop) → Prop` satisfies
+`LkConstSafeStd3`! -/
+theorem poly_exists_constSafeStd3 :
+    let u := lkStrName1 "u"
+    let exTy : LkExpr :=
+      .forallE (lkStrName1 "α") (.sort (.param u))
+        (.forallE (lkStrName1 "p") (.forallE (lkStrName1 "a") (.bvar 0) (.sort .zero) .default)
+          (.sort .zero) .default) .implicit
+    let exIv : LkInductiveVal :=
+      { toConstantVal := ⟨lkStrName1 "Exists", [u], exTy⟩
+        numParams := 2, numIndices := 0, all := [lkStrName1 "Exists"]
+        ctors := [lkStrName2 "Exists" "intro"]
+        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+    let env : LkEnv := { constants := [(lkStrName1 "Exists", .inductInfo exIv)] }
+    LkConstSafeStd3 env (lkStrName1 "Exists") := by
+  dsimp only
+  refine ⟨_, lkEnv_find?_cons_self _ _ _, rfl, fun e he => ?_⟩
+  simp only [lkConstInfoDeclExprs, List.mem_singleton] at he
+  subst he
+  simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+    LkExpr.structHasFVar, LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar,
+    LkExpr.structLooseBVarRange, LkLevel.structHasMVar, LkConstInfo.levelParams,
+    LkConstInfo.toConstantVal]
+
+/-- Universe-polymorphic `Prod.{u, v} : Type u → Type v → Type (max u v)` satisfies
+`LkConstSafeStd3`! -/
+theorem poly_prod_constSafeStd3 :
+    let u := lkStrName1 "u"
+    let v := lkStrName1 "v"
+    let prodTy : LkExpr :=
+      .forallE (lkStrName1 "α") (.sort (.succ (.param u)))
+        (.forallE (lkStrName1 "β") (.sort (.succ (.param v)))
+          (.sort (.succ (.max (.param u) (.param v)))) .default) .default
+    let prodIv : LkInductiveVal :=
+      { toConstantVal := ⟨lkStrName1 "Prod", [u, v], prodTy⟩
+        numParams := 2, numIndices := 0, all := [lkStrName1 "Prod"]
+        ctors := [lkStrName2 "Prod" "mk"]
+        numNested := 0, isRec := false, isUnsafe := false, isReflexive := false }
+    let env : LkEnv := { constants := [(lkStrName1 "Prod", .inductInfo prodIv)] }
+    LkConstSafeStd3 env (lkStrName1 "Prod") := by
+  dsimp only
+  refine ⟨_, lkEnv_find?_cons_self _ _ _, rfl, fun e he => ?_⟩
+  simp only [lkConstInfoDeclExprs, List.mem_singleton] at he
+  subst he
+  simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+    LkExpr.structHasFVar, LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar,
+    LkExpr.structLooseBVarRange, LkLevel.structHasMVar, LkConstInfo.levelParams,
+    LkConstInfo.toConstantVal]
+
+/-- Universe-polymorphic `False.elim.{u} : {C : Sort u} → False → C` satisfies
+`LkConstSafeStd3`! -/
+theorem poly_falseElim_constSafeStd3 :
+    let u := lkStrName1 "u"
+    let feTy : LkExpr :=
+      .forallE (lkStrName1 "C") (.sort (.param u))
+        (.forallE (lkStrName1 "h") (.const (lkStrName1 "False") []) (.bvar 1) .default) .implicit
+    let feRv : LkRecursorVal :=
+      { toConstantVal := ⟨lkStrName2 "False" "elim", [u], feTy⟩
+        all := [lkStrName1 "False"], numParams := 0, numIndices := 0, numMotives := 1
+        numMinors := 0, rules := [], k := false, isUnsafe := false }
+    let env : LkEnv := { constants := [(lkStrName2 "False" "elim", .recInfo feRv)] }
+    LkConstSafeStd3 env (lkStrName2 "False" "elim") := by
+  dsimp only
+  refine ⟨_, lkEnv_find?_cons_self _ _ _, rfl, fun e he => ?_⟩
+  simp only [lkConstInfoDeclExprs, List.map_nil, List.mem_singleton] at he
+  subst he
+  simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+    LkExpr.structHasFVar, LkExpr.structHasExprMVar, LkExpr.structHasLevelMVar,
+    LkExpr.structLooseBVarRange, LkLevel.structHasMVar, LkConstInfo.levelParams,
+    LkConstInfo.toConstantVal]
+
+/-- An unbound `Level.param v` (`v ∉ ci.levelParams`) is PROVABLY REJECTED by `LkConstSafeStd3`! -/
+theorem unbound_lparam_not_constSafeStd3 :
+    let u := lkStrName1 "u"
+    let v := lkStrName1 "v"
+    let badDv : LkDefinitionVal :=
+      { toConstantVal := ⟨lkStrName1 "badPoly", [u], .sort (.param v)⟩
+        value := .sort .zero, hints := .abbrevHint, safety := .safeDef
+        all := [lkStrName1 "badPoly"] }
+    let env : LkEnv := { constants := [(lkStrName1 "badPoly", .defnInfo badDv)] }
+    ¬ LkConstSafeStd3 env (lkStrName1 "badPoly") := by
+  dsimp only
+  rintro ⟨ci, hfi, _, hcl⟩
+  rw [lkEnv_find?_cons_self] at hfi; cases hfi
+  have h := hcl (.sort (.param (lkStrName1 "v"))) (by simp [lkConstInfoDeclExprs])
+  have hne : lkStrName1 "u" ≠ lkStrName1 "v" := lkStrName1_ne_of_str (by decide)
+  simp [lkExprClosedInLParams, lkExprLevelParamsScoped, lkLevelParamsScoped,
+    LkConstInfo.levelParams, LkConstInfo.toConstantVal] at h
+  exact hne h.2.symm
+
+/-- All three fixed well-typed body models (`CallSafeWithin`, `CallSafe`, `runSafeLqb0Wp`) are
+closed ground expressions! -/
+theorem wellTyped_bodies_ground (ns : LkAccelNames := {}) :
+    lkExprIsGround (lkCallSafeWithinBody ns) = true ∧
+    lkExprIsGround (lkCallSafeBody ns) = true ∧
+    lkExprIsGround (lkRunSafeLqb0WpWrapperBody ns) = true :=
+  ⟨rfl, rfl, rfl⟩
+
 end
 
 /-! ## 7. `<= std3` Axiom Hygiene Audit -/
@@ -726,6 +847,12 @@ private theorem mutationTest_std3_bundle : True := by
   let _ := @thm_using_sorryAx_not_closedStd3
   let _ := @opaque_const_not_closedStd3
   let _ := @nonprim_quot_not_closedStd3
+  let _ := @poly_eq_constSafeStd3
+  let _ := @poly_exists_constSafeStd3
+  let _ := @poly_prod_constSafeStd3
+  let _ := @poly_falseElim_constSafeStd3
+  let _ := @unbound_lparam_not_constSafeStd3
+  let _ := @wellTyped_bodies_ground
   trivial
 
 #assert_std3 mutationTest_std3_bundle

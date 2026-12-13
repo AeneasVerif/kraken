@@ -1486,8 +1486,11 @@ public import LeanQbe.T.Examples.LeanKernel.Runtime.RuntimeElab
 public import LeanQbe.T.Examples.LeanKernel.Runtime.Spec
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Cert
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtx
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.LocalCtxProofs
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Proofs
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 public import LeanQbe.T.Examples.LeanKernelPrep.Ast
 public import LeanQbe.T.Examples.LeanKernelPrep.Proofs

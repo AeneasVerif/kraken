@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.LeanKernel.Env.ProofsWhnf
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.Proofs
+public import LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
@@ -27,15 +28,16 @@ import Kraken.Separation
 
 Architecture-free (`0` `Amd64`/`Arm64`/`Kraken.{X64,AArch64}` imports, `XPost := False`,
 `<= std3`, `0` `sorry`) closed certificate assembling:
-1. **Closed 135-function `ModuleOk` & `QbeUnit` (`lkTcHelpersMod`, `lkTcHelpersUnit`)**:
+1. **Closed 138-function `ModuleOk` & `QbeUnit` (`lkTcHelpersMod`, `lkTcHelpersUnit`)**:
    `128` certified `LK-2b` Core/Runtime functions (`lkCoreCert`) + `3` certified `LK-2c`
-   WHNF-cache functions (`lk_hash_u64`, `lk_expr_is_ground`, `lk_whnf_cache_lookup`) + `4`
-   pure C++0 TypeChecker helpers (`lk_cpp0_accel_hooks_init`, `lk_cpp0_whnf_cache_put_ground`,
-   `lk_cpp0_mk_nat_lit_expr`, `lk_cpp0_mk_res_ok_pair_expr`).
-2. **Closed 137-function `wpRoInd` Soundness (`lkTcFullMod`, `lkTcFullMod_wpRoInd_ok`)**:
+   WHNF-cache functions (`lk_hash_u64`, `lk_expr_is_ground`, `lk_whnf_cache_lookup`) + `7`
+   pure C++0 TypeChecker helpers (`lk_cpp0_accel_hooks_init`, `lk_cpp0_whnf_ctx_is_synced`,
+   `lk_cpp0_whnf_cache_put_ground`, `lk_cpp0_whnf_cache_put_ground_alloc`,
+   `lk_cpp0_mk_nat_lit_expr`, `lk_cpp0_mk_prod_nat_nat_expr`, `lk_cpp0_mk_res_ok_pair_expr`).
+2. **Closed 142-function `wpRoInd` Soundness (`lkTcFullMod`, `lkTcFullMod_wpRoInd_ok`)**:
    Extends `lkTcHelpersMod` with the real 8-byte function-pointer `callInd` C++0 entrypoints
-   `lk_cpp0_try_reduce_accel` and `lk_cpp0_whnf_core_accel`, parametric over ANY open-world
-   callback environment `Ψ : CodeSpecEnv`.
+   `lk_cpp0_try_reduce_accel`, `lk_cpp0_try_reduce_accel_gated`, `lk_cpp0_whnf_core_accel`,
+   and `lk_cpp0_whnf_accel`, parametric over ANY open-world callback environment `Ψ : CodeSpecEnv`.
 3. **Closed End-to-End `LkTypeCheckerAccelCert` Bundle**:
    Combines `ModuleOk`, `wpRoInd`, arbitrary-`lctx` `LkWhnfAccelTopSpec`, `JitWpBackend`
    composition (`lk_cpp0_whnf_core_accel_with_jitWpBackend`), and all `3` formal mutation
@@ -72,6 +74,7 @@ open LeanQbe.T.Examples.LeanKernel.Accel.JitWp
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Spec
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.Proofs
+open LeanQbe.T.Examples.LeanKernel.TypeChecker.ProofsAccelExt
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.MutationTest
 
 -- Architecture-isolation guard: 0 X64 / Amd64 / Arm64 / AArch64 imports!
@@ -98,16 +101,23 @@ public section
 
 @[expose] def lkTcHelpersOwnSpecs : List SpecEntry :=
   [ ⟨"lk_cpp0_accel_hooks_init", [i64, i64, i64, i32], [], lkCpp0AccelHooksInitSpec, false⟩
+  , ⟨"lk_cpp0_whnf_ctx_is_synced", [i64], [i32], lkCpp0WhnfCtxIsSyncedSpec, false⟩
   , ⟨"lk_cpp0_whnf_cache_put_ground", [i64, i64, i64], [i64], lkCpp0WhnfCachePutGroundSpec, false⟩
+  , ⟨"lk_cpp0_whnf_cache_put_ground_alloc", [i64, i64, i64, i64], [i64],
+      lkCpp0WhnfCachePutGroundAllocSpec, false⟩
   , ⟨"lk_cpp0_mk_nat_lit_expr", [i64, i64], [i64],
       lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec, false⟩
+  , ⟨"lk_cpp0_mk_prod_nat_nat_expr", [i64, i64, i64, i64], [i64],
+      lkCpp0MkProdNatNatExprSpec (lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec), false⟩
   , ⟨"lk_cpp0_mk_res_ok_pair_expr", [i64, i64, i64, i64, i64], [i64],
-      lkCpp0MkResOkPairExprSpec (lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec), false⟩ ]
+      lkCpp0MkResOkPairExprSpec
+        (lkCpp0MkProdNatNatExprSpec (lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec)),
+      false⟩ ]
 
 @[expose] def lkTcHelpersSpecs : List SpecEntry :=
   lkCoreCertSpecs ++ lkTcWhnfBridgeSpecs ++ lkTcHelpersOwnSpecs
 
-/-- Closed acyclic `135`-function helper module (`0` `callInd`, `0` externs, `0` exits). -/
+/-- Closed acyclic `138`-function helper module (`0` `callInd`, `0` externs, `0` exits). -/
 @[expose] def lkTcHelpersMod : LeanQbe.T.Module :=
   { fns := lkCoreCertMod.fns ++ lkTcWhnfBridge_fns ++ lkTcAccelHelpers_fns
     externs := []
@@ -117,17 +127,22 @@ abbrev lkTcHelpersEnv : Env :=
   Env.ofTable lkTcHelpersSpecs
 
 @[expose] def lkTcEntry_fns : List Fn :=
-  [ lk_cpp0_try_reduce_accel, lk_cpp0_whnf_core_accel ]
+  [ lk_cpp0_try_reduce_accel, lk_cpp0_try_reduce_accel_gated
+  , lk_cpp0_whnf_core_accel, lk_cpp0_whnf_accel ]
 
 @[expose] def lkTcEntrySpecs (Ψ : CodeSpecEnv) : List SpecEntry :=
   [ ⟨"lk_cpp0_try_reduce_accel", [i64, i64, i64, i64], [i64], lkCpp0TryReduceAccelSpec Ψ, false⟩
+  , ⟨"lk_cpp0_try_reduce_accel_gated", [i64, i64, i64, i64, i32], [i64],
+      lkCpp0TryReduceAccelGatedSpec Ψ, false⟩
   , ⟨"lk_cpp0_whnf_core_accel", [i64, i64, i64, i64, i64, i64], [i64],
-      lkCpp0WhnfCoreAccelSpec Ψ, false⟩ ]
+      lkCpp0WhnfCoreAccelSpec Ψ, false⟩
+  , ⟨"lk_cpp0_whnf_accel", [i64, i64, i64, i64, i64, i64], [i64],
+      lkCpp0WhnfAccelSpec Ψ, false⟩ ]
 
 @[expose] def lkTcFullSpecs (Ψ : CodeSpecEnv) : List SpecEntry :=
   lkTcHelpersSpecs ++ lkTcEntrySpecs Ψ
 
-/-- Full `137`-function acyclic C++0 TypeChecker + Core/Runtime module with real 8-byte
+/-- Full `142`-function acyclic C++0 TypeChecker + Core/Runtime module with real 8-byte
 function pointer `.callInd` dispatch (`0` externs, `0` exits). -/
 @[expose] def lkTcFullMod : LeanQbe.T.Module :=
   { fns := lkTcHelpersMod.fns ++ lkTcEntry_fns
@@ -226,6 +241,11 @@ theorem lkTcHelpersOwnSegCert :
     SegCert (lkCoreCertSpecs ++ lkTcWhnfBridgeSpecs) lkTcAccelHelpers_fns lkTcHelpersOwnSpecs := by
   intro Γ hDep hOwn
   obtain ⟨hCore, hBr⟩ := sat_append_split hDep
+  have hMalloc : Γ.Has "c0_mheap_malloc" c0MheapMallocSpec := has_of_sat_mem hCore (by
+    dsimp only [lkCoreCertSpecs, multiHeapSpecs, mheapSpecs, e_c0_mheap_malloc]
+    refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+      (List.mem_append_left _ (List.mem_append_right _ ?_))))
+    repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hScal : Γ.Has "lk_is_scalar" lkIsScalarSpec := has_of_sat_mem hCore (by
     dsimp only [lkCoreCertSpecs, lkCoreLeanObjSpecs]
     refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
@@ -259,15 +279,27 @@ theorem lkTcHelpersOwnSegCert :
   have hGnd : Γ.Has "lk_expr_is_ground" lkExprIsGroundSpec := has_of_sat_mem hBr (by
     dsimp only [lkTcWhnfBridgeSpecs]
     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hPut : Γ.Has "lk_cpp0_whnf_cache_put_ground" lkCpp0WhnfCachePutGroundSpec :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkTcHelpersOwnSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   have hNatLit : Γ.Has "lk_cpp0_mk_nat_lit_expr"
       (lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec) := has_of_sat_mem hOwn (by
     dsimp only [lkTcHelpersOwnSpecs]
     repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
+  have hProd : Γ.Has "lk_cpp0_mk_prod_nat_nat_expr"
+      (lkCpp0MkProdNatNatExprSpec (lkCpp0MkNatLitExprSpec (lkLitMkSpec 0) lkExprMkLitSpec)) :=
+    has_of_sat_mem hOwn (by
+      dsimp only [lkTcHelpersOwnSpecs]
+      repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem))
   simp only [TableImpl, lkTcAccelHelpers_fns, lkTcHelpersOwnSpecs]
   exact ⟨⟨⟨rfl, rfl, rfl⟩, lk_cpp0_accel_hooks_init_wp Γ⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_whnf_ctx_is_synced_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_whnf_cache_put_ground_wp Γ hScal hGnd hHash hInc⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_whnf_cache_put_ground_alloc_wp Γ hScal hGnd hMalloc hPut⟩,
     ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_mk_nat_lit_expr_wp Γ hLit hELit⟩,
-    ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_mk_res_ok_pair_expr_wp Γ hNatLit hInc hDec hApp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_mk_prod_nat_nat_expr_wp Γ hNatLit hInc hDec hApp⟩,
+    ⟨⟨rfl, rfl, rfl⟩, lk_cpp0_mk_res_ok_pair_expr_wp Γ hProd hInc hApp⟩,
     trivial⟩
 
 /-- Whole-module segment certificate for all `135` certified acyclic functions of `lkTcHelpersMod`.
@@ -299,18 +331,20 @@ theorem lkTcHelpersMod_allFns_wf : AllFns Fn.Wf lkTcHelpersMod.fns := by
     exact ⟨lk_hash_u64_wf, lk_expr_is_ground_wf, lk_whnf_cache_lookup_wf, trivial⟩
   have hHlpWf : AllFns Fn.Wf lkTcAccelHelpers_fns := by
     simp only [AllFns, lkTcAccelHelpers_fns]
-    exact ⟨lk_cpp0_accel_hooks_init_wf, lk_cpp0_whnf_cache_put_ground_wf,
-      lk_cpp0_mk_nat_lit_expr_wf, lk_cpp0_mk_res_ok_pair_expr_wf, trivial⟩
+    exact ⟨lk_cpp0_accel_hooks_init_wf, lk_cpp0_whnf_ctx_is_synced_wf,
+      lk_cpp0_whnf_cache_put_ground_wf, lk_cpp0_whnf_cache_put_ground_alloc_wf,
+      lk_cpp0_mk_nat_lit_expr_wf, lk_cpp0_mk_prod_nat_nat_expr_wf,
+      lk_cpp0_mk_res_ok_pair_expr_wf, trivial⟩
   exact allFns_append (allFns_append lkCoreCertMod_allFns_wf hBrWf) hHlpWf
 
-/-- Closed whole-module soundness proof for `lkTcHelpersMod` (`135` acyclic fns). -/
+/-- Closed whole-module soundness proof for `lkTcHelpersMod` (`138` acyclic fns). -/
 theorem lkTcHelpersMod_moduleOk : ModuleOk lkTcHelpersEnv lkTcHelpersMod :=
   ModuleOk.ofCanonicalTrie lkTcHelpersMod_checkAcyclicTrie lkTcHelpersMod_allFns_wf
     (by have h := congrArg (List.map Prod.fst) lkTcHelpersSpecs_sigs
         simpa only [List.map_map, Function.comp_def, SpecEntry.sig, Fn.sig] using h)
     (fun Γ hOwn => lkTcHelpersCert Γ (Env.Sat.nil Γ) hOwn)
 
-/-- Closed `QbeUnit` for the `135`-function helper subset. -/
+/-- Closed `QbeUnit` for the `138`-function helper subset. -/
 @[expose] def lkTcHelpersUnit : QbeUnit :=
   ⟨lkTcHelpersMod, lkTcHelpersEnv, lkTcHelpersMod_moduleOk⟩
 
@@ -319,7 +353,8 @@ theorem lkTcFullEnv_sat (Ψ : CodeSpecEnv) : (lkTcFullEnv Ψ).Sat (lkTcFullSpecs
 
 theorem lkTcFullMod_allFns_wf : AllFns Fn.Wf lkTcFullMod.fns :=
   allFns_append lkTcHelpersMod_allFns_wf
-    ⟨lk_cpp0_try_reduce_accel_wf, lk_cpp0_whnf_core_accel_wf, trivial⟩
+    ⟨lk_cpp0_try_reduce_accel_wf, lk_cpp0_try_reduce_accel_gated_wf,
+     lk_cpp0_whnf_core_accel_wf, lk_cpp0_whnf_accel_wf, trivial⟩
 
 private theorem full_has_helper (Ψ : CodeSpecEnv) {nm : Sym} {as bs : List Ty} {S : Spec as bs}
     (hmem : ⟨nm, as, bs, S, false⟩ ∈ lkTcHelpersSpecs) : (lkTcFullEnv Ψ).Has nm S :=
@@ -410,9 +445,38 @@ theorem lkTcFullMod_wpRoInd_ok (ro : RoState) (Ψ : CodeSpecEnv) :
         refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
           (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
         repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+  have hTryGatedWp : ∀ xs m Q X, lkCpp0TryReduceAccelGatedSpec Ψ xs m Q X →
+      Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_try_reduce_accel_gated.body xs m Q X :=
+    lk_cpp0_try_reduce_accel_gated_wp ro (lkTcFullEnv Ψ) Ψ
+      (full_has_entry Ψ (by
+        dsimp only [lkTcEntrySpecs]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
   have hWhnfWp : ∀ xs m Q X, lkCpp0WhnfCoreAccelSpec Ψ xs m Q X →
       Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_whnf_core_accel.body xs m Q X :=
     lk_cpp0_whnf_core_accel_wp ro (lkTcFullEnv Ψ) Ψ
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkTcWhnfBridgeSpecs]
+        refine List.mem_append_left _ (List.mem_append_right _ ?_)
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkCoreCertSpecs, lkCoreLeanObjSpecs]
+        refine List.mem_append_left _ (List.mem_append_left _ (List.mem_append_left _
+          (List.mem_append_left _ (List.mem_append_left _ (List.mem_append_right _ ?_)))))
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+      (full_has_entry Ψ (by
+        dsimp only [lkTcEntrySpecs]
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkTcHelpersOwnSpecs]
+        refine List.mem_append_right _ ?_
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
+  have hWhnfEntryWp : ∀ xs m Q X, lkCpp0WhnfAccelSpec Ψ xs m Q X →
+      Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_whnf_accel.body xs m Q X :=
+    lk_cpp0_whnf_accel_wp ro (lkTcFullEnv Ψ) Ψ
+      (full_has_helper Ψ (by
+        dsimp only [lkTcHelpersSpecs, lkTcHelpersOwnSpecs]
+        refine List.mem_append_right _ ?_
+        repeat (first | exact List.mem_cons_self | apply List.mem_cons_of_mem)))
       (full_has_helper Ψ (by
         dsimp only [lkTcHelpersSpecs, lkTcWhnfBridgeSpecs]
         refine List.mem_append_left _ (List.mem_append_right _ ?_)
@@ -454,34 +518,54 @@ theorem lkTcFullMod_wpRoInd_ok (ro : RoState) (Ψ : CodeSpecEnv) :
       ofTable_append_left hNdFullSpecs hmemNm hs
     exact func_wp_to_wpRoInd (Env.ofTable_sound hNdHelpers hHlpImpl f hH xs m Q X hs1)
   · simp only [lkTcEntry_fns, List.mem_cons, List.not_mem_nil, or_false] at hE
-    rcases hE with rfl | rfl
-    · have hnot : "lk_cpp0_try_reduce_accel" ∉ lkTcHelpersSpecs.map SpecEntry.name := by
-        have hnd : (lkTcHelpersSpecs.map SpecEntry.name ++
-            (lkTcEntrySpecs Ψ).map SpecEntry.name).Nodup := by
-          simpa [lkTcFullSpecs, List.map_append] using hNdFullSpecs
-        intro hmem
-        exact (List.nodup_append.mp hnd).2.2 _ hmem _ (List.mem_cons_self) rfl
-      have hsE := ofTable_append_right hnot hs
+    have hNotInHelpers : ∀ nm ∈ (lkTcEntrySpecs Ψ).map SpecEntry.name,
+        nm ∉ lkTcHelpersSpecs.map SpecEntry.name := by
+      have hnd : (lkTcHelpersSpecs.map SpecEntry.name ++
+          (lkTcEntrySpecs Ψ).map SpecEntry.name).Nodup := by
+        simpa [lkTcFullSpecs, List.map_append] using hNdFullSpecs
+      intro nm hmemE hmemH
+      exact (List.nodup_append.mp hnd).2.2 _ hmemH _ hmemE rfl
+    rcases hE with rfl | rfl | rfl | rfl
+    · have hsE := ofTable_append_right (hNotInHelpers _ List.mem_cons_self) hs
       simp only [lkTcEntrySpecs, Env.ofTable, SpecEntry.cast, SpecEntry.eff] at hsE
       rcases hsE with ⟨_, hspec⟩ | ⟨hne, _⟩
       · exact hTryWp xs m Q X hspec
       · dsimp only [lk_cpp0_try_reduce_accel] at hne
         exact False.elim (hne ⟨trivial, rfl, rfl⟩)
-    · have hnot : "lk_cpp0_whnf_core_accel" ∉ lkTcHelpersSpecs.map SpecEntry.name := by
-        have hnd : (lkTcHelpersSpecs.map SpecEntry.name ++
-            (lkTcEntrySpecs Ψ).map SpecEntry.name).Nodup := by
-          simpa [lkTcFullSpecs, List.map_append] using hNdFullSpecs
-        intro hmem
-        exact (List.nodup_append.mp hnd).2.2 _ hmem _
-          (List.mem_cons_of_mem _ List.mem_cons_self) rfl
-      have hsE := ofTable_append_right hnot hs
+    · have hsE := ofTable_append_right
+        (hNotInHelpers _ (List.mem_cons_of_mem _ List.mem_cons_self)) hs
       simp only [lkTcEntrySpecs, Env.ofTable, SpecEntry.cast, SpecEntry.eff] at hsE
       rcases hsE with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest⟩
       · exact absurd heq (by decide)
       · rcases hrest with ⟨_, hspec⟩ | ⟨hne, _⟩
-        · exact hWhnfWp xs m Q X hspec
-        · dsimp only [lk_cpp0_whnf_core_accel] at hne
+        · exact hTryGatedWp xs m Q X hspec
+        · dsimp only [lk_cpp0_try_reduce_accel_gated] at hne
           exact False.elim (hne ⟨trivial, rfl, rfl⟩)
+    · have hsE := ofTable_append_right
+        (hNotInHelpers _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self))) hs
+      simp only [lkTcEntrySpecs, Env.ofTable, SpecEntry.cast, SpecEntry.eff] at hsE
+      rcases hsE with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest⟩
+      · exact absurd heq (by decide)
+      · rcases hrest with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest2⟩
+        · exact absurd heq (by decide)
+        · rcases hrest2 with ⟨_, hspec⟩ | ⟨hne, _⟩
+          · exact hWhnfWp xs m Q X hspec
+          · dsimp only [lk_cpp0_whnf_core_accel] at hne
+            exact False.elim (hne ⟨trivial, rfl, rfl⟩)
+    · have hsE := ofTable_append_right
+        (hNotInHelpers _ (List.mem_cons_of_mem _
+          (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))) hs
+      simp only [lkTcEntrySpecs, Env.ofTable, SpecEntry.cast, SpecEntry.eff] at hsE
+      rcases hsE with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest⟩
+      · exact absurd heq (by decide)
+      · rcases hrest with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest2⟩
+        · exact absurd heq (by decide)
+        · rcases hrest2 with ⟨⟨heq, _, _⟩, _⟩ | ⟨_, hrest3⟩
+          · exact absurd heq (by decide)
+          · rcases hrest3 with ⟨_, hspec⟩ | ⟨hne, _⟩
+            · exact hWhnfEntryWp xs m Q X hspec
+            · dsimp only [lk_cpp0_whnf_accel] at hne
+              exact False.elim (hne ⟨trivial, rfl, rfl⟩)
 
 /-! ## 2. Closed Public API Corollaries Under `lkTcFullEnv Ψ` -/
 
@@ -493,13 +577,33 @@ theorem lk_cpp0_try_reduce_accel_cert (ro : RoState) (Ψ : CodeSpecEnv) :
       (List.mem_append_right _ List.mem_cons_self)).2 xs m Q X
       (full_has_entry Ψ List.mem_cons_self xs m Q X hs)
 
+theorem lk_cpp0_try_reduce_accel_gated_cert (ro : RoState) (Ψ : CodeSpecEnv) :
+    ∀ xs m Q X, lkCpp0TryReduceAccelGatedSpec Ψ xs m Q X →
+      Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_try_reduce_accel_gated.body xs m Q X :=
+  fun xs m Q X hs =>
+    (lkTcFullMod_wpRoInd_ok ro Ψ lk_cpp0_try_reduce_accel_gated
+      (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))).2 xs m Q X
+      (full_has_entry Ψ (List.mem_cons_of_mem _ List.mem_cons_self) xs m Q X hs)
+
 theorem lk_cpp0_whnf_core_accel_cert (ro : RoState) (Ψ : CodeSpecEnv) :
     ∀ xs m Q X, lkCpp0WhnfCoreAccelSpec Ψ xs m Q X →
       Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_whnf_core_accel.body xs m Q X :=
   fun xs m Q X hs =>
     (lkTcFullMod_wpRoInd_ok ro Ψ lk_cpp0_whnf_core_accel
-      (List.mem_append_right _ (List.mem_cons_of_mem _ List.mem_cons_self))).2 xs m Q X
-      (full_has_entry Ψ (List.mem_cons_of_mem _ List.mem_cons_self) xs m Q X hs)
+      (List.mem_append_right _ (List.mem_cons_of_mem _
+        (List.mem_cons_of_mem _ List.mem_cons_self)))).2 xs m Q X
+      (full_has_entry Ψ (List.mem_cons_of_mem _
+        (List.mem_cons_of_mem _ List.mem_cons_self)) xs m Q X hs)
+
+theorem lk_cpp0_whnf_accel_cert (ro : RoState) (Ψ : CodeSpecEnv) :
+    ∀ xs m Q X, lkCpp0WhnfAccelSpec Ψ xs m Q X →
+      Func.wpRoInd ro (lkTcFullEnv Ψ) Ψ lk_cpp0_whnf_accel.body xs m Q X :=
+  fun xs m Q X hs =>
+    (lkTcFullMod_wpRoInd_ok ro Ψ lk_cpp0_whnf_accel
+      (List.mem_append_right _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (List.mem_cons_of_mem _ List.mem_cons_self))))).2 xs m Q X
+      (full_has_entry Ψ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+        (List.mem_cons_of_mem _ List.mem_cons_self))) xs m Q X hs)
 
 /-! ## 3. Concrete `Mem 64` Non-Vacuity Witness (`XPost := False`, `<= std3`) -/
 
@@ -570,10 +674,15 @@ theorem nv_lk_tc_accel_end_to_end :
     ∃ h : fn = pCb ∧ as = [i64, i64, i64, i64] ∧ bs = [i64],
       (h.2.1 ▸ xs).2.2.1 = pApp ∧ (h.2.2 ▸ Q) (pRes, ()) m
   let mHooks : Mem 64 := (List.replicate 48 (0 : UInt8)).At pHooks
+  let mEnv   : Mem 64 := (Int.toBytes 8 (0#64 : BitVec 64).toInt).At pCtx
   let mCtx   : Mem 64 :=
     (Int.toBytes 8 pSlot.toInt ++ Int.toBytes 8 (1#64 : BitVec 64).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pCtx + 8#64)
+  let mErr   : Mem 64 := (Int.toBytes 4 (0#32 : BitVec 32).toInt).At (pCtx + 64#64)
   let mUc    : Mem 64 := (Int.toBytes 4 (1#32 : BitVec 32).toInt).At (pCtx + 68#64)
+  let mSync  : Mem 64 :=
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pCtx + 80#64)
   let mSlot  : Mem 64 :=
     (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt).At pSlot
@@ -669,10 +778,16 @@ theorem nv_lk_tc_accel_end_to_end :
     exact sep_cast hsep (by ac_rfl)
   have rHooks : ∀ k ∈ mHooks, 0x4000 ≤ k.toNat ∧ k.toNat < 0x4030 :=
     hAtRange pHooks _ (by decide)
+  have rEnv : ∀ k ∈ mEnv, 0x4040 ≤ k.toNat ∧ k.toNat < 0x4048 :=
+    hAtRange pCtx _ (by simp [pCtx, Int.toBytes_length])
   have rCtx : ∀ k ∈ mCtx, 0x4048 ≤ k.toNat ∧ k.toNat < 0x4060 :=
     hAtRange (pCtx + 8#64) _ (by simp [pCtx, Int.toBytes_length])
+  have rErr : ∀ k ∈ mErr, 0x4080 ≤ k.toNat ∧ k.toNat < 0x4084 :=
+    hAtRange (pCtx + 64#64) _ (by simp [pCtx, Int.toBytes_length])
   have rUc : ∀ k ∈ mUc, 0x4084 ≤ k.toNat ∧ k.toNat < 0x4088 :=
     hAtRange (pCtx + 68#64) _ (by simp [pCtx, Int.toBytes_length])
+  have rSync : ∀ k ∈ mSync, 0x4090 ≤ k.toNat ∧ k.toNat < 0x40A0 :=
+    hAtRange (pCtx + 80#64) _ (by simp [pCtx, Int.toBytes_length])
   have rSlot : ∀ k ∈ mSlot, 0x40A0 ≤ k.toNat ∧ k.toNat < 0x40B8 :=
     hAtRange pSlot _ (by simp [pSlot, Int.toBytes_length])
   have rArg : ∀ k ∈ mArg, 0x4100 ≤ k.toNat ∧ k.toNat < 0x4118 :=
@@ -683,9 +798,11 @@ theorem nv_lk_tc_accel_end_to_end :
     hAtRange pNgApp _ (by simp [pNgApp, Int.toBytes_length])
   have rRes : ∀ k ∈ mRes, 0x41C0 ≤ k.toNat ∧ k.toNat < 0x41E0 :=
     hAtRange pRes _ (by simp [pRes, Int.toBytes_length])
-  let m0 := mHooks.union (mCtx.union (mUc.union (mSlot.union
-    (mArg.union (mApp.union (mNgApp.union mRes))))))
-  have hP0 : (region pHooks 48 ⋆ lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
+  let m0 := mHooks.union (mEnv.union (mCtx.union (mErr.union (mUc.union (mSync.union (mSlot.union
+    (mArg.union (mApp.union (mNgApp.union mRes)))))))))
+  let PSync : Mem 64 → Prop :=
+    lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆ cell (t := i32) (pCtx + 64#64) 0#32
+  have hP0 : (region pHooks 48 ⋆ PSync ⋆ lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
       cell (t := i32) (pCtx + 68#64) 1#32 ⋆ lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆
       (LeanObjHdr.bytesRep.atPtr pArg hdrArg ⋆ cell64 (pArg + 8#64) 1#64 ⋆
         cell64 (pArg + 16#64) 0x1111#64) ⋆
@@ -699,12 +816,23 @@ theorem nv_lk_tc_accel_end_to_end :
     have h6 := hUnionRange rApp h7 (by decide) (by decide)
     have h5 := hUnionRange rArg h6 (by decide) (by decide)
     have h4 := hUnionRange rSlot h5 (by decide) (by decide)
-    have h3 := hUnionRange rUc h4 (by decide) (by decide)
-    have h2 := hUnionRange rCtx h3 (by decide) (by decide)
+    have h3s := hUnionRange rSync h4 (by decide) (by decide)
+    have h3 := hUnionRange rUc h3s (by decide) (by decide)
+    have h3e := hUnionRange rErr h3 (by decide) (by decide)
+    have h2 := hUnionRange rCtx h3e (by decide) (by decide)
+    have h2e := hUnionRange rEnv h2 (by decide) (by decide)
     have hHooksP : region pHooks 48 mHooks := ⟨List.replicate 48 0, by simp, rfl⟩
+    have hEnvP : cell64 pCtx 0#64 mEnv := hCell64 pCtx 0#64
     have hCtxP : lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 mCtx :=
       hTriple64 (pCtx + 8#64) pSlot 1#64 0#64
+    have hErrP : cell (t := i32) (pCtx + 64#64) 0#32 mErr := hCell32 (pCtx + 64#64) 0#32
     have hUcP : cell (t := i32) (pCtx + 68#64) 1#32 mUc := hCell32 (pCtx + 68#64) 1#32
+    have hSyncP : (cell64 (pCtx + 80#64) 0#64 ⋆ cell64 (pCtx + 88#64) 0#64) mSync := by
+      have h1 := Mem.At_append_sep (Int.toBytes 8 (0#64 : BitVec 64).toInt)
+        (Int.toBytes 8 (0#64 : BitVec 64).toInt) (pCtx + 80#64) (by simp [Int.toBytes_length])
+      rw [Int.toBytes_length, show pCtx + 80#64 + BitVec.ofNat 64 8 = pCtx + 88#64 by
+        rw [BitVec.add_assoc]; rfl] at h1
+      exact h1 ▸ (rfl : Eq mSync mSync)
     have hSlotP : lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] mSlot := by
       dsimp only [lkWhnfEntriesMem, LkWhnfEntryVal.atPtr]
       rw [sep_emp]; exact hTriple64 pSlot 0#64 0#64 0#64
@@ -719,18 +847,24 @@ theorem nv_lk_tc_accel_end_to_end :
     have hResP : (LeanObjHdr.bytesRep.atPtr pRes hdrApp ⋆ cell64 (pRes + 8#64) 1#64 ⋆
         cell64 (pRes + 16#64) pArg ⋆ cell64 (pRes + 24#64) 0x4444#64) mRes :=
       hQuad64 pRes hdrApp.toWord 1#64 pArg 0x4444#64
-    exact sep_cast
-      (hSepUnion hHooksP (hSepUnion hCtxP (hSepUnion hUcP (hSepUnion hSlotP
+    have hAll := hSepUnion hHooksP (hSepUnion hEnvP (hSepUnion hCtxP (hSepUnion hErrP
+      (hSepUnion hUcP (hSepUnion hSyncP (hSepUnion hSlotP
         (hSepUnion hArgP (hSepUnion hAppP (hSepUnion hNgP hResP
           (hDisjOfRange rNgApp rRes (by decide)))
           (hDisjOfRange rApp h7 (by decide)))
           (hDisjOfRange rArg h6 (by decide)))
           (hDisjOfRange rSlot h5 (by decide)))
-          (hDisjOfRange rUc h4 (by decide)))
-          (hDisjOfRange rCtx h3 (by decide)))
-          (hDisjOfRange rHooks h2 (by decide))) (by ac_rfl)
+          (hDisjOfRange rSync h4 (by decide)))
+          (hDisjOfRange rUc h3s (by decide)))
+          (hDisjOfRange rErr h3 (by decide)))
+          (hDisjOfRange rCtx h3e (by decide)))
+          (hDisjOfRange rEnv h2 (by decide)))
+          (hDisjOfRange rHooks h2e (by decide))
+    dsimp only [PSync, lkWhnfCtxSyncCells]
+    exact sep_cast hAll (by ac_rfl)
   refine ⟨m0, ?_⟩
   let PObjs : Mem 64 → Prop :=
+    PSync ⋆
     (LeanObjHdr.bytesRep.atPtr pArg hdrArg ⋆ cell64 (pArg + 8#64) 1#64 ⋆
       cell64 (pArg + 16#64) 0x1111#64) ⋆
     (LeanObjHdr.bytesRep.atPtr pApp hdrApp ⋆ cell64 (pApp + 8#64) 1#64 ⋆
@@ -770,10 +904,16 @@ theorem nv_lk_tc_accel_end_to_end :
   refine ⟨rfl, ?_⟩
   -- Step 3: `lk_cpp0_whnf_core_accel` on ground `pApp` -> miss -> cb hit -> store in cache!
   apply lk_cpp0_whnf_core_accel_cert RoState.empty Ψ_nv
-  dsimp only [lkCpp0WhnfCoreAccelSpec, lkCpp0WhnfCoreAccelSpecGen]
+  dsimp only [lkCpp0WhnfCoreAccelSpec, lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
   rw [ite_eq_right (by decide : pApp ≠ 0#64), ite_eq_right (by decide : pCtx ≠ 0#64)]
   refine ⟨1#32, _, by framecalc using hm2, ?_⟩
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+  refine ⟨true, ?_, ?_⟩
+  · dsimp only [lkWhnfCtxSyncAt]
+    rw [ite_eq_right (by decide : pCtx ≠ 0#64)]
+    refine ⟨0#64, 0#64, 0#64, _, by dsimp only [PObjs, PSync] at hm2; framecalc using hm2, ?_⟩
+    rw [ite_eq_right (by decide), ite_eq_left rfl]; rfl
+  rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
   dsimp only [lkWhnfCacheLookupSpec]
   rw [ite_eq_right (by decide)]
   refine ⟨hdrApp, 0x2222#64,
@@ -868,14 +1008,20 @@ theorem nv_lk_tc_accel_end_to_end :
   rw [show lkIncRcN hdrApp 1 = hdrApp by rfl] at hm2d
   refine ⟨lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 1#64 0#64 1#64 ⋆
       cell (t := i32) (pCtx + 68#64) 1#32 ⋆ PObjs,
-    by dsimp only [PObjs]; framecalc using hm2d, fun m3 hm3 => ?_⟩
+    by dsimp only [PObjs, PSync]; framecalc using hm2d, fun m3 hm3 => ?_⟩
   refine ⟨rfl, ?_⟩
   -- Step 4: Second `lk_cpp0_whnf_core_accel` on `pApp` -> CACHE HIT (0 callback call, hits = 1)!
   apply lk_cpp0_whnf_core_accel_cert RoState.empty Ψ_nv
-  dsimp only [lkCpp0WhnfCoreAccelSpec, lkCpp0WhnfCoreAccelSpecGen]
+  dsimp only [lkCpp0WhnfCoreAccelSpec, lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
   rw [ite_eq_right (by decide : pApp ≠ 0#64), ite_eq_right (by decide : pCtx ≠ 0#64)]
   refine ⟨1#32, _, by framecalc using hm3, ?_⟩
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+  refine ⟨true, ?_, ?_⟩
+  · dsimp only [lkWhnfCtxSyncAt]
+    rw [ite_eq_right (by decide : pCtx ≠ 0#64)]
+    refine ⟨0#64, 0#64, 0#64, _, by dsimp only [PObjs, PSync] at hm3; framecalc using hm3, ?_⟩
+    rw [ite_eq_right (by decide), ite_eq_left rfl]; rfl
+  rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
   dsimp only [lkWhnfCacheLookupSpec]
   rw [ite_eq_right (by decide)]
   refine ⟨hdrApp, 0x2222#64,
@@ -1195,6 +1341,8 @@ private abbrev nvPersistMap : LkPersistMap := fun p =>
 private def nvCbMem : BitVec 64 → BitVec 64 → LkHeapMap → Mem 64 → Prop :=
   fun _ _ H mC => H = LkHeapMap.empty ∧ emp mC
 private abbrev nvRh : Mem 64 → Prop :=
+  lkWhnfCtxSyncCells 0x4040#64 0#64 0#64 0#64 ⋆
+  cell (t := i32) (0x4040#64 + 64#64) 0#32 ⋆
   lkWhnfCacheMem (0x4040#64 + 8#64) 0x40A0#64 1#64 0#64 ⋆
   cell (t := i32) (0x4040#64 + 68#64) 1#32 ⋆
   lkWhnfEntriesMem 0x40A0#64 [⟨0#64, 0#64, 0#64⟩] ⋆
@@ -1227,10 +1375,15 @@ private theorem nv_tc_nonvac_mem_exists :
      Int.toBytes 4 (0#32 : BitVec 32).toInt ++ Int.toBytes 4 (1#32 : BitVec 32).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt).At pHooks
+  let mEnv  : Mem 64 := (Int.toBytes 8 (0#64 : BitVec 64).toInt).At pCtx
   let mCtx  : Mem 64 :=
     (Int.toBytes 8 pSlot.toInt ++ Int.toBytes 8 (1#64 : BitVec 64).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pCtx + 8#64)
+  let mErr  : Mem 64 := (Int.toBytes 4 (0#32 : BitVec 32).toInt).At (pCtx + 64#64)
   let mUc   : Mem 64 := (Int.toBytes 4 (1#32 : BitVec 32).toInt).At (pCtx + 68#64)
+  let mSync : Mem 64 :=
+    (Int.toBytes 8 (0#64 : BitVec 64).toInt ++
+     Int.toBytes 8 (0#64 : BitVec 64).toInt).At (pCtx + 80#64)
   let mSlot : Mem 64 :=
     (Int.toBytes 8 (0#64 : BitVec 64).toInt ++ Int.toBytes 8 (0#64 : BitVec 64).toInt ++
      Int.toBytes 8 (0#64 : BitVec 64).toInt).At pSlot
@@ -1292,8 +1445,16 @@ private theorem nv_tc_nonvac_mem_exists :
       (nv_union_range rSort rApp (by decide) (by decide)) rRt (by decide))
   have hmHooks : lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 mHooks :=
     nv_hooks_at pHooks pCb (by decide)
+  have hmEnv : cell64 pCtx 0#64 mEnv := rfl
   have hmCtx : lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 mCtx :=
     nv_at3 (pCtx + 8#64) pSlot 1#64 0#64 (by decide)
+  have hmErr : cell (t := i32) (pCtx + 64#64) 0#32 mErr := rfl
+  have hmSync : (cell64 (pCtx + 80#64) 0#64 ⋆ cell64 (pCtx + 88#64) 0#64) mSync := by
+    have h1 := Mem.At_append_sep (Int.toBytes 8 (0#64 : BitVec 64).toInt)
+      (Int.toBytes 8 (0#64 : BitVec 64).toInt) (pCtx + 80#64) (by simp [Int.toBytes_length])
+    rw [Int.toBytes_length, show pCtx + 80#64 + BitVec.ofNat 64 8 = pCtx + 88#64 by
+      rw [BitVec.add_assoc]; rfl] at h1
+    exact h1 ▸ (rfl : Eq mSync mSync)
   have hmSlot : lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] mSlot := by
     dsimp only [lkWhnfEntriesMem, LkWhnfEntryVal.atPtr]; rw [sep_emp]
     exact nv_at3 pSlot 0#64 0#64 0#64 (by decide)
@@ -1301,41 +1462,63 @@ private theorem nv_tc_nonvac_mem_exists :
     nv_at_range_eq pHooks _ 0x4000 0x4030
       (by simp only [pHooks, BitVec.toNat_ofNat])
       (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rEnv : ∀ k ∈ mEnv, 0x4040 ≤ k.toNat ∧ k.toNat < 0x4048 :=
+    nv_at_range_eq pCtx _ 0x4040 0x4048
+      (by simp only [pCtx, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
   have rCtx : ∀ k ∈ mCtx, 0x4048 ≤ k.toNat ∧ k.toNat < 0x4060 :=
     nv_at_range_eq (pCtx + 8#64) _ 0x4048 0x4060
+      (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rErr : ∀ k ∈ mErr, 0x4080 ≤ k.toNat ∧ k.toNat < 0x4084 :=
+    nv_at_range_eq (pCtx + 64#64) _ 0x4080 0x4084
       (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
       (by simp [Int.toBytes_length]) (by decide) (by decide)
   have rUc : ∀ k ∈ mUc, 0x4084 ≤ k.toNat ∧ k.toNat < 0x4088 :=
     nv_at_range_eq (pCtx + 68#64) _ 0x4084 0x4088
       (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
       (by simp [Int.toBytes_length]) (by decide) (by decide)
+  have rSync : ∀ k ∈ mSync, 0x4090 ≤ k.toNat ∧ k.toNat < 0x40A0 :=
+    nv_at_range_eq (pCtx + 80#64) _ 0x4090 0x40A0
+      (by simp only [pCtx, BitVec.toNat_add, BitVec.toNat_ofNat])
+      (by simp [Int.toBytes_length]) (by decide) (by decide)
   have rSlot : ∀ k ∈ mSlot, 0x40A0 ≤ k.toNat ∧ k.toNat < 0x40B8 :=
     nv_at_range_eq pSlot _ 0x40A0 0x40B8
       (by simp only [pSlot, BitVec.toNat_ofNat])
       (by simp [Int.toBytes_length]) (by decide) (by decide)
-  let m01 := mHooks.union mCtx
-  let m02 := m01.union mUc
-  let m03 := m02.union mSlot
+  let m0e := mHooks.union mEnv
+  let m01 := m0e.union mCtx
+  let m01e := m01.union mErr
+  let m02 := m01e.union mUc
+  let m02s := m02.union mSync
+  let m03 := m02s.union mSlot
   let m04 := m03.union mSort
   let m0 := m04.union mApp
-  have r01 := nv_union_range rHooks rCtx (by decide) (by decide)
-  have r02 := nv_union_range r01 rUc (by decide) (by decide)
-  have r03 := nv_union_range r02 rSlot (by decide) (by decide)
+  have r0e := nv_union_range rHooks rEnv (by decide) (by decide)
+  have r01 := nv_union_range r0e rCtx (by decide) (by decide)
+  have r01e := nv_union_range r01 rErr (by decide) (by decide)
+  have r02 := nv_union_range r01e rUc (by decide) (by decide)
+  have r02s := nv_union_range r02 rSync (by decide) (by decide)
+  have r03 := nv_union_range r02s rSlot (by decide) (by decide)
   have r04 := nv_union_range r03 rSort (by decide) (by decide)
   have hmFull0 : (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
       nvCbMem pRt pCtx LkHeapMap.empty ⋆ nvRh) m0 := by
     have h1 : (lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆ nvRh) m0 := by
-      have ha := sep_iff.mpr ⟨mHooks, mCtx, rfl, nv_disj_of_range rHooks rCtx (by decide),
-        hmHooks, hmCtx⟩
-      have hb : ((lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
-          lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64) ⋆
-          cell (t := i32) (pCtx + 68#64) 1#32) m02 :=
-        sep_iff.mpr ⟨m01, mUc, rfl, nv_disj_of_range r01 rUc (by decide), ha, rfl⟩
-      have hc := sep_iff.mpr ⟨m02, mSlot, rfl, nv_disj_of_range r02 rSlot (by decide), hb, hmSlot⟩
+      have hae := sep_iff.mpr ⟨mHooks, mEnv, rfl, nv_disj_of_range rHooks rEnv (by decide),
+        hmHooks, hmEnv⟩
+      have ha := sep_iff.mpr ⟨m0e, mCtx, rfl, nv_disj_of_range r0e rCtx (by decide), hae, hmCtx⟩
+      have ha2 := sep_iff.mpr ⟨m01, mErr, rfl, nv_disj_of_range r01 rErr (by decide), ha, hmErr⟩
+      have hb : (((((lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆ cell64 pCtx 0#64) ⋆
+          lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64) ⋆ cell (t := i32) (pCtx + 64#64) 0#32) ⋆
+          cell (t := i32) (pCtx + 68#64) 1#32)) m02 :=
+        sep_iff.mpr ⟨m01e, mUc, rfl, nv_disj_of_range r01e rUc (by decide), ha2, rfl⟩
+      have hbs := sep_iff.mpr ⟨m02, mSync, rfl, nv_disj_of_range r02 rSync (by decide), hb, hmSync⟩
+      have hc := sep_iff.mpr
+        ⟨m02s, mSlot, rfl, nv_disj_of_range r02s rSlot (by decide), hbs, hmSlot⟩
       have hd := sep_iff.mpr ⟨m03, mSort, rfl, nv_disj_of_range r03 rSort (by decide),
         hc, hmSortCell⟩
       have he := sep_iff.mpr ⟨m04, mApp, rfl, nv_disj_of_range r04 rApp (by decide), hd, hmAppCell⟩
-      dsimp only [nvRh, pRt, pHooks, pCtx, pSlot, pSort, pApp, pCb] at he ⊢
+      dsimp only [nvRh, lkWhnfCtxSyncCells, pRt, pHooks, pCtx, pSlot, pSort, pApp, pCb] at he ⊢
       exact sep_cast he (by ac_rfl)
     have hcbEq : nvCbMem pRt pCtx LkHeapMap.empty = emp :=
       funext fun _ => propext ⟨fun h => h.2, fun h => ⟨rfl, h⟩⟩
@@ -1453,21 +1636,44 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
       htz hinv0 (by decide : pApp ≠ 0#64) (by decide : isTaggedScalar pApp = false)
       hreal hbvE
       hcbSound (fun h => absurd rfl h) (fun _ h => absurd rfl h) (fun _ h => absurd rfl h)
-      (Or.inr ⟨by dsimp only [nvRh, pCtx] at hmFull ⊢; framecalc using hmFull, fun _ =>
-        ⟨hObjApp, rfl, by decide,
-         by dsimp only [nvRh, pCtx, pSlot] at hmFull ⊢; framecalc using hmFull,
-         fun hit hne hlk => by
-           have h0 : lkWhnfProbeLookup [⟨0#64, 0#64, 0#64⟩] (1#64 - 1#64).toNat pApp
-               (lkHashU64 pApp &&& (1#64 - 1#64)).toNat
-                 ([⟨0#64, 0#64, 0#64⟩] : List LkWhnfEntryVal).length = 0#64 := by
-             rw [hHash0]; rfl
-           rw [h0] at hlk; exact absurd hlk hne⟩⟩)
+      (Or.inr ⟨by dsimp only [nvRh, pCtx] at hmFull ⊢; framecalc using hmFull,
+        fun hh0 => absurd hh0 (by decide),
+        fun _ mB hmB =>
+          ⟨0#32,
+           nvCbMem pRt pCtx LkHeapMap.empty ⋆
+             lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆
+             lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
+             cell (t := i32) (pCtx + 68#64) 1#32 ⋆
+             lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆
+             (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
+               cell64 (pSort + 16#64) nvESort.data) ⋆
+             (LeanObjHdr.bytesRep.atPtr pApp nvHdrApp ⋆ cell64 (pApp + 8#64) pSort ⋆
+               cell64 (pApp + 16#64) pSort ⋆ cell64 (pApp + 24#64) nvEApp.data),
+           by dsimp only [nvRh, pRt, pCtx, pSlot, pSort, pApp] at hmB ⊢; framecalc using hmB⟩,
+        fun _ =>
+        ⟨true,
+         by dsimp only [lkWhnfCtxSyncAt]; rw [ite_eq_right (by decide : pCtx ≠ 0#64)]
+            refine ⟨0#64, 0#64, 0#64, _,
+              by dsimp only [nvRh, pCtx] at hmFull ⊢; framecalc using hmFull, ?_⟩
+            rw [ite_eq_right (by decide), ite_eq_left rfl]; rfl,
+         fun _ =>
+         ⟨hObjApp, rfl, by decide,
+          by dsimp only [nvRh, pCtx, pSlot] at hmFull ⊢; framecalc using hmFull,
+          fun hit hne hlk => by
+            have h0 : lkWhnfProbeLookup [⟨0#64, 0#64, 0#64⟩] (1#64 - 1#64).toNat pApp
+                (lkHashU64 pApp &&& (1#64 - 1#64)).toNat
+                  ([⟨0#64, 0#64, 0#64⟩] : List LkWhnfEntryVal).length = 0#64 := by
+              rw [hHash0]; rfl
+            rw [h0] at hlk; exact absurd hlk hne⟩⟩⟩)
       (Or.inr ⟨hmFull, fun _ _ _ =>
         ⟨by dsimp only [nvRh, pApp] at hmFull ⊢; framecalc using hmFull,
          fun _ => hObjApp,
          fun _ _ => ⟨nvESort, nvESort, pSort, nvHdrSort,
            lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 0#64 0#64 0#64 ⋆
-             nvCbMem pRt pCtx LkHeapMap.empty ⋆ lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
+             nvCbMem pRt pCtx LkHeapMap.empty ⋆
+             lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆
+             cell (t := i32) (pCtx + 64#64) 0#32 ⋆
+             lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆
              cell (t := i32) (pCtx + 68#64) 1#32 ⋆ lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆
              (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
                cell64 (pSort + 16#64) nvESort.data) ⋆
@@ -1515,7 +1721,10 @@ theorem nv_lk_cpp0_whnf_core_accel_sound_nonvacuous :
           rw [ite_eq_right (by simp [hgdE, hgdR])]
           refine ⟨pSlot, 1#64, 0#64,
             lkAccelHooksMem pHooks pCb 0#64 0#32 1#32 (0#64 + 1#64) 0#64 0#64 ⋆
-              nvCbMem pRt pCtx LkHeapMap.empty ⋆ cell (t := i32) (pCtx + 68#64) 1#32 ⋆
+              nvCbMem pRt pCtx LkHeapMap.empty ⋆
+              lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆
+              cell (t := i32) (pCtx + 64#64) 0#32 ⋆
+              cell (t := i32) (pCtx + 68#64) 1#32 ⋆
               (LeanObjHdr.bytesRep.atPtr pSort nvHdrSort ⋆ cell64 (pSort + 8#64) 1#64 ⋆
                 cell64 (pSort + 16#64) nvESort.data) ⋆
               (LeanObjHdr.bytesRep.atPtr pApp nvHdrApp ⋆ cell64 (pApp + 8#64) pSort ⋆
@@ -1613,7 +1822,12 @@ private theorem lkTypeCheckerCert_std3_bundle : True := by
   let _ := @lkTcHelpersUnit
   let _ := @lkTcFullMod_wpRoInd_ok
   let _ := @lk_cpp0_try_reduce_accel_cert
+  let _ := @lk_cpp0_try_reduce_accel_gated_cert
   let _ := @lk_cpp0_whnf_core_accel_cert
+  let _ := @lk_cpp0_whnf_accel_cert
+  let _ := @lk_cpp0_whnf_ctx_is_synced_wp
+  let _ := @lk_cpp0_whnf_cache_put_ground_alloc_wp
+  let _ := @lk_cpp0_mk_prod_nat_nat_expr_wp
   let _ := @lk_cpp0_try_reduce_accel_passthrough
   let _ := @lk_cpp0_try_reduce_accel_sound
   let _ := @lk_cpp0_whnf_core_accel_sound
