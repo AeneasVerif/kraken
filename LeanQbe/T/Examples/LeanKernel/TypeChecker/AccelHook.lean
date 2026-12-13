@@ -39,19 +39,26 @@ and compiling:
 2. **`lean::ScopedAccelGuard` (`sizeof == 16`, `.sroa`)**: lexical C++0 RAII guard setting
    `hooks->in_accel_hook = 1u` on entry and restoring the saved value on EVERY exit path
    (preventing infinite re-entrancy if the proof gate calls `infer_type`/`is_def_eq`).
-3. **`lk_cpp0_accel_hooks_init`**: POD initializer for `lean::AccelHooks`.
-4. **`lk_cpp0_try_reduce_accel`**: O(1) fail-closed guards (`nullptr`, disabled, re-entrant, null,
-   scalar, non-`Expr.app`, `LK_NON_GROUND_MASK != 0`) -> `ScopedAccelGuard` -> real 8-byte
-   function-pointer `callInd` to `hooks->accel_cb` -> `lean::scoped_obj_ref` RAII ownership +
-   defensive groundness guard (`lk_expr_is_ground(r) != 0u`, zero-leak `lk_dec` on rejection!).
-5. **`lk_cpp0_whnf_cache_put_ground`**: non-allocating ground-only linear-probe insert into
-   `LkWhnfCache` preserving `Env.Spec.WhnfCacheInv`.
-6. **`lk_cpp0_whnf_core_accel`**: ~15-line upstreamable `whnf_core` wrapper composing ground
-   `lk_whnf_cache_lookup`, `lk_cpp0_try_reduce_accel`, ground cache recording, and fallback
-   delegation to vanilla `whnf_core`.
-7. **`lk_cpp0_mk_nat_lit_expr` & `lk_cpp0_mk_res_ok_pair_expr`**: verified C++0 RAII
-   `lean::scoped_obj_ref` Mode-V result builders constructing `Res.ok (Prod.mk rc out)` with
-   automatic zero-leak OOM cleanup across every allocation point.
+3. **`lk_cpp0_accel_hooks_init` & `lk_cpp0_whnf_ctx_is_synced`**: POD initializer for
+   `lean::AccelHooks` and O(1) `LkWhnfCtx` environment/version sync check (`cached_env == env &&
+   cached_ver == (env ? env->version : 0)`).
+4. **`lk_cpp0_try_reduce_accel` & `lk_cpp0_try_reduce_accel_gated`**: O(1) fail-closed guards
+   (`nullptr`, disabled, re-entrant, `unfold_delta` / `cheap_rec` / `cheap_proj` gate keeping
+   `whnf_core` δ-free, null, scalar, non-`Expr.app`, `LK_NON_GROUND_MASK != 0`) ->
+   `ScopedAccelGuard` -> real 8-byte function-pointer `callInd` to `hooks->accel_cb` ->
+   `ctx->last_err` OOM separation (OOM is not counted as a miss!) -> `lean::scoped_obj_ref` RAII
+   ownership + defensive groundness guard (`lk_expr_is_ground(r) != 0u`, zero-leak `lk_dec`).
+5. **`lk_cpp0_whnf_cache_put_ground` & `lk_cpp0_whnf_cache_put_ground_alloc`**: ground-only
+   linear-probe insert into `LkWhnfCache` (plus cold-cache 16-slot initial allocation via
+   `c0_mheap_malloc` when `cap == 0 && entries == nullptr`), preserving `Env.Spec.WhnfCacheInv`.
+6. **`lk_cpp0_whnf_core_accel` & `lk_cpp0_whnf_accel`**: env/version-synced `whnf_core`
+   (backward-compatible 6-arg signature) and `type_checker::whnf` entry wrappers composing
+   env/version sync guard, ground `lk_whnf_cache_lookup`, Mode-V acceleration, cold-capable
+   ground cache recording, `ctx->last_err` OOM abort, and fallback delegation.
+7. **`lk_cpp0_mk_nat_lit_expr`, `lk_cpp0_mk_prod_nat_nat_expr`, & `lk_cpp0_mk_res_ok_pair_expr`**:
+   verified C++0 RAII `lean::scoped_obj_ref` Mode-V result builders constructing `Prod.mk rc out`
+   (for `evalWpLqb0`) and `Res.ok (Prod.mk rc out)` (for `runSafeLqb0Wp`) with automatic
+   zero-leak OOM cleanup across every allocation point.
 -/
 
 set_option autoImplicit false
@@ -77,7 +84,12 @@ cpp0_header! "lk_tc_accel.hpp" "
 #include \"lk_expr.h\"
 #include \"lk_whnf.h\"
 
+#define LK_WHNF_FLAG_DELTA       1u
+#define LK_WHNF_FLAG_CHEAP_REC   2u
+#define LK_WHNF_FLAG_CHEAP_PROJ  4u
+
 extern \"C\" {
+  u64 c0_mheap_malloc(C0MultiHeap *mh, u64 sz);
   u64 lk_hash_u64(u64 x);
   u32 lk_expr_is_ground(u64 e);
   u64 lk_whnf_cache_lookup(LkWhnfCache *c, u64 key);
@@ -156,6 +168,18 @@ extern \"C\" void lk_cpp0_accel_hooks_init(
   hooks->rejected = 0ULL;
 }
 
+extern \"C\" u32 lk_cpp0_whnf_ctx_is_synced(LkWhnfCtx *ctx) {
+  if ((u64)ctx == 0ULL) {
+    return 0u;
+  }
+  LkEnv *env = ctx->env;
+  if (ctx->cached_env != env) {
+    return 0u;
+  }
+  u64 ver = ((u64)env == 0ULL) ? 0ULL : env->version;
+  return (ctx->cached_ver == ver) ? 1u : 0u;
+}
+
 extern \"C\" u64 lk_cpp0_whnf_cache_put_ground(LkWhnfCache *c, u64 key, u64 val) {
   if ((u64)c == 0ULL || key == 0ULL || val == 0ULL) {
     return 0ULL;
@@ -194,6 +218,40 @@ extern \"C\" u64 lk_cpp0_whnf_cache_put_ground(LkWhnfCache *c, u64 key, u64 val)
   return 0ULL;
 }
 
+extern \"C\" u64 lk_cpp0_whnf_cache_put_ground_alloc(
+    LkRuntime *rt, LkWhnfCache *c, u64 key, u64 val) {
+  if ((u64)c == 0ULL || key == 0ULL || val == 0ULL) {
+    return 0ULL;
+  }
+  if (lk_is_scalar(key) != 0u || lk_is_scalar(val) != 0u) {
+    return 0ULL;
+  }
+  if (lk_expr_is_ground(key) == 0u || lk_expr_is_ground(val) == 0u) {
+    return 0ULL;
+  }
+  if (c->cap == 0ULL && (u64)c->entries == 0ULL) {
+    if ((u64)rt == 0ULL) {
+      return 0ULL;
+    }
+    u64 raw = c0_mheap_malloc(&rt->mh, 384ULL);
+    if (raw == 0ULL) {
+      return 0ULL;
+    }
+    LkWhnfCacheEntry *es = (LkWhnfCacheEntry *)raw;
+    u64 i = 0ULL;
+    while (i < 16ULL) {
+      es[i].key = 0ULL;
+      es[i].val = 0ULL;
+      es[i].state = LK_SLOT_EMPTY;
+      i = i + 1ULL;
+    }
+    c->entries = es;
+    c->cap = 16ULL;
+    c->len = 0ULL;
+  }
+  return lk_cpp0_whnf_cache_put_ground(c, key, val);
+}
+
 extern \"C\" u64 lk_cpp0_try_reduce_accel(
     LkRuntime *rt, LkWhnfCtx *ctx, lean::AccelHooks *hooks, u64 e) {
   if ((u64)hooks == 0ULL) {
@@ -226,7 +284,9 @@ extern \"C\" u64 lk_cpp0_try_reduce_accel(
   lean::ScopedAccelGuard guard(hooks);
   u64 raw_r = cb(rt, ctx, e, hooks->cb_ctx);
   if (raw_r == 0ULL) {
-    hooks->misses = hooks->misses + 1ULL;
+    if ((u64)ctx == 0ULL || ctx->last_err == LK_WHNF_ERR_OK) {
+      hooks->misses = hooks->misses + 1ULL;
+    }
     return 0ULL;
   }
   lean::scoped_obj_ref owned_r(rt, raw_r);
@@ -238,6 +298,15 @@ extern \"C\" u64 lk_cpp0_try_reduce_accel(
   return owned_r.steal();
 }
 
+extern \"C\" u64 lk_cpp0_try_reduce_accel_gated(
+    LkRuntime *rt, LkWhnfCtx *ctx, lean::AccelHooks *hooks, u64 e, u32 flags) {
+  if ((flags & LK_WHNF_FLAG_DELTA) == 0u ||
+      (flags & (LK_WHNF_FLAG_CHEAP_REC | LK_WHNF_FLAG_CHEAP_PROJ)) != 0u) {
+    return 0ULL;
+  }
+  return lk_cpp0_try_reduce_accel(rt, ctx, hooks, e);
+}
+
 extern \"C\" u64 lk_cpp0_whnf_core_accel(
     LkRuntime *rt, LkWhnfCtx *ctx, lean::AccelHooks *hooks, u64 e,
     lean::FallbackWhnfCb fallback_cb, void *fallback_ctx) {
@@ -245,6 +314,20 @@ extern \"C\" u64 lk_cpp0_whnf_core_accel(
     return 0ULL;
   }
   if ((u64)ctx != 0ULL && ctx->use_cache != 0u) {
+    LkEnv *env = ctx->env;
+    u32 synced = 0u;
+    if (ctx->cached_env == env) {
+      u64 ver = ((u64)env == 0ULL) ? 0ULL : env->version;
+      if (ctx->cached_ver == ver) {
+        synced = 1u;
+      }
+    }
+    if (synced == 0u) {
+      if (fallback_cb == nullptr) {
+        return 0ULL;
+      }
+      return fallback_cb(rt, ctx, e, fallback_ctx);
+    }
     u64 hit = lk_whnf_cache_lookup(&ctx->whnf_cache, e);
     if (hit != 0ULL) {
       lk_inc(hit);
@@ -261,6 +344,47 @@ extern \"C\" u64 lk_cpp0_whnf_core_accel(
     }
     return accel_r;
   }
+  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
+    return 0ULL;
+  }
+  if (fallback_cb == nullptr) {
+    return 0ULL;
+  }
+  return fallback_cb(rt, ctx, e, fallback_ctx);
+}
+
+extern \"C\" u64 lk_cpp0_whnf_accel(
+    LkRuntime *rt, LkWhnfCtx *ctx, lean::AccelHooks *hooks, u64 e,
+    lean::FallbackWhnfCb fallback_cb, void *fallback_ctx) {
+  if (e == 0ULL) {
+    return 0ULL;
+  }
+  if ((u64)ctx != 0ULL && ctx->use_cache != 0u) {
+    if (lk_cpp0_whnf_ctx_is_synced(ctx) == 0u) {
+      if (fallback_cb == nullptr) {
+        return 0ULL;
+      }
+      return fallback_cb(rt, ctx, e, fallback_ctx);
+    }
+    u64 hit = lk_whnf_cache_lookup(&ctx->whnf_cache, e);
+    if (hit != 0ULL) {
+      lk_inc(hit);
+      return hit;
+    }
+  }
+  u64 accel_r = lk_cpp0_try_reduce_accel_gated(rt, ctx, hooks, e, LK_WHNF_FLAG_DELTA);
+  if (accel_r != 0ULL) {
+    if ((u64)ctx != 0ULL && ctx->use_cache != 0u) {
+      u64 cached_ok = lk_cpp0_whnf_cache_put_ground_alloc(rt, &ctx->whnf_cache, e, accel_r);
+      if (cached_ok != 0ULL) {
+        return accel_r;
+      }
+    }
+    return accel_r;
+  }
+  if ((u64)ctx != 0ULL && ctx->last_err != LK_WHNF_ERR_OK) {
+    return 0ULL;
+  }
   if (fallback_cb == nullptr) {
     return 0ULL;
   }
@@ -275,8 +399,8 @@ extern \"C\" u64 lk_cpp0_mk_nat_lit_expr(LkRuntime *rt, u64 nat_obj) {
   return lk_expr_mk_lit(rt, lit);
 }
 
-extern \"C\" u64 lk_cpp0_mk_res_ok_pair_expr(
-    LkRuntime *rt, u64 res_ok_head, u64 prod_mk_head, u64 rc_nat, u64 out_nat) {
+extern \"C\" u64 lk_cpp0_mk_prod_nat_nat_expr(
+    LkRuntime *rt, u64 prod_mk_head, u64 rc_nat, u64 out_nat) {
   lean::scoped_obj_ref own_rc(rt, rc_nat);
   lean::scoped_obj_ref own_out(rt, out_nat);
   u64 rc_e = lk_cpp0_mk_nat_lit_expr(rt, own_rc.steal());
@@ -294,7 +418,12 @@ extern \"C\" u64 lk_cpp0_mk_res_ok_pair_expr(
   if (p1 == 0ULL) {
     return 0ULL;
   }
-  u64 pair_e = lk_expr_mk_app(rt, p1, own_out_e.steal());
+  return lk_expr_mk_app(rt, p1, own_out_e.steal());
+}
+
+extern \"C\" u64 lk_cpp0_mk_res_ok_pair_expr(
+    LkRuntime *rt, u64 res_ok_head, u64 prod_mk_head, u64 rc_nat, u64 out_nat) {
+  u64 pair_e = lk_cpp0_mk_prod_nat_nat_expr(rt, prod_mk_head, rc_nat, out_nat);
   if (pair_e == 0ULL) {
     return 0ULL;
   }
@@ -303,19 +432,21 @@ extern \"C\" u64 lk_cpp0_mk_res_ok_pair_expr(
 }
 "
 
-/-- All 6 C++0 TypeChecker acceleration functions compiled from `lk_tc_accel.hpp`. -/
+/-- All 11 C++0 TypeChecker acceleration functions compiled from `lk_tc_accel.hpp`. -/
 @[expose] def lkTcAccel_fns : List Fn :=
   lkTcAccelHooksSrc_fns
 
-/-- Pure non-`callInd` helper subset (`init`, `whnf_cache_put_ground`, `mk_nat_lit_expr`,
+/-- Pure non-`callInd` helper subset (`init`, `whnf_ctx_is_synced`, `whnf_cache_put_ground`,
+`whnf_cache_put_ground_alloc`, `mk_nat_lit_expr`, `mk_prod_nat_nat_expr`,
 `mk_res_ok_pair_expr`). -/
 @[expose] def lkTcAccelHelpers_fns : List Fn :=
-  [ lk_cpp0_accel_hooks_init, lk_cpp0_whnf_cache_put_ground
-  , lk_cpp0_mk_nat_lit_expr, lk_cpp0_mk_res_ok_pair_expr ]
+  [ lk_cpp0_accel_hooks_init, lk_cpp0_whnf_ctx_is_synced
+  , lk_cpp0_whnf_cache_put_ground, lk_cpp0_whnf_cache_put_ground_alloc
+  , lk_cpp0_mk_nat_lit_expr, lk_cpp0_mk_prod_nat_nat_expr, lk_cpp0_mk_res_ok_pair_expr ]
 
 end
 
-#guard lkTcAccel_fns.length == 6
+#guard lkTcAccel_fns.length == 11
 #guard lkTcAccel_fns.all (fun f => f.as.length <= 6)
 
 public section

@@ -180,10 +180,14 @@ extern \"C\" void tc_init_arena(u64 arena) {
   slot[0ULL].key = 0ULL;
   slot[0ULL].val = 0ULL;
   slot[0ULL].state = 0ULL;
+  ctx->env = nullptr;
   ctx->whnf_cache.entries = slot;
   ctx->whnf_cache.cap = 1ULL;
   ctx->whnf_cache.len = 0ULL;
+  ctx->last_err = 0u;
   ctx->use_cache = 1u;
+  ctx->cached_env = nullptr;
+  ctx->cached_ver = 0ULL;
 
   cb_cfg[0ULL] = pApp;
   cb_cfg[1ULL] = pRes;
@@ -383,6 +387,8 @@ private def tcInitObj4Spec : Spec [i64, i64, i64, i64, i64] [] :=
 
 private def tcRestMem (arena : BitVec 64) (slots : List LkWhnfEntryVal) (len : BitVec 64)
     (hdrB : LeanObjHdr) (FRem : Mem 64 → Prop) : Mem 64 → Prop :=
+  lkWhnfCtxSyncCells (arena + 336#64) 0#64 0#64 0#64 ⋆
+  cell (t := i32) (arena + 336#64 + 64#64) 0#32 ⋆
   lkWhnfCacheMem (arena + 336#64 + 8#64) (arena + 432#64) 1#64 len ⋆
   cell (t := i32) (arena + 336#64 + 68#64) 1#32 ⋆
   lkWhnfEntriesMem (arena + 432#64) slots ⋆
@@ -566,7 +572,9 @@ private theorem region512_carve (arena : BitVec 64) {R : Mem 64 → Prop} {m : M
       (region (a + 16#64) 24 ⋆ region (a + 48#64) 32 ⋆ region (a + 88#64) 32 ⋆
        region (a + 128#64) 32 ⋆ region (a + 168#64) 32 ⋆ region (a + 208#64) 32 ⋆
        region (a + 248#64) 32 ⋆ region (arena + 288#64) 48 ⋆
-       region (arena + 344#64) 24 ⋆ region (arena + 404#64) 4 ⋆
+       region (arena + 336#64) 8 ⋆ region (arena + 344#64) 24 ⋆
+       region (arena + 400#64) 4 ⋆ region (arena + 404#64) 4 ⋆
+       region (arena + 416#64) 8 ⋆ region (arena + 424#64) 8 ⋆
        region (arena + 432#64) 24 ⋆ region (arena + 456#64) 32 ⋆
        region (arena + 488#64) 8 ⋆ FRem) m := by
   dsimp only
@@ -581,18 +589,23 @@ private theorem region512_carve (arena : BitVec 64) {R : Mem 64 → Prop} {m : M
     · left; exact BitVec.eq_of_toNat_eq h0
     · right; exact BitVec.eq_of_toNat_eq h1
   have hm0 := hm
-  rw [show (512 : Nat) = 288 + (48 + (8 + (24 + (36 + (4 + (24 + (24 + (32 + (8 + 16)))))))))
+  rw [show (512 : Nat) =
+      288 + (48 + (8 + (24 + (32 + (4 + (4 + (8 + (8 + (8 + (24 + (32 + (8 + 16))))))))))))
       from rfl] at hm0
   rw [region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
+      region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
       region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
       region_split_at' (by decide), region_split_at' (by decide), region_split_at' (by decide),
       region_split_at' (by decide)] at hm0
   rw [show arena + 288#64 + 48#64 = arena + 336#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 336#64 + 8#64 = arena + 344#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 344#64 + 24#64 = arena + 368#64 by rw [BitVec.add_assoc]; rfl,
-      show arena + 368#64 + 36#64 = arena + 404#64 by rw [BitVec.add_assoc]; rfl,
+      show arena + 368#64 + 32#64 = arena + 400#64 by rw [BitVec.add_assoc]; rfl,
+      show arena + 400#64 + 4#64 = arena + 404#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 404#64 + 4#64 = arena + 408#64 by rw [BitVec.add_assoc]; rfl,
-      show arena + 408#64 + 24#64 = arena + 432#64 by rw [BitVec.add_assoc]; rfl,
+      show arena + 408#64 + 8#64 = arena + 416#64 by rw [BitVec.add_assoc]; rfl,
+      show arena + 416#64 + 8#64 = arena + 424#64 by rw [BitVec.add_assoc]; rfl,
+      show arena + 424#64 + 8#64 = arena + 432#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 432#64 + 24#64 = arena + 456#64 by rw [BitVec.add_assoc]; rfl,
       show arena + 456#64 + 32#64 = arena + 488#64 by rw [BitVec.add_assoc]; rfl] at hm0
   have hcarve280 : ∀ m', region arena 288 m' →
@@ -612,10 +625,12 @@ private theorem region512_carve (arena : BitVec 64) {R : Mem 64 → Prop} {m : M
   obtain ⟨Pad, hp⟩ := hcarve280 m1 h1
   have hm1 : (((region a 280 ⋆ Pad) ⋆
       (region (arena + 288#64) 48 ⋆ (region (arena + 336#64) 8 ⋆
-       (region (arena + 344#64) 24 ⋆ (region (arena + 368#64) 36 ⋆
-        (region (arena + 404#64) 4 ⋆ (region (arena + 408#64) 24 ⋆
-         (region (arena + 432#64) 24 ⋆ (region (arena + 456#64) 32 ⋆
-          (region (arena + 488#64) 8 ⋆ region (arena + 488#64 + 8#64) 16)))))))))) ⋆ R) m :=
+       (region (arena + 344#64) 24 ⋆ (region (arena + 368#64) 32 ⋆
+        (region (arena + 400#64) 4 ⋆ (region (arena + 404#64) 4 ⋆
+         (region (arena + 408#64) 8 ⋆ (region (arena + 416#64) 8 ⋆
+          (region (arena + 424#64) 8 ⋆ (region (arena + 432#64) 24 ⋆
+           (region (arena + 456#64) 32 ⋆ (region (arena + 488#64) 8 ⋆
+            region (arena + 488#64 + 8#64) 16))))))))))))) ⋆ R) m :=
     sep_iff.mpr ⟨m12, mR, hu0, hd0, sep_iff.mpr ⟨m1, m2, hu1, hd1, hp, h2⟩, hR⟩
   rw [show (280 : Nat) =
       16 + (24 + (8 + (32 + (8 + (32 + (8 + (32 + (8 + (32 + (8 + (32 + (8 + 32))))))))))))
@@ -687,11 +702,20 @@ private theorem hooks_to_reg48 {pHooks cb cbCtx : BitVec 64} {inH wpM : BitVec 3
       region_merge_eq (n1 := 8) (n2 := 40) (n := 48) rfl (by decide)]
   rw [hmerge] at h1; exact h1
 
+private theorem drv_sync_of_cells {ctx : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
+    (hCtxNe : ctx ≠ 0#64) (hm : (lkWhnfCtxSyncCells ctx 0#64 0#64 0#64 ⋆ R) m) :
+    lkWhnfCtxSyncAt ctx true m := by
+  dsimp only [lkWhnfCtxSyncAt]
+  rw [ite_eq_right hCtxNe]
+  refine ⟨0#64, 0#64, 0#64, R, hm, ?_⟩
+  rw [ite_eq_right (by decide), ite_eq_left rfl]; rfl
+
 private theorem drv_whnf_empty_miss {Ψ : CodeSpecEnv} {rt ctx hooks e fbCb fbCtx pSlot : BitVec 64}
     {eHdr : LeanObjHdr} {eData : BitVec 64} {m : Mem 64} {Q : Post [i64]} {X : XPost}
     (heNe : e ≠ 0#64) (heNs : isTaggedScalar e = false) (hCtxNe : ctx ≠ 0#64)
     (hSlotNe : pSlot ≠ 0#64)
     (hUc : ∃ R, (cell (t := i32) (ctx + 68#64) 1#32 ⋆ R) m)
+    (hSync : lkWhnfCtxSyncAt ctx true m)
     (hData : lkExprObjDataAt e eHdr eData m)
     (hGnd : lkDataIsGround eData = true)
     (hCache : ∃ R, (lkWhnfCacheMem (ctx + 8#64) pSlot 1#64 0#64 ⋆
@@ -705,15 +729,24 @@ private theorem drv_whnf_empty_miss {Ψ : CodeSpecEnv} {rt ctx hooks e fbCb fbCt
             if ucB = 0#32 then Q (accelR, ()) mB
             else lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, e, accelR, ()) mB
               (fun _ mC => Q (accelR, ()) mC) (fun _ _ _ _ => False)
-        else if fbCb = 0#64 then Q (0#64, ()) mB
-        else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
-          (fun _ _ _ _ => False)) (fun _ _ _ _ => False)) :
+        else if ctx = 0#64 then
+          if fbCb = 0#64 then Q (0#64, ()) mB
+          else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
+            (fun _ _ _ _ => False)
+        else ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
+          (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+          if errB ≠ 0#32 then Q (0#64, ()) mB
+          else if fbCb = 0#64 then Q (0#64, ()) mB
+          else Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
+            (fun _ _ _ _ => False)) (fun _ _ _ _ => False)) :
     lkCpp0WhnfCoreAccelSpecGen Ψ lkDecNonFreeSpec (rt, ctx, hooks, e, fbCb, fbCtx, ()) m Q X := by
-  dsimp only [lkCpp0WhnfCoreAccelSpecGen]
+  dsimp only [lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
   rw [ite_eq_right heNe, ite_eq_right hCtxNe]
   rcases hUc with ⟨Ruc, huc⟩
   refine ⟨1#32, Ruc, huc, ?_⟩
   rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+  refine ⟨true, hSync, ?_⟩
+  rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
   dsimp only [lkWhnfCacheLookupSpec]
   rw [ite_eq_right (by simp [heNe, heNs])]
   refine ⟨eHdr, eData, hData, ?_⟩
@@ -749,8 +782,18 @@ private theorem drv_try_enter_cb {Ψ : CodeSpecEnv} {rt ctx hooks e cb cbCtx arg
             (hits' misses' rej' : BitVec 64) (R2 : Mem 64 → Prop),
             (lkAccelHooksMem hooks cb' cbCtx' inH' wpM' hits' misses' rej' ⋆ R2) m2 ∧
             if rawR = 0#64 then
-              ∀ m3, (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
-                hits' (misses' + 1#64) rej' ⋆ R2) m3 → Q (0#64, ()) m3
+              if ctx = 0#64 then
+                ∀ m3, (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                  hits' (misses' + 1#64) rej' ⋆ R2) m3 → Q (0#64, ()) m3
+              else
+                ∃ (err2 : BitVec 32) (Re2 : Mem 64 → Prop),
+                  (cell (t := i32) (ctx + 64#64) err2 ⋆ Re2) m2 ∧
+                  if err2 = 0#32 then
+                    ∀ m3, (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                      hits' (misses' + 1#64) rej' ⋆ R2) m3 → Q (0#64, ()) m3
+                  else
+                    ∀ m3, (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                      hits' misses' rej' ⋆ R2) m3 → Q (0#64, ()) m3
             else if isTaggedScalar rawR = true then
               ∀ m3, (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
                 hits' misses' (rej' + 1#64) ⋆ R2) m3 → Q (0#64, ()) m3
@@ -895,12 +938,16 @@ private theorem tc_init_arena_wp (Γ : Env)
                           dsimp only [vals, Arg.val, tcInitObj4Spec]
                           refine ⟨_, by framecalc using hm6, fun m7 hm7 => ?_⟩; clear hm6 m6 hObj4
                           -- Collapse the 7 initialized objects into `tcObjsMem ⋆ tcBadObjMem`.
-                          have hm7' : (region (arena + 288#64) 48 ⋆ region (arena + 344#64) 24 ⋆
-                              region (arena + 404#64) 4 ⋆ region pSlot 24 ⋆ region pCbCfg 32 ⋆
+                          have hm7' : (region (arena + 288#64) 48 ⋆ region (arena + 336#64) 8 ⋆
+                              region (arena + 344#64) 24 ⋆ region (arena + 400#64) 4 ⋆
+                              region (arena + 404#64) 4 ⋆ region (arena + 416#64) 8 ⋆
+                              region (arena + 424#64) 8 ⋆ region pSlot 24 ⋆ region pCbCfg 32 ⋆
                               region pFbCfg 8 ⋆
                               (tcBadObjMem arena hdrSh2 ⋆ tcObjsMem arena ⋆ FRem)) m7 := by
-                            have h1 : (region (arena + 288#64) 48 ⋆ region (arena + 344#64) 24 ⋆
-                                region (arena + 404#64) 4 ⋆ region pSlot 24 ⋆ region pCbCfg 32 ⋆
+                            have h1 : (region (arena + 288#64) 48 ⋆ region (arena + 336#64) 8 ⋆
+                                region (arena + 344#64) 24 ⋆ region (arena + 400#64) 4 ⋆
+                                region (arena + 404#64) 4 ⋆ region (arena + 416#64) 8 ⋆
+                                region (arena + 424#64) 8 ⋆ region pSlot 24 ⋆ region pCbCfg 32 ⋆
                                 region pFbCfg 8 ⋆
                                 (tcObj4Mem pBadRetObj
                                     (2#64 ||| (32#64 <<< 32) ||| (2#64 <<< 48) ||| (5#64 <<< 56))
@@ -929,32 +976,49 @@ private theorem tc_init_arena_wp (Γ : Env)
                             dsimp only [tcObj4Mem] at h1
                             exact h1
                           clear hm7 hWArg hWApp hWSh2
-                          -- Now peel ONLY the 12 tail cells (`slot`, `ctx`, `cb_cfg`, `fb_cfg`)!
+                          -- Peel the tail cells (`env`, `ctx`, `last_err`, `use_cache`, `sync`,
+                          -- `slot`, `cb_cfg`, `fb_cfg`)!
+                          obtain ⟨env0, h7a⟩ := peel_cell64
+                            (by framecalc using hm7' : (region (arena + 336#64) 8 ⋆ _) m7)
                           obtain ⟨c0, c1, c2, h8⟩ := peel_reg24
-                            (by framecalc using hm7' : (region (arena + 344#64) 24 ⋆ _) m7)
+                            (by framecalc using h7a : (region (arena + 344#64) 24 ⋆ _) m7)
+                          obtain ⟨er0, h8e⟩ := sep_ex_l.mp (sep_mono
+                            (fun _ hx => region_to_cell_bits (b := 4) hx)
+                            (by framecalc using h8 : (region (arena + 400#64) 4 ⋆ _) m7))
+                          change (cell (t := i32) (arena + 400#64) er0 ⋆ _) m7 at h8e
                           obtain ⟨uc0, h9⟩ := sep_ex_l.mp (sep_mono
                             (fun _ hx => region_to_cell_bits (b := 4) hx)
-                            (by framecalc using h8 : (region (arena + 404#64) 4 ⋆ _) m7))
+                            (by framecalc using h8e : (region (arena + 404#64) 4 ⋆ _) m7))
                           change (cell (t := i32) (arena + 404#64) uc0 ⋆ _) m7 at h9
+                          obtain ⟨ce0, h9a⟩ := peel_cell64
+                            (by framecalc using h9 : (region (arena + 416#64) 8 ⋆ _) m7)
+                          obtain ⟨cv0, h9b⟩ := peel_cell64
+                            (by framecalc using h9a : (region (arena + 424#64) 8 ⋆ _) m7)
                           obtain ⟨s0, s1, s2, h10⟩ := peel_reg24
-                            (by framecalc using h9 : (region pSlot 24 ⋆ _) m7)
+                            (by framecalc using h9b : (region pSlot 24 ⋆ _) m7)
                           obtain ⟨k0, k1, k2, k3, h11⟩ := peel_reg32
                             (by framecalc using h10 : (region pCbCfg 32 ⋆ _) m7)
                           obtain ⟨fb0, h12⟩ := peel_cell64
                             (by framecalc using h11 : (region pFbCfg 8 ⋆ _) m7)
-                          clear hm7' h8 h9 h10 h11
+                          clear hm7' h7a h8 h8e h9 h9a h9b h10 h11
                           have hC8 : arena + 336#64 + 8#64 = arena + 344#64 := by
+                            rw [BitVec.add_assoc]; rfl
+                          have hC64 : arena + 336#64 + 64#64 = arena + 400#64 := by
                             rw [BitVec.add_assoc]; rfl
                           have hC68 : arena + 336#64 + 68#64 = arena + 404#64 := by
                             rw [BitVec.add_assoc]; rfl
-                          rw [← hC8, ← hC68] at h12
+                          have hC80 : arena + 336#64 + 80#64 = arena + 416#64 := by
+                            rw [BitVec.add_assoc]; rfl
+                          have hC88 : arena + 336#64 + 88#64 = arena + 424#64 := by
+                            rw [BitVec.add_assoc]; rfl
+                          rw [← hC8, ← hC64, ← hC68, ← hC80, ← hC88] at h12
                           sym =>
                             fsteps
                             tactic =>
                               rename_i m8 hm8
                               apply hQ FRem m8
-                              dsimp only [tcRestMem, lkWhnfCacheMem, lkWhnfEntriesMem,
-                                LkWhnfEntryVal.atPtr, tcCfgsMem]
+                              dsimp only [tcRestMem, lkWhnfCtxSyncCells, lkWhnfCacheMem,
+                                lkWhnfEntriesMem, LkWhnfEntryVal.atPtr, tcCfgsMem]
                               rw [sep_emp]
                               framecalc using hm8
 
@@ -1016,6 +1080,7 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
             fun _ _ hr => hr, fun _ _ _ _ hf => hf⟩
           refine drv_whnf_empty_miss hAppNe hAppNs hCtxNe hSlotNe
             ⟨_, by dsimp only [tcRestMem] at hm1; framecalc using hm1⟩
+            (drv_sync_of_cells hCtxNe (by dsimp only [tcRestMem] at hm1; framecalc using hm1))
             ⟨_, by dsimp only [tcRestMem, tcObjsMem] at hm1
                    rw [show pApp + 8#64 + (hdrApp.other.setWidth 64 <<< 3) = pApp + 24#64 by
                      rw [BitVec.add_assoc]; rfl]
@@ -1025,7 +1090,9 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
           rw [ite_eq_right hHooksNe]
           refine ⟨0#64, pCbCfg, 0#32, 1#32, 0#64, 0#64, 0#64, _, hm1, ?_⟩
           rw [ite_eq_left (Or.inl rfl), ite_eq_right (by intro h; exact h rfl),
-            ite_eq_right hpFNe]
+            ite_eq_right hCtxNe]
+          refine ⟨0#32, _, by dsimp only [tcRestMem] at hm1; framecalc using hm1, ?_⟩
+          rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
           refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
             by dsimp only [tcRestMem, tcCfgsMem] at hm1; framecalc using hm1, ?_⟩
           -- Scenario 2: install `&tc_test_accel_cb` + non-ground `pNgApp` rejected BEFORE cb!
@@ -1047,10 +1114,14 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                   tactic =>
                     refine ⟨_, _, hWhnf (0#64, pCtx, pHooks, pNgApp, pFb, pFbCfg, ()) m2 _ _ ?_,
                       fun _ _ hr => hr, fun _ _ _ _ hf => hf⟩
-                    dsimp only [lkCpp0WhnfCoreAccelSpecGen]
+                    dsimp only [lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
                     rw [ite_eq_right hNgNe, ite_eq_right hCtxNe]
                     refine ⟨1#32, _, by dsimp only [tcRestMem] at hm2; framecalc using hm2, ?_⟩
                     rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+                    refine ⟨true,
+                      drv_sync_of_cells hCtxNe
+                        (by dsimp only [tcRestMem] at hm2; framecalc using hm2), ?_⟩
+                    rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
                     dsimp only [lkWhnfCacheLookupSpec]
                     have hNgOk : ¬ (pNgApp = 0#64 ∨ isTaggedScalar pNgApp = true) := by
                       intro hc; rcases hc with h0 | hs; exact hNgNe h0; rw [hNgNs] at hs; cases hs
@@ -1076,6 +1147,8 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                              framecalc using hm2⟩, ?_⟩
                     rw [ite_eq_left (by decide : lkDataIsGround 0x0000010000003333#64 = false)]
                     intro m3 hm3; clear hm2 m2
+                    rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hCtxNe]
+                    refine ⟨0#32, _, by dsimp only [tcRestMem] at hm3; framecalc using hm3, ?_⟩
                     rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
                     refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
                       by dsimp only [tcRestMem, tcCfgsMem] at hm3; framecalc using hm3, ?_⟩
@@ -1112,6 +1185,8 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                                 fun _ _ hr => hr, fun _ _ _ _ hf => hf⟩
                               refine drv_whnf_empty_miss hMissNe hMissNs hCtxNe hSlotNe
                                 ⟨_, by dsimp only [tcRestMem] at hm4'; framecalc using hm4'⟩
+                                (drv_sync_of_cells hCtxNe
+                                  (by dsimp only [tcRestMem] at hm4'; framecalc using hm4'))
                                 ⟨_, by dsimp only [tcRestMem, tcObjsMem] at hm4'
                                        rw [show pMissApp + 8#64 + (hdrApp.other.setWidth 64 <<< 3) =
                                          pMissApp + 24#64 by rw [BitVec.add_assoc]; rfl]
@@ -1138,9 +1213,15 @@ private theorem tc_run_s1_4_wp (ro : RoState) (Γ : Env)
                                    framecalc using hm4a, ?_⟩
                               rw [ite_eq_right hMissNeApp, ite_eq_right hMissNeBadA]
                               refine ⟨pAccel, pCbCfg, 1#32, 1#32, 0#64, 0#64, 1#64, _, hm4a, ?_⟩
+                              rw [ite_eq_left rfl, ite_eq_right hCtxNe]
+                              refine ⟨0#32, _,
+                                by dsimp only [tcRestMem] at hm4a; framecalc using hm4a, ?_⟩
                               rw [ite_eq_left rfl]
                               intro m5 hm5; clear hm4' m4 hm4a m4a hWhnf
                               dsimp only
+                              rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hCtxNe]
+                              refine ⟨0#32, _,
+                                by dsimp only [tcRestMem] at hm5; framecalc using hm5, ?_⟩
                               rw [ite_eq_right (by intro h; exact h rfl), ite_eq_right hpFNe]
                               refine Or.inr ⟨⟨hpFb, rfl, rfl⟩, 0xFACE#64, _,
                                 by dsimp only [tcRestMem, tcCfgsMem] at hm5
@@ -1251,6 +1332,7 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
           (cell64 pHooks pAccel ⋆ cell64 (pHooks + 8#64) pCbCfg ⋆
            cell (t := i32) (pHooks + 20#64) 1#32 ⋆ cell64 (pHooks + 24#64) 0#64 ⋆
            cell64 (pHooks + 32#64) 1#64 ⋆ cell64 (pHooks + 40#64) 2#64 ⋆
+           lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆ cell (t := i32) (pCtx + 64#64) 0#32 ⋆
            lkWhnfCacheMem (pCtx + 8#64) pSlot 1#64 0#64 ⋆ cell (t := i32) (pCtx + 68#64) 1#32 ⋆
            lkWhnfEntriesMem pSlot [⟨0#64, 0#64, 0#64⟩] ⋆
            cell64 (pBadRetObj + 8#64) 1#64 ⋆ cell64 (pBadRetObj + 16#64) pArg ⋆
@@ -1275,6 +1357,7 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
             fun _ _ hr => hr, fun _ _ _ _ hf => hf⟩
           refine drv_whnf_empty_miss hAppNe hAppNs hCtxNe hSlotNe
             ⟨_, by dsimp only [tcRestMem] at hm6'; framecalc using hm6'⟩
+            (drv_sync_of_cells hCtxNe (by dsimp only [tcRestMem] at hm6'; framecalc using hm6'))
             ⟨_, by dsimp only [tcRestMem, tcObjsMem] at hm6'
                    rw [show pApp + 8#64 + (hdrApp.other.setWidth 64 <<< 3) =
                      pApp + 24#64 by rw [BitVec.add_assoc]; rfl]
@@ -1326,6 +1409,7 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
           rw [ite_eq_right (by decide)]
           refine ⟨pSlot, 1#64, 0#64,
             lkAccelHooksMem pHooks pAccel pCbCfg 0#32 1#32 (0#64 + 1#64) 1#64 2#64 ⋆
+              lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆ cell (t := i32) (pCtx + 64#64) 0#32 ⋆
               cell (t := i32) (pCtx + 68#64) 1#32 ⋆ tcBadObjMem arena hdrSh1 ⋆
               tcObjsMem arena ⋆ tcCfgsMem arena ⋆ FRem, ?_⟩
           rw [ite_eq_right (by simp [hSlotNe])]
@@ -1351,6 +1435,7 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
           refine ⟨hdrApp, _, by framecalc using hm6c, fun m6d hm6d => ?_⟩
           rw [hIncApp] at hm6d
           refine ⟨lkAccelHooksMem pHooks pAccel pCbCfg 0#32 1#32 1#64 1#64 2#64 ⋆
+              lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆ cell (t := i32) (pCtx + 64#64) 0#32 ⋆
               cell (t := i32) (pCtx + 68#64) 1#32 ⋆ tcBadObjMem arena hdrSh1 ⋆
               tcObjsMem arena ⋆ tcCfgsMem arena ⋆ FRem,
             by dsimp only [tcObjsMem]; framecalc using hm6d, fun m7 hm7 => ?_⟩
@@ -1369,10 +1454,14 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
                 clear hm7
                 refine ⟨_, _, hWhnf (0#64, pCtx, pHooks, pApp, pFb, pFbCfg, ()) m7 _ _ ?_,
                   fun _ _ hr => hr, fun _ _ _ _ hf => hf⟩
-                dsimp only [lkCpp0WhnfCoreAccelSpecGen]
+                dsimp only [lkCpp0WhnfCoreAccelSpecGen, lkCpp0WhnfAccelSpecCore]
                 rw [ite_eq_right hAppNe, ite_eq_right hCtxNe]
                 refine ⟨1#32, _, by dsimp only [tcRestMem] at hm7'; framecalc using hm7', ?_⟩
                 rw [ite_eq_right (by decide : (1#32 : BitVec 32) ≠ 0#32)]
+                refine ⟨true,
+                  drv_sync_of_cells hCtxNe
+                    (by dsimp only [tcRestMem] at hm7'; framecalc using hm7'), ?_⟩
+                rw [ite_eq_right (by decide : (true : Bool) ≠ false)]
                 dsimp only [lkWhnfCacheLookupSpec]
                 rw [ite_eq_right hAppOk]
                 refine ⟨hdrApp, 0x2222#64,
@@ -1383,6 +1472,7 @@ private theorem tc_run_s5_7_wp (ro : RoState) (Γ : Env)
                 rw [ite_eq_right (by decide : ¬ lkDataIsGround 0x2222#64 = false)]
                 refine ⟨pSlot, 1#64, 1#64,
                   lkAccelHooksMem pHooks pAccel pCbCfg 0#32 1#32 1#64 1#64 2#64 ⋆
+                    lkWhnfCtxSyncCells pCtx 0#64 0#64 0#64 ⋆ cell (t := i32) (pCtx + 64#64) 0#32 ⋆
                     cell (t := i32) (pCtx + 68#64) 1#32 ⋆ tcBadObjMem arena hdrSh1 ⋆
                     tcObjsMem arena ⋆ tcCfgsMem arena ⋆ FRem, ?_⟩
                 rw [ite_eq_right (by simp [hSlotNe])]

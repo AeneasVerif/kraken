@@ -434,14 +434,154 @@ inductive LkConstReach (env : LkEnv) : LkName → LkName → Prop where
 @[expose] def LkExprReachesConst (env : LkEnv) (e : LkExpr) (nm : LkName) : Prop :=
   ∃ nm0 ∈ lkExprConsts e, LkConstReach env nm0 nm
 
+/-- Every universe parameter `Level.param p` occurring in `u` belongs to `lparams`
+(and no `Level.mvar` occurs), matching upstream `type_checker::check_level` / `get_undef_param`. -/
+@[expose] def lkLevelParamsScoped (lparams : List LkName) : LkLevel → Bool
+  | .zero => true
+  | .succ u => lkLevelParamsScoped lparams u
+  | .max u v | .imax u v => lkLevelParamsScoped lparams u && lkLevelParamsScoped lparams v
+  | .param p => lparams.contains p
+  | .mvar _ => false
+
+/-- Every universe parameter occurring in `e` belongs to `lparams` (and no `Level.mvar` occurs). -/
+@[expose] def lkExprLevelParamsScoped (lparams : List LkName) : LkExpr → Bool
+  | .bvar _ | .fvar _ | .mvar _ | .lit _ => true
+  | .sort u => lkLevelParamsScoped lparams u
+  | .const _ us => us.all (lkLevelParamsScoped lparams)
+  | .app f a => lkExprLevelParamsScoped lparams f && lkExprLevelParamsScoped lparams a
+  | .lam _ ty body _ | .forallE _ ty body _ =>
+      lkExprLevelParamsScoped lparams ty && lkExprLevelParamsScoped lparams body
+  | .letE _ ty val body _ =>
+      lkExprLevelParamsScoped lparams ty && lkExprLevelParamsScoped lparams val &&
+      lkExprLevelParamsScoped lparams body
+  | .mdata _ inner | .proj _ _ inner => lkExprLevelParamsScoped lparams inner
+
+/-- `levelParams`-scoped closedness for a declaration expression `e` under `lparams`:
+no `fvar`, no `expr`/`level` metavars, `looseBVarRange == 0`, AND every `Level.param p`
+appearing in `e` satisfies `p ∈ lparams` (matching upstream `type_checker.cpp:85-91` and
+`ProofGate.lean:556`), allowing universe-polymorphic library declarations (`Eq.{u}`,
+`Exists.{u}`, `Prod.{u,v}`, `False.elim.{u}`) while still rejecting unbound params, mvars,
+fvars, and loose bvars! -/
+@[expose] def lkExprClosedInLParams (lparams : List LkName) (e : LkExpr) : Bool :=
+  !e.structHasFVar && !e.structHasExprMVar && !e.structHasLevelMVar &&
+    e.structLooseBVarRange == 0 && lkExprLevelParamsScoped lparams e
+
+theorem lkLevelParamsScoped_of_no_param_no_mvar (lparams : List LkName) :
+    ∀ u : LkLevel, u.structHasMVar = false → u.structHasParam = false →
+      lkLevelParamsScoped lparams u = true
+  | .zero, _, _ => rfl
+  | .succ u, hm, hp => lkLevelParamsScoped_of_no_param_no_mvar lparams u hm hp
+  | .max u v, hm, hp => by
+    simp only [LkLevel.structHasMVar, LkLevel.structHasParam, Bool.or_eq_false_iff] at hm hp
+    simp [lkLevelParamsScoped, lkLevelParamsScoped_of_no_param_no_mvar lparams u hm.1 hp.1,
+      lkLevelParamsScoped_of_no_param_no_mvar lparams v hm.2 hp.2]
+  | .imax u v, hm, hp => by
+    simp only [LkLevel.structHasMVar, LkLevel.structHasParam, Bool.or_eq_false_iff] at hm hp
+    simp [lkLevelParamsScoped, lkLevelParamsScoped_of_no_param_no_mvar lparams u hm.1 hp.1,
+      lkLevelParamsScoped_of_no_param_no_mvar lparams v hm.2 hp.2]
+  | .param _, _, hp => by simp [LkLevel.structHasParam] at hp
+  | .mvar _, hm, _ => by simp [LkLevel.structHasMVar] at hm
+
+private theorem lkLevelParamsScoped_nil_no_param :
+    ∀ u : LkLevel, lkLevelParamsScoped [] u = true → u.structHasParam = false
+  | .zero, _ => rfl
+  | .succ u, h => lkLevelParamsScoped_nil_no_param u h
+  | .max u v, h => by
+    simp only [lkLevelParamsScoped, Bool.and_eq_true] at h
+    simp [LkLevel.structHasParam, lkLevelParamsScoped_nil_no_param u h.1,
+      lkLevelParamsScoped_nil_no_param v h.2]
+  | .imax u v, h => by
+    simp only [lkLevelParamsScoped, Bool.and_eq_true] at h
+    simp [LkLevel.structHasParam, lkLevelParamsScoped_nil_no_param u h.1,
+      lkLevelParamsScoped_nil_no_param v h.2]
+  | .param _, h => by simp [lkLevelParamsScoped] at h
+  | .mvar _, h => by simp [lkLevelParamsScoped] at h
+
+theorem lkExprLevelParamsScoped_of_no_param_no_mvar (lparams : List LkName) :
+    ∀ e : LkExpr, e.structHasLevelMVar = false → e.structHasLevelParam = false →
+      lkExprLevelParamsScoped lparams e = true
+  | .bvar _, _, _ | .fvar _, _, _ | .mvar _, _, _ | .lit _, _, _ => rfl
+  | .sort u, hm, hp => lkLevelParamsScoped_of_no_param_no_mvar lparams u hm hp
+  | .const _ us, hm, hp => by
+    simp only [LkExpr.structHasLevelMVar, LkExpr.structHasLevelParam, List.any_eq_false] at hm hp
+    simp only [lkExprLevelParamsScoped, List.all_eq_true]
+    intro u hu
+    exact lkLevelParamsScoped_of_no_param_no_mvar lparams u
+      (Bool.eq_false_iff.mpr (hm u hu)) (Bool.eq_false_iff.mpr (hp u hu))
+  | .app f a, hm, hp => by
+    simp only [LkExpr.structHasLevelMVar, LkExpr.structHasLevelParam, Bool.or_eq_false_iff] at hm hp
+    simp [lkExprLevelParamsScoped,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams f hm.1 hp.1,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams a hm.2 hp.2]
+  | .lam _ ty body _, hm, hp | .forallE _ ty body _, hm, hp => by
+    simp only [LkExpr.structHasLevelMVar, LkExpr.structHasLevelParam, Bool.or_eq_false_iff] at hm hp
+    simp [lkExprLevelParamsScoped,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams ty hm.1 hp.1,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams body hm.2 hp.2]
+  | .letE _ ty val body _, hm, hp => by
+    simp only [LkExpr.structHasLevelMVar, LkExpr.structHasLevelParam, Bool.or_eq_false_iff] at hm hp
+    simp [lkExprLevelParamsScoped,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams ty hm.1.1 hp.1.1,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams val hm.1.2 hp.1.2,
+      lkExprLevelParamsScoped_of_no_param_no_mvar lparams body hm.2 hp.2]
+  | .mdata _ inner, hm, hp | .proj _ _ inner, hm, hp =>
+    lkExprLevelParamsScoped_of_no_param_no_mvar lparams inner hm hp
+
+private theorem lkExprLevelParamsScoped_nil_no_param :
+    ∀ e : LkExpr, lkExprLevelParamsScoped [] e = true → e.structHasLevelParam = false
+  | .bvar _, _ | .fvar _, _ | .mvar _, _ | .lit _, _ => rfl
+  | .sort u, h => lkLevelParamsScoped_nil_no_param u h
+  | .const _ us, h => by
+    simp only [lkExprLevelParamsScoped, List.all_eq_true] at h
+    simp only [LkExpr.structHasLevelParam, List.any_eq_false]
+    intro u hu htrue
+    have hf := lkLevelParamsScoped_nil_no_param u (h u hu)
+    rw [hf] at htrue; cases htrue
+  | .app f a, h => by
+    simp only [lkExprLevelParamsScoped, Bool.and_eq_true] at h
+    simp [LkExpr.structHasLevelParam, lkExprLevelParamsScoped_nil_no_param f h.1,
+      lkExprLevelParamsScoped_nil_no_param a h.2]
+  | .lam _ ty body _, h | .forallE _ ty body _, h => by
+    simp only [lkExprLevelParamsScoped, Bool.and_eq_true] at h
+    simp [LkExpr.structHasLevelParam, lkExprLevelParamsScoped_nil_no_param ty h.1,
+      lkExprLevelParamsScoped_nil_no_param body h.2]
+  | .letE _ ty val body _, h => by
+    simp only [lkExprLevelParamsScoped, Bool.and_eq_true] at h
+    simp [LkExpr.structHasLevelParam, lkExprLevelParamsScoped_nil_no_param ty h.1.1,
+      lkExprLevelParamsScoped_nil_no_param val h.1.2,
+      lkExprLevelParamsScoped_nil_no_param body h.2]
+  | .mdata _ inner, h | .proj _ _ inner, h =>
+    lkExprLevelParamsScoped_nil_no_param inner h
+
+theorem lkExprClosedInLParams_of_isGround (lparams : List LkName) {e : LkExpr}
+    (hg : lkExprIsGround e = true) : lkExprClosedInLParams lparams e = true := by
+  unfold lkExprIsGround at hg
+  unfold lkExprClosedInLParams
+  simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at hg ⊢
+  obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h4⟩, h5⟩ := hg
+  exact ⟨⟨⟨⟨h1, h2⟩, h3⟩, h5⟩, lkExprLevelParamsScoped_of_no_param_no_mvar lparams e h3 h4⟩
+
+theorem lkExprClosedInLParams_nil_iff_isGround (e : LkExpr) :
+    lkExprClosedInLParams [] e = true ↔ lkExprIsGround e = true := by
+  constructor
+  · intro h
+    unfold lkExprClosedInLParams at h
+    unfold lkExprIsGround
+    simp only [Bool.and_eq_true, Bool.not_eq_true', beq_iff_eq] at h ⊢
+    obtain ⟨⟨⟨⟨h1, h2⟩, h3⟩, h5⟩, hsc⟩ := h
+    exact ⟨⟨⟨⟨h1, h2⟩, h3⟩, lkExprLevelParamsScoped_nil_no_param e hsc⟩, h5⟩
+  · exact lkExprClosedInLParams_of_isGround []
+
 /-- Declaration `nm` exists in `env`, satisfies `lkConstInfoIsSafeDecl nm ci` (rejecting
 `.opaqueInfo`, `partial`, `unsafe`, non-`std3` axioms, and non-primitive `.quotInfo`), and has
-ground child expressions (`type`, `value`, `rules[].rhs`). -/
+`ci.levelParams`-scoped closed child expressions (`type`, `value`, `rules[].rhs`) — permitting
+universe-polymorphic declarations (`Eq.{u}`, `Exists.{u}`, `Prod.{u,v}`, `False.elim.{u}`) while
+rejecting unbound `Level.param`s, metavars, fvars, and loose bvars. -/
 @[expose] def LkConstSafeStd3 (env : LkEnv) (nm : LkName) : Prop :=
   ∃ ci : LkConstInfo,
     env.find? nm = some ci ∧
     lkConstInfoIsSafeDecl nm ci ∧
-    (∀ e ∈ lkConstInfoDeclExprs ci, lkExprIsGround e = true)
+    (∀ e ∈ lkConstInfoDeclExprs ci, lkExprClosedInLParams ci.levelParams e = true)
 
 /-- **Master Transitive Proof-Gate Closedness & `<= std3` Hygiene Predicate (`LkExprClosedStd3`):**
 `e` is ground (no loose bvars, `fvar`, `mvar`, or level params) AND every transitively reachable
@@ -452,25 +592,30 @@ constant `nm` (walking `Expr.const`, `Expr.proj.typeName`, `defn.{type,value,all
   lkExprIsGround e = true ∧
   ∀ nm : LkName, LkExprReachesConst env e nm → LkConstSafeStd3 env nm
 
-/-- Honest 4-lambda body `fun p i s f => Eq (Res.isOk (runSafeLqb0 p i s f)) Bool.true`
+/-- Honest well-typed 4-lambda body
+`fun p i s f => @Eq.{1} Bool (@Res.isOk (Prod.{0, 0} Nat Nat) (runSafeLqb0 p i s f)) Bool.true`
 representing `Accel.CallSafeWithin` in `LkEnv`. -/
 @[expose] def lkCallSafeWithinBody (ns : LkAccelNames) : LkExpr :=
   let natTy := LkExpr.const ns.natName []
+  let boolTy := LkExpr.const (lkStrName1 "Bool") []
+  let prodNatNat := .app (.app (.const ns.prodName [.zero, .zero]) natTy) natTy
   let call := lkMkAppSpine (.const ns.runSafeLqb0Name []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
-  let isOk := .app (.const (lkStrName2 "Res" "isOk") []) call
-  let eqApp := .app (.app (.const (lkStrName1 "Eq") [.zero]) isOk)
-    (.const (lkStrName2 "Bool" "true") [])
+  let isOk := .app (.app (.const (lkStrName2 "Res" "isOk") []) prodNatNat) call
+  let eqApp :=
+    .app (.app (.app (.const (lkStrName1 "Eq") [.succ .zero]) boolTy) isOk)
+      (.const (lkStrName2 "Bool" "true") [])
   .lam (lkStrName1 "p") natTy
     (.lam (lkStrName1 "i") natTy
       (.lam (lkStrName1 "s") natTy
         (.lam (lkStrName1 "f") natTy eqApp .default) .default) .default) .default
 
-/-- Honest 3-lambda body `fun p i s => Exists (fun f => CallSafeWithin p i s f)`
+/-- Honest well-typed 3-lambda body
+`fun p i s => @Exists.{1} Nat (fun f : Nat => CallSafeWithin p i s f)`
 representing `Accel.CallSafe` in `LkEnv`. -/
 @[expose] def lkCallSafeBody (ns : LkAccelNames) : LkExpr :=
   let natTy := LkExpr.const ns.natName []
   let within := lkMkAppSpine (.const ns.callSafeWithinName []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
-  let exBody := .app (.const (lkStrName1 "Exists") [.zero])
+  let exBody := .app (.app (.const (lkStrName1 "Exists") [.succ .zero]) natTy)
     (.lam (lkStrName1 "f") natTy within .default)
   .lam (lkStrName1 "p") natTy
     (.lam (lkStrName1 "i") natTy
@@ -523,15 +668,17 @@ structure LkEnvPinnedForLqb0 (ns : LkAccelNames) (env : LkEnv) : Prop where
       ¬ LkDefEqRel env (lkMkCallSafeType ns prog inBuf scrLen)
           (.const (lkStrName1 "True") [])
 
-/-- Transparent 5-lambda body `fun p i s f _ => runSafeLqb0 p i s f` for `runSafeLqb0Wp`. -/
+/-- Transparent well-typed 5-lambda body
+`fun p i s f (h : CallSafeWithin p i s f) => runSafeLqb0 p i s f` for `runSafeLqb0Wp`. -/
 @[expose] def lkRunSafeLqb0WpWrapperBody (ns : LkAccelNames) : LkExpr :=
   let natTy := LkExpr.const ns.natName []
+  let hTy := lkMkAppSpine (.const ns.callSafeWithinName []) [.bvar 3, .bvar 2, .bvar 1, .bvar 0]
   let body := lkMkAppSpine (.const ns.runSafeLqb0Name []) [.bvar 4, .bvar 3, .bvar 2, .bvar 1]
   .lam (lkStrName1 "p") natTy
     (.lam (lkStrName1 "i") natTy
       (.lam (lkStrName1 "s") natTy
         (.lam (lkStrName1 "f") natTy
-          (.lam (lkStrName1 "h") (.sort .zero) body .default) .default) .default) .default) .default
+          (.lam (lkStrName1 "h") hTy body .default) .default) .default) .default) .default
 
 /-- Exact `Env.Spec.LkWhnfRel` unfolding lemma: if `env` binds `ns.runSafeLqb0WpName` to the
 transparent 5-lambda wrapper `lkRunSafeLqb0WpWrapperBody`, then `lkMkRunSafeLqb0WpApp` reduces
@@ -990,7 +1137,29 @@ theorem lkWhnfProbeLookup_after_put (slots : List LkWhnfEntryVal) (mask : Nat)
           simp only [h0, hhit, ↓reduceIte]
           exact ih ((idx + 1) &&& mask) hput
 
-/-! ### Exact `Spec.XFree` Function Contracts for All 6 C++0 Functions -/
+/-! ### Exact `Spec.XFree` Function Contracts for All 11 C++0 Functions -/
+
+/-- Sync-state slice of `LkWhnfCtx` (`env`, `cached_env`, `cached_ver`). -/
+@[expose] def lkWhnfCtxSyncCells (ctx env cachedEnv cachedVer : BitVec 64) : Mem 64 → Prop :=
+  cell64 ctx env ⋆ cell64 (ctx + 80#64) cachedEnv ⋆ cell64 (ctx + 88#64) cachedVer
+
+/-- Read-only view of `LkWhnfCtx` environment/version sync state in memory `m`:
+`synced = true` iff `ctx ≠ 0`, `ctx->cached_env == ctx->env`, and
+`ctx->cached_ver == (env == 0 ? 0 : env->version)`. -/
+@[expose] def lkWhnfCtxSyncAt (ctx : BitVec 64) (synced : Bool) (m : Mem 64) : Prop :=
+  if ctx = 0#64 then
+    synced = false
+  else
+    ∃ (env cachedEnv cachedVer : BitVec 64) (Rs : Mem 64 → Prop),
+      (lkWhnfCtxSyncCells ctx env cachedEnv cachedVer ⋆ Rs) m ∧
+      if cachedEnv ≠ env then
+        synced = false
+      else if env = 0#64 then
+        synced = (cachedVer == 0#64)
+      else
+        ∃ (envVer : BitVec 64) (Re : Mem 64 → Prop),
+          (cell64 (env + 40#64) envVer ⋆ Re) m ∧
+          synced = (cachedVer == envVer)
 
 /-- `lk_cpp0_accel_hooks_init(hooks, cb, cb_ctx, wp_mode)` over raw 48-byte slot. -/
 @[expose] def lkCpp0AccelHooksInitSpec : Spec [i64, i64, i64, i32] [] :=
@@ -998,6 +1167,14 @@ theorem lkWhnfProbeLookup_after_put (slots : List LkWhnfEntryVal) (mask : Nat)
     ∃ (R : Mem 64 → Prop),
       (region hooks 48 ⋆ R) m ∧
       ∀ m', (lkAccelHooksMem hooks cb cbCtx 0#32 wpMode 0#64 0#64 0#64 ⋆ R) m' → Q () m'
+
+/-- `lk_cpp0_whnf_ctx_is_synced(ctx)`: O(1) read-only check that `ctx->cached_env == ctx->env`
+and `ctx->cached_ver == (env ? env->version : 0)`. -/
+@[expose] def lkCpp0WhnfCtxIsSyncedSpec : Spec [i64] [i32] :=
+  fun (ctx, ()) m Q _ =>
+    ∃ synced : Bool,
+      lkWhnfCtxSyncAt ctx synced m ∧
+      Q (if synced then 1#32 else 0#32, ()) m
 
 /-- `lk_cpp0_whnf_cache_put_ground(c, key, val)`: non-allocating ground-only linear-probe insert
 into `LkWhnfCache` (`m' = m` on any fail-closed `0#64` return; bumps `lk_inc(key)` and
@@ -1041,6 +1218,43 @@ into `LkWhnfCache` (`m' = m` on any fail-closed `0#64` return; bumps `lk_inc(key
                         (fun _ _ _ _ => False))
                     (fun _ _ _ _ => False)
 
+/-- `lk_cpp0_whnf_cache_put_ground_alloc(rt, c, key, val)`: cold-cache-capable ground insert
+allocating a fresh 16-slot table via `c0_mheap_malloc` when `cap == 0 && entries == nullptr`,
+zero-initializing all 16 slots, and delegating to `lk_cpp0_whnf_cache_put_ground`. -/
+@[expose] def lkCpp0WhnfCachePutGroundAllocSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (rt, c, key, val, ()) m Q _ =>
+    if c = 0#64 ∨ key = 0#64 ∨ val = 0#64 ∨
+        isTaggedScalar key = true ∨ isTaggedScalar val = true then
+      Q (0#64, ()) m
+    else
+      ∃ (kHdr vHdr : LeanObjHdr) (kData vData : BitVec 64),
+        lkExprObjDataAt key kHdr kData m ∧
+        lkExprObjDataAt val vHdr vData m ∧
+        if lkDataIsGround kData = false ∨ lkDataIsGround vData = false then
+          Q (0#64, ()) m
+        else
+          ∃ (es cap len : BitVec 64) (Rc : Mem 64 → Prop),
+            (lkWhnfCacheMem c es cap len ⋆ Rc) m ∧
+            if cap = 0#64 ∧ es = 0#64 then
+              if rt = 0#64 then
+                Q (0#64, ()) m
+              else
+                c0MheapMallocSpec (rt, 384#64, ()) m
+                  (fun (raw, ()) m1 =>
+                    if raw = 0#64 then
+                      Q (0#64, ()) m1
+                    else
+                      ∃ (R1 : Mem 64 → Prop),
+                        (lkWhnfCacheMem c es cap len ⋆ region raw 384 ⋆ R1) m1 ∧
+                        ∀ m2,
+                          (lkWhnfCacheMem c raw 16#64 0#64 ⋆
+                           lkWhnfEntriesMem raw (List.replicate 16 ⟨0#64, 0#64, 0#64⟩) ⋆ R1) m2 →
+                          lkCpp0WhnfCachePutGroundSpec (c, key, val, ()) m2 Q
+                            (fun _ _ _ _ => False))
+                  (fun _ _ _ _ => False)
+            else
+              lkCpp0WhnfCachePutGroundSpec (c, key, val, ()) m Q (fun _ _ _ _ => False)
+
 /-- `lk_cpp0_try_reduce_accel(rt, ctx, hooks, e)`:
 Parameterized over ANY indirect-call `Ψ : CodeSpecEnv`, enforcing:
 1. O(1) fast pass-through when `hooks == nullptr`, `accel_cb == nullptr`, `wp_mode_enabled == 0`,
@@ -1049,9 +1263,11 @@ Parameterized over ANY indirect-call `Ψ : CodeSpecEnv`, enforcing:
    non-ground `e` (`lkDataIsGround eData = false`), OR non-ground final argument `h = e.arg`
    (blocking contradictory-`lctx` `fvar` proofs in defense-in-depth!).
 3. Lexical C++0 RAII `ScopedAccelGuard` setting `hooks->in_accel_hook = 1#32` around `cb(...)`
-   and restoring `hooks->in_accel_hook = 0#32` across EVERY exit path (miss, defensive reject,
-   or hit).
-4. `lean::scoped_obj_ref` RAII ownership + defensive groundness guard on `raw_r`, releasing
+   and restoring `hooks->in_accel_hook = 0#32` across EVERY exit path (miss, OOM, defensive
+   reject, or hit).
+4. `ctx->last_err` OOM separation: when `raw_r == 0`, only increments `hooks->misses` if
+   `ctx == nullptr || ctx->last_err == LK_WHNF_ERR_OK` (OOM is not conflated with miss!).
+5. `lean::scoped_obj_ref` RAII ownership + defensive groundness guard on `raw_r`, releasing
    rejected non-ground outputs via `lk_dec` with zero leaks! -/
 @[expose] def lkCpp0TryReduceAccelSpecGen (Ψ : CodeSpecEnv)
     (decS : Spec [i64, i64] [i32]) : Spec [i64, i64, i64, i64] [i64] :=
@@ -1108,10 +1324,24 @@ Parameterized over ANY indirect-call `Ψ : CodeSpecEnv`, enforcing:
                                   (lkAccelHooksMem hooks cb' cbCtx' inH' wpM'
                                     hits' misses' rej' ⋆ R2) m2 ∧
                                   if rawR = 0#64 then
-                                    ∀ m3,
-                                      (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
-                                        hits' (misses' + 1#64) rej' ⋆ R2) m3 →
-                                      Q (0#64, ()) m3
+                                    if ctx = 0#64 then
+                                      ∀ m3,
+                                        (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                                          hits' (misses' + 1#64) rej' ⋆ R2) m3 →
+                                        Q (0#64, ()) m3
+                                    else
+                                      ∃ (err2 : BitVec 32) (Re2 : Mem 64 → Prop),
+                                        (cell (t := i32) (ctx + 64#64) err2 ⋆ Re2) m2 ∧
+                                        if err2 = 0#32 then
+                                          ∀ m3,
+                                            (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                                              hits' (misses' + 1#64) rej' ⋆ R2) m3 →
+                                            Q (0#64, ()) m3
+                                        else
+                                          ∀ m3,
+                                            (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
+                                              hits' misses' rej' ⋆ R2) m3 →
+                                            Q (0#64, ()) m3
                                   else if isTaggedScalar rawR = true then
                                     ∀ m3,
                                       (lkAccelHooksMem hooks cb' cbCtx' 0#32 wpM'
@@ -1143,16 +1373,42 @@ Parameterized over ANY indirect-call `Ψ : CodeSpecEnv`, enforcing:
 @[expose] def lkCpp0TryReduceAccelSpec (Ψ : CodeSpecEnv) : Spec [i64, i64, i64, i64] [i64] :=
   lkCpp0TryReduceAccelSpecGen Ψ lkDecCoreSpec
 
-/-- `lk_cpp0_whnf_core_accel(rt, ctx, hooks, e, fallback_cb, fallback_ctx)`:
-Composes ground `lk_whnf_cache_lookup`, `lk_cpp0_try_reduce_accel`, ground cache put, and
-fallback `fallback_cb` (polymorphic in `decS`)! -/
-@[expose] def lkCpp0WhnfCoreAccelSpecGen (Ψ : CodeSpecEnv)
-    (decS : Spec [i64, i64] [i32]) :
+/-- `lk_cpp0_try_reduce_accel_gated(rt, ctx, hooks, e, flags)`:
+Keeps `whnf_core` δ-free whenever `LK_WHNF_FLAG_DELTA` (`1`) is unset OR
+`LK_WHNF_FLAG_CHEAP_REC` (`2`) / `LK_WHNF_FLAG_CHEAP_PROJ` (`4`) is set. -/
+@[expose] def lkCpp0TryReduceAccelGatedSpecGen (Ψ : CodeSpecEnv)
+    (decS : Spec [i64, i64] [i32]) : Spec [i64, i64, i64, i64, i32] [i64] :=
+  fun (rt, ctx, hooks, e, flags, ()) m Q X =>
+    if (flags &&& 1#32) = 0#32 ∨ (flags &&& 6#32) ≠ 0#32 then
+      Q (0#64, ()) m
+    else
+      lkCpp0TryReduceAccelSpecGen Ψ decS (rt, ctx, hooks, e, ()) m Q X
+
+/-- `lk_cpp0_try_reduce_accel_gated` CPS spec over `lkDecCoreSpec`. -/
+@[expose] def lkCpp0TryReduceAccelGatedSpec (Ψ : CodeSpecEnv) :
+    Spec [i64, i64, i64, i64, i32] [i64] :=
+  lkCpp0TryReduceAccelGatedSpecGen Ψ lkDecCoreSpec
+
+/-- Shared CPS skeleton for `lk_cpp0_whnf_core_accel` and `lk_cpp0_whnf_accel`, parameterized by
+the cache-put contract `putS` (`lkCpp0WhnfCachePutGroundSpec` vs
+`lkCpp0WhnfCachePutGroundAllocSpec`). Enforces:
+1. Env/version sync check (`lkWhnfCtxSyncAt ctx synced m`) BEFORE `lk_whnf_cache_lookup`,
+   failing safe to `fallback_cb` on mismatch so stale cache hits cannot occur!
+2. `ctx->last_err != LK_WHNF_ERR_OK` OOM abort after `accel_cb` returns `0#64`. -/
+@[expose] def lkCpp0WhnfAccelSpecCore (Ψ : CodeSpecEnv)
+    (decS : Spec [i64, i64] [i32])
+    (putS : BitVec 64 → BitVec 64 → BitVec 64 → BitVec 64 → Mem 64 → Post [i64] → Prop) :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   fun (rt, ctx, hooks, e, fbCb, fbCtx, ()) m Q _ =>
     if e = 0#64 then
       Q (0#64, ()) m
     else
+      let runFallback (mF : Mem 64) : Prop :=
+        if fbCb = 0#64 then
+          Q (0#64, ()) mF
+        else
+          Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mF Q
+            (fun _ _ _ _ => False)
       let afterLookup (mA : Mem 64) : Prop :=
         lkCpp0TryReduceAccelSpecGen Ψ decS (rt, ctx, hooks, e, ()) mA
           (fun (accelR, ()) mB =>
@@ -1165,14 +1421,16 @@ fallback `fallback_cb` (polymorphic in `decS`)! -/
                   if ucB = 0#32 then
                     Q (accelR, ()) mB
                   else
-                    lkCpp0WhnfCachePutGroundSpec (ctx + 8#64, e, accelR, ()) mB
-                      (fun _ mC => Q (accelR, ()) mC)
-                      (fun _ _ _ _ => False)
-            else if fbCb = 0#64 then
-              Q (0#64, ()) mB
+                    putS rt (ctx + 8#64) e accelR mB (fun _ mC => Q (accelR, ()) mC)
+            else if ctx = 0#64 then
+              runFallback mB
             else
-              Ψ fbCb [i64, i64, i64, i64] [i64] (rt, ctx, e, fbCtx, ()) mB Q
-                (fun _ _ _ _ => False))
+              ∃ (errB : BitVec 32) (ReB : Mem 64 → Prop),
+                (cell (t := i32) (ctx + 64#64) errB ⋆ ReB) mB ∧
+                if errB ≠ 0#32 then
+                  Q (0#64, ()) mB
+                else
+                  runFallback mB)
           (fun _ _ _ _ => False)
       if ctx = 0#64 then
         afterLookup m
@@ -1182,18 +1440,47 @@ fallback `fallback_cb` (polymorphic in `decS`)! -/
           if uc = 0#32 then
             afterLookup m
           else
-            lkWhnfCacheLookupSpec (ctx + 8#64, e, ()) m
-              (fun (hit, ()) m1 =>
-                if hit ≠ 0#64 then
-                  lkIncSpec (hit, ()) m1 (fun () m2 => Q (hit, ()) m2) (fun _ _ _ _ => False)
-                else
-                  afterLookup m1)
-              (fun _ _ _ _ => False)
+            ∃ (synced : Bool),
+              lkWhnfCtxSyncAt ctx synced m ∧
+              if synced = false then
+                runFallback m
+              else
+                lkWhnfCacheLookupSpec (ctx + 8#64, e, ()) m
+                  (fun (hit, ()) m1 =>
+                    if hit ≠ 0#64 then
+                      lkIncSpec (hit, ()) m1 (fun () m2 => Q (hit, ()) m2) (fun _ _ _ _ => False)
+                    else
+                      afterLookup m1)
+                  (fun _ _ _ _ => False)
+
+/-- `lk_cpp0_whnf_core_accel(rt, ctx, hooks, e, fallback_cb, fallback_ctx)`:
+Backward-compatible 6-arg wrapper with env/version sync guard, ground cache lookup/put,
+`ctx->last_err` OOM abort, and fallback delegation (polymorphic in `decS`)! -/
+@[expose] def lkCpp0WhnfCoreAccelSpecGen (Ψ : CodeSpecEnv)
+    (decS : Spec [i64, i64] [i32]) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  lkCpp0WhnfAccelSpecCore Ψ decS
+    (fun _ c k v m' P => lkCpp0WhnfCachePutGroundSpec (c, k, v, ()) m' P (fun _ _ _ _ => False))
 
 /-- `lk_cpp0_whnf_core_accel` CPS spec over the standard `lkDecCoreSpec`. -/
 @[expose] def lkCpp0WhnfCoreAccelSpec (Ψ : CodeSpecEnv) :
     Spec [i64, i64, i64, i64, i64, i64] [i64] :=
   lkCpp0WhnfCoreAccelSpecGen Ψ lkDecCoreSpec
+
+/-- `lk_cpp0_whnf_accel(rt, ctx, hooks, e, fallback_cb, fallback_ctx)`:
+`type_checker::whnf` entry wrapper with env/version sync guard, `LK_WHNF_FLAG_DELTA` gate,
+cold-cache-capable `lk_cpp0_whnf_cache_put_ground_alloc`, and `ctx->last_err` OOM abort! -/
+@[expose] def lkCpp0WhnfAccelSpecGen (Ψ : CodeSpecEnv)
+    (decS : Spec [i64, i64] [i32]) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  lkCpp0WhnfAccelSpecCore Ψ decS
+    (fun rt c k v m' P =>
+      lkCpp0WhnfCachePutGroundAllocSpec (rt, c, k, v, ()) m' P (fun _ _ _ _ => False))
+
+/-- `lk_cpp0_whnf_accel` CPS spec over the standard `lkDecCoreSpec`. -/
+@[expose] def lkCpp0WhnfAccelSpec (Ψ : CodeSpecEnv) :
+    Spec [i64, i64, i64, i64, i64, i64] [i64] :=
+  lkCpp0WhnfAccelSpecGen Ψ lkDecCoreSpec
 
 /-- `lk_cpp0_mk_nat_lit_expr(rt, nat_obj)`: CPS spec composing `lk_lit_mk_nat` + `lk_expr_mk_lit`.
 -/
@@ -1206,12 +1493,12 @@ fallback `fallback_cb` (polymorphic in `decS`)! -/
         else lkExprMkLitS (rt, lit, ()) m1 Q (fun _ _ _ _ => False))
       (fun _ _ _ _ => False)
 
-/-- `lk_cpp0_mk_res_ok_pair_expr(rt, res_ok_head, prod_mk_head, rc_nat, out_nat)`:
-CPS spec proving exact `lean::scoped_obj_ref` RAII zero-leak OOM cleanup on EVERY allocation
-failure and constructing `res_ok_head (prod_mk_head (lit rc) (lit out))` on success! -/
-@[expose] def lkCpp0MkResOkPairExprSpec (mkNatLitS : Spec [i64, i64] [i64]) :
-    Spec [i64, i64, i64, i64, i64] [i64] :=
-  fun (rt, resOkHead, prodMkHead, rcNat, outNat, ()) m Q _ =>
+/-- `lk_cpp0_mk_prod_nat_nat_expr(rt, prod_mk_head, rc_nat, out_nat)`:
+CPS spec for bare `Prod.mk.{0, 0} Nat Nat (lit rc) (lit out)` builder (used for `evalWpLqb0`),
+proving exact `lean::scoped_obj_ref` RAII zero-leak OOM cleanup on every failure path! -/
+@[expose] def lkCpp0MkProdNatNatExprSpec (mkNatLitS : Spec [i64, i64] [i64]) :
+    Spec [i64, i64, i64, i64] [i64] :=
+  fun (rt, prodMkHead, rcNat, outNat, ()) m Q _ =>
     mkNatLitS (rt, rcNat, ()) m
       (fun (rcE, ()) m1 =>
         if rcE = 0#64 then
@@ -1232,19 +1519,26 @@ failure and constructing `res_ok_head (prod_mk_head (lit rc) (lit out))` on succ
                           lkDecCoreSpec (rt, outE, ()) m4
                             (fun _ m5 => Q (0#64, ()) m5) (fun _ _ _ _ => False)
                         else
-                          lkExprMkAppSpec (rt, p1, outE, ()) m4
-                            (fun (pairE, ()) m5 =>
-                              if pairE = 0#64 then
-                                Q (0#64, ()) m5
-                              else
-                                lkIncSpec (resOkHead, ()) m5
-                                  (fun () m6 =>
-                                    lkExprMkAppSpec (rt, resOkHead, pairE, ()) m6 Q
-                                      (fun _ _ _ _ => False))
-                                  (fun _ _ _ _ => False))
-                            (fun _ _ _ _ => False))
+                          lkExprMkAppSpec (rt, p1, outE, ()) m4 Q (fun _ _ _ _ => False))
                       (fun _ _ _ _ => False))
                   (fun _ _ _ _ => False))
+            (fun _ _ _ _ => False))
+      (fun _ _ _ _ => False)
+
+/-- `lk_cpp0_mk_res_ok_pair_expr(rt, res_ok_head, prod_mk_head, rc_nat, out_nat)`:
+CPS spec composing `lk_cpp0_mk_prod_nat_nat_expr` + `Res.ok` application with zero-leak OOM
+cleanup on every allocation failure! -/
+@[expose] def lkCpp0MkResOkPairExprSpec (mkProdS : Spec [i64, i64, i64, i64] [i64]) :
+    Spec [i64, i64, i64, i64, i64] [i64] :=
+  fun (rt, resOkHead, prodMkHead, rcNat, outNat, ()) m Q _ =>
+    mkProdS (rt, prodMkHead, rcNat, outNat, ()) m
+      (fun (pairE, ()) m1 =>
+        if pairE = 0#64 then
+          Q (0#64, ()) m1
+        else
+          lkIncSpec (resOkHead, ()) m1
+            (fun () m2 =>
+              lkExprMkAppSpec (rt, resOkHead, pairE, ()) m2 Q (fun _ _ _ _ => False))
             (fun _ _ _ _ => False))
       (fun _ _ _ _ => False)
 
@@ -1312,14 +1606,23 @@ under a monotone extension `H_out` with **`Env.Spec.LkWhnfRel env e e'`** and
 /-! ### `Spec.XFree` Proofs -/
 
 theorem lkCpp0AccelHooksInitSpec_xfree : lkCpp0AccelHooksInitSpec.XFree := by xfree
+theorem lkCpp0WhnfCtxIsSyncedSpec_xfree : lkCpp0WhnfCtxIsSyncedSpec.XFree := by xfree
 theorem lkCpp0WhnfCachePutGroundSpec_xfree : lkCpp0WhnfCachePutGroundSpec.XFree := by xfree
+theorem lkCpp0WhnfCachePutGroundAllocSpec_xfree :
+    lkCpp0WhnfCachePutGroundAllocSpec.XFree := by xfree
 theorem lkCpp0TryReduceAccelSpec_xfree (Ψ : CodeSpecEnv) :
     (lkCpp0TryReduceAccelSpec Ψ).XFree := by xfree
+theorem lkCpp0TryReduceAccelGatedSpec_xfree (Ψ : CodeSpecEnv) :
+    (lkCpp0TryReduceAccelGatedSpec Ψ).XFree := by xfree
 theorem lkCpp0WhnfCoreAccelSpec_xfree (Ψ : CodeSpecEnv) :
     (lkCpp0WhnfCoreAccelSpec Ψ).XFree := by xfree
+theorem lkCpp0WhnfAccelSpec_xfree (Ψ : CodeSpecEnv) :
+    (lkCpp0WhnfAccelSpec Ψ).XFree := by xfree
 theorem lkCpp0MkNatLitExprSpec_xfree (s1 s2 : Spec [i64, i64] [i64]) :
     (lkCpp0MkNatLitExprSpec s1 s2).XFree := by xfree
-theorem lkCpp0MkResOkPairExprSpec_xfree (s : Spec [i64, i64] [i64]) :
+theorem lkCpp0MkProdNatNatExprSpec_xfree (s : Spec [i64, i64] [i64]) :
+    (lkCpp0MkProdNatNatExprSpec s).XFree := by xfree
+theorem lkCpp0MkResOkPairExprSpec_xfree (s : Spec [i64, i64, i64, i64] [i64]) :
     (lkCpp0MkResOkPairExprSpec s).XFree := by xfree
 
 end
