@@ -238,35 +238,33 @@ theorem pureSep_and {φ ψ : Prop} :
   dsimp only [pureSep]
   exact ⟨fun ⟨⟨h1, h2⟩, he⟩ => ⟨h1, h2, he⟩, fun ⟨h1, h2, he⟩ => ⟨⟨h1, h2⟩, he⟩⟩
 
+private theorem of_sep_l {φ : Prop} {P Q : Mem 64 → Prop} (hp : ∀ {m}, P m → φ)
+    {m : Mem 64} (h : (P ⋆ Q) m) : φ :=
+  let ⟨_, _, _, _, h₁, _⟩ := sep_iff.mp h; hp h₁
+
 theorem pureSep_of_sep4_1 {φ : Prop} {B C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (pureSep φ ⋆ B ⋆ C ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (B ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (pureSep φ ⋆ B ⋆ C ⋆ D) m) : φ :=
+  of_sep_l (of_sep_l fun h => (pureSep_sep_l.mp h).1) h
 
 theorem pureSep_of_sep4_2 {φ : Prop} {A C D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ pureSep φ ⋆ C ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ C ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (A ⋆ pureSep φ ⋆ C ⋆ D) m) : φ :=
+  of_sep_l (of_sep_l fun h => (pureSep_sep_r.mp h).1) h
 
 theorem pureSep_of_sep4_3 {φ : Prop} {A B D : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ pureSep φ ⋆ D) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ B ⋆ D)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (A ⋆ B ⋆ pureSep φ ⋆ D) m) : φ :=
+  of_sep_l (fun h => (pureSep_sep_r.mp h).1) h
 
 theorem pureSep_of_sep5_1 {φ : Prop} {B C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (pureSep φ ⋆ B ⋆ C ⋆ D ⋆ E) m) : φ := by
-  have h1 : (pureSep φ ⋆ (B ⋆ C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (pureSep φ ⋆ B ⋆ C ⋆ D ⋆ E) m) : φ :=
+  of_sep_l pureSep_of_sep4_1 h
 
 theorem pureSep_of_sep5_2 {φ : Prop} {A C D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ pureSep φ ⋆ C ⋆ D ⋆ E) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ C ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (A ⋆ pureSep φ ⋆ C ⋆ D ⋆ E) m) : φ :=
+  of_sep_l pureSep_of_sep4_2 h
 
 theorem pureSep_of_sep5_3 {φ : Prop} {A B D E : Mem 64 → Prop} {m : Mem 64}
-    (h : (A ⋆ B ⋆ pureSep φ ⋆ D ⋆ E) m) : φ := by
-  have h1 : (pureSep φ ⋆ (A ⋆ B ⋆ D ⋆ E)) m := sep_cast h (by ac_rfl)
-  exact (pureSep_sep_l.mp h1).1
+    (h : (A ⋆ B ⋆ pureSep φ ⋆ D ⋆ E) m) : φ :=
+  of_sep_l pureSep_of_sep4_3 h
 
 theorem region_zero_eq (p : BitVec 64) : region p 0 = emp := by
   funext m
@@ -508,25 +506,18 @@ theorem prodFromBytes_toBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesR
   have hL₂ : (R₂.toBytes b).length = R₂.size := R₂.toBytes_length b
   have hP₁ : (List.replicate (R₁.prodOff₂ R₂ - R₁.size) (0 : UInt8)).length =
       R₁.prodOff₂ R₂ - R₁.size := List.length_replicate
+  have hPreLen : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) (0 : UInt8)).length =
+      R₁.prodOff₂ R₂ := by rw [List.length_append, hL₁, hP₁]; omega
+  let tail := List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) (0 : UInt8)
   have hTake₁ : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
-      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).take
-        R₁.size = R₁.toBytes a := by
+      R₂.toBytes b ++ tail).take R₁.size = R₁.toBytes a := by
     rw [List.append_assoc, List.append_assoc,
       List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
-  have hPreLen : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) (0 : UInt8)).length =
-      R₁.prodOff₂ R₂ := by
-    rw [List.length_append, hL₁, hP₁]; omega
-  have hDrop₂ : (R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
-      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).drop
-        (R₁.prodOff₂ R₂) =
-      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0 := by
-    rw [List.append_assoc _ (R₂.toBytes b),
-      List.drop_append_of_le_length (by omega),
-      List.drop_of_length_le (by omega), List.nil_append]
   have hTake₂ : ((R₁.toBytes a ++ List.replicate (R₁.prodOff₂ R₂ - R₁.size) 0 ++
-      R₂.toBytes b ++ List.replicate (R₁.prodSize R₂ - (R₁.prodOff₂ R₂ + R₂.size)) 0).drop
-        (R₁.prodOff₂ R₂)).take R₂.size = R₂.toBytes b := by
-    rw [hDrop₂, List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
+      R₂.toBytes b ++ tail).drop (R₁.prodOff₂ R₂)).take R₂.size = R₂.toBytes b := by
+    rw [List.append_assoc _ (R₂.toBytes b), List.drop_append_of_le_length (by omega),
+      List.drop_of_length_le (by omega), List.nil_append,
+      List.take_append_of_le_length (by omega), List.take_of_length_le (by omega)]
   rw [hTake₁, hTake₂, R₁.fromBytes_toBytes, R₂.fromBytes_toBytes]
 
 theorem prodToBytes_fromBytes {α β : Type} (R₁ : BytesRep α) (R₂ : BytesRep β)

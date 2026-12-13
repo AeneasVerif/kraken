@@ -8,6 +8,8 @@ public import LeanQbe.T.Logic.Rep.Core
 public import LeanQbe.T.Logic.Rep.Owned
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Reference-Counted RAII Ownership & Lean Object Headers (`Logic.Rep.RcOwned`)
@@ -325,29 +327,27 @@ theorem LeanObjHdr.toBytes_eq_fields (h : LeanObjHdr) :
   dsimp only [LeanObjHdr.decRc, LeanObjHdr.isPersistent] at hp ⊢
   simp [hp]
 
+private theorem incRc_eq_of_ne_zero {h : LeanObjHdr} (h0 : h.rc ≠ 0#32)
+    (hno : h.rc.toNat + 1 < 2 ^ 31) :
+    h.incRc = { h with rc := h.rc + 1#32 } ∧ (h.rc + 1#32).toNat = h.rc.toNat + 1 := by
+  have hbeq0 : (h.rc == 0#32) = false := beq_false_of_ne h0
+  have hdecNo : decide (h.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
+  have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
+  refine ⟨?_, by rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt (by omega)]⟩
+  dsimp only [LeanObjHdr.incRc]
+  simp [hbeq0, hdecNo]
+
 theorem LeanObjHdr.decRc_incRc (h : LeanObjHdr) (hno : h.rc.toNat + 1 < 2 ^ 31) :
     h.incRc.decRc = h := by
   by_cases h0 : h.rc = 0#32
   · have hp : h.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
     rw [LeanObjHdr.incRc_of_persistent hp, LeanObjHdr.decRc_of_persistent hp]
-  · have hno32 : h.rc.toNat + 1 < 2 ^ 32 := by omega
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    have haddToNat : (h.rc + 1#32).toNat = h.rc.toNat + 1 := by
-      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
-    have haddNe0 : h.rc + 1#32 ≠ 0#32 := by
-      intro hz
-      have htn := congrArg BitVec.toNat hz
-      rw [haddToNat] at htn
-      change h.rc.toNat + 1 = 0 at htn
-      omega
-    have hbeq0 : (h.rc == 0#32) = false := beq_false_of_ne h0
-    have hbeqAdd : ((h.rc + 1#32) == 0#32) = false := beq_false_of_ne haddNe0
-    have haddLt : (h.rc + 1#32).toNat < 2 ^ 31 := by omega
-    have hdecNo : decide (h.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
-    have hdecAdd : decide ((h.rc + 1#32).toNat < 2 ^ 31) = true := decide_eq_true haddLt
-    dsimp only [LeanObjHdr.incRc, LeanObjHdr.decRc]
-    simp only [hbeq0, hbeqAdd, hdecNo, hdecAdd, Bool.false_eq_true, Bool.false_or,
-      Bool.not_true, ↓reduceIte, BitVec.add_sub_cancel]
+  · obtain ⟨hincEq, haddToNat⟩ := incRc_eq_of_ne_zero h0 hno
+    have haddNe0 : h.rc + 1#32 ≠ 0#32 := fun hz => by
+      have htn : (h.rc + 1#32).toNat = 0 := congrArg BitVec.toNat hz; omega
+    rw [hincEq]
+    dsimp only [LeanObjHdr.decRc]
+    simp [beq_false_of_ne haddNe0, BitVec.add_sub_cancel]; omega
 
 @[simp] theorem isTaggedScalar_zero : isTaggedScalar 0#64 = false := by
   decide
@@ -432,45 +432,19 @@ theorem RcObjHeap.decAt_incAt {β : Type} {H : RcObjHeap β} {p : BitVec 64} {e 
   by_cases h0 : e.hdr.rc = 0#32
   · have hpers : e.hdr.isPersistent = true := by simp [LeanObjHdr.isPersistent, h0]
     rw [RcObjHeap.incAt_of_persistent hp hpers, RcObjHeap.decAt_of_persistent hp hpers]
-  · have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    have haddToNat : (e.hdr.rc + 1#32).toNat = e.hdr.rc.toNat + 1 := by
-      rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
-    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne h0
-    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
-    have hincEq : e.hdr.incRc = { e.hdr with rc := e.hdr.rc + 1#32 } := by
-      dsimp only [LeanObjHdr.incRc]
-      simp [hbeq0, hdecNo]
-    have haddNe0 : e.hdr.rc + 1#32 ≠ 0#32 := by
-      intro hz
-      have htn := congrArg BitVec.toNat hz
-      rw [haddToNat] at htn
-      change e.hdr.rc.toNat + 1 = 0 at htn
-      omega
-    have hrcPos : e.hdr.rc.toNat ≠ 0 := by
-      intro hz
-      exact h0 (BitVec.eq_of_toNat_eq hz)
-    have haddNe1 : e.hdr.rc + 1#32 ≠ 1#32 := by
-      intro hz
-      have htn := congrArg BitVec.toNat hz
-      rw [haddToNat] at htn
-      change e.hdr.rc.toNat + 1 = 1 at htn
-      omega
+  · obtain ⟨hincEq, haddToNat⟩ := incRc_eq_of_ne_zero h0 hno
+    have hrcPos : e.hdr.rc.toNat ≠ 0 := fun hz => h0 (BitVec.eq_of_toNat_eq hz)
+    have haddNe0 : e.hdr.rc + 1#32 ≠ 0#32 := fun hz => by
+      have htn : (e.hdr.rc + 1#32).toNat = 0 := congrArg BitVec.toNat hz; omega
+    have haddNe1 : e.hdr.rc + 1#32 ≠ 1#32 := fun hz => by
+      have htn : (e.hdr.rc + 1#32).toNat = 1 := congrArg BitVec.toNat hz; omega
     have hnotPers : e.hdr.incRc.isPersistent = false := by
-      rw [hincEq]
-      exact beq_false_of_ne haddNe0
-    have hnotExcl : e.hdr.incRc.isExcl = false := by
-      rw [hincEq]
-      exact beq_false_of_ne haddNe1
+      rw [hincEq]; exact beq_false_of_ne haddNe0
+    have hnotExcl : e.hdr.incRc.isExcl = false := by rw [hincEq]; exact beq_false_of_ne haddNe1
     have hincLt : e.hdr.incRc.rc.toNat < 2 ^ 31 := by
-      rw [hincEq]
-      change (e.hdr.rc + 1#32).toNat < 2 ^ 31
-      omega
+      rw [hincEq]; change (e.hdr.rc + 1#32).toNat < 2 ^ 31; omega
     dsimp only [RcObjHeap.incAt, RcObjHeap.decAt]
-    rw [hp]
-    dsimp only
-    rw [RcObjHeap.insert_self]
-    dsimp only
+    rw [hp]; dsimp only; rw [RcObjHeap.insert_self]; dsimp only
     simp only [hnotPers, hnotExcl, hincLt, Bool.false_eq_true, ↓reduceIte,
       LeanObjHdr.decRc_incRc e.hdr hno, RcObjHeap.insert_insert_same]
     exact RcObjHeap.insert_self_eq hp
@@ -776,17 +750,9 @@ theorem RcObjCellAt.to_region {β : Type} (R : BytesRep β) {p : BitVec 64} {e :
     refine sep_mono2 (sep_mono2 ?_ (fun _ h => h)) ?_ m hm
     · exact fun _ h => LeanObjHdr.bytesRep.atPtr_to_region h
     · exact fun _ h => R.atPtr_to_region h
-  have hm2 : ((region p 8 ⋆ region (p + 8#64) (rcObjPayOff R - 8)) ⋆
-      region (p + BitVec.ofNat 64 (rcObjPayOff R)) R.size) m :=
-    sep_cast hm1 (by ac_rfl)
-  have hPad : (region p 8 ⋆ region (p + 8#64) (rcObjPayOff R - 8)) =
-      region p (rcObjPayOff R) := by
-    have hsplit := region_split_add p 8 (rcObjPayOff R - 8) (by omega)
-    rw [Nat.add_sub_of_le hle] at hsplit
-    exact hsplit.symm
-  rw [hPad] at hm2
-  have hFull := region_split_add p (rcObjPayOff R) R.size hfit
-  exact (congrFun hFull m).mpr hm2
+  rw [← region_split_add p 8 (rcObjPayOff R - 8) (by omega), Nat.add_sub_of_le hle,
+    ← region_split_add p (rcObjPayOff R) R.size hfit] at hm1
+  exact hm1
 
 theorem RcObjHeap.setVal_preserves_wf {β : Type} {H : RcObjHeap β} {p : BitVec 64}
     {e : RcObjEntry β} (hp : H p = some e) (hno : e.hdr.rc.toNat + 1 < 2 ^ 31) (v' : β) :
@@ -839,8 +805,9 @@ theorem rcObjRefArgPred_persistent {β : Type} (R : BytesRep β)
     {p : BitVec 64} {e : RcObjEntry β} {F : Mem 64 → Prop} {m : Mem 64}
     (_hp0 : p ≠ 0#64) (_hSc : isTaggedScalar p = false) (_hPers : e.hdr.isPersistent = true)
     (hm : (RcObjCellAt R p e ⋆ F) m) :
-    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m :=
-  sep_cast (rcObjRefArgPred_intro_priv (p := p) hm) (by ac_rfl)
+    (RcObjCellAt R p e ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+  have h0 := rcObjRefArgPred_intro_priv (p := p) hm
+  fperm h0
 
 /-- Linear spatial ownership-gated intro for a freshly allocated exclusive (`m_rc = 1`) heap
 object backed by `RcObjCellAt R p e`. Consumes the untracked `RcObjCellAt` and produces
@@ -860,7 +827,18 @@ theorem rcObjRefArgPred_alloc {β : Type} (R : BytesRep β)
       (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m :=
     sep_pure_l.mpr ⟨hBound, by rwa [Std.ExtHashMap.emp_sep]⟩
   dsimp only [RcTrackedCellAt]
-  exact sep_cast hm2 (by ac_rfl)
+  fperm hm2
+
+private theorem RcObjCellAt.step_hdr_frame {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {e : RcObjEntry β} {hdr' : LeanObjHdr} {F : Mem 64 → Prop} {m m' : Mem 64}
+    (hm : (RcObjCellAt R p e ⋆ F) m)
+    (hStep : ∀ (G : Mem 64 → Prop),
+      (cell64 p e.hdr.toWord ⋆ G) m → (cell64 p hdr'.toWord ⋆ G) m') :
+    (RcObjCellAt R p { e with hdr := hdr' } ⋆ F) m' := by
+  dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hm ⊢
+  have hm1 := hStep (region (p + 8#64) (rcObjPayOff R - 8) ⋆
+    R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F) (by fperm hm)
+  fperm hm1
 
 /-- Lift a physical refcount increment (`cell64 p e.hdr.toWord ↦ cell64 p e.hdr.incRc.toWord`)
 into `RcTrackedCellAt`, preserving `issued` so exactly one additional handle may be minted via
@@ -874,35 +852,20 @@ theorem RcTrackedCellAt.lift_inc {β : Type} (R : BytesRep β)
     (RcTrackedCellAt R p { e with hdr := e.hdr.incRc } issued ⋆ F) m' := by
   dsimp only [RcTrackedCellAt] at hm ⊢
   have hmP : (pureSep (e.hdr.isPersistent = true ∨ issued ≤ e.hdr.rc.toNat) ⋆
-      (RcObjCellAt R p e ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (RcObjCellAt R p e ⋆ F)) m := by fperm hm
   obtain ⟨hInv, hmRest⟩ := sep_pure_l.mp hmP
   rw [Std.ExtHashMap.emp_sep] at hmRest
   have hNotPers : e.hdr.isPersistent = false := beq_false_of_ne hNonPers
-  have hLe : issued ≤ e.hdr.rc.toNat := by
-    rcases hInv with hp | hle
-    · exact absurd hp (by rw [hNotPers]; decide)
-    · exact hle
-  have hIncNat : e.hdr.incRc.rc.toNat = e.hdr.rc.toNat + 1 := by
-    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNonPers
-    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hNoOv
-    have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    dsimp only [LeanObjHdr.incRc]
-    simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
-  have hCellStep : (RcObjCellAt R p { e with hdr := e.hdr.incRc } ⋆ F) m' := by
-    dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hmRest ⊢
-    have hmSplit : (cell64 p e.hdr.toWord ⋆
-        (region (p + 8#64) (rcObjPayOff R - 8) ⋆
-          R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F)) m :=
-      sep_cast hmRest (by ac_rfl)
-    exact sep_cast (hStep _ hmSplit) (by ac_rfl)
+  have hLe : issued ≤ e.hdr.rc.toNat :=
+    hInv.elim (fun hp => absurd hp (by rw [hNotPers]; decide)) id
+  obtain ⟨hincEq, haddToNat⟩ := incRc_eq_of_ne_zero hNonPers hNoOv
+  have hCellStep := RcObjCellAt.step_hdr_frame R hmRest hStep
   have hBound' : e.hdr.incRc.isPersistent = true ∨ issued ≤ e.hdr.incRc.rc.toNat :=
-    Or.inr (by rw [hIncNat]; omega)
+    Or.inr (by rw [hincEq]; dsimp only; omega)
   have hm' : (pureSep (e.hdr.incRc.isPersistent = true ∨ issued ≤ e.hdr.incRc.rc.toNat) ⋆
       (RcObjCellAt R p { e with hdr := e.hdr.incRc } ⋆ F)) m' :=
     sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 /-- Linear spatial ownership-gated handle duplication backed by an incremented tracked cell
 `RcTrackedCellAt R p e' issued` with `e'.hdr = e.hdr.incRc` (`rc ≥ 2`) and remaining budget
@@ -917,28 +880,18 @@ theorem rcObjRefArgPred_share_dup {β : Type} (R : BytesRep β)
       rcObjRefArgPred (p, ()) p ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
   dsimp only [RcTrackedCellAt] at hm ⊢
   have hmP : (pureSep (e'.hdr.isPersistent = true ∨ issued ≤ e'.hdr.rc.toNat) ⋆
-      (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m := sep_cast hm (by ac_rfl)
+      (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m := by fperm hm
   obtain ⟨_, hmRest⟩ := sep_pure_l.mp hmP
   rw [Std.ExtHashMap.emp_sep] at hmRest
-  have hIncNat : e'.hdr.rc.toNat = e.hdr.rc.toNat + 1 := by
-    rw [hInc]
-    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNonPers
-    have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hNoOv
-    have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
-    have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-    dsimp only [LeanObjHdr.incRc]
-    simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
-    rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
+  obtain ⟨hincEq, haddToNat⟩ := incRc_eq_of_ne_zero hNonPers hNoOv
   have hBound' : e'.hdr.isPersistent = true ∨ issued + 1 ≤ e'.hdr.rc.toNat :=
-    Or.inr (by rw [hIncNat]; omega)
-  have hmDup : (rcObjRefArgPred (p, ()) p ⋆
-      (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
-    rcObjRefArgPred_intro_priv (p := p) hmRest
+    Or.inr (by rw [hInc, hincEq]; dsimp only; omega)
+  have hmDup := rcObjRefArgPred_intro_priv (p := p) hmRest
   have hmOut : (pureSep (e'.hdr.isPersistent = true ∨ issued + 1 ≤ e'.hdr.rc.toNat) ⋆
       (rcObjRefArgPred (p, ()) p ⋆
         (RcObjCellAt R p e' ⋆ rcObjRefArgPred (p, ()) p ⋆ F))) m :=
     sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
-  exact sep_cast hmOut (by ac_rfl)
+  fperm hmOut
 
 /-- Consume the final owned handle of an exclusive (`m_rc = 1`, `issued = 1`) tracked cell,
 returning the raw `RcObjCellAt R p e` ready for deallocation. -/
@@ -949,7 +902,7 @@ theorem rcObjRefArgPred_drop_excl {β : Type} (R : BytesRep β)
     (RcObjCellAt R p e ⋆ F) m := by
   dsimp only [RcTrackedCellAt] at hm
   have hmP : (pureSep (e.hdr.isPersistent = true ∨ 1 ≤ e.hdr.rc.toNat) ⋆
-      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := sep_cast hm (by ac_rfl)
+      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := by fperm hm
   obtain ⟨_, hmRest⟩ := sep_pure_l.mp hmP
   rw [Std.ExtHashMap.emp_sep] at hmRest
   exact rcObjRefArgPred_elim_priv hmRest
@@ -965,43 +918,32 @@ theorem rcObjRefArgPred_drop_shared {β : Type} (R : BytesRep β)
     (RcTrackedCellAt R p { e with hdr := e.hdr.decRc } issued ⋆ F) m' := by
   dsimp only [RcTrackedCellAt] at hm ⊢
   have hmP : (pureSep (e.hdr.isPersistent = true ∨ issued + 1 ≤ e.hdr.rc.toNat) ⋆
-      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := sep_cast hm (by ac_rfl)
+      (rcObjRefArgPred (p, ()) p ⋆ (RcObjCellAt R p e ⋆ F))) m := by fperm hm
   obtain ⟨hInv, hmRest⟩ := sep_pure_l.mp hmP
   rw [Std.ExtHashMap.emp_sep] at hmRest
   have hmCell : (RcObjCellAt R p e ⋆ F) m := rcObjRefArgPred_elim_priv hmRest
-  have hGt1 : 1 < e.hdr.rc.toNat := by
-    dsimp only [LeanObjHdr.isShared] at hShared
-    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).1
-  have hLt31 : e.hdr.rc.toNat < 2 ^ 31 := by
-    dsimp only [LeanObjHdr.isShared] at hShared
-    exact of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).2
-  have hNe0 : e.hdr.rc ≠ 0#32 := by
-    intro h0; rw [h0] at hGt1; simp at hGt1
+  have hGt1 : 1 < e.hdr.rc.toNat :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).1
+  have hLt31 : e.hdr.rc.toNat < 2 ^ 31 :=
+    of_decide_eq_true (Bool.and_eq_true_iff.mp hShared).2
+  have hNe0 : e.hdr.rc ≠ 0#32 := fun h0 => by rw [h0] at hGt1; simp at hGt1
   have hNotPers : e.hdr.isPersistent = false := beq_false_of_ne hNe0
-  have hLe : issued + 1 ≤ e.hdr.rc.toNat := by
-    rcases hInv with hp | hle
-    · exact absurd hp (by rw [hNotPers]; decide)
-    · exact hle
+  have hLe : issued + 1 ≤ e.hdr.rc.toNat :=
+    hInv.elim (fun hp => absurd hp (by rw [hNotPers]; decide)) id
   have hDecNat : e.hdr.decRc.rc.toNat = e.hdr.rc.toNat - 1 := by
-    have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hNe0
     have hdecLt : decide (e.hdr.rc.toNat < 2 ^ 31) = true := decide_eq_true hLt31
     dsimp only [LeanObjHdr.decRc]
-    simp only [hbeq0, hdecLt, Bool.false_or, Bool.not_true, Bool.false_eq_true, ↓reduceIte]
+    simp only [beq_false_of_ne hNe0, hdecLt, Bool.false_or, Bool.not_true,
+      Bool.false_eq_true, ↓reduceIte]
     have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
     rw [BitVec.toNat_sub_of_le (by change (1#32 : BitVec 32).toNat ≤ e.hdr.rc.toNat; omega), h1]
-  have hCellStep : (RcObjCellAt R p { e with hdr := e.hdr.decRc } ⋆ F) m' := by
-    dsimp only [RcObjCellAt, LeanObjHdr.bytesRep, BytesRep.mkRegHandle] at hmCell ⊢
-    have hmSplit : (cell64 p e.hdr.toWord ⋆
-        (region (p + 8#64) (rcObjPayOff R - 8) ⋆
-          R.atPtr (p + BitVec.ofNat 64 (rcObjPayOff R)) e.val ⋆ F)) m :=
-      sep_cast hmCell (by ac_rfl)
-    exact sep_cast (hStep _ hmSplit) (by ac_rfl)
+  have hCellStep := RcObjCellAt.step_hdr_frame R hmCell hStep
   have hBound' : e.hdr.decRc.isPersistent = true ∨ issued ≤ e.hdr.decRc.rc.toNat :=
     Or.inr (by rw [hDecNat]; omega)
   have hm' : (pureSep (e.hdr.decRc.isPersistent = true ∨ issued ≤ e.hdr.decRc.rc.toNat) ⋆
       (RcObjCellAt R p { e with hdr := e.hdr.decRc } ⋆ F)) m' :=
     sep_pure_l.mpr ⟨hBound', by rwa [Std.ExtHashMap.emp_sep]⟩
-  exact sep_cast hm' (by ac_rfl)
+  fperm hm'
 
 /-- Clean constructor for `RcOwnedRep.decValSpec` without unfolding `OwnedRep.dtorValSpec`. -/
 theorem RcOwnedRep.decValSpec_intro {α ρ : Type} (O : RcOwnedRep α ρ)
@@ -1038,18 +980,9 @@ theorem rcObjRefWf_share_preserves {β : Type} (heapInv : RcObjHeap β → Mem 6
         · dsimp only [RcObjHeap.incAt]; rw [hmem]; exact RcObjHeap.insert_self H p _
         · by_cases hrc0 : e.hdr.rc = 0#32
           · have hp : e.hdr.isPersistent = true := by simp [LeanObjHdr.isPersistent, hrc0]
-            rw [LeanObjHdr.incRc_of_persistent hp]
-            exact hno
-          · have hbeq0 : (e.hdr.rc == 0#32) = false := beq_false_of_ne hrc0
-            have hdecNo : decide (e.hdr.rc.toNat + 1 < 2 ^ 31) = true := decide_eq_true hno
-            have hno32 : e.hdr.rc.toNat + 1 < 2 ^ 32 := by omega
-            have h1 : (1#32 : BitVec 32).toNat = 1 := rfl
-            dsimp only [LeanObjHdr.incRc]
-            simp only [hbeq0, hdecNo, Bool.false_or, Bool.not_true, Bool.false_eq_true,
-              ↓reduceIte]
-            change (e.hdr.rc + 1#32).toNat + 1 < 2 ^ 31
-            rw [BitVec.toNat_add, h1, Nat.mod_eq_of_lt hno32]
-            omega
+            rw [LeanObjHdr.incRc_of_persistent hp]; exact hno
+          · obtain ⟨hincEq, haddToNat⟩ := incRc_eq_of_ne_zero hrc0 hno
+            rw [hincEq]; dsimp only; omega
 
 /-- Non-vacuity witness: `(rcObjRefOwnedRep heapInv).incValSpec` is directly inhabitable for any
 tagged scalar handle `mkTaggedScalar n` over any heap invariant state `heapInv H m`. -/
@@ -1063,15 +996,33 @@ theorem rcObjRefOwnedRep_incValSpec_nonvacuous_scalar {β : Type}
   have hSc : isTaggedScalar p = true := isTaggedScalar_mkTaggedScalar n
   refine ⟨H, p, F, Or.inr (Or.inl hSc), ?_, ?_, ?_⟩
   · intro H' hShare
-    dsimp only [rcObjRefOwnedRep] at hShare
-    subst hShare
-    exact Or.inr (Or.inl hSc)
-  · exact sep_cast (rcObjRefArgPred_scalar hSc hm) (by ac_rfl)
+    dsimp only [rcObjRefOwnedRep] at hShare; subst hShare; exact Or.inr (Or.inl hSc)
+  · have h0 := rcObjRefArgPred_scalar hSc hm; fperm h0
   · intro H' m' hShare _ hm'
     dsimp only [rcObjRefOwnedRep] at hShare hm'
-    simp only [hSc, or_true, ↓reduceIte] at hShare
-    subst hShare
-    exact hm'
+    simp only [hSc, or_true, ↓reduceIte] at hShare; subst hShare; exact hm'
+
+private theorem singleRcObjHeapInv_alloc_intro {β : Type} (R : BytesRep β)
+    {p : BitVec 64} {csSz : BitVec 16} {other tag : BitVec 8} {v : β}
+    {F : Mem 64 → Prop} {m : Mem 64}
+    (hp0 : p ≠ 0#64) (hSc : isTaggedScalar p = false)
+    (hm : (RcObjCellAt R p { hdr := { rc := 1#32, csSz, other, tag }, val := v } ⋆ F) m) :
+    let e : RcObjEntry β := { hdr := { rc := 1#32, csSz, other, tag }, val := v }
+    let H1 := RcObjHeap.empty.insert p e
+    RcObjRefWf H1 p ∧
+      (singleRcObjHeapInv R p H1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
+  intro e H1
+  have hmem : H1 p = some e := RcObjHeap.insert_self RcObjHeap.empty p e
+  have hExcl : e.hdr.isExcl = true := by change (1#32 == 1#32) = true; decide
+  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31; decide
+  have hOthers : ∀ q, q ≠ p → H1 q = none := fun _ hne => RcObjHeap.insert_ne RcObjHeap.empty hne e
+  have hmCell := rcObjRefArgPred_alloc R hp0 hSc hExcl hm
+  refine ⟨Or.inr (Or.inr ⟨e, hmem, hno⟩), ?_⟩
+  dsimp only [singleRcObjHeapInv]; rw [hmem]; dsimp only
+  have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
+      (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
+    sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
+  fperm hPure
 
 /-- Non-vacuity witness: `(rcObjRefOwnedRep (singleRcObjHeapInv R p)).incValSpec` is directly
 inhabitable for a concrete exclusive (`rc = 1`) heap object cell `RcObjCellAt R p e`, advancing
@@ -1088,36 +1039,15 @@ theorem rcObjRefOwnedRep_incValSpec_nonvacuous_alloc {β : Type} (R : BytesRep �
       (fun () m' =>
         (singleRcObjHeapInv R p (H1.incAt p) ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m') X := by
   intro e H1
-  have hmem : H1 p = some e := RcObjHeap.insert_self RcObjHeap.empty p e
-  have hExcl : e.hdr.isExcl = true := by change (1#32 == 1#32) = true; decide
-  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by
-    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31
-    decide
-  have hwf : RcObjRefWf H1 p := Or.inr (Or.inr ⟨e, hmem, hno⟩)
-  have hroom : ∀ e', H1 p = some e' → e'.hdr.rc.toNat + 2 < 2 ^ 31 := by
-    intro e' he'
-    rw [hmem] at he'
-    cases he'
-    change (1#32 : BitVec 32).toNat + 2 < 2 ^ 31
-    decide
-  have hOthers : ∀ q, q ≠ p → H1 q = none := fun q hne =>
-    RcObjHeap.insert_ne RcObjHeap.empty hne e
-  have hmCell := rcObjRefArgPred_alloc R hp0 hSc hExcl hm
-  have hmInv : (singleRcObjHeapInv R p H1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
-    dsimp only [singleRcObjHeapInv]
-    rw [hmem]
-    dsimp only
-    have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
-        (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
-      sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
-    exact sep_cast hPure (by ac_rfl)
+  obtain ⟨hwf, hmInv⟩ := singleRcObjHeapInv_alloc_intro R hp0 hSc hm
+  have hroom : ∀ e', H1 p = some e' → e'.hdr.rc.toNat + 2 < 2 ^ 31 := fun e' he' => by
+    dsimp only [H1] at he'; rw [RcObjHeap.insert_self] at he'; cases he'
+    change (1#32 : BitVec 32).toNat + 2 < 2 ^ 31; decide
   refine ⟨H1, p, F, hwf, rcObjRefWf_share_preserves (singleRcObjHeapInv R p) hwf hroom,
-    hmInv, ?_⟩
-  intro H' m' hShare _ hm'
+    hmInv, fun H' m' hShare _ hm' => ?_⟩
   dsimp only [rcObjRefOwnedRep] at hShare hm'
   simp only [hp0, hSc, Bool.false_eq_true, or_self, ↓reduceIte] at hShare
-  subst hShare
-  exact hm'
+  subst hShare; exact hm'
 
 /-- Non-vacuity witness: `(rcObjRefOwnedRep (singleRcObjHeapInv R p)).decValSpec` is directly
 inhabitable for a concrete exclusive (`rc = 1`) heap object cell `RcObjCellAt R p e`, restoring
@@ -1130,39 +1060,22 @@ theorem rcObjRefOwnedRep_decValSpec_nonvacuous_alloc {β : Type} (R : BytesRep �
     (X : XPost) :
     (rcObjRefOwnedRep (singleRcObjHeapInv R p)).decValSpec (p, ()) m
       (fun () m' => (singleRcObjHeapInv R p RcObjHeap.empty ⋆ F) m') X := by
-  let e : RcObjEntry β := { hdr := { rc := 1#32, csSz, other, tag }, val := v }
-  let H1 := RcObjHeap.empty.insert p e
-  have hmem : H1 p = some e := RcObjHeap.insert_self RcObjHeap.empty p e
-  have hExcl : e.hdr.isExcl = true := by change (1#32 == 1#32) = true; decide
-  have hNotPers : e.hdr.isPersistent = false := by change (1#32 == 0#32) = false; decide
-  have hno : e.hdr.rc.toNat + 1 < 2 ^ 31 := by
-    change (1#32 : BitVec 32).toNat + 1 < 2 ^ 31
-    decide
-  have hwf : RcObjRefWf H1 p := Or.inr (Or.inr ⟨e, hmem, hno⟩)
-  have hOthers : ∀ q, q ≠ p → H1 q = none := fun q hne =>
-    RcObjHeap.insert_ne RcObjHeap.empty hne e
-  have hmCell := rcObjRefArgPred_alloc R hp0 hSc hExcl hm
-  have hmInv : (singleRcObjHeapInv R p H1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F) m := by
-    dsimp only [singleRcObjHeapInv]
-    rw [hmem]
-    dsimp only
-    have hPure : (pureSep (∀ q, q ≠ p → H1 q = none) ⋆
-        (RcTrackedCellAt R p e 1 ⋆ rcObjRefArgPred (p, ()) p ⋆ F)) m :=
-      sep_pure_l.mpr ⟨hOthers, by rwa [Std.ExtHashMap.emp_sep]⟩
-    exact sep_cast hPure (by ac_rfl)
-  refine RcOwnedRep.decValSpec_intro (rcObjRefOwnedRep (singleRcObjHeapInv R p)) H1 p F hwf
-    hmInv ?_
-  intro H' m' hDrop hm'
+  obtain ⟨hwf, hmInv⟩ := singleRcObjHeapInv_alloc_intro R hp0 hSc hm
+  refine RcOwnedRep.decValSpec_intro (rcObjRefOwnedRep (singleRcObjHeapInv R p)) _ p F hwf
+    hmInv fun H' m' hDrop hm' => ?_
   dsimp only [rcObjRefOwnedRep] at hDrop hm'
   simp only [hp0, hSc, Bool.false_eq_true, or_self, ↓reduceIte] at hDrop
-  have hDec : H1.decAt p = RcObjHeap.empty := by
+  have hDec : (RcObjHeap.empty.insert p { hdr := { rc := 1#32, csSz, other, tag }, val := v }).decAt
+      p = RcObjHeap.empty := by
     dsimp only [RcObjHeap.decAt]
-    rw [hmem]
+    rw [RcObjHeap.insert_self]
+    have hNotPers : ({ rc := 1#32, csSz, other, tag } : LeanObjHdr).isPersistent = false := by
+      change (1#32 == 0#32) = false; decide
+    have hExcl : ({ rc := 1#32, csSz, other, tag } : LeanObjHdr).isExcl = true := by
+      change (1#32 == 1#32) = true; decide
     simp only [hNotPers, hExcl, Bool.false_eq_true, ↓reduceIte]
     exact RcObjHeap.erase_insert_of_none rfl
-  rw [hDec] at hDrop
-  subst hDrop
-  exact hm'
+  rw [hDec] at hDrop; subst hDrop; exact hm'
 
 end
 

@@ -10,6 +10,8 @@ public import LeanQbe.T.Logic.Rep.Array
 public import LeanQbe.T.Logic.Rep.Slice
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Resource-Indexed RAII Ownership, Move Linearity & `dyn_buffer` (`Logic.Rep.Owned`)
@@ -854,12 +856,9 @@ theorem discharge_dynBuf_dtor_c0_free {α : Type} (R : BytesRep α)
       live' = (if st.buf = 0#64 then live else live.erase st.buf) →
       (heapInv live' ⋆ R_fr) m' → Q () m') :
     Γ "c0_free" [i64, i64] [] (h, st.buf, ()) m Q X := by
-  rw [sep_comm (heapInv live), sep_assoc] at hm
-  obtain ⟨hmReg, hlive⟩ := DynBufPayload.to_region_frame R hwf hne hm
-  have hmFree : (heapInv live ⋆ region st.buf st.bufCap ⋆ R_fr) m := by
-    rw [← sep_assoc, sep_comm (region st.buf st.bufCap)] at hmReg
-    exact hmReg
-  exact hFree st.bufCap hlive hmFree fun m' hm' =>
+  obtain ⟨hmReg, hlive⟩ :=
+    DynBufPayload.to_region_frame R hwf hne (F := heapInv live ⋆ R_fr) (m := m) (by fperm hm)
+  exact hFree st.bufCap hlive (by fperm hmReg) fun m' hm' =>
     hQ (live.erase st.buf) m' (by simp [hne]) hm'
 
 theorem DynBufPayload.open_push_slot_frame {α : Type} (R : BytesRep α) {live : LiveAllocMap}
@@ -882,18 +881,11 @@ theorem DynBufPayload.open_push_slot_frame {α : Type} (R : BytesRep α) {live :
     Nat.le_trans (Nat.mul_le_mul_left R.size hlt) hcapBytes
   have hrem : st.bufCap - R.size * st.xs.length =
       R.size + (st.bufCap - R.size * (st.xs.length + 1)) := by
-    rw [Nat.mul_add, Nat.mul_one] at h1 ⊢
-    omega
-  have hremFit : R.size + (st.bufCap - R.size * (st.xs.length + 1)) ≤ 2 ^ 64 := by omega
-  have hmSplit : (region (st.buf + BitVec.ofNat 64 (R.size * st.xs.length)) R.size ⋆
-      (arrayBy R.toRep st.buf st.xs ⋆
-        region (st.buf + BitVec.ofNat 64 (R.size * (st.xs.length + 1)))
-          (st.bufCap - R.size * (st.xs.length + 1)) ⋆ F)) m := by
-    rw [hrem, region_split_add _ R.size _ hremFit, BitVec.add_assoc, ← BitVec.ofNat_add,
-      show R.size * st.xs.length + R.size = R.size * (st.xs.length + 1) by
-        rw [Nat.mul_add, Nat.mul_one]] at hm
-    exact sep_cast hm (by ac_rfl)
-  exact R.of_region_frame hmSplit hSurj
+    rw [Nat.mul_add, Nat.mul_one] at h1 ⊢; omega
+  rw [hrem, region_split_add _ R.size _ (by omega), BitVec.add_assoc, ← BitVec.ofNat_add,
+    show R.size * st.xs.length + R.size = R.size * (st.xs.length + 1) by
+      rw [Nat.mul_add, Nat.mul_one]] at hm
+  exact R.of_region_frame (by fperm hm) hSurj
 
 theorem DynBufPayload.close_push_slot_frame {α : Type} (R : BytesRep α) {live : LiveAllocMap}
     {st : DynBufState α} {v : α} {F : Mem 64 → Prop} {m : Mem 64}
@@ -907,7 +899,15 @@ theorem DynBufPayload.close_push_slot_frame {α : Type} (R : BytesRep α) {live 
   dsimp only [DynBufPayload]
   simp only [hne, ↓reduceIte, List.length_append, List.length_singleton]
   rw [arrayBy_append_singleton]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
+
+private theorem arrayBy_u64_6_eq (p w0 w1 w2 w3 w4 w5 : BitVec 64) :
+    arrayBy Rep.u64 p [w0, w1, w2, w3, w4, w5] =
+      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
+        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) := by
+  dsimp only [arrayBy, BytesRep.u64, BytesRep.scalar, Ty.bytes]
+  simp only [BitVec.add_assoc, sep_emp]
+  sep_perm
 
 theorem region48_open_cells6_frame {p : BitVec 64} {F : Mem 64 → Prop} {m : Mem 64}
     (hm : (region p 48 ⋆ F) m) :
@@ -917,30 +917,16 @@ theorem region48_open_cells6_frame {p : BitVec 64} {F : Mem 64 → Prop} {m : Me
   obtain ⟨ws, hlen, harr⟩ := region_to_arrayBy_frame BytesRep.u64 6 (by decide) hm
   rcases ws with _ | ⟨w0, _ | ⟨w1, _ | ⟨w2, _ | ⟨w3, _ | ⟨w4, _ | ⟨w5, _ | _⟩⟩⟩⟩⟩⟩ <;>
     try (simp at hlen; done)
-  refine ⟨w0, w1, w2, w3, w4, w5, ?_⟩
-  have heq : arrayBy Rep.u64 p [w0, w1, w2, w3, w4, w5] =
-      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) := by
-    dsimp only [arrayBy, BytesRep.u64, BytesRep.scalar, Ty.bytes]
-    simp only [BitVec.add_assoc, sep_emp]
-    ac_rfl
-  rwa [heq] at harr
+  exact ⟨w0, w1, w2, w3, w4, w5, by rwa [arrayBy_u64_6_eq] at harr⟩
 
 theorem cells6_to_region48_frame {p : BitVec 64} {w0 w1 w2 w3 w4 w5 : BitVec 64}
     {F : Mem 64 → Prop} {m : Mem 64}
     (hm : ((cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
       cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) ⋆ F) m) :
     (region p 48 ⋆ F) m := by
-  have heq : arrayBy Rep.u64 p [w0, w1, w2, w3, w4, w5] =
-      (cell64 p w0 ⋆ cell64 (p + 8#64) w1 ⋆ cell64 (p + 16#64) w2 ⋆
-        cell64 (p + 24#64) w3 ⋆ cell64 (p + 32#64) w4 ⋆ cell64 (p + 40#64) w5) := by
-    dsimp only [arrayBy, BytesRep.u64, BytesRep.scalar, Ty.bytes]
-    simp only [BitVec.add_assoc, sep_emp]
-    ac_rfl
-  rw [← heq] at hm
+  rw [← arrayBy_u64_6_eq] at hm
   exact arrayBy_to_region_frame BytesRep.u64
-    (xs := [w0, w1, w2, w3, w4, w5])
-    (by change 8 * 6 ≤ 2 ^ 64; decide) hm
+    (xs := [w0, w1, w2, w3, w4, w5]) (by change 8 * 6 ≤ 2 ^ 64; decide) hm
 
 end
 

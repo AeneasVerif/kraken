@@ -12,6 +12,8 @@ public import LeanQbe.T.Logic.Rep.Owned
 public import LeanQbe.T.Logic.Rep.Functor
 import LeanQbe.T.OpsLemmas
 import LeanQbe.T.Logic.MemLemmas
+import LeanQbe.T.Logic.FrameCalc.Tactic
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Representation-Polymorphic C++0 Kernel Containers (`Logic.Rep.Containers`)
@@ -740,26 +742,6 @@ end
 
 public section
 
-private theorem region_split_cont (a : BitVec 64) (n₁ n₂ : Nat) (h : n₁ + n₂ ≤ 2 ^ 64) :
-    region a (n₁ + n₂) = (region a n₁ ⋆ region (a + BitVec.ofNat 64 n₁) n₂) := by
-  funext m
-  apply propext
-  constructor
-  · rintro ⟨bs, hl, rfl⟩
-    have htake : (bs.take n₁).length = n₁ := List.length_take_of_le (by omega)
-    have hdrop : (bs.drop n₁).length = n₂ := by rw [List.length_drop]; omega
-    have happ := Mem.At_append_sep (bs.take n₁) (bs.drop n₁) a (by omega)
-    rw [List.take_append_drop, htake] at happ
-    obtain ⟨m₁, m₂, hu, hd, h₁, h₂⟩ := sep_iff.mp ((congrFun happ (bs.At a)).mp rfl)
-    exact sep_iff.mpr ⟨m₁, m₂, hu, hd, ⟨bs.take n₁, htake, h₁.symm⟩,
-      ⟨bs.drop n₁, hdrop, h₂.symm⟩⟩
-  · intro hsep
-    obtain ⟨m₁, m₂, hu, hd, ⟨bs₁, hl₁, rfl⟩, ⟨bs₂, hl₂, rfl⟩⟩ := sep_iff.mp hsep
-    have happ := Mem.At_append_sep bs₁ bs₂ a (by omega)
-    rw [hl₁] at happ
-    exact ⟨bs₁ ++ bs₂, by rw [List.length_append]; omega,
-      ((congrFun happ m).mpr (sep_iff.mpr ⟨_, _, hu, hd, rfl, rfl⟩)).symm⟩
-
 /-! ### 4.1 `optional<T>` & `expected<T, E>` Pure Laws -/
 
 @[simp] theorem OptArgPred_none {α : Type} (R : Rep α) (vArgs : Tup Val R.abi.valTys) :
@@ -864,7 +846,7 @@ theorem arenaBuf_close_push_slot {α : Type} (R : BytesRep α) {st : ArenaBufSta
     (ArenaBufPayload R { st with xs := st.xs ++ [v] } ⋆ F) m := by
   dsimp only [ArenaBufPayload]
   rw [← arrayBySlack_snoc R.toRep st.cap st.data st.xs v]
-  exact sep_cast hm (by ac_rfl)
+  fperm hm
 
 theorem arenaBuf_to_region {α : Type} (R : BytesRep α) {st : ArenaBufState α} {m : Mem 64}
     (hle : st.xs.length ≤ st.cap) (hfit : R.size * st.cap ≤ 2 ^ 64)
@@ -913,7 +895,7 @@ theorem arenaBuf_pop_slot {α : Type} (R : BytesRep α) {st : ArenaBufState α} 
     rw [BitVec.add_assoc, ← BitVec.ofNat_add, hlenEq, Nat.mul_add, Nat.mul_one]
   rw [htkLen]
   refine sep_mono_r (fun _ h => ?_) hmReg
-  rw [← hptr, ← region_split_cont _ R.size _ hremFit, hsum] at h
+  rw [← hptr, ← region_split_add _ R.size _ hremFit, hsum] at h
   exact h
 
 /-! ### 4.3 Pure `RBTree` BST, Ordering, Insertion & Red-Black Height Theorems -/
@@ -1165,7 +1147,13 @@ private theorem region_merge_cont {p : BitVec 64} {n₁ n₂ : Nat} {m : Mem 64}
     (hfit : n₁ + n₂ ≤ 2 ^ 64)
     (h : (region p n₁ ⋆ region (p + BitVec.ofNat 64 n₁) n₂) m) :
     region p (n₁ + n₂) m := by
-  rwa [region_split_cont p n₁ n₂ hfit]
+  rwa [region_split_add p n₁ n₂ hfit]
+
+private theorem merge_region_atPtr {α : Type} (R : BytesRep α) {p : BitVec 64}
+    {n mSz : Nat} {a : α} {m : Mem 64} (hmEq : n + R.size = mSz) (hfit : mSz ≤ 2 ^ 64)
+    (h : (region p n ⋆ R.atPtr (p + BitVec.ofNat 64 n) a) m) :
+    region p mSz m :=
+  hmEq ▸ region_merge_cont (hmEq ▸ hfit) (sep_mono_r (fun _ => R.atPtr_to_region) h)
 
 /-- Collapse a single `RBNodeAt` back to a contiguous `region p lay.nodeSize` for deallocation. -/
 theorem RBNodeAt.to_region {κ ν : Type} (RK : BytesRep κ) (RV : BytesRep ν) {lay : RBNodeLayout}
@@ -1185,10 +1173,8 @@ theorem RBNodeAt.to_region {κ ν : Type} (RK : BytesRep κ) (RV : BytesRep ν) 
       cell (t := i8) (p + BitVec.ofNat 64 lay.colorOff) c.toByte ⋆
       region (p + BitVec.ofNat 64 (lay.colorOff + 1)) (lay.nodeSize - (lay.colorOff + 1))) m := by
     refine sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ =>
-      sep_mono (fun _ => sep_mono (fun _ => sep_mono ?_)))))) hm
-    intro f hf
-    have hreg := sep_mono (fun _ => RK.atPtr_to_region) hf
-    have hm1 := region_merge_cont (by omega) hreg
+      sep_mono (fun _ => sep_mono (fun _ => sep_mono fun _ hf => ?_)))))) hm
+    have hm1 := region_merge_cont (by omega) (sep_mono (fun _ => RK.atPtr_to_region) hf)
     rwa [Nat.add_sub_of_le hkv] at hm1
   have hstep2 : (region p lay.leftOff ⋆
       cell64 (p + BitVec.ofNat 64 lay.leftOff) pL ⋆
@@ -1197,50 +1183,23 @@ theorem RBNodeAt.to_region {κ ν : Type} (RK : BytesRep κ) (RV : BytesRep ν) 
       cell (t := i8) (p + BitVec.ofNat 64 lay.colorOff) c.toByte ⋆
       region (p + BitVec.ofNat 64 (lay.colorOff + 1)) (lay.nodeSize - (lay.colorOff + 1))) m := by
     refine sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ =>
-      sep_mono ?_)))) hstep1
-    intro f hf
-    have hf1 : (region p (lay.valOff + RV.size) ⋆
-        region (p + BitVec.ofNat 64 (lay.valOff + RV.size))
-          (lay.leftOff - (lay.valOff + RV.size))) f :=
-      sep_mono (fun _ h => region_merge_cont (by omega)
-        (sep_mono_r (fun _ => RV.atPtr_to_region) h)) hf
+      sep_mono fun _ hf => ?_)))) hstep1
+    have hf1 := sep_mono (fun _ => merge_region_atPtr RV rfl (by omega)) hf
     have hm2 := region_merge_cont (by omega) hf1
     rwa [Nat.add_sub_of_le hvl] at hm2
-  have hu64 : BytesRep.u64.size = 8 := rfl
-  have hu8 : BytesRep.u8.size = 1 := rfl
   have hstep3 : (region p (lay.colorOff + 1) ⋆
       region (p + BitVec.ofNat 64 (lay.colorOff + 1)) (lay.nodeSize - (lay.colorOff + 1))) m := by
-    refine sep_mono ?_ hstep2
-    intro f hf
-    have hf1 : (region p (lay.leftOff + 8) ⋆
-        cell64 (p + BitVec.ofNat 64 lay.rightOff) pR ⋆
-        cell64 (p + BitVec.ofNat 64 lay.parentOff) pPar ⋆
-        cell (t := i8) (p + BitVec.ofNat 64 lay.colorOff) c.toByte) f :=
-      sep_mono (fun _ => sep_mono (fun _ => sep_mono (fun _ h => by
-        have h' := region_merge_cont (by rw [hu64]; omega)
-          (sep_mono_r (fun _ => BytesRep.u64.atPtr_to_region) h)
-        rwa [hu64] at h'))) hf
+    refine sep_mono (fun _ hf => ?_) hstep2
+    have hf1 := sep_mono (fun _ => sep_mono (fun _ => sep_mono
+      fun _ => merge_region_atPtr BytesRep.u64 (mSz := lay.leftOff + 8) rfl (by omega))) hf
     rw [hrOff] at hf1
-    have hf2 : (region p (lay.leftOff + 16) ⋆
-        cell64 (p + BitVec.ofNat 64 lay.parentOff) pPar ⋆
-        cell (t := i8) (p + BitVec.ofNat 64 lay.colorOff) c.toByte) f := by
-      refine sep_mono (fun _ => sep_mono (fun _ h => ?_)) hf1
-      have h' := region_merge_cont (by rw [hu64]; omega)
-        (sep_mono_r (fun _ => BytesRep.u64.atPtr_to_region) h)
-      rw [hu64] at h'
-      rwa [show (lay.leftOff + 8) + 8 = lay.leftOff + 16 by omega] at h'
+    have hf2 := sep_mono (fun _ => sep_mono
+      fun _ => merge_region_atPtr BytesRep.u64 (mSz := lay.leftOff + 16) rfl (by omega)) hf1
     rw [hpOff] at hf2
-    have hf3 : (region p (lay.leftOff + 24) ⋆
-        cell (t := i8) (p + BitVec.ofNat 64 lay.colorOff) c.toByte) f := by
-      refine sep_mono (fun _ h => ?_) hf2
-      have h' := region_merge_cont (by rw [hu64]; omega)
-        (sep_mono_r (fun _ => BytesRep.u64.atPtr_to_region) h)
-      rw [hu64] at h'
-      rwa [show (lay.leftOff + 16) + 8 = lay.leftOff + 24 by omega] at h'
+    have hf3 := sep_mono (fun _ => merge_region_atPtr BytesRep.u64 (mSz := lay.leftOff + 24)
+      rfl (by omega)) hf2
     rw [← hcOff] at hf3
-    have h4 := region_merge_cont (by rw [hu8]; omega)
-      (sep_mono_r (fun _ => BytesRep.u8.atPtr_to_region) hf3)
-    rwa [hu8] at h4
+    exact merge_region_atPtr BytesRep.u8 (mSz := lay.colorOff + 1) rfl (by omega) hf3
   have hfinal := region_merge_cont (by omega) hstep3
   rwa [Nat.add_sub_of_le hcSz] at hfinal
 
@@ -1304,7 +1263,7 @@ theorem RBTreeMem_to_regions {κ ν : Type} (RK : BytesRep κ) (RV : BytesRep ν
           (fun _ => RBTreeMem_to_regions RK RV hv))
         (fun _ => RBTreeMem_to_regions RK RV hv) m hsep
     rw [regionsList_cons, regionsList_append]
-    exact sep_cast h1 (by ac_rfl)
+    fperm h1
 
 @[simp] theorem LiveAllocMap.eraseList_nil (L : LiveAllocMap) :
     L.eraseList [] = L :=
