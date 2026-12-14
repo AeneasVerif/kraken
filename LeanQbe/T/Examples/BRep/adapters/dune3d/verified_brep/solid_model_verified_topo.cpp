@@ -604,45 +604,52 @@ bool try_build_shared_face_frame(const BrepShell &parent_sh, const glm::dvec3 &w
                                 nf_clear_field(&nf_d);
                             }
                             if (joined) {
-                                const u32 dE = brep_common::field_deg(&frame_nf);
-                                BrepNfElem scale{}, sd{}, len_nf{}, chk_ln2{};
-                                nfe_init(&scale, dE);
-                                nfe_init(&sd, dE);
-                                nfe_init(&len_nf, dE);
-                                nfe_init(&chk_ln2, dE);
-                                i64 num_s = (i64)(sq_n * sq_ex);
-                                i64 den_s = (i64)(sq_d * sf_d);
-                                nfe_set_i64(&scale, dE, num_s, den_s);
-                                nfe_set_sqrt_d(&sd, &frame_nf, d_sf);
-                                nfe_mul(&len_nf, &frame_nf, &scale, &sd);
+                                const bool scale_fits = (sq_n <= (u64)INT64_MAX / std::max<u64>(1ULL, sq_ex))
+                                                        && (sq_d <= (u64)INT64_MAX / std::max<u64>(1ULL, sf_d))
+                                                        && (sq_d > 0ULL && sf_d > 0ULL);
+                                if (scale_fits) {
+                                    const u32 dE = brep_common::field_deg(&frame_nf);
+                                    BrepNfElem scale{}, sd{}, len_nf{}, chk_ln2{};
+                                    nfe_init(&scale, dE);
+                                    nfe_init(&sd, dE);
+                                    nfe_init(&len_nf, dE);
+                                    nfe_init(&chk_ln2, dE);
+                                    i64 num_s = (i64)(sq_n * sq_ex);
+                                    i64 den_s = (i64)(sq_d * sf_d);
+                                    nfe_set_i64(&scale, dE, num_s, den_s);
+                                    nfe_set_sqrt_d(&sd, &frame_nf, d_sf);
+                                    nfe_mul(&len_nf, &frame_nf, &scale, &sd);
 
-                                Vec3NfOwned cand{};
-                                cand.init(dE);
-                                for (int c = 0; c < 3; c++) {
-                                    BrepNfElem comp{};
-                                    nfe_init(&comp, dE);
-                                    nfe_set_rat(&comp, dE, &nr[c]);
-                                    nfe_div(&cand.at(c), &frame_nf, &comp, &len_nf);
-                                    nfe_clear(&comp);
+                                    if (!nfe_is_zero(&len_nf)) {
+                                        Vec3NfOwned cand{};
+                                        cand.init(dE);
+                                        for (int c = 0; c < 3; c++) {
+                                            BrepNfElem comp{};
+                                            nfe_init(&comp, dE);
+                                            nfe_set_rat(&comp, dE, &nr[c]);
+                                            nfe_div(&cand.at(c), &frame_nf, &comp, &len_nf);
+                                            nfe_clear(&comp);
+                                        }
+                                        if (glm::dot(nfv3_to_dvec3(frame_nf, cand.v), wn) < 0.0) {
+                                            for (int c = 0; c < 3; c++)
+                                                nfe_neg(&cand.at(c), &cand.at(c));
+                                        }
+                                        v3_dot_nf(&chk_ln2, &frame_nf, cand.v, cand.v);
+                                        if (nfe_equals_i64(&frame_nf, chk_ln2, 1, 1)) {
+                                            n_unit.init(dE);
+                                            for (int c = 0; c < 3; c++)
+                                                nfe_copy(&n_unit.at(c), &cand.at(c));
+                                            has_frame_nf = true;
+                                        }
+                                    }
+                                    nfe_clear(&scale);
+                                    nfe_clear(&sd);
+                                    nfe_clear(&len_nf);
+                                    nfe_clear(&chk_ln2);
                                 }
-                                if (glm::dot(nfv3_to_dvec3(frame_nf, cand.v), wn) < 0.0) {
-                                    for (int c = 0; c < 3; c++)
-                                        nfe_neg(&cand.at(c), &cand.at(c));
-                                }
-                                v3_dot_nf(&chk_ln2, &frame_nf, cand.v, cand.v);
-                                if (nfe_equals_i64(&frame_nf, chk_ln2, 1, 1)) {
-                                    n_unit.init(dE);
-                                    for (int c = 0; c < 3; c++)
-                                        nfe_copy(&n_unit.at(c), &cand.at(c));
-                                    has_frame_nf = true;
-                                }
-                                else {
+                                if (!has_frame_nf) {
                                     nf_clear_field(&frame_nf);
                                 }
-                                nfe_clear(&scale);
-                                nfe_clear(&sd);
-                                nfe_clear(&len_nf);
-                                nfe_clear(&chk_ln2);
                             }
                         }
                     }

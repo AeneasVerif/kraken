@@ -74,8 +74,6 @@ PATCH_FILE="$SCRIPT_DIR/dune3d_verified_brep.patch"
 JOBS="${JOBS:-4}"
 BUILD_TYPE="${BUILD_TYPE:-debugoptimized}"
 
-mkdir -p "$BUILD_DIR"
-
 # --- 1. Detect Meson (>= 1.3.0) and Ninja ---
 if ! command -v ninja >/dev/null 2>&1; then
   echo "Error: 'ninja' not found in PATH (install ninja-build)." >&2

@@ -121,7 +121,7 @@ TopoDS_Shape SolidModelVerified::brep_shell_to_occ(const BrepShell &sh)
         const TopoDS_Vertex &vb = v_occ[gc.v_end];
 
         try {
-            if (gc.n_pts <= 2u || pts_are_collinear(pa, pb, gc.pts_xyz, gc.n_pts)) {
+            if (!gc.pts_xyz || gc.n_pts <= 2u || pts_are_collinear(pa, pb, gc.pts_xyz, gc.n_pts)) {
                 if (pa.Distance(pb) < 1e-9)
                     continue;
                 BRepBuilderAPI_MakeEdge me(va, vb);
@@ -197,6 +197,8 @@ TopoDS_Shape SolidModelVerified::brep_shell_to_occ(const BrepShell &sh)
 
     for (u32 fi = 0; fi < sh.n_faces; fi++) {
         const BrepFace &f = sh.faces[fi];
+        if (f.surf_id >= sh.n_surfs)
+            continue;
         const BrepSurf &s = sh.surfs[f.surf_id];
         const glm::dvec3 o = verified_detail::nfv3_to_dvec3(sh.nf, s.origin);
         const glm::dvec3 e1 = verified_detail::nfv3_to_dvec3(sh.nf, s.e1);
@@ -264,7 +266,7 @@ TopoDS_Shape SolidModelVerified::brep_shell_to_occ(const BrepShell &sh)
             BRepBuilderAPI_MakeWire mw;
             u32 cur = h, guard = 0;
             u32 added = 0;
-            while (!he_vis[cur] && guard++ <= sh.n_hes) {
+            while (cur < sh.n_hes && !he_vis[cur] && guard++ <= sh.n_hes) {
                 he_vis[cur] = 1;
                 u32 gcid = sh.hes[cur].geom_curve_id;
                 if (gcid < sh.n_gcurves && e_valid[gcid]) {

@@ -255,6 +255,8 @@ bool build_island_extrude_general(const Loop2D &outer, const std::vector<const L
             br_clear(&ttop[c]);
         }
         ok = (rc == BREP_OK && world_sh.n_faces > 0);
+        if (!ok)
+            brep_shell_free(&world_sh);
     }
     else {
         /* Shared algebraic parent face frame (Q, Q(sqrt(2)), Q(sqrt(3)), Q(sqrt(d)), or PRIMITIVE):
@@ -919,6 +921,7 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_lathe(
     }
 
     if (!built_local) {
+        brep_shell_free(&local_sh);
         /* Delegate general stepped polygons, frusta, countersinks, capsules, and arc-grooved profiles
          * to `brep_make_revolve_profile_rat`! */
         return verified_detail::try_create_circular_sweep_profile(doc, group, 0.0, 360.0, true, fallback_reason);
@@ -1120,8 +1123,10 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_extrude_box_field
 {
     auto mod = std::make_shared<SolidModelVerified>();
     u64 rc = brep_make_box_nf(&mod->m_shell, &nf, &x0, &y0, &z0, &x1, &y1, &z1);
-    if (rc != BREP_OK)
+    if (rc != BREP_OK) {
+        brep_shell_free(&mod->m_shell);
         return nullptr;
+    }
     brep_common::tag_shell_faces(mod->m_shell, feature_tag, 0xB0C50002ULL, true);
     mod->m_has_shell = true;
     brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);

@@ -206,6 +206,7 @@ See [`LICENSE`](LICENSE) in this directory:
   `verified_brep/brep_adapter_common.hpp`,
   `verified_brep/solid_model_verified.{hpp,cpp}`,
   `verified_brep/solid_model_verified_internal.hpp`,
+  `verified_brep/solid_model_verified_profiles.cpp`,
   `verified_brep/solid_model_verified_topo.cpp`,
   `verified_brep/solid_model_verified_occ.cpp`,
   `verified_brep/dune3d_verified_doc_test.cpp`, `build_dune3d.sh`, `Makefile`,

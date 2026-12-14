@@ -54,8 +54,10 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_extrude_box_field
 {
     auto mod = std::make_shared<SolidModelVerified>();
     u64 rc = brep_make_box_nf(&mod->m_shell, &nf, &x0, &y0, &z0, &x1, &y1, &z1);
-    if (rc != BREP_OK)
+    if (rc != BREP_OK) {
+        brep_shell_free(&mod->m_shell);
         return nullptr;
+    }
     brep_common::tag_shell_faces(mod->m_shell, feature_tag, 0xB0C50002ULL, true);
     mod->m_has_shell = true;
     brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);
@@ -212,8 +214,10 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::create_extrude_cylinder_
 {
     auto mod = std::make_shared<SolidModelVerified>();
     u64 rc = brep_make_cyl_z_nf_elem(&mod->m_shell, &nf, &cx, &cy, &z0, &z1, &r);
-    if (rc != BREP_OK)
+    if (rc != BREP_OK) {
+        brep_shell_free(&mod->m_shell);
         return nullptr;
+    }
     brep_common::tag_shell_faces(mod->m_shell, feature_tag, 0xC1100002ULL, true);
     mod->m_has_shell = true;
     brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);

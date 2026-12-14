@@ -546,6 +546,8 @@ inline FaceProv extract_face_prov(const BrepShell &sh, u32 fi)
     if (fi >= sh.n_faces)
         return fp;
     const BrepFace &f = sh.faces[fi];
+    if (f.surf_id >= sh.n_surfs)
+        return fp;
     const BrepSurf &s = sh.surfs[f.surf_id];
     fp.surf_kind = (u32)s.kind;
     fp.orient_bit = ((f.orient * s.orient) >= 0) ? 1u : 0u;
