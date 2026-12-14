@@ -177,19 +177,35 @@ def parse_sta_corner(corner_dir: Path, target_period_ns: float) -> dict:
     rec_slacks = _parse_slacks(chk_rpt, "recovery check") + _parse_slacks(max_rpt, "recovery check")
     rem_slacks = _parse_slacks(chk_rpt, "removal check") + _parse_slacks(min_rpt, "removal check")
 
-    # Separate true clk reg-to-reg Fmax from combinational path-delay bounds (specifically ui_in[3] -> ana_ext_clk!)
+    # Separate true clk reg-to-reg Fmax, ext_clk pass-through, eoc_clk_0..3 setup/hold, and CDC path delay
     clk_reg_slacks: list[float] = []
     ext_clk_slacks: list[float] = []
+    eoc_setup_slacks: dict[str, list[float]] = {}
+    eoc_cdc_slacks: list[float] = []
     if max_rpt.is_file():
         for blk in max_rpt.read_text(errors="replace").split("Startpoint:")[1:]:
             m_s = re.search(r"([+-]?\d+\.\d+)\s+slack\s+\((MET|VIOLATED)\)", blk)
             if not m_s:
                 continue
             sl = float(m_s.group(1))
-            if "Path Group: path delay" in blk and "ui_in[3]" in blk and "ana_ext_clk" in blk:
+            mg = re.search(r"Path Group:\s*([^\n]+)", blk)
+            grp = mg.group(1).strip() if mg else ""
+            if grp == "path delay" and "ui_in[3]" in blk and "ana_ext_clk" in blk:
                 ext_clk_slacks.append(sl)
-            elif "Path Group: clk" in blk and "clocked by clk" in blk.splitlines()[0] and "input port" not in blk.splitlines()[0]:
+            elif grp == "path delay" and "clocked by eoc_clk_" in blk and "clocked by clk" in blk:
+                eoc_cdc_slacks.append(sl)
+            elif grp.startswith("eoc_clk_"):
+                eoc_setup_slacks.setdefault(grp, []).append(sl)
+            elif grp == "clk" and "clocked by clk" in blk.splitlines()[0] and "input port" not in blk.splitlines()[0]:
                 clk_reg_slacks.append(sl)
+
+    eoc_hold_slacks: dict[str, list[float]] = {}
+    if min_rpt.is_file():
+        for blk in min_rpt.read_text(errors="replace").split("Startpoint:")[1:]:
+            m_s = re.search(r"([+-]?\d+\.\d+)\s+slack\s+\((MET|VIOLATED)\)", blk)
+            mg = re.search(r"Path Group:\s*([^\n]+)", blk)
+            if m_s and mg and mg.group(1).strip().startswith("eoc_clk_"):
+                eoc_hold_slacks.setdefault(mg.group(1).strip(), []).append(float(m_s.group(1)))
 
     ws_setup_all = min(setup_slacks) if setup_slacks else None
     ws_clk_reg = min(clk_reg_slacks) if clk_reg_slacks else ws_setup_all
@@ -199,6 +215,9 @@ def parse_sta_corner(corner_dir: Path, target_period_ns: float) -> dict:
         "setup_ws_ns": round(ws_clk_reg, 4) if ws_clk_reg is not None else None,
         "all_max_ws_ns": round(ws_setup_all, 4) if ws_setup_all is not None else None,
         "ext_clk_passthru_delay_ns": round(2.5 - min(ext_clk_slacks), 4) if ext_clk_slacks else None,
+        "eoc_cap_setup_ws_ns": {k: round(min(v), 4) for k, v in sorted(eoc_setup_slacks.items())},
+        "eoc_cap_hold_ws_ns": {k: round(min(v), 4) for k, v in sorted(eoc_hold_slacks.items())},
+        "eoc_cdc_datapath_delay_ns": round(10.0 - min(eoc_cdc_slacks), 4) if eoc_cdc_slacks else None,
         "setup_vio_count": sum(1 for x in setup_slacks if x < 0.0),
         "fmax_mhz": round(1000.0 / t_min, 2) if (t_min and t_min > 0) else None,
         "hold_ws_ns": round(ws_hold, 4) if ws_hold is not None else None,
@@ -292,6 +311,10 @@ def main() -> int:
                 and d["removal_vio_count"] == 0
                 and d["max_cap_vio_count"] == 0
                 and d["max_slew_vio_count"] == 0
+                and all(f"eoc_clk_{i}" in d["eoc_cap_setup_ws_ns"] and d["eoc_cap_setup_ws_ns"][f"eoc_clk_{i}"] >= 0.0 for i in range(4))
+                and all(f"eoc_clk_{i}" in d["eoc_cap_hold_ws_ns"] and d["eoc_cap_hold_ws_ns"][f"eoc_clk_{i}"] >= 0.0 for i in range(4))
+                and d["eoc_cdc_datapath_delay_ns"] is not None
+                and d["eoc_cdc_datapath_delay_ns"] <= 10.0
                 for d in pnr_corners.values()
             )
             and tm1_chk["tm1_shapes"] == 0
@@ -350,34 +373,52 @@ def main() -> int:
         with ThreadPoolExecutor(max_workers=3) as ex:
             gls_res = dict(ex.map(run_gls_corner, CORNERS))
 
-    # Also extract verbatim 3-corner OCV STA for analog_support_dig (ro_fast 500 MHz, ro_d2, ro_clk, ext_clk 125 MHz)
+    # Also extract verbatim 3-corner OCV STA for analog_support_dig (ro_fast 500 MHz, ro_d2 250 MHz, ro_clk 125 MHz, ext_clk 125 MHz)
     sup_dig_tag = os.environ.get("SUP_DIG_RUN_TAG", "v4_rev4")
     sup_dig_run = ROOT / "pnr/analog_support_dig/runs" / sup_dig_tag
     sup_sta_dir = next(iter(sorted(sup_dig_run.glob("*-openroad-stapostpnr"))), None) if sup_dig_run.is_dir() else None
     sup_dig_sta: dict = {}
+    REQUIRED_SUP_GROUPS = ("ro_fast", "ro_d2", "ro_clk", "ext_clk")
     if sup_sta_dir is not None:
         for c in CORNERS:
             cdir = sup_sta_dir / c
             max_txt = (cdir / "max.rpt").read_text(errors="replace") if (cdir / "max.rpt").is_file() else ""
             min_txt = (cdir / "min.rpt").read_text(errors="replace") if (cdir / "min.rpt").is_file() else ""
+            chk_txt = (cdir / "checks.rpt").read_text(errors="replace") if (cdir / "checks.rpt").is_file() else ""
+
+            def _scnt(pat: str, txt: str = chk_txt) -> int:
+                m = re.search(pat, txt)
+                return int(m.group(1)) if m else -1
+
             pg_slacks: dict[str, list[float]] = {}
             for blk in max_txt.split("Startpoint:")[1:]:
-                mg = re.search(r"Path Group:\s*(\S+)", blk)
+                mg = re.search(r"Path Group:\s*([^\n]+)", blk)
                 ms = re.search(r"([+-]?\d+\.\d+)\s+slack\s+\((MET|VIOLATED)\)", blk)
                 if mg and ms:
-                    pg_slacks.setdefault(mg.group(1), []).append(float(ms.group(1)))
+                    pg_slacks.setdefault(mg.group(1).strip(), []).append(float(ms.group(1)))
             hold_slacks = [float(m.group(1)) for m in re.finditer(r"([+-]?\d+\.\d+)\s+slack\s+\((MET|VIOLATED)\)", min_txt)]
             sup_dig_sta[c] = {
                 "setup_ws_by_group_ns": {k: round(min(v), 4) for k, v in sorted(pg_slacks.items())},
                 "setup_vio_count": sum(1 for vs in pg_slacks.values() for x in vs if x < 0.0),
                 "hold_ws_ns": round(min(hold_slacks), 4) if hold_slacks else None,
                 "hold_vio_count": sum(1 for x in hold_slacks if x < 0.0),
+                "max_slew_vio_count": _scnt(r"max slew violation count\s+(\d+)"),
+                "max_cap_vio_count": _scnt(r"max cap violation count\s+(\d+)"),
+                "max_fanout_vio_count": _scnt(r"max fanout violation count\s+(\d+)"),
             }
 
     gls_all_pass = (len(gls_res) == 3 and all(v.get("pass", False) for v in gls_res.values()))
     sup_sta_pass = (
         len(sup_dig_sta) == 3
-        and all(d["setup_vio_count"] == 0 and d["hold_vio_count"] == 0 for d in sup_dig_sta.values())
+        and all(
+            all(g in d["setup_ws_by_group_ns"] for g in REQUIRED_SUP_GROUPS)
+            and d["setup_vio_count"] == 0
+            and d["hold_vio_count"] == 0
+            and d["hold_ws_ns"] is not None
+            and d["max_slew_vio_count"] == 0
+            and d["max_cap_vio_count"] == 0
+            for d in sup_dig_sta.values()
+        )
     )
     report = {
         "title": "TT27a Rev4 Digital Backend RTL, Strict +-5% OCV OpenSTA, and 3-Corner Scalar-INTERCONNECT SDF GLS Signoff",

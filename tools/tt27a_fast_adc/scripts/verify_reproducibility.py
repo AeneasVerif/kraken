@@ -128,6 +128,7 @@ PASS_FLAG_KEYS = {
     "verilator_lint_pass",
     "rtl_regression_pass",
     "opensta_all_gates_pass",
+    "analog_support_dig_sta_pass",
     "postpnr_sdf_gls_all_pass",
     "connectivity_pass",
     "lvs_strict_flat_match",
@@ -401,9 +402,11 @@ def main() -> int:
             ["bash", str(cl_root / "scripts/reproduce_all.sh"), "--quick"],
             cwd=str(cl_root), env=cenv, capture_output=True, text=True, timeout=120,
         )
-        crep = cl_root / "sim/results/doc_rtl_cdl_consistency.json"
-        if crep.is_file():
-            c_pass = bool(json.loads(crep.read_text()).get("all_checks_pass"))
+        c_pass = (
+            p2.returncode == 0
+            and "[CONSISTENCY] all_checks_pass=True" in (p2.stdout + "\n" + p2.stderr)
+            and "ALL PORTABILITY SMOKE CHECKS PASSED" in (p2.stdout + "\n" + p2.stderr)
+        )
         ctail = [
             HOME_PATH_RE.sub("<HOME>", UUID_RE.sub("<UUID>", l.replace(cl_s, "<CLONE>").replace(ctmp, "<TMP>")))
             for l in (p2.stdout + "\n" + p2.stderr).splitlines() if l.strip()

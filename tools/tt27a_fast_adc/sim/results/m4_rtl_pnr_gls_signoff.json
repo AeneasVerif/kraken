@@ -29,6 +29,19 @@
         "setup_ws_ns": 0.4024,
         "all_max_ws_ns": 0.4024,
         "ext_clk_passthru_delay_ns": 1.2092,
+        "eoc_cap_setup_ws_ns": {
+          "eoc_clk_0": 0.8566,
+          "eoc_clk_1": 0.7501,
+          "eoc_clk_2": 0.7828,
+          "eoc_clk_3": 0.74
+        },
+        "eoc_cap_hold_ws_ns": {
+          "eoc_clk_0": 0.4933,
+          "eoc_clk_1": 0.5136,
+          "eoc_clk_2": 0.5294,
+          "eoc_clk_3": 0.5663
+        },
+        "eoc_cdc_datapath_delay_ns": 5.5964,
         "setup_vio_count": 0,
         "fmax_mhz": 86.22,
         "hold_ws_ns": 0.259,
@@ -43,8 +56,21 @@
       },
       "nom_typ_1p20V_25C": {
         "setup_ws_ns": 4.5677,
-        "all_max_ws_ns": 1.7412,
+        "all_max_ws_ns": 0.7594,
         "ext_clk_passthru_delay_ns": 0.7588,
+        "eoc_cap_setup_ws_ns": {
+          "eoc_clk_0": 0.8339,
+          "eoc_clk_1": 0.7675,
+          "eoc_clk_2": 0.7862,
+          "eoc_clk_3": 0.7594
+        },
+        "eoc_cap_hold_ws_ns": {
+          "eoc_clk_0": 0.5905,
+          "eoc_clk_1": 0.4321,
+          "eoc_clk_2": 0.4715,
+          "eoc_clk_3": 0.464
+        },
+        "eoc_cdc_datapath_delay_ns": 3.5493,
         "setup_vio_count": 0,
         "fmax_mhz": 134.55,
         "hold_ws_ns": 0.1062,
@@ -59,8 +85,21 @@
       },
       "nom_fast_1p32V_m40C": {
         "setup_ws_ns": 7.0377,
-        "all_max_ws_ns": 2.0119,
+        "all_max_ws_ns": 0.764,
         "ext_clk_passthru_delay_ns": 0.4881,
+        "eoc_cap_setup_ws_ns": {
+          "eoc_clk_0": 0.8107,
+          "eoc_clk_1": 0.7691,
+          "eoc_clk_2": 0.7809,
+          "eoc_clk_3": 0.764
+        },
+        "eoc_cap_hold_ws_ns": {
+          "eoc_clk_0": 0.3398,
+          "eoc_clk_1": 0.2421,
+          "eoc_clk_2": 0.2658,
+          "eoc_clk_3": 0.2618
+        },
+        "eoc_cdc_datapath_delay_ns": 2.3153,
         "setup_vio_count": 0,
         "fmax_mhz": 201.52,
         "hold_ws_ns": 0.0216,
@@ -88,34 +127,49 @@
         "setup_ws_by_group_ns": {
           "asynchronous": 7.1674,
           "ext_clk": 6.0815,
-          "path": 1.6198,
+          "path delay": 1.6198,
+          "ro_clk": 6.8135,
+          "ro_d2": 3.257,
           "ro_fast": 1.3072
         },
         "setup_vio_count": 0,
         "hold_ws_ns": 0.1691,
-        "hold_vio_count": 0
+        "hold_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_cap_vio_count": 0,
+        "max_fanout_vio_count": 0
       },
       "nom_typ_1p20V_25C": {
         "setup_ws_by_group_ns": {
           "asynchronous": 7.1283,
           "ext_clk": 6.4317,
-          "path": 1.9339,
+          "path delay": 1.9339,
+          "ro_clk": 7.209,
+          "ro_d2": 3.478,
           "ro_fast": 1.5114
         },
         "setup_vio_count": 0,
         "hold_ws_ns": 0.1328,
-        "hold_vio_count": 0
+        "hold_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_cap_vio_count": 0,
+        "max_fanout_vio_count": 0
       },
       "nom_fast_1p32V_m40C": {
         "setup_ws_by_group_ns": {
           "asynchronous": 7.0995,
           "ext_clk": 6.6426,
-          "path": 2.1292,
+          "path delay": 2.1292,
+          "ro_clk": 7.4351,
+          "ro_d2": 3.61,
           "ro_fast": 1.6275
         },
         "setup_vio_count": 0,
         "hold_ws_ns": 0.0357,
-        "hold_vio_count": 0
+        "hold_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_cap_vio_count": 0,
+        "max_fanout_vio_count": 0
       }
     },
     "all_pass": true
