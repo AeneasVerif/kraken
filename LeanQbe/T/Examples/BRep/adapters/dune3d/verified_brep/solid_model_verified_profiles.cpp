@@ -28,6 +28,7 @@
 #include "document/group/group_lathe.hpp"
 #include "document/group/group_linear_array.hpp"
 #include "document/group/group_mirror_hv.hpp"
+#include "document/group/group_polar_array.hpp"
 #include "document/group/group_revolve.hpp"
 #include "preferences/preferences.hpp"
 #include "util/paths.hpp"
@@ -1149,6 +1150,146 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_linear_array(
 
     return finalize_feature_model(doc, group, group.get_operation(), last_v, feature_sh, ctx, t0, false, false,
                                   fallback_reason);
+}
+
+std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_polar_array(
+        const Document &doc, GroupPolarArray &group, std::string &fallback_reason)
+{
+    auto t0 = std::chrono::steady_clock::now();
+
+    if (!group.m_active_wrkpl) {
+        fallback_reason = "polar array has no workplane";
+        return nullptr;
+    }
+    const unsigned int count = group.m_count;
+    if (count == 0u) {
+        fallback_reason = "zero polar array count";
+        return nullptr;
+    }
+
+    const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
+    const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
+    if (last_solid && !last_v) {
+        fallback_reason = "previous body solid is SolidModelOcc";
+        return nullptr;
+    }
+
+    /* Snap offset_angle/360 and delta_angle/360 to exact small-denominator rationals (den <= 96),
+     * reducing num_out modulo q to guarantee 0 <= num_out < q <= 96 (prevents i32 overflow). */
+    auto snap_turn_frac = [](double deg, i64 &num_out, i64 &den_out) -> bool {
+        const double turns = deg / 360.0;
+        for (i64 q = 1; q <= 96; q++) {
+            const double p_d = std::round(turns * (double)q);
+            if (std::abs(turns - p_d / (double)q) < kSnapTol && std::abs(p_d) < 1e9) {
+                const i64 p = (i64)std::llround(p_d);
+                num_out = ((p % q) + q) % q;
+                den_out = q;
+                return true;
+            }
+        }
+        return false;
+    };
+
+    const double off_deg = group.get_angle(0);
+    const double delta_deg = (count > 1u) ? (group.get_angle(1) - off_deg) : 0.0;
+    i64 off_n = 0, off_d = 1, stp_n = 0, stp_d = 1;
+    if (!snap_turn_frac(off_deg, off_n, off_d) || !snap_turn_frac(delta_deg, stp_n, stp_d)) {
+        fallback_reason = "polar array angle not a supported cyclotomic fraction";
+        return nullptr;
+    }
+
+    auto gcd64 = [](i64 a, i64 b) {
+        a = std::abs(a);
+        b = std::abs(b);
+        while (b != 0) {
+            i64 t = a % b;
+            a = b;
+            b = t;
+        }
+        return a ? a : 1;
+    };
+    const i64 lcm_d = (off_d / gcd64(off_d, stp_d)) * stp_d;
+    if (lcm_d <= 0 || lcm_d > 96) {
+        fallback_reason = "polar array combined cyclotomic denominator > 96";
+        return nullptr;
+    }
+    const i32 off_num = (i32)(off_n * (lcm_d / off_d));
+    const i32 stp_num = (i32)(stp_n * (lcm_d / stp_d));
+    const u32 angle_den = (u32)lcm_d;
+
+    const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
+    const glm::dvec3 wu = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(1, 0, 0)));
+    const glm::dvec3 wv = glm::normalize(glm::rotate(wrkpl.m_normal, glm::dvec3(0, 1, 0)));
+    const glm::dvec3 wn = glm::normalize(wrkpl.get_normal_vector());
+    const glm::dvec3 center = wrkpl.transform(group.m_center);
+
+    verified_detail::ExactFrameNf frame{};
+    if (!verified_detail::build_exact_frame_or_shared(last_v ? &last_v->m_shell_acc : nullptr, center, wu, wv, wn,
+                                                      frame)) {
+        fallback_reason = "non-rigid polar array workplane frame";
+        return nullptr;
+    }
+
+    BrepCtx ctx{};
+    brep_ctx_init(&ctx, 0);
+
+    BrepShell src_sh{};
+    if (!extract_replicate_source_shell(doc, group, ctx, src_sh, fallback_reason))
+        return nullptr;
+
+    BrepShell feature_sh{};
+    u64 rc = BREP_ERR_UNSUPPORTED;
+    if (frame.has_rat_frame) {
+        rc = brep_make_polar_array_rat(&ctx, &feature_sh, &src_sh, frame.rat_origin, frame.rat_n, (u32)count, off_num,
+                                       stp_num, angle_den, BREP_ARRAY_AUTO_UNION);
+    }
+    else {
+        /* Shared non-Q parent face frame: lift source into join(src_sh.nf, frame.nf) and explicitly
+         * embed BOTH `frame.origin` and unit axis `frame.rot[*][2]` from `&frame.nf` into `&lifted.nf`! */
+        BrepShell lifted{};
+        u64 lrc = brep_common::lift_shell_to_field(&lifted, &src_sh, &frame.nf);
+        if (lrc == BREP_OK) {
+            const u32 d = brep_common::field_deg(&lifted.nf);
+            BrepVec3Nf ax_orig{}, ax_unit{};
+            nfe_init(&ax_orig.x, d);
+            nfe_init(&ax_orig.y, d);
+            nfe_init(&ax_orig.z, d);
+            nfe_init(&ax_unit.x, d);
+            nfe_init(&ax_unit.y, d);
+            nfe_init(&ax_unit.z, d);
+            const bool emb_ok = nfe_embed_field(&ax_orig.x, &lifted.nf, &frame.origin.x, &frame.nf)
+                                && nfe_embed_field(&ax_orig.y, &lifted.nf, &frame.origin.y, &frame.nf)
+                                && nfe_embed_field(&ax_orig.z, &lifted.nf, &frame.origin.z, &frame.nf)
+                                && nfe_embed_field(&ax_unit.x, &lifted.nf, &frame.rot[0][2], &frame.nf)
+                                && nfe_embed_field(&ax_unit.y, &lifted.nf, &frame.rot[1][2], &frame.nf)
+                                && nfe_embed_field(&ax_unit.z, &lifted.nf, &frame.rot[2][2], &frame.nf);
+            if (emb_ok) {
+                rc = brep_make_polar_array_nf(&ctx, &feature_sh, &lifted, &ax_orig, &ax_unit, (u32)count, off_num,
+                                              stp_num, angle_den, BREP_ARRAY_AUTO_UNION);
+            }
+            else {
+                rc = BREP_ERR_UNSUPPORTED;
+            }
+            nfe_clear(&ax_orig.x);
+            nfe_clear(&ax_orig.y);
+            nfe_clear(&ax_orig.z);
+            nfe_clear(&ax_unit.x);
+            nfe_clear(&ax_unit.y);
+            nfe_clear(&ax_unit.z);
+        }
+        brep_shell_free(&lifted);
+    }
+    brep_shell_free(&src_sh);
+
+    if (rc != BREP_OK || feature_sh.n_faces == 0) {
+        brep_shell_free(&feature_sh);
+        fallback_reason = (rc == BREP_ERR_UNSUPPORTED) ? "polar array algebraic degree > 16 or incompatible field"
+                                                       : "verified polar array build failed";
+        return nullptr;
+    }
+
+    return finalize_feature_model(doc, group, group.get_operation(), last_v, feature_sh, ctx, t0, false,
+                                  frame.is_shared_face, fallback_reason);
 }
 
 std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_mirror(

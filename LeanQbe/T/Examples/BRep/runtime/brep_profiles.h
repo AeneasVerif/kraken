@@ -181,6 +181,65 @@ u64 brep_make_mirror_plane_nf(BrepCtx *ctx,
                               u64 flags);
 
 /* ============================================================================
+ * 3b. Native Arbitrary-n Exact `GroupPolarArray` (`BREP_NF_PRIMITIVE` deg <= 16)
+ * ============================================================================ */
+
+/* Initialize canonical real field Q(theta) containing exact cos(2*pi/q) & sin(2*pi/q)
+ * for any q >= 1 with phi(lcm(4, q))/2 <= BREP_NF_MAX_DEG (16):
+ *   q in {1, 2, 4}   -> BREP_NF_Q           (deg 1)
+ *   q = 8            -> BREP_NF_SQRT2       (deg 2)
+ *   q in {3, 6, 12}  -> BREP_NF_SQRT3       (deg 2)
+ *   q = 24           -> BREP_NF_SQRT2_SQRT3 (deg 4)
+ *   General q (5, 7, 9, 10, 11, 13, 14, 15, 16, 17, 18, 20, 21, 22, 26, 28,
+ *              30, 32, 34, 36, 40, 42, 44, 48, 52, 56, 60, 64, 68, 72, 80, 84,
+ *              96, 120)
+ *                    -> BREP_NF_PRIMITIVE  (exact irreducible minpoly of tan(pi/q))
+ * Returns BREP_ERR_UNSUPPORTED if required algebraic degree exceeds 16. */
+u64 brep_init_cyclotomic_field(BrepNumField *nf_out, u32 q,
+                               BrepNfElem *cos_step_out, BrepNfElem *sin_step_out);
+
+/* Exact binary trig powering: (cos_k + i*sin_k) = (cos_1 + i*sin_1)^k in nf. */
+void brep_cyclotomic_trig_pow(const BrepNumField *nf,
+                              const BrepNfElem *cos_1, const BrepNfElem *sin_1,
+                              i32 k,
+                              BrepNfElem *cos_k_out, BrepNfElem *sin_k_out);
+
+/* Exact polar array of `count` rotated copies around arbitrary rational axis
+ * (axis_origin, axis_dir), with instance j (0 <= j < count) rotated by exact angle
+ * 2*pi * (offset_num + j * step_num) / angle_den. */
+u64 brep_make_polar_array_rat(BrepCtx *ctx,
+                              BrepShell *out,
+                              const BrepShell *src,
+                              const BrepBigRat axis_origin[3],
+                              const BrepBigRat axis_dir[3],
+                              u32 count,
+                              i32 offset_num,
+                              i32 step_num,
+                              u32 angle_den,
+                              u64 flags);
+
+/* Convenience full-circle n-fold polar array (count = n, offset = 0, step = 2*pi/n). */
+u64 brep_make_polar_array_n_rat(BrepCtx *ctx,
+                                BrepShell *out,
+                                const BrepShell *src,
+                                const BrepBigRat axis_origin[3],
+                                const BrepBigRat axis_dir[3],
+                                u32 n,
+                                u64 flags);
+
+/* Exact polar array around a unit axis (axis_origin, axis_unit) already in src->nf. */
+u64 brep_make_polar_array_nf(BrepCtx *ctx,
+                             BrepShell *out,
+                             const BrepShell *src,
+                             const BrepVec3Nf *axis_origin,
+                             const BrepVec3Nf *axis_unit,
+                             u32 count,
+                             i32 offset_num,
+                             i32 step_num,
+                             u32 angle_den,
+                             u64 flags);
+
+/* ============================================================================
  * 4. ISO 10303-214 AP214 STEP Root Export Helper
  * ============================================================================ */
 

@@ -106,6 +106,9 @@ public:
     static std::shared_ptr<SolidModelVerified> try_create_linear_array(
             const Document &doc, GroupLinearArray &group, std::string &fallback_reason);
 
+    static std::shared_ptr<SolidModelVerified> try_create_polar_array(
+            const Document &doc, GroupPolarArray &group, std::string &fallback_reason);
+
     static std::shared_ptr<SolidModelVerified> try_create_mirror(
             const Document &doc, GroupMirrorHV &group, std::string &fallback_reason);
 
