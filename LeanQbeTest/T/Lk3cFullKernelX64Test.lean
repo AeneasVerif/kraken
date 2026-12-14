@@ -14,16 +14,17 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 /-!
 # X64 Full-Kernel Verified ELF64 `ET_REL` Verification Suite (`Lk3cFullKernelX64Test`)
 
-Strictly X64-isolated leaf test (`0` `public import`, `checkEnvNoArm`, `<= std3`, `0` `sorry`,
+Strictly X64-isolated (`checkEnvNoArm`) leaf test (`0` `public import`, `<= std3`, `0` `sorry`,
 `0` `maxHeartbeats`):
 1. Runs compile-time arch-isolation guard (`checkEnvNoArm`).
-2. Emits all 3 verified ELF64 `.o` objects (`lk_rt_core_env.o`, `lk_tc_engine.o`,
-   `lk_add_decl_ind.o`) directly from kernel-verified `DirectCertGen` / `LinkedCertSccTables`
-   machine-code streams (`0` `PrintC`, `0` host `cc` for kernel code!).
+2. Emits all 3 verified ELF64 `.o` objects directly from computable certified `Cert.code` streams
+   (`0` `PrintC`, `0` host `cc`, `0` re-lowering!).
 3. Verifies `readelf -h -S -s` (`Advanced Micro Devices X86-64`, `ET_REL`, NX `.note.GNU-stack`),
-   `nm` defined symbol counts (`438` + `97` + `148` = `683` `T` syms), and
-   `ld.lld -r` combined relocatable link (`683` `T`, `0` `U` undefined symbols!).
-4. Audits `<= std3` axioms across all exported host-linking & bound theorems!
+   `ld.lld -r` combined relocatable link (`684` `T`, `0` `U` undefined symbols!), and
+   every public C ABI + shim helper symbol.
+4. Audits `<= std3` axioms across ALL exported `MatMod_eq`, `Cert_code_eq`, cross-layer bound,
+   `indBudget`, `FnSpecGen`, `FnSpec`, `checkCompileGenResult`, and `Obj{1,2,3}_elf_sound`
+   theorems!
 -/
 
 set_option autoImplicit false
@@ -31,7 +32,10 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Lk3cFullKernelX64Test
 
 open LeanQbe.T
+open LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbeTest.T.Lk3cFullKernelX64RtCert
+open LeanQbeTest.T.Lk3cFullKernelX64AdCert
 open LeanQbeTest.T.Lk3cFullKernelX64Emit
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoArm "Lk3cFullKernelX64Test"
@@ -42,7 +46,8 @@ private def hasSubstr (hay needle : String) : Bool :=
 private def runCmdChecked (exe : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := exe, args := args }
   if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
+    throw (IO.userError
+      s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
   pure out.stdout
 
 private def resolveLld : IO String := do
@@ -64,8 +69,12 @@ private def resolveCc : IO String := do
 private def lkFkX64SmokeC : String :=
   "#include <stdio.h>\n" ++
   "#include <stdint.h>\n" ++
+  "#include <stdalign.h>\n" ++
   "#include <string.h>\n" ++
   "#include \"lk_full_kernel_abi.h\"\n\n" ++
+  "_Static_assert(alignof(LkFkRuntimeBuf) == 8, \"LkFkRuntimeBuf align\");\n" ++
+  "_Static_assert(alignof(LkFkEnvBuf) == 8, \"LkFkEnvBuf align\");\n" ++
+  "_Static_assert(alignof(LkFkTcStateBuf) == 8, \"LkFkTcStateBuf align\");\n" ++
   "static uint64_t g_slab[131072];\n" ++
   "int main(void) {\n" ++
   "  LkFkRuntimeBuf rt; LkFkEnvBuf env; LkFkTcStateBuf st;\n" ++
@@ -124,14 +133,13 @@ private def lkFkX64SmokeC : String :=
     let lines := nmOut.splitOn "\n"
     let defCount := (lines.filter fun l => hasSubstr l " T ").length
     let undefLines := lines.filter fun l => hasSubstr l " U "
-    if defCount != 683 then
-      throw (IO.userError s!"expected 683 defined T syms, got {defCount}")
+    if defCount != 684 then
+      throw (IO.userError s!"expected 684 defined T syms, got {defCount}")
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
-    for sym in lkFullKernelPublicSyms do
+    for sym in lkFullKernelPublicSyms ++ lkFkShimL1Seeds do
       if !hasSubstr nmOut s!" T {sym}" then
         throw (IO.userError s!"missing exported C ABI symbol {sym}")
-    -- Execute live native C smoke harness directly against the 3 LeanQbe-emitted x86-64 .o files!
     let archOut ← runCmdChecked "uname" #["-m"]
     if archOut.trimAscii.toString == "x86_64" then
       let harnessC := dir / "lk_fk_smoke.c"
@@ -149,18 +157,47 @@ private def lkFkX64SmokeC : String :=
       let runOut ← runCmdChecked bin.toString #[]
       if !runOut.trimAscii.toString.endsWith "LK3C_X64_ELF64_SMOKE_OK" then
         throw (IO.userError s!"unexpected x64 smoke output: {runOut}")
-
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``lkFkRtX64_len
-  , ``lkFkRtX64_bound_le
+  [ ``lkFkRtX64MatMod_eq
+  , ``lkFkAccX64MatMod_eq
+  , ``lkFkIndX64MatMod_eq
+  , ``lkFkAdX64MatMod_eq
+  , ``lkFkRtX64Cert_code_eq
+  , ``lkFkAccX64Cert_code_eq
+  , ``lkFkTcX64SccCert_code_eq
+  , ``lkFkIndX64Cert_code_eq
+  , ``lkFkAdX64Cert_code_eq
+  , ``lkFkRtX64_len
+  , ``lkFkAccX64_len
   , ``lkFkTcX64_len
-  , ``lkFkTcX64_bound_le
-  , ``lkFkTcX64_all_fnSpec
+  , ``lkFkIndX64_len
   , ``lkFkAdX64_len
+  , ``lkFkRtX64_bound_le
+  , ``lkFkAccX64_bound_le
+  , ``lkFkTcX64_bound_le
+  , ``lkFkIndX64_bound_le
   , ``lkFkAdX64_bound_le
+  , ``lkFkAccX64_ext_bounds_sound
+  , ``lkFkTcX64_ext_bounds_sound
+  , ``lkFkIndX64_ext_bounds_sound
+  , ``lkFkAdX64_ext_bounds_sound
+  , ``lkFkIndX64_fnAddr_bounds_sound
+  , ``lkFkAdX64_fnAddr_bounds_sound
+  , ``lkFkRtX64_all_fnSpecGen
+  , ``lkFkAccX64_all_fnSpecGen
+  , ``lkFkTcX64_all_fnSpec
+  , ``lkFkIndX64_all_fnSpecGen
+  , ``lkFkAdX64_all_fnSpecGen
+  , ``lkFkRtX64_checkCompileGenResult
+  , ``lkFkAccX64_checkCompileGenResult
+  , ``lkFkIndX64_checkCompileGenResult
+  , ``lkFkAdX64_checkCompileGenResult
+  , ``lkFkObj1X64_elf_sound
+  , ``lkFkObj2X64_elf_sound
+  , ``lkFkObj3X64_elf_sound
   ]
 
 end LeanQbeTest.T.Lk3cFullKernelX64Test

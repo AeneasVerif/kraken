@@ -8,6 +8,7 @@ public import LeanQbe.T.Asm.Elf64
 public import LeanQbe.T.Asm.EmitElf
 public import LeanQbe.T.AsmV2.Elf64Sound
 public import LeanQbe.T.MainGen
+public import LeanQbe.T.MainCertGen
 public import LeanQbe.T.MainFlat
 public import LeanQbe.T.Examples.LeanKernel.FullKernel
 import LeanQbe.T.FlatDirectLemmas
@@ -24,10 +25,15 @@ meta import LeanQbe.T.Native.Std3Guard
 
 100% target-neutral (`0` Amd64 / `0` Arm64 / `0` `Accel/` imports, `<= std3`) helpers over
 `LeanQbe.T.Asm.{Elf64,EmitElf}` and `LeanQbe.T.AsmV2.Elf64Sound` for emitting, inspecting, and
-writing the three modular verified full-kernel ELF64 `.o` objects:
-1. `lk_rt_core_env.o` — `lkFkRtCoreEnvMod` (`605` fns, `0` externs, `0` `callInd`, 100% acyclic),
-2. `lk_tc_engine.o`   — `lkFkTcEngineSccMod` (`97` fns, `114` externs, Tarjan SCC),
-3. `lk_add_decl_ind.o` — `lkFkAddDeclIndMod` (`148` fns, acyclic `DirectCertGen` + Mode-V hooks).
+writing the three modular verified full-kernel ELF64 `.o` objects from our strictly stratified
+5-stage acyclic DAG:
+1. `lk_rt_core_env.o` — Layer 1 `lkFkRtLive{,Swar}Mod` (`438` X64 / `439` Arm64 SWAR fns, `0`
+   externs, `0` `callInd`, `maxBound ≤ 4096`) + Layer 1b `lkFkAccHookMod` (`13` fns, `indBudget :=
+   2048`, `maxBound ≤ 8192`),
+2. `lk_tc_engine.o`   — Layer 2 `lkFkTcEngineSccMod` (`97` fns, `114` externs strictly in Object 1,
+   Tarjan SCC, `0` `callInd`, `0` `fnAddr`, `maxBound ≤ 131072`),
+3. `lk_add_decl_ind.o` — Layer 3a `lkFkIndLayerMod` (`94` fns, `indBudget := 163840`, `maxBound ≤
+   262144`) + Layer 3b `lkFkAdLayerMod` (`42` fns, `indBudget := 262144`, `maxBound ≤ 524288`).
 
 Exposes:
 - Pure ELF64 header/machine validation (`checkElf64RelHeader`) and disk writers
@@ -67,10 +73,15 @@ structure FullKernelObjSpec where
   deriving Repr, BEq
 
 /-- Modular 3-object full-kernel layout (`lk_rt_core_env.o`, `lk_tc_engine.o`,
-`lk_add_decl_ind.o`). -/
+`lk_add_decl_ind.o`) bundling the strictly stratified 5-stage DAG. -/
 @[expose] def lkFkRtCoreEnvSpec : FullKernelObjSpec :=
   { fileName := "lk_rt_core_env.o"
-    fnNames := lkFkRtLive_fns.map Fn.name
+    fnNames := (lkFkRtLive_fns ++ lkFkAccHook_fns).map Fn.name
+    externNames := [] }
+
+@[expose] def lkFkRtCoreEnvSwarSpec : FullKernelObjSpec :=
+  { fileName := "lk_rt_core_env.o"
+    fnNames := (lkFkRtLiveSwar_fns ++ lkFkAccHook_fns).map Fn.name
     externNames := [] }
 
 @[expose] def lkFkTcEngineSpec : FullKernelObjSpec :=
@@ -80,10 +91,13 @@ structure FullKernelObjSpec where
 
 @[expose] def lkFkAddDeclIndSpec : FullKernelObjSpec :=
   { fileName := "lk_add_decl_ind.o"
-    fnNames := lkFkAddDeclInd_fns.map Fn.name
-    externNames := lkFkAddDeclIndExterns.map Extern.name }
+    fnNames := lkFkObj3_fns.map Fn.name
+    externNames :=
+      let indNames := lkFkIndLayer_fns.map Fn.name
+      (lkFkIndLayerExterns.map Extern.name ++
+        (lkFkAdLayerExterns.map Extern.name).filter (fun s => !indNames.contains s)).eraseDups }
 
-/-- Canonical exported `lk_fk_*` C ABI symbol list required in `lk_add_decl_ind.o`. -/
+/-- Canonical exported `lk_fk_*` & Mode-V C ABI symbol list across the 3 full-kernel objects. -/
 @[expose] def lkFullKernelPublicSyms : List String :=
   [ "lk_fk_rt_init", "lk_fk_rt_destroy", "lk_fk_rt_add_slab", "lk_fk_rt_live_objs"
   , "lk_fk_inc", "lk_fk_dec", "lk_fk_expr_equal", "lk_fk_expr_eqv"
@@ -92,7 +106,7 @@ structure FullKernelObjSpec where
   , "lk_fk_env_find", "lk_fk_import_obj"
   , "lk_fk_tc_state_init", "lk_fk_tc_state_destroy"
   , "lk_fk_whnf_core", "lk_fk_whnf", "lk_fk_is_def_eq"
-  , "lk_fk_infer", "lk_fk_check", "lk_fk_add_decl"
+  , "lk_fk_infer", "lk_fk_check", "lk_fk_add_decl_lim", "lk_fk_add_decl"
   , "lk_tc_accel_dispatch", "lk_tc_unfold_definition"
   , "lk_cpp0_accel_hooks_init", "lk_cpp0_mk_res_ok_pair_expr"
   ]
@@ -278,11 +292,89 @@ theorem compileModuleGenDirectAux_one_of_flat_eq (ctx : CompileCtx) (I : Isa) (r
   subst hf
   exact compileModuleGenDirectAux_one_of_flat ctx I raBytes extCallees exits nX tf h c b hok
 
+/-- Reify a PHOAS `Fn` into its canonical first-order `TFlatFn`. -/
+@[expose] def reifyFn (f : Fn) : TFlatFn :=
+  ⟨f.name, f.as, f.rs, reifyFunc f.body⟩
+
+/-- Lift a first-order `TFlatFn` reification equality `tf = reifyFn f` + `f.Wf` to exact PHOAS
+function equality `tf.toFn = f` (`<= std3`, zero PHOAS unfolding in downstream cert assembly). -/
+theorem toFn_eq_of_reify_eq {f : Fn} {tf : TFlatFn} (hwf : f.Wf) (heq : tf = reifyFn f) :
+    tf.toFn = f := by
+  subst heq
+  cases f with
+  | mk nm as rs body =>
+    dsimp only [reifyFn, TFlatFn.toFn]
+    exact congrArg (Fn.mk nm as rs) (Func.renorm_eq_self hwf)
+
+/-- Lift a whole-list reification equality `tfs = fns.map reifyFn` + `∀ f ∈ fns, f.Wf` to exact
+`List Fn` equality `tfs.map TFlatFn.toFn = fns` (`<= std3`). -/
+theorem map_toFn_eq_of_reify_eq {fns : List Fn} {tfs : List TFlatFn}
+    (hwf : ∀ f ∈ fns, f.Wf) (heq : tfs = fns.map reifyFn) :
+    tfs.map TFlatFn.toFn = fns := by
+  subst heq
+  induction fns with
+  | nil => rfl
+  | cons f rest ih =>
+    simp only [List.map_cons]
+    rw [toFn_eq_of_reify_eq (hwf f List.mem_cons_self) rfl,
+      ih (fun g hg => hwf g (List.mem_cons_of_mem f hg))]
+
+/-- Cast a `DirectCertGen` certificate across an exact module equality `mod₁ = mod₂` with zero
+recompilation (`<= std3`). -/
+@[expose] noncomputable def castDirectCertGenModule {T : Target} {ctx : CompileCtx}
+    {mod₁ mod₂ : Module} {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+    (cert : DirectCertGen T ctx mod₁ ext₀ exits nX maxBound) (h : mod₁ = mod₂) :
+    DirectCertGen T ctx mod₂ ext₀ exits nX maxBound where
+  chunks := cert.chunks
+  linkCheck := cert.linkCheck
+  fns_eq := (congrArg Module.fns h).symm.trans cert.fns_eq
+  maxBound_le := cert.maxBound_le
+
+/-- `castDirectCertGenModule` preserves `.code` definitionally (`rfl`). -/
+theorem castDirectCertGenModule_code {T : Target} {ctx : CompileCtx}
+    {mod₁ mod₂ : Module} {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+    (cert : DirectCertGen T ctx mod₁ ext₀ exits nX maxBound) (h : mod₁ = mod₂) :
+    (castDirectCertGenModule cert h).code = cert.code := rfl
+
+/-- `castDirectCertGenModule` preserves `.bound` definitionally (`rfl`). -/
+theorem castDirectCertGenModule_bound {T : Target} {ctx : CompileCtx}
+    {mod₁ mod₂ : Module} {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+    (cert : DirectCertGen T ctx mod₁ ext₀ exits nX maxBound) (h : mod₁ = mod₂) (nm : Sym) :
+    (castDirectCertGenModule cert h).bound nm = cert.bound nm := rfl
+
+/-- Single-step `compileModuleGenDirectAux` cons lemma shared across all dual-arch `Emit` modules.
+-/
+theorem compileModuleGenDirectAux_cons {ctx : CompileCtx} {I : Isa} {raBytes : Nat}
+    {exits : List Sym} {nX : Nat} {ext : List (SigEntry × Nat)}
+    {f : Fn} {fs : List Fn} {h : I.Hints} {hs : List I.Hints}
+    {c₁ c₂ : List I.Directive} {b₁ : Nat} {b₂ : List (Sym × Nat)}
+    (h1 : compileModuleGenDirectAux ctx I raBytes ext exits nX [f] [h] =
+      .ok (c₁, [(f.name, b₁)]))
+    (h2 : compileModuleGenDirectAux ctx I raBytes ((f.sig, b₁) :: ext) exits nX fs hs =
+      .ok (c₂, b₂)) :
+    compileModuleGenDirectAux ctx I raBytes ext exits nX (f :: fs) (h :: hs) =
+      .ok (c₁ ++ c₂, (f.name, b₁) :: b₂) :=
+  compileModuleGenDirectAux_append h1 h2
+
+/-- Build a `DirectCertGen` directly from a `compileModuleGenDirectAux` equality and a boolean
+`List.all` stack-bound ceiling proof (`<= std3`). -/
+@[expose] noncomputable def directCertGenOfAllBle {T : Target} {ctx : CompileCtx} {mod : Module}
+    {ext₀ : List (SigEntry × Nat)} {exits : List Sym} {nX maxBound : Nat}
+    (hints : List T.toIsa.Hints) (fnCode : List T.Directive) (bounds : List (Sym × Nat))
+    (hdir : compileModuleGenDirectAux ctx T.toIsa T.frame.raBytes ext₀ exits nX mod.fns hints =
+      .ok (fnCode, bounds))
+    (hble : bounds.all (fun q => Nat.ble q.2 maxBound) = true) :
+    DirectCertGen T ctx mod ext₀ exits nX maxBound :=
+  DirectCertGen.ofSingle hints fnCode bounds hdir fun p hp =>
+    Nat.le_of_ble_eq_true (List.all_eq_true.mp hble p hp)
+
 end
 
-#guard lkFullKernelPublicSyms.all (fun s => lkFkAddDeclIndSpec.fnNames.contains s)
-#guard lkFkTcEngineSpec.externNames.all
-  (fun s => lkFkRtCoreEnvSpec.fnNames.contains s || lkFkAddDeclIndSpec.fnNames.contains s)
+#guard lkFullKernelPublicSyms.all (fun s =>
+  lkFkRtCoreEnvSpec.fnNames.contains s ||
+  lkFkTcEngineSpec.fnNames.contains s ||
+  lkFkAddDeclIndSpec.fnNames.contains s)
+#guard lkFkTcEngineSpec.externNames.all (fun s => lkFkRtCoreEnvSpec.fnNames.contains s)
 #guard lkFkAddDeclIndSpec.externNames.all
   (fun s => lkFkRtCoreEnvSpec.fnNames.contains s || lkFkTcEngineSpec.fnNames.contains s)
 
@@ -293,5 +385,10 @@ end
 #assert_std3 compileModuleGenDirectAux_one_of_flat
 #assert_std3 compileModuleGenDirectAux_one_of_flat_eq
 #assert_std3 postPairOkGen_noPostPair
+#assert_std3 toFn_eq_of_reify_eq
+#assert_std3 map_toFn_eq_of_reify_eq
+#assert_std3 castDirectCertGenModule
+#assert_std3 compileModuleGenDirectAux_cons
+#assert_std3 directCertGenOfAllBle
 
 end LeanQbe.T.Examples.LeanKernel.FullKernelElf

@@ -50,7 +50,7 @@ T3_9_OLEAN_CASES: list[tuple[str, int, str]] = [
 
 # Direct `lean_add_decl` differential C++ harness testing cases that `leanchecker`'s
 # `replayConstants` HashMap deduplication / `.quotInfo` filter bypasses:
-#   - `BadQuotNoEq` (`quotDecl` in empty env without `Eq`, `Kernel.Exception.other` = tag 12)
+#   - `BadQuotNoEq` (`quotDecl` in empty env without `Eq`, `Kernel.Exception.unknownConstant` = tag 0)
 #   - `DupDecl` (duplicate `axiomDecl` name, `Kernel.Exception.alreadyDeclared` = tag 1)
 #   - `SafeMutual` (`mutualDefnDecl` with `safety = safe`, `Kernel.Exception.other` = tag 12)
 T3_9_DIRECT_CPP = r"""#include <stdint.h>
@@ -334,28 +334,48 @@ def saveCase (baseOlean outOlean : System.FilePath) (modNm : Name) (cs : Array C
             [str(full_swap_lc), cname], env=env_strict, capture_output=True, text=True, timeout=60
         )
         st_sw = parse_stats(r_sw.stderr)
-        assert r_sw.returncode != 0, f"T3-9 {cname} full-swap accepted invalid decl!"
+        assert r_sw.returncode > 0, (
+            f"T3-9 {cname} full-swap did not cleanly reject (rc={r_sw.returncode}, stats={st_sw})!"
+        )
+        assert st_sw.get("fk_add_decl", 0) >= 1, f"T3-9 {cname} full-swap never invoked fk_add_decl: {st_sw}"
         assert st_sw.get("fk_last_ex_tag", 255) == exp_tag, (
             f"T3-9 {cname} full-swap ex_tag={st_sw.get('fk_last_ex_tag')} != expected {exp_tag} ({exp_variant})"
         )
-        assert st_sw.get("fk_up_tc_calls", 0) == 0 and st_sw.get("fk_live_leaks", 0) == 0, (
-            f"T3-9 {cname} full-swap violated up_tc=0/leaks=0: {st_sw}"
-        )
+        assert (
+            st_sw.get("fk_up_tc_calls", 0) == 0
+            and st_sw.get("check", 0) == 0
+            and st_sw.get("whnf", 0) == 0
+            and st_sw.get("defeq", 0) == 0
+            and st_sw.get("fk_live_leaks", 0) == 0
+        ), f"T3-9 {cname} full-swap violated zero-upstream-TC/zero-leak: {st_sw}"
         checked_cases.append(f"{cname}({exp_variant})")
 
-    # Direct `lean_add_decl` differential check for BadQuotNoEq (tag 12), DupDecl (tag 1), SafeMutual (tag 12)
+    # Direct `lean_add_decl` differential check for BadQuotNoEq (tag 0), DupDecl (tag 1), SafeMutual (tag 12)
     direct_cpp = t39_dir / "t39_direct.cpp"
     direct_cpp.write_text(T3_9_DIRECT_CPP, encoding="utf-8")
     cc_bin = resolve_cc()
     cxx_bin = os.environ.get("CXX", "").strip() or "c++"
     lld_dir = sysroot / "bin"
+    lld_cand = lld_dir / "ld.lld"
+    ld_flags: list[str] = []
+    if lld_cand.exists():
+        if subprocess.run([cc_bin, f"-fuse-ld={lld_cand}", "-Wl,--version"], capture_output=True).returncode == 0:
+            ld_flags = [f"-fuse-ld={lld_cand}"]
+        elif subprocess.run([cc_bin, f"-B{lld_dir}", "-fuse-ld=lld", "-Wl,--version"], capture_output=True).returncode == 0:
+            ld_flags = [f"-B{lld_dir}", "-fuse-ld=lld"]
+    elif subprocess.run([cc_bin, "-fuse-ld=lld", "-Wl,--version"], capture_output=True).returncode == 0:
+        ld_flags = ["-fuse-ld=lld"]
     wrap_flags = [
         "-Wl,--wrap=_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb",
         "-Wl,--wrap=_ZN4lean12type_checker4whnfERKNS_4exprE",
         "-Wl,--wrap=_ZN4lean12type_checker9is_def_eqERKNS_4exprES3_",
         "-Wl,--wrap=_ZN4lean12type_checker10infer_typeERKNS_4exprE",
         "-Wl,--wrap=_ZN4lean12type_checker5checkERKNS_4exprERKNS_8list_refINS_4nameEEE",
+        "-Wl,--wrap=_ZN4lean12type_checker32check_ignore_undefined_universesERKNS_4exprE",
+        "-Wl,--wrap=_ZN4lean12type_checkerC1ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE",
+        "-Wl,--wrap=_ZN4lean12type_checkerC2ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE",
         "-Wl,--wrap=lean_add_decl",
+        "-Wl,--wrap=lean_add_decl_without_checking",
         "-Wl,--wrap=lean_kernel_check",
         "-Wl,--wrap=lean_kernel_whnf",
         "-Wl,--wrap=lean_kernel_is_def_eq",
@@ -372,7 +392,7 @@ def saveCase (baseOlean outOlean : System.FilePath) (modNm : Name) (cs : Array C
         exe = t39_dir / f"t39_direct_{mode_lbl.replace('-', '_')}"
         p_lk = subprocess.run(
             [
-                cc_bin, "-O2", f"-B{lld_dir}", "-fuse-ld=lld", *wrap_flags,
+                cc_bin, "-O2", *ld_flags, *wrap_flags,
                 str(direct_o),
                 str(wdir / "lk_full_kernel_shim.o"),
                 str(wdir / "lk_add_decl_ind.o"),
@@ -473,9 +493,12 @@ def run_stage_t3(
         assert st_sw.get("fk_live_leaks", 0) == 0, (
             f"{case_name} full-swap leaked live_objs: {st_sw}"
         )
-        assert st_sw.get("fk_up_tc_calls", 0) == 0, (
-            f"{case_name} full-swap unexpectedly invoked upstream type_checker: {st_sw}"
-        )
+        assert (
+            st_sw.get("fk_up_tc_calls", 0) == 0
+            and st_sw.get("check", 0) == 0
+            and st_sw.get("whnf", 0) == 0
+            and st_sw.get("defeq", 0) == 0
+        ), f"{case_name} full-swap unexpectedly invoked upstream kernel/TC: {st_sw}"
 
         replay_rows.append({
             "name": case_name,
@@ -490,60 +513,99 @@ def run_stage_t3(
             "up_tc_calls": st_sw.get("fk_up_tc_calls", 0),
         })
 
-    # T3-8: Full Verified ELF64 Kernel + Mode-V Zero-SFI Native Execution E2E under --mode full-swap!
+    # T3-8: Full Verified ELF64 Kernel + Mode-V Zero-SFI Native Execution + CoreVM E2E under --mode full-swap!
     work_lp = f"{t2_mods}:{base_lean_path}"
 
+    def _assert_swap_clean(label: str, st: dict[str, int]) -> None:
+        assert st.get("fk_add_decl", 0) >= 1, f"{label} never called fk_add_decl: {st}"
+        assert st.get("fk_live_leaks", 0) == 0, f"{label} leaked live_objs: {st}"
+        assert (
+            st.get("fk_up_tc_calls", 0) == 0
+            and st.get("check", 0) == 0
+            and st.get("whnf", 0) == 0
+            and st.get("defeq", 0) == 0
+        ), f"{label} invoked upstream kernel/TC: {st}"
+
     rc_s1, _, err_s1, _, st_s1 = run_leanchecker(full_swap_lc, "T2HostileSorry", work_lp)
-    assert rc_s1 == 0 and st_s1.get("wp_jit_hits", 0) == 0 and st_s1.get("fk_up_tc_calls", 0) == 0, (
+    _assert_swap_clean("T3-8 sorryAx", st_s1)
+    assert rc_s1 == 0 and st_s1.get("wp_jit_hits", 0) == 0 and st_s1.get("wp_jit_rejects", 0) >= 2, (
         f"T3-8 sorryAx check failed: rc={rc_s1} stats={st_s1}\n{err_s1}"
     )
     rc_s1f, _, err_s1f, _, st_s1f = run_leanchecker(full_swap_lc, "T2HostileSorryForgedOob", work_lp)
-    assert rc_s1f != 0 and st_s1f.get("wp_jit_hits", 0) == 0 and st_s1f.get("fk_up_tc_calls", 0) == 0, (
-        f"T3-8 forged sorryAx OOB accepted! rc={rc_s1f} stats={st_s1f}\n{err_s1f}"
-    )
+    _assert_swap_clean("T3-8 sorryAx forged OOB", st_s1f)
+    assert (
+        rc_s1f > 0
+        and st_s1f.get("wp_jit_hits", 0) == 0
+        and st_s1f.get("wp_jit_rejects", 0) >= 1
+        and st_s1f.get("fk_last_ex_tag", 255) == 2
+    ), f"T3-8 forged sorryAx OOB check failed! rc={rc_s1f} stats={st_s1f}\n{err_s1f}"
 
     rc_s2, _, err_s2, _, st_s2 = run_leanchecker(full_swap_lc, "T2HostileBadAx", work_lp)
-    assert rc_s2 == 0 and st_s2.get("wp_jit_hits", 0) == 0 and st_s2.get("fk_up_tc_calls", 0) == 0, (
+    _assert_swap_clean("T3-8 badAx", st_s2)
+    assert rc_s2 == 0 and st_s2.get("wp_jit_hits", 0) == 0 and st_s2.get("wp_jit_rejects", 0) >= 2, (
         f"T3-8 badAx check failed: rc={rc_s2} stats={st_s2}\n{err_s2}"
     )
     rc_s2i, _, err_s2i, _, st_s2i = run_leanchecker(full_swap_lc, "T2HostileIllTypedH", work_lp)
-    assert rc_s2i != 0 and st_s2i.get("wp_jit_hits", 0) == 0 and st_s2i.get("fk_up_tc_calls", 0) == 0, (
-        f"T3-8 ill-typed h accepted! rc={rc_s2i} stats={st_s2i}\n{err_s2i}"
-    )
+    _assert_swap_clean("T3-8 ill-typed h", st_s2i)
+    assert (
+        rc_s2i > 0
+        and st_s2i.get("wp_jit_hits", 0) == 0
+        and st_s2i.get("fk_last_ex_tag", 255) == 5
+    ), f"T3-8 ill-typed h check failed! rc={rc_s2i} stats={st_s2i}\n{err_s2i}"
 
     rc_s3, _, err_s3, _, st_s3 = run_leanchecker(full_swap_lc, "T2HostileFalseCtx", work_lp)
-    assert rc_s3 == 0 and st_s3.get("wp_jit_hits", 0) == 0 and st_s3.get("fk_up_tc_calls", 0) == 0, (
-        f"T3-8 contradictory lctx stuck failed: rc={rc_s3} stats={st_s3}\n{err_s3}"
-    )
+    _assert_swap_clean("T3-8 falseCtx", st_s3)
+    assert (
+        rc_s3 == 0
+        and st_s3.get("wp_jit_hits", 0) == 0
+        and st_s3.get("hook_rejects", 0) + st_s3.get("wp_jit_rejects", 0) >= 1
+    ), f"T3-8 contradictory lctx stuck failed: rc={rc_s3} stats={st_s3}\n{err_s3}"
     rc_s3f, _, err_s3f, _, st_s3f = run_leanchecker(full_swap_lc, "T2HostileFalseCtxForged", work_lp)
-    assert rc_s3f != 0 and st_s3f.get("wp_jit_hits", 0) == 0 and st_s3f.get("fk_up_tc_calls", 0) == 0, (
-        f"T3-8 contradictory lctx forged OOB accepted! rc={rc_s3f} stats={st_s3f}\n{err_s3f}"
-    )
+    _assert_swap_clean("T3-8 falseCtx forged", st_s3f)
+    assert (
+        rc_s3f > 0
+        and st_s3f.get("wp_jit_hits", 0) == 0
+        and st_s3f.get("hook_rejects", 0) + st_s3f.get("wp_jit_rejects", 0) >= 1
+        and st_s3f.get("fk_last_ex_tag", 255) == 2
+    ), f"T3-8 contradictory lctx forged OOB check failed! rc={rc_s3f} stats={st_s3f}\n{err_s3f}"
 
     rc_s4, _, err_s4, _, st_s4 = run_leanchecker(full_swap_lc, "T2HostileWrongRhsWp", work_lp)
-    assert rc_s4 != 0 and st_s4.get("wp_jit_hits", 0) >= 1 and st_s4.get("fk_up_tc_calls", 0) == 0, (
-        f"T3-8 forged wrong RHS failed: rc={rc_s4} stats={st_s4}\n{err_s4}"
-    )
+    _assert_swap_clean("T3-8 wrongRhs", st_s4)
+    assert (
+        rc_s4 > 0
+        and st_s4.get("wp_jit_hits", 0) >= 1
+        and st_s4.get("wp_jit_rejects", 0) == 0
+        and st_s4.get("fk_last_ex_tag", 255) == 2
+    ), f"T3-8 forged wrong RHS failed: rc={rc_s4} stats={st_s4}\n{err_s4}"
 
     rc_p5, _, err_p5, _, st_p5 = run_leanchecker(full_swap_lc, "T2PositiveWp", work_lp)
+    _assert_swap_clean("T3-8 T2PositiveWp", st_p5)
     assert (
         rc_p5 == 0
         and st_p5.get("wp_jit_hits", 0) >= 3
         and st_p5.get("wp_jit_cache_hits", 0) >= 1
         and st_p5.get("wp_jit_rejects", 0) == 0
-        and st_p5.get("fk_up_tc_calls", 0) == 0
-        and st_p5.get("fk_live_leaks", 0) == 0
     ), f"T3-8 T2PositiveWp failed: rc={rc_p5} stats={st_p5}\n{err_p5}"
+
+    # T3-8b: Non-WP CoreVM (`runSafeLqb0` / `!is_wp`) branch under --mode full-swap!
+    rc_cvm, _, err_cvm, dt_cvm, st_cvm = run_leanchecker(
+        full_swap_lc, "LeanQbeTest.T.LkS1HookTest", base_lean_path, timeout=240
+    )
+    _assert_swap_clean("T3-8b CoreVM LkS1HookTest", st_cvm)
+    assert (
+        rc_cvm == 0
+        and st_cvm.get("hook_hits", 0) >= 3
+        and st_cvm.get("hook_rejects", 0) == 0
+        and st_cvm.get("wp_jit_hits", 0) == 0
+    ), f"T3-8b CoreVM LkS1HookTest failed: rc={rc_cvm} stats={st_cvm}\n{err_cvm}"
 
     fk_bench: dict[str, dict[str, Any]] = {}
     for tag, k in [("1k", 1_000), ("50k", 50_000), ("10m", 10_000_000)]:
         mod_name = f"T2Bench_wp_{tag}"
         rc_b, _, err_b, dt_b, st_b = run_leanchecker(full_swap_lc, mod_name, work_lp, timeout=180)
+        _assert_swap_clean(f"T3-8 bench {tag}", st_b)
         assert rc_b == 0 and st_b.get("wp_jit_hits", 0) == 1 and st_b.get("wp_jit_rejects", 0) == 0, (
             f"T3-8 full-swap bench {tag} failed: rc={rc_b} stats={st_b}\n{err_b}"
-        )
-        assert st_b.get("fk_up_tc_calls", 0) == 0 and st_b.get("fk_live_leaks", 0) == 0, (
-            f"T3-8 full-swap bench {tag} violated zero-upstream-TC / zero-leak: {st_b}"
         )
         if k >= 10_000_000:
             assert st_b["wp_jit_us"] < 50_000, (
@@ -562,9 +624,12 @@ def run_stage_t3(
         "name": "T3-8_full_swap_mode_v_e2e",
         "pass": True,
         "bench": fk_bench,
+        "corevm_s": round(dt_cvm, 3),
+        "corevm_hits": st_cvm.get("hook_hits", 0),
         "detail": (
-            f"hostile(sorry/badAx/illTypedH/falseCtx/wrongRhs) ALL REJECTED + T2PositiveWp PASS "
-            f"(up_tc_calls=0, leaks=0); benchLoopMod full-swap: "
+            f"hostile(sorry/badAx/illTypedH/falseCtx/wrongRhs) ALL REJECTED (rc>0, exact ex_tag) + "
+            f"T2PositiveWp PASS + T3-8b CoreVM LkS1HookTest PASS (hits={st_cvm.get('hook_hits', 0)}, "
+            f"{dt_cvm:.2f}s, up_tc=0, leaks=0); benchLoopMod full-swap: "
             f"1k={fk_bench['1k']['wall_s']}s ({fk_bench['1k']['wp_jit_us']}us), "
             f"50k={fk_bench['50k']['wall_s']}s ({fk_bench['50k']['wp_jit_us']}us), "
             f"10M={fk_bench['10m']['wall_s']}s ({fk_bench['10m']['wp_jit_us']/1000:.3f}ms, 60M ops, up_tc=0)"

@@ -3,9 +3,9 @@
 #
 # Emits and links ALL FIVE LeanQbe-verified ELF64 `.o` objects directly into `leanchecker`
 # via `ld.lld --wrap=` (zero `PrintC`, zero host `cc` on verified LeanKernel code!):
-#   - `lk_rt_core_env.o`  (Runtime + Core + Env + LocalCtx + Quot)
-#   - `lk_tc_engine.o`    (Cyclic Tarjan-SCC TypeChecker engine)
-#   - `lk_add_decl_ind.o` (AccelHook + AddDecl + Inductive + InductiveNested + FullKernel ABI)
+#   - `lk_rt_core_env.o`  (Layer 1 Runtime + Core + Env + LocalCtx + Quot + Layer 1b AccelHook)
+#   - `lk_tc_engine.o`    (Layer 2 Cyclic Tarjan-SCC TypeChecker engine + Mode-V unfold_definition)
+#   - `lk_add_decl_ind.o` (Layer 3a Inductive/Nested + Layer 3b AddDecl + FullKernel ABI)
 #   - `lk_wp_hook.o`      (Strictly read-only ProofGate + EnvPinned + CoreVM)
 #   - `jit_wp_emit.o`     (Mode-V Zero-SFI native JIT emitter)
 #
@@ -173,14 +173,18 @@ SHIM_DEFS=()
   "${SHIM_DEFS[@]}" "${INC_FLAGS[@]}" \
   -c "$SCRIPT_DIR/lk_full_kernel_shim.cpp" -o "$WORK_DIR/lk_full_kernel_shim.o"
 
-# 7. Relink `leanchecker` via `ld.lld --wrap=` across all 6 kernel entrypoints!
+# 7. Relink `leanchecker` via `ld.lld --wrap=` across ALL kernel & type_checker entrypoints!
 WRAP_SYMS=(
   "_ZN4lean12type_checker9whnf_coreERKNS_4exprEbb"
   "_ZN4lean12type_checker4whnfERKNS_4exprE"
   "_ZN4lean12type_checker9is_def_eqERKNS_4exprES3_"
   "_ZN4lean12type_checker10infer_typeERKNS_4exprE"
   "_ZN4lean12type_checker5checkERKNS_4exprERKNS_8list_refINS_4nameEEE"
+  "_ZN4lean12type_checker32check_ignore_undefined_universesERKNS_4exprE"
+  "_ZN4lean12type_checkerC1ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE"
+  "_ZN4lean12type_checkerC2ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE"
   "lean_add_decl"
+  "lean_add_decl_without_checking"
   "lean_kernel_check"
   "lean_kernel_whnf"
   "lean_kernel_is_def_eq"

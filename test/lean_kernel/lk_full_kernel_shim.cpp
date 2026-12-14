@@ -1,9 +1,9 @@
 // Stage T3 Full Verified LeanQbe ELF64 Kernel Shim (x86-64 SysV & AArch64 AAPCS64).
 //
 // Links directly against verified LeanQbe-emitted ELF64 objects:
-//   - lk_rt_core_env.o  (Runtime + Core + Env + LocalCtx + Quot)
-//   - lk_tc_engine.o    (Cyclic Tarjan-SCC TypeChecker engine)
-//   - lk_add_decl_ind.o (AccelHook + AddDecl + Inductive + InductiveNested + FullKernel ABI)
+//   - lk_rt_core_env.o  (Layer 1 Runtime + Core + Env + LocalCtx + Quot + Layer 1b AccelHook)
+//   - lk_tc_engine.o    (Layer 2 Cyclic Tarjan-SCC TypeChecker engine + Mode-V unfold_definition)
+//   - lk_add_decl_ind.o (Layer 3a Inductive/Nested + Layer 3b AddDecl + FullKernel ABI)
 //   - lk_wp_hook.o      (Strictly read-only ProofGate + EnvPinned + CoreVM)
 //   - jit_wp_emit.o     (Verified Mode-V Zero-SFI native JIT emitter)
 // Zero PrintC and zero host-cc compilation of verified LeanKernel code!
@@ -93,6 +93,14 @@ extern LkObjRet lk_real_infer_type(void* tc, lean_object* const* e_ptr)
 extern LkObjRet lk_real_check(
     void* tc, lean_object* const* e_ptr, lean_object* const* lps_ptr)
     __asm__("__real__ZN4lean12type_checker5checkERKNS_4exprERKNS_8list_refINS_4nameEEE");
+extern LkObjRet lk_real_check_ignore_undef(void* tc, lean_object* const* e_ptr)
+    __asm__("__real__ZN4lean12type_checker32check_ignore_undefined_universesERKNS_4exprE");
+extern void lk_real_tc_ctor1(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety)
+    __asm__("__real__ZN4lean12type_checkerC1ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE");
+extern void lk_real_tc_ctor2(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety)
+    __asm__("__real__ZN4lean12type_checkerC2ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE");
 
 extern void lk_env_add_core(lean_object** env_ptr, lean_object* const* cinfo_ptr)
     __asm__("_ZN4lean11environment8add_coreERKNS_13constant_infoE");
@@ -116,6 +124,17 @@ __attribute__((visibility("default")))
 LkObjRet lk_wrap_check(
     void* tc, lean_object* const* e_ptr, lean_object* const* lps_ptr)
     __asm__("__wrap__ZN4lean12type_checker5checkERKNS_4exprERKNS_8list_refINS_4nameEEE");
+__attribute__((visibility("default")))
+LkObjRet lk_wrap_check_ignore_undef(void* tc, lean_object* const* e_ptr)
+    __asm__("__wrap__ZN4lean12type_checker32check_ignore_undefined_universesERKNS_4exprE");
+__attribute__((visibility("default")))
+void lk_wrap_tc_ctor1(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety)
+    __asm__("__wrap__ZN4lean12type_checkerC1ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE");
+__attribute__((visibility("default")))
+void lk_wrap_tc_ctor2(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety)
+    __asm__("__wrap__ZN4lean12type_checkerC2ERKNS_11environmentERKNS_9local_ctxEPNS_11diagnosticsENS_17definition_safetyE");
 
 struct LkRawMpz {
   int _mp_alloc;
@@ -145,6 +164,8 @@ extern lean_object* lean_alloc_mpz(LkRawMpz* z);
 extern lean_object* __real_lean_add_decl(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
     b_lean_obj_arg decl, b_lean_obj_arg cancel_tk);
+extern lean_object* __real_lean_add_decl_without_checking(
+    lean_object* env, b_lean_obj_arg decl);
 extern lean_object* __real_lean_kernel_check(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
     b_lean_obj_arg cinfo);
@@ -158,41 +179,6 @@ extern lean_object* __real_lean_kernel_is_def_eq(
 extern lean_object* l_Lean_Name_toStringWithToken___boxed(lean_object*, lean_object*, lean_object*);
 extern lean_object* l_Lean_Expr_dbgToString___boxed(lean_object*);
 extern lean_object* l_Lean_LocalContext_empty;
-
-/* Extra verified ELF64 helpers exported by lk_rt_core_env.o for cinfo comparison. */
-extern uint64_t lk_ctor_get(uint64_t o, uint32_t i);
-extern uint32_t lk_obj_tag(uint64_t o);
-extern uint64_t lk_unbox(uint64_t o);
-extern uint64_t lk_induct_val_nparams(uint64_t v);
-extern uint64_t lk_induct_val_nindices(uint64_t v);
-extern uint64_t lk_induct_val_nnested(uint64_t v);
-extern uint32_t lk_induct_val_is_rec(uint64_t v);
-extern uint32_t lk_induct_val_is_unsafe(uint64_t v);
-extern uint32_t lk_induct_val_is_reflexive(uint64_t v);
-extern uint64_t lk_induct_val_all(uint64_t v);
-extern uint64_t lk_induct_val_ctors(uint64_t v);
-extern uint64_t lk_ctor_val_induct(uint64_t v);
-extern uint64_t lk_ctor_val_cidx(uint64_t v);
-extern uint64_t lk_ctor_val_nparams(uint64_t v);
-extern uint64_t lk_ctor_val_nfields(uint64_t v);
-extern uint32_t lk_ctor_val_is_unsafe(uint64_t v);
-extern uint64_t lk_rec_val_nparams(uint64_t v);
-extern uint64_t lk_rec_val_nindices(uint64_t v);
-extern uint64_t lk_rec_val_nmotives(uint64_t v);
-extern uint64_t lk_rec_val_nminors(uint64_t v);
-extern uint32_t lk_rec_val_k(uint64_t v);
-extern uint32_t lk_rec_val_is_unsafe(uint64_t v);
-extern uint64_t lk_rec_val_all(uint64_t v);
-extern uint64_t lk_rec_val_rules(uint64_t v);
-extern uint64_t lk_rec_rule_ctor(uint64_t r);
-extern uint64_t lk_rec_rule_nfields(uint64_t r);
-extern uint64_t lk_rec_rule_rhs(uint64_t r);
-extern uint32_t lk_quot_val_kind(uint64_t v);
-extern uint64_t lk_defn_val_value(uint64_t v);
-extern uint32_t lk_defn_val_safety(uint64_t v);
-extern uint64_t lk_thm_val_value(uint64_t v);
-extern uint64_t lk_opaque_val_value(uint64_t v);
-extern uint32_t lk_ax_val_is_unsafe(uint64_t v);
 
 } /* extern "C" */
 
@@ -371,9 +357,66 @@ static void lk_init_once(void) {
 
 /* ---- Persistent .olean / ImportedTree Pre-Forcer (blocks object.cpp:567 mark_mt hazard) ---- */
 
+/* Unbounded open-addressing pointer set (avoids STL -lc++ ABI coupling and 64-entry caps). */
+struct LkPtrSet {
+  const void** keys = nullptr;
+  size_t cap = 0u;
+  size_t len = 0u;
+  ~LkPtrSet() noexcept { free(keys); }
+  LkPtrSet() noexcept = default;
+  LkPtrSet(const LkPtrSet&) = delete;
+  LkPtrSet& operator=(const LkPtrSet&) = delete;
+
+  static inline size_t hash_ptr(const void* p) noexcept {
+    uint64_t k = (uint64_t)(uintptr_t)p;
+    k ^= k >> 33;
+    k *= 0xff51afd7ed558ccdULL;
+    k ^= k >> 33;
+    return (size_t)k;
+  }
+
+  bool contains(const void* p) const noexcept {
+    if (!keys || cap == 0u || !p) return false;
+    size_t mask = cap - 1u;
+    size_t idx = hash_ptr(p) & mask;
+    while (keys[idx] != nullptr) {
+      if (keys[idx] == p) return true;
+      idx = (idx + 1u) & mask;
+    }
+    return false;
+  }
+
+  void insert(const void* p) {
+    if (!p) return;
+    if (cap == 0u || (len + 1u) * 2u > cap) {
+      size_t ncap = (cap == 0u) ? 64u : (cap * 2u);
+      const void** nk = (const void**)calloc(ncap, sizeof(const void*));
+      if (!nk) abort();
+      size_t nmask = ncap - 1u;
+      for (size_t i = 0; i < cap; i++) {
+        if (keys[i] != nullptr) {
+          size_t idx = hash_ptr(keys[i]) & nmask;
+          while (nk[idx] != nullptr) idx = (idx + 1u) & nmask;
+          nk[idx] = keys[i];
+        }
+      }
+      free(keys);
+      keys = nk;
+      cap = ncap;
+    }
+    size_t mask = cap - 1u;
+    size_t idx = hash_ptr(p) & mask;
+    while (keys[idx] != nullptr) {
+      if (keys[idx] == p) return;
+      idx = (idx + 1u) & mask;
+    }
+    keys[idx] = p;
+    len++;
+  }
+};
+
 static pthread_mutex_t g_forced_mtx = PTHREAD_MUTEX_INITIALIZER;
-static lean_object* g_forced_iconsts[64];
-static size_t g_forced_iconsts_len = 0u;
+static LkPtrSet g_forced_iconsts;
 
 static void lk_force_itree_persistent(lean_object* tree) {
   if (!tree || lean_is_scalar(tree)) return;
@@ -405,32 +448,13 @@ static void lk_prepare_upstream_env(lean_object* env) {
 
   lean_object* iconsts = lean_ctor_get(cmap, LK_H_CMAP_IMPORTED_IDX);
   if (iconsts && !lean_is_scalar(iconsts) && lean_ctor_num_objs(iconsts) >= 2u) {
-    bool seen = false;
-    {
-      LkMutexLock lk(&g_forced_mtx);
-      for (size_t i = 0; i < g_forced_iconsts_len; i++) {
-        if (g_forced_iconsts[i] == iconsts) {
-          seen = true;
-          break;
-        }
-      }
-    }
-    if (!seen) {
+    LkMutexLock lk(&g_forced_mtx);
+    if (!g_forced_iconsts.contains(iconsts)) {
       lean_object* root_tree = lean_ctor_get(iconsts, 1u);
       lk_force_itree_persistent(root_tree);
+      lean_mark_persistent(iconsts);
       __atomic_thread_fence(__ATOMIC_RELEASE);
-      LkMutexLock lk(&g_forced_mtx);
-      bool dup = false;
-      for (size_t i = 0; i < g_forced_iconsts_len; i++) {
-        if (g_forced_iconsts[i] == iconsts) {
-          dup = true;
-          break;
-        }
-      }
-      if (!dup && g_forced_iconsts_len < 64u) {
-        lean_mark_persistent(iconsts);
-        g_forced_iconsts[g_forced_iconsts_len++] = iconsts;
-      }
+      g_forced_iconsts.insert(iconsts);
     }
   }
 
@@ -443,10 +467,12 @@ static void lk_prepare_upstream_env(lean_object* env) {
 
 /* ---- Reusable Multi-Slab C0MultiHeap Runtime Pool ---- */
 
+static constexpr size_t LK_FK_MAX_SLABS = 16u;
+
 struct LkFkRuntimePool {
   LkFkRuntimeBuf rt;
-  void* slabs[16];
-  size_t slab_lens[16];
+  void* slabs[LK_FK_MAX_SLABS];
+  size_t slab_lens[LK_FK_MAX_SLABS];
   size_t num_slabs = 0u;
   bool inited = false;
   uint64_t env_gen = 1ULL;
@@ -1194,7 +1220,12 @@ static lean_object* lk_c0_to_lean_iter(uint64_t root_o, LkPtrMap& memo) {
       unsigned num_objs = lean_ctor_num_objs(raw);
       uint16_t cs_sz = raw->m_cs_sz;
       size_t base = 8u + (size_t)num_objs * 8u;
-      size_t sc_sz = (cs_sz >= base) ? (size_t)(cs_sz - base) : 0u;
+      if (cs_sz < base || (size_t)(cs_sz - base) > 1023u) {
+        fprintf(stderr, "LK_FK_ERROR: malformed ctor cs_sz=%u base=%zu\n",
+                (unsigned)cs_sz, base);
+        abort();
+      }
+      size_t sc_sz = (size_t)(cs_sz - base);
       dst = lean_alloc_ctor(tag, num_objs, (unsigned)sc_sz);
       if (sc_sz > 0u) {
         memcpy((uint8_t*)dst + base, (const uint8_t*)raw + base, sc_sz);
@@ -1286,6 +1317,17 @@ static lean_object* lk_c0_to_lean_persistent(uint64_t o) {
   return root;
 }
 
+#ifdef LK_MODE_FULL_SHADOW
+/* Non-persistent temporary Lean object exporter (owned by caller / LkObjRet, zero permanent leak). */
+static lean_object* lk_c0_to_lean_temp(uint64_t o) {
+  if (o == 0ULL || (o & 1ULL) != 0ULL) return (lean_object*)(uintptr_t)o;
+  lean_object* raw = (lean_object*)(uintptr_t)o;
+  if (lean_is_persistent(raw)) return raw;
+  LkPtrMap memo;
+  return lk_c0_to_lean_iter(o, memo);
+}
+#endif
+
 /* ---- Strict Structural ConstantInfo Comparator (for full-shadow) ---- */
 
 #ifdef LK_MODE_FULL_SHADOW
@@ -1298,38 +1340,116 @@ static bool lk_cmp_name_list(uint64_t a, uint64_t b) {
   return ((a & 1ULL) != 0ULL && (b & 1ULL) != 0ULL);
 }
 
-/* Structural Expr equality with exact BinderInfo on every binder, allowing only hygienic
- * macro-scope IH binder-name placement (`a_ih._@.*` vs `a._@.*._ih`) on generated recursors.
+struct LkExprPair {
+  uint64_t a;
+  uint64_t b;
+};
+
+struct LkPairSet {
+  LkExprPair* entries = nullptr;
+  size_t cap = 0u;
+  size_t len = 0u;
+  ~LkPairSet() noexcept { free(entries); }
+  LkPairSet() noexcept = default;
+  LkPairSet(const LkPairSet&) = delete;
+  LkPairSet& operator=(const LkPairSet&) = delete;
+
+  static inline size_t hash_pair(uint64_t a, uint64_t b) noexcept {
+    uint64_t h = a * 0x9e3779b97f4a7c15ULL ^ (b * 0xbf58476d1ce4e5b9ULL);
+    h ^= h >> 30;
+    h *= 0x94d049bb133111ebULL;
+    h ^= h >> 31;
+    return (size_t)h;
+  }
+
+  bool insert_new(uint64_t a, uint64_t b) {
+    if (cap == 0u || (len + 1u) * 2u > cap) {
+      size_t ncap = (cap == 0u) ? 64u : (cap * 2u);
+      LkExprPair* ne = (LkExprPair*)calloc(ncap, sizeof(LkExprPair));
+      if (!ne) abort();
+      size_t nmask = ncap - 1u;
+      for (size_t i = 0; i < cap; i++) {
+        if (entries[i].a != 0ULL || entries[i].b != 0ULL) {
+          size_t idx = hash_pair(entries[i].a, entries[i].b) & nmask;
+          while (ne[idx].a != 0ULL || ne[idx].b != 0ULL) idx = (idx + 1u) & nmask;
+          ne[idx] = entries[i];
+        }
+      }
+      free(entries);
+      entries = ne;
+      cap = ncap;
+    }
+    size_t mask = cap - 1u;
+    size_t idx = hash_pair(a, b) & mask;
+    while (entries[idx].a != 0ULL || entries[idx].b != 0ULL) {
+      if (entries[idx].a == a && entries[idx].b == b) return false;
+      idx = (idx + 1u) & mask;
+    }
+    entries[idx].a = a;
+    entries[idx].b = b;
+    len++;
+    return true;
+  }
+};
+
+/* Iterative, DAG-memoized structural Expr equality with exact BinderInfo (byte +40 on lam/forallE)
+ * and exact letE.nondep (byte +48 on letE), allowing only hygienic macro-scope IH binder-name
+ * placement (`a_ih._@.*` vs `a._@.*._ih`) on generated recursors.
  * NOTE (Wave-4 open item): this binder-name relaxation on `_hyg` recursor names is tracked
  * for closure in Wave 4 once `Core/Name.lean` adds `_hyg` macro-scope `append` parity. */
-static bool lk_expr_eq_bi_exact(void* rt, uint64_t a, uint64_t b) {
-  if (a == b) return true;
-  if (lk_fk_expr_equal(rt, a, b) == 1u) return true;
-  if (lk_fk_expr_eqv(rt, a, b) != 1u) return false;
-  u32 ta = lk_obj_tag(a);
-  if (ta != lk_obj_tag(b)) return false;
-  if (ta == 5u /* app */) {
-    return lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 0u), lk_ctor_get(b, 0u)) &&
-           lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-  }
-  if (ta == 6u /* lam */ || ta == 7u /* forallE */) {
-    /* Compare exact BinderInfo (packed in bits 40..41 of m_data at +32). */
-    u64 da = *(const u64*)((const u8*)(uintptr_t)a + 32u);
-    u64 db = *(const u64*)((const u8*)(uintptr_t)b + 32u);
-    if (((da >> 40u) & 3ULL) != ((db >> 40u) & 3ULL)) return false;
-    return lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) &&
-           lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
-  }
-  if (ta == 8u /* letE */) {
-    return lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u)) &&
-           lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 2u), lk_ctor_get(b, 2u)) &&
-           lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 3u), lk_ctor_get(b, 3u));
-  }
-  if (ta == 10u /* mdata */) {
-    return lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
-  }
-  if (ta == 11u /* proj */) {
-    return lk_expr_eq_bi_exact(rt, lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
+static bool lk_expr_eq_bi_exact(void* rt, uint64_t root_a, uint64_t root_b) {
+  if (root_a == root_b) return true;
+  if (lk_fk_expr_equal(rt, root_a, root_b) == 1u) return true;
+  if (lk_fk_expr_eqv(rt, root_a, root_b) != 1u) return false;
+
+  LkHeapBuf<LkExprPair> stk;
+  LkPairSet visited;
+  size_t sp = 0u;
+  auto push_pair = [&](uint64_t x, uint64_t y) {
+    if (x == y) return;
+    if (!visited.insert_new(x, y)) return;
+    if (sp >= stk.size()) {
+      size_t ncap = (stk.size() == 0u) ? 64u : (stk.size() * 2u);
+      if (!stk.resize(ncap)) abort();
+    }
+    stk.data()[sp++] = { x, y };
+  };
+
+  push_pair(root_a, root_b);
+  size_t steps = 0u;
+  while (sp > 0u) {
+    if (++steps > 2000000u) return false;
+    LkExprPair cur = stk.data()[--sp];
+    uint64_t a = cur.a;
+    uint64_t b = cur.b;
+    if (a == b) continue;
+    if (lk_fk_expr_equal(rt, a, b) == 1u) continue;
+    if (lk_fk_expr_eqv(rt, a, b) != 1u) return false;
+    u32 ta = lk_obj_tag(a);
+    if (ta != lk_obj_tag(b)) return false;
+    if (ta == 5u /* app */) {
+      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+      push_pair(lk_ctor_get(a, 0u), lk_ctor_get(b, 0u));
+    } else if (ta == 6u /* lam */ || ta == 7u /* forallE */) {
+      /* Exact BinderInfo u8 at scalar offset +8 (object byte +40: 8 hdr + 24 objs + 8 Data). */
+      uint8_t bia = *(const uint8_t*)((const uint8_t*)(uintptr_t)a + 40u);
+      uint8_t bib = *(const uint8_t*)((const uint8_t*)(uintptr_t)b + 40u);
+      if (bia != bib) return false;
+      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
+      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    } else if (ta == 8u /* letE */) {
+      /* Exact letE.nondep u8 at scalar offset +8 (object byte +48: 8 hdr + 32 objs + 8 Data). */
+      uint8_t nda = *(const uint8_t*)((const uint8_t*)(uintptr_t)a + 48u);
+      uint8_t ndb = *(const uint8_t*)((const uint8_t*)(uintptr_t)b + 48u);
+      if (nda != ndb) return false;
+      push_pair(lk_ctor_get(a, 3u), lk_ctor_get(b, 3u));
+      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
+      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    } else if (ta == 10u /* mdata */) {
+      push_pair(lk_ctor_get(a, 1u), lk_ctor_get(b, 1u));
+    } else if (ta == 11u /* proj */) {
+      push_pair(lk_ctor_get(a, 2u), lk_ctor_get(b, 2u));
+    }
   }
   return true;
 }
@@ -1628,8 +1748,9 @@ static inline unsigned lk_err_to_kernel_ex_tag(uint32_t err_code) noexcept {
   return res;
 }
 
-/* ---- Wrapped lean::type_checker::* Methods (tiny stack frames, tracks upstream TC calls) ---- */
+/* ---- Wrapped lean::type_checker::* Methods (fail-closed in full-swap, tracked in shadow) ---- */
 
+#ifdef LK_MODE_FULL_SHADOW
 LkObjRet lk_wrap_whnf_core(
     void* tc, lean_object* const* e_ptr, uint8_t cheap_rec, uint8_t cheap_proj) {
   __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
@@ -1661,60 +1782,129 @@ LkObjRet lk_wrap_check(
   return lk_real_check(tc, e_ptr, lps_ptr);
 }
 
-extern "C" {
+LkObjRet lk_wrap_check_ignore_undef(void* tc, lean_object* const* e_ptr) {
+  __atomic_fetch_add(&g_lk_check_cnt, 1ULL, __ATOMIC_RELAXED);
+  __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
+  return lk_real_check_ignore_undef(tc, e_ptr);
+}
 
-lean_object* __wrap_lean_add_decl(
+void lk_wrap_tc_ctor1(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety) {
+  __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
+  lk_real_tc_ctor1(self, env, lctx, diag, safety);
+}
+
+void lk_wrap_tc_ctor2(
+    void* self, const void* env, const void* lctx, void* diag, uint8_t safety) {
+  __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
+  lk_real_tc_ctor2(self, env, lctx, diag, safety);
+}
+#else
+[[noreturn]] static void lk_fail_closed_upstream(const char* sym) {
+  __atomic_fetch_add(&g_fk_up_tc_calls, 1ULL, __ATOMIC_RELAXED);
+  fprintf(stderr, "LK_FULL_SWAP_FAIL_CLOSED: unexpected upstream %s call\n", sym);
+  abort();
+}
+
+LkObjRet lk_wrap_whnf_core(void*, lean_object* const*, uint8_t, uint8_t) {
+  __atomic_fetch_add(&g_lk_whnf_core_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::whnf_core");
+}
+
+LkObjRet lk_wrap_whnf(void*, lean_object* const*) {
+  __atomic_fetch_add(&g_lk_whnf_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::whnf");
+}
+
+uint8_t lk_wrap_is_def_eq(void*, lean_object* const*, lean_object* const*) {
+  __atomic_fetch_add(&g_lk_defeq_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::is_def_eq");
+}
+
+LkObjRet lk_wrap_infer_type(void*, lean_object* const*) {
+  lk_fail_closed_upstream("type_checker::infer_type");
+}
+
+LkObjRet lk_wrap_check(void*, lean_object* const*, lean_object* const*) {
+  __atomic_fetch_add(&g_lk_check_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::check");
+}
+
+LkObjRet lk_wrap_check_ignore_undef(void*, lean_object* const*) {
+  __atomic_fetch_add(&g_lk_check_cnt, 1ULL, __ATOMIC_RELAXED);
+  lk_fail_closed_upstream("type_checker::check_ignore_undefined_universes");
+}
+
+void lk_wrap_tc_ctor1(void*, const void*, const void*, void*, uint8_t) {
+  lk_fail_closed_upstream("type_checker::C1");
+}
+
+void lk_wrap_tc_ctor2(void*, const void*, const void*, void*, uint8_t) {
+  lk_fail_closed_upstream("type_checker::C2");
+}
+#endif
+
+static lean_object* lk_add_decl_impl(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
-    b_lean_obj_arg decl, b_lean_obj_arg cancel_tk) {
+    b_lean_obj_arg decl, b_lean_obj_arg cancel_tk, uint32_t do_check) {
   pthread_once(&g_cfg_once, lk_init_once);
   __atomic_fetch_add(&g_lk_add_decl_cnt, 1ULL, __ATOMIC_RELAXED);
   __atomic_fetch_add(&g_fk_add_decl_cnt, 1ULL, __ATOMIC_RELAXED);
 
-  lk_prepare_upstream_env(env);
-
   static thread_local LkTlsBuffers tls;
 
   LkMutexLock pool_lk(&g_fk_mtx);
+  lk_prepare_upstream_env(env);
   if (!g_fk_pool.ensure_init()) {
     fprintf(stderr, "LK_FK_ERROR: failed to initialize C0MultiHeap runtime\n");
     abort();
   }
   void* rt = &g_fk_pool.rt;
 
-  uint32_t our_rc = 13u;
+  uint64_t fuel_lim = (max_hb == 0u) ? 0ULL
+      : ((max_hb > UINT64_MAX / 1000ULL) ? UINT64_MAX : (uint64_t)max_hb * 1000ULL);
+  uint32_t our_rc = 15u /* OOM fallback */;
   LkFkEnvBuf lk_env_buf;
   LkFkTcStateBuf tc_st_buf;
   uint64_t imp_decl = 0ULL;
+  bool env_inited = false;
+  bool tc_inited = false;
 
-  for (int attempt = 0; attempt < 2; attempt++) {
+  for (size_t attempt = 0; attempt < LK_FK_MAX_SLABS; attempt++) {
     memset(&lk_env_buf, 0, sizeof(lk_env_buf));
     memset(&tc_st_buf, 0, sizeof(tc_st_buf));
     lk_fk_env_init(&lk_env_buf, 0u);
+    env_inited = true;
     lk_fk_env_attach_upstream(&lk_env_buf, (uint64_t)(uintptr_t)env, ++g_fk_pool.env_gen);
     if (lk_fk_tc_state_init(&tc_st_buf, rt, &lk_env_buf) == 0u) {
       lk_fk_env_destroy(rt, &lk_env_buf);
-      if (attempt == 0 && g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) continue;
-      fprintf(stderr, "LK_FK_ERROR: lk_fk_tc_state_init OOM\n");
-      abort();
+      env_inited = false;
+      if (g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) continue;
+      our_rc = 15u;
+      break;
     }
+    tc_inited = true;
     imp_decl = lk_fk_import_obj(rt, (uint64_t)(uintptr_t)decl);
     if (imp_decl == 0ULL) {
       lk_fk_tc_state_destroy(&tc_st_buf);
       lk_fk_env_destroy(rt, &lk_env_buf);
-      if (attempt == 0 && g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) continue;
-      fprintf(stderr, "LK_FK_ERROR: lk_fk_import_obj failed\n");
-      abort();
+      tc_inited = false;
+      env_inited = false;
+      if (g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) continue;
+      our_rc = 15u;
+      break;
     }
     LkFkAccelCtx actx = { env, &lk_env_buf, &tls };
     LkFkAccelHooks hooks;
     lk_cpp0_accel_hooks_init(&hooks, lk_fk_mode_v_accel_cb, &actx, 1u);
-    uint32_t out_err = 0u;
-    our_rc = lk_fk_add_decl(&tc_st_buf, imp_decl, 1u, &hooks, &out_err);
-    if (our_rc == 15u /* OOM */ && attempt == 0 &&
-        g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) {
+    our_rc = lk_fk_add_decl_lim(
+        &tc_st_buf, imp_decl, do_check, (uint64_t)max_rec_depth, fuel_lim, &hooks);
+    if (our_rc == 15u /* OOM */ && g_fk_pool.add_slab(128ULL * 1024ULL * 1024ULL)) {
       lk_fk_tc_state_destroy(&tc_st_buf);
       lk_fk_env_destroy(rt, &lk_env_buf);
       lk_fk_dec(rt, imp_decl);
+      tc_inited = false;
+      env_inited = false;
       imp_decl = 0ULL;
       continue;
     }
@@ -1730,13 +1920,13 @@ lean_object* __wrap_lean_add_decl(
   lean_object* map2_before = lean_ctor_get(cmap_before, 1u);
   lean_inc(map2_before);
   /* Verify pre-add_decl absence in `env` for every constant our kernel added. */
-  if (our_rc == 0u && lk_env->entries && lk_env->cap > 0ULL) {
+  if (our_rc == 0u && env_inited && lk_env->entries && lk_env->cap > 0ULL) {
     for (uint64_t i = 0; i < lk_env->cap; i++) {
       if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
-        lean_object* nm_lean = lk_c0_to_lean_persistent(lk_env->entries[i].name);
+        LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
         lean_inc(env);
-        lean_inc(nm_lean);
-        LkObjRet prev_opt(lean_environment_find(env, nm_lean));
+        lean_inc(nm_lean.m_obj);
+        LkObjRet prev_opt(lean_environment_find(env, nm_lean.m_obj));
         if (prev_opt.m_obj && !lean_is_scalar(prev_opt.m_obj)) {
           lean_dec(map2_before);
           fprintf(stderr, "LK_FULL_SHADOW_PREEXIST_VIOLATION\n");
@@ -1745,7 +1935,9 @@ lean_object* __wrap_lean_add_decl(
       }
     }
   }
-  lean_object* up_res = __real_lean_add_decl(env, max_hb, max_rec_depth, decl, cancel_tk);
+  lean_object* up_res = do_check
+      ? __real_lean_add_decl(env, max_hb, max_rec_depth, decl, cancel_tk)
+      : __real_lean_add_decl_without_checking(env, decl);
   bool up_ok = (!lean_is_scalar(up_res) && lean_obj_tag(up_res) == 1u);
   bool our_ok = (our_rc == 0u);
   if (up_ok != our_ok) {
@@ -1768,14 +1960,14 @@ lean_object* __wrap_lean_add_decl(
     lean_object* map2_after = lean_ctor_get(lean_ctor_get(up_new_env, 0u), 1u);
     int64_t up_added = lk_phm_count_delta(map2_after, map2_before);
     uint64_t ours_added = 0ULL;
-    if (lk_env->entries && lk_env->cap > 0ULL) {
+    if (env_inited && lk_env->entries && lk_env->cap > 0ULL) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
         if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
           ours_added += 1ULL;
-          lean_object* nm_lean = lk_c0_to_lean_persistent(lk_env->entries[i].name);
+          LkObjRet nm_lean(lk_c0_to_lean_temp(lk_env->entries[i].name));
           lean_inc(up_new_env);
-          lean_inc(nm_lean);
-          LkObjRet opt(lean_environment_find(up_new_env, nm_lean));
+          lean_inc(nm_lean.m_obj);
+          LkObjRet opt(lean_environment_find(up_new_env, nm_lean.m_obj));
           if (!opt.m_obj || lean_is_scalar(opt.m_obj) || lean_obj_tag(opt.m_obj) != 1u) {
             fprintf(stderr, "LK_FULL_SHADOW_MISSING_UPSTREAM_CINFO\n");
             abort();
@@ -1817,9 +2009,9 @@ lean_object* __wrap_lean_add_decl(
     }
   }
   lean_dec(map2_before);
-  lk_fk_tc_state_destroy(&tc_st_buf);
-  lk_fk_env_destroy(rt, &lk_env_buf);
-  lk_fk_dec(rt, imp_decl);
+  if (tc_inited) lk_fk_tc_state_destroy(&tc_st_buf);
+  if (env_inited) lk_fk_env_destroy(rt, &lk_env_buf);
+  if (imp_decl != 0ULL) lk_fk_dec(rt, imp_decl);
   uint64_t live = lk_fk_rt_live_objs(rt);
   if (live != 0ULL) {
     __atomic_fetch_add(&g_fk_live_leaks, live, __ATOMIC_RELAXED);
@@ -1829,8 +2021,6 @@ lean_object* __wrap_lean_add_decl(
   __atomic_fetch_add(&g_fk_shadow_matches, 1ULL, __ATOMIC_RELAXED);
   return up_res;
 #else
-  (void)max_hb;
-  (void)max_rec_depth;
   (void)cancel_tk;
   lean_object* ret = nullptr;
   if (our_rc != 0u) {
@@ -1841,7 +2031,7 @@ lean_object* __wrap_lean_add_decl(
     ret = lk_mk_kernel_error_except(our_rc, env, decl);
   } else {
     LkObjRet env_ref(env);
-    if (lk_env->entries && lk_env->cap > 0ULL) {
+    if (env_inited && lk_env->entries && lk_env->cap > 0ULL) {
       for (uint64_t i = 0; i < lk_env->cap; i++) {
         if (lk_env->entries[i].state == 1ULL /* LK_SLOT_USED */) {
           lean_object* ci_lean = lk_c0_to_lean_persistent(lk_env->entries[i].cinfo);
@@ -1857,9 +2047,9 @@ lean_object* __wrap_lean_add_decl(
     ret = lean_alloc_ctor(1u /* Except.ok */, 1u, 0u);
     lean_ctor_set(ret, 0u, env_ref.release());
   }
-  lk_fk_tc_state_destroy(&tc_st_buf);
-  lk_fk_env_destroy(rt, &lk_env_buf);
-  lk_fk_dec(rt, imp_decl);
+  if (tc_inited) lk_fk_tc_state_destroy(&tc_st_buf);
+  if (env_inited) lk_fk_env_destroy(rt, &lk_env_buf);
+  if (imp_decl != 0ULL) lk_fk_dec(rt, imp_decl);
   uint64_t live = lk_fk_rt_live_objs(rt);
   if (live != 0ULL) {
     __atomic_fetch_add(&g_fk_live_leaks, live, __ATOMIC_RELAXED);
@@ -1870,23 +2060,51 @@ lean_object* __wrap_lean_add_decl(
 #endif
 }
 
+extern "C" {
+
+lean_object* __wrap_lean_add_decl(
+    lean_object* env, size_t max_hb, size_t max_rec_depth,
+    b_lean_obj_arg decl, b_lean_obj_arg cancel_tk) {
+  return lk_add_decl_impl(env, max_hb, max_rec_depth, decl, cancel_tk, 1u);
+}
+
+lean_object* __wrap_lean_add_decl_without_checking(
+    lean_object* env, b_lean_obj_arg decl) {
+  return lk_add_decl_impl(env, 0u, 0u, decl, lean_box(0), 0u);
+}
+
 lean_object* __wrap_lean_kernel_check(
     lean_object* env, size_t max_hb, size_t max_rec_depth, b_lean_obj_arg cinfo) {
   __atomic_fetch_add(&g_lk_check_cnt, 1ULL, __ATOMIC_RELAXED);
+#ifdef LK_MODE_FULL_SHADOW
   return __real_lean_kernel_check(env, max_hb, max_rec_depth, cinfo);
+#else
+  (void)env; (void)max_hb; (void)max_rec_depth; (void)cinfo;
+  lk_fail_closed_upstream("lean_kernel_check");
+#endif
 }
 
 lean_object* __wrap_lean_kernel_whnf(
     lean_object* env, size_t max_hb, size_t max_rec_depth, b_lean_obj_arg e) {
   __atomic_fetch_add(&g_lk_whnf_cnt, 1ULL, __ATOMIC_RELAXED);
+#ifdef LK_MODE_FULL_SHADOW
   return __real_lean_kernel_whnf(env, max_hb, max_rec_depth, e);
+#else
+  (void)env; (void)max_hb; (void)max_rec_depth; (void)e;
+  lk_fail_closed_upstream("lean_kernel_whnf");
+#endif
 }
 
 lean_object* __wrap_lean_kernel_is_def_eq(
     lean_object* env, size_t max_hb, size_t max_rec_depth,
     b_lean_obj_arg a, b_lean_obj_arg b) {
   __atomic_fetch_add(&g_lk_defeq_cnt, 1ULL, __ATOMIC_RELAXED);
+#ifdef LK_MODE_FULL_SHADOW
   return __real_lean_kernel_is_def_eq(env, max_hb, max_rec_depth, a, b);
+#else
+  (void)env; (void)max_hb; (void)max_rec_depth; (void)a; (void)b;
+  lk_fail_closed_upstream("lean_kernel_is_def_eq");
+#endif
 }
 
 __attribute__((destructor)) static void lk_full_kernel_report(void) {

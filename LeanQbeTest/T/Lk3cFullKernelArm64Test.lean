@@ -14,16 +14,17 @@ meta import LeanQbeTest.T.Common.AxiomAudit
 /-!
 # Arm64 Full-Kernel Verified ELF64 `ET_REL` Verification Suite (`Lk3cFullKernelArm64Test`)
 
-Strictly Arm64-isolated leaf test (`0` `public import`, `checkEnvNoX64`, `<= std3`, `0` `sorry`,
+Strictly Arm64-isolated (`checkEnvNoX64`) leaf test (`0` `public import`, `<= std3`, `0` `sorry`,
 `0` `maxHeartbeats`):
 1. Runs compile-time arch-isolation guard (`checkEnvNoX64`).
-2. Emits all 3 verified ELF64 `.o` objects (`lk_rt_core_env.o`, `lk_tc_engine.o`,
-   `lk_add_decl_ind.o`) directly from kernel-verified `DirectCertGen` / `LinkedCertSccTables`
-   machine-code streams (`0` `PrintC`, `0` host `cc` for kernel code!).
+2. Emits all 3 verified ELF64 `.o` objects directly from computable certified `Cert.code` streams
+   (`0` `PrintC`, `0` host `cc`, `0` re-lowering!).
 3. Verifies `readelf -h -S -s` (`AArch64`, `ET_REL`, NX `.note.GNU-stack`),
-   `nm` defined symbol counts (`439` + `97` + `148` = `684` `T` syms), and
-   `ld.lld -r` combined relocatable link (`684` `T`, `0` `U` undefined symbols!).
-4. Audits `<= std3` axioms across all exported host-linking & bound theorems!
+   `ld.lld -r` combined relocatable link (`685` `T`, `0` `U` undefined symbols!), and
+   every public C ABI + shim helper symbol.
+4. Audits `<= std3` axioms across ALL exported `MatMod_eq`, `Cert_code_eq`, cross-layer bound,
+   `indBudget`, `FnSpecGen`, `FnSpec`, `checkCompileGenResult`, and `Obj{1,2,3}_elf_sound`
+   theorems!
 -/
 
 set_option autoImplicit false
@@ -31,7 +32,10 @@ set_option autoImplicit false
 namespace LeanQbeTest.T.Lk3cFullKernelArm64Test
 
 open LeanQbe.T
+open LeanQbe.T.Examples.LeanKernel.FullKernel
 open LeanQbe.T.Examples.LeanKernel.FullKernelElf
+open LeanQbeTest.T.Lk3cFullKernelArm64RtCert
+open LeanQbeTest.T.Lk3cFullKernelArm64AdCert
 open LeanQbeTest.T.Lk3cFullKernelArm64Emit
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkEnvNoX64 "Lk3cFullKernelArm64Test"
@@ -42,7 +46,8 @@ private def hasSubstr (hay needle : String) : Bool :=
 private def runCmdChecked (exe : String) (args : Array String) : IO String := do
   let out ← IO.Process.output { cmd := exe, args := args }
   if out.exitCode != 0 then
-    throw (IO.userError s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
+    throw (IO.userError
+      s!"{exe} failed (exit {out.exitCode}):\n{out.stderr}\n{out.stdout}")
   pure out.stdout
 
 private def resolveLld : IO String := do
@@ -90,24 +95,54 @@ private def resolveLld : IO String := do
     let lines := nmOut.splitOn "\n"
     let defCount := (lines.filter fun l => hasSubstr l " T ").length
     let undefLines := lines.filter fun l => hasSubstr l " U "
-    if defCount != 684 then
-      throw (IO.userError s!"expected 684 defined T syms, got {defCount}")
+    if defCount != 685 then
+      throw (IO.userError s!"expected 685 defined T syms, got {defCount}")
     if !undefLines.isEmpty then
       throw (IO.userError s!"unexpected undefined syms: {undefLines}")
-    for sym in lkFullKernelPublicSyms do
+    for sym in lkFullKernelPublicSyms ++ lkFkShimL1Seeds do
       if !hasSubstr nmOut s!" T {sym}" then
         throw (IO.userError s!"missing exported C ABI symbol {sym}")
   finally
     try IO.FS.removeDirAll dir catch _ => pure ()
 
 #eval LeanQbeTest.T.Common.AxiomAudit.checkAllowedAxioms
-  [ ``lkFkRtArm64_len
-  , ``lkFkRtArm64_bound_le
+  [ ``lkFkRtArm64MatMod_eq
+  , ``lkFkAccArm64MatMod_eq
+  , ``lkFkIndArm64MatMod_eq
+  , ``lkFkAdArm64MatMod_eq
+  , ``lkFkRtArm64Cert_code_eq
+  , ``lkFkAccArm64Cert_code_eq
+  , ``lkFkTcArm64SccCert_code_eq
+  , ``lkFkIndArm64Cert_code_eq
+  , ``lkFkAdArm64Cert_code_eq
+  , ``lkFkRtArm64_len
+  , ``lkFkAccArm64_len
   , ``lkFkTcArm64_len
-  , ``lkFkTcArm64_bound_le
-  , ``lkFkTcArm64_all_fnSpec
+  , ``lkFkIndArm64_len
   , ``lkFkAdArm64_len
+  , ``lkFkRtArm64_bound_le
+  , ``lkFkAccArm64_bound_le
+  , ``lkFkTcArm64_bound_le
+  , ``lkFkIndArm64_bound_le
   , ``lkFkAdArm64_bound_le
+  , ``lkFkAccArm64_ext_bounds_sound
+  , ``lkFkTcArm64_ext_bounds_sound
+  , ``lkFkIndArm64_ext_bounds_sound
+  , ``lkFkAdArm64_ext_bounds_sound
+  , ``lkFkIndArm64_fnAddr_bounds_sound
+  , ``lkFkAdArm64_fnAddr_bounds_sound
+  , ``lkFkRtArm64_all_fnSpecGen
+  , ``lkFkAccArm64_all_fnSpecGen
+  , ``lkFkTcArm64_all_fnSpec
+  , ``lkFkIndArm64_all_fnSpecGen
+  , ``lkFkAdArm64_all_fnSpecGen
+  , ``lkFkRtArm64_checkCompileGenResult
+  , ``lkFkAccArm64_checkCompileGenResult
+  , ``lkFkIndArm64_checkCompileGenResult
+  , ``lkFkAdArm64_checkCompileGenResult
+  , ``lkFkObj1Arm64_elf_sound
+  , ``lkFkObj2Arm64_elf_sound
+  , ``lkFkObj3Arm64_elf_sound
   ]
 
 end LeanQbeTest.T.Lk3cFullKernelArm64Test
