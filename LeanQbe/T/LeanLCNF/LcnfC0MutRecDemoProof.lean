@@ -159,7 +159,7 @@ private theorem wp_mrDecRefExpr_scalar {Γ : Env} {Q : Post [i64]} {X : XPost} {
     (hsc : (obj &&& 1#64) = 1#64) (hcont : wp Γ Q X cont m) :
     wp Γ Q X (mrDecRefExpr rt obj cont) m := by
   have hbit : ((obj &&& 1#64) != 0#64) = true := by rw [hsc]; decide
-  dsimp only [mrDecRefExpr]; c0_hstraight
+  dsimp only [mrDecRefExpr]; c0_hsteps_nogrp
   fjoin0 (fun (m' : Mem 64) => m' = m)
   · next m' hm' => subst m'; exact hcont
   · next J hJ =>
@@ -190,16 +190,15 @@ private theorem wp_mrNatAddExpr_fast {Γ : Env} {Q : Post [i64]} {X : XPost} {m 
     (hlt : aVal + bVal < 2 ^ 63) (hcont : wp Γ Q X (cont (boxNat (aVal + bVal), ())) m) :
     wp Γ Q X (mrNatAddExpr rt (boxNat aVal) (boxNat bVal) cont) m := by
   obtain ⟨hbit, hult, heq⟩ := mr_boxNat_add_fast hlt
-  dsimp only [mrNatAddExpr]; c0_hstraight
+  dsimp only [mrNatAddExpr]; c0_hsteps_nogrp
   fjoin_state (proj := fun s : BitVec 64 => (s, ()))
     (inv := fun s m' => s = boxNat (aVal + bVal) ∧ m' = m)
   · next s m' h => obtain ⟨rfl, hm'⟩ := h; subst m'; exact hcont
   · next Jsum hJsum =>
     rw [wp_jnz]
     refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var, hbit])⟩
-    c0_hstraight; rw [wp_jnz]
-    refine ⟨fun h => absurd h (by simp [Arg.val_var, hult]), fun _ => ?_⟩
-    rw [wp_jump]; exact hJsum _ m ⟨heq, rfl⟩
+    c0_hsteps_nogrp
+    exact hJsum _ m ⟨heq, rfl⟩
 
 private def mrTagDispatchExpr (p : Val i64) (consBody : Expr Val Cont [i64]) :
     Expr Val Cont [i64] :=
@@ -220,37 +219,34 @@ private def mrTagDispatchExpr (p : Val i64) (consBody : Expr Val Cont [i64]) :
 private theorem wp_mrTagDispatch_nil {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {consBody : Expr Val Cont [i64]} (hq : Q (1#64, ()) m) :
     wp Γ Q X (mrTagDispatchExpr 1#64 consBody) m := by
-  dsimp only [mrTagDispatchExpr]; c0_hstraight
+  dsimp only [mrTagDispatchExpr]; c0_hsteps_nogrp
   fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
     (inv := fun tag m' => tag = 0#64 ∧ m' = m)
   · next tag m' htag hm' =>
     obtain rfl := htag; obtain rfl := hm'
-    c0_hstraight; rw [wp_jnz]
-    refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-    rw [wp_ret]; exact hq
+    c0_hsteps_nogrp; exact hq
   · next J hJ =>
-    rw [wp_jnz]
-    refine ⟨fun _ => ?_, fun h => absurd h (by simp [Arg.val_var])⟩
-    c0_hstraight; exact hJ _ m ⟨by decide, rfl⟩
+    c0_hsteps_nogrp
+    · exact hJ _ m ⟨by decide, rfl⟩
+    · exact absurd hc (by decide)
 
 private theorem wp_mrTagDispatch_cons {Γ : Env} {Q : Post [i64]} {X : XPost} {m : Mem 64}
     {p : Val i64} {consBody : Expr Val Cont [i64]}
     (hp0 : (p &&& 1#64) = 0#64) (hldTag : loadVal m i8 (p + 7#64) = some 1#8)
     (hbody : wp Γ Q X consBody m) :
     wp Γ Q X (mrTagDispatchExpr p consBody) m := by
-  dsimp only [mrTagDispatchExpr]; c0_hstraight
+  dsimp only [mrTagDispatchExpr]; c0_hsteps_nogrp
   fjoin_state (proj := fun tag : BitVec 64 => (tag, ()))
     (inv := fun tag m' => tag = 1#64 ∧ m' = m)
   · next tag m' h =>
     obtain ⟨rfl, hm'⟩ := h
-    subst m'; c0_hstraight; rw [wp_jnz]
-    exact ⟨fun h => absurd h (by simp [Arg.val_var]), fun _ => hbody⟩
+    subst m'; c0_hsteps_nogrp; exact hbody
   · next J hJ =>
     rw [wp_jnz]
     refine ⟨fun h => absurd h (by simp [Arg.val_var, hp0]), fun _ => ?_⟩
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_of (v := 1#8) (by simpa [Arg.val_var] using hldTag) ?_
-    c0_hstraight; exact hJ 1#64 m ⟨rfl, rfl⟩
+    c0_hsteps_nogrp; exact hJ 1#64 m ⟨rfl, rfl⟩
 
 /-! ## 3. Joint Depth-Indexed Mutual Specifications & `BudgetEnv.lfp_wf_mkSccOp` Proof -/
 
@@ -316,9 +312,9 @@ private theorem roseSum_step_wp {Γcall : Env} {d : Nat}
     have hsumDef : MutRecDemo.roseSum (.node v cs) = v + MutRecDemo.forestSum cs := rfl
     have hsumCs : MutRecDemo.forestSum cs < 2 ^ 63 := by rw [hsumDef] at hsum; omega
     have hsumAll : v + MutRecDemo.forestSum cs < 2 ^ 63 := by rw [hsumDef] at hsum; exact hsum
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_of (v := boxNat v) (by simpa [Arg.val_var] using hldVal) ?_
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_of (v := pcs) (by simpa [Arg.val_var] using hldCs) ?_
     let PF : Post [i64] := fun s m' => s = (boxNat (MutRecDemo.forestSum cs), ()) ∧ m' = m
     have hCallF : Γcall mutRecDemoForestName [i64, i64] [i64] (rt, pcs, ()) m PF X :=
@@ -378,9 +374,9 @@ private theorem forestSum_step_wp {Γcall : Env} {d : Nat}
     have hsumAll : MutRecDemo.roseSum hd + MutRecDemo.forestSum tl < 2 ^ 63 := by
       rw [hsumDef] at hsum; exact hsum
     refine wp_mrTagDispatch_cons hp0 hldTag ?_
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_of (v := phd) (by simpa [Arg.val_var] using hldHd) ?_
-    c0_hstraight
+    c0_hsteps_nogrp
     refine wp_load_of (v := ptl) (by simpa [Arg.val_var] using hldTl) ?_
     let PH : Post [i64] := fun s m' => s = (boxNat (MutRecDemo.roseSum hd), ()) ∧ m' = m
     have hCallH : Γcall mutRecDemoRoseName [i64, i64] [i64] (rt, phd, ()) m PH X :=

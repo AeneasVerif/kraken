@@ -17,8 +17,6 @@ import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.Logic.FrameCalc.HeadCore
-meta import LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum.L2bHelpers
 
 /-!
 # WP Soundness Proof for `bn_divmod` (`Runtime.Proofs.BigNum.bn_divmod`)
@@ -99,27 +97,20 @@ public theorem bn_divmod_wp (Γ : Env) :
     rwa [List.length_take_of_le hnb] at h
   have hbPos : 0 < bVal := Nat.lt_of_lt_of_le (Nat.two_pow_pos _) hbGePow
   unfold Func.wp bn_divmod_body; dsimp only
-  c0_hstraight
-  refine wp_jnz_false (bv64_beq_ofNat_false (Nat.ne_of_gt hnaPos)) ?_
-  c0_hstraight
-  refine wp_jnz_false (bv64_beq_ofNat_false (Nat.ne_of_gt hnbPos)) ?_
-  c0_hstraight
-  by_cases hlt : na.toNat < nb.toNat
-  · refine wp_jnz_true (by rw [Arg.val_var, BitVec.ult, decide_eq_true_eq]; exact hlt) ?_
-    exact divmodLt_wp hlt hna hnq hnr haLenMax hrLenMax hbGePow hm hQ
-  · have hnbLeNa : nb.toNat ≤ na.toNat := Nat.le_of_not_lt hlt
-    refine wp_jnz_false (by rw [Arg.val_var, BitVec.ult, decide_eq_false_iff_not]; exact hlt) ?_
+  c0_hsteps_nogrp
+  · exact divmodLt_wp hc hna hnq hnr haLenMax hrLenMax hbGePow hm hQ
+  · have hnbLeNa : nb.toNat ≤ na.toNat := Nat.le_of_not_lt hc
     refine LeanQbe.T.wp_join_group (fun (_ : Tup Val []) mJ => mJ = m) ?_ ?_
     · intro _ ⟨⟩ mJ hmJ
       subst mJ
-      dsimp only [Blocks.get_here]; c0_hstraight
+      dsimp only [Blocks.get_here]; c0_hsteps_nogrp
       have hnb1Addr : b + (nb - 1#64) * 8#64 = b + BitVec.ofNat 64 (8 * (nb.toNat - 1)) := by
         rw [bv64_mul8_eq_r,
           BitVec.toNat_sub_of_le (BitVec.le_def.mpr (show (1#64).toNat ≤ nb.toNat from hnbPos))]
         rfl
       refine wp_load_array64 (base := b) (xs := bXs)
         (i := nb.toNat - 1) (by dsimp only [Arg.val]; exact hnb1Addr) hbLastIdx (by fperm hm) ?_
-      c0_hstraight
+      c0_hsteps_nogrp
       let topB := bXs[nb.toNat - 1]'hbLastIdx
       let s := topB.clz
       have hclz := clz64_bounds_of_ne_zero hbLastElem
@@ -130,15 +121,13 @@ public theorem bn_divmod_wp (Γ : Env) :
         refine divmodAfterEqS0_wp hnbPos hnb hbLenMax hbLastElem hm ?_
         intro d1 inv hd1Ge hd1Val hinv
         unfold divmodPostInvExpr
-        c0_hstraight
-        by_cases hnb1 : nb.toNat = 1
-        · refine wp_jnz_true (bv64_beq_ofNat_true hnb1) ?_
+        c0_hsteps_nogrp
+        · have hnb1 : nb.toNat = 1 := by simp [‹nb = 1#64›]
           refine LeanQbe.T.wp_join_group (fun (_ : Tup Val [i64, i64]) mF => Q () mF) ?_ ?_
           · intro _ _ mF hQF; dsimp only [Blocks.get_here]; rw [wp_ret]; exact hQF
           · intro J1 hJ1
-            c0_hstraight
-            by_cases hs0 : s = 0#64
-            · refine wp_jnz_true (beq_iff_eq.mpr hs0) ?_
+            c0_hsteps_nogrp
+            · have hs0 : s = 0#64 := ‹_›
               have hd1EqB : d1.toNat = limbsVal (bXs.take nb.toNat) := by
                 have h := hd1Val
                 change d1.toNat = limbsVal (bXs.take nb.toNat) * 2 ^ s.toNat /
@@ -147,8 +136,7 @@ public theorem bn_divmod_wp (Γ : Env) :
                 simpa using h
               exact divmodNb1S0_wp (Js := (J1, ())) hnb1 hna hnq hnr haLenMax hrLenMax hbPos
                 hd1Ge hd1EqB hinv hm (fun xs mF hQF => hJ1 xs mF hQF) hQ
-            · have hsPos : 0 < s.toNat := bv64_pos_of_ne_zero hs0
-              refine wp_jnz_false (beq_eq_false_iff_ne.mpr hs0) ?_
+            · have hsPos : 0 < s.toNat := bv64_pos_of_ne_zero ‹_›
               have hd1Eq : d1.toNat = limbsVal (bXs.take nb.toNat) * 2 ^ s.toNat := by
                 have h := hd1Val
                 change d1.toNat = limbsVal (bXs.take nb.toNat) * 2 ^ s.toNat /
@@ -158,59 +146,44 @@ public theorem bn_divmod_wp (Γ : Env) :
               exact divmodNb1SPos_wp (Js := (J1, ())) hnaPos hnb1 hsPos hclz.1 hna hnq hnr
                 haLenMax hqLenMax hrLenMax hbPos hd1Ge hd1Eq hinv hm
                 (fun xs mF hQF => hJ1 xs mF hQF) hQ
-        · have hnbGe2 : 2 ≤ nb.toNat := by omega
-          refine wp_jnz_false (bv64_beq_ofNat_false hnb1) ?_
+        · have hnbGe2 : 2 ≤ nb.toNat := by
+            have hne : nb.toNat ≠ 1 := fun h => ‹¬ nb = 1#64› (BitVec.eq_of_toNat_eq h)
+            omega
           exact divmodNb2_wp hnbGe2 hnbLeNa hclz.1 hna hnb hnq hnr
             (Nat.le_trans hnb hbLenMax) (Nat.le_trans hna haLenMax)
             hbLastElem rfl hbPos hd1Ge hd1Val hinv hm hQ
       · intro J2 hJ2
-        c0_hstraight
-        by_cases hnaEqNb : na = nb
-        · refine wp_jnz_true (beq_iff_eq.mpr hnaEqNb) ?_
-          c0_hstraight
-          by_cases hs0 : s = 0#64
-          · refine wp_jnz_true (beq_iff_eq.mpr hs0) ?_
-            exact divmodEqS0_wp hnbPos hnaEqNb hna hnb hnq hnr hs0 hbLastElem
-              haLenMax hbLenMax hqLenMax hm hQ
-          · refine wp_jnz_false (beq_eq_false_iff_ne.mpr hs0) ?_
-            step_jump; exact hJ2 () m rfl
-        · refine wp_jnz_false (beq_eq_false_iff_ne.mpr hnaEqNb) ?_
-          step_jump; exact hJ2 () m rfl
+        c0_hsteps_nogrp
+        · exact divmodEqS0_wp hnbPos ‹na = nb› hna hnb hnq hnr ‹_› hbLastElem
+            haLenMax hbLenMax hqLenMax hm hQ
+        · exact hJ2 () m rfl
+        · exact hJ2 () m rfl
     · intro J0 hJ0
-      c0_hstraight
-      by_cases hna1 : na.toNat = 1
-      · refine wp_jnz_true (bv64_beq_ofNat_true hna1) ?_
-        c0_hstraight
-        by_cases hnb1 : nb.toNat = 1
-        · refine wp_jnz_true (bv64_beq_ofNat_true hnb1) ?_
-          have ha0 : 0 < aXs.length := Nat.lt_of_lt_of_le hnaPos hna
-          have hb0 : 0 < bXs.length := Nat.lt_of_lt_of_le hnbPos hnb
-          have hq0 : 0 < qXs.length := Nat.lt_of_lt_of_le hnaPos hnq
-          have hr0 : 0 < rXs.length := Nat.lt_of_lt_of_le hnbPos hnr
-          c0_hstraight
-          refine wp_load_array64 (base := a) (xs := aXs)
-            (i := 0) (by simp [Arg.val_var]) ha0 (by fperm hm) ?_
-          c0_hstraight
-          refine wp_load_array64 (base := b) (xs := bXs)
-            (i := 0) (by simp [Arg.val_var]) hb0 (by fperm hm) ?_
-          step_pure
-          have hb0Ne : bXs[0]'hb0 ≠ 0#64 := by simpa [hnb1] using hbLastElem
-          refine ⟨hb0Ne, ?_⟩
-          refine wp_store_array64 (base := q) (xs := qXs)
-            (i := 0) (by simp [Arg.val_var]) hq0 (by fperm hm) ?_
-          intro m1 hm1
-          step_pure
-          refine ⟨hb0Ne, ?_⟩
-          refine wp_store_array64 (base := r) (xs := rXs)
-            (i := 0) (by simp [Arg.val_var]) hr0
-            (by dsimp only [Arg.val_var, lift2] at hm1; fperm hm1) ?_
-          intro m2 hm2
-          rw [wp_ret]
-          exact bn_divmod_fast1_post hna1 hnb1 ha0 hb0 hq0 hr0
-            (by dsimp only [Arg.val_var, lift2] at hm2; fperm hm2) hQ
-        · refine wp_jnz_false (bv64_beq_ofNat_false hnb1) ?_
-          step_jump; exact hJ0 () m rfl
-      · refine wp_jnz_false (bv64_beq_ofNat_false hna1) ?_
-        step_jump; exact hJ0 () m rfl
+      c0_hsteps_nogrp
+      · have hna1 : na.toNat = 1 := by simp [‹na = 1#64›]
+        have hnb1 : nb.toNat = 1 := by simp [‹nb = 1#64›]
+        have ha0 : 0 < aXs.length := Nat.lt_of_lt_of_le hnaPos hna
+        have hb0 : 0 < bXs.length := Nat.lt_of_lt_of_le hnbPos hnb
+        have hq0 : 0 < qXs.length := Nat.lt_of_lt_of_le hnaPos hnq
+        have hr0 : 0 < rXs.length := Nat.lt_of_lt_of_le hnbPos hnr
+        refine wp_load_array64 (base := a) (xs := aXs)
+          (i := 0) (by simp [Arg.val_var]) ha0 (by fperm hm) ?_
+        c0_hsteps_nogrp
+        refine wp_load_array64 (base := b) (xs := bXs)
+          (i := 0) (by simp [Arg.val_var]) hb0 (by fperm hm) ?_
+        have hb0Ne : bXs[0]'hb0 ≠ 0#64 := by simpa [hnb1] using hbLastElem
+        c0_hsteps_nogrp
+        refine wp_store_array64 (base := q) (xs := qXs)
+          (i := 0) (by simp [Arg.val_var]) hq0 (by fperm hm) ?_
+        intro m1 hm1
+        c0_hsteps_nogrp
+        refine wp_store_array64 (base := r) (xs := rXs)
+          (i := 0) (by simp [Arg.val_var]) hr0
+          (by dsimp only [Arg.val_var, lift2] at hm1; fperm hm1) ?_
+        intro m2 hm2
+        rw [wp_ret]
+        exact bn_divmod_fast1_post hna1 hnb1 ha0 hb0 hq0 hr0
+          (by dsimp only [Arg.val_var, lift2] at hm2; fperm hm2) hQ
+      · exact hJ0 () m rfl
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

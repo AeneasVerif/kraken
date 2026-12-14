@@ -217,11 +217,10 @@ theorem lcnf_nat_alloc_rem_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
     (inv := fun n'v m1 => m1 = m ∧ n'v = BitVec.ofNat 64 n')
   · next n'v m1 hm1 hn'v =>
     obtain rfl := hm1; obtain rfl := hn'v
-    c0_hstraight
-    have hnotgt : BitVec.ult 33554429#64 (BitVec.ofNat 64 n') = false := by
-      simp only [BitVec.ult, decide_eq_false_iff_not, BitVec.toNat_ofNat, hnbv]
+    c0_hsteps_nogrp
+    · rw [Nat.mod_eq_of_lt (by dsimp only [mpzMaxLimbs] at hnmax; omega),
+        show (33554429 : BitVec 64).toNat = 33554429 from rfl] at hc
       dsimp only [mpzMaxLimbs] at hnmax; omega
-    refine LeanQbe.T.wp_jnz_false (Γ := loopRtEnv) hnotgt ?_
     let csSz := if bytes < 65536 then bytes else 0
     have hblt : bytes < 2 ^ 64 := by dsimp only [bytes, mpzMaxLimbs] at hnmax ⊢; omega
     have hbytes_nat : (BitVec.ofNat 64 bytes).toNat = bytes := by
@@ -239,7 +238,6 @@ theorem lcnf_nat_alloc_rem_wp (xs : Tup Val [i64, i64]) (m : Mem 64)
           simp only [BitVec.ult, decide_eq_false_iff_not, hbytes_nat]
           exact fun hlt => hcs (Nat.lt_of_lt_of_eq hlt rfl)
         simp [hult, csSz, hcs]
-    c0_hstraight
     fjoin_state (proj := fun csV : BitVec 64 => (csV, ()))
       (inv := fun csV m2 => m2 = m1 ∧ csV = BitVec.ofNat 64 csSz)
     · next csV m2 hm2 hcsV =>
