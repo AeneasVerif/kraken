@@ -77,12 +77,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 
 @[expose] def hint_fd_remap_gold_lit : armIsa.Hints := _decH #[
   "M210217190A04070410000701000000100730010A001020010001101721011110716864606060666keWeWK",
-  "000Yg00dWkWW00dx///uZV0000000"]
+  "000Yg00cWkWW00dx///uZV0000000"]
 @[expose] def ext_fd_remap_gold_lit : List (SigEntry × Nat) := []
 
 @[expose] def hint_fd_remap_impl_lit : armIsa.Hints := _decH #[
   "R210217190A040904170710000901000010070130100730010A001020010001101721011110A1686462606",
-  "0606460676kfumYeWK000Yg00dW+ZmWW00dx/////uZV0000000"]
+  "0606460676kfumYeWK000Yg00cWwZmWW00dx/////uZV0000000"]
 @[expose] def ext_fd_remap_impl_lit : List (SigEntry × Nat) := []
 
 @[expose] def hint_fd_parse_latches : armIsa.Hints := _decH #[
@@ -120,12 +120,12 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
    (("fd_wr32", [i64, i32], []), 0)]
 
 @[expose] def hint_fd_scan_rmap : armIsa.Hints := _decH #[
-  "XV200A1O0315001500220500120000010K070707050Q153G00001A0A0A0002080I0I0I0H2G00035O0Q152I",
-  "0H0H1H100808080I061I0G0G1G1208080I064210059001000100000000000000063MK4J9O30PS3131044JX",
-  "0QMK9O3HIG4437154JX0QMK9OX5G2HI5K2354MK4JXRSXQP0410005MK4JXRSXQPXVQ2IO512305MK4JXRSXQP",
-  "XVQ1I5111802061M2051D6100300310S430B317E20A1120B1I20D1E42B0271KB6365676062676B62616161",
-  "67606761686961666gneXgWWWWWWWWauWWWWWWmWWaWWH0aWWWWXWWWWWWWWWWWW00aWWWXbWWYgmWeWmWYbeX",
-  "YWWmeo40uWWWiXuWWWWXmXzWWWW00//t///yr//vg//l+d/xmlzv/+/kuN000276AB75DC00"]
+  "XN200A1K0315001500220500120000010Q070707050O153G00001A0A0A0002080I0I0I0H2G00035K0K153I",
+  "0H0H1H10080805080I0642100590010001000000000000000634JMQ9K30PS3231044JX0OMQ9K3HIG443715",
+  "4JX0OMQ9KX5G2HI5K2354MQ4JXRSXQP04100054JXVKMQXRSXQP3IOM543737Y8G4JXVKMQXRSXQPY2I07Y900",
+  "702061M20C1D6100300310S430B317E20A1120B1J42B0271HB6365676062676B62616161676067616D6rYm",
+  "YqWWWWWauWWWWWWmWWaWWH0aWmWWWXWWWWWWWWWWWW00eWWWYYgmWeWmWYbeXYWWmeo40iXuWWWWXmXzWWWW00",
+  "X//l///vxg//l+d/xmlzv/+/kuN000286AB75DCE00"]
 @[expose] def ext_fd_scan_rmap : List (SigEntry × Nat) := [(("fd_rd32", [i64], [i32]), 0)]
 
 @[expose] def hint_fd_setup_layout : armIsa.Hints := _decH #[
@@ -157,7 +157,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "X6291B101220001202010017020A12220105220A0G00001H150A0A01321H0H4230000I1G02030050000000",
   "15US4JLX28P6X32GI502317US4JX1GX2ILX28P6X31H7C1116US4JLX28P6X3X1G1I6X011174J6X3USX1GX2I",
   "LX28P1H7O11B02061K23319630231032852201120B1D221292210343512030234102214A2213BA6064696A",
-  "6H6B616161666ZdWdWWWWXqaawL0YWWWWWWWWmWWWWW00XWWWWWbaWeeXWWW00ZZXZmWZWWWnnu00lyl////nt",
+  "6H6B616161666ZdWdWWWWXqaawL0YWWWWWWWWmWWWWW00XWWWWWbaWeeXWWW00ZZXZWWZWWWnnu00lyl////nt",
   "/lly///V000646AB700"]
 @[expose] def ext_fd_emit_latch_pairs : List (SigEntry × Nat) :=
   [(("fd_rd32", [i64], [i32]), 0),
@@ -171,13 +171,13 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
   "YWWnaYo10YWe00X////Zz////////hxtkzngxT000026A00"]
 @[expose] def ext_fd_init_ctx : List (SigEntry × Nat) :=
   [(("fd_parse_aig_hdr", [i64, i32], [.bool]), 80),
-   (("fd_scan_rmap", [i64], [.bool]), 80),
+   (("fd_scan_rmap", [i64], [.bool]), 96),
    (("fd_setup_layout", [i64], [.bool]), 0)]
 
 @[expose] def hint_cec_build_aiger_step_miter : armIsa.Hints := _decH #[
   "22A7020010001000000001120610mWWW00Xaof002000/////R00001600"]
 @[expose] def ext_cec_build_aiger_step_miter : List (SigEntry × Nat) :=
-  [(("fd_init_ctx", [i64], [i64]), 112),
+  [(("fd_init_ctx", [i64], [i64]), 128),
    (("fd_fill_tables", [i64], []), 64),
    (("fd_parse_latches", [i64, i32], [.bool]), 96),
    (("fd_parse_outs", [i64, i32], [.bool]), 80),
@@ -188,7 +188,7 @@ open LeanQbe.T LeanQbe.T.OracleDecoder LeanQbe.T.Arm64
 @[expose] def hint_cec_check_aiger_pair : armIsa.Hints := _decH #[
   "93A1G1J1A0D0D04090J2001000100000000164300313496062606K000Ya10m00Z/vtT000226A00"]
 @[expose] def ext_cec_check_aiger_pair : List (SigEntry × Nat) :=
-  [(("cec_build_aiger_step_miter", [i64], [i64]), 128),
+  [(("cec_build_aiger_step_miter", [i64], [i64]), 144),
    (("cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64]), 1904)]
 
 @[expose] def hints : List armIsa.Hints := [hint_fd_rd32, hint_fd_wr32, hint_fd_rd32_at,
