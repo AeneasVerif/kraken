@@ -176,7 +176,8 @@ class RegenAllCertsTest(unittest.TestCase):
                 encoding="utf-8"
             )
             self.assertIn("Amd64.Arena.KissatArenaNext.cert", s0_new)
-            self.assertIn("private theorem chunksHints_append", s0_new)
+            self.assertIn("import LeanQbe.T.MainChunkHints", s0_new)
+            self.assertIn("hints_take_drop_cons", s0_new)
 
     def test_detects_detreloc_accounting_and_hint_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
