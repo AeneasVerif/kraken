@@ -36,14 +36,18 @@ public theorem specs_sigs :
 /-- Canonical segment certificate for `Kissat.Src.Heap` (`4` functions, `deps = []`). -/
 public theorem cert :
     SegCert ([] : List SpecEntry) Src.Heap.fns Spec.Heap.specs := fun Γ _ hSat => by
-  have hUp := Spec.Heap.has_kissat_bubble_up hSat
-  have hDown := Spec.Heap.has_kissat_bubble_down hSat
+  have hUp : Γ.Has "kissat_bubble_up" bubbleUpSpec :=
+    SpecTable.has_at hSat 0 rfl (by xfree)
+  have hDown : Γ.Has "kissat_bubble_down" bubbleDownSpec :=
+    SpecTable.has_at hSat 1 rfl bubbleDownSpec_xfree
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_bubble_up_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_bubble_down_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_push_heap_wp Γ hUp⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_pop_heap_wp Γ hDown⟩, trivial⟩
 
+public theorem specs_noExit : Spec.Heap.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Heap.fns, Spec.Heap.specs, [], specs_sigs, Spec.Heap.specs_noExit, cert⟩
+  ⟨Src.Heap.fns, Spec.Heap.specs, [], specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Heap

@@ -65,12 +65,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Reduce.specs.map SpecEntry.name).Nodup :=
-  Spec.Reduce.specs_nodup
+    (Spec.Reduce.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Reduce.specs.all SpecEntry.noExit = true :=
-  Spec.Reduce.specs_noExit
+    Spec.Reduce.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -117,9 +116,12 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
     SpecTable.has_at hExt 14 rfl (by unfold sparseCollectSpec; xfree)
   have hCls : Γ.Has "kissat_classify" classifySpec :=
     SpecTable.has_at hExt 15 rfl (by unfold classifySpec; xfree)
-  have hLess := has_kissat_reducible_less hOwn
-  have hSift := has_kissat_reducible_sift hOwn
-  have hSort := has_kissat_sort_reducibles hOwn
+  have hLess : Γ.Has "kissat_reducible_less" reducibleLessSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hSift : Γ.Has "kissat_reducible_sift" reducibleSiftSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hSort : Γ.Has "kissat_sort_reducibles" sortReduciblesSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
   simp only [Src.Reduce.fns, Spec.Reduce.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reducible_less_wp Γ⟩

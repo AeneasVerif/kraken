@@ -6,8 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_parse_header
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws_comments
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_skip_ws1
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_read_nat
+public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
 public import LeanQbe.T.Examples.Kissat.Src.Dimacs
 import LeanQbe.T.Examples.Kissat.Proofs.Dimacs.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

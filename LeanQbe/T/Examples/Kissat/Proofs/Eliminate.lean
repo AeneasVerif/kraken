@@ -86,7 +86,8 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
   have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hWa : Γ.Sat Spec.Watch.specs := by sat_proj hDeps
   have hExt := hDeps.right
-  have hAlloc := Spec.Arena.has_kissat_allocate_clause hAr
+  have hAlloc : Γ.Has "kissat_allocate_clause" Spec.Arena.allocClauseSpec :=
+    SpecTable.has_at hAr 1 rfl (by xfree)
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
     SpecTable.has_at hBt 0 rfl (by xfree)
   have hAsn : Γ.Has "kissat_assign_at_level" Spec.Backtrack.assignAtLevelSpec :=
@@ -101,15 +102,22 @@ public theorem cert : SegCert deps Src.Eliminate.fns Spec.Eliminate.specs := by
     SpecTable.has_at hColMod 19 rfl (by xfree)
   have hFGD : Γ.Has "kissat_find_gates_dir" Spec.Definition.findGatesDirSpec :=
     SpecTable.has_at hDef 16 rfl (by xfree)
-  have hDProp := Spec.Dense.has_kissat_dense_propagate hDn
-  have hEnter := Spec.Dense.has_kissat_enter_dense_mode_extended hDn
-  have hResume := Spec.Dense.has_kissat_resume_sparse_mode hDn
-  have hWb := Spec.Extend.has_kissat_weaken_binary hEx
-  have hWc := Spec.Extend.has_kissat_weaken_clause hEx
+  have hDProp : Γ.Has "kissat_dense_propagate" Spec.Dense.densePropagateSpec :=
+    SpecTable.has_at hDn 8 rfl Spec.Dense.densePropagateSpec_xfree
+  have hEnter : Γ.Has "kissat_enter_dense_mode_extended" Spec.Dense.enterDenseModeExtendedSpec :=
+    SpecTable.has_at hDn 2 rfl Spec.Dense.enterDenseModeExtendedSpec_xfree
+  have hResume : Γ.Has "kissat_resume_sparse_mode" Spec.Dense.resumeSparseModeSpec :=
+    SpecTable.has_at hDn 6 rfl (by xfree)
+  have hWb : Γ.Has "kissat_weaken_binary" Spec.Extend.weakenBinarySpec :=
+    SpecTable.has_at hEx 0 rfl (by xfree)
+  have hWc : Γ.Has "kissat_weaken_clause" Spec.Extend.weakenClauseSpec :=
+    SpecTable.has_at hEx 1 rfl (by xfree)
   have hMul := Spec.Float64.has_f64u_mul hFl64
   have hToU64 := Spec.Float64.has_f64u_to_u64 hFl64
   have hNlog := Spec.Float64.has_kissat_nlogpown hFl64
-  have hFwdSub := Spec.Forward.has_kissat_forward_subsume_during_elimination hFwd
+  have hFwdSub : Γ.Has "kissat_forward_subsume_during_elimination"
+      Spec.Forward.forwardSubsumeDuringEliminationSpec :=
+    SpecTable.has_at hFwd 7 rfl (by xfree)
   have hScore : Γ.Has "kissat_eliminate_variable_score" Spec.Gates.eliminateVariableScoreSpec :=
     SpecTable.has_at hGt 1 rfl (by xfree)
   have hUp : Γ.Has "kissat_elim_heap_up" Spec.Gates.elimHeapUpSpec :=

@@ -37,7 +37,9 @@ public theorem cert :
   refine ⟨⟨⟨rfl, rfl, rfl⟩, kissat_arena_next_wp Γ⟩,
     ⟨⟨rfl, rfl, rfl⟩, kissat_allocate_clause_wp Γ⟩, trivial⟩
 
+public theorem specs_noExit : Spec.Arena.specs.all SpecEntry.noExit = true := rfl
+
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Arena.fns, Spec.Arena.specs, [], specs_sigs, Spec.Arena.specs_noExit, cert⟩
+  ⟨Src.Arena.fns, Spec.Arena.specs, [], specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Arena

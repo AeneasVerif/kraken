@@ -6,7 +6,7 @@ module
 
 import LeanQbe.T.Examples.Kissat.Spec.ArrSet
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto
-import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
+import LeanQbe.T.Examples.Kissat.Spec.Analyze
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.MemLemmas
@@ -203,14 +203,18 @@ theorem test_arrSet_scoped_unfold (h : FullHdr) (vs : ArrVals) (m : Mem 64)
 
 opaque ExtraArrF : BitVec 64 → FullHdr → Mem 64 → Prop
 
+def RestoreBumpWrapMem (hp : BitVec 64) (h : FullHdr) (ext : List (BitVec 64))
+    (vs : ArrVals) : Mem 64 → Prop :=
+  RestoreBumpMem hp h ext vs
+
 def RestoreBumpPreserveSpec : Spec [i64] [] := fun (hp, ()) m Q _ =>
   ∃ (h : FullHdr) (ext : List (BitVec 64)) (vs : ArrVals)
     (F : BitVec 64 → FullHdr → Mem 64 → Prop) (R : Mem 64 → Prop),
-    (RestoreBumpMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
+    (RestoreBumpWrapMem hp h ext vs ⋆ F hp h ⋆ R) m ∧
     ∀ (h' : FullHdr) (vs' : ArrVals) (m' : Mem 64),
       h.CfgEq h' →
       (∀ t ∈ ArrayFieldTag.all.filter (· ∉ restoreBumpArrays), vs' t = vs t) →
-      (RestoreBumpMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
+      (RestoreBumpWrapMem hp h' ext vs' ⋆ F hp h' ⋆ R) m' → Q () m'
 
 theorem test_fcall_v2_restoreBumpMem_preserve_merge (Γ : Env) (X : XPost)
     (hCall : Γ.Has "restore_bump" RestoreBumpPreserveSpec)

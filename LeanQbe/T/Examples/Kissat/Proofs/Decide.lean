@@ -71,7 +71,8 @@ public theorem cert : SegCert deps Src.Decide.fns Spec.Decide.specs := by
   have hSet64 : Γ.Has "kissat_ext_set64" extSet64Spec := SpecTable.has_at hLim 12 rfl (by xfree)
   have hMode : Γ.Has "kissat_mode_state_init" modeStateInitSpec :=
     SpecTable.has_at hLim 15 rfl (by xfree)
-  have hPop := has_kissat_pop_heap hHp
+  have hPop : Γ.Has "kissat_pop_heap" Spec.Heap.popHeapSpec :=
+    SpecTable.has_at hHp 3 rfl (by xfree)
   have hDrInit : Γ.Has "kissat_decision_rate_init" Spec.Tiers.decisionRateInitSpec :=
     SpecTable.has_at hTi 15 rfl (by xfree)
   have hAssign : Γ.Has "kissat_assign" assignSpec :=

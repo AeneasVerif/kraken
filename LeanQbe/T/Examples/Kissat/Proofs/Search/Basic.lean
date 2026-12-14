@@ -8,8 +8,9 @@ public import LeanQbe.T.Examples.Kissat.Spec.Search.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Lucky.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Compact.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.Base
+public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 import LeanQbe.T.Logic.FrameCalc.Std.C0

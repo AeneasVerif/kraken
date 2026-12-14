@@ -37,12 +37,12 @@ theorem deduce_specs_sigs :
   Proofs.Deduce.specs_sigs
 
 theorem deduce_specs_nodup :
-    (Spec.Deduce.specs.map SpecEntry.name).Nodup :=
-  Spec.Deduce.specs_nodup
+    (Spec.Deduce.specs.map SpecEntry.name).Nodup := by
+  decide
 
 theorem deduce_specs_noExit :
     Spec.Deduce.specs.all SpecEntry.noExit = true :=
-  Spec.Deduce.specs_noExit
+  Proofs.Deduce.specs_noExit
 
 theorem deduce_proofs_cert :
     SegCert Proofs.Deduce.deps Src.Deduce.fns Spec.Deduce.specs :=

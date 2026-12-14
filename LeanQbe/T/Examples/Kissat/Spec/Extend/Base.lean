@@ -91,10 +91,4 @@ structure ExtendStackOk (h : FullHdr) (vals : List (BitVec 8))
   mv_bound : h.max_vars.toNat < 2 ^ 30
   ec_bound : h.extend_cap.toNat < 2 ^ 30
 
-/-- Project `ExtendStackOk` down to `UnpermuteOk` for `kissat_unpermute_model` calls. -/
-theorem ExtendStackOk.toUnpermuteOk {h : FullHdr} {vals : List (BitVec 8)}
-    {fl ext : List (BitVec 32)} (ok : ExtendStackOk h vals fl ext) :
-    UnpermuteOk h vals ext :=
-  ⟨ok.vals_len, ok.ext_len, ok.el_le, ok.mv_bound, ok.ec_bound⟩
-
 end LeanQbe.T.Examples.Kissat.Spec.Extend

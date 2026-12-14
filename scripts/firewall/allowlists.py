@@ -143,77 +143,48 @@ PURITY_SPEC_TOP_END_RE = re.compile(
 
 # Exact per-file `[P-Spec]` grandfather ceilings (`0` new files permitted; shrink-only).
 _PURITY_SPEC_GF_SPEC = """\
-Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Congruence=3 Deduce=10
-  Dense=25 Dimacs=20 DimacsDoc=50 Extend=13 Float64=5 Forward=19 HdrFrame=5 Heap=10 Learn=11
-  Lucky=11 Minimize=14 PropSearch=19 Reduce=12 Search=23 Sweep=3 Tiers=7 Transitive=11 Vivify=3
-  Walk=3
-Examples/Kissat/Spec/Analyze: Base=25 kissat_analyze kissat_analyze_core
-  kissat_analyze_failed_literal kissat_analyze_reason_side_literals
-  kissat_restore_bump_analyzed_mode
-Examples/Kissat/Spec/Arena: Base kissat_allocate_clause kissat_arena_next
+Examples/Kissat/Spec: Analyze Arena ArrSet=41 Compact=25 Congruence=3 Dimacs=4 DimacsDoc=50 Extend
+  Float64=5 HdrFrame=5 Heap Lucky Minimize=14 PropSearch=19 Reduce Search=23 Sweep=3 Tiers=7
+  Vivify=3 Walk=3
+Examples/Kissat/Spec/Arena: Base kissat_arena_next
 Examples/Kissat/Spec/Backbone: Base=5 kissat_count_watches
 Examples/Kissat/Spec/Backtrack: Base=2 kissat_deactivate_variable
 Examples/Kissat/Spec/Clause: Base=6
 Examples/Kissat/Spec/Collect: Base=3
-Examples/Kissat/Spec/Compact: Base=32 kissat_compact kissat_compact_arena
-  kissat_compact_assign_map kissat_compact_binaries kissat_compact_flush_trail kissat_compact_heap
-  kissat_compact_queue kissat_compact_queue_sift kissat_compact_record_extend
-  kissat_compact_variables kissat_compacting
-Examples/Kissat/Spec/Config: kissat_config_flag kissat_config_get kissat_config_has_id
-  kissat_config_masks kissat_config_presets kissat_config_restartint kissat_config_stable
-  kissat_config_target kissat_set_configuration
-Examples/Kissat/Spec/Decide: Base=3
-Examples/Kissat/Spec/Deduce: Base=27 kissat_analyze_literal kissat_analyze_reason
-  kissat_binary_on_the_fly_strengthen kissat_deduce_first_uip_clause
-  kissat_large_on_the_fly_strengthen kissat_on_the_fly_subsume kissat_reset_analyzed
+Examples/Kissat/Spec/Compact: Base=32 kissat_compact kissat_compact_arena kissat_compact_assign_map
+  kissat_compact_binaries kissat_compact_flush_trail kissat_compact_heap kissat_compact_queue
+  kissat_compact_queue_sift kissat_compact_record_extend kissat_compact_variables kissat_compacting
 Examples/Kissat/Spec/Definition: Base=3
-Examples/Kissat/Spec/Dense: Base=28 kissat_count_occurrences kissat_dense_flush_units
-  kissat_dense_propagate kissat_dense_propagate_literal kissat_enter_dense_mode
-  kissat_enter_dense_mode_cong kissat_enter_dense_mode_extended kissat_enter_dense_mode_opts
-  kissat_forward_mark_removed_clause kissat_resume_sparse_mode kissat_resume_sparse_nosort
-Examples/Kissat/Spec/Dimacs: Base kissat_check_model kissat_is_digit kissat_is_ws kissat_next_lit
-  kissat_parse_header kissat_read_nat kissat_skip_clause kissat_skip_ws1 kissat_skip_ws_comments
+Examples/Kissat/Spec/Dense: Base=28 kissat_dense_propagate kissat_enter_dense_mode_extended
+  kissat_resume_sparse_nosort
+Examples/Kissat/Spec/Dimacs: Base kissat_check_model kissat_next_lit kissat_parse_header
+  kissat_skip_ws_comments
 Examples/Kissat/Spec/Eliminate: Base=3 kissat_has_elim_candidates
-Examples/Kissat/Spec/Extend: Base=3 kissat_extend kissat_extend_stack kissat_unpermute_model
-  kissat_weaken_binary kissat_weaken_clause
+Examples/Kissat/Spec/Extend: Base=2 kissat_extend
 Examples/Kissat/Spec/Factor: Base=3
 Examples/Kissat/Spec/Float64: Base f64u_add f64u_from_u64 f64u_mul
-Examples/Kissat/Spec/Forward: Base=21 kissat_forward_check_clause kissat_forward_collect_and_sort
-  kissat_forward_connect_subsumer kissat_forward_flush_large kissat_forward_reconnect_irredundant
-  kissat_forward_scan_literal kissat_forward_subsume_during_elimination
-  kissat_remove_duplicated_binaries
-Examples/Kissat/Spec/Gates: Base=2
-Examples/Kissat/Spec/Heap: Base kissat_bubble_down kissat_bubble_up kissat_pop_heap
-  kissat_push_heap
+Examples/Kissat/Spec/Heap: Base kissat_bubble_down kissat_push_heap
 Examples/Kissat/Spec/Internal: Base=2 kissat_calc_extend_cap kissat_calc_max_vars
   kissat_calc_scratch_cap kissat_fixed_bytes kissat_init_arenas kissat_init_header
   kissat_zero_tables_part1 kissat_zero_tables_part2
-Examples/Kissat/Spec/Learn: Base=19 kissat_determine_new_level kissat_eagerly_subsume_last_learned
-  kissat_learn_clause kissat_one_literal_on_conflict_level
 Examples/Kissat/Spec/Lib: ArrContract
 Examples/Kissat/Spec/Limits: Base=2
-Examples/Kissat/Spec/Lucky: Base=16 kissat_lucky kissat_lucky_order kissat_lucky_polar
-  kissat_lucky_scan
+Examples/Kissat/Spec/Lucky: kissat_lucky
 Examples/Kissat/Spec/Minimize: Base=3 kissat_minimize_literal kissat_minimize_mark
   kissat_shrink_and_minimize_impl kissat_shrink_block kissat_shrink_lower_literal
   kissat_sort_deduced_clause
-Examples/Kissat/Spec/Parse: Base=4
+Examples/Kissat/Spec/Parse: Base
 Examples/Kissat/Spec/Probe: Base=3
 Examples/Kissat/Spec/PropSearch: Base=35 kissat_flush_delayed_slow kissat_flush_delayed_watches
   kissat_flush_trail kissat_propagate_beyond_conflicts kissat_propagate_ignore
   kissat_propagate_ignore_hot kissat_propagate_watch_overflow kissat_search_propagate
-Examples/Kissat/Spec/Reduce: Base=18 kissat_reduce kissat_reduce_purge kissat_reducible_less
-  kissat_reducible_sift kissat_sort_reducibles
+Examples/Kissat/Spec/Reduce: Base
 Examples/Kissat/Spec/Ref: Base=98 Dimacs=2 Sweep=21
 Examples/Kissat/Spec/Reorder: Base
-Examples/Kissat/Spec/Restart: Base=3
 Examples/Kissat/Spec/Search: Base=14 kissat_preprocess kissat_search kissat_simplify
   kissat_solve_bytes kissat_solve_bytes_seeded
-Examples/Kissat/Spec/Substitute: Base=3
 Examples/Kissat/Spec/Tiers: Base=2 kissat_add_ticks kissat_delaying kissat_get_watermark
   kissat_set_watermark kissat_tiers_init
-Examples/Kissat/Spec/Transitive: Base=23 kissat_transitive_less kissat_transitive_reduce_literal
-  kissat_transitive_reduction kissat_transitive_sort_candidates
 Examples/Kissat/Spec/Watch: Base=3
 LeanLCNF/Runtime/Spec: BigNum=117 Containers=70 Ffi=60 Rt=22 Strings=71
 LeanLCNF/Runtime/Spec/Lib: AllocCompat=2 NatAllocCompat=2

@@ -8,7 +8,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_inv_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Parse.kissat_activate_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Parse
 public import LeanQbe.T.Examples.Kissat.Proofs.Parse.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Parse
 public import LeanQbe.T.Logic.CanonicalEnv

@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.Base
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
 public import LeanQbe.T.Examples.Kissat.Spec.Learn.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Minimize.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Ref.Base
@@ -13,6 +13,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Ref.Sweep
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Common.BitVec
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetLemmas
+public import LeanQbe.T.Examples.Kissat.Proofs.Learn.Deps
+public import LeanQbe.T.Examples.Kissat.Proofs.Deduce.Deps
 
 /-!
 # Shared Pure Helpers, Invariants & `ArrSet` Carves for `Proofs.Analyze` (`Proofs.Analyze.Basic`)
@@ -27,6 +29,123 @@ Provides:
 -/
 
 set_option autoImplicit false
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Analyze
+
+open Std.Internal.Sat
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Learn
+open LeanQbe.T.Examples.Kissat.Spec.Reduce
+
+public theorem M6ExtW2aRel.refl (ext : List (BitVec 64)) : M6ExtW2aRel ext ext :=
+  fun hi => ⟨hi, fun _ _ _ => rfl⟩
+
+public theorem M6ExtW2aRel.trans {e1 e2 e3 : List (BitVec 64)}
+    (h12 : M6ExtW2aRel e1 e2) (h23 : M6ExtW2aRel e2 e3) : M6ExtW2aRel e1 e3 := by
+  intro hi
+  obtain ⟨hi2, hp12⟩ := h12 hi
+  obtain ⟨hi3, hp23⟩ := h23 hi2
+  exact ⟨hi3, fun k h1 h8 => (hp23 k h1 h8).trans (hp12 k h1 h8)⟩
+
+namespace RestoreBumpHdrFrame
+
+public theorem refl (h : FullHdr) : RestoreBumpHdrFrame h h := ⟨rfl, rfl, rfl⟩
+
+public theorem trans {h1 h2 h3 : FullHdr}
+    (h12 : RestoreBumpHdrFrame h1 h2) (h23 : RestoreBumpHdrFrame h2 h3) :
+    RestoreBumpHdrFrame h1 h3 :=
+  ⟨h12.cfg.trans h23.cfg, h23.core.trans h12.core, h23.extend_len.trans h12.extend_len⟩
+
+end RestoreBumpHdrFrame
+
+public theorem restoreBumpArrays_nodup : restoreBumpArrays.Nodup := by decide
+public theorem failedLitArrays_nodup : failedLitArrays.Nodup := by decide
+public theorem analyzeArrays_nodup : analyzeArrays.Nodup := by decide
+public theorem restoreBumpArrays_subset_failedLit :
+    restoreBumpArrays ⊆ failedLitArrays := by decide
+public theorem failedLitArrays_subset_analyze : failedLitArrays ⊆ analyzeArrays := by decide
+public theorem oneLitArrays_subset_analyze : oneLitArrays ⊆ analyzeArrays := by decide
+public theorem learnClauseArrays_subset_analyze : learnClauseArrays ⊆ analyzeArrays := by decide
+
+public theorem AnalyzeLengthsOk.toFailedLit {h : FullHdr} {vs : ArrVals}
+    (hl : AnalyzeLengthsOk h vs) : FailedLitLengthsOk h vs :=
+  { max_vars_lt := hl.max_vars_lt
+    arena_cap_lt := hl.arena_cap_lt
+    scratch_cap_lt := hl.scratch_cap_lt
+    cur_vars_le := hl.cur_vars_le
+    arena_len_le := hl.arena_len_le
+    tmp_len_le := hl.tmp_len_le
+    min_clr_len_le := hl.min_clr_len_le
+    values_len := hl.values_len
+    mark_len := hl.mark_len
+    flags_len := hl.flags_len
+    level_len := hl.level_len
+    reason_len := hl.reason_len
+    tmp_lits_len := hl.tmp_lits_len
+    repr_len := hl.repr_len
+    arena_len_arr := hl.arena_len_arr
+    heap_len_arr := hl.heap_len_arr
+    pos_len := hl.pos_len
+    q_prev_len := hl.q_prev_len
+    q_next_len := hl.q_next_len
+    q_stamp_len := hl.q_stamp_len
+    wsort_len := hl.wsort_len
+    work_stk1_len := hl.work_stk1_len
+    score_len := hl.score_len
+    scratch_buf_len := hl.scratch_buf_len
+    trail_end_le := hl.trail_end_le
+    propagated_le := hl.propagated_le
+    trail_len := hl.trail_len
+    trail_pos_len := hl.trail_pos_len
+    frame_trail_len := hl.frame_trail_len
+    frame_dec_len := hl.frame_dec_len
+    phases_len := hl.phases_len
+    phases_target_len := hl.phases_target_len
+    phases_best_len := hl.phases_best_len }
+
+public theorem LearnCutCoreInvW.toFailedLit {F0 : CNF Nat} {F_cur : List (List Nat)} {cut : Nat}
+    {h : FullHdr} {vs : ArrVals} (hc : LearnCutCoreInvW F0 F_cur cut h vs) :
+    FailedLitCutCoreInvW F0 F_cur cut h vs :=
+  ⟨⟨hc.ext_sound, hc.inconsistent_sound, hc.dense_zero, hc.arena, hc.cur_level_le,
+    hc.trail_lits_lt, hc.trail_vars_nodup, hc.vals_domain, hc.vals_neg_iff, hc.trail_vals_true,
+    hc.vals_pos_on_trail, hc.vals_lvl_le, hc.dec_earliest, hc.levels_inhabited,
+    hc.vals_level0_sound, hc.trail_pos_inv, hc.vals_level0_rsn_none, hc.frame_trail_lt,
+    hc.frame_trail_mono, hc.frame_trail_before_lt, hc.reason_inv_below, hc.reason_lit_mem_below⟩,
+   hc.cut_le, hc.reason_inv_cut, hc.reason_lit_mem_cut⟩
+
+public theorem AnalyzeOtfsInvW.toLearnClause {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hi : AnalyzeOtfsInvW F0 F_cur hp h ext vs) :
+    LearnClauseOtfsInvW F0 F_cur hp h ext vs :=
+  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.last_learned, hi.first_red_ok,
+   hi.frame_dec_ok, hi.lit_mark_zero⟩
+
+public theorem AnalyzeSparseInvW.toLearnClause {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hi : AnalyzeSparseInvW F0 F_cur hp h ext vs) :
+    LearnClauseSparseInvW F0 F_cur hp h ext vs :=
+  ⟨hi.m6, hi.lengths.toLearnClauseLengthsOk, hi.core, hi.first_red_ok, hi.frame_dec_ok,
+   hi.lit_mark_zero⟩
+
+public theorem AnalyzeSparseInvW.toOtfs {F0 : CNF Nat} {F_cur : List (List Nat)}
+    {hp : BitVec 64} {h : FullHdr} {ext : List (BitVec 64)} {vs : ArrVals}
+    (hi : AnalyzeSparseInvW F0 F_cur hp h ext vs) :
+    AnalyzeOtfsInvW F0 F_cur hp h ext vs :=
+  ⟨hi.m6, hi.lengths, (ReduceSparseCoreInvW.toLearnSparse hi.core).toLearnOtfsCoreInvW,
+   hi.core.last_learned, hi.first_red_ok, hi.frame_dec_ok, hi.mrk_zero, hi.lit_mark_zero⟩
+
+public theorem AnalyzePost.otfsInvW {F0 : CNF Nat} {F_cur : List (List Nat)} {hp : BitVec 64}
+    {h h' : FullHdr} {ext' : List (BitVec 64)} {vs vs' : ArrVals} {r : BitVec 64}
+    (hpst : AnalyzePost F0 F_cur hp h h' ext' vs vs' r) :
+    AnalyzeOtfsInvW F0 F_cur hp h' ext' vs' := by
+  rcases hpst.ret_cases with rfl | rfl | rfl
+  · exact hpst.on_0 rfl
+  · exact (hpst.on_1 rfl).1.toOtfs
+  · exact (hpst.on_20 rfl).2.1
+
+end LeanQbe.T.Examples.Kissat.Spec.Analyze
 
 namespace LeanQbe.T.Examples.Kissat.Proofs.Analyze
 

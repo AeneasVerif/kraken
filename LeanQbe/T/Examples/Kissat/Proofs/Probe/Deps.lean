@@ -5,11 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe_delta_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
+public import LeanQbe.T.Examples.Kissat.Spec.Probe
 public import LeanQbe.T.Examples.Kissat.Proofs.Probe.Basic
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_cong
+public import LeanQbe.T.Examples.Kissat.Spec.Dense
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_nosort
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
@@ -23,7 +21,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
-public import LeanQbe.T.Examples.Kissat.Spec.Transitive.kissat_transitive_reduction
+public import LeanQbe.T.Examples.Kissat.Spec.Transitive
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 
