@@ -26,6 +26,10 @@ Pure Tier-0 (`<= std3`, `0` `sorry`, `0` warnings) untrusted Verilog-2001 emitte
   3-pin non-scan ICG matching `sg13g2_stdcell.v` and `StdCellsIhpSg13g2.arch_lgcp`).
 - **`IcgPdkTarget.ihpSg13g2Scan`**: official IHP SG13G2 `sg13g2_slgcp_1` (`.CLK`, `.GATE`,
   `.SCE(1'b0)`, `.GCLK`; 4-pin scan-capable ICG matching `StdCellsIhpSg13g2.arch_slgcp`).
+- **`IcgPdkTarget.ihpSg13cmos5l`**: official IHP SG13CMOS5L `sg13cmos5l_lgcp_1` (`.CLK`, `.GATE`,
+  `.GCLK`; pin-compatible 3-pin non-scan ICG matching `sg13cmos5l_stdcell.v`).
+- **`IcgPdkTarget.ihpSg13cmos5lScan`**: official IHP SG13CMOS5L `sg13cmos5l_slgcp_1` (`.CLK`,
+  `.GATE`, `.SCE(1'b0)`, `.GCLK`; pin-compatible 4-pin scan-capable ICG).
 - **`IcgPdkTarget.gf180mcu`**: official GF180MCU 7T 5V `gf180mcu_fd_sc_mcu7t5v0__icgtp_2`
   (`.CLK`, `.E`, `.TE(1'b0)`, `.Q`; matching `gf180mcu_fd_sc_mcu7t5v0.v` and
   `StdCellsGf180.arch_icgtp`).
@@ -65,24 +69,30 @@ inductive IcgPdkTarget where
   | ihpSg13g2
   /-- Official IHP SG13G2 130nm `sg13g2_slgcp_1` (`.CLK`, `.GATE`, `.SCE(1'b0)`, `.GCLK`). -/
   | ihpSg13g2Scan
+  /-- Official IHP SG13CMOS5L 130nm `sg13cmos5l_lgcp_1` (`.CLK`, `.GATE`, `.GCLK`). -/
+  | ihpSg13cmos5l
+  /-- Official IHP SG13CMOS5L 130nm `sg13cmos5l_slgcp_1` (`.CLK`, `.GATE`, `.SCE`, `.GCLK`). -/
+  | ihpSg13cmos5lScan
   /-- Official GF180MCU 180nm 7T 5V `gf180mcu_fd_sc_mcu7t5v0__icgtp_2` (`.TE(1'b0)`). -/
   | gf180mcu
   deriving DecidableEq, Repr, Inhabited
 
 /-- Foundry standard-cell name for a physical `IcgPdkTarget` (`none` for `.behavioral`). -/
 def IcgPdkTarget.cellName? : IcgPdkTarget → Option String
-  | .behavioral    => none
-  | .ihpSg13g2     => some "sg13g2_lgcp_1"
-  | .ihpSg13g2Scan => some "sg13g2_slgcp_1"
-  | .gf180mcu      => some "gf180mcu_fd_sc_mcu7t5v0__icgtp_2"
+  | .behavioral        => none
+  | .ihpSg13g2         => some "sg13g2_lgcp_1"
+  | .ihpSg13g2Scan     => some "sg13g2_slgcp_1"
+  | .ihpSg13cmos5l     => some "sg13cmos5l_lgcp_1"
+  | .ihpSg13cmos5lScan => some "sg13cmos5l_slgcp_1"
+  | .gf180mcu          => some "gf180mcu_fd_sc_mcu7t5v0__icgtp_2"
 
 /-- Expected `Cec.Netlist.IcgCellSpec` for a physical `IcgPdkTarget` (`none` for `.behavioral`). -/
 def IcgPdkTarget.icgSpec? : IcgPdkTarget → Option IcgCellSpec
   | .behavioral => none
-  | .ihpSg13g2 =>
+  | .ihpSg13g2 | .ihpSg13cmos5l =>
     some { clkPin := "CLK", enPin := "GATE", enPol := .high
          , tePin := none, gclkPin := "GCLK", edgePol := .posedge }
-  | .ihpSg13g2Scan =>
+  | .ihpSg13g2Scan | .ihpSg13cmos5lScan =>
     some { clkPin := "CLK", enPin := "GATE", enPol := .high
          , tePin := some "SCE", gclkPin := "GCLK", edgePol := .posedge }
   | .gf180mcu =>
@@ -151,6 +161,19 @@ def emitIcgInstance (target : IcgPdkTarget) (instName clkNet enNet gclkNet : Str
     , "  );" ]
   | .ihpSg13g2Scan =>
     [ s!"  sg13g2_slgcp_1 {instName} ("
+    , s!"    .CLK({clkNet}),"
+    , s!"    .GATE({enNet}),"
+    , "    .SCE(1'b0),"
+    , s!"    .GCLK({gclkNet})"
+    , "  );" ]
+  | .ihpSg13cmos5l =>
+    [ s!"  sg13cmos5l_lgcp_1 {instName} ("
+    , s!"    .CLK({clkNet}),"
+    , s!"    .GATE({enNet}),"
+    , s!"    .GCLK({gclkNet})"
+    , "  );" ]
+  | .ihpSg13cmos5lScan =>
+    [ s!"  sg13cmos5l_slgcp_1 {instName} ("
     , s!"    .CLK({clkNet}),"
     , s!"    .GATE({enNet}),"
     , "    .SCE(1'b0),"
@@ -455,7 +478,7 @@ def icgDemoModPkg : ModWordPkg where
   fns := #[flattenModQSeq [] qIcgDemoMod]
 
 /-- Emit `tv0bio_icg_demo` Verilog-2001 targeting any `IcgPdkTarget` (`behavioral`, `ihpSg13g2`,
-`ihpSg13g2Scan`, or `gf180mcu`). -/
+`ihpSg13g2Scan`, `ihpSg13cmos5l`, `ihpSg13cmos5lScan`, or `gf180mcu`). -/
 def emitIcgDemoVerilog (target : IcgPdkTarget) : String :=
   emitModWordPkgSeqVerilogGated "tv0bio_icg_demo" icgDemoModPkg
     IcgDemoIn.qtype.size IcgDemoState.qtype.size IcgDemoOut.qtype.size
@@ -502,8 +525,18 @@ theorem qIcgDemo_wf : QFns.Wf (fun var fn => qIcgDemo (var := var) (fn := fn)) :
 theorem qIcgDemoMod_wf : qIcgDemoMod.Wf :=
   QSeqModule.wf_of_roundtrip qIcgDemoMod rfl (fun _ _ => rfl)
 
+/-- Pin-compatibility between `ihpSg13cmos5l`/`ihpSg13cmos5lScan` and `ihpSg13g2`/`ihpSg13g2Scan`
+ICG specs (`sg13cmos5l_lgcp_1` / `sg13cmos5l_slgcp_1`). -/
+theorem icg_ihp_cmos5l_matches_sg13g2_spec :
+    IcgPdkTarget.ihpSg13cmos5l.cellName? = some "sg13cmos5l_lgcp_1" ∧
+    IcgPdkTarget.ihpSg13cmos5lScan.cellName? = some "sg13cmos5l_slgcp_1" ∧
+    IcgPdkTarget.ihpSg13cmos5l.icgSpec? = IcgPdkTarget.ihpSg13g2.icgSpec? ∧
+    IcgPdkTarget.ihpSg13cmos5lScan.icgSpec? = IcgPdkTarget.ihpSg13g2Scan.icgSpec? :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 #assert_std3 icg_ihp_lgcp_matches_pdk
 #assert_std3 icg_ihp_slgcp_matches_pdk
+#assert_std3 icg_ihp_cmos5l_matches_sg13g2_spec
 #assert_std3 icg_gf180_icgtp2_matches_pdk
 #assert_std3 icgDemo_layout_and_ranges
 #assert_std3 qIcgDemo_wf
