@@ -7,6 +7,7 @@ module
 public import LeanQbe.T.Examples.Quartz.Syntax
 public import LeanQbe.T.Examples.Quartz.Transform
 public import LeanQbe.T.Examples.Quartz.Wf
+public import LeanQbe.T.Examples.Quartz.CombModule
 public import LeanQbe.T.Examples.Quartz.Backend.BitsPack
 public import LeanQbe.T.Examples.Quartz.Backend.WordNetlist
 public import LeanQbe.T.Examples.Quartz.Backend.Flatten
@@ -59,20 +60,7 @@ open LeanQbe.T.Examples.Cec.Netlist
 
 /-! ## 1. Combinational Quartz Modules & Sequential Cone Extractors -/
 
-/-- Bundled combinational Quartz module parameterized over `(In Out : QType)`. -/
-structure QCombModule (In Out : QType) where
-  name : String
-  body : ∀ var fn, QFns var fn In Out
-
 namespace QCombModule
-
-/-- Well-formedness of a combinational Quartz module via `QFns.Wf`. -/
-def Wf {In Out : QType} (m : QCombModule In Out) : Prop :=
-  QFns.Wf m.body
-
-/-- Reference functional evaluation in Lean's denotational Quartz semantics. -/
-def eval {In Out : QType} (m : QCombModule In Out) (x : In.interp) : Out.interp :=
-  (m.body QType.interp QType.interpFn).interp x
 
 /-- Lower to a flat combinational word netlist (`WordCombModule [In.size] [Out.size]`). -/
 def flatten {In Out : QType} (m : QCombModule In Out) :
