@@ -30,12 +30,6 @@ namespace ZeroPeel
 
 open PassFlatKit (pushTup_singleton)
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 /-! ## Section 1: `SymExt` Well-Scopedness & `matchMultiFillBody_wf` -/
 
@@ -138,7 +132,7 @@ private theorem argToSym_var (is32 : Bool) (env : Array SymExt) {t : Ty} (idx : 
       else .other := by
   cases t with
   | bool | float _ | pair _ _ => rfl
-  | bits w => peel_w64 w <;> rfl
+  | bits w => frecipe peelW64R w <;> rfl
 
 public theorem argToSym_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Array SymExt}
     (hwf : SymExtEnvWf GOuter GLocal env) {t : Ty} {a : Arg K t}
@@ -148,7 +142,7 @@ public theorem argToSym_wf {GOuter GLocal : List Ty} {is32 : Bool} {env : Array 
   | imm _ =>
     cases t with
     | bool | float _ | pair _ _ => trivial
-    | bits w => peel_w64 w <;> trivial
+    | bits w => frecipe peelW64R w <;> trivial
   | var idx =>
     rw [argToSym_var]; dsimp only [K] at idx ha
     by_cases hlt : idx < env.size
@@ -1434,7 +1428,7 @@ public theorem symExtEnvMatch_push_other {vsOuter : List ((t : Ty) × Val t)} {i
 private theorem argToSym_imm_other (is32 : Bool) (env : Array SymExt) {w : Nat}
     (h64 : w ≠ 64) (h32 : w ≠ 32) (c : BitVec w) :
     argToSym is32 env (.imm (t := .bits w) c) = .other := by
-  peel_w64 w <;> first | rfl | exact absurd rfl h32 | exact absurd rfl h64
+  frecipe peelW64R w <;> first | rfl | exact absurd rfl h32 | exact absurd rfl h64
 
 public theorem argToSym_correct {vsOuter : List ((t : Ty) × Val t)} {is32 : Bool}
     {iVal : Val (if is32 then i32 else i64)} {vsLocal : List ((t : Ty) × Val t)}
