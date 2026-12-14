@@ -387,9 +387,10 @@ private theorem pipeAux_divCounterInv_preserve {img : ByteArray} {baseAddr : Bit
           (.const (0#1, 0#1, 0#1, 0#1, 0#1, 1#1, m.inst.extractLsb' 13 1,
             m.ctrl.isRs1Signed, m.ctrl.isRs1Signed, m.rs1Val, m.rs2Val, ()))).interp := by
       dsimp only [divIn]
+      have hDivUse := (rv32Decode_bareMMode_rsUse m.inst hBare).2.2.2.2.1 hDiv1
       have hI : (cpuStages s.1).1.2.2.1 = m.inst := hSM.2.1
-      have hR1 : (cpuStages s.1).1.2.2.2.2.2.1 = m.rs1Val := hSM.2.2.2.2.1
-      have hR2 : (cpuStages s.1).1.2.2.2.2.2.2.1 = m.rs2Val := hSM.2.2.2.2.2
+      have hR1 : (cpuStages s.1).1.2.2.2.2.2.1 = m.rs1Val := hSM.2.2.2.2.1 hDivUse.1
+      have hR2 : (cpuStages s.1).1.2.2.2.2.2.2.1 = m.rs2Val := hSM.2.2.2.2.2 hDivUse.2
       have hS1 : (cpuStages s.1).1.2.2.2.2.1.2.2.2.2.2.2.2.2.1 = m.ctrl.isRs1Signed := by
         have hC := hSM.2.2.2.1
         change (StageRegs.ExStageRec.ofQ (cpuStages s.1).1).ctrl.isRs1Signed = _; rw [hC]; rfl
@@ -891,8 +892,9 @@ private theorem pipeAux_memStageAInv_preserve {img : ByteArray} {baseAddr : BitV
         (0#1, m.rs1Val, m.rs2Val, m.pc, m.inst.extractLsb' 7 25, m.ctrl.src1Ctrl.toQ,
          m.ctrl.src2Ctrl.toQ, m.ctrl.src2ForceZero, m.ctrl.srcLessUns,
          m.ctrl.srcUseSubLess, ()) := by
-      rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hSM.2.2.2.2.1, hSM.2.2.2.2.2, hExCtrl]
-      rw [hS1C, hS2C, hS2Z, hSLU, hSUS]; rfl
+      rw [v.hDp2.1, hSM.1, hSM.2.1, hSM.2.2.1, hExCtrl, hS1C, hS2C, hS2Z, hSLU, hSUS]
+      exact srcPluginFn_eq_of_rsUse m.inst m.pc _ m.rs1Val _ m.rs2Val hBare
+        hSM.2.2.2.2.1 hSM.2.2.2.2.2
     have hStoreAddr : m.storeAddr = v.srcOut.2.2.1 := by
       rw [hSrcEq]; exact (hAux.storeDataDef m (Or.inl hMG')).2 hMem1
     have hAluAdd : v.exAluOut = v.srcOut.2.2.1 := by
@@ -1088,11 +1090,11 @@ theorem fullCoreInv_of_cleanEntry (img : ByteArray) (baseAddr : BitVec 32)
       dcBus   := dcacheBusInv_of_cleanEntry img baseAddr s env pc0 hClean },
     hWb, hMem, hEx, hPc⟩
 
-/-- **Main 1-Step Closed-Loop Preservation of `FullCoreInv` (`fullCoreInv_preserve`):**
+/-- **Main 1-Step Closed-Loop Preservation of `FullCoreInv` (`fullCoreInv_preserve_core`):**
 Automatically discharges `hIcTagUniq'`, `hDcTagUniq'`, `hIbusNoSpur`, `hExNoCsrMgmt`,
 `dcacheUniqueTag`, `noSubwordStoreLoadAlias`, and `hS1TagNoErr` from `FullCoreInv`, requiring
-only the 5 minimal semantic side conditions on decoded instructions and full-word M2 stores! -/
-theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
+only the 4 minimal semantic side conditions (no unused-register conflict side condition). -/
+theorem fullCoreInv_preserve_core (img : ByteArray) (baseAddr : BitVec 32)
     (s s' : CoreBridge.CoreWithRams) (env env' : Bao1xBusEnvState)
     (inp : Core.CpuAclkIn.interp) (g : PipeGhost)
     (hFull : FullCoreInv img baseAddr s env g)
@@ -1123,23 +1125,6 @@ theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
         InM2Addr srcOut.2.2.1) ∧
       (c.memEn = 0#1 → brOut.branchDo = 1#1 →
         (BitVec.cast (by decide : 31 + 1 = 32) (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2))
-    (hDecUnusedReg :
-      (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
-      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
-      let inst := qget((icDecode (cpuICache s.1)) .fetchData)
-      let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
-      let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
-      let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem
-      (d.rs1Use = 0#1 →
-        (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-          ex.inst.extractLsb' 7 5 = inst.extractLsb' 15 5 → ex.ctrl.bypEx = 1#1) ∧
-        (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-          mem.inst.rd = inst.extractLsb' 15 5 → mem.ctrl.bypMem = 1#1)) ∧
-      (d.rs2Use = 0#1 →
-        (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
-          ex.inst.extractLsb' 7 5 = inst.extractLsb' 20 5 → ex.ctrl.bypEx = 1#1) ∧
-        (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
-          mem.inst.rd = inst.extractLsb' 20 5 → mem.ctrl.bypMem = 1#1)))
     (hFullWord : ∀ w, g.wbG = some w → w.isStore = true →
       InM2Addr w.storeAddr ∧ w.storeMask = 0xF#4)
     (hBtfnAligned :
@@ -1178,7 +1163,6 @@ theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
   have hSide : PipeStepSideConds s env g :=
     { decInImg := hDecInImg
       decAccessOk := hDecAccessOk
-      decUnusedRegNoUnbypConflict := hDecUnusedReg
       noSubwordStoreLoadAlias := fun w hWG hEn1 hWr1 => by
         have hSt : w.isStore = true := by
           rw [(hFull.pipe.stageSpec.wbSpec w hWG).isStoreDef, hEn1, hWr1]; decide
@@ -1235,6 +1219,71 @@ theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
   · have hSt := wb_stutter_preserves_arch_of_pipeGhostInv img baseAddr s s' env env' inp g
       hFull.pipe hStep hNoRst hDbgIdle hFire0 hDecNoExc hBare'.hadExcZero hBare'.excValidsZero
     exact ⟨hPres.1.trans hSt.1, hPres.2.1.trans hSt.2.1, hSt.2.2⟩
+
+theorem fullCoreInv_preserve (img : ByteArray) (baseAddr : BitVec 32)
+    (s s' : CoreBridge.CoreWithRams) (env env' : Bao1xBusEnvState)
+    (inp : Core.CpuAclkIn.interp) (g : PipeGhost)
+    (hFull : FullCoreInv img baseAddr s env g)
+    (hStep : CoreBusStep s env inp s' env')
+    (hNoRst : qget(inp.rst) = 0#1) (hDbgIdle : DebugMooreQuiescent qget(inp.dbgMoore))
+    (hDecInImg :
+      (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
+      let pc := (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc
+      let inst := qget((icDecode (cpuICache s.1)) .fetchData)
+      pc.extractLsb' 0 2 = 0#2 ∧ env.codeMem.readWord32 pc = inst ∧ IsBareMModeRv32imInst inst)
+    (hDecAccessOk :
+      (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
+      let pc := (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc
+      let inst := qget((icDecode (cpuICache s.1)) .fetchData)
+      let c := (Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)).ctrl
+      let rs1 := g.archReg3 ⟨(inst.extractLsb' 15 5).toNat, (inst.extractLsb' 15 5).isLt⟩
+      let rs2 := g.archReg3 ⟨(inst.extractLsb' 20 5).toNat, (inst.extractLsb' 20 5).isLt⟩
+      let srcOut := evalQFns AluBranchShift.srcPluginFn
+        (0#1, rs1, rs2, pc, inst.extractLsb' 7 25, c.src1Ctrl.toQ, c.src2Ctrl.toQ,
+         c.src2ForceZero, c.srcLessUns, c.srcUseSubLess, ())
+      let brOut := AluBranchShift.BranchOut.ofQ (evalQFns AluBranchShift.branchUnitFn
+        (c.branchCtrl.toQ, 0#1, 0#1, rs1, pc.extractLsb' 1 31, inst.extractLsb' 7 25, srcOut, ()))
+      (c.memEn = 1#1 →
+        Lsu.lsuIsMisalignedMod.eval
+          (srcOut.2.2.1.extractLsb' 0 2, inst.extractLsb' 12 2, ()) = 0#1 ∧
+        InM2Addr srcOut.2.2.1) ∧
+      (c.memEn = 0#1 → brOut.branchDo = 1#1 →
+        (BitVec.cast (by decide : 31 + 1 = 32) (brOut.targetPcHi ++ 0#1)).extractLsb' 0 2 = 0#2))
+    (_hDecUnusedReg :
+      (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
+      let inst := qget((icDecode (cpuICache s.1)) .fetchData)
+      let d := Decode.Rv32DecodedRec.ofQ (DecodeSpecs.rv32DecodeEval inst)
+      let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).ex
+      let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem
+      (d.rs1Use = 0#1 →
+        (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
+          ex.inst.extractLsb' 7 5 = inst.extractLsb' 15 5 → ex.ctrl.bypEx = 1#1) ∧
+        (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
+          mem.inst.rd = inst.extractLsb' 15 5 → mem.ctrl.bypMem = 1#1)) ∧
+      (d.rs2Use = 0#1 →
+        (ex.valid = 1#1 → ex.ctrl.mem.wb.rfWe = 1#1 →
+          ex.inst.extractLsb' 7 5 = inst.extractLsb' 20 5 → ex.ctrl.bypEx = 1#1) ∧
+        (mem.valid = 1#1 → mem.ctrl.wb.rfWe = 1#1 →
+          mem.inst.rd = inst.extractLsb' 20 5 → mem.ctrl.bypMem = 1#1)))
+    (hFullWord : ∀ w, g.wbG = some w → w.isStore = true →
+      InM2Addr w.storeAddr ∧ w.storeMask = 0xF#4)
+    (hBtfnAligned :
+      (Fetch.FetchStateRec.ofQ (cpuFetch s.1)).s2Valid = 1#1 →
+      qget((icDecode (cpuICache s.1)) .hitValid) = 1#1 →
+      (btfnPredNextPc (Fetch.DecompStateRec.ofQ (cpuDecomp s.1)).decodePc
+        qget((icDecode (cpuICache s.1)) .fetchData)).extractLsb' 0 2 = 0#2) :
+    ∃ g' : PipeGhost,
+      FullCoreInv img baseAddr s' env' g' ∧
+      (qget((coreWbCommit s.1) .fire) = 1#1 →
+        ∃ w, g.wbG = some w ∧ g'.archReg0 = w.applyRegs g.archReg0 ∧
+          g'.archMem0 = w.applyMem g.archMem0 ∧ absPc s'.1 = w.nextPc) ∧
+      (qget((coreWbCommit s.1) .fire) = 0#1 →
+        g'.archReg0 = g.archReg0 ∧ g'.archMem0 = g.archMem0 ∧ absPc s'.1 = absPc s.1) :=
+  fullCoreInv_preserve_core img baseAddr s s' env env' inp g hFull hStep hNoRst hDbgIdle
+    hDecInImg hDecAccessOk hFullWord hBtfnAligned
 
 /-! ## 5. Axiom Hygiene Audit (`<= std3`, Zero `sorry`, Zero `native_decide`, Zero `bv_decide`) -/
 

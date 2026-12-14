@@ -13,6 +13,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreGpioBridge
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Top.TopCoreEventBridge
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Verify.Programs.ProgCommon
 import LeanQbe.T.Examples.Quartz.Bao1x.Verify.QuartzSimp
+import LeanQbe.T.OpsLemmas
 
 /-!
 # Top-Level Bridge: Layer L5 Firmware → Streaming `qPicoRv32` Refinement (Layer L3)

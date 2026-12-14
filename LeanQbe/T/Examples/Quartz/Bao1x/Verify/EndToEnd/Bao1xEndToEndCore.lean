@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.CoreRefinesKr
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.KrakenRefines.Baochip1xRefinesKraken
 public import LeanQbe.T.Examples.Quartz.Bao1x.Verify.EndToEnd.Bao1xFetchLockstep
 import LeanQbe.T.Examples.Quartz.Elab.Notation
+import LeanQbe.T.OpsLemmas
 meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 
 /-!
@@ -811,9 +812,9 @@ theorem bao1xCore_joint_sound
       have hExt := hExtF hlt
       have hGuard := pol.guard_of_inv (s k) (env k) g ks hFull hLock hSpec hExt hRel hDom hevK
         (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s k) (s (k + 1)) (env k) (env (k + 1)) (inps k) g hFull (hStepAll k hlt)
-        (hNoRstAll k hlt) (hDbgAll k hlt) hGuard.decInImg hGuard.decAccessOk hGuard.decUnusedReg
+        (hNoRstAll k hlt) (hDbgAll k hlt) hGuard.decInImg hGuard.decAccessOk
         hGuard.fullWord hGuard.btfnAligned
       have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock (hStepAll k hlt)
         (hNoRstAll k hlt) (hDbgAll k hlt) hGuard.decInImg hGuard.btfnAligned
@@ -937,9 +938,9 @@ theorem bao1xVexCore_joint_sound
         hFull.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hStepAll k hlt)
       have hGuard := pol.guard_of_inv (s k) (env k) g ks hFull hLock hSpec hExt hRel hDom hevK
         (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s k) (s (k + 1)) (env k) (env (k + 1)) (cpuInps k) g hFull hDec.2.2
-        (hNoRstAll k hlt) hDec.2.1 hGuard.decInImg hGuard.decAccessOk hGuard.decUnusedReg
+        (hNoRstAll k hlt) hDec.2.1 hGuard.decInImg hGuard.decAccessOk
         hGuard.fullWord hGuard.btfnAligned
       have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock hDec.2.2
         (hNoRstAll k hlt) hDec.2.1 hGuard.decInImg hGuard.btfnAligned
@@ -1105,9 +1106,9 @@ theorem bao1xQuartz_joint_sound
         hFull.pipe.bareMMode.coreInv.2.2.2.2.2.2.2.2.2 (hVexStep k hlt)
       have hGuard := pol.guard_of_inv (s k) (coreEnv k) g ks hFull hLock hSpec hExt hRel hDom hevK
         (hBefore k hlt)
-      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g', hFull', hCm, hSt⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s k) (s (k + 1)) (coreEnv k) (coreEnv (k + 1)) (cpuInps k) g hFull hDec.2.2
-        hRstK hDec.2.1 hGuard.decInImg hGuard.decAccessOk hGuard.decUnusedReg
+        hRstK hDec.2.1 hGuard.decInImg hGuard.decAccessOk
         hGuard.fullWord hGuard.btfnAligned
       have hLS := fetchLockstep_and_specBound_preserve hFull hFull' hLock hDec.2.2
         hRstK hDec.2.1 hGuard.decInImg hGuard.btfnAligned

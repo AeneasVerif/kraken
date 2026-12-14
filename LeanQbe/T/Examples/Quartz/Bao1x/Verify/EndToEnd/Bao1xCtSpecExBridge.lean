@@ -248,13 +248,14 @@ private theorem ex_rs1_of_decode_step {img : ByteArray} {baseAddr : BitVec 32}
     (hMemBD' : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).mem.branchDo = 1#1) :
     ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.valid = 1#1 →
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s.1)).mem.branchDo = 0#1) ∧
-    (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.rs1 =
-      let r1 := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.inst.extractLsb' 15 5
-      g.archReg3 ⟨r1.toNat, r1.isLt⟩ := by
+    ((DecodeSpecs.rv32DecodeEval
+        (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.inst).2.1 = 1#1 →
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.rs1 =
+        let r1 := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s'.1)).ex.inst.extractLsb' 15 5
+        g.archReg3 ⟨r1.toNat, r1.isLt⟩) := by
   have hSide : PipeStepSideConds s env g :=
     { decInImg := hGuard.decInImg
       decAccessOk := hGuard.decAccessOk
-      decUnusedRegNoUnbypConflict := hGuard.decUnusedReg
       noSubwordStoreLoadAlias := fun w hWG hEn1 hWr1 => by
         have hSt : w.isStore = true := by
           rw [(hFull.pipe.stageSpec.wbSpec w hWG).isStoreDef, hEn1, hWr1]; decide
@@ -345,7 +346,8 @@ private theorem ex_rs1_of_decode_step {img : ByteArray} {baseAddr : BitVec 32}
   have hEGNew : (nextPipeGhost v g).exG = some eNew := by
     simp [nextPipeGhost, hExStuck0, hDM.1, hDM.2, eNew]
   have hSm := (hExSpec' eNew hEGNew).stageMatch
-  exact ⟨hNoMB, by rw [hSm.2.2.2.2.1, hSm.2.1]; rfl⟩
+  exact ⟨hNoMB, fun hU1 => by
+    rw [hSm.2.2.2.2.1 (by rw [← hSm.2.1]; exact hU1), hSm.2.1]; rfl⟩
 
 theorem ctMemPairSpecInv_init {baseAddr pc0 : BitVec 32}
     {s₁ s₂ : CoreBridge.CoreWithRams} {env₁ env₂ : Bao1xBusEnvState} {g₁ g₂ : PipeGhost}
@@ -440,8 +442,8 @@ theorem ctMemPairSpecInv_preserve
     readWord32_ctMemEqualWord hF₁'.pipe.codeMemHasImg hM2 hBase4 hEs₁'.pcAligned
       (hIn₁'.2.2.1 e₁' hEG₁')
   have hEPc' := (hSp₁' m₁' hMG₁' hBD₁').1 e₁' hEG₁'
-  have hInstRs1 : ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst.extractLsb' 15 5) =
-      2#5 := by
+  have hInstCases : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst = 0x01812283#32 ∨
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst = 0x01412283#32 := by
     rcases mem_branchDo_one_implies_23_or_40 hF₁' hM2 hBase4 hMG₁' (hIn₁'.2.1 m₁' hMG₁') hBD₁' with
       h92 | h160
     · have hi23 : (m₁'.pc.toNat - baseAddr.toNat) / 4 = 23 := by
@@ -451,7 +453,7 @@ theorem ctMemPairSpecInv_preserve
         exact (btfn_ctMemEqual_closed (i := 23) (by decide) hM2).1 (by decide)
       have hi24 : (e₁'.pc.toNat - baseAddr.toNat) / 4 = 24 := by
         have := (offset_eq_iff_ct hM2 (by omega) (by decide)).mp (hPcE.symm.trans hE96); omega
-      rw [hEs₁'.stageMatch.2.1, ← hEs₁'.fetchedCode, hWE, hi24]; decide
+      exact Or.inl (by rw [hEs₁'.stageMatch.2.1, ← hEs₁'.fetchedCode, hWE, hi24]; decide)
     · have hi40 : (m₁'.pc.toNat - baseAddr.toNat) / 4 = 40 := by
         have := (offset_eq_iff_ct hM2 (by omega) (by decide)).mp (hPcM.symm.trans h160); omega
       have hE164 : e₁'.pc = baseAddr + 164#32 := by
@@ -459,11 +461,16 @@ theorem ctMemPairSpecInv_preserve
         exact (btfn_ctMemEqual_closed (i := 40) (by decide) hM2).1 (by decide)
       have hi41 : (e₁'.pc.toNat - baseAddr.toNat) / 4 = 41 := by
         have := (offset_eq_iff_ct hM2 (by omega) (by decide)).mp (hPcE.symm.trans hE164); omega
-      rw [hEs₁'.stageMatch.2.1, ← hEs₁'.fetchedCode, hWE, hi41]; decide
+      exact Or.inr (by rw [hEs₁'.stageMatch.2.1, ← hEs₁'.fetchedCode, hWE, hi41]; decide)
+  have hInstRs1 : ((StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst.extractLsb' 15 5) =
+      2#5 := by rcases hInstCases with h | h <;> rw [h] <;> decide
+  have hRs1Use₁ : (DecodeSpecs.rv32DecodeEval
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst).2.1 = 1#1 := by
+    rcases hInstCases with h | h <;> rw [h] <;> rfl
   have hInstEq' : (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₂'.1)).ex.inst =
       (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst := hStgEq'.1.2.2.1.symm
   have hSp3 := archReg3_sp_eq_ct hM2 hBase4 hStgEq hF₁ hF₂ hPair.1 hPair.2.2.1 hNoMB₁
-  rw [hRs1₁, hRs1₂, hInstEq']
+  rw [hRs1₁ hRs1Use₁, hRs1₂ (hInstEq' ▸ hRs1Use₁), hInstEq']
   let r1' := (StageRegs.PipeStagesStateRec.ofQ (cpuStages s₁'.1)).ex.inst.extractLsb' 15 5
   have hIdx : (⟨r1'.toNat, r1'.isLt⟩ : Fin 32) = ⟨2, by decide⟩ :=
     Fin.ext (by dsimp only [r1']; rw [hInstRs1]; rfl)
@@ -929,14 +936,12 @@ theorem bao1xVexCore_ct_joint_lockstep_specInv
         hR₁ hD₁ hev1₁ (hBefore₁ k hlt₁)
       have hG₂ := pol₂.guard_of_inv (s₂ k) (env₂ k) g₂ ks₂ hF₂ hLk₂ hSp₂ (hExt₂ hlt₂)
         hR₂ hD₂ hev1₂ (hBefore₂ k hlt₂)
-      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₁ k) (s₁ (k + 1)) (env₁ k) (env₁ (k + 1)) (cpuInps₁ k) g₁ hF₁ hDec₁.2.2
-        (hNoRst₁ k hlt₁) hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.decUnusedReg
-        hG₁.fullWord hG₁.btfnAligned
-      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+        (hNoRst₁ k hlt₁) hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.fullWord hG₁.btfnAligned
+      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₂ k) (s₂ (k + 1)) (env₂ k) (env₂ (k + 1)) (cpuInps₂ k) g₂ hF₂ hDec₂.2.2
-        (hNoRst₂ k hlt₂) hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.decUnusedReg
-        hG₂.fullWord hG₂.btfnAligned
+        (hNoRst₂ k hlt₂) hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.fullWord hG₂.btfnAligned
       have hLS₁ := fetchLockstep_and_specBound_preserve hF₁ hF₁' hLk₁ hDec₁.2.2
         (hNoRst₁ k hlt₁) hDec₁.2.1 hG₁.decInImg hG₁.btfnAligned
       have hLS₂ := fetchLockstep_and_specBound_preserve hF₂ hF₂' hLk₂ hDec₂.2.2
@@ -1392,12 +1397,12 @@ theorem baochip1xQuartz_ct_joint_lockstep_specInv
         hR₁ hD₁ hev1₁ (hBefore₁ k hlt₁)
       have hG₂ := pol₂.guard_of_inv (s₂ k) (coreEnv₂ k) g₂ ks₂ hF₂ hLk₂ hSp₂ (hExt₂ hlt₂)
         hR₂ hD₂ hev1₂ (hBefore₂ k hlt₂)
-      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+      obtain ⟨g₁', hF₁', hCm₁, hSt₁⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₁ k) (s₁ (k + 1)) (coreEnv₁ k) (coreEnv₁ (k + 1)) (cpuInps₁ k) g₁ hF₁ hDec₁.2.2
-        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.decUnusedReg hG₁.fullWord hG₁.btfnAligned
-      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve (img ++ nopPad16) baseAddr
+        hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.decAccessOk hG₁.fullWord hG₁.btfnAligned
+      obtain ⟨g₂', hF₂', hCm₂, hSt₂⟩ := fullCoreInv_preserve_core (img ++ nopPad16) baseAddr
         (s₂ k) (s₂ (k + 1)) (coreEnv₂ k) (coreEnv₂ (k + 1)) (cpuInps₂ k) g₂ hF₂ hDec₂.2.2
-        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.decUnusedReg hG₂.fullWord hG₂.btfnAligned
+        hRst₂K hDec₂.2.1 hG₂.decInImg hG₂.decAccessOk hG₂.fullWord hG₂.btfnAligned
       have hLS₁ := fetchLockstep_and_specBound_preserve hF₁ hF₁' hLk₁ hDec₁.2.2
         hRst₁K hDec₁.2.1 hG₁.decInImg hG₁.btfnAligned
       have hLS₂ := fetchLockstep_and_specBound_preserve hF₂ hF₂' hLk₂ hDec₂.2.2
