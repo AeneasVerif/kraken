@@ -1152,7 +1152,14 @@ void SolidModelVerified::triangulate_and_find_edges(BrepCtx &ctx)
     brep_mesh_free(&mesh);
 
     std::ostringstream oss;
-    oss << "VERIFIED (CERT OK · " << m_stats.verified_x64_calls << " x64)";
+    oss << "VERIFIED (CERT OK · " << m_stats.verified_x64_calls << " x64";
+    if (m_stats.isolated_from_occ) {
+        oss << " · ISOLATED commuted=" << m_stats.commuted_occ_count;
+    }
+    if (m_stats.reingested_from_occ) {
+        oss << " · REINGESTED";
+    }
+    oss << ")";
     m_status_string = oss.str();
 }
 

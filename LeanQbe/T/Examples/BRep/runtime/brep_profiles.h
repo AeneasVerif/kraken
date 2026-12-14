@@ -69,14 +69,43 @@ void brep_prof_seg_set_arc_rat(BrepProfSeg2D *seg,
                                bool ccw, u64 face_entity);
 
 /* Snap floating-point arc endpoints & center to exact rationals while enforcing
- * exact algebraic equidistance |P0 - C|^2 === |P1 - C|^2 (projecting C onto the
- * exact rational perpendicular bisector of P0-P1 without moving P0 or P1!). */
+ * exact algebraic equidistance |P0 - C|^2 === |P1 - C|^2 and pure-Q rational radius
+ * (sf_d == 1, deg == 1) via Cayley / stereographic rational parameterization
+ * P(t) = (cu + R*(1-t^2)/(1+t^2), cv + R*(2t)/(1+t^2)).
+ * Fast path preserves exact endpoints untouched when they already yield sf_d == 1
+ * (e.g. 90-deg cardinal or 3-4-5 Pythagorean arcs). */
 bool brep_prof_snap_arc_f64(BrepProfSeg2D *seg,
                             double u0, double v0,
                             double u1, double v1,
                             double cu, double cv,
                             bool ccw, u64 face_entity,
                             i64 max_den, double tol);
+
+/* Unconditional Cayley / rational stereographic arc snap: snaps (cu, cv, R) in Q^3
+ * and half-angle tangents t_i in Q (|t_i| <= 1, pole-free via half-plane sign) so
+ * P(t_i) in Q^2 satisfies |P(t_i) - C|^2 === R^2 identically with sf_d == 1 in pure Q. */
+bool brep_prof_snap_arc_cayley_f64(BrepProfSeg2D *seg,
+                                   double u0, double v0,
+                                   double u1, double v1,
+                                   double cu, double cv,
+                                   bool ccw, u64 face_entity,
+                                   i64 max_den, double tol);
+
+/* Anchor-preserving Cayley arc snap for arc-to-arc sewing: keeps exact start point
+ * (u0_exact, v0_exact) in Q^2 untouched, snaps radius R in Q and Cayley unit vectors
+ * e0, e1 in Q^2 so C = P0 + R*e0 and P1 = C + R*e1 satisfy |P0-C|^2 === |P1-C|^2 === R^2
+ * identically with sf_d == 1 in pure Q! */
+bool brep_prof_snap_arc_anchored_start_f64(BrepProfSeg2D *seg,
+                                           const BrepBigRat *u0_exact,
+                                           const BrepBigRat *v0_exact,
+                                           double u1, double v1,
+                                           double cu, double cv,
+                                           bool ccw, u64 face_entity,
+                                           i64 max_den, double tol);
+
+/* Sew adjacent LINE segment endpoints in a closed 2D segment loop so every line
+ * incident to a Cayley-snapped arc shares bit-identical rational vertices with the arc! */
+bool brep_prof_sew_loop_segments(BrepProfSeg2D *segs, u32 n_segs);
 
 void brep_prof_loop_init(BrepProfLoop2D *loop, BrepProfLoopKind kind, bool is_hole);
 void brep_prof_loop_clear(BrepProfLoop2D *loop);
@@ -118,6 +147,9 @@ void brep_revolve_angle_init(BrepRevolveAngle *ang);
 void brep_revolve_angle_clear(BrepRevolveAngle *ang);
 bool brep_revolve_angle_from_deg(BrepRevolveAngle *ang, double deg,
                                  i64 max_den, double tol);
+/* Pure-Q Cayley rational revolve angle (stays in deg=1 even for 30/45/60/120 deg bends!). */
+bool brep_revolve_angle_cayley_from_deg(BrepRevolveAngle *ang, double deg,
+                                        i64 max_den, double tol);
 
 /* Exact revolution (full 360-deg lathe or partial angle with exact planar start/end
  * caps) of arbitrary closed 2D profile(s) in the (r >= 0, z) half-plane around

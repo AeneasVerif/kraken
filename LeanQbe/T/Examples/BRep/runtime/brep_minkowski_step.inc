@@ -512,7 +512,7 @@ static bool mink_step_verify_circle(const BrepNumField *nf, const double *pts, u
     if (m < 3u || !(r_in > 1e-10) || !isfinite(r_in)) return false;
     double n_unit[3];
     if (!mink_step_normalize(n_in, n_unit)) return false;
-    double tol = 1e-7 * fmax(1.0, r_in), max_err = 0.0;
+    double tol = 1e-8, max_err = 0.0;
     for (u32 k = 0u; k < m; k++) {
         const double *pk = &pts[k * 3u];
         double v[3] = { pk[0] - c_in[0], pk[1] - c_in[1], pk[2] - c_in[2] };
@@ -550,12 +550,15 @@ static bool mink_step_verify_circle(const BrepNumField *nf, const double *pts, u
     double n_ccw[3], y_ccw[3];
     for (int c = 0; c < 3; c++) n_ccw[c] = (sweep_sgn > 0) ? n_unit[c] : -n_unit[c];
     mink_step_cross(n_ccw, x_ref, y_ccw);
-    double hs = 0.5 * fabs(total_sweep), ch = cos(hs), sh = sin(hs);
-    double mid_arc[3];
-    for (int c = 0; c < 3; c++) mid_arc[c] = c_in[c] + r_in * (ch * x_ref[c] + sh * y_ccw[c]);
-    double s_err = mink_step_surf_abs_err(nf, s0, s1, mid_arc);
-    if (s_err > 1e-6 * fmax(1.0, r_in)) return false;
-    if (s_err > max_err) max_err = s_err;
+    static const double fracs[3] = { 0.25, 0.5, 0.75 };
+    for (int fi = 0; fi < 3; fi++) {
+        double ha = fracs[fi] * fabs(total_sweep), ch = cos(ha), sh = sin(ha);
+        double probe[3];
+        for (int c = 0; c < 3; c++) probe[c] = c_in[c] + r_in * (ch * x_ref[c] + sh * y_ccw[c]);
+        double s_err = mink_step_surf_abs_err(nf, s0, s1, probe);
+        if (s_err > 5e-8) return false;
+        if (s_err > max_err) max_err = s_err;
+    }
 
     memcpy(out->center, c_in, 3u * sizeof(double));
     memcpy(out->normal, n_ccw, 3u * sizeof(double));
@@ -684,7 +687,7 @@ static bool mink_step_verify_ellipse(const BrepNumField *nf, const double *pts, 
     mink_step_ortho_x(n_unit, x_maj_in, xm);
     mink_step_cross(n_unit, xm, ym);
 
-    double tol_p = 1e-6 * fmax(1.0, a), prev_ang = 0.0, total_sweep = 0.0;
+    double tol_p = 1e-8, prev_ang = 0.0, total_sweep = 0.0;
     int sweep_sgn = 0;
     for (u32 k = 0u; k < m; k++) {
         const double *pk = &pts[k * 3u];
@@ -714,9 +717,13 @@ static bool mink_step_verify_ellipse(const BrepNumField *nf, const double *pts, 
     double u0 = atan2(mink_step_dot(v0, y_ccw) / b, mink_step_dot(v0, xm) / a);
     if (u0 < -1e-9) u0 += two_pi;
     if (u0 < 0.0) u0 = 0.0;
-    double u1 = u0 + fabs(total_sweep), am = 0.5 * (u0 + u1), mid_pt[3];
-    for (int c = 0; c < 3; c++) mid_pt[c] = c_in[c] + a * cos(am) * xm[c] + b * sin(am) * y_ccw[c];
-    if (mink_step_surf_abs_err(nf, s0, s1, mid_pt) > 1e-6 * fmax(1.0, a)) return false;
+    double u1 = u0 + fabs(total_sweep);
+    static const double fracs[3] = { 0.25, 0.5, 0.75 };
+    for (int fi = 0; fi < 3; fi++) {
+        double am = u0 + fracs[fi] * fabs(total_sweep), probe[3];
+        for (int c = 0; c < 3; c++) probe[c] = c_in[c] + a * cos(am) * xm[c] + b * sin(am) * y_ccw[c];
+        if (mink_step_surf_abs_err(nf, s0, s1, probe) > 5e-8) return false;
+    }
 
     memcpy(out->center, c_in, 3u * sizeof(double));
     memcpy(out->normal, n_ccw, 3u * sizeof(double));

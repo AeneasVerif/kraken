@@ -1019,7 +1019,6 @@ static u64 mink_make_convex_hull_nf(BrepShell *out, const BrepNumField *nf,
 
         BrepNfElem *us = (BrepNfElem *)mink_xcalloc(n_poly, sizeof(BrepNfElem));
         BrepNfElem *vs = (BrepNfElem *)mink_xcalloc(n_poly, sizeof(BrepNfElem));
-        double sum_u = 0.0, sum_v = 0.0;
         for (u32 k = 0; k < n_poly; k++) {
             nfe_init(&us[k], d); nfe_init(&vs[k], d);
             BrepVec3Nf dp;
@@ -1032,9 +1031,54 @@ static u64 mink_make_convex_hull_nf(BrepShell *out, const BrepNumField *nf,
             nfe_sub(&us[k], nf, &t1, &t2); nfe_div(&us[k], nf, &us[k], &det);
             nfe_mul(&t1, nf, &g11, &b2); nfe_mul(&t2, nf, &g12, &b1);
             nfe_sub(&vs[k], nf, &t1, &t2); nfe_div(&vs[k], nf, &vs[k], &det);
+            mink_v3_clear(&dp); nfe_clear(&b1); nfe_clear(&b2);
+        }
+
+        /* Normalize planar surface parameterization strictly into [0, 1]^2!
+         * Without this, >4-gon or wider-far-edge frustum faces exceed [0, 1]^2
+         * and get clipped by uv_arrange_face's [0, 1]^2 arrangement walls! */
+        {
+            BrepNfElem umin, umax, vmin, vmax, du, dv, diff;
+            nfe_init(&umin, d); nfe_init(&umax, d); nfe_init(&vmin, d); nfe_init(&vmax, d);
+            nfe_init(&du, d); nfe_init(&dv, d); nfe_init(&diff, d);
+            nfe_copy(&umin, &us[0]); nfe_copy(&umax, &us[0]);
+            nfe_copy(&vmin, &vs[0]); nfe_copy(&vmax, &vs[0]);
+            for (u32 k = 1; k < n_poly; k++) {
+                nfe_sub(&diff, nf, &us[k], &umin); if (nfe_sgn(nf, &diff) < 0) nfe_copy(&umin, &us[k]);
+                nfe_sub(&diff, nf, &us[k], &umax); if (nfe_sgn(nf, &diff) > 0) nfe_copy(&umax, &us[k]);
+                nfe_sub(&diff, nf, &vs[k], &vmin); if (nfe_sgn(nf, &diff) < 0) nfe_copy(&vmin, &vs[k]);
+                nfe_sub(&diff, nf, &vs[k], &vmax); if (nfe_sgn(nf, &diff) > 0) nfe_copy(&vmax, &vs[k]);
+            }
+            nfe_sub(&du, nf, &umax, &umin);
+            nfe_sub(&dv, nf, &vmax, &vmin);
+            if (nfe_sgn(nf, &du) > 0 && nfe_sgn(nf, &dv) > 0) {
+                BrepVec3Nf sh1, sh2, ne1, ne2;
+                mink_v3_init(&sh1, d); mink_v3_init(&sh2, d);
+                mink_v3_init(&ne1, d); mink_v3_init(&ne2, d);
+                mink_v3_scale(&sh1, nf, &s->e1, &umin);
+                mink_v3_scale(&sh2, nf, &s->e2, &vmin);
+                mink_v3_add(&s->origin, nf, &s->origin, &sh1);
+                mink_v3_add(&s->origin, nf, &s->origin, &sh2);
+                mink_v3_scale(&ne1, nf, &s->e1, &du);
+                mink_v3_scale(&ne2, nf, &s->e2, &dv);
+                mink_v3_copy(&s->e1, &ne1);
+                mink_v3_copy(&s->e2, &ne2);
+                mink_v3_cross(&s->axis, nf, &s->e1, &s->e2);
+                for (u32 k = 0; k < n_poly; k++) {
+                    nfe_sub(&diff, nf, &us[k], &umin); nfe_div(&us[k], nf, &diff, &du);
+                    nfe_sub(&diff, nf, &vs[k], &vmin); nfe_div(&vs[k], nf, &diff, &dv);
+                }
+                mink_v3_clear(&sh1); mink_v3_clear(&sh2);
+                mink_v3_clear(&ne1); mink_v3_clear(&ne2);
+            }
+            nfe_clear(&umin); nfe_clear(&umax); nfe_clear(&vmin); nfe_clear(&vmax);
+            nfe_clear(&du); nfe_clear(&dv); nfe_clear(&diff);
+        }
+
+        double sum_u = 0.0, sum_v = 0.0;
+        for (u32 k = 0; k < n_poly; k++) {
             sum_u += nfe_to_double(nf, &us[k]);
             sum_v += nfe_to_double(nf, &vs[k]);
-            mink_v3_clear(&dp); nfe_clear(&b1); nfe_clear(&b2);
         }
 
         BrepFace *f = NULL;

@@ -343,8 +343,15 @@ bool populate_owned_prof_loop(const ProfLoop2D &src, bool is_hole, OwnedProfLoop
         const glm::dvec2 p0 = s.p0;
         const glm::dvec2 p1 = oriented.segs[(i + 1) % n].p0;
         if (s.is_arc) {
-            if (!brep_prof_snap_arc_f64(&dst.segs[i], p0.x, p0.y, p1.x, p1.y, s.center.x, s.center.y, s.ccw,
-                                        s.face_entity, kSnapMaxDen, kSnapTol))
+            bool prev_was_arc = (i > 0 && oriented.segs[i - 1].is_arc);
+            bool ok_arc = prev_was_arc
+                                  ? brep_prof_snap_arc_anchored_start_f64(&dst.segs[i], &dst.segs[i - 1].u1,
+                                                                          &dst.segs[i - 1].v1, p1.x, p1.y, s.center.x,
+                                                                          s.center.y, s.ccw, s.face_entity, kSnapMaxDen,
+                                                                          kSnapTol)
+                                  : brep_prof_snap_arc_f64(&dst.segs[i], p0.x, p0.y, p1.x, p1.y, s.center.x, s.center.y,
+                                                           s.ccw, s.face_entity, kSnapMaxDen, kSnapTol);
+            if (!ok_arc)
                 return false;
         }
         else {
@@ -364,6 +371,9 @@ bool populate_owned_prof_loop(const ProfLoop2D &src, bool is_hole, OwnedProfLoop
             br_clear(&v1);
         }
     }
+    /* Sew adjacent line endpoints bit-identically onto Cayley-snapped non-90-deg arc endpoints! */
+    if (!brep_prof_sew_loop_segments(dst.segs.data(), (u32)n))
+        return false;
 
     brep_prof_loop_init(&dst.cloop, BREP_PROF_LOOP_SEGMENTS, is_hole);
     dst.cloop_inited = true;
@@ -561,13 +571,46 @@ std::shared_ptr<SolidModelVerified> finalize_feature_model(
         BrepShell &feature_sh, BrepCtx &ctx, std::chrono::steady_clock::time_point t0, bool used_multiloop,
         bool used_shared_frame, std::string &fallback_reason)
 {
+    /* Tier 1: ALWAYS x64-certify the current feature's own m_shell first, even if an upstream
+     * feature fell back to SolidModelOcc! */
+    if (!verified_detail::verify_shell_sheets_x64(ctx, feature_sh)) {
+        brep_shell_free(&feature_sh);
+        fallback_reason = "feature shell x64 sheet topology check failed";
+        return nullptr;
+    }
+
+    /* Tier 2/3: Non-cascading predecessor resolution when last_v is nullptr due to upstream SolidModelOcc! */
+    verified_detail::ResolvedPredecessor pred{};
+    const BrepShell *base_acc = nullptr;
+    if (last_v) {
+        base_acc = &last_v->m_shell_acc;
+        pred.deferred_ops = last_v->m_deferred_occ_ops;
+    }
+    else {
+        pred = verified_detail::resolve_predecessor_non_cascading(doc, group, feature_sh, ctx, fallback_reason);
+        if (pred.blocked_by_overlapping_occ) {
+            brep_shell_free(&feature_sh);
+            return nullptr;
+        }
+        if (pred.commuted_disjoint && pred.verified_trunk) {
+            base_acc = &pred.verified_trunk->m_shell_acc;
+        }
+        else if (pred.reingested_occ && pred.has_reingested_shell) {
+            base_acc = &pred.reingested_shell;
+        }
+    }
+
     auto mod = std::make_shared<SolidModelVerified>();
     mod->m_shell = feature_sh;
     mod->m_has_shell = true;
     mod->m_stats.used_multiloop_extrude = used_multiloop;
     mod->m_stats.used_shared_face_frame = used_shared_frame;
+    mod->m_stats.isolated_from_occ = pred.commuted_disjoint;
+    mod->m_stats.commuted_occ_count = pred.skipped_occ_count;
+    mod->m_stats.reingested_from_occ = pred.reingested_occ;
+    mod->m_deferred_occ_ops = std::move(pred.deferred_ops);
 
-    if (!last_v) {
+    if (!base_acc) {
         brep_common::copy_shell_identity(&mod->m_shell_acc, &mod->m_shell);
         mod->m_has_acc = true;
         auto tc0 = std::chrono::steady_clock::now();
@@ -585,13 +628,13 @@ std::shared_ptr<SolidModelVerified> finalize_feature_model(
         BrepBoolWitness wit{};
         brep_witness_init(&wit);
         u64 op_code = verified_detail::op_to_brep(op);
-        u64 rc = brep_boolean_exec(&ctx, &mod->m_shell_acc, &wit, &last_v->m_shell_acc, &mod->m_shell, op_code);
+        u64 rc = brep_boolean_exec(&ctx, &mod->m_shell_acc, &wit, base_acc, &mod->m_shell, op_code);
         mod->m_has_acc = true;
 
         BrepCertReport rep{};
         auto tc0 = std::chrono::steady_clock::now();
         u64 crc = (rc == BREP_OK)
-                          ? brep_cert_check(&ctx, &rep, &wit, &mod->m_shell_acc, &last_v->m_shell_acc, &mod->m_shell)
+                          ? brep_cert_check(&ctx, &rep, &wit, &mod->m_shell_acc, base_acc, &mod->m_shell)
                           : BREP_ERR_CERT_FAIL;
         auto tc1 = std::chrono::steady_clock::now();
 
@@ -621,6 +664,86 @@ std::shared_ptr<SolidModelVerified> finalize_feature_model(
 } // namespace
 
 namespace verified_detail {
+
+ResolvedPredecessor resolve_predecessor_non_cascading(const Document &doc, const Group &group,
+                                                      const BrepShell &feature_sh, BrepCtx &ctx,
+                                                      std::string &fallback_reason)
+{
+    ResolvedPredecessor res{};
+    const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
+    if (!last_solid)
+        return res;
+    if (const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid)) {
+        res.verified_trunk = last_v;
+        res.deferred_ops = last_v->m_deferred_occ_ops;
+        return res;
+    }
+
+    res.had_occ_predecessor = true;
+    const auto *this_body = &group.find_body(doc).body;
+
+    /* Collect all prior solid-model groups in the same body in chronological order */
+    std::vector<const IGroupSolidModel *> body_solids;
+    for (const auto *gr : doc.get_groups_sorted()) {
+        if (gr->m_uuid == group.m_uuid)
+            break;
+        if (const auto *gs = dynamic_cast<const IGroupSolidModel *>(gr)) {
+            if (gs->get_solid_model() && gs->get_solid_model()->has_valid_solid()
+                && &gr->find_body(doc).body == this_body) {
+                body_solids.push_back(gs);
+            }
+        }
+    }
+
+    /* Locate the most recent SolidModelVerified trunk V_k before the trailing SolidModelOcc suffix */
+    int last_v_idx = -1;
+    for (int i = (int)body_solids.size() - 1; i >= 0; i--) {
+        if (dynamic_cast<const SolidModelVerified *>(body_solids[i]->get_solid_model())) {
+            last_v_idx = i;
+            break;
+        }
+    }
+
+    /* Tier 2: Disjoint-Boolean Commutation past intervening localized SolidModelOcc features! */
+    if (last_v_idx >= 0) {
+        const auto *trunk_v = dynamic_cast<const SolidModelVerified *>(body_solids[last_v_idx]->get_solid_model());
+        bool all_disjoint = true;
+        std::vector<SolidModelVerified::DeferredOccOp> defs = trunk_v->m_deferred_occ_ops;
+        uint32_t occ_cnt = 0;
+        for (size_t i = (size_t)last_v_idx + 1; i < body_solids.size(); i++) {
+            const auto *sm = body_solids[i]->get_solid_model();
+            const TopoDS_Shape &delta_sh = sm->get_occ_shape();
+            if (delta_sh.IsNull() || !SolidModelVerified::shell_occ_bbox_disjoint(feature_sh, delta_sh, 1e-4)) {
+                all_disjoint = false;
+                break;
+            }
+            defs.push_back({delta_sh, body_solids[i]->get_operation()});
+            occ_cnt++;
+        }
+        if (all_disjoint && occ_cnt > 0) {
+            res.verified_trunk = trunk_v;
+            res.commuted_disjoint = true;
+            res.skipped_occ_count = occ_cnt;
+            res.deferred_ops = std::move(defs);
+            return res;
+        }
+    }
+
+    /* Tier 3: Exact Analytical Face Re-Ingestion from last_solid->get_occ_shape_acc()! */
+    std::string reingest_reason;
+    const TopoDS_Shape &occ_acc = last_solid->get_occ_shape_acc();
+    if (!occ_acc.IsNull()
+        && SolidModelVerified::try_reingest_occ_shape(occ_acc, ctx, res.reingested_shell, reingest_reason)) {
+        res.has_reingested_shell = true;
+        res.reingested_occ = true;
+        return res;
+    }
+
+    res.blocked_by_overlapping_occ = true;
+    fallback_reason = "overlapping non-analytical SolidModelOcc predecessor (" + reingest_reason
+                      + "; feature m_shell individually x64-certified)";
+    return res;
+}
 
 std::shared_ptr<SolidModelVerified> try_create_extrude_profile(
         const Document &doc, GroupExtrude &group, const SolidModelVerified *last_v, const glm::dvec3 &wu,
@@ -742,10 +865,9 @@ std::shared_ptr<SolidModelVerified> try_create_circular_sweep_profile(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
+     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
+     * commutation or analytical TopoDS_Shape re-ingestion! */
 
     if (!is_full_360 && std::abs(sweep_deg) < 1e-6) {
         fallback_reason = "zero revolve angle";
@@ -1085,10 +1207,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_linear_array(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
+     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
+     * commutation or analytical TopoDS_Shape re-ingestion! */
 
     BrepCtx ctx{};
     brep_ctx_init(&ctx, 0);
@@ -1169,10 +1290,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_polar_array(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
+     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
+     * commutation or analytical TopoDS_Shape re-ingestion! */
 
     /* Snap offset_angle/360 and delta_angle/360 to exact small-denominator rationals (den <= 96),
      * reducing num_out modulo q to guarantee 0 <= num_out < q <= 96 (prevents i32 overflow). */
@@ -1304,10 +1424,9 @@ std::shared_ptr<SolidModelVerified> SolidModelVerified::try_create_mirror(
 
     const auto *last_solid = SolidModel::get_last_solid_model(doc, group);
     const auto *last_v = dynamic_cast<const SolidModelVerified *>(last_solid);
-    if (last_solid && !last_v) {
-        fallback_reason = "previous body solid is SolidModelOcc";
-        return nullptr;
-    }
+    /* Non-cascading fallback isolation (Fix #3): never abort early when last_solid is SolidModelOcc;
+     * always build & x64-certify feature m_shell and let finalize_feature_model resolve disjoint
+     * commutation or analytical TopoDS_Shape re-ingestion! */
 
     const auto &wrkpl = doc.get_entity<EntityWorkplane>(group.m_active_wrkpl);
     glm::dvec3 vn = glm::rotate(wrkpl.m_normal, group.get_n_vector());

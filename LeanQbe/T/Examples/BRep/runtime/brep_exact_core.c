@@ -11794,19 +11794,15 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                      &vert_us, &n_vert_us, &cap_vert_us,
                                      &crit_us, &n_crit_us, &cap_crit_us);
                     nfe_clear(&t1); nfe_clear(&t2); p2_clear(&lin);
-                } else if (es->v0.is_nf && ee->v1.is_nf) {
-                    BrepNfElem dv; nfe_init(&dv, d);
-                    nfe_sub(&dv, nf, &es->v0.val, &ee->v1.val);
-                    if (nfe_is_zero(&dv)) {
-                        /* Exact horizontal line v - v0 = 0 even with irrational u endpoints! */
-                        BrepPoly2 hlin; p2_init(&hlin, d); p2_ensure(&hlin, 0, 1, d);
-                        nfe_set_i64(&hlin.c[0][1], d, 1, 1); nfe_neg(&hlin.c[0][0], &es->v0.val); p2_norm(&hlin);
-                        arr_ingest_poly2(nf, &hlin, &curves, &n_curves, &cap_curves,
-                                         &vert_us, &n_vert_us, &cap_vert_us,
-                                         &crit_us, &n_crit_us, &cap_crit_us);
-                        p2_clear(&hlin);
-                    }
-                    nfe_clear(&dv);
+                } else if ((es->v0.is_nf || ee->v1.is_nf) && ra_cmp(nf, &es->v0, &ee->v1) == 0) {
+                    /* Exact horizontal line v - vh = 0 even when one or both endpoints are irrational! */
+                    const BrepNfElem *vh = es->v0.is_nf ? &es->v0.val : &ee->v1.val;
+                    BrepPoly2 hlin; p2_init(&hlin, d); p2_ensure(&hlin, 0, 1, d);
+                    nfe_set_i64(&hlin.c[0][1], d, 1, 1); nfe_neg(&hlin.c[0][0], vh); p2_norm(&hlin);
+                    arr_ingest_poly2(nf, &hlin, &curves, &n_curves, &cap_curves,
+                                     &vert_us, &n_vert_us, &cap_vert_us,
+                                     &crit_us, &n_crit_us, &cap_crit_us);
+                    p2_clear(&hlin);
                 }
             }
         }
@@ -12815,6 +12811,37 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                         if (s1 * s2 > 0) collin = true;
                     }
                     if (collin) {
+                        /* Preserve exact curve_g whenever either merged segment carries one, or synthesize
+                         * exact Q(theta)[u,v] line equation before overwriting rational endpoints with irrational! */
+                        if (!e1->curve_g) {
+                            if (e2->curve_g) {
+                                uvseg_set_curve_g(e1, d, e2->curve_g);
+                            } else if ((!e1->u0.is_nf || !e1->v0.is_nf || !e2->u1.is_nf || !e2->v1.is_nf) &&
+                                       e1->u0.is_nf && e1->v0.is_nf && e1->u1.is_nf && e1->v1.is_nf) {
+                                BrepPoly2 lin; p2_init(&lin, d); p2_ensure(&lin, 1, 1, d);
+                                BrepNfElem t1, t2; nfe_init(&t1, d); nfe_init(&t2, d);
+                                nfe_sub(&lin.c[1][0], nf, &e1->v0.val, &e1->v1.val);
+                                nfe_sub(&lin.c[0][1], nf, &e1->u1.val, &e1->u0.val);
+                                nfe_mul(&t1, nf, &e1->u0.val, &e1->v1.val);
+                                nfe_mul(&t2, nf, &e1->u1.val, &e1->v0.val);
+                                nfe_sub(&lin.c[0][0], nf, &t1, &t2);
+                                p2_norm(&lin);
+                                if (lin.deg_u >= 0) uvseg_set_curve_g(e1, d, &lin);
+                                nfe_clear(&t1); nfe_clear(&t2); p2_clear(&lin);
+                            } else if ((!e1->u0.is_nf || !e1->v0.is_nf || !e2->u1.is_nf || !e2->v1.is_nf) &&
+                                       e2->u0.is_nf && e2->v0.is_nf && e2->u1.is_nf && e2->v1.is_nf) {
+                                BrepPoly2 lin; p2_init(&lin, d); p2_ensure(&lin, 1, 1, d);
+                                BrepNfElem t1, t2; nfe_init(&t1, d); nfe_init(&t2, d);
+                                nfe_sub(&lin.c[1][0], nf, &e2->v0.val, &e2->v1.val);
+                                nfe_sub(&lin.c[0][1], nf, &e2->u1.val, &e2->u0.val);
+                                nfe_mul(&t1, nf, &e2->u0.val, &e2->v1.val);
+                                nfe_mul(&t2, nf, &e2->u1.val, &e2->v0.val);
+                                nfe_sub(&lin.c[0][0], nf, &t1, &t2);
+                                p2_norm(&lin);
+                                if (lin.deg_u >= 0) uvseg_set_curve_g(e1, d, &lin);
+                                nfe_clear(&t1); nfe_clear(&t2); p2_clear(&lin);
+                            }
+                        }
                         ra_copy(&e1->u1, &e2->u1);
                         ra_copy(&e1->v1, &e2->v1);
                         uvseg_clear(e2);
@@ -12893,9 +12920,9 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
                             double **out_pts, u32 *out_n) {
     double u0 = ra_to_double(nf, &seg->u0), v0 = ra_to_double(nf, &seg->v0);
     double u1 = ra_to_double(nf, &seg->u1), v1 = ra_to_double(nf, &seg->v1);
-    bool is_straight_3d = (s->kind == BREP_SURF_PLANE && seg->kind == BREP_UV_SEG_LINE)
+    bool is_straight_3d = (s->kind == BREP_SURF_PLANE && (seg->kind == BREP_UV_SEG_LINE || fabs(u1 - u0) < 1e-12))
         || ((s->kind == BREP_SURF_CYLINDER || s->kind == BREP_SURF_CONE)
-            && seg->kind == BREP_UV_SEG_LINE && fabs(u1 - u0) < 1e-12);
+            && fabs(u1 - u0) < 1e-12);
     double p_start[3], p_end[3];
     surf_eval_double(nf, s, u0, v0, p_start);
     surf_eval_double(nf, s, u1, v1, p_end);
@@ -12914,11 +12941,25 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
     bool gs = false;
     bool ge = false;
     (void)grade_start; (void)grade_end;
+    if (seg->kind == BREP_UV_SEG_ALG && steps >= 16u && chord3d >= 0.02) {
+        steps = 24u;
+    }
     u32 n_s = steps;
     u32 total_pts = n_s + 1u;
 
     double *ts = (double *)xcalloc(total_pts, sizeof(double));
-    for (u32 k = 0; k <= steps; k++) ts[k] = (double)k / (double)steps;
+    if (seg->kind == BREP_UV_SEG_ALG && steps >= 8u) {
+        /* Cosine-clustered endpoint grading: eliminates chord-sagitta crossing near tangent endpoints
+         * while keeping mid-arc density smooth and bit-identical across twin faces! */
+        const double pi_c = 3.14159265358979323846;
+        for (u32 k = 0; k <= steps; k++) {
+            ts[k] = 0.5 * (1.0 - cos(pi_c * (double)k / (double)steps));
+        }
+        ts[0] = 0.0;
+        ts[steps] = 1.0;
+    } else {
+        for (u32 k = 0; k <= steps; k++) ts[k] = (double)k / (double)steps;
+    }
     (void)gs; (void)ge;
 
     double *pts = (double *)xcalloc((size_t)total_pts * 3u, sizeof(double));
@@ -12926,7 +12967,7 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
     pts[n_s * 3u + 0] = p_end[0]; pts[n_s * 3u + 1] = p_end[1]; pts[n_s * 3u + 2] = p_end[2];
 
     if (n_s > 1u) {
-        if (seg->kind == BREP_UV_SEG_LINE) {
+        if (seg->kind == BREP_UV_SEG_LINE || fabs(u1 - u0) < 1e-12) {
             for (u32 k = 1; k < n_s; k++) {
                 double t = ts[k];
                 surf_eval_double(nf, s, u0 + t * (u1 - u0), v0 + t * (v1 - v0), &pts[k * 3u]);
@@ -14356,16 +14397,22 @@ static void boolean_process_side(BrepCtx *ctx, BrepShell *out_sh, BrepBoolWitnes
                                         if (internal_coplanar) continue;
                                     }
                                     /* Map endpoints onto sA's u to add to ex_crit_u */
-                                    if (has_inv && seg->u0.is_nf && seg->v0.is_nf) {
-                                        BrepNfElem u_on_a, t1, t2;
-                                        nfe_init(&u_on_a, d); nfe_init(&t1, d); nfe_init(&t2, d);
-                                        nfe_mul(&t1, nf, &ia1, &seg->u0.val);
-                                        nfe_mul(&t2, nf, &ia2, &seg->v0.val);
-                                        nfe_add(&u_on_a, nf, &ia0, &t1);
-                                        nfe_add(&u_on_a, nf, &u_on_a, &t2);
-                                        BrepRealAlg ura; ra_init(&ura, d); ra_set_nf(&ura, nf, &u_on_a);
-                                        add_crit_u(nf, &ex_crit_u, &n_excu, &cap_excu, &ura);
-                                        ra_clear(&ura); nfe_clear(&u_on_a); nfe_clear(&t1); nfe_clear(&t2);
+                                    if (has_inv) {
+                                        const BrepRealAlg *ep_u[2] = { &seg->u0, &seg->u1 };
+                                        const BrepRealAlg *ep_v[2] = { &seg->v0, &seg->v1 };
+                                        for (int epi = 0; epi < 2; epi++) {
+                                            if (ep_u[epi]->is_nf && ep_v[epi]->is_nf) {
+                                                BrepNfElem u_on_a, t1, t2;
+                                                nfe_init(&u_on_a, d); nfe_init(&t1, d); nfe_init(&t2, d);
+                                                nfe_mul(&t1, nf, &ia1, &ep_u[epi]->val);
+                                                nfe_mul(&t2, nf, &ia2, &ep_v[epi]->val);
+                                                nfe_add(&u_on_a, nf, &ia0, &t1);
+                                                nfe_add(&u_on_a, nf, &u_on_a, &t2);
+                                                BrepRealAlg ura; ra_init(&ura, d); ra_set_nf(&ura, nf, &u_on_a);
+                                                add_crit_u(nf, &ex_crit_u, &n_excu, &cap_excu, &ura);
+                                                ra_clear(&ura); nfe_clear(&u_on_a); nfe_clear(&t1); nfe_clear(&t2);
+                                            }
+                                        }
                                     }
                                     BrepPoly2 HB, HA; p2_init(&HB, d); p2_init(&HA, d);
                                     if (seg->curve_g) {
@@ -14380,6 +14427,16 @@ static void boolean_process_side(BrepCtx *ctx, BrepShell *out_sh, BrepBoolWitnes
                                         nfe_sub(&HB.c[0][0], nf, &t1, &t2);
                                         p2_norm(&HB);
                                         nfe_clear(&t1); nfe_clear(&t2);
+                                    } else if ((seg->u0.is_nf || seg->u1.is_nf) && ra_cmp(nf, &seg->u0, &seg->u1) == 0) {
+                                        const BrepNfElem *uv = seg->u0.is_nf ? &seg->u0.val : &seg->u1.val;
+                                        p2_ensure(&HB, 1, 0, d);
+                                        nfe_set_i64(&HB.c[1][0], d, 1, 1); nfe_neg(&HB.c[0][0], uv);
+                                        p2_norm(&HB);
+                                    } else if ((seg->v0.is_nf || seg->v1.is_nf) && ra_cmp(nf, &seg->v0, &seg->v1) == 0) {
+                                        const BrepNfElem *vv = seg->v0.is_nf ? &seg->v0.val : &seg->v1.val;
+                                        p2_ensure(&HB, 0, 1, d);
+                                        nfe_set_i64(&HB.c[0][1], d, 1, 1); nfe_neg(&HB.c[0][0], vv);
+                                        p2_norm(&HB);
                                     }
                                     if (HB.deg_u >= 0) {
                                         p2_compose_affine(&HA, nf, &HB, &a0, &a1, &a2, &b0, &b1, &b2);
@@ -17522,7 +17579,7 @@ static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
 typedef struct { u32 a, b, c; } TriIdx;
 
 /* Robust ear-clipping of simple CCW 2D polygon pts[0..n-1] -> tris[] */
-static void ear_clip_polygon(const MeshPt *pts, u32 n, TriIdx **tris_out, u32 *n_tris_out) {
+static void ear_clip_polygon_simple(const MeshPt *pts, u32 n, TriIdx **tris_out, u32 *n_tris_out) {
     *tris_out = NULL; *n_tris_out = 0;
     if (n < 3u) return;
     u32 *idx = (u32 *)xcalloc(n, sizeof(u32));
@@ -17597,6 +17654,52 @@ static void ear_clip_polygon(const MeshPt *pts, u32 n, TriIdx **tris_out, u32 *n
     *n_tris_out = nt;
 }
 
+/* Pinch-aware ear-clipping: decomposes any self-touching positive-area figure-8 pinch loop
+ * into its simple positive-area CCW lobes before triangulating (preserves hole-bridge cuts!). */
+static void ear_clip_polygon(const MeshPt *pts, u32 n, TriIdx **tris_out, u32 *n_tris_out) {
+    *tris_out = NULL; *n_tris_out = 0;
+    if (n < 3u) return;
+    for (u32 i = 0; i < n; i++) {
+        for (u32 j = i + 2u; j < n; j++) {
+            if (i == 0u && j + 1u == n) continue;
+            if (fabs(pts[i].u - pts[j].u) > 1e-11 || fabs(pts[i].v - pts[j].v) > 1e-11) continue;
+            double dx = pts[i].x - pts[j].x, dy = pts[i].y - pts[j].y, dz = pts[i].z - pts[j].z;
+            if (dx*dx + dy*dy + dz*dz > 1e-22) continue;
+            u32 im = (i + n - 1u) % n, ip = (i + 1u) % n;
+            u32 jm = (j + n - 1u) % n, jp = (j + 1u) % n;
+            bool is_bridge = (fabs(pts[im].u - pts[jp].u) < 1e-11 && fabs(pts[im].v - pts[jp].v) < 1e-11) ||
+                             (fabs(pts[ip].u - pts[jm].u) < 1e-11 && fabs(pts[ip].v - pts[jm].v) < 1e-11);
+            if (is_bridge) continue;
+            u32 n1 = j - i;
+            u32 n2 = n - n1;
+            if (n1 < 3u || n2 < 3u) continue;
+            MeshPt *p1 = (MeshPt *)xcalloc(n1, sizeof(MeshPt));
+            MeshPt *p2 = (MeshPt *)xcalloc(n2, sizeof(MeshPt));
+            u32 *map1 = (u32 *)xcalloc(n1, sizeof(u32));
+            u32 *map2 = (u32 *)xcalloc(n2, sizeof(u32));
+            for (u32 k = 0; k < n1; k++) { p1[k] = pts[i + k]; map1[k] = i + k; }
+            for (u32 k = 0; k < n2; k++) { u32 idx2 = (j + k) % n; p2[k] = pts[idx2]; map2[k] = idx2; }
+            double a1 = poly_signed_area2d(p1, n1);
+            double a2 = poly_signed_area2d(p2, n2);
+            if (a1 > 1e-18 && a2 > 1e-18) {
+                TriIdx *t1 = NULL, *t2 = NULL;
+                u32 nt1 = 0, nt2 = 0;
+                ear_clip_polygon(p1, n1, &t1, &nt1);
+                ear_clip_polygon(p2, n2, &t2, &nt2);
+                TriIdx *all = (TriIdx *)xcalloc(nt1 + nt2 + 1u, sizeof(TriIdx));
+                for (u32 k = 0; k < nt1; k++) all[k] = (TriIdx){ map1[t1[k].a], map1[t1[k].b], map1[t1[k].c] };
+                for (u32 k = 0; k < nt2; k++) all[nt1 + k] = (TriIdx){ map2[t2[k].a], map2[t2[k].b], map2[t2[k].c] };
+                free(t1); free(t2); free(p1); free(p2); free(map1); free(map2);
+                *tris_out = all;
+                *n_tris_out = nt1 + nt2;
+                return;
+            }
+            free(p1); free(p2); free(map1); free(map2);
+        }
+    }
+    ear_clip_polygon_simple(pts, n, tris_out, n_tris_out);
+}
+
 /* Check if (a, b) is a locked boundary edge of the original face loops (NEVER flipped by Lawson!) */
 static bool is_locked_boundary_edge(const MeshPt *pts, u32 a, u32 b,
                                     const MeshPt *orig_loops_pts, const u32 *loop_offs, u32 n_loops) {
@@ -17661,6 +17764,28 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
         u32 *loop_n = (u32 *)xcalloc(f->n_loops, sizeof(u32));
         u32 total_orig = 0;
 
+        /* Compute face-local u midpoint for sphere/cone pole placement so generator boundaries
+         * (e.g., tangent pyramid-cone generator split at u != 0.5) never bend inward into 3D-collinear ears! */
+        double pole_u_mid = 0.5;
+        if (s->kind == BREP_SURF_SPHERE || (s->kind == BREP_SURF_CONE && nfe_is_zero(&s->z0))) {
+            double umin_f = 1e300, umax_f = -1e300;
+            for (u32 si = 0; si < f->loops[0].n_segs; si++) {
+                const BrepUvSeg *seg = &f->loops[0].segs[si];
+                if (seg->kind == BREP_UV_SEG_POLE) continue;
+                double us0 = ra_to_double(&sh->nf, &seg->u0), vs0 = ra_to_double(&sh->nf, &seg->v0);
+                double us1 = ra_to_double(&sh->nf, &seg->u1), vs1 = ra_to_double(&sh->nf, &seg->v1);
+                bool p0_pole = (s->kind == BREP_SURF_SPHERE)
+                    ? ((s->hemi == 0 && vs0 < 1e-12) || (s->hemi == 1 && vs0 > 1.0 - 1e-12))
+                    : (vs0 < 1e-12);
+                bool p1_pole = (s->kind == BREP_SURF_SPHERE)
+                    ? ((s->hemi == 0 && vs1 < 1e-12) || (s->hemi == 1 && vs1 > 1.0 - 1e-12))
+                    : (vs1 < 1e-12);
+                if (!p0_pole) { if (us0 < umin_f) umin_f = us0; if (us0 > umax_f) umax_f = us0; }
+                if (!p1_pole) { if (us1 < umin_f) umin_f = us1; if (us1 > umax_f) umax_f = us1; }
+            }
+            if (umax_f > umin_f + 1e-12) pole_u_mid = 0.5 * (umin_f + umax_f);
+        }
+
         for (u32 li = 0; li < f->n_loops; li++) {
             const BrepUvLoop *lp = &f->loops[li];
             u32 cap = 64, n = 0;
@@ -17679,12 +17804,12 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
                     if (k == 0) {
                         u_uv = ra_to_double(&sh->nf, &seg->u0);
                         v_uv = ra_to_double(&sh->nf, &seg->v0);
-                        /* If at sphere/cone pole, place cleanly at (0.5, 0) or (0.5, 1) so triangle fan is non-degenerate! */
+                        /* If at sphere/cone pole, place cleanly at face-local pole_u_mid so triangle fan is non-degenerate! */
                         if (s->kind == BREP_SURF_SPHERE) {
-                            if (s->hemi == 0 && v_uv < 1e-12) u_uv = 0.5;
-                            if (s->hemi == 1 && v_uv > 1.0 - 1e-12) u_uv = 0.5;
+                            if (s->hemi == 0 && v_uv < 1e-12) u_uv = pole_u_mid;
+                            if (s->hemi == 1 && v_uv > 1.0 - 1e-12) u_uv = pole_u_mid;
                         } else if (s->kind == BREP_SURF_CONE && nfe_is_zero(&s->z0) && v_uv < 1e-12) {
-                            u_uv = 0.5;
+                            u_uv = pole_u_mid;
                         }
                     } else {
                         if (!surf_inverse_double(&sh->nf, s, xyz, &u_uv, &v_uv, 1e-3)) {
@@ -17693,10 +17818,18 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
                             v_uv = ra_to_double(&sh->nf, &seg->v0) * (1.0 - t) + ra_to_double(&sh->nf, &seg->v1) * t;
                         }
                     }
-                    /* Skip consecutive duplicate 3D vertices (e.g., around collapsed pole!) */
+                    /* Skip consecutive duplicate 3D vertices (e.g., around collapsed pole!),
+                     * ALWAYS pinning to canonical GeomVert when k == 0 so twin faces share bit-exact coords! */
                     if (n > 0) {
                         double dx = pts[n-1].x - xyz[0], dy = pts[n-1].y - xyz[1], dz = pts[n-1].z - xyz[2];
-                        if (dx*dx + dy*dy + dz*dz < 1e-26) continue;
+                        if (dx*dx + dy*dy + dz*dz < 1e-26) {
+                            if (k == 0) {
+                                pts[n-1].x = xyz[0];
+                                pts[n-1].y = xyz[1];
+                                pts[n-1].z = xyz[2];
+                            }
+                            continue;
+                        }
                     }
                     if (n == cap) { cap *= 2u; pts = (MeshPt *)xrealloc(pts, cap * sizeof(MeshPt)); }
                     pts[n++] = (MeshPt){ u_uv, v_uv, xyz[0], xyz[1], xyz[2], true };
@@ -18022,6 +18155,61 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
                 }
                 if (!any_flip) break;
             }
+
+            /* Post-Lawson Curved-Surface Interior Chord Split:
+             * On curved faces with algebraic trim curves (e.g., 17-deg tilted cylinders, cones, tori),
+             * an interior diagonal (u_v, v_v) connecting two boundary vertices on the same planar trim
+             * curve can coincide with an interior diagonal of the adjacent planar cap (causing a 4-tri
+             * coplanar knife edge!). Splitting every non-locked boundary-to-boundary interior chord at
+             * its UV midpoint evaluated on the curved surface lifts M strictly off the trim plane and
+             * guarantees zero cross-face chord collisions while keeping every boundary edge bit-exact! */
+            bool curved_has_alg = false;
+            for (u32 li = 0; li < f->n_loops && !curved_has_alg; li++) {
+                for (u32 si = 0; si < f->loops[li].n_segs; si++) {
+                    if (f->loops[li].segs[si].kind == BREP_UV_SEG_ALG) { curved_has_alg = true; break; }
+                }
+            }
+            if (curved_has_alg) {
+                for (int sp = 0; sp < 4; sp++) {
+                    bool any_split = false;
+                    u32 cur_nt = n_tris;
+                    for (u32 i = 0; i < cur_nt; i++) {
+                        u32 tv[3] = { tris[i].a, tris[i].b, tris[i].c };
+                        for (int e = 0; e < 3; e++) {
+                            u32 u_v = tv[e], v_v = tv[(e + 1) % 3], w1 = tv[(e + 2) % 3];
+                            if (!verts[u_v].is_boundary || !verts[v_v].is_boundary) continue;
+                            if (is_locked_boundary_edge(verts, u_v, v_v, orig_flat, orig_offs, f->n_loops)) continue;
+                            u32 adj_t = UINT32_MAX, w2 = UINT32_MAX;
+                            for (u32 j = 0; j < n_tris; j++) {
+                                if (j == i) continue;
+                                u32 jv[3] = { tris[j].a, tris[j].b, tris[j].c };
+                                for (int je = 0; je < 3; je++) {
+                                    if (jv[je] == v_v && jv[(je + 1) % 3] == u_v) {
+                                        adj_t = j; w2 = jv[(je + 2) % 3]; break;
+                                    }
+                                }
+                                if (adj_t != UINT32_MAX) break;
+                            }
+                            if (adj_t == UINT32_MAX || w2 == w1) continue;
+                            double mu = 0.5 * (verts[u_v].u + verts[v_v].u);
+                            double mv = 0.5 * (verts[u_v].v + verts[v_v].v);
+                            double xyz[3];
+                            surf_eval_double(&sh->nf, s, mu, mv, xyz);
+                            if (n_v == cap_v) { cap_v *= 2u; verts = (MeshPt *)xrealloc(verts, cap_v * sizeof(MeshPt)); }
+                            u32 vid = n_v++;
+                            verts[vid] = (MeshPt){ mu, mv, xyz[0], xyz[1], xyz[2], false };
+                            if (n_tris + 2u > cap_t) { cap_t *= 2u; tris = (TriIdx *)xrealloc(tris, cap_t * sizeof(TriIdx)); }
+                            tris[i] = (TriIdx){ u_v, vid, w1 };
+                            tris[n_tris++] = (TriIdx){ vid, v_v, w1 };
+                            tris[adj_t] = (TriIdx){ v_v, vid, w2 };
+                            tris[n_tris++] = (TriIdx){ vid, u_v, w2 };
+                            any_split = true;
+                            break;
+                        }
+                    }
+                    if (!any_split) break;
+                }
+            }
         }
 
         /* 5. Emit 3D triangles with 100% CONSISTENT face-level outward winding + LIVE x86-64 UV Jacobian cert! */
@@ -18061,6 +18249,48 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
         }
         bool flip_face_tris = (face_jac * s->orient * f->orient < 0);
 
+        /* Resolve any 3D-collinear distinct-vertex sliver triangle by flipping its longest interior diagonal
+         * (preserves exact 2-manifold watertightness without dropping triangles or creating naked edges!). */
+        for (int cpass = 0; cpass < 4; cpass++) {
+            bool flipped_any = false;
+            for (u32 ti = 0; ti < n_tris; ti++) {
+                u32 tv[3] = { tris[ti].a, tris[ti].b, tris[ti].c };
+                const MeshPt *pa = &verts[tv[0]], *pb = &verts[tv[1]], *pc = &verts[tv[2]];
+                double ab[3] = { pb->x - pa->x, pb->y - pa->y, pb->z - pa->z };
+                double ac[3] = { pc->x - pa->x, pc->y - pa->y, pc->z - pa->z };
+                double bc[3] = { pc->x - pb->x, pc->y - pb->y, pc->z - pb->z };
+                double d_ab = ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2];
+                double d_ac = ac[0]*ac[0]+ac[1]*ac[1]+ac[2]*ac[2];
+                double d_bc = bc[0]*bc[0]+bc[1]*bc[1]+bc[2]*bc[2];
+                if (d_ab == 0.0 || d_ac == 0.0 || d_bc == 0.0) continue;
+                double cr[3] = { ab[1]*ac[2]-ab[2]*ac[1], ab[2]*ac[0]-ab[0]*ac[2], ab[0]*ac[1]-ab[1]*ac[0] };
+                double cl = sqrt(cr[0]*cr[0]+cr[1]*cr[1]+cr[2]*cr[2]);
+                if (cl >= 1e-24) continue;
+                int le = 0;
+                if (d_bc > d_ab && d_bc >= d_ac) le = 1;
+                else if (d_ac > d_ab && d_ac > d_bc) le = 2;
+                u32 u_v = tv[le], v_v = tv[(le + 1) % 3], m_v = tv[(le + 2) % 3];
+                if (is_locked_boundary_edge(verts, u_v, v_v, orig_flat, orig_offs, f->n_loops)) continue;
+                for (u32 tj = 0; tj < n_tris; tj++) {
+                    if (tj == ti) continue;
+                    u32 jv[3] = { tris[tj].a, tris[tj].b, tris[tj].c };
+                    for (int je = 0; je < 3; je++) {
+                        if (jv[je] == v_v && jv[(je + 1) % 3] == u_v) {
+                            u32 w_v = jv[(je + 2) % 3];
+                            if (w_v != m_v) {
+                                tris[ti] = (TriIdx){ u_v, m_v, w_v };
+                                tris[tj] = (TriIdx){ m_v, v_v, w_v };
+                                flipped_any = true;
+                            }
+                            break;
+                        }
+                    }
+                    if (flipped_any) break;
+                }
+            }
+            if (!flipped_any) break;
+        }
+
         for (u32 ti = 0; ti < n_tris; ti++) {
             const MeshPt *pa = &verts[tris[ti].a];
             const MeshPt *pb = &verts[tris[ti].b];
@@ -18070,17 +18300,11 @@ u64 brep_export_mesh(BrepCtx *ctx, BrepMeshOut *mesh_out, const BrepShell *sh,
             double c[3] = { pc->x, pc->y, pc->z };
             double ab[3] = { b[0]-a[0], b[1]-a[1], b[2]-a[2] };
             double ac[3] = { c[0]-a[0], c[1]-a[1], c[2]-a[2] };
-            double cr[3] = {
-                ab[1]*ac[2] - ab[2]*ac[1],
-                ab[2]*ac[0] - ab[0]*ac[2],
-                ab[0]*ac[1] - ab[1]*ac[0]
-            };
-            double cl = sqrt(cr[0]*cr[0] + cr[1]*cr[1] + cr[2]*cr[2]);
             double d_ab = ab[0]*ab[0]+ab[1]*ab[1]+ab[2]*ab[2];
             double d_ac = ac[0]*ac[0]+ac[1]*ac[1]+ac[2]*ac[2];
             double bc[3] = { c[0]-b[0], c[1]-b[1], c[2]-b[2] };
             double d_bc = bc[0]*bc[0]+bc[1]*bc[1]+bc[2]*bc[2];
-            if (d_ab == 0.0 || d_ac == 0.0 || d_bc == 0.0 || cl < 1e-30) continue; /* skip truly collapsed vertex-dup triangle */
+            if (d_ab == 0.0 || d_ac == 0.0 || d_bc == 0.0) continue; /* skip truly collapsed vertex-dup triangle */
             double cent[3] = { (a[0]+b[0]+c[0])/3.0, (a[1]+b[1]+c[1])/3.0, (a[2]+b[2]+c[2])/3.0 };
             double nrm[3];
             surf_outward_normal_double(&sh->nf, s, f->orient, cent, nrm);

@@ -51,6 +51,9 @@ struct VerifiedBuildStats {
     bool toponame_bsearch_ok = false;
     bool used_multiloop_extrude = false;
     bool used_shared_face_frame = false;
+    bool isolated_from_occ = false;
+    bool reingested_from_occ = false;
+    uint32_t commuted_occ_count = 0;
     uint64_t verified_x64_calls = 0;
     BrepX64CallStats x64_stats{};
 };
@@ -141,6 +144,20 @@ public:
 
     /* Lazy exact analytical BrepShell -> OCCT TopoDS_Shape converter */
     static TopoDS_Shape brep_shell_to_occ(const BrepShell &sh);
+
+    /* Non-cascading fallback isolation helpers (Fix #3):
+     *   1. Exact 3D AABB disjointness check between a certified BrepShell and an OCCT TopoDS_Shape
+     *   2. Exact analytical TopoDS_Shape -> certified BrepShell re-ingestion (planes/cylinders/cones) */
+    static bool shell_occ_bbox_disjoint(const BrepShell &sh, const TopoDS_Shape &occ_shape, double margin = 1e-4);
+    static bool try_reingest_occ_shape(const TopoDS_Shape &shape, BrepCtx &ctx, BrepShell &out_shell,
+                                       std::string &reason);
+
+    /* Deferred localized OCCT deltas carried across commuted disjoint verified features */
+    struct DeferredOccOp {
+        TopoDS_Shape shape;
+        IGroupSolidModel::Operation op = IGroupSolidModel::Operation::UNION;
+    };
+    std::vector<DeferredOccOp> m_deferred_occ_ops;
 
     /* Populate Dune 3D `m_faces`, TopoName-stabilized `m_edges`, metrics, and status string */
     void triangulate_and_find_edges(BrepCtx &ctx);

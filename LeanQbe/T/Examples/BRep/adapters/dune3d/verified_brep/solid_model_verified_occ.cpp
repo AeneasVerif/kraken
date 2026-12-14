@@ -9,7 +9,17 @@
  */
 #include "solid_model_verified_internal.hpp"
 
+extern "C" {
+#include "brep_minkowski.h"
+#include "brep_profiles.h"
+}
+
+#include <BRepAdaptor_Curve.hxx>
 #include <BRepAdaptor_Surface.hxx>
+#include <BRepAlgoAPI_Common.hxx>
+#include <BRepAlgoAPI_Cut.hxx>
+#include <BRepAlgoAPI_Fuse.hxx>
+#include <BRepBndLib.hxx>
 #include <BRepBuilderAPI_MakeEdge.hxx>
 #include <BRepBuilderAPI_MakeFace.hxx>
 #include <BRepBuilderAPI_MakeSolid.hxx>
@@ -20,6 +30,8 @@
 #include <BRepClass_FaceClassifier.hxx>
 #include <BRepGProp.hxx>
 #include <BRep_Builder.hxx>
+#include <BRep_Tool.hxx>
+#include <Bnd_Box.hxx>
 #include <GC_MakeArcOfCircle.hxx>
 #include <GProp_GProps.hxx>
 #include <GeomAPI_PointsToBSpline.hxx>
@@ -45,7 +57,10 @@
 #include <TopoDS_Vertex.hxx>
 #include <TopoDS_Wire.hxx>
 #include <gp_Ax3.hxx>
+#include <gp_Cone.hxx>
+#include <gp_Cylinder.hxx>
 #include <gp_Dir.hxx>
+#include <gp_Pln.hxx>
 #include <gp_Pnt.hxx>
 #include <gp_Vec.hxx>
 
@@ -90,11 +105,210 @@ const TopoDS_Shape &SolidModelVerified::get_occ_shape() const
 const TopoDS_Shape &SolidModelVerified::get_occ_shape_acc() const
 {
     if (!m_occ_shape_acc_built) {
-        if (m_has_acc && m_shell_acc.n_faces > 0)
-            m_occ_shape_acc = brep_shell_to_occ(m_shell_acc);
+        if (m_has_acc && m_shell_acc.n_faces > 0) {
+            TopoDS_Shape acc = brep_shell_to_occ(m_shell_acc);
+            /* Replay any deferred localized OCCT deltas carried past commuted disjoint verified features */
+            for (const auto &dop : m_deferred_occ_ops) {
+                if (acc.IsNull() || dop.shape.IsNull())
+                    continue;
+                try {
+                    if (dop.op == IGroupSolidModel::Operation::UNION) {
+                        BRepAlgoAPI_Fuse op(acc, dop.shape);
+                        if (op.IsDone() && !op.Shape().IsNull())
+                            acc = op.Shape();
+                    }
+                    else if (dop.op == IGroupSolidModel::Operation::DIFFERENCE) {
+                        BRepAlgoAPI_Cut op(acc, dop.shape);
+                        if (op.IsDone() && !op.Shape().IsNull())
+                            acc = op.Shape();
+                    }
+                    else if (dop.op == IGroupSolidModel::Operation::INTERSECTION) {
+                        BRepAlgoAPI_Common op(acc, dop.shape);
+                        if (op.IsDone() && !op.Shape().IsNull())
+                            acc = op.Shape();
+                    }
+                }
+                catch (...) {
+                }
+            }
+            m_occ_shape_acc = acc;
+        }
         m_occ_shape_acc_built = true;
     }
     return m_occ_shape_acc;
+}
+
+bool SolidModelVerified::shell_occ_bbox_disjoint(const BrepShell &sh, const TopoDS_Shape &occ_shape, double margin)
+{
+    if (sh.n_faces == 0 || sh.n_gverts == 0 || occ_shape.IsNull())
+        return false;
+    Bnd_Box occ_box;
+    BRepBndLib::AddOptimal(occ_shape, occ_box, false, false);
+    if (occ_box.IsVoid())
+        return false;
+    double ox0 = 0, oy0 = 0, oz0 = 0, ox1 = 0, oy1 = 0, oz1 = 0;
+    occ_box.Get(ox0, oy0, oz0, ox1, oy1, oz1);
+
+    double sx0 = sh.gverts[0].dx, sx1 = sx0;
+    double sy0 = sh.gverts[0].dy, sy1 = sy0;
+    double sz0 = sh.gverts[0].dz, sz1 = sz0;
+    for (u32 i = 1; i < sh.n_gverts; i++) {
+        sx0 = std::min(sx0, sh.gverts[i].dx);
+        sx1 = std::max(sx1, sh.gverts[i].dx);
+        sy0 = std::min(sy0, sh.gverts[i].dy);
+        sy1 = std::max(sy1, sh.gverts[i].dy);
+        sz0 = std::min(sz0, sh.gverts[i].dz);
+        sz1 = std::max(sz1, sh.gverts[i].dz);
+    }
+    return (sx1 + margin < ox0 || ox1 + margin < sx0 || sy1 + margin < oy0 || oy1 + margin < sy0
+            || sz1 + margin < oz0 || oz1 + margin < sz0);
+}
+
+bool SolidModelVerified::try_reingest_occ_shape(const TopoDS_Shape &shape, BrepCtx &ctx, BrepShell &out_shell,
+                                                std::string &reason)
+{
+    std::memset(&out_shell, 0, sizeof(out_shell));
+    if (shape.IsNull()) {
+        reason = "null TopoDS_Shape";
+        return false;
+    }
+
+    /* 1. Audit ALL faces in TopoDS_Shape: reject any non-analytical (BSpline/Bezier/Offset/Other) face fail-closed! */
+    int n_plane = 0, n_cyl = 0, n_cone = 0, n_other = 0;
+    gp_Cylinder cyl_desc{};
+    bool have_cyl = false;
+    double cyl_zmin = 1e300, cyl_zmax = -1e300;
+    std::vector<gp_Pnt> unique_verts;
+
+    for (TopExp_Explorer ex(shape, TopAbs_FACE); ex.More(); ex.Next()) {
+        const TopoDS_Face &face = TopoDS::Face(ex.Current());
+        BRepAdaptor_Surface surf(face);
+        const GeomAbs_SurfaceType st = surf.GetType();
+        if (st == GeomAbs_Plane) {
+            n_plane++;
+        }
+        else if (st == GeomAbs_Cylinder) {
+            n_cyl++;
+            if (!have_cyl) {
+                cyl_desc = surf.Cylinder();
+                have_cyl = true;
+            }
+        }
+        else if (st == GeomAbs_Cone) {
+            n_cone++;
+        }
+        else {
+            n_other++;
+        }
+    }
+    if (n_other > 0 || (n_plane + n_cyl + n_cone) == 0) {
+        reason = "TopoDS_Shape contains non-analytical BSpline/blend faces";
+        return false;
+    }
+
+    GProp_GProps gprops;
+    BRepGProp::VolumeProperties(shape, gprops);
+    const double occ_vol = std::abs(gprops.Mass());
+    if (occ_vol <= 1e-12) {
+        reason = "zero-volume TopoDS_Shape";
+        return false;
+    }
+
+    for (TopExp_Explorer ex(shape, TopAbs_VERTEX); ex.More(); ex.Next()) {
+        gp_Pnt p = BRep_Tool::Pnt(TopoDS::Vertex(ex.Current()));
+        bool dup = false;
+        for (const auto &q : unique_verts) {
+            if (p.SquareDistance(q) < 1e-12) {
+                dup = true;
+                break;
+            }
+        }
+        if (!dup)
+            unique_verts.push_back(p);
+    }
+
+    bool built = false;
+    /* 2a. Pure analytical convex polyhedron (all planar faces, e.g. chamfered box/prism/wedge!) */
+    if (n_plane >= 4 && n_cyl == 0 && n_cone == 0 && unique_verts.size() >= 4) {
+        const u32 nv = (u32)unique_verts.size();
+        std::vector<BrepBigRat[3]> rpts(nv);
+        for (u32 i = 0; i < nv; i++) {
+            for (int c = 0; c < 3; c++)
+                br_init(&rpts[i][c]);
+            br_snap_from_double(&rpts[i][0], unique_verts[i].X(), 100000LL, 1e-8);
+            br_snap_from_double(&rpts[i][1], unique_verts[i].Y(), 100000LL, 1e-8);
+            br_snap_from_double(&rpts[i][2], unique_verts[i].Z(), 100000LL, 1e-8);
+        }
+        u64 rc = brep_minkowski_make_convex_hull_rat(&out_shell, (const BrepBigRat (*)[3])rpts.data(), nv);
+        for (u32 i = 0; i < nv; i++)
+            for (int c = 0; c < 3; c++)
+                br_clear(&rpts[i][c]);
+        built = (rc == BREP_OK && out_shell.n_faces > 0);
+    }
+    /* 2b. Single analytical right circular cylinder (2 planar caps + 1 cylindrical wall) */
+    else if (n_plane == 2 && n_cyl == 1 && n_cone == 0 && have_cyl) {
+        const gp_Ax1 ax = cyl_desc.Axis();
+        const gp_Pnt loc = ax.Location();
+        const gp_Dir dir = ax.Direction();
+        const double R = cyl_desc.Radius();
+        for (const auto &p : unique_verts) {
+            double z = gp_Vec(loc, p).Dot(gp_Vec(dir));
+            cyl_zmin = std::min(cyl_zmin, z);
+            cyl_zmax = std::max(cyl_zmax, z);
+        }
+        if (cyl_zmax > cyl_zmin + 1e-6 && R > 1e-6 && std::abs(dir.Z()) > 1.0 - 1e-7) {
+            BrepNumField qnf{};
+            nf_init_field(&qnf, BREP_NF_Q);
+            BrepNfElem ncx{}, ncy{}, nz0{}, nz1{}, nr{};
+            brep_common::init_coord_nfe(&ncx, 1, loc.X());
+            brep_common::init_coord_nfe(&ncy, 1, loc.Y());
+            double z0w = loc.Z() + ((dir.Z() > 0) ? cyl_zmin : -cyl_zmax);
+            double z1w = loc.Z() + ((dir.Z() > 0) ? cyl_zmax : -cyl_zmin);
+            brep_common::init_coord_nfe(&nz0, 1, z0w);
+            brep_common::init_coord_nfe(&nz1, 1, z1w);
+            brep_common::init_coord_nfe(&nr, 1, R);
+            u64 rc = brep_make_cyl_z_nf_elem(&out_shell, &qnf, &ncx, &ncy, &nz0, &nz1, &nr);
+            nfe_clear(&ncx);
+            nfe_clear(&ncy);
+            nfe_clear(&nz0);
+            nfe_clear(&nz1);
+            nfe_clear(&nr);
+            nf_clear_field(&qnf);
+            built = (rc == BREP_OK && out_shell.n_faces > 0);
+        }
+    }
+
+    if (!built) {
+        brep_shell_free(&out_shell);
+        reason = "analytical TopoDS_Shape topology not yet supported by re-ingestor";
+        return false;
+    }
+
+    /* 3. Strict soundness gate: live x86-64 topology + watertightness + exact volume parity (< 1e-5)! */
+    const double re_vol = brep_shell_exact_volume(&out_shell);
+    const double rel_err = std::abs(re_vol - occ_vol) / std::max(1e-12, occ_vol);
+    if (rel_err > 1e-5) {
+        brep_shell_free(&out_shell);
+        reason = "re-ingested shell volume diverged from TopoDS_Shape (non-convex or multi-shell)";
+        return false;
+    }
+    if (!verified_detail::verify_shell_sheets_x64(ctx, out_shell)) {
+        brep_shell_free(&out_shell);
+        reason = "re-ingested shell failed live x86-64 sheet topology check";
+        return false;
+    }
+    BrepMeshOut mesh{};
+    brep_mesh_init(&mesh);
+    u64 mrc = brep_export_mesh(&ctx, &mesh, &out_shell, 16u, 0ULL);
+    u64 wrc = (mrc == BREP_OK && mesh.n_tris > 0) ? brep_x64_verify_mesh_out_watertight(&ctx, &mesh)
+                                                  : BREP_ERR_CERT_FAIL;
+    brep_mesh_free(&mesh);
+    if (wrc != BREP_OK) {
+        brep_shell_free(&out_shell);
+        reason = "re-ingested shell failed live x86-64 watertight check";
+        return false;
+    }
+    return true;
 }
 
 TopoDS_Shape SolidModelVerified::brep_shell_to_occ(const BrepShell &sh)

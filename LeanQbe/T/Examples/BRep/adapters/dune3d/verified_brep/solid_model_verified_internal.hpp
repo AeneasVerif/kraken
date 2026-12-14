@@ -86,6 +86,35 @@ bool build_exact_frame_or_shared(const BrepShell *parent_sh, const glm::dvec3 &o
 /* Verify 2-manifold sheet topology via live kernel-verified x86-64 `leanqbe_brep_check_sheet_topo`. */
 bool verify_shell_sheets_x64(BrepCtx &ctx, const BrepShell &sh);
 
+/* Non-cascading predecessor resolution (Fix #3):
+ * Breaks sticky `SolidModelOcc` poisoning across independent downstream features by:
+ *   1. Always building & certifying the current feature's own `m_shell`
+ *   2. Commuting disjoint downstream Booleans directly onto the last verified trunk `V_k`
+ *      when every intervening `SolidModelOcc` delta has strictly disjoint 3D AABB
+ *   3. Falling back to exact analytical `TopoDS_Shape -> BrepShell` re-ingestion when
+ *      an overlapping `SolidModelOcc` consists purely of exact analytical faces. */
+struct ResolvedPredecessor {
+    const SolidModelVerified *verified_trunk = nullptr;
+    bool had_occ_predecessor = false;
+    bool commuted_disjoint = false;
+    bool reingested_occ = false;
+    bool blocked_by_overlapping_occ = false;
+    uint32_t skipped_occ_count = 0;
+    BrepShell reingested_shell{};
+    bool has_reingested_shell = false;
+    std::vector<SolidModelVerified::DeferredOccOp> deferred_ops;
+
+    ~ResolvedPredecessor()
+    {
+        if (has_reingested_shell)
+            brep_shell_free(&reingested_shell);
+    }
+};
+
+ResolvedPredecessor resolve_predecessor_non_cascading(const Document &doc, const Group &group,
+                                                      const BrepShell &feature_sh, BrepCtx &ctx,
+                                                      std::string &fallback_reason);
+
 /* Exact profile builders backed by `brep_profiles.{h,c}` (implemented in `solid_model_verified_profiles.cpp`). */
 std::shared_ptr<SolidModelVerified> try_create_extrude_profile(
         const Document &doc, GroupExtrude &group, const SolidModelVerified *last_v, const glm::dvec3 &wu,
