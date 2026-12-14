@@ -209,7 +209,9 @@ Across all **`896`** top-level output bits (`243` output ports = `67` `test_so*`
   - `32` bits: `bio_gpio_{0..31}__pu` (never assigned in `bio_bdma.sv`).
   - `1` bit: `ahbm_hreadym` (combinational feedthrough from `ahbm_hready` pruned by synthesis).
   - `1` bit: `ahbm_hsize[2]` (`peri_axi2ahb.HSIZE[2]` connected to `SYNOPSYS_UNCONNECTED_1188`).
-  - `2` bits: `axim_arid[5]` and `axim_awid[5]` (only `[4:0]` driven by `TIEL`).
+  - `2` bits: `axim_arid[5]` and `axim_awid[5]` (undriven; `[4:0]` are driven to `5'd7` = `AHBMID4`
+    via `[4:3] = INVD(TIEH) = 0` and `[2:0] = INVD(TIEL) = 1`, giving `7#6` under 0-default
+    lowering, matching `HclkGlue.lean`).
   - `19` bits: `axim_armaster` (1), `axim_arinner[3:0]` (4), `axim_arshare` (1), `axim_awmaster` (1),
     `axim_awinner[3:0]` (4), `axim_awshare` (1), `axim_awsparse` (1), `axim_wid[5:0]` (6).
 

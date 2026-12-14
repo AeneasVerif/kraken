@@ -26,7 +26,7 @@ meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Spec
 
 Closes the entire composite-wrapper syntax → `RawNetlistReactiveRound` gap **100% in Lean's
 kernel** directly from `Cells/tsmc_seq_wrappers.v` (`4,708` B) and negative-control
-`Cells/tsmc_seq_wrappers_vendor_sync.v` (`4,507` B), cryptographically pinned to
+`Cells/tsmc_seq_wrappers_vendor_sync.v` (`4,356` B), cryptographically pinned to
 `CellLibAudit.sha256_tsmcSeqWrappers` and `CellLibAudit.sha256_tsmcSeqWrappersVendorSync` via
 verified x86-64 `sha256HashProc` (`NativeHmacHkdf.hmacHkdfReal`):
 
@@ -230,7 +230,7 @@ def parseFlatWrappers (src : String) : Option (List NetlistModule) :=
 def canonicalWrappersSrc : String :=
   include_wrapper_str "Cells/tsmc_seq_wrappers.v"
 
-/-- Exact Verilog source of negative-control `Cells/tsmc_seq_wrappers_vendor_sync.v` (`4,507` B),
+/-- Exact Verilog source of negative-control `Cells/tsmc_seq_wrappers_vendor_sync.v` (`4,356` B),
 SHA-256 pinned below. -/
 def vendorSyncWrappersSrc : String :=
   include_wrapper_str "Cells/tsmc_seq_wrappers_vendor_sync.v"
