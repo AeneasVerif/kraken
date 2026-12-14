@@ -165,8 +165,8 @@ arbitrary post-idle `(sys_clk, p_clk)` padding. -/
     (∀ i ∈ padPost, IsIdleTick i)
 
 /-- Reset-free, single-outstanding `p_axil` (`s0`) write schedule on `qOssPxbar2x15Full` (`4,892`
-FF) with `dma_axil` (`s1`) quiescent (`A3 SoleBioHost`), arbitrary wait cycles `w : Nat`, and
-arbitrary responses on all 14 non-target master ports. -/
+FF) with `dma_axil` (`s1`) and read channel quiescent (`A3 SoleBioHost`), arbitrary wait cycles
+`w : Nat`, and arbitrary responses on all 14 non-target master ports. -/
 @[expose] def PxbarCleanWriteSched (addr data : BitVec 32) (strb : BitVec 4) (bresp : BitVec 2)
     (port : BioPort) (w : Nat) (inputs : Nat → Pxbar2x15In) : Prop :=
   (∀ t, t ≤ 7 + w → (inputs t).rst = 0#1) ∧
@@ -177,6 +177,9 @@ arbitrary responses on all 14 non-target master ports. -/
    (inputs 0).s0.bready = 1#1) ∧
   (∀ t, 1 ≤ t → t ≤ 7 + w →
     (inputs t).s0.aw.valid = 0#1 ∧ (inputs t).s0.w.valid = 0#1 ∧ (inputs t).s0.bready = 1#1) ∧
+  (∀ t, t ≤ 7 + w →
+    (inputs t).s0.ar.valid = 0#1 ∧ (inputs t).s0.rready = 1#1 ∧
+    (inputs t).s1.ar.valid = 0#1 ∧ (inputs t).s1.rready = 1#1) ∧
   ((inputs 4).m.getD axilRspZero (bioPortPxbar15Slot port).toNat).awready = 1#1 ∧
   ((inputs 5).m.getD axilRspZero (bioPortPxbar15Slot port).toNat).wready = 1#1 ∧
   (∀ t, 4 ≤ t → t < 6 + w →
@@ -185,14 +188,17 @@ arbitrary responses on all 14 non-target master ports. -/
     { resp := bresp, valid := 1#1 }
 
 /-- Reset-free, single-outstanding `p_axil` (`s0`) read schedule on `qOssPxbar2x15Full` (`4,892` FF)
-with `dma_axil` (`s1`) quiescent (`A3 SoleBioHost`), arbitrary wait cycles `w : Nat`, and arbitrary
-responses on all 14 non-target master ports. -/
+with `dma_axil` (`s1`) and write channel quiescent (`A3 SoleBioHost`), arbitrary wait cycles
+`w : Nat`, and arbitrary responses on all 14 non-target master ports. -/
 @[expose] def PxbarCleanReadSched (addr rdata : BitVec 32) (rresp : BitVec 2)
     (port : BioPort) (w : Nat) (inputs : Nat → Pxbar2x15In) : Prop :=
   (∀ t, t ≤ 6 + w → (inputs t).rst = 0#1) ∧
   (∀ t, t ≤ 6 + w → (inputs t).s1.ar.valid = 0#1 ∧ (inputs t).s1.rready = 1#1) ∧
   ((inputs 0).s0.ar = { addr := addr, valid := 1#1 } ∧ (inputs 0).s0.rready = 1#1) ∧
   (∀ t, 1 ≤ t → t ≤ 6 + w → (inputs t).s0.ar.valid = 0#1 ∧ (inputs t).s0.rready = 1#1) ∧
+  (∀ t, t ≤ 6 + w →
+    (inputs t).s0.aw.valid = 0#1 ∧ (inputs t).s0.w.valid = 0#1 ∧ (inputs t).s0.bready = 1#1 ∧
+    (inputs t).s1.aw.valid = 0#1 ∧ (inputs t).s1.w.valid = 0#1 ∧ (inputs t).s1.bready = 1#1) ∧
   ((inputs 4).m.getD axilRspZero (bioPortPxbar15Slot port).toNat).arready = 1#1 ∧
   (∀ t, 4 ≤ t → t < 5 + w →
     ((inputs t).m.getD axilRspZero (bioPortPxbar15Slot port).toNat).r.valid = 0#1) ∧
@@ -239,9 +245,10 @@ theorem pxbarCleanWriteInputs_valid (addr data : BitVec 32) (strb : BitVec 4) (b
   have hK : (bioPortPxbar15Slot port).toNat < 15 := by
     have := bioPortPxbar15Slot_bounds port; omega
   refine ⟨fun _ _ => rfl, fun _ _ => ⟨rfl, rfl, rfl⟩, ⟨rfl, rfl, rfl⟩,
-    fun t h1 _ => ?_, ?_, ?_, fun t h4 hlt => ?_, ?_⟩
+    fun t h1 _ => ?_, fun t _ => ?_, ?_, ?_, fun t h4 hlt => ?_, ?_⟩
   · have hne : t ≠ 0 := by omega
     simp [pxbarCleanWriteInputs, hne, axilReqNPZero]
+  · by_cases h0 : t = 0 <;> simp [pxbarCleanWriteInputs, h0, axilReqNPZero]
   · unfold pxbarCleanWriteInputs; dsimp only
     rw [qvec_getD_ofFn axilRspZero _ ⟨(bioPortPxbar15Slot port).toNat, hK⟩]; simp
   · unfold pxbarCleanWriteInputs; dsimp only
@@ -259,9 +266,10 @@ theorem pxbarCleanReadInputs_valid (addr rdata : BitVec 32) (rresp : BitVec 2)
   have hK : (bioPortPxbar15Slot port).toNat < 15 := by
     have := bioPortPxbar15Slot_bounds port; omega
   refine ⟨fun _ _ => rfl, fun _ _ => ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
-    fun t h1 _ => ?_, ?_, fun t h4 hlt => ?_, ?_⟩
+    fun t h1 _ => ?_, fun t _ => ?_, ?_, fun t h4 hlt => ?_, ?_⟩
   · have hne : t ≠ 0 := by omega
     simp [pxbarCleanReadInputs, hne, axilReqNPZero]
+  · by_cases h0 : t = 0 <;> simp [pxbarCleanReadInputs, h0, axilReqNPZero]
   · unfold pxbarCleanReadInputs; dsimp only
     rw [qvec_getD_ofFn axilRspZero _ ⟨(bioPortPxbar15Slot port).toNat, hK⟩]; simp
   · unfold pxbarCleanReadInputs; dsimp only
