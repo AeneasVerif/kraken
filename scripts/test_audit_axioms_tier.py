@@ -762,7 +762,9 @@ run_cmd do
       ctors := [
         { name := Name.str ind1 "a", type := ty1 },
         { name := Name.str ind1 "b", type := ty1 }
-      ]
+      ],
+      isImpredicative := false, isK := false, hasProjections := false,
+      hasEta := false, hasLargeElim := true
     }] false)
     let fnTy ← mkArrow ty1 (Expr.const ``Nat [])
     let c1 := Name.str ind1 "ctorIdx"
@@ -788,7 +790,9 @@ run_cmd do
       ctors := [
         { name := Name.str ind2 "a", type := ty2 },
         { name := Name.str ind2 "b", type := ty2 }
-      ]
+      ],
+      isImpredicative := false, isK := false, hasProjections := false,
+      hasEta := false, hasLargeElim := true
     }] false)
     Lean.mkCasesOn ind2
     let fnTy ← mkArrow ty2 (Expr.const ``Nat [])
