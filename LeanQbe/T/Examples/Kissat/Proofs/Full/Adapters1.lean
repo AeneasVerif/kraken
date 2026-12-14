@@ -11,11 +11,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Analyze.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Decide.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Reorder.Deps
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_pop_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_deduce_first_uip_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack_after_conflict
@@ -25,14 +21,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Deduce.kissat_reset_analyzed
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_analyzed
 public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_rescale_scores
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_tick_reluctant
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_update_smooth
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_allow
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_update_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_update
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters1Base
 import LeanQbe.T.Examples.Kissat.Proofs.Full.Adapters3Base

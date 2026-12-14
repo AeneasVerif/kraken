@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -22,7 +21,5 @@ open LeanQbe.T
 /-- Pure memory-preserving contract for `f64u_sub(a, b)`. -/
 @[expose] def f64uSubSpec : Spec [i64, i64] [i64] :=
   fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
-
-theorem f64uSubSpec_xfree : Spec.XFree f64uSubSpec := by xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Float64

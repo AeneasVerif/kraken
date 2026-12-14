@@ -12,8 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Dense.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.Base
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Ref.Dimacs

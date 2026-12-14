@@ -186,24 +186,6 @@ structure FactorWitnessInv (F0 : CNF Nat) (F_cur : List (List Nat))
     vs.reason[l / 2]?.getD 4294967295#32 = 4294967295#32
   srch_ok : arenaLargeSrchOk (arenaClauseRefs vs.arena h.arena_len.toNat) vs.arena
 
-theorem FactorWitnessInv.lvl_zero {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat) :
-    (vs.level[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 0#32).toNat = 0 :=
-  hf.vals_lvl_zero _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
-
-theorem FactorWitnessInv.level0_sound {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat) :
-    (cnfOfClauses F_cur).EntailsClause (cnfClause [(vs.trail[i]?.getD 0#32).toNat]) :=
-  hf.vals_level0_sound _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
-
-theorem FactorWitnessInv.level0_rsn_none {F0 : CNF Nat} {F_cur : List (List Nat)}
-    {h : FullHdr} {vs : ArrVals} (hf : FactorWitnessInv F0 F_cur h vs)
-    (i : Nat) (hi : i < h.trail_end.toNat) :
-    vs.reason[(vs.trail[i]?.getD 0#32).toNat / 2]?.getD 4294967295#32 = 4294967295#32 :=
-  hf.vals_level0_rsn_none _ (hf.trail_lits_lt i hi) (hf.trail_vals_true i hi)
-
 /-- Well-formedness of a raw entry in a row buffer passed to `kissat_factor_scan_candidates`. -/
 @[expose] def FactorScanEntryOk (cur_vars alen : Nat) (ar : List (BitVec 32))
     (w : BitVec 32) : Prop :=

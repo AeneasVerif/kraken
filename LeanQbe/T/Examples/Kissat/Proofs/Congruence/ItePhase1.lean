@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Logic.FrameCalc
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_extract_ites
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.IteHelpers2
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.C0Ast
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic

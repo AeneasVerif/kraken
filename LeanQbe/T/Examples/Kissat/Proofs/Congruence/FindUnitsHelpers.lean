@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find_units_equivs
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_unit_fold
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_eval_equiv
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps

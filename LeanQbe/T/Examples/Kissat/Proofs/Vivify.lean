@@ -103,12 +103,15 @@ public theorem cert : SegCert deps fns specs := by
   have hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec :=
     SpecTable.has_at hCl 1 rfl (by xfree)
   have hGetWm := Spec.Tiers.has_kissat_get_watermark hTr
-  have hT1 := Spec.Tiers.has_kissat_get_tier1_limit hTr
-  have hT2 := Spec.Tiers.has_kissat_get_tier2_limit hTr
+  have hT1 : Γ.Has "kissat_get_tier1_limit" Spec.Tiers.getTier1LimitSpec :=
+    SpecTable.has_at hTr 8 rfl (by xfree)
+  have hT2 : Γ.Has "kissat_get_tier2_limit" Spec.Tiers.getTier2LimitSpec :=
+    SpecTable.has_at hTr 9 rfl (by xfree)
   have hDelay := Spec.Tiers.has_kissat_delaying hTr
   have hBump := Spec.Tiers.has_kissat_bump_delay hTr
   have hReduce := Spec.Tiers.has_kissat_reduce_delay hTr
-  have hSync := Spec.Tiers.has_kissat_sync_tier_limits hTr
+  have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
+    SpecTable.has_at hTr 3 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
     SpecTable.has_at hExt 0 rfl pushWatchSpec_xfree
   have hUnw : Γ.Has "kissat_unwatch_large" unwatchLargeSpec :=

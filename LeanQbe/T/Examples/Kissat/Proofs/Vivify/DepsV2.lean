@@ -12,13 +12,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier1_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier2_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_best_watch_slice
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_simplify
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_commit

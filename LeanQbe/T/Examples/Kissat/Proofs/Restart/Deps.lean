@@ -15,8 +15,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restart
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
 public import LeanQbe.T.Logic.CanonicalEnv

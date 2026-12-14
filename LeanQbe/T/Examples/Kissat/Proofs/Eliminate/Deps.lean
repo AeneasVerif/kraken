@@ -27,11 +27,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_sco
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_push
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update

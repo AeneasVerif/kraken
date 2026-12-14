@@ -6,21 +6,12 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Restart
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_switch_search_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_set_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_nlogpown
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_log10_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_down
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ilog10
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Deps
 public import LeanQbe.T.Logic.CanonicalEnv

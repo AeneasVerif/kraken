@@ -30,6 +30,4 @@ open LeanQbe.T.Examples.Kissat.Spec
       (Eq (hd.At hp) ⋆ R) m ∧
       ∀ m', (Eq ((initPtrsUpd hd hdr_addr max_v.toNat).At hp) ⋆ R) m' → Q () m'
 
-theorem kissatInitPtrsSpec_xfree : Spec.XFree kissatInitPtrsSpec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Internal

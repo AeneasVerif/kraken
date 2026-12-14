@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_prioritize_binaries
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Watch.Basic
 public import LeanQbe.T.Examples.Kissat.Src.Watch
 import LeanQbe.T.Logic.FrameCalc.Std.C0

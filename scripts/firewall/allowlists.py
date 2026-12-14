@@ -173,10 +173,10 @@ Examples/Bitblast/Spec/Tseitin: Base bv_coi_mark bv_dec_len bv_dimacs_write bv_l
   bv_write_clause_end bv_write_dec bv_write_dimacs_hdr bv_write_lit
 Examples/Bitblast/Spec/Validate: Base bv_count_atoms bv_read_u32 bv_validate bv_validate_node
 Examples/Cec/Witness/Spec: Core
-Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Deduce=10 Dense=25
-  Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=35 Forward=19 HdrFrame=5 Heap=10
-  Internal=6 Learn=11 Lucky=11 Minimize=14 PropSearch=19 Reduce=12 Search=23 Sweep=42 Tiers=39
-  Transitive=11 Vivify=26
+Examples/Kissat/Spec: Analyze=13 Arena=6 ArrSet=41 Compact=25 Config=36 Congruence=3 Deduce=10
+  Dense=25 Dimacs=20 DimacsDoc=50 Eliminate=17 Extend=13 Float64=5 Forward=19 HdrFrame=5 Heap=10
+  Learn=11 Lucky=11 Minimize=14 PropSearch=19 Reduce=12 Search=23 Sweep=42 Tiers=7 Transitive=11
+  Vivify=26 Walk=3
 Examples/Kissat/Spec/Analyze: Base=25 kissat_analyze kissat_analyze_core
   kissat_analyze_failed_literal kissat_analyze_reason_side_literals
   kissat_restore_bump_analyzed_mode
@@ -196,7 +196,6 @@ Examples/Kissat/Spec/Compact: Base=32 kissat_compact kissat_compact_arena
 Examples/Kissat/Spec/Config: kissat_config_flag kissat_config_get kissat_config_has_id
   kissat_config_masks kissat_config_presets kissat_config_restartint kissat_config_stable
   kissat_config_target kissat_set_configuration
-Examples/Kissat/Spec/Congruence: Base=3
 Examples/Kissat/Spec/Decide: Base=3
 Examples/Kissat/Spec/Deduce: Base=27 kissat_analyze_literal kissat_analyze_reason
   kissat_binary_on_the_fly_strengthen kissat_deduce_first_uip_clause
@@ -215,10 +214,8 @@ Examples/Kissat/Spec/Eliminate: Base=47 kissat_bve_collect_occurrences
   kissat_generate_resolvent_pair_lit kissat_has_elim_candidates
 Examples/Kissat/Spec/Extend: Base=3 kissat_extend kissat_extend_stack kissat_unpermute_model
   kissat_weaken_binary kissat_weaken_clause
-Examples/Kissat/Spec/Factor: Base=6
-Examples/Kissat/Spec/Float64: Base f64s_add f64u_add f64u_add_slow f64u_div f64u_from_u64
-  f64u_inv_u64 f64u_log10_u64 f64u_msb64 f64u_mul f64u_round_pack f64u_sub f64u_to_u64
-  kissat_get_watermark4 kissat_nlogpown kissat_set_watermark4 u64_mul128
+Examples/Kissat/Spec/Factor: Base=3
+Examples/Kissat/Spec/Float64: Base f64u_add f64u_from_u64 f64u_mul
 Examples/Kissat/Spec/Forward: Base=21 kissat_forward_check_clause kissat_forward_collect_and_sort
   kissat_forward_connect_subsumer kissat_forward_flush_large kissat_forward_reconnect_irredundant
   kissat_forward_scan_literal kissat_forward_subsume_during_elimination
@@ -227,9 +224,8 @@ Examples/Kissat/Spec/Gates: Base=2
 Examples/Kissat/Spec/Heap: Base kissat_bubble_down kissat_bubble_up kissat_pop_heap
   kissat_push_heap
 Examples/Kissat/Spec/Internal: Base=2 kissat_calc_extend_cap kissat_calc_max_vars
-  kissat_calc_scratch_cap kissat_classify kissat_fixed_bytes kissat_init_arenas
-  kissat_init_fresh_variable kissat_init_header kissat_init_ptrs kissat_zero_tables_part1
-  kissat_zero_tables_part2
+  kissat_calc_scratch_cap kissat_fixed_bytes kissat_init_arenas kissat_init_header
+  kissat_zero_tables_part1 kissat_zero_tables_part2
 Examples/Kissat/Spec/Kitten: Base
 Examples/Kissat/Spec/Learn: Base=19 kissat_determine_new_level kissat_eagerly_subsume_last_learned
   kissat_learn_clause kissat_one_literal_on_conflict_level
@@ -260,12 +256,8 @@ Examples/Kissat/Spec/Sweep: Base=50 kissat_sweep kissat_sweep_add_cone
   kissat_sweep_schedule_inner kissat_sweep_schedule_outer kissat_sweep_simulate kissat_sweep_solve
   kissat_sweep_substitute_arena kissat_sweep_substitute_literal kissat_sweep_variable
   kissat_sweep_variables
-Examples/Kissat/Spec/Tiers: Base=2 kissat_add_ticks kissat_bump_delay
-  kissat_compute_and_set_tier_limits kissat_compute_tier_limits_mode kissat_decision_rate_allow
-  kissat_decision_rate_init kissat_decision_rate_update kissat_delaying kissat_get_tier1_limit
-  kissat_get_tier2_limit kissat_get_watermark=2 kissat_record_glue_used kissat_reduce_delay
-  kissat_set_watermark=2 kissat_sync_tier_limits kissat_tiers_ensure_init kissat_tiers_init
-  kissat_update_tier_limits
+Examples/Kissat/Spec/Tiers: Base=2 kissat_add_ticks kissat_delaying kissat_get_watermark
+  kissat_set_watermark kissat_tiers_init
 Examples/Kissat/Spec/Transitive: Base=23 kissat_transitive_less kissat_transitive_reduce_literal
   kissat_transitive_reduction kissat_transitive_sort_candidates
 Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
@@ -275,7 +267,6 @@ Examples/Kissat/Spec/Vivify: Base=23 kissat_recompute_and_promote kissat_vivify
   kissat_vivify_sift_counts kissat_vivify_simplify kissat_vivify_sort_by_counts
   kissat_vivify_sort_schedule kissat_vivify_sort_sift kissat_vivify_subsumes_binary
   kissat_vivify_subsumes_clause kissat_vivify_tier kissat_vivify_tier_match kissat_vivify_unreason
-Examples/Kissat/Spec/Walk: Base=18
 Examples/Kissat/Spec/Watch: Base=3
 Examples/Vibesat/Spec: Cardinality=7 Search=15 XorGaussWasm=3
 Examples/Vibesat/Spec/Cardinality: Base=2 vibesat_card_refute vibesat_card_uf_find

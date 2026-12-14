@@ -34,6 +34,4 @@ owns only `FullHdr` and `M6HdrExt`, preserving `h` verbatim and updating only de
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' →
         Q () m'
 
-theorem bumpDelaySpec_xfree : Spec.XFree bumpDelaySpec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Tiers

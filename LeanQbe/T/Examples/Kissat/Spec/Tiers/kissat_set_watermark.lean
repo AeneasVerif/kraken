@@ -45,16 +45,4 @@ theorem wmSetSpec_xfree : Spec.XFree wmSetSpec := by xfree
   fun (h, kind, val, ()) m Q X =>
     if kind.toNat < 8 then wmSetSpec (h, kind, val, ()) m Q X else Q () m
 
-theorem setWatermarkSpec_xfree : Spec.XFree setWatermarkSpec := by
-  intro xs m Q X X' h
-  rcases xs with ⟨h0, kind, val, ⟨⟩⟩
-  dsimp only [setWatermarkSpec] at h ⊢
-  split at h
-  · split
-    · exact wmSetSpec_xfree _ m Q X X' h
-    · contradiction
-  · split
-    · contradiction
-    · exact h
-
 end LeanQbe.T.Examples.Kissat.Spec.Tiers

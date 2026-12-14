@@ -292,7 +292,8 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hFlushTrail := Spec.PropSearch.has_kissat_flush_trail hPropSearch
   have hGetWm4 := Spec.Float64.has_kissat_get_watermark4 hFloat64
   have hSetWm4 := Spec.Float64.has_kissat_set_watermark4 hFloat64
-  have hF64From := Spec.Float64.has_f64u_from_u64 hFloat64
+  have hF64From : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
+    SpecTable.has_at hFloat64 8 rfl (by xfree)
   have hF64Mul := Spec.Float64.has_f64u_mul hFloat64
   have hF64To := Spec.Float64.has_f64u_to_u64 hFloat64
   have hGetWm := Spec.Tiers.has_kissat_get_watermark hTiers

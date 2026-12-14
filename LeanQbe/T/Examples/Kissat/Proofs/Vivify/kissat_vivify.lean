@@ -5,14 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier1_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_tier2_limit
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_delaying
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_bump_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_reduce_delay
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
 public import LeanQbe.T.Examples.Kissat.Src.Vivify

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_sift_pairs
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.C0Stepper

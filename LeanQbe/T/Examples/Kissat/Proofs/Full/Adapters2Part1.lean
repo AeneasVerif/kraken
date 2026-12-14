@@ -5,17 +5,12 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Logic.CanonicalEnv
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_unwatch_large
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_delete_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_remove_binary_watch
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_find
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
+public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
