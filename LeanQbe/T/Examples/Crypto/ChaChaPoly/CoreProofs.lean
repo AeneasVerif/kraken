@@ -667,19 +667,14 @@ public theorem aeadOpenBody_wf : Func.Wf aeadOpenBody := by t_wf_reify
 
 public theorem chaChaPolyMod_checkAcyclic : chaChaPolyMod.checkAcyclic = true := by rfl
 
-local macro "step_limbs" : tactic => `(tactic| (
-  repeat (first
-    | refine wp_umulw_mk _ _ _ fun _ _ _ => ?_
-    | refine wp_addc_mk _ _ _ _ fun _ _ _ => ?_
-    | refine wp_subb_mk _ _ _ _ fun _ _ _ => ?_
-    | refine _root_.FC.Head.head_wp_mul rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_add rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_and rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_lshr rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_shl rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_cmp_ule rfl rfl ?_
-    | refine _root_.FC.Head.head_wp_select rfl rfl rfl ?_)
-  simp only [Arg.val, Bool.toNat_false, Nat.add_zero] at *))
+local fc_recipe! sl := "repeat (first
+  | refine wp_umulw_mk _ _ _ fun _ _ _ => ?_ | refine wp_addc_mk _ _ _ _ fun _ _ _ => ?_
+  | refine wp_subb_mk _ _ _ _ fun _ _ _ => ?_ | refine _root_.FC.Head.head_wp_mul rfl rfl ?_
+  | refine _root_.FC.Head.head_wp_add rfl rfl ?_ | refine _root_.FC.Head.head_wp_and rfl rfl ?_
+  | refine _root_.FC.Head.head_wp_lshr rfl rfl ?_ | refine _root_.FC.Head.head_wp_shl rfl rfl ?_
+  | refine _root_.FC.Head.head_wp_cmp_ule rfl rfl ?_
+  | refine _root_.FC.Head.head_wp_select rfl rfl rfl ?_); simp only [Arg.val, Bool.toNat_false, \
+  Nat.add_zero] at *"
 
 public theorem list2_eq {α : Type} {xs : List α} (h : xs.length = 2) :
     ∃ x0 x1, xs = [x0, x1] := by
@@ -894,8 +889,8 @@ private theorem leBytesToNat_u64_pair (a b : BitVec 64) :
     leBytesToNat_natToLEBytes, show 8 * 8 = 64 from rfl,
     Nat.mod_eq_of_lt a.isLt, Nat.mod_eq_of_lt b.isLt]
 
-local macro "step_add" : tactic =>
-  `(tactic| (refine _root_.FC.Head.head_wp_add rfl rfl ?_; dsimp only [Arg.val, Prod.fst]))
+local fc_recipe! sa :=
+  "refine _root_.FC.Head.head_wp_add rfl rfl ?_; dsimp only [Arg.val, Prod.fst]"
 
 private theorem poly1305ClampK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 64}
     {key16 : BitVec 64} {key : List UInt8} {R : Mem 64 → Prop}
@@ -930,7 +925,7 @@ private theorem poly1305ClampK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
   unfold poly1305ClampK
   refine _root_.FC.Head.head_wp_load rfl
     (by simpa using loadVal_array64 (i := 0) (by simp) hmA) ?_
-  step_add
+  frecipe sa
   refine _root_.FC.Head.head_wp_load rfl
     (by simpa using loadVal_array64 (i := 1) (by simp) hmA) ?_
   sym =>
@@ -951,7 +946,7 @@ private theorem poly1305StepK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : 
       wp Γ Q X (k nh0 nh1 nh2) m) :
     wp Γ Q X (poly1305StepK r0 r1 s1 h0 h1 h2 m0 m1 m2 k) m := by
   unfold poly1305StepK
-  step_limbs
+  frecipe sl
   rename_i a0 c0 ha0 a1 c1 ha1 a2 c2 ha2 t0_lo t0_hi ht0 t1_lo t1_hi ht1
     d0_lo cd0 hd0_lo d0_hi cd0_hi hd0_hi u0_lo u0_hi hu0 u1_lo u1_hi hu1
     v_lo cv0 hv_lo v_hi cv1 hv_hi w_lo cw0 hw_lo w_hi cw1 hw_hi
@@ -974,8 +969,7 @@ public theorem wp_call_direct {Γ : Env} {rs as bs : List Ty} {Q : Post rs} {X :
     wp Γ Q X (.call f (as := as) (bs := bs) args k) m :=
   ⟨fun r m' => wp Γ Q X (k r) m', X, hspec, fun _ _ h => h, fun _ _ _ _ h => h⟩
 
-local macro "step_call" : tactic => `(tactic| (
-  apply wp_call_direct; dsimp only [vals, Arg.val]))
+local fc_recipe! sc := "apply wp_call_direct; dsimp only [vals, Arg.val]"
 
 private theorem load_st24_spec {m : Mem 64} (st24 h0 h1 h2 : BitVec 64)
     {R : Mem 64 → Prop} (hm : (array64 st24 [h0, h1, h2] ⋆ R) m) :
@@ -1010,8 +1004,8 @@ public theorem poly1305StepBlock_wp (Γ : Env) :
   have ⟨hl0, hl1, hl2⟩ :=
     load_st24_spec (m := m) st24 h0 h1 h2 (R := Eq (key.At key16) ⋆ R) (by fperm hm)
   refine _root_.FC.Head.head_wp_load rfl hl0 ?_
-  step_add; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
-  step_add; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
+  frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
+  frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
   refine poly1305StepK_spec r0 r1 s1 h0 h1 h2 m0 m1 m2 hr0 hr1 hr1_4 hs1 hh2 hm2
     fun nh0 nh1 nh2 hnh2 hacc => ?_
   have ⟨ok0, ok1, ok2, hm'⟩ :=
@@ -1043,8 +1037,8 @@ public theorem poly1305Blocks_wp (Γ : Env) :
       load_st24_spec (m := m) st24 h0 h1 h2 (R := Eq (msg.At ptr) ⋆ Eq (key.At key16) ⋆ R)
         (by fperm hm)
     refine _root_.FC.Head.head_wp_load rfl hl0 ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
     refine wp_loop_break_group
       (fun (oh0, oh1, oh2, ()) m' =>
         m' = m ∧ oh2.toNat ≤ 4 ∧
@@ -1098,7 +1092,7 @@ public theorem poly1305Blocks_wp (Γ : Env) :
         rw [hAtMsg] at hm1; fperm hm1
       refine _root_.FC.Head.head_wp_load rfl
         (by simpa using loadVal_array64 (i := 0) (by simp) hmBlk) ?_
-      step_add
+      frecipe sa
       refine _root_.FC.Head.head_wp_load rfl
         (by simpa using loadVal_array64 (i := 1) (by simp) hmBlk) ?_
       refine _root_.FC.Head.head_wp_copy rfl ?_; dsimp only [Arg.val, Prod.fst]
@@ -1175,7 +1169,7 @@ public theorem poly1305HornerTail_wp (Γ : Env) :
           show k - 1 + 1 = k by omega], BitVec.add_sub_cancel]
     have hmTail : (Eq (tail.At ptr) ⋆ (array64 out16 [old0, old1] ⋆ R)) m := by fperm hm
     refine _root_.FC.Head.head_wp_sub rfl rfl ?_; dsimp only [Arg.val, Prod.fst]
-    step_add; rw [hkm1_eq]
+    frecipe sa; rw [hkm1_eq]
     refine _root_.FC.Head.head_wp_load rfl
       (loadu8_At (i := k - 1) (by omega) (by omega) hmTail) ?_
     have hacc1_lt : acc1.toNat < 2 ^ 56 := by
@@ -1252,9 +1246,9 @@ public theorem poly1305Finish_wp (Γ : Env) :
     load_st24_spec (m := m) st24 h0 h1 h2 (R := Eq (oldTag.At tag16) ⋆ Eq (key.At key32) ⋆ R)
       (by fperm hm)
   refine _root_.FC.Head.head_wp_load rfl hl0 ?_
-  step_add; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
-  step_add; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
-  step_limbs
+  frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl1 ?_
+  frecipe sa; refine _root_.FC.Head.head_wp_load rfl hl2 ?_
+  frecipe sl
   rename_i g0 gc0 hg0 g1 gc1 hg1 g2 gc2 hg2
   have hmS :
       (array64 (key32 + 16) [s0, s1_pad] ⋆
@@ -1267,7 +1261,7 @@ public theorem poly1305Finish_wp (Γ : Env) :
     (by simpa using loadVal_array64 (i := 0) (by simp) hmS) ?_
   refine _root_.FC.Head.head_wp_load rfl
     (by simpa [BitVec.add_assoc] using loadVal_array64 (i := 1) (by simp) hmS) ?_
-  step_limbs
+  frecipe sl
   rename_i t0 tc0 ht0 t1 tc1 ht1
   have hmTag :
       (array64 tag16 [ot0, ot1] ⋆ (array64 st24 [h0, h1, h2] ⋆ Eq (key.At key32) ⋆ R)) m := by
@@ -1276,7 +1270,7 @@ public theorem poly1305Finish_wp (Γ : Env) :
   simp only [Nat.mul_zero, BitVec.add_zero] at ok0 hm0
   obtain ⟨ok1, hm1⟩ := store_array64 (i := 1) t1 (by simp) hm0
   rw [wp_store]; dsimp only [Arg.val]
-  refine ⟨ok0, ?_⟩; step_add; rw [wp_store, wp_ret]; dsimp only [vals, Arg.val]
+  refine ⟨ok0, ?_⟩; frecipe sa; rw [wp_store, wp_ret]; dsimp only [vals, Arg.val]
   refine ⟨by simpa using ok1, ?_⟩
   have hcond : ((4 : Val i64).ule g2 = true) ↔ 4 ≤ g2.toNat := BitVec.ule_iff_toNat_le
   have hf : ¬ 4 ≤ g2.toNat → (4 : Val i64).ule g2 = false :=
@@ -1415,9 +1409,9 @@ public theorem poly1305FeedPadded_wp :
   have htailL : tailBs.length = seg.length % 16 := hsp.2.1
   have hAtSeg : Eq (seg.At ptr) =
       (Eq (fullBs.At ptr) ⋆ Eq (tailBs.At (ptr + BitVec.ofNat 64 fullLen))) := hsp.2.2
-  dsimp only [Func.wp, poly1305FeedPaddedBody]; step_add; step_add
+  dsimp only [Func.wp, poly1305FeedPaddedBody]; frecipe sa; frecipe sa
   refine _root_.FC.Head.head_wp_lshr_imm (c := 4) rfl rfl ?_; dsimp only [Arg.val, Prod.fst]
-  step_call
+  frecipe sc
   refine ⟨h0, h1, h2, fullBs, otk,
     array64 (ws72 + 56) [t0, t1] ⋆ Eq (tailBs.At (ptr + BitVec.ofNat 64 fullLen)) ⋆ R,
     hh2, by omega, le_pow64_of_le64 (by omega), hfullL,
@@ -1436,7 +1430,7 @@ public theorem poly1305FeedPadded_wp :
             BitVec.ofNat 64 tailBs.length := by rw [htailL]; exact hremEq0
         have hoff4 : BitVec.ofNat 64 seg.length >>> 4 <<< (OfNat.ofNat 4 : Nat) =
             BitVec.ofNat 64 fullLen := hoffEq
-        step_call
+        frecipe sc
         refine ⟨tailBs, t0, t1,
           Eq (otk.At ws72) ⋆ array64 (ws72 + 32) [h0', h1', h2'] ⋆ Eq (fullBs.At ptr) ⋆ R,
           hremPos, htailLt16, hremEq, Nat.zero_le 1,
@@ -1450,10 +1444,10 @@ public theorem poly1305FeedPadded_wp :
           fperm hm2
         refine _root_.FC.Head.head_wp_load rfl
           (by simpa using loadVal_array64 (i := 0) (by simp) hmT) ?_
-        step_add
+        frecipe sa
         refine _root_.FC.Head.head_wp_load rfl
           (by simpa [BitVec.add_assoc] using loadVal_array64 (i := 1) (by simp) hmT) ?_
-        step_call
+        frecipe sc
         refine ⟨h0', h1', h2', otk,
           array64 (ws72 + 56) [m0, m1'] ⋆ Eq (seg.At ptr) ⋆ R,
           hh2', Nat.le_refl 1, by omega, le_pow64_of_le64 (by omega),
@@ -1490,8 +1484,8 @@ public theorem poly1305AeadMac_wp :
   obtain ⟨t0, t1, hwT⟩ := list2_eq hlT; rw [hwT] at hfT
   have hAtTail : Eq ((scr40.drop 24).At (ws72 + 56)) = array64 (ws72 + 56) [t0, t1] := by
     rw [array64_eq_At (ws72 + 56) [t0, t1] (le_pow64_of_le64 (by simp)), hfT]
-  dsimp only [Func.wp, poly1305AeadMacBody]; step_add
-  step_call
+  dsimp only [Func.wp, poly1305AeadMacBody]; frecipe sa
+  frecipe sc
   refine ⟨scr40.take 24,
     Eq (oldTag.At tag16) ⋆ Eq (otk.At ws72) ⋆ array64 (ws72 + 56) [t0, t1] ⋆
       Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct) ⋆ R,
@@ -1504,23 +1498,23 @@ public theorem poly1305AeadMac_wp :
     rw [List.length_take_of_le (by omega),
       array64_eq_At (ws72 + 32) [0#64, 0#64, 0#64] (le_pow64_of_le64 (by simp))]; rfl
   rw [hzero24] at hm1
-  step_call
+  frecipe sc
   refine ⟨otk, 0#64, 0#64, 0#64, t0, t1, aadBs,
     Eq (oldTag.At tag16) ⋆ Eq (ctBs.At ct) ⋆ R,
     hotkL, by decide, haadLt, rfl, by fperm hm1,
     fun h1_0 h1_1 h1_2 t1_0 t1_1 m2 hh1 hacc1 hm2 => ?_⟩
-  step_call
+  frecipe sc
   refine ⟨otk, h1_0, h1_1, h1_2, t1_0, t1_1, ctBs,
     Eq (oldTag.At tag16) ⋆ Eq (aadBs.At aad) ⋆ R,
     hotkL, hh1, hctLt, rfl, by fperm hm2,
     fun h2_0 h2_1 h2_2 t2_0 t2_1 m3 hh2 hacc2 hm3 => ?_⟩
-  step_call
+  frecipe sc
   refine ⟨h2_0, h2_1, h2_2, otk,
     Eq (oldTag.At tag16) ⋆ array64 (ws72 + 56) [t2_0, t2_1] ⋆
       Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct) ⋆ R,
     hh2, by decide, by omega, le_pow64_of_le64 (by omega), by fperm hm3,
     fun h3_0 h3_1 h3_2 m4 hh3 hacc3 hm4 => ?_⟩
-  step_call
+  frecipe sc
   refine ⟨h3_0, h3_1, h3_2, oldTag, otk,
     array64 (ws72 + 56) [t2_0, t2_1] ⋆ Eq (aadBs.At aad) ⋆ Eq (ctBs.At ct) ⋆ R,
     hh3, htagL, hotkL, by fperm hm4,
@@ -1579,7 +1573,7 @@ public theorem chachaQrMem_wp (Γ : Env) :
       hab, hac, had, hbc, hbd, hcd, rfl, rfl, rfl, rfl, hm, hQ⟩
   dsimp only [Func.wp, chachaQrMemBody]; unfold chachaQrK
   have hb32 : i32.bytes ≤ 2 ^ 64 := le_pow64_of_le64 (by decide)
-  step_add; step_add; step_add; step_add
+  frecipe sa; frecipe sa; frecipe sa; frecipe sa
   refine _root_.FC.Head.head_wp_load rfl (loadVal_array (t := i32) (i := ia) hb32 ha hm) ?_
   refine _root_.FC.Head.head_wp_load rfl (loadVal_array (t := i32) (i := ib) hb32 hb hm) ?_
   refine _root_.FC.Head.head_wp_load rfl (loadVal_array (t := i32) (i := ic) hb32 hc hm) ?_
@@ -1604,9 +1598,9 @@ private theorem addWordAtK_spec {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPo
     (hk : ∀ m', (array (t := i32) buf64 (ws.set idx (ws[idx] + valW)) ⋆ R) m' → wp Γ Q X k m') :
     wp Γ Q X (addWordAtK buf64 (BitVec.ofNat 64 (4 * idx)) valW k) m := by
   have hb32 : i32.bytes ≤ 2 ^ 64 := le_pow64_of_le64 (by decide)
-  unfold addWordAtK; step_add
+  unfold addWordAtK; frecipe sa
   refine _root_.FC.Head.head_wp_load rfl (loadVal_array (t := i32) (i := idx) hb32 hidx hm) ?_
-  step_add; rw [wp_store]; dsimp only [Arg.val]
+  frecipe sa; rw [wp_store]; dsimp only [Arg.val]
   obtain ⟨ok, hm'⟩ := store_array (t := i32) (i := idx) (ws[idx] + valW) hb32 hidx hm
   exact ⟨ok, hk _ (by simpa [show i32.bytes = 4 from rfl] using hm')⟩
 
@@ -1632,7 +1626,7 @@ private theorem step_qr_list {rs : List Ty} {Q : Post rs} {X : XPost} {m : Mem 6
     wp chaChaPolyEnv Q X
       (.call "chacha_qr_mem" (as := [i64, i64, i64, i64, i64]) (bs := [])
         (.var out64, .imm oa, .imm ob, .imm oc, .imm od, ()) k) m := by
-  step_call
+  frecipe sc
   refine ⟨ws, ia, ib, ic, id, R, hlen,
     hlen ▸ hidx.1, hlen ▸ hidx.2.1, hlen ▸ hidx.2.2.1, hlen ▸ hidx.2.2.2.1,
     hidx.2.2.2.2.1, hidx.2.2.2.2.2.1, hidx.2.2.2.2.2.2.1,
@@ -1732,9 +1726,9 @@ private theorem chacha20Block_setup_wp {Q : Post []} {X : XPost}
   obtain ⟨ok3, hm4⟩ := store_array (t := i32) (i := 3) 0x6b206574#32 hb32 (by simp [hOutW]) hm3
   simp only [hi32] at ok1 ok2 ok3 hm4
   rw [wp_store]; dsimp only [Arg.val]; refine ⟨ok0, ?_⟩
-  step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok1, ?_⟩
-  step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok2, ?_⟩
-  step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok3, ?_⟩
+  frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok1, ?_⟩
+  frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok2, ?_⟩
+  frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok3, ?_⟩
   let wsPre4 := (((outWs0.set 0 0x61707865#32).set 1 0x3320646e#32).set 2 0x79622d32#32).set 3
     0x6b206574#32
   have hPre4L : wsPre4.length = 16 := by simp [wsPre4, hOutW]
@@ -1760,7 +1754,7 @@ private theorem chacha20Block_setup_wp {Q : Post []} {X : XPost}
     have hws12L : ws12.length = 16 := by simp [ws12, hKeyWL, hPre4L]
     obtain ⟨ok12, hmA1⟩ := store_array (t := i32) (i := 12) ctr hb32 (by simp [hKeyWL, hPre4L]) hmA
     simp only [hi32] at ok12 hmA1
-    step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok12, ?_⟩
+    frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok12, ?_⟩
     let mA1 := storeMem mA i32 (out64 + BitVec.ofNat 64 (4 * 12)) ctr
     have hmA1' : (array (t := i32) out64 (ws12.set 12 ctr) ⋆ Rest) mA1 := hmA1
     have hmNon : (array (t := i32) nonce12 nonWs ⋆
@@ -1778,11 +1772,11 @@ private theorem chacha20Block_setup_wp {Q : Post []} {X : XPost}
       (by simp [hws12L]) hmA3
     simp only [hi32] at ok13 ok14 ok15 hmA4
     refine _root_.FC.Head.head_wp_load rfl hlN0 ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl (by simpa using hlN1) ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl (by simpa using hlN2) ?_
-    step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok13, ?_⟩
-    step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok14, ?_⟩
-    step_add; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok15, ?_⟩
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl (by simpa using hlN1) ?_
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl (by simpa using hlN2) ?_
+    frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok13, ?_⟩
+    frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok14, ?_⟩
+    frecipe sa; rw [wp_store]; dsimp only [Arg.val]; refine ⟨by simpa using ok15, ?_⟩
     have hn0 : nonWs[0]'(by omega) = u32FromLE (nonceBs.drop 0) := by
       simp only [hNonEq, bytesToWords32_3_eq]; rfl
     have hn1 : nonWs[1]'(by omega) = u32FromLE (nonceBs.drop 4) := by
@@ -1812,7 +1806,7 @@ private theorem chacha20Block_setup_wp {Q : Post []} {X : XPost}
     obtain ⟨okSt, hmK1⟩ := store_array (t := i32) (i := 4 + k) (keyWs[k]'(by omega)) hb32
       (by omega : 4 + k < curW.length) hmK
     simp only [hi32] at hlKw okSt hmK1
-    step_add; step_add; step_add
+    frecipe sa; frecipe sa; frecipe sa
     refine _root_.FC.Head.head_wp_load rfl hlKw ?_
     refine _root_.FC.Head.head_wp_store rfl haddr ⟨okSt, hmK1⟩ fun mK' hmK1' => ?_
     have hsetEq : curW.set (4 + k) (keyWs[k]'(by omega)) =
@@ -1964,8 +1958,8 @@ private theorem chacha20Block_feedforward_wp {Q : Post []} {X : XPost}
     have hflN2 := loadVal_array (t := i32) (i := 2) hb32 (by omega : 2 < nonWs.length) hmNonF
     simp only [hi32, Nat.mul_zero, BitVec.add_zero] at hflN0 hflN1 hflN2
     refine _root_.FC.Head.head_wp_load rfl hflN0 ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl (by simpa using hflN1) ?_
-    step_add; refine _root_.FC.Head.head_wp_load rfl (by simpa using hflN2) ?_
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl (by simpa using hflN1) ?_
+    frecipe sa; refine _root_.FC.Head.head_wp_load rfl (by simpa using hflN2) ?_
     refine addWordAtK_spec 13 (nonWs[0]'(by omega)) (by simp) hmFB1 fun mFB2 hmFB2 => ?_
     refine addWordAtK_spec 14 (nonWs[1]'(by omega)) (by simp) hmFB2 fun mFB3 hmFB3 => ?_
     refine addWordAtK_spec 15 (nonWs[2]'(by omega)) (by simp) hmFB3 fun mFB4 hmFB4 => ?_
@@ -1999,10 +1993,10 @@ private theorem chacha20Block_feedforward_wp {Q : Post []} {X : XPost}
     obtain ⟨okAdd, hmFK1⟩ := store_array (t := i32) (i := 4 + k)
       (curW[4 + k]'(by omega) + keyWs[k]'(by omega)) hb32 (by omega : 4 + k < curW.length) hmFK
     simp only [hi32] at hlKw hlCur okAdd hmFK1
-    step_add; step_add; step_add
+    frecipe sa; frecipe sa; frecipe sa
     refine _root_.FC.Head.head_wp_load rfl hlKw ?_
     refine _root_.FC.Head.head_wp_load haddr hlCur ?_
-    step_add
+    frecipe sa
     refine _root_.FC.Head.head_wp_store rfl haddr ⟨okAdd, hmFK1⟩ fun mFK' hmFK1' => ?_
     have hcurElem : curW[4 + k]'(by omega) = rMid[k]'(by omega) := by
       have htkL : (zWs.take k).length = k := List.length_take_of_le (by omega)

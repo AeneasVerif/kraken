@@ -129,10 +129,10 @@ private theorem vibesat_solve_bytes_step_prelude {Γ : Env}
   c0_hstraight
   refine wp_jnz_false (by
     rw [hclen]
-    exact bv64_ugt_sub_allOnes_false inPtr (BitVec.ofNat 64 cnfBytes.length)
+    exact Proofs.Search.bv64_ugt_sub_allOnes_false inPtr (BitVec.ofNat 64 cnfBytes.length)
       (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hc_lt]; exact hbuf.in_fit)) ?_
   c0_hstraight
-  refine wp_jnz_false (bv64_ugt_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)
+  refine wp_jnz_false (Proofs.Search.bv64_ugt_sub_allOnes_false workPtr (BitVec.ofNat 64 wlen)
     (by rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hw_lt]; exact hbuf.work_fit)) ?_
   c0_hstraight
   refine wp_jnz_iff (wlen < alignPad workPtr + 3456) ?_

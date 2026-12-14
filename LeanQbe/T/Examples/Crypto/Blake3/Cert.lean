@@ -11,6 +11,7 @@ import LeanQbe.T.FastInterp.LayoutLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free Native, Dual-Arch `Realization` Lift, & `FastInterp` Certificate for `blake3_compress`
@@ -290,7 +291,7 @@ public theorem blake3_callSpec :
         (array (t := i32) outP (List.replicate 16 0#32) ⋆
           array (t := i32) cvP (bytesToCV i0).toList ⋆
           array (t := i32) blkP (bytesToBlock i1).toList ⋆
-          array (t := i32) mtP (bytesToMeta i2).toList ⋆ emp) m := sep_ac hm
+          array (t := i32) mtP (bytesToMeta i2).toList ⋆ emp) m := by fperm hm
     dsimp only [blake3Unit, blake3Abi, NativeAbi.ofArgs, List.toList_toArray,
       nativeArgs, evalNativeArg, List.getD, List.getElem?_cons_zero, List.getElem?_cons_succ,
       Option.getD_some]
@@ -307,7 +308,7 @@ public theorem blake3_callSpec :
     have hmSep : (Eq ((compressBytes i0 i1 i2).At outP) ⋆
         (array (t := i32) cvP (bytesToCV i0).toList ⋆
           array (t := i32) blkP (bytesToBlock i1).toList ⋆
-          array (t := i32) mtP (bytesToMeta i2).toList ⋆ emp)) m' := sep_ac hm'
+          array (t := i32) mtP (bytesToMeta i2).toList ⋆ emp)) m' := by fperm hm'
     have hld0 := loadBytes_sep_At (a := outP) (bs := compressBytes i0 i1 i2)
       (by rw [hlen64]; decide) hmSep
     have hld : Mem.loadBytes m' outP 64 = some (compressBytes i0 i1 i2) := by
@@ -512,7 +513,7 @@ public theorem blake3_spec6At :
     change Eq (ctxB.At pCtx) = _
     rw [hctxCat, Mem.At_append_sep cvB mtB pCtx (by rw [hcvLen, hmtLen]; omega), hcvLen]
   have hreg : (region pOut 64 ⋆ (bytes pBlk blkB ⋆ bytes pCtx ctxB))
-      ((blkB ++ ctxB ++ List.replicate 64 0).At 0#64) := sep_ac hm
+      ((blkB ++ ctxB ++ List.replicate 64 0).At 0#64) := by fperm hm
   obtain ⟨outB, houtLen, hmOut⟩ := region_sep_elim hreg
   have hOutArr : Eq (outB.At pOut) = array (t := i32) pOut (leBytesToWords 16 outB) := by
     rw [array_i32_eq_wordsToLEBytes_At pOut _ (by rw [leBytesToWords_length]; decide),
@@ -534,7 +535,7 @@ public theorem blake3_spec6At :
         array (t := i32) pCtx (bytesToCV cvB).toList ⋆
         array (t := i32) pBlk (bytesToBlock blkB).toList ⋆
         array (t := i32) (pCtx + 32#64) (bytesToMeta mtB).toList ⋆ emp)
-      ((blkB ++ ctxB ++ List.replicate 64 0).At 0#64) := sep_ac hmOut
+      ((blkB ++ ctxB ++ List.replicate 64 0).At 0#64) := by fperm hmOut
   exact blake3Fi_moduleOk.ofModule.wp_mem blake3CompressFiFn_mem
     ⟨List.mem_append_left _ (List.mem_map_of_mem blake3CompressFiFn_mem),
       bytesToCV cvB, bytesToBlock blkB, bytesToMeta mtB, leBytesToWords 16 outB, emp,
@@ -549,7 +550,7 @@ public theorem blake3_spec6At :
         have hmSep : (Eq ((compressBytes cvB blkB mtB).At pOut) ⋆
             (array (t := i32) pCtx (bytesToCV cvB).toList ⋆
               array (t := i32) pBlk (bytesToBlock blkB).toList ⋆
-              array (t := i32) (pCtx + 32#64) (bytesToMeta mtB).toList ⋆ emp)) m' := sep_ac hm'
+              array (t := i32) (pCtx + 32#64) (bytesToMeta mtB).toList ⋆ emp)) m' := by fperm hm'
         have hld0 := loadBytes_sep_At (a := pOut) (bs := compressBytes cvB blkB mtB)
           (by rw [hlen64]; decide) hmSep
         have hld : Mem.loadBytes m' pOut 64 = some (compressBytes cvB blkB mtB) := by

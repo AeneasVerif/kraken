@@ -11,6 +11,7 @@ import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
+meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
 # Arch-Free `QbeUnit`s, `NativeProc`s, & `Realization` Certificates (`Tls13.Cert`)
@@ -236,8 +237,8 @@ public theorem tls13KeySched256_callSpec :
             Eq (b2.At p2) ⋆ arenaMem inRest) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp] at hm
           have hm1 : (Eq (ws0.At ps) ⋆
-              (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := sep_ac hm
-          exact sep_ac (sep_eq_to_region hwsL hm1)
+              (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := by fperm hm
+          fperm (sep_eq_to_region hwsL hm1)
         dsimp only [tls13KeySched256Unit, tls13KeySched256Abi, NativeAbi.ofArgs, nativeSig,
           nativeArgs, evalNativeArg, List.map, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some, tls13KeySched256Env, tls13KeySched256EntrySpec]
@@ -318,8 +319,8 @@ public theorem tls13KeySched384_callSpec :
             Eq (b2.At p2) ⋆ arenaMem inRest) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp] at hm
           have hm1 : (Eq (ws0.At ps) ⋆
-              (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := sep_ac hm
-          exact sep_ac (sep_eq_to_region hwsL hm1)
+              (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ Eq (b2.At p2) ⋆ arenaMem inRest)) m := by fperm hm
+          fperm (sep_eq_to_region hwsL hm1)
         dsimp only [tls13KeySched384Unit, tls13KeySched384Abi, NativeAbi.ofArgs, nativeSig,
           nativeArgs, evalNativeArg, List.map, List.getD, List.getElem?_cons_zero,
           List.getElem?_cons_succ, Option.getD_some]
@@ -526,9 +527,9 @@ public theorem tls13RecordSeal_callSpec (c : Tls13Cipher) (seqNum : UInt64)
             (contentLen + 1 + padZeros) + tls13RecordSealWorkBytes c) ⋆
             Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp] at hm
-          have hm1 : (Eq (ws0.At ps) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m :=
-            sep_ac hm
-          exact sep_ac (sep_eq_to_region hwsL hm1)
+          have hm1 : (Eq (ws0.At ps) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
+            fperm hm
+          fperm (sep_eq_to_region hwsL hm1)
         have hclBv : (BitVec.ofNat 64 b1.length).toNat = contentLen := by
           rw [hb1L, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         obtain ⟨hctEq, hpadEq, hctMod⟩ := uint8_ofNat_pack ctype padZeros (by omega)
@@ -625,9 +626,9 @@ public theorem tls13RecordOpen_callSpec (c : Tls13Cipher) (seqNum : UInt64) (rec
         have hm' : (region ps (16 + innerLen + tls13RecordOpenWorkBytes c) ⋆
             Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest) m := by
           dsimp only [arenaMem] at hm; rw [sep_emp] at hm
-          have hm1 : (Eq (ws0.At ps) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m :=
-            sep_ac hm
-          exact sep_ac (sep_eq_to_region hwsL hm1)
+          have hm1 : (Eq (ws0.At ps) ⋆ (Eq (b0.At p0) ⋆ Eq (b1.At p1) ⋆ arenaMem inRest)) m := by
+            fperm hm
+          fperm (sep_eq_to_region hwsL hm1)
         have hrecBv : (BitVec.ofNat 64 b1.length).toNat = recLen := by
           rw [hb1L, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
         have hseqEq : UInt64.ofBitVec seqNum.toBitVec = seqNum := by cases seqNum; rfl

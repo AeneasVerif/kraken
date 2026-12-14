@@ -209,7 +209,7 @@ private theorem split_work_ext_v {inPtr workPtr : BitVec 64} {cnfBytes w ext tai
       ((cnfBytes.At inPtr).union (w.At workPtr)) := by
     rw [← hw_sep]; exact sep_iff.mpr ⟨_, _, rfl, hdj_cw, rfl, rfl⟩
   have hm_re : ((bytes inPtr cnfBytes ⋆ bytes (workPtr + 2304#64) tail) ⋆ bytes workPtr ext)
-      ((cnfBytes.At inPtr).union (w.At workPtr)) := sep_cast hm_w (by ac_rfl)
+      ((cnfBytes.At inPtr).union (w.At workPtr)) := by fperm hm_w
   rcases sep_iff.mp hm_re with ⟨ma, _, hu, hdj_ab, hma, rfl⟩
   rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
   rw [← hu_a] at hu hdj_ab; exact ⟨hu.symm, hdj_ab⟩
@@ -349,7 +349,7 @@ private theorem run_tiers_init_of_hdr_v
     have hs1 : ((Eq (hd.At hdr_addr) ⋆ Eq m_rest) ⋆ array64 workPtr ew)
         (((hd.At hdr_addr).union m_rest).union m_ext) :=
       sep_iff.mpr ⟨_, _, rfl, hdj_e, hm_full, hew⟩
-    exact sep_cast hs1 (by ac_rfl)
+    fperm hs1
   let rf : Mem 64 → Prop :=
     bytes hdr_addr ((Spec.FullHdr.toBytes hd).take 560) ⋆
     bytes (hdr_addr + 568#64) ((Spec.FullHdr.toBytes hd).drop 568) ⋆ Eq m_rest
@@ -470,7 +470,7 @@ private theorem same_placement_true_iw_v
   obtain ⟨hd, a, _, _, _, hm_tail'⟩ := hq_t
   have hm_hd : (Eq (hd.At hdr_addr) ⋆
       (bytes inPtr cnfBytes ⋆ Spec.Internal.initStateArrsMem hd (wInit.length - 2304) a))
-      mTail₁' := by rw [sep_emp] at hm_tail'; exact sep_cast hm_tail' (by ac_rfl)
+      mTail₁' := by rw [sep_emp] at hm_tail'; fperm hm_tail'
   obtain ⟨m_rest, hm_rest_eq, hdj_rest, _⟩ := sep_eq_eq_l hm_hd
   have hm_split : (Eq (hd.At hdr_addr) ⋆ Eq m_rest) mTail₁' :=
     by rw [hm_rest_eq]; exact sep_iff.mpr ⟨_, _, rfl, hdj_rest, rfl, rfl⟩
@@ -767,11 +767,10 @@ private theorem runEnv_vibesat_call_extract {M : Module} (hnd : M.namesNodup)
   have heq : res1 = .ok r0 m0 := h2.symm.trans h1
   rw [heq] at hp; exact hp
 
-local macro "unfold_h2" : tactic => `(tactic| repeat (first
-  | rw [LeanQbe.T.op1_eq_mk] at h2 | rw [LeanQbe.T.op2_eq_mk] at h2
-  | rw [LeanQbe.T.wp_let_cmp_eq] at h2 | rw [LeanQbe.T.wp_let_not_eq] at h2
-  | rw [LeanQbe.T.wp_let_sub_eq] at h2 | rw [LeanQbe.T.wp_let_and_eq] at h2
-  | rw [LeanQbe.T.wp_let_add_eq] at h2 | rw [hf_ty, h_if] at h2 | rw [cast_eq] at h2))
+local fc_simp_set! h2Unf := [
+  LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.wp_let_cmp_eq, LeanQbe.T.wp_let_not_eq,
+  LeanQbe.T.wp_let_sub_eq, LeanQbe.T.wp_let_and_eq, LeanQbe.T.wp_let_add_eq, cast_eq]
+local fc_recipe! unfold_h2 := "fsimp (failIfUnchanged := false) [h2Unf, hf_ty, h_if] at h2"
 
 private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : Module}
     {wf : WFunc} (hv : validateModule wm = true) (haux : wm.auxBytes = 0)
@@ -851,21 +850,21 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
       bv64_mod8_0 (by have := hbuf.workAlign64; omega)
     have hka_lt : (BitVec.ofNat 64 ka).ult (0#64 + 3456#64) = false := by
       have := hbuf.work_fit; exact bv64_ult_const_false (by omega) (by decide : 3456 < 2 ^ 64) hka
-    unfold_h2; c0_hstraight
+    frecipe unfold_h2; c0_hstraight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hfl_b)
-    refine wp_jnz_false hfl_b ?_; unfold_h2; c0_hstraight
+    refine wp_jnz_false hfl_b ?_; frecipe unfold_h2; c0_hstraight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hcb)
-    refine wp_jnz_false hcb ?_; unfold_h2; c0_hstraight
+    refine wp_jnz_false hcb ?_; frecipe unfold_h2; c0_hstraight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hwb)
-    refine wp_jnz_false hwb ?_; unfold_h2; c0_hstraight
+    refine wp_jnz_false hwb ?_; frecipe unfold_h2; c0_hstraight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits]; exact hc_ov)
-    refine wp_jnz_false hc_ov ?_; unfold_h2; c0_hstraight
+    refine wp_jnz_false hc_ov ?_; frecipe unfold_h2; c0_hstraight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits]; exact hw_ov)
-    refine wp_jnz_false hw_ov ?_; unfold_h2; c0_hstraight
+    refine wp_jnz_false hw_ov ?_; frecipe unfold_h2; c0_hstraight
     have hlt_a : ((BitVec.ofNat 64 ka).ult ((8 - (workPtr &&& 7) &&& 7) + 3456)) = false := by
       rw [hpad0, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hka_lt
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift2, CmpOp.evalBits]; exact hlt_a)
-    refine wp_jnz_false hlt_a ?_; unfold_h2
+    refine wp_jnz_false hlt_a ?_; frecipe unfold_h2
     dsimp only [LeanQbe.T.wp, LeanQbe.T.Op.wp, LeanQbe.T.OpCode.wp, LeanQbe.T.Ty.hasFloat,
       LeanQbe.T.lift2] at h2
     simp only [LeanQbe.T.vals_cons, LeanQbe.T.vals_nil, LeanQbe.T.Arg.val_var,
@@ -1446,7 +1445,7 @@ public theorem same_placement_wasm_scalar_eq {wm : WModule} {topoMod : Module} {
       rw [← hw_sep]; exact sep_iff.mpr ⟨_, _, rfl, hdj_cw, rfl, rfl⟩
     have hm_re : ((bytes inPtr cnfBytes ⋆ bytes workPtr (wa.take ka)) ⋆
         bytes (workPtr + BitVec.ofNat 64 ka) (wInit.drop ka))
-        ((cnfBytes.At inPtr).union (wa.At workPtr)) := sep_cast hm_w (by ac_rfl)
+        ((cnfBytes.At inPtr).union (wa.At workPtr)) := by fperm hm_w
     rcases sep_iff.mp hm_re with ⟨ma, _, hu, hdj_ab, hma, rfl⟩
     rcases sep_iff.mp hma with ⟨_, _, hu_a, _, rfl, rfl⟩
     rw [← hu_a] at hu hdj_ab

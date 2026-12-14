@@ -11,6 +11,7 @@ import LeanQbe.T.WPGenLemmas
 import LeanQbe.T.WPGenConjLemmas
 import LeanQbe.T.WfLemmas
 import LeanQbe.T.FlatLemmas
+import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 meta import LeanQbe.T.Logic.FrameCalc.Tactic
 
 /-!
@@ -72,16 +73,17 @@ public theorem wpGen_ct_let_eq {Γ : WpEnvG LeakTrace} {rs : List Ty} {t : Ty} {
       op.wp (fun r => OpCode.isDoitSafe op.code = true ∧
         wpGen ObsSem.ct Γ Q X (k r) m tr) := rfl
 
-local macro "ct_step_pure" : tactic => `(tactic|
-  repeat (
-    rw [wpGen_ct_let_eq]
-    dsimp only [Op.wp, OpCode.wp, vals, Arg.val, lift1, lift2, lift3, liftCmp,
-      Ty.hasFloat, Ty.isFloatTree]
-    try simp only [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, cast_eq,
-      show (8 : Nat) ≤ 64 ↔ True by decide, show (16 : Nat) ≤ 64 ↔ True by decide,
-      show (32 : Nat) ≤ 64 ↔ True by decide, true_and,
-      evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq]
-    refine ⟨by first | rfl | decide, ?_⟩))
+private theorem ct_le8_64 : ((8 : Nat) ≤ 64) = True :=
+  propext ⟨fun _ => trivial, fun _ => by decide⟩
+private theorem ct_le16_64 : ((16 : Nat) ≤ 64) = True :=
+  propext ⟨fun _ => trivial, fun _ => by decide⟩
+private theorem ct_le32_64 : ((32 : Nat) ≤ 64) = True :=
+  propext ⟨fun _ => trivial, fun _ => by decide⟩
+local fc_recipe! csp := "repeat (rw [wpGen_ct_let_eq]; dsimp only [Op.wp, OpCode.wp, vals, \
+  Arg.val, lift1, lift2, lift3, liftCmp, Ty.hasFloat, Ty.isFloatTree]; (try simp only \
+  [Bool.false_eq_true, ↓reduceIte, ↓reduceDIte, cast_eq, ct_le8_64, ct_le16_64, ct_le32_64, \
+  true_and, evalBits_eq_beq, evalBits_ne_bne, evalBits_ult_eq, evalBits_ule_eq]); \
+  refine ⟨by first | rfl | decide, ?_⟩)"
 
 public theorem wpGen_ct_jnz_eq {Γ : WpEnvG LeakTrace} {rs : List Ty}
     {Q : PostG LeakTrace rs} {X : XPostG LeakTrace} {c : Arg Val .bool}
@@ -673,15 +675,15 @@ public theorem ctEq16_ct_sound (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, ctEq16Body]
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmA (off := 0) (by simp) (by decide) h16
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmA (off := 8) rfl (by decide) h16
     fun _ => ?_
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmB (off := 0) (by simp) (by decide) h16
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmB (off := 8) rfl (by decide) h16
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   dsimp only [wpGen, vals, Arg.val]
   simpa only [ctEq16Leak, List.append_assoc, List.cons_append, List.nil_append] using hQ _ m hm
 
@@ -740,7 +742,7 @@ public theorem memzeroBytes_ct_sound (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ memzeroBytesBody args m tr Q X := by
   rintro ⟨buf, len, ⟨⟩⟩ m tr₀ Q X ⟨n, R, hnLt, rfl, hm, hQ⟩
   dsimp only [Func.wpGen, memzeroBytesBody]
-  ct_step_pure
+  frecipe csp
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rcases Nat.eq_zero_or_pos n with rfl | hpos
   · refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -767,11 +769,11 @@ public theorem memzeroBytes_ct_sound (Γ : WpEnvG LeakTrace) :
           ⟨0, hpos, by omega, rfl, hm, by simp [memzeroBytesLeak, hnB0, List.append_assoc]⟩)
     subst hi
     simp only [Blocks.get_here]
-    ct_step_pure
+    frecipe csp
     have hi8 : i8.bytes = 1 := rfl
     refine wpGen_ct_store_region (Or.inl rfl) hm1 (off := k) rfl (by rw [hi8]; omega)
       (Nat.le_of_lt hnLt) fun m2 hm2 => ?_
-    ct_step_pure
+    frecipe csp
     rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hi1, hult⟩ := bv64_cultl_decide1 hnLt hk
     rw [show BitVec.ofNat 64 k + (1 : BitVec 64) = BitVec.ofNat 64 (k + 1) from hi1,
@@ -815,7 +817,7 @@ public theorem ctMaskBytes_ct_sound (Γ : WpEnvG LeakTrace) :
       Func.wpGen ObsSem.ct Γ ctMaskBytesBody args m tr Q X := by
   rintro ⟨buf, len, keep, ⟨⟩⟩ m tr₀ Q X ⟨n, R, hnLt, rfl, hm, hQ⟩
   dsimp only [Func.wpGen, ctMaskBytesBody]
-  ct_step_pure
+  frecipe csp
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rcases Nat.eq_zero_or_pos n with rfl | hpos
   · refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -842,14 +844,14 @@ public theorem ctMaskBytes_ct_sound (Γ : WpEnvG LeakTrace) :
           ⟨0, hpos, by omega, rfl, hm, by simp [ctMaskBytesLeak, hnB0, List.append_assoc]⟩)
     subst hi
     simp only [Blocks.get_here]
-    ct_step_pure
+    frecipe csp
     have hi8 : i8.bytes = 1 := rfl
     refine wpGen_ct_load_region (Or.inl rfl) hm1 (off := k) rfl (by rw [hi8]; omega)
       (Nat.le_of_lt hnLt) fun v => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inl rfl) hm1 (off := k) rfl (by rw [hi8]; omega)
       (Nat.le_of_lt hnLt) fun m2 hm2 => ?_
-    ct_step_pure
+    frecipe csp
     rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hi1, hult⟩ := bv64_cultl_decide1 hnLt hk
     rw [show BitVec.ofNat 64 k + (1 : BitVec 64) = BitVec.ofNat 64 (k + 1) from hi1,
@@ -895,7 +897,7 @@ public theorem poly1305Blocks_ct_sound (Γ : WpEnvG LeakTrace) :
   rintro ⟨st24, ptr, nblocks, key16, ⟨⟩⟩ m tr₀ Q X ⟨nb, R, hnb16, rfl, hm, hQ⟩
   have hnbLt : nb < 2 ^ 64 := by omega
   dsimp only [Func.wpGen, poly1305BlocksBody]
-  ct_step_pure
+  frecipe csp
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rcases Nat.eq_zero_or_pos nb with rfl | hpos
   · refine ⟨fun _ => ?_, fun h => Bool.noConfusion h⟩
@@ -915,16 +917,16 @@ public theorem poly1305Blocks_ct_sound (Γ : WpEnvG LeakTrace) :
     dsimp only [poly1305ClampK]
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 0) (by simp) (by decide) h16
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 8) rfl (by decide) h16
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 0) (by simp) (by decide) h24
       fun h0_0 => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 8) rfl (by decide) h24
       fun h1_0 => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 16) rfl (by decide) h24
       fun h2_0 => ?_
     let sfx : LeakTrace := [.store i64 st24, .store i64 (st24 + 8), .store i64 (st24 + 16)]
@@ -964,11 +966,11 @@ public theorem poly1305Blocks_ct_sound (Γ : WpEnvG LeakTrace) :
     have hi64 : i64.bytes = 8 := rfl
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hm1P (off := 16 * k) rfl
       (by rw [hi64]; omega) (Nat.le_of_lt hnb16) fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hm1P (off := 16 * k + 8)
       (by exact bv_add_ofNat_ofNat ptr (16 * k) 8)
       (by rw [hi64]; omega) (Nat.le_of_lt hnb16) fun _ => ?_
-    dsimp only [poly1305StepK]; ct_step_pure
+    dsimp only [poly1305StepK]; frecipe csp
     rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     have hnp : ptr + BitVec.ofNat 64 (16 * k) + 16 = ptr + BitVec.ofNat 64 (16 * (k + 1)) := by
       simpa [Nat.mul_add] using bv_add_ofNat_ofNat ptr (16 * k) 16
@@ -1022,19 +1024,19 @@ public theorem poly1305StepBlock_ct_sound (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, poly1305StepBlockBody, poly1305ClampK, poly1305StepK]
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 0) (by simp) (by decide) h16
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 8) rfl (by decide) h16
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 0) (by simp) (by decide) h24
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 8) rfl (by decide) h24
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 16) rfl (by decide) h24
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hmSt (off := 0) (by simp) (by decide) h24
     fun m1 hm1 => ?_
   refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hm1 (off := 8) rfl (by decide) h24
@@ -1079,7 +1081,7 @@ public theorem poly1305HornerTail_ct_sound (Γ : WpEnvG LeakTrace) :
       have hmO : (region out16 16 ⋆ (region ptr r ⋆ R)) m' := by fperm hm'
       refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hmO (off := 0) (by simp) (by decide) h16
         fun m1 hm1 => ?_
-      ct_step_pure
+      frecipe csp
       refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hm1 (off := 8) rfl (by decide) h16
         fun m2 hm2 => ?_
       dsimp only [wpGen, vals, Arg.val]
@@ -1091,13 +1093,13 @@ public theorem poly1305HornerTail_ct_sound (Γ : WpEnvG LeakTrace) :
       refine hL (r - 1) (BitVec.ofNat 64 r, init0, 0#64, ()) m tr₀
         ⟨r - 1, by omega, rfl, by rw [Nat.sub_add_cancel hr1], hm, ?_⟩
       rw [Nat.sub_add_cancel hr1]; simp [poly1305HornerTailLeak, sfx, List.append_assoc])
-  subst hidx; simp only [Blocks.get_here]; ct_step_pure
+  subst hidx; simp only [Blocks.get_here]; frecipe csp
   rw [bv64_sub_one (rem + 1) (by omega) (by omega), Nat.add_sub_cancel]
   have hi8 : i8.bytes = 1 := rfl
   refine wpGen_ct_load_region (base := ptr) (len := r) (R := (region out16 16 ⋆ R))
     (Or.inl rfl) (by fperm hm1) (off := rem) rfl (by rw [hi8]; omega)
     (Nat.le_of_lt hrLt) fun _ => ?_
-  ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+  frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rw [bv64_bne_zero rem (by omega)]
   simp only [poly1305HornerTailLoopLeak, List.append_assoc] at htr1
   refine ⟨fun hmore => ?_, fun hdone => ?_⟩
@@ -1143,18 +1145,18 @@ public theorem poly1305Finish_ct_sound (Γ : WpEnvG LeakTrace) :
   dsimp only [Func.wpGen, poly1305FinishBody]
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 0) (by simp) (by decide) h24
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 8) rfl (by decide) h24 fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmSt (off := 16) rfl (by decide) h24
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 16) rfl (by decide) h32 fun _ => ?_
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmK (off := 24) rfl (by decide) h32 fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hmT (off := 0) (by simp) (by decide) h16
     fun m1 hm1 => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hm1 (off := 8) rfl (by decide) h16
     fun m2 hm2 => ?_
   dsimp only [wpGen, vals, Arg.val]
@@ -1205,7 +1207,7 @@ public theorem poly1305FeedPadded_ct_sound :
     rw [show n = 16 * nb + rem by omega]
     exact region_split (by omega : 16 * nb + rem ≤ 2 ^ 64)
   dsimp only [Func.wpGen, poly1305FeedPaddedBody]
-  ct_step_pure
+  frecipe csp
   rw [hnbEq]
   apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
   try simp only [BitVec.ofNat_eq_ofNat]
@@ -1216,7 +1218,7 @@ public theorem poly1305FeedPadded_ct_sound :
     by rw [hregWs, hregPtr] at hm; fperm hm,
     fun m1 hm1 => ?_⟩
   dsimp only
-  ct_step_pure
+  frecipe csp
   rw [hremEq]
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   have hmoreEq : (BitVec.ofNat 64 rem != 0#64) = decide (rem ≠ 0) :=
@@ -1225,7 +1227,7 @@ public theorem poly1305FeedPadded_ct_sound :
   refine ⟨fun hrem => ?_, fun h0 => ?_⟩
   · have hremNe : rem ≠ 0 := of_decide_eq_true hrem
     have hremPos : 1 ≤ rem := by omega
-    ct_step_pure
+    frecipe csp
     rw [hoffEq]
     apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
     try simp only [BitVec.ofNat_eq_ofNat]
@@ -1241,7 +1243,7 @@ public theorem poly1305FeedPadded_ct_sound :
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hm2T (off := 0)
       (by dsimp only [Arg.val]; rw [show BitVec.ofNat 64 0 = 0#64 from rfl, BitVec.add_zero])
       (by decide) h16 fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hm2T (off := 8)
       rfl (by decide) h16
       fun _ => ?_
@@ -1313,7 +1315,7 @@ public theorem poly1305AeadMac_ct_sound :
     rw [show (32 : Nat) = 16 + 16 from rfl, region_split (le_pow64_of_le64 (by decide))]
     simp only [BitVec.ofNat_eq_ofNat]
   dsimp only [Func.wpGen, poly1305AeadMacBody]
-  ct_step_pure
+  frecipe csp
   apply wpGen_ct_call_direct; dsimp only [vals, Arg.val]
   refine ⟨24, region ws72 32 ⋆ region (ws72 + 56) 16 ⋆ region tag16 16 ⋆
       region aad na ⋆ region ct nc ⋆ R, by decide, rfl,
@@ -1370,7 +1372,7 @@ public theorem chachaQrMem_ct_sound (Γ : WpEnvG LeakTrace) :
   have h64 : 64 ≤ 2 ^ 64 := le_pow64_of_le64 (by decide)
   have hi32 : i32.bytes = 4 := rfl
   dsimp only [Func.wpGen, chachaQrMemBody, chachaQrK]
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hm (off := 4 * ia) rfl
     (by rw [hi32]; omega) h64 fun _ => ?_
   refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hm (off := 4 * ib) rfl
@@ -1379,7 +1381,7 @@ public theorem chachaQrMem_ct_sound (Γ : WpEnvG LeakTrace) :
     (by rw [hi32]; omega) h64 fun _ => ?_
   refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hm (off := 4 * id) rfl
     (by rw [hi32]; omega) h64 fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm (off := 4 * ia) rfl
     (by rw [hi32]; omega) h64 fun m1 hm1 => ?_
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm1 (off := 4 * ib) rfl
@@ -1434,11 +1436,11 @@ private theorem step_addWordAtK_ct {rs : List Ty} {Q : PostG LeakTrace rs}
         (tr ++ [.load i32 (buf64 + BitVec.ofNat 64 off),
           .store i32 (buf64 + BitVec.ofNat 64 off)])) :
     wpGen ObsSem.ct chaChaPolyCtEnv Q X (addWordAtK buf64 (BitVec.ofNat 64 off) valW k) m tr := by
-  unfold addWordAtK; ct_step_pure
+  unfold addWordAtK; frecipe csp
   have hi32 : i32.bytes = 4 := rfl
   refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hm (off := off) rfl (by omega) hlen
     fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm (off := off) rfl (by omega) hlen
     fun m' hm' => ?_
   dsimp only [Arg.val]
@@ -1506,13 +1508,13 @@ private theorem chacha20Block_setup_ct {Q : PostG LeakTrace []} {X : XPostG Leak
   unfold chacha20BlockSetupK
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmOut (off := 0) (by simp) (by decide) h64
     fun m1 hm1 => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm1 (off := 4) rfl (by decide) h64
     fun m2 hm2 => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm2 (off := 8) rfl (by decide) h64
     fun m3 hm3 => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hm3 (off := 12) rfl (by decide) h64
     fun m4 hm4 => ?_
   try simp only [BitVec.add_zero] at *
@@ -1531,40 +1533,40 @@ private theorem chacha20Block_setup_ct {Q : PostG LeakTrace []} {X : XPostG Leak
       dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
       exact hL 7 (0#64, ()) m4 _ ⟨0, by decide, by omega, rfl, by fperm hm4,
         by simp [trPre, List.append_assoc]⟩)
-  · simp only [Blocks.get_here]; ct_step_pure
+  · simp only [Blocks.get_here]; frecipe csp
     have hmO : (region out64 64 ⋆ (region key32 32 ⋆ region nonce12 12 ⋆ R)) mk := by fperm hmk
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmO (off := 48) rfl (by decide) h64
       fun mk1 hmk1 => ?_
     have hmk1N : (region nonce12 12 ⋆ (region out64 64 ⋆ region key32 32 ⋆ R)) mk1 := by fperm hmk1
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmk1N (off := 0) (by simp) (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmk1N (off := 4) rfl (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmk1N (off := 8) rfl (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmk1 (off := 52) rfl (by decide) h64
       fun mk2 hmk2 => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmk2 (off := 56) rfl (by decide) h64
       fun mk3 hmk3 => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmk3 (off := 60) rfl (by decide) h64
       fun mk4 hmk4 => ?_
     dsimp only [Arg.val]
     try simp only [BitVec.add_zero] at *
     simpa only [htrk, trPre, trMid, List.append_assoc, List.cons_append, List.nil_append] using
       hcont mk4 (by fperm hmk4)
-  · subst hki; simp only [Blocks.get_here]; ct_step_pure
+  · subst hki; simp only [Blocks.get_here]; frecipe csp
     have hmlK : (region key32 32 ⋆ (region out64 64 ⋆ region nonce12 12 ⋆ R)) ml := by fperm hml
     have hmlO : (region out64 64 ⋆ (region key32 32 ⋆ region nonce12 12 ⋆ R)) ml := by fperm hml
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmlK (off := 4 * k) rfl
       (by rw [hi32]; omega) h32 fun _ => ?_
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmlO (off := 16 + 4 * k)
       (by exact bv_add_ofNat_ofNat out64 16 (4 * k)) (by rw [hi32]; omega) h64 fun ml1 hml1 => ?_
-    ct_step_pure
+    frecipe csp
     rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hki1, hult⟩ := bv64_cultl_decide (by decide : 0 < 4) (by decide : 4 * 8 < 2 ^ 64) hk
     rw [show BitVec.ofNat 64 (4 * k) + 4 = BitVec.ofNat 64 (4 * (k + 1)) from hki1,
@@ -1609,7 +1611,7 @@ private theorem chacha20Block_rounds_ct {Q : PostG LeakTrace []} {X : XPostG Lea
       exact hL 9 (10#32, ()) m tr₀ ⟨10, by decide, by decide, rfl, rfl, hm, rfl⟩)
   subst hcnt; simp only [Blocks.get_here]
   refine chacha20DoubleRound_ct_steps hml fun m8 hm8 => ?_
-  ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+  frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   have hcnt1 : BitVec.ofNat 32 r - 1 = BitVec.ofNat 32 (r - 1) := bv32_sub_one r hr1 (by omega)
   have hmoreEq : (BitVec.ofNat 32 (r - 1) != 0) = decide (r - 1 ≠ 0) :=
     bv32_bne_zero (r - 1) (by omega)
@@ -1667,7 +1669,7 @@ private theorem chacha20Block_feedforward_ct {Q : PostG LeakTrace []} {X : XPost
       .load i32 (out64 + 56), .store i32 (out64 + 56),
       .load i32 (out64 + 60), .store i32 (out64 + 60) ]
   have hmO : (region out64 64 ⋆ (region key32 32 ⋆ region nonce12 12 ⋆ R)) m := by fperm hm
-  unfold chacha20BlockFeedforwardK; ct_step_pure
+  unfold chacha20BlockFeedforwardK; frecipe csp
   refine step_addWordAtK_ct 0 _ (by decide) h64 hmO fun mr1 hmr1 => ?_
   refine step_addWordAtK_ct 4 _ (by decide) h64 hmr1 fun mr2 hmr2 => ?_
   refine step_addWordAtK_ct 8 _ (by decide) h64 hmr2 fun mr3 hmr3 => ?_
@@ -1688,19 +1690,19 @@ private theorem chacha20Block_feedforward_ct {Q : PostG LeakTrace []} {X : XPost
       refine hL 7 (0#64, ()) mr4 _ ⟨0, by decide, by omega, rfl, by fperm hmr4, ?_⟩
       simp only [trAddPre, BitVec.ofNat_eq_ofNat, Nat.sub_zero, List.append_assoc,
         List.cons_append, List.nil_append])
-  · simp only [Blocks.get_here]; ct_step_pure
+  · simp only [Blocks.get_here]; frecipe csp
     have hmfO : (region out64 64 ⋆ (region key32 32 ⋆ region nonce12 12 ⋆ R)) mf := by fperm hmf
     refine step_addWordAtK_ct 48 _ (by decide) h64 hmfO fun mf1 hmf1 => ?_
     have hmf1N : (region nonce12 12 ⋆ (region out64 64 ⋆ region key32 32 ⋆ R)) mf1 := by fperm hmf1
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmf1N (off := 0) (by simp) (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmf1N (off := 4) rfl (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmf1N (off := 8) rfl (by decide) h12
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine step_addWordAtK_ct 52 _ (by decide) h64 hmf1 fun mf2 hmf2 => ?_
     refine step_addWordAtK_ct 56 _ (by decide) h64 hmf2 fun mf3 hmf3 => ?_
     refine step_addWordAtK_ct 60 _ (by decide) h64 hmf3 fun mf4 hmf4 => ?_
@@ -1716,17 +1718,17 @@ private theorem chacha20Block_feedforward_ct {Q : PostG LeakTrace []} {X : XPost
         List.nil_append] using htrf
     simpa only [trAddPre, trPost, BitVec.add_zero, BitVec.ofNat_eq_ofNat, List.append_assoc,
       List.cons_append, List.nil_append] using (htrEnd ▸ hQ mf4 hmf4')
-  · subst hai; simp only [Blocks.get_here]; ct_step_pure
+  · subst hai; simp only [Blocks.get_here]; frecipe csp
     have hmlK : (region key32 32 ⋆ (region out64 64 ⋆ region nonce12 12 ⋆ R)) ml := by fperm hml
     have hmlO : (region out64 64 ⋆ (region key32 32 ⋆ region nonce12 12 ⋆ R)) ml := by fperm hml
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmlK (off := 4 * k) rfl
       (by rw [hi32]; omega) h32 fun _ => ?_
     refine wpGen_ct_load_region (Or.inr (Or.inl rfl)) hmlO (off := 16 + 4 * k)
       (by exact bv_add_ofNat_ofNat out64 16 (4 * k)) (by rw [hi32]; omega) h64 fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inr (Or.inl rfl)) hmlO (off := 16 + 4 * k)
       (by exact bv_add_ofNat_ofNat out64 16 (4 * k)) (by rw [hi32]; omega) h64 fun ml1 hml1 => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hai1, hult⟩ := bv64_cultl_decide (by decide : 0 < 4) (by decide : 4 * 8 < 2 ^ 64) hk
     simp only [BitVec.ofNat_eq_ofNat] at *
     rw [show BitVec.ofNat 64 (4 * k) + 4#64 = BitVec.ofNat 64 (4 * (k + 1)) from hai1,
@@ -1804,7 +1806,7 @@ private theorem chacha20XorCore_tail_gen_ct {Γ : WpEnvG LeakTrace}
   have hregKn : region kn44 44 = (region kn44 32 ⋆ region (kn44 + 32) 12) := by
     rw [show (44 : Nat) = 32 + 12 from rfl, region_split (le_pow64_of_le64 (by decide))]
     simp only [BitVec.ofNat_eq_ofNat]
-  unfold chacha20XorTailK; ct_step_pure
+  unfold chacha20XorTailK; frecipe csp
   rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   rw [bv64_bne_zero rem (by omega)]
   refine ⟨fun hhas => ?_, fun hzero => ?_⟩
@@ -1832,7 +1834,7 @@ private theorem chacha20XorCore_tail_gen_ct {Γ : WpEnvG LeakTrace}
           rw [← hregKn] at h1; fperm h1
         refine hL (rem - 1) (0#64, ()) m1 _ ⟨0, hremPos, by omega, rfl, hm1', ?_⟩
         simp [chacha20XorTailLeak, hremNe, List.append_assoc])
-    subst hi; simp only [Blocks.get_here]; ct_step_pure
+    subst hi; simp only [Blocks.get_here]; frecipe csp
     have hi8 : i8.bytes = 1 := rfl
     obtain ⟨F_in, hmlI⟩ := hIn (F := region ks64 64 ⋆ region kn44 44 ⋆ R) (m := ml) (by fperm hml)
     have hmlK : (region ks64 64 ⋆ (region out n ⋆ inReg ⋆ region kn44 44 ⋆ R)) ml := by fperm hml
@@ -1841,10 +1843,10 @@ private theorem chacha20XorCore_tail_gen_ct {Γ : WpEnvG LeakTrace}
       (bv_add_ofNat_ofNat inp (64 * nb) k) (by rw [hi8]; omega) (Nat.le_of_lt hnLt) fun _ => ?_
     refine wpGen_ct_load_region (Or.inl rfl) hmlK (off := k) rfl (by rw [hi8]; omega) h64
       fun _ => ?_
-    ct_step_pure
+    frecipe csp
     refine wpGen_ct_store_region (Or.inl rfl) hmlO (off := 64 * nb + k)
       (bv_add_ofNat_ofNat out (64 * nb) k) (by rw [hi8]; omega) (Nat.le_of_lt hnLt) fun m2 hm2 => ?_
-    ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+    frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     obtain ⟨hi1, hult⟩ := bv64_cultl_decide1 (by omega : rem < 2 ^ 64) hk
     rw [show BitVec.ofNat 64 k + 1 = BitVec.ofNat 64 (k + 1) from hi1,
       show (BitVec.ofNat 64 (k + 1)).ult (BitVec.ofNat 64 rem) = decide (k + 1 < rem) from hult]
@@ -1920,7 +1922,7 @@ private theorem chacha20XorCore_block64_gen_ct {Γ : WpEnvG LeakTrace}
       dsimp only [wpGen, ObsSem.ct, vals, Arg.val]
       refine hLW 7 (0#64, ()) m1 trBlkStart ⟨0, by decide, by omega, rfl, hm1Full, ?_⟩
       simp [trBlkStart, List.append_assoc])
-  subst hj; simp only [Blocks.get_here]; ct_step_pure
+  subst hj; simp only [Blocks.get_here]; frecipe csp
   have hi64 : i64.bytes = 8 := rfl
   obtain ⟨F_in, hmwI⟩ := hIn (F := region ks64 64 ⋆ region kn44 44 ⋆ R) (m := mw) (by fperm hmw)
   have hmwK : (region ks64 64 ⋆ (region out n ⋆ inReg ⋆ region kn44 44 ⋆ R)) mw := by fperm hmw
@@ -1930,11 +1932,11 @@ private theorem chacha20XorCore_block64_gen_ct {Γ : WpEnvG LeakTrace}
     fun _ => ?_
   refine wpGen_ct_load_region (Or.inr (Or.inr rfl)) hmwK (off := 8 * w) rfl
     (by rw [hi64]; omega) h64 fun _ => ?_
-  ct_step_pure
+  frecipe csp
   refine wpGen_ct_store_region (Or.inr (Or.inr rfl)) hmwO (off := 64 * blk + 8 * w)
     (bv_add_ofNat_ofNat out (64 * blk) (8 * w)) (by rw [hi64]; omega)
     (Nat.le_of_lt hnLt) fun m2 hm2 => ?_
-  ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+  frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
   obtain ⟨hj1, hult⟩ := bv64_cultl_decide (by decide : 0 < 8) (by decide : 8 * 8 < 2 ^ 64) hw
   rw [show BitVec.ofNat 64 (8 * w) + 8 = BitVec.ofNat 64 (8 * (w + 1)) from hj1,
     show (BitVec.ofNat 64 (8 * (w + 1))).ult 64 = decide (w + 1 < 8) from hult]
@@ -1978,7 +1980,7 @@ public theorem chacha20XorCore_gen_ct {Γ : WpEnvG LeakTrace}
     Func.wpGen ObsSem.ct Γ chacha20XorCoreBody
       (out, ks64, inp, BitVec.ofNat 64 n, kn44, ctr0, ()) m tr₀ Q X := by
   let nb := n / 64; let rem := n % 64; let bOff := BitVec.ofNat 64 (64 * nb)
-  dsimp only [Func.wpGen, chacha20XorCoreBody]; ct_step_pure
+  dsimp only [Func.wpGen, chacha20XorCoreBody]; frecipe csp
   refine wpGen_join_group
     (fun (rop, rip, rlen, _, ()) mT trT =>
       rop = out + bOff ∧ rip = inp + bOff ∧ rlen = BitVec.ofNat 64 rem ∧
@@ -1990,7 +1992,7 @@ public theorem chacha20XorCore_gen_ct {Γ : WpEnvG LeakTrace}
     refine chacha20XorCore_tail_gen_ct hblk hIn hnLt (Nat.mod_lt n (by decide))
       (Nat.div_add_mod n 64) hmT fun m' hm' => ?_
     simpa only [htrT, chacha20XorCoreLeak, nb, rem, bOff, List.append_assoc] using hQ m' hm'
-  · ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+  · frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
     have h64Eq : ((64 : BitVec 64).ule (BitVec.ofNat 64 n)) = decide (64 ≤ n) := by
       rw [Bool.eq_iff_iff, BitVec.ule_iff_toNat_le, decide_eq_true_eq, BitVec.toNat_ofNat,
         Nat.mod_eq_of_lt hnLt]; rfl
@@ -2026,7 +2028,7 @@ public theorem chacha20XorCore_gen_ct {Γ : WpEnvG LeakTrace}
         have := Nat.mul_le_mul_left 64 (by omega : blk + 1 ≤ nb)
         have := Nat.mul_div_le n 64; omega
       refine chacha20XorCore_block64_gen_ct hblk hIn hnLt hblkBound hmb fun mw hmw => ?_
-      ct_step_pure; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
+      frecipe csp; rw [wpGen_ct_jnz_eq]; dsimp only [Arg.val]
       have hcop1 : out + BitVec.ofNat 64 (64 * blk) + 64 =
           out + BitVec.ofNat 64 (64 * (blk + 1)) := by
         simpa [Nat.mul_add] using bv_add_ofNat_ofNat out (64 * blk) 64

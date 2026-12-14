@@ -373,7 +373,7 @@ private theorem eval_fe52BinCore {Γ : Env} {B : Nat → Nat × Nat} {mag : Nat}
   dsimp only [Func.wp, mkFe52BinLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
   have hmatch : ∀ (i : Nat) (hi : i < 5),
@@ -412,7 +412,7 @@ private theorem eval_fe52UnaryCore {Γ : Env} {B : Nat → Nat × Nat} {mag : Na
   dsimp only [Func.wp, mkFe52UnaryLowerFn]
   refine lowerListK_spec (B := B) hB hcs hin (CacheOk.nil B _) fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, hesLen]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, hesLen]
   have hmatch : ∀ (i : Nat) (hi : i < 5),
@@ -481,7 +481,7 @@ public theorem fe52_mulSched_correct (Γ : Env) (order swap : List Nat) (reload 
   refine lowerListSchedK_spec order swap reload hB hcs hin (CacheOk.nil _ _)
     fun slots _ hlen hslots _ => ?_
   refine storeArgsK_spec (by simp [hout0, hlen, fe52MulExprs_len]) hm fun m' hm' => ?_
-  t_wp_unfold
+  dsimp only [wp, vals]
   let rs := (slots.map Slot.loArg).map Arg.val
   have hrsLen : rs.length = 5 := by simp [rs, hlen, fe52MulExprs_len]
   refine hQ rs m' hrsLen (fe52MulRel_of_match hrsLen ha hb fun i hi => ?_) hm'
