@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
+import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.SlabChain
@@ -59,10 +60,10 @@ private theorem reg_pad_i8 (a : BitVec 64) (k n : Nat) (hk : k ≤ n) (hle : n �
   simpa only [Nat.one_mul] using reg_pad_bits 1 a k n (by omega) hle m hm
 
 private theorem sep_pair_merge {A P As Ps : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ P) ⋆ (As ⋆ Ps)) m) : ((A ⋆ As) ⋆ (P ⋆ Ps)) m := by sep_ac h
+    (h : ((A ⋆ P) ⋆ (As ⋆ Ps)) m) : ((A ⋆ As) ⋆ (P ⋆ Ps)) m := by fperm h
 
 private theorem sep_pair_split {A P As Ps : Mem 64 → Prop} {m : Mem 64}
-    (h : ((A ⋆ As) ⋆ (P ⋆ Ps)) m) : ((A ⋆ P) ⋆ (As ⋆ Ps)) m := by sep_ac h
+    (h : ((A ⋆ As) ⋆ (P ⋆ Ps)) m) : ((A ⋆ P) ⋆ (As ⋆ Ps)) m := by fperm h
 
 private noncomputable abbrev rc8 (a : BitVec 64) (n : Nat) (v : BitVec 8) (hf : n ≤ 2 ^ 64) :
     RegCast :=
@@ -424,7 +425,7 @@ private theorem sep_peel_blocks_repack
     ((V ⋆ WV ⋆ LM ⋆ WVC ⋆ RPR ⋆ TMK ⋆ TRC ⋆ WSTK ⋆ MSTK ⋆ GU ⋆ LL) ⋆
      (MRK ⋆ PH ⋆ PT ⋆ PB ⋆ WB ⋆ FL ⋆ LV ⋆ RSN ⋆ HP ⋆ PS ⋆ QP ⋆ QN ⋆ QS ⋆ FT ⋆ FD ⋆ SC ⋆ SG) ⋆
      (TRL ⋆ TP ⋆ TMP ⋆ MC ⋆ SHR ⋆ WS ⋆ W1 ⋆ W2 ⋆ AR ⋆ DEL ⋆ RD ⋆ EXT ⋆ SBF) ⋆
-     (PADB ⋆ PA ⋆ PB2 ⋆ PC ⋆ PLL ⋆ SLK)) m := sep_ac h
+     (PADB ⋆ PA ⋆ PB2 ⋆ PC ⋆ PLL ⋆ SLK)) m := by fperm h
 
 /-- Peel `region (hp + 1152#64) (avail - 1152)` into pre-arrays for `zero_tables_part1`/`part2`
 plus `initDynArrsMem` and `initPad`. -/
@@ -533,7 +534,7 @@ public theorem full_avail_to_pre_arrays {hd : FullHdr} {hp : BitVec 64} {avail :
 
 private theorem sep_u32_5_repack {A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 : Mem 64 → Prop} {m : Mem 64}
     (h : ((A1 ⋆ B1) ⋆ (A2 ⋆ B2) ⋆ (A3 ⋆ B3) ⋆ (A4 ⋆ B4) ⋆ (A5 ⋆ B5)) m) :
-    ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5) ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5)) m := sep_ac h
+    ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5) ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5)) m := by fperm h
 
 private theorem initRegs_u32_block {a1 a2 a3 a4 a5 : BitVec 64} {k1 k2 k3 k4 k5 ub : Nat}
     (ha2 : a2 = a1 + BitVec.ofNat 64 ub) (ha3 : a3 = a2 + BitVec.ofNat 64 ub)
@@ -645,17 +646,17 @@ private theorem initRegs_tail_block {hd : FullHdr} {hp : BitVec 64} {avail : Nat
 
 private theorem sep_init_regs_repack {B L1 L2 L3 T PB PA PC PD PLL SLK : Mem 64 → Prop}
     {m : Mem 64} (h : ((B ⋆ L1 ⋆ L2 ⋆ L3 ⋆ T) ⋆ (PB ⋆ PA ⋆ PC ⋆ PD ⋆ PLL ⋆ SLK)) m) :
-    ((B ⋆ PB) ⋆ (L1 ⋆ PA) ⋆ (L2 ⋆ PC) ⋆ (L3 ⋆ PD) ⋆ (T ⋆ PLL ⋆ SLK)) m := sep_ac h
+    ((B ⋆ PB) ⋆ (L1 ⋆ PA) ⋆ (L2 ⋆ PC) ⋆ (L3 ⋆ PD) ⋆ (T ⋆ PLL ⋆ SLK)) m := by fperm h
 
 private theorem sep_u32_5_block_repack {A1 A2 A3 A4 A5 B1 B2 B3 B4 B5 : Mem 64 → Prop}
     {m : Mem 64} (h : ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5) ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5)) m) :
-    ((A1 ⋆ B1) ⋆ (A2 ⋆ B2) ⋆ (A3 ⋆ B3) ⋆ (A4 ⋆ B4) ⋆ (A5 ⋆ B5)) m := sep_ac h
+    ((A1 ⋆ B1) ⋆ (A2 ⋆ B2) ⋆ (A3 ⋆ B3) ⋆ (A4 ⋆ B4) ⋆ (A5 ⋆ B5)) m := by fperm h
 
 private theorem sep_tail_20_repack {A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 A12 A12b A13 A14 A15
     A16 A17 A18 A19 : Mem 64 → Prop} {m : Mem 64}
     (h : ((A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ A12 ⋆ A13 ⋆ A14 ⋆ A15 ⋆
       A16 ⋆ A17 ⋆ A18) ⋆ A12b ⋆ A19) m) : (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆
-      A11 ⋆ A12 ⋆ A12b ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ A19) m := sep_ac h
+      A11 ⋆ A12 ⋆ A12b ⋆ A13 ⋆ A14 ⋆ A15 ⋆ A16 ⋆ A17 ⋆ A18 ⋆ A19) m := by fperm h
 
 /-- Collapse raw `initArrsRegionsMem hd avail` into `region (hp + 1152#64) (avail - 1152)`. -/
 public theorem initArrsRegionsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail : Nat}
@@ -718,38 +719,7 @@ private theorem sepL_to_initArrsRegions {v wv lm wvc rpr tmk trc wstk mstk gu ll
       wb) ⋆ (fl ⋆ lv ⋆ rsn ⋆ trl ⋆ tp) ⋆ (tmp ⋆ hp ⋆ ps ⋆ mc ⋆ shr) ⋆ (qp ⋆ qn ⋆ qs ⋆ ft ⋆ fd) ⋆
       (wvc ⋆ rpr ⋆ ws ⋆ w1 ⋆ w2 ⋆ tmk ⋆ trc ⋆ sc ⋆ sg ⋆ mstk ⋆ gu ⋆ ll ⋆ ar ⋆ wstk ⋆ del ⋆ rd ⋆
       ext ⋆ sbf)) ⋆ pad) m := by
-  refine sep_mono (fun m0 hm0 => ?_) h
-  let gV := sepL [v, wv, lm]; let gT1 := sepL [wvc, rpr, tmk, trc, wstk, mstk, gu, ll]
-  let gMrk := sepL [mrk, ph, pt, pb, wb]; let gFl := sepL [fl, lv, rsn]
-  let gHp := sepL [hp, ps]; let gQp := sepL [qp, qn, qs, ft, fd]; let gSc := sepL [sc, sg]
-  let gTrl := sepL [trl, tp]; let gTmp := sepL [tmp, mc, shr]
-  let gT3 := (sepL [ws, w1, w2] ⋆ sepL [ar]) ⋆ sepL [del, rd, ext, sbf]
-  have h1 : ((gV ⋆ gT1) ⋆ ((((gMrk ⋆ gFl) ⋆ gHp) ⋆ (gQp ⋆ gSc)) ⋆
-      ((gTrl ⋆ gTmp) ⋆ gT3))) m0 := by
-    rw [show [v, wv, lm, wvc, rpr, tmk, trc, wstk, mstk, gu, ll, mrk, ph, pt, pb, wb, fl, lv, rsn,
-        hp, ps, qp, qn, qs, ft, fd, sc, sg, trl, tp, tmp, mc, shr, ws, w1, w2, ar, del, rd, ext,
-        sbf] = ([v, wv, lm] ++ [wvc, rpr, tmk, trc, wstk, mstk, gu, ll]) ++
-        (((([mrk, ph, pt, pb, wb] ++ [fl, lv, rsn]) ++ [hp, ps]) ++
-          ([qp, qn, qs, ft, fd] ++ [sc, sg])) ++
-         (([trl, tp] ++ [tmp, mc, shr]) ++ (([ws, w1, w2] ++ [ar]) ++ [del, rd, ext, sbf])))
-      from rfl] at hm0
-    simpa only [sepL_append] using hm0
-  have h2 : ((gV ⋆ gT1) ⋆ (gMrk ⋆ (gFl ⋆ gTrl) ⋆ (gHp ⋆ gTmp) ⋆ gQp ⋆ (gSc ⋆ gT3))) m0 :=
-    sep_mono_r (fun _ hp => sep_ac hp) h1
-  have h3 : ((gV ⋆ gMrk) ⋆ (gFl ⋆ gTrl) ⋆ (gHp ⋆ gTmp) ⋆ gQp ⋆ (gT1 ⋆ (gSc ⋆ gT3))) m0 :=
-    sep_ac h2
-  refine sep_mono2 (sep_mono2 (sep_mono2 (sep_mono2
-      (fun _ hg => by rw [← sepL_append] at hg; exact hg)
-      (fun _ hg => by rw [← sepL_append] at hg; exact hg))
-    (fun _ hg => by dsimp only [gHp, gTmp, sepL, sepFoldL] at hg; exact sep_ac hg))
-    (fun _ hg => hg)) (fun mT hg => ?_) m0 h3
-  dsimp only [gT1, gT3] at hg
-  rw [show [wvc, rpr, tmk, trc, wstk, mstk, gu, ll] =
-      (([wvc, rpr] ++ [tmk, trc]) ++ [wstk]) ++ [mstk, gu, ll] from rfl] at hg
-  have hg' : (sepL [wvc, rpr] ⋆ sepL [ws, w1, w2] ⋆ sepL [tmk, trc] ⋆ gSc ⋆
-      sepL [mstk, gu, ll] ⋆ sepL [ar] ⋆ sepL [wstk] ⋆ sepL [del, rd, ext, sbf]) mT := by
-    simp only [sepL_append] at hg; exact sep_ac hg
-  simp only [gSc, ← sepL_append] at hg'; exact hg'
+  dsimp only [sepL, sepFoldL] at h; fperm h
 
 /-- Collapse `initStateArrsMem hd avail a` back into `region (hp + 1152#64) (avail - 1152)`. -/
 public theorem initStateArrsMem_to_region {hd : FullHdr} {hp : BitVec 64} {avail : Nat}

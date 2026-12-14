@@ -133,51 +133,7 @@ public theorem detZeroTables2Spec_le (ρ₁ : Placement) :
     ftrl, fdec, sc, sig, R, hmx, l1, l2, l3, l4, l5, l6, l7, l8, l9, l10, l11, l12, l13,
     l14, l15, l16, l17, hm, hQ⟩
 
-/-! ## 2. Private Separation & `InitStateHdrOk` Builders -/
-
-private theorem sep_st_unfocus_hdr {H B1 R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ (B1 ⋆ R2 ⋆ R)) m) : (B1 ⋆ H ⋆ (R2 ⋆ R)) m := sep_ac h
-
-private theorem sep_st_pull_reg {B1 H R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B1 ⋆ H ⋆ (R2 ⋆ R)) m) : (R2 ⋆ (B1 ⋆ H ⋆ R)) m := sep_ac h
-
-private theorem sep_st_for_zt1 {P1 P2 DYN PAD B1 H R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((P1 ⋆ P2 ⋆ DYN ⋆ PAD) ⋆ (B1 ⋆ H ⋆ R)) m) :
-    ((H ⋆ P1) ⋆ (B1 ⋆ P2 ⋆ DYN ⋆ PAD ⋆ R)) m := sep_ac h
-
-private theorem sep_st_for_zt2 {H P1 B1 P2 DYN PAD R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ P1) ⋆ (B1 ⋆ P2 ⋆ DYN ⋆ PAD ⋆ R)) m) :
-    ((H ⋆ P2) ⋆ (B1 ⋆ P1 ⋆ DYN ⋆ PAD ⋆ R)) m := sep_ac h
-
-private theorem sep_st_finish {H P2 B1 P1 DYN PAD R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ P2) ⋆ (B1 ⋆ P1 ⋆ DYN ⋆ PAD ⋆ R)) m) :
-    (B1 ⋆ H ⋆ (P1 ⋆ P2 ⋆ DYN ⋆ PAD) ⋆ R) m := sep_ac h
-
-private theorem sep_st_zt1_call
-    {H A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11)) ⋆ Rest) m) :
-    (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt1_ret
-    {H A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ Rest) m) :
-    ((H ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11)) ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt2_call
-    {H B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 B13 B14 B15 B16 B17 Rest : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : ((H ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17)) ⋆ Rest) m) :
-    (H ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17 ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt2_ret
-    {H B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 B13 B14 B15 B16 B17 Rest : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (H ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17 ⋆ Rest) m) :
-    ((H ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17)) ⋆ Rest) m := sep_ac h
+/-! ## 2. Private `InitStateHdrOk` Builders -/
 
 private theorem wcap_pos_of_avail_dyn {adyn : Nat} (had : 40 ≤ adyn) :
     1 ≤ fullInitWp adyn := by
@@ -338,8 +294,7 @@ private theorem init_state_pack_arrs_det {hd3 : FullHdr} {hdr_addr : BitVec 64} 
   refine ⟨a', ?_⟩
   have hdyneq : initDynArrsMem hd3 a = initDynArrsMem hd3 a' := rfl
   rw [hdyneq] at hm
-  unfold initStateArrsMem
-  exact sep_st_finish hm
+  fperm [initStateArrsMem] hm
 
 /-! ## 3. Public Post-Arenas Tail for `detEnv ρ₁` -/
 
@@ -394,15 +349,12 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
               (Arg.var hdr_addr, PUnit.unit)
               fun _ =>
               Expr.ret (Arg.imm true, PUnit.unit)) m2 := by
-  have hm' : (Eq ((((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc).At hdr_addr) ⋆
-      (bytes cnf_ptr cnfBytes ⋆
-        region (hdr_addr + fullHdrBytes64) (avail.toNat - fullHdrBytes) ⋆ R)) m2 := sep_ac hm
   have hfx_lt : Spec.Internal.fullFixedBytes max_v.toNat < 2 ^ 64 :=
     Nat.lt_trans (fullFixedBytes_lt hmax_lt) (by decide)
   have hadyn_to : (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat =
       avail.toNat - Spec.Internal.fullFixedBytes max_v.toNat - dn.toNat := by grind
   c0_hcall hArenas
-  refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, hm', ?_⟩
+  refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, by fperm hm, ?_⟩
   intro m1 hm1
   c0_hfast_nogrp
   c0_hcall hInitHdr
@@ -418,9 +370,15 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
   have hsOk := initArenas_initHeader_hdrOk_det (fuel := fuel) hd_eq hmv_lt hnc_lt
     rfl rfl rfl rfl hparse hj hdrop h1152 hfit
     hmax_ge hmax_lt hdc_lt hec_lt hsc_lt hadyn_40 hsz_ok
-  have hAll : AllDataArrsInRData ρ₁ _ :=
+  let hd3 := initHeaderUpd (initArenasUpd
+    (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
+    hdr_addr max_v.toNat
+    (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
+    (BitVec.ofNat 64 mv) max_v fuel
+  have hAll : AllDataArrsInRData ρ₁ hd3 :=
     AllDataArrsInRData_of_initStateHdrOk hcarve hav_rdata hsOk
-  have hm3_un := sep_st_pull_reg (sep_st_unfocus_hdr hm3)
+  have hm3_un : (region (hdr_addr + fullHdrBytes64) (avail.toNat - fullHdrBytes) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ Eq (hd3.At hdr_addr) ⋆ R)) m3 := by fperm hm3
   obtain ⟨vals, wvals, lmrk, mrk, ph, ptgt, pbst, wbst,
     wvec, repr, tmk, trc, mstk, gu, ll, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl, fdec,
     sc_arr, sig_arr, dynArr,
@@ -430,84 +388,34 @@ public theorem init_state_post_arenas_det (Γ : Env) (ρ₁ : Placement)
       hm3_un |> fun h => by
         simp only [sep_ex_l, sep_pure_l] at h
         exact h
-  have hm_zt1 := sep_st_for_zt1 hm_pre
-  rw [prePart1Arrs_eq] at hm_zt1
-  have hmdepth_eq : ((initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel).min_depth).toNat =
-      Spec.Internal.fullMinDepthOf max_v.toNat := by
-    have hpt : (initHeaderUpd (initArenasUpd
-        (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-        hdr_addr max_v.toNat
-        (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-        (BitVec.ofNat 64 mv) max_v fuel).min_depth =
-        BitVec.ofNat 64 (Spec.Internal.fullMinDepthOf max_v.toNat) := by
-      have hp := hsOk.ptrs_eq
-      rw [← hp]
-      rfl
+  have hmdepth_eq : hd3.min_depth.toNat = Spec.Internal.fullMinDepthOf max_v.toNat := by
+    have hpt : hd3.min_depth = BitVec.ofNat 64 (Spec.Internal.fullMinDepthOf max_v.toNat) := by
+      have hp : initPtrsUpd hd3 hdr_addr hd3.max_vars.toNat = hd3 := hsOk.ptrs_eq
+      rw [← hp]; rfl
     rw [hpt, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
       (Nat.lt_of_le_of_lt (Proofs.Internal.fullMinDepthOf_le max_v.toNat)
         (by decide : 1000 < 2 ^ 64))]
+  rw [prePart1Arrs_eq] at hm_pre
   c0_hfast_nogrp
   c0_hcall hZt1
   refine ⟨_, vals, wvals, lmrk, wvec, repr, tmk, trc, dynArr.wstk, mstk, gu, ll, _,
     hAll, hsOk.max_vars_lt, by rw [hmdepth_eq]; exact Proofs.Internal.fullMinDepthOf_le _,
     hsOk.wcap_lt, hv, hwv, hlm, hwvc, hrp, htm, htr, dynArr.ok.2.2.2.2.2.2.2.2.2.1,
-    by rw [hmdepth_eq]; exact hms, hgu, hll, sep_st_zt1_call hm_zt1, ?_⟩
+    by rw [hmdepth_eq]; exact hms, hgu, hll, by fperm hm_pre, ?_⟩
   intro m4 _ hm4
-  have hm4_z := sep_st_zt1_ret hm4
-  rw [hmdepth_eq] at hm4_z
-  change ((Eq ((initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel).At hdr_addr) ⋆
-    initZeroedPart1Arrs (initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel)
-      (if 0 < (initHeaderUpd (initArenasUpd
-        (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-        hdr_addr max_v.toNat
-        (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-        (BitVec.ofNat 64 mv) max_v fuel).wcap.toNat
-       then dynArr.wstk.set 0 0#32 else dynArr.wstk)) ⋆ _) m4 at hm4_z
-  have hm4_zt2 := sep_st_for_zt2 hm4_z
-  rw [prePart2Arrs_eq] at hm4_zt2
+  rw [hmdepth_eq, prePart2Arrs_eq] at hm4
   c0_hfast_nogrp
   c0_hcall hZt2
   refine ⟨_, mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl,
     fdec, sc_arr, sig_arr, _, hAll, hsOk.max_vars_lt,
     hmk, hph, hpt, hpb, hwb, hfl, hlv, hrs, hhp, hps, hqp, hqn, hqs, hft, hfd,
-    hsc_l, hsg_l, sep_st_zt2_call hm4_zt2, ?_⟩
+    hsc_l, hsg_l, by fperm hm4, ?_⟩
   intro m5 hm5
-  have hm5_z := sep_st_zt2_ret hm5
-  change ((Eq ((initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel).At hdr_addr) ⋆
-    initZeroedPart2Arrs (initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel)) ⋆ _) m5 at hm5_z
-  have hwl' : (if 0 < (initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel).wcap.toNat
-      then dynArr.wstk.set 0 0#32 else dynArr.wstk).length =
-      (initHeaderUpd (initArenasUpd
-      (((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc)
-      hdr_addr max_v.toNat
-      (avail - BitVec.ofNat 64 (Spec.Internal.fullFixedBytes max_v.toNat) - dn).toNat)
-      (BitVec.ofNat 64 mv) max_v fuel).wcap.toNat := by
-    split <;> simp [dynArr.ok.2.2.2.2.2.2.2.2.2.1]
-  obtain ⟨a', hm_final⟩ := init_state_pack_arrs_det hwl' hm5_z
+  have hwl' : (if 0 < hd3.wcap.toNat then dynArr.wstk.set 0 0#32 else dynArr.wstk).length =
+      hd3.wcap.toNat := by
+    dsimp only [hd3]; split <;> simp [dynArr.ok.2.2.2.2.2.2.2.2.2.1]
+  obtain ⟨a', hm_final⟩ :=
+    init_state_pack_arrs_det hwl' (by fperm [initZeroedPart1Arrs, initZeroedPart2Arrs] hm5)
   c0_hfast_nogrp
   exact hOk _ a' j rest m5 hsOk hm_final
 

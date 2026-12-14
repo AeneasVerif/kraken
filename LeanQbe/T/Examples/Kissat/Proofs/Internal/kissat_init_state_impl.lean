@@ -48,55 +48,10 @@ open LeanQbe.T.Examples.Kissat.Src.Internal
 private theorem sep_st_dimacs_to_reg {B1 D1 R1 R2 REG R : Mem 64 → Prop} {m : Mem 64}
     (h : (B1 ⋆ D1 ⋆ (R1 ⋆ R2 ⋆ R)) m)
     (hconv : ∀ k, (D1 ⋆ R1) k → REG k) : (B1 ⋆ (REG ⋆ R2) ⋆ R) m := by
-  have h1 : ((D1 ⋆ R1) ⋆ (B1 ⋆ R2 ⋆ R)) m := sep_ac h
-  exact sep_ac (sep_mono hconv h1)
+  sep_frame h using [hconv]
 
 private theorem sep_st_focus_hdr {B1 H R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B1 ⋆ H ⋆ (R2 ⋆ R)) m) : (H ⋆ (B1 ⋆ R2 ⋆ R)) m := sep_ac h
-
-private theorem sep_st_unfocus_hdr {H B1 R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ (B1 ⋆ R2 ⋆ R)) m) : (B1 ⋆ H ⋆ (R2 ⋆ R)) m := sep_ac h
-
-private theorem sep_st_pull_reg {B1 H R2 R : Mem 64 → Prop} {m : Mem 64}
-    (h : (B1 ⋆ H ⋆ (R2 ⋆ R)) m) : (R2 ⋆ (B1 ⋆ H ⋆ R)) m := sep_ac h
-
-private theorem sep_st_for_zt1 {P1 P2 DYN PAD B1 H R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((P1 ⋆ P2 ⋆ DYN ⋆ PAD) ⋆ (B1 ⋆ H ⋆ R)) m) :
-    ((H ⋆ P1) ⋆ (B1 ⋆ P2 ⋆ DYN ⋆ PAD ⋆ R)) m := sep_ac h
-
-private theorem sep_st_for_zt2 {H P1 B1 P2 DYN PAD R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ P1) ⋆ (B1 ⋆ P2 ⋆ DYN ⋆ PAD ⋆ R)) m) :
-    ((H ⋆ P2) ⋆ (B1 ⋆ P1 ⋆ DYN ⋆ PAD ⋆ R)) m := sep_ac h
-
-private theorem sep_st_finish {H P2 B1 P1 DYN PAD R : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ P2) ⋆ (B1 ⋆ P1 ⋆ DYN ⋆ PAD ⋆ R)) m) :
-    (B1 ⋆ H ⋆ (P1 ⋆ P2 ⋆ DYN ⋆ PAD) ⋆ R) m := sep_ac h
-
-private theorem sep_st_zt1_call
-    {H A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : ((H ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11)) ⋆ Rest) m) :
-    (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt1_ret
-    {H A1 A2 A3 A4 A5 A6 A7 A8 A9 A10 A11 Rest : Mem 64 → Prop} {m : Mem 64}
-    (h : (H ⋆ A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11 ⋆ Rest) m) :
-    ((H ⋆ (A1 ⋆ A2 ⋆ A3 ⋆ A4 ⋆ A5 ⋆ A6 ⋆ A7 ⋆ A8 ⋆ A9 ⋆ A10 ⋆ A11)) ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt2_call
-    {H B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 B13 B14 B15 B16 B17 Rest : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : ((H ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17)) ⋆ Rest) m) :
-    (H ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17 ⋆ Rest) m := sep_ac h
-
-private theorem sep_st_zt2_ret
-    {H B1 B2 B3 B4 B5 B6 B7 B8 B9 B10 B11 B12 B13 B14 B15 B16 B17 Rest : Mem 64 → Prop}
-    {m : Mem 64}
-    (h : (H ⋆ B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17 ⋆ Rest) m) :
-    ((H ⋆ (B1 ⋆ B2 ⋆ B3 ⋆ B4 ⋆ B5 ⋆ B6 ⋆ B7 ⋆ B8 ⋆ B9 ⋆ B10 ⋆ B11 ⋆ B12 ⋆ B13 ⋆
-      B14 ⋆ B15 ⋆ B16 ⋆ B17)) ⋆ Rest) m := sep_ac h
+    (h : (B1 ⋆ H ⋆ (R2 ⋆ R)) m) : (H ⋆ (B1 ⋆ R2 ⋆ R)) m := by fperm h
 
 private theorem dimacs_tail_to_region {cnf_ptr hdr_addr : BitVec 64} {avail : Nat}
     {cnfBytes : List UInt8} {R : Mem 64 → Prop} (h1152 : 1152 ≤ avail) (hfit : avail ≤ 2 ^ 64)
@@ -124,11 +79,9 @@ private theorem fullHdr_tail_to_region {cnf_ptr hdr_addr : BitVec 64} {avail : N
     (hm : (Eq (hd.toBytes.At hdr_addr) ⋆
       (bytes cnf_ptr cnfBytes ⋆ (region (hdr_addr + 1152#64) (avail - 1152) ⋆ R))) m) :
     (bytes cnf_ptr cnfBytes ⋆ region hdr_addr avail ⋆ R) m := by
-  have h1 : (region hdr_addr 1152 ⋆
-      (bytes cnf_ptr cnfBytes ⋆ (region (hdr_addr + 1152#64) (avail - 1152) ⋆ R))) m :=
-    sep_mono (fun _ h => fullHdr_to_region hd hdr_addr h) hm
   have h2 : (bytes cnf_ptr cnfBytes ⋆
-      (region hdr_addr 1152 ⋆ region (hdr_addr + 1152#64) (avail - 1152)) ⋆ R) m := sep_ac h1
+      (region hdr_addr 1152 ⋆ region (hdr_addr + 1152#64) (avail - 1152)) ⋆ R) m := by
+    sep_frame hm; exact fun _ => fullHdr_to_region hd hdr_addr
   rw [show hdr_addr + 1152#64 = hdr_addr + BitVec.ofNat 64 1152 from rfl,
     ← region_split (n1 := 1152) (n2 := avail - 1152) (by omega),
     show 1152 + (avail - 1152) = avail by omega] at h2
@@ -164,7 +117,7 @@ private theorem split_hdr_dimacs {hdr_addr : BitVec 64} {avail : Nat}
   refine ⟨d, ?_⟩
   rw [show hdr_addr + BitVec.ofNat 64 32 = hdr_addr + 32#64 from rfl,
     show hdr_addr + BitVec.ofNat 64 (32 + 1120) = hdr_addr + 1152#64 from rfl] at hd
-  exact sep_ac hd
+  fperm [bytes] hd
 
 /-! ## 2. `KissatDimacs` to `FullHdr` Equivalence -/
 
@@ -493,11 +446,11 @@ private theorem sep_st_split_init {B1 R : Mem 64 → Prop} {hdr_addr : BitVec 64
     ∃ d : KissatDimacs,
       (B1 ⋆ Eq (d.At hdr_addr) ⋆
         (region (hdr_addr + 32#64) 1120 ⋆ region (hdr_addr + 1152#64) (avail - 1152) ⋆ R)) m := by
-  have hm1 : (region hdr_addr avail ⋆ (B1 ⋆ R)) m := sep_ac hm
+  have hm1 : (region hdr_addr avail ⋆ (B1 ⋆ R)) m := by fperm hm
   have hm2 := sep_mono (fun _ hr => split_hdr_dimacs h1152 hfit hr) hm1
   rw [sep_ex_l] at hm2
   obtain ⟨d, hd⟩ := hm2
-  exact ⟨d, sep_ac hd⟩
+  exact ⟨d, by fperm hd⟩
 
 private theorem load_dimacs_mv {d : KissatDimacs} {p : BitVec 64} {R : Mem 64 → Prop} {m : Mem 64}
     (hm : (Eq (d.At p) ⋆ R) m) : loadVal m i64 p = some d.mv := by
@@ -524,13 +477,13 @@ private theorem sep_st_dimacs_to_full_hdr {B1 R2 R : Mem 64 → Prop} {hdr_addr 
     {d' : KissatDimacs} {m : Mem 64}
     (hm : (B1 ⋆ Eq (d'.At hdr_addr) ⋆ (region (hdr_addr + 32#64) 1120 ⋆ R2 ⋆ R)) m) :
     ∃ hd0 : FullHdr, hd0.d = d' ∧ (B1 ⋆ Eq (hd0.At hdr_addr) ⋆ (R2 ⋆ R)) m := by
-  have hm1 : ((Eq (d'.At hdr_addr) ⋆ region (hdr_addr + 32#64) 1120) ⋆ (B1 ⋆ R2 ⋆ R)) m :=
-    sep_ac hm
+  have hm1 : ((Eq (d'.At hdr_addr) ⋆ region (hdr_addr + 32#64) 1120) ⋆ (B1 ⋆ R2 ⋆ R)) m := by
+    fperm hm
   have hm2 := sep_mono (fun _ hk => dimacs_region_to_fullHdr hk) hm1
   rw [sep_ex_l] at hm2
   obtain ⟨hd0, hhd⟩ := hm2
   rw [sep_pure_l] at hhd
-  exact ⟨hd0, hhd.1, sep_ac hhd.2⟩
+  exact ⟨hd0, hhd.1, by fperm hhd.2⟩
 
 private theorem init_state_pack_arrs {hd3 : FullHdr} {hdr_addr : BitVec 64} {avail : Nat}
     {wstk' : List (BitVec 32)}
@@ -557,8 +510,7 @@ private theorem init_state_pack_arrs {hd3 : FullHdr} {hdr_addr : BitVec 64} {ava
   refine ⟨a', ?_⟩
   have hdyneq : initDynArrsMem hd3 a = initDynArrsMem hd3 a' := rfl
   rw [hdyneq] at hm
-  unfold initStateArrsMem
-  exact sep_st_finish hm
+  fperm [initStateArrsMem] hm
 
 /-! ## 4. Main WP Proof for `kissat_init_state_impl` -/
 
@@ -613,7 +565,8 @@ private theorem init_state_zero_tables_wp (Γ : Env)
           (Arg.var hdr_addr, PUnit.unit)
           fun _ =>
           Expr.ret (Arg.imm true, PUnit.unit)) m3 := by
-  have hm3_un := sep_st_pull_reg (sep_st_unfocus_hdr hm3)
+  have hm3_un : (region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆
+      (bytes cnf_ptr cnfBytes ⋆ Eq (hd3.At hdr_addr) ⋆ R)) m3 := by fperm hm3
   obtain ⟨vals, wvals, lmrk, mrk, ph, ptgt, pbst, wbst,
     wvec, repr, tmk, trc, mstk, gu, ll, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl, fdec,
     sc_arr, sig_arr, dynArr,
@@ -623,36 +576,30 @@ private theorem init_state_zero_tables_wp (Γ : Env)
       hm3_un |> fun h => by
         simp only [sep_ex_l, sep_pure_l] at h
         exact h
-  have hm_zt1 := sep_st_for_zt1 hm_pre
-  rw [prePart1Arrs_eq] at hm_zt1
   have hmdepth_eq : hd3.min_depth.toNat = fullMinDepthOf hd3.max_vars.toNat := by
     have hpt_eq : hd3.min_depth = BitVec.ofNat 64 (fullMinDepthOf hd3.max_vars.toNat) :=
       congrArg FullHdr.min_depth hsOk.ptrs_eq.symm
     rw [hpt_eq, BitVec.toNat_ofNat, Nat.mod_eq_of_lt
       (Nat.lt_of_le_of_lt (fullMinDepthOf_le _) (by decide))]
+  rw [prePart1Arrs_eq] at hm_pre
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hZt1
   refine ⟨hd3, vals, wvals, lmrk, wvec, repr, tmk, trc, dynArr.wstk, mstk, gu, ll, _,
     hsOk.max_vars_lt, by rw [hmdepth_eq]; exact fullMinDepthOf_le _,
     hsOk.wcap_lt, hv, hwv, hlm, hwvc, hrp, htm, htr, dynArr.ok.2.2.2.2.2.2.2.2.2.1,
-    by rw [hmdepth_eq]; exact hms, hgu, hll, sep_st_zt1_call hm_zt1, ?_⟩
+    by rw [hmdepth_eq]; exact hms, hgu, hll, by fperm hm_pre, ?_⟩
   intro m4 _ hm4
-  have hm4_z := sep_st_zt1_ret hm4
-  rw [hmdepth_eq] at hm4_z
+  rw [hmdepth_eq, prePart2Arrs_eq] at hm4
   let wstk1 := if 0 < hd3.wcap.toNat then dynArr.wstk.set 0 0#32 else dynArr.wstk
-  change ((Eq (hd3.At hdr_addr) ⋆ initZeroedPart1Arrs hd3 wstk1) ⋆ _) m4 at hm4_z
-  have hm4_zt2 := sep_st_for_zt2 hm4_z
-  rw [prePart2Arrs_eq] at hm4_zt2
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hZt2
   refine ⟨hd3, mrk, ph, ptgt, pbst, wbst, fl, lvl, rsns, hpa, pos, qp, qn, qs, ftrl,
     fdec, sc_arr, sig_arr, _, hsOk.max_vars_lt,
     hmk, hph, hpt, hpb, hwb, hfl, hlv, hrs, hhp, hps, hqp, hqn, hqs, hft, hfd,
-    hsc_l, hsg_l, sep_st_zt2_call hm4_zt2, ?_⟩
+    hsc_l, hsg_l, by fperm hm4, ?_⟩
   intro m5 hm5
-  have hm5_z := sep_st_zt2_ret hm5
-  change ((Eq (hd3.At hdr_addr) ⋆ initZeroedPart2Arrs hd3) ⋆ _) m5 at hm5_z
   have hwl' : wstk1.length = hd3.wcap.toNat := by
     dsimp only [wstk1]; split <;> simp [dynArr.ok.2.2.2.2.2.2.2.2.2.1]
-  obtain ⟨a', hm_final⟩ := init_state_pack_arrs hwl' hm5_z
+  obtain ⟨a', hm_final⟩ :=
+    init_state_pack_arrs hwl' (by fperm [initZeroedPart1Arrs, initZeroedPart2Arrs] hm5)
   exact hOk hd3 a' j rest m5 hsOk hm_final
 
 private theorem init_state_post_arenas (Γ : Env)
@@ -703,16 +650,13 @@ private theorem init_state_post_arenas (Γ : Env)
               (Arg.var hdr_addr, PUnit.unit)
               fun _ =>
               Expr.ret (Arg.imm true, PUnit.unit)) m2 := by
-  have hm' : (Eq ((((hd0.set_delayed_cap dc).set_extend_cap ec).set_scratch_cap sc).At hdr_addr) ⋆
-      (bytes cnf_ptr cnfBytes ⋆
-        region (hdr_addr + 1152#64) (avail.toNat - 1152) ⋆ R)) m2 := sep_ac hm
   have hfx_le : fullFixedBytes max_v.toNat ≤ avail.toNat :=
     Nat.le_trans (Nat.le_add_right _ _) (Nat.le_trans (Nat.le_add_right _ _) hsz_max)
   have hadyn_to : (avail - BitVec.ofNat 64 (fullFixedBytes max_v.toNat) - dn).toNat =
       avail.toNat - fullFixedBytes max_v.toNat - dn.toNat :=
     adyn_bv_toNat hfx_le (Nat.le_trans (Nat.le_add_right _ _) hdn_le)
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hArenas
-  refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, hm', ?_⟩
+  refine ⟨_, _, hmax_lt, hdc_lt, hec_lt, by fperm hm, ?_⟩
   intro m1 hm1
   apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hInitHdr
   refine ⟨_, _, hm1, ?_⟩
@@ -730,7 +674,7 @@ private theorem init_state_post_arenas (Γ : Env)
   have hsOk := initArenas_initHeader_hdrOk (fuel := fuel) hd_eq hmv_lt hnc_lt
     rfl rfl rfl rfl hparse hj hdrop h1152 hfit
     hmax_ge hmax_lt hdc_lt hec_lt hsc_lt hadyn_40 hsz_ok
-  exact init_state_zero_tables_wp Γ hZt1 hZt2 hsOk hm3 hOk
+  exact init_state_zero_tables_wp Γ hZt1 hZt2 hsOk (by fperm hm3) hOk
 
 /-- Generic WP soundness proof for `kissat_init_state_impl` parameterized over the post-arenas
 call sequence (`kissat_init_arenas` → `kissat_init_header` → `kissat_zero_tables_part1..2`). -/
@@ -830,7 +774,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
         have h := dn_add_nc_lt_u64 (dn := 0) (Nat.zero_le _) hnc_lt
         rwa [Nat.zero_add] at h
       c0_hfast_nogrp
-      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
+      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ hm')
           (fun mv' nc' rest' hp => by
             rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩
             exact Or.inl (by
@@ -838,7 +782,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
               rw [hmv_mod, Nat.mod_eq_of_lt hf0_lt] at h
               exact Nat.lt_of_lt_of_le h
                 (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_add_right _ _))))
-      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ (sep_st_unfocus_hdr hm'_f))
+      · exact hFail m' (dimacs_tail_to_region h1152 hav64 _ hm')
           (fun mv' nc' rest' hp => by
             rw [hparse] at hp; rcases Option.some.inj hp with ⟨rfl, rfl, rfl⟩
             exact Or.inl (by
@@ -885,8 +829,7 @@ public theorem kissat_init_state_impl_wp_gen (Γ : Env)
           (BitVec.toNat_sub avail (BitVec.ofNat 64 (fullFixedBytes max_v.toNat))).symm
         have hnc_rem : nc * 40 + 136 ≤ rem.toNat := by
           rw [hrem_to]; exact Nat.le_sub_of_add_le' hmax_sz
-        obtain ⟨hd0, hd_eq, hm_hd⟩ :=
-          sep_st_dimacs_to_full_hdr (sep_st_unfocus_hdr hm'_f)
+        obtain ⟨hd0, hd_eq, hm_hd⟩ := sep_st_dimacs_to_full_hdr hm'
         c0_hfast_nogrp
         refine wp_join_group (ts := [i64]) (fun (dc, ()) md =>
             md = m' ∧ (dc = 4096#64 ∨ dc = 8#64) ∧

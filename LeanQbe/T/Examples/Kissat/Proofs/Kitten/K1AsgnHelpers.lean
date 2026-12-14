@@ -820,20 +820,12 @@ public theorem k1_asgn_tail_wp {Γ : Env} {Q : Post []} {X : XPost}
                     hlvl0_eq hvals0_eq hmid rfl hfl_eq hm'
                   exact hQ ks' _ hpost hm_fin
             · intro J2 hJ2
-              t_wp_unfold
-              by_cases hcond : (lit &&& (1 : BitVec 32)) ≠ 0
-              · have hfl_true : (ks.flags[(lit >>> 1).toNat]'(by omega)) ||| 1 = fl' := by
-                  dsimp only [fl', fl]; rw [← hfl_v_eq]
-                  have hne : (lit &&& (1 : BitVec 32)) ≠ 0 := hcond
-                  simp only [hne, not_false_eq_true, ↓reduceIte]
-                refine ⟨fun _ => by rw [hfl_true]; dsimp only [vals]; exact hJ2,
-                  fun hc => absurd hc hcond⟩
-              · have hfl_false : (ks.flags[(lit >>> 1).toNat]'(by omega)) &&& ~~~1 = fl' := by
-                  dsimp only [fl', fl]; rw [← hfl_v_eq]
-                  have heq : ¬ ((lit &&& (1 : BitVec 32)) ≠ 0) := hcond
-                  simp only [eq_false heq, ↓reduceIte]
-                refine ⟨fun hc => absurd hc hcond,
-                  fun _ => by rw [hfl_false]; dsimp only [vals]; exact hJ2⟩
+              sym =>
+                fsteps_nogrp
+                all_goals ftactic =>
+                  dsimp only [fl', fl] at hJ2
+                  rw [← hfl_v_eq] at hJ2
+                  grind
       · intro J1 hJ1
         sym =>
           fsteps_nogrp
