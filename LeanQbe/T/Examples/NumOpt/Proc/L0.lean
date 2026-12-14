@@ -5,13 +5,16 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolver
+public import LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanLifts
 public import LeanQbe.T.Exec.Abi
 public import LeanQbe.T.Native.InterpCodec
 public import LeanQbe.T.Native.ExecConfig
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.RelaxedComplete
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofKit
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Native.Std3Guard
+import Init.Grind
 meta import Lean
 meta import LeanQbe.T.Native.Std3Guard
 
@@ -39,14 +42,18 @@ compatible with both `InterpVM` and closed x86-64 `byteSem` JIT (`LeanQbe.Attest
 
 set_option autoImplicit false
 
+universe u
+
 namespace LeanQbe.T.Examples.NumOpt
 
 open Std.ExtHashMap LeanQbe.T LeanQbe.T.Native LeanQbe.T.Exec LeanQbe.T.ProofUtil
 open LeanQbe.T.Examples.NumOpt.Spec
+open LeanQbe.T.Examples.NumOpt.Spec.ArchimedeanField
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolver
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 
 /-! ## 1. Verified `QbeUnit` & `@[interp_realization]` -/
@@ -88,17 +95,18 @@ open LeanQbe.T.Examples.GrindCheckers.Common
       (obs.rc = 1#64 → (h : 1 < ins.size) → BwenL0VsolvBytesWitness ins[0] ins[1] wb') ∧
       ((∃ ows : List (BitVec 64),
           bytes64 ows = wb'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
-        (h : 1 < ins.size) → BwenL0VsolvCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
+        (h : 1 < ins.size) → BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
 
-/-- `hRun`-free arena byte-level soundness + MIP completeness postcondition for
-`bwen_l0_verified_solve_arena` (ZERO `hRun` hypothesis!). -/
+/-- `hRun`-free arena byte-level soundness + relaxed MIP completeness postcondition for
+`bwen_l0_verified_solve_arena` (ZERO `hRun` hypothesis! Covers `ρ > 0`, `ρ = 0` finite-box, and
+`ρ = 0` Pure-BSS RSC!). -/
 @[expose] public def bwenL0VerifiedSolverArenaPost (workLen outLen : Nat) : NativePost :=
   fun ins obs =>
     (obs.rc = 0#64 ∨ obs.rc = 1#64) ∧
     ∃ (outBs wb' : List UInt8),
       obs.outs = #[outBs] ∧ outBs = wb'.take outLen ∧
       (obs.rc = 1#64 → (h : 1 < ins.size) → BwenL0VsolvBytesWitness ins[0] ins[1] wb') ∧
-      ((h : 1 < ins.size) → BwenL0VsolvCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
+      ((h : 1 < ins.size) → BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen → obs.rc = 1#64)
 
 /-! ## 3. Arch-Free `QbeCallSpec`, `NativeProc`, & Global `ℓ₀`-Optimality Soundness -/
 
@@ -453,18 +461,19 @@ public theorem l0_vsolv_global_opt_complete (workLen outLen : Nat) (hout : outLe
   have htakeHdr : outBs.take bwenOutHdrBytes = wb'.take bwenOutHdrBytes := by
     rw [houtEq, List.take_take, Nat.min_eq_left (by omega)]
   obtain ⟨ows, hows, hne0⟩ := hRun outBs houts
-  have hrc : obs.rc = 1#64 := hComp ⟨ows, htakeHdr ▸ hows, hne0⟩ hi hPre
+  have hrc : obs.rc = 1#64 := hComp ⟨ows, htakeHdr ▸ hows, hne0⟩ hi (Or.inl hPre)
   exact ⟨hrc, l0_vsolv_global_opt_sound workLen outLen hout hi hpBytes hdecP houtFit hret hrc⟩
 
-/-- Pure `hRun`-free extraction of global `ℓ₀`-optimality & completeness from
-`bwenL0VerifiedSolverArenaPost`. -/
-public theorem l0_vsolv_global_opt_complete_of_arena_post (workLen outLen : Nat)
+/-- Pure `hRun`-free extraction of global `ℓ₀`-optimality & relaxed completeness from
+`bwenL0VerifiedSolverArenaPost` (covers `ρ > 0`, `ρ = 0` finite-box `O(1/K)`, and `ρ = 0` Pure BSS
+RSC `O(log(1/tol))`!). -/
+public theorem l0_vsolv_global_opt_relaxed_of_arena_post (workLen outLen : Nat)
     {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
     {pws : List (BitVec 64)} {P : UnifiedProb}
     (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
     (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
     (hpost : bwenL0VerifiedSolverArenaPost workLen outLen ins obs)
-    (hPre : BwenL0VsolvCompletePre ins[0] ins[1] workLen) :
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen) :
     obs.rc = 1#64 ∧
     ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
       (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
@@ -506,6 +515,43 @@ public theorem l0_vsolv_global_opt_complete_of_arena_post (workLen outLen : Nat)
   exact ⟨hrc, outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
     houts, hcws, htakeHdr ▸ hows, htakeBeta ▸ hbeta, hl0val, hcwsLen, htolEq, htolF, htolNN,
     hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
+
+/-- Pure `hRun`-free extraction of global `ℓ₀`-optimality & completeness from
+`bwenL0VerifiedSolverArenaPost` (original `ρ > 0` corollary). -/
+public theorem l0_vsolv_global_opt_complete_of_arena_post (workLen outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hpost : bwenL0VerifiedSolverArenaPost workLen outLen ins obs)
+    (hPre : BwenL0VsolvCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧
+      cws.length = 3 + P.p ∧
+      cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧
+      ows.getD 0 0#64 = 1#64 ∧
+      ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧
+      unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit :=
+  l0_vsolv_global_opt_relaxed_of_arena_post workLen outLen hi hpBytes hdecP houtFit hpost
+    (Or.inl hPre)
 
 /-- **Master `hRun`-Free Direct Verified `ℓ₀` BnB Code-Level Global MIP Completeness Theorem
 (`l0_vsolv_global_opt_complete_arena`, `<= std3`):**
@@ -594,6 +640,226 @@ public theorem l0_vsolv_global_opt_sound_arena (workLen outLen : Nat) (hout : ou
     houts, hcws, htakeHdr ▸ hows, htakeBeta ▸ hbeta, hl0val, hcwsLen, htolEq, htolF, htolNN,
     hlam0Eq, howsLen, hows0, hows2, hpHiF, hbetaLen, hbetaFin, hbox, hobj, hglob⟩
 
+/-! ## 4. Relaxed Completeness (`ρ = 0` Finite-Box, `ρ = 0` RSC, & Coercive Unbounded `[-∞, +∞]`) -/
+
+/-- **Unified Relaxed `hRun`-Free Arena Global `ℓ₀` Completeness Theorem (`<= std3`):**
+Guarantees `obs.rc = 1#64` and exact global `ℓ₀`-optimality across ALL 3 finite-box regimes
+(`ρ > 0`, `ρ = 0` finite-box `O(1/K)`, and `ρ = 0` Pure BSS RSC `O(log(1/tol))`)! -/
+public theorem l0_vsolv_global_opt_relaxed_complete_arena (workLen outLen : Nat)
+    (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧ cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p, f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit :=
+  l0_vsolv_global_opt_relaxed_of_arena_post workLen outLen hi hpBytes hdecP houtFit
+    (NativeProc.post_of_returns hret) hPre
+
+/-- **Regime (a): `ρ = 0` Finite-Box `O(1/K)` `hRun`-Free Arena Completeness (`<= std3`):** -/
+public theorem l0_vsolv_global_opt_rho0_box_complete_arena (workLen outLen : Nat)
+    (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0VsolvRho0BoxCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧ cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p, f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit :=
+  l0_vsolv_global_opt_relaxed_complete_arena workLen outLen hout hi hpBytes hdecP houtFit hret
+    (Or.inr (Or.inl hPre))
+
+/-- **Regime (b): `ρ = 0` Pure BSS RSC `O(log(1/tol))` `hRun`-Free Arena Completeness
+(`<= std3`):** -/
+public theorem l0_vsolv_global_opt_rsc_complete_arena (workLen outLen : Nat)
+    (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0VsolvRscCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      L0ValidProb P lam0 ∧ cws.length = 3 + P.p ∧ cws.getD 0 0#64 = tolBit ∧
+      f64IsFinite tolBit = true ∧ 0 ≤ f64ValRat tolBit ∧
+      (∀ j : Fin P.p, f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+        f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+      ows.length = 8 ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      f64IsFinite pHiBit = true ∧ betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+      P.BoxFeas β_best ∧ unifiedL0Obj P lam0 β_best ≤ f64ValRat pHiBit ∧
+      ∀ β : RVec P.p, P.BoxFeas β →
+        unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tolBit :=
+  l0_vsolv_global_opt_relaxed_complete_arena workLen outLen hout hi hpBytes hdecP houtFit hret
+    (Or.inr (Or.inr hPre))
+
+/-- Pure `hRun`-free extraction of universal `[ArchimedeanField R]` global exact `ℓ₀`-optimality
+from `bwenL0VerifiedSolverArenaPost` across ALL 3 relaxed finite-box regimes! -/
+public theorem l0_vsolv_global_opt_archimedean_of_arena_post (workLen outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hpost : bwenL0VerifiedSolverArenaPost workLen outLen ins obs)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.getD 0 0#64 = tolBit ∧
+      ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+        L.toBwenProblem.BoxFeasR βR ∧
+        L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+        ∀ β' : Fin P.p → R, L.toBwenProblem.BoxFeasR β' →
+          L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
+  obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, tolBit, pHiBit,
+    houts, hcws, hows, hbb, hl0, _, htolEq, _, _, _, _, hows0, hows2, _, hbl, hfin,
+    hbox, hobj, hglob⟩ :=
+    l0_vsolv_global_opt_relaxed_of_arena_post workLen outLen hi hpBytes hdecP houtFit hpost hPre
+  refine ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, fun {R} _ => ?_⟩
+  let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+  let β_best : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
+  have hboxL : L.BoxFeas β_best :=
+    (P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv _).mpr hbox
+  refine ⟨(L.toBwenProblem.boxFeasR_ofRat_iff β_best).mpr hboxL,
+    by rw [L.objR_ofRat]; exact ofRat_le hobj, fun β' hβ' => ?_⟩
+  have hlift := L.lift_rat_l0_opt_to_archimedean (R := R)
+    (bound := L.primalL0Obj β_best - f64ValRat tolBit)
+    (fun γ hγ => by
+      have hg := hglob γ ((P.toBwenProblem_boxFeas_iff loVal hiVal hlo hhi hcurv γ).mp hγ)
+      change unifiedL0Obj P lam0 β_best - f64ValRat tolBit ≤ unifiedL0Obj P lam0 γ; grind)
+    β' hβ'
+  rw [ofRat_sub, ← L.objR_ofRat] at hlift
+  have h1 := add_le_add_right hlift (ofRat (R := R) (f64ValRat tolBit))
+  rw [sub_eq_add_neg, add_assoc, neg_add_cancel, add_zero] at h1
+  have h2 := add_le_add_right h1 (-L.objR β')
+  rw [← sub_eq_add_neg, add_comm (L.objR β'), add_assoc, add_neg_cancel, add_zero] at h2
+  exact h2
+
+/-- **Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`) Archimedean Global Exact `ℓ₀`-Optimality
+from `bwenL0VerifiedSolverArenaPost` (`<= std3`):**
+Running on a coercive sublevel box `[-B, B]^p` (`L2`, `L1` at `ρ = 0`, or Pure-BSS `RSC` at `ρ = 0`)
+guarantees `obs.rc = 1#64` AND **UNCONSTRAINED `[-∞, +∞]^p` global exact `ℓ₀`-optimality over EVERY
+`β' : Fin P.p → R`** in ANY `[ArchimedeanField R]` (`ℝ`, `CReal`, `ℚ`)! -/
+public theorem l0_vsolv_global_opt_coercive_unbounded_of_arena_post (workLen outLen : Nat)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p} {B : Rat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hpost : bwenL0VerifiedSolverArenaPost workLen outLen ins obs)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen)
+    (hCoerc : ∀ (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+      L0CoerciveBox (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv) B) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧
+      bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.getD 0 0#64 = tolBit ∧
+      ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      betaWs.length = P.p ∧
+      (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+        L.toBwenProblem.BoxFeasR βR ∧
+        L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+        ∀ β' : Fin P.p → R, L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) := by
+  obtain ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, hArch⟩ :=
+    l0_vsolv_global_opt_archimedean_of_arena_post.{u} workLen outLen hi hpBytes hdecP
+      hlo hhi hcurv houtFit hpost hPre
+  refine ⟨hrc, outBs, cws, ows, betaWs, lam0, hl0, tolBit, pHiBit,
+    houts, hcws, hows, hbb, htolEq, hows0, hows2, hbl, hfin, fun {R} _ => ?_⟩
+  have ⟨hFeas, hObj, hBoxOpt⟩ := hArch (R := R)
+  exact ⟨hFeas, hObj, l0_coercive_unbounded_opt_R
+    (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv)
+    (fun j => ⟨P.hlamPos j, P.hlamNeg j⟩) (hCoerc lam0 hl0) hBoxOpt⟩
+
+/-- **Regime (c): Coercive Unbounded-Box (`[-∞, +∞]^p`) `hRun`-Free Arena Global Exact
+`ℓ₀`-Optimality Theorem (`<= std3`):** -/
+public theorem l0_vsolv_global_opt_coercive_unbounded_arena (workLen outLen : Nat)
+    (hout : outLen ≤ workLen)
+    {ins : Array (List UInt8)} {obs : NativeObs} (hi : 1 < ins.size)
+    {pws : List (BitVec 64)} {P : UnifiedProb} {loVal hiVal : RVec P.p} {B : Rat}
+    (hpBytes : bytes64 pws = ins[0]) (hdecP : decodeProbWords pws = some P)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (houtFit : bwenOutHdrBytes + 8 * P.p ≤ outLen)
+    (hret : (bwenL0VerifiedSolverArenaProc workLen outLen hout).Returns ins obs)
+    (hPre : BwenL0VsolvRelaxedCompletePre ins[0] ins[1] workLen)
+    (hCoerc : ∀ (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+      L0CoerciveBox (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv) B) :
+    obs.rc = 1#64 ∧
+    ∃ (outBs : List UInt8) (cws ows betaWs : List (BitVec 64))
+      (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0) (tolBit pHiBit : BitVec 64),
+      obs.outs = #[outBs] ∧ bytes64 cws = ins[1] ∧
+      bytes64 ows = outBs.take bwenOutHdrBytes ∧
+      bytes64 betaWs = (outBs.drop bwenOutHdrBytes).take (8 * P.p) ∧
+      cws.getD 0 0#64 = tolBit ∧ ows.getD 0 0#64 = 1#64 ∧ ows.getD 2 0#64 = pHiBit ∧
+      betaWs.length = P.p ∧ (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
+      ∀ {R : Type u} [ArchimedeanField R],
+        let L := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        let βR : Fin P.p → R := fun j => ofRat (f64ValRat (betaWs.getD j.val 0#64))
+        L.toBwenProblem.BoxFeasR βR ∧ L.objR βR ≤ ofRat (f64ValRat pHiBit) ∧
+        ∀ β' : Fin P.p → R, L.objR βR - L.objR β' ≤ ofRat (f64ValRat tolBit) :=
+  l0_vsolv_global_opt_coercive_unbounded_of_arena_post.{u} workLen outLen hi hpBytes hdecP
+    hlo hhi hcurv houtFit (NativeProc.post_of_returns hret) hPre hCoerc
+
 #assert_std3 bwenL0VerifiedSolver_complete_callSpec
 #assert_std3 bwenL0VerifiedSolver_callSpec
 #assert_std3 bwenL0VerifiedSolverArena_callSpec
@@ -601,5 +867,10 @@ public theorem l0_vsolv_global_opt_sound_arena (workLen outLen : Nat) (hout : ou
 #assert_std3 l0_vsolv_global_opt_sound_arena
 #assert_std3 l0_vsolv_global_opt_complete
 #assert_std3 l0_vsolv_global_opt_complete_arena
+#assert_std3 l0_vsolv_global_opt_relaxed_complete_arena
+#assert_std3 l0_vsolv_global_opt_rho0_box_complete_arena
+#assert_std3 l0_vsolv_global_opt_rsc_complete_arena
+#assert_std3 l0_vsolv_global_opt_archimedean_of_arena_post
+#assert_std3 l0_vsolv_global_opt_coercive_unbounded_arena
 
 end LeanQbe.T.Examples.NumOpt

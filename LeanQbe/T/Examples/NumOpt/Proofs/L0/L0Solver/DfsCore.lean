@@ -310,14 +310,9 @@ private theorem decodeStack_push2 {p stride sp : Nat} (hp : p ≤ stride)
 
 private def DfsCompPre (P : UnifiedProb) (lam0 : RVec P.p)
     (tol maxNodes leafIters : BitVec 64) : Prop :=
-  ∃ (loVal hiVal : RVec P.p)
-    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-    (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+  ∃ hl0 : L0ValidProb P lam0,
     2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat ∧
-    l0LeafFpFloor Rg M_lam0 < f64ValRat tol ∧
-    l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat
+    L0LeafAnyCompletePre P lam0 hl0 (f64ValRat tol) leafIters.toNat
 
 private def ValidNodeByte (b : BitVec 8) : Prop := b = 0#8 ∨ b = 1#8 ∨ b = 2#8
 
@@ -374,7 +369,7 @@ private theorem stackBytesValid_push2 {p stride sp : Nat}
 
 private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
     let li1 : BitVec 64 := if (flags >>> 16#64) = 0#64 then 256#64 else flags >>> 16#64
-    (if (4096#64 : BitVec 64).ult li1 then 4096#64 else li1).toNat =
+    (if (4294967296#64 : BitVec 64).ult li1 then 4294967296#64 else li1).toNat =
       l0VsolvEffLeafIters flags := by
   unfold l0VsolvEffLeafIters l0VsolvDefLeafIters l0VsolvMaxLeafIters
   have hsh : (flags >>> 16#64) = (flags >>> 16) := rfl
@@ -383,14 +378,14 @@ private theorem dfs_leaf_iters_eq (flags : BitVec 64) :
   by_cases h0 : (flags >>> 16) = 0#64
   · simp [h0]
   · simp only [h0, ↓reduceIte]
-    by_cases hgt : (4096#64 : BitVec 64).ult (flags >>> 16)
+    by_cases hgt : (4294967296#64 : BitVec 64).ult (flags >>> 16)
     · simp only [hgt, ↓reduceIte]
-      have hlt : 4096 < (flags >>> 16).toNat := by simpa [BitVec.ult] using hgt
-      change 4096 = min (flags >>> 16).toNat 4096
+      have hlt : 4294967296 < (flags >>> 16).toNat := by simpa [BitVec.ult] using hgt
+      change 4294967296 = min (flags >>> 16).toNat 4294967296
       omega
     · simp only [hgt, Bool.false_eq_true, ↓reduceIte]
-      have hle : (flags >>> 16).toNat ≤ 4096 := by
-        have : ¬(4096 < (flags >>> 16).toNat) := by simpa [BitVec.ult] using hgt
+      have hle : (flags >>> 16).toNat ≤ 4294967296 := by
+        have : ¬(4294967296 < (flags >>> 16).toNat) := by simpa [BitVec.ult] using hgt
         omega
       omega
 
@@ -954,11 +949,8 @@ private theorem dfs_branch_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                                   ((dfsFullMem_iff_expMem stE hPtL' sbL' _).mpr
                                     (by unfold DfsExpMem; dsimp only [stE, bwenErrGapAboveTol]
                                         framecalc)) ?_
-                                rintro ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _,
-                                  hFl, hIt⟩
-                                exact Bool.noConfusion
-                                  (hLeafComp loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeafAll
-                                    hFl hIt)
+                                rintro ⟨hl0, _, hAny⟩
+                                exact Bool.noConfusion (hLeafComp hl0 hLeafAll hAny)
                           · -- `okL = true`: update incumbent + prune leaf!
                             obtain ⟨θ, D_lo, hDualCert, hGapLe⟩ := hLeafSound rfl
                             have hInvUp := unifiedL0_stack_incumbent_update hInvOpen hIncL'.1
@@ -1710,7 +1702,7 @@ private theorem dfs_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                       ((dfsFullMem_iff_expMem stFail hPtL sbL _).mpr
                         (by unfold DfsExpMem; dsimp only [stFail, bwenErrGapAboveTol]; framecalc))
                       (fun h => nomatch h) ?_
-                    rintro ⟨_, _, _, _, _, _, _, _, hBud, _, _⟩
+                    rintro ⟨_, hBud, _⟩
                     have hne0 : sp ≠ 0#64 := by assumption
                     have hspPos : 0 < sp.toNat := by
                       by_cases h0 : sp.toNat = 0
@@ -2027,17 +2019,17 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
         sym =>
           fsteps_nogrp
           · tactic =>
-              have hgt : (4096#64 : BitVec 64).ult li1 = true := by
-                have hlt : 4096 < li1.toNat := by assumption
+              have hgt : (4294967296#64 : BitVec 64).ult li1 = true := by
+                have hlt : 4294967296 < li1.toNat := by assumption
                 simpa [BitVec.ult] using hlt
               have h := dfs_leaf_iters_eq flags
               dsimp only at h
               rw [← hLi1Eq, hgt] at h
               simpa using h
           · tactic =>
-              have hng : (4096#64 : BitVec 64).ult li1 = false := by
-                have hle : ¬(4096 < li1.toNat) := by assumption
-                cases h : (4096#64 : BitVec 64).ult li1
+              have hng : (4294967296#64 : BitVec 64).ult li1 = false := by
+                have hle : ¬(4294967296 < li1.toNat) := by assumption
+                cases h : (4294967296#64 : BitVec 64).ult li1
                 · rfl
                 · exfalso; exact hle (by simpa [BitVec.ult] using h)
               have h := dfs_leaf_iters_eq flags
@@ -2148,7 +2140,7 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                         ((dfsFullMem_iff_expMem st1' (dfsPtEq_refl st0) sb1 _).mpr (by
                           unfold DfsExpMem; dsimp only [st1', ivPInfBits, ivNInfBits]; framecalc))
                         (fun h => nomatch h) ?_
-                      intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg _ _ _
+                      intro _ _ hAny
                       have hFin0 : ∀ k : Fin P.p,
                           f64IsFinite (sb1.betaBestWs.getD k.val 0#64) = true := fun k => by
                         rw [hZeroBAll k]; exact f64IsFinite_zero
@@ -2157,7 +2149,13 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                         fun k => by
                           dsimp only; rw [hZeroBAll k, f64ValRat_zero]
                           exact ⟨(hL0Val.2.2.2 k).1, (hL0Val.2.2.2 k).2.1⟩
-                      exact (hPrimReg loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hFin0 hBox0).1
+                      rcases hAny with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, _⟩ |
+                        ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, _, hBaseReg, _⟩ |
+                        ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, _, _, _, M_lam0, _, hBaseReg, _⟩
+                      · exact (hPrimReg loVal hiVal hlo hhi hcurv Rg M_lam0
+                          ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hFin0 hBox0).1
+                      · exact (hPrimReg loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hFin0 hBox0).1
+                      · exact (hPrimReg loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hFin0 hBox0).1
                 obtain ⟨hBestPHiF, hBeta0F, hBeta0Box, hBeta0Obj⟩ := hok0 rfl
                 have hInitInv : UnifiedL0OpenStackInv P lam0
                     (fun q => f64ValRat (sb1.betaBestWs.getD q.val 0#64))
@@ -2181,9 +2179,7 @@ public theorem bwen_l0_vsolv_dfs_core_wp (Γ : Env)
                       (dfsPtEq_refl st0) hStkV1 hDepth1 hPot1 hBestPHiF hBeta0F hInitInv hm2Full
                       (fun ok st' sb' m' hWf' hPt' hm' hSound hComp =>
                         hQ ok st' sb' m' hWf' hPt' hm' hSound
-                          (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hBud hFl hIt =>
-                            hComp ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hBud, hFl,
-                              hLeafItersEq.symm ▸ hIt⟩)))
+                          (fun hl0 hBud hAny => hComp ⟨hl0, hBud, hLeafItersEq.symm ▸ hAny⟩)))
 
 #assert_std3 bwen_l0_vsolv_dfs_core_wp
 

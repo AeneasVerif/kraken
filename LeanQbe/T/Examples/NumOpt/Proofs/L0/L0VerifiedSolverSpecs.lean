@@ -6,8 +6,10 @@ module
 
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0BnbDuality
 public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0Completeness
+public import LeanQbe.T.Examples.NumOpt.Spec.L0.L0RscAndCoercive
 public import LeanQbe.T.Examples.NumOpt.Src.L0.L0VerifiedSolver
 public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerSpecs
+public import LeanQbe.T.Examples.NumOpt.Proofs.Convex.DualGap.Specs
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 meta import LeanQbe.T.Frontend.C0.ProjectElab
@@ -34,6 +36,7 @@ open LeanQbe.T.Examples.NumOpt.Spec
 open LeanQbe.T.Examples.NumOpt.Src.L0VerifiedSolver
 open LeanQbe.T.Examples.NumOpt.Proofs
 open LeanQbe.T.Examples.NumOpt.Proofs.CheckerSpecs
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 
 @[expose] public section
 
@@ -43,16 +46,23 @@ def l0VsolvMaxP : Nat := 4096
 def l0VsolvCfgHdrBytes : Nat := 24
 def l0VsolvDefNodes : Nat := 65536
 def l0VsolvDefLeafIters : Nat := 256
-def l0VsolvMaxLeafIters : Nat := 4096
+def l0VsolvMaxLeafIters : Nat := 4294967296
 
 /-- Effective node budget decoded from `cfg` word 1 (`0 => l0VsolvDefNodes`). -/
 def l0VsolvEffMaxNodes (w : BitVec 64) : Nat :=
   if w = 0#64 then l0VsolvDefNodes else w.toNat
 
-/-- Effective leaf CCD sweep cap decoded from `flags >> 16` (`0 => 256`, capped at `4096`). -/
+/-- Effective leaf CCD sweep cap decoded from `flags >> 16` (`0 => 256`, capped at `2^32`). -/
 def l0VsolvEffLeafIters (flags : BitVec 64) : Nat :=
   if (flags >>> 16) = 0#64 then l0VsolvDefLeafIters
   else min (flags >>> 16).toNat l0VsolvMaxLeafIters
+
+/-- Finite-box `ℓ₀` base regime predicate (permits `ρ = 0`!). -/
+def L0BoxBaseRegime (P : UnifiedProb) (lam0 : RVec P.p) (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (_R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat) : Prop :=
+  0 ≤ M_lam0 ∧ M_lam0 ≤ pow2Z 200 ∧ ∀ j : Fin P.p, lam0 j ≤ M_lam0
 
 /-- Strongly-convex `L0L2` completeness regime predicate on `UnifiedProb` + `lam0`. -/
 def L0CompleteRegime (P : UnifiedProb) (lam0 : RVec P.p) (loVal hiVal : RVec P.p)
@@ -61,6 +71,103 @@ def L0CompleteRegime (P : UnifiedProb) (lam0 : RVec P.p) (loVal hiVal : RVec P.p
     (R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat) : Prop :=
   0 < R.ρMin ∧ R.cMin = R.ρMin ∧ 0 ≤ M_lam0 ∧ M_lam0 ≤ pow2Z 200 ∧
   ∀ j : Fin P.p, lam0 j ≤ M_lam0
+
+/-- Existence of a rational box-feasible minimizer on every leaf support subproblem. -/
+def L0LeafMinExists {m p : Nat} (Pl0 : L0BwenProb m p) : Prop :=
+  ∀ a : Fin p → NodeState, (∀ j : Fin p, a j ≠ .undec) →
+    ∃ βstar : RVec p,
+      (leafBwenProb Pl0 a).BoxFeas βstar ∧
+      ∀ γ : RVec p, (leafBwenProb Pl0 a).BoxFeas γ →
+        (leafBwenProb Pl0 a).obj βstar ≤ (leafBwenProb Pl0 a).obj γ
+
+/-- `cMin`-based coordinate rounding error for `leaf_ccd` (valid even at `ρ = 0`!). -/
+def l0LeafEpsCoordCMin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  ((2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R) / (R.cMin / 4) +
+  (R.M_g * R.δ_a) / ((R.cMin / 4) * R.cMin) + eta64
+
+def l0LeafDelta2CMin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  (p : Rat) * ratSq (l0LeafEpsCoordCMin R)
+
+def l0LeafEStepCMin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  (R.c_max / 2) * ratSq (l0LeafEpsCoordCMin R) + R.G_1 * l0LeafEpsCoordCMin R
+
+def l0LeafEPathCMin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  (p : Rat) * ((4 / R.cMin) * l0LeafEStepCMin R + 2 * ratSq (l0LeafEpsCoordCMin R))
+
+def l0LeafEwCMin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  ((p : Rat) * ((n : Rat) * (p : Rat) * ratSq R.M_X + R.M_ρ) / 2) *
+    ratSq (l0LeafEpsCoordCMin R) + (p : Rat) * R.G_1 * l0LeafEpsCoordCMin R
+
+def l0LeafEFloorRho0 {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  (R.cMin / 4) * (l0LeafEPathCMin R + 2 * l0LeafDelta2CMin R)
+
+def l0LeafEPathRsc {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) (μK : Rat) : Rat :=
+  (p : Rat) * ((4 / μK) * l0LeafEStepCMin R + 2 * ratSq (l0LeafEpsCoordCMin R))
+
+def l0LeafECycRsc {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (K : Nat) (μK L_max : Rat) : Rat :=
+  (l0LeafEwCMin R +
+    ((K : Rat) * (K : Rat) * ratSq L_max / μK) *
+      (l0LeafEPathRsc R μK + 4 * l0LeafDelta2CMin R)) /
+    (1 + rscCycleRatioC K μK L_max)
+
+/-- Outward-rounding excess of `leaf_dual_lower` at the empty-support leaf (`∀ j, a j = .fixed0`,
+zero `1 / ρMin` division!). -/
+def l0EmptyLeafDualFpErr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  let M_rh := l0LeafMrHat R
+  let M_yt := (n : Rat) * R.M_y * M_rh
+  let ytErr := (n : Rat) * (20 * u64 * M_yt + 20 * eta64)
+  let M_tt := (n : Rat) * ratSq M_rh
+  let ttErr := (n : Rat) * (20 * u64 * M_tt + 20 * eta64)
+  let halfTtErr := (1 / 2) * ttErr + 4 * u64 * ((1 / 2) * (M_tt + ttErr)) + 4 * eta64
+  let M_df := M_yt + ytErr + (1 / 2) * (M_tt + ttErr) + halfTtErr
+  let dualFitErr := ytErr + halfTtErr + 4 * u64 * M_df + 4 * eta64
+  let M_base := M_df + dualFitErr
+  let baseErr := dualFitErr + 4 * u64 * M_base + 4 * eta64
+  let M_D := M_base + baseErr
+  baseErr + 4 * u64 * M_D + 4 * eta64
+
+/-- Outward-rounding excess of `bwen_l0_vsolv_node_dual_lower` at any leaf (`ρ = 0` safe!). -/
+def l0NodeDualFpErr {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (M_lam0 : Rat) : Rat :=
+  let M_l0s := (p : Rat) * M_lam0
+  R.E_dual_lo + l0EmptyLeafDualFpErr R +
+    32 * ((p : Rat) + 1) * u64 * M_l0s + 32 * ((p : Rat) + 1) * eta64
+
+/-- Base certification FP error floor for `ρ = 0` leaf dual-gap closure. -/
+def l0RelaxedCertBase {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (M_lam0 : Rat) : Rat :=
+  (1 + 4 * u64) * (l0LeafPrimalFpErr R M_lam0 + l0NodeDualFpErr R M_lam0) + 4 * eta64
+
+/-- Remaining exact primal-dual gap margin after outward-rounding certification error. -/
+def l0RelaxedDualMargin {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (M_lam0 tol : Rat) : Rat :=
+  (tol - l0RelaxedCertBase R M_lam0) / (1 + 4 * u64)
+
+/-- Squared residual refresh error bound `n * (l0LeafDeltaR0 R)^2`. -/
+def l0LeafResErrSq {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B) : Rat :=
+  (n : Rat) * ratSq (l0LeafDeltaR0 R)
+
+/-- Computable primal suboptimality target for `ρ = 0` finite-box `O(1/K)` leaf closure. -/
+def l0BoxPrimalTarget {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (M_lam0 tol : Rat) : Rat :=
+  let η := l0RelaxedDualMargin R M_lam0 tol
+  ((3 / 4) * η - (1 + 2 * R.D_box2 * R.F_X2 / η) * l0LeafResErrSq R) /
+    (3 + 4 * R.D_box2 * R.F_X2 / η)
+
+/-- Computable primal suboptimality target for `ρ = 0` Pure BSS RSC(`K`, `μK`, `L_max`). -/
+def l0RscPrimalTarget {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (K : Nat) (L_max M_lam0 tol : Rat) : Rat :=
+  let η := l0RelaxedDualMargin R M_lam0 tol
+  ((3 / 4) * η - (1 + 2 * R.D_box2 * ((K : Rat) * L_max) / η) * l0LeafResErrSq R) /
+    (3 + 4 * R.D_box2 * ((K : Rat) * L_max) / η)
+
+/-- Computable `O(log(1/tol))` sweep bound for `ρ = 0` Pure BSS RSC leaf closure. -/
+def l0RscIterBound {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
+    (K : Nat) (μK L_max M_lam0 tol : Rat) : Nat :=
+  let eps := l0RscPrimalTarget R K L_max M_lam0 tol
+  let fl := l0LeafECycRsc R K μK L_max / (1 - rscCycleFactorQ K μK L_max)
+  rscLogIterBound K μK L_max (l0LeafH0 R) (eps - fl)
 
 /-- Exact 1D half-line Fenchel conjugate on `[0, b]` for `rho > 0`. -/
 def l0HalfConjExact (c rho b : Rat) : Rat :=
@@ -262,6 +369,114 @@ def BwenL0VsolvCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : P
     l0LeafIterBound R M_lam0 (f64ValRat (cws.getD 0 0#64)) ≤
       l0VsolvEffLeafIters (cws.getD 2 0#64)
 
+/-- Original strongly-convex `L0L2` leaf completeness precondition. -/
+def L0RhoPosLeafPre (P : UnifiedProb) (lam0 : RVec P.p) (tol : Rat) (leafIters : Nat) : Prop :=
+  ∃ (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+    l0LeafFpFloor Rg M_lam0 < tol ∧
+    l0LeafIterBound Rg M_lam0 tol ≤ leafIters
+
+/-- `ρ = 0` finite-box `O(1/K)` leaf completeness precondition (`DualGapTermination` Regime B). -/
+def L0Rho0BoxLeafPre (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0)
+    (tol : Rat) (leafIters : Nat) : Prop :=
+  ∃ (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+    (∀ j : Fin P.p, P.rho j = 0) ∧
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+    L0LeafMinExists (toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv) ∧
+    0 < Rg.D_box2 ∧ 0 < Rg.L ∧
+    l0RelaxedCertBase Rg M_lam0 < tol ∧
+    0 < l0BoxPrimalTarget Rg M_lam0 tol ∧
+    4 * l0LeafEwCMin Rg ≤ l0BoxPrimalTarget Rg M_lam0 tol ∧
+    4 * l0LeafEFloorRho0 Rg ≤ Rg.a_ccd * ratSq (l0BoxPrimalTarget Rg M_lam0 tol) ∧
+    bwenCodeIterBoundRho0 Rg (l0LeafH0 Rg + 1) (l0BoxPrimalTarget Rg M_lam0 tol) ≤ leafIters
+
+/-- `ρ = 0` Pure BSS Restricted Strong Convexity (`RSC(K, μK)`) geometric `O(log(1/tol))`
+leaf completeness precondition (`Spec.L0RscAndCoercive`). -/
+def L0RscLeafPre (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0)
+    (tol : Rat) (leafIters : Nat) : Prop :=
+  ∃ (loVal hiVal : RVec P.p)
+    (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+    (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+    (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
+    (K : Nat) (μK L_max M_lam0 : Rat),
+    let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+    (∀ j : Fin P.p, P.rho j = 0) ∧
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+    L0LeafMinExists Pl0 ∧
+    1 ≤ K ∧ P.p ≤ K ∧
+    RestrictedStrongConvex Pl0 K μK ∧
+    0 ≤ L_max ∧ (∀ j : Fin P.p, Pl0.colSq j ≤ L_max) ∧
+    l0RelaxedCertBase Rg M_lam0 < tol ∧
+    l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max) <
+      l0RscPrimalTarget Rg K L_max M_lam0 tol ∧
+    l0RscIterBound Rg K μK L_max M_lam0 tol ≤ leafIters
+
+/-- Unified leaf completeness precondition covering ALL 3 finite-box regimes:
+(1) strongly-convex `ρ > 0` (`L0CompleteRegime`), (2) `ρ = 0` finite-box `O(1/K)`,
+and (3) `ρ = 0` Pure BSS RSC `O(log(1/tol))`. -/
+def L0LeafAnyCompletePre (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0)
+    (tol : Rat) (leafIters : Nat) : Prop :=
+  L0RhoPosLeafPre P lam0 tol leafIters ∨
+  L0Rho0BoxLeafPre P lam0 hl0 tol leafIters ∨
+  L0RscLeafPre P lam0 hl0 tol leafIters
+
+/-- Byte-level `ρ = 0` finite-box `O(1/K)` global exact `ℓ₀` completeness precondition. -/
+def BwenL0VsolvRho0BoxCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : Prop :=
+  ∃ (pws cws : List (BitVec 64)) (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+    bytes64 pws = probBytes ∧
+    bytes64 cws = cfgBytes ∧
+    decodeProbWords pws = some P ∧
+    cws.length = 3 + P.p ∧
+    f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64) ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+    bwenL0VsolvWorkBytes P.n P.p ≤ workLen ∧ workLen % 8 = 0 ∧
+    2 ^ (P.p + 1) - 1 ≤ l0VsolvEffMaxNodes (cws.getD 1 0#64) ∧
+    L0Rho0BoxLeafPre P lam0 hl0 (f64ValRat (cws.getD 0 0#64))
+      (l0VsolvEffLeafIters (cws.getD 2 0#64))
+
+/-- Byte-level `ρ = 0` Pure BSS RSC `O(log(1/tol))` global exact `ℓ₀` completeness precondition. -/
+def BwenL0VsolvRscCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : Prop :=
+  ∃ (pws cws : List (BitVec 64)) (P : UnifiedProb) (lam0 : RVec P.p) (hl0 : L0ValidProb P lam0),
+    bytes64 pws = probBytes ∧
+    bytes64 cws = cfgBytes ∧
+    decodeProbWords pws = some P ∧
+    cws.length = 3 + P.p ∧
+    f64IsFinite (cws.getD 0 0#64) = true ∧ 0 ≤ f64ValRat (cws.getD 0 0#64) ∧
+    (∀ j : Fin P.p,
+      f64IsFinite (cws.getD (3 + j.val) 0#64) = true ∧
+      f64ValRat (cws.getD (3 + j.val) 0#64) = lam0 j) ∧
+    bwenL0VsolvWorkBytes P.n P.p ≤ workLen ∧ workLen % 8 = 0 ∧
+    2 ^ (P.p + 1) - 1 ≤ l0VsolvEffMaxNodes (cws.getD 1 0#64) ∧
+    L0RscLeafPre P lam0 hl0 (f64ValRat (cws.getD 0 0#64))
+      (l0VsolvEffLeafIters (cws.getD 2 0#64))
+
+/-- Unified relaxed byte-level completeness precondition covering ALL 3 finite-box regimes:
+(1) original `ρ > 0` (`BwenL0VsolvCompletePre`), (2) `ρ = 0` finite-box `O(1/K)`, and
+(3) `ρ = 0` Pure BSS RSC `O(log(1/tol))`. -/
+def BwenL0VsolvRelaxedCompletePre (probBytes cfgBytes : List UInt8) (workLen : Nat) : Prop :=
+  BwenL0VsolvCompletePre probBytes cfgBytes workLen ∨
+  BwenL0VsolvRho0BoxCompletePre probBytes cfgBytes workLen ∨
+  BwenL0VsolvRscCompletePre probBytes cfgBytes workLen
+
+/-- Coercive sublevel-box condition enabling unbounded `[-∞, +∞]^p` global exact `ℓ₀` optimality
+over ANY `[ArchimedeanField R]` (`L2`, `L1` at `ρ = 0`, or Pure-BSS `RSC` at `ρ = 0`). -/
+def L0CoerciveBox {m p : Nat} (Pl0 : L0BwenProb m p) (B : Rat) : Prop :=
+  0 ≤ B ∧
+  (∀ j : Fin p, Pl0.lo j ≤ -B ∧ B ≤ Pl0.hi j) ∧
+  ((∃ ρMin : Rat, 0 < ρMin ∧ (∀ j, ρMin ≤ Pl0.rho j) ∧ normSq Pl0.y / ρMin ≤ ratSq B) ∨
+   (∃ lamMin : Rat, 0 < lamMin ∧ (∀ j, lamMin ≤ Pl0.lamPos j ∧ lamMin ≤ Pl0.lamNeg j) ∧
+      normSq Pl0.y / (2 * lamMin) ≤ B) ∨
+   (∃ (K : Nat) (μK : Rat), p ≤ K ∧ RestrictedStrongConvex Pl0 K μK ∧
+      4 * normSq Pl0.y / μK ≤ ratSq B))
+
 /-! ## 3. Canonical Contracts for All 14 `bwen_l0_verified_solver.h` Functions -/
 
 def bwenL0VsolvWorkBytesSpec : Spec [i64, i64] [i64] :=
@@ -345,6 +560,43 @@ def bwenL0VsolvNodeDualLowerSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
           let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
           L0NodeDualCert P lam0 (decodeAssign P.p assignBs) θ (f64ValRat out'.D_lo)) →
         Q (ok, ()) m'
+
+def bwenL0VsolvNodeDualLowerCompSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
+  fun (probPtr, lam0Ptr, assignPtr, thetaPtr, outPtr, ()) m Q _ =>
+    ∃ (ps : BwenProbStruct) (pb : ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p)
+      (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat)
+      (lam0Ws thetaWs : List (BitVec 64)) (assignBs : List (BitVec 8))
+      (out0 : BwenCertOutStruct) (R : Mem 64 → Prop),
+      (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+        array (t := i8) assignPtr assignBs ⋆ array64 thetaPtr thetaWs ⋆
+        BwenCertOutMem outPtr out0 ⋆ R) m ∧
+      ValidatedProb ps pb P ∧
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+      Rg.RhoWellSeparated ∧
+      lam0Ws.length = P.p ∧ P.p ≤ assignBs.length ∧ assignBs.length < 2 ^ 58 ∧
+      thetaWs.length = P.n ∧
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) ∧
+      (∀ j : Fin P.p,
+        f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
+        f64ValRat (lam0Ws.getD j.val 0#64) = lam0 j) ∧
+      (∀ i : Fin P.n,
+        f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
+        (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ Rg.M_rHat) ∧
+      ∀ (out' : BwenCertOutStruct) (m' : Mem 64),
+        (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+          array (t := i8) assignPtr assignBs ⋆ array64 thetaPtr thetaWs ⋆
+          BwenCertOutMem outPtr out' ⋆ R) m' →
+        f64IsFinite out'.D_lo = true →
+        (f64ValRat out'.D_lo).abs ≤ pow2Z 1018 →
+        (let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+         let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+         L0NodeDualCert P lam0 (decodeAssign P.p assignBs) θ (f64ValRat out'.D_lo) ∧
+         Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0NodeDualFpErr Rg M_lam0 ≤
+           f64ValRat out'.D_lo) →
+        Q (true, ()) m'
 
 def bwenL0VsolvScreenNodeSpec : Spec [i64, i64, i64, i64, f64, i64] [i64] :=
   fun (probPtr, lam0Ptr, assignPtr, thetaPtr, gapHi, outPtr, ()) m Q _ =>
@@ -451,7 +703,7 @@ def bwenL0VsolvLeafPrimalUpperSpec : Spec [i64, i64, i64, i64] [.bool] :=
           (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
           (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
           (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
           (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) →
           let β : RVec P.p := fun j => f64ValRat (betaWs.getD j.val 0#64)
           P.BoxFeas β →
@@ -480,6 +732,7 @@ def bwenL0VsolvLeafDualLowerSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
         (ok = true →
           f64IsFinite out'.D_lo = true ∧
           (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) ∧
+          (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → 0 < P.rho j) ∧
           let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
           L0NodeDualCert P lam0 (decodeAssign P.p assignBs) θ (f64ValRat out'.D_lo)) →
         (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
@@ -496,6 +749,21 @@ def bwenL0VsolvLeafDualLowerSpec : Spec [i64, i64, i64, i64, i64] [.bool] :=
           ok = true ∧
           (f64ValRat out'.D_lo).abs ≤ pow2Z 1018 ∧
           Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤
+            f64ValRat out'.D_lo) →
+        (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+          L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed0) →
+          (∀ i : Fin P.n,
+            f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
+            (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
+          let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+          let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+          ok = true ∧
+          (f64ValRat out'.D_lo).abs ≤ pow2Z 1018 ∧
+          Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0EmptyLeafDualFpErr Rg ≤
             f64ValRat out'.D_lo) →
         Q (ok, ()) m'
 
@@ -540,17 +808,35 @@ def bwenL0VsolvLeafCcdSpec : Spec [i64, i64, i64, i64, i64, i64] [] :=
           (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
           (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
           (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+          L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
           (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
           let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
           let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
           let β' : RVec P.p := fun j => f64ValRat (betaWs'.getD j.val 0#64)
           (∀ j : Fin P.p, f64IsFinite (betaWs'.getD j.val 0#64) = true) ∧
           B_a.BoxFeas β' ∧
-          (∀ γ : RVec P.p, B_a.BoxFeas γ →
-            B_a.obj β' - B_a.obj γ ≤
-              ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) maxIters.toNat * l0LeafH0 Rg +
-                l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+          (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+            ∀ γ : RVec P.p, B_a.BoxFeas γ →
+              B_a.obj β' - B_a.obj γ ≤
+                ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) maxIters.toNat * l0LeafH0 Rg +
+                  l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+          (∀ (βstar : RVec P.p) (H0 eps : Rat),
+            B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+            0 < Rg.D_box2 → 0 < Rg.L → 0 < H0 → 0 < eps →
+            l0LeafH0 Rg ≤ H0 →
+            4 * l0LeafEwCMin Rg ≤ eps →
+            4 * l0LeafEFloorRho0 Rg ≤ Rg.a_ccd * ratSq eps →
+            bwenCodeIterBoundRho0 Rg H0 eps ≤ maxIters.toNat →
+            B_a.obj β' - B_a.obj βstar ≤ eps) ∧
+          (∀ (K : Nat) (μK L_max : Rat) (βstar : RVec P.p),
+            1 ≤ K → nodeFixed1Count (decodeAssign P.p assignBs) ≤ K →
+            RestrictedStrongConvex Pl0 K μK →
+            0 ≤ L_max →
+            (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → Pl0.colSq j ≤ L_max) →
+            B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+            B_a.obj β' - B_a.obj βstar ≤
+              ratPow (rscCycleFactorQ K μK L_max) maxIters.toNat * l0LeafH0 Rg +
+                l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max)) ∧
           (∀ i : Fin P.n,
             f64IsFinite (thetaWs'.getD i.val 0#64) = true ∧
             (f64ValRat (thetaWs'.getD i.val 0#64) - B_a.res β' i).abs ≤ l0LeafDeltaR0 Rg)) →
@@ -590,14 +876,9 @@ def bwenL0VsolvLeafCertifySpec : Spec [i64, i64, i64, f64, i64] [.bool] :=
           ∃ (θ : RVec P.n) (D_lo : Rat),
             L0NodeDualCert P lam0 (decodeAssign P.p sb0.curAssignBs) θ D_lo ∧
             f64ValRat st'.bestPHi - D_lo ≤ f64ValRat tol) →
-        (∀ (loVal hiVal : RVec P.p)
-          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        (∀ (hl0 : L0ValidProb P lam0),
           (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-          l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
-          l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat →
+          L0LeafAnyCompletePre P lam0 hl0 (f64ValRat tol) leafIters.toNat →
           ok = true) →
         Q (ok, ()) m'
 
@@ -629,14 +910,9 @@ def bwenL0VsolvDfsCoreSpec : Spec [i64, i64, i64, f64, i64, i64] [.bool] :=
           unifiedL0Obj P lam0 β_best ≤ f64ValRat st'.bestPHi ∧
           ∀ β : RVec P.p, P.BoxFeas β →
             unifiedL0Obj P lam0 β_best - unifiedL0Obj P lam0 β ≤ f64ValRat tol) →
-        (∀ (loVal hiVal : RVec P.p)
-          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        (∀ (hl0 : L0ValidProb P lam0),
           2 ^ (P.p + 1) - 1 ≤ maxNodes.toNat →
-          l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
-          l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ l0VsolvEffLeafIters flags →
+          L0LeafAnyCompletePre P lam0 hl0 (f64ValRat tol) (l0VsolvEffLeafIters flags) →
           ok = true) →
         Q (ok, ()) m'
 
@@ -674,7 +950,7 @@ def bwenL0VerifiedSolveArenaSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
         (rc = 0#64 ∨ rc = 1#64) →
         (bytes probPtr pBs ⋆ bytes cfgPtr cBs ⋆ bytes workPtr wBs' ⋆ R) m' →
         (rc = 1#64 → BwenL0VsolvBytesWitness pBs cBs wBs') →
-        (BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+        (BwenL0VsolvRelaxedCompletePre pBs cBs wBs.length → rc = 1#64) →
         Q (rc, ()) m'
 
 def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64] :=
@@ -695,11 +971,11 @@ def bwenL0VsolvSolveAndCheckBytesSpec : Spec [i64, i64, i64, i64, i64, i64] [i64
           ((probPtr ||| plen) &&& 7#64) = 0#64 →
           ((cfgPtr ||| clen) &&& 7#64) = 0#64 →
           ((workPtr ||| wlen) &&& 7#64) = 0#64 →
-          BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+          BwenL0VsolvRelaxedCompletePre pBs cBs wBs.length → rc = 1#64) →
         ((∃ ows : List (BitVec 64),
             bytes64 ows = wBs'.take bwenOutHdrBytes ∧ ows.getD 6 0#64 ≠ 0#64) →
           wBs = List.replicate wBs.length 0 →
-          BwenL0VsolvCompletePre pBs cBs wBs.length → rc = 1#64) →
+          BwenL0VsolvRelaxedCompletePre pBs cBs wBs.length → rc = 1#64) →
         Q (rc, ()) m'
 
 /-! ## 4. Segment & Module Table Assembly -/
@@ -720,7 +996,7 @@ def l0VerifiedSolverSpecs : List SpecEntry :=
    ⟨"bwen_l0_vsolv_primal_upper", [i64, i64, i64, i64, i64], [.bool],
      bwenL0VsolvPrimalUpperSpec, true⟩,
    ⟨"bwen_l0_vsolv_node_dual_lower", [i64, i64, i64, i64, i64], [.bool],
-     bwenL0VsolvNodeDualLowerSpec, true⟩,
+     specOr bwenL0VsolvNodeDualLowerSpec bwenL0VsolvNodeDualLowerCompSpec, true⟩,
    ⟨"bwen_l0_vsolv_screen_node", [i64, i64, i64, i64, f64, i64], [i64],
      bwenL0VsolvScreenNodeSpec, true⟩,
    ⟨"bwen_l0_vsolv_node_propose", [i64, i64, i64, i64, i64, i64], [],
@@ -747,7 +1023,7 @@ def l0VerifiedSolverSpecs : List SpecEntry :=
      bwenL0VsolvSolveAndCheckBytesSpec, true⟩]
 
 def bwenL0VerifiedSolverSpecs : List SpecEntry :=
-  bwenCheckerSpecs ++ l0VerifiedSolverSpecs
+  dualGapCheckerSpecs ++ l0VerifiedSolverSpecs
 
 def bwenL0VerifiedSolverEnv : Env :=
   Env.ofTable bwenL0VerifiedSolverSpecs
@@ -766,7 +1042,7 @@ public theorem bwenL0VerifiedSolverSpecs_sigs :
     bwenL0VerifiedSolverSpecs.map SpecEntry.sig =
       Src.L0VerifiedSolver.bwenL0VerifiedSolverMod.fns.map Fn.sig := by
   rw [bwenL0VerifiedSolverFns_eq]
-  simp only [bwenL0VerifiedSolverSpecs, List.map_append, bwenCheckerSpecs_sigs,
+  simp only [bwenL0VerifiedSolverSpecs, List.map_append, dualGapCheckerSpecs_sigs,
     l0VerifiedSolverSpecs_sigs]
 
 public theorem bwenL0VerifiedSolverSpecs_names :

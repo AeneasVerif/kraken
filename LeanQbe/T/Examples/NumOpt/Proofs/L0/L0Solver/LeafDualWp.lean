@@ -9,6 +9,7 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalBound
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafDualMath
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.RelaxedComplete
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -49,6 +50,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafDualMath
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
@@ -92,8 +94,10 @@ private def LdlReg (P : UnifiedProb) (lam0 : RVec P.p)
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
-    (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) ∧
+    ((L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+      ∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) ∨
+     (L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+      ∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed0)) ∧
     ∀ i : Fin P.n,
       f64IsFinite (thetaWs.getD i.val 0#64) = true ∧
       (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg
@@ -698,7 +702,7 @@ private def LdlLoop1Tight (P : UnifiedProb) (lam0 : RVec P.p) (θ : RVec P.n) (i
     (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
     (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
     (∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg) →
     let M_yt := (P.n : Rat) * Rg.M_y * l0LeafMrHat Rg
     let M_tt := (P.n : Rat) * ratSq (l0LeafMrHat Rg)
@@ -747,6 +751,8 @@ private def LdlStepPost (P : UnifiedProb) (lam0 : RVec P.p) (assignBs : List (Bi
   let a := decodeAssign P.p assignBs
   let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
   f64IsFinite flN = true ∧ f64IsFinite cjN = true ∧ a ⟨j, hjLt⟩ ≠ .undec ∧
+  (a ⟨j, hjLt⟩ = .fixed1 → 0 < P.rho ⟨j, hjLt⟩) ∧
+  ((∀ k : Fin P.p, k.val < j + 1 → a k = .fixed0) → flN = 0#64 ∧ cjN = 0#64) ∧
   (∃ C' : Fin P.p → Rat,
     (∀ k : Fin P.p, k.val < j + 1 → a k = .fixed1 →
       ∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
@@ -934,17 +940,19 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     tactic =>
                       apply hRetErr bwenErrDualNonfin
                       · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-                      · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, hθA⟩
-                        have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
-                        have ⟨hTLo, hTHi⟩ := hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-                        have hS := ldl_xt_step_tight hL0Val hReg hθB hiLt jFin
-                          hvLoF hvHiF hxF htF hxV htV (by assumption) (by assumption)
-                          (by assumption) hTLo hvLoU hvHiL hTHi
-                        first
-                        | exact ((f64IsFinite_iff_expMask _).mp hS.1) (by assumption)
-                        | exact ((f64IsFinite_iff_expMask _).mp hS.2.1) (by assumption)
-                        | exact ((f64IsFinite_iff_expMask _).mp hS.2.2.1) (by assumption)
-                        | exact ((f64IsFinite_iff_expMask _).mp hS.2.2.2.1) (by assumption)
+                      · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
+                        rcases hRegOr with ⟨hReg, _⟩ | ⟨_, hall0⟩
+                        · have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
+                          have ⟨hTLo, hTHi⟩ := hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                          have hS := ldl_xt_step_tight hL0Val hReg hθB hiLt jFin
+                            hvLoF hvHiF hxF htF hxV htV (by assumption) (by assumption)
+                            (by assumption) hTLo hvLoU hvHiL hTHi
+                          first
+                          | exact ((f64IsFinite_iff_expMask _).mp hS.1) (by assumption)
+                          | exact ((f64IsFinite_iff_expMask _).mp hS.2.1) (by assumption)
+                          | exact ((f64IsFinite_iff_expMask _).mp hS.2.2.1) (by assumption)
+                          | exact ((f64IsFinite_iff_expMask _).mp hS.2.2.2.1) (by assumption)
+                        · exact absurd (hall0 jFin) (by rw [ha1]; decide)
             · -- Exit inner dot loop `i = n`: `half_conj_hi`, join `cj`, accumulate `flLo, cjHi`
               fcall hUp; fsteps_nogrp; fcall hUp; fsteps_nogrp
               fcall hHalfConj; fsteps_nogrp; fcall hHalfConj
@@ -1021,6 +1029,9 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             exact (fun h1 h2 => by grind :
                               ∀ {x y z w : Rat}, x ≤ y → y + z ≤ w → x + z ≤ w) hcjL hcjNGe
                           refine ⟨hflNF, hcjNF, (by rw [ha1]; intro h; cases h),
+                            (fun _ => hrhoV ▸ hPS.2.2.1),
+                            (fun hall => absurd (hall jFin (show jFin.val < j.toNat + 1 by
+                              dsimp only [jFin]; omega)) (by rw [ha1]; decide)),
                             ⟨C', (fun k hk ha1k => by
                               by_cases hkj : k = jFin
                               · subst hkj; simp only [C', ↓reduceIte]; exact hCjS
@@ -1050,29 +1061,31 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         tactic =>
                           apply hRetErr bwenErrDualNonfin
                           · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-                          · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, hθA⟩
-                            subst hcjEq
-                            have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg :=
-                              fun k => (hθA k).2
-                            have hiEq : i.toNat = P.n := by omega
-                            rw [hiEq, ldl_xtVec_eq_rangeSum] at hvLoU hvHiL
-                            have ⟨hTLo, hTHi⟩ :=
-                              hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-                            rw [hiEq, ldl_xtVec_eq_rangeSum] at hTLo hTHi
-                            have ⟨hFlPrev, hCjPrevNN, hCjPrevU⟩ :=
-                              hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-                            have hFlStepT := ldl_fixed1_fl_step_tight hL0Val hReg hjLt ha1
-                              hflF hl0F hl0V (by assumption) hFlPrev hflU
-                            have hPsiT := ldl_fixed1_psi_tight hL0Val hReg hθB jFin
-                              hvLoF hvHiF hlpF hlpV hlnF hlnV hrhoF hrhoV hloF hhiF
-                              (hCoordVal jFin).2.2.2.2.2.2.1 (hCoordVal jFin).2.2.2.2.2.2.2
-                              hTLo hvLoU hvHiL hTHi hrCp hrCn hPsiP2 hPsiN2
-                            have hCjStepT := leaf_dual_conj_sum_step hL0Val hReg hθB jFin
-                              hcjF hPsiT.2.2.1 (by assumption) ha1 hPsiT.2.2.2.1 hPsiT.2.2.2.2
-                              hCjPrevNN hCjPrevU
-                            first
-                            | exact ((f64IsFinite_iff_expMask _).mp hFlStepT.1) (by assumption)
-                            | exact ((f64IsFinite_iff_expMask _).mp hCjStepT.1) (by assumption)
+                          · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
+                            rcases hRegOr with ⟨hReg, _⟩ | ⟨_, hall0⟩
+                            · subst hcjEq
+                              have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg :=
+                                fun k => (hθA k).2
+                              have hiEq : i.toNat = P.n := by omega
+                              rw [hiEq, ldl_xtVec_eq_rangeSum] at hvLoU hvHiL
+                              have ⟨hTLo, hTHi⟩ :=
+                                hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                              rw [hiEq, ldl_xtVec_eq_rangeSum] at hTLo hTHi
+                              have ⟨hFlPrev, hCjPrevNN, hCjPrevU⟩ :=
+                                hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                              have hFlStepT := ldl_fixed1_fl_step_tight hL0Val hReg hjLt ha1
+                                hflF hl0F hl0V (by assumption) hFlPrev hflU
+                              have hPsiT := ldl_fixed1_psi_tight hL0Val hReg hθB jFin
+                                hvLoF hvHiF hlpF hlpV hlnF hlnV hrhoF hrhoV hloF hhiF
+                                (hCoordVal jFin).2.2.2.2.2.2.1 (hCoordVal jFin).2.2.2.2.2.2.2
+                                hTLo hvLoU hvHiL hTHi hrCp hrCn hPsiP2 hPsiN2
+                              have hCjStepT := leaf_dual_conj_sum_step hL0Val hReg hθB jFin
+                                hcjF hPsiT.2.2.1 (by assumption) ha1 hPsiT.2.2.2.1 hPsiT.2.2.2.2
+                                hCjPrevNN hCjPrevU
+                              first
+                              | exact ((f64IsFinite_iff_expMask _).mp hFlStepT.1) (by assumption)
+                              | exact ((f64IsFinite_iff_expMask _).mp hCjStepT.1) (by assumption)
+                            · exact absurd (hall0 jFin) (by rw [ha1]; decide)
                   · intro Jcj hJcj
                     sym =>
                       fsteps_nogrp
@@ -1085,43 +1098,47 @@ private theorem ldl_fixed1_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 tactic =>
                   apply hRetErr bwenErrDualInfeas
                   · unfold LdlExpMem ivNInfBits bwenErrDualInfeas; framecalc
-                  · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, hθA⟩
-                    have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
-                    have hiEq : i.toNat = P.n := by omega
-                    rw [hiEq, ldl_xtVec_eq_rangeSum] at hvLoU hvHiL
-                    have ⟨hTLo, hTHi⟩ := hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-                    rw [hiEq, ldl_xtVec_eq_rangeSum] at hTLo hTHi
-                    have hPsiT := ldl_fixed1_psi_tight hL0Val hReg hθB jFin
-                      hvLoF hvHiF hlpF hlpV hlnF hlnV hrhoF hrhoV hloF hhiF
-                      (hCoordVal jFin).2.2.2.2.2.2.1 (hCoordVal jFin).2.2.2.2.2.2.2
-                      hTLo hvLoU hvHiL hTHi (by assumption) (by assumption)
-                      (by assumption) (by assumption)
-                    first
-                    | exact ((f64IsFinite_iff_expMask _).mp hPsiT.1) (by assumption)
-                    | exact ((f64IsFinite_iff_expMask _).mp hPsiT.2.1) (by assumption)
+                  · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
+                    rcases hRegOr with ⟨hReg, _⟩ | ⟨_, hall0⟩
+                    · have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
+                      have hiEq : i.toNat = P.n := by omega
+                      rw [hiEq, ldl_xtVec_eq_rangeSum] at hvLoU hvHiL
+                      have ⟨hTLo, hTHi⟩ := hvTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                      rw [hiEq, ldl_xtVec_eq_rangeSum] at hTLo hTHi
+                      have hPsiT := ldl_fixed1_psi_tight hL0Val hReg hθB jFin
+                        hvLoF hvHiF hlpF hlpV hlnF hlnV hrhoF hrhoV hloF hhiF
+                        (hCoordVal jFin).2.2.2.2.2.2.1 (hCoordVal jFin).2.2.2.2.2.2.2
+                        hTLo hvLoU hvHiL hTHi (by assumption) (by assumption)
+                        (by assumption) (by assumption)
+                      first
+                      | exact ((f64IsFinite_iff_expMask _).mp hPsiT.1) (by assumption)
+                      | exact ((f64IsFinite_iff_expMask _).mp hPsiT.2.1) (by assumption)
+                    · exact absurd (hall0 jFin) (by rw [ha1]; decide)
     -- 3 guard failures (`!(rho > 0)`, `!finite lo`, `!finite hi`) -> impossible!
     all_goals
       tactic =>
         apply hRetErr bwenErrDualInfeas
         · unfold LdlExpMem ivNInfBits bwenErrDualInfeas; framecalc
-        · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, _⟩
-          have hrhoF : f64IsFinite (pb.rhoWs.getD j.toNat 0#64) = true :=
-            (hCoordVal jFin).2.2.2.2.1
-          have hrhoPos : 0 < f64ValRat (pb.rhoWs.getD j.toNat 0#64) := by
-            rw [(hCoordVal jFin).2.2.2.2.2.1]
-            exact rat_lt_of_lt_of_le hReg.1 (Rg.hrhoLo jFin)
-          have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) = some (some (loVal jFin)) := by
-            rw [(hCoordVal jFin).2.2.2.2.2.2.1, hlo jFin]
-          have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) = some (some (hiVal jFin)) := by
-            rw [(hCoordVal jFin).2.2.2.2.2.2.2, hhi jFin]
-          have hloF := (decodeLo_finite_of_some hloD).1
-          have hhiF := (decodeHi_finite_of_some hhiD).1
-          first
-          | exact ((f64IsFinite_iff_expMask _).mp hloF) (by assumption)
-          | exact ((f64IsFinite_iff_expMask _).mp hhiF) (by assumption)
-          | exact Bool.noConfusion
-              (((fcmpLeaf_gt_zero_iff hrhoF).mpr hrhoPos).symm.trans
-                (by assumption) : true = false)
+        · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, _⟩
+          rcases hRegOr with ⟨hReg, _⟩ | ⟨_, hall0⟩
+          · have hrhoF : f64IsFinite (pb.rhoWs.getD j.toNat 0#64) = true :=
+              (hCoordVal jFin).2.2.2.2.1
+            have hrhoPos : 0 < f64ValRat (pb.rhoWs.getD j.toNat 0#64) := by
+              rw [(hCoordVal jFin).2.2.2.2.2.1]
+              exact rat_lt_of_lt_of_le hReg.1 (Rg.hrhoLo jFin)
+            have hloD : decodeLoBound (pb.loWs.getD j.toNat 0#64) = some (some (loVal jFin)) := by
+              rw [(hCoordVal jFin).2.2.2.2.2.2.1, hlo jFin]
+            have hhiD : decodeHiBound (pb.hiWs.getD j.toNat 0#64) = some (some (hiVal jFin)) := by
+              rw [(hCoordVal jFin).2.2.2.2.2.2.2, hhi jFin]
+            have hloF := (decodeLo_finite_of_some hloD).1
+            have hhiF := (decodeHi_finite_of_some hhiD).1
+            first
+            | exact ((f64IsFinite_iff_expMask _).mp hloF) (by assumption)
+            | exact ((f64IsFinite_iff_expMask _).mp hhiF) (by assumption)
+            | exact Bool.noConfusion
+                (((fcmpLeaf_gt_zero_iff hrhoF).mpr hrhoPos).symm.trans
+                  (by assumption) : true = false)
+          · exact absurd (hall0 jFin) (by rw [ha1]; decide)
 
 /-! ## 4. Phase 2b: Coordinate Loop & Final `D_lo` (`ldl_coord_loop_wp`) -/
 
@@ -1150,7 +1167,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
       (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
       (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
       (∀ i : Fin P.n, (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
       let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
       let M_rh := l0LeafMrHat Rg
@@ -1173,6 +1190,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       LdlExpMem probPtr lam0Ptr assignPtr thetaPtr outPtr ps pb lam0Ws thetaWs assignBs
         { out0 with D_lo := dLo } Rrest m' →
       f64IsFinite dLo = true →
+      (∀ q : Fin P.p, decodeAssign P.p assignBs q = .fixed1 → 0 < P.rho q) →
       L0NodeDualCert P lam0 (decodeAssign P.p assignBs)
         (fun i => f64ValRat (thetaWs.getD i.val 0#64)) (f64ValRat dLo) →
       (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
@@ -1186,6 +1204,18 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
         (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
         Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤
+          f64ValRat dLo) →
+      (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+        (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
+        (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
+        (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        (∀ q : Fin P.p, decodeAssign P.p assignBs q = .fixed0) →
+        (∀ i : Fin P.n, (f64ValRat (thetaWs.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
+        let θ : RVec P.n := fun i => f64ValRat (thetaWs.getD i.val 0#64)
+        let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
+        Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0EmptyLeafDualFpErr Rg ≤
           f64ValRat dLo) →
       Q (true, ()) m') :
     wp Γ Q X
@@ -1211,6 +1241,8 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (fun (_, flLo, cjHi, j, ()) => j.toNat ≤ P.p ∧
       f64IsFinite flLo = true ∧ f64IsFinite cjHi = true ∧
       (∀ k : Fin P.p, k.val < j.toNat → a k ≠ .undec) ∧
+      (∀ k : Fin P.p, k.val < j.toNat → a k = .fixed1 → 0 < P.rho k) ∧
+      ((∀ k : Fin P.p, k.val < j.toNat → a k = .fixed0) → flLo = 0#64 ∧ cjHi = 0#64) ∧
       (∃ C : Fin P.p → Rat,
         (∀ k : Fin P.p, k.val < j.toNat → a k = .fixed1 →
           ∀ z : Rat, loSat (P.lo k) z → hiSat (P.hi k) z →
@@ -1226,7 +1258,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         have hz0 : f64ValRat (0 : BitVec 64) = 0 := f64ValRat_zero
         have h0n : ((0 : BitVec 64)).toNat = 0 := rfl
         refine ⟨Nat.zero_le _, f64IsFinite_zero, f64IsFinite_zero,
-          fun _ h => by simp at h,
+          fun _ h => by simp at h, fun _ h _ => by simp at h, fun _ => ⟨rfl, rfl⟩,
           ⟨fun _ => 0, fun _ h => by simp at h,
             by rw [hz0, h0n, ldl_rangeSum_zero]; exact Rat.le_refl,
             by rw [hz0, h0n, ldl_rangeSum_zero]; exact Rat.le_refl⟩,
@@ -1237,7 +1269,8 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           0 ≤ 0 + 0 * (l0LeafHalfConjErr Rg + 8 * u64 * ((P.p : Rat) * M_cj1) + 8 * eta64)
         rw [Rat.zero_mul, Rat.zero_mul, Rat.sub_self, Rat.add_zero]
         exact ⟨Rat.le_refl, Rat.le_refl, Rat.le_refl⟩
-  · rcases hinv2 with ⟨hjLe, hflF, hcjF, hLeafSoFar, ⟨C, hCSound, hflU, hcjL⟩, hTight⟩
+  · rcases hinv2 with ⟨hjLe, hflF, hcjF, hLeafSoFar, hRhoSoFar, hAll0SoFar,
+      ⟨C, hCSound, hflU, hcjL⟩, hTight⟩
     sym =>
       fsteps_nogrp
       · -- `j < p`: step into `if (st == FIXED1) ... else if (st != FIXED0) ...` join
@@ -1250,17 +1283,23 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             getElem_eq_getD assignBs 0#8 (by omega) rfl
           have hJ2Step : ∀ (iN flN cjN : BitVec 64),
               LdlStepPost P lam0 assignBs thetaWs j.toNat hjLt flN cjN →
-              J (iN, flN, cjN, ()) mem := fun iN flN cjN ⟨h1, h2, h3, h4, h5⟩ => by
+              J (iN, flN, cjN, ()) mem := fun iN flN cjN ⟨h1, h2, h3, hRhoJ, hAll0J, h4, h5⟩ => by
             apply hJ (iN, flN, cjN, ()) mem
             sym =>
               fsteps_nogrp
               · tactic => rw [hj1]; omega
               · tactic =>
                   rw [hj1]
-                  exact ⟨by omega, h1, h2, fun k hk => by
-                    by_cases hkj : k.val = j.toNat
-                    · have : k = jFin := Fin.ext hkj; subst this; exact h3
-                    · exact hLeafSoFar k (by omega), h4, h5⟩
+                  exact ⟨by omega, h1, h2,
+                    fun k hk => by
+                      by_cases hkj : k.val = j.toNat
+                      · have : k = jFin := Fin.ext hkj; subst this; exact h3
+                      · exact hLeafSoFar k (by omega),
+                    fun k hk h1k => by
+                      by_cases hkj : k.val = j.toNat
+                      · have : k = jFin := Fin.ext hkj; subst this; exact hRhoJ h1k
+                      · exact hRhoSoFar k (by omega) h1k,
+                    hAll0J, h4, h5⟩
           clear hJ
           sym =>
             fsteps_nogrp
@@ -1281,7 +1320,7 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               tactic =>
                 apply hRetErr bwenErrDualInfeas
                 · unfold LdlExpMem ivNInfBits bwenErrDualInfeas; framecalc
-                · rintro ⟨_, _, _, _, _, _, _, _, _, hLeaf, _⟩
+                · rintro ⟨_, _, _, _, _, _, _, _, hRegOr, _⟩
                   have hne2 : assignBs[j.toNat]'(by omega) ≠ 2#8 := by
                     have hne32 : BitVec.setWidth 32 (assignBs[j.toNat]'(by omega)) ≠ 2#32 :=
                       by assumption
@@ -1293,7 +1332,9 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have haU : a jFin = .undec := by
                     dsimp only [a, decodeAssign, decodeNodeState, jFin]
                     rw [← hstE]; simp [hne1, hne2]
-                  exact hLeaf jFin haU
+                  rcases hRegOr with ⟨_, hLeaf⟩ | ⟨_, hall0⟩
+                  · exact hLeaf jFin haU
+                  · have h0 := hall0 jFin; dsimp only [a] at haU; rw [haU] at h0; cases h0
             · -- `st == L0_VSOLV_FIXED0` -> unchanged `flLo, cjHi`
               tactic =>
                 have h132 : BitVec.setWidth 32 (assignBs[j.toNat]'(by omega)) = 1#32 :=
@@ -1301,7 +1342,11 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 have h18 : assignBs[j.toNat]'(by omega) = 1#8 := by bv_omega
                 have ha0 : a ⟨j.toNat, hjLt⟩ = .fixed0 := by
                   dsimp only [a, decodeAssign, decodeNodeState]; rw [← hstE, h18]; rfl
-                exact ldl_fixed0_step hjLt hL0Val ha0 hflF hcjF hCSound hflU hcjL hTight
+                have h0step := ldl_fixed0_step hjLt hL0Val ha0 hflF hcjF hCSound hflU hcjL hTight
+                exact ⟨h0step.1, h0step.2.1, h0step.2.2.1,
+                  (fun h1 => by dsimp only [a] at ha0; rw [ha0] at h1; cases h1),
+                  fun hall => hAll0SoFar (fun k hk => hall k (by omega)),
+                  h0step.2.2.2.1, h0step.2.2.2.2⟩
       · -- Exit Loop 2 (`j = p`): `base_lo`, `D_lo`
         fcall hDn; fsteps_nogrp; fcall hDn; fsteps
         · -- Both `base_lo` and `D_lo` finite -> write `out->D_lo = D_lo`, return `true`!
@@ -1318,32 +1363,50 @@ private theorem ldl_coord_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             apply hRetOk (ivNextDn r)
             · unfold LdlExpMem; framecalc
             · exact hdF
+            · exact fun q h1 => hRhoSoFar q (by omega) h1
             · exact ldl_exit_cert hdfLe hflU hcjL hbLe hdLe (fun k => hLeafSoFar k (by omega))
                 (fun k hk => hCSound k (by omega) hk)
             · intro hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hθB
-              have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+              have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0
+                ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hθB
               have ⟨hFlR, hCjNN, hCjR⟩ := hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
               rw [hjEq, ldl_rangeSum_full] at hFlR hCjR
               have hFin := leaf_dual_final_step hl0 hReg hLeaf hθB hdfF hflF hcjF
                 hrBase hrD hDfR ⟨hFlR, hflU⟩ ⟨hCjNN, hCjR⟩
+              exact ⟨hFin.2.2.1, hFin.2.2.2⟩
+            · intro hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hall0 hθB
+              have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
+              have ⟨hfl0, hcj0⟩ := hAll0SoFar (fun k _ => hall0 k)
+              rw [hfl0] at hrBase; rw [hcj0] at hrD
+              have hFin := l0_empty_leaf_dual_final_step hl0 hall0 hdfF hrBase hrD hDfR
               exact ⟨hFin.2.2.1, hFin.2.2.2⟩
         -- 2 non-finite error branches (`!finite base_lo` or `!finite D_lo`)
         all_goals
           tactic =>
             apply hRetErr bwenErrDualNonfin
             · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-            · rintro ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hLeaf, hθA⟩
+            · rintro ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
               have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
               have hjEq : j.toNat = P.p := by omega
-              rw [hjEq, ldl_rangeSum_full] at hflU
-              have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-              have ⟨hFlR, hCjNN, hCjR⟩ := hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
-              rw [hjEq, ldl_rangeSum_full] at hFlR hCjR
-              have hFin := leaf_dual_final_step hl0 hReg hLeaf hθB hdfF hflF hcjF
-                (by assumption) (by assumption) hDfR ⟨hFlR, hflU⟩ ⟨hCjNN, hCjR⟩
-              first
-              | exact ((f64IsFinite_iff_expMask _).mp hFin.1) (by assumption)
-              | exact ((f64IsFinite_iff_expMask _).mp hFin.2.1) (by assumption)
+              rcases hRegOr with ⟨hReg, hLeaf⟩ | ⟨hBaseReg, hall0⟩
+              · rw [hjEq, ldl_rangeSum_full] at hflU
+                have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0
+                  ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hθB
+                have ⟨hFlR, hCjNN, hCjR⟩ := hTight loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                rw [hjEq, ldl_rangeSum_full] at hFlR hCjR
+                have hFin := leaf_dual_final_step hl0 hReg hLeaf hθB hdfF hflF hcjF
+                  (by assumption) (by assumption) hDfR ⟨hFlR, hflU⟩ ⟨hCjNN, hCjR⟩
+                first
+                | exact ((f64IsFinite_iff_expMask _).mp hFin.1) (by assumption)
+                | exact ((f64IsFinite_iff_expMask _).mp hFin.2.1) (by assumption)
+              · have hDfR := hdfReg loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
+                have ⟨hfl0, hcj0⟩ := hAll0SoFar (fun k _ => hall0 k)
+                subst hfl0; subst hcj0
+                have hFin := l0_empty_leaf_dual_final_step hl0 hall0 hdfF
+                  (by assumption) (by assumption) hDfR
+                first
+                | exact ((f64IsFinite_iff_expMask _).mp hFin.1) (by assumption)
+                | exact ((f64IsFinite_iff_expMask _).mp hFin.2.1) (by assumption)
 
 /-! ## 4. Phase 1 & Entry: `bwen_l0_vsolv_leaf_dual_lower_wp` -/
 
@@ -1374,12 +1437,17 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
     hQ false { out0 with D_lo := ivNInfBits, errCode := e } m' ((hMemEq _ m').mpr hm')
       (fun h => nomatch h)
       (fun hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hθA =>
-        False.elim (hno ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hLeaf, hθA⟩))
+        False.elim (hno ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+          Or.inl ⟨hReg, hLeaf⟩, hθA⟩))
+      (fun hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hall0 hθA =>
+        False.elim (hno ⟨hl0, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+          Or.inr ⟨hBaseReg, hall0⟩, hθA⟩))
   have hRetOk : ∀ (dLo : BitVec 64) (m' : Mem 64),
       LdlExpMem probPtr lam0Ptr assignPtr thetaPtr outPtr ps pb lam0Ws thetaWs assignBs
         { out0 with D_lo := dLo } Rrest m' →
       f64IsFinite dLo = true →
       (∀ i : Fin P.n, f64IsFinite (thetaWs.getD i.val 0#64) = true) →
+      (∀ q : Fin P.p, decodeAssign P.p assignBs q = .fixed1 → 0 < P.rho q) →
       L0NodeDualCert P lam0 (decodeAssign P.p assignBs) θ (f64ValRat dLo) →
       (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
@@ -1392,11 +1460,26 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
         (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
         Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤
           f64ValRat dLo) →
-      Q (true, ()) m' := fun dLo m' hm' hdF hθF hCert hTight =>
+      (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+        (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
+        (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
+        (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        (∀ q : Fin P.p, decodeAssign P.p assignBs q = .fixed0) →
+        (∀ i : Fin P.n, (θ i).abs ≤ l0LeafMrHat Rg) →
+        let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+        (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
+        Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0EmptyLeafDualFpErr Rg ≤
+          f64ValRat dLo) →
+      Q (true, ()) m' := fun dLo m' hm' hdF hθF hRhoPos hCert hTight hEmptyTight =>
     hQ true { out0 with D_lo := dLo } m' ((hMemEq _ m').mpr hm')
-      (fun _ => ⟨hdF, hθF, hCert⟩)
+      (fun _ => ⟨hdF, hθF, hRhoPos, hCert⟩)
       (fun hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hθA =>
         have ⟨h1, h2⟩ := hTight hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
+          (fun i => (hθA i).2)
+        ⟨rfl, h1, h2⟩)
+      (fun hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hall0 hθA =>
+        have ⟨h1, h2⟩ := hEmptyTight hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hall0
           (fun i => (hθA i).2)
         ⟨rfl, h1, h2⟩)
   clear hm
@@ -1517,7 +1600,11 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
               tactic =>
                 apply hRetErr bwenErrDualNonfin
                 · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-                · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, hθA⟩
+                · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
+                  have hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 := by
+                    rcases hRegOr with ⟨hReg, _⟩ | ⟨hB, _⟩
+                    · exact ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩
+                    · exact hB
                   have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
                   have hiLt : i.toNat < P.n := by omega
                   let iFin : Fin P.n := ⟨i.toNat, hiLt⟩
@@ -1552,7 +1639,7 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
                       (c := 828) (by omega)
                     exact pow2Z_mul_le Rat.natCast_nonneg (ratSq_nonneg _) hnLe20 h1
                       (c := 848) (by omega)
-                  have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                  have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
                   have hYtT := iv_signed_dn_step hytF hyF htF (by assumption) (by assumption)
                     hiLt P.hn.2 hMytNN (Rat.le_trans hMyt634 (pow2Z_le_of_le (by omega)))
                     (by rw [hyV, htV]; exact ldl_yt_prod_abs (R := Rg) hθB iFin)
@@ -1574,7 +1661,7 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
             tactic =>
               apply hRetErr bwenErrDualNonfin
               · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-              · rintro ⟨_, _, _, _, _, _, _, _, _, _, hθA⟩
+              · rintro ⟨_, _, _, _, _, _, _, _, _, hθA⟩
                 have hiLt : i.toNat < P.n := by omega
                 have htE : thetaWs[i.toNat]'(by omega) = thetaWs.getD i.toNat 0#64 :=
                   getElem_eq_getD thetaWs 0#64 (by omega) rfl
@@ -1599,26 +1686,31 @@ public theorem bwen_l0_vsolv_leaf_dual_lower_wp (Γ : Env)
                 exact ldl_coord_loop_wp hUp hDn hHalfConj rfl rfl hVal hL0Val
                   hlamLen hassLen hthetaLen hlamVal hThetaFin hdfF
                   (by unfold dot normSq; grind)
-                  (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB => by
-                    have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                  (fun loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB => by
+                    have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
                     rw [hiEq, ldl_rangeSum_full] at hYtP hTtP
-                    have hFin := leaf_dual_fit_final_step hL0Val hReg hθB hytF httF hrHalf hrDf
+                    have hFin := leaf_dual_fit_final_step hL0Val hBaseReg hθB hytF httF hrHalf hrDf
                       hYtP hytU httL hTtP
                     exact ⟨hFin.2.2.2.1, hFin.2.2.2.2⟩)
                   hmSaved hRetErr
-                  (fun dLo m' hm' hdF hCert hTight => hRetOk dLo m' hm' hdF hThetaFin hCert hTight)
+                  (fun dLo m' hm' hdF hRhoPos hCert hTight hEmptyTight =>
+                    hRetOk dLo m' hm' hdF hThetaFin hRhoPos hCert hTight hEmptyTight)
             -- 2 non-finite error branches (`!finite half_tt_hi` or `!finite dual_fit_lo`)
             all_goals
               tactic =>
                 apply hRetErr bwenErrDualNonfin
                 · unfold LdlExpMem ivNInfBits bwenErrDualNonfin; framecalc
-                · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, _, hθA⟩
+                · rintro ⟨_, loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hRegOr, hθA⟩
+                  have hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 := by
+                    rcases hRegOr with ⟨hReg, _⟩ | ⟨hB, _⟩
+                    · exact ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩
+                    · exact hB
                   have hθB : ∀ k : Fin P.n, (θ k).abs ≤ l0LeafMrHat Rg := fun k => (hθA k).2
                   have hiEq : i.toNat = P.n := by omega
                   rw [hiEq, ldl_rangeSum_full] at hytU httL
-                  have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hθB
+                  have ⟨hYtP, hTtP⟩ := hTight1 loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hθB
                   rw [hiEq, ldl_rangeSum_full] at hYtP hTtP
-                  have hFin := leaf_dual_fit_final_step hL0Val hReg hθB hytF httF
+                  have hFin := leaf_dual_fit_final_step hL0Val hBaseReg hθB hytF httF
                     (by assumption) (by assumption) hYtP hytU httL hTtP
                   first
                   | exact ((f64IsFinite_iff_expMask _).mp hFin.1) (by assumption)

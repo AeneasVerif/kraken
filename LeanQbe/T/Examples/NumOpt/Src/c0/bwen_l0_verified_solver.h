@@ -23,7 +23,7 @@
 #define L0_VSOLV_CFG_HDR        24ULL
 #define L0_VSOLV_DEF_NODES      65536ULL
 #define L0_VSOLV_DEF_LEAF_ITERS 256ULL
-#define L0_VSOLV_MAX_LEAF_ITERS 4096ULL
+#define L0_VSOLV_MAX_LEAF_ITERS 4294967296ULL
 
 #define L0_VSOLV_UNDEC      0u
 #define L0_VSOLV_FIXED0     1u
@@ -686,7 +686,7 @@ BWEN_FN bool bwen_l0_vsolv_leaf_certify(const BwenProb *prob, const f64 *lam0,
  *     Maintains explicit open-stack partition invariant in st->stack_buf.
  *     Returns true iff the DFS stack empties (global l0-optimality certified).
  *     flags bit 0: enable simultaneous node screening;
- *     flags >> 16: leaf_max_iters (0 => 256, capped at L0_VSOLV_MAX_LEAF_ITERS = 4096).
+ *     flags >> 16: leaf_max_iters (0 => 256, capped at L0_VSOLV_MAX_LEAF_ITERS = 2^32).
  */
 BWEN_FN bool bwen_l0_vsolv_dfs_core(const BwenProb *prob, const f64 *lam0,
                                     BwenL0VsolvState *st, f64 tol,

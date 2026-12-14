@@ -725,10 +725,58 @@ public theorem leaf_scalar_prox_err
   have : f64ValRat curvW ≠ 0 := by grind
   grind
 
+private theorem leaf_ccd_prox_err_of_curv_lo {n p : Nat} {B : BwenProblem n p}
+    (R : BwenBoxRegime B) {β : RVec p} (j : Fin p) {gW curvW bnewW : BitVec 64}
+    {cLo cHi : Rat} (hcLoPos : 0 < cLo) (hcHiPos : 0 < cHi)
+    (hcurvPos : 0 < f64ValRat curvW) (hcurvLo : cLo ≤ f64ValRat curvW)
+    (hcurvExLo : cHi ≤ B.curv j)
+    (hgAbsLe : (f64ValRat gW).abs ≤ R.M_g + l0LeafDeltaC R)
+    (hgExAbs : (B.colSq j * β j + B.corr β j).abs ≤ R.M_g)
+    (hδcNN : 0 ≤ l0LeafDeltaC R)
+    (h2 : (f64ValRat bnewW - B.coordTarget β j).abs ≤
+      ((2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
+        l0LeafDeltaC R) / f64ValRat curvW +
+      (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs * R.δ_a /
+        (f64ValRat curvW * B.curv j) + eta64) :
+    (f64ValRat bnewW - B.coordTarget β j).abs ≤
+      ((2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R) / cLo +
+      (R.M_g * R.δ_a) / (cLo * cHi) + eta64 := by
+  have hsCLe : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs ≤
+      R.M_g + l0LeafDeltaC R :=
+    Rat.le_trans (ratSoftAsym_abs_le (R.hlamNN j).1 (R.hlamNN j).2) hgAbsLe
+  have hsExLe : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs ≤
+      R.M_g :=
+    Rat.le_trans (ratSoftAsym_abs_le (R.hlamNN j).1 (R.hlamNN j).2) hgExAbs
+  have h2uNN : 0 ≤ (2 + u64) * u64 :=
+    Rat.mul_nonneg (by have := u64_pos; grind) (Rat.le_of_lt u64_pos)
+  have hinvC := rat_one_div_le_one_div hcLoPos hcurvLo
+  have hnum1 : (2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
+      l0LeafDeltaC R ≤ (2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R := by
+    have := Rat.mul_le_mul_of_nonneg_left hsCLe h2uNN; grind
+  have ht1 : ((2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
+      l0LeafDeltaC R) / f64ValRat curvW ≤
+      ((2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R) / cLo := by
+    have hnn := Rat.mul_nonneg h2uNN
+      (rat_abs_nonneg (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)))
+    have hm := rat_mul_le_mul (by grind) (rat_div_nonneg (by decide) hcurvPos) hnum1 hinvC
+    have he1 : ∀ a b : Rat, a * (1 / b) = a / b := fun _ _ => by grind
+    rwa [he1, he1] at hm
+  have hdenProd : cLo * cHi ≤ f64ValRat curvW * B.curv j :=
+    rat_mul_le_mul (Rat.le_of_lt hcLoPos) (Rat.le_of_lt hcHiPos) hcurvLo hcurvExLo
+  have hinvCD := rat_one_div_le_one_div (rat_mul_pos hcLoPos hcHiPos) hdenProd
+  have hnum2 := Rat.mul_le_mul_of_nonneg_right hsExLe R.δ_a_nonneg
+  have ht2 : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs * R.δ_a /
+      (f64ValRat curvW * B.curv j) ≤ R.M_g * R.δ_a / (cLo * cHi) := by
+    have hm := rat_mul_le_mul (Rat.mul_nonneg (rat_abs_nonneg _) R.δ_a_nonneg)
+      (rat_div_nonneg (by decide) (rat_mul_pos hcurvPos (B.curv_pos j))) hnum2 hinvCD
+    have he1 : ∀ a b : Rat, a * (1 / b) = a / b := fun _ _ => by grind
+    rwa [he1, he1] at hm
+  grind
+
 /-- Discharge `curv`, `g`, `xunc`, `bnew`, and `diff` for a `fixed1` coordinate in
 `bwen_l0_vsolv_leaf_ccd`. -/
 public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R : BwenBoxRegime B)
-    (hpM : p ≤ l0VsolvMaxP) (hρPos : 0 < R.ρMin) (hcMinEq : R.cMin = R.ρMin)
+    (hpM : p ≤ l0VsolvMaxP)
     {β : RVec p} {rVec : RVec n} (j : Fin p)
     (hβBox : B.BoxFeas β)
     (hrDrift : ∀ i : Fin n, (rVec i - B.res β i).abs ≤ l0LeafDriftBound R j.val)
@@ -751,7 +799,7 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
       (unpackFloat .d x2W) (unpackFloat .d boldW)) x2bW)
     (hgRel : floatResultRel .d (UnpackedFloat.add .binary64
       (unpackFloat .d xrW) (unpackFloat .d x2bW)) gW) :
-    (f64IsFinite curvW = true ∧ R.ρMin / 2 ≤ f64ValRat curvW ∧ 0 < f64ValRat curvW ∧
+    (f64IsFinite curvW = true ∧ R.cMin / 4 ≤ f64ValRat curvW ∧ 0 < f64ValRat curvW ∧
       (f64ValRat curvW - B.curv j).abs ≤ R.δ_a) ∧
     (f64IsFinite x2bW = true ∧ f64IsFinite gW = true ∧
       (f64ValRat gW - (B.colSq j * β j + B.corr β j)).abs ≤ l0LeafDeltaC R) ∧
@@ -774,14 +822,16 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
         (unpackFloat .d bnewW) (unpackFloat .d boldW)) diffW →
       f64IsFinite xuncW = true ∧ f64IsFinite bnewW = true ∧
       B.lo j ≤ f64ValRat bnewW ∧ f64ValRat bnewW ≤ B.hi j ∧
-      (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoord R ∧
+      (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoordCMin R ∧
+      (0 < R.ρMin → R.cMin = R.ρMin →
+        (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoord R) ∧
       f64IsFinite diffW = true ∧
       (f64ValRat diffW = 0 ↔ f64ValRat bnewW = β j)) := by
   have hBds := l0_regime_pow2_bounds R hpM
   have ⟨hMr413, _, hδrm385, hMrHat414, hnMX2_420, hcmax421, hδcol389, hMg634, _, hδc609,
     hMgdc635⟩ := hBds
   have hn20 : (n : Rat) ≤ pow2Z 20 := maxDim_le_pow2Z20 R.hDims.2.1
-  have hρ200 : pow2Z (-200) ≤ R.ρMin := hcMinEq ▸ R.hNoOverflow.2.2.2.2.2.1
+  have hcMin200 : pow2Z (-200) ≤ R.cMin := R.hNoOverflow.2.2.2.2.2.1
   -- 1. Column norm & `curvW`
   have hcolLe : B.colSq j ≤ (n : Rat) * ratSq R.M_X := by
     unfold BwenProblem.colSq normSq BwenProblem.col
@@ -818,13 +868,23 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
       (by omega)
   have hcurvRelErr := fadd_exact_subnormal_relErr hx2F hrhoF (hcurvEq ▸ hcurvF)
   rw [← hcurvEq, rat_abs_eq (f64ValRat x2W + f64ValRat rhoW), ite_eq_left hcurvSumNN] at hcurvRelErr
-  have hcurvLo : R.ρMin / 2 ≤ f64ValRat curvW := by
+  have hcurvLo : R.cMin / 4 ≤ f64ValRat curvW := by
+    have hsumGe : R.cMin / 2 ≤ f64ValRat x2W + f64ValRat rhoW := by
+      have hcurvJ := R.hcurvLo j; have hδHalf := R.hNoOverflow.2.2.2.2.2.2
+      unfold BwenProblem.curv at hcurvJ; unfold BwenBoxRegime.δ_col at hx2δcol
+      rw [rat_abs_le_iff] at hx2δcol; rw [hrhoV]; grind
+    have h1u : (1 / 2 : Rat) ≤ 1 - u64 := by have := u64_le_half; grind
+    have hm := rat_mul_le_mul (by grind : (0 : Rat) ≤ 1 / 2)
+      (rat_div_nonneg (Rat.le_of_lt R.hcMinPos) (by decide : (0 : Rat) < 2)) h1u hsumGe
+    rw [rat_abs_le_iff] at hcurvRelErr; grind
+  have hcurvLoRho : 0 < R.ρMin → R.cMin = R.ρMin → R.ρMin / 2 ≤ f64ValRat curvW := by
+    intro hρPos _
     have hsumGe : R.ρMin ≤ f64ValRat x2W + f64ValRat rhoW := by
       rw [hrhoV]; have := R.hrhoLo j; grind
     have h1u : (1 / 2 : Rat) ≤ 1 - u64 := by have := u64_le_half; grind
     have hm := rat_mul_le_mul (by grind : (0 : Rat) ≤ 1 / 2) (Rat.le_of_lt hρPos) h1u hsumGe
     rw [rat_abs_le_iff] at hcurvRelErr; grind
-  have hcurvPos : 0 < f64ValRat curvW := by grind
+  have hcurvPos : 0 < f64ValRat curvW := by have := R.hcMinPos; grind
   have hcurvErr : (f64ValRat curvW - B.curv j).abs ≤ R.δ_a := by
     have htri := rat_abs_add_le (f64ValRat curvW - (f64ValRat x2W + f64ValRat rhoW))
       ((f64ValRat x2W + f64ValRat rhoW) - B.curv j)
@@ -964,8 +1024,10 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
   -- 3. Prox step + clamp + diff
   refine ⟨⟨hcurvF, hcurvLo, hcurvPos, hcurvErr⟩, ⟨hx2bF, hgF, hgErr⟩,
     fun xuncW bnewW diffW hBrPos hBrNeg hBrZero hbnewDef hdiffRel => ?_⟩
-  have hcurv201 : pow2Z (-201) ≤ f64ValRat curvW := by
-    have h2 : pow2Z (-200) = 2 * pow2Z (-201) := by rw [← pow2Z_add_one]; rfl
+  have hcurv202 : pow2Z (-202) ≤ f64ValRat curvW := by
+    have h2 : pow2Z (-200) = 4 * pow2Z (-202) := by
+      rw [show (-200 : Int) = (-201) + 1 by omega, pow2Z_add_one,
+          show (-201 : Int) = (-202) + 1 by omega, pow2Z_add_one]; grind
     grind
   have hdivFinOf : ∀ (numW : BitVec 64), f64IsFinite numW = true →
       (f64ValRat numW).abs ≤ pow2Z 636 →
@@ -982,14 +1044,14 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
       have : f64ValRat curvW ≠ 0 := by grind
       grind
     rw [hqAbs]
-    have hinv := rat_one_div_le_one_div (pow2Z_pos (-201)) hcurv201
+    have hinv := rat_one_div_le_one_div (pow2Z_pos (-202)) hcurv202
     have hmul := rat_mul_le_mul (rat_abs_nonneg _)
       (rat_div_nonneg (by decide) hcurvPos) hnumAbs hinv
     have hdivEq : (f64ValRat numW).abs * (1 / f64ValRat curvW) =
         (f64ValRat numW).abs / f64ValRat curvW := by grind
-    have hpowEq : pow2Z 636 * (1 / pow2Z (-201)) = pow2Z 837 := by
-      have hp := pow2Z_add 837 (-201)
-      have hne : pow2Z (-201) ≠ 0 := by have := pow2Z_pos (-201); grind
+    have hpowEq : pow2Z 636 * (1 / pow2Z (-202)) = pow2Z 838 := by
+      have hp := pow2Z_add 838 (-202)
+      have hne : pow2Z (-202) ≠ 0 := by have := pow2Z_pos (-202); grind
       grind
     rw [hdivEq, hpowEq] at hmul
     exact pow2Z_le_lt_maxFinP hmul (by omega)
@@ -1088,47 +1150,20 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
     hcurvPos (B.curv_pos j) hgErr hcurvErr hxuncF hxuncRes.2 hbnewVal
   have hbnewBox : B.lo j ≤ f64ValRat bnewW ∧ f64ValRat bnewW ≤ B.hi j := by
     rw [hloV, hhiV] at hProx; exact hProx.1
-  have hbnewErr : (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoord R := by
-    have h2 := hProx.2
-    rw [hloV, hhiV, hlpV, hlnV] at h2
-    have htEq : ratClamp (B.lo j) (B.hi j)
-        (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j) / B.curv j) =
-        B.coordTarget β j := rfl
-    rw [htEq] at h2
-    have hsCLe : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs ≤
-        R.M_g + l0LeafDeltaC R :=
-      Rat.le_trans (ratSoftAsym_abs_le (R.hlamNN j).1 (R.hlamNN j).2) hgAbsLe
-    have hsExLe : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs ≤
-        R.M_g :=
-      Rat.le_trans (ratSoftAsym_abs_le (R.hlamNN j).1 (R.hlamNN j).2) hgExAbs
-    have hδcNN : 0 ≤ l0LeafDeltaC R := Rat.le_trans (rat_abs_nonneg _) hgErr
-    have h2uNN : 0 ≤ (2 + u64) * u64 :=
-      Rat.mul_nonneg (by have := u64_pos; grind) (Rat.le_of_lt u64_pos)
-    have hinvC := rat_one_div_le_one_div (rat_div_pos hρPos (by decide : (0 : Rat) < 2)) hcurvLo
-    have hnum1 : (2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
-        l0LeafDeltaC R ≤ (2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R := by
-      have := Rat.mul_le_mul_of_nonneg_left hsCLe h2uNN; grind
-    have ht1 : ((2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
-        l0LeafDeltaC R) / f64ValRat curvW ≤
-        ((2 + u64) * u64 * (R.M_g + l0LeafDeltaC R) + l0LeafDeltaC R) / (R.ρMin / 2) := by
-      have hnn := Rat.mul_nonneg h2uNN
-        (rat_abs_nonneg (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)))
-      have hm := rat_mul_le_mul (by grind) (rat_div_nonneg (by decide) hcurvPos) hnum1 hinvC
-      have he1 : ∀ a b : Rat, a * (1 / b) = a / b := fun _ _ => by grind
-      rwa [he1, he1] at hm
-    have hdenProd : (R.ρMin / 2) * R.ρMin ≤ f64ValRat curvW * B.curv j :=
-      rat_mul_le_mul (rat_div_nonneg (Rat.le_of_lt hρPos) (by decide : (0 : Rat) < 2))
-        (Rat.le_of_lt hρPos) hcurvLo (hcMinEq ▸ R.hcurvLo j)
-    have hinvCD := rat_one_div_le_one_div
-      (rat_mul_pos (rat_div_pos hρPos (by decide : (0 : Rat) < 2)) hρPos) hdenProd
-    have hnum2 := Rat.mul_le_mul_of_nonneg_right hsExLe R.δ_a_nonneg
-    have ht2 : (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs * R.δ_a /
-        (f64ValRat curvW * B.curv j) ≤ R.M_g * R.δ_a / ((R.ρMin / 2) * R.ρMin) := by
-      have hm := rat_mul_le_mul (Rat.mul_nonneg (rat_abs_nonneg _) R.δ_a_nonneg)
-        (rat_div_nonneg (by decide) (rat_mul_pos hcurvPos (B.curv_pos j))) hnum2 hinvCD
-      have he1 : ∀ a b : Rat, a * (1 / b) = a / b := fun _ _ => by grind
-      rwa [he1, he1] at hm
-    unfold l0LeafEpsCoord; grind
+  have hProx2 : (f64ValRat bnewW - B.coordTarget β j).abs ≤
+      ((2 + u64) * u64 * (ratSoftAsym (B.lamPos j) (B.lamNeg j) (f64ValRat gW)).abs +
+        l0LeafDeltaC R) / f64ValRat curvW +
+      (ratSoftAsym (B.lamPos j) (B.lamNeg j) (B.colSq j * β j + B.corr β j)).abs * R.δ_a /
+        (f64ValRat curvW * B.curv j) + eta64 := by
+    have h2 := hProx.2; rw [hloV, hhiV, hlpV, hlnV] at h2; exact h2
+  have hδcNN : 0 ≤ l0LeafDeltaC R := Rat.le_trans (rat_abs_nonneg _) hgErr
+  have hbnewErrCMin : (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoordCMin R :=
+    leaf_ccd_prox_err_of_curv_lo R j (rat_div_pos R.hcMinPos (by decide)) R.hcMinPos
+      hcurvPos hcurvLo (R.hcurvLo j) hgAbsLe hgExAbs hδcNN hProx2
+  have hbnewErr : 0 < R.ρMin → R.cMin = R.ρMin →
+      (f64ValRat bnewW - B.coordTarget β j).abs ≤ l0LeafEpsCoord R := fun hρPos hcMinEq =>
+    leaf_ccd_prox_err_of_curv_lo R j (rat_div_pos hρPos (by decide)) hρPos
+      hcurvPos (hcurvLoRho hρPos hcMinEq) (hcMinEq ▸ R.hcurvLo j) hgAbsLe hgExAbs hδcNN hProx2
   -- `diffW = bnewW - boldW`
   have ⟨hdNN, hdNO⟩ := fsub_nearestOrOverflow hbnewF hboldF
   have hdiffEq : diffW = f64Sub bnewW boldW := floatResultRel_eq_pack_of_res_not_nan hdiffRel hdNN
@@ -1146,7 +1181,7 @@ public theorem leaf_ccd_coord_curv_g_prox {n p : Nat} {B : BwenProblem n p} (R :
     exact pow2Z_le_lt_maxFinP (Rat.le_trans (by rw [hboldV]; grind) h201) (by omega)
   have hdiffZero := fsub_eq_zero_iff_valRat_eq hbnewF hboldF (hdiffEq ▸ hdiffF)
   rw [← hdiffEq, hboldV] at hdiffZero
-  exact ⟨hxuncF, hbnewF, hbnewBox.1, hbnewBox.2, hbnewErr, hdiffF, hdiffZero⟩
+  exact ⟨hxuncF, hbnewF, hbnewBox.1, hbnewBox.2, hbnewErrCMin, hbnewErr, hdiffF, hdiffZero⟩
 
 /-- Non-FMA residual update step `prod = diff * xj[i]; rNew = r[i] - prod` in
 `bwen_l0_vsolv_leaf_ccd`: advances `l0LeafDriftBound R j → l0LeafDriftBound R (j + 1)`! -/

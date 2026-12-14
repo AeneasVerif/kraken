@@ -374,7 +374,7 @@ private theorem lpu_half_fit_finite {P : UnifiedProb} {lam0 : RVec P.p}
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {R : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (_hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
+    (_hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv R M_lam0)
     {β : RVec P.p} (hβ : P.BoxFeas β) {fitHi rHalf : BitVec 64}
     (hfitF : f64IsFinite fitHi = true)
     (hHalf : floatResultRel .d (UnpackedFloat.mul .binary64
@@ -488,7 +488,7 @@ private def LpuReg (P : UnifiedProb) (lam0 : RVec P.p) (betaWs : List (BitVec 64
     (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
     (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
     (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-    L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+    L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
     (∀ j : Fin P.p, f64IsFinite (betaWs.getD j.val 0#64) = true) ∧
     P.BoxFeas (fun j => f64ValRat (betaWs.getD j.val 0#64))
 
@@ -526,7 +526,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
       (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
       (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
       let Δr := l0LeafPrimalResErr Rg
       let r2Max := ratSq (Rg.M_r + Δr)
       let fitRowErr := 2 * Rg.M_r * Δr + ratSq Δr + 4 * u64 * r2Max + 4 * eta64
@@ -547,7 +547,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         f64ValRat pHi ≤
           unifiedL0Obj P lam0 (fun j => f64ValRat (betaWs.getD j.val 0#64)) +
             l0LeafPrimalFpErr Rg M_lam0) →
@@ -573,7 +573,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         let M_pen1 := l0LeafCoordPenMax Rg M_lam0
         let penCoordErr := 32 * u64 * M_pen1 + (32 + 4 * Rg.M_ρ) * eta64
         let penStepErr := penCoordErr + 16 * u64 * ((P.p : Rat) * M_pen1) + 16 * eta64
@@ -611,7 +611,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
                 (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
                 (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-                L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
                 let M_pen1 := l0LeafCoordPenMax Rg M_lam0
                 let penCoordErr := 32 * u64 * M_pen1 + (32 + 4 * Rg.M_ρ) * eta64
                 let penStepErr := penCoordErr + 16 * u64 * ((P.p : Rat) * M_pen1) + 16 * eta64
@@ -762,7 +762,7 @@ private theorem lpu_pen_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   unfold l0LeafCoordPenMax
                   have := Rat.mul_nonneg Rg.hMlam Rg.hMβ
                   have := Rat.mul_nonneg Rg.hMρ (ratSq_nonneg Rg.M_β)
-                  have := hReg.2.2.1; grind
+                  have := hReg.1; grind
                 have hstepNN : 0 ≤ 32 * u64 * l0LeafCoordPenMax Rg M_lam0 +
                     (32 + 4 * Rg.M_ρ) * eta64 +
                     16 * u64 * ((P.p : Rat) * l0LeafCoordPenMax Rg M_lam0) + 16 * eta64 := by
@@ -854,7 +854,7 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         f64ValRat pHi ≤
           unifiedL0Obj P lam0 (fun j => f64ValRat (betaWs.getD j.val 0#64)) +
             l0LeafPrimalFpErr Rg M_lam0) →
@@ -880,7 +880,7 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         let Δr := l0LeafPrimalResErr Rg
         let r2Max := ratSq (Rg.M_r + Δr)
         let fitRowErr := 2 * Rg.M_r * Δr + ratSq Δr + 4 * u64 * r2Max + 4 * eta64
@@ -917,7 +917,7 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                 (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
                 (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
                 (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-                L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
                 P.y iFin - rangeSum 0 j.toNat (fun q => P.X iFin q * β q) -
                   (j.toNat : Rat) * (20 * u64 * Rg.M_r + 20 * eta64) ≤ f64ValRat rLo ∧
                 f64ValRat rHi ≤
@@ -959,7 +959,7 @@ private theorem lpu_fit_loop_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
                         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
                         (M_lam0 : Rat),
-                        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
                         P.y iFin - rangeSum 0 (j.toNat + 1) (fun q => P.X iFin q * β q) -
                           ((j.toNat + 1 : Nat) : Rat) *
                             (20 * u64 * Rg.M_r + 20 * eta64) ≤ f64ValRat rLoN ∧
@@ -1265,7 +1265,7 @@ public theorem bwen_l0_vsolv_leaf_primal_upper_wp (Γ : Env)
         (hlo : ∀ q, P.lo q = some (loVal q)) (hhi : ∀ q, P.hi q = some (hiVal q))
         (hcurv : ∀ q : Fin P.p, 0 < finSum (fun k => ratSq (P.X k q)) + P.rho q)
         (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+        L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
         f64ValRat pHi ≤ unifiedL0Obj P lam0 β + l0LeafPrimalFpErr Rg M_lam0) →
       (∀ k : Fin P.p, f64IsFinite (betaWs.getD k.val 0#64) = true) →
       P.BoxFeas β → Q (true, ()) m' :=

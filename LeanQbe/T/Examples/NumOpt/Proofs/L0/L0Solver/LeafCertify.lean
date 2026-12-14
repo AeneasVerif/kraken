@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0VerifiedSolverSpecs
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.MathHelpers
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafMath
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.LeafPrimalBound
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0Solver.RelaxedComplete
 import LeanQbe.T.Examples.NumOpt.Proofs.Convex.CheckerHelpers
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Examples.GrindCheckers.Common.ProofPrelude
@@ -51,6 +52,8 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0VerifiedSolverSpecs
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.MathHelpers
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafMath
 open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.LeafPrimalBound
+open LeanQbe.T.Examples.NumOpt.Proofs.L0Solver.RelaxedComplete
+open LeanQbe.T.Examples.NumOpt.Proofs.DualGap.Specs
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
@@ -219,7 +222,7 @@ private theorem lc_primal_upper_le_pow2_1018 {P : UnifiedProb} {lam0 loVal hiVal
     {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
     {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
     (hL0 : L0ValidProb P lam0)
-    (hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
     {β : RVec P.p} (hβBox : P.BoxFeas β) :
     unifiedL0Obj P lam0 β + l0LeafPrimalFpErr Rg M_lam0 ≤ pow2Z 1018 := by
   have hBds := l0_regime_pow2_bounds Rg hL0.2.2.1
@@ -264,7 +267,7 @@ private theorem lc_primal_upper_le_pow2_1018 {P : UnifiedProb} {lam0 loVal hiVal
     have h2 : (1 / 2) * Rg.M_ρ * ratSq Rg.M_β ≤ pow2Z 600 := by
       have := Rat.mul_nonneg Rg.hMρ (ratSq_nonneg Rg.M_β); grind
     have h12 := pow2Z_sum_le h1 h2 (k := 600) (c := 601) (by omega) (by omega) (by omega)
-    exact pow2Z_sum_le h12 hReg.2.2.2.1 (k := 601) (c := 602) (by omega) (by omega) (by omega)
+    exact pow2Z_sum_le h12 hReg.2.1 (k := 601) (c := 602) (by omega) (by omega) (by omega)
   have hpenLe : finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) ≤
       pow2Z 614 := by
     have h1 : finSum (fun j : Fin P.p => (if β j = 0 then 0 else lam0 j) + P.penCoord j (β j)) ≤
@@ -272,7 +275,7 @@ private theorem lc_primal_upper_le_pow2_1018 {P : UnifiedProb} {lam0 loVal hiVal
       refine finSum_le fun j => ?_
       have hβa := Rg.boxFeas_abs_le hβBoxB j
       have hl0 : (if β j = 0 then 0 else lam0 j) ≤ M_lam0 := by
-        split; exact hReg.2.2.1; exact hReg.2.2.2.2 j
+        split; exact hReg.1; exact hReg.2.2 j
       unfold UnifiedProb.penCoord ratPosPart ratNegPart l0LeafCoordPenMax
       have hlin : P.lamPos j * (if 0 ≤ β j then β j else 0) +
           P.lamNeg j * (if β j ≤ 0 then -β j else 0) ≤ Rg.M_lam * Rg.M_β := by
@@ -300,7 +303,7 @@ private theorem lc_primal_upper_le_pow2_1018 {P : UnifiedProb} {lam0 loVal hiVal
       have := Rat.mul_nonneg Rg.hMlam Rg.hMβ
       have := Rat.mul_nonneg (Rat.mul_nonneg (by grind : (0 : Rat) ≤ 1 / 2) Rg.hMρ)
         (ratSq_nonneg Rg.M_β)
-      have := hReg.2.2.1; grind
+      have := hReg.1; grind
     exact Rat.le_trans h1
       (pow2Z_mul_le Rat.natCast_nonneg hMpenNN hp12 hMpen1 (c := 614) (by omega))
   -- Now bound `l0LeafPrimalFpErr Rg M_lam0 ≤ pow2Z 900`:
@@ -440,7 +443,7 @@ private theorem lc_primal_upper_le_pow2_1018 {P : UnifiedProb} {lam0 loVal hiVal
       have := Rat.mul_nonneg Rg.hMlam Rg.hMβ
       have := Rat.mul_nonneg (Rat.mul_nonneg (by grind : (0 : Rat) ≤ 1 / 2) Rg.hMρ)
         (ratSq_nonneg Rg.M_β)
-      have := hReg.2.2.1; grind
+      have := hReg.1; grind
     have hpMpen614 := pow2Z_mul_le Rat.natCast_nonneg hMpenNN hp12 hMpen1 (c := 614) (by omega)
     have hps630 : (P.p : Rat) * ((32 * u64 * l0LeafCoordPenMax Rg M_lam0 +
         (32 + 4 * Rg.M_ρ) * eta64) + 16 * u64 * ((P.p : Rat) * l0LeafCoordPenMax Rg M_lam0) +
@@ -610,82 +613,41 @@ private theorem lc_dual_call_mem {probPtr lam0Ptr stPtr : BitVec 64}
   unfold L0VsolvStateMem at hmJ; rw [lc_state_split_cert] at hmJ
   exact sep_cast hmJ (by ac_rfl)
 
-private theorem lc_reg_prune_bound {P : UnifiedProb} {lam0 : RVec P.p}
-    {sb0 : L0VsolvBufs} {betaCand1 thetaCand1 : List (BitVec 64)}
-    {bestPHi1 dLo tol leafIters : BitVec 64} {okD : Bool}
-    (hL0Val : L0ValidProb P lam0)
-    (hbestF1 : f64IsFinite bestPHi1 = true)
-    (hCcdReg : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
-      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-      (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
-      let B_a := leafBwenProb Pl0 (decodeAssign P.p sb0.curAssignBs)
-      let β' : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
-      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) ∧
-      B_a.BoxFeas β' ∧
-      (∀ γ : RVec P.p, B_a.BoxFeas γ →
-        B_a.obj β' - B_a.obj γ ≤
-          ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) leafIters.toNat * l0LeafH0 Rg +
-            l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
-      (∀ i : Fin P.n,
-        f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
-        (f64ValRat (thetaCand1.getD i.val 0#64) - B_a.res β' i).abs ≤ l0LeafDeltaR0 Rg))
-    (hbestLeCand : ∀ (loVal hiVal : RVec P.p)
-      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
-      let βc : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
-      P.BoxFeas βc →
-      f64ValRat bestPHi1 ≤ unifiedL0Obj P lam0 βc + l0LeafPrimalFpErr Rg M_lam0)
-    (hDualSound : okD = true → f64IsFinite dLo = true)
-    (hDualReg : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
-      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-      (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-      (∀ i : Fin P.n,
-        f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
-        (f64ValRat (thetaCand1.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
-      let θ : RVec P.n := fun i => f64ValRat (thetaCand1.getD i.val 0#64)
-      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
-      okD = true ∧ (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
-      Pl0.nodeDualObj (decodeAssign P.p sb0.curAssignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤
-        f64ValRat dLo)
-    (hbestNN : 0 ≤ f64ValRat bestPHi1) :
-    ∀ (loVal hiVal : RVec P.p)
-      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-      (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-      l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
-      l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat →
-      okD = true ∧
-      ∀ rGap : BitVec 64,
-        floatResultRel .d (UnpackedFloat.sub .binary64
-          (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
-        f64IsFinite (ivNextUp rGap) = true ∧
-        f64ValRat (ivNextUp rGap) ≤ f64ValRat tol := by
-  intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hFloor hK
-  have ⟨hbcFin, hbcBoxA, hSub, hθA⟩ :=
-    hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
+private theorem lc_gap_close_rho_pos {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
+    {a : Fin P.p → NodeState} {βc : RVec P.p} {θ : RVec P.n}
+    {bestPHi1 dLo tol leafIters : BitVec 64}
+    (hL0Val : L0ValidProb P lam0) (hbestF1 : f64IsFinite bestPHi1 = true)
+    (hDLoF : f64IsFinite dLo = true) (hbestNN : 0 ≤ f64ValRat bestPHi1)
+    (hReg : L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hLeaf : ∀ j : Fin P.p, a j ≠ .undec)
+    (hFloor : l0LeafFpFloor Rg M_lam0 < f64ValRat tol)
+    (hK : l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat)
+    (hbcBoxA : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas βc)
+    (hSub : ∀ γ, (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas γ →
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βc -
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj γ ≤
+        ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) leafIters.toNat * l0LeafH0 Rg +
+          l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L))
+    (hθErr : ∀ i : Fin P.n,
+      (θ i - (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).res βc i).abs ≤
+        l0LeafDeltaR0 Rg)
+    (hPHiLe : f64ValRat bestPHi1 ≤ unifiedL0Obj P lam0 βc + l0LeafPrimalFpErr Rg M_lam0)
+    (hDLo1018 : (f64ValRat dLo).abs ≤ pow2Z 1018)
+    (hDLoGe : (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj a θ -
+      l0LeafDualFpErr Rg M_lam0 ≤ f64ValRat dLo) :
+    ∀ rGap : BitVec 64,
+      floatResultRel .d (UnpackedFloat.sub .binary64
+        (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
+      f64IsFinite (ivNextUp rGap) = true ∧ f64ValRat (ivNextUp rGap) ≤ f64ValRat tol := by
+  intro rGap hrGap
   have hbcBoxU := leafBoxFeas_imp_unifiedBoxFeas hbcBoxA
-  have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hbcFin hbcBoxU
-  have hθAbs := lc_theta_abs_le_mrHat hbcBoxA (fun i => (hθA i).2)
-  have ⟨hokD, hDLo1018, hDLoGe⟩ :=
-    hDualReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
-      (fun i => ⟨(hθA i).1, hθAbs i⟩)
-  refine ⟨hokD, fun rGap hrGap => ?_⟩
-  have hDLoF : f64IsFinite dLo = true := hDualSound hokD
   have hbestLe1018 : (f64ValRat bestPHi1).abs ≤ pow2Z 1018 := by
     rw [rat_abs_eq, ite_eq_left hbestNN]
-    exact Rat.le_trans hPHiLe (lc_primal_upper_le_pow2_1018 hL0Val hReg hbcBoxU)
+    exact Rat.le_trans hPHiLe (lc_primal_upper_le_pow2_1018 hL0Val
+      ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩ hbcBoxU)
   have hdiff1021 : (f64ValRat bestPHi1 - f64ValRat dLo).abs ≤ pow2Z 1021 := by
     have ht := rat_abs_add_le (f64ValRat bestPHi1) (-f64ValRat dLo)
     rw [rat_abs_neg, show f64ValRat bestPHi1 + -f64ValRat dLo =
@@ -693,21 +655,363 @@ private theorem lc_reg_prune_bound {P : UnifiedProb} {lam0 : RVec P.p}
     exact Rat.le_trans ht (pow2Z_sum_le hbestLe1018 hDLo1018 (k := 1018) (c := 1021)
       (by omega) (by omega) (by omega))
   have hGapBd := ivNextUp_gap_bound hbestF1 hDLoF hrGap hdiff1021
-  have hEqObj := unifiedL0Obj_eq_primalL0Obj hL0Val hlo hhi hcurv
-    (fun j => f64ValRat (betaCand1.getD j.val 0#64))
-  rw [hEqObj] at hPHiLe
-  have hClose := l0_leaf_gap_closes
+  rw [unifiedL0Obj_eq_primalL0Obj hL0Val hlo hhi hcurv] at hPHiLe
+  exact ⟨hGapBd.1, l0_leaf_gap_closes (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv)
+    Rg hReg.1 hReg.2.2.1 a hLeaf hbcBoxA hSub hθErr hPHiLe hDLoGe Rat.le_refl
+    ⟨hGapBd.2.2.1, hGapBd.2.2.2⟩ hFloor hK⟩
+
+private theorem lc_gap_close_rho0_box {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)} {M_lam0 : Rat}
+    {a : Fin P.p → NodeState} {βc : RVec P.p} {θ : RVec P.n}
+    {bestPHi1 dLo tol : BitVec 64}
+    (hL0Val : L0ValidProb P lam0) (hbestF1 : f64IsFinite bestPHi1 = true)
+    (hDLoF : f64IsFinite dLo = true) (hbestNN : 0 ≤ f64ValRat bestPHi1)
+    (hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hLeaf : ∀ j : Fin P.p, a j ≠ .undec)
+    (hBase : l0RelaxedCertBase Rg M_lam0 < f64ValRat tol)
+    {βstar : RVec P.p}
+    (hstar : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas βstar)
+    (hmin : ∀ γ, (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas γ →
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βstar ≤
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj γ)
+    (hbcBoxA : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas βc)
+    (hPrim : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βc -
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βstar ≤
+        l0BoxPrimalTarget Rg M_lam0 (f64ValRat tol))
+    (hθErr : ∀ i : Fin P.n,
+      (θ i - (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).res βc i).abs ≤
+        l0LeafDeltaR0 Rg)
+    (hPHiLe : f64ValRat bestPHi1 ≤ unifiedL0Obj P lam0 βc + l0LeafPrimalFpErr Rg M_lam0)
+    (hDLo1018 : (f64ValRat dLo).abs ≤ pow2Z 1018)
+    (hDLoGe : (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj a θ -
+      l0NodeDualFpErr Rg M_lam0 ≤ f64ValRat dLo) :
+    ∀ rGap : BitVec 64,
+      floatResultRel .d (UnpackedFloat.sub .binary64
+        (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
+      f64IsFinite (ivNextUp rGap) = true ∧ f64ValRat (ivNextUp rGap) ≤ f64ValRat tol := by
+  intro rGap hrGap
+  have hbcBoxU := leafBoxFeas_imp_unifiedBoxFeas hbcBoxA
+  have hbestLe1018 : (f64ValRat bestPHi1).abs ≤ pow2Z 1018 := by
+    rw [rat_abs_eq, ite_eq_left hbestNN]
+    exact Rat.le_trans hPHiLe (lc_primal_upper_le_pow2_1018 hL0Val hBaseReg hbcBoxU)
+  have hdiff1021 : (f64ValRat bestPHi1 - f64ValRat dLo).abs ≤ pow2Z 1021 := by
+    have ht := rat_abs_add_le (f64ValRat bestPHi1) (-f64ValRat dLo)
+    rw [rat_abs_neg, show f64ValRat bestPHi1 + -f64ValRat dLo =
+      f64ValRat bestPHi1 - f64ValRat dLo by grind] at ht
+    exact Rat.le_trans ht (pow2Z_sum_le hbestLe1018 hDLo1018 (k := 1018) (c := 1021)
+      (by omega) (by omega) (by omega))
+  have hGapBd := ivNextUp_gap_bound hbestF1 hDLoF hrGap hdiff1021
+  rw [unifiedL0Obj_eq_primalL0Obj hL0Val hlo hhi hcurv] at hPHiLe
+  exact ⟨hGapBd.1, l0_leaf_gap_closes_rho0_box
     (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv)
-    Rg hReg.1 hReg.2.2.1 (decodeAssign P.p sb0.curAssignBs) hLeaf
-    hbcBoxA hSub (fun i => (hθA i).2) hPHiLe hDLoGe Rat.le_refl
-    ⟨hGapBd.2.2.1, hGapBd.2.2.2⟩ hFloor hK
-  exact ⟨hGapBd.1, hClose⟩
+    Rg a hLeaf hBaseReg.1 hstar hmin hbcBoxA hBase hPrim hθErr hPHiLe hDLoGe Rat.le_refl
+    ⟨hGapBd.2.2.1, hGapBd.2.2.2⟩⟩
+
+private theorem lc_gap_close_rsc {P : UnifiedProb} {lam0 loVal hiVal : RVec P.p}
+    {hlo : ∀ j, P.lo j = some (loVal j)} {hhi : ∀ j, P.hi j = some (hiVal j)}
+    {hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j}
+    {Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)}
+    {K : Nat} {μK L_max M_lam0 : Rat}
+    {a : Fin P.p → NodeState} {βc : RVec P.p} {θ : RVec P.n}
+    {bestPHi1 dLo tol leafIters : BitVec 64}
+    (hL0Val : L0ValidProb P lam0) (hbestF1 : f64IsFinite bestPHi1 = true)
+    (hDLoF : f64IsFinite dLo = true) (hbestNN : 0 ≤ f64ValRat bestPHi1)
+    (hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0)
+    (hLeaf : ∀ j : Fin P.p, a j ≠ .undec) (hcard : nodeFixed1Count a ≤ K)
+    (hμ : 0 < μK) (hLnn : 0 ≤ L_max)
+    (hL : ∀ j : Fin P.p, a j = .fixed1 →
+      (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).colSq j ≤ L_max)
+    (hBase : l0RelaxedCertBase Rg M_lam0 < f64ValRat tol)
+    (hFl : l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max) <
+      l0RscPrimalTarget Rg K L_max M_lam0 (f64ValRat tol))
+    (hT : l0RscIterBound Rg K μK L_max M_lam0 (f64ValRat tol) ≤ leafIters.toNat)
+    {βstar : RVec P.p}
+    (hstar : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas βstar)
+    (hmin : ∀ γ, (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas γ →
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βstar ≤
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj γ)
+    (hbcBoxA : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).BoxFeas βc)
+    (hSub : (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βc -
+      (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).obj βstar ≤
+        ratPow (rscCycleFactorQ K μK L_max) leafIters.toNat * l0LeafH0 Rg +
+          l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max))
+    (hθErr : ∀ i : Fin P.n,
+      (θ i - (leafBwenProb (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv) a).res βc i).abs ≤
+        l0LeafDeltaR0 Rg)
+    (hPHiLe : f64ValRat bestPHi1 ≤ unifiedL0Obj P lam0 βc + l0LeafPrimalFpErr Rg M_lam0)
+    (hDLo1018 : (f64ValRat dLo).abs ≤ pow2Z 1018)
+    (hDLoGe : (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj a θ -
+      l0NodeDualFpErr Rg M_lam0 ≤ f64ValRat dLo) :
+    ∀ rGap : BitVec 64,
+      floatResultRel .d (UnpackedFloat.sub .binary64
+        (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
+      f64IsFinite (ivNextUp rGap) = true ∧ f64ValRat (ivNextUp rGap) ≤ f64ValRat tol := by
+  intro rGap hrGap
+  have hbcBoxU := leafBoxFeas_imp_unifiedBoxFeas hbcBoxA
+  have hbestLe1018 : (f64ValRat bestPHi1).abs ≤ pow2Z 1018 := by
+    rw [rat_abs_eq, ite_eq_left hbestNN]
+    exact Rat.le_trans hPHiLe (lc_primal_upper_le_pow2_1018 hL0Val hBaseReg hbcBoxU)
+  have hdiff1021 : (f64ValRat bestPHi1 - f64ValRat dLo).abs ≤ pow2Z 1021 := by
+    have ht := rat_abs_add_le (f64ValRat bestPHi1) (-f64ValRat dLo)
+    rw [rat_abs_neg, show f64ValRat bestPHi1 + -f64ValRat dLo =
+      f64ValRat bestPHi1 - f64ValRat dLo by grind] at ht
+    exact Rat.le_trans ht (pow2Z_sum_le hbestLe1018 hDLo1018 (k := 1018) (c := 1021)
+      (by omega) (by omega) (by omega))
+  have hGapBd := ivNextUp_gap_bound hbestF1 hDLoF hrGap hdiff1021
+  rw [unifiedL0Obj_eq_primalL0Obj hL0Val hlo hhi hcurv] at hPHiLe
+  exact ⟨hGapBd.1, l0_leaf_gap_closes_rsc (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv)
+    Rg a hLeaf hcard hμ hLnn hL hBaseReg.1 hstar hmin hbcBoxA hBase hFl hT hSub hθErr hPHiLe
+    hDLoGe Rat.le_refl ⟨hGapBd.2.2.1, hGapBd.2.2.2⟩⟩
+
+private theorem lc_okD1_true_close {P : UnifiedProb} {lam0 : RVec P.p}
+    (hL0Val : L0ValidProb P lam0) {assignBs : List (BitVec 8)}
+    {betaCand1 thetaCand1 : List (BitVec 64)} {bestPHi1 dLo tol leafIters : BitVec 64}
+    (hbestF1 : f64IsFinite bestPHi1 = true) (hdF1 : f64IsFinite dLo = true)
+    (hbestNN : 0 ≤ f64ValRat bestPHi1)
+    (hRho1 : ∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → 0 < P.rho j)
+    (hbestLeCand : ∀ (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
+      P.BoxFeas (fun j => f64ValRat (betaCand1.getD j.val 0#64)) →
+      f64ValRat bestPHi1 ≤
+        unifiedL0Obj P lam0 (fun j => f64ValRat (betaCand1.getD j.val 0#64)) +
+          l0LeafPrimalFpErr Rg M_lam0)
+    (hCcdReg : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
+      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
+      let β' : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
+      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) ∧
+      B_a.BoxFeas β' ∧
+      (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+        ∀ γ : RVec P.p, B_a.BoxFeas γ →
+          B_a.obj β' - B_a.obj γ ≤
+            ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) leafIters.toNat * l0LeafH0 Rg +
+              l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+      (∀ (βstar : RVec P.p) (H0 eps : Rat),
+        B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+        0 < Rg.D_box2 → 0 < Rg.L → 0 < H0 → 0 < eps →
+        l0LeafH0 Rg ≤ H0 → 4 * l0LeafEwCMin Rg ≤ eps →
+        4 * l0LeafEFloorRho0 Rg ≤ Rg.a_ccd * ratSq eps →
+        bwenCodeIterBoundRho0 Rg H0 eps ≤ leafIters.toNat →
+        B_a.obj β' - B_a.obj βstar ≤ eps) ∧
+      (∀ (K : Nat) (μK L_max : Rat) (βstar : RVec P.p),
+        1 ≤ K → nodeFixed1Count (decodeAssign P.p assignBs) ≤ K →
+        RestrictedStrongConvex Pl0 K μK →
+        0 ≤ L_max → (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → Pl0.colSq j ≤ L_max) →
+        B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+        B_a.obj β' - B_a.obj βstar ≤
+          ratPow (rscCycleFactorQ K μK L_max) leafIters.toNat * l0LeafH0 Rg +
+            l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max)) ∧
+      ∀ i : Fin P.n,
+        f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
+        (f64ValRat (thetaCand1.getD i.val 0#64) - B_a.res β' i).abs ≤ l0LeafDeltaR0 Rg)
+    (hDReg1 : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
+      (∀ i : Fin P.n, f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
+        (f64ValRat (thetaCand1.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
+      let θ : RVec P.n := fun i => f64ValRat (thetaCand1.getD i.val 0#64)
+      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+      true = true ∧ (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
+      Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0LeafDualFpErr Rg M_lam0 ≤ f64ValRat dLo)
+    (hDEmpty1 : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed0) →
+      (∀ i : Fin P.n, f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
+        (f64ValRat (thetaCand1.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
+      let θ : RVec P.n := fun i => f64ValRat (thetaCand1.getD i.val 0#64)
+      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+      true = true ∧ (f64ValRat dLo).abs ≤ pow2Z 1018 ∧
+      Pl0.nodeDualObj (decodeAssign P.p assignBs) θ - l0EmptyLeafDualFpErr Rg ≤ f64ValRat dLo)
+    (hLeaf : ∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec)
+    (hAny : L0LeafAnyCompletePre P lam0 hL0Val (f64ValRat tol) leafIters.toNat) :
+    ∀ rGap : BitVec 64,
+      floatResultRel .d (UnpackedFloat.sub .binary64
+        (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
+      f64IsFinite (ivNextUp rGap) = true ∧ f64ValRat (ivNextUp rGap) ≤ f64ValRat tol := by
+  rcases hAny with hPos | hBox | hRsc
+  · rcases hPos with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hReg, hFl, hIt⟩
+    have hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 :=
+      ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩
+    have ⟨hbcFin, hbcBoxA, hSubRho, _, _, hθA⟩ :=
+      hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+    have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hbcFin
+      (leafBoxFeas_imp_unifiedBoxFeas hbcBoxA)
+    have hθAbs := lc_theta_abs_le_mrHat hbcBoxA (fun i => (hθA i).2)
+    have ⟨_, hDLo1018, hDLoGe⟩ := hDReg1 hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
+      (fun i => ⟨(hθA i).1, hθAbs i⟩)
+    exact lc_gap_close_rho_pos hL0Val hbestF1 hdF1 hbestNN hReg hLeaf hFl hIt hbcBoxA
+      (hSubRho hReg.1 hReg.2.1) (fun i => (hθA i).2) hPHiLe hDLo1018 hDLoGe
+  · rcases hBox with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hrho0, hBaseReg, hMinEx,
+      hDbox, hL, hBase, hepsP, hEw, hEfl, hK⟩
+    have hall0 : ∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed0 := fun j => by
+      cases ha : decodeAssign P.p assignBs j with
+      | fixed0 => rfl
+      | undec => exact absurd ha (hLeaf j)
+      | fixed1 => have := hRho1 j ha; rw [hrho0 j] at this; grind
+    have ⟨hbcFin, hbcBoxA, _, hSubBox, _, hθA⟩ :=
+      hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+    have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hbcFin
+      (leafBoxFeas_imp_unifiedBoxFeas hbcBoxA)
+    have hθAbs := lc_theta_abs_le_mrHat hbcBoxA (fun i => (hθA i).2)
+    have ⟨_, hDLo1018, hDLoGe⟩ := hDEmpty1 hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg
+      hall0 (fun i => ⟨(hθA i).1, hθAbs i⟩)
+    have hDLoGe2 :
+        (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj
+        (decodeAssign P.p assignBs) (fun i => f64ValRat (thetaCand1.getD i.val 0#64)) -
+        l0NodeDualFpErr Rg M_lam0 ≤ f64ValRat dLo := by
+      have := l0NodeDualFpErr_ge_empty Rg hBaseReg.1; grind
+    obtain ⟨βstar, hstar, hmin⟩ := hMinEx _ hLeaf
+    have hH0p : 0 < l0LeafH0 Rg + 1 := by have := l0LeafH0_nonneg Rg; grind
+    have hPrim := hSubBox βstar (l0LeafH0 Rg + 1) (l0BoxPrimalTarget Rg M_lam0 (f64ValRat tol))
+      hstar hmin hDbox hL hH0p hepsP (by grind) hEw hEfl hK
+    exact lc_gap_close_rho0_box hL0Val hbestF1 hdF1 hbestNN hBaseReg hLeaf hBase hstar hmin
+      hbcBoxA hPrim (fun i => (hθA i).2) hPHiLe hDLo1018 hDLoGe2
+  · rcases hRsc with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, K, μK, L_max, M_lam0, hrho0,
+      hBaseReg, hMinEx, hK1, hpK, hrsc, hLnn, hL, hBase, hFl, hT⟩
+    have hall0 : ∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed0 := fun j => by
+      cases ha : decodeAssign P.p assignBs j with
+      | fixed0 => rfl
+      | undec => exact absurd ha (hLeaf j)
+      | fixed1 => have := hRho1 j ha; rw [hrho0 j] at this; grind
+    have hcard : nodeFixed1Count (decodeAssign P.p assignBs) ≤ K :=
+      Nat.le_trans (finCount_le_card _) hpK
+    have ⟨hbcFin, hbcBoxA, _, _, hSubRsc, hθA⟩ :=
+      hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+    have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hbcFin
+      (leafBoxFeas_imp_unifiedBoxFeas hbcBoxA)
+    have hθAbs := lc_theta_abs_le_mrHat hbcBoxA (fun i => (hθA i).2)
+    have ⟨_, hDLo1018, hDLoGe⟩ := hDEmpty1 hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg
+      hall0 (fun i => ⟨(hθA i).1, hθAbs i⟩)
+    have hDLoGe2 :
+        (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj
+        (decodeAssign P.p assignBs) (fun i => f64ValRat (thetaCand1.getD i.val 0#64)) -
+        l0NodeDualFpErr Rg M_lam0 ≤ f64ValRat dLo := by
+      have := l0NodeDualFpErr_ge_empty Rg hBaseReg.1; grind
+    obtain ⟨βstar, hstar, hmin⟩ := hMinEx _ hLeaf
+    have hSub := hSubRsc K μK L_max βstar hK1 hcard hrsc hLnn (fun j _ => hL j) hstar hmin
+    exact lc_gap_close_rsc hL0Val hbestF1 hdF1 hbestNN hBaseReg hLeaf hcard hrsc.1 hLnn
+      (fun j _ => hL j) hBase hFl hT hstar hmin hbcBoxA hSub (fun i => (hθA i).2)
+      hPHiLe hDLo1018 hDLoGe2
+
+private theorem lc_okD1_false_wit {P : UnifiedProb} {lam0 : RVec P.p}
+    (hL0Val : L0ValidProb P lam0) {assignBs : List (BitVec 8)}
+    {betaCand1 thetaCand1 : List (BitVec 64)} {bestPHi1 tol leafIters : BitVec 64}
+    (hbestF1 : f64IsFinite bestPHi1 = true) (hbestNN : 0 ≤ f64ValRat bestPHi1)
+    (hbestLeCand : ∀ (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
+      P.BoxFeas (fun j => f64ValRat (betaCand1.getD j.val 0#64)) →
+      f64ValRat bestPHi1 ≤
+        unifiedL0Obj P lam0 (fun j => f64ValRat (betaCand1.getD j.val 0#64)) +
+          l0LeafPrimalFpErr Rg M_lam0)
+    (hCcdReg : ∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+      (∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec) →
+      let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
+      let B_a := leafBwenProb Pl0 (decodeAssign P.p assignBs)
+      let β' : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
+      (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) ∧
+      B_a.BoxFeas β' ∧
+      (0 < Rg.ρMin → Rg.cMin = Rg.ρMin →
+        ∀ γ : RVec P.p, B_a.BoxFeas γ →
+          B_a.obj β' - B_a.obj γ ≤
+            ratPow (bwenCycleFactorQ P.p Rg.ρMin Rg.L) leafIters.toNat * l0LeafH0 Rg +
+              l0LeafECyc Rg / (1 - bwenCycleFactorQ P.p Rg.ρMin Rg.L)) ∧
+      (∀ (βstar : RVec P.p) (H0 eps : Rat),
+        B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+        0 < Rg.D_box2 → 0 < Rg.L → 0 < H0 → 0 < eps →
+        l0LeafH0 Rg ≤ H0 → 4 * l0LeafEwCMin Rg ≤ eps →
+        4 * l0LeafEFloorRho0 Rg ≤ Rg.a_ccd * ratSq eps →
+        bwenCodeIterBoundRho0 Rg H0 eps ≤ leafIters.toNat →
+        B_a.obj β' - B_a.obj βstar ≤ eps) ∧
+      (∀ (K : Nat) (μK L_max : Rat) (βstar : RVec P.p),
+        1 ≤ K → nodeFixed1Count (decodeAssign P.p assignBs) ≤ K →
+        RestrictedStrongConvex Pl0 K μK →
+        0 ≤ L_max → (∀ j : Fin P.p, decodeAssign P.p assignBs j = .fixed1 → Pl0.colSq j ≤ L_max) →
+        B_a.BoxFeas βstar → (∀ γ, B_a.BoxFeas γ → B_a.obj βstar ≤ B_a.obj γ) →
+        B_a.obj β' - B_a.obj βstar ≤
+          ratPow (rscCycleFactorQ K μK L_max) leafIters.toNat * l0LeafH0 Rg +
+            l0LeafECycRsc Rg K μK L_max / (1 - rscCycleFactorQ K μK L_max)) ∧
+      ∀ i : Fin P.n,
+        f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
+        (f64ValRat (thetaCand1.getD i.val 0#64) - B_a.res β' i).abs ≤ l0LeafDeltaR0 Rg)
+    (hLeaf : ∀ j : Fin P.p, decodeAssign P.p assignBs j ≠ .undec)
+    (hRel : L0Rho0BoxLeafPre P lam0 hL0Val (f64ValRat tol) leafIters.toNat ∨
+      L0RscLeafPre P lam0 hL0Val (f64ValRat tol) leafIters.toNat) :
+    ∃ (loVal hiVal : RVec P.p)
+      (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
+      (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
+      (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
+      (∀ j : Fin P.p, P.rho j = 0) ∧
+      L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 ∧
+      (∀ dLo : BitVec 64, f64IsFinite dLo = true → (f64ValRat dLo).abs ≤ pow2Z 1018 →
+        (toL0BwenProb P lam0 hL0Val loVal hiVal hlo hhi hcurv).nodeDualObj
+          (decodeAssign P.p assignBs) (fun i => f64ValRat (thetaCand1.getD i.val 0#64)) -
+          l0NodeDualFpErr Rg M_lam0 ≤ f64ValRat dLo →
+        ∀ rGap : BitVec 64,
+          floatResultRel .d (UnpackedFloat.sub .binary64
+            (unpackFloat .d bestPHi1) (unpackFloat .d dLo)) rGap →
+          f64IsFinite (ivNextUp rGap) = true ∧ f64ValRat (ivNextUp rGap) ≤ f64ValRat tol) := by
+  rcases hRel with hBox | hRsc
+  · rcases hBox with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hrho0,
+      hBaseReg, hMinEx, hDbox, hL, hBase, hepsP, hEw, hEfl, hK⟩
+    refine ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hrho0, hBaseReg,
+      fun dLo hdF2 hdAbs2 hDTight2 => ?_⟩
+    have ⟨hbcFin, hbcBoxA, _, hSubBox, _, hθA⟩ :=
+      hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+    have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hbcFin
+      (leafBoxFeas_imp_unifiedBoxFeas hbcBoxA)
+    obtain ⟨βstar, hstar, hmin⟩ := hMinEx _ hLeaf
+    have hH0p : 0 < l0LeafH0 Rg + 1 := by have := l0LeafH0_nonneg Rg; grind
+    have hPrim := hSubBox βstar (l0LeafH0 Rg + 1) (l0BoxPrimalTarget Rg M_lam0 (f64ValRat tol))
+      hstar hmin hDbox hL hH0p hepsP (by grind) hEw hEfl hK
+    exact lc_gap_close_rho0_box hL0Val hbestF1 hdF2 hbestNN hBaseReg hLeaf hBase hstar hmin
+      hbcBoxA hPrim (fun i => (hθA i).2) hPHiLe hdAbs2 hDTight2
+  · rcases hRsc with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, K, μK, L_max, M_lam0, hrho0,
+      hBaseReg, hMinEx, hK1, hpK, hrsc, hLnn, hL, hBase, hFl, hT⟩
+    refine ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hrho0, hBaseReg,
+      fun dLo hdF2 hdAbs2 hDTight2 => ?_⟩
+    have hcard : nodeFixed1Count (decodeAssign P.p assignBs) ≤ K :=
+      Nat.le_trans (finCount_le_card _) hpK
+    have ⟨hbcFin, hbcBoxA, _, _, hSubRsc, hθA⟩ :=
+      hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+    have hPHiLe := hbestLeCand loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hbcFin
+      (leafBoxFeas_imp_unifiedBoxFeas hbcBoxA)
+    obtain ⟨βstar, hstar, hmin⟩ := hMinEx _ hLeaf
+    have hSub := hSubRsc K μK L_max βstar hK1 hcard hrsc hLnn (fun j _ => hL j) hstar hmin
+    exact lc_gap_close_rsc hL0Val hbestF1 hdF2 hbestNN hBaseReg hLeaf hcard hrsc.1 hLnn
+      (fun j _ => hL j) hBase hFl hT hstar hmin hbcBoxA hSub (fun i => (hθA i).2)
+      hPHiLe hdAbs2 hDTight2
 
 set_option maxHeartbeats 800000 in
 public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
     (hUp : Γ.Has "f64_next_up" f64NextUpSpec)
     (hPrimalL0 : Γ.Has "bwen_l0_vsolv_primal_upper" bwenL0VsolvPrimalUpperSpec)
-    (hDualL0 : Γ.Has "bwen_l0_vsolv_node_dual_lower" bwenL0VsolvNodeDualLowerSpec)
+    (hDualL0C : Γ.Has "bwen_l0_vsolv_node_dual_lower"
+      (specOr bwenL0VsolvNodeDualLowerSpec bwenL0VsolvNodeDualLowerCompSpec))
     (hLeafCcd : Γ.Has "bwen_l0_vsolv_leaf_ccd" bwenL0VsolvLeafCcdSpec)
     (hLeafPrimal : Γ.Has "bwen_l0_vsolv_leaf_primal_upper" bwenL0VsolvLeafPrimalUpperSpec)
     (hLeafDual : Γ.Has "bwen_l0_vsolv_leaf_dual_lower" bwenL0VsolvLeafDualLowerSpec) :
@@ -786,7 +1090,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                 (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
                 (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
                 (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-                L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
                 (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
                 let βc : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
                 P.BoxFeas βc →
@@ -810,7 +1114,7 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                   (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
                   (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
                   (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv)) (M_lam0 : Rat),
-                  L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                  L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
                   (∀ j : Fin P.p, f64IsFinite (betaCand1.getD j.val 0#64) = true) →
                   let βc : RVec P.p := fun j => f64ValRat (betaCand1.getD j.val 0#64)
                   P.BoxFeas βc →
@@ -822,6 +1126,8 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
               let sb1 : L0VsolvBufs := { sbP with betaBestWs := betaBest1 }
               have hWf1 : L0VsolvBufsWf P.n P.p sb1 :=
                 ⟨hbb1Len, hbc1, htc1, hrc1, hw2n1, hWf0.2.2.2.2.2.1, hWf0.2.2.2.2.2.2⟩
+              have hbestNN : 0 ≤ f64ValRat bestPHi1 :=
+                Rat.le_trans (unifiedL0Obj_nonneg hL0Val _) hbbObj1
               have hmJFlat : LcFlatMem probPtr lam0Ptr stPtr ps pb lam0Ws st1 sb1 R mJ :=
                 (lc_flat_iff st1 sb1 mJ).mp hmJ
               unfold LcFlatMem at hmJFlat; dsimp only [st1, sb1, stP, sbP, sbC] at hmJFlat
@@ -833,11 +1139,11 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                     (hLeafDual (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ()) mJ _ X
                       ⟨ps, pb, P, lam0, lam0Ws, thetaCand1, sb0.curAssignBs, cert1, _,
                         lc_dual_call_mem hmJ, hVal, hL0Val, hlamLen, hcurGe, hcurLt, htc1, hlamVal,
-                        fun okD1 certD1 mD1 hmD1 hDS1 hDReg1 => ?_⟩)
+                        fun okD1 certD1 mD1 hmD1 hDS1 hDReg1 hDEmpty1 => ?_⟩)
                   have hmD1Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
                       L0VsolvStateMem stPtr { st1 with cert := certD1 } sb1 ⋆ R) mD1 := by
                     unfold L0VsolvStateMem; rw [lc_state_split_cert]
-                    exact sep_cast hmD1 (by ac_rfl)
+                    exact sep_cast hmD1 (by fperm)
                   refine wp_join_group (ts := [.bool]) (P := fun (dOk, ()) mD =>
                     ∃ (cert2 : BwenCertOutStruct),
                       (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
@@ -848,23 +1154,16 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                         let θ : RVec P.n := fun i => f64ValRat (thetaCand1.getD i.val 0#64)
                         L0NodeDualCert P lam0 (decodeAssign P.p sb0.curAssignBs) θ
                           (f64ValRat cert2.D_lo)) ∧
-                      (∀ (hl0 : L0ValidProb P lam0) (loVal hiVal : RVec P.p)
-                        (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-                        (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-                        (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
-                        (M_lam0 : Rat),
-                        L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
-                        (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-                        (∀ i : Fin P.n,
-                          f64IsFinite (thetaCand1.getD i.val 0#64) = true ∧
-                          (f64ValRat (thetaCand1.getD i.val 0#64)).abs ≤ l0LeafMrHat Rg) →
-                        let θ : RVec P.n := fun i => f64ValRat (thetaCand1.getD i.val 0#64)
-                        let Pl0 := toL0BwenProb P lam0 hl0 loVal hiVal hlo hhi hcurv
-                        dOk = true ∧ (f64ValRat cert2.D_lo).abs ≤ pow2Z 1018 ∧
-                        Pl0.nodeDualObj (decodeAssign P.p sb0.curAssignBs) θ -
-                          l0LeafDualFpErr Rg M_lam0 ≤ f64ValRat cert2.D_lo)) ?_ ?_
+                      ((∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
+                        L0LeafAnyCompletePre P lam0 hL0Val (f64ValRat tol) leafIters.toNat →
+                        dOk = true ∧
+                        ∀ rGap : BitVec 64,
+                          floatResultRel .d (UnpackedFloat.sub .binary64
+                            (unpackFloat .d bestPHi1) (unpackFloat .d cert2.D_lo)) rGap →
+                          f64IsFinite (ivNextUp rGap) = true ∧
+                          f64ValRat (ivNextUp rGap) ≤ f64ValRat tol)) ?_ ?_
                   · -- Body AFTER `J_d (dOk)`
-                    rintro J_d ⟨okD, ⟨⟩⟩ m3 ⟨cert2, hm3Full, hDualSound, hDualReg⟩
+                    rintro J_d ⟨okD, ⟨⟩⟩ m3 ⟨cert2, hm3Full, hDualSound, hPrune⟩
                     let st2 : BwenL0VsolvStateStruct := { st1 with cert := cert2 }
                     have hm3Flat : LcFlatMem probPtr lam0Ptr stPtr ps pb lam0Ws st2 sb1 R m3 :=
                       (lc_flat_iff st2 sb1 m3).mp hm3Full
@@ -874,15 +1173,9 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                         (ok = true → ∃ (θ : RVec P.n) (D_lo : Rat),
                           L0NodeDualCert P lam0 (decodeAssign P.p sb0.curAssignBs) θ D_lo ∧
                           f64ValRat bestPHi1 - D_lo ≤ f64ValRat tol) →
-                        (∀ (loVal hiVal : RVec P.p)
-                          (hlo : ∀ j, P.lo j = some (loVal j)) (hhi : ∀ j, P.hi j = some (hiVal j))
-                          (hcurv : ∀ j : Fin P.p, 0 < finSum (fun i => ratSq (P.X i j)) + P.rho j)
-                          (Rg : BwenBoxRegime (P.toBwenProblem loVal hiVal hlo hhi hcurv))
-                          (M_lam0 : Rat),
-                          L0CompleteRegime P lam0 loVal hiVal hlo hhi hcurv Rg M_lam0 →
+                        (∀ (hl0 : L0ValidProb P lam0),
                           (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) →
-                          l0LeafFpFloor Rg M_lam0 < f64ValRat tol →
-                          l0LeafIterBound Rg M_lam0 (f64ValRat tol) ≤ leafIters.toNat →
+                          L0LeafAnyCompletePre P lam0 hl0 (f64ValRat tol) leafIters.toNat →
                           ok = true) →
                         Q (ok, ()) mF := fun ok minD' maxG' mF hmF hS hC =>
                       let stF : BwenL0VsolvStateStruct :=
@@ -890,9 +1183,6 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                       hQ ok stF sb1 mF hWf1 ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩ ⟨rfl, rfl⟩
                         ((lc_flat_iff stF sb1 mF).mpr hmF)
                         hbestF1 hbestLe0 hbbFin1 ⟨hbbBox1, hbbObj1⟩ hS hC
-                    have hRegPrune := lc_reg_prune_bound (tol := tol) hL0Val hbestF1
-                      hCcdReg hbestLeCand (fun h => (hDualSound h).1) hDualReg
-                      (Rat.le_trans (unifiedL0Obj_nonneg hL0Val _) hbbObj1)
                     clear hm3Full
                     unfold LcFlatMem at hm3Flat
                     dsimp only [st2, st1, sb1, stP, sbP, sbC] at hm3Flat
@@ -914,15 +1204,14 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                               · intro _
                                 exact ⟨fun i => f64ValRat (thetaCand1.getD i.val 0#64),
                                   f64ValRat cert2.D_lo, (hDualSound hokD).2.2, by grind⟩
-                              · intro _ _ _ _ _ _ _ _ _ _ _; rfl
+                              · intro _ _ _; rfl
                         all_goals
                           tactic =>
                             apply hRet false st0.minDLo st0.maxGapHi
                             · unfold LcFlatMem; framecalc
                             · intro h; cases h
-                            · intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hFloor hK
-                              have ⟨_, hG⟩ := hRegPrune loVal hiVal hlo hhi hcurv Rg M_lam0
-                                hReg hLeaf hFloor hK
+                            · intro _ hLeaf hAny
+                              have ⟨_, hG⟩ := hPrune hLeaf hAny
                               rcases hG _ (by assumption) with ⟨hGF, hGLe⟩
                               first
                               | exact absurd ((f64IsFinite_iff_expMask _).mp hGF (by assumption)) id
@@ -933,15 +1222,21 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                           apply hRet false st0.minDLo st0.maxGapHi
                           · unfold LcFlatMem; framecalc
                           · intro h; cases h
-                          · intro loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hFloor hK
-                            have hokD := (hRegPrune loVal hiVal hlo hhi hcurv Rg M_lam0
-                              hReg hLeaf hFloor hK).1
+                          · intro _ hLeaf hAny
+                            have hokD := (hPrune hLeaf hAny).1
                             exact Bool.noConfusion (hokD.symm.trans (by assumption) : true = false)
                   · -- Entry INTO `J_d`: `if (!d_ok) d_ok = node_dual_lower(...)`
                     intro J_d hJ_d
                     cases okD1 with
                     | true =>
-                      sym => fsteps_nogrp; tactic => exact ⟨certD1, hmD1Full, hDS1, hDReg1⟩
+                      sym =>
+                        fsteps_nogrp
+                        tactic =>
+                          have hS1 := hDS1 rfl
+                          exact ⟨certD1, hmD1Full,
+                            fun h => have s := hDS1 h; ⟨s.1, s.2.1, s.2.2.2⟩,
+                            fun hLeaf hAny => ⟨rfl, lc_okD1_true_close hL0Val hbestF1 hS1.1
+                              hbestNN hS1.2.2.1 hbestLeCand hCcdReg hDReg1 hDEmpty1 hLeaf hAny⟩⟩
                     | false =>
                       have hmD1Call : Unit → _ := fun () => lc_dual_call_mem hmD1Full
                       have hmD1Flat : LcFlatMem probPtr lam0Ptr stPtr ps pb lam0Ws
@@ -953,26 +1248,73 @@ public theorem bwen_l0_vsolv_leaf_certify_wp (Γ : Env)
                       sym =>
                         fsteps_nogrp
                         ftactic =>
-                          refine head_wp_call
-                            (vs := (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ()))
-                            rfl
-                            (hDualL0 (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ())
-                              mD1 _ X
-                              ⟨ps, pb, P, lam0, lam0Ws, thetaCand1, sb0.curAssignBs, certD1, _,
-                                hmD1Call (), hVal, hL0Val, hlamLen, hcurGe, hcurLt, htc1, hlamVal,
-                                fun okD2 certD2 mD2 hmD2 hDS2 => ?_⟩)
-                          have hmD2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
-                              L0VsolvStateMem stPtr { st1 with cert := certD2 } sb1 ⋆ R) mD2 := by
-                            unfold L0VsolvStateMem; rw [lc_state_split_cert]
-                            exact sep_cast hmD2 (by ac_rfl)
-                          sym =>
-                            fsteps_nogrp
-                            tactic =>
-                              exact ⟨certD2, hmD2Full, hDS2,
-                                fun hl0 loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf hθ =>
-                                  False.elim (Bool.noConfusion
-                                    (hDReg1 hl0 loVal hiVal hlo hhi hcurv Rg M_lam0
-                                      hReg hLeaf hθ).1)⟩
+                          by_cases hRel :
+                              (∀ j : Fin P.p, decodeAssign P.p sb0.curAssignBs j ≠ .undec) ∧
+                              (L0Rho0BoxLeafPre P lam0 hL0Val (f64ValRat tol) leafIters.toNat ∨
+                               L0RscLeafPre P lam0 hL0Val (f64ValRat tol) leafIters.toNat)
+                          · obtain ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0, hrho0, hBaseReg,
+                                hClose2⟩ :=
+                              lc_okD1_false_wit hL0Val hbestF1 hbestNN hbestLeCand hCcdReg
+                                hRel.1 hRel.2
+                            have hLeaf := hRel.1
+                            have ⟨_, hbcBoxA, _, _, _, hθA⟩ :=
+                              hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hBaseReg hLeaf
+                            have hθMr := (l0_leaf_mrHat_of_res_err hbcBoxA (fun i => (hθA i).2)).1
+                            have hRhoSep : Rg.RhoWellSeparated := fun j => Or.inl (hrho0 j)
+                            refine head_wp_call
+                              (vs := (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ()))
+                              rfl
+                              (hDualL0C
+                                (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ())
+                                mD1 _ X
+                                (Or.inr
+                                  ⟨ps, pb, P, lam0, hL0Val, loVal, hiVal, hlo, hhi, hcurv, Rg,
+                                    M_lam0, lam0Ws, thetaCand1, sb0.curAssignBs, certD1, _,
+                                    hmD1Call (), hVal, hBaseReg, hRhoSep, hlamLen, hcurGe, hcurLt,
+                                    htc1, hLeaf, hlamVal, fun i => ⟨(hθA i).1, hθMr i⟩,
+                                    fun certD2 mD2 hmD2 hdF2 hdAbs2 ⟨hCert2, hDTight2⟩ => ?_⟩))
+                            have hmD2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                                L0VsolvStateMem stPtr { st1 with cert := certD2 } sb1 ⋆ R) mD2 := by
+                              unfold L0VsolvStateMem; rw [lc_state_split_cert]
+                              exact sep_cast hmD2 (by fperm)
+                            sym =>
+                              fsteps_nogrp
+                              tactic =>
+                                exact ⟨certD2, hmD2Full,
+                                  fun _ => ⟨hdF2, fun i => (hθA i).1, hCert2⟩,
+                                  fun _ _ => ⟨rfl, hClose2 certD2.D_lo hdF2 hdAbs2 hDTight2⟩⟩
+                          · refine head_wp_call
+                              (vs := (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ()))
+                              rfl
+                              (hDualL0C
+                                (probPtr, lam0Ptr, st0.pCurAssign, st0.pThetaCand, stPtr, ())
+                                mD1 _ X
+                                (Or.inl
+                                  ⟨ps, pb, P, lam0, lam0Ws, thetaCand1, sb0.curAssignBs, certD1, _,
+                                    hmD1Call (), hVal, hL0Val, hlamLen, hcurGe, hcurLt, htc1,
+                                    hlamVal, fun okD2 certD2 mD2 hmD2 hDS2 => ?_⟩))
+                            have hmD2Full : (ProbMem probPtr ps pb ⋆ array64 lam0Ptr lam0Ws ⋆
+                                L0VsolvStateMem stPtr { st1 with cert := certD2 } sb1 ⋆ R) mD2 := by
+                              unfold L0VsolvStateMem; rw [lc_state_split_cert]
+                              exact sep_cast hmD2 (by fperm)
+                            sym =>
+                              fsteps_nogrp
+                              tactic =>
+                                refine ⟨certD2, hmD2Full, hDS2, fun hLeaf hAny => False.elim ?_⟩
+                                rcases hAny with hPos | hBox | hRsc
+                                · rcases hPos with ⟨loVal, hiVal, hlo, hhi, hcurv, Rg, M_lam0,
+                                    hReg, _, _⟩
+                                  have hBaseReg : L0BoxBaseRegime P lam0 loVal hiVal hlo hhi hcurv
+                                      Rg M_lam0 := ⟨hReg.2.2.1, hReg.2.2.2.1, hReg.2.2.2.2⟩
+                                  have ⟨_, hbcBoxA, _, _, _, hθA⟩ :=
+                                    hCcdReg hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0
+                                      hBaseReg hLeaf
+                                  have hθAbs := lc_theta_abs_le_mrHat hbcBoxA (fun i => (hθA i).2)
+                                  exact Bool.noConfusion
+                                    (hDReg1 hL0Val loVal hiVal hlo hhi hcurv Rg M_lam0 hReg hLeaf
+                                      (fun i => ⟨(hθA i).1, hθAbs i⟩)).1
+                                · exact hRel ⟨hLeaf, Or.inl hBox⟩
+                                · exact hRel ⟨hLeaf, Or.inr hRsc⟩
             · -- Entry INTO `J_inc`: `if (p_ok) { if (cert.P_hi < best_P_hi) ... }`
               intro J_inc hJ_inc
               have hmPFlat : LcFlatMem probPtr lam0Ptr stPtr ps pb lam0Ws stP sbP R mP :=
