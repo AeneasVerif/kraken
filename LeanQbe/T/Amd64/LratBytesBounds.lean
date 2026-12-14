@@ -9,15 +9,16 @@ public import LeanQbe.T.Amd64.Isa
 meta import Lean
 meta import LeanQbe.T.Amd64.Isa
 meta import LeanQbe.T.MainHints
-meta import LeanQbe.T.MainCertSegElab
+meta import LeanQbe.T.MainFlat
+meta import LeanQbe.T.MainCertMeta
 meta import LeanQbe.T.Examples.LratBytes.Build.Flat
 
 /-!
-# Live Hints & Stack Bounds for `lratBytesModule` (SysV x64)
+# Stack Bounds for `lratBytesModule` (SysV x64)
 
-Computes live register-allocation `lratHints` and reverse-accumulated `lratAllExt` stack bounds
-over materialized `lratBytesFlatMod` with zero `Targ` / `*Lemmas*` imports, so parallel cert
-shards `LratBytesS0..S3` compile without `meta import *.Targ` or `MainHints`.
+Computes reverse-accumulated `lratAllExt` stack bounds over materialized `lratBytesFlatMod`;
+register-allocation hints are synthesized live by `LratBytesS` via `(hints := live)` so zero
+`Hints` literals are serialized into `.olean.private`.
 -/
 
 set_option autoImplicit false
@@ -40,19 +41,26 @@ run_cmd do
     | throwError "LratBytesBounds (Amd64): failed to decode lratBytesFlatMod.fns"
   if flatFns.length != 8 then
     throwError "LratBytesBounds (Amd64): expected 8 functions, got {flatFns.length}"
-  let runs ← match makeSegCertLiveEvaluator x64Isa x64LegalTarget x64Isa.frame.raBytes
-      [] [] 0 8 2048 0 false [] (spillHintsFn x64Isa) flatFns with
-    | .ok rs => pure rs
-    | .error e => throwError "LratBytesBounds (Amd64): {e}"
-  let [r] := runs
-    | throwError "LratBytesBounds (Amd64): expected 1 run, got {runs.length}"
-  let some hintsLit := r.hintsLit?
-    | throwError "LratBytesBounds (Amd64): missing hintsLit?"
-  let listHintsTy := Lean.toTypeExpr (List x64Isa.Hints)
+  let hintsFn := spillHintsFn x64Isa
+  let tasks := flatFns.toArray.map fun tf => Task.spawn fun () =>
+    let ef := earlyOptFlat tf
+    let mf := midStageFlat x64LegalTarget ef
+    let h := hintsFn mf.toFn
+    (mf.sig, h, TFlat.ext mf.body)
+  let stage1 := tasks.map Task.get
+  let mut acc : List (SigEntry × Nat) := []
+  let mut i := 0
+  for (sig, h, ext) in stage1 do
+    match checkAndBoundExt x64Isa x64Isa.frame.raBytes [] 0 acc h ext with
+    | none => throwError "LratBytesBounds (Amd64): bound check failed at {i} ({sig.1})"
+    | some b =>
+      if b > 2048 then
+        throwError "LratBytesBounds (Amd64): stack bound {b} > 2048 at {sig.1}"
+      acc := (sig, b) :: acc
+    i := i + 1
   let tys := mkCertTypes
   liftCoreM do
-    addCertDef (ns ++ `lratHints) listHintsTy hintsLit true
-    addCertDef (ns ++ `lratAllExt) tys.listExtTy r.data.finalExtLit true
+    addCertDef (ns ++ `lratAllExt) tys.listExtTy (Lean.toExpr acc) true
 
 end
 
