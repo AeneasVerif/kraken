@@ -539,6 +539,7 @@ public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS02
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS03
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS04
 public import LeanQbe.T.Examples.Arisca.Build.Oracle.Arm64.WasmGuestS05
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepBezierCert
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Cert
@@ -563,6 +564,7 @@ public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Seg09
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Sk0
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepExactRat.Sk1
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepMinkowskiCert
+public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepProfilesCert
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Bounds
 public import LeanQbe.T.Examples.BRep.Arm64.NativeBRepPureGprFull.Cert
