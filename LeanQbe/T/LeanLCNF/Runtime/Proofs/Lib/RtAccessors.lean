@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+public import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 import LeanQbe.T.Logic.MemLemmas
 import Kraken.Separation
 import LeanQbe.T.Logic.FrameCalc.Tactic

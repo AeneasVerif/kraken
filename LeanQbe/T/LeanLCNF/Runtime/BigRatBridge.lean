@@ -266,16 +266,16 @@ private theorem sat_sharedBnSpecs_of_core {Γ : Env} (hCore : Γ.Sat rtC0CoreSpe
   intro e he
   simp only [sharedBnSpecs, limbPrimSpecs, List.mem_cons, List.not_mem_nil, or_false] at he
   rcases he with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_trim
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_copy
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_zero
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_cmp_fixed
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_cmp
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_add
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_add_one
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_sub
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_mul
-  · exact hBn _ Runtime.Spec.BigNum.mem_bn_divmod
+  · exact hBn _ (List.mem_of_getElem? (i := 5) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 6) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 7) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 14) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 15) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 16) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 17) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 18) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 20) rfl)
+  · exact hBn _ (List.mem_of_getElem? (i := 24) rfl)
 
 public theorem bigRatC0Externs_check_bigNum :
     checkC0Externs bigRatC0Externs (some bigNumMod) = true := by

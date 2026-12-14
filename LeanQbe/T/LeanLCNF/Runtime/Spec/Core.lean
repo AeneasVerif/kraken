@@ -10,17 +10,27 @@ public import LeanQbe.T.Logic.Bytes
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Runtime Slab State, Freelist, and Heap Object Specification Definitions (`Runtime.Spec.RtState`)
+# Shared Runtime Slab State, Heap Objects, and Cross-Layer Contracts (`Runtime.Spec.Core`)
 
-Pure definitions for the `LcnfC0Rt` slab invariant (`RtC0State`, `rtC0Inv`, `initRtC0State`),
-small/large freelists (`smallFreeNode`, `smallFreeList`, `smallPoolsAt`, `largeFreeNode`,
-`largeSeg`), heap objects (`LcnfObj`, `LcnfObj.Wf`, `lcnfObjMem`, `lcnfHeap`, `RcSound`,
-`freeObjLayout`), and Perceus relational postconditions (`NonPersistReach`, `DecColdRel`,
-`MarkPersistRel`, `CloUnderIncRel`).
+Pure shared definitions imported across `Rt`, `BigNum`, `Containers`, `Strings`, `Ffi`,
+`Lib.AllocCompat`, and `Lib.NatAllocCompat` (`0` theorems, `0` cross-subsystem `Spec` imports):
 
-Exempt top-level spec module (`0` `: Spec` definitions, `0` legacy `LcnfC0*Proof/Spec` imports).
-`RtC0State` and `LcnfObj` remain in `LeanQbe.T.LeanLCNF` so dot-notation extensions across
-existing `LeanLCNF` modules resolve seamlessly, and are re-exported in `Runtime.Spec`.
+- Runtime constants, small/large freelists (`smallFreeNode`, `smallFreeList`, `smallPoolsAt`,
+  `largeFreeNode`, `largeSeg`), slab state (`RtC0State`, `rtC0Inv`, `initRtC0State`), heap
+  objects (`LcnfObj`, `LcnfObj.Wf`, `lcnfObjMem`, `lcnfHeap`, `RcSound`, `freeObjLayout`), and
+  Perceus relational postconditions (`NonPersistReach`, `DecColdRel`, `MarkPersistRel`,
+  `CloUnderIncRel`).
+- Cross-layer R0 contracts referenced in downstream `externSpecs` (`lcnfAllocRemSpec`,
+  `lcnfFreeObjSpec`, `lcnfDecRefColdSpec`, `lcnfMarkPersistentSpec`).
+- Cross-layer R2 container constants, predicates, and extern-referenced contracts (`baMaxCap`,
+  `arrMaxCap`, `panicCapCode`, `panicOobCode`, `baAllocBytes`, `arrAllocBytes`, `baHeaderWord`,
+  `arrHeaderWord`, `mkBaObj`, `mkArrObj`, `BaCanon`, `ArrCanon`, `incRcVal`, `decNonExclRc`,
+  `cmpByteSlices`, `HandlesRcSound`, `DecObjRel`, `r2IncObjSpec`, `r2DecObjSpec`,
+  `r2MemCopyBytesSpec`, `r2CmpByteSlicesSpec`, `r2AllocSarraySpec`, `r2AllocArraySpec`).
+- Cross-layer R2b helpers referenced by `Ffi` (`boxNat`, `MpzCanon`).
+
+`RtC0State`, `LcnfObj`, `BaCanon`, and `ArrCanon` remain in `LeanQbe.T.LeanLCNF` so dot-notation
+extensions across existing `LeanLCNF` modules resolve seamlessly.
 -/
 
 set_option autoImplicit false
@@ -477,5 +487,284 @@ inductive NonPersistReach (objs : List LcnfObj) (root : BitVec 64) : BitVec 64 �
      (0 < p.1.rc.toInt ∧ p.2.rc.toInt = p.1.rc.toInt + (fcFields.count p.1.addr : Int)))
 
 end LeanQbe.T.LeanLCNF.Runtime.Spec
+
+/-! ## 5. Shared R0 Contracts Referenced Across Downstream `externSpecs` -/
+
+namespace LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+
+open Std.ExtHashMap
+open LeanQbe.T
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+
+/-- Canonical progress-aware `lcnf_alloc(rt, sz) -> p` contract: 8-byte aligned allocator via
+freelist, `large_free`, or bump arena, with lower bound `st.rem - bytes ≤ st'.rem` on the
+remaining bump capacity (for multi-allocation callers). -/
+@[expose] def lcnfAllocRemSpec : Spec [i64, i64] [i64] := fun (rt, sz, ()) m Q _ =>
+  let bytes := align8 sz.toNat
+  ∃ (st : RtC0State) (R : Mem 64 → Prop),
+    sz.toNat ≤ 268435448 ∧ rtMinObjBytes ≤ bytes ∧ bytes < rtMaxObjBytes ∧
+    (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
+    (rtC0Inv rt st ⋆ R) m ∧
+    ∀ p st' m',
+      p ≠ 0#64 → p.toNat % 8 = 0 →
+      st'.PreservesMeta st → st'.rem ≤ st.rem → st.rem - bytes ≤ st'.rem →
+      (rtC0Inv rt st' ⋆ region p bytes ⋆ R) m' → Q (p, ()) m'
+
+/-- `lcnf_free_obj(rt, o) -> ()`: shallowly frees cell `o` (no-op on tagged scalars). -/
+@[expose] def lcnfFreeObjSpec : Spec [i64, i64] [] := fun (rt, o, ()) m Q _ =>
+  if (o &&& 1#64) ≠ 0#64 then
+    ∃ (st : RtC0State) (R : Mem 64 → Prop), (rtC0Inv rt st ⋆ R) m ∧ Q () m
+  else
+    ∃ (st : RtC0State) (hdr : BitVec 64) (bytes : Nat) (R : Mem 64 → Prop),
+      o ≠ 0#64 ∧ o.toNat % 8 = 0 ∧
+      rtMinObjBytes ≤ bytes ∧ bytes < rtMaxObjBytes ∧ bytes % 8 = 0 ∧
+      (rtC0Inv rt st ⋆ freeObjLayout o bytes hdr ⋆ R) m ∧
+      ∀ st' m', st'.PreservesMeta st → st'.rem = st.rem → st'.workBuf = st.workBuf →
+        (rtC0Inv rt st' ⋆ R) m' → Q () m'
+
+/-- `lcnf_dec_ref_cold(rt, o) -> ()`: iteratively frees exclusive `o` and cascades across
+RC-sound closed heap `objs`. -/
+@[expose] def lcnfDecRefColdSpec : Spec [i64, i64] [] := fun (rt, o, ()) m Q _ =>
+  (o &&& 1#64) = 0#64 ∧
+  ∃ (st : RtC0State) (objs : List LcnfObj) (R : Mem 64 → Prop),
+    objs.length ≤ st.workCap ∧
+    (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m ∧
+    (∃ obj ∈ objs, obj.addr = o ∧ obj.rc = 1#32) ∧
+    (∀ obj ∈ objs, obj.Wf) ∧ lcnfHeapClosed objs ∧ RcSound o objs ∧
+    ∀ st' objs' m',
+      st'.PreservesMeta st → st'.rem = st.rem →
+      DecColdRel o objs objs' →
+      (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' → Q () m'
+
+/-- `lcnf_mark_persistent(rt, o) -> ()`: marks `o` and all reachable heap objects persistent. -/
+@[expose] def lcnfMarkPersistentSpec : Spec [i64, i64] [] := fun (rt, o, ()) m Q _ =>
+  if (o &&& 1#64) ≠ 0#64 then
+    ∃ (st : RtC0State) (R : Mem 64 → Prop), (rtC0Inv rt st ⋆ R) m ∧ Q () m
+  else
+    ∃ (st : RtC0State) (objs : List LcnfObj) (R : Mem 64 → Prop),
+      objs.length ≤ st.workCap ∧
+      (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m ∧
+      (∃ obj ∈ objs, obj.addr = o) ∧
+      (∀ obj ∈ objs, obj.Wf) ∧ lcnfHeapClosed objs ∧
+      ∀ st' objs' m',
+        st'.PreservesMeta st → st'.rem = st.rem →
+        MarkPersistRel o objs objs' →
+        (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' → Q () m'
+
+end LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
+
+/-! ## 6. Shared R2 `Containers` Predicates & Extern-Referenced Contracts -/
+
+namespace LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+
+open LeanQbe.T
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+
+/-- Maximum `ByteArray` byte capacity fitting R0 `lcnf_alloc` (`align8 (24 + cap) ≤ 268435440`). -/
+@[expose] def baMaxCap : Nat := 268435416
+
+/-- Maximum `Array` slot capacity fitting R0 `lcnf_alloc` (`24 + 8 * cap ≤ 268435448`). -/
+@[expose] def arrMaxCap : Nat := 33554428
+
+/-- Exit panic code for capacity overflow / size errors (`lcnf_alloc` convention). -/
+@[expose] def panicCapCode : BitVec 64 := 2#64
+
+/-- Exit panic code for unchecked/unboxed out-of-bounds access. -/
+@[expose] def panicOobCode : BitVec 64 := 7#64
+
+/-- Total byte allocation size for a `ByteArray` (`tag 248`) of capacity `cap`. -/
+@[expose] def baAllocBytes (cap : Nat) : Nat := align8 (24 + cap)
+
+/-- Total byte allocation size for an `Array` (`tag 246`) of capacity `cap`. -/
+@[expose] def arrAllocBytes (cap : Nat) : Nat := 24 + 8 * cap
+
+/-- Packed 64-bit object header for fresh `ByteArray` (`rc=1, csSz=0, other=1, tag=248`). -/
+@[expose] def baHeaderWord : BitVec 64 := 0xf801000000000001#64
+
+/-- Packed 64-bit object header for fresh `Array` (`rc=1, csSz=0, other=0, tag=246`). -/
+@[expose] def arrHeaderWord : BitVec 64 := 0xf600000000000001#64
+
+/-- Construct a canonical `ByteArray` (`tag 248`, `m_other = 1`) `LcnfObj`. -/
+@[expose] def mkBaObj (addr : BitVec 64) (rc : BitVec 32) (cap : Nat)
+    (data : List UInt8) : LcnfObj :=
+  { addr := addr
+    rc := rc
+    csSz := 0
+    other := 1
+    tag := sarrayTag
+    cap := cap
+    arrSize := data.length
+    scalarData := data }
+
+/-- Construct a canonical `Array` (`tag 246`) `LcnfObj`. -/
+@[expose] def mkArrObj (addr : BitVec 64) (rc : BitVec 32) (cap : Nat)
+    (elems : List (BitVec 64)) : LcnfObj :=
+  { addr := addr
+    rc := rc
+    csSz := 0
+    other := 0
+    tag := arrayTag
+    cap := cap
+    fields := elems }
+
+/-- Reference-count increment performed by `r2_inc_obj` (`0` and `≥ 2^31 - 1` stay unchanged). -/
+@[expose] def incRcVal (rc : BitVec 32) : BitVec 32 :=
+  if 0 < rc.toInt ∧ rc.toInt < 2147483647 then rc + 1#32 else rc
+
+/-- Reference-count decrement performed on non-exclusive objects (`1 < rc.toInt`). -/
+@[expose] def decNonExclRc (rc : BitVec 32) : BitVec 32 :=
+  if 1 < rc.toInt then rc - 1#32 else rc
+
+/-- Pure lexicographical comparison of two byte lists: `0#64` = lt, `1#64` = eq, `2#64` = gt. -/
+@[expose] def cmpByteSlices : List UInt8 → List UInt8 → BitVec 64
+  | [], [] => 1#64
+  | [], _ :: _ => 0#64
+  | _ :: _, [] => 2#64
+  | a :: as, b :: bs =>
+    if a.toNat < b.toNat then 0#64
+    else if a.toNat > b.toNat then 2#64
+    else cmpByteSlices as bs
+
+/-- Multi-handle Perceus RC soundness for a heap object list `objs` and live caller handles:
+1. Persistent objects (`m_rc = 0`) point only to persistent objects (`m_rc = 0`).
+2. Every RC-managed object (`0 < y.rc.toInt`) has
+   `nonPersistRefs objs y.addr + handles.count y.addr ≤ y.rc.toNat`. -/
+@[expose] def HandlesRcSound (handles : List (BitVec 64)) (objs : List LcnfObj) : Prop :=
+  (∀ p ∈ objs, p.rc = 0#32 → ∀ f ∈ p.childFields, (f &&& 1#64) = 0#64 →
+    ∃ q ∈ objs, q.addr = f ∧ q.rc = 0#32) ∧
+  (∀ y ∈ objs, 0 < y.rc.toInt →
+    nonPersistRefs objs y.addr + handles.count y.addr ≤ y.rc.toNat)
+
+/-- Relational post-state for `r2_dec_obj(rt, o)`. -/
+@[expose] def DecObjRel (o : BitVec 64) (objs objs' : List LcnfObj) : Prop :=
+  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
+    objs' = objs
+  else
+    ∃ obj ∈ objs, obj.addr = o ∧
+      if obj.rc = 1#32 then DecColdRel o objs objs'
+      else objs' = objs.map fun y => if y.addr = o then y.withRc (decNonExclRc y.rc) else y
+
+/-- `r2_inc_obj(o) -> ()`: increments non-zero, unsaturated `m_rc`; no-op on 0 or scalar. -/
+@[expose] def r2IncObjSpec : Spec [i64] [] := fun (o, ()) m Q _ =>
+  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
+    Q () m
+  else
+    ∃ (obj : LcnfObj) (R : Mem 64 → Prop),
+      obj.addr = o ∧ obj.Wf ∧ (lcnfObjMem obj ⋆ R) m ∧
+      ∀ m', (lcnfObjMem (obj.withRc (incRcVal obj.rc)) ⋆ R) m' → Q () m'
+
+/-- `r2_dec_obj(rt, o) -> ()`: decrements or cascades cold free on `o` (no-op on 0 or scalar). -/
+@[expose] def r2DecObjSpec : Spec [i64, i64] [] := fun (rt, o, ()) m Q _ =>
+  if o = 0#64 ∨ (o &&& 1#64) ≠ 0#64 then
+    Q () m
+  else
+    ∃ (st : RtC0State) (objs : List LcnfObj) (R : Mem 64 → Prop),
+      (∃ obj ∈ objs, obj.addr = o ∧
+        (obj.rc = 1#32 → objs.length ≤ st.workCap ∧ lcnfHeapClosed objs ∧ RcSound o objs)) ∧
+      (∀ obj ∈ objs, obj.Wf) ∧
+      (rtC0Inv rt st ⋆ lcnfHeap objs ⋆ R) m ∧
+      ∀ st' objs' m',
+        st'.PreservesMeta st → st'.rem = st.rem →
+        DecObjRel o objs objs' →
+        (rtC0Inv rt st' ⋆ lcnfHeap objs' ⋆ R) m' → Q () m'
+
+/-- `r2_mem_copy_bytes(dst, src, len) -> ()`: copies `len` bytes from `src` into uninit `dst`. -/
+@[expose] def r2MemCopyBytesSpec : Spec [i64, i64, i64] [] :=
+  fun (dst, src, len, ()) m Q _ =>
+  ∃ (srcData : List UInt8) (remCap : Nat) (R : Mem 64 → Prop),
+    srcData.length = len.toNat ∧ len.toNat ≤ remCap ∧ remCap ≤ 2 ^ 64 ∧
+    (bytes src srcData ⋆ region dst remCap ⋆ R) m ∧
+    ∀ m',
+      (bytes src srcData ⋆ bytes dst srcData ⋆
+        region (dst + len) (remCap - len.toNat) ⋆ R) m' →
+      Q () m'
+
+/-- `r2_cmp_byte_slices(ap, la, bp, lb) -> ord`: lexicographical compare (`0=lt, 1=eq, 2=gt`). -/
+@[expose] def r2CmpByteSlicesSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (ap, la, bp, lb, ()) m Q _ =>
+  ∃ (bsA bsB : List UInt8) (RA RB : Mem 64 → Prop),
+    bsA.length = la.toNat ∧ bsB.length = lb.toNat ∧
+    (bytes ap bsA ⋆ RA) m ∧ (bytes bp bsB ⋆ RB) m ∧
+    Q (cmpByteSlices bsA bsB, ()) m
+
+/-- `r2_alloc_sarray(rt, size, cap) -> p`: allocates `ByteArray` header + uninit payload region,
+or exits cleanly via `lcnf_panic(rt, 2)` when `size > cap ∨ cap > baMaxCap`. -/
+@[expose] def r2AllocSarraySpec : Spec [i64, i64, i64] [i64] :=
+  fun (rt, size, cap, ()) m Q X =>
+  if size.toNat ≤ cap.toNat ∧ cap.toNat ≤ baMaxCap then
+    ∃ (st : RtC0State) (R : Mem 64 → Prop),
+      let bytes := baAllocBytes cap.toNat
+      (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
+      (rtC0Inv rt st ⋆ R) m ∧
+      ∀ p st' m',
+        p ≠ 0#64 → p.toNat % 8 = 0 →
+        st'.PreservesMeta st → st'.rem ≤ st.rem → st.rem - bytes ≤ st'.rem →
+        (rtC0Inv rt st' ⋆ cell64 p baHeaderWord ⋆
+          cell64 (p + 8#64) size ⋆ cell64 (p + 16#64) cap ⋆
+          region (p + 24#64) (bytes - 24) ⋆ R) m' →
+        Q (p, ()) m'
+  else
+    X "lcnf_panic" [i64, i64] (rt, panicCapCode, ()) m
+
+/-- `r2_alloc_array(rt, size, cap) -> p`: allocates `Array` header + uninit `8 * cap` payload,
+or exits cleanly via `lcnf_panic(rt, 2)` when `size > cap ∨ cap > arrMaxCap`. -/
+@[expose] def r2AllocArraySpec : Spec [i64, i64, i64] [i64] :=
+  fun (rt, size, cap, ()) m Q X =>
+  if size.toNat ≤ cap.toNat ∧ cap.toNat ≤ arrMaxCap then
+    ∃ (st : RtC0State) (R : Mem 64 → Prop),
+      let bytes := arrAllocBytes cap.toNat
+      (st.hasFree bytes ∨ bytes ≤ st.rem) ∧
+      (rtC0Inv rt st ⋆ R) m ∧
+      ∀ p st' m',
+        p ≠ 0#64 → p.toNat % 8 = 0 →
+        st'.PreservesMeta st → st'.rem ≤ st.rem → st.rem - bytes ≤ st'.rem →
+        (rtC0Inv rt st' ⋆ cell64 p arrHeaderWord ⋆
+          cell64 (p + 8#64) size ⋆ cell64 (p + 16#64) cap ⋆
+          region (p + 24#64) (8 * cap.toNat) ⋆ R) m' →
+        Q (p, ()) m'
+  else
+    X "lcnf_panic" [i64, i64] (rt, panicCapCode, ()) m
+
+end LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+
+namespace LeanQbe.T.LeanLCNF
+
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+open LeanQbe.T.LeanLCNF.Runtime.Spec.Containers
+
+/-- Canonical `ByteArray` object invariant (`tag 248`, `other = 1`, length ≤ cap ≤ `baMaxCap`). -/
+@[expose] def BaCanon (o : LcnfObj) : Prop :=
+  o.addr ≠ 0#64 ∧ o.addr.toNat % 8 = 0 ∧ 0 ≤ o.rc.toInt ∧
+  o.csSz = 0 ∧ o.other = 1 ∧ o.tag = sarrayTag ∧
+  o.arrSize = o.scalarData.length ∧ o.arrSize ≤ o.cap ∧ o.cap ≤ baMaxCap
+
+/-- Canonical `Array` object invariant (`tag 246`, `fields.length ≤ cap ≤ arrMaxCap`). -/
+@[expose] def ArrCanon (o : LcnfObj) : Prop :=
+  o.addr ≠ 0#64 ∧ o.addr.toNat % 8 = 0 ∧ 0 ≤ o.rc.toInt ∧
+  o.csSz = 0 ∧ o.other = 0 ∧ o.tag = arrayTag ∧
+  o.fields.length ≤ o.cap ∧ o.cap ≤ arrMaxCap
+
+end LeanQbe.T.LeanLCNF
+
+/-! ## 7. Shared R2b `Strings` Helpers Referenced by `Ffi` -/
+
+namespace LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
+
+open LeanQbe.T.LeanLCNF.Runtime.Spec
+
+@[expose] def boxNat (n : Nat) : BitVec 64 := BitVec.ofNat 64 (2 * n + 1)
+
+@[expose] def MpzCanon (o : LcnfObj) : Prop :=
+  o.addr ≠ 0#64 ∧
+    o.addr.toNat % 8 = 0 ∧
+      0 ≤ o.rc.toInt ∧
+        o.csSz < 65536 ∧
+          o.other = 0 ∧
+            o.tag = mpzTag ∧
+              o.limbs.length = o.cap ∧
+                o.arrSize ≤ o.cap ∧
+                  o.cap ≤ 33554429
+
+end LeanQbe.T.LeanLCNF.Runtime.Spec.Strings
 
 end

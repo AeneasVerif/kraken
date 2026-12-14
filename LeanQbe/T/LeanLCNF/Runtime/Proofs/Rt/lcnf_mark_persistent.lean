@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.LeanLCNF.LcnfC0Rt
 public import LeanQbe.T.LeanLCNF.Runtime.Spec.Rt
-import LeanQbe.T.LeanLCNF.Runtime.Spec.RtState
+import LeanQbe.T.LeanLCNF.Runtime.Spec.Core
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Rt.L1Helpers
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtAccessors
 import LeanQbe.T.LeanLCNF.Runtime.Proofs.Lib.RtHeap
