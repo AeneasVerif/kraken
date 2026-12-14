@@ -501,7 +501,7 @@ configuration `cfg` and timing profile `prof`. -/
   | .atomic rs1 => [.atomic (s.regs.get rs1)]
   | .sc rs1 => [.sc (s.regs.get rs1) s.csrs.lrRes]
   | .csr addr => [.csr addr]
-  | .mret => [.mret (s.csrs.mepc &&& ~~~1#(cfg.bits))]
+  | .mret => [.mret (s.csrs.mepc &&& cfg.mepcMask)]
   | .wfi => [.wfi]
   | .cflush => [.cflush]
 
@@ -680,15 +680,24 @@ theorem _root_.Kraken.RISCV.Instr.leakEvents_project [Labels] (cfg : Config)
   rw [List.filter_cons, he]
   exact congrArg (LeakEvent.execPc p.lower :: ·) (Operation.leakEvents_project cfg href i.op p s)
 
-/-- `Operation.leakEvents` depends only on `cfg.xlen`, so `Config.SubConfig` preserves it. -/
+/-- `Operation.leakEvents` depends only on `cfg.xlen` (and `cfg.hasC` for `.MRET`, which is fixed
+once `cfg₁.priv = .M`), so `Config.SubConfig` preserves it on every enabled instruction. -/
 theorem _root_.Kraken.RISCV.Operation.leakEvents_mono_config [Labels] {cfg₁ cfg₂ : Config}
     (hcfg : cfg₁.SubConfig cfg₂) (prof : CtProfile) (op : Operation)
-    (p : Std.Rco Int64) (s : MachineData cfg₁.bits) :
+    (p : Std.Rco Int64) (s : MachineData cfg₁.bits)
+    (hmret : op = .MRET → cfg₁.priv = .M) :
     hcfg.bits_eq ▸ op.leakEvents cfg₁ prof p s =
       op.leakEvents cfg₂ prof p (hcfg.bits_eq ▸ s) := by
-  have hx : cfg₁.xlen = cfg₂.xlen := hcfg.1
-  cases cfg₁; cases cfg₂
-  dsimp only at hx; subst hx; rfl
+  rcases cfg₁ with ⟨x₁, m₁, c₁, a₁, z₁, p₁, cf₁, zbb₁, zba₁, zbs₁, zbkb₁, zbkc₁, zic₁⟩
+  rcases cfg₂ with ⟨x₂, m₂, c₂, a₂, z₂, p₂, cf₂, zbb₂, zba₂, zbs₂, zbkb₂, zbkc₂, zic₂⟩
+  obtain ⟨hx, _, _, _, _, hp, _, _, _, _, _, _, _⟩ := hcfg
+  dsimp only at hx hp hmret; subst hx
+  dsimp only [Config.SubConfig.bits_eq]
+  cases op with
+  | MRET =>
+    have hc : c₁ = c₂ := (hp (hmret rfl)).2
+    subst hc; rfl
+  | _ => rfl
 
 /-- Label monotonicity for `Operation.leakEvents` (zero `Operation` `congr_eq`). -/
 theorem _root_.Kraken.RISCV.Operation.leakEvents_mono_labels {L₁ L₂ : Labels} (hL : L₁ ⊆ L₂)
@@ -966,7 +975,7 @@ theorem zkt_op_leak_spec [Labels] (cfg : Config) (op : Operation)
     | .atomic rs1 => op.leakEvents cfg .zkt p s = [.atomic (s.regs.get rs1)]
     | .sc rs1 => op.leakEvents cfg .zkt p s = [.sc (s.regs.get rs1) s.csrs.lrRes]
     | .csr addr => op.leakEvents cfg .zkt p s = [.csr addr]
-    | .mret => op.leakEvents cfg .zkt p s = [.mret (s.csrs.mepc &&& ~~~1#(cfg.bits))]
+    | .mret => op.leakEvents cfg .zkt p s = [.mret (s.csrs.mepc &&& cfg.mepcMask)]
     | .wfi => op.leakEvents cfg .zkt p s = [.wfi]
     | .cflush => op.leakEvents cfg .zkt p s = [.cflush] := by
   refine ⟨fun hdis _ _ _ hall => ?_, ?_⟩
