@@ -17,9 +17,9 @@ meta import LeanQbe.T.Examples.BRep.Src.PureGprFull
 /-!
 # Sharded Live Hints & Stack Bounds for `brepPureGprFullMod` (AAPCS64 Arm64)
 
-Computes live register-allocation hints (`hints0..hints42`) and
-reverse-accumulated callee stack bounds (`ext0..ext42`) across all
-`43` slices of `brepPureGprFullMod` (`43` functions,
+Computes live register-allocation hints (`hints0..hints9`) and
+reverse-accumulated callee stack bounds (`ext0..ext9`) across all
+`10` slices of `brepPureGprFullMod` (`43` functions,
 `maxBound = 2048`) with zero `Targ`/`*Lemmas*` imports.
 -/
 
@@ -64,11 +64,8 @@ run_cmd do
       allPairs := allPairs.push (sig, b)
     i := i + 1
   let slices : Array (Nat × Nat) :=
-    #[(0, 1), (1, 2), (2, 3), (3, 4), (4, 5), (5, 6), (6, 7), (7, 8), (8, 9), (9, 10), (10, 11),
-      (11, 12), (12, 13), (13, 14), (14, 15), (15, 16), (16, 17), (17, 18), (18, 19), (19, 20),
-      (20, 21), (21, 22), (22, 23), (23, 24), (24, 25), (25, 26), (26, 27), (27, 28), (28, 29),
-      (29, 30), (30, 31), (31, 32), (32, 33), (33, 34), (34, 35), (35, 36), (36, 37), (37, 38),
-      (38, 39), (39, 40), (40, 41), (41, 42), (42, 43)]
+    #[(0, 11), (11, 14), (14, 16), (16, 18), (18, 22), (22, 25), (25, 31), (31, 36), (36, 40),
+      (40, 43)]
   let listHintsTy := Lean.toTypeExpr (List armIsa.Hints)
   let extElemTy := Lean.toTypeExpr (SigEntry × Nat)
   let tys := mkCertTypes

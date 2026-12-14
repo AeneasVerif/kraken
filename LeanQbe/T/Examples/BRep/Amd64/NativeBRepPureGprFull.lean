@@ -37,7 +37,7 @@ meta import LeanQbe.T.Native.Std3Guard
 
 Zero `hbuild` hypotheses, `0` Arm64 imports, `<= std3`, `0` `sorry`, `0` `unsafe`:
 * `brepPureGprFullX64Cert`: sharded SysV x86-64 `LinkedCert` over all `43` functions
-  of `brepPureGprFullUnit.mod` (`43` parallel `Seg*` shards).
+  of `brepPureGprFullUnit.mod` (`10` parallel `Seg*` shards).
 * `brepPureGprFullImg`: kernel-validated relocation-free code image assembled from `6`
   multi-file `ImageCheck` shards exporting `43` symbol(s).
 * `@[native_realization] brepPureGprFullReal : Realization byteSem brepPureGprFullUnit`

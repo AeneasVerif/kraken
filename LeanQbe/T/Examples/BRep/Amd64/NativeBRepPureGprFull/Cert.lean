@@ -17,46 +17,13 @@ public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg06
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg07
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg08
 public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg09
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg10
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg11
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg12
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg13
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg14
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg15
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg16
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg17
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg18
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg19
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg20
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg21
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg22
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg23
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg24
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg25
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg26
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg27
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg28
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg29
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg30
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg31
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg32
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg33
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg34
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg35
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg36
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg37
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg38
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg39
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg40
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg41
-public import LeanQbe.T.Examples.BRep.Amd64.NativeBRepPureGprFull.Seg42
 import LeanQbe.T.FlatLemmas
 
 /-!
 # Whole-Module SysV x86-64 `LinkedCert` (`NativeBRepPureGprFull.Cert`)
 
 Assembles `brepPureGprFullX64Cert : LinkedCert x64Target ... brepPureGprFullMod [] [] 0 2048`
-over all `43` functions from `43` parallel `Seg*` shards via
+over all `43` functions from `10` parallel `Seg*` shards via
 `LinkedCert.ofSegs`, and exposes `6` chunk-aligned slices (`ds0..ds5`).
 -/
 
@@ -69,22 +36,22 @@ open LeanQbe.T.Examples.BRep.Src.PureGprFull
 open LeanQbe.T.Examples.BRep.Build.PureGprFull
 
 @[expose] public noncomputable def g0 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert00, cert01, cert02, cert03, cert04, cert05, cert06, cert07]
+  [cert00]
 
 @[expose] public noncomputable def g1 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert08, cert09, cert10, cert11, cert12, cert13, cert14]
+  [cert01, cert02]
 
 @[expose] public noncomputable def g2 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert15, cert16, cert17, cert18, cert19, cert20, cert21]
+  [cert03, cert04]
 
 @[expose] public noncomputable def g3 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert22, cert23, cert24, cert25, cert26, cert27, cert28]
+  [cert05, cert06]
 
 @[expose] public noncomputable def g4 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert29, cert30, cert31, cert32, cert33, cert34, cert35]
+  [cert07]
 
 @[expose] public noncomputable def g5 : List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
-  [cert36, cert37, cert38, cert39, cert40, cert41, cert42]
+  [cert08, cert09]
 
 @[expose] public noncomputable def brepPureGprFullX64Segs :
     List (SegChunks x64Target x64LegalTarget [] 0 2048) :=
