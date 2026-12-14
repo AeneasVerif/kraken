@@ -47,13 +47,16 @@ def _root_.AvxOperation.features {w} : AvxOperation w → Features
   | .movups .. | .movaps .. | .subps .. | .addps .. | .movdqu .. | .movdqa .. | .padd .. | .pshufb ..
   | .pshufd .. | .palignr .. | .pblendw .. | .psll .. | .psrl .. => {}
   | .pand .. | .pandn .. | .por .. | .pxor .. => {}
+  -- The spec's unpack forms raise on no `CPUID` feature (SSE2).
+  | .punpckl .. | .punpckh .. => {}
   | .sha256rnds2 .. | .sha256msg1 .. | .sha256msg2 .. => { sha := true }
   | .vmovups .. | .vmovaps .. | .vmovdqa .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vpshufb .. | .vshufps ..
   | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. => { avx512 := true }
-  -- As every VEX or EVEX instruction; the spec's forms raise on no `CPUID` feature (AVX2 is only
-  -- their `cpuid-group`; GAPS.md, GAP-4).
   | .vpand .. | .vpandn .. | .vpor .. | .vpxor .. => { avx512 := true }
+  -- As every VEX or EVEX instruction; the spec's forms raise on no `CPUID` feature (AVX2, AVX512BW
+  -- and AVX512_VBMI are only their `cpuid-group`s; GAPS.md, GAP-4).
+  | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. => { avx512 := true }
 
 /-- The processor features instruction `i` assumes. -/
 def _root_.Instr.features : Instr → Features

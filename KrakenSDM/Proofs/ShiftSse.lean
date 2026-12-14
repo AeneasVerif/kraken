@@ -1,7 +1,7 @@
 module
 
 public import KrakenSDM.Proofs.ShiftSpec
-public import KrakenSDM.Proofs.Vpshufb
+public import KrakenSDM.Proofs.Punpck
 public import KrakenSDM.Proofs.SseImm
 import all Kraken.Mem
 

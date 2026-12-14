@@ -1579,6 +1579,19 @@ theorem pshufb_rows_ok (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) 
     · simp [Option.toList] at hr; subst hr; rowOk
   · exact absurd hr List.not_mem_nil
 
+theorem punpck_rows_ok (high : Bool) (n : Width) (aw : AvxWidth) (dst : AvxDst aw) (src : AvxRegOrMem aw) :
+    ∀ r ∈ punpckRows high n aw dst src, r.Ok := by
+  intro r hr
+  rcases aw with _ | _ | _ <;> rcases dst with (d | d | d) | m <;> simp only [punpckRows, psRows] at hr
+  all_goals try exact absurd hr (List.not_mem_nil)
+  split at hr
+  · rcases src with ⟨s⟩ | m
+    · rcases s with ⟨s⟩
+      by_cases hs : s.num < 16 <;> simp [hs] at hr
+      subst hr; cases high <;> cases n <;> rowOk
+    · simp [Option.toList] at hr; subst hr; cases high <;> cases n <;> rowOk
+  · exact absurd hr List.not_mem_nil
+
 theorem sha_rows_ok (rr rm : FormName)
     (h : (rr, rm) = (.SHA256MSG1_XMMi32_XMMi32_SHA, .SHA256MSG1_XMMi32_MEMi32_SHA) ∨
       (rr, rm) = (.SHA256MSG2_XMMi32_XMMi32_SHA, .SHA256MSG2_XMMi32_MEMi32_SHA) ∨
@@ -1940,6 +1953,8 @@ theorem rows_ok64_avx (aw : AvxWidth) (op : AvxOperation aw) (val : Val) (hi : o
   case subps => exact ps_rows_ok _ _ (.inr rfl) _ _ _
   case psll => exact psShift_rows_ok true _ _ _ _ _
   case psrl => exact psShift_rows_ok false _ _ _ _ _
+  case punpckl n _ _ => exact punpck_rows_ok false n _ _ _
+  case punpckh n _ _ => exact punpck_rows_ok true n _ _ _
   all_goals cases hi
 
 theorem rows_ok64 (i : Instr) (val : Val) (hi : i.addr64 = true) : ∀ r ∈ rows i val, r.Ok := by
@@ -2054,6 +2069,9 @@ theorem rows_ok32 (i : Instr) (val : Val) (hi : i.addr64 = false) (hl : i.legacy
     case vpadd | vpternlogd | vpror => simp [Instr.legacy, AvxOperation.vex] at hl
     case vpshufb | vshufps | vpermi2 | vinserti64x4 => simp [Instr.legacy, AvxOperation.vex] at hl
     case vmovIn | vmovOut => simp [Instr.legacy, AvxOperation.vex] at hl
+    case vpunpckl | vpunpckh | vperm2i128 => simp [Instr.legacy, AvxOperation.vex] at hl
+    case punpckl n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.punpckl n dst src) val rfl)
+    case punpckh n dst src => exact rows32_ok _ _ (rows_ok64_avx w (.punpckh n dst src) val rfl)
     all_goals intro r hr; cases hr
   all_goals intro r hr; cases hr
 

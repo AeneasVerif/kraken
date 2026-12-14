@@ -1,9 +1,7 @@
 module
 
 public import KrakenSDM.Proofs.ShiftSpec
-public import KrakenSDM.Proofs.Vpermi2
-public import KrakenSDM.Proofs.Vpshufb
-public import KrakenSDM.Coverage
+public import KrakenSDM.Proofs.Vpunpck
 
 /-!
 # AVX `vpsll` and `vpsrl` (VEX)

@@ -136,6 +136,12 @@ theorem vex3_of (w : AvxWidth) (dst : AvxDst w) (a b : AvxRegOrMem w) (val : Val
   cases w <;> rcases dst with (_ | _ | _) | _ <;> rcases a with (_ | _ | _) | _ <;> rcases b with (_ | _ | _) | _ <;>
     simp_all [vex3Ok, vex3Proved, AvxRegOrMem.inScope]
 
+theorem vperm2i128_of (dst : AvxDst .W256) (a b : AvxRegOrMem .W256) (c : ConstExpr) (val : Val)
+    (h : (dst.inScope && a.inScope && b.inScope && vperm2i128Ok val dst a b c) = true) :
+    vperm2i128Proved dst a b = true := by
+  rcases dst with (_ | _ | _) | _ <;> rcases a with (_ | _ | _) | _ <;> rcases b with (_ | _ | _) | _ <;>
+    simp_all [vperm2i128Ok, vperm2i128Proved, AvxRegOrMem.inScope]
+
 theorem vpsrld_of (w : AvxWidth) (dst : AvxDst w) (src : AvxRegOrMem w) (c : ConstExpr) (val : Val)
     (h : (dst.inScope && src.inScope && vpsrldOk val w dst src c) = true) : vpsrldProved w dst src c = true := by
   rcases dst with _ | _ <;> rcases src with _ | _ <;> simp_all [vpsrldOk, vpsrldProved, AvxRegOrMem.inScope]
@@ -301,6 +307,8 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpror n _ _ _ =>
         cases n <;> first | exact absurd h Bool.false_ne_true | exact (Bool.false_ne_true hx.symm).elim | exact scope_of h
       case vpermi2 => exact scope_of h
+      case vperm2i128 => cases w <;> first | exact absurd h Bool.false_ne_true | exact scope_of h
+      case punpckl | punpckh | vpunpckl | vpunpckh => exact scope_of h
       case vpsrl | vpsll => exact scope_of h
       case psll | psrl => exact scope_of h
       case vmovIn | vmovOut => exact scope_of h
@@ -340,6 +348,11 @@ theorem proved_of_encodable (i : Instr) (val : Val) (hx : i.excluded = false)
       case vpadd _ dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpshufb dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vpermi2 n dst a b => cases n <;> cases w <;> exact vpaddd_of _ dst a b val h
+      case vperm2i128 dst a b c => cases w <;> first | exact absurd h Bool.false_ne_true | exact vperm2i128_of dst a b c val h
+      case punpckl n dst src | punpckh n dst src =>
+        have hs := psOk_of w dst src (by rcases w with _ | _ | _ <;> rcases dst with (d | d | d) | md <;> rfl) h
+        exact ofShape hs w dst src
+      case vpunpckl n dst a b | vpunpckh n dst a b => cases w <;> exact vpaddd_of _ dst a b val h
       case vshufps dst a b c => cases w <;> exact tern_of _ dst a b c val h
       case vpsrl n dst src c =>
         cases n <;> cases c <;> first

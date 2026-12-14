@@ -156,6 +156,9 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W64 _ (.vpternlogd dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.vpror n dst src _) => match n with | .W32 | .W64 => dst.inScope && src.inScope | _ => false
   | .avx .W64 _ (.vpermi2 _ dst a b) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 _ (.vpunpckl _ dst a b) | .avx .W64 _ (.vpunpckh _ dst a b) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 .W256 (.vperm2i128 dst a b _) => dst.inScope && a.inScope && b.inScope
+  | .avx .W64 _ (.punpckl _ dst src) | .avx .W64 _ (.punpckh _ dst src) => dst.inScope && src.inScope
   | .avx .W64 _ (.vpshufb dst a b)
   | .avx .W64 _ (.vshufps dst a b _) | .avx .W64 _ (.vinserti64x4 dst a b _) => dst.inScope && a.inScope && b.inScope
   | .avx .W64 _ (.palignr dst src _) | .avx .W64 _ (.pblendw dst src _) => dst.inScope && src.inScope
@@ -219,6 +222,9 @@ def _root_.Instr.inScope : Instr → Bool
   | .avx .W32 _ (.vpror n dst src _) =>
     match n with | .W32 | .W64 => memInScope32 (avxMem? dst src) | _ => false
   | .avx .W32 _ (.vpermi2 _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.vpunpckl _ dst a b) | .avx .W32 _ (.vpunpckh _ dst a b) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 .W256 (.vperm2i128 dst a b _) => memInScope32 (avxMem3? dst a b)
+  | .avx .W32 _ (.punpckl _ dst src) | .avx .W32 _ (.punpckh _ dst src) => memInScope32 (avxMem? dst src)
   | .avx .W32 _ (.vpshufb dst a b)
   | .avx .W32 _ (.vshufps dst a b _) => memInScope32 (avxMem3? dst a b)
   | .avx .W32 _ (.vinserti64x4 dst a b _) => memInScope32 (avxMemIns? dst a b)
@@ -327,6 +333,13 @@ def vinserti64x4Ok (val : Val) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem a
   | .W512, .avx _, .avx _, .avx _, c => imm8Ok val c
   | .W512, .avx _, .avx _, .mem m, c => m.ok val && imm8Ok val c
   | _, _, _, _, _ => false
+
+/-- AVX2 `vperm2i128` (`vperm2i128Rows`): ymm registers 0 to 15 (VEX only), the second source also
+an encodable memory operand, and an 8-bit immediate. -/
+def vperm2i128Ok (val : Val) : AvxDst .W256 → AvxRegOrMem .W256 → AvxRegOrMem .W256 → ConstExpr → Bool
+  | .avx (.ymm d), .avx (.ymm a), .avx (.ymm b), c => d.num < 16 && a.num < 16 && b.num < 16 && imm8Ok val c
+  | .avx (.ymm d), .avx (.ymm a), .mem m, c => d.num < 16 && a.num < 16 && m.ok val && imm8Ok val c
+  | _, _, _, _ => false
 
 /-- An SSE `op dst, src, imm8` is encodable: `xmm0`..`xmm15`, an encodable memory operand, and an
 immediate that fits a byte. -/
@@ -522,6 +535,8 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 aw (.vpternlogd dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W32 aw (.vpror n dst src c) => match n with | .W32 | .W64 => vprordOk val aw dst src c | _ => false
   | .avx .W32 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
+  | .avx .W32 aw (.vpunpckl _ dst a b) | .avx .W32 aw (.vpunpckh _ dst a b) => vpadddOk val aw dst a b
+  | .avx .W32 .W256 (.vperm2i128 dst a b c) => vperm2i128Ok val dst a b c
   | .avx .W32 aw (.vpshufb dst a b) => vpadddOk val aw dst a b
   | .avx .W32 aw (.vshufps dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W32 aw (.vinserti64x4 dst a b c) => vinserti64x4Ok val aw dst a b c
@@ -558,6 +573,10 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   -- (`avx3Rows`); `vshufps` as `vpternlogd`, VEX where it reaches; `vinserti64x4` at zmm only.
   | .avx .W64 aw (.vpshufb dst a b) => vpadddOk val aw dst a b
   | .avx .W64 aw (.vpermi2 _ dst a b) => vpadddOk val aw dst a b
+  -- `vpunpckl`, `vpunpckh` (VEX where it reaches, EVEX elsewhere): as `vpaddd`; `vperm2i128`: VEX,
+  -- ymm registers 0 to 15 only, at the operation width Kraken's parser gives it (`.W256`).
+  | .avx .W64 aw (.vpunpckl _ dst a b) | .avx .W64 aw (.vpunpckh _ dst a b) => vpadddOk val aw dst a b
+  | .avx .W64 .W256 (.vperm2i128 dst a b c) => vperm2i128Ok val dst a b c
   | .avx .W64 aw (.vshufps dst a b c) => vpternlogdOk val aw dst a b c
   | .avx .W64 aw (.vinserti64x4 dst a b c) => vinserti64x4Ok val aw dst a b c
   -- AVX `vpsrld` (`vpsrldRows`): VEX where it reaches, EVEX elsewhere (zmm, registers 16 to 31, memory).
@@ -590,6 +609,10 @@ def _root_.Instr.isEncodable (i : Instr) (val : Val) : Bool :=
   | .avx .W32 .W128 (.sha256rnds2 (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   | .avx .W32 .W128 (.pshufb (.avx (.xmm d)) src) =>
+    d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
+  -- SSE2 `punpckl`, `punpckh` (`punpckRows`), at either address size: as `pshufb`.
+  | .avx .W64 .W128 (.punpckl _ (.avx (.xmm d)) src) | .avx .W64 .W128 (.punpckh _ (.avx (.xmm d)) src)
+  | .avx .W32 .W128 (.punpckl _ (.avx (.xmm d)) src) | .avx .W32 .W128 (.punpckh _ (.avx (.xmm d)) src) =>
     d.num < 16 && (match src with | .avx (.xmm s) => s.num < 16 | .mem m => m.ok val)
   | .avx .W32 .W128 (.palignr dst src c) | .avx .W32 .W128 (.pblendw dst src c)
   | .avx .W32 .W128 (.pshufd dst src c) => sseImmOk val dst src c

@@ -167,12 +167,6 @@ theorem instrPSm_aw (left : Bool) (n : Width) (hn : shiftLane n = true) (aw : Av
 
 /-! ## The instructions -/
 
-/-- `EVEX.W` of the EVEX forms at lane width `n`: `W1` for quadwords, `W0` (or `WIG`, which the
-encoder sets to 0) otherwise. -/
-def unpW : Width → Bool
-  | .W64 => true
-  | _ => false
-
 /-- `psll n` (`left`) or `psrl n`. -/
 def psOp (left : Bool) (n : Width) {aw : AvxWidth} (d : AvxDst aw) (c : AvxShiftCount) : AvxOperation aw :=
   if left then .psll n d c else .psrl n d c

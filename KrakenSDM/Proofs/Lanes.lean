@@ -149,6 +149,17 @@ theorem lanesMap_eq_mapLanes (laneW : LaneWidth) {aw : AvxWidth} (f : BitVec lan
     BitVec.lanesMap laneW.bits f x = BitVec.mapLanes (simdW := aw) laneW f x h :=
   (mapLanes_eq_lanesMap laneW f x h).symm
 
+/-- Kraken's `ofBitVec128x2` is `ofLanes` over the two halves, lowest first. -/
+theorem ofBitVec128x2_eq (l : Lanes .W128 .W256) :
+    BitVec.ofBitVec128x2 l = BitVec.ofLanes 256 128 fun i => if i == 0 then l.1 else l.2 := by
+  obtain ⟨x0, x1⟩ := l
+  unfold BitVec.ofBitVec128x2
+  apply Lanes.toBitVec_eq_ofLanes
+  intro i
+  match i with
+  | ⟨0, _⟩ => rfl
+  | ⟨1, _⟩ => rfl
+
 end KrakenSDM.Spec
 
 namespace KrakenSDM.Spec

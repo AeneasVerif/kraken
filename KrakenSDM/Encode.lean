@@ -1739,7 +1739,7 @@ def _root_.AvxOperation.vex {w} : AvxOperation w → Bool
   | .vmovups .. | .vmovdqu .. | .vmovIn .. | .vmovOut .. | .vmovq .. | .vzeroupper | .vmovdqu32 ..
   | .vmovdqa32 .. | .vpadd .. | .vpror .. | .vpsrl .. | .vpternlogd .. | .vmovaps .. | .vmovdqa ..
   | .vpshufb .. | .vshufps .. | .vpermi2 .. | .vinserti64x4 .. | .vpsll .. | .vpand .. | .vpandn ..
-  | .vpor .. | .vpxor .. => true
+  | .vpor .. | .vpxor .. | .vpunpckl .. | .vpunpckh .. | .vperm2i128 .. => true
   | _ => false
 
 /-- Whether `op` is a VEX instruction (`mulx`, `rorx`, `shlx`, `shrx`, `sarx`), which has no legacy
@@ -2059,6 +2059,119 @@ def vpermi2Rows : Width → (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw →
   | .W32, aw, dst, a, b => avx3Rows .vpermi2d [] aw dst a b
   | .W64, aw, dst, a, b => avx3Rows .vpermi2q [] aw dst a b
 
+/-- The legacy SSE2 form of `punpckl n` (`high` false: `66 0F 60`/`61`/`62`/`6C /r` for
+`bw`/`wd`/`dq`/`qdq`) or `punpckh n` (`high`: `66 0F 68`/`69`/`6A`/`6D /r`), with a memory source
+(`mem`) or a register one. -/
+def punpckForm : Bool → Width → Bool → FormName
+  | false, .W8, false => .PUNPCKLBW_XMMdq_XMMq | false, .W8, true => .PUNPCKLBW_XMMdq_MEMdq
+  | false, .W16, false => .PUNPCKLWD_XMMdq_XMMq | false, .W16, true => .PUNPCKLWD_XMMdq_MEMdq
+  | false, .W32, false => .PUNPCKLDQ_XMMdq_XMMq | false, .W32, true => .PUNPCKLDQ_XMMdq_MEMdq
+  | false, .W64, false => .PUNPCKLQDQ_XMMdq_XMMq | false, .W64, true => .PUNPCKLQDQ_XMMdq_MEMdq
+  | true, .W8, false => .PUNPCKHBW_XMMdq_XMMq | true, .W8, true => .PUNPCKHBW_XMMdq_MEMdq
+  | true, .W16, false => .PUNPCKHWD_XMMdq_XMMq | true, .W16, true => .PUNPCKHWD_XMMdq_MEMdq
+  | true, .W32, false => .PUNPCKHDQ_XMMdq_XMMq | true, .W32, true => .PUNPCKHDQ_XMMdq_MEMdq
+  | true, .W64, false => .PUNPCKHQDQ_XMMdq_XMMq | true, .W64, true => .PUNPCKHQDQ_XMMdq_MEMdq
+
+/-- The rows of `punpckl n dst, src` (`high` false) or `punpckh n dst, src` (`high`), as `pshufb`'s
+(`psRows`): `xmm0`..`xmm15`, the source also memory; the `66` is the form's mandatory prefix. -/
+def punpckRows (high : Bool) (n : Width) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → List Row :=
+  psRows (punpckForm high n false) (punpckForm high n true)
+
+/-- The forms of `vpunpckl n` (`high` false) or `vpunpckh n` (`high`): VEX
+(`VEX.128/256.66.0F.WIG 60`/`61`/`62`/`6C /r`, `68`/`69`/`6A`/`6D /r` for `vpunpckh`) for xmm and
+ymm, EVEX (`EVEX.128/256/512.66.0F`, `W0` for `dq`, `W1` for `qdq`, `WIG` for `bw` and `wd`, which
+need AVX512BW) elsewhere. -/
+def vpunpckForms : Bool → Width → Avx3Forms
+  | false, .W8 => {
+      vex := fun | .W128 => some (.VPUNPCKLBW_XMMdq_XMMdq_XMMdq, .VPUNPCKLBW_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKLBW_YMMqq_YMMqq_YMMqq, .VPUNPCKLBW_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKLBW_XMMu8_MASKmskw_XMMu8_XMMu8_AVX512_MASK
+        .VPUNPCKLBW_YMMu8_MASKmskw_YMMu8_YMMu8_AVX512_MASK .VPUNPCKLBW_ZMMu8_MASKmskw_ZMMu8_ZMMu8_AVX512_MASK
+      evexRM := byWidth .VPUNPCKLBW_XMMu8_MASKmskw_XMMu8_MEMu8_AVX512_MASK
+        .VPUNPCKLBW_YMMu8_MASKmskw_YMMu8_MEMu8_AVX512_MASK .VPUNPCKLBW_ZMMu8_MASKmskw_ZMMu8_MEMu8_AVX512_MASK }
+  | false, .W16 => {
+      vex := fun | .W128 => some (.VPUNPCKLWD_XMMdq_XMMdq_XMMdq, .VPUNPCKLWD_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKLWD_YMMqq_YMMqq_YMMqq, .VPUNPCKLWD_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKLWD_XMMu16_MASKmskw_XMMu16_XMMu16_AVX512_MASK
+        .VPUNPCKLWD_YMMu16_MASKmskw_YMMu16_YMMu16_AVX512_MASK .VPUNPCKLWD_ZMMu16_MASKmskw_ZMMu16_ZMMu16_AVX512_MASK
+      evexRM := byWidth .VPUNPCKLWD_XMMu16_MASKmskw_XMMu16_MEMu16_AVX512_MASK
+        .VPUNPCKLWD_YMMu16_MASKmskw_YMMu16_MEMu16_AVX512_MASK .VPUNPCKLWD_ZMMu16_MASKmskw_ZMMu16_MEMu16_AVX512_MASK }
+  | false, .W32 => {
+      vex := fun | .W128 => some (.VPUNPCKLDQ_XMMdq_XMMdq_XMMdq, .VPUNPCKLDQ_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKLDQ_YMMqq_YMMqq_YMMqq, .VPUNPCKLDQ_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKLDQ_XMMu32_MASKmskw_XMMu32_XMMu32_AVX512_MASK
+        .VPUNPCKLDQ_YMMu32_MASKmskw_YMMu32_YMMu32_AVX512_MASK .VPUNPCKLDQ_ZMMu32_MASKmskw_ZMMu32_ZMMu32_AVX512_MASK
+      evexRM := byWidth .VPUNPCKLDQ_XMMu32_MASKmskw_XMMu32_MEMu32_AVX512_MASK
+        .VPUNPCKLDQ_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK .VPUNPCKLDQ_ZMMu32_MASKmskw_ZMMu32_MEMu32_AVX512_MASK }
+  | false, .W64 => {
+      vex := fun | .W128 => some (.VPUNPCKLQDQ_XMMdq_XMMdq_XMMdq, .VPUNPCKLQDQ_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKLQDQ_YMMqq_YMMqq_YMMqq, .VPUNPCKLQDQ_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKLQDQ_XMMu64_MASKmskw_XMMu64_XMMu64_AVX512_MASK
+        .VPUNPCKLQDQ_YMMu64_MASKmskw_YMMu64_YMMu64_AVX512_MASK .VPUNPCKLQDQ_ZMMu64_MASKmskw_ZMMu64_ZMMu64_AVX512_MASK
+      evexRM := byWidth .VPUNPCKLQDQ_XMMu64_MASKmskw_XMMu64_MEMu64_AVX512_MASK
+        .VPUNPCKLQDQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK .VPUNPCKLQDQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_AVX512_MASK }
+  | true, .W8 => {
+      vex := fun | .W128 => some (.VPUNPCKHBW_XMMdq_XMMdq_XMMdq, .VPUNPCKHBW_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKHBW_YMMqq_YMMqq_YMMqq, .VPUNPCKHBW_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKHBW_XMMu8_MASKmskw_XMMu8_XMMu8_AVX512_MASK
+        .VPUNPCKHBW_YMMu8_MASKmskw_YMMu8_YMMu8_AVX512_MASK .VPUNPCKHBW_ZMMu8_MASKmskw_ZMMu8_ZMMu8_AVX512_MASK
+      evexRM := byWidth .VPUNPCKHBW_XMMu8_MASKmskw_XMMu8_MEMu8_AVX512_MASK
+        .VPUNPCKHBW_YMMu8_MASKmskw_YMMu8_MEMu8_AVX512_MASK .VPUNPCKHBW_ZMMu8_MASKmskw_ZMMu8_MEMu8_AVX512_MASK }
+  | true, .W16 => {
+      vex := fun | .W128 => some (.VPUNPCKHWD_XMMdq_XMMdq_XMMdq, .VPUNPCKHWD_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKHWD_YMMqq_YMMqq_YMMqq, .VPUNPCKHWD_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKHWD_XMMu16_MASKmskw_XMMu16_XMMu16_AVX512_MASK
+        .VPUNPCKHWD_YMMu16_MASKmskw_YMMu16_YMMu16_AVX512_MASK .VPUNPCKHWD_ZMMu16_MASKmskw_ZMMu16_ZMMu16_AVX512_MASK
+      evexRM := byWidth .VPUNPCKHWD_XMMu16_MASKmskw_XMMu16_MEMu16_AVX512_MASK
+        .VPUNPCKHWD_YMMu16_MASKmskw_YMMu16_MEMu16_AVX512_MASK .VPUNPCKHWD_ZMMu16_MASKmskw_ZMMu16_MEMu16_AVX512_MASK }
+  | true, .W32 => {
+      vex := fun | .W128 => some (.VPUNPCKHDQ_XMMdq_XMMdq_XMMdq, .VPUNPCKHDQ_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKHDQ_YMMqq_YMMqq_YMMqq, .VPUNPCKHDQ_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKHDQ_XMMu32_MASKmskw_XMMu32_XMMu32_AVX512_MASK
+        .VPUNPCKHDQ_YMMu32_MASKmskw_YMMu32_YMMu32_AVX512_MASK .VPUNPCKHDQ_ZMMu32_MASKmskw_ZMMu32_ZMMu32_AVX512_MASK
+      evexRM := byWidth .VPUNPCKHDQ_XMMu32_MASKmskw_XMMu32_MEMu32_AVX512_MASK
+        .VPUNPCKHDQ_YMMu32_MASKmskw_YMMu32_MEMu32_AVX512_MASK .VPUNPCKHDQ_ZMMu32_MASKmskw_ZMMu32_MEMu32_AVX512_MASK }
+  | true, .W64 => {
+      vex := fun | .W128 => some (.VPUNPCKHQDQ_XMMdq_XMMdq_XMMdq, .VPUNPCKHQDQ_XMMdq_XMMdq_MEMdq)
+                 | .W256 => some (.VPUNPCKHQDQ_YMMqq_YMMqq_YMMqq, .VPUNPCKHQDQ_YMMqq_YMMqq_MEMqq)
+                 | .W512 => none
+      evexRR := byWidth .VPUNPCKHQDQ_XMMu64_MASKmskw_XMMu64_XMMu64_AVX512_MASK
+        .VPUNPCKHQDQ_YMMu64_MASKmskw_YMMu64_YMMu64_AVX512_MASK .VPUNPCKHQDQ_ZMMu64_MASKmskw_ZMMu64_ZMMu64_AVX512_MASK
+      evexRM := byWidth .VPUNPCKHQDQ_XMMu64_MASKmskw_XMMu64_MEMu64_AVX512_MASK
+        .VPUNPCKHQDQ_YMMu64_MASKmskw_YMMu64_MEMu64_AVX512_MASK .VPUNPCKHQDQ_ZMMu64_MASKmskw_ZMMu64_MEMu64_AVX512_MASK }
+
+/-- The rows of `vpunpckl n dst, src1, src2` (`high` false) or `vpunpckh n` (`high`): VEX where VEX
+reaches, EVEX elsewhere (`avx3Rows`). -/
+def vpunpckRows (high : Bool) (n : Width) : (aw : AvxWidth) → AvxDst aw → AvxRegOrMem aw → AvxRegOrMem aw → List Row :=
+  avx3Rows (vpunpckForms high n) []
+
+/-- The rows of AVX2 `vperm2i128 dst, src1, src2, imm8` (`VEX.256.66.0F3A.W0 46 /r ib`): `dst` in
+`ModRM.reg`, `src1` in `VEX.vvvv`, `src2` (a register or memory) in `ModRM.r/m`, ymm registers 0 to
+15 only (there is no EVEX form), and an immediate that fits a byte. -/
+def vperm2i128Rows (val : Val) : AvxDst .W256 → AvxRegOrMem .W256 → AvxRegOrMem .W256 → ConstExpr → List Row
+  | .avx (.ymm d), .avx (.ymm a), .avx (.ymm b), c =>
+    match imm8Place val c with
+    | some i =>
+      if d.num < 16 ∧ a.num < 16 ∧ b.num < 16 then
+        [vexRow .VPERM2I128_YMMqq_YMMqq_YMMqq_IMMb a.num [.reg d.num false false, .rmReg b.num false false, i]]
+      else []
+    | none => []
+  | .avx (.ymm d), .avx (.ymm a), .mem m, c =>
+    match imm8Place val c with
+    | some i =>
+      if d.num < 16 ∧ a.num < 16 then
+        [vexRow .VPERM2I128_YMMqq_YMMqq_MEMqq_IMMb a.num [.reg d.num false false, .rmMem m, i]]
+      else []
+    | none => []
+  | _, _, _, _ => []
+
 /-- The ways the encoder knows to encode `i`, with constants valued by `val`. Empty for
 instructions out of scope or with no encoding. -/
 def rows (i : Instr) (val : Val) : List Row :=
@@ -2221,6 +2334,11 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W64 aw (.vpshufb dst a b) => avx3Rows .vpshufb [] aw dst a b
   | .avx .W64 aw (.vshufps dst a b c) => vshufpsRows val aw dst a b c
   | .avx .W64 aw (.vpermi2 n dst a b) => vpermi2Rows n aw dst a b
+  | .avx .W64 aw (.vpunpckl n dst a b) => vpunpckRows false n aw dst a b
+  | .avx .W64 aw (.vpunpckh n dst a b) => vpunpckRows true n aw dst a b
+  | .avx .W64 .W256 (.vperm2i128 dst a b c) => vperm2i128Rows val dst a b c
+  | .avx .W64 aw (.punpckl n dst src) => punpckRows false n aw dst src
+  | .avx .W64 aw (.punpckh n dst src) => punpckRows true n aw dst src
   | .avx .W64 aw (.vinserti64x4 dst a b c) => vinserti64x4Rows val aw dst a b c
   | .avx .W64 aw (.palignr dst src c) =>
     sseImmRows .PALIGNR_XMMdq_XMMdq_IMMb .PALIGNR_XMMdq_MEMdq_IMMb val aw dst src c
@@ -2269,6 +2387,11 @@ def rows (i : Instr) (val : Val) : List Row :=
   | .avx .W32 aw (.vpshufb dst a b) => rows32 (avxMem3? dst a b) (avx3Rows .vpshufb [] aw dst a b)
   | .avx .W32 aw (.vshufps dst a b c) => rows32 (avxMem3? dst a b) (vshufpsRows val aw dst a b c)
   | .avx .W32 aw (.vpermi2 n dst a b) => rows32 (avxMem3? dst a b) (vpermi2Rows n aw dst a b)
+  | .avx .W32 aw (.vpunpckl n dst a b) => rows32 (avxMem3? dst a b) (vpunpckRows false n aw dst a b)
+  | .avx .W32 aw (.vpunpckh n dst a b) => rows32 (avxMem3? dst a b) (vpunpckRows true n aw dst a b)
+  | .avx .W32 .W256 (.vperm2i128 dst a b c) => rows32 (avxMem3? dst a b) (vperm2i128Rows val dst a b c)
+  | .avx .W32 aw (.punpckl n dst src) => rows32 (avxMem? dst src) (punpckRows false n aw dst src)
+  | .avx .W32 aw (.punpckh n dst src) => rows32 (avxMem? dst src) (punpckRows true n aw dst src)
   | .avx .W32 aw (.vinserti64x4 dst a b c) => rows32 (avxMemIns? dst a b) (vinserti64x4Rows val aw dst a b c)
   | .avx .W32 aw (.vmovIn n d src) => rows32 src.mem? (vmovInRows aw n d src)
   | .avx .W32 aw (.vmovOut n dst s) => rows32 dst.mem? (vmovOutRows aw n dst s)

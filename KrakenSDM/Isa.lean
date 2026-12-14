@@ -188,6 +188,9 @@ def Min (a b : Int) : Int := min a b
 def Max (a b : Int) : Int := max a b
 /-- Convert a `Boolean` to a `Bit`. -/
 def Bit (b : Bool) : Bits := bv 1 (if b then 1 else 0)
+/-- `Std::Integer::Is_Even(a)`: whether the integer `a` is even (its examples: `4` and `-4` are,
+`5` and `-5` are not; Lean's `%` on `Int` is the Euclidean remainder, 0 or 1 here). -/
+def Is_Even (a : Int) : Bool := a % 2 == 0
 /-- `Shift_Left_Logical(x, amount)`: the language reference's `Std::Bits::Shift_Left` (the spec's
 code calls it by this name). Zeros enter on the right; `amount ≥ size` gives zero. `amount` has
 type `{0..}`. -/

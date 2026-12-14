@@ -41,6 +41,8 @@ PURE = {
     "Bit": "Isa.Bit",
     # `PSHUFD`/`PSHUFB`'s index width; the spec calls them on powers of two only (`Isa.Log2`).
     "Log2": "Isa.Log2",
+    # The unpack operations (`PUNPCKL*`/`PUNPCKH*`): even lanes from the first source.
+    "Is_Even": "Isa.Is_Even",
     "Integer::Align_Down": "Isa.Align_Down",
     # `DIV`, `IDIV`: integer division rounding towards zero, and its remainder.
     "Truncated_Divide": "Isa.Truncated_Divide",

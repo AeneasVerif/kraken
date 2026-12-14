@@ -56,6 +56,9 @@ public import KrakenSDM.Proofs.Vpshufb
 public import KrakenSDM.Proofs.Vshufps
 public import KrakenSDM.Proofs.Vpermi2
 public import KrakenSDM.Proofs.Vpermi2bw
+public import KrakenSDM.Proofs.Vperm2i128
+public import KrakenSDM.Proofs.Punpck
+public import KrakenSDM.Proofs.Vpunpck
 public import KrakenSDM.Proofs.Vinserti64x4
 public import KrakenSDM.Proofs.EvexProrq
 public import KrakenSDM.Proofs.ShiftSse
@@ -1140,6 +1143,11 @@ theorem proved_matches_avx32 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case vpermi2 n _ _ _ =>
     cases n <;> first | exact vpermi2b32_proved _ _ _ _ | exact vpermi2w32_proved _ _ _ _ | exact vpermi2d32_proved _ _ _ _ | exact vpermi2q32_proved _ _ _ _
   case vinserti64x4 => exact vinserti64x4_32_proved _ _ _ _ _
+  case punpckl n _ _ => exact punpckl32_proved n _ _
+  case punpckh n _ _ => exact punpckh32_proved n _ _
+  case vpunpckl n _ _ _ => exact vpunpckl32_proved n _ _ _ _
+  case vpunpckh n _ _ _ => exact vpunpckh32_proved n _ _ _ _
+  case vperm2i128 => cases w <;> first | exact vperm2i128_32_proved _ _ _ _ | exact absurd h Bool.false_ne_true
   case vpror n _ _ _ =>
     cases n
     case W32 => exact prord32_proved _ _ _ _
@@ -1176,6 +1184,10 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
   case subps dst src =>
     exact xmm_proved .subps (fun _ _ h1 h2 => ⟨subps_rr_matches _ _, ps_rr_placeable .sub _ _ h1 h2⟩)
       (fun _ _ h1 => ⟨subps_m_matches (.inr rfl) _ _, ps_m_placeable .sub _ h1 _⟩) dst src (shapeOf h dst src)
+  case punpckl n dst src => exact punpckl_proved n dst src (shapeOf h dst src)
+  case punpckh n dst src => exact punpckh_proved n dst src (shapeOf h dst src)
+  case vpunpckl n dst a b => exact vpunpckl_proved n _ dst a b h
+  case vpunpckh n dst a b => exact vpunpckh_proved n _ dst a b h
   case pshufb dst src =>
     exact xmm_proved .pshufb (fun _ _ h1 h2 => ⟨pshufb_rr_matches _ _, pshufb_rr_placeable _ _ h1 h2⟩)
       (fun _ _ h1 => ⟨pshufb_m_matches (.inr rfl) _ _, pshufb_m_placeable _ h1 _⟩) dst src (shapeOf h dst src)
@@ -1273,9 +1285,11 @@ theorem proved_matches_avx64 (w : AvxWidth) (op : AvxOperation w) (h : (Instr.av
        case vpsrl n dst src c => exact vpsrl_proved n _ dst src c h
        case vpsll n dst src c => exact vpsll_proved n _ dst src c h
        case vzeroupper => exact ⟨vzeroupper_matches _, vzeroupper_placeable _⟩
+       case vpunpckl n dst a b => exact vpunpckl_proved n _ dst a b h
+       case vpunpckh n dst a b => exact vpunpckh_proved n _ dst a b h
        case psll n dst c => exact psll_proved n _ dst c h
        case psrl n dst c => exact psrl_proved n _ dst c h
-       all_goals exact absurd h Bool.false_ne_true)
+       all_goals first | exact vperm2i128_proved _ _ _ _ h | exact absurd h Bool.false_ne_true)
 
 theorem proved_matches_avx (aw : Width) (w : AvxWidth) (op : AvxOperation w) (h : (Instr.avx aw w op).proved) :
     MatchesSDM (.avx aw w op) ∧ Placeable (.avx aw w op) := by
