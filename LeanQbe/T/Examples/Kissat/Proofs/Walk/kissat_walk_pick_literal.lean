@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_pick_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.PickHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.PickTailHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Walk

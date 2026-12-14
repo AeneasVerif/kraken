@@ -6,12 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_log10_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_to_u64
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 

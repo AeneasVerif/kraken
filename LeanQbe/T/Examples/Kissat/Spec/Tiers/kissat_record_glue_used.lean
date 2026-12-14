@@ -33,6 +33,4 @@ owns only `FullHdr` and `M6HdrExt`, preserving `h` verbatim and updating only `e
         (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' →
         Q () m'
 
-theorem recordGlueUsedSpec_xfree : Spec.XFree recordGlueUsedSpec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Tiers

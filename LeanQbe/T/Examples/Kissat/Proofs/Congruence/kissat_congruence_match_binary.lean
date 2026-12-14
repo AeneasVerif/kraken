@@ -6,7 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Congruence
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_has_binary
-public import LeanQbe.T.Examples.Kissat.Spec.Congruence.kissat_congruence_match_binary
+public import LeanQbe.T.Examples.Kissat.Spec.Congruence
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Congruence.Deps
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ArrSetAuto

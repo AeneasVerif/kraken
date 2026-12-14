@@ -29,6 +29,4 @@ open LeanQbe.T
         ext' = wm4Write ext v →
         (array64 (hp - 2304#64) ext' ⋆ R) m' → Q () m'
 
-theorem setWatermark4Spec_xfree : Spec.XFree setWatermark4Spec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Float64

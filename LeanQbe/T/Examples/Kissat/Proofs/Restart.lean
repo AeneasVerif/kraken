@@ -61,9 +61,10 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
   have hHe : Γ.Sat Spec.Heap.specs := by sat_proj hDeps
   have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hDe : Γ.Sat Spec.Decide.specs := by sat_proj hDeps
-  have hSub := has_f64u_sub hFl
+  have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec := SpecTable.has_at hFl 4 rfl (by xfree)
   have hMul := has_f64u_mul hFl
-  have hLog := has_f64u_log10_u64 hFl
+  have hLog : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
+    SpecTable.has_at hFl 12 rfl (by xfree)
   have hTo := has_f64u_to_u64 hFl
   have hWm4Get := has_kissat_get_watermark4 hFl
   have hWm4Set := has_kissat_set_watermark4 hFl
@@ -76,8 +77,10 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
   have hHeapUp := has_kissat_bubble_up hHe
   have hHeapDown := has_kissat_bubble_down hHe
   have hHeapPush := has_kissat_push_heap hHe
-  have hSync := has_kissat_sync_tier_limits hTi
-  have hDrInit := has_kissat_decision_rate_init hTi
+  have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
+    SpecTable.has_at hTi 3 rfl (by xfree)
+  have hDrInit : Γ.Has "kissat_decision_rate_init" Spec.Tiers.decisionRateInitSpec :=
+    SpecTable.has_at hTi 15 rfl (by xfree)
   have hNextDec : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=
     SpecTable.has_at hDe 0 rfl (by xfree)
   have hRandLvl : Γ.Has "kissat_next_random_decision_level" randecVarLvlSpec :=

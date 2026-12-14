@@ -44,16 +44,4 @@ theorem wmGetSpec_xfree : Spec.XFree wmGetSpec := by xfree
   fun (h, kind, ()) m Q X =>
     if kind.toNat < 8 then wmGetSpec (h, kind, ()) m Q X else Q (0#64, ()) m
 
-theorem getWatermarkSpec_xfree : Spec.XFree getWatermarkSpec := by
-  intro xs m Q X X' h
-  rcases xs with ⟨h0, kind, ⟨⟩⟩
-  dsimp only [getWatermarkSpec] at h ⊢
-  split at h
-  · split
-    · exact wmGetSpec_xfree _ m Q X X' h
-    · contradiction
-  · split
-    · contradiction
-    · exact h
-
 end LeanQbe.T.Examples.Kissat.Spec.Tiers

@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_watches_dedup
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Collect.FlushBinHelpers
 public import LeanQbe.T.Examples.Kissat.Src.Collect

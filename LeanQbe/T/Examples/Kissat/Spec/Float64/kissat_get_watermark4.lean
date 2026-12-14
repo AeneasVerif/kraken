@@ -27,6 +27,4 @@ open LeanQbe.T
       M6Geom hp ext ∧ (array64 (hp - 2304#64) ext ⋆ R) m ∧
       ∀ r : BitVec 64, r = wm4Read ext → (array64 (hp - 2304#64) ext ⋆ R) m → Q (r, ()) m
 
-theorem getWatermark4Spec_xfree : Spec.XFree getWatermark4Spec := by xfree
-
 end LeanQbe.T.Examples.Kissat.Spec.Float64

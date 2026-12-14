@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Walk.kissat_walk_effort
+public import LeanQbe.T.Examples.Kissat.Spec.Walk
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
 public import LeanQbe.T.Examples.Kissat.Proofs.Walk.Deps
 public import LeanQbe.T.Examples.Kissat.Src.Walk

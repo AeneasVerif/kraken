@@ -4,11 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Float64
-public import LeanQbe.T.Examples.Kissat.Spec.Heap
-public import LeanQbe.T.Examples.Kissat.Spec.Limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part1
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_zero_tables_part2
@@ -23,15 +18,14 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_state_impl
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_state
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_workspace
 public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_init_fresh_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Internal.kissat_classify
+public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Canonical Upward-Only Specification Hub for `Internal` (`Spec.Internal`)
+# Canonical Upward-Only Specification Module for `Internal` (`Spec.Internal`)
 
-Re-exports all `14` per-function `Internal` contracts and defines `deps` and `specs` in exact
-1-to-1 row order matching `Src.Internal.fns` (`0` `Src.*` imports, `0` `Proof.*` imports, `0`
-theorems).
+Coalesced specification module defining `Internal` contracts and `specs` matching `Src.Internal.fns`
+1-to-1 (`0` `Src.*` imports, `0` `Proof.*` imports).
 -/
 
 set_option autoImplicit false
@@ -41,12 +35,24 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Internal
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Float64
 
-/-- Upstream canonical capability dependencies for `Src.Internal`:
-`Dimacs`, `Float64`, `Heap`, and `Tiers`. -/
-@[expose] def deps : List SpecEntry :=
-  Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++ Spec.Limits.specs ++
-    Spec.Tiers.specs
+/-- Small-footprint contract for `kissat_classify(h)`: reads `h.num_binary` and `h.num_irred`
+and updates bit `1` (`bigbig`) of `watermark4` in `M6HdrExt`. -/
+@[expose] def kissatClassifySpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (hd : FullHdr) (ext : List (BitVec 64)) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ R) m ∧
+      let clauses := hd.num_binary + hd.num_irred
+      let bigbig : Bool :=
+        (100000#64).ult clauses && (clauses * 990#64).ule (hd.num_binary * 1000#64)
+      let wm4 := wm4Read ext
+      let wm4' := if bigbig then wm4 ||| 2#64 else wm4 &&& ~~~2#64
+      ∀ ext' m',
+        ext' = wm4Write ext wm4' →
+        (Eq (hd.At hp) ⋆ array64 (hp - 2304#64) ext' ⋆ R) m' →
+        Q () m'
 
 /-- Canonical `14`-row `SpecEntry` table matching `Src.Internal.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=

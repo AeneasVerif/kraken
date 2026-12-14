@@ -110,11 +110,11 @@ public theorem cert : SegCert deps Src.Walk.fns Spec.Walk.specs := by
   have hWl := watchLargeWalkRunSpec_of_spec hWlRaw
   have hNdv : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=
     SpecTable.has_at hDec 0 rfl nextDecVarSpec_xfree
-  have hAdd := has_f64u_add hFl
-  have hSub := has_f64u_sub hFl
+  have hAdd : Γ.Has "f64u_add" f64uAddSpec := SpecTable.has_at hFl 3 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" f64uSubSpec := SpecTable.has_at hFl 4 rfl (by xfree)
   have hMul := has_f64u_mul hFl
-  have hDiv := has_f64u_div hFl
-  have hFrom := has_f64u_from_u64 hFl
+  have hDiv : Γ.Has "f64u_div" f64uDivSpec := SpecTable.has_at hFl 6 rfl (by xfree)
+  have hFrom : Γ.Has "f64u_from_u64" f64uFromU64Spec := SpecTable.has_at hFl 8 rfl (by xfree)
   have hTo := has_f64u_to_u64 hFl
   have hNlog := has_kissat_nlogpown hFl
   have hFwdFlush : Γ.Has "kissat_forward_flush_large" forwardFlushLargeSpec :=

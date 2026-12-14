@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Limits
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_update_smooth
+public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul

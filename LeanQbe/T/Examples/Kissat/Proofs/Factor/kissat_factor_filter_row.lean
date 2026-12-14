@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_filter_row
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_clause_lines
-public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor_match_large
+public import LeanQbe.T.Examples.Kissat.Spec.Factor
 public import LeanQbe.T.Examples.Kissat.Src.Factor
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Factor.Basic

@@ -17,8 +17,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variabl
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_raw
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_defrag_vectors
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_from_u64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul

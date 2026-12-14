@@ -4,13 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_ensure_init
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_sync_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_tier_limits_mode
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_compute_and_set_tier_limits
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_decision_rate_init
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

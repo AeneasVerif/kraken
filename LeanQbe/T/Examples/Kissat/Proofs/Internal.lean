@@ -47,6 +47,10 @@ open LeanQbe.T.Examples.Kissat.Proofs.Lib
 open LeanQbe.T.Examples.Kissat.Src.Internal
 open LeanQbe.T.Examples.Kissat.Spec.Internal
 
+@[expose] public def deps : List SpecEntry :=
+  Spec.Dimacs.specs ++ Spec.Float64.specs ++ Spec.Heap.specs ++ Spec.Limits.specs ++
+    Spec.Tiers.specs
+
 public theorem specs_nodup : (Spec.Internal.specs.map SpecEntry.name).Nodup := by decide
 
 public theorem fullSpecs_nodup : (Spec.Internal.fullSpecs.map SpecEntry.name).Nodup := by decide
@@ -63,7 +67,7 @@ public theorem fullSpecs_sigs :
     Spec.Internal.fullSpecs.map SpecEntry.sig = Src.Internal.fns.map Fn.sig := by
   decide
 
-public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.specs := by
+public theorem cert : SegCert deps Src.Internal.fns Spec.Internal.specs := by
   intro Γ hdeps hrows
   have hDimacs := hdeps.left.left.left.left
   have hFloat := hdeps.left.left.left.right
@@ -71,8 +75,10 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
-  have hInv := Spec.Float64.has_f64u_inv_u64 hFloat
-  have hSub := Spec.Float64.has_f64u_sub hFloat
+  have hInv : Γ.Has "f64u_inv_u64" Spec.Float64.f64uInvU64Spec :=
+    SpecTable.has_at hFloat 7 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
+    SpecTable.has_at hFloat 4 rfl (by xfree)
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
   have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
@@ -119,10 +125,10 @@ public theorem cert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.
          ⟨⟩⟩
 
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Internal.fns, Spec.Internal.specs, Spec.Internal.deps, specs_sigs, specs_noExit, cert⟩
+  ⟨Src.Internal.fns, Spec.Internal.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 /-- Full-array segmented soundness certificate for `Src.Internal` (`Spec.Internal.fullSpecs`). -/
-public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Internal.fullSpecs := by
+public theorem fullCert : SegCert deps Src.Internal.fns Spec.Internal.fullSpecs := by
   intro Γ hdeps hrows
   have hDimacs := hdeps.left.left.left.left
   have hFloat := hdeps.left.left.left.right
@@ -130,8 +136,10 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
   have hLimits := hdeps.left.right
   have hTiers := hdeps.right
   have hHdr := Spec.Dimacs.has_kissat_parse_header hDimacs
-  have hInv := Spec.Float64.has_f64u_inv_u64 hFloat
-  have hSub := Spec.Float64.has_f64u_sub hFloat
+  have hInv : Γ.Has "f64u_inv_u64" Spec.Float64.f64uInvU64Spec :=
+    SpecTable.has_at hFloat 7 rfl (by xfree)
+  have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
+    SpecTable.has_at hFloat 4 rfl (by xfree)
   have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
   have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
@@ -178,7 +186,7 @@ public theorem fullCert : SegCert Spec.Internal.deps Src.Internal.fns Spec.Inter
          ⟨⟩⟩
 
 @[expose] public def fullSubsysCert : SubsystemCert :=
-  ⟨Src.Internal.fns, Spec.Internal.fullSpecs, Spec.Internal.deps, fullSpecs_sigs, fullSpecs_noExit,
+  ⟨Src.Internal.fns, Spec.Internal.fullSpecs, deps, fullSpecs_sigs, fullSpecs_noExit,
     fullCert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Internal

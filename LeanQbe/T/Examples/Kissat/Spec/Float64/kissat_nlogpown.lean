@@ -4,7 +4,6 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.Base
 public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
@@ -22,7 +21,5 @@ open LeanQbe.T
 /-- Pure memory-preserving contract for `kissat_nlogpown(count, exponent)`. -/
 @[expose] def kissatNlogpownSpec : Spec [i64, i64] [i64] :=
   fun _ m Q _ => ∀ r : BitVec 64, Q (r, ()) m
-
-theorem kissatNlogpownSpec_xfree : Spec.XFree kissatNlogpownSpec := by xfree
 
 end LeanQbe.T.Examples.Kissat.Spec.Float64

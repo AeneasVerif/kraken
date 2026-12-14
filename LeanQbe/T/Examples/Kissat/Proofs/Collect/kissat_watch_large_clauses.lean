@@ -9,7 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Arena
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_collect_lit_rank
-public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch_impl
+public import LeanQbe.T.Examples.Kissat.Spec.Watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_watch_large_clauses
 public import LeanQbe.T.Examples.Kissat.Src.Collect
 public import LeanQbe.T.Logic.CanonicalEnv

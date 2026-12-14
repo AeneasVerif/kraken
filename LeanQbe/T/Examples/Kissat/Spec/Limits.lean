@@ -5,30 +5,20 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_isqrt
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ilog10
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_tick_reluctant
+public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_update_smooth
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_fill_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_sort_u32
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_max_u64
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_elim_delta_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_lcg_next
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_get64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_ext_set64
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_dec_clause_count
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mark_added_literal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_mode_state_init
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_swap_averages
-public import LeanQbe.T.Logic.CanonicalEnv
 
 /-!
-# Canonical Upward-Only Specification Hub for `Limits` (`Spec.Limits`)
+# Canonical Upward-Only Specification Module for `Limits` (`Spec.Limits`)
 
-Re-exports all `17` per-function `Limits` contracts and defines `specs` in exact 1-to-1 row
-order matching `Src.Limits.fns` (`0` `Src.*` imports, `0` `Proof.*` imports, `0` theorems).
+Coalesced specification module defining `Limits` contracts and `specs` matching `Src.Limits.fns`
+1-to-1 (`0` `Src.*` imports, `0` `Proof.*` imports).
 -/
 
 set_option autoImplicit false
@@ -38,6 +28,93 @@ public section
 namespace LeanQbe.T.Examples.Kissat.Spec.Limits
 
 open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Spec
+
+/-- Pure contract for `kissat_isqrt(x)`: returns the integer square root (`x ≤ 1` -> `x`,
+`2 ≤ x` -> positive `r` with `r^2 ≤ x < (r + 1)^2`), allocating and touching no memory. -/
+@[expose] def isqrtSpec : Spec [i64] [i64] := fun (x, ()) m Q _ =>
+  ∀ r : BitVec 64,
+    r.toNat * r.toNat ≤ x.toNat →
+    (x.toNat ≤ 1 → r = x) →
+    (2 ≤ x.toNat → 1 ≤ r.toNat ∧ x.toNat < (r.toNat + 1) * (r.toNat + 1)) →
+    Q (r, ()) m
+
+/-- Pure contract for `kissat_ilog10(x)`: returns `r` in `1..19` with no memory side effects. -/
+@[expose] def ilog10Spec : Spec [i64] [i64] := fun (_x, ()) m Q _ =>
+  ∀ r : BitVec 64, 1 ≤ r.toNat → r.toNat ≤ 19 → Q (r, ()) m
+
+/-- Small-footprint contract for `kissat_tick_reluctant(h)`: owns only `FullHdr` at `hp` and
+updates it via `tickReluctantHdr h` (touching only `rel_wait`, `rel_u`, `rel_v`, `rel_trigger`). -/
+@[expose] def tickReluctantSpec : Spec [i64] [] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      ∀ m', (Eq ((tickReluctantHdr h).At hp) ⋆ R) m' → Q () m'
+
+/-- Small-footprint contract for `kissat_update_smooth(h, glue)`: owns only `FullHdr` at `hp`,
+returning unchanged if `h.stable ≠ 0#64` and otherwise updating only
+`{ema_fast_biased, ema_fast_exp, ema_slow_biased, ema_slow_exp}`. -/
+@[expose] def updateSmoothSpec : Spec [i64, i64] [] :=
+  fun (hp, _glue, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      if h.stable ≠ 0#64 then
+        Q () m
+      else
+        ∀ (fb fe sb se : BitVec 64) (m' : Mem 64),
+          let h' :=
+            (((h.set_ema_fast_biased fb).set_ema_fast_exp fe).set_ema_slow_biased
+              sb).set_ema_slow_exp se
+          (Eq (h'.At hp) ⋆ R) m' → Q () m'
+
+/-- Small-footprint contract for `kissat_scale_delta(h, delta)`: owns `FullHdr` read-only and
+returns an arbitrary `BitVec 64` scaled delta without mutating memory. -/
+@[expose] def scaleDeltaSpec : Spec [i64, i64] [i64] :=
+  fun (hp, _delta, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧ ∀ r : BitVec 64, Q (r, ()) m
+
+/-- Small-footprint contract for `kissat_fill_u64(dst, n, val)`: overwrites the first `n` `u64`
+elements at `dst` with `val` and preserves `xs.drop n.toNat`. -/
+@[expose] def fillU64Spec : Spec [i64, i64, i64] [] :=
+  fun (dst, n, val, ()) m Q _ =>
+    ∃ (xs : List (BitVec 64)) (R : Mem 64 → Prop),
+      n.toNat ≤ xs.length ∧ n.toNat + 4 < 2 ^ 64 ∧ (array64 dst xs ⋆ R) m ∧
+      ∀ m', (array64 dst (List.replicate n.toNat val ++ xs.drop n.toNat) ⋆ R) m' → Q () m'
+
+/-- Small-footprint contract for `kissat_sort_u32(arr, n)`: permutes the first `n` `u32` elements
+of `arr` in place while preserving its length and suffix `k ≥ n`. -/
+@[expose] def sortU32Spec : Spec [i64, i32] [] :=
+  fun (arr_ptr, n, ()) m Q _ =>
+    ∃ (arr : List (BitVec 32)) (R : Mem 64 → Prop),
+      n.toNat ≤ arr.length ∧ (array (t := i32) arr_ptr arr ⋆ R) m ∧
+      ∀ (arr' : List (BitVec 32)) (m' : Mem 64),
+        arr'.length = arr.length → List.Perm (arr'.take n.toNat) (arr.take n.toNat) →
+        (∀ k, n.toNat ≤ k → arr'[k]? = arr[k]?) →
+        (array (t := i32) arr_ptr arr' ⋆ R) m' → Q () m'
+
+/-- Pure contract for `kissat_max_u64(a, b)`: returns `if b < a then a else b`. -/
+@[expose] def maxU64Spec : Spec [i64, i64] [i64] :=
+  fun (a, b, ()) m Q _ => Q (if b < a then a else b, ()) m
+
+/-- Small-footprint contract for `kissat_elim_delta_ticks(h, initial)`: owns `FullHdr` and the
+M6 extension array read-only and returns `elimDeltaTicksVal h ext initial` cleanly. -/
+@[expose] def elimDeltaTicksSpec : Spec [i64, .bool] [i64] :=
+  fun (hp, initial, ()) m Q _ =>
+    ∃ (h : FullHdr) (ext : List (BitVec 64)) (R : Mem 64 → Prop),
+      M6Geom hp ext ∧ (Eq (h.At hp) ⋆ array64 (hp - 2304#64) ext ⋆ R) m ∧
+      Q (elimDeltaTicksVal h ext initial, ()) m
+
+/-- Small-footprint contract for `kissat_lcg_next(h)`: owns only `FullHdr`, advances `rng_state`
+by `lcgNextVal h.rng_state`, and returns `(lcgNextVal h.rng_state) >>> 32`. -/
+@[expose] def lcgNextSpec : Spec [i64] [i64] :=
+  fun (hp, ()) m Q _ =>
+    ∃ (h : FullHdr) (R : Mem 64 → Prop),
+      (Eq (h.At hp) ⋆ R) m ∧
+      ∀ m',
+        let rng' := lcgNextVal h.rng_state
+        (Eq ((h.set_rng_state rng').At hp) ⋆ R) m' →
+        Q (rng' >>> 32, ()) m'
 
 /-- Canonical `17`-row `SpecEntry` table matching `Src.Limits.fns` 1-to-1. -/
 @[expose] def specs : List SpecEntry :=

@@ -62,7 +62,8 @@ public theorem cert : SegCert deps Src.Decide.fns Spec.Decide.specs := by
   have hLim : Γ.Sat Spec.Limits.specs := by sat_proj hdeps
   have hHp : Γ.Sat Spec.Heap.specs := by sat_proj hdeps
   have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hdeps
-  have hLog10 := has_f64u_log10_u64 hF64
+  have hLog10 : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
+    SpecTable.has_at hF64 12 rfl (by xfree)
   have hMul := has_f64u_mul hF64
   have hToU64 := has_f64u_to_u64 hF64
   have hLcg : Γ.Has "kissat_lcg_next" lcgNextSpec := SpecTable.has_at hLim 10 rfl (by xfree)
@@ -71,7 +72,8 @@ public theorem cert : SegCert deps Src.Decide.fns Spec.Decide.specs := by
   have hMode : Γ.Has "kissat_mode_state_init" modeStateInitSpec :=
     SpecTable.has_at hLim 15 rfl (by xfree)
   have hPop := has_kissat_pop_heap hHp
-  have hDrInit := has_kissat_decision_rate_init hTi
+  have hDrInit : Γ.Has "kissat_decision_rate_init" Spec.Tiers.decisionRateInitSpec :=
+    SpecTable.has_at hTi 15 rfl (by xfree)
   have hAssign : Γ.Has "kissat_assign" assignSpec :=
     SpecTable.has_at hdeps.right 0 rfl assignSpec_xfree
   have hNext : Γ.Has "kissat_next_decision_variable" nextDecVarSpec :=

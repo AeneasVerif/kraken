@@ -9,10 +9,18 @@
   "src_dir": "LeanQbe/T/Examples/Kissat/Src",
   "exempt_spec_top": [
     "ArrSet",
+    "Congruence",
+    "Factor",
+    "Float64",
     "HdrFrame",
     "HdrRecord",
+    "Internal",
+    "Limits",
     "Ref",
-    "UnsatPkg"
+    "Tiers",
+    "UnsatPkg",
+    "Walk",
+    "Watch"
   ],
   "exempt_spec_grab_bag": [
     "LeanQbe/T/Examples/Kissat/Spec/Lib/Contracts.lean"
