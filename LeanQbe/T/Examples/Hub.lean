@@ -1334,6 +1334,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.Replace
 public import LeanQbe.T.Examples.LeanKernel.Core.Spec
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDecl
 public import LeanQbe.T.Examples.LeanKernel.Env.AddDeclProofs
+public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.Cert
 public import LeanQbe.T.Examples.LeanKernel.Env.CertSegs
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl

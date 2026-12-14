@@ -25,6 +25,7 @@ public import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 public import LeanQbe.T.Examples.LeanKernel.Env.Decl
 public import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 public import LeanQbe.T.Examples.LeanKernel.Env.Environment
+public import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 public import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 public import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -59,6 +60,7 @@ meta import LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 meta import LeanQbe.T.Examples.LeanKernel.Env.Decl
 meta import LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 meta import LeanQbe.T.Examples.LeanKernel.Env.Environment
+meta import LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 meta import LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 meta import LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -111,6 +113,7 @@ open LeanQbe.T.Examples.LeanKernel.Core.ExprMap
 open LeanQbe.T.Examples.LeanKernel.Env.Decl
 open LeanQbe.T.Examples.LeanKernel.Env.UpstreamEnv
 open LeanQbe.T.Examples.LeanKernel.Env.Environment
+open LeanQbe.T.Examples.LeanKernel.Env.C0pp1Prelude
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfLit
 open LeanQbe.T.Examples.LeanKernel.Env.WhnfCore
 open LeanQbe.T.Examples.LeanKernel.TypeChecker.AccelHook
@@ -511,6 +514,7 @@ public:
 
 static_assert(sizeof(ScopedLparams) == 16ULL, \"ScopedLparams must be 16 bytes\");
 
+#ifndef LK_C0PP1_PRELUDE_HPP
 /* Heap-backed .sroa vector of RC-owned `LkObj` handles (0 stackalloc, automatic `lk_dec`!). */
 class ScopedObjVec {
 private:
@@ -633,6 +637,157 @@ public:
 };
 
 static_assert(sizeof(ScopedU64Vec) == 32ULL, \"ScopedU64Vec must be 32 bytes\");
+#endif
+
+} // namespace lean
+
+#endif
+"
+
+cpp0_header! "lk_tc_c0pp1.hpp" "
+#ifndef LK_TC_C0PP1_HPP
+#define LK_TC_C0PP1_HPP
+
+/* Safe guard ordering for Wave 4 `c0++1` TypeChecker modules (`W4-1` / `W4-2`):
+   1. `lk_local_ctx.hpp` makes `LkLocalCtx` complete so `lk_c0pp1_prelude.hpp` enables 24B
+      `ScopedLctxCtx` (0 m_rt) while keeping legacy `ScopedLctx` untouched for `LocalCtxProofs`.
+   2. `lk_c0pp1_prelude.hpp` defines `LK_C0PP1_PRELUDE_HPP`, `LK_CORE_CPP_HPP`, `LK_DECL_CPP_HPP`
+      plus 8B borrowed views, 8B owned RAII handles, 16B `ExprPair`, and 24B `ScopedObjVec` /
+      `ScopedU64Vec`.
+   3. `lk_tc_engine.hpp` skips only the legacy 32B `ScopedObjVec`/`ScopedU64Vec` under
+      `#ifndef LK_C0PP1_PRELUDE_HPP` while providing `LkTypeChecker`, `LkTcState`, `LkKernelDiag`,
+      `LK_ERR_*`, `ScopedRecDepth`, `ScopedEagerReduce`, `ScopedLparams`, and all `extern \"C\"`
+      TypeChecker prototypes with ZERO breakage to pre-W4a.1 modules and `EngineWpState*`. */
+#include \"lk_local_ctx.hpp\"
+#include \"lk_c0pp1_prelude.hpp\"
+#include \"lk_tc_engine.hpp\"
+
+namespace lean {
+
+/* ---- 1. Diagnostics & `expected<..., KernelErr>` Adoption Helpers ---- */
+
+static inline KernelErr tc_fail(
+    LkTypeChecker *tc, KernelErr code, u64 e1, u64 e2, u64 nm) {
+  lk_tc_set_err(tc, code, e1, e2, nm);
+  return (tc->diag.err != LK_ERR_OK) ? tc->diag.err : code;
+}
+
+static inline KernelErr tc_fail_code(LkTypeChecker *tc, KernelErr code) {
+  return tc_fail(tc, code, 0ULL, 0ULL, 0ULL);
+}
+
+static inline KernelErr tc_fail_oom(LkTypeChecker *tc) {
+  return tc_fail(tc, LK_ERR_OOM, 0ULL, 0ULL, 0ULL);
+}
+
+static inline void tc_ensure_err(LkTypeChecker *tc, KernelErr code) {
+  if (tc->diag.err == LK_ERR_OK && code != LK_ERR_OK) {
+    lk_tc_set_err(tc, code, 0ULL, 0ULL, 0ULL);
+  }
+}
+
+static inline expected<expr, KernelErr> adopt_tc_expr(LkTypeChecker *tc, u64 raw) {
+  if (raw == 0ULL) {
+    return expected<expr, KernelErr>::err(tc_fail_oom(tc));
+  }
+  return expected<expr, KernelErr>::ok(expr::adopt(raw));
+}
+
+static inline expected<level, KernelErr> adopt_tc_level(LkTypeChecker *tc, u64 raw) {
+  if (raw == 0ULL) {
+    return expected<level, KernelErr>::err(tc_fail_oom(tc));
+  }
+  return expected<level, KernelErr>::ok(level::adopt(raw));
+}
+
+static inline expected<expr, KernelErr> adopt_tc_res(LkTypeChecker *tc, u64 raw) {
+  if (raw == 0ULL) {
+    KernelErr code = (tc->diag.err != LK_ERR_OK) ? tc->diag.err : tc_fail_oom(tc);
+    return expected<expr, KernelErr>::err(code);
+  }
+  return expected<expr, KernelErr>::ok(expr::adopt(raw));
+}
+
+static inline expected<optional<expr>, KernelErr> adopt_tc_opt_res(
+    LkTypeChecker *tc, u64 raw) {
+  if (tc->diag.err != LK_ERR_OK) {
+    if (raw != 0ULL) {
+      lk_dec(__lk_rt, raw);
+    }
+    return expected<optional<expr>, KernelErr>::err(tc->diag.err);
+  }
+  if (raw == 0ULL) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(expr::adopt(raw)));
+}
+
+static inline expected<void, KernelErr> tc_expect_guard(LkTypeChecker *tc, u32 guard_ok) {
+  if (guard_ok == 0u) {
+    KernelErr code = (tc->diag.err != LK_ERR_OK) ? tc->diag.err : LK_ERR_DEEP_RECURSION;
+    return expected<void, KernelErr>::err(code);
+  }
+  return expected<void, KernelErr>::ok();
+}
+
+/* ---- 2. Environment Queries with 3-Valued `unknown_constant` Propagation (P1-7) ---- */
+
+static inline bcinfo tc_find_cinfo(LkTypeChecker *tc, bname decl_name) {
+  LkEnv *env = tc->st->env;
+  if (env == nullptr) {
+    return bcinfo(0ULL);
+  }
+  return bcinfo(lk_env_find(tc->st->pool, env, decl_name.raw()));
+}
+
+static inline expected<bcinfo, KernelErr> tc_get_cinfo(LkTypeChecker *tc, bname decl_name) {
+  bcinfo ci = tc_find_cinfo(tc, decl_name);
+  if (ci.is_null()) {
+    return expected<bcinfo, KernelErr>::err(
+      tc_fail(tc, LK_ERR_UNKNOWN_CONSTANT, 0ULL, 0ULL, decl_name.raw()));
+  }
+  return expected<bcinfo, KernelErr>::ok(ci);
+}
+
+/* Upstream: src/kernel/inductive.cpp:27-32 @ 6cb9bf8b09 (has_eta) [DIV-EXN] */
+static inline expected<bool, KernelErr> tc_has_eta(LkTypeChecker *tc, bname decl_name) {
+  TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
+  if (!ci.is_induct()) {
+    return expected<bool, KernelErr>::ok(false);
+  }
+  return expected<bool, KernelErr>::ok(ci.to_induct_val().has_eta());
+}
+
+/* Upstream: src/kernel/inductive.cpp:34-39 @ 6cb9bf8b09 (has_large_elim) [DIV-EXN] */
+static inline expected<bool, KernelErr> tc_has_large_elim(LkTypeChecker *tc, bname decl_name) {
+  TRY(bcinfo ci, tc_get_cinfo(tc, decl_name));
+  if (!ci.is_induct()) {
+    return expected<bool, KernelErr>::ok(false);
+  }
+  return expected<bool, KernelErr>::ok(ci.to_induct_val().has_large_elim());
+}
+
+/* ---- 3. `W4-2` `DefEq` `ExprPair` Unfold / Reduction Helpers (P1-8) ---- */
+
+static inline expected<expr, KernelErr> tc_unfold_whnf_core(LkTypeChecker *tc, bexpr e) {
+  u64 u = lk_tc_unfold_definition(tc, e.raw());
+  TRY(expr unfolded, adopt_tc_res(tc, u));
+  u64 w = lk_tc_whnf_core(tc, unfolded.raw(), 0u, 1u);
+  return adopt_tc_res(tc, w);
+}
+
+static inline expected<optional<expr>, KernelErr> tc_try_unfold_whnf_core(
+    LkTypeChecker *tc, bexpr e) {
+  u64 u = lk_tc_unfold_definition(tc, e.raw());
+  TRY(optional<expr> opt_u, adopt_tc_opt_res(tc, u));
+  if (!opt_u.has_value()) {
+    return expected<optional<expr>, KernelErr>::ok(std::nullopt);
+  }
+  expr unfolded = std::move(opt_u).value();
+  u64 w = lk_tc_whnf_core(tc, unfolded.raw(), 0u, 1u);
+  TRY(expr wn, adopt_tc_res(tc, w));
+  return expected<optional<expr>, KernelErr>::ok(optional<expr>(std::move(wn)));
+}
 
 } // namespace lean
 
