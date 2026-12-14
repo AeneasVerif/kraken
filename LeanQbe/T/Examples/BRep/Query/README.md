@@ -135,6 +135,11 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
     avoidance, general `polyBoolFormula` sign invariance on barrier-free intervals, and
     unconditional `BarrierOk` for parametric linear and quadratic constraint families over `CReal`
     (`<= std3`, `0` `sorry`).
+  - `Query/Ref/DemosV02.lean` & `Query/Proofs/QueryExamplesV02.lean` (`15/15` `#assert_std3`): four
+    flagship v0.2 algebraic CAD demos (`truss_3radical` deg-8, `apollonius_pocket`,
+    `pentagon_flange` deg-4, `tripod_boss`) with exact `CReal` uniqueness, `theSolve` soundness,
+    fail-closed ambiguity rejection (`without_rpos`/`without_zpos`), and `DecomposeSound`
+    instantiations (`<= std3`, `0` `sorry`).
 - **Kernel-Verified x86-64 Machine-Code Certifiers:**
   - `LeanQbe/T/Examples/BRep/Amd64/NativeBRepPureGprFull.lean` (`43` verified pure-GPR x86-64
     functions) and `NativeBRepExactRat.lean` (`47` verified arbitrary-precision `BigInt`/`BigRat`
@@ -170,8 +175,10 @@ and **unverified C11 emitters/producers** checked fail-closed at runtime:
 - `Ref/Semantics.lean`: `BRep.Ref.Set3` denotation, `RegularizeIn`, `TouchSet`, `PolySystem.holds`, fail-closed `wp`/`Wp`.
 - `Ref/Decompose.lean`: Pure-Lean linear elimination + Kuhn bipartite matching + Kosaraju SCC Dulmage–Mendelsohn block-triangular decomposer.
 - `Ref/EmitC.lean`: Zero-IR direct C11 emitter targeting `query_runtime_helpers.h` with uniform `BqAlgPool`/`BqAlg` algebraic scalars.
-- `Ref/Demos.lean`: Four end-to-end parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
+- `Ref/Demos.lean`: Four end-to-end v0.1 parametric CAD demos (`Bracket`, `Flange`, `KissingPipes`, `TightClearance`).
+- `Ref/DemosV02.lean`: Four flagship v0.2 higher-degree algebraic CAD demos (`truss_3radical` deg-8, `apollonius_pocket`, `pentagon_flange` deg-4, `tripod_boss`).
 - `Proofs/QueryExamples.lean`: Tier-1 `wp`/`Wp` correctness proofs (`23/23` `#assert_std3`, `<= std3`, `0 sorry`).
+- `Proofs/QueryExamplesV02.lean`: Tier-1 v0.2 demo uniqueness, fail-closed ambiguity, and `DecomposeSound` proofs (`15/15` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/DecomposeSound.lean`: Exact solution-set equivalence proofs for linear elimination & Dulmage–Mendelsohn decomposition (`19/19` `#assert_std3`, `<= std3`, `0 sorry`).
 - `Proofs/BarrierTheory.lean`: Constructive Sylvester–Bézout resultant, discriminant, and general `polyBoolFormula` barrier invariance over `CReal` (`34/34` `#assert_std3`, `<= std3`, `0 sorry`).
 - `runtime/constraints_solve.{h,c}`: Exact 2D $\mathbb{Q}(\sqrt{d})$ solver & 1D `#validRange` interval engine.
