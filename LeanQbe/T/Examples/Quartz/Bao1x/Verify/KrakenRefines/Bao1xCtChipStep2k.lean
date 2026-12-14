@@ -125,92 +125,85 @@ private theorem corePubStateEq_symm_trans_chip
   have hDc1 := h1.dcacheEq; have hDc2 := h2.dcacheEq
   have hAx1 := h1.dbusAxiEq; have hAx2 := h2.dbusAxiEq
   have hB1 := h1.busEnvEq; have hB2 := h2.busEnvEq
-  refine ⟨h1.fetchEq.trans h2.fetchEq.symm, h1.decompEq.trans h2.decompEq.symm,
-    ⟨⟨hS1.1.1.trans hS2.1.1.symm, hS1.1.2.1.trans hS2.1.2.1.symm,
-      hS1.1.2.2.1.trans hS2.1.2.2.1.symm, hS1.1.2.2.2.1.trans hS2.1.2.2.2.1.symm,
-      hS1.1.2.2.2.2.trans hS2.1.2.2.2.2.symm⟩,
-     ⟨hS1.2.1.1.trans hS2.2.1.1.symm, hS1.2.1.2.1.trans hS2.2.1.2.1.symm,
-      hS1.2.1.2.2.1.trans hS2.2.1.2.2.1.symm, hS1.2.1.2.2.2.1.trans hS2.2.1.2.2.2.1.symm,
+  have tr : ∀ {α : Type} {a b c : α}, a = c → b = c → a = b := fun x y => x.trans y.symm
+  have tr1 : ∀ {α : Type} {a b c d : α}, a = c → b = c → a = d → b = d :=
+    fun x y z => y.trans (x.symm.trans z)
+  refine ⟨tr h1.fetchEq h2.fetchEq, tr h1.decompEq h2.decompEq,
+    ⟨⟨tr hS1.1.1 hS2.1.1, tr hS1.1.2.1 hS2.1.2.1, tr hS1.1.2.2.1 hS2.1.2.2.1,
+      tr hS1.1.2.2.2.1 hS2.1.2.2.2.1, tr hS1.1.2.2.2.2 hS2.1.2.2.2.2⟩,
+     ⟨tr hS1.2.1.1 hS2.2.1.1, tr hS1.2.1.2.1 hS2.2.1.2.1, tr hS1.2.1.2.2.1 hS2.2.1.2.2.1,
+      tr hS1.2.1.2.2.2.1 hS2.2.1.2.2.2.1,
       fun hv =>
         let p1 := hS1.2.1.2.2.2.2.1 hv
-        let p2 := hS2.2.1.2.2.2.2.1 (hS2.2.1.1.trans (hS1.2.1.1.symm.trans hv))
-        ⟨p1.1.trans p2.1.symm, fun hb =>
-          (p1.2 hb).trans (p2.2 (p2.1.trans (p1.1.symm.trans hb))).symm⟩,
-      fun hv hm =>
-        (hS1.2.1.2.2.2.2.2 hv hm).trans
-          (hS2.2.1.2.2.2.2.2 (hS2.2.1.1.trans (hS1.2.1.1.symm.trans hv))
-            (by rw [hS2.2.1.2.2.2.1, ← hS1.2.1.2.2.2.1]; exact hm)).symm⟩,
-     ⟨hS1.2.2.1.1.trans hS2.2.2.1.1.symm, hS1.2.2.1.2.1.trans hS2.2.2.1.2.1.symm,
-      hS1.2.2.1.2.2.1.trans hS2.2.2.1.2.2.1.symm, hS1.2.2.1.2.2.2.1.trans hS2.2.2.1.2.2.2.1.symm,
-      fun hv hm =>
-        (hS1.2.2.1.2.2.2.2 hv hm).trans
-          (hS2.2.2.1.2.2.2.2 (hS2.2.2.1.1.trans (hS1.2.2.1.1.symm.trans hv))
-            (by rw [hS2.2.2.1.2.2.2.1, ← hS1.2.2.1.2.2.2.1]; exact hm)).symm⟩,
-     hS1.2.2.2.trans hS2.2.2.2.symm⟩,
-    ⟨hR1.1.trans hR2.1.symm, hR1.2.1.trans hR2.2.1.symm, hR1.2.2.trans hR2.2.2.symm⟩,
-    ⟨hM1.1.trans hM2.1.symm, hM1.2.trans hM2.2.symm⟩,
-    h1.csrTrapEq.trans h2.csrTrapEq.symm,
-    ⟨hMm1.1.trans hMm2.1.symm, hMm1.2.1.trans hMm2.2.1.symm, hMm1.2.2.1.trans hMm2.2.2.1.symm,
-     hMm1.2.2.2.1.trans hMm2.2.2.2.1.symm, hMm1.2.2.2.2.1.trans hMm2.2.2.2.2.1.symm,
-     hMm1.2.2.2.2.2.1.trans hMm2.2.2.2.2.2.1.symm,
-     hMm1.2.2.2.2.2.2.1.trans hMm2.2.2.2.2.2.2.1.symm,
-     hMm1.2.2.2.2.2.2.2.1.trans hMm2.2.2.2.2.2.2.2.1.symm,
-     hMm1.2.2.2.2.2.2.2.2.trans hMm2.2.2.2.2.2.2.2.2.symm⟩,
-    h1.icacheEq.trans h2.icacheEq.symm,
-    ⟨⟨hDc1.1.1.trans hDc2.1.1.symm, hDc1.1.2.1.trans hDc2.1.2.1.symm,
-      hDc1.1.2.2.1.trans hDc2.1.2.2.1.symm, hDc1.1.2.2.2.1.trans hDc2.1.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.1.trans hDc2.1.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.1.trans hDc2.1.2.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.2.1.trans hDc2.1.2.2.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.2.2.1.trans hDc2.1.2.2.2.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.2.2.2.1.trans hDc2.1.2.2.2.2.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.2.2.2.2.1.trans hDc2.1.2.2.2.2.2.2.2.2.2.1.symm,
-      hDc1.1.2.2.2.2.2.2.2.2.2.2.trans hDc2.1.2.2.2.2.2.2.2.2.2.2.symm⟩,
-     fun hv hm => (hDc1.2.1 hv hm).trans (hDc2.2.1 (hS2.2.1.1.trans (hS1.2.1.1.symm.trans hv))
-       (by rw [hS2.2.1.2.2.2.1, ← hS1.2.1.2.2.2.1]; exact hm)).symm,
-     fun h => (hDc1.2.2.1 h).trans (hDc2.2.2.1 (h.elim
-       (fun ⟨hv, hm⟩ => Or.inl ⟨hS2.2.2.1.1.trans (hS1.2.2.1.1.symm.trans hv),
-         by rw [hS2.2.2.1.2.2.2.1, ← hS1.2.2.1.2.2.2.1]; exact hm⟩)
-       (fun hl => Or.inr (hDc2.1.2.2.2.2.2.2.1.trans (hDc1.1.2.2.2.2.2.2.1.symm.trans hl))))).symm,
+        let p2 := hS2.2.1.2.2.2.2.1 (tr1 hS1.2.1.1 hS2.2.1.1 hv)
+        ⟨tr p1.1 p2.1, fun hb => tr (p1.2 hb) (p2.2 (tr1 p1.1 p2.1 hb))⟩,
+      fun hv hm => tr (hS1.2.1.2.2.2.2.2 hv hm)
+        (hS2.2.1.2.2.2.2.2 (tr1 hS1.2.1.1 hS2.2.1.1 hv)
+          (tr1 (congrArg (fun c => c.wb.memEn) hS1.2.1.2.2.2.1)
+               (congrArg (fun c => c.wb.memEn) hS2.2.1.2.2.2.1) hm))⟩,
+     ⟨tr hS1.2.2.1.1 hS2.2.2.1.1, tr hS1.2.2.1.2.1 hS2.2.2.1.2.1,
+      tr hS1.2.2.1.2.2.1 hS2.2.2.1.2.2.1, tr hS1.2.2.1.2.2.2.1 hS2.2.2.1.2.2.2.1,
+      fun hv hm => tr (hS1.2.2.1.2.2.2.2 hv hm)
+        (hS2.2.2.1.2.2.2.2 (tr1 hS1.2.2.1.1 hS2.2.2.1.1 hv)
+          (tr1 (congrArg StageRegs.WbCtrlRec.memEn hS1.2.2.1.2.2.2.1)
+               (congrArg StageRegs.WbCtrlRec.memEn hS2.2.2.1.2.2.2.1) hm))⟩,
+     tr hS1.2.2.2 hS2.2.2.2⟩,
+    ⟨tr hR1.1 hR2.1, tr hR1.2.1 hR2.2.1, tr hR1.2.2 hR2.2.2⟩,
+    ⟨tr hM1.1 hM2.1, tr hM1.2 hM2.2⟩, tr h1.csrTrapEq h2.csrTrapEq,
+    ⟨tr hMm1.1 hMm2.1, tr hMm1.2.1 hMm2.2.1, tr hMm1.2.2.1 hMm2.2.2.1,
+     tr hMm1.2.2.2.1 hMm2.2.2.2.1, tr hMm1.2.2.2.2.1 hMm2.2.2.2.2.1,
+     tr hMm1.2.2.2.2.2.1 hMm2.2.2.2.2.2.1, tr hMm1.2.2.2.2.2.2.1 hMm2.2.2.2.2.2.2.1,
+     tr hMm1.2.2.2.2.2.2.2.1 hMm2.2.2.2.2.2.2.2.1, tr hMm1.2.2.2.2.2.2.2.2 hMm2.2.2.2.2.2.2.2.2⟩,
+    tr h1.icacheEq h2.icacheEq,
+    ⟨⟨tr hDc1.1.1 hDc2.1.1, tr hDc1.1.2.1 hDc2.1.2.1, tr hDc1.1.2.2.1 hDc2.1.2.2.1,
+      tr hDc1.1.2.2.2.1 hDc2.1.2.2.2.1, tr hDc1.1.2.2.2.2.1 hDc2.1.2.2.2.2.1,
+      tr hDc1.1.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.1, tr hDc1.1.2.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.2.1,
+      tr hDc1.1.2.2.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.2.2.1,
+      tr hDc1.1.2.2.2.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.2.2.2.1,
+      tr hDc1.1.2.2.2.2.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.2.2.2.2.1,
+      tr hDc1.1.2.2.2.2.2.2.2.2.2.2 hDc2.1.2.2.2.2.2.2.2.2.2.2⟩,
+     fun hv hm => tr (hDc1.2.1 hv hm) (hDc2.2.1 (tr1 hS1.2.1.1 hS2.2.1.1 hv)
+       (tr1 (congrArg (fun c => c.wb.memEn) hS1.2.1.2.2.2.1)
+            (congrArg (fun c => c.wb.memEn) hS2.2.1.2.2.2.1) hm)),
+     fun h => tr (hDc1.2.2.1 h) (hDc2.2.2.1 (h.elim
+       (fun ⟨hv, hm⟩ => Or.inl ⟨tr1 hS1.2.2.1.1 hS2.2.2.1.1 hv,
+         tr1 (congrArg StageRegs.WbCtrlRec.memEn hS1.2.2.1.2.2.2.1)
+             (congrArg StageRegs.WbCtrlRec.memEn hS2.2.2.1.2.2.2.1) hm⟩)
+       (fun hl => Or.inr (tr1 hDc1.1.2.2.2.2.2.2.1 hDc2.1.2.2.2.2.2.2.1 hl)))),
      fun hv hm =>
        let b1 := hDc1.2.2.2 hv hm
-       let b2 := hDc2.2.2.2 (hS2.2.2.1.1.trans (hS1.2.2.1.1.symm.trans hv))
-         (by rw [hS2.2.2.1.2.2.2.1, ← hS1.2.2.1.2.2.2.1]; exact hm)
-       ⟨b1.1.trans b2.1.symm, b1.2.1.trans b2.2.1.symm, b1.2.2.1.trans b2.2.2.1.symm,
-        b1.2.2.2.1.trans b2.2.2.2.1.symm, b1.2.2.2.2.1.trans b2.2.2.2.2.1.symm,
-        b1.2.2.2.2.2.trans b2.2.2.2.2.2.symm⟩⟩,
-    ⟨hAx1.1.trans hAx2.1.symm,
-     fun hv =>
-       let p1 := hAx1.2.1 hv; let p2 := hAx2.2.1 (hAx2.1.trans (hAx1.1.symm.trans hv))
-       ⟨p1.1.trans p2.1.symm, p1.2.1.trans p2.2.1.symm, p1.2.2.1.trans p2.2.2.1.symm,
-        p1.2.2.2.1.trans p2.2.2.2.1.symm, p1.2.2.2.2.trans p2.2.2.2.2.symm⟩,
-     hAx1.2.2.1.trans hAx2.2.2.1.symm,
-     fun hv =>
-       let p1 := hAx1.2.2.2.1 hv
-       let p2 := hAx2.2.2.2.1 (hAx2.2.2.1.trans (hAx1.2.2.1.symm.trans hv))
-       ⟨p1.1.trans p2.1.symm, p1.2.1.trans p2.2.1.symm, p1.2.2.1.trans p2.2.2.1.symm,
-        p1.2.2.2.1.trans p2.2.2.2.1.symm, p1.2.2.2.2.trans p2.2.2.2.2.symm⟩,
-     hAx1.2.2.2.2.1.trans hAx2.2.2.2.2.1.symm, hAx1.2.2.2.2.2.1.trans hAx2.2.2.2.2.2.1.symm,
-     hAx1.2.2.2.2.2.2.1.trans hAx2.2.2.2.2.2.2.1.symm,
-     hAx1.2.2.2.2.2.2.2.1.trans hAx2.2.2.2.2.2.2.2.1.symm,
-     hAx1.2.2.2.2.2.2.2.2.1.trans hAx2.2.2.2.2.2.2.2.2.1.symm,
-     hAx1.2.2.2.2.2.2.2.2.2.trans hAx2.2.2.2.2.2.2.2.2.2.symm⟩,
-    h1.icacheBanksEq.trans h2.icacheBanksEq.symm, h1.icacheTagsEq.trans h2.icacheTagsEq.symm,
-    h1.dcacheTagsEq.trans h2.dcacheTagsEq.symm,
-    ⟨hB1.1.trans hB2.1.symm, hB1.2.1.trans hB2.2.1.symm,
-     fun h => let p1 := hB1.2.2.1 h; let p2 := hB2.2.2.1 (hB2.2.1.trans (hB1.2.1.symm.trans h))
-       ⟨p1.1.trans p2.1.symm, p1.2.trans p2.2.symm⟩,
-     hB1.2.2.2.1.trans hB2.2.2.2.1.symm,
-     fun h => let p1 := hB1.2.2.2.2.1 h
-       let p2 := hB2.2.2.2.2.1 (hB2.2.2.2.1.trans (hB1.2.2.2.1.symm.trans h))
-       ⟨p1.1.trans p2.1.symm, p1.2.trans p2.2.symm⟩,
-     hB1.2.2.2.2.2.1.trans hB2.2.2.2.2.2.1.symm,
+       let b2 := hDc2.2.2.2 (tr1 hS1.2.2.1.1 hS2.2.2.1.1 hv)
+         (tr1 (congrArg StageRegs.WbCtrlRec.memEn hS1.2.2.1.2.2.2.1)
+              (congrArg StageRegs.WbCtrlRec.memEn hS2.2.2.1.2.2.2.1) hm)
+       ⟨tr b1.1 b2.1, tr b1.2.1 b2.2.1, tr b1.2.2.1 b2.2.2.1, tr b1.2.2.2.1 b2.2.2.2.1,
+        tr b1.2.2.2.2.1 b2.2.2.2.2.1, tr b1.2.2.2.2.2 b2.2.2.2.2.2⟩⟩,
+    ⟨tr hAx1.1 hAx2.1,
+     fun hv => let p1 := hAx1.2.1 hv; let p2 := hAx2.2.1 (tr1 hAx1.1 hAx2.1 hv)
+       ⟨tr p1.1 p2.1, tr p1.2.1 p2.2.1, tr p1.2.2.1 p2.2.2.1, tr p1.2.2.2.1 p2.2.2.2.1,
+        tr p1.2.2.2.2 p2.2.2.2.2⟩,
+     tr hAx1.2.2.1 hAx2.2.2.1,
+     fun hv => let p1 := hAx1.2.2.2.1 hv; let p2 := hAx2.2.2.2.1 (tr1 hAx1.2.2.1 hAx2.2.2.1 hv)
+       ⟨tr p1.1 p2.1, tr p1.2.1 p2.2.1, tr p1.2.2.1 p2.2.2.1, tr p1.2.2.2.1 p2.2.2.2.1,
+        tr p1.2.2.2.2 p2.2.2.2.2⟩,
+     tr hAx1.2.2.2.2.1 hAx2.2.2.2.2.1, tr hAx1.2.2.2.2.2.1 hAx2.2.2.2.2.2.1,
+     tr hAx1.2.2.2.2.2.2.1 hAx2.2.2.2.2.2.2.1, tr hAx1.2.2.2.2.2.2.2.1 hAx2.2.2.2.2.2.2.2.1,
+     tr hAx1.2.2.2.2.2.2.2.2.1 hAx2.2.2.2.2.2.2.2.2.1,
+     tr hAx1.2.2.2.2.2.2.2.2.2 hAx2.2.2.2.2.2.2.2.2.2⟩,
+    tr h1.icacheBanksEq h2.icacheBanksEq, tr h1.icacheTagsEq h2.icacheTagsEq,
+    tr h1.dcacheTagsEq h2.dcacheTagsEq,
+    ⟨tr hB1.1 hB2.1, tr hB1.2.1 hB2.2.1,
+     fun h => let p1 := hB1.2.2.1 h; let p2 := hB2.2.2.1 (tr1 hB1.2.1 hB2.2.1 h)
+       ⟨tr p1.1 p2.1, tr p1.2 p2.2⟩,
+     tr hB1.2.2.2.1 hB2.2.2.2.1,
+     fun h => let p1 := hB1.2.2.2.2.1 h; let p2 := hB2.2.2.2.2.1 (tr1 hB1.2.2.2.1 hB2.2.2.2.1 h)
+       ⟨tr p1.1 p2.1, tr p1.2 p2.2⟩,
+     tr hB1.2.2.2.2.2.1 hB2.2.2.2.2.2.1,
      fun h => let p1 := hB1.2.2.2.2.2.2.1 h
-       let p2 := hB2.2.2.2.2.2.2.1 (hB2.2.2.2.2.2.1.trans (hB1.2.2.2.2.2.1.symm.trans h))
-       ⟨p1.1.trans p2.1.symm, p1.2.1.trans p2.2.1.symm, p1.2.2.trans p2.2.2.symm⟩,
-     hB1.2.2.2.2.2.2.2.1.trans hB2.2.2.2.2.2.2.2.1.symm,
-     fun h => (hB1.2.2.2.2.2.2.2.2 h).trans
-       (hB2.2.2.2.2.2.2.2.2 (hB2.2.2.2.2.2.2.2.1.trans (hB1.2.2.2.2.2.2.2.1.symm.trans h))).symm⟩⟩
+       let p2 := hB2.2.2.2.2.2.2.1 (tr1 hB1.2.2.2.2.2.1 hB2.2.2.2.2.2.1 h)
+       ⟨tr p1.1 p2.1, tr p1.2.1 p2.2.1, tr p1.2.2 p2.2.2⟩,
+     tr hB1.2.2.2.2.2.2.2.1 hB2.2.2.2.2.2.2.2.1,
+     fun h => tr (hB1.2.2.2.2.2.2.2.2 h)
+       (hB2.2.2.2.2.2.2.2.2 (tr1 hB1.2.2.2.2.2.2.2.1 hB2.2.2.2.2.2.2.2.1 h))⟩⟩
 
 theorem bao1xCtChipPubInit_symm_trans
     {s₁ s₂ s₃ : Baochip1xState.interp × ChipRams18} {e₁ e₂ e₃ : Bao1xBusEnvState}
@@ -233,110 +226,152 @@ theorem bao1xCtChipPubInit_symm_trans
 
 /-! ## 2. Two-Horizon & `noEbOn` Whole-Chip 1-Cycle CT Lockstep -/
 
+private abbrev ExLeakProp (c₁ c₂ : CpuAclkState.interp) : Prop :=
+  let mem₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages c₁)).mem
+  let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages c₁)).ex
+  let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages c₂)).ex
+  let src₁ := evalQFns AluBranchShift.srcPluginFn (ex₁.isRvc, ex₁.rs1, ex₁.rs2, ex₁.pc,
+    ex₁.inst.extractLsb' 7 25, ex₁.ctrl.src1Ctrl, ex₁.ctrl.src2Ctrl,
+    ex₁.ctrl.src2ForceZero, ex₁.ctrl.srcLessUns, ex₁.ctrl.srcUseSubLess, ())
+  let src₂ := evalQFns AluBranchShift.srcPluginFn (ex₂.isRvc, ex₂.rs1, ex₂.rs2, ex₂.pc,
+    ex₂.inst.extractLsb' 7 25, ex₂.ctrl.src1Ctrl, ex₂.ctrl.src2Ctrl,
+    ex₂.ctrl.src2ForceZero, ex₂.ctrl.srcLessUns, ex₂.ctrl.srcUseSubLess, ())
+  let br₁ := evalQFns AluBranchShift.branchUnitFn (ex₁.ctrl.branchCtrl,
+    ex₁.ctrl.predBranched, ex₁.isRvc, ex₁.rs1, ex₁.pc.extractLsb' 1 31,
+    ex₁.inst.extractLsb' 7 25, src₁, ())
+  let br₂ := evalQFns AluBranchShift.branchUnitFn (ex₂.ctrl.branchCtrl,
+    ex₂.ctrl.predBranched, ex₂.isRvc, ex₂.rs1, ex₂.pc.extractLsb' 1 31,
+    ex₂.inst.extractLsb' 7 25, src₂, ())
+  ¬(mem₁.valid = 1#1 ∧ mem₁.branchDo = 1#1) →
+  (ex₁.valid = 1#1 → ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) ∧
+  (ex₁.valid = 1#1 → ex₁.ctrl.branchCtrl ≠ BranchCtrl.inc.toQ →
+    br₁.1 = br₂.1 ∧ (br₁.1 = 1#1 → br₁.2.1 = br₂.2.1))
+
+private theorem qget_vexCore_projs (st : Baochip1xState.interp) :
+    qget(st.vexCore.cpuAclk) = qget((qget(st.vexCore)) .cpuAclk) ∧
+    qget(st.vexCore.debugAclk) = qget((qget(st.vexCore)) .debugAclk) ∧
+    qget(st.vexCore.jtagTckPos.flowCcSrc.target) =
+      qget((qget(st.vexCore)) .jtagTckPos.flowCcSrc.target) ∧
+    qget(st.vexCore.debugAclk.jtagAclk.flowCcDst.buf0) =
+      qget((qget(st.vexCore)) .debugAclk.jtagAclk.flowCcDst.buf0) :=
+  ⟨rfl, rfl, rfl, rfl⟩
+
 private theorem vexCoreBusStep_pubStateEqNS_noEbOn
-    {s₁ s₁' s₂ s₂' : CoreInv.CoreWithRams Core.VexCoreState.interp}
+    {st₁ st₁' st₂ st₂' : Baochip1xState.interp} {r₁ r₁' r₂ r₂' : CacheRams16}
     {env₁ env₁' env₂ env₂' : Bao1xBusEnvState} {inp₁ inp₂ : Core.VexCoreIn.interp}
-    (hPub : VexPubStateEqNS s₁ env₁ s₂ env₂) (hIdle₁ : DebugAclkIdle qget(s₁.1 .debugAclk))
-    (hBare₁ : CoreBareMModeInv (qget(s₁.1 .cpuAclk), s₁.2))
-    (hBare₂ : CoreBareMModeInv (qget(s₂.1 .cpuAclk), s₂.2))
-    (hPtwRsp0 : qget((cpuMmu qget(s₁.1 .cpuAclk)) .ptw.rsp.valid) = 0#1)
+    (hPub : VexPubStateEqNS (qget(st₁.vexCore), r₁) env₁ (qget(st₂.vexCore), r₂) env₂)
+    (hIdle₁ : DebugAclkIdle qget(st₁.vexCore.debugAclk))
+    (hBare₁ : CoreBareMModeInv (qget(st₁.vexCore.cpuAclk), r₁))
+    (hBare₂ : CoreBareMModeInv (qget(st₂.vexCore.cpuAclk), r₂))
+    (hPtwRsp0 : qget((cpuMmu qget(st₁.vexCore.cpuAclk)) .ptw.rsp.valid) = 0#1)
     (hTicks : qget(inp₁.ticks) = qget(inp₂.ticks)) (hTick₁ : qget(inp₁.ticks.tickAclkPos) = 1#1)
-    (hFcc₁ :
-      qget(s₁.1 .jtagTckPos.flowCcSrc.target) = qget(s₁.1 .debugAclk.jtagAclk.flowCcDst.buf0))
-    (hDbgInv₁ : (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).ex.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).ex.ctrl.doEbreak = 0#1)
+    (hFcc₁ : qget(st₁.vexCore.jtagTckPos.flowCcSrc.target) =
+      qget(st₁.vexCore.debugAclk.jtagAclk.flowCcDst.buf0))
+    (hDbgInv₁ :
+      let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(st₁.vexCore.cpuAclk))).ex
+      ex.valid = 1#1 → ex.ctrl.doEbreak = 0#1)
     (hRst₁ : qget(inp₁.rst) = 0#1) (hRst₂ : qget(inp₂.rst) = 0#1)
     (hDbgRst : qget(inp₁.debugReset) = qget(inp₂.debugReset))
     (hRv : qget(inp₁.externalResetVector) = qget(inp₂.externalResetVector))
     (hIrq : qget(inp₁.extIrq) = qget(inp₂.extIrq)) (hJtag : qget(inp₁.jtag) = qget(inp₂.jtag))
-    (hRdw :
-      let out₁ := (Core.qVexRiscvCore.stepFn s₁.1
-        (feedRamsToVexCore s₁.2 (feedVexCoreBusEnv env₁ inp₁))).2
-      PublicSramRdwAgree s₁'.2 s₂'.2 (CoreBridge.projCmdsFromCoreOut out₁))
-    (hExBare :
-      let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).ex
+    (hRdw : PublicSramRdwAgree r₁' r₂' (CoreBridge.projCmdsFromCoreOut
+      (Core.qVexRiscvCore.stepFn qget(st₁.vexCore)
+        (feedRamsToVexCore r₁ (feedVexCoreBusEnv env₁ inp₁))).2))
+    (hExBare : let ex := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(st₁.vexCore.cpuAclk))).ex
       ex.valid = 1#1 → ex.ctrl.mem.isCsr = 0#1 ∧ ex.ctrl.memMgmt = 0#1 ∧
         (ex.ctrl.mem.wb.memEn = 1#1 → ex.ctrl.aluCtrl = AluCtrl.addSub.toQ))
     (hMemBare :
-      let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).mem
+      let mem := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(st₁.vexCore.cpuAclk))).mem
       mem.valid = 1#1 → mem.ctrl.wb.memEn = 1#1 →
         mem.ctrl.isCsr = 0#1 ∧ mem.ctrl.isDiv = 0#1 ∧ mem.ctrl.shiftCtrl = ShiftCtrl.disable.toQ)
-    (hExLeakNS :
-      let mem₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).mem
-      let ex₁ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₁.1 .cpuAclk))).ex
-      let ex₂ := (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₂.1 .cpuAclk))).ex
-      let src₁ := evalQFns AluBranchShift.srcPluginFn (ex₁.isRvc, ex₁.rs1, ex₁.rs2, ex₁.pc,
-        ex₁.inst.extractLsb' 7 25, ex₁.ctrl.src1Ctrl, ex₁.ctrl.src2Ctrl,
-        ex₁.ctrl.src2ForceZero, ex₁.ctrl.srcLessUns, ex₁.ctrl.srcUseSubLess, ())
-      let src₂ := evalQFns AluBranchShift.srcPluginFn (ex₂.isRvc, ex₂.rs1, ex₂.rs2, ex₂.pc,
-        ex₂.inst.extractLsb' 7 25, ex₂.ctrl.src1Ctrl, ex₂.ctrl.src2Ctrl,
-        ex₂.ctrl.src2ForceZero, ex₂.ctrl.srcLessUns, ex₂.ctrl.srcUseSubLess, ())
-      let br₁ := evalQFns AluBranchShift.branchUnitFn (ex₁.ctrl.branchCtrl,
-        ex₁.ctrl.predBranched, ex₁.isRvc, ex₁.rs1, ex₁.pc.extractLsb' 1 31,
-        ex₁.inst.extractLsb' 7 25, src₁, ())
-      let br₂ := evalQFns AluBranchShift.branchUnitFn (ex₂.ctrl.branchCtrl,
-        ex₂.ctrl.predBranched, ex₂.isRvc, ex₂.rs1, ex₂.pc.extractLsb' 1 31,
-        ex₂.inst.extractLsb' 7 25, src₂, ())
-      ¬(mem₁.valid = 1#1 ∧ mem₁.branchDo = 1#1) →
-      (ex₁.valid = 1#1 → ex₁.ctrl.mem.wb.memEn = 1#1 → src₁.2.2.1 = src₂.2.2.1) ∧
-      (ex₁.valid = 1#1 → ex₁.ctrl.branchCtrl ≠ BranchCtrl.inc.toQ →
-        br₁.1 = br₂.1 ∧ (br₁.1 = 1#1 → br₁.2.1 = br₂.2.1)))
-    (hStep₁ : VexCoreBusStep s₁ env₁ inp₁ s₁' env₁')
-    (hStep₂ : VexCoreBusStep s₂ env₂ inp₂ s₂' env₂') :
-    let out₁ := (Core.qVexRiscvCore.stepFn s₁.1
-      (feedRamsToVexCore s₁.2 (feedVexCoreBusEnv env₁ inp₁))).2
-    let out₂ := (Core.qVexRiscvCore.stepFn s₂.1
-      (feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂ inp₂))).2
-    VexPubStateEqNS s₁' env₁' s₂' env₂' ∧
-    DebugAclkIdle qget(s₁'.1 .debugAclk) ∧ DebugAclkIdle qget(s₂'.1 .debugAclk) ∧
-    qget((cpuMmu qget(s₁'.1 .cpuAclk)) .ptw.rsp.valid) = 0#1 ∧
-    coreTimingObsOfCoreOut qget(s₁.1 .cpuAclk) out₁ =
-    coreTimingObsOfCoreOut qget(s₂.1 .cpuAclk) out₂ := by
-  have hIdle₂ : DebugAclkIdle qget(s₂.1 .debugAclk) := hPub.debugAclkPub.idle_of_left hIdle₁
-  have hTick₂ : qget(inp₂.ticks.tickAclkPos) = 1#1 :=
-    (congrArg (fun x => x.2.2.1) hTicks).symm.trans hTick₁
-  have hFcc₂ :
-      qget(s₂.1 .jtagTckPos.flowCcSrc.target) = qget(s₂.1 .debugAclk.jtagAclk.flowCcDst.buf0) :=
+    (hExLeakNS : ExLeakProp qget(st₁.vexCore.cpuAclk) qget(st₂.vexCore.cpuAclk))
+    (hStep₁ : VexCoreBusStep (qget(st₁.vexCore), r₁) env₁ inp₁ (qget(st₁'.vexCore), r₁') env₁')
+    (hStep₂ : VexCoreBusStep (qget(st₂.vexCore), r₂) env₂ inp₂ (qget(st₂'.vexCore), r₂') env₂') :
+    let out₁ := (Core.qVexRiscvCore.stepFn qget(st₁.vexCore)
+      (feedRamsToVexCore r₁ (feedVexCoreBusEnv env₁ inp₁))).2
+    let out₂ := (Core.qVexRiscvCore.stepFn qget(st₂.vexCore)
+      (feedRamsToVexCore r₂ (feedVexCoreBusEnv env₂ inp₂))).2
+    VexPubStateEqNS (qget(st₁'.vexCore), r₁') env₁' (qget(st₂'.vexCore), r₂') env₂' ∧
+    DebugAclkIdle qget(st₁'.vexCore.debugAclk) ∧ DebugAclkIdle qget(st₂'.vexCore.debugAclk) ∧
+    qget((cpuMmu qget(st₁'.vexCore.cpuAclk)) .ptw.rsp.valid) = 0#1 ∧
+    coreTimingObsOfCoreOut qget(st₁.vexCore.cpuAclk) out₁ =
+    coreTimingObsOfCoreOut qget(st₂.vexCore.cpuAclk) out₂ := by
+  have hp1 := qget_vexCore_projs st₁; have hp2 := qget_vexCore_projs st₂
+  have hp1' := qget_vexCore_projs st₁'; have hp2' := qget_vexCore_projs st₂'
+  rw [hp1.1] at hBare₁ hPtwRsp0 hDbgInv₁ hExBare hMemBare hExLeakNS ⊢
+  rw [hp1.2.1] at hIdle₁; rw [hp1.2.2.1, hp1.2.2.2] at hFcc₁
+  rw [hp2.1] at hBare₂ hExLeakNS ⊢; rw [hp1'.1, hp1'.2.1, hp2'.2.1]
+  clear hp1 hp2 hp1' hp2'
+  generalize qget(st₁.vexCore) = v₁ at *; generalize qget(st₂.vexCore) = v₂ at *
+  generalize qget(st₁'.vexCore) = v₁' at *; generalize qget(st₂'.vexCore) = v₂' at *
+  rcases inp₁ with ⟨t1, r1, dr1, rv1, irq1, j1, ib1, db1, sr1, ⟨⟩⟩
+  rcases inp₂ with ⟨t2, r2, dr2, rv2, irq2, j2, ib2, db2, sr2, ⟨⟩⟩
+  dsimp only [QPath.get, QType.structGetAt] at hTicks hTick₁ hRst₁ hRst₂ hDbgRst hRv hIrq hJtag
+  let inp₁ : Core.VexCoreIn.interp := (t1, r1, dr1, rv1, irq1, j1, ib1, db1, sr1, ())
+  let inp₂ : Core.VexCoreIn.interp := (t2, r2, dr2, rv2, irq2, j2, ib2, db2, sr2, ())
+  have hIdle₂ : DebugAclkIdle qget(v₂.debugAclk) := hPub.debugAclkPub.idle_of_left hIdle₁
+  have hTick₂ : t2.2.2.1 = 1#1 := (congrArg (fun x => x.2.2.1) hTicks).symm.trans hTick₁
+  have hFcc₂ : qget(v₂.jtagTckPos.flowCcSrc.target) = qget(v₂.debugAclk.jtagAclk.flowCcDst.buf0) :=
     (congrArg (fun x : Debug.JtagTckPosState.interp => x.2.1.1) hPub.jtagTckPosEq).symm.trans
       (hFcc₁.trans (congrArg (fun x => x.2.1.1.1) hPub.debugAclkPub.2.2.2))
-  have hDbgInv₂ :
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₂.1 .cpuAclk))).ex.valid = 1#1 →
-      (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(s₂.1 .cpuAclk))).ex.ctrl.doEbreak =
-        0#1 := fun hv2 =>
-    (congrArg StageRegs.ExCtrlRec.doEbreak hPub.corePub.stagesEq.1.2.2.2.2).symm.trans
+  have hDbgInv₂ : (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(v₂.cpuAclk))).ex.valid = 1#1 →
+      (StageRegs.PipeStagesStateRec.ofQ (cpuStages qget(v₂.cpuAclk))).ex.ctrl.doEbreak = 0#1 :=
+    fun hv2 => (congrArg StageRegs.ExCtrlRec.doEbreak hPub.corePub.stagesEq.1.2.2.2.2).symm.trans
       (hDbgInv₁ (hPub.corePub.stagesEq.1.1.trans hv2))
-  have hDec₁ := vexCoreBusStep_to_coreBusStep_noEbOn s₁ s₁' env₁ env₁' inp₁
+  have hDec₁ := vexCoreBusStep_to_coreBusStep_noEbOn (v₁, r₁) (v₁', r₁') env₁ env₁' inp₁
     hIdle₁ hTick₁ hFcc₁ hDbgInv₁ hStep₁
-  have hDec₂ := vexCoreBusStep_to_coreBusStep_noEbOn s₂ s₂' env₂ env₂' inp₂
+  have hDec₂ := vexCoreBusStep_to_coreBusStep_noEbOn (v₂, r₂) (v₂', r₂') env₂ env₂' inp₂
     hIdle₂ hTick₂ hFcc₂ hDbgInv₂ hStep₂
-  have hNonCpu := vexCore_step_nonCpu_pubEq hPub hIdle₁
-    (e₁ := feedRamsToVexCore s₁.2 (feedVexCoreBusEnv env₁ inp₁))
-    (e₂ := feedRamsToVexCore s₂.2 (feedVexCoreBusEnv env₂ inp₂))
-    hTicks hTick₁ (hRst₁.trans hRst₂.symm) hDbgRst hJtag
-  have hOutEq : ∀ (s : CoreInv.CoreWithRams Core.VexCoreState.interp)
-      (env : Bao1xBusEnvState) (inp : Core.VexCoreIn.interp),
-      let (_t, rst, _dr, rv, irq, _j, ib, db, sr, ()) := inp
-      (Core.qVexRiscvCore.stepFn s.1 (feedRamsToVexCore s.2 (feedVexCoreBusEnv env inp))).2 =
-      (cpuAclkStepFn qget(s.1 .cpuAclk) (feedRamsToCpuAclk s.2 (feedCoreBusEnv env
-        (rst, rv, irq, ib, db, sr, Core.combEval Debug.debugAclkMooreOut qget(s.1 .debugAclk),
-         qget(s.1 .jtagTckNeg.tdoReg), ())))).2 := by
-    intro s env inp; rw [qVexRiscvCore_stepFn_eq]; rfl
-  have hOutEq₁ := hOutEq s₁ env₁ inp₁
-  have hOutEq₂ := hOutEq s₂ env₂ inp₂
-  have hDbgEq : Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk) =
-                Core.combEval Debug.debugAclkMooreOut qget(s₂.1 .debugAclk) :=
-    hPub.debugAclkPub.moore_eq
-  have hGod0 : (Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk)).1.2.2.1 = 0#1 := by
+  have hFP : ∀ (r : CacheRams16) (e : Bao1xBusEnvState) (i : Core.VexCoreIn.interp),
+      let x := feedRamsToVexCore r (feedVexCoreBusEnv e i)
+      qget(x.ticks) = qget(i.ticks) ∧ qget(x.rst) = qget(i.rst) ∧
+      qget(x.debugReset) = qget(i.debugReset) ∧ qget(x.jtag) = qget(i.jtag) := fun _ _ i => by
+    rcases i with ⟨_, _, _, _, _, _, _, _, _, ⟨⟩⟩; exact ⟨rfl, rfl, rfl, rfl⟩
+  have hF1 := hFP r₁ env₁ inp₁; have hF2 := hFP r₂ env₂ inp₂
+  have hNonCpu : DebugAclkPubEq qget(v₁'.debugAclk) qget(v₂'.debugAclk) ∧
+      qget(v₁'.jtagTckPos) = qget(v₂'.jtagTckPos) ∧
+      qget(v₁'.jtagTckNeg) = qget(v₂'.jtagTckNeg) := by
+    have hSt1 : v₁' = (Core.qVexRiscvCore.stepFn v₁
+      (feedRamsToVexCore r₁ (feedVexCoreBusEnv env₁ inp₁))).1 := hStep₁.1.1
+    have hSt2 : v₂' = (Core.qVexRiscvCore.stepFn v₂
+      (feedRamsToVexCore r₂ (feedVexCoreBusEnv env₂ inp₂))).1 := hStep₂.1.1
+    rw [hSt1, hSt2]
+    exact vexCore_step_nonCpu_pubEq hPub hIdle₁
+      (e₁ := feedRamsToVexCore r₁ (feedVexCoreBusEnv env₁ inp₁))
+      (e₂ := feedRamsToVexCore r₂ (feedVexCoreBusEnv env₂ inp₂))
+      (hF1.1.trans (hTicks.trans hF2.1.symm))
+      ((congrArg (fun x => x.2.2.1) hF1.1).trans hTick₁)
+      (hF1.2.1.trans ((hRst₁.trans hRst₂.symm).trans hF2.2.1.symm))
+      (hF1.2.2.1.trans (hDbgRst.trans hF2.2.2.1.symm))
+      (hF1.2.2.2.trans (hJtag.trans hF2.2.2.2.symm))
+  let cpuIn₁ : Core.CpuAclkIn.interp := (r1, rv1, irq1, ib1, db1, sr1,
+    Core.combEval Debug.debugAclkMooreOut qget(v₁.debugAclk), qget(v₁.jtagTckNeg.tdoReg), ())
+  let cpuIn₂ : Core.CpuAclkIn.interp := (r2, rv2, irq2, ib2, db2, sr2,
+    Core.combEval Debug.debugAclkMooreOut qget(v₂.debugAclk), qget(v₂.jtagTckNeg.tdoReg), ())
+  have hOutEq : ∀ (v : Core.VexCoreState.interp) (r : CacheRams16) (env : Bao1xBusEnvState)
+      (inp : Core.VexCoreIn.interp), let (_t, rst, _dr, rv, irq, _j, ib, db, sr, ()) := inp
+      (Core.qVexRiscvCore.stepFn v (feedRamsToVexCore r (feedVexCoreBusEnv env inp))).2 =
+      (cpuAclkStepFn qget(v.cpuAclk) (feedRamsToCpuAclk r (feedCoreBusEnv env
+        (rst, rv, irq, ib, db, sr, Core.combEval Debug.debugAclkMooreOut qget(v.debugAclk),
+         qget(v.jtagTckNeg.tdoReg), ())))).2 := by
+    intro v r env inp; rw [qVexRiscvCore_stepFn_eq]; rfl
+  have hOutEq₁ : (Core.qVexRiscvCore.stepFn v₁
+      (feedRamsToVexCore r₁ (feedVexCoreBusEnv env₁ inp₁))).2 =
+      (cpuAclkStepFn qget(v₁.cpuAclk) (feedRamsToCpuAclk r₁ (feedCoreBusEnv env₁ cpuIn₁))).2 :=
+    hOutEq v₁ r₁ env₁ inp₁
+  have hOutEq₂ : (Core.qVexRiscvCore.stepFn v₂
+      (feedRamsToVexCore r₂ (feedVexCoreBusEnv env₂ inp₂))).2 =
+      (cpuAclkStepFn qget(v₂.cpuAclk) (feedRamsToCpuAclk r₂ (feedCoreBusEnv env₂ cpuIn₂))).2 :=
+    hOutEq v₂ r₂ env₂ inp₂
+  have hGod0 : (Core.combEval Debug.debugAclkMooreOut qget(v₁.debugAclk)).1.2.2.1 = 0#1 := by
     have hZ := hDec₁.2.1.1
-    change (Core.combEval Debug.debugAclkMooreOut qget(s₁.1 .debugAclk)).1 =
+    change (Core.combEval Debug.debugAclkMooreOut qget(v₁.debugAclk)).1 =
       (0#1, 0#1, 0#1, 0#1, 0#1, ()) at hZ; rw [hZ]
-  have hCore := coreBusStep_pubStateEqNS_lockstep hPub.corePub hBare₁ hBare₂ hPtwRsp0
-    hRst₁ hRst₂ hRv hIrq hDbgEq hGod0 (by rw [← hOutEq₁]; exact hRdw)
-    hExBare hMemBare hExLeakNS hDec₁.2.2 hDec₂.2.2
-  refine ⟨⟨hCore.1, by rw [hStep₁.1.1, hStep₂.1.1]; exact hNonCpu.1,
-    by rw [hStep₁.1.1, hStep₂.1.1]; exact hNonCpu.2.1,
-    by rw [hStep₁.1.1, hStep₂.1.1]; exact hNonCpu.2.2⟩,
-    hDec₁.1, hDec₂.1, hCore.2.1, ?_⟩
+  have hCore := coreBusStep_pubStateEqNS_lockstep (inp₁ := cpuIn₁) (inp₂ := cpuIn₂)
+    hPub.corePub hBare₁ hBare₂ hPtwRsp0 hRst₁ hRst₂ hRv hIrq hPub.debugAclkPub.moore_eq hGod0
+    (congrArg (fun o => PublicSramRdwAgree r₁' r₂' (CoreBridge.projCmdsFromCoreOut o)) hOutEq₁
+      |>.mp hRdw) hExBare hMemBare hExLeakNS hDec₁.2.2 hDec₂.2.2
+  refine ⟨⟨hCore.1, hNonCpu.1, hNonCpu.2.1, hNonCpu.2.2⟩, hDec₁.1, hDec₂.1, hCore.2.1, ?_⟩
   rw [hOutEq₁, hOutEq₂]; exact hCore.2.2
 
 theorem quartzChipStep_pubStateEq_lockstep_2k

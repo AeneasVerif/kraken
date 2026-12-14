@@ -27,7 +27,6 @@ meta import LeanQbe.T.Examples.Quartz.Elab.Notation
 -/
 
 set_option autoImplicit false
-set_option maxRecDepth 200000
 
 namespace LeanQbe.T.Examples.Quartz.Bao1x.Verify.Invariants.CoreCpuStepView
 
@@ -168,6 +167,7 @@ abbrev canonCsrSelfExc (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
       BitVec.ofBool ((inp.2.2.2.2.2.2.1.1.1 &&&
         BitVec.ofBool (inp.2.2.2.2.2.2.1.1.2.1 == 0#1)) == 0#1)))))
 
+set_option genSizeOf false in set_option genSizeOfSpec false in set_option genInjectivity false in
 /-- Canonical shared O(N) DAG-preserving Wave 1–4 witness on live `Core.stepCpuAclk (st, inp)`
 covering the exact union of all 11 microarchitectural units' combinational inputs/outputs,
 next-state updates, cache SRAM commands, and taped-out `VexCoreOut` pins. -/
@@ -610,7 +610,7 @@ private def CanonBody2 (st : CpuAclkState.interp) (inp : CpuAclkIn.interp)
 
 public section
 
-set_option maxHeartbeats 1200000 in
+set_option maxHeartbeats 400000 in
 /-- **Canonical O(N) DAG-Preserving `Core.stepCpuAclk` Peeling (`stepCpuAclk_canonView`):**
 Peels all 4 waves of `Core.stepCpuAclk` once, exposing all 11 microarchitectural unit transitions,
 intermediate combinational wires, cache SRAM commands, and taped-out `VexCoreOut` pins. -/
@@ -735,6 +735,8 @@ theorem stepCpuAclk_canonView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp
       qUpd fun vTdo hVTdo co4 hCo4 => qUpd fun vIbCmd hVIbCmd co5 hCo5 =>
       qUpd fun vCoreAxi hVCoreAxi co6 hCo6 => ?_
     subst hCo0; subst hCo1; subst hCo2; subst hCo3; subst hCo4; subst hCo5; subst hCo6
+    have hIcNextEv := hIcNext.trans (qfns_bind_eq ICache.icacheNextFn _)
+    have hDcNextEv := hDcNext.trans (qcomb_call_eq DataCache.dcacheNextMod _)
     dsimp only [CanonBody2]
     refine ⟨{
       axiOut := axiOut, dcWbValid := dcWbValid, dcComb := dcComb, csrEIn := _, csrEarly := csrEarly
@@ -867,8 +869,7 @@ theorem stepCpuAclk_canonView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp
            exact (qseq_bind_pairL_eq Fetch.qDecompStep decSt _).trans
              (qDecompStep_modIn_eq decSt _ rst inp.2.1 rfl rfl),
         by change vIc = _
-           rw [hVIc, hIcNext]
-           exact qfns_bind_pairL_eq ICache.icacheNextFn _,
+           rw [hVIc]; exact congrArg Prod.fst hIcNextEv,
         by rw [hIcPrefHalt, hMmuIbusBusy, hMmuBusy, hFetcherHalt, hAnyExcVal,
                hWbExcValid, hWbFlushNext, hCsrJumpValid, hWt,
                ← hDecEq, ← hMmuEq, ← hCsrEq, ← hDbgCtrlEq, ← hFtEq]; rfl,
@@ -918,7 +919,7 @@ theorem stepCpuAclk_canonView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp
         by rw [← hFtEq]; rfl, by rw [← hFtEq]; rfl, by rw [← hMemEq]; rfl,
         by rw [hPtwRspDc, ← hPtwShEq, ← hDcCpuEq]; rfl,
         by change vDc = _
-           rw [hVDc, hDcNext, qcomb_call_eq DataCache.dcacheNextMod]; rfl,
+           rw [hVDc]; exact congrArg Prod.fst hDcNextEv,
         by rw [hDcNextIn, ← hRstEq]; rfl, by rw [hDcNextIn, ← hDcEq]; rfl,
         by rw [hDcNextIn]; rfl,
         by rw [hDcNextIn, ← hStgEq]; rfl,
@@ -944,13 +945,9 @@ theorem stepCpuAclk_canonView (st : CpuAclkState.interp) (inp : CpuAclkIn.interp
         by change vTdo = _; exact hVTdo,
         by change vIbCmd = _; rw [hVIbCmd]; rfl,
         by change vCoreAxi = _; exact hVCoreAxi,
-        by change icNext.2.1 = _
-           exact congrArg (fun p => p.2.1) (hIcNext.trans (qfns_bind_eq ICache.icacheNextFn _)),
-        by change icNext.2.2 = _
-           exact congrArg (fun p => p.2.2) (hIcNext.trans (qfns_bind_eq ICache.icacheNextFn _)),
-        by change dcNext.2.1 = _
-           exact congrArg (fun p => p.2.1)
-             (hDcNext.trans (qcomb_call_eq DataCache.dcacheNextMod _))⟩
+        by change icNext.2.1 = _; exact congrArg (fun p => p.2.1) hIcNextEv,
+        by change icNext.2.2 = _; exact congrArg (fun p => p.2.2) hIcNextEv,
+        by change dcNext.2.1 = _; exact congrArg (fun p => p.2.1) hDcNextEv⟩
     }⟩
   exact hMain
 
