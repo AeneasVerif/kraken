@@ -2,8 +2,8 @@
 
 Co-located Tier-0 (`<= std3`) Quartz RTL, formal ISA/safety/trace-refinement proofs, PDK cell
 libraries (`ihp-sg13g2`, `ihp-sg13cmos5l`, `gf180mcuD`), Verilog-2001/ICG emitters, and
-simulation/signoff scripts for open-silicon Tiny Tapeout microcontrollers (`SafeGuard`, `TV0Bio`
-v2/v3, and **`TV0Bio-Harvard`**).
+portable dual-PDK synthesis, verification, silicon-risk, and Stage-C physical signoff tooling for
+open-silicon Tiny Tapeout microcontrollers (`SafeGuard`, `TV0Bio` v2/v3, and **`TV0Bio-Harvard`**).
 
 ## Directory Layout
 
@@ -36,14 +36,34 @@ v2/v3, and **`TV0Bio-Harvard`**).
     opcodes + `CSR*`/`ECALL`/`MRET`/`EBREAK`/`WFI`.
   - `ICacheHarvard.lean`, `QspiHarvard.lean`, `PeriphsHarvard.lean`, `MixedSigHarvard.lean`,
     `WfePatAon.lean`, `SocHarvard.lean`, `SocHarvardTraceBridge.lean` — Pass-5D hardened
-    **`1,264`-FF** (`171` AON + `1,093` gated, `bankLayout? := some (0, 1093)`) SoC, safety
-    theorems (T1–T4: `rst_n`/`ena` hi-Z release, Flash RO in straps `00`/`11`, 3-way CS# mutex +
-    `PRE_CS`/`DESEL`/`t_CSH` glitch-free framing, SRAM `A_DLY=1'b1` pin invariants, WDT warm reset),
-    and silicon trace bridge.
+    **`1,264`-FF** (`171` AON + `1,093` gated, `bankLayout? := some (0, 1093)`) SoC landed in
+    Wave M1b (`e78a987bb` / `43f7c4e91`, Lean 4.38.0), safety theorems (T1–T4: `rst_n`/`ena` hi-Z
+    release, Flash RO in straps `00`/`11`, 3-way CS# mutex + `PRE_CS`/`DESEL`/`t_CSH` glitch-free
+    framing, SRAM `A_DLY=1'b1` pin invariants, WDT warm reset), and silicon trace bridge.
 - `Verify/ZeroGapBuilder.lean` — Bijective `RMap` builder for Zero-Gap post-P&R equivalence.
-- `tools/` — Self-checking firmware generators (`gen_firmware*.py`), SystemVerilog testbenches
-  (`tb_tv0bio*.sv`), 3-corner MTM `$sdf_annotate` GLS runner (`run_3corner_sdf_gls.sh`),
-  boundary-fed PDN/IR/EM audit (`run_pdn_ir_audit.py`), and signoff/DRC scripts.
+- [tools/README.md](tools/README.md) — Portable dual-PDK synthesis, verification, Stage-C physical
+  signoff, and silicon-risk tooling (Wave M1c):
+  - `tools/synth/` — Dual-PDK `sop_amap_N8` synthesizer ([synth_p5d_dual_pdk.py](tools/synth/synth_p5d_dual_pdk.py)),
+    CEC-preserving netlist optimizer ([p0_netlist_opt_wave2.py](tools/synth/p0_netlist_opt_wave2.py)),
+    and SRAM blackbox header ([tv0bio_harvard_sram_bb.v](tools/synth/tv0bio_harvard_sram_bb.v)).
+  - `tools/signoff/` — Portable Stage-C signoff runners for `TTIHP27a` `ihp-sg13cmos5l` 4-Metal
+    ([signoff_ttihp27a_cmos5l.py](tools/signoff/signoff_ttihp27a_cmos5l.py), `--hold-uncert 0.20`,
+    `--slow-ns 20.0`) and `ihp-sg13g2` 5-Metal ([stagec_signoff_sg13g2.py](tools/signoff/stagec_signoff_sg13g2.py),
+    `--hold-uncert 0.25`, `--slow-ns 20.0`, `timeout=7200` GLS, `TopMetal2 == 0`), 4-regime PDN
+    IR/EM audit ([run_pdn_ir_audit_w5.py](tools/signoff/run_pdn_ir_audit_w5.py)), clamped DRT TCLs,
+    PDN config, and split-OCV 20 ns SDCs.
+  - `tools/verify/` — Wave-3 passing Pass-5D 6-scenario verification suite
+    ([gen_pass5d_fw.py](tools/verify/gen_pass5d_fw.py), [tb_pass5d_verify.sv](tools/verify/tb_pass5d_verify.sv),
+    [run_pass5d_all.sh](tools/verify/run_pass5d_all.sh)), Pass-5BC hardened BIO-PIO/EXTI suite
+    ([gen_biopio_hard_fw.py](tools/verify/gen_biopio_hard_fw.py), [tb_biopio_exti_hard.sv](tools/verify/tb_biopio_exti_hard.sv)),
+    and unified 3-corner MTM `$sdf_annotate` GLS orchestrator ([unified_gls_driver.py](tools/verify/unified_gls_driver.py),
+    [patch_sram_tacc.py](tools/verify/patch_sram_tacc.py), [sanitize_sdf_for_iverilog_v2.py](tools/verify/sanitize_sdf_for_iverilog_v2.py)).
+  - `tools/reports/` — Compact Silicon-Risk `S1–S5` engineering digest
+    ([silicon_risk_s1_s5_summary.md](tools/reports/silicon_risk_s1_s5_summary.md)) and Pass-5D /
+    Dual-PDK Stage-C signoff summary ([pass5d_dual_pdk_signoff_summary.md](tools/reports/pass5d_dual_pdk_signoff_summary.md)).
+  - Top-level legacy v2/v3/Harvard firmware generators (`gen_firmware*.py`), testbenches
+    (`tb_tv0bio*.sv`), 3-corner MTM `$sdf_annotate` GLS runner (`run_3corner_sdf_gls.sh`),
+    boundary-fed PDN/IR/EM audit (`run_pdn_ir_audit.py`), and signoff/DRC scripts.
 - `tier1/TinySilicon/` — Live Tier-1 Zero-Gap post-P&R certificates backed by verified x86-64
   `Tier1.Host.CecX64` (`cecProc`: structural FRAIGing + Kissat; zero external SAT solvers).
 
@@ -51,9 +71,12 @@ v2/v3, and **`TV0Bio-Harvard`**).
 
 > **Baseline Note:** The physical/formal signoff metrics below document the historical **Pass-0**
 > (`1,177`-FF `ihp-sg13g2`) baseline prior to Pass-1..5D architectural upgrades. The current
-> Pass-5D hardened tapeout RTL is **`1,264` Pure-FFs (`171` AON + `1,093` gated)** targeting
-> dual-PDK **`TTIHP27a` (`ihp-sg13cmos5l`, 4-metal)** and **`ihp-sg13g2` (5-metal)**; this table
-> will be replaced once final dual-PDK `1,264`-FF Stage-C & Tier-1 `ZeroGapCert` hashes land.
+> Pass-5D hardened tapeout RTL landed in Wave M1b (`e78a987bb` / `43f7c4e91`, Lean 4.38.0) is
+> **`1,264` Pure-FFs (`171` AON + `1,093` gated, `0` latches)** targeting dual-PDK **`TTIHP27a`
+> (`ihp-sg13cmos5l`, 4-metal)** and **`ihp-sg13g2` (5-metal)**; see
+> [pass5d_dual_pdk_signoff_summary.md](tools/reports/pass5d_dual_pdk_signoff_summary.md) for the
+> Pass-5D specification and Stage-C gate matrix (final dual-PDK `1,264`-FF Stage-C & Tier-1
+> `ZeroGapCert` hashes will replace the historical Pass-0 table once Stage-C closes).
 
 - **Floorplan & Official TT Precheck (`tt_block_4x2_pgvdd.def`):** `854.40 × 313.74 µm` die,
   `81` rows (`207,565.55 µm²` usable core around `u_sram @ [433.92, 189.00]`, `W=1.44 µm` halo),
@@ -84,6 +107,10 @@ v2/v3, and **`TV0Bio-Harvard`**).
 
 ## Silicon Bring-Up & Operating Envelope (`TV0Bio-Harvard`, Tracks `S1–S5`)
 
+Full machine-audited numbers across all 5 silicon-risk tracks (including the 18-point `ngspice`
+switched-RC table and frozen Track `S3` `results.json` SHA-256 `44f03e92edb6641d32af69ebf047794ddc237d3b012ae19373e40cfbb9dab60d`)
+are archived in [tools/reports/silicon_risk_s1_s5_summary.md](tools/reports/silicon_risk_s1_s5_summary.md).
+
 ### PDN × SRAM Operating Envelope (`Track S1 × Track S5`)
 
 | Parameter | Verified Limit / Bring-Up Setting | Source & Margin Basis |
@@ -108,15 +135,21 @@ v2/v3, and **`TV0Bio-Harvard`**).
      are active while `rst_n == 0 || !bootSampled`.
    - **Brown-Out Recovery:** Pulse `rst_n = 0` for **`>= 4` clock cycles** after any brown-out to
      flush partial-reset `X`s cleanly across both AON and gated domains.
-2. **QSPI / Raw SPI Safe Operating Area (`Track S3a`) & I-Cache Latency:**
+2. **QSPI / Raw SPI Safe Operating Area (`Track S3a`), Pass-5D `A1`/`F` ABI, & I-Cache Latency:**
    - **Cold `0x03` Boot Ceiling:** Keep `f_clk <= 25 MHz` for unknown/extreme `28/28 ns` TT mux
      (`<= 33 MHz` on `ihp-sg13cmos5l` `<= 15 ns` mux; `<= 50 MHz` on `ihp-sg13g2` `<= 10 ns` mux).
-   - **Post-Boot `rxLate = 1` (`QSPI_CACHE_CFG[11]`):** Setting `rxLate = 1` doubles the
-     `slowDiv = 0` round-trip budget (`2 * T_clk`) strictly for **Flash/PSRAM `DATA` reads**,
-     supporting up to **`50 MHz`** even at `28/28 ns` TT mux.
-   - **Mandatory `slowDiv = 1 (/4)` for Raw SPI `> 25 MHz`:** Because `rxLate` does not apply to
-     Raw SPI on `CS1#`/`CS2#` (which always samples on the `CPHA`-specified edge), **always set
-     `slowDiv = 1 (/4)` before Raw SPI transactions at `f_clk > 25 MHz`**.
+   - **Post-Boot `rxLate = 1` (`QSPI_CACHE_CFG[11]`, Pass-5D Feature `F`):** Setting `rxLate = 1`
+     doubles the `slowDiv = 0` round-trip capture budget (`2 * T_clk`) for **Flash/PSRAM `DATA`
+     reads** (supporting up to `50 MHz` even at `28/28 ns` TT mux) **and for `RAW_SPI` `CPHA = 0`
+     Modes 0 & 2** (`+1 T_clk` at `slowDiv = 0`, `+2 T_clk` at `slowDiv = 1`, verified at `19 ns`
+     RT @ `50 MHz /2`). For **`RAW_SPI` `CPHA = 1` Modes 1 & 3** (unaffected by `rxLate`), still
+     set `slowDiv = 1 (/4)` at `f_clk > 25 MHz`.
+   - **Pass-5D `A1` (`CPOL = 1` `rawCsHold = 1`) ABI (`[R84-H1]`):** Releasing `CS1#`/`CS2#` via
+     `QSPI_CACHE_CFG` (`rawCsHold = 0`) in `IDLE` guarantees hardware **`t_CSH >= 1 T_clk`** (`20 ns`
+     at `50 MHz`, proven by `qspiHarvard_rawCsHold_cpol1_tCsh_safe`). Keep `CPOL = 1` `rawCsHold = 1`
+     burst loops I-cache resident (inside a single `128 B`-aligned line or locked via `icMode = 1`)
+     and release via `IDLE` (`rawCsHold = 0`) before switching `CPOL = 1 -> 0` or triggering an
+     uncached Flash/PSRAM miss.
    - **I-Cache Refill & `RAW_SPI` Discipline:** A `128 B` Quad `0xEB` refill takes `556` cycles
      (`4,224` cycles on boot-default 1-bit `0x03` with `slowDiv = 1`). Set WFE timer deltas across
      uncached lines `> 556` cycles, size WDT timeouts for cold `0x03` fetch, keep
@@ -147,10 +180,13 @@ v2/v3, and **`TV0Bio-Harvard`**).
    - **WDT / WFE Discipline:** Poll `ADC_CFG_RES[16] == 0` (`busy == 0`) before issuing
      `WFE_CFG(sleep = 1)` or `WFI` when the WDT is armed, because `sleepBounce` / `WFI` waits for
      the active conversion window (`<= 24,576`–`196,608` cycles) to complete before sleeping.
-5. **BIO-PIO / `BIO-Bus8` / `EXTI_PEND` & Generalized `qwait` (`x20`, `Track S3b`):**
+5. **BIO-PIO / `BIO-Bus8` / `EXTI_PEND`, Generalized `qwait` (`x20`), & Pass-5D `D1` ABI (`Track S3b`):**
    - Before entering any `qwait` pin-wait mode (`WAIT_UI_EDGE` `0011`, `WAIT_UIO_LOW` `0111`,
-     `WAIT_UI_RISE` `1011`), write `WFE_CFG[3] = 1` (`clearCause`) so a stale `wakeCause[0]` timer
-     flag does not prematurely release `qwait`.
+     `WAIT_UI_RISE` `1011`, or Pass-5D `D0` `WAIT_UIO_HIGH` `1111`), write `WFE_CFG[3] = 1`
+     (`clearCause`) so a stale `wakeCause[0]` timer flag does not prematurely release `qwait`.
+   - **Pass-5D `D1` (`IO_CFG[26] = edgeSrcUio`) ABI (`[R83-L1]`):** Keep `WFE_CFG.wakePinMask = 0`
+     when toggling `IO_CFG[26]` (`edgeSrcUio`) — or issue `WFE_CFG.clearCause = 1` `>= 1` cycle
+     later — to avoid a 1-cycle `uiPrev` mode-switch transition pulse on `wakeCause[1]`.
    - When switching a bidirectional `uio` pin from output to open-drain input (`bioDir` `1 -> 0`),
      wait **`>= 6–8` clock cycles (`~150–200 ns`)** before asserting `BCLK` or unmasking that bit
      in `bioMask` (`x25`), covering `40 ns` open-drain RC pull-up + `15 ns` TT mux + `2`-FF AON
