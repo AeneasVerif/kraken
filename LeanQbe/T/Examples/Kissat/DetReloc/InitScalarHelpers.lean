@@ -8,6 +8,7 @@ public import LeanQbe.T.Examples.Kissat.DetReloc.PlacementBridge
 import Kraken.Mem
 import Kraken.Separation
 import LeanQbe.T.Det.BoundaryTactics
+import LeanQbe.T.Logic.FrameCalc.WnfTactics
 import LeanQbe.T.Logic.Bytes
 import LeanQbe.T.Logic.MemLemmas
 import LeanQbe.T.Examples.Kissat.Proofs.Internal.Basic
@@ -537,8 +538,7 @@ public theorem bv64_of_toBytes_eq' {x y : BitVec 64}
     fun v => loadVal_toBytes_bits (n := 64) (a := 0#64) (x := v.toInt) (by decide)
       (R := emp) (m := (Int.toBytes 8 v.toInt).At 0#64) (by rw [sep_emp]; rfl)
   have l1 := load_at x; have l2 := load_at y; rw [h, l2, Option.some.injEq] at l1
-  have hbv : ∀ z : BitVec 64, BitVec.ofInt 64 z.toInt = z := fun z => by grind
-  simpa [hbv] using l1.symm
+  simpa [BitVec.ofInt_toInt] using l1.symm
 
 public theorem initArenasUpd_eq_of_eq_outside_41 {hd₁ hd₂ : FullHdr}
     (hnon41 : ∀ q < 144, q ∉ fullHdrDataPtrQs →
@@ -859,38 +859,26 @@ public theorem initStateImpl_lockstep_fail
       (inPtr, cnf_end, hdr_addr, avail, fuel, ()) (m_cd.union m_r)
       (fun r m' => r = (false, ()) ∧ m' = m_ph1.union m_r) (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Internal.kissat_init_state_impl_body
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro
       (P := fun r m' => r = (true, ()) ∧ m' = m_ph1.union m_r)
       fnMem_parseHeader hph_run ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
-    refine jnz_true rfl ?_
+    fguard
     refine ⟨BitVec.ofNat 64 mv, hld_mv, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨BitVec.ofNat 64 nc, hld_nc, ?_⟩
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro
       (P := fun r m' => r = (f0, ()) ∧ m' = m_ph1.union m_r)
       fnMem_fixedBytes hrun_fb ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
     rintro _ _ ⟨rfl, rfl⟩
-    c0_hstraight
-    by_cases hlt1 : avail.toNat < Spec.Internal.fullFixedBytes mv
-    · refine jnz_true (by
-        dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hf0_nat]; exact hlt1)
-        (by c0_hstraight; exact ⟨rfl, rfl⟩)
-    · have hf1 : avail.ult f0 = false := by
-        dsimp only [BitVec.ult]; rw [decide_eq_false_iff_not, hf0_nat]; exact hlt1
-      have hf2 : (avail - f0).ult (BitVec.ofNat 64 nc * 40#64 + 136#64) = true := by
-        dsimp only [BitVec.ult]; rw [decide_eq_true_eq]
-        have hnc_lt' : nc < 268435456 := by unfold dimacsBound at hnc_lt; exact hnc_lt
-        have hf0_le : Spec.Internal.fullFixedBytes mv ≤ avail.toNat := by omega
-        have : (avail - f0).toNat = avail.toNat - Spec.Internal.fullFixedBytes mv := by grind
-        have : (BitVec.ofNat 64 nc * 40#64 + 136#64).toNat = nc * 40 + 136 := by grind
-        omega
-      refine jnz_false hf1 ?_
-      c0_hstraight
-      refine jnz_true hf2 (by c0_hstraight; exact ⟨rfl, rfl⟩)
+    fguard_split hlt1, hge1 => exact ⟨rfl, rfl⟩
+    have hf0_le : Spec.Internal.fullFixedBytes mv ≤ avail.toNat := by
+      rw [hf0_nat] at hge1; exact hge1
+    have hnc_lt' : nc < 268435456 := by unfold dimacsBound at hnc_lt; exact hnc_lt
+    have hf2 : (avail - f0).toNat < (BitVec.ofNat 64 nc * 40#64 + 136#64).toNat := by wnf_omega
+    fguard_split _, _ => exact ⟨rfl, rfl⟩
   obtain ⟨f_is, r_out, m_out, hrun_out, hok_out⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_initStateImpl' hwp
   rw [hok_out.1, hok_out.2] at hrun_out

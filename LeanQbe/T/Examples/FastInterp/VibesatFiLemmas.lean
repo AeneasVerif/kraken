@@ -13,9 +13,8 @@ public import LeanQbe.T.Examples.Vibesat.DetReloc.DetEnv
 import LeanQbe.T.FastInterp.DetBridgeLemmas
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.ControlComb
 import LeanQbe.T.Logic.MemLemmas
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -182,28 +181,18 @@ public theorem vibesat_solve_fi_wp_pass (Γ : Env)
   change Func.wp Γ vibesat_solve_fi_body
     (0#64, BitVec.ofNat 64 bs1.length, p2, len2, po, n, ()) m Q X
   unfold Func.wp vibesat_solve_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun hlt => by c0_hstraight; exact hEarly (Or.inl hlt)) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-    (fun hgt => by
-      c0_hstraight
-      have hbad : n.toNat < fiAlign64PadNat po.toNat := by
-        have hiff := fiAlign64Bv_sub_le_iff hpo_fit
-        omega
-      exact hEarly (Or.inr hbad)) ?_
-  intro hle_raw
-  have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
+  fguard_split hlt, hge16 => exact hEarly (Or.inl (by rw [hlen1] at hlt; omega))
+  have h16 : 16 ≤ bs1.length := by rw [hlen1] at hge16; omega
+  fguard_split hgt, hle =>
+    change n.toNat < (fiAlign64Bv po - po).toNat at hgt
+    have hiff := fiAlign64Bv_sub_le_iff hpo_fit
+    exact hEarly (Or.inr (by omega))
+  change (fiAlign64Bv po - po).toNat ≤ n.toNat at hle
   have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
   have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
   have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
   refine ⟨readU64LE bs1 0, hld, ?_⟩
-  c0_hstraight
+  fsteps_straight
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
   have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
     bv64_sub16_ofNat h16 hbs_lt
@@ -218,7 +207,7 @@ public theorem vibesat_solve_fi_wp_pass (Γ : Env)
     rw [harg_in, harg_len, harg_cap]
     exact hInner h16 hpad
   · rintro ⟨r, ⟨⟩⟩ m' hq
-    c0_hstraight
+    fsteps_straight
     exact hq
 
 private theorem vibesat_solve_fi_wp_core (Γ : Env)

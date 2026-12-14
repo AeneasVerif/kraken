@@ -13,8 +13,7 @@ public import LeanQbe.T.Examples.Native.CecFrontDoorProc
 import LeanQbe.T.Examples.Native.CecProc
 import LeanQbe.T.Examples.Cec.Proofs.Common.Bytes
 import LeanQbe.T.Frontend.C0.ProjectElab
-import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -335,13 +334,9 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
     ⟨Or.inr (Or.inr rfl), fun h => absurd h (by decide), fun h => absurd h (by decide)⟩
   change Func.wp Γ cec_fd_check_fi_body _ m Q X
   unfold Func.wp cec_fd_check_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
+  fguard_ok (hQ 0#64 m hzero) => hge16
+  have h16 : 16 ≤ bs1.length := by rw [hlen1] at hge16; omega
+  fsteps_straight
   have hpay_len_nat : (FiHdr.payload bs1).length = bs1.length - 16 := by
     simp [FiHdr.payload, fiHdrSize]
   have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
@@ -377,7 +372,7 @@ public theorem cec_fd_check_fi_wp (Γ : Env)
     intro res _ hdom h20 h10
     exact ⟨hdom, h20, h10⟩
   · rintro ⟨r, ⟨⟩⟩ m' hpost
-    c0_hstraight
+    fsteps_straight
     exact hQ r m' hpost
 
 private theorem cec_fd_check_fi_fresh : "cec_fd_check_fi" ∉ cecFdMod.names := by

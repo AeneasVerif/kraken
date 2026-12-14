@@ -21,7 +21,7 @@ import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0
 import LeanQbe.T.Logic.FrameCalc.Std.Bytes
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.C0StepRules
 
 /-!
@@ -114,19 +114,16 @@ public theorem zero_wasm_loop_zeros_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     (fun i m' => i.toNat ≤ 2048 ∧ ∃ xs : List (BitVec 64), xs.length = 2048 ∧
       (∀ j < i.toNat, xs[j]? = some 0#64) ∧ (array64 base xs ⋆ R) m')
     (fun J hJ => by
-      c0_hstraight; exact hJ 0#64 m ⟨by decide, xs0, hlen0, fun _ h => by simp at h, hm0⟩)
+      fsteps_straight; exact hJ 0#64 m ⟨by decide, xs0, hlen0, fun _ h => by simp at h, hm0⟩)
     (fun J i m' ⟨hi, xs, hxlen, hprev, hmx⟩ ih => ?_)
-  dsimp only [wp, Op.wp, OpCode.wp, vals, Arg.val, lift2, Ty.hasFloat, liftCmp, CmpOp.evalBits]
-  refine ⟨fun hc => ?_, fun hge => ?_⟩
-  · have hlt := of_decide_eq_true hc
-    have hlt_n : i.toNat < 2048 := by simpa [Arg.val] using hlt
-    have hi_lt : i.toNat < xs.length := by omega
+  fguard_split hlt_n hge'
+  · have hi_lt : i.toNat < xs.length := by omega
     have hmul : (i * 8#64) = BitVec.ofNat 64 (8 * i.toNat) :=
       LeanQbe.T.DetGrind.bv64_mul8_eq_ofNat
-    c0_hstep; c0_hstep
+    fsteps_straight
     erw [hmul]
     refine FC.Head.head_wp_store rfl rfl (store_array64 0#64 hi_lt hmx) fun _ hmx' => ?_
-    c0_hstraight
+    fsteps_straight
     have hi1_le : (i + 1#64).toNat ≤ 2048 := by rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
     have hlt_m : 2048 - (i + 1#64).toNat < 2048 - i.toNat := by
       rw [BitVec.toNat_add, BitVec.toNat_ofNat]; omega
@@ -139,10 +136,8 @@ public theorem zero_wasm_loop_zeros_wp {Γ : Env} {rs : List Ty} {Q : Post rs} {
     · subst hji; rw [List.getElem?_set_self hi_lt]
     · rw [LeanQbe.T.DetGrind.replicate_get?_set xs 0#64 (by omega) hi_lt]
       exact hprev j (by omega)
-  · have hge' := BitVec.not_lt.mp (of_decide_eq_false hge)
-    c0_hstraight
-    have hi2048 : i.toNat = 2048 := by
-      dsimp only [Arg.val] at hge'; change 2048 ≤ i.toNat at hge'; omega
+  · fsteps_straight
+    have hi2048 : i.toNat = 2048 := by omega
     have hxs_eq : xs = List.replicate 2048 (0#64 : BitVec 64) := by
       apply List.ext_getElem?; intro j
       by_cases hj : j < 2048
@@ -238,10 +233,10 @@ private theorem run_initState_of_initStateImpl_v
       (fun r m' => r = (r_is, ()) ∧ m' = m_out) (fun _ _ _ _ => False) := by
     have := hbuf.work_fit; have _ : 3456 ≤ wlen := hw3456
     unfold Func.wp Src.Internal.kissat_init_state_body
-    c0_hstraight
+    fsteps_straight
     refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
       fnMem_initStateImpl' hisi ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-    rintro r m' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
+    rintro r m' ⟨rfl, rfl⟩; fsteps_straight; exact ⟨rfl, rfl⟩
   obtain ⟨f_is, r_out, m_out', hrun_out, hok_out⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitState_mem hwp_is
   rw [hok_out.1, hok_out.2] at hrun_out; exact ⟨f_is, hrun_out⟩
@@ -289,15 +284,12 @@ private theorem initWorkspace_step_of_initState_v
         (fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_out)
         (fun _ _ _ _ => False) := by
       unfold Func.wp Src.Internal.kissat_init_workspace_body
-      c0_hstraight; rw [wp_jnz_var1_false_iff_v hlt_av']
-      c0_hstraight; rw [wp_jnz_var1_false_iff_v hlt_ov']
-      c0_hstraight; rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-      dsimp only [wp]
+      fsteps_straight; rw [wp_jnz_var1_false_iff_v hlt_av']
+      fsteps_straight; rw [wp_jnz_var1_false_iff_v hlt_ov']
+      fsteps_straight; rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
           fnInitState_mem hris ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-      rintro r m' ⟨rfl, rfl⟩; c0_hstraight
-      refine ⟨fun h => ?_, fun _ => by c0_hstraight; exact ⟨rfl, rfl⟩⟩
-      dsimp only [Arg.val] at h; rw [hf_is] at h; cases h
+      rintro r m' ⟨rfl, rfl⟩; subst hf_is; fguard; fsteps_straight; exact ⟨rfl, rfl⟩
     obtain ⟨f_iw, _, _, hiw_run, hok⟩ :=
       interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
     rw [hok.1, hok.2] at hiw_run; exact ⟨f_iw, hiw_run⟩
@@ -309,19 +301,15 @@ private theorem initWorkspace_step_of_initState_v
         (fun (r : Tup Val [i64]) m' => r = (workPtr + 2304#64, PUnit.unit) ∧ m' = m_pt)
         (fun _ _ _ _ => False) := by
       unfold Func.wp Src.Internal.kissat_init_workspace_body
-      c0_hstraight; rw [wp_jnz_var1_false_iff_v hlt_av']
-      c0_hstraight; rw [wp_jnz_var1_false_iff_v hlt_ov']
-      c0_hstraight; rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-      dsimp only [wp]
+      fsteps_straight; rw [wp_jnz_var1_false_iff_v hlt_av']
+      fsteps_straight; rw [wp_jnz_var1_false_iff_v hlt_ov']
+      fsteps_straight; rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
       refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (r_is, ()) ∧ m' = m_out)
           fnInitState_mem hris ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-      rintro r m' ⟨rfl, rfl⟩; c0_hstraight
-      refine ⟨fun _ => ?_, fun h => ?_⟩
-      · c0_hstraight
-        refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-            fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-        rintro r' m'' ⟨rfl, rfl⟩; c0_hstraight; exact ⟨rfl, rfl⟩
-      · dsimp only [Arg.val] at h; rw [ht_is] at h; cases h
+      rintro r m' ⟨rfl, rfl⟩; subst ht_is; fguard; fsteps_straight
+      refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
+          fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+      rintro r' m'' ⟨rfl, rfl⟩; fsteps_straight; exact ⟨rfl, rfl⟩
     obtain ⟨f_iw, _, _, hiw_run, hok⟩ :=
       interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
     rw [hok.1, hok.2] at hiw_run; exact ⟨f_iw, hiw_run⟩
@@ -720,33 +708,25 @@ private theorem vibesat_solve_bytes_wasm_iw0_eq {wm : WModule} {topoMod : Module
     have hka_lt : (BitVec.ofNat 64 ka).ult (0#64 + 3456#64) = false :=
       bv64_ult_const_false (by omega) (by decide : 3456 < 2 ^ 64) hka
     unfold Func.wp vibesat_solve_bytes_wasm_body
-    c0_hstraight
-    refine wp_jnz_iff (fuel = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun h => absurd h hfl0) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (inPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun h => absurd h hbuf.1) fun _ => ?_
-    c0_hstraight
-    refine wp_jnz_iff (workPtr = 0#64) (by simp [Arg.val, beq_iff_eq])
-      (fun h => absurd h hbuf.2.1) fun _ => ?_
-    c0_hstraight
+    fguard_split h => exact absurd h hfl0
+    fguard_split h => exact absurd h hbuf.1
+    fguard_split h => exact absurd h hbuf.2.1
+    fsteps_straight
     refine wp_jnz_false hc_ov ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false hw_ov ?_
-    c0_hstraight
+    fsteps_straight
     simp only [hpad0]
     refine wp_jnz_false hka_lt ?_
-    c0_hstraight
+    fsteps_straight
     rw [show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero _,
       show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka from BitVec.sub_zero _]
-    dsimp only [wp]
     refine ⟨_, _, runEnv_vibesat_call_intro (P := fun r m' => r = (0#64, ()) ∧ m' = m_iw)
         (X := fun _ _ _ _ => False) hModOk.nodup fnMem_initWorkspace_v hiw_v ⟨rfl, rfl⟩,
       ?_, fun _ _ _ _ h => h⟩
     rintro ⟨r, ⟨⟩⟩ m' ⟨hr, hm'⟩
-    injection hr with hr'; subst hr'; subst hm'; dsimp only; c0_hstraight
-    dsimp only [Op.wp, OpCode.wp, Ty.hasFloat, liftCmp, CmpOp.evalBits, Arg.val, vals]
-    exact ⟨fun _ => ⟨rfl, rfl⟩, fun h => by cases h⟩
+    injection hr with hr'; subst hr'; subst hm'; dsimp only
+    fguard; fsteps_straight; exact ⟨rfl, rfl⟩
   haveI : ModuleNoStackAlloc (vibesatLinkedMod topoMod) :=
     ModuleNoStackAlloc.of_opsDet (vibesatLinkedMod_opsDet hops_g)
   obtain ⟨_, _, _, hrun, hok⟩ :=
@@ -850,17 +830,17 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
       bv64_mod8_0 (by have := hbuf.workAlign64; omega)
     have hka_lt : (BitVec.ofNat 64 ka).ult (0#64 + 3456#64) = false := by
       have := hbuf.work_fit; exact bv64_ult_const_false (by omega) (by decide : 3456 < 2 ^ 64) hka
-    frecipe unfold_h2; c0_hstraight
+    frecipe unfold_h2; fsteps_straight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hfl_b)
-    refine wp_jnz_false hfl_b ?_; frecipe unfold_h2; c0_hstraight
+    refine wp_jnz_false hfl_b ?_; frecipe unfold_h2; fsteps_straight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hcb)
-    refine wp_jnz_false hcb ?_; frecipe unfold_h2; c0_hstraight
+    refine wp_jnz_false hcb ?_; frecipe unfold_h2; fsteps_straight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, CmpOp.evalBits]; exact hwb)
-    refine wp_jnz_false hwb ?_; frecipe unfold_h2; c0_hstraight
+    refine wp_jnz_false hwb ?_; frecipe unfold_h2; fsteps_straight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits]; exact hc_ov)
-    refine wp_jnz_false hc_ov ?_; frecipe unfold_h2; c0_hstraight
+    refine wp_jnz_false hc_ov ?_; frecipe unfold_h2; fsteps_straight
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits]; exact hw_ov)
-    refine wp_jnz_false hw_ov ?_; frecipe unfold_h2; c0_hstraight
+    refine wp_jnz_false hw_ov ?_; frecipe unfold_h2; fsteps_straight
     have hlt_a : ((BitVec.ofNat 64 ka).ult ((8 - (workPtr &&& 7) &&& 7) + 3456)) = false := by
       rw [hpad0, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hka_lt
     have h2 := h2.2 (by simp only [Arg.val, liftCmp, lift2, CmpOp.evalBits]; exact hlt_a)
@@ -871,7 +851,7 @@ private theorem vibesat_solve_bytes_wasm_eq_of_iw_eq {wm : WModule} {topoMod : M
       LeanQbe.T.Arg.val_imm, hpad0,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka from BitVec.sub_zero _] at h2
-    c0_hstraight
+    fsteps_straight
     rw [hpad0, show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 ka - (0 : BitVec 64) = BitVec.ofNat 64 ka from BitVec.sub_zero _]
     obtain ⟨_, _, hcall_iw, hcont_iw, _⟩ := h2

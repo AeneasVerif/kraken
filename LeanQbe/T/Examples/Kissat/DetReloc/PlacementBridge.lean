@@ -227,52 +227,52 @@ public theorem solveBytes_iw0_eq
       (fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_iw)
       (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hf_ne) ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hc_ne) ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false (by simp only [Arg.val]; exact beq_false_of_ne hw_ne) ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false hlt_c ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false hlt_w ?_
-    c0_hstraight
+    fsteps_straight
     refine wp_jnz_false (by
       dsimp only [Arg.val]
       rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = 3456 from rfl]
       exact hlt_3456) ?_
-    c0_hstraight
+    fsteps_straight
     rw [bv64_mod8_0 hmod8,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 wlen - (0 : BitVec 64) = BitVec.ofNat 64 wlen from BitVec.sub_zero _]
-    dsimp only [wp]
     refine ⟨fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_iw,
       (fun _ _ _ _ => False),
       runEnv_call_intro (P := fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_iw)
         fnInitWorkspace_mem hiw ⟨rfl, rfl⟩,
       ?_, fun _ _ _ _ h => h⟩
     rintro r m' ⟨rfl, rfl⟩
-    c0_hstraight
-    refine jnz_true ?_ ?_
-    · rfl
-    · c0_hstraight
-      exact ⟨rfl, rfl⟩
+    fguard; fsteps_straight; exact ⟨rfl, rfl⟩
   have hwp_sb : Func.wp (Env.ofModule kissatModule (runEnv kissatModule))
       Src.Search.kissat_solve_bytes_body
       (cnfPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m
       (fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_iw)
       (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Search.kissat_solve_bytes_body
-    dsimp only [wp]
     refine ⟨_, _, wp_to_runEnv_call fnSolveBytesSeeded_mem hwp_sbs fun r m' h => h, ?_,
       fun _ _ _ _ h => h⟩
     rintro r m' ⟨rfl, rfl⟩
-    c0_hstraight
+    fsteps_straight
     exact ⟨rfl, rfl⟩
   obtain ⟨f_sb, res, m', hrun, hok⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnSolveBytes_mem hwp_sb
   rw [detOutcome_eq_of_interpFn hrun, hok.1, hok.2]; rfl
+
+local fc_simp_set! h2SbsUnf := [
+  LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.wp_let_cmp_eq, LeanQbe.T.wp_let_not_eq,
+  LeanQbe.T.wp_let_sub_eq, LeanQbe.T.wp_let_and_eq, LeanQbe.T.wp_let_add_eq, cast_eq]
+local fc_recipe! unfold_h2sbs :=
+  "fsimp (failIfUnchanged := false) [h2SbsUnf, hf_ty, h_if] at h2_sbs"
 
 public theorem solveBytes_eq_of_iw_eq
     {cnfPtr workPtr fuel : BitVec 64} {cnfBytes : List UInt8} {wlen : Nat}
@@ -325,109 +325,34 @@ public theorem solveBytes_eq_of_iw_eq
     unfold Func.wp Src.Search.kissat_solve_bytes_seeded_body at h2_sbs ⊢
     have hf_ty : Ty.hasFloat i64 = false := rfl
     have h_if : ∀ {A : Prop}, (if false then False else A) = A := fun {_} => rfl
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
-      exact beq_false_of_ne hf_ne)
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]; exact beq_false_of_ne hf_ne)
     refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hf_ne) ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
-      exact beq_false_of_ne hc_ne)
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]; exact beq_false_of_ne hc_ne)
     refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hc_ne) ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]
-      exact beq_false_of_ne hw_ne)
+      dsimp only [Arg.val, liftCmp, CmpOp.evalBits, vals]; exact beq_false_of_ne hw_ne)
     refine wp_jnz_false (by dsimp only [Arg.val]; exact beq_false_of_ne hw_ne) ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
-      exact hlt_c)
+      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]; exact hlt_c)
     refine wp_jnz_false hlt_c ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]
-      exact hlt_w)
+      dsimp only [Arg.val, liftCmp, lift1, lift2, CmpOp.evalBits, vals]; exact hlt_w)
     refine wp_jnz_false hlt_w ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
-    c0_hstraight
+    frecipe unfold_h2sbs; fsteps_straight
     have hlt_a : ((BitVec.ofNat 64 wlen).ult
         ((8 - (workPtr &&& 7) &&& 7) + 3456)) = false := by
       rw [bv64_mod8_0 hmod8, show (0 : BitVec 64) + 3456 = 3456 from rfl]; exact hlt_3456
     have h2_sbs := h2_sbs.2 (by
-      dsimp only [Arg.val, liftCmp, lift2, CmpOp.evalBits, vals]
-      exact hlt_a)
+      dsimp only [Arg.val, liftCmp, lift2, CmpOp.evalBits, vals]; exact hlt_a)
     refine wp_jnz_false hlt_a ?_
-    repeat (first
-      | rw [LeanQbe.T.op1_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.op2_eq_mk] at h2_sbs
-      | rw [LeanQbe.T.wp_let_cmp_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_not_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_sub_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_and_eq] at h2_sbs
-      | rw [LeanQbe.T.wp_let_add_eq] at h2_sbs
-      | rw [hf_ty, h_if] at h2_sbs
-      | rw [cast_eq] at h2_sbs)
+    frecipe unfold_h2sbs
     obtain ⟨P_iw, E_iw, hcall_iw, hcont_iw, _⟩ := h2_sbs
     dsimp only [LeanQbe.T.vals, LeanQbe.T.Arg.val] at hcall_iw
     change Env.ofModule kissatModule (runEnv kissatModule) "kissat_init_workspace"
@@ -439,7 +364,7 @@ public theorem solveBytes_eq_of_iw_eq
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 wlen - (0 : BitVec 64) = BitVec.ofNat 64 wlen from BitVec.sub_zero _]
       at hcall_iw
-    c0_hstraight
+    fsteps_straight
     rw [bv64_mod8_0 hmod8,
       show workPtr + (0 : BitVec 64) = workPtr from BitVec.add_zero workPtr,
       show BitVec.ofNat 64 wlen - (0 : BitVec 64) = BitVec.ofNat 64 wlen from BitVec.sub_zero _]
@@ -450,11 +375,10 @@ public theorem solveBytes_eq_of_iw_eq
       (cnfPtr, BitVec.ofNat 64 cnfBytes.length, workPtr, BitVec.ofNat 64 wlen, fuel, ()) m₁
       (fun (r' : Tup Val [i64]) m'' => r' = r_sbs ∧ m'' = m_sbs) (fun _ _ _ _ => False) := by
     unfold Func.wp Src.Search.kissat_solve_bytes_body
-    dsimp only [wp]
     refine ⟨_, _, wp_to_runEnv_call fnSolveBytesSeeded_mem hwp_sbs1 fun r m' h => h, ?_,
       fun _ _ _ _ h => h⟩
     rintro r m' ⟨rfl, rfl⟩
-    c0_hstraight
+    fsteps_straight
     exact ⟨rfl, rfl⟩
   obtain ⟨f1, r1, m1', h1, hok1⟩ :=
     interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnSolveBytes_mem hwp_sb1
@@ -695,22 +619,18 @@ public theorem kissat_solve_bytes_ext0_same_placement
             (fun (r : Tup Val [i64]) m' => r = (0#64, PUnit.unit) ∧ m' = m_out)
             (fun _ _ _ _ => False) := by
           unfold Func.wp Src.Internal.kissat_init_workspace_body
-          c0_hstraight
+          fsteps_straight
           refine wp_jnz_false hlt_av ?_
-          c0_hstraight
+          fsteps_straight
           refine wp_jnz_false hlt_ov ?_
-          c0_hstraight
+          fsteps_straight
           rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-          dsimp only [wp]
           refine ⟨_, _,
             runEnv_call_intro (P := fun r m' => r = r_is ∧ m' = m_out)
               fnInitState_mem hris ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
           · rintro r m' ⟨rfl, rfl⟩
-            c0_hstraight
-            refine jnz_false ?_ ?_
-            · exact hf_is
-            · c0_hstraight
-              exact ⟨rfl, rfl⟩
+            fsteps_straight
+            refine jnz_false hf_is (by fsteps_straight; exact ⟨rfl, rfl⟩)
         obtain ⟨f_iw, r_iw, m_iw, hiw_run, hok⟩ :=
           interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
         rw [hok.1, hok.2] at hiw_run
@@ -722,25 +642,23 @@ public theorem kissat_solve_bytes_ext0_same_placement
             (fun (r : Tup Val [i64]) m' => r = (hdr_addr, PUnit.unit) ∧ m' = m_pt)
             (fun _ _ _ _ => False) := by
           unfold Func.wp Src.Internal.kissat_init_workspace_body
-          c0_hstraight
+          fsteps_straight
           refine wp_jnz_false hlt_av ?_
-          c0_hstraight
+          fsteps_straight
           refine wp_jnz_false hlt_ov ?_
-          c0_hstraight
+          fsteps_straight
           rw [show workPtr + (2304 : BitVec 64) = hdr_addr from rfl, hsub_av]
-          dsimp only [wp]
           refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = r_is ∧ m' = m_out)
             fnInitState_mem hris ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
           rintro r m' ⟨rfl, rfl⟩
-          c0_hstraight
-          refine jnz_true ?_ ?_
-          · exact ht_is
-          · c0_hstraight
-            refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
-              fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
-            rintro r' m'' ⟨rfl, rfl⟩
-            c0_hstraight
-            exact ⟨rfl, rfl⟩
+          fsteps_straight
+          refine jnz_true ht_is ?_
+          fsteps_straight
+          refine ⟨_, _, runEnv_call_intro (P := fun r' m'' => r' = () ∧ m'' = m_pt)
+            fnMem_tiers0 hti ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
+          rintro r' m'' ⟨rfl, rfl⟩
+          fsteps_straight
+          exact ⟨rfl, rfl⟩
         obtain ⟨f_iw, r_iw, m_iw, hiw_run, hok⟩ :=
           interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnInitWorkspace_mem hwp_iw
         rw [hok.1, hok.2] at hiw_run
@@ -1011,8 +929,7 @@ public theorem dimacs_eq_mv_nc_val_of_bytes {d₁ d₂ : KissatDimacs}
   have bv_eq : ∀ {x y : BitVec 64}, Int.toBytes 8 x.toInt = Int.toBytes 8 y.toInt → x = y := by
     intro x y hxy
     have l1 := load_at x; have l2 := load_at y; rw [hxy, l2, Option.some.injEq] at l1
-    have hbv : ∀ z : BitVec 64, BitVec.ofInt 64 z.toInt = z := fun z => by grind
-    simpa [hbv] using l1.symm
+    simpa [BitVec.ofInt_toInt] using l1.symm
   rw [KissatDimacs.slice_mv] at hmv
   rw [KissatDimacs.slice_nc] at hnc
   rw [KissatDimacs.slice_val] at hval
@@ -1089,14 +1006,12 @@ public theorem parseHeader_cur_lockstep
           Src.Dimacs.kissat_parse_header_body (inPtr, cnf_end, hdr_addr, ()) m_cd
           (fun r m' => r = (false, ()) ∧ m' = m_cd) (fun _ _ _ _ => False) := by
         unfold Func.wp Src.Dimacs.kissat_parse_header_body
-        c0_hstraight
+        fsteps_straight
         refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (p, ()) ∧ m' = m_cd)
           fnMem_skipWsComments hsw ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
         rintro _ _ ⟨rfl, rfl⟩
-        c0_hstraight
-        refine jnz_true ?_ ?_
-        · exact hule_t
-        · c0_hstraight; exact ⟨rfl, rfl⟩
+        fsteps_straight
+        refine jnz_true hule_t (by fsteps_straight; exact ⟨rfl, rfl⟩)
       obtain ⟨f, r, m', hr, hok⟩ :=
         interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_parseHeader hwp
       rw [hok.1, hok.2] at hr
@@ -1212,14 +1127,14 @@ public theorem parseHeader_cur_lockstep
           Src.Dimacs.kissat_parse_header_body (inPtr, cnf_end, hdr_addr, ()) m₂
           (fun r' m'' => r' = r_ph ∧ m'' = m_ph) (fun _ _ _ _ => False) := by
         unfold Func.wp Src.Dimacs.kissat_parse_header_body
-        c0_hstraight
+        fsteps_straight
         refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (p, ()) ∧ m' = m₂)
           fnMem_skipWsComments hrun_swc2 ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
         rintro _ _ ⟨rfl, rfl⟩
-        c0_hstraight
+        fsteps_straight
         refine jnz_false hule_f ?_
         refine ⟨cnfBytes[j1].toBitVec, hld2, ?_⟩
-        c0_hstraight
+        fsteps_straight
         refine jnz_false hne112 ?_
         refine ⟨hst2.1, ?_⟩
         change wp _ _ _ _ (storeMem m₂ i64 (hdr_addr + 16#64) (p + 1#64))
@@ -1251,16 +1166,15 @@ public theorem parseHeader_cur_lockstep
             Src.Dimacs.kissat_parse_header_body (inPtr, cnf_end, hdr_addr, ()) m_cd
             (fun r m' => r = (false, ()) ∧ m' = m_cd) (fun _ _ _ _ => False) := by
           unfold Func.wp Src.Dimacs.kissat_parse_header_body
-          c0_hstraight
+          fsteps_straight
           refine ⟨_, _, runEnv_call_intro (P := fun r m' => r = (p, ()) ∧ m' = m_cd)
             fnMem_skipWsComments hsw ⟨rfl, rfl⟩, ?_, fun _ _ _ _ h => h⟩
           rintro _ _ ⟨rfl, rfl⟩
-          c0_hstraight
+          fsteps_straight
           refine jnz_false hule_f ?_
           refine ⟨cnfBytes[j1].toBitVec, hld, ?_⟩
-          c0_hstraight
-          refine jnz_true hne112 ?_
-          c0_hstraight; exact ⟨rfl, rfl⟩
+          fsteps_straight
+          refine jnz_true hne112 (by fsteps_straight; exact ⟨rfl, rfl⟩)
         obtain ⟨f, r, m', hr, hok⟩ :=
           interpFn_terminates_of_wp runEnv_kissat_moduleOk rfl fnMem_parseHeader hwp
         rw [hok.1, hok.2] at hr
