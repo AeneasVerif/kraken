@@ -6,6 +6,7 @@ module
 
 public import LeanQbe.T.RegaLemmas1
 public import LeanQbe.T.Logic.PeelTactics
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 
 /-!
 # Shared Proof Automation Kit for `LeanQbe.T.Rega*` (`RegaProofKit`)
@@ -108,21 +109,15 @@ public theorem or_some {α : Type} {a b : Option α} {r : α} {P : Prop}
 
 public theorem ite_none_some {α : Type} {c : Bool} {x : Option α} {r : α} {P : Prop}
     (h : (if c then none else x) = some r) (hk : c = false → x = some r → P) : P := by
-  cases c with
-  | true => cases h
-  | false => exact hk rfl h
+  cases c with | true => cases h | false => exact hk rfl h
 
 public theorem ite_else_none_some {α : Type} {c : Bool} {x : Option α} {r : α} {P : Prop}
     (h : (if c then x else none) = some r) (hk : c = true → x = some r → P) : P := by
-  cases c with
-  | false => cases h
-  | true => exact hk rfl h
+  cases c with | false => cases h | true => exact hk rfl h
 
 public theorem ite_not_none_some {α : Type} {c : Bool} {x : Option α} {r : α} {P : Prop}
     (h : (if !c then none else x) = some r) (hk : c = true → x = some r → P) : P := by
-  cases c with
-  | false => cases h
-  | true => exact hk rfl h
+  cases c with | false => cases h | true => exact hk rfl h
 
 public theorem ite_none_eq_some {α : Type} {b : Bool} {x : Option α} {y : α}
     (h : (if b then none else x) = some y) : b = false ∧ x = some y := by
@@ -139,130 +134,127 @@ public theorem ite_some_none_eq_some {α : Type} {c : Bool} {x y : α}
 public theorem match_opt_some {α β : Type} {o : Option α} {f : α → Option β} {r : β} {P : Prop}
     (h : (match o with | none => none | some a => f a) = some r)
     (hk : ∀ a, o = some a → f a = some r → P) : P := by
-  cases o with
-  | none => cases h
-  | some a => exact hk a rfl h
+  cases o with | none => cases h | some a => exact hk a rfl h
 
 public theorem ite_err_ok {α ε : Type} {b : Bool} {e : ε} {x : Except ε α} {r : α} {P : Prop}
     (h : (if b then .error e else x) = .ok r) (hk : b = false → x = .ok r → P) : P := by
-  cases b with
-  | true => cases h
-  | false => exact hk rfl h
+  cases b with | true => cases h | false => exact hk rfl h
 
 public theorem ite_not_err_ok {α ε : Type} {b : Bool} {e : ε} {x : Except ε α} {r : α} {P : Prop}
     (h : (if !b then .error e else x) = .ok r) (hk : b = true → x = .ok r → P) : P := by
-  cases b with
-  | false => cases h
-  | true => exact hk rfl h
+  cases b with | false => cases h | true => exact hk rfl h
 
 public theorem ite_else_err_ok_true {α ε : Type} {b : Bool} {e : ε} {x : Except ε α} {r : α}
     {P : Prop} (h : (if b then x else .error e) = .ok r) (hk : b = true → x = .ok r → P) : P := by
-  cases b with
-  | false => cases h
-  | true => exact hk rfl h
+  cases b with | false => cases h | true => exact hk rfl h
 
 public theorem ite_err_ok_val {α ε : Type} {b : Bool} {e : ε} {x : Except ε α} {r : α}
     (h : (if b then .error e else x) = .ok r) : x = .ok r := by
-  cases b with
-  | true => cases h
-  | false => exact h
+  cases b with | true => cases h | false => exact h
 
 public section
 
 /-- Discharges an absurd constructor equality (`none = some _`, `.error _ = .ok _`,
 `false = true`, etc.) without generating an equation-compiler `.match_N` auxiliary constant or
 embedding an unreduced LHS expression into the proof term. -/
-macro "rega_absurd " t:ident : tactic =>
-  `(tactic| (
-    try dsimp only at $t:ident
-    first
-    | (change none = some _ at $t:ident; exact Option.noConfusion $t:ident)
-    | (change some _ = none at $t:ident; exact Option.noConfusion $t:ident)
-    | (change Except.error _ = Except.ok _ at $t:ident; exact Except.noConfusion $t:ident)
-    | (change Except.ok _ = Except.error _ at $t:ident; exact Except.noConfusion $t:ident)
-    | (change false = true at $t:ident; exact Bool.noConfusion $t:ident)
-    | (change true = false at $t:ident; exact Bool.noConfusion $t:ident)
-    | cases $t:ident
-    | exact nomatch $t:ident))
+fc_recipe! regaAbsurdR (t) := "
+  try dsimp only at $t
+  first
+  | (change none = some _ at $t; exact Option.noConfusion $t)
+  | (change some _ = none at $t; exact Option.noConfusion $t)
+  | (change Except.error _ = Except.ok _ at $t; exact Except.noConfusion $t)
+  | (change Except.ok _ = Except.error _ at $t; exact Except.noConfusion $t)
+  | (change false = true at $t; exact Bool.noConfusion $t)
+  | (change true = false at $t; exact Bool.noConfusion $t)
+  | cases $t
+  | exact nomatch $t"
+macro "rega_absurd " t:fcRecipeArg : tactic => `(tactic| frecipe regaAbsurdR $t)
 
 /-- Peeling `match o with | none => .error _ | some x => ...` at `t` without `.splitter`. -/
-macro "rega_peelO " h:ident " : " e:term " => " x:ident " at " t:ident : tactic =>
-  `(tactic| (
-    rcases $h:ident : $e with _ | $x:ident
-    · rw [$h:ident] at $t:ident; rega_absurd $t:ident
-    rw [$h:ident] at $t:ident; try dsimp only at $t:ident))
+fc_recipe! regaPeelOR (h e x t) := "
+  rcases $h : $e with _ | $x
+  · rw [$h] at $t; frecipe regaAbsurdR $t
+  rw [$h] at $t; try dsimp only at $t"
+macro "rega_peelO " h:fcRecipeArg " : " e:term " => " x:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelOR $h ($e) $x $t)
 
 /-- Peeling `match o with | none => .error _ | some (a, b) => ...` at `t` without `.splitter`. -/
-macro "rega_peelO2 " h:ident " : " e:term " => " a:ident b:ident " at " t:ident : tactic =>
-  `(tactic| (
-    rcases $h:ident : $e with _ | ⟨$a:ident, $b:ident⟩
-    · rw [$h:ident] at $t:ident; rega_absurd $t:ident
-    rw [$h:ident] at $t:ident; try dsimp only at $t:ident))
+fc_recipe! regaPeelO2R (h e a b t) := "
+  rcases $h : $e with _ | ⟨$a, $b⟩
+  · rw [$h] at $t; frecipe regaAbsurdR $t
+  rw [$h] at $t; try dsimp only at $t"
+macro "rega_peelO2 " h:fcRecipeArg " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
+    " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelO2R $h ($e) $a $b $t)
 
 /-- Peeling `match r with | .error err => .error err | .ok (a,b,c,d) => ...` without `.splitter`. -/
-macro "rega_peelOk4 " h:ident " : " e:term " => " a:ident b:ident c:ident d:ident
-    " at " t:ident : tactic =>
-  `(tactic| (
-    rcases $h:ident : $e with _ | ⟨$a:ident, $b:ident, $c:ident, $d:ident⟩
-    · rw [$h:ident] at $t:ident; rega_absurd $t:ident
-    rw [$h:ident] at $t:ident; try dsimp only at $t:ident))
+fc_recipe! regaPeelOk4R (h e a b c d t) := "
+  rcases $h : $e with _ | ⟨$a, $b, $c, $d⟩
+  · rw [$h] at $t; frecipe regaAbsurdR $t
+  rw [$h] at $t; try dsimp only at $t"
+macro "rega_peelOk4 " h:fcRecipeArg " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
+    c:fcRecipeArg d:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelOk4R $h ($e) $a $b $c $d $t)
 
-macro "rega_peelOk4 " "_" " : " e:term " => " a:ident b:ident c:ident d:ident
-    " at " t:ident : tactic =>
-  `(tactic| (
-    rcases h_tmp_ : $e with _ | ⟨$a:ident, $b:ident, $c:ident, $d:ident⟩
-    · rw [h_tmp_] at $t:ident; rega_absurd $t:ident
-    rw [h_tmp_] at $t:ident; clear h_tmp_; try dsimp only at $t:ident))
+fc_recipe! regaPeelOk4AnonR (e a b c d t) :=
+  "frecipe regaPeelOk4R _rega_h_tmp_ $e $a $b $c $d $t; clear _rega_h_tmp_"
+macro "rega_peelOk4 " "_" " : " e:term " => " a:fcRecipeArg b:fcRecipeArg
+    c:fcRecipeArg d:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelOk4AnonR ($e) $a $b $c $d $t)
 
 /-- Zero-`split` peeling of `if (!)cond then (.error _ | none) else ...` at `t`. -/
-macro "rega_peelF " h:ident " at " t:ident : tactic =>
-  `(tactic| (
-    have h_peel_ := $t:ident; try clear $t:ident
-    first
-    | (refine ite_not_err_ok h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_not_none_some h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_err_ok h_peel_ fun $h:ident $t:ident => ?_
-       try clear h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h:ident)
-    | (refine ite_none_some h_peel_ fun $h:ident $t:ident => ?_
-       try clear h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h:ident)
-    | (refine ite_else_err_ok_true h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_else_none_some h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)))
+fc_recipe! regaPeelFR (h t) := "
+  have _rega_h_peel_ := $t; try clear $t
+  first
+  | (refine ite_not_err_ok _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_not_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_err_ok _rega_h_peel_ fun $h $t => ?_
+     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)
+  | (refine ite_none_some _rega_h_peel_ fun $h $t => ?_
+     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)
+  | (refine ite_else_err_ok_true _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_else_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)"
+macro "rega_peelF " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelFR $h $t)
 
-macro "rega_peelF " "_" " at " t:ident : tactic =>
-  `(tactic| (rega_peelF h_tmp_ at $t:ident; clear h_tmp_))
+fc_recipe! regaPeelFAnonR (t) := "frecipe regaPeelFR _rega_h_tmp_ $t; clear _rega_h_tmp_"
+macro "rega_peelF " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelFAnonR $t)
 
 /-- Zero-`split` peeling of `if (!)cond then .error _ else ...` at `t`. -/
-macro "rega_peelErr " h:ident " at " t:ident : tactic =>
-  `(tactic| (
-    have h_peel_ := $t:ident; try clear $t:ident
-    first
-    | (refine ite_not_err_ok h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_err_ok h_peel_ fun $h:ident $t:ident => ?_
-       try clear h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h:ident)))
+fc_recipe! regaPeelErrR (h t) := "
+  have _rega_h_peel_ := $t; try clear $t
+  first
+  | (refine ite_not_err_ok _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_err_ok _rega_h_peel_ fun $h $t => ?_
+     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)"
+macro "rega_peelErr " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelErrR $h $t)
 
-macro "rega_peelErr " "_" " at " t:ident : tactic =>
-  `(tactic| (rega_peelErr h_tmp_ at $t:ident; clear h_tmp_))
+fc_recipe! regaPeelErrAnonR (t) := "frecipe regaPeelErrR _rega_h_tmp_ $t; clear _rega_h_tmp_"
+macro "rega_peelErr " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelErrAnonR $t)
 
 /-- Zero-`congrArg` peeling of `match o with | none => none | some x => ...` or `o.bind ...`. -/
-macro "rega_peelOpt " h:ident " => " x:ident " at " t:ident : tactic =>
-  `(tactic| (
-    have h_peel_ := $t:ident; try clear $t:ident
-    first
-    | (refine bind_some h_peel_ fun $x:ident $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine match_opt_some h_peel_ fun $x:ident $h:ident $t:ident => ?_; try clear h_peel_)))
+fc_recipe! regaPeelOptR (h x t) := "
+  have _rega_h_peel_ := $t; try clear $t
+  first
+  | (refine bind_some _rega_h_peel_ fun $x $h $t => ?_; try clear _rega_h_peel_)
+  | (refine match_opt_some _rega_h_peel_ fun $x $h $t => ?_; try clear _rega_h_peel_)"
+macro "rega_peelOpt " h:fcRecipeArg " => " x:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelOptR $h $x $t)
 
 /-- Zero-`split` peeling of `if !cond then none else ...` / `if cond then ... else none`. -/
-macro "rega_peelIf " h:ident " at " t:ident : tactic =>
-  `(tactic| (
-    have h_peel_ := $t:ident; try clear $t:ident
-    first
-    | (refine ite_not_none_some h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_else_none_some h_peel_ fun $h:ident $t:ident => ?_; try clear h_peel_)
-    | (refine ite_none_some h_peel_ fun $h:ident $t:ident => ?_
-       try clear h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h:ident)))
+fc_recipe! regaPeelIfR (h t) := "
+  have _rega_h_peel_ := $t; try clear $t
+  first
+  | (refine ite_not_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_else_none_some _rega_h_peel_ fun $h $t => ?_; try clear _rega_h_peel_)
+  | (refine ite_none_some _rega_h_peel_ fun $h $t => ?_
+     try clear _rega_h_peel_; try simp only [Bool.not_eq_true', Bool.not_eq_false] at $h)"
+macro "rega_peelIf " h:fcRecipeArg " at " t:fcRecipeArg : tactic =>
+  `(tactic| frecipe regaPeelIfR $h $t)
 
-macro "rega_peelIf " "_" " at " t:ident : tactic =>
-  `(tactic| (rega_peelIf h_tmp_ at $t:ident; clear h_tmp_))
+fc_recipe! regaPeelIfAnonR (t) := "frecipe regaPeelIfR _rega_h_tmp_ $t; clear _rega_h_tmp_"
+macro "rega_peelIf " "_" " at " t:fcRecipeArg : tactic => `(tactic| frecipe regaPeelIfAnonR $t)
 
 end
 
@@ -617,16 +609,16 @@ public theorem lowerExpr_stackalloc_eq {I : Isa} {h : I.Hints} {E : Ext} {tables
 public section
 
 /-- Zero-`eq_def` single-step structural unfolding of `lowerExpr` on a concrete constructor. -/
-macro "step_lowerExpr " h:ident : tactic =>
-  `(tactic|
-    first
-    | (rw [lowerExpr_let_eq] at $h:ident; try dsimp only at $h:ident)
-    | (rw [lowerExpr_stackalloc_eq] at $h:ident; try dsimp only at $h:ident)
-    | dsimp only [lowerExpr] at $h:ident)
+fc_recipe! stepLowerExprR (h) := "
+  first
+  | (rw [lowerExpr_let_eq] at $h; try dsimp only at $h)
+  | (rw [lowerExpr_stackalloc_eq] at $h; try dsimp only at $h)
+  | dsimp only [lowerExpr] at $h"
+macro "step_lowerExpr " h:fcRecipeArg : tactic => `(tactic| frecipe stepLowerExprR $h)
 
 /-- Zero-`eq_def` single-step structural unfolding of `lowerBlocks` on a concrete constructor. -/
-macro "step_lowerBlocks " h:ident : tactic =>
-  `(tactic| dsimp only [lowerBlocks] at $h:ident)
+fc_recipe! stepLowerBlocksR (h) := "dsimp only [lowerBlocks] at $h"
+macro "step_lowerBlocks " h:fcRecipeArg : tactic => `(tactic| frecipe stepLowerBlocksR $h)
 
 end
 

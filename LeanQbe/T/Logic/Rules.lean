@@ -16,8 +16,8 @@ public import LeanQbe.T.Logic.BitVec
 * `t_wp_unfold` (plus `scoped` alias `wp_unfold` inside `LeanQbe.T`): unfolds straight-line `wp`,
   reduces `vals` / `Prod.fst` / `Prod.snd` / `Arg.val`, and stops at `group`, `call`, and
   multi-result/UB arithmetic (`addc`, `subb`, `umulw`, `smulw`, `udiv`, `sdiv`, `urem`, `srem`).
-* `t_wp_unfold_all` (`wp_unfold_all`): also unfolds `addc`/`subb`/`umulw`/`smulw`/`udiv`/`sdiv`/`urem`/`srem`.
-* `t_wp_step`, `t_branch_t`, `t_branch_f` (with `scoped` `wp_step`, `branch_t`, `branch_f`).
+* `wp_unfold_all`: also unfolds `addc`/`subb`/`umulw`/`smulw`/`udiv`/`sdiv`/`urem`/`srem`.
+* `t_branch_t`, `t_branch_f` (with `scoped` `wp_step`, `branch_t`, `branch_f`).
 -/
 
 set_option autoImplicit false
@@ -198,36 +198,31 @@ end
 
 /-! ## `wp_unfold`, `wp_unfold_all`, `wp_step`, `branch_t`, `branch_f` -/
 
-/-- Shared base simp list for `t_wp_unfold` and `t_wp_unfold_all`. -/
+/-- Shared base simp list for `t_wp_unfold` and `wp_unfold_all`. -/
 macro "t_wp_unfold_with" "[" extra:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
   `(tactic| simp only [
     LeanQbe.T.op1_eq_mk, LeanQbe.T.op2_eq_mk, LeanQbe.T.op3_eq_mk,
-    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_declassify_eq,
-    LeanQbe.T.wp_let_add_eq, LeanQbe.T.wp_let_sub_eq,
-    LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_neg_eq, LeanQbe.T.wp_let_and_eq,
-    LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_xor_eq, LeanQbe.T.wp_let_not_eq,
-    LeanQbe.T.wp_let_ternlog_eq, LeanQbe.T.wp_let_shl_eq, LeanQbe.T.wp_let_lshr_eq,
-    LeanQbe.T.wp_let_ashr_eq, LeanQbe.T.wp_let_rotl_eq, LeanQbe.T.wp_let_rotr_eq,
-    LeanQbe.T.wp_let_fshl_eq, LeanQbe.T.wp_let_fshr_eq, LeanQbe.T.wp_let_bswap_eq,
-    LeanQbe.T.wp_let_clz_eq, LeanQbe.T.wp_let_cls_eq, LeanQbe.T.wp_let_rbit_eq,
-    LeanQbe.T.wp_let_ctz_eq, LeanQbe.T.wp_let_popcnt_eq, LeanQbe.T.wp_let_cmp_eq,
-    LeanQbe.T.wp_let_select_eq, LeanQbe.T.wp_let_blend_eq, LeanQbe.T.wp_let_zext_eq,
-    LeanQbe.T.wp_let_sext_eq, LeanQbe.T.wp_let_trunc_eq, LeanQbe.T.wp_let_ofBool_eq,
-    LeanQbe.T.wp_let_udiv0_eq, LeanQbe.T.wp_let_sdiv0_eq,
+    LeanQbe.T.wp_let_copy_eq, LeanQbe.T.wp_let_declassify_eq, LeanQbe.T.wp_let_add_eq,
+    LeanQbe.T.wp_let_sub_eq, LeanQbe.T.wp_let_mul_eq, LeanQbe.T.wp_let_neg_eq,
+    LeanQbe.T.wp_let_and_eq, LeanQbe.T.wp_let_or_eq, LeanQbe.T.wp_let_xor_eq,
+    LeanQbe.T.wp_let_not_eq, LeanQbe.T.wp_let_ternlog_eq, LeanQbe.T.wp_let_shl_eq,
+    LeanQbe.T.wp_let_lshr_eq, LeanQbe.T.wp_let_ashr_eq, LeanQbe.T.wp_let_rotl_eq,
+    LeanQbe.T.wp_let_rotr_eq, LeanQbe.T.wp_let_fshl_eq, LeanQbe.T.wp_let_fshr_eq,
+    LeanQbe.T.wp_let_bswap_eq, LeanQbe.T.wp_let_clz_eq, LeanQbe.T.wp_let_cls_eq,
+    LeanQbe.T.wp_let_rbit_eq, LeanQbe.T.wp_let_ctz_eq, LeanQbe.T.wp_let_popcnt_eq,
+    LeanQbe.T.wp_let_cmp_eq, LeanQbe.T.wp_let_select_eq, LeanQbe.T.wp_let_blend_eq,
+    LeanQbe.T.wp_let_zext_eq, LeanQbe.T.wp_let_sext_eq, LeanQbe.T.wp_let_trunc_eq,
+    LeanQbe.T.wp_let_ofBool_eq, LeanQbe.T.wp_let_udiv0_eq, LeanQbe.T.wp_let_sdiv0_eq,
     LeanQbe.T.wp_let_urem0_eq, LeanQbe.T.wp_let_srem0_eq, LeanQbe.T.wp_let_mkpair_eq,
-    LeanQbe.T.wp_let_unpair_eq, LeanQbe.T.wp_let_bitcast_eq,
-    LeanQbe.T.wp_let_shufd_eq, LeanQbe.T.wp_let_shufb_eq, LeanQbe.T.wp_let_alignr_eq,
-    LeanQbe.T.wp_let_blendw_eq, LeanQbe.T.wp_let_sha256rnds2_eq,
-    LeanQbe.T.wp_let_sha256msg1_eq, LeanQbe.T.wp_let_sha256msg2_eq,
-    LeanQbe.T.wp_let_pcmpMask_eq, LeanQbe.T.wp_let_vmovemask_eq,
-    LeanQbe.T.wp_let_splat_eq, LeanQbe.T.wp_let_insertLane_eq,
-    LeanQbe.T.wp_let_extractLane_eq, LeanQbe.T.wp_let_perm128_eq,
-    LeanQbe.T.wp_let_permd_eq,
-    LeanQbe.T.wp_let_prefetch_eq,
-    LeanQbe.T.wp_let_fneg_eq, LeanQbe.T.wp_let_fabs_eq, LeanQbe.T.wp_let_fcmp_eq,
-    LeanQbe.T.wp_let_uitofp_eq, LeanQbe.T.wp_let_sitofp_eq,
-    LeanQbe.T.wp_load, LeanQbe.T.wp_store, LeanQbe.T.wp_jnz, LeanQbe.T.wp_jump,
-    LeanQbe.T.wp_ret, LeanQbe.T.wp_exit,
+    LeanQbe.T.wp_let_unpair_eq, LeanQbe.T.wp_let_bitcast_eq, LeanQbe.T.wp_let_shufd_eq,
+    LeanQbe.T.wp_let_shufb_eq, LeanQbe.T.wp_let_alignr_eq, LeanQbe.T.wp_let_blendw_eq,
+    LeanQbe.T.wp_let_sha256rnds2_eq, LeanQbe.T.wp_let_sha256msg1_eq, LeanQbe.T.wp_let_sha256msg2_eq,
+    LeanQbe.T.wp_let_pcmpMask_eq, LeanQbe.T.wp_let_vmovemask_eq, LeanQbe.T.wp_let_splat_eq,
+    LeanQbe.T.wp_let_insertLane_eq, LeanQbe.T.wp_let_extractLane_eq, LeanQbe.T.wp_let_perm128_eq,
+    LeanQbe.T.wp_let_permd_eq, LeanQbe.T.wp_let_prefetch_eq, LeanQbe.T.wp_let_fneg_eq,
+    LeanQbe.T.wp_let_fabs_eq, LeanQbe.T.wp_let_fcmp_eq, LeanQbe.T.wp_let_uitofp_eq,
+    LeanQbe.T.wp_let_sitofp_eq, LeanQbe.T.wp_load, LeanQbe.T.wp_store, LeanQbe.T.wp_jnz,
+    LeanQbe.T.wp_jump, LeanQbe.T.wp_ret, LeanQbe.T.wp_exit,
     LeanQbe.T.OpCode.eq, LeanQbe.T.OpCode.ne, LeanQbe.T.OpCode.ult, LeanQbe.T.OpCode.ule,
     LeanQbe.T.OpCode.ugt, LeanQbe.T.OpCode.uge, LeanQbe.T.OpCode.slt, LeanQbe.T.OpCode.sle,
     LeanQbe.T.OpCode.sgt, LeanQbe.T.OpCode.sge,
@@ -259,9 +254,21 @@ reducing `vals`, `Prod.fst`/`Prod.snd`, `Arg.val`, and pure 1-result/pair ops wh
 macro "t_wp_unfold" : tactic =>
   `(tactic| t_wp_unfold_with [])
 
-/-- Like `t_wp_unfold`, but also unfolds `addc`, `subb`, `umulw`, `smulw`, `udiv`, `sdiv`,
+macro "t_branch_t" t:tacticSeq : tactic =>
+  `(tactic| refine ⟨fun _ => by $t, fun hc => by
+    first | contradiction | exact absurd hc (by decide) | exact absurd (by decide) hc
+          | exact absurd rfl hc | exact absurd rfl hc.symm⟩)
+
+macro "t_branch_f" t:tacticSeq : tactic =>
+  `(tactic| refine ⟨fun hc => by
+    first | contradiction | exact absurd hc (by decide) | exact absurd (by decide) hc
+          | exact absurd rfl hc | exact absurd rfl hc.symm, fun _ => by $t⟩)
+
+scoped macro "wp_unfold" : tactic => `(tactic| t_wp_unfold)
+
+/-- Like `wp_unfold`, but also unfolds `addc`, `subb`, `umulw`, `smulw`, `udiv`, `sdiv`,
 `urem`, `srem`, and relational/converting float ops. -/
-macro "t_wp_unfold_all" : tactic =>
+scoped macro "wp_unfold_all" : tactic =>
   `(tactic| t_wp_unfold_with [
     LeanQbe.T.wp_let_addc_eq, LeanQbe.T.wp_let_subb_eq, LeanQbe.T.wp_let_umulw_eq,
     LeanQbe.T.wp_let_smulw_eq, LeanQbe.T.wp_let_udiv_eq, LeanQbe.T.wp_let_sdiv_eq,
@@ -270,18 +277,10 @@ macro "t_wp_unfold_all" : tactic =>
     LeanQbe.T.wp_let_fdiv_eq, LeanQbe.T.wp_let_ffma_eq, LeanQbe.T.wp_let_fsqrt_eq,
     LeanQbe.T.wp_let_fptoui_eq, LeanQbe.T.wp_let_fptosi_eq, LeanQbe.T.wp_let_fcvt_eq])
 
-macro "t_wp_step" h:term : tactic =>
-  `(tactic| ((first | refine $h _ ?_ | refine $h _ _ ?_ | refine $h _ _ _ ?_ | refine $h _ _ _ _ ?_ | refine $h _ _ _ _ _ ?_); t_wp_unfold))
+scoped macro "wp_step" h:term : tactic =>
+  `(tactic| ((first | refine $h _ ?_ | refine $h _ _ ?_ | refine $h _ _ _ ?_
+                    | refine $h _ _ _ _ ?_ | refine $h _ _ _ _ _ ?_); t_wp_unfold))
 
-macro "t_branch_t" t:tacticSeq : tactic =>
-  `(tactic| refine ⟨fun _ => by $t, fun hc => by first | contradiction | exact absurd hc (by decide) | exact absurd (by decide) hc | exact absurd rfl hc | exact absurd rfl hc.symm⟩)
-
-macro "t_branch_f" t:tacticSeq : tactic =>
-  `(tactic| refine ⟨fun hc => by first | contradiction | exact absurd hc (by decide) | exact absurd (by decide) hc | exact absurd rfl hc | exact absurd rfl hc.symm, fun _ => by $t⟩)
-
-scoped macro "wp_unfold" : tactic => `(tactic| t_wp_unfold)
-scoped macro "wp_unfold_all" : tactic => `(tactic| t_wp_unfold_all)
-scoped macro "wp_step" h:term : tactic => `(tactic| t_wp_step $h)
 scoped macro "branch_t" t:tacticSeq : tactic => `(tactic| t_branch_t $t)
 scoped macro "branch_f" t:tacticSeq : tactic => `(tactic| t_branch_f $t)
 
