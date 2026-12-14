@@ -9,6 +9,7 @@ import LeanQbeNative
 import Tier1.Host.CecX64
 import Tier1.Host.AriscaCheckX64
 import Bao1xBioNetlist.BioElab
+import Bao1xNetlist.ZeroGapMeta
 import LeanQbe.T.Amd64.Examples.NativeCec
 import LeanQbe.T.Amd64.Examples.NativeShardCover
 import LeanQbe.T.Amd64.Examples.NativeMulCut
@@ -26,6 +27,7 @@ import LeanQbe.T.Examples.Quartz.Backend.WordAigNative.ModEmit
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign
+import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 
 /-!
 # Baochip-1x BIO Wave-3 Whole-Block Live Native x86-64 JIT CEC Runner (`bio_live_whole_block_cec`)
@@ -75,11 +77,13 @@ open LeanQbe.T.Examples.Quartz.Backend.WordAigNative
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.BioBdmaTypes
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockShards
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioWholeBlockAlign
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 open LeanQbe.T.Amd64.Examples.NativeCec
 open LeanQbe.T.Amd64.Examples.NativeShardCover
 open LeanQbe.T.Amd64.Examples.NativeMulCut
 open LeanQbe.T.Amd64.Examples.NativeAriscaCheck
 open Bao1xBioNetlist.BioElab
+open Bao1xNetlist.ZeroGapMeta
 
 private def cecWorkCapWholeBlock : Nat := 0x8000000
 private def maskCoverCapWholeBlock : Nat := 16384
@@ -138,280 +142,6 @@ private def runAriscaX64 (code : Code) (entry : Nat) (aigBA artBA : ByteArray)
   let args : Array Arg := #[.ptr 0, .len 0, .ptr 1, .len 1, .ptr 2, .len 2]
   let res ← code.run entry bufs args #[]
   return res.rc
-
-private def peelIteWithElse (g : AigerSeq) (lit qLit : UInt32) : Option (UInt32 × UInt32) := do
-  if (lit &&& 1) != 1 then none
-  let base := g.I + g.L + 1
-  let v := (lit >>> 1).toNat
-  if v < base then none
-  let (na, nb) := g.ands.getD (v - base) (0, 0)
-  if (na &&& 1) != 1 || (nb &&& 1) != 1 then none
-  let va := (na >>> 1).toNat; let vb := (nb >>> 1).toNat
-  if va < base || vb < base then none
-  let (a1, a2) := g.ands.getD (va - base) (0, 0)
-  let (b1, b2) := g.ands.getD (vb - base) (0, 0)
-  let matchPair (x1 x2 y1 y2 : UInt32) : Option (UInt32 × UInt32) :=
-    match if x1 == qLit then some x2 else if x2 == qLit then some x1 else none with
-    | none => none
-    | some nc =>
-      let c := nc ^^^ 1
-      if y1 == c then some (c, y2) else if y2 == c then some (c, y1) else none
-  matchPair a1 a2 b1 b2 <|> matchPair b1 b2 a1 a2
-
-private partial def peelGoldEnableChain (g : AigerSeq) (lit qLit : UInt32)
-    (acc : Array UInt32 := #[]) : Array UInt32 × UInt32 :=
-  match peelIteWithElse g lit qLit with
-  | some (c, t) => peelGoldEnableChain g t qLit (acc.push c)
-  | none => (acc, lit)
-
-private def buildBioGoldMulShellAndLanes (gGold : AigerSeq) (mulGoldIdxs : Array Nat) :
-    Except String (AigerSeq × AigerSeq) := do
-  let nCut := mulGoldIdxs.size
-  if nCut != 256 then .error s!"expected 256 BIO mul_rd latches, got {nCut}"
-  let mut enChains : Array (Array UInt32) := Array.mkEmpty nCut
-  let mut dLits : Array UInt32 := Array.mkEmpty nCut
-  for k in [0:nCut] do
-    let gIdx := mulGoldIdxs[k]!
-    let (ens, dLit) := peelGoldEnableChain gGold (gGold.latchNext.getD gIdx 0)
-      (UInt32.ofNat (2 * (gGold.I + 1 + gIdx)))
-    if ens.isEmpty then .error s!"failed to peel enable ITE on BIO mul_rd latch #{k}"
-    enChains := enChains.push ens; dLits := dLits.push dLit
-  let newI := gGold.I + nCut
-  let shiftLit (l : UInt32) : UInt32 :=
-    let v := (l >>> 1).toNat
-    if v ≤ gGold.I then l else UInt32.ofNat (2 * (v + nCut)) ^^^ (l &&& 1)
-  let mut newAnds : Array (UInt32 × UInt32) := gGold.ands.map fun (a, b) =>
-    let a' := shiftLit a; let b' := shiftLit b; if a' ≤ b' then (a', b') else (b', a')
-  let emitAnd (ands : Array (UInt32 × UInt32)) (a b : UInt32) :=
-    if a == 0 || b == 0 || a == (b ^^^ 1) then (ands, (0 : UInt32))
-    else if a == 1 then (ands, b)
-    else if b == 1 || a == b then (ands, a)
-    else
-      let outLit := UInt32.ofNat (2 * (newI + gGold.L + 1 + ands.size))
-      (ands.push (if a ≤ b then (a, b) else (b, a)), outLit)
-  let emitIte (ands : Array (UInt32 × UInt32)) (c t f : UInt32) :=
-    let (a1, ct) := emitAnd ands c t; let (a2, ncf) := emitAnd a1 (c ^^^ 1) f
-    let (a3, nd) := emitAnd a2 (ct ^^^ 1) (ncf ^^^ 1); (a3, nd ^^^ 1)
-  let mut newLatchNext := gGold.latchNext.map shiftLit
-  for k in [0:nCut] do
-    let gIdx := mulGoldIdxs[k]!; let qSh := UInt32.ofNat (2 * (newI + 1 + gIdx))
-    let mut cur := UInt32.ofNat (2 * (gGold.I + k + 1)); let ens := enChains[k]!
-    for idxRev in [0:ens.size] do
-      let (ands', iteL) := emitIte newAnds (shiftLit ens[ens.size - 1 - idxRev]!) cur qSh
-      newAnds := ands'; cur := iteL
-    newLatchNext := newLatchNext.set! gIdx cur
-  .ok ({ I := newI, L := gGold.L, O := gGold.O, A := newAnds.size
-       , latchNext := newLatchNext, latchReset := gGold.latchReset
-       , outs := gGold.outs.map shiftLit, ands := newAnds }
-      , { gGold with O := nCut, outs := dLits })
-
-private def buildBioImplMulShellAndLanes (lowered : LoweredBioModule) (gGoldI gGoldO : Nat)
-    (implPiToGoldPi goldPoToImplPo : Array (Option Nat))
-    (mulImplIdxs : Array Nat) (fullRMap : RMap) : Except String (AigerSeq × AigerSeq) := do
-  let nCut := mulImplIdxs.size
-  if nCut != 256 then .error s!"expected 256 BIO mul_rd impl flops, got {nCut}"
-  let nl := lowered.elabNet; let baseNet := nl.numNets
-  let mut newPiIds := nl.piIds; let mut newFlops := nl.flops
-  let mut lanePoSigs : Array NetSig := Array.mkEmpty nCut; let mut shellPiMap := implPiToGoldPi
-  for k in [0:nCut] do
-    let u := mulImplIdxs[k]!
-    match fullRMap.entries.getD u .free with
-    | .goldBit _ false => pure ()
-    | other => .error s!"unexpected BIO mul_rd RMap #{k}: {repr other}"
-    let f := nl.flops[u]!
-    lanePoSigs := lanePoSigs.push f.dSig
-    newPiIds := newPiIds.push (baseNet + k)
-    newFlops := newFlops.set! u { f with dSig := .net (baseNet + k) }
-    shellPiMap := shellPiMap.push (some (gGoldI + k))
-  let nlShell : ElabNetlist :=
-    { nl with numNets := baseNet + nCut, piIds := newPiIds, flops := newFlops }
-  if !SiliconAlign.fastCheckElabWf nlShell then .error "fastCheckElabWf failed on BIO nlShell"
-  let some gShRaw := fastElabToAigerSeq nlShell | .error "fastElabToAigerSeq failed on BIO nlShell"
-  let gSh ← remapImplAigerToGoldIo gShRaw (gGoldI + nCut) gGoldO shellPiMap goldPoToImplPo
-    lowered.piBitKeysMsb lowered.domains.size
-  let nlLanes : ElabNetlist := { nl with poSigs := lanePoSigs }
-  if !SiliconAlign.fastCheckElabWf nlLanes then .error "fastCheckElabWf failed on BIO nlLanes"
-  let some gLnRaw := fastElabToAigerSeq nlLanes | .error "fastElabToAigerSeq failed on BIO nlLanes"
-  let gLn ← remapImplAigerToGoldIo gLnRaw gGoldI nCut implPiToGoldPi ((Array.range nCut).map some)
-    lowered.piBitKeysMsb lowered.domains.size
-  .ok (gSh, gLn)
-
-private def remapPiLitLive (nI : Nat) (invPerm : Array Nat) (l : UInt32) : UInt32 :=
-  let v := (l >>> 1).toNat
-  if 1 ≤ v && v ≤ nI then
-    UInt32.ofNat (2 * (invPerm.getD (v - 1) 0 + 1)) ^^^ (l &&& 1)
-  else l
-
-private def permuteAigPisLive (invPerm : Array Nat) (g : AigerSeq) : AigerSeq :=
-  { I := g.I, L := 0, O := g.O, A := g.A
-  , latchNext := #[], latchReset := #[]
-  , outs := g.outs.map (remapPiLitLive g.I invPerm)
-  , ands := g.ands.map fun (a, b) =>
-      let a' := remapPiLitLive g.I invPerm a
-      let b' := remapPiLitLive g.I invPerm b
-      if a'.toNat ≤ b'.toNat then (a', b') else (b', a') }
-
-private def evalCombU64 (g : AigerSeq) (piBits : Array Bool) : UInt64 := Id.run do
-  let nI := g.I
-  let mut vals : Array Bool := Array.replicate (nI + 1 + g.ands.size) false
-  for i in [0:nI] do
-    vals := vals.set! (i + 1) (piBits.getD i false)
-  for idx in [0:g.ands.size] do
-    let (a, b) := g.ands[idx]!
-    let va := vals.getD (a >>> 1).toNat false ^^ ((a &&& 1) == 1)
-    let vb := vals.getD (b >>> 1).toNat false ^^ ((b &&& 1) == 1)
-    vals := vals.set! (nI + 1 + idx) (va && vb)
-  let mut out : UInt64 := 0
-  for j in [0:g.outs.size] do
-    let l := g.outs[j]!
-    if vals.getD (l >>> 1).toNat false ^^ ((l &&& 1) == 1) then
-      out := out ||| ((1 : UInt64) <<< j.toUInt64)
-  return out
-
-private def findMul33PiPerm (g : AigerSeq) : Except String (Array Nat × Array Nat) := do
-  if g.I != 66 || g.O != 64 then
-    .error s!"findMul33PiPerm: expected 66->64, got {g.I}->{g.O}"
-  let evalPair (i j : Nat) : UInt64 :=
-    let bs := (Array.replicate 66 false).set! i true |>.set! j true
-    evalCombU64 g bs
-  let mut b0A? : Option Nat := none
-  let mut b0B? : Option Nat := none
-  for i in [0:66] do
-    if b0A?.isSome then break
-    for j in [i+1:66] do
-      if evalPair i j == 1 then
-        b0A? := some i; b0B? := some j; break
-  let (some b0A, some b0B) := (b0A?, b0B?)
-    | .error "findMul33PiPerm: could not locate bit-0 pair (product = 1)"
-  let probeOp (unitPi : Nat) : Except String (Array Nat) := do
-    let mut bits : Array Nat := Array.replicate 33 0
-    let mut seen : Array Bool := Array.replicate 33 false
-    for j in [0:66] do
-      let v := evalPair unitPi j
-      if v == 0xffffffff00000000 then
-        bits := bits.set! 32 j; seen := seen.set! 32 true
-      else if v != 0 && (v &&& (v - 1)) == 0 then
-        let mut pos := 0
-        for k in [0:32] do
-          if v == ((1 : UInt64) <<< k.toUInt64) then pos := k; break
-        if v == ((1 : UInt64) <<< pos.toUInt64) then
-          bits := bits.set! pos j; seen := seen.set! pos true
-    unless seen.all id do .error "findMul33PiPerm: incomplete 33-bit operand probe"
-    .ok bits
-  let opA ← probeOp b0B
-  let opB ← probeOp b0A
-  let fwd := opA ++ opB
-  let mut inv : Array Nat := Array.replicate 66 0
-  let mut used : Array Bool := Array.replicate 66 false
-  for c in [0:66] do
-    let old := fwd[c]!
-    if old >= 66 || used[old]! then .error "findMul33PiPerm: non-bijective PI permutation"
-    used := used.set! old true
-    inv := inv.set! old c
-  .ok (fwd, inv)
-
-private def resolveAriscaRunner : IO String := do
-  if let some p ← IO.getEnv "BIO_ARISCA_RUNNER" then
-    if !p.isEmpty then
-      unless ← (System.FilePath.mk p).pathExists do
-        throw <| IO.userError s!"bio_live_whole_block_cec: BIO_ARISCA_RUNNER=`{p}` does not exist"
-      return p
-  for cand in ([ "tools/arisca/arisca_runner", "../tools/arisca/arisca_runner"
-               , "native/arisca_runner", "../native/arisca_runner" ] : List System.FilePath) do
-    if ← cand.pathExists then return cand.toString
-  let out ← IO.Process.output { cmd := "sh", args := #["-c", "command -v arisca_runner"] }
-  let found := out.stdout.trimAscii.toString
-  if out.exitCode == 0 && !found.isEmpty then return found
-  throw <| IO.userError
-    "bio_live_whole_block_cec: set BIO_ARISCA_RUNNER or BIO_MUL_CERT_DIR to check Shard 47"
-
-private def resolveCertDir : IO System.FilePath := do
-  if let some p ← IO.getEnv "BIO_MUL_CERT_DIR" then
-    if !p.isEmpty then return p
-  let tmpBase := match ← IO.getEnv "TMPDIR" with
-    | some t => if t.isEmpty then "/tmp" else t
-    | none => "/tmp"
-  return (System.FilePath.mk tmpBase) / "bio_w3_wholeblock_mul_certs"
-
-private def ensureScratchSpec1Cert (certDir : System.FilePath) (tag : String) (cone : AigerSeq) :
-    IO (ByteArray × ByteArray) := do
-  IO.FS.createDirAll certDir
-  let aigBA := ByteArray.mk (encodeAigerSeq cone).toArray
-  let aigPath := certDir / s!"{tag}.aig"
-  let artPath := certDir / s!"{tag}_s1.art"
-  let mut needGen := !(← artPath.pathExists)
-  if !needGen then
-    if ← aigPath.pathExists then
-      let prev ← IO.FS.readBinFile aigPath
-      if prev != aigBA then needGen := true
-    else needGen := true
-  if needGen then
-    IO.FS.writeBinFile aigPath aigBA
-    let runner ← resolveAriscaRunner
-    let out ← IO.Process.output
-      { cmd := runner
-      , args := #["--aig", aigPath.toString, "--spec", "1", "--art-out", artPath.toString] }
-    unless out.exitCode == 0 do
-      throw <| IO.userError s!"arisca_runner failed on {tag} (rc={out.exitCode}): {out.stderr}"
-  let artBA ← IO.FS.readBinFile artPath
-  return (aigBA, artBA)
-
-private def wordsToByteArrayLE (ws : List Nat) : ByteArray := Id.run do
-  let mut out := ByteArray.emptyWithCapacity (4 * ws.length)
-  for w in ws do
-    out := out.push (UInt8.ofNat (w &&& 0xFF))
-    out := out.push (UInt8.ofNat ((w >>> 8) &&& 0xFF))
-    out := out.push (UInt8.ofNat ((w >>> 16) &&& 0xFF))
-    out := out.push (UInt8.ofNat ((w >>> 24) &&& 0xFF))
-  return out
-
-private def nextRand64 (s : UInt64) : UInt64 :=
-  s * 6364136223846793005 + 1442695040888963407
-
-/-- Fast 64-way bit-parallel `CEH2` `CEX_PI` hint finder for negative-control mutant check. -/
-private def findMutantCexHints64 (p : CecProb) : Option ByteArray := Id.run do
-  let nPi := p.orig.A
-  let nG := p.orig.nodes.size
-  let total := nPi + 1 + nG
-  let mut vals : Array UInt64 := Array.replicate total 0
-  let mut rng : UInt64 := 0x9e3779b97f4a7c15
-  for round in [0:32] do
-    vals := vals.set! 0 0
-    for k in [0:nPi] do
-      rng := nextRand64 rng
-      let w : UInt64 :=
-        if round == 0 then rng ||| nextRand64 rng
-        else if round == 1 then rng &&& nextRand64 rng
-        else rng
-      vals := vals.set! (k + 1) w
-    for i in [0:nG] do
-      let (la, lb) := p.orig.nodes[i]!
-      let va := vals.getD (la >>> 1).toNat 0
-      let vb := vals.getD (lb >>> 1).toNat 0
-      let ea := if (la &&& 1) == 1 then ~~~va else va
-      let eb := if (lb &&& 1) == 1 then ~~~vb else vb
-      vals := vals.set! (nPi + 1 + i) (ea &&& eb)
-    let mut diff : UInt64 := 0
-    for (l1, l2) in p.outs do
-      let v1 := vals.getD (l1 >>> 1).toNat 0
-      let v2 := vals.getD (l2 >>> 1).toNat 0
-      let e1 := if (l1 &&& 1) == 1 then ~~~v1 else v1
-      let e2 := if (l2 &&& 1) == 1 then ~~~v2 else v2
-      diff := diff ||| (e1 ^^^ e2)
-    if diff != 0 then
-      let mut lane : Nat := 0
-      for b in [0:64] do
-        if ((diff >>> b.toUInt64) &&& 1) == 1 then lane := b; break
-      let nWords := (nPi + 31) / 32
-      let mut piWords : Array UInt32 := Array.replicate nWords 0
-      for k in [0:nPi] do
-        let w := vals.getD (k + 1) 0
-        if ((w >>> lane.toUInt64) &&& 1) == 1 then
-          let wi := k / 32
-          let bit := (1 : UInt32) <<< (k % 32).toUInt32
-          piWords := piWords.set! wi (piWords[wi]! ||| bit)
-      return some (ByteArray.mk (encodeCecHints [.cexPi piWords]).toArray)
-  return none
 
 private def parseJobsArg : List String → Nat
   | "--jobs" :: n :: _ => max 1 (min 8 (n.toNat?.getD 4))
@@ -567,10 +297,12 @@ public def main (args : List String) : IO UInt32 := do
         selectPathRangeIndices BioBdmaState.qtype ["cores", toString c, "pcpi_mul", "rd"]
       mulGoldIdxs := mulGoldIdxs ++ idxs
     let mulImplIdxs ← IO.ofExcept <| goldLatchesToImplLatches fullRMap 11849 mulGoldIdxs
-    let (gGoldShell, gGoldLanes) ← IO.ofExcept <| buildBioGoldMulShellAndLanes gGold mulGoldIdxs
+    let (gGoldShell, gGoldLanes) ← IO.ofExcept <| buildGoldMulShellAndLanes gGold mulGoldIdxs
     let (gImplShell, gImplLanes) ← IO.ofExcept <|
-      buildBioImplMulShellAndLanes lowered gGold.I gGold.O
+      buildImplMulShellAndLanes lowered.elabNet gGold.I gGold.O
         piAl.implPiToGoldPi poAl.goldPoToImplPo mulImplIdxs fullRMap
+        (fun gRaw nI nO piM poM =>
+          remapImplAigerToGoldIo gRaw nI nO piM poM lowered.piBitKeysMsb lowered.domains.size)
     let some mul47Tw := bundle.shards[46]?
       | throw <| IO.userError "FAILED: missing shard 46 (mul_rd_ff_256)"
     let (pG, goldCutBA, pI, implCutBA) ← IO.ofExcept <|
@@ -581,7 +313,7 @@ public def main (args : List String) : IO UInt32 := do
     let shellOutIdxs := mulImplIdxs.filterMap fun u => shellLatchOutIdx.getD u none
     let shellTw ← IO.ofExcept <|
       trimCecProbShard "mul_rd_256_shell" shellOrigProb shellOutsArr shellOutIdxs
-    let certDir ← resolveCertDir
+    let certDir ← resolveCertDir "bio_live_whole_block_cec" "bio_w3_wholeblock_mul_certs"
     let mut bvpBatch : Array ByteArray := Array.mkEmpty 4
     let mut laneSlices : Array (Nat × Nat) := Array.mkEmpty 4
     let mut arPairs : Array (String × ByteArray × ByteArray) := Array.mkEmpty 8
@@ -598,10 +330,12 @@ public def main (args : List String) : IO UInt32 := do
         | throw <| IO.userError s!"FAILED: encodeAigPairToBvp1 on mul lane {c}"
       bvpBatch := bvpBatch.push (wordsToByteArrayLE ws)
       let (_, invPerm) ← IO.ofExcept <| findMul33PiPerm lSp.gGold
-      let gGoldCanon := permuteAigPisLive invPerm lSp.gGold
-      let gImplCanon := permuteAigPisLive invPerm lSp.gImpl
-      let (gAigBA, gArtBA) ← ensureScratchSpec1Cert certDir s!"wb_gold_mul{c}_p" gGoldCanon
-      let (iAigBA, iArtBA) ← ensureScratchSpec1Cert certDir s!"wb_impl_mul{c}_p" gImplCanon
+      let gGoldCanon := permuteAigPis invPerm lSp.gGold
+      let gImplCanon := permuteAigPis invPerm lSp.gImpl
+      let (gAigBA, gArtBA) ←
+        ensureScratchSpec1Cert "bio_live_whole_block_cec" certDir s!"wb_gold_mul{c}_p" gGoldCanon
+      let (iAigBA, iArtBA) ←
+        ensureScratchSpec1Cert "bio_live_whole_block_cec" certDir s!"wb_impl_mul{c}_p" gImplCanon
       arPairs := arPairs.push (s!"gold_mul{c}", gAigBA, gArtBA)
       arPairs := arPairs.push (s!"impl_mul{c}", iAigBA, iArtBA)
     let (cutsAndSubBA, bvpLanesBA, linkWitBA) ← IO.ofExcept <|
@@ -633,7 +367,7 @@ public def main (args : List String) : IO UInt32 := do
     { gGold with outs := gGold.outs.set! irqIdx (gGold.outs.getD irqIdx 0 ^^^ 1) }
   let (mutProb, mutOutsArr, _) ← IO.ofExcept (fastBuildStepMiterProb gGoldMut gImpl fullRMap)
   let mutTw ← IO.ofExcept (trimCecProbShard "mut_po_irq0" mutProb mutOutsArr #[irqIdx])
-  let some mutHints := findMutantCexHints64 mutTw.subProb
+  let some mutHints := findMutantCexHints mutTw.subProb
     | throw <| IO.userError "FAILED: could not find CEX hint for mut_po_irq0"
   let mutRc ← runCecX64 cecCode cecEntry mutTw.subCec2BA mutHints
   let tMut1 ← IO.monoMsNow
