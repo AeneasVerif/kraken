@@ -137,7 +137,7 @@ public theorem bare_emit_tape_wp (Γ : Env) :
     rw [← BitVec.toNat_sub, bv64_sub_toNat hle] at hc
     have hlt' : ¬ (twpos.toNat + 3 ≤ twlim.toNat) := fun h =>
       Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-    clear hc; c0_hstraight; simp only [hlt', ↓reduceIte] at hQ; exact hQ
+    clear hc; simp only [hlt', ↓reduceIte] at hQ; frecipe vmRet hQ
   · change ¬ ((2 ^ 64 - twpos.toNat + twlim.toNat) % 2 ^ 64 < 3) at hc
     rw [← BitVec.toNat_sub, bv64_sub_toNat hle] at hc
     have hge' : twpos.toNat + 3 ≤ twlim.toNat := by
@@ -158,17 +158,17 @@ public theorem bare_emit_tape_wp (Γ : Env) :
     have htw0_60 : twpos.toNat < 2 ^ 60 := Nat.lt_of_le_of_lt (Nat.le_add_right _ 2) htw60
     have htw1_60 : twpos.toNat + 1 < 2 ^ 60 :=
       Nat.lt_of_le_of_lt (Nat.add_le_add_left (by decide) _) htw60
-    c0_hstraight
+    c0_hsteps_nogrp_nobound
     refine wp_store_u64 work twpos.toNat hi0 hm64
       (by dsimp only [Arg.val]; exact ptr_mul8_eq work twpos htw0_60) fun m1 hm1 => ?_
-    dsimp only [Arg.val] at hm1; c0_hstraight
+    dsimp only [Arg.val] at hm1; c0_hsteps_nogrp_nobound
     refine wp_store_u64 work (twpos.toNat + 1) (by rw [List.length_set]; exact hi1) hm1
       (by dsimp only [Arg.val]; exact ptr_add_mul8_eq work twpos 1 rfl htw1_60) fun m2 hm2 => ?_
-    dsimp only [Arg.val] at hm2; c0_hstraight
+    dsimp only [Arg.val] at hm2; c0_hsteps_nogrp_nobound
     refine wp_store_u64 work (twpos.toNat + 2)
       (by rw [List.length_set, List.length_set]; exact hi2) hm2
       (by dsimp only [Arg.val]; exact ptr_add_mul8_eq work twpos 2 rfl htw60) fun m3 hm3 => ?_
-    dsimp only [Arg.val] at hm3; c0_hstraight
+    dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
     have hret : twpos + 3 = BitVec.ofNat 64 (twpos.toNat + 3) :=
       bv64_add_nat_eq twpos 3
         (Nat.lt_of_le_of_lt htwWs (Nat.lt_trans hlen (by decide)))
@@ -417,15 +417,95 @@ private theorem wp_store_triple_u64 {Γ : Env} {rs : List Ty} {Q : Post rs} {X :
          .store (t := i64) v1 (Arg.var p_4.fst)
            (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_5 =>
             .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_5.fst, ())) fun p_6 =>
-            .store (t := i64) v2 (Arg.var p_6.fst) k))) m := by
-  c0_hstraight
-  refine wp_store_u64 outTn 0 (xs := [t0, t1, t2]) (Nat.zero_lt_succ 2) hmT rfl fun m1 hm1 => ?_
-  c0_hstraight
-  refine wp_store_u64 outTn 1 (xs := [v0.val, t1, t2])
-    (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm1 rfl fun m2 hm2 => ?_
-  c0_hstraight
-  exact wp_store_u64 outTn 2 (xs := [v0.val, v1.val, t2])
-    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm2 rfl hk
+            .store (t := i64) v2 (Arg.var p_6.fst) k))) m :=
+  wp_store_u64_idx outTn 0 (xs := [t0, t1, t2]) (Nat.zero_lt_succ 2) hmT rfl fun _ hm1 =>
+    wp_store_u64_idx outTn 1 (xs := [v0.val, t1, t2])
+      (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm1 rfl fun _ hm2 =>
+      wp_store_u64_idx outTn 2 (xs := [v0.val, v1.val, t2])
+        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm2 rfl hk
+
+private theorem eval_leaf_read_uint_step {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {rbs wbs : List UInt8} {rom wire pos wireLen outTn : Val i64} {t0 t1 t2 : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64} {k : Tup Val [i64] → Expr Val Cont [i64]}
+    (hRU : Γ.Has "bare_read_uint" readUintSpec)
+    (hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 16) [t2] ⋆
+      (bytes rom rbs ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem)
+    (hwLen : wireLen.toNat = wbs.length) (hfitW : wbs.length < 2 ^ 60)
+    (hNone : decodeUintAt (toBA wbs) pos.toNat = none → Q (0xFFFFFFFFFFFFFFFF#64, ()) mem)
+    (hSome : ∀ (v : UInt64) (ep : Nat) (m1 : Mem 64),
+      decodeUintAt (toBA wbs) pos.toNat = some (v, ep) →
+      ep ≤ wbs.length →
+      (array64 outTn [t0, t1, v.toBitVec] ⋆ (bytes rom rbs ⋆ bytes wire wbs ⋆ R)) m1 →
+      wp Γ Q X (k (BitVec.ofNat 64 ep, ())) m1) :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bare_read_uint"
+      (Arg.var wire, Arg.var pos, Arg.var wireLen, Arg.var (outTn + 16), ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+        fun p_1 =>
+      .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ())) (k p)) mem := by
+  refine call_read_uint hRU hmS hwLen hfitW ?_
+  cases hd : decodeUintAt (toBA wbs) pos.toNat with
+  | none =>
+    dsimp only; c0_hsplit_nobound
+    · clear hc; frecipe vmRet (hNone hd)
+    · exact (hc trivial).elim
+  | some pr =>
+    rcases pr with ⟨v, ep⟩; intro m1 hm1
+    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hepLe
+    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 :=
+      bv64_ofNat_ne_max (Nat.lt_of_le_of_lt hepLe hfitW)
+    c0_hsplit_nobound
+    · exact absurd hc hne
+    · exact hSome v ep m1 hd hepLe (array64_triple_rejoin hm1)
+
+private theorem eval_leaf_read_slice_step {Γ : Env} {Q : Post [i64]} {X : XPost}
+    {rbs wbs : List UInt8} {rom wire pos wireLen outTn : Val i64} {t0 t1 t2 : BitVec 64}
+    {R : Mem 64 → Prop} {mem : Mem 64} {k : Tup Val [i64] → Val i64 → Expr Val Cont [i64]}
+    (hRU : Γ.Has "bare_read_uint" readUintSpec)
+    (hmS : (bytes wire wbs ⋆ array (t := i64) (outTn + 16) [t2] ⋆
+      (bytes rom rbs ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem)
+    (hwLen : wireLen.toNat = wbs.length) (hfitW : wbs.length < 2 ^ 60)
+    (hNone : decodeUintAt (toBA wbs) pos.toNat = none → Q (0xFFFFFFFFFFFFFFFF#64, ()) mem)
+    (hOob : ∀ (len : UInt64) (dp : Nat) (m1 : Mem 64),
+      decodeUintAt (toBA wbs) pos.toNat = some (len, dp) →
+      ¬ (dp + len.toNat ≤ wbs.length) →
+      (bytes rom rbs ⋆ bytes wire wbs ⋆ array (t := i64) outTn [t0, t1, len.toBitVec] ⋆ R) m1 →
+      Q (0xFFFFFFFFFFFFFFFF#64, ()) m1)
+    (hOk : ∀ (len : UInt64) (dp : Nat) (m1 : Mem 64),
+      decodeUintAt (toBA wbs) pos.toNat = some (len, dp) →
+      dp < 2 ^ 60 → dp + len.toNat ≤ wbs.length → (BitVec.ofNat 64 dp).toNat = dp →
+      (array64 outTn [t0, t1, len.toBitVec] ⋆ (bytes rom rbs ⋆ bytes wire wbs ⋆ R)) m1 →
+      wp Γ Q X (k (BitVec.ofNat 64 dp, ()) len.toBitVec) m1) :
+    wp Γ Q X (.call (as := [i64, i64, i64, i64]) (bs := [i64]) "bare_read_uint"
+      (Arg.var wire, Arg.var pos, Arg.var wireLen, Arg.var (outTn + 16), ()) fun p =>
+      .let_ (Op.mk (.cmp .eq i64 .bool rfl) (Arg.var p.fst, Arg.imm 0xFFFFFFFFFFFFFFFF#64, ()))
+        fun p_1 =>
+      .jnz (Arg.var p_1.fst) (.ret (Arg.var p.fst, ()))
+        (.let_ (Op.mk (.mul i64) (Arg.imm 2, Arg.imm 8, ())) fun p_2 =>
+         .let_ (Op.mk (.add i64) (Arg.var outTn, Arg.var p_2.fst, ())) fun p_3 =>
+         .load i64 (Arg.var p_3.fst) fun ld =>
+         .let_ (Op.mk (.sub i64) (Arg.var wireLen, Arg.var p.fst, ())) fun p_4 =>
+         .let_ (Op.mk (.cmp .ugt i64 .bool rfl) (Arg.var ld, Arg.var p_4.fst, ())) fun p_5 =>
+         .jnz (Arg.var p_5.fst) (.ret (Arg.imm 0xFFFFFFFFFFFFFFFF#64, ())) (k p ld))) mem := by
+  refine eval_leaf_read_uint_step hRU hmS hwLen hfitW hNone fun len dp m1 hd hdpLe hm1T => ?_
+  have hdp60 : dp < 2 ^ 60 := Nat.lt_of_le_of_lt hdpLe hfitW
+  have hdpBv : (BitVec.ofNat 64 dp).toNat = dp := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hdp60 (by decide))]
+  have hdpBvLe : (BitVec.ofNat 64 dp).toNat ≤ wbs.length := by rw [hdpBv]; exact hdpLe
+  refine wp_load_u64_idx outTn 2 (xs := [t0, t1, len.toBitVec])
+    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm1T rfl ?_
+  dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
+  c0_hsplit_nobound
+  · change (2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat at hc
+    rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
+    have hgt' : ¬ (dp + len.toNat ≤ wbs.length) := fun h =>
+      Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
+    clear hc; frecipe vmRet (hOob len dp m1 hd hgt' (by sep_frame hm1T using [imp_array_i64]))
+  · change ¬ ((2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat) at hc
+    rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
+    have hle' : dp + len.toNat ≤ wbs.length := by
+      have := Nat.add_le_add_left (Nat.le_of_not_lt hc) dp
+      rwa [Nat.add_sub_of_le hdpLe] at this
+    exact hOk len dp m1 hd hdp60 hle' hdpBv hm1T
 
 private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {r : BareRom} {wbs : List UInt8} {nd : RomNode}
@@ -488,7 +568,7 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
       some (v.toNat, pos.toNat + nd.b.toNat) → Jv (v, ()) mem := fun v hdec => by
     refine hJv (v, ()) mem ?_; rw [hdec] at hQ
     refine wp_store_triple_u64 hmT fun m3 hm3 => ?_
-    dsimp only [Arg.val] at hm3; c0_hstraight
+    dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
     have htk2 : (tapeKindFixedScalar : UInt64).toBitVec = 2 := rfl
     dsimp only at hQ; rw [htk2, u64_ofNat_of_toNat v] at hQ
     rw [bv64_add_bv_eq pos nd.b.toBitVec (Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide)))]
@@ -496,21 +576,19 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
   clear hJv; c0_hsplit_nobound
   · have hb1' : nd.b.toNat = 1 := congrArg BitVec.toNat hc; clear hc
     have hltW : pos.toNat < wbs.length := Nat.lt_of_lt_of_le (hb1' ▸ Nat.lt_succ_self _) hle'
-    c0_hstraight
-    refine wp_load_u8 wire pos.toNat hltW h64W hmW
-      (by dsimp only [Arg.val]; congr 1; exact (bv64_ofNat_toNat pos).symm) ?_
-    c0_hstraight; refine hDone _ ?_
+    refine wp_load_u8_at wire pos.toNat hltW h64W hmW (bv64_ofNat_toNat pos).symm ?_
+    c0_hsteps_nogrp_nobound; refine hDone _ ?_
     rw [hb1', zext8_ofNat_toNat]; exact decodeFixedLEAt_1_eq (hb1' ▸ hle')
   · have hnb1 := hc; clear hc
     refine wp_unroll_group fun Jv2 hJv2 => ?_
     have hDone2 : ∀ v : Val i64, decodeFixedLEAt nd.b.toNat (toBA wbs) pos.toNat =
         some (v.toNat, pos.toNat + nd.b.toNat) → Jv2 (v, ()) mem := fun v hdec =>
-      hJv2 (v, ()) mem (by c0_hstraight; exact hDone v hdec)
+      hJv2 (v, ()) mem (by frecipe vmRet (hDone v hdec))
     clear hJv2 hDone; c0_hsplit_nobound
     · have hb2' : nd.b.toNat = 2 := congrArg BitVec.toNat hc; clear hc
       have hd16 := decodeU16At_eq_of_le (bs := wbs) (off := pos.toNat) (hb2' ▸ hle')
       generalize hv16 : (UInt16.ofNat _ : UInt16) = v16 at hd16; clear hv16
-      refine call_rd_u16 hRD16 hmW rfl (hb2' ▸ hle') hfitW hd16 ?_; c0_hstraight
+      refine call_rd_u16 hRD16 hmW rfl (hb2' ▸ hle') hfitW hd16 ?_; c0_hsteps_nogrp_nobound
       refine hDone2 _ ?_
       have hvNat : (BitVec.ofNat 64 v16.toNat).toNat = v16.toNat := by
         rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans v16.toNat_lt (by decide))]
@@ -519,12 +597,12 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
       refine wp_unroll_group fun Jv4 hJv4 => ?_
       have hDone4 : ∀ v : Val i64, decodeFixedLEAt nd.b.toNat (toBA wbs) pos.toNat =
           some (v.toNat, pos.toNat + nd.b.toNat) → Jv4 (v, ()) mem := fun v hdec =>
-        hJv4 (v, ()) mem (by c0_hstraight; exact hDone2 v hdec)
+        hJv4 (v, ()) mem (by frecipe vmRet (hDone2 v hdec))
       clear hJv4 hDone2; c0_hsplit_nobound
       · have hb4' : nd.b.toNat = 4 := congrArg BitVec.toNat hc; clear hc
         have hd32 := decodeU32At_eq_of_le (bs := wbs) (off := pos.toNat) (hb4' ▸ hle')
         generalize hv32 : (UInt32.ofNat _ : UInt32) = v32 at hd32; clear hv32
-        refine call_rd_u32 hRD32 hmW rfl (hb4' ▸ hle') hfitW hd32 ?_; c0_hstraight
+        refine call_rd_u32 hRD32 hmW rfl (hb4' ▸ hle') hfitW hd32 ?_; c0_hsteps_nogrp_nobound
         refine hDone4 _ ?_
         have hvNat : (BitVec.ofNat 64 v32.toNat).toNat = v32.toNat := by
           rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans v32.toNat_lt (by decide))]
@@ -533,7 +611,7 @@ private theorem eval_leaf_fixed_scalar_ok {Γ : Env} {Q : Post [i64]} {X : XPost
         · have hb8' : nd.b.toNat = 8 := congrArg BitVec.toNat hc; clear hc
           obtain ⟨_, _, _, _, hd64⟩ := decodeU64At_eq_split (bs := wbs) (off := pos.toNat)
             (hb8' ▸ hle')
-          refine call_rd_u64 hRD64 hmW rfl (hb8' ▸ hle') hfitW hd64 ?_; c0_hstraight
+          refine call_rd_u64 hRD64 hmW rfl (hb8' ▸ hle') hfitW hd64 ?_; c0_hsteps_nogrp_nobound
           exact hDone4 _ (by rw [hb8']; exact decodeFixedLEAt_8_of_u64 hd64)
         · exfalso
           rcases hbValid with h | h | h | h
@@ -585,67 +663,35 @@ private theorem eval_leaf_str_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
                         (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var ld, ())) fun p =>
                          .ret (Arg.var p.fst, ())))))))) mem := by
   rw [vmEvalLeaf_str r nd wbs pos.toNat hopc] at hQ
-  refine call_read_uint hRU hmS hwLen hfitW ?_
-  cases hd : decodeUintAt (toBA wbs) pos.toNat with
-  | none =>
-    dsimp only; rw [hd] at hQ; c0_hsplit_nobound
-    · clear hc; c0_hstraight; exact hQ t0 t1 t2 mem hm
-    · exact (hc trivial).elim
-  | some pr =>
-    rcases pr with ⟨len, dp⟩; rw [hd] at hQ; intro m1 hm1
-    obtain ⟨_, hdpLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hdpLe
-    have hdp60 : dp < 2 ^ 60 := Nat.lt_of_le_of_lt hdpLe hfitW
-    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max hdp60
+  refine eval_leaf_read_slice_step hRU hmS hwLen hfitW
+    (fun hd => by rw [hd] at hQ; exact hQ t0 t1 t2 mem hm)
+    (fun len dp m1 hd hgt' hm1' => by
+      rw [hd] at hQ; simp only [hgt', ↓reduceIte] at hQ; exact hQ t0 t1 len.toBitVec m1 hm1')
+    fun len dp m1 hd hdp60 hle' hdpBv hm1T => ?_
+  rw [hd] at hQ; simp only [hle', ↓reduceIte] at hQ
+  have hlenBv : len.toBitVec.toNat = len.toNat := rfl
+  c0_hcall hUTF
+  refine ⟨wbs, bytes rom (encodeRom r).data.toList ⋆
+    array64 outTn [t0, t1, len.toBitVec] ⋆ R, by fperm hm1T,
+    by rw [hdpBv, hlenBv]; exact hle', hfitW, ?_⟩
+  rw [hdpBv, hlenBv]
+  cases hok : utf8ValidSlice (toBA wbs) dp len.toNat
+  · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
     c0_hsplit_nobound
-    · exact absurd hc hne
+    · clear hc; frecipe vmRet (hQ t0 t1 len.toBitVec m1 (by sep_frame hm1T using [imp_array_i64]))
+    · exact absurd rfl hc
+  · simp only [hok, ↓reduceIte] at hQ ⊢
+    c0_hsplit_nobound
+    · exact absurd hc (by decide)
     · clear hc
-      have hm1T := array64_triple_rejoin hm1
-      c0_hstraight
-      refine wp_load_u64 outTn 2 (xs := [t0, t1, len.toBitVec])
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm1T rfl ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      have hdpBv : (BitVec.ofNat 64 dp).toNat = dp := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hdp60 (by decide))]
-      have hdpBvLe : (BitVec.ofNat 64 dp).toNat ≤ wbs.length := by rw [hdpBv]; exact hdpLe
-      have hlenBv : len.toBitVec.toNat = len.toNat := rfl
-      c0_hsplit_nobound
-      · change (2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat at hc
-        rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
-        have hgt' : ¬ (dp + len.toNat ≤ wbs.length) := fun h =>
-          Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-        clear hc; c0_hstraight
-        simp only [hgt', ↓reduceIte] at hQ
-        exact hQ t0 t1 len.toBitVec m1 (by sep_frame hm1T using [imp_array_i64])
-      · change ¬ ((2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat) at hc
-        rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
-        have hle' : dp + len.toNat ≤ wbs.length := by
-          have := Nat.add_le_add_left (Nat.le_of_not_lt hc) dp
-          rwa [Nat.add_sub_of_le hdpLe] at this
-        clear hc; simp only [hle', ↓reduceIte] at hQ
-        c0_hstraight; c0_hcall hUTF
-        refine ⟨wbs, bytes rom (encodeRom r).data.toList ⋆
-          array64 outTn [t0, t1, len.toBitVec] ⋆ R, by fperm hm1T,
-          by rw [hdpBv, hlenBv]; exact hle', hfitW, ?_⟩
-        rw [hdpBv, hlenBv]
-        cases hok : utf8ValidSlice (toBA wbs) dp len.toNat
-        · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
-          c0_hsplit_nobound
-          · clear hc; c0_hstraight
-            exact hQ t0 t1 len.toBitVec m1 (by sep_frame hm1T using [imp_array_i64])
-          · exact absurd rfl hc
-        · simp only [hok, ↓reduceIte] at hQ ⊢
-          c0_hsplit_nobound
-          · exact absurd hc (by decide)
-          · clear hc
-            refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
-            dsimp only [Arg.val] at hm3; c0_hstraight
-            have htk5 : (tapeKindStr : UInt64).toBitVec = 5 := rfl
-            have hdpLen64 : (BitVec.ofNat 64 dp).toNat + len.toBitVec.toNat < 2 ^ 64 := by
-              rw [hdpBv, hlenBv]
-              exact Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide))
-            rw [htk5, u64_ofNat_toBitVec (Nat.lt_trans hdp60 (by decide))] at hQ
-            rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec hdpLen64, hdpBv, hlenBv]
-            exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
+      refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
+      dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
+      have htk5 : (tapeKindStr : UInt64).toBitVec = 5 := rfl
+      have hdpLen64 : (BitVec.ofNat 64 dp).toNat + len.toBitVec.toNat < 2 ^ 64 := by
+        rw [hdpBv, hlenBv]; exact Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide))
+      rw [htk5, u64_ofNat_toBitVec (Nat.lt_trans hdp60 (by decide))] at hQ
+      rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec hdpLen64, hdpBv, hlenBv]
+      exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
 
 private theorem eval_leaf_datavar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {r : BareRom} {wbs : List UInt8} {nd : RomNode}
@@ -686,52 +732,21 @@ private theorem eval_leaf_datavar_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
                     (.let_ (Op.mk (.add i64) (Arg.var p.fst, Arg.var ld, ())) fun p =>
                      .ret (Arg.var p.fst, ()))))))) mem := by
   rw [vmEvalLeaf_datavar r nd wbs pos.toNat hopc] at hQ
-  refine call_read_uint hRU hmS hwLen hfitW ?_
-  cases hd : decodeUintAt (toBA wbs) pos.toNat with
-  | none =>
-    dsimp only; rw [hd] at hQ; c0_hsplit_nobound
-    · clear hc; c0_hstraight; exact hQ t0 t1 t2 mem hm
-    · exact (hc trivial).elim
-  | some pr =>
-    rcases pr with ⟨len, dp⟩; rw [hd] at hQ; intro m1 hm1
-    obtain ⟨_, hdpLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hdpLe
-    have hdp60 : dp < 2 ^ 60 := Nat.lt_of_le_of_lt hdpLe hfitW
-    have hne : BitVec.ofNat 64 dp ≠ 0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max hdp60
-    c0_hsplit_nobound
-    · exact absurd hc hne
-    · clear hc
-      have hm1T := array64_triple_rejoin hm1
-      c0_hstraight
-      refine wp_load_u64 outTn 2 (xs := [t0, t1, len.toBitVec])
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm1T rfl ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      have hdpBv : (BitVec.ofNat 64 dp).toNat = dp := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hdp60 (by decide))]
-      have hdpBvLe : (BitVec.ofNat 64 dp).toNat ≤ wbs.length := by rw [hdpBv]; exact hdpLe
-      have hlenBv : len.toBitVec.toNat = len.toNat := rfl
-      c0_hsplit_nobound
-      · change (2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat at hc
-        rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
-        have hgt' : ¬ (dp + len.toNat ≤ wbs.length) := fun h =>
-          Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-        clear hc; c0_hstraight
-        simp only [hgt', ↓reduceIte] at hQ
-        exact hQ t0 t1 len.toBitVec m1 (by sep_frame hm1T using [imp_array_i64])
-      · change ¬ ((2 ^ 64 - (BitVec.ofNat 64 dp).toNat + wireLen.toNat) % 2 ^ 64 < len.toNat) at hc
-        rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen _ hdpBvLe, hdpBv] at hc
-        have hle' : dp + len.toNat ≤ wbs.length := by
-          have := Nat.add_le_add_left (Nat.le_of_not_lt hc) dp
-          rwa [Nat.add_sub_of_le hdpLe] at this
-        clear hc; simp only [hle', ↓reduceIte] at hQ
-        refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
-        dsimp only [Arg.val] at hm3; c0_hstraight
-        have htk6 : (tapeKindDataVar : UInt64).toBitVec = 6 := rfl
-        have hdpLen64 : (BitVec.ofNat 64 dp).toNat + len.toBitVec.toNat < 2 ^ 64 := by
-          rw [hdpBv, hlenBv]
-          exact Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide))
-        rw [htk6, u64_ofNat_toBitVec (Nat.lt_trans hdp60 (by decide))] at hQ
-        rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec hdpLen64, hdpBv, hlenBv]
-        exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
+  refine eval_leaf_read_slice_step hRU hmS hwLen hfitW
+    (fun hd => by rw [hd] at hQ; exact hQ t0 t1 t2 mem hm)
+    (fun len dp m1 hd hgt' hm1' => by
+      rw [hd] at hQ; simp only [hgt', ↓reduceIte] at hQ; exact hQ t0 t1 len.toBitVec m1 hm1')
+    fun len dp m1 hd hdp60 hle' hdpBv hm1T => ?_
+  rw [hd] at hQ; simp only [hle', ↓reduceIte] at hQ
+  have hlenBv : len.toBitVec.toNat = len.toNat := rfl
+  refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
+  dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
+  have htk6 : (tapeKindDataVar : UInt64).toBitVec = 6 := rfl
+  have hdpLen64 : (BitVec.ofNat 64 dp).toNat + len.toBitVec.toNat < 2 ^ 64 := by
+    rw [hdpBv, hlenBv]; exact Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide))
+  rw [htk6, u64_ofNat_toBitVec (Nat.lt_trans hdp60 (by decide))] at hQ
+  rw [bv64_add_bv_eq (BitVec.ofNat 64 dp) len.toBitVec hdpLen64, hdpBv, hlenBv]
+  exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
 
 private theorem eval_leaf_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {r : BareRom} {wbs : List UInt8} {nd : RomNode}
@@ -762,32 +777,18 @@ private theorem eval_leaf_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
             .store (t := i64) (Arg.imm 0) (Arg.var p_5.fst)
               (.ret (Arg.var p.fst, ()))))) mem := by
   rw [vmEvalLeaf_uint r nd wbs pos.toNat hopc] at hQ
-  refine call_read_uint hRU hmS hwLen hfitW ?_
-  cases hd : decodeUintAt (toBA wbs) pos.toNat with
-  | none =>
-    dsimp only; rw [hd] at hQ; c0_hsplit_nobound
-    · clear hc; c0_hstraight; exact hQ t0 t1 t2 mem hm
-    · exact (hc trivial).elim
-  | some pr =>
-    rcases pr with ⟨v, ep⟩; rw [hd] at hQ; intro m1 hm1
-    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hepLe
-    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 :=
-      bv64_ofNat_ne_max (Nat.lt_of_le_of_lt hepLe hfitW)
-    c0_hsplit_nobound
-    · exact absurd hc hne
-    · clear hc
-      have hm1T := array64_triple_rejoin hm1
-      c0_hstraight
-      refine wp_store_u64 outTn 0 (xs := [t0, t1, v.toBitVec]) (Nat.zero_lt_succ 2) hm1T rfl
-        fun m2 hm2 => ?_
-      dsimp only [Arg.val, List.set] at hm2; c0_hstraight
-      refine wp_store_u64 outTn 1 (xs := [0, t1, v.toBitVec])
-        (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm2 rfl fun m3 hm3 => ?_
-      dsimp only [Arg.val, List.set] at hm3; c0_hstraight
-      have htk0 : (tapeKindUint : UInt64).toBitVec = 0 := rfl
-      have ha0 : (0 : UInt64).toBitVec = 0 := rfl
-      dsimp only at hQ; rw [htk0, ha0] at hQ
-      exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
+  refine eval_leaf_read_uint_step hRU hmS hwLen hfitW
+    (fun hd => by rw [hd] at hQ; exact hQ t0 t1 t2 mem hm) fun v ep m1 hd _ hm1T => ?_
+  rw [hd] at hQ
+  refine wp_store_u64_idx outTn 0 (xs := [t0, t1, v.toBitVec]) (Nat.zero_lt_succ 2) hm1T rfl
+    fun m2 hm2 => ?_
+  refine wp_store_u64_idx outTn 1 (xs := [0, t1, v.toBitVec])
+    (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm2 rfl fun m3 hm3 => ?_
+  dsimp only [Arg.val, List.set] at hm3; c0_hsteps_nogrp_nobound
+  have htk0 : (tapeKindUint : UInt64).toBitVec = 0 := rfl
+  have ha0 : (0 : UInt64).toBitVec = 0 := rfl
+  dsimp only at hQ; rw [htk0, ha0] at hQ
+  exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
 
 private theorem eval_leaf_int_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {r : BareRom} {wbs : List UInt8} {nd : RomNode}
@@ -826,39 +827,25 @@ private theorem eval_leaf_int_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
                .store (t := i64) (Arg.var p_8.fst) (Arg.var p_10.fst)
                  (.ret (Arg.var p.fst, ())))))) mem := by
   rw [vmEvalLeaf_int r nd wbs pos.toNat hopc] at hQ
-  refine call_read_uint hRU hmS hwLen hfitW ?_
-  cases hd : decodeUintAt (toBA wbs) pos.toNat with
-  | none =>
-    dsimp only; rw [hd] at hQ; c0_hsplit_nobound
-    · clear hc; c0_hstraight; exact hQ t0 t1 t2 mem hm
-    · exact (hc trivial).elim
-  | some pr =>
-    rcases pr with ⟨u, ep⟩; rw [hd] at hQ; intro m1 hm1
-    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hepLe
-    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 :=
-      bv64_ofNat_ne_max (Nat.lt_of_le_of_lt hepLe hfitW)
-    c0_hsplit_nobound
-    · exact absurd hc hne
-    · clear hc
-      have hm1T := array64_triple_rejoin hm1
-      c0_hstraight
-      refine wp_store_u64 outTn 0 (xs := [t0, t1, u.toBitVec]) (Nat.zero_lt_succ 2) hm1T rfl
-        fun m2 hm2 => ?_
-      dsimp only [Arg.val, List.set] at hm2; c0_hstraight
-      refine wp_store_u64 outTn 1 (xs := [1, t1, u.toBitVec])
-        (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm2 rfl fun m3 hm3 => ?_
-      dsimp only [Arg.val, List.set] at hm3; c0_hstraight
-      refine wp_load_u64 outTn 2 (xs := [1, 0, u.toBitVec])
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm3 rfl ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      c0_hcall hZD; dsimp only [zigzagDecSpec]; rw [u64_ofBitVec_id u]; c0_hstraight
-      refine wp_store_u64 outTn 2 (xs := [1, 0, u.toBitVec])
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm3 rfl fun m4 hm4 => ?_
-      dsimp only [Arg.val, List.set] at hm4; c0_hstraight
-      have htk1 : (tapeKindInt : UInt64).toBitVec = 1 := rfl
-      have ha0 : (0 : UInt64).toBitVec = 0 := rfl
-      dsimp only at hQ; rw [htk1, ha0] at hQ
-      exact hQ m4 (by sep_frame hm4 using [imp_array_i64])
+  refine eval_leaf_read_uint_step hRU hmS hwLen hfitW
+    (fun hd => by rw [hd] at hQ; exact hQ t0 t1 t2 mem hm) fun u ep m1 hd _ hm1T => ?_
+  rw [hd] at hQ
+  refine wp_store_u64_idx outTn 0 (xs := [t0, t1, u.toBitVec]) (Nat.zero_lt_succ 2) hm1T rfl
+    fun m2 hm2 => ?_
+  refine wp_store_u64_idx outTn 1 (xs := [1, t1, u.toBitVec])
+    (Nat.succ_lt_succ (Nat.zero_lt_succ 1)) hm2 rfl fun m3 hm3 => ?_
+  dsimp only [Arg.val, List.set] at hm3
+  refine wp_load_u64_idx outTn 2 (xs := [1, 0, u.toBitVec])
+    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm3 rfl ?_
+  dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
+  c0_hcall hZD; dsimp only [zigzagDecSpec]; rw [u64_ofBitVec_id u]
+  refine wp_store_u64_idx outTn 2 (xs := [1, 0, u.toBitVec])
+    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm3 rfl fun m4 hm4 => ?_
+  dsimp only [Arg.val, List.set] at hm4; c0_hsteps_nogrp_nobound
+  have htk1 : (tapeKindInt : UInt64).toBitVec = 1 := rfl
+  have ha0 : (0 : UInt64).toBitVec = 0 := rfl
+  dsimp only at hQ; rw [htk1, ha0] at hQ
+  exact hQ m4 (by sep_frame hm4 using [imp_array_i64])
 
 private theorem eval_leaf_enum_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
     {r : BareRom} {wbs : List UInt8} {nd : RomNode}
@@ -916,64 +903,50 @@ private theorem eval_leaf_enum_ok {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hfitRL : (encodeRom r).data.toList.length < 2 ^ 60 := hfitR
   rw [vmEvalLeaf_enum r nd wbs pos.toNat hopc] at hQ
   have htagBd := romWf_enum_tags_bd hwf htid hndEq hopc
-  refine call_read_uint hRU hmS hwLen hfitW ?_
-  cases hd : decodeUintAt (toBA wbs) pos.toNat with
-  | none =>
-    dsimp only; rw [hd] at hQ; c0_hsplit_nobound
-    · clear hc; c0_hstraight; exact hQ t0 t1 t2 mem hm
-    · exact (hc trivial).elim
-  | some pr =>
-    rcases pr with ⟨tag, ep⟩; rw [hd] at hQ; intro m1 hm1
-    obtain ⟨_, hepLe, _⟩ := encodeUint_of_decodeUintAt hd; rw [toBA_size] at hepLe
-    have hne : BitVec.ofNat 64 ep ≠ 0xFFFFFFFFFFFFFFFF#64 :=
-      bv64_ofNat_ne_max (Nat.lt_of_le_of_lt hepLe hfitW)
+  refine eval_leaf_read_uint_step hRU hmS hwLen hfitW
+    (fun hd => by rw [hd] at hQ; exact hQ t0 t1 t2 mem hm) fun tag ep m1 hd _ hm1T => ?_
+  rw [hd] at hQ
+  have hm1R : (bytes rom (encodeRom r).data.toList ⋆
+      (bytes wire wbs ⋆ array64 outTn [t0, t1, tag.toBitVec] ⋆ R)) m1 := by fperm hm1T
+  refine wp_load_u64_idx outTn 2 (xs := [t0, t1, tag.toBitVec])
+    (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm1T rfl ?_
+  dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
+  have hoff64 : off.toNat + 16 < 2 ^ 64 :=
+    hoffNat ▸ Nat.lt_of_le_of_lt h16bd (Nat.lt_trans hfitRL (by decide))
+  have ha4 : (off + 4).toNat = 24 + 16 * tid.toNat + 4 :=
+    (bv64_add_nat_toNat off 4 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) hoff64)).trans
+      (congrArg (· + 4) hoffNat)
+  c0_hsteps_nogrp_nobound
+  refine call_rd_u32 hRD32 hm1R (n := 24 + 16 * tid.toNat + 4) ha4
+    (Nat.le_trans (Nat.add_le_add_left (by decide : 4 + 4 ≤ 16) _) h16bd) hfitRL
+    (by have h := encodeRom_node_a r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
+  have ha8 : (off + 8).toNat = 24 + 16 * tid.toNat + 8 :=
+    (bv64_add_nat_toNat off 8 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) hoff64)).trans
+      (congrArg (· + 8) hoffNat)
+  c0_hsteps_nogrp_nobound
+  refine call_rd_u64 hRD64 hm1R (n := 24 + 16 * tid.toNat + 8) ha8 h16bd hfitRL
+    (by have h := encodeRom_node_b r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
+  have haBv : (BitVec.ofNat 64 nd.a.toNat).toNat = nd.a.toNat := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nd.a.toNat_lt (by decide))]
+  have hbBv : nd.b.toBitVec.toNat = nd.b.toNat := rfl
+  c0_hcall hENUM
+  refine ⟨r, _, hm1R, hfitR, htbEq, by rw [haBv, hbBv]; exact htagBd, ?_⟩
+  rw [haBv, hbBv, u64_ofBitVec_id tag]
+  cases hok : romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat
+  · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
     c0_hsplit_nobound
-    · exact absurd hc hne
+    · clear hc; frecipe vmRet (hQ t0 t1 tag.toBitVec m1 (by sep_frame hm1T using [imp_array_i64]))
+    · exact absurd rfl hc
+  · simp only [hok, ↓reduceIte] at hQ ⊢
+    c0_hsplit_nobound
+    · exact absurd hc (by decide)
     · clear hc
-      have hm1T := array64_triple_rejoin hm1
-      have hm1R : (bytes rom (encodeRom r).data.toList ⋆
-          (bytes wire wbs ⋆ array64 outTn [t0, t1, tag.toBitVec] ⋆ R)) m1 := by fperm hm1T
-      c0_hstraight
-      refine wp_load_u64 outTn 2 (xs := [t0, t1, tag.toBitVec])
-        (Nat.succ_lt_succ (Nat.succ_lt_succ (Nat.zero_lt_succ 0))) hm1T rfl ?_
-      dsimp only [List.getElem_cons_succ, List.getElem_cons_zero]
-      have hoff64 : off.toNat + 16 < 2 ^ 64 :=
-        hoffNat ▸ Nat.lt_of_le_of_lt h16bd (Nat.lt_trans hfitRL (by decide))
-      have ha4 : (off + 4).toNat = 24 + 16 * tid.toNat + 4 :=
-        (bv64_add_nat_toNat off 4 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) hoff64)).trans
-          (congrArg (· + 4) hoffNat)
-      c0_hstraight
-      refine call_rd_u32 hRD32 hm1R (n := 24 + 16 * tid.toNat + 4) ha4
-        (Nat.le_trans (Nat.add_le_add_left (by decide : 4 + 4 ≤ 16) _) h16bd) hfitRL
-        (by have h := encodeRom_node_a r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
-      have ha8 : (off + 8).toNat = 24 + 16 * tid.toNat + 8 :=
-        (bv64_add_nat_toNat off 8 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) hoff64)).trans
-          (congrArg (· + 8) hoffNat)
-      c0_hstraight
-      refine call_rd_u64 hRD64 hm1R (n := 24 + 16 * tid.toNat + 8) ha8 h16bd hfitRL
-        (by have h := encodeRom_node_b r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
-      have haBv : (BitVec.ofNat 64 nd.a.toNat).toNat = nd.a.toNat := by
-        rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans nd.a.toNat_lt (by decide))]
-      have hbBv : nd.b.toBitVec.toNat = nd.b.toNat := rfl
-      c0_hcall hENUM
-      refine ⟨r, _, hm1R, hfitR, htbEq, by rw [haBv, hbBv]; exact htagBd, ?_⟩
-      rw [haBv, hbBv, u64_ofBitVec_id tag]
-      cases hok : romEnumSearch r.tags nd.a.toNat tag 0 nd.b.toNat
-      · simp only [hok, Bool.false_eq_true, ↓reduceIte] at hQ ⊢
-        c0_hsplit_nobound
-        · clear hc; c0_hstraight
-          exact hQ t0 t1 tag.toBitVec m1 (by sep_frame hm1T using [imp_array_i64])
-        · exact absurd rfl hc
-      · simp only [hok, ↓reduceIte] at hQ ⊢
-        c0_hsplit_nobound
-        · exact absurd hc (by decide)
-        · clear hc
-          refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
-          dsimp only [Arg.val] at hm3; c0_hstraight
-          have htk8 : (tapeKindEnum : UInt64).toBitVec = 8 := rfl
-          have ha0 : (0 : UInt64).toBitVec = 0 := rfl
-          rw [htk8, ha0] at hQ
-          exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
+      refine wp_store_triple_u64 hm1T fun m3 hm3 => ?_
+      dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
+      have htk8 : (tapeKindEnum : UInt64).toBitVec = 8 := rfl
+      have ha0 : (0 : UInt64).toBitVec = 0 := rfl
+      rw [htk8, ha0] at hQ
+      exact hQ m3 (by sep_frame hm3 using [imp_array_i64])
 
 public theorem bare_eval_leaf_wp (Γ : Env)
     (hRD16 : Γ.Has "bare_rd_u16" rdU16Spec)
@@ -1017,7 +990,7 @@ public theorem bare_eval_leaf_wp (Γ : Env)
       (bytes rom (encodeRom r).data.toList ⋆ array (t := i64) outTn [t0, t1] ⋆ R)) mem := by
     have hm' := hm; rw [array_triple_split] at hm'; fperm hm'
   unfold Func.wp bare_eval_leaf_body
-  c0_hstraight
+  c0_hsteps_nogrp_nobound
   refine call_rd_u32 hRD32 hmR (n := 4) rfl h4bd hfitRL
     (by rw [toBA_encodeRom]; exact encodeRom_header_nTypes r) ?_
   have hntBv : (BitVec.ofNat 64 (UInt32.ofNat r.nodes.size).toNat).toNat = r.nodes.size := by
@@ -1035,7 +1008,7 @@ public theorem bare_eval_leaf_wp (Γ : Env)
   have htid32 : tid.toNat < 2 ^ 32 := Nat.lt_trans htid hN32
   have hnoEq : (24 + (tid <<< (4 : Nat))).toNat = 24 + 16 * tid.toNat :=
     rom_node_off_toNat htid32
-  c0_hstraight
+  c0_hsteps_nogrp_nobound
   refine wp_load_u8 rom (24 + 16 * tid.toNat) (Nat.lt_of_lt_of_le (Nat.lt_add_of_pos_right
       (by decide)) h16bd) h64R hmR
     (by dsimp only [Arg.val]; exact rom_node_addr rom tid htid32) ?_
@@ -1045,21 +1018,19 @@ public theorem bare_eval_leaf_wp (Γ : Env)
   c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opUint) ((bv64_eq_iff_u8_toNat (k := 0) (by decide)).mp hc)
-    clear hc; c0_hstraight; exact eval_leaf_uint_ok hRU hm hmS hwLen hfitW hopc hQ
+    clear hc; frecipe vmRet (eval_leaf_uint_ok hRU hm hmS hwLen hfitW hopc hQ)
   have hn0 := hc; clear hc; c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opInt) ((bv64_eq_iff_u8_toNat (k := 1) (by decide)).mp hc)
-    clear hc; c0_hstraight; exact eval_leaf_int_ok hRU hZD hm hmS hwLen hfitW hopc hQ
+    clear hc; frecipe vmRet (eval_leaf_int_ok hRU hZD hm hmS hwLen hfitW hopc hQ)
   have hn1 := hc; clear hc; c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opFixed)
       ((bv64_eq_iff_u8_toNat (k := 2) (by decide)).mp hc)
     clear hc; rw [vmEvalLeaf_fixed r nd wbs pos.toNat hopc] at hQ
-    c0_hstraight
-    refine wp_load_u8 rom (24 + 16 * tid.toNat + 1)
-      (Nat.lt_of_lt_of_le (Nat.add_lt_add_left (by decide : 1 < 16) _) h16bd) h64R hmR
-      (by dsimp only [Arg.val]; exact rom_node_field_addr rom tid htid32 (by decide)) ?_
-    rw [encodeRom_node_flags r htid, hndEq]; c0_hstraight
+    refine wp_load_rom_flags htid hfitR hmR
+      (by dsimp only [Arg.val]; apply BitVec.eq_of_toNat_eq; frecipe romOff) ?_
+    rw [hndEq]; c0_hsteps_nogrp_nobound
     refine call_rd_u64 hRD64 hmR (n := 24 + 16 * tid.toNat + 8)
       (rom_node_off_add_toNat htid32 (by decide)) h16bd hfitRL
       (by have h := encodeRom_node_b r htid; rw [← toBA_encodeRom, hndEq] at h; exact h) ?_
@@ -1068,7 +1039,7 @@ public theorem bare_eval_leaf_wp (Γ : Env)
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen pos hposLe] at hc
       have hgt' : ¬ (pos.toNat + nd.b.toNat ≤ wbs.length) := fun h =>
         Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-      clear hc; c0_hstraight; simp only [hgt', ↓reduceIte] at hQ; exact hQ t0 t1 t2 mem hm
+      clear hc; simp only [hgt', ↓reduceIte] at hQ; frecipe vmRet (hQ t0 t1 t2 mem hm)
     · change ¬ ((2 ^ 64 - pos.toNat + wireLen.toNat) % 2 ^ 64 < nd.b.toNat) at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen pos hposLe] at hc
       have hle' : pos.toNat + nd.b.toNat ≤ wbs.length := by
@@ -1079,7 +1050,7 @@ public theorem bare_eval_leaf_wp (Γ : Env)
           ((bv64_eq_iff_u8_toNat (k := 3) (by decide)).mp hc)
         clear hc; simp only [hfl, beq_self_eq_true, ↓reduceIte] at hQ
         refine wp_store_triple_u64 hmT fun m3 hm3 => ?_
-        dsimp only [Arg.val] at hm3; c0_hstraight
+        dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
         rw [bv64_add_bv_eq pos nd.b.toBitVec
           (Nat.lt_of_le_of_lt hle' (Nat.lt_trans hfitW (by decide)))]
         have huPos : (UInt64.ofNat pos.toNat).toBitVec = pos := u64_ofNat_of_toNat pos
@@ -1088,7 +1059,6 @@ public theorem bare_eval_leaf_wp (Γ : Env)
       · have hflNe : nd.flags ≠ fixedFlagData := fun h =>
           hc ((bv64_eq_iff_u8_toNat (k := 3) (by decide)).mpr (by rw [h]; rfl))
         clear hc; simp only [beq_false_of_ne hflNe, Bool.false_eq_true, ↓reduceIte] at hQ
-        c0_hstraight
         exact eval_leaf_fixed_scalar_ok hRD16 hRD32 hRD64 hmW hmT hfitW hle'
           (romWf_fixed_scalar_blen hwf htid hndEq hopc hflNe) hQ
   have hn2 := hc; clear hc; c0_hsplit_nobound
@@ -1098,11 +1068,10 @@ public theorem bare_eval_leaf_wp (Γ : Env)
     clear hc; rw [vmEvalLeaf_bool r nd wbs pos.toNat hopc] at hQ
     c0_hsplit_nobound
     · have hge' : ¬ (pos.toNat < wbs.length) := Nat.not_lt_of_ge (hwLen ▸ hc)
-      clear hc; c0_hstraight; simp only [hge', ↓reduceDIte] at hQ; exact hQ t0 t1 t2 mem hm
+      clear hc; simp only [hge', ↓reduceDIte] at hQ; frecipe vmRet (hQ t0 t1 t2 mem hm)
     · have hlt' : pos.toNat < wbs.length := Nat.lt_of_not_le (hwLen ▸ hc)
-      clear hc; simp only [hlt', ↓reduceDIte] at hQ; c0_hstraight
-      refine wp_load_u8 wire pos.toNat hlt' h64W hmW
-        (by dsimp only [Arg.val]; congr 1; exact (bv64_ofNat_toNat pos).symm) ?_
+      clear hc; simp only [hlt', ↓reduceDIte] at hQ
+      refine wp_load_u8_at wire pos.toNat hlt' h64W hmW (bv64_ofNat_toNat pos).symm ?_
       have hbvNat := zext8_ofNat_toNat (wbs[pos.toNat]'hlt')
       c0_hsplit_nobound
       · rw [Nat.mod_eq_of_lt (wbs[pos.toNat]'hlt').toNat_lt,
@@ -1111,13 +1080,13 @@ public theorem bare_eval_leaf_wp (Γ : Env)
           Nat.ne_of_gt (Nat.lt_trans Nat.zero_lt_one hc) (congrArg UInt8.toNat h)
         have hne1 : (wbs[pos.toNat]'hlt' == 1) = false := beq_false_of_ne fun h =>
           Nat.ne_of_gt hc (congrArg UInt8.toNat h)
-        clear hc; c0_hstraight
-        simp only [hne0, hne1, Bool.false_eq_true, ↓reduceIte] at hQ; exact hQ t0 t1 t2 mem hm
+        clear hc; simp only [hne0, hne1, Bool.false_eq_true, ↓reduceIte] at hQ
+        frecipe vmRet (hQ t0 t1 t2 mem hm)
       · rw [Nat.mod_eq_of_lt (wbs[pos.toNat]'hlt').toNat_lt,
           Nat.mod_eq_of_lt (Nat.lt_trans (wbs[pos.toNat]'hlt').toNat_lt (by decide))] at hc
         have hle1' : (wbs[pos.toNat]'hlt').toNat ≤ 1 := Nat.le_of_not_lt hc; clear hc
         refine wp_store_triple_u64 hmT fun m3 hm3 => ?_
-        dsimp only [Arg.val] at hm3; c0_hstraight
+        dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
         change Q (pos + BitVec.ofNat 64 1, ()) m3
         rw [bv64_add_nat_eq pos 1 (Nat.lt_of_le_of_lt hlt' (Nat.lt_trans hfitW (by decide)))]
         have htk3 : (tapeKindBool : UInt64).toBitVec = 3 := rfl
@@ -1145,7 +1114,7 @@ public theorem bare_eval_leaf_wp (Γ : Env)
       ((bv64_eq_iff_u8_toNat (k := 4) (by decide)).mp hc)
     clear hc; rw [vmEvalLeaf_void r nd wbs pos.toNat hposLe hopc] at hQ
     refine wp_store_triple_u64 hmT fun m3 hm3 => ?_
-    dsimp only [Arg.val] at hm3; c0_hstraight
+    dsimp only [Arg.val] at hm3; c0_hsteps_nogrp_nobound
     have htk4 : (tapeKindVoid : UInt64).toBitVec = 4 := rfl
     have ha0 : (0 : UInt64).toBitVec = 0 := rfl
     dsimp only at hQ; rw [htk4, ha0, bv64_ofNat_toNat pos] at hQ
@@ -1153,21 +1122,20 @@ public theorem bare_eval_leaf_wp (Γ : Env)
   have hn4 := hc; clear hc; c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opStr) ((bv64_eq_iff_u8_toNat (k := 5) (by decide)).mp hc)
-    clear hc; c0_hstraight; exact eval_leaf_str_ok hRU hUTF hm hmS hwLen hfitW hopc hQ
+    clear hc; frecipe vmRet (eval_leaf_str_ok hRU hUTF hm hmS hwLen hfitW hopc hQ)
   have hn5 := hc; clear hc; c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opDataVar)
       ((bv64_eq_iff_u8_toNat (k := 6) (by decide)).mp hc)
-    clear hc; c0_hstraight; exact eval_leaf_datavar_ok hRU hm hmS hwLen hfitW hopc hQ
+    clear hc; frecipe vmRet (eval_leaf_datavar_ok hRU hm hmS hwLen hfitW hopc hQ)
   have hn6 := hc; clear hc; c0_hsplit_nobound
   next =>
     have hopc := u8_eq_of_toNat (b := opEnum) ((bv64_eq_iff_u8_toNat (k := 7) (by decide)).mp hc)
-    clear hc; c0_hstraight
-    exact eval_leaf_enum_ok hRD32 hRD64 hRU hENUM hm hmS hwf hfitR hwLen hfitW
-      htid hndEq h16bd hopc htbEq hnoEq hQ
-  have hn7 := hc; clear hc; c0_hstraight
+    clear hc; frecipe vmRet (eval_leaf_enum_ok hRD32 hRD64 hRU hENUM hm hmS hwf hfitR hwLen hfitW
+      htid hndEq h16bd hopc htbEq hnoEq hQ)
+  have hn7 := hc; clear hc
   rw [eval_leaf_nonleaf_none hn0 hn1 hn2 hn3 hn4 hn5 hn6 hn7] at hQ
-  exact hQ t0 t1 t2 mem hm
+  frecipe vmRet (hQ t0 t1 t2 mem hm)
 
 /-! ## 4. Tape Encoder Helper Lemmas & `bare_encode_tape_wp` (`<= std3`) -/
 
@@ -1505,16 +1473,14 @@ private theorem encode_tape_kind_data_fixed_ok {Γ : Env} {Q : Post [i64]} {X : 
   c0_hsplit_nobound
   · have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := fun h =>
       Nat.not_lt_of_ge (Nat.le_trans (Nat.le_add_right _ _) h) (hwLen ▸ hc)
-    clear hc; c0_hstraight
-    exact hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte])
+    clear hc; frecipe vmRet (hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte]))
   · have haLeW : av.toNat ≤ wbs.length := Nat.le_of_not_lt (hwLen ▸ hc)
     clear hc; c0_hsplit_nobound
     · change (2 ^ 64 - av.toBitVec.toNat + wireLen.toNat) % 2 ^ 64 < bv.toNat at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW, havNat] at hc
       have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := fun h =>
         Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-      clear hc; c0_hstraight
-      exact hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte])
+      clear hc; frecipe vmRet (hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte]))
     · change ¬ ((2 ^ 64 - av.toBitVec.toNat + wireLen.toNat) % 2 ^ 64 < bv.toNat) at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW, havNat] at hc
       have habLeW : av.toNat + bv.toNat ≤ wbs.length := by
@@ -1527,7 +1493,7 @@ private theorem encode_tape_kind_data_fixed_ok {Γ : Env} {Q : Post [i64]} {X : 
       c0_hsplit_nobound
       · change (2 ^ 64 - opos.toNat + outCap.toNat) % 2 ^ 64 < bv.toNat at hc
         rw [← BitVec.toNat_sub, bv64_sub_toNat_of outCap hcap opos hoposLe] at hc
-        have hgtO' := hc; clear hc; c0_hstraight
+        have hgtO' := hc; clear hc; c0_hsteps_nogrp_nobound
         refine hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => by
           have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
             nodes enc hdec henc hsz
@@ -1542,7 +1508,7 @@ private theorem encode_tape_kind_data_fixed_ok {Γ : Env} {Q : Post [i64]} {X : 
         clear hc; c0_hcall hCB
         refine ⟨wbs, obs', bytes tape tbs ⋆ R, by fperm hml, habLeW,
           hobsLen.symm ▸ hleO', hfitW, hobsLen.symm ▸ hfitO, ?_⟩
-        intro obs1 m1 hlen1 hpre1 hdrop1 hm1; c0_hstraight
+        intro obs1 m1 hlen1 hpre1 hdrop1 hm1; c0_hsteps_nogrp_nobound
         rw [havNat] at hdrop1; rw [hbvNat] at hdrop1 ⊢
         have htk1 : obs1.take (opos.toNat + bv.toNat) =
             (pEnc ++ (toBA wbs).extract av.toNat (av.toNat + bv.toNat)).data.toList := by
@@ -1694,7 +1660,7 @@ private theorem encode_tape_store_flag_ok {Γ : Env} {Q : Post [i64]} {X : XPost
     hobsLen.symm ▸ Nat.le_of_lt (Nat.lt_trans hfitO (by decide))
   have hmO : (bytes out obs' ⋆ (bytes wire wbs ⋆ bytes tape tbs ⋆ R)) ml := by fperm hml
   refine wp_store_u8 out opos.toNat hlt' h64 hmO haddr fun m1 hm1 => ?_
-  dsimp only [Arg.val] at hm1; c0_hstraight
+  dsimp only [Arg.val] at hm1; c0_hsteps_nogrp_nobound
   have hfl8 : (BitVec.setWidth 8 flag.toBitVec).toNat = flag.toNat := by
     rw [BitVec.toNat_setWidth]
     exact Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt hflLe1 (by decide))
@@ -1767,7 +1733,7 @@ private theorem encode_tape_write_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost
         0xFFFFFFFFFFFFFFFF#64 := bv64_ofNat_ne_max hfit60
     c0_hsplit_nobound
     · exact absurd hc hne
-    · clear hc; c0_hstraight
+    · clear hc; c0_hsteps_nogrp_nobound
       refine hStep _ obs1 m1 _ (hlen1.trans hobsLen) (by fperm hm1) hndE ?_ ?_ ?_
       · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfit64, hoposEq, ByteArray.size_append]; rfl
       · rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hfit64]; exact hobsLen ▸ hfit
@@ -1776,7 +1742,7 @@ private theorem encode_tape_write_uint_ok {Γ : Env} {Q : Post [i64]} {X : XPost
   · simp only [hfit, ↓reduceIte]
     intro obs1 m1 hlen1 hm1
     c0_hsplit_nobound
-    · clear hc; c0_hstraight
+    · clear hc; c0_hsteps_nogrp_nobound
       refine hRetFail obs1 m1 (hlen1.trans hobsLen) (by fperm hm1)
         fun nodes enc hdec henc hsz => by
         have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
@@ -1841,16 +1807,14 @@ private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X :
   c0_hsplit_nobound
   · have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := fun h =>
       Nat.not_lt_of_ge (Nat.le_trans (Nat.le_add_right _ _) h) (hwLen ▸ hc)
-    clear hc; c0_hstraight
-    exact hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte])
+    clear hc; frecipe vmRet (hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte]))
   · have haLeW : av.toNat ≤ wbs.length := Nat.le_of_not_lt (hwLen ▸ hc)
     clear hc; c0_hsplit_nobound
     · change (2 ^ 64 - av.toBitVec.toNat + wireLen.toNat) % 2 ^ 64 < bv.toNat at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW, havNat] at hc
       have hnt : ¬ (av.toNat + bv.toNat ≤ wbs.length) := fun h =>
         Nat.not_lt_of_ge (Nat.le_sub_of_add_le' h) hc
-      clear hc; c0_hstraight
-      exact hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte])
+      clear hc; frecipe vmRet (hFailNone (by rw [hndSpec]; simp only [hnt, ↓reduceIte]))
     · change ¬ ((2 ^ 64 - av.toBitVec.toNat + wireLen.toNat) % 2 ^ 64 < bv.toNat) at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of wireLen hwLen av.toBitVec haLeW, havNat] at hc
       have habLeW : av.toNat + bv.toNat ≤ wbs.length := by
@@ -1883,7 +1847,7 @@ private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X :
                 outCap.toNat) % 2 ^ 64 < bv.toNat at hc
             rw [← BitVec.toNat_sub,
               bv64_sub_toNat_of outCap hcap _ (by rw [hop1Nat]; exact hop1Le), hop1Nat] at hc
-            have hgtO' := hc; clear hc; c0_hstraight
+            have hgtO' := hc; clear hc; c0_hsteps_nogrp_nobound
             refine hRetFail obs1 m1 (hlen1.trans hobsLen) (by fperm hm1)
               fun nodes enc hdec henc hsz => by
               have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
@@ -1904,7 +1868,7 @@ private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X :
             have hobs1Eq := hlen1.trans hobsLen
             refine ⟨wbs, obs1, bytes tape tbs ⋆ R, by fperm hm1, habLeW,
               by rw [hop1Nat, hobs1Eq]; exact hleO', hfitW, hobs1Eq.symm ▸ hfitO, ?_⟩
-            intro obs2 m2 hlen2 hpre2 hdrop2 hm2; c0_hstraight
+            intro obs2 m2 hlen2 hpre2 hdrop2 hm2; c0_hsteps_nogrp_nobound
             have htk1 : obs1.take (opos.toNat + (encodeUint bv).size) =
                 (pEnc ++ encodeUint bv).data.toList := by
               rw [ba_append_toList]
@@ -1930,7 +1894,7 @@ private theorem encode_tape_kind_str_datavar_ok {Γ : Env} {Q : Post [i64]} {X :
       · simp only [hfit1, ↓reduceIte]
         intro obs1 m1 hlen1 hm1
         c0_hsplit_nobound
-        · clear hc; c0_hstraight
+        · clear hc; c0_hsteps_nogrp_nobound
           refine hRetFail obs1 m1 (hlen1.trans hobsLen) (by fperm hm1)
             fun nodes enc hdec henc hsz => by
             have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
@@ -2000,7 +1964,7 @@ private theorem encode_tape_kind_fixed_ok {Γ : Env} {Q : Post [i64]} {X : XPost
           bv64_ofNat_ne_max hfit60
         c0_hsplit_nobound
         · exact absurd hc hne
-        · clear hc; c0_hstraight
+        · clear hc; c0_hsteps_nogrp_nobound
           have hszEnc : (encodeFixedLE av.toNat (bv.toNat % 256 ^ av.toNat)).size = av.toNat :=
             encodeFixedLE_size _ _
           refine hStep _ obs1 m1 _ (hlen1.trans hobsLen) (by fperm hm1) hndE ?_ ?_ ?_
@@ -2011,7 +1975,7 @@ private theorem encode_tape_kind_fixed_ok {Γ : Env} {Q : Post [i64]} {X : XPost
             exact take_append_of_slice hlen1 hfit hpre1 htake hdrop1
       · simp only [hfit, ↓reduceIte]
         c0_hsplit_nobound
-        · clear hc; c0_hstraight
+        · clear hc; c0_hsteps_nogrp_nobound
           exact hRetFail obs' ml hobsLen hml fun nodes enc hdec henc hsz => by
             have hge := encode_tape_split_size_le hprefDec hndDec h24mul h24 hprefEnc hndE
               nodes enc hdec henc hsz
@@ -2021,17 +1985,33 @@ private theorem encode_tape_kind_fixed_ok {Γ : Env} {Q : Post [i64]} {X : XPost
   · have ha1 := hc; clear hc; c0_hsplit_nobound
     · have ha2 := hc; clear hc; c0_hsplit_nobound
       · have ha4 := hc; clear hc; c0_hsplit_nobound
-        · have ha8 := hc; clear hc; c0_hstraight
-          exact hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec hndDec h24mul
-            h24 (encode_tape_fixed_scalar_none hkv2 ha1 ha2 ha4 ha8))
-        · have h := congrArg BitVec.toNat hc; clear hc; c0_hstraight
-          exact hDoWF (Or.inr (Or.inr (Or.inr h)))
-      · have h := congrArg BitVec.toNat hc; clear hc; c0_hstraight
-        exact hDoWF (Or.inr (Or.inr (Or.inl h)))
-    · have h := congrArg BitVec.toNat hc; clear hc; c0_hstraight
-      exact hDoWF (Or.inr (Or.inl h))
-  · have h := congrArg BitVec.toNat hc; clear hc; c0_hstraight
-    exact hDoWF (Or.inl h)
+        · have ha8 := hc; clear hc
+          frecipe vmRet (hRetFail obs' ml hobsLen hml (encode_tape_split_none_false hprefDec
+            hndDec h24mul h24 (encode_tape_fixed_scalar_none hkv2 ha1 ha2 ha4 ha8)))
+        · have h := congrArg BitVec.toNat hc; clear hc
+          frecipe vmRet (hDoWF (Or.inr (Or.inr (Or.inr h))))
+      · have h := congrArg BitVec.toNat hc; clear hc
+        frecipe vmRet (hDoWF (Or.inr (Or.inr (Or.inl h))))
+    · have h := congrArg BitVec.toNat hc; clear hc
+      frecipe vmRet (hDoWF (Or.inr (Or.inl h)))
+  · have h := congrArg BitVec.toNat hc; clear hc
+    frecipe vmRet (hDoWF (Or.inl h))
+
+local fc_recipe! stepEncodeFlag (flag hSpec hStepK) := "
+  c0_hsplit_nobound
+  · have hgt : 1 < ($flag).toNat := hc; clear hc
+    frecipe vmRet (encode_tape_flag_gt1_fail hml hobsLen hprefDec hndDec h24mul h24 $hSpec
+      hgt hRetFail)
+  · have hflLe1 : ($flag).toNat ≤ 1 := Nat.le_of_not_lt hc; clear hc; c0_hsplit_nobound
+    · have hcapB : obs.length ≤ opos.toNat := hcap ▸ hc; clear hc
+      frecipe vmRet (encode_tape_flag_cap_fail hml hobsLen hoposEq hprefDec hndDec h24mul h24
+        hprefEnc $hSpec hcapB hRetFail)
+    · have hopLt : opos.toNat < obs.length := Nat.lt_of_not_le (hcap ▸ hc); clear hc
+      c0_hsteps_nogrp_nobound
+      exact encode_tape_store_flag_ok hml hobsLen hfitO hoposEq htake $hSpec hflLe1 hopLt
+        (by dsimp only [Arg.val]; try rw [BitVec.mul_one]
+            exact congrArg (out + ·) (bv64_ofNat_toNat opos).symm) $hStepK
+"
 
 public theorem bare_encode_tape_wp (Γ : Env)
     (hRD64 : Γ.Has "bare_rd_u64" rdU64Spec)
@@ -2063,7 +2043,7 @@ public theorem bare_encode_tape_wp (Γ : Env)
         encodeTapeNodes (toBA wbs) pref = some pEnc)
     (fun (toff, _, ()) _ => tbs.length - toff.toNat)
     (fun J hJ => ?_) (fun J (toff, opos, ()) ml hinv ih => ?_)
-  · c0_hstraight
+  · c0_hsteps_nogrp_nobound
     refine hJ _ mem ⟨obs, [], ByteArray.empty, hm, rfl, Nat.zero_le _, rfl,
       Nat.zero_le _, rfl, List.take_zero, ?_, rfl⟩
     show decodeTapeNodesAt 0 (toBA tbs) 0 = some ([], 0)
@@ -2099,10 +2079,10 @@ public theorem bare_encode_tape_wp (Γ : Env)
       have hFailNone : encodeTapeNode (toBA wbs) nd = none → Q (0xFFFFFFFFFFFFFFFF#64, ()) ml :=
         fun hnone => hRetFail obs' ml hobsLen hml
           (encode_tape_split_none_false hprefDec hndDec h24mul h24 hnone)
-      refine call_rd_u64 hRD64 hmlT rfl hbd8 hfitT hkDec ?_; c0_hstraight
+      refine call_rd_u64 hRD64 hmlT rfl hbd8 hfitT hkDec ?_; c0_hsteps_nogrp_nobound
       refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 8)
         (bv64_add_nat_toNat toff 8 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) htoff24_64))
-        hbd16 hfitT haDec ?_; c0_hstraight
+        hbd16 hfitT haDec ?_; c0_hsteps_nogrp_nobound
       refine call_rd_u64 hRD64 hmlT (n := toff.toNat + 16)
         (bv64_add_nat_toNat toff 16 (Nat.lt_trans (Nat.add_lt_add_left (by decide) _) htoff24_64))
         hbd24 hfitT hbDec ?_
@@ -2115,7 +2095,7 @@ public theorem bare_encode_tape_wp (Γ : Env)
           opos1.toNat ≤ obs.length →
           obs1.take opos1.toNat = (pEnc ++ nEnc).data.toList →
           Jstep (opos1, ()) m1 := fun opos1 obs1 m1 nEnc hlen1 hm1 hndE hop1 hop1Le htk1 => by
-        refine hJstep (opos1, ()) m1 ?_; c0_hstraight
+        refine hJstep (opos1, ()) m1 ?_; c0_hsteps_nogrp_nobound
         have ht24 : (toff + 24).toNat = toff.toNat + 24 := bv64_add_nat_toNat toff 24 htoff24_64
         refine ih (toff + 24, opos1, ()) m1
           (by dsimp only; rw [ht24]; exact Nat.sub_lt_sub_left (Nat.lt_of_lt_of_le
@@ -2145,24 +2125,22 @@ public theorem bare_encode_tape_wp (Γ : Env)
           hprefDec hndDec h24mul h24 hprefEnc hndE hRetFail hStepOk
       clear hJwu
       c0_hsplit_nobound
-      next => c0_hstraight; exact hDoWU (Or.inl ((hU64Eq 0 (by decide)).mp hc))
+      next => frecipe vmRet (hDoWU (Or.inl ((hU64Eq 0 (by decide)).mp hc)))
       have hk0 := hc; clear hc; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoWU (Or.inr (Or.inl ((hU64Eq 8 (by decide)).mp hc)))
+      next => frecipe vmRet (hDoWU (Or.inr (Or.inl ((hU64Eq 8 (by decide)).mp hc))))
       have hk8 := hc; clear hc; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoWU (Or.inr (Or.inr (Or.inl ((hU64Eq 10 (by decide)).mp hc))))
+      next => frecipe vmRet (hDoWU (Or.inr (Or.inr (Or.inl ((hU64Eq 10 (by decide)).mp hc)))))
       have hk10 := hc; clear hc; c0_hsplit_nobound
       next =>
-        c0_hstraight
-        exact hDoWU (Or.inr (Or.inr (Or.inr (Or.inl ((hU64Eq 12 (by decide)).mp hc)))))
+        frecipe vmRet (hDoWU (Or.inr (Or.inr (Or.inr (Or.inl ((hU64Eq 12 (by decide)).mp hc))))))
       have hk12 := hc; clear hc; c0_hsplit_nobound
       next =>
-        c0_hstraight
-        exact hDoWU (Or.inr (Or.inr (Or.inr (Or.inr ((hU64Eq 13 (by decide)).mp hc)))))
+        frecipe vmRet (hDoWU (Or.inr (Or.inr (Or.inr (Or.inr ((hU64Eq 13 (by decide)).mp hc))))))
       have hk13 := hc; clear hc hDoWU
       refine wp_unroll_group fun J1 hJ1 => ?_
       have hStep1 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ1 (opos1, ()) m1
-          (by c0_hstraight; exact hStepOk opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStepOk opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ1 hStepOk; c0_hsplit_nobound
       next =>
         have hk1 := (hU64Eq 1 (by decide)).mp hc; clear hc
@@ -2178,7 +2156,7 @@ public theorem bare_encode_tape_wp (Γ : Env)
       refine wp_unroll_group fun J2 hJ2 => ?_
       have hStep2 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ2 (opos1, ()) m1
-          (by c0_hstraight; exact hStep1 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStep1 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ2 hStep1; c0_hsplit_nobound
       next =>
         have hk2 := (hU64Eq 2 (by decide)).mp hc; clear hc
@@ -2188,28 +2166,17 @@ public theorem bare_encode_tape_wp (Γ : Env)
       refine wp_unroll_group fun J3 hJ3 => ?_
       have hStep3 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ3 (opos1, ()) m1
-          (by c0_hstraight; exact hStep2 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStep2 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ3 hStep2; c0_hsplit_nobound
       next =>
         have hSpec := encodeTapeNode_bool (wbs := wbs) (av := av) (bv := bv)
           ((hU64Eq 3 (by decide)).mp hc)
-        clear hc; c0_hsplit_nobound
-        · have hgt : 1 < bv.toNat := hc; clear hc; c0_hstraight
-          exact encode_tape_flag_gt1_fail hml hobsLen hprefDec hndDec h24mul h24 hSpec hgt hRetFail
-        · have hflLe1 : bv.toNat ≤ 1 := Nat.le_of_not_lt hc; clear hc; c0_hsplit_nobound
-          · have hcapB : obs.length ≤ opos.toNat := hcap ▸ hc; clear hc; c0_hstraight
-            exact encode_tape_flag_cap_fail hml hobsLen hoposEq hprefDec hndDec h24mul h24
-              hprefEnc hSpec hcapB hRetFail
-          · have hopLt : opos.toNat < obs.length := Nat.lt_of_not_le (hcap ▸ hc); clear hc
-            c0_hstraight
-            exact encode_tape_store_flag_ok hml hobsLen hfitO hoposEq htake hSpec hflLe1 hopLt
-              (by dsimp only [Arg.val]; try rw [BitVec.mul_one]
-                  exact congrArg (out + ·) (bv64_ofNat_toNat opos).symm) hStep3
+        clear hc; frecipe stepEncodeFlag bv hSpec hStep3
       have hnk3 := hc; clear hc
       refine wp_unroll_group fun J4 hJ4 => ?_
       have hStep4 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ4 (opos1, ()) m1
-          (by c0_hstraight; exact hStep3 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStep3 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ4 hStep3
       have hDoNop : (kv = tapeKindVoid ∨ kv = tapeKindListFixed ∨ kv = tapeKindStruct) →
           J4 (opos, ()) ml := fun hk =>
@@ -2217,16 +2184,16 @@ public theorem bare_encode_tape_wp (Γ : Env)
           (by rw [hoposEq, ByteArray.append_empty]) hoposLe
           (by rw [ByteArray.append_empty]; exact htake)
       c0_hsplit_nobound
-      next => c0_hstraight; exact hDoNop (Or.inl ((hU64Eq 4 (by decide)).mp hc))
+      next => frecipe vmRet (hDoNop (Or.inl ((hU64Eq 4 (by decide)).mp hc)))
       have hnk4 := hc; clear hc; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoNop (Or.inr (Or.inl ((hU64Eq 11 (by decide)).mp hc)))
+      next => frecipe vmRet (hDoNop (Or.inr (Or.inl ((hU64Eq 11 (by decide)).mp hc))))
       have hnk11 := hc; clear hc; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoNop (Or.inr (Or.inr ((hU64Eq 14 (by decide)).mp hc)))
+      next => frecipe vmRet (hDoNop (Or.inr (Or.inr ((hU64Eq 14 (by decide)).mp hc))))
       have hnk14 := hc; clear hc hDoNop
       refine wp_unroll_group fun J5 hJ5 => ?_
       have hStep5 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ5 (opos1, ()) m1
-          (by c0_hstraight; exact hStep4 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStep4 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ5 hStep4
       refine wp_unroll_group fun Jsd hJsd => ?_
       have hDoSD : (kv = tapeKindStr ∨ kv = tapeKindDataVar) → Jsd () ml := fun hk => by
@@ -2234,14 +2201,14 @@ public theorem bare_encode_tape_wp (Γ : Env)
         exact encode_tape_kind_str_datavar_ok hWU hCB hml hwLen hobsLen hcap hfitW hfitO
           hoposEq hoposLe htake hprefDec hndDec h24mul h24 hprefEnc hk hRetFail hStep5
       clear hJsd; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoSD (Or.inl ((hU64Eq 5 (by decide)).mp hc))
+      next => frecipe vmRet (hDoSD (Or.inl ((hU64Eq 5 (by decide)).mp hc)))
       have hnk5 := hc; clear hc; c0_hsplit_nobound
-      next => c0_hstraight; exact hDoSD (Or.inr ((hU64Eq 6 (by decide)).mp hc))
+      next => frecipe vmRet (hDoSD (Or.inr ((hU64Eq 6 (by decide)).mp hc)))
       have hnk6 := hc; clear hc hDoSD
       refine wp_unroll_group fun J7 hJ7 => ?_
       have hStep7 := fun opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1 =>
         hJ7 (opos1, ()) m1
-          (by c0_hstraight; exact hStep5 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1)
+          (by frecipe vmRet (hStep5 opos1 obs1 m1 nEnc hl1 hm1 hne hop1 hop1Le htk1))
       clear hJ7 hStep5; c0_hsplit_nobound
       next =>
         have hk7 := (hU64Eq 7 (by decide)).mp hc; clear hc
@@ -2251,28 +2218,17 @@ public theorem bare_encode_tape_wp (Γ : Env)
       next =>
         have hSpec := encodeTapeNode_opt (wbs := wbs) (av := av) (bv := bv)
           ((hU64Eq 9 (by decide)).mp hc)
-        clear hc; c0_hsplit_nobound
-        · have hgt : 1 < av.toNat := hc; clear hc; c0_hstraight
-          exact encode_tape_flag_gt1_fail hml hobsLen hprefDec hndDec h24mul h24 hSpec hgt hRetFail
-        · have hflLe1 : av.toNat ≤ 1 := Nat.le_of_not_lt hc; clear hc; c0_hsplit_nobound
-          · have hcapB : obs.length ≤ opos.toNat := hcap ▸ hc; clear hc; c0_hstraight
-            exact encode_tape_flag_cap_fail hml hobsLen hoposEq hprefDec hndDec h24mul h24
-              hprefEnc hSpec hcapB hRetFail
-          · have hopLt : opos.toNat < obs.length := Nat.lt_of_not_le (hcap ▸ hc); clear hc
-            c0_hstraight
-            exact encode_tape_store_flag_ok hml hobsLen hfitO hoposEq htake hSpec hflLe1 hopLt
-              (by dsimp only [Arg.val]; try rw [BitVec.mul_one]
-                  exact congrArg (out + ·) (bv64_ofNat_toNat opos).symm) hStep7
-      have hnk9 := hc; clear hc; c0_hstraight
-      exact hFailNone (encode_tape_invalid_none hk0 hnk1 hnk2 hnk3 hnk4 hnk5 hnk6 hnk7 hk8
-        hnk9 hk10 hnk11 hk12 hk13 hnk14)
+        clear hc; frecipe stepEncodeFlag av hSpec hStep7
+      have hnk9 := hc; clear hc
+      frecipe vmRet (hFailNone (encode_tape_invalid_none hk0 hnk1 hnk2 hnk3 hnk4 hnk5 hnk6 hnk7
+        hk8 hnk9 hk10 hnk11 hk12 hk13 hnk14))
     · change ¬ (24 ≤ (2 ^ 64 - toff.toNat + tapeBytes.toNat) % 2 ^ 64) at hc
       rw [← BitVec.toNat_sub, bv64_sub_toNat_of tapeBytes htLen toff htoffLe] at hc
       have hlt24 : tbs.length - toff.toNat < 24 := Nat.lt_of_not_le hc; clear hc
       c0_hsplit_nobound
       · have hne' : toff.toNat ≠ tbs.length :=
           fun h => hc (BitVec.eq_of_toNat_eq (by rw [htLen, h]))
-        clear hc; c0_hstraight
+        clear hc; c0_hsteps_nogrp_nobound
         have hmodNe : tbs.length % 24 ≠ 0 := fun hm0 => by
           have h1 := Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero htoffMod)
           have h2 := Nat.mul_div_cancel' (Nat.dvd_of_mod_eq_zero hm0)
@@ -2286,7 +2242,7 @@ public theorem bare_encode_tape_wp (Γ : Env)
         simp only [toBA_size, beq_false_of_ne hmodNe, Bool.false_eq_true, ↓reduceIte] at hdec
         cases hdec
       · have heq' : toff.toNat = tbs.length := by rw [← htLen, hc]
-        clear hc; c0_hstraight
+        clear hc; c0_hsteps_nogrp_nobound
         have hdecB : decodeTapeBytes (toBA tbs) = some pref := by
           unfold decodeTapeBytes
           simp only [toBA_size, ← heq', htoffMod, beq_self_eq_true, ↓reduceIte, hprefDec]; rfl
