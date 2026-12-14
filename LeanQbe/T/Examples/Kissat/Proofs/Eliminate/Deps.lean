@@ -11,9 +11,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
 public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_dense_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_large_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_find_gates_dir
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_enter_dense_mode_extended
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_resume_sparse_mode
@@ -31,19 +30,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_generate_resolvent_pair_lit
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_flush_units_while_connected
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_collect_occurrences
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_commit_resolvents
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_extend_need
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_bve_weaken_unit
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_pop
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate_variables
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.MemLemmas
 

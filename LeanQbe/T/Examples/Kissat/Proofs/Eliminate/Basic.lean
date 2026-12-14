@@ -375,3 +375,125 @@ public theorem defNonBinDisjoint_of_arenaClausesInv {F_cur : List (List Nat)} {c
     fun k hk => hdisj (cr + 3 + k) (by omega) (by omega)⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Eliminate
+
+namespace LeanQbe.T.Examples.Kissat.Spec.Eliminate
+
+open LeanQbe.T
+open LeanQbe.T.Examples.Kissat.Ref
+open LeanQbe.T.Examples.Kissat.Spec
+open LeanQbe.T.Examples.Kissat.Spec.Collect
+open LeanQbe.T.Examples.Kissat.Spec.Dense
+open LeanQbe.T.Examples.Kissat.Spec.Forward
+open LeanQbe.T.Examples.Kissat.Spec.Gates
+open LeanQbe.T.Examples.Kissat.Spec.Definition
+
+public theorem bveWeakenArrs_nodup : bveWeakenArrs.Nodup := by decide
+
+public theorem bveWeakenUnitArrs_nodup : bveWeakenUnitArrs.Nodup := by decide
+
+public theorem bveCommitArrs_nodup : bveCommitArrs.Nodup := by decide
+
+public theorem elimVarArrs_nodup : elimVarArrs.Nodup := by decide
+
+public theorem elimVarsArrs_nodup : elimVarsArrs.Nodup := by decide
+
+public theorem eliminateArrs_nodup : eliminateArrs.Nodup := by decide
+
+public theorem bveWeakenArrs_subset_elimVarArrs : bveWeakenArrs ⊆ elimVarArrs := by decide
+
+public theorem bveWeakenUnitArrs_subset_elimVarArrs : bveWeakenUnitArrs ⊆ elimVarArrs := by decide
+
+public theorem collectDenseArrs_subset_elimVarsArrs : collectDenseArrs ⊆ elimVarsArrs := by decide
+
+public theorem elimVarsArrs_subset_eliminateArrs : elimVarsArrs ⊆ eliminateArrs := by decide
+
+public theorem enterDenseArrs_subset_eliminateArrs : enterDenseArrs ⊆ eliminateArrs := by decide
+
+public theorem resumeSparseArrs_subset_eliminateArrs : resumeSparseArrs ⊆ eliminateArrs := by decide
+
+public theorem bveWeakItemOk_congr_refs {cur_vars alen : Nat}
+    {ar ar' : List (BitVec 32)} {w : BitVec 32}
+    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
+    (h : BveWeakItemOk cur_vars alen ar w) :
+    BveWeakItemOk cur_vars alen ar' w := by
+  unfold BveWeakItemOk at h ⊢
+  split at h <;> simp_all
+
+namespace BveWeakenFrame
+
+public theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) :
+    BveWeakenFrame h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : BveWeakenFrame h₁ h₂) (h₂₃ : BveWeakenFrame h₂ h₃) :
+    BveWeakenFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars, h₂₃.arena_len.trans h₁₂.arena_len,
+   h₂₃.wlen.trans h₁₂.wlen, h₂₃.trail_end.trans h₁₂.trail_end,
+   h₂₃.propagated.trans h₁₂.propagated, h₂₃.cur_level.trans h₁₂.cur_level,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.fuel.trans h₁₂.fuel,
+   h₂₃.inconsistent.trans h₁₂.inconsistent, h₂₃.oom.trans h₁₂.oom,
+   h₂₃.tmp_len.trans h₁₂.tmp_len, h₂₃.min_clr_len.trans h₁₂.min_clr_len,
+   h₂₃.delayed_len.trans h₁₂.delayed_len, h₂₃.d_cur.trans h₁₂.d_cur,
+   h₂₃.d_val.trans h₁₂.d_val, h₂₃.extend_len_le,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
+
+end BveWeakenFrame
+
+namespace BveCommitFrame
+
+public theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : BveCommitFrame h h :=
+  ⟨DenseHdrFrame.refl h, rfl, rfl, hl0, Nat.le_refl _, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : BveCommitFrame h₁ h₂) (h₂₃ : BveCommitFrame h₂ h₃) :
+    BveCommitFrame h₁ h₃ :=
+  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
+   h₂₃.cur_level_zero, Nat.le_trans h₁₂.arena_len_le h₂₃.arena_len_le,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
+
+end BveCommitFrame
+
+namespace ElimVarFrame
+
+public theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
+    (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
+    ElimVarFrame h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0, rfl⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : ElimVarFrame h₁ h₂) (h₂₃ : ElimVarFrame h₂ h₃) :
+    ElimVarFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars,
+   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
+   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
+   h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero,
+   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
+
+end ElimVarFrame
+
+namespace ElimVarsFrame
+
+public theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
+    (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
+    ElimVarsFrame h h :=
+  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0⟩
+
+public theorem trans {h₁ h₂ h₃ : FullHdr}
+    (h₁₂ : ElimVarsFrame h₁ h₂) (h₂₃ : ElimVarsFrame h₂ h₃) :
+    ElimVarsFrame h₁ h₃ :=
+  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars,
+   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
+   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
+   h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
+   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
+
+end ElimVarsFrame
+
+public theorem ElimVarFrame.toVarsFrame {h h' : FullHdr} (hfr : ElimVarFrame h h') :
+    ElimVarsFrame h h' :=
+  ⟨hfr.cfg, hfr.cur_vars, hfr.min_clr_len, hfr.delayed_len, hfr.d_cur, hfr.d_val,
+   hfr.extend_len_le, hfr.tmp_len_le, hfr.fuel_le, hfr.dense_mode, hfr.cur_level_zero⟩
+
+end LeanQbe.T.Examples.Kissat.Spec.Eliminate

@@ -83,15 +83,15 @@ public theorem cert : SegCert deps Src.Dense.fns Spec.Dense.specs := by
   have hFlushDense : Γ.Has "kissat_flush_trail" flushTrailSpec :=
     fun a m Q X hs => hFlush a m Q X (dense_flushTrail_le_propSearch a m Q X hs)
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    SpecTable.has_at hExt 7 rfl Spec.Collect.watchLargeClausesSpec_xfree
+    SpecTable.has_at hExt 7 rfl (by xfree)
   have hFlushConn : Γ.Has "kissat_flush_large_connected" Spec.Collect.flushLargeConnectedSpec :=
-    SpecTable.has_at hExt 8 rfl Spec.Collect.flushLargeConnectedSpec_xfree
+    SpecTable.has_at hExt 8 rfl (by xfree)
   have hFlushDedup : Γ.Has "kissat_flush_large_watches_dedup"
       Spec.Collect.flushLargeWatchesDedupSpec :=
-    SpecTable.has_at hExt 9 rfl Spec.Collect.flushLargeWatchesDedupSpec_xfree
+    SpecTable.has_at hExt 9 rfl (by xfree)
   have hFlushElim : Γ.Has "kissat_flush_elim_large_clauses"
       Spec.Collect.flushElimLargeClausesSpec :=
-    SpecTable.has_at hExt 10 rfl Spec.Collect.flushElimLargeClausesSpec_xfree
+    SpecTable.has_at hExt 10 rfl (by xfree)
   have hFlushBin : Γ.Has "kissat_flush_binary_watches" flushBinaryWatchesSpec :=
     SpecTable.has_at hExt 11 rfl flushBinaryWatchesSpec_xfree
   have hCollect : Γ.Has "kissat_sparse_collect" sparseCollectSpec :=

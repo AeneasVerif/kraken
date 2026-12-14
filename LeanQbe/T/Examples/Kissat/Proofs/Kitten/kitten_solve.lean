@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_record_inconsistent_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_compute_failing_cid
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 public import LeanQbe.T.Logic.CanonicalEnv

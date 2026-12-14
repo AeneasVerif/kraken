@@ -9,9 +9,7 @@ public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Watch.kissat_push_watch
 public import LeanQbe.T.Examples.Kissat.Spec.Collect.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_rewatch_arena
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect_reduce
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Spec.Float64

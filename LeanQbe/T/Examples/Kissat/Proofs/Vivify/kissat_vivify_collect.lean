@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Arena.kissat_arena_next
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_tier_match
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_simplify
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify_collect
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
 public import LeanQbe.T.Examples.Kissat.Src.Vivify
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Vivify.Basic

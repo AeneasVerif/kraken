@@ -5,14 +5,9 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Sweep
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_variable
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_add_cone
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_simulate
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_apply_core
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_backbone_units
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep_equivalence_classes
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Spec.Dense.kissat_dense_propagate
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Sweep.Deps

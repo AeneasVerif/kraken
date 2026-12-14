@@ -4,7 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_elim_heap_update
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_eliminate_variable_score
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_up
 public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_elim_heap_down

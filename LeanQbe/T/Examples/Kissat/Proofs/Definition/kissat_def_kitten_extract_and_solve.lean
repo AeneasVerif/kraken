@@ -6,11 +6,7 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Definition
 public import LeanQbe.T.Examples.Kissat.Spec.Definition.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_watch
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_core
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_kitten_extract_and_solve
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcHelpers
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FcCallees

@@ -52,6 +52,10 @@ open LeanQbe.T.Examples.Kissat.Src.Sweep
 public theorem specs_sigs :
     Spec.Sweep.specs.map SpecEntry.sig = Src.Sweep.fns.map Fn.sig := rfl
 
+public theorem specs_nodup : (Spec.Sweep.specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : Spec.Sweep.specs.all SpecEntry.noExit = true := rfl
+
 public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   intro Γ hDeps hOwn
   have hMaxV := has_kitten_max_vars hDeps
@@ -69,24 +73,43 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   have hMarkAdd := has_kissat_mark_added_literal hDeps
   have hFwdMark := has_kissat_forward_mark_removed_clause hDeps
   have hArenaNext := has_kissat_arena_next hDeps
-  have hApplyCore := Spec.Sweep.has_kissat_sweep_apply_core hOwn
-  have hAddImp := Spec.Sweep.has_kissat_sweep_add_imported_clause hOwn
-  have hCone := Spec.Sweep.has_kissat_sweep_add_cone hOwn
-  have hSig := Spec.Sweep.has_kissat_sweep_refine_signatures hOwn
-  have hRand := Spec.Sweep.has_kissat_sweep_randomize_phases hOwn
-  have hSolve := Spec.Sweep.has_kissat_sweep_solve hOwn
-  have hSim := Spec.Sweep.has_kissat_sweep_simulate hOwn
-  have hRefStack := Spec.Sweep.has_kissat_sweep_refine_partition_stack hOwn
-  have hUnits := Spec.Sweep.has_kissat_sweep_backbone_units hOwn
-  have hElsAr := Spec.Sweep.has_kissat_sweep_substitute_arena hOwn
-  have hElsLit := Spec.Sweep.has_kissat_sweep_substitute_literal hOwn
-  have hClasses := Spec.Sweep.has_kissat_sweep_equivalence_classes hOwn
-  have hVar := Spec.Sweep.has_kissat_sweep_variable hOwn
-  have hSIn := Spec.Sweep.has_kissat_sweep_schedule_inner hOwn
-  have hSOut := Spec.Sweep.has_kissat_sweep_schedule_outer hOwn
-  have hSNext := Spec.Sweep.has_kissat_sweep_next_scheduled hOwn
-  have hCands := Spec.Sweep.has_kissat_sweep_collect_candidates hOwn
-  have hVars := Spec.Sweep.has_kissat_sweep_variables hOwn
+  have hApplyCore : Γ.Has "kissat_sweep_apply_core" Spec.Sweep.sweepApplyCoreSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hAddImp : Γ.Has "kissat_sweep_add_imported_clause" Spec.Sweep.sweepAddImportedSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hCone : Γ.Has "kissat_sweep_add_cone" Spec.Sweep.sweepConeSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hSig : Γ.Has "kissat_sweep_refine_signatures" Spec.Sweep.sweepRefineSigSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hRand : Γ.Has "kissat_sweep_randomize_phases" Spec.Sweep.sweepRandPhasesSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hSolve : Γ.Has "kissat_sweep_solve" Spec.Sweep.sweepSolveSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
+  have hSim : Γ.Has "kissat_sweep_simulate" Spec.Sweep.sweepSimSpec :=
+    SpecTable.has_at hOwn 6 rfl (by xfree)
+  have hRefStack :
+      Γ.Has "kissat_sweep_refine_partition_stack" Spec.Sweep.sweepRefinePartStackSpec :=
+    SpecTable.has_at hOwn 7 rfl (by xfree)
+  have hUnits : Γ.Has "kissat_sweep_backbone_units" Spec.Sweep.sweepUnitsSpec :=
+    SpecTable.has_at hOwn 8 rfl (by xfree)
+  have hElsAr : Γ.Has "kissat_sweep_substitute_arena" Spec.Sweep.sweepElsArSpec :=
+    SpecTable.has_at hOwn 9 rfl (by xfree)
+  have hElsLit : Γ.Has "kissat_sweep_substitute_literal" Spec.Sweep.sweepElsLitSpec :=
+    SpecTable.has_at hOwn 10 rfl (by xfree)
+  have hClasses : Γ.Has "kissat_sweep_equivalence_classes" Spec.Sweep.sweepClassesSpec :=
+    SpecTable.has_at hOwn 11 rfl (by xfree)
+  have hVar : Γ.Has "kissat_sweep_variable" Spec.Sweep.sweepVarSpec :=
+    SpecTable.has_at hOwn 12 rfl (by xfree)
+  have hSIn : Γ.Has "kissat_sweep_schedule_inner" Spec.Sweep.sweepScheduleInnerSpec :=
+    SpecTable.has_at hOwn 13 rfl (by xfree)
+  have hSOut : Γ.Has "kissat_sweep_schedule_outer" Spec.Sweep.sweepScheduleOuterSpec :=
+    SpecTable.has_at hOwn 14 rfl (by xfree)
+  have hSNext : Γ.Has "kissat_sweep_next_scheduled" Spec.Sweep.sweepNextScheduledSpec :=
+    SpecTable.has_at hOwn 15 rfl (by xfree)
+  have hCands : Γ.Has "kissat_sweep_collect_candidates" Spec.Sweep.sweepCollectCandsSpec :=
+    SpecTable.has_at hOwn 16 rfl (by xfree)
+  have hVars : Γ.Has "kissat_sweep_variables" Spec.Sweep.sweepVarsSpec :=
+    SpecTable.has_at hOwn 17 rfl (by xfree)
   simp only [Src.Sweep.fns, Spec.Sweep.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
@@ -120,6 +143,6 @@ public theorem cert : SegCert deps Src.Sweep.fns Spec.Sweep.specs := by
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_sweep_wp Γ hMaxV hVars⟩
 
 @[expose] public def subsysCert : SubsystemCert :=
-  ⟨Src.Sweep.fns, Spec.Sweep.specs, deps, specs_sigs, Spec.Sweep.specs_noExit, cert⟩
+  ⟨Src.Sweep.fns, Spec.Sweep.specs, deps, specs_sigs, specs_noExit, cert⟩
 
 end LeanQbe.T.Examples.Kissat.Proofs.Sweep

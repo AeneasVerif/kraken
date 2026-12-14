@@ -5,25 +5,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_max_vars
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_ticks
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_watch_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_move_to_front
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze_clause
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_record_inconsistent_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_compute_failing_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_save_core_to_top
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_flip_literal
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shrink_to_clausal_core
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_shuffle_clauses
 public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Logic.CanonicalEnv
 

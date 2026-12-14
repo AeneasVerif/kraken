@@ -52,11 +52,11 @@ theorem eliminate_specs_sigs :
 
 theorem eliminate_specs_nodup :
     (Spec.Eliminate.specs.map SpecEntry.name).Nodup :=
-  Spec.Eliminate.specs_nodup
+  Proofs.Eliminate.specs_nodup
 
 theorem eliminate_specs_noExit :
     Spec.Eliminate.specs.all SpecEntry.noExit = true :=
-  Spec.Eliminate.specs_noExit
+  Proofs.Eliminate.specs_noExit
 
 theorem eliminate_proofs_cert :
     SegCert Proofs.Eliminate.deps Src.Eliminate.fns Spec.Eliminate.specs :=

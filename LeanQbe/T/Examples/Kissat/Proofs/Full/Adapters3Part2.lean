@@ -10,14 +10,12 @@ public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause_imp
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_new_binary_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Clause.kissat_assign_unit
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_sparse_collect
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_collect_lit_rank
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Limits.kissat_scale_delta_probe
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Probe.kissat_probe
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_eliminate
+public import LeanQbe.T.Examples.Kissat.Spec.Eliminate
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.Base
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restarting
 public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restart

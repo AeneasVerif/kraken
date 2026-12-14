@@ -43,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Spec.Forward
 open LeanQbe.T.Examples.Kissat.Spec.Gates
 open LeanQbe.T.Examples.Kissat.Spec.Definition
 
+
 /-! ## 1. Exact Transitive Array Footprint Lists (`Spec.ArrSet`) -/
 
 /-- Exact `11`-array footprint of `kissat_bve_collect_occurrences`
@@ -96,41 +97,6 @@ open LeanQbe.T.Examples.Kissat.Spec.Definition
 @[expose] def eliminateArrs : List ArrayFieldTag :=
   elimVarsArrs ++ [.delayed]
 
-theorem bveCollectArrs_length : bveCollectArrs.length = 11 := by decide
-theorem bveCollectArrs_nodup : bveCollectArrs.Nodup := by decide
-theorem bveResolvePairArrs_length : bveResolvePairArrs.length = 13 := by decide
-theorem bveResolvePairArrs_nodup : bveResolvePairArrs.Nodup := by decide
-theorem bveFlushArrs_length : bveFlushArrs.length = 20 := by decide
-theorem bveFlushArrs_nodup : bveFlushArrs.Nodup := by decide
-theorem bveWeakenArrs_length : bveWeakenArrs.length = 13 := by decide
-theorem bveWeakenArrs_nodup : bveWeakenArrs.Nodup := by decide
-theorem bveWeakenUnitArrs_length : bveWeakenUnitArrs.length = 12 := by decide
-theorem bveWeakenUnitArrs_nodup : bveWeakenUnitArrs.Nodup := by decide
-theorem bveCommitArrs_length : bveCommitArrs.length = 26 := by decide
-theorem bveCommitArrs_nodup : bveCommitArrs.Nodup := by decide
-theorem elimVarArrs_length : elimVarArrs.length = 29 := by decide
-theorem elimVarArrs_nodup : elimVarArrs.Nodup := by decide
-theorem elimVarsArrs_length : elimVarsArrs.length = 32 := by decide
-theorem elimVarsArrs_nodup : elimVarsArrs.Nodup := by decide
-theorem eliminateArrs_length : eliminateArrs.length = 33 := by decide
-theorem eliminateArrs_nodup : eliminateArrs.Nodup := by decide
-
-theorem bveCollectArrs_subset_elimVarArrs : bveCollectArrs ⊆ elimVarArrs := by decide
-theorem bveResolvePairArrs_subset_elimVarArrs : bveResolvePairArrs ⊆ elimVarArrs := by decide
-theorem bveFlushArrs_subset_elimVarArrs : bveFlushArrs ⊆ elimVarArrs := by decide
-theorem bveWeakenArrs_subset_elimVarArrs : bveWeakenArrs ⊆ elimVarArrs := by decide
-theorem bveWeakenUnitArrs_subset_elimVarArrs : bveWeakenUnitArrs ⊆ elimVarArrs := by decide
-theorem bveCommitArrs_subset_elimVarArrs : bveCommitArrs ⊆ elimVarArrs := by decide
-theorem defGatesArrs_subset_elimVarArrs : defGatesArrs ⊆ elimVarArrs := by decide
-theorem defGatesM8Arrs_subset_elimVarArrs : defGatesM8Arrs ⊆ elimVarArrs := by decide
-theorem denseUnitArrs_subset_elimVarArrs : denseUnitArrs ⊆ elimVarArrs := by decide
-theorem elimVarArrs_subset_elimVarsArrs : elimVarArrs ⊆ elimVarsArrs := by decide
-theorem forwardSubArrs_subset_elimVarsArrs : forwardSubArrs ⊆ elimVarsArrs := by decide
-theorem collectDenseArrs_subset_elimVarsArrs : collectDenseArrs ⊆ elimVarsArrs := by decide
-theorem elimVarsArrs_subset_eliminateArrs : elimVarsArrs ⊆ eliminateArrs := by decide
-theorem enterDenseArrs_subset_eliminateArrs : enterDenseArrs ⊆ eliminateArrs := by decide
-theorem resumeSparseArrs_subset_eliminateArrs : resumeSparseArrs ⊆ eliminateArrs := by decide
-
 /-! ## 2. Pure BVE Occurrence-Entry & Resolvent-Buffer Invariants -/
 
 /-- Valid collected BVE occurrence entry for literal `lit`: either an entailed binary watch
@@ -165,21 +131,6 @@ inductive ResBufOk (F_cur : List (List Nat)) (cur_vars : Nat) (scr : List (BitVe
         (cnfClause ((List.range sz).map fun k => (scr[p + 1 + k]?.getD 0#32).toNat)) →
       ResBufOk F_cur cur_vars scr r_end (p + 1 + sz) →
       ResBufOk F_cur cur_vars scr r_end p
-
-theorem bveWeakItemOk_of_entryOk {F_cur : List (List Nat)} {cur_vars alen : Nat}
-    {ar : List (BitVec 32)} {lit : Nat} {w : BitVec 32}
-    (h : BveEntryOk F_cur cur_vars alen ar lit w) :
-    BveWeakItemOk cur_vars alen ar w := by
-  unfold BveEntryOk at h
-  unfold BveWeakItemOk
-  split at h <;> simp_all
-
-theorem bveWeakItemOk_congr_refs {cur_vars alen : Nat} {ar ar' : List (BitVec 32)} {w : BitVec 32}
-    (hrefs : arenaClauseRefs ar' alen = arenaClauseRefs ar alen)
-    (h : BveWeakItemOk cur_vars alen ar w) :
-    BveWeakItemOk cur_vars alen ar' w := by
-  unfold BveWeakItemOk at h ⊢
-  split at h <;> simp_all
 
 /-! ## 3. Small-Footprint & Capacity Bounds Structures -/
 
@@ -263,27 +214,6 @@ structure BveWeakenFrame (h h' : FullHdr) : Prop where
   extend_len_le : h'.extend_len.toNat ≤ h'.extend_cap.toNat
   first_reducible : h'.first_reducible = h.first_reducible
 
-namespace BveWeakenFrame
-
-theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat) :
-    BveWeakenFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, hel, rfl⟩
-
-theorem trans {h₁ h₂ h₃ : FullHdr}
-    (h₁₂ : BveWeakenFrame h₁ h₂) (h₂₃ : BveWeakenFrame h₂ h₃) :
-    BveWeakenFrame h₁ h₃ :=
-  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars, h₂₃.arena_len.trans h₁₂.arena_len,
-   h₂₃.wlen.trans h₁₂.wlen, h₂₃.trail_end.trans h₁₂.trail_end,
-   h₂₃.propagated.trans h₁₂.propagated, h₂₃.cur_level.trans h₁₂.cur_level,
-   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.fuel.trans h₁₂.fuel,
-   h₂₃.inconsistent.trans h₁₂.inconsistent, h₂₃.oom.trans h₁₂.oom,
-   h₂₃.tmp_len.trans h₁₂.tmp_len, h₂₃.min_clr_len.trans h₁₂.min_clr_len,
-   h₂₃.delayed_len.trans h₁₂.delayed_len, h₂₃.d_cur.trans h₁₂.d_cur,
-   h₂₃.d_val.trans h₁₂.d_val, h₂₃.extend_len_le,
-   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
-
-end BveWeakenFrame
-
 /-- Header frame for `kissat_bve_commit_resolvents`: preserves `DenseHdrFrame`, `fuel`,
 `dense_mode`, `cur_level = 0#64`, non-decreasing `arena_len`, and `first_reducible`. -/
 structure BveCommitFrame (h h' : FullHdr) : Prop where
@@ -293,20 +223,6 @@ structure BveCommitFrame (h h' : FullHdr) : Prop where
   cur_level_zero : h'.cur_level = 0#64
   arena_len_le : h.arena_len.toNat ≤ h'.arena_len.toNat
   first_reducible : h'.first_reducible = h.first_reducible
-
-namespace BveCommitFrame
-
-theorem refl {h : FullHdr} (hl0 : h.cur_level = 0#64) : BveCommitFrame h h :=
-  ⟨DenseHdrFrame.refl h, rfl, rfl, hl0, Nat.le_refl _, rfl⟩
-
-theorem trans {h₁ h₂ h₃ : FullHdr}
-    (h₁₂ : BveCommitFrame h₁ h₂) (h₂₃ : BveCommitFrame h₂ h₃) :
-    BveCommitFrame h₁ h₃ :=
-  ⟨h₁₂.hdr.trans h₂₃.hdr, h₂₃.fuel.trans h₁₂.fuel, h₂₃.dense_mode.trans h₁₂.dense_mode,
-   h₂₃.cur_level_zero, Nat.le_trans h₁₂.arena_len_le h₂₃.arena_len_le,
-   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
-
-end BveCommitFrame
 
 /-- Header frame for `kissat_bve_flush_units_while_connected`: preserves Option D `cfg`,
 `cur_vars`, `arena_len`, `min_clr_len`, `delayed_len`, `extend_len`, `tmp_len`, `d`, `fuel`,
@@ -343,25 +259,6 @@ structure ElimVarFrame (h h' : FullHdr) : Prop where
   cur_level_zero : h'.cur_level = 0#64
   first_reducible : h'.first_reducible = h.first_reducible
 
-namespace ElimVarFrame
-
-theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
-    (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
-    ElimVarFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0, rfl⟩
-
-theorem trans {h₁ h₂ h₃ : FullHdr}
-    (h₁₂ : ElimVarFrame h₁ h₂) (h₂₃ : ElimVarFrame h₂ h₃) :
-    ElimVarFrame h₁ h₃ :=
-  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars,
-   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
-   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
-   h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
-   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero,
-   h₂₃.first_reducible.trans h₁₂.first_reducible⟩
-
-end ElimVarFrame
-
 /-- Header frame for `kissat_eliminate_variables`: like `ElimVarFrame`, except
 `kissat_dense_collect` may update `first_reducible`. -/
 structure ElimVarsFrame (h h' : FullHdr) : Prop where
@@ -376,29 +273,6 @@ structure ElimVarsFrame (h h' : FullHdr) : Prop where
   fuel_le : h'.fuel.toNat ≤ h.fuel.toNat
   dense_mode : h'.dense_mode = h.dense_mode
   cur_level_zero : h'.cur_level = 0#64
-
-namespace ElimVarsFrame
-
-theorem refl {h : FullHdr} (hel : h.extend_len.toNat ≤ h.extend_cap.toNat)
-    (htl : h.tmp_len.toNat ≤ h.max_vars.toNat) (hl0 : h.cur_level = 0#64) :
-    ElimVarsFrame h h :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, hel, htl, Nat.le_refl _, rfl, hl0⟩
-
-theorem trans {h₁ h₂ h₃ : FullHdr}
-    (h₁₂ : ElimVarsFrame h₁ h₂) (h₂₃ : ElimVarsFrame h₂ h₃) :
-    ElimVarsFrame h₁ h₃ :=
-  ⟨h₁₂.cfg.trans h₂₃.cfg, h₂₃.cur_vars.trans h₁₂.cur_vars,
-   h₂₃.min_clr_len.trans h₁₂.min_clr_len, h₂₃.delayed_len.trans h₁₂.delayed_len,
-   h₂₃.d_cur.trans h₁₂.d_cur, h₂₃.d_val.trans h₁₂.d_val,
-   h₂₃.extend_len_le, h₂₃.tmp_len_le, Nat.le_trans h₂₃.fuel_le h₁₂.fuel_le,
-   h₂₃.dense_mode.trans h₁₂.dense_mode, h₂₃.cur_level_zero⟩
-
-end ElimVarsFrame
-
-theorem ElimVarFrame.toVarsFrame {h h' : FullHdr} (hfr : ElimVarFrame h h') :
-    ElimVarsFrame h h' :=
-  ⟨hfr.cfg, hfr.cur_vars, hfr.min_clr_len, hfr.delayed_len, hfr.d_cur, hfr.d_val,
-   hfr.extend_len_le, hfr.tmp_len_le, hfr.fuel_le, hfr.dense_mode, hfr.cur_level_zero⟩
 
 /-- Header frame for top-level `kissat_eliminate`: starts and ends in sparse mode
 (`h'.dense_mode = 0#64`, `h'.cur_level = 0#64`) with non-increasing `fuel` and bounded
