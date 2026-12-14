@@ -1,0 +1,45 @@
+{
+  "title": "TT27a Fast ADC Host SPI Bring-Up CLI & Live RTL Co-Simulation Signoff",
+  "transport": "IverilogPipeTransport (real rtl/tt_um_tt27a_fast_adc_dig.v + 256x16 SRAM)",
+  "spi_hz": 4000000.0,
+  "spi_10mhz_cap_enforced": true,
+  "clockless_id_check": {
+    "chip_id": "0x27AD",
+    "alive": "0xA55A",
+    "pass": true
+  },
+  "ring_osc_freq_counts_per_256_clk": {
+    "trim_0": 22,
+    "trim_7": 15
+  },
+  "raw_4x_burst_fft": {
+    "sndr_dB": 25.18,
+    "sfdr_dB": 25.65,
+    "enob_bits": 3.89
+  },
+  "cal_4x_burst_fft": {
+    "sndr_dB": 48.87,
+    "sfdr_dB": 50.63,
+    "enob_bits": 7.83
+  },
+  "sfdr_gain_dB": 24.98,
+  "pins_active": {
+    "ana_ena": 1,
+    "ana_ets_en": 1,
+    "ana_sel_ro": 0,
+    "ana_vernier": 27,
+    "ana_atest_sel": 3,
+    "uo_out": 114,
+    "uio_oe": 255
+  },
+  "pins_ena0_safe_off": {
+    "ana_ena": 0,
+    "ana_ets_en": 0,
+    "ana_sel_ro": 0,
+    "ana_vernier": 0,
+    "ana_atest_sel": 0,
+    "uo_out": 114,
+    "uio_oe": 0
+  },
+  "all_pass": true
+}

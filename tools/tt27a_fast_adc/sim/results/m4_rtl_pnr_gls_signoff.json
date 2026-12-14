@@ -1,0 +1,220 @@
+{
+  "title": "TT27a Rev4 Digital Backend RTL, Strict +-5% OCV OpenSTA, and 3-Corner Scalar-INTERCONNECT SDF GLS Signoff",
+  "pdk": "ihp-sg13cmos5l",
+  "run_tag": "v15_rev4",
+  "target_period_ns": 12.0,
+  "target_freq_mhz": 83.33,
+  "verilator_lint_pass": true,
+  "rtl_regression": {
+    "pass": true,
+    "checks": [
+      "PASS: Clockless CHIP_ID = 0x27ad (with clk STOPPED!)",
+      "PASS: Clockless ALIVE   = 0xa55a (with clk STOPPED!)",
+      "PASS: Analog CTRL (ena=1, vernier=17, ro_trim=3, atest=1)",
+      "PASS: 256x16 10-bit Burst Capture completed with 5ns short-pulse shadow capture + track wipe!",
+      "INFO: Snapshot STATUS=0x3ffd, EOC_TELEM=0x2000, RO_FREQ_CNT=47, CAL_ACC=0x2280",
+      "PASS: Atomic snapshot telemetry (0 EOC misses!), RO freq (47), & 17b latched CAL_ACC (8832)!",
+      "INFO: SRAM calibrated codes s0..s3 = 768, 768, 767, 768 (no_ovf=1111, slc=0123)",
+      "PASS: Real 256x16 SRAM readout + 4-slice offset & non-zero gain cal + metadata verified!",
+      "PASS: ext_burst_arm + cal_en=0 raw_u10 saturation (1023, no_ovf=0) verified!",
+      "PASS: 512x8-bit packed SRAM burst capture & byte readout verified (0xa09f, 0xa09f)!",
+      "PASS: 3-FF synchronized ext_trig (ui_in[4]) fired ana_ets_trig pulse!",
+      "PASS: Strict ena=0 safe-off & non-vacuous SPI write block verified (CTRL readback=0x63bb != 0xFFFF)!",
+      "=== ALL DIGITAL BACKEND RTL TESTS PASSED (0 ERRORS) ==="
+    ]
+  },
+  "opensta_3corner_ocv": {
+    "corners": {
+      "nom_slow_1p08V_125C": {
+        "setup_ws_ns": 0.4024,
+        "all_max_ws_ns": 0.4024,
+        "ext_clk_passthru_delay_ns": 1.2092,
+        "setup_vio_count": 0,
+        "fmax_mhz": 86.22,
+        "hold_ws_ns": 0.259,
+        "hold_vio_count": 0,
+        "recovery_ws_ns": 7.317,
+        "recovery_vio_count": 0,
+        "removal_ws_ns": 1.9896,
+        "removal_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_fanout_vio_count": 20,
+        "max_cap_vio_count": 0
+      },
+      "nom_typ_1p20V_25C": {
+        "setup_ws_ns": 4.5677,
+        "all_max_ws_ns": 1.7412,
+        "ext_clk_passthru_delay_ns": 0.7588,
+        "setup_vio_count": 0,
+        "fmax_mhz": 134.55,
+        "hold_ws_ns": 0.1062,
+        "hold_vio_count": 0,
+        "recovery_ws_ns": 8.4184,
+        "recovery_vio_count": 0,
+        "removal_ws_ns": 1.7287,
+        "removal_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_fanout_vio_count": 20,
+        "max_cap_vio_count": 0
+      },
+      "nom_fast_1p32V_m40C": {
+        "setup_ws_ns": 7.0377,
+        "all_max_ws_ns": 2.0119,
+        "ext_clk_passthru_delay_ns": 0.4881,
+        "setup_vio_count": 0,
+        "fmax_mhz": 201.52,
+        "hold_ws_ns": 0.0216,
+        "hold_vio_count": 0,
+        "recovery_ws_ns": 9.0934,
+        "recovery_vio_count": 0,
+        "removal_ws_ns": 1.5724,
+        "removal_vio_count": 0,
+        "max_slew_vio_count": 0,
+        "max_fanout_vio_count": 20,
+        "max_cap_vio_count": 0
+      }
+    },
+    "topmetal1_check": {
+      "tm1_shapes": 0,
+      "tv1_shapes": 0
+    },
+    "antenna_violations": 0,
+    "all_pnr_gates_pass": true
+  },
+  "analog_support_dig_opensta_3corner_ocv": {
+    "run_tag": "v4_rev4",
+    "corners": {
+      "nom_slow_1p08V_125C": {
+        "setup_ws_by_group_ns": {
+          "asynchronous": 7.1674,
+          "ext_clk": 6.0815,
+          "path": 1.6198,
+          "ro_fast": 1.3072
+        },
+        "setup_vio_count": 0,
+        "hold_ws_ns": 0.1691,
+        "hold_vio_count": 0
+      },
+      "nom_typ_1p20V_25C": {
+        "setup_ws_by_group_ns": {
+          "asynchronous": 7.1283,
+          "ext_clk": 6.4317,
+          "path": 1.9339,
+          "ro_fast": 1.5114
+        },
+        "setup_vio_count": 0,
+        "hold_ws_ns": 0.1328,
+        "hold_vio_count": 0
+      },
+      "nom_fast_1p32V_m40C": {
+        "setup_ws_by_group_ns": {
+          "asynchronous": 7.0995,
+          "ext_clk": 6.6426,
+          "path": 2.1292,
+          "ro_fast": 1.6275
+        },
+        "setup_vio_count": 0,
+        "hold_ws_ns": 0.0357,
+        "hold_vio_count": 0
+      }
+    },
+    "all_pass": true
+  },
+  "postpnr_sdf_gls_3corner": {
+    "nom_slow_1p08V_125C": {
+      "pass": true,
+      "engine": "icarus_13_scalar_sdf_interconnect (-Tmax, max_ocv_triplet)",
+      "delay_flag": "-Tmax",
+      "sim_rc": 0,
+      "cells_annotated": 2795,
+      "iopaths_annotated": 5881,
+      "cond_iopaths_dropped": 2901,
+      "sram_cells_removed": 1,
+      "interconnect_delays_annotated": 6001,
+      "interconnect_bus_or_escaped_skipped": 474,
+      "sdf_error_lines": 0,
+      "caveat": "Icarus 13.0 skips bus-indexed/escaped INTERCONNECT, conditional IOPATHs, and SRAM CELL IOPATHs and treats $setuphold/$recrem as no-ops; OpenSTA 3-corner OCV signs off full timing.",
+      "checks": [
+        "PASS: Clockless CHIP_ID = 0x27ad (with clk STOPPED!)",
+        "PASS: Clockless ALIVE   = 0xa55a (with clk STOPPED!)",
+        "PASS: Analog CTRL (ena=1, vernier=17, ro_trim=3, atest=1)",
+        "PASS: 256x16 10-bit Burst Capture completed with 5ns short-pulse shadow capture + track wipe!",
+        "INFO: Snapshot STATUS=0x3ffd, EOC_TELEM=0x2000, RO_FREQ_CNT=48, CAL_ACC=0x2280",
+        "PASS: Atomic snapshot telemetry (0 EOC misses!), RO freq (48), & 17b latched CAL_ACC (8832)!",
+        "INFO: SRAM calibrated codes s0..s3 = 768, 768, 767, 768 (no_ovf=1111, slc=0123)",
+        "PASS: Real 256x16 SRAM readout + 4-slice offset & non-zero gain cal + metadata verified!",
+        "PASS: ext_burst_arm + cal_en=0 raw_u10 saturation (1023, no_ovf=0) verified!",
+        "PASS: 512x8-bit packed SRAM burst capture & byte readout verified (0xa09f, 0xa09f)!",
+        "PASS: 3-FF synchronized ext_trig (ui_in[4]) fired ana_ets_trig pulse!",
+        "PASS: Strict ena=0 safe-off & non-vacuous SPI write block verified (CTRL readback=0x63bb != 0xFFFF)!",
+        "=== ALL DIGITAL BACKEND RTL TESTS PASSED (0 ERRORS) ==="
+      ]
+    },
+    "nom_typ_1p20V_25C": {
+      "pass": true,
+      "engine": "icarus_13_scalar_sdf_interconnect (-Ttyp, max_ocv_triplet)",
+      "delay_flag": "-Ttyp",
+      "sim_rc": 0,
+      "cells_annotated": 2795,
+      "iopaths_annotated": 5881,
+      "cond_iopaths_dropped": 2901,
+      "sram_cells_removed": 1,
+      "interconnect_delays_annotated": 6001,
+      "interconnect_bus_or_escaped_skipped": 474,
+      "sdf_error_lines": 0,
+      "caveat": "Icarus 13.0 skips bus-indexed/escaped INTERCONNECT, conditional IOPATHs, and SRAM CELL IOPATHs and treats $setuphold/$recrem as no-ops; OpenSTA 3-corner OCV signs off full timing.",
+      "checks": [
+        "PASS: Clockless CHIP_ID = 0x27ad (with clk STOPPED!)",
+        "PASS: Clockless ALIVE   = 0xa55a (with clk STOPPED!)",
+        "PASS: Analog CTRL (ena=1, vernier=17, ro_trim=3, atest=1)",
+        "PASS: 256x16 10-bit Burst Capture completed with 5ns short-pulse shadow capture + track wipe!",
+        "INFO: Snapshot STATUS=0x3ffd, EOC_TELEM=0x2000, RO_FREQ_CNT=48, CAL_ACC=0x2280",
+        "PASS: Atomic snapshot telemetry (0 EOC misses!), RO freq (48), & 17b latched CAL_ACC (8832)!",
+        "INFO: SRAM calibrated codes s0..s3 = 768, 768, 767, 768 (no_ovf=1111, slc=0123)",
+        "PASS: Real 256x16 SRAM readout + 4-slice offset & non-zero gain cal + metadata verified!",
+        "PASS: ext_burst_arm + cal_en=0 raw_u10 saturation (1023, no_ovf=0) verified!",
+        "PASS: 512x8-bit packed SRAM burst capture & byte readout verified (0xa09f, 0xa09f)!",
+        "PASS: 3-FF synchronized ext_trig (ui_in[4]) fired ana_ets_trig pulse!",
+        "PASS: Strict ena=0 safe-off & non-vacuous SPI write block verified (CTRL readback=0x63bb != 0xFFFF)!",
+        "=== ALL DIGITAL BACKEND RTL TESTS PASSED (0 ERRORS) ==="
+      ]
+    },
+    "nom_fast_1p32V_m40C": {
+      "pass": true,
+      "engine": "icarus_13_scalar_sdf_interconnect (-Tmin, min_ocv_triplet)",
+      "delay_flag": "-Tmin",
+      "sim_rc": 0,
+      "cells_annotated": 2795,
+      "iopaths_annotated": 5881,
+      "cond_iopaths_dropped": 2901,
+      "sram_cells_removed": 1,
+      "interconnect_delays_annotated": 6001,
+      "interconnect_bus_or_escaped_skipped": 474,
+      "sdf_error_lines": 0,
+      "caveat": "Icarus 13.0 skips bus-indexed/escaped INTERCONNECT, conditional IOPATHs, and SRAM CELL IOPATHs and treats $setuphold/$recrem as no-ops; OpenSTA 3-corner OCV signs off full timing.",
+      "checks": [
+        "PASS: Clockless CHIP_ID = 0x27ad (with clk STOPPED!)",
+        "PASS: Clockless ALIVE   = 0xa55a (with clk STOPPED!)",
+        "PASS: Analog CTRL (ena=1, vernier=17, ro_trim=3, atest=1)",
+        "PASS: 256x16 10-bit Burst Capture completed with 5ns short-pulse shadow capture + track wipe!",
+        "INFO: Snapshot STATUS=0x3ffd, EOC_TELEM=0x2000, RO_FREQ_CNT=48, CAL_ACC=0x2280",
+        "PASS: Atomic snapshot telemetry (0 EOC misses!), RO freq (48), & 17b latched CAL_ACC (8832)!",
+        "INFO: SRAM calibrated codes s0..s3 = 768, 768, 767, 768 (no_ovf=1111, slc=0123)",
+        "PASS: Real 256x16 SRAM readout + 4-slice offset & non-zero gain cal + metadata verified!",
+        "PASS: ext_burst_arm + cal_en=0 raw_u10 saturation (1023, no_ovf=0) verified!",
+        "PASS: 512x8-bit packed SRAM burst capture & byte readout verified (0xa09f, 0xa09f)!",
+        "PASS: 3-FF synchronized ext_trig (ui_in[4]) fired ana_ets_trig pulse!",
+        "PASS: Strict ena=0 safe-off & non-vacuous SPI write block verified (CTRL readback=0x63bb != 0xFFFF)!",
+        "=== ALL DIGITAL BACKEND RTL TESTS PASSED (0 ERRORS) ==="
+      ]
+    }
+  },
+  "overall_summary": {
+    "verilator_lint_pass": true,
+    "rtl_regression_pass": true,
+    "opensta_all_gates_pass": true,
+    "analog_support_dig_sta_pass": true,
+    "postpnr_sdf_gls_all_pass": true,
+    "overall_signoff_pass": true
+  }
+}

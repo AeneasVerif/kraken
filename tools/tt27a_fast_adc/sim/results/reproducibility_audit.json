@@ -1,0 +1,208 @@
+{
+  "schema_version": "1.0-rev4-reproducibility-audit",
+  "generator_script": "scripts/verify_reproducibility.py",
+  "elapsed_s": 6.02,
+  "summary": {
+    "total_checks": 9,
+    "passed_checks": 9,
+    "failed_checks": []
+  },
+  "checks": {
+    "staging_files_text_only_and_under_100kib": {
+      "pass": true,
+      "staged_file_count": 63,
+      "limit_bytes": 102400,
+      "largest_file": {
+        "file": "layout/build_tt27a_top.py",
+        "bytes": 64357
+      },
+      "missing": [],
+      "oversize": [],
+      "symlinks": [],
+      "non_utf8_or_binary": []
+    },
+    "python_ast_parse_and_shebang": {
+      "pass": true,
+      "checked_count": 24,
+      "syntax_errors": [],
+      "missing_shebang": []
+    },
+    "shell_bash_n_and_shebang": {
+      "pass": true,
+      "checked_count": 1,
+      "syntax_errors": [],
+      "missing_shebang": []
+    },
+    "primary_jsons_zero_nan_and_all_pass_true": {
+      "pass": true,
+      "primary_json_count": 15,
+      "total_true_pass_flags_verified": 47,
+      "parse_errors": [],
+      "nan_inf_hits": [],
+      "false_pass_flags": []
+    },
+    "primary_json_generator_lineage": {
+      "pass": true,
+      "mapped_primary_jsons": 15,
+      "missing_or_unstaged_generators": []
+    },
+    "zero_hardcoded_home_paths_and_uuids": {
+      "pass": true,
+      "scanned_staged_files": 63,
+      "home_path_hits": [],
+      "uuid_hits": []
+    },
+    "boasting_free_docs_tone": {
+      "pass": true,
+      "checked_docs": [
+        "README.md",
+        "docs/tt27a_fast_adc_signoff_report.md"
+      ],
+      "banned_hits": []
+    },
+    "live_portability_smoke_quick": {
+      "pass": true,
+      "exit_code": 0,
+      "elapsed_s": 2.91,
+      "output_tail": [
+        "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
+        "    \"ana_atest_sel\": 0,",
+        "    \"uo_out\": 114,",
+        "    \"uio_oe\": 0",
+        "  },",
+        "  \"all_pass\": true",
+        "}",
+        "=== [QUICK 5/5] Script Syntax & Primary JSON Integrity Check ===",
+        "[QUICK] Verified 16 JSONs (0 NaN/Inf) and 24 Python scripts.",
+        "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
+      ]
+    },
+    "isolated_staging_clone_smoke_quick": {
+      "pass": true,
+      "copied_staged_files": 63,
+      "consistency_all_checks_pass": true,
+      "exit_code": 0,
+      "elapsed_s": 2.95,
+      "output_tail": [
+        "=== [QUICK 4/5] Live Host-SPI Co-Simulation Self-Test ===",
+        "    \"ana_atest_sel\": 0,",
+        "    \"uo_out\": 114,",
+        "    \"uio_oe\": 0",
+        "  },",
+        "  \"all_pass\": true",
+        "}",
+        "=== [QUICK 5/5] Script Syntax & Primary JSON Integrity Check ===",
+        "[QUICK] Verified 16 JSONs (0 NaN/Inf) and 24 Python scripts.",
+        "=== [QUICK] ALL PORTABILITY SMOKE CHECKS PASSED ==="
+      ]
+    }
+  },
+  "primary_json_manifest": {
+    "layout/analog_support_build_summary.json": {
+      "bytes": 289,
+      "sha256": "5eb1bc37cb91e871a12d85eebc0a18ae82d473afb412d0627683ceb5f366cbec",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "layout/sar_slice_build_summary.json": {
+      "bytes": 322,
+      "sha256": "7131af0b633eaa89da52643e51fa8f2ebc2966216bdacc852c545758e6514b37",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "layout/tt27a_top_connectivity.json": {
+      "bytes": 319,
+      "sha256": "d71bead5d5d60a4da046ff98823ce74a75c374816de3dbf9bd9074fa23f28a66",
+      "true_pass_flags": 1,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "layout/tt27a_top_summary.json": {
+      "bytes": 488,
+      "sha256": "fa985f7346ed7e673ced5859cb164725b4800e85067466c58698effdcfa2705d",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/doc_rtl_cdl_consistency.json": {
+      "bytes": 2533,
+      "sha256": "6e62f7de6c9c29b4806c82acfa7f50662fa480bc96aa25d0ca0391206301dbf2",
+      "true_pass_flags": 8,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m1_sar_slice_signoff.json": {
+      "bytes": 30602,
+      "sha256": "2b13ba82f2ca8926c746feb69b5f52b65f0b34a9ef8c9a02f7982ddf9dc4b39d",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m1a_block_char.json": {
+      "bytes": 25809,
+      "sha256": "05a0f573d24eff4c0d1c42f7d0ec6b3311389c1843e36b4f5beb42b4c34bf792",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m2_rcpex_highfin_signoff.json": {
+      "bytes": 6477,
+      "sha256": "db7a3f7ab98100a16dc76b35267b40066b64759d55e581c0532709d44382a5e1",
+      "true_pass_flags": 0,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m2_slice_rcpex_signoff.json": {
+      "bytes": 15963,
+      "sha256": "a81e179f9cd0bc6bc2026648ee22ace44b116dcaab87d659297233da20b8ed9f",
+      "true_pass_flags": 11,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m3_4x_rcpex_bank_signoff.json": {
+      "bytes": 7139,
+      "sha256": "f8de7b5c3b4bf2280b59be2dd29c7b33d5acf987ae30f2e88c41dca7704c64f9",
+      "true_pass_flags": 7,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m3_analog_support_rcpex_signoff.json": {
+      "bytes": 1720,
+      "sha256": "5af0ff387180a65327461e561fd83a1d04a1cac54a960eb20cfc61ffc01ccb07",
+      "true_pass_flags": 2,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m3_ets_rcpex_32code.json": {
+      "bytes": 11497,
+      "sha256": "e9cef74bab8df25b94e641f2f0f3ed05a7bd560364ddd1b0bab389a158fdc5c8",
+      "true_pass_flags": 3,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m3_ti_bank_edge_signoff.json": {
+      "bytes": 6257,
+      "sha256": "4a1e596ebff8497a52d6f8cec6e3f1a3fa2aaf35eba857a15daa643441a4f713",
+      "true_pass_flags": 1,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m4_rtl_pnr_gls_signoff.json": {
+      "bytes": 9747,
+      "sha256": "aad8a6c8321ea093f09257e5b03860f19e7cdbbb69b9cdabf292451a8351186a",
+      "true_pass_flags": 12,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    },
+    "sim/results/m5_bringup_cosim_signoff.json": {
+      "bytes": 987,
+      "sha256": "bfc081e1f9c5c32f16a35a7abc7acf6dcd75c153048e8e0bfdb549eb03213f79",
+      "true_pass_flags": 2,
+      "false_pass_flags": 0,
+      "nan_inf_count": 0
+    }
+  },
+  "all_checks_pass": true
+}

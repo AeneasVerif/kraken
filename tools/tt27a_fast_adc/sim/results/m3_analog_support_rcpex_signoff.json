@@ -1,0 +1,80 @@
+{
+  "pex_meta": {
+    "top_cell": "tt27a_analog_support",
+    "subckt_name": "tt27a_analog_support_rc",
+    "mode": "rc",
+    "r_scale": 1.0,
+    "c_scale": 1.0,
+    "gds_sha256": "b7c7a4fd85d227c5bed946716c6820eeab8dc4f1a1d8393b05177d5880f4c651",
+    "pex_sha256": "5f5718ea84d1928f6609a9151988ebfa1fe8e75c14618a6fa1093d9e3e48cede",
+    "magic_errors": 0,
+    "blackbox_cap_cmomi_types": 2,
+    "rpex_count": 2109,
+    "rpex_max_ohm": 136.22,
+    "cpex_count": 3165,
+    "cpex_total_fF": 4413.68
+  },
+  "idle_rcpex": {
+    "ena0_idd_uA": 0.04479,
+    "ena0_iref_uA": 0.00039,
+    "ena0_total_uA": 0.04518,
+    "ena0_total_under_1uA_pass": true,
+    "ena0_ph_max_V": 1e-06
+  },
+  "clk_4ph_and_hooks_rcpex": {
+    "max_simultaneous_high_4x": 1,
+    "zero_phase_overlap_4x": true,
+    "duty_pct_ph0_to_3": [
+      12.39,
+      10.75,
+      10.86,
+      11.09
+    ],
+    "duty_window_ns": [
+      16.0,
+      48.0
+    ],
+    "atest_vref_V": 0.9,
+    "atest_vdd_V": 1.1992,
+    "rc_hook_tr_10_90_ns": 1.337
+  },
+  "ring_osc_rcpex": {
+    "fast_code0": {
+      "code": 0,
+      "clk_div4_MHz": 29.63,
+      "raw_ro_est_MHz": 474.1
+    },
+    "slow_code7": {
+      "code": 7,
+      "clk_div4_MHz": 19.58,
+      "raw_ro_est_MHz": 313.4
+    }
+  },
+  "ets_rcpex_sweep": [
+    {
+      "code": 0,
+      "step_tr_10_90_ps": 161.98,
+      "v_hold_mV": 84.42
+    },
+    {
+      "code": 8,
+      "step_tr_10_90_ps": 235.31,
+      "v_hold_mV": 133.02
+    },
+    {
+      "code": 16,
+      "step_tr_10_90_ps": 313.92,
+      "v_hold_mV": 186.04
+    },
+    {
+      "code": 24,
+      "step_tr_10_90_ps": 387.15,
+      "v_hold_mV": 230.43
+    },
+    {
+      "code": 31,
+      "step_tr_10_90_ps": 441.96,
+      "v_hold_mV": 259.87
+    }
+  ]
+}
