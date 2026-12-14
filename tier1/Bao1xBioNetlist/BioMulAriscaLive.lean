@@ -10,6 +10,7 @@ public import Tier1.Host.AriscaCheckX64
 public import Tier1.PostKit
 public import Bao1xBioNetlist.BioNetlistLocate
 public import Bao1xBioNetlist.BioElab
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 public import LeanQbe.T.Examples.Native.AriscaCheck
 public import LeanQbe.T.Examples.Cec.Seq.Aiger
 public import LeanQbe.T.Examples.Cec.Seq.AigerEncode
@@ -20,12 +21,17 @@ public import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 public import LeanQbe.T.Examples.Quartz.Backend.FastLower
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
+import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.Host.AriscaCheckX64
+meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import Tier1.PostKit
+meta import LeanQbe.T.Native.Std3Guard
 meta import Bao1xBioNetlist.BioNetlistLocate
 meta import Bao1xBioNetlist.BioElab
+meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 meta import LeanQbe.T.Examples.Native.AriscaCheck
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger
 meta import LeanQbe.T.Examples.Cec.Seq.AigerEncode
@@ -36,6 +42,7 @@ meta import LeanQbe.T.Examples.Quartz.Backend.FastEncode
 meta import LeanQbe.T.Examples.Quartz.Backend.FastLower
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 
 /-!
 # Opt-In Live Verified x86-64 JIT Closure of ALL FOUR Real BIO 33×33→64 Multipliers
@@ -46,23 +53,27 @@ external confidential netlist stays green).
 
 ## Verification Scope & Whole-Block Boundary
 - **What this module proves:** standalone per-core `33×33→64` combinational multiplier cone closure
-  (`Live.bio_mul_gold_eq_signedMul64`, `Live.bio_mul0..3_eq_gold`, `Live.bio_mul_all4_eq_gold`),
-  linking Quartz Gold and all four fabricated silicon `picorv32_pcpi_fast_mul0..3` cones directly
-  to S3 `qPicoFastMul.stepFn`'s `rd` register on all `2^66` inputs (`<= std3` + `5` pinned x86-64
-  `byteSem` `_native_obs` axioms, `0` `_interp_obs`). Netlist slicing and `checkAigLaneEmbedFast`
-  (5/5) execute in `IO`/`MetaM` on the single-read, in-memory SHA-256-verified netlist buffer.
-- **Whole-block composition:** end-to-end zero-gap whole-block composition plugging all four
-  multiplier cut shards into `bio_bdma` via `MulCutAigBridge.chip_zero_gap_live_with_aigCuts` and
-  kernel-checked `checkAigLaneEmbedFast_sound` lives in `BioLiveWholeBlock.lean` (W3-LIVE); see
-  `BioMulAriscaTest.lean` for CI-safe kernel-checked smoke proofs of both bridges.
+  (`Live.bio_mul_gold_eq_signedMul64`, `Live.bio_mul0..3_eq_gold`, `Live.bio_mul_all4_eq_gold`,
+  `<= std3` + `5` pinned x86-64 `byteSem` `_native_obs` axioms) and fail-closed SHA-256 attestation
+  of `bio_netlist_redacted.v` (`Live.bioNetlist_sha256_verified`, `<= std3` + `1` `_native_obs` via
+  verified x86-64 `NativeHmacHkdf.sha256HashProc`, zero external `sha256sum` subprocess). Netlist
+  slicing and `checkAigLaneEmbedFast` (5/5) execute in `IO`/`MetaM` on the attested in-memory
+  netlist buffer; the theorems here do not themselves prove cone-to-whole-block embedding in the
+  kernel.
+- **Whole-block composition:** end-to-end whole-block Shard 47 (`mul_rd_ff_256`) closure wiring
+  verified x86-64 `NativeMulCut` (`mul_cut_check` + `MCL1`), `Tier1.Host.CecX64` shell CEC, and
+  `NativeAriscaCheck.ariscaReal` into `BioZeroGapCore.bio_zero_gap_live` via kernel-checked
+  `BioZeroGapCore.bvp1_unsat_of_ariscaSpec1_fast` lives in `BioLiveWholeBlock.lean`; see
+  `BioMulAriscaTest.lean` for CI-safe kernel-checked smoke proofs.
 
 ## Pipeline (when built with `BAOCHIP_BIO_NETLIST_DIR` pointing at `bio_netlist_redacted.v`)
 
 1. Reads `bio_netlist_redacted.v` **once** fail-closed via S0's `BioNetlistLocate` (rejecting the
-   placeholder, enforcing exact size `9,992,158` B) and verifies SHA-256 (`1e563262…04c7ef` from
-   `BioArtifacts`) directly on the **exact in-memory `nlBytes` buffer** (zero TOCTOU file re-open:
-   streaming `nlBytes` to `sha256sum -` stdin inside `run_meta`, or pure compiled Lean SHA-256 in
-   `bio_mul_arisca_live`'s `main`).
+   placeholder, enforcing exact size `9,992,158` B) and attests SHA-256 (`1e563262…04c7ef` from
+   `BioArtifacts`) directly on the **exact in-memory `nlBytes` buffer** via LeanQbe's in-process
+   verified x86-64 JIT `NativeHmacHkdf.sha256HashProc` inside `run_meta` (declaring
+   `Live.bioNetlist_sha256_verified`, zero external `sha256sum` process and zero TOCTOU file
+   re-open; pure compiled Lean SHA-256 in `bio_mul_arisca_live`'s `main`).
 2. Slices `picorv32_pcpi_fast_mul*` and its clock-gate wrappers directly from that verified
    in-memory `nlBytes` buffer (`extractPrefixedModulesFast`), lowers ALL FOUR real fabricated
    `picorv32_pcpi_fast_mul0..3` modules (`133` FF each) via S1's `BioElab`, and lowers S3's Quartz
@@ -96,6 +107,7 @@ namespace Bao1xBioNetlist.BioMulAriscaLive
 open Lean Lean.Meta
 open LeanQbe.T.Native
 open LeanQbe.T.Examples.Bitblast.Ref
+open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Cec.Seq
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.Netlist.ZeroGapSlice
@@ -106,6 +118,7 @@ open LeanQbe.T.Examples.Native.AriscaCheck
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PicoFastMul
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 open LeanQbe.T.Examples.Cec.Netlist.SiliconAlign
 open BioNetlistLocate
 open Bao1xBioNetlist.BioElab
@@ -113,6 +126,21 @@ open Bao1xBioNetlist.BioElab
 /-! ## 1. Pure Helpers Linking `evalAriscaMulVec` to `qPicoFastMul.stepFn` (`<= std3`) -/
 
 public section
+
+/-- Lift a verified `sha256HashProc` execution postcondition directly into
+`sha256Digest msgSb.toList = expected` (`<= std3`). -/
+theorem bioMulSha256Digest_eq_of_runExecPost (msgSb outSb : SizedBytes) (rc : BitVec 64)
+    (expected : List UInt8)
+    (hPost : NativeProc.post sha256HashProc (sizedInputs #[msgSb])
+      (NativeObs.mk rc (sizedOutputs #[outSb])))
+    (hOut : outSb.toList = expected) :
+    sha256Digest msgSb.toList = expected := by
+  have hEq : (sizedOutputs #[outSb])[0]! = sha256Digest (sizedInputs #[msgSb])[0]! :=
+    hPost.2.2.2
+  have hO0 : (sizedOutputs #[outSb])[0]! = outSb.toList := by simp [sizedOutputs]
+  have hI0 : (sizedInputs #[msgSb])[0]! = msgSb.toList := by simp [sizedInputs]
+  rw [hO0, hI0] at hEq
+  exact hEq.symm.trans hOut
 
 /-- Lift `exists_ariscaAig_signedMul_of_hdr_split` for `33×33→64` directly to agreement with
 S3's Quartz `qPicoFastMul.stepFn` `rd` next-state register (`<= std3`). -/
@@ -166,35 +194,6 @@ theorem bioMulImpl_eq_gold_and_qPicoFastMul {MG MI : Nat} {goldSb implSb : Sized
   exact hVec st.rs1 st.rs2
 
 /-! ## 2. Netlist Slicing, Cone Extraction & Scratch ART Management -/
-
-/-- SHA-256 verification strategy over the single in-memory `nlBytes` buffer (both modes are
-fail-closed and zero-TOCTOU, operating exclusively on the already-loaded `ByteArray`). -/
-inductive Sha256VerifyMode where
-  /-- Pure compiled Lean SHA-256 via `BioNetlistLocate.validateBioNetlistBytes` (used in `main`). -/
-  | pureLean
-  /-- Stream the exact in-memory `ByteArray` to `sha256sum -` stdin (~15 ms in `run_meta` bytecode
-  VM, zero file re-open / zero TOCTOU, matching `BioLivePioDividerThm.verifyBytesSha256`). -/
-  | streamInMemory
-  deriving DecidableEq
-
-/-- Verify SHA-256 of an already-loaded `ByteArray` in memory by streaming it directly to
-`sha256sum -` stdin (zero TOCTOU file re-open, ~15 ms even inside `run_meta`'s bytecode VM). -/
-def verifyBytesSha256 (bytes : ByteArray) (expectedHex : String) : IO Unit := do
-  let child0 ← IO.Process.spawn
-    { cmd := "sha256sum", args := #["-"], stdin := .piped, stdout := .piped, stderr := .piped }
-  let child ← do
-    let (stdinH, child1) ← child0.takeStdin
-    stdinH.write bytes
-    stdinH.flush
-    pure child1
-  let out ← child.stdout.readToEnd
-  let rc ← child.wait
-  unless rc == 0 do
-    throw <| IO.userError s!"BioMulAriscaLive: verifyBytesSha256 sha256sum exited with {rc}"
-  let got := (out.trimAscii.toString.splitOn " ").headD ""
-  unless got == expectedHex do
-    throw <| IO.userError
-      s!"BioMulAriscaLive: SHA-256 mismatch on in-memory netlist: got {got}, expected {expectedHex}"
 
 /-- Fast in-memory extractor isolating `module <name> ... endmodule` blocks whose name starts with
 any prefix in `prefixes` directly from the SHA-256-verified `nlBytes` buffer (zero TOCTOU file
@@ -351,17 +350,13 @@ private def parseMulFlopKey (rk : String) : Option (String × Nat) :=
   if base.isEmpty then none else some (base, bit?.getD 0)
 
 /-- Extract the exact `33×33→64` combinational multiplier cones for Quartz `qPicoFastMul` and all
-four fabricated silicon modules `picorv32_pcpi_fast_mul0..3` from a single fail-closed,
-SHA-256-verified in-memory read of `bio_netlist_redacted.v` (zero TOCTOU), checking
-`checkAigLaneEmbedFast` on every single cone against its parent sequential AIG. -/
-def extractAllBioMulCones (shaMode : Sha256VerifyMode := .pureLean) :
+four fabricated silicon modules `picorv32_pcpi_fast_mul0..3` from an already-attested in-memory
+`nlBytes` buffer (zero TOCTOU), checking `checkAigLaneEmbedFast` on every cone against its parent
+sequential AIG. -/
+def extractAllBioMulConesFromBytes (nlBytes : ByteArray) :
     IO (AigerSeq × Array AigerSeq) := do
-  -- Single-read fail-closed locate + placeholder check + exact byte-size + in-memory SHA-256
-  let nlBytes ← readBioNetlist (checkSha := (shaMode == .pureLean))
   unless nlBytes.size == bioNetlistSize do
     throw <| IO.userError s!"BioMulAriscaLive: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  if shaMode == .streamInMemory then
-    verifyBytesSha256 nlBytes bioNetlistSha256
   -- 1. Quartz Gold cone from `fastCompileQSeqToAigSeq qPicoFastMul`
   -- State bit order: shift_out[0]=0, active[0..1]=1..2, rs2[0..32]=3..35, rs1[0..32]=36..68,
   -- rd[0..63]=69..132.
@@ -418,6 +413,12 @@ def extractAllBioMulCones (shaMode : Sha256VerifyMode := .pureLean) :
       throw <| IO.userError s!"BioMulAriscaLive: checkAigLaneEmbedFast failed on {mname}"
     mulCones := mulCones.push cone
   return (gGoldCone, mulCones)
+
+/-- Read `bio_netlist_redacted.v` once fail-closed with pure-Lean SHA-256 verification and extract
+the Gold + `mul0..3` cones. -/
+def extractAllBioMulCones : IO (AigerSeq × Array AigerSeq) := do
+  let nlBytes ← readBioNetlist (checkSha := true)
+  extractAllBioMulConesFromBytes nlBytes
 
 /-- Resolve the external `arisca_runner` binary portably (zero hardcoded developer scratch paths):
 1. `BIO_ARISCA_RUNNER` environment variable (must exist when set),
@@ -541,15 +542,46 @@ private def buildBioMul33Proof (workCap : Nat) (cone : AigerSeq)
 
 end
 
+public section
 run_meta do
   let tStart ← IO.monoMsNow
   let workCap : Nat := 64 * 1024 * 1024 -- 64 MiB scratch buffer
   let certDir ← resolveCertDir
-  let (gGoldCone, mulCones) ← extractAllBioMulCones (shaMode := .streamInMemory)
+  -- 0. Single-read fail-closed locate + verified x86-64 JIT SHA-256 attestation (zero external CLI)
+  let nlPath ← bioNetlistPath
+  let nlBytes ← IO.FS.readBinFile nlPath
+  if isPlaceholderBytes nlBytes then
+    throwError "BioMulAriscaLive: refusing to run on in-repo placeholder `{nlPath}`"
+  unless nlBytes.size == bioNetlistSize do
+    throwError "BioMulAriscaLive: size mismatch {nlBytes.size} != {bioNetlistSize}"
+  let (shaRes, hShaPost) ← LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
+  unless shaRes.rc == 1 && shaRes.outputs.size == 1 do
+    throwError "BioMulAriscaLive: sha256HashProc failed (rc={shaRes.rc})"
+  let gotShaBA := shaRes.outputs[0]!
+  unless gotShaBA.toList == bioNetlistSha256Bytes do
+    throwError "BioMulAriscaLive: SHA-256 mismatch against pinned BioArtifacts.bioNetlistSha256"
+  let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
+  let msgSb := shaParts.inSbs[0]!
+  let outSb := (shaParts.outSbs?.getD #[])[0]!
+  let expectedE := mkConst ``bioNetlistSha256Bytes
+  let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
+  let shaPrf := mkApp6 (mkConst ``bioMulSha256Digest_eq_of_runExecPost)
+    msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
+  let nlBytesNm := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_bytes
+  addDecl <| .defnDecl
+    { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
+    , hints := .regular 0, safety := .safe }
+  let shaThmTy ← mkEq
+    (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
+    expectedE
+  addDecl <| .thmDecl
+    { name := `Bao1xBioNetlist.BioMulAriscaLive.Live.bioNetlist_sha256_verified
+    , levelParams := [], type := shaThmTy, value := shaPrf }
+  let (gGoldCone, mulCones) ← extractAllBioMulConesFromBytes nlBytes
   unless mulCones.size == 4 do
     throwError "BioMulAriscaLive: expected 4 multiplier cones, got {mulCones.size}"
   let tExt ← IO.monoMsNow
-  IO.println s!"BioMulAriscaLive [Extract]: SHA-256 verified, Gold A={gGoldCone.A}, \
+  IO.println s!"BioMulAriscaLive [Extract]: SHA-256 JIT-attested, Gold A={gGoldCone.A}, \
 mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} ms)"
 
   -- 1. Ensure scratch ART v1.5 certificates exist for Gold + mul0..3 (never committed to git)
@@ -631,6 +663,47 @@ mul0..3 A={mulCones.map (·.A)} (checkAigLaneEmbedFast 5/5 OK, {tExt - tStart} m
   let tEnd ← IO.monoMsNow
   IO.println s!"BioMulAriscaLive [Batch+Mutant]: 5/5 cores rc=20, 1-bit mutated mul0_cone \
 rejected rc={resMut.rc} != 20; batch_ms={msBatch}; loadedImages={imgs}; total={tEnd - tStart} ms"
+end
+
+#print axioms Live.bioNetlist_sha256_verified
+#print axioms Live.bio_mul_gold_eq_signedMul64
+#print axioms Live.bio_mul0_eq_gold
+#print axioms Live.bio_mul1_eq_gold
+#print axioms Live.bio_mul2_eq_gold
+#print axioms Live.bio_mul3_eq_gold
+#print axioms Live.bio_mul_all4_eq_gold
+
+meta def auditStd3PlusNativeObsLocal (thms : List Name) (minObs : Nat := 1) : MetaM Unit := do
+  let env ← getEnv
+  let imgs ← LeanQbe.Attest.loadedImages
+  let isNatObs (n : Name) : Bool :=
+    (n.toString.splitOn "_native_obs").length > 1 &&
+    (n.toString.splitOn "_native_obs_unpinned").length == 1
+  let isIntObs (n : Name) : Bool := (n.toString.splitOn "_interp_obs").length > 1
+  let isExpectedObs (n : Name) : Bool :=
+    if imgs > 0 then isNatObs n else isNatObs n || isIntObs n
+  for thm in thms do
+    let some ci := env.find? thm | throwError "BioMulAriscaLive audit: missing theorem {thm}"
+    if ci.isUnsafe then throwError "BioMulAriscaLive audit: {thm} is unsafe"
+    let axs ← collectAxioms thm
+    let nObs := (axs.filter isExpectedObs).size
+    unless nObs ≥ minObs do
+      throwError "BioMulAriscaLive audit: {thm} expected ≥{minObs} obs (imgs={imgs}), got {axs}"
+    for ax in axs do
+      unless isExpectedObs ax || LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
+        throwError "BioMulAriscaLive audit: {thm} has unexpected axiom {ax}"
+
+run_meta do
+  let imgs ← LeanQbe.Attest.loadedImages; let fms ← LeanQbe.Attest.loadedFlatModules
+  unless imgs == 2 || (imgs == 0 && fms == 2) do
+    throwError "BioMulAriscaLive: expected 2 loaded images (sha256+arisca), got ({imgs},{fms})"
+  auditStd3PlusNativeObsLocal
+    [``Live.bioNetlist_sha256_verified, ``Live.bio_mul_gold_eq_signedMul64] 1
+  auditStd3PlusNativeObsLocal
+    [ ``Live.bio_mul0_eq_gold, ``Live.bio_mul1_eq_gold
+    , ``Live.bio_mul2_eq_gold, ``Live.bio_mul3_eq_gold ] 2
+  auditStd3PlusNativeObsLocal [``Live.bio_mul_all4_eq_gold] 5
+  IO.println s!"BioMulAriscaLive AXIOM AUDIT OK: imgs={imgs}, flat={fms}, std3_plus_obs=true"
 
 /-! ## 4. Opt-In Live Executable Entry Point (`bio_mul_arisca_live`) -/
 
@@ -639,7 +712,7 @@ public section
 /-- Opt-in live executable verifying SHA-256 of `bio_netlist_redacted.v` in pure compiled Lean,
 extracting all 5 cones (`Gold` + `mul0..3`), and confirming `checkAigLaneEmbedFast` 5/5 OK. -/
 def main : IO Unit := do
-  let (gGoldCone, mulCones) ← extractAllBioMulCones (shaMode := .pureLean)
+  let (gGoldCone, mulCones) ← extractAllBioMulCones
   IO.println s!"bio_mul_arisca_live: PASS (SHA-256 verified, Gold A={gGoldCone.A}, \
 mul0..3 A={mulCones.map (·.A)}, checkAigLaneEmbedFast 5/5 OK, compile-time verified x86-64 JIT \
 theorems Live.bio_mul_gold_eq_signedMul64 & Live.bio_mul0..3_eq_gold checked!)"

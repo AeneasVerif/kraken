@@ -5,22 +5,31 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import Bao1xBioNetlist.BioModuleCec
+public import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+public import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 import Tier1.Host.None
+import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
 meta import Lean
 meta import LeanQbeAttest
 meta import Tier1.Host.None
+meta import LeanQbe.T.Amd64.Examples.NativeHmacHkdf
+meta import Tier1.PostKit
+meta import Bao1xNetlist.JitCecCore
 meta import Bao1xBioNetlist.BioNetlistLocate
 meta import Bao1xBioNetlist.BioElab
 meta import Bao1xBioNetlist.BioModuleCec
+meta import LeanQbe.T.Examples.Crypto.HmacHkdf.Cert
 meta import LeanQbe.T.Examples.Cec.Netlist.Parser
 meta import LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 meta import LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
+meta import LeanQbe.T.Native.Std3Guard
 
 /-!
 # Opt-in Live `MetaM` Theorem Target for Fabricated BIO Leaves (`BioLivePioDividerThm`)
@@ -29,10 +38,12 @@ Opt-in Tier-1 theorem module (NOT in `defaultTargets` in `tier1/lakefile.toml`, 
 external netlist stays green). When built with `BAOCHIP_BIO_NETLIST_DIR` pointing at the external
 SHA-256-pinned `bio_netlist_redacted.v`:
 
-1. Reads the external netlist **once** fail-closed via S0's `BioNetlistLocate.readBioNetlist`
-   (rejecting the in-repo placeholder and checking exact byte size `9,992,158`), then verifies the
-   SHA-256 digest of the **exact in-memory `nlBytes` buffer** vs `BioArtifacts.bioNetlistSha256`
-   (streaming `nlBytes` to `sha256sum`'s stdin with zero TOCTOU file re-open).
+1. Reads the external netlist **once** fail-closed via S0's `BioNetlistLocate.bioNetlistPath`
+   (rejecting the in-repo placeholder and checking exact byte size `9,992,158`), then attests
+   SHA-256 directly on the **exact in-memory `nlBytes` buffer** via LeanQbe's in-process verified
+   x86-64 JIT `NativeHmacHkdf.sha256HashProc` (~20 ms, zero external `sha256sum` subprocess, zero
+   TOCTOU file re-open), declaring `Live.bioNetlist_sha256_verified` (`<= std3` + `1`
+   `_native_obs`).
 2. Slices the already-verified byte buffer directly (`extractWantedModulesFast`) down to
    `cdc_blinded` (`9` FF, dual-clock `clk_a↑`/`clk_b↑`) and `pio_divider0` (`26` FF + child
    `SNPS_CLOCK_GATE_HIGH_pio_divider00`), lowers each via S1's `BioElab`, reorders PIs/POs directly
@@ -57,37 +68,41 @@ set_option leanqbe.exec.interpFuel 200000000
 namespace BioLivePioDividerThm
 
 open Lean Lean.Meta
+open LeanQbe.T.Native
+open LeanQbe.T.Examples.Crypto.HmacHkdf
 open LeanQbe.T.Examples.Cec.Netlist
 open LeanQbe.T.Examples.Cec.Netlist.SeqBridge
 open LeanQbe.T.Examples.Quartz.Backend
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.PioDivider
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Arch.CdcBlinded
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioArtifacts
+open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioZeroGapCore
 open LeanQbe.T.Examples.Quartz.Bao1x.Bio.Netlist.BioAlign
+open JitCecCore
 open BioNetlistLocate
 open Bao1xBioNetlist.BioElab
 open Bao1xBioNetlist.BioModuleCec
 
-meta section
+public section
 
-/-- Verify SHA-256 of an already-loaded `ByteArray` in memory by streaming it to `sha256sum`
-stdin (zero TOCTOU file re-open and ~15 ms even inside `run_meta`'s Lean bytecode VM). -/
-private def verifyBytesSha256 (bytes : ByteArray) (expectedHex : String) : IO Unit := do
-  let child0 ← IO.Process.spawn
-    { cmd := "sha256sum", args := #["-"], stdin := .piped, stdout := .piped, stderr := .piped }
-  -- Close stdin handle on inner block exit so `sha256sum` sees EOF before reading stdout
-  let child ← do
-    let (stdinH, child1) ← child0.takeStdin
-    stdinH.write bytes
-    stdinH.flush
-    pure child1
-  let out ← child.stdout.readToEnd
-  let rc ← child.wait
-  unless rc == 0 do
-    throw <| IO.userError s!"verifyBytesSha256: sha256sum exited with {rc}"
-  let got := (out.trimAscii.toString.splitOn " ").headD ""
-  unless got == expectedHex do
-    throw <| IO.userError s!"verifyBytesSha256: SHA-256 mismatch: got {got}, expected {expectedHex}"
+/-- Lift a verified `sha256HashProc` execution postcondition directly into
+`sha256Digest msgSb.toList = expected` (`<= std3`). -/
+theorem bioLeafSha256Digest_eq_of_runExecPost (msgSb outSb : SizedBytes) (rc : BitVec 64)
+    (expected : List UInt8)
+    (hPost : NativeProc.post sha256HashProc (sizedInputs #[msgSb])
+      (NativeObs.mk rc (sizedOutputs #[outSb])))
+    (hOut : outSb.toList = expected) :
+    sha256Digest msgSb.toList = expected := by
+  have hEq : (sizedOutputs #[outSb])[0]! = sha256Digest (sizedInputs #[msgSb])[0]! :=
+    hPost.2.2.2
+  have hO0 : (sizedOutputs #[outSb])[0]! = outSb.toList := by simp [sizedOutputs]
+  have hI0 : (sizedInputs #[msgSb])[0]! = msgSb.toList := by simp [sizedInputs]
+  rw [hO0, hI0] at hEq
+  exact hEq.symm.trans hOut
+
+end
+
+meta section
 
 /-- Fast native-`String.splitOn` extractor isolating `module <name> ... endmodule` blocks directly
 from the in-memory verified `nlBytes` buffer (zero TOCTOU file re-open, ~968 module chunks instead
@@ -107,14 +122,40 @@ private def extractWantedModulesFast (bytes : ByteArray) (wanted : List String) 
 
 end
 
+public section
 run_meta do
   let t0 ← IO.monoMsNow
-  -- 1. Single-read fail-closed locate + byte-size check + in-memory SHA-256 verification
-  --    (zero TOCTOU file re-open)
-  let nlBytes ← readBioNetlist (checkSha := false)
+  -- 1. Single-read fail-closed locate + exact size + verified x86-64 JIT SHA-256 attestation
+  --    (zero external subprocesses, zero TOCTOU file re-open)
+  let nlPath ← bioNetlistPath
+  let nlBytes ← IO.FS.readBinFile nlPath
+  if isPlaceholderBytes nlBytes then
+    throwError "BioLivePioDividerThm: refusing to run on in-repo placeholder `{nlPath}`"
   unless nlBytes.size == bioNetlistSize do
     throwError "BioLivePioDividerThm: size mismatch {nlBytes.size} != {bioNetlistSize}"
-  verifyBytesSha256 nlBytes bioNetlistSha256
+  let (shaRes, hShaPost) ← LeanQbe.Attest.runExec (mkConst ``sha256HashProc) #[nlBytes] {}
+  unless shaRes.rc == 1 && shaRes.outputs.size == 1 do
+    throwError "BioLivePioDividerThm: sha256HashProc failed (rc={shaRes.rc})"
+  let gotShaBA := shaRes.outputs[0]!
+  unless gotShaBA.toList == bioNetlistSha256Bytes do
+    throwError "BioLivePioDividerThm: SHA-256 mismatch against pinned BioArtifacts.bioNetlistSha256"
+  let shaParts ← Tier1.PostKit.destructNativePost hShaPost 1 (some 1)
+  let msgSb := shaParts.inSbs[0]!
+  let outSb := (shaParts.outSbs?.getD #[])[0]!
+  let expectedE := mkConst ``bioNetlistSha256Bytes
+  let hShaOut := Tier1.PostKit.mkSbToListEqOfList outSb expectedE
+  let shaPrf := mkApp6 (mkConst ``bioLeafSha256Digest_eq_of_runExecPost)
+    msgSb outSb shaParts.rcE expectedE hShaPost hShaOut
+  let nlBytesNm := `BioLivePioDividerThm.Live.bioNetlist_bytes
+  addDecl <| .defnDecl
+    { name := nlBytesNm, levelParams := [], type := mkConst ``SizedBytes, value := msgSb
+    , hints := .regular 0, safety := .safe }
+  let shaThmTy ← mkEq
+    (mkApp (mkConst ``sha256Digest) (mkApp (mkConst ``SizedBytes.toList) (mkConst nlBytesNm)))
+    expectedE
+  addDecl <| .thmDecl
+    { name := `BioLivePioDividerThm.Live.bioNetlist_sha256_verified
+    , levelParams := [], type := shaThmTy, value := shaPrf }
   let tRead ← IO.monoMsNow
   -- 2. Slice target leaves directly from SHA-256-verified `nlBytes` (no TOCTOU re-open)
   let wanted := ["cdc_blinded", "pio_divider0", "SNPS_CLOCK_GATE_HIGH_pio_divider00"]
@@ -178,5 +219,20 @@ run_meta do
   let tEnd ← IO.monoMsNow
   IO.println s!"BioLivePioDividerThm [pio_divider0]: declared `{pioThm}` \
 (26 FF, inv={invCntPio}, mode={pioMode.describe}, {tEnd - tCdc} ms, total={tEnd - t0} ms)"
+end
+
+#print axioms Live.bioNetlist_sha256_verified
+#print axioms Live.cdcBlinded_bv_traceEquiv_of_cecPost
+#print axioms Live.pioDivider0_bv_traceEquiv_of_cecPost
+
+run_meta do
+  auditStd3PlusNativeObs [``Live.bioNetlist_sha256_verified] 1
+  for nm in [``Live.cdcBlinded_bv_traceEquiv_of_cecPost,
+             ``Live.pioDivider0_bv_traceEquiv_of_cecPost] do
+    let axs ← collectAxioms nm
+    for ax in axs do
+      unless LeanQbe.T.Native.Std3Guard.allowedStd3Axioms.contains ax do
+        throwError "BioLivePioDividerThm: `{nm}` has non-std3 axiom {ax}"
+  IO.println "BioLivePioDividerThm AXIOM AUDIT OK: sha256=1_obs, leaf_thms=std3"
 
 end BioLivePioDividerThm
