@@ -4,7 +4,7 @@
 //   - 48.000 MHz clock -> EXACT 32.00 cycles / 1.5 Mbps USB bit (666.67 ns)
 //   - bootPort = 2'b10 (1-bit SPI Flash on uo[3:0]/ui[0], HW UART TX on uo[4])
 //   - True bidirectional D+ (uio[0]) / D- (uio[1]) with 1.5k pull-up on D- (Idle J)
-//   - Passive PMOD tap: ui_in[1] = D+, ui_in[2] = D- (hardware QWAIT_UI_EDGE)
+//   - Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000 (edgeSrcUio=1 on uio[1:0]!)
 //   - Strict ports-only DUT interface (ZERO hierarchical u_dut.* accesses!)
 //   - Optional `ifdef USE_SDF` back-annotation hook for Post-GRT SDF GLS
 // =============================================================================
@@ -52,7 +52,8 @@ module tb_t3_usb11_hid;
   wire [3:0] fl_sd_in    = {3'b000, uo_out[3]};
   wire [3:0] fl_sd_in_oe = 4'b0001;
 
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, 1'b0, usb_dm, usb_dp, fl_sd_out[1]};
+  // Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000 (no external D+/D- tap jumpers!)
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_sd_out[1]};
   wire [7:0] uio_in = {6'b111111, usb_dm, usb_dp};
 
   qspi_flash_model u_flash (

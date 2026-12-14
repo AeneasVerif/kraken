@@ -112,12 +112,18 @@ private theorem lowerExprStack_stackalloc_rfl {I : Isa} {h : I.Hints} {E : Ext}
                | _ => Except.error "stackalloc: dst") := by
   delta lowerExprStack lowerExprStack._f; rfl
 
-local macro "step_lowerExprStack " h:ident : tactic =>
-  `(tactic|
-    first
-    | (rw [lowerExprStack_let_rfl] at $h:ident; try dsimp only at $h:ident)
-    | (rw [lowerExprStack_stackalloc_rfl] at $h:ident; try dsimp only at $h:ident)
-    | dsimp only [lowerExprStack] at $h:ident)
+local macro "elimM " h:ident " : " e:term " => " p:rcasesPat " at " t:ident : tactic =>
+  `(tactic| (revert $t:ident; rcases $h:ident : $e with _ | $p
+             · intro $t:ident; rega_absurd $t:ident
+             intro $t:ident; try dsimp only at $t:ident))
+
+local macro "stepPreE " h:ident " : " ip:ident st:ident " => " mc:ident st1:ident
+    " at " t:ident : tactic =>
+  `(tactic| (
+    first | (rw [lowerExprStack_let_rfl] at $t:ident; dsimp only at $t:ident)
+          | (rw [lowerExprStack_stackalloc_rfl] at $t:ident; dsimp only at $t:ident)
+          | dsimp only [lowerExprStack] at $t:ident
+    elimM $h:ident : stepPre _ _ $ip:ident $st:ident => ⟨$mc:ident, $st1:ident⟩ at $t:ident))
 
 /-! ## 1. `StackArgsMem` → `∃ ws, StackWordsHold ∧ array64` -/
 
@@ -251,12 +257,6 @@ private theorem exitStack_split {T : Target} {sp : BitVec 64} {n k : Nat}
 section Labels
 variable {I : Isa}
 
-local macro "peelPreL " hp:ident ip:ident st:ident " => " mc:ident st1:ident
-    " at " hl:ident : tactic =>
-  `(tactic| (
-    step_lowerExprStack $hl:ident
-    rega_peelO2 $hp:ident : stepPre I _ $ip:ident $st:ident => $mc:ident $st1:ident at $hl:ident))
-
 private theorem loadInStackArgsGo_clean (hcl : LabelClean I) (h : I.Hints) (tmp : I.Reg) :
     ∀ (j count : Nat), NoLab I (loadInStackArgsGo I h tmp j count)
   | _, 0 => NoLab.nil
@@ -285,9 +285,9 @@ private theorem lowerTailStack_ok {I : Isa} {h : I.Hints} {E : Ext} {st : SymSta
     lowerTail I h.toLocalHints (effExtStack I h E tables k_in) st mc tail args locs nv nl ip
       [] usesYmm = .ok r := by
   delta lowerTailStack at hl; dsimp only at hl
-  rega_peelO hat : abiTargets I args locs => tgts at hl
-  rega_peelO2 hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st tgts
-    (h.toLocalHints.deadFlags.getD ip false) => sc st' at hl
+  elimM hat : abiTargets I args locs => tgts at hl
+  elimM hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st tgts
+    (h.toLocalHints.deadFlags.getD ip false) => ⟨sc, st'⟩ at hl
   delta lowerTail; rw [hat]; dsimp only; rw [hsh, fnRestoreEpilogue_effExtStack]; exact hl
 
 mutual
@@ -300,42 +300,41 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
       .ok (c, nv', nl', ip') →
     nv ≤ nv' ∧ nl ≤ nl' ∧ (LabelClean I → LabOk I (lrange fn nl nl') c)
   | .let_ (ts := ts) op k, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO2 hop :
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hop :
       lowerOp I h.toLocalHints nv ip st1 op _ (h.toLocalHints.mulHiIps.getD ip false) =>
-      c1 st2 at he
+      ⟨c1, st2⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux _ hr
     exact ⟨by omega, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerOp_clean hcl hop))⟩
   | .roAddr sym k, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO2 hro : lowerRoAddr I h.toLocalHints nv st1 sym => c1 st2 at he
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hro : lowerRoAddr I h.toLocalHints nv st1 sym => ⟨c1, st2⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux (k nv) hr
     exact ⟨by omega, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerRoAddr_clean hcl hro))⟩
   | .fnAddr _ _, _, _, _, _, _, _, _, _, _, _, _, _, he
   | .callInd _ _ _, _, _, _, _, _, _, _, _, _, _, _, _, he => nomatch he
   | .load t a k, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO2 hld : lowerLoad I h.toLocalHints nv ip st1 t a
-      (loadSextNext I h.toLocalHints nv ip st1 t a (k nv)) => c1 st2 at he
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hld : lowerLoad I h.toLocalHints nv ip st1 t a
+      (loadSextNext I h.toLocalHints nv ip st1 t a (k nv)) => ⟨c1, st2⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux (k nv) hr
     exact ⟨by omega, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerLoad_clean hcl hld))⟩
   | .store (t := t) v a k, _, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO2 hst : lowerStore I st1 (h.toLocalHints.variant.getD ip .default) t v a =>
-      c1 st2 at he
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hst : lowerStore I st1 (h.toLocalHints.variant.getD ip .default) t v a => ⟨c1, st2⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux k hr
     exact ⟨h1, h2, fun hcl =>
       (h3 hcl).pre ((stepPre_clean hcl hpre).append (lowerStore_clean hcl hst))⟩
   | .call (as := as) (bs := bs) _ args k _, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he; replace he := ite_err_ok_val he
-    rega_peelO ha : I.assignArgsStack as => aL at he; rega_peelO hr0 : I.assignRets bs => rL at he
-    rega_peelO hat : abiTargetsStack I args aL => tgts at he
-    rega_peelO2 hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1 tgts
-      (h.toLocalHints.deadFlags.getD ip false) => sc st2 at he
-    rega_peelO hb :
+    stepPreE hpre : ip st => mc st1 at he; replace he := ite_err_ok_val he
+    elimM ha : I.assignArgsStack as => aL at he; elimM hr0 : I.assignRets bs => rL at he
+    elimM hat : abiTargetsStack I args aL => tgts at he
+    elimM hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1 tgts
+      (h.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at he
+    elimM hb :
       bindAbiParams I rL nv (afterCallStateStack I h.saved (I.stackArgCount as) st2) =>
       st4 at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux _ hr
@@ -343,14 +342,14 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
       (shuffle_clean hcl hsh)).append (canonAbiCodeStack_clean hcl _ _)).append
       (preCallVzero_clean hcl _)).append (hcl.call _))⟩
   | .callTable (as := as) (bs := bs) tbl idx args k, nv, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO hidxR : I.frame.callIdxReg? => idxReg at he; replace he := ite_err_ok_val he
-    rega_peelO ha : I.assignArgsStack as => aL at he; rega_peelO hr0 : I.assignRets bs => rL at he
-    rega_peelO htsa : toSymArg I i32 idx => iSa at he
-    rega_peelO hat : abiTargetsStack I args aL => tgts at he
-    rega_peelO2 hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1
-      ((iSa, .gpr idxReg) :: tgts) (h.toLocalHints.deadFlags.getD ip false) => sc st2 at he
-    rega_peelO hb :
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hidxR : I.frame.callIdxReg? => idxReg at he; replace he := ite_err_ok_val he
+    elimM ha : I.assignArgsStack as => aL at he; elimM hr0 : I.assignRets bs => rL at he
+    elimM htsa : toSymArg I i32 idx => iSa at he
+    elimM hat : abiTargetsStack I args aL => tgts at he
+    elimM hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1
+      ((iSa, .gpr idxReg) :: tgts) (h.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at he
+    elimM hb :
       bindAbiParams I rL nv (afterCallStateStack I h.saved (I.stackArgCount as) st2) =>
       st4 at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux _ hr
@@ -360,18 +359,19 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
     cases abiHeld I st2.regs st2.zeroExt32 i32 idxReg iSa <;>
       first | exact hcl.canonAbi i32 idxReg | exact NoLab.nil
   | .stackalloc size align (ts := ts) body k, nv, nl, ip, st, _, _, _, spCur, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO hsp : I.frame.spOff? =>
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hsp : I.frame.spOff? =>
       spOffFn at he; replace he := ite_err_ok_val (ite_err_ok_val he)
-    rega_peelO hdst : h.toLocalHints.dest.find? nv => loc at he
+    elimM hdst : h.toLocalHints.dest.find? nv => loc at he
     cases loc with | vec _ | flag _ | slot _ _ => cases he | gpr rd =>
     dsimp only at he; replace he := ite_err_ok_val he
-    rega_peelO hen : h.toLocalHints.entry.find? nl => en at he; replace he := ite_err_ok_val he
-    rega_peelOk4 hb : lowerExprStack I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _ (some nl)
-      .empty .empty tables usesYmm (stackAlignUp spCur align + size) k_in => cb nv1 nl1 ip1 at he
-    rega_peelO hbb : buildEntryBaseZ I h.toLocalHints.nslots st1.vecWidths en.live en.liveZ
+    elimM hen : h.toLocalHints.entry.find? nl => en at he; replace he := ite_err_ok_val he
+    elimM hb : lowerExprStack I h E fn (body nv nl) (nv + 1) (nl + 1) (ip + 1) _ (some nl)
+      .empty .empty tables usesYmm (stackAlignUp spCur align + size) k_in =>
+      ⟨cb, nv1, nl1, ip1⟩ at he
+    elimM hbb : buildEntryBaseZ I h.toLocalHints.nslots st1.vecWidths en.live en.liveZ
       { regs := [], slots := .empty, defs := st1.defs, vecWidths := st1.vecWidths } => baseSt at he
-    rega_peelO hbp : bindBlockParamsZ I h.toLocalHints.nslots ts en.ploc en.plocZ nv1 baseSt =>
+    elimM hbp : bindBlockParamsZ I h.toLocalHints.nslots ts en.ploc en.plocZ nv1 baseSt =>
       initSt at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨a1, a2, a3⟩ := lowerExprStack_labels_aux (body nv nl) hb
@@ -386,20 +386,19 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
         (fun _ h' => h'.elim (fun ha => lrange_mono ha (Nat.le_refl _) b2)
           (fun hb' => lrange_mono hb' (by omega) (Nat.le_refl _))))⟩
   | .jnz (.imm b) t e, _, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
+    stepPreE hpre : ip st => mc st1 at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he; cases b <;> dsimp only [ite, dite] at hr <;> (
       obtain ⟨h1, h2, h3⟩ := lowerExprStack_labels_aux _ hr
       exact ⟨h1, h2, fun hcl => (h3 hcl).pre (stepPre_clean hcl hpre)⟩)
   | .jnz (.var cx) t e, nv, nl, ip, st, ft, fwd, fwdTgts, spCur, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO hcd : findJnzCond I h.toLocalHints.nslots st1 cx => cond at he
-    rega_peelOk4 hs : jnzSetup I h.toLocalHints fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond
-      fwd => inv tgt br stBr at he
-    rega_peelOk4 he₁ :
-      lowerExprStack I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts tables usesYmm
-      spCur k_in => ce nv1 nl1 ip1 at he
-    rega_peelOk4 he₂ : lowerExprStack I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts tables usesYmm spCur
-      k_in => ct nv2 nl2 ip2 at he
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hcd : findJnzCond I h.toLocalHints.nslots st1 cx => cond at he
+    elimM hs : jnzSetup I h.toLocalHints fn nl (jnzIpT nv nl ip t e) (ip + 1) st1 t e ft cond
+      fwd => ⟨inv, tgt, br, stBr⟩ at he
+    elimM he₁ : lowerExprStack I h E fn e nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts tables usesYmm
+      spCur k_in => ⟨ce, nv1, nl1, ip1⟩ at he
+    elimM he₂ : lowerExprStack I h E fn t nv1 nl1 ip1 stBr _ fwd fwdTgts tables usesYmm spCur
+      k_in => ⟨ct, nv2, nl2, ip2⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨a1, a2, a3⟩ := lowerExprStack_labels_aux e he₁
     obtain ⟨b1, b2, b3⟩ := lowerExprStack_labels_aux t he₂
@@ -409,22 +408,22 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
         ⟨Nat.lt_succ_self _, a2, b2⟩ (a3 hcl) (b3 hcl)
         (by rcases hc with h | h <;> simp [h])).pre (stepPre_clean hcl hpre)⟩)
   | .jump j args, _, _, ip, st, ft, fwd, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he
-    rega_peelO hen : h.toLocalHints.entry.find? j => en at he
-    rega_peelO hjt : jumpTargets I args en.ploc => argTgts at he; replace he := ite_err_ok_val he
-    rega_peelO2 hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1 (en.live ++ argTgts)
-      (h.toLocalHints.deadFlags.getD ip false) => sc st2 at he
+    stepPreE hpre : ip st => mc st1 at he
+    elimM hen : h.toLocalHints.entry.find? j => en at he
+    elimM hjt : jumpTargets I args en.ploc => argTgts at he; replace he := ite_err_ok_val he
+    elimM hsh : shuffle I h.toLocalHints.nslots h.toLocalHints.saved st1 (en.live ++ argTgts)
+      (h.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at he
     replace he := ite_err_ok_val he; cases he
     refine ⟨Nat.le_refl _, Nat.le_refl _, fun hcl =>
       LabOk.clean (((stepPre_clean hcl hpre).append (shuffle_clean hcl hsh)).append ?_)⟩
     cases ft == some (tgtLab fwd j) <;> first | exact hcl.jmp _ | exact NoLab.nil
   | .ret _, _, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he; rega_peelO har : I.assignRets rs => rL at he
+    stepPreE hpre : ip st => mc st1 at he; elimM har : I.assignRets rs => rL at he
     obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (lowerTailStack_ok he)
     exact ⟨Nat.le_refl _, Nat.le_refl _,
       fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) hcl.ret)⟩
   | .exit (as := as) _ _, _, _, ip, st, _, _, _, _, _, _, _, _, he => by
-    peelPreL hpre ip st => mc st1 at he; rega_peelO haa : I.assignArgs as => aL at he
+    stepPreE hpre : ip st => mc st1 at he; elimM haa : I.assignArgs as => aL at he
     obtain ⟨rfl, rfl, h3⟩ := lowerTail_spec (lowerTailStack_ok (ite_err_ok_val he))
     exact ⟨Nat.le_refl _, Nat.le_refl _,
       fun hcl => LabOk.clean (h3 hcl (stepPre_clean hcl hpre) (hcl.exitJmp _))⟩
@@ -433,8 +432,8 @@ private theorem lowerExprStack_labels_aux {h : I.Hints} {E : Ext} {tables : List
     exact ⟨Nat.le_refl _, Nat.le_refl _, fun _ => LabOk.clean NoLab.nil⟩
   | .group (sig := sig) bodies k, nv, nl, ip, st, _, _, _, spCur, _, _, _, _, he => by
     dsimp only [lowerExprStack] at he
-    rega_peelOk4 he₁ : lowerExprStack I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length)
-      ip st _ _ _ tables usesYmm spCur k_in => ck nv1 nl1 ip1 at he
+    elimM he₁ : lowerExprStack I h E fn (k (Tup.levels sig nl)) nv (nl + sig.length)
+      ip st _ _ _ tables usesYmm spCur k_in => ⟨ck, nv1, nl1, ip1⟩ at he
     obtain ⟨_, hr, rfl⟩ := prepend_ok he
     obtain ⟨a1, a2, a3⟩ := lowerExprStack_labels_aux _ he₁
     obtain ⟨b1, b2, b3⟩ := lowerBlocksStack_labels_aux _ hr
@@ -463,22 +462,21 @@ private theorem lowerBlocksStack_labels_aux {h : I.Hints} {E : Ext} {tables : Li
     cases hfw : fwd.find? lid with
     | some _ =>
       rw [hfw] at he; dsimp only at he
-      rega_peelO hbt : blockTrampoline? I h.toLocalHints defs vw lid nv ip b => j' at he
+      elimM hbt : blockTrampoline? I h.toLocalHints defs vw lid nv ip b => j' at he
       obtain ⟨b1, b2, b3⟩ := lowerBlocksStack_labels_aux bs (ite_err_ok_val he)
       refine ⟨by omega, b2, fun hcl hlid => ?_⟩; rw [hlen] at hlid ⊢
       exact (b3 hcl hlid).mono fun _ hl =>
         hl.imp (fun h => lrange_mono h (Nat.le_succ lid) (Nat.le_refl _)) id
     | none =>
       rw [hfw] at he; dsimp only at he
-      rega_peelO hen : h.toLocalHints.entry.find? lid => en at he; replace he := ite_err_ok_val he
-      rega_peelO hbb : buildEntryBaseZ I h.toLocalHints.nslots vw en.live en.liveZ
+      elimM hen : h.toLocalHints.entry.find? lid => en at he; replace he := ite_err_ok_val he
+      elimM hbb : buildEntryBaseZ I h.toLocalHints.nslots vw en.live en.liveZ
         { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at he
-      rega_peelO hbp : bindBlockParamsZ I h.toLocalHints.nslots ts en.ploc en.plocZ nv baseSt =>
+      elimM hbp : bindBlockParamsZ I h.toLocalHints.nslots ts en.ploc en.plocZ nv baseSt =>
         initSt at he
-      rega_peelOk4 he₁ :
-        lowerExprStack I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
+      elimM he₁ : lowerExprStack I h E fn (b (Tup.levels ts nv)) (nv + ts.length) nl ip initSt
         (firstNonFwd fwd bs (lid + 1) ft) fwd fwdTgts tables usesYmm spCur k_in =>
-        cb nv1 nl1 ip1 at he
+        ⟨cb, nv1, nl1, ip1⟩ at he
       obtain ⟨_, hr, rfl⟩ := prepend_ok he
       obtain ⟨a1, a2, a3⟩ := lowerExprStack_labels_aux _ he₁
       obtain ⟨b1, b2, b3⟩ := lowerBlocksStack_labels_aux bs hr
@@ -524,8 +522,8 @@ private theorem lowerFnStack_elim {hints : I.Hints} {E : Ext} {tables : List Cal
         (fnPrologueSaveStack I hints E tables (I.stackArgCount f.as) ++ unpackCode ++ c) := by
   dsimp only [lowerFnStack] at hf; rega_peelF hsv at hf
   simp only [Bool.and_eq_true, List.all_eq_true] at hsv
-  rega_peelO haa : I.assignArgsStack f.as => argL at hf
-  rega_peelO har : I.assignRets f.rs => retL at hf
+  elimM haa : I.assignArgsStack f.as => argL at hf
+  elimM har : I.assignRets f.rs => retL at hf
   let u : Except String (List I.Directive) :=
     if I.stackArgCount f.as == 0 then Except.ok []
     else if !Nat.ble (I.stackArgCount f.as) hints.nslots then Except.error "fn: stack arg slots"
@@ -543,14 +541,14 @@ private theorem lowerFnStack_elim {hints : I.Hints} {E : Ext} {tables : List Cal
           unpackCode = loadInStackArgs I hints tmp (I.stackArgCount f.as)) := by
     dsimp only [u] at huc
     cases h0 : (I.stackArgCount f.as == 0) <;> rw [h0] at huc
-    · rega_peelF hble at huc; rega_peelO htmp : I.frame.callIdxReg? => tmp at huc; cases huc
+    · rega_peelF hble at huc; elimM htmp : I.frame.callIdxReg? => tmp at huc; cases huc
       exact Or.inr ⟨fun h => by simp [h] at h0, Nat.ble_eq.mp hble, tmp, rfl, rfl⟩
     · cases huc; exact Or.inl ⟨beq_iff_eq.mp h0, rfl⟩
-  rega_peelO hb : bindAbiParamsStack I hints.outSlots hints.nslots argL 0
+  elimM hb : bindAbiParamsStack I hints.outSlots hints.nslots argL 0
     { regs := [], slots := .empty, defs := .empty, vecWidths := .empty } => st0 at hf
-  rega_peelOk4 hle : lowerExprStack I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
+  elimM hle : lowerExprStack I hints E f.name (f.body VNat LNat (Tup.levels f.as 0))
     f.as.length 0 0 st0 none .empty .empty tables (fnUsesYmm hints.toLocalHints f) 0
-    (I.stackArgCount f.as) => c nv' nl' ip' at hf
+    (I.stackArgCount f.as) => ⟨c, nv', nl', ip'⟩ at hf
   cases hf
   exact ⟨argL, retL, unpackCode, st0, c, nv', nl', ip', hsv, rfl, rfl, hucSpec, hb, hle, rfl⟩
 
@@ -593,13 +591,15 @@ end Labels
 
 /-! ## 4. Function Entry & Incoming Stack-Argument Unpacking -/
 
-section EntryStack
+section StackCore
 variable {T : Target} {host : T.mach.Host} {post : T.mach.State → Prop}
-  {hints : T.toIsa.Hints} {E : Ext} {tables : List CallTable} {ro : RoState} {Γ : Env}
-  {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX k_in : Nat} {Rf : Mem 64 → Prop}
-  {bound : Sym → Nat}
+  {hints : T.toIsa.Hints} {E : Ext} {tables : List CallTable} {ro : RoState} {usesYmm : Bool}
+  {Γ : Env} {fn : Sym} {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX k_in : Nat}
+  {Rf : Mem 64 → Prop} {bound : Sym → Nat} {rs : List Ty} {Q : Post rs} {X : XPost}
 
 local notation "hL" => hints.toLocalHints
+local notation "ES" => effExtStack T.toIsa hints E tables k_in
+local notation "zlS" => isZeroLeafStack T.toIsa hints E tables k_in
 
 private theorem assignSigStack_gpr {I : Isa} {t : Ty} {ts : List Ty} {gs : List I.Reg}
     {vs : List I.VReg} {si : Nat} {r : I.Reg} {ls : Tup (AbiLoc I.Reg I.VReg) ts}
@@ -678,25 +678,27 @@ private theorem filterRegArgs_toLoc {s : T.mach.MData} :
   | _ :: _, (.gpr _, _), (_, _), .cons h1 h2 => .cons h1 (filterRegArgs_toLoc h2)
   | _ :: _, (.vec _, _), (_, _), .cons h1 h2 => .cons h1 (filterRegArgs_toLoc h2)
   | _ :: _, (.stack _, _), (_, _), h => .cons trivial (filterRegArgs_toLoc h)
-private theorem filterRegArgs_ok {outSlots nslots : Nat} :
-    ∀ {ts : List Ty} {gs : List T.Reg} {vs : List T.VReg} {si nv : Nat}
-      {locs : Tup (AbiLoc T.Reg T.VReg) ts} {xs : Tup Val ts} {st st' : SymState T.toIsa},
-    T.toIsa.assignSigStack ts gs vs si = some locs →
-    TRel (T.mach.AbiLocRegHolds s₀) locs xs →
-    bindAbiParamsStack T.toIsa outSlots nslots locs nv st = some st' →
+private theorem filterRegArgs_ok {outSlots nslots : Nat}
+    {ts : List Ty} {gs : List T.Reg} {vs : List T.VReg} {si nv : Nat}
+    {locs : Tup (AbiLoc T.Reg T.VReg) ts} {xs : Tup Val ts} {st st' : SymState T.toIsa}
+    (hal : T.toIsa.assignSigStack ts gs vs si = some locs)
+    (htr : TRel (T.mach.AbiLocRegHolds s₀) locs xs)
+    (hb : bindAbiParamsStack T.toIsa outSlots nslots locs nv st = some st') :
     let ⟨ts', locs', xs'⟩ := filterRegArgs locs xs
     T.toIsa.assignSig ts' gs vs = some locs' ∧ TRel (T.mach.AbiHolds s₀) locs' xs' ∧
     ∀ nv0 st0, ∃ st1, bindAbiParams T.toIsa locs' nv0 st0 = some st1 ∧
       (∀ p ∈ st0.regs, p ∈ st1.regs) ∧
       ∀ s1 σ1 G nv1, (∀ p ∈ Tup.zip xs' (Tup.levels ts' nv0), p ∈ G) →
-        Agree T G nv1 st1 s1 σ1 → TRel (T.mach.AbiHolds s1) locs' xs'
-  | [], _, _, _, _, (), (), _, _, _, _, _ =>
-    ⟨rfl, .nil, fun _ st0 => ⟨st0, rfl, fun _ h => h, fun _ _ _ _ _ _ => .nil⟩⟩
-  | t :: ts, _, _, _, _, (.gpr r, ls), (x, xs), _, _, hal, .cons hr0 hr', hb => by
-    obtain ⟨gs', rfl, hal', hty⟩ := assignSigStack_gpr hal
-    dsimp only [bindAbiParamsStack] at hb; by_cases hg : isGprTy T.toIsa t = true
-    · simp only [hg, ↓reduceIte] at hb
-      obtain ⟨ih1, ih2, ih3⟩ := filterRegArgs_ok (ts := ts) hal' hr' hb
+        Agree T G nv1 st1 s1 σ1 → TRel (T.mach.AbiHolds s1) locs' xs' := by
+  induction htr generalizing gs vs si nv st with
+  | nil => exact ⟨rfl, .nil, fun _ st0 => ⟨st0, rfl, fun _ h => h, fun _ _ _ _ _ _ => .nil⟩⟩
+  | @cons t ts l x ls xs hr0 hr' ih =>
+    cases l with
+    | gpr r =>
+      obtain ⟨gs', rfl, hal', hty⟩ := assignSigStack_gpr hal
+      dsimp only [bindAbiParamsStack] at hb
+      refine ite_else_none_some hb fun hg hb => ?_
+      obtain ⟨ih1, ih2, ih3⟩ := ih hal' hb
       dsimp only [filterRegArgs]; refine ⟨?_, .cons hr0 ih2, fun nv0 st0 => ?_⟩
       · rcases hty with rfl | ⟨w, hw, rfl⟩ <;> simp [Isa.assignSig, *]
       · obtain ⟨st1, hb1, hsub, hextr⟩ := ih3 (nv0 + 1) _
@@ -705,23 +707,22 @@ private theorem filterRegArgs_ok {outSlots nslots : Nat} :
             .cons ((hA.regs (.var nv0, .gprZ r) (hsub _ List.mem_cons_self)).2 t x
               (hG _ List.mem_cons_self))
               (hextr s1 σ1 G nv1 (fun p hp => hG p (List.mem_cons_of_mem _ hp)) hA)⟩
-    · simp only [hg, Bool.false_eq_true, ↓reduceIte] at hb; cases hb
-  | t :: ts, _, _, _, _, (.vec v, ls), (x, xs), _, _, hal, .cons hr0 hr', hb => by
-    obtain ⟨vs', rfl, hal', hv, hft⟩ := assignSigStack_vec hal
-    dsimp only [bindAbiParamsStack] at hb; obtain ⟨w, hw, hb'⟩ := Option.bind_eq_some_iff.mp hb
-    obtain ⟨ih1, ih2, ih3⟩ := filterRegArgs_ok (ts := ts) hal' hr' hb'
-    dsimp only [filterRegArgs]; refine ⟨?_, .cons hr0 ih2, fun nv0 st0 => ?_⟩
-    · rcases hft with ⟨f, rfl⟩ | ⟨a, b, rfl⟩ <;> simp [Isa.assignSig, hv, ih1]
-    · obtain ⟨st1, hb1, hsub, hextr⟩ := ih3 (nv0 + 1) _
-      refine ⟨st1, by dsimp only [bindAbiParams]; rw [hw]; exact hb1,
-        fun p hp => hsub p (List.mem_cons_of_mem _ hp), fun s1 σ1 G nv1 hG hA =>
-          .cons (hA.regs (.var nv0, .vec v) (hsub _ List.mem_cons_self) t x
-            (hG _ List.mem_cons_self)).2
-            (hextr s1 σ1 G nv1 (fun p hp => hG p (List.mem_cons_of_mem _ hp)) hA)⟩
-  | _ :: ts, _, _, _, _, (.stack _, ls), (_, xs), _, _, hal, .cons _ hr', hb => by
-    obtain ⟨rfl, rfl, hal', _⟩ := assignSigStack_stack hal
-    dsimp only [bindAbiParamsStack] at hb; rega_peelF _ at hb
-    exact filterRegArgs_ok (ts := ts) hal' hr' hb
+    | vec v =>
+      obtain ⟨vs', rfl, hal', hv, hft⟩ := assignSigStack_vec hal
+      dsimp only [bindAbiParamsStack] at hb; obtain ⟨w, hw, hb'⟩ := Option.bind_eq_some_iff.mp hb
+      obtain ⟨ih1, ih2, ih3⟩ := ih hal' hb'
+      dsimp only [filterRegArgs]; refine ⟨?_, .cons hr0 ih2, fun nv0 st0 => ?_⟩
+      · rcases hft with ⟨f, rfl⟩ | ⟨a, b, rfl⟩ <;> simp [Isa.assignSig, hv, ih1]
+      · obtain ⟨st1, hb1, hsub, hextr⟩ := ih3 (nv0 + 1) _
+        refine ⟨st1, by dsimp only [bindAbiParams]; rw [hw]; exact hb1,
+          fun p hp => hsub p (List.mem_cons_of_mem _ hp), fun s1 σ1 G nv1 hG hA =>
+            .cons (hA.regs (.var nv0, .vec v) (hsub _ List.mem_cons_self) t x
+              (hG _ List.mem_cons_self)).2
+              (hextr s1 σ1 G nv1 (fun p hp => hG p (List.mem_cons_of_mem _ hp)) hA)⟩
+    | stack _ =>
+      obtain ⟨rfl, rfl, hal', _⟩ := assignSigStack_stack hal
+      dsimp only [bindAbiParamsStack] at hb
+      exact ite_else_none_some hb fun _ hb => ih hal' hb
 private theorem loadInStackArgsGo_ok {tmp : T.Reg} {σ_in : List (BitVec 64)} {m : Mem 64}
     {RfRest : Mem 64 → Prop} (hfs : FrameStackOk T) (htmp : T.frame.callIdxReg? = some tmp)
     (hspOk : T.frameSpec.spOk (base T hL s₀)) :
@@ -983,18 +984,7 @@ private theorem fn_entry_stack_ok {as : List Ty}
       dsimp only [spIn] at hreg; fperm hreg)
     rwa [List.length_append, ← Nat.add_assoc] at this
 
-end EntryStack
-
 /-! ## 5. Outgoing Stack-Argument Calls (`callStack_ok`, `callTableStack_ok`) -/
-
-section CallsStack
-variable {T : Target} {host : T.mach.Host} {post : T.mach.State → Prop}
-  {hints : T.toIsa.Hints} {E : Ext} {tables : List CallTable} {ro : RoState} {Γ : Env}
-  {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX k_in : Nat} {Rf : Mem 64 → Prop}
-  {bound : Sym → Nat} {rs : List Ty} {Q : Post rs} {X : XPost}
-
-local notation "hL" => hints.toLocalHints
-local notation "zlS" => isZeroLeafStack T.toIsa hints E tables k_in
 
 private def filterRegCall {R V : Type} :
     {ts : List Ty} → Tup (AbiLoc R V) ts → Tup (Arg Val) ts → Tup (Arg VNat) ts →
@@ -1007,12 +997,12 @@ private def filterRegCall {R V : Type} :
     let ⟨ts', ls', as₁', as₂'⟩ := filterRegCall ls as₁ as₂
     ⟨t :: ts', (.vec r, ls'), (a₁, as₁'), (a₂, as₂')⟩
   | _ :: _, (.stack _, ls), (_, as₁), (_, as₂) => filterRegCall ls as₁ as₂
-private theorem filterRegCall_ok {G : VCtx} :
-    ∀ {ts : List Ty} {gs : List T.Reg} {vs : List T.VReg} {si : Nat}
-      {locs : Tup (AbiLoc T.Reg T.VReg) ts} {args₁ : Tup (Arg Val) ts} {args₂ : Tup (Arg VNat) ts}
-      {tgts : List (SymArg × T.toIsa.Loc)},
-    T.toIsa.assignSigStack ts gs vs si = some locs → TRel (ArgRel G) args₁ args₂ →
-    abiTargetsStack T.toIsa args₂ locs = some tgts →
+private theorem filterRegCall_ok {G : VCtx}
+    {ts : List Ty} {gs : List T.Reg} {vs : List T.VReg} {si : Nat}
+    {locs : Tup (AbiLoc T.Reg T.VReg) ts} {args₁ : Tup (Arg Val) ts} {args₂ : Tup (Arg VNat) ts}
+    {tgts : List (SymArg × T.toIsa.Loc)}
+    (ha : T.toIsa.assignSigStack ts gs vs si = some locs) (hrel : TRel (ArgRel G) args₁ args₂)
+    (htg : abiTargetsStack T.toIsa args₂ locs = some tgts) :
     let ⟨ts', locs', args₁', args₂'⟩ := filterRegCall locs args₁ args₂
     T.toIsa.assignSig ts' gs vs = some locs' ∧ TRel (ArgRel G) args₁' args₂' ∧
     (∃ tgts', abiTargets T.toIsa args₂' locs' = some tgts' ∧ ∀ p ∈ tgts', p ∈ tgts) ∧
@@ -1020,17 +1010,19 @@ private theorem filterRegCall_ok {G : VCtx} :
       canonAbiCode T.toIsa locs' (abiSkips T.toIsa R Z args₂' locs')) ∧
     (∀ s, TRel (T.mach.AbiHolds s) locs' (vals args₁') →
       TRel (T.mach.AbiLocRegHolds s) locs (vals args₁)) ∧
-    (abiVecs128Ok ts = true → abiVecs128Ok ts' = true)
-  | [], _, _, _, (), (), (), _, _, _, htg => by
-    cases htg; exact ⟨rfl, .nil, ⟨[], rfl, fun _ h => h⟩, fun _ _ => rfl, fun _ _ => .nil, id⟩
-  | t :: ts, _, _, _, (l, ls), (_, _), (a, _), _, ha, .cons h1 h2, htg => by
-    dsimp only [abiTargetsStack] at htg
-    rega_peelO hsa : toSymArg T.toIsa t a => sa at htg
-    rega_peelO hr : abiTargetsStack T.toIsa _ ls => rest at htg; cases htg
+    (abiVecs128Ok ts = true → abiVecs128Ok ts' = true) := by
+  induction hrel generalizing gs vs si tgts with
+  | nil =>
+    cases locs; cases htg
+    exact ⟨rfl, .nil, ⟨[], rfl, fun _ h => h⟩, fun _ _ => rfl, fun _ _ => .nil, id⟩
+  | @cons t ts a₁ a as₁ as₂ h1 h2 ih =>
+    rcases locs with ⟨l, ls⟩; dsimp only [abiTargetsStack] at htg
+    elimM hsa : toSymArg T.toIsa t a => sa at htg
+    elimM hr : abiTargetsStack T.toIsa as₂ ls => rest at htg; cases htg
     cases l with
     | gpr r =>
       obtain ⟨_, rfl, ha', hty⟩ := assignSigStack_gpr ha
-      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := filterRegCall_ok (ts := ts) ha' h2 hr
+      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := ih ha' hr
       dsimp only [filterRegCall]
       refine ⟨by rcases hty with rfl | ⟨w, hw, rfl⟩ <;> simp [Isa.assignSig, *], .cons h1 ih2,
         ⟨(sa, .gpr r) :: tgts', by dsimp only [abiTargets]; rw [hsa, htg'],
@@ -1044,7 +1036,7 @@ private theorem filterRegCall_ok {G : VCtx} :
                      exact ⟨hv.1, ihv hv.2⟩⟩
     | vec v =>
       obtain ⟨_, rfl, ha', hv, hft⟩ := assignSigStack_vec ha
-      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := filterRegCall_ok (ts := ts) ha' h2 hr
+      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := ih ha' hr
       dsimp only [filterRegCall]
       refine ⟨by rcases hft with ⟨f, rfl⟩ | ⟨a, b, rfl⟩ <;> simp [Isa.assignSig, hv, ih1],
         .cons h1 ih2,
@@ -1058,7 +1050,7 @@ private theorem filterRegCall_ok {G : VCtx} :
                      exact ⟨hv.1, ihv hv.2⟩⟩
     | stack _ =>
       obtain ⟨rfl, rfl, ha', _⟩ := assignSigStack_stack ha
-      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := filterRegCall_ok (ts := ts) ha' h2 hr
+      obtain ⟨ih1, ih2, ⟨tgts', htg', hsub⟩, ihc, iha, ihv⟩ := ih ha' hr
       dsimp only [filterRegCall]
       refine ⟨ih1, ih2, ⟨tgts', htg', fun p hp => List.mem_cons_of_mem _ (hsub p hp)⟩,
         fun R Z => by dsimp only [canonAbiCodeStack, abiSkipsStack, List.tail_cons]; exact ihc R Z,
@@ -1273,32 +1265,13 @@ private theorem callStack_canon_ok {RfInv : Mem 64 → Prop} {G : VCtx} {nv k : 
         (Inv.keep hI hm1 fun r hr => let ⟨h1, h2⟩ := isMoveGpr_abi hr
           hk1 r (by simp only [List.mem_append, not_or]; exact ⟨fun h => h1 (.inl h), h2⟩))
 
-end CallsStack
-
 /-! ## 6. `Wf.induct` Soundness of `lowerExprStack` & `lowerBlocksStack` -/
-
-section Soundness
-variable {T : Target} {host : T.mach.Host} {hints : T.toIsa.Hints} {E : Ext}
-  {tables : List CallTable} {ro : RoState} {usesYmm : Bool} {Γ : Env} {fn : Sym}
-  {s₀ : T.mach.MData} {ra : T.mach.Addr} {n nX k_in : Nat} {Rf : Mem 64 → Prop}
-  {bound : Sym → Nat} {rs : List Ty} {Q : Post rs} {X : XPost}
-
-local notation "hL" => hints.toLocalHints
-local notation "ES" => effExtStack T.toIsa hints E tables k_in
-local notation "zlS" => isZeroLeafStack T.toIsa hints E tables k_in
-
-local macro "peelPre " hp:ident ip:ident st:ident " => " mc:ident st1:ident
-    " at " hl:ident : tactic =>
-  `(tactic| (
-    step_lowerExprStack $hl:ident
-    rega_peelO2 $hp:ident : stepPre T.toIsa hints.toLocalHints $ip:ident $st:ident =>
-      $mc:ident $st1:ident at $hl:ident))
 
 private def MotiveStack (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints) (E : Ext)
     (tables : List CallTable) (ro : RoState) (Γ : Env) (fn : Sym) (s₀ : T.mach.MData)
     (ra : T.mach.Addr) (n nX k_in : Nat) (Rf : Mem 64 → Prop) {rs : List Ty} (Q : Post rs)
-    (X : XPost) (G : VCtx) (D : Ctx Cont LNat) (e₁ : Expr Val Cont rs) (e₂ : Expr VNat LNat rs)
-    (usesYmm : Bool := false) : Prop :=
+    (X : XPost) (usesYmm : Bool) (G : VCtx) (D : Ctx Cont LNat) (e₁ : Expr Val Cont rs)
+    (e₂ : Expr VNat LNat rs) : Prop :=
   let h' := hints.toLocalHints
   let E' := effExtStack T.toIsa hints E tables k_in
   let zl := isZeroLeafStack T.toIsa hints E tables k_in
@@ -1318,8 +1291,8 @@ private def MotiveStack (T : Target) (host : T.mach.Host) (hints : T.toIsa.Hints
   wpRo ro Γ Q_cur X_cur e₁ m →
   T.mach.Run host k s (FnPost T host s₀ ra n nX (Eq ro.mem ⋆ Rf) Q X)
 
-local notation "MS" => fun G D e₁ e₂ =>
-  MotiveStack T host hints E tables ro Γ fn s₀ ra n nX k_in Rf Q X G D e₁ e₂ usesYmm
+local notation "MS" =>
+  MotiveStack T host hints E tables ro Γ fn s₀ ra n nX k_in Rf Q X usesYmm
 
 private theorem lowerBlocksStack_labelPos {I : Isa} {h : I.Hints} {E : Ext}
     {tables : List CallTable} {usesYmm : Bool} {k_in : Nat} {fn : Sym} {prog : List I.Directive} :
@@ -1342,7 +1315,7 @@ private theorem lowerBlocksStack_labelPos {I : Isa} {h : I.Hints} {E : Ext}
     cases hfw : fwd.find? lid with
     | some _ =>
       rw [hfw] at hl; dsimp only at hl
-      rega_peelO hbt : blockTrampoline? I h.toLocalHints defs vw lid nv ip b => j' at hl
+      elimM hbt : blockTrampoline? I h.toLocalHints defs vw lid nv ip b => j' at hl
       have ih := lowerBlocksStack_labelPos bs (ite_err_ok_val hl) hc
       refine ⟨fun i hi hni => ?_, fun hft j hj => by
         simp only [firstNonFwd, hfw, Option.isSome_some, ↓reduceIte] at hj; exact ih.2 hft j hj⟩
@@ -1354,13 +1327,13 @@ private theorem lowerBlocksStack_labelPos {I : Isa} {h : I.Hints} {E : Ext}
         exact ⟨k, by simpa [Nat.add_assoc, Nat.add_comm 1] using hk⟩
     | none =>
       rw [hfw] at hl; dsimp only at hl
-      rega_peelO hen : h.toLocalHints.entry.find? lid => en at hl; replace hl := ite_err_ok_val hl
-      rega_peelO hbb : buildEntryBaseZ I h.toLocalHints.nslots vw en.live en.liveZ
+      elimM hen : h.toLocalHints.entry.find? lid => en at hl; replace hl := ite_err_ok_val hl
+      elimM hbb : buildEntryBaseZ I h.toLocalHints.nslots vw en.live en.liveZ
         { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at hl
-      rega_peelO hbp : bindBlockParamsZ I h.toLocalHints.nslots _ en.ploc en.plocZ nv baseSt =>
+      elimM hbp : bindBlockParamsZ I h.toLocalHints.nslots _ en.ploc en.plocZ nv baseSt =>
         initSt at hl
-      rega_peelOk4 hlb : lowerExprStack I h E fn (b (Tup.levels _ nv)) _ nl ip initSt _ fwd fwdTgts
-        tables usesYmm spCur k_in => cbb nv1 nl1 ip1 at hl
+      elimM hlb : lowerExprStack I h E fn (b (Tup.levels _ nv)) _ nl ip initSt _ fwd fwdTgts
+        tables usesYmm spCur k_in => ⟨cbb, nv1, nl1, ip1⟩ at hl
       obtain ⟨cr, hr, rfl⟩ := prepend_ok hl
       have hhead := (List.IsInfixAt.cons (List.IsInfixAt.append hc).1).1
       have ih := lowerBlocksStack_labelPos bs hr (List.IsInfixAt.append hc).2
@@ -1397,24 +1370,22 @@ private theorem blockTrampoline_spec {I : Isa} {h : I.Hints} {defs : Trie DefFac
       shuffle I h.nslots h.saved st1 (en'.live ++ argTgts) = some ([], st2) ∧
       entryZOk I st2 en' argTgts = true := by
   delta blockTrampoline? at hbt
-  rega_peelO hen : h.entry.find? lid => en at hbt; rega_peelF hsc at hbt
-  rega_peelO hbe : buildEntryBaseZ I h.nslots vw en.live en.liveZ
+  elimM hen : h.entry.find? lid => en at hbt; rega_peelF hsc at hbt
+  elimM hbe : buildEntryBaseZ I h.nslots vw en.live en.liveZ
     { regs := [], slots := .empty, defs := defs, vecWidths := vw } => baseSt at hbt
-  rega_peelO hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt => initSt at hbt
+  elimM hbp : bindBlockParamsZ I h.nslots ts en.ploc en.plocZ nv baseSt => initSt at hbt
   cases heqb : b (Tup.levels ts nv) with
   | jump j'' args' =>
-    rw [heqb] at hbt; rega_peelO2 hpre : stepPre I h ip initSt => mc st1 at hbt
+    rw [heqb] at hbt; elimM hpre : stepPre I h ip initSt => ⟨mc, st1⟩ at hbt
     cases mc with | cons _ _ => cases hbt | nil =>
-    rega_peelO hen' : h.entry.find? j'' => en' at hbt
-    rega_peelO hjt : jumpTargets I args' en'.ploc => argTgts at hbt
+    elimM hen' : h.entry.find? j'' => en' at hbt
+    elimM hjt : jumpTargets I args' en'.ploc => argTgts at hbt
     rega_peelF _ at hbt
-    rega_peelO2 hsh : shuffle I h.nslots h.saved st1 (en'.live ++ argTgts) => sc st2 at hbt
+    elimM hsh : shuffle I h.nslots h.saved st1 (en'.live ++ argTgts) => ⟨sc, st2⟩ at hbt
     cases sc with | cons _ _ => cases hbt | nil =>
-    by_cases hez : entryZOk I st2 en' argTgts = true
-    · simp only [hez, ↓reduceIte, Option.some.injEq] at hbt; subst hbt
-      exact ⟨_, en, baseSt, initSt, args', st1, en', argTgts, st2,
-        rfl, hsc, hbe, hbp, rfl, hpre, hen', hjt, hsh, hez⟩
-    · simp [hez] at hbt
+    obtain ⟨hez, rfl⟩ := ite_some_none_eq_some hbt
+    exact ⟨_, en, baseSt, initSt, args', st1, en', argTgts, st2,
+      rfl, hsc, hbe, hbp, rfl, hpre, hen', hjt, hsh, hez⟩
   | _ => rw [heqb] at hbt; cases hbt
 private def RawInv (D : Ctx Cont LNat) (lo hi : Nat) (fwd : Trie Nat) (fwdTgts : Trie Bool)
     (raw : Trie Nat) (lids : List Nat) : Prop :=
@@ -1581,27 +1552,29 @@ private theorem lowerBlocksStack_closed
     (hD' : DOk T host hL ES [] fn s₀ ra n nX (Eq ro.mem ⋆ Rf)
       (Eq ro.mem ⋆ RfAt T hL s₀ zlS spCur Rest) Q X fwd G D')
     {nvg : Nat} {stg : SymState T.toIsa} {sg : T.mach.MData} {σg : List (BitVec 64)}
-    (hAg : Agree T G nvg stg sg σg) :
-    ∀ {sig : List (List Ty)} {bs₁ : Blocks Val Cont rs sig} {bs₂ : Blocks VNat LNat rs sig},
-    WfB G D' bs₁ bs₂ →
-    (∀ {ts} (i : Member ts sig) (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
-      MS (Tup.zip xs₁ xs₂ ++ G) D' (bs₁.get i xs₁) (bs₂.get i xs₂)) →
-    ∀ (lid nv nl ip : Nat) (ft : Option Nat) (cb : List T.Directive) (nv' nl' ip' kb : Nat),
-    nvg ≤ nv → FwdBound nl fwd fwdTgts → DScope nl D' →
-    lowerBlocksStack T.toIsa hints E fn bs₂ lid nv nl ip stg.defs stg.vecWidths ft fwd fwdTgts
-      tables usesYmm spCur k_in = .ok (cb, nv', nl', ip') →
-    cb.IsInfixAt (T.mach.prog host) kb → FT T host fn ft (kb + cb.length) →
+    (hAg : Agree T G nvg stg sg σg)
+    {sig : List (List Ty)} {bs₁ : Blocks Val Cont rs sig} {bs₂ : Blocks VNat LNat rs sig}
+    (hbs : WfB G D' bs₁ bs₂)
+    (ihb : ∀ {ts} (i : Member ts sig) (xs₁ : Tup Val ts) (xs₂ : Tup VNat ts),
+      MS (Tup.zip xs₁ xs₂ ++ G) D' (bs₁.get i xs₁) (bs₂.get i xs₂))
+    (lid nv nl ip : Nat) (ft : Option Nat) (cb : List T.Directive) (nv' nl' ip' kb : Nat)
+    (hle : nvg ≤ nv) (hFb : FwdBound nl fwd fwdTgts) (hSc : DScope nl D')
+    (hpb : lowerBlocksStack T.toIsa hints E fn bs₂ lid nv nl ip stg.defs stg.vecWidths ft fwd
+      fwdTgts tables usesYmm spCur k_in = .ok (cb, nv', nl', ip'))
+    (hcode : cb.IsInfixAt (T.mach.prog host) kb) (hft : FT T host fn ft (kb + cb.length)) :
     ClosedRo ro Γ Q_cur X_cur bs₁
       (makeLabJs T host hL ES [] fn s₀ ra n nX (Eq ro.mem ⋆ Rf)
-        (Eq ro.mem ⋆ RfAt T hL s₀ zlS spCur Rest) Q X fwd G sig lid)
-  | [], .nil, .nil, .nil, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _ => trivial
-  | ts :: _, .cons b₁ bs₁, .cons b₂ bs₂, .cons hb0 hbs', ihb, lid, nv, nl, ip, ft, cb,
-      nv', nl', ip', kb, hle, hFb, hSc, hpb, hcode, hft => by
+        (Eq ro.mem ⋆ RfAt T hL s₀ zlS spCur Rest) Q X fwd G sig lid) := by
+  cases bs₁ with
+  | nil => cases hbs; trivial
+  | @cons ts sig' b₁ bs₁ =>
+    cases hbs with
+    | @cons _ _ _ _ _ b₂ _ bs₂ hb0 hbs' =>
     dsimp only [lowerBlocksStack] at hpb
     cases hfw : fwd.find? lid with
     | some fwdTgt =>
       rw [hfw] at hpb; dsimp only at hpb
-      rega_peelO hbt : blockTrampoline? T.toIsa hL stg.defs stg.vecWidths lid nv ip b₂ => j' at hpb
+      elimM hbt : blockTrampoline? T.toIsa hL stg.defs stg.vecWidths lid nv ip b₂ => j' at hpb
       rega_peelF hgd at hpb; simp only [Bool.and_eq_true, Nat.beq_eq] at hgd
       dsimp only [ClosedRo, makeLabJs]
       refine ⟨fun xs₁ m' hwpb => ?_, lowerBlocksStack_closed hy hRec hD' hAg hbs'
@@ -1626,17 +1599,16 @@ private theorem lowerBlocksStack_closed
         hargs1 hen' hjt hok hlZ hpZ hI3 hlabj' hwpb
     | none =>
       rw [hfw] at hpb; dsimp only at hpb
-      rega_peelO hen : hints.toLocalHints.entry.find? lid => en at hpb; rega_peelF hsc at hpb
-      rega_peelO hbe :
+      elimM hen : hints.toLocalHints.entry.find? lid => en at hpb; rega_peelF hsc at hpb
+      elimM hbe :
         buildEntryBaseZ T.toIsa hints.toLocalHints.nslots stg.vecWidths en.live en.liveZ
         { regs := [], slots := .empty, defs := stg.defs, vecWidths := stg.vecWidths } =>
         baseSt at hpb
-      rega_peelO hbp : bindBlockParamsZ T.toIsa hints.toLocalHints.nslots ts en.ploc en.plocZ nv
+      elimM hbp : bindBlockParamsZ T.toIsa hints.toLocalHints.nslots ts en.ploc en.plocZ nv
         baseSt => initSt at hpb
-      rega_peelOk4 hlb :
-        lowerExprStack T.toIsa hints E fn (b₂ (Tup.levels ts nv)) (nv + ts.length) nl ip
+      elimM hlb : lowerExprStack T.toIsa hints E fn (b₂ (Tup.levels ts nv)) (nv + ts.length) nl ip
         initSt (firstNonFwd fwd bs₂ (lid + 1) ft) fwd fwdTgts tables usesYmm spCur k_in =>
-        cbb nv1 nl1 ip1 at hpb
+        ⟨cbb, nv1, nl1, ip1⟩ at hpb
       obtain ⟨cr, hpr, rfl⟩ := prepend_ok hpb; obtain ⟨hhead, hrest⟩ := List.IsInfixAt.append hcode
       obtain ⟨hlab, hcbb⟩ := List.IsInfixAt.cons hhead
       obtain ⟨hnv1, hnl1⟩ := lowerExprStack_nv_le hlb; dsimp only [ClosedRo, makeLabJs]
@@ -1679,9 +1651,9 @@ private theorem lowerExprStack_group_ok
   let fwdRes := findGroupFwds T.toIsa hL st (b₂ (Tup.levels sig nl)) (k₂ (Tup.levels sig nl))
     nv nl ip fwd fwdTgts
   let fwd' := fwdRes.1; let tgts' := fwdRes.2
-  rega_peelOk4 hlk : lowerExprStack T.toIsa hints E fn (k₂ (Tup.levels sig nl)) nv (nl + sig.length)
+  elimM hlk : lowerExprStack T.toIsa hints E fn (k₂ (Tup.levels sig nl)) nv (nl + sig.length)
     ip st (firstNonFwd fwd' (b₂ (Tup.levels sig nl)) nl ft) fwd' tgts' tables usesYmm spCur k_in =>
-    ck nv1 nl1 ip1 at hl
+    ⟨ck, nv1, nl1, ip1⟩ at hl
   obtain ⟨cb, hpb, rfl⟩ := prepend_ok hl; obtain ⟨hck, hcb⟩ := List.IsInfixAt.append hc
   have hnl1 : nl + sig.length ≤ nl1 := (lowerExprStack_nv_le hlk).2
   have hlabs := lowerBlocksStack_labelPos (prog := T.mach.prog host) (b₂ (Tup.levels sig nl))
@@ -1765,18 +1737,18 @@ private theorem lowerExprStack_stackalloc_ok
     MS G D (.stackalloc size align (ts := ts) b₁ k₁) (.stackalloc size align b₂ k₂) := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA _hM hI hwp
-  peelPre hp ip st => mc st1 at hl
-  rega_peelO hspOff : T.frame.spOff? => spOffFn at hl
+  stepPreE hp : ip st => mc st1 at hl
+  elimM hspOff : T.frame.spOff? => spOffFn at hl
   rega_peelF hokG at hl; simp only [Bool.and_eq_true] at hokG
   have hzl : zlS = false := by simp [isZeroLeafStack, isZeroLeaf, hokG.1.1]
   have hsaOk := checkStackAllocOk_iff.mp hokG.1.2
   rega_peelF hbd at hl; simp only [Nat.ble_eq] at hbd
-  rega_peelO hdst : hints.toLocalHints.dest.find? nv => loc at hl
+  elimM hdst : hints.toLocalHints.dest.find? nv => loc at hl
   cases loc with | vec _ | flag _ | slot _ _ => cases hl | gpr rd =>
   dsimp only at hl; rega_peelF hrd at hl; simp only [Bool.and_eq_true, bne_iff_ne] at hrd
   have hrdNscr' : rd ∉ T.frame.scratch := fun h => by
     rw [List.contains_iff_mem.mpr h] at hrd; cases hrd.1.2
-  rega_peelO hen : hints.toLocalHints.entry.find? nl => en at hl; rega_peelF hsc at hl
+  elimM hen : hints.toLocalHints.entry.find? nl => en at hl; rega_peelF hsc at hl
   let stBody : SymState T.toIsa :=
     { st1 with
       regs := (.var nv, .gpr rd) ::
@@ -1784,11 +1756,11 @@ private theorem lowerExprStack_stackalloc_ok
       memDefs := .empty, zeroExt32 := killZeroExt (rd :: T.frame.scratch) st1.zeroExt32
       flags := none, scrConsts := [], scrAddr := none }
   let relOff := stackAlignUp spCur align; let spNext := relOff + size
-  rega_peelOk4 hlb : lowerExprStack T.toIsa hints E fn (b₂ nv nl) (nv + 1) (nl + 1) (ip + 1)
-    stBody (some nl) .empty .empty tables usesYmm spNext k_in => cb nv1 nl1 ip1 at hl
-  rega_peelO hbe : buildEntryBaseZ T.toIsa hints.toLocalHints.nslots st1.vecWidths en.live en.liveZ
+  elimM hlb : lowerExprStack T.toIsa hints E fn (b₂ nv nl) (nv + 1) (nl + 1) (ip + 1)
+    stBody (some nl) .empty .empty tables usesYmm spNext k_in => ⟨cb, nv1, nl1, ip1⟩ at hl
+  elimM hbe : buildEntryBaseZ T.toIsa hints.toLocalHints.nslots st1.vecWidths en.live en.liveZ
     { regs := [], slots := .empty, defs := st1.defs, vecWidths := st1.vecWidths } => baseSt at hl
-  rega_peelO hbp :
+  elimM hbp :
     bindBlockParamsZ T.toIsa hints.toLocalHints.nslots ts en.ploc en.plocZ nv1 baseSt =>
     initSt at hl
   obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl
@@ -1915,14 +1887,14 @@ private theorem lowerExprStack_call_ok
     MS G D (.call f args₁ k₁ ihint) (.call f args₂ k₂ ihint) := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA _hM hI hwp
-  peelPre hp ip st => mc st1 at hl
+  stepPreE hp : ip st => mc st1 at hl
   rega_peelF hgd at hl; simp only [Bool.and_eq_true, Nat.ble_eq] at hgd; obtain ⟨hcal, hkOut⟩ := hgd
-  rega_peelO hal : T.toIsa.assignArgsStack as => argLocs at hl
-  rega_peelO hrl : T.toIsa.assignRets bs => retLocs at hl
-  rega_peelO htg : abiTargetsStack T.toIsa args₂ argLocs => tgts at hl
-  rega_peelO2 hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
-    (hints.toLocalHints.deadFlags.getD ip false) => sc st2 at hl
-  rega_peelO hb : bindAbiParams T.toIsa retLocs nv
+  elimM hal : T.toIsa.assignArgsStack as => argLocs at hl
+  elimM hrl : T.toIsa.assignRets bs => retLocs at hl
+  elimM htg : abiTargetsStack T.toIsa args₂ argLocs => tgts at hl
+  elimM hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
+    (hints.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at hl
+  elimM hb : bindAbiParams T.toIsa retLocs nv
     (afterCallStateStack T.toIsa hints.saved (T.toIsa.stackArgCount as) st2) => st4 at hl
   obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
   simp only [List.append_assoc] at hc1
@@ -1985,18 +1957,18 @@ private theorem lowerExprStack_callTable_ok
     MS G D (.callTable tbl idx₁ args₁ k₁) (.callTable tbl idx₂ args₂ k₂) := by
   intro nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m hl hc hft hFb hSc
     hRec hD hA _hM hI hwp
-  peelPre hp ip st => mc st1 at hl; rega_peelO hir : T.frame.callIdxReg? => idxReg at hl
+  stepPreE hp : ip st => mc st1 at hl; elimM hir : T.frame.callIdxReg? => idxReg at hl
   rega_peelF htbl at hl; simp only [Bool.and_eq_true, Nat.ble_eq] at htbl
   obtain ⟨⟨⟨hi32, hmemTB⟩, hallCal⟩, hkOut⟩ := htbl
   have hmemT : tbl ∈ tables :=
     let ⟨_, ht', heq⟩ := List.any_eq_true.mp hmemTB; CallTable.beq_iff_eq.mp heq ▸ ht'
-  rega_peelO hal : T.toIsa.assignArgsStack as => argLocs at hl
-  rega_peelO hrl : T.toIsa.assignRets bs => retLocs at hl
-  rega_peelO hsa : toSymArg T.toIsa i32 idx₂ => idxSa at hl
-  rega_peelO htg : abiTargetsStack T.toIsa args₂ argLocs => tgts at hl
-  rega_peelO2 hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1
-    ((idxSa, .gpr idxReg) :: tgts) (hints.toLocalHints.deadFlags.getD ip false) => sc st2 at hl
-  rega_peelO hb : bindAbiParams T.toIsa retLocs nv
+  elimM hal : T.toIsa.assignArgsStack as => argLocs at hl
+  elimM hrl : T.toIsa.assignRets bs => retLocs at hl
+  elimM hsa : toSymArg T.toIsa i32 idx₂ => idxSa at hl
+  elimM htg : abiTargetsStack T.toIsa args₂ argLocs => tgts at hl
+  elimM hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1
+    ((idxSa, .gpr idxReg) :: tgts) (hints.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at hl
+  elimM hb : bindAbiParams T.toIsa retLocs nv
     (afterCallStateStack T.toIsa hints.saved (T.toIsa.stackArgCount as) st2) => st4 at hl
   obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
   simp only [List.append_assoc] at hc1
@@ -2110,7 +2082,7 @@ private theorem lowerExprStack_jnz_ok
     hRec hD hA hM hI hwp
   cases hcr with
   | imm b =>
-    peelPre hp ip st => mc st1 at hl
+    stepPreE hp : ip st => mc st1 at hl
     obtain ⟨cb, hlb, rfl⟩ := prepend_ok hl; obtain ⟨hmc, hcb⟩ := List.IsInfixAt.append hc
     simp only [wpRo, Arg.val] at hwp
     have hM1 : MemDefsOk G (roLoadMem ro.mem m) nv st1.memDefs := stepPre_memDefs hp ▸ hM
@@ -2123,14 +2095,14 @@ private theorem lowerExprStack_jnz_ok
     · exact iht nv nl (ip + 1) st1 ft fwd fwdTgts spCur Rest Q_cur X_cur cb nv' nl' ip' _ s1 σ1 m
         hlb hcb hft' hFb hSc hRec hD hA1 hM1 hI1 (hwp.1 rfl)
   | @var cv cx hmem =>
-    peelPre hp ip st => mc st1 at hl
-    rega_peelO hfc : findJnzCond T.toIsa hints.toLocalHints.nslots st1 cx => cond at hl
-    rega_peelOk4 hs : jnzSetup T.toIsa hL fn nl (jnzIpT nv nl ip t₂ e₂) (ip + 1)
-      st1 t₂ e₂ ft cond fwd => inv tgt br stBr at hl
-    rega_peelOk4 hle : lowerExprStack T.toIsa hints E fn e₂ nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
-      tables usesYmm spCur k_in => ce nv1 nl1 ip1 at hl
-    rega_peelOk4 hlt : lowerExprStack T.toIsa hints E fn t₂ nv1 nl1 ip1 stBr _ fwd fwdTgts tables
-      usesYmm spCur k_in => ct nv2 nl2 ip2 at hl
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hfc : findJnzCond T.toIsa hints.toLocalHints.nslots st1 cx => cond at hl
+    elimM hs : jnzSetup T.toIsa hL fn nl (jnzIpT nv nl ip t₂ e₂) (ip + 1)
+      st1 t₂ e₂ ft cond fwd => ⟨inv, tgt, br, stBr⟩ at hl
+    elimM hle : lowerExprStack T.toIsa hints E fn e₂ nv (nl + 1) (ip + 1) stBr _ fwd fwdTgts
+      tables usesYmm spCur k_in => ⟨ce, nv1, nl1, ip1⟩ at hl
+    elimM hlt : lowerExprStack T.toIsa hints E fn t₂ nv1 nl1 ip1 stBr _ fwd fwdTgts tables
+      usesYmm spCur k_in => ⟨ct, nv2, nl2, ip2⟩ at hl
     obtain ⟨cf, hfin, rfl⟩ := prepend_ok hl; obtain ⟨hmc, hcf⟩ := List.IsInfixAt.append hc
     simp only [wpRo, Arg.val] at hwp; obtain ⟨hnv1, hnl1⟩ := lowerExprStack_nv_le hle
     have hFb1 := hFb.mono (Nat.le_succ _); have hSc1 := hSc.mono (Nat.le_succ _)
@@ -2155,7 +2127,8 @@ private theorem lowerExprStack_jnz_ok
         obtain ⟨hcfe, rfl, rfl, rfl⟩ := finishJnzBranch_none hfin; rw [hcfe] at hcf hft
         obtain ⟨hbr, h2⟩ := List.IsInfixAt.append hcf; obtain ⟨hce, h3⟩ := List.IsInfixAt.append h2
         obtain ⟨hlab, hct⟩ := List.IsInfixAt.cons h3
-        exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
+        exact branch_ok (fn := fn) (nl := nl) (fwd := fwd) (tgt := none)
+          hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
           ⟨fun htk => T.frameSpec.label_spec hlab (runT ft _ s' hA' hI' hlt hct
             (FT_congr (by simp; omega) hft) (hwp.1 (by simpa using htk))),
            fun hnt => runE none _ s' hA' hI' hle hce (FT_none _) (hwp.2 (by simpa using hnt))⟩
@@ -2164,7 +2137,8 @@ private theorem lowerExprStack_jnz_ok
         obtain ⟨hcfe, rfl, rfl, rfl⟩ := finishJnzBranch_none hfin; rw [hcfe] at hcf hft
         obtain ⟨hbr, h2⟩ := List.IsInfixAt.append hcf; obtain ⟨hct, h3⟩ := List.IsInfixAt.append h2
         obtain ⟨hlab, hce⟩ := List.IsInfixAt.cons h3
-        exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
+        exact branch_ok (fn := fn) (nl := nl) (fwd := fwd) (tgt := none)
+          hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
           ⟨fun htk => T.frameSpec.label_spec hlab (runE ft _ s' hA' hI' hle hce
             (FT_congr (by simp; omega) hft) (hwp.2 (by simpa using htk))),
            fun hnt => runT none _ s' hA' hI' hlt hct (FT_none _) (hwp.1 (by simpa using hnt))⟩
@@ -2177,7 +2151,8 @@ private theorem lowerExprStack_jnz_ok
         obtain ⟨hbr, hce⟩ := List.IsInfixAt.append hcf
         obtain ⟨_, hlab, hrun⟩ := thread_ok (Ψ := fun _ _ _ _ _ _ _ => False) (Q_cur := Q_cur)
           (X_cur := X_cur) hy.toBase ht hD (hth.1 rfl)
-        exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
+        exact branch_ok (fn := fn) (nl := nl) (fwd := fwd) (tgt := some j)
+          hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
           ⟨fun htk => hrun (wpRo_to_wpRoInd _ _ (hwp.1 (by simpa using htk))) nv s' σ1 hA'
             (by rw [isZeroLeaf_effExtStack]; exact inv_ro_iff.mpr ⟨hdisj, hI'⟩),
            fun hnt => runE ft _ s' hA' hI' hle hce (FT_congr (by simp [Nat.add_assoc]) hft)
@@ -2188,7 +2163,8 @@ private theorem lowerExprStack_jnz_ok
         obtain ⟨hbr, hct⟩ := List.IsInfixAt.append hcf
         obtain ⟨_, hlab, hrun⟩ := thread_ok (Ψ := fun _ _ _ _ _ _ _ => False) (Q_cur := Q_cur)
           (X_cur := X_cur) hy.toBase he hD (hth.2 rfl)
-        exact branch_ok hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
+        exact branch_ok (fn := fn) (nl := nl) (fwd := fwd) (tgt := some j)
+          hy.toBase hmem hA1 hI1' hM1 hfc hbr hlab hs fun s' hA' hI' =>
           ⟨fun htk => hrun (wpRo_to_wpRoInd _ _ (hwp.2 (by simpa using htk))) nv s' σ1 hA'
             (by rw [isZeroLeaf_effExtStack]; exact inv_ro_iff.mpr ⟨hdisj, hI'⟩),
            fun hnt => runT ft _ s' hA' hI' hlt hct (FT_congr (by simp [Nat.add_assoc]) hft)
@@ -2201,10 +2177,10 @@ private theorem lowerExprStack_correct
     ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ ?_ hwf
   · intro G D ts op₁ op₂ k₁ k₂ hop _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl'
       ip' k s σ m hl hc hft hFb hSc hRec hD hA hM hI hwp
-    peelPre hp ip st => mc st1 at hl
-    rega_peelO2 hlop :
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hlop :
       lowerOp T.toIsa hL nv ip st1 op₂ _ (hints.toLocalHints.mulHiIps.getD ip false) =>
-      co st2 at hl
+      ⟨co, st2⟩ at hl
     obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
     obtain ⟨hmc, hco⟩ := hc1.append; simp only [wpRo] at hwp
     refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -2217,8 +2193,8 @@ private theorem lowerExprStack_correct
           (inv_ro_iff.mpr ⟨hdisj, hI2⟩) hP)
   · intro G D sym k₁ k₂ _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m
       hl hc hft hFb hSc hRec hD hA hM hI hwp
-    peelPre hp ip st => mc st1 at hl; rega_peelO2 hlr : lowerRoAddr T.toIsa hL nv st1 sym =>
-      co st2 at hl
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hlr : lowerRoAddr T.toIsa hL nv st1 sym => ⟨co, st2⟩ at hl
     obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
     obtain ⟨hmc, hco⟩ := hc1.append; simp only [wpRo] at hwp; obtain ⟨p, hpAddr, hwk⟩ := hwp
     refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -2232,9 +2208,9 @@ private theorem lowerExprStack_correct
   · intro _ _ _ _ _ _ _; unfold MotiveStack; intros; rename_i hwp; exact hwp.elim
   · intro G D t a₁ a₂ k₁ k₂ ha _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip'
       k s σ m hl hc hft hFb hSc hRec hD hA hM hI hwp
-    peelPre hp ip st => mc st1 at hl
-    rega_peelO2 hll : lowerLoad T.toIsa hL nv ip st1 t a₂
-      (loadSextNext T.toIsa hL nv ip st1 t a₂ (k₂ nv)) => co st2 at hl
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hll : lowerLoad T.toIsa hL nv ip st1 t a₂
+      (loadSextNext T.toIsa hL nv ip st1 t a₂ (k₂ nv)) => ⟨co, st2⟩ at hl
     obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
     obtain ⟨hmc, hco⟩ := hc1.append; simp only [wpRo] at hwp; obtain ⟨v, hv, hwk⟩ := hwp
     refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -2246,10 +2222,10 @@ private theorem lowerExprStack_correct
         (hD.weaken fun _ hp => List.mem_cons_of_mem _ hp) hA2 hM2 (inv_ro_iff.mpr ⟨hdisj, hI2⟩) hwk)
   · intro G D t v₁ v₂ a₁ a₂ k₁ k₂ hv ha _ ih nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c
       nv' nl' ip' k s σ m hl hc hft hFb hSc hRec hD hA hM hI hwp
-    peelPre hp ip st => mc st1 at hl
-    rega_peelO2 hls :
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hls :
       lowerStore T.toIsa st1 (hints.toLocalHints.variant.getD ip .default) t v₂ a₂ =>
-      co st2 at hl
+      ⟨co, st2⟩ at hl
     obtain ⟨ck, hlk, rfl⟩ := prepend_ok hl; obtain ⟨hc1, hck⟩ := hc.append
     obtain ⟨hmc, hco⟩ := hc1.append; simp only [wpRo] at hwp
     refine stepPre_ok hy.spE hp hmc hA hI fun s1 σ1 hA1 hI1 => ?_
@@ -2274,10 +2250,10 @@ private theorem lowerExprStack_correct
   · intro _ _ _ _ _ _ _ _ hcr ht he iht ihe; exact lowerExprStack_jnz_ok hy hcr ht he iht ihe
   · intro G D ts j₁ j₂ args₁ args₂ hj hargs nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv'
       nl' ip' k s σ m hl hc hft _ _ _ hD hA _hM hI hwp
-    peelPre hp ip st => mc st1 at hl; rega_peelO hen : hints.toLocalHints.entry.find? j₂ => en at hl
-    rega_peelO hjt : jumpTargets T.toIsa args₂ en.ploc => argTgts at hl; rega_peelF hlocs at hl
-    rega_peelO2 hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1
-      (en.live ++ argTgts) (hints.toLocalHints.deadFlags.getD ip false) => sc st2 at hl
+    stepPreE hp : ip st => mc st1 at hl; elimM hen : hints.toLocalHints.entry.find? j₂ => en at hl
+    elimM hjt : jumpTargets T.toIsa args₂ en.ploc => argTgts at hl; rega_peelF hlocs at hl
+    elimM hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1
+      (en.live ++ argTgts) (hints.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at hl
     rega_peelF hez at hl; cases hl; obtain ⟨⟨kℓ, hlabℓ⟩, G', hGs, rfl⟩ := hD ts j₁ j₂ hj
     simp only [wpRo] at hwp; simp only [List.append_assoc] at hc hft
     obtain ⟨hmc, hc2⟩ := hc.append; obtain ⟨hsc, hc3⟩ := hc2.append
@@ -2302,11 +2278,11 @@ private theorem lowerExprStack_correct
           (by rw [isZeroLeaf_effExtStack]; exact hI2.keep hm (keep_of_frame_scratch hfr)) hlabℓ hwp
   · intro G D vs₁ vs₂ hvs nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl' ip' k s σ m
       hl hc _ _ _ hRec _ hA _hM hI hwp
-    peelPre hp ip st => mc st1 at hl; rega_peelO hrl : T.toIsa.assignRets rs => retLocs at hl
+    stepPreE hp : ip st => mc st1 at hl; elimM hrl : T.toIsa.assignRets rs => retLocs at hl
     replace hl := lowerTailStack_ok hl; dsimp only [lowerTail] at hl
-    rega_peelO htg : abiTargets T.toIsa vs₂ retLocs => tgts at hl
-    rega_peelO2 hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
-      (hints.toLocalHints.deadFlags.getD ip false) => sc st2 at hl
+    elimM htg : abiTargets T.toIsa vs₂ retLocs => tgts at hl
+    elimM hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
+      (hints.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at hl
     cases hl; simp only [List.append_assoc] at hc
     obtain ⟨hmc, hc2⟩ := hc.append; obtain ⟨hsc, hc3⟩ := hc2.append
     simp only [wpRo] at hwp; obtain ⟨m_fn, hQfn, hmap⟩ := hRec.reclaimQ _ m hwp
@@ -2317,12 +2293,12 @@ private theorem lowerExprStack_correct
               exact hI2.reframe (reframe_ro hmap)) hQfn
   · intro G D f as args₁ args₂ hargs nv nl ip st ft fwd fwdTgts spCur Rest Q_cur X_cur c nv' nl'
       ip' k s σ m hl hc _ _ _ hRec _ hA _hM hI hwp
-    peelPre hp ip st => mc st1 at hl
-    rega_peelO hal : T.toIsa.assignArgs as => argLocs at hl; rega_peelF hex at hl
+    stepPreE hp : ip st => mc st1 at hl
+    elimM hal : T.toIsa.assignArgs as => argLocs at hl; rega_peelF hex at hl
     replace hl := lowerTailStack_ok hl; dsimp only [lowerTail] at hl
-    rega_peelO htg : abiTargets T.toIsa args₂ argLocs => tgts at hl
-    rega_peelO2 hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
-      (hints.toLocalHints.deadFlags.getD ip false) => sc st2 at hl
+    elimM htg : abiTargets T.toIsa args₂ argLocs => tgts at hl
+    elimM hsh : shuffle T.toIsa hints.toLocalHints.nslots hints.toLocalHints.saved st1 tgts
+      (hints.toLocalHints.deadFlags.getD ip false) => ⟨sc, st2⟩ at hl
     cases hl; simp only [List.append_assoc] at hc
     obtain ⟨hmc, hc2⟩ := hc.append; obtain ⟨hsc, hc3⟩ := hc2.append
     simp only [wpRo] at hwp; obtain ⟨m_fn, hXfn, hmap⟩ := hRec.reclaimX f as _ m hwp
@@ -2335,7 +2311,7 @@ private theorem lowerExprStack_correct
     exact absurd hwp (by simp [wpRo])
   · intro _ _ _ _ _ _ _ hb _ ihb ihk; exact lowerExprStack_group_ok hy hb ihb ihk
 
-end Soundness
+end StackCore
 
 /-! ## 7. Main Function-Level Soundness Theorems -/
 

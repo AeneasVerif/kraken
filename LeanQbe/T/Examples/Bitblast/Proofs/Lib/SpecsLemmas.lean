@@ -4,10 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.Hdr
+public import LeanQbe.T.Examples.Bitblast.Spec.Core
 public import LeanQbe.T.Examples.Bitblast.Spec.Lib.Bvp1
-public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin.Base
-public import LeanQbe.T.Examples.Bitblast.Spec.Driver.Base
+public import LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+public import LeanQbe.T.Examples.Bitblast.Spec.Driver
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Arena
 public import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.RefTheorems

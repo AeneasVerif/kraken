@@ -32,6 +32,27 @@ under `Proofs/OpsCore/*.lean` (`0` `public section`, `0` legacy `Proof.*` import
 
 set_option autoImplicit false
 
+namespace LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+
+open LeanQbe.T
+
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
+
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
+
+public theorem specs_xfree : ∀ e ∈ specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with
+      rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+    exact fun _ _ _ _ _ h => h
+
+public theorem own_has {Γ : Env} (hOwn : Γ.Sat specs) (i : Nat)
+    {e : SpecEntry} (he : specs[i]? = some e) : Γ.Has e.name e.spec :=
+  Env.Sat.has hOwn (List.mem_of_getElem? he) (specs_xfree e (List.mem_of_getElem? he))
+
+end LeanQbe.T.Examples.Bitblast.Spec.OpsCore
+
 namespace LeanQbe.T.Examples.Bitblast.Proofs.OpsCore
 
 open LeanQbe.T
@@ -101,55 +122,55 @@ public theorem opsCoreEnv_noExit :
 
 public theorem opsCoreEnv_has_bv_slice_ok :
     opsCoreEnv.Has "bv_slice_ok" bvSliceOkSpec :=
-  Spec.OpsCore.has_bv_slice_ok opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 0 rfl
 
 public theorem opsCoreEnv_has_bv_blast_extract :
     opsCoreEnv.Has "bv_blast_extract" bvBlastExtractSpec :=
-  Spec.OpsCore.has_bv_blast_extract opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 1 rfl
 
 public theorem opsCoreEnv_has_bv_blast_append :
     opsCoreEnv.Has "bv_blast_append" bvBlastAppendSpec :=
-  Spec.OpsCore.has_bv_blast_append opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 2 rfl
 
 public theorem opsCoreEnv_has_bv_blast_not :
     opsCoreEnv.Has "bv_blast_not" bvBlastNotSpec :=
-  Spec.OpsCore.has_bv_blast_not opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 3 rfl
 
 public theorem opsCoreEnv_has_bv_blast_bin_bitwise :
     opsCoreEnv.Has "bv_blast_bin_bitwise" bvBlastBinBitwiseSpec :=
-  Spec.OpsCore.has_bv_blast_bin_bitwise opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 4 rfl
 
 public theorem opsCoreEnv_has_bv_blast_and :
     opsCoreEnv.Has "bv_blast_and" bvBlastAndSpec :=
-  Spec.OpsCore.has_bv_blast_and opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 5 rfl
 
 public theorem opsCoreEnv_has_bv_blast_or :
     opsCoreEnv.Has "bv_blast_or" bvBlastOrSpec :=
-  Spec.OpsCore.has_bv_blast_or opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 6 rfl
 
 public theorem opsCoreEnv_has_bv_blast_xor :
     opsCoreEnv.Has "bv_blast_xor" bvBlastXorSpec :=
-  Spec.OpsCore.has_bv_blast_xor opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 7 rfl
 
 public theorem opsCoreEnv_has_bv_full_adder_carry :
     opsCoreEnv.Has "bv_full_adder_carry" bvFullAdderCarrySpec :=
-  Spec.OpsCore.has_bv_full_adder_carry opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 8 rfl
 
 public theorem opsCoreEnv_has_bv_blast_add :
     opsCoreEnv.Has "bv_blast_add" bvBlastAddSpec :=
-  Spec.OpsCore.has_bv_blast_add opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 9 rfl
 
 public theorem opsCoreEnv_has_bv_blast_eq :
     opsCoreEnv.Has "bv_blast_eq" bvBlastEqSpec :=
-  Spec.OpsCore.has_bv_blast_eq opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 10 rfl
 
 public theorem opsCoreEnv_has_bv_blast_ult :
     opsCoreEnv.Has "bv_blast_ult" bvBlastUltSpec :=
-  Spec.OpsCore.has_bv_blast_ult opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 11 rfl
 
 public theorem opsCoreEnv_has_bv_blast_get_lsb_d :
     opsCoreEnv.Has "bv_blast_get_lsb_d" bvBlastGetLsbDSpec :=
-  Spec.OpsCore.has_bv_blast_get_lsb_d opsCoreEnv_sat_own
+  own_has opsCoreEnv_sat_own 12 rfl
 
 private theorem mem_ext_has {Γ : Env} (hSat : Γ.Sat opsCoreAigExternSpecs)
     {nm : Sym} {as bs : List Ty} {sp : Spec as bs}
@@ -162,20 +183,20 @@ private theorem mem_ext_has {Γ : Env} (hSat : Γ.Sat opsCoreAigExternSpecs)
 public theorem cert :
     SegCert deps Src.OpsCore.fns Spec.OpsCore.specs := fun Γ hExt hOwn => by
   have hMkAnd : Γ.Has "bv_mk_and" bvMkAndSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvMkAndSpec_xfree
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
   have hAigNot : Γ.Has "bv_aig_not" bvAigNotSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvAigNotSpec_xfree
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
   have hAigOr : Γ.Has "bv_aig_or" bvAigOrSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvAigOrSpec_xfree
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
   have hAigXor : Γ.Has "bv_aig_xor" bvAigXorSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvAigXorSpec_xfree
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
   have hAigBeq : Γ.Has "bv_aig_beq" bvAigBeqSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvAigBeqSpec_xfree
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
   have hLitsAlloc : Γ.Has "bv_lits_alloc" bvLitsAllocSpec :=
-    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) bvLitsAllocSpec_xfree
-  have hSliceOk := Spec.OpsCore.has_bv_slice_ok hOwn
-  have hBinBitwise := Spec.OpsCore.has_bv_blast_bin_bitwise hOwn
-  have hFac := Spec.OpsCore.has_bv_full_adder_carry hOwn
+    mem_ext_has hExt (by simp [opsCoreAigExternSpecs]) (fun _ _ _ _ _ h => h)
+  have hSliceOk := own_has hOwn 0 rfl
+  have hBinBitwise := own_has hOwn 4 rfl
+  have hFac := own_has hOwn 8 rfl
   dsimp only [TableImpl, Src.OpsCore.fns, Src.OpsCore.opsCoreFns,
     Src.OpsCore.ops_core_fns, Spec.OpsCore.specs]
   refine ⟨⟨⟨rfl, rfl, rfl⟩, bv_slice_ok_wp Γ⟩,

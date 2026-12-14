@@ -32,12 +32,6 @@ namespace ZeroPeel
 
 /-! ## Stack, `pushTup`, `wfCheck`, and `shiftTFlat` helpers -/
 
-local macro "peel_w64" w:ident : tactic =>
-  `(tactic|
-    rcases ($w) with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ |
-      _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _)
 
 export TFlatShiftKit (denoteArgs_nil_eq denoteArgs_cons_eq
   wfCheck_let_eq wfCheck_roAddr_eq wfCheck_fnAddr_eq wfCheck_load_eq wfCheck_store_eq
@@ -629,7 +623,7 @@ public theorem splatVal64_spec {t : Ty} (v : Val t) {shift : Nat} {fill64 : BitV
   cases t with
   | bool | float _ | pair _ _ => cases h
   | bits w =>
-    peel_w64 w <;> try cases h
+    frecipe peelW64R w <;> try cases h
     · have hx1 : (v.setWidth 64).toNat < 2 ^ 8 := setWidth64_toNat_lt (by decide) v
       have h8 := dupHalf_toBytes 1 (v.setWidth 64) (by decide) hx1
       have hx2_lt : ((v.setWidth 64) ||| ((v.setWidth 64) <<< 8)).toNat < 2 ^ 16 :=
@@ -2310,7 +2304,7 @@ public theorem splatVal64_shift_bytes :
     (sh = 2 → (⟨t, v⟩ : (u : Ty) × Val u) = ⟨.bits 32, f64.setWidth 32⟩) ∧
     (sh ≥ 3 → sh = 3 ∧ (⟨t, v⟩ : (u : Ty) × Val u) = ⟨i64, f64⟩)
   | .bits w, v, _, _, hs => by
-    peel_w64 w <;> try cases hs
+    frecipe peelW64R w <;> try cases hs
     · exact ⟨fun _ => congrArg (@Sigma.mk Ty Val (Ty.bits 8)) (bv64_setWidth_splat8 v).symm,
         by omega, by omega, by omega⟩
     · exact ⟨by omega,

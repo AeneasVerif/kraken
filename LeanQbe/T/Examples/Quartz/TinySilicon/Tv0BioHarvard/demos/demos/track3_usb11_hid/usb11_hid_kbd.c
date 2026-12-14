@@ -1,12 +1,12 @@
 // =============================================================================
 // Track 3: Full 1.5 Mbps Low-Speed USB 1.1 HID Keyboard Device Firmware
-// Target: Locked 1,259-FF TV0Bio-Harvard @ 48.0 MHz (EXACT 32.00 cyc / USB bit)
+// Target: Locked 1,264-FF TV0Bio-Harvard (Pass-5D) @ 48.0 MHz (EXACT 32.00 cyc / USB bit)
 //
 // Hardware Wiring (bootPort = 2'b10, 1-bit SPI Flash on uo[3:0]/ui[0]):
 //   - uio[0] = USB D+, uio[1] = USB D- (true bidirectional via bioDir[1:0],
 //     external 1.5 kOhm Low-Speed pull-up on D- for Idle J = {D-,D+} = 2'b10)
-//   - External PMOD tap jumpers: uio[0] -> ui_in[1] (D+), uio[1] -> ui_in[2] (D-)
-//     for zero-jitter hardware QWAIT_UI_EDGE (x20 = 0x3) SYNC & SE0 edge lock!
+//   - ZERO external PMOD jumpers! Pass-5D IO_CFG_EDGE_SRC_UIO (edgeSrcUio=1)
+//     routes uio[1:0] directly into hardware QWAIT_UI_EDGE (x20 = 0x3) SYNC & SE0 lock!
 //   - uo_out[4] = HW UART TX (uoFunc = 1, ready = 0x55, pass = 0xAA via crt0)
 //
 // I-Cache Residency Architecture (STRICT <= 512 B = 4 x 128 B I-Cache Lines!):
@@ -330,7 +330,7 @@ __asm__(
 
 // -----------------------------------------------------------------------------
 // usb_rx_packet (internal leaf, return via t2; s0 = &g_usb)
-// QWAIT_UI_EDGE on ui_in[2:1] (WFE_CFG armed once in main!) + DPLL + NRZI + unstuff
+// Pass-5D edgeSrcUio=1 QWAIT_UI_EDGE on uio[1:0] + DPLL + NRZI + unstuff
 // -----------------------------------------------------------------------------
 ".type usb_rx_packet, @function\n"
 "usb_rx_packet:\n"
@@ -517,14 +517,16 @@ static void handle_setup(void) {
 }
 
 int main(void) {
-  // Keep HW UART TX (uoFunc=1), enable BIO-Light on uio[1:0] (D+/D-), bioInSrc=1 (uio_in)
-  IO_CFG = io_cfg_make(1u, 0x03u, 1u, 0u, 0u, 0u);
+  // Keep HW UART TX (uoFunc=1), enable BIO-Light on uio[1:0] (D+/D-), bioInSrc=1,
+  // and Pass-5D edgeSrcUio=1 (zero external ui_in jumpers!)
+  IO_CFG = io_cfg_make_p5d(1u, 0x03u, 1u, 0u, 0u, 0u, 0u, 0u, 1u, 0u);
   bio_set_mask(0xFFu);
   bio_set_dir(0x00u);
   bio_write(0x02u);
+  delay_cycles(8u); // Settle edgeSrcUio synchronizer before arming WFE pin-edge mask
 
-  // Arm WFE pin-edge mask ONCE for ui_in[2:1] = {D-, D+} (external PMOD tap jumpers!)
-  wfe_arm_pin_wait(0x06u);
+  // Arm WFE pin-edge mask ONCE directly for uio[1:0] = {D-, D+} (ZERO ui_in jumpers!)
+  wfe_arm_pin_wait(0x03u);
 
   // Keep QSPI_RX_LATE, disable sequential prefetcher so line 3 never evicts line 0!
   QSPI_CACHE_CFG = QSPI_RX_LATE | QSPI_PREF_DIS;

@@ -7,7 +7,6 @@ module
 public import LeanQbe.T.Frontend.C0.Cpp.Syntax
 public import LeanQbe.T.Frontend.C0.Cpp.Mangle
 public import LeanQbe.T.Frontend.C0.Cpp.Abi16B
-public import LeanQbe.T.Frontend.C0.Cpp.StackAllocPrepSummary
 import LeanQbe.T.Frontend.C0.Cpp.AstMap
 public import Std.Data.HashMap
 public import Std.Data.HashSet
@@ -33,6 +32,7 @@ open LeanQbe.T.Frontend.C0
 
 /-! ## 0. Shared `cpp0::function_ref`, Hierarchy & Alias-Scan Helpers -/
 
+public def fnRefClsPrefix : String := "__cpp0_fnref_"
 public def fnRefSigMethName : String := "__fnref_sig"
 public def fnRefCtorSentinelPfx : String := "__cpp0_fnref_ctor__:"
 public def fnRefCallSentinelPfx : String := "__cpp0_fnref_call__:"
@@ -147,11 +147,10 @@ public partial def stmtHasBareThisEscape (s : CppStmt) : Bool :=
 
 /-! ## 1. Scope-Aware Pre-Pass-3 Type & Expression Inference (`P0-6`) -/
 
-/-- Lexical scope state tracked during pre-Pass-3 scans (`ConstRefAlias`). -/
+/-- Lexical scope state tracked during pre-Pass-3 scans. -/
 public structure PrepScope : Type where
   curNs : List String := []
   curUsings : ScopeUsings := {}
-  localAliases : Std.HashMap String QualType := {}
   unresolvedAliases : Std.HashSet String := {}
   enclosingCls? : Option String := none
   deriving Inhabited
@@ -236,12 +235,10 @@ public def applyPrepUsing (sym : SymbolTable) (sc : PrepScope) (u : UsingDecl) :
     | some rty =>
       { sc with
         curUsings := { curU with typeAliases := curU.typeAliases.insert alias rty }
-        localAliases := sc.localAliases.insert alias rty
         unresolvedAliases := sc.unresolvedAliases.erase alias }
     | none =>
       { sc with
         curUsings := { curU with typeAliases := curU.typeAliases.erase alias }
-        localAliases := sc.localAliases.insert alias tgt
         unresolvedAliases := sc.unresolvedAliases.insert alias }
 
 /-- Unwrap exact canonical typedefs on an already-resolved `QualType` without fuzzy suffix

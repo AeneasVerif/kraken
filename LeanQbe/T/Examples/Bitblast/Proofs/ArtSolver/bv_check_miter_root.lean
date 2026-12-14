@@ -4,8 +4,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver.bv_check_miter_root
-public import LeanQbe.T.Examples.Bitblast.Spec.Validate.bv_read_u32
+public import LeanQbe.T.Examples.Bitblast.Spec.ArtSolver
+public import LeanQbe.T.Examples.Bitblast.Spec.Validate
 public import LeanQbe.T.Examples.Bitblast.Src.ArtSolver
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Validate0
 import LeanQbe.T.Examples.Bitblast.Proofs.Lib.Bvp1

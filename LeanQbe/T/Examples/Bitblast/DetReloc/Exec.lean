@@ -477,7 +477,7 @@ private theorem bv_solve_bytes_validate_call_wp {M : Module} (hnd : M.namesNodup
         (.var progPtr, .var (BitVec.ofNat 64 progBytes.length), ()) k) m := by
   have hVal := env_ofModule_bbCore_has_row
     (e := ⟨"bv_validate", [i64, i64], [.bool], bvValidateSpec, true⟩)
-    (by simp [bbCoreSpecTable, Spec.Validate.specs]) bvValidateSpec_xfree
+    (by simp [bbCoreSpecTable, Spec.Validate.specs]) (fun _ _ _ _ _ h => h)
   obtain ⟨m_vp, m_vw, hF_val, hm_vp, _⟩ := sep_split_2 hm_full
   have hspec_val : bbCoreAtEnv "bv_validate" [i64, i64] [.bool]
       (progPtr, BitVec.ofNat 64 progBytes.length, ()) m_vp

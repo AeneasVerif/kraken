@@ -4,17 +4,17 @@ TV0Bio-Harvard Programmable I/O Protocol Emulation Demo Suite — Master Runner
 =============================================================================
 One-command reproducible builder, wire-level RTL verifier, Verilator 12 ms NLP
 verifier, and Dual-PDK Post-GRT Slow SDF (`1.08V 125C`, `5.44 ns` SRAM)
-gate-level cross-checker targeting the locked 1,259-FF `TV0Bio-Harvard` ASIC
-(`2b7251cd7` / `e819a7517`, ZERO RTL edits).
+gate-level cross-checker targeting the locked 1,264-FF Pass-5D `TV0Bio-Harvard`
+ASIC (ZERO RTL edits).
 
 All builds and simulations run strictly bounded via:
   systemd-run --user --scope --quiet -p MemoryMax=4G -p MemorySwapMax=0 -p CPUQuota=200%
 
 Usage:
-  python3 run_demo_suite.py                   # Build + verify all 6 tracks (12 RTL runs + 12ms Verilator)
-  python3 run_demo_suite.py --gls             # Also run all 4 Post-GRT Slow SDF GLS cross-checks!
-  python3 run_demo_suite.py --track 3         # Run a single track (1..6)
-  python3 run_demo_suite.py --only t4_eth10baset
+  TV0BIO_RTL=/path/to/tt_um_tv0bio_harvard.v python3 run_demo_suite.py
+  python3 run_demo_suite.py --gls             # Also run Post-GRT Slow SDF GLS cross-checks
+  python3 run_demo_suite.py --track 14        # Run a single track (1..17)
+  python3 run_demo_suite.py --only t14_sdcard_rawspi
 """
 import argparse
 import concurrent.futures
@@ -39,48 +39,62 @@ sys.path.insert(0, str(SDK_DIR))
 from build_fw import build_firmware  # noqa: E402
 
 # ---------------------------------------------------------------------------
-# Portable Environment-Driven Asset Resolution (with local dev fallbacks)
-#   TV0BIO_RTL      : Path to tt_um_tv0bio_harvard Verilog RTL
+# Portable Environment-Driven Asset Resolution (zero hardcoded machine paths)
+#   TV0BIO_RTL      : Path to tt_um_tv0bio_harvard Verilog RTL (or --rtl)
 #   TV0BIO_APPIMAGE : Path to LibreLane devshell AppImage (optional; uses PATH if unset/missing)
-#   TV0BIO_CLANG_DIR: Path to LLVM bin directory (optional; auto-detected in sdk/build_fw.py)
-#   TV0BIO_GLS_ROOT : Root directory holding Post-GRT netlists & SDF cache (optional)
+#   TV0BIO_CLANG_DIR: Path to LLVM bin directory (optional; uses PATH if unset)
+#   TV0BIO_GLS_ROOT : Optional root directory for GLS netlists & SDF cache
+#   TV0BIO_NL_C5    : Post-GRT ihp-sg13cmos5l netlist (required for sg13cmos5l GLS)
+#   TV0BIO_NL_G2    : Post-GRT ihp-sg13g2 netlist (required for sg13g2 GLS)
+#   TV0BIO_SDF_C5   : Slow-corner SDF for ihp-sg13cmos5l (required for sg13cmos5l GLS)
+#   TV0BIO_SDF_G2   : Slow-corner SDF for ihp-sg13g2 (required for sg13g2 GLS)
+#   TV0BIO_SRAM_C5  : Slow-corner SRAM wrapper for ihp-sg13cmos5l
+#   TV0BIO_SRAM_G2  : Slow-corner SRAM wrapper for ihp-sg13g2
 #   TV0BIO_PDK_C5   : Path to ihp-sg13cmos5l PDK root
 #   TV0BIO_PDK_G2   : Path to ihp-sg13g2 PDK root
-#   TV0BIO_FF_LOCK  : Expected single-chip FF count for GLS lock check (default: 1259)
+#   TV0BIO_FF_LOCK  : Expected single-chip FF count for GLS lock check (default: 1264)
 # ---------------------------------------------------------------------------
-_DEFAULT_SCRATCH = Path("/usr/local/google/home/andreser/.gemini/jetski/brain/8b3a9b9f-f6a6-4ef5-b459-89e41997c914/scratch")
-GLS_ROOT = Path(os.environ.get("TV0BIO_GLS_ROOT", str(_DEFAULT_SCRATCH)))
+GLS_ROOT = Path(os.environ["TV0BIO_GLS_ROOT"]) if os.environ.get("TV0BIO_GLS_ROOT") else None
 
 
-def _resolve_rtl() -> Path:
+def _resolve_rtl() -> Path | None:
     if os.environ.get("TV0BIO_RTL"):
         return Path(os.environ["TV0BIO_RTL"])
     for cand in [
         SUITE_ROOT / "rtl/tt_um_tv0bio_harvard.v",
         SUITE_ROOT.parent / "rtl/tt_um_tv0bio_harvard.v",
         SUITE_ROOT.parent / "tools/tt_um_tv0bio_harvard.v",
-        GLS_ROOT / "pass5bc_hardened/tt_um_tv0bio_harvard_p5bc_hard.v",
     ]:
         if cand.exists():
             return cand
-    return GLS_ROOT / "pass5bc_hardened/tt_um_tv0bio_harvard_p5bc_hard.v"
+    return None
+
+
+def _opt_path(env_key: str, gls_rel: str | None = None) -> Path | None:
+    if os.environ.get(env_key):
+        return Path(os.environ[env_key])
+    if GLS_ROOT is not None and gls_rel:
+        return GLS_ROOT / gls_rel
+    return None
 
 
 GOLDEN_RTL = _resolve_rtl()
-NL_C5_POSTGRT = Path(os.environ.get(
-    "TV0BIO_NL_C5",
-    str(GLS_ROOT / "fmax_campaign/wave4_ttihp27a_hillclimb/runs/R18_FIX_areaN8_f312_h020_t2/out.nl.v"),
-))
-NL_G2_POSTGRT = Path(os.environ.get(
-    "TV0BIO_NL_G2",
-    str(GLS_ROOT / "champion_synth_2b7251/sg13g2_wave5/runs/Run36_fmax_noDlyCrit_HU0p25/out.nl.v"),
-))
-SDF_CACHE = Path(os.environ.get("TV0BIO_SDF_CACHE", str(GLS_ROOT / "silicon_risk_sim/track_s3/sdf_cache")))
-SDF_C5_SLOW = Path(os.environ.get("TV0BIO_SDF_C5", str(SDF_CACHE / "c5_r18_postgrt_slow.sdf")))
-SDF_G2_SLOW = Path(os.environ.get("TV0BIO_SDF_G2", str(SDF_CACHE / "g2_run36_postgrt_slow.sdf")))
-SRAM_C5_SLOW = Path(os.environ.get("TV0BIO_SRAM_C5", str(SDF_CACHE / "sram_c5_slow.v")))
-SRAM_G2_SLOW = Path(os.environ.get("TV0BIO_SRAM_G2", str(SDF_CACHE / "sram_g2_slow.v")))
-FF_LOCK = int(os.environ.get("TV0BIO_FF_LOCK", "1259"))
+SDF_CACHE = _opt_path("TV0BIO_SDF_CACHE", "sdf_cache")
+NL_C5_POSTGRT = _opt_path("TV0BIO_NL_C5", "cmos5l/out.nl.v")
+NL_G2_POSTGRT = _opt_path("TV0BIO_NL_G2", "sg13g2/out.nl.v")
+SDF_C5_SLOW = Path(os.environ["TV0BIO_SDF_C5"]) if os.environ.get("TV0BIO_SDF_C5") else (
+    SDF_CACHE / "c5_postgrt_slow.sdf" if SDF_CACHE else None
+)
+SDF_G2_SLOW = Path(os.environ["TV0BIO_SDF_G2"]) if os.environ.get("TV0BIO_SDF_G2") else (
+    SDF_CACHE / "g2_postgrt_slow.sdf" if SDF_CACHE else None
+)
+SRAM_C5_SLOW = Path(os.environ["TV0BIO_SRAM_C5"]) if os.environ.get("TV0BIO_SRAM_C5") else (
+    SDF_CACHE / "sram_c5_slow.v" if SDF_CACHE else None
+)
+SRAM_G2_SLOW = Path(os.environ["TV0BIO_SRAM_G2"]) if os.environ.get("TV0BIO_SRAM_G2") else (
+    SDF_CACHE / "sram_g2_slow.v" if SDF_CACHE else None
+)
+FF_LOCK = int(os.environ.get("TV0BIO_FF_LOCK", "1264"))
 
 _APPIMAGE_ENV = os.environ.get("TV0BIO_APPIMAGE", os.path.expanduser("~/.local/eda/librelane-devshell-x86_64.AppImage"))
 APPIMAGE = Path(_APPIMAGE_ENV) if (_APPIMAGE_ENV and Path(_APPIMAGE_ENV).exists()) else None
@@ -191,7 +205,7 @@ RTL_DEMOS = [
     {
         "id": "t2_tft8080_turbo",
         "track": 2,
-        "name": "8-Bit Parallel 8080 TFT w/ BIO-9 WR# (Turbo)",
+        "name": "8-Bit Parallel 8080 TFT w/ BIO-9 WR# + BIO-11 D/C# (Turbo, Pass-5D C)",
         "clk_mhz": 48.0,
         "boot_port": "10",
         "srcs": [DEMOS_DIR / "track2_timing_display/tft8080_bio9.c"],
@@ -203,7 +217,7 @@ RTL_DEMOS = [
     {
         "id": "t2_tft8080_safemux",
         "track": 2,
-        "name": "8-Bit Parallel 8080 TFT w/ BIO-9 WR# (Safe TT-Mux)",
+        "name": "8-Bit Parallel 8080 TFT w/ BIO-9 WR# + BIO-11 D/C# (Safe TT-Mux, Pass-5D C)",
         "clk_mhz": 48.0,
         "boot_port": "10",
         "srcs": [DEMOS_DIR / "track2_timing_display/tft8080_bio9.c"],
@@ -252,7 +266,7 @@ RTL_DEMOS = [
     {
         "id": "t6_biobus8",
         "track": 6,
-        "name": "2-Chip Coupled BIO-Bus8 (8+1, 2,518 FFs, +4.26% Drift, Burst + CLMUL CRC-16)",
+        "name": "2-Chip Coupled BIO-Bus8 (8+1, 2,528 FFs, +4.26% Drift, Burst + CLMUL CRC-16)",
         "clk_mhz": 48.0,
         "boot_port": "10",
         "two_chip": True,
@@ -329,7 +343,7 @@ RTL_DEMOS = [
     {
         "id": "t10_vga",
         "track": 10,
-        "name": "Direct RGB332 256-Color VGA (320x240 @ 60 Hz, BIO-9 HSYNC, 0-Jitter)",
+        "name": "Direct RGB332 256-Color VGA (320x240 @ 60 Hz, BIO-9 HSYNC + BIO-11 VSYNC, 0-Jitter)",
         "clk_mhz": 48.0,
         "boot_port": "10",
         "srcs": [DEMOS_DIR / "track10_vga_audio/vga_rgb332_bio9.c"],
@@ -410,6 +424,102 @@ RTL_DEMOS = [
         "plusargs": [],
         "pass_re": r"RESULT\s+T13_CAN_ETH_GW\s+PASS.*",
     },
+    {
+        "id": "t14_sdcard_rawspi",
+        "track": 14,
+        "name": "24 MHz SDHC FAT32 Reader (Pass-5D A1+A2+F RAW_SPI CS2#-Hold + rxLate + CLMUL CRC-16)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track14_storage_rawspi/sdcard_spi_rawspi.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t14_sdcard.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T14_SDCARD_RAWSPI\s+PASS.*",
+    },
+    {
+        "id": "t14_hub75",
+        "track": 14,
+        "name": "Dual-Scan 32x8 HUB75 RGB Matrix w/ 4-Bit BCM (Pass-5D C: BIO-9 CLK / BIO-10 LAT / BIO-11 OE#)",
+        "clk_mhz": 48.0,
+        "boot_port": "10",
+        "srcs": [DEMOS_DIR / "track14_storage_rawspi/hub75_rgb_matrix.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t14_hub75.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T14_HUB75_BIO11\s+PASS.*",
+    },
+    {
+        "id": "t15_usb_quad",
+        "track": 15,
+        "name": "Zero-Jumper Stock-TT-PMOD Quad-XIP USB 1.1 HID Boot Mouse on uio[7:6] (Pass-5D B+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track15_stock_pmod_bridges/usb11_stock_pmod_quad.c"],
+        "cflags": ["-DUSB_RESET_CYC=120u"],
+        "tb": SIM_DIR / "tb_t15_usb_quad.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T15_USB_QUAD_STOCK\s+PASS.*",
+    },
+    {
+        "id": "t15_joybus",
+        "track": 15,
+        "name": "Bidirectional 250 kbps N64/GameCube Joybus Host + Controller on uio[6] (Pass-5D B+D0+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track15_stock_pmod_bridges/n64_gamecube_joybus.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t15_joybus.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T15_JOYBUS\s+PASS.*",
+    },
+    {
+        "id": "t16_bus8080_rw",
+        "track": 16,
+        "name": "Bidirectional 8-Bit Intel 8080 Read+Write Bus w/ BIO-9 WR# / BIO-10 RD# / BIO-11 A0 (Pass-5D C)",
+        "clk_mhz": 48.0,
+        "boot_port": "10",
+        "srcs": [DEMOS_DIR / "track16_retro_smartcard/bus8080_rw_sram.c"],
+        "cflags": [],
+        "tb": SIM_DIR / "tb_t16_bus8080_rw.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T16_BUS8080_RW\s+PASS.*",
+    },
+    {
+        "id": "t16_iso7816",
+        "track": 16,
+        "name": "ISO/IEC 7816-3 T=0 Smartcard Reader w/ Split Quad + Parity NACK Retry (Pass-5D D0+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "01",
+        "srcs": [DEMOS_DIR / "track16_retro_smartcard/iso7816_smartcard.c"],
+        "cflags": ["-DISO_ETU_CYC=96u"],
+        "tb": SIM_DIR / "tb_t16_iso7816.sv",
+        "plusargs": ["+ISO_ETU_CYC=96"],
+        "pass_re": r"RESULT\s+T16_ISO7816\s+PASS.*",
+    },
+    {
+        "id": "t17_midi_synth",
+        "track": 17,
+        "name": "Real-Time 4-Voice Polyphonic MIDI Chiptune Synth (Pass-5D B+D1 + 46.875 kHz PWM1 Audio)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track17_midi_dmx/midi_4voice_synth.c"],
+        "cflags": ["-DMIDI_BAUD_DIV=96u", "-DSYNTH_OCTAVE_SHIFT=2u"],
+        "tb": SIM_DIR / "tb_t17_midi_synth.sv",
+        "plusargs": ["+MIDI_BAUD_DIV=96"],
+        "pass_re": r"RESULT\s+T17_MIDI_SYNTH\s+PASS.*",
+    },
+    {
+        "id": "t17_dmx512",
+        "track": 17,
+        "name": "250 kbps RS-485 DMX512-A + Bidirectional ANSI E1.20 RDM Lighting Controller (Pass-5D B+D1)",
+        "clk_mhz": 48.0,
+        "boot_port": "00",
+        "srcs": [DEMOS_DIR / "track17_midi_dmx/dmx512_rdm_tx_rx.c"],
+        "cflags": ["-DDMX_BREAK_CYC=960u"],
+        "tb": SIM_DIR / "tb_t17_dmx512.sv",
+        "plusargs": ["+DMX_BREAK_CYC=960"],
+        "pass_re": r"RESULT\s+T17_DMX512_RDM\s+PASS.*",
+    },
 ]
 
 
@@ -484,10 +594,11 @@ def run_single_rtl(spec: dict, skip_verilator: bool = False) -> dict:
         fw_12ms = build_firmware(f"{did}_12ms", spec["srcs"], out_dir, ["-DTV0BIO_SLOW_SPI"])
         vdir = out_dir / "verilator_12ms"
         vbin = vdir / "Vtb_t4_eth10baset"
-        if not vbin.exists():
+        need_build = (not vbin.exists()) or (vbin.stat().st_mtime < GOLDEN_RTL.stat().st_mtime)
+        if need_build:
             vc = run_bounded(eda_cmd(
-                "verilator", "--binary", "--timing",
-                "-Wno-WIDTHEXPAND", "-Wno-WIDTHTRUNC", "-Wno-UNUSEDSIGNAL",
+                "verilator", "--binary", "--timing", "--build-jobs", "1",
+                "-Wno-WIDTHEXPAND", "-Wno-WIDTHTRUNC", "-Wno-UNUSEDSIGNAL", "-Wno-MULTIDRIVEN",
                 "-Wno-LATCH", "-Wno-DECLFILENAME", "-Wno-MODDUP", "-Wno-CASEINCOMPLETE",
                 "-Wno-STMTDLY", "-Wno-TIMESCALEMOD", "-Wno-BLKSEQ",
                 "--Mdir", str(vdir), "--top-module", "tb_t4_eth10baset",
@@ -498,8 +609,9 @@ def run_single_rtl(spec: dict, skip_verilator: bool = False) -> dict:
                 str(spec["tb"]),
             ))
             if vc.returncode != 0:
+                (LOGS_DIR / f"{did}_verilator_build.log").write_text(vc.stdout)
                 passed = False
-        if vbin.exists():
+        if passed and vbin.exists():
             vs = run_bounded([
                 str(vbin), f"+HEX_FILE={abs_path(fw_12ms['hex'])}",
                 "+NLP_PERIOD_CYC=960000", "+MAX_CYC=1200000",
@@ -539,6 +651,10 @@ def run_gls_crosscheck(case: dict) -> dict:
 
     pdk = case["pdk"]
     nl = NL_C5_POSTGRT if pdk == "sg13cmos5l" else NL_G2_POSTGRT
+    if nl is None or not nl.exists():
+        raise FileNotFoundError(
+            f"Missing Post-GRT netlist for {pdk} ({nl}). Set TV0BIO_NL_C5/TV0BIO_NL_G2 (or TV0BIO_GLS_ROOT)."
+        )
     ff_count = assert_ff_lock(nl)
 
     if pdk == "sg13cmos5l":
@@ -547,13 +663,20 @@ def run_gls_crosscheck(case: dict) -> dict:
             str(PDK_C5 / "libs.ref/sg13cmos5l_stdcell/verilog/sg13cmos5l_stdcell.v"),
         ]
         sram_core = str(PDK_C5 / "libs.ref/sg13cmos5l_sram/verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v")
-        sram_wrap = str(SRAM_C5_SLOW)
-        sdf_file = str(SDF_C5_SLOW)
+        sram_wrap = SRAM_C5_SLOW
+        sdf_file = SDF_C5_SLOW
     else:
         stdcells = [str(PDK_G2 / "libs.ref/sg13g2_stdcell/verilog/sg13g2_stdcell.v")]
         sram_core = str(PDK_G2 / "libs.ref/sg13g2_sram/verilog/RM_IHPSG13_1P_core_behavioral_bm_bist.v")
-        sram_wrap = str(SRAM_G2_SLOW)
-        sdf_file = str(SDF_G2_SLOW)
+        sram_wrap = SRAM_G2_SLOW
+        sdf_file = SDF_G2_SLOW
+    for label, p in [("SRAM wrapper", sram_wrap), ("SDF file", sdf_file)]:
+        if p is None or not p.exists():
+            raise FileNotFoundError(
+                f"Missing {label} for {pdk} ({p}). Set TV0BIO_SDF_C5/G2 and TV0BIO_SRAM_C5/G2 (or TV0BIO_SDF_CACHE)."
+            )
+    sram_wrap = str(sram_wrap)
+    sdf_file = str(sdf_file)
 
     if case.get("two_chip"):
         fw_a = build_firmware(f"{cid}_a", case["srcs_a"], gdir / f"{cid}_a", case["cflags"])
@@ -682,13 +805,31 @@ GLS_CASES = [
         "plusargs": [],
         "pass_re": r"RESULT\s+T13_CAN_ETH_GW\s+PASS.*",
     },
+    {
+        "id": "gls_t14_sdcard_rawspi_cmos5l_slow",
+        "pdk": "sg13cmos5l",
+        "srcs": [DEMOS_DIR / "track14_storage_rawspi/sdcard_spi_rawspi.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t14_sdcard.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T14_SDCARD_RAWSPI\s+PASS.*",
+    },
+    {
+        "id": "gls_t14_hub75_cmos5l_slow",
+        "pdk": "sg13cmos5l",
+        "srcs": [DEMOS_DIR / "track14_storage_rawspi/hub75_rgb_matrix.c"],
+        "cflags": ["-DTV0BIO_SLOW_SPI"],
+        "tb": SIM_DIR / "tb_t14_hub75.sv",
+        "plusargs": [],
+        "pass_re": r"RESULT\s+T14_HUB75_BIO11\s+PASS.*",
+    },
 ]
 
 
 def main():
     global GOLDEN_RTL, FF_LOCK
-    ap = argparse.ArgumentParser(description="TV0Bio-Harvard 13-Track Protocol Demo Suite Runner")
-    ap.add_argument("--track", type=int, choices=list(range(1, 14)), help="Run only one track (1..13)")
+    ap = argparse.ArgumentParser(description="TV0Bio-Harvard 17-Track Pass-5D Protocol Demo Suite Runner")
+    ap.add_argument("--track", type=int, choices=list(range(1, 18)), help="Run only one track (1..17)")
     ap.add_argument("--only", action="append", default=[], help="Run only specific demo or GLS ID(s)")
     ap.add_argument("--workers", type=int, default=2, help="Bounded parallel worker count")
     ap.add_argument("--rtl", type=str, help="Override path to tt_um_tv0bio_harvard Verilog RTL (or set TV0BIO_RTL)")
@@ -701,6 +842,14 @@ def main():
         GOLDEN_RTL = Path(args.rtl)
     if args.ff_lock is not None:
         FF_LOCK = args.ff_lock
+
+    if not args.gls_only and (GOLDEN_RTL is None or not GOLDEN_RTL.exists()):
+        print(
+            f"ERROR: TV0Bio-Harvard RTL Verilog not found ({GOLDEN_RTL}).\n"
+            "Set TV0BIO_RTL=/path/to/tt_um_tv0bio_harvard.v or pass --rtl <path>.",
+            file=sys.stderr,
+        )
+        sys.exit(2)
 
     RESULTS_DIR.mkdir(parents=True, exist_ok=True)
     LOGS_DIR.mkdir(parents=True, exist_ok=True)
@@ -717,8 +866,9 @@ def main():
         print(f"=== Running {len(selected)} RTL Protocol Demos (max_workers={args.workers}, bounded 4G/200% nice 10) ===", flush=True)
         # Schedule longest-running sims first for optimal packing
         priority = {
-            "t9_kbd_usb": 0, "t3_usb11_hid": 1, "t7_sdr_adsb_aprs": 2,
-            "t5_can20b": 3, "t6_biobus8": 4, "t7_sdr_am": 5,
+            "t7_sdr_adsb_aprs": 0, "t9_kbd_usb": 1, "t17_dmx512": 2,
+            "t17_midi_synth": 3, "t3_usb11_hid": 4, "t15_usb_quad": 5,
+            "t7_sdr_am": 6, "t6_biobus8": 7, "t5_can20b": 8, "t1_sw_i2c": 9,
         }
         submit_order = sorted(selected, key=lambda d: priority.get(d["id"], 10))
         with concurrent.futures.ThreadPoolExecutor(max_workers=args.workers) as ex:
@@ -760,11 +910,13 @@ def main():
 
     rtl_ok = all(r["status"] == "PASS" for r in rtl_results)
     gls_ok = all(r["status"] == "PASS" for r in gls_results)
+    rtl_name = GOLDEN_RTL.name if GOLDEN_RTL is not None else "tt_um_tv0bio_harvard_p5d"
+    rtl_lock_desc = f"{rtl_name} ({FF_LOCK:,} Pure-FFs = 171 AON + {max(0, FF_LOCK - 171):,} gated; Pass-5D)"
     out_json = RESULTS_DIR / "demo_suite_results.json"
     if args.gls_only and not args.only:
         gls_json = RESULTS_DIR / "gls_crosscheck_summary.json"
         gls_summary = {
-            "rtl_lock": "tt_um_tv0bio_harvard_p5bc_hard.v (1,259 Pure-FFs = 171 AON + 1,088 gated; 2b7251cd7/e819a7517)",
+            "rtl_lock": rtl_lock_desc,
             "wall_s": round(time.monotonic() - t_start, 2),
             "gls_passed": sum(1 for r in gls_results if r["status"] == "PASS"),
             "gls_total": len(gls_results),
@@ -775,7 +927,7 @@ def main():
         print(f"GLS Summary JSON: {gls_json}")
     elif not args.only and args.track is None:
         summary = {
-            "rtl_lock": "tt_um_tv0bio_harvard_p5bc_hard.v (1,259 Pure-FFs = 171 AON + 1,088 gated; 2b7251cd7/e819a7517)",
+            "rtl_lock": rtl_lock_desc,
             "wall_s": round(time.monotonic() - t_start, 2),
             "rtl_passed": sum(1 for r in rtl_results if r["status"] == "PASS"),
             "rtl_total": len(rtl_results),
@@ -794,7 +946,7 @@ def main():
         parts.append(f"RTL {sum(1 for r in rtl_results if r['status']=='PASS')}/{len(rtl_results)} PASS")
     if gls_results:
         parts.append(f"GLS SDF {sum(1 for r in gls_results if r['status']=='PASS')}/{len(gls_results)} PASS")
-    print(f"TV0BIO-HARVARD 13-TRACK DEMO SUITE: {' | '.join(parts)} | Wall {round(time.monotonic()-t_start, 2)}s")
+    print(f"TV0BIO-HARVARD 17-TRACK PASS-5D DEMO SUITE: {' | '.join(parts)} | Wall {round(time.monotonic()-t_start, 2)}s")
     print("======================================================================")
     if not (rtl_ok and gls_ok):
         sys.exit(1)

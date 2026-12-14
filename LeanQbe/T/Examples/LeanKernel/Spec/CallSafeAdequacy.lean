@@ -23,16 +23,14 @@ external `hadeq` hypothesis from `TypeChecker.EngineCert.lkTcEngine_modeV_topSpe
      from `TrEnv'` + `LkEnvPinnedForLqb0`),
    - `evalExpr_callSafeWithin_eq_propFalse_of_not` & `evalExpr_callSafe_uninhabited_of_not`.
 2. **Discharge of `LkVEnvCallSafeAdequate` (Bounded `Sort 0..8` & Unbounded `OmegaInaccessible`)**:
-   - `lkVEnvCallSafeAdequateB8_of_consistency` & `lkVEnvCallSafeAdequate_bounded` (`Sort 0..8`,
-     `0` extra axioms, `<= std3`),
+   - `lkVEnvCallSafeAdequateB8_of_consistency` (`Sort 0..8`, `0` extra axioms, `<= std3`),
    - `lkVEnvCallSafeAdequate_unbounded` (unbounded `∀ u`, parametric over `H : OmegaInaccessible`),
    - `lkKernelStd3Sound_bounded_of_consistency` & `lkKernelStd3Sound_unbounded_of_inaccessible`.
 3. **Eliminated-`hadeq` End-to-End Mode-V Top-Spec Theorems**:
    - `lkTcEngine_modeV_topSpec_bounded_of_consistency` (`0` `hadeq`, `0` `OmegaInaccessible`,
-     `<= std3`),
-   - `lkTcEngine_modeV_topSpec_bounded_of_trExpr` (`0` `hadeq`, unmodified `lkTrSpecGate`),
-   - `lkTcEngine_modeV_topSpec_unbounded_of_inaccessible` (`0` `hadeq`, parametric only over
-     `H : OmegaInaccessible`).
+     `<= std3`, bounded `Sort 0..8` gate `lkTrSpecGateB8`),
+   - `lkTcEngine_modeV_topSpec_unbounded_of_inaccessible` (`0` `hadeq`, unmodified unbounded
+     `lkTrSpecGate`, parametric only over `H : OmegaInaccessible`).
 4. **Concrete Prelude Witnesses (`Cert.envPrelude` & `envPreludeFullStd3`)**:
    - `nv_eq_bool_false_true_rejected_bounded` & `nv_eq_bool_false_true_rejected_unbounded`,
    - `nv_fullStd3_eq_bool_false_true_rejected_bounded` &
@@ -560,19 +558,9 @@ theorem lkTrSpecGateB8_to_lkTrSpecGate {bud : VBudget} {env : SpecVEnv} {lkenv :
   obtain ⟨h', ty', h1, h2, htyB, hstd3⟩ := hg
   exact ⟨h', ty', h1, h2, htyB.toIsDefEq, hstd3⟩
 
-/-- Hypothesis stating that closed `env.HasType 0 []` proofs of `CallSafeWithin` / `CallSafe`
-stay within the `Sort 0 .. Sort 8` universe budget `bud`. -/
-structure EnvCallSafeDerivBounded8 (ns : LkAccelNames) (bud : VBudget) (env : SpecVEnv) : Prop where
-  within_bounded :
-    ∀ (prog inBuf scrLen fuel : Nat) (h' : VExpr),
-      env.HasType 0 [] h' (vCallSafeWithinApp ns prog inBuf scrLen fuel) →
-      HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
-        (vCallSafeWithinApp ns prog inBuf scrLen fuel)
-  safe_bounded :
-    ∀ (prog inBuf scrLen : Nat) (h' : VExpr),
-      env.HasType 0 [] h' (vCallSafeApp ns prog inBuf scrLen) →
-      HasTypeB (fun k => k ≤ 8) bud env 0 (fun _ => 0) [] h'
-        (vCallSafeApp ns prog inBuf scrLen)
+-- Exact Gödel II boundary: unconditional bounded `Sort 0..8` (`<= std3`) discharges the
+-- bounded proof gate `lkTrSpecGateB8`, while unmodified unbounded `lkTrSpecGate` (`∀ u`)
+-- uses `H : OmegaInaccessible`.
 
 /-- Generic semantic adequacy theorem over ANY `SemHierarchy InBound` and ANY `WFStd3B`
 environment with `VEnvFaithfulLqb0`. -/
@@ -619,29 +607,6 @@ theorem lkVEnvCallSafeAdequateB8_of_consistency {ns : LkAccelNames} {lkenv : LkE
   obtain ⟨hw, hs⟩ := lkVEnvCallSafeAdequate_of_semHierarchy boundedHierarchy8 hwf hfaith
   exact ⟨hw, hs⟩
 
-/-- **Bounded-Universe Discharge of `TypeChecker.EngineProofs.LkVEnvCallSafeAdequate`
-(`lkVEnvCallSafeAdequate_bounded`, `0` extra axioms, `<= std3`)**:
-discharges `TypeChecker.EngineProofs.LkVEnvCallSafeAdequate` directly from `boundedHierarchy8`
-for any bounded `WFStd3B (fun k => k ≤ 8)` environment with faithful `runSafeLqb0` reduction! -/
-theorem lkVEnvCallSafeAdequate_bounded {ns : LkAccelNames} {lkenv : LkEnv}
-    {bud : VBudget} {env : SpecVEnv}
-    (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hfaith : VEnvFaithfulLqb0 (fun k => k ≤ 8) ns bud env)
-    (hbound : EnvCallSafeDerivBounded8 ns bud env) :
-    LkVEnvCallSafeAdequate ns lkenv env := by
-  have hadeq := lkVEnvCallSafeAdequateB8_of_consistency (lkenv := lkenv) hwf hfaith
-  refine ⟨?_, ?_⟩
-  · intro prog inBuf scrLen fuel h' ty' _ htr hty
-    have htyEq := trExprS_callSafeWithinType_inv htr
-    rw [htyEq] at hty
-    exact hadeq.within_adequate prog inBuf scrLen fuel h' ty' htr
-      (htyEq ▸ hbound.within_bounded prog inBuf scrLen fuel h' hty)
-  · intro prog inBuf scrLen h' ty' _ htr hty
-    have htyEq := trExprS_callSafeType_inv htr
-    rw [htyEq] at hty
-    exact hadeq.safe_adequate prog inBuf scrLen h' ty' htr
-      (htyEq ▸ hbound.safe_bounded prog inBuf scrLen h' hty)
-
 /-- **Unbounded-Universe (`∀ u`) Discharge of `TypeChecker.EngineProofs.LkVEnvCallSafeAdequate`
 (`lkVEnvCallSafeAdequate_unbounded`, `<= std3`, parametric over `H : OmegaInaccessible`)**:
 discharges `TypeChecker.EngineProofs.LkVEnvCallSafeAdequate` for arbitrary unbounded
@@ -674,28 +639,6 @@ theorem lkKernelStd3Sound_bounded_of_consistency {ns : LkAccelNames} {lkenv : Lk
         hadeq.within_adequate p i s f h' ty' htyTr htyB
     , sound_safe := fun p i s _ ⟨h', ty', _, htyTr, htyB, _⟩ =>
         hadeq.safe_adequate p i s h' ty' htyTr htyB }
-
-/-- Bounded-universe `<= std3` discharge of `TypeChecker.Spec.LkKernelStd3Sound` for unmodified
-`EngineProofs.lkTrSpecGate` (`0` `hadeq`, `0` `OmegaInaccessible`, no vacuous `TrEnvStd3`)! -/
-theorem lkKernelStd3Sound_bounded_of_trExpr {ns : LkAccelNames} {lkenv : LkEnv}
-    {bud : VBudget} {env : SpecVEnv}
-    (hwf : WFStd3B (fun k => k ≤ 8) bud env)
-    (hfaith : VEnvFaithfulLqb0 (fun k => k ≤ 8) ns bud env)
-    (hbound : EnvCallSafeDerivBounded8 ns bud env) :
-    LkKernelStd3Sound ns lkenv (lkTrSpecGate env lkenv) := by
-  have hadeq := lkVEnvCallSafeAdequateB8_of_consistency (lkenv := lkenv) hwf hfaith
-  exact
-    { gate_closedStd3 := fun _ _ ⟨_, _, _, _, _, hstd3⟩ => hstd3
-    , sound_within := fun p i s f _ ⟨h', ty', _, htyTr, hty, _⟩ => by
-        have htyEq := trExprS_callSafeWithinType_inv htyTr
-        rw [htyEq] at hty
-        exact hadeq.within_adequate p i s f h' ty' htyTr
-          (htyEq ▸ hbound.within_bounded p i s f h' hty)
-    , sound_safe := fun p i s _ ⟨h', ty', _, htyTr, hty, _⟩ => by
-        have htyEq := trExprS_callSafeType_inv htyTr
-        rw [htyEq] at hty
-        exact hadeq.safe_adequate p i s h' ty' htyTr
-          (htyEq ▸ hbound.safe_bounded p i s h' hty) }
 
 /-- Unbounded `<= std3` discharge of `TypeChecker.Spec.LkKernelStd3Sound` for unmodified
 `EngineProofs.lkTrSpecGate` (`0` `hadeq`, parametric over `H : OmegaInaccessible`, no vacuous
@@ -733,26 +676,6 @@ theorem lkTcEngine_modeV_topSpec_bounded_of_consistency (ns : LkAccelNames) (I :
     (fun lkenv => lkTrSpecGateB8 (budOf lkenv) (envOf lkenv) lkenv)
     (fun lkenv hpin =>
       lkKernelStd3Sound_bounded_of_consistency (hwf lkenv hpin) (hfaith lkenv hpin)) I
-
-/-- **Eliminated-`hadeq` Bounded-Universe End-to-End Mode-V Top-Spec Theorem for Unmodified
-`EngineProofs.lkTrSpecGate` (`lkTcEngine_modeV_topSpec_bounded_of_trExpr`, `<= std3`)**:
-non-vacuously parameterized ONLY over `(hwf, hfaith, hbound)` (no universal `TrEnvStd3`
-hypothesis over arbitrary non-`std3` `lkenv`s)! -/
-theorem lkTcEngine_modeV_topSpec_bounded_of_trExpr (ns : LkAccelNames) (I : SoundInterp)
-    (budOf : LkEnv → VBudget) (envOf : LkEnv → SpecVEnv)
-    (hwf : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      WFStd3B (fun k => k ≤ 8) (budOf lkenv) (envOf lkenv))
-    (hfaith : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      VEnvFaithfulLqb0 (fun k => k ≤ 8) ns (budOf lkenv) (envOf lkenv))
-    (hbound : ∀ lkenv, LkEnvPinnedForLqb0 ns lkenv →
-      EnvCallSafeDerivBounded8 ns (budOf lkenv) (envOf lkenv)) :
-    LkWhnfAccelTopSpec
-      (lkVerifiedAccelKernel ns (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv) I) :=
-  lkVerifiedAccelKernel_satisfies_topSpec ns
-    (fun lkenv => lkTrSpecGate (envOf lkenv) lkenv)
-    (fun lkenv hpin =>
-      lkKernelStd3Sound_bounded_of_trExpr (hwf lkenv hpin) (hfaith lkenv hpin) (hbound lkenv hpin))
-    I
 
 /-- **Eliminated-`hadeq` Unbounded-Universe (`∀ u`) End-to-End Mode-V Top-Spec Theorem
 (`lkTcEngine_modeV_topSpec_unbounded_of_inaccessible`, `<= std3`)**:
@@ -1409,13 +1332,10 @@ end
 #assert_std3 lkTrSpecGateB8_to_lkTrSpecGate
 #assert_std3 lkVEnvCallSafeAdequate_of_semHierarchy
 #assert_std3 lkVEnvCallSafeAdequateB8_of_consistency
-#assert_std3 lkVEnvCallSafeAdequate_bounded
 #assert_std3 lkVEnvCallSafeAdequate_unbounded
 #assert_std3 lkKernelStd3Sound_bounded_of_consistency
-#assert_std3 lkKernelStd3Sound_bounded_of_trExpr
 #assert_std3 lkKernelStd3Sound_unbounded_of_inaccessible
 #assert_std3 lkTcEngine_modeV_topSpec_bounded_of_consistency
-#assert_std3 lkTcEngine_modeV_topSpec_bounded_of_trExpr
 #assert_std3 lkTcEngine_modeV_topSpec_unbounded_of_inaccessible
 #assert_std3 envPrelude_le_envPreludeFullStd3
 #assert_std3 envPrelude_hasBool_bud8

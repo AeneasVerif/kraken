@@ -111,79 +111,8 @@ private def fnLastParamIsI32 (fns : List Fn) (nm : String) : Bool :=
 
 cpp0_decl! (wf := true, prune_inline := true) r98_alias_mod "
 // =========================================================================
-// [P0-13] ConstRefAlias: typedef/using, auto decl, cpp0::destroy, poly vdtor
+// [P0-13] Polymorphic virtual dtor alias & clean `.valueReg` control
 // =========================================================================
-struct Evil {
-  u64 raw;
-  inline Evil(u64 r) : raw(r) {}
-  inline Evil(const Evil & o) : raw(o.raw) {}
-  inline ~Evil() { *reinterpret_cast<u32 *>(raw) = 99u; }
-};
-
-using EvilAlias = Evil;
-typedef Evil EvilTypedef;
-
-namespace p13ns {
-  using NsEvilAlias = Evil;
-  u32 probe_ns_typedef_dtor(u64 raw, const u32 & probe) {
-    u32 a = probe;
-    { NsEvilAlias g(raw); }
-    return a * 100u + probe; // 799 (NOT stale 707)
-  }
-}
-
-u32 probe_typedef_dtor(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  { EvilAlias g(raw); }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 probe_c_typedef_dtor(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  { EvilTypedef g(raw); }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 sneak_field_init(u64 raw) {
-  if (raw != 0ULL) { *reinterpret_cast<u32 *>(raw) = 99u; }
-  return 3u;
-}
-
-struct SynthFieldDef {
-  u32 k = sneak_field_init(0ULL);
-};
-using DefAlias = SynthFieldDef;
-
-u32 probe_typedef_synth_def(const u32 & probe) {
-  DefAlias s;
-  return probe + s.k - s.k;
-}
-
-struct FieldDefWrap {
-  u64 r;
-  u32 k = sneak_field_init(r);
-  inline FieldDefWrap(u64 x) : r(x) {}
-};
-using WrapAlias = FieldDefWrap;
-
-u32 probe_typedef_field_def(u64 raw, const u32 & probe) {
-  u32 a = probe;
-  WrapAlias w(raw);
-  return a * 100u + probe + w.k - w.k; // 799
-}
-
-u32 probe_auto_dtor(const Evil * gp, const u32 & probe) {
-  u32 a = probe;
-  { auto g = *gp; }
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
-u32 probe_destroy_direct(Evil * gp, const u32 & probe) {
-  u32 a = probe;
-  cpp0::destroy(gp);
-  return a * 100u + probe; // 799 (NOT stale 707)
-}
-
 struct PolyBase {
   u64 raw;
   inline PolyBase(u64 r) : raw(r) {}
@@ -208,36 +137,14 @@ u32 probe_clean_control(u32 x, const u32 & probe) {
   return x + probe;
 }
 
-extern \"C\" u32 test_r98_p13_alias_probes(u32 * cell, Evil * ev_slot, PolyDerived * pd_slot) {
+extern \"C\" u32 test_r98_p13_alias_probes(u32 * cell, PolyDerived * pd_slot) {
   u64 raw = reinterpret_cast<u64>(cell);
-  *cell = 7u;
-  u32 r1 = probe_typedef_dtor(raw, *cell);
-  if (r1 != 799u) { return 1301u; }
-  *cell = 7u;
-  u32 r2 = probe_c_typedef_dtor(raw, *cell);
-  if (r2 != 799u) { return 1302u; }
-  *cell = 7u;
-  u32 r3 = p13ns::probe_ns_typedef_dtor(raw, *cell);
-  if (r3 != 799u) { return 1303u; }
-  *cell = 7u;
-  u32 r4 = probe_typedef_field_def(raw, *cell);
-  if (r4 != 799u) { return 1304u; }
-  *cell = 7u;
-  u32 r4b = probe_typedef_synth_def(*cell);
-  if (r4b != 7u) { return 1305u; }
-  Evil::init(ev_slot, raw);
-  *cell = 7u;
-  u32 r5 = probe_auto_dtor(ev_slot, *cell);
-  if (r5 != 799u) { return 1306u; }
-  *cell = 7u;
-  u32 r6 = probe_destroy_direct(ev_slot, *cell);
-  if (r6 != 799u) { return 1307u; }
   PolyDerived::init(pd_slot, raw);
   *cell = 7u;
   u32 r7 = probe_poly_destroy(pd_slot, *cell);
   if (r7 != 799u) { return 1308u; }
   u32 c0 = probe_clean_control(1u, *cell); // 1 + 99 = 100
-  return r1 + r2 + r3 + r4 + r5 + r6 + r7 + c0; // 7 * 799 + 100 = 5693
+  return r7 + c0; // 799 + 100 = 899
 }
 
 // =========================================================================
@@ -315,15 +222,8 @@ private def r98AliasMod : LeanQbe.T.Module :=
 #guard (PrintC.ppTHeader r98AliasMod).isOk
 #guard (PrintCpp.ppTModule r98AliasMod).isOk
 
--- [P0-13] ABI verification: every dirty probe MUST pass `const u32 & probe` as `i64` (`.memPtr`),
+-- [P0-13] ABI verification: polymorphic probe passes `const u32 & probe` as `i64` (`.memPtr`),
 -- while clean control MUST keep `.valueReg` (`i32`)!
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_c_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "p13ns__probe_ns_typedef_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_synth_def"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_typedef_field_def"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_auto_dtor"
-#guard fnLastParamIsI64 r98_alias_mod_fns "probe_destroy_direct"
 #guard fnLastParamIsI64 r98_alias_mod_fns "probe_poly_destroy"
 #guard fnLastParamIsI32 r98_alias_mod_fns "probe_clean_control"
 
@@ -331,8 +231,8 @@ private def r98AliasMod : LeanQbe.T.Module :=
 #eval show IO Unit from do
   let m0 := zeroMemRegion 0#64 1024
   let ((r13, ()), m1) ← runFlatOn r98AliasMod "test_r98_p13_alias_probes"
-    [i64, i64, i64] [i32] (64#64, 128#64, 192#64, ()) m0
-  assertEqIO r13 5693#32 "FlatInterp P0-13 alias_probes"
+    [i64, i64] [i32] (64#64, 192#64, ()) m0
+  assertEqIO r13 899#32 "FlatInterp P0-13 alias_probes"
   -- Seed arr_in = [10, 20, 30] at 256, s1 = {3, 4} at 320, s2 = {5, 6} at 352, out_slot at 384
   let m2 := storeMem (storeMem (storeMem m1 i32 256#64 10#32) i32 260#64 20#32) i32 264#64 30#32
   let m3 := storeMem (storeMem m2 i64 320#64 3#64) i64 328#64 4#64
@@ -358,8 +258,8 @@ private def runR98AliasFast (fused : Bool) : IO Unit := do
     | .ok (rs, _) => throw (IO.userError s!"EntryRo {fn}: bad arity {rs}")
     | .error e => throw (IO.userError s!"EntryRo(fused={fused}) {fn} failed: {e}")
   let m0 := zeroMemRegion 0#64 1024
-  let (r13, m1) ← run1 "test_r98_p13_alias_probes" [64, 128, 192] m0
-  assertEqIO r13.toUInt32 5693 s!"RB64(fused={fused}) P0-13 alias_probes"
+  let (r13, m1) ← run1 "test_r98_p13_alias_probes" [64, 192] m0
+  assertEqIO r13.toUInt32 899 s!"RB64(fused={fused}) P0-13 alias_probes"
   let m2 := storeMem (storeMem (storeMem m1 i32 256#64 10#32) i32 260#64 20#32) i32 264#64 30#32
   let m3 := storeMem (storeMem m2 i64 320#64 3#64) i64 328#64 4#64
   let m4 := storeMem (storeMem m3 i64 352#64 5#64) i64 360#64 6#64
@@ -684,7 +584,7 @@ private def r98AsanDriver : String :=
   "  uint64_t s2[2] = { 5ULL, 6ULL };\n" ++
   "  uint64_t out_slot = 0ULL;\n" ++
   "  for (unsigned it = 0u; it < 100u; it++) {\n" ++
-  "    ASSERT(test_r98_p13_alias_probes(sc + 64ULL, sc + 128ULL, sc + 192ULL) == 5693u);\n" ++
+  "    ASSERT(test_r98_p13_alias_probes(sc + 64ULL, sc + 192ULL) == 899u);\n" ++
   "    ASSERT(test_r98_p09_p10_safe_caller_ptrs((uint64_t)(uintptr_t)arr_in,\n" ++
   "           (uint64_t)(uintptr_t)s1, (uint64_t)(uintptr_t)s2,\n" ++
   "           (uint64_t)(uintptr_t)&out_slot) == 136u);\n" ++

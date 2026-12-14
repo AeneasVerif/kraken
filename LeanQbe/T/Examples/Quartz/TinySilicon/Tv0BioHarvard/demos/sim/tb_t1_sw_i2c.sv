@@ -40,8 +40,8 @@ module tb_t1_sw_i2c;
   wire scl_bus = ~(dut_scl_low | tb_scl_low);
   wire sda_bus = ~(dut_sda_low | tb_sda_low);
 
-  // ui_in[1] = SCL_BUS (so DUT can use QWAIT_UI_RISE 0xB for clock-stretch release!)
-  wire [7:0] ui_in  = {2'b10, 1'b0, 1'b1, 2'b00, scl_bus, fl_sd_out[1]};
+  // Pass-5D ZERO-JUMPER proof: ui_in[5:1] = 5'b00000 (QWAIT_UIO_HIGH watches uio[0] directly!)
+  wire [7:0] ui_in  = {2'b10, 5'b00000, fl_sd_out[1]};
   wire [7:0] uio_in = {6'b111111, sda_bus, scl_bus};
 
   qspi_flash_model u_flash (

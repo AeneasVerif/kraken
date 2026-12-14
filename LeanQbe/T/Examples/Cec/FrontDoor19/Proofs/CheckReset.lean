@@ -30,7 +30,6 @@ Proves `fd19_latch_rst_wp`, `fd19_scan_gold_resets_wp`, `fd19_check_resets_wp`, 
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor19.Proofs

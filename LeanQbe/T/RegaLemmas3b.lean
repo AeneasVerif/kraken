@@ -15,6 +15,9 @@ set_option autoImplicit false
 namespace LeanQbe.T
 namespace Rega
 
+private theorem none_ne_some {α : Type} {x : α} {P : Prop} (h : (none : Option α) = some x) : P :=
+  nomatch h
+
 /-- $O(1)$-copy 18-way `<|>` eliminator: avoids quadratic tail duplication across 9-tuple arms. -/
 private theorem orElse18_elim {α : Type} {Q : Prop}
     {a1 a2 a3 a4 a5 a6 a7 a8 a9 a10 a11 a12 a13 a14 a15 a16 a17 a18 : Option α} {v : α}
@@ -71,10 +74,11 @@ private theorem subGprZFact?_tag {I : Isa} {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {mc : Nat × BitVec 64}
     (hsf : subGprZFact? I st vh code args dsts = some mc) : opTag code = 3 := by
-  delta subGprZFact? at hsf
-  obtain ⟨_, hsf1⟩ := ite_not_none_eq hsf
-  revert hsf1; cases code <;> intro hsf1 <;>
-    first | rfl | rega_absurd hsf1
+  cases hwiz : I.gpr.widenZextCmp with
+  | false => delta subGprZFact? at hsf; rw [hwiz] at hsf; exact none_ne_some hsf
+  | true =>
+    revert hsf; cases code <;> intro hsf <;> first
+      | rfl | (delta subGprZFact? at hsf; rw [hwiz] at hsf; exact none_ne_some hsf)
 
 private theorem subGprZFact?_elim {I : Isa} {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -176,6 +180,130 @@ private theorem lowerOpBody_subZext_agree {G : VCtx} {nv mw x : Nat}
         (List.mem_map.mpr ⟨(_, z), hmem, rfl⟩)) (by simp [symArgScopeOk])
   · exact hA3.subZext_ok y m1 c1 hsf'
 
+private theorem orElse18_at14 {α : Type}
+    {o1 o2 o3 o4 o5 o6 o7 o8 o9 o10 o11 o12 o13 o14 o15 o16 o17 o18 : Option α} {r : α}
+    (h1 : o1 = none) (h2 : o2 = none) (h3 : o3 = none) (h4 : o4 = none) (h5 : o5 = none)
+    (h6 : o6 = none) (h7 : o7 = none) (h8 : o8 = none) (h9 : o9 = none) (h10 : o10 = none)
+    (h11 : o11 = none) (h12 : o12 = none) (h13 : o13 = none) (h14 : o14 = some r) :
+    (o1 <|> o2 <|> o3 <|> o4 <|> o5 <|> o6 <|> o7 <|> o8 <|> o9 <|>
+      o10 <|> o11 <|> o12 <|> o13 <|> o14 <|> o15 <|> o16 <|> o17 <|> o18) = some r := by
+  subst h1 h2 h3 h4 h5 h6 h7 h8 h9 h10 h11 h12 h13 h14; rfl
+
+private theorem lowerOpBody_subZext_eq {I : Isa} {hints : I.Hints} {nv ip mw x : Nat}
+    {ci : BitVec mw} {rd rx : I.Reg} {st st' : SymState I} {c c0 : List I.Directive}
+    {cl0 : FlagMask} {scr0 : List (I.Reg × BitVec 64)} {sa0 : Option (ScrAddr I.Reg)}
+    (hm816 : mw = 8 ∨ mw = 16)
+    (hpref : I.gpr.prefersRegImm (.sub (.bits mw)) 1 mw (BitVec.setWidth 64 ci) = false)
+    (htg : tryGpr I st.regs (.var x) some = some rx)
+    (halo : (I.gpr.aluZeroOut? mw (.sub (.bits mw)) (.gpr rd)).isNone = true)
+    (hlo : lowerOpAddrScr I st (hints.variant.getD ip .default) (.sub (.bits mw))
+      (.gpr rx, .imm ci, ()) (.gpr rd, ()) = some (c0, cl0, scr0, sa0))
+    (hnotz : zeroExtOpEff I (.sub (.bits mw)) (.gpr rx, .imm ci, ()) (.gpr rd, ()) = false)
+    (hsf0 : subGprZFact? I st (hints.variant.getD ip .default) (.sub (.bits mw))
+      (.var x, .imm ci, ()) (.gpr rd, ()) = some (mw, BitVec.setWidth 64 ci))
+    (hl : lowerOpBody I hints nv ip st ⟨.sub (.bits mw), (.var x, .imm ci, ())⟩ (.gpr rd, ()) =
+      some (c, st')) :
+    c = c0 ∧ st' =
+      { regs := (.var nv, .gpr rd) :: killRegs I (rd :: I.frame.scratch) [] cl0 st.regs
+        slots := st.slots
+        defs := st.defs.insert nv (.binVarImm mw .sub x (ci.setWidth 64))
+        vecWidths := st.vecWidths, memDefs := st.memDefs
+        zeroExt32 := killZeroExt (rd :: I.frame.scratch) st.zeroExt32
+        flags := killFlags I cl0 st.flags, scrConsts := scr0
+        scrAddr := killScrAddr [rd] sa0
+        subZext := st.subZext.insert nv (mw, ci.setWidth 64) } := by
+  have hmw_ne32 : Nat.beq mw 32 = false := by rcases hm816 with rfl | rfl <;> decide
+  have hreF : tryReuseFlagCmp I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
+      none := by delta tryReuseFlagCmp; rcases st.flags with _ | ⟨w, l, r, e⟩ <;> rfl
+  have hleaF : tryLeaArith I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
+    rcases hm816 with rfl | rfl <;> rcases hbf : I.gpr.bitfield? with _ | fn <;>
+      (delta tryLeaArith tryBitfieldArith; rw [hbf]; rfl)
+  have hnone_or : ∀ {α : Type} (y : Option α), (none <|> y) = y := fun _ => rfl
+  have hsome_or : ∀ {α : Type} (a : α) (y : Option α), (some a <|> y) = some a := fun _ _ => rfl
+  have hcmpF : cmpOpFlags? I st (.sub (.bits mw)) (.var x, .imm ci, ())
+      (.gpr rx, .imm ci, ()) (.gpr rd, ()) nv cl0 = (killFlags I cl0 st.flags, none) := by
+    change (if Nat.ble mw 64 && !(cl0 == FlagMask.none) then
+        match I.gpr.aluZeroOut? mw (.sub (.bits mw)) (.gpr rd) with
+        | some eqNe => some (.cmp mw (.var nv) (.immBits mw 0#64) eqNe)
+        | none => killFlags I cl0 st.flags
+      else killFlags I cl0 st.flags, none) = _
+    rw [Option.isNone_iff_eq_none.mp halo]
+    cases (Nat.ble mw 64 && !(cl0 == FlagMask.none)) <;> rfl
+  let pd : Tup (PDst I.Reg I.VReg I.Cond) [Ty.bits mw] := (.gpr rd, ())
+  let pickK : Tup (PArg I.Reg I.VReg I.Cond) [Ty.bits mw, Ty.bits mw] → _ := fun pas =>
+    if (tupDstVecs pd).isEmpty && (tupArgVecs pas).isEmpty then
+      ((lowerOpAddrScr I st (hints.variant.getD ip .default)
+          (.sub (.bits mw)) pas (.gpr rd, ())).map fun (c, cl, scr, sa) =>
+        let (fl, ex) := cmpOpFlags? I st (.sub (.bits mw))
+          (.var x, .imm ci, ()) pas (.gpr rd, ()) nv cl
+        let isZ := zeroExtOpEff I (.sub (.bits mw)) pas (.gpr rd, ())
+        (c, cl, false, isZ, opProducesZ32 I (.sub (.bits mw)) pas (.gpr rd, ()),
+          fl, ex, scr, sa)) <|>
+      ((I.vec.vop (.sub (.bits mw)) pas (.gpr rd, ())
+          (hints.variant.getD ip .default)).map fun (c, cl) =>
+        (c, cl, true, false, false, killFlags I cl st.flags, none, [], none))
+    else (I.vec.vop (.sub (.bits mw)) pas (.gpr rd, ())
+        (hints.variant.getD ip .default)).map fun (c, cl) =>
+      (c, cl, true, false, false, killFlags I cl st.flags, none, [], none)
+  have hpickEq : pickPArgsCode I st (tupDstFlags pd) (.sub (.bits mw)) 0
+      (.var x, .imm ci, ()) pickK =
+      some (c0, cl0, false, false, false, killFlags I cl0 st.flags, none, scr0, sa0) := by
+    have hopzF : opProducesZ32 I (.sub (.bits mw)) (.gpr rx, .imm ci, ()) (.gpr rd, ()) =
+        false := by delta opProducesZ32; dsimp only; rw [hmw_ne32]; rfl
+    have hbf : ∀ (b : Bool) {α : Type} (x y : α),
+        (if ((b && false) = true) then x else y) = y := fun b _ _ _ => by cases b <;> rfl
+    have hFeq : pickK (.gpr rx, .imm ci, ()) =
+        some (c0, cl0, false, false, false, killFlags I cl0 st.flags, none, scr0, sa0) := by
+      dsimp only [pickK]
+      rw [show ((tupDstVecs pd).isEmpty && (tupArgVecs (ts := [.bits mw, .bits mw])
+        (.gpr rx, .imm ci, ())).isEmpty) = true from rfl,
+        show ∀ {α : Type} (a b : α), (if (true = true) then a else b) = a from fun _ _ => rfl, hlo]
+      dsimp only [Option.map]; rw [hsome_or, hcmpF, hnotz, hopzF]
+    dsimp only [pickPArgsCode, tryArgPref]; simp only [show (0 + 1) = 1 from rfl, hpref]
+    rw [tryGpr_some_eq htg (by rw [hbf, hFeq, hsome_or]; rfl), hbf, hFeq, hsome_or]
+  have htmzF : tryMoviZero I hints ip st (.sub (.bits mw)) (.var x, .imm ci, ())
+      (.gpr rd, ()) = none := by
+    delta tryMoviZero
+    cases !flagsDeadAt I hints (some ip) st <;>
+      first | rfl | rcases I.gpr.moviDeadFlags? with _ | fn <;> rfl
+  have htsnF : trySelectNeg I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
+    delta trySelectNeg trySelectExt
+    rcases I.gpr.selectNeg? with _ | fn <;> rcases I.gpr.selectExt? with _ | fn2 <;> rfl
+  have htsbmF : trySelectBitMask I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
+      none := by
+    have hsbfx : trySelectBitMaskSbfx I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
+        none := by delta trySelectBitMaskSbfx; rcases I.gpr.bitfield? with _ | fn <;> rfl
+    delta trySelectBitMask; rw [hsbfx, hnone_or]
+    cases I.gpr.moviDeadFlags?.isNone <;>
+      first | rfl | rcases I.gpr.opScr? with _ | fn <;> rfl
+  have htacF : tryAddCarry I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
+    rcases hm816 with rfl | rfl <;> (delta tryAddCarry; cases I.gpr.moviDeadFlags?.isNone <;> rfl)
+  have htmaF : tryMulAdd I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
+    rcases hm816 with rfl | rfl <;> rfl
+  have htamF : tryAluMemVar I st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := by
+    rcases hm816 with rfl | rfl <;> rfl
+  delta lowerOpBody at hl
+  obtain ⟨res, hres, hmap⟩ := Option.map_eq_some_iff.mp hl; clear hl
+  have h14 := hres.symm.trans (orElse18_at14 (h14 := hpickEq)
+    (by rw [show normCmpOp (I := I) ⟨.sub (.bits mw), (.var x, .imm ci, ())⟩ (.gpr rd, ()) =
+      ⟨.sub (.bits mw), (.var x, .imm ci, ())⟩ from rfl, hreF]; rfl) rfl rfl rfl
+    (congrArg (Option.map _) hleaF) (congrArg (Option.map _) htmzF)
+    (congrArg (Option.map _) htsnF) (congrArg (Option.map _) htsbmF)
+    (congrArg (Option.map _) htacF) (congrArg (Option.map _) htmaF)
+    rfl (congrArg (Option.map _) htamF) rfl)
+  clear hres
+  cases h14
+  dsimp only at hmap
+  rw [hsf0] at hmap
+  have hdfEq : recordDefC I.gpr.addrCse st.defs (.sub (.bits mw)) (.var x, .imm ci, ()) =
+      some (.binVarImm mw .sub x (ci.setWidth 64)) := by
+    rcases hm816 with rfl | rfl <;> (delta recordDefC; cases I.gpr.addrCse <;> rfl)
+  rw [hdfEq] at hmap
+  cases hmap
+  refine ⟨rfl, ?_⟩
+  dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tupDstVecs, PDst.vecs, bindDsts]
+  simp only [List.append_nil, Bool.false_or, Bool.false_eq_true, ↓reduceIte]; rfl
+
 private theorem lowerOpBody_subZext_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip : Nat}
     {st st' : SymState T.toIsa} {c : List T.Directive} {k : Nat} {s : T.mach.MData}
@@ -227,121 +355,12 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
   have hrxZ : (T.mach.getGpr s rx).setWidth 32 = vx.setWidth 32 := by
     have habi := ((holdsVarGprZ_ok hA hhz).2 (.bits mw) vx hmx).2
     rw [habi, BitVec.setWidth_setWidth_of_le _ (by decide : 32 ≤ 64)]
-  have hmw_ne32 : Nat.beq mw 32 = false := by rcases hm816 with rfl | rfl <;> decide
   have hupF : usePlainOp T.toIsa (.sub (.bits mw)) (.gpr rx, .imm ci, ()) (.gpr rd, ()) =
       false := by
     delta usePlainOp; dsimp only; rw [Option.isNone_iff_eq_none.mp halo]
     dsimp only [Option.isSome]; simp only [Bool.and_false]
-  have hreF : tryReuseFlagCmp T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by
-    delta tryReuseFlagCmp; rcases st.flags with _ | ⟨w, l, r, e⟩ <;> rfl
-  have hleaF : tryLeaArith T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by
-    rcases hm816 with rfl | rfl <;> rcases hbf : T.gpr.bitfield? with _ | fn <;>
-      (delta tryLeaArith tryBitfieldArith; rw [hbf]; rfl)
-  have hmapN : ∀ {α β : Type} (f : α → β), Option.map f none = none := fun _ => rfl
-  have hnone_or : ∀ {α : Type} (y : Option α), (none <|> y) = y := fun _ => rfl
-  have hsome_or : ∀ {α : Type} (a : α) (y : Option α), (some a <|> y) = some a := fun _ _ => rfl
-  have hcmpF : cmpOpFlags? T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
-      (.gpr rx, .imm ci, ()) (.gpr rd, ()) nv cl0 = (killFlags T.toIsa cl0 st.flags, none) := by
-    change (if Nat.ble mw 64 && !(cl0 == FlagMask.none) then
-        match T.gpr.aluZeroOut? mw (.sub (.bits mw)) (.gpr rd) with
-        | some eqNe => some (.cmp mw (.var nv) (.immBits mw 0#64) eqNe)
-        | none => killFlags T.toIsa cl0 st.flags
-      else killFlags T.toIsa cl0 st.flags, none) = _
-    rw [Option.isNone_iff_eq_none.mp halo]
-    cases (Nat.ble mw 64 && !(cl0 == FlagMask.none)) <;> rfl
-  let pd : Tup (PDst T.Reg T.VReg T.Cond) [Ty.bits mw] := (.gpr rd, ())
-  let pickK : Tup (PArg T.Reg T.VReg T.Cond) [Ty.bits mw, Ty.bits mw] → _ := fun pas =>
-    if (tupDstVecs pd).isEmpty && (tupArgVecs pas).isEmpty then
-      ((lowerOpAddrScr T.toIsa st (hints.variant.getD ip .default)
-          (.sub (.bits mw)) pas (.gpr rd, ())).map fun (c, cl, scr, sa) =>
-        let (fl, ex) := cmpOpFlags? T.toIsa st (.sub (.bits mw))
-          (.var x, .imm ci, ()) pas (.gpr rd, ()) nv cl
-        let isZ := zeroExtOpEff T.toIsa (.sub (.bits mw)) pas (.gpr rd, ())
-        (c, cl, false, isZ, opProducesZ32 T.toIsa (.sub (.bits mw)) pas (.gpr rd, ()),
-          fl, ex, scr, sa)) <|>
-      ((T.vec.vop (.sub (.bits mw)) pas (.gpr rd, ())
-          (hints.variant.getD ip .default)).map fun (c, cl) =>
-        (c, cl, true, false, false, killFlags T.toIsa cl st.flags, none, [], none))
-    else (T.vec.vop (.sub (.bits mw)) pas (.gpr rd, ())
-        (hints.variant.getD ip .default)).map fun (c, cl) =>
-      (c, cl, true, false, false, killFlags T.toIsa cl st.flags, none, [], none)
-  have hpickEq : pickPArgsCode T.toIsa st (tupDstFlags pd) (.sub (.bits mw)) 0
-      (.var x, .imm ci, ()) pickK =
-      some (c0, cl0, false, false, false, killFlags T.toIsa cl0 st.flags, none, scr0, sa0) := by
-    have hprF : T.gpr.prefersRegImm (.sub (.bits mw)) (0 + 1) mw (BitVec.setWidth 64 ci) =
-        false := hpref
-    have hopzF : opProducesZ32 T.toIsa (.sub (.bits mw)) (.gpr rx, .imm ci, ()) (.gpr rd, ()) =
-        false := by
-      delta opProducesZ32; dsimp only; rw [hmw_ne32]; rfl
-    have hbf : ∀ (b : Bool) {α : Type} (x y : α),
-        (if ((b && false) = true) then x else y) = y := fun b _ _ _ => by cases b <;> rfl
-    have hFeq : pickK (.gpr rx, .imm ci, ()) =
-        some (c0, cl0, false, false, false, killFlags T.toIsa cl0 st.flags, none, scr0, sa0) := by
-      dsimp only [pickK]
-      rw [show ((tupDstVecs pd).isEmpty && (tupArgVecs (ts := [.bits mw, .bits mw])
-        (.gpr rx, .imm ci, ())).isEmpty) = true from rfl,
-        show ∀ {α : Type} (a b : α), (if (true = true) then a else b) = a from fun _ _ => rfl, hlo]
-      dsimp only [Option.map]; rw [hsome_or, hcmpF, hnotz, hopzF]
-    dsimp only [pickPArgsCode, tryArgPref]; simp only [hprF]
-    rw [tryGpr_some_eq htg (by rw [hbf, hFeq, hsome_or]; rfl), hbf, hFeq, hsome_or]
-  dsimp only [lowerOpBody, normCmpOp] at hl
-  rw [hsf0] at hl
-  have helF : elideRegOp? T.toIsa st (decide (hints.variant.getD ip .default = .noFlags))
-      (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  have hczF : tryCarryOpZ? T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  have htfF : tryFuseCmp T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  have htlsF : tryLoadSext T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  have htltF : tryLoadTrunc T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  have htmzF : tryMoviZero T.toIsa hints ip st (.sub (.bits mw)) (.var x, .imm ci, ())
-      (.gpr rd, ()) = none := by
-    delta tryMoviZero
-    cases !flagsDeadAt T.toIsa hints (some ip) st
-    · rcases T.gpr.moviDeadFlags? with _ | fn <;> rfl
-    · rfl
-  have htsnF : trySelectNeg T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by
-    delta trySelectNeg trySelectExt
-    rcases T.gpr.selectNeg? with _ | fn <;> rcases T.gpr.selectExt? with _ | fn2 <;> rfl
-  have htsbmF : trySelectBitMask T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
-      (.gpr rd, ()) = none := by
-    have hsbfx : trySelectBitMaskSbfx T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
-        (.gpr rd, ()) = none := by
-      delta trySelectBitMaskSbfx; rcases T.gpr.bitfield? with _ | fn <;> rfl
-    delta trySelectBitMask; rw [hsbfx, hnone_or]
-    cases T.gpr.moviDeadFlags?.isNone
-    · rcases T.gpr.opScr? with _ | fn <;> rfl
-    · rfl
-  have htacF : tryAddCarry T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by
-    rcases hm816 with rfl | rfl <;> (delta tryAddCarry; cases T.gpr.moviDeadFlags?.isNone <;> rfl)
-  have htmaF : tryMulAdd T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by rcases hm816 with rfl | rfl <;> rfl
-  have htmzOpF : tryMoveZextOp? T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ())
-      (.gpr rd, ()) = none := rfl
-  have htamF : tryAluMemVar T.toIsa st (.sub (.bits mw)) (.var x, .imm ci, ()) (.gpr rd, ()) =
-      none := by rcases hm816 with rfl | rfl <;> rfl
-  have htvfF : tryFuseVecFma T.toIsa st (hints.variant.getD ip .default) (.sub (.bits mw))
-      (.var x, .imm ci, ()) (.gpr rd, ()) = none := rfl
-  simp only [helF, hczF, hreF, htfF, htlsF, htltF, hleaF, htmzF, htsnF, htsbmF, htacF,
-    htmaF, htmzOpF, htamF, htvfF, hmapN, hnone_or] at hl
-  dsimp only [pickK, pd] at hpickEq
-  rw [hpickEq, hsome_or] at hl
-  dsimp only [Option.map] at hl
-  simp only [Option.some.injEq, Prod.mk.injEq] at hl
-  obtain ⟨rfl, rfl⟩ := hl
-  clear hsf0 hreF hleaF hcmpF hpickEq helF hczF htfF htlsF htltF htmzF htsnF htsbmF htacF htmaF
-    htmzOpF htamF hmapN hnone_or hsome_or hpref htg hhz halo hloSome hnotz hmw_ne32
-  have hdfEq : recordDefC T.toIsa.gpr.addrCse st.defs (.sub (.bits mw))
-      (.var x, .imm ci, ()) = some (.binVarImm mw .sub x (ci.setWidth 64)) := by
-    rcases hm816 with rfl | rfl <;> (delta recordDefC; cases T.toIsa.gpr.addrCse <;> rfl)
-  dsimp only [tupDstGprs, tupFlatMap, PDst.gprs, tupDstVecs, PDst.vecs, bindDsts] at kont
-  simp only [List.append_nil, Bool.false_or, Bool.false_eq_true, ↓reduceIte, hdfEq] at kont
+  obtain ⟨rfl, rfl⟩ := lowerOpBody_subZext_eq hm816 hpref htg halo hlo hnotz hsf0 hl
+  clear hsf0 hpref htg hhz halo hloSome hnotz hl
   have hwpP : P (vx - ci, ()) := by
     dsimp only [Op.wp, OpCode.wp, vals, lift2, Ty.hasFloat, Arg.val] at hwp
     exact hwp
@@ -362,7 +381,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
       T.mach.mem s' = T.mach.mem s → ScrOk T.mach T.frame.scratch scr0 s' →
       ScrAddrOk T.mach T.frame.scratch T.gpr.scrAddrReg? (killScrAddr [rd] sa0) s' →
       T.mach.Frame T.gpr.condReads s s' (rd :: T.frame.scratch) [] cl0 →
-      T.mach.Run host (k + c0.length) s' post := fun s' hrd32 hm hscr hsa hfr =>
+      T.mach.Run host (k + c.length) s' post := fun s' hrd32 hm hscr hsa hfr =>
     kont (vx - ci, ()) s' hwpP
       (lowerOpBody_subZext_agree hA hm816 hdefOk (hrd32.trans (by rw [hrxZ])) hscr hsa hfr)
       hMgrow (hI.keep hm (keep_of_frame (gs := [rd]) hfr.1 fun r hr =>
@@ -382,7 +401,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     | some fn =>
       rw [hfn] at hlo; dsimp only at hlo
       obtain ⟨⟨c', cl', s'⟩, hl', heq⟩ := Option.map_eq_some_iff.mp hlo
-      simp only [Prod.mk.injEq] at heq
+      clear hlo; simp only [Prod.mk.injEq] at heq
       rcases heq with ⟨rfl, rfl, rfl, rfl⟩
       refine T.gprSpecExt.opScr_sub_zext32 hwiz hfn hm816 hci4 hrx_ns hrd_ns hl'
         hA.scrConsts_ok hgx hc fun s' hres hfr => ?_
@@ -391,7 +410,7 @@ private theorem lowerOpBody_subZext_ok {zl : Bool}
     | none =>
       rw [hfn] at hlo; dsimp only at hlo
       obtain ⟨⟨c', cl'⟩, hop0, heq⟩ := Option.map_eq_some_iff.mp hlo
-      simp only [Prod.mk.injEq] at heq
+      clear hlo; simp only [Prod.mk.injEq] at heq
       rcases heq with ⟨rfl, rfl, rfl, rfl⟩
       refine T.gprSpecExt.op_sub_zext32 hwiz hm816 hci4 hrx_ns hrd_ns hop0 hgx hc
         fun s' hres hfr => ?_
@@ -536,6 +555,7 @@ private theorem lowerOpBody_fin {zl : Bool} {G : VCtx} {nv : Nat} {st st' : SymS
       rvw.2.1 = (bindDsts T.toIsa dsts nv (killed, st.vecWidths)).2 ∧
       (∀ r ∈ rvw.2.2, T.mach.getGpr s' r = ((T.mach.getGpr s' r).setWidth 32).setWidth 64) ∧
       (∀ p ∈ rvw.1, p ∈ killed ∨ symArgScopeOk nv p.1 = false) := by
+    clear hI hMgrow hdg hdo kont hP hdef hex hflOk hflLt hm hscr hsa hK hb1 hb2 hb3 hb4 hnone hd1
     have hzk0 : ∀ r ∈ zExt, T.mach.getGpr s' r = ((T.mach.getGpr s' r).setWidth 32).setWidth 64 :=
       fun r hr => zeroExt32_frame hA hfr r hr
     cases ts with
@@ -576,6 +596,8 @@ private theorem lowerOpBody_fin {zl : Bool} {G : VCtx} {nv : Nat} {st st' : SymS
         RegLocOk T.mach (G' rvs) s' p.1 p.2 ∧ symArgScopeOk (nv + ts.length) p.1 = true) ∧
       (∀ p ∈ extraBoolRegs nv ts extraBool? rvw.1,
         p ∈ killed ∨ symArgScopeOk nv p.1 = false) := by
+    clear hA hI hMgrow hdg hdo kont hP hdef hdh hiz hflOk hflLt hm hscr hsa hfr hK hb1 hb2 hb3
+      hb4 hnone hA1 hr1 hd1 hsubBind
     cases hex_eq : extraBool? with
     | none =>
       rw [extraBoolRegs_other (Or.inr rfl)]
@@ -636,6 +658,14 @@ private theorem map_post_c {I : Isa} {α β : Type} {Q : Prop} {c : List I.Direc
   have hc0 : c0 = c := (hf1 (c0, a)).symm.trans ((congrArg Prod.fst he).trans h1)
   subst hc0; subst he; exact hk a hp hx
 
+private def LowerOpBodyPost2 (I : Isa) (nv : Nat) (st st' : SymState I)
+    {sig ts : List Ty} (code : OpCode sig ts) (args : Tup (Arg VNat) sig)
+    (dsts : Tup (PDst I.Reg I.VReg I.Cond) ts)
+    (r : FlagMask × Bool × Bool × Bool × Option FlagFact × Option I.Cond ×
+      List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) : Prop :=
+  st' = lowerOpBodyPost I nv st code args dsts
+    r.1 r.2.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 r.2.2.2.2.2.1 r.2.2.2.2.2.2.1 r.2.2.2.2.2.2.2
+
 private theorem lowerOpBody_branches_elim {I : Isa} {h : I.Hints} {nv ip : Nat}
     {st st' : SymState I} {ts : List Ty} {op opN : Op VNat ts}
     {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive} {Q : Prop}
@@ -644,62 +674,62 @@ private theorem lowerOpBody_branches_elim {I : Isa} {h : I.Hints} {nv ip : Nat}
     (hcz : tryCarryOpZ? I st (h.variant.getD ip .default) op.code op.args dsts = none)
     (hsf : subGprZFact? I st (h.variant.getD ip .default) op.code op.args dsts = none)
     (hOpN : normCmpOp (I := I) op dsts = opN)
-    (hl : lowerOpBody I h nv ip st op dsts = some (c, st'))
-    (kReuse : ∀ clob fl ex isZ scr sa,
+    (hl : lowerOpBody I h nv ip st op dsts = some (c, st')) :
+    (∀ clob fl ex isZ scr sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false isZ false fl ex scr sa →
       (tryReuseFlagCmp I st op.code op.args dsts = some (c, clob, fl, ex, isZ, scr, sa) ∨
-        tryReuseFlagCmp I st opN.code opN.args dsts = some (c, clob, fl, ex, isZ, scr, sa)) → Q)
-    (kFuse : ∀ clob fl ex isZ scr sa,
+        tryReuseFlagCmp I st opN.code opN.args dsts = some (c, clob, fl, ex, isZ, scr, sa)) → Q) →
+    (∀ clob fl ex isZ scr sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false isZ false fl ex scr sa →
       tryFuseCmp I st (h.variant.getD ip .default) opN.code opN.args dsts =
-        some (c, clob, fl, ex, isZ, scr, sa) → Q)
-    (kLoadSext : ∀ clob scr sa,
+        some (c, clob, fl, ex, isZ, scr, sa) → Q) →
+    (∀ clob scr sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false false false
         (killFlags I clob st.flags) none scr sa →
       tryLoadSext I st (h.variant.getD ip .default) opN.code opN.args dsts =
-        some (c, clob, scr, sa) → Q)
-    (kLoadTrunc : ∀ clob isZ z32 scr sa,
+        some (c, clob, scr, sa) → Q) →
+    (∀ clob isZ z32 scr sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false isZ z32
         (killFlags I clob st.flags) none scr sa →
       tryLoadTrunc I st (h.variant.getD ip .default) opN.code opN.args dsts =
-        some (c, clob, isZ, z32, scr, sa) → Q)
-    (kLea : ∀ clob z32 sa,
+        some (c, clob, isZ, z32, scr, sa) → Q) →
+    (∀ clob z32 sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none [] sa →
-      tryLeaArith I st opN.code opN.args dsts = some (c, clob, z32, sa) → Q)
-    (kZero : ∀ clob z32,
+      tryLeaArith I st opN.code opN.args dsts = some (c, clob, z32, sa) → Q) →
+    (∀ clob z32,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none [] none →
-      tryMoviZero I h ip st opN.code opN.args dsts = some (c, clob, z32) → Q)
-    (kSelNeg : ∀ clob z32,
+      tryMoviZero I h ip st opN.code opN.args dsts = some (c, clob, z32) → Q) →
+    (∀ clob z32,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none [] none →
-      trySelectNeg I st opN.code opN.args dsts = some (c, clob, z32) → Q)
-    (kSelBm : ∀ clob z32 scr,
+      trySelectNeg I st opN.code opN.args dsts = some (c, clob, z32) → Q) →
+    (∀ clob z32 scr,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none scr none →
-      trySelectBitMask I st opN.code opN.args dsts = some (c, clob, z32, scr) → Q)
-    (kAddCarry : ∀ clob,
+      trySelectBitMask I st opN.code opN.args dsts = some (c, clob, z32, scr) → Q) →
+    (∀ clob,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false false false
         (killFlags I clob st.flags) none [] none →
-      tryAddCarry I st opN.code opN.args dsts = some (c, clob) → Q)
-    (kMulAdd : ∀ clob z32,
+      tryAddCarry I st opN.code opN.args dsts = some (c, clob) → Q) →
+    (∀ clob z32,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none [] none →
-      tryMulAdd I st opN.code opN.args dsts = some (c, clob, z32) → Q)
-    (kMoveZext : ∀ clob isZ z32,
+      tryMulAdd I st opN.code opN.args dsts = some (c, clob, z32) → Q) →
+    (∀ clob isZ z32,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false isZ z32
         (killFlags I clob st.flags) none [] none →
-      tryMoveZextOp? I st opN.code opN.args dsts = some (c, clob, isZ, z32) → Q)
-    (kAluMem : ∀ clob z32,
+      tryMoveZextOp? I st opN.code opN.args dsts = some (c, clob, isZ, z32) → Q) →
+    (∀ clob z32,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false z32 z32
         (killFlags I clob st.flags) none [] none →
-      tryAluMemVar I st opN.code opN.args dsts = some (c, clob, z32) → Q)
-    (kVecFma : ∀ clob,
+      tryAluMemVar I st opN.code opN.args dsts = some (c, clob, z32) → Q) →
+    (∀ clob,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob true false false
         (killFlags I clob st.flags) none [] none →
-      tryFuseVecFma I st (h.variant.getD ip .default) opN.code opN.args dsts = some (c, clob) → Q)
-    (kPick : ∀ clob isVec isZ z32 fl ex scr sa,
+      tryFuseVecFma I st (h.variant.getD ip .default) opN.code opN.args dsts = some (c, clob) → Q) →
+    (∀ clob isVec isZ z32 fl ex scr sa,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob isVec isZ z32 fl ex scr sa →
       pickPArgsCode I st (tupDstFlags dsts) opN.code 0 opN.args (fun pas =>
         if (tupDstVecs dsts).isEmpty && (tupArgVecs pas).isEmpty then
@@ -712,77 +742,197 @@ private theorem lowerOpBody_branches_elim {I : Isa} {h : I.Hints} {nv ip : Nat}
             (c, cl, true, false, false, killFlags I cl st.flags, none, [], none))
         else (I.vec.vop opN.code pas dsts (h.variant.getD ip .default)).map fun (c, cl) =>
           (c, cl, true, false, false, killFlags I cl st.flags, none, [], none)) =
-        some (c, clob, isVec, isZ, z32, fl, ex, scr, sa) → Q)
-    (kRemD : ∀ clob,
+        some (c, clob, isVec, isZ, z32, fl, ex, scr, sa) → Q) →
+    (∀ clob,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false false false
         (killFlags I clob st.flags) none [] none →
       tryRematDirect I st (recordDefC I.gpr.addrCse st.defs op.code op.args) dsts =
-        some (c, clob) → Q)
-    (kRemC : ∀ clob,
+        some (c, clob) → Q) →
+    (∀ clob,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false false false
         (killFlags I clob st.flags) none [] none →
       tryRematCmpEqImm I st (h.variant.getD ip .default) opN.code opN.args dsts =
-        some (c, clob) → Q)
-    (kRemA : ∀ clob,
+        some (c, clob) → Q) →
+    (∀ clob,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false false false
         (killFlags I clob st.flags) none [] none →
-      tryRematAdd64SameDst I st opN.code opN.args dsts = some (c, clob) → Q)
-    (kSlot : ∀ clob isZ z32 fl ex,
+      tryRematAdd64SameDst I st opN.code opN.args dsts = some (c, clob) → Q) →
+    (∀ clob isZ z32 fl ex,
       st' = lowerOpBodyPost I nv st op.code op.args dsts clob false isZ z32 fl ex [] none →
-      trySlotOp I h st opN.code opN.args dsts = some (c, clob, isZ, z32, fl, ex) → Q) : Q := by
-  delta lowerOpBody at hl; dsimp only at hl; rw [hel, hcz, hsf] at hl; dsimp only at hl; subst hOpN
-  obtain ⟨res, hpick, hmap⟩ := Option.map_eq_some_iff.mp hl
-  let Post2 : (FlagMask × Bool × Bool × Bool × Option FlagFact ×
-      Option I.Cond × List (I.Reg × BitVec 64) × Option (ScrAddr I.Reg)) → Prop :=
-    fun r => st' = lowerOpBodyPost I nv st op.code op.args dsts
-      r.1 r.2.1 r.2.2.1 r.2.2.2.1 r.2.2.2.2.1 r.2.2.2.2.2.1 r.2.2.2.2.2.2.1 r.2.2.2.2.2.2.2
-  have hp : res.1 = c ∧ Post2 res.2 := by
+      trySlotOp I h st opN.code opN.args dsts = some (c, clob, isZ, z32, fl, ex) → Q) → Q := by
+  delta lowerOpBody at hl
+  rw [hOpN] at hl; clear hOpN
+  dsimp only at hl
+  rw [hel, hcz] at hl; clear hel hcz
+  obtain ⟨res, hpick, hmap⟩ := Option.map_eq_some_iff.mp hl; clear hl
+  rw [hsf] at hmap; clear hsf
+  have hresEq : res.1 = c ∧ LowerOpBodyPost2 I nv st st' op.code op.args dsts res.2 := by
+    clear hpick
     rcases res with ⟨c0, clob, isVec, isZ, z32, fl, ex, scr, sa⟩
     dsimp only at hmap; cases hmap
     refine ⟨rfl, ?_⟩
-    dsimp only [Post2, lowerOpBodyPost, lowerOpBodyRvw, extraBoolRegs]
+    dsimp only [LowerOpBodyPost2, lowerOpBodyPost, lowerOpBodyRvw, extraBoolRegs]
     rcases ts with _ | ⟨t0, _ | _⟩ <;> cases ex <;> try rfl
     all_goals (cases t0 <;> rfl)
-  clear hl hmap
+  clear hmap
+  obtain ⟨hc1, hp2⟩ := hresEq
+  intro kReuse kFuse kLoadSext kLoadTrunc kLea kZero kSelNeg kSelBm kAddCarry kMulAdd
+    kMoveZext kAluMem kVecFma kPick kRemD kRemC kRemA kSlot
   exact orElse18_elim hpick
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a hst hr =>
       kReuse a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2.1 a.2.2.2.2.2 hst (orElse_eq_some hr))
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a hst hr =>
       kFuse a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2.1 a.2.2.2.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kLoadSext a.1 a.2.1 a.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kLoadTrunc a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kLea a.1 a.2.1 a.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kZero a.1 a.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kSelNeg a.1 a.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kSelBm a.1 a.2.1 a.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kAddCarry a hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kMulAdd a.1 a.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kMoveZext a.1 a.2.1 a.2.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kAluMem a.1 a.2 hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kVecFma a hst hr)
-    (fun hm =>
-      kPick res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1 res.2.2.2.2.2.1
-        res.2.2.2.2.2.2.1 res.2.2.2.2.2.2.2.1 res.2.2.2.2.2.2.2.2 hp.2
-        (by rw [← hp.1]; exact hm))
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kRemD a hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kRemC a hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kRemA a hst hr)
-    (fun hm => map_post_c hm hp.1 hp.2 (fun _ => rfl) fun a hst hr =>
-      kSlot a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2 hst hr)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kLoadSext a.1 a.2.1 a.2.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a =>
+      kLoadTrunc a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kLea a.1 a.2.1 a.2.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kZero a.1 a.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kSelNeg a.1 a.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kSelBm a.1 a.2.1 a.2.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) kAddCarry)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kMulAdd a.1 a.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kMoveZext a.1 a.2.1 a.2.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a => kAluMem a.1 a.2)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) kVecFma)
+    (fun hm => kPick res.2.1 res.2.2.1 res.2.2.2.1 res.2.2.2.2.1 res.2.2.2.2.2.1
+      res.2.2.2.2.2.2.1 res.2.2.2.2.2.2.2.1 res.2.2.2.2.2.2.2.2 hp2 (by rw [← hc1]; exact hm))
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) kRemD)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) kRemC)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) kRemA)
+    (fun hm => map_post_c hm hc1 hp2 (fun _ => rfl) fun a =>
+      kSlot a.1 a.2.1 a.2.2.1 a.2.2.2.1 a.2.2.2.2)
+
+private def CarryKont (T : Target) (host : T.mach.Host) (post : T.mach.State → Prop)
+    (hints : T.Hints) (s₀ : T.mach.MData) (ra : T.mach.Addr) (n : Nat) (Rf : Mem 64 → Prop)
+    (zl : Bool) (G : VCtx) (nv n0 k : Nat) (st : SymState T.toIsa) (c : List T.Directive)
+    (clob : FlagMask) (rl0 rl1 : RegLoc T.Reg T.VReg T.Cond) (z32? : Option T.Reg)
+    (σ : List (BitVec 64)) (m : Mem 64) (d0 : PDst T.Reg T.VReg T.Cond (.bits n0))
+    (d1 : PDst T.Reg T.VReg T.Cond .bool) (P : Tup Val [.bits n0, .bool] → Prop) : Prop :=
+  ∀ (rvs : Tup Val [.bits n0, .bool]) s', P rvs →
+    let G' : VCtx := ⟨.bits n0, rvs.1, nv⟩ :: ⟨.bool, rvs.2.1, nv + 1⟩ :: G
+    let gClob := tupDstGprs (ts := [.bits n0, .bool]) (d0, d1, ()) ++ T.frame.scratch
+    Agree T G' (nv + 2)
+      { st with
+        regs := (.var (nv + 1), rl1) :: (.var nv, rl0) :: killRegs T.toIsa gClob [] clob st.regs,
+        zeroExt32 := match z32? with
+          | some r => r :: killZeroExt gClob st.zeroExt32
+          | none => killZeroExt gClob st.zeroExt32,
+        flags := killFlags T.toIsa clob st.flags, scrConsts := [], scrAddr := none } s' σ →
+    MemDefsOk G' m (nv + 2) st.memDefs →
+    Inv T hints s₀ ra n Rf m s' σ zl → T.mach.Run host (k + c.length) s' post
+
+private theorem carryOpZGo_finish {zl : Bool} {G : VCtx} {nv n0 k : Nat}
+    {st : SymState T.toIsa} {c0 : List T.Directive} {cl0 : FlagMask}
+    {rl0 rl1 : RegLoc T.Reg T.VReg T.Cond} {z32? : Option T.Reg}
+    {s s' : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
+    {rd : T.Reg} {d1 : PDst T.Reg T.VReg T.Cond .bool} {allZ : Bool}
+    {P : Tup Val [.bits n0, .bool] → Prop} {rv0 : BitVec n0} {rv1 : Bool}
+    (hdg : ∀ r ∈ tupDstGprs (ts := [.bits n0, .bool]) (.gpr rd, d1, ()),
+      isAllocGpr T.toIsa hints.saved r = true)
+    (hrl0 : carryDstRegLoc? allZ (.gpr rd : PDst T.Reg T.VReg T.Cond (.bits n0)) = some rl0)
+    (hrl1 : carryDstRegLoc? allZ d1 = some rl1)
+    (hz32Eq : (if allZ && Nat.beq n0 32 then some rd else none) = z32?)
+    (hA : Agree T G nv st s σ) (hM : MemDefsOk G m nv st.memDefs)
+    (hI : Inv T hints s₀ ra n Rf m s σ zl) (hP : P (rv0, rv1, ()))
+    (hdh : if allZ then TRel (T.mach.PDstHoldsZ s') (as := [.bits n0, .bool])
+        (.gpr rd, d1, ()) (rv0, rv1, ())
+      else TRel (T.mach.PDstHolds s') (as := [.bits n0, .bool])
+        (.gpr rd, d1, ()) (rv0, rv1, ()))
+    (hm : T.mach.mem s' = T.mach.mem s)
+    (hfr : T.mach.Frame T.gpr.condReads s s'
+      (tupDstGprs (ts := [.bits n0, .bool]) (.gpr rd, d1, ()) ++ T.frame.scratch) [] cl0)
+    (kont : CarryKont T host post hints s₀ ra n Rf zl G nv n0 k st c0 cl0 rl0 rl1 z32? σ m
+      (.gpr rd) d1 P) :
+    T.mach.Run host (k + c0.length) s' post := by
+  let G' : VCtx := ⟨.bits n0, rv0, nv⟩ :: ⟨.bool, rv1, nv + 1⟩ :: G
+  have hsubG : ∀ p ∈ G, p ∈ G' := fun _ hp => List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hp)
+  have hK := hA.kill hfr
+  have hA1 := hK.extend (G' := G') (nv' := nv + 2) (vw' := st.vecWidths) (Nat.le_add_right _ _)
+    (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) (rvs := (rv0, rv1, ())) hp).imp id (·.1))
+    (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) (rvs := (rv0, rv1, ())) hp).elim
+      (fun h => Nat.lt_of_lt_of_le (hA.ctx_lt p h) (Nat.le_add_right _ _)) (·.2))
+    hsubG
+    (ctx_uniq_zip hA.ctx_lt hA.ctx_uniq [.bits n0, .bool] (rv0, rv1, ()) nv (Nat.le_refl _))
+    (fun _ _ => rfl)
+    (fun y w hy hle => absurd (hA.vw_lt y w hy) (by omega))
+    (fun p hp hle _ => by
+      rcases List.mem_cons.mp hp with rfl | hp
+      · simp [IsVecBankTy]
+      rcases List.mem_cons.mp hp with rfl | hp
+      · simp [IsVecBankTy]
+      · exact absurd (hA.ctx_lt p hp) (Nat.not_lt.mpr hle))
+  have hrlOk : ∀ {az : Bool} {t : Ty} {d : PDst T.Reg T.VReg T.Cond t} {rv : Val t}
+      {rl : RegLoc T.Reg T.VReg T.Cond} {x : Nat},
+      carryDstRegLoc? az d = some rl →
+      (∀ t' v', ⟨t', v', x⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨t, rv⟩) →
+      (if az then T.mach.PDstHoldsZ s' t d rv else T.mach.PDstHolds s' t d rv) →
+      RegLocOk T.mach G' s' (.var x) rl := by
+    intro az t d rv rl x hcd huniq hdH
+    cases d with
+    | vec _ => cases hcd
+    | flag cc =>
+      cases hcd; intro t' v' hm'; cases huniq t' v' hm'; cases az <;> exact hdH.symm
+    | gpr r =>
+      cases hcd; cases az with
+      | false => intro t' v' hm'; cases huniq t' v' hm'; exact hdH
+      | true =>
+        exact ⟨fun t' v' hm' => by cases huniq t' v' hm'; exact AbiGprHolds.toGprHolds hdH,
+          fun t' v' hm' => by cases huniq t' v' hm'; exact hdH⟩
+  have hu0 : ∀ t' v', ⟨t', v', nv⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨.bits n0, rv0⟩ := by
+    intro t' v' hm'
+    rcases List.mem_cons.mp hm' with h1 | hm'
+    · cases h1; rfl
+    rcases List.mem_cons.mp hm' with h2 | hmG
+    · exfalso; exact Nat.ne_of_lt (Nat.lt_succ_self _) (congrArg (·.2.2) h2)
+    · exact absurd (hA.ctx_lt _ hmG) (Nat.lt_irrefl _)
+  have hu1 : ∀ t' v', ⟨t', v', nv + 1⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨.bool, rv1⟩ := by
+    intro t' v' hm'
+    rcases List.mem_cons.mp hm' with h1 | hm'
+    · exfalso; exact Nat.ne_of_lt (Nat.lt_succ_self _) (congrArg (·.2.2) h1).symm
+    rcases List.mem_cons.mp hm' with h2 | hmG
+    · cases h2; rfl
+    · exact absurd (hA.ctx_lt _ hmG) (Nat.not_lt.mpr (Nat.le_succ _))
+  have hdh0 : if allZ then T.mach.PDstHoldsZ s' (.bits n0) (.gpr rd) rv0
+              else T.mach.PDstHolds s' (.bits n0) (.gpr rd) rv0 := by
+    cases allZ <;> (cases hdh with | cons h0 _ => exact h0)
+  have hdh1 : if allZ then T.mach.PDstHoldsZ s' .bool d1 rv1
+              else T.mach.PDstHolds s' .bool d1 rv1 := by
+    cases allZ <;> (cases hdh with | cons _ hrest => cases hrest with | cons h1 _ => exact h1)
+  have hrl0Ok := hrlOk hrl0 hu0 hdh0
+  have hrl1Ok := hrlOk hrl1 hu1 hdh1
+  let zExt :=
+    killZeroExt (tupDstGprs (ts := [.bits n0, .bool]) (.gpr rd, d1, ()) ++ T.frame.scratch)
+      st.zeroExt32
+  have hzExt1_ok : ∀ r ∈ (match z32? with | some r => r :: zExt | none => zExt),
+      T.mach.getGpr s' r = ((T.mach.getGpr s' r).setWidth 32).setWidth 64 := by
+    intro r hr
+    by_cases hc32 : (allZ && Nat.beq n0 32) = true
+    · simp only [hc32, ↓reduceIte] at hz32Eq; subst hz32Eq
+      rcases List.mem_cons.mp hr with rfl | hr'
+      · obtain ⟨haz, hn32⟩ := Bool.and_eq_true_iff.mp hc32
+        obtain rfl : n0 = 32 := Nat.beq_eq.mp hn32
+        simp only [haz, ↓reduceIte] at hdh0
+        rw [hdh0.2, setWidth_32_64_val]
+      · exact zeroExt32_frame hA hfr r hr'
+    · simp only [Bool.eq_false_iff.mpr hc32, Bool.false_eq_true, ↓reduceIte] at hz32Eq; subst hz32Eq
+      exact zeroExt32_frame hA hfr r hr
+  have hflPair : FlagFactOk T G' s' (killFlags T.toIsa cl0 st.flags) ∧
+      FlagFactScope (nv + 2) (killFlags T.toIsa cl0 st.flags) :=
+    ⟨(hA.flags_ok.kill hfr).tr hsubG
+      (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) (rvs := (rv0, rv1, ())) hp).imp
+        id (·.1)) hA.flags_lt.kill, hA.flags_lt.kill.mono (Nat.le_add_right _ _)⟩
+  have hMgrow : MemDefsOk G' m (nv + 2) st.memDefs :=
+    hM.grow (Nat.le_add_right _ _)
+      (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) (rvs := (rv0, rv1, ())) hp).imp
+        id (·.1)) hsubG
+  have hszLt : ∀ y m1 c1, st.subZext.find? y = some (m1, c1) → y < nv :=
+    fun _ _ _ hsf => (hA.subZext_ok _ _ _ hsf).1
+  have hA2 := ((hA1.pushRegFresh (rl := rl0) hrl0Ok (by omega) hszLt).pushRegZFresh (rl := rl1)
+    (match z32? with | some r => r :: zExt | none => zExt) hrl1Ok (Nat.lt_succ_self _)
+    hzExt1_ok (fun y m1 c1 hsf => Nat.lt_succ_of_lt (hszLt y m1 c1 hsf))).withFlags
+    (killFlags T.toIsa cl0 st.flags) hflPair.1 hflPair.2
+  exact kont (rv0, rv1, ()) s' hP hA2 hMgrow (hI.keep hm (keep_of_frame hfr.1 hdg))
 
 private theorem carryOpZGo_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip n0 : Nat}
@@ -803,30 +953,14 @@ private theorem carryOpZGo_ok {zl : Bool}
     (hI : Inv T hints s₀ ra n Rf m s σ zl)
     {P : Tup Val [.bits n0, .bool] → Prop}
     (hwp : code'.wp (vals (ts := [.bits n0, .bits n0, .bool]) (a₁, b₁, c₁, ())) P)
-    (kont : ∀ (rvs : Tup Val [.bits n0, .bool]) s', P rvs →
-      Agree T (Tup.zip rvs (Tup.levels [.bits n0, .bool] nv) ++ G) (nv + 2)
-        { st with
-          regs := (.var (nv + 1), rl1) :: (.var nv, rl0) ::
-            killRegs T.toIsa
-              (tupDstGprs (ts := [.bits n0, .bool]) (d0, d1, ()) ++ T.frame.scratch)
-              [] clob st.regs,
-          zeroExt32 := match z32? with
-            | some r => r :: killZeroExt
-                (tupDstGprs (ts := [.bits n0, .bool]) (d0, d1, ()) ++ T.frame.scratch)
-                st.zeroExt32
-            | none => killZeroExt
-                (tupDstGprs (ts := [.bits n0, .bool]) (d0, d1, ()) ++ T.frame.scratch)
-                st.zeroExt32,
-          flags := killFlags T.toIsa clob st.flags,
-          scrConsts := [], scrAddr := none } s' σ →
-      MemDefsOk (Tup.zip rvs (Tup.levels [.bits n0, .bool] nv) ++ G) m (nv + 2) st.memDefs →
-      Inv T hints s₀ ra n Rf m s' σ zl → T.mach.Run host (k + c.length) s' post) :
+    (kont : CarryKont T host post hints s₀ ra n Rf zl G nv n0 k st c clob rl0 rl1 z32? σ m
+      d0 d1 P) :
     T.mach.Run host k s post := by
   have hdg' : ∀ r ∈ tupDstGprs (ts := [.bits n0, .bool]) (d0, d1, ()), r ∉ T.frame.scratch :=
     fun r hr => not_scratch_of_isAllocGpr hsv (hdg r hr)
   delta carryOpZGo at hcz
   obtain ⟨opZFn, hfn, hcz0⟩ := Option.bind_eq_some_iff.mp hcz; clear hcz
-  obtain ⟨pas, hk0, hpg, _, hph⟩ := pickPArgsCode_ok hA code' hargs hcz0
+  obtain ⟨pas, hk0, hpg, _, hph⟩ := pickPArgsCode_ok hA code' hargs hcz0; clear hcz0
   rcases pas with ⟨pa, pb, pcin, ⟨⟩⟩
   dsimp only at hk0
   obtain ⟨_, hk⟩ := ite_none_eq hk0; clear hk0
@@ -835,34 +969,9 @@ private theorem carryOpZGo_ok {zl : Bool}
   | vec _ => cases hrl0
   | gpr rd =>
   obtain ⟨rl1', hrl1, hk⟩ := Option.bind_eq_some_iff.mp hk
-  obtain ⟨⟨c0, cl0⟩, hopZ0, heq⟩ := Option.map_eq_some_iff.mp hk
+  obtain ⟨⟨c0, cl0⟩, hopZ0, heq⟩ := Option.map_eq_some_iff.mp hk; clear hk
   simp only [Prod.mk.injEq] at heq
   rcases heq with ⟨rfl, rfl, rfl, rfl, hz32Eq⟩
-  have hhasIsZ : ∃ isZ : T.Reg → Bool,
-      isZ = (match (match cin, pcin with
-        | .var xc, .gpr rc =>
-          if holdsVarGprZ T.toIsa st.regs xc rc &&
-              !(pa.gprs.contains rc) && !(pb.gprs.contains rc) then
-            some rc
-          else none
-        | _, _ => none) with
-        | some rc => (· == rc) | none => fun _ => false) ∧
-      opZFn isZ code'
-        ((pa, pb, pcin, ()) : Tup (PArg T.Reg T.VReg T.Cond) [.bits n0, .bits n0, .bool])
-        ((.gpr rd, d1, ()) : Tup (PDst T.Reg T.VReg T.Cond) [.bits n0, .bool])
-        (hints.variant.getD ip .default) = some (c0, cl0) := by
-    refine ⟨_, ?_, hopZ0⟩
-    cases cin with
-    | imm _ => rfl
-    | var xc =>
-      cases pcin with
-      | vec _ | flag _ | imm _ => rfl
-      | gpr rc =>
-        by_cases hc : (holdsVarGprZ T.toIsa st.regs xc rc &&
-            !(pa.gprs.contains rc) && !(pb.gprs.contains rc)) = true
-        · simp only [hc, ↓reduceIte]
-        · simp only [Bool.eq_false_iff.mpr hc, Bool.false_eq_true, ↓reduceIte]
-  obtain ⟨isZ, hisZ, hopZ⟩ := hhasIsZ
   cases hargs with | cons ha hargs1 =>
   cases hargs1 with | cons hb hargs2 =>
   cases hargs2 with | cons hcin _ =>
@@ -874,31 +983,29 @@ private theorem carryOpZGo_ok {zl : Bool}
       T.mach.PArgHoldsZ f s t p v := by
     intro f t p v hnr hp0
     cases p with
-    | gpr r =>
-      dsimp only [Machine.PArgHoldsZ]
-      rw [hnr r (List.mem_singleton_self _)]
-      exact hp0
+    | gpr r => dsimp only [Machine.PArgHoldsZ]; rw [hnr r (List.mem_singleton_self _)]; exact hp0
     | vec _ | flag _ | imm _ => exact hp0
-  have hphZ : TRel (T.mach.PArgHoldsZ isZ s) (as := [.bits n0, .bits n0, .bool])
-      (pa, pb, pcin, ())
-      (vals (ts := [.bits n0, .bits n0, .bool]) (a₁, b₁, c₁, ())) := by
-    have hnoneCase : ∀ {f : T.Reg → Bool}, (∀ r, f r = false) →
-        TRel (T.mach.PArgHoldsZ f s) (as := [.bits n0, .bits n0, .bool])
-          (pa, pb, pcin, ())
-          (vals (ts := [.bits n0, .bits n0, .bool]) (a₁, b₁, c₁, ())) :=
-      fun hf => .cons (hnotZ (fun r _ => hf r) hpa)
-        (.cons (hnotZ (fun r _ => hf r) hpb) (.cons (hnotZ (fun r _ => hf r) hpcin) .nil))
-    rw [hisZ]
+  obtain ⟨isZ, hopZ, hphZ⟩ : ∃ isZ : T.Reg → Bool,
+      opZFn isZ code'
+        ((pa, pb, pcin, ()) : Tup (PArg T.Reg T.VReg T.Cond) [.bits n0, .bits n0, .bool])
+        ((.gpr rd, d1, ()) : Tup (PDst T.Reg T.VReg T.Cond) [.bits n0, .bool])
+        (hints.variant.getD ip .default) = some (c0, cl0) ∧
+      TRel (T.mach.PArgHoldsZ isZ s) (as := [.bits n0, .bits n0, .bool])
+        (pa, pb, pcin, ()) (vals (ts := [.bits n0, .bits n0, .bool]) (a₁, b₁, c₁, ())) := by
+    have hnone : TRel (T.mach.PArgHoldsZ (fun _ => false) s) (as := [.bits n0, .bits n0, .bool])
+        (pa, pb, pcin, ()) (vals (ts := [.bits n0, .bits n0, .bool]) (a₁, b₁, c₁, ())) :=
+      .cons (hnotZ (fun _ _ => rfl) hpa)
+        (.cons (hnotZ (fun _ _ => rfl) hpb) (.cons (hnotZ (fun _ _ => rfl) hpcin) .nil))
     cases cin with
-    | imm _ => exact hnoneCase (fun _ => rfl)
+    | imm _ => exact ⟨_, hopZ0, hnone⟩
     | var xc =>
       cases pcin with
-      | vec _ | flag _ | imm _ => exact hnoneCase (fun _ => rfl)
+      | vec _ | flag _ | imm _ => exact ⟨_, hopZ0, hnone⟩
       | gpr rc =>
-        dsimp only
+        dsimp only at hopZ0
         by_cases hcond : (holdsVarGprZ T.toIsa st.regs xc rc &&
             !(pa.gprs.contains rc) && !(pb.gprs.contains rc)) = true
-        · simp only [hcond, ↓reduceIte]
+        · simp only [hcond, ↓reduceIte] at hopZ0
           simp only [Bool.and_eq_true, Bool.not_eq_true'] at hcond
           obtain ⟨⟨hhz, hnpa⟩, hnpb⟩ := hcond
           have hpaZ : T.mach.PArgHoldsZ (· == rc) s (.bits n0) pa a₁.val := by
@@ -907,8 +1014,7 @@ private theorem carryOpZGo_ok {zl : Bool}
             | gpr r' =>
               cases List.mem_singleton.mp hr
               exact Bool.eq_false_iff.mpr fun he => by
-                have := beq_iff_eq.mp he; subst this
-                simp [PArg.gprs] at hnpa
+                have := beq_iff_eq.mp he; subst this; simp [PArg.gprs] at hnpa
             | vec _ | imm _ => cases hr
           have hpbZ : T.mach.PArgHoldsZ (· == rc) s (.bits n0) pb b₁.val := by
             refine hnotZ (fun r hr => ?_) hpb
@@ -916,164 +1022,29 @@ private theorem carryOpZGo_ok {zl : Bool}
             | gpr r' =>
               cases List.mem_singleton.mp hr
               exact Bool.eq_false_iff.mpr fun he => by
-                have := beq_iff_eq.mp he; subst this
-                simp [PArg.gprs] at hnpb
+                have := beq_iff_eq.mp he; subst this; simp [PArg.gprs] at hnpb
             | vec _ | imm _ => cases hr
           cases hcin with | @var vc _ hmxc =>
           have habi := (holdsVarGprZ_ok hA hhz).2 .bool vc hmxc
           have hcinZ : T.mach.PArgHoldsZ (· == rc) s .bool (.gpr rc) vc := by
             change if (rc == rc) = true then _ else _
-            simp only [beq_self_eq_true, ↓reduceIte]
-            exact habi
-          exact .cons hpaZ (.cons hpbZ (.cons hcinZ .nil))
-        · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte]
-          exact hnoneCase (fun _ => rfl)
+            simp only [beq_self_eq_true, ↓reduceIte]; exact habi
+          exact ⟨(· == rc), hopZ0, .cons hpaZ (.cons hpbZ (.cons hcinZ .nil))⟩
+        · simp only [Bool.eq_false_iff.mpr hcond, Bool.false_eq_true, ↓reduceIte] at hopZ0
+          exact ⟨_, hopZ0, hnone⟩
   let allZ := T.gpr.zeroExtOpZ code'
     ((pa, pb, pcin, ()) : Tup (PArg T.Reg T.VReg T.Cond) [.bits n0, .bits n0, .bool])
     ((.gpr rd, d1, ()) : Tup (PDst T.Reg T.VReg T.Cond) [.bits n0, .bool])
-  have finish : ∀ s' (rvs : Tup Val [.bits n0, .bool]),
-      P rvs →
-      (if allZ then TRel (T.mach.PDstHoldsZ s') (as := [.bits n0, .bool]) (.gpr rd, d1, ()) rvs
-       else TRel (T.mach.PDstHolds s') (as := [.bits n0, .bool]) (.gpr rd, d1, ()) rvs) →
-      T.mach.mem s' = T.mach.mem s →
-      T.mach.Frame T.gpr.condReads s s'
-        (tupDstGprs (ts := [.bits n0, .bool]) (.gpr rd, d1, ()) ++ T.frame.scratch) [] cl0 →
-      T.mach.Run host (k + c0.length) s' post := by
-    intro s' rvs hP hdh hm hfr
-    rcases rvs with ⟨rv0, rv1, ⟨⟩⟩
-    let G' : VCtx := Tup.zip (rv0, rv1, ()) (Tup.levels [.bits n0, .bool] nv) ++ G
-    have hGtop : ∀ t v x, ⟨t, v, x⟩ ∈ G' → nv ≤ x →
-        ⟨t, v, x⟩ ∈ (Tup.zip (rv0, rv1, ()) (Tup.levels [.bits n0, .bool] nv) : VCtx) :=
-      fun t v x hm' hx => by
-        rcases List.mem_append.mp hm' with hm' | hm'
-        · exact hm'
-        · exact absurd hx (Nat.not_le_of_lt (hA.ctx_lt _ hm'))
-    have hK := hA.kill hfr
-    have hA1 := hK.extend (G' := G') (nv' := nv + 2) (vw' := st.vecWidths) (Nat.le_add_right _ _)
-      (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) hp).imp id (·.1))
-      (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) hp).elim
-        (fun h => Nat.lt_of_lt_of_le (hA.ctx_lt p h) (Nat.le_add_right _ _)) (·.2))
-      (fun p hp => List.mem_append_right _ hp)
-      (ctx_uniq_zip hA.ctx_lt hA.ctx_uniq [.bits n0, .bool] (rv0, rv1, ()) nv (Nat.le_refl _))
-      (fun _ _ => rfl)
-      (fun y w hy hle => absurd (hA.vw_lt y w hy) (by omega))
-      (fun p hp hle _ => by
-        rcases List.mem_append.mp hp with hp | hp
-        · simp only [Tup.zip, Tup.levels, List.mem_cons, List.not_mem_nil, or_false] at hp
-          rcases hp with rfl | rfl <;> simp [IsVecBankTy]
-        · exact absurd (hA.ctx_lt p hp) (Nat.not_lt.mpr hle))
-    have hrlOk : ∀ {az : Bool} {t : Ty} {d : PDst T.Reg T.VReg T.Cond t} {rv : Val t}
-        {rl : RegLoc T.Reg T.VReg T.Cond} {x : Nat},
-        carryDstRegLoc? az d = some rl →
-        (∀ t' v', ⟨t', v', x⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨t, rv⟩) →
-        (if az then T.mach.PDstHoldsZ s' t d rv else T.mach.PDstHolds s' t d rv) →
-        RegLocOk T.mach G' s' (.var x) rl := by
-      intro az t d rv rl x hcd huniq hdH
-      cases d with
-      | vec _ => cases hcd
-      | flag cc =>
-        cases hcd
-        intro t' v' hm'
-        cases huniq t' v' hm'
-        cases az <;> exact hdH.symm
-      | gpr r =>
-        cases hcd
-        cases az with
-        | false =>
-          intro t' v' hm'; cases huniq t' v' hm'; exact hdH
-        | true =>
-          refine ⟨fun t' v' hm' => ?_, fun t' v' hm' => ?_⟩
-          · cases huniq t' v' hm'; exact AbiGprHolds.toGprHolds hdH
-          · cases huniq t' v' hm'; exact hdH
-    have hu0 : ∀ t' v', ⟨t', v', nv⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨.bits n0, rv0⟩ := by
-      intro t' v' hm'
-      have htp := hGtop t' v' nv hm' (Nat.le_refl _)
-      simp only [Tup.zip, Tup.levels, List.mem_cons, List.not_mem_nil, or_false] at htp
-      rcases htp with h1 | h2
-      · cases h1; rfl
-      · exfalso; have := congrArg (·.2.2) h2; dsimp at this; omega
-    have hu1 : ∀ t' v', ⟨t', v', nv + 1⟩ ∈ G' → (⟨t', v'⟩ : Sigma Val) = ⟨.bool, rv1⟩ := by
-      intro t' v' hm'
-      have htp := hGtop t' v' (nv + 1) hm' (Nat.le_add_right _ _)
-      simp only [Tup.zip, Tup.levels, List.mem_cons, List.not_mem_nil, or_false] at htp
-      rcases htp with h1 | h2
-      · exfalso; have := congrArg (·.2.2) h1; dsimp at this; omega
-      · cases h2; rfl
-    have hdh0 : if allZ then T.mach.PDstHoldsZ s' (.bits n0) (.gpr rd) rv0
-                else T.mach.PDstHolds s' (.bits n0) (.gpr rd) rv0 := by
-      revert hdh; generalize allZ = az; intro hdh
-      cases az <;> (cases hdh with | cons h0 _ => exact h0)
-    have hdh1 : if allZ then T.mach.PDstHoldsZ s' .bool d1 rv1
-                else T.mach.PDstHolds s' .bool d1 rv1 := by
-      revert hdh; generalize allZ = az; intro hdh
-      cases az <;> (cases hdh with | cons _ hrest => cases hrest with | cons h1 _ => exact h1)
-    have hrl0Ok := hrlOk hrl0 hu0 hdh0
-    have hrl1Ok := hrlOk hrl1 hu1 hdh1
-    let zExt :=
-      killZeroExt (tupDstGprs (ts := [.bits n0, .bool]) (.gpr rd, d1, ()) ++ T.frame.scratch)
-        st.zeroExt32
-    have hzExt1_ok : ∀ r ∈ (match z32? with | some r => r :: zExt | none => zExt),
-        T.mach.getGpr s' r = ((T.mach.getGpr s' r).setWidth 32).setWidth 64 := by
-      intro r hr
-      by_cases hc32 : (allZ && Nat.beq n0 32) = true
-      · have hc32' := hc32; dsimp only [allZ] at hc32'
-        simp only [hc32', ↓reduceIte] at hz32Eq; subst hz32Eq
-        rcases List.mem_cons.mp hr with rfl | hr'
-        · obtain ⟨haz, hn32⟩ := Bool.and_eq_true_iff.mp hc32
-          have hnEq : n0 = 32 := Nat.beq_eq.mp hn32
-          subst hnEq
-          simp only [haz, ↓reduceIte] at hdh0
-          rw [hdh0.2, setWidth_32_64_val]
-        · exact zeroExt32_frame hA hfr r hr'
-      · have hc32' : (T.gpr.zeroExtOpZ code' (pa, pb, pcin, PUnit.unit) (.gpr rd, d1, ()) &&
-            Nat.beq n0 32) = false := Bool.eq_false_iff.mpr hc32
-        simp only [hc32', Bool.false_eq_true, ↓reduceIte] at hz32Eq
-        subst hz32Eq
-        exact zeroExt32_frame hA hfr r hr
-    have hflPair : FlagFactOk T G' s' (killFlags T.toIsa cl0 st.flags) ∧
-        FlagFactScope (nv + 2) (killFlags T.toIsa cl0 st.flags) :=
-      ⟨(hA.flags_ok.kill hfr).tr (fun _ hp => List.mem_append_right _ hp)
-        (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) hp).imp id (·.1))
-        hA.flags_lt.kill, hA.flags_lt.kill.mono (Nat.le_add_right _ _)⟩
-    have hMgrow : MemDefsOk G' m (nv + 2) st.memDefs :=
-      hM.grow (Nat.le_add_right _ _)
-        (fun p hp => (zip_levels_mem (ts := [.bits n0, .bool]) hp).imp id (·.1))
-        (fun _ h => List.mem_append_right _ h)
-    have hinv := hI.keep hm (keep_of_frame hfr.1 hdg)
-    refine kont (rv0, rv1, ()) s' hP ?_ hMgrow hinv
-    refine ⟨hA1.ctx_lt, hA1.ctx_uniq, ?_, hA1.slots, hA1.defs, hA1.vw, ?_, hA1.slots_lt,
-      hA1.defs_lt, hA1.vw_lt, hA1.vt, hzExt1_ok, hflPair.1, hflPair.2,
-      scrOk_nil _ _ _, by simp [ScrAddrOk], ?_⟩
-    · intro p hp
-      rcases List.mem_cons.mp hp with rfl | hp1
-      · exact hrl1Ok
-      rcases List.mem_cons.mp hp1 with rfl | hpK
-      · exact hrl0Ok
-      · exact hA1.regs p hpK
-    · intro p hp
-      rcases List.mem_cons.mp hp with rfl | hp1
-      · simp [symArgScopeOk, Nat.ble_eq]
-      rcases List.mem_cons.mp hp1 with rfl | hpK
-      · simp [symArgScopeOk, Nat.ble_eq]
-      · exact hA1.regs_lt p hpK
-    · intro y m1 c1 hsf
-      have hynv : y < nv := (hA.subZext_ok y m1 c1 hsf).1
-      obtain ⟨hy', hm', hnd, vx, hG, hR, hSg, hSz⟩ := hA1.subZext_ok y m1 c1 hsf
-      refine ⟨hy', hm', hnd, vx, hG, fun p hp he => ?_, hSg, hSz⟩
-      rcases List.mem_cons.mp hp with rfl | hp1
-      · cases he; omega
-      rcases List.mem_cons.mp hp1 with rfl | hpK
-      · cases he; omega
-      · exact hR p hpK he
   by_cases haz : allZ = true
   · refine T.gprSpec.opZ_zext haz hfn hopZ hpg hdg' hphZ hwp hc fun s' hres hfr => ?_
-    rcases hres with ⟨⟨rvs, hP, hdh⟩, hm⟩
-    exact finish s' rvs hP (by simp only [haz, ↓reduceIte]; exact hdh) hm hfr
+    rcases hres with ⟨⟨⟨rv0, rv1, ⟨⟩⟩, hP, hdh⟩, hm⟩
+    exact carryOpZGo_finish (allZ := allZ) hdg hrl0 hrl1 hz32Eq hA hM hI hP
+      (by simp only [haz, ↓reduceIte]; exact hdh) hm hfr kont
   · refine T.gprSpec.opZ_spec hfn hopZ hpg hdg' hphZ hwp hc fun s' hres hfr => ?_
-    rcases hres with ⟨⟨rvs, hP, hdh⟩, hm⟩
-    exact finish s' rvs hP
+    rcases hres with ⟨⟨⟨rv0, rv1, ⟨⟩⟩, hP, hdh⟩, hm⟩
+    exact carryOpZGo_finish (allZ := allZ) hdg hrl0 hrl1 hz32Eq hA hM hI hP
       (by simp only [Bool.eq_false_iff.mpr haz, Bool.false_eq_true, ↓reduceIte]; exact hdh)
-      hm hfr
+      hm hfr kont
 
 private theorem tryCarryOpZ?_tag {I : Isa} {st : SymState I} {vh : VariantHint}
     {sig ts : List Ty} {code : OpCode sig ts} {args : Tup (Arg VNat) sig}
@@ -1082,8 +1053,33 @@ private theorem tryCarryOpZ?_tag {I : Isa} {st : SymState I} {vh : VariantHint}
       RegLoc I.Reg I.VReg I.Cond × Option I.Reg}
     (hcz : tryCarryOpZ? I st vh code args dsts = some p) :
     opTagIn maskCarry (opTag code) = true := by
-  revert hcz; cases code <;> intro hcz <;>
-    first | rfl | rega_absurd hcz
+  revert hcz; cases code <;> intro hcz <;> first | rfl | exact none_ne_some hcz
+
+private theorem lowerOpBody_carry_eq {I : Isa} {h : I.Hints} {nv ip : Nat}
+    {st st' : SymState I} {ts : List Ty} {op : Op VNat ts}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c c' : List I.Directive} {clob : FlagMask}
+    {rl0 rl1 : RegLoc I.Reg I.VReg I.Cond} {z32? : Option I.Reg}
+    (hel : elideRegOp? I st (decide (h.variant.getD ip .default = .noFlags))
+      op.code op.args dsts = none)
+    (hcz : tryCarryOpZ? I st (h.variant.getD ip .default) op.code op.args dsts =
+      some (c', clob, rl0, rl1, z32?))
+    (hl : lowerOpBody I h nv ip st op dsts = some (c, st')) :
+    c = c' ∧ st' =
+      { st with
+        regs := (.var (nv + 1), rl1) :: (.var nv, rl0) ::
+          killRegs I (tupDstGprs dsts ++ I.frame.scratch) [] clob st.regs
+        defs := match recordDefC I.gpr.addrCse st.defs op.code op.args with
+          | some df => st.defs.insert nv df | none => st.defs
+        zeroExt32 := match (generalizing := false) z32? with
+          | some r => r :: killZeroExt (tupDstGprs dsts ++ I.frame.scratch) st.zeroExt32
+          | none => killZeroExt (tupDstGprs dsts ++ I.frame.scratch) st.zeroExt32
+        flags := killFlags I clob st.flags, scrConsts := [], scrAddr := none
+        subZext := match subGprZFact? I st (h.variant.getD ip .default) op.code op.args dsts with
+          | some mc => st.subZext.insert nv mc | none => st.subZext } := by
+  delta lowerOpBody at hl; dsimp only at hl; rw [hel, hcz] at hl
+  simp only [Option.some.injEq, Prod.mk.injEq] at hl
+  refine ⟨hl.1.symm, hl.2.symm.trans ?_⟩
+  cases z32? <;> rfl
 
 private theorem tryCarryOpZ?_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip : Nat}
@@ -1107,9 +1103,7 @@ private theorem tryCarryOpZ?_ok {zl : Bool}
       Inv T hints s₀ ra n Rf m s' σ zl → T.mach.Run host (k + c.length) s' post) :
     T.mach.Run host k s post := by
   rcases p with ⟨c', clob, rl0, rl1, z32?⟩
-  delta lowerOpBody at hl; dsimp only at hl; rw [hel, hcz] at hl
-  simp only [Option.some.injEq, Prod.mk.injEq] at hl
-  rcases hl with ⟨rfl, rfl⟩
+  obtain ⟨rfl, rfl⟩ := lowerOpBody_carry_eq hel hcz hl; clear hel hl
   cases hop with
   | mk code hargs =>
     dsimp only at hcz kont
@@ -1183,8 +1177,7 @@ private theorem tryFuseVecFma_tag {I : Isa} {st : SymState I} {vh : VariantHint}
     (hvf : tryFuseVecFma I st vh code args dsts = some res) :
     opTagIn maskVecMem (opTag code) = true := by
   dsimp only [tryFuseVecFma] at hvf
-  revert hvf; cases code <;> intro hvf <;>
-    first | rfl | rega_absurd hvf
+  revert hvf; cases code <;> intro hvf <;> first | rfl | exact none_ne_some hvf
 
 private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : VariantHint}
     {st : SymState T.toIsa} {s : T.mach.MData} {σ : List (BitVec 64)} {m : Mem 64}
@@ -1206,72 +1199,62 @@ private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : Varia
   | other _ hne => rw [tryFuseVecFma_tag hvf] at hne; cases hne
   | ffma t0 =>
     dsimp only [tryFuseVecFma] at hvf
-    rcases argsN with ⟨aN, bN, cN, u⟩; cases u
-    rcases args₁N with ⟨a₁, b₁, c₁, u⟩; cases u
-    rcases dsts with ⟨d0, u⟩; cases u
+    rcases argsN with ⟨aN, bN, cN, ⟨⟩⟩; rcases args₁N with ⟨a₁, b₁, c₁, ⟨⟩⟩
+    rcases dsts with ⟨d0, ⟨⟩⟩
     cases bN with
-    | imm _ => rega_absurd hvf
+    | imm _ => exact none_ne_some hvf
     | var xb =>
       cases d0 with
       | vec vd =>
         dsimp only at hvf
         cases hfn : T.toIsa.vec.vffmaMem? with
-        | none => rw [hfn] at hvf; rega_absurd hvf
+        | none => rw [hfn] at hvf; exact none_ne_some hvf
         | some fn =>
-          rw [hfn] at hvf
           cases hm : st.memDefs.find? xb with
-          | none => rw [hm] at hvf; rega_absurd hvf
+          | none => rw [hfn, hm] at hvf; exact none_ne_some hvf
           | some p =>
-            rcases p with ⟨tb, addrArg⟩; rw [hm] at hvf; dsimp only at hvf
+            rcases p with ⟨tb, addrArg⟩; rw [hfn, hm] at hvf; dsimp only at hvf
             by_cases htb : tb = t0
             · rw [dite_eq_left htb] at hvf; subst htb
               rcases hargsN with _ | ⟨haRel, _ | ⟨hbRel, _ | ⟨hcRel, _⟩⟩⟩
-              obtain ⟨pa, h1, hpaG0, hpaV0, hpaH⟩ := tryArg_ok hA haRel hvf
-              obtain ⟨pc, h2, hpcG0, hpcV0, hpcH⟩ := tryArg_ok hA hcRel h1
+              obtain ⟨pa, h1, hpaG0, hpaV0, hpaH⟩ := tryArg_ok hA haRel hvf; clear hvf
+              obtain ⟨pc, h2, hpcG0, hpcV0, hpcH⟩ := tryArg_ok hA hcRel h1; clear h1
               cases hbRel with
               | var hmem =>
                 rename_i v₁
                 obtain ⟨addr₁, haRel1, hload1⟩ := (hM xb tb addrArg hm).2 v₁ hmem
-                obtain ⟨addrB, h3, haddrG, haddrEv⟩ := tryAddr_ok hA haRel1 h2
+                obtain ⟨addrB, h3, haddrG, haddrEv⟩ := tryAddr_ok hA haRel1 h2; clear h2
                 have hloadS : loadVal (T.mach.mem s) tb (addrB.eval (T.mach.getGpr s)) =
-                    some v₁ := by
-                  rw [haddrEv]; exact loadVal_frame hI.2.2.2.1 hload1
+                    some v₁ := by rw [haddrEv]; exact loadVal_frame hI.2.2.2.1 hload1
                 have hvdNs : vd ∉ T.vec.vecScratch := not_vecScratch_of_isAllocVec
                   (hdv vd (by simp [tupDstVecs, tupFlatMap, PDst.vecs]))
-                have hpaV : ∀ vr ∈ pa.vecs ++ pc.vecs, vr ∉ T.vec.vecScratch := by
-                  intro vr hvr
+                have hpaV : ∀ vr ∈ pa.vecs ++ pc.vecs, vr ∉ T.vec.vecScratch := fun vr hvr => by
                   rcases List.mem_append.mp hvr with hvr | hvr
                   · cases pa <;> simp [PArg.vecs] at hvr; subst hvr; exact hpaV0 _ rfl
                   · cases pc <;> simp [PArg.vecs] at hvr; subst hvr; exact hpcV0 _ rfl
-                have hpaG : ∀ r ∈ pa.gprs ++ pc.gprs, r ∉ T.frame.scratch := by
-                  intro r hr
-                  rcases List.mem_append.mp hr with hr | hr
-                  · exact hpaG0 r hr
-                  · exact hpcG0 r hr
+                have hpaG : ∀ r ∈ pa.gprs ++ pc.gprs, r ∉ T.frame.scratch := fun r hr =>
+                  (List.mem_append.mp hr).elim (hpaG0 r) (hpcG0 r)
                 refine T.vecSpec.vffmaMem_spec hfn h3 haddrG hpaG hvdNs hpaV
                   hpaH hloadS hpcH hwpN hc fun s' ⟨⟨rvs, hP, hdh⟩, hmem'⟩ hfr =>
                   kont s' rvs hP (.cons hdh .nil) hmem' hfr
-            · rw [dite_eq_right htb] at hvf; rega_absurd hvf
-      | _ => rega_absurd hvf
+            · rw [dite_eq_right htb] at hvf; exact none_ne_some hvf
+      | _ => exact none_ne_some hvf
   | vfcvt sTy dTy =>
     dsimp only [tryFuseVecFma] at hvf
-    rcases argsN with ⟨aN, u⟩; cases u
-    rcases args₁N with ⟨a₁, u⟩; cases u
-    rcases dsts with ⟨d0, u⟩; cases u
+    rcases argsN with ⟨aN, ⟨⟩⟩; rcases args₁N with ⟨a₁, ⟨⟩⟩; rcases dsts with ⟨d0, ⟨⟩⟩
     cases aN with
-    | imm _ => rega_absurd hvf
+    | imm _ => exact none_ne_some hvf
     | var x =>
       cases d0 with
       | vec vd =>
         dsimp only at hvf
         cases hfn : T.toIsa.vec.vfcvtMem? with
-        | none => rw [hfn] at hvf; rega_absurd hvf
+        | none => rw [hfn] at hvf; exact none_ne_some hvf
         | some fn =>
-          rw [hfn] at hvf
           cases hm : st.memDefs.find? x with
-          | none => rw [hm] at hvf; rega_absurd hvf
+          | none => rw [hfn, hm] at hvf; exact none_ne_some hvf
           | some p =>
-            rcases p with ⟨tx, addrArg⟩; rw [hm] at hvf; dsimp only at hvf
+            rcases p with ⟨tx, addrArg⟩; rw [hfn, hm] at hvf; dsimp only at hvf
             by_cases htx : tx = sTy
             · rw [dite_eq_left htx] at hvf; subst htx
               rcases hargsN with _ | ⟨haRel, _⟩
@@ -1279,17 +1262,83 @@ private theorem tryFuseVecFma_ok {zl : Bool} {G : VCtx} {nv k : Nat} {vh : Varia
               | var hmem =>
                 rename_i v₁
                 obtain ⟨addr₁, haRel1, hload1⟩ := (hM x tx addrArg hm).2 v₁ hmem
-                obtain ⟨addr, h1, haddrG, haddrEv⟩ := tryAddr_ok hA haRel1 hvf
+                obtain ⟨addr, h1, haddrG, haddrEv⟩ := tryAddr_ok hA haRel1 hvf; clear hvf
                 have hloadS : loadVal (T.mach.mem s) tx (addr.eval (T.mach.getGpr s)) =
-                    some v₁ := by
-                  rw [haddrEv]; exact loadVal_frame hI.2.2.2.1 hload1
+                    some v₁ := by rw [haddrEv]; exact loadVal_frame hI.2.2.2.1 hload1
                 have hvdNs : vd ∉ T.vec.vecScratch := not_vecScratch_of_isAllocVec
                   (hdv vd (by simp [tupDstVecs, tupFlatMap, PDst.vecs]))
                 refine T.vecSpec.vfcvtMem_spec hfn h1 haddrG hvdNs hloadS hwpN hc
-                  fun s' ⟨⟨rvs, hP, hdh⟩, hmem'⟩ hfr =>
-                  kont s' rvs hP (.cons hdh .nil) hmem' hfr
-            · rw [dite_eq_right htx] at hvf; rega_absurd hvf
-      | _ => rega_absurd hvf
+                  fun s' ⟨⟨rvs, hP, hdh⟩, hmem'⟩ hfr => kont s' rvs hP (.cons hdh .nil) hmem' hfr
+            · rw [dite_eq_right htx] at hvf; exact none_ne_some hvf
+      | _ => exact none_ne_some hvf
+
+private theorem lowerOpBody_elide_eq {I : Isa} {h : I.Hints} {nv ip : Nat}
+    {st st' : SymState I} {ts : List Ty} {op : Op VNat ts}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {c : List I.Directive}
+    {rd : I.Reg} {isZ addZ32 : Bool}
+    (hel : elideRegOp? I st (decide (h.variant.getD ip .default = .noFlags))
+      op.code op.args dsts = some (rd, isZ, addZ32))
+    (hl : lowerOpBody I h nv ip st op dsts = some (c, st')) :
+    c = [] ∧ st' =
+      { st with
+        regs := match (generalizing := false) ts with
+          | [_] => (.var nv, if isZ then RegLoc.gprZ rd else .gpr rd) :: st.regs
+          | _ => st.regs
+        defs := match recordDefC I.gpr.addrCse st.defs op.code op.args with
+          | some df => st.defs.insert nv df | none => st.defs
+        zeroExt32 := if addZ32 && !st.zeroExt32.contains rd then rd :: st.zeroExt32
+                     else st.zeroExt32 } := by
+  delta lowerOpBody at hl; dsimp only at hl; rw [hel] at hl
+  simp only [Option.some.injEq, Prod.mk.injEq] at hl
+  refine ⟨hl.1.symm, hl.2.symm.trans ?_⟩
+  rcases ts with _ | ⟨_, _ | _⟩ <;> rfl
+
+private theorem tup_eq_singleton {t : Ty} {ts : List Ty} (ht : ts = [t]) (rvs : Tup Val ts) :
+    ht ▸ ((ht ▸ rvs).1, ()) = rvs := by
+  subst ht; rcases rvs with ⟨v, ⟨⟩⟩; rfl
+
+private theorem tupDstGprs_gpr {I : Isa} {t : Ty} {ts : List Ty}
+    {dsts : Tup (PDst I.Reg I.VReg I.Cond) ts} {rd : I.Reg}
+    (ht : ts = [t]) (hd : dsts = ht ▸ (.gpr rd, ())) : tupDstGprs dsts = [rd] := by
+  subst ht; subst hd; rfl
+
+private theorem lowerOpBodyPost_pick_agree {G : VCtx} {nv : Nat} {st st' : SymState T.toIsa}
+    {s' : T.mach.MData} {σ : List (BitVec 64)} {sig ts : List Ty} {code : OpCode sig ts}
+    {args : Tup (Arg VNat) sig} {dsts : Tup (PDst T.Reg T.VReg T.Cond) ts}
+    {clob : FlagMask} {isVec isZ z32 : Bool} {fl : Option FlagFact} {ex : Option T.Cond}
+    {scr : List (T.Reg × BitVec 64)} {sa : Option (ScrAddr T.Reg)}
+    (hst' : st' = lowerOpBodyPost T.toIsa nv st code args dsts clob isVec isZ z32 fl ex scr sa)
+    (hA' : Agree T G (nv + ts.length)
+      (let killed := killRegs T.toIsa (tupDstGprs dsts ++ T.frame.scratch)
+          (if isVec then tupDstVecs dsts ++ T.vec.vecScratch else []) clob st.regs
+       let zExt := killZeroExt (tupDstGprs dsts ++ T.frame.scratch) st.zeroExt32
+       let (regsBase, vw1, zExt1) :=
+         match (generalizing := false) ts, dsts with
+         | [t0], (.gpr rd, ()) =>
+           if isZ || z32 then
+             ((SymArg.var nv, RegLoc.gprZ rd) :: killed, st.vecWidths,
+               if z32 && tyEq t0 (.bits 32) then rd :: zExt else zExt)
+           else
+             ((bindDsts T.toIsa dsts nv (killed, st.vecWidths)).1,
+               (bindDsts T.toIsa dsts nv (killed, st.vecWidths)).2, zExt)
+         | _, _ =>
+           ((bindDsts T.toIsa dsts nv (killed, st.vecWidths)).1,
+             (bindDsts T.toIsa dsts nv (killed, st.vecWidths)).2, zExt)
+       { st with
+         regs := match (generalizing := false) ts, ex with
+           | [.bool], some cc => (SymArg.var nv, RegLoc.flag cc) :: regsBase
+           | _, _ => regsBase
+         defs := match recordDefC T.toIsa.gpr.addrCse st.defs code args with
+           | some df => st.defs.insert nv df | none => st.defs
+         vecWidths := vw1, zeroExt32 := zExt1, flags := fl, scrConsts := scr,
+         scrAddr := killScrAddr (tupDstGprs dsts) sa }) s' σ) :
+    Agree T G (nv + ts.length) st' s' σ := by
+  rw [hst']; dsimp only [lowerOpBodyPost, lowerOpBodyRvw, extraBoolRegs]
+  rcases ts with _ | ⟨t0, _ | _⟩
+  · exact hA'
+  · rcases dsts with ⟨d0, ⟨⟩⟩
+    cases d0 <;> (try cases t0) <;> (try exact hA') <;> (cases ex <;> exact hA')
+  · cases t0 <;> exact hA'
 
 private theorem lowerOpBody_ok {zl : Bool}
     (hsv : ∀ r ∈ hints.saved, r ∈ T.frame.calleeSaved) {G : VCtx} {nv ip : Nat}
@@ -1337,9 +1386,7 @@ private theorem lowerOpBody_ok {zl : Bool}
       code args dsts with
   | some p =>
     rcases p with ⟨rd, isZ, addZ32⟩
-    delta lowerOpBody at hl; dsimp only at hl; rw [hel] at hl
-    simp only [Option.some.injEq, Prod.mk.injEq] at hl
-    obtain ⟨rfl, rfl⟩ := hl
+    obtain ⟨rfl, rfl⟩ := lowerOpBody_elide_eq hel hl
     rcases ts with _ | ⟨t0, _ | _⟩ <;>
       exact elideRegOp?_ok (code := code) hA hM hI hargs hwp hel
         fun rvs hP hA' hM' hI' => kont rvs s hP hA' hM' hI'
@@ -1441,18 +1488,18 @@ private theorem lowerOpBody_ok {zl : Bool}
     exact lowerOpBody_fin hA hI hMgrow hdg hdo (fun {rvs} => hGtop) hst' kont rfl s' []
       ⟨rvs, hP, hdh, (fun h => by cases h), (fun _ h => nomatch h),
         (hflKill rvs hfr).1, (hflKill rvs hfr).2⟩ hm hscr hsa hfr rfl
-  · by_cases hz : z32 = true
-    · refine tryLoadTrunc_ok hA hI hM hargsN hdg' hwpN hlt' hc fun s' hres hfr => ?_
-      rcases hres with ⟨⟨rvs, hP, _, _, hzu⟩, hm, hscr, hsa⟩
+  · refine tryLoadTrunc_ok hA hI hM hargsN hdg' hwpN hlt' hc fun s' hres hfr => ?_
+    rcases hres with ⟨⟨rvs, hP, hdh, hiz, hzu⟩, hm, hscr, hsa⟩
+    cases hz : z32 with
+    | true =>
       obtain ⟨ht32, rd', hdr', hrd_eq⟩ := hzu hz
-      subst ht32; dsimp only at hdr'; subst hdr'
-      rcases rvs with ⟨rv, ⟨⟩⟩
-      exact lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont rfl rfl s' rv hP.1 hP.2 hrd_eq
-        (hflKill (rv, ()) hfr).1 (hflKill (rv, ()) hfr).2 hm hscr hsa hfr
-    · have hzf : z32 = false := Bool.eq_false_iff.mpr hz
-      refine tryLoadTrunc_ok hA hI hM hargsN hdg' hwpN hlt' hc fun s' hres hfr => ?_
-      rcases hres with ⟨⟨rvs, hP, hdh, hiz, _⟩, hm, hscr, hsa⟩
-      exact lowerOpBody_fin hA hI hMgrow hdg hdo (fun {rvs} => hGtop) hst' kont hzf s' []
+      have hrv := tup_eq_singleton ht32 rvs
+      rw [tupDstGprs_gpr ht32 hdr'] at hsa hfr
+      have hfk := hflKill rvs hfr; rw [← hrv] at hfk
+      exact lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont ht32 hdr' s' (ht32 ▸ rvs).1
+        (hrv.symm ▸ hP.1) (hrv.symm ▸ hP.2) hrd_eq hfk.1 hfk.2 hm hscr hsa hfr
+    | false =>
+      exact lowerOpBody_fin hA hI hMgrow hdg hdo (fun {rvs} => hGtop) hst' kont hz s' []
         ⟨rvs, hP, hdh,
           (fun hiz_t {t0} {ht} {rd} hdr => by
             obtain ⟨t0', ht', rd', hdr', hab⟩ := hiz hiz_t
@@ -1466,11 +1513,10 @@ private theorem lowerOpBody_ok {zl : Bool}
         exact lowerOpBody_fin hA hI hMgrow hdg hdo (fun {rvs} => hGtop) hst' kont hz s' []
           ⟨rvs, hP, hdh, (fun h => by cases hz.symm.trans h), (fun _ h => nomatch h),
             (hflKill rvs hfr).1, (hflKill rvs hfr).2⟩ hm (scrOk_nil _ _ _) hsa hfr rfl)
-      (fun hz {rd} ht hd s' rv hres hrd_eq hm hsa hfr => by
-        subst ht; dsimp only at hd; subst hd
-        rcases hres with ⟨hP, hdef⟩
-        exact lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont rfl rfl s' rv hP hdef hrd_eq
-          (hflKill (rv, ()) hfr).1 (hflKill (rv, ()) hfr).2 hm (scrOk_nil _ _ _) hsa hfr)
+      (fun hz {rd} ht hd s' rv ⟨hP, hdef⟩ hrd_eq hm hsa hfr =>
+        lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont ht hd s' rv hP hdef hrd_eq
+          (hflKill (ht ▸ (rv, ())) hfr).1 (hflKill (ht ▸ (rv, ())) hfr).2 hm
+          (scrOk_nil _ _ _) hsa hfr)
   · exact tryMoviZero_ok hargsN hwpN hc htz (fun hz => finNoZ (hz ▸ hst')) (finZ hst')
   · exact trySelectNeg_ok hA hargsN hdg' hwpN hc hsn (fun hz => finNoZ (hz ▸ hst')) (finZ hst')
   · refine trySelectBitMask_ok hA hargsN hdg' hwpN hsb hc fun s' hres hfr => ?_
@@ -1483,10 +1529,11 @@ private theorem lowerOpBody_ok {zl : Bool}
         hfr rfl
     | true =>
       obtain ⟨ht32, rd, hdr, hrd_eq⟩ := hz32 hz
-      subst ht32; dsimp only at hdr; subst hdr
-      rcases rvs with ⟨rv, ⟨⟩⟩
-      exact lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont rfl rfl s' rv hP.1 hP.2 hrd_eq
-        (hflKill (rv, ()) hfr).1 (hflKill (rv, ()) hfr).2 hm hscr
+      have hrv := tup_eq_singleton ht32 rvs
+      rw [tupDstGprs_gpr ht32 hdr] at hfr
+      have hfk := hflKill rvs hfr; rw [← hrv] at hfk
+      exact lowerOpBody_finZ32 hA hI hMgrow hdg (hz ▸ hst') kont ht32 hdr s' (ht32 ▸ rvs).1
+        (hrv.symm ▸ hP.1) (hrv.symm ▸ hP.2) hrd_eq hfk.1 hfk.2 hm hscr
         (by simp [killScrAddr, ScrAddrOk]) hfr
   · exact tryAddCarry_ok hA hargsN hdg' hwpN hac' hc fun s' hres hfr =>
       finNoZ hst' s' hres.1 hres.2 hfr
@@ -1528,38 +1575,8 @@ private theorem lowerOpBody_ok {zl : Bool}
         | none => rfl | some _ => exact Trie.find?_insert_ne _ _ (Nat.ne_of_lt hy))
       hMgrow hA hI hargsN hwpN hdg hdv hc hpick'
       (lowerOpBody_fin hA hI hMgrow hdg hdo (fun {rvs} => hGtop) hst' kont)
-      fun rvs s' ⟨hP, _⟩ hA' hM' hI' => by
-        refine kont rvs s' hP ?_ (by rw [hst']; exact hM') hI'
-        rw [hst']
-        let killed := killRegs T.toIsa (tupDstGprs dsts ++ T.frame.scratch)
-          (if isVec then tupDstVecs dsts ++ T.vec.vecScratch else []) clob st.regs
-        let zExt := killZeroExt (tupDstGprs dsts ++ T.frame.scratch) st.zeroExt32
-        let rvw0 := match ts, dsts with
-          | [t0], (.gpr rd, ()) =>
-            if isZ || z32 then ((SymArg.var nv, RegLoc.gprZ rd) :: killed, st.vecWidths,
-              if z32 && tyEq t0 (.bits 32) then rd :: zExt else zExt)
-            else ((bindDsts T.toIsa dsts nv (killed, st.vecWidths)).1,
-              (bindDsts T.toIsa dsts nv (killed, st.vecWidths)).2, zExt)
-          | _, _ => ((bindDsts T.toIsa dsts nv (killed, st.vecWidths)).1,
-            (bindDsts T.toIsa dsts nv (killed, st.vecWidths)).2, zExt)
-        have hrvw_eq : rvw0 = lowerOpBodyRvw T.toIsa nv st dsts clob isVec isZ z32 := by
-          dsimp only [rvw0, lowerOpBodyRvw]
-          rcases ts with _ | ⟨t0, _ | _⟩
-          · rfl
-          · rcases dsts with ⟨d0, ⟨⟩⟩; cases d0 <;> rfl
-          · rfl
-        have hst_eq : ({ st with
-            regs := match ts, ex with
-              | [.bool], some cc => (SymArg.var nv, RegLoc.flag cc) :: rvw0.1 | _, _ => rvw0.1
-            defs := match recordDefC T.toIsa.gpr.addrCse st.defs code args with
-              | some df => st.defs.insert nv df | none => st.defs
-            vecWidths := rvw0.2.1, zeroExt32 := rvw0.2.2, flags := fl, scrConsts := scr,
-            scrAddr := killScrAddr (tupDstGprs dsts) sa } : SymState T.toIsa) =
-            lowerOpBodyPost T.toIsa nv st code args dsts clob isVec isZ z32 fl ex scr sa := by
-          dsimp only [lowerOpBodyPost, extraBoolRegs]; rw [hrvw_eq]
-          rcases ts with _ | ⟨t0, _ | _⟩ <;> cases ex <;> try rfl
-          all_goals (cases t0 <;> rfl)
-        rw [← hst_eq]; exact hA'
+      fun rvs s' ⟨hP, _⟩ hA' hM' hI' =>
+        kont rvs s' hP (lowerOpBodyPost_pick_agree hst' hA') (by rw [hst']; exact hM') hI'
   · exact tryRematDirect_ok hA hargs hdg' hwp' hc hrd fun s' hres hfr =>
       finNoZ hst' s' hres.1 hres.2 hfr
   · exact tryRematCmpEqImm_ok hA hargsN hdg' hwpN hc hrc fun s' hres hfr =>

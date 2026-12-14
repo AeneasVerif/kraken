@@ -254,15 +254,15 @@ public theorem bare_validate_exact_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vm
   rintro ⟨rom, romLen, wire, wireLen, work, workLen, ⟨⟩⟩ mem Q X
     ⟨romBs, wbs, wb, R, hm, hrLen, hwLen, hwbLen, hfitR, hfitW, hfitB, hQ⟩
   unfold Func.wp bare_validate_exact_body
-  c0_hstraight
+  c0_hsteps_nogrp_nobound
   refine wp_unroll_group fun Jww hJww => ?_
   have hMin := vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => by
-    refine hJww (ww, ()) mem ?_; c0_hstraight
+    refine hJww (ww, ()) mem ?_; c0_hsteps_nogrp_nobound
     obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_validate_exact hwwLe
     refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
       fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
     c0_hsplit_nobound
-    · have hrcMax := hc; clear hc; c0_hstraight
+    · have hrcMax := hc; clear hc; c0_hsteps_nogrp_nobound
       refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
       intro r ty hdec hty hwLe; dsimp only; intro hnLe hscrLe _
       have hroot : r.nodes.size - 1 < r.nodes.size :=
@@ -273,15 +273,15 @@ public theorem bare_validate_exact_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vm
         (by rw [hcfg1, hrootEq]; exact hty) hwLe (by rw [hcfg0, hwwEq]; exact hnLe)
         (by rw [hcfg0, hwwEq]; exact hscrLe)
         (fun _ _ h => absurd rfl (by rw [hcfg2] at h; exact h)) hrcMax
-    · have hrcNe := hc; clear hc; c0_hstraight
+    · have hrcNe := hc; clear hc; c0_hsteps_nogrp_nobound
       obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, _, hde, henc, _, _⟩ := hSound hrcNe
       rw [hcfg1] at hrtEq; simp only [↓reduceIte] at hrtEq; subst hrtEq
       exact hQ 1#64 _ m1 hwb'Eq hmJoin (Or.inr rfl)
         (fun _ => ⟨r, ty, v, hdec, hty, hde, henc⟩)
         (fun _ _ _ _ _ _ _ h => absurd h (by decide))
   clear hJww; c0_hsplit_nobound
-  · c0_hstraight; exact hMin.1 hc
-  · c0_hstraight; exact hMin.2 hc
+  · frecipe vmRet (hMin.1 hc)
+  · frecipe vmRet (hMin.2 hc)
 
 public theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExecSpec) :
     ∀ xs m Q X, validateTidSpec xs m Q X → Func.wp Γ bare_validate_tid_body xs m Q X := by
@@ -294,11 +294,11 @@ public theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmEx
     BvBits.bv_mask_low_bits_toNat tidWlen (k := 32) (by decide)
   c0_hsplit_nobound
   · have hge' : 0x7FFFFFFF ≤ tidWlen.toNat / 2 ^ 32 := htidEq ▸ hc
-    clear hc; c0_hstraight
+    clear hc; c0_hsteps_nogrp_nobound
     exact hQ 0#64 wb mem rfl hm (Or.inl rfl) (fun h => absurd h (by decide))
       (fun _ _ _ hlt' => absurd hlt' (Nat.not_lt_of_ge hge'))
   · have hlt' : tidWlen.toNat / 2 ^ 32 < 0x7FFFFFFF := Nat.lt_of_not_le (htidEq ▸ hc)
-    clear hc; c0_hstraight
+    clear hc; c0_hsteps_nogrp_nobound
     have hwwEq : ((tidWlen &&& 0xFFFFFFFF) >>> (3 : Nat)).toNat =
         (tidWlen.toNat % 2 ^ 32) / 8 := by
       rw [bv64_ushiftRight_toNat, hwlenEq]
@@ -314,7 +314,7 @@ public theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmEx
     refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
       fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
     c0_hsplit_nobound
-    · have hrcMax := hc; clear hc; c0_hstraight
+    · have hrcMax := hc; clear hc; c0_hsteps_nogrp_nobound
       refine hQ 0#64 _ m1 hwb'Eq hmJoin (Or.inl rfl) (fun h => absurd h (by decide)) ?_
       intro r ty hdec _ htidR hty hwLe hnLe hscrLe _
       exact hComp r ty hdec
@@ -322,7 +322,7 @@ public theorem bare_validate_tid_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmEx
         (by rw [hcfg1, htidEq, ite_eq_right_iff.mpr (fun h => absurd h hne7f)]; exact hty) hwLe
         (by rw [hcfg0, hwwEq]; exact hnLe) (by rw [hcfg0, hwwEq]; exact hscrLe)
         (fun _ _ h => absurd rfl (by rw [hcfg2] at h; exact h)) hrcMax
-    · have hrcNe := hc; clear hc; c0_hstraight
+    · have hrcNe := hc; clear hc; c0_hsteps_nogrp_nobound
       obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, hrtLt, hty, _, hde, henc, _, _⟩ :=
         hSound hrcNe
       rw [hcfg1, htidEq, ite_eq_right_iff.mpr (fun h => absurd h hne7f)] at hrtEq; subst hrtEq
@@ -335,14 +335,14 @@ public theorem bare_decode_tape_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExe
   rintro ⟨rom, romLen, wire, wireLen, work, workLen, ⟨⟩⟩ mem Q X
     ⟨romBs, wbs, wb, R, hm, hrLen, hwLen, hwbLen, hfitR, hfitW, hfitB, hQ⟩
   unfold Func.wp bare_decode_tape_body
-  c0_hstraight
+  c0_hsteps_nogrp_nobound
   refine wp_unroll_group fun Jww hJww => ?_
   have hMin := vm_wrap_min_ww hwbLen fun ww hwwEq hwwLe hwwLt h8ww => by
-    refine hJww (ww, ()) mem ?_; c0_hstraight
+    refine hJww (ww, ()) mem ?_; c0_hsteps_nogrp_nobound
     obtain ⟨hcfg0, hcfg1, hcfg2⟩ := bv64_pack_decode_tape hwwLe
     refine vm_wrap_call_exec_bytes hVM hm hrLen hwLen hfitR hfitW hfitB h8ww hcfg0 hwwLt
       fun rc ws' m1 _ hwb'Eq hmJoin hSound hComp => ?_
-    c0_hstraight
+    c0_hsteps_nogrp_nobound
     refine hQ rc _ m1 hwb'Eq hmJoin ?_ ?_
     · intro hrcNe
       obtain ⟨r, rootTid, ty, tape, v, hdec, hrtEq, _, hty, hrun, hde, henc, hencT, hEm⟩ :=
@@ -370,8 +370,8 @@ public theorem bare_decode_tape_wp (Γ : Env) (hVM : Γ.Has "bare_vm_exec" vmExe
         (fun tape hex _ => by
           rw [hcfg1, hrootEq] at hex; rw [hcfg0, hwwEq]; exact hcapT tape hex) hrcMax
   clear hJww; c0_hsplit_nobound
-  · c0_hstraight; exact hMin.1 hc
-  · c0_hstraight; exact hMin.2 hc
+  · frecipe vmRet (hMin.1 hc)
+  · frecipe vmRet (hMin.2 hc)
 
 /-! ## 3. WP Proof for Universal `BareVM` Driver (`bare_vm_exec_wp`) (`<= std3`) -/
 
@@ -1303,6 +1303,73 @@ private theorem vm_exec_fail0 {rom wire work cfg : Val i64} {romBs wbs : List UI
   hQ 0xFFFFFFFFFFFFFFFF#64 ws' m' hl hm' (fun h => absurd rfl h)
     (fun r ty hd hr hty hw hn hsc hct _ => hcomp r ty hd hr hty hw hn hsc hct)
 
+private theorem wp_raw_load64_idx {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {base : Val i64} {idx : Arg Val i64} {v : BitVec 64}
+    {k : Val i64 → Expr Val Cont rs}
+    (hl : loadVal m i64 (base + idx.val * 8) = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (idx, Arg.imm 8, ())) fun p0 =>
+      .let_ (Op.mk (.add i64) (Arg.var base, Arg.var p0.fst, ())) fun p1 =>
+      .load i64 (Arg.var p1.fst) k) m :=
+  ⟨v, hl, hk⟩
+
+private theorem wp_raw_load64_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {base : Val i64} {off d : Arg Val i64} {v : BitVec 64}
+    {k : Val i64 → Expr Val Cont rs}
+    (hl : loadVal m i64 (base + (off.val + d.val) * 8) = some v) (hk : wp Γ Q X (k v) m) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (off, d, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (Arg.var p0.fst, Arg.imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (Arg.var base, Arg.var p1.fst, ())) fun p2 =>
+      .load i64 (Arg.var p2.fst) k) m :=
+  ⟨v, hl, hk⟩
+
+private theorem wp_raw_store64_idx {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {base : Val i64} {idx val : Arg Val i64} {k : Expr Val Cont rs}
+    (hs : storeOk m i64 (base + idx.val * 8))
+    (hk : wp Γ Q X k (storeMem m i64 (base + idx.val * 8) val.val)) :
+    wp Γ Q X (.let_ (Op.mk (.mul i64) (idx, Arg.imm 8, ())) fun p0 =>
+      .let_ (Op.mk (.add i64) (Arg.var base, Arg.var p0.fst, ())) fun p1 =>
+      .store val (Arg.var p1.fst) k) m :=
+  ⟨hs, hk⟩
+
+private theorem wp_raw_store64_add {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {base : Val i64} {off d val : Arg Val i64} {k : Expr Val Cont rs}
+    (hs : storeOk m i64 (base + (off.val + d.val) * 8))
+    (hk : wp Γ Q X k (storeMem m i64 (base + (off.val + d.val) * 8) val.val)) :
+    wp Γ Q X (.let_ (Op.mk (.add i64) (off, d, ())) fun p0 =>
+      .let_ (Op.mk (.mul i64) (Arg.var p0.fst, Arg.imm 8, ())) fun p1 =>
+      .let_ (Op.mk (.add i64) (Arg.var base, Arg.var p1.fst, ())) fun p2 =>
+      .store val (Arg.var p2.fst) k) m :=
+  ⟨hs, hk⟩
+
+private theorem wp_raw_store4_after0 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {m : Mem 64} {stk : Val i64} {base a0 v0 v1 v2 v3 : Arg Val i64}
+    {k : Expr Val Cont rs}
+    (hs0 : storeOk m i64 a0.val)
+    (hs1 : storeOk (storeMem m i64 a0.val v0.val) i64 (stk + (base.val + 1) * 8))
+    (hs2 : storeOk (storeMem (storeMem m i64 a0.val v0.val)
+      i64 (stk + (base.val + 1) * 8) v1.val) i64 (stk + (base.val + 2) * 8))
+    (hs3 : storeOk (storeMem (storeMem (storeMem m i64 a0.val v0.val)
+      i64 (stk + (base.val + 1) * 8) v1.val) i64 (stk + (base.val + 2) * 8) v2.val)
+      i64 (stk + (base.val + 3) * 8))
+    (hk : wp Γ Q X k (storeMem (storeMem (storeMem (storeMem m i64 a0.val v0.val)
+      i64 (stk + (base.val + 1) * 8) v1.val) i64 (stk + (base.val + 2) * 8) v2.val)
+      i64 (stk + (base.val + 3) * 8) v3.val)) :
+    wp Γ Q X
+      (.store v0 a0
+      (.let_ (Op.mk (.add i64) (base, Arg.imm 1, ())) fun p2 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p2.fst, Arg.imm 8, ())) fun p3 =>
+       .let_ (Op.mk (.add i64) (Arg.var stk, Arg.var p3.fst, ())) fun p4 =>
+       .store v1 (Arg.var p4.fst)
+      (.let_ (Op.mk (.add i64) (base, Arg.imm 2, ())) fun p5 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p5.fst, Arg.imm 8, ())) fun p6 =>
+       .let_ (Op.mk (.add i64) (Arg.var stk, Arg.var p6.fst, ())) fun p7 =>
+       .store v2 (Arg.var p7.fst)
+      (.let_ (Op.mk (.add i64) (base, Arg.imm 3, ())) fun p8 =>
+       .let_ (Op.mk (.mul i64) (Arg.var p8.fst, Arg.imm 8, ())) fun p9 =>
+       .let_ (Op.mk (.add i64) (Arg.var stk, Arg.var p9.fst, ())) fun p10 =>
+       .store v3 (Arg.var p10.fst) k)))) m :=
+  ⟨hs0, hs1, hs2, hs3, hk⟩
+
 private theorem vm_exec_emit_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {res tnodes : Val i64} {m' : Mem 64} {Je : Cont [i64, i64]}
     (h : (res = 0xFFFFFFFFFFFFFFFF#64 → Q (res, ()) m') ∧
@@ -1314,8 +1381,8 @@ private theorem vm_exec_emit_k_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
          (Expr.let_ (Op.mk (OpCode.add i64) (Arg.var tnodes, Arg.imm 1#64, ())) fun p =>
            Expr.jump Je (Arg.var res, Arg.var p.fst, ()))) m' := by
   c0_hsplit_nobound
-  · c0_hstraight; exact h.1 hc
-  · c0_hstraight; exact h.2 hc
+  · frecipe vmRet (h.1 hc)
+  · frecipe vmRet (h.2 hc)
 
 private theorem vm_exec_emit_opt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {emit work twpos twlim tnodes : Val i64} {a0 a1 a2 : Arg Val i64} {m : Mem 64}
@@ -1345,10 +1412,9 @@ private theorem vm_exec_emit_opt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
                Expr.jump Js.fst (Arg.var p.fst, Arg.var p_2.fst, ())))
          (Expr.jump Js.fst (Arg.var twpos, Arg.var tnodes, ()))) m := by
   refine wp_unroll_group fun Je hJe => ?_; c0_hsplit_nobound
-  · c0_hstraight
-    refine h1 _ (fun res m' hr =>
+  · refine h1 _ (fun res m' hr =>
       vm_exec_emit_k_wp ⟨hr.1, fun hne => hJe _ m' (hJump _ _ _ (hr.2 hne))⟩) hc
-  · c0_hstraight; exact hJump _ _ _ (h2 hc)
+  · exact hJe _ m (hJump _ _ _ (h2 hc))
 
 private theorem vm_exec_emit_load3_opt_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {emit tmp4 work twpos twlim tnodes : Val i64} {m : Mem 64}
@@ -1394,11 +1460,10 @@ private theorem vm_exec_emit_load3_opt_wp {Γ : Env} {Q : Post [i64]} {X : XPost
          (Expr.jump Js.fst (Arg.var twpos, Arg.var tnodes, ()))) m := by
   refine wp_unroll_group fun Je hJe => ?_; c0_hsplit_nobound
   · obtain ⟨t0, t1, t2, hl0, hl1, hl2, hEmitC⟩ := h1
-    c0_hstraight; refine ⟨_, hl0, ?_⟩; c0_hstraight
-    refine ⟨_, hl1, ?_⟩; c0_hstraight; refine ⟨_, hl2, ?_⟩; c0_hstraight
-    refine hEmitC _ (fun res m' hr =>
-      vm_exec_emit_k_wp ⟨hr.1, fun hne => hJe _ m' (hJump _ _ _ (hr.2 hne))⟩) hc
-  · c0_hstraight; exact hJump _ _ _ (h2 hc)
+    exact wp_raw_load64_idx hl0 (wp_raw_load64_idx hl1 (wp_raw_load64_idx hl2
+      (hEmitC _ (fun res m' hr =>
+        vm_exec_emit_k_wp ⟨hr.1, fun hne => hJe _ m' (hJump _ _ _ (hr.2 hne))⟩) hc)))
+  · exact hJe _ m (hJump _ _ _ (h2 hc))
 
 private theorem vm_exec_exit_arm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {c : VmConst} {cfg : Val i64} {r : BareRom} {rootTidVal : Val i64}
@@ -1470,13 +1535,13 @@ private theorem vm_exec_exit_arm_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         have he' : ¬ (c.emitTapeVal ≠ 0) := fun h => he (hEmIff.mp h)
         simp only [eq_false he', ↓reduceIte] at hpost; exact hpost)
   c0_hsplit_nobound
-  · have hne : pos ≠ c.wireLen := hc; clear hc; c0_hstraight; exact hExit.1 hne
-  · have heq : pos = c.wireLen := hc; clear hc; c0_hstraight
+  · have hne : pos ≠ c.wireLen := hc; clear hc; frecipe vmRet (hExit.1 hne)
+  · have heq : pos = c.wireLen := hc; clear hc
     refine wp_unroll_group fun Jret hJret => ?_; c0_hsplit_nobound
     · have hem : c.emitTapeVal ≠ 0 := hemEq ▸ hc; clear hc
-      c0_hstraight; exact (hExit.2 heq).1 hem
+      frecipe vmRet ((hExit.2 heq).1 hem)
     · have hem : c.emitTapeVal = 0 := hemEq ▸ hc; clear hc
-      c0_hstraight; exact (hExit.2 heq).2 hem
+      frecipe vmRet ((hExit.2 heq).2 hem)
 
 private theorem vmFrame_eq_val_of_tag0 {f : VmFrame} (h : (frameWords f).1 = 0#64) :
     ∃ tid, f = .val tid := by
@@ -1520,6 +1585,10 @@ private theorem vm_exec_map_rem_zero {c : VmConst} (hcOk : VmConstOk c)
   rw [Nat.mod_eq_of_lt (Nat.lt_of_le_of_lt (Nat.le_trans hleW hleW') (by decide))] at h1
   exact h1
 
+local fc_recipe! vmEmitOpt (h1 h2) := "
+  exact vm_exec_emit_opt_wp $h1 $h2 fun _ _ _ hp => by frecipe vmRet hp
+"
+
 public theorem bare_vm_exec_wp (Γ : Env)
     (hRV : Γ.Has "bare_rom_validate" romValidateSpec)
     (hRD32 : Γ.Has "bare_rd_u32" rdU32Spec)
@@ -1536,12 +1605,12 @@ public theorem bare_vm_exec_wp (Γ : Env)
   obtain ⟨hcfgW, hcfgR, hcfgE⟩ := bv64_cfg_fields cfg
   have hFail0 := fun ws' m' => @vm_exec_fail0 rom wire work cfg romBs wbs ws ws' R Q m' hQ
   unfold Func.wp bare_vm_exec_body
-  c0_hstraight
+  c0_hsteps_nogrp_nobound
   refine call_rom_validate hRV (R := bytes wire wbs ⋆ R) (by fperm hm)
     hrLen hfitR (by rw [hcfgW]; exact hwwLe) hwsLen ?_
   intro rv ws0 m0 hws0Len hm0 hrv01 hrv1 hrvComp
   c0_hsplit_nobound
-  · have hrv0 : rv = 0#64 := hc; clear hc; c0_hstraight
+  · have hrv0 : rv = 0#64 := hc; clear hc; c0_hsteps_nogrp_nobound
     refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun r _ hd _ _ _ hnLe _ _ => ?_
     have h1 := hrvComp r hd (by rw [hcfgW]; exact hnLe)
     rw [hrv0] at h1; cases h1
@@ -1560,13 +1629,13 @@ public theorem bare_vm_exec_wp (Γ : Env)
       (F := r.fields.size)
     have hR0 : (bytes rom (encodeRom r).data.toList ⋆
         (bytes wire wbs ⋆ array (t := i64) work ws0 ⋆ R)) m0 := by fperm hm0
-    c0_hstraight
+    c0_hsteps_nogrp_nobound
     refine call_rd_u32 hRD32 hR0 (n := 4) rfl (hlenR ▸ h4le) hfitRL
-      (by rw [toBA_encodeRom]; exact encodeRom_header_nTypes r) ?_; c0_hstraight
+      (by rw [toBA_encodeRom]; exact encodeRom_header_nTypes r) ?_; c0_hsteps_nogrp_nobound
     refine call_rd_u32 hRD32 hR0 (n := 8) rfl (hlenR ▸ h8le) hfitRL
-      (by rw [toBA_encodeRom]; exact encodeRom_header_maxDepth r) ?_; c0_hstraight
+      (by rw [toBA_encodeRom]; exact encodeRom_header_maxDepth r) ?_; c0_hsteps_nogrp_nobound
     refine call_rd_u32 hRD32 hR0 (n := 16) rfl (hlenR ▸ h16le) hfitRL
-      (by rw [toBA_encodeRom]; exact encodeRom_header_nTags r) ?_; c0_hstraight
+      (by rw [toBA_encodeRom]; exact encodeRom_header_nTags r) ?_; c0_hsteps_nogrp_nobound
     obtain ⟨hnTBv, hmDBv, hnGBv, htbEq, hfbEq⟩ := vm_exec_hdr_arith hwf
     refine wp_unroll_group fun Jroot hJroot => ?_
     have hAfterRoot : ∀ rootTidVal : Val i64,
@@ -1577,7 +1646,7 @@ public theorem bare_vm_exec_wp (Γ : Env)
       refine hJroot (rootTidVal, ()) m0 ?_; clear hJroot; c0_hsplit_nobound
       · have hgeN' : r.nodes.size ≤ rootTidVal.toNat := by
           have := hc; rw [← BitVec.toNat_ofNat, hnTBv] at this; exact this
-        clear hc; c0_hstraight
+        clear hc; c0_hsteps_nogrp_nobound
         refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun r' _ hd' hrt' _ _ _ _ _ => ?_
         rw [hdecR, Option.some.injEq] at hd'; subst hd'
         rw [← hrtValEq] at hrt'
@@ -1588,7 +1657,7 @@ public theorem bare_vm_exec_wp (Γ : Env)
         c0_hsplit_nobound
         · have hgtW' : 0x0FFFFFFF < wbs.length := by
             have := hc; rw [hwLen] at this; exact this
-          clear hc; c0_hstraight
+          clear hc; c0_hsteps_nogrp_nobound
           refine hFail0 ws0 m0 hws0Len (by fperm hm0) fun _ _ _ _ _ hwLe _ _ _ => ?_
           exact absurd hwLe (Nat.not_le_of_gt hgtW')
         · have hleW' : wbs.length ≤ 0x0FFFFFFF := by
@@ -1604,7 +1673,7 @@ public theorem bare_vm_exec_wp (Γ : Env)
           · have hltScr' : cfg.toNat % 2 ^ 32 < vmScratchWords r wbs.length := by
               have := hc; rw [hcfgW, hsh1, hsh2, h4n, Nat.mod_eq_of_lt hscrLt64] at this
               exact this
-            clear hc; c0_hstraight
+            clear hc; c0_hsteps_nogrp_nobound
             refine hFail0 ws0 m0 hws0Len (by fperm hm0)
               fun r' _ hd' _ _ _ _ hscr' _ => ?_
             rw [hdecR, Option.some.injEq] at hd'; subst hd'
@@ -1612,13 +1681,13 @@ public theorem bare_vm_exec_wp (Γ : Env)
           · have hgeScr' : vmScratchWords r wbs.length ≤ cfg.toNat % 2 ^ 32 := by
               have := hc; rw [hcfgW, hsh1, hsh2, h4n, Nat.mod_eq_of_lt hscrLt64] at this
               exact Nat.le_of_not_lt this
-            clear hc; c0_hstraight
+            clear hc; c0_hsteps_nogrp_nobound
             refine wp_unroll_group fun Jtw hJtw => ?_
             have hAfterTw : ∀ twlim : Val i64,
                 twlim.toNat = (if cfg >>> (63 : Nat) ≠ 0 then
                   cfg.toNat % 2 ^ 32 - vmScratchWords r wbs.length else 0) →
                 Jtw (twlim, ()) m0 := fun twlim htwlimEq => by
-              refine hJtw (twlim, ()) m0 ?_; clear hJtw; c0_hstraight
+              refine hJtw (twlim, ()) m0 ?_; clear hJtw; c0_hsteps_nogrp_nobound
               obtain ⟨wsTail', hcOk, ⟨hTmp4Eq, hStkEq, hKdEq, hStmpEq⟩, hs0, hs1, hs2, hs3,
                 hInv0⟩ := vm_exec_carve_setup hwf hfitR hwLen hleW' hltN' htbEq hfbEq hgeScr'
                 hwwLe hwsLen hws0Len htwlimEq hm0
@@ -1633,8 +1702,9 @@ public theorem bare_vm_exec_wp (Γ : Env)
                   rw [hdecR, Option.some.injEq] at hd'; subst hd'
                   rw [← hrtValEq] at hty hcapT
                   exact hcomp ty hty (fun tape hex he => hcapT tape hex (hEmIff.mp he))
-              refine ⟨hs0, ?_⟩; c0_hstraight; refine ⟨hs1, ?_⟩; c0_hstraight
-              refine ⟨hs2, ?_⟩; c0_hstraight; refine ⟨hs3, ?_⟩; c0_hstraight
+              refine ⟨hs0, wp_raw_store64_idx hs1 (wp_raw_store64_idx hs2
+                (wp_raw_store64_idx hs3 ?_))⟩
+              c0_hsteps_nogrp_nobound
               refine wp_unroll_group fun J hJ => ?_
               suffices hLoop : ∀ w xs m, VmLoopInv c w xs m → J xs m from hLoop _ _ _ hInv0
               intro w
@@ -1650,11 +1720,9 @@ public theorem bare_vm_exec_wp (Γ : Env)
                   vm_exec_load_frame hcOk hh hsp hstk hspPos
                 have hsp' : sp.toNat = rest.length + 1 := hsp
                 rw [← hStkEq] at hl0 hl1 hl2 hl3
-                c0_hstraight; refine ⟨_, hl0, ?_⟩
-                c0_hstraight; refine ⟨_, hl1, ?_⟩
-                c0_hstraight; refine ⟨_, hl2, ?_⟩
-                c0_hstraight; refine ⟨_, hl3, ?_⟩
-                c0_hstraight
+                c0_hsteps_nogrp_nobound
+                refine ⟨_, hl0, wp_raw_load64_add hl1 (wp_raw_load64_add hl2
+                  (wp_raw_load64_add hl3 ?_))⟩
                 refine wp_unroll_group fun J0 hJ0 => ?_
                 c0_hsplit_nobound
                 · obtain ⟨tid, rfl⟩ := vmFrame_eq_val_of_tag0 hc
@@ -1662,152 +1730,138 @@ public theorem bare_vm_exec_wp (Γ : Env)
                   have htid : tid < c.r.nodes.size :=
                     (hst.2.2.2.2.2 (.val tid) List.mem_cons_self).1
                   obtain ⟨hlOpc, hopcIff⟩ := vm_exec_load_opc hcOk hh htid
-                  c0_hstraight; refine ⟨_, hlOpc, ?_⟩; c0_hstraight
+                  c0_hsteps_nogrp_nobound; refine ⟨_, hlOpc, ?_⟩; c0_hsteps_nogrp_nobound
                   refine wp_unroll_group fun Jo8 hJo8 => ?_
                   c0_hsplit_nobound
                   · have hopc : (c.r.nodes[tid]'htid).opc = opOpt := (hopcIff opOpt).mp hc
                     clear hc; c0_hsplit_nobound
-                    · c0_hstraight
-                      exact vm_exec_opc8_fail_oob hcOk hRF hh hfuel hrun htid hopc hc
+                    · frecipe vmRet (vm_exec_opc8_fail_oob hcOk hRF hh hfuel hrun htid hopc hc)
                     · have hlt : pos.toNat < c.wireLen.toNat := by
                         rw [hcWireLen]; exact Nat.lt_of_not_le hc
-                      clear hc; c0_hstraight
+                      clear hc; c0_hsteps_nogrp_nobound
                       obtain ⟨hposLt, hlb⟩ := vm_exec_opc8_load hcOk hh hlt
-                      refine ⟨_, hlb, ?_⟩; c0_hstraight
+                      refine ⟨_, hlb, ?_⟩; c0_hsteps_nogrp_nobound
                       refine wp_unroll_group fun Jb0 hJb0 => ?_; c0_hsplit_nobound
-                      · have hb0 := hc; clear hc; c0_hstraight
+                      · have hb0 := hc; clear hc; c0_hsteps_nogrp_nobound
                         refine wp_unroll_group fun Je hJe => ?_; c0_hsplit_nobound
-                        · c0_hstraight
+                        · c0_hsteps_nogrp_nobound
                           refine (vm_exec_opc8_none hET hcOk hRF hh hst hsp' hktop hstk hks hwEq
                             hfuel hrun hEmit htid hopc hposLt hb0 ih
                             (fun _ _ h => vm_exec_emit_k_wp ⟨h.1, fun hne => by
-                              apply hJe; c0_hstraight; exact h.2 hne⟩)).1 hc
-                        · c0_hstraight
-                          exact vm_exec_opc8_none_noemit hcOk hh hst hsp' hktop hstk hks hwEq
-                            hfuel hrun hEmit htid hopc hposLt hb0 ih hc
+                              apply hJe; frecipe vmRet (h.2 hne)⟩)).1 hc
+                        · frecipe vmRet (vm_exec_opc8_none_noemit hcOk hh hst hsp' hktop hstk hks
+                            hwEq hfuel hrun hEmit htid hopc hposLt hb0 ih hc)
                       · have hne0 := hc; clear hc; c0_hsplit_nobound
-                        · have hb1 := hc; clear hc; c0_hstraight; rw [hStkEq]
+                        · have hb1 := hc; clear hc; c0_hsteps_nogrp_nobound; rw [hStkEq]
                           refine vm_exec_opc8_some (top := (sp - 1) <<< (2 : Nat)) (J := J)
                             hRD32 hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq hfuel hrun
-                            hEmit htid hopc hposLt hb1 ih ?_
-                          intro innerTid h; refine ⟨h.1, ?_⟩; c0_hstraight
-                          exact vm_exec_emit_opt_wp h.2.1 h.2.2
-                            (fun _ _ _ hp => by c0_hstraight; exact hp)
-                        · c0_hstraight
-                          exact vm_exec_opc8_bad hcOk hRF hh hfuel hrun htid hopc hposLt hne0 hc
+                            hEmit htid hopc hposLt hb1 ih fun innerTid h => ⟨h.1, ?_⟩
+                          frecipe vmEmitOpt (h.2.1) (h.2.2)
+                        · frecipe vmRet (vm_exec_opc8_bad hcOk hRF hh hfuel hrun htid hopc hposLt
+                            hne0 hc)
                   · have hne8 : (c.r.nodes[tid]'htid).opc ≠ opOpt := fun h =>
                       hc ((hopcIff opOpt).mpr h)
                     clear hc; refine wp_unroll_group fun Jo9 hJo9 => ?_; c0_hsplit_nobound
                     · have hopc : (c.r.nodes[tid]'htid).opc = opListVar :=
                         (hopcIff opListVar).mp hc
-                      clear hc; c0_hstraight; rw [hStkEq, hTmp4Eq]
+                      clear hc; rw [hStkEq, hTmp4Eq]
                       refine vm_branch_opc9_list_var (top := (sp - 1) <<< (2 : Nat)) (J := J)
                         hRU hRD32 hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq hfuel hrun
-                        hEmit htid hopc ih ?_
-                      intro ip m1 h; c0_hsplit_nobound
-                      · c0_hstraight; exact h.1 hc
+                        hEmit htid hopc ih fun ip m1 h => ?_
+                      c0_hsplit_nobound
+                      · frecipe vmRet (h.1 hc)
                       · obtain ⟨cnt, hlc, hgt, hle⟩ := h.2 hc; clear hc
-                        c0_hstraight; refine ⟨_, hlc, ?_⟩; c0_hsplit_nobound
-                        · c0_hstraight; exact hgt hc
+                        refine wp_raw_load64_idx hlc ?_; c0_hsplit_nobound
+                        · frecipe vmRet (hgt hc)
                         · have hle' := hle (by
                             rw [hcWireLen, BitVec.toNat_sub]; exact Nat.le_of_not_lt hc)
                           clear hc
-                          c0_hstraight; refine ⟨hle'.1, ?_⟩; c0_hstraight
-                          refine hle'.2 _ fun elemTid h2 => ?_
-                          refine ⟨h2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.1, ?_⟩
-                          c0_hstraight; refine ⟨h2.2.2.1, ?_⟩; c0_hstraight
-                          exact vm_exec_emit_opt_wp h2.2.2.2.1 h2.2.2.2.2
-                            (fun _ _ _ hp => by c0_hstraight; exact hp)
+                          refine wp_raw_store64_idx hle'.1 ?_; c0_hsteps_nogrp_nobound
+                          refine hle'.2 _ fun elemTid h2 =>
+                            ⟨h2.1, wp_raw_store64_add h2.2.1 (wp_raw_store64_add h2.2.2.1 ?_)⟩
+                          frecipe vmEmitOpt (h2.2.2.2.1) (h2.2.2.2.2)
                     · have hne9 : (c.r.nodes[tid]'htid).opc ≠ opListVar := fun h =>
                         hc ((hopcIff opListVar).mpr h)
                       clear hc; refine wp_unroll_group fun Jo10 hJo10 => ?_; c0_hsplit_nobound
                       · have hopc : (c.r.nodes[tid]'htid).opc = opListFixed :=
                           (hopcIff opListFixed).mp hc
-                        clear hc; c0_hstraight; rw [hStkEq]
+                        clear hc; c0_hsteps_nogrp_nobound; rw [hStkEq]
                         refine vm_branch_opc10_list_fixed (top := (sp - 1) <<< (2 : Nat)) (J := J)
                           hRD32 hRD64 hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq hfuel
-                          hrun hEmit htid hopc ih ?_
-                        intro cnt h; c0_hsplit_nobound
-                        · c0_hstraight; exact h.1 hc
+                          hrun hEmit htid hopc ih fun cnt h => ?_
+                        c0_hsplit_nobound
+                        · frecipe vmRet (h.1 hc)
                         · have hle := h.2 (by
                             rw [hcWireLen, BitVec.toNat_sub]; exact Nat.le_of_not_lt hc)
                           clear hc
-                          c0_hstraight; refine ⟨hle.1, ?_⟩; c0_hstraight
-                          refine hle.2 _ fun elemTid h2 => ?_
-                          refine ⟨h2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.1, ?_⟩
-                          c0_hstraight; refine ⟨h2.2.2.1, ?_⟩; c0_hstraight
-                          exact vm_exec_emit_opt_wp h2.2.2.2.1 h2.2.2.2.2
-                            (fun _ _ _ hp => by c0_hstraight; exact hp)
+                          refine wp_raw_store64_idx hle.1 ?_; c0_hsteps_nogrp_nobound
+                          refine hle.2 _ fun elemTid h2 =>
+                            ⟨h2.1, wp_raw_store64_add h2.2.1 (wp_raw_store64_add h2.2.2.1 ?_)⟩
+                          frecipe vmEmitOpt (h2.2.2.2.1) (h2.2.2.2.2)
                       · have hne10 : (c.r.nodes[tid]'htid).opc ≠ opListFixed := fun h =>
                           hc ((hopcIff opListFixed).mpr h)
                         clear hc; refine wp_unroll_group fun Jo11 hJo11 => ?_; c0_hsplit_nobound
                         · have hopc : (c.r.nodes[tid]'htid).opc = opMap := (hopcIff opMap).mp hc
-                          clear hc; c0_hstraight; rw [hStkEq, hTmp4Eq]
+                          clear hc; rw [hStkEq, hTmp4Eq]
                           refine vm_branch_opc11_map (top := (sp - 1) <<< (2 : Nat)) (J := J)
                             hRU hRD32 hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq hfuel
-                            hrun hEmit htid hopc ih ?_
-                          intro ip m1 h; c0_hsplit_nobound
-                          · c0_hstraight; exact h.1 hc
+                            hrun hEmit htid hopc ih fun ip m1 h => ?_
+                          c0_hsplit_nobound
+                          · frecipe vmRet (h.1 hc)
                           · obtain ⟨cnt, hlc, hgt, hle⟩ := h.2 hc; clear hc
-                            c0_hstraight; refine ⟨_, hlc, ?_⟩; c0_hsplit_nobound
-                            · c0_hstraight; exact hgt hc
+                            refine wp_raw_load64_idx hlc ?_; c0_hsplit_nobound
+                            · frecipe vmRet (hgt hc)
                             · have hle' := hle (by
                                 rw [hcWireLen, BitVec.toNat_sub]; exact Nat.le_of_not_lt hc)
                               clear hc
-                              c0_hstraight; refine ⟨hle'.1, ?_⟩; c0_hstraight
-                              refine hle'.2 _ fun foff h2 => ?_
-                              refine ⟨h2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.1, ?_⟩
-                              c0_hstraight; refine ⟨h2.2.2.1, ?_⟩; c0_hstraight
-                              exact vm_exec_emit_opt_wp h2.2.2.2.1 h2.2.2.2.2
-                                (fun _ _ _ hp => by c0_hstraight; exact hp)
+                              refine wp_raw_store64_idx hle'.1 ?_; c0_hsteps_nogrp_nobound
+                              refine hle'.2 _ fun foff h2 =>
+                                ⟨h2.1, wp_raw_store64_add h2.2.1 (wp_raw_store64_add h2.2.2.1 ?_)⟩
+                              frecipe vmEmitOpt (h2.2.2.2.1) (h2.2.2.2.2)
                         · have hne11 : (c.r.nodes[tid]'htid).opc ≠ opMap := fun h =>
                             hc ((hopcIff opMap).mpr h)
                           clear hc; refine wp_unroll_group fun Jo12 hJo12 => ?_; c0_hsplit_nobound
                           · have hopc : (c.r.nodes[tid]'htid).opc = opUnion :=
                               (hopcIff opUnion).mp hc
-                            clear hc; c0_hstraight; rw [hStkEq, hTmp4Eq]
+                            clear hc; rw [hStkEq, hTmp4Eq]
                             refine vm_branch_opc12_union (top := (sp - 1) <<< (2 : Nat)) (J := J)
                               hRU hRD32 hRD64 hUF hET hcOk hRF hh hst hsp' htopNat hktop hstk hks
-                              hwEq hfuel hrun hEmit htid hopc ih ?_
-                            intro ap m1 h; c0_hsplit_nobound
-                            · c0_hstraight; exact h.1 hc
+                              hwEq hfuel hrun hEmit htid hopc ih fun ap m1 h => ?_
+                            c0_hsplit_nobound
+                            · frecipe vmRet (h.1 hc)
                             · obtain ⟨utag, hlc, hRd32⟩ := h.2 hc; clear hc
-                              c0_hstraight; refine ⟨_, hlc, ?_⟩; c0_hstraight
-                              refine hRd32 _ fun aoff hRd64 => ?_; c0_hstraight
-                              refine hRd64 _ fun acnt hUFc => ?_; c0_hstraight
+                              refine wp_raw_load64_idx hlc ?_; c0_hsteps_nogrp_nobound
+                              refine hRd32 _ fun aoff hRd64 => ?_; c0_hsteps_nogrp_nobound
+                              refine hRd64 _ fun acnt hUFc => ?_
                               refine hUFc _ fun armTid h2 => ?_; c0_hsplit_nobound
-                              · c0_hstraight; exact h2.1 hc
+                              · frecipe vmRet (h2.1 hc)
                               · have h3 := h2.2 hc; clear hc
-                                c0_hstraight; refine ⟨h3.1, ?_⟩; c0_hstraight
-                                exact vm_exec_emit_opt_wp h3.2.1 h3.2.2
-                                  (fun _ _ _ hp => by c0_hstraight; exact hp)
+                                refine wp_raw_store64_add h3.1 ?_
+                                frecipe vmEmitOpt (h3.2.1) (h3.2.2)
                           · have hne12 : (c.r.nodes[tid]'htid).opc ≠ opUnion := fun h =>
                               hc ((hopcIff opUnion).mpr h)
                             clear hc; refine wp_unroll_group fun Jo13 hJo13 => ?_; c0_hsplit_nobound
                             · have hopc : (c.r.nodes[tid]'htid).opc = opStruct :=
                                 (hopcIff opStruct).mp hc
-                              clear hc; c0_hstraight; rw [hStkEq]
+                              clear hc; c0_hsteps_nogrp_nobound; rw [hStkEq]
                               refine vm_branch_opc13_struct (top := (sp - 1) <<< (2 : Nat)) (J := J)
                                 hRD32 hRD64 hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq
-                                hfuel hrun hEmit htid hopc ih ?_
-                              intro foff hRd64; c0_hstraight
-                              refine hRd64 _ fun fcnt h => ?_
-                              c0_hstraight; refine ⟨h.1, ?_⟩; c0_hstraight; refine ⟨h.2.1, ?_⟩
-                              c0_hstraight; refine ⟨h.2.2.1, ?_⟩; c0_hstraight
-                              refine ⟨h.2.2.2.1, ?_⟩; c0_hstraight
-                              exact vm_exec_emit_opt_wp h.2.2.2.2.1 h.2.2.2.2.2
-                                (fun _ _ _ hp => by c0_hstraight; exact hp)
+                                hfuel hrun hEmit htid hopc ih fun foff hRd64 => ?_
+                              c0_hsteps_nogrp_nobound
+                              refine hRd64 _ fun fcnt h => ?_; c0_hsteps_nogrp_nobound
+                              refine wp_raw_store4_after0 h.1 h.2.1 h.2.2.1 h.2.2.2.1 ?_
+                              frecipe vmEmitOpt (h.2.2.2.2.1) (h.2.2.2.2.2)
                             · have hne13 : (c.r.nodes[tid]'htid).opc ≠ opStruct := fun h =>
                                 hc ((hopcIff opStruct).mpr h)
-                              clear hc; c0_hstraight; rw [hTmp4Eq]
+                              clear hc; rw [hTmp4Eq]
                               refine vm_branch_leaf (J := J) hEL hET hcOk hRF hh hst hsp' hktop
                                 hstk hks hwEq hfuel hrun hEmit htid
-                                ⟨hne8, hne9, hne10, hne11, hne12, hne13⟩ ih ?_
-                              intro ep m1 h; c0_hsplit_nobound
-                              · c0_hstraight; exact h.1 hc
-                              · have h2 := h.2 hc; clear hc; c0_hstraight
+                                ⟨hne8, hne9, hne10, hne11, hne12, hne13⟩ ih fun ep m1 h => ?_
+                              c0_hsplit_nobound
+                              · frecipe vmRet (h.1 hc)
+                              · have h2 := h.2 hc; clear hc; c0_hsteps_nogrp_nobound
                                 exact vm_exec_emit_load3_opt_wp h2.1 h2.2
-                                  (fun _ _ _ hp => by c0_hstraight; exact hp)
+                                  fun _ _ _ hp => by frecipe vmRet hp
                 · have hne0 := hc; clear hc
                   refine wp_unroll_group fun J1 hJ1 => ?_; c0_hsplit_nobound
                   · obtain ⟨etid, rem, rfl⟩ := vmFrame_eq_list_of_tag1 hc
@@ -1816,60 +1870,62 @@ public theorem bare_vm_exec_wp (Γ : Env)
                       (J := J) hcOk hh hst hsp' hktop htopNat hstk hks hwEq hfuel hrun hEmit ih
                     rw [← hStkEq] at hB
                     refine wp_unroll_group fun Jfb hJfb => ?_; c0_hsplit_nobound
-                    · c0_hstraight; exact hB.1 hc
+                    · frecipe vmRet (hB.1 hc)
                     · have h2 := hB.2 hc; clear hc
-                      c0_hstraight; refine ⟨h2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.1, ?_⟩
-                      c0_hstraight; refine ⟨h2.2.2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.2.2.1, ?_⟩
-                      c0_hstraight; refine ⟨h2.2.2.2.2.1, ?_⟩; c0_hstraight; exact h2.2.2.2.2.2
+                      c0_hsteps_nogrp_nobound; refine ⟨h2.1, ?_⟩
+                      c0_hsteps_nogrp_nobound
+                      refine wp_raw_store4_after0 h2.2.1 h2.2.2.1 h2.2.2.2.1 h2.2.2.2.2.1 ?_
+                      frecipe vmRet (h2.2.2.2.2.2)
                   · have hne1 := hc; clear hc
                     refine wp_unroll_group fun J2 hJ2 => ?_; c0_hsplit_nobound
                     · obtain ⟨stid, foff, rem, rfl⟩ := vmFrame_eq_struct_of_tag2 hc
                       clear hc
                       refine wp_unroll_group fun Jfb hJfb => ?_; c0_hsplit_nobound
-                      · c0_hstraight
-                        exact vm_exec_ftag2_zero hcOk hh hst hsp' hktop hstk hks hwEq hfuel hrun
-                          hEmit ih hc
-                      · have hfbNe := hc; clear hc; c0_hstraight; rw [hStkEq]
+                      · frecipe vmRet (vm_exec_ftag2_zero hcOk hh hst hsp' hktop hstk hks hwEq
+                          hfuel hrun hEmit ih hc)
+                      · have hfbNe := hc; clear hc; c0_hsteps_nogrp_nobound; rw [hStkEq]
                         refine (vm_branch_ftag2_struct (top := (sp - 1) <<< (2 : Nat)) (J := J)
                           hRD32 hcOk hh hst hsp' hktop htopNat hstk hks hwEq hfuel hrun hEmit ih
-                          ?_).2 hfbNe
-                        intro ftid h
-                        c0_hstraight; refine ⟨h.1, ?_⟩; c0_hstraight; refine ⟨h.2.1, ?_⟩
-                        c0_hstraight; refine ⟨h.2.2.1, ?_⟩; c0_hstraight; refine ⟨h.2.2.2.1, ?_⟩
-                        c0_hstraight; refine ⟨h.2.2.2.2.1, ?_⟩; c0_hstraight
-                        refine ⟨h.2.2.2.2.2.1, ?_⟩; c0_hstraight; exact h.2.2.2.2.2.2
+                          fun ftid h => ?_).2 hfbNe
+                        c0_hsteps_nogrp_nobound; refine ⟨h.1, ?_⟩
+                        c0_hsteps_nogrp_nobound; refine ⟨h.2.1, ?_⟩
+                        c0_hsteps_nogrp_nobound
+                        refine wp_raw_store4_after0 h.2.2.1 h.2.2.2.1 h.2.2.2.2.1 h.2.2.2.2.2.1 ?_
+                        frecipe vmRet (h.2.2.2.2.2.2)
                     · obtain ⟨mtid, foff, rem, kbase, rfl⟩ := vmFrame_eq_map_of_ne hne0 hne1 hc
                       clear hc hne0 hne1
                       refine wp_unroll_group fun Jfb hJfb => ?_; c0_hsplit_nobound
                       · have hrem0 : rem = 0 := vm_exec_map_rem_zero hcOk hst hc
-                        subst hrem0; clear hc; c0_hstraight; rw [hStmpEq, hKdEq]
+                        subst hrem0; clear hc; c0_hsteps_nogrp_nobound; rw [hStmpEq, hKdEq]
                         refine vm_branch_ftag3_map_done (J := J) hDUP hcOk hRF hh hst hsp'
-                          hktop hstk hks hwEq hfuel hrun hEmit ih ?_
-                        intro _ _ h; c0_hsplit_nobound
-                        · c0_hstraight; exact h.1 hc
-                        · c0_hstraight; exact h.2 hc
+                          hktop hstk hks hwEq hfuel hrun hEmit ih fun _ _ h => ?_
+                        c0_hsplit_nobound
+                        · frecipe vmRet (h.1 hc)
+                        · frecipe vmRet (h.2 hc)
                       · have hremPos : 0 < rem :=
                           Nat.pos_of_ne_zero (fun h => by subst h; exact absurd rfl hc)
                         obtain ⟨k, rfl⟩ : ∃ k, rem = k + 1 :=
                           ⟨rem - 1, (Nat.sub_add_cancel hremPos).symm⟩
-                        clear hc; c0_hstraight; rw [hKdEq, hStkEq, hTmp4Eq]
+                        clear hc; c0_hsteps_nogrp_nobound; rw [hKdEq, hStkEq, hTmp4Eq]
                         refine vm_branch_ftag3_map_step (top := (sp - 1) <<< (2 : Nat)) (J := J)
                           hRD32 hEL hET hcOk hRF hh hst hsp' htopNat hktop hstk hks hwEq hfuel hrun
-                          hEmit ih ?_
-                        intro ktid hRd2; c0_hstraight
-                        refine hRd2 _ fun vtid hLeaf => ?_; c0_hstraight
+                          hEmit ih fun ktid hRd2 => ?_
+                        c0_hsteps_nogrp_nobound
+                        refine hRd2 _ fun vtid hLeaf => ?_
                         refine hLeaf _ fun kend m1 h => ?_; c0_hsplit_nobound
-                        · c0_hstraight; exact h.1 hc
+                        · frecipe vmRet (h.1 hc)
                         · have h2 := h.2 hc; clear hc
-                          c0_hstraight; refine ⟨h2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.1, ?_⟩
-                          c0_hstraight; refine ⟨h2.2.2.1, ?_⟩; c0_hstraight; refine ⟨h2.2.2.2.1, ?_⟩
-                          c0_hstraight; refine ⟨h2.2.2.2.2.1, ?_⟩; c0_hstraight
-                          refine ⟨h2.2.2.2.2.2.1, ?_⟩; c0_hstraight
-                          refine ⟨h2.2.2.2.2.2.2.1, ?_⟩; c0_hstraight
+                          c0_hsteps_nogrp_nobound; refine ⟨h2.1, ?_⟩
+                          c0_hsteps_nogrp_nobound; refine ⟨h2.2.1, ?_⟩
+                          c0_hsteps_nogrp_nobound; refine ⟨h2.2.2.1, ?_⟩
+                          c0_hsteps_nogrp_nobound
+                          refine wp_raw_store4_after0 h2.2.2.2.1 h2.2.2.2.2.1 h2.2.2.2.2.2.1
+                            h2.2.2.2.2.2.2.1 ?_
+                          c0_hsteps_nogrp_nobound
                           exact vm_exec_emit_load3_opt_wp
                             (P := fun a b m' => J (sp + 1, kend, ktop + 1, a, b, ()) m')
                             h2.2.2.2.2.2.2.2.1 h2.2.2.2.2.2.2.2.2
-                            (fun _ _ _ hp => by c0_hstraight; exact hp)
+                            fun _ _ _ hp => by frecipe vmRet hp
               · have hsp0 : sp = 0#64 := BitVec.eq_of_toNat_eq (Nat.eq_zero_of_not_pos hc)
                 clear hc
                 exact vm_exec_exit_arm_wp hcOk hRF hdecR hrtValEq hltN' hEmIff rfl rfl rfl
@@ -1877,12 +1933,12 @@ public theorem bare_vm_exec_wp (Γ : Env)
             clear hJtw
             have hTw := vm_exec_twlim_eq hcfgW hsnEq hgeScr'
             c0_hsplit_nobound
-            · have heNe := hc; clear hc; c0_hstraight; exact hAfterTw _ (hTw.1 heNe)
-            · have heEq := hc; clear hc; c0_hstraight; exact hAfterTw 0#64 (hTw.2 heEq)
+            · have heNe := hc; clear hc; frecipe vmRet (hAfterTw _ (hTw.1 heNe))
+            · have heEq := hc; clear hc; frecipe vmRet (hAfterTw 0#64 (hTw.2 heEq))
     clear hJroot
     have hRt := vm_exec_root_eq hcfgR hnTBv hNpos
     c0_hsplit_nobound
-    · have h7f := hc; clear hc; c0_hstraight; exact hAfterRoot _ (hRt.1 h7f)
-    · have hn7f := hc; clear hc; c0_hstraight; exact hAfterRoot _ (hRt.2 hn7f)
+    · have h7f := hc; clear hc; frecipe vmRet (hAfterRoot _ (hRt.1 h7f))
+    · have hn7f := hc; clear hc; frecipe vmRet (hAfterRoot _ (hRt.2 hn7f))
 
 end LeanQbe.T.Frontend.Bare.Vm

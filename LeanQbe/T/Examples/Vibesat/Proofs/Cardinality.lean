@@ -37,14 +37,17 @@ public theorem specs_sigs :
     Spec.Cardinality.specs.map SpecEntry.sig = Cardinality.fns.map Fn.sig := by
   decide
 
-public theorem specs_nodup : (Spec.Cardinality.specs.map SpecEntry.name).Nodup :=
-  Spec.Cardinality.specs_nodup
+public theorem specs_nodup : (Spec.Cardinality.specs.map SpecEntry.name).Nodup := by
+  decide
 
-public theorem specs_noExit : Spec.Cardinality.specs.all SpecEntry.noExit = true :=
-  Spec.Cardinality.specs_noExit
+public theorem specs_noExit : Spec.Cardinality.specs.all SpecEntry.noExit = true := rfl
 
-public theorem specs_xfree : ∀ e ∈ Spec.Cardinality.specs, Spec.XFree e.spec :=
-  Spec.Cardinality.specs_xfree
+public theorem specs_xfree : ∀ e ∈ Spec.Cardinality.specs, Spec.XFree e.spec := by
+  intro e he
+  simp only [Spec.Cardinality.specs, List.mem_cons, List.not_mem_nil, or_false] at he
+  rcases he with rfl | rfl
+  · unfold vibesatCardUfFindSpec; xfree
+  · unfold vibesatCardRefuteSpec; xfree
 
 /-- Canonical `SegCert` for `Vibesat.Src.Cardinality`. -/
 public theorem cert :
@@ -52,7 +55,8 @@ public theorem cert :
   intro Γ hDeps hOwn
   have hNext : Γ.Has "kissat_arena_next" Kissat.Spec.Arena.arenaNextSpec :=
     Kissat.Spec.Arena.has_kissat_arena_next hDeps
-  have hFind := has_vibesat_card_uf_find hOwn
+  have hFind : Γ.Has "vibesat_card_uf_find" vibesatCardUfFindSpec :=
+    Env.Sat.has hOwn List.mem_cons_self (by unfold vibesatCardUfFindSpec; xfree)
   simp only [Cardinality.fns, Spec.Cardinality.specs]
   refine ⟨?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, vibesat_card_uf_find_wp Γ⟩

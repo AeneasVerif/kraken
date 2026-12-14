@@ -396,6 +396,8 @@ public import LeanQbe.T.Logic.FrameCalcExt.SubExprLemmas
 public import LeanQbe.T.Logic.FrameCalcExt.SubExprSyntax
 public import LeanQbe.T.Logic.FrameCalcExt.SubExprTactics
 public import LeanQbe.T.Logic.LimbGrind
+public import LeanQbe.T.Logic.LimbGrindSyntax
+public import LeanQbe.T.Logic.LimbGrindTactics
 public import LeanQbe.T.Logic.Mem
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.Ops

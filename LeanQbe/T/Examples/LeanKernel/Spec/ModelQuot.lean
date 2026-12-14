@@ -15,6 +15,9 @@ Completes non-inductive extension preservation for `EnvModel` (`0` `sorry`, `<= 
 - Extension preservation for `thm` and `opaq`,
 - Extension preservation for `VEnv.addQuot` (`Quot`, `Quot.mk`, `Quot.lift`, `Quot.ind`,
   `vQuotLiftDefEq`, `vQuotIndDefEq`) + `HasCanonicalQuot`,
+- Extension preservation for Lean `4.38.0` `VEnv.addQuot438` (`Quot : ... → Sort (max 1 u)`)
+  and `vQuotSoundType438` (`Eq.{max 1 u}`): `sQuot_mem_USetoid_max_one`,
+  `envUsesOnlyDeclared_addQuot438`, `envModel_addQuot438`, `envModel_addQuotSound438`,
 - Soundness of `propext` (`VDecl.vPropextType`: `∀ {a b : Prop}, Iff a b → Eq.{1} Prop a b`),
   directly justified by Lean's `propext`.
 -/
@@ -994,6 +997,133 @@ private theorem quotIndDefEq_ok {InBound : Nat → Prop} {H : SemHierarchy InBou
   exact ⟨H.isSetoid_propTrue, by
     rw [SemHierarchy.propTrue, H.sEq_sDisc]; exact ⟨H.mem_singleton.mpr rfl, rfl⟩⟩
 
+private theorem quotInd_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    (M : ConstInterp H) {u : Nat} (hu : InBound u) :
+    let M' := interpQuot H M
+    let v := fun i => [u].getD i 0
+    H.IsSetoid (evalExpr H M' v [] vQuotIndType) ∧
+    H.mem (M'.val vNameQuotInd [u]) (H.car (evalExpr H M' v [] vQuotIndType)) := by
+  intro M' v
+  have hCanQ : HasCanonicalQuot H M' := interpQuot_hasCanonicalQuot M
+  have hRelResp : ∀ {S : H.Val}, H.mem S (H.car (H.USetoid u hu)) →
+      H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) := fun hS =>
+    ⟨H.isSetoid_of_mem_USetoid hS,
+     fun _ _ => H.isSetoid_sPi_of_resp ⟨H.isSetoid_of_mem_USetoid hS,
+       fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩,
+     fun _ _ _ => rfl⟩
+  have htyProp : evalExpr H M' v [] vQuotIndType = H.propTrue := by
+    simp only [vQuotIndType, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
+      evalExpr, VLevel.eval, v, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
+      List.map_nil, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
+    apply sPi_eq_propTrue_of_all (H.isSetoid_USetoid u hu); intro S hS
+    apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp (hRelResp hS)); intro r hr
+    have hBetaResp : H.IsRespFam (H.sQuot S r) (fun _ => H.USetoid 0 H.inBound_zero) :=
+      ⟨H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r,
+       fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩
+    rw [hCanQ.1 u hu S r hS hr]
+    apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hBetaResp); intro β hβ
+    have hβraw := (H.mem_car_sPi hBetaResp).mp hβ
+    have hAllResp : H.IsRespFam S (fun a => H.rawApp β
+        (H.rawApp (H.rawApp (H.rawApp (M'.val vNameQuotMk [u]) S) r) a)) := by
+      refine ⟨H.isSetoid_of_mem_USetoid hS, fun a ha => ?_, fun a1 a2 ha12 => ?_⟩
+      · dsimp only
+        rw [hCanQ.2 u hu S r a hS hr ha]
+        exact H.isSetoid_of_mem_USetoid ((H.mem_rawPi.mp hβraw.1).2 a
+          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
+      · dsimp only
+        have h1 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_left ha12
+        have h2 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_right ha12
+        rw [hCanQ.2 u hu S r a1 hS hr h1, hCanQ.2 u hu S r a2 hS hr h2]
+        have hqEq : H.sEq (H.sQuot S r) a1 a2 := by
+          rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
+          exact ⟨H.pair_mem_prod.mpr ⟨h1, h2⟩,
+            by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
+        exact (H.sEq_USetoid.mp (hβraw.2 a1 a2 hqEq)).2
+    apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hAllResp); intro h hh
+    have hhraw := (H.mem_car_sPi hAllResp).mp hh
+    apply sPi_eq_propTrue_of_all (H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r);
+      intro q hq
+    have hqS : H.mem q (H.car S) := by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hq
+    have hβqProp : H.mem (H.rawApp β q) H.propSet :=
+      H.mem_USetoid_zero.mp ((H.mem_rawPi.mp hβraw.1).2 q hq)
+    have hhq := (H.mem_rawPi.mp hhraw.1).2 q hqS
+    rw [hCanQ.2 u hu S r q hS hr hqS] at hhq
+    exact (H.prop_proof_irrel hβqProp hhq hhq).2.2
+  rw [htyProp]
+  refine ⟨H.isSetoid_propTrue, ?_⟩
+  have hindEmpty : M'.val vNameQuotInd [u] = H.empty := by
+    simp only [M', interpQuot, ConstInterp.update, ↓reduceIte]
+    split
+    · simp only [H.rawLam_const_empty]
+    · rfl
+  rw [hindEmpty, SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_singleton]
+
+private theorem quotMk_ok {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    (M : ConstInterp H) {u : Nat} (hu : InBound u) :
+    let M' := interpQuot H M
+    let v := fun i => [u].getD i 0
+    H.IsSetoid (evalExpr H M' v [] vQuotMkType) ∧
+    H.mem (M'.val vNameQuotMk [u]) (H.car (evalExpr H M' v [] vQuotMkType)) := by
+  intro M' v
+  have hCanQ : HasCanonicalQuot H M' := interpQuot_hasCanonicalQuot M
+  have h4 : vNameQuotMk ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
+  have h5 : vNameQuotMk ≠ vNameQuotLift := VName.mkStr2_ne_of_snd_ne (by decide)
+  have hRelResp : ∀ {S : H.Val}, H.mem S (H.car (H.USetoid u hu)) →
+      H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) := fun hS =>
+    ⟨H.isSetoid_of_mem_USetoid hS,
+     fun _ _ => H.isSetoid_sPi_of_resp ⟨H.isSetoid_of_mem_USetoid hS,
+       fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩,
+     fun _ _ _ => rfl⟩
+  have hR3 : ∀ S, H.mem S (H.car (H.USetoid u hu)) →
+      ∀ r, H.mem r (H.car (H.sPi S fun _ => H.sPi S fun _ =>
+        H.USetoid 0 H.inBound_zero)) →
+      H.IsRespFam S (fun _ => H.sQuot S r) := fun S hS r _ =>
+    ⟨H.isSetoid_of_mem_USetoid hS,
+     fun _ _ => H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r, fun _ _ _ => rfl⟩
+  have hR2 : ∀ S, H.mem S (H.car (H.USetoid u hu)) →
+      H.IsRespFam (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+        (fun r => H.sPi S fun _ => H.sQuot S r) := fun S hS =>
+    ⟨H.isSetoid_sPi_of_resp (hRelResp hS),
+     fun r hr => H.isSetoid_sPi_of_resp (hR3 S hS r hr),
+     fun r1 r2 hr12 => by
+       dsimp only
+       rw [sQuot_congr_r (H.isSetoid_of_mem_USetoid hS) (hRelResp hS) hr12]⟩
+  have hR1 : H.IsRespFam (H.USetoid u hu) (fun S =>
+      H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+        (fun r => H.sPi S fun _ => H.sQuot S r)) :=
+    ⟨H.isSetoid_USetoid u hu, fun S hS => H.isSetoid_sPi_of_resp (hR2 S hS),
+     fun S1 S2 h12 => by obtain ⟨_, rfl⟩ := H.sEq_USetoid.mp h12; rfl⟩
+  have htyEq : evalExpr H M' v [] vQuotMkType =
+      H.sPi (H.USetoid u hu) (fun S =>
+        H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+          (fun r => H.sPi S fun _ => H.sQuot S r)) := by
+    simp only [vQuotMkType, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
+      evalExpr, VLevel.eval, v, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
+      List.map_nil, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
+    apply H.sPi_congr rfl; intro S hS
+    apply H.sPi_congr rfl; intro r hr
+    apply H.sPi_congr rfl; intro _ _
+    exact hCanQ.1 u hu S r hS hr
+  rw [htyEq]
+  refine ⟨H.isSetoid_sPi_of_resp hR1, ?_⟩
+  have hmk : M'.val vNameQuotMk [u] = H.rawLam (H.car (H.USetoid u hu)) (fun S =>
+      H.rawLam (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
+        (fun _ => H.rawLam (H.car S) fun a => a)) := by
+    simp only [M', interpQuot, ConstInterp.update, h4, h5, ↓reduceIte,
+      List.getD_cons_zero]
+    exact dite_eq_left hu
+  rw [hmk]
+  apply H.sLam_mem_sPi hR1; intro S1 S2 hS12
+  obtain ⟨hS1, rfl⟩ := H.sEq_USetoid.mp hS12
+  apply H.sLam_sEq_sPi (hR2 S1 hS1); intro r1 r2 hr12
+  apply H.sLam_sEq_sPi (hR3 S1 hS1 r1
+    ((H.isSetoid_sPi_of_resp (hRelResp hS1)).sEq_mem_left hr12))
+  intro a1 a2 ha12
+  rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
+  exact ⟨H.pair_mem_prod.mpr ⟨(H.isSetoid_of_mem_USetoid hS1).sEq_mem_left ha12,
+    (H.isSetoid_of_mem_USetoid hS1).sEq_mem_right ha12⟩,
+    by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
+
 /-- Extension preservation for `VEnv.addQuot` (`Quot`, `Quot.mk`, `Quot.lift`, `Quot.ind`,
 `vQuotLiftDefEq`, `vQuotIndDefEq`) when `Eq` has canonical semantics! -/
 theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
@@ -1010,7 +1140,6 @@ theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
         InBound u ∧ InBound w) :
     EnvModel H bud' env.addQuot (interpQuot H M) := by
   let M' := interpQuot H M
-  have hCanQ : HasCanonicalQuot H M' := interpQuot_hasCanonicalQuot M
   have hqInit := VEnv.quotInitialized_addQuot env
   have hRelResp : ∀ {u : Nat} (hu : InBound u) {S : H.Val},
       H.mem S (H.car (H.USetoid u hu)) →
@@ -1025,54 +1154,7 @@ theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
     · subst hInd; rw [hqInit.2.2.2.1] at hc; cases hc
       match us, hlen with
       | [u], _ =>
-        have hu : InBound u := hbudQ u (Or.inr (Or.inr (Or.inl hok)))
-        have htyProp : evalExpr H M' (fun i => [u].getD i 0) [] vQuotIndType = H.propTrue := by
-          simp only [vQuotIndType, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
-            evalExpr, VLevel.eval, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
-            List.map_nil, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
-          apply sPi_eq_propTrue_of_all (H.isSetoid_USetoid u hu); intro S hS
-          apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp (hRelResp hu hS)); intro r hr
-          have hBetaResp : H.IsRespFam (H.sQuot S r) (fun _ => H.USetoid 0 H.inBound_zero) :=
-            ⟨H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r,
-             fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩
-          rw [hCanQ.1 u hu S r hS hr]
-          apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hBetaResp); intro β hβ
-          have hβraw := (H.mem_car_sPi hBetaResp).mp hβ
-          have hAllResp : H.IsRespFam S (fun a => H.rawApp β
-              (H.rawApp (H.rawApp (H.rawApp (M'.val vNameQuotMk [u]) S) r) a)) := by
-            refine ⟨H.isSetoid_of_mem_USetoid hS, fun a ha => ?_, fun a1 a2 ha12 => ?_⟩
-            · dsimp only
-              rw [hCanQ.2 u hu S r a hS hr ha]
-              exact H.isSetoid_of_mem_USetoid ((H.mem_rawPi.mp hβraw.1).2 a
-                (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha))
-            · dsimp only
-              have h1 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_left ha12
-              have h2 := (H.isSetoid_of_mem_USetoid hS).sEq_mem_right ha12
-              rw [hCanQ.2 u hu S r a1 hS hr h1, hCanQ.2 u hu S r a2 hS hr h2]
-              have hqEq : H.sEq (H.sQuot S r) a1 a2 := by
-                rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-                exact ⟨H.pair_mem_prod.mpr ⟨h1, h2⟩,
-                  by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
-              exact (H.sEq_USetoid.mp (hβraw.2 a1 a2 hqEq)).2
-          apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hAllResp); intro h hh
-          have hhraw := (H.mem_car_sPi hAllResp).mp hh
-          apply sPi_eq_propTrue_of_all (H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r);
-            intro q hq
-          have hqS : H.mem q (H.car S) := by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hq
-          have hβqProp : H.mem (H.rawApp β q) H.propSet :=
-            H.mem_USetoid_zero.mp ((H.mem_rawPi.mp hβraw.1).2 q hq)
-          have hhq := (H.mem_rawPi.mp hhraw.1).2 q hqS
-          rw [hCanQ.2 u hu S r q hS hr hqS] at hhq
-          exact (H.prop_proof_irrel hβqProp hhq hhq).2.2
-        dsimp only
-        rw [htyProp]
-        refine ⟨H.isSetoid_propTrue, ?_⟩
-        have hindEmpty : M'.val vNameQuotInd [u] = H.empty := by
-          simp only [M', interpQuot, ConstInterp.update, ↓reduceIte]
-          split
-          · simp only [H.rawLam_const_empty]
-          · rfl
-        rw [hindEmpty, SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_singleton]
+        exact quotInd_ok M (hbudQ u (Or.inr (Or.inr (Or.inl hok))))
     · by_cases hLift : c = vNameQuotLift
       · subst hLift; rw [hqInit.2.2.1] at hc; cases hc
         match us, hlen with
@@ -1083,59 +1165,7 @@ theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
         · subst hMk; rw [hqInit.2.1] at hc; cases hc
           match us, hlen with
           | [u], _ =>
-            have hu : InBound u := hbudQ u (Or.inr (Or.inl hok))
-            have h4 : vNameQuotMk ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
-            have h5 : vNameQuotMk ≠ vNameQuotLift := VName.mkStr2_ne_of_snd_ne (by decide)
-            have hR3 : ∀ S, H.mem S (H.car (H.USetoid u hu)) →
-                ∀ r, H.mem r (H.car (H.sPi S fun _ => H.sPi S fun _ =>
-                  H.USetoid 0 H.inBound_zero)) →
-                H.IsRespFam S (fun _ => H.sQuot S r) := fun S hS r _ =>
-              ⟨H.isSetoid_of_mem_USetoid hS,
-               fun _ _ => H.isSetoid_sQuot (H.isSetoid_of_mem_USetoid hS) r, fun _ _ _ => rfl⟩
-            have hR2 : ∀ S, H.mem S (H.car (H.USetoid u hu)) →
-                H.IsRespFam (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
-                  (fun r => H.sPi S fun _ => H.sQuot S r) := fun S hS =>
-              ⟨H.isSetoid_sPi_of_resp (hRelResp hu hS),
-               fun r hr => H.isSetoid_sPi_of_resp (hR3 S hS r hr),
-               fun r1 r2 hr12 => by
-                 dsimp only
-                 rw [sQuot_congr_r (H.isSetoid_of_mem_USetoid hS) (hRelResp hu hS) hr12]⟩
-            have hR1 : H.IsRespFam (H.USetoid u hu) (fun S =>
-                H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
-                  (fun r => H.sPi S fun _ => H.sQuot S r)) :=
-              ⟨H.isSetoid_USetoid u hu, fun S hS => H.isSetoid_sPi_of_resp (hR2 S hS),
-               fun S1 S2 h12 => by obtain ⟨_, rfl⟩ := H.sEq_USetoid.mp h12; rfl⟩
-            have htyEq : evalExpr H M' (fun i => [u].getD i 0) [] vQuotMkType =
-                H.sPi (H.USetoid u hu) (fun S =>
-                  H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
-                    (fun r => H.sPi S fun _ => H.sQuot S r)) := by
-              simp only [vQuotMkType, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
-                evalExpr, VLevel.eval, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
-                List.map_nil, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
-              apply H.sPi_congr rfl; intro S hS
-              apply H.sPi_congr rfl; intro r hr
-              apply H.sPi_congr rfl; intro _ _
-              exact hCanQ.1 u hu S r hS hr
-            dsimp only
-            rw [htyEq]
-            refine ⟨H.isSetoid_sPi_of_resp hR1, ?_⟩
-            have hmk : M'.val vNameQuotMk [u] = H.rawLam (H.car (H.USetoid u hu)) (fun S =>
-                H.rawLam (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
-                  (fun _ => H.rawLam (H.car S) fun a => a)) := by
-              simp only [M', interpQuot, ConstInterp.update, h4, h5, ↓reduceIte,
-                List.getD_cons_zero]
-              exact dite_eq_left hu
-            rw [hmk]
-            apply H.sLam_mem_sPi hR1; intro S1 S2 hS12
-            obtain ⟨hS1, rfl⟩ := H.sEq_USetoid.mp hS12
-            apply H.sLam_sEq_sPi (hR2 S1 hS1); intro r1 r2 hr12
-            apply H.sLam_sEq_sPi (hR3 S1 hS1 r1
-              ((H.isSetoid_sPi_of_resp (hRelResp hu hS1)).sEq_mem_left hr12))
-            intro a1 a2 ha12
-            rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
-            exact ⟨H.pair_mem_prod.mpr ⟨(H.isSetoid_of_mem_USetoid hS1).sEq_mem_left ha12,
-              (H.isSetoid_of_mem_USetoid hS1).sEq_mem_right ha12⟩,
-              by rw [H.fst_pair, H.snd_pair]; exact .base (Or.inl ha12)⟩
+            exact quotMk_ok M (hbudQ u (Or.inr (Or.inl hok)))
         · by_cases hQ : c = vNameQuot
           · subst hQ; rw [hqInit.1] at hc; cases hc
             match us, hlen with
@@ -1208,6 +1238,265 @@ theorem envModel_addQuot {InBound : Nat → Prop} {H : SemHierarchy InBound}
         | [u], _ =>
           have hu : InBound u := hbudQ u (Or.inr (Or.inr (Or.inr hok)))
           exact quotIndDefEq_ok M hu
+
+/-! ## 4. Lean `4.38.0` Quotient Extension Preservation (`Sort (max 1 u)`) -/
+
+private theorem inBound_max_one {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {u : Nat} (hu : InBound u) : InBound (Nat.max 1 u) := by
+  cases u with
+  | zero => exact H.inBound_one
+  | succ n =>
+    have h : Nat.max 1 (n + 1) = n + 1 := Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le n))
+    rw [h]
+    exact hu
+
+/-- Quotient setoid `H.sQuot S r` lands in `H.USetoid (Nat.max 1 u)` matching Lean `4.38.0`'s
+`Quot.{u} : {α : Sort u} → (α → α → Prop) → Sort (max 1 u)`! -/
+theorem sQuot_mem_USetoid_max_one {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    {u : Nat} {hu : InBound u} {hmax : InBound (Nat.max 1 u)} {S r : H.Val}
+    (hS : H.mem S (H.car (H.USetoid u hu))) :
+    H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 u) hmax)) :=
+  H.mem_USetoid_of_le (Nat.le_max_right 1 u) (hk2 := hmax) (H.sQuot_mem_USetoid hS)
+
+theorem envUsesOnlyDeclared_addQuot438 {env : VEnv} (hp : QuotPrecond env)
+    (huses : EnvUsesOnlyDeclared env) : EnvUsesOnlyDeclared env.addQuot438 := by
+  have hle := VEnv.le_addQuot438 hp
+  have hqInit := VEnv.quotInitialized438_addQuot438 env
+  have hEq : (env.addQuot438.constants vNameEq).isNone = false := by
+    rw [hle.1 _ _ hp.1]; rfl
+  have hQ : (env.addQuot438.constants vNameQuot).isNone = false := by rw [hqInit.1]; rfl
+  have hMk : (env.addQuot438.constants vNameQuotMk).isNone = false := by rw [hqInit.2.1]; rfl
+  have hLift : (env.addQuot438.constants vNameQuotLift).isNone = false := by
+    rw [hqInit.2.2.1]; rfl
+  have hInd : (env.addQuot438.constants vNameQuotInd).isNone = false := by
+    rw [hqInit.2.2.2.1]; rfl
+  have hLiftSan :
+      vQuotLiftSanity.hasConst (fun n => (env.addQuot438.constants n).isNone) = false := by
+    simp [vQuotLiftSanity, VExpr.apps, VExpr.hasConst, hEq]
+  refine ⟨fun c ci hc => ?_, fun df hdf => ?_⟩
+  · by_cases h1 : c = vNameQuotInd
+    · subst h1; rw [hqInit.2.2.2.1] at hc; cases hc
+      simp [vQuotIndType438, vQuotIndType, vQuotRelTy, VExpr.apps, VExpr.hasConst, hQ, hMk]
+    · by_cases h2 : c = vNameQuotLift
+      · subst h2; rw [hqInit.2.2.1] at hc; cases hc
+        simp [vQuotLiftType438, vQuotLiftType, vQuotRelTy, VExpr.apps, VExpr.hasConst,
+          hQ, hLiftSan]
+      · by_cases h3 : c = vNameQuotMk
+        · subst h3; rw [hqInit.2.1] at hc; cases hc
+          simp [vQuotMkType438, vQuotMkType, vQuotRelTy, VExpr.apps, VExpr.hasConst, hQ]
+        · by_cases h4 : c = vNameQuot
+          · subst h4; rw [hqInit.1] at hc; cases hc
+            simp [vQuotType438, vQuotRelTy, VExpr.hasConst]
+          · have hold : env.constants c = some ci := by
+              simpa [VEnv.addQuot438, VEnv.addDefEqList, VEnv.addConstRaw, h1, h2, h3, h4] using hc
+            exact hasConst_le_env hle (huses.1 c ci hold)
+  · rcases hdf with hdf | hmem
+    · obtain ⟨a, b, d⟩ := huses.2 df hdf
+      exact ⟨hasConst_le_env hle a, hasConst_le_env hle b, hasConst_le_env hle d⟩
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl
+      · simp [vQuotLiftDefEq, vQuotRelTy, VExpr.lams, VExpr.foralls, VExpr.apps, VExpr.hasConst,
+          hMk, hLift, hLiftSan]
+      · simp [vQuotIndDefEq, vQuotRelTy, VExpr.lams, VExpr.foralls, VExpr.apps, VExpr.hasConst,
+          hQ, hMk, hInd]
+
+/-- Full semantic soundness of Lean `4.38.0`'s `VEnv.addQuot438` (`Quot : ... → Sort (max 1 u)`,
+`Quot.mk`, `Quot.lift`, `Quot.ind`, `vQuotLiftDefEq`, `vQuotIndDefEq`) when `Eq` has canonical
+semantics! -/
+theorem envModel_addQuot438 {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    {bud bud' : VBudget} {env : VEnv} {M : ConstInterp H}
+    (huses : EnvUsesOnlyDeclared env) (hM : EnvModel H bud env M)
+    (hp : QuotPrecond env) (hCanEq : HasCanonicalEq H M)
+    (hbudC : ∀ c us, c ≠ vNameQuot → c ≠ vNameQuotMk → c ≠ vNameQuotLift → c ≠ vNameQuotInd →
+      bud'.okConst c us → bud.okConst c us)
+    (hbudD : ∀ df us, df ≠ vQuotLiftDefEq → df ≠ vQuotIndDefEq →
+      bud'.okDefEq df us → bud.okDefEq df us)
+    (hbudQ : ∀ u, (bud'.okConst vNameQuot [u] ∨ bud'.okConst vNameQuotMk [u] ∨
+        bud'.okConst vNameQuotInd [u] ∨ bud'.okDefEq vQuotIndDefEq [u]) → InBound u)
+    (hbudL : ∀ u w, (bud'.okConst vNameQuotLift [u, w] ∨ bud'.okDefEq vQuotLiftDefEq [u, w]) →
+        InBound u ∧ InBound w) :
+    EnvModel H bud' env.addQuot438 (interpQuot H M) := by
+  let M' := interpQuot H M
+  have hqInit := VEnv.quotInitialized438_addQuot438 env
+  have hRelResp : ∀ {u : Nat} (hu : InBound u) {S : H.Val},
+      H.mem S (H.car (H.USetoid u hu)) →
+      H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) := fun hu S hS =>
+    ⟨H.isSetoid_of_mem_USetoid hS,
+     fun _ _ => H.isSetoid_sPi_of_resp ⟨H.isSetoid_of_mem_USetoid hS,
+       fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩,
+     fun _ _ _ => rfl⟩
+  refine ⟨?_, ?_⟩
+  · intro c ci us hc hlen hok
+    by_cases hInd : c = vNameQuotInd
+    · subst hInd; rw [hqInit.2.2.2.1] at hc; cases hc
+      match us, hlen with
+      | [u], _ =>
+        exact quotInd_ok M (hbudQ u (Or.inr (Or.inr (Or.inl hok))))
+    · by_cases hLift : c = vNameQuotLift
+      · subst hLift; rw [hqInit.2.2.1] at hc; cases hc
+        match us, hlen with
+        | [u, w], _ =>
+          obtain ⟨hu, hw⟩ := hbudL u w (Or.inl hok)
+          exact quotLift_ok hCanEq hu hw
+      · by_cases hMk : c = vNameQuotMk
+        · subst hMk; rw [hqInit.2.1] at hc; cases hc
+          match us, hlen with
+          | [u], _ =>
+            exact quotMk_ok M (hbudQ u (Or.inr (Or.inl hok)))
+        · by_cases hQ : c = vNameQuot
+          · subst hQ; rw [hqInit.1] at hc; cases hc
+            match us, hlen with
+            | [u], _ =>
+              have hu : InBound u := hbudQ u (Or.inl hok)
+              have hmax : InBound (Nat.max 1 u) := inBound_max_one H hu
+              have h1 : vNameQuot ≠ vNameQuotInd := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "ind"
+              have h2 : vNameQuot ≠ vNameQuotLift := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "lift"
+              have h3 : vNameQuot ≠ vNameQuotMk := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "mk"
+              have hR2 : ∀ S, H.mem S (H.car (H.USetoid u hu)) →
+                  H.IsRespFam (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+                    (fun _ => H.USetoid (Nat.max 1 u) hmax) := fun S hS =>
+                ⟨H.isSetoid_sPi_of_resp (hRelResp hu hS),
+                 fun _ _ => H.isSetoid_USetoid (Nat.max 1 u) hmax,
+                 fun _ _ _ => rfl⟩
+              have hR1 : H.IsRespFam (H.USetoid u hu) (fun S =>
+                  H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+                    (fun _ => H.USetoid (Nat.max 1 u) hmax)) :=
+                ⟨H.isSetoid_USetoid u hu, fun S hS => H.isSetoid_sPi_of_resp (hR2 S hS),
+                 fun S1 S2 h12 => by obtain ⟨_, rfl⟩ := H.sEq_USetoid.mp h12; rfl⟩
+              have htyEq : evalExpr H M' (fun i => [u].getD i 0) [] vQuotType438 =
+                  H.sPi (H.USetoid u hu) (fun S =>
+                    H.sPi (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero)
+                      (fun _ => H.USetoid (Nat.max 1 u) hmax)) := by
+                simp only [vQuotType438, vQuotRelTy, evalExpr, VLevel.eval, List.getD_cons_zero,
+                  List.getD_cons_succ, Nat.zero_add, evalSort_inBound H hu,
+                  evalSort_inBound H H.inBound_zero, evalSort_inBound H hmax]
+              dsimp only
+              rw [htyEq]
+              refine ⟨H.isSetoid_sPi_of_resp hR1, ?_⟩
+              have hqv : M'.val vNameQuot [u] = H.rawLam (H.car (H.USetoid u hu)) (fun S =>
+                  H.rawLam (H.car (H.sPi S fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero))
+                    (fun r => H.sQuot S r)) := by
+                simp only [M', interpQuot, ConstInterp.update, h1, h2, h3, ↓reduceIte,
+                  List.getD_cons_zero]
+                exact dite_eq_left hu
+              rw [hqv]
+              apply H.sLam_mem_sPi hR1; intro S1 S2 hS12
+              obtain ⟨hS1, rfl⟩ := H.sEq_USetoid.mp hS12
+              apply H.sLam_sEq_sPi (hR2 S1 hS1); intro r1 r2 hr12
+              rw [H.sEq_USetoid]
+              exact ⟨sQuot_mem_USetoid_max_one hS1,
+                sQuot_congr_r (H.isSetoid_of_mem_USetoid hS1) (hRelResp hu hS1) hr12⟩
+          · have hold : env.constants c = some ci := by
+              simpa [VEnv.addQuot438, VEnv.addDefEqList, VEnv.addConstRaw, hInd, hLift, hMk, hQ]
+                using hc
+            dsimp only
+            rw [evalExpr_interpQuot_old hp (huses.1 c ci hold),
+              interpQuot_lookup_old hQ hMk hLift hInd]
+            exact hM.consts_ok c ci us hold hlen (hbudC c us hQ hMk hLift hInd hok)
+  · intro df us hdf hlen hok
+    rcases hdf with hdf | hmem
+    · have hne1 : df ≠ vQuotLiftDefEq := by
+        intro heq; subst heq
+        have hno := (huses.2 _ hdf).1
+        simp [vQuotLiftDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.1] at hno
+      have hne2 : df ≠ vQuotIndDefEq := by
+        intro heq; subst heq
+        have hno := (huses.2 _ hdf).1
+        simp [vQuotIndDefEq, VExpr.lams, VExpr.apps, VExpr.hasConst, hp.2.2.2.2.2] at hno
+      have hu := huses.2 df hdf
+      dsimp only
+      rw [evalExpr_interpQuot_old hp hu.1, evalExpr_interpQuot_old hp hu.2.1,
+        evalExpr_interpQuot_old hp hu.2.2]
+      exact hM.defeqs_ok df us hdf hlen (hbudD df us hne1 hne2 hok)
+    · simp only [List.mem_cons, List.not_mem_nil, or_false] at hmem
+      rcases hmem with rfl | rfl
+      · match us, hlen with
+        | [u, w], _ =>
+          obtain ⟨hu, hw⟩ := hbudL u w (Or.inr hok)
+          exact quotLiftDefEq_ok hCanEq hu hw
+      · match us, hlen with
+        | [u], _ =>
+          have hu : InBound u := hbudQ u (Or.inr (Or.inr (Or.inr hok)))
+          exact quotIndDefEq_ok M hu
+
+/-- Extension preservation for Lean `4.38.0` `Quot.sound` (`Eq.{max 1 u}`) when `Eq` and `Quot`
+have canonical semantics! -/
+theorem envModel_addQuotSound438 {InBound : Nat → Prop} {H : SemHierarchy InBound}
+    {bud bud' : VBudget} {env : VEnv} {M : ConstInterp H}
+    (huses : EnvUsesOnlyDeclared env) (hM : EnvModel H bud env M)
+    (hfresh : env.constants vNameQuotSound = none)
+    (hEqC : env.constants vNameEq ≠ none)
+    (hQuotC : env.constants vNameQuot ≠ none)
+    (hQuotMkC : env.constants vNameQuotMk ≠ none)
+    (hCanEq : HasCanonicalEq H M) (hCanQuot : HasCanonicalQuot H M)
+    (hbudC : ∀ c us, c ≠ vNameQuotSound → bud'.okConst c us → bud.okConst c us)
+    (hbudD : ∀ df us, bud'.okDefEq df us → bud.okDefEq df us)
+    (hbudSound : ∀ u, bud'.okConst vNameQuotSound [u] → InBound u) :
+    EnvModel H bud' (env.addConstRaw vNameQuotSound ⟨1, vQuotSoundType438⟩)
+      (M.update vNameQuotSound fun _ => H.empty) := by
+  have htyUses : vQuotSoundType438.hasConst (fun n => (env.constants n).isNone) = false := by
+    simp only [vQuotSoundType438, vQuotRelTy, VExpr.apps, VExpr.hasConst, List.foldl_cons,
+      List.foldl_nil, Bool.or_false, Bool.false_or]
+    cases h1 : env.constants vNameEq with
+    | none => exact False.elim (hEqC h1)
+    | some _ =>
+      cases h2 : env.constants vNameQuot with
+      | none => exact False.elim (hQuotC h2)
+      | some _ =>
+        cases h3 : env.constants vNameQuotMk with
+        | none => exact False.elim (hQuotMkC h3)
+        | some _ => rfl
+  refine envModel_addConstRaw_fresh huses hM hfresh hbudC hbudD htyUses ?_
+  intro us hlen hok
+  match us, hlen with
+  | [u], _ =>
+    have hu : InBound u := hbudSound u hok
+    have hmax : InBound (Nat.max 1 u) := inBound_max_one H hu
+    have htyProp : evalExpr H M (fun i => [u].getD i 0) [] vQuotSoundType438 = H.propTrue := by
+      simp only [vQuotSoundType438, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
+        evalExpr, VLevel.eval, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
+        List.map_nil, Nat.zero_add, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
+      apply sPi_eq_propTrue_of_all (H.isSetoid_USetoid u hu)
+      intro S hS
+      have hRelResp : H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) :=
+        ⟨H.isSetoid_of_mem_USetoid hS,
+         fun _ _ => H.isSetoid_sPi_of_resp ⟨H.isSetoid_of_mem_USetoid hS,
+           fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero, fun _ _ _ => rfl⟩,
+         fun _ _ _ => rfl⟩
+      apply sPi_eq_propTrue_of_all (H.isSetoid_sPi_of_resp hRelResp)
+      intro r hr
+      apply sPi_eq_propTrue_of_all (H.isSetoid_of_mem_USetoid hS)
+      intro a ha
+      apply sPi_eq_propTrue_of_all (H.isSetoid_of_mem_USetoid hS)
+      intro b hb
+      have hrm := (H.mem_car_sPi hRelResp).mp hr
+      have hra := (H.mem_rawPi.mp hrm.1).2 a ha
+      have hRinner : H.IsRespFam S (fun _ => H.USetoid 0 H.inBound_zero) :=
+        ⟨H.isSetoid_of_mem_USetoid hS, fun _ _ => H.isSetoid_USetoid 0 H.inBound_zero,
+         fun _ _ _ => rfl⟩
+      have hrab := (H.mem_rawPi.mp ((H.mem_car_sPi hRinner).mp hra).1).2 b hb
+      have hrabProp : H.mem (H.rawApp (H.rawApp r a) b) H.propSet := H.mem_USetoid_zero.mp hrab
+      apply sPi_eq_propTrue_of_all (H.prop_isSetoid hrabProp)
+      intro p hp
+      have hrabT : H.rawApp (H.rawApp r a) b = H.propTrue :=
+        (H.prop_proof_irrel hrabProp hp hp).2.2
+      have hQmem : H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 u) hmax)) :=
+        sQuot_mem_USetoid_max_one hS
+      rw [hCanQuot.1 u hu S r hS hr, hCanQuot.2 u hu S r a hS hr ha,
+        hCanQuot.2 u hu S r b hS hr hb,
+        hCanEq (Nat.max 1 u) hmax (H.sQuot S r) a b hQmem
+          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha)
+          (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hb)]
+      have hsEqQ : H.sEq (H.sQuot S r) a b := by
+        rw [SemHierarchy.sQuot, H.sEq_mkSetoid, H.mem_sep]
+        refine ⟨H.pair_mem_prod.mpr ⟨ha, hb⟩, ?_⟩
+        rw [H.fst_pair, H.snd_pair]
+        exact .base (Or.inr hrabT)
+      exact dite_eq_left hsEqQ
+    dsimp only
+    rw [htyProp]
+    exact ⟨H.isSetoid_propTrue, by
+      rw [SemHierarchy.propTrue, SemHierarchy.sDisc, H.car_mkSetoid, H.mem_singleton]⟩
 
 end
 

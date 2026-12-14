@@ -4,8 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.vibesat_solve_bytes_wasm
-public import LeanQbe.T.Examples.Vibesat.Spec.Search.vibesat_preprocess_m6
+public import LeanQbe.T.Examples.Vibesat.Spec.Search
 public import LeanQbe.T.Examples.Kissat.Spec.Search.kissat_search
 public import LeanQbe.T.Examples.Kissat.Spec.Extend.kissat_extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs.kissat_check_model
