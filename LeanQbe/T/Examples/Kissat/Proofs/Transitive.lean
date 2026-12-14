@@ -50,12 +50,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Transitive.specs.map SpecEntry.name).Nodup :=
-  Spec.Transitive.specs_nodup
+    (Spec.Transitive.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Transitive.specs.all SpecEntry.noExit = true :=
-  Spec.Transitive.specs_noExit
+    Spec.Transitive.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -65,7 +64,7 @@ public theorem deps_nodup :
 public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := by
   intro Γ hDeps hOwn
   have hTicks : Γ.Has "kissat_add_ticks" Spec.Tiers.addTicksSpec :=
-    SpecTable.has_at hDeps 0 rfl Spec.Tiers.addTicksSpec_xfree
+    SpecTable.has_at hDeps 0 rfl (by unfold Spec.Tiers.addTicksSpec; xfree)
   have hDel : Γ.Has "kissat_remove_binary_watch" (removeBinWatchCtxSpec EmpCtx) :=
     SpecTable.has_at hDeps 1 rfl (by unfold removeBinWatchCtxSpec; xfree)
   have hAu : Γ.Has "kissat_assign_unit" (assignUnitCtxSpec EmpCtx) :=
@@ -80,9 +79,12 @@ public theorem cert : SegCert deps Src.Transitive.fns Spec.Transitive.specs := b
     SpecTable.has_at hDeps 6 rfl (by unfold defragVectorsCtxSpec; xfree)
   have hFlush : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
     SpecTable.has_at hDeps 7 rfl Spec.PropSearch.flushTrailSpec_xfree
-  have hLess := has_kissat_transitive_less hOwn
-  have hSort := has_kissat_transitive_sort_candidates hOwn
-  have hLit := has_kissat_transitive_reduce_literal hOwn
+  have hLess : Γ.Has "kissat_transitive_less" transitiveLessSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hSort : Γ.Has "kissat_transitive_sort_candidates" transitiveSortCandidatesSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hLit : Γ.Has "kissat_transitive_reduce_literal" transitiveReduceLiteralSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
   simp only [Src.Transitive.fns, Spec.Transitive.specs]
   refine ⟨?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_transitive_reduce_literal_wp Γ hTicks hDel hAu⟩

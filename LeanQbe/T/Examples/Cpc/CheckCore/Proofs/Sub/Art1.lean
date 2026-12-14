@@ -60,14 +60,14 @@ open LeanQbe.T.Examples.Cpc.CheckCore.Proofs LeanQbe.T.Examples.Cpc.CheckCore.Pr
 open scoped LeanQbe.T.FC
 
 scoped fc_recipe! artC0CallR (h) :=
-  "(try c0_hstraight); apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h"
+  "fsteps_straight; apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply $h"
 scoped fc_recipe! artJzrR (e h) := "
-  (try c0_hstraight)
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun $h => ?_"
+  fsteps_straight
+  refine wp_jnz_split' (fun _ => by fsteps_straight; exact $e) fun $h => ?_"
 scoped fc_recipe! artJzrAnonR (e) := "
-  (try c0_hstraight)
-  refine wp_jnz_split' (fun _ => by c0_hfast_nogrp_nobound; exact $e) fun _ => ?_"
-scoped macro "c0s" : tactic => `(tactic| (try c0_hstraight))
+  fsteps_straight
+  refine wp_jnz_split' (fun _ => by fsteps_straight; exact $e) fun _ => ?_"
+scoped macro "c0s" : tactic => `(tactic| fsteps_straight)
 scoped macro "c0fg" : tactic => `(tactic| c0_hfast_nogrp_nobound)
 scoped macro "c0call " h:fcRecipeArg : tactic => `(tactic| frecipe artC0CallR $h)
 scoped macro "jzr " e:term:max "," h:fcRecipeArg : tactic => `(tactic| frecipe artJzrR ($e) $h)

@@ -79,12 +79,15 @@ public theorem cert : SegCert deps Src.Internal.fns Spec.Internal.specs := by
     SpecTable.has_at hFloat 7 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
     SpecTable.has_at hFloat 4 rfl (by xfree)
-  have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
-  have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
+  have hWmGet : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
+    SpecTable.has_at hFloat 14 rfl (by xfree)
+  have hWmSet : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
+    SpecTable.has_at hFloat 15 rfl (by xfree)
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLimits 14 rfl (by xfree)
-  have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
+  have hTiersInit : Γ.Has "kissat_tiers_init" Spec.Tiers.tiersInitSpec :=
+    SpecTable.has_at hTiers 0 rfl (by xfree)
   have hZt1 : Γ.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
     SpecTable.has_at hrows 0 rfl (by xfree)
   have hZt2 : Γ.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=
@@ -140,12 +143,15 @@ public theorem fullCert : SegCert deps Src.Internal.fns Spec.Internal.fullSpecs 
     SpecTable.has_at hFloat 7 rfl (by xfree)
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec :=
     SpecTable.has_at hFloat 4 rfl (by xfree)
-  have hWmGet := Spec.Float64.has_kissat_get_watermark4 hFloat
-  have hWmSet := Spec.Float64.has_kissat_set_watermark4 hFloat
+  have hWmGet : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
+    SpecTable.has_at hFloat 14 rfl (by xfree)
+  have hWmSet : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
+    SpecTable.has_at hFloat 15 rfl (by xfree)
   have hPush := Spec.Heap.has_kissat_push_heap hHeap
   have hMark : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
     SpecTable.has_at hLimits 14 rfl (by xfree)
-  have hTiersInit := Spec.Tiers.has_kissat_tiers_init hTiers
+  have hTiersInit : Γ.Has "kissat_tiers_init" Spec.Tiers.tiersInitSpec :=
+    SpecTable.has_at hTiers 0 rfl (by xfree)
   have hZt1 : Γ.Has "kissat_zero_tables_part1" kissatZeroTables1Spec :=
     SpecTable.has_at hrows 0 rfl (by xfree)
   have hZt2 : Γ.Has "kissat_zero_tables_part2" kissatZeroTables2Spec :=

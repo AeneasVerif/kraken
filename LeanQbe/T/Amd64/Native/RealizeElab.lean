@@ -65,16 +65,18 @@ private def emitShardedX64ImageAndChecks (imgNm : Name) (progE exportsE : Lean.E
   let progTy := mkConst ``_root_.Program
   let shards ← liftTermElabM <| emitProgShards shardNs dirTy progTy progE plan
   let numShards := shards.dsConsts.size
-  let mut skConsts : Array Lean.Expr := Array.mkEmpty numShards
+  let mut shardItems : Array (Array X64SketchItem) := Array.mkEmpty numShards
+  let mut sketches : Array (Nat × Nat × Array (String × Nat)) := Array.mkEmpty numShards
   for j in [:numShards] do
-    let skNm := shardNs ++ Name.mkSimple s!"sk{j}"
-    liftTermElabM <| emitX64SketchShard skNm rcE shards.dsConsts[j]!
-    skConsts := skConsts.push (mkConst skNm)
+    let (items, byteLen, brEnd) ← liftTermElabM <| sketchProgram rcE shards.dsConsts[j]!
+    let lbls := items.filterMap fun it => if it.kind == 0 then some (it.name, it.pc) else none
+    shardItems := shardItems.push items
+    sketches := sketches.push (byteLen, brEnd, lbls)
   let metaNm := shardNs ++ `meta
-  let sksE := mkListExpr (mkConst ``X64ChunkSketch) skConsts.toList
-  let nLabels ← liftTermElabM do
-    emitX64ImgMeta metaNm sksE exportsE (sortSlices := 1) (emitSorted := false)
-    natOf "qbe_realize" "nLabels" (mkConst (metaNm ++ `nLabels))
+  let (labels, idxOf, starts) ← liftTermElabM <|
+    emitX64ImgMetaFromSketches metaNm sketches exportsE (sortSlices := 1) (emitSorted := false)
+      (exposeMeta := false) (emitStarts := false)
+  let nLabels := labels.size
   let sortedNm := shardNs ++ `sorted
   if nLabels == 0 then
     liftTermElabM <| emitX64ChainSorted sortedNm metaNm #[]
@@ -86,22 +88,25 @@ private def emitShardedX64ImageAndChecks (imgNm : Name) (progE exportsE : Lean.E
       liftTermElabM <| emitX64SortedShard sNm metaNm j nSort
       sortConsts := sortConsts.push (mkConst sNm)
     liftTermElabM <| emitX64ChainSorted sortedNm metaNm sortConsts
+  let totalLen := starts[numShards]!.1
+  let mut acc := 1 <<< (8 * totalLen)
   let mut encNms : Array Name := Array.mkEmpty numShards
-  let mut encRawConsts : Array Lean.Expr := Array.mkEmpty numShards
   for j in [:numShards] do
     let encNm := shardNs ++ Name.mkSimple s!"enc{j}"
-    liftTermElabM <| emitX64EncodeShard encNm rcE shards.dsConsts[j]! metaNm j
+    let range := (starts[j]!, starts[j + 1]!)
+    let rawVal ← liftTermElabM <|
+      emitX64EncodeShardFromItems encNm rcE shardItems[j]! labels idxOf range j
+    acc := acc + (rawVal <<< (8 * range.1.1))
     encNms := encNms.push encNm
-    encRawConsts := encRawConsts.push (mkConst (encNm ++ `rawNat))
-  let encsE := mkListExpr (mkConst ``Nat) encRawConsts.toList
-  liftTermElabM <| emitX64ImgLit imgNm metaNm encsE exportsE
+  liftTermElabM <| emitX64ImgLitFromAcc imgNm metaNm acc totalLen exportsE
   let mut chkConsts : Array Lean.Expr := Array.mkEmpty numShards
   for j in [:numShards] do
     let chkNm := shardNs ++ Name.mkSimple s!"chk{j}"
-    liftTermElabM <| emitX64CheckShard chkNm rcE shards.dsConsts[j]! encNms[j]! imgNm metaNm j
+    liftTermElabM <| emitX64CheckShardWithRange chkNm rcE shards.dsConsts[j]! encNms[j]! imgNm
+      metaNm (starts[j]!, starts[j + 1]!)
     chkConsts := chkConsts.push (mkConst chkNm)
-  liftTermElabM <| emitX64ChainImage imgNm metaNm rcE progE shards.chunksListE chkConsts
-    (mkConst shards.codeEqFlatNm) (sortedPf? := some (mkConst sortedNm))
+  liftTermElabM <| emitX64ChainImageWithStarts imgNm metaNm rcE progE shards.chunksListE chkConsts
+    (mkConst shards.codeEqFlatNm) starts (sortedPf? := some (mkConst sortedNm))
   let abiProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "abiClean" dirTy progTy progE
     ``LeanQbe.T.Amd64.Native.abiClean ``LeanQbe.T.Amd64.Native.abiClean_flatten shards
   let relProgNm ← liftTermElabM <| emitShardedBoolPred shardNs "noBareRel" dirTy progTy progE

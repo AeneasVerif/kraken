@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Definition
-public import LeanQbe.T.Examples.Kissat.Spec.Definition.kissat_def_certify_unit
+public import LeanQbe.T.Examples.Kissat.Spec.Definition
 public import LeanQbe.T.Examples.Kissat.Proofs.Definition.FbPhase2
 import LeanQbe.T.Logic.FrameCalc
 import LeanQbe.T.Logic.FrameCalc.Std.C0

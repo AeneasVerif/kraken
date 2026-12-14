@@ -9,8 +9,8 @@ public import LeanQbe.T.Examples.Kissat.Spec.Lucky
 public import LeanQbe.T.Examples.Kissat.Spec.Compact
 public import LeanQbe.T.Examples.Kissat.Spec.Extend
 public import LeanQbe.T.Examples.Kissat.Spec.Dimacs
-public import LeanQbe.T.Examples.Kissat.Spec.Analyze.kissat_analyze
-public import LeanQbe.T.Examples.Kissat.Spec.Reduce.kissat_reduce
+public import LeanQbe.T.Examples.Kissat.Spec.Analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_trail
 public import LeanQbe.T.Examples.Kissat.Spec.Eliminate.kissat_has_elim_candidates
 public import LeanQbe.T.Examples.Kissat.Spec.Search

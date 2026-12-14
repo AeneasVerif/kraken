@@ -518,27 +518,21 @@ theorem ball_aluKinds {P : AluKind → Prop} :
 theorem ball_allConds {P : CondCode → Prop} : (∀ cc ∈ allConds, P cc) ↔ ∀ cc, P cc :=
   ⟨fun h cc => h cc (mem_allConds cc), fun h cc _ => h cc⟩
 
-fc_recipe! hasFormSpecAuto1R (cs) := "
-  exact hasFormSpec_of_chunks $cs
-    (fun c hc => by
-      simp only [ruleChunksList, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
-      grind) (by decide)"
-
-fc_recipe! hasFormSpecAuto2R (pf cs) := "
-  have hfs_ok := $pf
-  simp only [Bool.and_eq_true, List.all_eq_true, Prod.forall,
-    ball_true_false, ball_false_true, ball_aluKinds, ball_allConds] at hfs_ok
-  exact hasFormSpec_of_chunks $cs
-    (fun c hc => by
-      simp only [ruleChunksList, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢
-      grind) (by grind)"
-
-syntax "has_form_spec_auto" term:max (ppSpace term:max)? : tactic
-macro_rules
-  | `(tactic| has_form_spec_auto $cs:term) =>
-    `(tactic| frecipe LeanQbe.T.Amd64.AsmV2.hasFormSpecAuto1R ($cs))
-  | `(tactic| has_form_spec_auto $pf:term $cs:term) =>
-    `(tactic| frecipe LeanQbe.T.Amd64.AsmV2.hasFormSpecAuto2R ($pf) ($cs))
+fc_recipe! hasFormSpecAuto1R (cs) := "exact hasFormSpec_of_chunks ($cs) (fun c hc => by \
+  simp only [ruleChunksList, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢; grind) (by decide)"
+fc_recipe! hasFormSpecAuto2R (pf cs) := "have hfs_ok := ($pf); \
+  simp only [Bool.and_eq_true, List.all_eq_true, Prod.forall, \
+    ball_true_false, ball_false_true, ball_aluKinds, ball_allConds] at hfs_ok; \
+  exact hasFormSpec_of_chunks ($cs) (fun c hc => by \
+    simp only [ruleChunksList, List.mem_cons, List.not_mem_nil, or_false] at hc ⊢; grind) \
+    (by grind)"
+syntax (name := hasFormSpecAutoTac) "has_form_spec_auto" term:max (ppSpace term:max)? : tactic
+private meta def instrRunRecipe (nm : Lean.Name) (args : Array Lean.Syntax := #[]) :
+    Lean.Elab.Tactic.TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (Lean.mkIdent (`LeanQbe.T.Amd64.AsmV2 ++ nm)) args
+@[tactic hasFormSpecAutoTac] public meta def evalHasFormSpecAuto : Lean.Elab.Tactic.Tactic :=
+  fun s => if s[2].isNone then instrRunRecipe `hasFormSpecAuto1R #[s[1]]
+    else instrRunRecipe `hasFormSpecAuto2R #[s[1], s[2][0]]
 
 private theorem aluImmDescs_ok :
     ([AluKind.add, .or, .adc, .sbb, .and, .sub, .xor, .cmp].all fun k =>
@@ -610,42 +604,28 @@ public theorem rolesUseZmm_of_rolesHasVec_false {rs : List OpRole} (h : rolesHas
     simp only [rolesHasVec, rolesUseZmm, List.any_cons, Bool.or_eq_false_iff] at h ⊢
     exact ⟨by cases r <;> first | rfl | exact absurd h.1 (by decide), ih h.2⟩
 
-fc_recipe! autoNoAdxLeafR := "
-  first
-    | rfl | decide
-    | (simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, aluImmDesc_iclass,
-         aluRegRmDesc_iclass, aluMemSrcDesc_iclass, aluInfo_iclass_ne_adcx,
-         aluInfo_iclass_ne_adox, condIclass_ne_adx, ne_eq, not_false_eq_true, and_self]; done)
-    | (simp; try (simp only [List.mem_cons, List.not_mem_nil, or_false, not_or,
-         Bool.or_eq_false_iff, beq_eq_false_iff_ne] at *; grind); done)"
-
-fc_recipe! autoNoAdxR := "
-  try dsimp +zetaDelta
-  first | frecipe autoNoAdxLeafR | (repeat' split <;> frecipe autoNoAdxLeafR)"
-
-fc_recipe! autoNoVec66LeafR := "
-  first
-    | rfl | decide
-    | (simp only [Bool.and_eq_false_iff, aluInfo_isRefining66, or_true]; done)
-    | (simp; try (simp only [Bool.and_eq_false_iff] at *; grind); done)"
-
-fc_recipe! autoNoVec66R := "
-  try dsimp +zetaDelta
-  first | frecipe autoNoVec66LeafR | (repeat' split <;> frecipe autoNoVec66LeafR)"
-
-fc_recipe! autoNoZmmLeafR := "
-  first
-    | rfl | decide
-    | (apply rolesUseZmm_of_rolesHasVec_false; first | rfl | decide | (simp; done))
-    | (simp; try grind; done)"
-
-fc_recipe! autoNoZmmR := "
-  try dsimp +zetaDelta
-  first | frecipe autoNoZmmLeafR | (repeat' split <;> frecipe autoNoZmmLeafR)"
-
-macro "auto_no_adx" : tactic => `(tactic| frecipe LeanQbe.T.Amd64.AsmV2.autoNoAdxR)
-macro "auto_no_vec66" : tactic => `(tactic| frecipe LeanQbe.T.Amd64.AsmV2.autoNoVec66R)
-macro "auto_no_zmm" : tactic => `(tactic| frecipe LeanQbe.T.Amd64.AsmV2.autoNoZmmR)
+fc_recipe! autoSplitLeafR (leaf) :=
+  "(try dsimp +zetaDelta); first | frecipe $leaf | (repeat' split <;> frecipe $leaf)"
+fc_recipe! autoNoAdxLeafR := "first | rfl | decide \
+  | (simp only [Bool.or_eq_false_iff, beq_eq_false_iff_ne, aluImmDesc_iclass, \
+       aluRegRmDesc_iclass, aluMemSrcDesc_iclass, aluInfo_iclass_ne_adcx, \
+       aluInfo_iclass_ne_adox, condIclass_ne_adx, ne_eq, not_false_eq_true, and_self]; done) \
+  | (simp; try (simp only [List.mem_cons, List.not_mem_nil, or_false, not_or, \
+       Bool.or_eq_false_iff, beq_eq_false_iff_ne] at *; grind); done)"
+fc_recipe! autoNoVec66LeafR := "first | rfl | decide \
+  | (simp only [Bool.and_eq_false_iff, aluInfo_isRefining66, or_true]; done) \
+  | (simp; try (simp only [Bool.and_eq_false_iff] at *; grind); done)"
+fc_recipe! autoNoZmmLeafR := "first | rfl | decide \
+  | (apply rolesUseZmm_of_rolesHasVec_false; first | rfl | decide | (simp; done)) \
+  | (simp; try grind; done)"
+syntax (name := autoNoAdxTac) "auto_no_adx" : tactic
+syntax (name := autoNoVec66Tac) "auto_no_vec66" : tactic
+syntax (name := autoNoZmmTac) "auto_no_zmm" : tactic
+private meta def runSplitLeaf (nm : Lean.Name) : Lean.Elab.Tactic.Tactic := fun _ =>
+  instrRunRecipe `autoSplitLeafR #[Lean.mkIdent (`LeanQbe.T.Amd64.AsmV2 ++ nm)]
+@[tactic autoNoAdxTac] public meta def evalAutoNoAdx := runSplitLeaf `autoNoAdxLeafR
+@[tactic autoNoVec66Tac] public meta def evalAutoNoVec66 := runSplitLeaf `autoNoVec66LeafR
+@[tactic autoNoZmmTac] public meta def evalAutoNoZmm := runSplitLeaf `autoNoZmmLeafR
 
 theorem mkLegacySpine_eosz {p : EncPacket} {d : XedFormDesc} {isOne isRel : Bool}
     {env : FieldEnv} {w : Width} {hF3 rBit : Bool} {rm : Rm} {e8 : Bool}

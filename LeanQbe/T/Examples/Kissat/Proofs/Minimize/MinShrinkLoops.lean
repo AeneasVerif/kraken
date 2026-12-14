@@ -4,9 +4,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_mark
-public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_shrink_block
-public import LeanQbe.T.Examples.Kissat.Spec.Minimize.kissat_minimize_literal
+public import LeanQbe.T.Examples.Kissat.Spec.Minimize
 public import LeanQbe.T.Examples.Kissat.Proofs.Minimize.MinShrinkHelpers
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.BvIndex

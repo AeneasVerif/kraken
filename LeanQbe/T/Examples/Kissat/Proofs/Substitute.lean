@@ -273,7 +273,8 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hTiers : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hExt := hDeps.right
   have hArenaNext := Spec.Arena.has_kissat_arena_next hArena
-  have hWeakenBin := Spec.Extend.has_kissat_weaken_binary hExtend
+  have hWeakenBin : Γ.Has "kissat_weaken_binary" Spec.Extend.weakenBinarySpec :=
+    SpecTable.has_at hExtend 0 rfl (by xfree)
   have hDeact : Γ.Has "kissat_deactivate_variable" Spec.Backtrack.kissatDeactivateVariableSpec :=
     SpecTable.has_at hExt 0 rfl (by xfree)
   have hAssignUnit : Γ.Has "kissat_assign_unit" Spec.Clause.assignUnitSpec :=
@@ -287,16 +288,26 @@ public theorem cert : SegCert deps Src.Substitute.fns Spec.Substitute.specs := b
   have hBacktrack : Γ.Has "kissat_backtrack" substBacktrackSpec :=
     SpecTable.has_at hExt 1 rfl substBacktrackSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    SpecTable.has_at hCollect 4 rfl Spec.Collect.watchLargeClausesSpec_xfree
-  have hProp := Spec.PropSearch.has_kissat_search_propagate hPropSearch
-  have hFlushTrail := Spec.PropSearch.has_kissat_flush_trail hPropSearch
-  have hGetWm4 := Spec.Float64.has_kissat_get_watermark4 hFloat64
-  have hSetWm4 := Spec.Float64.has_kissat_set_watermark4 hFloat64
+    SpecTable.has_at hCollect 4 rfl (by xfree)
+  have hProp : Γ.Has "kissat_search_propagate" Spec.PropSearch.searchPropagateSpec :=
+    SpecTable.has_at hPropSearch 5 rfl (by xfree)
+  have hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
+    SpecTable.has_at hPropSearch 6 rfl (by xfree)
+  have hGetWm4 : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
+    SpecTable.has_at hFloat64 14 rfl (by xfree)
+  have hSetWm4 : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
+    SpecTable.has_at hFloat64 15 rfl (by xfree)
   have hF64From : Γ.Has "f64u_from_u64" Spec.Float64.f64uFromU64Spec :=
     SpecTable.has_at hFloat64 8 rfl (by xfree)
-  have hF64Mul := Spec.Float64.has_f64u_mul hFloat64
-  have hF64To := Spec.Float64.has_f64u_to_u64 hFloat64
-  have hGetWm := Spec.Tiers.has_kissat_get_watermark hTiers
+  have hF64Mul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec :=
+    SpecTable.has_at hFloat64 5 rfl (by xfree)
+  have hF64To : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec :=
+    SpecTable.has_at hFloat64 9 rfl (by xfree)
+  have hGetWm : Γ.Has "kissat_get_watermark" Spec.Tiers.getWatermarkSpec :=
+    SpecTable.has_at hTiers 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
   have hPop : Γ.Has "kissat_tarjan_pop_scc" tarjanPopSccSpec :=
     SpecTable.has_at hOwn 0 rfl tarjanPopSccSpec_xfree
   have hTarjan : Γ.Has "kissat_determine_representatives" tarjanSccSpec :=

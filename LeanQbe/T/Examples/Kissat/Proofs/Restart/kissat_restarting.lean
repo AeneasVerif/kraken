@@ -5,8 +5,8 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Restart
-public import LeanQbe.T.Examples.Kissat.Spec.Restart.kissat_restarting
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_sub
+public import LeanQbe.T.Examples.Kissat.Spec.Restart
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_mul
 public import LeanQbe.T.Examples.Kissat.Spec.Limits
 public import LeanQbe.T.Examples.Kissat.Proofs.Restart.Basic

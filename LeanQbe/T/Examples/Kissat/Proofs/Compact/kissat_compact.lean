@@ -419,6 +419,7 @@ private theorem compact_post_rewatch {Γ : Env} {Q : Post [i64]} {X : XPost}
         have hw10 : CoreWitnessInv F0 (stateClausesCore h9 vs9) h10 vs10 :=
           coreWitnessInv_rewatch_arena hw9 har10 hwat10' hsrch10 hperm10
             rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl
+        clear hm10
         sym =>
           fsteps_nogrp
           · ftactic =>

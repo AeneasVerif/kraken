@@ -78,7 +78,8 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
   have hInt : Γ.Sat Spec.Internal.specs := by sat_proj hDeps
   have hHp : Γ.Sat Spec.Heap.specs := by sat_proj hDeps
   have hNext := Arena.has_kissat_arena_next hAr
-  have hAlloc := Arena.has_kissat_allocate_clause hAr
+  have hAlloc : Γ.Has "kissat_allocate_clause" Arena.allocClauseSpec :=
+    SpecTable.has_at hAr 1 rfl (by xfree)
   have hDefrag : Γ.Has "kissat_defrag_vectors" Watch.defragVectorsSpec :=
     SpecTable.has_at hWa 5 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" Watch.pushWatchSpec :=
@@ -97,7 +98,8 @@ public theorem cert : SegCert deps Src.Factor.fns Spec.Factor.specs := by
     SpecTable.has_at hLim 14 rfl (by xfree)
   have hInitFresh : Γ.Has "kissat_init_fresh_variable" Internal.kissatInitFreshVariableSpec :=
     SpecTable.has_at hInt 12 rfl (by xfree)
-  have hBubbleDown := Heap.has_kissat_bubble_down hHp
+  have hBubbleDown : Γ.Has "kissat_bubble_down" Heap.bubbleDownSpec :=
+    SpecTable.has_at hHp 1 rfl Heap.bubbleDownSpec_xfree
   have hCap : Γ.Has "kissat_factor_steps_cap" factorStepsCapSpec :=
     SpecTable.has_at hOwn 0 rfl factorStepsCapSpec_xfree
   have hClines : Γ.Has "kissat_factor_clause_lines" factorClauseLinesSpec :=

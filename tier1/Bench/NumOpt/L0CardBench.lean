@@ -46,6 +46,7 @@ private def l0CardGramP : Nat := 256
 private def l0CardResP : Nat := 2048
 private def l0CardCacheCols : Nat := 512
 private def l0CardMaxWs : Nat := 64
+private def l0CardMaxCuts : Nat := 16
 private def l0CardMaxTree : Nat := 131072
 private def l0CardMaxFix : Nat := 524288
 private def l0CardCfgHdr : Nat := 56
@@ -73,7 +74,7 @@ private def l0CardWorkBytes (n p kMax poolM : Nat) : Nat :=
   else
     let ps := cAlign8 p
     let sz0 := l0CardOutHdr + p * 8 + poolM * 16 +
-      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1296 + 7 * p * 8
+      cAlign8 (poolM * kMax * 4) + poolM * kMax * 8 + 104 + 1568 + 7 * p * 8
     let szGram :=
       if p <= l0CardGramP then 2 * p * p * 8
       else if p <= l0CardResP then
@@ -81,12 +82,15 @@ private def l0CardWorkBytes (n p kMax poolM : Nat) : Nat :=
           l0CardCacheCols * 8 + cAlign8 (p * 4)
       else 0
     let szSos := 4 * cAlign8 (p * 4) + cAlign8 ((p + 1) * 4)
+    let szMc := l0CardMaxCuts * n * 8 + l0CardMaxCuts * p * 8 + p * 8 +
+      5 * l0CardMaxCuts * 8 + 2 * cAlign8 (p * 4) +
+      cAlign8 (l0CardMaxCuts * (l0CardMaxK + 2) * 4) + cAlign8 (l0CardMaxCuts * 4)
     let szRest := 5 * n * 8 + 16 * p * 8 + szSos + 5 * ps +
       15 * l0CardMaxWs * 8 + 2 * l0CardMaxWs * l0CardMaxWs * 8 +
       (l0CardMaxK + 4) * 8 + 64 * 8 + 64 * 4 + 32 +
       7 * (l0CardMaxK + 2) * 8 +
       16 * (l0CardMaxK + 2) * 8 +
-      l0CardMaxTree * 56 + l0CardMaxTree * 16 + l0CardMaxFix * 8
+      l0CardMaxTree * 56 + l0CardMaxTree * 16 + l0CardMaxFix * 8 + szMc
     sz0 + szGram + szRest
 
 private def l0CardPathWorkBytes (n p qMax : Nat) : Nat :=
@@ -1200,10 +1204,10 @@ public def main (args : List String) : IO UInt32 := do
   let (chkImg, chkEntryNm, chkTag) :=
     if useAvx512 then
       (bwenL0CardCheckerAvx512Img, "bwen_l0_card_check_v8_bytes",
-       "EVEX-512 `bwenL0CardCheckerAvx512Img`, 39 fns")
+       "EVEX-512 `bwenL0CardCheckerAvx512Img`, 44 fns")
     else
       (bwenL0CardCheckerImg, "bwen_l0_card_check_bytes",
-       "AVX2 `bwenL0CardCheckerImg`, 37 fns")
+       "AVX2 `bwenL0CardCheckerImg`, 42 fns")
   let some chkOff := chkImg.entry? chkEntryNm
     | throw (IO.userError s!"checker image missing {chkEntryNm}")
   let t0 ← IO.monoNanosNow

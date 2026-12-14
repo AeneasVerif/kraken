@@ -7,6 +7,8 @@ module
 public import LeanQbe.T.Logic.BvBits
 meta import LeanQbe.T.Logic.BvBits
 public meta import LeanQbe.T.Logic.BvBitCoreTactics
+meta import Lean.Elab.Tactic.Omega
+meta import Lean.Elab.Tactic.Grind.Main
 
 /-!
 # `BvBits` Meta Tactic Engine (`LeanQbe.T.Logic.BvBitsTactics`)
@@ -173,52 +175,43 @@ private def collectConnectedPropHyps (mvar : MVarId) : MetaM (Array FVarId) :=
 
 private def runClearExceptImpl (explicitHyps : Option (Array (TSyntax `term))) :
     TacticM Unit := do
-  if (← getGoals).isEmpty then return
-  let g ← getMainGoal
+  let g :: _ ← getGoals | return
   let gPruned ← g.withContext do
-    let mut cur := g
-    let mut keep : FVarIdSet := {}
-    let mut idx : Nat := 0
+    let mut (cur, keep, idx) := (g, ({} : FVarIdSet), (0 : Nat))
     match explicitHyps with
     | some hs =>
       for stx in hs do
         let e ← cur.withContext do
-          let t ← Term.elabTerm stx none
-          Term.synthesizeSyntheticMVarsNoPostponing
+          let t ← Term.elabTerm stx none; Term.synthesizeSyntheticMVarsNoPostponing
           return (← instantiateMVars t).consumeMData
-        if e.isFVar then
-          keep := keep.insert e.fvarId!
+        if e.isFVar then keep := keep.insert e.fvarId!
         else
-          let ty ← cur.withContext do instantiateMVars (← inferType e)
-          cur ← cur.assert (Name.mkSimple s!"_clear_keep_{idx}") ty e
-          let (fid, cur') ← cur.intro1P
+          let ty ← cur.withContext (instantiateMVars (← inferType e))
+          let (fid, cur') ← (← cur.assert (Name.mkSimple s!"_clear_keep_{idx}") ty e).intro1P
           cur := cur'; keep := keep.insert fid; idx := idx + 1
-    | none =>
-      for fid in ← collectConnectedPropHyps g do
-        keep := keep.insert fid
+    | none => for fid in ← collectConnectedPropHyps g do keep := keep.insert fid
     cur.withContext do
       let tgt ← instantiateMVars (← cur.getType)
       let closure := depClosure (← getLCtx) (collectExprFVars tgt keep)
       let mut toClear : Array FVarId := #[]
       for d in ← getLCtx do
-        if !d.isImplementationDetail && !closure.contains d.fvarId then
-          if (← isProp d.type) || d.isLet then
-            toClear := toClear.push d.fvarId
+        if !d.isImplementationDetail && !closure.contains d.fvarId &&
+            ((← isProp d.type) || d.isLet) then
+          toClear := toClear.push d.fvarId
       cur.tryClearMany toClear
   replaceMainGoal [gPruned]
 
 @[tactic clearExceptAutoTac] public def evalClearExceptAuto : Tactic := fun _ =>
   runClearExceptImpl none
 
-@[tactic clearExceptListTac] public def evalClearExceptList : Tactic := fun stx => do
-  let `(tactic| clearexcept [ $hs,* ]) := stx | throwUnsupportedSyntax
-  runClearExceptImpl (some hs.getElems)
+@[tactic clearExceptListTac] public def evalClearExceptList : Tactic := fun stx =>
+  runClearExceptImpl (some (stx[2].getSepArgs.map (⟨·⟩)))
 
 private def injectBitHyps (mvar : MVarId) : MetaM (MVarId × Array FVarId) :=
   injectBitHypsCore bvBitsCoreLemmas "_bvbits" mvar
 
-private def bitNormBaseConsts : Array Name :=
-  bitGetLsbDCommonConsts ++ #[
+private def bitNormBaseConsts : List Name :=
+  bitGetLsbDCommonConsts.toList ++ [
     ``LeanQbe.T.BvHom.extractLsb'_zero_eq_setWidth,
     ``BitVec.getLsbD_rotateLeft, ``BitVec.getLsbD_rotateRight,
     ``BitVec.getLsbD_reverse, ``BitVec.getLsbD_replicate, ``BitVec.getLsbD_cons,
@@ -226,7 +219,26 @@ private def bitNormBaseConsts : Array Name :=
     ``LeanQbe.T.bv_getLsbD_ofNat_two_pow, ``LeanQbe.T.bv_getLsbD_ofNat_two_pow_sub_one
   ]
 
-private def runBitNormOnCurrent (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma))
+private def bvCmpSimpConsts : List Name := [
+  ``BitVec.ult_eq_decide, ``BitVec.ule_eq_decide,
+  ``BitVec.slt_eq_decide, ``BitVec.sle_eq_decide,
+  ``decide_eq_true_eq, ``Bool.decide_eq_false, ``decide_eq_false_iff_not
+]
+
+private def runGrindHom : TacticM Unit := do
+  evalGrindCore (← getRef) { hom := true } none none none
+
+private def runBvOmega : TacticM Unit := do
+  let thms ← Elab.Tactic.Omega.bitvec_to_nat.getTheorems
+  let sps ← match ← Simp.getSimprocExtension? `bitvec_to_nat with
+    | some pExt => pure #[← pExt.getSimprocs] | none => pure #[]
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false, implicitDefEqProofs := false })
+    (simpTheorems := #[thms])
+  try let _ ← simpLocation ctx sps none .wildcard catch _ => pure ()
+  for g in ← getUnsolvedGoals do setGoals [g]; Elab.Tactic.Omega.omegaDefault
+  setGoals []
+
+private def runBitNormOnCurrent (extraOpt : Syntax)
     (hypFVars : Array FVarId) (useLaneSimproc : Bool := false) : TacticM Unit := do
   if (← getUnsolvedGoals).isEmpty then return
   let g ← getMainGoal
@@ -234,80 +246,64 @@ private def runBitNormOnCurrent (extra : Array (TSyntax `Lean.Parser.Tactic.simp
     let mut thms ← match (← getSimpExtension? `bv_bit_simp) with
       | some ext => ext.getTheorems
       | none => pure {}
-    for c in bitNormBaseConsts do
-      thms ← thms.addConst c
+    for c in bitNormBaseConsts do thms ← thms.addConst c
     let mut simprocs : Simp.Simprocs := {}
-    if let some pExt ← Simp.getSimprocExtension? `bv_bit_simp then
-      simprocs ← pExt.getSimprocs
+    if let some pExt ← Simp.getSimprocExtension? `bv_bit_simp then simprocs ← pExt.getSimprocs
     simprocs ← simprocs.add ``bvBitsLitGetLsbDSimproc false
-    if useLaneSimproc then
-      simprocs ← simprocs.add ``bvBitsLaneArithSimproc true
+    if useLaneSimproc then simprocs ← simprocs.add ``bvBitsLaneArithSimproc true
     let ctx ← Simp.mkContext
       (config := { failIfUnchanged := false, zeta := true, zetaDelta := true, maxSteps := 100000 })
       (simpTheorems := #[thms])
     let liveHyps ← hypFVars.filterM fun fid => return (← fid.findDecl?).isSome
-    let (res?, _) ← simpGoal g ctx #[simprocs] (simplifyTarget := true) (fvarIdsToSimp := liveHyps)
-    return res?
+    return (← simpGoal g ctx #[simprocs] (simplifyTarget := true) (fvarIdsToSimp := liveHyps)).1
   match res? with
   | none => replaceMainGoal []
   | some (_, g') =>
     replaceMainGoal [g']
-    if !extra.isEmpty then
-      evalTactic (← `(tactic| try simp (config := { failIfUnchanged := false }) only [$extra,*]))
+    if !extraOpt.isNone then
+      let ctx0 ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[{}])
+      let r ← elabSimpArgs extraOpt ctx0 #[] false .simp
+      try let _ ← simpLocation r.ctx r.simprocs none (.targets #[] true) catch _ => pure ()
 
 private def tryCloseTac (tac : TacticM Unit) : TacticM Bool := do
   let s ← saveState
-  try
-    tac
-    if (← getUnsolvedGoals).isEmpty then return true
-    s.restore; return false
+  try tac; if (← getUnsolvedGoals).isEmpty then return true else s.restore; return false
   catch _ => s.restore; return false
 
-private def tryCloseBvNe (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) :
-    TacticM Bool :=
-  tryCloseTac do
-    let some (g2, hyps) ← prepBvNeGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
-    replaceMainGoal [g2]; runBitNormOnCurrent extra hyps
-    evalTactic (← `(tactic| grind (hom := true)))
+private def tryCloseBvNe (extraOpt : Syntax) : TacticM Bool := tryCloseTac do
+  let some (g2, hyps) ← prepBvNeGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
+  replaceMainGoal [g2]; runBitNormOnCurrent extraOpt hyps; runGrindHom
 
-private def tryReducibleRefl : TacticM Bool := do
-  if (← getUnsolvedGoals).isEmpty then return true
-  let g ← getMainGoal
-  let some (_, lhs, rhs) ← g.withContext (unwrapEq? (← g.getType)) | return false
-  if ← g.withContext (withoutModifyingState (withReducible (isDefEq lhs rhs))) then
-    if ← g.withContext (withReducible (isDefEq lhs rhs)) then
-      g.assign (← g.withContext (mkEqRefl lhs)); replaceMainGoal []; return true
-  return false
+private def tryReducibleRefl : TacticM Bool := tryCloseTac do
+  let g :: _ ← getGoals | return
+  let some (_, lhs, rhs) ← g.withContext (unwrapEq? (← g.getType)) | failure
+  g.withContext do
+    unless ← withReducible (isDefEq lhs rhs) do failure
+    g.assign (← mkEqRefl lhs)
+  replaceMainGoal []
 
 private def exprPrefersByteLanes (e : Lean.Expr) : Bool :=
   (e.find? fun sub =>
     if sub.isAppOfArity ``HShiftLeft.hShiftLeft 6 || sub.isAppOfArity ``HShiftRight.hShiftRight 6 ||
         sub.isAppOfArity ``HDiv.hDiv 6 || sub.isAppOfArity ``HMod.hMod 6 then
-      (sub.getArg! 5 |>.find? fun
-        | .lit (.natVal n) => n ≥ 8 && n % 8 == 0
-        | _ => false).isSome
+      (sub.getArg! 5 |>.find? fun | .lit (.natVal n) => n ≥ 8 && n % 8 == 0 | _ => false).isSome
     else false).isSome
 
-private def tryByteLanes (laneThm : Name)
-    (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) : TacticM Bool :=
-  let closeLeaf (g : MVarId) (eqFVars : Array FVarId) : TacticM Unit := do
-    setGoals [g]; runBitNormOnCurrent extra eqFVars true
-    if !(← getUnsolvedGoals).isEmpty then
-      if !(← tryReducibleRefl) then evalTactic (← `(tactic| first | omega | grind (hom := true)))
-  tryCloseTac do
-    let (gH, eqFVars) ← injectBitHyps (← getMainGoal)
-    let [gExt] ← gH.apply (mkConst ``BitVec.eq_of_getLsbD_eq) | failure
-    for lg in ← gExt.apply (mkConst laneThm) do
-      let (_, lg1) ← lg.intro1P; let (_, lg2) ← lg1.intro1P; closeLeaf lg2 eqFVars
-    setGoals []
+private def closeBitLeaf (extraOpt : Syntax) (eqFVars : Array FVarId) : TacticM Unit := do
+  runBitNormOnCurrent extraOpt eqFVars true
+  if !(← getUnsolvedGoals).isEmpty && !(← tryReducibleRefl) then
+    if !(← tryCloseTac Elab.Tactic.Omega.omegaDefault) then runGrindHom
 
-private def tryDirectBitExt (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) :
-    TacticM Bool :=
-  tryCloseTac do
-    let some (g2, eqFVars) ← prepBitExtGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
-    replaceMainGoal [g2]; runBitNormOnCurrent extra eqFVars true
-    if !(← getUnsolvedGoals).isEmpty then
-      if !(← tryReducibleRefl) then evalTactic (← `(tactic| first | omega | grind (hom := true)))
+private def tryByteLanes (laneThm : Name) (extraOpt : Syntax) : TacticM Bool := tryCloseTac do
+  let (gH, eqFVars) ← injectBitHyps (← getMainGoal)
+  let [gExt] ← gH.apply (mkConst ``BitVec.eq_of_getLsbD_eq) | failure
+  for lg in ← gExt.apply (mkConst laneThm) do
+    setGoals [(← (← lg.intro1P).2.intro1P).2]; closeBitLeaf extraOpt eqFVars
+  setGoals []
+
+private def tryDirectBitExt (extraOpt : Syntax) : TacticM Bool := tryCloseTac do
+  let some (g2, eqFVars) ← prepBitExtGoal bvBitsCoreLemmas "_bvbits" (← getMainGoal) | failure
+  replaceMainGoal [g2]; closeBitLeaf extraOpt eqFVars
 
 private def uintOmegaConsts : List Name :=
   let uArith (u : Name) : List Name :=
@@ -319,12 +315,14 @@ private def uintOmegaConsts : List Name :=
     ``UInt16.toNat_toUInt64, ``UInt32.toNat_toUInt64, ``UInt64.toNat_toUInt32] ++
   uArith ``UInt8 ++ uArith ``UInt16 ++ uArith ``UInt32 ++ uArith ``UInt64
 
-private def exprMentionsUInt (e : Lean.Expr) : Bool :=
-  (e.find? fun
-    | .const nm _ =>
-      nm == ``UInt8 || nm == ``UInt16 || nm == ``UInt32 || nm == ``UInt64 ||
-      nm == ``UInt8.toNat || nm == ``UInt16.toNat || nm == ``UInt32.toNat || nm == ``UInt64.toNat
-    | _ => false).isSome
+private def exprHasConstIn (e : Lean.Expr) (nms : List Name) : Bool :=
+  (e.find? fun | .const nm _ => nms.contains nm | _ => false).isSome
+
+private def uintConsts : List Name :=
+  [``UInt8, ``UInt16, ``UInt32, ``UInt64,
+   ``UInt8.toNat, ``UInt16.toNat, ``UInt32.toNat, ``UInt64.toNat]
+
+private def bvCmpConsts : List Name := [``BitVec.ult, ``BitVec.ule, ``BitVec.slt, ``BitVec.sle]
 
 private def collectLeafUIntTerms (e : Lean.Expr)
     (seen : Std.HashSet (Name × Lean.Expr)) : MetaM (Std.HashSet (Name × Lean.Expr)) := do
@@ -332,89 +330,59 @@ private def collectLeafUIntTerms (e : Lean.Expr)
   e.forEach fun sub => do
     if sub.hasLooseBVars then return
     try
-      let ty ← whnf (← inferType sub)
-      let some nm := ty.constName? | return
-      if nm == ``UInt8 || nm == ``UInt16 || nm == ``UInt32 || nm == ``UInt64 then
+      let some nm := (← whnf (← inferType sub)).constName? | return
+      if [``UInt8, ``UInt16, ``UInt32, ``UInt64].contains nm then
         let fn := sub.getAppFn
-        let isArith := fn.isConstOf ``HAdd.hAdd || fn.isConstOf ``HSub.hSub ||
-          fn.isConstOf ``HMul.hMul || fn.isConstOf ``HDiv.hDiv || fn.isConstOf ``HMod.hMod ||
-          fn.isConstOf ``OfNat.ofNat || fn.isConstOf ``UInt8.ofNat ||
-          fn.isConstOf ``UInt16.ofNat || fn.isConstOf ``UInt32.ofNat ||
-          fn.isConstOf ``UInt64.ofNat
-        if !isArith then
+        if ![``HAdd.hAdd, ``HSub.hSub, ``HMul.hMul, ``HDiv.hDiv, ``HMod.hMod, ``OfNat.ofNat,
+             ``UInt8.ofNat, ``UInt16.ofNat, ``UInt32.ofNat, ``UInt64.ofNat].any fn.isConstOf then
           ref.modify (·.insert (nm, sub))
     catch _ => pure ()
   ref.get
 
-private def tryUIntArithOmega : TacticM Bool :=
-  tryCloseTac do
-    let mut g ← getMainGoal
-    let (uItems, propHyps) ← g.withContext do
-      let mut items ← collectLeafUIntTerms (← g.getType) {}; let mut hyps : Array FVarId := #[]
-      for d in ← getLCtx do
-        if !d.isImplementationDetail && (← isProp d.type) then
-          hyps := hyps.push d.fvarId; items ← collectLeafUIntTerms d.type items
-      pure (items, hyps)
-    let mut idx : Nat := 0
-    for (tyNm, xE) in uItems do
-      let ltThm := tyNm ++ `toNat_lt
-      let prf := mkApp (mkConst ltThm) xE
-      g ← g.assert (Name.mkSimple s!"_u_bnd_{idx}") (← g.withContext (inferType prf)) prf
-      g := (← g.intro1P).2; idx := idx + 1
-    let res? ← g.withContext do
-      let mut thms : SimpTheorems := {}
-      for c in uintOmegaConsts do thms ← thms.addConst c
-      let ctx ← Simp.mkContext (config := { failIfUnchanged := false, maxSteps := 100000 })
-        (simpTheorems := #[thms])
-      let live ← propHyps.filterM fun fid => return (← fid.findDecl?).isSome
-      return (← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := live)).1
-    match res? with
-    | none => replaceMainGoal []
-    | some (_, g') => replaceMainGoal [g']; evalTactic (← `(tactic| omega))
+private def tryUIntArithOmega : TacticM Bool := tryCloseTac do
+  let mut g ← getMainGoal
+  let (uItems, propHyps) ← g.withContext do
+    let mut (items, hyps) := (← collectLeafUIntTerms (← g.getType) {}, (#[] : Array FVarId))
+    for d in ← getLCtx do
+      if !d.isImplementationDetail && (← isProp d.type) then
+        hyps := hyps.push d.fvarId; items ← collectLeafUIntTerms d.type items
+    pure (items, hyps)
+  let mut idx : Nat := 0
+  for (tyNm, xE) in uItems do
+    let prf := mkApp (mkConst (tyNm ++ `toNat_lt)) xE
+    g := (← (← g.assert (Name.mkSimple s!"_u_bnd_{idx}")
+      (← g.withContext (inferType prf)) prf).intro1P).2; idx := idx + 1
+  let res? ← g.withContext do
+    let mut thms : SimpTheorems := {}
+    for c in uintOmegaConsts do thms ← thms.addConst c
+    let ctx ← Simp.mkContext (config := { failIfUnchanged := false, maxSteps := 100000 })
+      (simpTheorems := #[thms])
+    let live ← propHyps.filterM fun fid => return (← fid.findDecl?).isSome
+    return (← simpGoal g ctx #[] (simplifyTarget := true) (fvarIdsToSimp := live)).1
+  match res? with
+  | none => replaceMainGoal []
+  | some (_, g') => replaceMainGoal [g']; Elab.Tactic.Omega.omegaDefault
 
-private def exprMentionsBvCmpBool (e : Lean.Expr) : Bool :=
-  (e.find? fun
-    | .const nm _ =>
-      nm == ``BitVec.ult || nm == ``BitVec.ule || nm == ``BitVec.slt || nm == ``BitVec.sle
-    | _ => false).isSome
+private def tryBvCmpOmega : TacticM Bool := tryCloseTac do
+  let mut thms : SimpTheorems := {}
+  for c in bvCmpSimpConsts do thms ← thms.addConst c
+  let ctx ← Simp.mkContext (config := { failIfUnchanged := false }) (simpTheorems := #[thms])
+  try let _ ← simpLocation ctx #[] none .wildcard catch _ => pure ()
+  if !(← getUnsolvedGoals).isEmpty && !(← tryCloseTac Elab.Tactic.Omega.omegaDefault) then
+    runBvOmega
 
-private partial def solveSingleBvGoal (extra : Array (TSyntax `Lean.Parser.Tactic.simpLemma)) :
-    TacticM Unit := do
-  let g0 :: tail ← getGoals | return
-  setGoals [g0]
-  let mut g := g0
-  let tgt0 := (← g.withContext (instantiateMVars (← g.getType))).consumeMData
-  if tgt0.isAppOfArity ``And 2 then
-    let [g1, g2] ← g.apply (mkConst ``And.intro) | failure
-    setGoals [g1]; solveSingleBvGoal extra
-    let rem1 ← getUnsolvedGoals
-    setGoals [g2]; solveSingleBvGoal extra
-    let rem2 ← getUnsolvedGoals
-    setGoals (rem1 ++ rem2 ++ tail)
-    return
-  if tgt0.isForall || tgt0.isLet then
-    g := (← g.intros).2
-  g ← pruneHeavyGoal g
-  setGoals [g]
-  if ← tryReducibleRefl then setGoals tail; return
-  if ← tryCloseTac (evalTactic (← `(tactic| assumption))) then setGoals tail; return
+private def trySolveBitLeaf (extraOpt : Syntax) (g : MVarId) : TacticM Bool := do
+  if ← tryReducibleRefl then return true
+  if ← tryCloseTac (do (← getMainGoal).assumption; replaceMainGoal []) then return true
   let tgtPruned ← g.withContext (instantiateMVars (← g.getType))
-  if exprMentionsBvCmpBool tgtPruned then
-    if ← tryCloseTac (evalTactic (← `(tactic| (
-        try simp only [BitVec.ult_eq_decide, BitVec.ule_eq_decide,
-          BitVec.slt_eq_decide, BitVec.sle_eq_decide,
-          decide_eq_true_eq, Bool.decide_eq_false, decide_eq_false_iff_not] at *
-        first | omega | bv_omega)))) then
-      setGoals tail; return
+  if exprHasConstIn tgtPruned bvCmpConsts then if ← tryBvCmpOmega then return true
   if !exprHasBitwiseOp tgtPruned then
-    if ← tryCloseTac (evalTactic (← `(tactic| first | omega | bv_omega))) then
-      setGoals tail; return
-    if exprMentionsUInt tgtPruned then
-      if ← tryUIntArithOmega then setGoals tail; return
+    if ← tryCloseTac Elab.Tactic.Omega.omegaDefault then return true
+    if ← tryCloseTac runBvOmega then return true
+    if exprHasConstIn tgtPruned uintConsts then if ← tryUIntArithOmega then return true
   let mut gBv ← getMainGoal
   if let some (α, _, _) ← gBv.withContext (unwrapEq? (← gBv.getType)) then
-    let αR ← gBv.withContext (whnfR α)
-    if let some uEq := uintEqOfToBitVec? αR then
+    if let some uEq := uintEqOfToBitVec? (← gBv.withContext (whnfR α)) then
       if let [g1] ← gBv.apply (mkConst uEq) then replaceMainGoal [g1]; gBv := g1
   if let some (α, _, _) ← gBv.withContext (unwrapEq? (← gBv.getType)) then
     let αR ← gBv.withContext (whnfR α)
@@ -422,23 +390,32 @@ private partial def solveSingleBvGoal (extra : Array (TSyntax `Lean.Parser.Tacti
       let laneThm? := match ← gBv.withContext (Meta.getNatValue? αR.appArg!) with
         | some 16 => some ``nat_byte_lanes_16 | some 24 => some ``nat_byte_lanes_24
         | some 32 => some ``nat_byte_lanes_32 | some 64 => some ``nat_byte_lanes_64 | _ => none
+      let runLanes := match laneThm? with | some t => tryByteLanes t extraOpt | none => pure false
       let prefer := exprPrefersByteLanes (← gBv.withContext (instantiateMVars (← gBv.getType)))
-      let runLanes := match laneThm? with | some t => tryByteLanes t extra | none => pure false
-      if prefer then
-        if ← runLanes then setGoals tail; return
-        if ← tryDirectBitExt extra then setGoals tail; return
-      else
-        if ← tryDirectBitExt extra then setGoals tail; return
-        if ← runLanes then setGoals tail; return
-  if ← tryCloseBvNe extra then setGoals tail; return
-  evalTactic (← `(tactic| first | bv_omega | omega | grind (hom := true)))
-  let rem ← getUnsolvedGoals
-  setGoals (rem ++ tail)
+      let (fst, snd) := if prefer then (runLanes, tryDirectBitExt extraOpt)
+        else (tryDirectBitExt extraOpt, runLanes)
+      if (← fst) || (← snd) then return true
+  tryCloseBvNe extraOpt
 
-@[tactic c0BvBitsTac] public def evalC0BvBits : Tactic := fun stx => do
-  let `(tactic| c0_bv_bits $[ [ $extra,* ] ]?) := stx | throwUnsupportedSyntax
-  let extraArr := extra.map (·.getElems) |>.getD #[]
-  solveSingleBvGoal extraArr
+private partial def solveSingleBvGoal (extraOpt : Syntax) : TacticM Unit := do
+  let g0 :: tail ← getGoals | return
+  setGoals [g0]
+  let mut g := g0
+  let tgt0 := (← g.withContext (instantiateMVars (← g.getType))).consumeMData
+  if tgt0.isAppOfArity ``And 2 then
+    let [g1, g2] ← g.apply (mkConst ``And.intro) | failure
+    setGoals [g1]; solveSingleBvGoal extraOpt; let rem1 ← getUnsolvedGoals
+    setGoals [g2]; solveSingleBvGoal extraOpt; let rem2 ← getUnsolvedGoals
+    setGoals (rem1 ++ rem2 ++ tail); return
+  if tgt0.isForall || tgt0.isLet then g := (← g.intros).2
+  g ← pruneHeavyGoal g; setGoals [g]
+  if ← trySolveBitLeaf extraOpt g then setGoals tail; return
+  if !(← tryCloseTac runBvOmega) && !(← tryCloseTac Elab.Tactic.Omega.omegaDefault) then
+    runGrindHom
+  setGoals ((← getUnsolvedGoals) ++ tail)
+
+@[tactic c0BvBitsTac] public def evalC0BvBits : Tactic := fun stx =>
+  solveSingleBvGoal stx[1]
 
 end
 

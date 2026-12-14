@@ -84,9 +84,9 @@ inductive VEnv.AddDecl : VEnv → VDecl → VEnv → Prop where
       (.forallE (VExpr.apps (.const vNameIff []) [.bvar 1, .bvar 0])
         (VExpr.apps (.const vNameEq [.succ .zero]) [.sort .zero, .bvar 2, .bvar 1])))
 
-/-- Verbatim Lean `4.37.0` (`Init/Prelude.lean:543`) type of `Quot.sound`:
-`∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Eq.{u} (Quot.{u} α r) (Quot.mk.{u} α r a)
-(Quot.mk.{u} α r b)` (`uvars = 1`). -/
+/-- Verbatim Lean `4.38.0` (`Init/Prelude.lean`) type of `Quot.sound`:
+`∀ {α : Sort u} {r : α → α → Prop} {a b : α}, r a b → Eq.{max 1 u} (Quot.{u} α r)
+(Quot.mk.{u} α r a) (Quot.mk.{u} α r b)` (`uvars = 1`). -/
 @[expose] def vQuotSoundType : VExpr :=
   let quotTy := VExpr.apps (.const vNameQuot [.param 0]) [.bvar 4, .bvar 3]
   let mkA := VExpr.apps (.const vNameQuotMk [.param 0]) [.bvar 4, .bvar 3, .bvar 2]
@@ -96,7 +96,7 @@ inductive VEnv.AddDecl : VEnv → VDecl → VEnv → Prop where
       (.forallE (.bvar 1)
         (.forallE (.bvar 2)
           (.forallE (VExpr.apps (.bvar 2) [.bvar 1, .bvar 0])
-            (VExpr.apps (.const vNameEq [.param 0]) [quotTy, mkA, mkB])))))
+            (VExpr.apps (.const vNameEq [.max (.succ .zero) (.param 0)]) [quotTy, mkA, mkB])))))
 
 /-- Verbatim Lean `4.37.0` (`Init/Prelude.lean:865`) type of `Classical.choice`:
 `∀ {α : Sort u}, Nonempty.{u} α → α` (`uvars = 1`). -/

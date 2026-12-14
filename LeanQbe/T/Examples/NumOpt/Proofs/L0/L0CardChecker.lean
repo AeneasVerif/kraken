@@ -13,7 +13,12 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.Dot4Tile
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TilePrep
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TileColStep
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckDualTile
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.EvalCjTop
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ApplyScreenOps
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ScreenTop
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.McPrepCuts
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.McFillCj
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepMulticut
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranch
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranchSos1
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeas
@@ -26,11 +31,11 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 
 /-!
-# `NumOpt.Proofs.L0CardChecker`: Closed 37-Function `ModuleOk` for `bwenL0CardCheckerMod`
+# `NumOpt.Proofs.L0CardChecker`: Closed 42-Function `ModuleOk` for `bwenL0CardCheckerMod`
 
 Assembles all 18 `iv64.h` primitives (with `f64_sub_hi_wp_pos` and `iv_dot_norm_f64_wp_fin`
-strengthenings) plus all 19 verified batched `B_tile = 16` `FIXED0`-skipping `L0C1` proof-tree
-checker functions (`bwen_l0_card_checker.h`) into:
+strengthenings) plus all 24 verified batched `B_tile = 16` `FIXED0`-skipping `EL0PS-1/2/4`
+`L0C1` proof-tree checker functions (`bwen_l0_card_checker.h`) into:
 - `l0c1Iv64Cert : SegCert [] iv64Fns l0c1Iv64Specs`
 - `l0CardCheckerCert : SegCert l0c1Iv64Specs l0CardCheckerFns l0CardCheckerSpecs`
 - `bwenL0CardCheckerTableImpl`
@@ -53,7 +58,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.Dot4Tile
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TilePrep
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStep
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckDualTile
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.EvalCjTop
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ApplyScreenOps
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ScreenTop
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.McPrepCuts
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.McFillCj
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepMulticut
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranch
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranchSos1
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeas
@@ -91,7 +101,7 @@ public theorem l0c1Iv64Cert : SegCert [] iv64Fns l0c1Iv64Specs := by
     SpecEntry.Impl.of (iv_norm_dot_err_hi_wp Γ hAddHi hMulHi hSqrtHi),
     SpecEntry.Impl.of (iv_norm_enclose_pair_wp Γ hAddHi hSubLo hNormErr), trivial⟩
 
-/-- Segment certificate for all 19 `bwen_l0_card_checker.h` functions on top of `l0c1Iv64Specs`. -/
+/-- Segment certificate for all 24 `bwen_l0_card_checker.h` functions on top of `l0c1Iv64Specs`. -/
 public theorem l0CardCheckerCert :
     SegCert l0c1Iv64Specs l0CardCheckerFns l0CardCheckerSpecs := by
   intro Γ hIv hSat
@@ -122,7 +132,13 @@ public theorem l0CardCheckerCert :
   has_spec hColStep : "l0c1_tile_col_step", l0c1TileColStepSpec from hSat in l0CardCheckerSpecs
   has_spec hCheckTile : "l0c1_check_dual_tile", l0c1CheckDualTileSpec
     from hSat in l0CardCheckerSpecs
+  has_spec hEvalCj : "l0c1_eval_cj_top", l0c1EvalCjTopSpec from hSat in l0CardCheckerSpecs
+  has_spec hApplyScr : "l0c1_apply_screen_ops", l0c1ApplyScreenOpsSpec
+    from hSat in l0CardCheckerSpecs
   has_spec hScreen : "l0c1_screen_top", l0c1ScreenTopSpec from hSat in l0CardCheckerSpecs
+  has_spec hMcPrep : "l0c1_mc_prep_cuts", l0c1McPrepCutsSpec from hSat in l0CardCheckerSpecs
+  has_spec hMcFill : "l0c1_mc_fill_cj", l0c1McFillCjSpec from hSat in l0CardCheckerSpecs
+  has_spec hMulticut : "l0c1_step_multicut", l0c1StepMulticutSpec from hSat in l0CardCheckerSpecs
   has_spec hBranch : "l0c1_step_branch", l0c1StepBranchSpec from hSat in l0CardCheckerSpecs
   has_spec hSos1 : "l0c1_step_sos1", l0c1StepSos1Spec from hSat in l0CardCheckerSpecs
   has_spec hInfCol : "l0c1_step_infeas_collapse", l0c1StepInfeasCollapseSpec
@@ -144,19 +160,25 @@ public theorem l0CardCheckerCert :
     SpecEntry.Impl.of (l0c1_tile_col_step_wp Γ hAddLo hAddHi hSubLo hSubHi hMulHi hSqrtHi
       hNorm hDotNormFin hConj hDot4),
     SpecEntry.Impl.of (l0c1_check_dual_tile_wp Γ hAddLo hAddHi hSubLo hSubHiPos hPrep hColStep),
-    SpecEntry.Impl.of (l0c1_screen_top_wp Γ hAddLo hAddHi hSubLo hSubHiPos hMulHi hSqrtHi
-      hDot hNorm hDotNormFin hConj),
+    SpecEntry.Impl.of (l0c1_eval_cj_top_wp Γ hAddLo hAddHi hSubLo hSubHiPos hMulHi),
+    SpecEntry.Impl.of (l0c1_apply_screen_ops_wp Γ hAddLo hAddHi hSubLo hSubHiPos),
+    SpecEntry.Impl.of (l0c1_screen_top_wp Γ hAddHi hSubLo hMulHi hSqrtHi
+      hDot hNorm hDotNormFin hConj hEvalCj hApplyScr),
+    SpecEntry.Impl.of (l0c1_mc_prep_cuts_wp Γ hAddLo hSubLo hMulLo hMulHi hSqrtHi hDot hNorm),
+    SpecEntry.Impl.of (l0c1_mc_fill_cj_wp Γ hAddHi hSubLo hMulHi hSqrtHi hNorm hDotNormFin
+      hDot4 hConj),
+    SpecEntry.Impl.of (l0c1_step_multicut_wp Γ hMcPrep hMcFill hEvalCj hApplyScr),
     SpecEntry.Impl.of (l0c1_step_branch_wp Γ),
     SpecEntry.Impl.of (l0c1_step_sos1_wp Γ),
     SpecEntry.Impl.of (l0c1_step_infeas_collapse_wp Γ),
     SpecEntry.Impl.of (l0c1_step_buffer_leaf_wp Γ),
     SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hScreen
-      hBranch hSos1 hInfCol hBufLeaf),
+      hMulticut hBranch hSos1 hInfCol hBufLeaf),
     SpecEntry.Impl.of (bwen_l0_card_check_bytes_wp Γ hSubLo hSubHi hMulHi hDivHi
       hWorkBytes hParse hValidate hReplay),
     trivial⟩
 
-/-- Complete 37-function `TableImpl` for `Src.L0CardChecker.bwenL0CardCheckerMod`. -/
+/-- Complete 42-function `TableImpl` for `Src.L0CardChecker.bwenL0CardCheckerMod`. -/
 public theorem bwenL0CardCheckerTableImpl (Γ : Env) (hSat : Γ.Sat bwenL0CardCheckerSpecs) :
     TableImpl Γ Src.L0CardChecker.bwenL0CardCheckerMod.fns bwenL0CardCheckerSpecs := by
   have h1 := l0c1Iv64Cert Γ (Env.Sat.nil Γ) hSat.left

@@ -71,7 +71,7 @@ public theorem cert :
   have hHint := hDeps.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hReadCone := hDeps.has (List.mem_of_getElem? (i := 3) rfl) (by xfree)
   have hClear := hDeps.has (List.mem_of_getElem? (i := 4) rfl) (by xfree)
-  have hArisca := hDeps.has (List.mem_of_getElem? (i := 8) rfl) ariscaFullSolveAndCheckAigSpec_xfree
+  have hArisca := hDeps.has (List.mem_of_getElem? (i := 8) rfl) (by xfree)
   have hReadPairs := hOwn.has (List.mem_of_getElem? (i := 0) rfl) (by xfree)
   have hMapCut := hOwn.has (List.mem_of_getElem? (i := 1) rfl) (by xfree)
   have hBuildCone := hOwn.has (List.mem_of_getElem? (i := 2) rfl) (by xfree)

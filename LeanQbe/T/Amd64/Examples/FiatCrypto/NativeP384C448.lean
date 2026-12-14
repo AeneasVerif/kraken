@@ -68,7 +68,6 @@ public def emitX64P384C448Asm : Except String String :=
   emitLiveDebugAsm x64Target.toIsa x64LegalTarget p384C448Module.fns fun fs c hs =>
     pure (emitX64DebugAsm fs c (some hs))
 
-set_option maxHeartbeats 10000000 in
 fiat_assert_std3_suite! [x64ByteSem, p384C448_x64_abiClean_raw, p384C448_x64_doit_raw,
   p384C448_x64_core_fns_eq, p384C448_x64_core_branchless_raw, p384C448Real,
   p384_mul_x64_spec, p384_add_x64_spec, p384_sub_x64_spec, c448_mul_x64_spec, c448_add_x64_spec,

@@ -62,20 +62,25 @@ public theorem cert : SegCert deps Src.Restart.fns Spec.Restart.specs := by
   have hTi : Γ.Sat Spec.Tiers.specs := by sat_proj hDeps
   have hDe : Γ.Sat Spec.Decide.specs := by sat_proj hDeps
   have hSub : Γ.Has "f64u_sub" Spec.Float64.f64uSubSpec := SpecTable.has_at hFl 4 rfl (by xfree)
-  have hMul := has_f64u_mul hFl
+  have hMul : Γ.Has "f64u_mul" Spec.Float64.f64uMulSpec := SpecTable.has_at hFl 5 rfl (by xfree)
   have hLog : Γ.Has "f64u_log10_u64" Spec.Float64.f64uLog10U64Spec :=
     SpecTable.has_at hFl 12 rfl (by xfree)
-  have hTo := has_f64u_to_u64 hFl
-  have hWm4Get := has_kissat_get_watermark4 hFl
-  have hWm4Set := has_kissat_set_watermark4 hFl
-  have hNlog := has_kissat_nlogpown hFl
+  have hTo : Γ.Has "f64u_to_u64" Spec.Float64.f64uToU64Spec := SpecTable.has_at hFl 9 rfl (by xfree)
+  have hWm4Get : Γ.Has "kissat_get_watermark4" Spec.Float64.getWatermark4Spec :=
+    SpecTable.has_at hFl 14 rfl (by xfree)
+  have hWm4Set : Γ.Has "kissat_set_watermark4" Spec.Float64.setWatermark4Spec :=
+    SpecTable.has_at hFl 15 rfl (by xfree)
+  have hNlog : Γ.Has "kissat_nlogpown" Spec.Float64.kissatNlogpownSpec :=
+    SpecTable.has_at hFl 13 rfl (by xfree)
   have hIlog : Γ.Has "kissat_ilog10" ilog10Spec := SpecTable.has_at hLi 1 rfl (by xfree)
   have hGet64 : Γ.Has "kissat_ext_get64" extGet64Spec := SpecTable.has_at hLi 11 rfl (by xfree)
   have hSet64 : Γ.Has "kissat_ext_set64" extSet64Spec := SpecTable.has_at hLi 12 rfl (by xfree)
   have hEmaSwap : Γ.Has "kissat_swap_averages" swapAveragesSpec :=
     SpecTable.has_at hLi 16 rfl (by xfree)
-  have hHeapUp := has_kissat_bubble_up hHe
-  have hHeapDown := has_kissat_bubble_down hHe
+  have hHeapUp : Γ.Has "kissat_bubble_up" Spec.Heap.bubbleUpSpec :=
+    SpecTable.has_at hHe 0 rfl (by xfree)
+  have hHeapDown : Γ.Has "kissat_bubble_down" Spec.Heap.bubbleDownSpec :=
+    SpecTable.has_at hHe 1 rfl Spec.Heap.bubbleDownSpec_xfree
   have hHeapPush := has_kissat_push_heap hHe
   have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
     SpecTable.has_at hTi 3 rfl (by xfree)

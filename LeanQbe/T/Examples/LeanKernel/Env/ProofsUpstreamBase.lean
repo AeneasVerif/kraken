@@ -800,8 +800,8 @@ theorem lk_up_name_hash_wp (Γ : Env)
           apply wp_call_of_spec; apply hGetU64; dsimp only [vals, Arg.val, lkCtorGetU64Spec]
           exact ⟨h, F, by simpa [bv_add_assoc_eq' n 8#64 16#64 24#64 (by decide)] using hch, hQ⟩
 
-@[expose] def lkUpNameLastPartEqSpec : Spec [i64, i64] [i32] :=
-  fun (a, b, ()) m Q _ =>
+@[expose] def lkUpNameLastPartEqSpec : Spec [i64, i64, i64] [i32] :=
+  fun (_pool, a, b, ()) m Q _ =>
     ∃ na nb : LkName, UpNameAt m a na ∧ UpNameAt m b nb ∧
       Q (if lkNameLastPartEq na nb then 1#32 else 0#32, ()) m
 
@@ -813,7 +813,7 @@ theorem lk_up_name_last_part_eq_wp (Γ : Env)
     (hNatBeq : Γ.Has "lk_nat_beq" lkNatBeqRoSpec) :
     ∀ xs m Q X, lkUpNameLastPartEqSpec xs m Q X →
       Func.wp Γ lk_up_name_last_part_eq.body xs m Q X := by
-  dsimp [lk_up_name_last_part_eq]; rintro ⟨a, b, ⟨⟩⟩ m Q X ⟨na, nb, ha, hb, hQ⟩
+  dsimp [lk_up_name_last_part_eq]; rintro ⟨pool, a, b, ⟨⟩⟩ m Q X ⟨na, nb, ha, hb, hQ⟩
   unfold Func.wp lk_up_name_last_part_eq_body
   by_cases hab : a = b
   · subst hab

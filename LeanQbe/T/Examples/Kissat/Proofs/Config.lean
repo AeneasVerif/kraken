@@ -5,8 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Config
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_get_watermark
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Src.Config
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Proofs.Lib.SubsystemCert
@@ -47,23 +46,29 @@ public theorem specs_sigs :
     Spec.Config.specs.map SpecEntry.sig = Src.Config.fns.map Fn.sig := rfl
 
 public theorem specs_nodup :
-    (Spec.Config.specs.map SpecEntry.name).Nodup := Spec.Config.specs_nodup
+    (Spec.Config.specs.map SpecEntry.name).Nodup := by decide
 
 public theorem specs_noExit :
-    Spec.Config.specs.all SpecEntry.noExit = true := Spec.Config.specs_noExit
+    Spec.Config.specs.all SpecEntry.noExit = true := rfl
 
 public theorem cert : SegCert deps Src.Config.fns Spec.Config.specs := by
   intro Γ hdeps hrows
   have hWmGet : Γ.Has "kissat_get_watermark" wmGetSpec :=
-    SpecTable.has_at hdeps 0 rfl wmGetSpec_xfree
+    SpecTable.has_at hdeps 0 rfl (by unfold wmGetSpec; xfree)
   have hWmSet : Γ.Has "kissat_set_watermark" wmSetSpec :=
-    SpecTable.has_at hdeps 1 rfl wmSetSpec_xfree
-  have hGet := has_kissat_config_get hrows
-  have hDef := has_kissat_config_default hrows
-  have hPlain := has_kissat_config_plain hrows
-  have hBasic := has_kissat_config_basic hrows
-  have hSat := has_kissat_config_sat hrows
-  have hUnsat := has_kissat_config_unsat hrows
+    SpecTable.has_at hdeps 1 rfl (by unfold wmSetSpec; xfree)
+  have hGet : Γ.Has "kissat_config_get" configGetSpec :=
+    SpecTable.has_at hrows 5 rfl (by xfree)
+  have hDef : Γ.Has "kissat_config_default" (configPresetSetSpec cfgDefault) :=
+    SpecTable.has_at hrows 10 rfl (by xfree)
+  have hPlain : Γ.Has "kissat_config_plain" (configPresetSetSpec cfgPlain) :=
+    SpecTable.has_at hrows 11 rfl (by xfree)
+  have hBasic : Γ.Has "kissat_config_basic" (configPresetSetSpec cfgBasic) :=
+    SpecTable.has_at hrows 12 rfl (by xfree)
+  have hSat : Γ.Has "kissat_config_sat" (configPresetSetSpec cfgSat) :=
+    SpecTable.has_at hrows 13 rfl (by xfree)
+  have hUnsat : Γ.Has "kissat_config_unsat" (configPresetSetSpec cfgUnsat) :=
+    SpecTable.has_at hrows 14 rfl (by xfree)
   exact
     ⟨ SpecEntry.Impl.of (kissat_config_mask_default_wp Γ)
     , SpecEntry.Impl.of (kissat_config_mask_plain_wp Γ)

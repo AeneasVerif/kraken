@@ -317,8 +317,10 @@ def pruneDeadScanLockups (m : NetlistModule) (lib : CellLib) : Except String Net
 - Blackbox outputs (`dir == .output`) become module **input** ports driving the connected nets.
 - Blackbox inputs (`dir == .input`) become module **output** ports driven by the blackbox input
   expressions, preserving 100% of address/data/enable cones as compare points (`allowBlackboxOracle
-  = false`). -/
-def cutBlackboxes (flatMod : NetlistModule) (flatLib : CellLib) :
+  = false`). Unconnected blackbox inputs fail closed unless explicitly listed in
+  `allowedUnconnectedInputs`. -/
+def cutBlackboxes (flatMod : NetlistModule) (flatLib : CellLib)
+    (allowedUnconnectedInputs : List String := []) :
     Except String (NetlistModule × List CutBlackboxPort) := do
   let decls := buildDeclTable flatMod
   let mut keptInsts : Array CellInst := Array.mkEmpty flatMod.insts.length
@@ -367,10 +369,14 @@ def cutBlackboxes (flatMod : NetlistModule) (flatLib : CellLib) :
                   .error s!"blackbox `{inst.instName}` output `.{bp.name}` cannot drive constant"
                 | none => pure ()
           else
-            let rhsE : Expr :=
+            let rhsE : Expr ←
               match connExpr? with
-              | some e => e
-              | none => .const (List.replicate bp.width false)
+              | some e => .ok e
+              | none =>
+                if allowedUnconnectedInputs.contains bp.name then
+                  .ok (.const (List.replicate bp.width false))
+                else
+                  .error s!"blackbox `{inst.instName}` input `.{bp.name}` is unconnected"
             extraAssigns := extraAssigns.push { lhs := .ident expName, rhs := rhsE }
     | _ =>
       keptInsts := keptInsts.push inst

@@ -9,7 +9,7 @@ import LeanQbe.T.Module
 import LeanQbe.T.NvKit.InterpPin
 import LeanQbe.T.Examples.Cec.Seq.Aiger19
 import LeanQbe.T.Examples.Cec.Witness.Src.Module
-import LeanQbe.T.Examples.Cec.Witness.Spec.Model
+import LeanQbe.T.Examples.Cec.Witness.Spec.Core
 import LeanQbe.T.Examples.Cec.Witness.Spec.Core
 import LeanQbe.T.Examples.Cec.Witness.Proofs.Full
 import LeanQbe.T.Examples.Cec.Witness.Proofs.FullNv
@@ -19,7 +19,7 @@ meta import LeanQbe.T.Module
 meta import LeanQbe.T.NvKit.InterpPin
 meta import LeanQbe.T.Examples.Cec.Seq.Aiger19
 meta import LeanQbe.T.Examples.Cec.Witness.Src.Module
-meta import LeanQbe.T.Examples.Cec.Witness.Spec.Model
+meta import LeanQbe.T.Examples.Cec.Witness.Spec.Core
 meta import LeanQbe.T.Examples.Cec.Witness.Proofs.FullNv
 
 /-!

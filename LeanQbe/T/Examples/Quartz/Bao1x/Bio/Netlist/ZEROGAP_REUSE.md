@@ -86,7 +86,7 @@ BIO files: `Bio/Netlist/{BioArtifacts,BioCells,BioCellAudit}.lean`,
     `SDFSND`, `SDFSYNQND`), `2` multi-bit async-set composite wrappers (`MB2SRLSDFSNQD`,
     `MB4SRLSDFSNQD`), and `2` blackboxes (`bioram1kx32`, `CM7AAB_DW_640`). All `12` composite
     wrappers are pure-Lean `NetlistModule` ASTs (no checked-in `.v` files).
-  - `BioCellAudit.lean` (`1,086` LOC, `25` headlines in `bio_netlist_frontend.txt`) verifies all
+  - `BioCellAudit.lean` (`1,086` LOC, `25` headlines in `bio_netlist.txt`) verifies all
     `130` cell entries and `bio_d_mb_cdn_async_vs_sync_separation` in Lean's kernel (`<= std3`).
   - `BioArtifacts.lean` (`223` LOC) pins `bio_netlist_redacted.v` and its `4` non-public
     companions; `BioNetlistLocate` checks sizes/digests fail-closed in `IO`, `bio_cell_audit`

@@ -6,7 +6,6 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Base
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs

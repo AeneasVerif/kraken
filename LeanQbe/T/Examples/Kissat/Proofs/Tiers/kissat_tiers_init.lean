@@ -1,7 +1,7 @@
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Tiers
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_tiers_init
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Proofs.Tiers.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc

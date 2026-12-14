@@ -5,7 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_push_heap
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
 public import LeanQbe.T.Examples.Kissat.Src.Heap
 import LeanQbe.T.Examples.Kissat.Proofs.Heap.Basic
 import LeanQbe.T.Examples.Kissat.Proofs.Lib.ProofPrelude

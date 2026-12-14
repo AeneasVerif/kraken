@@ -153,8 +153,8 @@ decreasing_by
   simp only [UpPHMNode.entries.sizeOf_spec, Option.some.sizeOf_spec, Sum.inr.sizeOf_spec] at *
   omega
 
-@[expose] def lkUpPHashMapFindSpec : Spec [i64, i64] [i64] :=
-  fun (root, name, ()) m Q _ =>
+@[expose] def lkUpPHashMapFindSpec : Spec [i64, i64, i64] [i64] :=
+  fun (_pool, root, name, ()) m Q _ =>
     ∃ (uNode : UpPHMNode) (nm : LkName),
       UpPHMNodeAt m root uNode ∧ UpNameAt m name nm ∧
       Q (upPhmFindPure uNode nm nm.hash 14, ()) m
@@ -174,7 +174,7 @@ theorem lk_up_phashmap_find_wp (Γ : Env)
     (hHash : Γ.Has "lk_up_name_hash" lkUpNameHashSpec)
     (hNameEq : Γ.Has "lk_name_eq" lkNameEqSpec) :
     ∀ xs m Q X, lkUpPHashMapFindSpec xs m Q X → Func.wp Γ lk_up_phashmap_find.body xs m Q X := by
-  dsimp [lk_up_phashmap_find]; rintro ⟨root0, name, ⟨⟩⟩ m Q X ⟨uNode0, nm, hRoot0, hNm, hQ⟩
+  dsimp [lk_up_phashmap_find]; rintro ⟨pool, root0, name, ⟨⟩⟩ m Q X ⟨uNode0, nm, hRoot0, hNm, hQ⟩
   have hnm0 : name ≠ 0#64 := hNm.ne_zero
   unfold Func.wp lk_up_phashmap_find_body
   sym =>
@@ -481,8 +481,8 @@ termination_by cs.length - j
   UpArrayAt m arrP (cs.map Prod.fst) ∧
   ∀ (i : Nat) (hi : i < cs.length), UpTrieElemKeyAt m isItree cs[i].1 cs[i].2
 
-@[expose] def lkUpTrieFindChildSpec : Spec [i64, i64, i32] [i64] :=
-  fun (arrP, target, isItree, ()) m Q _ =>
+@[expose] def lkUpTrieFindChildSpec : Spec [i64, i64, i64, i32] [i64] :=
+  fun (_pool, arrP, target, isItree, ()) m Q _ =>
     ∃ (cs : List (BitVec 64 × LkName)) (tnm : LkName),
       UpTrieChildrenAt m (isItree ≠ 0#32) arrP cs ∧ UpNameAt m target tnm ∧
       Q (upTrieFindChildPure cs tnm, ()) m
@@ -524,7 +524,7 @@ theorem lk_up_trie_find_child_wp (Γ : Env)
     (hLastEq : Γ.Has "lk_up_name_last_part_eq" lkUpNameLastPartEqSpec) :
     ∀ xs m Q X, lkUpTrieFindChildSpec xs m Q X →
       Func.wp Γ lk_up_trie_find_child.body xs m Q X := by
-  dsimp [lk_up_trie_find_child]; rintro ⟨arrP, target, isI, ⟨⟩⟩ m Q X ⟨cs, tnm, hCh, hTnm, hQ⟩
+  dsimp [lk_up_trie_find_child]; rintro ⟨pool, arrP, target, isI, ⟨⟩⟩ m Q X ⟨cs, tnm, hCh, hTnm, hQ⟩
   rcases hCh with ⟨⟨ha0, hans, halen, ⟨ahdr, aht, ⟨Fah, hmah⟩⟩, ⟨Fasz, hcasz⟩, haElRaw⟩, hElem⟩
   rw [List.length_map] at halen hcasz
   have haEl : ∀ (i : Nat) (hi : i < cs.length),
@@ -780,8 +780,8 @@ private theorem list_find_of_mem_map_fst {α : Type} {cs : List (BitVec 64 × α
       · obtain ⟨a, hf, hm⟩ := ih h1
         exact ⟨a, by simp [List.find?, beq_false_of_ne he, hf], List.mem_cons_of_mem hd hm⟩
 
-@[expose] def lkUpCTrieFindSpec : Spec [i64, i64, i64] [i64] :=
-  fun (tr, pathBuf, idx, ()) m Q _ =>
+@[expose] def lkUpCTrieFindSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (_pool, tr, pathBuf, idx, ()) m Q _ =>
     ∃ (uTr : UpCTrie) (pathPtrs : List (BitVec 64)) (pathNms : List LkName),
       UpCTrieAt m tr uTr ∧
       idx.toNat ≤ pathPtrs.length ∧ pathPtrs.length = pathNms.length ∧
@@ -798,7 +798,7 @@ theorem lk_up_ctrie_find_wp (Γ : Env)
     (hFindCh : Γ.Has "lk_up_trie_find_child" lkUpTrieFindChildSpec) :
     ∀ xs m Q X, lkUpCTrieFindSpec xs m Q X → Func.wp Γ lk_up_ctrie_find.body xs m Q X := by
   dsimp [lk_up_ctrie_find]
-  rintro ⟨tr0, pbuf, idx0, ⟨⟩⟩ m Q X ⟨uTr0, pPtrs, pNms, hTr0, hle0, hplen, hplt, hPath, hQ⟩
+  rintro ⟨pool, tr0, pbuf, idx0, ⟨⟩⟩ m Q X ⟨uTr0, pPtrs, pNms, hTr0, hle0, hplen, hplt, hPath, hQ⟩
   unfold Func.wp lk_up_ctrie_find_body
   sym => fsteps_nogrp; ftactic =>
     refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × UpCTrie)
@@ -1053,8 +1053,8 @@ decreasing_by
       Option.some.sizeOf_spec, Prod.mk.sizeOf_spec] at *
     omega
 
-@[expose] def lkUpITreeFindSpec : Spec [i64, i64, i64] [i64] :=
-  fun (tree, pathBuf, idx, ()) m Q _ =>
+@[expose] def lkUpITreeFindSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (_pool, tree, pathBuf, idx, ()) m Q _ =>
     ∃ (uT : UpITree) (pathPtrs : List (BitVec 64)) (pathNms : List LkName),
       UpITreeAt m tree uT ∧
       idx.toNat ≤ pathPtrs.length ∧ pathPtrs.length = pathNms.length ∧
@@ -1072,7 +1072,7 @@ theorem lk_up_itree_find_wp (Γ : Env)
     (hCTrie : Γ.Has "lk_up_ctrie_find" lkUpCTrieFindSpec) :
     ∀ xs m Q X, lkUpITreeFindSpec xs m Q X → Func.wp Γ lk_up_itree_find.body xs m Q X := by
   dsimp [lk_up_itree_find]
-  rintro ⟨t0, pbuf, idx0, ⟨⟩⟩ m Q X ⟨uT0, pPtrs, pNms, hT0, hle0, hplen, hplt, hPath, hQ⟩
+  rintro ⟨pool, t0, pbuf, idx0, ⟨⟩⟩ m Q X ⟨uT0, pPtrs, pNms, hT0, hle0, hplen, hplt, hPath, hQ⟩
   unfold Func.wp lk_up_itree_find_body
   sym => fsteps_nogrp; ftactic =>
     refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × UpITree)
@@ -1309,8 +1309,8 @@ theorem lk_up_itree_find_wp (Γ : Env)
                             ⟨by dsimp only at hile ⊢; rw [hm1_tn]; omega,
                              hSubs (nxt, sub) hsubMem, hres⟩ (by rw [sep_emp])
 
-@[expose] def lkUpCTrieFindNoallocSpec : Spec [i64, i64, i64] [i64] :=
-  fun (tr, name, idx, ()) m Q _ =>
+@[expose] def lkUpCTrieFindNoallocSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (_pool, tr, name, idx, ()) m Q _ =>
     ∃ (uTr : UpCTrie) (nm : LkName),
       UpCTrieAt m tr uTr ∧ UpNameAt m name nm ∧ idx.toNat ≤ lkNameDepth nm ∧
       Q (upCTrieFindPure uTr (lkNameSuffixes nm) idx.toNat, ()) m
@@ -1324,7 +1324,7 @@ theorem lk_up_ctrie_find_noalloc_wp (Γ : Env)
     ∀ xs m Q X, lkUpCTrieFindNoallocSpec xs m Q X →
       Func.wp Γ lk_up_ctrie_find_noalloc.body xs m Q X := by
   dsimp [lk_up_ctrie_find_noalloc]
-  rintro ⟨tr0, name, idx0, ⟨⟩⟩ m Q X ⟨uTr0, nm, hTr0, hNm, hle0, hQ⟩
+  rintro ⟨pool, tr0, name, idx0, ⟨⟩⟩ m Q X ⟨uTr0, nm, hTr0, hNm, hle0, hQ⟩
   unfold Func.wp lk_up_ctrie_find_noalloc_body
   sym => fsteps_nogrp; ftactic =>
     refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × UpCTrie)
@@ -1484,8 +1484,8 @@ theorem lk_up_ctrie_find_noalloc_wp (Γ : Env)
                         ⟨by dsimp only; rw [hm1_tn]; omega, hSubs (nxt, sub) hsubMem, hres⟩
                         (by rw [sep_emp])
 
-@[expose] def lkUpITreeFindNoallocSpec : Spec [i64, i64, i64] [i64] :=
-  fun (tree, name, idx, ()) m Q _ =>
+@[expose] def lkUpITreeFindNoallocSpec : Spec [i64, i64, i64, i64] [i64] :=
+  fun (_pool, tree, name, idx, ()) m Q _ =>
     ∃ (uT : UpITree) (nm : LkName),
       UpITreeAt m tree uT ∧ UpNameAt m name nm ∧ idx.toNat ≤ lkNameDepth nm ∧
       Q (upITreeFindPure uT (lkNameSuffixes nm) idx.toNat, ()) m
@@ -1500,7 +1500,7 @@ theorem lk_up_itree_find_noalloc_wp (Γ : Env)
     ∀ xs m Q X, lkUpITreeFindNoallocSpec xs m Q X →
       Func.wp Γ lk_up_itree_find_noalloc.body xs m Q X := by
   dsimp [lk_up_itree_find_noalloc]
-  rintro ⟨t0, name, idx0, ⟨⟩⟩ m Q X ⟨uT0, nm, hT0, hNm, hle0, hQ⟩
+  rintro ⟨pool, t0, name, idx0, ⟨⟩⟩ m Q X ⟨uT0, nm, hT0, hNm, hle0, hQ⟩
   unfold Func.wp lk_up_itree_find_noalloc_body
   sym => fsteps_nogrp; ftactic =>
     refine wp_while_record (ts := [i64, i64]) (α := BitVec 64 × BitVec 64 × UpITree)
@@ -1747,10 +1747,14 @@ theorem lk_up_itree_find_noalloc_wp (Γ : Env)
 structure UpEnvModel where
   localRoot : UpPHMNode
   importedTree : UpITree
+  localPersist : BitVec 64 → Bool
 
 @[expose] def upEnvFindPure (uenv : UpEnvModel) (nm : LkName) : BitVec 64 :=
   let loc := upPhmFindPure uenv.localRoot nm nm.hash 14
-  if loc ≠ 0#64 then loc else upITreeFindPure uenv.importedTree (lkNameSuffixes nm) (lkNameDepth nm)
+  if loc ≠ 0#64 then
+    if uenv.localPersist loc then loc else 2#64
+  else
+    upITreeFindPure uenv.importedTree (lkNameSuffixes nm) (lkNameDepth nm)
 
 @[expose] def UpEnvAt (m : Mem 64) (kenv : BitVec 64) (uenv : UpEnvModel) : Prop :=
   kenv ≠ 0#64 ∧ isTaggedScalar kenv = false ∧
@@ -1763,7 +1767,14 @@ structure UpEnvModel where
     UpPHMNodeAt m locRoot uenv.localRoot ∧
     UpCell64 m (cmap + 8#64) iconsts ∧
     UpCell64 m (iconsts + 16#64) treeP ∧
-    UpITreeAt m treeP uenv.importedTree
+    UpITreeAt m treeP uenv.importedTree ∧
+    (∀ nm : LkName,
+      let v := upPhmFindPure uenv.localRoot nm nm.hash 14
+      v ≠ 0#64 →
+        (isTaggedScalar v = true ∧ uenv.localPersist v = false) ∨
+        (isTaggedScalar v = false ∧
+          ∃ w : BitVec 64, UpCell64 m v w ∧
+            ((w &&& 0xFFFFFFFF#64) == 0#64) = uenv.localPersist v))
 
 /-- Read-only specification for `lk_up_env_find(rt, kenv, name)` (zero-alloc path `rt = 0`,
 plus zero-alloc fast paths for `name = anonymous` or local `map₂` hit). -/
@@ -1806,7 +1817,7 @@ theorem lk_up_env_find_wp (Γ : Env)
       rw [ite_eq_left ⟨hk0, hkns⟩]
       rcases hspec with ⟨uenv, nm,
         ⟨_, _, cmap, locRoot, iconsts, treeP, hcm0, hcmns, hic0, hicns, htr0, htrns,
-         ⟨Fcm, hccm⟩, ⟨Flr, hclr⟩, hLoc, ⟨Fic, hcic⟩, ⟨Ftr, hctr⟩, hTree⟩,
+         ⟨Fcm, hccm⟩, ⟨Flr, hclr⟩, hLoc, ⟨Fic, hcic⟩, ⟨Ftr, hctr⟩, hTree, hMap2P⟩,
         hNm, hdl, hMode, hQ⟩
       unfold upEnvFindPure at hQ
       sym => fsteps; ftactic =>
@@ -1927,7 +1938,27 @@ theorem lk_up_env_find_wp (Γ : Env)
                                           dsimp only at hsum ⊢; rw [hd1]
                                           simp [lkNameDepth] at hsum; omega⟩
                                         (by rw [sep_emp])
-              · rw [ite_eq_left hloc] at hQ; sym => fsteps
+              · rw [ite_eq_left hloc] at hQ
+                have hp := hMap2P nm hloc
+                sym => fsteps; ftactic =>
+                  apply wp_call_of_spec; apply hPtr; dsimp only [vals, Arg.val, lkUpIsPtrSpec]
+                  rcases hp with ⟨hsc, hpf⟩ | ⟨hns, w, ⟨Fw, hcw⟩, hpw⟩
+                  · have hnp : ¬ (upPhmFindPure uenv.localRoot nm nm.hash 14 ≠ 0#64 ∧
+                        isTaggedScalar (upPhmFindPure uenv.localRoot nm nm.hash 14) = false) := by
+                      rintro ⟨_, hns⟩; rw [hsc] at hns; exact absurd hns (by decide)
+                    rw [ite_eq_right hnp]; simp only [hpf, Bool.false_eq_true, ↓reduceIte] at hQ
+                    sym => fsteps
+                  · rw [ite_eq_left ⟨hloc, hns⟩]
+                    by_cases hrc : (w &&& 0xFFFFFFFF#64) = 0#64
+                    · have hpt : uenv.localPersist (upPhmFindPure uenv.localRoot nm nm.hash 14) =
+                          true := by simpa [hrc] using hpw.symm
+                      simp only [hpt, ↓reduceIte] at hQ
+                      sym => fsteps
+                    · have hpf : uenv.localPersist (upPhmFindPure uenv.localRoot nm nm.hash 14) =
+                          false := by
+                        rw [← hpw]; exact beq_eq_false_iff_ne.mpr hrc
+                      simp only [hpf, Bool.false_eq_true, ↓reduceIte] at hQ
+                      sym => fsteps
 
 end
 

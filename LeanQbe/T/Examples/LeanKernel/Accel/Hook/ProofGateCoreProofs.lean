@@ -1514,91 +1514,53 @@ theorem lk_ro_push_cinfo_exprs_wp (Γ : Env)
                 _, _, _, _, _, _, hcRules, _, _, _, _, _, _, _, _, hRules⟩
               rw [roCell64_det hcv' hcv] at hcRules
               rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
               sym =>
                 fsteps_nogrp
+                ftactic => refine wp_call_ro_ctor_get hGet (roCell64_off hcRules) (by fperm) ?_
+                fsteps_nogrp
                 ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  have hm2R : (Eq m_ro ⋆ (array64 stkPtr ws1 ⋆
-                      cell64 spOutPtr (sp0 + 1#64) ⋆ R)) m2 := by sep_ac hm2
-                  sym =>
-                    fsteps_nogrp
-                    ftactic => refine wp_call_ro_ctor_get hGet (roCell64_off hcRules) hm2R ?_
-                    fsteps_nogrp
-                    ftactic =>
-                      refine wp_call_ro_push_rec_rules (cap := Arg.var cap) (ws := ws1)
-                        (sp0 := sp0 + 1#64) (F := R)
-                        hPushRec hRules (by dsimp only [Arg.val]; omega)
-                        (by dsimp only [Arg.val]; exact hcap8)
-                        (by dsimp only [Arg.val]; omega)
-                        (by sep_ac hm2) ?_
-                      intro r ws2 sp2 m3 hws2L hr01 hOk hm3
-                      refine hQ r ws2 sp2 m3 (hws2L.trans hws1L) hr01 (fun hr1 => ?_) hm3
-                      obtain ⟨hsp2Eq, hsp2Le, hpref2, hrrRo⟩ := hOk hr1
-                      refine ⟨by simp [roConstInfoDeclExprs]; omega, hsp2Le, fun k hk => ?_,
-                        fun j p ex hp hex => ?_⟩
-                      · rw [hpref2 k (by omega)]; exact List.getElem?_set_ne (by omega)
-                      · dsimp only [roConstInfoDeclExprs] at hex
-                        rcases j with _ | j'
-                        · simp only [List.getElem?_cons_zero, Option.some.injEq] at hex; subst hex
-                          rw [Nat.add_zero, hpref2 sp0.toNat (by omega)] at hp
-                          have hp' : ws1[sp0.toNat]? = some tyPtr :=
-                            List.getElem?_set_self (by rw [hws0L]; exact hspLt)
-                          rw [hp'] at hp; cases Option.some.inj hp; exact hTy
-                        · simp only [List.getElem?_cons_succ, List.getElem?_map] at hex
-                          cases hrrG : rules[j']? with
-                          | none => rw [hrrG] at hex; cases hex
-                          | some rr =>
-                            rw [hrrG] at hex; cases Option.some.inj hex
-                            have hidx : sp0.toNat + (j' + 1) = (sp0 + 1#64).toNat + j' := by omega
-                            rw [hidx] at hp
-                            exact hrrRo j' p rr hp hrrG
+                  refine wp_call_ro_push_rec_rules (cap := Arg.var cap) (ws := ws1)
+                    (sp0 := sp0 + 1#64) (F := R)
+                    hPushRec hRules (by dsimp only [Arg.val]; omega)
+                    (by dsimp only [Arg.val]; exact hcap8)
+                    (by dsimp only [Arg.val]; omega)
+                    (by subst_vars; fperm) ?_
+                  intro r ws2 sp2 m3 hws2L hr01 hOk hm3
+                  refine hQ r ws2 sp2 m3 (hws2L.trans hws1L) hr01 (fun hr1 => ?_) hm3
+                  obtain ⟨hsp2Eq, hsp2Le, hpref2, hrrRo⟩ := hOk hr1
+                  refine ⟨by simp [roConstInfoDeclExprs]; omega, hsp2Le, fun k hk => ?_,
+                    fun j p ex hp hex => ?_⟩
+                  · rw [hpref2 k (by omega)]; exact List.getElem?_set_ne (by omega)
+                  · dsimp only [roConstInfoDeclExprs] at hex
+                    rcases j with _ | j'
+                    · simp only [List.getElem?_cons_zero, Option.some.injEq] at hex; subst hex
+                      rw [Nat.add_zero, hpref2 sp0.toNat (by omega)] at hp
+                      have hp' : ws1[sp0.toNat]? = some tyPtr :=
+                        List.getElem?_set_self (by rw [hws0L]; exact hspLt)
+                      rw [hp'] at hp; cases Option.some.inj hp; exact hTy
+                    · simp only [List.getElem?_cons_succ, List.getElem?_map] at hex
+                      cases hrrG : rules[j']? with
+                      | none => rw [hrrG] at hex; cases hex
+                      | some rr =>
+                        rw [hrrG] at hex; cases Option.some.inj hex
+                        have hidx : sp0.toNat + (j' + 1) = (sp0 + 1#64).toNat + j' := by omega
+                        rw [hidx] at hp
+                        exact hrrRo j' p rr hp hrrG
             | axInfo c _ =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  sym => fsteps; tactic => exact hsingleDone rfl m2 (by sep_ac hm2)
+              sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
             | opaqueInfo c =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  sym => fsteps; tactic => exact hsingleDone rfl m2 (by sep_ac hm2)
+              sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
             | quotInfo c =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  sym => fsteps; tactic => exact hsingleDone rfl m2 (by sep_ac hm2)
+              sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
             | inductInfo c _ _ _ _ _ _ _ _ =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  sym => fsteps; tactic => exact hsingleDone rfl m2 (by sep_ac hm2)
+              sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
             | ctorInfo c _ _ _ _ _ =>
               rcases htagMatch with ⟨htag, rfl⟩; rw [htag]
-              have hm1S : (cell64 spOutPtr sp0 ⋆ (Eq m_ro ⋆ array64 stkPtr ws1 ⋆ R)) m1 := by
-                sep_ac hm1'
-              sym =>
-                fsteps_nogrp
-                ftactic =>
-                  refine wp_store_cell64 hm1S fun m2 hm2 => ?_
-                  sym => fsteps; tactic => exact hsingleDone rfl m2 (by sep_ac hm2)
+              sym => fsteps_nogrp; tactic => exact hsingleDone rfl _ (by subst_vars; fperm)
 
 end
 

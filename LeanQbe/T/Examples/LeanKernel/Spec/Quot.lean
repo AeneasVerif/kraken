@@ -39,10 +39,11 @@ public section
 @[expose] def vQuotRelTy : VExpr :=
   .forallE (.bvar 0) (.forallE (.bvar 1) (.sort .zero))
 
-/-- Type of `Quot.{u} : ∀ {α : Sort u} (r : α → α → Prop), Sort u`. -/
+/-- Lean `4.38.0` (`src/kernel/quot.cpp:63-67`) type of
+`Quot.{u} : ∀ {α : Sort u} (r : α → α → Prop), Sort (max 1 u)`. -/
 @[expose] def vQuotType : VExpr :=
   .forallE (.sort (.param 0))
-    (.forallE vQuotRelTy (.sort (.param 0)))
+    (.forallE vQuotRelTy (.sort (.max (.succ .zero) (.param 0))))
 
 /-- Type of `Quot.mk.{u} : ∀ {α : Sort u} (r : α → α → Prop) (a : α), Quot.{u} α r`. -/
 @[expose] def vQuotMkType : VExpr :=
@@ -230,18 +231,16 @@ theorem VEnv.quotInitialized_addQuot (env : VEnv) : QuotInitialized env.addQuot 
   · simp [addQuot, addDefEqList, addConstRaw, h6]
   · simp [addQuot, addDefEqList, addConstRaw]
 
-/-! ## Lean `4.38.0` Quotient Primitives (`Sort (max 1 u)`)
+/-! ## Lean `4.38.0` Quotient Aliases (Canonicalized to `Sort (max 1 u)`)
 
 Upstream Lean `4.38.0` (`src/kernel/quot.cpp:63-67`) changed `Quot`'s result sort from `Sort u`
 to `Sort (max 1 u)` (`{α : Sort u} → (r : α → α → Prop) → Sort (max 1 u)`), and correspondingly
-changed `Quot.sound`'s equality universe to `Eq.{max 1 u}`. These staging definitions coexist
-with `vQuotType` / `VEnv.addQuot` without breaking downstream `Env/QuotProofs.lean`. -/
+changed `Quot.sound`'s equality universe to `Eq.{max 1 u}`. `vQuotType` and `VEnv.addQuot` now
+use `Sort (max 1 u)` canonically; the `*438` aliases remain definitionally equal for callers. -/
 
 /-- Lean `4.38.0` (`src/kernel/quot.cpp:63-67`) type of
 `Quot.{u} : ∀ {α : Sort u} (r : α → α → Prop), Sort (max 1 u)`. -/
-@[expose] def vQuotType438 : VExpr :=
-  .forallE (.sort (.param 0))
-    (.forallE vQuotRelTy (.sort (.max (.succ .zero) (.param 0))))
+@[expose] def vQuotType438 : VExpr := vQuotType
 
 /-- Lean `4.38.0` type of `Quot.mk.{u} : ∀ {α : Sort u} (r : α → α → Prop) (a : α), Quot.{u} α r`
 (identical AST to `vQuotMkType`). -/
@@ -269,13 +268,7 @@ with `vQuotType` / `VEnv.addQuot` without breaking downstream `Env/QuotProofs.le
 
 /-- Predicate asserting that `env` contains all 4 Lean `4.38.0` `Quot` constants
 (`Quot : ... → Sort (max 1 u)`) and both computation rules. -/
-@[expose] def QuotInitialized438 (env : VEnv) : Prop :=
-  env.constants vNameQuot = some ⟨1, vQuotType438⟩ ∧
-  env.constants vNameQuotMk = some ⟨1, vQuotMkType438⟩ ∧
-  env.constants vNameQuotLift = some ⟨2, vQuotLiftType438⟩ ∧
-  env.constants vNameQuotInd = some ⟨1, vQuotIndType438⟩ ∧
-  env.defeqs vQuotLiftDefEq ∧
-  env.defeqs vQuotIndDefEq
+@[expose] def QuotInitialized438 (env : VEnv) : Prop := QuotInitialized env
 
 /-- Extend `env` with the 4 Lean `4.38.0` `Quot` constants (`Quot : ... → Sort (max 1 u)`)
 and 2 computation rules. -/
@@ -287,7 +280,7 @@ and 2 computation rules. -/
   e4.addDefEqList [vQuotLiftDefEq, vQuotIndDefEq]
 
 theorem vQuotType438_wf : vQuotType438.WF 1 0 :=
-  VExpr.wf_of_wfBool (by decide)
+  vQuotType_wf
 
 theorem vQuotMkType438_wf : vQuotMkType438.WF 1 0 :=
   vQuotMkType_wf
@@ -301,59 +294,14 @@ theorem vQuotIndType438_wf : vQuotIndType438.WF 1 0 :=
 theorem vQuotSoundType438_wf : vQuotSoundType438.WF 1 0 :=
   VExpr.wf_of_wfBool (by decide)
 
-theorem VEnv.le_addQuot438 {env : VEnv} (hp : QuotPrecond env) : env.LE env.addQuot438 := by
-  obtain ⟨_, _, hq, hmk, hlift, hind⟩ := hp
-  let e1 := env.addConstRaw vNameQuot ⟨1, vQuotType438⟩
-  let e2 := e1.addConstRaw vNameQuotMk ⟨1, vQuotMkType438⟩
-  let e3 := e2.addConstRaw vNameQuotLift ⟨2, vQuotLiftType438⟩
-  let e4 := e3.addConstRaw vNameQuotInd ⟨1, vQuotIndType438⟩
-  have h1 : env.LE e1 := VEnv.le_addConstRaw hq
-  have h2 : e1.LE e2 := by
-    apply VEnv.le_addConstRaw
-    have hne : vNameQuotMk ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "mk" "Quot"
-    simp [e1, VEnv.addConstRaw, hne, hmk]
-  have h3 : e2.LE e3 := by
-    apply VEnv.le_addConstRaw
-    have hne1 : vNameQuotLift ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
-    have hne2 : vNameQuotLift ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "lift" "Quot"
-    simp [e2, e1, VEnv.addConstRaw, hne1, hne2, hlift]
-  have h4 : e3.LE e4 := by
-    apply VEnv.le_addConstRaw
-    have hne1 : vNameQuotInd ≠ vNameQuotLift := VName.mkStr2_ne_of_snd_ne (by decide)
-    have hne2 : vNameQuotInd ≠ vNameQuotMk := VName.mkStr2_ne_of_snd_ne (by decide)
-    have hne3 : vNameQuotInd ≠ vNameQuot := VName.mkStr2_ne_mkStr1 "Quot" "ind" "Quot"
-    simp [e3, e2, e1, VEnv.addConstRaw, hne1, hne2, hne3, hind]
-  exact VEnv.le_trans h1 (VEnv.le_trans h2 (VEnv.le_trans h3 (VEnv.le_trans h4
-    (VEnv.le_addDefEqList e4 _))))
+theorem VEnv.le_addQuot438 {env : VEnv} (hp : QuotPrecond env) : env.LE env.addQuot438 :=
+  VEnv.le_addQuot hp
 
-theorem VEnv.closed_addQuot438 {env : VEnv} (hcl : env.Closed) : env.addQuot438.Closed := by
-  apply VEnv.closed_addDefEqList
-  · exact VEnv.closed_addConstRaw
-      (VEnv.closed_addConstRaw
-        (VEnv.closed_addConstRaw
-          (VEnv.closed_addConstRaw hcl vQuotType438_wf)
-          vQuotMkType438_wf)
-        vQuotLiftType438_wf)
-      vQuotIndType438_wf
-  · intro df hdf
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at hdf
-    rcases hdf with rfl | rfl
-    · exact vQuotLiftDefEq_wf
-    · exact vQuotIndDefEq_wf
+theorem VEnv.closed_addQuot438 {env : VEnv} (hcl : env.Closed) : env.addQuot438.Closed :=
+  VEnv.closed_addQuot hcl
 
-theorem VEnv.quotInitialized438_addQuot438 (env : VEnv) : QuotInitialized438 env.addQuot438 := by
-  have h1 : vNameQuot ≠ vNameQuotInd := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "ind"
-  have h2 : vNameQuot ≠ vNameQuotLift := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "lift"
-  have h3 : vNameQuot ≠ vNameQuotMk := VName.mkStr1_ne_mkStr2 "Quot" "Quot" "mk"
-  have h4 : vNameQuotMk ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
-  have h5 : vNameQuotMk ≠ vNameQuotLift := VName.mkStr2_ne_of_snd_ne (by decide)
-  have h6 : vNameQuotLift ≠ vNameQuotInd := VName.mkStr2_ne_of_snd_ne (by decide)
-  refine ⟨?_, ?_, ?_, ?_, Or.inr List.mem_cons_self,
-    Or.inr (List.mem_cons_of_mem _ List.mem_cons_self)⟩
-  · simp [addQuot438, addDefEqList, addConstRaw, h1, h2, h3]
-  · simp [addQuot438, addDefEqList, addConstRaw, h4, h5]
-  · simp [addQuot438, addDefEqList, addConstRaw, h6]
-  · simp [addQuot438, addDefEqList, addConstRaw]
+theorem VEnv.quotInitialized438_addQuot438 (env : VEnv) : QuotInitialized438 env.addQuot438 :=
+  VEnv.quotInitialized_addQuot env
 
 end
 

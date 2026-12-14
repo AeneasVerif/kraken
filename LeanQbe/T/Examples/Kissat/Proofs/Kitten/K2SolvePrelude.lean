@@ -5,9 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Src.Kitten
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_record_inconsistent_cid
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_assign
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K2Solve
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Ptrs
@@ -229,7 +227,7 @@ private theorem k2_pre_l1_step {E : KittenSub} {P : (Nat → Bool) → Prop} {ks
         ⟨ti.toNat, hti_lt, by rw [List.getElem?_eq_getElem hti_trl, Option.getD_some]⟩
     rw [← hvl_eq, List.getElem?_eq_getElem hlit_vl, Option.getD_some] at hnz
     exact hnz
-  have hv_nat : v.toNat = lit.toNat / 2 := by dsimp only [v]; grind
+  have hv_nat : v.toNat = lit.toNat / 2 := by dsimp only [v]; wnf_omega
   have hxor_nat : (lit ^^^ 1#32).toNat = lit.toNat ^^^ 1 := by simp [BitVec.toNat_xor]
   have hxor_lt : (lit ^^^ 1#32).toNat < 2 * ks0.nv.toNat := by
     rw [hxor_nat]
@@ -385,6 +383,14 @@ public noncomputable abbrev k2PreLoop3Expr (E : KittenSub) (kPtr : BitVec 64)
 
 /-! ## 4. Prelude Loop 1, Loop 2, & Loop 3 WP Lemmas -/
 
+private theorem k2p_wp_load_i32 {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
+    {base : BitVec 64} {xs : List (BitVec 32)} {i : Nat} {a : Arg Val i64}
+    {R : Mem 64 → Prop} {m : Mem 64} {k : Val i32 → Expr Val Cont rs}
+    (haddr : a.val = base + BitVec.ofNat 64 (4 * i)) (hi : i < xs.length)
+    (hm : (array (t := i32) base xs ⋆ R) m) (hk : wp Γ Q X (k xs[i]) m) :
+    wp Γ Q X (Expr.load i32 a k) m :=
+  ⟨xs[i], haddr ▸ loadVal_array (t := i32) (by decide) hi hm, hk⟩
+
 private theorem k2_pre_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {ks0 : KittenState} {kPtr : BitVec 64}
     {h : FullHdr} {hp : BitVec 64} {Rtail : Mem 64 → Prop} {best_v0 best_st0 : BitVec 32}
@@ -421,79 +427,78 @@ private theorem k2_pre_loop1_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
         fun _ _ _ => ⟨rfl, rfl, rfl, rfl⟩⟩, by simpa using hm0⟩)
   · rintro J ⟨bv, bs, ti, vl, lv, rs⟩ m_s ⟨hl1, hm_s⟩ ih
     rw [Blocks.get_here]; dsimp only at hl1 hm_s ⊢
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hti_lt : ti.toNat < ks0.trl_end.toNat := by assumption
-          have hti_trl : ti.toNat < ks0.trl.length := by
-            rw [hsh0.trl_len]; have := hinv0.assign.trl_end_le; have := hcl0.nv_le; omega
-          obtain ⟨hvl_ne, hv_nat, hv_lt, hxor_lt, hti1, hl1'⟩ :=
-            k2_pre_l1_step hE hinv0 hmv0 hl1 hti_lt
-          have hv_qs : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat <
-              ks0.qstampArr.length := by
-            rw [hsh0.qstampArr_len]; have := hcl0.nv_le; omega
-          have hnv_le := hcl0.nv_le
-          have hvl_len := hl1.hvl_len
-          have hlv_len := hl1.hlv_len
-          have hrs_len := hl1.hrs_len
-          have hlit_vl : (ks0.trl[ti.toNat]'hti_trl).toNat < vl.length := by
-            rw [hvl_len]; have := hcl0.nv_le; omega
-          have hxor_vl : (ks0.trl[ti.toNat]'hti_trl ^^^ 1#32).toNat < vl.length := by
-            rw [hvl_len]; omega
-          have hv_lv : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat < lv.length := by
-            rw [hlv_len]; omega
-          have hv_rs : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat < rs.length := by
-            rw [hrs_len]; omega
-          have hkh : (kittenHdrWords
-              { ks0 with
-                vals := vl, lvlArr := lv, rsn := rs, unass := ks0.unass + ti }).length = 32 :=
-            kittenHdrWords_length hsh0.hdrTail_len
+    fguard => hti_lt hge
+    · have hti_trl : ti.toNat < ks0.trl.length := by
+        rw [hsh0.trl_len]; have := hinv0.assign.trl_end_le; have := hcl0.nv_le; omega
+      obtain ⟨hvl_ne, hv_nat, hv_lt, hxor_lt, hti1, hl1'⟩ :=
+        k2_pre_l1_step hE hinv0 hmv0 hl1 hti_lt
+      have hv_qs : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat <
+          ks0.qstampArr.length := by
+        rw [hsh0.qstampArr_len]; have := hcl0.nv_le; omega
+      have hnv_le := hcl0.nv_le
+      have hvl_len := hl1.hvl_len
+      have hlv_len := hl1.hlv_len
+      have hrs_len := hl1.hrs_len
+      have hlit_vl : (ks0.trl[ti.toNat]'hti_trl).toNat < vl.length := by
+        rw [hvl_len]; have := hcl0.nv_le; omega
+      have hxor_vl : (ks0.trl[ti.toNat]'hti_trl ^^^ 1#32).toNat < vl.length := by
+        rw [hvl_len]; omega
+      have hv_lv : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat < lv.length := by
+        rw [hlv_len]; omega
+      have hv_rs : (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat < rs.length := by
+        rw [hrs_len]; omega
+      have hkh : (kittenHdrWords
+          { ks0 with
+            vals := vl, lvlArr := lv, rsn := rs, unass := ks0.unass + ti }).length = 32 :=
+        kittenHdrWords_length hsh0.hdrTail_len
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_unroll_group fun J1 hJ1 => ?_
           sym =>
             fsteps_nogrp
             ftactic =>
-              refine wp_unroll_group fun J1 hJ1 => ?_
-              sym =>
-                fsteps_nogrp
-                · ftactic =>
-                    rename_i m_u _ _ _ hm_u
-                    (try (fold_pk at hm_u); try (fold_pk at hm_u); try (fold_pk at hm_u)
-                     try (fold_pk at hm_u); try (fold_pk at hm_u))
-                    let ksCur : KittenState :=
-                      { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.unass + ti }
-                    have hhdr_u : (kittenHdrWords ksCur).set (20 / 4)
-                          ((kittenHdrWords ksCur)[20 / 4] + 1#32) =
-                        kittenHdrWords
-                          { ks0 with
-                            vals := (vl.set (ks0.trl[ti.toNat]'hti_trl).toNat 0#8).set
-                              ((ks0.trl[ti.toNat]'hti_trl ^^^ 1#32).toNat) 0#8,
-                            lvlArr := lv.set (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat
-                              0#32,
-                            rsn := rs.set (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat
-                              0xFFFFFFFF#32,
-                            unass := ks0.unass + (ti + 1#32) } := by
-                      change (kittenHdrWords ksCur).set (20 / 4) (ks0.unass + ti + 1#32) = _
-                      rw [k2_solve_hdr_set_unass, BitVec.add_assoc]; rfl
-                    rw [← hv_nat] at hm_u
-                    change (array (t := i32) kPtr
-                        ((kittenHdrWords ksCur).set (20 / 4)
-                          ((kittenHdrWords ksCur)[20 / 4] + 1#32)) ⋆ _) m_u at hm_u
-                    rw [hhdr_u] at hm_u
-                    refine wp_unroll_group fun J2 hJ2 => ?_
-                    sym =>
-                      fsteps_nogrp
-                      · ftactic =>
-                          exact ih (_, _, ti + 1#32, _, _, _) m_u (by dsimp only; rw [hti1]; omega)
-                            ⟨hl1', hm_u⟩
-                      · ftactic =>
-                          exact ih (bv, bs, ti + 1#32, _, _, _) m_u
-                            (by dsimp only; rw [hti1]; omega) ⟨hl1', hm_u⟩
-      · ftactic =>
-          have hge : ¬ (ti.toNat < ks0.trl_end.toNat) := by assumption
-          have hti_eq : ti = ks0.trl_end := BitVec.eq_of_toNat_eq (by have := hl1.hti_le; omega)
-          subst hti_eq
-          have hun := (k2_pre_l1_exit hE hinv0 hmv0 hl1).1
-          rw [hun] at hm_s
-          exact hAfter bv bs vl lv rs m_s hl1 hm_s
+              rename_i m_u _ _ _ hm_u
+              (try (fold_pk at hm_u); try (fold_pk at hm_u); try (fold_pk at hm_u)
+               try (fold_pk at hm_u); try (fold_pk at hm_u))
+              let ksCur : KittenState :=
+                { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.unass + ti }
+              have hhdr_u : (kittenHdrWords ksCur).set (20 / 4)
+                    ((kittenHdrWords ksCur)[20 / 4] + 1#32) =
+                  kittenHdrWords
+                    { ks0 with
+                      vals := (vl.set (ks0.trl[ti.toNat]'hti_trl).toNat 0#8).set
+                        ((ks0.trl[ti.toNat]'hti_trl ^^^ 1#32).toNat) 0#8,
+                      lvlArr := lv.set (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat 0#32,
+                      rsn := rs.set (ks0.trl[ti.toNat]'hti_trl >>> (1 : BitVec 32)).toNat
+                        0xFFFFFFFF#32,
+                      unass := ks0.unass + (ti + 1#32) } := by
+                change (kittenHdrWords ksCur).set (20 / 4) (ks0.unass + ti + 1#32) = _
+                rw [k2_solve_hdr_set_unass, BitVec.add_assoc]; rfl
+              rw [← hv_nat] at hm_u
+              change (array (t := i32) kPtr
+                  ((kittenHdrWords ksCur).set (20 / 4)
+                    ((kittenHdrWords ksCur)[20 / 4] + 1#32)) ⋆ _) m_u at hm_u
+              rw [hhdr_u] at hm_u
+              refine wp_unroll_group fun J2 hJ2 => ?_
+              fsteps_straight
+              refine k2p_wp_load_i32 (base := kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
+                (by dsimp only [Arg.val]; wnf_omega) hv_qs (by fperm hm_u) ?_
+              fguard
+              · fsteps_straight
+                refine k2p_wp_load_i32 (base := kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
+                  (by dsimp only [Arg.val]; wnf_omega) hv_qs (by fperm hm_u) ?_
+                fsteps_straight
+                exact ih (_, _, ti + 1#32, _, _, _) m_u (by dsimp only; rw [hti1]; omega)
+                  ⟨hl1', hm_u⟩
+              · fsteps_straight
+                exact ih (bv, bs, ti + 1#32, _, _, _) m_u (by dsimp only; rw [hti1]; omega)
+                  ⟨hl1', hm_u⟩
+    · have hti_eq : ti = ks0.trl_end := BitVec.eq_of_toNat_eq (by have := hl1.hti_le; omega)
+      subst hti_eq
+      have hun := (k2_pre_l1_exit hE hinv0 hmv0 hl1).1
+      rw [hun] at hm_s
+      exact hAfter bv bs vl lv rs m_s hl1 hm_s
 
 private theorem k2_pre_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     {E : KittenSub} {P : (Nat → Bool) → Prop} {ks0 : KittenState} {kPtr : BitVec 64}
@@ -522,56 +527,52 @@ private theorem k2_pre_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
       (st.1, st.2.1, st.2.2, ())) (bv0, bs0, 0#32) rfl (hJ _ m0 ⟨Nat.zero_le _, hm0⟩)
   · rintro J ⟨bv, bs, ui⟩ m_s ⟨hui_le, hm_s⟩ ih
     rw [Blocks.get_here]; dsimp only at hui_le hm_s ⊢
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hui_lt : ui.toNat < nunits.toNat := by assumption
-          have hnu_le := hcl0.nunits_le
-          have hmE := (kittenSub_effV_bounds hE).2.1
-          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
-          have hui_u : ui.toNat < ks0.units.length := by rw [hsh0.units_len]; omega
-          obtain ⟨huc_lt, _, hu_lt, _⟩ := k2_unit_clause_lits hE hinv0 hmv0 hui_lt
-          let uc := ks0.units[ui.toNat]'hui_u
-          have huc_co : uc.toNat < ks0.clOff.length := by
-            change uc.toNat < ks0.nc.toNat at huc_lt
-            rw [hsh0.clOff_len]; have := hcl0.nc_le; omega
-          let off := ks0.clOff[uc.toNat]'huc_co
-          have hoff_ar : off.toNat < ks0.arena.length := by
-            rw [hsh0.arena_len]
-            have huok := hcl0.units_ok ui.toNat hui_lt
-            rw [List.getElem?_eq_getElem hui_u, Option.getD_some] at huok
-            have hwf := (hcl0.cl_wf _ huok.1).1
-            unfold kittenClauseOff at hwf
-            rw [List.getElem?_eq_getElem huc_co, Option.getD_some, huok.2] at hwf
-            change off.toNat + 1 ≤ ks0.alen.toNat at hwf
-            have := hcl0.alen_le; omega
-          let uLit := ks0.arena[off.toNat]'hoff_ar
-          have hu_vl : uLit.toNat < vl.length := by
-            change uLit.toNat < 2 * ks0.nv.toNat at hu_lt
-            rw [hvl_len]; have := hcl0.nv_le; omega
-          have hu_val0 : vl[uLit.toNat]'hu_vl = 0#8 := by
-            have hget := hvl0 uLit.toNat hu_lt
-            rw [List.getElem?_eq_getElem hu_vl] at hget
-            exact Option.some.inj hget
+    fguard => hui_lt _
+    · change ui.toNat < nunits.toNat at hui_lt
+      have hnu_le : nunits.toNat ≤ E.effV := hcl0.nunits_le
+      have hmE := (kittenSub_effV_bounds hE).2.1
+      have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
+      have hui_u : ui.toNat < ks0.units.length := by rw [hsh0.units_len]; omega
+      obtain ⟨huc_lt, _, hu_lt, _⟩ := k2_unit_clause_lits hE hinv0 hmv0 hui_lt
+      let uc := ks0.units[ui.toNat]'hui_u
+      have huc_co : uc.toNat < ks0.clOff.length := by
+        change uc.toNat < ks0.nc.toNat at huc_lt
+        rw [hsh0.clOff_len]; have := hcl0.nc_le; omega
+      let off := ks0.clOff[uc.toNat]'huc_co
+      have hoff_ar : off.toNat < ks0.arena.length := by
+        rw [hsh0.arena_len]
+        have huok := hcl0.units_ok ui.toNat hui_lt
+        rw [List.getElem?_eq_getElem hui_u, Option.getD_some] at huok
+        have hwf := (hcl0.cl_wf _ huok.1).1
+        unfold kittenClauseOff at hwf
+        rw [List.getElem?_eq_getElem huc_co, Option.getD_some, huok.2] at hwf
+        change off.toNat + 1 ≤ ks0.alen.toNat at hwf
+        have := hcl0.alen_le; omega
+      let uLit := ks0.arena[off.toNat]'hoff_ar
+      have hu_vl : uLit.toNat < vl.length := by
+        change uLit.toNat < 2 * ks0.nv.toNat at hu_lt
+        rw [hvl_len]; have := hcl0.nv_le; omega
+      have hu_val0 : vl[uLit.toNat]'hu_vl = 0#8 := by
+        have hget := hvl0 uLit.toNat hu_lt
+        rw [List.getElem?_eq_getElem hu_vl] at hget
+        exact Option.some.inj hget
+      sym =>
+        fsteps_nogrp
+        ftactic =>
+          refine wp_unroll_group fun J1 hJ1 => ?_
           sym =>
-            fsteps_nogrp
-            ftactic =>
-              refine wp_unroll_group fun J1 hJ1 => ?_
-              sym =>
-                fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
-                · ftactic =>
-                    exfalso
-                    have hsgt : BitVec.slt (BitVec.ofNat 32 0)
-                        (BitVec.setWidth 32 (vl[uLit.toNat]'hu_vl)) = true := by assumption
-                    rw [hu_val0] at hsgt
-                    revert hsgt; decide
-                · ftactic =>
-                    sym =>
-                      fsteps_nogrp
-                      ftactic =>
-                        exact ih (bv, bs, ui + 1#32) m_s (by dsimp only; rw [hui1]; omega)
-                          ⟨by dsimp only; rw [hui1]; omega, hm_s⟩
-      · ftactic => exact hAfter bv bs ui m_s hm_s
+            fstep; fstep; fstep; fstep; fstep; fstep; fstep; fstep
+            · ftactic =>
+                exfalso
+                have hsgt : BitVec.slt (BitVec.ofNat 32 0)
+                    (BitVec.setWidth 32 (vl[uLit.toNat]'hu_vl)) = true := by assumption
+                rw [hu_val0] at hsgt
+                revert hsgt; decide
+            · ftactic =>
+                fsteps_straight
+                exact ih (bv, bs, ui + 1#32) m_s (by dsimp only; rw [hui1]; omega)
+                  ⟨by dsimp only; rw [hui1]; omega, hm_s⟩
+    · exact hAfter bv bs ui m_s hm_s
 
 private theorem k2_pre_rec_incons_finish {Γ : Env} {Q : Post [i64]} {X : XPost}
     (hRecIncons : Γ.Has "kitten_record_inconsistent_cid" kittenRecordInconsistentCidSpec)
@@ -686,85 +687,84 @@ private theorem k2_pre_loop3_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
     rw [Blocks.get_here]; dsimp only at hui_le hinv hmv hsync hlvl0 hframe hnu hm_s ⊢
     have hsh := kittenInv_shapes_at hE hinv hmv
     have hcl := kittenInv_clauses_at hE hinv hmv
-    sym =>
-      fsteps_nogrp
-      · ftactic =>
-          have hui_lt : ui.toNat < nunits.toNat := by assumption
-          have hui_lt' : ui.toNat < (ks.hdrTail[4]?.getD 0#32).toNat :=
-            Nat.lt_of_lt_of_le hui_lt hnu
-          have hnu_le : nunits.toNat ≤ E.effV := Nat.le_trans hnu hcl.nunits_le
-          have hmE := (kittenSub_effV_bounds hE).2.1
-          have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
-          obtain ⟨huc_lt, huc_lits, hu_lt, hu_vl⟩ := k2_unit_clause_lits hE hinv hmv hui_lt'
-          have hui_u : ui.toNat < ks.units.length := by rw [hsh.units_len]; omega
-          have huc_co : (ks.units[ui.toNat]'hui_u).toNat < ks.clOff.length := by
-            rw [hsh.clOff_len]; have := hcl.nc_le; omega
-          have hoff_ar : (ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat <
-              ks.arena.length := by
-            rw [hsh.arena_len]
-            have huok := hcl.units_ok ui.toNat hui_lt'
-            rw [List.getElem?_eq_getElem hui_u, Option.getD_some] at huok
-            have hwf := (hcl.cl_wf _ huok.1).1
-            unfold kittenClauseOff at hwf
-            rw [List.getElem?_eq_getElem huc_co, Option.getD_some, huok.2] at hwf
-            have := hcl.alen_le; omega
-          sym =>
-            fsteps_nogrp
-            · ftactic =>
-                exact ih (ui + 1#32, ks) m_s (by dsimp only; rw [hui1]; omega)
-                  ⟨by dsimp only; rw [hui1]; omega, hinv, hmv, hsync, hlvl0, hframe, hnu, hm_s⟩
-            · ftactic =>
-                let uLit :=
-                  ks.arena[(ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat]'hoff_ar
-                have hv2 : ks.vals[uLit.toNat]'hu_vl = 2#8 :=
-                  k1_u8_of_sw32 (by decide) (by assumption)
-                have hcid_fals : ∀ l ∈ kittenClauseLits ks (ks.units[ui.toNat]'hui_u).toNat,
-                    ks.vals[l]? = some 2#8 := by
-                  intro l hl; rw [huc_lits] at hl; simp at hl; subst hl
-                  rw [List.getElem?_eq_getElem hu_vl, hv2]
-                exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc hinv hmv hsync hlvl0
-                  hframe huc_lt hcid_fals hm_s
-            · ftactic =>
-                let uLit :=
-                  ks.arena[(ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat]'hoff_ar
-                have hne1 : ks.vals[uLit.toNat]'hu_vl ≠ 1#8 :=
-                  k1_u8_ne_of_sw32 (by decide) (by assumption)
-                have hne2 : ks.vals[uLit.toNat]'hu_vl ≠ 2#8 :=
-                  k1_u8_ne_of_sw32 (by decide) (by assumption)
-                have hv0 : ks.vals[uLit.toNat]? = some 0#8 := by
-                  have hdom := hinv.assign.vals_dom _ hu_lt
-                  rw [List.getElem?_eq_getElem hu_vl, Option.getD_some] at hdom
-                  rcases hdom with h0 | h1 | h2
-                  · rw [List.getElem?_eq_getElem hu_vl, h0]
-                  · exact absurd h1 hne1
-                  · exact absurd h2 hne2
-                have hte_lt := kitten_trl_end_lt_of_unassigned hsh hcl.nv_le hinv.assign hu_lt
-                  (by change ks.vals[uLit.toNat]?.getD 0#8 = 0#8; rw [hv0]; rfl)
-                have huc_ne : ks.units[ui.toNat]'hui_u ≠ 0xFFFFFFFF#32 := by
-                  have := hcl.nc_le; have := (kittenSub_maxCl_bounds hE).2
-                  intro heq; rw [heq] at huc_lt
-                  have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
-                  omega
-                apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
-                refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
-                  hE, hinv, hsync, hmv, hu_lt, hte_lt, hv0,
-                  fun _ hff => absurd hff huc_ne,
-                  fun hpos _ => by rw [hlvl0] at hpos; simp at hpos,
-                  Or.inr ⟨huc_lt,
-                    fun x hx => by rw [huc_lits] at hx; simp at hx; exact Or.inl hx,
-                    by rw [huc_lits]; simp⟩,
-                  by rw [kittenMem_eq_pre]; exact hm_s,
-                  fun ks' mA hpost_a hmA => ?_⟩
-                rw [kittenMem_eq_pre] at hmA
-                have hmv' : ks'.max_v = E.mv32 := hpost_a.tail.2.1.trans hmv
-                have hframe' : K2SolveFrame E.cap ks0 ks' :=
-                  K2SolveFrame.trans hframe
-                    ⟨hpost_a.nv_eq, hpost_a.tail, hpost_a.nassump_eq, hpost_a.assump_eq,
-                     hpost_a.neq_eq⟩
-                exact ih (ui + 1#32, ks') mA (by dsimp only; rw [hui1]; omega)
-                  ⟨by dsimp only; rw [hui1]; omega, hpost_a.inv, hmv', hpost_a.sync,
-                   hpost_a.lvl_eq.trans hlvl0, hframe', Nat.le_trans hnu hpost_a.nunits_ge, hmA⟩
-      · ftactic => exact hAfter ks m_s hinv hmv hsync hlvl0 hframe hm_s
+    fguard => hui_lt _
+    · change ui.toNat < nunits.toNat at hui_lt
+      have hui_lt' : ui.toNat < (ks.hdrTail[4]?.getD 0#32).toNat :=
+        Nat.lt_of_lt_of_le hui_lt hnu
+      have hnu_le : nunits.toNat ≤ E.effV := Nat.le_trans hnu hcl.nunits_le
+      have hmE := (kittenSub_effV_bounds hE).2.1
+      have hui1 : (ui + 1#32).toNat = ui.toNat + 1 := by wnf_omega
+      obtain ⟨huc_lt, huc_lits, hu_lt, hu_vl⟩ := k2_unit_clause_lits hE hinv hmv hui_lt'
+      have hui_u : ui.toNat < ks.units.length := by
+        rw [hsh.units_len]; have := hcl.nunits_le; omega
+      have huc_co : (ks.units[ui.toNat]'hui_u).toNat < ks.clOff.length := by
+        rw [hsh.clOff_len]; have := hcl.nc_le; omega
+      have hoff_ar : (ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat <
+          ks.arena.length := by
+        rw [hsh.arena_len]
+        have huok := hcl.units_ok ui.toNat hui_lt'
+        rw [List.getElem?_eq_getElem hui_u, Option.getD_some] at huok
+        have hwf := (hcl.cl_wf _ huok.1).1
+        unfold kittenClauseOff at hwf
+        rw [List.getElem?_eq_getElem huc_co, Option.getD_some, huok.2] at hwf
+        have := hcl.alen_le; omega
+      sym =>
+        fsteps_nogrp
+        · ftactic =>
+            exact ih (ui + 1#32, ks) m_s (by dsimp only; rw [hui1]; omega)
+              ⟨by dsimp only; rw [hui1]; omega, hinv, hmv, hsync, hlvl0, hframe, hnu, hm_s⟩
+        · ftactic =>
+            let uLit :=
+              ks.arena[(ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat]'hoff_ar
+            have hv2 : ks.vals[uLit.toNat]'hu_vl = 2#8 :=
+              k1_u8_of_sw32 (by decide) (by assumption)
+            have hcid_fals : ∀ l ∈ kittenClauseLits ks (ks.units[ui.toNat]'hui_u).toNat,
+                ks.vals[l]? = some 2#8 := by
+              intro l hl; rw [huc_lits] at hl; simp at hl; subst hl
+              rw [List.getElem?_eq_getElem hu_vl, hv2]
+            exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc hinv hmv hsync hlvl0
+              hframe huc_lt hcid_fals hm_s
+        · ftactic =>
+            let uLit :=
+              ks.arena[(ks.clOff[(ks.units[ui.toNat]'hui_u).toNat]'huc_co).toNat]'hoff_ar
+            have hne1 : ks.vals[uLit.toNat]'hu_vl ≠ 1#8 :=
+              k1_u8_ne_of_sw32 (by decide) (by assumption)
+            have hne2 : ks.vals[uLit.toNat]'hu_vl ≠ 2#8 :=
+              k1_u8_ne_of_sw32 (by decide) (by assumption)
+            have hv0 : ks.vals[uLit.toNat]? = some 0#8 := by
+              have hdom := hinv.assign.vals_dom _ hu_lt
+              rw [List.getElem?_eq_getElem hu_vl, Option.getD_some] at hdom
+              rcases hdom with h0 | h1 | h2
+              · rw [List.getElem?_eq_getElem hu_vl, h0]
+              · exact absurd h1 hne1
+              · exact absurd h2 hne2
+            have hte_lt := kitten_trl_end_lt_of_unassigned hsh hcl.nv_le hinv.assign hu_lt
+              (by change ks.vals[uLit.toNat]?.getD 0#8 = 0#8; rw [hv0]; rfl)
+            have huc_ne : ks.units[ui.toNat]'hui_u ≠ 0xFFFFFFFF#32 := by
+              have := hcl.nc_le; have := (kittenSub_maxCl_bounds hE).2
+              intro heq; rw [heq] at huc_lt
+              have hff : (0xFFFFFFFF#32 : BitVec 32).toNat = 2 ^ 32 - 1 := by decide
+              omega
+            apply wp_call_of_spec; dsimp only [LeanQbe.T.vals, Arg.val]; apply hAssign
+            refine ⟨E, P, ks, Eq (h.At hp) ⋆ Rtail,
+              hE, hinv, hsync, hmv, hu_lt, hte_lt, hv0,
+              fun _ hff => absurd hff huc_ne,
+              fun hpos _ => by rw [hlvl0] at hpos; simp at hpos,
+              Or.inr ⟨huc_lt,
+                fun x hx => by rw [huc_lits] at hx; simp at hx; exact Or.inl hx,
+                by rw [huc_lits]; simp⟩,
+              by rw [kittenMem_eq_pre]; exact hm_s,
+              fun ks' mA hpost_a hmA => ?_⟩
+            rw [kittenMem_eq_pre] at hmA
+            have hmv' : ks'.max_v = E.mv32 := hpost_a.tail.2.1.trans hmv
+            have hframe' : K2SolveFrame E.cap ks0 ks' :=
+              K2SolveFrame.trans hframe
+                ⟨hpost_a.nv_eq, hpost_a.tail, hpost_a.nassump_eq, hpost_a.assump_eq,
+                 hpost_a.neq_eq⟩
+            exact ih (ui + 1#32, ks') mA (by dsimp only; rw [hui1]; omega)
+              ⟨by dsimp only; rw [hui1]; omega, hpost_a.inv, hmv', hpost_a.sync,
+               hpost_a.lvl_eq.trans hlvl0, hframe', Nat.le_trans hnu hpost_a.nunits_ge, hmA⟩
+    · exact hAfter ks m_s hinv hmv hsync hlvl0 hframe hm_s
 
 /-! ## 5. Complete V2 Prelude WP -/
 
@@ -996,11 +996,8 @@ private theorem k2_pre_post_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
           dsimp only [ks_f, ks_r]
           rw [List.getElem?_set_ne (by decide)]
         refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
-          (fun tlim => (tlim, ())) (fun _ => True) ?_ (fun _ _ => by
-            sym =>
-              fsteps_nogrp
-              · ftactic => trivial
-              · ftactic => trivial)
+          (fun tlim => (tlim, ())) (fun _ => True) ?_ (fun _ hJ => by
+            fguard <;> (fsteps_straight; exact hJ _ trivial))
         rintro _ tlim _
         rw [Blocks.get_here]
         sym =>
@@ -1033,22 +1030,17 @@ private theorem k2_pre_post_loop2_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
               K2SolveFrame.trans hframe3
                 ⟨hpost_p.pres.nv, hpost_p.tail, hpost_p.pres.nassump,
                  hpost_p.pres.assump, hpost_p.pres.neq⟩
-            sym =>
-              fsteps_nogrp
-              · ftactic =>
-                  have hc_ne : confl_p ≠ 0xFFFFFFFF#32 := by assumption
-                  obtain ⟨hc_lt, hc_fals⟩ := hpost_p.confl_ok hc_ne
-                  exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc
-                    hpost_p.inv hmv_p hpost_p.sync
-                    (hpost_p.pres.lvl.trans hlvl3) hframe_p
-                    hc_lt hc_fals hm_p
-              · ftactic =>
-                  have hc_ff : confl_p = 0xFFFFFFFF#32 := by assumption
-                  change K2PreMem E kPtr ks_p h hp Rtail m_p at hm_p
-                  rw [← k2SolveMem_eq_pre] at hm_p
-                  exact hAfter tlim confl_p ks_p m_p hno_inc hkh_p hc_ff
-                    hframe_p (k2_solveLoopInv_of_lvl0 hpost_p.inv hpost_p.sync
-                      (hpost_p.pres.lvl.trans hlvl3) hframe_p) hm_p
+            fguard => hc_ne hc_ff
+            · obtain ⟨hc_lt, hc_fals⟩ := hpost_p.confl_ok hc_ne
+              exact k2_pre_rec_incons_finish hRecIncons hE hfin hno_inc
+                hpost_p.inv hmv_p hpost_p.sync
+                (hpost_p.pres.lvl.trans hlvl3) hframe_p
+                hc_lt hc_fals hm_p
+            · change K2PreMem E kPtr ks_p h hp Rtail m_p at hm_p
+              rw [← k2SolveMem_eq_pre] at hm_p
+              exact hAfter tlim confl_p ks_p m_p hno_inc hkh_p hc_ff
+                hframe_p (k2_solveLoopInv_of_lvl0 hpost_p.inv hpost_p.sync
+                  (hpost_p.pres.lvl.trans hlvl3) hframe_p) hm_p
 
 /-- Complete V2 prelude WP proof for `kitten_solve` (from `best_v = k[K6H_QSEARCH]` through
 initial `kitten_propagate`). -/
@@ -1255,38 +1247,34 @@ public theorem k2_solve_v2_prelude_wp {Γ : Env} {Q : Post [i64]} {X : XPost}
   have hkh0 : (kittenHdrWords ks0).length = 32 := kittenHdrWords_length hsh0.hdrTail_len
   rw [k2SolveMem_eq_pre] at hm0
   refine wp_join_state_pure (ts := [i32]) (α := BitVec 32)
-    (fun st => (st, ())) (fun _ => True) ?_ (fun _ _ => by
-      sym =>
-        fsteps_nogrp
-        · ftactic =>
-            have hlt : ks0.qsearch.toNat < ks0.nv.toNat := by assumption
-            have hqs : ks0.qsearch.toNat < ks0.qstampArr.length := by
-              rw [hsh0.qstampArr_len]; have := hcl0.nv_le; omega
-            sym =>
-              fsteps_nogrp
-              ftactic => trivial
-        · ftactic => trivial)
+    (fun st => (st, ())) (fun _ => True) ?_ (fun _ hJ => by
+      fguard => hlt _
+      · have hqs : ks0.qsearch.toNat < ks0.qstampArr.length := by
+          rw [hsh0.qstampArr_len]; have := hcl0.nv_le; omega
+        fsteps_straight
+        refine k2p_wp_load_i32 (base := kPtr + BitVec.ofNat 64 (4 * E.oQStamp))
+          (by dsimp only [Arg.val]; wnf_omega) hqs (by fperm [K2PreMem] hm0) ?_
+        fsteps_straight; exact hJ _ trivial
+      · fsteps_straight; exact hJ _ trivial)
   rintro _ bs0 _
   rw [Blocks.get_here]
-  sym =>
-    fsteps_nogrp
-    ftactic =>
-      refine k2_pre_loop1_wp hE hinv0 hmv0 hm0 fun bv1 bs1 vl lv rs m1 hl1 hm1 => ?_
-      obtain ⟨_, hvl0, hlv0, hrs0⟩ := k2_pre_l1_exit hE hinv0 hmv0 hl1
-      let ks1 : KittenState :=
-        { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.nv }
-      have hkh1 : (kittenHdrWords ks1).length = 32 := kittenHdrWords_length hsh0.hdrTail_len
-      have hnu_eq : (kittenHdrWords ks1)[116 / 4]'(by rw [hkh1]; decide) =
-          ks0.hdrTail[4]?.getD 0#32 := by
-        have h4 : 4 < ks0.hdrTail.length := by rw [hsh0.hdrTail_len]; omega
-        rw [List.getElem?_eq_getElem h4, Option.getD_some]; rfl
-      sym =>
-        fsteps_nogrp
-        ftactic =>
-          rw [hnu_eq]
-          refine k2_pre_loop2_wp hE hinv0 hmv0 hl1.hvl_len hvl0 hm1
-            fun bv2 _ _ m2 hm2 =>
-              k2_pre_post_loop2_wp hRecIncons hAssign hProp hE hinv0 hmv0 hfin
-                hl1 hvl0 hlv0 hrs0 hm2 hAfter
+  fsteps_straight
+  refine k2p_wp_load_i32 (i := 4) rfl (by rw [hkh0]; decide) hm0 ?_
+  refine k2_pre_loop1_wp hE hinv0 hmv0 hm0 fun bv1 bs1 vl lv rs m1 hl1 hm1 => ?_
+  obtain ⟨_, hvl0, hlv0, hrs0⟩ := k2_pre_l1_exit hE hinv0 hmv0 hl1
+  let ks1 : KittenState :=
+    { ks0 with vals := vl, lvlArr := lv, rsn := rs, unass := ks0.nv }
+  have hkh1 : (kittenHdrWords ks1).length = 32 := kittenHdrWords_length hsh0.hdrTail_len
+  have hnu_eq : (kittenHdrWords ks1)[29]'(by rw [hkh1]; decide) =
+      ks0.hdrTail[4]?.getD 0#32 := by
+    have h4 : 4 < ks0.hdrTail.length := by rw [hsh0.hdrTail_len]; omega
+    rw [List.getElem?_eq_getElem h4, Option.getD_some]; rfl
+  fsteps_straight
+  refine k2p_wp_load_i32 (i := 29) rfl (by rw [hkh1]; decide) hm1 ?_
+  rw [hnu_eq]
+  refine k2_pre_loop2_wp hE hinv0 hmv0 hl1.hvl_len hvl0 hm1
+    fun bv2 _ _ m2 hm2 =>
+      k2_pre_post_loop2_wp hRecIncons hAssign hProp hE hinv0 hmv0 hfin
+        hl1 hvl0 hlv0 hrs0 hm2 hAfter
 
 end LeanQbe.T.Examples.Kissat.Proofs.Kitten

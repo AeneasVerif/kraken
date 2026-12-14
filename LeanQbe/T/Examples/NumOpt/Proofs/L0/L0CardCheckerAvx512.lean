@@ -13,7 +13,12 @@ import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.PoolInsert
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TilePrep
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.TileColStep
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.CheckDualTile
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.EvalCjTop
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ApplyScreenOps
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.ScreenTop
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.McPrepCuts
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.McFillCj
+import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StepMulticut
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranch
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackBranchSos1
 import LeanQbe.T.Examples.NumOpt.Proofs.L0.L0CardChecker.StackInfeas
@@ -26,10 +31,10 @@ meta import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Examples.NumOpt.Proofs.Tactics
 
 /-!
-# `NumOpt.Proofs.L0CardCheckerAvx512`: Closed 39-Function `ModuleOk` (`<= std3`)
+# `NumOpt.Proofs.L0CardCheckerAvx512`: Closed 44-Function `ModuleOk` (`<= std3`)
 
-Assembles all `39` C0 function WP proofs (`18` `iv64.h` via `l0c1Iv64Cert` + EVEX-512 `v8f64`
-`l0c1_dot4_tile_v8` + `l0c1_dot4_tile` wrapper + `18` shared `l0c1_*` / `bwen_l0_card_check_bytes`
+Assembles all `44` C0 function WP proofs (`18` `iv64.h` via `l0c1Iv64Cert` + EVEX-512 `v8f64`
+`l0c1_dot4_tile_v8` + `l0c1_dot4_tile` wrapper + `23` shared `l0c1_*` / `bwen_l0_card_check_bytes`
 fns reused by definitional equality from `Proofs.L0CardChecker` + `bwen_l0_card_check_v8_bytes`
 entrypoint) into the closed module soundness theorem
 `bwenL0CardCheckerAvx512Module_ok : ModuleOk bwenL0CardCheckerAvx512Env bwenL0CardCheckerAvx512Mod`
@@ -51,7 +56,12 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.PoolInsert
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TilePrep
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.TileColStep
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.CheckDualTile
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.EvalCjTop
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ApplyScreenOps
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.ScreenTop
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.McPrepCuts
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.McFillCj
+open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepMulticut
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranch
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackBranchSos1
 open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StackInfeas
@@ -66,7 +76,7 @@ private theorem has_f64SubHi_of_pos' {Γ : Env}
   intro ⟨a, b, ⟨⟩⟩ m Q X hQ
   exact hPos (a, b, ()) m Q X (fun r h => hQ r h.1)
 
-/-- Segment certificate for all `21` functions of `bwen_l0_card_checker_avx512.h`. -/
+/-- Segment certificate for all `26` functions of `bwen_l0_card_checker_avx512.h`. -/
 public theorem l0CardCheckerAvx512Cert :
     SegCert l0c1Iv64Specs l0CardCheckerAvx512Fns l0CardCheckerAvx512Specs := by
   intro Γ hIv hSat
@@ -101,7 +111,13 @@ public theorem l0CardCheckerAvx512Cert :
   has_spec hColStep : "l0c1_tile_col_step", l0c1TileColStepSpec from hMid in l0CardCheckerSpecs
   has_spec hCheckTile : "l0c1_check_dual_tile", l0c1CheckDualTileSpec
     from hMid in l0CardCheckerSpecs
+  has_spec hEvalCj : "l0c1_eval_cj_top", l0c1EvalCjTopSpec from hMid in l0CardCheckerSpecs
+  has_spec hApplyScr : "l0c1_apply_screen_ops", l0c1ApplyScreenOpsSpec
+    from hMid in l0CardCheckerSpecs
   has_spec hScreen : "l0c1_screen_top", l0c1ScreenTopSpec from hMid in l0CardCheckerSpecs
+  has_spec hMcPrep : "l0c1_mc_prep_cuts", l0c1McPrepCutsSpec from hMid in l0CardCheckerSpecs
+  has_spec hMcFill : "l0c1_mc_fill_cj", l0c1McFillCjSpec from hMid in l0CardCheckerSpecs
+  has_spec hMulticut : "l0c1_step_multicut", l0c1StepMulticutSpec from hMid in l0CardCheckerSpecs
   has_spec hBranch : "l0c1_step_branch", l0c1StepBranchSpec from hMid in l0CardCheckerSpecs
   has_spec hSos1 : "l0c1_step_sos1", l0c1StepSos1Spec from hMid in l0CardCheckerSpecs
   has_spec hInfCol : "l0c1_step_infeas_collapse", l0c1StepInfeasCollapseSpec
@@ -126,20 +142,26 @@ public theorem l0CardCheckerAvx512Cert :
     SpecEntry.Impl.of (l0c1_tile_col_step_wp Γ hAddLo hAddHi hSubLo hSubHi hMulHi hSqrtHi
       hNorm hDotNormFin hConj hDot4),
     SpecEntry.Impl.of (l0c1_check_dual_tile_wp Γ hAddLo hAddHi hSubLo hSubHiPos hPrep hColStep),
-    SpecEntry.Impl.of (l0c1_screen_top_wp Γ hAddLo hAddHi hSubLo hSubHiPos hMulHi hSqrtHi
-      hDot hNorm hDotNormFin hConj),
+    SpecEntry.Impl.of (l0c1_eval_cj_top_wp Γ hAddLo hAddHi hSubLo hSubHiPos hMulHi),
+    SpecEntry.Impl.of (l0c1_apply_screen_ops_wp Γ hAddLo hAddHi hSubLo hSubHiPos),
+    SpecEntry.Impl.of (l0c1_screen_top_wp Γ hAddHi hSubLo hMulHi hSqrtHi
+      hDot hNorm hDotNormFin hConj hEvalCj hApplyScr),
+    SpecEntry.Impl.of (l0c1_mc_prep_cuts_wp Γ hAddLo hSubLo hMulLo hMulHi hSqrtHi hDot hNorm),
+    SpecEntry.Impl.of (l0c1_mc_fill_cj_wp Γ hAddHi hSubLo hMulHi hSqrtHi hNorm hDotNormFin
+      hDot4 hConj),
+    SpecEntry.Impl.of (l0c1_step_multicut_wp Γ hMcPrep hMcFill hEvalCj hApplyScr),
     SpecEntry.Impl.of (l0c1_step_branch_wp Γ),
     SpecEntry.Impl.of (l0c1_step_sos1_wp Γ),
     SpecEntry.Impl.of (l0c1_step_infeas_collapse_wp Γ),
     SpecEntry.Impl.of (l0c1_step_buffer_leaf_wp Γ),
     SpecEntry.Impl.of (l0c1_replay_stream_wp Γ hSparse hPoolIns hCheckTile hScreen
-      hBranch hSos1 hInfCol hBufLeaf),
+      hMulticut hBranch hSos1 hInfCol hBufLeaf),
     SpecEntry.Impl.of (bwen_l0_card_check_bytes_wp Γ hSubLo hSubHi hMulHi hDivHi
       hWorkBytes hParse hValidate hReplay),
     SpecEntry.Impl.of (bwen_l0_card_check_v8_bytes_wp Γ hCheck),
     trivial⟩
 
-/-- Complete 39-function `TableImpl` for `Src.L0CardCheckerAvx512.bwenL0CardCheckerAvx512Mod`. -/
+/-- Complete 44-function `TableImpl` for `Src.L0CardCheckerAvx512.bwenL0CardCheckerAvx512Mod`. -/
 public theorem bwenL0CardCheckerAvx512TableImpl (Γ : Env)
     (hSat : Γ.Sat bwenL0CardCheckerAvx512Specs) :
     TableImpl Γ bwenL0CardCheckerAvx512Mod.fns bwenL0CardCheckerAvx512Specs := by
@@ -148,7 +170,7 @@ public theorem bwenL0CardCheckerAvx512TableImpl (Γ : Env)
   rw [bwenL0CardCheckerAvx512Fns_eq]
   exact TableImpl.append_sigs h1 l0c1Iv64Specs_sigs h2
 
-/-- **Closed 39-Function EVEX-512 `ModuleOk` for `bwenL0CardCheckerAvx512Mod` (`<= std3`,
+/-- **Closed 44-Function EVEX-512 `ModuleOk` for `bwenL0CardCheckerAvx512Mod` (`<= std3`,
 zero `sorry`).** -/
 public theorem bwenL0CardCheckerAvx512Module_ok :
     ModuleOk bwenL0CardCheckerAvx512Env bwenL0CardCheckerAvx512Mod :=

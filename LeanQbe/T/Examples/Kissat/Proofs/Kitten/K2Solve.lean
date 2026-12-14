@@ -5,10 +5,7 @@ Released under Apache 2.0 license as described in the file LICENSE.
 module
 
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.Base
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.InternalBase
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_backtrack
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_propagate
-public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_analyze
+public import LeanQbe.T.Examples.Kissat.Spec.Lib.KittenFull
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.Basic
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Mem
 public import LeanQbe.T.Examples.Kissat.Proofs.Kitten.K1Trail

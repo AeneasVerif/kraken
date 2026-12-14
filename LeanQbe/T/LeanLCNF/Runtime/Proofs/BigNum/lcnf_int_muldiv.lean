@@ -56,33 +56,45 @@ private theorem intMulDivRes_tmod_zero (a : Int) : intMulDivRes 15 a 0 = a := by
 private theorem l2e_int_mul_neg_iff {a b : Int} (_ha : a ≠ 0) (_hb : b ≠ 0) :
     (a * b < 0) ↔ ¬((a < 0) = (b < 0)) := by
   by_cases ha0 : a < 0 <;> by_cases hb0 : b < 0
-  · have : 0 < a * b := Int.mul_pos_of_neg_of_neg ha0 hb0
-    simp [ha0, hb0]; omega
-  · have hb_pos : 0 < b := by omega
-    have : a * b < 0 := Int.mul_neg_of_neg_of_pos ha0 hb_pos
-    simp [ha0, hb0]; omega
-  · have ha_pos : 0 < a := by omega
-    have : a * b < 0 := Int.mul_neg_of_pos_of_neg ha_pos hb0
-    simp [ha0, hb0]; omega
-  · have ha_pos : 0 < a := by omega
-    have hb_pos : 0 < b := by omega
-    have : 0 < a * b := Int.mul_pos ha_pos hb_pos
-    simp [ha0, hb0]; omega
+  · have := Int.mul_pos_of_neg_of_neg ha0 hb0; simp [ha0, hb0]; omega
+  · have := Int.mul_neg_of_neg_of_pos ha0 (by omega : 0 < b); simp [ha0, hb0]; omega
+  · have := Int.mul_neg_of_pos_of_neg (by omega : 0 < a) hb0; simp [ha0, hb0]; omega
+  · have := Int.mul_pos (by omega : 0 < a) (by omega : 0 < b); simp [ha0, hb0]; omega
 
-private theorem muldiv_bv64_mul8 {n : Nat} (hn : n < 2 ^ 60) :
-    (8 : BitVec 64) * BitVec.ofNat 64 n = BitVec.ofNat 64 (8 * n) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_mul, BitVec.toNat_ofNat]
-  change (BitVec.toNat (8 : BitVec 64) * (n % 2 ^ 64)) % 2 ^ 64 = (8 * n) % 2 ^ 64
-  rw [show BitVec.toNat (8 : BitVec 64) = 8 by decide, Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+private theorem muldiv_op_ne {op v : BitVec 64} (h : op ≠ v) : op.toNat ≠ v.toNat :=
+  fun e => h (BitVec.eq_of_toNat_eq e)
 
-private theorem muldiv_bv64_add {a b : Nat} (ha : a < 2 ^ 63) (hb : b < 2 ^ 63) :
-    BitVec.ofNat 64 a + BitVec.ofNat 64 b = BitVec.ofNat 64 (a + b) := by
-  apply BitVec.eq_of_toNat_eq
-  simp only [BitVec.toNat_add, BitVec.toNat_ofNat]
-  rw [Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega),
-    Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)]
+private theorem muldiv_val_zero_of_len0 {v : Int} {s : List (BitVec 64)}
+    (hlen : s.length = limbLenNat v.natAbs) (hval : limbsVal s = v.natAbs)
+    (hlt : limbLenNat v.natAbs < 2 ^ 64) (h0 : BitVec.ofNat 64 (limbLenNat v.natAbs) = 0#64) :
+    v = 0 := by
+  have hn0 : limbLenNat v.natAbs = 0 := by wnf_omega
+  have hs0 : s = [] := List.eq_nil_of_length_eq_zero (hlen.trans hn0)
+  have : v.natAbs = 0 := by rw [← hval, hs0]; rfl
+  omega
+
+private theorem muldiv_ret_zero {rt op scr : BitVec 64}
+    {st : RtC0State} {scrLimbs sA' sB' sRest : List (BitVec 64)} {objs : List LcnfObj}
+    {aVal bVal : Int} {R : Mem 64 → Prop} {m : Mem 64} {Q : Post [i64]}
+    (hwf : BigNumRtWf rt st scr scrLimbs)
+    (hk : ∀ res st' scrLimbs' objs' m',
+      st'.PreservesMeta st → st'.rem ≤ st.rem → BigNumRtWf rt st' scr scrLimbs' →
+      intRep res (intMulDivRes op.toNat aVal bVal) objs' → (∀ o ∈ objs, o ∈ objs') →
+      (bigNumRtInv rt st' scr scrLimbs' ⋆ lcnfHeap objs' ⋆ R) m' → Q (res, ()) m')
+    (hsA'_len : sA'.length = limbLenNat aVal.natAbs)
+    (hsB'_len : sB'.length = limbLenNat bVal.natAbs)
+    (hscr_eq : sA'.length + sB'.length + sRest.length = scrLimbs.length)
+    (hz0 : intMulDivRes op.toNat aVal bVal = 0)
+    (hm : (rtC0Inv rt st ⋆ cell64 (rt + 33672#64) scr ⋆
+      cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
+      array64 scr sA' ⋆
+      array64 (scr + BitVec.ofNat 64 (8 * limbLenNat aVal.natAbs)) sB' ⋆
+      array64 (scr + BitVec.ofNat 64
+        (8 * (limbLenNat aVal.natAbs + limbLenNat bVal.natAbs))) sRest ⋆
+      lcnfHeap objs ⋆ R) m) : Q (1#64, ()) m :=
+  muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq
+    (preservesMeta_refl st) (Nat.le_refl _) hwf.1
+    (by rw [hz0]; simp [intRep]) (fun _ h => h) hm
 
 private theorem muldiv_mul_call_ret {Γ : Env}
     (hMul : Γ.Has "bn_mul" bnMulSpec)
@@ -131,10 +143,8 @@ private theorem muldiv_mul_call_ret {Γ : Env}
         fun p => .ret (Arg.var p.fst, ())) m := by
   let na := limbLenNat aVal.natAbs
   let nb := limbLenNat bVal.natAbs
-  have hna_bv : (BitVec.ofNat 64 na).toNat = na := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hna_lt (by decide))]
-  have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by
-    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (Nat.lt_trans hnb_lt (by decide))]
+  have hna_bv : (BitVec.ofNat 64 na).toNat = na := by wnf_omega
+  have hnb_bv : (BitVec.ofNat 64 nb).toNat = nb := by wnf_omega
   have hmMul : (array64 scr sA' ⋆
       array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
       array64 (scr + BitVec.ofNat 64 (8 * (na + nb))) sRest ⋆
@@ -416,8 +426,7 @@ private theorem muldiv_divmod_group_wp {Γ : Env}
     have : sB'.length = nb := hsB'_len
     omega
   have hbufOut_eq : bufOut = bufQ + BitVec.ofNat 64 (8 * (na + nb)) := by
-    simp only [bufOut, bufR, BitVec.add_assoc]
-    congr 1; rw [Nat.mul_add]; exact muldiv_bv64_add (by omega) (by omega)
+    simp only [bufOut, bufR]; wnf_omega
   have hsplit := array64_split3 bufQ sRest na nb hna_nb_le
   have hm_split : (array64 scr sA' ⋆ array64 (scr + BitVec.ofNat 64 (8 * na)) sB' ⋆
       array64 bufQ sQ ⋆ array64 bufR sR ⋆
@@ -514,17 +523,9 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                       cell64 (rt + 33680#64) (BitVec.ofNat 64 scrLimbs.length) ⋆
                       (rtC0Inv rt st ⋆ array64 scr scrLimbs ⋆ lcnfHeap objs ⋆ R)) m := by
                     unfold bigNumRtInv at hm; framecalc
-                  have hneed_eq : 2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) +
-                      BitVec.ofNat 64 (max na nb) + 2#64 =
-                      BitVec.ofNat 64 (2 * (na + nb) + max na nb + 2) := by
-                    apply BitVec.eq_of_toNat_eq
-                    simp only [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat]
-                    omega
                   have hneed_le : (2#64 * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) +
                       BitVec.ofNat 64 (max na nb) + 2#64).toNat ≤ scrLimbs.length := by
-                    rw [hneed_eq, BitVec.toNat_ofNat,
-                      Nat.mod_eq_of_lt (by omega : 2 * (na + nb) + max na nb + 2 < 2 ^ 64)]
-                    exact hscrLen
+                    wnf_omega at hna_lt hnb_lt hscrLen ⊢
                   apply bn_require_scratch_wf_call_wp hReqScr hwf hneed_le hmReq
                   let sA := scrLimbs.take na
                   let sB := (scrLimbs.drop na).take nb
@@ -565,54 +566,36 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                           (negBit := if bVal < 0 then 1#64 else 0#64) (by omega)
                           (by by_cases h : bVal < 0 <;> simp [h])
                         have hm8a : (8 : BitVec 64) * BitVec.ofNat 64 na =
-                            BitVec.ofNat 64 (8 * na) := muldiv_bv64_mul8 (by omega)
+                            BitVec.ofNat 64 (8 * na) := by wnf_omega at ⊢
                         have hm8b : (8 : BitVec 64) * BitVec.ofNat 64 nb =
-                            BitVec.ofNat 64 (8 * nb) := muldiv_bv64_mul8 (by omega)
+                            BitVec.ofNat 64 (8 * nb) := by wnf_omega at ⊢
                         have hm8ab : (8 : BitVec 64) * (BitVec.ofNat 64 na + BitVec.ofNat 64 nb) =
-                            BitVec.ofNat 64 (8 * (na + nb)) := by
-                          rw [muldiv_bv64_add (by omega) (by omega),
-                            muldiv_bv64_mul8 (by omega)]
+                            BitVec.ofNat 64 (8 * (na + nb)) := by wnf_omega at ⊢
                         have hscr_eq : sA'.length + sB'.length + sRest.length =
                             scrLimbs.length := by rw [hsA'_len, hsB'_len, hsRest_len]; omega
                         sym =>
                           fsteps_nogrp
                           · tactic =>
                               rw [hlenA] at hc
-                              have hna0 : na = 0 :=
-                                l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                              have hsA0 : sA' = [] :=
-                                List.eq_nil_of_length_eq_zero (hsA'_len.trans hna0)
-                              have ha0 : aVal = 0 := by
-                                have : aVal.natAbs = 0 := by rw [← hsA'_val, hsA0]; simp [limbsVal]
-                                omega
+                              have ha0 := muldiv_val_zero_of_len0 hsA'_len hsA'_val (by omega)
+                                (by simpa using hc)
                               have hop6 : op.toNat = 6 := by rw [‹op = 6#64›]; decide
-                              have hz0 : intMulDivRes op.toNat aVal bVal = 0 := by
-                                simp [intMulDivRes, hop6, ha0]
-                              exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq
-                                (preservesMeta_refl st) (Nat.le_refl _) hwf.1
-                                (by rw [hz0]; simp [intRep]) (fun _ h => h) (by framecalc)
+                              exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
+                                (by simp [intMulDivRes, hop6, ha0]) (by framecalc)
                           · tactic =>
                               rw [hlenB] at hc
-                              have hnb0 : nb = 0 :=
-                                l2e_ofNat64_eq_zero (by omega) (by simpa using hc)
-                              have hsB0 : sB' = [] :=
-                                List.eq_nil_of_length_eq_zero (hsB'_len.trans hnb0)
-                              have hb0 : bVal = 0 := by
-                                have : bVal.natAbs = 0 := by rw [← hsB'_val, hsB0]; simp [limbsVal]
-                                omega
+                              have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
+                                (by simpa using hc)
                               have hop6 : op.toNat = 6 := by rw [‹op = 6#64›]; decide
-                              have hz0 : intMulDivRes op.toNat aVal bVal = 0 := by
-                                simp [intMulDivRes, hop6, hb0]
-                              exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq
-                                (preservesMeta_refl st) (Nat.le_refl _) hwf.1
-                                (by rw [hz0]; simp [intRep]) (fun _ h => h) (by framecalc)
+                              exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
+                                (by simp [intMulDivRes, hop6, hb0]) (by framecalc)
                           · tactic =>
-                              have hna_ne_c : ¬BitVec.ofNat 64 na = 0#64 := by
-                                rw [← hlenA]; assumption
-                              have hnb_ne_c : ¬BitVec.ofNat 64 nb = 0#64 := by
-                                rw [← hlenB]; assumption
-                              have hna_ne : na ≠ 0 := fun h0 => hna_ne_c (by simp [h0])
-                              have hnb_ne : nb ≠ 0 := fun h0 => hnb_ne_c (by simp [h0])
+                              have hna_ne : na ≠ 0 := fun h0 => by
+                                have : ¬ BitVec.ofNat 64 na = 0#64 := by rw [← hlenA]; assumption
+                                exact this (by rw [h0])
+                              have hnb_ne : nb ≠ 0 := fun h0 => by
+                                have : ¬ BitVec.ofNat 64 nb = 0#64 := by rw [← hlenB]; assumption
+                                exact this (by rw [h0])
                               have hop6 : op.toNat = 6 := by rw [‹op = 6#64›]; decide
                               rw [hlenA, hnegA, hlenB, hnegB, hm8ab, hm8a]
                               dsimp only []
@@ -622,56 +605,29 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                                 htn_max halloc
                               framecalc
                           · tactic =>
-                              have hnb_c : BitVec.ofNat 64 nb = 0#64 := by
-                                rw [← hlenB]; assumption
-                              have hnb0 : nb = 0 := l2e_ofNat64_eq_zero (by omega) hnb_c
-                              have hsB0 : sB' = [] :=
-                                List.eq_nil_of_length_eq_zero (hsB'_len.trans hnb0)
-                              have hb0 : bVal = 0 := by
-                                have : bVal.natAbs = 0 := by rw [← hsB'_val, hsB0]; simp [limbsVal]
-                                omega
+                              have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
+                                (by rw [← hlenB]; assumption)
                               have hop7 : op.toNat = 7 := by rw [‹op = 7#64›]; decide
-                              have hz0 : intMulDivRes op.toNat aVal bVal = 0 := by
-                                rw [hop7, hb0]; exact intMulDivRes_ediv_zero aVal
-                              exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq
-                                (preservesMeta_refl st) (Nat.le_refl _) hwf.1
-                                (by rw [hz0]; simp [intRep]) (fun _ h => h) (by framecalc)
+                              exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
+                                (by rw [hop7, hb0]; exact intMulDivRes_ediv_zero aVal)
+                                (by framecalc)
                           · tactic =>
-                              have hnb_c : BitVec.ofNat 64 nb = 0#64 := by
-                                rw [← hlenB]; assumption
-                              have hnb0 : nb = 0 := l2e_ofNat64_eq_zero (by omega) hnb_c
-                              have hsB0 : sB' = [] :=
-                                List.eq_nil_of_length_eq_zero (hsB'_len.trans hnb0)
-                              have hb0 : bVal = 0 := by
-                                have : bVal.natAbs = 0 := by rw [← hsB'_val, hsB0]; simp [limbsVal]
-                                omega
+                              have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
+                                (by rw [← hlenB]; assumption)
                               have hop14 : op.toNat = 14 := by rw [‹op = 14#64›]; decide
-                              have hz0 : intMulDivRes op.toNat aVal bVal = 0 := by
-                                rw [hop14, hb0]; exact intMulDivRes_tdiv_zero aVal
-                              exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq
-                                (preservesMeta_refl st) (Nat.le_refl _) hwf.1
-                                (by rw [hz0]; simp [intRep]) (fun _ h => h) (by framecalc)
+                              exact muldiv_ret_zero hwf hk hsA'_len hsB'_len hscr_eq
+                                (by rw [hop14, hb0]; exact intMulDivRes_tdiv_zero aVal)
+                                (by framecalc)
                           · tactic =>
-                              have hnb_c : BitVec.ofNat 64 nb = 0#64 := by
-                                rw [← hlenB]; assumption
-                              have hnb0 : nb = 0 := l2e_ofNat64_eq_zero (by omega) hnb_c
-                              have hsB0 : sB' = [] :=
-                                List.eq_nil_of_length_eq_zero (hsB'_len.trans hnb0)
-                              have hb0 : bVal = 0 := by
-                                have : bVal.natAbs = 0 := by rw [← hsB'_val, hsB0]; simp [limbsVal]
-                                omega
-                              have hne6 : op ≠ 6#64 := ‹_›
-                              have hne7 : op ≠ 7#64 := ‹_›
-                              have hne14 : op ≠ 14#64 := ‹_›
+                              have hb0 := muldiv_val_zero_of_len0 hsB'_len hsB'_val (by omega)
+                                (by rw [← hlenB]; assumption)
+                              have hne6 : op.toNat ≠ 6 := muldiv_op_ne (by assumption : op ≠ 6#64)
+                              have hne7 : op.toNat ≠ 7 := muldiv_op_ne (by assumption : op ≠ 7#64)
+                              have hne14 : op.toNat ≠ 14 :=
+                                muldiv_op_ne (by assumption : op ≠ 14#64)
                               have hop815 : op.toNat = 8 ∨ op.toNat = 15 := by
                                 simp only [List.mem_cons, List.not_mem_nil, or_false] at hop
-                                rcases op with ⟨⟨opn, hoplt⟩⟩
-                                rcases hop with h6 | h7 | h8 | h14 | h15
-                                · exact False.elim (hne6 (BitVec.eq_of_toNat_eq (by simp [h6])))
-                                · exact False.elim (hne7 (BitVec.eq_of_toNat_eq (by simp [h7])))
-                                · exact Or.inl h8
-                                · exact False.elim (hne14 (BitVec.eq_of_toNat_eq (by simp [h14])))
-                                · exact Or.inr h15
+                                omega
                               have hz_a : intMulDivRes op.toNat aVal bVal = aVal := by
                                 rw [hb0]
                                 rcases hop815 with h8 | h15
@@ -691,19 +647,13 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
                               exact muldiv_finish_hk hwf hk hsA'_len hsB'_len hscr_eq hpm hrem hb'
                                 hrep' hpres' (by framecalc)
                           · tactic =>
-                              have hnb_ne_c : ¬BitVec.ofNat 64 nb = 0#64 := by
-                                rw [← hlenB]; assumption
-                              have hnb_ne : nb ≠ 0 := fun h0 => hnb_ne_c (by simp [h0])
-                              have hne6 : op ≠ 6#64 := ‹_›
+                              have hnb_ne : nb ≠ 0 := fun h0 => by
+                                have : ¬ BitVec.ofNat 64 nb = 0#64 := by rw [← hlenB]; assumption
+                                exact this (by rw [h0])
+                              have hne6 : op.toNat ≠ 6 := muldiv_op_ne (by assumption : op ≠ 6#64)
                               have hop_div : op.toNat ∈ [7, 8, 14, 15] := by
                                 simp only [List.mem_cons, List.not_mem_nil, or_false] at hop ⊢
-                                rcases op with ⟨⟨opn, hoplt⟩⟩
-                                rcases hop with h6 | h7 | h8 | h14 | h15
-                                · exact False.elim (hne6 (BitVec.eq_of_toNat_eq (by simp [h6])))
-                                · exact Or.inl h7
-                                · exact Or.inr (Or.inl h8)
-                                · exact Or.inr (Or.inr (Or.inl h14))
-                                · exact Or.inr (Or.inr (Or.inr h15))
+                                omega
                               rw [hlenA, hnegA, hlenB, hnegB, hm8ab, hm8a, hm8b]
                               apply muldiv_divmod_group_wp hIntFromLimbs hCmp hCopy hDivMod hTrim
                                 hAddOne hSub hwf hk (by omega) (by omega) (by omega) hop_div
@@ -715,8 +665,6 @@ public theorem lcnf_int_muldiv_wp (Γ : Env)
               fsteps_nogrp <;>
                 tactic =>
                   refine ⟨Prod.ext (congrArg (BitVec.ofNat 64) ?_) rfl, rfl⟩
-                  rw [Nat.mod_eq_of_lt (by omega : na < 2 ^ 64),
-                    Nat.mod_eq_of_lt (by omega : nb < 2 ^ 64)] at hc
-                  rw [Nat.max_def]; split <;> omega
+                  rw [Nat.max_def]; split <;> wnf_omega at hc hna_lt hnb_lt ⊢
 
 end LeanQbe.T.LeanLCNF.Runtime.Proofs.BigNum

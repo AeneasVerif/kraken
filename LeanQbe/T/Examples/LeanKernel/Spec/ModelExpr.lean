@@ -1045,7 +1045,17 @@ theorem sPi_eq_propTrue_of_all {InBound : Nat → Prop} {H : SemHierarchy InBoun
   exact (H.sPi_prop_collapse hR fun x hx => by
     rw [hB x hx]; exact H.mem_propSet.mpr (Or.inr rfl)).2.mpr hB
 
-/-- Extension preservation for `Quot.sound` when `Eq` and `Quot` have canonical semantics! -/
+private theorem inBound_max_one_expr {InBound : Nat → Prop} (H : SemHierarchy InBound)
+    {u : Nat} (hu : InBound u) : InBound (Nat.max 1 u) := by
+  cases u with
+  | zero => exact H.inBound_one
+  | succ n =>
+    have h : Nat.max 1 (n + 1) = n + 1 := Nat.max_eq_right (Nat.succ_le_succ (Nat.zero_le n))
+    rw [h]
+    exact hu
+
+/-- Extension preservation for Lean `4.38.0` `Quot.sound` (`Eq.{max 1 u}`) when `Eq` and `Quot`
+have canonical semantics! -/
 theorem envModel_addQuotSound {InBound : Nat → Prop} {H : SemHierarchy InBound}
     {bud bud' : VBudget} {env : VEnv} {M : ConstInterp H}
     (huses : EnvUsesOnlyDeclared env) (hM : EnvModel H bud env M)
@@ -1076,10 +1086,11 @@ theorem envModel_addQuotSound {InBound : Nat → Prop} {H : SemHierarchy InBound
   match us, hlen with
   | [u], _ =>
     have hu : InBound u := hbudSound u hok
+    have hmax : InBound (Nat.max 1 u) := inBound_max_one_expr H hu
     have htyProp : evalExpr H M (fun i => [u].getD i 0) [] vQuotSoundType = H.propTrue := by
       simp only [vQuotSoundType, vQuotRelTy, VExpr.apps, List.foldl_cons, List.foldl_nil,
         evalExpr, VLevel.eval, List.getD_cons_zero, List.getD_cons_succ, List.map_cons,
-        List.map_nil, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
+        List.map_nil, Nat.zero_add, evalSort_inBound H hu, evalSort_inBound H H.inBound_zero]
       apply sPi_eq_propTrue_of_all (H.isSetoid_USetoid u hu)
       intro S hS
       have hRelResp : H.IsRespFam S (fun _ => H.sPi S fun _ => H.USetoid 0 H.inBound_zero) :=
@@ -1104,10 +1115,11 @@ theorem envModel_addQuotSound {InBound : Nat → Prop} {H : SemHierarchy InBound
       intro p hp
       have hrabT : H.rawApp (H.rawApp r a) b = H.propTrue :=
         (H.prop_proof_irrel hrabProp hp hp).2.2
-      have hQmem : H.mem (H.sQuot S r) (H.car (H.USetoid u hu)) := H.sQuot_mem_USetoid hS
+      have hQmem : H.mem (H.sQuot S r) (H.car (H.USetoid (Nat.max 1 u) hmax)) :=
+        H.mem_USetoid_of_le (Nat.le_max_right 1 u) (hk2 := hmax) (H.sQuot_mem_USetoid hS)
       rw [hCanQuot.1 u hu S r hS hr, hCanQuot.2 u hu S r a hS hr ha,
         hCanQuot.2 u hu S r b hS hr hb,
-        hCanEq u hu (H.sQuot S r) a b hQmem
+        hCanEq (Nat.max 1 u) hmax (H.sQuot S r) a b hQmem
           (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using ha)
           (by simpa [SemHierarchy.sQuot, H.car_mkSetoid] using hb)]
       have hsEqQ : H.sEq (H.sQuot S r) a b := by

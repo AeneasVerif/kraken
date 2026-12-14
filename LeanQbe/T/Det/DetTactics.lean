@@ -8,7 +8,7 @@ public import LeanQbe.T.FlatInterp
 public import LeanQbe.T.Logic.MemLemmas
 public import LeanQbe.T.Logic.BitVec
 public import LeanQbe.T.Logic.PeelTactics
-public meta import Lean
+public import LeanQbe.T.Logic.FrameCalcExt.SimpRecipe
 import LeanQbe.T.Logic.FrameCalc.WnfTactics
 
 /-!
@@ -127,95 +127,77 @@ namespace LeanQbe.T
 
 public section
 
+fc_recipe! flatStepMonoInitR (hne) := "try dsimp only [LeanQbe.T.interpFlat] at $hne ⊢"
+fc_recipe! flatStepMonoLeafR (hne rec) := "try (first | rfl | exact ($rec) $hne)"
+fc_recipe! flatStepMonoInterpR (eq hne rec) := "
+  try (first
+  | (rw [$eq] at $hne; exact False.elim ($hne rfl))
+  | (have hc2 := ($rec) (by rw [$eq]; intro hc'; cases hc');
+     rw [hc2]; dsimp only; rw [$eq]; done)
+  | (rw [$eq] at $hne;
+     have hc2 := ($rec) (by rw [$eq]; intro hc'; cases hc');
+     rw [hc2, $eq]; dsimp only at $hne ⊢;
+     exact ($rec) $hne))"
+fc_recipe! flatStepMonoOtherR (eq hne) := "
+  try ((try rw [$eq] at $hne) <;> (try rw [$eq]) <;> (try dsimp only at $hne ⊢) <;>
+    (try simp only [Option.bind_eq_bind, Option.bind_some, Option.none_bind] at $hne ⊢))
+  try (first | rfl | exact False.elim ($hne rfl))"
+
 syntax (name := flatStepMonoSyntax) "flat_step_mono" ident term : tactic
 
 end
 
-public meta section
+meta section
 
 namespace DetTacticImpl
 
 open Lean Meta Elab Tactic PeelTacticImpl
 
-private def monoLoop (hneIdent : TSyntax `ident) (recTerm : Term) : Nat → TacticM Unit
+private def runDetRecipe (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl (mkIdent nm) args
+
+private partial def monoLoop (hneStx recStx : Syntax) : Nat → TacticM Unit
   | 0 => return ()
   | fuel + 1 => do
-    if (← getGoals).isEmpty then return ()
-    let g ← getMainGoal
-    let some decl ← g.withContext do return (← getLCtx).findFromUserName? hneIdent.getId
-      | return ()
-    let hTy ← g.withContext do instantiateMVars decl.type
-    let gTy ← g.withContext do instantiateMVars (← g.getType)
+    let g :: tail ← getGoals | return ()
+    let some decl ← g.withContext do return (← getLCtx).findFromUserName? hneStx.getId | return ()
+    let (hTy, gTy) ← g.withContext do
+      return (← instantiateMVars decl.type, ← instantiateMVars (← g.getType))
     let mut found? ← g.withContext do findStuckScrut? hTy
-    if found?.isNone then
-      found? ← g.withContext do findStuckScrut? gTy
+    if found?.isNone then found? ← g.withContext do findStuckScrut? gTy
     match found? with
-    | none =>
-      try
-        evalTactic (← `(tactic| first | rfl | exact $recTerm $hneIdent:ident))
-      catch _ => pure ()
-    | some (scrut, isIte) =>
-      if isIte then
-        let gs0 ← getGoals
-        evalTactic (← `(tactic| split))
-        let gs1 ← getGoals
-        let newCount := gs1.length - (gs0.length - 1)
-        let mut survivors : List MVarId := []
-        for i in [:newCount] do
-          setGoals [gs1[i]!]
-          monoLoop hneIdent recTerm fuel
-          survivors := survivors ++ (← getGoals)
-        setGoals (survivors ++ gs1.drop newCount)
-        return ()
+    | none => runDetRecipe `LeanQbe.T.flatStepMonoLeafR #[hneStx, recStx]
+    | some (_, true) =>
+      let some newGs ← splitTarget? g | return ()
+      let mut out : List MVarId := []
+      for ng in newGs do setGoals [ng]; monoLoop hneStx recStx fuel; out := out ++ (← getGoals)
+      setGoals (out ++ tail)
+    | some (scrut, false) =>
       let scrutTy ← g.withContext do whnfCore (← inferType scrut)
-      let scrutStx ← g.withContext do PrettyPrinter.delab scrut
-      let eqName ← withMainContext do mkFreshUserName `hm
-      let eqIdent := mkIdent eqName
-      let gs0 ← getGoals
-      evalTactic (← `(tactic| cases $eqIdent:ident : $scrutStx:term))
-      let gs1 ← getGoals
-      let newCount := gs1.length - (gs0.length - 1)
-      let isInterp := scrutTy.isAppOfArity ``LeanQbe.T.InterpResult 1
-      let mut survivors : List MVarId := []
-      for i in [:newCount] do
-        setGoals [gs1[i]!]
-        if isInterp then
-          try
-            evalTactic (← `(tactic|
-              first
-              | (rw [$eqIdent:ident] at $hneIdent:ident; exact False.elim ($hneIdent:ident rfl))
-              | (have hc2 := $recTerm (by rw [$eqIdent:ident]; intro hc'; cases hc');
-                 rw [hc2]; dsimp only; rw [$eqIdent:ident]; done)
-              | (rw [$eqIdent:ident] at $hneIdent:ident;
-                 have hc2 := $recTerm (by rw [$eqIdent:ident]; intro hc'; cases hc');
-                 rw [hc2, $eqIdent:ident]; dsimp only at $hneIdent:ident ⊢;
-                 exact $recTerm $hneIdent:ident)))
-          catch _ => pure ()
-          survivors := survivors ++ (← getGoals)
+      let eqName := Name.mkSimple s!"_hm_{fuel}"
+      let eqStx := mkIdent eqName
+      let (fvs, g1) ← g.generalize #[{ expr := scrut, hName? := some eqName }]
+      let sgs : List MVarId ←
+        if scrutTy.isAppOfArity ``Decidable 1 then
+          pure ((← g1.induction fvs[0]! ``Decidable.falseTrueCases).toList.map (·.mvarId))
         else
-          try
-            evalTactic (← `(tactic|
-              (try rw [$eqIdent:ident] at $hneIdent:ident) <;>
-              (try rw [$eqIdent:ident]) <;>
-              (try dsimp only at $hneIdent:ident ⊢) <;>
-              (try simp only [Option.bind_eq_bind, Option.bind_some,
-                Option.none_bind] at $hneIdent:ident ⊢)))
-          catch _ => pure ()
-          try
-            evalTactic (← `(tactic| first | rfl | exact False.elim ($hneIdent:ident rfl)))
-          catch _ => pure ()
-          let rem ← getGoals
-          if !rem.isEmpty then
-            for rg in rem do
-              setGoals [rg]
-              monoLoop hneIdent recTerm fuel
-              survivors := survivors ++ (← getGoals)
-      setGoals (survivors ++ gs1.drop newCount)
+          pure ((← g1.cases fvs[0]!).toList.map (·.mvarId))
+      let isInterp := scrutTy.isAppOfArity ``LeanQbe.T.InterpResult 1
+      let mut out : List MVarId := []
+      for sg in sgs do
+        setGoals [sg]
+        if isInterp then
+          runDetRecipe `LeanQbe.T.flatStepMonoInterpR #[eqStx, hneStx, recStx]
+          out := out ++ (← getGoals)
+        else
+          runDetRecipe `LeanQbe.T.flatStepMonoOtherR #[eqStx, hneStx]
+          for rg in ← getGoals do
+            setGoals [rg]; monoLoop hneStx recStx fuel; out := out ++ (← getGoals)
+      setGoals (out ++ tail)
 
-elab_rules : tactic
-  | `(tactic| flat_step_mono $hne:ident $recCall:term) => do
-    evalTactic (← `(tactic| try dsimp only [LeanQbe.T.interpFlat] at $hne:ident ⊢))
-    monoLoop hne recCall 8
+@[tactic flatStepMonoSyntax] public def evalFlatStepMono : Tactic := fun stx => do
+  runDetRecipe `LeanQbe.T.flatStepMonoInitR #[stx[1]]
+  monoLoop stx[1] stx[2] 8
 
 end DetTacticImpl
 

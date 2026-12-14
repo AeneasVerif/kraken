@@ -143,14 +143,12 @@ public theorem hkdfExpandCore_wp (Γ : Env)
       Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m' → Q (1#64, ()) m') :
     wp Γ Q X (hkdfExpandCoreExpr out_ws okm_len prk prk_len info info_len) m := by
   dsimp only [hkdfExpandCoreExpr]
-  c0_hstraight; rw [wp_jnz]; dsimp only [Arg.val]
-  rw [beq_iff_eq, beq_eq_false_iff_ne]
   let L := okm_len.toNat; have hLle : L ≤ 8160 := h1
   have hokmBv : BitVec.ofNat 64 L = okm_len := BitVec.eq_of_toNat_eq (by simp [L])
   change (region out_ws (L + hkdfExpandWorkBytes) ⋆ Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m at hm
   rw [region_split (by dsimp [hkdfExpandWorkBytes]; omega), hokmBv] at hm
-  by_cases hz : okm_len = 0#64
-  · subst hz; refine ⟨fun _ => ?_, fun hne => absurd rfl hne⟩
+  fguard_split hz hnz
+  · subst hz
     have hL0 : L = 0 := rfl; rw [hL0, region_zero] at hm
     refine stepMemzero_wp hZero (n := hkdfExpandWorkBytes) rfl
       (R := emp ⋆ Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) (by fperm hm) fun m1 hm1 => ?_
@@ -159,9 +157,8 @@ public theorem hkdfExpandCore_wp (Γ : Env)
         Eq (pbs.At prk) ⋆ Eq (ibs.At info) ⋆ R) m1 := by fperm hm1
     rw [eq_nil_At out_ws] at hm1'; exact hQ m1 hm1'
   · have hLpos : 0 < L := by
-      have : L ≠ 0 := fun h0 => hz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
-    refine ⟨fun heq => absurd heq hz, fun _ => ?_⟩
-    c0_hstraight
+      have : L ≠ 0 := fun h0 => hnz (BitVec.eq_of_toNat_eq (by simpa [L] using h0)); omega
+    fsteps_straight
     let ws := out_ws + okm_len; have hwsEq : out_ws + okm_len = ws := rfl
     rw [hwsEq] at hm ⊢; let nblk := (L + 31) / 32
     have hnblkPos : 0 < nblk := by dsimp [nblk]; omega
@@ -207,7 +204,7 @@ public theorem hkdfExpandCore_wp (Γ : Env)
       (hXor _ m3 _ X ⟨k0, 0x5c, Rx2, opadWord64_eq_rep, hk0Len,
         by dsimp only [Rx2, Arg.val]; fperm hm3, fun _ h => h⟩) fun () m4 hm4 => ?_
     dsimp only [Rx2] at hm4
-    c0_hstraight
+    fsteps_straight
     have hnblkBv : ((okm_len + 31) >>> (5 : Nat)) = BitVec.ofNat 64 nblk := by
       rw [← hokmBv, add_u64_nat L (c := 31) 31 (by omega) rfl, bv64_lshr5_nat (L + 31) (by omega)]
     let Rconst := Eq (k0.At (ws + 416)) ⋆ region (ws + 673) 7 ⋆ Eq (pbs.At prk) ⋆ R
@@ -242,7 +239,7 @@ public theorem hkdfExpandCore_wp (Γ : Env)
         dsimp [accOut, st]; rw [this, Nat.min_eq_left (by dsimp [nblk] at hilt; omega)]
       change plenv = BitVec.ofNat 64 prevT.length at hplenv; subst hplenv
       dsimp only [Blocks.get_here]
-      c0_hstraight; rw [wp_store]; dsimp only [Arg.val]
+      fsteps_straight; rw [wp_store]; dsimp only [Arg.val]
       rw [add_u64_nat i (c := 1) 1 (by omega) rfl,
           show BitVec.setWidth 8 (BitVec.ofNat 64 (i + 1)) =
             (UInt8.ofNat (i + 1)).toBitVec by
@@ -521,13 +518,11 @@ public theorem hmacHkdfFiExec_wp (Γ : Env) (hHash : ∀ xs m Q X, sha256HashSpe
   have h1bv : (BitVec.ofNat 64 in1.length).toNat = in1.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt h1lt]
   dsimp only [Func.wp, hmacHkdfFiExecBody]
-  c0_hstraight; rw [wp_jnz]; dsimp only [Arg.val]
-  rw [show len1.ult 16 = false by simp [BitVec.ult, hlen1]]
-  refine ⟨fun hf => Bool.noConfusion hf, fun _ => ?_⟩
+  fguard
   refine _root_.FC.Head.head_wp_load rfl hld0 ?_
-  c0_hstraight
+  fsteps_straight
   refine _root_.FC.Head.head_wp_load rfl hld1 ?_
-  c0_hstraight; rw [hsub1]
+  fsteps_straight; rw [hsub1]
   rcases hval with ⟨hin1Ok, hin2Ok, hcases⟩
   have hmSp1 : (Eq ((hdr.encode ++ in1).At p1) ⋆ Eq (in2.At p2) ⋆ region po n.toNat ⋆ R) m := hm
   rw [eq_append_At p1 hdr.encode in1 (by rw [hHdr]; omega), hHdr] at hmSp1

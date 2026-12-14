@@ -62,9 +62,13 @@ public theorem cert : SegCert deps Src.Analyze.fns Spec.Analyze.specs := by
   have hLn : Γ.Sat Spec.Learn.specs := hDeps.left.left
   have hMn : Γ.Sat Spec.Minimize.specs := hDeps.left.right
   have hExt := hDeps.right
-  have hOneLit := Spec.Learn.has_kissat_one_literal_on_conflict_level hLn
-  have hLearn := Spec.Learn.has_kissat_learn_clause hLn
-  have hMinShrink := Spec.Minimize.has_kissat_shrink_and_minimize_impl hMn
+  have hOneLit : Γ.Has "kissat_one_literal_on_conflict_level" Spec.Learn.oneLitConflSpec :=
+    SpecTable.has_at hLn 1 rfl (by xfree)
+  have hLearn : Γ.Has "kissat_learn_clause" Spec.Learn.learnClauseSpec :=
+    SpecTable.has_at hLn 3 rfl (by xfree)
+  have hMinShrink : Γ.Has "kissat_shrink_and_minimize_impl"
+      Spec.Minimize.kissatShrinkAndMinimizeImplSpec :=
+    SpecTable.has_at hMn 5 rfl (by xfree)
   have hReset : Γ.Has "kissat_reset_analyzed" resetAnalyzedSpec :=
     SpecTable.has_at hExt 0 rfl resetAnalyzedSpec_xfree
   have hBump : Γ.Has "kissat_bump_analyzed" bumpAnalyzedSpec :=
@@ -92,10 +96,14 @@ public theorem cert : SegCert deps Src.Analyze.fns Spec.Analyze.specs := by
     SpecTable.has_at hExt 11 rfl updateTierLimitsSpec_xfree
   have hDrUpd : Γ.Has "kissat_decision_rate_update" drUpdateSpec :=
     SpecTable.has_at hExt 12 rfl drUpdateSpec_xfree
-  have hFailed := Spec.Analyze.has_kissat_analyze_failed_literal hOwn
-  have hRestore := Spec.Analyze.has_kissat_restore_bump_analyzed_mode hOwn
-  have hReasons := Spec.Analyze.has_kissat_analyze_reason_side_literals hOwn
-  have hCore := Spec.Analyze.has_kissat_analyze_core hOwn
+  have hFailed : Γ.Has "kissat_analyze_failed_literal" Spec.Analyze.anaFailedLitSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hRestore : Γ.Has "kissat_restore_bump_analyzed_mode" Spec.Analyze.restoreBumpAnaModeSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hReasons : Γ.Has "kissat_analyze_reason_side_literals" Spec.Analyze.analyzeReasonsSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hCore : Γ.Has "kissat_analyze_core" Spec.Analyze.analyzeCoreSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
   simp only [Src.Analyze.fns, Spec.Analyze.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩,

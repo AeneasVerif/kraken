@@ -25,19 +25,19 @@ namespace LeanQbe.T.Det.BoundaryKit
 
 public section
 
-/-- Close straight-line / branch-guarded early-return `wp` goals using `FrameCalc.C0Stepper`
-(`sym => fsteps_nogrp`), replacing legacy `C0HeadStep` `c0_hstraight`/`c0_hsplit` chains. -/
-macro "det_early_ret_wp" : tactic =>
-  `(tactic| (sym =>
+/-- Early-return `wp` recipe via `FrameCalc.C0Stepper` (`sym => fsteps_nogrp`). -/
+fc_recipe! detEarlyRetWpR := "
+  sym =>
     fsteps_nogrp
-    all_goals tactic => first | assumption | exact ⟨rfl, rfl⟩ | omega | decide))
-
-/-- Close a single straight-line `wp` branch via `FrameCalc.C0Stepper` (`sym => fsteps_nogrp`)
-applying `h` to every terminal return subgoal. -/
-macro "det_early_ret_wp" " using " h:term : tactic =>
-  `(tactic| (sym =>
+    all_goals ftactic => first | assumption | exact ⟨rfl, rfl⟩ | omega | decide"
+/-- Early-return `wp` recipe applying `h` to every terminal return subgoal. -/
+fc_recipe! detEarlyRetWpUsingR (h) := "
+  sym =>
     fsteps_nogrp
-    all_goals tactic => first | exact $h | omega | decide))
+    all_goals ftactic => first | exact $h | omega | decide"
+macro "det_early_ret_wp" : tactic => `(tactic| frecipe detEarlyRetWpR)
+macro "det_early_ret_wp" " using " h:fcRecipeArg : tactic =>
+  `(tactic| frecipe detEarlyRetWpUsingR $h)
 
 end
 

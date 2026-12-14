@@ -6,9 +6,8 @@ module
 
 public import LeanQbe.T.Examples.Kissat.Src.Bump
 public import LeanQbe.T.Examples.Kissat.Spec.Float64.f64u_add
-public import LeanQbe.T.Examples.Kissat.Spec.Heap.kissat_bubble_up
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_rescale_scores
-public import LeanQbe.T.Examples.Kissat.Spec.Bump.kissat_bump_variable
+public import LeanQbe.T.Examples.Kissat.Spec.Heap
+public import LeanQbe.T.Examples.Kissat.Spec.Bump
 public import LeanQbe.T.Examples.Kissat.Proofs.Bump.Basic
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Logic.FrameCalc

@@ -7,8 +7,8 @@ module
 public import LeanQbe.T.Examples.Kissat.Src.Reduce
 public import LeanQbe.T.Examples.Kissat.Spec.Arena
 public import LeanQbe.T.Examples.Kissat.Spec.Compact
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_mark_reason_clauses
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_set_watermark
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
 public import LeanQbe.T.Examples.Kissat.Spec.Reduce
 public import LeanQbe.T.Examples.Kissat.Proofs.Reduce.Deps
 public import LeanQbe.T.Logic.CanonicalEnv
@@ -65,12 +65,11 @@ public theorem specs_sigs :
   decide
 
 public theorem specs_nodup :
-    (Spec.Reduce.specs.map SpecEntry.name).Nodup :=
-  Spec.Reduce.specs_nodup
+    (Spec.Reduce.specs.map SpecEntry.name).Nodup := by
+  decide
 
 public theorem specs_noExit :
-    Spec.Reduce.specs.all SpecEntry.noExit = true :=
-  Spec.Reduce.specs_noExit
+    Spec.Reduce.specs.all SpecEntry.noExit = true := rfl
 
 public theorem deps_nodup :
     (deps.map SpecEntry.name).Nodup := by
@@ -83,10 +82,11 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
   have hCompact : Γ.Sat Spec.Compact.specs := hDeps.left.right
   have hExt := hDeps.right
   have hNext := has_kissat_arena_next hArena
-  have hCmpNeed := has_kissat_compacting hCompact
+  have hCmpNeed : Γ.Has "kissat_compacting" Spec.Compact.compactNeededSpec :=
+    SpecTable.has_at hCompact 0 rfl (by xfree)
   have hCmp := has_kissat_compact hCompact
   have hMark : Γ.Has "kissat_mark_reason_clauses" Spec.Collect.markReasonsSpec :=
-    SpecTable.has_at hExt 0 rfl Spec.Collect.markReasonsSpec_xfree
+    SpecTable.has_at hExt 0 rfl (by xfree)
   have hSetWm : Γ.Has "kissat_set_watermark" Spec.Tiers.wmSetSpec :=
     SpecTable.has_at hExt 1 rfl (by unfold Spec.Tiers.wmSetSpec; xfree)
   have hIsqrt : Γ.Has "kissat_isqrt" pure1Spec :=
@@ -117,9 +117,12 @@ public theorem cert : SegCert deps Src.Reduce.fns Spec.Reduce.specs := by
     SpecTable.has_at hExt 14 rfl (by unfold sparseCollectSpec; xfree)
   have hCls : Γ.Has "kissat_classify" classifySpec :=
     SpecTable.has_at hExt 15 rfl (by unfold classifySpec; xfree)
-  have hLess := has_kissat_reducible_less hOwn
-  have hSift := has_kissat_reducible_sift hOwn
-  have hSort := has_kissat_sort_reducibles hOwn
+  have hLess : Γ.Has "kissat_reducible_less" reducibleLessSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hSift : Γ.Has "kissat_reducible_sift" reducibleSiftSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hSort : Γ.Has "kissat_sort_reducibles" sortReduciblesSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
   simp only [Src.Reduce.fns, Spec.Reduce.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_reducible_less_wp Γ⟩

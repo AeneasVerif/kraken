@@ -78,9 +78,9 @@ public abbrev specs : List SpecEntry := Spec.Vivify.specs
 
 public theorem specs_sigs : specs.map SpecEntry.sig = fns.map Fn.sig := rfl
 
-public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := Spec.Vivify.specs_nodup
+public theorem specs_nodup : (specs.map SpecEntry.name).Nodup := by decide
 
-public theorem specs_noExit : specs.all SpecEntry.noExit = true := Spec.Vivify.specs_noExit
+public theorem specs_noExit : specs.all SpecEntry.noExit = true := rfl
 
 /-- Full `28`-function FrameCalc segment certificate for `Src.Vivify.fns`. -/
 public theorem cert : SegCert deps fns specs := by
@@ -102,14 +102,21 @@ public theorem cert : SegCert deps fns specs := by
     SpecTable.has_at hCl 4 rfl (by xfree)
   have hBin : Γ.Has "kissat_new_binary_clause_impl" Spec.Clause.addBinSpec :=
     SpecTable.has_at hCl 1 rfl (by xfree)
-  have hGetWm := Spec.Tiers.has_kissat_get_watermark hTr
+  have hGetWm : Γ.Has "kissat_get_watermark" Spec.Tiers.getWatermarkSpec :=
+    SpecTable.has_at hTr 13 rfl (by
+      rintro ⟨_, k, ⟨⟩⟩ _ _ _ _ hwm
+      by_cases hk : k.toNat < 8 <;>
+        simpa [Spec.Tiers.getWatermarkSpec, Spec.Tiers.wmGetSpec, hk] using hwm)
   have hT1 : Γ.Has "kissat_get_tier1_limit" Spec.Tiers.getTier1LimitSpec :=
     SpecTable.has_at hTr 8 rfl (by xfree)
   have hT2 : Γ.Has "kissat_get_tier2_limit" Spec.Tiers.getTier2LimitSpec :=
     SpecTable.has_at hTr 9 rfl (by xfree)
-  have hDelay := Spec.Tiers.has_kissat_delaying hTr
-  have hBump := Spec.Tiers.has_kissat_bump_delay hTr
-  have hReduce := Spec.Tiers.has_kissat_reduce_delay hTr
+  have hDelay : Γ.Has "kissat_delaying" Spec.Tiers.delayingSpec :=
+    SpecTable.has_at hTr 10 rfl (by xfree)
+  have hBump : Γ.Has "kissat_bump_delay" Spec.Tiers.bumpDelaySpec :=
+    SpecTable.has_at hTr 11 rfl (by xfree)
+  have hReduce : Γ.Has "kissat_reduce_delay" Spec.Tiers.reduceDelaySpec :=
+    SpecTable.has_at hTr 12 rfl (by xfree)
   have hSync : Γ.Has "kissat_sync_tier_limits" Spec.Tiers.syncTierLimitsSpec :=
     SpecTable.has_at hTr 3 rfl (by xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
@@ -121,31 +128,53 @@ public theorem cert : SegCert deps fns specs := by
   have hFlushTrail : Γ.Has "kissat_flush_trail" Spec.PropSearch.flushTrailSpec :=
     SpecTable.has_at hExt 3 rfl Spec.PropSearch.flushTrailSpec_xfree
   have hWatchLarge : Γ.Has "kissat_watch_large_clauses" Spec.Collect.watchLargeClausesSpec :=
-    SpecTable.has_at hExt 4 rfl Spec.Collect.watchLargeClausesSpec_xfree
+    SpecTable.has_at hExt 4 rfl (by xfree)
   have hFlushDedup :
       Γ.Has "kissat_flush_large_watches_dedup" Spec.Collect.flushLargeWatchesDedupSpec :=
-    SpecTable.has_at hExt 5 rfl Spec.Collect.flushLargeWatchesDedupSpec_xfree
-  have hUnreason := Spec.Vivify.has_kissat_vivify_unreason hOwn
-  have hBestWatchSlice := Spec.Vivify.has_kissat_vivify_best_watch_slice hOwn
-  have hSimp := Spec.Vivify.has_kissat_vivify_simplify hOwn
-  have hCommit := Spec.Vivify.has_kissat_vivify_commit hOwn
-  have hMark := Spec.Vivify.has_kissat_vivify_mark_garbage hOwn
-  have hSubBin := Spec.Vivify.has_kissat_vivify_subsumes_binary hOwn
-  have hSubCl := Spec.Vivify.has_kissat_vivify_subsumes_clause hOwn
-  have hPromote := Spec.Vivify.has_kissat_recompute_and_promote hOwn
-  have hDed := Spec.Vivify.has_kissat_vivify_deduce hOwn
-  have hBestImpl := Spec.Vivify.has_kissat_vivify_best_implied hOwn
-  have hReest := Spec.Vivify.has_kissat_vivify_reestablish hOwn
-  have hInst := Spec.Vivify.has_kissat_vivify_instantiate hOwn
-  have hFinish := Spec.Vivify.has_kissat_vivify_finish hOwn
-  have hSift := Spec.Vivify.has_kissat_vivify_sift_counts hOwn
-  have hSortCounts := Spec.Vivify.has_kissat_vivify_sort_by_counts hOwn
-  have hClause := Spec.Vivify.has_kissat_vivify_clause hOwn
-  have hMatch := Spec.Vivify.has_kissat_vivify_tier_match hOwn
-  have hCollect := Spec.Vivify.has_kissat_vivify_collect hOwn
-  have hSortSift := Spec.Vivify.has_kissat_vivify_sort_sift hOwn
-  have hSortSched := Spec.Vivify.has_kissat_vivify_sort_schedule hOwn
-  have hTier := Spec.Vivify.has_kissat_vivify_tier hOwn
+    SpecTable.has_at hExt 5 rfl (by xfree)
+  have hUnreason : Γ.Has "kissat_vivify_unreason" Spec.Vivify.vivUnreasonSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hBestWatchSlice :
+      Γ.Has "kissat_vivify_best_watch_slice" Spec.Vivify.vivBestWatchSliceSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hSimp : Γ.Has "kissat_vivify_simplify" Spec.Vivify.vivSimplifySpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hCommit : Γ.Has "kissat_vivify_commit" Spec.Vivify.vivCommitSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hMark : Γ.Has "kissat_vivify_mark_garbage" Spec.Vivify.vivMarkGarbSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hSubBin : Γ.Has "kissat_vivify_subsumes_binary" Spec.Vivify.vivSubsumesBinSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
+  have hSubCl : Γ.Has "kissat_vivify_subsumes_clause" Spec.Vivify.vivSubsumesClSpec :=
+    SpecTable.has_at hOwn 6 rfl (by xfree)
+  have hPromote : Γ.Has "kissat_recompute_and_promote" Spec.Vivify.vivRecomputePromoteSpec :=
+    SpecTable.has_at hOwn 7 rfl (by xfree)
+  have hDed : Γ.Has "kissat_vivify_deduce" Spec.Vivify.vivDeduceSpec :=
+    SpecTable.has_at hOwn 8 rfl (by xfree)
+  have hBestImpl : Γ.Has "kissat_vivify_best_implied" Spec.Vivify.vivBestImpliedSpec :=
+    SpecTable.has_at hOwn 9 rfl (by xfree)
+  have hReest : Γ.Has "kissat_vivify_reestablish" Spec.Vivify.vivReestablishSpec :=
+    SpecTable.has_at hOwn 10 rfl (by xfree)
+  have hInst : Γ.Has "kissat_vivify_instantiate" Spec.Vivify.vivInstSpec :=
+    SpecTable.has_at hOwn 11 rfl (by xfree)
+  have hFinish : Γ.Has "kissat_vivify_finish" Spec.Vivify.vivFinishSpec :=
+    SpecTable.has_at hOwn 12 rfl (by xfree)
+  have hSift : Γ.Has "kissat_vivify_sift_counts" Spec.Vivify.vivSiftCountsSpec :=
+    SpecTable.has_at hOwn 13 rfl (by xfree)
+  have hSortCounts : Γ.Has "kissat_vivify_sort_by_counts" Spec.Vivify.vivSortCountsSpec :=
+    SpecTable.has_at hOwn 14 rfl (by xfree)
+  have hClause : Γ.Has "kissat_vivify_clause" Spec.Vivify.vivClauseSpec :=
+    SpecTable.has_at hOwn 15 rfl (by xfree)
+  have hMatch : Γ.Has "kissat_vivify_tier_match" Spec.Vivify.vivTierMatchSpec :=
+    SpecTable.has_at hOwn 16 rfl (by xfree)
+  have hCollect : Γ.Has "kissat_vivify_collect" Spec.Vivify.vivCollectSpec :=
+    SpecTable.has_at hOwn 17 rfl (by xfree)
+  have hSortSift : Γ.Has "kissat_vivify_sort_sift" Spec.Vivify.vivSortSiftSpec :=
+    SpecTable.has_at hOwn 18 rfl (by xfree)
+  have hSortSched : Γ.Has "kissat_vivify_sort_schedule" Spec.Vivify.vivSortScheduleSpec :=
+    SpecTable.has_at hOwn 19 rfl (by xfree)
+  have hTier : Γ.Has "kissat_vivify_tier" Spec.Vivify.vivifyTierSpec :=
+    SpecTable.has_at hOwn 20 rfl (by xfree)
   simp only [fns, specs, Src.Vivify.fns, Spec.Vivify.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩

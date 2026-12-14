@@ -14,7 +14,6 @@ import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_add_region
 import LeanQbe.T.Std.Alloc.Growable.Proofs.c0_mheap_find_region
 import LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeapOpsProofs
 import LeanQbe.T.Std.Alloc.Proofs.Lib.SlabSlots
-import LeanQbe.T.Std.Containers.Proofs.ExecKit
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
 import LeanQbe.T.Logic.FrameCalc
@@ -62,7 +61,17 @@ open LeanQbe.T.Std.Alloc.Proofs.AllocCert
 open LeanQbe.T.Std.Alloc.Growable.Src.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Spec.MultiHeap
 open LeanQbe.T.Std.Alloc.Growable.Proofs.MultiHeap
-open LeanQbe.T.Std.Containers.Proofs.ExecKit (allFns_wf_of_forall region_to_bytes_frame)
+private theorem allFns_wf_of_forall : ∀ {fs : List Fn}, (∀ f ∈ fs, f.Wf) → AllFns Fn.Wf fs
+  | [], _ => trivial
+  | f :: fs, h =>
+    ⟨h f List.mem_cons_self,
+      allFns_wf_of_forall (fs := fs) fun g hg => h g (List.mem_cons_of_mem _ hg)⟩
+
+private theorem region_to_bytes_frame {a : BitVec 64} {n : Nat} {R : Mem 64 → Prop} {m : Mem 64}
+    (hm : (region a n ⋆ R) m) :
+    ∃ bs : List UInt8, bs.length = n ∧ (bytes a bs ⋆ R) m := by
+  rcases sep_iff.mp hm with ⟨m1, m2, hu, hd, ⟨bs, hbs, rfl⟩, hm2⟩
+  exact ⟨bs, hbs, sep_iff.mpr ⟨_, m2, hu, hd, rfl, hm2⟩⟩
 open LeanQbe.T.FC
 
 /-! ## 1. Segment Certificates & Closed 35-Fn `ModuleOk` -/

@@ -6,18 +6,18 @@ module
 
 public import LeanQbe.T.Logic.CanonicalEnv
 public import LeanQbe.T.Examples.Kissat.Spec.Watch
-public import LeanQbe.T.Examples.Kissat.Spec.Collect.kissat_flush_binary_watches
+public import LeanQbe.T.Examples.Kissat.Spec.Collect
 public import LeanQbe.T.Examples.Kissat.Spec.Congruence
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_assign_at_level
-public import LeanQbe.T.Examples.Kissat.Spec.Gates.kissat_find_and_gate
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
+public import LeanQbe.T.Examples.Kissat.Spec.Gates
 public import LeanQbe.T.Examples.Kissat.Spec.Internal
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_init
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_add_clause
 public import LeanQbe.T.Examples.Kissat.Spec.Kitten.kitten_solve
-public import LeanQbe.T.Examples.Kissat.Spec.Substitute.kissat_substitute
-public import LeanQbe.T.Examples.Kissat.Spec.Backbone.kissat_binary_clauses_backbone
-public import LeanQbe.T.Examples.Kissat.Spec.Vivify.kissat_vivify
-public import LeanQbe.T.Examples.Kissat.Spec.Sweep.kissat_sweep
+public import LeanQbe.T.Examples.Kissat.Spec.Substitute
+public import LeanQbe.T.Examples.Kissat.Spec.Backbone
+public import LeanQbe.T.Examples.Kissat.Spec.Vivify
+public import LeanQbe.T.Examples.Kissat.Spec.Sweep
 public import LeanQbe.T.Examples.Kissat.Spec.Factor.kissat_factor
 public import LeanQbe.T.Examples.Kissat.Proofs.Dense.Deps
 public import LeanQbe.T.Examples.Kissat.Proofs.Forward.Deps

@@ -4,13 +4,10 @@ Released under Apache 2.0 license as described in the file LICENSE.
 -/
 module
 
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_beyond_conflicts
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_slow
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_flush_delayed_watches
-public import LeanQbe.T.Examples.Kissat.Spec.PropSearch.kissat_propagate_watch_overflow
-public import LeanQbe.T.Examples.Kissat.Spec.Float64.kissat_get_watermark4
-public import LeanQbe.T.Examples.Kissat.Spec.Tiers.kissat_add_ticks
-public import LeanQbe.T.Examples.Kissat.Spec.Backtrack.kissat_deactivate_variable
+public import LeanQbe.T.Examples.Kissat.Spec.PropSearch
+public import LeanQbe.T.Examples.Kissat.Spec.Float64
+public import LeanQbe.T.Examples.Kissat.Spec.Tiers
+public import LeanQbe.T.Examples.Kissat.Spec.Backtrack
 public import LeanQbe.T.Examples.Kissat.Src.PropSearch
 public import LeanQbe.T.Logic.CanonicalEnv
 import LeanQbe.T.Examples.Kissat.Proofs.PropSearch.kissat_propagate_ignore_hot
@@ -192,7 +189,7 @@ private theorem postOvfFlushLoopBeyondNewExpr_wp {Γ : Env} {Q : Post [i64]} {X 
               · obtain ⟨_, _, hMem', h', vs', hj1'⟩ := hinv3
                 unfold ovfFlushHandleNewExpr
                 have hlt_m : ovfMeasure ed2 s3.p false < ovfMeasure ed2 p2 true := by
-                  simp only [ovfMeasure, Bool.false_eq_true, ↓reduceIte]; omega
+                  change 2 * (ed2.toNat - s3.p.toNat) + 0 < 2 * (ed2.toNat - p2.toNat) + 1; omega
                 exact ⟨fun h => absurd h (by decide), fun _ =>
                   hJ4 ⟨off2, s3.p, s3.q, ed2, s3.di, 0#64⟩ m3 (by
                     dsimp only [Inv4]; rw [hovf3]
@@ -259,7 +256,6 @@ private theorem postOvfFlushLoopBeyondNewExpr_wp {Γ : Env} {Q : Post [i64]} {X 
                   hc0_o, hc1_o, hox⟩))
 
 set_option maxRecDepth 20000 in
-set_option maxHeartbeats 800000 in
 private theorem kissat_propagate_beyond_conflicts_body_eq (hp : BitVec 64) :
     @kissat_propagate_beyond_conflicts_body Val Cont (hp, ()) =
       propEntryNewExpr modeBeyond (Arg.imm 0xFFFFFFFF#64)

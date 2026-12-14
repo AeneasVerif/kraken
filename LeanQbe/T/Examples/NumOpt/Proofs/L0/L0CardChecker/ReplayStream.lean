@@ -18,11 +18,12 @@ meta import LeanQbe.T.Native.Std3Guard
 /-!
 # `NumOpt.Proofs.L0CardChecker.ReplayStream`: WP Proof for `l0c1_replay_stream` (`<= std3`)
 
-Verifies Function 18 (`l0c1_replay_stream`, `bwen_l0_card_checker.h:1171-1222`):
-single-pass DFS proof-tree stream replay dispatching all 11 opcodes (`OP_SPARSE_BETA`,
+Verifies Function 18 (`l0c1_replay_stream`, `bwen_l0_card_checker.h:1416-1484`):
+single-pass DFS proof-tree stream replay dispatching all 14 opcodes (`OP_SPARSE_BETA`,
 `OP_BRANCH`, `OP_SOS1_{BRANCH,SPLIT,SINGLETON}`, `OP_INFEAS`, `OP_COLLAPSE{0,1}`,
-`OP_DUAL_PRUNE`, `OP_CLOSE_LEAF`, `OP_SCREEN`), automatic `B_tile = 16` dual-tile flushes,
-and final stack-exhaustion (`sp == 0`, `pool_len > 0`, `leaves_checked > 0`, `finite(min_D_lo)`).
+`OP_DUAL_PRUNE`, `OP_CLOSE_LEAF`, `OP_SCREEN`, `OP_RESCREEN_MU`, `OP_MULTICUT_PRUNE`,
+`OP_MULTICUT_SCREEN`), `last_scr_valid` cached-dual-bound tracking, automatic `B_tile = 16`
+dual-tile flushes, and final stack-exhaustion checks.
 -/
 
 set_option autoImplicit false
@@ -46,7 +47,7 @@ open LeanQbe.T.Examples.NumOpt.Proofs.L0CardChecker.StepHelpers
 open LeanQbe.T.Examples.GrindCheckers.Common
 open scoped LeanQbe.T.FC LeanQbe.T.FC.Wnf LeanQbe.T.C0Grind
 
-/-! ## 1. Compact State Split & Replay Loop Invariant -/
+/-! ## 1. Compact State Split, Framing Helpers, & Replay Loop Invariant -/
 
 private def repStShield (stPtr : BitVec 64) (st : BwenL0C1StateStruct) : Mem 64 → Prop :=
   Shield (array64 stPtr [st.cert.certified, st.cert.D_lo] ⋆
@@ -71,6 +72,20 @@ private abbrev repStCells (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
   cell64 (stPtr + 304#64) st.minDLo ⋆ repStShield stPtr st
 
 fc_unfold repStCells
+
+private def repBufShield (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs)
+    (st : BwenL0C1StateStruct) (sb : L0C1Bufs) : Mem 64 → Prop :=
+  Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
+    array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
+    array64 ps.pHi pb.hiWs ⋆ array64 st.pPoolPHi sb.poolPHiWs ⋆
+    array64 st.pPoolBeta sb.poolBetaWs ⋆ array64 st.pWork2n sb.w2nWs ⋆
+    array64 st.pColNormHi sb.colNormHiWs ⋆ array (t := i8) st.pColNormOk sb.colNormOkBs ⋆
+    array (t := i8) st.pTileAssign sb.tileAssignBs ⋆
+    array64 st.pTileTheta sb.tileThetaWs ⋆
+    array64 st.pTileF64 sb.tileF64Ws ⋆ array64 st.pTileU64 sb.tileU64Ws ⋆
+    array64 st.pTileClG sb.tileClGWs ⋆ array64 st.pTileMpMax sb.tileMpMaxWs ⋆
+    array64 st.pTileMpCnt sb.tileMpCntWs ⋆ array64 st.pCjBuf sb.cjWs ⋆
+    array64 st.pTmpBeta sb.tmpBetaWs)
 
 private theorem l0c1StMem_split_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruct) :
     BwenL0C1StateMem stPtr st =
@@ -142,7 +157,8 @@ private theorem l0c1StMem_split_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruc
     rw [sep_emp, show stPtr + 240#64 + 8#64 = stPtr + 248#64 by rw [BitVec.add_assoc]; rfl,
       show stPtr + 248#64 + 8#64 = stPtr + 256#64 by rw [BitVec.add_assoc]; rfl,
       show stPtr + 256#64 + 8#64 = stPtr + 264#64 by rw [BitVec.add_assoc]; rfl,
-      show stPtr + 264#64 + 8#64 = stPtr + 272#64 by rw [BitVec.add_assoc]; rfl]; ac_rfl
+      show stPtr + 264#64 + 8#64 = stPtr + 272#64 by rw [BitVec.add_assoc]; rfl]
+    simp only [sep_assoc]
   have hc15 : array64 (stPtr + BitVec.ofNat 64 (8 * (2 + 1 + 1 + 1 + 7 + 2 + 8 + 1 + 2 + 1 + 2 + 1 +
     1 + 5 + 3))) a15 =
       cell64 (stPtr + 304#64) st.minDLo := by
@@ -152,7 +168,7 @@ private theorem l0c1StMem_split_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruc
     array64 (stPtr + 112#64) a6 ⋆ _ ⋆
     array64 (stPtr + 184#64) a8 ⋆ _ ⋆ array64 (stPtr + 208#64) a10 ⋆ _ ⋆ _ ⋆ _ ⋆
     array64 (stPtr + 280#64) a14 ⋆ _) = _
-  ac_rfl
+  funext m; exact propext ⟨fun hm => by framecalc, fun hm => by framecalc⟩
 
 private theorem l0c1StMem_join_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruct)
     (errC sp' tc' curP' : BitVec 64) :
@@ -164,10 +180,57 @@ private theorem l0c1StMem_join_rep (stPtr : BitVec 64) (st : BwenL0C1StateStruct
     { st with cert :=
       { st.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }).symm
 
+private theorem replay_unpSt {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {R : Mem 64 → Prop} (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs)
+    (mA : Mem 64) (hmA : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA) :
+    (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi] ⋆
+      repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
+      array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
+      array64 stA.pStackMm sbA.stackMmWs ⋆
+      repBufShield ps pb stA sbA ⋆ R) mA := by
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hmA
+  rw [l0c1StMem_split_rep] at hmA; unfold repBufShield Shield; framecalc using hmA
+
+private theorem replay_packSt {probPtr stPtr : BitVec 64} {ps : BwenL0C1ProbStruct}
+    {pb : L0C1ProbBufs} {R : Mem 64 → Prop} (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs)
+    (errC sp' tc' curP' : BitVec 64) (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64)
+    (hmA : (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
+        ps.pRho, ps.pLo, ps.pHi] ⋆
+      repStCells stPtr stA errC sp' tc' curP' ⋆
+      array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
+      repBufShield ps pb stA sbA ⋆ R) mA) :
+    (L0C1ProbMem probPtr ps pb ⋆
+      L0C1StateMem stPtr { stA with cert :=
+        { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
+        { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA := by
+  unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
+  rw [← l0c1StMem_join_rep stPtr stA errC sp' tc' curP']
+  unfold repBufShield Shield at hmA; framecalc using hmA
+
+private def ReplayPostQ (probPtr stPtr : BitVec 64) (ps : BwenL0C1ProbStruct) (pb : L0C1ProbBufs)
+    (P : UnifiedProb) (lam0Ws compWs : List (BitVec 64)) (st0 : BwenL0C1StateStruct)
+    (tolBit : BitVec 64) (R : Mem 64 → Prop) (Q : Post [.bool]) : Prop :=
+  ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
+    L0C1PtEq st' st0 →
+    L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
+    (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
+    (ok = true →
+      1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
+      0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
+      PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
+      let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
+      let compId : Fin P.p → Nat := fun j =>
+        if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
+      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+        st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
+        (f64ValRat tolBit) [] []) →
+    Q (ok, ()) m'
+
 private def ReplayEvInv (probPtr stPtr : BitVec 64) (ps : BwenL0C1ProbStruct)
     (pb : L0C1ProbBufs) (P : UnifiedProb) (lam0 : RVec P.p) (compId : Fin P.p → Nat)
     (st0 : BwenL0C1StateStruct) (clenW : BitVec 64) (tol : Rat) (R : Mem 64 → Prop)
-    (ev : Nat) (mE : Mem 64) : Prop :=
+    (lastScrValid : Bool) (ev : Nat) (mE : Mem 64) : Prop :=
   ∃ (stE : BwenL0C1StateStruct) (sbE : L0C1Bufs) (tileLeaves : List (L0C1TileLeaf P.p)),
     L0C1PtEq stE st0 ∧
     L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbE ∧
@@ -185,7 +248,12 @@ private def ReplayEvInv (probPtr stPtr : BitVec 64) (ps : BwenL0C1ProbStruct)
       (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       tol
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat)
-      tileLeaves
+      tileLeaves ∧
+    (lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P lam0
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
 
 private theorem tileBufMatches_nil {n p stride : Nat} (sb : L0C1Bufs) :
     TileBufMatches n p stride sb 0 [] :=
@@ -195,13 +263,125 @@ private theorem wp_with_mem {Γ : Env} {rs : List Ty} {Q : Post rs} {X : XPost}
     {e : Expr Val Cont rs} {m : Mem 64} (h : ∀ m' : Mem 64, m' = m → wp Γ Q X e m') :
     wp Γ Q X e m := h m rfl
 
-/-! ## 2. `l0c1_replay_stream_wp` (Function 18) -/
+private theorem replay_call_flush {Γ : Env} {X : XPost}
+    (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
+    {probPtr lam0Ptr compPtr stPtr tolBit : BitVec 64}
+    {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
+    {lam0Ws compWs : List (BitVec 64)}
+    {st0 stA : BwenL0C1StateStruct} {sbA : L0C1Bufs}
+    {tileA : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mA : Mem 64}
+    (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
+    (hVal : ValidatedL0C1Prob ps pb P)
+    (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
+    (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
+    (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
+    (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
+    (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
+    (hValid : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
+      st0.nComps.toNat
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0))
+    (hlam0Fin : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true)
+    (hPtA : L0C1PtEq stA st0) (hWfA : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA)
+    (hmA : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA)
+    (hplA : stA.poolLen.toNat ≤ st0.poolM.toNat)
+    (hlcW : stA.leavesChecked.toNat + stA.tileCnt.toNat < 2 ^ 60)
+    (hCnA : ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs)
+    (hmdA : stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true)
+    (hTmA : TileBufMatches P.n P.p st0.stride.toNat sbA stA.tileCnt.toNat tileA)
+    (hInvA : L0C1PoolInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.cardK.toNat
+      (f64ValRat st0.deltaMin)
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+      st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
+      (f64ValRat tolBit)
+      (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs stA.sp.toNat) tileA)
+    (Q' : Post [.bool])
+    (hQ' : ∀ okT stT sbT mT, L0C1PtEq stT st0 →
+      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbT →
+      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stT sbT ⋆ R) mT →
+      stT.poolLen = stA.poolLen → stT.sp = stA.sp → stT.curPos = stA.curPos →
+      sbT.poolPHiWs = sbA.poolPHiWs → sbT.poolBetaWs = sbA.poolBetaWs →
+      sbT.stackAssignBs = sbA.stackAssignBs → sbT.stackMmWs = sbA.stackMmWs →
+      (okT = true → stT.tileCnt = 0#64 ∧
+        stT.leavesChecked.toNat = stA.leavesChecked.toNat + stA.tileCnt.toNat ∧
+        ColNormCacheOk P pb sbT.colNormHiWs sbT.colNormOkBs ∧
+        (stT.leavesChecked.toNat > 0 → f64IsFinite stT.minDLo = true) ∧
+        L0C1PoolInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.cardK.toNat
+          (f64ValRat st0.deltaMin)
+          (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+          st0.poolM.toNat (decodePool P.p sbT.poolPHiWs sbT.poolBetaWs stT.poolLen.toNat)
+          (f64ValRat tolBit)
+          (decodeL0C1Stack P.p st0.stride.toNat sbT.stackAssignBs sbT.stackMmWs stT.sp.toNat) []) →
+      Q' (okT, ()) mT) :
+    Γ "l0c1_check_dual_tile" [i64, i64, i64, i64, f64] [.bool]
+      (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mA Q' X :=
+  hCheckTile (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mA Q' X
+    ⟨ps, pb, P, lam0Ws, compWs, stA, sbA, tileA, R, hmA,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hDualRo, hVal, hlam0L,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+        hWfA,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
+      htolF, htolNN,
+      hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
+      hCnA, hmdA, hlcW, hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hTmA,
+      ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+        hValid,
+        hlam0Fin,
+        by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvA.2.2.1⟩,
+      fun okT stT sbT mT hPtT hplT hspT hcurT hPhiT hBetaT hSaT hSmT hWfT hmT hPostT =>
+        hQ' okT stT sbT mT (l0c1PtEq_trans hPtT hPtA)
+          (by
+            rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfT)
+          hmT hplT hspT hcurT hPhiT hBetaT hSaT hSmT fun hok =>
+            let ⟨htc0, hlcE, hCnT, hmdT, _, hPr⟩ := hPostT hok
+            ⟨htc0, hlcE, hCnT, hmdT, by
+              rw [hplT, hspT, hPhiT, hBetaT, hSaT, hSmT]
+              exact l0c1_poolInv_flush_tile hInvA (by
+                rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hPr
+                exact hPr)⟩⟩
+
+/-! ## 2. Subexpression Anchors & Replay Exit Helper -/
 
 private c0_subexpr! replayExitSub from l0c1_replay_stream_body at
   [to_loop 2, body 0, to_jnz 1, jnzF]
 
 private c0_subexpr! replayBodySub from l0c1_replay_stream_body at
   [to_loop 2, body 0, to_jnz 1, jnzT]
+
+private c0_subexpr! replayTags2to14Sub from l0c1_replay_stream_body at
+  [to_loop 2, body 0, to_jnz 1, jnzT, to_jnz 1, jnzF, to_group 1, entry, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTags3to14Sub from replayTags2to14Sub at
+  [entry, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTags6to14Sub from replayTags3to14Sub at
+  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTags9to14Sub from replayTags6to14Sub at
+  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTags11to14Sub from replayTags9to14Sub at
+  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTags13to14Sub from replayTags11to14Sub at
+  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF]
+
+private c0_subexpr! replayTag1Sub from replayBodySub at
+  [to_jnz 1, jnzF, to_group 1, entry, to_jnz 1, jnzT]
+
+private c0_subexpr! replayTag1PostFlushSub from replayTag1Sub at [body 0]
+
+private c0_subexpr! replayTag1PoolInsSub from replayTag1PostFlushSub at
+  [after_call "l0c1_sparse_primal_upper", to_jnz 1, jnzT]
 
 private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
@@ -238,67 +418,14 @@ private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
-    (hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA)
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
     wp Γ Q X (replayExitSub probPtr lam0Ptr compPtr clenW stPtr tolBit) mE := by
   unfold replayExitSub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   let tol : Rat := f64ValRat tolBit
-  have hmEU := hUnpSt stE sbE mE hmE
+  have hmEU := replay_unpSt stE sbE mE hmE
   sym =>
     fsteps_nogrp
     ftactic =>
@@ -317,7 +444,7 @@ private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               (decodeL0C1Stack P.p st0.stride.toNat sbF.stackAssignBs sbF.stackMmWs stF.sp.toNat)
                 [])
         (fun _ () mF ⟨stF, sbF, hPtF, hWfF, hmF, hplF, hspF, hPFinF, hInvF⟩ => by
-          have hmFU := hUnpSt stF sbF mF hmF
+          have hmFU := replay_unpSt stF sbF mF hmF
           have hFinalOk : stF.sp = 0#64 → stF.poolLen ≠ 0#64 → stF.leavesChecked ≠ 0#64 →
               (stF.minDLo &&& 0x7FF0000000000000#64) ≠ 0x7FF0000000000000#64 →
               Q (true, ()) mF := by
@@ -333,28 +460,16 @@ private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             exact hQ true stF sbF mF hPtF hWfF hmF fun _ =>
               ⟨hplPos, hplF, hlcPos, hmdF, hPFinF, by rw [hsp0'] at hInvF; exact hInvF⟩
           have hQerrF : ∀ m', (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos,
-            ps.pLamNeg,
-              ps.pRho, ps.pLo, ps.pHi] ⋆
+              ps.pLamNeg, ps.pRho, ps.pLo, ps.pHi] ⋆
             repStCells stPtr stF 8#64 stF.sp stF.tileCnt stF.curPos ⋆
             array (t := i8) stF.pStackAssign sbF.stackAssignBs ⋆
               array64 stF.pStackMm sbF.stackMmWs ⋆
-            Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-              array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-              array64 ps.pHi pb.hiWs ⋆ array64 stF.pPoolPHi sbF.poolPHiWs ⋆
-              array64 stF.pPoolBeta sbF.poolBetaWs ⋆ array64 stF.pWork2n sbF.w2nWs ⋆
-              array64 stF.pColNormHi sbF.colNormHiWs ⋆
-                array (t := i8) stF.pColNormOk sbF.colNormOkBs ⋆
-              array (t := i8) stF.pTileAssign sbF.tileAssignBs ⋆
-                array64 stF.pTileTheta sbF.tileThetaWs ⋆
-              array64 stF.pTileF64 sbF.tileF64Ws ⋆ array64 stF.pTileU64 sbF.tileU64Ws ⋆
-              array64 stF.pTileClG sbF.tileClGWs ⋆ array64 stF.pTileMpMax sbF.tileMpMaxWs ⋆
-              array64 stF.pTileMpCnt sbF.tileMpCntWs ⋆ array64 stF.pCjBuf sbF.cjWs ⋆
-              array64 stF.pTmpBeta sbF.tmpBetaWs) ⋆ R) m' → Q (false, ()) m' := fun m' hm' =>
+            repBufShield ps pb stF sbF ⋆ R) m' → Q (false, ()) m' := fun m' hm' =>
             hQ false ({ stF with cert := { stF.cert with err_code := 8#64 } }) sbF m' hPtF hWfF
-              (hPackSt stF sbF 8#64 stF.sp stF.tileCnt stF.curPos sbF.stackAssignBs sbF.stackMmWs m'
-                hm')
+              (replay_packSt stF sbF 8#64 stF.sp stF.tileCnt stF.curPos sbF.stackAssignBs
+                sbF.stackMmWs m' hm')
               (fun h => nomatch h)
-          clear hmF hmE hmEU hInvE hTileME hPtE hWfE hCnE hPoolFinE hMinDE hPackSt hUnpSt hQ
+          clear hmF hmE hmEU hInvE hTileME hPtE hWfE hCnE hPoolFinE hMinDE hQ
             hInvF hPFinF hPtF hWfF hplF hspF hVal hValid hCs hDualRo hCheckTile
           sym => fsteps_nogrp; fstep; ftactic =>
             have hJeF : J () mF := by
@@ -363,52 +478,19 @@ private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             sym => fsteps_nogrp; tactic =>
               exact hFinalOk (by assumption) (by assumption) (by assumption) (by assumption))
         (fun Jfl hJfl => ?_)
-      -- Flush `if (st->tile_cnt > 0)` before final checks!
       sym =>
         fsteps_nogrp
         · ftactic =>
             refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
-              (hCheckTile (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mE _ X
-                ⟨ps, pb, P, lam0Ws, compWs, stE, sbE, tileE, R, hmE,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hDualRo, hVal, hlam0L,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                    hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hWfE,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplE,
-                  htolF, htolNN,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                    hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
-                  hCnE, hMinDE, by omega,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hTileME,
-                  ⟨hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                    hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hValid,
-                    hlam0Fin,
-                    by rw [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                        hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                        hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvE.2.2.1⟩,
-                  fun okT stT sbT mT hPtT hplT hspT hcurT hPhiT hBetaT hSaT hSmT hWfT hmT hPostT =>
-                    ?_⟩)
-            have hPtTE := l0c1PtEq_trans hPtT hPtE
-            have hWfT0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbT := by
-              rwa [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfT
+              (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN hStrEq hKLe
+                hM1 hMM hCs hValid hlam0Fin hPtE hWfE hmE hplE (by omega) hCnE hMinDE hTileME hInvE
+                _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT _ hPhiT hBetaT _ _ hPostT => ?_)
             cases okT
-            · sym => fsteps; tactic => exact hQ false stT sbT mT hPtTE hWfT0 hmT (fun h =>
-                nomatch h)
-            obtain ⟨_, _, _, _, _, hTilePruned⟩ := hPostT rfl
+            · sym => fsteps; tactic => exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
+            obtain ⟨_, _, _, _, hInvT⟩ := hPostT rfl
             sym => fsteps; tactic =>
-              refine ⟨stT, sbT, hPtTE, hWfT0, hmT, hplT ▸ hplE, hspT ▸ hspE,
-                by rw [hplT, hPhiT, hBetaT]; exact hPoolFinE, ?_⟩
-              rw [hplT, hspT, hPhiT, hBetaT, hSaT, hSmT]
-              exact l0c1_poolInv_flush_tile hInvE (by
-                rw [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                  hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hTilePruned
-                exact hTilePruned)
+              exact ⟨stT, sbT, hPtT, hWfT, hmT, hplT ▸ hplE, hspT ▸ hspE,
+                by rw [hplT, hPhiT, hBetaT]; exact hPoolFinE, hInvT⟩
         · tactic =>
             have htc0 : stE.tileCnt.toNat = 0 := by
               have hng : ¬((0#64 : BitVec 64).toNat < stE.tileCnt.toNat) := by assumption
@@ -418,34 +500,24 @@ private theorem replay_exit_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             rw [htlNil] at hInvE
             exact ⟨stE, sbE, hPtE, hWfE, hmE, hplE, hspE, hPoolFinE, hInvE⟩
 
-private c0_subexpr! replayTags2to11Sub from l0c1_replay_stream_body at
-  [to_loop 2, body 0, to_jnz 1, jnzT, to_jnz 1, jnzF, to_group 1, entry, to_jnz 1, jnzF]
+/-! ## 3. Tag Dispatch Helpers (`tags 13..14`, `11..14`, `9..14`, `6..14`, `2..14`, `1`) -/
 
-private c0_subexpr! replayTags3to11Sub from replayTags2to11Sub at
-  [entry, to_jnz 1, jnzF]
-
-private c0_subexpr! replayTags6to11Sub from replayTags3to11Sub at
-  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF]
-
-private c0_subexpr! replayTags9to11Sub from replayTags6to11Sub at
-  [entry, entry, to_jnz 1, jnzF, to_jnz 1, jnzF, to_jnz 1, jnzF]
-
-private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem replay_tags13to14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
-    (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
-    (hBufLeaf : Γ.Has "l0c1_step_buffer_leaf" l0c1StepBufferLeafSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
     {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV tagBV : BitVec 64}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
     {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
-    (hCertRo : ∀ mR, R mR → ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mR)
     (hVal : ValidatedL0C1Prob ps pb P)
     (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
-    (hclenEq : clenW.toNat = certWs.length) (hclen58 : certWs.length < 2 ^ 58)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
     (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
@@ -460,6 +532,7 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hevLt : evBV.toNat < st0.nEvents.toNat)
     (hevCur : evBV.toNat ≤ stE.curPos.toNat) (hcurLt : stE.curPos.toNat < certWs.length)
     (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
+    (hTagEq : certWs.getD stE.curPos.toNat 0#64 = tagBV)
     (hlcTc : stE.leavesChecked.toNat + stE.tileCnt.toNat ≤ evBV.toNat)
     (hplE : stE.poolLen.toNat ≤ st0.poolM.toNat) (hspE : stE.sp.toNat ≤ st0.maxDepth.toNat)
     (hCnE : ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs)
@@ -474,66 +547,14 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
     (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
       { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
-    (hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA)
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
-    wp Γ Q X (replayTags9to11Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit tagBV (JevN,
-      ())) mCur := by
-  unfold replayTags9to11Sub
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
+    wp Γ Q X (replayTags13to14Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit tagBV
+      (JevN, ())) mCur := by
+  unfold replayTags13to14Sub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -542,78 +563,434 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hPtE1 : L0C1PtEq stE1 st0 := hPtE
   have hcur1Le : stE1.curPos.toNat ≤ clenW.toNat := by dsimp only [stE1]; rw [hcur1]; omega
   have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  have hmE1U := hUnpSt stE1 sbE mCur hmE1
-  have hCallFlush : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (tileA : List (L0C1TileLeaf P.p))
-      (mA : Mem 64),
-      L0C1PtEq stA st0 → L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      stA.poolLen.toNat ≤ st0.poolM.toNat → stA.sp.toNat ≤ st0.maxDepth.toNat →
-      stA.leavesChecked.toNat + stA.tileCnt.toNat < 2 ^ 60 →
-      ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs →
-      (stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true) →
-      TileBufMatches P.n P.p st0.stride.toNat sbA stA.tileCnt.toNat tileA →
-      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-        st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
-        tol (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs stA.sp.toNat)
-          tileA →
-      ∀ (Q' : Post [.bool]),
-        (∀ okT stT sbT mT, L0C1PtEq stT st0 →
-          L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbT →
-          (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stT sbT ⋆ R) mT →
-          stT.poolLen = stA.poolLen → stT.sp = stA.sp → stT.curPos = stA.curPos →
-          sbT.poolPHiWs = sbA.poolPHiWs → sbT.poolBetaWs = sbA.poolBetaWs →
-          sbT.stackAssignBs = sbA.stackAssignBs → sbT.stackMmWs = sbA.stackMmWs →
-          (okT = true → stT.tileCnt = 0#64 ∧ stT.leavesChecked.toNat = stA.leavesChecked.toNat +
-            stA.tileCnt.toNat ∧
-            ColNormCacheOk P pb sbT.colNormHiWs sbT.colNormOkBs ∧
-            (stT.leavesChecked.toNat > 0 → f64IsFinite stT.minDLo = true) ∧
-            L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-              st0.poolM.toNat (decodePool P.p sbT.poolPHiWs sbT.poolBetaWs stT.poolLen.toNat)
-              tol (decodeL0C1Stack P.p st0.stride.toNat sbT.stackAssignBs sbT.stackMmWs
-                stT.sp.toNat) []) →
-          Q' (okT, ()) mT) →
-        Γ "l0c1_check_dual_tile" [i64, i64, i64, i64, f64] [.bool]
-          (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mA Q' X := by
-    intro stA sbA tileA mA hPtA hWfA hmA hplA hspA hlcW hCnA hmdA hTmA hInvA Q' hQ'
-    exact hCheckTile (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mA Q' X
-      ⟨ps, pb, P, lam0Ws, compWs, stA, sbA, tileA, R, hmA,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hDualRo, hVal, hlam0L,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hWfA,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
-        htolF, htolNN,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
-        hCnA, hmdA, hlcW, hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hTmA,
-        ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hValid,
-          hlam0Fin,
-          by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvA.2.2.1⟩,
-        fun okT stT sbT mT hPtT hplT hspT hcurT hPhiT hBetaT hSaT hSmT hWfT hmT hPostT =>
-          hQ' okT stT sbT mT (l0c1PtEq_trans hPtT hPtA)
-            (by
-              rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfT)
-            hmT hplT hspT hcurT hPhiT hBetaT hSaT hSmT fun hok =>
-              let ⟨htc0, hlcE, hCnT, hmdT, _, hPr⟩ := hPostT hok
-              ⟨htc0, hlcE, hCnT, hmdT, by
-                rw [hplT, hspT, hPhiT, hBetaT, hSaT, hSmT]
-                exact l0c1_poolInv_flush_tile hInvA (by
-                  rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hPr
-                  exact hPr)⟩⟩
+  have hmE1U := replay_unpSt stE1 sbE mCur hmE1
   sym =>
     fstep; ftactic =>
-      have hJtriv : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
-        (evBV.toNat + 1) m' → J () m' := by
-        intro m' hInv'; apply hJ () m'; sym => fsteps_nogrp; tactic => exact hInv'
+      have hJmc : (tagBV = 13#64 ∨ tagBV = 14#64) → J () mCur := by
+        intro _
+        apply hJ () mCur
+        refine wp_join_group (ts := [])
+          (fun () mA =>
+            ∃ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs),
+              L0C1PtEq stA st0 ∧ L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA ∧
+              (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA ∧
+              stA.tileCnt = 0#64 ∧ stA.curPos = stE1.curPos ∧
+              stA.poolLen.toNat ≤ st0.poolM.toNat ∧ stA.sp.toNat ≤ st0.maxDepth.toNat ∧
+              stA.leavesChecked.toNat ≤ evBV.toNat ∧
+              ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs ∧
+              PoolWordsFinite P.p stA.poolLen.toNat sbA.poolPHiWs sbA.poolBetaWs ∧
+              (stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true) ∧
+              L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+                st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
+                tol (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs
+                  stA.sp.toNat) [])
+          (fun _ () mA ⟨stA, sbA, hPtA, hWfA, hmA, htc0, hcurA, hplA, hspA, hlcA, hCnA,
+            hPFinA, hmdA, hInvA⟩ => by
+            refine head_wp_call (vs :=
+              (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ())) rfl
+              (hMulticut _ mA _ X
+                ⟨ps, pb, P, lam0Ws, compWs, certWs, stA, sbA, R, hmA,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hRo, hVal, hlam0L,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
+                  hclenEq, hclenHdr, hclen58, hcurA ▸ hcur1Le,
+                  htolEq ▸ htolF, htolEq ▸ htolNN,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hWfA,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspA,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hmdLe,
+                  htc0, hmdA, by omega,
+                  hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
+                  hCnA, hPFinA,
+                  ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hValid,
+                    hlam0Fin,
+                    by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ← htolEq]
+                       exact hInvA⟩,
+                  fun okM stM sbM mM hPtM hplM htcM hspM hPhiM hBetaM hWfM hmM hPostM => ?_⟩)
+            have hPtMA := l0c1PtEq_trans hPtM hPtA
+            have hWfM0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbM := by
+              rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfM
+            cases okM
+            · sym => fsteps; tactic =>
+                exact hQ false stM sbM mM hPtMA hWfM0 hmM (fun h => nomatch h)
+            obtain ⟨hcurM, hcurL, hCnM, hlcM, hmdM, hInvM, hScr14⟩ := hPostM rfl
+            sym =>
+              fsteps_nogrp
+              tactic =>
+                refine ⟨stM, sbM, [], hPtMA, hWfM0, hmM, by omega,
+                  by rw [hcurA] at hcurM; omega, hcurL,
+                  by rw [htcM]; simp; omega,
+                  hplM ▸ hplA, hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspM, hCnM,
+                  by rw [hplM, hPhiM, hBetaM]; exact hPFinA,
+                  hmdM, htcM ▸ tileBufMatches_nil sbM, ?_, ?_⟩
+                · rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtM.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1, ← htolEq] at hInvM
+                  exact hInvM
+                · intro h14
+                  have hTag14 : tagBV = 14#64 := of_decide_eq_true h14
+                  have hPos14 : certWs.getD (stA.curPos.toNat - 1) 0#64 = 14#64 := by
+                    rw [hcurA]; dsimp only [stE1]; rw [hcur1, Nat.add_sub_cancel, hTagEq, hTag14]
+                  obtain ⟨hspPos, hCdb⟩ := hScr14 hPos14
+                  rw [hPtM.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hCdb
+                  exact ⟨htcM, hspPos, hCdb⟩)
+          (fun Jfl hJfl => ?_)
+        sym =>
+          fsteps_nogrp
+          · ftactic =>
+              refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
+                (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN hStrEq hKLe
+                  hM1 hMM hCs hValid hlam0Fin hPtE1 hWfE hmE1 hplE (by dsimp only [stE1]; omega)
+                  hCnE hMinDE hTileME hInvE _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT
+                    hPhiT hBetaT _ _ hPostT => ?_)
+              cases okT
+              · sym => fsteps; tactic =>
+                  exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
+              obtain ⟨htc0, hlcE, hCnT, hmdT, hInvT⟩ := hPostT rfl
+              sym => fsteps; tactic =>
+                exact ⟨stT, sbT, hPtT, hWfT, hmT, htc0, hcurT, hplT ▸ hplE, hspT ▸ hspE,
+                  by dsimp only [stE1] at hlcE; omega, hCnT,
+                  by rw [hplT, hPhiT, hBetaT]; exact hPoolFinE, hmdT, hInvT⟩
+          · tactic =>
+              have htc0 : stE.tileCnt = 0#64 := BitVec.eq_of_toNat_eq (by
+                have hng : ¬((0#64 : BitVec 64).toNat < stE.tileCnt.toNat) := by assumption
+                change ¬(0 < stE.tileCnt.toNat) at hng; exact Nat.eq_zero_of_not_pos hng)
+              have htlNil : tileE = [] :=
+                List.eq_nil_of_length_eq_zero (by rw [hTileME.2.1, htc0]; rfl)
+              rw [htlNil] at hInvE
+              exact ⟨stE1, sbE, hPtE1, hWfE, hmE1, htc0, rfl, hplE, hspE,
+                by dsimp only [stE1]; rw [htc0] at hlcTc; simp at hlcTc; omega,
+                hCnE, hPoolFinE, hMinDE, hInvE⟩
+      clear hJ
+      sym =>
+        fsteps_nogrp
+        · tactic => exact Or.inl (by assumption)
+        · tactic => exact Or.inr (by assumption)
+        · -- Unknown tag: `err_code = 8; return false;`
+          tactic =>
+            exact hQ false { stE1 with cert := { stE1.cert with err_code := 8#64 } } sbE _ hPtE1
+              hWfE (replay_packSt stE1 sbE 8#64 stE1.sp stE1.tileCnt stE1.curPos sbE.stackAssignBs
+                sbE.stackMmWs _ (by framecalc))
+              (fun h => nomatch h)
+
+private theorem replay_tags11to14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
+    (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
+    {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV tagBV : BitVec 64}
+    {lastScrValid : Bool}
+    {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
+    {lam0Ws compWs certWs : List (BitVec 64)}
+    {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
+    {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
+    {JevN : Cont [.bool]}
+    (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
+    (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
+    (hVal : ValidatedL0C1Prob ps pb P)
+    (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
+    (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
+    (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
+    (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
+    (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
+    (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
+    (hValid : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
+      st0.nComps.toNat
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0))
+    (hlam0Fin : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true)
+    (hPtE : L0C1PtEq stE st0)
+    (hWfE : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbE)
+    (hevLt : evBV.toNat < st0.nEvents.toNat)
+    (hevCur : evBV.toNat ≤ stE.curPos.toNat) (hcurLt : stE.curPos.toNat < certWs.length)
+    (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
+    (hTagEq : certWs.getD stE.curPos.toNat 0#64 = tagBV)
+    (hlcTc : stE.leavesChecked.toNat + stE.tileCnt.toNat ≤ evBV.toNat)
+    (hplE : stE.poolLen.toNat ≤ st0.poolM.toNat) (hspE : stE.sp.toNat ≤ st0.maxDepth.toNat)
+    (hCnE : ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs)
+    (hPoolFinE : PoolWordsFinite P.p stE.poolLen.toNat sbE.poolPHiWs sbE.poolBetaWs)
+    (hMinDE : stE.leavesChecked.toNat > 0 → f64IsFinite stE.minDLo = true)
+    (hTileME : TileBufMatches P.n P.p st0.stride.toNat sbE stE.tileCnt.toNat tileE)
+    (hInvE : L0C1PoolInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.cardK.toNat
+      (f64ValRat st0.deltaMin)
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+      st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
+      (f64ValRat tolBit)
+      (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
+    (hLastScr : lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
+    (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
+      { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
+    wp Γ Q X (replayTags11to14Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit lastScrValid
+      tagBV (JevN, ())) mCur := by
+  unfold replayTags11to14Sub
+  let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+  let compId : Fin P.p → Nat := fun k =>
+    if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+  let tol : Rat := f64ValRat tolBit
+  let stE1 : BwenL0C1StateStruct := { stE with curPos := stE.curPos + 1#64 }
+  have hPtE1 : L0C1PtEq stE1 st0 := hPtE
+  have hcur1Le : stE1.curPos.toNat ≤ clenW.toNat := by dsimp only [stE1]; rw [hcur1]; omega
+  have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
+  have hmE1U := replay_unpSt stE1 sbE mCur hmE1
+  sym =>
+    fstep; ftactic =>
+      have hJtriv : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
+          b (evBV.toNat + 1) m' → J (b, ()) m' := by
+        intro b m' hInv'; apply hJ (b, ()) m'; sym => fsteps_nogrp; tactic => exact hInv'
+      clear hJ
+      sym =>
+        fstep; ftactic =>
+          have hJscr : (tagBV = 11#64 ∨ tagBV = 12#64) → J () mCur := by
+            intro _
+            apply hJ () mCur
+            refine wp_join_group (ts := [])
+              (fun () mG => mG = mCur ∧ (tagBV = 12#64 → lastScrValid = true))
+              (fun _ () mG ⟨hmG, hRescr⟩ => by
+                subst hmG
+                refine wp_join_group (ts := [])
+                  (fun () mA =>
+                    ∃ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs),
+                      L0C1PtEq stA st0 ∧
+                      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA ∧
+                      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA ∧
+                      stA.tileCnt = 0#64 ∧ stA.curPos = stE1.curPos ∧
+                      stA.poolLen.toNat ≤ st0.poolM.toNat ∧ stA.sp.toNat ≤ st0.maxDepth.toNat ∧
+                      stA.leavesChecked.toNat ≤ evBV.toNat ∧
+                      ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs ∧
+                      PoolWordsFinite P.p stA.poolLen.toNat sbA.poolPHiWs sbA.poolBetaWs ∧
+                      (stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true) ∧
+                      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
+                        st0.poolM.toNat
+                        (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
+                        tol (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs
+                          stA.sp.toNat) [] ∧
+                      (tagBV = 12#64 →
+                        CachedDualBound P lam0
+                          (decodeL0C1Node P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs
+                            (stA.sp.toNat - 1))
+                          (sbA.tileF64Ws.getD 0 0#64) sbA.cjWs))
+                  (fun _ () mA ⟨stA, sbA, hPtA, hWfA, hmA, htc0, hcurA, hplA, hspA, hlcA, hCnA,
+                    hPFinA, hmdA, hInvA, hCdb12⟩ => by
+                    refine head_wp_call (vs :=
+                      (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ())) rfl
+                      (hScreen _ mA _ X
+                        ⟨ps, pb, P, lam0Ws, compWs, certWs, stA, sbA, tol, R, hmA,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hRo, hVal, hlam0L,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
+                          hclenEq, hclen58,
+                          by rw [hcurA]; dsimp only [stE1]; rw [hcur1]; omega,
+                          hcurA ▸ hcur1Le,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hWfA,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspA,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hmdLe,
+                          htc0, htolNN,
+                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
+                          hCnA, hPFinA,
+                          ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hValid,
+                            hlam0Fin,
+                            by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvA,
+                            fun h12 _ => by
+                              rw [hcurA] at h12; dsimp only [stE1] at h12
+                              rw [hcur1, Nat.add_sub_cancel, hTagEq] at h12
+                              rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]
+                              exact hCdb12 h12⟩,
+                          fun okC stC sbC mC hPtC hplC hspC htcC hlcC hmdC hPhiC hBetaC hWfC
+                            hmC hPostC => ?_⟩)
+                    have hPtCA := l0c1PtEq_trans hPtC hPtA
+                    have hWfC0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbC := by
+                      rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfC
+                    cases okC
+                    · sym => fsteps; tactic =>
+                        exact hQ false stC sbC mC hPtCA hWfC0 hmC (fun h => nomatch h)
+                    obtain ⟨hspPosC, hcurM, hcurL, hCnC, hInvC, hCachedC⟩ := hPostC rfl
+                    sym =>
+                      fsteps_nogrp
+                      tactic =>
+                        refine ⟨stC, sbC, [], hPtCA, hWfC0, hmC, by omega,
+                          by rw [hcurA] at hcurM; omega, hcurL,
+                          by rw [hlcC, htcC]; simp; omega,
+                          hplC ▸ hplA, hspC ▸ hspA, hCnC,
+                          by rw [hplC, hPhiC, hBetaC]; exact hPFinA,
+                          by rw [hlcC, hmdC]; exact hmdA,
+                          htcC ▸ tileBufMatches_nil sbC, ?_, ?_⟩
+                        · rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hInvC
+                          exact hInvC
+                        · intro _
+                          rw [hPtC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
+                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hCachedC
+                          exact ⟨htcC, hspPosC, hCachedC⟩)
+                  (fun Jfl hJfl => ?_)
+                sym =>
+                  fsteps_nogrp
+                  · ftactic =>
+                      have hTcGt : 0 < stE.tileCnt.toNat := by assumption
+                      refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
+                        (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN hStrEq
+                          hKLe hM1 hMM hCs hValid hlam0Fin hPtE1 hWfE hmE1 hplE
+                          (by dsimp only [stE1]; omega) hCnE hMinDE hTileME hInvE _
+                          fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT hPhiT hBetaT _ _
+                            hPostT => ?_)
+                      cases okT
+                      · sym => fsteps; tactic =>
+                          exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
+                      obtain ⟨htc0, hlcE, hCnT, hmdT, hInvT⟩ := hPostT rfl
+                      sym => fsteps; tactic =>
+                        refine ⟨stT, sbT, hPtT, hWfT, hmT, htc0, hcurT, hplT ▸ hplE, hspT ▸ hspE,
+                          by dsimp only [stE1] at hlcE; omega, hCnT,
+                          by rw [hplT, hPhiT, hBetaT]; exact hPoolFinE, hmdT, hInvT, fun h12 => ?_⟩
+                        have h0 := (hLastScr (hRescr h12)).1
+                        rw [h0] at hTcGt; simp at hTcGt
+                  · tactic =>
+                      have htc0 : stE.tileCnt = 0#64 := BitVec.eq_of_toNat_eq (by
+                        have hng : ¬((0#64 : BitVec 64).toNat < stE.tileCnt.toNat) := by assumption
+                        change ¬(0 < stE.tileCnt.toNat) at hng; exact Nat.eq_zero_of_not_pos hng)
+                      have htlNil : tileE = [] :=
+                        List.eq_nil_of_length_eq_zero (by rw [hTileME.2.1, htc0]; rfl)
+                      rw [htlNil] at hInvE
+                      exact ⟨stE1, sbE, hPtE1, hWfE, hmE1, htc0, rfl, hplE, hspE,
+                        by dsimp only [stE1]; rw [htc0] at hlcTc; simp at hlcTc; omega,
+                        hCnE, hPoolFinE, hMinDE, hInvE,
+                        fun h12 => (hLastScr (hRescr h12)).2.2⟩)
+              (fun Jg hJg => ?_)
+            sym =>
+              fsteps_nogrp
+              · tactic => exact ⟨rfl, fun _ => by assumption⟩
+              · tactic =>
+                  exact hQ false { stE1 with cert := { stE1.cert with err_code := 8#64 } } sbE _
+                    hPtE1 hWfE (replay_packSt stE1 sbE 8#64 stE1.sp stE1.tileCnt stE1.curPos
+                      sbE.stackAssignBs sbE.stackMmWs _ (by framecalc))
+                    (fun h => nomatch h)
+              · tactic => exact ⟨rfl, fun h12 => absurd h12 (by assumption)⟩
+          clear hJ
+          sym =>
+            fsteps_nogrp
+            · tactic => exact Or.inl (by assumption)
+            · tactic => exact Or.inr (by assumption)
+            · ftactic =>
+                fsplit_wp (replay_tags13to14_wp hCheckTile hMulticut
+                  hRo hDualRo hVal hlam0L hcompL hclenEq hclenHdr hclen58
+                  htolEq htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hValid hlam0Fin
+                  hPtE hWfE hevLt hevCur hcurLt hcur1 hTagEq hlcTc hplE hspE hCnE hPoolFinE
+                  hMinDE hTileME hInvE hmE1 hJtriv hQ)
+
+private theorem replay_tags9to14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+    (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
+    (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
+    (hBufLeaf : Γ.Has "l0c1_step_buffer_leaf" l0c1StepBufferLeafSpec)
+    {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV tagBV : BitVec 64}
+    {lastScrValid : Bool}
+    {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
+    {lam0Ws compWs certWs : List (BitVec 64)}
+    {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
+    {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
+    {JevN : Cont [.bool]}
+    (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
+    (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
+    (hCertRo : ∀ mR, R mR → ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mR)
+    (hVal : ValidatedL0C1Prob ps pb P)
+    (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
+    (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
+    (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
+    (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
+    (hmdLe : st0.maxDepth.toNat ≤ P.p + 2)
+    (hCs : CsConstsOk P.n st0.nCoeffHi st0.etaN)
+    (hValid : L0C1ValidProb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags
+      st0.nComps.toNat
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0))
+    (hlam0Fin : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true)
+    (hPtE : L0C1PtEq stE st0)
+    (hWfE : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbE)
+    (hevLt : evBV.toNat < st0.nEvents.toNat)
+    (hevCur : evBV.toNat ≤ stE.curPos.toNat) (hcurLt : stE.curPos.toNat < certWs.length)
+    (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
+    (hTagEq : certWs.getD stE.curPos.toNat 0#64 = tagBV)
+    (hlcTc : stE.leavesChecked.toNat + stE.tileCnt.toNat ≤ evBV.toNat)
+    (hplE : stE.poolLen.toNat ≤ st0.poolM.toNat) (hspE : stE.sp.toNat ≤ st0.maxDepth.toNat)
+    (hCnE : ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs)
+    (hPoolFinE : PoolWordsFinite P.p stE.poolLen.toNat sbE.poolPHiWs sbE.poolBetaWs)
+    (hMinDE : stE.leavesChecked.toNat > 0 → f64IsFinite stE.minDLo = true)
+    (hTileME : TileBufMatches P.n P.p st0.stride.toNat sbE stE.tileCnt.toNat tileE)
+    (hInvE : L0C1PoolInv P (fun k => f64ValRat (lam0Ws.getD k.val 0#64)) st0.flags st0.cardK.toNat
+      (f64ValRat st0.deltaMin)
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+      st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
+      (f64ValRat tolBit)
+      (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
+    (hLastScr : lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
+    (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
+      { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+      (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
+    wp Γ Q X (replayTags9to14Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit lastScrValid
+      tagBV (JevN, ())) mCur := by
+  unfold replayTags9to14Sub
+  let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
+  let compId : Fin P.p → Nat := fun k =>
+    if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
+  let tol : Rat := f64ValRat tolBit
+  let stE1 : BwenL0C1StateStruct := { stE with curPos := stE.curPos + 1#64 }
+  have hPtE1 : L0C1PtEq stE1 st0 := hPtE
+  have hcur1Le : stE1.curPos.toNat ≤ clenW.toNat := by dsimp only [stE1]; rw [hcur1]; omega
+  have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
+  sym =>
+    fstep; ftactic =>
+      have hJtriv : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
+          b (evBV.toNat + 1) m' → J (b, ()) m' := by
+        intro b m' hInv'; apply hJ (b, ()) m'; sym => fsteps_nogrp; tactic => exact hInv'
       clear hJ
       sym =>
         fstep; ftactic =>
@@ -658,7 +1035,7 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               hPtL.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
               hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
               hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hInvL
-            have hmLU := hUnpSt stL sbL mL hmL
+            have hmLU := replay_unpSt stL sbL mL hmL
             have hspL0 : stL.sp.toNat ≤ st0.maxDepth.toNat :=
               hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspL
             have hlcTcL : stL.leavesChecked.toNat + stL.tileCnt.toNat ≤ evBV.toNat + 1 := by
@@ -666,7 +1043,7 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             sym =>
               fsteps_nogrp; fstep; ftactic =>
                 have hJfl : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
-                  (evBV.toNat + 1) m' → J () m' := by
+                    false (evBV.toNat + 1) m' → J () m' := by
                   intro m' hInv'; apply hJ () m'; sym => fsteps_nogrp; tactic => exact hInv'
                 clear hJ
                 sym =>
@@ -674,10 +1051,12 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   · -- `stL.tileCnt == 16`: flush tile via `l0c1_check_dual_tile`!
                     ftactic =>
                       refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
-                        (hCallFlush stL sbL tileL mL hPtLE hWfL0 hmL (hplL ▸ hplE) hspL0 (by omega)
-                          (by rw [hCnHL, hCnOL]; exact hCnE) (by rw [hlcL, hmdL]; exact hMinDE)
-                          hTmL hInvL _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT
-                            hPhiT hBetaT hSaT hSmT hPostT => ?_)
+                        (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN
+                          hStrEq hKLe hM1 hMM hCs hValid hlam0Fin hPtLE hWfL0 hmL (hplL ▸ hplE)
+                          (by omega) (by rw [hCnHL, hCnOL]; exact hCnE)
+                          (by rw [hlcL, hmdL]; exact hMinDE) hTmL hInvL _
+                          fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT hPhiT hBetaT _ _
+                            hPostT => ?_)
                       cases okT
                       · sym => fsteps; tactic =>
                           exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
@@ -690,147 +1069,47 @@ private theorem replay_tags9to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                             by rw [hlcE, htc0]; simp; omega,
                             hplT ▸ hplL ▸ hplE, hspT ▸ hspL0, hCnT,
                             by rw [hplT, hPhiT, hBetaT, hplL, hPhiL, hBetaL]; exact hPoolFinE,
-                            hmdT, htc0 ▸ tileBufMatches_nil sbT, hInvT⟩
+                            hmdT, htc0 ▸ tileBufMatches_nil sbT, hInvT, fun h => nomatch h⟩
                   · -- `stL.tileCnt != 16`: keep buffered tile!
                     tactic =>
                       exact ⟨stL, sbL, tileL, hPtLE, hWfL0, hmL, by omega,
                         by omega, hcurL, hlcTcL,
                         hplL ▸ hplE, hspL0, by rw [hCnHL, hCnOL]; exact hCnE,
                         by rw [hplL, hPhiL, hBetaL]; exact hPoolFinE,
-                        by rw [hlcL, hmdL]; exact hMinDE, hTmL, hInvL⟩
+                        by rw [hlcL, hmdL]; exact hMinDE, hTmL, hInvL, fun h => nomatch h⟩
           clear hJ
           sym =>
             fsteps_nogrp
             · tactic => exact Or.inl (by assumption)
             · tactic => exact Or.inr (by assumption)
-            · -- `OP_SCREEN` (`tag == 11`): optional flush → `l0c1_screen_top`!
-              ftactic =>
-                refine wp_join_group (ts := [])
-                  (fun () mA =>
-                    ∃ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs),
-                      L0C1PtEq stA st0 ∧ L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA ∧
-                      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA ∧
-                      stA.tileCnt = 0#64 ∧ stA.curPos = stE1.curPos ∧
-                      stA.poolLen.toNat ≤ st0.poolM.toNat ∧ stA.sp.toNat ≤ st0.maxDepth.toNat ∧
-                      stA.leavesChecked.toNat ≤ evBV.toNat ∧
-                      ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs ∧
-                      PoolWordsFinite P.p stA.poolLen.toNat sbA.poolPHiWs sbA.poolBetaWs ∧
-                      (stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true) ∧
-                      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                        st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs
-                          stA.poolLen.toNat)
-                        tol (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs
-                          stA.sp.toNat) [])
-                  (fun _ () mA ⟨stA, sbA, hPtA, hWfA, hmA, htc0, hcurA, hplA, hspA, hlcA, hCnA,
-                    hPFinA, hmdA, hInvA⟩ => by
-                    refine head_wp_call (vs :=
-                      (probPtr, lam0Ptr, compPtr, certWPtr, clenW, stPtr, ())) rfl
-                      (hScreen _ mA _ X
-                        ⟨ps, pb, P, lam0Ws, compWs, certWs, stA, sbA, tol, R, hmA,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hRo, hVal, hlam0L,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
-                          hclenEq, hclen58, hcurA ▸ hcur1Le,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hWfA,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspA,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hmdLe,
-                          htc0, htolNN,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
-                          hCnA, hPFinA,
-                          ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-                            hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hValid,
-                            hlam0Fin,
-                            by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                                hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvA⟩,
-                          fun okC stC sbC mC hPtC hplC hspC htcC hlcC hmdC hPhiC hBetaC hSmC hWfC
-                            hmC hPostC => ?_⟩)
-                    have hPtCA := l0c1PtEq_trans hPtC hPtA
-                    have hWfC0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbC := by
-                      rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfC
-                    cases okC
-                    · sym => fsteps; tactic =>
-                        exact hQ false stC sbC mC hPtCA hWfC0 hmC (fun h => nomatch h)
-                    obtain ⟨hcurM, hcurL, hCnC, hInvC⟩ := hPostC rfl
-                    sym =>
-                      fsteps_nogrp
-                      tactic =>
-                        refine ⟨stC, sbC, [], hPtCA, hWfC0, hmC, by omega,
-                            by rw [hcurA] at hcurM; omega, hcurL,
-                            by rw [hlcC, htcC]; simp; omega,
-                            hplC ▸ hplA, hspC ▸ hspA, hCnC,
-                            by rw [hplC, hPhiC, hBetaC]; exact hPFinA,
-                            by rw [hlcC, hmdC]; exact hmdA,
-                            htcC ▸ tileBufMatches_nil sbC, ?_⟩
-                        rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                          hPtC.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hInvC
-                        exact hInvC)
-                  (fun Jfl hJfl => ?_)
-                sym =>
-                  fsteps_nogrp
-                  · ftactic =>
-                      refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
-                        (hCallFlush stE1 sbE tileE _ hPtE1 hWfE hmE1 hplE hspE
-                          (by dsimp only [stE1]; omega)
-                          hCnE hMinDE hTileME hInvE _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT
-                            hcurT
-                            hPhiT hBetaT hSaT hSmT hPostT => ?_)
-                      cases okT
-                      · sym => fsteps; tactic =>
-                          exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
-                      obtain ⟨htc0, hlcE, hCnT, hmdT, hInvT⟩ := hPostT rfl
-                      sym => fsteps; tactic =>
-                        exact ⟨stT, sbT, hPtT, hWfT, hmT, htc0, hcurT, hplT ▸ hplE, hspT ▸ hspE,
-                          by dsimp only [stE1] at hlcE; omega, hCnT,
-                          by rw [hplT, hPhiT, hBetaT]; exact hPoolFinE, hmdT, hInvT⟩
-                  · tactic =>
-                      have htc0 : stE.tileCnt = 0#64 := BitVec.eq_of_toNat_eq (by
-                        have hng : ¬((0#64 : BitVec 64).toNat < stE.tileCnt.toNat) := by assumption
-                        change ¬(0 < stE.tileCnt.toNat) at hng; exact Nat.eq_zero_of_not_pos hng)
-                      have htlNil : tileE = [] :=
-                        List.eq_nil_of_length_eq_zero (by rw [hTileME.2.1, htc0]; rfl)
-                      rw [htlNil] at hInvE
-                      exact ⟨stE1, sbE, hPtE1, hWfE, hmE1, htc0, rfl, hplE, hspE,
-                        by dsimp only [stE1]; rw [htc0] at hlcTc; simp at hlcTc; omega,
-                        hCnE, hPoolFinE, hMinDE, hInvE⟩
-            · -- Unknown tag: `err_code = 8; return false;`
-              tactic =>
-                exact hQ false { stE1 with cert :=
-                  { stE1.cert with err_code := 8#64 } } sbE _ hPtE1 hWfE
-                  (hPackSt stE1 sbE 8#64 stE1.sp stE1.tileCnt stE1.curPos sbE.stackAssignBs
-                    sbE.stackMmWs _ (by framecalc))
-                  (fun h => nomatch h)
+            · ftactic =>
+                fsplit_wp (replay_tags11to14_wp hCheckTile hScreen hMulticut
+                  hRo hDualRo hVal hlam0L hcompL hclenEq hclenHdr hclen58
+                  htolEq htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hValid hlam0Fin
+                  hPtE hWfE hevLt hevCur hcurLt hcur1 hTagEq hlcTc hplE hspE hCnE hPoolFinE
+                  hMinDE hTileME hInvE hLastScr hmE1 hJtriv hQ)
 
-private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem replay_tags6to14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
     (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
     (hInfCol : Γ.Has "l0c1_step_infeas_collapse" l0c1StepInfeasCollapseSpec)
     (hBufLeaf : Γ.Has "l0c1_step_buffer_leaf" l0c1StepBufferLeafSpec)
     {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV tagBV : BitVec 64}
+    {lastScrValid : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
     {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
     (hCertRo : ∀ mR, R mR → ∃ Rw, (array64 certWPtr certWs ⋆ Rw) mR)
     (hVal : ValidatedL0C1Prob ps pb P)
     (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
-    (hclenEq : clenW.toNat = certWs.length) (hclen58 : certWs.length < 2 ^ 58)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
     (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
@@ -847,6 +1126,7 @@ private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hevLt : evBV.toNat < st0.nEvents.toNat)
     (hevCur : evBV.toNat ≤ stE.curPos.toNat) (hcurLt : stE.curPos.toNat < certWs.length)
     (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
+    (hTagEq : certWs.getD stE.curPos.toNat 0#64 = tagBV)
     (hlcTc : stE.leavesChecked.toNat + stE.tileCnt.toNat ≤ evBV.toNat)
     (hplE : stE.poolLen.toNat ≤ st0.poolM.toNat) (hspE : stE.sp.toNat ≤ st0.maxDepth.toNat)
     (hCnE : ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs)
@@ -859,68 +1139,21 @@ private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
+    (hLastScr : lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
     (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
       { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
-    (hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA)
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
-    wp Γ Q X (replayTags6to11Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit tagBV (JevN,
-      ())) mCur := by
-  unfold replayTags6to11Sub
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
+    wp Γ Q X (replayTags6to14Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit lastScrValid
+      tagBV (JevN, ())) mCur := by
+  unfold replayTags6to14Sub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -931,9 +1164,9 @@ private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
   sym =>
     fstep; ftactic =>
-      have hJtriv : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
-        (evBV.toNat + 1) m' → J () m' := by
-        intro m' hInv'; apply hJ () m'; sym => fsteps_nogrp; tactic => exact hInv'
+      have hJtriv : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
+          b (evBV.toNat + 1) m' → J (b, ()) m' := by
+        intro b m' hInv'; apply hJ (b, ()) m'; sym => fsteps_nogrp; tactic => exact hInv'
       clear hJ
       sym =>
         fstep; ftactic =>
@@ -972,14 +1205,14 @@ private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fsteps_nogrp
               tactic =>
                 refine ⟨stI, sbI, tileE, hPtIE, hWfI0, hmI, by omega,
-                    by rw [hcurI]; exact hev1Cur, hcurI ▸ hcur1Le,
-                    by rw [hlcI, htcI]; dsimp only [stE1]; omega,
-                    hplI ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspI,
-                    by rw [hCnHI, hCnOI]; exact hCnE,
-                    by rw [hplI, hPhiI, hBetaI]; exact hPoolFinE,
-                    by rw [hlcI, hmdI]; exact hMinDE,
-                    by rw [htcI]; unfold TileBufMatches at hTileME ⊢; rw [hTaI, hTfI,
-                      hTuI]; exact hTileME, ?_⟩
+                  by rw [hcurI]; exact hev1Cur, hcurI ▸ hcur1Le,
+                  by rw [hlcI, htcI]; dsimp only [stE1]; omega,
+                  hplI ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspI,
+                  by rw [hCnHI, hCnOI]; exact hCnE,
+                  by rw [hplI, hPhiI, hBetaI]; exact hPoolFinE,
+                  by rw [hlcI, hmdI]; exact hMinDE,
+                  by rw [htcI]; unfold TileBufMatches at hTileME ⊢; rw [hTaI, hTfI,
+                    hTuI]; exact hTileME, ?_, fun h => nomatch h⟩
                 rw [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -994,26 +1227,27 @@ private theorem replay_tags6to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             · tactic => exact Or.inr (Or.inl (by assumption))
             · tactic => exact Or.inr (Or.inr (by assumption))
             · ftactic =>
-                fsplit_wp (replay_tags9to11_wp hCheckTile hScreen hBufLeaf
-                  hRo hDualRo hCertRo hVal hlam0L hcompL hclenEq hclen58
-                  htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hValid hlam0Fin
-                  hPtE hWfE hevLt hevCur hcurLt hcur1 hlcTc hplE hspE hCnE hPoolFinE
-                  hMinDE hTileME hInvE hmE1 hUnpSt hPackSt hJtriv hQ)
+                fsplit_wp (replay_tags9to14_wp hCheckTile hScreen hMulticut hBufLeaf
+                  hRo hDualRo hCertRo hVal hlam0L hcompL hclenEq hclenHdr hclen58
+                  htolEq htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hValid hlam0Fin
+                  hPtE hWfE hevLt hevCur hcurLt hcur1 hTagEq hlcTc hplE hspE hCnE hPoolFinE
+                  hMinDE hTileME hInvE hLastScr hmE1 hJtriv hQ)
 
-
-private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
+private theorem replay_tags2to14_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
     (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
     (hBranch : Γ.Has "l0c1_step_branch" l0c1StepBranchSpec)
     (hSos1 : Γ.Has "l0c1_step_sos1" l0c1StepSos1Spec)
     (hInfCol : Γ.Has "l0c1_step_infeas_collapse" l0c1StepInfeasCollapseSpec)
     (hBufLeaf : Γ.Has "l0c1_step_buffer_leaf" l0c1StepBufferLeafSpec)
     {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV tagBV : BitVec 64}
+    {lastScrValid : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
     {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
     (hStepRo : L0C1StepRo st0.flags compPtr certWPtr compWs certWs R)
@@ -1021,7 +1255,9 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
     (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
-    (hclenEq : clenW.toNat = certWs.length) (hclen58 : certWs.length < 2 ^ 58)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
     (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
@@ -1038,6 +1274,7 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hevLt : evBV.toNat < st0.nEvents.toNat)
     (hevCur : evBV.toNat ≤ stE.curPos.toNat) (hcurLt : stE.curPos.toNat < certWs.length)
     (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
+    (hTagEq : certWs.getD stE.curPos.toNat 0#64 = tagBV)
     (hlcTc : stE.leavesChecked.toNat + stE.tileCnt.toNat ≤ evBV.toNat)
     (hplE : stE.poolLen.toNat ≤ st0.poolM.toNat) (hspE : stE.sp.toNat ≤ st0.maxDepth.toNat)
     (hCnE : ColNormCacheOk P pb sbE.colNormHiWs sbE.colNormOkBs)
@@ -1050,68 +1287,21 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
+    (hLastScr : lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
     (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
       { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
-    (hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA)
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
-    wp Γ Q X (replayTags2to11Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr ps.p tolBit tagBV
-      (JevN, ())) mCur := by
-  unfold replayTags2to11Sub
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
+    wp Γ Q X (replayTags2to14Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr ps.p tolBit
+      lastScrValid tagBV (JevN, ())) mCur := by
+  unfold replayTags2to14Sub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
@@ -1122,9 +1312,9 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
   sym =>
     fstep; ftactic =>
-      have hJtriv : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
-        (evBV.toNat + 1) m' → J () m' := by
-        intro m' hInv'; apply hJ () m'; sym => fsteps_nogrp; tactic => exact hInv'
+      have hJtriv : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
+          b (evBV.toNat + 1) m' → J (b, ()) m' := by
+        intro b m' hInv'; apply hJ (b, ()) m'; sym => fsteps_nogrp; tactic => exact hInv'
       clear hJ
       sym =>
         fsteps_nogrp
@@ -1133,7 +1323,7 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             refine head_wp_call (vs := (ps.p, compPtr, certWPtr, clenW, stPtr, ())) rfl
               (hBranch _ _ _ X
                 ⟨P, lam0, compWs, certWs, stE1, sbE, tileE, tol, L0C1ProbMem probPtr ps pb ⋆ R,
-                  sep_cast hmE1 (by ac_rfl),
+                  by framecalc using hmE1,
                   fun mR hmR => by
                     have h := stepRo_lift (P := L0C1ProbMem probPtr ps pb) hmR
                       (hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStepRo)
@@ -1157,8 +1347,8 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             have hWfB0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbB := by
               rwa [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                 hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfB
-            have hmB' : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stB sbB ⋆ R) mB :=
-              sep_cast hmB (by ac_rfl)
+            have hmB' : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stB sbB ⋆ R) mB := by
+              framecalc using hmB
             cases okB
             · sym => fsteps; tactic => exact hQ false stB sbB mB hPtBE hWfB0 hmB' (fun h =>
                 nomatch h)
@@ -1167,14 +1357,14 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
               fsteps_nogrp
               tactic =>
                 refine ⟨stB, sbB, tileE, hPtBE, hWfB0, hmB', by omega,
-                    by omega, hcurL,
-                    by rw [hlcB, htcB]; dsimp only [stE1]; omega,
-                    hplB ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspB,
-                    by rw [hCnHB, hCnOB]; exact hCnE,
-                    by rw [hplB, hPhiB, hBetaB]; exact hPoolFinE,
-                    by rw [hlcB, hmdB]; exact hMinDE,
-                    by rw [htcB]; unfold TileBufMatches at hTileME ⊢; rw [hTaB, hTfB,
-                      hTuB]; exact hTileME, ?_⟩
+                  by omega, hcurL,
+                  by rw [hlcB, htcB]; dsimp only [stE1]; omega,
+                  hplB ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspB,
+                  by rw [hCnHB, hCnOB]; exact hCnE,
+                  by rw [hplB, hPhiB, hBetaB]; exact hPoolFinE,
+                  by rw [hlcB, hmdB]; exact hMinDE,
+                  by rw [htcB]; unfold TileBufMatches at hTileME ⊢; rw [hTaB, hTfB,
+                    hTuB]; exact hTileME, ?_, fun h => nomatch h⟩
                 rw [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1182,13 +1372,11 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hInvB
                 exact hInvB
-        ·
-          -- `tag == 3..11 + else`: step `tag == 3 || 4 || 5` (`l0c1_step_sos1`), then delegate
-          -- 6..11!
+        · -- `tag == 3..14 + else`: step `tag == 3 || 4 || 5` (`l0c1_step_sos1`), delegate 6..14!
           fstep; ftactic =>
-            have hJtriv2 : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
-              (evBV.toNat + 1) m' → J () m' := by
-              intro m' hInv'; apply hJ () m'; sym => fsteps_nogrp; tactic => exact hInv'
+            have hJtriv2 : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0
+                clenW tol R b (evBV.toNat + 1) m' → J (b, ()) m' := by
+              intro b m' hInv'; apply hJ (b, ()) m'; sym => fsteps_nogrp; tactic => exact hInv'
             clear hJ hJtriv
             have hJtriv := hJtriv2; clear hJtriv2
             sym =>
@@ -1199,9 +1387,9 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   refine head_wp_call
                     (vs := (ps.p, compPtr, certWPtr, clenW, tagBV, stPtr, ())) rfl
                     (hSos1 _ _ _ X
-                      ⟨P, lam0, compWs, certWs, stE1, sbE, tileE, tol, L0C1ProbMem probPtr ps pb ⋆
-                        R,
-                        by dsimp only [stE1]; exact sep_cast hmE1 (by ac_rfl),
+                      ⟨P, lam0, compWs, certWs, stE1, sbE, tileE, tol,
+                        L0C1ProbMem probPtr ps pb ⋆ R,
+                        by dsimp only [stE1]; framecalc using hmE1,
                         fun mR hmR => stepRo_lift (P := L0C1ProbMem probPtr ps pb) hmR
                           (hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStepRo),
                         hTagSos, hPp, hVal.hp1, hpM,
@@ -1224,8 +1412,8 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   have hWfS0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbS := by
                     rwa [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                       hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfS
-                  have hmS' : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stS sbS ⋆ R) mS :=
-                    sep_cast hmS (by ac_rfl)
+                  have hmS' : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stS sbS ⋆ R) mS := by
+                    framecalc using hmS
                   cases okS
                   · sym => fsteps; tactic => exact hQ false stS sbS mS hPtSE hWfS0 hmS' (fun h =>
                       nomatch h)
@@ -1234,14 +1422,14 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                     fsteps_nogrp
                     tactic =>
                       refine ⟨stS, sbS, tileE, hPtSE, hWfS0, hmS', by omega,
-                          by omega, hcurL,
-                          by rw [hlcS, htcS]; dsimp only [stE1]; omega,
-                          hplS ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspS,
-                          by rw [hCnHS, hCnOS]; exact hCnE,
-                          by rw [hplS, hPhiS, hBetaS]; exact hPoolFinE,
-                          by rw [hlcS, hmdS]; exact hMinDE,
-                          by rw [htcS]; unfold TileBufMatches at hTileME ⊢; rw [hTaS, hTfS,
-                            hTuS]; exact hTileME, ?_⟩
+                        by omega, hcurL,
+                        by rw [hlcS, htcS]; dsimp only [stE1]; omega,
+                        hplS ▸ hplE, hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hspS,
+                        by rw [hCnHS, hCnOS]; exact hCnE,
+                        by rw [hplS, hPhiS, hBetaS]; exact hPoolFinE,
+                        by rw [hlcS, hmdS]; exact hMinDE,
+                        by rw [htcS]; unfold TileBufMatches at hTileME ⊢; rw [hTaS, hTfS,
+                          hTuS]; exact hTileME, ?_, fun h => nomatch h⟩
                       rw [hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                         hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
                         hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -1256,20 +1444,11 @@ private theorem replay_tags2to11_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
                   · tactic => exact Or.inr (Or.inl (by assumption))
                   · tactic => exact Or.inr (Or.inr (by assumption))
                   · ftactic =>
-                      fsplit_wp (replay_tags6to11_wp hCheckTile hScreen hInfCol hBufLeaf
-                        hRo hDualRo hCertRo hVal hlam0L hcompL hclenEq hclen58
-                        htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid hlam0Fin
-                        hPtE hWfE hevLt hevCur hcurLt hcur1 hlcTc hplE hspE hCnE hPoolFinE
-                        hMinDE hTileME hInvE hmE1 hUnpSt hPackSt hJtriv hQ)
-
-
-private c0_subexpr! replayTag1Sub from replayBodySub at
-  [to_jnz 1, jnzF, to_group 1, entry, to_jnz 1, jnzT]
-
-private c0_subexpr! replayTag1PostFlushSub from replayTag1Sub at [body 0]
-
-private c0_subexpr! replayTag1PoolInsSub from replayTag1PostFlushSub at
-  [after_call "l0c1_sparse_primal_upper", to_jnz 1, jnzT]
+                      fsplit_wp (replay_tags6to14_wp hCheckTile hScreen hMulticut hInfCol hBufLeaf
+                        hRo hDualRo hCertRo hVal hlam0L hcompL hclenEq hclenHdr hclen58
+                        htolEq htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid hlam0Fin
+                        hPtE hWfE hevLt hevCur hcurLt hcur1 hTagEq hlcTc hplE hspE hCnE hPoolFinE
+                        hMinDE hTileME hInvE hLastScr hmE1 hJtriv hQ)
 
 private theorem replay_tag1_pool_ins_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hPoolIns : Γ.Has "l0c1_pool_insert" l0c1PoolInsertSpec)
@@ -1278,14 +1457,14 @@ private theorem replay_tag1_pool_ins_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
     {lam0Ws compWs : List (BitVec 64)}
     {st0 stE stA stS : BwenL0C1StateStruct} {sbA sbS : L0C1Bufs}
     {R : Mem 64 → Prop} {mS : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
     (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
     (hevLt : evBV.toNat < st0.nEvents.toNat) (hevCur : evBV.toNat ≤ stE.curPos.toNat)
     (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
-    (hFlA : stA.flags = st0.flags) (hKA : stA.cardK = st0.cardK) (hDmA : stA.deltaMin =
-      st0.deltaMin)
+    (hFlA : stA.flags = st0.flags) (hKA : stA.cardK = st0.cardK)
+    (hDmA : stA.deltaMin = st0.deltaMin)
     (hPtSA : L0C1PtEq stS st0)
     (hWfS0 : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbS)
     (hmS : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stS sbS ⋆ R) mS)
@@ -1317,33 +1496,15 @@ private theorem replay_tag1_pool_ins_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
       (fun j => f64ValRat (sbS.tmpBetaWs.getD j.val 0#64)))
     (hObjLe : unifiedL0Obj P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun j => f64ValRat (sbS.tmpBetaWs.getD j.val 0#64)) ≤ f64ValRat stS.cert.P_hi)
-    (hUnpSt : ∀ (stA' : BwenL0C1StateStruct) (sbA' : L0C1Bufs) (mA' : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA' sbA' ⋆ R) mA' →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA' stA'.cert.err_code stA'.sp stA'.tileCnt stA'.curPos ⋆
-        array (t := i8) stA'.pStackAssign sbA'.stackAssignBs ⋆
-        array64 stA'.pStackMm sbA'.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA'.pPoolPHi sbA'.poolPHiWs ⋆
-          array64 stA'.pPoolBeta sbA'.poolBetaWs ⋆ array64 stA'.pWork2n sbA'.w2nWs ⋆
-          array64 stA'.pColNormHi sbA'.colNormHiWs ⋆
-            array (t := i8) stA'.pColNormOk sbA'.colNormOkBs ⋆
-          array (t := i8) stA'.pTileAssign sbA'.tileAssignBs ⋆
-            array64 stA'.pTileTheta sbA'.tileThetaWs ⋆
-          array64 stA'.pTileF64 sbA'.tileF64Ws ⋆ array64 stA'.pTileU64 sbA'.tileU64Ws ⋆
-          array64 stA'.pTileClG sbA'.tileClGWs ⋆ array64 stA'.pTileMpMax sbA'.tileMpMaxWs ⋆
-          array64 stA'.pTileMpCnt sbA'.tileMpCntWs ⋆ array64 stA'.pCjBuf sbA'.cjWs ⋆
-          array64 stA'.pTmpBeta sbA'.tmpBetaWs) ⋆ R) mA')
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m') :
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m') :
     wp Γ Q X (replayTag1PoolInsSub stPtr ps.p (JevN, ())) mS := by
   unfold replayTag1PoolInsSub
   let stE1 : BwenL0C1StateStruct := { stE with curPos := stE.curPos + 1#64 }
   have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  have hmSU := hUnpSt stS sbS mS hmS
+  have hmSU := replay_unpSt stS sbS mS hmS
   have hpoolMSA : stS.poolM = st0.poolM := hPtSA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
   sym =>
     fsteps_nogrp
@@ -1422,16 +1583,14 @@ private theorem replay_tag1_pool_ins_wp {Γ : Env} {Q : Post [.bool]} {X : XPost
             by dsimp only [sbP]; rw [hCnHS, hCnOS]; exact hCnA,
             by dsimp only [stP, sbP]; rwa [hPp] at hPFin',
             by dsimp only [stP]; rw [hlcS, hmdS]; exact hmdA,
-            by dsimp only [stP]; rw [htcS, htc0]; exact tileBufMatches_nil sbP, ?_⟩
+            by dsimp only [stP]; rw [htcS, htc0]; exact tileBufMatches_nil sbP,
+            ?_, fun h => nomatch h⟩
           dsimp only [stP, sbP]; rw [hspS, hSaS, hSmS]
           rw [hPp, hpoolMSA, hplS, hPhiS, hBetaS] at hStep
           rw [hFlA, hKA, hDmA] at hFeas
           exact l0c1_poolInv_pool_insert
             (e := ⟨fun j => f64ValRat (sbS.tmpBetaWs.getD j.val 0#64), f64ValRat stS.cert.P_hi⟩)
             hM1 hInvA hFeas hObjLe hStep
-
-
-
 
 private theorem replay_tag1_post_flush_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSparse : Γ.Has "l0c1_sparse_primal_upper" l0c1SparsePrimalUpperSpec)
@@ -1441,7 +1600,7 @@ private theorem replay_tag1_post_flush_wp {Γ : Env} {Q : Post [.bool]} {X : XPo
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE stA : BwenL0C1StateStruct} {sbA : L0C1Bufs}
     {R : Mem 64 → Prop} {mA : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
@@ -1472,42 +1631,11 @@ private theorem replay_tag1_post_flush_wp {Γ : Env} {Q : Post [.bool]} {X : XPo
       st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs stA.sp.toNat) [])
-    (hUnpSt : ∀ (stA' : BwenL0C1StateStruct) (sbA' : L0C1Bufs) (mA' : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA' sbA' ⋆ R) mA' →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA' stA'.cert.err_code stA'.sp stA'.tileCnt stA'.curPos ⋆
-        array (t := i8) stA'.pStackAssign sbA'.stackAssignBs ⋆
-        array64 stA'.pStackMm sbA'.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA'.pPoolPHi sbA'.poolPHiWs ⋆
-          array64 stA'.pPoolBeta sbA'.poolBetaWs ⋆ array64 stA'.pWork2n sbA'.w2nWs ⋆
-          array64 stA'.pColNormHi sbA'.colNormHiWs ⋆
-            array (t := i8) stA'.pColNormOk sbA'.colNormOkBs ⋆
-          array (t := i8) stA'.pTileAssign sbA'.tileAssignBs ⋆
-            array64 stA'.pTileTheta sbA'.tileThetaWs ⋆
-          array64 stA'.pTileF64 sbA'.tileF64Ws ⋆ array64 stA'.pTileU64 sbA'.tileU64Ws ⋆
-          array64 stA'.pTileClG sbA'.tileClGWs ⋆ array64 stA'.pTileMpMax sbA'.tileMpMaxWs ⋆
-          array64 stA'.pTileMpCnt sbA'.tileMpCntWs ⋆ array64 stA'.pCjBuf sbA'.cjWs ⋆
-          array64 stA'.pTmpBeta sbA'.tmpBetaWs) ⋆ R) mA')
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 → L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
     wp Γ Q X (replayTag1PostFlushSub probPtr lam0Ptr compPtr certWPtr clenW stPtr ps.p (JevN,
       ())) mA := by
   unfold replayTag1PostFlushSub
@@ -1541,7 +1669,7 @@ private theorem replay_tag1_post_flush_wp {Γ : Env} {Q : Post [.bool]} {X : XPo
       fsplit_wp (replay_tag1_pool_ins_wp (X := X) hPoolIns hVal hPp hpM hM1 hMM hevLt hevCur hcur1
         hFlA hKA hDmA hPtSA hWfS0 hmS htc0 hcurA hplA hspA hlcA hCnA hPFinA hmdA hInvA
         hplS hspS htcS hlcS hmdS hPhiS hBetaS hCnHS hCnOS hSaS hSmS
-        hcurMono hcurSL hpHiF htbFin hFeas hObjLe hUnpSt hJevN)
+        hcurMono hcurSL hpHiF htbFin hFeas hObjLe hJevN)
 
 private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSparse : Γ.Has "l0c1_sparse_primal_upper" l0c1SparsePrimalUpperSpec)
@@ -1552,7 +1680,7 @@ private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
     {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mCur : Mem 64}
-    {JevN : Cont []}
+    {JevN : Cont [.bool]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
     (hVal : ValidatedL0C1Prob ps pb P)
@@ -1587,46 +1715,15 @@ private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
     (hcurLt : stE.curPos.toNat < clenW.toNat)
     (hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1)
     (hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr
       { stE with curPos := stE.curPos + 1#64 } sbE ⋆ R) mCur)
-    (hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+    (hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P
+      (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
       (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-      st0 clenW (f64ValRat tolBit) R (evBV.toNat + 1) m' → JevN () m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
+      st0 clenW (f64ValRat tolBit) R b (evBV.toNat + 1) m' → JevN (b, ()) m')
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
     wp Γ Q X (replayTag1Sub probPtr lam0Ptr compPtr certWPtr clenW stPtr ps.p tolBit (JevN,
       ())) mCur := by
   unfold replayTag1Sub
@@ -1636,77 +1733,7 @@ private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
   let tol : Rat := f64ValRat tolBit
   let stE1 : BwenL0C1StateStruct := { stE with curPos := stE.curPos + 1#64 }
   have hPtE1 : L0C1PtEq stE1 st0 := hPtE
-  have hcur1Le : stE1.curPos.toNat ≤ clenW.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  have hmE1U := hUnpSt stE1 sbE mCur hmE1
-  have hCallFlush : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (tileA : List (L0C1TileLeaf P.p))
-      (mA : Mem 64),
-      L0C1PtEq stA st0 → L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbA →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      stA.poolLen.toNat ≤ st0.poolM.toNat → stA.sp.toNat ≤ st0.maxDepth.toNat →
-      stA.leavesChecked.toNat + stA.tileCnt.toNat < 2 ^ 60 →
-      ColNormCacheOk P pb sbA.colNormHiWs sbA.colNormOkBs →
-      (stA.leavesChecked.toNat > 0 → f64IsFinite stA.minDLo = true) →
-      TileBufMatches P.n P.p st0.stride.toNat sbA stA.tileCnt.toNat tileA →
-      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-        st0.poolM.toNat (decodePool P.p sbA.poolPHiWs sbA.poolBetaWs stA.poolLen.toNat)
-        tol (decodeL0C1Stack P.p st0.stride.toNat sbA.stackAssignBs sbA.stackMmWs stA.sp.toNat)
-          tileA →
-      ∀ (Q' : Bool × PUnit → Mem 64 → Prop),
-        (∀ okT stT sbT mT, L0C1PtEq stT st0 →
-          L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sbT →
-          (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stT sbT ⋆ R) mT →
-          stT.poolLen = stA.poolLen → stT.sp = stA.sp → stT.curPos = stA.curPos →
-          sbT.poolPHiWs = sbA.poolPHiWs → sbT.poolBetaWs = sbA.poolBetaWs →
-          sbT.stackAssignBs = sbA.stackAssignBs → sbT.stackMmWs = sbA.stackMmWs →
-          (okT = true → stT.tileCnt = 0#64 ∧
-            stT.leavesChecked.toNat = stA.leavesChecked.toNat + stA.tileCnt.toNat ∧
-            ColNormCacheOk P pb sbT.colNormHiWs sbT.colNormOkBs ∧
-            (stT.leavesChecked.toNat > 0 → f64IsFinite stT.minDLo = true) ∧
-            L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-              st0.poolM.toNat (decodePool P.p sbT.poolPHiWs sbT.poolBetaWs stT.poolLen.toNat)
-              tol (decodeL0C1Stack P.p st0.stride.toNat sbT.stackAssignBs sbT.stackMmWs
-                stT.sp.toNat) []) →
-          Q' (okT, ()) mT) →
-        Γ "l0c1_check_dual_tile" [i64, i64, i64, i64, f64] [.bool]
-          (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ()) mA Q' X := by
-    intro stA sbA tileA mA hPtA hWfA hmA hplA hspA hlcW hCnA hmdA hTmA hInvA Q' hQ'
-    refine hCheckTile _ mA Q' X
-      ⟨ps, pb, P, lam0Ws, compWs, stA, sbA, tileA, R, hmA,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hDualRo, hVal, hlam0L,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hcompL,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hWfA,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hStrEq,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hKLe,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hM1,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hMM,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hplA,
-        htolF, htolNN,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2 ▸ hCs,
-        hCnA, hmdA, hlcW,
-        hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hTmA,
-        ⟨hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸
-          hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1 ▸ hValid,
-          hlam0Fin,
-          by rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1]; exact hInvA.2.2.1⟩,
-        fun okT stT sbT mT hPtT hplT hspT hcurT hPhiT hBetaT hSaT hSmT hWfT hmT hPostT =>
-          hQ' okT stT sbT mT (l0c1PtEq_trans hPtT hPtA)
-            (by
-              rwa [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-              hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hWfT)
-            hmT hplT hspT hcurT hPhiT hBetaT hSaT hSmT fun hok =>
-              let ⟨htc0, hlcE, hCnT, hmdT, _, hPr⟩ := hPostT hok
-              ⟨htc0, hlcE, hCnT, hmdT, by
-                rw [hplT, hspT, hPhiT, hBetaT, hSaT, hSmT]
-                exact l0c1_poolInv_flush_tile hInvA (by
-                  rw [hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
-                    hPtA.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1] at hPr
-                  exact hPr)⟩⟩
+  have hmE1U := replay_unpSt stE1 sbE mCur hmE1
   refine wp_join_group (ts := [])
     (fun () mA =>
       ∃ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs),
@@ -1726,15 +1753,16 @@ private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       hInvA⟩ => by
       fsplit_wp (replay_tag1_post_flush_wp hSparse hPoolIns hRo hVal hPp hpM hlam0L hcompL
         hclenEq hclen58 hKLe hM1 hMM hCs hMinEff hLam0Ok hevLt hevCur hcurLt hcur1
-        hPtA hWfA hmA htc0 hcurA hplA hspA hlcA hCnA hPFinA hmdA hInvA hUnpSt hJevN hQ))
+        hPtA hWfA hmA htc0 hcurA hplA hspA hlcA hCnA hPFinA hmdA hInvA hJevN hQ))
     (fun Jfl hJfl => ?_)
   sym =>
     fsteps_nogrp
     · ftactic =>
         refine head_wp_call (vs := (probPtr, lam0Ptr, compPtr, stPtr, tolBit, ())) rfl
-          (hCallFlush stE1 sbE tileE _ hPtE1 hWfE hmE1 hplE hspE (by dsimp only [stE1]; omega)
-            hCnE hMinDE hTileME hInvE _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT
-              hPhiT hBetaT hSaT hSmT hPostT => ?_)
+          (replay_call_flush hCheckTile hDualRo hVal hlam0L hcompL htolF htolNN hStrEq hKLe hM1 hMM
+            hCs hValid hlam0Fin hPtE1 hWfE hmE1 hplE (by dsimp only [stE1]; omega) hCnE hMinDE
+            hTileME hInvE _ fun okT stT sbT mT hPtT hWfT hmT hplT hspT hcurT hPhiT hBetaT _ _
+              hPostT => ?_)
         cases okT
         · sym => fsteps; tactic => exact hQ false stT sbT mT hPtT hWfT hmT (fun h => nomatch h)
         obtain ⟨htc0, hlcE, hCnT, hmdT, hInvT⟩ := hPostT rfl
@@ -1752,21 +1780,25 @@ private theorem replay_tag1_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
           by dsimp only [stE1]; rw [htc0] at hlcTc; simp at hlcTc; omega,
           hCnE, hPoolFinE, hMinDE, hInvE⟩
 
+/-! ## 4. Loop Body & Top-Level `l0c1_replay_stream_wp` (Function 18) -/
+
 private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hSparse : Γ.Has "l0c1_sparse_primal_upper" l0c1SparsePrimalUpperSpec)
     (hPoolIns : Γ.Has "l0c1_pool_insert" l0c1PoolInsertSpec)
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
     (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
     (hBranch : Γ.Has "l0c1_step_branch" l0c1StepBranchSpec)
     (hSos1 : Γ.Has "l0c1_step_sos1" l0c1StepSos1Spec)
     (hInfCol : Γ.Has "l0c1_step_infeas_collapse" l0c1StepInfeasCollapseSpec)
     (hBufLeaf : Γ.Has "l0c1_step_buffer_leaf" l0c1StepBufferLeafSpec)
     {probPtr lam0Ptr compPtr certWPtr clenW stPtr tolBit evBV : BitVec 64}
+    {lastScrValid : Bool}
     {ps : BwenL0C1ProbStruct} {pb : L0C1ProbBufs} {P : UnifiedProb}
     {lam0Ws compWs certWs : List (BitVec 64)}
     {st0 stE : BwenL0C1StateStruct} {sbE : L0C1Bufs}
     {tileE : List (L0C1TileLeaf P.p)} {R : Mem 64 → Prop} {mE : Mem 64}
-    {Jev : Cont [i64]}
+    {Jev : Cont [.bool, i64]}
     (hRo : L0C1CertRo st0.flags lam0Ptr compPtr certWPtr lam0Ws compWs certWs R)
     (hDualRo : L0C1DualRo st0.flags lam0Ptr compPtr lam0Ws compWs R)
     (hStepRo : L0C1StepRo st0.flags compPtr certWPtr compWs certWs R)
@@ -1774,7 +1806,9 @@ private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
     (hVal : ValidatedL0C1Prob ps pb P)
     (hPp : ps.p.toNat = P.p) (hpM : P.p ≤ l0c1MaxP)
     (hlam0L : lam0Ws.length = P.p) (hcompL : l0c1HasCompDist st0.flags = true → compWs.length = P.p)
-    (hclenEq : clenW.toNat = certWs.length) (hclen58 : certWs.length < 2 ^ 58)
+    (hclenEq : clenW.toNat = certWs.length) (hclenHdr : l0c1HdrWords ≤ certWs.length)
+    (hclen58 : certWs.length < 2 ^ 58)
+    (htolEq : tolBit = certWs.getD 2 0#64)
     (htolF : f64IsFinite tolBit = true) (htolNN : 0 ≤ f64ValRat tolBit)
     (hStrEq : st0.stride.toNat = bwenAlign8 P.p)
     (hKLe : st0.cardK.toNat ≤ P.p) (hM1 : 1 ≤ st0.poolM.toNat) (hMM : st0.poolM.toNat ≤ l0c1MaxM)
@@ -1806,101 +1840,49 @@ private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
       (f64ValRat tolBit)
       (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs stE.sp.toNat) tileE)
-    (hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA)
-    (hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA)
-    (ihev : ∀ (ys : BitVec 64 × PUnit) (m' : Mem 64),
-      st0.nEvents.toNat - ys.1.toNat < st0.nEvents.toNat - evBV.toNat →
+    (hLastScr : lastScrValid = true →
+      stE.tileCnt = 0#64 ∧ 0 < stE.sp.toNat ∧
+      CachedDualBound P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
+        (decodeL0C1Node P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs (stE.sp.toNat - 1))
+        (sbE.tileF64Ws.getD 0 0#64) sbE.cjWs)
+    (ihev : ∀ (ys : Bool × BitVec 64 × PUnit) (m' : Mem 64),
+      st0.nEvents.toNat - ys.2.1.toNat < st0.nEvents.toNat - evBV.toNat →
       ReplayEvInv probPtr stPtr ps pb P (fun k => f64ValRat (lam0Ws.getD k.val 0#64))
         (fun k => if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0)
-        st0 clenW (f64ValRat tolBit) R ys.1.toNat m' →
+        st0 clenW (f64ValRat tolBit) R ys.1 ys.2.1.toNat m' →
       Jev ys m')
-    (hQ : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-      L0C1PtEq st' st0 →
-      L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-      (ok = true →
-        1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-        0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-        PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-        let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-        let compId : Fin P.p → Nat := fun j =>
-          if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-        L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-          st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs st'.poolLen.toNat)
-          (f64ValRat tolBit) [] []) →
-      Q (ok, ()) m') :
+    (hQ : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0 tolBit R Q) :
     wp Γ Q X (replayBodySub probPtr lam0Ptr compPtr certWPtr clenW stPtr ps.p tolBit (Jev,
-      ()) evBV) mE := by
+      ()) lastScrValid evBV) mE := by
   unfold replayBodySub
   let lam0 : RVec P.p := fun k => f64ValRat (lam0Ws.getD k.val 0#64)
   let compId : Fin P.p → Nat := fun k =>
     if l0c1HasCompDist st0.flags then (compWs.getD k.val 0#64).toNat else 0
   let tol : Rat := f64ValRat tolBit
-  have hmEU := hUnpSt stE sbE mE hmE
+  have hmEU := replay_unpSt stE sbE mE hmE
   have hevLt : evBV.toNat < st0.nEvents.toNat := by omega
-  have hRoE := certRo_lift (P := L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stE sbE)
-    (sep_cast hmE (by ac_rfl)) hRo
+  have hRoE := certRo_lift (P := L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stE sbE) hmE hRo
   obtain ⟨_, _, ⟨RwE, hRwE⟩⟩ := hRoE
   by_cases hCurGe : clenW.toNat ≤ stE.curPos.toNat
   · sym => fsteps; tactic =>
       exact hQ false { stE with cert := { stE.cert with err_code := 8#64 } } sbE _ hPtE hWfE
-        (hPackSt stE sbE 8#64 stE.sp stE.tileCnt stE.curPos sbE.stackAssignBs sbE.stackMmWs _ (by
-          framecalc))
+        (replay_packSt stE sbE 8#64 stE.sp stE.tileCnt stE.curPos sbE.stackAssignBs sbE.stackMmWs _
+          (by framecalc))
         (fun h => nomatch h)
   have hcurLt : stE.curPos.toNat < certWs.length := by omega
   have hcur1 : (stE.curPos + 1#64).toNat = stE.curPos.toNat + 1 :=
     bv64_add1_toNat stE.curPos (by omega)
   have hev1 : (evBV + 1).toNat = evBV.toNat + 1 := bv64_add1_toNat evBV (by omega)
   let stE1 : BwenL0C1StateStruct := { stE with curPos := stE.curPos + 1#64 }
-  have hPtE1 : L0C1PtEq stE1 st0 := hPtE
-  have hcur1Le : stE1.curPos.toNat ≤ clenW.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  have hev1Cur : evBV.toNat + 1 ≤ stE1.curPos.toNat := by dsimp only [stE1]; rw [hcur1]; omega
-  -- Reusable tile-flush helper for `OP_SPARSE_BETA`, `OP_SCREEN`, & `tile_cnt == 16`!
-  -- Step `tag = cert_w[cur_pos]; cur_pos++;` and dispatch all 11 tags!
+  have hTagEq : certWs.getD stE.curPos.toNat 0#64 = certWs[stE.curPos.toNat]'hcurLt :=
+    (getElem_eq_getD certWs 0#64 hcurLt rfl).symm
   sym =>
     fsteps_nogrp; fstep
     ftactic =>
-      have hJevN : ∀ m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R (evBV.toNat +
-        1) m' → J () m' := by
-        intro m' hInv'
-        apply hJ () m'
+      have hJevN : ∀ (b : Bool) m', ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R
+          b (evBV.toNat + 1) m' → J (b, ()) m' := by
+        intro b m' hInv'
+        apply hJ (b, ()) m'
         sym =>
           fsteps_nogrp
           · tactic => rw [hev1]; omega
@@ -1908,7 +1890,7 @@ private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
       clear hJ
       refine wp_with_mem fun mCur hmCur => ?_
       have hmE1 : (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stE1 sbE ⋆ R) mCur :=
-        hPackSt stE sbE stE.cert.err_code stE.sp stE.tileCnt (stE.curPos + 1#64)
+        replay_packSt stE sbE stE.cert.err_code stE.sp stE.tileCnt (stE.curPos + 1#64)
           sbE.stackAssignBs sbE.stackMmWs mCur (by rw [hmCur]; framecalc)
       sym =>
         fsteps_nogrp
@@ -1917,13 +1899,13 @@ private theorem replay_body_wp {Γ : Env} {Q : Post [.bool]} {X : XPost}
             fsplit_wp (replay_tag1_wp hSparse hPoolIns hCheckTile hRo hDualRo hVal hPp hpM
               hlam0L hcompL hclenEq hclen58 htolF htolNN hStrEq hKLe hM1 hMM hCs hMinEff
               hValid hlam0Fin hLam0Ok hPtE hWfE hevLt hevCur hlcTc hplE hspE hCnE
-              hPoolFinE hMinDE hTileME hInvE hUnpSt hcurLtW hcur1 hmE1 hJevN hQ)
+              hPoolFinE hMinDE hTileME hInvE hcurLtW hcur1 hmE1 hJevN hQ)
         · ftactic =>
-            fsplit_wp (replay_tags2to11_wp hCheckTile hScreen hBranch hSos1 hInfCol hBufLeaf
-              hRo hDualRo hStepRo hCertRo hVal hPp hpM hlam0L hcompL hclenEq hclen58
-              htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid hlam0Fin
-              hPtE hWfE hevLt hevCur hcurLt hcur1 hlcTc hplE hspE hCnE hPoolFinE
-              hMinDE hTileME hInvE hmE1 hUnpSt hPackSt hJevN hQ)
+            fsplit_wp (replay_tags2to14_wp hCheckTile hScreen hMulticut hBranch hSos1 hInfCol
+              hBufLeaf hRo hDualRo hStepRo hCertRo hVal hPp hpM hlam0L hcompL hclenEq hclenHdr
+              hclen58 htolEq htolF htolNN hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid hlam0Fin
+              hPtE hWfE hevLt hevCur hcurLt hcur1 hTagEq hlcTc hplE hspE hCnE hPoolFinE
+              hMinDE hTileME hInvE hLastScr hmE1 hJevN hQ)
 
 public section
 
@@ -1932,6 +1914,7 @@ theorem l0c1_replay_stream_wp (Γ : Env)
     (hPoolIns : Γ.Has "l0c1_pool_insert" l0c1PoolInsertSpec)
     (hCheckTile : Γ.Has "l0c1_check_dual_tile" l0c1CheckDualTileSpec)
     (hScreen : Γ.Has "l0c1_screen_top" l0c1ScreenTopSpec)
+    (hMulticut : Γ.Has "l0c1_step_multicut" l0c1StepMulticutSpec)
     (hBranch : Γ.Has "l0c1_step_branch" l0c1StepBranchSpec)
     (hSos1 : Γ.Has "l0c1_step_sos1" l0c1StepSos1Spec)
     (hInfCol : Γ.Has "l0c1_step_infeas_collapse" l0c1StepInfeasCollapseSpec)
@@ -1958,59 +1941,11 @@ theorem l0c1_replay_stream_wp (Γ : Env)
   have hLam0Ok : ∀ j : Fin P.p, f64IsFinite (lam0Ws.getD j.val 0#64) = true ∧
     0 ≤ f64ValRat (lam0Ws.getD j.val 0#64) :=
     fun j => ⟨hlam0Fin j, (hValid.2.2.2.1 j).2.2⟩
-  -- Helper: unpack `st` into 13-cell `repStCells` on any state
-  have hUnpSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (mA : Mem 64),
-      (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr stA sbA ⋆ R) mA →
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA stA.cert.err_code stA.sp stA.tileCnt stA.curPos ⋆
-        array (t := i8) stA.pStackAssign sbA.stackAssignBs ⋆
-        array64 stA.pStackMm sbA.stackMmWs ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA := by
-    intro stA sbA mA hmA
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem at hmA
-    rw [l0c1StMem_split_rep] at hmA; unfold Shield; exact sep_cast hmA (by ac_rfl)
-  have hPackSt : ∀ (stA : BwenL0C1StateStruct) (sbA : L0C1Bufs) (errC sp' tc' curP' : BitVec 64)
-      (sa' : List (BitVec 8)) (mm' : List (BitVec 64)) (mA : Mem 64),
-      (array64 probPtr [ps.n, ps.p, ps.nGroups, ps.pX, ps.pY, ps.pLamPos, ps.pLamNeg,
-          ps.pRho, ps.pLo, ps.pHi] ⋆
-        repStCells stPtr stA errC sp' tc' curP' ⋆
-        array (t := i8) stA.pStackAssign sa' ⋆ array64 stA.pStackMm mm' ⋆
-        Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-          array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-          array64 ps.pHi pb.hiWs ⋆ array64 stA.pPoolPHi sbA.poolPHiWs ⋆
-          array64 stA.pPoolBeta sbA.poolBetaWs ⋆ array64 stA.pWork2n sbA.w2nWs ⋆
-          array64 stA.pColNormHi sbA.colNormHiWs ⋆ array (t := i8) stA.pColNormOk sbA.colNormOkBs ⋆
-          array (t := i8) stA.pTileAssign sbA.tileAssignBs ⋆
-            array64 stA.pTileTheta sbA.tileThetaWs ⋆
-          array64 stA.pTileF64 sbA.tileF64Ws ⋆ array64 stA.pTileU64 sbA.tileU64Ws ⋆
-          array64 stA.pTileClG sbA.tileClGWs ⋆ array64 stA.pTileMpMax sbA.tileMpMaxWs ⋆
-          array64 stA.pTileMpCnt sbA.tileMpCntWs ⋆ array64 stA.pCjBuf sbA.cjWs ⋆
-          array64 stA.pTmpBeta sbA.tmpBetaWs) ⋆ R) mA →
-      (L0C1ProbMem probPtr ps pb ⋆
-        L0C1StateMem stPtr { stA with cert :=
-          { stA.cert with err_code := errC }, sp := sp', tileCnt := tc', curPos := curP' }
-          { sbA with stackAssignBs := sa', stackMmWs := mm' } ⋆ R) mA := by
-    intro stA sbA errC sp' tc' curP' sa' mm' mA hmA
-    unfold L0C1ProbMem BwenL0C1ProbMem BwenL0C1ProbStruct.toWords L0C1StateMem
-    rw [← l0c1StMem_join_rep stPtr stA errC sp' tc' curP']
-    unfold Shield at hmA; exact sep_cast hmA (by ac_rfl)
   -- Initial `cert_w[2]` load + root node init loop (`j < p`: `stack_assign[j] = 0`)
-  have hRoInit := certRo_lift (P := L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0)
-    (sep_cast hm (by ac_rfl)) hRo
+  have hRoInit := certRo_lift (P := L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st0 sb0) hm hRo
   obtain ⟨_, _, ⟨Rw0, hRw0⟩⟩ := hRoInit
   have h2lt : 2 < certWs.length := by unfold l0c1HdrWords at hclenHdr; omega
-  have hmU0 := hUnpSt st0 sb0 mem hm
+  have hmU0 := replay_unpSt st0 sb0 mem hm
   clear hm
   sym =>
     fsteps_nogrp
@@ -2022,18 +1957,7 @@ theorem l0c1_replay_stream_wp (Γ : Env)
                 ps.pRho, ps.pLo, ps.pHi] ⋆
               repStCells stPtr st0 st0.cert.err_code st0.sp st0.tileCnt st0.curPos ⋆
               array (t := i8) st0.pStackAssign sa1 ⋆ array64 st0.pStackMm sb0.stackMmWs ⋆
-              Shield (array64 ps.pX pb.xWs ⋆ array64 ps.pY pb.yWs ⋆ array64 ps.pLamPos pb.lpWs ⋆
-                array64 ps.pLamNeg pb.lnWs ⋆ array64 ps.pRho pb.rhoWs ⋆ array64 ps.pLo pb.loWs ⋆
-                array64 ps.pHi pb.hiWs ⋆ array64 st0.pPoolPHi sb0.poolPHiWs ⋆
-                array64 st0.pPoolBeta sb0.poolBetaWs ⋆ array64 st0.pWork2n sb0.w2nWs ⋆
-                array64 st0.pColNormHi sb0.colNormHiWs ⋆
-                  array (t := i8) st0.pColNormOk sb0.colNormOkBs ⋆
-                array (t := i8) st0.pTileAssign sb0.tileAssignBs ⋆
-                  array64 st0.pTileTheta sb0.tileThetaWs ⋆
-                array64 st0.pTileF64 sb0.tileF64Ws ⋆ array64 st0.pTileU64 sb0.tileU64Ws ⋆
-                array64 st0.pTileClG sb0.tileClGWs ⋆ array64 st0.pTileMpMax sb0.tileMpMaxWs ⋆
-                array64 st0.pTileMpCnt sb0.tileMpCntWs ⋆ array64 st0.pCjBuf sb0.cjWs ⋆
-                array64 st0.pTmpBeta sb0.tmpBetaWs) ⋆ R) m1 ∧
+              repBufShield ps pb st0 sb0 ⋆ R) m1 ∧
             sa1.length = st0.maxDepth.toNat * bwenAlign8 P.p ∧ jBV.toNat ≤ P.p ∧
             ∀ k : Fin P.p, k.val < jBV.toNat → sa1.getD k.val 0#8 = 0#8)
         (fun (jBV, ()) _ => P.p - jBV.toNat)
@@ -2058,9 +1982,7 @@ theorem l0c1_replay_stream_wp (Γ : Env)
             by_cases hkj : k.val = jBV.toNat
             · simp [hkj]
             · simp [hkj]; exact hInit0 k (by omega)
-        ·
-          -- Exit init loop: `stack_mm[0] = 0; sp = 1; tile_cnt = 0;` → Main event loop `while (ev <
-          -- n_events)`!
+        · -- Exit init loop: `stack_mm[0] = 0; sp = 1; tile_cnt = 0; last_scr_valid = false;`
           ftactic =>
             let mm1 := sb0.stackMmWs.set 0 0#64
             let st1 : BwenL0C1StateStruct := { st0 with sp := 1#64, tileCnt := 0#64 }
@@ -2069,7 +1991,7 @@ theorem l0c1_replay_stream_wp (Γ : Env)
             have hsb1Wf : L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb1 :=
               ⟨hsbWf.1, hsbWf.2.1, hsbWf.2.2.1, hsbWf.2.2.2.1, hsbWf.2.2.2.2.1,
                hsa1L, by simp only [sb1, mm1, List.length_set, hsbWf.2.2.2.2.2.2.1],
-                 hsbWf.2.2.2.2.2.2.2.1,
+               hsbWf.2.2.2.2.2.2.2.1,
                hsbWf.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.1,
                hsbWf.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.1,
                hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.1, hsbWf.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1,
@@ -2077,20 +1999,21 @@ theorem l0c1_replay_stream_wp (Γ : Env)
             sym =>
               fsteps_nogrp
               ftactic =>
-                refine wp_loop_inv (ts := [i64])
-                  (fun (evBV, ()) mE =>
-                    ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R evBV.toNat mE)
-                  (fun (evBV, ()) _ => st0.nEvents.toNat - evBV.toNat)
+                refine wp_loop_inv (ts := [.bool, i64])
+                  (fun (lastScrValid, evBV, ()) mE =>
+                    ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW tol R lastScrValid
+                      evBV.toNat mE)
+                  (fun (_, evBV, ()) _ => st0.nEvents.toNat - evBV.toNat)
                   (fun Jev hJev => by
                     sym => fsteps; tactic =>
                       refine ⟨st1, sb1, [], hPtSelf, hsb1Wf,
-                        hPackSt st0 sb0 st0.cert.err_code 1#64 0#64 st0.curPos sa1 mm1 _
+                        replay_packSt st0 sb0 st0.cert.err_code 1#64 0#64 st0.curPos sa1 mm1 _
                           (by dsimp only [mm1]; framecalc),
                         by omega, by omega, hcurLe, by dsimp only [st1]; rw [hlc0]; simp,
                         by dsimp only [st1]; rw [hpl0]; simp, by dsimp only [st1]; exact hmd1,
                         hCn0, fun a ha => by dsimp only [st1] at ha; rw [hpl0] at ha; simp at ha,
                         fun h => by dsimp only [st1] at h; rw [hlc0] at h; simp at h,
-                        tileBufMatches_nil sb1, ?_⟩
+                        tileBufMatches_nil sb1, ?_, fun h => nomatch h⟩
                       have hSt1 : decodeL0C1Stack P.p st0.stride.toNat sa1 mm1 1 =
                         [l0c1RootNode P.p] := by
                         change [decodeL0C1Node P.p st0.stride.toNat sa1 mm1 0] = [l0c1RootNode P.p]
@@ -2109,66 +2032,53 @@ theorem l0c1_replay_stream_wp (Γ : Env)
                       rcases h0Pool.2.2.2 β hβ with ⟨a, ha, _⟩ | hrest
                       · cases ha
                       · exact Or.inr hrest)
-                  (fun Jev (evBV, ()) mE ⟨stE, sbE, tileE, hPtE, hWfE, hmE, hevLe, hevCur, hcurE,
-                    hlcTc, hplE, hspE, hCnE, hPoolFinE, hMinDE, hTileME, hInvE⟩ ihev => ?_)
+                  (fun Jev (lastScrValid, evBV, ()) mE ⟨stE, sbE, tileE, hPtE, hWfE, hmE, hevLe,
+                    hevCur, hcurE, hlcTc, hplE, hspE, hCnE, hPoolFinE, hMinDE, hTileME, hInvE,
+                    hLastScr⟩ ihev => ?_)
                 clear hmU0 hRw0 hm1 hInit0
                 have hEvPtr : stE.nEvents = st0.nEvents :=
                   hPtE.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
-                have hmEU := hUnpSt stE sbE mE hmE
+                have hmEU := replay_unpSt stE sbE mE hmE
                 have htolEq : certWs[2]'h2lt = tolBit := getElem_eq_getD certWs 0#64 h2lt rfl
                 have htolF' : f64IsFinite (certWs[2]'h2lt) = true := by rwa [htolEq]
                 have htolNN' : 0 ≤ f64ValRat (certWs[2]'h2lt) := by rwa [htolEq]
                 have hInvE' : L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin)
-                  compId
-                    st0.poolM.toNat (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
+                    compId st0.poolM.toNat
+                    (decodePool P.p sbE.poolPHiWs sbE.poolBetaWs stE.poolLen.toNat)
                     (f64ValRat (certWs[2]'h2lt))
                     (decodeL0C1Stack P.p st0.stride.toNat sbE.stackAssignBs sbE.stackMmWs
                       stE.sp.toNat) tileE := by
                   rwa [htolEq]
-                have hQ' : ∀ (ok : Bool) (st' : BwenL0C1StateStruct) (sb' : L0C1Bufs) (m' : Mem 64),
-                    L0C1PtEq st' st0 →
-                    L0C1BufsWf P.n P.p st0.poolM.toNat st0.maxDepth.toNat sb' →
-                    (L0C1ProbMem probPtr ps pb ⋆ L0C1StateMem stPtr st' sb' ⋆ R) m' →
-                    (ok = true →
-                      1 ≤ st'.poolLen.toNat ∧ st'.poolLen.toNat ≤ st0.poolM.toNat ∧
-                      0 < st'.leavesChecked.toNat ∧ f64IsFinite st'.minDLo = true ∧
-                      PoolWordsFinite P.p st'.poolLen.toNat sb'.poolPHiWs sb'.poolBetaWs ∧
-                      let lam0 : RVec P.p := fun j => f64ValRat (lam0Ws.getD j.val 0#64)
-                      let compId : Fin P.p → Nat := fun j =>
-                        if l0c1HasCompDist st0.flags then (compWs.getD j.val 0#64).toNat else 0
-                      L0C1PoolInv P lam0 st0.flags st0.cardK.toNat (f64ValRat st0.deltaMin) compId
-                        st0.poolM.toNat (decodePool P.p sb'.poolPHiWs sb'.poolBetaWs
-                          st'.poolLen.toNat)
-                        (f64ValRat (certWs[2]'h2lt)) [] []) →
-                    Q (ok, ()) m' := fun ok st' sb' m' h1 h2 h3 h4 => hQ ok st' sb' m' h1 h2 h3
-                      (fun hok => by dsimp only [tolBit] at htolEq; rw [← htolEq]; exact h4 hok)
-                have ihev' : ∀ (ys : BitVec 64 × PUnit) (m' : Mem 64),
-                    st0.nEvents.toNat - ys.1.toNat < st0.nEvents.toNat - evBV.toNat →
+                have hQ' : ReplayPostQ probPtr stPtr ps pb P lam0Ws compWs st0
+                    (certWs[2]'h2lt) R Q := fun ok st' sb' m' h1 h2 h3 h4 =>
+                  hQ ok st' sb' m' h1 h2 h3
+                    (fun hok => by dsimp only [tolBit] at htolEq; rw [← htolEq]; exact h4 hok)
+                have ihev' : ∀ (ys : Bool × BitVec 64 × PUnit) (m' : Mem 64),
+                    st0.nEvents.toNat - ys.2.1.toNat < st0.nEvents.toNat - evBV.toNat →
                     ReplayEvInv probPtr stPtr ps pb P lam0 compId st0 clenW
-                      (f64ValRat (certWs[2]'h2lt)) R ys.1.toNat m' →
+                      (f64ValRat (certWs[2]'h2lt)) R ys.1 ys.2.1.toNat m' →
                     Jev ys m' := fun ys m' h1 h2 =>
-                      ihev ys m' h1 (by dsimp only [tol]; rw [← htolEq]; exact h2)
+                  ihev ys m' h1 (by dsimp only [tol]; rw [← htolEq]; exact h2)
                 by_cases hevDone : st0.nEvents.toNat ≤ evBV.toNat
                 · have hevDoneE : ¬ evBV.toNat < stE.nEvents.toNat := by rw [hEvPtr]; omega
                   sym =>
                     fstep; fstep; fstep; fstep
                     ftactic =>
-                      have hExit := replay_exit_wp (X :=
-                        X) hCheckTile hDualRo hVal hlam0L hcompL hclenEq hclen58
-                        htolF' htolNN' hStrEq hKLe hM1 hMM hCs hValid hlam0Fin hPtE hWfE hmE
-                        (by omega) hcurE hplE hspE hCnE hPoolFinE hMinDE hTileME hInvE' hUnpSt
-                          hPackSt hQ'
+                      have hExit := replay_exit_wp (X := X) hCheckTile hDualRo hVal hlam0L hcompL
+                        hclenEq hclen58 htolF' htolNN' hStrEq hKLe hM1 hMM hCs hValid hlam0Fin
+                        hPtE hWfE hmE (by omega) hcurE hplE hspE hCnE hPoolFinE hMinDE hTileME
+                        hInvE' hQ'
                       fsplit_wp hExit
                 · have hevLtE : evBV.toNat < stE.nEvents.toNat := by rw [hEvPtr]; omega
                   sym =>
                     fstep; fstep; fstep; fstep
                     ftactic =>
-                      fsplit_wp (replay_body_wp hSparse hPoolIns hCheckTile hScreen hBranch hSos1
-                        hInfCol hBufLeaf
-                        hRo hDualRo hStepRo hCertRo hVal hPp hpM hlam0L hcompL hclenEq hclen58
-                        htolF' htolNN' hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid hlam0Fin hLam0Ok
-                        hPtE hWfE hmE hevDone hevLe hevCur hlcTc hplE hspE hCnE hPoolFinE
-                        hMinDE hTileME hInvE' hUnpSt hPackSt ihev' hQ')
+                      fsplit_wp (replay_body_wp hSparse hPoolIns hCheckTile hScreen hMulticut
+                        hBranch hSos1 hInfCol hBufLeaf
+                        hRo hDualRo hStepRo hCertRo hVal hPp hpM hlam0L hcompL hclenEq hclenHdr
+                        hclen58 htolEq htolF' htolNN' hStrEq hKLe hM1 hMM hmdLe hCs hMinEff hValid
+                        hlam0Fin hLam0Ok hPtE hWfE hmE hevDone hevLe hevCur hlcTc hplE hspE hCnE
+                        hPoolFinE hMinDE hTileME hInvE' hLastScr ihev' hQ')
 end
 
 #assert_std3 l0c1_replay_stream_wp

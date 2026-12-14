@@ -586,28 +586,41 @@ private theorem cert_layout_mod8 (w : CertHeader) :
     by rw [Nat.mul_comm w.stepWords.toNat 4],
     by omega, by rw [Nat.mul_comm 4]; exact hge1, hge2⟩
 
-private theorem wp_jnz_split {rs : List Ty} {Γ : Env} {Q : Post rs} {X : XPost} {m : Mem 64}
-    {c : Arg Val .bool} {e1 e2 : Expr Val Cont rs}
-    (ht : c.val = true → wp Γ Q X e1 m)
-    (hf : c.val = false → wp Γ Q X e2 m) :
-    wp Γ Q X (.jnz c e1 e2) m := by
-  rw [wp_jnz]
-  exact ⟨ht, hf⟩
-
 private theorem ge64_and_fit_of_hdr_guard {ptr len : BitVec 64} {n : Nat}
     (hlen : len.toNat = n)
-    (h1 : len.ult 64#64 = false)
-    (h2 : (0xFFFFFFFFFFFFFFFF#64 - ptr).ult len = false) :
+    (h1 : 64 ≤ len.toNat)
+    (h2 : len.toNat ≤ (0xFFFFFFFFFFFFFFFF#64 - ptr).toNat) :
     64 ≤ n ∧ ptr.toNat + n < 2 ^ 64 ∧ n ≤ 2 ^ 64 := by
-  have hge : 64 ≤ n := by
-    rw [← hlen]
-    rw [BitVec.ult] at h1
-    rw [show (64#64 : BitVec 64).toNat = 64 from rfl] at h1
-    exact Nat.le_of_not_lt (decide_eq_false_iff_not.mp h1)
+  have hle : ptr.toNat ≤ (0xFFFFFFFFFFFFFFFF#64 : BitVec 64).toNat :=
+    Nat.le_sub_one_of_lt ptr.isLt
+  have hsub : (0xFFFFFFFFFFFFFFFF#64 - ptr).toNat = 2 ^ 64 - 1 - ptr.toNat := by
+    rw [BitVec.toNat_sub_of_le (BitVec.le_def.mpr hle)]; rfl
+  rw [hsub] at h2
   have hfit : ptr.toNat + n < 2 ^ 64 := by
-    rw [← hlen]
-    exact ult_sub_max_false_toNat h2
-  exact ⟨hge, hfit, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)⟩
+    rw [← hlen, Nat.add_comm]
+    exact Nat.lt_of_le_of_lt
+      (Nat.add_le_of_le_sub (c := 2 ^ 64 - 1) (Nat.le_sub_one_of_lt ptr.isLt) h2) (by decide)
+  exact ⟨hlen ▸ h1, hfit, Nat.le_of_lt (Nat.lt_of_le_of_lt (Nat.le_add_left _ _) hfit)⟩
+
+local fc_recipe! framing_ld_prob_pad (hmHdr ph) := "
+  fsteps_straight
+  (first
+    | refine wp_load_probHdr_off 20 $hmHdr $ph.slice_n_pool ?_
+    | refine wp_load_probHdr_off 24 $hmHdr $ph.slice_n_lit ?_
+    | refine wp_load_probHdr_off 28 $hmHdr $ph.slice_n_asserts ?_
+    | refine wp_load_probHdr_off 32 $hmHdr $ph.slice_n_lemmas ?_)"
+
+local fc_recipe! framing_ld_cert_tail (hmHdr ch) := "
+  fsteps_straight
+  (first
+    | refine wp_load_certHdr_off 16 $hmHdr $ch.slice_n_nodes_x ?_
+    | refine wp_load_certHdr_off 20 $hmHdr $ch.slice_n_pool_x ?_
+    | refine wp_load_certHdr_off 24 $hmHdr $ch.slice_n_lit_x ?_
+    | refine wp_load_certHdr_off 28 $hmHdr $ch.slice_n_steps ?_
+    | refine wp_load_certHdr_off 32 $hmHdr $ch.slice_step_words ?_
+    | refine wp_load_certHdr_off 36 $hmHdr $ch.slice_max_depth ?_
+    | refine wp_load_certHdr_off 40 $hmHdr $ch.slice_scratch_bytes ?_
+    | refine wp_load_certHdr_off 44 $hmHdr $ch.slice_aux_bytes ?_)"
 
 private theorem exists_probHdr_focus {base : BitVec 64} {bs : List UInt8}
     {R : Mem 64 → Prop} {m : Mem 64}
@@ -723,10 +736,8 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   unfold Func.wp cpc_prob_hdr_ok_body
-  c0_hstraight
-  refine wp_jnz_split (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hc1 => ?_)
-  c0_hstraight
-  refine wp_jnz_split (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hc2 => ?_)
+  fguard_ok herr0 => hc1
+  fguard_ok herr0 => hc2
   rcases ge64_and_fit_of_hdr_guard hlenEq hc1 hc2 with ⟨hge64N, hfit, hfitLe⟩
   clear hc1 hc2
   rcases exists_probHdr_focus hge64N hfitLe hm with ⟨ph, hphEq, hmHdr⟩
@@ -754,7 +765,7 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
       | refine wp_load_probHdr_off 60 hmHdr ph.slice_reserved3 ?_)
     (try c0_hfast_nogrp_nobound); all_goals try exact herr0)
   iterate 8 (
-    (try c0_hstraight)
+    fsteps_straight
     (first
       | refine wp_load_probHdr_0 hmHdr ?_ | refine wp_load_probHdr_off 4 hmHdr ph.slice_version ?_
       | refine wp_load_probHdr_off 8 hmHdr ph.slice_n_sorts ?_
@@ -771,7 +782,7 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
       | refine wp_load_probHdr_off 52 hmHdr ph.slice_reserved1 ?_
       | refine wp_load_probHdr_off 56 hmHdr ph.slice_reserved2 ?_
       | refine wp_load_probHdr_off 60 hmHdr ph.slice_reserved3 ?_))
-  try c0_hstraight
+  fsteps_straight
   have hdt0 : ph.toWire.nDt = 0 :=
     congrArg UInt32.ofBitVec (show ph.n_dt = 0#32 by assumption)
   rcases exists_probLayout ph hdt0 with
@@ -831,28 +842,15 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
         (ph.n_lemmas.toNat % 2 = 1 →
           u32AtBytes in0 (lay.lemmaOff / 4 + ph.n_lemmas.toNat) = 0)
         (fun _j3 hpad3 => ?_) (fun _j3 _hJ3 => ?_)
-      · c0_hfast_nogrp_nobound
+      · fsteps_straight
         exact hhQ.elim 1#64 (Or.inr rfl) (fun _ =>
           ⟨hfit, rawProbFramed_of_hdr hphEq hlayEq hge64N hhv hdt0
             hnsLt hnyLt hnnLt hpbNat htotIn0 hpad1 hpad2 hpad3⟩)
-      · c0_hfast_nogrp_nobound
-        (first
-          | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-          | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-          | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-          | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
+      · frecipe framing_ld_prob_pad hmHdr ph
         c0_hfast_nogrp_nobound
-        · try c0_hstraight
-          (first
-            | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-            | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-            | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-            | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
-          try c0_hstraight
+        · frecipe framing_ld_prob_pad hmHdr ph; fsteps_straight
           have hodd : ph.n_lemmas.toNat % 2 = 1 := bv32_odd_of_and1_ne0 (by assumption)
-          apply wp_call_of_spec
-          dsimp only [vals, Arg.val]
-          apply hRd32
+          apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
           refine ⟨in0Ptr, in0, lay.lemmaOff / 4, R, ptr_align8_u32_idx hmm8, hfit, ?_,
             hhm.elim, ?_⟩
           · rw [bv32_setWidth64_toNat]
@@ -864,24 +862,11 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
             · exact _hJ3 fun _ => u32AtBytes_eq_zero_of_bv32 (by assumption)
         · exact _hJ3 fun hodd =>
             absurd (show ph.n_lemmas &&& 1#32 = 0#32 by assumption) (bv32_and1_ne0_of_odd hodd)
-    · c0_hfast_nogrp_nobound
-      (first
-        | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-        | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-        | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-        | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
+    · frecipe framing_ld_prob_pad hmHdr ph
       c0_hfast_nogrp_nobound
-      · try c0_hstraight
-        (first
-          | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-          | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-          | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-          | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
-        try c0_hstraight
+      · frecipe framing_ld_prob_pad hmHdr ph; fsteps_straight
         have hodd : ph.n_asserts.toNat % 2 = 1 := bv32_odd_of_and1_ne0 (by assumption)
-        apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
-        apply hRd32
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
         refine ⟨in0Ptr, in0, lay.assertOff / 4, R, ptr_align8_u32_idx ham8, hfit, ?_,
           hhm.elim, ?_⟩
         · rw [bv32_setWidth64_toNat]
@@ -894,24 +879,11 @@ public theorem cpc_prob_hdr_ok_wp (Γ : Env)
           · exact _hJ2 fun _ => u32AtBytes_eq_zero_of_bv32 (by assumption)
       · exact _hJ2 fun hodd =>
           absurd (show ph.n_asserts &&& 1#32 = 0#32 by assumption) (bv32_and1_ne0_of_odd hodd)
-  · c0_hfast_nogrp_nobound
-    (first
-      | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-      | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-      | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-      | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
+  · frecipe framing_ld_prob_pad hmHdr ph
     c0_hfast_nogrp_nobound
-    · try c0_hstraight
-      (first
-        | refine wp_load_probHdr_off 20 hmHdr ph.slice_n_pool ?_
-        | refine wp_load_probHdr_off 24 hmHdr ph.slice_n_lit ?_
-        | refine wp_load_probHdr_off 28 hmHdr ph.slice_n_asserts ?_
-        | refine wp_load_probHdr_off 32 hmHdr ph.slice_n_lemmas ?_)
-      try c0_hstraight
+    · frecipe framing_ld_prob_pad hmHdr ph; fsteps_straight
       have hodd : ph.n_pool.toNat % 2 = 1 := bv32_odd_of_and1_ne0 (by assumption)
-      apply wp_call_of_spec
-      dsimp only [vals, Arg.val]
-      apply hRd32
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
       refine ⟨in0Ptr, in0, lay.poolOff / 4, R, ptr_align8_u32_idx hpm8, hfit, ?_,
         hhm.elim, ?_⟩
       · rw [bv32_setWidth64_toNat]
@@ -941,7 +913,7 @@ public theorem cpc_check_step_framing_wp (Γ : Env) :
   have hhm : CtxBox ((bytes base bs ⋆ R) m) := hm
   clear hm
   unfold Func.wp cpc_check_step_framing_body
-  c0_hstraight
+  fsteps_straight
   refine wp_loop_inv_same (ts := [i64, i32])
     (fun (pos, s, ()) =>
       s.toNat ≤ nSteps.toNat ∧
@@ -950,7 +922,7 @@ public theorem cpc_check_step_framing_wp (Γ : Env) :
         RawStepsWalk bs stepOff 0 nSteps.toNat stepWords.toNat))
     (fun (_, s, ()) => nSteps.toNat - s.toNat)
     (fun _j0 _hJ => ?_) (fun _jL (pos, s, ()) hinv _ih => ?_)
-  · c0_hstraight
+  · fsteps_straight
     apply _hJ
     change 0 ≤ nSteps.toNat ∧ 0 ≤ stepWords.toNat ∧
       (RawStepsWalk bs stepOff 0 (nSteps.toNat - 0) stepWords.toNat → _)
@@ -977,9 +949,9 @@ public theorem cpc_check_step_framing_wp (Γ : Env) :
       rw [← hptrSh] at hmSh
       refine wp_load_stepHdr_0 hmSh rfl ?_
       c0_hfast_nogrp_nobound; all_goals try exact herr0
-      try c0_hstraight
+      fsteps_straight
       refine wp_load_stepHdr_off 8 hmSh rfl (by decide) (CpcStepHdr.slice_n_prem sh) ?_
-      try c0_hstraight
+      fsteps_straight
       refine wp_load_stepHdr_off 12 hmSh rfl (by decide) (CpcStepHdr.slice_n_arg sh) ?_
       c0_hfast_nogrp_nobound; all_goals try exact herr0
       apply _ih
@@ -1009,7 +981,7 @@ public theorem cpc_check_step_framing_wp (Γ : Env) :
           (r = 0#64 ∨ r = 1#64) ∧
           (r = 1#64 → RawStepsWalk bs stepOff 0 nSteps.toNat stepWords.toNat))
         (fun _jr (r, ()) ⟨hr01, hr1⟩ => ?_) (fun _jr _hJr => ?_)
-      · c0_hstraight
+      · fsteps_straight
         exact hQ r hr01 hr1
       · c0_hfast_nogrp_nobound
         · apply _hJr
@@ -1032,10 +1004,8 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
   have herr0 : Q (0#64, ()) m :=
     hQ 0#64 (Or.inl rfl) (fun h => absurd h (by decide))
   unfold Func.wp cpc_cert_hdr_ok_body
-  c0_hstraight
-  refine wp_jnz_split (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hc1 => ?_)
-  c0_hstraight
-  refine wp_jnz_split (fun _ => by c0_hfast_nogrp_nobound; exact herr0) (fun hc2 => ?_)
+  fguard_ok herr0 => hc1
+  fguard_ok herr0 => hc2
   rcases ge64_and_fit_of_hdr_guard hlenEq hc1 hc2 with ⟨hge64N, hfit, hfitLe⟩
   clear hc1 hc2
   rcases exists_certHdr_focus hge64N hfitLe hm with ⟨ch, hchEq, hmHdr⟩
@@ -1063,7 +1033,7 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
       | refine wp_load_certHdr_off 60 hmHdr ch.slice_reserved3 ?_)
     (try c0_hfast_nogrp_nobound); all_goals try exact herr0)
   iterate 7 (
-    (try c0_hstraight)
+    fsteps_straight
     (first
       | refine wp_load_certHdr_0 hmHdr ?_ | refine wp_load_certHdr_off 4 hmHdr ch.slice_version ?_
       | refine wp_load_certHdr_off 8 hmHdr ch.slice_n_sorts_x ?_
@@ -1080,7 +1050,7 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
       | refine wp_load_certHdr_off 52 hmHdr ch.slice_reserved1 ?_
       | refine wp_load_certHdr_off 56 hmHdr ch.slice_reserved2 ?_
       | refine wp_load_certHdr_off 60 hmHdr ch.slice_reserved3 ?_))
-  try c0_hstraight
+  fsteps_straight
   rcases exists_certLayout ch with
     ⟨lay, hlayEq,
      ⟨hsortE, hsymE, hnodeE, hpoolE, hlitE, hstepE, hauxE, htotE, htotLt⟩,
@@ -1125,20 +1095,8 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
       (ch.step_words.toNat % 2 = 1 →
         u32AtBytes cert (lay.stepOff / 4 + ch.step_words.toNat) = 0)
       (fun _j2 hpad2 => ?_) (fun _j2 _hJ2 => ?_)
-    · try c0_hstraight
-      (first
-        | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-        | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-        | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-        | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-        | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-        | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-        | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-        | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-      try c0_hstraight
-      apply wp_call_of_spec
-      dsimp only [vals, Arg.val]
-      apply hZero
+    · frecipe framing_ld_cert_tail hmHdr ch; fsteps_straight
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hZero
       have hauxLt : lay.auxOff < 2 ^ 40 := Nat.lt_of_le_of_lt
         (Nat.le_trans (Nat.le_add_right _ _) hauxBound) htotLt
       have hloEq :
@@ -1149,72 +1107,29 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
         bv64_ofNat_toNat_42 (Nat.lt_trans htotLt (by decide))
       refine ⟨cert, R, hfit, by rw [hloEq, hhiEq]; exact hauxBound,
         by rw [hhiEq]; exact Nat.le_of_eq htotLen, hhm.elim, fun rz hrz01 hrz1 => ?_⟩
+      fguard_ok herr0 => hrzNe
+      frecipe framing_ld_cert_tail hmHdr ch
+      frecipe framing_ld_cert_tail hmHdr ch
+      fsteps_straight
+      have hrzEq1 : rz = 1#64 := hrz01.resolve_left hrzNe
+      have hauxZeros : ∀ k,
+          lay.auxOff + ch.aux_bytes.toNat ≤ k → k < lay.totalBytes → cert.getD k 0 = 0 := by
+        have hz := hrz1 hrzEq1; rwa [hloEq, hhiEq] at hz
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hStepF
+      have hswBound : lay.stepOff + 4 * ch.step_words.toNat ≤ cert.length :=
+        Nat.le_trans hstepBound (Nat.le_trans (Nat.le_add_right _ _)
+          (Nat.le_trans hauxBound (Nat.le_of_eq htotLen)))
+      refine ⟨certPtr, cert, lay.stepOff, R,
+        rfl, hfit, hnsLtNone, hswBound, hhm.elim, fun rs hrs01 hrs1 => ?_⟩
+      fsteps_straight
+      exact hhQ.elim rs hrs01 fun h1 =>
+        ⟨hfit, rawCertFramed_of_hdr hchEq hlayEq hge64N hhv hscr8 hnsLt htotLen
+          hpad1 hpad2 hauxZeros (hrs1 h1)⟩
+    · frecipe framing_ld_cert_tail hmHdr ch
       c0_hfast_nogrp_nobound
-      · exact herr0
-      · try c0_hstraight
-        (first
-          | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-          | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-          | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-          | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-          | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-          | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-          | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-          | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-        try c0_hstraight
-        (first
-          | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-          | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-          | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-          | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-          | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-          | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-          | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-          | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-        try c0_hstraight
-        have hrzEq1 : rz = 1#64 := hrz01.resolve_left (by assumption)
-        have hauxZeros : ∀ k,
-            lay.auxOff + ch.aux_bytes.toNat ≤ k → k < lay.totalBytes → cert.getD k 0 = 0 := by
-          have hz := hrz1 hrzEq1
-          rwa [hloEq, hhiEq] at hz
-        apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
-        apply hStepF
-        have hswBound : lay.stepOff + 4 * ch.step_words.toNat ≤ cert.length :=
-          Nat.le_trans hstepBound (Nat.le_trans (Nat.le_add_right _ _)
-            (Nat.le_trans hauxBound (Nat.le_of_eq htotLen)))
-        refine ⟨certPtr, cert, lay.stepOff, R,
-          rfl, hfit, hnsLtNone, hswBound, hhm.elim, fun rs hrs01 hrs1 => ?_⟩
-        c0_hfast_nogrp_nobound
-        exact hhQ.elim rs hrs01 fun h1 =>
-          ⟨hfit, rawCertFramed_of_hdr hchEq hlayEq hge64N hhv hscr8 hnsLt htotLen
-            hpad1 hpad2 hauxZeros (hrs1 h1)⟩
-    · c0_hfast_nogrp_nobound
-      (first
-        | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-        | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-        | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-        | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-        | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-        | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-        | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-        | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-      c0_hfast_nogrp_nobound
-      · try c0_hstraight
-        (first
-          | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-          | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-          | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-          | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-          | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-          | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-          | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-          | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-        try c0_hstraight
+      · frecipe framing_ld_cert_tail hmHdr ch; fsteps_straight
         have hodd : ch.step_words.toNat % 2 = 1 := bv32_odd_of_and1_ne0 (by assumption)
-        apply wp_call_of_spec
-        dsimp only [vals, Arg.val]
-        apply hRd32
+        apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
         refine ⟨certPtr, cert, lay.stepOff / 4, R, ptr_align8_u32_idx hsm8, hfit, ?_,
           hhm.elim, ?_⟩
         · rw [bv32_setWidth64_toNat]
@@ -1228,32 +1143,11 @@ public theorem cpc_cert_hdr_ok_wp (Γ : Env)
           · exact _hJ2 fun _ => u32AtBytes_eq_zero_of_bv32 (by assumption)
       · exact _hJ2 fun hodd =>
           absurd (show ch.step_words &&& 1#32 = 0#32 by assumption) (bv32_and1_ne0_of_odd hodd)
-  · c0_hfast_nogrp_nobound
-    (first
-      | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-      | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-      | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-      | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-      | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-      | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-      | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-      | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
+  · frecipe framing_ld_cert_tail hmHdr ch
     c0_hfast_nogrp_nobound
-    · try c0_hstraight
-      (first
-        | refine wp_load_certHdr_off 16 hmHdr ch.slice_n_nodes_x ?_
-        | refine wp_load_certHdr_off 20 hmHdr ch.slice_n_pool_x ?_
-        | refine wp_load_certHdr_off 24 hmHdr ch.slice_n_lit_x ?_
-        | refine wp_load_certHdr_off 28 hmHdr ch.slice_n_steps ?_
-        | refine wp_load_certHdr_off 32 hmHdr ch.slice_step_words ?_
-        | refine wp_load_certHdr_off 36 hmHdr ch.slice_max_depth ?_
-        | refine wp_load_certHdr_off 40 hmHdr ch.slice_scratch_bytes ?_
-        | refine wp_load_certHdr_off 44 hmHdr ch.slice_aux_bytes ?_)
-      try c0_hstraight
+    · frecipe framing_ld_cert_tail hmHdr ch; fsteps_straight
       have hodd : ch.n_pool_x.toNat % 2 = 1 := bv32_odd_of_and1_ne0 (by assumption)
-      apply wp_call_of_spec
-      dsimp only [vals, Arg.val]
-      apply hRd32
+      apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hRd32
       refine ⟨certPtr, cert, lay.poolXOff / 4, R, ptr_align8_u32_idx hpm8, hfit, ?_,
         hhm.elim, ?_⟩
       · rw [bv32_setWidth64_toNat]

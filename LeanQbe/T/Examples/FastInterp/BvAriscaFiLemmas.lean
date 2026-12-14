@@ -11,7 +11,7 @@ public import LeanQbe.T.Examples.Bitblast.Proofs.AriscaNative
 import LeanQbe.T.FlatLemmas
 import LeanQbe.T.Frontend.C0.ProjectElab
 import LeanQbe.T.Logic.ControlComb
-import LeanQbe.T.Logic.FrameCalc.HeadCore
+import LeanQbe.T.Logic.FrameCalc.C0Stepper
 import LeanQbe.T.Logic.FrameCalc.Tactic
 import LeanQbe.T.Native.Std3Guard
 meta import LeanQbe.T.Native.Std3Guard
@@ -132,115 +132,94 @@ public theorem bv_arisca_solve_fi_wp (Γ : Env)
   have hlen1 : (BitVec.ofNat 64 bs1.length).toNat = bs1.length := by
     rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt hbs_lt]
   have hzero : BvAriscaFiPost bs1 0#64 := fun h => absurd h (by decide)
+  have herr0 : Q (0#64, ()) m := hQ 0#64 m hzero hm
   change Func.wp Γ bv_arisca_solve_fi_body _ m Q X
   unfold Func.wp bv_arisca_solve_fi_body
-  c0_hstraight
-  refine wp_jnz_iff (bs1.length < 16)
-    (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq, hlen1]; rfl)
-    (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-  intro hge16
-  have h16 : 16 ≤ bs1.length := by omega
-  c0_hstraight
-  c0_hsplit
-  · c0_hstraight; exact hQ 0#64 m hzero hm
-  · clear hc
-    c0_hstraight
-    refine wp_jnz_iff (n.toNat < (fiAlign64Bv po - po).toNat)
-      (by dsimp only [Arg.val, BitVec.ult]; rw [decide_eq_true_eq]; rfl)
-      (fun _ => by c0_hstraight; exact hQ 0#64 m hzero hm) ?_
-    intro hle_raw
-    have hle : (fiAlign64Bv po - po).toNat ≤ n.toNat := by omega
-    have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
-    have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
-    have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
-    c0_hstraight
-    refine ⟨readU64LE bs1 0, hld, ?_⟩
-    c0_hstraight
+  fguard_ok herr0 => hge16
+  have h16 : 16 ≤ bs1.length := by rwa [hlen1] at hge16
+  fguard_ok herr0
+  fguard_ok herr0 => hle
+  have hpad : fiAlign64PadNat po.toNat ≤ n.toNat := (fiAlign64Bv_sub_le_iff hpo_fit).mp hle
+  have hm_top : (bytes 0#64 bs1 ⋆ (region po n.toNat ⋆ R)) m := by fperm hm
+  have hld := loadVal_bytes_u64_zero_readU64LE (by omega) (by omega) hm_top
+  fsteps_straight
+  refine ⟨readU64LE bs1 0, hld, ?_⟩
+  fsteps_straight
+  rw [ba_wp_group]
+  intro Js hJs
+  rw [ba_closed_cons] at hJs
+  let availNat : Nat := n.toNat - fiAlign64PadNat po.toNat
+  have havail_bv : n - (fiAlign64Bv po - po) = BitVec.ofNat 64 availNat :=
+    bv64_sub_pad_of_le hpo_fit hle
+  have havail_nat : (n - (fiAlign64Bv po - po)).toNat = availNat := by
+    rw [havail_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
+  have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
+  have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
+    bv64_sub16_ofNat h16 hbs_lt
+  have hpay_len : (BitVec.ofNat 64 (bs1.length - 16)).toNat = (FiHdr.payload bs1).length := by
+    rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    simp [FiHdr.payload, fiHdrSize]
+  let Rframe : Mem 64 → Prop :=
+    bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
+  have hCont : ∀ wcapRaw : BitVec 64, Js.1 (wcapRaw, ()) m := by
+    intro wcapRaw
+    refine hJs.1 (wcapRaw, ()) m ?_
+    fsteps_straight
+    let wcap : BitVec 64 := wcapRaw &&& ~~~63#64
+    fguard_ok herr0
+    fguard_ok herr0 => hwlt'
+    have hwlt : wcap.toNat < availNat := havail_nat ▸ hwlt'
+    have hle_bv : wcap ≤ n - (fiAlign64Bv po - po) :=
+      BitVec.le_def.mpr (by rw [havail_nat]; omega)
+    have hwork_cap_nat : ((n - (fiAlign64Bv po - po)) - wcap).toNat =
+        availNat - wcap.toNat := by
+      rw [BitVec.toNat_sub_of_le hle_bv, havail_nat]
+    have hmem_eq :
+        (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) =
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+          region (fiAlign64Bv po) wcap.toNat ⋆
+          region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) := by
+      rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad,
+        region_carve_split (Nat.le_of_lt hwlt) (by have := n.isLt; omega)]
+      sep_perm [Rframe, fiInnerInPtr]
+    have hm_in :
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+          region (fiAlign64Bv po) wcap.toNat ⋆
+          region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) m := by
+      rwa [← hmem_eq]
+    fsteps_straight
+    refine ⟨fun rs m' => BvAriscaFiPost bs1 rs.1 ∧
+        (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
+          region (fiAlign64Bv po) wcap.toNat ⋆
+          region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) m',
+      X, ?_, ?_, fun _ _ _ _ h => h⟩
+    · dsimp only [Arg.val]
+      change Γ "bv_solve_bytes_arisca_native" [i64, i64, i64, i64, i64, i64] [i64]
+        ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
+          fiAlign64Bv po, wcap, fiAlign64Bv po + wcap,
+          (n - (fiAlign64Bv po - po)) - wcap, ()) m _ X
+      rw [harg_in, harg_len]
+      refine hExt _ m _ X ⟨FiHdr.payload bs1, Rframe, hpay_len, ?_, ?_⟩
+      · rwa [hwork_cap_nat]
+      · intro r m' h20 hm'
+        rw [hwork_cap_nat] at hm'
+        exact ⟨h20, hm'⟩
+    · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
+      fsteps_straight
+      rw [← hmem_eq] at hm'
+      exact hQ r m' hpost hm'
+  fguard_split _ _
+  · fsteps_straight
     rw [ba_wp_group]
-    intro Js hJs
-    rw [ba_closed_cons] at hJs
-    let availNat : Nat := n.toNat - fiAlign64PadNat po.toNat
-    have havail_bv : n - (fiAlign64Bv po - po) = BitVec.ofNat 64 availNat :=
-      bv64_sub_pad_of_le hpo_fit hle
-    have havail_nat : (n - (fiAlign64Bv po - po)).toNat = availNat := by
-      rw [havail_bv, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by have := n.isLt; omega)]
-    have harg_in : (0#64 : BitVec 64) + 16#64 = fiInnerInPtr := rfl
-    have harg_len : BitVec.ofNat 64 bs1.length - 16#64 = BitVec.ofNat 64 (bs1.length - 16) :=
-      bv64_sub16_ofNat h16 hbs_lt
-    have hpay_len : (BitVec.ofNat 64 (bs1.length - 16)).toNat = (FiHdr.payload bs1).length := by
-      rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
-      simp [FiHdr.payload, fiHdrSize]
-    let Rframe : Mem 64 → Prop :=
-      bytes 0#64 (bs1.take 16) ⋆ region po (fiAlign64PadNat po.toNat) ⋆ R
-    have hCont : ∀ wcapRaw : BitVec 64, Js.1 (wcapRaw, ()) m := by
-      intro wcapRaw
-      refine hJs.1 (wcapRaw, ()) m ?_
-      c0_hstraight
-      let wcap : BitVec 64 := wcapRaw &&& ~~~63#64
-      c0_hsplit
-      · c0_hstraight; exact hQ 0#64 m hzero hm
-      · clear hc
-        c0_hstraight
-        c0_hsplit
-        · c0_hstraight; exact hQ 0#64 m hzero hm
-        · have hwlt : wcap.toNat < availNat := by
-            have hnot : ¬ availNat ≤ wcap.toNat := by
-              rw [← havail_nat]
-              exact hc
-            omega
-          have hle_bv : wcap ≤ n - (fiAlign64Bv po - po) :=
-            BitVec.le_def.mpr (by rw [havail_nat]; omega)
-          have hwork_cap_nat : ((n - (fiAlign64Bv po - po)) - wcap).toNat =
-              availNat - wcap.toNat := by
-            rw [BitVec.toNat_sub_of_le hle_bv, havail_nat]
-          have hmem_eq :
-              (bytes 0#64 bs1 ⋆ region po n.toNat ⋆ R) =
-              (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-                region (fiAlign64Bv po) wcap.toNat ⋆
-                region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) := by
-            rw [bytes_zero_split16 h16 (by omega), region_align64_split hpo_fit hpad,
-              region_carve_split (Nat.le_of_lt hwlt) (by have := n.isLt; omega)]
-            sep_perm [Rframe, fiInnerInPtr]
-          have hm_in :
-              (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-                region (fiAlign64Bv po) wcap.toNat ⋆
-                region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) m := by
-            rwa [← hmem_eq]
-          c0_hstraight
-          refine ⟨fun rs m' => BvAriscaFiPost bs1 rs.1 ∧
-              (bytes fiInnerInPtr (FiHdr.payload bs1) ⋆
-                region (fiAlign64Bv po) wcap.toNat ⋆
-                region (fiAlign64Bv po + wcap) (availNat - wcap.toNat) ⋆ Rframe) m',
-            X, ?_, ?_, fun _ _ _ _ h => h⟩
-          · dsimp only [Arg.val]
-            change Γ "bv_solve_bytes_arisca_native" [i64, i64, i64, i64, i64, i64] [i64]
-              ((0#64 : BitVec 64) + 16#64, BitVec.ofNat 64 bs1.length - 16#64,
-                fiAlign64Bv po, wcap, fiAlign64Bv po + wcap,
-                (n - (fiAlign64Bv po - po)) - wcap, ()) m _ X
-            rw [harg_in, harg_len]
-            refine hExt _ m _ X ⟨FiHdr.payload bs1, Rframe, hpay_len, ?_, ?_⟩
-            · rwa [hwork_cap_nat]
-            · intro r m' h20 hm'
-              rw [hwork_cap_nat] at hm'
-              exact ⟨h20, hm'⟩
-          · rintro ⟨r, ⟨⟩⟩ m' ⟨hpost, hm'⟩
-            c0_hstraight
-            rw [← hmem_eq] at hm'
-            exact hQ r m' hpost hm'
-    c0_hstraight
-    c0_hsplit
-    · c0_hstraight
-      rw [ba_wp_group]
-      intro Js2 hJs2
-      rw [ba_closed_cons] at hJs2
-      c0_hstraight
-      c0_hsplit
-      · c0_hstraight
-        exact hJs2.1 (0xFFFF0000#64, ()) m (by c0_hstraight; exact hCont 0xFFFF0000#64)
-      · c0_hstraight
-        exact hJs2.1 (_, ()) m (by c0_hstraight; exact hCont _)
-    · c0_hstraight
-      exact hCont (readU64LE bs1 0)
+    intro Js2 hJs2
+    rw [ba_closed_cons] at hJs2
+    fguard_split _ _
+    · fsteps_straight
+      exact hJs2.1 (0xFFFF0000#64, ()) m (by fsteps_straight; exact hCont 0xFFFF0000#64)
+    · fsteps_straight
+      exact hJs2.1 (_, ()) m (by fsteps_straight; exact hCont _)
+  · fsteps_straight
+    exact hCont (readU64LE bs1 0)
 
 /-! ## 4. `ModuleOk` & `noExit` for `bvAriscaFiModOf` & `baClosedMod pkg` -/
 

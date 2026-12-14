@@ -142,19 +142,10 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
             refine ⟨isCertW != 0#32, in0, cert, R, hdag, fun hne => bne_iff_ne.mpr hne,
               hhm.elim, ?_⟩
             dsimp only
-            c0_hstraight
-            refine wp_jnz_split (fun hExtRaw => ?_) (fun hNotExtRaw => ?_)
+            fguard_split hExt hNotExt
             · -- `op == CPC_OP_BV_EXTRACT` (`0x0056#32`):
-              have hExt : op = 0x0056#32 := by
-                dsimp only [Arg.val] at hExtRaw; exact beq_iff_eq.mp hExtRaw
-              clear hExtRaw
-              c0_hstraight
-              refine wp_jnz_split (fun _ => by c0_hstraight; exact herr0) (fun hcnt3Raw => ?_)
-              have hc3 : rawOpCnt nr = 3 := by
-                have heq : (cnt : BitVec 32) = 3#32 := bne_eq_false_iff_eq.mp hcnt3Raw
-                dsimp only at hcnt
-                rw [← hcnt, heq]; rfl
-              clear hcnt3Raw
+              fguard_ok herr0 => hcnt3Eq
+              have hc3 : rawOpCnt nr = 3 := by dsimp only at hcnt; rw [← hcnt, hcnt3Eq]; rfl
               rcases rawOpFramed_child_k hctx hfr (k := 0) (by rw [hc3]; decide) with
                 ⟨har1, har3, h3Imp0, hmem0, hc0B, hc0S⟩
               rcases rawOpFramed_child_k hctx hfr (k := 1) (by rw [hc3]; decide) with
@@ -215,27 +206,12 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                           try c0_hfast_nobound
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                           refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc0B, hc0S, hhm.elim, ?_⟩
-                          dsimp only; c0_hstraight
-                          refine wp_jnz_split (fun _ => by c0_hfast_nobound; exact herr0)
-                            (fun hspHiRaw => ?_)
-                          have hspHi : rawNodeSpack in0 cert cHi = 0x0000000100000000#64 :=
-                            bne_eq_false_iff_eq.mp hspHiRaw
-                          clear hspHiRaw
-                          try c0_hfast_nobound
+                          dsimp only; fguard_ok herr0 => hspHi
+                          fsteps_straight
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                           refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc1B, hc1S, hhm.elim, ?_⟩
-                          dsimp only; c0_hstraight
-                          refine wp_jnz_split (fun _ => by c0_hfast_nobound; exact herr0)
-                            (fun hspLoRaw => ?_)
-                          have hspLo : rawNodeSpack in0 cert cLo = 0x0000000100000000#64 :=
-                            bne_eq_false_iff_eq.mp hspLoRaw
-                          clear hspLoRaw
-                          c0_hstraight
-                          refine wp_jnz_split (fun _ => by c0_hfast_nobound; exact herr0)
-                            (fun hspBvRaw => ?_)
-                          have hspBv : (rawNodeSpack in0 cert cBv >>> 32) = 3#64 :=
-                            bne_eq_false_iff_eq.mp hspBvRaw
-                          clear hspBvRaw
+                          dsimp only; fguard_ok herr0 => hspLo
+                          fguard_ok herr0 => hspBv
                           try c0_hfast_nobound
                           apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNatLit
                           refine ⟨isCertW != 0#32, in0, cert, R, hdag, hc0B, hc0Ok, hhm.elim, ?_⟩
@@ -282,14 +258,9 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                               rawOpChildren_cnt3 t.1 (t.2.1 / 4) nr hc3,
                               hspHi, hspLo, hspBv, hloLeHi, hhiLtW, hdEq⟩
             · -- `op != CPC_OP_BV_EXTRACT`:
-              clear hNotExtRaw
-              c0_hstraight
-              refine wp_jnz_split (fun _ => by c0_hstraight; exact herr0) (fun hcnt2Raw => ?_)
-              have hc2 : rawOpCnt nr = 2 := by
-                have heq : (cnt : BitVec 32) = 2#32 := bne_eq_false_iff_eq.mp hcnt2Raw
-                dsimp only at hcnt
-                rw [← hcnt, heq]; rfl
-              clear hcnt2Raw
+              clear hNotExt
+              fguard_ok herr0 => hcnt2Eq
+              have hc2 : rawOpCnt nr = 2 := by dsimp only at hcnt; rw [← hcnt, hcnt2Eq]; rfl
               rcases rawOpChildren_cnt2 hctx hfr hc2 with ⟨_, hch2, ha0B, ha0S, ha1B, ha1S⟩
               have ha0Mem : nr.a0.toNat ∈ rawOpChildren t.1 (t.2.1 / 4) nr := by
                 dsimp only [t, nr]; rw [hch2]; exact List.mem_cons_self ..
@@ -301,11 +272,7 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                   clear hmN Rn
                   apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSp
                   refine ⟨isCertW != 0#32, in0, cert, R, hdag, ha0B, ha0S, hhm.elim, ?_⟩
-                  dsimp only; c0_hstraight
-                  refine wp_jnz_split (fun _ => by c0_hstraight; exact herr0) (fun hsp0Raw => ?_)
-                  have hsp0 : rawNodeSpack in0 cert nr.a0.toNat = 0x0000000100000000#64 :=
-                    bne_eq_false_iff_eq.mp hsp0Raw
-                  clear hsp0Raw
+                  dsimp only; fguard_ok herr0 => hsp0
                   obtain ⟨Rn, hmN⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
                   sym =>
                     fsteps_nogrp
@@ -323,11 +290,8 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                           dsimp only
                           let k := rawNodeNatLitCode in0 cert nr.a0.toNat
                           let sp1 := rawNodeSpack in0 cert nr.a1.toNat
-                          c0_hstraight
-                          refine wp_jnz_split (fun hI2BRaw => ?_) (fun hNotI2BRaw => ?_)
+                          fguard_split hI2B hNotI2B
                           · -- `op == CPC_OP_INT_TO_BV` (`0x006B#32`):
-                            have hI2B : op = 0x006B#32 := beq_iff_eq.mp hI2BRaw
-                            clear hI2BRaw
                             c0_hfast_nobound
                             all_goals try exact herr0
                             have hsp1I : sp1 = 0x0000000100000000#64 := by
@@ -342,17 +306,13 @@ public theorem cpc_check_op_bv_idx_wp (Γ : Env)
                             exact hQ' 1#64 (Or.inr rfl) fun _ =>
                               Or.inr (Or.inl ⟨hI2B, nr.a0.toNat, nr.a1.toNat, hch2,
                                 hsp0, hsp1I, hk1, hkMax, hdEq⟩)
-                          · clear hNotI2BRaw
-                            c0_hstraight
-                            refine wp_jnz_split (fun _ => by c0_hstraight; exact herr0)
-                              (fun hsp1BvRaw => ?_)
-                            have hsp1Bv : (sp1 >>> 32) = 3#64 := bne_eq_false_iff_eq.mp hsp1BvRaw
-                            clear hsp1BvRaw
+                          · clear hNotI2B
+                            fguard_ok herr0 => hsp1Bv
                             let w := (BitVec.setWidth 32 sp1).toNat
                             have hw64 : (BitVec.setWidth 64 (BitVec.setWidth 32 sp1)).toNat = w :=
                               bv32_setWidth64_toNat _
                             have hwLt32 : w < 2 ^ 32 := (BitVec.setWidth 32 sp1).isLt
-                            c0_hstraight
+                            fsteps_straight
                             -- `op == ZERO_EXT || op == SIGN_EXT` (`0x0057 | 0x0058`):
                             refine wp_join_same (ts := [])
                               (fun () => op = 0x0057#32 ∨ op = 0x0058#32)
@@ -479,31 +439,27 @@ private theorem cpc_check_one_node_op_dispatch_wp (Γ : Env)
   have harLe6 : ((rawNodeRec in0 cert selfId.toNat).op_ar >>> 16).toNat ≤ 6 :=
     Nat.le_trans hfr.2.1 (by decide)
   refine ⟨fun hg => ?_, fun hg => ?_, fun hg => ?_, fun hg => ?_⟩
-  · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hCore
-    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
-    c0_hstraight; apply hQ r hr01; intro h1
+  · fcall! hCore using hm
+    rename_i r hr01 hr1; fsteps_straight; apply hQ r hr01; intro h1
     have hok := hr1 h1; rw [hopEq] at hg; rw [hopEq, hdeclEq] at hok
     cases hisC : (isCertW != 0#32) <;>
       (rw [hisC] at hfr hok
        exact ⟨hfr.1, harLe6, Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inl ⟨hg, hok⟩⟩)⟩)
-  · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hInt
-    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
-    c0_hstraight; apply hQ r hr01; intro h1
+  · fcall! hInt using hm
+    rename_i r hr01 hr1; fsteps_straight; apply hQ r hr01; intro h1
     have hok := hr1 h1; rw [hopEq] at hg; rw [hopEq, hdeclEq] at hok
     cases hisC : (isCertW != 0#32) <;>
       (rw [hisC] at hfr hok
        exact ⟨hfr.1, harLe6, Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inr (Or.inl ⟨hg, hok⟩)⟩)⟩)
-  · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBvIdx
-    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
-    c0_hstraight; apply hQ r hr01; intro h1
+  · fcall! hBvIdx using hm
+    rename_i r hr01 hr1; fsteps_straight; apply hQ r hr01; intro h1
     have hok := hr1 h1; rw [hopEq] at hg; rw [hopEq, hdeclEq] at hok
     cases hisC : (isCertW != 0#32) <;>
       (rw [hisC] at hfr hok
        exact ⟨hfr.1, harLe6,
          Or.inr (Or.inr ⟨hfr.2.1, hfr.2.2, Or.inr (Or.inr (Or.inl ⟨hg, hok⟩))⟩)⟩)
-  · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hBvSimp
-    refine ⟨in0, cert, R, hopCtx, hfr, hm, fun r hr01 hr1 => ?_⟩
-    c0_hstraight; apply hQ r hr01; intro h1
+  · fcall! hBvSimp using hm
+    rename_i r hr01 hr1; fsteps_straight; apply hQ r hr01; intro h1
     have hok := hr1 h1; rw [hopEq] at hg; rw [hopEq, hdeclEq] at hok
     cases hisC : (isCertW != 0#32) <;>
       (rw [hisC] at hfr hok
@@ -569,7 +525,7 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                   (fun _jSym hJSym => ?_)
                 · apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hNodeSym
                   refine ⟨in0, cert, R, hctx, hsortLt, har56, hhm.elim, fun r hr01 hr1 => ?_⟩
-                  c0_hstraight
+                  fsteps_straight
                   apply hQ r hr01; intro h1
                   have hsymOk := hr1 h1
                   cases hisC : (isCertW != 0#32) <;>
@@ -593,17 +549,14 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                         clear hmBoth2 Rboth2
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hSortPk
                         refine ⟨isCertW != 0#32, in0, cert, R, hdag, rfl, hsortLt, hhm.elim, ?_⟩
-                        try c0_hstraight
+                        fsteps_straight
                         apply wp_call_of_spec; dsimp only [vals, Arg.val]; apply hPoolBase
                         refine ⟨isCertW != 0#32, in0, cert, R, hdag,
                           fun hne => bne_iff_ne.mpr hne, hhm.elim, ?_⟩
                         dsimp only
-                        c0_hstraight
-                        refine wp_jnz_split (fun har4Raw => ?_) (fun hNotAr4Raw => ?_)
+                        fguard_split har4 harNe4
                         · -- `ar == CPC_AR_LITERAL` (`4#32`):
-                          have har4 : (nr.op_ar >>> 16) = 4#32 := beq_iff_eq.mp har4Raw
-                          clear har4Raw
-                          c0_hstraight
+                          fsteps_straight
                           refine wp_join_same (ts := [i64])
                             (fun (bp, ()) =>
                               bp = if (isCertW != 0#32) then certPtr else in0Ptr)
@@ -647,7 +600,7 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                 rawNodeCtxUpTo_bv_width_pos hctx hsortLt, hmBuf,
                                 fun r hr01 hr1 => ?_⟩
                               clear hmBuf Rbuf
-                              c0_hstraight
+                              fsteps_straight
                               apply hQ r hr01; intro h1
                               have hlitOk := hr1 h1
                               rw [hlocNL] at hlitOk
@@ -656,9 +609,6 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                 (rw [hisC] at hsortLt hlitOk
                                  exact ⟨hsortLt, harLe6, Or.inr (Or.inl ⟨har4, hlitOk⟩)⟩)
                         · -- `ar <= 3`:
-                          have harNe4 : (nr.op_ar >>> 16) ≠ 4#32 :=
-                            beq_eq_false_iff_ne.mp hNotAr4Raw
-                          clear hNotAr4Raw
                           have harLe3 : (nr.op_ar >>> 16).toNat ≤ 3 := by
                             have : (nr.op_ar >>> 16).toNat ≠ 4 := fun h =>
                               harNe4 (BitVec.eq_of_toNat_eq h)
@@ -724,10 +674,8 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                 · exact herr0
                           · -- Prove 4-way arity framing check establishes `RawOpFramedAt`:
                             obtain ⟨RnF, hmNF⟩ := focus_rawNodeRec hdag hselfLt hhm.elim
-                            c0_hstraight
-                            refine wp_jnz_split (fun har0Raw => ?_) (fun hNotAr0Raw => ?_)
-                            · have har0 : (nr.op_ar >>> 16) = 0#32 := beq_iff_eq.mp har0Raw
-                              sym =>
+                            fguard_split har0 harNe0
+                            · sym =>
                                 fsteps
                                 all_goals ftactic => try exact herr0
                                 tactic =>
@@ -737,16 +685,12 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                   cases hisC : (isCertW != 0#32) <;>
                                     (rw [hisC] at hsortLt
                                      exact ⟨hsortLt, harLe3, Or.inl ⟨har0, ha0z, ha1z⟩⟩)
-                            · have harNe0 : (nr.op_ar >>> 16) ≠ 0#32 :=
-                                beq_eq_false_iff_ne.mp hNotAr0Raw
-                              refine wp_join_same (ts := [])
+                            · refine wp_join_same (ts := [])
                                 (fun () => RawOpFramedAt (isCertW != 0#32) in0 cert selfId.toNat)
                                 (fun _ () h => hJFr () h)
                                 (fun _jFr1 hJFr1 => ?_)
-                              dsimp only; c0_hstraight
-                              refine wp_jnz_split (fun har1Raw => ?_) (fun hNotAr1Raw => ?_)
-                              · have har1 : (nr.op_ar >>> 16) = 1#32 := beq_iff_eq.mp har1Raw
-                                sym =>
+                              dsimp only; fguard_split har1 harNe1
+                              · sym =>
                                   fsteps
                                   all_goals ftactic => try exact herr0
                                   tactic =>
@@ -758,16 +702,12 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                       (rw [hisC] at hsortLt
                                        exact ⟨hsortLt, harLe3,
                                          Or.inr (Or.inl ⟨har1, ha0Lt, ha1z⟩)⟩)
-                              · have harNe1 : (nr.op_ar >>> 16) ≠ 1#32 :=
-                                  beq_eq_false_iff_ne.mp hNotAr1Raw
-                                refine wp_join_same (ts := [])
+                              · refine wp_join_same (ts := [])
                                   (fun () => RawOpFramedAt (isCertW != 0#32) in0 cert selfId.toNat)
                                   (fun _ () h => hJFr1 () h)
                                   (fun _jFr2 hJFr2 => ?_)
-                                dsimp only; c0_hstraight
-                                refine wp_jnz_split (fun har2Raw => ?_) (fun hNotAr2Raw => ?_)
-                                · have har2 : (nr.op_ar >>> 16) = 2#32 := beq_iff_eq.mp har2Raw
-                                  sym =>
+                                dsimp only; fguard_split har2 harNe2
+                                · sym =>
                                     fsteps
                                     all_goals ftactic => try exact herr0
                                     tactic =>
@@ -780,9 +720,7 @@ public theorem cpc_check_one_node_wp (Γ : Env)
                                         (rw [hisC] at hsortLt
                                          exact ⟨hsortLt, harLe3,
                                            Or.inr (Or.inr (Or.inl ⟨har2, ha0Lt, ha1Lt⟩))⟩)
-                                · have harNe2 : (nr.op_ar >>> 16) ≠ 2#32 :=
-                                    beq_eq_false_iff_ne.mp hNotAr2Raw
-                                  have har3 : (nr.op_ar >>> 16) = 3#32 := by
+                                · have har3 : (nr.op_ar >>> 16) = 3#32 := by
                                     apply BitVec.eq_of_toNat_eq
                                     have : (nr.op_ar >>> 16).toNat ≠ 0 := fun h =>
                                       harNe0 (BitVec.eq_of_toNat_eq h)

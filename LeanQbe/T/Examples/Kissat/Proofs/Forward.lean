@@ -54,7 +54,7 @@ public theorem specs_sigs :
     Spec.Forward.specs.map SpecEntry.sig = Src.Forward.fns.map Fn.sig := rfl
 
 public theorem specs_noExit :
-    Spec.Forward.specs.all SpecEntry.noExit = true := Spec.Forward.specs_noExit
+    Spec.Forward.specs.all SpecEntry.noExit = true := rfl
 
 public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
   intro Γ hDeps hOwn
@@ -68,8 +68,11 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     SpecTable.has_at hCl 4 rfl (by xfree)
   have hAddBin : Γ.Has "kissat_new_binary_clause" Spec.Clause.addBinTopSpec :=
     SpecTable.has_at hCl 3 rfl (by xfree)
-  have hFlushU := Spec.Dense.has_kissat_dense_flush_units hDn
-  have hMarkRem := Spec.Dense.has_kissat_forward_mark_removed_clause hDn
+  have hFlushU : Γ.Has "kissat_dense_flush_units" Spec.Dense.denseFlushUnitsSpec :=
+    SpecTable.has_at hDn 9 rfl (by xfree)
+  have hMarkRem : Γ.Has "kissat_forward_mark_removed_clause"
+      Spec.Dense.forwardMarkRemovedClauseSpec :=
+    SpecTable.has_at hDn 10 rfl (by xfree)
   have hDec : Γ.Has "kissat_dec_clause_count" Spec.Limits.decClauseCountSpec :=
     SpecTable.has_at hLim 13 rfl (by xfree)
   have hMarkAdd : Γ.Has "kissat_mark_added_literal" Spec.Limits.markAddedLiteralSpec :=
@@ -78,13 +81,22 @@ public theorem cert : SegCert deps Src.Forward.fns Spec.Forward.specs := by
     SpecTable.has_at hExt 0 rfl (by unfold Spec.Watch.factorFlushLargeSpec; xfree)
   have hPush : Γ.Has "kissat_push_watch" pushWatchSpec :=
     SpecTable.has_at hExt 1 rfl pushWatchSpec_xfree
-  have hDedup := Spec.Forward.has_kissat_remove_duplicated_binaries hOwn
-  have hFlushL := Spec.Forward.has_kissat_forward_flush_large hOwn
-  have hRec := Spec.Forward.has_kissat_forward_reconnect_irredundant hOwn
-  have hScan := Spec.Forward.has_kissat_forward_scan_literal hOwn
-  have hChk := Spec.Forward.has_kissat_forward_check_clause hOwn
-  have hConn := Spec.Forward.has_kissat_forward_connect_subsumer hOwn
-  have hCol := Spec.Forward.has_kissat_forward_collect_and_sort hOwn
+  have hDedup : Γ.Has "kissat_remove_duplicated_binaries"
+      Spec.Forward.removeDuplicatedBinariesSpec :=
+    SpecTable.has_at hOwn 0 rfl (by xfree)
+  have hFlushL : Γ.Has "kissat_forward_flush_large" Spec.Forward.forwardFlushLargeSpec :=
+    SpecTable.has_at hOwn 1 rfl (by xfree)
+  have hRec : Γ.Has "kissat_forward_reconnect_irredundant"
+      Spec.Forward.forwardReconnectIrredundantSpec :=
+    SpecTable.has_at hOwn 2 rfl (by xfree)
+  have hScan : Γ.Has "kissat_forward_scan_literal" Spec.Forward.forwardScanLiteralSpec :=
+    SpecTable.has_at hOwn 3 rfl (by xfree)
+  have hChk : Γ.Has "kissat_forward_check_clause" Spec.Forward.forwardCheckClauseSpec :=
+    SpecTable.has_at hOwn 4 rfl (by xfree)
+  have hConn : Γ.Has "kissat_forward_connect_subsumer" Spec.Forward.forwardConnectSubsumerSpec :=
+    SpecTable.has_at hOwn 5 rfl (by xfree)
+  have hCol : Γ.Has "kissat_forward_collect_and_sort" Spec.Forward.forwardCollectAndSortSpec :=
+    SpecTable.has_at hOwn 6 rfl (by xfree)
   simp only [Src.Forward.fns, Spec.Forward.specs]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, trivial⟩
   · exact ⟨⟨rfl, rfl, rfl⟩, kissat_remove_duplicated_binaries_wp Γ hUnit⟩
