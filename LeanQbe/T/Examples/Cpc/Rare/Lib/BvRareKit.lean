@@ -1529,142 +1529,125 @@ theorem den_iff_bvsdivo {tm : TheoryModel} {si : SemInst tm} (a b : Pat)
       PatDenotes tm si a ⟨.bv w, x⟩ ∧ PatDenotes tm si b ⟨.bv w, y⟩ ∧
       v = ⟨.bool, Ops.Bv.bvsdivo x y⟩ := den_iff_cmp_aux (op := .bvsdivo) rfl rfl a b v
 
-macro_rules
-  | `(tactic| kit_theory_wf) => `(tactic| rare_theory_wf)
+syntax (name := kitBvBindRegTac) "kit_bv_bind_reg" num : tactic
+syntax (name := kitBvElimEqsTac) "kit_bv_elim_eqs" : tactic
+syntax (name := kitBvUnifyRegsTac) "kit_bv_unify_regs" : tactic
+syntax (name := kitBv1CasesTac) "kit_bv1_cases" : tactic
+syntax (name := kitBv1Cases2Tac) "kit_bv1_cases2" : tactic
+syntax (name := kitBvPrepTac) "kit_bv_prep" : tactic
 
-syntax "kit_bv_bind_reg" num : tactic
-macro_rules
-  | `(tactic| kit_bv_bind_reg $r:num) => `(tactic| (
-      repeat' (
-        revert ‹SemInst.terms _ $r = some _›; intro _ht
-        first
-          | (have _i := ‹TermRegVal _ $r _›
-             have _ := Option.some.inj (_i.eq_some.symm.trans _ht)
+fc_simp_set! kitBvDenIffSet := [
+  den_iff_withBvWidth, den_iff_bvnot, den_iff_bvneg, den_iff_bvnego, den_iff_ubvToInt,
+  den_iff_bvand2, den_iff_bvor2, den_iff_bvxor2, den_iff_bvadd2, den_iff_bvmul2, den_iff_bvsub,
+  den_iff_bvudiv, den_iff_bvurem, den_iff_bvsdiv, den_iff_bvsrem, den_iff_bvsmod,
+  den_iff_bvshl, den_iff_bvlshr, den_iff_bvashr, den_iff_bvcomp, den_iff_bvconcat,
+  den_iff_bvextract, den_iff_bvZeroExt, den_iff_bvSignExt, den_iff_bvRotL, den_iff_bvRotR,
+  den_iff_intToBv, den_iff_intGe, den_iff_bvult, den_iff_bvule, den_iff_bvugt,
+  den_iff_bvuaddo, den_iff_bvsaddo, den_iff_bvusubo, den_iff_bvssubo, den_iff_bvsdivo,
+  den_iff_eq, den_iff_ite, den_iff_bvlit, den_iff_num_nat, den_iff_numx_lit0,
+  den_iff_numx_lit0_any, den_iff_bvxZero, den_iff_bvxOnes, den_iff_bvxOne, den_iff_bvxVal11,
+  den_iff_bvxVal01, den_iff_var]
+
+fc_recipe! kitBvBindRegR (r) := "
+  repeat' (
+    revert ‹SemInst.terms _ $r = some _›; intro _ht
+    first | (have _i := ‹TermRegVal _ $r _›; have _ := Option.some.inj (_i.eq_some.symm.trans _ht)
              clear _i _ht)
           | (haveI : TermRegVal _ $r _ := ⟨_ht⟩; clear _ht))
-      repeat' (
-        revert ‹SemInst.nums _ $r = some _›; intro _hn
-        first
-          | (have _i := ‹NumRegVal _ $r _›
-             have _ := Option.some.inj (_i.eq_some.symm.trans _hn)
+  repeat' (
+    revert ‹SemInst.nums _ $r = some _›; intro _hn
+    first | (have _i := ‹NumRegVal _ $r _›; have _ := Option.some.inj (_i.eq_some.symm.trans _hn)
              clear _i _hn)
-          | (haveI : NumRegVal _ $r _ := ⟨_hn⟩; clear _hn))))
+          | (haveI : NumRegVal _ $r _ := ⟨_hn⟩; clear _hn))"
 
-syntax "kit_bv_elim_eqs" : tactic
-macro_rules
-  | `(tactic| kit_bv_elim_eqs) => `(tactic| (
-      try subst_vars
-      repeat' (first
-        | (revert ‹(⟨SmtSort.int, Int.ofNat _⟩ : DynVal _ _ _) = ⟨SmtSort.int, Int.ofNat _⟩›
-           intro _h
-           have _hEq := Int.ofNat.inj (eq_of_heq (Sigma.mk.inj _h).2); clear _h
-           try subst _hEq)
-        | (revert ‹(⟨_, _⟩ : DynVal _ _ _) = ⟨_, _⟩›; intro _h
-           first
-             | (apply elim_dyn_same _h; clear _h; intro _hEq; try subst _hEq)
-             | (apply elim_dyn_bv_eq _h; clear _h; intro _hw _hEq
-                first | subst _hw | cases _hw
-                dsimp only [BitVec.cast_eq] at _hEq
-                try subst _hEq)
-             | (apply elim_dyn_any_eq _h; clear _h; intro _hσ _hEq
-                first | subst _hσ | cases _hσ
-                dsimp only at _hEq
-                try subst _hEq)))
-      try subst_vars))
+fc_recipe! kitBvElimEqsR := "
+  try subst_vars
+  repeat' (first
+    | (revert ‹(⟨SmtSort.int, Int.ofNat _⟩ : DynVal _ _ _) = ⟨SmtSort.int, Int.ofNat _⟩›; intro _h
+       have _hEq := Int.ofNat.inj (eq_of_heq (Sigma.mk.inj _h).2); clear _h; try subst _hEq)
+    | (revert ‹(⟨_, _⟩ : DynVal _ _ _) = ⟨_, _⟩›; intro _h
+       first
+         | (apply elim_dyn_same _h; clear _h; intro _hEq; try subst _hEq)
+         | (apply elim_dyn_bv_eq _h; clear _h; intro _hw _hEq; first | subst _hw | cases _hw
+            dsimp only [BitVec.cast_eq] at _hEq; try subst _hEq)
+         | (apply elim_dyn_any_eq _h; clear _h; intro _hσ _hEq; first | subst _hσ | cases _hσ
+            dsimp only at _hEq; try subst _hEq)))
+  try subst_vars"
 
-syntax "kit_bv_unify_regs" : tactic
-macro_rules
-  | `(tactic| kit_bv_unify_regs) => `(tactic| (
-      kit_bv_elim_eqs
-      kit_bv_bind_reg 0
-      kit_bv_bind_reg 1
-      kit_bv_bind_reg 2
-      kit_bv_bind_reg 3
-      kit_bv_bind_reg 4
-      kit_bv_elim_eqs))
+fc_recipe! kitBvUnifyRegsR := "
+  kit_bv_elim_eqs; kit_bv_bind_reg 0; kit_bv_bind_reg 1
+  kit_bv_bind_reg 2; kit_bv_bind_reg 3; kit_bv_bind_reg 4; kit_bv_elim_eqs"
 
-syntax "kit_bv1_cases" : tactic
-macro_rules
-  | `(tactic| kit_bv1_cases) => `(tactic| (
-      try apply congrArg (Sigma.mk _)
-      rcases bv1_reg_cases (si := ‹SemInst _›) 0 with _h0 | _h0 <;>
-        simp [_h0, Ops.Core.smtIte, Ops.Bv.bvnot]))
+fc_recipe! kitBv1CasesR := "
+  try apply congrArg (Sigma.mk _)
+  rcases bv1_reg_cases (si := ‹SemInst _›) 0 with _h0 | _h0 <;>
+    simp [_h0, Ops.Core.smtIte, Ops.Bv.bvnot]"
 
-syntax "kit_bv1_cases2" : tactic
-macro_rules
-  | `(tactic| kit_bv1_cases2) => `(tactic| (
-      try apply congrArg (Sigma.mk _)
-      rcases bv1_reg_cases (si := ‹SemInst _›) 0 with _h0 | _h0 <;>
-        rcases bv1_reg_cases (si := ‹SemInst _›) 1 with _h1 | _h1 <;>
-          simp [_h0, _h1, Ops.Core.smtIte, Ops.Bv.bvand, Ops.Bv.bvnot]))
+fc_recipe! kitBv1Cases2R := "
+  try apply congrArg (Sigma.mk _)
+  rcases bv1_reg_cases (si := ‹SemInst _›) 0 with _h0 | _h0 <;>
+    rcases bv1_reg_cases (si := ‹SemInst _›) 1 with _h1 | _h1 <;>
+      simp [_h0, _h1, Ops.Core.smtIte, Ops.Bv.bvand, Ops.Bv.bvnot]"
 
-syntax "kit_bv_prep" : tactic
-macro_rules
-  | `(tactic| kit_bv_prep) => `(tactic| (
-      intro _tm _si _hg _hp _vL _vR _hL _hR _hsort
-      clear _hsort
-      dsimp only [mkRewriteRule] at _hg _hp _hL _hR
-      simp only [
-        den_iff_withBvWidth,
-        den_iff_bvnot, den_iff_bvneg, den_iff_bvnego, den_iff_ubvToInt,
-        den_iff_bvand2, den_iff_bvor2, den_iff_bvxor2, den_iff_bvadd2, den_iff_bvmul2,
-        den_iff_bvsub,
-        den_iff_bvudiv, den_iff_bvurem, den_iff_bvsdiv, den_iff_bvsrem, den_iff_bvsmod,
-        den_iff_bvshl, den_iff_bvlshr, den_iff_bvashr,
-        den_iff_bvcomp, den_iff_bvconcat, den_iff_bvextract,
-        den_iff_bvZeroExt, den_iff_bvSignExt, den_iff_bvRotL, den_iff_bvRotR,
-        den_iff_intToBv, den_iff_intGe,
-        den_iff_bvult, den_iff_bvule, den_iff_bvugt,
-        den_iff_bvuaddo, den_iff_bvsaddo, den_iff_bvusubo, den_iff_bvssubo, den_iff_bvsdivo,
-        den_iff_eq, den_iff_ite,
-        den_iff_bvlit, den_iff_num_nat, den_iff_numx_lit0, den_iff_numx_lit0_any,
-        den_iff_bvxZero, den_iff_bvxOnes, den_iff_bvxOne, den_iff_bvxVal11, den_iff_bvxVal01,
-        den_iff_var
-      ] at _hL
-      revert _hg _hp _hR
-      repeat' (first
-        | (revert ‹∃ _, _›; intro _hE; rcases _hE with ⟨_, _⟩)
-        | (revert ‹_ ∧ _›; intro _hA; rcases _hA with ⟨_, _⟩))
-      intro _hg _hp _hR
-      try simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at _hg
-      try simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at _hp
-      repeat' (apply elim_and _hg; clear _hg; intro _ _hg)
-      repeat' (first
-        | (rcases den_withBvWidth_guard _hR with ⟨_, _hR⟩)
-        | (rcases den_withNumv_guard _hR with ⟨_, _hR⟩))
-      try (rcases den_bvconcat _hR with ⟨_, _, _, _, _hR1, _hR2, -⟩
-           rcases den_bvlit_nat _hR1 with ⟨_, _, _, _, _, _, _, _⟩
-           clear _hR1 _hR2)
-      kit_bv_unify_regs
-      repeat' (first
-        | (revert ‹SemGuardHolds _tm _si (gWidth _ _)›; intro _g
-           rcases sg_gWidth_of_bv _g with ⟨_, _hwPos, _⟩
-           haveI : PosNat _ := ⟨_hwPos⟩; clear _g; kit_bv_unify_regs)
-        | (revert ‹SemGuardHolds _tm _si (gNumv _ _)›; intro _g
-           first
-             | (rcases sg_gNumv_of_int _g with ⟨_, _⟩; clear _g; kit_bv_unify_regs)
+fc_recipe! kitBvPrepR := "
+  intro _tm _si _hg _hp _vL _vR _hL _hR _hsort; clear _hsort
+  dsimp only [mkRewriteRule] at _hg _hp _hL _hR; fsimp [kitBvDenIffSet] at _hL
+  revert _hg _hp _hR
+  repeat' (first | (revert ‹∃ _, _›; intro _hE; rcases _hE with ⟨_, _⟩)
+                 | (revert ‹_ ∧ _›; intro _hA; rcases _hA with ⟨_, _⟩))
+  intro _hg _hp _hR
+  try simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at _hg
+  try simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at _hp
+  repeat' (apply elim_and _hg; clear _hg; intro _ _hg)
+  repeat' (first | (rcases den_withBvWidth_guard _hR with ⟨_, _hR⟩)
+                 | (rcases den_withNumv_guard _hR with ⟨_, _hR⟩))
+  try (rcases den_bvconcat _hR with ⟨_, _, _, _, _hR1, _hR2, -⟩
+       rcases den_bvlit_nat _hR1 with ⟨_, _, _, _, _, _, _, _⟩; clear _hR1 _hR2)
+  kit_bv_unify_regs
+  repeat' (first
+    | (revert ‹SemGuardHolds _tm _si (gWidth _ _)›; intro _g
+       rcases sg_gWidth_of_bv _g with ⟨_, _hwPos, _⟩
+       haveI : PosNat _ := ⟨_hwPos⟩; clear _g; kit_bv_unify_regs)
+    | (revert ‹SemGuardHolds _tm _si (gNumv _ _)›; intro _g
+       first | (rcases sg_gNumv_of_int _g with ⟨_, _⟩; clear _g; kit_bv_unify_regs)
              | (rcases sg_gNumv_of_bvlit ‹_ < 2 ^ _› _g with ⟨_, _⟩; clear _g; kit_bv_unify_regs)))
-      try rw [patVal_eq _hR]
-      repeat' (first
-        | (revert ‹SemGuardHolds _tm _si (gLitZero _)›; intro _g
-           have _hz := sg_gLitZero_of_reg _g; clear _g; rw [_hz] at *; clear _hz)
-        | (revert ‹SemGuardHolds _tm _si (gLitOnes _)›; intro _g
-           have _ho := sg_gLitOnes_bv _g; clear _g; rw [_ho] at *; clear _ho)
-        | (revert ‹SemGuardHolds _tm _si (gLitPow2 _ _)›; intro _g
-           have _hp2 := sg_gLitPow2_bv _g; clear _g; rw [_hp2] at *; clear _hp2)
-        | (revert ‹SemGuardHolds _tm _si (gNumLt _ _)›; intro _g
-           have _ := sg_gNumLt _g; clear _g)
-        | (revert ‹SemGuardHolds _tm _si (gNumLe _ _)›; intro _g
-           have _ := sg_gNumLe _g; clear _g)
-        | (revert ‹SemGuardHolds _tm _si (gNumEq _ _)›; intro _g
-           have _ := sg_gNumEq _g; clear _g)
-        | (revert ‹SemGuardHolds _tm _si (gNumNe _ _)›; intro _g
-           have _ := sg_gNumNe _g; clear _g))
-      try (rcases _hp with ⟨_vp, _hvpDen, _hvpHolds⟩
-           try have _ := den_prem_pow2_lt rfl _hvpDen
-           rw [patVal_eq _hvpDen] at _hvpHolds
-           dsimp only [dynHolds] at _hvpHolds
-           clear _hvpDen _vp)))
+  try rw [patVal_eq _hR]
+  repeat' (first
+    | (revert ‹SemGuardHolds _tm _si (gLitZero _)›; intro _g
+       have _hz := sg_gLitZero_of_reg _g; clear _g; rw [_hz] at *; clear _hz)
+    | (revert ‹SemGuardHolds _tm _si (gLitOnes _)›; intro _g
+       have _ho := sg_gLitOnes_bv _g; clear _g; rw [_ho] at *; clear _ho)
+    | (revert ‹SemGuardHolds _tm _si (gLitPow2 _ _)›; intro _g
+       have _hp2 := sg_gLitPow2_bv _g; clear _g; rw [_hp2] at *; clear _hp2)
+    | (revert ‹SemGuardHolds _tm _si (gNumLt _ _)›; intro _g; have _ := sg_gNumLt _g; clear _g)
+    | (revert ‹SemGuardHolds _tm _si (gNumLe _ _)›; intro _g; have _ := sg_gNumLe _g; clear _g)
+    | (revert ‹SemGuardHolds _tm _si (gNumEq _ _)›; intro _g; have _ := sg_gNumEq _g; clear _g)
+    | (revert ‹SemGuardHolds _tm _si (gNumNe _ _)›; intro _g; have _ := sg_gNumNe _g; clear _g))
+  try (rcases _hp with ⟨_vp, _hvpDen, _hvpHolds⟩; try have _ := den_prem_pow2_lt rfl _hvpDen
+       rw [patVal_eq _hvpDen] at _hvpHolds; dsimp only [dynHolds] at _hvpHolds; clear _hvpDen _vp)"
+
+end
+
+meta section
+
+open Lean Elab Tactic
+
+private def bvKitRunRecipe (nm : Name) (args : Array Syntax := #[]) : TacticM Unit :=
+  LeanQbe.T.FC.Ext.evalTacFrecipeImpl
+    (mkIdent (`LeanQbe.T.Examples.Cpc.Rare.Lib.BvRareKit ++ nm)) args
+
+@[tactic kitBvBindRegTac] public def evalKitBvBindReg : Tactic :=
+  fun stx => bvKitRunRecipe `kitBvBindRegR #[stx[1]]
+@[tactic kitBvElimEqsTac] public def evalKitBvElimEqs : Tactic :=
+  fun _ => bvKitRunRecipe `kitBvElimEqsR
+@[tactic kitBvUnifyRegsTac] public def evalKitBvUnifyRegs : Tactic :=
+  fun _ => bvKitRunRecipe `kitBvUnifyRegsR
+@[tactic kitBv1CasesTac] public def evalKitBv1Cases : Tactic :=
+  fun _ => bvKitRunRecipe `kitBv1CasesR
+@[tactic kitBv1Cases2Tac] public def evalKitBv1Cases2 : Tactic :=
+  fun _ => bvKitRunRecipe `kitBv1Cases2R
+@[tactic kitBvPrepTac] public def evalKitBvPrep : Tactic :=
+  fun _ => bvKitRunRecipe `kitBvPrepR
 
 end
 
