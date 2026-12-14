@@ -9,6 +9,7 @@ public import LeanQbe.T.InlinePlanLemmas
 public import LeanQbe.T.Examples.Kissat.Src.Full
 public import LeanQbe.T.Examples.Cec.KissatLinkMod
 public import LeanQbe.T.Examples.Cec.KissatLinkSpec
+import LeanQbe.T.Examples.Cec.KissatSigs
 import LeanQbe.T.Examples.Kissat.Proofs.Full
 public import LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 public import LeanQbe.T.Examples.Bitblast.Src.Split
@@ -42,6 +43,7 @@ open LeanQbe.T.Examples.Kissat.Proofs.Full
 open LeanQbe.T.Examples.Kissat.Build.Oracle.FullPlan
 open LeanQbe.T.Examples.Bitblast.Src.Split
 open LeanQbe.T.Examples.Bitblast.Spec.Tseitin
+open LeanQbe.T.Examples.Cec.KissatSigs
 open LeanQbe.T.Examples.Cec.Ref
 open LeanQbe.T.Examples.Cec.Src.Module
 open LeanQbe.T.Examples.Cec.Spec
@@ -69,20 +71,7 @@ and `bbCoreEnvX`. -/
 @[expose] def cecPlanLinkedEnv : Env :=
   cecLinkedEnvOf (kissatModule.inlinePlan fullPlan)
 
-/-! ## 2. Name Disjointness & Extern Signature Resolution -/
-
-private def isBvName (s : String) : Bool :=
-  match s.toByteArray.data.toList with
-  | b0 :: b1 :: b2 :: _ =>
-    b0.toBitVec.toNat == 98 && b1.toBitVec.toNat == 118 && b2.toBitVec.toNat == 95
-  | _ => false
-
-private def isCecName (s : String) : Bool :=
-  match s.toByteArray.data.toList with
-  | b0 :: b1 :: b2 :: b3 :: _ =>
-    b0.toBitVec.toNat == 99 && b1.toBitVec.toNat == 101 &&
-    b2.toBitVec.toNat == 99 && b3.toBitVec.toNat == 95
-  | _ => false
+/-! ## 2. Name Disjointness (`Cec.KissatSigs`) -/
 
 private theorem bb_all_bv_not_cec :
     (bbCoreModule.fns.map Fn.name).all (fun s => isBvName s && !isCecName s) = true := by
@@ -125,109 +114,9 @@ private theorem cec_disj_bb :
   rw [h1] at h2
   cases h2.2
 
-private theorem mem_fn_sig_of_getElem? {fs : List Fn} {i : Nat} {fn : Fn}
-    (h : fs[i]? = some fn) : fn.sig ∈ fs.map Fn.sig :=
-  List.mem_map.mpr ⟨fn, List.mem_of_getElem? h, rfl⟩
-
-private theorem sig_bb_hash_pair :
-    ("bv_hash_pair", [i32, i32], [i32]) ∈ bbCoreModule.fns.map Fn.sig :=
-  List.mem_map.mpr ⟨bvHashPairFn, bvHashPairFn_mem_bbCore, rfl⟩
-
-private theorem sig_bb_dec_len :
-    ("bv_dec_len", [i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  mem_fn_sig_of_getElem?
-    (rfl : bbCoreModule.fns[16]? =
-      some ⟨"bv_dec_len", [i32], [i64], Bitblast.Src.Tseitin.bv_dec_len_body⟩)
-
-private theorem sig_bb_lit_bytes :
-    ("bv_lit_bytes", [i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  mem_fn_sig_of_getElem?
-    (rfl : bbCoreModule.fns[17]? =
-      some ⟨"bv_lit_bytes", [i32], [i64], Bitblast.Src.Tseitin.bv_lit_bytes_body⟩)
-
-private theorem sig_bb_write_lit :
-    ("bv_write_lit", [i64, i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  mem_fn_sig_of_getElem?
-    (rfl : bbCoreModule.fns[19]? =
-      some ⟨"bv_write_lit", [i64, i32], [i64], Bitblast.Src.Tseitin.bv_write_lit_body⟩)
-
-private theorem sig_bb_write_dimacs_hdr :
-    ("bv_write_dimacs_hdr", [i64, i32, i32], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  mem_fn_sig_of_getElem?
-    (rfl : bbCoreModule.fns[20]? =
-      some ⟨"bv_write_dimacs_hdr", [i64, i32, i32], [i64],
-        Bitblast.Src.Tseitin.bv_write_dimacs_hdr_body⟩)
-
-private theorem sig_bb_write_clause_end :
-    ("bv_write_clause_end", [i64], [i64]) ∈ bbCoreModule.fns.map Fn.sig :=
-  mem_fn_sig_of_getElem?
-    (rfl : bbCoreModule.fns[21]? =
-      some ⟨"bv_write_clause_end", [i64], [i64], Bitblast.Src.Tseitin.bv_write_clause_end_body⟩)
-
-private theorem mem_kissatFns_of_internal {fn : Fn} (h : fn ∈ Kissat.Src.Internal.fns) :
-    fn ∈ kissatModule.fns := by
-  rw [kissatModule_fns]
-  unfold kissatFns
-  iterate 30 apply List.mem_append_left
-  exact List.mem_append_right _ h
-
-private theorem mem_kissatFns_of_kitten {fn : Fn} (h : fn ∈ Kissat.Src.Kitten.fns) :
-    fn ∈ kissatModule.fns := by
-  rw [kissatModule_fns]
-  unfold kissatFns
-  iterate 10 apply List.mem_append_left
-  exact List.mem_append_right _ h
-
-private theorem sig_k_init_ws :
-    ("kissat_init_workspace", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kissat_init_workspace", [i64, i64, i64, i64, i64], [i64],
-        Kissat.Src.Internal.kissat_init_workspace_body⟩,
-     mem_kissatFns_of_internal (List.mem_of_getElem? (rfl : Kissat.Src.Internal.fns[11]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_max_vars :
-    ("kitten_max_vars", [i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_max_vars", [i64], [i64], Kissat.Src.Kitten.kitten_max_vars_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[0]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_init :
-    ("kitten_init", [i64, i32], []) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_init", [i64, i32], [], Kissat.Src.Kitten.kitten_init_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[2]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_add_clause :
-    ("kitten_add_clause", [i64, i64, i32], [.bool]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_add_clause", [i64, i64, i32], [.bool], Kissat.Src.Kitten.kitten_add_clause_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[5]? = _)),
-     rfl⟩
-
-private theorem sig_k_kitten_solve :
-    ("kitten_solve", [i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr
-    ⟨⟨"kitten_solve", [i64, i64], [i64], Kissat.Src.Kitten.kitten_solve_body⟩,
-     mem_kissatFns_of_kitten (List.mem_of_getElem? (rfl : Kissat.Src.Kitten.fns[14]? = _)),
-     rfl⟩
-
-private theorem sig_k_solve_bytes :
-    ("kissat_solve_bytes", [i64, i64, i64, i64, i64], [i64]) ∈ kissatModule.fns.map Fn.sig :=
-  List.mem_map.mpr ⟨fullSolveBytesFn, fullSolveBytesFn_mem, rfl⟩
-
-private theorem names_eq_of_fnSigs_eq {K : Module}
-    (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
-    K.fns.map Fn.name = kissatModule.fns.map Fn.name := by
-  have := congrArg (List.map Prod.fst) hSigs
-  simpa [List.map_map, Function.comp_def, Fn.sig] using this
-
 /-! ## 3. Parametric & Instantiated `ModuleOk` Theorems -/
 
-/-- Step 1: Link `(K, kissatFullEnv)` with `(bbCoreModule, bbCoreEnvX)`. -/
-theorem cecKbCore_moduleOk (K : Module)
+private theorem cecKbCore_moduleOk (K : Module)
     (hOk : ModuleOk kissatFullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig) :
     ModuleOk (cecKbCoreEnvOf K) (cecKbCoreModOf K) := by
@@ -365,9 +254,7 @@ theorem cecLinkedEnvOf_cecCheckBytesSpec (K : Module)
       ⟨"cec_check_bytes", [i64, i64, i64, i64, i64, i64], [i64], cecCheckBytesSpec, true⟩
       rfl (fun _ _ _ _ hs => hs) xs m Q X h)
 
-/-- Parametric top-level linked WP soundness for `cec_check_bytes` under
-`Env.ofModule (cecLinkedModOf K) (cecLinkedEnvOf K)` (`XPost := False`). -/
-theorem cec_check_bytes_linked_sound_of (K : Module)
+private theorem cec_check_bytes_linked_sound_of (K : Module)
     (hOk : ModuleOk kissatFullEnv K) (hExt : K.externs = []) (hEx : K.exits = [])
     (hSigs : K.fns.map Fn.sig = kissatModule.fns.map Fn.sig)
     (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
@@ -414,30 +301,6 @@ theorem cec_check_bytes_linked_sound
       Src.Driver.cec_check_bytes_body
       (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False) :=
   cec_check_bytes_linked_sound_of kissatModule full_moduleOk rfl rfl rfl
-    probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs R m Q
-    hplen hhlen hwlen hm hQ
-
-/-- Closed plan-inlined top-level WP soundness for `cec_check_bytes` under
-`Env.ofModule cecPlanLinkedMod cecPlanLinkedEnv` (`0` externs, `0` exits, `XPost := False`). -/
-theorem cec_check_bytes_planLinked_sound
-    (probPtr probLen hintsPtr hintsLen workPtr workCap : BitVec 64)
-    (probBs hintsBs workBs : List UInt8) (R : Mem 64 → Prop) (m : Mem 64) (Q : Post [i64])
-    (hplen : probBs.length = probLen.toNat)
-    (hhlen : hintsBs.length = hintsLen.toNat)
-    (hwlen : workBs.length = workCap.toNat)
-    (hm : (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs ⋆ R) m)
-    (hQ : ∀ (res : BitVec 64) (workBs' : List UInt8) (m' : Mem 64),
-      workBs'.length = workCap.toNat →
-      (res = cecAccept64 ∨ res = cecSat64 ∨ res = cecReject64) →
-      (res = cecAccept64 → ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterEquiv p.toMiter) →
-      (res = cecSat64 → ∃ p : CecProb, parseCecProb probBs = some p ∧ MiterNonEquiv p.toMiter) →
-      (bytesMem probPtr probBs ⋆ bytesMem hintsPtr hintsBs ⋆ bytesMem workPtr workBs' ⋆ R) m' →
-      Q (res, ()) m') :
-    Func.wp (Env.ofModule cecPlanLinkedMod cecPlanLinkedEnv)
-      Src.Driver.cec_check_bytes_body
-      (probPtr, probLen, hintsPtr, hintsLen, workPtr, workCap, ()) m Q (fun _ _ _ _ => False) :=
-  cec_check_bytes_linked_sound_of (kissatModule.inlinePlan fullPlan)
-    (Module.inlinePlan_ok fullPlan full_moduleOk) rfl rfl kissatPlan_fnSigs_eq
     probPtr probLen hintsPtr hintsLen workPtr workCap probBs hintsBs workBs R m Q
     hplen hhlen hwlen hm hQ
 

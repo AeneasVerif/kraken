@@ -24,7 +24,6 @@ Proves `fd_parse_outs_wp` and `fd_emit_ands_wp` (`set_option framecalc.check tru
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs

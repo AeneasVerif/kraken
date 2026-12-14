@@ -25,7 +25,6 @@ Proves `fd_parse_aig_hdr_wp`, `fd_remap_gold_lit_wp`, `fd_remap_impl_lit_wp`,
 
 set_option autoImplicit false
 set_option framecalc.check true
-set_option framecalc.foldPk true
 set_option framecalc.canonAddr true
 
 namespace LeanQbe.T.Examples.Cec.FrontDoor.Proofs
