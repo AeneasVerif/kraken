@@ -741,7 +741,7 @@ theorem bao1x_mModeTrap_refines_mmioStep
     · unfold stepB; simp only [hIn, hPcNat, h2'', h4, hLo32', hImgW,
         show decode32 .RV32 0x0000_0073#32 = some ⟨.ECALL⟩ by decide,
         show (0x0000_0073#32 : BitVec 32).extractLsb' 0 2 = 3#2 by decide,
-        beq_self_eq_true, ↓reduceIte, Config.rv32imacM]
+        beq_self_eq_true, ↓reduceIte, Config.rv32imacM, Config.hasExt32, Bool.false_or]
       unfold execDecoded Instr.interp
       dsimp only [Config.bits, Config.ialign, Xlen.bits, Kraken.require_access]
       simp only [hPcEq, pc64_setWidth32', hPcEven, ↓reduceIte]
@@ -749,7 +749,7 @@ theorem bao1x_mModeTrap_refines_mmioStep
     · unfold stepB; simp only [hIn, hPcNat, h2'', h4, hLo32', hImgW,
         show decode32 .RV32 0x0010_0073#32 = some ⟨.EBREAK⟩ by decide,
         show (0x0010_0073#32 : BitVec 32).extractLsb' 0 2 = 3#2 by decide,
-        beq_self_eq_true, ↓reduceIte, Config.rv32imacM]
+        beq_self_eq_true, ↓reduceIte, Config.rv32imacM, Config.hasExt32, Bool.false_or]
       unfold execDecoded Instr.interp
       dsimp only [Config.bits, Config.ialign, Xlen.bits, Kraken.require_access]
       simp only [hPcEq, pc64_setWidth32', hPcEven, ↓reduceIte]
@@ -757,7 +757,8 @@ theorem bao1x_mModeTrap_refines_mmioStep
       simp only [show ("ebreak" == "ecall") = false by decide, beq_self_eq_true,
         Bool.false_eq_true, ↓reduceIte, hPcEq, pc64_setWidth32']; rfl
     · unfold stepB; simp only [hIn, hPcNat, h2'', h4, hLo32', hLo3, hImgW, hDecNone,
-        beq_self_eq_true, ↓reduceIte, Config.rv32imacM]; unfold evalEffectsMmio
+        beq_self_eq_true, ↓reduceIte, Config.rv32imacM, Config.hasExt32, Bool.false_or]
+      unfold evalEffectsMmio
       have hLenNe : ∀ (b tgt : String), tgt.length < 27 →
           ("stepB: illegal 32-bit word " ++ b == tgt) = false := fun b tgt hlt => by
         rw [beq_eq_false_iff_ne]; intro heq

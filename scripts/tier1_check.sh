@@ -194,9 +194,19 @@ if [ "$RUN_CORE" -eq 1 ]; then
     fi
   fi
   if [ "$RUN_BAO1X" -eq 1 ]; then
-    TIER1_TARGETS+=(Bao1xNetlistCore)
+    TIER1_TARGETS+=(
+      Bao1xNetlistCore
+      Bao1xBioNetlist
+      bio_netlist_locate_test
+      bio_elab_test
+    )
     if [ "$HOST_ARCH" = "x64" ]; then
-      TIER1_TARGETS+=(Bao1xNetlist)
+      TIER1_TARGETS+=(
+        Bao1xNetlist
+        Bao1xBioModuleCec
+        bio_module_cec_test
+        bio_mul_arisca_test
+      )
       add_manifest "$ROOT/scripts/headlines.d/tier1/bao1x.txt"
       if [ "$WITH_ORACLE" -eq 1 ]; then
         TIER1_TARGETS+=(Bao1xSyntheticCec)
@@ -204,6 +214,11 @@ if [ "$RUN_CORE" -eq 1 ]; then
         BAO1X_NETLIST_DIR="${BAOCHIP_NETLIST_DIR:-/tmp/bao1x_netlist}"
         if [ -f "${BAO1X_NETLIST_DIR}/vex-redacted-clean.v" ]; then
           TIER1_TARGETS+=(Bao1xLiveWholeChip)
+        fi
+        BAO1X_BIO_NETLIST_DIR="${BAOCHIP_BIO_NETLIST_DIR:-/tmp/bao1x_bio_netlist}"
+        if [ -f "${BAO1X_BIO_NETLIST_DIR}/bio_netlist_redacted.v" ] && \
+           ! grep -q "PLACEHOLDER_REPLACE_ME" "${BAO1X_BIO_NETLIST_DIR}/bio_netlist_redacted.v"; then
+          TIER1_TARGETS+=(Bao1xBioLiveWholeBlock)
         fi
       fi
     fi
@@ -245,6 +260,15 @@ if [ "$RUN_CORE" -eq 1 ]; then
   for m in "${EXTRA_MANIFESTS[@]+"${EXTRA_MANIFESTS[@]}"}"; do
     (cd "$ROOT/tier1" && timeout 300 lake env "$AUDIT_BIN" --allow-attest-obs "$m")
   done
+  if [ "$RUN_BAO1X" -eq 1 ]; then
+    echo "== [tier1] 3b. Bao1x BIO netlist-free unit & verified CEC tests =="
+    (cd "$ROOT/tier1" && timeout 120 .lake/build/bin/bio_netlist_locate_test)
+    (cd "$ROOT/tier1" && timeout 120 .lake/build/bin/bio_elab_test)
+    if [ "$HOST_ARCH" = "x64" ]; then
+      (cd "$ROOT/tier1" && timeout 120 .lake/build/bin/bio_module_cec_test)
+      (cd "$ROOT/tier1" && timeout 120 .lake/build/bin/bio_mul_arisca_test)
+    fi
+  fi
 fi
 
 if [ "$RUN_SUNDANCE" -eq 1 ]; then
