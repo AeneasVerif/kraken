@@ -97,11 +97,11 @@ checkers catch them fail-closed** rather than silently emitting corrupt solids:
 - **Fail-Closed Catch (Verified Live):** `brep_cert_check` returns `BREP_ERR_CERT_FAIL`
   (`Cond4: naked half-edge 4 on face 1 (no twin)`) AND live x86-64 `leanqbe_brep_check_sheet_topo` rejects the sheet.
 
-### `BUG04` — `BREP_NF_PRIMITIVE` Deg-4 Curved SSI Hang in `nfe_sgn_general` (`brep_exact_core.c:3153`)
+### `BUG04` — `BREP_NF_PRIMITIVE` Deg-4 Curved SSI Hang in `nfe_sgn_general` (`brep_exact_core.c:3153`) *(FIXED in Phase 2B)*
 - **Minimal Repro:** Construct `CylZ((0,0), r=12, z=[0,8])` in `BREP_NF_PRIMITIVE` (`16z^4 - 20z^2 + 5 = 0`) and
   sequentially union 3 spokes `[-3,3]x[0,20]x[0,8]` rotated by `0 deg`, `72 deg`, `144 deg` (or subtract `CylZ(0, r=4)`
-  from the `T53` pentagonal star). Spokes `k=0, 1` pass immediately (`BREP_OK`), while `k=2` hangs `> 120 s`.
-- **Exact Root Cause (via `gdb` backtrace):**
+  from the `T53` pentagonal star). Previously, spokes `k=0, 1` passed while `k=2` hung `> 120 s`.
+- **Exact Root Cause & Phase 2B Fix:**
   ```text
   #0 bi_divmod_abs (brep_exact_core.c:915) -> #1 bi_gcd -> #2 br_reduce -> #3 br_mul
   #4 qpoly_divmod (brep_exact_core.c:1802) -> #5 qpoly_xgcd (brep_exact_core.c:1839)
@@ -109,11 +109,14 @@ checkers catch them fail-closed** rather than silently emitting corrupt solids:
   #8 p1_eval_rat_sgn -> #9 ra_bisect_once -> #10 ra_refine_bits(..., 54)
   #11 p1_real_roots_quad_in_range (brep_exact_core.c:4947) -> ... -> uv_arrange_face
   ```
-  In `nfe_sgn` (line 3287), `thresh = 1e-9 * mag` for `BREP_NF_PRIMITIVE`. During the final ~25 bits of every 54-bit
+  In `nfe_sgn`, `thresh = 1e-9 * mag` for `BREP_NF_PRIMITIVE`. During the final ~25 bits of every 54-bit
   quadratic root bisection (`ra_refine_bits`), `|val| <= 1e-9 * mag`, falling through to `nfe_sgn_general`, which
-  **unconditionally runs `qpoly_xgcd(g_q, NULL, M_q, r_q, N)` over `Q[z]`** on unreduced multi-hundred-bit `BrepBigRat`
-  coefficients **before** attempting the fast certified 50-bit dyadic bracket at line 3202. Checking the dyadic bracket
-  on primitive integer `Z[z]` first (invoking `qpoly_xgcd` only when the bracket straddles `0`) will eliminate the hang.
+  previously ran `qpoly_xgcd(g_q, NULL, M_q, r_q, N)` over `Q[z]` unconditionally before checking the certified
+  dyadic bracket. **Fixed in Phase 2B:** `nfe_sgn_general` now clears denominators on `Z[z]` (zero-`bi_gcd` fast path
+  when `den == 1`) and runs up to 48 pure-integer certified dyadic Horner interval bisections (`zpoly_eval_dyadic_iv`)
+  BEFORE invoking `qpoly_xgcd`, preserving 100% mathematical exactness and full D5 dynamic splitting when the bracket
+  still straddles `0`. Verified in `phase2b_fuzz_regressions_test.c` (`R_BUG04a`: `>120s -> 0.74s`, `BREP_OK`, `WT=OK`,
+  FreeCAD `BRepCheck=OK` + `BOPCheck=OK`, `err=5.70e-16`; `R_BUG04b`: D5 reducible exactness over `(z^2-2)(z^2-3)`).
 
 ---
 

@@ -3120,36 +3120,236 @@ static i32 nfe_sgn_exact_closed(const BrepNumField *nf, const BrepNfElem *e) {
     return res;
 }
 
+/* Forward declarations for pure-integer dyadic polynomial evaluators (defined below nfe_sgn). */
+static i32  zpoly_eval_dyadic_sgn(const BrepBigInt *p, u32 deg, const BrepBigInt *m, u32 s);
+static void zpoly_eval_dyadic_iv(const BrepBigInt *p, u32 deg,
+                                 const BrepBigInt *a, const BrepBigInt *b, u32 s,
+                                 BrepBigInt *out_lo, BrepBigInt *out_hi);
+static void double_to_exact_dyadic(double x, BrepBigInt *num_out, i32 *exp_out);
+
 /* Exact sign of e(theta) for arbitrary primitive real field Q[z]/(M(z)) (deg 1..16)
- * with full D5 dynamic splitting when M(z) is squarefree but reducible! */
+ * with fast pure-integer certified dyadic bracket filtering BEFORE qpoly_xgcd,
+ * preserving full D5 dynamic splitting when M(z) is squarefree but reducible! */
 static i32 nfe_sgn_general(const BrepNumField *nf, const BrepNfElem *e) {
     const u32 N = BREP_NF_MAX_DEG + 1u;
-    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], r_q[BREP_NF_MAX_DEG + 1];
-    BrepBigRat g_q[BREP_NF_MAX_DEG + 1], h_q[BREP_NF_MAX_DEG + 1];
-    BrepBigInt Mz[BREP_NF_MAX_DEG + 1], gz[BREP_NF_MAX_DEG + 1], hz[BREP_NF_MAX_DEG + 1];
-    BrepBigInt rz[BREP_NF_MAX_DEG + 1];
+    if (e->deg == 0u) return 0;
+
+    BrepBigInt Mz[BREP_NF_MAX_DEG + 1], rz[BREP_NF_MAX_DEG + 1];
     for (u32 i = 0; i < N; i++) {
-        br_init(&M_q[i]); br_init(&r_q[i]); br_init(&g_q[i]); br_init(&h_q[i]);
-        bi_init(&Mz[i]);  bi_init(&gz[i]);  bi_init(&hz[i]);  bi_init(&rz[i]);
+        bi_init(&Mz[i]);
+        bi_init(&rz[i]);
     }
     BrepBigRat lo, hi, mid, vlo, vhi;
     br_init(&lo); br_init(&hi); br_init(&mid); br_init(&vlo); br_init(&vhi);
     br_copy(&lo, &nf->theta_lo);
     br_copy(&hi, &nf->theta_hi);
 
+    BrepBigInt da, db, dmid, ilo, ihi;
+    bi_init(&da); bi_init(&db); bi_init(&dmid); bi_init(&ilo); bi_init(&ihi);
+
+    BrepBigRat M_q[BREP_NF_MAX_DEG + 1], r_q[BREP_NF_MAX_DEG + 1];
+    BrepBigRat g_q[BREP_NF_MAX_DEG + 1], h_q[BREP_NF_MAX_DEG + 1];
+    BrepBigInt gz[BREP_NF_MAX_DEG + 1], hz[BREP_NF_MAX_DEG + 1];
+    bool q_inited = false;
+
     i32 res = 0;
-    nf_get_minpoly_q(nf, M_q);
-    for (u32 i = 0; i < e->deg && i < N; i++) br_copy(&r_q[i], nfe_at_c(e, i));
-    qpoly_divmod(NULL, r_q, r_q, M_q, N);
+    u32 dM = nf->deg;
+    if (dM == 0u || dM >= N) { res = 0; goto cleanup; }
+    nf_get_minpoly_bi(nf, Mz);
+    while (dM > 0u && Mz[dM].sign == 0) dM--;
+    if (dM == 0u) { res = 0; goto cleanup; }
 
-    i32 dr = qpoly_deg(r_q, N);
+    /* Find true degree of e */
+    i32 dr = -1;
+    for (u32 i = 0; i < e->deg && i < N; i++) {
+        if (!br_is_zero(nfe_at_c(e, i))) dr = (i32)i;
+    }
     if (dr < 0) { res = 0; goto cleanup; }
-    if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+    if (dr == 0) { res = nfe_at_c(e, 0)->num.sign; goto cleanup; }
 
-    u32 dM = 0u;
-    if (!qpoly_to_zpoly_primitive(Mz, &dM, NULL, M_q, N)) { res = 0; goto cleanup; }
+    /* Clear denominators of e (reducing mod M first only if deg(e) >= dM).
+     * Yields exact integer polynomial rz[0..drz] with sgn(e(x)) == r_sgn * sgn(rz(x)). */
+    u32 drz = 0u;
+    i32 r_sgn = 1;
+    if (dr >= (i32)dM) {
+        q_inited = true;
+        for (u32 i = 0; i < N; i++) {
+            br_init(&M_q[i]); br_init(&r_q[i]); br_init(&g_q[i]); br_init(&h_q[i]);
+            bi_init(&gz[i]);  bi_init(&hz[i]);
+        }
+        nf_get_minpoly_q(nf, M_q);
+        for (u32 i = 0; i < e->deg && i < N; i++) br_copy(&r_q[i], nfe_at_c(e, i));
+        qpoly_divmod(NULL, r_q, r_q, M_q, N);
+        dr = qpoly_deg(r_q, N);
+        if (dr < 0) { res = 0; goto cleanup; }
+        if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+        if (!qpoly_to_zpoly_primitive(rz, &drz, &r_sgn, r_q, N)) { res = 0; goto cleanup; }
+    } else {
+        drz = (u32)dr;
+        bool all_den1 = true;
+        for (u32 i = 0; i <= drz; i++) {
+            const BrepBigRat *cr = nfe_at_c(e, i);
+            if (cr->num.sign != 0 &&
+                (cr->den.len != 1u || bi_cdata(&cr->den)[0] != 1u)) {
+                all_den1 = false;
+                break;
+            }
+        }
+        if (all_den1) {
+            for (u32 i = 0; i <= drz; i++) bi_copy(&rz[i], &nfe_at_c(e, i)->num);
+        } else {
+            BrepBigInt lcm, g, q;
+            bi_init(&lcm); bi_init(&g); bi_init(&q);
+            bi_set_u64(&lcm, 1ULL);
+            for (u32 i = 0; i <= drz; i++) {
+                const BrepBigRat *cr = nfe_at_c(e, i);
+                if (cr->num.sign == 0) continue;
+                if (cr->den.len == 1u && bi_cdata(&cr->den)[0] == 1u) continue;
+                bi_gcd(&g, &lcm, &cr->den);
+                bi_divmod_abs(&q, NULL, &lcm, &g);
+                if (q.len > 0u) q.sign = 1;
+                bi_mul(&lcm, &q, &cr->den);
+                if (lcm.len > 0u) lcm.sign = 1;
+            }
+            for (u32 i = 0; i <= drz; i++) {
+                const BrepBigRat *cr = nfe_at_c(e, i);
+                if (cr->num.sign == 0) {
+                    bi_set_u64(&rz[i], 0ULL);
+                } else if (lcm.len == 1u && bi_cdata(&lcm)[0] == 1u) {
+                    bi_copy(&rz[i], &cr->num);
+                } else {
+                    bi_divmod_abs(&q, NULL, &lcm, &cr->den);
+                    if (q.len > 0u) q.sign = 1;
+                    bi_mul(&rz[i], &cr->num, &q);
+                }
+            }
+            bi_clear(&lcm); bi_clear(&g); bi_clear(&q);
+        }
+        r_sgn = 1;
+    }
+    if (drz == 0u) { res = r_sgn * rz[0].sign; goto cleanup; }
 
-    /* D5 dynamic splitting check: gcd(M, r) */
+    /* Exact rational endpoint check (sound even when M(z) is reducible!) */
+    i32 cmp_lohi = br_cmp(&lo, &hi);
+    if (cmp_lohi == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
+        goto cleanup;
+    }
+    i32 sm_lo = zpoly_eval_rat_sgn(Mz, dM, &lo);
+    if (sm_lo == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
+        goto cleanup;
+    }
+    i32 sm_hi = zpoly_eval_rat_sgn(Mz, dM, &hi);
+    if (sm_hi == 0) {
+        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &hi);
+        goto cleanup;
+    }
+
+    /* Fast certified pure-integer dyadic bracket filter BEFORE qpoly_xgcd!
+     * Sound for both irreducible AND reducible squarefree M(z): since theta is the
+     * unique root of M in [lo, hi], any sub-bracket [da/2^s, db/2^s] subset [lo, hi]
+     * with M(da/2^s) == sm_lo and M(db/2^s) == sm_hi is guaranteed to contain theta.
+     * If rz([da/2^s, db/2^s]) strictly excludes 0, then r(theta) != 0 and its sign is
+     * certified with ZERO qpoly_xgcd / bi_gcd calls! */
+    u32 ds = 0u;
+    i32 dslo = 0, dshi = 0;
+    bool have_dyadic = false;
+    if (cmp_lohi < 0 && sm_lo * sm_hi < 0 &&
+        isfinite(nf->theta_approx) && fabs(nf->theta_approx) >= 1e-290) {
+        double dl = nf->theta_approx, dh = nf->theta_approx;
+        for (int k = 0; k < 4; k++) {
+            dl = nextafter(dl, -INFINITY);
+            dh = nextafter(dh, INFINITY);
+        }
+        if (isfinite(dl) && isfinite(dh) && dl < dh) {
+            BrepBigRat qlo, qhi;
+            br_init(&qlo); br_init(&qhi);
+            br_set_double_exact(&qlo, dl);
+            br_set_double_exact(&qhi, dh);
+            if (br_cmp(&lo, &qlo) <= 0 && br_cmp(&qhi, &hi) <= 0) {
+                i32 ea = 0, eb = 0;
+                double_to_exact_dyadic(dl, &da, &ea);
+                double_to_exact_dyadic(dh, &db, &eb);
+                i32 emin = (ea < eb) ? ea : eb;
+                if (emin < 0) {
+                    ds = (u32)(-emin);
+                    if (ea > emin) bi_shl_bits(&da, &da, (u32)(ea - emin));
+                    if (eb > emin) bi_shl_bits(&db, &db, (u32)(eb - emin));
+                } else {
+                    ds = 0u;
+                    if (ea > 0) bi_shl_bits(&da, &da, (u32)ea);
+                    if (eb > 0) bi_shl_bits(&db, &db, (u32)eb);
+                }
+                dslo = zpoly_eval_dyadic_sgn(Mz, dM, &da, ds);
+                if (dslo == 0) {
+                    res = r_sgn * zpoly_eval_dyadic_sgn(rz, drz, &da, ds);
+                    br_clear(&qlo); br_clear(&qhi);
+                    goto cleanup;
+                }
+                dshi = zpoly_eval_dyadic_sgn(Mz, dM, &db, ds);
+                if (dshi == 0) {
+                    res = r_sgn * zpoly_eval_dyadic_sgn(rz, drz, &db, ds);
+                    br_clear(&qlo); br_clear(&qhi);
+                    goto cleanup;
+                }
+                if (dslo == sm_lo && dshi == sm_hi) {
+                    have_dyadic = true;
+                }
+            }
+            br_clear(&qlo); br_clear(&qhi);
+        }
+    }
+
+    if (have_dyadic) {
+        /* Try up to 48 pure-integer dyadic bisection steps (~50..98 bits) before falling
+         * back to exact D5 qpoly_xgcd (eliminates qpoly_xgcd cliff in ra_refine_bits!). */
+        for (int it = 0; it < 48; it++) {
+            zpoly_eval_dyadic_iv(rz, drz, &da, &db, ds, &ilo, &ihi);
+            if (ilo.sign > 0) { res = r_sgn; goto cleanup; }
+            if (ihi.sign < 0) { res = -r_sgn; goto cleanup; }
+            bi_add(&dmid, &da, &db);
+            bi_shl_bits(&da, &da, 1u);
+            bi_shl_bits(&db, &db, 1u);
+            ds++;
+            i32 sm = zpoly_eval_dyadic_sgn(Mz, dM, &dmid, ds);
+            if (sm == 0) {
+                res = r_sgn * zpoly_eval_dyadic_sgn(rz, drz, &dmid, ds);
+                goto cleanup;
+            }
+            if (sm == dslo) bi_copy(&da, &dmid);
+            else bi_copy(&db, &dmid);
+        }
+    }
+
+    /* Bracket still straddles 0 (possible exact root r(theta) == 0 or >98-bit cancellation):
+     * run exact D5 dynamic splitting gcd(M, r)! */
+    if (!q_inited) {
+        q_inited = true;
+        for (u32 i = 0; i < N; i++) {
+            br_init(&M_q[i]); br_init(&r_q[i]); br_init(&g_q[i]); br_init(&h_q[i]);
+            bi_init(&gz[i]);  bi_init(&hz[i]);
+        }
+        nf_get_minpoly_q(nf, M_q);
+        for (u32 i = 0; i < e->deg && i < N; i++) br_copy(&r_q[i], nfe_at_c(e, i));
+        qpoly_divmod(NULL, r_q, r_q, M_q, N);
+        dr = qpoly_deg(r_q, N);
+        if (dr < 0) { res = 0; goto cleanup; }
+        if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+    }
+
+    if (have_dyadic) {
+        /* Transfer the narrowed ~98-bit certified dyadic bracket into [lo, hi] */
+        bi_copy(&lo.num, &da);
+        bi_set_u64(&lo.den, 1ULL);
+        bi_shl_bits(&lo.den, &lo.den, ds);
+        br_reduce(&lo);
+        bi_copy(&hi.num, &db);
+        bi_set_u64(&hi.den, 1ULL);
+        bi_shl_bits(&hi.den, &hi.den, ds);
+        br_reduce(&hi);
+    }
+
     qpoly_xgcd(g_q, NULL, M_q, r_q, N);
     i32 dg = qpoly_deg(g_q, N);
     if (dg > 0 && (u32)dg < dM) {
@@ -3172,67 +3372,38 @@ static i32 nfe_sgn_general(const BrepNumField *nf, const BrepNfElem *e) {
                 dr = qpoly_deg(r_q, N);
                 if (dr < 0) { res = 0; goto cleanup; }
                 if (dr == 0) { res = r_q[0].num.sign; goto cleanup; }
+                if (!qpoly_to_zpoly_primitive(rz, &drz, &r_sgn, r_q, N)) { res = 0; goto cleanup; }
+                if (drz == 0u) { res = r_sgn; goto cleanup; }
+                have_dyadic = false;
+                sm_lo = zpoly_eval_rat_sgn(Mz, dM, &lo);
+                if (sm_lo == 0) { res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo); goto cleanup; }
+                sm_hi = zpoly_eval_rat_sgn(Mz, dM, &hi);
+                if (sm_hi == 0) { res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &hi); goto cleanup; }
             }
         }
     }
 
-    /* Now gcd(M_cur, r) == 1 => r(theta) != 0 strictly! Convert r to primitive integer rz with lc > 0. */
-    u32 drz = 0u;
-    i32 r_sgn = 1;
-    if (!qpoly_to_zpoly_primitive(rz, &drz, &r_sgn, r_q, N)) { res = 0; goto cleanup; }
-    if (drz == 0u) { res = r_sgn; goto cleanup; }
-
-    /* Exact rational endpoint check */
-    if (br_cmp(&lo, &hi) == 0) {
-        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
-        goto cleanup;
-    }
-    i32 sm_lo = zpoly_eval_rat_sgn(Mz, dM, &lo);
-    if (sm_lo == 0) {
-        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &lo);
-        goto cleanup;
-    }
-    i32 sm_hi = zpoly_eval_rat_sgn(Mz, dM, &hi);
-    if (sm_hi == 0) {
-        res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &hi);
-        goto cleanup;
-    }
-
-    /* Fast certified jump to 50-bit dyadic bracket around nf->theta_approx (2 exact evals!) */
-    if (isfinite(nf->theta_approx) && sm_lo * sm_hi < 0) {
-        double dl = nf->theta_approx, dh = nf->theta_approx;
-        for (int k = 0; k < 4; k++) {
-            dl = nextafter(dl, -INFINITY);
-            dh = nextafter(dh, INFINITY);
-        }
-        if (isfinite(dl) && isfinite(dh) && dl < dh) {
-            BrepBigRat qlo, qhi;
-            br_init(&qlo); br_init(&qhi);
-            br_set_double_exact(&qlo, dl);
-            br_set_double_exact(&qhi, dh);
-            if (br_cmp(&lo, &qlo) <= 0 && br_cmp(&qhi, &hi) <= 0) {
-                i32 sql = zpoly_eval_rat_sgn(Mz, dM, &qlo);
-                if (sql == 0) {
-                    res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &qlo);
-                    br_clear(&qlo); br_clear(&qhi);
-                    goto cleanup;
-                }
-                i32 sqh = zpoly_eval_rat_sgn(Mz, dM, &qhi);
-                if (sqh == 0) {
-                    res = r_sgn * zpoly_eval_rat_sgn(rz, drz, &qhi);
-                    br_clear(&qlo); br_clear(&qhi);
-                    goto cleanup;
-                }
-                if (sql == sm_lo && sqh == sm_hi) {
-                    br_copy(&lo, &qlo);
-                    br_copy(&hi, &qhi);
-                }
+    /* Now gcd(M_cur, r) == 1 => r(theta) != 0 strictly! Finish certified refinement. */
+    if (have_dyadic) {
+        for (int it = 0; it < 4096; it++) {
+            zpoly_eval_dyadic_iv(rz, drz, &da, &db, ds, &ilo, &ihi);
+            if (ilo.sign > 0) { res = r_sgn; goto cleanup; }
+            if (ihi.sign < 0) { res = -r_sgn; goto cleanup; }
+            bi_add(&dmid, &da, &db);
+            bi_shl_bits(&da, &da, 1u);
+            bi_shl_bits(&db, &db, 1u);
+            ds++;
+            i32 sm = zpoly_eval_dyadic_sgn(Mz, dM, &dmid, ds);
+            if (sm == 0) {
+                res = r_sgn * zpoly_eval_dyadic_sgn(rz, drz, &dmid, ds);
+                goto cleanup;
             }
-            br_clear(&qlo); br_clear(&qhi);
+            if (sm == dslo) bi_copy(&da, &dmid);
+            else bi_copy(&db, &dmid);
         }
     }
 
-    /* Certified Horner interval refinement: terminates in finite steps since r(theta) != 0 */
+    /* Certified BrepBigRat Horner interval refinement fallback */
     for (int it = 0; it < 4096; it++) {
         zpoly_eval_rat_iv(rz, drz, &lo, &hi, &vlo, &vhi);
         if (vlo.num.sign > 0) { res = r_sgn; goto cleanup; }
@@ -3248,10 +3419,17 @@ static i32 nfe_sgn_general(const BrepNumField *nf, const BrepNfElem *e) {
     }
 
 cleanup:
+    bi_clear(&da); bi_clear(&db); bi_clear(&dmid); bi_clear(&ilo); bi_clear(&ihi);
     br_clear(&lo); br_clear(&hi); br_clear(&mid); br_clear(&vlo); br_clear(&vhi);
     for (u32 i = 0; i < N; i++) {
-        br_clear(&M_q[i]); br_clear(&r_q[i]); br_clear(&g_q[i]); br_clear(&h_q[i]);
-        bi_clear(&Mz[i]);  bi_clear(&gz[i]);  bi_clear(&hz[i]);  bi_clear(&rz[i]);
+        bi_clear(&Mz[i]);
+        bi_clear(&rz[i]);
+    }
+    if (q_inited) {
+        for (u32 i = 0; i < N; i++) {
+            br_clear(&M_q[i]); br_clear(&r_q[i]); br_clear(&g_q[i]); br_clear(&h_q[i]);
+            bi_clear(&gz[i]);  bi_clear(&hz[i]);
+        }
     }
     return res;
 }
@@ -9613,12 +9791,37 @@ u64 brep_shell_assemble(BrepShell *out, const BrepShell *a, const BrepShell *b) 
 static bool uvseg_alg_eval_v_at_rat(BrepRealAlg *v_out, const BrepNumField *nf,
                                     const BrepUvSeg *seg, const BrepBigRat *u_q) {
     u32 d = nf->deg;
+    if (!seg->curve_g) return false;
+
+    /* Guard against out-of-slab evaluation: outside (u_min, u_max) the number of [0,1]
+     * branches of curve_g(u, v) = 0 can change (e.g. a second branch crossing v=0/v=1
+     * at a critical u), causing qrts[rank] to silently jump to the wrong branch! */
+    BrepRealAlg uq_ra;
+    ra_init(&uq_ra, d);
+    ra_set_rat(&uq_ra, nf, u_q);
+    bool goes_right = (ra_cmp(nf, &seg->u0, &seg->u1) <= 0);
+    const BrepRealAlg *u_lo = goes_right ? &seg->u0 : &seg->u1;
+    const BrepRealAlg *u_hi = goes_right ? &seg->u1 : &seg->u0;
+    const BrepRealAlg *v_lo = goes_right ? &seg->v0 : &seg->v1;
+    const BrepRealAlg *v_hi = goes_right ? &seg->v1 : &seg->v0;
+    i32 c_lo = ra_cmp(nf, &uq_ra, u_lo);
+    if (c_lo <= 0) {
+        ra_clear(&uq_ra);
+        if (c_lo == 0) { ra_copy(v_out, v_lo); return true; }
+        return false;
+    }
+    i32 c_hi = ra_cmp(nf, &uq_ra, u_hi);
+    ra_clear(&uq_ra);
+    if (c_hi >= 0) {
+        if (c_hi == 0) { ra_copy(v_out, v_hi); return true; }
+        return false;
+    }
+
     BrepBigRat r0, r1;
     br_init(&r0); br_init(&r1);
     br_set_i64(&r0, 0, 1); br_set_i64(&r1, 1, 1);
 
     /* Find (or reuse cached!) segment invariant root rank at mid_param */
-    if (!seg->curve_g) return false;
     int rank = seg->alg_branch_rank;
     if (rank < 0) {
         BrepPoly1 fm;
@@ -11794,15 +11997,29 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
                                      &vert_us, &n_vert_us, &cap_vert_us,
                                      &crit_us, &n_crit_us, &cap_crit_us);
                     nfe_clear(&t1); nfe_clear(&t2); p2_clear(&lin);
-                } else if ((es->v0.is_nf || ee->v1.is_nf) && ra_cmp(nf, &es->v0, &ee->v1) == 0) {
-                    /* Exact horizontal line v - vh = 0 even when one or both endpoints are irrational! */
-                    const BrepNfElem *vh = es->v0.is_nf ? &es->v0.val : &ee->v1.val;
-                    BrepPoly2 hlin; p2_init(&hlin, d); p2_ensure(&hlin, 0, 1, d);
-                    nfe_set_i64(&hlin.c[0][1], d, 1, 1); nfe_neg(&hlin.c[0][0], vh); p2_norm(&hlin);
-                    arr_ingest_poly2(nf, &hlin, &curves, &n_curves, &cap_curves,
-                                     &vert_us, &n_vert_us, &cap_vert_us,
-                                     &crit_us, &n_crit_us, &cap_crit_us);
-                    p2_clear(&hlin);
+                } else if (ra_cmp(nf, &es->v0, &ee->v1) == 0) {
+                    if (es->v0.is_nf || ee->v1.is_nf) {
+                        /* Exact horizontal line v - vh = 0 even when one or both endpoints are irrational! */
+                        const BrepNfElem *vh = es->v0.is_nf ? &es->v0.val : &ee->v1.val;
+                        BrepPoly2 hlin; p2_init(&hlin, d); p2_ensure(&hlin, 0, 1, d);
+                        nfe_set_i64(&hlin.c[0][1], d, 1, 1); nfe_neg(&hlin.c[0][0], vh); p2_norm(&hlin);
+                        arr_ingest_poly2(nf, &hlin, &curves, &n_curves, &cap_curves,
+                                         &vert_us, &n_vert_us, &cap_vert_us,
+                                         &crit_us, &n_crit_us, &cap_crit_us);
+                        p2_clear(&hlin);
+                    } else if (es->v0.poly != NULL || ee->v1.poly != NULL) {
+                        /* Defense-in-depth: exact horizontal irrational latitude P(v) = 0 when curve_g is NULL! */
+                        const BrepPoly1 *vp = es->v0.poly ? es->v0.poly : ee->v1.poly;
+                        if (vp->deg >= 1 && vp->deg <= BREP_POLY2_MAX_V) {
+                            BrepPoly2 hlin; p2_init(&hlin, d); p2_ensure(&hlin, 0, vp->deg, d);
+                            for (i32 pk = 0; pk <= vp->deg; pk++) nfe_copy(&hlin.c[0][pk], &vp->c[pk]);
+                            p2_norm(&hlin);
+                            arr_ingest_poly2(nf, &hlin, &curves, &n_curves, &cap_curves,
+                                             &vert_us, &n_vert_us, &cap_vert_us,
+                                             &crit_us, &n_crit_us, &cap_crit_us);
+                            p2_clear(&hlin);
+                        }
+                    }
                 }
             }
         }
@@ -12940,7 +13157,7 @@ static void uv_arrange_face(BrepCtx *ctx, const BrepNumField *nf, const BrepFace
 
 /* ---------- Helper: Exact UV-segment sampling along curved/linear segments ---------- */
 static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const BrepUvSeg *seg,
-                            u32 n_segs, bool grade_start, bool grade_end,
+                            u32 n_segs, bool force_steps, bool use_cosine_override,
                             double **out_pts, u32 *out_n) {
     double u0 = ra_to_double(nf, &seg->u0), v0 = ra_to_double(nf, &seg->v0);
     double u1 = ra_to_double(nf, &seg->u1), v1 = ra_to_double(nf, &seg->v1);
@@ -12956,23 +13173,24 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
     u32 steps;
     if (is_straight_3d || seg->kind == BREP_UV_SEG_POLE || chord3d < 1e-12) {
         steps = 1u;
+    } else if (force_steps) {
+        /* Explicit adaptive sagitta refinement: honor requested step count even for chord3d < 0.02! */
+        steps = (n_segs < 2u) ? 2u : n_segs;
     } else if (chord3d < 0.02) {
         steps = 4u;
     } else {
         steps = (n_segs < 2u) ? 2u : n_segs;
     }
 
-    bool gs = false;
-    bool ge = false;
-    (void)grade_start; (void)grade_end;
-    if (seg->kind == BREP_UV_SEG_ALG && steps >= 16u && chord3d >= 0.02) {
-        steps = 24u;
-    }
+    /* Cosine clustering is always retained on Cartesian-u BREP_UV_SEG_ALG curves (avoids O(sqrt(1/N))
+     * vertical-tangent sagitta) and explicitly enabled on curved LINE arcs via use_cosine_override. */
+    bool use_cosine = (steps >= 8u) &&
+                      (seg->kind == BREP_UV_SEG_ALG || (force_steps && use_cosine_override));
     u32 n_s = steps;
     u32 total_pts = n_s + 1u;
 
     double *ts = (double *)xcalloc(total_pts, sizeof(double));
-    if (seg->kind == BREP_UV_SEG_ALG && steps >= 8u) {
+    if (use_cosine) {
         /* Cosine-clustered endpoint grading: eliminates chord-sagitta crossing near tangent endpoints
          * while keeping mid-arc density smooth and bit-identical across twin faces! */
         const double pi_c = 3.14159265358979323846;
@@ -12984,7 +13202,6 @@ static void sample_uvseg_3d(const BrepNumField *nf, const BrepSurf *s, const Bre
     } else {
         for (u32 k = 0; k <= steps; k++) ts[k] = (double)k / (double)steps;
     }
-    (void)gs; (void)ge;
 
     double *pts = (double *)xcalloc((size_t)total_pts * 3u, sizeof(double));
     pts[0] = p_start[0]; pts[1] = p_start[1]; pts[2] = p_start[2];
@@ -13278,7 +13495,8 @@ static u32 shell_get_or_add_gcurve(BrepShell *sh, u32 v0, u32 v1,
     gc->v_start = v0;
     gc->v_end = v1;
     gc->is_pole = false;
-    sample_uvseg_3d(&sh->nf, s, seg, 16u, grade_v0, grade_v1, &gc->pts_xyz, &gc->n_pts);
+    (void)grade_v0; (void)grade_v1;
+    sample_uvseg_3d(&sh->nf, s, seg, 16u, false, false, &gc->pts_xyz, &gc->n_pts);
     gc->cap_pts = gc->n_pts;
     /* Pin endpoints BIT-IDENTICALLY to canonical GeomVert coordinates! */
     gc->pts_xyz[0] = sh->gverts[v0].dx;
@@ -13436,8 +13654,19 @@ static void shell_imprint_vertices_on_edges(BrepShell *sh) {
                             if (hypot(ug - u0d, vg - v0d) < 1e-10 || hypot(ug - u1d, vg - v1d) < 1e-10) continue;
                             double gval = fabs(p2_eval_double(nf, seg->curve_g, ug, vg));
                             if (gval > 1e-5) continue;
-                            /* Verify (ug, vg) lies on THIS branch (not opposite branch of circle/ellipse!) */
+                            /* Exact open-interval check: rug MUST lie strictly inside (u_min, u_max)
+                             * so an opposite-branch vertex at an irrational critical u endpoint (e.g.
+                             * FUZZ-B05 x=-sqrt(35), y=-1 vs y=+1) can never bleed past u_min via f64 noise! */
                             BrepBigRat rug; br_init(&rug); br_set_double_exact(&rug, ug);
+                            BrepRealAlg rug_ra; ra_init(&rug_ra, d); ra_set_rat(&rug_ra, nf, &rug);
+                            bool seg_lr = (ra_cmp(nf, &seg->u0, &seg->u1) <= 0);
+                            const BrepRealAlg *u_lo_ra = seg_lr ? &seg->u0 : &seg->u1;
+                            const BrepRealAlg *u_hi_ra = seg_lr ? &seg->u1 : &seg->u0;
+                            bool strictly_in_u = (ra_cmp(nf, &rug_ra, u_lo_ra) > 0 &&
+                                                  ra_cmp(nf, &rug_ra, u_hi_ra) < 0);
+                            ra_clear(&rug_ra);
+                            if (!strictly_in_u) { br_clear(&rug); continue; }
+                            /* Verify (ug, vg) lies on THIS branch (not opposite branch of circle/ellipse!) */
                             BrepRealAlg vra; ra_init(&vra, d);
                             bool on_branch = false;
                             if (uvseg_alg_eval_v_at_rat(&vra, nf, seg, &rug)) {
@@ -13487,6 +13716,13 @@ static void shell_imprint_vertices_on_edges(BrepShell *sh) {
                                     v3_clear(&dp);
                                     nfe_clear(&u11); nfe_clear(&u12); nfe_clear(&u22); nfe_clear(&b1); nfe_clear(&b2);
                                     nfe_clear(&det); nfe_clear(&t1); nfe_clear(&t2); nfe_clear(&un); nfe_clear(&vn);
+                                    /* Verify exact_su ITSELF lies strictly inside (u_lo_ra, u_hi_ra) so
+                                     * f64 rounding can never create backward ping-pong splits (seed_263)! */
+                                    if (ra_cmp(nf, &exact_su, u_lo_ra) <= 0 ||
+                                        ra_cmp(nf, &exact_su, u_hi_ra) >= 0) {
+                                        have_exact_split = false;
+                                        continue;
+                                    }
                                 }
                                 split_gv = gvi; split_u = ug; split_v = vg; break;
                             }
@@ -13548,6 +13784,331 @@ static void shell_imprint_vertices_on_edges(BrepShell *sh) {
             }
         }
     }
+}
+
+/* 2D UV segment-segment intersection test for adaptive crossing-free GeomCurve refinement */
+static inline bool uv_segs_cross_2d(double ax, double ay, double bx, double by,
+                                    double cx, double cy, double dx, double dy) {
+    double amax_x = (ax > bx) ? ax : bx, amin_x = (ax < bx) ? ax : bx;
+    double cmax_x = (cx > dx) ? cx : dx, cmin_x = (cx < dx) ? cx : dx;
+    if (amax_x < cmin_x - 1e-13 || cmax_x < amin_x - 1e-13) return false;
+    double amax_y = (ay > by) ? ay : by, amin_y = (ay < by) ? ay : by;
+    double cmax_y = (cy > dy) ? cy : dy, cmin_y = (cy < dy) ? cy : dy;
+    if (amax_y < cmin_y - 1e-13 || cmax_y < amin_y - 1e-13) return false;
+
+    /* Skip pairs sharing a common endpoint (including tangent/pole vertices) */
+    if ((fabs(ax - cx) < 1e-11 && fabs(ay - cy) < 1e-11) ||
+        (fabs(ax - dx) < 1e-11 && fabs(ay - dy) < 1e-11) ||
+        (fabs(bx - cx) < 1e-11 && fabs(by - cy) < 1e-11) ||
+        (fabs(bx - dx) < 1e-11 && fabs(by - dy) < 1e-11)) {
+        return false;
+    }
+
+    double abx = bx - ax, aby = by - ay;
+    double cdx = dx - cx, cdy = dy - cy;
+    double d1 = abx * (cy - ay) - aby * (cx - ax);
+    double d2 = abx * (dy - ay) - aby * (dx - ax);
+    double d3 = cdx * (ay - cy) - cdy * (ax - cx);
+    double d4 = cdx * (by - cy) - cdy * (bx - cx);
+
+    if (((d1 > 1e-14 && d2 < -1e-14) || (d1 < -1e-14 && d2 > 1e-14)) &&
+        ((d3 > 1e-14 && d4 < -1e-14) || (d3 < -1e-14 && d4 > 1e-14))) {
+        return true;
+    }
+    return false;
+}
+
+static bool uv_pt_in_poly_2d(double px, double py, const double *pu, const double *pv, u32 n) {
+    bool inside = false;
+    for (u32 i = 0, j = n - 1u; i < n; j = i++) {
+        if (((pv[i] > py) != (pv[j] > py)) &&
+            (px < (pu[j] - pu[i]) * (py - pv[i]) / (pv[j] - pv[i]) + pu[i])) {
+            inside = !inside;
+        }
+    }
+    return inside;
+}
+
+/* Adaptive Crossing-Free GeomCurve Sagitta Refinement:
+ * When two curved trim loops (e.g. coaxial thin-gap cylinders with radial clearance < chord sagitta,
+ * FUZZ-B01 gap=1e-3mm) have sampled polylines that cross or invert containment in a planar face's
+ * 2D UV domain, double the step count on the offending canonical GeomCurves (capped at 256 steps)
+ * so every adjacent face shares bit-identical crossing-free polylines before meshing and STEP export! */
+static void shell_refine_crossing_gcurves(BrepShell *sh) {
+    if (sh->n_faces == 0 || sh->n_gcurves == 0 || sh->n_hes == 0) return;
+
+    u32 *gc_first_he = (u32 *)xcalloc(sh->n_gcurves, sizeof(u32));
+    for (u32 g = 0; g < sh->n_gcurves; g++) gc_first_he[g] = UINT32_MAX;
+    for (u32 h = 0; h < sh->n_hes; h++) {
+        u32 g = sh->hes[h].geom_curve_id;
+        if (g < sh->n_gcurves && gc_first_he[g] == UINT32_MAX) gc_first_he[g] = h;
+    }
+
+    u32 *gc_steps = (u32 *)xcalloc(sh->n_gcurves, sizeof(u32));
+    for (u32 g = 0; g < sh->n_gcurves; g++) {
+        gc_steps[g] = (sh->gcurves[g].n_pts > 1u) ? (sh->gcurves[g].n_pts - 1u) : 1u;
+    }
+    u8 *gc_refine = (u8 *)xcalloc(sh->n_gcurves, 1u);
+    u8 *gc_grade  = (u8 *)xcalloc(sh->n_gcurves, 1u); /* bit 1: use cosine endpoint clustering */
+
+    const u32 MAX_ADAPT_STEPS = 256u;
+    for (int pass = 0; pass < 6; pass++) {
+        memset(gc_refine, 0, sh->n_gcurves);
+        bool any_refine = false;
+
+        for (u32 fi = 0; fi < sh->n_faces; fi++) {
+            const BrepFace *f = &sh->faces[fi];
+            const BrepSurf *s = &sh->surfs[f->surf_id];
+            if (f->n_loops == 0 || s->kind != BREP_SURF_PLANE) continue;
+
+            /* Fast skip: faces with zero curved edges cannot suffer chord-sagitta crossings */
+            bool has_curved = false;
+            for (u32 li = 0; li < f->n_loops && !has_curved; li++) {
+                for (u32 si = 0; si < f->loops[li].n_segs; si++) {
+                    u32 gcid = f->loops[li].segs[si].geom_curve_id;
+                    if (gcid < sh->n_gcurves && sh->gcurves[gcid].n_pts > 2u) {
+                        has_curved = true;
+                        break;
+                    }
+                }
+            }
+            if (!has_curved) continue;
+
+            /* Project each planar loop's canonical GeomCurve polylines into face 2D UV space */
+            double **lu = (double **)xcalloc(f->n_loops, sizeof(double *));
+            double **lv = (double **)xcalloc(f->n_loops, sizeof(double *));
+            u32 **lgc = (u32 **)xcalloc(f->n_loops, sizeof(u32 *));
+            u32 *ln = (u32 *)xcalloc(f->n_loops, sizeof(u32));
+
+            /* Macro-segment ranges (per original BrepUvSeg) for O(1) AABB culling! */
+            typedef struct {
+                u32 loop_i, start_idx, end_idx, gcid;
+                double umin, umax, vmin, vmax;
+            } MacroSpan;
+            u32 n_spans = 0, cap_spans = 16u;
+            MacroSpan *spans = (MacroSpan *)xcalloc(cap_spans, sizeof(MacroSpan));
+
+            for (u32 li = 0; li < f->n_loops; li++) {
+                const BrepUvLoop *lp = &f->loops[li];
+                u32 cap = 64u, n = 0u;
+                double *pu = (double *)xcalloc(cap, sizeof(double));
+                double *pv = (double *)xcalloc(cap, sizeof(double));
+                u32 *pgc = (u32 *)xcalloc(cap, sizeof(u32));
+                for (u32 si = 0; si < lp->n_segs; si++) {
+                    const BrepUvSeg *seg = &lp->segs[si];
+                    if (seg->kind == BREP_UV_SEG_POLE || seg->geom_curve_id == UINT32_MAX) continue;
+                    const BrepGeomCurve *gc = &sh->gcurves[seg->geom_curve_id];
+                    bool rev = seg->curve_reversed;
+                    u32 span_start = n;
+                    double s_umin = 1e300, s_umax = -1e300, s_vmin = 1e300, s_vmax = -1e300;
+                    for (u32 k = 0; k + 1u < gc->n_pts; k++) {
+                        u32 pidx = rev ? (gc->n_pts - 1u - k) : k;
+                        const double *xyz = &gc->pts_xyz[pidx * 3u];
+                        double u_uv = 0.0, v_uv = 0.0;
+                        if (k == 0) {
+                            u_uv = ra_to_double(&sh->nf, &seg->u0);
+                            v_uv = ra_to_double(&sh->nf, &seg->v0);
+                        } else {
+                            if (!surf_inverse_double(&sh->nf, s, xyz, &u_uv, &v_uv, 1e-3)) {
+                                double t = (double)k / (double)(gc->n_pts - 1u);
+                                u_uv = ra_to_double(&sh->nf, &seg->u0) * (1.0 - t) + ra_to_double(&sh->nf, &seg->u1) * t;
+                                v_uv = ra_to_double(&sh->nf, &seg->v0) * (1.0 - t) + ra_to_double(&sh->nf, &seg->v1) * t;
+                            }
+                        }
+                        if (n == cap) {
+                            cap *= 2u;
+                            pu = (double *)xrealloc(pu, cap * sizeof(double));
+                            pv = (double *)xrealloc(pv, cap * sizeof(double));
+                            pgc = (u32 *)xrealloc(pgc, cap * sizeof(u32));
+                        }
+                        pu[n] = u_uv; pv[n] = v_uv; pgc[n] = seg->geom_curve_id;
+                        if (u_uv < s_umin) s_umin = u_uv;
+                        if (u_uv > s_umax) s_umax = u_uv;
+                        if (v_uv < s_vmin) s_vmin = v_uv;
+                        if (v_uv > s_vmax) s_vmax = v_uv;
+                        n++;
+                    }
+                    /* Include segment end vertex in macro-span AABB */
+                    double eu1 = ra_to_double(&sh->nf, &seg->u1), ev1 = ra_to_double(&sh->nf, &seg->v1);
+                    if (eu1 < s_umin) s_umin = eu1;
+                    if (eu1 > s_umax) s_umax = eu1;
+                    if (ev1 < s_vmin) s_vmin = ev1;
+                    if (ev1 > s_vmax) s_vmax = ev1;
+                    if (n > span_start) {
+                        if (n_spans == cap_spans) {
+                            cap_spans *= 2u;
+                            spans = (MacroSpan *)xrealloc(spans, cap_spans * sizeof(MacroSpan));
+                        }
+                        spans[n_spans++] = (MacroSpan){ li, span_start, n, seg->geom_curve_id,
+                                                        s_umin, s_umax, s_vmin, s_vmax };
+                    }
+                }
+                lu[li] = pu; lv[li] = pv; lgc[li] = pgc; ln[li] = n;
+            }
+
+            /* Check 1: Macro-AABB culled segment-segment crossing test across distinct BrepUvSegs */
+            for (u32 a = 0; a < n_spans; a++) {
+                const MacroSpan *sa = &spans[a];
+                u32 na = ln[sa->loop_i];
+                if (na < 2u) continue;
+                for (u32 b = a + 1u; b < n_spans; b++) {
+                    const MacroSpan *sb = &spans[b];
+                    u32 nb = ln[sb->loop_i];
+                    if (nb < 2u) continue;
+                    /* Skip if neither macro-span is curved */
+                    bool ca = (sh->gcurves[sa->gcid].n_pts > 2u);
+                    bool cb = (sh->gcurves[sb->gcid].n_pts > 2u);
+                    if (!ca && !cb) continue;
+                    /* Both already marked for refinement -> skip */
+                    if ((!ca || gc_refine[sa->gcid]) && (!cb || gc_refine[sb->gcid])) continue;
+                    if (sa->umax < sb->umin - 1e-12 || sb->umax < sa->umin - 1e-12 ||
+                        sa->vmax < sb->vmin - 1e-12 || sb->vmax < sa->vmin - 1e-12) continue;
+
+                    bool crossed = false;
+                    double cross_la = 0.0, cross_lb = 0.0;
+                    for (u32 ia = sa->start_idx; ia < sa->end_idx && !crossed; ia++) {
+                        u32 ian = (ia + 1u) % na;
+                        double ax = lu[sa->loop_i][ia], ay = lv[sa->loop_i][ia];
+                        double bx = lu[sa->loop_i][ian], by = lv[sa->loop_i][ian];
+                        for (u32 ib = sb->start_idx; ib < sb->end_idx; ib++) {
+                            if (sa->loop_i == sb->loop_i) {
+                                if (ib == ia || ib == ian || (ib + 1u) % nb == ia) continue;
+                            }
+                            u32 ibn = (ib + 1u) % nb;
+                            double cx = lu[sb->loop_i][ib], cy = lv[sb->loop_i][ib];
+                            double dx = lu[sb->loop_i][ibn], dy = lv[sb->loop_i][ibn];
+                            if (uv_segs_cross_2d(ax, ay, bx, by, cx, cy, dx, dy)) {
+                                crossed = true;
+                                cross_la = hypot(bx - ax, by - ay);
+                                cross_lb = hypot(dx - cx, dy - cy);
+                                break;
+                            }
+                        }
+                    }
+                    if (crossed) {
+                        /* Check if the two curves share a tangent/corner GeomVert endpoint */
+                        const BrepGeomCurve *gca = &sh->gcurves[sa->gcid];
+                        const BrepGeomCurve *gcb = &sh->gcurves[sb->gcid];
+                        bool shares_ep = (gca->v_start == gcb->v_start || gca->v_start == gcb->v_end ||
+                                          gca->v_end == gcb->v_start || gca->v_end == gcb->v_end);
+                        /* For disjoint-loop thin gaps (e.g. coaxial annuli), symmetrically refine BOTH
+                         * outer and hole curves when their step counts are balanced so both walls resolve
+                         * the gap with matching sagitta (avoids asymmetric mesh-volume distortion).
+                         * For shared-endpoint tangencies, refine the coarser curve with cosine clustering. */
+                        bool diff_loops = (sa->loop_i != sb->loop_i);
+                        bool ref_a = ca && (!cb || cross_la >= 0.7 * cross_lb ||
+                                            (diff_loops && gc_steps[sa->gcid] <= gc_steps[sb->gcid]));
+                        bool ref_b = cb && (!ca || cross_lb >= 0.7 * cross_la ||
+                                            (diff_loops && gc_steps[sb->gcid] <= gc_steps[sa->gcid]));
+                        if (ref_a && gc_steps[sa->gcid] < MAX_ADAPT_STEPS) {
+                            gc_refine[sa->gcid] = 1u;
+                            if (shares_ep) gc_grade[sa->gcid] = 1u;
+                            any_refine = true;
+                        }
+                        if (ref_b && gc_steps[sb->gcid] < MAX_ADAPT_STEPS) {
+                            gc_refine[sb->gcid] = 1u;
+                            if (shares_ep) gc_grade[sb->gcid] = 1u;
+                            any_refine = true;
+                        }
+                    }
+                }
+            }
+
+            /* Check 2: Hole containment inversion (every non-shared vertex of hole li>=1 must lie
+             * strictly inside outer loop 0; refine the closest outer GeomCurve and symmetrically
+             * keep the offending hole GeomCurve matched in resolution to preserve thin-wall volume!) */
+            if (f->n_loops > 1u && ln[0] >= 3u) {
+                for (u32 li = 1u; li < f->n_loops; li++) {
+                    if (ln[li] < 3u) continue;
+                    for (u32 k = 0; k < ln[li]; k++) {
+                        double hx = lu[li][k], hy = lv[li][k];
+                        bool shared_v = false;
+                        for (u32 ok = 0; ok < ln[0]; ok++) {
+                            if (fabs(lu[0][ok] - hx) < 1e-10 && fabs(lv[0][ok] - hy) < 1e-10) {
+                                shared_v = true;
+                                break;
+                            }
+                        }
+                        if (shared_v) continue;
+                        if (!uv_pt_in_poly_2d(hx, hy, lu[0], lv[0], ln[0])) {
+                            /* Find the single closest outer edge to (hx, hy) and refine its GeomCurve! */
+                            double best_d2 = 1e300;
+                            u32 best_g = UINT32_MAX;
+                            for (u32 ok = 0; ok < ln[0]; ok++) {
+                                u32 okn = (ok + 1u) % ln[0];
+                                double ax = lu[0][ok], ay = lv[0][ok];
+                                double bx = lu[0][okn], by = lv[0][okn];
+                                double abx = bx - ax, aby = by - ay;
+                                double l2 = abx * abx + aby * aby;
+                                double t = (l2 > 1e-30) ? (((hx - ax) * abx + (hy - ay) * aby) / l2) : 0.0;
+                                if (t < 0.0) t = 0.0;
+                                if (t > 1.0) t = 1.0;
+                                double dx = hx - (ax + t * abx), dy = hy - (ay + t * aby);
+                                double d2 = dx * dx + dy * dy;
+                                if (d2 < best_d2) { best_d2 = d2; best_g = lgc[0][ok]; }
+                            }
+                            if (best_g < sh->n_gcurves && sh->gcurves[best_g].n_pts > 2u &&
+                                gc_steps[best_g] < MAX_ADAPT_STEPS) {
+                                gc_refine[best_g] = 1u;
+                                any_refine = true;
+                                u32 hole_g = lgc[li][k];
+                                if (hole_g < sh->n_gcurves && sh->gcurves[hole_g].n_pts > 2u &&
+                                    gc_steps[hole_g] <= gc_steps[best_g] &&
+                                    gc_steps[hole_g] < MAX_ADAPT_STEPS) {
+                                    gc_refine[hole_g] = 1u;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            free(spans);
+            for (u32 li = 0; li < f->n_loops; li++) {
+                free(lu[li]); free(lv[li]); free(lgc[li]);
+            }
+            free(lu); free(lv); free(lgc); free(ln);
+        }
+
+        if (!any_refine) break;
+
+        for (u32 g = 0; g < sh->n_gcurves; g++) {
+            if (!gc_refine[g] || gc_first_he[g] == UINT32_MAX) continue;
+            u32 next_steps = gc_steps[g] * 2u;
+            if (next_steps > MAX_ADAPT_STEPS) next_steps = MAX_ADAPT_STEPS;
+            if (next_steps <= gc_steps[g]) continue;
+            const BrepHalfEdge *he0 = &sh->hes[gc_first_he[g]];
+            const BrepFace *f0 = &sh->faces[he0->face_id];
+            const BrepSurf *s0 = &sh->surfs[f0->surf_id];
+            const BrepUvSeg *seg0 = &f0->loops[he0->loop_idx].segs[he0->seg_idx];
+            double *new_pts = NULL;
+            u32 new_n = 0u;
+            bool g_cos = (gc_grade[g] != 0u);
+            sample_uvseg_3d(&sh->nf, s0, seg0, next_steps, true, g_cos, &new_pts, &new_n);
+            if (new_pts && new_n >= 2u) {
+                BrepGeomCurve *gc = &sh->gcurves[g];
+                new_pts[0] = sh->gverts[gc->v_start].dx;
+                new_pts[1] = sh->gverts[gc->v_start].dy;
+                new_pts[2] = sh->gverts[gc->v_start].dz;
+                new_pts[(new_n - 1u) * 3u + 0] = sh->gverts[gc->v_end].dx;
+                new_pts[(new_n - 1u) * 3u + 1] = sh->gverts[gc->v_end].dy;
+                new_pts[(new_n - 1u) * 3u + 2] = sh->gverts[gc->v_end].dz;
+                free(gc->pts_xyz);
+                gc->pts_xyz = new_pts;
+                gc->n_pts = new_n;
+                gc->cap_pts = new_n;
+                gc_steps[g] = new_n - 1u;
+            } else {
+                free(new_pts);
+                gc_steps[g] = MAX_ADAPT_STEPS;
+            }
+        }
+    }
+
+    free(gc_first_he);
+    free(gc_steps);
+    free(gc_refine);
+    free(gc_grade);
 }
 
 static u64 shell_build_topology(BrepShell *sh) {
@@ -13652,6 +14213,10 @@ static u64 shell_build_topology(BrepShell *sh) {
         }
     }
     free(micro_vert);
+
+    /* 1b. Adaptively refine any curved GeomCurve polylines that cross or invert containment
+     *     in a face's 2D UV domain (e.g., thin-gap concentric annuli like FUZZ-B01 gap=1e-3mm)! */
+    shell_refine_crossing_gcurves(sh);
 
     /* 2. Pair opposite HalfEdges per GeomCurve into strict degree-2 TopoEdges!
      * Handles both standard 2-face edges AND 2k-face knife edges (T03a, T15) via radial normal+curvature sort! */
@@ -17525,7 +18090,56 @@ static double dist_pt_seg2d(double px, double py, double ax, double ay, double b
     return sqrt(dx*dx + dy*dy);
 }
 
-/* Eberly rightmost-vertex hole bridging: splices CW hole into CCW outer polygon with guaranteed valid bridge! */
+/* True iff direction cur -> (mx, my) lies strictly inside the interior angular cone of CCW polygon
+ * vertex (prev -> cur -> next). Edge-length-normalized for scale invariance on micro UV features. */
+static bool pt_in_vertex_cone(const MeshPt *prev, const MeshPt *cur, const MeshPt *next,
+                              double mx, double my) {
+    double d1u = cur->u - prev->u, d1v = cur->v - prev->v;
+    double d2u = next->u - cur->u, d2v = next->v - cur->v;
+    double dmu = mx - cur->u,      dmv = my - cur->v;
+    double len1 = hypot(d1u, d1v), len2 = hypot(d2u, d2v), lenm = hypot(dmu, dmv);
+    double eps_turn = 1e-12 * len1 * len2;
+    double eps_in   = 1e-12 * len1 * lenm;
+    double eps_out  = 1e-12 * len2 * lenm;
+
+    double c_turn = cross2d(prev->u, prev->v, cur->u, cur->v, next->u, next->v);
+    double c_in   = cross2d(prev->u, prev->v, cur->u, cur->v, mx, my);
+    double c_out  = cross2d(cur->u, cur->v, next->u, next->v, mx, my);
+    if (c_turn > eps_turn) {
+        /* Convex vertex: interior is intersection of left half-planes of prev->cur and cur->next */
+        return (c_in > eps_in && c_out > eps_out);
+    }
+    if (c_turn < -eps_turn) {
+        /* Reflex vertex: interior is union of left half-planes of prev->cur and cur->next */
+        return (c_in > eps_in || c_out > eps_out);
+    }
+    /* Collinear (straight 180-deg or hairpin 360-deg bridge tip) */
+    double dot = d1u * d2u + d1v * d2v;
+    if (dot >= 0.0) {
+        /* Straight 180-deg vertex: interior is strictly left of prev->cur */
+        return (c_in > eps_in);
+    }
+    /* Hairpin 360-deg bridge tip (prev and next lie along same ray from cur):
+     * interior is everything except the ray cur -> next itself */
+    if (fabs(c_out) <= eps_out && (d2u * dmu + d2v * dmv) > 0.0) return false;
+    return true;
+}
+
+/* True iff ray corner -> q strictly enters the interior angular wedge of CCW triangle (a, b, c)
+ * at corner b (between edges a->b and b->c). Edge-length-normalized for UV scale invariance. */
+static inline bool ray_enters_tri_wedge(const MeshPt *a, const MeshPt *b, const MeshPt *c,
+                                        const MeshPt *q) {
+    double lab = hypot(b->u - a->u, b->v - a->v);
+    double lbc = hypot(c->u - b->u, c->v - b->v);
+    double lbq = hypot(q->u - b->u, q->v - b->v);
+    double eps1 = 1e-12 * lab * lbq;
+    double eps2 = 1e-12 * lbc * lbq;
+    return (cross2d(a->u, a->v, b->u, b->v, q->u, q->v) > eps1 &&
+            cross2d(b->u, b->v, c->u, c->v, q->u, q->v) > eps2);
+}
+
+/* Eberly rightmost-vertex hole bridging: splices CW hole into CCW outer polygon with guaranteed
+ * non-crossing bridge, angular-cone-exact for multi-hole duplicate bridge vertices! */
 static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
                                    const MeshPt *hole, u32 n_hole) {
     MeshPt *outer = *outer_p;
@@ -17537,22 +18151,66 @@ static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
     }
     MeshPt M = hole[m_idx];
 
-    /* 2. Cast +u ray from M to find closest intersection I on an edge of outer */
+    /* 2. Cast +u ray from M to find closest visible boundary hit on outer.
+     * In a CCW outer polygon (even with zero-width bridges), the visible side of an edge facing M
+     * strictly crosses M.v UPWARD (v0 < M.v < v1), and a vertex hit at v0 == M.v is visible iff
+     * M lies strictly inside that vertex occurrence's interior angular cone! */
     double best_u = 1e300;
     u32 best_edge = 0;
     bool hit_vert = false;
     u32 hit_vi = 0;
     for (u32 i = 0; i < no; i++) {
         u32 j = (i + 1u) % no;
+        u32 ip = (i + no - 1u) % no;
         double v0 = outer[i].v, v1 = outer[j].v;
-        if (fabs(v0 - M.v) < 1e-13 && outer[i].u >= M.u - 1e-13 && outer[i].u < best_u) {
-            best_u = outer[i].u; hit_vert = true; hit_vi = i; best_edge = i;
+        if (fabs(v0 - M.v) < 1e-13 && outer[i].u > M.u + 1e-13 && outer[i].u < best_u) {
+            if (pt_in_vertex_cone(&outer[ip], &outer[i], &outer[j], M.u, M.v)) {
+                best_u = outer[i].u; hit_vert = true; hit_vi = i; best_edge = i;
+            }
         }
-        if ((v0 <= M.v && v1 > M.v) || (v1 <= M.v && v0 > M.v)) {
+        if (v0 < M.v - 1e-14 && v1 > M.v + 1e-14) {
             double t = (M.v - v0) / (v1 - v0);
             double iu = outer[i].u + t * (outer[j].u - outer[i].u);
-            if (iu >= M.u - 1e-13 && iu < best_u) {
+            if (iu > M.u - 1e-13 && iu < best_u) {
                 best_u = iu; hit_vert = false; best_edge = i;
+            }
+        }
+    }
+    /* Relaxed fallback pass 1: preserve angular-cone containment & upward-edge preference
+     * on grazing hits (avoids picking wrong duplicate bridge copy when outer[i].u == M.u). */
+    if (best_u > 1e200) {
+        for (u32 i = 0; i < no; i++) {
+            u32 j = (i + 1u) % no;
+            u32 ip = (i + no - 1u) % no;
+            double v0 = outer[i].v, v1 = outer[j].v;
+            if (fabs(v0 - M.v) < 1e-11 && outer[i].u >= M.u - 1e-13 && outer[i].u < best_u) {
+                if (pt_in_vertex_cone(&outer[ip], &outer[i], &outer[j], M.u, M.v)) {
+                    best_u = outer[i].u; hit_vert = true; hit_vi = i; best_edge = i;
+                }
+            }
+            if (v0 <= M.v && v1 > M.v) {
+                double t = (M.v - v0) / (v1 - v0);
+                double iu = outer[i].u + t * (outer[j].u - outer[i].u);
+                if (iu >= M.u - 1e-13 && iu < best_u) {
+                    best_u = iu; hit_vert = false; best_edge = i;
+                }
+            }
+        }
+    }
+    /* Last-resort unconstrained fallback only if grazing + cone/upward missed */
+    if (best_u > 1e200) {
+        for (u32 i = 0; i < no; i++) {
+            u32 j = (i + 1u) % no;
+            double v0 = outer[i].v, v1 = outer[j].v;
+            if (fabs(v0 - M.v) < 1e-13 && outer[i].u >= M.u - 1e-13 && outer[i].u < best_u) {
+                best_u = outer[i].u; hit_vert = true; hit_vi = i; best_edge = i;
+            }
+            if ((v0 <= M.v && v1 > M.v) || (v1 <= M.v && v0 > M.v)) {
+                double t = (M.v - v0) / (v1 - v0);
+                double iu = outer[i].u + t * (outer[j].u - outer[i].u);
+                if (iu >= M.u - 1e-13 && iu < best_u) {
+                    best_u = iu; hit_vert = false; best_edge = i;
+                }
             }
         }
     }
@@ -17560,15 +18218,32 @@ static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
     u32 bridge_oi = hit_vi;
     if (!hit_vert) {
         u32 e0 = best_edge, e1 = (best_edge + 1u) % no;
-        u32 P_idx = (outer[e0].u >= outer[e1].u) ? e0 : e1;
+        u32 P_idx;
+        if (outer[e0].u > outer[e1].u + 1e-13) {
+            P_idx = e0;
+        } else if (outer[e1].u > outer[e0].u + 1e-13) {
+            P_idx = e1;
+        } else {
+            /* Vertical edge: prefer endpoint whose interior cone contains M */
+            u32 e0p = (e0 + no - 1u) % no;
+            u32 e1n = (e1 + 1u) % no;
+            bool ok0 = pt_in_vertex_cone(&outer[e0p], &outer[e0], &outer[e1], M.u, M.v);
+            bool ok1 = pt_in_vertex_cone(&outer[e0], &outer[e1], &outer[e1n], M.u, M.v);
+            P_idx = (ok0 || !ok1) ? e0 : e1;
+        }
         MeshPt P = outer[P_idx];
-        /* Check for any reflex vertex of outer strictly inside triangle (M, I, P) */
+        /* Check for any visible outer vertex strictly inside triangle (M, I, P)
+         * (excluding duplicates coinciding with M or P, and requiring angular cone containment!). */
         double iu = best_u, iv = M.v;
         double best_ang = 1e300, best_dist = 1e300;
         bridge_oi = P_idx;
         for (u32 i = 0; i < no; i++) {
             if (i == P_idx) continue;
             MeshPt R = outer[i];
+            if (fabs(R.u - P.u) < 1e-13 && fabs(R.v - P.v) < 1e-13) continue;
+            double du = R.u - M.u, dv = R.v - M.v;
+            double dist = sqrt(du * du + dv * dv);
+            if (dist <= 1e-13) continue;
             /* Must be inside triangle (M, (iu,iv), P) */
             double a1 = cross2d(M.u, M.v, iu, iv, R.u, R.v);
             double a2 = cross2d(iu, iv, P.u, P.v, R.u, R.v);
@@ -17576,13 +18251,12 @@ static void bridge_hole_into_outer(MeshPt **outer_p, u32 *n_outer_p,
             bool in_tri = ((a1 >= -1e-13 && a2 >= -1e-13 && a3 >= -1e-13) ||
                            (a1 <= 1e-13 && a2 <= 1e-13 && a3 <= 1e-13));
             if (in_tri) {
-                double du = R.u - M.u, dv = R.v - M.v;
-                double dist = sqrt(du*du + dv*dv);
-                if (dist > 1e-13) {
-                    double ang = fabs(atan2(dv, du));
-                    if (ang < best_ang - 1e-12 || (fabs(ang - best_ang) <= 1e-12 && dist < best_dist)) {
-                        best_ang = ang; best_dist = dist; bridge_oi = i;
-                    }
+                u32 ip = (i + no - 1u) % no;
+                u32 in = (i + 1u) % no;
+                if (!pt_in_vertex_cone(&outer[ip], &outer[i], &outer[in], M.u, M.v)) continue;
+                double ang = fabs(atan2(dv, du));
+                if (ang < best_ang - 1e-12 || (fabs(ang - best_ang) <= 1e-12 && dist < best_dist)) {
+                    best_ang = ang; best_dist = dist; bridge_oi = i;
                 }
             }
         }
@@ -17628,10 +18302,24 @@ static void ear_clip_polygon_simple(const MeshPt *pts, u32 n, TriIdx **tris_out,
             for (u32 k = 0; k < rem; k++) {
                 u32 vi = idx[k];
                 if (vi == pi || vi == ci || vi == ni) continue;
-                /* Skip duplicate bridge vertices coinciding with triangle corners */
-                if ((fabs(pts[vi].u - pts[pi].u) < 1e-13 && fabs(pts[vi].v - pts[pi].v) < 1e-13) ||
-                    (fabs(pts[vi].u - pts[ci].u) < 1e-13 && fabs(pts[vi].v - pts[ci].v) < 1e-13) ||
-                    (fabs(pts[vi].u - pts[ni].u) < 1e-13 && fabs(pts[vi].v - pts[ni].v) < 1e-13)) continue;
+                /* If vi is a duplicate bridge vertex coinciding with a triangle corner,
+                 * ensure neither of vi's incident edges enters the interior of (pi, ci, ni)! */
+                bool dup_p = (fabs(pts[vi].u - pts[pi].u) < 1e-13 && fabs(pts[vi].v - pts[pi].v) < 1e-13);
+                bool dup_c = (fabs(pts[vi].u - pts[ci].u) < 1e-13 && fabs(pts[vi].v - pts[ci].v) < 1e-13);
+                bool dup_n = (fabs(pts[vi].u - pts[ni].u) < 1e-13 && fabs(pts[vi].v - pts[ni].v) < 1e-13);
+                if (dup_p || dup_c || dup_n) {
+                    u32 vp = idx[(k + rem - 1u) % rem];
+                    u32 vn = idx[(k + 1u) % rem];
+                    if ((dup_p && (ray_enters_tri_wedge(&pts[ni], &pts[pi], &pts[ci], &pts[vp]) ||
+                                   ray_enters_tri_wedge(&pts[ni], &pts[pi], &pts[ci], &pts[vn]))) ||
+                        (dup_c && (ray_enters_tri_wedge(&pts[pi], &pts[ci], &pts[ni], &pts[vp]) ||
+                                   ray_enters_tri_wedge(&pts[pi], &pts[ci], &pts[ni], &pts[vn]))) ||
+                        (dup_n && (ray_enters_tri_wedge(&pts[ci], &pts[ni], &pts[pi], &pts[vp]) ||
+                                   ray_enters_tri_wedge(&pts[ci], &pts[ni], &pts[pi], &pts[vn])))) {
+                        ok = false; break;
+                    }
+                    continue;
+                }
                 if (pt_in_tri2d(pts[vi].u, pts[vi].v,
                                 pts[pi].u, pts[pi].v, pts[ci].u, pts[ci].v, pts[ni].u, pts[ni].v)) {
                     ok = false; break;

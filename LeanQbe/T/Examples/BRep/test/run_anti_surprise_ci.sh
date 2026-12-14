@@ -148,6 +148,22 @@ if [ "$SKIP_REGRESSIONS" -eq 0 ]; then
   else
     echo "--- 3d. occt_hlr_regressions_test (not yet present on this base branch; auto-runs once merged) ---"
   fi
+
+  if [ -f "$SCRIPT_DIR/phase2b_fuzz_regressions_test.c" ]; then
+    echo "--- 3e. phase2b_fuzz_regressions_test (+ FreeCAD/OCCT verification) ---"
+    mkdir -p "$OUT_DIR/phase2b_step"
+    gcc -std=c11 -O3 -Wall -Wextra -Werror -DBREP_LINK_VERIFIED_X64 -I"$BREP_ROOT/runtime" \
+      "$SCRIPT_DIR/phase2b_fuzz_regressions_test.c" \
+      "$OBJ_DIR/brep_profiles.o" "$OBJ_DIR/brep_minkowski.o" "$OBJ_DIR/brep_exact_core.o" "$PURE_O" \
+      -o "$BIN_DIR/phase2b_fuzz_regressions_test" -lm
+    "$BIN_DIR/phase2b_fuzz_regressions_test" --step-dir "$OUT_DIR/phase2b_step"
+    if command -v freecadcmd >/dev/null 2>&1; then
+      PYTHONPYCACHEPREFIX="$OUT_DIR/pycache" PYTHONDONTWRITEBYTECODE=1 \
+        freecadcmd "$SCRIPT_DIR/verify_cad_tracker_freecad.py" \
+        --pass --manifest "$OUT_DIR/phase2b_step/manifest.json"
+      rm -rf "$SCRIPT_DIR/__pycache__"
+    fi
+  fi
 else
   echo "=== [3/7] Regression suites skipped (--skip-regressions) ==="
 fi
