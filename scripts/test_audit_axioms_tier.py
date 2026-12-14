@@ -922,6 +922,7 @@ public theorem extern_in_obs_type_thm : True := by
     mint_with_obs_arg externVal
   trivial
 
+set_option trustEvalAsAxioms true in
 public theorem native_decide_thm : (2 + 2 == 4) = true := by
   native_decide
 
