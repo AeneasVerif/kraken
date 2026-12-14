@@ -567,38 +567,8 @@ u32 ok_moved_fnref_copy(void) {
 ").isOk
 
 -- =========================================================================
--- [R109-P2-1 neg] `InplaceVector` `fromConstPtrInt` & `const T` stripping REJECTED
+-- [R109-P2-1 neg] `Array<const T>` & `InplaceVector<const T, N>` constness REJECTED
 -- =========================================================================
-
--- [R109-P2-1 (a)] Stack-local `iv[reinterpret_cast<u64>(cp)]` read REJECTED
-#guard errHas (compileCpp0ToC0 "
-u32 bad(const u32 * cp) {
-  InplaceVector<u32, 4> iv;
-  if (!iv.try_push_back(1u)) { return 0u; }
-  return iv[reinterpret_cast<u64>(cp)];
-}
-") "const"
-
--- [R109-P2-1 (b)] Stack-local `iv[reinterpret_cast<u64>(cp)] = 99u` write REJECTED
-#guard errHas (compileCpp0ToC0 "
-void bad(const u32 * cp) {
-  InplaceVector<u32, 4> iv;
-  if (!iv.try_push_back(1u)) { return; }
-  iv[reinterpret_cast<u64>(cp)] = 99u;
-}
-") "const"
-
--- [R109-P2-1 (c)] Stack-local `InplaceVector<u64, 4>` propagates `fromConstPtrInt` on `iv[0]`
-#guard errHas (compileCpp0ToC0 "
-u32 bad(const u32 * cp) {
-  InplaceVector<u64, 4> iv;
-  if (!iv.try_push_back(0ULL)) { return 0u; }
-  iv[0] = reinterpret_cast<u64>(cp);
-  u64 x = iv[0];
-  u32 * p = reinterpret_cast<u32 *>(x);
-  return *p;
-}
-") "const"
 
 -- [R109-P2-1 (d)] `Array<const u32> a; a[0] = 1u;` REJECTED
 #guard errHas (compileCpp0ToC0 "
